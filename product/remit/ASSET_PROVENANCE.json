@@ -49,6 +49,18 @@
   ],
   "note": "The Shop thumbnail on Rack main, copied unchanged."
  },
+ "shop_cover_refresh": {
+  "date": "2026-11-29",
+  "file": "Remit_Thumbnail_800.png",
+  "source": "Remit-Phosphor-Golden.png",
+  "source_sha256": "d4754daeae1adef91c2c125c5f0e1ede17d9e652372440cb1780212049933856",
+  "sha256": "d4754daeae1adef91c2c125c5f0e1ede17d9e652372440cb1780212049933856",
+  "pixels": [
+   800,
+   800
+  ],
+  "note": "Phosphor artwork for the Protocodus website, copied from the selected master. The preceding cover record describes the previous website image."
+ },
  "feature_sources": [
   "Examples/Remit/README.md",
   "Examples/Remit/CHANGELOG.md",
