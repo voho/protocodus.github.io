@@ -49,8 +49,8 @@ export function* plantStageSteps(c) {
   const sunDirection =
     c.sunDirection ?? c.root.getObjectByProperty('isDirectionalLight', true).position.clone().normalize();
   for (const mat of [nearMaterials.bark, nearMaterials.foliage]) {
-    mat.userData.range = 84;
-    mat.userData.cellSize = 38;
+    mat.userData.range = 76;
+    mat.userData.cellSize = 72;
     const leaves = mat === nearMaterials.foliage;
     mat.onBeforeCompile = (shader) => {
       treeLodShader(shader, c.eye, false);

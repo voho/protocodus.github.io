@@ -475,7 +475,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     }
     snapped = false;
     world.updateCarWake?.(s);
-    world.update?.(camera, activeDetail, broadUpdated);
+    world.update?.(camera, activeDetail, broadUpdated, sun?.target?.position);
     spray.update(s, dt, renderedHeight, camera.fov);
     effects?.update(s, dt, camera, renderedHeight, camera.fov, activeDetail);
     marks.update(s, route);

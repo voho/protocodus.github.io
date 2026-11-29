@@ -96,7 +96,7 @@ export function architecture(c) {
     // Centimetre-scale joinery, yard props, buildings and the palace each
     // have a common visibility distance, so their identical materials batch.
     range = range <= 145 ? 105 : range <= 350 ? 210 : range <= 770 ? 620 : 1080;
-    const cell = range <= 210 ? 95 : 165;
+    const cell = range <= 210 ? 185 : 320;
     const key = finish + '/' + range + '/' + Math.floor(origin.x / cell) + '/' + Math.floor(origin.z / cell);
     let b = batches.get(key);
     if (!b) {

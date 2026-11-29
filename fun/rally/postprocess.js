@@ -9,11 +9,17 @@ void main() {
 
 const brightFragment = `
 uniform sampler2D tScene;
+uniform vec2 uHalfTexel;
 uniform float uThreshold;
 uniform float uKnee;
 varying vec2 vUv;
 void main() {
-  vec3 c = max(texture2D(tScene, vUv).rgb, vec3(0.0));
+  vec3 c = (
+    max(texture2D(tScene, vUv + vec2(-uHalfTexel.x, -uHalfTexel.y)).rgb, vec3(0.0)) +
+    max(texture2D(tScene, vUv + vec2( uHalfTexel.x, -uHalfTexel.y)).rgb, vec3(0.0)) +
+    max(texture2D(tScene, vUv + vec2(-uHalfTexel.x,  uHalfTexel.y)).rgb, vec3(0.0)) +
+    max(texture2D(tScene, vUv + vec2( uHalfTexel.x,  uHalfTexel.y)).rgb, vec3(0.0))
+  ) * 0.25;
   float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
   float soft = clamp(luma - uThreshold + uKnee, 0.0, 2.0 * uKnee);
   soft = (soft * soft) / max(4.0 * uKnee, 0.0001);
@@ -141,7 +147,7 @@ export function createPostProcess(renderer) {
   if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float')) {
     return null;
   }
-  const maxSamples = Math.min(4, renderer.capabilities.maxSamples || 0);
+  const maxSamples = Math.min(2, renderer.capabilities.maxSamples || 0);
   const quadGeo = new THREE.BufferGeometry();
   quadGeo.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
   quadGeo.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2));
@@ -149,6 +155,7 @@ export function createPostProcess(renderer) {
   const brightMat = new THREE.ShaderMaterial({
     uniforms: {
       tScene: { value: null },
+      uHalfTexel: { value: new THREE.Vector2(0.5 / 1280, 0.5 / 720) },
       uThreshold: { value: 0.96 },
       uKnee: { value: 0.48 },
     },
@@ -231,12 +238,10 @@ export function createPostProcess(renderer) {
     releaseTargets();
     curW = w;
     curH = h;
-    const hw = Math.max(2, Math.floor(w / 2));
-    const hh = Math.max(2, Math.floor(h / 2));
     const qw = Math.max(2, Math.floor(w / 4));
     const qh = Math.max(2, Math.floor(h / 4));
     sceneTarget = makeTarget(w, h, maxSamples, true);
-    brightTarget = makeTarget(hw, hh, 0, false);
+    brightTarget = makeTarget(qw, qh, 0, false);
     blurTargetA = makeTarget(qw, qh, 0, false);
     blurTargetB = makeTarget(qw, qh, 0, false);
     return sceneTarget;
@@ -258,9 +263,10 @@ export function createPostProcess(renderer) {
     const savedScissorTest = renderer.getScissorTest();
     renderer.setScissorTest(false);
 
-    // Pass 1: Bright extraction (half-res)
+    // Pass 1: Bright extraction + 4-tap downsample directly at quarter-res
     quad.material = brightMat;
     brightMat.uniforms.tScene.value = sceneTarget.texture;
+    brightMat.uniforms.uHalfTexel.value.set(0.5 / curW, 0.5 / curH);
     renderer.setRenderTarget(brightTarget);
     renderer.render(postScene, postCamera);
 

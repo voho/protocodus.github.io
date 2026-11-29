@@ -287,16 +287,19 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps()) {
     batches.clear();
     const register = (node) => {
       if (!node.isMesh && !node.isLineSegments) return;
-      if (node.name === 'Hruboskalsko · DMR 5G') return;
+      const isHill = node.name === 'Hruboskalsko · DMR 5G';
       const geom = node.geometry;
       if (!geom.boundingSphere) geom.computeBoundingSphere();
       const b = (node.boundingSphere ?? geom.boundingSphere).clone().applyMatrix4(node.matrixWorld);
-      const range = node.userData.terrain ? Infinity : (node.userData.range ?? 630);
+      const isTerrain = Boolean(node.userData.terrain || isHill);
+      const isRoad = Boolean(node.userData.road);
+      const range = isTerrain ? Infinity : (node.userData.range ?? 630);
       if (
+        !isHill &&
         !node.isInstancedMesh &&
         node.isMesh &&
-        !node.userData.terrain &&
-        !node.userData.road &&
+        !isTerrain &&
+        !isRoad &&
         !node.userData.grass &&
         !node.material.isMeshBasicMaterial &&
         !node.material.transparent
@@ -304,7 +307,24 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps()) {
         node.castShadow = true;
         node.receiveShadow = true;
       }
-      renderCells.push({ node, b, range });
+      renderCells.push({
+        node,
+        cx: b.center.x,
+        cy: b.center.y,
+        cz: b.center.z,
+        r: b.radius,
+        range,
+        isUnderstory: Boolean(
+          node.isInstancedMesh &&
+          range <= 130 &&
+          (node.material.isMeshBasicMaterial || node.material.userData.understory),
+        ),
+        isTerrain,
+        isRoad,
+        hasTreeDepth: Boolean(node.customDepthMaterial),
+        smallCaster: range <= 240 || b.radius < 12,
+        baseCastShadow: node.castShadow,
+      });
     };
     root.updateWorldMatrix(true, false);
     for (let i = 0; i < root.children.length; i++) {
@@ -333,11 +353,13 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps()) {
     },
     ready,
     sun,
-    update(camera, detail = 0, broadShadowActive = true) {
+    update(camera, detail = 0, broadShadowActive = true, sunTarget = null) {
       ctx.eye.copy(camera.position);
       ctx.windTime.value = performance.now() * 0.001;
       const x = camera.position.x,
         z = camera.position.z;
+      const sx = sunTarget ? sunTarget.x : x,
+        sz = sunTarget ? sunTarget.z : z;
       camera.getWorldDirection(_camDir);
       const fwdLen = Math.hypot(_camDir.x, _camDir.z) || 1;
       const fwdX = _camDir.x / fwdLen,
@@ -363,41 +385,47 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps()) {
       lastZ = z;
       lastFwdX = fwdX;
       lastFwdZ = fwdZ;
-      for (const { node, b, range } of renderCells) {
-        const dx = b.center.x - x,
-          dz = b.center.z - z;
+      for (const cell of renderCells) {
+        const { node, cx, cz, r, range, isUnderstory, isTerrain, isRoad, hasTreeDepth, smallCaster, baseCastShadow } = cell;
+        const dx = cx - x,
+          dz = cz - z;
         const distSq = dx * dx + dz * dz;
-        const understory =
-          node.isInstancedMesh &&
-          range <= 130 &&
-          (node.material.isMeshBasicMaterial || node.material.userData.understory);
-        const visibleRange = detail && understory ? range * (detail === 1 ? 0.79 : 0.6) : range;
-        const rLimit = visibleRange + b.radius;
+        const visibleRange = detail && isUnderstory ? range * (detail === 1 ? 0.79 : 0.6) : range;
+        const rLimit = visibleRange + r;
         let vis = distSq < rLimit * rLimit;
         const fwd = dx * fwdX + dz * fwdZ;
         const side = Math.abs(dx * rightX + dz * rightZ);
-        const inCone = distSq < (b.radius + 14) ** 2 || (fwd + b.radius > 0 && side * cosCone - fwd * sinCone <= b.radius);
-        if (vis && understory && !inCone) vis = false;
-        let castShadow = node.castShadow;
-        if (node.customDepthMaterial) {
-          const sRange = detail === 2 ? 75 : detail === 1 ? (broadShadowActive ? 140 : 88) : (broadShadowActive ? 185 : 88);
-          const sLimit = sRange + b.radius;
-          castShadow = vis && distSq < sLimit * sLimit;
+        const inCone = distSq < (r + 14) ** 2 || (fwd + r > 0 && side * cosCone - fwd * sinCone <= r);
+        if (vis && isUnderstory && !inCone) vis = false;
+        const sdx = cx - sx,
+          sdz = cz - sz;
+        const distSunSq = sdx * sdx + sdz * sdz;
+        let castShadow = false;
+        if (hasTreeDepth) {
+          const sRange = !broadShadowActive ? 54 : detail === 2 ? 75 : detail === 1 ? 140 : 170;
+          const sLimit = sRange + r;
+          castShadow = vis && distSunSq < sLimit * sLimit;
+          node.castShadow = castShadow;
+        } else if (isTerrain) {
+          if (baseCastShadow) {
+            const tRange = !broadShadowActive ? 56 : detail === 2 ? 75 : 168;
+            const tLimit = tRange + r;
+            castShadow = distSunSq < tLimit * tLimit;
+            node.castShadow = castShadow;
+          }
+        } else if (baseCastShadow) {
+          const cRange = !broadShadowActive ? 56 : smallCaster ? 68 : 170;
+          const cLimit = cRange + r;
+          castShadow = vis && distSunSq < cLimit * cLimit;
           node.castShadow = castShadow;
         }
-        if (node.userData.terrain) {
-          const tRange = detail === 2 ? 75 : (broadShadowActive ? 180 : 88);
-          const tLimit = tRange + b.radius;
-          castShadow = distSq < tLimit * tLimit;
-          node.castShadow = castShadow;
-        }
-        if (vis && !castShadow && distSq > (node.userData.terrain || node.userData.road ? 135 : 45) ** 2 && !inCone) {
+        if (vis && !castShadow && distSq > (isTerrain || isRoad ? 120 : 45) ** 2 && !inCone) {
           vis = false;
         }
         node.visible = vis;
         if (node.userData.levels) {
-          const l0 = 58 + b.radius,
-            l1 = 215 + b.radius;
+          const l0 = 58 + r,
+            l1 = 215 + r;
           const lod = distSq < l0 * l0 ? 0 : distSq < l1 * l1 ? 1 : 2;
           const index = node.userData.levels[lod];
           if (node.geometry.index !== index) node.geometry.setIndex(index);

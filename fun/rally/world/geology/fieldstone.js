@@ -97,8 +97,8 @@ export function fieldstones(c) {
     normalScale: new THREE.Vector2(0.78, 0.78),
     roughness: 0.97,
   });
-  material.userData.range = 180;
-  material.userData.cellSize = 76;
+  material.userData.range = 165;
+  material.userData.cellSize = 144;
   let fresh;
   const blockPalette = [0xdcd8ca, 0xe1ddd2, 0xe6d6c7, 0xd6d7cd, 0xcfccc5];
   const palette = [0xefdfc5, 0xd9d6c1, 0xd2c7ad, 0xf2e9d5, 0xcacdc0];

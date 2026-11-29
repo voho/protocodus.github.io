@@ -114,16 +114,16 @@ export function treePrototype(species, variation) {
       const y = 0.49 + 0.27 * rng();
       const elbow = root.clone().add(radial(heading, radius * 0.36, y * 0.55));
       const tip = root.clone().add(radial(heading + 0.35, radius, y));
-      tube([root, elbow, tip], [willow ? 0.027 : 0.016, 0.011, 0.0027], 6);
+      tube([root, elbow, tip], [willow ? 0.027 : 0.016, 0.011, 0.0027], 5);
       for (let j = 0; j < 7; j++) {
         const a = heading + (j - 3) * 0.51 + rng() * 0.56;
         const shoot = elbow.clone().lerp(tip, 0.14 + rng() * 0.84);
         const fork = shoot.clone().add(radial(a, 0.07 + 0.09 * rng(), 0.06 + 0.1 * rng()));
-        tube([shoot, fork], [0.0063, 0.002], 4);
-        for (let k = 0; k < 8; k++) {
-          const b = a + (k - 3.5) * 0.6 + 0.48 * rng(),
+        tube([shoot, fork], [0.0063, 0.002], 3);
+        for (let k = 0; k < 6; k++) {
+          const b = a + (k - 2.5) * 0.68 + 0.48 * rng(),
             pt = fork.clone().add(radial(b, 0.018 + rng() * 0.035, 0.014 * rng()));
-          const ln = 0.13 + rng() * 0.13;
+          const ln = (0.13 + rng() * 0.13) * 1.14;
           spray(
             pt,
             b,
@@ -155,7 +155,7 @@ export function treePrototype(species, variation) {
   tube(
     trunk,
     trunk.map((p, j) => trunkRadius * (1 - (j / 9) * 0.9) * (j === 0 ? 1.52 : j === 1 ? 1.05 : 1)),
-    10,
+    8,
   );
   for (let i = 0; i < 8; i++) {
     const a = phase + (i / 8) * Math.PI * 2 + 0.3 * rng(),
@@ -163,7 +163,7 @@ export function treePrototype(species, variation) {
     tube(
       [radial(a, r, -0.008), radial(a, r * 0.6, 0.011), radial(a, r * 0.2, 0.095)],
       [0.007, trunkRadius * 0.46, trunkRadius * 0.48],
-      5,
+      4,
     );
   }
   const fromTrunk = (t) => {
@@ -181,17 +181,17 @@ export function treePrototype(species, variation) {
           tip = base.clone().add(radial(a, reach, -0.006 + 0.038 * t));
         const mid = base.clone().lerp(tip, 0.58);
         mid.y -= reach * 0.19;
-        tube([base, mid, tip], [0.008 * (1 - 0.56 * t), 0.005 * (1 - 0.55 * t), 0.0014], 4);
-        for (let k = 0; k < 6; k++) {
-          const u = 0.22 + 0.69 * (k / 5),
+        tube([base, mid, tip], [0.008 * (1 - 0.56 * t), 0.005 * (1 - 0.55 * t), 0.0014], 3);
+        for (let k = 0; k < 5; k++) {
+          const u = 0.22 + 0.69 * (k / 4),
             node = base.clone().lerp(tip, u);
           for (const s of [-1, 1]) {
             spray(
               node,
               a + s * (0.4 + rng() * 0.48),
               -0.12 + rng() * 0.92,
-              reach * (0.5 + 0.25 * rng()),
-              reach * 0.57,
+              reach * (0.5 + 0.25 * rng()) * 1.12,
+              reach * 0.64,
               (rng() - 0.5) * 2.64,
               0.9 + 0.39 * rng(),
             );
@@ -200,8 +200,8 @@ export function treePrototype(species, variation) {
                 node,
                 a + s * 0.44,
                 -0.95 - rng(),
-                reach * (0.31 + 0.2 * rng()),
-                reach * 0.38,
+                reach * (0.31 + 0.2 * rng()) * 1.12,
+                reach * 0.43,
                 (rng() - 0.5) * 2,
                 0.81 + 0.28 * rng(),
               );
@@ -229,7 +229,7 @@ export function treePrototype(species, variation) {
         .clone()
         .lerp(arm, 0.46)
         .add(radial(a + 0.66, reach * 0.04, -0.013));
-      tube([joint, shoulder, elbow, bend, arm], [size, size * 0.8, size * 0.61, size * 0.39, 0.0034], 6);
+      tube([joint, shoulder, elbow, bend, arm], [size, size * 0.8, size * 0.61, size * 0.39, 0.0034], 5);
       for (let k = 0; k < (pine ? 4 : 5); k++) {
         const u = 0.19 + k * 0.16,
           sign = k % 2 === 0 ? 1 : -1;
@@ -241,17 +241,18 @@ export function treePrototype(species, variation) {
           .clone()
           .lerp(twig, 0.49)
           .add(radial(b + 0.75, 0.009, 0.004));
-        tube([shoot, kink, twig], [size * 0.43, 0.0042, 0.0014], 4);
-        for (let m = 0; m < (pine ? 9 : 8); m++) {
-          const angle = b + (m - 3.5) * 0.61 + (rng() - 0.5) * 0.83;
+        tube([shoot, kink, twig], [size * 0.43, 0.0042, 0.0014], 3);
+        const sprayCount = pine ? 7 : 6;
+        for (let m = 0; m < sprayCount; m++) {
+          const angle = b + (m - (sprayCount - 1) * 0.5) * 0.68 + (rng() - 0.5) * 0.83;
           const anchor = twig.clone().add(radial(angle, 0.009 + rng() * 0.027, (rng() - 0.5) * 0.036));
-          const length = (pine ? 0.141 : oak ? 0.143 : 0.139) * (0.69 + rng() * 0.64) * (1 - 0.11 * t);
+          const length = (pine ? 0.141 : oak ? 0.143 : 0.139) * (0.69 + rng() * 0.64) * (1 - 0.11 * t) * 1.12;
           spray(
             anchor,
             angle,
             (pine ? 0.05 : 0.15) + rng() * (pine ? 0.86 : 1.27),
             length,
-            length * (pine ? 0.85 : 0.76 + rng() * 0.49),
+            length * (pine ? 0.90 : 0.82 + rng() * 0.49),
             (rng() - 0.5) * 2.95,
             0.82 + 0.53 * rng(),
           );
@@ -264,7 +265,7 @@ export function treePrototype(species, variation) {
           a = phase + j * 2.4,
           mid = base.clone().add(radial(a, 0.047, 0.014)),
           tip = base.clone().add(radial(a + 0.15, 0.072 + 0.045 * rng(), -0.009 + 0.045 * rng()));
-        tube([base, mid, tip], [0.0084, 0.0047, 0.0015], 5);
+        tube([base, mid, tip], [0.0084, 0.0047, 0.0015], 4);
       }
   }
   return { wood: finish(wood), leaves: finish(leaves) };
@@ -306,6 +307,12 @@ export function treeLodShader(shader, eye, distant, paired = 'true') {
     vec3 treeOrigin=(modelMatrix*instanceMatrix*vec4(0.,0.,0.,1.)).xyz;
     vTreeLod=${paired} ? smoothstep(58.,72.,distance(treeEye,treeOrigin)) : 1.;`,
     );
+  if (!distant) {
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <project_vertex>',
+      '#include <project_vertex>\n if(vTreeLod>=0.999)gl_Position=vec4(2.,2.,2.,1.);',
+    );
+  }
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', '#include <common>\nvarying float vTreeLod;')
     .replace(

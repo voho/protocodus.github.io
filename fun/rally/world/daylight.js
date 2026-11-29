@@ -155,29 +155,9 @@ const cascadeLightingSoft = THREE.ShaderChunk.lights_fragment_begin.replace(
         if (nearCoord.z < .005 || nearCoord.z > .995) blend = 1.0;
         float closeLight = 1.0, farLight = 1.0;
         if (blend < 1.0) {
-          float ang = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) * 6.2831853;
-          float cs = cos(ang), sn = sin(ang);
-          mat2 rot = mat2(cs, -sn, sn, cs);
-          vec2 texel = 1.55 / directionalLightShadows[0].shadowMapSize;
-          float acc = 0.0;
-          vec4 sc = vDirectionalShadowCoord[0];
-          vec2 o0 = rot * vec2(-0.62, 0.31) * texel * sc.w;
-          vec2 o1 = rot * vec2(0.45, -0.58) * texel * sc.w;
-          vec2 o2 = rot * vec2(0.74, 0.42) * texel * sc.w;
-          vec2 o3 = rot * vec2(-0.34, -0.78) * texel * sc.w;
-          acc += getShadow(directionalShadowMap[0], directionalLightShadows[0].shadowMapSize,
+          closeLight = getShadow(directionalShadowMap[0], directionalLightShadows[0].shadowMapSize,
             directionalLightShadows[0].shadowIntensity, directionalLightShadows[0].shadowBias,
-            directionalLightShadows[0].shadowRadius, vec4(sc.xy + o0, sc.z, sc.w));
-          acc += getShadow(directionalShadowMap[0], directionalLightShadows[0].shadowMapSize,
-            directionalLightShadows[0].shadowIntensity, directionalLightShadows[0].shadowBias,
-            directionalLightShadows[0].shadowRadius, vec4(sc.xy + o1, sc.z, sc.w));
-          acc += getShadow(directionalShadowMap[0], directionalLightShadows[0].shadowMapSize,
-            directionalLightShadows[0].shadowIntensity, directionalLightShadows[0].shadowBias,
-            directionalLightShadows[0].shadowRadius, vec4(sc.xy + o2, sc.z, sc.w));
-          acc += getShadow(directionalShadowMap[0], directionalLightShadows[0].shadowMapSize,
-            directionalLightShadows[0].shadowIntensity, directionalLightShadows[0].shadowBias,
-            directionalLightShadows[0].shadowRadius, vec4(sc.xy + o3, sc.z, sc.w));
-          closeLight = acc * 0.25;
+            directionalLightShadows[0].shadowRadius * 1.45, vDirectionalShadowCoord[0]);
         }
         if (blend > 0.0) {
           farLight = getShadow(directionalShadowMap[1], directionalLightShadows[1].shadowMapSize,

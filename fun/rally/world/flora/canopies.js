@@ -62,7 +62,7 @@ function canopyMaterial(ctx, page, sunDirection) {
         vec2 displaced=right*(position.x*width)+front*volume+treeSway(origin.xz,position.y*height);
         vec3 crownWorld=origin+vec3(displaced.x,position.y*height,displaced.y);`)
       .replace('#include <project_vertex>',
-        'vec4 mvPosition=viewMatrix*vec4(crownWorld,1.); gl_Position=projectionMatrix*mvPosition;')
+        'vec4 mvPosition=viewMatrix*vec4(crownWorld,1.); gl_Position=projectionMatrix*mvPosition; if(vTreeLod<=0.001)gl_Position=vec4(2.,2.,2.,1.);')
       .replace('#include <worldpos_vertex>', 'vec4 worldPosition=vec4(crownWorld,1.);');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\n' + varyings + '\nuniform sampler2D crownNormals;')
@@ -91,7 +91,7 @@ function canopyMaterial(ctx, page, sunDirection) {
         float w=length(instanceMatrix[0].xyz),h=length(instanceMatrix[1].xyz);
         vec2 horizontal=right*position.x*w+treeSway(origin.xz,position.y*h);
         vec3 placed=origin+vec3(horizontal.x,h*position.y,horizontal.y);
-        vec4 mvPosition=viewMatrix*vec4(placed,1.); gl_Position=projectionMatrix*mvPosition;`);
+        vec4 mvPosition=viewMatrix*vec4(placed,1.); gl_Position=projectionMatrix*mvPosition; if(vTreeLod<=0.001)gl_Position=vec4(2.,2.,2.,1.);`);
   };
   depth.customProgramCacheKey = () => 'sun-canopy-atlas';
   mat.userData.treeDepth = depth;
