@@ -1,0 +1,28 @@
+RALLY ATLAS — HRUBOSKALSKO TERRAIN
+
+Elevation: Digital Terrain Model of the Czech Republic, 5th generation (DMR 5G).
+Surface photograph: Orthophoto of the Czech Republic (Ortofoto ČR).
+Source: © ČÚZK, Czech Office for Surveying, Mapping and Cadastre.
+Both datasets are used under Creative Commons Attribution 4.0 International.
+https://creativecommons.org/licenses/by/4.0/
+
+Dataset descriptions and licence:
+https://geoportal.gov.cz/php/micka/record/basic/CZ-CUZK-DMR5G-V?dlang=eng
+https://geoportal.gov.cz/php/micka/record/basic/CZ-CUZK-ORTOFOTO-R?dlang=eng
+
+The game crops both datasets to 15.100–15.248°E, 50.502–50.596°N.
+The elevation export is a 641 × 641 pixel-centred grid (EPSG:4326),
+rendering rule None, F32, bilinear interpolation, adjusted aspect ratio off:
+https://ags.cuzk.gov.cz/arcgis2/rest/services/dmr5g/ImageServer
+
+The original heights use the Baltic Vertical Datum after Adjustment (Bpv).
+The game subtracts 350 m and rounds to the nearest 0.25 m. Samples are kept
+at ~16 m intervals in the central rock town. The wider district uses every
+fourth sample, blended over the edge of the detailed region.
+
+The aerial image is an aligned 2048 × 2048 WMS 1.1.1 GetMap, recompressed
+to WebP for the game. The hills outside the road corridor use this image.
+https://ags.cuzk.gov.cz/arcgis1/services/ORTOFOTO/MapServer/WMSServer
+
+The route, graded road platform, roadside models and vegetation are authored
+for driving. The surrounding landform derives from the surveyed relief.

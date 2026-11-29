@@ -1,0 +1,387 @@
+import { makeRouteMap } from './map.js';
+import { createVehicle, stepVehicle, resetVehicle } from './physics.js';
+import { createTiming, makePaceNotes, stageTime } from './run.js';
+import { activeFrameSeconds, measureDisplayCadence } from './loading.js';
+
+const $ = (id) => document.getElementById(id);
+const keys = {
+  ArrowUp: 'throttle',
+  KeyW: 'throttle',
+  ArrowDown: 'brake',
+  KeyS: 'brake',
+  ArrowLeft: 'left',
+  KeyA: 'left',
+  ArrowRight: 'right',
+  KeyD: 'right',
+  Space: 'handbrake',
+};
+const fixed = 1 / 120;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const track = (kind, stage, reverse, fields = {}) =>
+  window.protocodusAnalytics?.track(kind, {
+    game_name: 'rally',
+    game_mode: 'time_trial',
+    level: stage.id + (reverse ? '_reverse' : '_forward'),
+    ...fields,
+  });
+
+export async function startRace({
+  stage,
+  base,
+  route,
+  reverse,
+  car,
+  view,
+  sound,
+  onFinish,
+  onExit,
+  signal,
+  onProgress,
+}) {
+  const canvas = $('road-view');
+  const state = createVehicle(car, stage, route);
+  await view.startingGrid(state, { signal, onProgress });
+  signal.throwIfAborted();
+  const events = new AbortController();
+  const on = (el, type, fn) => el.addEventListener(type, fn, { signal: events.signal });
+  const map = makeRouteMap($('race-map'), base);
+  const notes = makePaceNotes(route);
+  const pacePanel = $('pace-note'), paceCall = $('pace-call'), paceDistance = $('pace-distance');
+  const paceSymbol = $('pace-symbol');
+  let timing,
+    elapsed,
+    countdown,
+    accumulated = 0,
+    hudTimer = 0,
+    frame = 0,
+    last = performance.now(),
+    previousGap = 0,
+    mode,
+    previousMode;
+  let restoring = Promise.resolve();
+  let restoreController, finishSummary;
+  let penaltyMessage = 0,
+    startHeld = false,
+    activePad = false,
+    gamepadIndex = -1;
+  const held = new Set(),
+    touches = new Map(),
+    input = { throttle: 0, brake: 0, steer: 0, handbrake: 0 };
+  const direction = reverse ? 'Reverse' : 'Forward';
+  const splits = [];
+  let splitDisplayUntil = 0;
+  function clear() {
+    held.clear();
+    touches.clear();
+    document.querySelectorAll('[data-drive]').forEach((b) => b.classList.remove('active'));
+    Object.assign(input, { throttle: 0, brake: 0, steer: 0, handbrake: 0 });
+  }
+  function restart() {
+    timing = createTiming(route);
+    splits.length = 0;
+    splitDisplayUntil = 0;
+    resetVehicle(state, route, 0);
+    state.recoveries = 0;
+    elapsed = 0;
+    countdown = 3;
+    clear();
+    view.reset();
+    accumulated = 0;
+    hudTimer = 0;
+    penaltyMessage = 0;
+    mode = 'countdown';
+    measureDisplayCadence();
+    last = performance.now();
+    $('race-menu').hidden = true;
+    $('countdown').textContent = '3';
+    $('countdown').hidden = false;
+    $('hud-stage').textContent = 'SS 01 / ' + direction;
+    sound.resume().catch(() => {});
+    canvas.focus();
+    renderHud();
+  }
+  function showMenu(done, summary) {
+    $('restore-progress').hidden = true;
+    clear();
+    sound.suspend().catch(() => {});
+    $('race-menu').hidden = false;
+    $('menu-kicker').textContent = stage.name + ' / ' + direction;
+    $('menu-title').textContent = done ? 'Stage complete' : 'Stage paused';
+    $('menu-detail').textContent = done
+      ? stageTime(elapsed) + (summary.best ? ' · Personal best' : ' · Best ' + stageTime(summary.previous))
+      : car.name + ' · ' + stageTime(elapsed);
+    $('split-times').hidden = !done;
+    if (done) {
+      const times = [...splits, elapsed];
+      $('split-times').innerHTML = route.sectors
+        .map(
+          (sector, i) =>
+            `<div><dt>${sector.name}</dt><dd>${stageTime(times[i] - (times[i - 1] ?? 0))}</dd></div>`,
+        )
+        .join('');
+    }
+    $('resume').hidden = done;
+    $('recover').hidden = done || previousMode === 'countdown';
+    $('restart').textContent = done ? 'Race again' : 'Restart stage';
+    (done ? $('restart') : $('resume')).focus();
+  }
+  function pause() {
+    if (mode !== 'running' && mode !== 'countdown') return;
+    previousMode = mode;
+    mode = 'paused';
+    showMenu(false);
+  }
+  function resume() {
+    if (mode !== 'paused' || $('resume').disabled) return;
+    mode = previousMode;
+    last = performance.now();
+    accumulated = 0;
+    clear();
+    $('race-menu').hidden = true;
+    sound.resume().catch(() => {});
+    canvas.focus();
+  }
+  function recover() {
+    if (mode !== 'running') return;
+    elapsed += 3;
+    penaltyMessage = 1.8;
+    resetVehicle(state, route, timing.recoverDistance());
+    view.snap();
+    renderHud();
+  }
+  function finish() {
+    mode = 'finished';
+    finishSummary = onFinish(elapsed);
+    track('game_end', stage, reverse, { result: 'win', duration_seconds: Math.round(elapsed) });
+    renderHud();
+    showMenu(true, finishSummary);
+  }
+  function readInputs() {
+    const pads = navigator.getGamepads?.() || [];
+    let pad = pads[gamepadIndex];
+    if (!pad || pad.mapping !== 'standard') pad = Array.from(pads).find((p) => p?.mapping === 'standard');
+    if (activePad && !pad) pause();
+    activePad = !!pad;
+    gamepadIndex = pad?.index ?? -1;
+    const start = !!pad?.buttons[9]?.pressed;
+    if (start && !startHeld) {
+      if (mode === 'paused') resume();
+      else pause();
+    }
+    startHeld = start;
+    const down = (key) =>
+      Object.keys(keys).some((code) => keys[code] === key && held.has(code)) ||
+      [...touches.values()].includes(key);
+    const analog = pad?.axes[0] || 0;
+    input.steer = clamp(
+      Number(down('right')) -
+        Number(down('left')) +
+        (Math.abs(analog) > 0.1 ? (analog - Math.sign(analog) * 0.1) / 0.9 : 0),
+      -1,
+      1,
+    );
+    input.throttle = Math.max(Number(down('throttle')), pad?.buttons[7]?.value || 0);
+    input.brake = Math.max(Number(down('brake')), pad?.buttons[6]?.value || 0);
+    input.handbrake = Number(down('handbrake') || !!pad?.buttons[0]?.pressed);
+  }
+  function renderHud() {
+    const km = (state.distance / 1000).toFixed(2);
+    $('timer').textContent = stageTime(elapsed);
+    $('hud-split').hidden = elapsed >= splitDisplayUntil;
+    $('speed').textContent = Math.round(Math.abs(state.speed) * 3.6);
+    $('gear').textContent = state.gear < 0 ? 'R' : state.gear;
+    const rpm = clamp(state.rpm / state.setup.redline, 0, 1);
+    $('rpm-fill').style.transform = 'scaleX(' + rpm + ')';
+    $('gauge').dataset.shift = rpm > 0.9 ? '1' : '0';
+    $('progress').textContent = km + ' / ' + (route.length / 1000).toFixed(2) + ' km';
+    $('progress-fill').style.transform = 'scaleX(' + clamp(state.distance / route.length, 0, 1) + ')';
+    $('sector').textContent = (
+      route.sectors.find((s) => state.distance < s.end) || route.sectors.at(-1)
+    ).name;
+    const note = notes.find((n) => n.end >= state.distance + 1);
+    let call = '', distance = '', turn = '', symbol = '';
+    if (penaltyMessage > 0) call = 'Recovery +3 s';
+    else if (state.distance > timing.nextGate + 10) call = 'Missed gate · Recover car';
+    else if (note && note.distance - state.distance < Math.max(55, Math.abs(state.speed) * 4.5)) {
+      const meters = Math.max(0, Math.round((note.distance - state.distance) / 5) * 5);
+      turn = note.right ? 'right' : 'left';
+      symbol = '#bend-' + note.label;
+      call = note.label + ' ' + turn;
+      distance = meters > 5 ? ' ' + meters + ' m' : ' Now';
+    } else if (route.length - state.distance < 90) call = 'Finish';
+    if (paceCall.textContent !== call) paceCall.textContent = call;
+    if (paceDistance.textContent !== distance) paceDistance.textContent = distance;
+    if (pacePanel.dataset.turn !== turn) pacePanel.dataset.turn = turn;
+    if (symbol && paceSymbol.getAttribute('href') !== symbol) paceSymbol.setAttribute('href', symbol);
+    pacePanel.hidden = !call;
+    map(reverse, state);
+  }
+  function loop(now) {
+    frame = requestAnimationFrame(loop);
+    const delta = Math.max(0, (now - last) / 1000);
+    last = now;
+    readInputs();
+    if (mode === 'paused' || mode === 'finished') return;
+    const activeDelta = activeFrameSeconds(delta, previousGap);
+    previousGap = delta;
+    if (mode === 'countdown') {
+      countdown -= activeDelta;
+      if (countdown <= 0) {
+        mode = 'running';
+        track('game_start', stage, reverse);
+        $('countdown').textContent = 'Go';
+        accumulated = 0;
+      } else {
+        const remaining = String(Math.ceil(countdown));
+        if ($('countdown').textContent !== remaining) $('countdown').textContent = remaining;
+      }
+    } else {
+      elapsed += activeDelta;
+      penaltyMessage = Math.max(0, penaltyMessage - activeDelta);
+      $('countdown').hidden = elapsed > 0.75;
+      accumulated += activeDelta;
+      while (accumulated >= fixed) {
+        const before = state.recoveries;
+        stepVehicle(state, input, fixed, car, stage, route);
+        if (state.recoveries !== before) recover();
+        timing.advance(state);
+        accumulated -= fixed;
+        const sector = route.sectors[splits.length];
+        if (splits.length < route.sectors.length - 1 && timing.recoverDistance() >= sector.end) {
+          const split = Math.max(0, elapsed - accumulated);
+          const duration = split - (splits.at(-1) ?? 0);
+          splits.push(split);
+          splitDisplayUntil = split + 4;
+          $('hud-split').textContent = `Split ${splits.length} · ${stageTime(duration)}`;
+        }
+        if (timing.finished) {
+          finish();
+          break;
+        }
+      }
+    }
+    if (mode !== 'finished') sound.update(state, input, stage);
+    if (mode === 'countdown') {
+      view.drawGrid(state);
+      return;
+    }
+    view.draw(state, Math.min(delta, 0.15));
+    hudTimer -= delta;
+    if (hudTimer <= 0) {
+      renderHud();
+      hudTimer = 0.07;
+    }
+  }
+  on(window, 'keydown', (e) => {
+    if (e.code === 'Escape') {
+      e.preventDefault();
+      if (!e.repeat) {
+        if (mode === 'paused') resume();
+        else pause();
+      }
+      return;
+    }
+    if (mode !== 'running' && mode !== 'countdown') return;
+    if (keys[e.code]) {
+      e.preventDefault();
+      if (!e.repeat) sound.unlockOnInput();
+      held.add(e.code);
+    }
+    if (!e.repeat && e.code === 'KeyR') recover();
+    if (!e.repeat && e.code === 'KeyC') view.changeCamera();
+  });
+  on(window, 'keyup', (e) => {
+    if (keys[e.code]) held.delete(e.code);
+  });
+  on(window, 'blur', pause);
+  on(document, 'visibilitychange', () => {
+    if (document.hidden) pause();
+  });
+  on(canvas, 'webglcontextlost', (e) => {
+    e.preventDefault();
+    restoreController?.abort();
+    pause();
+    $('menu-title').textContent = 'Graphics interrupted';
+    $('menu-detail').textContent = 'Waiting for the browser to restore graphics…';
+    $('restore-progress').hidden = true;
+    for (const id of ['resume', 'restart', 'recover']) $(id).disabled = true;
+    $('exit').focus();
+  });
+  on(canvas, 'webglcontextrestored', () => {
+    if (mode !== 'paused' && mode !== 'finished') return;
+    const controller = new AbortController();
+    restoreController = controller;
+    const { signal } = controller;
+    const bar = $('restore-progress');
+    bar.value = 0;
+    bar.hidden = false;
+    function onProgress(fraction, phase) {
+      if (signal.aborted) return;
+      bar.value = Math.max(bar.value, fraction);
+      if ($('menu-detail').textContent !== phase) $('menu-detail').textContent = phase;
+    }
+    onProgress(0, 'Restoring the driving view');
+    // A second loss can interrupt a partially uploaded stage. Wait for that
+    // attempt to leave the renderer before starting work on the new context.
+    restoring = restoring.then(async () => {
+      try {
+        signal.throwIfAborted();
+        await view.configure(route, car, { signal, onProgress, preserveCamera: true });
+        await view.startingGrid(state, { signal, onProgress });
+        signal.throwIfAborted();
+        for (const id of ['resume', 'restart', 'recover']) $(id).disabled = false;
+        showMenu(mode === 'finished', finishSummary);
+      } catch {
+        if (!signal.aborted) {
+          bar.hidden = true;
+          $('menu-detail').textContent = 'Return to the hub to reload the stage.';
+        }
+      } finally {
+        if (restoreController === controller) restoreController = undefined;
+      }
+    });
+  });
+  on($('pause'), 'click', pause);
+  on($('resume'), 'click', resume);
+  on($('restart'), 'click', restart);
+  on($('recover'), 'click', () => {
+    resume();
+    recover();
+  });
+  on($('exit'), 'click', onExit);
+  on($('view-camera'), 'click', () => {
+    view.changeCamera();
+    canvas.focus();
+  });
+  document.querySelectorAll('[data-drive]').forEach((b) => {
+    on(b, 'pointerdown', (e) => {
+      e.preventDefault();
+      sound.unlockOnInput();
+      b.setPointerCapture(e.pointerId);
+      touches.set(e.pointerId, b.dataset.drive);
+      b.classList.add('active');
+    });
+    const release = (e) => {
+      touches.delete(e.pointerId);
+      if (![...touches.values()].includes(b.dataset.drive)) b.classList.remove('active');
+    };
+    on(b, 'pointerup', release);
+    on(b, 'pointercancel', release);
+    on(b, 'lostpointercapture', release);
+  });
+  for (const id of ['resume', 'restart', 'recover']) $(id).disabled = false;
+  $('restore-progress').hidden = true;
+  restart();
+  if (document.hidden) pause();
+  last = performance.now();
+  frame = requestAnimationFrame(loop);
+  return {
+    dispose() {
+      cancelAnimationFrame(frame);
+      restoreController?.abort();
+      events.abort();
+      clear();
+      return restoring;
+    },
+  };
+}

@@ -1,0 +1,99 @@
+import { roadsideEnvironment } from '../roadside-probes.js';
+
+// The four interiors were lit and rendered from their centres in Blender.
+// Intersect the sightline with the room walls first, then sample the panorama
+// along that hit point. Curtains hang on a separate plane behind the sash.
+export function cottageGlazing(material, reflections) {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.roadsideAtlas = { value: reflections };
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nvarying vec3 vPaneEye, vPaneProbe; attribute vec3 paneProbe;',
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vec3 eye = cameraPosition - (modelMatrix * vec4(position, 1.)).xyz;
+        vec3 front = normalize(mat3(modelMatrix) * normal);
+        vPaneProbe = paneProbe;
+        vPaneEye = vec3(dot(eye, cross(vec3(0., 1., 0.), front)), eye.y, dot(eye, front));`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vPaneEye, vPaneProbe;')
+      .replace('#include <envmap_physical_pars_fragment>', roadsideEnvironment('vPaneProbe'))
+      .replace(
+        '#include <map_fragment>',
+        `
+        float roomIndex = floor(vMapUv.x * 4.);
+        vec2 pane = vec2(fract(vMapUv.x * 4.), vMapUv.y);
+        vec2 slope = -vPaneEye.xy / max(.001, vPaneEye.z);
+        // World metres. The opening is narrower than the room behind it.
+        vec3 start = vec3((pane.x-.5)*1.04, (pane.y-.5)*1.29+.16, -1.9);
+        vec3 ray = vec3(slope, 1.);
+        vec3 extent = vec3(1.68, 1.25, 1.9);
+        vec3 travel = (extent - sign(ray)*start) / max(abs(ray), vec3(.00001));
+        vec3 hit = normalize(start + ray * min(travel.z, min(travel.x, travel.y)));
+        vec2 panorama = vec2(.5 + atan(hit.x,hit.z)/6.2831853, .5 + asin(clamp(hit.y,-1.,1.))/3.14159265);
+        vec2 roomTile = vec2(mod(roomIndex,2.)*640., 576.-floor(roomIndex*.5)*320.);
+        vec3 room = texture2D(map, (roomTile + vec2(1.) + panorama*vec2(638.,318.))/vec2(1280.,896.)).rgb;
+        vec2 linenUV = pane + slope * vec2(.105,.085);
+        vec4 linen = texture2D(map, (vec2(roomIndex*320.+1.,1.) + clamp(linenUV,0.,1.)*vec2(318.,254.))/vec2(1280.,896.));
+        float inFrame = step(0.,min(linenUV.x,linenUV.y))*step(max(linenUV.x,linenUV.y),1.);
+        vec3 inside = mix(room*.17, linen.rgb*.38, linen.a*inFrame);
+        diffuseColor.rgb = vec3(.003);
+      `,
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        `
+        float facing = clamp(dot(normal, normalize(vViewPosition)), 0., 1.);
+        float transmission = .95 * (1. - pow(1.-facing, 5.));
+        outgoingLight += inside * transmission;
+        #include <opaque_fragment>`,
+      );
+  };
+}
+
+// The height samples come from the two ends of this wall at its actual site.
+// Rain splash follows the slope and weak runs start at the ends of the sills.
+export function wallWeather(material, variation, timber) {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.wallVariation = { value: variation };
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nattribute vec4 wallClimate; varying vec4 vClimate; varying vec2 vWallSite;',
+      )
+      .replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\nvClimate=wallClimate; vWallSite=position.xz;',
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nuniform sampler2D wallVariation; varying vec4 vClimate; varying vec2 vWallSite;',
+      )
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        vec3 grain = texture2D(wallVariation, (vWallSite + vec2(vMapUv.y*1.8,-vMapUv.y*2.3))*.14).rgb;
+        float grit = texture2D(wallVariation,vMapUv*vec2(3.6,2.2)).b;
+        float splash = 1.-smoothstep(.015,.30+.44*grain.g+.12*grit, vClimate.x);
+        float belowSill = fract(vClimate.w);
+        float edge = abs(fract(vClimate.z)-.5);
+        float track = (1.-smoothstep(.012,.076,abs(edge-.17+(grain.b-.5)*.052))) *
+                      (1.-smoothstep(.01,.32,belowSill));
+        float eave = 1.-smoothstep(.02,.51, vClimate.y);
+        float wear = clamp(splash*(.48+.37*grit)+track*(.21+.21*grain.r),0.,1.);
+        diffuseColor.rgb *= mix(vec3(1.),vec3(${timber ? '.60,.64,.59' : '.62,.65,.55'}),wear);
+        diffuseColor.rgb *= 1. + (grain.r-.5)*${timber ? '.15' : '.18'};
+      `,
+      )
+      .replace(
+        '#include <aomap_fragment>',
+        '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= 1.-.26*eave-.13*splash;',
+      );
+  };
+  material.customProgramCacheKey = () => (timber ? 'weathered-log-wall' : 'weathered-plaster-wall');
+}

@@ -1,0 +1,331 @@
+// Full WebGL control checks on loopback, including real multi-touch events.
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { extname, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+
+const root = fileURLToPath(new URL('../../../', import.meta.url));
+const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml',
+  '.webp': 'image/webp', '.woff2': 'font/woff2', '.json': 'application/json', '.png': 'image/png' };
+const server = createServer(async (req, res) => {
+  try {
+    let path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
+    if (path.endsWith('/')) path += 'index.html';
+    const file = resolve(root, '.' + path);
+    if (!file.startsWith(resolve(root) + sep)) throw new Error('Invalid path');
+    const data = await readFile(file);
+    res.writeHead(200, { 'Content-Type': types[extname(file)] || 'application/octet-stream' }).end(data);
+  } catch {
+    res.writeHead(404).end();
+  }
+});
+await new Promise(done => server.listen(0, '127.0.0.1', done));
+const origin = 'http://127.0.0.1:' + server.address().port;
+const address = origin + '/fun/rally/';
+const errors = [];
+let browser;
+
+async function openPage(options = {}) {
+  const context = await browser.newContext({ viewport: { width: 920, height: 580 }, deviceScaleFactor: 0.75, ...options });
+  await context.route(url => url.origin !== origin, route => route.fulfill({ body: '', contentType: 'text/javascript' }));
+  await context.addInitScript(() => { window.protocodusAnalyticsConfig = { debug: true, transport: 'gtm', tagManagerId: '' }; });
+  const page = await context.newPage();
+  page.on('console', entry => {
+    if (entry.type() === 'error' || /WebGL: INVALID_(OPERATION|ENUM|VALUE)/.test(entry.text())) errors.push(entry.text());
+  });
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('response', response => {
+    if (response.url().startsWith(origin) && response.status() >= 400) errors.push(response.status() + ' ' + response.url());
+  });
+  await page.goto(address);
+  await page.locator('.stage-card').first().waitFor();
+  return page;
+}
+
+async function openRace(page, trigger = '#start') {
+  await page.locator(trigger).click();
+  await page.waitForFunction(() => document.querySelector('#load-title').textContent === 'Stage unavailable'
+    || (!document.querySelector('#race').hidden && document.querySelector('#loading').hidden), null, { timeout: 60000 });
+  assert.ok(await page.locator('#race-hud').isVisible(), (await page.locator('#load-status').textContent()) + '\n' + errors.join('\n'));
+}
+
+async function verifyWebGLFrame(page) {
+  const canvas = page.locator('#road-view');
+  assert.ok(await canvas.evaluate(canvas => {
+    const gl = canvas.getContext('webgl2');
+    return gl && !gl.isContextLost();
+  }));
+  // The stationary countdown reuses its composited frame. WebGL may discard
+  // its drawing buffer after presenting it, so sample the visible road itself.
+  const box = await canvas.boundingBox();
+  const pixels = await page.screenshot({ clip: {
+    x: box.x + box.width * 0.28, y: box.y + box.height * 0.51,
+    width: box.width * 0.44, height: box.height * 0.18,
+  } });
+  const colors = await page.evaluate(async png => {
+    const image = new Image();
+    image.src = 'data:image/png;base64,' + png;
+    await image.decode();
+    const copy = document.createElement('canvas');
+    copy.width = 32; copy.height = 20;
+    const ctx = copy.getContext('2d');
+    ctx.drawImage(image, 0, 0, 32, 20);
+    const rgba = ctx.getImageData(0, 0, 32, 20).data;
+    const colors = new Set();
+    for (let i = 0; i < rgba.length; i += 4) colors.add((rgba[i] << 16) + (rgba[i + 1] << 8) + rgba[i + 2]);
+    return colors.size;
+  }, pixels.toString('base64'));
+  assert.ok(colors > 20, 'the starting grid is visible through the countdown');
+}
+
+async function checkHub(page) {
+  assert.match(await page.title(), /Rally Atlas/);
+  const renderModules = await page.evaluate(() => performance.getEntriesByType('resource')
+    .map(entry => new URL(entry.name).pathname)
+    .filter(path => path.endsWith('/three.module.min.js') || path.includes('/world/scenery.js') || path.endsWith('/rally/cars.js')));
+  assert.deepEqual(renderModules, [], 'the hub starts independently of the 3D scene and model builders');
+  assert.equal(await page.locator('.stage-card').count(), 4);
+  assert.ok(parseFloat(await page.locator('#stage-length').textContent()) > 3);
+  await page.locator('.controls-open').click();
+  assert.match(await page.locator('#controls-dialog[open]').textContent(), /Handbrake/);
+  await page.locator('#controls-close').click();
+  await page.locator('#route-briefing').click();
+  await page.locator('#map-dialog[open] #briefing-chart[aria-label]').waitFor();
+  assert.match(await page.locator('#map-description').textContent(), /terrain contours/i);
+  await page.locator('#map-close').click();
+  await page.locator('.stage-card').first().click();
+  assert.match(await page.locator('#sector-name').textContent(), /Valdštejn/i);
+  await page.locator('#sector-next').click();
+  assert.match(await page.locator('#sector-name').textContent(), /Janova/i);
+  await page.locator('#sector-close').click();
+  await page.locator('.tabs [data-panel="records"]').click();
+  assert.deepEqual(await page.locator('#records time').allTextContents(), ['—', '—']);
+  await page.locator('.tabs [data-panel="garage"]').click();
+  assert.equal(await page.locator('.garage-card').count(), 3);
+  await page.locator('[data-car="subaru"]').click();
+  assert.equal(await page.locator('[data-car="subaru"]').getAttribute('aria-pressed'), 'true');
+  await page.locator('#garage-panel .back-hub').click();
+  assert.match(await page.locator('#car-name').textContent(), /Subaru/i);
+  await page.locator('#direction').selectOption('reverse');
+  assert.match(await page.locator('.stage-card').first().getAttribute('aria-label'), /Hrubá Skála/i);
+  await page.locator('#sound').click();
+  await page.reload();
+  assert.equal(await page.locator('#direction').inputValue(), 'reverse');
+  assert.match(await page.locator('#car-name').textContent(), /Subaru/i);
+  assert.equal(await page.locator('#sound').getAttribute('aria-label'), 'Unmute audio');
+  await page.locator('#direction').selectOption('forward');
+}
+
+async function checkInterruptedStart(page) {
+  const texture = '**/world/old_stone_wall.webp';
+  let release, first = true;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route(texture, async route => {
+    if (first) {
+      first = false;
+      await held;
+    }
+    // A truncated asset also exercises the fallback image decoder and retry.
+    await route.fulfill({ contentType: 'image/webp', body: 'incomplete' });
+  });
+  try {
+    await page.locator('#direction').selectOption('reverse');
+    const request = page.waitForRequest(texture);
+    await page.locator('#start').click();
+    await request;
+    assert.ok(await page.locator('#loading').isVisible());
+    assert.equal(await page.locator('#loading').getAttribute('data-direction'), 'reverse');
+    assert.ok(await page.locator('#race-hud').isHidden());
+    await page.locator('#load-exit').click();
+    assert.ok(await page.locator('#start').evaluate(el => document.activeElement === el));
+    // Start again before releasing the first request. Its completion must
+    // never dismiss the new overlay, change its selection, or start its clock.
+    await page.locator('#direction').selectOption('forward');
+    await page.locator('#start').click();
+    release();
+    await page.waitForFunction(() => document.querySelector('#load-title').textContent === 'Stage unavailable');
+    assert.equal(await page.locator('#loading').getAttribute('data-direction'), 'forward');
+    assert.match(await page.locator('#load-direction').textContent(), /Forward/);
+    assert.ok(await page.locator('#load-retry').evaluate(el => document.activeElement === el));
+    assert.ok(await page.locator('#race-hud').isHidden());
+  } finally {
+    release();
+    await page.unroute(texture);
+  }
+}
+
+async function checkKeyboardDrive() {
+  const page = await openPage();
+  await checkHub(page);
+  // Keep the full course and renderer in use while limiting software fill rate.
+  await page.setViewportSize({ width: 580, height: 365 });
+  await checkInterruptedStart(page);
+  await openRace(page, '#load-retry');
+  const resize = await page.evaluateHandle(() => {
+    const writes = [];
+    const observer = new MutationObserver(records => writes.push(...records.map(record => record.attributeName)));
+    observer.observe(document.querySelector('#road-view'), { attributeFilter: ['width', 'height'] });
+    return { writes, observer };
+  });
+  await page.setViewportSize({ width: 600, height: 375 });
+  await page.waitForFunction(probe => probe.writes.length >= 2, resize);
+  const writes = await resize.evaluate(probe => {
+    probe.observer.disconnect();
+    return probe.writes.sort();
+  });
+  assert.deepEqual(writes, ['height', 'width'], 'resize the drawing buffer once per viewport change');
+  await resize.dispose();
+  await verifyWebGLFrame(page);
+  assert.match(await page.locator('#hud-stage').textContent(), /Forward/i);
+  assert.equal(await page.locator('#pace-symbol').getAttribute('href'), '#bend-Fast');
+  assert.match(await page.locator('#pace-call').textContent(), /right/i);
+  await page.keyboard.down('ArrowUp');
+  await page.waitForFunction(() => Number(document.querySelector('#speed').textContent) >= 19
+    && parseFloat(document.querySelector('#progress').textContent) > 0, null, { timeout: 45000 });
+  await page.keyboard.up('ArrowUp');
+  await page.keyboard.press('c');
+  await page.keyboard.press('Escape');
+  await page.locator('#race-menu').waitFor();
+  const pausedTime = await page.locator('#timer').textContent();
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  assert.equal(await page.locator('#timer').textContent(), pausedTime);
+  await page.locator('#recover').click();
+  assert.equal(await page.locator('#pace-note').textContent(), 'Recovery +3 s');
+  assert.ok(await page.locator('#pace-note svg').isHidden());
+  assert.equal(await page.locator('#speed').textContent(), '0');
+  await page.locator('#pause').click();
+  await page.locator('#restart').click();
+  await page.waitForFunction(() => document.querySelector('#timer').textContent === '0:00.00');
+  assert.equal(parseFloat(await page.locator('#progress').textContent()), 0);
+  await page.keyboard.press('Escape');
+  await page.locator('#resume').click();
+  assert.ok(await page.locator('#race-menu').isHidden());
+  await page.keyboard.press('Escape');
+  await page.locator('#exit').click();
+  assert.ok(await page.locator('#stages-panel').isVisible());
+  // Record the state in the click task itself, even when the GPU prepares a
+  // cached grid faster than the next automation round trip.
+  const quick = await page.evaluate(() => {
+    document.querySelector('#start').click();
+    return {
+      active: document.querySelector('#race').classList.contains('quick-grid'),
+      hub: !document.querySelector('#hub').hidden && document.querySelector('#hub').inert,
+      cancel: document.activeElement === document.querySelector('#load-exit'),
+    };
+  });
+  assert.deepEqual(quick, { active: true, hub: true, cancel: true });
+  await page.waitForFunction(() => !document.querySelector('#race-hud').hidden);
+  assert.ok(await page.locator('#hub').isHidden());
+  await verifyWebGLFrame(page);
+  await page.context().close();
+}
+
+async function checkTouchDrive() {
+  const page = await openPage({ hasTouch: true, isMobile: true, viewport: { width: 640, height: 360 } });
+  await page.locator('#direction').selectOption('reverse');
+  await openRace(page);
+  assert.match(await page.locator('#hud-stage').textContent(), /Reverse/i);
+  await page.locator('[data-drive="throttle"]').waitFor();
+  const point = async (id, action) => {
+    const box = await page.locator('[data-drive="' + action + '"]').boundingBox();
+    assert.ok(box && box.width >= 32 && box.height >= 40);
+    return { id, x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  const gas = await point(1, 'throttle'), left = await point(2, 'left');
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [gas] });
+  await page.waitForFunction(() => Number(document.querySelector('#speed').textContent) > 12, null, { timeout: 45000 });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [gas, left] });
+  await page.waitForFunction(() => document.querySelectorAll('[data-drive].active').length === 2);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await page.waitForFunction(() => !document.querySelector('[data-drive].active'));
+  await page.locator('#pause').tap();
+  await page.locator('#exit').tap();
+  await page.context().close();
+}
+
+async function checkFinishRecords() {
+  const page = await openPage({ viewport: { width: 480, height: 320 } });
+  await page.addStyleTag({ content: '#road-view { width: 240px; height: 135px }' });
+  // Only this isolated finish-flow case supplies a rapid centreline replay.
+  // Every timing gate, the finish, persistence and the UI still run normally.
+  // Loading the genuine module under a query URL keeps the wrapper out of its own imports.
+  await page.route(url => url.pathname === '/fun/rally/physics.js' && !url.search, route => route.fulfill({
+    contentType: 'text/javascript',
+    body: `export * from './physics.js?real';
+      import { resetVehicle } from './physics.js?real';
+      export function stepVehicle(state, input, dt, car, stage, course) {
+        return resetVehicle(state, course, Math.min(course.length, state.distance + 20));
+      }`
+  }));
+  for (const [direction, car] of [['forward', 'audi'], ['reverse', 'lancia']]) {
+    await page.locator('.tabs [data-panel="garage"]').click();
+    await page.locator('[data-car="' + car + '"]').click();
+    await page.locator('#garage-panel .back-hub').click();
+    await page.locator('#direction').selectOption(direction);
+    await openRace(page);
+    await page.locator('#race-menu').waitFor({ timeout: 60000 });
+    assert.match(await page.locator('#menu-title').textContent(), /Stage complete/i);
+    assert.match(await page.locator('#menu-detail').textContent(), /Personal best/i);
+    const splits = await page.locator('#split-times dd').allTextContents();
+    assert.equal(splits.length, 4);
+    const parseTime = time => {
+      assert.match(time, /^\d+:\d{2}\.\d{2}$/);
+      const [minutes, seconds] = time.split(':').map(Number);
+      return minutes * 60 + seconds;
+    };
+    const seconds = splits.map(parseTime);
+    assert.ok(seconds.every(value => Number.isFinite(value) && value > 0));
+    const elapsed = parseTime(await page.locator('#timer').textContent());
+    assert.ok(Math.abs(seconds.reduce((sum, time) => sum + time, 0) - elapsed) < 0.05, 'sector times add up to the finish time');
+    assert.ok(await page.locator('#resume').isHidden());
+    const finish = await page.evaluate(() => window.dataLayer.filter(entry => entry.event === 'protocodus.game_end').at(-1)?.analytics);
+    assert.equal(finish?.level, 'czech_' + direction);
+    assert.equal(finish.result, 'win');
+    if (direction === 'forward') {
+      const contextControl = await page.locator('#road-view').evaluateHandle(canvas => canvas.getContext('webgl2').getExtension('WEBGL_lose_context'));
+      await contextControl.evaluate(extension => extension.loseContext());
+      await page.waitForFunction(() => document.querySelector('#restart').disabled);
+      assert.ok(await page.locator('#exit').evaluate(button => button === document.activeElement));
+      assert.ok(await page.locator('#restore-progress').isHidden());
+      await contextControl.evaluate(extension => extension.restoreContext());
+      await page.waitForFunction(() => {
+        const progress = document.querySelector('#restore-progress');
+        return !progress.hidden && progress.value > 0 && progress.value < 1;
+      });
+      await page.waitForFunction(() => !document.querySelector('#restart').disabled, null, { timeout: 60000 });
+      assert.ok(await page.locator('#restore-progress').isHidden());
+      assert.equal(await page.locator('#menu-title').textContent(), 'Stage complete');
+      assert.deepEqual(await page.locator('#split-times dd').allTextContents(), splits);
+      await contextControl.dispose();
+    }
+    await page.locator('#exit').click();
+  }
+  await page.reload();
+  await page.locator('.tabs [data-panel="records"]').click();
+  const rows = await page.locator('#records .record').allInnerTexts();
+  assert.equal(rows.length, 2);
+  assert.match(rows[0], /Forward[\s\S]*Audi Sport quattro/i);
+  assert.match(rows[1], /Reverse[\s\S]*Lancia Delta/i);
+  for (const row of rows) assert.match(row, /\b\d+:\d{2}\.\d{2}\b/);
+  await page.context().close();
+}
+
+try {
+  browser = await chromium.launch({
+    ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}),
+    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']
+  });
+  await checkKeyboardDrive();
+  console.log('Rally hub, cancelled load, failed-asset retry, keyboard driving and recovery passed.');
+  await checkTouchDrive();
+  console.log('Rally reverse stage and multi-touch driving passed.');
+  await checkFinishRecords();
+  assert.deepEqual(errors, [], 'browser errors or failed local assets');
+  console.log('Rally browser checks passed: hub, garage, WebGL, keyboard, touch, pause, recovery, restart and persistent finish records.');
+} finally {
+  await browser?.close();
+  await new Promise(resolve => server.close(resolve));
+}

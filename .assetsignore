@@ -17,6 +17,7 @@ fun/ashline/assets/generated/tank.webp
 fun/tyran/assets/sprites/source/**
 
 # Development and QA files are not public website assets
+work/**
 **/.claude/**
 **/.entire/**
 **/.playwright-mcp/**

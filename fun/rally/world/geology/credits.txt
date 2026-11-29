@@ -1,0 +1,22 @@
+Bohemian Pass — ground and bedrock materials
+
+The sandstone face and its OpenGL tangent-space normal are original reference-guided tiles created for this stage. The erosion and terrain-variation masks are deterministic procedural textures. The original 16-metre bedding tile encodes differential relief, sheltered fractures and mineral wash. Detached blocks in the pass use the parent sandstone colour over the photogrammetric surface relief.
+
+The following Poly Haven CC0 scans supply the aggregate, soil, moss and contrasting field covers. The browser assets are locally resized, compressed and, for the pasture material, color graded.
+https://polyhaven.com/license
+https://polyhaven.com/a/asphalt_04
+https://polyhaven.com/a/brown_mud_rocks_01
+https://polyhaven.com/a/rock_pitted_mossy
+https://polyhaven.com/a/grass_ground
+https://polyhaven.com/a/withered_grass
+
+Asphalt 04 supplies the road's measured tangent normal and roughness. Brown
+Mud Rocks 01 supplies the soil normal and ambient occlusion. Grass Ground
+supplies the pasture normal. The road and soil packs store the two normal
+components in red/green and a linear scalar in blue. All three use lossless
+RGB compression so the channels stay independent.
+
+The road cuts, angular talus and moss-covered fieldstones include geometry and albedo/normal data from these CC0 photogrammetric assets. The stage uses nine UV-preserving Blender decimations, a shared three-material texture atlas and spatially instanced meshes.
+https://polyhaven.com/a/rock_face_01
+https://polyhaven.com/a/boulder_01
+https://polyhaven.com/a/rock_moss_set_02

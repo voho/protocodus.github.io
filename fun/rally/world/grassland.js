@@ -1,0 +1,335 @@
+import * as THREE from 'three';
+import { finishSteps } from './construction.js';
+import { hash, noise, smooth } from './geology/surface.js';
+import { meadowAlbedo, meadowMoisture } from './meadow.js';
+import { fieldMargins, grassSurfaceSteps } from './grass-surface.js';
+import { layFarmDrives } from './architecture/driveways.js';
+import { thinLeafLighting } from './flora/lighting.js';
+import { woodlandHabitat } from './flora/habitat.js';
+
+const chunkWidth = 24;
+const fieldWidth = 52;
+const farRange = 115;
+const density = 80; // blades per square metre in the foreground
+const tiers = [
+  { fraction: 0.07, distance: 80 },
+  { fraction: 0.25, distance: 37 },
+  { fraction: 1, distance: 0 },
+];
+
+// Every prefix of the distribution covers the complete square. Changing
+// level of detail removes stems throughout the field without exposing discs.
+function bladesPerCell(span) {
+  const pos = [],
+    normals = [],
+    colors = [],
+    roots = [],
+    index = [];
+  const counts = [];
+  const total = density * span * span;
+  for (let i = 0; i < total; i++) {
+    const random = (k) => hash(i, k, 825);
+    const u = ((i + 0.5) * 0.754877666 + random(1) * 0.032) % 1;
+    const v = ((i + 0.5) * 0.569840296 + random(2) * 0.032) % 1;
+    const rank = (i + 0.5) / total;
+    const angle = random(3) * Math.PI * 2,
+      ax = Math.cos(angle),
+      az = Math.sin(angle);
+    const height = 0.3 + random(4) ** 0.83 * 1.03,
+      lean = 0.021 + random(5) ** 1.4 * 0.19;
+    const width = 0.0031 + random(6) ** 2 * 0.0066,
+      pale = random(7),
+      light = 0.54 + 0.75 * random(11);
+    function vertex(across, along, y, r, g, b) {
+      pos.push(across * ax - along * az, y, across * az + along * ax);
+      normals.push(-az * 0.51 * y, 1, ax * 0.51 * y);
+      roots.push(u, v, rank);
+      const leafLight = 1 + (light - 1) * Math.min(y, 1);
+      colors.push(r * leafLight, g * leafLight, b * leafLight);
+    }
+    const base = pos.length / 3;
+    // The tips carry more transmitted daylight; at the roots the leaf uses
+    // the same diffuse pigment and slope normal as the soil beneath it.
+    vertex(-width, 0, 0, 0.98, 0.98, 0.96);
+    vertex(width, 0, 0, 0.99, 1, 0.96);
+    vertex(-width * 0.66, lean * 0.28, height * 0.58, 0.7 + 0.38 * pale, 0.88, 0.75);
+    vertex(width * 0.66, lean * 0.28, height * 0.58, 0.82 + 0.38 * pale, 1.04, 0.85);
+    vertex(0, lean, height, 0.89 + 0.85 * pale, 1.09 + 0.18 * pale, 0.98 - 0.3 * pale);
+    index.push(base, base + 1, base + 2, base + 2, base + 1, base + 3, base + 2, base + 3, base + 4);
+    // Only a fraction of the taller stems carry a branching seed panicle.
+    if (random(8) > 0.91) {
+      const stem = pos.length / 3;
+      const h = height * 1.38;
+      vertex(-0.0018, 0, 0, 1.01, 1.02, 0.93);
+      vertex(0.0018, 0, 0, 1.01, 1.02, 0.93);
+      vertex(0, 0.035, h, 1.65, 1.23, 0.7);
+      index.push(stem, stem + 1, stem + 2);
+      for (let j = 0; j < 4; j++) {
+        const side = j % 2 ? 1 : -1,
+          level = h * (0.7 + j * 0.065),
+          k = pos.length / 3;
+        vertex(0, 0.025, level, 1.18, 1.01, 0.71);
+        vertex(side * 0.012, 0.035, level + 0.057, 1.82, 1.31, 0.74);
+        vertex(side * 0.038, 0.045, level + 0.077, 1.64, 1.21, 0.77);
+        index.push(k, k + 1, k + 2);
+      }
+    }
+    counts.push(index.length);
+  }
+  return {
+    position: new THREE.Float32BufferAttribute(pos, 3),
+    normal: new THREE.Float32BufferAttribute(normals, 3),
+    color: new THREE.Float32BufferAttribute(colors, 3),
+    bladeRoot: new THREE.Float32BufferAttribute(roots, 3),
+    index: new THREE.Uint16BufferAttribute(index, 1),
+    limits: tiers.map((t) => counts[Math.max(0, Math.ceil(total * t.fraction) - 1)]),
+    // End index of each entire blade, including its optional seed head.
+    bladeEnds: counts,
+  };
+}
+
+function leafMaterial(wind) {
+  const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.grassTime = wind;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        attribute vec3 bladeRoot;
+        attribute vec4 fieldCell, fieldBed, fieldGrowth, fieldColor;
+        uniform float grassTime;
+        float interpolateTriangle(vec4 corners, vec2 uv) {
+          return corners.x*(1.-max(uv.x,uv.y))+corners.w*min(uv.x,uv.y)
+                +corners.y*max(0.,uv.x-uv.y)+corners.z*max(0.,uv.y-uv.x);
+        }`,
+      )
+      .replace(
+        '#include <beginnormal_vertex>',
+        `#include <beginnormal_vertex>
+        // Translate the distribution on a torus independently in each square.
+        vec2 seed=vec2(fieldCell.w,fieldColor.w);
+        vec2 uv=fract(bladeRoot.xy+seed);
+        vec2 base=fieldCell.xy+uv*fieldCell.z;
+        float y=interpolateTriangle(fieldBed,uv);
+        vec2 slope=uv.x>uv.y?vec2(fieldBed.y-fieldBed.x,fieldBed.w-fieldBed.y):
+                               vec2(fieldBed.w-fieldBed.z,fieldBed.z-fieldBed.x);
+        float turn=6.2831853*seed.x;
+        mat2 orientation=mat2(cos(turn),sin(turn),-sin(turn),cos(turn));
+        vec2 leanNormal=orientation*normal.xz;
+
+        float h=max(0.,interpolateTriangle(fieldGrowth,uv));
+        vec2 worldBase=base+modelMatrix[3].xz;
+        float gust=sin(worldBase.x*.14+worldBase.y*.063+grassTime*1.56)
+                   +.36*sin(worldBase.y*.22-worldBase.x*.037+grassTime*2.14);
+        vec3 groundNormal=normalize(vec3(-slope.x,fieldCell.z,-slope.y));
+        vec3 bladeNormal=normalize(groundNormal + vec3(leanNormal.x*2.1-gust*.12, .02, leanNormal.y*2.1-gust*.04));
+        objectNormal=normalize(mix(groundNormal,bladeNormal,smoothstep(.0,.64,position.y)));
+        float distanceToEye=length(worldBase-cameraPosition.xz);
+        float keep=mix(.25,1.,1.-smoothstep(15.,37.,distanceToEye))
+                   -.18*smoothstep(43.,80.,distanceToEye);
+        float emergence=1.-smoothstep(keep-.06,keep,bladeRoot.z);
+        h*=emergence*(1.-smoothstep(84.,112.,distanceToEye));`,
+      )
+      .replace('#include <color_vertex>', '#include <color_vertex>\nvColor.rgb*=fieldColor.rgb;')
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vec2 bend=orientation*position.xz*min(1.8,h*3.1);
+
+        vec2 wiggle=(vec2(.062,.025)*gust+vec2(.040,.012))*h*position.y*position.y;
+        transformed=vec3(base.x+bend.x+wiggle.x,y-.014+h*position.y,base.y+bend.y+wiggle.y);`,
+      );
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <normal_fragment_begin>',
+      '#include <normal_fragment_begin>\nnormal*=faceDirection;',
+    );
+    thinLeafLighting(shader, 0.71);
+  };
+  return material;
+}
+
+export function placeGrassland(ctx) {
+  return finishSteps(placeGrasslandSteps(ctx));
+}
+
+export function* placeGrasslandSteps(ctx) {
+  const { route, root } = ctx,
+    margins = fieldMargins(ctx),
+    ground = yield* grassSurfaceSteps(ctx);
+  yield* layFarmDrives(ctx, ground);
+  ctx.drivingGround = ground;
+  const material = leafMaterial(ctx.windTime),
+    prototypes = [null, bladesPerCell(1), bladesPerCell(2)];
+  const tint = new THREE.Color(),
+    rendered = [];
+  const bounds = route.bounds;
+
+  // Sample ecology and soil at shared corners, never once per isolated tuft.
+  function corner(x, z) {
+    const p = route.project(x, z),
+      rim = p.offset - p.width * 0.5;
+    const y = ground(x, z, p);
+    const fence = margins.fenceDistance(x, z);
+    const clearance = Math.min(rim - 0.32, margins.clearance(x, z));
+    if (
+      clearance <= 0 ||
+      p.offset > fieldWidth + 3 ||
+      ((p.distance < 0.001 || p.distance > route.length - 0.001) &&
+        Math.abs((x - p.x) * Math.sin(p.heading) - (z - p.z) * Math.cos(p.heading)) > 30)
+    )
+      return { y, h: -0.42, shade: 0, margin: rim, fence };
+    const shade = ctx.shadeAt(x, z),
+      moisture = meadowMoisture(x, z);
+    const patch = noise(x * 0.087, z * 0.1, 533),
+      sway = noise(x * 0.027 + z * 0.01, z * 0.045, 37);
+    const wooded = woodlandHabitat(p.distance / route.length, p.lateral, x, z, shade).cover;
+    const vergeWidth = 1.65 + 1.12 * noise(p.distance * 0.046, Math.sign(p.lateral) * 5, 216);
+    const mown = smooth(vergeWidth - 0.6, vergeWidth + 1.35, rim);
+    const short = 0.045 + 0.047 * patch;
+    const meadow = (0.17 + 0.26 * sway + 0.11 * (1 - moisture)) * (0.43 + 1.18 * smooth(0.12, 0.86, patch));
+    let h = THREE.MathUtils.lerp(short, meadow, mown);
+    h *= 1 - Math.min(0.79, 0.55 * shade + 0.3 * wooded);
+    if (fence < 2.8) {
+      const uncut = noise(x * 0.087, z * 0.079, 143);
+      const sheltered = 1 - smooth(0.18, 1.21 + 1.44 * uncut, fence);
+      h = THREE.MathUtils.lerp(h, 0.42 + 0.19 * patch + 0.33 * uncut, sheltered * smooth(0.3, 1.2, rim));
+    }
+    h *= smooth(0, 0.56, clearance) * (1 - smooth(fieldWidth - 6, fieldWidth + 1, p.offset));
+    return { y, h, shade, margin: rim, fence };
+  }
+
+  function buildChunk(cx, cz) {
+    const cache = new Map(),
+      groups = [null, [], []];
+    function sample(x, z) {
+      const key = (x - cx) * 32 + z - cz;
+      let v = cache.get(key);
+      if (!v) {
+        v = corner(x, z);
+        cache.set(key, v);
+      }
+      return v;
+    }
+    function plant(x, z, span) {
+      const a = sample(x, z),
+        b = sample(x + span, z),
+        c = sample(x, z + span),
+        d = sample(x + span, z + span);
+      // Resolve the gravel edge, gateways and fence lines at one-metre spacing.
+      if (
+        span === 2 &&
+        Math.min(a.margin, b.margin, c.margin, d.margin) < fieldWidth &&
+        (Math.min(a.margin, b.margin, c.margin, d.margin) < 4.8 ||
+          Math.min(a.fence, b.fence, c.fence, d.fence) < 2.8)
+      ) {
+        for (const dx of [0, 1]) for (const dz of [0, 1]) plant(x + dx, z + dz, 1);
+        return;
+      }
+      if (Math.max(a.h, b.h, c.h, d.h) <= 0.018) return;
+      const shade = (a.shade + b.shade + c.shade + d.shade) * 0.25;
+      meadowAlbedo(x + span * 0.5, z + span * 0.5, tint).multiplyScalar(1 - shade * 0.15);
+      groups[span].push([
+        x - cx,
+        z - cz,
+        span,
+        hash(x, z, 840),
+        a.y,
+        b.y,
+        c.y,
+        d.y,
+        a.h,
+        b.h,
+        c.h,
+        d.h,
+        tint.r,
+        tint.g,
+        tint.b,
+        hash(x, z, 99),
+      ]);
+    }
+    for (let x = cx; x < cx + chunkWidth; x += 2)
+      for (let z = cz; z < cz + chunkWidth; z += 2) plant(x, z, 2);
+    for (const span of [1, 2]) {
+      const rows = groups[span];
+      if (!rows.length) continue;
+      const shape = prototypes[span],
+        g = new THREE.InstancedBufferGeometry();
+      for (const name of ['position', 'normal', 'color', 'bladeRoot']) g.setAttribute(name, shape[name]);
+      g.setIndex(shape.index);
+      g.instanceCount = rows.length;
+      const table = new Float32Array(rows.length * 16);
+      let low = Infinity,
+        high = -Infinity;
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[i];
+        table.set(row, i * 16);
+        for (let k = 4; k < 8; k++) {
+          low = Math.min(low, row[k]);
+          high = Math.max(high, row[k] + Math.max(0, row[k + 4]) * 1.7);
+        }
+      }
+      const data = new THREE.InstancedInterleavedBuffer(table, 16);
+      for (const [name, offset] of [
+        ['fieldCell', 0],
+        ['fieldBed', 4],
+        ['fieldGrowth', 8],
+        ['fieldColor', 12],
+      ])
+        g.setAttribute(name, new THREE.InterleavedBufferAttribute(data, 4, offset));
+      g.boundingBox = new THREE.Box3(
+        new THREE.Vector3(-0.5, low - 0.25, -0.5),
+        new THREE.Vector3(chunkWidth + 0.5, high + 0.2, chunkWidth + 0.5),
+      );
+      g.boundingSphere = g.boundingBox.getBoundingSphere(new THREE.Sphere());
+      const mesh = new THREE.Mesh(g, material);
+      mesh.position.set(cx, 0, cz);
+      mesh.receiveShadow = true;
+      mesh.name = 'Meadow grass';
+      mesh.userData.grass = true;
+      mesh.userData.range = farRange;
+      root.add(mesh);
+      rendered.push({ mesh, shape, x: cx + chunkWidth / 2, z: cz + chunkWidth / 2 });
+    }
+  }
+  for (
+    let x = Math.floor((bounds.minX - 60) / chunkWidth) * chunkWidth;
+    x < bounds.maxX + 60;
+    x += chunkWidth
+  )
+    for (
+      let z = Math.floor((bounds.minZ - 60) / chunkWidth) * chunkWidth;
+      z < bounds.maxZ + 60;
+      z += chunkWidth
+    ) {
+      if (route.project(x + chunkWidth / 2, z + chunkWidth / 2).offset < fieldWidth + chunkWidth * 0.72) {
+        yield (x - bounds.minX + 60) / (bounds.maxX - bounds.minX + 144);
+        buildChunk(x, z);
+      }
+    }
+  return (camera, detail = 0) => {
+    for (const cell of rendered) {
+      if (!cell.mesh.visible) continue;
+      const closest = Math.max(
+        0,
+        Math.hypot(camera.position.x - cell.x, camera.position.z - cell.z) - chunkWidth * 0.71,
+      );
+      let count;
+      if (detail === 0) {
+        // The shader has already hidden every stem beyond the next prefix.
+        const lod = closest > tiers[0].distance + 5 ? 0 : closest > tiers[1].distance + 5 ? 1 : 2;
+        count = cell.shape.limits[lod];
+      } else {
+        // Prefixes are spatially distributed. As distance increases this
+        // removes individual blades across the field, preserving the sward.
+        const near = detail === 1 ? 0.31 : 0.055;
+        const range = detail === 1 ? 78 : 44;
+        const fraction = near * (1 - smooth(0, range, closest)) ** 2;
+        const end = Math.round(cell.shape.bladeEnds.length * fraction);
+        count = end > 0 ? cell.shape.bladeEnds[end - 1] : 0;
+      }
+      cell.mesh.geometry.setDrawRange(0, count);
+      if (!count) cell.mesh.visible = false;
+    }
+  };
+}

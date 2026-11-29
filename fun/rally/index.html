@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Rally Atlas — Classic Rally Time Trials | Protocodus</title>
+  <meta name="description" content="Drive three classic rally cars through a Bohemian sandstone pass. Race from Valdštejn to Hrubá Skála or reverse the stage to set a new personal best.">
+  <meta name="theme-color" content="#111315">
+  <meta property="og:title" content="Rally Atlas — Classic Rally Time Trials | Protocodus">
+  <meta property="og:description" content="Drive three classic rally cars through a Bohemian sandstone pass. Race from Valdštejn to Hrubá Skála or reverse the stage to set a new personal best.">
+  <meta property="og:site_name" content="Protocodus">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:url" content="https://protocodus.cz/fun/rally/">
+  <meta property="og:image" content="https://protocodus.cz/fun/rally/art/rally-card.webp">
+  <meta property="og:image:width" content="880"><meta property="og:image:height" content="495">
+  <meta property="og:image:alt" content="A Lancia Delta rounds a bend beneath sandstone towers in Bohemian Paradise.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Rally Atlas — Classic Rally Time Trials | Protocodus">
+  <meta name="twitter:description" content="Drive three classic rally cars through a Bohemian sandstone pass. Race from Valdštejn to Hrubá Skála or reverse the stage to set a new personal best.">
+  <meta name="twitter:image" content="https://protocodus.cz/fun/rally/art/rally-card.webp">
+  <meta name="twitter:image:alt" content="A Lancia Delta rounds a bend beneath sandstone towers in Bohemian Paradise.">
+  <link rel="canonical" href="https://protocodus.cz/fun/rally/">
+  <link rel="icon" type="image/svg+xml" href="./art/mark.svg">
+  <link rel="preload" href="./fonts/display.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="./art/bohemia.webp" as="image">
+  <link rel="stylesheet" href="./rally.css">
+  <script type="importmap">{"imports":{"three":"/assets/vendor/three/three.module.min.js"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"Rally Atlas","url":"https://protocodus.cz/fun/rally/","image":"https://protocodus.cz/fun/rally/art/rally-card.webp","applicationCategory":"GameApplication","operatingSystem":"Web browser","playMode":"SinglePlayer","genre":["Racing","Rally"],"author":{"@type":"Organization","name":"Protocodus"}}</script>
+  <script defer src="/assets/js/analytics.js"></script>
+  <script type="module" src="./main.js"></script>
+</head>
+<body>
+  <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-TZZVDH4B" height="0" width="0" style="display:none;visibility:hidden" title="Google Tag Manager"></iframe>Enable JavaScript to drive Rally Atlas.</noscript>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
+    <symbol id="i-flag" viewBox="0 0 24 24"><path d="m4 21 3-17m0 1c5-3 9 3 15 0l-2 11c-6 3-10-3-15 0"/><path d="m11 5-1 5 5 1-1 5m2-10-1 5 5 1" /></symbol>
+    <symbol id="i-car" viewBox="0 0 24 24"><path d="m3 12 2-1 2-5h10l3 5 1 1v6H3zM5 11h14M6 14h2m8 0h2M5 18v2m14-2v2"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="14" r="8"/><path d="M12 14l3-4M10 2h4m-2 0v4m6 1 2-2"/></symbol>
+    <symbol id="i-controls" viewBox="0 0 24 24"><path d="M7 6h10c2 0 3 2 4 6l1 4c.6 3-2 4-4 2l-3-3H9l-3 3c-2 2-4.6 1-4-2l1-4c1-4 2-6 4-6Z"/><path d="M7 9v4m-2-2h4m7 0h.1m2-2h.1"/></symbol>
+    <symbol id="i-sound" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></symbol>
+    <symbol id="i-mute" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 9l5 6m0-6-5 6"/></symbol>
+    <symbol id="i-route" viewBox="0 0 24 24"><circle cx="5" cy="17" r="2"/><circle cx="19" cy="6" r="2"/><path d="M5 15v-4c0-4 6-4 6 0v2c0 4 8 4 8 0V8"/></symbol>
+    <symbol id="i-surface" viewBox="0 0 24 24"><path d="m4 20 5-16m11 16L15 4m-3 1v3m0 4v2m0 4v2"/></symbol>
+    <symbol id="i-ascent" viewBox="0 0 24 24"><path d="m2 19 8-14 4 7 2-3 6 10zM7 10l3 1 2-2"/></symbol>
+    <symbol id="i-direction" viewBox="0 0 24 24"><path d="M4 7h15m-4-4 4 4-4 4M20 17H5m4-4-4 4 4 4"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4 10-10"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m5 5 14 14m0-14L5 19"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="4"/></symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></symbol>
+    <symbol id="bend-Fast" viewBox="0 0 32 32"><path d="M10 27v-5c0-5 2-8 5-11l6-6m-7 0h7v7"/></symbol>
+    <symbol id="bend-Medium" viewBox="0 0 32 32"><path d="M8 27v-5c0-6 3-10 8-12l8-3m-7-3 7 3-3 7"/></symbol>
+    <symbol id="bend-Tight" viewBox="0 0 32 32"><path d="M7 27V15a5 5 0 0 1 5-5h13m-6-6 6 6-6 6"/></symbol>
+    <symbol id="bend-Hairpin" viewBox="0 0 32 32"><path d="M7 27V13a8 8 0 0 1 16 0v8m-5-5 5 5 5-5"/></symbol>
+  </defs></svg>
+  <div id="hub">
+    <a class="skip-start" href="#start">Skip to stage start</a>
+    <header class="mast"><div class="mast-inner">
+      <button class="wordmark" data-panel="stages" aria-label="Rally Atlas race hub"><img src="./art/mark.svg" width="37" height="32" alt=""><span>RALLY<span class="word-accent">ATLAS</span></span></button>
+      <nav class="tabs" aria-label="Rally menu">
+        <button data-panel="stages" aria-current="page"><svg><use href="#i-flag"/></svg>Race hub</button>
+        <button data-panel="garage"><svg><use href="#i-car"/></svg>Garage</button>
+        <button data-panel="records"><svg><use href="#i-clock"/></svg>Records</button>
+      </nav>
+      <div class="tools"><button class="utility controls-open" title="Driving controls"><svg><use href="#i-controls"/></svg><span>Controls</span></button><button class="icon-button" id="sound" aria-label="Mute audio" title="Mute audio"><svg><use href="#i-sound"/></svg></button></div>
+    </div></header>
+    <main class="hub-inner">
+      <section id="stages-panel" aria-label="Race hub">
+        <article id="stage-hero" class="hero">
+          <img id="hero-img" class="hero-img" src="./art/bohemia.webp" alt="" fetchpriority="high">
+          <div class="hero-copy">
+            <div class="eyebrow"><span class="slash"></span>Time trial<span class="hair"></span><span id="stage-code">SS 01</span></div>
+            <h1 id="hero-title"><span>Bohemian</span><br><span>Pass</span></h1>
+            <div class="location"><i class="flag czech" id="hero-flag"></i><span id="hero-location">Bohemian Paradise, Czechia</span></div>
+            <dl class="metrics">
+              <div><dt><svg><use href="#i-route"/></svg>Distance</dt><dd id="stage-length">—</dd></div>
+              <div><dt><svg><use href="#i-surface"/></svg>Surface</dt><dd id="stage-surface">Worn tarmac</dd></div>
+              <div><dt><svg><use href="#i-ascent"/></svg>Ascent</dt><dd id="stage-ascent">—</dd></div>
+            </dl>
+            <div class="hero-actions"><button class="primary" id="start"><svg><use href="#i-flag"/></svg>Start stage</button>
+              <label class="direction-select"><svg><use href="#i-direction"/></svg><select id="direction" aria-label="Stage direction"><option value="forward">Forward</option><option value="reverse">Reverse</option></select><svg class="caret"><use href="#i-down"/></svg></label></div>
+          </div>
+          <button class="hero-map" id="route-briefing" aria-label="Open topographic route map"><canvas id="outline" width="276" height="112"></canvas><span>Route map ↗</span></button>
+        </article>
+        <div class="car-strip"><span class="strip-label"><svg><use href="#i-car"/></svg>Current car</span><strong id="car-name">Lancia Delta HF Integrale Evoluzione</strong><button class="text-button" data-panel="garage">Change car <svg><use href="#i-arrow"/></svg></button></div>
+        <section class="stage-shelf"><div class="section-heading"><h2>Stage sectors</h2><span class="section-rule"></span><span class="section-count">04 sectors</span></div><div class="stage-cards" id="stage-cards"></div></section>
+      </section>
+      <section id="garage-panel" hidden><div class="page-heading"><span class="eyebrow"><span class="slash"></span>Vehicle selection</span><h1>Garage</h1></div><div id="garage-cards" class="garage-cards"></div><button class="primary back-hub" data-panel="stages">Return to race hub <svg><use href="#i-arrow"/></svg></button></section>
+      <section id="records-panel" hidden><div class="page-heading"><span class="eyebrow"><span class="slash"></span>Time trial</span><h1>Stage records</h1><p>Your fastest finish in each direction, saved on this device.</p></div><div id="records"></div><button class="primary back-hub" data-panel="stages">Return to race hub <svg><use href="#i-arrow"/></svg></button></section>
+      <footer class="credits"><a href="/fun/">Protocodus games</a><a href="./world/asset-credits.txt">Environment credits</a><a href="./world/relief-credits.txt">Terrain and orthophotography © ČÚZK</a></footer>
+    </main>
+  </div>
+  <section id="race" aria-label="Rally stage" hidden>
+    <canvas id="road-view" tabindex="-1" aria-label="Rally driving view"></canvas>
+    <div id="race-hud">
+      <div class="race-top">
+        <div class="timing instrument">
+          <span id="hud-stage" class="eyebrow"></span>
+          <strong id="timer" role="timer" aria-label="Stage time">0:00.00</strong>
+          <span id="sector"></span><span id="hud-split" hidden></span>
+        </div>
+        <div id="pace-note" role="group" aria-label="Co-driver pace note" hidden><svg aria-hidden="true"><use id="pace-symbol"/></svg><span id="pace-call"></span><span id="pace-distance"></span></div>
+        <div class="race-tools">
+          <button class="icon-button" id="view-camera" title="Change camera (C)" aria-label="Change camera"><svg aria-hidden="true"><use href="#i-camera"/></svg></button>
+          <button class="icon-button" id="pause" title="Pause (Esc)" aria-label="Pause stage"><svg aria-hidden="true"><use href="#i-pause"/></svg></button>
+        </div>
+      </div>
+      <div id="countdown" aria-live="polite"></div>
+      <div class="race-bottom">
+        <div class="route-hud instrument">
+          <canvas id="race-map" width="276" height="108" role="img" aria-label="Stage route and car position"></canvas>
+          <span class="distance-readout"><svg aria-hidden="true"><use href="#i-route"/></svg><span id="progress"></span></span>
+          <div class="progress-rail" aria-hidden="true"><i id="progress-fill"></i></div>
+        </div>
+        <div class="gauge instrument" id="gauge" aria-label="Speed and gear">
+          <div class="dial">
+            <div class="speed-readout"><b id="speed">0</b><span>km/h</span></div>
+            <div class="gear-readout"><i id="gear">1</i><span>Gear</span></div>
+          </div>
+          <div class="rpm-rail" aria-label="Engine speed"><i id="rpm-fill"></i></div>
+        </div>
+      </div>
+      <div class="touch-controls" aria-label="Touch driving controls">
+        <div class="steering">
+          <button data-drive="left" aria-label="Steer left"><svg aria-hidden="true"><use href="#i-down"/></svg></button>
+          <button data-drive="right" aria-label="Steer right"><svg aria-hidden="true"><use href="#i-down"/></svg></button>
+        </div>
+        <div class="pedals"><button data-drive="handbrake">Handbrake</button><button data-drive="brake">Brake</button><button class="gas" data-drive="throttle">Gas</button></div>
+      </div>
+    </div>
+    <section id="loading" class="race-overlay start-screen" aria-labelledby="load-stage" hidden>
+      <div class="load-scenery" aria-hidden="true"></div>
+      <div class="load-shell">
+        <header class="load-head">
+          <span class="wordmark"><img src="./art/mark.svg" width="32" height="30" alt=""><span>RALLY<span class="word-accent">ATLAS</span></span></span>
+          <button id="load-exit" class="load-cancel"><svg aria-hidden="true"><use href="#i-close"/></svg>Cancel</button>
+        </header>
+        <div class="load-content">
+          <div class="load-info">
+            <div class="eyebrow"><span class="slash"></span>SS 01 <span class="hair"></span> Time trial</div>
+            <h2 id="load-stage">Bohemian Pass</h2>
+            <p id="load-ends">Valdštejn → Hrubá Skála</p>
+            <dl class="load-selection">
+              <div><dt>Car</dt><dd id="load-car">Lancia Delta HF Integrale Evoluzione</dd></div>
+              <div><dt>Direction</dt><dd id="load-direction">Forward</dd></div>
+            </dl>
+          </div>
+          <div class="load-route"><canvas id="load-map" width="276" height="112" aria-hidden="true"></canvas><span id="load-km">3.78 km</span></div>
+        </div>
+        <div class="load-work">
+          <div class="load-readout"><h3 id="load-title">Preparing stage</h3><span id="load-percent" aria-hidden="true">0%</span></div>
+          <progress class="stage-progress" id="load-progress" max="1" value="0" aria-label="Stage loading progress"></progress>
+          <div class="load-foot"><span id="load-phase" role="status">Opening stage</span><button id="load-retry" class="primary" hidden>Retry <svg aria-hidden="true"><use href="#i-arrow"/></svg></button></div>
+          <p id="load-status" role="status"></p>
+        </div>
+      </div>
+    </section>
+    <div id="race-menu" class="race-overlay" hidden><div class="dialog-card"><span class="eyebrow"><span class="slash"></span><span id="menu-kicker">Time trial</span></span><h2 id="menu-title">Paused</h2><p id="menu-detail" role="status"></p><progress class="stage-progress" id="restore-progress" max="1" aria-label="Restoring graphics" hidden></progress><dl id="split-times" hidden></dl><div class="menu-buttons"><button class="primary" id="resume">Resume stage</button><button class="secondary" id="restart">Restart stage</button><button class="secondary" id="recover">Recover car <small>+3 s</small></button><button class="secondary" id="exit">Race hub</button></div></div></div>
+  </section>
+  <dialog id="map-dialog" class="dialog-card map-dialog"><div class="dialog-heading"><div><span class="eyebrow">Stage briefing</span><h2>Route map</h2></div><button class="icon-button" id="map-close" aria-label="Close route map"><svg><use href="#i-close"/></svg></button></div><canvas id="briefing-chart" role="img"></canvas><p id="map-description"></p></dialog>
+  <dialog id="sector-dialog" class="dialog-card sector-dialog"><img id="sector-image" alt=""><div class="sector-brief"><div class="dialog-heading"><span class="eyebrow" id="sector-tag"></span><button class="icon-button" id="sector-close" aria-label="Close sector briefing"><svg><use href="#i-close"/></svg></button></div><h2 id="sector-name"></h2><p id="sector-brief"></p><div class="sector-next"><button class="secondary" id="sector-prev">Previous</button><button class="secondary" id="sector-next">Next sector</button></div></div></dialog>
+  <dialog id="controls-dialog" class="dialog-card"><div class="dialog-heading"><h2>Driving controls</h2><button class="icon-button" id="controls-close" aria-label="Close controls"><svg><use href="#i-close"/></svg></button></div>
+    <dl class="control-list"><div><dt>Accelerate</dt><dd><kbd>W</kbd> / <kbd>↑</kbd></dd></div><div><dt>Brake / hold to reverse</dt><dd><kbd>S</kbd> / <kbd>↓</kbd></dd></div><div><dt>Steer</dt><dd><kbd>A</kbd> <kbd>D</kbd> / <kbd>←</kbd> <kbd>→</kbd></dd></div><div><dt>Handbrake</dt><dd><kbd>Space</kbd></dd></div><div><dt>Change camera</dt><dd><kbd>C</kbd></dd></div><div><dt>Recover car (+3 s)</dt><dd><kbd>R</kbd></dd></div><div><dt>Pause</dt><dd><kbd>Esc</kbd></dd></div></dl>
+    <p>On a standard gamepad, steer with the left stick. Use RT for gas, LT for brake, A for handbrake, and Start to pause.</p><p class="touch-help">On touchscreens, use the on-screen steering and pedals.</p>
+  </dialog>
+</body></html>

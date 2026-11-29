@@ -1,0 +1,497 @@
+import * as THREE from 'three';
+import { buildCarAsync } from './cars.js';
+import { buildWorldAsync } from './stages.js';
+import { displayFrameSeconds, measureDisplayCadence, nextPaint } from './loading.js';
+import { waitForAssets } from './world/construction.js';
+import { uploadStageTexture } from './world/stage-textures.js';
+import { tyreMarks } from './tyre-marks.js';
+import { makeTyreSpray } from './tyre-spray.js';
+import { applyStageLighting, distantShadow, positionShadow } from './world/daylight.js';
+
+export async function createView(canvas, stage, base, route, car, options = {}) {
+  measureDisplayCadence(true);
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  } catch {
+    throw new Error('WebGL 2 is unavailable.');
+  }
+  const gl = renderer.getContext();
+  const gpuInfo = gl.getExtension('WEBGL_debug_renderer_info');
+  const software = !!gpuInfo && /SwiftShader|llvmpipe|softpipe|software rasterizer/i.test(
+    gl.getParameter(gpuInfo.UNMASKED_RENDERER_WEBGL),
+  );
+  // CPU rasterizers spend seconds building a distant forest depth map.
+  // Retain the baked canopy shading and receiver contact shadows on them.
+  renderer.shadowMap.enabled = !software;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.04;
+  const scene = new THREE.Scene(),
+    camera = new THREE.PerspectiveCamera(54, 1, 0.12, 6000);
+  let world, model, marks, spray, sun, broadSun;
+  const shadowCenter = new THREE.Vector3();
+  const carCasters = [];
+  const fullShadowSize = matchMedia('(pointer: coarse)').matches ? 1024 : 2048;
+  let disposed = false,
+    carId;
+  let contextVersion = 0;
+  function discardContextAllocations() {
+    // After a loss Three builds a new WebGL cache. Detach the old cache's
+    // dispose listeners while its handles are already invalid, keeping the
+    // geometry arrays and decoded images available to the replacement cache.
+    contextVersion++;
+    const geometries = new Set();
+    const materials = new Set();
+    const textures = new Set(world?.textures);
+    for (const texture of model?.textures ?? []) textures.add(texture);
+    scene.traverse((node) => {
+      if (node.geometry) geometries.add(node.geometry);
+      if (Array.isArray(node.material)) {
+        for (const material of node.material) materials.add(material);
+      } else if (node.material) materials.add(node.material);
+      if (node.customDepthMaterial) materials.add(node.customDepthMaterial);
+      if (node.isInstancedMesh) node.dispose();
+      if (node.shadow?.map) {
+        node.shadow.dispose();
+        node.shadow.map = node.shadow.mapPass = null;
+      }
+    });
+    for (const material of materials) {
+      for (const value of Object.values(material)) if (value?.isTexture) textures.add(value);
+      material.dispose();
+    }
+    for (const geometry of geometries) geometry.dispose();
+    for (const texture of textures) texture.dispose();
+  }
+  canvas.addEventListener('webglcontextlost', discardContextAllocations);
+  function releaseCar() {
+    spray?.dispose();
+    marks?.dispose();
+    model?.dispose();
+    model = marks = spray = null;
+    carCasters.length = 0;
+    carId = undefined;
+  }
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    canvas.removeEventListener('webglcontextlost', discardContextAllocations);
+    releaseCar();
+    world?.dispose();
+    sun?.shadow.dispose();
+    sun?.target.removeFromParent();
+    broadSun?.shadow.dispose();
+    broadSun?.target.removeFromParent();
+    broadSun?.removeFromParent();
+    renderer.dispose();
+    canvas.style.transform = '';
+    const gl = renderer.getContext();
+    if (!gl.isContextLost()) {
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    }
+  }
+  try {
+    world = await buildWorldAsync(scene, stage, base, {
+      signal: options.signal,
+      onProgress: (fraction, label) => options.onProgress?.(0.03 + fraction * 0.52, label),
+    });
+    sun = world.sun || scene.getObjectByProperty('isDirectionalLight', true);
+    if (sun) {
+      sun.castShadow = true;
+      sun.shadow.mapSize.setScalar(fullShadowSize);
+      Object.assign(sun.shadow.camera, { left: -43, right: 43, top: 43, bottom: -43, near: 3, far: 213 });
+      sun.shadow.camera.updateProjectionMatrix();
+      sun.shadow.normalBias = 0.03;
+      sun.shadow.bias = -0.00013;
+      sun.shadow.radius = 1.45;
+      sun.shadow.intensity = 0.96;
+      scene.add(sun.target);
+      if (!software) broadSun = distantShadow(scene, fullShadowSize);
+    }
+    applyStageLighting(scene);
+    // Terrain and roadside props have their final world transforms. The car
+    // articulates in draw(), and positionShadow moves the two light rigs.
+    scene.updateMatrixWorld(true);
+    scene.matrixWorldAutoUpdate = false;
+  } catch (error) {
+    dispose();
+    throw error;
+  }
+  const target = new THREE.Vector3(),
+    eye = new THREE.Vector3(),
+    look = new THREE.Vector3();
+  const fullScale = Math.min(devicePixelRatio, 1.5);
+  const bufferScale = software ? Math.min(fullScale, 0.58) : fullScale;
+  let mode = 0,
+    yaw = 0,
+    snapped = true,
+    w = 0,
+    h = 0,
+    scale = bufferScale,
+    renderedHeight = 0;
+  let detail = software ? 2 : 0,
+    renderedDetail = -1;
+  let slowFrames = 0,
+    stalledFrames = 0,
+    fastFrames = 0;
+
+  let worldWarm = false, sectorsWarm = false;
+  async function configure(nextRoute, nextCar, { signal, onProgress, preserveCamera = false } = {}) {
+    signal?.throwIfAborted();
+    route = nextRoute;
+    car = nextCar;
+    const changed = carId !== car.id;
+    if (changed) {
+      onProgress?.(0.57, 'Preparing ' + car.make);
+      await nextPaint(signal);
+      releaseCar();
+      await assembleCar(signal);
+      signal?.throwIfAborted();
+    } else {
+      marks.reset();
+      spray.reset();
+    }
+    if (!worldWarm) {
+      // Upload the locally decoded assets before the driver takes control.
+      const textures = [...world.textures];
+      let slice = performance.now();
+      onProgress?.(0.6, 'Uploading surfaces');
+      await nextPaint(signal);
+      for (const [i, texture] of textures.entries()) {
+        await uploadStageTexture(renderer, texture, signal);
+        if (performance.now() - slice > 6) {
+          onProgress?.(0.6 + (0.14 * (i + 1)) / textures.length, 'Uploading surfaces');
+          await nextPaint(signal);
+          slice = performance.now();
+        }
+      }
+    }
+    if (changed || !worldWarm) {
+      onProgress?.(0.75, 'Compiling lighting');
+      await nextPaint(signal);
+      await warmPrograms(worldWarm ? model.group : scene, signal, onProgress);
+      worldWarm = true;
+    }
+    if (!preserveCamera) mode = 0;
+    renderedDetail = -1;
+    snapped = true;
+  }
+
+  async function assembleCar(signal) {
+    const assembled = await buildCarAsync(car, { signal, stageReflections: world.roadsideReflections });
+    if (disposed || signal?.aborted) {
+      assembled.dispose();
+      throw signal?.reason ?? new DOMException('View disposed', 'AbortError');
+    }
+    model = assembled;
+    scene.add(model.group);
+    model.group.traverse((m) => {
+      if (m.isMesh) {
+        m.castShadow = !m.material.transparent;
+        if (m.castShadow) carCasters.push(m);
+        m.receiveShadow = true;
+      }
+    });
+    marks = tyreMarks(scene, car);
+    spray = makeTyreSpray(scene, car);
+    await waitForAssets(model.ready, signal);
+    carId = car.id;
+    applyStageLighting(model.group);
+  }
+
+  async function warmPrograms(root, signal, onProgress) {
+    // Compile each distinct material/mesh layout once, including sections
+    // that cannot be seen from the starting grid. Keep scene ownership intact.
+    const variants = new Map();
+    root.traverse((mesh) => {
+      if (!mesh.material || !mesh.geometry) return;
+      const attr = mesh.geometry.attributes;
+      const key = [
+        mesh.material.id,
+        mesh.type,
+        !!mesh.isInstancedMesh,
+        !!mesh.instanceColor,
+        attr.color?.itemSize,
+        !!attr.tangent,
+        !!attr.normal,
+      ].join('/');
+      if (!variants.has(key)) variants.set(key, mesh);
+    });
+    const samples = [...variants.values()];
+    const inspected = new Set();
+    const version = contextVersion;
+    let slice = performance.now();
+    for (let i = 0; i < samples.length; i += 6) {
+      signal?.throwIfAborted();
+      const selection = new THREE.Group();
+      selection.children = samples.slice(i, i + 6);
+      renderer.compile(selection, camera, scene);
+      const pending = renderer.info.programs.filter((program) => !inspected.has(program));
+      // Let the driver finish links already submitted before disposing them
+      // on cancellation. The hub can reopen immediately. Losing the context
+      // discards those links outright, without polling their old handles.
+      while (pending.some((program) => !program.isReady())) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        if (version !== contextVersion || gl.isContextLost())
+          throw new Error('WebGL graphics were interrupted.');
+      }
+      signal?.throwIfAborted();
+      // Three resolves active uniforms and checks driver diagnostics on first
+      // use. Spread that work across paints before the real grid is rendered.
+      for (const program of pending) {
+        program.getUniforms();
+        inspected.add(program);
+        if (performance.now() - slice > 6) {
+          await nextPaint(signal);
+          slice = performance.now();
+        }
+      }
+      onProgress?.(0.75 + 0.18 * Math.min(1, (i + 6) / samples.length), 'Compiling lighting');
+      if (performance.now() - slice >= 6) {
+        await nextPaint(signal);
+        slice = performance.now();
+      }
+    }
+  }
+
+  function sampleFrame(dt) {
+    // Keep the detail budget relative to the display cadence measured before
+    // drawing. A steady 30 Hz browser can still have ample GPU headroom.
+    const target = displayFrameSeconds();
+    slowFrames = dt > Math.max(0.029, target * 1.42) ? slowFrames + 1 : Math.max(0, slowFrames - 2);
+    stalledFrames = dt > Math.max(0.05, target * 1.96) ? stalledFrames + 1 : Math.max(0, stalledFrames - 2);
+    fastFrames = dt < target * 1.15 ? fastFrames + 1 : 0;
+    let next = detail;
+    if (stalledFrames >= 3) next = 2;
+    else if (detail === 0 && slowFrames >= 8) next = 1;
+    else if (detail > 0 && fastFrames * target >= 8) next = detail - 1;
+    if (next !== detail) {
+      detail = next;
+      fastFrames = slowFrames = stalledFrames = 0;
+    }
+  }
+
+  function draw(s, dt, measure = true, startupDetail) {
+    const width = canvas.clientWidth,
+      height = canvas.clientHeight;
+    if (measure && dt > 0 && !software) sampleFrame(dt);
+    const activeDetail = startupDetail ?? (measure ? detail : 0);
+    const qualityChanged = activeDetail !== renderedDetail;
+    if (qualityChanged) {
+      renderedDetail = activeDetail;
+      const nextScale = activeDetail === 0 ? fullScale : Math.min(fullScale, activeDetail === 1 ? 1 : 0.58);
+      scale = Math.min(bufferScale, nextScale);
+      // At reduced detail the shadow atlas contains the static stage. The
+      // car's own moving contact shadow remains directly beneath its wheels.
+      for (const mesh of carCasters) mesh.castShadow = activeDetail === 0;
+      renderer.shadowMap.autoUpdate = activeDetail === 0;
+      renderer.shadowMap.needsUpdate = true;
+      if (broadSun) {
+        const size = Math.min(
+          fullShadowSize,
+          activeDetail === 0 ? fullShadowSize : activeDetail === 1 ? 1024 : 512,
+        );
+        for (const light of [sun, broadSun]) {
+          const resolution = light === sun ? size : Math.min(1536, size);
+          if (resolution !== light.shadow.mapSize.x) {
+            light.shadow.mapSize.setScalar(resolution);
+            light.shadow.map?.dispose();
+            light.shadow.map = null;
+            light.shadow.needsUpdate = true;
+          }
+        }
+      }
+    }
+    const resized = width !== w || height !== h;
+    if (resized) {
+      w = width;
+      h = height;
+      renderer.setDrawingBufferSize(w, h, bufferScale);
+      camera.aspect = w / Math.max(1, h);
+      camera.updateProjectionMatrix();
+    }
+    if (resized || qualityChanged) {
+      // Reallocating a busy default framebuffer can block the main thread.
+      // Render into its lower-left region and let the compositor fit that
+      // region to the screen. Only real viewport changes resize the buffer.
+      const pixels = Math.max(1, Math.min(canvas.width, Math.round(w * scale)));
+      renderedHeight = Math.max(1, Math.min(canvas.height, Math.round(h * scale)));
+      const cropped = pixels < canvas.width || renderedHeight < canvas.height;
+      renderer.setViewport(0, 0, pixels / bufferScale, renderedHeight / bufferScale);
+      renderer.setScissor(0, 0, pixels / bufferScale, renderedHeight / bufferScale);
+      renderer.setScissorTest(cropped);
+      canvas.style.transform = cropped ? `scale(${canvas.width / pixels},${canvas.height / renderedHeight})` : '';
+    }
+    world.updateCarOcclusion(s, car, activeDetail);
+    model.group.position.set(s.x, s.supportY ?? s.y, s.z);
+    model.group.rotation.set(s.groundPitch, -s.heading, s.groundRoll, 'YXZ');
+    model.update({
+      steer: s.steer,
+      wheelSpin: s.wheelSpin,
+      roll: s.roll - s.groundRoll,
+      pitch: s.pitch - s.groundPitch,
+      brake: s.braking > 0.12,
+      heave: s.bodyHeave,
+      wheelTravel: s.wheelTravel,
+      groundAt: Math.abs(s.lateral) > 1.5 || s.offRoad > 0.005 || Math.abs(s.groundRoll) > 0.075
+        ? route.contactAt : undefined,
+      distance: s.distance,
+    });
+    model.group.updateMatrixWorld();
+    const gap = Math.atan2(Math.sin(s.heading - yaw), Math.cos(s.heading - yaw));
+    yaw = snapped || mode === 1 ? s.heading : yaw + gap * (1 - Math.exp(-dt * 7));
+    const fx = Math.sin(yaw),
+      fz = -Math.cos(yaw);
+    const speed = Math.min(Math.abs(s.speed), 55);
+    if (!mode) {
+      const trail = 6.4 + speed * 0.025;
+      eye.set(
+        s.x - fx * trail,
+        s.y + 2.65 + speed * 0.011 - Math.sin(s.groundPitch) * trail,
+        s.z - fz * trail,
+      );
+      eye.y = Math.max(eye.y, route.heightAt(eye.x, eye.z, s.distance) + 0.8);
+      target.set(s.x + fx * 4.2, s.y + 1.0 + Math.sin(s.groundPitch) * 4.2, s.z + fz * 4.2);
+    } else {
+      eye.set(s.x + fx * 0.25, s.y + car.height + 0.1, s.z + fz * 0.25);
+      target.set(s.x + fx * 25, eye.y + Math.sin(s.pitch) * 25 - 0.62, s.z + fz * 25);
+    }
+    if (snapped || mode === 1) {
+      camera.position.copy(eye);
+      look.copy(target);
+    } else {
+      camera.position.lerp(eye, 1 - Math.exp(-dt * 12));
+      look.lerp(target, 1 - Math.exp(-dt * 14));
+    }
+    camera.lookAt(look);
+    if (broadSun) {
+      shadowCenter.set(s.x + fx * 14, s.y, s.z + fz * 14);
+      // A cached shadow texture keeps its original projection until rebuilt.
+      // Turns, recovery and camera changes all move or invalidate that window.
+      const shift = activeDetail === 2 ? 6 : 2.5;
+      if (
+        !activeDetail ||
+        qualityChanged ||
+        snapped ||
+        shadowCenter.distanceToSquared(sun.target.position) >= shift * shift
+      ) {
+        positionShadow(sun, shadowCenter, 108);
+        renderer.shadowMap.needsUpdate = true;
+      }
+      shadowCenter.set(s.x + fx * 46, s.y, s.z + fz * 46);
+      if (snapped || qualityChanged || shadowCenter.distanceToSquared(broadSun.target.position) > 26 * 26) {
+        positionShadow(broadSun, shadowCenter, 240);
+        broadSun.shadow.needsUpdate = renderer.shadowMap.needsUpdate = true;
+      }
+    }
+    snapped = false;
+    world.update?.(camera, activeDetail);
+    spray.update(s, dt, renderedHeight, camera.fov);
+    marks.update(s, route);
+    renderer.render(scene, camera);
+  }
+  async function prepareSectorViews(signal, onProgress) {
+    // compile() covers colour programs. The shadow renderer selects its own
+    // depth variants from the casters actually visible at each landscape.
+    const probe = new THREE.PerspectiveCamera(54, 16 / 9, camera.near, camera.far);
+    const viewport = renderer.getViewport(new THREE.Vector4());
+    const scissor = renderer.getScissor(new THREE.Vector4());
+    const scissorTest = renderer.getScissorTest();
+    try {
+      model.group.visible = false;
+      renderer.setViewport(0, 0, 48, 27);
+      renderer.setScissor(0, 0, 48, 27);
+      renderer.setScissorTest(true);
+      for (const [i, sector] of base.sectors.entries()) {
+        onProgress?.(0.93 + 0.04 * i / base.sectors.length, 'Preparing ' + sector.name);
+        await nextPaint(signal);
+        const p = base.sample(sector.viewpoint ?? (sector.start + sector.end) / 2);
+        const fx = Math.sin(p.heading), fz = -Math.cos(p.heading);
+        probe.position.set(p.x, p.y + 2.7, p.z);
+        probe.lookAt(p.x + fx * 25, p.y + 1.8 + p.grade * 25, p.z + fz * 25);
+        if (sun) {
+          shadowCenter.set(p.x + fx * 14, p.y, p.z + fz * 14);
+          positionShadow(sun, shadowCenter, 108);
+          shadowCenter.set(p.x + fx * 46, p.y, p.z + fz * 46);
+          positionShadow(broadSun, shadowCenter, 240);
+          broadSun.shadow.needsUpdate = renderer.shadowMap.needsUpdate = true;
+        }
+        world.update(probe, detail);
+        renderer.render(scene, probe);
+      }
+      sectorsWarm = true;
+    } finally {
+      model.group.visible = true;
+      renderer.setViewport(viewport);
+      renderer.setScissor(scissor);
+      renderer.setScissorTest(scissorTest);
+      snapped = true;
+    }
+  }
+  async function startingGrid(state, { signal, onProgress } = {}) {
+    if (!sectorsWarm && !software) await prepareSectorViews(signal, onProgress);
+    onProgress?.(0.97, 'Rendering the starting grid');
+    await nextPaint(signal);
+    draw(state, 0, false, detail);
+    // Wait for the actual first frame (including shadow pipelines and mesh
+    // uploads) to reach the GPU before starting the countdown.
+    const gl = renderer.getContext();
+    const version = contextVersion;
+    const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!fence) throw new Error('WebGL could not prepare the starting grid.');
+    gl.flush();
+    try {
+      let result;
+      while ((result = gl.clientWaitSync(fence, 0, 0)) === gl.TIMEOUT_EXPIRED) {
+        await nextPaint(signal);
+        if (version !== contextVersion) throw new Error('WebGL graphics were interrupted.');
+      }
+      if (result === gl.WAIT_FAILED || gl.isContextLost())
+        throw new Error('WebGL graphics were interrupted.');
+    } finally {
+      if (version === contextVersion) gl.deleteSync(fence);
+    }
+    signal?.throwIfAborted();
+    onProgress?.(1, 'Starting grid ready');
+  }
+  try {
+    await configure(route, car, options);
+  } catch (error) {
+    dispose();
+    throw error;
+  }
+  return {
+    draw,
+    drawGrid(state) {
+      // The car sits still during the countdown. Keep the prepared frame
+      // until the camera or canvas changes, leaving these refreshes idle.
+      if (snapped || w !== canvas.clientWidth || h !== canvas.clientHeight) draw(state, 0, false, detail);
+    },
+    startingGrid,
+    configure,
+    dispose,
+    invalidate() {
+      worldWarm = false;
+      sectorsWarm = false;
+      renderedDetail = -1;
+      snapped = true;
+    },
+    reset() {
+      marks.reset();
+      spray.reset();
+      snapped = true;
+    },
+    snap() {
+      marks.breakContact();
+      spray.reset();
+      snapped = true;
+    },
+    changeCamera() {
+      mode = 1 - mode;
+      snapped = true;
+    },
+  };
+}

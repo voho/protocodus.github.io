@@ -1,0 +1,383 @@
+// Run with npm run test:rally. The driving controller exercises the public input,
+// vehicle, stage projection and timing APIs at the same cadence as the game.
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import { pavementMoisture, pavementOffset } from '../road-surface.js';
+import { createVehicle, resetVehicle, steeringLimit, stepVehicle } from '../physics.js';
+
+const three = new URL('../../../assets/vendor/three/three.module.min.js', import.meta.url).href;
+registerHooks({ resolve: (id, context, next) => id === 'three' ? { url: three, shortCircuit: true } : next(id, context) });
+const { CARS } = await import('../cars.js');
+const { Group, MeshBasicMaterial, Vector3 } = await import('three');
+const { makeSuspension } = await import('../cars/suspension.js');
+const { STAGES, createRoute } = await import('../stages.js');
+const { driveRoute, createTiming, makePaceNotes } = await import('../run.js');
+
+const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+const signedAngle = angle => Math.atan2(Math.sin(angle), Math.cos(angle));
+const near = (a, b, tolerance, label) => assert.ok(Math.abs(a - b) < tolerance, label + ' (' + a + ' versus ' + b + ')');
+const dt = 1 / 60;
+
+function straight(surface, grade = 0, width = 7) {
+  const length = 5000;
+  function sample(d) {
+    const distance = clamp(d, 0, length);
+    return { x: 0, y: grade * distance, z: -distance, distance, grade, width, surface, heading: 0 };
+  }
+  return {
+    length, sample, obstacles: [],
+    project: (x, z) => ({ ...sample(-z), lateral: x }),
+    heightAt: (x, z) => -z * grade
+  };
+}
+
+function advance(state, input, seconds, car, stage, route, timestep = dt) {
+  for (let i = 0; i < Math.round(seconds / timestep); i++) {
+    stepVehicle(state, input, timestep, car, stage, route);
+  }
+}
+
+function checkDynamics() {
+  const subaru = CARS.find(car => car.id === 'subaru');
+  const bohemia = STAGES.find(stage => stage.id === 'czech');
+  const asphalt = straight('asphalt', 0, 5000);
+  const stoppingDistance = {};
+  for (const car of CARS) {
+    const distances = {};
+    for (const surface of ['asphalt', 'broken tarmac', 'gravel']) {
+      const route = straight(surface);
+      const state = createVehicle(car, bohemia, route);
+      let elapsed = 0;
+      while (state.speed < 100 / 3.6 && elapsed < 14) {
+        stepVehicle(state, { throttle: 1 }, dt, car, bohemia, route);
+        elapsed += dt;
+      }
+      assert.ok(elapsed > 3 && elapsed < 10 && state.gear >= 2, car.name + ' reaches 100 km/h and upshifts');
+      const from = state.distance;
+      advance(state, { brake: 1 }, 5, car, bohemia, route);
+      assert.ok(state.gear === -1 && state.speed < -1, 'holding the brake after stopping engages reverse');
+      advance(state, { throttle: 1 }, 5, car, bohemia, route);
+      assert.ok(state.speed > 3 && state.gear > 0, 'applying throttle while reversing brakes and re-engages forward drive');
+      const brakeState = createVehicle(car, bohemia, route);
+      resetVehicle(brakeState, route, from);
+      brakeState.speed = 100 / 3.6;
+      brakeState.gear = 3;
+      brakeState.rpm = 5000;
+      for (let n = 0; n < 360 && brakeState.speed > 0.25; n++) {
+        stepVehicle(brakeState, { brake: 1 }, dt, car, bohemia, route);
+      }
+      assert.ok(brakeState.speed <= 0.25);
+      distances[surface] = brakeState.distance - from;
+    }
+    stoppingDistance[car.id] = distances;
+    assert.ok(distances.asphalt < distances['broken tarmac'] && distances['broken tarmac'] < distances.gravel, 'braking distances reflect the three road surfaces');
+  }
+  assert.ok(stoppingDistance.subaru.asphalt > 28 && stoppingDistance.subaru.gravel < 55);
+
+  function steeringRun(handbrake) {
+    const state = createVehicle(subaru, bohemia, asphalt);
+    advance(state, { throttle: 1 }, 3, subaru, bohemia, asphalt);
+    advance(state, { steer: 0.65, handbrake }, 0.65, subaru, bohemia, asphalt);
+    return state;
+  }
+  const grip = steeringRun(false), slide = steeringRun(true);
+  assert.ok(grip.heading > 0.1 && slide.heading > grip.heading + 0.15 && slide.slip > grip.slip);
+  const endAtRate = timestep => {
+    const state = createVehicle(subaru, bohemia, asphalt);
+    advance(state, { throttle: 1 }, 4, subaru, bohemia, asphalt, timestep);
+    advance(state, { steer: 0.3 }, 0.5, subaru, bohemia, asphalt, timestep);
+    return state;
+  };
+  const at60 = endAtRate(1 / 60), at120 = endAtRate(1 / 120);
+  for (const key of ['x', 'z', 'speed', 'heading', 'distance']) near(at60[key], at120[key], 1e-6, '60/120 Hz ' + key);
+
+  const slope = straight('asphalt', 0.12);
+  const hillStart = createVehicle(subaru, bohemia, slope);
+  advance(hillStart, {}, 2, subaru, bohemia, slope);
+  assert.equal(hillStart.speed, 0);
+  advance(hillStart, { throttle: 1 }, 4, subaru, bohemia, slope);
+  assert.ok(hillStart.distance > 20 && hillStart.speed > 10, 'the driveline can launch uphill');
+  resetVehicle(hillStart, slope, 200);
+  assert.ok(hillStart.speed === 0 && hillStart.y === 24 && hillStart.distance === 200);
+
+  const barrier = straight('asphalt');
+  barrier.obstacles.push({ x: 0, z: -30, radius: 1 });
+  const impact = createVehicle(subaru, bohemia, barrier);
+  let peakImpact = 0;
+  for (let i = 0; i < 340; i++) {
+    stepVehicle(impact, { throttle: 1 }, dt, subaru, bohemia, barrier);
+    peakImpact = Math.max(peakImpact, impact.impact);
+  }
+  assert.ok(peakImpact > 0.65 && impact.distance < 28, 'collision dissipates energy and prevents tunnelling');
+  impact.x = 45;
+  stepVehicle(impact, {}, dt, subaru, bohemia, barrier);
+  assert.ok(impact.recoveries === 1 && impact.lateral === 0 && impact.speed === 0);
+}
+
+function checkControlRecovery() {
+  const car = CARS[0], stage = STAGES[0], course = straight('broken tarmac', 0, 200);
+  const spawn = (speed) => {
+    const s = createVehicle(car, stage, course);
+    resetVehicle(s, course, 140);
+    s.speed = speed;
+    s.gear = 3;
+    return s;
+  };
+  const tap = spawn(25);
+  advance(tap, {steer: 1}, .17, car, stage, course);
+  advance(tap, {}, .53, car, stage, course);
+  assert.ok(tap.x > .45 && tap.x < 1.05 && Math.abs(tap.yawRate) < .045, 'a short highway-speed steering tap settles within one lane');
+  const corner = spawn(24);
+  let peak = 0;
+  for(let i = 0; i < 48; i++) {
+    stepVehicle(corner, {steer: .42, brake: .70}, dt, car, stage, course);
+    peak = Math.max(peak, Math.abs(Math.atan2(corner.sideSpeed, corner.speed)));
+  }
+  assert.ok(corner.heading > .065 && corner.speed < 20 && peak < .21, 'progressive braking retains cornering authority');
+  const catchable = spawn(22);
+  catchable.sideSpeed = -5;
+  catchable.yawRate = .75;
+  advance(catchable, {}, .75, car, stage, course);
+  assert.ok(Math.abs(Math.atan2(catchable.sideSpeed,catchable.speed)) < .065, 'the released rack catches a moderate slide');
+}
+
+function checkBodyFootprint() {
+  for (const car of CARS) {
+    const cases = [
+      { name: 'bumper corner', x: car.width*.5+.02, z: -196, radius: .20, forward: 27 },
+      { name: 'rock on sill', x: 1.17, z: -184, radius: .64, side: 7 },
+      { name: 'high-speed reverse', x: 0, z: -169, radius: .26, forward: -37 },
+    ];
+    for (const o of cases) {
+      const course = straight('asphalt', 0, 120), s = createVehicle(car, STAGES[0], course);
+      course.obstacles.push(o);
+      resetVehicle(s, course, 184);
+      s.speed = o.forward ?? 0; s.sideSpeed = o.side ?? 0;
+      if (s.speed < 0) s.gear = -1;
+      let hit = false;
+      for (let i = 0; i < 90; i++) {
+        stepVehicle(s, {}, dt, car, STAGES[0], course);
+        hit ||= s.impact > .20;
+        const x = o.x - s.x, z = o.z - s.z, sin = Math.sin(s.heading), cos = Math.cos(s.heading);
+        const across = Math.abs(x*cos + z*sin) - car.width*.5 + .24;
+        const along = Math.abs(x*sin - z*cos) - car.length*.5 + .24;
+        const signedGap = Math.hypot(Math.max(0,across),Math.max(0,along)) + Math.min(0,Math.max(across,along)) - .24 - o.radius;
+        assert.ok(signedGap > -1e-5, car.name + ' ' + o.name + ' body clearance');
+      }
+      assert.ok(hit, car.name + ' registers ' + o.name);
+      if (o.forward < 0) assert.ok(s.speed >= 0 && s.distance > -o.z + car.length*.5, 'the rear bumper stops against the post');
+    }
+  }
+}
+
+function checkSuspension() {
+  const car = CARS[0], stage = STAGES[0];
+  const surfaces = [
+    ['crest', (x,z) => 2.1 * Math.exp(-(((z+63)/5.5)**2))],
+    ['slope break', (x,z) => .32 * Math.max(0,-z-63)],
+    ['single wheel', (x,z) => .23 * Math.exp(-(((x+.73)/.43)**2) - ((z+63)/1.14)**2)],
+  ];
+  for (const [name, heightAt] of surfaces) {
+    const course = straight('broken tarmac');
+    const flatStation = course.sample;
+    const station = (d) => ({...flatStation(d), y: heightAt(0,-d),
+      grade: (heightAt(0,-d-.05)-heightAt(0,-d+.05))/.1});
+    course.sample = station;
+    course.heightAt = heightAt;
+    course.project = (x,z) => ({...station(-z), lateral: x});
+    const s = createVehicle(car, stage, course);
+    resetVehicle(s, course, 40);
+    s.speed = 15; s.gear = 2;
+    let lowLoad = 1, maxTravel = 0, minimumFloor = Infinity;
+    for(let i = 0; i < 420; i++) {
+      stepVehicle(s, {throttle:.22}, dt, car, stage, course);
+      const sin = Math.sin(s.heading), cos = Math.cos(s.heading);
+      const ground = (f,r) => heightAt(s.x+sin*f+cos*r,s.z-cos*f+sin*r);
+      let corner = 0;
+      for(const f of [-car.frontZ,-car.frontZ-car.wheelbase]) for(const r of [-car.track/2,car.track/2]) {
+        const travel = s.wheelTravel[corner++];
+        const wheel = s.supportY + Math.tan(s.groundPitch)*f + Math.tan(s.groundRoll)*r/Math.cos(s.groundPitch)
+          + travel*Math.cos(s.groundRoll)*Math.cos(s.groundPitch);
+        assert.ok(wheel >= ground(f,r)-.006, name + ' keeps each tyre above the contact patch');
+        maxTravel = Math.max(maxTravel, Math.abs(travel));
+      }
+      for(const f of [-car.length*.43,0,car.length*.43]) for(const r of [-car.width*.4,0,car.width*.4]) {
+        const floor = s.supportY + s.bodyHeave + .184 + Math.tan(s.pitch)*f + r*Math.tan(s.roll)/Math.cos(s.pitch);
+        minimumFloor = Math.min(minimumFloor, floor - ground(f,r));
+      }
+      lowLoad = Math.min(lowLoad, s.normalLoad);
+    }
+    assert.ok(minimumFloor > .025 && lowLoad < .91, name + ' unloads the suspension without burying the chassis');
+    if(name === 'single wheel') assert.ok(maxTravel > .035, 'an isolated wheel bump articulates the axles');
+  }
+}
+
+function checkTreadOnBank() {
+  for (const car of CARS) {
+    const group = new Group(), body = new Group(), wheels = [];
+    group.add(body);
+    for (const front of [true, false]) for (const side of [-1, 1]) {
+      const pivot = new Group(), disc = new Group();
+      pivot.position.set(side * car.track / 2, car.wheelRadius, car.frontZ + (front ? 0 : car.wheelbase));
+      group.add(pivot);
+      pivot.add(disc);
+      wheels.push({ pivot, disc, front, side, contact: wheels.length });
+    }
+    const material = new MeshBasicMaterial();
+    const suspension = makeSuspension(car, wheels, { metal: material }, body, group);
+    // A short gravel lip sits outside the wheel centre but inside its tread.
+    const ground = (x, z) => Math.abs(z - car.frontZ) < 0.45
+      ? Math.max(0, Math.min(0.12, (x - car.track / 2 - 0.012) * 1.4)) : 0;
+    suspension.update(0, 0, 0, 0, 0, [0, 0, 0, 0], ground, 0);
+    const corner = wheels[1].pivot;
+    const edge = corner.localToWorld(new Vector3(0.067, -car.wheelRadius, 0));
+    assert.ok(edge.y >= ground(edge.x, edge.z) - 0.003, car.name + ' clears the bank with its outer tread');
+    assert.ok(corner.position.y > car.wheelRadius + 0.05, 'loaded wheel compresses independently');
+    near(wheels[0].pivot.position.y, car.wheelRadius, 0.005, 'opposite tyre remains grounded');
+    suspension.dispose();
+    material.dispose();
+  }
+}
+
+// Aim through the next bend and brake for curvature within the braking distance.
+function driveInput(state, route, car) {
+  const speed = Math.max(0, state.speed);
+  const lookAhead = 6 + speed * 0.49;
+  const target = route.sample(state.distance + lookAhead);
+  const bearing = Math.atan2(target.x - state.x, state.z - target.z);
+  const error = signedAngle(bearing - state.heading);
+  const wheelAngle = Math.atan(2 * car.wheelbase * Math.sin(error) / lookAhead);
+  const steerLimit = steeringLimit(speed);
+  const cornerAccel = state.surface === 'gravel' ? 2.7 : 3.5;
+  let targetSpeed = 31;
+  for (let ahead = 0; ahead <= 50; ahead += 10) {
+    const entry = route.sample(state.distance + ahead);
+    const exit = route.sample(state.distance + ahead + 5);
+    const curvature = Math.abs(signedAngle(entry.heading - exit.heading)) / 5;
+    const cornerSpeed = Math.min(31, Math.sqrt(cornerAccel / Math.max(0.001, curvature)));
+    targetSpeed = Math.min(targetSpeed, Math.sqrt(cornerSpeed ** 2 + 8 * Math.max(0, ahead - 10)));
+  }
+  return {
+    steer: clamp(1.42 * wheelAngle / steerLimit, -1, 1),
+    throttle: clamp((targetSpeed - speed) * 0.7, 0, 1),
+    brake: clamp((speed - targetSpeed) * 0.35, 0, 0.8)
+  };
+}
+
+function checkDirection(base, route, reverse) {
+  near(base.length, route.length, 1e-7, 'route length');
+  for (let d = 5; d < route.length - 5; d += 23.5) {
+    const p = route.sample(d);
+    const original = base.sample(reverse ? route.length - d : d);
+    near(p.distance, d, 1e-5, 'directed sample distance');
+    for (const axis of ['x', 'y', 'z']) near(p[axis], original[axis], 1e-6, axis);
+    near(signedAngle(p.heading - original.heading - (reverse ? Math.PI : 0)), 0, 1e-6, 'heading');
+    near(p.grade, (reverse ? -1 : 1) * original.grade, 1e-6, 'grade sign');
+    const offset = 1.4, x = p.x + Math.cos(p.heading) * offset, z = p.z + Math.sin(p.heading) * offset;
+    const projected = route.project(x, z, d);
+    near(projected.distance, d, 0.4, 'distance after lateral offset');
+    near(projected.lateral, offset, 0.12, 'right-hand offset');
+    const ground = route.heightAt(x, z, d);
+    near(ground, base.heightAt(x, z, original.distance), 1e-8, 'both directions use the same ground');
+    near(ground, p.y + pavementOffset(p, offset), 0.021, 'tyre contact follows bank and crown');
+    near(pavementMoisture(p, offset), pavementMoisture(original, reverse ? -offset : offset), 1e-7, 'damp verge in world coordinates');
+  }
+}
+
+function checkPassTerrain(stage, route) {
+  const car = CARS[0];
+  let low = Infinity, high = -Infinity, steepUp = 0, steepDown = 0, crossSlope = 0;
+  for (let distance = 35; distance < route.length - 35; distance += 32) {
+    const station = route.sample(distance);
+    low = Math.min(low, station.y);
+    high = Math.max(high, station.y);
+    steepUp = Math.max(steepUp, station.grade);
+    steepDown = Math.min(steepDown, station.grade);
+    for (const side of [-1, 1]) {
+      const state = createVehicle(car, stage, route);
+      resetVehicle(state, route, distance);
+      const shoulder = side * (station.width / 2 + 5);
+      state.x += Math.cos(state.heading) * shoulder;
+      state.z += Math.sin(state.heading) * shoulder;
+      stepVehicle(state, {}, dt, car, stage, route);
+      near(state.y, route.heightAt(state.x, state.z, distance), 0.03, 'vehicle rests on the terrain beyond the shoulder');
+      assert.ok(Number.isFinite(state.groundPitch) && Number.isFinite(state.groundRoll));
+      crossSlope = Math.max(crossSlope, Math.abs(state.groundRoll));
+    }
+  }
+  assert.ok(high - low > 25 && steepUp > 0.04 && steepDown < -0.04, 'the pass includes substantial climbing and descending grades');
+  assert.ok(crossSlope > 0.10, 'outside the road, the chassis follows the hillside across its wheel track');
+}
+
+function checkBrook(route) {
+  const { stations, distance } = route.brook;
+  const crossing = route.sample(distance);
+  near(route.heightAt(crossing.x, crossing.z), crossing.y, 0.02, 'culvert preserves the road deck');
+  for (const [i, q] of stations.entries()) {
+    if (i === 0 || i === stations.length - 1 || q.fade < 1 || Math.abs(q.l) < 12) continue;
+    const dx = stations[i+1].x - stations[i-1].x, dz = stations[i+1].z - stations[i-1].z;
+    const span = Math.hypot(dx,dz);
+    assert.ok(route.heightAt(q.x,q.z) < q.y - 0.1, 'water has a submerged streambed');
+    for (const side of [-1,1]) {
+      const offset = side * (q.width + .70);
+      assert.ok(route.heightAt(q.x - dz / span * offset,q.z + dx / span * offset) > q.y, 'stream banks rise to meet the water');
+    }
+  }
+}
+
+function checkMarshalLines(stage, route) {
+  const timing = createTiming(route);
+  const car = createVehicle(CARS[0], stage, route);
+  resetVehicle(car, route, route.length);
+  timing.advance(car);
+  assert.equal(timing.finished, false, 'jumping to the finish cannot certify a time');
+  near(timing.recoverDistance(), 0, 5, 'recovery after skipping all intermediate gates');
+
+  const firstGate = timing.nextGate;
+  resetVehicle(car, route, firstGate);
+  car.lateral = route.sample(firstGate).width + 5;
+  timing.advance(car);
+  assert.equal(timing.nextGate, firstGate, 'crossing well outside the stage does not clear a gate');
+  car.lateral = 0;
+  timing.advance(car);
+  assert.ok(timing.nextGate > firstGate);
+  assert.ok(timing.recoverDistance() > 0 && timing.recoverDistance() <= firstGate);
+  const notes = makePaceNotes(route);
+  assert.ok(notes.length > 8 && notes.some(note => note.right) && notes.some(note => !note.right));
+  assert.ok(notes.every((note, i) => note.end >= note.distance && (!i || note.distance > notes[i - 1].distance)));
+}
+
+function completeRun(car, stage, route) {
+  const timing = createTiming(route);
+  const state = createVehicle(car, stage, route);
+  let elapsed = 0, peakSpeed = 0, maxOffset = 0;
+  while (!timing.finished && elapsed < route.length / 9 + 10) {
+    stepVehicle(state, driveInput(state, route, car), dt, car, stage, route);
+    elapsed += dt;
+    timing.advance(state);
+    maxOffset = Math.max(maxOffset, Math.abs(state.lateral));
+    peakSpeed = Math.max(peakSpeed, state.speed);
+  }
+  assert.ok(timing.finished && state.distance > route.length - 8, stage.name + ' certified finish in ' + car.name);
+  assert.equal(state.recoveries, 0, 'stage completed without automatic recovery');
+  assert.ok(maxOffset < 8 && peakSpeed > 21,
+    `${stage.name} / ${car.name}: offset ${maxOffset.toFixed(2)} m, peak speed ${peakSpeed.toFixed(1)} m/s`);
+}
+
+checkDynamics();
+checkTreadOnBank();
+checkControlRecovery();
+checkBodyFootprint();
+checkSuspension();
+for (const stage of STAGES) {
+  const base = createRoute(stage);
+  if (base.brook) checkBrook(base);
+  for (const reverse of [false, true]) {
+    const route = driveRoute(base, reverse);
+    checkDirection(base, route, reverse);
+    if (stage.id === 'czech') checkPassTerrain(stage, route);
+    checkMarshalLines(stage, route);
+    for (const car of CARS) completeRun(car, stage, route);
+  }
+}
+console.log('Rally dynamics, both route directions and all timed car/stage runs passed.');

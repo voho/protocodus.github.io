@@ -1,0 +1,64 @@
+import { MathUtils } from '../../assets/vendor/three/three.core.min.js';
+import { createRouteLayout } from './route.js';
+import { pavementOffset } from './road-surface.js';
+import { roadsideRelief } from './world/geology/surface.js';
+import { reliefHeight } from './world/relief.js';
+import { createBrookProfile } from './world/brook.js';
+import { populateWorld, populateWorldAsync } from './world/scenery.js';
+
+export { STAGES } from './route.js';
+
+const { clamp, lerp: mix } = MathUtils;
+function smooth(lo, hi, x) {
+  const t = clamp((x - lo) / (hi - lo), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+export function createRoute(stage) {
+  return prepareDrivingRoute(createRouteLayout(stage));
+}
+
+// The hub already sampled the road for the route map. Keep those exact
+// samples when attaching the surveyed ground and the simulated driving world.
+export function prepareDrivingRoute(layout) {
+  const { length, sample, project } = layout;
+  const brook = createBrookProfile(length, sample);
+  function heightAt(x, z, hint) {
+    return heightAtProjection(x, z, project(x, z, hint));
+  }
+  function heightAtProjection(x, z, p) {
+    const atGate = p.distance <= 0.001 || p.distance >= length - 0.001;
+    // Projection clamps at the timing lines. Continue the grade for the
+    // run-out, including points directly between the two road edges.
+    const along = atGate ? (x - p.x) * Math.sin(p.heading) - (z - p.z) * Math.cos(p.heading) : 0;
+    const offset = atGate ? Math.hypot(p.lateral, Math.max(0, Math.abs(along) - 38)) : p.offset;
+    const outside = Math.max(0, offset - p.width * 0.5);
+    const extension = clamp(along, -38, 38) * p.grade;
+    if (outside >= 85) return brook.carve(p, reliefHeight(x, z));
+    const edge = outside < 8 ? pavementOffset(p, p.lateral) : 0;
+    if (outside === 0) return p.y + edge + extension;
+    const rolling =
+      Math.sin(x * 0.011 + z * 0.003) * 5 + Math.sin(z * 0.014) * 3 + Math.sin(x * 0.037 - z * 0.019) * 1.8;
+    const side = Math.sign(p.lateral);
+    // Feather the earthworks into the measured DMR 5G terrain. Keep the
+    // meadow approach open and gently introduce cut/fill beyond the verge.
+    const meadow = 1 - smooth(180, 550, p.distance);
+    const grade = (0.12 * Math.cos(p.distance / 178 - 0.24) + 0.05) * side * (1 - 0.8 * meadow);
+    const shoulder = roadsideRelief(x, z, p.distance, p.lateral, outside, length);
+    const roadGrade = p.y + edge * (1 - smooth(1, 8, outside)) + extension + shoulder
+      + outside * grade + rolling * 0.6 * smooth(4, 36, outside);
+    return brook.carve(
+      p,
+      outside <= 12 ? roadGrade : mix(roadGrade, reliefHeight(x, z), smooth(12, 85, outside)),
+    );
+  }
+  return { ...layout, heightAt, heightAtProjection, obstacles: [], brook };
+}
+
+export function buildWorld(scene, stage, route) {
+  return populateWorld(scene, stage, route);
+}
+
+export function buildWorldAsync(scene, stage, route, options) {
+  return populateWorldAsync(scene, stage, route, options);
+}

@@ -1,0 +1,55 @@
+Bohemian Pass — environment art
+
+Poly Haven supplied the following CC0 source assets.
+Asset license: https://polyhaven.com/license
+
+Sky and environment lighting use Kloofendal 38d Partly Cloudy (Pure Sky),
+photographed by Greg Zaal and edited by Jarod Guest. The game aligns the
+captured solar disc with the directional light and stores the sky's linear
+radiance logarithmically in a WebP. At load, the renderer recovers half-float
+radiance for the sky. Water and vehicles sample a matching reflection atlas
+prefiltered from the same radiance with the bundled Three.js GGX filter.
+https://polyhaven.com/a/kloofendal_38d_partly_cloudy_puresky
+
+Trees and undergrowth, rendered in Blender from the original textured meshes
+https://polyhaven.com/a/fir_tree_01
+https://polyhaven.com/a/fir_sapling_medium
+https://polyhaven.com/a/tree_small_02
+https://polyhaven.com/a/shrub_02
+https://polyhaven.com/a/nettle_plant
+https://polyhaven.com/a/weed_plant_02
+https://polyhaven.com/a/periwinkle_plant
+https://polyhaven.com/a/fern_02
+
+The near-field oak, beech, Scots pine, spruce, hazel and willow are original
+branching models with root flares, bark and alpha-tested foliage sprays.
+Pine bark textures and the source for the conifer twig cutouts:
+https://polyhaven.com/a/pine_tree_01
+https://polyhaven.com/a/fir_tree_01
+
+Oxeye daisy, knapweed, yarrow, fireweed and seedhead cluster geometry was
+modeled for the game and rendered in Blender. The distant volumetric tree
+silhouettes were rendered from their matching near-field models. The low
+bilberry colonies were modeled and rendered in Blender. A shared atlas holds
+these cutouts and the photographed rosettes, ferns and scrub. Young beech,
+spruce and coppiced hazel have original branching forms and use the same
+foliage sprays as the mature trees.
+
+Road surfaces, terrain, masonry, timber and roof materials
+https://polyhaven.com/a/asphalt_02
+https://polyhaven.com/a/gravel_road
+https://polyhaven.com/a/leafy_grass
+https://polyhaven.com/a/forest_floor
+https://polyhaven.com/a/rock_face
+https://polyhaven.com/a/old_stone_wall
+https://polyhaven.com/a/weathered_brown_planks
+https://polyhaven.com/a/plastered_wall_04
+https://polyhaven.com/a/clay_roof_tiles
+
+The WebP derivatives have been cropped, resized, color-graded or re-lit for
+the game. The rocky towers, road mesh, buildings, fences and roadside props
+are procedurally modeled from an authored layout.
+
+See architecture/credits.txt for individual building and prop materials.
+See geology/credits.txt for field covers, road aggregate and tower surfaces.
+See relief-credits.txt for the © ČÚZK surveyed elevation and orthophoto data.

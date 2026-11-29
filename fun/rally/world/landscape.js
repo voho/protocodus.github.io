@@ -1,0 +1,530 @@
+import { pavementOffset, pavementMoisture } from '../road-surface.js';
+import { sampleRoadside, roadsideEnvironment } from './roadside-probes.js';
+import * as THREE from 'three';
+import { finishSteps } from './construction.js';
+import { reliefUV } from './relief.js';
+import { fieldMargins } from './grass-surface.js';
+import { meadowAlbedo } from './meadow.js';
+import { woodlandHabitat } from './flora/habitat.js';
+import { noise } from './geology/surface.js';
+import { placeRoadDebrisSteps } from './geology/debris.js';
+
+function geometry(positions, uvs, indices, colors) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  if (colors) g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  g.setIndex(indices);
+  g.computeVertexNormals();
+  g.computeBoundingSphere();
+  return g;
+}
+
+// Every square tile of a given resolution has identical connectivity at each
+// detail level. The same three index buffers can stay resident across the pass.
+function terrainLevels(cells) {
+  return [1, 2, 4].map((step) => {
+    const indices = new Uint16Array(6 * (cells / step) ** 2);
+    let k = 0;
+    for (let j = step; j <= cells; j += step) for (let i = step; i <= cells; i += step) {
+      const a = j * (cells + 1) + i, b = a - step, d = a - step * (cells + 1), e = d - step;
+      indices[k++] = b; indices[k++] = a; indices[k++] = e;
+      indices[k++] = a; indices[k++] = d; indices[k++] = e;
+    }
+    return new THREE.BufferAttribute(indices, 1);
+  });
+}
+
+const fieldColor = new THREE.Color();
+function terrainColor(ctx, x, z, p, offset, land, colors, meadow) {
+  const shade = ctx.shadeAt(x, z),
+    t = p.distance / ctx.route.length;
+  const lateral = (x - p.x) * Math.cos(p.heading) + (z - p.z) * Math.sin(p.heading);
+  const habitat = woodlandHabitat(t, lateral, x, z, shade);
+  const cover = Math.min(0.94, habitat.cover * 0.79 + shade * 0.23);
+  const ortho = reliefUV(x, z);
+  land.push(ortho.u, ortho.v, cover, THREE.MathUtils.smoothstep(offset, 135, 268));
+  meadowAlbedo(x, z, fieldColor);
+  meadow.push(fieldColor.r, fieldColor.g, fieldColor.b, habitat.wet);
+  colors.push(1 - shade * 0.75, 1 - shade * 0.68, 1 - shade * 0.51);
+}
+
+export function buildGround(ctx) {
+  return finishSteps(buildGroundSteps(ctx));
+}
+
+export function* buildGroundSteps(ctx) {
+  const { route, root, texture } = ctx;
+  const yards = fieldMargins(ctx);
+  const ground = new THREE.MeshLambertMaterial({ map: texture('leafy_grass'), vertexColors: true });
+  ctx.groundMaterial = ground;
+  ctx.surfaceReliefRange ??= { value: 72 };
+  ground.normalMap = texture('geology/sward-normal');
+  const soilRelief = texture('geology/soil-relief');
+  soilRelief.colorSpace = ground.normalMap.colorSpace = THREE.NoColorSpace;
+  const gravel = texture('gravel_road');
+  const mossFloor = texture('geology/moss-rock');
+  const variationMap = texture('geology/terrain-variation');
+  variationMap.colorSpace = THREE.NoColorSpace;
+  const sediment = texture('geology/sand-grit');
+  const lowMeadow = texture('geology/meadow-green'),
+    dryPasture = texture('geology/dry-pasture');
+  const woods = texture('forest_floor'),
+    aerial = texture('relief-ortho', true);
+  ground.onBeforeCompile = (shader) => {
+    shader.uniforms.surfaceRange = ctx.surfaceReliefRange;
+    shader.uniforms.soilReliefMap = { value: soilRelief };
+    shader.uniforms.woodsMap = { value: woods };
+    shader.uniforms.orthoMap = { value: aerial };
+    shader.uniforms.gravelMap = { value: gravel };
+    shader.uniforms.rockFloor = { value: mossFloor };
+    shader.uniforms.sedimentMap = { value: sediment };
+    shader.uniforms.groundMixMap = { value: variationMap };
+    shader.uniforms.lowMeadowMap = { value: lowMeadow };
+    shader.uniforms.dryPastureMap = { value: dryPasture };
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nattribute vec3 margin; attribute vec4 landData; attribute vec4 meadowBase; varying vec4 vMeadow; varying float vMargin; varying float vPlinth; varying float vRockFoot; varying vec4 vLandData; varying float vSlope;',
+      )
+      .replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\nvLandData = landData; vMeadow=meadowBase; vMargin=margin.x; vPlinth=margin.y; vRockFoot=margin.z; vSlope=1.-abs(normal.y);',
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nuniform float surfaceRange; uniform sampler2D soilReliefMap, woodsMap, orthoMap, sedimentMap, groundMixMap, lowMeadowMap, dryPastureMap, gravelMap, rockFloor; varying vec4 vMeadow; varying float vMargin; varying float vPlinth; varying float vRockFoot; varying vec4 vLandData; varying float vSlope;',
+      )
+      .replace(
+        '#include <map_fragment>',
+        `
+      vec3 field=texture2D(groundMixMap,vMapUv*.021).rgb;
+      vec3 fine=texture2D(groundMixMap,vMapUv*.31+field.rg*.032).rgb;
+      vec3 grassTexel=texture2D(map,vMapUv*1.43+field.rb*.065).rgb;
+      vec3 leaves=texture2D(woodsMap,vMapUv*1.80+fine.gb*.10).rgb;
+      vec3 soil=texture2D(sedimentMap,vec2(vMapUv.y,-vMapUv.x)*1.26).rgb;
+      float wooded=clamp(vLandData.z*(.80+.36*field.g+.20*(fine.b-.50)),0.,.98);
+      float bare=smoothstep(.43,.90,.51*field.b+.29*fine.g+vSlope*.62);
+      float swath=.5+.5*cos(vMapUv.x*.83+vMapUv.y*.19+field.b*.47);
+
+      vec3 rested=texture2D(lowMeadowMap,vMapUv*.92+field.gb*.11).rgb;
+      vec3 straw=texture2D(dryPastureMap,vec2(-vMapUv.y,vMapUv.x)*1.35+fine.rb*.08).rgb;
+      float moisture=smoothstep(.30,.68,field.g*.64+fine.r*.24+field.b*.17);
+      float hay=smoothstep(.47,.77,field.b*.60+(.98-field.g)*.29+swath*.13+fine.g*.12);
+      // Remove each scan's average pigment. Its granular detail sits on the
+      // same measured field tint as the blade roots growing out of this mesh.
+      vec3 detail=mix(grassTexel/vec3(.201,.204,.067),rested/vec3(.149,.191,.086),moisture*.77);
+      detail=mix(detail,straw/vec3(.253,.246,.109),hay*.58);
+      vec3 grain=mix(vec3(dot(detail,vec3(.26,.62,.12))),detail,.27);
+      vec3 grass=vMeadow.rgb*clamp(mix(vec3(1.),grain,.76),vec3(.42),vec3(1.95));
+      float duff=smoothstep(.31,.85,field.g*.68+fine.r*.31);
+      vec3 litter=mix(leaves*mix(vec3(.76,.65,.55),vec3(.59,.68,.56),field.r),
+                      soil*vec3(.71,.67,.54),duff*.64);
+      float damp=smoothstep(.41,.78,vMeadow.w+(.5-field.b)*.20);
+      litter*=mix(vec3(1.08,1.02,.95),vec3(.67,.78,.72),damp);
+      vec3 covered=mix(mix(grass,soil*.94,bare*mix(.055,.63,wooded)),litter,wooded);
+      float outcrop=smoothstep(.13,.34,vSlope)*smoothstep(.4,2.6,vMargin);
+      vec3 exposed=mix(soil*vec3(1.07,.85,.67),vec3(.31,.26,.19)*(.52+fine.g*.84),.3+.26*field.r);
+      covered=mix(covered,exposed,outcrop*(.61+.29*field.b));
+      float drip = 0.;
+      if (vPlinth < 1.62) {
+        // Gravel and sandy earth beneath the eaves feather into the sward.
+        drip = 1.-smoothstep(.12,.67+fine.g*.63+field.r*.20,vPlinth);
+        vec3 pebbles = texture2D(gravelMap,vMapUv*2.17+field.rb*.12).rgb;
+        vec3 bed = mix(soil*vec3(.76,.69,.61),pebbles*.77,.22+.55*fine.b);
+        covered=mix(covered,bed*(.70+.30*smoothstep(0.,.52,vPlinth)),drip*(.84+.15*fine.g));
+      }
+      float rockSkirt = (1.-smoothstep(.1,4.7+2.3*field.r, vRockFoot)) * smoothstep(.4,2.5,vMargin);
+      if (rockSkirt>0.) {
+        vec3 floorMoss=texture2D(rockFloor,vMapUv*1.49+field.rg*.13).rgb;
+        float cushion=smoothstep(.21,.72,fine.g*.57+field.g*.29+floorMoss.g*.44);
+        vec3 apron=mix(mix(soil*.72,litter,.49),floorMoss*vec3(.68,.76,.52),cushion);
+        covered=mix(covered,apron,rockSkirt*(.66+.27*fine.b));
+      }
+      float swept=0.;
+      if(vMargin<2.4) {
+        swept=1.-smoothstep(.22,.86,vMargin/(.61+.93*fine.r)+field.g*.37);
+        vec3 chips=texture2D(gravelMap,vMapUv*2.14+field.rg*.12).rgb;
+        vec3 verge=mix(soil*.89,chips*.85,.16+.66*fine.g);
+        covered=mix(covered,verge,swept);
+      }
+      vec3 distant=texture2D(orthoMap, vLandData.xy).rgb;
+      diffuseColor.rgb*=mix(covered,distant,vLandData.w);`,
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `
+        float groundOcclusion=1.;
+        float proximity=1.-smoothstep(surfaceRange*.44,surfaceRange,vViewPosition.z);
+        if(proximity>0.){
+          float soilCover=max(max(wooded*(.69+.28*duff),outcrop),max(max(bare*.47,swept),max(drip,rockSkirt*.76)));
+          vec2 swardSlope=vec2(0.),soilSlope=vec2(0.);
+          if(soilCover<.995){
+            vec3 grassNormal=texture2D(normalMap,vMapUv*.92+field.gb*.11).xyz*2.-1.;
+            swardSlope=grassNormal.xy/max(.38,grassNormal.z);
+          }
+          if(soilCover>.005){
+            // The soil scan is rotated a quarter turn in the diffuse layer.
+            vec3 packedSoil=texture2D(soilReliefMap,vec2(vMapUv.y,-vMapUv.x)*1.26).rgb;
+            vec2 soilXY=packedSoil.rg*2.-1.;
+            soilSlope=vec2(-soilXY.y,soilXY.x)*inversesqrt(max(.16,1.-dot(soilXY,soilXY)));
+            groundOcclusion=mix(1.,packedSoil.b*packedSoil.b,soilCover*proximity);
+          }
+          vec2 slope=mix(swardSlope*1.65,soilSlope*1.36,soilCover);
+          normal=normalize(tbn*vec3(slope*proximity,1.));
+        }`,
+      )
+      .replace(
+        '#include <aomap_fragment>',
+        '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= groundOcclusion;',
+      );
+  };
+  ctx.carOcclusion.apply(ground);
+  const bounds = route.bounds,
+    tile = 128,
+    groups = new Map();
+  const tileLevels = new Map([[16, terrainLevels(16)], [64, terrainLevels(64)]]);
+  for (let x0 = Math.floor((bounds.minX - 215) / tile) * tile; x0 < bounds.maxX + 215; x0 += tile) {
+    for (let z0 = Math.floor((bounds.minZ - 210) / tile) * tile; z0 < bounds.maxZ + 210; z0 += tile) {
+      yield (x0 - Math.floor((bounds.minX - 215) / tile) * tile) / (bounds.maxX - bounds.minX + 430);
+      const centerDistance = route.project(x0 + tile / 2, z0 + tile / 2).offset;
+      const cells = centerDistance < 108 ? 64 : 16;
+      const pos = [],
+        uv = [],
+        col = [],
+        land = [],
+        meadow = [],
+        margins = [];
+      for (let j = 0; j <= cells; j++) {
+        if (!(j % 8)) yield;
+        for (let i = 0; i <= cells; i++) {
+          const x = x0 + (i * tile) / cells,
+            z = z0 + (j * tile) / cells;
+          const p = route.project(x, z),
+            dist = p.offset - p.width / 2;
+          // Recess only the underlying terrain. The road and shoulder ribbons
+          // provide the exact driving surface, independent of grid resolution.
+          const recess = 0.4 * (1 - THREE.MathUtils.smoothstep(dist, 1.3, 5.4));
+          let y = route.heightAtProjection(x, z, p) - recess;
+          if (cells === 64 && (i === 0 || i === cells || j === 0 || j === cells)) {
+            const ux = Math.floor(x / 8) * 8,
+              uz = Math.floor(z / 8) * 8;
+            const horizontal = j === 0 || j === cells,
+              dx = horizontal ? 8 : 0,
+              dz = horizontal ? 0 : 8;
+            const t = horizontal ? (x - ux) / 8 : (z - uz) / 8;
+            const edgeHeight = (ex, ez) => {
+              const q = route.project(ex, ez);
+              return (
+                route.heightAtProjection(ex, ez, q) -
+                0.4 * (1 - THREE.MathUtils.smoothstep(q.offset - q.width / 2, 1.3, 5.4))
+              );
+            };
+            y = THREE.MathUtils.lerp(edgeHeight(ux, uz), edgeHeight(ux + dx, uz + dz), t);
+          }
+          pos.push(x, y, z);
+          uv.push(x / 5.3, z / 5.3);
+          terrainColor(ctx, x, z, p, p.offset, land, col, meadow);
+          margins.push(p.offset - p.width * 0.5, yards.cottageDistance(x, z), yards.rockDistance(x, z));
+        }
+      }
+      const levels = tileLevels.get(cells);
+      const terrain = geometry(pos, uv, levels[0], col);
+      terrain.setAttribute('meadowBase', new THREE.Float32BufferAttribute(meadow, 4));
+      terrain.setAttribute('margin', new THREE.Float32BufferAttribute(margins, 3));
+      terrain.setAttribute('landData', new THREE.Float32BufferAttribute(land, 4));
+      const mesh = new THREE.Mesh(terrain, ground);
+      mesh.userData.levels = levels;
+      mesh.userData.terrain = true;
+      mesh.receiveShadow = true;
+      root.add(mesh);
+      const key = Math.floor(x0 / 512) + '/' + Math.floor(z0 / 512);
+      if (!groups.has(key))
+        groups.set(key, { tiles: [], pos: [], uv: [], col: [], land: [], meadow: [], margins: [], idx: [] });
+      const group = groups.get(key),
+        base = group.pos.length / 3;
+      group.tiles.push(mesh);
+      const step = cells / 8;
+      for (let j = 0; j <= 8; j++)
+        for (let i = 0; i <= 8; i++) {
+          const a = j * step * (cells + 1) + i * step;
+          group.pos.push(pos[a * 3], pos[a * 3 + 1], pos[a * 3 + 2]);
+          group.uv.push(uv[a * 2], uv[a * 2 + 1]);
+          group.col.push(col[a * 3], col[a * 3 + 1], col[a * 3 + 2]);
+          group.meadow.push(meadow[a * 4], meadow[a * 4 + 1], meadow[a * 4 + 2], meadow[a * 4 + 3]);
+          group.margins.push(margins[3 * a], margins[3 * a + 1], margins[3 * a + 2]);
+          group.land.push(land[a * 4], land[a * 4 + 1], land[a * 4 + 2], land[a * 4 + 3]);
+          if (i && j) {
+            const v = base + j * 9 + i;
+            group.idx.push(v - 1, v, v - 10, v, v - 9, v - 10);
+          }
+        }
+    }
+  }
+  // At long distance sixteen fine tiles share a draw. The coarse surface is
+  // sampled from those same vertices, including its orthophoto coordinates.
+  ctx.groundGroups = [];
+  for (const g of groups.values()) {
+    yield;
+    const geom = geometry(g.pos, g.uv, g.idx, g.col);
+    geom.setAttribute('meadowBase', new THREE.Float32BufferAttribute(g.meadow, 4));
+    geom.setAttribute('margin', new THREE.Float32BufferAttribute(g.margins, 3));
+    geom.setAttribute('landData', new THREE.Float32BufferAttribute(g.land, 4));
+    const coarse = new THREE.Mesh(geom, ground);
+    coarse.userData.terrain = true;
+    coarse.visible = false;
+    root.add(coarse);
+    ctx.groundGroups.push({ tiles: g.tiles, coarse, b: geom.boundingSphere });
+  }
+}
+
+// The timing area extends beyond the clock at both ends so the road remains
+// continuous while approaching either gate and after crossing the line.
+function continued(route, d) {
+  const p = route.sample(d),
+    rest = d - p.distance;
+  p.x += Math.sin(p.heading) * rest;
+  p.z -= Math.cos(p.heading) * rest;
+  p.y += p.grade * rest;
+  return p;
+}
+
+function* strip(ctx, material, start, end, cross, spacing, surface) {
+  const { root, route } = ctx;
+  const pos = [],
+    uv = [],
+    colors = [],
+    indices = [],
+    land = [],
+    meadow = [],
+    margins = [],
+    roadData = [], roadCondition = [],
+    probe = new THREE.Vector4(),
+    n = Math.ceil((end - start) / spacing);
+  for (let i = 0; i <= n; i++) {
+    if (!(i % 32)) yield;
+    const d = THREE.MathUtils.lerp(start, end, i / n),
+      p = continued(route, d);
+    const cs = Math.cos(p.heading),
+      sn = Math.sin(p.heading),
+      half = p.width * 0.5;
+    for (let j = 0; j < cross.length; j++) {
+      const [lateral, lum, bias] = cross[j];
+      const l = lateral(half, d),
+        x = p.x + cs * l,
+        z = p.z + sn * l;
+      let y = p.y + pavementOffset(p, l);
+      if (surface === 'lane') {
+        if (!j) sampleRoadside(p.x, p.z, probe);
+        roadData.push(half, d / route.length, p.drivingLine, probe.x + probe.z);
+        roadCondition.push(pavementMoisture(p, l));
+      } else if (Math.abs(l) > half && d >= 0 && d <= route.length) {
+        y = route.heightAt(x, z, p.distance);
+      }
+      pos.push(x, y + bias, z);
+      if (surface === 'verge') {
+        uv.push(x / 5.3, z / 5.3);
+        terrainColor(ctx, x, z, p, Math.abs(l), land, colors, meadow);
+        const marginsAt = fieldMargins(ctx);
+        margins.push(Math.abs(l) - half, marginsAt.cottageDistance(x, z), marginsAt.rockDistance(x, z));
+      } else {
+        uv.push(l / 4, d / 4);
+        const mottling = 0.98 + 0.025 * Math.sin(d * 0.24 + l * 0.2) + 0.014 * Math.sin(d * 0.57 + l * 0.1);
+        colors.push(lum * mottling, lum * mottling, lum * mottling);
+      }
+      if (i && j) {
+        const a = i * cross.length + j;
+        indices.push(a - cross.length - 1, a - cross.length, a - 1, a - cross.length, a, a - 1);
+      }
+    }
+  }
+  const geo = geometry(pos, uv, indices, colors);
+  if (surface === 'lane') {
+    geo.setAttribute('roadData', new THREE.Float32BufferAttribute(roadData, 4));
+    geo.setAttribute('roadCondition', new THREE.Float32BufferAttribute(roadCondition, 1));
+  }
+  if (surface === 'verge') {
+    geo.setAttribute('meadowBase', new THREE.Float32BufferAttribute(meadow, 4));
+    geo.setAttribute('landData', new THREE.Float32BufferAttribute(land, 4));
+    geo.setAttribute('margin', new THREE.Float32BufferAttribute(margins, 3));
+  }
+  const mesh = new THREE.Mesh(geo, material);
+  mesh.userData.contactRibbon = true;
+  mesh.userData.range = 800;
+  mesh.userData.road = true;
+  mesh.receiveShadow = true;
+  root.add(mesh);
+}
+
+export function buildRoad(ctx) {
+  return finishSteps(buildRoadSteps(ctx));
+}
+
+export function* buildRoadSteps(ctx) {
+  const { route, texture } = ctx;
+  const normal = texture('geology/asphalt-relief');
+  normal.colorSpace = THREE.NoColorSpace;
+  const road = new THREE.MeshStandardMaterial({
+    map: texture('geology/road-base'),
+    normalMap: normal,
+    roughness: 0.92,
+    metalness: 0,
+    vertexColors: true,
+    side: THREE.DoubleSide,
+  });
+  const macro = texture('geology/terrain-variation');
+  macro.colorSpace = THREE.NoColorSpace;
+  const dirt = texture('geology/sand-grit'),
+    leaves = texture('forest_floor');
+  const cracked = texture('asphalt_02');
+  road.onBeforeCompile = (shader) => {
+    shader.uniforms.surfaceRange = ctx.surfaceReliefRange;
+    shader.uniforms.wornMap = { value: cracked };
+    shader.uniforms.sandMap = { value: dirt };
+    shader.uniforms.litterMap = { value: leaves };
+    shader.uniforms.roadMixMap = { value: macro };
+    shader.uniforms.roadsideAtlas = { value: ctx.roadsideReflections };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 roadData; attribute float roadCondition; varying vec4 vRoadData; varying float vWet;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoadData=roadData; vWet=roadCondition;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nuniform float surfaceRange; uniform sampler2D wornMap,sandMap,litterMap,roadMixMap; varying vec4 vRoadData; varying float vWet;',
+      )
+      .replace('#include <envmap_physical_pars_fragment>', roadsideEnvironment(
+        'vec3(floor(vRoadData.w),min(floor(vRoadData.w)+1.,15.),fract(vRoadData.w))', 'vWet > .035',
+      ))
+      .replace(
+        '#include <map_fragment>',
+        `
+        vec2 m=vMapUv*4.;
+        vec3 macro=texture2D(roadMixMap,vec2(m.x*.023,m.y*.016)).rgb;
+        vec3 fine=texture2D(roadMixMap,vec2(m.x*.39,m.y*.22)+macro.gr*.24).rgb;
+        vec2 baseUv=vec2(m.x*.32,m.y*.32)+macro.br*.17;
+        vec3 grain=texture2D(map,baseUv).rgb;
+        vec3 coarse=texture2D(map,vec2(-baseUv.y,baseUv.x)*.69+.42).rgb;
+        vec3 pavement=mix(grain,coarse,.14+.42*macro.g);
+        // Each longitudinal cell can contain a slanted saw-cut or a weathered
+        // asphalt repair of a different width/length. Discard some entire cells.
+        float id=floor((m.y+9.)/18.);
+        vec4 job=texture2D(roadMixMap,vec2(id*.137+.38,id*.319+.41)).rgba;
+        vec2 centre=vec2((job.r-.5)*6.3,id*18.-9.+6.+job.b*5.);
+        vec2 local=m-centre;
+        local.x+=local.y*(job.g-.53)*.35;
+        vec2 shell=abs(local)-vec2(.48+1.19*job.b,1.0+3.35*job.r);
+        float edge=max(shell.x,shell.y)+(fine.g-.5)*.11;
+        float pixel=max(fwidth(m.x),fwidth(m.y));
+        float repair=(1.-smoothstep(-.019-pixel*.35,.027+pixel*.35,edge))*smoothstep(.59,.69,job.g);
+        vec3 overlay=coarse*mix(vec3(.49,.52,.55),vec3(.77,.78,.78),fine.b);
+        pavement=mix(pavement,overlay,repair*.85);
+        float joint=(1.-smoothstep(.012,.045,abs(edge)))*smoothstep(.57,.67,job.g);
+        pavement*=1.-joint*.43;
+        // Local fracture fans are masked into the course, so a scan's long
+        // crack cannot repeat uninterrupted as a road marking.
+        vec2 damagedUv=vec2(m.x*.31+macro.r*.67+job.r,m.y*.29+macro.b*.38);
+        vec3 fractures=texture2D(wornMap,damagedUv).rgb;
+        float fissure=(1.-smoothstep(.015,.065,dot(fractures,vec3(.27,.62,.11))));
+        float age=smoothstep(.41,.72,macro.g*.6+fine.r*.27+job.r*.18);
+        pavement*=1.-fissure*age*(1.-repair)*.71;
+        float woodland=smoothstep(.14,.26,vRoadData.y)*(1.-smoothstep(.75,.89,vRoadData.y));
+        // Regular traffic polishes two pairs of paths. Rally tyres also cut
+        // across them near an apex, leaving a narrower, darker sweep.
+        float lane=abs(abs(m.x)-vRoadData.x*.48);
+        float traffic=exp(-pow((lane-.72)/.34,2.));
+        float rubber=exp(-pow((abs(m.x-vRoadData.z)-.75)/.25,2.));
+        float bend=smoothstep(.20,.94,abs(vRoadData.z));
+        float track=max(traffic*.73,rubber*bend);
+        pavement*=1.03-.16*traffic*(.36+.64*macro.r)-rubber*bend*(.12+.10*fine.b);
+        float into=vRoadData.x-abs(m.x);
+        float margin=(.025+.35*macro.b*macro.r+.16*fine.g);
+        float stone=(1.-smoothstep(margin-.10,margin+.08,into))*smoothstep(.18,.73,fine.b+macro.r*.15);
+        vec3 grit=texture2D(sandMap,baseUv*2.7).rgb;
+        vec3 fall=texture2D(litterMap,baseUv*2.3+macro.rg*.11).rgb;
+        pavement=mix(pavement,mix(grit*.84,fall*.72,woodland*.51),stone*.83);
+        // Mineral aggregate breaks through the thin paint film. The same
+        // sun, cast shadows, repairs and fissures now apply across the stripe.
+        float centreSection=step(.21,vRoadData.y)*(1.-step(.72,vRoadData.y));
+        float sideSection=step(.18,vRoadData.y)*(1.-step(.69,vRoadData.y));
+        float stripeAA=max(fwidth(m.x)*.56,.002);
+        float longAA=max(fwidth(m.y)*.55,.009);
+        float phase=mod(m.y+26.,12.3);
+        float irregular=(fine.r-.5)*.024+(grain.r-.12)*.018;
+        float middle=(1.-smoothstep(.055-stripeAA,.055+stripeAA,abs(m.x+irregular)))*centreSection;
+        float side=(1.-smoothstep(.045-stripeAA,.045+stripeAA,abs(into-.34+irregular)))*sideSection;
+        float dCentre=abs(mod(phase-1.45+6.15,12.3)-6.15);
+        float dSide=abs(mod(phase-4.05+6.15,12.3)-6.15);
+        float mask=middle*(1.-smoothstep(1.45-longAA,1.45+longAA,dCentre))
+                  +side*(1.-smoothstep(4.05-longAA,4.05+longAA,dSide));
+        vec3 aggregate=texture2D(map,vec2(m.x*.88,m.y*.90)+macro.br*.24).rgb;
+        float mineral=dot(aggregate,vec3(.27,.62,.11));
+        float wear=clamp(.62+(fine.g-.5)*.77+(macro.r-.5)*.42, .24,.94);
+        float flecks=smoothstep(.012,.091,mineral);
+        float paint=clamp(mask,0.,1.)*wear*(.35+.65*flecks)*(1.-repair*.93)*(1.-fissure*age*.89);
+        pavement=mix(pavement,vec3(.56,.54,.445)*(.69+mineral*.9),paint);
+        float damp=smoothstep(.035,.57,vWet*(.78+.56*macro.g)+(fine.g-.52)*.40);
+        damp*=smoothstep(.01,.18,vWet);
+        float film=smoothstep(.41,.80,vWet+(macro.g-.5)*.49+(fine.r-.50)*.38)
+                  *(.60+.40*(1.-track));
+        pavement*=1.-.39*damp-.12*film;
+        diffuseColor.rgb*=pavement;
+        // Aggregate normals and roughness come from the same registered scan.
+        vec3 roadRelief=texture2D(normalMap,baseUv).rgb;
+        float polished=track*(.38+.62*macro.r)*(1.-stone);
+        float roughRoad=clamp(.60+.37*roadRelief.b*roadRelief.b-.14*polished-.085*repair
+          +.08*stone+.06*joint+.04*fissure*age,.62,.99);
+        roughRoad=mix(roughRoad,.53,damp*.72);
+        roughRoad=mix(roughRoad,.19+.15*fine.b,film*.88);`,
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        'float roughnessFactor=roughRoad;',
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `vec2 gritSlope=(roadRelief.rg*2.-1.)*(2.80-.75*polished-1.10*repair);
+        float proximity=1.-smoothstep(surfaceRange*.55,surfaceRange*1.4,vViewPosition.z);
+        normal=normalize(tbn*vec3(gritSlope*proximity*(1.-.70*film),1.));`,
+      );
+  };
+  ctx.carOcclusion.apply(road);
+  const fractions = [-1, -0.9, -0.65, -0.42, -0.14, 0, 0.14, 0.42, 0.65, 0.9, 1];
+  const brightness = [0.83, 0.97, 0.94, 0.95, 0.97, 0.98, 0.97, 0.95, 0.94, 0.97, 0.83];
+  // Split long ribbons so the GPU can cull distant sectors on hairpins.
+  for (let a = -38; a < route.length + 38; a += 185) {
+    yield .82 * Math.max(0, a) / route.length;
+    const b = Math.min(a + 185, route.length + 38);
+    yield* strip(
+      ctx,
+      road,
+      a,
+      b,
+      fractions.map((f, i) => [(h) => h * f, brightness[i], 0.05]),
+      1.7,
+      'lane',
+    );
+    for (const sign of [-1, 1]) {
+      const edge = (d) => 0.44 + 0.92 * noise(d * 0.08, sign * 3, 24) + 0.2 * noise(d * 0.51, sign * 3, 49);
+      yield* strip(
+        ctx,
+        ctx.groundMaterial,
+        a,
+        b,
+        [
+          [(h, d) => sign * (h + edge(d) + 5.7), 1, -0.035],
+          [(h, d) => sign * (h + edge(d) + 3.8), 1, 0.025],
+          [(h, d) => sign * (h + edge(d) + 2.3), 1, 0.025],
+          [(h, d) => sign * (h + edge(d) + 1.2), 1, 0.025],
+          [(h, d) => sign * (h + edge(d) + 0.55), 1, 0.028],
+          [(h, d) => sign * (h + edge(d)), 1, 0.03],
+          [(h) => sign * (h + 0.12), 1, 0.038],
+          [(h) => sign * (h - 0.09), 1, 0.042],
+        ].sort((u, v) => u[0](3, 0) - v[0](3, 0)),
+        1.3,
+        'verge',
+      );
+    }
+  }
+  yield* placeRoadDebrisSteps(ctx);
+}

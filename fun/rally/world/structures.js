@@ -1,0 +1,453 @@
+import * as THREE from 'three';
+import { finishSteps } from './construction.js';
+import { sandstone } from './sandstone.js';
+import { architecture } from './architecture/masonry.js';
+import { chateauSteps, church } from './architecture/buildings.js';
+import { propertySteps, roadName } from './architecture/properties.js';
+import { farmDrive } from './architecture/driveways.js';
+
+function railTimber(c) {
+  const wood = new THREE.MeshLambertMaterial({ map: c.texture('weathered_brown_planks') });
+  wood.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying float woodStrip; varying float endFace;')
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vec3 origin=instanceMatrix[3].xyz;
+        woodStrip=fract(origin.x*.051+origin.z*.117)*.69;
+        endFace=abs(normal.y);`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float woodStrip; varying float endFace;')
+      .replace(
+        '#include <map_fragment>',
+        `
+        vec2 woodUV=vec2(vMapUv.y*1.45+woodStrip,woodStrip+.041*vMapUv.x);
+        vec3 grain=texture2D(map,woodUV).rgb;
+        float light=dot(grain,vec3(.3,.58,.12));
+        vec3 oak=mix(vec3(.23,.15,.094),vec3(.41,.31,.20),woodStrip);
+        float rings=cos(length(vMapUv-.5)*83.+light*3.8);
+        diffuseColor.rgb*=oak*clamp(.40+6.1*light,.48,1.55)*mix(1.,1.25+.16*rings,endFace);`,
+      );
+  };
+  return wood;
+}
+
+function wall(c, start, end, side, offset, timber) {
+  const ds = timber ? 3.8 : 3.3,
+    count = Math.ceil((end - start) / ds);
+  for (let i = 0; i < count; i++) {
+    const d0 = start + ((end - start) * i) / count,
+      d1 = start + ((end - start) * (i + 1)) / count;
+    const f = (d) => c.at(d, side * (c.route.sample(d).width / 2 + offset));
+    const a = f(d0),
+      b = f(d1),
+      dx = b.x - a.x,
+      dz = b.z - a.z;
+    const angle = Math.atan2(dx, dz),
+      len = Math.hypot(dx, dz) + 0.05;
+    if (timber) {
+      c.fences.push({ a, b });
+      const h = 0.78 + 0.035 * Math.sin(d0 * 1.28),
+        endH = 0.78 + 0.035 * Math.sin(d1 * 1.28);
+      c.instance(c.geos.pole, timber, a.x, a.y + 0.39, a.z, 0.17, h + 0.16, 0.17, angle, 0xcab79d);
+      if (i === count - 1)
+        c.instance(c.geos.pole, timber, b.x, b.y + 0.39, b.z, 0.17, endH + 0.16, 0.17, angle, 0xc9b79f);
+      c.beam(a.x, a.y + h, a.z, b.x, b.y + endH, b.z, 0.155, timber, i % 4 === 1 ? 0xd9c5a9 : 0xd2baa1);
+    } else {
+      c.instance(
+        c.geos.box,
+        c.mats.masonry,
+        (a.x + b.x) / 2,
+        (a.y + b.y) / 2 + 0.22,
+        (a.z + b.z) / 2,
+        0.76,
+        1.32,
+        len,
+        angle,
+        0xe2d5b0,
+      );
+      c.instance(
+        c.geos.box,
+        c.mats.plain,
+        (a.x + b.x) / 2,
+        (a.y + b.y) / 2 + 0.91,
+        (a.z + b.z) / 2,
+        0.86,
+        0.14,
+        len,
+        angle,
+        0xb4ab92,
+      );
+    }
+    c.route.obstacles.push(
+      { x: a.x, z: a.z, radius: timber ? 0.3 : 0.63 },
+      { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, radius: timber ? 0.3 : 0.63 },
+    );
+  }
+}
+
+function gates(c) {
+  for (const d of [0, c.route.length]) {
+    const p = c.route.sample(d);
+    for (const side of [-1, 1]) {
+      const spot = c.at(d, side * (p.width / 2 + 1.35)),
+        a = spot.angle;
+      c.instance(c.geos.pole, c.mats.plain, spot.x, spot.y + 1.6, spot.z, 0.085, 3.2, 0.085, a, 0x706956);
+      const nx = Math.cos(p.heading) * side,
+        nz = Math.sin(p.heading) * side;
+      for (let i = 0; i < 5; i++)
+        for (let j = 0; j < 3; j++) {
+          c.instance(
+            c.geos.box,
+            c.mats.plain,
+            spot.x + nx * (0.1 + i * 0.17),
+            spot.y + 3.04 - j * 0.18,
+            spot.z + nz * (0.1 + i * 0.17),
+            0.177,
+            0.184,
+            0.038,
+            a,
+            (i + j) % 2 ? 0x292d2e : 0xefead9,
+          );
+        }
+    }
+  }
+}
+
+function trailMarker(c, d, offset) {
+  const p = c.at(d, offset),
+    a = p.angle - 0.11;
+  c.instance(c.geos.box, c.mats.plain, p.x, p.y + 1.84, p.z, 0.16, 3.68, 0.16, a, 0x77543b);
+  for (const side of [-1, 1])
+    c.instance(
+      c.geos.box,
+      c.mats.tile,
+      p.x,
+      p.y + 3.55,
+      p.z + side * 0.21,
+      0.99,
+      0.12,
+      0.55,
+      a,
+      0x9f755e,
+      side * 0.57,
+    );
+  const labels = [
+    ['JANOVA VYHLÍDKA', '#af3833'],
+    ['HRUBÁ SKÁLA', '#338449'],
+    ['BUKOVINA', '#3679a2'],
+  ];
+  for (let i = 0; i < labels.length; i++) {
+    const [name, tint] = labels[i],
+      dir = i === 1 ? -1 : 1,
+      cn = document.createElement('canvas');
+    cn.width = 340;
+    cn.height = 64;
+    const g = cn.getContext('2d');
+    g.fillStyle = '#ebe8d3';
+    g.beginPath();
+    g.moveTo(0, 0);
+    g.lineTo(299, 0);
+    g.lineTo(339, 32);
+    g.lineTo(299, 63);
+    g.lineTo(0, 63);
+    g.fill();
+    g.fillStyle = tint;
+    g.fillRect(7, 9, 14, 46);
+    g.font = 'bold 24px sans-serif';
+    g.fillStyle = '#303630';
+    g.fillText(name, 34, 41);
+    const t = c.ownTexture(new THREE.CanvasTexture(cn));
+    t.colorSpace = THREE.SRGBColorSpace;
+    const m = new THREE.MeshLambertMaterial({ map: t, alphaTest: 0.45, side: THREE.DoubleSide });
+    const board = new THREE.Mesh(new THREE.PlaneGeometry(1.14, 0.23), m);
+    board.rotation.y = a + (dir === -1 ? Math.PI : 0);
+    board.position.set(
+      p.x + dir * 0.44 * Math.cos(a),
+      p.y + 3.05 - i * 0.38,
+      p.z - dir * 0.44 * Math.sin(a) + 0.1,
+    );
+    c.root.add(board);
+  }
+}
+
+function villageFence(c, start, end, offset) {
+  let prev = null;
+  for (let d = start; d <= end; d += 2.8) {
+    const p = c.at(d, offset);
+    c.instance(c.geos.box, c.mats.wood, p.x, p.y + 0.55, p.z, 0.14, 1.18, 0.14, p.angle, 0xd7b38b);
+    if (prev) {
+      c.fences.push({ a: prev, b: p });
+      for (const h of [0.43, 0.9])
+        c.beam(prev.x, prev.y + h, prev.z, p.x, p.y + h, p.z, 0.112, c.mats.wood, 0xc6a37d);
+    }
+    prev = p;
+  }
+}
+
+function overheadLines(c, stations, side) {
+  let prev = null;
+  for (const d of stations) {
+    const a = c.at(d, side * (c.route.sample(d).width / 2 + 4.7)),
+      h = 7.7;
+    c.instance(c.geos.pole, c.mats.wood, a.x, a.y + h / 2, a.z, 0.26, h, 0.26, a.angle, 0xa18f79);
+    c.instance(c.geos.box, c.mats.wood, a.x, a.y + h - 0.38, a.z, 1.85, 0.14, 0.16, a.angle, 0xaf9a80);
+    const endpoints = [];
+    for (const side of [-1, 1]) {
+      const x = a.x + side * 0.7 * Math.cos(a.angle),
+        z = a.z - side * 0.7 * Math.sin(a.angle),
+        y = a.y + h - 0.12;
+      c.instance(c.geos.pole, c.mats.plain, x, y, z, 0.11, 0.28, 0.11, a.angle, 0x57655c);
+      endpoints.push([x, y + 0.13, z]);
+    }
+    if (prev) {
+      const pos = [];
+      for (let j = 0; j < 2; j++)
+        for (let k = 0; k < 6; k++)
+          for (let n = 0; n < 2; n++) {
+            const t = (k + n) / 6,
+              start = prev[j],
+              end = endpoints[j];
+            pos.push(
+              THREE.MathUtils.lerp(start[0], end[0], t),
+              THREE.MathUtils.lerp(start[1], end[1], t) - 2.0 * t * (1 - t),
+              THREE.MathUtils.lerp(start[2], end[2], t),
+            );
+          }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      c.root.add(
+        new THREE.LineSegments(
+          g,
+          new THREE.LineBasicMaterial({ color: 0x444a46, transparent: true, opacity: 0.61 }),
+        ),
+      );
+    }
+    prev = endpoints;
+  }
+}
+
+function* crags(c) {
+  const R = c.route,
+    L = R.length,
+    rock = sandstone(c);
+  const formations = [
+    [0.055, 1, 73, 16, 10],
+    [0.11, 1, 48, 17, 12],
+    [0.19, -1, 31, 19, 13],
+    [0.225, 1, 21, 23, 9],
+    [0.246, -1, 23, 26, 9],
+    [0.271, 1, 19, 31, 12],
+    [0.29, -1, 22, 26, 12],
+    [0.308, 1, 30, 21, 13],
+    [0.338, -1, 20, 25, 10],
+    [0.355, 1, 24, 20, 9],
+    [0.392, 1, 26, 24, 12],
+    [0.428, -1, 34, 21, 14],
+    [0.475, 1, 55, 27, 13],
+    [0.538, 1, 40, 23, 16],
+    [0.597, -1, 69, 24, 18],
+    [0.616, 1, 46, 15, 12],
+    [0.685, -1, 43, 17, 10],
+    [0.788, 1, 54, 21, 12],
+    [0.813, -1, 51, 25, 10],
+    [0.849, -1, 44, 12, 11],
+    [0.887, 1, 45, 18, 10],
+    [0.958, -1, 61, 21, 12],
+  ];
+  for (const [t, side, offset, h, w] of formations) {
+    const p = c.at(L * t, side * offset),
+      count = 3 + Math.floor(c.random() * 3);
+    for (let k = 0; k < count; k++) {
+      yield 0.63 * t;
+      const dx = (k - (count - 1) / 2) * w * 0.93,
+        dz = (c.random() - 0.5) * w * 0.72;
+      const angle = R.sample(t * L).heading;
+      const x = p.x + dx * Math.sin(angle) + dz * Math.cos(angle),
+        z = p.z - dx * Math.cos(angle) + dz * Math.sin(angle);
+      const near = R.project(x, z),
+        rx = w * (0.29 + c.random() * 0.38),
+        rz = w * (0.38 + c.random() * 0.39);
+      if (near.offset < near.width / 2 + Math.max(rx, rz) * 1.4 + 0.9) continue;
+      const base = R.heightAt(x, z) - 2;
+      rock(x, z, base, rx, rz, h * (0.65 + c.random() * 0.48), {
+        pines: c.random() > 0.29,
+        obstacle: near.offset < 22,
+      });
+    }
+  }
+  // The shoulder tightens into two jointed rock faces. Interrupt one side
+  // of the cleft to frame the view out over the wooded valley.
+  for (const side of [-1, 1])
+    for (let d = L * 0.269; d < L * 0.326; d += 9 + c.random() * 8) {
+      yield;
+      const t = d / L;
+      if (side === -1 && t > 0.291 && t < 0.307) continue;
+      const width = 3.3 + c.random() * 2.7,
+        depth = 3.2 + c.random() * 2.8;
+      const at = c.at(
+        d,
+        side * (R.sample(d).width / 2 + Math.max(width, depth) * 1.46 + 2.7 + c.random() * 2),
+      );
+      const y = R.heightAt(at.x, at.z) - 1.9;
+      rock(at.x, at.z, y, width, depth, 13 + c.random() * 12, { pines: c.random() > 0.38, obstacle: true });
+    }
+  const approach = R.project(186, -2691);
+  const distance = approach.distance,
+    offset = approach.lateral,
+    p = c.at(distance, offset),
+    platform = Math.max(p.y + 18, approach.y + 17);
+  c.chateau = { x: p.x, z: p.z };
+  c.cragThicket = [];
+  for (let i = 0; i < 63; i++) {
+    const angle = (i / 63) * Math.PI * 2,
+      rad = 23 + c.random() * 12;
+    const x = p.x + Math.cos(angle) * rad,
+      z = p.z + Math.sin(angle) * rad;
+    const pr = R.project(x, z);
+    if (pr.offset < pr.width / 2 + 3.7) continue;
+    c.cragThicket.push({ x, z, y: R.heightAt(x, z), h: 1.1 + c.random() * 3.7 });
+  }
+  const forward = R.sample(distance).heading;
+  // The château projects forward over a continuous rock bench. Light walls,
+  // warm roofs and one dark pointed turret read clearly through the trees.
+  for (let i = -3; i <= 3; i++)
+    for (let j = -2; j <= 2; j++) {
+      yield;
+      const x = p.x + Math.sin(forward) * i * 7 + Math.cos(forward) * j * 6;
+      const z = p.z - Math.cos(forward) * i * 7 + Math.sin(forward) * j * 6;
+      const bottom = R.heightAt(x, z) - 4;
+      const lip = Math.max(0, (Math.abs(i) - 2) * 3, (Math.abs(j) - 1) * 3.1);
+      rock(
+        x,
+        z,
+        bottom,
+        7.4 + c.random() * 2,
+        7 + c.random() * 2,
+        platform - bottom - lip + (c.random() - 0.5) * 1.1,
+        { pines: false, obstacle: false, bench: true },
+      );
+    }
+  yield;
+  yield* chateauSteps(c, p, forward, platform);
+  const far = c.at(L * 0.495, -170);
+  for (const [o, h] of [
+    [-11, 14],
+    [11, 22],
+  ]) {
+    yield;
+    const x = far.x + o,
+      z = far.z,
+      base = R.heightAt(x, z) - 3;
+    rock(x, z, base, 12, 15, h, { pines: false, obstacle: false, bench: true });
+    c.instance(c.geos.box, c.mats.masonry, x, base + h + 3.5, z, 7.6, 8.3, 7.6, 0, 0xb9b3a1);
+    for (const corner of [-1, 1])
+      c.instance(
+        c.geos.box,
+        c.mats.masonry,
+        x + corner * 2.65,
+        base + h + 7.5,
+        z + 1,
+        1.4,
+        2.4,
+        2.1,
+        0.08,
+        0xb7ac97,
+      );
+  }
+  yield;
+  yield* rock.finishSteps();
+}
+
+export function placeLandmarks(c) {
+  return finishSteps(placeLandmarksSteps(c));
+}
+
+export function* placeLandmarksSteps(c) {
+  const { route } = c,
+    L = route.length,
+    d = (t) => L * t;
+  gates(c);
+  yield;
+  yield* crags(c);
+  yield;
+  church(c, d(0.942), -27.8);
+  // Measured in metres from the timing lines. The first and last villages
+  // are made of irregular lots and farm yards on both sides of the lane.
+  const farms = [
+    [26, 13.8, 9.4, 6.7, 3.38, 1, -0.21],
+    [51, -14.3, 13, 7.4, 3.54, 3, 0.38],
+    [77, 18.7, 11, 7.8, 5.63, 4, 0.34],
+    [99, -21, 8.7, 6.65, 3.23, 2, -0.51],
+    [117, 13.7, 10.2, 6.9, 3.68, 5, 0.16],
+    [149, -19, 14, 7.8, 5.45, 6, -0.3],
+    [174, 24, 11.4, 7.4, 3.52, 7, 0.57],
+    [196, -15.6, 10.3, 7, 3.61, 8, 0.3],
+    [234, 20, 12.8, 8.5, 5.64, 10, -0.34],
+    [298, -24, 9.7, 7.5, 3.18, 9, 0.4],
+    [365, 29, 12.6, 7.6, 3.42, 12, -0.52],
+    [d(0.132), 28, 12.5, 8.5, 4.05, 4, 0.15],
+    [d(0.607), -27, 11, 7, 3.4, 5, -0.36],
+    [d(0.739), 37, 9.8, 6.6, 3.66, 8, 0.15],
+    [d(0.803), -27, 10.2, 7.3, 3.38, 10, -0.25],
+    [d(0.842), 22, 11.7, 7.2, 3.48, 5, 0.23],
+    [d(0.866), 18, 12.4, 7.4, 5.7, 7, -0.26],
+    [d(0.881), -19.2, 10.3, 7.7, 3.57, 9, 0.31],
+    [d(0.899), 16.7, 11.3, 7.4, 3.65, 11, -0.12],
+    [d(0.91), -17.7, 10, 6.4, 3.64, 4, 0.21],
+    [d(0.921), 18.4, 11.3, 7.25, 3.42, 2, 0.26],
+    [d(0.929), -17.7, 9.3, 6.3, 3.51, 13, -0.39],
+    [d(0.943), 18.2, 13.3, 7.7, 5.6, 12, 0.23],
+    [d(0.957), 25, 9.8, 7.2, 3.61, 10, -0.41],
+    [d(0.969), 15, 12.6, 7.7, 3.58, 9, 0.16],
+    [d(0.978), -16.7, 10.4, 6.4, 3.39, 5, 0.22],
+    [d(0.99), 17.3, 13.1, 8.1, 5.91, 7, -0.31],
+    [d(0.998), -18, 10.4, 7, 3.37, 8, 0.28],
+  ];
+  for (const [index, lot] of farms.entries()) {
+    yield 0.69 + (0.24 * index) / farms.length;
+    yield* propertySteps(c, ...lot, farmDrive);
+  }
+  const timber = railTimber(c);
+  for (const [s, e, side] of [
+    [0.095, 0.122, 1],
+    [0.239, 0.264, -1],
+    [0.31, 0.345, -1],
+    [0.441, 0.458, -1],
+    [0.555, 0.584, 1],
+    [0.735, 0.751, 1],
+  ]) {
+    yield;
+    wall(c, d(s), d(e), side, 1.65, timber);
+  }
+  wall(c, d(0.877), d(0.893), -1, 2.6);
+  villageFence(c, 12, 25, -8.6);
+  villageFence(c, 66, 80, -9.0);
+  villageFence(c, d(0.932), d(0.936), 9.3);
+  yield;
+  overheadLines(c, [31, 76, 117, 164], -1);
+  yield;
+  overheadLines(c, [d(0.918), d(0.931), d(0.944), d(0.956)], 1);
+  yield;
+  trailMarker(c, 18, 6.15);
+  yield;
+  trailMarker(c, d(0.439), -6.8);
+  yield;
+  trailMarker(c, d(0.956), -7.2);
+  yield;
+  roadName(c, d(0.874), 6.65, 0);
+  yield;
+  roadName(c, d(0.598), -7.1, 2);
+  yield;
+  yield* architecture(c).finishSteps();
+  for (let distance = 14; distance < L; distance += 41)
+    for (const side of [-1, 1]) {
+      const p = route.sample(distance),
+        a = c.at(distance, side * (p.width / 2 + 1.1));
+      c.instance(c.geos.box, c.mats.plain, a.x, a.y + 0.4, a.z, 0.18, 0.93, 0.15, a.angle, 0xd8d2bc);
+      c.instance(c.geos.box, c.mats.plain, a.x, a.y + 0.63, a.z, 0.186, 0.2, 0.16, a.angle, 0x363a36);
+      c.instance(c.geos.box, c.mats.plain, a.x, a.y + 0.63, a.z, 0.1, 0.075, 0.17, a.angle, 0xdfb491);
+    }
+}

@@ -1,0 +1,33 @@
+Bohemian Pass — architecture
+
+The timber cottages, farm outbuildings, gardens, gates, street signs, bridge,
+church and château are original game geometry. The design draws on regional
+Bohemian building traditions, the connected wings of Hrubá Skála and the
+single-nave Church of St Joseph near its gate. Dimensions and placement are adapted for
+the authored rally road.
+
+Regional references:
+https://www.muzeum-turnov.cz/dlaskuv-statek/
+https://www.visitczechia.com/en-us/things-to-do/places/landmarks/chateaux/c-hruba-skala-chateau
+https://hrubaskala.info/fotogalerie/
+https://www.obechrubaskala.cz/turistika/kostel-sv-josefa-v-hrube-skale/
+https://www.cesky-raj.info/trasy/pesky-za-poznanim-hruboskalska
+
+Clay pantiles and slate use colour / tangent-space normal maps from Poly Haven.
+The limewash, chinked timber, paving and exposed foundation masonry derive
+from its photographed surfaces. The château windows combine the stage panorama
+and a tree silhouette with original linen curtain patterns. The cottage atlas
+contains four original furnished rooms rendered in Blender and four linen
+masks. Cottage glass also reflects the nearby stage scenery. The enamel
+street signs, house plates, hollyhocks and climbing ivy were made for the game.
+
+Poly Haven provides these sources under CC0:
+https://polyhaven.com/license
+https://polyhaven.com/a/clay_roof_tiles_03
+https://polyhaven.com/a/roof_slates_02
+https://polyhaven.com/a/rough_plaster_brick_04
+https://polyhaven.com/a/brick_pavement_02
+https://polyhaven.com/a/weathered_brown_planks
+https://polyhaven.com/a/old_stone_wall
+
+For the panorama and trees, see ../asset-credits.txt.
