@@ -151,8 +151,6 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
   let exposure = 1.04,
     visualBrakeHeat = 0,
     visualDirt = 0,
-    shakePhase = 0,
-    camJolt = 0,
     lastShX = Infinity,
     lastShZ = Infinity;
   const lastSceneStats = { calls: 0, triangles: 0 };
@@ -369,19 +367,22 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     s.openness = openness;
     world.updateCarOcclusion(s, car, activeDetail, openness);
     model.group.position.set(s.x, s.supportY ?? s.y, s.z);
-    model.group.rotation.set(s.groundPitch, -s.heading, s.groundRoll, 'YXZ');
+    // Keep the root group yaw-only so terrain facet slopes never jitter the rigid body;
+    // sprung pitch/roll and per-wheel contact offsets come directly from integrated physics.
+    model.group.rotation.set(0, -s.heading, 0, 'YXZ');
     model.update({
       steer: s.steer,
       wheelSpin: s.frontWheelSpin ?? s.wheelSpin,
       rearWheelSpin: s.rearWheelSpin ?? s.wheelSpin,
-      roll: s.roll - s.groundRoll,
-      pitch: s.pitch - s.groundPitch,
+      wheelSpinAngles: s.wheelSpinAngle,
+      roll: s.roll ?? s.groundRoll,
+      pitch: s.pitch ?? s.groundPitch,
       brake: (s.braking || 0) > 0.12 ? Math.min(1, Math.max(0.45, s.braking)) : 0,
       reverse: s.gear < 0,
       brakeHeat: s.brakeHeat ?? visualBrakeHeat,
       dirt: s.dirt ?? visualDirt,
       heave: s.bodyHeave,
-      wheelTravel: s.wheelTravel,
+      wheelTravel: s.wheelWorldOffset ?? s.wheelTravel,
       groundAt: s.offRoad > 0.01 || Math.abs(s.groundRoll) > 0.11
         ? route.contactAt : undefined,
       distance: s.distance,
@@ -408,7 +409,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       const lookPitch = (s.pitch ?? s.groundPitch ?? 0) * 0.72 + Math.atan(aheadPitchSample?.grade || 0) * 0.28;
       eye.set(
         s.x - fx * trail + cs * driftSwing,
-        bodyY + 2.38 + speed * 0.010 - Math.sin(s.groundPitch) * trail,
+        bodyY + 2.38 + speed * 0.010 - Math.sin(s.pitch ?? s.groundPitch ?? 0) * trail,
         s.z - fz * trail + fx * driftSwing,
       );
       eye.y = Math.max(eye.y, route.heightAt(eye.x, eye.z, s.distance) + 0.8);
@@ -429,22 +430,6 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     } else {
       camera.position.lerp(eye, 1 - Math.exp(-dt * 12));
       look.lerp(target, 1 - Math.exp(-dt * 14));
-    }
-    if (dt > 0 && camJolt > 0.002) {
-      shakePhase += dt * 18;
-      const sx = Math.sin(shakePhase * 1.13) * camJolt * 0.45;
-      const sy = Math.cos(shakePhase * 1.71) * camJolt;
-      camera.position.x += cs * sx;
-      camera.position.y += sy;
-      camera.position.z += fx * sx;
-      look.x += cs * sx * 0.35;
-      look.y += sy * 0.4;
-      look.z += fx * sx * 0.35;
-      camJolt *= Math.exp(-dt * 12);
-    }
-    if (dt > 0) {
-      const hit = Math.max((s.impact || 0) > 0.18 ? (s.impact - 0.18) * 0.12 : 0, (s.landingImpact || 0) > 0.30 ? (s.landingImpact - 0.30) * 0.06 : 0);
-      camJolt = Math.max(camJolt, hit);
     }
     const speedFovN = THREE.MathUtils.clamp((speed - 10) / 38, 0, 1);
     const speedFovT = speedFovN * speedFovN * (3 - 2 * speedFovN);
@@ -626,14 +611,12 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       effects?.reset();
       visualBrakeHeat = 0;
       visualDirt = 0;
-      camJolt = 0;
       snapped = true;
     },
     snap() {
       marks.breakContact();
       spray.reset();
       effects?.reset();
-      camJolt = 0;
       snapped = true;
     },
     changeCamera() {

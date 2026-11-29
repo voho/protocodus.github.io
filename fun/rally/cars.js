@@ -110,6 +110,7 @@ function* buildCarSteps(car, { studio = false, stageReflections } = {}) {
     steer = 0,
     wheelSpin = 0,
     rearWheelSpin = wheelSpin,
+    wheelSpinAngles,
     roll = 0,
     pitch = 0,
     brake = 0,
@@ -122,7 +123,7 @@ function* buildCarSteps(car, { studio = false, stageReflections } = {}) {
     distance,
   } = {}) {
     probes?.update(group.position);
-    suspension.update(steer, wheelSpin, pitch, roll, heave, wheelTravel, groundAt, distance, rearWheelSpin);
+    suspension.update(steer, wheelSpin, pitch, roll, heave, wheelTravel, groundAt, distance, rearWheelSpin, wheelSpinAngles);
     const brakeLevel = THREE.MathUtils.clamp(Number(brake) || 0, 0, 1);
     materials.brake.emissiveIntensity = 0.14 + brakeLevel * 4.2;
     materials.reverse.emissiveIntensity = reverse ? 2.4 : 0;

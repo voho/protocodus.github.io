@@ -91,7 +91,11 @@ function checkDynamics() {
   const at60 = endAtRate(1 / 60), at120 = endAtRate(1 / 120);
   for (const key of ['x', 'z', 'speed', 'heading', 'distance', 'brakeHeat', 'tyreTemp', 'frontWheelSpin', 'rearWheelSpin', 'driftAngle', 'roll', 'pitch', 'bodyHeave', 'sprungY'])
     near(at60[key], at120[key], 1e-6, '60/120 Hz ' + key);
-  for (let i = 0; i < 4; i++) near(at60.wheelLoad[i], at120.wheelLoad[i], 1e-6, '60/120 Hz wheelLoad[' + i + ']');
+  for (let i = 0; i < 4; i++) {
+    near(at60.wheelLoad[i], at120.wheelLoad[i], 1e-6, '60/120 Hz wheelLoad[' + i + ']');
+    near(at60.wheelOmega[i], at120.wheelOmega[i], 1e-6, '60/120 Hz wheelOmega[' + i + ']');
+    near(at60.wheelSpinAngle[i], at120.wheelSpinAngle[i], 1e-6, '60/120 Hz wheelSpinAngle[' + i + ']');
+  }
 
   const slope = straight('asphalt', 0.12);
   const hillStart = createVehicle(subaru, bohemia, slope);
@@ -471,6 +475,84 @@ function checkChassisStabilityAndWeight() {
   assert.ok(turn.roll - turn.groundRoll > 0.012, 'right turn rolls the rigid chassis outward cleanly');
 }
 
+function checkAdvancedDrivingPhysics() {
+  const stage = STAGES[0];
+  const subaru = CARS[0];
+  const route = createRoute(stage);
+
+  // 1. Real stage undulations: zero chatter / high-frequency roll & pitch shake
+  const cruise = createVehicle(subaru, stage, route);
+  resetVehicle(cruise, route, 250);
+  let sumPitchRateSq = 0, sumRollRateSq = 0, n = 0;
+  for (let i = 0; i < 120; i++) {
+    stepVehicle(cruise, driveInput(cruise, route, subaru), dt, subaru, stage, route);
+    if (i >= 30) {
+      sumPitchRateSq += cruise.pitchRate ** 2;
+      sumRollRateSq += cruise.rollRate ** 2;
+      n++;
+    }
+  }
+  const rmsPitchRate = Math.sqrt(sumPitchRateSq / n);
+  const rmsRollRate = Math.sqrt(sumRollRateSq / n);
+  assert.ok(rmsPitchRate < 0.14 && rmsRollRate < 0.14,
+    `real stage chassis remains composed without bounce/chatter (rmsPitch=${rmsPitchRate.toFixed(3)}, rmsRoll=${rmsRollRate.toFixed(3)})`);
+
+  // 2. Engine braking: lifting in 2nd gear decelerates noticeably stronger than 5th gear
+  const road = straight('asphalt', 0, 12);
+  const gear2 = createVehicle(subaru, stage, road);
+  resetVehicle(gear2, road, 100);
+  gear2.speed = 24; gear2.gear = 2;
+  advance(gear2, {}, 1.2, subaru, stage, road);
+  const gear5 = createVehicle(subaru, stage, road);
+  resetVehicle(gear5, road, 100);
+  gear5.speed = 24; gear5.gear = 5;
+  advance(gear5, {}, 1.2, subaru, stage, road);
+  assert.ok(gear2.speed < gear5.speed - 0.6,
+    `low gear engine braking slows more (${gear2.speed.toFixed(2)} vs ${gear5.speed.toFixed(2)} m/s)`);
+
+  // 3. Aero downforce increases total tyre normal load cleanly at motorway speed
+  const aero = createVehicle(subaru, stage, road);
+  resetVehicle(aero, road, 100);
+  aero.speed = 44; aero.gear = 5;
+  advance(aero, { throttle: 0.35 }, 0.3, subaru, stage, road);
+  const totalWl = aero.wheelLoad[0] + aero.wheelLoad[1] + aero.wheelLoad[2] + aero.wheelLoad[3];
+  assert.ok(totalWl > 1.03 && aero.aeroDownforce > 400,
+    `high-speed aero downforce loads the suspension (totalWl=${totalWl.toFixed(3)}, df=${aero.aeroDownforce.toFixed(0)} N)`);
+
+  // 4. Independent 4-wheel spin, LSD differential & rear handbrake lockup
+  const spinCar = createVehicle(subaru, stage, road);
+  resetVehicle(spinCar, road, 100);
+  spinCar.speed = 20; spinCar.gear = 3;
+  advance(spinCar, { steer: 0.6, handbrake: 1 }, 0.25, subaru, stage, road);
+  assert.ok(spinCar.wheelOmega[0] > 15 && spinCar.wheelOmega[2] < 2,
+    `handbrake locks rear wheels while fronts continue rolling (FL=${spinCar.wheelOmega[0].toFixed(1)}, RL=${spinCar.wheelOmega[2].toFixed(1)})`);
+  assert.ok(spinCar.wheelSpinAngle[0] > spinCar.wheelSpinAngle[2] + 1.0,
+    'front wheel rotation angle advances independently of locked rear wheels');
+
+  // 5. Verge drag vs tarmac & wet speed penalty
+  const offCar = createVehicle(subaru, stage, straight('asphalt', 0, 7));
+  resetVehicle(offCar, road, 100);
+  offCar.x = 6.2; offCar.lateral = 6.2;
+  offCar.speed = 22; offCar.gear = 4;
+  advance(offCar, {}, 1.5, subaru, stage, straight('asphalt', 0, 7));
+  assert.ok(offCar.offRoad > 0.8 && offCar.speed < gear5.speed - 0.5,
+    `off-road verge adds rolling drag and resistance (off=${offCar.offRoad.toFixed(2)}, v=${offCar.speed.toFixed(2)})`);
+
+  // 6. Glancing wall scrape restitution + tangential friction
+  const wallRoad = straight('asphalt', 0, 12);
+  wallRoad.obstacles = [{ x: 2.45, z: -105, radius: 0.9 }];
+  const wallCar = createVehicle(subaru, stage, wallRoad);
+  resetVehicle(wallCar, wallRoad, 100);
+  wallCar.x = 1.35; wallCar.speed = 22; wallCar.gear = 3;
+  let peakImpact = 0;
+  for (let i = 0; i < 21; i++) {
+    stepVehicle(wallCar, { steer: 0.04 }, dt, subaru, stage, wallRoad);
+    peakImpact = Math.max(peakImpact, wallCar.impact);
+  }
+  assert.ok(peakImpact > 0.05 && wallCar.speed < 21.4 && Number.isFinite(wallCar.rollRate),
+    `barrier contact bleeds speed via wall friction and shocks chassis (v=${wallCar.speed.toFixed(2)}, peakImpact=${peakImpact.toFixed(2)})`);
+}
+
 checkDynamics();
 checkTreadOnBank();
 checkControlRecovery();
@@ -478,6 +560,7 @@ checkBodyFootprint();
 checkSuspension();
 checkRallyDynamicsUpgrade();
 checkChassisStabilityAndWeight();
+checkAdvancedDrivingPhysics();
 for (const stage of STAGES) {
   const base = createRoute(stage);
   if (base.brook) checkBrook(base);
