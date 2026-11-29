@@ -136,11 +136,45 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps()) {
   const box = new THREE.BoxGeometry(1, 1, 1),
     pole = new THREE.CylinderGeometry(0.5, 0.51, 1, 8),
     boulder = blenderGeos.sculptedBoulderA;
-  const masonry = new THREE.MeshLambertMaterial({ map: texture('old_stone_wall') });
-  const tile = new THREE.MeshLambertMaterial({ map: texture('clay_roof_tiles') });
   const rockNorm = texture('geology/tower-normal');
   rockNorm.colorSpace = THREE.NoColorSpace;
   const rockFace = texture('geology/tower-face');
+  const barkNorm = texture('flora/bark-normal');
+  barkNorm.colorSpace = THREE.NoColorSpace;
+  const tileNorm = texture('architecture/pantiles-normal');
+  tileNorm.colorSpace = THREE.NoColorSpace;
+  const soilRelief = texture('geology/soil-relief');
+  soilRelief.colorSpace = THREE.NoColorSpace;
+  const swardNorm = texture('geology/sward-normal');
+  swardNorm.colorSpace = THREE.NoColorSpace;
+  const variationMap = texture('geology/terrain-variation');
+  variationMap.colorSpace = THREE.NoColorSpace;
+
+  const stoneWallMap = texture('old_stone_wall');
+  const sandstoneMap = texture('architecture/sandstone-blocks');
+  const planksMap = texture('weathered_brown_planks');
+  const plasterMap = texture('plastered_wall_04');
+  const tileMap = texture('clay_roof_tiles');
+  const hayMap = texture('geology/dry-pasture');
+
+  const masonry = caps.advanced
+    ? new THREE.MeshStandardMaterial({
+        map: stoneWallMap,
+        normalMap: rockNorm,
+        normalScale: new THREE.Vector2(0.62, 0.62),
+        roughness: 0.92,
+        metalness: 0.02,
+      })
+    : new THREE.MeshLambertMaterial({ map: stoneWallMap });
+  const tile = caps.advanced
+    ? new THREE.MeshStandardMaterial({
+        map: tileMap,
+        normalMap: tileNorm,
+        normalScale: new THREE.Vector2(0.68, 0.68),
+        roughness: 0.84,
+        metalness: 0.02,
+      })
+    : new THREE.MeshLambertMaterial({ map: tileMap });
   const stone = caps.advanced
     ? new THREE.MeshStandardMaterial({
         map: rockFace,
@@ -151,28 +185,245 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps()) {
         metalness: 0.02,
       })
     : new THREE.MeshLambertMaterial({ map: rockFace, vertexColors: true });
-  const wood = new THREE.MeshLambertMaterial({ map: texture('weathered_brown_planks') });
-  const plaster = new THREE.MeshLambertMaterial({ map: texture('plastered_wall_04') });
-  const plain = new THREE.MeshLambertMaterial();
-  const prop = caps.advanced
-    ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.08 })
-    : new THREE.MeshLambertMaterial({ vertexColors: true });
-  const barkNorm = texture('flora/bark-normal');
-  barkNorm.colorSpace = THREE.NoColorSpace;
-  const woodProp = caps.advanced
+  const wood = caps.advanced
     ? new THREE.MeshStandardMaterial({
+        map: planksMap,
         normalMap: barkNorm,
-        normalScale: new THREE.Vector2(0.45, 0.45),
-        vertexColors: true,
-        roughness: 0.92,
+        normalScale: new THREE.Vector2(0.48, 0.48),
+        roughness: 0.89,
         metalness: 0.02,
       })
-    : new THREE.MeshLambertMaterial({ vertexColors: true });
-  prop.userData.range = 420;
-  woodProp.userData.range = 240;
-  woodProp.userData.cellSize = 96;
+    : new THREE.MeshLambertMaterial({ map: planksMap });
+  const plaster = caps.advanced
+    ? new THREE.MeshStandardMaterial({
+        map: plasterMap,
+        normalMap: soilRelief,
+        normalScale: new THREE.Vector2(0.32, 0.32),
+        roughness: 0.92,
+        metalness: 0.01,
+      })
+    : new THREE.MeshLambertMaterial({ map: plasterMap });
+  const plain = caps.advanced
+    ? new THREE.MeshStandardMaterial({ roughness: 0.78, metalness: 0.06 })
+    : new THREE.MeshLambertMaterial();
+
+  function applyPropPbrShader(mat, opts) {
+    if (!caps.advanced) return mat;
+    const {
+      mode,
+      detailStrength = 0.7,
+      avgLum = 0.45,
+      varScale = 0.14,
+    } = opts;
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uPropVar = { value: variationMap };
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          '#include <common>\nvarying vec3 vPropLocalPos, vPropWorldPos, vPropWorldNormal;',
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+          mat4 _propMat = modelMatrix;
+          #ifdef USE_INSTANCING
+            _propMat = modelMatrix * instanceMatrix;
+          #endif
+          vPropLocalPos = position;
+          vPropWorldPos = (_propMat * vec4(position, 1.0)).xyz;
+          vPropWorldNormal = normalize(mat3(_propMat) * objectNormal);`,
+        );
+
+      let frag = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          '#include <common>\nuniform sampler2D uPropVar;\nvarying vec3 vPropLocalPos, vPropWorldPos, vPropWorldNormal;',
+        );
+
+      if (mat.map) {
+        frag = frag.replace(
+          '#include <map_fragment>',
+          `#ifdef USE_MAP
+            vec3 _texSample = texture2D(map, vMapUv).rgb;
+            diffuseColor.rgb *= clamp(mix(vec3(1.0), _texSample / max(0.24, ${avgLum.toFixed(2)}), ${detailStrength.toFixed(2)}), 0.46, 1.54);
+          #endif`,
+        );
+      }
+
+      let colorPost = `
+        vec3 _pVar = texture2D(uPropVar, vPropWorldPos.xz * ${varScale.toFixed(2)} + vPropWorldPos.y * 0.03).rgb;
+        float _pLuma = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+        float _pChroma = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)) - min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));`;
+      let roughPost = '';
+      let metalPost = '';
+
+      if (mode === 'wood') {
+        colorPost += `
+        float _pDamp = 1.0 - smoothstep(-0.02, 0.36, vPropLocalPos.y);
+        diffuseColor.rgb *= mix(1.0, 0.62, _pDamp * 0.62);
+        diffuseColor.rgb *= 0.88 + 0.24 * _pVar.r;`;
+        roughPost = `
+        #ifdef USE_MAP
+          float _wGrain = dot(texture2D(map, vMapUv).rgb, vec3(0.30, 0.58, 0.12));
+          roughnessFactor = clamp(roughnessFactor + (0.38 - _wGrain) * 0.20, 0.55, 0.98);
+        #endif
+        if (vPropLocalPos.y > 7.46) {
+          roughnessFactor = 0.18;
+        } else if ((vPropLocalPos.y > 6.40 && vPropLocalPos.y < 7.52 && _pChroma < 0.09) || vPropLocalPos.y > 7.75 || (vPropLocalPos.y > 0.14 && vPropLocalPos.y < 0.62 && _pChroma < 0.08)) {
+          roughnessFactor = 0.42;
+        }`;
+        metalPost = `
+        if ((vPropLocalPos.y > 6.40 && vPropLocalPos.y < 7.52 && _pChroma < 0.09) || vPropLocalPos.y > 7.75 || (vPropLocalPos.y > 0.14 && vPropLocalPos.y < 0.62 && _pChroma < 0.08)) {
+          metalnessFactor = 0.65;
+        }`;
+      } else if (mode === 'stone') {
+        colorPost += `
+        float _sDamp = 1.0 - smoothstep(-0.15, 0.44, vPropLocalPos.y);
+        float _sUp = smoothstep(0.42, 0.88, vPropWorldNormal.y);
+        float _sMoss = clamp(_sUp * (0.24 + 0.44 * _pVar.g) + _sDamp * 0.40, 0.0, 0.64);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.56, 0.64, 0.40), _sMoss);
+        diffuseColor.rgb *= 0.89 + 0.22 * _pVar.r;`;
+        roughPost = `
+        roughnessFactor = clamp(roughnessFactor + (_pVar.b - 0.5) * 0.14, 0.74, 0.98);`;
+      } else if (mode === 'metal') {
+        colorPost += `
+        float _mFooting = step(vPropLocalPos.y, 0.26) * (1.0 - smoothstep(0.04, 0.10, _pChroma));
+        diffuseColor.rgb *= mix(0.92 + 0.16 * _pVar.r, 0.86 + 0.20 * _pVar.g, _mFooting);`;
+        roughPost = `
+        float _mSign = step(0.18, _pChroma) + step(0.75, _pLuma) * step(0.28, vPropLocalPos.y);
+        if (_mFooting > 0.5) {
+          roughnessFactor = 0.92;
+        } else if (_mSign > 0.5) {
+          roughnessFactor = 0.20;
+        } else {
+          roughnessFactor = clamp(0.32 + _pVar.g * 0.22, 0.26, 0.56);
+        }`;
+        metalPost = `
+        if (_mFooting > 0.5 || _mSign > 0.5) {
+          metalnessFactor = _mSign > 0.5 ? 0.08 : 0.02;
+        } else {
+          metalnessFactor = 0.68;
+        }`;
+      } else if (mode === 'fabric') {
+        colorPost += `
+        diffuseColor.rgb *= 0.93 + 0.14 * _pVar.r;`;
+        roughPost = `
+        float _fMetal = step(vPropLocalPos.y, 2.02) * (1.0 - smoothstep(0.06, 0.14, _pChroma)) * (1.0 - smoothstep(0.68, 0.78, _pLuma));
+        roughnessFactor = _fMetal > 0.5 ? 0.48 : clamp(0.72 + _pVar.b * 0.14, 0.66, 0.90);`;
+        metalPost = `
+        metalnessFactor = _fMetal > 0.5 ? 0.42 : 0.03;`;
+      } else if (mode === 'hay') {
+        colorPost += `
+        float _hStraw = 1.0 - smoothstep(0.0, 0.25, abs(vPropLocalPos.y - 0.12));
+        diffuseColor.rgb *= (0.91 + 0.18 * _pVar.r) * mix(1.0, 0.85, _hStraw * 0.35);`;
+        roughPost = `
+        roughnessFactor = clamp(0.91 + (_pVar.g - 0.5) * 0.10, 0.84, 0.99);`;
+      }
+
+      frag = frag.replace('#include <color_fragment>', `#include <color_fragment>\n${colorPost}`);
+      if (roughPost) {
+        frag = frag.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${roughPost}`);
+      }
+      if (metalPost) {
+        frag = frag.replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n${metalPost}`);
+      }
+      shader.fragmentShader = frag;
+    };
+    mat.customProgramCacheKey = () => `rally-prop-${mode}-v1`;
+    return mat;
+  }
+
+  const woodProp = applyPropPbrShader(
+    caps.advanced
+      ? new THREE.MeshStandardMaterial({
+          map: planksMap,
+          normalMap: barkNorm,
+          normalScale: new THREE.Vector2(0.55, 0.55),
+          vertexColors: true,
+          roughness: 0.88,
+          metalness: 0.02,
+        })
+      : new THREE.MeshLambertMaterial({ vertexColors: true }),
+    { mode: 'wood', detailStrength: 0.68, avgLum: 0.34, varScale: 0.14 },
+  );
+  const stoneProp = applyPropPbrShader(
+    caps.advanced
+      ? new THREE.MeshStandardMaterial({
+          map: sandstoneMap,
+          normalMap: rockNorm,
+          normalScale: new THREE.Vector2(0.68, 0.68),
+          vertexColors: true,
+          roughness: 0.91,
+          metalness: 0.02,
+        })
+      : new THREE.MeshLambertMaterial({ vertexColors: true }),
+    { mode: 'stone', detailStrength: 0.72, avgLum: 0.58, varScale: 0.11 },
+  );
+  const metalProp = applyPropPbrShader(
+    caps.advanced
+      ? new THREE.MeshStandardMaterial({
+          normalMap: soilRelief,
+          normalScale: new THREE.Vector2(0.14, 0.14),
+          vertexColors: true,
+          roughness: 0.42,
+          metalness: 0.35,
+        })
+      : new THREE.MeshLambertMaterial({ vertexColors: true }),
+    { mode: 'metal', varScale: 0.18 },
+  );
+  const fabricProp = applyPropPbrShader(
+    caps.advanced
+      ? new THREE.MeshStandardMaterial({
+          normalMap: swardNorm,
+          normalScale: new THREE.Vector2(0.18, 0.18),
+          vertexColors: true,
+          roughness: 0.78,
+          metalness: 0.04,
+        })
+      : new THREE.MeshLambertMaterial({ vertexColors: true }),
+    { mode: 'fabric', varScale: 0.22 },
+  );
+  const hayProp = applyPropPbrShader(
+    caps.advanced
+      ? new THREE.MeshStandardMaterial({
+          map: hayMap,
+          normalMap: swardNorm,
+          normalScale: new THREE.Vector2(0.85, 0.85),
+          vertexColors: true,
+          roughness: 0.94,
+          metalness: 0.0,
+        })
+      : new THREE.MeshLambertMaterial({ vertexColors: true }),
+    { mode: 'hay', detailStrength: 0.75, avgLum: 0.46, varScale: 0.16 },
+  );
+  const prop = metalProp;
+
+  metalProp.userData.range = 420;
+  metalProp.userData.cellSize = 200;
+  woodProp.userData.range = 300;
+  woodProp.userData.cellSize = 120;
+  stoneProp.userData.range = 620;
+  stoneProp.userData.cellSize = 220;
+  fabricProp.userData.range = 360;
+  fabricProp.userData.cellSize = 180;
+  hayProp.userData.range = 360;
+  hayProp.userData.cellSize = 180;
+
   ctx.geos = { box, pole, boulder, ...blenderGeos };
-  ctx.mats = { plain, masonry, tile, stone, wood, plaster, prop, woodProp };
+  ctx.mats = {
+    plain,
+    masonry,
+    tile,
+    stone,
+    wood,
+    plaster,
+    prop,
+    woodProp,
+    stoneProp,
+    metalProp,
+    fabricProp,
+    hayProp,
+  };
   for (const resource of [
     box,
     pole,
@@ -185,6 +436,9 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps()) {
     plain,
     prop,
     woodProp,
+    stoneProp,
+    fabricProp,
+    hayProp,
   ])
     resources.add(resource);
   const temp = new THREE.Object3D();

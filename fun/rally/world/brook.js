@@ -132,8 +132,12 @@ function headwall(c, d, l, surface) {
     half = 2.35,
     radius = 0.87,
     spring = 0.17;
+  const stoneNorm = c.caps?.advanced ? c.texture('geology/tower-normal') : null;
+  if (stoneNorm) stoneNorm.colorSpace = THREE.NoColorSpace;
   const masonry = new THREE.MeshStandardMaterial({
     map: c.texture('old_stone_wall'),
+    normalMap: stoneNorm,
+    normalScale: stoneNorm ? new THREE.Vector2(0.62, 0.62) : undefined,
     color: 0xaaa99b,
     roughness: 0.92,
   });
@@ -154,7 +158,8 @@ function headwall(c, d, l, surface) {
   wall.applyMatrix4(basis);
   wall.receiveShadow = wall.castShadow = true;
   c.root.add(wall);
-  const stones = [];
+  const stones = [],
+    stoneUVs = [];
   for (let i = 0; i < 11; i++) {
     const a = (i * Math.PI) / 11 + 0.012,
       b = ((i + 1) * Math.PI) / 11 - 0.012;
@@ -167,6 +172,10 @@ function headwall(c, d, l, surface) {
     block.closePath();
     const g = new THREE.ExtrudeGeometry(block, { depth: 0.44, bevelEnabled: false });
     g.translate(0, 0, -0.035);
+    const localAttr = g.getAttribute('position');
+    for (let k = 0; k < localAttr.count; k++) {
+      stoneUVs.push((localAttr.getX(k) + localAttr.getZ(k)) * 0.72, localAttr.getY(k) * 0.72);
+    }
     g.applyMatrix4(basis);
     const attr = g.getAttribute('position');
     for (let k = 0; k < attr.count; k++) stones.push(attr.getX(k), attr.getY(k), attr.getZ(k));
@@ -174,8 +183,21 @@ function headwall(c, d, l, surface) {
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(stones, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(stoneUVs, 2));
   g.computeVertexNormals();
-  const surround = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: 0x958f79 }));
+  const surround = new THREE.Mesh(
+    g,
+    c.caps?.advanced
+      ? new THREE.MeshStandardMaterial({
+          map: c.texture('architecture/sandstone-blocks'),
+          normalMap: stoneNorm,
+          normalScale: new THREE.Vector2(0.58, 0.58),
+          color: 0xc2baa2,
+          roughness: 0.90,
+          metalness: 0.02,
+        })
+      : new THREE.MeshLambertMaterial({ color: 0x958f79 }),
+  );
   surround.castShadow = surround.receiveShadow = true;
   c.root.add(surround);
   // The embankment carries the road up to the inside of the parapet. The
@@ -215,35 +237,57 @@ function headwall(c, d, l, surface) {
   fill.setAttribute('uv', new THREE.Float32BufferAttribute(deckUV, 2));
   fill.setIndex(deckIndex);
   fill.computeVertexNormals();
+  const soilNorm = c.caps?.advanced ? c.texture('geology/soil-relief') : null;
+  if (soilNorm) soilNorm.colorSpace = THREE.NoColorSpace;
   const shoulder = new THREE.Mesh(
     fill,
-    new THREE.MeshLambertMaterial({ map: c.texture('gravel_road'), color: 0xb3aca1, side: THREE.DoubleSide }),
+    c.caps?.advanced
+      ? new THREE.MeshStandardMaterial({
+          map: c.texture('gravel_road'),
+          normalMap: soilNorm,
+          normalScale: new THREE.Vector2(0.42, 0.42),
+          color: 0xb3aca1,
+          roughness: 0.93,
+          side: THREE.DoubleSide,
+        })
+      : new THREE.MeshLambertMaterial({ map: c.texture('gravel_road'), color: 0xb3aca1, side: THREE.DoubleSide }),
   );
   c.carOcclusion.apply(shoulder.material);
   shoulder.userData.contactRibbon = true;
   shoulder.userData.road = true;
   shoulder.receiveShadow = true;
   c.root.add(shoulder);
-  const capMaterial = new THREE.MeshLambertMaterial({
-    map: c.texture('architecture/sandstone-blocks'),
-    color: 0xcac4ad,
-  });
   for (let k = -3; k <= 3; k++) {
     const ds = k * 0.65,
       xx = p.x + f.x * ds + right.x * 0.18,
       zz = p.z + f.z * ds + right.z * 0.18;
-    c.instance(
-      c.geos.box,
-      capMaterial,
-      xx,
-      road.y + 0.46,
-      zz,
-      0.49,
-      0.15,
-      0.635,
-      p.angle,
-      k % 2 ? 0xc4bfae : 0xa6a394,
-    );
+    if (c.geos.copingStone) {
+      c.instance(
+        c.geos.copingStone,
+        c.mats.stoneProp,
+        xx,
+        road.y + 0.46,
+        zz,
+        1,
+        1,
+        1,
+        p.angle,
+        k % 2 ? 0xf2eee3 : 0xdad5c7,
+      );
+    } else {
+      c.instance(
+        c.geos.box,
+        c.mats.stoneProp,
+        xx,
+        road.y + 0.46,
+        zz,
+        0.49,
+        0.15,
+        0.635,
+        p.angle,
+        k % 2 ? 0xc4bfae : 0xa6a394,
+      );
+    }
     c.route.obstacles.push({ x: xx, z: zz, radius: 0.32 });
   }
 }
@@ -402,9 +446,19 @@ export function* placeBrookSteps(c) {
   bed.setAttribute('color', new THREE.Float32BufferAttribute(bankColors, 3));
   bed.setIndex(bankIndices);
   bed.computeVertexNormals();
+  const bankSoilNorm = c.caps?.advanced ? c.texture('geology/soil-relief') : null;
+  if (bankSoilNorm) bankSoilNorm.colorSpace = THREE.NoColorSpace;
   const bank = new THREE.Mesh(
     bed,
-    new THREE.MeshLambertMaterial({ map: c.texture('geology/sand-grit'), vertexColors: true }),
+    c.caps?.advanced
+      ? new THREE.MeshStandardMaterial({
+          map: c.texture('geology/sand-grit'),
+          normalMap: bankSoilNorm,
+          normalScale: new THREE.Vector2(0.42, 0.42),
+          roughness: 0.94,
+          vertexColors: true,
+        })
+      : new THREE.MeshLambertMaterial({ map: c.texture('geology/sand-grit'), vertexColors: true }),
   );
   bank.receiveShadow = true;
   bank.userData.road = true;

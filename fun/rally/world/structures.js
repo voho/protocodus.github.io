@@ -8,30 +8,48 @@ import { farmDrive } from './architecture/driveways.js';
 import { makePaceNotes } from '../run.js';
 
 function railTimber(c) {
-  const wood = new THREE.MeshLambertMaterial({ map: c.texture('weathered_brown_planks') });
+  const map = c.texture('weathered_brown_planks');
+  let wood;
+  if (c.caps?.advanced) {
+    const normalMap = c.texture('flora/bark-normal');
+    normalMap.colorSpace = THREE.NoColorSpace;
+    wood = new THREE.MeshStandardMaterial({
+      map,
+      normalMap,
+      normalScale: new THREE.Vector2(0.52, 0.52),
+      roughness: 0.88,
+      metalness: 0.02,
+    });
+  } else {
+    wood = new THREE.MeshLambertMaterial({ map });
+  }
   wood.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying float woodStrip; varying float endFace;')
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
-        vec3 origin=instanceMatrix[3].xyz;
-        woodStrip=fract(origin.x*.051+origin.z*.117)*.69;
-        endFace=abs(normal.y);`,
+        vec3 origin = position;
+        #ifdef USE_INSTANCING
+          origin = instanceMatrix[3].xyz;
+        #endif
+        woodStrip = fract(origin.x * .051 + origin.z * .117) * .69;
+        endFace = abs(objectNormal.y);`,
       );
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float woodStrip; varying float endFace;')
       .replace(
         '#include <map_fragment>',
         `
-        vec2 woodUV=vec2(vMapUv.y*1.45+woodStrip,woodStrip+.041*vMapUv.x);
-        vec3 grain=texture2D(map,woodUV).rgb;
-        float light=dot(grain,vec3(.3,.58,.12));
-        vec3 oak=mix(vec3(.23,.15,.094),vec3(.41,.31,.20),woodStrip);
-        float rings=cos(length(vMapUv-.5)*83.+light*3.8);
-        diffuseColor.rgb*=oak*clamp(.40+6.1*light,.48,1.55)*mix(1.,1.25+.16*rings,endFace);`,
+        vec2 woodUV = vec2(vMapUv.y * 1.45 + woodStrip, woodStrip + .041 * vMapUv.x);
+        vec3 grain = texture2D(map, woodUV).rgb;
+        float light = dot(grain, vec3(.3, .58, .12));
+        vec3 oak = mix(vec3(.24, .16, .10), vec3(.43, .32, .21), woodStrip);
+        float rings = cos(length(vMapUv - .5) * 83. + light * 3.8);
+        diffuseColor.rgb *= oak * clamp(.44 + 6.1 * light, .50, 1.55) * mix(1., 1.25 + .16 * rings, endFace);`,
       );
   };
+  wood.customProgramCacheKey = () => 'bohemian-rail-timber-pbr-v1';
   return wood;
 }
 
@@ -52,10 +70,29 @@ function wall(c, start, end, side, offset, timber) {
       c.fences.push({ a, b });
       const h = 0.78 + 0.035 * Math.sin(d0 * 1.28),
         endH = 0.78 + 0.035 * Math.sin(d1 * 1.28);
-      c.instance(c.geos.pole, timber, a.x, a.y + 0.39, a.z, 0.17, h + 0.16, 0.17, angle, 0xcab79d);
-      if (i === count - 1)
-        c.instance(c.geos.pole, timber, b.x, b.y + 0.39, b.z, 0.17, endH + 0.16, 0.17, angle, 0xc9b79f);
+      if (c.geos.guardrailPost) {
+        c.instance(c.geos.guardrailPost, c.mats.woodProp, a.x, a.y, a.z, 1, h / 0.78, 1, angle, 0xffffff);
+        if (i === count - 1)
+          c.instance(c.geos.guardrailPost, c.mats.woodProp, b.x, b.y, b.z, 1, endH / 0.78, 1, angle, 0xffffff);
+      } else {
+        c.instance(c.geos.pole, timber, a.x, a.y + 0.39, a.z, 0.17, h + 0.16, 0.17, angle, 0xcab79d);
+        if (i === count - 1)
+          c.instance(c.geos.pole, timber, b.x, b.y + 0.39, b.z, 0.17, endH + 0.16, 0.17, angle, 0xc9b79f);
+      }
       c.beam(a.x, a.y + h, a.z, b.x, b.y + endH, b.z, 0.155, timber, i % 4 === 1 ? 0xd9c5a9 : 0xd2baa1);
+    } else if (c.geos.stoneWallSeg) {
+      c.instance(
+        c.geos.stoneWallSeg,
+        c.mats.stoneProp,
+        (a.x + b.x) / 2,
+        (a.y + b.y) / 2,
+        (a.z + b.z) / 2,
+        1,
+        1,
+        len,
+        angle,
+        0xffffff,
+      );
     } else {
       c.instance(
         c.geos.box,
@@ -94,34 +131,49 @@ function gates(c) {
     const p = c.route.sample(d);
     const span = p.width + 2.9;
     if (c.geos.gantryTower && c.geos.gantryBeam) {
-      c.instance(c.geos.gantryBeam, c.mats.prop, p.x, p.y + 4.55, p.z, span, 1, 1, -p.heading, 0xffffff);
+      c.instance(c.geos.gantryBeam, c.mats.metalProp, p.x, p.y + 4.55, p.z, span, 1, 1, -p.heading, 0xffffff);
     }
     for (const side of [-1, 1]) {
       const spot = c.at(d, side * (p.width / 2 + 1.45)),
         a = spot.angle;
       if (c.geos.gantryTower) {
-        c.instance(c.geos.gantryTower, c.mats.prop, spot.x, spot.y, spot.z, 1, 1, 1, a, 0xffffff);
+        c.instance(c.geos.gantryTower, c.mats.metalProp, spot.x, spot.y, spot.z, 1, 1, 1, a, 0xffffff);
         c.route.obstacles.push({ x: spot.x, z: spot.z, radius: 0.34 });
       } else {
         c.instance(c.geos.pole, c.mats.plain, spot.x, spot.y + 1.6, spot.z, 0.085, 3.2, 0.085, a, 0x706956);
       }
-      const nx = Math.cos(p.heading) * side,
-        nz = Math.sin(p.heading) * side;
-      for (let i = 0; i < 5; i++)
-        for (let j = 0; j < 3; j++) {
-          c.instance(
-            c.geos.box,
-            c.mats.plain,
-            spot.x + nx * (0.1 + i * 0.17),
-            spot.y + 3.04 - j * 0.18,
-            spot.z + nz * (0.1 + i * 0.17),
-            0.177,
-            0.184,
-            0.038,
-            a,
-            (i + j) % 2 ? 0x292d2e : 0xefead9,
-          );
-        }
+      if (c.geos.gantryFlag) {
+        c.instance(
+          c.geos.gantryFlag,
+          c.mats.fabricProp,
+          spot.x,
+          spot.y,
+          spot.z,
+          1,
+          1,
+          1,
+          side > 0 ? a : a + Math.PI,
+          0xffffff,
+        );
+      } else {
+        const nx = Math.cos(p.heading) * side,
+          nz = Math.sin(p.heading) * side;
+        for (let i = 0; i < 5; i++)
+          for (let j = 0; j < 3; j++) {
+            c.instance(
+              c.geos.box,
+              c.mats.plain,
+              spot.x + nx * (0.1 + i * 0.17),
+              spot.y + 3.04 - j * 0.18,
+              spot.z + nz * (0.1 + i * 0.17),
+              0.177,
+              0.184,
+              0.038,
+              a,
+              (i + j) % 2 ? 0x292d2e : 0xefead9,
+            );
+          }
+      }
     }
   }
 }
@@ -130,7 +182,7 @@ function trailMarker(c, d, offset) {
   const p = c.at(d, offset),
     a = p.angle - 0.11;
   if (c.geos.trailPostRoof) {
-    c.instance(c.geos.trailPostRoof, c.mats.prop, p.x, p.y, p.z, 1, 1, 1, a, 0xffffff);
+    c.instance(c.geos.trailPostRoof, c.mats.woodProp, p.x, p.y, p.z, 1, 1, 1, a, 0xffffff);
   } else {
     c.instance(c.geos.box, c.mats.plain, p.x, p.y + 1.84, p.z, 0.16, 3.68, 0.16, a, 0x77543b);
     for (const side of [-1, 1])
@@ -161,21 +213,10 @@ function trailMarker(c, d, offset) {
     cn.height = 64;
     const g = cn.getContext('2d');
     g.fillStyle = '#ebe8d3';
-    g.beginPath();
-    if (dir < 0) {
-      g.moveTo(339, 0);
-      g.lineTo(40, 0);
-      g.lineTo(0, 32);
-      g.lineTo(40, 63);
-      g.lineTo(339, 63);
-    } else {
-      g.moveTo(0, 0);
-      g.lineTo(299, 0);
-      g.lineTo(339, 32);
-      g.lineTo(299, 63);
-      g.lineTo(0, 63);
-    }
-    g.fill();
+    g.fillRect(0, 0, 340, 64);
+    g.strokeStyle = '#363b36';
+    g.lineWidth = 3;
+    g.strokeRect(2, 2, 336, 60);
     g.fillStyle = tint;
     g.fillRect(dir < 0 ? 319 : 7, 9, 14, 46);
     g.font = 'bold 24px sans-serif';
@@ -183,8 +224,43 @@ function trailMarker(c, d, offset) {
     g.fillText(name, dir < 0 ? 48 : 34, 41);
     const t = c.ownTexture(new THREE.CanvasTexture(cn));
     t.colorSpace = THREE.SRGBColorSpace;
-    const m = new THREE.MeshLambertMaterial({ map: t, alphaTest: 0.45, side: THREE.DoubleSide });
-    const board = new THREE.Mesh(new THREE.PlaneGeometry(1.14, 0.23), m);
+    const m = c.caps?.advanced
+      ? new THREE.MeshStandardMaterial({ map: t, roughness: 0.32, metalness: 0.14 })
+      : new THREE.MeshLambertMaterial({ map: t });
+    const shape = new THREE.Shape();
+    if (dir < 0) {
+      shape.moveTo(0.57, -0.115);
+      shape.lineTo(-0.435, -0.115);
+      shape.lineTo(-0.57, 0);
+      shape.lineTo(-0.435, 0.115);
+      shape.lineTo(0.57, 0.115);
+    } else {
+      shape.moveTo(-0.57, -0.115);
+      shape.lineTo(0.435, -0.115);
+      shape.lineTo(0.57, 0);
+      shape.lineTo(0.435, 0.115);
+      shape.lineTo(-0.57, 0.115);
+    }
+    shape.closePath();
+    const geom = new THREE.ExtrudeGeometry(shape, {
+      depth: 0.018,
+      bevelEnabled: true,
+      bevelThickness: 0.004,
+      bevelSize: 0.004,
+      bevelSegments: 1,
+    });
+    geom.translate(0, 0, -0.009);
+    const posAttr = geom.getAttribute('position');
+    const uvAttr = geom.getAttribute('uv');
+    for (let k = 0; k < posAttr.count; k++) {
+      uvAttr.setXY(
+        k,
+        THREE.MathUtils.clamp((posAttr.getX(k) + 0.57) / 1.14, 0.002, 0.998),
+        THREE.MathUtils.clamp((posAttr.getY(k) + 0.115) / 0.23, 0.002, 0.998),
+      );
+    }
+    uvAttr.needsUpdate = true;
+    const board = new THREE.Mesh(geom, m);
     board.rotation.y = a;
     board.position.set(
       p.x + dir * 0.44 * Math.cos(a),
@@ -199,7 +275,7 @@ function trailMarker(c, d, offset) {
       c.reservations.push({ x: bench.x, z: bench.z, sx: 1.4, sz: 1.4 });
       c.instance(
         c.geos.trailBench,
-        c.mats.prop,
+        c.mats.woodProp,
         bench.x,
         bench.y,
         bench.z,
@@ -217,7 +293,11 @@ function villageFence(c, start, end, offset) {
   let prev = null;
   for (let d = start; d <= end; d += 2.8) {
     const p = c.at(d, offset);
-    c.instance(c.geos.box, c.mats.wood, p.x, p.y + 0.55, p.z, 0.14, 1.18, 0.14, p.angle, 0xd7b38b);
+    if (c.geos.fencePost) {
+      c.instance(c.geos.fencePost, c.mats.woodProp, p.x, p.y, p.z, 1, 1, 1, p.angle, 0xffffff);
+    } else {
+      c.instance(c.geos.box, c.mats.wood, p.x, p.y + 0.55, p.z, 0.14, 1.18, 0.14, p.angle, 0xd7b38b);
+    }
     if (prev) {
       c.fences.push({ a: prev, b: p });
       for (const h of [0.43, 0.9])
@@ -232,14 +312,18 @@ function overheadLines(c, stations, side) {
   for (const d of stations) {
     const a = c.at(d, side * (c.route.sample(d).width / 2 + 4.7)),
       h = 7.7;
-    c.instance(c.geos.pole, c.mats.wood, a.x, a.y + h / 2, a.z, 0.26, h, 0.26, a.angle, 0xa18f79);
-    c.instance(c.geos.box, c.mats.wood, a.x, a.y + h - 0.38, a.z, 1.85, 0.14, 0.16, a.angle, 0xaf9a80);
+    if (c.geos.utilityPole) {
+      c.instance(c.geos.utilityPole, c.mats.woodProp, a.x, a.y, a.z, 1, 1, 1, a.angle, 0xffffff);
+    } else {
+      c.instance(c.geos.pole, c.mats.wood, a.x, a.y + h / 2, a.z, 0.26, h, 0.26, a.angle, 0xa18f79);
+      c.instance(c.geos.box, c.mats.wood, a.x, a.y + h - 0.38, a.z, 1.85, 0.14, 0.16, a.angle, 0xaf9a80);
+    }
     const endpoints = [];
-    for (const side of [-1, 1]) {
-      const x = a.x + side * 0.7 * Math.cos(a.angle),
-        z = a.z - side * 0.7 * Math.sin(a.angle),
+    for (const sSide of [-1, 1]) {
+      const x = a.x + sSide * 0.7 * Math.cos(a.angle),
+        z = a.z - sSide * 0.7 * Math.sin(a.angle),
         y = a.y + h - 0.12;
-      c.instance(c.geos.pole, c.mats.plain, x, y, z, 0.11, 0.28, 0.11, a.angle, 0x57655c);
+      if (!c.geos.utilityPole) c.instance(c.geos.pole, c.mats.plain, x, y, z, 0.11, 0.28, 0.11, a.angle, 0x57655c);
       endpoints.push([x, y + 0.13, z]);
     }
     if (prev) {
@@ -382,20 +466,24 @@ function* crags(c) {
       z = far.z,
       base = R.heightAt(x, z) - 3;
     rock(x, z, base, 12, 15, h, { pines: false, obstacle: false, bench: true });
-    c.instance(c.geos.box, c.mats.masonry, x, base + h + 3.5, z, 7.6, 8.3, 7.6, 0, 0xb9b3a1);
-    for (const corner of [-1, 1])
-      c.instance(
-        c.geos.box,
-        c.mats.masonry,
-        x + corner * 2.65,
-        base + h + 7.5,
-        z + 1,
-        1.4,
-        2.4,
-        2.1,
-        0.08,
-        0xb7ac97,
-      );
+    if (c.geos.ruinTower) {
+      c.instance(c.geos.ruinTower, c.mats.stoneProp, x, base + h, z, 1, 1, 1, o < 0 ? 0.18 : -1.15, 0xffffff);
+    } else {
+      c.instance(c.geos.box, c.mats.masonry, x, base + h + 3.5, z, 7.6, 8.3, 7.6, 0, 0xb9b3a1);
+      for (const corner of [-1, 1])
+        c.instance(
+          c.geos.box,
+          c.mats.masonry,
+          x + corner * 2.65,
+          base + h + 7.5,
+          z + 1,
+          1.4,
+          2.4,
+          2.1,
+          0.08,
+          0xb7ac97,
+        );
+    }
   }
   yield;
   yield* rock.finishSteps();
@@ -492,7 +580,18 @@ export function* placeLandmarksSteps(c) {
       const a = c.at(d(t), side * (p.width / 2 + off));
       if (!c.free(a.x, a.z, 1.2)) continue;
       c.reservations.push({ x: a.x, z: a.z, sx: 1.4, sz: 1.4 });
-      c.instance(c.geos.waysideShrine, c.mats.prop, a.x, a.y, a.z, 1, 1, 1, a.angle + (side > 0 ? -0.4 : 0.4), 0xffffff);
+      c.instance(
+        c.geos.waysideShrine,
+        c.mats.stoneProp,
+        a.x,
+        a.y,
+        a.z,
+        1,
+        1,
+        1,
+        a.angle + (side > 0 ? -0.4 : 0.4),
+        0xffffff,
+      );
       c.route.obstacles.push({ x: a.x, z: a.z, radius: 0.48 });
     }
   }
@@ -536,7 +635,7 @@ export function* placeLandmarksSteps(c) {
       c.reservations.push({ x: a.x, z: a.z, sx: 2.3, sz: 2.3 });
       c.instance(
         c.geos.rallyTent,
-        c.mats.prop,
+        c.mats.fabricProp,
         a.x,
         a.y,
         a.z,
@@ -562,7 +661,7 @@ export function* placeLandmarksSteps(c) {
         const a = c.at(atDist, side * (road.width * 0.5 + 1.45));
         if (!c.free(a.x, a.z, 0.8)) continue;
         c.reservations.push({ x: a.x, z: a.z, sx: 0.9, sz: 0.9 });
-        c.instance(geo, c.mats.prop, a.x, a.y, a.z, 1, 1, 1, a.angle + side * 0.22, 0xffffff);
+        c.instance(geo, c.mats.metalProp, a.x, a.y, a.z, 1, 1, 1, a.angle + side * 0.22, 0xffffff);
         c.route.obstacles.push({ x: a.x, z: a.z, radius: 0.26 });
       }
       if (note.label === 'Hairpin' && c.geos.rallyTape) {
@@ -577,7 +676,7 @@ export function* placeLandmarksSteps(c) {
           if (Math.abs(tp.y - road.y) > 0.45 || Math.abs(tpA.y - tp.y) > 0.25 || Math.abs(tpB.y - tp.y) > 0.25) continue;
           if (!c.free(tp.x, tp.z, 1.3)) continue;
           c.reservations.push({ x: tp.x, z: tp.z, sx: 1.4, sz: 1.4 });
-          c.instance(c.geos.rallyTape, c.mats.prop, tp.x, tp.y, tp.z, 1, 1, 1, tp.angle + Math.PI * 0.5, 0xffffff);
+          c.instance(c.geos.rallyTape, c.mats.fabricProp, tp.x, tp.y, tp.z, 1, 1, 1, tp.angle + Math.PI * 0.5, 0xffffff);
         }
       }
     }
@@ -590,7 +689,7 @@ export function* placeLandmarksSteps(c) {
       const a = c.at(distance, side * (road.width * 0.5 + 1.6));
       if (!c.free(a.x, a.z, 0.7)) continue;
       c.reservations.push({ x: a.x, z: a.z, sx: 0.7, sz: 0.7 });
-      c.instance(c.geos.kmStone, c.mats.prop, a.x, a.y, a.z, 1, 1, 1, a.angle, 0xffffff);
+      c.instance(c.geos.kmStone, c.mats.stoneProp, a.x, a.y, a.z, 1, 1, 1, a.angle, 0xffffff);
     }
   }
   if (c.geos.rallyTape) {
@@ -599,7 +698,7 @@ export function* placeLandmarksSteps(c) {
       const a = c.at(THREE.MathUtils.clamp(dGate, 0, L), side * (road.width * 0.5 + 2.8));
       if (!c.free(a.x, a.z, 1.3)) continue;
       c.reservations.push({ x: a.x, z: a.z, sx: 1.4, sz: 1.4 });
-      c.instance(c.geos.rallyTape, c.mats.prop, a.x, a.y, a.z, 1, 1, 1, a.angle + Math.PI * 0.5, 0xffffff);
+      c.instance(c.geos.rallyTape, c.mats.fabricProp, a.x, a.y, a.z, 1, 1, 1, a.angle + Math.PI * 0.5, 0xffffff);
     }
   }
   if (c.geos.hayBale) {
@@ -618,7 +717,7 @@ export function* placeLandmarksSteps(c) {
         c.reservations.push({ x: spot.x, z: spot.z, sx: 1.5, sz: 1.5 });
         c.instance(
           c.geos.hayBale,
-          c.mats.prop,
+          c.mats.hayProp,
           spot.x,
           spot.y - 0.04,
           spot.z,
@@ -638,7 +737,7 @@ export function* placeLandmarksSteps(c) {
       if (c.geos.delineatorPost) {
         c.instance(
           c.geos.delineatorPost,
-          c.mats.prop,
+          c.mats.metalProp,
           a.x,
           a.y,
           a.z,

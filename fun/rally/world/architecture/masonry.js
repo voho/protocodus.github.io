@@ -54,7 +54,19 @@ export function architecture(c) {
     } else if (key === 'ivy') {
       m = new THREE.MeshLambertMaterial({ ...common, alphaTest: 0.38 });
     } else if (key === 'metal') {
-      m = new THREE.MeshStandardMaterial({ ...common, metalness: 0.44, roughness: 0.49 });
+      m = new THREE.MeshStandardMaterial({ ...common, metalness: 0.56, roughness: 0.42 });
+    } else if (key === 'signs' && c.caps?.advanced) {
+      m = new THREE.MeshStandardMaterial({ ...common, roughness: 0.30, metalness: 0.14 });
+    } else if (key === 'paintedWood' && c.caps?.advanced) {
+      const normalMap = c.texture('flora/bark-normal');
+      normalMap.colorSpace = THREE.NoColorSpace;
+      m = new THREE.MeshStandardMaterial({
+        ...common,
+        normalMap,
+        normalScale: new THREE.Vector2(0.28, 0.28),
+        roughness: 0.68,
+        metalness: 0.04,
+      });
     } else if (c.caps?.advanced && ['lime', 'plasterWall', 'logWall', 'stone', 'boards', 'paving'].includes(key)) {
       const bump =
         key === 'logWall' || key === 'boards'
@@ -78,7 +90,7 @@ export function architecture(c) {
       variation.colorSpace = THREE.NoColorSpace;
       wallWeather(m, variation, key === 'logWall');
     }
-    if (key === 'paintedWood')
+    if (key === 'paintedWood') {
       m.onBeforeCompile = (shader) => {
         shader.fragmentShader = shader.fragmentShader.replace(
           '#include <map_fragment>',
@@ -89,6 +101,8 @@ export function architecture(c) {
         diffuseColor.rgb = mix(diffuseColor.rgb, wood, smoothstep(.15,.32,grain)*.48);`,
         );
       };
+      m.customProgramCacheKey = () => 'bohemian-painted-wood-v1';
+    }
     finishes.set(key, m);
     return m;
   }
