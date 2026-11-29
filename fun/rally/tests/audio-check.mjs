@@ -1,7 +1,11 @@
 // Verify Web Audio rally synthesizer graph, parameter finiteness, one-shot transients, and cleanup.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 
 const created = { osc: 0, bufferSrc: 0, waveShaper: 0, convolver: 0, compressor: 0, panner: 0, calls: 0 };
+const loopNodes = [];
+let activeSampleNodes = 0;
 
 function makeParam(initial = 0, positiveOnly = false) {
   let val = initial;
@@ -99,7 +103,31 @@ class MockAudioContext {
   }
   createBufferSource() {
     created.bufferSrc++;
-    return { buffer: null, loop: false, connect() {}, disconnect() {}, start() {}, stop() {} };
+    const node = {
+      buffer: null,
+      loop: false,
+      loopStart: 0,
+      loopEnd: 0,
+      playbackRate: makeParam(1, true),
+      _started: false,
+      _stopped: false,
+      connect() {},
+      disconnect() {},
+      start() {
+        node._started = true;
+        if (node.loop) activeSampleNodes++;
+        loopNodes.push(node);
+      },
+      stop() {
+        if (node._started && !node._stopped && node.loop) activeSampleNodes--;
+        node._stopped = true;
+      },
+    };
+    return node;
+  }
+  async decodeAudioData(bytes) {
+    assert.ok(bytes && bytes.byteLength > 0, 'decodeAudioData receives non-empty audio bytes');
+    return { sampleRate: this.sampleRate, length: 44100, duration: 1.0, numberOfChannels: 1, getChannelData: () => new Float32Array(128) };
   }
   createPeriodicWave(real, imag) {
     assert.ok(real.length === imag.length && real.length > 0);
@@ -217,4 +245,64 @@ audio.setMuted(true);
 audio.setMuted(false);
 await audio.suspend();
 await audio.dispose();
-console.log('Rally audio DSP graph, transients, reverb, and lifecycle passed.');
+assert.equal(activeSampleNodes, 0, 'dispose stops all looping noise/sample sources cleanly');
+
+// Verify real sample-bank manifest + multi-RPM crossfade + FX playback + cleanup
+const audioDir = path.resolve(import.meta.dirname, '../audio');
+const fetched = new Set();
+globalThis.fetch = async (url) => {
+  const file = String(url).split('/').pop();
+  fetched.add(file);
+  const full = path.join(audioDir, file);
+  const buf = fs.readFileSync(full);
+  return {
+    ok: true,
+    async json() {
+      return JSON.parse(buf.toString('utf8'));
+    },
+    async arrayBuffer() {
+      return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+    },
+  };
+};
+
+const realAudio = createAudio();
+await realAudio.resume();
+await new Promise((r) => setTimeout(r, 25));
+
+for (const carId of ['subaru', 'lancia', 'audi']) {
+  const st = {
+    carId,
+    rpm: 1100,
+    speed: 18,
+    gear: 2,
+    engineLoad: 0.7,
+    boost: 0.5,
+    slip: 0.45,
+    offRoad: 0.4,
+    wetness: 0.1,
+    wheelOff: [0, 0.8, 0, 0.7],
+    wheelSpin: 60,
+    distance: 2560,
+    openness: 0.6,
+    backfire: 0.9,
+    setup: { redline: 7200 },
+  };
+  realAudio.update(st, { throttle: 0.7 }, mockStage, mockRoute);
+  await new Promise((r) => setTimeout(r, 25));
+  for (const rpm of [950, 2700, 5200, 7100]) {
+    st.rpm = rpm;
+    realAudio.update(st, { throttle: 0.9 }, mockStage, mockRoute);
+  }
+}
+
+assert.ok(fetched.has('manifest.json'), 'loads manifest.json');
+assert.ok(fetched.has('subaru-mid.mp3') && fetched.has('lancia-mid.mp3') && fetched.has('audi-mid.mp3'), 'loads real car engine loops');
+assert.ok(fetched.has('skid.mp3') && fetched.has('gravel.mp3') && fetched.has('brook.mp3') && fetched.has('pop-0.mp3'), 'loads real FX loops and exhaust pops');
+const activeRealLoops = loopNodes.filter((n) => n.loop && n._started && !n._stopped && n.loopEnd > n.loopStart);
+assert.ok(activeRealLoops.length >= 6, 'starts looping real engine and FX BufferSource nodes with wrap-safe bounds');
+await realAudio.dispose();
+assert.equal(activeSampleNodes, 0, 'real sample-bank dispose stops every looping source');
+delete globalThis.fetch;
+
+console.log('Rally audio DSP graph, real multi-RPM sample bank, transients, reverb, and lifecycle passed.');

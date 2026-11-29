@@ -1,0 +1,153 @@
+{
+  "engines": {
+    "subaru": {
+      "low": {
+        "file": "subaru-low.mp3",
+        "loopStart": 0.1,
+        "loopEnd": 0.8705,
+        "duration": 0.9705,
+        "rmsDbfs": -14.39,
+        "bytes": 14673,
+        "baseRpm": 934.3,
+        "source": "subaru1",
+        "clarity": 0.95
+      },
+      "mid": {
+        "file": "subaru-mid.mp3",
+        "loopStart": 0.1,
+        "loopEnd": 0.815,
+        "duration": 0.915,
+        "rmsDbfs": -14.19,
+        "bytes": 13941,
+        "baseRpm": 2689.0,
+        "source": "subaru1",
+        "clarity": 0.91
+      },
+      "high": {
+        "file": "subaru-high.mp3",
+        "loopStart": 0.1,
+        "loopEnd": 0.6851,
+        "duration": 0.7851,
+        "rmsDbfs": -14.22,
+        "bytes": 12113,
+        "baseRpm": 4918.2,
+        "source": "subaru1",
+        "clarity": 0.95
+      }
+    },
+    "lancia": {
+      "low": {
+        "file": "lancia-low.mp3",
+        "loopStart": 0.1,
+        "loopEnd": 0.8287,
+        "duration": 0.9287,
+        "rmsDbfs": -14.26,
+        "bytes": 13941,
+        "baseRpm": 1153.4,
+        "source": "lancia1",
+        "clarity": 0.96
+      },
+      "mid": {
+        "file": "lancia-mid.mp3",
+        "loopStart": 0.1,
+        "loopEnd": 0.7767,
+        "duration": 0.8767,
+        "rmsDbfs": -14.32,
+        "bytes": 13210,
+        "baseRpm": 2423.1,
+        "source": "lancia1",
+        "clarity": 0.96
+      },
+      "high": {
+        "file": "lancia-high.mp3",
+        "loopStart": 0.1,
+        "loopEnd": 0.6802,
+        "duration": 0.7802,
+        "rmsDbfs": -14.22,
+        "bytes": 11747,
+        "baseRpm": 4267.7,
+        "source": "lancia2",
+        "clarity": 0.88
+      }
+    },
+    "audi": {
+      "low": {
+        "file": "audi-low.mp3",
+        "loopStart": 0.1,
+        "loopEnd": 0.7995,
+        "duration": 0.8995,
+        "rmsDbfs": -14.44,
+        "bytes": 13575,
+        "baseRpm": 889.4,
+        "source": "audi_5cyl",
+        "clarity": 0.83
+      },
+      "mid": {
+        "file": "audi-mid.mp3",
+        "loopStart": 0.1,
+        "loopEnd": 0.7332,
+        "duration": 0.8332,
+        "rmsDbfs": -14.69,
+        "bytes": 12478,
+        "baseRpm": 2800.0,
+        "source": "audi_quattro",
+        "clarity": 0.82
+      },
+      "high": {
+        "file": "audi-high.mp3",
+        "loopStart": 0.1,
+        "loopEnd": 0.578,
+        "duration": 0.678,
+        "rmsDbfs": -14.74,
+        "bytes": 10284,
+        "baseRpm": 5400.0,
+        "source": "audi_quattro",
+        "clarity": 0.91
+      }
+    }
+  },
+  "fx": {
+    "skid": {
+      "file": "skid.mp3",
+      "loopStart": 0.1,
+      "loopEnd": 2.1545,
+      "duration": 2.2545,
+      "rmsDbfs": -15.96,
+      "bytes": 32593
+    },
+    "gravel": {
+      "file": "gravel.mp3",
+      "loopStart": 0.1,
+      "loopEnd": 2.3277,
+      "duration": 2.4277,
+      "rmsDbfs": -16.65,
+      "bytes": 34787
+    },
+    "brook": {
+      "file": "brook.mp3",
+      "loopStart": 0.1,
+      "loopEnd": 4.3698,
+      "duration": 4.4698,
+      "rmsDbfs": -19.05,
+      "bytes": 63678
+    },
+    "pops": [
+      {
+        "file": "pop-0.mp3",
+        "loopStart": 0.0,
+        "loopEnd": 0.26,
+        "duration": 0.26,
+        "rmsDbfs": -13.67,
+        "bytes": 4433
+      },
+      {
+        "file": "pop-1.mp3",
+        "loopStart": 0.0,
+        "loopEnd": 0.26,
+        "duration": 0.26,
+        "rmsDbfs": -13.59,
+        "bytes": 4433
+      }
+    ]
+  }
+}

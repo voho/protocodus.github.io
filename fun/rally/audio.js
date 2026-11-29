@@ -154,6 +154,17 @@ function buildGraph(ctx) {
   const exhaustFilter = filter(exhaustDrive, 'lowpass', 1400, 0.70);
   const exhaust = oscillator(exhaustFilter, 8.17, 'sine');
 
+  // Layer 1b: Real recorded multi-RPM engine bus (crossfades over synth when decoded)
+  const realEngineGain = gain(compressor, 0);
+  realEngineGain.connect(reverbSend);
+  const realEngineRes = filter(realEngineGain, 'peaking', 215, 1.2, 2.5);
+  const realEngineFilter = filter(realEngineRes, 'lowpass', 2800, 0.72);
+  const bandGains = {
+    low: gain(realEngineFilter, 0),
+    mid: gain(realEngineFilter, 0),
+    high: gain(realEngineFilter, 0),
+  };
+
   // Layer 2: Intake induction roar
   const intakeGain = gain(compressor, 0.12);
   const intakeFilter = filter(intakeGain, 'bandpass', 560, 0.82);
@@ -227,6 +238,15 @@ function buildGraph(ctx) {
   noiseSource.connect(skidLo);
   noiseSource.connect(skidHi);
 
+  // Real recorded FX buses (skid, gravel, brook)
+  const realSkidGain = gain(compressor, 0);
+  realSkidGain.connect(reverbSend);
+  const realSkidFilter = filter(realSkidGain, 'bandpass', 1100, 1.1);
+  const realGravelPanner = makePanner(compressor, 0);
+  const realGravelGain = gain(realGravelPanner, 0);
+  const realGravelFilter = filter(realGravelGain, 'lowpass', 2400, 0.7);
+  const realBrookGain = gain(brookPanner, 0);
+
   const turboGain = gain(compressor, 0);
   const turboTone = oscillator(turboGain, 1200, 'sine');
 
@@ -242,6 +262,16 @@ function buildGraph(ctx) {
     master,
     compressor,
     reverbSend,
+    realEngineGain,
+    realEngineRes,
+    realEngineFilter,
+    bandGains,
+    realSkidGain,
+    realSkidFilter,
+    realGravelGain,
+    realGravelFilter,
+    realGravelPanner,
+    realBrookGain,
     exhaustGain,
     exhaustDrive,
     exhaustFilter,
@@ -307,9 +337,139 @@ export function createAudio() {
     return rngSeed / 4294967296;
   };
 
+  let manifest = null,
+    manifestLoading = false,
+    bankAbort = null;
+  const decodedBuffers = new Map();
+  const pendingFiles = new Set();
+  const activeCarLoops = { id: null, bands: {} };
+  const activeFxLoops = { skid: null, gravel: null, brook: null };
+
+  function stopSourceNode(src) {
+    if (!src) return;
+    try {
+      src.stop();
+    } catch {}
+    try {
+      src.disconnect();
+    } catch {}
+  }
+
+  function stopCarLoops() {
+    for (const k of ['low', 'mid', 'high']) {
+      stopSourceNode(activeCarLoops.bands[k]);
+      activeCarLoops.bands[k] = null;
+    }
+    activeCarLoops.id = null;
+  }
+
+  function stopAllSampleLoops() {
+    stopCarLoops();
+    for (const k of ['skid', 'gravel', 'brook']) {
+      stopSourceNode(activeFxLoops[k]);
+      activeFxLoops[k] = null;
+    }
+  }
+
+  function startLoopNode(meta, buffer, dest) {
+    if (!ctx || disposed || !buffer) return null;
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.loop = true;
+    const loopStart = Number.isFinite(meta?.loopStart) ? meta.loopStart : 0;
+    const loopEnd = Number.isFinite(meta?.loopEnd) ? meta.loopEnd : buffer.duration || 1;
+    src.loopStart = loopStart;
+    src.loopEnd = Math.max(loopStart + 0.05, loopEnd);
+    src.connect(dest);
+    src.start(0, loopStart);
+    return src;
+  }
+
+  async function fetchDecodeAudio(file) {
+    if (!ctx || disposed || decodedBuffers.has(file) || pendingFiles.has(file)) return;
+    if (typeof fetch !== 'function' || typeof ctx.decodeAudioData !== 'function') return;
+    pendingFiles.add(file);
+    const localCtx = ctx;
+    try {
+      const url = new URL('./audio/' + file, import.meta.url).href;
+      const res = await fetch(url, bankAbort ? { signal: bankAbort.signal } : undefined);
+      if (!res.ok) return;
+      const bytes = await res.arrayBuffer();
+      if (disposed || ctx !== localCtx || localCtx.state === 'closed') return;
+      const buf = await localCtx.decodeAudioData(bytes);
+      if (!disposed && ctx === localCtx && buf) decodedBuffers.set(file, buf);
+    } catch {
+      // Offline / sandboxed environment: synth layer remains active seamlessly.
+    } finally {
+      pendingFiles.delete(file);
+    }
+  }
+
+  async function loadAudioBank(requestedCar = 'subaru') {
+    if (!ctx || disposed || typeof fetch !== 'function' || typeof ctx.decodeAudioData !== 'function') return;
+    bankAbort ??= typeof AbortController === 'function' ? new AbortController() : null;
+    if (!manifest && !manifestLoading) {
+      manifestLoading = true;
+      const localCtx = ctx;
+      try {
+        const res = await fetch(
+          new URL('./audio/manifest.json', import.meta.url).href,
+          bankAbort ? { signal: bankAbort.signal } : undefined,
+        );
+        if (res.ok && !disposed && ctx === localCtx) {
+          manifest = await res.json();
+        }
+      } catch {
+      } finally {
+        manifestLoading = false;
+      }
+    }
+    if (!manifest || disposed) return;
+    const jobs = [];
+    const carBands = manifest.engines?.[requestedCar];
+    if (carBands) {
+      for (const band of ['low', 'mid', 'high']) {
+        if (carBands[band]?.file) jobs.push(fetchDecodeAudio(carBands[band].file));
+      }
+    }
+    const fx = manifest.fx || {};
+    for (const key of ['skid', 'gravel', 'brook']) {
+      if (fx[key]?.file) jobs.push(fetchDecodeAudio(fx[key].file));
+    }
+    for (const pop of fx.pops || []) {
+      if (pop?.file) jobs.push(fetchDecodeAudio(pop.file));
+    }
+    if (jobs.length) await Promise.allSettled(jobs);
+  }
+
   function ease(param, value, seconds = 0.055) {
     if (!Number.isFinite(value) || !Number.isFinite(seconds)) return;
     param.setTargetAtTime(value, ctx.currentTime, seconds);
+  }
+
+  function fireRecordedPop(amp, rateMin = 0.84, rateSpan = 0.34, dur = 0.24) {
+    const pops = manifest?.fx?.pops;
+    if (!pops?.length) return false;
+    const pick = pops[Math.floor(nextRand() * pops.length) % pops.length];
+    const buf = pick?.file ? decodedBuffers.get(pick.file) : null;
+    if (!buf) return false;
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    if (src.playbackRate) src.playbackRate.value = rateMin + nextRand() * rateSpan;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(amp, now + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0006, now + dur);
+    src.connect(g);
+    g.connect(graph.compressor);
+    g.connect(graph.reverbSend);
+    src.onended = () => {
+      src.disconnect();
+      g.disconnect();
+    };
+    src.start(now);
+    return true;
   }
 
   function fireBackfire(intensity) {
@@ -323,7 +483,7 @@ export function createAudio() {
     osc.frequency.setValueAtTime(92, now);
     osc.frequency.exponentialRampToValueAtTime(36, now + 0.09);
     oscGain.gain.setValueAtTime(0.001, now);
-    oscGain.gain.linearRampToValueAtTime(0.28 * amp, now + 0.005);
+    oscGain.gain.linearRampToValueAtTime(0.24 * amp, now + 0.005);
     oscGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.095);
     osc.connect(oscGain);
     oscGain.connect(graph.compressor);
@@ -335,7 +495,9 @@ export function createAudio() {
     osc.start(now);
     osc.stop(now + 0.105);
 
-    // Sharp exhaust crack
+    if (fireRecordedPop(0.36 * amp, 0.88, 0.28, 0.22)) return;
+
+    // Fallback synth exhaust crack when recorded pops are still loading/offline
     const crack = ctx.createBufferSource();
     crack.buffer = graph.noiseBuffer;
     const bp = ctx.createBiquadFilter();
@@ -439,6 +601,7 @@ export function createAudio() {
   }
 
   function fireOverrunPop() {
+    if (fireRecordedPop(0.11, 0.78, 0.36, 0.16)) return;
     const now = ctx.currentTime;
     const src = ctx.createBufferSource();
     src.buffer = graph.noiseBuffer;
@@ -567,6 +730,11 @@ export function createAudio() {
 
   function closeGraph() {
     if (!ctx) return;
+    bankAbort?.abort();
+    bankAbort = null;
+    stopAllSampleLoops();
+    decodedBuffers.clear();
+    pendingFiles.clear();
     graph.master.disconnect();
     for (const source of graph.sources) source.stop();
     graph = null;
@@ -611,6 +779,7 @@ export function createAudio() {
     if (connecting) await connecting;
     if (!wantsSound || muted || disposed || !ctx) return;
     ease(graph.master.gain, 0.68, 0.025);
+    loadAudioBank(carId || 'subaru').catch(() => {});
     return ctx.resume();
   }
 
@@ -661,15 +830,20 @@ export function createAudio() {
       const engine = ENGINES[id];
       if (id !== carId) {
         carId = id;
+        stopCarLoops();
         graph.exhaust.setPeriodicWave(graph.waves[id][0]);
         graph.intake.setPeriodicWave(graph.waves[id][1]);
         ease(graph.exhaustRes.frequency, engine.resFreq, 0.02);
+        ease(graph.realEngineRes.frequency, engine.resFreq, 0.02);
+        loadAudioBank(id).catch(() => {});
         lastGear = state.gear;
         previousLoad = 0;
         release = 0;
         prevBackfire = 0;
         prevLanding = 0;
         prevBump = 0;
+      } else if (!manifest && !manifestLoading) {
+        loadAudioBank(id).catch(() => {});
       }
 
       const load = state.engineLoad ?? (input?.throttle || 0);
@@ -691,6 +865,48 @@ export function createAudio() {
         ? (Math.sin(now * 22 * Math.PI * 2) > -0.15 ? 1 : 0.18)
         : 1;
 
+      // Activate & modulate real multi-RPM sample engine bank when loaded
+      const carMeta = manifest?.engines?.[id];
+      const hasRealEngine =
+        carMeta &&
+        ['low', 'mid', 'high'].every((k) => carMeta[k]?.file && decodedBuffers.has(carMeta[k].file));
+      if (hasRealEngine) {
+        if (activeCarLoops.id !== id) {
+          stopCarLoops();
+          for (const k of ['low', 'mid', 'high']) {
+            activeCarLoops.bands[k] = startLoopNode(
+              carMeta[k],
+              decodedBuffers.get(carMeta[k].file),
+              graph.bandGains[k],
+            );
+          }
+          activeCarLoops.id = id;
+        }
+        const lr = Math.log2(Math.max(500, rpm));
+        const lr0 = Math.log2(Math.max(400, carMeta.low.baseRpm));
+        const lr1 = Math.log2(Math.max(800, carMeta.mid.baseRpm));
+        const lr2 = Math.log2(Math.max(1500, carMeta.high.baseRpm));
+        const u1 = Math.max(0, Math.min(1, (lr - lr0) / Math.max(0.15, lr1 - lr0)));
+        const u2 = Math.max(0, Math.min(1, (lr - lr1) / Math.max(0.15, lr2 - lr1)));
+        const weights = {
+          low: Math.cos(u1 * Math.PI * 0.5),
+          mid: Math.sin(u1 * Math.PI * 0.5) * Math.cos(u2 * Math.PI * 0.5),
+          high: Math.sin(u2 * Math.PI * 0.5),
+        };
+        for (const k of ['low', 'mid', 'high']) {
+          const bandNode = activeCarLoops.bands[k];
+          const base = Math.max(300, carMeta[k].baseRpm || 2000);
+          const rate = Math.max(0.52, Math.min(1.75, (rpm / base) * (1 + flutter * 0.6)));
+          if (bandNode?.playbackRate) ease(bandNode.playbackRate, rate, 0.03);
+          ease(graph.bandGains[k].gain, weights[k], 0.045);
+        }
+        ease(graph.realEngineGain.gain, (0.42 + 0.58 * load) * limiter, 0.03);
+        ease(graph.realEngineFilter.frequency, 950 + 5800 * load + rpm * 0.28, 0.04);
+      } else {
+        ease(graph.realEngineGain.gain, 0, 0.04);
+      }
+      const synthExhaustScale = hasRealEngine ? 0.14 : 1.0;
+
       ease(graph.exhaust.frequency, frequency, 0.026);
       ease(graph.intake.frequency, frequency, 0.025);
       ease(graph.subOsc.frequency, frequency * 0.5, 0.028);
@@ -698,12 +914,16 @@ export function createAudio() {
       ease(graph.valveFilter.frequency, engine.raspFreq + rpm * 0.28, 0.04);
 
       ease(graph.exhaustDrive.gain, 0.72 + 1.65 * load, 0.04);
-      ease(graph.exhaustGain.gain, (0.23 + 0.37 * load) * limiter, 0.02);
+      ease(graph.exhaustGain.gain, (0.23 + 0.37 * load) * limiter * synthExhaustScale, 0.02);
       ease(graph.exhaustFilter.frequency, 460 + rpm * 0.21 + 1750 * load);
-      ease(graph.intakeGain.gain, 0.14 + 0.27 * load);
+      ease(graph.intakeGain.gain, (0.14 + 0.27 * load) * (hasRealEngine ? 0.32 : 1.0));
       ease(graph.intakeFilter.frequency, engine.intake + rpm * 0.105 + 160 * load);
       ease(graph.subGain.gain, engine.subLevel * (0.45 + 0.55 * load + (load < 0.15 && rpm > 2600 ? 0.25 : 0)));
-      ease(graph.valveGain.gain, engine.valveGain * (0.35 + 0.65 * load) * (0.35 + 0.65 * (rpm / redline)) * limiter, 0.03);
+      ease(
+        graph.valveGain.gain,
+        engine.valveGain * (0.35 + 0.65 * load) * (0.35 + 0.65 * (rpm / redline)) * limiter * (hasRealEngine ? 0.35 : 1.0),
+        0.03,
+      );
 
       // Dogbox gearbox whine
       const gearFreq = Math.max(120, speed * (gear < 0 ? 52 : 28 + gear * 9) + 160);
@@ -733,9 +953,35 @@ export function createAudio() {
       ease(graph.turboGain.gain, 0.009 * load * boost, 0.14);
 
       // Gravel, wet spray, wind, dual-formant tyre screech, brake squeal, pass-by, ambience & brook
+      const fxMeta = manifest?.fx;
+      for (const [key, filterDest] of [
+        ['skid', graph.realSkidFilter],
+        ['gravel', graph.realGravelFilter],
+        ['brook', graph.realBrookGain],
+      ]) {
+        const meta = fxMeta?.[key];
+        if (!activeFxLoops[key] && meta?.file && decodedBuffers.has(meta.file)) {
+          activeFxLoops[key] = startLoopNode(meta, decodedBuffers.get(meta.file), filterDest);
+        }
+      }
+
       const gravelPulse = 0.87 + 0.13 * Math.sin((state.wheelSpin || 0) * 0.41);
-      ease(graph.gravel.amount.gain, rolling * (0.09 + 0.24 * grit + 0.26 * slip) * gravelPulse);
+      const gravelAmt = rolling * (0.09 + 0.24 * grit + 0.26 * slip) * gravelPulse;
+      const hasRealGravel = Boolean(activeFxLoops.gravel);
+      ease(graph.gravel.amount.gain, gravelAmt * (hasRealGravel ? 0.18 : 1.0));
       ease(graph.gravel.tone.frequency, 410 + 520 * grit + speed * 4);
+      if (hasRealGravel) {
+        ease(graph.realGravelGain.gain, gravelAmt * 1.45, 0.045);
+        ease(graph.realGravelFilter.frequency, 1100 + 2100 * grit + speed * 45, 0.05);
+        if (activeFxLoops.gravel.playbackRate) {
+          ease(activeFxLoops.gravel.playbackRate, 0.78 + 0.45 * rolling, 0.06);
+        }
+        if (graph.realGravelPanner?.pan) {
+          const wo = state.wheelOff || [0, 0, 0, 0];
+          const gPan = Math.max(-0.85, Math.min(0.85, ((wo[1] + wo[3]) - (wo[0] + wo[2])) * 0.45));
+          ease(graph.realGravelPanner.pan, gPan, 0.06);
+        }
+      }
 
       ease(graph.wetSpray.amount.gain, wetness * rolling * 0.22, 0.04);
       ease(graph.wetSpray.tone.frequency, 2400 + speed * 48, 0.05);
@@ -760,13 +1006,18 @@ export function createAudio() {
       ease(graph.brakeSqueal.tone.frequency, 3450 + speed * 28, 0.05);
 
       const chatter = Math.sin(now * 29) * 35;
+      const skidLevel = Math.max(0, slip - 0.18) * (1 - grit * 0.85) * (1 - wetness * 0.72) * 0.24 * Math.min(1, speed / 4);
+      const hasRealSkid = Boolean(activeFxLoops.skid);
       ease(graph.skidLo.frequency, 580 + 340 * slip + chatter, 0.04);
       ease(graph.skidHi.frequency, 1220 + 580 * slip + chatter * 1.4, 0.04);
-      ease(
-        graph.skidGain.gain,
-        Math.max(0, slip - 0.18) * (1 - grit * 0.85) * (1 - wetness * 0.72) * 0.24 * Math.min(1, speed / 4),
-        0.035,
-      );
+      ease(graph.skidGain.gain, skidLevel * (hasRealSkid ? 0.15 : 1.0), 0.035);
+      if (hasRealSkid) {
+        ease(graph.realSkidGain.gain, skidLevel * 1.25, 0.035);
+        ease(graph.realSkidFilter.frequency, 880 + 560 * slip + chatter, 0.04);
+        if (activeFxLoops.skid.playbackRate) {
+          ease(activeFxLoops.skid.playbackRate, 0.86 + Math.min(0.35, speed * 0.008 + slip * 0.15), 0.05);
+        }
+      }
 
       const impact = state.impact || 0;
       ease(graph.thud.amount.gain, impact ** 2 * 0.95, 0.015);
@@ -781,7 +1032,9 @@ export function createAudio() {
           if (graph.brookPanner?.pan) ease(graph.brookPanner.pan, Math.max(-0.85, Math.min(0.85, -brookDelta / 22)), 0.1);
         }
       }
-      ease(graph.brook.amount.gain, brookLevel, 0.12);
+      const hasRealBrook = Boolean(activeFxLoops.brook);
+      ease(graph.brook.amount.gain, hasRealBrook ? 0 : brookLevel, 0.12);
+      if (hasRealBrook) ease(graph.realBrookGain.gain, brookLevel * 2.2, 0.12);
 
       // Dynamic environmental reverb send
       const sectorName =
