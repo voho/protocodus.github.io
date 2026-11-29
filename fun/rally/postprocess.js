@@ -1,0 +1,298 @@
+import * as THREE from 'three';
+
+const fullscreenVertex = `
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = vec4(position.xy, 0.0, 1.0);
+}`;
+
+const brightFragment = `
+uniform sampler2D tScene;
+uniform float uThreshold;
+uniform float uKnee;
+varying vec2 vUv;
+void main() {
+  vec3 c = max(texture2D(tScene, vUv).rgb, vec3(0.0));
+  float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  float soft = clamp(luma - uThreshold + uKnee, 0.0, 2.0 * uKnee);
+  soft = (soft * soft) / max(4.0 * uKnee, 0.0001);
+  float contrib = max(soft, luma - uThreshold) / max(luma, 0.0001);
+  vec3 outColor = c * max(contrib, 0.0);
+  float maxLuma = max(outColor.r, max(outColor.g, outColor.b));
+  if (maxLuma > 6.0) outColor *= 6.0 / maxLuma;
+  gl_FragColor = vec4(outColor, 1.0);
+}`;
+
+const blurFragment = `
+uniform sampler2D tInput;
+uniform vec2 uTexelOffset;
+varying vec2 vUv;
+void main() {
+  vec3 sum = texture2D(tInput, vUv).rgb * 0.227027;
+  vec2 o1 = uTexelOffset * 1.384615;
+  vec2 o2 = uTexelOffset * 3.230769;
+  sum += (texture2D(tInput, vUv + o1).rgb + texture2D(tInput, vUv - o1).rgb) * 0.316216;
+  sum += (texture2D(tInput, vUv + o2).rgb + texture2D(tInput, vUv - o2).rgb) * 0.070270;
+  gl_FragColor = vec4(sum, 1.0);
+}`;
+
+const compositeFragment = `
+uniform sampler2D tScene;
+uniform sampler2D tBloom;
+uniform float uExposure;
+uniform vec3 uSunScreen;
+uniform float uSunOpenness;
+uniform float uSpeedNorm;
+uniform float uImpact;
+uniform float uBloomStrength;
+uniform float uVignette;
+uniform float uAspect;
+varying vec2 vUv;
+
+vec3 acesFilmic(vec3 x) {
+  // Stephen Hill RRT+ODT fit (sRGB primaries)
+  vec3 a = x * (x + 0.0245786) - 0.000090537;
+  vec3 b = x * (0.983729 * x + 0.4329510) + 0.238081;
+  return clamp(a / b, 0.0, 1.0);
+}
+
+void main() {
+  vec2 fromCenter = vUv - vec2(0.5, 0.46);
+  float r = length(vec2(fromCenter.x * uAspect, fromCenter.y));
+  vec3 sceneCol;
+
+  // Peripheral speed radial blur & subtle impact chromatic aberration
+  float blurAmt = max(0.0, uSpeedNorm - 0.58) * smoothstep(0.58, 1.15, r) * 0.015;
+  float caAmt = uImpact * smoothstep(0.18, 0.95, r) * 0.008;
+
+  if (blurAmt > 0.0002 || caAmt > 0.0002) {
+    vec2 dir = fromCenter / max(length(fromCenter), 0.0001);
+    if (blurAmt > 0.0002) {
+      vec3 acc = texture2D(tScene, vUv).rgb * 0.34;
+      acc += texture2D(tScene, vUv - dir * blurAmt * 0.35).rgb * 0.24;
+      acc += texture2D(tScene, vUv - dir * blurAmt * 0.70).rgb * 0.18;
+      acc += texture2D(tScene, vUv - dir * blurAmt * 1.05).rgb * 0.14;
+      acc += texture2D(tScene, vUv - dir * blurAmt * 1.40).rgb * 0.10;
+      sceneCol = acc;
+    } else {
+      sceneCol = texture2D(tScene, vUv).rgb;
+    }
+    if (caAmt > 0.0002) {
+      sceneCol.r = mix(sceneCol.r, texture2D(tScene, vUv + dir * caAmt).r, 0.75);
+      sceneCol.b = mix(sceneCol.b, texture2D(tScene, vUv - dir * caAmt).b, 0.75);
+    }
+  } else {
+    sceneCol = texture2D(tScene, vUv).rgb;
+  }
+
+  vec3 bloomCol = texture2D(tBloom, vUv).rgb;
+  vec3 hdr = sceneCol + bloomCol * uBloomStrength;
+
+  // Warm golden sun glare / veil + crepuscular sun shafts attenuated by roadside canopy openness
+  if (uSunScreen.z > 0.15) {
+    vec2 sunDelta = vUv - uSunScreen.xy;
+    sunDelta.x *= uAspect;
+    float sunDist = length(sunDelta);
+    float forward = smoothstep(0.15, 0.88, uSunScreen.z);
+    float halo = exp(-sunDist * 3.4) * 0.17 + exp(-sunDist * 11.0) * 0.24;
+    float streak = exp(-abs(vUv.y - uSunScreen.y) * 26.0) * exp(-abs(sunDelta.x) * 2.1) * 0.07;
+    hdr += vec3(1.0, 0.80, 0.48) * (halo + streak) * forward * uSunOpenness;
+
+    vec2 rayStep = (clamp(uSunScreen.xy, vec2(-0.4), vec2(1.4)) - vUv) * 0.12;
+    vec3 shafts = vec3(0.0);
+    shafts += texture2D(tBloom, clamp(vUv + rayStep * 1.0, 0.0, 1.0)).rgb * 0.40;
+    shafts += texture2D(tBloom, clamp(vUv + rayStep * 2.0, 0.0, 1.0)).rgb * 0.28;
+    shafts += texture2D(tBloom, clamp(vUv + rayStep * 3.0, 0.0, 1.0)).rgb * 0.19;
+    shafts += texture2D(tBloom, clamp(vUv + rayStep * 4.0, 0.0, 1.0)).rgb * 0.13;
+    float shaftMask = exp(-sunDist * 1.35) * forward * (0.35 + 0.65 * uSunOpenness);
+    hdr += shafts * vec3(1.06, 0.90, 0.68) * shaftMask * 0.32;
+  }
+
+  vec3 mapped = acesFilmic(hdr * uExposure);
+
+  // Gentle micro-contrast S-curve and subtle warm-highlight / cool-shadow split tone
+  mapped = mix(mapped, mapped * mapped * (3.0 - 2.0 * mapped), 0.12);
+  float luma = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
+  vec3 splitTint = mix(vec3(0.985, 0.996, 1.018), vec3(1.018, 1.000, 0.972), smoothstep(0.18, 0.82, luma));
+  mapped = clamp(mapped * splitTint, 0.0, 1.0);
+
+  // Subtle optical lens vignette
+  float vig = 1.0 - uVignette * dot(fromCenter * vec2(uAspect * 0.62, 1.0), fromCenter * vec2(uAspect * 0.62, 1.0));
+  gl_FragColor = vec4(mapped * max(vig, 0.62), 1.0);
+  #include <colorspace_fragment>
+}`;
+
+export function createPostProcess(renderer) {
+  const gl = renderer.getContext();
+  if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float')) {
+    return null;
+  }
+  const maxSamples = Math.min(4, renderer.capabilities.maxSamples || 0);
+  const quadGeo = new THREE.BufferGeometry();
+  quadGeo.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
+  quadGeo.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2));
+
+  const brightMat = new THREE.ShaderMaterial({
+    uniforms: {
+      tScene: { value: null },
+      uThreshold: { value: 1.02 },
+      uKnee: { value: 0.45 },
+    },
+    vertexShader: fullscreenVertex,
+    fragmentShader: brightFragment,
+    depthTest: false,
+    depthWrite: false,
+  });
+
+  const blurMat = new THREE.ShaderMaterial({
+    uniforms: {
+      tInput: { value: null },
+      uTexelOffset: { value: new THREE.Vector2() },
+    },
+    vertexShader: fullscreenVertex,
+    fragmentShader: blurFragment,
+    depthTest: false,
+    depthWrite: false,
+  });
+
+  const compositeMat = new THREE.ShaderMaterial({
+    uniforms: {
+      tScene: { value: null },
+      tBloom: { value: null },
+      uExposure: { value: 1.04 },
+      uSunScreen: { value: new THREE.Vector3(0.5, 0.5, 0) },
+      uSunOpenness: { value: 1.0 },
+      uSpeedNorm: { value: 0 },
+      uImpact: { value: 0 },
+      uBloomStrength: { value: 0.28 },
+      uVignette: { value: 0.20 },
+      uAspect: { value: 16 / 9 },
+    },
+    vertexShader: fullscreenVertex,
+    fragmentShader: compositeFragment,
+    depthTest: false,
+    depthWrite: false,
+  });
+
+  const postScene = new THREE.Scene();
+  const postCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const quad = new THREE.Mesh(quadGeo, brightMat);
+  quad.frustumCulled = false;
+  postScene.add(quad);
+
+  let sceneTarget = null;
+  let brightTarget = null;
+  let blurTargetA = null;
+  let blurTargetB = null;
+  let curW = 0,
+    curH = 0;
+
+  function makeTarget(w, h, samples = 0, depthBuffer = false) {
+    return new THREE.WebGLRenderTarget(w, h, {
+      type: THREE.HalfFloatType,
+      format: THREE.RGBAFormat,
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      depthBuffer,
+      stencilBuffer: false,
+      samples,
+    });
+  }
+
+  function releaseTargets() {
+    sceneTarget?.dispose();
+    brightTarget?.dispose();
+    blurTargetA?.dispose();
+    blurTargetB?.dispose();
+    sceneTarget = brightTarget = blurTargetA = blurTargetB = null;
+    curW = curH = 0;
+  }
+
+  function ensureSize(width, height) {
+    const w = Math.max(2, Math.floor(width));
+    const h = Math.max(2, Math.floor(height));
+    if (sceneTarget && w === curW && h === curH) return sceneTarget;
+    releaseTargets();
+    curW = w;
+    curH = h;
+    const hw = Math.max(2, Math.floor(w / 2));
+    const hh = Math.max(2, Math.floor(h / 2));
+    const qw = Math.max(2, Math.floor(w / 4));
+    const qh = Math.max(2, Math.floor(h / 4));
+    sceneTarget = makeTarget(w, h, maxSamples, true);
+    brightTarget = makeTarget(hw, hh, 0, false);
+    blurTargetA = makeTarget(qw, qh, 0, false);
+    blurTargetB = makeTarget(qw, qh, 0, false);
+    return sceneTarget;
+  }
+
+  const savedViewport = new THREE.Vector4();
+  const savedScissor = new THREE.Vector4();
+
+  function renderComposite({
+    exposure,
+    sunScreen,
+    sunOpenness,
+    speedNorm,
+    impact,
+    aspect,
+  }) {
+    renderer.getViewport(savedViewport);
+    renderer.getScissor(savedScissor);
+    const savedScissorTest = renderer.getScissorTest();
+    renderer.setScissorTest(false);
+
+    // Pass 1: Bright extraction (half-res)
+    quad.material = brightMat;
+    brightMat.uniforms.tScene.value = sceneTarget.texture;
+    renderer.setRenderTarget(brightTarget);
+    renderer.render(postScene, postCamera);
+
+    // Pass 2: Single wide 9-tap separable Gaussian blur (quarter-res)
+    quad.material = blurMat;
+    const qw = blurTargetA.width;
+    const qh = blurTargetA.height;
+
+    blurMat.uniforms.tInput.value = brightTarget.texture;
+    blurMat.uniforms.uTexelOffset.value.set(1.45 / qw, 0);
+    renderer.setRenderTarget(blurTargetA);
+    renderer.render(postScene, postCamera);
+
+    blurMat.uniforms.tInput.value = blurTargetA.texture;
+    blurMat.uniforms.uTexelOffset.value.set(0, 1.45 / qh);
+    renderer.setRenderTarget(blurTargetB);
+    renderer.render(postScene, postCamera);
+
+    // Pass 3: Final composite to default backbuffer with exact viewport/scissor
+    quad.material = compositeMat;
+    const cu = compositeMat.uniforms;
+    cu.tScene.value = sceneTarget.texture;
+    cu.tBloom.value = blurTargetB.texture;
+    cu.uExposure.value = exposure;
+    cu.uSunScreen.value.copy(sunScreen);
+    cu.uSunOpenness.value = sunOpenness;
+    cu.uSpeedNorm.value = speedNorm;
+    cu.uImpact.value = impact;
+    cu.uAspect.value = aspect;
+
+    renderer.setRenderTarget(null);
+    renderer.setViewport(savedViewport);
+    renderer.setScissor(savedScissor);
+    renderer.setScissorTest(savedScissorTest);
+    renderer.render(postScene, postCamera);
+  }
+
+  return {
+    ensureSize,
+    renderComposite,
+    invalidate: releaseTargets,
+    dispose() {
+      releaseTargets();
+      quadGeo.dispose();
+      brightMat.dispose();
+      blurMat.dispose();
+      compositeMat.dispose();
+    },
+  };
+}

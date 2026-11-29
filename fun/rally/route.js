@@ -165,65 +165,72 @@ export function createRouteLayout(stage) {
     segmentZ[i] = b.z - a.z;
     segmentSq[i] = segmentX[i] * segmentX[i] + segmentZ[i] * segmentZ[i];
   }
-  function sample(d) {
+  function sampleInto(d, out) {
     const distance = clamp(d, 0, length);
     const index = Math.min(segments - 1, Math.floor(distance / step));
     const t = (distance - index * step) / step,
       a = points[index],
       b = points[index + 1];
-    return {
-      x: mix(a.x, b.x, t),
-      y: mix(a.y, b.y, t),
-      z: mix(a.z, b.z, t),
-      distance,
-      heading: a.heading + turns[index] * t,
-      width: mix(a.width, b.width, t),
-      crossfall: mix(a.crossfall, b.crossfall, t),
-      drivingLine: mix(a.drivingLine, b.drivingLine, t),
-      seep: mix(a.seep, b.seep, t),
-      grade: mix(a.grade, b.grade, t),
-      surface,
-    };
+    out.x = mix(a.x, b.x, t);
+    out.y = mix(a.y, b.y, t);
+    out.z = mix(a.z, b.z, t);
+    out.distance = distance;
+    out.heading = a.heading + turns[index] * t;
+    out.width = mix(a.width, b.width, t);
+    out.crossfall = mix(a.crossfall, b.crossfall, t);
+    out.drivingLine = mix(a.drivingLine, b.drivingLine, t);
+    out.seep = mix(a.seep, b.seep, t);
+    out.grade = mix(a.grade, b.grade, t);
+    out.surface = surface;
+    return out;
   }
-  function project(x, z, hint) {
-    let bestSq = Infinity,
-      bestD = 0;
-    function check(i) {
-      const a = points[i],
-        dx = segmentX[i],
-        dz = segmentZ[i];
-      const t = clamp(((x - a.x) * dx + (z - a.z) * dz) / segmentSq[i], 0, 1);
-      const ex = x - (a.x + dx * t),
-        ez = z - (a.z + dz * t);
-      const sq = ex * ex + ez * ez;
-      if (sq < bestSq) {
-        bestSq = sq;
-        bestD = (i + t) * step;
-      }
+  const sample = (d) => sampleInto(d, {});
+  let _px = 0,
+    _pz = 0,
+    _bestSq = Infinity,
+    _bestD = 0;
+  function check(i) {
+    const a = points[i],
+      dx = segmentX[i],
+      dz = segmentZ[i];
+    const t = clamp(((_px - a.x) * dx + (_pz - a.z) * dz) / segmentSq[i], 0, 1);
+    const ex = _px - (a.x + dx * t),
+      ez = _pz - (a.z + dz * t);
+    const sq = ex * ex + ez * ez;
+    if (sq < _bestSq) {
+      _bestSq = sq;
+      _bestD = (i + t) * step;
     }
-    if (Number.isFinite(hint)) check(clamp(Math.floor(hint / step), 0, segments - 1));
-    function visit(node, boundSq) {
-      if (boundSq >= bestSq) return;
-      if (!node.left) {
-        for (let i = node.lo; i < node.hi; i++) check(i);
+  }
+  function visit(node, boundSq) {
+    if (boundSq >= _bestSq) return;
+    if (!node.left) {
+      for (let i = node.lo; i < node.hi; i++) check(i);
+    } else {
+      const left = boxDistance(_px, _pz, node.left),
+        right = boxDistance(_px, _pz, node.right);
+      if (left < right) {
+        visit(node.left, left);
+        visit(node.right, right);
       } else {
-        const left = boxDistance(x, z, node.left),
-          right = boxDistance(x, z, node.right);
-        if (left < right) {
-          visit(node.left, left);
-          visit(node.right, right);
-        } else {
-          visit(node.right, right);
-          visit(node.left, left);
-        }
+        visit(node.right, right);
+        visit(node.left, left);
       }
     }
-    visit(bounds, 0);
-    const p = sample(bestD);
-    p.lateral = (x - p.x) * Math.cos(p.heading) + (z - p.z) * Math.sin(p.heading);
-    p.offset = Math.sqrt(bestSq);
-    return p;
   }
+  function projectInto(x, z, hint, out) {
+    _px = x;
+    _pz = z;
+    _bestSq = Infinity;
+    _bestD = 0;
+    if (Number.isFinite(hint)) check(clamp(Math.floor(hint / step), 0, segments - 1));
+    visit(bounds, 0);
+    sampleInto(_bestD, out);
+    out.lateral = (x - out.x) * Math.cos(out.heading) + (z - out.z) * Math.sin(out.heading);
+    out.offset = Math.sqrt(_bestSq);
+    return out;
+  }
+  const project = (x, z, hint) => projectInto(x, z, hint, {});
   // Each viewpoint looks into its sector's distinctive scenery: the farm
   // joinery, sandstone cleft, brook crossing and château hamlet respectively.
   const divisions = [
@@ -238,5 +245,5 @@ export function createRouteLayout(stage) {
     end: (divisions[i + 1]?.[1] ?? 1) * length,
     viewpoint: viewpoint * length,
   }));
-  return { length, points, sample, project, sectors, bounds };
+  return { length, points, sample, sampleInto, project, projectInto, sectors, bounds };
 }

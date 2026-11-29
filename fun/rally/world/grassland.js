@@ -120,16 +120,21 @@ function leafMaterial(wind) {
 
         float h=max(0.,interpolateTriangle(fieldGrowth,uv));
         vec2 worldBase=base+modelMatrix[3].xz;
-        float gust=sin(worldBase.x*.14+worldBase.y*.063+grassTime*1.56)
-                   +.36*sin(worldBase.y*.22-worldBase.x*.037+grassTime*2.14);
-        vec3 groundNormal=normalize(vec3(-slope.x,fieldCell.z,-slope.y));
-        vec3 bladeNormal=normalize(groundNormal + vec3(leanNormal.x*2.1-gust*.12, .02, leanNormal.y*2.1-gust*.04));
-        objectNormal=normalize(mix(groundNormal,bladeNormal,smoothstep(.0,.64,position.y)));
         float distanceToEye=length(worldBase-cameraPosition.xz);
         float keep=mix(.25,1.,1.-smoothstep(15.,37.,distanceToEye))
                    -.18*smoothstep(43.,80.,distanceToEye);
         float emergence=1.-smoothstep(keep-.06,keep,bladeRoot.z);
-        h*=emergence*(1.-smoothstep(84.,112.,distanceToEye));`,
+        h*=emergence*(1.-smoothstep(84.,112.,distanceToEye));
+        float gust=0.;
+        if (h > 0.001) {
+          gust=sin(worldBase.x*.14+worldBase.y*.063+grassTime*1.56)
+               +.36*sin(worldBase.y*.22-worldBase.x*.037+grassTime*2.14);
+          vec3 groundNormal=normalize(vec3(-slope.x,fieldCell.z,-slope.y));
+          vec3 bladeNormal=normalize(groundNormal + vec3(leanNormal.x*2.1-gust*.12, .02, leanNormal.y*2.1-gust*.04));
+          objectNormal=normalize(mix(groundNormal,bladeNormal,smoothstep(.0,.64,position.y)));
+        } else {
+          objectNormal=vec3(0.,1.,0.);
+        }`,
       )
       .replace('#include <color_vertex>', '#include <color_vertex>\nvColor.rgb*=fieldColor.rgb;')
       .replace(
@@ -307,21 +312,36 @@ export function* placeGrasslandSteps(ctx) {
         buildChunk(x, z);
       }
     }
+  const _camFwd = new THREE.Vector3();
+  const halfDiag = chunkWidth * 0.71;
   return (camera, detail = 0) => {
+    camera.getWorldDirection(_camFwd);
+    const fwdLen = Math.hypot(_camFwd.x, _camFwd.z) || 1;
+    const fwdX = _camFwd.x / fwdLen,
+      fwdZ = _camFwd.z / fwdLen;
+    const cx = camera.position.x,
+      cz = camera.position.z;
+    const maxR = farRange + halfDiag;
+    const maxRSq = maxR * maxR;
     for (const cell of rendered) {
-      if (!cell.mesh.visible) continue;
-      const closest = Math.max(
-        0,
-        Math.hypot(camera.position.x - cell.x, camera.position.z - cell.z) - chunkWidth * 0.71,
-      );
+      const dx = cell.x - cx,
+        dz = cell.z - cz;
+      const distSq = dx * dx + dz * dz;
+      if (distSq >= maxRSq || dx * fwdX + dz * fwdZ < -chunkWidth * 0.95) {
+        cell.mesh.visible = false;
+        continue;
+      }
       let count;
       if (detail === 0) {
         // The shader has already hidden every stem beyond the next prefix.
-        const lod = closest > tiers[0].distance + 5 ? 0 : closest > tiers[1].distance + 5 ? 1 : 2;
+        const d0 = tiers[0].distance + 5 + halfDiag;
+        const d1 = tiers[1].distance + 5 + halfDiag;
+        const lod = distSq > d0 * d0 ? 0 : distSq > d1 * d1 ? 1 : 2;
         count = cell.shape.limits[lod];
       } else {
         // Prefixes are spatially distributed. As distance increases this
         // removes individual blades across the field, preserving the sward.
+        const closest = Math.max(0, Math.sqrt(distSq) - halfDiag);
         const near = detail === 1 ? 0.31 : 0.055;
         const range = detail === 1 ? 78 : 44;
         const fraction = near * (1 - smooth(0, range, closest)) ** 2;
@@ -329,7 +349,7 @@ export function* placeGrasslandSteps(ctx) {
         count = end > 0 ? cell.shape.bladeEnds[end - 1] : 0;
       }
       cell.mesh.geometry.setDrawRange(0, count);
-      if (!count) cell.mesh.visible = false;
+      cell.mesh.visible = count > 0;
     }
   };
 }

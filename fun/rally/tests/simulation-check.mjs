@@ -89,7 +89,8 @@ function checkDynamics() {
     return state;
   };
   const at60 = endAtRate(1 / 60), at120 = endAtRate(1 / 120);
-  for (const key of ['x', 'z', 'speed', 'heading', 'distance']) near(at60[key], at120[key], 1e-6, '60/120 Hz ' + key);
+  for (const key of ['x', 'z', 'speed', 'heading', 'distance', 'brakeHeat', 'frontWheelSpin', 'rearWheelSpin', 'driftAngle'])
+    near(at60[key], at120[key], 1e-6, '60/120 Hz ' + key);
 
   const slope = straight('asphalt', 0.12);
   const hillStart = createVehicle(subaru, bohemia, slope);
@@ -364,11 +365,70 @@ function completeRun(car, stage, route) {
     `${stage.name} / ${car.name}: offset ${maxOffset.toFixed(2)} m, peak speed ${peakSpeed.toFixed(1)} m/s`);
 }
 
+function checkRallyDynamicsUpgrade() {
+  const audi = CARS.find(c => c.id === 'audi');
+  const stage = STAGES[0];
+  // 1. Split-mu verge drag
+  const narrow = straight('broken tarmac', 0, 6.2);
+  const split = createVehicle(audi, stage, narrow);
+  resetVehicle(split, narrow, 100);
+  split.x = 3.25;
+  split.lateral = 3.25;
+  split.speed = 25;
+  split.gear = 3;
+  advance(split, { throttle: 0.4 }, 0.3, audi, stage, narrow);
+  assert.ok(split.wheelOff[1] > split.wheelOff[0] + 0.3 && split.wheelOff[3] > split.wheelOff[2] + 0.3,
+    'split-mu detects off-road right wheels independently');
+  assert.ok(split.heading > 0.005, 'verge drag pulls gently toward the grassy verge');
+
+  // 2. Handbrake rear wheel lockup
+  const wide = straight('asphalt', 0, 120);
+  const lock = createVehicle(audi, stage, wide);
+  resetVehicle(lock, wide, 100);
+  lock.speed = 20;
+  lock.gear = 3;
+  advance(lock, { handbrake: 1 }, 0.1, audi, stage, wide);
+  const frontBefore = lock.frontWheelSpin, rearBefore = lock.rearWheelSpin;
+  advance(lock, { handbrake: 1 }, 0.1, audi, stage, wide);
+  assert.ok(lock.wheelLock[2] > 0.8 && lock.wheelLock[3] > 0.8, 'handbrake locks both rear wheels');
+  assert.ok(lock.rearWheelSpin - rearBefore < 0.05 && lock.frontWheelSpin - frontBefore > 0.4,
+    'locked rear wheels stop spinning while fronts keep rolling');
+
+  // 3. Brake thermal model
+  const heat = createVehicle(audi, stage, wide);
+  resetVehicle(heat, wide, 100);
+  heat.speed = 100 / 3.6;
+  heat.gear = 3;
+  advance(heat, { brake: 1 }, 1.5, audi, stage, wide);
+  const peakHeat = heat.brakeHeat;
+  assert.ok(peakHeat > 0.15, 'heavy braking builds brake rotor heat (' + peakHeat + ')');
+  heat.speed = 25;
+  advance(heat, {}, 3, audi, stage, wide);
+  assert.ok(heat.brakeHeat < peakHeat, 'airflow cools brake rotors when coasting');
+
+  // 4. Turbo backfire and blowoff telemetry
+  const boostCar = createVehicle(audi, stage, wide);
+  let peakBackfire = 0, peakBlowoff = 0;
+  for (let i = 0; i < 300; i++) {
+    stepVehicle(boostCar, { throttle: 1 }, dt, audi, stage, wide);
+    peakBackfire = Math.max(peakBackfire, boostCar.backfire);
+    peakBlowoff = Math.max(peakBlowoff, boostCar.turboBlowoff);
+  }
+  for (let i = 0; i < 20; i++) {
+    stepVehicle(boostCar, {}, dt, audi, stage, wide);
+    peakBackfire = Math.max(peakBackfire, boostCar.backfire);
+    peakBlowoff = Math.max(peakBlowoff, boostCar.turboBlowoff);
+  }
+  assert.ok(peakBackfire > 0.3 && peakBlowoff > 0.2,
+    `upshift/lift triggers exhaust backfire (${peakBackfire.toFixed(2)}) and turbo blowoff (${peakBlowoff.toFixed(2)})`);
+}
+
 checkDynamics();
 checkTreadOnBank();
 checkControlRecovery();
 checkBodyFootprint();
 checkSuspension();
+checkRallyDynamicsUpgrade();
 for (const stage of STAGES) {
   const base = createRoute(stage);
   if (base.brook) checkBrook(base);

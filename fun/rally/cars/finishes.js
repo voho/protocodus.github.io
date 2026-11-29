@@ -42,15 +42,16 @@ function roadside(shared) {
 }
 export function carFinishes(car, atlas, studioMap, stageReflections) {
   const probes = studioMap ? null : roadside(stageReflections);
+  const dirt = { value: 0 };
   const base = { vertexColors: true, envMap: studioMap };
   const standard = (options) => new THREE.MeshStandardMaterial({ ...base, ...options });
   const physical = (options) => new THREE.MeshPhysicalMaterial({ ...base, ...options });
   const coat = {
     metalness: car.id === 'subaru' ? 0.42 : 0.045,
-    roughness: car.id === 'subaru' ? 0.32 : 0.4,
+    roughness: car.id === 'subaru' ? 0.30 : 0.38,
     ior: 1.48,
-    clearcoat: 0.95,
-    clearcoatRoughness: 0.125,
+    clearcoat: 0.96,
+    clearcoatRoughness: 0.105,
   };
   const materials = {
     paint: physical(coat),
@@ -58,6 +59,7 @@ export function carFinishes(car, atlas, studioMap, stageReflections) {
     trim: standard({ metalness: 0.015, roughness: 0.77 }),
     rubber: standard({ metalness: 0, roughness: 0.84 }),
     metal: standard({ metalness: 0.83, roughness: 0.32 }),
+    rotor: standard({ metalness: 0.72, roughness: 0.42, emissive: 0xff3b08, emissiveIntensity: 0 }),
     lens: physical({ metalness: 0.12, roughness: 0.15, ior: 1.53, clearcoat: 0.57, clearcoatRoughness: 0.1 }),
     optic: physical({
       map: atlas,
@@ -66,6 +68,17 @@ export function carFinishes(car, atlas, studioMap, stageReflections) {
       ior: 1.52,
       clearcoat: 0.88,
       clearcoatRoughness: 0.095,
+    }),
+    headlamp: physical({
+      map: atlas,
+      metalness: 0.26,
+      roughness: 0.22,
+      ior: 1.52,
+      clearcoat: 0.9,
+      clearcoatRoughness: 0.08,
+      emissive: 0xffe7b8,
+      emissiveMap: atlas,
+      emissiveIntensity: 0.55,
     }),
     glass: physical({
       metalness: 0,
@@ -84,49 +97,97 @@ export function carFinishes(car, atlas, studioMap, stageReflections) {
       clearcoatRoughness: 0.1,
       emissive: 0xff2b12,
       emissiveMap: atlas,
-      emissiveIntensity: 0.11,
+      emissiveIntensity: 0.14,
+    }),
+    reverse: physical({
+      map: atlas,
+      metalness: 0.13,
+      roughness: 0.24,
+      clearcoat: 0.75,
+      clearcoatRoughness: 0.1,
+      emissive: 0xf7f5e8,
+      emissiveMap: atlas,
+      emissiveIntensity: 0,
     }),
   };
+  const dirtKinds = new Set(['paint', 'flank', 'trim', 'rubber', 'glass']);
   for (const [kind, mat] of Object.entries(materials)) {
     mat.name = 'Rally ' + kind;
-    const reflective = probes && !['trim', 'rubber'].includes(kind);
+    const reflective = probes && !['trim', 'rubber', 'rotor'].includes(kind);
+    const hasDirt = dirtKinds.has(kind);
     mat.onBeforeCompile = (shader) => {
+      if (hasDirt) shader.uniforms.carDirt = dirt;
       shader.vertexShader = shader.vertexShader
         .replace(
           '#include <common>',
-          '#include <common>\nattribute vec2 surfaceFinish; varying vec2 vSurfaceFinish;',
+          '#include <common>\nattribute vec2 surfaceFinish; varying vec2 vSurfaceFinish; varying vec3 vBodyPos;',
         )
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurfaceFinish=surfaceFinish;');
+        .replace(
+          '#include <begin_vertex>',
+          '#include <begin_vertex>\nvSurfaceFinish=surfaceFinish; vBodyPos=position;',
+        );
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <common>',
-        '#include <common>\nvarying vec2 vSurfaceFinish;' + (probes ? '\nuniform vec4 roadsideBlend;' : ''),
+        '#include <common>\nvarying vec2 vSurfaceFinish; varying vec3 vBodyPos;' +
+          (hasDirt ? '\nuniform float carDirt;' : '') +
+          (probes ? '\nuniform vec4 roadsideBlend;' : ''),
       );
       if (probes) shader.uniforms.roadsideBlend = probes.mix;
       if (reflective) {
         shader.uniforms.roadsideAtlas = probes.sampler;
         shader.fragmentShader = shader.fragmentShader.replace(
-          '#include <envmap_physical_pars_fragment>', roadsideEnvironment('roadsideBlend.xyz'),
+          '#include <envmap_physical_pars_fragment>',
+          roadsideEnvironment('roadsideBlend.xyz'),
+        );
+      }
+      if (hasDirt) {
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <map_fragment>',
+          `#include <map_fragment>
+          float _grime = 0.0;
+          if (carDirt > 0.005) {
+            float _dn = sin(vBodyPos.x * 13.7 + vBodyPos.z * 9.3) * cos(vBodyPos.y * 17.1 - vBodyPos.x * 8.4);
+            float _fs = sin(vBodyPos.x * 43.0 + vBodyPos.y * 37.0) * cos(vBodyPos.z * 41.0);
+            float _low = 1.0 - smoothstep(0.16, 0.76, vBodyPos.y);
+            float _rear = smoothstep(-0.15, 1.85, vBodyPos.z) * (1.0 - smoothstep(0.32, 1.08, vBodyPos.y));
+            float _wheel = exp(-pow((abs(vBodyPos.z) - 1.25) * 1.4, 2.0)) * (1.0 - smoothstep(0.2, 0.65, vBodyPos.y));
+            float _splat = clamp((_low * 0.85 + _rear * 0.72 + _wheel * 0.65) * (0.68 + 0.32 * _dn + 0.18 * _fs), 0.0, 1.0);
+            _grime = smoothstep(0.12, 0.88, carDirt * (0.45 + 0.95 * _splat));
+            ${
+              kind === 'glass'
+                ? 'float _wiper = smoothstep(0.42, 0.82, abs(vBodyPos.x)) + smoothstep(-0.25, 0.85, vBodyPos.z); _grime *= 0.36 * clamp(_wiper, 0.0, 1.0);'
+                : 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.28, 0.24, 0.17), _grime * 0.78);'
+            }
+          }`,
+        );
+      }
+      if (kind === 'rotor') {
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <emissivemap_fragment>',
+          '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= smoothstep(0.085, 0.125, length(vBodyPos.yz));',
         );
       }
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <aomap_fragment>',
         `#include <aomap_fragment>
-        reflectedLight.indirectDiffuse *= vSurfaceFinish.x ${probes ? '* mix(.47,1.,roadsideBlend.w)' : ''};
+        reflectedLight.indirectDiffuse *= pow(max(0.001, vSurfaceFinish.x), 1.15) ${probes ? '* mix(.47,1.,roadsideBlend.w)' : ''};
         reflectedLight.indirectSpecular *= mix(.38,1.,vSurfaceFinish.x);`,
       );
-      if (kind === 'rubber' || kind === 'paint' || kind === 'flank') {
+      if (kind === 'rubber' || kind === 'paint' || kind === 'flank' || kind === 'trim') {
         const change =
           kind === 'rubber'
-            ? 'roughnessFactor=mix(.90,.59,vSurfaceFinish.y);'
-            : 'roughnessFactor+=.115*vSurfaceFinish.y;';
+            ? 'roughnessFactor=mix(.90,.59,vSurfaceFinish.y); roughnessFactor=mix(roughnessFactor,.95,_grime*.85);'
+            : kind === 'trim'
+              ? 'roughnessFactor=mix(roughnessFactor,.94,_grime*.8);'
+              : 'roughnessFactor+=.115*vSurfaceFinish.y; roughnessFactor=mix(roughnessFactor,.94,_grime*.85);';
         shader.fragmentShader = shader.fragmentShader.replace(
           '#include <roughnessmap_fragment>',
           '#include <roughnessmap_fragment>\n' + change,
         );
-        if (kind !== 'rubber')
+        if (kind === 'paint' || kind === 'flank')
           shader.fragmentShader = shader.fragmentShader.replace(
             '#include <lights_physical_fragment>',
-            '#include <lights_physical_fragment>\nmaterial.clearcoatRoughness+=.078*vSurfaceFinish.y; material.clearcoat*=1.-.20*vSurfaceFinish.y;',
+            '#include <lights_physical_fragment>\nmaterial.clearcoatRoughness=mix(material.clearcoatRoughness+.078*vSurfaceFinish.y,.65,_grime); material.clearcoat*=(1.-.20*vSurfaceFinish.y)*(1.-.82*_grime);',
           );
       }
       if (kind === 'glass')
@@ -136,14 +197,15 @@ export function carFinishes(car, atlas, studioMap, stageReflections) {
         float angle=clamp(dot(normal,normalize(vViewPosition)),0.,1.);
         float fresnel=.043+.957*pow(1.-angle,5.);
         float absorption=1.-exp(-.125/max(.22,angle));
-        diffuseColor.a=fresnel+(1.-fresnel)*absorption;
+        diffuseColor.a=clamp(fresnel+(1.-fresnel)*absorption+_grime*.65,0.,1.);
         vec3 reflected=reflectedLight.directSpecular+reflectedLight.indirectSpecular;
         vec3 tint=(reflectedLight.directDiffuse+reflectedLight.indirectDiffuse)*absorption*.26;
-        outgoingLight=(reflected+tint)/max(.04,diffuseColor.a);
+        vec3 dustTint=(reflectedLight.directDiffuse+reflectedLight.indirectDiffuse)*vec3(.28,.24,.17)*_grime*.75;
+        outgoingLight=(mix(reflected+tint,dustTint,_grime))/max(.04,diffuseColor.a);
         #include <opaque_fragment>`,
         );
     };
     mat.customProgramCacheKey = () => 'rally-surface-' + kind + (probes ? '-stage' : '-studio');
   }
-  return { materials, probes };
+  return { materials, probes, dirt };
 }

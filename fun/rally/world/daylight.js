@@ -171,25 +171,80 @@ const cascadeLighting = THREE.ShaderChunk.lights_fragment_begin.replace(
     #endif`,
 );
 
+const fogSkyColor = new THREE.Color(0x9ebcd8);
+const fogSunColor = new THREE.Color(0xffd9a3);
+const fogMistColor = new THREE.Color(0xcad6dc);
+
+const atmoFogFragment = `
+#ifdef USE_FOG
+  {
+    float atmoDist = length(vAtmoData.xyz);
+    vec3 atmoDir = vAtmoData.xyz / max(atmoDist, 0.001);
+    float worldY = vAtmoData.w;
+    float lowHeight = smoothstep(24.0, 4.0, worldY);
+    float valleyMist = 1.0 - exp(-atmoDist * (0.00050 + 0.0020 * lowHeight) * smoothstep(28.0, 250.0, atmoDist));
+    float atmoFactor = clamp(1.0 - exp(-atmoDist * 0.00072) + valleyMist * 0.40, 0.0, 0.94);
+    float sunDot = max(dot(atmoDir, uSunDir), 0.0);
+    float mie = pow(sunDot, 5.5) * 0.72 + pow(sunDot, 22.0) * 0.45;
+    vec3 horizonColor = mix(uFogSkyColor, uFogMistColor, lowHeight * 0.55);
+    vec3 scatterColor = mix(horizonColor, uFogSunColor, clamp(mie, 0.0, 1.0));
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, scatterColor, atmoFactor);
+  }
+#endif
+`;
+
 export function applyStageLighting(scene) {
   const materials = new Set();
   scene.traverse((node) => {
     for (const mat of Array.isArray(node.material) ? node.material : [node.material]) {
-      if (mat?.isMeshLambertMaterial || mat?.isMeshStandardMaterial || mat?.isMeshPhongMaterial)
+      if (
+        mat &&
+        !mat.userData._bohemianSunApplied &&
+        (mat.isMeshLambertMaterial ||
+          mat.isMeshStandardMaterial ||
+          mat.isMeshPhongMaterial ||
+          mat.isMeshBasicMaterial)
+      )
         materials.add(mat);
     }
   });
   for (const material of materials) {
+    material.userData._bohemianSunApplied = true;
     const compile = material.onBeforeCompile,
       originalKey = material.customProgramCacheKey();
     material.onBeforeCompile = function (shader, renderer) {
       compile.call(this, shader, renderer);
-      shader.fragmentShader = shader.fragmentShader.replace(
-        '#include <lights_fragment_begin>',
-        cascadeLighting,
-      );
+      shader.uniforms.uSunDir = { value: sunDirection };
+      shader.uniforms.uFogSkyColor = { value: fogSkyColor };
+      shader.uniforms.uFogSunColor = { value: fogSunColor };
+      shader.uniforms.uFogMistColor = { value: fogMistColor };
+      if (!material.isMeshBasicMaterial) {
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <lights_fragment_begin>',
+          cascadeLighting,
+        );
+      }
+      if (material.fog !== false) {
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', '#include <common>\nvarying vec4 vAtmoData;')
+          .replace(
+            '#include <fog_vertex>',
+            `#include <fog_vertex>
+            #ifdef USE_FOG
+              vec3 _atmoOffset = transpose(mat3(viewMatrix)) * mvPosition.xyz;
+              vAtmoData = vec4(_atmoOffset, cameraPosition.y + _atmoOffset.y);
+            #endif`,
+          );
+        shader.fragmentShader = shader.fragmentShader
+          .replace(
+            '#include <common>',
+            '#include <common>\nvarying vec4 vAtmoData;\nuniform vec3 uSunDir, uFogSkyColor, uFogSunColor, uFogMistColor;',
+          )
+          .replace('#include <tonemapping_fragment>', atmoFogFragment + '\n#include <tonemapping_fragment>')
+          .replace('#include <fog_fragment>', '');
+      }
     };
-    material.customProgramCacheKey = () => originalKey + '/bohemian-sun-v1';
+    material.customProgramCacheKey = () => originalKey + '/bohemian-sun-v2';
     material.needsUpdate = true;
   }
 }

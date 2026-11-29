@@ -1,14 +1,19 @@
 // Route distances always increase from the driver's start, even on the return leg.
 export function driveRoute(base, reverse) {
   if (!reverse) return base;
-  const flip = (p) => ({
-    ...p,
-    distance: base.length - p.distance,
-    heading: Math.atan2(-Math.sin(p.heading), -Math.cos(p.heading)),
-    grade: -p.grade,
-    ...(p.crossfall === undefined ? {} : { crossfall: -p.crossfall, drivingLine: -p.drivingLine, seep: -p.seep }),
-    ...(p.lateral === undefined ? {} : { lateral: -p.lateral }),
-  });
+  const flipInto = (p) => {
+    p.distance = base.length - p.distance;
+    p.heading = Math.atan2(-Math.sin(p.heading), -Math.cos(p.heading));
+    p.grade = -p.grade;
+    if (p.crossfall !== undefined) {
+      p.crossfall = -p.crossfall;
+      p.drivingLine = -p.drivingLine;
+      p.seep = -p.seep;
+    }
+    if (p.lateral !== undefined) p.lateral = -p.lateral;
+    return p;
+  };
+  const flip = (p) => flipInto({ ...p });
   return {
     ...base,
     points: base.points.slice().reverse().map(flip),
@@ -22,7 +27,11 @@ export function driveRoute(base, reverse) {
         ...(s.viewpoint === undefined ? {} : { viewpoint: base.length - s.viewpoint }),
       })),
     sample: (d) => flip(base.sample(base.length - d)),
+    sampleInto: (d, out) =>
+      flipInto(base.sampleInto ? base.sampleInto(base.length - d, out) : Object.assign(out, base.sample(base.length - d))),
     project: (x, z, hint) => flip(base.project(x, z, base.length - hint)),
+    projectInto: (x, z, hint, out) =>
+      flipInto(base.projectInto ? base.projectInto(x, z, base.length - hint, out) : Object.assign(out, base.project(x, z, base.length - hint))),
     contactAt: (x, z, hint) => (base.contactAt ?? base.heightAt)(x, z, base.length - hint),
     heightAt: (x, z, hint) => base.heightAt(x, z, base.length - hint),
   };

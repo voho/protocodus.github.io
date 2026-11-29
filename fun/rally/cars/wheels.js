@@ -81,7 +81,7 @@ export function* makeWheelSteps(car, materials, target) {
     [face - 0.022, rim * 0.9],
     [face - 0.042, rim * 0.89],
   ]);
-  revolved(wheel, 'metal', '#737471', [
+  revolved(wheel, 'rotor', '#737471', [
     [face - 0.054, 0],
     [face - 0.054, rim * 0.8],
     [face - 0.046, rim * 0.83],

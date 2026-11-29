@@ -76,7 +76,7 @@ export function makeSuspension(car, wheels, materials, body, group) {
       pivot.position.y += (overlap + 0.002) / group.matrixWorld.elements[5];
     }
   }
-  function update(steer, spin, pitch, roll, heave, travel, groundAt, distance) {
+  function update(steer, spin, pitch, roll, heave, travel, groundAt, distance, rearSpin = spin) {
     const limitedPitch = THREE.MathUtils.clamp(pitch, -0.125, 0.125),
       limitedRoll = THREE.MathUtils.clamp(roll, -0.145, 0.145);
     body.rotation.set(limitedPitch, 0, limitedRoll, 'ZXY');
@@ -105,7 +105,7 @@ export function makeSuspension(car, wheels, materials, body, group) {
       const compression = travelAtWheel - bodyAtWheel;
       const camber = side * (0.012 + THREE.MathUtils.clamp(compression * 0.23, -0.024, 0.035));
       w.pivot.rotation.set(0, w.front ? -steer : 0, camber, 'YXZ');
-      w.disc.rotation.x = -spin;
+      w.disc.rotation.x = -(w.front ? spin : rearSpin);
       start.set(p.x - side * 0.088, p.y - 0.038, p.z);
       mount(end, p.x - side * 0.184, car.wheelRadius + 0.349, p.z + 0.041);
       transform(coilovers, w.contact, start, end);

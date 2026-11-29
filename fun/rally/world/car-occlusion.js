@@ -3,10 +3,11 @@ import { Vector4 } from 'three';
 // Evaluate the occluded sky on the receiving surface. The verge, sloped
 // tarmac and gravel drives can all pass underneath different wheels.
 export function carOcclusion() {
-  const pose = new Vector4(), shell = new Vector4(), axles = new Vector4(), contact = new Vector4();
+  const pose = new Vector4(), shell = new Vector4(), axles = new Vector4(), contact = new Vector4(), glow = new Vector4();
   const uniforms = {
     carPose: { value: pose }, carShell: { value: shell },
     carAxles: { value: axles }, tyreContact: { value: contact },
+    carGlow: { value: glow },
   };
   function apply(material) {
     const compile = material.onBeforeCompile, key = material.customProgramCacheKey();
@@ -22,7 +23,7 @@ export function carOcclusion() {
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>
           varying vec2 vCarLocal;
-          uniform vec4 carShell,carAxles,tyreContact;`)
+          uniform vec4 carShell,carAxles,tyreContact,carGlow;`)
         .replace('#include <lights_fragment_end>', `
           #include <lights_fragment_end>
           if (abs(vCarLocal.x)<carShell.x+.95 && abs(vCarLocal.y)<carShell.y+1.) {
@@ -41,14 +42,40 @@ export function carOcclusion() {
             float beam=(1.-tyre*.63)*(1.-bodyOcclusion*carShell.w);
             reflectedLight.directDiffuse*=beam;
             reflectedLight.directSpecular*=beam;
+          }
+          if (vCarLocal.y > carShell.y * 0.72 && vCarLocal.y < carShell.y + 2.6 && abs(vCarLocal.x) < carShell.x + 1.2) {
+            float behind = vCarLocal.y - carShell.y;
+            float falloff = exp(-max(0., behind) * 1.45) * smoothstep(-0.35, 0.22, behind);
+            float lampX = exp(-pow((abs(vCarLocal.x) - carShell.x * 0.68) / 0.42, 2.));
+            float wideX = exp(-pow(vCarLocal.x / (carShell.x + 0.35), 2.));
+            vec3 spill = vec3(0.20, 0.018, 0.006) * carGlow.x * (0.35 * wideX + 0.65 * lampX);
+            spill += vec3(0.22, 0.21, 0.19) * carGlow.y * wideX;
+            float exhaustGlow = exp(-pow((vCarLocal.x + 0.54) / 0.45, 2.)) * exp(-max(0., behind) * 1.5);
+            spill += vec3(0.95, 0.42, 0.08) * carGlow.w * exhaustGlow;
+            reflectedLight.directDiffuse += spill * falloff;
+            reflectedLight.directSpecular += spill * falloff * 0.55;
+          }
+          if (vCarLocal.y < -carShell.y * 0.78 && vCarLocal.y > -carShell.y - 9.5 && abs(vCarLocal.x) < 3.4) {
+            float ahead = -vCarLocal.y - carShell.y;
+            float reach = exp(-max(0., ahead) * 0.28) * smoothstep(-0.25, 0.45, ahead);
+            float beam = exp(-pow((abs(vCarLocal.x) - (0.58 + max(0., ahead) * 0.14)) / (0.65 + max(0., ahead) * 0.16), 2.));
+            vec3 headSpill = vec3(0.24, 0.20, 0.14) * carGlow.z * reach * beam;
+            reflectedLight.directDiffuse += headSpill;
+            reflectedLight.directSpecular += headSpill * 0.4;
           }`);
     };
-    material.customProgramCacheKey = () => key + '/vehicle-ground-occlusion';
+    material.customProgramCacheKey = () => key + '/vehicle-ground-occlusion-v2';
   }
-  function update(s, car, detail) {
+  function update(s, car, detail, openness = 1) {
     pose.set(s.x, s.z, Math.cos(s.heading), Math.sin(s.heading));
     shell.set(car.width / 2, car.length / 2, Math.max(-0.11, s.bodyHeave) * 1.7, detail ? 0.68 : 0.12);
     axles.set(car.track / 2, car.frontZ, car.frontZ + car.wheelbase / 2, car.frontZ + car.wheelbase);
+    const shadeBoost = 0.55 + 0.45 * (1 - (s.openness ?? openness));
+    const brakeGlow = (0.06 + Math.min(1, s.braking || 0) * 0.94) * shadeBoost;
+    const revGlow = (s.gear < 0 ? 0.85 : 0) * shadeBoost;
+    const headGlow = 0.45 + 0.55 * (1 - (s.openness ?? openness));
+    const popGlow = s.backfire || 0;
+    glow.set(brakeGlow, revGlow, headGlow, popGlow);
     const pitch = Math.tan(s.groundPitch);
     const bank = Math.tan(s.groundRoll) / Math.cos(s.groundPitch);
     const up = Math.cos(s.groundPitch) * Math.cos(s.groundRoll);

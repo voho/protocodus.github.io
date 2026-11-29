@@ -182,11 +182,11 @@ function renderRecords() {
     })
     .join('');
 }
-function finish(time) {
+function finish(time, splits) {
   const old = record(reverse),
     best = !old || time < old.time;
   if (best) {
-    records[keyFor(reverse)] = { time, car: car.id };
+    records[keyFor(reverse)] = { time, car: car.id, splits };
     save('records', records);
   }
   return { best, previous: old?.time };
@@ -316,6 +316,7 @@ function start() {
         car,
         view: retainedView,
         sound,
+        bestSplits: record(reverse)?.splits,
         onFinish: finish,
         onExit: exitRace,
         signal,

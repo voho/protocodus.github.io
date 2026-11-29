@@ -101,11 +101,12 @@ export function rearDetails(car, b, s) {
     if (delta) {
       lens('optic', '#f6a438', 0.045, 0.696, 0.973, 0.963, 0.019, true);
       lens('brake', '#bd241c', 0.04, 0.313, 0.975, 0.676, 0.019, true);
-      lens('optic', '#a33729', 0.04, 0.035, 0.975, 0.298, 0.019, true);
+      lens('reverse', '#c8c4b6', 0.04, 0.035, 0.36, 0.298, 0.019, true);
+      lens('optic', '#a33729', 0.38, 0.035, 0.975, 0.298, 0.019, true);
     } else {
       lens('brake', audi ? '#bc261f' : '#d53a33', 0.02, 0.45, 0.984, 0.973, 0.019, true);
       lens('optic', '#e7ad59', 0.58, 0.07, 0.984, 0.42, 0.019, true);
-      lens('optic', '#c7c4b6', 0.018, 0.07, 0.235, 0.42, 0.019, true);
+      lens('reverse', '#c7c4b6', 0.018, 0.07, 0.235, 0.42, 0.019, true);
       lens('optic', '#8a2824', 0.25, 0.07, 0.555, 0.42, 0.019, true);
     }
     for (const t of delta ? [0.3, 0.685] : [0.435]) {

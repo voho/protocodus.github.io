@@ -33,6 +33,7 @@ export async function startRace({
   car,
   view,
   sound,
+  bestSplits,
   onFinish,
   onExit,
   signal,
@@ -70,6 +71,7 @@ export async function startRace({
   const direction = reverse ? 'Reverse' : 'Forward';
   const splits = [];
   let splitDisplayUntil = 0;
+  let lastAlertNote = null;
   function clear() {
     held.clear();
     touches.clear();
@@ -89,21 +91,30 @@ export async function startRace({
     accumulated = 0;
     hudTimer = 0;
     penaltyMessage = 0;
+    lastAlertNote = null;
     mode = 'countdown';
     measureDisplayCadence();
     last = performance.now();
     $('race-menu').hidden = true;
     $('countdown').textContent = '3';
+    $('countdown').dataset.step = '3';
     $('countdown').hidden = false;
     $('hud-stage').textContent = 'SS 01 / ' + direction;
-    sound.resume().catch(() => {});
+    sound.resume().then(() => sound.countdownBeep?.(false)).catch(() => {});
     canvas.focus();
     renderHud();
   }
   function showMenu(done, summary) {
     $('restore-progress').hidden = true;
     clear();
-    sound.suspend().catch(() => {});
+    if (done) {
+      sound.splitChime?.(true);
+      setTimeout(() => {
+        if (mode === 'finished') sound.suspend().catch(() => {});
+      }, 450);
+    } else {
+      sound.suspend().catch(() => {});
+    }
     $('race-menu').hidden = false;
     $('menu-kicker').textContent = stage.name + ' / ' + direction;
     $('menu-title').textContent = done ? 'Stage complete' : 'Stage paused';
@@ -151,7 +162,9 @@ export async function startRace({
   }
   function finish() {
     mode = 'finished';
-    finishSummary = onFinish(elapsed);
+    const times = [...splits, elapsed];
+    const sectorDurations = route.sectors.map((_, i) => times[i] - (times[i - 1] ?? 0));
+    finishSummary = onFinish(elapsed, sectorDurations);
     track('game_end', stage, reverse, { result: 'win', duration_seconds: Math.round(elapsed) });
     renderHud();
     showMenu(true, finishSummary);
@@ -192,7 +205,9 @@ export async function startRace({
     $('gear').textContent = state.gear < 0 ? 'R' : state.gear;
     const rpm = clamp(state.rpm / state.setup.redline, 0, 1);
     $('rpm-fill').style.transform = 'scaleX(' + rpm + ')';
+    $('boost-fill').style.transform = 'scaleX(' + clamp(state.boost || 0, 0, 1) + ')';
     $('gauge').dataset.shift = rpm > 0.9 ? '1' : '0';
+    $('gauge').dataset.rpmZone = rpm > 0.9 ? '3' : rpm > 0.78 ? '2' : rpm > 0.55 ? '1' : '0';
     $('progress').textContent = km + ' / ' + (route.length / 1000).toFixed(2) + ' km';
     $('progress-fill').style.transform = 'scaleX(' + clamp(state.distance / route.length, 0, 1) + ')';
     $('sector').textContent = (
@@ -208,6 +223,10 @@ export async function startRace({
       symbol = '#bend-' + note.label;
       call = note.label + ' ' + turn;
       distance = meters > 5 ? ' ' + meters + ' m' : ' Now';
+      if (mode === 'running' && note !== lastAlertNote) {
+        lastAlertNote = note;
+        sound.paceNoteCue?.(note.label);
+      }
     } else if (route.length - state.distance < 90) call = 'Finish';
     if (paceCall.textContent !== call) paceCall.textContent = call;
     if (paceDistance.textContent !== distance) paceDistance.textContent = distance;
@@ -230,10 +249,16 @@ export async function startRace({
         mode = 'running';
         track('game_start', stage, reverse);
         $('countdown').textContent = 'Go';
+        $('countdown').dataset.step = 'Go';
+        sound.countdownBeep?.(true);
         accumulated = 0;
       } else {
         const remaining = String(Math.ceil(countdown));
-        if ($('countdown').textContent !== remaining) $('countdown').textContent = remaining;
+        if ($('countdown').textContent !== remaining) {
+          $('countdown').textContent = remaining;
+          $('countdown').dataset.step = remaining;
+          sound.countdownBeep?.(false);
+        }
       }
     } else {
       elapsed += activeDelta;
@@ -252,7 +277,13 @@ export async function startRace({
           const duration = split - (splits.at(-1) ?? 0);
           splits.push(split);
           splitDisplayUntil = split + 4;
-          $('hud-split').textContent = `Split ${splits.length} · ${stageTime(duration)}`;
+          const prevSplit = bestSplits?.[splits.length - 1];
+          const delta = prevSplit != null ? duration - prevSplit : null;
+          const deltaStr = delta == null ? '' : ` (${delta <= 0 ? '-' : '+'}${Math.abs(delta).toFixed(2)} s)`;
+          $('hud-split').textContent = `Split ${splits.length} · ${stageTime(duration)}${deltaStr}`;
+          if (delta == null) delete $('hud-split').dataset.delta;
+          else $('hud-split').dataset.delta = delta <= 0 ? 'ahead' : 'behind';
+          sound.splitChime?.(false);
         }
         if (timing.finished) {
           finish();
@@ -260,7 +291,7 @@ export async function startRace({
         }
       }
     }
-    if (mode !== 'finished') sound.update(state, input, stage);
+    if (mode !== 'finished') sound.update(state, input, stage, route);
     if (mode === 'countdown') {
       view.drawGrid(state);
       return;

@@ -8,7 +8,7 @@
     "test:browser": "node tests/analytics-browser-check.mjs && node tests/site-browser-check.mjs && npm run test:oregana && npm run test:keyra && node fun/bridger/tests/browser-check.mjs && node fun/fortress/tests/browser-check.mjs && npm run test:rally:browser",
     "test:oregana": "node tests/oregana/browser.mjs",
     "test:keyra": "node tests/keyra/browser.mjs",
-    "test:rally": "node fun/rally/tests/simulation-check.mjs && node fun/rally/tests/loading-check.mjs",
+    "test:rally": "node fun/rally/tests/simulation-check.mjs && node fun/rally/tests/loading-check.mjs && node fun/rally/tests/audio-check.mjs",
     "test:rally:browser": "node fun/rally/tests/browser-check.mjs"
   },
   "devDependencies": {

@@ -345,21 +345,50 @@ export function* placeBrookSteps(c) {
   const material = new THREE.MeshPhysicalMaterial({
     vertexColors: true,
     normalMap: normal,
-    normalScale: new THREE.Vector2(0.52, 0.52),
-    roughness: 0.32,
-    metalness: 0.03,
-    clearcoat: 0.18,
-    clearcoatRoughness: 0.28,
+    normalScale: new THREE.Vector2(0.54, 0.54),
+    roughness: 0.24,
+    metalness: 0.04,
+    clearcoat: 0.45,
+    clearcoatRoughness: 0.16,
     transparent: true,
-    opacity: 0.73,
+    opacity: 0.75,
     depthWrite: false,
   });
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uWaterTime = c.windTime;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying float vWaterAlpha;')
+      .replace('#include <color_vertex>', '#include <color_vertex>\nvWaterAlpha = color.a;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uWaterTime;\nvarying float vWaterAlpha;')
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        float _bankFoam = smoothstep(0.62, 0.12, vWaterAlpha) * smoothstep(0.02, 0.14, vWaterAlpha);
+        float _rippleBand = 0.5 + 0.5 * sin(vNormalMapUv.y * 26.0 + vNormalMapUv.x * 9.0 - uWaterTime * 3.2);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.56, 0.63, 0.59), _bankFoam * (0.24 + 0.22 * _rippleBand));`,
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `vec2 _wUv1 = vNormalMapUv + vec2(0.0, uWaterTime * 0.032);
+        vec2 _wUv2 = vNormalMapUv * vec2(1.35, 1.15) + vec2(uWaterTime * 0.011, uWaterTime * 0.046);
+        vec3 _m1 = texture2D(normalMap, _wUv1).xyz * 2.0 - 1.0;
+        vec3 _m2 = texture2D(normalMap, _wUv2).xyz * 2.0 - 1.0;
+        vec3 _mN = normalize(vec3((_m1.xy + _m2.xy * 0.85) * normalScale, _m1.z + _m2.z));
+        normal = normalize(tbn * _mN);`,
+      )
+      .replace(
+        '#include <lights_physical_fragment>',
+        `#include <lights_physical_fragment>
+        float _wGrazing = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);
+        material.clearcoat = mix(0.28, 0.96, _wGrazing);
+        material.roughness = mix(0.14, 0.34, _bankFoam);`,
+      );
+  };
+  material.customProgramCacheKey = () => 'bohemian-brook-water-v1';
   const stream = new THREE.Mesh(geometry, material);
   stream.receiveShadow = true;
   stream.renderOrder = 1.5;
-  stream.onBeforeRender = () => {
-    normal.offset.y = (performance.now() * 0.000027) % 1;
-  };
   c.root.add(stream);
   const bed = new THREE.BufferGeometry();
   bed.setAttribute('position', new THREE.Float32BufferAttribute(bankPos, 3));

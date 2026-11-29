@@ -51,12 +51,16 @@ export function rockMaterial(c) {
       vec2 sideX = vec2(-vStone.z*.19, level*.212);
       vec2 sideZ = vec2(vStone.x*.19+.28, level*.212);
       vec2 roof = vStone.xz*vec2(.205,-.205);
-      vec3 grit = texture2D(map,sideX).rgb*weight.x + texture2D(map,sideZ).rgb*weight.z
-                + texture2D(map,roof).rgb*weight.y;
+      vec3 grit = vec3(0.);
+      if (weight.x > .01) grit += texture2D(map,sideX).rgb*weight.x;
+      if (weight.z > .01) grit += texture2D(map,sideZ).rgb*weight.z;
+      if (weight.y > .01) grit += texture2D(map,roof).rgb*weight.y;
       vec2 stratX = vec2(-vStone.z + .17*vStone.x, level) / 16.;
       vec2 stratZ = vec2(vStone.x + .21*vStone.z, level) / 16.;
-      vec3 layer = (texture2D(bedding,stratX).rgb*weight.x + texture2D(bedding,stratZ).rgb*weight.z)
-                   / max(.001,weight.x+weight.z);
+      vec3 layer = vec3(0.);
+      if (weight.x > .01) layer += texture2D(bedding,stratX).rgb*weight.x;
+      if (weight.z > .01) layer += texture2D(bedding,stratZ).rgb*weight.z;
+      layer /= max(.001,weight.x+weight.z);
       float wall = 1.-smoothstep(.52,.90,abs(surface.y));
       vec2 country = vec2(vStone.x*.029+vStone.z*.037+vStone.y*.002,vStone.y*.008+vStone.z*.0025);
       vec3 stain = texture2D(stoneDeposit,country).rgb;
@@ -89,12 +93,19 @@ export function rockMaterial(c) {
       .replace(
         '#include <normal_fragment_maps>',
         `
-      vec3 nx = texture2D(normalMap,sideX).xyz*2.-1.;
-      vec3 nz = texture2D(normalMap,sideZ).xyz*2.-1.;
-      vec3 ny = texture2D(normalMap,roof).xyz*2.-1.;
-      vec3 detail = getTangentFrame(-vViewPosition,nonPerturbedNormal,sideX)*vec3(nx.xy*.82,nx.z)*weight.x
-                  + getTangentFrame(-vViewPosition,nonPerturbedNormal,sideZ)*vec3(nz.xy*.82,nz.z)*weight.z
-                  + getTangentFrame(-vViewPosition,nonPerturbedNormal,roof)*vec3(ny.xy*.75,ny.z)*weight.y;
+      vec3 detail = vec3(0.);
+      if (weight.x > .01) {
+        vec3 nx = texture2D(normalMap,sideX).xyz*2.-1.;
+        detail += getTangentFrame(-vViewPosition,nonPerturbedNormal,sideX)*vec3(nx.xy*.82,nx.z)*weight.x;
+      }
+      if (weight.z > .01) {
+        vec3 nz = texture2D(normalMap,sideZ).xyz*2.-1.;
+        detail += getTangentFrame(-vViewPosition,nonPerturbedNormal,sideZ)*vec3(nz.xy*.82,nz.z)*weight.z;
+      }
+      if (weight.y > .01) {
+        vec3 ny = texture2D(normalMap,roof).xyz*2.-1.;
+        detail += getTangentFrame(-vViewPosition,nonPerturbedNormal,roof)*vec3(ny.xy*.75,ny.z)*weight.y;
+      }
       normal = normalize(detail);
       float relief=(layer.r-.52)*.23*wall - .044*socket + .013*lip;
       vec3 dx=dFdx(-vViewPosition), dy=dFdy(-vViewPosition);

@@ -94,7 +94,7 @@ export function frontDetails(car, b, s) {
     ])
       b.panel(mat, col, 28, 2, (u, t) => point(u, t, radius, depth), forward);
     b.panel(
-      'optic',
+      amber ? 'optic' : 'headlamp',
       amber ? '#ebcc87' : '#e1e5df',
       32,
       7,
@@ -121,7 +121,7 @@ export function frontDetails(car, b, s) {
         amber = edge - 0.071,
         housing = x(start, edge);
       rect('trim', '#272d2e', ...housing, low, high, 0.01, false, 0.012);
-      rect('optic', '#c8cfc9', ...x(start + 0.013, amber - 0.006), low + 0.012, high - 0.012, 0.017, true);
+      rect('headlamp', '#c8cfc9', ...x(start + 0.013, amber - 0.006), low + 0.012, high - 0.012, 0.017, true);
       rect('optic', '#e9a544', ...x(amber, edge - 0.01), low + 0.018, high - 0.015, 0.018, true);
       line(
         'metal',
@@ -135,7 +135,7 @@ export function frontDetails(car, b, s) {
       const px = side * (start + 0.083),
         py = (low + high) * 0.5;
       b.panel(
-        'optic',
+        'headlamp',
         '#cfd7d3',
         19,
         4,

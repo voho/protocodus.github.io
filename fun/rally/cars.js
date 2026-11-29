@@ -100,16 +100,34 @@ function* buildCarSteps(car, { studio = false, stageReflections } = {}) {
   group.add(body);
   const atlas = yield* makeLiverySteps(car);
   const env = studio ? reflectionSky() : null;
-  const { materials, probes } = carFinishes(car, atlas, env, stageReflections);
+  const { materials, probes, dirt } = carFinishes(car, atlas, env, stageReflections);
   const ready = probes?.ready ?? Promise.resolve();
   // Observe early fetch failures while the caller is still awaiting the mesh.
   // The original promise still rejects for callers awaiting model.ready.
   ready.catch(() => {});
   let suspension, complete = false;
-  function update({ steer = 0, wheelSpin = 0, roll = 0, pitch = 0, brake = 0, heave = 0, wheelTravel, groundAt, distance } = {}) {
+  function update({
+    steer = 0,
+    wheelSpin = 0,
+    rearWheelSpin = wheelSpin,
+    roll = 0,
+    pitch = 0,
+    brake = 0,
+    reverse = false,
+    brakeHeat = 0,
+    dirt: grime = 0,
+    heave = 0,
+    wheelTravel,
+    groundAt,
+    distance,
+  } = {}) {
     probes?.update(group.position);
-    suspension.update(steer, wheelSpin, pitch, roll, heave, wheelTravel, groundAt, distance);
-    materials.brake.emissiveIntensity = 0.11 + THREE.MathUtils.clamp(Number(brake) || 0, 0, 1) * 2.6;
+    suspension.update(steer, wheelSpin, pitch, roll, heave, wheelTravel, groundAt, distance, rearWheelSpin);
+    const brakeLevel = THREE.MathUtils.clamp(Number(brake) || 0, 0, 1);
+    materials.brake.emissiveIntensity = 0.14 + brakeLevel * 4.2;
+    materials.reverse.emissiveIntensity = reverse ? 2.4 : 0;
+    materials.rotor.emissiveIntensity = Math.pow(THREE.MathUtils.clamp(brakeHeat, 0, 1), 1.6) * 3.2;
+    dirt.value = THREE.MathUtils.clamp(grime, 0, 1);
   }
   function dispose() {
     suspension?.dispose();
@@ -138,6 +156,9 @@ function* buildCarSteps(car, { studio = false, stageReflections } = {}) {
       update,
       dispose,
       ready,
+      get roadsideOpenness() {
+        return probes?.mix.value.w ?? 1;
+      },
       get textures() {
         return [atlas, env, probes?.sampler.value].filter(Boolean);
       },

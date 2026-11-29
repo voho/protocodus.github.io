@@ -99,65 +99,69 @@ export function* buildGroundSteps(ctx) {
       .replace(
         '#include <map_fragment>',
         `
-      vec3 field=texture2D(groundMixMap,vMapUv*.021).rgb;
-      vec3 fine=texture2D(groundMixMap,vMapUv*.31+field.rg*.032).rgb;
-      vec3 grassTexel=texture2D(map,vMapUv*1.43+field.rb*.065).rgb;
-      vec3 leaves=texture2D(woodsMap,vMapUv*1.80+fine.gb*.10).rgb;
-      vec3 soil=texture2D(sedimentMap,vec2(vMapUv.y,-vMapUv.x)*1.26).rgb;
-      float wooded=clamp(vLandData.z*(.80+.36*field.g+.20*(fine.b-.50)),0.,.98);
-      float bare=smoothstep(.43,.90,.51*field.b+.29*fine.g+vSlope*.62);
-      float swath=.5+.5*cos(vMapUv.x*.83+vMapUv.y*.19+field.b*.47);
+      vec3 field=vec3(0.), fine=vec3(0.);
+      float wooded=0., bare=0., duff=0., outcrop=0., drip=0., rockSkirt=0., swept=0.;
+      if (vLandData.w >= 0.995) {
+        diffuseColor.rgb *= texture2D(orthoMap, vLandData.xy).rgb;
+      } else {
+        field=texture2D(groundMixMap,vMapUv*.021).rgb;
+        fine=texture2D(groundMixMap,vMapUv*.31+field.rg*.032).rgb;
+        vec3 grassTexel=texture2D(map,vMapUv*1.43+field.rb*.065).rgb;
+        vec3 leaves=texture2D(woodsMap,vMapUv*1.80+fine.gb*.10).rgb;
+        vec3 soil=texture2D(sedimentMap,vec2(vMapUv.y,-vMapUv.x)*1.26).rgb;
+        wooded=clamp(vLandData.z*(.80+.36*field.g+.20*(fine.b-.50)),0.,.98);
+        bare=smoothstep(.43,.90,.51*field.b+.29*fine.g+vSlope*.62);
+        float swath=.5+.5*cos(vMapUv.x*.83+vMapUv.y*.19+field.b*.47);
 
-      vec3 rested=texture2D(lowMeadowMap,vMapUv*.92+field.gb*.11).rgb;
-      vec3 straw=texture2D(dryPastureMap,vec2(-vMapUv.y,vMapUv.x)*1.35+fine.rb*.08).rgb;
-      float moisture=smoothstep(.30,.68,field.g*.64+fine.r*.24+field.b*.17);
-      float hay=smoothstep(.47,.77,field.b*.60+(.98-field.g)*.29+swath*.13+fine.g*.12);
-      // Remove each scan's average pigment. Its granular detail sits on the
-      // same measured field tint as the blade roots growing out of this mesh.
-      vec3 detail=mix(grassTexel/vec3(.201,.204,.067),rested/vec3(.149,.191,.086),moisture*.77);
-      detail=mix(detail,straw/vec3(.253,.246,.109),hay*.58);
-      vec3 grain=mix(vec3(dot(detail,vec3(.26,.62,.12))),detail,.27);
-      vec3 grass=vMeadow.rgb*clamp(mix(vec3(1.),grain,.76),vec3(.42),vec3(1.95));
-      float duff=smoothstep(.31,.85,field.g*.68+fine.r*.31);
-      vec3 litter=mix(leaves*mix(vec3(.76,.65,.55),vec3(.59,.68,.56),field.r),
-                      soil*vec3(.71,.67,.54),duff*.64);
-      float damp=smoothstep(.41,.78,vMeadow.w+(.5-field.b)*.20);
-      litter*=mix(vec3(1.08,1.02,.95),vec3(.67,.78,.72),damp);
-      vec3 covered=mix(mix(grass,soil*.94,bare*mix(.055,.63,wooded)),litter,wooded);
-      float outcrop=smoothstep(.13,.34,vSlope)*smoothstep(.4,2.6,vMargin);
-      vec3 exposed=mix(soil*vec3(1.07,.85,.67),vec3(.31,.26,.19)*(.52+fine.g*.84),.3+.26*field.r);
-      covered=mix(covered,exposed,outcrop*(.61+.29*field.b));
-      float drip = 0.;
-      if (vPlinth < 1.62) {
-        // Gravel and sandy earth beneath the eaves feather into the sward.
-        drip = 1.-smoothstep(.12,.67+fine.g*.63+field.r*.20,vPlinth);
-        vec3 pebbles = texture2D(gravelMap,vMapUv*2.17+field.rb*.12).rgb;
-        vec3 bed = mix(soil*vec3(.76,.69,.61),pebbles*.77,.22+.55*fine.b);
-        covered=mix(covered,bed*(.70+.30*smoothstep(0.,.52,vPlinth)),drip*(.84+.15*fine.g));
-      }
-      float rockSkirt = (1.-smoothstep(.1,4.7+2.3*field.r, vRockFoot)) * smoothstep(.4,2.5,vMargin);
-      if (rockSkirt>0.) {
-        vec3 floorMoss=texture2D(rockFloor,vMapUv*1.49+field.rg*.13).rgb;
-        float cushion=smoothstep(.21,.72,fine.g*.57+field.g*.29+floorMoss.g*.44);
-        vec3 apron=mix(mix(soil*.72,litter,.49),floorMoss*vec3(.68,.76,.52),cushion);
-        covered=mix(covered,apron,rockSkirt*(.66+.27*fine.b));
-      }
-      float swept=0.;
-      if(vMargin<2.4) {
-        swept=1.-smoothstep(.22,.86,vMargin/(.61+.93*fine.r)+field.g*.37);
-        vec3 chips=texture2D(gravelMap,vMapUv*2.14+field.rg*.12).rgb;
-        vec3 verge=mix(soil*.89,chips*.85,.16+.66*fine.g);
-        covered=mix(covered,verge,swept);
-      }
-      vec3 distant=texture2D(orthoMap, vLandData.xy).rgb;
-      diffuseColor.rgb*=mix(covered,distant,vLandData.w);`,
+        vec3 rested=texture2D(lowMeadowMap,vMapUv*.92+field.gb*.11).rgb;
+        vec3 straw=texture2D(dryPastureMap,vec2(-vMapUv.y,vMapUv.x)*1.35+fine.rb*.08).rgb;
+        float moisture=smoothstep(.30,.68,field.g*.64+fine.r*.24+field.b*.17);
+        float hay=smoothstep(.47,.77,field.b*.60+(.98-field.g)*.29+swath*.13+fine.g*.12);
+        // Remove each scan's average pigment. Its granular detail sits on the
+        // same measured field tint as the blade roots growing out of this mesh.
+        vec3 detail=mix(grassTexel/vec3(.201,.204,.067),rested/vec3(.149,.191,.086),moisture*.77);
+        detail=mix(detail,straw/vec3(.253,.246,.109),hay*.58);
+        vec3 grain=mix(vec3(dot(detail,vec3(.26,.62,.12))),detail,.27);
+        vec3 grass=vMeadow.rgb*clamp(mix(vec3(1.),grain,.76),vec3(.42),vec3(1.95));
+        duff=smoothstep(.31,.85,field.g*.68+fine.r*.31);
+        vec3 litter=mix(leaves*mix(vec3(.76,.65,.55),vec3(.59,.68,.56),field.r),
+                        soil*vec3(.71,.67,.54),duff*.64);
+        float damp=smoothstep(.41,.78,vMeadow.w+(.5-field.b)*.20);
+        litter*=mix(vec3(1.08,1.02,.95),vec3(.67,.78,.72),damp);
+        vec3 covered=mix(mix(grass,soil*.94,bare*mix(.055,.63,wooded)),litter,wooded);
+        outcrop=smoothstep(.13,.34,vSlope)*smoothstep(.4,2.6,vMargin);
+        vec3 exposed=mix(soil*vec3(1.07,.85,.67),vec3(.31,.26,.19)*(.52+fine.g*.84),.3+.26*field.r);
+        covered=mix(covered,exposed,outcrop*(.61+.29*field.b));
+        if (vPlinth < 1.62) {
+          // Gravel and sandy earth beneath the eaves feather into the sward.
+          drip = 1.-smoothstep(.12,.67+fine.g*.63+field.r*.20,vPlinth);
+          vec3 pebbles = texture2D(gravelMap,vMapUv*2.17+field.rb*.12).rgb;
+          vec3 bed = mix(soil*vec3(.76,.69,.61),pebbles*.77,.22+.55*fine.b);
+          covered=mix(covered,bed*(.70+.30*smoothstep(0.,.52,vPlinth)),drip*(.84+.15*fine.g));
+        }
+        rockSkirt = (1.-smoothstep(.1,4.7+2.3*field.r, vRockFoot)) * smoothstep(.4,2.5,vMargin);
+        if (rockSkirt>0.) {
+          vec3 floorMoss=texture2D(rockFloor,vMapUv*1.49+field.rg*.13).rgb;
+          float cushion=smoothstep(.21,.72,fine.g*.57+field.g*.29+floorMoss.g*.44);
+          vec3 apron=mix(mix(soil*.72,litter,.49),floorMoss*vec3(.68,.76,.52),cushion);
+          covered=mix(covered,apron,rockSkirt*(.66+.27*fine.b));
+        }
+        if(vMargin<2.4) {
+          swept=1.-smoothstep(.22,.86,vMargin/(.61+.93*fine.r)+field.g*.37);
+          vec3 chips=texture2D(gravelMap,vMapUv*2.14+field.rg*.12).rgb;
+          vec3 verge=mix(soil*.89,chips*.85,.16+.66*fine.g);
+          covered=mix(covered,verge,swept);
+        }
+        vec3 distant=vLandData.w > 0.001 ? texture2D(orthoMap, vLandData.xy).rgb : covered;
+        diffuseColor.rgb*=mix(covered,distant,vLandData.w);
+      }`,
       )
       .replace(
         '#include <normal_fragment_maps>',
         `
         float groundOcclusion=1.;
         float proximity=1.-smoothstep(surfaceRange*.44,surfaceRange,vViewPosition.z);
-        if(proximity>0.){
+        if(proximity>0. && vLandData.w < 0.995){
           float soilCover=max(max(wooded*(.69+.28*duff),outcrop),max(max(bare*.47,swept),max(drip,rockSkirt*.76)));
           vec2 swardSlope=vec2(0.),soilSlope=vec2(0.);
           if(soilCover<.995){
@@ -423,11 +427,14 @@ export function* buildRoadSteps(ctx) {
         pavement*=1.-joint*.43;
         // Local fracture fans are masked into the course, so a scan's long
         // crack cannot repeat uninterrupted as a road marking.
-        vec2 damagedUv=vec2(m.x*.31+macro.r*.67+job.r,m.y*.29+macro.b*.38);
-        vec3 fractures=texture2D(wornMap,damagedUv).rgb;
-        float fissure=(1.-smoothstep(.015,.065,dot(fractures,vec3(.27,.62,.11))));
         float age=smoothstep(.41,.72,macro.g*.6+fine.r*.27+job.r*.18);
-        pavement*=1.-fissure*age*(1.-repair)*.71;
+        float fissure=0.;
+        if(repair < .99 && age > .001){
+          vec2 damagedUv=vec2(m.x*.31+macro.r*.67+job.r,m.y*.29+macro.b*.38);
+          vec3 fractures=texture2D(wornMap,damagedUv).rgb;
+          fissure=(1.-smoothstep(.015,.065,dot(fractures,vec3(.27,.62,.11))));
+          pavement*=1.-fissure*age*(1.-repair)*.71;
+        }
         float woodland=smoothstep(.14,.26,vRoadData.y)*(1.-smoothstep(.75,.89,vRoadData.y));
         // Regular traffic polishes two pairs of paths. Rally tyres also cut
         // across them near an apex, leaving a narrower, darker sweep.
@@ -440,9 +447,11 @@ export function* buildRoadSteps(ctx) {
         float into=vRoadData.x-abs(m.x);
         float margin=(.025+.35*macro.b*macro.r+.16*fine.g);
         float stone=(1.-smoothstep(margin-.10,margin+.08,into))*smoothstep(.18,.73,fine.b+macro.r*.15);
-        vec3 grit=texture2D(sandMap,baseUv*2.7).rgb;
-        vec3 fall=texture2D(litterMap,baseUv*2.3+macro.rg*.11).rgb;
-        pavement=mix(pavement,mix(grit*.84,fall*.72,woodland*.51),stone*.83);
+        if(stone > .001){
+          vec3 grit=texture2D(sandMap,baseUv*2.7).rgb;
+          vec3 fall=texture2D(litterMap,baseUv*2.3+macro.rg*.11).rgb;
+          pavement=mix(pavement,mix(grit*.84,fall*.72,woodland*.51),stone*.83);
+        }
         // Mineral aggregate breaks through the thin paint film. The same
         // sun, cast shadows, repairs and fissures now apply across the stripe.
         float centreSection=step(.21,vRoadData.y)*(1.-step(.72,vRoadData.y));
@@ -474,12 +483,20 @@ export function* buildRoadSteps(ctx) {
         float polished=track*(.38+.62*macro.r)*(1.-stone);
         float roughRoad=clamp(.60+.37*roadRelief.b*roadRelief.b-.14*polished-.085*repair
           +.08*stone+.06*joint+.04*fissure*age,.62,.99);
-        roughRoad=mix(roughRoad,.53,damp*.72);
-        roughRoad=mix(roughRoad,.19+.15*fine.b,film*.88);`,
+        roughRoad=mix(roughRoad,.48,damp*.74);
+        roughRoad=mix(roughRoad,.11+.10*fine.b,film*.92);`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
         'float roughnessFactor=roughRoad;',
+      )
+      .replace(
+        '#include <lights_physical_fragment>',
+        `#include <lights_physical_fragment>
+        float _sparkle = smoothstep(0.76, 0.96, roadRelief.b) * (1.0 - film) * (1.0 - damp * 0.7);
+        float _f0 = mix(0.036 + 0.028 * _sparkle, 0.068, max(film, damp * 0.35));
+        material.specularColor = vec3(_f0);
+        material.specularColorBlended = vec3(_f0);`,
       )
       .replace(
         '#include <normal_fragment_maps>',

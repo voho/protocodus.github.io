@@ -1,20 +1,35 @@
 import * as THREE from 'three';
 
-// Recycle a single batch of soft particles at the rear contact patches. Grass
-// and loose shoulders kick up earth. Sustained slip on tarmac gives pale smoke.
+// Recycle a single batch of sunlit volumetric particles at all four contact patches.
+// Loose shoulders kick up tan dust, wet tarmac throws rooster-tail mist, and dry
+// slip/lockup emits pale tyre smoke.
 export function makeTyreSpray(scene, car) {
-  const count = 96;
-  const particles = Array.from({ length: count }, () => ({ age: 0, life: 0 }));
+  const count = 220;
+  const particles = Array.from({ length: count }, () => ({
+    age: 0,
+    life: 0,
+    size: 0.2,
+    grow: 0.9,
+    vx: 0,
+    vy: 0,
+    vz: 0,
+    drag: 1,
+    strength: 0.2,
+    seed: 0,
+    rotSpeed: 0,
+  }));
   const points = new Float32Array(count * 3);
   const shades = new Float32Array(count * 3);
   const radii = new Float32Array(count);
   const opacity = new Float32Array(count);
+  const spins = new Float32Array(count);
   const geometry = new THREE.BufferGeometry();
   for (const [name, array, size] of [
     ['position', points, 3],
     ['color', shades, 3],
     ['diameter', radii, 1],
     ['density', opacity, 1],
+    ['spin', spins, 1],
   ]) {
     geometry.setAttribute(name, new THREE.BufferAttribute(array, size).setUsage(THREE.DynamicDrawUsage));
   }
@@ -24,26 +39,35 @@ export function makeTyreSpray(scene, car) {
     vertexColors: true,
     uniforms: { focalPixels: { value: 650 } },
     vertexShader: `
-      attribute float diameter, density;
+      attribute float diameter, density, spin;
       uniform float focalPixels;
       varying vec3 tint;
-      varying float alpha;
+      varying float alpha, vSpin;
       void main() {
-        vec4 mv = modelViewMatrix * vec4(position,1.);
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * mv;
-        gl_PointSize = clamp(diameter * focalPixels / max(0.1,-mv.z),1.,220.);
+        gl_PointSize = clamp(diameter * focalPixels / max(0.1, -mv.z), 1.0, 240.0);
         tint = color;
         alpha = density;
+        vSpin = spin;
       }`,
     fragmentShader: `
       varying vec3 tint;
-      varying float alpha;
+      varying float alpha, vSpin;
       void main() {
-        vec2 p=gl_PointCoord*2.-1.;
-        float r=dot(p,p);
-        if(r>=1. || alpha<.001) discard;
-        float wisps=.88+.12*sin(p.x*9.+sin(p.y*6.))*cos(p.y*8.);
-        gl_FragColor=vec4(tint,(1.-smoothstep(.02,1.,r))*alpha*wisps);
+        vec2 p = gl_PointCoord * 2.0 - 1.0;
+        float r = dot(p, p);
+        if (r >= 1.0 || alpha < 0.001) discard;
+        float c = cos(vSpin), s = sin(vSpin);
+        vec2 rp = vec2(p.x * c - p.y * s, p.x * s + p.y * c);
+        float wisp1 = sin(rp.x * 5.2 + sin(rp.y * 4.1)) * cos(rp.y * 4.8);
+        float wisp2 = sin(rp.x * 10.5 - rp.y * 8.3);
+        float wisps = 0.84 + 0.11 * wisp1 + 0.05 * wisp2;
+        float edge = (1.0 - smoothstep(0.04, 1.0, r)) * wisps;
+        // Sun-directional volumetric top/bottom shading (gl_PointCoord.y = 0 at top)
+        float sunHemisphere = clamp(0.5 - p.y * 0.55 - p.x * 0.25, 0.0, 1.0);
+        vec3 lit = tint * mix(vec3(0.84, 0.86, 0.90), vec3(1.18, 1.13, 1.04), sunHemisphere);
+        gl_FragColor = vec4(lit, edge * alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -52,40 +76,108 @@ export function makeTyreSpray(scene, car) {
   mesh.frustumCulled = false;
   mesh.renderOrder = 3;
   scene.add(mesh);
-  const dust = new THREE.Color(0xa58d6e),
-    smoke = new THREE.Color(0xb1b4ad);
-  let head = 0,
-    budget = 0;
-  function update(state, dt, height, fov) {
-    const speed = Math.abs(state.speed);
-    const onDirt = state.offRoad > 0.12;
-    const rate = onDirt
-      ? Math.min(38, state.offRoad * 10 + speed * 0.85)
-      : Math.max(0, state.slip - 0.57) * 28 * (1 - state.wetness * 0.9);
-    budget += speed > 4 ? rate * dt : 0;
-    const sn = Math.sin(state.heading),
-      cs = Math.cos(state.heading);
-    while (budget >= 1) {
-      budget -= 1;
-      const i = head,
-        p = particles[i],
-        side = i % 2 ? 1 : -1;
-      head = (head + 1) % count;
-      const back = car.frontZ + car.wheelbase,
-        lateral = side * car.track * 0.5;
-      points[i * 3] = state.x - sn * back + cs * lateral;
-      points[i * 3 + 1] = state.contactHeight[side < 0 ? 2 : 3] + 0.12;
-      points[i * 3 + 2] = state.z + cs * back + sn * lateral;
-      p.age = 0;
-      p.life = 0.55 + Math.random() * 0.55;
-      p.size = 0.17 + Math.random() * 0.13;
-      p.vx = sn * state.speed * 0.16 + side * cs * 0.62;
-      p.vz = -cs * state.speed * 0.16 + side * sn * 0.62;
-      p.vy = 0.32 + Math.random() * 0.45;
-      p.strength = onDirt ? 0.32 : 0.17;
-      p.seed = Math.random() * 6;
-      (onDirt ? dust : smoke).toArray(shades, i * 3);
+
+  const dustColor = new THREE.Color(0xb89e76);
+  const darkEarthColor = new THREE.Color(0x97805c);
+  const mistColor = new THREE.Color(0xd2dee6);
+  const smokeColor = new THREE.Color(0xcccfca);
+  const wheelLocalZ = [car.frontZ, car.frontZ, car.frontZ + car.wheelbase, car.frontZ + car.wheelbase];
+  const wheelSide = [-1, 1, -1, 1];
+  const budgets = new Float32Array(4);
+  let head = 0;
+
+  function emitWheel(i, kind, wx, wy, wz, sn, cs, speed, intensity) {
+    const idx = head;
+    head = (head + 1) % count;
+    const p = particles[idx];
+    const side = wheelSide[i];
+    const jitter = (Math.random() - 0.5) * 0.14;
+    points[idx * 3] = wx + cs * jitter;
+    points[idx * 3 + 1] = wy + 0.09;
+    points[idx * 3 + 2] = wz + sn * jitter;
+    p.age = 0;
+    p.seed = Math.random() * 6.283;
+    p.rotSpeed = (Math.random() - 0.5) * 2.2;
+    spins[idx] = Math.random() * 6.283;
+
+    if (kind === 1) {
+      // Loose earth & dry shoulder dust
+      p.life = 0.68 + Math.random() * 0.65;
+      p.size = 0.22 + Math.random() * 0.16;
+      p.grow = 1.12;
+      p.vx = sn * speed * 0.14 + side * cs * (0.45 + Math.random() * 0.45);
+      p.vz = -cs * speed * 0.14 + side * sn * (0.45 + Math.random() * 0.45);
+      p.vy = 0.36 + Math.random() * 0.52 + intensity * 0.25;
+      p.drag = 1.1;
+      p.strength = 0.24 + Math.min(0.14, intensity * 0.14);
+      (Math.random() > 0.38 ? dustColor : darkEarthColor).toArray(shades, idx * 3);
+    } else if (kind === 2) {
+      // Wet rooster-tail mist
+      p.life = 0.34 + Math.random() * 0.30;
+      p.size = 0.16 + Math.random() * 0.12;
+      p.grow = 1.45;
+      p.vx = -sn * speed * 0.24 + side * cs * 0.55;
+      p.vz = cs * speed * 0.24 + side * sn * 0.55;
+      p.vy = 0.55 + Math.random() * 0.65;
+      p.drag = 1.6;
+      p.strength = 0.16 + Math.min(0.10, intensity * 0.10);
+      mistColor.toArray(shades, idx * 3);
+    } else {
+      // Dry tarmac tyre smoke
+      p.life = 0.60 + Math.random() * 0.55;
+      p.size = 0.18 + Math.random() * 0.14;
+      p.grow = 1.05;
+      p.vx = sn * speed * 0.10 + side * cs * 0.38;
+      p.vz = -cs * speed * 0.10 + side * sn * 0.38;
+      p.vy = 0.26 + Math.random() * 0.36;
+      p.drag = 1.3;
+      p.strength = 0.15 + Math.min(0.12, intensity * 0.12);
+      smokeColor.toArray(shades, idx * 3);
     }
+  }
+
+  function update(state, dt, height, fov) {
+    const speed = Math.abs(state.speed || 0);
+    const sn = Math.sin(state.heading);
+    const cs = Math.cos(state.heading);
+    const halfTrack = car.track * 0.5;
+    const landing = state.landingImpact || 0;
+
+    for (let i = 0; i < 4; i++) {
+      const wOff = state.wheelOff ? state.wheelOff[i] : i < 2 ? state.frontOff || 0 : state.rearOff || 0;
+      const wWet = state.wheelWet ? state.wheelWet[i] : state.wetness || 0;
+      const wSlip = state.wheelSlip ? state.wheelSlip[i] : state.slip || 0;
+      const wLock = state.wheelLock ? state.wheelLock[i] : 0;
+
+      let kind = 0;
+      let rate = 0;
+      let intensity = 0;
+      if (wOff > 0.12 || landing > 0.35) {
+        kind = 1;
+        intensity = Math.max(wOff, landing * 0.8);
+        rate = speed > 3.5 ? Math.min(34, intensity * 14 + speed * 0.72) : landing > 0.4 ? 18 : 0;
+      } else if (wWet > 0.14 && speed > 8) {
+        kind = 2;
+        intensity = wWet;
+        rate = Math.min(28, wWet * 16 + speed * 0.45);
+      } else if ((wSlip > 0.32 || wLock > 0.45) && speed > 4.5) {
+        kind = 3;
+        intensity = Math.max(wSlip - 0.25, wLock * 0.8);
+        rate = Math.min(26, intensity * 30 * (i >= 2 ? 1.15 : 0.7));
+      }
+
+      budgets[i] += rate * dt;
+      if (budgets[i] >= 1) {
+        const wx = state.x - sn * wheelLocalZ[i] + cs * (wheelSide[i] * halfTrack);
+        const wz = state.z + cs * wheelLocalZ[i] + sn * (wheelSide[i] * halfTrack);
+        const wy = state.contactHeight?.[i] ?? state.y;
+        while (budgets[i] >= 1) {
+          budgets[i] -= 1;
+          emitWheel(i, kind, wx, wy, wz, sn, cs, state.speed || 0, intensity);
+        }
+      }
+    }
+
     let alive = false;
     for (let i = 0; i < count; i++) {
       const p = particles[i];
@@ -96,11 +188,13 @@ export function makeTyreSpray(scene, car) {
       alive = true;
       p.age += dt;
       const t = p.age / p.life;
-      points[i * 3] += (p.vx * (1 - t) + Math.sin(p.seed + p.age) * 0.36) * dt;
-      points[i * 3 + 1] += p.vy * dt;
-      points[i * 3 + 2] += p.vz * (1 - t) * dt;
-      radii[i] = p.size + p.age * 0.9;
-      opacity[i] = p.strength * Math.min(1, t * 14) * Math.max(0, 1 - t) ** 1.8;
+      const damp = Math.exp(-p.drag * p.age);
+      points[i * 3] += (p.vx * damp + Math.sin(p.seed + p.age * 1.8) * 0.42) * dt;
+      points[i * 3 + 1] += p.vy * (1 - 0.45 * t) * dt;
+      points[i * 3 + 2] += (p.vz * damp + Math.cos(p.seed + p.age * 1.5) * 0.32) * dt;
+      radii[i] = p.size + p.age * p.grow;
+      spins[i] += p.rotSpeed * dt;
+      opacity[i] = p.strength * Math.min(1, t * 14) * Math.max(0, 1 - t) ** 1.75;
     }
     mesh.visible = alive;
     if (alive) {
@@ -108,12 +202,14 @@ export function makeTyreSpray(scene, car) {
       for (const attr of Object.values(geometry.attributes)) attr.needsUpdate = true;
     }
   }
+
   function reset() {
     for (const p of particles) p.life = 0;
-    budget = 0;
+    budgets.fill(0);
     mesh.visible = false;
   }
   reset();
+
   return {
     update,
     reset,

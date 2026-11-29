@@ -79,11 +79,11 @@ function worldTask(scene, stage, route, fail) {
     }
   });
   scene.backgroundIntensity = 1.0;
-  scene.environmentIntensity = 0.44;
-  const fog = new THREE.FogExp2(0xb8cbd6, 0.0008);
+  scene.environmentIntensity = 0.52;
+  const fog = new THREE.FogExp2(0xb2c8d8, 0.00072);
   scene.fog = fog;
-  const hemi = new THREE.HemisphereLight(0xc3d8f3, 0x9a8d6e, 0.92);
-  const sun = new THREE.DirectionalLight(0xffe3b6, 3.18);
+  const hemi = new THREE.HemisphereLight(0xaecdf0, 0x6b6048, 0.86);
+  const sun = new THREE.DirectionalLight(0xffdfa8, 3.55);
   sun.position.copy(sunDirection).multiplyScalar(100);
   root.add(hemi, sun, sun.target);
   const shadeCells = new Map();
@@ -277,7 +277,11 @@ function worldTask(scene, stage, route, fail) {
     manager.itemEnd(constructionItem);
   }
   let lastX = Infinity,
-    lastZ = Infinity;
+    lastZ = Infinity,
+    lastFwdX = 0,
+    lastFwdZ = -1,
+    lastBroadActive = true;
+  const _camDir = new THREE.Vector3();
   const world = {
     updateCarOcclusion: ctx.carOcclusion.update,
     get roadsideReflections() { return ctx.roadsideReflections; },
@@ -286,36 +290,70 @@ function worldTask(scene, stage, route, fail) {
     },
     ready,
     sun,
-    update(camera, detail = 0) {
+    update(camera, detail = 0, broadShadowActive = true) {
       ctx.eye.copy(camera.position);
       ctx.windTime.value = performance.now() * 0.001;
       const x = camera.position.x,
         z = camera.position.z;
+      camera.getWorldDirection(_camDir);
+      const fwdLen = Math.hypot(_camDir.x, _camDir.z) || 1;
+      const fwdX = _camDir.x / fwdLen,
+        fwdZ = _camDir.z / fwdLen;
       const travelled = (x - lastX) ** 2 + (z - lastZ) ** 2;
-      if (detail === ctx.lastDetail && travelled < (detail ? 4 : 25)) return;
+      const turned = Math.abs(fwdX - lastFwdX) + Math.abs(fwdZ - lastFwdZ);
+      if (
+        detail === ctx.lastDetail &&
+        broadShadowActive === lastBroadActive &&
+        travelled < (detail ? 4 : 25) &&
+        turned < 0.25
+      )
+        return;
       ctx.lastDetail = detail;
+      lastBroadActive = broadShadowActive;
       if (ctx.surfaceReliefRange) ctx.surfaceReliefRange.value = detail === 2 ? 23 : detail === 1 ? 41 : 72;
       lastX = x;
       lastZ = z;
+      lastFwdX = fwdX;
+      lastFwdZ = fwdZ;
       for (const { node, b, range } of renderCells) {
-        const distance = Math.hypot(x - b.center.x, z - b.center.z) - b.radius;
+        const dx = b.center.x - x,
+          dz = b.center.z - z;
+        const distSq = dx * dx + dz * dz;
         const understory =
           node.isInstancedMesh &&
           range <= 130 &&
           (node.material.isMeshBasicMaterial || node.material.userData.understory);
         const visibleRange = detail && understory ? range * (detail === 1 ? 0.79 : 0.6) : range;
-        node.visible = distance < visibleRange;
-        if (node.customDepthMaterial)
-          node.castShadow = distance < (detail === 2 ? 75 : detail === 1 ? 150 : 235);
-        if (node.userData.terrain) node.castShadow = distance < (detail === 2 ? 75 : 225);
+        const rLimit = visibleRange + b.radius;
+        let vis = distSq < rLimit * rLimit;
+        if (vis && understory && dx * fwdX + dz * fwdZ < -(b.radius + 14)) vis = false;
+        if (vis && !node.userData.terrain && distSq > 95 * 95 && dx * fwdX + dz * fwdZ < -(b.radius + 30)) {
+          vis = false;
+        }
+        node.visible = vis;
+        if (node.customDepthMaterial) {
+          const sRange = detail === 2 ? 75 : detail === 1 ? (broadShadowActive ? 150 : 88) : (broadShadowActive ? 235 : 88);
+          const sLimit = sRange + b.radius;
+          node.castShadow = vis && distSq < sLimit * sLimit;
+        }
+        if (node.userData.terrain) {
+          const tRange = detail === 2 ? 75 : (broadShadowActive ? 225 : 88);
+          const tLimit = tRange + b.radius;
+          node.castShadow = distSq < tLimit * tLimit;
+        }
         if (node.userData.levels) {
-          const lod = distance < 75 ? 0 : distance < 285 ? 1 : 2;
+          const l0 = 75 + b.radius,
+            l1 = 285 + b.radius;
+          const lod = distSq < l0 * l0 ? 0 : distSq < l1 * l1 ? 1 : 2;
           const index = node.userData.levels[lod];
           if (node.geometry.index !== index) node.geometry.setIndex(index);
         }
       }
       for (const { tiles, coarse, b } of ctx.groundGroups) {
-        const distant = Math.hypot(x - b.center.x, z - b.center.z) - b.radius > 290;
+        const dx = b.center.x - x,
+          dz = b.center.z - z;
+        const dLimit = 290 + b.radius;
+        const distant = dx * dx + dz * dz > dLimit * dLimit;
         coarse.visible = distant;
         for (const tile of tiles) tile.visible = !distant;
       }
