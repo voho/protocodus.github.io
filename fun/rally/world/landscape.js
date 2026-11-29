@@ -212,8 +212,8 @@ export function* buildGroundSteps(ctx) {
         .replace(
           '#include <lights_physical_fragment>',
           `#include <lights_physical_fragment>
-          float _velvet = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 2.8) * (1.0 - soilCover) * (1.0 - vLandData.w * 0.85);
-          material.specularColor = vec3(0.018 + 0.042 * damp + 0.036 * _velvet);
+          float _velvet = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 2.8) * (1.0 - soilCover) * (1.0 - vLandData.w * 0.82);
+          material.specularColor = vec3(0.018 + 0.042 * damp + 0.038 * _velvet * cloudDapple);
           material.specularColorBlended = material.specularColor;`,
         );
     }

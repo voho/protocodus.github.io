@@ -127,9 +127,9 @@ function buildGraph(ctx) {
 
   const master = gain(ctx.destination, 0);
   const compressor = ctx.createDynamicsCompressor();
-  compressor.threshold.value = -14;
+  compressor.threshold.value = -12;
   compressor.knee.value = 12;
-  compressor.ratio.value = 3.5;
+  compressor.ratio.value = 3.2;
   compressor.attack.value = 0.004;
   compressor.release.value = 0.14;
   compressor.connect(master);
@@ -1012,7 +1012,7 @@ export function createAudio() {
       ease(graph.skidHi.frequency, 1220 + 580 * slip + chatter * 1.4, 0.04);
       ease(graph.skidGain.gain, skidLevel * (hasRealSkid ? 0.15 : 1.0), 0.035);
       if (hasRealSkid) {
-        ease(graph.realSkidGain.gain, skidLevel * 1.25, 0.035);
+        ease(graph.realSkidGain.gain, skidLevel * 1.4, 0.035);
         ease(graph.realSkidFilter.frequency, 880 + 560 * slip + chatter, 0.04);
         if (activeFxLoops.skid.playbackRate) {
           ease(activeFxLoops.skid.playbackRate, 0.86 + Math.min(0.35, speed * 0.008 + slip * 0.15), 0.05);
@@ -1034,7 +1034,7 @@ export function createAudio() {
       }
       const hasRealBrook = Boolean(activeFxLoops.brook);
       ease(graph.brook.amount.gain, hasRealBrook ? 0 : brookLevel, 0.12);
-      if (hasRealBrook) ease(graph.realBrookGain.gain, brookLevel * 2.2, 0.12);
+      if (hasRealBrook) ease(graph.realBrookGain.gain, brookLevel * 2.9, 0.12);
 
       // Dynamic environmental reverb send
       const sectorName =

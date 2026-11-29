@@ -19,8 +19,8 @@ const tiers = [
   { fraction: 1, distance: 0 },
 ];
 const farChunkWidth = 72;
-const farFieldWidth = 175;
-const farTuftRange = 260;
+const farFieldWidth = 188;
+const farTuftRange = 275;
 
 // Every prefix of the distribution covers the complete square. Changing
 // level of detail removes stems throughout the field without exposing discs.
@@ -203,6 +203,7 @@ function leafMaterial(wind, carWake, advanced = false) {
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
+        vColor.rgb*=(0.94+0.14*smoothstep(-0.7,1.0,gust)*min(1.,position.y));
         float widen = 1.0 + smoothstep(18., 112., distanceToEye) * 2.5;
         vec2 bend=orientation*(position.xz*widen)*min(1.8,h*3.1);
         vec2 wiggle=(vec2(.062,.025)*gust+vec2(.040,.012))*h*position.y*position.y;
@@ -263,7 +264,7 @@ function farTuftMaterial(wind) {
         float distanceToEye=length(worldBase-cameraPosition.xz);
         // Inside fieldWidth fade tufts in where near blades thin out; outside fieldWidth show on open hillsides.
         float inFade=smoothstep(mix(44.,10.,fieldColor.w),mix(72.,20.,fieldColor.w),distanceToEye);
-        float outFade=1.-smoothstep(215.,258.,distanceToEye);
+        float outFade=1.-smoothstep(230.,272.,distanceToEye);
         h*=(1.0+0.38*fieldColor.w)*inFade*outFade;
         float gust=0.;
         if (h > 0.002) {
@@ -279,6 +280,7 @@ function farTuftMaterial(wind) {
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
+        vColor.rgb*=(0.93+0.15*smoothstep(-0.7,0.9,gust)*min(1.,position.y));
         float widen=1.0+smoothstep(35.,210.,distanceToEye)*1.15;
         vec2 bend=orientation*(position.xz*widen)*clamp(h*2.2,0.65,2.2);
         vec2 wiggle=vec2(.048,.020)*gust*h*position.y*position.y;

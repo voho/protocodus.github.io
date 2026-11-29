@@ -152,7 +152,9 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     visualBrakeHeat = 0,
     visualDirt = 0,
     shakePhase = 0,
-    camJolt = 0;
+    camJolt = 0,
+    lastShX = Infinity,
+    lastShZ = Infinity;
   const lastSceneStats = { calls: 0, triangles: 0 };
 
   let worldWarm = false, sectorsWarm = false;
@@ -313,7 +315,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       // At reduced detail the shadow atlas contains the static stage. The
       // car's own moving contact shadow remains directly beneath its wheels.
       for (const mesh of carCasters) mesh.castShadow = activeDetail === 0;
-      renderer.shadowMap.autoUpdate = activeDetail === 0;
+      renderer.shadowMap.autoUpdate = false;
       renderer.shadowMap.needsUpdate = true;
       if (broadSun) {
         const size = Math.min(
@@ -456,13 +458,17 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       shadowCenter.set(s.x + fx * 14, s.y, s.z + fz * 14);
       // A cached shadow texture keeps its original projection until rebuilt.
       // Turns, recovery and camera changes all move or invalidate that window.
-      const shift = activeDetail === 2 ? 6 : activeDetail === 1 ? 2.5 : 0.45;
+      const shift = activeDetail === 2 ? 6 : activeDetail === 1 ? 2.5 : 0.35;
+      const carMovedSq = (s.x - lastShX) ** 2 + (s.z - lastShZ) ** 2;
       if (
         qualityChanged ||
         snapped ||
+        (activeDetail === 0 && carMovedSq >= 0.18 * 0.18) ||
         shadowCenter.distanceToSquared(sun.target.position) >= shift * shift
       ) {
         positionShadow(sun, shadowCenter, 108);
+        lastShX = s.x;
+        lastShZ = s.z;
         renderer.shadowMap.needsUpdate = true;
       }
       shadowCenter.set(s.x + fx * 46, s.y, s.z + fz * 46);
