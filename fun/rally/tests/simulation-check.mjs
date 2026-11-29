@@ -89,8 +89,9 @@ function checkDynamics() {
     return state;
   };
   const at60 = endAtRate(1 / 60), at120 = endAtRate(1 / 120);
-  for (const key of ['x', 'z', 'speed', 'heading', 'distance', 'brakeHeat', 'tyreTemp', 'frontWheelSpin', 'rearWheelSpin', 'driftAngle'])
+  for (const key of ['x', 'z', 'speed', 'heading', 'distance', 'brakeHeat', 'tyreTemp', 'frontWheelSpin', 'rearWheelSpin', 'driftAngle', 'roll', 'pitch', 'bodyHeave', 'sprungY'])
     near(at60[key], at120[key], 1e-6, '60/120 Hz ' + key);
+  for (let i = 0; i < 4; i++) near(at60.wheelLoad[i], at120.wheelLoad[i], 1e-6, '60/120 Hz wheelLoad[' + i + ']');
 
   const slope = straight('asphalt', 0.12);
   const hillStart = createVehicle(subaru, bohemia, slope);
@@ -423,12 +424,60 @@ function checkRallyDynamicsUpgrade() {
     `upshift/lift triggers exhaust backfire (${peakBackfire.toFixed(2)}) and turbo blowoff (${peakBlowoff.toFixed(2)})`);
 }
 
+function checkChassisStabilityAndWeight() {
+  const stage = STAGES[0];
+  for (const car of CARS) {
+    for (const surface of ['broken tarmac', 'gravel']) {
+      const road = straight(surface, 0, 200);
+      const s = createVehicle(car, stage, road);
+      resetVehicle(s, road, 100);
+      s.speed = 28;
+      s.gear = 4;
+      // Hold gentle throttle to maintain steady highway cruise without pitch transients
+      for (let i = 0; i < 90; i++) stepVehicle(s, { throttle: 0.08 }, dt, car, stage, road);
+      assert.ok(Math.abs(s.roll) < 0.004 && Math.abs(s.rollRate) < 0.02, `${car.id}/${surface} steady cruise has no spurious roll shake`);
+      assert.ok(Math.abs(s.pitch) < 0.004 && Math.abs(s.pitchRate) < 0.02, `${car.id}/${surface} steady cruise has no spurious pitch shake`);
+      assert.ok(Math.abs(s.bodyHeave) < 0.005, `${car.id}/${surface} steady cruise has no spurious heave shake`);
+    }
+  }
+  const subaru = CARS[0];
+  const wide = straight('asphalt', 0, 200);
+  // Hard acceleration squats rear and shifts weight to rear wheels
+  const accel = createVehicle(subaru, stage, wide);
+  const staticRear = accel.wheelLoad[2] + accel.wheelLoad[3];
+  advance(accel, { throttle: 1 }, 0.6, subaru, stage, wide);
+  assert.ok(accel.wheelLoad[2] + accel.wheelLoad[3] > staticRear + 0.04, 'hard acceleration transfers real load to rear axle');
+  assert.ok(accel.pitch > accel.groundPitch + 0.006, 'hard acceleration squats rear / lifts nose');
+
+  // Hard braking dives nose and transfers weight to front wheels
+  const brake = createVehicle(subaru, stage, wide);
+  resetVehicle(brake, wide, 100);
+  brake.speed = 28;
+  brake.gear = 4;
+  const staticFront = brake.wheelLoad[0] + brake.wheelLoad[1];
+  advance(brake, { brake: 1 }, 0.4, subaru, stage, wide);
+  assert.ok(brake.wheelLoad[0] + brake.wheelLoad[1] > staticFront + 0.08, 'hard braking transfers real load to front axle');
+  assert.ok(brake.pitch < brake.groundPitch - 0.012, 'hard braking pitches the nose downward');
+
+  // Sustained cornering rolls solid chassis and transfers load to outside tyres
+  const turn = createVehicle(subaru, stage, wide);
+  resetVehicle(turn, wide, 100);
+  turn.speed = 24;
+  turn.gear = 3;
+  advance(turn, { steer: 0.75 }, 0.45, subaru, stage, wide);
+  const leftLoad = turn.wheelLoad[0] + turn.wheelLoad[2];
+  const rightLoad = turn.wheelLoad[1] + turn.wheelLoad[3];
+  assert.ok(leftLoad > rightLoad + 0.12, 'right turn transfers real vertical load onto outside left tyres');
+  assert.ok(turn.roll - turn.groundRoll > 0.012, 'right turn rolls the rigid chassis outward cleanly');
+}
+
 checkDynamics();
 checkTreadOnBank();
 checkControlRecovery();
 checkBodyFootprint();
 checkSuspension();
 checkRallyDynamicsUpgrade();
+checkChassisStabilityAndWeight();
 for (const stage of STAGES) {
   const base = createRoute(stage);
   if (base.brook) checkBrook(base);

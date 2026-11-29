@@ -382,7 +382,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       dirt: s.dirt ?? visualDirt,
       heave: s.bodyHeave,
       wheelTravel: s.wheelTravel,
-      groundAt: Math.abs(s.lateral) > 1.5 || s.offRoad > 0.005 || Math.abs(s.groundRoll) > 0.075
+      groundAt: s.offRoad > 0.01 || Math.abs(s.groundRoll) > 0.11
         ? route.contactAt : undefined,
       distance: s.distance,
     });
@@ -399,27 +399,28 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       fz = -Math.cos(yaw),
       cs = Math.cos(yaw);
     const speed = Math.min(Math.abs(s.speed), 55);
+    const bodyY = s.sprungY ?? s.y;
     if (mode === 0) {
       const longG = THREE.MathUtils.clamp(s.longitudinalG || 0, -0.8, 0.8);
       const trail = 5.85 + speed * 0.022 + longG * 0.30;
       const driftSwing = THREE.MathUtils.clamp(s.driftAngle || 0, -0.42, 0.42) * 0.85;
       const aheadPitchSample = route.sample(Math.min(route.length, (s.distance || 0) + 12));
-      const lookPitch = (s.groundPitch || 0) * 0.78 + Math.atan(aheadPitchSample?.grade || 0) * 0.22;
+      const lookPitch = (s.pitch ?? s.groundPitch ?? 0) * 0.72 + Math.atan(aheadPitchSample?.grade || 0) * 0.28;
       eye.set(
         s.x - fx * trail + cs * driftSwing,
-        s.y + 2.38 + speed * 0.010 - Math.sin(s.groundPitch) * trail,
+        bodyY + 2.38 + speed * 0.010 - Math.sin(s.groundPitch) * trail,
         s.z - fz * trail + fx * driftSwing,
       );
       eye.y = Math.max(eye.y, route.heightAt(eye.x, eye.z, s.distance) + 0.8);
-      target.set(s.x + fx * 7.5, s.y + 1.05 + Math.sin(lookPitch) * 7.5, s.z + fz * 7.5);
+      target.set(s.x + fx * 7.5, bodyY + 1.05 + Math.sin(lookPitch) * 7.5, s.z + fz * 7.5);
     } else if (mode === 1) {
-      eye.set(s.x + fx * 0.25, s.y + car.height + 0.1, s.z + fz * 0.25);
-      const bodyPitch = (s.groundPitch || 0) * 0.65 + (s.pitch || 0) * 0.35;
+      eye.set(s.x + fx * 0.25, bodyY + car.height + 0.1, s.z + fz * 0.25);
+      const bodyPitch = (s.groundPitch || 0) * 0.45 + (s.pitch || 0) * 0.55;
       target.set(s.x + fx * 25, eye.y + Math.sin(bodyPitch) * 25 - 0.62, s.z + fz * 25);
     } else {
       const noseFwd = car.length * 0.48;
-      eye.set(s.x + fx * noseFwd, (s.supportY ?? s.y) + 0.68, s.z + fz * noseFwd);
-      const bodyPitch = (s.groundPitch || 0) * 0.7 + (s.pitch || 0) * 0.3;
+      eye.set(s.x + fx * noseFwd, bodyY + 0.68, s.z + fz * noseFwd);
+      const bodyPitch = (s.groundPitch || 0) * 0.45 + (s.pitch || 0) * 0.55;
       target.set(s.x + fx * (noseFwd + 25), eye.y + Math.sin(bodyPitch) * 25 - 0.12, s.z + fz * (noseFwd + 25));
     }
     if (snapped || mode !== 0) {
@@ -429,18 +430,21 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       camera.position.lerp(eye, 1 - Math.exp(-dt * 12));
       look.lerp(target, 1 - Math.exp(-dt * 14));
     }
-    if (dt > 0 && (speed >= 1 || camJolt >= 0.002)) {
-      shakePhase += dt * (28 + speed * 0.9);
-      camJolt = Math.max(camJolt * Math.exp(-dt * 9), (s.impact || 0) * 0.14 + (s.landingImpact || 0) * 0.08);
-      const bumpAmp = (s.bumpIntensity || 0) * (0.008 + 0.014 * (s.offRoad || 0)) * (mode === 0 ? 0.55 : 1.0);
-      const sx = Math.sin(shakePhase * 1.13) * (bumpAmp * 0.65 + camJolt * 0.45);
-      const sy = Math.cos(shakePhase * 1.71) * (bumpAmp + camJolt);
+    if (dt > 0 && camJolt > 0.002) {
+      shakePhase += dt * 18;
+      const sx = Math.sin(shakePhase * 1.13) * camJolt * 0.45;
+      const sy = Math.cos(shakePhase * 1.71) * camJolt;
       camera.position.x += cs * sx;
       camera.position.y += sy;
       camera.position.z += fx * sx;
-      look.x += cs * sx * 0.4;
-      look.y += sy * 0.5;
-      look.z += fx * sx * 0.4;
+      look.x += cs * sx * 0.35;
+      look.y += sy * 0.4;
+      look.z += fx * sx * 0.35;
+      camJolt *= Math.exp(-dt * 12);
+    }
+    if (dt > 0) {
+      const hit = Math.max((s.impact || 0) > 0.18 ? (s.impact - 0.18) * 0.12 : 0, (s.landingImpact || 0) > 0.30 ? (s.landingImpact - 0.30) * 0.06 : 0);
+      camJolt = Math.max(camJolt, hit);
     }
     const speedFovN = THREE.MathUtils.clamp((speed - 10) / 38, 0, 1);
     const speedFovT = speedFovN * speedFovN * (3 - 2 * speedFovN);

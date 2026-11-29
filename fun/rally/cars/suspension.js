@@ -79,7 +79,7 @@ export function makeSuspension(car, wheels, materials, body, group) {
   function update(steer, spin, pitch, roll, heave, travel, groundAt, distance, rearSpin = spin) {
     const limitedPitch = THREE.MathUtils.clamp(pitch, -0.125, 0.125),
       limitedRoll = THREE.MathUtils.clamp(roll, -0.145, 0.145);
-    body.rotation.set(limitedPitch, 0, limitedRoll, 'ZXY');
+    body.rotation.set(limitedPitch, 0, limitedRoll, 'YXZ');
     let lift = Math.max(-0.14, heave);
     if (groundAt) group.updateWorldMatrix(true, false);
     // The driveline plate sits 19 cm above neutral. Only apply the last few
