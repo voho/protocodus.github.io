@@ -216,19 +216,21 @@ export async function startRace({
     $('boost-fill').style.transform = 'scaleX(' + clamp(state.boost || 0, 0, 1) + ')';
     $('gauge').dataset.shift = rpm > 0.9 ? '1' : '0';
     $('gauge').dataset.rpmZone = rpm > 0.9 ? '3' : rpm > 0.78 ? '2' : rpm > 0.55 ? '1' : '0';
+    $('gauge').dataset.slip = (state.slip || 0) > 0.34 ? '1' : '0';
     $('progress').textContent = km + ' / ' + (route.length / 1000).toFixed(2) + ' km';
     $('progress-fill').style.transform = 'scaleX(' + clamp(state.distance / route.length, 0, 1) + ')';
     $('sector').textContent = (
       route.sectors.find((s) => state.distance < s.end) || route.sectors.at(-1)
     ).name;
     const note = notes.find((n) => n.end >= state.distance + 1);
-    let call = '', distance = '', turn = '', symbol = '';
+    let call = '', distance = '', turn = '', symbol = '', severity = '';
     if (penaltyMessage > 0) call = 'Recovery +3 s';
     else if (state.distance > timing.nextGate + 10) call = 'Missed gate · Recover car';
     else if (note && note.distance - state.distance < Math.max(55, Math.abs(state.speed) * 4.5)) {
       const meters = Math.max(0, Math.round((note.distance - state.distance) / 5) * 5);
       turn = note.right ? 'right' : 'left';
       symbol = '#bend-' + note.label;
+      severity = note.label;
       call = note.label + ' ' + turn;
       distance = meters > 5 ? ' ' + meters + ' m' : ' Now';
       if (mode === 'running' && note !== lastAlertNote) {
@@ -239,6 +241,7 @@ export async function startRace({
     if (paceCall.textContent !== call) paceCall.textContent = call;
     if (paceDistance.textContent !== distance) paceDistance.textContent = distance;
     if (pacePanel.dataset.turn !== turn) pacePanel.dataset.turn = turn;
+    if (pacePanel.dataset.severity !== severity) pacePanel.dataset.severity = severity;
     if (symbol && paceSymbol.getAttribute('href') !== symbol) paceSymbol.setAttribute('href', symbol);
     pacePanel.hidden = !call;
     map(reverse, state);

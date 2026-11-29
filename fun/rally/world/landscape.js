@@ -162,6 +162,7 @@ export function* buildGroundSteps(ctx) {
           swept=1.-smoothstep(.22,.86,vMargin/(.61+.93*fine.r)+field.g*.37);
           vec3 chips=texture2D(gravelMap,vMapUv*2.14+field.rg*.12).rgb;
           vec3 verge=mix(soil*.89,chips*.85,.16+.66*fine.g);
+          verge *= 0.84 + 0.16 * smoothstep(0.0, 0.95, max(0.0, vMargin));
           covered=mix(covered,verge,swept);
         }
         soilCover=max(max(wooded*(.69+.28*duff),outcrop),max(max(bare*.47,swept),max(drip,rockSkirt*.76)));

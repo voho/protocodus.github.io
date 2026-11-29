@@ -400,20 +400,25 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     if (mode === 0) {
       const longG = THREE.MathUtils.clamp(s.longitudinalG || 0, -0.8, 0.8);
       const trail = 5.85 + speed * 0.022 + longG * 0.30;
+      const driftSwing = THREE.MathUtils.clamp(s.driftAngle || 0, -0.42, 0.42) * 0.85;
+      const aheadPitchSample = route.sample(Math.min(route.length, (s.distance || 0) + 12));
+      const lookPitch = (s.groundPitch || 0) * 0.78 + Math.atan(aheadPitchSample?.grade || 0) * 0.22;
       eye.set(
-        s.x - fx * trail,
+        s.x - fx * trail + cs * driftSwing,
         s.y + 2.38 + speed * 0.010 - Math.sin(s.groundPitch) * trail,
-        s.z - fz * trail,
+        s.z - fz * trail + fx * driftSwing,
       );
       eye.y = Math.max(eye.y, route.heightAt(eye.x, eye.z, s.distance) + 0.8);
-      target.set(s.x + fx * 7.5, s.y + 1.05 + Math.sin(s.groundPitch) * 7.5, s.z + fz * 7.5);
+      target.set(s.x + fx * 7.5, s.y + 1.05 + Math.sin(lookPitch) * 7.5, s.z + fz * 7.5);
     } else if (mode === 1) {
       eye.set(s.x + fx * 0.25, s.y + car.height + 0.1, s.z + fz * 0.25);
-      target.set(s.x + fx * 25, eye.y + Math.sin(s.pitch) * 25 - 0.62, s.z + fz * 25);
+      const bodyPitch = (s.groundPitch || 0) * 0.65 + (s.pitch || 0) * 0.35;
+      target.set(s.x + fx * 25, eye.y + Math.sin(bodyPitch) * 25 - 0.62, s.z + fz * 25);
     } else {
       const noseFwd = car.length * 0.48;
       eye.set(s.x + fx * noseFwd, (s.supportY ?? s.y) + 0.68, s.z + fz * noseFwd);
-      target.set(s.x + fx * (noseFwd + 25), eye.y + Math.sin(s.pitch) * 25 - 0.12, s.z + fz * (noseFwd + 25));
+      const bodyPitch = (s.groundPitch || 0) * 0.7 + (s.pitch || 0) * 0.3;
+      target.set(s.x + fx * (noseFwd + 25), eye.y + Math.sin(bodyPitch) * 25 - 0.12, s.z + fz * (noseFwd + 25));
     }
     if (snapped || mode !== 0) {
       camera.position.copy(eye);

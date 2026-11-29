@@ -84,7 +84,7 @@ export function resetVehicle(state, route, distance = 0) {
     verticalSpeed: 0, rollRate: 0, pitchRate: 0, frontOff: 0, rearOff: 0, brakePressure: 0,
     normalLoad: 1, contactLoad: 1, prevNormalLoad: 1,
     slip: 0, wetness: 0, offRoad: 0, accelLong: 0, accelSide: 0, impact: 0,
-    engineLoad: 0, boost: 0, braking: 0, brakeHeat: 0, backfire: 0, turboBlowoff: 0,
+    engineLoad: 0, boost: 0, braking: 0, brakeHeat: 0, tyreTemp: 0.25, backfire: 0, turboBlowoff: 0,
     bumpIntensity: 0, landingImpact: 0, driftAngle: 0, lateralG: 0, longitudinalG: 0,
     prevLoad: 0, prevBoost: 0, prevGear: 1,
     surface: road.surface || state.defaultSurface
@@ -284,8 +284,8 @@ function followTerrain(state, route, road, dt) {
     const roughRoll = ((rFR + rRR - rFL - rRL) * 0.5) * effRough * speedFactor * 9.5;
     const roughPitch = ((rFL + rFR - rRL - rRR) * 0.5) * effRough * speedFactor * 7.5;
     state.bumpIntensity = approach(state.bumpIntensity, clamp(Math.abs(rFL - rRR) * effRough * speedFactor * 16, 0, 1), 14, dt);
-    state.rollRate += ((desiredRoll - state.roll) * 116 - 15.2 * state.rollRate + roughRoll) * dt;
-    state.pitchRate += ((desiredPitch - state.pitch) * 127 - 15.6 * state.pitchRate + roughPitch) * dt;
+    state.rollRate += ((desiredRoll - state.roll) * 124 - 16.8 * state.rollRate + roughRoll) * dt;
+    state.pitchRate += ((desiredPitch - state.pitch) * 134 - 17.0 * state.pitchRate + roughPitch) * dt;
     state.roll = clamp(state.roll + state.rollRate * dt, state.groundRoll - .115, state.groundRoll + .115);
     state.pitch = clamp(state.pitch + state.pitchRate * dt, state.groundPitch - .084, state.groundPitch + .084);
   } else {
@@ -380,7 +380,8 @@ function integrate(state, input, dt, car, route) {
   state.wetness = (state.wheelWet[0] + state.wheelWet[1] + state.wheelWet[2] + state.wheelWet[3]) * 0.25;
   const offDelta = ((state.wheelOff[1] + state.wheelOff[3]) - (state.wheelOff[0] + state.wheelOff[2])) * 0.5;
   const wetDelta = ((state.wheelWet[1] + state.wheelWet[3]) - (state.wheelWet[0] + state.wheelWet[2])) * 0.5;
-  const tarmacGrip = surface.grip * (1 - state.wetness * 0.085);
+  const tyreGripMul = 0.985 + 0.045 * (state.tyreTemp ?? 0.25);
+  const tarmacGrip = surface.grip * tyreGripMul * (1 - state.wetness * 0.085);
   const grip = tarmacGrip + (.74 - tarmacGrip) * off;
   const stiffness = surface.stiffness + (5.8 - surface.stiffness) * off;
   const setup = state.setup;
@@ -394,18 +395,19 @@ function integrate(state, input, dt, car, route) {
   const rack = steeringLimit(speed);
   const demand = rack * steerInput * (.89 + .11 * steerInput * steerInput);
   const unwind = state.steer * (demand - state.steer) < 0;
-  const steerResponse = unwind ? 12.2 : 8.4 - 4.0 * smooth(6, 30, absSpeed);
+  const steerResponse = unwind ? 12.8 : 8.6 - 4.0 * smooth(6, 30, absSpeed);
   state.steer = approach(state.steer, demand, steerResponse, dt);
   const sinSteer = Math.sin(state.steer), cosSteer = Math.cos(state.steer);
   const drive = transmission(state, throttle, brake, dt);
+  const launchEase = state.gear === 1 && speed >= 0 && speed < 5 ? 0.86 + 0.14 * smooth(0, 5, speed) : 1;
   const peakTorque = (car.powerKW || 200) * 1000 / (setup.peak * Math.PI / 30);
-  const driveForce = peakTorque * drive.torqueFactor * 0.86 / state.wheelRadius;
+  const driveForce = peakTorque * drive.torqueFactor * launchEase * 0.86 / state.wheelRadius;
   const motionSign = clamp(speed / 0.32, -1, 1);
   state.brakePressure = approach(state.brakePressure, drive.brake ** 1.14, drive.brake > state.brakePressure ? 12 + 9 * drive.brake : 19, dt);
   const brakeForce = state.brakePressure * weight * 1.28 * motionSign;
   const supportLoad = state.normalLoad * state.contactLoad;
-  const frontGrip = (surface.grip + (.74 - surface.grip) * state.frontOff) * frontLoad * supportLoad;
-  const rearGrip = (surface.grip + (.75 - surface.grip) * state.rearOff) * rearLoad * supportLoad * (1 - .40 * hand);
+  const frontGrip = (surface.grip * tyreGripMul + (.74 - surface.grip) * state.frontOff) * frontLoad * supportLoad;
+  const rearGrip = (surface.grip * tyreGripMul + (.75 - surface.grip) * state.rearOff) * rearLoad * supportLoad * (1 - .40 * hand);
   const frontSideV = (side + state.yawRate * frontArm) * cosSteer - speed * sinSteer;
   const frontLongV = speed * cosSteer + (side + state.yawRate * frontArm) * sinSteer;
   const rearSideV = side - state.yawRate * rearArm;
@@ -418,8 +420,14 @@ function integrate(state, input, dt, car, route) {
   const rearLimit = rearGrip * (.96 - .36 * rearTurn);
   const frontBrake = clamp(brakeForce * brakeBias, -frontLimit, frontLimit);
   const rearBrake = clamp(brakeForce * (1 - brakeBias), -rearLimit, rearLimit);
-  const frontLong = clamp(driveForce * setup.frontDrive - frontBrake, -frontGrip, frontGrip);
-  const rearLong = clamp(driveForce * (1 - setup.frontDrive) - rearBrake - hand * weight * .61 * motionSign, -rearGrip, rearGrip);
+  const drift = Math.atan2(side, Math.max(3, absSpeed));
+  const frontDriveEff = clamp(
+    setup.frontDrive + 0.08 * clamp((Math.abs(drift) - 0.08) / 0.25, 0, 1) * (1 - hand) * smooth(0.35, 0.85, state.engineLoad),
+    0.35,
+    0.62,
+  );
+  const frontLong = clamp(driveForce * frontDriveEff - frontBrake, -frontGrip, frontGrip);
+  const rearLong = clamp(driveForce * (1 - frontDriveEff) - rearBrake - hand * weight * .61 * motionSign, -rearGrip, rearGrip);
   const fBudget = Math.max(.36, Math.sqrt(Math.max(0, 1 - (frontLong / frontGrip) ** 2)));
   const rBudget = Math.max(.32 - .24 * hand, Math.sqrt(Math.max(0, 1 - (rearLong / rearGrip) ** 2)));
   const frontCorner = cornerForce(frontSideV, frontLongV, stiffness, frontGrip * fBudget);
@@ -435,7 +443,6 @@ function integrate(state, input, dt, car, route) {
   let yawAccel = (frontSide * frontArm - rearCorner * rearArm) / (mass * setup.inertia);
   // A gentle countersteer assist points the nose back into the velocity vector.
   // Releasing it with the handbrake lets the driver deliberately rotate the car.
-  const drift = Math.atan2(side, Math.max(3, absSpeed));
   const assist = smooth(3, 15, speed) * (1 - hand);
   const rateLimit = grip * G / Math.max(4, absSpeed);
   const yawDemand = clamp(speed * Math.tan(state.steer) / (setup.wheelbase + .0038 * speed * speed), -rateLimit, rateLimit);
@@ -481,6 +488,9 @@ function integrate(state, input, dt, car, route) {
   const brakeWork = state.brakePressure * absSpeed * 0.014;
   const brakeCool = (0.14 + absSpeed * 0.018) * state.brakeHeat;
   state.brakeHeat = clamp(state.brakeHeat + (brakeWork - brakeCool) * dt, 0, 1);
+  const tyreWork = (state.slip * 0.0045 + state.brakePressure * 0.0032) * absSpeed;
+  const tyreCool = 0.035 * Math.max(0, (state.tyreTemp ?? 0.25) - 0.18);
+  state.tyreTemp = clamp((state.tyreTemp ?? 0.25) + (tyreWork - tyreCool) * dt, 0.15, 1);
   followTerrain(state, route, nextRoad, dt);
   const rearHandLock = hand > 0.35 && absSpeed > 1.2 ? 1 : 0;
   const absPulse = state.brakePressure > 0.72 && absSpeed > 3

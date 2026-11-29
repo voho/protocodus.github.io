@@ -89,7 +89,7 @@ function checkDynamics() {
     return state;
   };
   const at60 = endAtRate(1 / 60), at120 = endAtRate(1 / 120);
-  for (const key of ['x', 'z', 'speed', 'heading', 'distance', 'brakeHeat', 'frontWheelSpin', 'rearWheelSpin', 'driftAngle'])
+  for (const key of ['x', 'z', 'speed', 'heading', 'distance', 'brakeHeat', 'tyreTemp', 'frontWheelSpin', 'rearWheelSpin', 'driftAngle'])
     near(at60[key], at120[key], 1e-6, '60/120 Hz ' + key);
 
   const slope = straight('asphalt', 0.12);
