@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const created = { osc: 0, bufferSrc: 0, waveShaper: 0, convolver: 0, compressor: 0, panner: 0, calls: 0 };
+const created = { osc: 0, bufferSrc: 0, waveShaper: 0, convolver: 0, compressor: 0, panner: 0, calls: 0, contexts: [], gains: [] };
 const loopNodes = [];
 let activeSampleNodes = 0;
 
@@ -47,9 +47,12 @@ class MockAudioContext {
     this.currentTime = 0;
     this.state = 'suspended';
     this.destination = { connect() {} };
+    created.contexts.push(this);
   }
   createGain() {
-    return { gain: makeParam(1, true), connect() {}, disconnect() {} };
+    const g = { gain: makeParam(1, true), connect() {}, disconnect() {} };
+    created.gains.push(g);
+    return g;
   }
   createStereoPanner() {
     created.panner++;
@@ -266,7 +269,23 @@ globalThis.fetch = async (url) => {
   };
 };
 
+const gainsBeforePrep = created.gains.length;
 const realAudio = createAudio();
+await realAudio.prepare('lancia');
+await new Promise((r) => setTimeout(r, 25));
+const prepCtx = created.contexts.at(-1);
+assert.equal(prepCtx.state, 'suspended', 'prepare keeps AudioContext suspended while map loads');
+const prepMaster = created.gains[gainsBeforePrep];
+assert.equal(prepMaster.gain.value, 0, 'master gain stays 0 while map loads');
+assert.ok(fetched.has('manifest.json') && fetched.has('lancia-mid.mp3'), 'prepare preloads real sample bank silently');
+const callsBeforePrepUpdate = created.calls;
+realAudio.update(
+  { carId: 'lancia', rpm: 3200, speed: 12, gear: 1, setup: { redline: 7200 } },
+  { throttle: 0.8 },
+  mockStage,
+  mockRoute,
+);
+assert.equal(created.calls, callsBeforePrepUpdate, 'update remains silent while stage is still loading');
 await realAudio.resume();
 await new Promise((r) => setTimeout(r, 25));
 

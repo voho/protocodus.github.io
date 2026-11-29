@@ -142,7 +142,7 @@ function buildGraph(ctx) {
   const reverbSend = gain(reverbFilter, 0.08);
 
   // Layer 1: Exhaust through asymmetric manifold waveshaper + resonant chest + cabinet roll-off
-  const exhaustGain = gain(compressor, 0.28);
+  const exhaustGain = gain(compressor, 0);
   exhaustGain.connect(reverbSend);
   const exhaustCabinet = filter(exhaustGain, 'lowpass', 2900, 0.65);
   const exhaustRes = filter(exhaustCabinet, 'peaking', 245, 1.4, 4.0);
@@ -166,17 +166,17 @@ function buildGraph(ctx) {
   };
 
   // Layer 2: Intake induction roar
-  const intakeGain = gain(compressor, 0.12);
+  const intakeGain = gain(compressor, 0);
   const intakeFilter = filter(intakeGain, 'bandpass', 560, 0.82);
   const intake = oscillator(intakeFilter, 8.17, 'sine');
 
   // Layer 3: Sub-harmonic crank rumble / overrun burble
-  const subGain = gain(compressor, 0.12);
+  const subGain = gain(compressor, 0);
   const subFilter = filter(subGain, 'lowpass', 155, 0.7);
   const subOsc = oscillator(subFilter, 4.085, 'triangle');
 
   // Layer 3b: Valvetrain & upper-harmonic mechanical rasp
-  const valveGain = gain(compressor, 0.04);
+  const valveGain = gain(compressor, 0);
   const valveFilter = filter(valveGain, 'bandpass', 900, 2.2);
   const valveOsc = oscillator(valveFilter, 16.34, 'sawtooth');
 
@@ -761,29 +761,47 @@ export function createAudio() {
     if (ctx === context && !disposed && (!wantsSound || muted)) await context.suspend();
   }
 
+  function ensureContext() {
+    if (disposed || ctx) return;
+    const Context = globalThis.AudioContext || globalThis.webkitAudioContext;
+    if (!Context) return;
+    openGraph(Context);
+    if (ctx.sinkId?.type === 'none') {
+      ctx.resume().catch(() => {});
+      connecting = connectDefault(ctx, Context).finally(() => {
+        connecting = undefined;
+      });
+    }
+  }
+
+  async function prepare(requestedCar = 'subaru') {
+    if (disposed || wantsSound || muted) return;
+    ensureContext();
+    if (!ctx || disposed) return;
+    const localCtx = ctx;
+    graph.master.gain.value = 0;
+    loadAudioBank(requestedCar || 'subaru').catch(() => {});
+    if (localCtx.state === 'running') await localCtx.suspend().catch(() => {});
+    if (connecting) await connecting;
+    if (!wantsSound && !disposed && ctx === localCtx) {
+      if (localCtx.state === 'running') await localCtx.suspend().catch(() => {});
+    }
+  }
+
   async function resume() {
     if (disposed) return;
     wantsSound = true;
     if (muted) return;
-    if (!ctx) {
-      const Context = globalThis.AudioContext || globalThis.webkitAudioContext;
-      if (!Context) return;
-      openGraph(Context);
-      if (ctx.sinkId?.type === 'none') {
-        ctx.resume().catch(() => {});
-        connecting = connectDefault(ctx, Context).finally(() => {
-          connecting = undefined;
-        });
-      }
-    }
+    ensureContext();
     if (connecting) await connecting;
     if (!wantsSound || muted || disposed || !ctx) return;
-    ease(graph.master.gain, 0.68, 0.025);
+    ease(graph.master.gain, 0.68, 0.035);
     loadAudioBank(carId || 'subaru').catch(() => {});
     return ctx.resume();
   }
 
   return {
+    prepare,
     resume,
     unlockOnInput() {
       // A browser that blocked playback at launch can resume directly inside
@@ -793,11 +811,12 @@ export function createAudio() {
     },
     setMuted(value) {
       muted = !!value;
-      if (graph) ease(graph.master.gain, muted ? 0 : 0.68, 0.025);
+      if (graph) ease(graph.master.gain, muted || !wantsSound ? 0 : 0.68, 0.025);
       if (!muted && wantsSound) resume().catch(() => {});
     },
     suspend() {
       wantsSound = false;
+      if (graph && ctx && ctx.state !== 'closed') ease(graph.master.gain, 0, 0.015);
       return ctx && ctx.state !== 'closed' ? ctx.suspend() : Promise.resolve();
     },
     countdownBeep(isGo) {
@@ -822,7 +841,7 @@ export function createAudio() {
       }
     },
     update(state, input, stage, route) {
-      if (!graph || ctx.state !== 'running') return;
+      if (!graph || !wantsSound || ctx.state !== 'running') return;
       const now = ctx.currentTime;
       const dt = Math.min(0.12, Math.max(0, now - lastUpdate));
       lastUpdate = now;

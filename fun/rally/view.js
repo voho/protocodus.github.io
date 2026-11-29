@@ -639,6 +639,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     changeCamera() {
       mode = (mode + 1) % 3;
       snapped = true;
+      return ['Chase cam', 'Bonnet cam', 'Bumper cam'][mode];
     },
     getStats() {
       return {

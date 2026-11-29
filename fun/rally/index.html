@@ -78,13 +78,14 @@
               <div><dt><svg><use href="#i-route"/></svg>Distance</dt><dd id="stage-length">—</dd></div>
               <div><dt><svg><use href="#i-surface"/></svg>Surface</dt><dd id="stage-surface">Worn tarmac</dd></div>
               <div><dt><svg><use href="#i-ascent"/></svg>Ascent</dt><dd id="stage-ascent">—</dd></div>
+              <div id="hero-best-wrap" hidden><dt><svg><use href="#i-clock"/></svg>Best time</dt><dd id="hero-best">—</dd></div>
             </dl>
             <div class="hero-actions"><button class="primary" id="start"><svg><use href="#i-flag"/></svg>Start stage</button>
               <label class="direction-select"><svg><use href="#i-direction"/></svg><select id="direction" aria-label="Stage direction"><option value="forward">Forward</option><option value="reverse">Reverse</option></select><svg class="caret"><use href="#i-down"/></svg></label></div>
           </div>
           <button class="hero-map" id="route-briefing" aria-label="Open topographic route map"><canvas id="outline" width="276" height="112"></canvas><span>Route map ↗</span></button>
         </article>
-        <div class="car-strip"><span class="strip-label"><svg><use href="#i-car"/></svg>Current car</span><strong id="car-name">Lancia Delta HF Integrale Evoluzione</strong><button class="text-button" data-panel="garage">Change car <svg><use href="#i-arrow"/></svg></button></div>
+        <div class="car-strip"><img id="car-thumb" class="car-thumb" src="./cars/lancia.webp" width="76" height="41" alt=""><span class="strip-label"><svg><use href="#i-car"/></svg>Current car</span><strong id="car-name">Lancia Delta HF Integrale Evoluzione</strong><span id="car-meta" class="car-meta"></span><button class="text-button" data-panel="garage">Change car <svg><use href="#i-arrow"/></svg></button></div>
         <section class="stage-shelf"><div class="section-heading"><h2>Stage sectors</h2><span class="section-rule"></span><span class="section-count">04 sectors</span></div><div class="stage-cards" id="stage-cards"></div></section>
       </section>
       <section id="garage-panel" hidden><div class="page-heading"><span class="eyebrow"><span class="slash"></span>Vehicle selection</span><h1>Garage</h1></div><div id="garage-cards" class="garage-cards"></div><button class="primary back-hub" data-panel="stages">Return to race hub <svg><use href="#i-arrow"/></svg></button></section>
@@ -103,10 +104,12 @@
         </div>
         <div id="pace-note" role="group" aria-label="Co-driver pace note" hidden><svg aria-hidden="true"><use id="pace-symbol"/></svg><span id="pace-call"></span><span id="pace-distance"></span></div>
         <div class="race-tools">
+          <button class="icon-button" id="race-sound" title="Mute audio (M)" aria-label="Mute audio"><svg aria-hidden="true"><use href="#i-sound"/></svg></button>
           <button class="icon-button" id="view-camera" title="Change camera (C)" aria-label="Change camera"><svg aria-hidden="true"><use href="#i-camera"/></svg></button>
           <button class="icon-button" id="pause" title="Pause (Esc)" aria-label="Pause stage"><svg aria-hidden="true"><use href="#i-pause"/></svg></button>
         </div>
       </div>
+      <div id="camera-toast" role="status" aria-live="polite" hidden></div>
       <div id="countdown" aria-live="polite"></div>
       <div class="race-bottom">
         <div class="route-hud instrument">
@@ -118,9 +121,13 @@
           <div class="dial">
             <div class="speed-readout"><b id="speed">0</b><span>km/h</span></div>
             <div class="gear-readout"><i id="gear">1</i><span>Gear</span></div>
+            <div class="pedal-meters" aria-hidden="true">
+              <span class="pedal-bar brk" title="Brake"><i id="pedal-brake"></i></span>
+              <span class="pedal-bar gas" title="Throttle"><i id="pedal-gas"></i></span>
+            </div>
           </div>
           <div class="rpm-rail" aria-label="Engine speed"><i id="rpm-fill"></i></div>
-          <div class="boost-rail" aria-hidden="true"><i id="boost-fill"></i></div>
+          <div class="boost-row" aria-hidden="true"><span>Turbo</span><div class="boost-rail"><i id="boost-fill"></i></div></div>
         </div>
       </div>
       <div class="touch-controls" aria-label="Touch driving controls">
@@ -154,16 +161,17 @@
           <div class="load-readout"><h3 id="load-title">Preparing stage</h3><span id="load-percent" aria-hidden="true">0%</span></div>
           <progress class="stage-progress" id="load-progress" max="1" value="0" aria-label="Stage loading progress"></progress>
           <div class="load-foot"><span id="load-phase" role="status">Opening stage</span><button id="load-retry" class="primary" hidden>Retry <svg aria-hidden="true"><use href="#i-arrow"/></svg></button></div>
+          <p id="load-tip" class="load-tip"></p>
           <p id="load-status" role="status"></p>
         </div>
       </div>
     </section>
-    <div id="race-menu" class="race-overlay" hidden><div class="dialog-card"><span class="eyebrow"><span class="slash"></span><span id="menu-kicker">Time trial</span></span><h2 id="menu-title">Paused</h2><p id="menu-detail" role="status"></p><progress class="stage-progress" id="restore-progress" max="1" aria-label="Restoring graphics" hidden></progress><dl id="split-times" hidden></dl><div class="menu-buttons"><button class="primary" id="resume">Resume stage</button><button class="secondary" id="restart">Restart stage</button><button class="secondary" id="recover">Recover car <small>+3 s</small></button><button class="secondary" id="exit">Race hub</button></div></div></div>
+    <div id="race-menu" class="race-overlay" hidden><div class="dialog-card"><span class="eyebrow"><span class="slash"></span><span id="menu-kicker">Time trial</span></span><h2 id="menu-title">Paused</h2><p id="menu-detail" role="status"></p><progress class="stage-progress" id="restore-progress" max="1" aria-label="Restoring graphics" hidden></progress><dl id="split-times" hidden></dl><div class="menu-buttons"><button class="primary" id="resume">Resume stage</button><button class="secondary" id="restart">Restart stage</button><button class="secondary" id="recover">Recover car <small>+3 s</small></button><button class="secondary" id="menu-controls">Controls</button><button class="secondary" id="exit">Race hub</button></div></div></div>
   </section>
   <dialog id="map-dialog" class="dialog-card map-dialog"><div class="dialog-heading"><div><span class="eyebrow">Stage briefing</span><h2>Route map</h2></div><button class="icon-button" id="map-close" aria-label="Close route map"><svg><use href="#i-close"/></svg></button></div><canvas id="briefing-chart" role="img"></canvas><p id="map-description"></p></dialog>
   <dialog id="sector-dialog" class="dialog-card sector-dialog"><img id="sector-image" alt=""><div class="sector-brief"><div class="dialog-heading"><span class="eyebrow" id="sector-tag"></span><button class="icon-button" id="sector-close" aria-label="Close sector briefing"><svg><use href="#i-close"/></svg></button></div><h2 id="sector-name"></h2><p id="sector-brief"></p><div class="sector-next"><button class="secondary" id="sector-prev">Previous</button><button class="secondary" id="sector-next">Next sector</button></div></div></dialog>
   <dialog id="controls-dialog" class="dialog-card"><div class="dialog-heading"><h2>Driving controls</h2><button class="icon-button" id="controls-close" aria-label="Close controls"><svg><use href="#i-close"/></svg></button></div>
-    <dl class="control-list"><div><dt>Accelerate</dt><dd><kbd>W</kbd> / <kbd>↑</kbd></dd></div><div><dt>Brake / hold to reverse</dt><dd><kbd>S</kbd> / <kbd>↓</kbd></dd></div><div><dt>Steer</dt><dd><kbd>A</kbd> <kbd>D</kbd> / <kbd>←</kbd> <kbd>→</kbd></dd></div><div><dt>Handbrake</dt><dd><kbd>Space</kbd></dd></div><div><dt>Change camera</dt><dd><kbd>C</kbd></dd></div><div><dt>Recover car (+3 s)</dt><dd><kbd>R</kbd></dd></div><div><dt>Pause</dt><dd><kbd>Esc</kbd></dd></div></dl>
+    <dl class="control-list"><div><dt>Accelerate</dt><dd><kbd>W</kbd> / <kbd>↑</kbd></dd></div><div><dt>Brake / hold to reverse</dt><dd><kbd>S</kbd> / <kbd>↓</kbd></dd></div><div><dt>Steer</dt><dd><kbd>A</kbd> <kbd>D</kbd> / <kbd>←</kbd> <kbd>→</kbd></dd></div><div><dt>Handbrake</dt><dd><kbd>Space</kbd></dd></div><div><dt>Change camera</dt><dd><kbd>C</kbd></dd></div><div><dt>Recover car (+3 s)</dt><dd><kbd>R</kbd></dd></div><div><dt>Mute / unmute audio</dt><dd><kbd>M</kbd></dd></div><div><dt>Pause</dt><dd><kbd>Esc</kbd></dd></div></dl>
     <p>On a standard gamepad, steer with the left stick. Use RT for gas, LT for brake, A for handbrake, and Start to pause.</p><p class="touch-help">On touchscreens, use the on-screen steering and pedals.</p>
   </dialog>
 </body></html>

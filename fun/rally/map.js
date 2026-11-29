@@ -74,6 +74,10 @@ export function makeRouteMap(canvas, base) {
     ctx.drawImage(layouts.get(reverse) ?? layout(reverse), 0, 0);
     if (!car) return;
     const [x, y] = screen(project(car.x, car.z));
+    ctx.beginPath();
+    ctx.arc(x, y, 10, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255, 134, 80, 0.22)';
+    ctx.fill();
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(car.heading - angle);
@@ -85,7 +89,7 @@ export function makeRouteMap(canvas, base) {
     ctx.closePath();
     ctx.fillStyle = '#ffa578';
     ctx.fill();
-    ctx.strokeStyle = '#1a211e';
+    ctx.strokeStyle = '#151c19';
     ctx.lineJoin = 'round';
     ctx.lineWidth = 2.2;
     ctx.stroke();

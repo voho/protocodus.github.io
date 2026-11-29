@@ -118,6 +118,9 @@ function renderStage() {
       </button>`;
     })
     .join('');
+  const best = record(reverse);
+  $('hero-best-wrap').hidden = !best;
+  if (best) $('hero-best').textContent = stageTime(best.time);
   outline(reverse);
 }
 $('direction').addEventListener('change', (e) => {
@@ -145,15 +148,27 @@ $('sector-close').onclick = () => $('sector-dialog').close();
 
 function renderGarage() {
   $('car-name').textContent = car.name;
+  $('car-thumb').src = `./cars/${car.id}.webp`;
+  $('car-meta').textContent = `#${car.number} · ${car.powerKW} kW · ${car.mass} kg`;
   $('garage-cards').innerHTML = CARS.map(
-    (v) => `
+    (v) => {
+      const powerPct = Math.round((v.powerKW / 235) * 100);
+      const agilityPct = Math.round(((2.75 - v.wheelbase) / 0.75) * 100);
+      const ratioPct = Math.round(((v.powerKW / v.mass) / 0.19) * 100);
+      return `
     <button class="garage-card" data-car="${v.id}" aria-pressed="${v === car}">
-      <span class="car-year">${v.make} / ${v.year}</span>
-      <img loading="lazy" src="./cars/${v.id}.webp" alt="${v.name} front three-quarter view">
+      <div class="garage-top"><span class="car-year">${v.make} / ${v.year}</span><span class="car-number">#${v.number}</span></div>
+      <img src="./cars/${v.id}.webp" alt="${v.name} front three-quarter view">
       <strong>${v.name.slice(v.make.length + 1)}</strong>
-      <span class="car-spec">${v.engine} · ${v.powerKW} kW · ${v.drive}</span>
+      <span class="car-spec">${v.engine} · ${v.powerKW} kW · ${v.mass} kg</span>
+      <div class="car-stats" aria-hidden="true">
+        <div><span>Power</span><i><b style="width:${Math.min(100, powerPct)}%"></b></i></div>
+        <div><span>Agility</span><i><b style="width:${Math.min(100, agilityPct)}%"></b></i></div>
+        <div><span>Punch</span><i><b style="width:${Math.min(100, ratioPct)}%"></b></i></div>
+      </div>
       <span class="car-select">${v === car ? '✓ Selected' : 'Select car'}</span>
-    </button>`,
+    </button>`;
+    },
   ).join('');
 }
 $('garage-cards').addEventListener('click', (e) => {
@@ -194,16 +209,20 @@ function finish(time, splits) {
 function setSound() {
   sound.setMuted(muted);
   const label = muted ? 'Unmute audio' : 'Mute audio';
-  $('sound').innerHTML = icon(muted ? 'mute' : 'sound');
-  $('sound').setAttribute('aria-label', label);
-  $('sound').title = label;
+  for (const id of ['sound', 'race-sound']) {
+    const el = $(id);
+    if (!el) continue;
+    el.innerHTML = icon(muted ? 'mute' : 'sound');
+    el.setAttribute('aria-label', label);
+    el.title = id === 'race-sound' ? `${label} (M)` : label;
+  }
 }
-$('sound').onclick = () => {
+$('sound').onclick = $('race-sound').onclick = () => {
   muted = !muted;
   save('muted', muted);
   setSound();
 };
-document.querySelector('.controls-open').onclick = () => $('controls-dialog').showModal();
+document.querySelector('.controls-open').onclick = $('menu-controls').onclick = () => $('controls-dialog').showModal();
 $('controls-close').onclick = () => $('controls-dialog').close();
 for (const d of document.querySelectorAll('dialog'))
   d.addEventListener('click', (e) => {
@@ -234,6 +253,7 @@ function exitRace() {
   $('race-menu').hidden = true;
   $('loading').hidden = true;
   document.body.style.overflow = '';
+  renderStage();
   $('start').focus();
   measureDisplayCadence();
   // Reuse the stage when changing cars or reversing it in the hub. Relinquish
@@ -241,6 +261,12 @@ function exitRace() {
   clearTimeout(releaseTimer);
   releaseTimer = setTimeout(releaseView, 90000);
 }
+
+const loadTips = [
+  'Tip: Finish braking before crests — the road drops away fast over Bukovina.',
+  'Tip: Tap Handbrake (Space) on hairpins to rotate the nose cleanly around the apex.',
+  'Tip: Press C to switch between Chase, Bonnet, and Bumper cameras · M mutes audio.',
+];
 
 function showLoading() {
   const quick = !!retainedView;
@@ -261,6 +287,7 @@ function showLoading() {
   $('loading').setAttribute('aria-labelledby', quick ? 'load-title' : 'load-stage');
   $('load-title').textContent = quick ? 'Returning to the stage' : 'Preparing stage';
   $('load-status').textContent = '';
+  $('load-tip').textContent = quick ? '' : loadTips[reverse ? 1 : 0];
   $('load-progress').value = 0;
   $('load-percent').textContent = '0%';
   $('load-phase').textContent = 'Opening stage';
@@ -278,6 +305,7 @@ function start() {
   activeLoad = controller;
   const prior = previousLoad;
   showLoading();
+  sound.prepare(car.id).catch(() => {});
   function onProgress(fraction, phase) {
     if (signal.aborted) return;
     fraction = Math.max($('load-progress').value, Math.min(1, fraction));
@@ -292,7 +320,6 @@ function start() {
       // to this canvas even if the driver immediately starts another run.
       await prior;
       await nextPaint(signal);
-      sound.resume().catch(() => {});
       const [{ startRace }, { createView }, { prepareDrivingRoute }] = await Promise.all([
         import('./race.js'), import('./view.js'), import('./stages.js'),
       ]);
@@ -319,6 +346,15 @@ function start() {
         bestSplits: record(reverse)?.splits,
         onFinish: finish,
         onExit: exitRace,
+        onReady() {
+          if (signal.aborted) return;
+          $('hub').hidden = true;
+          $('hub').inert = false;
+          $('race').classList.remove('quick-grid');
+          $('loading').hidden = true;
+          $('race-hud').hidden = false;
+          $('road-view').focus();
+        },
         signal,
         onProgress,
       });
@@ -327,12 +363,6 @@ function start() {
         signal.throwIfAborted();
       }
       race = session;
-      $('hub').hidden = true;
-      $('hub').inert = false;
-      $('race').classList.remove('quick-grid');
-      $('loading').hidden = true;
-      $('race-hud').hidden = false;
-      $('road-view').focus();
     } catch (error) {
       releaseView();
       if (activeLoad !== controller) return;

@@ -36,6 +36,7 @@ export async function startRace({
   bestSplits,
   onFinish,
   onExit,
+  onReady,
   signal,
   onProgress,
 }) {
@@ -73,6 +74,17 @@ export async function startRace({
   const splits = [];
   let splitDisplayUntil = 0;
   let lastAlertNote = null;
+  let toastTimer = null;
+  function showCameraToast(label) {
+    const toast = $('camera-toast');
+    if (!toast || !label) return;
+    toast.textContent = label;
+    toast.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      toast.hidden = true;
+    }, 1300);
+  }
   function clear() {
     held.clear();
     touches.clear();
@@ -118,6 +130,7 @@ export async function startRace({
       sound.suspend().catch(() => {});
     }
     $('race-menu').hidden = false;
+    $('race-menu').firstElementChild.dataset.best = String(!!(done && summary?.best));
     $('menu-kicker').textContent = stage.name + ' / ' + direction;
     $('menu-title').textContent = done ? 'Stage complete' : 'Stage paused';
     $('menu-detail').textContent = done
@@ -127,14 +140,21 @@ export async function startRace({
     if (done) {
       const times = [...splits, elapsed];
       $('split-times').innerHTML = route.sectors
-        .map(
-          (sector, i) =>
-            `<div><dt>${sector.name}</dt><dd>${stageTime(times[i] - (times[i - 1] ?? 0))}</dd></div>`,
-        )
+        .map((sector, i) => {
+          const sec = times[i] - (times[i - 1] ?? 0);
+          const prev = bestSplits?.[i];
+          const diff = prev != null && !summary?.best ? sec - prev : null;
+          const badge =
+            diff == null
+              ? ''
+              : ` <small class="split-delta ${diff <= 0 ? 'ahead' : 'behind'}">${diff <= 0 ? '-' : '+'}${Math.abs(diff).toFixed(2)}s</small>`;
+          return `<div><dt>${sector.name}${badge}</dt><dd>${stageTime(sec)}</dd></div>`;
+        })
         .join('');
     }
     $('resume').hidden = done;
     $('recover').hidden = done || previousMode === 'countdown';
+    $('menu-controls').hidden = done;
     $('restart').textContent = done ? 'Race again' : 'Restart stage';
     (done ? $('restart') : $('resume')).focus();
   }
@@ -214,6 +234,8 @@ export async function startRace({
     const rpm = clamp(state.rpm / state.setup.redline, 0, 1);
     $('rpm-fill').style.transform = 'scaleX(' + rpm + ')';
     $('boost-fill').style.transform = 'scaleX(' + clamp(state.boost || 0, 0, 1) + ')';
+    $('pedal-gas').style.transform = 'scaleY(' + clamp(input.throttle, 0, 1) + ')';
+    $('pedal-brake').style.transform = 'scaleY(' + clamp(Math.max(input.brake, input.handbrake), 0, 1) + ')';
     $('gauge').dataset.shift = rpm > 0.9 ? '1' : '0';
     $('gauge').dataset.rpmZone = rpm > 0.9 ? '3' : rpm > 0.78 ? '2' : rpm > 0.55 ? '1' : '0';
     $('gauge').dataset.slip = (state.slip || 0) > 0.34 ? '1' : '0';
@@ -330,7 +352,8 @@ export async function startRace({
       held.add(e.code);
     }
     if (!e.repeat && e.code === 'KeyR') recover();
-    if (!e.repeat && e.code === 'KeyC') view.changeCamera();
+    if (!e.repeat && e.code === 'KeyC') showCameraToast(view.changeCamera());
+    if (!e.repeat && e.code === 'KeyM') $('race-sound')?.click();
   });
   on(window, 'keyup', (e) => {
     if (keys[e.code]) held.delete(e.code);
@@ -392,7 +415,7 @@ export async function startRace({
   });
   on($('exit'), 'click', onExit);
   on($('view-camera'), 'click', () => {
-    view.changeCamera();
+    showCameraToast(view.changeCamera());
     canvas.focus();
   });
   document.querySelectorAll('[data-drive]').forEach((b) => {
@@ -413,6 +436,8 @@ export async function startRace({
   });
   for (const id of ['resume', 'restart', 'recover']) $(id).disabled = false;
   $('restore-progress').hidden = true;
+  $('camera-toast').hidden = true;
+  onReady?.();
   restart();
   if (document.hidden) pause();
   last = performance.now();
@@ -420,6 +445,8 @@ export async function startRace({
   return {
     dispose() {
       cancelAnimationFrame(frame);
+      clearTimeout(toastTimer);
+      $('camera-toast').hidden = true;
       restoreController?.abort();
       events.abort();
       clear();
