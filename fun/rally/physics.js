@@ -22,19 +22,19 @@ const approach = (v, target, frequency, dt) => v + (target - v) * -Math.expm1(-f
 
 const SETUPS = {
   subaru: {
-    wheelbase: 2.52, frontWeight: 0.57, frontDrive: 0.38, cg: 0.48, inertia: 1.23,
+    wheelbase: 2.52, frontWeight: 0.57, frontDrive: 0.42, cg: 0.48, inertia: 1.23,
     gears: [3.083, 2.062, 1.545, 1.151, 0.825], final: 4.44, redline: 7650, peak: 6100,
-    turboLag: 3.3, antiLag: 0.32, trailRotate: 0.34, springK: 142, dampC: 15.6,
+    turboLag: 3.3, antiLag: 0.32, trailRotate: 0.22, springK: 142, dampC: 15.6,
   },
   lancia: {
-    wheelbase: 2.48, frontWeight: 0.60, frontDrive: 0.47, cg: 0.53, inertia: 1.16,
+    wheelbase: 2.48, frontWeight: 0.60, frontDrive: 0.48, cg: 0.53, inertia: 1.16,
     gears: [3.50, 2.18, 1.52, 1.16, 0.93], final: 3.85, redline: 6600, peak: 5750,
-    turboLag: 3.1, antiLag: 0.38, trailRotate: 0.28, springK: 148, dampC: 16.2,
+    turboLag: 3.1, antiLag: 0.38, trailRotate: 0.19, springK: 148, dampC: 16.2,
   },
   audi: {
     wheelbase: 2.20, frontWeight: 0.61, frontDrive: 0.50, cg: 0.50, inertia: 1.30,
     gears: [3.60, 2.13, 1.46, 1.07, 0.78], final: 4.11, redline: 7250, peak: 6650,
-    turboLag: 1.85, antiLag: 0.52, trailRotate: 0.40, springK: 156, dampC: 15.0,
+    turboLag: 1.85, antiLag: 0.52, trailRotate: 0.26, springK: 156, dampC: 15.0,
   },
 };
 
@@ -46,9 +46,9 @@ function surfaceRoughnessSignal(x, z) {
 }
 
 const SURFACES = {
-  asphalt: { grip: 1.13, stiffness: 8.5, rolling: 0.014, roughness: 0.008 },
-  gravel: { grip: 0.80, stiffness: 5.7, rolling: 0.031, roughness: 0.035 },
-  'broken tarmac': { grip: 0.96, stiffness: 7.1, rolling: 0.022, roughness: 0.025 }
+  asphalt: { grip: 1.18, stiffness: 9.2, rolling: 0.013, roughness: 0.007 },
+  gravel: { grip: 0.86, stiffness: 6.4, rolling: 0.027, roughness: 0.030 },
+  'broken tarmac': { grip: 1.03, stiffness: 7.9, rolling: 0.019, roughness: 0.021 }
 };
 
 export function createVehicle(car, stage, route) {
@@ -177,7 +177,7 @@ function transmission(state, throttle, brake, dt) {
 function cornerForce(sideVelocity, forwardSpeed, stiffness, forceLimit) {
   const slipAngle = Math.atan2(sideVelocity, Math.max(2.8, Math.abs(forwardSpeed)));
   // The loose-surface tyre still develops sliding force beyond peak slip.
-  const falloff = 1 - 0.11 * clamp((Math.abs(slipAngle) - 0.23) / 0.52, 0, 1);
+  const falloff = 1 - 0.07 * clamp((Math.abs(slipAngle) - 0.23) / 0.52, 0, 1);
   return -forceLimit * Math.tanh(stiffness * slipAngle) * falloff;
 }
 
@@ -237,10 +237,10 @@ function resolveContacts(state, route) {
     const arm = lever * normalSide - across * normalLong;
     const incoming = state.speed * normalLong + state.sideSpeed * normalSide + state.yawRate * arm;
     if (incoming >= 0) continue;
-    const impulse = -1.08 * incoming / (1 + arm * arm / state.setup.inertia);
+    const impulse = -1.03 * incoming / (1 + arm * arm / state.setup.inertia);
     state.speed += impulse * normalLong;
     state.sideSpeed += impulse * normalSide;
-    state.yawRate = clamp(state.yawRate + impulse * arm / state.setup.inertia, -2.3, 2.3);
+    state.yawRate = clamp(state.yawRate + impulse * arm * 0.62 / state.setup.inertia, -1.55, 1.55);
     state.impact = Math.max(state.impact, Math.min(1, -incoming / 13));
   }
 }
@@ -347,7 +347,7 @@ function followTerrain(state, route, road, dt) {
 // Calibrated rack lock decreases with speed. Small key presses at motorway
 // speed produce a correction, while full lock remains available in hairpins.
 export function steeringLimit(speed) {
-  return (7.3 + 27 / (1 + (Math.abs(speed) / 11.8) ** 1.85)) * Math.PI / 180;
+  return (6.8 + 27.5 / (1 + (Math.abs(speed) / 11.4) ** 1.90)) * Math.PI / 180;
 }
 
 function integrate(state, input, dt, car, route) {
@@ -381,8 +381,8 @@ function integrate(state, input, dt, car, route) {
   const offDelta = ((state.wheelOff[1] + state.wheelOff[3]) - (state.wheelOff[0] + state.wheelOff[2])) * 0.5;
   const wetDelta = ((state.wheelWet[1] + state.wheelWet[3]) - (state.wheelWet[0] + state.wheelWet[2])) * 0.5;
   const tarmacGrip = surface.grip * (1 - state.wetness * 0.085);
-  const grip = tarmacGrip + (.62 - tarmacGrip) * off;
-  const stiffness = surface.stiffness + (4.8 - surface.stiffness) * off;
+  const grip = tarmacGrip + (.74 - tarmacGrip) * off;
+  const stiffness = surface.stiffness + (5.8 - surface.stiffness) * off;
   const setup = state.setup;
   const mass = car.mass || 1250;
   const frontArm = setup.wheelbase * (1 - setup.frontWeight);
@@ -394,7 +394,7 @@ function integrate(state, input, dt, car, route) {
   const rack = steeringLimit(speed);
   const demand = rack * steerInput * (.89 + .11 * steerInput * steerInput);
   const unwind = state.steer * (demand - state.steer) < 0;
-  const steerResponse = unwind ? 10.4 : 7.5 - 3.8 * smooth(6, 29, absSpeed);
+  const steerResponse = unwind ? 12.2 : 8.4 - 4.0 * smooth(6, 30, absSpeed);
   state.steer = approach(state.steer, demand, steerResponse, dt);
   const sinSteer = Math.sin(state.steer), cosSteer = Math.cos(state.steer);
   const drive = transmission(state, throttle, brake, dt);
@@ -404,8 +404,8 @@ function integrate(state, input, dt, car, route) {
   state.brakePressure = approach(state.brakePressure, drive.brake ** 1.14, drive.brake > state.brakePressure ? 12 + 9 * drive.brake : 19, dt);
   const brakeForce = state.brakePressure * weight * 1.28 * motionSign;
   const supportLoad = state.normalLoad * state.contactLoad;
-  const frontGrip = (surface.grip + (.62 - surface.grip) * state.frontOff) * frontLoad * supportLoad;
-  const rearGrip = (surface.grip + (.63 - surface.grip) * state.rearOff) * rearLoad * supportLoad * (1 - .40 * hand);
+  const frontGrip = (surface.grip + (.74 - surface.grip) * state.frontOff) * frontLoad * supportLoad;
+  const rearGrip = (surface.grip + (.75 - surface.grip) * state.rearOff) * rearLoad * supportLoad * (1 - .40 * hand);
   const frontSideV = (side + state.yawRate * frontArm) * cosSteer - speed * sinSteer;
   const frontLongV = speed * cosSteer + (side + state.yawRate * frontArm) * sinSteer;
   const rearSideV = side - state.yawRate * rearArm;
@@ -414,22 +414,22 @@ function integrate(state, input, dt, car, route) {
   const frontTurn = clamp(2.7 * Math.abs(frontSideV) / Math.max(3, absSpeed), 0, 1);
   const rearTurn = clamp(3.2 * Math.abs(rearSideV) / Math.max(3, absSpeed), 0, 1);
   const brakeBias = clamp(frontLoad / weight + .045, .60, .80);
-  const frontLimit = frontGrip * (.985 - .29 * frontTurn);
-  const rearLimit = rearGrip * (.95 - .43 * rearTurn);
+  const frontLimit = frontGrip * (.985 - .24 * frontTurn);
+  const rearLimit = rearGrip * (.96 - .36 * rearTurn);
   const frontBrake = clamp(brakeForce * brakeBias, -frontLimit, frontLimit);
   const rearBrake = clamp(brakeForce * (1 - brakeBias), -rearLimit, rearLimit);
   const frontLong = clamp(driveForce * setup.frontDrive - frontBrake, -frontGrip, frontGrip);
   const rearLong = clamp(driveForce * (1 - setup.frontDrive) - rearBrake - hand * weight * .61 * motionSign, -rearGrip, rearGrip);
-  const fBudget = Math.max(.20, Math.sqrt(Math.max(0, 1 - (frontLong / frontGrip) ** 2)));
-  const rBudget = Math.max(.22 - .16 * hand, Math.sqrt(Math.max(0, 1 - (rearLong / rearGrip) ** 2)));
+  const fBudget = Math.max(.36, Math.sqrt(Math.max(0, 1 - (frontLong / frontGrip) ** 2)));
+  const rBudget = Math.max(.32 - .24 * hand, Math.sqrt(Math.max(0, 1 - (rearLong / rearGrip) ** 2)));
   const frontCorner = cornerForce(frontSideV, frontLongV, stiffness, frontGrip * fBudget);
   const rearCorner = cornerForce(rearSideV, speed, stiffness + 1.35, rearGrip * rBudget);
   const frontSide = frontCorner * cosSteer + frontLong * sinSteer;
   const frontForward = frontLong * cosSteer - frontCorner * sinSteer;
 
-  const rolling = (surface.rolling + 0.075 * off) * weight;
+  const rolling = (surface.rolling + 0.052 * off) * weight;
   const engineDrag = drive.torqueFactor === 0 && state.gear !== -1 ? mass * Math.min(0.80, absSpeed * 0.042) : 0;
-  const resistance = motionSign * (rolling + engineDrag) + speed * absSpeed * (0.46 + 1.75 * off);
+  const resistance = motionSign * (rolling + engineDrag) + speed * absSpeed * (0.46 + 1.15 * off);
   const ax = (frontForward + rearLong - resistance) / mass - G * Math.sin(state.groundPitch);
   const ay = (frontSide + rearCorner) / mass - G * Math.sin(state.groundRoll);
   let yawAccel = (frontSide * frontArm - rearCorner * rearArm) / (mass * setup.inertia);
@@ -440,11 +440,12 @@ function integrate(state, input, dt, car, route) {
   const rateLimit = grip * G / Math.max(4, absSpeed);
   const yawDemand = clamp(speed * Math.tan(state.steer) / (setup.wheelbase + .0038 * speed * speed), -rateLimit, rateLimit);
   const excess = state.yawRate - clamp(state.yawRate, Math.min(0, yawDemand), Math.max(0, yawDemand));
-  const vergeDragYaw = offDelta * (0.042 * absSpeed) * motionSign;
-  const splitBrakeYaw = -(offDelta * 0.24 + wetDelta * 0.08) * state.brakePressure * smooth(3, 18, absSpeed) * motionSign;
+  const vergeDragYaw = offDelta * (0.018 * absSpeed) * motionSign;
+  const splitBrakeYaw = -(offDelta * 0.10 + wetDelta * 0.04) * state.brakePressure * smooth(3, 18, absSpeed) * motionSign;
   const trailTurn = setup.trailRotate * state.brakePressure * Math.sin(state.steer) * smooth(5, 22, absSpeed) * (1 - smooth(0.16, 0.42, Math.abs(drift))) * (1 - hand);
-  yawAccel += assist * (clamp(drift, -.8, .8) * 8.8 - excess * (2.9 + 1.7 * state.brakePressure)) + vergeDragYaw + splitBrakeYaw + trailTurn;
-  yawAccel -= state.yawRate * (.71 + .43 * off);
+  const countersteerHelp = steerInput * drift < 0 ? 1 + 0.35 * smooth(0.05, 0.25, Math.abs(drift)) * Math.abs(steerInput) : 1;
+  yawAccel += assist * (clamp(drift, -.85, .85) * 10.6 * countersteerHelp - excess * (3.8 + 2.1 * state.brakePressure)) + vergeDragYaw + splitBrakeYaw + trailTurn;
+  yawAccel -= state.yawRate * (.82 + .46 * off);
   state.speed += (ax + state.yawRate * side) * dt;
   state.sideSpeed += (ay - state.yawRate * speed) * dt;
   state.yawRate = clamp(state.yawRate + yawAccel * dt, -2.5, 2.5);

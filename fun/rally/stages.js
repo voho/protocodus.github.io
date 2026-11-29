@@ -55,8 +55,8 @@ export function prepareDrivingRoute(layout) {
   return { ...layout, heightAt, heightAtProjection, obstacles: [], brook };
 }
 
-export function buildWorld(scene, stage, route) {
-  return populateWorld(scene, stage, route);
+export function buildWorld(scene, stage, route, caps) {
+  return populateWorld(scene, stage, route, caps);
 }
 
 export function buildWorldAsync(scene, stage, route, options) {

@@ -144,6 +144,55 @@ export function distantShadow(scene, size) {
   return light;
 }
 
+const cascadeLightingSoft = THREE.ShaderChunk.lights_fragment_begin.replace(
+  /directLight\.color \*= [^;]*getShadow\( directionalShadowMap\[ i \][^;]+;/,
+  (standard) => `
+    #if NUM_DIR_LIGHT_SHADOWS == 2 && UNROLLED_LOOP_INDEX == 0
+      if (receiveShadow && directLight.visible) {
+        vec3 nearCoord = vDirectionalShadowCoord[0].xyz / vDirectionalShadowCoord[0].w;
+        vec2 edge = abs(nearCoord.xy * 2.0 - 1.0);
+        float blend = smoothstep(.73, .97, max(edge.x, edge.y));
+        if (nearCoord.z < .005 || nearCoord.z > .995) blend = 1.0;
+        float closeLight = 1.0, farLight = 1.0;
+        if (blend < 1.0) {
+          float ang = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) * 6.2831853;
+          float cs = cos(ang), sn = sin(ang);
+          mat2 rot = mat2(cs, -sn, sn, cs);
+          vec2 texel = 1.55 / directionalLightShadows[0].shadowMapSize;
+          float acc = 0.0;
+          vec4 sc = vDirectionalShadowCoord[0];
+          vec2 o0 = rot * vec2(-0.62, 0.31) * texel * sc.w;
+          vec2 o1 = rot * vec2(0.45, -0.58) * texel * sc.w;
+          vec2 o2 = rot * vec2(0.74, 0.42) * texel * sc.w;
+          vec2 o3 = rot * vec2(-0.34, -0.78) * texel * sc.w;
+          acc += getShadow(directionalShadowMap[0], directionalLightShadows[0].shadowMapSize,
+            directionalLightShadows[0].shadowIntensity, directionalLightShadows[0].shadowBias,
+            directionalLightShadows[0].shadowRadius, vec4(sc.xy + o0, sc.z, sc.w));
+          acc += getShadow(directionalShadowMap[0], directionalLightShadows[0].shadowMapSize,
+            directionalLightShadows[0].shadowIntensity, directionalLightShadows[0].shadowBias,
+            directionalLightShadows[0].shadowRadius, vec4(sc.xy + o1, sc.z, sc.w));
+          acc += getShadow(directionalShadowMap[0], directionalLightShadows[0].shadowMapSize,
+            directionalLightShadows[0].shadowIntensity, directionalLightShadows[0].shadowBias,
+            directionalLightShadows[0].shadowRadius, vec4(sc.xy + o2, sc.z, sc.w));
+          acc += getShadow(directionalShadowMap[0], directionalLightShadows[0].shadowMapSize,
+            directionalLightShadows[0].shadowIntensity, directionalLightShadows[0].shadowBias,
+            directionalLightShadows[0].shadowRadius, vec4(sc.xy + o3, sc.z, sc.w));
+          closeLight = acc * 0.25;
+        }
+        if (blend > 0.0) {
+          farLight = getShadow(directionalShadowMap[1], directionalLightShadows[1].shadowMapSize,
+            directionalLightShadows[1].shadowIntensity, directionalLightShadows[1].shadowBias,
+            directionalLightShadows[1].shadowRadius, vDirectionalShadowCoord[1]);
+          vec2 farEdge = abs(vDirectionalShadowCoord[1].xy * 2.0 - 1.0);
+          farLight = mix(farLight, 1.0, smoothstep(.77, .99, max(farEdge.x, farEdge.y)));
+        }
+        directLight.color *= mix(closeLight, farLight, blend);
+      }
+    #elif NUM_DIR_LIGHT_SHADOWS != 2
+      ${standard}
+    #endif`,
+);
+
 const cascadeLighting = THREE.ShaderChunk.lights_fragment_begin.replace(
   /directLight\.color \*= [^;]*getShadow\( directionalShadowMap\[ i \][^;]+;/,
   (standard) => `
@@ -193,7 +242,8 @@ const atmoFogFragment = `
 #endif
 `;
 
-export function applyStageLighting(scene) {
+export function applyStageLighting(scene, caps) {
+  const softPCF = Boolean(caps?.pcfSoftShadows);
   const materials = new Set();
   scene.traverse((node) => {
     for (const mat of Array.isArray(node.material) ? node.material : [node.material]) {
@@ -221,7 +271,7 @@ export function applyStageLighting(scene) {
       if (!material.isMeshBasicMaterial) {
         shader.fragmentShader = shader.fragmentShader.replace(
           '#include <lights_fragment_begin>',
-          cascadeLighting,
+          softPCF ? cascadeLightingSoft : cascadeLighting,
         );
       }
       if (material.fog !== false) {
@@ -244,7 +294,7 @@ export function applyStageLighting(scene) {
           .replace('#include <fog_fragment>', '');
       }
     };
-    material.customProgramCacheKey = () => originalKey + '/bohemian-sun-v2';
+    material.customProgramCacheKey = () => originalKey + (softPCF ? '/bohemian-sun-pcf4' : '/bohemian-sun-v2');
     material.needsUpdate = true;
   }
 }

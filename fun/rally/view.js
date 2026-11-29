@@ -9,6 +9,7 @@ import { makeTyreSpray } from './tyre-spray.js';
 import { createStageEffects } from './effects.js';
 import { applyStageLighting, distantShadow, positionShadow, sunDirection } from './world/daylight.js';
 import { createPostProcess } from './postprocess.js';
+import { detectShaderCaps } from './world/shader-caps.js';
 
 export async function createView(canvas, stage, base, route, car, options = {}) {
   measureDisplayCadence(true);
@@ -19,10 +20,8 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     throw new Error('WebGL 2 is unavailable.');
   }
   const gl = renderer.getContext();
-  const gpuInfo = gl.getExtension('WEBGL_debug_renderer_info');
-  const software = !!gpuInfo && /SwiftShader|llvmpipe|softpipe|software rasterizer/i.test(
-    gl.getParameter(gpuInfo.UNMASKED_RENDERER_WEBGL),
-  );
+  const caps = detectShaderCaps(renderer);
+  const software = caps.software;
   // CPU rasterizers spend seconds building a distant forest depth map.
   // Retain the baked canopy shading and receiver contact shadows on them.
   renderer.shadowMap.enabled = !software;
@@ -30,9 +29,9 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.04;
-  const post = software ? null : createPostProcess(renderer);
+  const post = caps.hdrPost ? createPostProcess(renderer) : null;
   const scene = new THREE.Scene(),
-    camera = new THREE.PerspectiveCamera(54, 1, 0.12, 6000);
+    camera = new THREE.PerspectiveCamera(58, 1, 0.12, 5500);
   let world, model, marks, spray, effects, sun, broadSun;
   const shadowCenter = new THREE.Vector3();
   const carCasters = [];
@@ -103,6 +102,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     world = await buildWorldAsync(scene, stage, base, {
       signal: options.signal,
       onProgress: (fraction, label) => options.onProgress?.(0.03 + fraction * 0.52, label),
+      caps,
     });
     sun = world.sun || scene.getObjectByProperty('isDirectionalLight', true);
     if (sun) {
@@ -117,7 +117,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       scene.add(sun.target);
       if (!software) broadSun = distantShadow(scene, fullShadowSize);
     }
-    applyStageLighting(scene);
+    applyStageLighting(scene, caps);
     // Terrain and roadside props have their final world transforms. The car
     // articulates in draw(), and positionShadow moves the two light rigs.
     scene.updateMatrixWorld(true);
@@ -225,7 +225,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     effects = createStageEffects(scene, car);
     await waitForAssets(model.ready, signal);
     carId = car.id;
-    applyStageLighting(model.group);
+    applyStageLighting(model.group, caps);
   }
 
   async function warmPrograms(root, signal, onProgress) {
@@ -386,7 +386,11 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     });
     model.group.updateMatrixWorld();
     const driftBias = mode === 0 ? THREE.MathUtils.clamp(s.driftAngle || 0, -0.45, 0.45) * 0.4 : 0;
-    const targetYaw = s.heading + driftBias;
+    const aheadRoad = route.sample(Math.min(route.length, (s.distance || 0) + 18));
+    const roadAheadBias = mode === 0
+      ? Math.atan2(Math.sin((aheadRoad?.heading ?? s.heading) - s.heading), Math.cos((aheadRoad?.heading ?? s.heading) - s.heading)) * 0.25
+      : 0;
+    const targetYaw = s.heading + driftBias + roadAheadBias;
     const gap = Math.atan2(Math.sin(targetYaw - yaw), Math.cos(targetYaw - yaw));
     yaw = snapped || mode !== 0 ? targetYaw : yaw + gap * (1 - Math.exp(-dt * 7));
     const fx = Math.sin(yaw),
@@ -395,14 +399,14 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     const speed = Math.min(Math.abs(s.speed), 55);
     if (mode === 0) {
       const longG = THREE.MathUtils.clamp(s.longitudinalG || 0, -0.8, 0.8);
-      const trail = 6.2 + speed * 0.024 + longG * 0.34;
+      const trail = 5.85 + speed * 0.022 + longG * 0.30;
       eye.set(
         s.x - fx * trail,
-        s.y + 2.65 + speed * 0.011 - Math.sin(s.groundPitch) * trail,
+        s.y + 2.38 + speed * 0.010 - Math.sin(s.groundPitch) * trail,
         s.z - fz * trail,
       );
       eye.y = Math.max(eye.y, route.heightAt(eye.x, eye.z, s.distance) + 0.8);
-      target.set(s.x + fx * 4.2, s.y + 1.0 + Math.sin(s.groundPitch) * 4.2, s.z + fz * 4.2);
+      target.set(s.x + fx * 7.5, s.y + 1.05 + Math.sin(s.groundPitch) * 7.5, s.z + fz * 7.5);
     } else if (mode === 1) {
       eye.set(s.x + fx * 0.25, s.y + car.height + 0.1, s.z + fz * 0.25);
       target.set(s.x + fx * 25, eye.y + Math.sin(s.pitch) * 25 - 0.62, s.z + fz * 25);
@@ -433,8 +437,8 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     }
     const speedFovN = THREE.MathUtils.clamp((speed - 10) / 38, 0, 1);
     const speedFovT = speedFovN * speedFovN * (3 - 2 * speedFovN);
-    const baseFov = mode === 0 ? 54 : mode === 1 ? 58 : 62;
-    const addFov = mode === 0 ? 8.5 : mode === 1 ? 7 : 8;
+    const baseFov = mode === 0 ? 58 : mode === 1 ? 62 : 66;
+    const addFov = mode === 0 ? 9.0 : mode === 1 ? 7.5 : 8.0;
     const targetFov = baseFov + speedFovT * addFov + Math.max(0, s.longitudinalG || 0) * (mode === 0 ? 1.5 : 1.0);
     const nextFov = snapped || dt <= 0 ? targetFov : camera.fov + (targetFov - camera.fov) * (1 - Math.exp(-dt * 6));
     if (Math.abs(camera.fov - nextFov) > 0.02) {
@@ -465,6 +469,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       }
     }
     snapped = false;
+    world.updateCarWake?.(s);
     world.update?.(camera, activeDetail, broadUpdated);
     spray.update(s, dt, renderedHeight, camera.fov);
     effects?.update(s, dt, camera, renderedHeight, camera.fov, activeDetail);

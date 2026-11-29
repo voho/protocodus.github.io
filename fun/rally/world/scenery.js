@@ -9,6 +9,8 @@ import { finishSteps, phase, runSteps, waitForAssets } from './construction.js';
 import { carOcclusion } from './car-occlusion.js';
 import { stageTextureLoader } from './stage-textures.js';
 import { loadDaylight, sunDirection } from './daylight.js';
+import { unpackBlenderProps } from './blender-props.js';
+import { defaultShaderCaps } from './shader-caps.js';
 
 function randomGenerator(seed) {
   let s = seed >>> 0;
@@ -18,7 +20,7 @@ function randomGenerator(seed) {
   };
 }
 
-function worldTask(scene, stage, route, fail) {
+function worldTask(scene, stage, route, fail, caps = defaultShaderCaps()) {
   const root = new THREE.Group();
   root.name = stage.name;
   scene.add(root);
@@ -51,7 +53,7 @@ function worldTask(scene, stage, route, fail) {
     t.name = name;
     t.colorSpace = THREE.SRGBColorSpace;
     t.wrapS = t.wrapT = clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
-    t.anisotropy = 4;
+    t.anisotropy = caps.anisotropy ?? 4;
     textures.set(name, t);
     return t;
   };
@@ -90,7 +92,9 @@ function worldTask(scene, stage, route, fail) {
   const ctx = {
     root,
     stage,
+    caps,
     carOcclusion: carOcclusion(),
+    carWake: { value: new THREE.Vector4(0, -1000, 0, 0) },
     route: { ...route, obstacles: [] },
     random,
     texture,
@@ -103,6 +107,8 @@ function worldTask(scene, stage, route, fail) {
     drives: [],
     eye: new THREE.Vector3(),
     windTime: { value: 0 },
+    carWake: { value: new THREE.Vector4(0, -1000, 0, 0) },
+    caps,
     sun,
     sunDirection,
   };
@@ -126,27 +132,60 @@ function worldTask(scene, stage, route, fail) {
       }
     return shade;
   };
+  const blenderGeos = unpackBlenderProps();
   const box = new THREE.BoxGeometry(1, 1, 1),
     pole = new THREE.CylinderGeometry(0.5, 0.51, 1, 8),
-    boulder = new THREE.IcosahedronGeometry(1, 1);
-  const rockPos = boulder.getAttribute('position');
-  for (let i = 0; i < rockPos.count; i++) {
-    const x = rockPos.getX(i),
-      y = rockPos.getY(i),
-      z = rockPos.getZ(i);
-    const n = 1 + 0.14 * Math.sin(x * 8 + y * 12 + z * 7) + 0.07 * Math.cos(x * 15 - z * 11);
-    rockPos.setXYZ(i, x * n, Math.max(-0.66, y * n), z * n);
-  }
-  boulder.computeVertexNormals();
+    boulder = blenderGeos.sculptedBoulderA;
   const masonry = new THREE.MeshLambertMaterial({ map: texture('old_stone_wall') });
   const tile = new THREE.MeshLambertMaterial({ map: texture('clay_roof_tiles') });
-  const stone = new THREE.MeshLambertMaterial({ map: texture('rock_face') });
+  const rockNorm = texture('geology/tower-normal');
+  rockNorm.colorSpace = THREE.NoColorSpace;
+  const rockFace = texture('geology/tower-face');
+  const stone = caps.advanced
+    ? new THREE.MeshStandardMaterial({
+        map: rockFace,
+        normalMap: rockNorm,
+        normalScale: new THREE.Vector2(0.72, 0.72),
+        vertexColors: true,
+        roughness: 0.94,
+        metalness: 0.02,
+      })
+    : new THREE.MeshLambertMaterial({ map: rockFace, vertexColors: true });
   const wood = new THREE.MeshLambertMaterial({ map: texture('weathered_brown_planks') });
   const plaster = new THREE.MeshLambertMaterial({ map: texture('plastered_wall_04') });
   const plain = new THREE.MeshLambertMaterial();
-  ctx.geos = { box, pole, boulder };
-  ctx.mats = { plain, masonry, tile, stone, wood, plaster };
-  for (const resource of [box, pole, boulder, masonry, tile, stone, wood, plaster, plain])
+  const prop = caps.advanced
+    ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.08 })
+    : new THREE.MeshLambertMaterial({ vertexColors: true });
+  const barkNorm = texture('flora/bark-normal');
+  barkNorm.colorSpace = THREE.NoColorSpace;
+  const woodProp = caps.advanced
+    ? new THREE.MeshStandardMaterial({
+        normalMap: barkNorm,
+        normalScale: new THREE.Vector2(0.45, 0.45),
+        vertexColors: true,
+        roughness: 0.92,
+        metalness: 0.02,
+      })
+    : new THREE.MeshLambertMaterial({ vertexColors: true });
+  prop.userData.range = 420;
+  woodProp.userData.range = 240;
+  woodProp.userData.cellSize = 96;
+  ctx.geos = { box, pole, boulder, ...blenderGeos };
+  ctx.mats = { plain, masonry, tile, stone, wood, plaster, prop, woodProp };
+  for (const resource of [
+    box,
+    pole,
+    ...Object.values(blenderGeos),
+    masonry,
+    tile,
+    stone,
+    wood,
+    plaster,
+    plain,
+    prop,
+    woodProp,
+  ])
     resources.add(resource);
   const temp = new THREE.Object3D();
   // Write transforms and colours directly in GPU layout. Thousands of small
@@ -284,6 +323,10 @@ function worldTask(scene, stage, route, fail) {
   const _camDir = new THREE.Vector3();
   const world = {
     updateCarOcclusion: ctx.carOcclusion.update,
+    updateCarWake(state) {
+      const s = Math.min(1, Math.hypot(state?.speed || 0, state?.sideSpeed || 0) / 38);
+      ctx.carWake.value.set(state?.x || 0, state?.y ?? -1000, state?.z || 0, s);
+    },
     get roadsideReflections() { return ctx.roadsideReflections; },
     get textures() {
       return textures.values();
@@ -299,13 +342,18 @@ function worldTask(scene, stage, route, fail) {
       const fwdLen = Math.hypot(_camDir.x, _camDir.z) || 1;
       const fwdX = _camDir.x / fwdLen,
         fwdZ = _camDir.z / fwdLen;
+      const rightX = -fwdZ,
+        rightZ = fwdX;
+      const halfHorizFov = Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov || 58) * 0.5) * (camera.aspect || 1.77)) + 0.24;
+      const sinCone = Math.sin(halfHorizFov),
+        cosCone = Math.cos(halfHorizFov);
       const travelled = (x - lastX) ** 2 + (z - lastZ) ** 2;
       const turned = Math.abs(fwdX - lastFwdX) + Math.abs(fwdZ - lastFwdZ);
       if (
         detail === ctx.lastDetail &&
         broadShadowActive === lastBroadActive &&
         travelled < (detail ? 4 : 25) &&
-        turned < 0.25
+        turned < 0.10
       )
         return;
       ctx.lastDetail = detail;
@@ -326,16 +374,21 @@ function worldTask(scene, stage, route, fail) {
         const visibleRange = detail && understory ? range * (detail === 1 ? 0.79 : 0.6) : range;
         const rLimit = visibleRange + b.radius;
         let vis = distSq < rLimit * rLimit;
-        if (vis && understory && dx * fwdX + dz * fwdZ < -(b.radius + 14)) vis = false;
-        if (vis && !node.userData.terrain && distSq > 95 * 95 && dx * fwdX + dz * fwdZ < -(b.radius + 30)) {
-          vis = false;
-        }
-        node.visible = vis;
+        const fwd = dx * fwdX + dz * fwdZ;
+        const side = Math.abs(dx * rightX + dz * rightZ);
+        const inCone = distSq < (b.radius + 14) ** 2 || (fwd + b.radius > 0 && side * cosCone - fwd * sinCone <= b.radius);
+        if (vis && understory && !inCone) vis = false;
+        let castShadow = node.castShadow;
         if (node.customDepthMaterial) {
           const sRange = detail === 2 ? 75 : detail === 1 ? (broadShadowActive ? 150 : 88) : (broadShadowActive ? 235 : 88);
           const sLimit = sRange + b.radius;
-          node.castShadow = vis && distSq < sLimit * sLimit;
+          castShadow = vis && distSq < sLimit * sLimit;
+          node.castShadow = castShadow;
         }
+        if (vis && !node.userData.terrain && !node.userData.road && !castShadow && distSq > 45 * 45 && !inCone) {
+          vis = false;
+        }
+        node.visible = vis;
         if (node.userData.terrain) {
           const tRange = detail === 2 ? 75 : (broadShadowActive ? 225 : 88);
           const tLimit = tRange + b.radius;
@@ -353,8 +406,11 @@ function worldTask(scene, stage, route, fail) {
         const dx = b.center.x - x,
           dz = b.center.z - z;
         const dLimit = 290 + b.radius;
+        const fwd = dx * fwdX + dz * fwdZ;
+        const side = Math.abs(dx * rightX + dz * rightZ);
+        const inCone = fwd + b.radius > -24 && side * cosCone - fwd * sinCone <= b.radius + 24;
         const distant = dx * dx + dz * dz > dLimit * dLimit;
-        coarse.visible = distant;
+        coarse.visible = distant && inCone;
         for (const tile of tiles) tile.visible = !distant;
       }
       updateGrass(camera, detail);
@@ -409,8 +465,8 @@ function worldTask(scene, stage, route, fail) {
   };
 }
 
-export function populateWorld(scene, stage, route) {
-  const task = worldTask(scene, stage, route);
+export function populateWorld(scene, stage, route, caps) {
+  const task = worldTask(scene, stage, route, undefined, caps);
   try {
     finishSteps(task.steps);
     task.publish();
@@ -421,11 +477,11 @@ export function populateWorld(scene, stage, route) {
   }
 }
 
-export async function populateWorldAsync(scene, stage, route, { signal, onProgress } = {}) {
+export async function populateWorldAsync(scene, stage, route, { signal, onProgress, caps } = {}) {
   signal?.throwIfAborted();
   const controller = new AbortController();
   const abort = () => controller.abort(signal.reason);
-  const task = worldTask(scene, stage, route, (error) => controller.abort(error));
+  const task = worldTask(scene, stage, route, (error) => controller.abort(error), caps);
   let building = true,
     loaded = 0,
     total = 0;

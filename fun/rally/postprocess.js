@@ -39,7 +39,9 @@ void main() {
 
 const compositeFragment = `
 uniform sampler2D tScene;
-uniform sampler2D tBloom;
+uniform sampler2D tBloomTight;
+uniform sampler2D tBloomWide;
+uniform vec2 uInvRes;
 uniform float uExposure;
 uniform vec3 uSunScreen;
 uniform float uSunOpenness;
@@ -83,11 +85,22 @@ void main() {
       sceneCol.b = mix(sceneCol.b, texture2D(tScene, vUv - dir * caAmt).b, 0.75);
     }
   } else {
-    sceneCol = texture2D(tScene, vUv).rgb;
+    // Light Contrast-Adaptive Sharpening (CAS-style) 5-tap pass in HDR linear space
+    vec3 cE = max(texture2D(tScene, vUv).rgb, vec3(0.0));
+    vec3 cN = max(texture2D(tScene, vUv + vec2(0.0, uInvRes.y)).rgb, vec3(0.0));
+    vec3 cS = max(texture2D(tScene, vUv - vec2(0.0, uInvRes.y)).rgb, vec3(0.0));
+    vec3 cW = max(texture2D(tScene, vUv - vec2(uInvRes.x, 0.0)).rgb, vec3(0.0));
+    vec3 cO = max(texture2D(tScene, vUv + vec2(uInvRes.x, 0.0)).rgb, vec3(0.0));
+    vec3 mn = min(cE, min(min(cN, cS), min(cW, cO)));
+    vec3 mx = max(cE, max(max(cN, cS), max(cW, cO)));
+    vec3 amp = sqrt(clamp(min(mn, 2.0 - mx) / max(mx, vec3(1e-4)), 0.0, 1.0));
+    float w = -0.115 * dot(amp, vec3(0.2126, 0.7152, 0.0722));
+    sceneCol = max((cE + (cN + cS + cW + cO) * w) / max(1.0 + 4.0 * w, 0.25), vec3(0.0));
   }
 
-  vec3 bloomCol = texture2D(tBloom, vUv).rgb;
-  vec3 hdr = sceneCol + bloomCol * uBloomStrength;
+  vec3 bloomTight = texture2D(tBloomTight, vUv).rgb;
+  vec3 bloomWide = texture2D(tBloomWide, vUv).rgb;
+  vec3 hdr = sceneCol + (bloomTight * 0.45 + bloomWide * 0.75) * uBloomStrength;
 
   // Warm golden sun glare / veil + crepuscular sun shafts attenuated by roadside canopy openness
   if (uSunScreen.z > 0.15) {
@@ -101,12 +114,12 @@ void main() {
 
     vec2 rayStep = (clamp(uSunScreen.xy, vec2(-0.4), vec2(1.4)) - vUv) * 0.12;
     vec3 shafts = vec3(0.0);
-    shafts += texture2D(tBloom, clamp(vUv + rayStep * 1.0, 0.0, 1.0)).rgb * 0.40;
-    shafts += texture2D(tBloom, clamp(vUv + rayStep * 2.0, 0.0, 1.0)).rgb * 0.28;
-    shafts += texture2D(tBloom, clamp(vUv + rayStep * 3.0, 0.0, 1.0)).rgb * 0.19;
-    shafts += texture2D(tBloom, clamp(vUv + rayStep * 4.0, 0.0, 1.0)).rgb * 0.13;
+    shafts += texture2D(tBloomWide, clamp(vUv + rayStep * 1.0, 0.0, 1.0)).rgb * 0.40;
+    shafts += texture2D(tBloomWide, clamp(vUv + rayStep * 2.0, 0.0, 1.0)).rgb * 0.28;
+    shafts += texture2D(tBloomWide, clamp(vUv + rayStep * 3.0, 0.0, 1.0)).rgb * 0.19;
+    shafts += texture2D(tBloomWide, clamp(vUv + rayStep * 4.0, 0.0, 1.0)).rgb * 0.13;
     float shaftMask = exp(-sunDist * 1.35) * forward * (0.35 + 0.65 * uSunOpenness);
-    hdr += shafts * vec3(1.06, 0.90, 0.68) * shaftMask * 0.32;
+    hdr += shafts * vec3(1.06, 0.90, 0.68) * shaftMask * 0.30;
   }
 
   vec3 mapped = acesFilmic(hdr * uExposure);
@@ -159,7 +172,9 @@ export function createPostProcess(renderer) {
   const compositeMat = new THREE.ShaderMaterial({
     uniforms: {
       tScene: { value: null },
-      tBloom: { value: null },
+      tBloomTight: { value: null },
+      tBloomWide: { value: null },
+      uInvRes: { value: new THREE.Vector2(1 / 1280, 1 / 720) },
       uExposure: { value: 1.04 },
       uSunScreen: { value: new THREE.Vector3(0.5, 0.5, 0) },
       uSunOpenness: { value: 1.0 },
@@ -268,7 +283,9 @@ export function createPostProcess(renderer) {
     quad.material = compositeMat;
     const cu = compositeMat.uniforms;
     cu.tScene.value = sceneTarget.texture;
-    cu.tBloom.value = blurTargetB.texture;
+    cu.tBloomTight.value = brightTarget.texture;
+    cu.tBloomWide.value = blurTargetB.texture;
+    cu.uInvRes.value.set(1 / curW, 1 / curH);
     cu.uExposure.value = exposure;
     cu.uSunScreen.value.copy(sunScreen);
     cu.uSunOpenness.value = sunOpenness;

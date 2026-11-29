@@ -19,16 +19,22 @@ const aspect = {
   scrub1: 0.744,
   'ridge-pine': 0.54,
 };
-const conifer = [0x94ab94, 0x849c89, 0xafbc91, 0xb8be91, 0x95af7c, 0xc0c399];
-const leafColors = [0xb5c694, 0xa2b77a, 0xd4cf89, 0xc1c78e];
+const conifer = [0x88a18b, 0x7c9681, 0xa8b88a, 0xb2ba8c, 0x8ea975, 0xb9be92];
+const leafColors = [0xb3c490, 0x9cb376, 0xd4cc82, 0xc0c589, 0xd4b674, 0xc49c68];
 const choose = (random, list) => list[Math.floor(random() * list.length)];
 
-function forestSpecies(c, p) {
+function forestSpecies(c, p, x, z) {
   const rng = c.random,
     r = rng(),
     fraction = p.distance / c.route.length;
-  if (r < (fraction > 0.75 || fraction < 0.16 ? 0.71 : 0.23)) return 'broadleaf0';
-  return r < 0.42 ? 'silver-fir0' : r < 0.72 ? 'silver-fir1' : 'young-fir0';
+  const rockyZone = fraction > 0.20 && fraction < 0.38;
+  const wetBrook = fraction > 0.63 && fraction < 0.72;
+  if (wetBrook && r < 0.35) return 'broadleaf0';
+  if (rockyZone && r < 0.56) return r < 0.34 ? 'ridge-pine' : 'silver-fir1';
+  if (r < (fraction > 0.75 || fraction < 0.16 ? 0.74 : 0.26)) return 'broadleaf0';
+  const patchBias = Math.sin(x * 0.029 - z * 0.033);
+  if (patchBias > 0.25) return r < 0.52 ? 'silver-fir0' : 'silver-fir1';
+  return r < 0.40 ? 'silver-fir0' : r < 0.70 ? 'silver-fir1' : 'young-fir0';
 }
 
 export function plantStage(c) {
@@ -157,36 +163,66 @@ export function* plantStageSteps(c) {
       (t > 0.74 && offset < (l < 0 ? 69 : 47) + 19 * Math.sin(t * 36 + l * 0.012))
     );
   }
-  // Dense contiguous stands in forest sections, then pockets of young growth
-  // between the terrain, clearings and canopy. Nearby positions get finer spacing.
+  // Dense contiguous stands in forest sections, then organic multi-scale groves
+  // and glades between terrain, clearings, and open hillside heritage oaks.
   const b = route.bounds,
     cell = 11;
   let forestCell = 0;
   for (let xx = b.minX - 198; xx < b.maxX + 198; xx += cell)
     for (let zz = b.minZ - 170; zz < b.maxZ + 170; zz += cell) {
       if (!(forestCell++ % 16)) yield;
-      const x = xx + (random() - 0.5) * cell,
-        z = zz + (random() - 0.5) * cell,
+      const wx = xx + 3.2 * Math.sin(zz * 0.025),
+        wz = zz + 3.2 * Math.cos(xx * 0.023);
+      const x = xx + (random() - 0.5) * cell * 0.96,
+        z = zz + (random() - 0.5) * cell * 0.96,
         p = route.project(x, z);
       const dist = p.offset,
         fraction = p.distance / L;
       if (dist < Math.max(p.width / 2 + 3.1, 7) || dist > 220 || !c.free(x, z, 2.5)) continue;
       if (c.chateau && Math.hypot(x - c.chateau.x, z - c.chateau.z) < 48) continue;
-      if (clearing(p) && random() > 0.018) continue;
+      const openClearing = clearing(p);
+      if (openClearing) {
+        // Scatter isolated heritage field oaks/beeches with shrub skirts on open meadow hillsides
+        if (dist > 18 && dist < 96 && random() < 0.042 && c.free(x, z, 4.0)) {
+          const hScale = 7.5 + random() * 6.5;
+          const tint = choose(random, leafColors);
+          tree(x, z, 'broadleaf0', hScale, 1.05 + random() * 0.35, tint, p);
+          for (let s = 0; s < 2; s++) {
+            const sa = random() * Math.PI * 2, sr = 1.8 + random() * 2.4;
+            const sx = x + Math.cos(sa) * sr, sz = z + Math.sin(sa) * sr;
+            const sp = route.project(sx, sz);
+            if (sp.offset > sp.width * 0.5 + 2.5 && c.free(sx, sz, 0.8)) {
+              tree(sx, sz, 'hazel', 1.5 + random() * 1.9, 0.9 + random() * 0.4, tint, sp);
+            }
+          }
+        }
+        continue;
+      }
       if (fraction > 0.261 && fraction < 0.335 && dist < 24) continue;
-      const cluster = Math.sin(x * 0.046 + z * 0.021) * 0.5 + Math.sin(z * 0.062 - x * 0.041) * 0.25;
-      if (random() > 0.88 + cluster * 0.25) continue;
-      const kind = forestSpecies(c, p),
+      const groveA = Math.sin(wx * 0.041 + wz * 0.019) * 0.52 + Math.sin(wz * 0.058 - wx * 0.037) * 0.28;
+      const groveB = Math.cos(wx * 0.017 - wz * 0.022) * 0.26;
+      const cluster = groveA + groveB;
+      if (random() > 0.85 + cluster * 0.28) continue;
+      const kind = forestSpecies(c, p, x, z),
         broad = kind === 'broadleaf0';
-      const size = (broad ? 8 : 13) + (broad ? 8 : 13) * random();
+      const heightVar = 0.72 + random() * 0.73;
+      const size = (broad ? 10.5 : 17.5) * heightVar;
       const shade = choose(random, broad ? leafColors : conifer);
-      tree(x, z, kind, size, 0.85 + random() * 0.43, shade, p);
-      if (!broad && dist < 88 && random() < 0.48 && fraction < 0.95) {
-        const xx = x + 2 + random() * 3,
-          zz = z + 2 + random() * 3,
-          second = route.project(xx, zz);
-        if (second.offset > second.width / 2 + 2.7 && c.free(xx, zz, 1))
-          tree(xx, zz, 'young-fir0', 3 + random() * 6, 1.05, shade, second);
+      tree(x, z, kind, size, 0.82 + random() * 0.48, shade, p);
+      if (dist < 32 && random() < 0.46) {
+        const ang = random() * Math.PI * 2, rad = 1.4 + random() * 2.1;
+        const sx = x + Math.cos(ang) * rad, sz = z + Math.sin(ang) * rad;
+        const sr = route.project(sx, sz);
+        if (sr.offset > sr.width * 0.5 + 2.2 && c.free(sx, sz, 0.7)) {
+          tree(sx, sz, broad || random() < 0.55 ? 'hazel' : 'young-fir0', 1.3 + random() * 1.9, 1.0, shade, sr);
+        }
+      }
+      if (!broad && dist < 88 && random() < 0.52 && fraction < 0.95) {
+        const x2 = x + (random() < 0.5 ? -1 : 1) * (2.0 + random() * 3.0),
+          z2 = z + (random() < 0.5 ? -1 : 1) * (2.0 + random() * 3.0),
+          second = route.project(x2, z2);
+        if (second.offset > second.width / 2 + 2.7 && c.free(x2, z2, 1))
+          tree(x2, z2, 'young-fir0', 3 + random() * 6, 1.05, shade, second);
       }
     }
   // Keep road margins continuously dressed between the larger forest stands.
@@ -214,10 +250,11 @@ export function* plantStageSteps(c) {
         choose(random, leafColors),
       );
     }
-    if (random() < 0.12) {
+    if (random() < 0.14) {
       const size = 0.24 + random() * 0.47;
+      const rockGeo = (random() < 0.5 || !c.geos.sculptedBoulderB) ? c.geos.boulder : c.geos.sculptedBoulderB;
       c.instance(
-        c.geos.boulder,
+        rockGeo,
         c.mats.stone,
         spot.x,
         spot.y,
@@ -228,6 +265,24 @@ export function* plantStageSteps(c) {
         random() * 5,
         0xd1ceba,
       );
+    }
+    if (dense && random() < 0.045 && Math.abs(lateral) > p.width / 2 + 3.0 && c.free(spot.x, spot.z, 1.3)) {
+      const propGeo = random() < 0.55 ? c.geos.mossyStump : c.geos.fallenLog;
+      if (propGeo) {
+        const s = 0.78 + random() * 0.45;
+        c.instance(
+          propGeo,
+          c.mats.woodProp ?? c.mats.prop,
+          spot.x,
+          spot.y - 0.04,
+          spot.z,
+          s,
+          s * (0.88 + random() * 0.24),
+          s,
+          random() * Math.PI * 2,
+          0xffffff,
+        );
+      }
     }
   }
   yield 0.22;

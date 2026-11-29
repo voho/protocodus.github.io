@@ -14,6 +14,7 @@ export function rockMaterial(c) {
     roughness: 0.97,
     vertexColors: true,
   });
+  const advanced = Boolean(c.caps?.advanced);
   material.onBeforeCompile = (shader) => {
     shader.uniforms.surfaceRange = c.surfaceReliefRange;
     shader.uniforms.rockMoss = { value: moss };
@@ -71,13 +72,15 @@ export function rockMaterial(c) {
       // Silvery exposed grain, cool carbon crust under lips and pockets of ochre.
       vec3 face = mix(grit, vec3(dot(grit,vec3(.26,.55,.19))),.44);
       face *= vec3(1.06,1.085,1.11)*(1.+.15*weight.y);
-      face *= mix(vec3(1.),vec3(.27,.31,.34),crust);
-      face *= mix(vec3(1.),vec3(1.23,.84,.65),smoothstep(.14,.77,iron));
+      face *= mix(vec3(1.),vec3(.25,.29,.33),crust);
+      face *= mix(vec3(1.),vec3(1.26,.83,.62),smoothstep(.14,.77,iron));
       vec2 grainUV = vec2(vStone.x*.29 - vStone.z*.24, level*.35);
       vec3 pits = texture2D(erosionMap,grainUV+stain.rg*.05).rgb;
       float eroded = smoothstep(.46,.77,stain.b+.20*vWeather.y)*wall;
       float socket=pits.g*eroded, lip=pits.b*eroded;
       face *= 1.-.49*socket+.15*lip;
+      float seepage = smoothstep(.52, .88, layer.g) * smoothstep(.40, .82, stain.b) * wall;
+      face *= 1.0 - 0.18 * seepage;
       vec3 moss = texture2D(rockMoss, vStone.xz*.27+vec2(level*.15,level*.23)).rgb;
       float shelf = smoothstep(-.08,.7,surface.y);
       float damp = clamp(vWeather.x*(.44+1.1*stain.r)+shelf*stain.g*.17,0.,1.);
@@ -88,7 +91,7 @@ export function rockMaterial(c) {
       )
       .replace(
         '#include <roughnessmap_fragment>',
-        'float roughnessFactor=clamp(.93-.13*crust-.10*lip+.05*socket-.07*lichen,.71,.99);',
+        'float roughnessFactor=clamp(.93-.13*crust-.10*lip+.05*socket-.07*lichen-.12*seepage,.66,.99);',
       )
       .replace(
         '#include <normal_fragment_maps>',
@@ -118,8 +121,17 @@ export function rockMaterial(c) {
       )
       .replace(
         '#include <aomap_fragment>',
-        '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= 1.-.44*socket-.31*softBand;',
+        '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= 1.-.46*socket-.34*softBand-.14*seepage;',
       );
+    if (advanced) {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <lights_physical_fragment>',
+        `#include <lights_physical_fragment>
+        float _quartz = smoothstep(0.68, 0.94, lip + grit.g * 0.45) * (1.0 - lichen) * (1.0 - seepage);
+        material.specularColor = mix(material.specularColor, vec3(0.058), _quartz * 0.6);`,
+      );
+    }
   };
+  material.customProgramCacheKey = () => advanced ? 'bohemian-rock-adv' : 'bohemian-rock-base';
   return material;
 }

@@ -68,6 +68,7 @@ export async function startRace({
   const held = new Set(),
     touches = new Map(),
     input = { throttle: 0, brake: 0, steer: 0, handbrake: 0 };
+  let keySteer = 0;
   const direction = reverse ? 'Reverse' : 'Forward';
   const splits = [];
   let splitDisplayUntil = 0;
@@ -76,6 +77,7 @@ export async function startRace({
     held.clear();
     touches.clear();
     document.querySelectorAll('[data-drive]').forEach((b) => b.classList.remove('active'));
+    keySteer = 0;
     Object.assign(input, { throttle: 0, brake: 0, steer: 0, handbrake: 0 });
   }
   function restart() {
@@ -169,7 +171,7 @@ export async function startRace({
     renderHud();
     showMenu(true, finishSummary);
   }
-  function readInputs() {
+  function readInputs(dt) {
     const pads = navigator.getGamepads?.() || [];
     let pad = pads[gamepadIndex];
     if (!pad || pad.mapping !== 'standard') pad = Array.from(pads).find((p) => p?.mapping === 'standard');
@@ -186,9 +188,15 @@ export async function startRace({
       Object.keys(keys).some((code) => keys[code] === key && held.has(code)) ||
       [...touches.values()].includes(key);
     const analog = pad?.axes[0] || 0;
+    const digitalTarget = Number(down('right')) - Number(down('left'));
+    const speedFactor = clamp((Math.abs(state.speed) - 6) / 20, 0, 1);
+    const reversingOrCenter = digitalTarget === 0 || keySteer * digitalTarget < 0;
+    const rampRate = reversingOrCenter ? 14.0 : 8.5 - 3.3 * speedFactor;
+    if (dt > 0) keySteer += (digitalTarget - keySteer) * -Math.expm1(-rampRate * Math.min(dt, 0.1));
+    else keySteer = digitalTarget;
+    if (Math.abs(keySteer) < 0.002 && digitalTarget === 0) keySteer = 0;
     input.steer = clamp(
-      Number(down('right')) -
-        Number(down('left')) +
+      keySteer +
         (Math.abs(analog) > 0.1 ? (analog - Math.sign(analog) * 0.1) / 0.9 : 0),
       -1,
       1,
@@ -239,7 +247,7 @@ export async function startRace({
     frame = requestAnimationFrame(loop);
     const delta = Math.max(0, (now - last) / 1000);
     last = now;
-    readInputs();
+    readInputs(delta);
     if (mode === 'paused' || mode === 'finished') return;
     const activeDelta = activeFrameSeconds(delta, previousGap);
     previousGap = delta;

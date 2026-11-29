@@ -104,19 +104,24 @@ export function* dressUnderstorySteps(c, card, tree) {
     const d = fraction * L,
       at = c.at(d, off * side),
       angle = route.sample(d).heading + turn;
-    for (let n = -length * 0.5; n <= length * 0.5; n += 2.4 + r() * 2.3) {
-      if (Math.abs(n - length * 0.1) < 2.4) continue;
-      const x = at.x + Math.sin(angle) * n + (r() - 0.5) * 1.25,
-        z = at.z - Math.cos(angle) * n + (r() - 0.5) * 1.25;
-      bush(x, z, 1.45 + r() * 2.23);
-      if (r() < 0.37) group({ x, z, distance: d }, r() < 0.48 ? 'nettles1' : 'forbs0', 5, 2, 0.69, true);
+    for (let n = -length * 0.5; n <= length * 0.5; n += 1.9 + r() * 3.4) {
+      if (Math.abs(n - length * 0.1) < 2.6 || r() < 0.16) continue;
+      const wander = Math.sin(n * 0.18 + fraction * 12) * 2.1 + (r() - 0.5) * 2.4;
+      const x = at.x + Math.sin(angle) * n + Math.cos(angle) * wander,
+        z = at.z - Math.cos(angle) * n + Math.sin(angle) * wander;
+      const species = r() < 0.18 ? 'young-fir0' : r() < 0.10 ? 'beech' : 'hazel';
+      bush(x, z, species === 'hazel' ? 0.95 + r() * 2.45 : 3.2 + r() * 3.8, species);
+      if (r() < 0.52) group({ x, z, distance: d }, r() < 0.42 ? 'nettles1' : r() < 0.75 ? 'bracken0' : 'forbs0', 6, 2.3, 0.72, true);
     }
-    bush(
-      at.x + Math.sin(angle) * length * 0.52,
-      at.z - Math.cos(angle) * length * 0.52,
-      6.5 + r() * 4.6,
-      r() < 0.48 ? 'beech' : 'oak',
-    );
+    if (r() < 0.85) {
+      const endWander = (r() - 0.5) * 2.6;
+      bush(
+        at.x + Math.sin(angle) * length * 0.52 + Math.cos(angle) * endWander,
+        at.z - Math.cos(angle) * length * 0.52 + Math.sin(angle) * endWander,
+        6.8 + r() * 4.9,
+        r() < 0.5 ? 'beech' : 'oak',
+      );
+    }
   }
   // Natural communities occupy patches as light and moisture change. The
   // flowering forbs form irregular drifts across the grasses, with much

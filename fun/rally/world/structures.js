@@ -91,10 +91,19 @@ function wall(c, start, end, side, offset, timber) {
 function gates(c) {
   for (const d of [0, c.route.length]) {
     const p = c.route.sample(d);
+    const span = p.width + 2.9;
+    if (c.geos.gantryTower && c.geos.gantryBeam) {
+      c.instance(c.geos.gantryBeam, c.mats.prop, p.x, p.y + 4.55, p.z, span, 1, 1, -p.heading, 0xffffff);
+    }
     for (const side of [-1, 1]) {
-      const spot = c.at(d, side * (p.width / 2 + 1.35)),
+      const spot = c.at(d, side * (p.width / 2 + 1.45)),
         a = spot.angle;
-      c.instance(c.geos.pole, c.mats.plain, spot.x, spot.y + 1.6, spot.z, 0.085, 3.2, 0.085, a, 0x706956);
+      if (c.geos.gantryTower) {
+        c.instance(c.geos.gantryTower, c.mats.prop, spot.x, spot.y, spot.z, 1, 1, 1, a, 0xffffff);
+        c.route.obstacles.push({ x: spot.x, z: spot.z, radius: 0.34 });
+      } else {
+        c.instance(c.geos.pole, c.mats.plain, spot.x, spot.y + 1.6, spot.z, 0.085, 3.2, 0.085, a, 0x706956);
+      }
       const nx = Math.cos(p.heading) * side,
         nz = Math.sin(p.heading) * side;
       for (let i = 0; i < 5; i++)
@@ -119,21 +128,25 @@ function gates(c) {
 function trailMarker(c, d, offset) {
   const p = c.at(d, offset),
     a = p.angle - 0.11;
-  c.instance(c.geos.box, c.mats.plain, p.x, p.y + 1.84, p.z, 0.16, 3.68, 0.16, a, 0x77543b);
-  for (const side of [-1, 1])
-    c.instance(
-      c.geos.box,
-      c.mats.tile,
-      p.x,
-      p.y + 3.55,
-      p.z + side * 0.21,
-      0.99,
-      0.12,
-      0.55,
-      a,
-      0x9f755e,
-      side * 0.57,
-    );
+  if (c.geos.trailPostRoof) {
+    c.instance(c.geos.trailPostRoof, c.mats.prop, p.x, p.y, p.z, 1, 1, 1, a, 0xffffff);
+  } else {
+    c.instance(c.geos.box, c.mats.plain, p.x, p.y + 1.84, p.z, 0.16, 3.68, 0.16, a, 0x77543b);
+    for (const side of [-1, 1])
+      c.instance(
+        c.geos.box,
+        c.mats.tile,
+        p.x,
+        p.y + 3.55,
+        p.z + side * 0.21,
+        0.99,
+        0.12,
+        0.55,
+        a,
+        0x9f755e,
+        side * 0.57,
+      );
+  }
   const labels = [
     ['JANOVA VYHLÍDKA', '#af3833'],
     ['HRUBÁ SKÁLA', '#338449'],
@@ -166,7 +179,7 @@ function trailMarker(c, d, offset) {
     board.rotation.y = a + (dir === -1 ? Math.PI : 0);
     board.position.set(
       p.x + dir * 0.44 * Math.cos(a),
-      p.y + 3.05 - i * 0.38,
+      p.y + (c.geos.trailPostRoof ? 2.74 - i * 0.34 : 3.05 - i * 0.38),
       p.z - dir * 0.44 * Math.sin(a) + 0.1,
     );
     c.root.add(board);
@@ -442,12 +455,73 @@ export function* placeLandmarksSteps(c) {
   roadName(c, d(0.598), -7.1, 2);
   yield;
   yield* architecture(c).finishSteps();
+  if (c.geos.waysideShrine) {
+    for (const [t, side, off] of [
+      [0.068, 1, 4.4],
+      [0.445, -1, 5.2],
+      [0.855, 1, 4.6],
+    ]) {
+      const p = route.sample(d(t));
+      const a = c.at(d(t), side * (p.width / 2 + off));
+      if (!c.free(a.x, a.z, 1.2)) continue;
+      c.reservations.push({ x: a.x, z: a.z, sx: 1.4, sz: 1.4 });
+      c.instance(c.geos.waysideShrine, c.mats.prop, a.x, a.y, a.z, 1, 1, 1, a.angle + (side > 0 ? -0.4 : 0.4), 0xffffff);
+      c.route.obstacles.push({ x: a.x, z: a.z, radius: 0.48 });
+    }
+  }
+  if (c.geos.woodStack) {
+    for (const [t, side, extra] of [
+      [0.19, 1, 4.2],
+      [0.25, -1, 4.6],
+      [0.37, 1, 4.4],
+      [0.48, -1, 5.2],
+      [0.53, 1, 4.8],
+      [0.61, 1, 4.3],
+      [0.66, -1, 5.4],
+      [0.72, 1, 4.5],
+      [0.76, -1, 4.7],
+      [0.82, 1, 5.0],
+    ]) {
+      const p = route.sample(d(t));
+      const a = c.at(d(t), side * (p.width / 2 + extra));
+      if (!c.free(a.x, a.z, 1.8)) continue;
+      c.reservations.push({ x: a.x, z: a.z, sx: 2.0, sz: 2.0 });
+      c.instance(
+        c.geos.woodStack,
+        c.mats.woodProp ?? c.mats.prop,
+        a.x,
+        a.y,
+        a.z,
+        0.95 + c.random() * 0.2,
+        0.95 + c.random() * 0.15,
+        0.95 + c.random() * 0.2,
+        a.angle + (c.random() - 0.5) * 0.35,
+        0xffffff,
+      );
+      if (extra < 6.0) c.route.obstacles.push({ x: a.x, z: a.z, radius: 1.15 });
+    }
+  }
   for (let distance = 14; distance < L; distance += 41)
     for (const side of [-1, 1]) {
       const p = route.sample(distance),
         a = c.at(distance, side * (p.width / 2 + 1.1));
-      c.instance(c.geos.box, c.mats.plain, a.x, a.y + 0.4, a.z, 0.18, 0.93, 0.15, a.angle, 0xd8d2bc);
-      c.instance(c.geos.box, c.mats.plain, a.x, a.y + 0.63, a.z, 0.186, 0.2, 0.16, a.angle, 0x363a36);
-      c.instance(c.geos.box, c.mats.plain, a.x, a.y + 0.63, a.z, 0.1, 0.075, 0.17, a.angle, 0xdfb491);
+      if (c.geos.delineatorPost) {
+        c.instance(
+          c.geos.delineatorPost,
+          c.mats.prop,
+          a.x,
+          a.y,
+          a.z,
+          1,
+          1,
+          1,
+          a.angle + (side < 0 ? 0.05 : -0.05),
+          0xffffff,
+        );
+      } else {
+        c.instance(c.geos.box, c.mats.plain, a.x, a.y + 0.4, a.z, 0.18, 0.93, 0.15, a.angle, 0xd8d2bc);
+        c.instance(c.geos.box, c.mats.plain, a.x, a.y + 0.63, a.z, 0.186, 0.2, 0.16, a.angle, 0x363a36);
+        c.instance(c.geos.box, c.mats.plain, a.x, a.y + 0.63, a.z, 0.1, 0.075, 0.17, a.angle, 0xdfb491);
+      }
     }
 }

@@ -11,14 +11,21 @@ export function meadowMoisture(x, z) {
   return 0.09 + 0.82 * smooth(0.2, 0.83, long * 0.5 + local * 0.34 + small * 0.16);
 }
 
-const hay = new THREE.Color(0x9a9460);
-const turf = new THREE.Color(0x79854e);
-const damp = new THREE.Color(0x617a4e);
+const hay = new THREE.Color(0xa69658);
+const warmClover = new THREE.Color(0x96914d);
+const turf = new THREE.Color(0x748449);
+const damp = new THREE.Color(0x567349);
 
 // Linear diffuse albedo shared by the terrain material and the base of every
 // blade. Lighting and canopy shade are applied by their respective materials.
 export function meadowAlbedo(x, z, out, moisture = meadowMoisture(x, z)) {
-  if (moisture < 0.52) out.copy(hay).lerp(turf, moisture / 0.52);
-  else out.copy(turf).lerp(damp, (moisture - 0.52) / 0.48);
-  return out.multiplyScalar(0.91 + 0.18 * noise(x * 0.12, z * 0.085, 503));
+  const swatch = noise(x * 0.031, z * 0.029, 711);
+  if (moisture < 0.48) {
+    out.copy(hay).lerp(warmClover, smooth(0.32, 0.72, swatch) * 0.65);
+    out.lerp(turf, moisture / 0.48);
+  } else {
+    out.copy(turf).lerp(damp, (moisture - 0.48) / 0.52);
+  }
+  const mottle = 0.87 + 0.23 * noise(x * 0.12, z * 0.085, 503);
+  return out.multiplyScalar(mottle);
 }

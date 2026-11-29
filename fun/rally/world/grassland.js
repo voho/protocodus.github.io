@@ -9,11 +9,11 @@ import { woodlandHabitat } from './flora/habitat.js';
 
 const chunkWidth = 24;
 const fieldWidth = 52;
-const farRange = 115;
-const density = 80; // blades per square metre in the foreground
+const farRange = 98;
+const density = 64; // blades per square metre in the foreground
 const tiers = [
-  { fraction: 0.07, distance: 80 },
-  { fraction: 0.25, distance: 37 },
+  { fraction: 0.06, distance: 66 },
+  { fraction: 0.22, distance: 30 },
   { fraction: 1, distance: 0 },
 ];
 
@@ -37,7 +37,7 @@ function bladesPerCell(span) {
       az = Math.sin(angle);
     const height = 0.3 + random(4) ** 0.83 * 1.03,
       lean = 0.021 + random(5) ** 1.4 * 0.19;
-    const width = 0.0031 + random(6) ** 2 * 0.0066,
+    const width = 0.0038 + random(6) ** 2 * 0.0074,
       pale = random(7),
       light = 0.54 + 0.75 * random(11);
     function vertex(across, along, y, r, g, b) {
@@ -88,10 +88,11 @@ function bladesPerCell(span) {
   };
 }
 
-function leafMaterial(wind) {
+function leafMaterial(wind, carWake, advanced = false) {
   const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.grassTime = wind;
+    shader.uniforms.uCarWake = carWake;
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
@@ -99,6 +100,7 @@ function leafMaterial(wind) {
         attribute vec3 bladeRoot;
         attribute vec4 fieldCell, fieldBed, fieldGrowth, fieldColor;
         uniform float grassTime;
+        uniform vec4 uCarWake;
         float interpolateTriangle(vec4 corners, vec2 uv) {
           return corners.x*(1.-max(uv.x,uv.y))+corners.w*min(uv.x,uv.y)
                 +corners.y*max(0.,uv.x-uv.y)+corners.z*max(0.,uv.y-uv.x);
@@ -121,10 +123,10 @@ function leafMaterial(wind) {
         float h=max(0.,interpolateTriangle(fieldGrowth,uv));
         vec2 worldBase=base+modelMatrix[3].xz;
         float distanceToEye=length(worldBase-cameraPosition.xz);
-        float keep=mix(.25,1.,1.-smoothstep(15.,37.,distanceToEye))
-                   -.18*smoothstep(43.,80.,distanceToEye);
+        float keep=mix(.22,1.,1.-smoothstep(13.,32.,distanceToEye))
+                   -.16*smoothstep(38.,70.,distanceToEye);
         float emergence=1.-smoothstep(keep-.06,keep,bladeRoot.z);
-        h*=emergence*(1.-smoothstep(84.,112.,distanceToEye));
+        h*=emergence*(1.-smoothstep(74.,96.,distanceToEye));
         float gust=0.;
         if (h > 0.001) {
           gust=sin(worldBase.x*.14+worldBase.y*.063+grassTime*1.56)
@@ -141,9 +143,20 @@ function leafMaterial(wind) {
         '#include <begin_vertex>',
         `#include <begin_vertex>
         vec2 bend=orientation*position.xz*min(1.8,h*3.1);
-
         vec2 wiggle=(vec2(.062,.025)*gust+vec2(.040,.012))*h*position.y*position.y;
-        transformed=vec3(base.x+bend.x+wiggle.x,y-.014+h*position.y,base.y+bend.y+wiggle.y);`,
+        float wakeDrop=0.;
+        ${advanced ? `
+        if (uCarWake.w > 0.03) {
+          vec2 fromCar = worldBase - uCarWake.xz;
+          float carDist = length(fromCar);
+          if (carDist < 4.5 && abs(y - uCarWake.y) < 3.0) {
+            float push = (1.0 - smoothstep(0.9, 4.5, carDist)) * uCarWake.w;
+            vec2 dir = fromCar / max(carDist, 0.05);
+            wiggle += dir * (0.28 * push * h * position.y);
+            wakeDrop = 0.24 * push * h * position.y;
+          }
+        }` : ''}
+        transformed=vec3(base.x+bend.x+wiggle.x,y-.014+h*position.y-wakeDrop,base.y+bend.y+wiggle.y);`,
       );
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <normal_fragment_begin>',
@@ -164,7 +177,7 @@ export function* placeGrasslandSteps(ctx) {
     ground = yield* grassSurfaceSteps(ctx);
   yield* layFarmDrives(ctx, ground);
   ctx.drivingGround = ground;
-  const material = leafMaterial(ctx.windTime),
+  const material = leafMaterial(ctx.windTime, ctx.carWake, Boolean(ctx.caps?.advanced)),
     prototypes = [null, bladesPerCell(1), bladesPerCell(2)];
   const tint = new THREE.Color(),
     rendered = [];
@@ -200,7 +213,8 @@ export function* placeGrasslandSteps(ctx) {
       const sheltered = 1 - smooth(0.18, 1.21 + 1.44 * uncut, fence);
       h = THREE.MathUtils.lerp(h, 0.42 + 0.19 * patch + 0.33 * uncut, sheltered * smooth(0.3, 1.2, rim));
     }
-    h *= smooth(0, 0.56, clearance) * (1 - smooth(fieldWidth - 6, fieldWidth + 1, p.offset));
+    const outerFeather = 1 - smooth(fieldWidth - 11 + noise(x * 0.07, z * 0.07, 404) * 5, fieldWidth + 1, p.offset);
+    h *= smooth(0, 0.56, clearance) * outerFeather;
     return { y, h, shade, margin: rim, fence };
   }
 
@@ -319,6 +333,12 @@ export function* placeGrasslandSteps(ctx) {
     const fwdLen = Math.hypot(_camFwd.x, _camFwd.z) || 1;
     const fwdX = _camFwd.x / fwdLen,
       fwdZ = _camFwd.z / fwdLen;
+    const rightX = -fwdZ,
+      rightZ = fwdX;
+    const halfHorizFov =
+      Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov || 58) * 0.5) * (camera.aspect || 1.77)) + 0.24;
+    const sinCone = Math.sin(halfHorizFov),
+      cosCone = Math.cos(halfHorizFov);
     const cx = camera.position.x,
       cz = camera.position.z;
     const maxR = farRange + halfDiag;
@@ -327,7 +347,11 @@ export function* placeGrasslandSteps(ctx) {
       const dx = cell.x - cx,
         dz = cell.z - cz;
       const distSq = dx * dx + dz * dz;
-      if (distSq >= maxRSq || dx * fwdX + dz * fwdZ < -chunkWidth * 0.95) {
+      const fwd = dx * fwdX + dz * fwdZ;
+      const side = Math.abs(dx * rightX + dz * rightZ);
+      const inCone =
+        distSq < (halfDiag + 10) ** 2 || (fwd + halfDiag > 0 && side * cosCone - fwd * sinCone <= halfDiag);
+      if (distSq >= maxRSq || !inCone) {
         cell.mesh.visible = false;
         continue;
       }

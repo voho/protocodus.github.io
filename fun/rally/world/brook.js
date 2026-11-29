@@ -265,7 +265,7 @@ export function* placeBrookSteps(c) {
     bankColors = [],
     bankIndices = [];
   const rib = [-1.25, -0.96, -0.72, 0, 0.72, 0.96, 1.25];
-  const sections = [-2.2, -1.5, -1.16, -0.92, -0.66, 0, 0.66, 0.92, 1.16, 1.5, 2.2];
+  const sections = [-1.45, -1.16, -0.94, -0.66, -0.35, 0, 0.35, 0.66, 0.94, 1.16, 1.45];
   for (let i = 0; i < stations.length; i++) {
     if (!(i % 16)) yield;
     const q = stations[i],
@@ -298,14 +298,15 @@ export function* placeBrookSteps(c) {
       const s = sections[j],
         x = q.x + s * q.width * nx,
         z = q.z + s * q.width * nz;
-      const outer = THREE.MathUtils.smoothstep(Math.abs(s), 1.12, 2.2);
+      const outer = THREE.MathUtils.smoothstep(Math.abs(s), 0.92, 1.45);
       const y = c.route.heightAt(x, z, distance + q.s);
-      // Fine silt and gravel resolve a bank narrower than the main terrain grid.
-      const bias = THREE.MathUtils.lerp(0.035, -0.15, outer);
+      // Fine silt and gravel resolve a bank narrower than the main terrain grid,
+      // tapering smoothly below the adjacent meadow soil so no hard seam appears.
+      const bias = THREE.MathUtils.lerp(0.03, -0.34, outer);
       bankPos.push(x, y + bias, z);
       bankUV.push(x * 0.63, z * 0.63);
-      const light = 0.42 + 0.31 * outer + 0.065 * Math.sin(q.arc * 0.32 + s);
-      bankColors.push(light * 0.89, light * 0.86, light * 0.77);
+      const light = 0.82 + 0.28 * outer + 0.06 * Math.sin(q.arc * 0.32 + s);
+      bankColors.push(light * 0.96, light * 0.96, light * 0.86);
       if (i && j && Math.abs(q.l) > 4.8) {
         const k = i * sections.length + j,
           n = sections.length;
@@ -321,7 +322,7 @@ export function* placeBrookSteps(c) {
       const size = 0.12 + (1 + Math.sin(i * 14.13)) * 0.16;
       const s = (0.6 + 0.23 * Math.sin(i * 0.4)) * (i % 2 ? 1 : -1);
       c.instance(
-        c.geos.boulder,
+        i % 2 ? c.geos.boulder : (c.geos.sculptedBoulderB ?? c.geos.boulder),
         c.mats.stone,
         q.x + nx * q.width * s,
         q.y - size * 0.24,
@@ -364,9 +365,14 @@ export function* placeBrookSteps(c) {
       .replace(
         '#include <map_fragment>',
         `#include <map_fragment>
-        float _bankFoam = smoothstep(0.62, 0.12, vWaterAlpha) * smoothstep(0.02, 0.14, vWaterAlpha);
+        float _depth = smoothstep(0.18, 0.95, vWaterAlpha);
+        float _bankFoam = smoothstep(0.60, 0.14, vWaterAlpha) * smoothstep(0.02, 0.14, vWaterAlpha);
         float _rippleBand = 0.5 + 0.5 * sin(vNormalMapUv.y * 26.0 + vNormalMapUv.x * 9.0 - uWaterTime * 3.2);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.56, 0.63, 0.59), _bankFoam * (0.24 + 0.22 * _rippleBand));`,
+        float _caustic = 0.5 + 0.5 * sin(vNormalMapUv.x * 19.0 + uWaterTime * 2.1) * cos(vNormalMapUv.y * 23.0 - uWaterTime * 2.7);
+        vec3 _shallowCol = vec3(0.42, 0.47, 0.38) + vec3(0.10, 0.12, 0.08) * _caustic * _caustic;
+        vec3 _deepCol = vec3(0.16, 0.27, 0.26);
+        diffuseColor.rgb = mix(_shallowCol, _deepCol, _depth);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.68, 0.64), _bankFoam * (0.28 + 0.26 * _rippleBand));`,
       )
       .replace(
         '#include <normal_fragment_maps>',
