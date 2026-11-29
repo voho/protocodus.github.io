@@ -488,7 +488,7 @@ export function* buildRoadSteps(ctx) {
         if(stone > .001){
           vec3 grit=texture2D(sandMap,baseUv*2.7).rgb;
           vec3 fall=texture2D(litterMap,baseUv*2.3+macro.rg*.11).rgb;
-          pavement=mix(pavement,mix(grit*.84,fall*.72,woodland*.51),stone*.83);
+          pavement=mix(pavement,mix(grit*.84,fall*.72,woodland*.58),stone*.85);
         }
         // Mineral aggregate breaks through the thin paint film. The same
         // sun, cast shadows, repairs and fissures now apply across the stripe.
@@ -519,9 +519,9 @@ export function* buildRoadSteps(ctx) {
         // Aggregate normals and roughness come from the same registered scan.
         vec3 roadRelief=texture2D(normalMap,baseUv).rgb;
         float polished=track*(.38+.62*macro.r)*(1.-stone);
-        float roughRoad=clamp(.60+.37*roadRelief.b*roadRelief.b-.14*polished-.085*repair
-          +.08*stone+.06*joint+.04*fissure*age,.62,.99);
-        roughRoad=mix(roughRoad,.28,joint*.72);
+        float roughRoad=clamp(.60+.37*roadRelief.b*roadRelief.b-.16*polished-.085*repair
+          +.09*stone+.06*joint+.04*fissure*age,.60,.99);
+        roughRoad=mix(roughRoad,.26,joint*.75);
         roughRoad=mix(roughRoad,.46,damp*.74);
         roughRoad=mix(roughRoad,.09+.09*fine.b,film*.92);`,
       )

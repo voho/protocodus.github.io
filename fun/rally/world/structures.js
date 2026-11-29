@@ -5,6 +5,7 @@ import { architecture } from './architecture/masonry.js';
 import { chateauSteps, church } from './architecture/buildings.js';
 import { propertySteps, roadName } from './architecture/properties.js';
 import { farmDrive } from './architecture/driveways.js';
+import { makePaceNotes } from '../run.js';
 
 function railTimber(c) {
   const wood = new THREE.MeshLambertMaterial({ map: c.texture('weathered_brown_planks') });
@@ -161,28 +162,54 @@ function trailMarker(c, d, offset) {
     const g = cn.getContext('2d');
     g.fillStyle = '#ebe8d3';
     g.beginPath();
-    g.moveTo(0, 0);
-    g.lineTo(299, 0);
-    g.lineTo(339, 32);
-    g.lineTo(299, 63);
-    g.lineTo(0, 63);
+    if (dir < 0) {
+      g.moveTo(339, 0);
+      g.lineTo(40, 0);
+      g.lineTo(0, 32);
+      g.lineTo(40, 63);
+      g.lineTo(339, 63);
+    } else {
+      g.moveTo(0, 0);
+      g.lineTo(299, 0);
+      g.lineTo(339, 32);
+      g.lineTo(299, 63);
+      g.lineTo(0, 63);
+    }
     g.fill();
     g.fillStyle = tint;
-    g.fillRect(7, 9, 14, 46);
+    g.fillRect(dir < 0 ? 319 : 7, 9, 14, 46);
     g.font = 'bold 24px sans-serif';
     g.fillStyle = '#303630';
-    g.fillText(name, 34, 41);
+    g.fillText(name, dir < 0 ? 48 : 34, 41);
     const t = c.ownTexture(new THREE.CanvasTexture(cn));
     t.colorSpace = THREE.SRGBColorSpace;
     const m = new THREE.MeshLambertMaterial({ map: t, alphaTest: 0.45, side: THREE.DoubleSide });
     const board = new THREE.Mesh(new THREE.PlaneGeometry(1.14, 0.23), m);
-    board.rotation.y = a + (dir === -1 ? Math.PI : 0);
+    board.rotation.y = a;
     board.position.set(
       p.x + dir * 0.44 * Math.cos(a),
       p.y + (c.geos.trailPostRoof ? 2.74 - i * 0.34 : 3.05 - i * 0.38),
       p.z - dir * 0.44 * Math.sin(a) + 0.1,
     );
     c.root.add(board);
+  }
+  if (c.geos.trailBench) {
+    const bench = c.at(d - 2.2, offset + Math.sign(offset) * 0.8);
+    if (c.free(bench.x, bench.z, 1.2)) {
+      c.reservations.push({ x: bench.x, z: bench.z, sx: 1.4, sz: 1.4 });
+      c.instance(
+        c.geos.trailBench,
+        c.mats.prop,
+        bench.x,
+        bench.y,
+        bench.z,
+        1,
+        1,
+        1,
+        bench.angle + (offset > 0 ? Math.PI * 0.5 : -Math.PI * 0.5),
+        0xffffff,
+      );
+    }
   }
 }
 
@@ -499,6 +526,74 @@ export function* placeLandmarksSteps(c) {
         0xffffff,
       );
       if (extra < 6.0) c.route.obstacles.push({ x: a.x, z: a.z, radius: 1.15 });
+    }
+  }
+  if (c.geos.rallyTent) {
+    for (const [dGate, side] of [[-4, -1], [L + 4, 1]]) {
+      const road = route.sample(THREE.MathUtils.clamp(dGate, 0, L));
+      const a = c.at(THREE.MathUtils.clamp(dGate, 0, L), side * (road.width * 0.5 + 4.4));
+      if (!c.free(a.x, a.z, 2.2)) continue;
+      c.reservations.push({ x: a.x, z: a.z, sx: 2.3, sz: 2.3 });
+      c.instance(
+        c.geos.rallyTent,
+        c.mats.prop,
+        a.x,
+        a.y,
+        a.z,
+        1,
+        1,
+        1,
+        a.angle + (side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5),
+        0xffffff,
+      );
+      c.route.obstacles.push({ x: a.x, z: a.z, radius: 1.55 });
+    }
+  }
+  if (c.geos.chevronRight && c.geos.chevronLeft) {
+    const notes = makePaceNotes(route);
+    for (const note of notes) {
+      if (note.label !== 'Tight' && note.label !== 'Hairpin') continue;
+      const side = note.right ? -1 : 1;
+      const geo = note.right ? c.geos.chevronRight : c.geos.chevronLeft;
+      const count = note.label === 'Hairpin' ? 3 : 2;
+      for (let i = 0; i < count; i++) {
+        const atDist = Math.min(L - 4, note.distance + 4 + i * 9);
+        const road = route.sample(atDist);
+        const a = c.at(atDist, side * (road.width * 0.5 + 1.45));
+        if (!c.free(a.x, a.z, 0.8)) continue;
+        c.reservations.push({ x: a.x, z: a.z, sx: 0.9, sz: 0.9 });
+        c.instance(geo, c.mats.prop, a.x, a.y, a.z, 1, 1, 1, a.angle + side * 0.22, 0xffffff);
+        c.route.obstacles.push({ x: a.x, z: a.z, radius: 0.26 });
+      }
+    }
+  }
+  if (c.geos.hayBale) {
+    for (const [fraction, side, offset] of [
+      [0.032, 1, 22],
+      [0.078, -1, 29],
+      [0.125, 1, 34],
+      [0.845, 1, 28],
+      [0.915, -1, 25],
+    ]) {
+      const center = d(fraction);
+      const count = 2 + Math.floor(c.random() * 2);
+      for (let k = 0; k < count; k++) {
+        const spot = c.at(center + (c.random() - 0.5) * 9, side * (offset + (c.random() - 0.5) * 6));
+        if (!c.free(spot.x, spot.z, 1.5)) continue;
+        c.reservations.push({ x: spot.x, z: spot.z, sx: 1.5, sz: 1.5 });
+        c.instance(
+          c.geos.hayBale,
+          c.mats.prop,
+          spot.x,
+          spot.y - 0.04,
+          spot.z,
+          0.95 + c.random() * 0.16,
+          0.95 + c.random() * 0.12,
+          0.95 + c.random() * 0.16,
+          spot.angle + c.random() * Math.PI,
+          0xffffff,
+        );
+      }
     }
   }
   for (let distance = 14; distance < L; distance += 41)

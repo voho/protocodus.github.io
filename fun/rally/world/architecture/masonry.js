@@ -55,6 +55,23 @@ export function architecture(c) {
       m = new THREE.MeshLambertMaterial({ ...common, alphaTest: 0.38 });
     } else if (key === 'metal') {
       m = new THREE.MeshStandardMaterial({ ...common, metalness: 0.44, roughness: 0.49 });
+    } else if (c.caps?.advanced && ['lime', 'plasterWall', 'logWall', 'stone', 'boards', 'paving'].includes(key)) {
+      const bump =
+        key === 'logWall' || key === 'boards'
+          ? 'flora/bark-normal'
+          : key === 'stone'
+            ? 'geology/tower-normal'
+            : 'geology/soil-relief';
+      const normalMap = c.texture(bump);
+      normalMap.colorSpace = THREE.NoColorSpace;
+      const scale = key === 'stone' ? 0.52 : key === 'logWall' ? 0.42 : key === 'paving' ? 0.46 : 0.28;
+      m = new THREE.MeshStandardMaterial({
+        ...common,
+        normalMap,
+        normalScale: new THREE.Vector2(scale, scale),
+        roughness: key === 'paving' ? 0.86 : 0.92,
+        metalness: 0.02,
+      });
     } else m = new THREE.MeshLambertMaterial(common);
     if (key === 'plasterWall' || key === 'logWall') {
       const variation = c.texture('geology/terrain-variation');
