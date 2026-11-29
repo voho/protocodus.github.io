@@ -305,7 +305,7 @@ export function treeLodShader(shader, eye, distant, paired = 'true') {
       `
     #include <begin_vertex>
     vec3 treeOrigin=(modelMatrix*instanceMatrix*vec4(0.,0.,0.,1.)).xyz;
-    vTreeLod=${paired} ? smoothstep(58.,72.,distance(treeEye,treeOrigin)) : 1.;`,
+    vTreeLod=${paired} ? smoothstep(46.,60.,distance(treeEye,treeOrigin)) : 1.;`,
     );
   if (!distant) {
     shader.vertexShader = shader.vertexShader.replace(

@@ -35,7 +35,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
   let world, model, marks, spray, effects, sun, broadSun;
   const shadowCenter = new THREE.Vector3();
   const carCasters = [];
-  const fullShadowSize = matchMedia('(pointer: coarse)').matches ? 1024 : 2048;
+  const fullShadowSize = matchMedia('(pointer: coarse)').matches ? 1024 : 1536;
   let disposed = false,
     carId;
   let contextVersion = 0;
@@ -108,7 +108,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     if (sun) {
       sun.castShadow = true;
       sun.shadow.mapSize.setScalar(fullShadowSize);
-      Object.assign(sun.shadow.camera, { left: -43, right: 43, top: 43, bottom: -43, near: 3, far: 213 });
+      Object.assign(sun.shadow.camera, { left: -43, right: 43, top: 43, bottom: -43, near: 10, far: 165 });
       sun.shadow.camera.updateProjectionMatrix();
       sun.shadow.normalBias = 0.03;
       sun.shadow.bias = -0.00013;
@@ -321,7 +321,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
           activeDetail === 0 ? fullShadowSize : activeDetail === 1 ? 1024 : 512,
         );
         for (const light of [sun, broadSun]) {
-          const resolution = light === sun ? size : Math.min(1536, size);
+          const resolution = light === sun ? size : Math.min(1024, size);
           if (resolution !== light.shadow.mapSize.x) {
             light.shadow.mapSize.setScalar(resolution);
             light.shadow.map?.dispose();
@@ -456,9 +456,8 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       shadowCenter.set(s.x + fx * 14, s.y, s.z + fz * 14);
       // A cached shadow texture keeps its original projection until rebuilt.
       // Turns, recovery and camera changes all move or invalidate that window.
-      const shift = activeDetail === 2 ? 6 : 2.5;
+      const shift = activeDetail === 2 ? 6 : activeDetail === 1 ? 2.5 : 0.45;
       if (
-        (!activeDetail && speed >= 0.05) ||
         qualityChanged ||
         snapped ||
         shadowCenter.distanceToSquared(sun.target.position) >= shift * shift

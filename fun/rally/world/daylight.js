@@ -133,7 +133,7 @@ export function distantShadow(scene, size) {
   light.castShadow = true;
   light.shadow.autoUpdate = false;
   light.shadow.needsUpdate = true;
-  light.shadow.mapSize.setScalar(Math.min(1536, size));
+  light.shadow.mapSize.setScalar(Math.min(1024, size));
   Object.assign(light.shadow.camera, { left: -153, right: 153, top: 153, bottom: -153, near: 4, far: 480 });
   light.shadow.camera.updateProjectionMatrix();
   light.shadow.normalBias = 0.13;

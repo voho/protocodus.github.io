@@ -9,16 +9,16 @@ import { woodlandHabitat } from './flora/habitat.js';
 
 const chunkWidth = 24;
 const fieldWidth = 62;
-const farRange = 128;
+const farRange = 112;
 const density = 52; // blades per square metre in the foreground
 const tiers = [
-  { fraction: 0.04, distance: 102 },
-  { fraction: 0.10, distance: 66 },
-  { fraction: 0.22, distance: 38 },
-  { fraction: 0.48, distance: 20 },
+  { fraction: 0.04, distance: 86 },
+  { fraction: 0.10, distance: 52 },
+  { fraction: 0.22, distance: 28 },
+  { fraction: 0.48, distance: 14 },
   { fraction: 1, distance: 0 },
 ];
-const farChunkWidth = 48;
+const farChunkWidth = 72;
 const farFieldWidth = 175;
 const farTuftRange = 260;
 
@@ -182,12 +182,12 @@ function leafMaterial(wind, carWake, advanced = false) {
         float h=max(0.,interpolateTriangle(fieldGrowth,uv));
         vec2 worldBase=base+modelMatrix[3].xz;
         float distanceToEye=length(worldBase-cameraPosition.xz);
-        float keep=mix(.48,1.,1.-smoothstep(14.,26.,distanceToEye))
-                   -.26*smoothstep(26.,44.,distanceToEye)
-                   -.12*smoothstep(46.,74.,distanceToEye)
-                   -.06*smoothstep(74.,106.,distanceToEye);
+        float keep=mix(.48,1.,1.-smoothstep(10.,20.,distanceToEye))
+                   -.26*smoothstep(20.,34.,distanceToEye)
+                   -.12*smoothstep(34.,58.,distanceToEye)
+                   -.06*smoothstep(58.,90.,distanceToEye);
         float emergence=1.-smoothstep(keep-.05,keep,bladeRoot.z);
-        h*=emergence*(1.-smoothstep(106.,126.,distanceToEye));
+        h*=emergence*(1.-smoothstep(90.,110.,distanceToEye));
         float gust=0.;
         if (h > 0.002) {
           gust=sin(worldBase.x*.14+worldBase.y*.063+grassTime*1.56)
@@ -391,7 +391,7 @@ export function* placeGrasslandSteps(ctx) {
     const cache = new Map(),
       groups = [null, [], []];
     function sample(x, z) {
-      const key = (x - cx) * 32 + z - cz;
+      const key = (x - cx) * 64 + z - cz;
       let v = cache.get(key);
       if (!v) {
         v = corner(x, z, fieldWidth);
@@ -451,7 +451,7 @@ export function* placeGrasslandSteps(ctx) {
     const cache = new Map(),
       rows = [];
     const sample = (x, z) => {
-      const key = (x - cx) * 64 + (z - cz);
+      const key = (x - cx) * 128 + (z - cz);
       let v = cache.get(key);
       if (!v) {
         v = corner(x, z, farFieldWidth);

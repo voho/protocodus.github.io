@@ -419,13 +419,13 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps()) {
           castShadow = vis && distSunSq < cLimit * cLimit;
           node.castShadow = castShadow;
         }
-        if (vis && !castShadow && distSq > (isTerrain || isRoad ? 120 : 45) ** 2 && !inCone) {
+        if (vis && !castShadow && distSq > (isTerrain || isRoad ? 68 : 45) ** 2 && !inCone) {
           vis = false;
         }
         node.visible = vis;
         if (node.userData.levels) {
-          const l0 = 58 + r,
-            l1 = 215 + r;
+          const l0 = 44 + r,
+            l1 = 145 + r;
           const lod = distSq < l0 * l0 ? 0 : distSq < l1 * l1 ? 1 : 2;
           const index = node.userData.levels[lod];
           if (node.geometry.index !== index) node.geometry.setIndex(index);
@@ -434,7 +434,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps()) {
       for (const { tiles, coarse, b } of ctx.groundGroups) {
         const dx = b.center.x - x,
           dz = b.center.z - z;
-        const dLimit = 290 + b.radius;
+        const dLimit = 210 + b.radius;
         const fwd = dx * fwdX + dz * fwdZ;
         const side = Math.abs(dx * rightX + dz * rightZ);
         const inCone = fwd + b.radius > -24 && side * cosCone - fwd * sinCone <= b.radius + 24;
