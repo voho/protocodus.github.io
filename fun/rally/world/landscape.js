@@ -144,26 +144,28 @@ export function* buildGroundSteps(ctx) {
         vec3 exposed=mix(soil,slopeSoil,.62)*vec3(1.09,.87,.68);
         exposed=mix(exposed,vec3(.32,.27,.20)*(.55+fine.g*.84),.26+.28*field.r);
         covered=mix(covered,exposed,outcrop*(.66+.26*field.b));
-        if (vPlinth < 1.62) {
-          // Gravel and sandy earth beneath the eaves feather into the sward.
-          drip = 1.-smoothstep(.12,.67+fine.g*.63+field.r*.20,vPlinth);
-          vec3 pebbles = texture2D(gravelMap,vMapUv*2.17+field.rb*.12).rgb;
-          vec3 bed = mix(soil*vec3(.76,.69,.61),pebbles*.77,.22+.55*fine.b);
-          covered=mix(covered,bed*(.70+.30*smoothstep(0.,.52,vPlinth)),drip*(.84+.15*fine.g));
-        }
-        rockSkirt = (1.-smoothstep(.1,4.7+2.3*field.r, vRockFoot)) * smoothstep(.4,2.5,vMargin);
-        if (rockSkirt>0.) {
-          vec3 floorMoss=texture2D(rockFloor,vMapUv*1.49+field.rg*.13).rgb;
-          float cushion=smoothstep(.21,.72,fine.g*.57+field.g*.29+floorMoss.g*.44);
-          vec3 apron=mix(mix(soil*.72,litter,.49),floorMoss*vec3(.68,.76,.52),cushion);
-          covered=mix(covered,apron,rockSkirt*(.66+.27*fine.b));
-        }
-        if(vMargin<2.4) {
-          swept=1.-smoothstep(.22,.86,vMargin/(.61+.93*fine.r)+field.g*.37);
-          vec3 chips=texture2D(gravelMap,vMapUv*2.14+field.rg*.12).rgb;
-          vec3 verge=mix(soil*.89,chips*.85,.16+.66*fine.g);
-          verge *= 0.84 + 0.16 * smoothstep(0.0, 0.95, max(0.0, vMargin));
-          covered=mix(covered,verge,swept);
+        if (vViewPosition.z < 145.0) {
+          if (vPlinth < 1.62) {
+            // Gravel and sandy earth beneath the eaves feather into the sward.
+            drip = 1.-smoothstep(.12,.67+fine.g*.63+field.r*.20,vPlinth);
+            vec3 pebbles = texture2D(gravelMap,vMapUv*2.17+field.rb*.12).rgb;
+            vec3 bed = mix(soil*vec3(.76,.69,.61),pebbles*.77,.22+.55*fine.b);
+            covered=mix(covered,bed*(.70+.30*smoothstep(0.,.52,vPlinth)),drip*(.84+.15*fine.g));
+          }
+          rockSkirt = (1.-smoothstep(.1,4.7+2.3*field.r, vRockFoot)) * smoothstep(.4,2.5,vMargin);
+          if (rockSkirt>0.) {
+            vec3 floorMoss=texture2D(rockFloor,vMapUv*1.49+field.rg*.13).rgb;
+            float cushion=smoothstep(.21,.72,fine.g*.57+field.g*.29+floorMoss.g*.44);
+            vec3 apron=mix(mix(soil*.72,litter,.49),floorMoss*vec3(.68,.76,.52),cushion);
+            covered=mix(covered,apron,rockSkirt*(.66+.27*fine.b));
+          }
+          if(vMargin<2.4) {
+            swept=1.-smoothstep(.22,.86,vMargin/(.61+.93*fine.r)+field.g*.37);
+            vec3 chips=texture2D(gravelMap,vMapUv*2.14+field.rg*.12).rgb;
+            vec3 verge=mix(soil*.89,chips*.85,.16+.66*fine.g);
+            verge *= 0.84 + 0.16 * smoothstep(0.0, 0.95, max(0.0, vMargin));
+            covered=mix(covered,verge,swept);
+          }
         }
         soilCover=max(max(wooded*(.69+.28*duff),outcrop),max(max(bare*.47,swept),max(drip,rockSkirt*.76)));
         vec3 distant=vLandData.w > 0.001 ? texture2D(orthoMap, vLandData.xy).rgb * (0.90 + 0.20 * fine.g) : covered;
@@ -190,6 +192,11 @@ export function* buildGroundSteps(ctx) {
           }
           vec2 slope=mix(swardSlope*1.65,soilSlope*1.36,soilCover);
           normal=normalize(tbn*vec3(slope*proximity,1.));
+        } else if (vViewPosition.z < 270. && vLandData.w < 0.995 && soilCover < 0.85) {
+          float farMix = (1. - smoothstep(surfaceRange, 270., vViewPosition.z)) * (1. - soilCover);
+          vec3 farNormal = texture2D(normalMap, vMapUv * .24 + field.rg * .08).xyz * 2. - 1.;
+          vec2 farSlope = (farNormal.xy / max(.42, farNormal.z)) * .95 * farMix;
+          normal = normalize(tbn * vec3(farSlope, 1.));
         }`,
       )
       .replace(
@@ -205,8 +212,8 @@ export function* buildGroundSteps(ctx) {
         .replace(
           '#include <lights_physical_fragment>',
           `#include <lights_physical_fragment>
-          float _velvet = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0) * (1.0 - soilCover) * (1.0 - vLandData.w);
-          material.specularColor = vec3(0.018 + 0.042 * damp + 0.030 * _velvet);
+          float _velvet = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 2.8) * (1.0 - soilCover) * (1.0 - vLandData.w * 0.85);
+          material.specularColor = vec3(0.018 + 0.042 * damp + 0.036 * _velvet);
           material.specularColorBlended = material.specularColor;`,
         );
     }
