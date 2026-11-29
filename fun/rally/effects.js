@@ -259,6 +259,7 @@ export function createStageEffects(scene, car) {
   const gravelBudgets = new Float32Array(4);
   let debrisHead = 0;
   let sparkCooldown = 0;
+  let emberCooldown = 0;
   let time = 0;
 
   function spawnDebris(x, y, z, vx, vy, vz, groundY, r, g, b, size, life, kind) {
@@ -293,17 +294,50 @@ export function createStageEffects(scene, car) {
     const halfTrack = car.track * 0.5;
     const focalPixels = height / (2 * Math.tan(THREE.MathUtils.degToRad(fov / 2)));
 
-    // 1. Exhaust backfire flame
+    // 1. Exhaust backfire flame + glowing ember sparks
     const bf = state.backfire || 0;
+    emberCooldown = Math.max(0, emberCooldown - dt);
     flamePivot.visible = bf > 0.06;
     if (flamePivot.visible) {
-      flamePivot.position.set(state.x, (state.supportY ?? state.y) + (state.bodyHeave || 0), state.z);
+      const baseY = (state.supportY ?? state.y) + (state.bodyHeave || 0);
+      flamePivot.position.set(state.x, baseY, state.z);
       flamePivot.rotation.set(state.pitch || 0, -state.heading, state.roll || 0, 'YXZ');
       const s = 0.65 + 0.55 * bf;
       flameMesh.scale.set(s, s, 0.7 + 0.6 * bf);
       flamePivot.updateMatrixWorld(true);
       flameMat.uniforms.uIntensity.value = bf;
       flameMat.uniforms.uTime.value = time;
+
+      if (bf > 0.45 && emberCooldown === 0) {
+        emberCooldown = 0.045;
+        const exX = state.x + cs * exitX - sn * exitZ;
+        const exZ = state.z + sn * exitX + cs * exitZ;
+        const exY = baseY + exitY;
+        const count = 4 + Math.floor(Math.random() * 3);
+        const carSpd = state.speed || 0;
+        for (let k = 0; k < count; k++) {
+          const back = -(5.5 + Math.random() * 6.5);
+          const lat = (Math.random() - 0.5) * 1.9;
+          const vx = sn * (back + carSpd * 0.45) + cs * lat;
+          const vz = -cs * (back + carSpd * 0.45) + sn * lat;
+          const vy = 0.45 + Math.random() * 1.5;
+          spawnDebris(
+            exX,
+            exY,
+            exZ,
+            vx,
+            vy,
+            vz,
+            baseY + 0.03,
+            4.8,
+            2.2 + Math.random() * 0.85,
+            0.55 + Math.random() * 0.35,
+            0.036 + Math.random() * 0.016,
+            0.24 + Math.random() * 0.2,
+            1,
+          );
+        }
+      }
     }
 
     // 2. Gravel stones, dirt clods, and forest leaves
@@ -425,6 +459,7 @@ export function createStageEffects(scene, car) {
     for (const p of debris) p.life = 0;
     gravelBudgets.fill(0);
     sparkCooldown = 0;
+    emberCooldown = 0;
     debrisMesh.visible = false;
   }
 

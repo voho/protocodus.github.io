@@ -94,7 +94,7 @@ void main() {
     vec3 mn = min(cE, min(min(cN, cS), min(cW, cO)));
     vec3 mx = max(cE, max(max(cN, cS), max(cW, cO)));
     vec3 amp = sqrt(clamp(min(mn, 2.0 - mx) / max(mx, vec3(1e-4)), 0.0, 1.0));
-    float w = -0.115 * dot(amp, vec3(0.2126, 0.7152, 0.0722));
+    float w = -0.125 * dot(amp, vec3(0.2126, 0.7152, 0.0722));
     sceneCol = max((cE + (cN + cS + cW + cO) * w) / max(1.0 + 4.0 * w, 0.25), vec3(0.0));
   }
 
@@ -149,8 +149,8 @@ export function createPostProcess(renderer) {
   const brightMat = new THREE.ShaderMaterial({
     uniforms: {
       tScene: { value: null },
-      uThreshold: { value: 1.02 },
-      uKnee: { value: 0.45 },
+      uThreshold: { value: 0.96 },
+      uKnee: { value: 0.48 },
     },
     vertexShader: fullscreenVertex,
     fragmentShader: brightFragment,
@@ -180,8 +180,8 @@ export function createPostProcess(renderer) {
       uSunOpenness: { value: 1.0 },
       uSpeedNorm: { value: 0 },
       uImpact: { value: 0 },
-      uBloomStrength: { value: 0.28 },
-      uVignette: { value: 0.20 },
+      uBloomStrength: { value: 0.30 },
+      uVignette: { value: 0.19 },
       uAspect: { value: 16 / 9 },
     },
     vertexShader: fullscreenVertex,

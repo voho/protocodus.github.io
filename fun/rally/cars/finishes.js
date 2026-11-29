@@ -164,7 +164,12 @@ export function carFinishes(car, atlas, studioMap, stageReflections) {
       if (kind === 'rotor') {
         shader.fragmentShader = shader.fragmentShader.replace(
           '#include <emissivemap_fragment>',
-          '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= smoothstep(0.085, 0.125, length(vBodyPos.yz));',
+          `#include <emissivemap_fragment>
+          float _rr = length(vBodyPos.yz);
+          float _ring = smoothstep(0.082, 0.118, _rr) * (1.0 - 0.28 * smoothstep(0.152, 0.170, _rr));
+          float _emMag = length(totalEmissiveRadiance);
+          vec3 _thermal = mix(vec3(1.0, 0.18, 0.03), vec3(1.45, 0.85, 0.30), clamp(_emMag * 0.48 - 0.30, 0.0, 1.0));
+          totalEmissiveRadiance = _thermal * (_emMag * 0.92) * _ring;`,
         );
       }
       shader.fragmentShader = shader.fragmentShader.replace(
@@ -174,12 +179,16 @@ export function carFinishes(car, atlas, studioMap, stageReflections) {
         reflectedLight.indirectSpecular *= mix(.38,1.,vSurfaceFinish.x);`,
       );
       if (kind === 'rubber' || kind === 'paint' || kind === 'flank' || kind === 'trim') {
+        const isMetallic = car.id === 'subaru';
         const change =
           kind === 'rubber'
             ? 'roughnessFactor=mix(.90,.59,vSurfaceFinish.y); roughnessFactor=mix(roughnessFactor,.95,_grime*.85);'
             : kind === 'trim'
               ? 'roughnessFactor=mix(roughnessFactor,.94,_grime*.8);'
-              : 'roughnessFactor+=.115*vSurfaceFinish.y; roughnessFactor=mix(roughnessFactor,.94,_grime*.85);';
+              : `float _flk = fract(sin(dot(floor(vBodyPos * 420.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+              float _flkBoost = smoothstep(0.58, 0.99, _flk) * (1.0 - _grime);
+              roughnessFactor = clamp(roughnessFactor + .115 * vSurfaceFinish.y - _flkBoost * ${isMetallic ? '0.095' : '0.032'}, 0.09, 0.95);
+              roughnessFactor = mix(roughnessFactor, .94, _grime * .85);`;
         shader.fragmentShader = shader.fragmentShader.replace(
           '#include <roughnessmap_fragment>',
           '#include <roughnessmap_fragment>\n' + change,
@@ -187,7 +196,11 @@ export function carFinishes(car, atlas, studioMap, stageReflections) {
         if (kind === 'paint' || kind === 'flank')
           shader.fragmentShader = shader.fragmentShader.replace(
             '#include <lights_physical_fragment>',
-            '#include <lights_physical_fragment>\nmaterial.clearcoatRoughness=mix(material.clearcoatRoughness+.078*vSurfaceFinish.y,.65,_grime); material.clearcoat*=(1.-.20*vSurfaceFinish.y)*(1.-.82*_grime);',
+            `#include <lights_physical_fragment>
+            float _nvCoat = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+            float _rimCoat = pow(1.0 - _nvCoat, 3.0);
+            material.clearcoatRoughness = mix(max(0.04, material.clearcoatRoughness + .078 * vSurfaceFinish.y - ${isMetallic ? '0.018' : '0.006'} * (1.0 - _nvCoat)), .65, _grime);
+            material.clearcoat = clamp(material.clearcoat * (1. - .20 * vSurfaceFinish.y) + _rimCoat * ${isMetallic ? '0.08' : '0.05'}, 0.0, 1.0) * (1. - .82 * _grime);`,
           );
       }
       if (kind === 'glass')

@@ -64,9 +64,10 @@ export function makeTyreSpray(scene, car) {
         float wisp2 = sin(rp.x * 10.5 - rp.y * 8.3);
         float wisps = 0.84 + 0.11 * wisp1 + 0.05 * wisp2;
         float edge = (1.0 - smoothstep(0.04, 1.0, r)) * wisps;
-        // Sun-directional volumetric top/bottom shading (gl_PointCoord.y = 0 at top)
+        // Sun-directional volumetric top/bottom shading + warm rim translucency
         float sunHemisphere = clamp(0.5 - p.y * 0.55 - p.x * 0.25, 0.0, 1.0);
-        vec3 lit = tint * mix(vec3(0.84, 0.86, 0.90), vec3(1.18, 1.13, 1.04), sunHemisphere);
+        float rimGlow = smoothstep(0.25, 0.92, r) * (0.4 + 0.6 * sunHemisphere);
+        vec3 lit = tint * mix(vec3(0.84, 0.87, 0.91), vec3(1.20, 1.14, 1.04), sunHemisphere) + tint * vec3(0.14, 0.11, 0.07) * rimGlow;
         gl_FragColor = vec4(lit, edge * alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -77,10 +78,10 @@ export function makeTyreSpray(scene, car) {
   mesh.renderOrder = 3;
   scene.add(mesh);
 
-  const dustColor = new THREE.Color(0xb89e76);
-  const darkEarthColor = new THREE.Color(0x97805c);
-  const mistColor = new THREE.Color(0xd2dee6);
-  const smokeColor = new THREE.Color(0xcccfca);
+  const dustColor = new THREE.Color(0xc5a87a);
+  const darkEarthColor = new THREE.Color(0x9d835c);
+  const mistColor = new THREE.Color(0xd7e3ec);
+  const smokeColor = new THREE.Color(0xd2d4cf);
   const wheelLocalZ = [car.frontZ, car.frontZ, car.frontZ + car.wheelbase, car.frontZ + car.wheelbase];
   const wheelSide = [-1, 1, -1, 1];
   const budgets = new Float32Array(4);
@@ -102,25 +103,25 @@ export function makeTyreSpray(scene, car) {
 
     if (kind === 1) {
       // Loose earth & dry shoulder dust
-      p.life = 0.68 + Math.random() * 0.65;
-      p.size = 0.22 + Math.random() * 0.16;
-      p.grow = 1.12;
+      p.life = 0.74 + Math.random() * 0.70;
+      p.size = 0.24 + Math.random() * 0.17;
+      p.grow = 1.18;
       p.vx = sn * speed * 0.14 + side * cs * (0.45 + Math.random() * 0.45);
       p.vz = -cs * speed * 0.14 + side * sn * (0.45 + Math.random() * 0.45);
-      p.vy = 0.36 + Math.random() * 0.52 + intensity * 0.25;
-      p.drag = 1.1;
-      p.strength = 0.24 + Math.min(0.14, intensity * 0.14);
-      (Math.random() > 0.38 ? dustColor : darkEarthColor).toArray(shades, idx * 3);
+      p.vy = 0.38 + Math.random() * 0.55 + intensity * 0.28;
+      p.drag = 1.08;
+      p.strength = 0.25 + Math.min(0.15, intensity * 0.15);
+      (Math.random() > 0.34 ? dustColor : darkEarthColor).toArray(shades, idx * 3);
     } else if (kind === 2) {
       // Wet rooster-tail mist
-      p.life = 0.34 + Math.random() * 0.30;
-      p.size = 0.16 + Math.random() * 0.12;
-      p.grow = 1.45;
-      p.vx = -sn * speed * 0.24 + side * cs * 0.55;
-      p.vz = cs * speed * 0.24 + side * sn * 0.55;
-      p.vy = 0.55 + Math.random() * 0.65;
-      p.drag = 1.6;
-      p.strength = 0.16 + Math.min(0.10, intensity * 0.10);
+      p.life = 0.38 + Math.random() * 0.32;
+      p.size = 0.17 + Math.random() * 0.13;
+      p.grow = 1.52;
+      p.vx = -sn * speed * 0.26 + side * cs * 0.52;
+      p.vz = cs * speed * 0.26 + side * sn * 0.52;
+      p.vy = 0.58 + Math.random() * 0.68;
+      p.drag = 1.55;
+      p.strength = 0.18 + Math.min(0.11, intensity * 0.11);
       mistColor.toArray(shades, idx * 3);
     } else {
       // Dry tarmac tyre smoke
