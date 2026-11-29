@@ -565,6 +565,41 @@ export function* placeLandmarksSteps(c) {
         c.instance(geo, c.mats.prop, a.x, a.y, a.z, 1, 1, 1, a.angle + side * 0.22, 0xffffff);
         c.route.obstacles.push({ x: a.x, z: a.z, radius: 0.26 });
       }
+      if (note.label === 'Hairpin' && c.geos.rallyTape) {
+        for (let tIdx = 0; tIdx < 2; tIdx++) {
+          const td = Math.min(L - 4, note.distance + 6 + tIdx * 5);
+          if (Math.abs(td - L * 0.678) < 135) continue;
+          const road = route.sample(td);
+          const off = side * (road.width * 0.5 + 3.0);
+          const tp = c.at(td, off);
+          const tpA = c.at(td - 1.15, off);
+          const tpB = c.at(td + 1.15, off);
+          if (Math.abs(tp.y - road.y) > 0.45 || Math.abs(tpA.y - tp.y) > 0.25 || Math.abs(tpB.y - tp.y) > 0.25) continue;
+          if (!c.free(tp.x, tp.z, 1.3)) continue;
+          c.reservations.push({ x: tp.x, z: tp.z, sx: 1.4, sz: 1.4 });
+          c.instance(c.geos.rallyTape, c.mats.prop, tp.x, tp.y, tp.z, 1, 1, 1, tp.angle + Math.PI * 0.5, 0xffffff);
+        }
+      }
+    }
+  }
+  if (c.geos.kmStone) {
+    let idx = 0;
+    for (let distance = 115; distance < L - 60; distance += 220, idx++) {
+      const road = route.sample(distance);
+      const side = idx % 2 === 0 ? 1 : -1;
+      const a = c.at(distance, side * (road.width * 0.5 + 1.6));
+      if (!c.free(a.x, a.z, 0.7)) continue;
+      c.reservations.push({ x: a.x, z: a.z, sx: 0.7, sz: 0.7 });
+      c.instance(c.geos.kmStone, c.mats.prop, a.x, a.y, a.z, 1, 1, 1, a.angle, 0xffffff);
+    }
+  }
+  if (c.geos.rallyTape) {
+    for (const [dGate, side] of [[8, -1], [8, 1], [L - 8, -1], [L - 8, 1]]) {
+      const road = route.sample(THREE.MathUtils.clamp(dGate, 0, L));
+      const a = c.at(THREE.MathUtils.clamp(dGate, 0, L), side * (road.width * 0.5 + 2.8));
+      if (!c.free(a.x, a.z, 1.3)) continue;
+      c.reservations.push({ x: a.x, z: a.z, sx: 1.4, sz: 1.4 });
+      c.instance(c.geos.rallyTape, c.mats.prop, a.x, a.y, a.z, 1, 1, 1, a.angle + Math.PI * 0.5, 0xffffff);
     }
   }
   if (c.geos.hayBale) {
