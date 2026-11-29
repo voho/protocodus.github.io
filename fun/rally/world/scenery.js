@@ -380,23 +380,24 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps()) {
         if (vis && understory && !inCone) vis = false;
         let castShadow = node.castShadow;
         if (node.customDepthMaterial) {
-          const sRange = detail === 2 ? 75 : detail === 1 ? (broadShadowActive ? 150 : 88) : (broadShadowActive ? 235 : 88);
+          const sRange = detail === 2 ? 75 : detail === 1 ? (broadShadowActive ? 140 : 88) : (broadShadowActive ? 185 : 88);
           const sLimit = sRange + b.radius;
           castShadow = vis && distSq < sLimit * sLimit;
           node.castShadow = castShadow;
         }
-        if (vis && !node.userData.terrain && !node.userData.road && !castShadow && distSq > 45 * 45 && !inCone) {
+        if (node.userData.terrain) {
+          const tRange = detail === 2 ? 75 : (broadShadowActive ? 180 : 88);
+          const tLimit = tRange + b.radius;
+          castShadow = distSq < tLimit * tLimit;
+          node.castShadow = castShadow;
+        }
+        if (vis && !castShadow && distSq > (node.userData.terrain || node.userData.road ? 135 : 45) ** 2 && !inCone) {
           vis = false;
         }
         node.visible = vis;
-        if (node.userData.terrain) {
-          const tRange = detail === 2 ? 75 : (broadShadowActive ? 225 : 88);
-          const tLimit = tRange + b.radius;
-          node.castShadow = distSq < tLimit * tLimit;
-        }
         if (node.userData.levels) {
-          const l0 = 75 + b.radius,
-            l1 = 285 + b.radius;
+          const l0 = 58 + b.radius,
+            l1 = 215 + b.radius;
           const lod = distSq < l0 * l0 ? 0 : distSq < l1 * l1 ? 1 : 2;
           const index = node.userData.levels[lod];
           if (node.geometry.index !== index) node.geometry.setIndex(index);

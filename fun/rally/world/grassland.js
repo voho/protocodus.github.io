@@ -336,7 +336,7 @@ export function* placeGrasslandSteps(ctx) {
     const rightX = -fwdZ,
       rightZ = fwdX;
     const halfHorizFov =
-      Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov || 58) * 0.5) * (camera.aspect || 1.77)) + 0.24;
+      Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov || 58) * 0.5) * (camera.aspect || 1.77)) + 0.16;
     const sinCone = Math.sin(halfHorizFov),
       cosCone = Math.cos(halfHorizFov);
     const cx = camera.position.x,
@@ -350,22 +350,21 @@ export function* placeGrasslandSteps(ctx) {
       const fwd = dx * fwdX + dz * fwdZ;
       const side = Math.abs(dx * rightX + dz * rightZ);
       const inCone =
-        distSq < (halfDiag + 10) ** 2 || (fwd + halfDiag > 0 && side * cosCone - fwd * sinCone <= halfDiag);
+        distSq < (halfDiag + 8) ** 2 || (fwd + halfDiag > 0 && side * cosCone - fwd * sinCone <= halfDiag);
       if (distSq >= maxRSq || !inCone) {
         cell.mesh.visible = false;
         continue;
       }
+      const closest = Math.max(0, Math.sqrt(distSq) - halfDiag);
       let count;
       if (detail === 0) {
-        // The shader has already hidden every stem beyond the next prefix.
-        const d0 = tiers[0].distance + 5 + halfDiag;
-        const d1 = tiers[1].distance + 5 + halfDiag;
-        const lod = distSq > d0 * d0 ? 0 : distSq > d1 * d1 ? 1 : 2;
+        // Match the vertex shader distance-to-eye blade retention exactly on the chunk's closest point
+        // so distant chunks never shade blades that the shader discards anyway.
+        const lod = closest >= tiers[0].distance ? 0 : closest >= tiers[1].distance ? 1 : 2;
         count = cell.shape.limits[lod];
       } else {
         // Prefixes are spatially distributed. As distance increases this
         // removes individual blades across the field, preserving the sward.
-        const closest = Math.max(0, Math.sqrt(distSq) - halfDiag);
         const near = detail === 1 ? 0.31 : 0.055;
         const range = detail === 1 ? 78 : 44;
         const fraction = near * (1 - smooth(0, range, closest)) ** 2;
