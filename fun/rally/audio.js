@@ -9,6 +9,9 @@ const ENGINES = {
     whine: 0.026,
     surgeHz: 11.5,
     subLevel: 0.24,
+    valveMult: 2.0,
+    valveGain: 0.055,
+    raspFreq: 860,
   },
   lancia: {
     phase: [0, 0.25, 0.50, 0.75],
@@ -18,6 +21,9 @@ const ENGINES = {
     whine: 0.032,
     surgeHz: 16.0,
     subLevel: 0.19,
+    valveMult: 3.0,
+    valveGain: 0.075,
+    raspFreq: 1180,
   },
   audi: {
     phase: [0, 0.20, 0.40, 0.60, 0.80],
@@ -27,6 +33,9 @@ const ENGINES = {
     whine: 0.042,
     surgeHz: 14.5,
     subLevel: 0.28,
+    valveMult: 2.5,
+    valveGain: 0.088,
+    raspFreq: 980,
   },
 };
 
@@ -155,13 +164,28 @@ function buildGraph(ctx) {
   const subFilter = filter(subGain, 'lowpass', 155, 0.7);
   const subOsc = oscillator(subFilter, 4.085, 'triangle');
 
+  // Layer 3b: Valvetrain & upper-harmonic mechanical rasp
+  const valveGain = gain(compressor, 0.04);
+  const valveFilter = filter(valveGain, 'bandpass', 900, 2.2);
+  const valveOsc = oscillator(valveFilter, 16.34, 'sawtooth');
+
   // Layer 4: Straight-cut dogbox transmission whine
   const gearboxGain = gain(compressor, 0);
   gearboxGain.connect(reverbSend);
   const gearboxFilter = filter(gearboxGain, 'bandpass', 420, 4.2);
   const gearboxOsc = oscillator(gearboxFilter, 420, 'sawtooth');
 
-  // Long seeded noise loop feeding turbo, tyres, spray, gravel, brook, impacts
+  function makePanner(dest, initial = 0) {
+    if (typeof ctx.createStereoPanner === 'function') {
+      const p = ctx.createStereoPanner();
+      p.pan.value = initial;
+      p.connect(dest);
+      return p;
+    }
+    return dest;
+  }
+
+  // Long seeded noise loop feeding turbo, tyres, spray, gravel, brook, impacts, brakes & ambience
   const sr = ctx.sampleRate || 48000;
   const noise = ctx.createBuffer(1, Math.floor(sr * 2.77), sr);
   const samples = noise.getChannelData(0);
@@ -182,10 +206,15 @@ function buildGraph(ctx) {
     return { amount, tone };
   }
 
+  const brookPanner = makePanner(compressor, 0.25);
+  const passByPanner = makePanner(compressor, 0);
   const gravel = noiseBand('bandpass', 670, 0.8);
   const wetSpray = noiseBand('bandpass', 3200, 0.85);
-  const brook = noiseBand('bandpass', 740, 0.75);
+  const brook = noiseBand('bandpass', 740, 0.75, brookPanner);
   const wind = noiseBand('lowpass', 450, 0.4);
+  const passBy = noiseBand('bandpass', 380, 0.9, passByPanner);
+  const ambience = noiseBand('lowpass', 620, 0.5);
+  const brakeSqueal = noiseBand('bandpass', 3650, 14.0);
   const turbo = noiseBand('bandpass', 2100, 2.6);
   const thud = noiseBand('lowpass', 185, 1.0);
   const crunch = noiseBand('bandpass', 520, 1.2);
@@ -223,13 +252,21 @@ function buildGraph(ctx) {
     intake,
     subGain,
     subOsc,
+    valveGain,
+    valveFilter,
+    valveOsc,
     gearboxGain,
     gearboxFilter,
     gearboxOsc,
     gravel,
     wetSpray,
     brook,
+    brookPanner,
     wind,
+    passBy,
+    passByPanner,
+    ambience,
+    brakeSqueal,
     turbo,
     thud,
     crunch,
@@ -257,9 +294,12 @@ export function createAudio() {
     lastUpdate = 0,
     prevBackfire = 0,
     prevLanding = 0,
+    prevBump = 0,
     lastBackfireAt = -1,
     lastPebbleAt = -1,
     lastLandingAt = -1,
+    lastBumpAt = -1,
+    lastOverrunAt = -1,
     rngSeed = 48271;
 
   const nextRand = () => {
@@ -345,7 +385,7 @@ export function createAudio() {
     }
   }
 
-  function firePebble(intensity) {
+  function firePebble(intensity, panPos = 0) {
     const now = ctx.currentTime;
     const src = ctx.createBufferSource();
     src.buffer = graph.noiseBuffer;
@@ -358,15 +398,89 @@ export function createAudio() {
     g.gain.setValueAtTime(0.0005, now);
     g.gain.linearRampToValueAtTime(peak, now + 0.002);
     g.gain.exponentialRampToValueAtTime(0.0004, now + 0.018);
+    let panner = null;
+    src.connect(bp);
+    bp.connect(g);
+    if (typeof ctx.createStereoPanner === 'function') {
+      panner = ctx.createStereoPanner();
+      panner.pan.value = Math.max(-1, Math.min(1, panPos));
+      g.connect(panner);
+      panner.connect(graph.compressor);
+    } else {
+      g.connect(graph.compressor);
+    }
+    src.onended = () => {
+      src.disconnect();
+      bp.disconnect();
+      g.disconnect();
+      panner?.disconnect();
+    };
+    src.start(now, nextRand() * 1.8, 0.024);
+  }
+
+  function fireShiftClunk(upshift) {
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(upshift ? 310 : 250, now);
+    osc.frequency.exponentialRampToValueAtTime(88, now + 0.042);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.095, now + 0.003);
+    g.gain.exponentialRampToValueAtTime(0.0005, now + 0.048);
+    osc.connect(g);
+    g.connect(graph.compressor);
+    osc.onended = () => {
+      osc.disconnect();
+      g.disconnect();
+    };
+    osc.start(now);
+    osc.stop(now + 0.055);
+  }
+
+  function fireOverrunPop() {
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = graph.noiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 390 + nextRand() * 340;
+    bp.Q.value = 1.8;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0006, now);
+    g.gain.linearRampToValueAtTime(0.085, now + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0005, now + 0.068);
     src.connect(bp);
     bp.connect(g);
     g.connect(graph.compressor);
+    g.connect(graph.reverbSend);
     src.onended = () => {
       src.disconnect();
       bp.disconnect();
       g.disconnect();
     };
-    src.start(now, nextRand() * 1.8, 0.024);
+    src.start(now, nextRand() * 1.6, 0.075);
+  }
+
+  function fireBump(intensity) {
+    const now = ctx.currentTime;
+    const amp = Math.min(1, Math.max(0.15, intensity));
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(84, now);
+    osc.frequency.exponentialRampToValueAtTime(38, now + 0.065);
+    g.gain.setValueAtTime(0.0008, now);
+    g.gain.linearRampToValueAtTime(0.12 * amp, now + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0004, now + 0.072);
+    osc.connect(g);
+    g.connect(graph.compressor);
+    osc.onended = () => {
+      osc.disconnect();
+      g.disconnect();
+    };
+    osc.start(now);
+    osc.stop(now + 0.08);
   }
 
   function fireLanding(intensity) {
@@ -457,8 +571,8 @@ export function createAudio() {
     for (const source of graph.sources) source.stop();
     graph = null;
     carId = undefined;
-    lastUpdate = previousLoad = release = prevBackfire = prevLanding = 0;
-    lastBackfireAt = lastPebbleAt = lastLandingAt = -1;
+    lastUpdate = previousLoad = release = prevBackfire = prevLanding = prevBump = 0;
+    lastBackfireAt = lastPebbleAt = lastLandingAt = lastBumpAt = lastOverrunAt = -1;
     const closing = ctx.close();
     ctx = null;
     return closing;
@@ -555,6 +669,7 @@ export function createAudio() {
         release = 0;
         prevBackfire = 0;
         prevLanding = 0;
+        prevBump = 0;
       }
 
       const load = state.engineLoad ?? (input?.throttle || 0);
@@ -579,6 +694,8 @@ export function createAudio() {
       ease(graph.exhaust.frequency, frequency, 0.026);
       ease(graph.intake.frequency, frequency, 0.025);
       ease(graph.subOsc.frequency, frequency * 0.5, 0.028);
+      ease(graph.valveOsc.frequency, frequency * engine.valveMult, 0.028);
+      ease(graph.valveFilter.frequency, engine.raspFreq + rpm * 0.28, 0.04);
 
       ease(graph.exhaustDrive.gain, 0.72 + 1.65 * load, 0.04);
       ease(graph.exhaustGain.gain, (0.23 + 0.37 * load) * limiter, 0.02);
@@ -586,6 +703,7 @@ export function createAudio() {
       ease(graph.intakeGain.gain, 0.14 + 0.27 * load);
       ease(graph.intakeFilter.frequency, engine.intake + rpm * 0.105 + 160 * load);
       ease(graph.subGain.gain, engine.subLevel * (0.45 + 0.55 * load + (load < 0.15 && rpm > 2600 ? 0.25 : 0)));
+      ease(graph.valveGain.gain, engine.valveGain * (0.35 + 0.65 * load) * (0.35 + 0.65 * (rpm / redline)) * limiter, 0.03);
 
       // Dogbox gearbox whine
       const gearFreq = Math.max(120, speed * (gear < 0 ? 52 : 28 + gear * 9) + 160);
@@ -597,8 +715,11 @@ export function createAudio() {
         0.04,
       );
 
-      // Turbo spool & Group B wastegate compressor surge flutter
-      if (gear !== lastGear || previousLoad - load > 0.35) {
+      // Turbo spool, Group B wastegate compressor surge & sequential shift clunk
+      if (gear !== lastGear) {
+        if (lastGear !== undefined) fireShiftClunk(gear > lastGear);
+        release = Math.max(release, previousLoad * boost);
+      } else if (previousLoad - load > 0.35) {
         release = Math.max(release, previousLoad * boost);
       }
       release *= Math.exp(-dt * 8);
@@ -611,7 +732,7 @@ export function createAudio() {
       ease(graph.turboTone.frequency, 940 + 1200 * boost, 0.15);
       ease(graph.turboGain.gain, 0.009 * load * boost, 0.14);
 
-      // Gravel, wet spray, wind, dual-formant tyre screech, brook & impact
+      // Gravel, wet spray, wind, dual-formant tyre screech, brake squeal, pass-by, ambience & brook
       const gravelPulse = 0.87 + 0.13 * Math.sin((state.wheelSpin || 0) * 0.41);
       ease(graph.gravel.amount.gain, rolling * (0.09 + 0.24 * grit + 0.26 * slip) * gravelPulse);
       ease(graph.gravel.tone.frequency, 410 + 520 * grit + speed * 4);
@@ -621,6 +742,22 @@ export function createAudio() {
 
       ease(graph.wind.amount.gain, Math.min(0.19, (speed / 48) ** 2 * 0.12));
       ease(graph.wind.tone.frequency, 350 + speed * 10);
+
+      const enclosure = 1 - (state.openness ?? 0.85);
+      ease(graph.passBy.amount.gain, rolling * enclosure * 0.085, 0.08);
+      ease(graph.passBy.tone.frequency, 320 + speed * 14, 0.08);
+      if (graph.passByPanner?.pan) ease(graph.passByPanner.pan, Math.sin((state.distance || 0) * 0.14) * 0.72, 0.08);
+
+      const idleDuck = 1 - Math.min(1, speed / 8);
+      ease(graph.ambience.amount.gain, 0.018 * idleDuck, 0.25);
+
+      const brakeHeat = state.brakeHeat || 0;
+      const braking = state.braking || 0;
+      const squealAmt = brakeHeat > 0.35 && braking > 0.45 && speed > 5
+        ? Math.min(1, (brakeHeat - 0.35) * 1.6) * braking * 0.032
+        : 0;
+      ease(graph.brakeSqueal.amount.gain, squealAmt, 0.05);
+      ease(graph.brakeSqueal.tone.frequency, 3450 + speed * 28, 0.05);
 
       const chatter = Math.sin(now * 29) * 35;
       ease(graph.skidLo.frequency, 580 + 340 * slip + chatter, 0.04);
@@ -637,28 +774,43 @@ export function createAudio() {
 
       let brookLevel = 0;
       if (route?.brook && Number.isFinite(route.brook.distance)) {
-        const distToBrook = Math.abs((state.distance || 0) - route.brook.distance);
+        const brookDelta = (state.distance || 0) - route.brook.distance;
+        const distToBrook = Math.abs(brookDelta);
         if (distToBrook < 48) {
           brookLevel = (1 - distToBrook / 48) ** 1.5 * 0.055;
+          if (graph.brookPanner?.pan) ease(graph.brookPanner.pan, Math.max(-0.85, Math.min(0.85, -brookDelta / 22)), 0.1);
         }
       }
       ease(graph.brook.amount.gain, brookLevel, 0.12);
 
       // Dynamic environmental reverb send
-      const enclosure = 1 - (state.openness ?? 0.85);
       const sectorName =
         route?.sectors?.find((s) => (state.distance || 0) < s.end)?.name || '';
       const canyonBoost = sectorName.includes('Janova') ? 0.14 : sectorName.includes('Bukovina') ? 0.06 : 0;
       const targetReverb = Math.min(0.36, Math.max(0.06, 0.06 + enclosure * 0.22 + canyonBoost));
       ease(graph.reverbSend.gain, targetReverb, 0.12);
 
-      // One-shot transients: exhaust backfire bang, underbody gravel pebbles, landing thump
+      // One-shot transients: exhaust backfire bang, overrun burble, suspension bumps, pebbles, landing thump
       const bf = state.backfire || 0;
       if (bf > 0.28 && bf > prevBackfire + 0.08 && now - lastBackfireAt > 0.11) {
         lastBackfireAt = now;
         fireBackfire(bf);
       }
       prevBackfire = bf;
+
+      if (load < 0.14 && rpm > 2800 && speed > 8 && gear > 0 && now - lastOverrunAt > 0.095) {
+        if (nextRand() < 0.38) {
+          lastOverrunAt = now;
+          fireOverrunPop();
+        }
+      }
+
+      const bump = state.bumpIntensity || 0;
+      if (bump > 0.42 && bump > prevBump + 0.14 && now - lastBumpAt > 0.12) {
+        lastBumpAt = now;
+        fireBump(bump);
+      }
+      prevBump = bump;
 
       const landing = state.landingImpact || 0;
       if (landing > 0.24 && landing > prevLanding + 0.08 && now - lastLandingAt > 0.18) {
@@ -671,7 +823,10 @@ export function createAudio() {
         const intensity = Math.min(1, offRoad * 0.9 + slip * 0.55);
         if (nextRand() < 0.32 + intensity * 0.45) {
           lastPebbleAt = now;
-          firePebble(intensity);
+          const wo = state.wheelOff || [0, 0, 0, 0];
+          const panBias = ((wo[1] + wo[3]) - (wo[0] + wo[2])) * 0.45;
+          const panPos = Math.abs(panBias) > 0.12 ? panBias : (nextRand() - 0.5) * 1.1;
+          firePebble(intensity, panPos);
         }
       }
     },

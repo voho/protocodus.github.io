@@ -1,7 +1,7 @@
 // Verify Web Audio rally synthesizer graph, parameter finiteness, one-shot transients, and cleanup.
 import assert from 'node:assert/strict';
 
-const created = { osc: 0, bufferSrc: 0, waveShaper: 0, convolver: 0, compressor: 0, calls: 0 };
+const created = { osc: 0, bufferSrc: 0, waveShaper: 0, convolver: 0, compressor: 0, panner: 0, calls: 0 };
 
 function makeParam(initial = 0, positiveOnly = false) {
   let val = initial;
@@ -46,6 +46,10 @@ class MockAudioContext {
   }
   createGain() {
     return { gain: makeParam(1, true), connect() {}, disconnect() {} };
+  }
+  createStereoPanner() {
+    created.panner++;
+    return { pan: makeParam(0, false), connect() {}, disconnect() {} };
   }
   createBiquadFilter() {
     return {
@@ -178,19 +182,23 @@ for (const carId of ['subaru', 'lancia', 'audi']) {
   });
   audio.update(state, { throttle: 1 }, mockStage, mockRoute);
 
-  // Brook crossing & off-road pebble pings
+  // Brook crossing, brake squeal, suspension bumps, overrun burble, and off-road pebble pings
   Object.assign(state, {
     distance: 2560,
     gear: 2,
     rpm: 4800,
     speed: 22,
     offRoad: 0.8,
+    wheelOff: [0, 0.9, 0, 0.85],
     slip: 0.6,
+    brakeHeat: 0.72,
+    braking: 0.85,
+    bumpIntensity: 0.78,
     backfire: 0,
     landingImpact: 0,
     impact: 0,
   });
-  audio.update(state, { throttle: 0.6 }, mockStage, mockRoute);
+  audio.update(state, { throttle: 0.05 }, mockStage, mockRoute);
 }
 
 audio.countdownBeep(false);
@@ -200,7 +208,8 @@ audio.paceNoteCue('Hairpin');
 audio.splitChime(false);
 audio.splitChime(true);
 
-assert.ok(created.osc > oscBeforeEvents + 4, 'triggers one-shot backfire/landing/beep/chime oscillators');
+assert.ok(created.panner >= 2, 'uses StereoPannerNode spatialization');
+assert.ok(created.osc > oscBeforeEvents + 4, 'triggers one-shot backfire/landing/shift/bump/beep/chime oscillators');
 assert.ok(created.bufferSrc > bufBeforeEvents + 2, 'triggers one-shot exhaust crack and pebble buffer bursts');
 assert.ok(created.calls > 80, 'drives continuous DSP parameter updates');
 
