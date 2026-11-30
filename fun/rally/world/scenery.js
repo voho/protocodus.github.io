@@ -594,8 +594,12 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps()) {
     lastFwdX = 0,
     lastFwdZ = -1,
     lastBroadActive = true;
-  const _camDir = new THREE.Vector3();
+  const _camDir = new THREE.Vector3(),
+    onRoad = {};
   const world = {
+    cells: renderCells,
+    // Baked table from visibility.js, set by the view once it has loaded.
+    visibility: null,
     updateCarOcclusion: ctx.carOcclusion.update,
     updateCarWake(state) {
       const s = Math.min(1, Math.hypot(state?.speed || 0, state?.sideSpeed || 0) / 38);
@@ -697,6 +701,26 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps()) {
         for (const tile of tiles) tile.visible = !distant;
       }
       updateGrass(camera, detail);
+      const seen = world.visibility;
+      if (!seen) return;
+      // The table holds only what the bake saw from the road and its verges.
+      route.projectInto(x, z, undefined, onRoad);
+      if (onRoad.offset > seen.reach) return;
+      const row = Math.min(seen.rows - 1, Math.round(onRoad.distance / seen.step)) * seen.width;
+      for (let i = 0; i < renderCells.length; i++) {
+        const { node, cx, cz, r, isTerrain } = renderCells[i];
+        // A hidden caster still throws its shadow into view. Close scenery
+        // stays: the camera sits lower or wider than the bake's viewpoints,
+        // and a gap beside the car would show.
+        if (
+          node.visible &&
+          !isTerrain &&
+          !node.castShadow &&
+          !(seen.bits[row + (i >> 3)] & (1 << (i & 7))) &&
+          (cx - x) ** 2 + (cz - z) ** 2 > (r + 70) ** 2
+        )
+          node.visible = false;
+      }
     },
     dispose() {
       if (disposed) return;

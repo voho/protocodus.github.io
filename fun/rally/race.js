@@ -78,6 +78,10 @@ export async function startRace({
   let splitDisplayUntil = 0;
   let lastAlertNote = null;
   let toastTimer = null;
+  // Open the game with ?stats to see what the quality governor settled on.
+  const perfReadout = new URLSearchParams(location.search).has('stats')
+    ? $('race-hud').appendChild(Object.assign(document.createElement('output'), { className: 'perf-readout' }))
+    : null;
   function showCameraToast(label) {
     const toast = $('camera-toast');
     if (!toast || !label) return;
@@ -209,9 +213,11 @@ export async function startRace({
       else pause();
     }
     startHeld = start;
-    const down = (key) =>
-      Object.keys(keys).some((code) => keys[code] === key && held.has(code)) ||
-      [...touches.values()].includes(key);
+    const down = (key) => {
+      for (const code of held) if (keys[code] === key) return true;
+      for (const drive of touches.values()) if (drive === key) return true;
+      return false;
+    };
     const analog = pad?.axes[0] || 0;
     const digitalTarget = Number(down('right')) - Number(down('left'));
     const speedFactor = clamp((Math.abs(state.speed) - 6) / 20, 0, 1);
@@ -272,6 +278,10 @@ export async function startRace({
     if (symbol && paceSymbol.getAttribute('href') !== symbol) paceSymbol.setAttribute('href', symbol);
     pacePanel.hidden = !call;
     map(reverse, state);
+    if (perfReadout) {
+      const { fps, detail, scale, calls, triangles } = view.getStats();
+      perfReadout.textContent = `${fps} fps · detail ${detail} · scale ${scale} · ${calls} calls · ${Math.round(triangles / 1000)}k tris`;
+    }
   }
   function loop(now) {
     frame = requestAnimationFrame(loop);
@@ -457,6 +467,7 @@ export async function startRace({
       $('camera-toast').hidden = true;
       restoreController?.abort();
       events.abort();
+      perfReadout?.remove();
       clear();
       return restoring;
     },

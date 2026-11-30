@@ -1645,6 +1645,16 @@ kbd {
   border-radius: 7px;
   box-shadow: 0 8px 24px -6px rgba(4, 8, 7, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
+.perf-readout {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  padding: 2px 8px;
+  background: rgba(0, 0, 0, 0.6);
+  font: 12px/1.4 ui-monospace, monospace;
+  white-space: nowrap;
+}
 #camera-toast {
   position: absolute;
   top: max(68px, calc(env(safe-area-inset-top) + 52px));

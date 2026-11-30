@@ -486,7 +486,8 @@ try {
   await phone.locator('#preflight').waitFor({ state: 'hidden' });
   assert.equal(await phone.getByRole('combobox', { name: 'Fortress style' }).inputValue(), 'pillar-hall',
     'A shared style link restores the selected architecture on a fresh device');
-  assert.equal(await phone.locator('#aim-hint').textContent(), 'Tap to fire');
+  // The page ships with the mouse wording. The first rendered frame replaces it.
+  await phone.locator('#aim-hint').filter({ hasText: 'Tap to fire' }).waitFor();
   await phone.getByRole('button', { name: 'Siege bomb, 90 gold' }).tap();
   await phone.touchscreen.tap(240, 320);
   await phone.getByRole('button', { name: 'Detonate bomb' }).waitFor();

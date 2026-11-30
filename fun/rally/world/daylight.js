@@ -144,61 +144,77 @@ export function distantShadow(scene, size) {
   return light;
 }
 
-const cascadeLightingSoft = THREE.ShaderChunk.lights_fragment_begin.replace(
-  /directLight\.color \*= [^;]*getShadow\( directionalShadowMap\[ i \][^;]+;/,
-  (standard) => `
-    #if NUM_DIR_LIGHT_SHADOWS == 2 && UNROLLED_LOOP_INDEX == 0
-      if (receiveShadow && directLight.visible) {
-        vec3 nearCoord = vDirectionalShadowCoord[0].xyz / vDirectionalShadowCoord[0].w;
-        vec2 edge = abs(nearCoord.xy * 2.0 - 1.0);
-        float blend = smoothstep(.73, .97, max(edge.x, edge.y));
-        if (nearCoord.z < .005 || nearCoord.z > .995) blend = 1.0;
-        float closeLight = 1.0, farLight = 1.0;
-        if (blend < 1.0) {
-          closeLight = getShadow(directionalShadowMap[0], directionalLightShadows[0].shadowMapSize,
-            directionalLightShadows[0].shadowIntensity, directionalLightShadows[0].shadowBias,
-            directionalLightShadows[0].shadowRadius * 1.45, vDirectionalShadowCoord[0]);
-        }
-        if (blend > 0.0) {
-          farLight = getShadow(directionalShadowMap[1], directionalLightShadows[1].shadowMapSize,
-            directionalLightShadows[1].shadowIntensity, directionalLightShadows[1].shadowBias,
-            directionalLightShadows[1].shadowRadius, vDirectionalShadowCoord[1]);
-          vec2 farEdge = abs(vDirectionalShadowCoord[1].xy * 2.0 - 1.0);
-          farLight = mix(farLight, 1.0, smoothstep(.77, .99, max(farEdge.x, farEdge.y)));
-        }
-        directLight.color *= mix(closeLight, farLight, blend);
-      }
-    #elif NUM_DIR_LIGHT_SHADOWS != 2
-      ${standard}
-    #endif`,
-);
+export function carShadow(scene, stage) {
+  // A small depth map that follows the car and is the only one redrawn every
+  // frame. The two stage maps then keep their static contents between moves.
+  const light = new THREE.DirectionalLight(0xffffff, 0);
+  light.name = 'Car shadow';
+  light.castShadow = true;
+  light.shadow.autoUpdate = false;
+  light.shadow.mapSize.setScalar(512);
+  Object.assign(light.shadow.camera, { left: -3.4, right: 3.4, top: 3.4, bottom: -3.4, near: 1, far: 26 });
+  light.shadow.camera.updateProjectionMatrix();
+  light.shadow.normalBias = 0.02;
+  light.shadow.bias = -0.0004;
+  light.shadow.radius = 1.2;
+  light.shadow.intensity = 0.96;
+  // Only the car belongs in this map, and three.js has no caster list per
+  // light. A marker drawn first in every shadow pass hides the stage for this
+  // light's pass. The colour pass has already collected its meshes by then.
+  const marker = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
+  marker.geometry.setAttribute('position', new THREE.Float32BufferAttribute(9, 3));
+  marker.name = 'Car shadow pass marker';
+  marker.castShadow = true;
+  marker.frustumCulled = false;
+  marker.onBeforeShadow = (_renderer, _mesh, _camera, shadowCamera) => {
+    stage.visible = shadowCamera !== light.shadow.camera;
+  };
+  scene.onAfterRender = () => {
+    stage.visible = true;
+  };
+  scene.add(light, light.target);
+  scene.children.unshift(marker);
+  marker.parent = scene;
+  return light;
+}
 
-const cascadeLighting = THREE.ShaderChunk.lights_fragment_begin.replace(
-  /directLight\.color \*= [^;]*getShadow\( directionalShadowMap\[ i \][^;]+;/,
-  (standard) => `
-    #if NUM_DIR_LIGHT_SHADOWS == 2 && UNROLLED_LOOP_INDEX == 0
+// One sun lights the stage. Its shadow comes from a near and a far stage map
+// blended at the edge of the near one, times the car's own map. The other two
+// lights only own depth maps, so their shading is skipped.
+function sunShadowLighting(nearRadius) {
+  const shadow = (i, radius = '') => `getShadow(directionalShadowMap[${i}], directionalLightShadows[${i}].shadowMapSize,
+    directionalLightShadows[${i}].shadowIntensity, directionalLightShadows[${i}].shadowBias,
+    directionalLightShadows[${i}].shadowRadius${radius}, vDirectionalShadowCoord[${i}])`;
+  return THREE.ShaderChunk.lights_fragment_begin.replace(
+    /(directLight\.color \*= [^;]*getShadow\( directionalShadowMap\[ i \][^;]+;)(\s*#endif\s*)(RE_Direct\([^;]+;)/,
+    (match, standard, endif, shade) => `
+    #if NUM_DIR_LIGHT_SHADOWS == 3 && UNROLLED_LOOP_INDEX == 0
       if (receiveShadow && directLight.visible) {
         vec3 nearCoord = vDirectionalShadowCoord[0].xyz / vDirectionalShadowCoord[0].w;
         vec2 edge = abs(nearCoord.xy * 2.0 - 1.0);
         float blend = smoothstep(.73, .97, max(edge.x, edge.y));
         if (nearCoord.z < .005 || nearCoord.z > .995) blend = 1.0;
         float closeLight = 1.0, farLight = 1.0;
-        if (blend < 1.0) closeLight = getShadow(directionalShadowMap[0], directionalLightShadows[0].shadowMapSize,
-          directionalLightShadows[0].shadowIntensity, directionalLightShadows[0].shadowBias,
-          directionalLightShadows[0].shadowRadius, vDirectionalShadowCoord[0]);
+        if (blend < 1.0) closeLight = ${shadow(0, nearRadius)};
         if (blend > 0.0) {
-          farLight = getShadow(directionalShadowMap[1], directionalLightShadows[1].shadowMapSize,
-            directionalLightShadows[1].shadowIntensity, directionalLightShadows[1].shadowBias,
-            directionalLightShadows[1].shadowRadius, vDirectionalShadowCoord[1]);
+          farLight = ${shadow(1)};
           vec2 farEdge = abs(vDirectionalShadowCoord[1].xy * 2.0 - 1.0);
           farLight = mix(farLight, 1.0, smoothstep(.77, .99, max(farEdge.x, farEdge.y)));
         }
         directLight.color *= mix(closeLight, farLight, blend);
+        vec3 carCoord = abs(vDirectionalShadowCoord[2].xyz / vDirectionalShadowCoord[2].w * 2.0 - 1.0);
+        if (max(carCoord.x, max(carCoord.y, carCoord.z)) < .98) directLight.color *= ${shadow(2)};
       }
-    #elif NUM_DIR_LIGHT_SHADOWS != 2
+    #elif NUM_DIR_LIGHT_SHADOWS != 3
       ${standard}
+    #endif${endif}
+    #if NUM_DIR_LIGHT_SHADOWS != 3 || UNROLLED_LOOP_INDEX == 0
+      ${shade}
     #endif`,
-);
+  );
+}
+const cascadeLighting = sunShadowLighting('');
+const cascadeLightingSoft = sunShadowLighting(' * 1.45');
 
 const fogSkyColor = new THREE.Color(0x9ebcd8);
 const fogSunColor = new THREE.Color(0xffd9a3);
@@ -274,7 +290,7 @@ export function applyStageLighting(scene, caps) {
           .replace('#include <fog_fragment>', '');
       }
     };
-    material.customProgramCacheKey = () => originalKey + (softPCF ? '/bohemian-sun-pcf4' : '/bohemian-sun-v2');
+    material.customProgramCacheKey = () => originalKey + (softPCF ? '/bohemian-sun-soft-v3' : '/bohemian-sun-v3');
     material.needsUpdate = true;
   }
 }

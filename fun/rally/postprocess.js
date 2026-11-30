@@ -50,12 +50,11 @@ void main() {
 const obscuranceFragment = `
 uniform sampler2D tDepth;
 uniform mat4 uProjection;
-uniform mat4 uProjectionInverse;
 varying vec2 vUv;
 
 vec3 viewPosition(vec2 uv) {
-  vec4 p = uProjectionInverse * vec4(vec3(uv, texture2D(tDepth, uv).x) * 2.0 - 1.0, 1.0);
-  return p.xyz / p.w;
+  float z = uProjection[3][2] / (texture2D(tDepth, uv).x * 2.0 - 1.0 + uProjection[2][2]);
+  return vec3((uv * 2.0 - 1.0) * z / vec2(uProjection[0][0], uProjection[1][1]), -z);
 }
 
 void main() {
@@ -70,13 +69,13 @@ void main() {
   float turn = 6.2832 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   vec2 reach = 0.5 * 0.85 * vec2(uProjection[0][0], uProjection[1][1]) / distance;
   float sum = 0.0;
-  for (int i = 0; i < 10; i++) {
-    float t = (float(i) + 0.5) / 10.0;
+  for (int i = 0; i < 8; i++) {
+    float t = (float(i) + 0.5) / 8.0;
     float angle = turn + float(i) * 2.399963;
     vec3 v = viewPosition(vUv + vec2(cos(angle), sin(angle)) * reach * sqrt(t)) - p;
     sum += max(0.0, dot(v, n) - 0.012 * distance) / (dot(v, v) + 0.02) * step(dot(v, v), 2.2);
   }
-  float open = clamp(1.0 - 0.27 * sum, 0.0, 1.0);
+  float open = clamp(1.0 - 0.34 * sum, 0.0, 1.0);
   gl_FragColor = vec4(mix(open, 1.0, smoothstep(90.0, 150.0, distance)), distance / 150.0, 0.0, 1.0);
 }`;
 
@@ -89,9 +88,9 @@ varying vec2 vUv;
 void main() {
   vec2 centre = texture2D(tInput, vUv).rg;
   float sum = 0.0, weight = 0.0;
-  for (int x = -2; x <= 1; x++) {
-    for (int y = -2; y <= 1; y++) {
-      vec2 tap = texture2D(tInput, vUv + (vec2(float(x), float(y)) + 0.5) * uTexel).rg;
+  for (int x = -1; x <= 1; x++) {
+    for (int y = -1; y <= 1; y++) {
+      vec2 tap = texture2D(tInput, vUv + vec2(float(x), float(y)) * uTexel).rg;
       float w = max(0.0, 1.0 - abs(tap.g - centre.g) * 600.0 / (1.0 + centre.g * 150.0));
       sum += tap.r * w;
       weight += w;
@@ -248,7 +247,6 @@ export function createPostProcess(renderer) {
     uniforms: {
       tDepth: { value: null },
       uProjection: { value: new THREE.Matrix4() },
-      uProjectionInverse: { value: new THREE.Matrix4() },
     },
     vertexShader: fullscreenVertex,
     fragmentShader: obscuranceFragment,
@@ -395,7 +393,6 @@ export function createPostProcess(renderer) {
       quad.material = obscuranceMat;
       obscuranceMat.uniforms.tDepth.value = sceneTarget.depthTexture;
       obscuranceMat.uniforms.uProjection.value.copy(camera.projectionMatrix);
-      obscuranceMat.uniforms.uProjectionInverse.value.copy(camera.projectionMatrixInverse);
       renderer.setRenderTarget(obscuranceTarget);
       renderer.render(postScene, postCamera);
 
