@@ -10,6 +10,7 @@ import { createStageEffects } from './effects.js';
 import { applyStageLighting, carShadow, distantShadow, positionShadow, sunDirection } from './world/daylight.js';
 import { createPostProcess } from './postprocess.js';
 import { detectShaderCaps } from './world/shader-caps.js';
+import { bakeVisibility, loadVisibility } from './world/visibility.js';
 
 export async function createView(canvas, stage, base, route, car, options = {}) {
   measureDisplayCadence(true);
@@ -113,6 +114,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       onProgress: (fraction, label) => options.onProgress?.(0.03 + fraction * 0.52, label),
       caps,
     });
+    world.visibility = await loadVisibility(new URL('./world/visibility-' + stage.id + '.bin', import.meta.url), world.cells, options.signal);
     sun = world.sun || scene.getObjectByProperty('isDirectionalLight', true);
     if (sun) {
       sun.castShadow = true;
@@ -641,6 +643,23 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     },
     startingGrid,
     configure,
+    // Entry point of scripts/rally/bake-visibility.mjs.
+    async bakeVisibility(options) {
+      model.group.visible = false;
+      const table = world.visibility;
+      world.visibility = null;
+      renderer.toneMapping = post ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
+      // The scenery materials sample all three shadow maps, which exist only once drawn.
+      for (const light of [sun, broadSun, carSun]) if (light) light.shadow.needsUpdate = true;
+      renderer.shadowMap.needsUpdate = true;
+      try {
+        return { cells: world.cells, bits: await bakeVisibility(renderer, scene, world, base, options) };
+      } finally {
+        model.group.visible = true;
+        world.visibility = table;
+        snapped = true;
+      }
+    },
     dispose,
     invalidate() {
       worldWarm = false;
