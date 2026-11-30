@@ -40,11 +40,12 @@ export const TERRAIN = {
 
   /* The far mesh: square rings around the near tiles out to the DEM's edge,
      [cell, half-size of the ring's outer square about the course's middle],
-     each cut into `sectors` pieces by bearing (12 in all). Low (phones and
-     software GL) gets a quarter of the vertices. */
+     each cut into square chunks `chunk` cells on a side, which the renderer
+     culls one by one. Low (phones and software GL) gets a quarter of the
+     vertices. */
   far: {
     rings: { high: [[20, 3000], [40, 6000], [80, Infinity]], low: [[40, 3000], [80, 6000], [160, Infinity]] },
-    sectors: [6, 4, 2],
+    chunk: 32,
     skirt: 30,
   },
 

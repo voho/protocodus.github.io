@@ -656,21 +656,28 @@ function buildFar(dem, hole, rings) {
       part.map.set(key, v);
       return v;
     };
-    /* Each ring is cut into its own sectors by bearing from the middle, so
-       no sector's bounding sphere reaches back over the course: the inner
-       ring, seen most, in the most pieces. */
-    const sectors = TERRAIN.far.sectors[r];
-    const ringParts = Array.from({ length: sectors }, () => ({ verts: [], index: [], map: new Map() }));
-    parts.push(...ringParts);
-    const sectorOf = (x, z) => {
-      const a = Math.atan2(z - cz, x - cx) + Math.PI;
-      return ringParts[Math.min(sectors - 1, Math.floor(a / (2 * Math.PI) * sectors))];
+    /* Each ring is cut into square chunks of `chunk` cells, aligned to the
+       world origin. The renderer draws them all in one batch and culls
+       each against the view, so a chunk is what the frustum keeps or drops:
+       from any point of the course most of the ring lies behind or beside
+       the camera. */
+    const span = cell * TERRAIN.far.chunk;
+    const chunks = new Map();
+    const chunkOf = (x, z) => {
+      const key = `${Math.floor(x / span)},${Math.floor(z / span)}`;
+      let part = chunks.get(key);
+      if (!part) {
+        part = { verts: [], index: [], map: new Map() };
+        chunks.set(key, part);
+        parts.push(part);
+      }
+      return part;
     };
     for (let j = 0; j + 1 < zs.length; j++) {
       for (let i = 0; i + 1 < xs.length; i++) {
         const mx = 0.5 * (xs[i] + xs[i + 1]), mz = 0.5 * (zs[j] + zs[j + 1]);
         if (insideHole(mx, mz)) continue;
-        const part = sectorOf(mx, mz);
+        const part = chunkOf(mx, mz);
         const a = vertex(part, i, j), b = vertex(part, i + 1, j);
         const c = vertex(part, i, j + 1), d = vertex(part, i + 1, j + 1);
         pushQuad(part.index, a, b, c, d, (i + j) % 2 === 1, () => true);

@@ -132,8 +132,11 @@ function checkShapes(r, t) {
     for (const name of ['index', 'indexLow']) assert.ok(segment[name].every((v) => v < n), name);
     assert.ok(segment.indexLow.length < segment.index.length / 3, 'the low ribbon LOD is coarser');
   }
-  assert.ok(r.far.length <= 12, `${r.far.length} far sectors`);
-  for (const sector of r.far) assert.ok(sector.index.every((v) => v < sector.position.length / 3));
+  // Chunks, drawn as one batch: what matters is that each is small enough to cull.
+  for (const chunk of r.far) {
+    assert.ok(chunk.index.every((v) => v < chunk.position.length / 3));
+    assert.ok(chunk.index.length / 3 <= 2 * (TERRAIN.far.chunk + 2) ** 2 + 16 * (TERRAIN.far.chunk + 2), `far chunk of ${chunk.index.length / 3} triangles`);
+  }
   assert.equal(r.farShadow.length, TERRAIN.farShadow.size ** 2 * 2);
   const nf = r.nearField;
   assert.equal(nf.height.length, nf.w * nf.h);
@@ -492,7 +495,7 @@ const stations = drawnAtStations(result, track);
 const s = again.stats;
 const kTris = (n) => `${(n / 1000).toFixed(0)}k`;
 console.log(`tiles per level ${s.tiles.join(' / ')}; triangles: near ${kTris(s.triangles.near)} (1 m tiles on 2 m: ${kTris(s.triangles.nearLow)}), `
-  + `ribbon ${kTris(s.triangles.ribbon)} (low ${kTris(s.triangles.ribbonLow)}) in ${again.ribbon.length} segments, far ${kTris(s.triangles.far)} in ${again.far.length} sectors`);
+  + `ribbon ${kTris(s.triangles.ribbon)} (low ${kTris(s.triangles.ribbonLow)}) in ${again.ribbon.length} segments, far ${kTris(s.triangles.far)} in ${again.far.length} chunks`);
 console.log('drawn at 8 stations (calls/triangles; budget near 70/400k, ribbon 10/100k, far 12/150k):');
 for (const row of stations) {
   console.log(`  near ${row.near[0]}/${kTris(row.near[1])}  ribbon ${row.ribbon[0]}/${kTris(row.ribbon[1])}  far ${row.far[0]}/${kTris(row.far[1])}`);
