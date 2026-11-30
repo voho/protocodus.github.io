@@ -24,6 +24,7 @@ fun/tyran/assets/sprites/source/**
 **/.github/**
 **/tests/**
 fun/tyran/tools/**
+fun/steil/tools/**
 **/test-results/**
 **/AGENTS.md
 **/README.md

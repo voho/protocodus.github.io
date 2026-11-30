@@ -14,6 +14,12 @@ source, license and credit of every third-party asset next to the game.
 | [abo-glb](https://huggingface.co/datasets/codepawl/abo-glb) | 7,953 real furniture and home products (Amazon Berkeley Objects), metres, Y up, full PBR. About 43k triangles on average. | Meshopt GLB; KTX2 and LOD variants | CC BY 4.0; credit ABO and cite the paper | Realistic interiors. Take the `lods/` file, vendor `MeshoptDecoder`, and fetch single files rather than the 43 GB dataset. |
 | [Scenario 3D collection](https://huggingface.co/datasets/scenario-labs/3d-collection) | 1,342 AI-generated image-to-3D examples, 40k to 150k faces, 4K PBR. | GLB, some FBX/PLY/SPZ/blend/vox | CC BY 4.0, credit Scenario. The 393 Hunyuan examples have their own licenses: skip them. | Hero props or references where one detailed model is worth decimating in Blender first. Too heavy to ship as is. |
 
+## Photo textures
+
+| Source | What it is | Format | License | Use it when |
+| --- | --- | --- | --- | --- |
+| [Poly Haven](https://polyhaven.com/textures) | About 750 photo-scanned tiling PBR texture sets (ground, rock, bark, wood, roofing) plus HDRIs and models. | JPG/PNG/EXR maps at 1k to 8k through a public API (`api.polyhaven.com`) | CC0: commercial use, no attribution required | A realistic game needs tiling ground or surface materials. Fetch the 1k maps with a script, repack them to the game's layout, and record each set's name next to the game. Steil does this in `fun/steil/tools/textures/fetch_polyhaven.py`. |
+
 ## Generating and texturing assets
 
 | Tool | What it does | Needs | License | Use it when |

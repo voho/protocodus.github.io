@@ -80,7 +80,7 @@ in the property. Account settings are separate from this repository.
 | `engagement_time` | 10/30/60/180/600 seconds of visible-page time; background tabs excluded |
 | `disclosure_toggle`, `ui_action` | Details panels, menu, game settings/hangar/codex controls, and selected puzzle HUD actions |
 | `video_*`, `audio_*` | Native video/audio, YouTube and SoundCloud start, pause, progress, completion, seek and errors |
-| `game_start`, `game_end` | Actual starts and decided outcomes in all seven games; mode, difficulty, score and active duration where available |
+| `game_start`, `game_end` | Actual starts and decided outcomes in all eight games; mode, difficulty, score and active duration where available |
 | `web_vital` | CLS, LCP, INP, FCP, TTFB from locally vendored official `web-vitals`; value and rating |
 | `exception` | Up to five same-origin runtime/resource errors and unhandled promise-rejection categories per page; no raw messages/stacks |
 
@@ -100,7 +100,10 @@ sector attempt, Meteora each mission attempt and Ashline each operation/skirmish
 Ashline identifies campaign, training, relay, survival and skirmish, with
 authored mission, difficulty and displayed end score. Alpen is endless: it
 reports drop-ins and restarts with the authored chapter, without inventing a
-win or loss.
+win or loss. Steil reports each time-trial run: the start when the rider drops
+in or restarts, with the assist level as difficulty, and the end at the finish
+line, with the medal as score and the run time as duration; an abandoned run
+sends no end.
 
 The site cannot observe purchases completed on Reason Studios, download
 completion, or visitors who block analytics. `shop_click` is **not** a `purchase`,
@@ -221,10 +224,10 @@ ecommerce reports use the supplied `items` arrays. Consider `shop_click` and
 
 `robots.txt`, `sitemap.xml`, and `llms.txt` are published at the site root for Google Search
 Console, search crawlers, and AI answer engines (GEO). Every public HTML page declares one canonical URL,
-matching Open Graph (`og:site_name`, `og:locale`, `og:title`, `og:description`, `og:image`) and Twitter card metadata, and validated JSON-LD structured data across all 23 public pages:
+matching Open Graph (`og:site_name`, `og:locale`, `og:title`, `og:description`, `og:image`) and Twitter card metadata, and validated JSON-LD structured data across all 24 public pages:
 the homepage (`Organization` with registered entity/Prague address/ARES/Reason Shop identity and `WebSite`),
 all 15 product pages (`SoftwareApplication` and `BreadcrumbList`), the games hub (`CollectionPage` with `ItemList` and `BreadcrumbList`),
-and all six browser game pages (`VideoGame` and `BreadcrumbList`). Released Reason Shop products include `InStock` offers and `sameAs` store links;
+and all seven browser game pages (`VideoGame` and `BreadcrumbList`). Released Reason Shop products include `InStock` offers and `sameAs` store links;
 unpublished products omit `datePublished` and `InStock` offers while documenting their verified device version;
 Riffle omits offers until it is available. `node tests/site-content-check.mjs` verifies that
 `sitemap.xml` and `llms.txt` stay in sync with the published site.
