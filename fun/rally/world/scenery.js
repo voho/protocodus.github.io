@@ -717,7 +717,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps()) {
           !isTerrain &&
           !node.castShadow &&
           !(seen.bits[row + (i >> 3)] & (1 << (i & 7))) &&
-          (cx - x) ** 2 + (cz - z) ** 2 > (r + 40) ** 2
+          (cx - x) ** 2 + (cz - z) ** 2 > (r + 70) ** 2
         )
           node.visible = false;
       }
