@@ -39,6 +39,15 @@ const ENGINES = {
   },
 };
 
+const BANDS = ['low', 'mid', 'high'];
+const GAME_LEVEL = 0.68;
+const UI_KINDS = new Set(['hover', 'select', 'confirm', 'back']);
+// Menu clicks keep the context awake this long so hover cues can play between clicks.
+const UI_AWAKE_MS = 4000;
+
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const finite = (v, fallback = 0) => (Number.isFinite(v) ? v : fallback);
+
 function exhaustWave(ctx, engine, inlet) {
   const real = new Float32Array(81),
     imag = new Float32Array(81);
@@ -63,36 +72,51 @@ function makeManifoldCurve() {
   return curve;
 }
 
-function makeEarlyReflectionsBuffer(ctx) {
+// The limiter's attack lets the first milliseconds of a hit through. This curve
+// is the identity below 0.8 and bends above it, so the output stays under 0.95.
+function makeSafetyCurve() {
+  const n = 2048;
+  const curve = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = (i / (n - 1)) * 2 - 1;
+    const a = Math.abs(x);
+    curve[i] = Math.sign(x) * (a < 0.8 ? a : 0.8 + 0.18 * Math.tanh((a - 0.8) / 0.18));
+  }
+  return curve;
+}
+
+function makeEnvironmentImpulse(ctx) {
   const sr = ctx.sampleRate || 48000;
-  const len = Math.max(256, Math.floor(sr * 0.36));
+  const len = Math.floor(sr * 1.1);
   const buf = ctx.createBuffer(2, len, sr);
-  const left = buf.getChannelData(0);
-  const right = buf.getChannelData(1);
   let seed = 7391823;
   const rand = () => {
     seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
     return seed / 2147483648 - 1;
   };
-  for (let i = 0; i < len; i++) {
-    const t = i / sr;
-    const decay = Math.exp(-t * 10.5) * Math.min(1, t / 0.006);
-    left[i] = rand() * decay * 0.24;
-    right[i] = rand() * decay * 0.24;
-  }
-  // Discrete stereo canyon / stone courtyard reflection taps
+  // Stereo slap echoes off rock walls and tree lines
   const taps = [
     [0.019, 0.55, 0.36],
     [0.037, 0.31, 0.52],
     [0.061, 0.42, 0.28],
     [0.093, 0.22, 0.34],
     [0.134, 0.24, 0.18],
+    [0.191, 0.11, 0.15],
   ];
-  for (const [sec, lAmp, rAmp] of taps) {
-    const idx = Math.floor(sec * sr);
-    if (idx < len) {
-      left[idx] += lAmp;
-      right[idx] += rAmp;
+  for (let c = 0; c < 2; c++) {
+    const data = buf.getChannelData(c);
+    let smooth = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / sr;
+      // Foliage and air absorb highs first, so the diffuse tail darkens as it decays.
+      const damping = 0.2 + 0.72 * Math.min(1, t / 0.8);
+      smooth += (rand() - smooth) * (1 - damping);
+      data[i] = smooth * Math.exp(-t * 6.8) * Math.min(1, t / 0.015) * 0.45;
+    }
+    for (const tap of taps) {
+      const start = Math.floor(tap[0] * sr);
+      // A few milliseconds of smear stops single-sample taps ringing like a comb filter.
+      for (let j = 0; j < 120 && start + j < len; j++) data[start + j] += tap[1 + c] * rand() * Math.exp(-j / 30);
     }
   }
   return buf;
@@ -124,26 +148,52 @@ function buildGraph(ctx) {
     oscillators.push(node);
     return node;
   }
+  function makePanner(dest, initial = 0) {
+    if (typeof ctx.createStereoPanner === 'function') {
+      const p = ctx.createStereoPanner();
+      p.pan.value = initial;
+      p.connect(dest);
+      return p;
+    }
+    return dest;
+  }
 
-  const master = gain(ctx.destination, 0);
+  // Output stage shared by the game mix and the cues: brickwall-ish limiter + safety curve
+  const safety = ctx.createWaveShaper();
+  safety.curve = makeSafetyCurve();
+  safety.connect(ctx.destination);
+  const limiter = ctx.createDynamicsCompressor();
+  limiter.threshold.value = -4;
+  limiter.knee.value = 2;
+  limiter.ratio.value = 20;
+  limiter.attack.value = 0.002;
+  limiter.release.value = 0.12;
+  limiter.connect(safety);
+
+  // `master` fades the whole game world; menu and HUD cues bypass it on `cues`.
+  const master = gain(limiter, 0);
+  const cues = gain(limiter, 1);
   const compressor = ctx.createDynamicsCompressor();
-  compressor.threshold.value = -12;
-  compressor.knee.value = 12;
-  compressor.ratio.value = 3.2;
-  compressor.attack.value = 0.004;
-  compressor.release.value = 0.14;
+  compressor.threshold.value = -14;
+  compressor.knee.value = 10;
+  compressor.ratio.value = 3;
+  compressor.attack.value = 0.006;
+  compressor.release.value = 0.18;
   compressor.connect(master);
 
-  // Environmental stereo early-reflections reverb
+  // The wet return skips the glue compressor so engine peaks don't pump the tail.
   const reverb = ctx.createConvolver();
-  reverb.buffer = makeEarlyReflectionsBuffer(ctx);
-  reverb.connect(compressor);
-  const reverbFilter = filter(reverb, 'lowpass', 3600, 0.6);
-  const reverbSend = gain(reverbFilter, 0.08);
+  reverb.buffer = makeEnvironmentImpulse(ctx);
+  reverb.connect(master);
+  const reverbTone = filter(reverb, 'lowpass', 4200, 0.6);
+  const reverbSend = gain(reverbTone, 0.08);
+
+  // Every engine layer passes one gain so shifts and the rev limiter cut them together.
+  const engineCut = gain(compressor, 1);
+  engineCut.connect(reverbSend);
 
   // Layer 1: Exhaust through asymmetric manifold waveshaper + resonant chest + cabinet roll-off
-  const exhaustGain = gain(compressor, 0);
-  exhaustGain.connect(reverbSend);
+  const exhaustGain = gain(engineCut, 0);
   const exhaustCabinet = filter(exhaustGain, 'lowpass', 2900, 0.65);
   const exhaustRes = filter(exhaustCabinet, 'peaking', 245, 1.4, 4.0);
   const exhaustShaper = ctx.createWaveShaper();
@@ -155,9 +205,9 @@ function buildGraph(ctx) {
   const exhaust = oscillator(exhaustFilter, 8.17, 'sine');
 
   // Layer 1b: Real recorded multi-RPM engine bus (crossfades over synth when decoded)
-  const realEngineGain = gain(compressor, 0);
-  realEngineGain.connect(reverbSend);
-  const realEngineRes = filter(realEngineGain, 'peaking', 215, 1.2, 2.5);
+  const realEngineGain = gain(engineCut, 0);
+  const realEngineBark = filter(realEngineGain, 'peaking', 1500, 0.9, 0);
+  const realEngineRes = filter(realEngineBark, 'peaking', 215, 1.2, 2.5);
   const realEngineFilter = filter(realEngineRes, 'lowpass', 2800, 0.72);
   const bandGains = {
     low: gain(realEngineFilter, 0),
@@ -166,35 +216,24 @@ function buildGraph(ctx) {
   };
 
   // Layer 2: Intake induction roar
-  const intakeGain = gain(compressor, 0);
+  const intakeGain = gain(engineCut, 0);
   const intakeFilter = filter(intakeGain, 'bandpass', 560, 0.82);
   const intake = oscillator(intakeFilter, 8.17, 'sine');
 
   // Layer 3: Sub-harmonic crank rumble / overrun burble
-  const subGain = gain(compressor, 0);
+  const subGain = gain(engineCut, 0);
   const subFilter = filter(subGain, 'lowpass', 155, 0.7);
   const subOsc = oscillator(subFilter, 4.085, 'triangle');
 
   // Layer 3b: Valvetrain & upper-harmonic mechanical rasp
-  const valveGain = gain(compressor, 0);
+  const valveGain = gain(engineCut, 0);
   const valveFilter = filter(valveGain, 'bandpass', 900, 2.2);
   const valveOsc = oscillator(valveFilter, 16.34, 'sawtooth');
 
   // Layer 4: Straight-cut dogbox transmission whine
   const gearboxGain = gain(compressor, 0);
-  gearboxGain.connect(reverbSend);
   const gearboxFilter = filter(gearboxGain, 'bandpass', 420, 4.2);
   const gearboxOsc = oscillator(gearboxFilter, 420, 'sawtooth');
-
-  function makePanner(dest, initial = 0) {
-    if (typeof ctx.createStereoPanner === 'function') {
-      const p = ctx.createStereoPanner();
-      p.pan.value = initial;
-      p.connect(dest);
-      return p;
-    }
-    return dest;
-  }
 
   // Long seeded noise loop feeding turbo, tyres, spray, gravel, brook, impacts, brakes & ambience
   const sr = ctx.sampleRate || 48000;
@@ -219,7 +258,10 @@ function buildGraph(ctx) {
 
   const brookPanner = makePanner(compressor, 0.25);
   const passByPanner = makePanner(compressor, 0);
-  const gravel = noiseBand('bandpass', 670, 0.8);
+  const gravelPanner = makePanner(compressor, 0);
+  const skidPanner = makePanner(compressor, 0);
+  const gravel = noiseBand('bandpass', 670, 0.8, gravelPanner);
+  const roll = noiseBand('lowpass', 220, 0.9);
   const wetSpray = noiseBand('bandpass', 3200, 0.85);
   const brook = noiseBand('bandpass', 740, 0.75, brookPanner);
   const wind = noiseBand('lowpass', 450, 0.4);
@@ -230,8 +272,8 @@ function buildGraph(ctx) {
   const thud = noiseBand('lowpass', 185, 1.0);
   const crunch = noiseBand('bandpass', 520, 1.2);
 
-  // Dual-formant filtered noise tyre screech (replaces tonal triangle oscillator)
-  const skidGain = gain(compressor, 0);
+  // Dual-formant filtered noise tyre screech, panned toward the slipping side
+  const skidGain = gain(skidPanner, 0);
   skidGain.connect(reverbSend);
   const skidLo = filter(skidGain, 'bandpass', 720, 7.5);
   const skidHi = filter(skidGain, 'bandpass', 1480, 9.5);
@@ -239,16 +281,15 @@ function buildGraph(ctx) {
   noiseSource.connect(skidHi);
 
   // Real recorded FX buses (skid, gravel, brook)
-  const realSkidGain = gain(compressor, 0);
+  const realSkidGain = gain(skidPanner, 0);
   realSkidGain.connect(reverbSend);
   const realSkidFilter = filter(realSkidGain, 'bandpass', 1100, 1.1);
-  const realGravelPanner = makePanner(compressor, 0);
-  const realGravelGain = gain(realGravelPanner, 0);
+  const realGravelGain = gain(gravelPanner, 0);
   const realGravelFilter = filter(realGravelGain, 'lowpass', 2400, 0.7);
   const realBrookGain = gain(brookPanner, 0);
 
   const turboGain = gain(compressor, 0);
-  const turboTone = oscillator(turboGain, 1200, 'sine');
+  const turboTone = oscillator(turboGain, 2400, 'sine');
 
   const waves = {};
   for (const [id, engine] of Object.entries(ENGINES)) {
@@ -260,9 +301,12 @@ function buildGraph(ctx) {
 
   return {
     master,
+    cues,
     compressor,
     reverbSend,
+    engineCut,
     realEngineGain,
+    realEngineBark,
     realEngineRes,
     realEngineFilter,
     bandGains,
@@ -270,7 +314,6 @@ function buildGraph(ctx) {
     realSkidFilter,
     realGravelGain,
     realGravelFilter,
-    realGravelPanner,
     realBrookGain,
     exhaustGain,
     exhaustDrive,
@@ -289,6 +332,8 @@ function buildGraph(ctx) {
     gearboxFilter,
     gearboxOsc,
     gravel,
+    gravelPanner,
+    roll,
     wetSpray,
     brook,
     brookPanner,
@@ -303,12 +348,27 @@ function buildGraph(ctx) {
     skidGain,
     skidLo,
     skidHi,
+    skidPanner,
     turboGain,
     turboTone,
     noiseBuffer: noise,
     waves,
     sources: [...oscillators, ...buffers],
   };
+}
+
+// Each recording only sounds right near its own rpm, so the equal-power
+// crossfade happens in a narrow window around the midpoint between two loops.
+function bandWeights(rpm, meta) {
+  const lr = Math.log2(Math.max(400, rpm));
+  const [l0, l1, l2] = BANDS.map((k) => Math.log2(Math.max(300, meta[k].baseRpm || 2000)));
+  const fade = (from, to) => {
+    const half = clamp((to - from) / 2, 0.12, 0.3);
+    return clamp((lr - (from + to) / 2 + half) / (2 * half), 0, 1);
+  };
+  const u1 = fade(l0, l1) * Math.PI * 0.5,
+    u2 = fade(l1, l2) * Math.PI * 0.5;
+  return { low: Math.cos(u1), mid: Math.sin(u1) * Math.cos(u2), high: Math.sin(u2) };
 }
 
 export function createAudio() {
@@ -319,18 +379,25 @@ export function createAudio() {
     disposed = false,
     carId,
     lastGear,
-    previousLoad = 0,
-    release = 0,
-    lastUpdate = 0,
     prevBackfire = 0,
     prevLanding = 0,
     prevBump = 0,
+    prevImpact = 0,
+    prevBlowoff = 0,
     lastBackfireAt = -1,
     lastPebbleAt = -1,
     lastLandingAt = -1,
     lastBumpAt = -1,
     lastOverrunAt = -1,
+    lastLimiterAt = -1,
+    lastBlowoffAt = -1,
+    lastCrashAt = -1,
+    lastHoverAt = -1,
+    cueTailUntil = 0,
+    uiAwakeUntil = 0,
+    sleepTimer,
     rngSeed = 48271;
+  const sleepWaiters = [];
 
   const nextRand = () => {
     rngSeed = (Math.imul(rngSeed, 1664525) + 1013904223) >>> 0;
@@ -356,7 +423,7 @@ export function createAudio() {
   }
 
   function stopCarLoops() {
-    for (const k of ['low', 'mid', 'high']) {
+    for (const k of BANDS) {
       stopSourceNode(activeCarLoops.bands[k]);
       activeCarLoops.bands[k] = null;
     }
@@ -428,7 +495,7 @@ export function createAudio() {
     const jobs = [];
     const carBands = manifest.engines?.[requestedCar];
     if (carBands) {
-      for (const band of ['low', 'mid', 'high']) {
+      for (const band of BANDS) {
         if (carBands[band]?.file) jobs.push(fetchDecodeAudio(carBands[band].file));
       }
     }
@@ -443,8 +510,68 @@ export function createAudio() {
   }
 
   function ease(param, value, seconds = 0.055) {
-    if (!Number.isFinite(value) || !Number.isFinite(seconds)) return;
     param.setTargetAtTime(value, ctx.currentTime, seconds);
+  }
+
+  // Dips every engine layer at once. Cancelling first drops the recovery of an
+  // earlier cut, which would otherwise end this one early.
+  function cutEngine(depth, hold) {
+    const param = graph.engineCut.gain;
+    const now = ctx.currentTime;
+    param.cancelScheduledValues(now);
+    param.setTargetAtTime(depth, now, 0.006);
+    param.setTargetAtTime(1, now + hold, 0.02);
+  }
+
+  // Routes a one-shot into the mix and releases its nodes when the source ends.
+  function oneShot(source, nodes, { verb = true, at = ctx.currentTime, offset, duration } = {}) {
+    const out = nodes.at(-1);
+    let prev = source;
+    for (const node of nodes) {
+      prev.connect(node);
+      prev = node;
+    }
+    out.connect(graph.compressor);
+    if (verb) out.connect(graph.reverbSend);
+    source.onended = () => {
+      source.disconnect();
+      for (const node of nodes) node.disconnect();
+    };
+    if (source.buffer) source.start(at, offset ?? nextRand() * 1.5, duration);
+    else {
+      source.start(at);
+      source.stop(at + duration);
+    }
+  }
+
+  function envelope(peak, attack, decay, at = ctx.currentTime) {
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0008, at);
+    g.gain.linearRampToValueAtTime(peak, at + attack);
+    g.gain.exponentialRampToValueAtTime(0.0005, at + decay);
+    return g;
+  }
+
+  function band(type, frequency, q = 1) {
+    const f = ctx.createBiquadFilter();
+    f.type = type;
+    f.frequency.value = frequency;
+    f.Q.value = q;
+    return f;
+  }
+
+  function noiseSource() {
+    const src = ctx.createBufferSource();
+    src.buffer = graph.noiseBuffer;
+    return src;
+  }
+
+  function sweep(type, from, to, seconds, at = ctx.currentTime) {
+    const osc = ctx.createOscillator();
+    osc.type = type;
+    osc.frequency.setValueAtTime(from, at);
+    osc.frequency.exponentialRampToValueAtTime(to, at + seconds);
+    return osc;
   }
 
   function fireRecordedPop(amp, rateMin = 0.84, rateSpan = 0.34, dur = 0.24) {
@@ -453,258 +580,199 @@ export function createAudio() {
     const pick = pops[Math.floor(nextRand() * pops.length) % pops.length];
     const buf = pick?.file ? decodedBuffers.get(pick.file) : null;
     if (!buf) return false;
-    const now = ctx.currentTime;
     const src = ctx.createBufferSource();
     src.buffer = buf;
     if (src.playbackRate) src.playbackRate.value = rateMin + nextRand() * rateSpan;
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.001, now);
-    g.gain.linearRampToValueAtTime(amp, now + 0.004);
-    g.gain.exponentialRampToValueAtTime(0.0006, now + dur);
-    src.connect(g);
-    g.connect(graph.compressor);
-    g.connect(graph.reverbSend);
-    src.onended = () => {
-      src.disconnect();
-      g.disconnect();
-    };
-    src.start(now);
+    oneShot(src, [envelope(amp, 0.004, dur)], { offset: 0 });
     return true;
   }
 
   function fireBackfire(intensity) {
-    const now = ctx.currentTime;
-    const amp = Math.min(1, Math.max(0.2, intensity));
-
+    const amp = clamp(intensity, 0.2, 1);
     // Sub-thump punch
-    const osc = ctx.createOscillator();
-    const oscGain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(92, now);
-    osc.frequency.exponentialRampToValueAtTime(36, now + 0.09);
-    oscGain.gain.setValueAtTime(0.001, now);
-    oscGain.gain.linearRampToValueAtTime(0.24 * amp, now + 0.005);
-    oscGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.095);
-    osc.connect(oscGain);
-    oscGain.connect(graph.compressor);
-    oscGain.connect(graph.reverbSend);
-    osc.onended = () => {
-      osc.disconnect();
-      oscGain.disconnect();
-    };
-    osc.start(now);
-    osc.stop(now + 0.105);
-
+    oneShot(sweep('sine', 92, 36, 0.09), [envelope(0.24 * amp, 0.005, 0.095)], { duration: 0.105 });
     if (fireRecordedPop(0.36 * amp, 0.88, 0.28, 0.22)) return;
 
     // Fallback synth exhaust crack when recorded pops are still loading/offline
-    const crack = ctx.createBufferSource();
-    crack.buffer = graph.noiseBuffer;
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = 680 + amp * 260;
-    bp.Q.value = 1.5;
-    const crackGain = ctx.createGain();
-    crackGain.gain.setValueAtTime(0.001, now);
-    crackGain.gain.linearRampToValueAtTime(0.34 * amp, now + 0.004);
-    crackGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.11);
-    crack.connect(bp);
-    bp.connect(crackGain);
-    crackGain.connect(graph.compressor);
-    crackGain.connect(graph.reverbSend);
-    crack.onended = () => {
-      crack.disconnect();
-      bp.disconnect();
-      crackGain.disconnect();
-    };
-    crack.start(now, nextRand() * 1.5, 0.12);
-
-    // Optional trailing overrun crackles
+    oneShot(noiseSource(), [band('bandpass', 680 + amp * 260, 1.5), envelope(0.34 * amp, 0.004, 0.11)], {
+      duration: 0.12,
+    });
     if (amp > 0.65) {
       for (const delay of [0.065, 0.14]) {
-        const t = now + delay;
-        const pop = ctx.createBufferSource();
-        pop.buffer = graph.noiseBuffer;
-        const popFilter = ctx.createBiquadFilter();
-        popFilter.type = 'bandpass';
-        popFilter.frequency.value = 1250 + nextRand() * 450;
-        popFilter.Q.value = 2.0;
-        const popGain = ctx.createGain();
-        popGain.gain.setValueAtTime(0.0008, t);
-        popGain.gain.linearRampToValueAtTime(0.14 * amp, t + 0.003);
-        popGain.gain.exponentialRampToValueAtTime(0.0005, t + 0.055);
-        pop.connect(popFilter);
-        popFilter.connect(popGain);
-        popGain.connect(graph.compressor);
-        popGain.connect(graph.reverbSend);
-        pop.onended = () => {
-          pop.disconnect();
-          popFilter.disconnect();
-          popGain.disconnect();
-        };
-        pop.start(t, nextRand() * 1.5, 0.065);
+        const at = ctx.currentTime + delay;
+        oneShot(noiseSource(), [band('bandpass', 1250 + nextRand() * 450, 2), envelope(0.14 * amp, 0.003, 0.055, at)], {
+          at,
+          duration: 0.065,
+        });
       }
     }
   }
 
   function firePebble(intensity, panPos = 0) {
-    const now = ctx.currentTime;
-    const src = ctx.createBufferSource();
-    src.buffer = graph.noiseBuffer;
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = 2400 + nextRand() * 2200;
-    bp.Q.value = 11;
-    const g = ctx.createGain();
-    const peak = 0.035 + Math.min(1, intensity) * 0.06;
-    g.gain.setValueAtTime(0.0005, now);
-    g.gain.linearRampToValueAtTime(peak, now + 0.002);
-    g.gain.exponentialRampToValueAtTime(0.0004, now + 0.018);
-    let panner = null;
-    src.connect(bp);
-    bp.connect(g);
+    const nodes = [band('bandpass', 2400 + nextRand() * 2200, 11), envelope(0.035 + Math.min(1, intensity) * 0.06, 0.002, 0.018)];
     if (typeof ctx.createStereoPanner === 'function') {
-      panner = ctx.createStereoPanner();
-      panner.pan.value = Math.max(-1, Math.min(1, panPos));
-      g.connect(panner);
-      panner.connect(graph.compressor);
-    } else {
-      g.connect(graph.compressor);
+      const panner = ctx.createStereoPanner();
+      panner.pan.value = clamp(panPos, -1, 1);
+      nodes.push(panner);
     }
-    src.onended = () => {
-      src.disconnect();
-      bp.disconnect();
-      g.disconnect();
-      panner?.disconnect();
-    };
-    src.start(now, nextRand() * 1.8, 0.024);
+    oneShot(noiseSource(), nodes, { verb: false, offset: nextRand() * 1.8, duration: 0.024 });
   }
 
   function fireShiftClunk(upshift) {
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const g = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(upshift ? 310 : 250, now);
-    osc.frequency.exponentialRampToValueAtTime(88, now + 0.042);
-    g.gain.setValueAtTime(0.001, now);
-    g.gain.linearRampToValueAtTime(0.095, now + 0.003);
-    g.gain.exponentialRampToValueAtTime(0.0005, now + 0.048);
-    osc.connect(g);
-    g.connect(graph.compressor);
-    osc.onended = () => {
-      osc.disconnect();
-      g.disconnect();
-    };
-    osc.start(now);
-    osc.stop(now + 0.055);
+    oneShot(sweep('triangle', upshift ? 310 : 250, 88, 0.042), [envelope(0.095, 0.003, 0.048)], {
+      verb: false,
+      duration: 0.055,
+    });
   }
 
   function fireOverrunPop() {
     if (fireRecordedPop(0.11, 0.78, 0.36, 0.16)) return;
+    oneShot(noiseSource(), [band('bandpass', 390 + nextRand() * 340, 1.8), envelope(0.085, 0.004, 0.068)], {
+      offset: nextRand() * 1.6,
+      duration: 0.075,
+    });
+  }
+
+  // Blow-off valve hiss falling in pitch, chopped by compressor surge.
+  function fireBlowoff(amount, surgeHz) {
     const now = ctx.currentTime;
-    const src = ctx.createBufferSource();
-    src.buffer = graph.noiseBuffer;
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = 390 + nextRand() * 340;
-    bp.Q.value = 1.8;
+    const dur = 0.24 + 0.22 * amount;
+    const peak = 0.15 * amount;
+    const tone = band('bandpass', 3600, 1.1);
+    tone.frequency.setValueAtTime(3600, now);
+    tone.frequency.exponentialRampToValueAtTime(1250, now + dur);
     const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0006, now);
-    g.gain.linearRampToValueAtTime(0.085, now + 0.004);
-    g.gain.exponentialRampToValueAtTime(0.0005, now + 0.068);
-    src.connect(bp);
-    bp.connect(g);
-    g.connect(graph.compressor);
-    g.connect(graph.reverbSend);
-    src.onended = () => {
-      src.disconnect();
-      bp.disconnect();
-      g.disconnect();
-    };
-    src.start(now, nextRand() * 1.6, 0.075);
+    g.gain.setValueAtTime(0.0008, now);
+    g.gain.linearRampToValueAtTime(peak, now + 0.012);
+    const half = 0.5 / surgeHz;
+    let level = peak;
+    for (let t = now + 0.012; t + 2 * half < now + dur * 0.7; t += 2 * half) {
+      g.gain.linearRampToValueAtTime(level * 0.35, t + half);
+      level *= 0.78;
+      g.gain.linearRampToValueAtTime(level, t + 2 * half);
+    }
+    g.gain.exponentialRampToValueAtTime(0.0005, now + dur);
+    oneShot(noiseSource(), [band('highpass', 700, 0.7), tone, g], { duration: dur + 0.02 });
   }
 
   function fireBump(intensity) {
-    const now = ctx.currentTime;
-    const amp = Math.min(1, Math.max(0.15, intensity));
-    const osc = ctx.createOscillator();
-    const g = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(84, now);
-    osc.frequency.exponentialRampToValueAtTime(38, now + 0.065);
-    g.gain.setValueAtTime(0.0008, now);
-    g.gain.linearRampToValueAtTime(0.12 * amp, now + 0.004);
-    g.gain.exponentialRampToValueAtTime(0.0004, now + 0.072);
-    osc.connect(g);
-    g.connect(graph.compressor);
-    osc.onended = () => {
-      osc.disconnect();
-      g.disconnect();
-    };
-    osc.start(now);
-    osc.stop(now + 0.08);
+    const amp = clamp(intensity, 0.15, 1);
+    oneShot(sweep('sine', 84, 38, 0.065), [envelope(0.12 * amp, 0.004, 0.072)], { verb: false, duration: 0.08 });
   }
 
   function fireLanding(intensity) {
-    const now = ctx.currentTime;
-    const amp = Math.min(1, Math.max(0.2, intensity));
-    const osc = ctx.createOscillator();
-    const og = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(115, now);
-    osc.frequency.exponentialRampToValueAtTime(44, now + 0.105);
-    og.gain.setValueAtTime(0.001, now);
-    og.gain.linearRampToValueAtTime(0.28 * amp, now + 0.006);
-    og.gain.exponentialRampToValueAtTime(0.0006, now + 0.11);
-    osc.connect(og);
-    og.connect(graph.compressor);
-    osc.onended = () => {
-      osc.disconnect();
-      og.disconnect();
-    };
-    osc.start(now);
-    osc.stop(now + 0.12);
-
-    const src = ctx.createBufferSource();
-    src.buffer = graph.noiseBuffer;
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.value = 260;
-    const sg = ctx.createGain();
-    sg.gain.setValueAtTime(0.001, now);
-    sg.gain.linearRampToValueAtTime(0.18 * amp, now + 0.005);
-    sg.gain.exponentialRampToValueAtTime(0.0006, now + 0.09);
-    src.connect(lp);
-    lp.connect(sg);
-    sg.connect(graph.compressor);
-    src.onended = () => {
-      src.disconnect();
-      lp.disconnect();
-      sg.disconnect();
-    };
-    src.start(now, nextRand() * 1.5, 0.10);
+    const amp = clamp(intensity, 0.2, 1);
+    oneShot(sweep('sine', 115, 44, 0.105), [envelope(0.28 * amp, 0.006, 0.11)], { duration: 0.12 });
+    oneShot(noiseSource(), [band('lowpass', 260), envelope(0.18 * amp, 0.005, 0.09)], { verb: false, duration: 0.1 });
   }
 
-  function playTone(freq, startOffset, dur, gainPeak = 0.085, type = 'triangle') {
-    if (!graph || !ctx || ctx.state !== 'running' || muted) return;
-    if (!Number.isFinite(freq) || freq <= 0) return;
-    const t = ctx.currentTime + startOffset;
+  // Body hit: low thump, crumpling panel noise and a short inharmonic metal ring.
+  function fireCrash(intensity) {
+    const amp = clamp(intensity, 0.2, 1);
+    oneShot(sweep('sine', 72, 30, 0.16), [envelope(0.42 * amp, 0.004, 0.18)], { duration: 0.19 });
+    oneShot(noiseSource(), [band('bandpass', 850 + nextRand() * 400, 0.8), envelope(0.34 * amp, 0.003, 0.24)], {
+      duration: 0.25,
+    });
+    for (const ratio of [1, 2.56, 4.27]) {
+      const f = (430 + nextRand() * 120) * ratio;
+      oneShot(sweep('triangle', f, f * 0.97, 0.3), [envelope(0.04 * amp, 0.002, 0.3)], { duration: 0.31 });
+    }
+  }
+
+  // Every HUD and menu cue uses this voice so they read as one family: a soft sine
+  // whose octave partial fades first, plus an optional airy noise tick on the attack.
+  function voice(freq, at, dur, peak, { octave = 0.22, tick = 0 } = {}) {
+    const t = ctx.currentTime + at;
     const osc = ctx.createOscillator();
-    const g = ctx.createGain();
-    osc.type = type;
+    const upper = ctx.createOscillator();
+    const upperGain = ctx.createGain();
+    const env = ctx.createGain();
+    osc.type = upper.type = 'sine';
     osc.frequency.setValueAtTime(freq, t);
-    g.gain.setValueAtTime(0.0005, t);
-    g.gain.linearRampToValueAtTime(gainPeak, t + 0.006);
-    g.gain.exponentialRampToValueAtTime(0.0004, t + dur);
-    osc.connect(g);
-    g.connect(graph.compressor);
+    upper.frequency.setValueAtTime(freq * 2, t);
+    upperGain.gain.setValueAtTime(Math.max(0.0001, octave), t);
+    upperGain.gain.exponentialRampToValueAtTime(0.0001, t + dur * 0.4);
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.linearRampToValueAtTime(peak, t + 0.005);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    osc.connect(env);
+    upper.connect(upperGain);
+    upperGain.connect(env);
+    env.connect(graph.cues);
     osc.onended = () => {
       osc.disconnect();
-      g.disconnect();
+      upper.disconnect();
+      upperGain.disconnect();
+      env.disconnect();
     };
-    osc.start(t);
-    osc.stop(t + dur + 0.01);
+    for (const o of [osc, upper]) {
+      o.start(t);
+      o.stop(t + dur + 0.02);
+    }
+    if (tick > 0) {
+      const src = noiseSource();
+      const tone = band('bandpass', 5200, 1.2);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(tick, t + 0.001);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.014);
+      src.connect(tone);
+      tone.connect(g);
+      g.connect(graph.cues);
+      src.onended = () => {
+        src.disconnect();
+        tone.disconnect();
+        g.disconnect();
+      };
+      src.start(t, nextRand() * 2, 0.02);
+    }
+    cueTailUntil = Math.max(cueTailUntil, t + dur + 0.03);
+  }
+
+  const cueReady = () => graph && ctx.state === 'running' && !muted;
+
+  function playUi(kind) {
+    if (kind === 'hover') voice(2093, 0, 0.04, 0.014, { octave: 0, tick: 0.008 });
+    else if (kind === 'select') voice(1568, 0, 0.08, 0.05, { tick: 0.02 });
+    else if (kind === 'confirm') {
+      voice(1046.5, 0, 0.12, 0.055, { tick: 0.024 });
+      voice(1568, 0.075, 0.24, 0.06);
+    } else {
+      voice(1174.7, 0, 0.1, 0.05, { tick: 0.02 });
+      voice(784, 0.065, 0.18, 0.045);
+    }
+  }
+
+  // Engine fades are frozen while the context is suspended, so a fade that was
+  // cut short would replay on the next wake. Pin the game bus at 0 instead.
+  function silenceGame() {
+    const param = graph.master.gain;
+    if (ctx.state === 'running') return ease(param, 0, 0.015);
+    param.cancelScheduledValues(0);
+    param.setValueAtTime(0, ctx.currentTime);
+  }
+
+  // Suspends once the game fade and cue tails have finished, unless the game
+  // resumed meanwhile or the player is still moving through the menus.
+  function sleepWhenIdle(minMs) {
+    clearTimeout(sleepTimer);
+    const cueMs = ctx ? (cueTailUntil - ctx.currentTime) * 1000 : 0;
+    const delay = Math.max(minMs, cueMs, uiAwakeUntil - performance.now());
+    return new Promise((resolve) => {
+      sleepWaiters.push(resolve);
+      sleepTimer = setTimeout(() => {
+        sleepTimer = undefined;
+        const waiters = sleepWaiters.splice(0);
+        const done = () => waiters.forEach((wake) => wake());
+        if (wantsSound || !ctx || ctx.state === 'closed') return done();
+        ctx.suspend().then(done, done);
+      }, delay);
+    });
+  }
+
+  function keepAwake() {
+    uiAwakeUntil = performance.now() + UI_AWAKE_MS;
+    if (!wantsSound) sleepWhenIdle(0);
   }
 
   function openGraph(Context) {
@@ -736,11 +804,13 @@ export function createAudio() {
     decodedBuffers.clear();
     pendingFiles.clear();
     graph.master.disconnect();
+    graph.cues.disconnect();
     for (const source of graph.sources) source.stop();
     graph = null;
     carId = undefined;
-    lastUpdate = previousLoad = release = prevBackfire = prevLanding = prevBump = 0;
+    prevBackfire = prevLanding = prevBump = prevImpact = prevBlowoff = cueTailUntil = 0;
     lastBackfireAt = lastPebbleAt = lastLandingAt = lastBumpAt = lastOverrunAt = -1;
+    lastLimiterAt = lastBlowoffAt = lastCrashAt = lastHoverAt = -1;
     const closing = ctx.close();
     ctx = null;
     return closing;
@@ -755,10 +825,12 @@ export function createAudio() {
       if (disposed || ctx !== context) return;
       useSilentSink = false;
       closeGraph()?.catch(() => {});
-      if (wantsSound && !muted) openGraph(Context);
+      if ((wantsSound || performance.now() < uiAwakeUntil) && !muted) openGraph(Context);
       return;
     }
-    if (ctx === context && !disposed && (!wantsSound || muted)) await context.suspend();
+    if (ctx === context && !disposed && (!wantsSound || muted) && performance.now() >= uiAwakeUntil) {
+      await context.suspend();
+    }
   }
 
   function ensureContext() {
@@ -779,13 +851,10 @@ export function createAudio() {
     ensureContext();
     if (!ctx || disposed) return;
     const localCtx = ctx;
-    graph.master.gain.value = 0;
+    silenceGame();
     loadAudioBank(requestedCar || 'subaru').catch(() => {});
-    if (localCtx.state === 'running') await localCtx.suspend().catch(() => {});
     if (connecting) await connecting;
-    if (!wantsSound && !disposed && ctx === localCtx) {
-      if (localCtx.state === 'running') await localCtx.suspend().catch(() => {});
-    }
+    if (!wantsSound && !disposed && ctx === localCtx) await sleepWhenIdle(0);
   }
 
   async function resume() {
@@ -795,7 +864,7 @@ export function createAudio() {
     ensureContext();
     if (connecting) await connecting;
     if (!wantsSound || muted || disposed || !ctx) return;
-    ease(graph.master.gain, 0.68, 0.035);
+    ease(graph.master.gain, GAME_LEVEL, 0.035);
     loadAudioBank(carId || 'subaru').catch(() => {});
     return ctx.resume();
   }
@@ -811,42 +880,78 @@ export function createAudio() {
     },
     setMuted(value) {
       muted = !!value;
-      if (graph) ease(graph.master.gain, muted || !wantsSound ? 0 : 0.68, 0.025);
+      if (graph) {
+        ease(graph.master.gain, muted || !wantsSound ? 0 : GAME_LEVEL, 0.025);
+        ease(graph.cues.gain, muted ? 0 : 1, 0.02);
+      }
       if (!muted && wantsSound) resume().catch(() => {});
     },
     suspend() {
       wantsSound = false;
-      if (graph && ctx && ctx.state !== 'closed') ease(graph.master.gain, 0, 0.015);
-      return ctx && ctx.state !== 'closed' ? ctx.suspend() : Promise.resolve();
+      if (!graph || ctx.state === 'closed') return Promise.resolve();
+      ease(graph.master.gain, 0, 0.015);
+      return sleepWhenIdle(90);
+    },
+    ui(kind) {
+      if (disposed || muted || !UI_KINDS.has(kind)) return;
+      if (kind === 'hover') {
+        // Hover is not a user activation, so it never opens or wakes a context.
+        if (!graph || ctx.state !== 'running' || connecting || ctx.currentTime - lastHoverAt < 0.06) return;
+        lastHoverAt = ctx.currentTime;
+        playUi(kind);
+        keepAwake();
+        return;
+      }
+      // Re-arm the idle timer first: prepare() may have queued a suspend in this same click.
+      keepAwake();
+      ensureContext();
+      if (!ctx) return;
+      if (!wantsSound) silenceGame();
+      const play = () => {
+        if (!cueReady()) return;
+        playUi(kind);
+        keepAwake();
+      };
+      if (ctx.state === 'running' && !connecting) return play();
+      // resume() must be called inside the click for the browser to allow it. A
+      // denied output device swaps in a new context, which sticky activation may resume.
+      ctx
+        .resume()
+        .then(() => connecting)
+        .then(() => ctx?.resume())
+        .then(play)
+        .catch(() => {});
     },
     countdownBeep(isGo) {
-      playTone(isGo ? 1320 : 880, 0, isGo ? 0.24 : 0.11, isGo ? 0.11 : 0.08, 'triangle');
+      if (!cueReady()) return;
+      if (isGo) {
+        voice(1318.5, 0, 0.42, 0.11, { tick: 0.03 });
+        voice(659.25, 0, 0.42, 0.05, { octave: 0 });
+      } else {
+        voice(880, 0, 0.16, 0.09, { tick: 0.022 });
+      }
     },
     paceNoteCue(severity) {
+      if (!cueReady()) return;
       if (severity === 'Hairpin') {
-        playTone(1180, 0, 0.045, 0.055, 'sine');
-        playTone(1180, 0.075, 0.045, 0.055, 'sine');
+        voice(1174.7, 0, 0.06, 0.055, { tick: 0.012 });
+        voice(1174.7, 0.085, 0.07, 0.055, { tick: 0.012 });
       } else if (severity === 'Tight') {
-        playTone(980, 0, 0.05, 0.048, 'sine');
+        voice(987.8, 0, 0.07, 0.05, { tick: 0.012 });
       }
     },
     splitChime(isFinish) {
-      if (isFinish) {
-        playTone(1046.5, 0, 0.12, 0.075, 'sine');
-        playTone(1318.5, 0.08, 0.12, 0.08, 'sine');
-        playTone(1568.0, 0.16, 0.24, 0.09, 'sine');
-      } else {
-        playTone(1046.5, 0, 0.09, 0.065, 'sine');
-        playTone(1318.5, 0.07, 0.14, 0.075, 'sine');
-      }
+      if (!cueReady()) return;
+      voice(1046.5, 0, 0.12, 0.07, { tick: 0.02 });
+      voice(1318.5, 0.075, isFinish ? 0.14 : 0.22, 0.075);
+      if (isFinish) voice(1568, 0.15, 0.42, 0.085);
     },
     update(state, input, stage, route) {
       if (!graph || !wantsSound || ctx.state !== 'running') return;
       const now = ctx.currentTime;
-      const dt = Math.min(0.12, Math.max(0, now - lastUpdate));
-      lastUpdate = now;
       const id = ENGINES[state.carId] ? state.carId : 'subaru';
       const engine = ENGINES[id];
+      const gear = finite(state.gear, 1);
       if (id !== carId) {
         carId = id;
         stopCarLoops();
@@ -855,72 +960,68 @@ export function createAudio() {
         ease(graph.exhaustRes.frequency, engine.resFreq, 0.02);
         ease(graph.realEngineRes.frequency, engine.resFreq, 0.02);
         loadAudioBank(id).catch(() => {});
-        lastGear = state.gear;
-        previousLoad = 0;
-        release = 0;
-        prevBackfire = 0;
-        prevLanding = 0;
-        prevBump = 0;
+        lastGear = gear;
+        prevBackfire = prevLanding = prevBump = prevImpact = prevBlowoff = 0;
       } else if (!manifest && !manifestLoading) {
         loadAudioBank(id).catch(() => {});
       }
 
-      const load = state.engineLoad ?? (input?.throttle || 0);
-      const rpm = Number.isFinite(state.rpm) ? state.rpm : 980;
-      const speed = Math.abs(state.speed || 0);
-      const gear = state.gear ?? 1;
+      const throttle = clamp(finite(input?.throttle), 0, 1);
+      const load = clamp(finite(state.engineLoad, throttle), 0, 1);
+      const rpm = clamp(finite(state.rpm, 980), 300, 12000);
+      const redline = Math.max(3000, finite(state.setup?.redline, 7000));
+      const speed = Math.min(90, Math.abs(finite(state.speed)));
       const surface = state.surface || stage?.surface?.toLowerCase() || 'asphalt';
-      const offRoad = state.offRoad || 0;
-      const wetness = state.wetness || 0;
+      const offRoad = clamp(finite(state.offRoad), 0, 1);
+      const wetness = clamp(finite(state.wetness), 0, 1);
       const grit = Math.max(offRoad, surface === 'gravel' ? 0.95 : surface === 'broken tarmac' ? 0.38 : 0.10);
-      const boost = state.boost ?? Math.min(1, Math.max(0, (rpm - 1900) / 3700));
+      const boost = clamp(finite(state.boost, (rpm - 1900) / 3700), 0, 1);
       const rolling = Math.min(1, speed / 28);
-      const slip = state.slip || 0;
+      const slip = clamp(finite(state.slip), 0, 1);
+      const distance = finite(state.distance);
       const flutter = Math.sin(now * 15.7) * 0.0015 + Math.sin(now * 8.1) * 0.002;
       const frequency = Math.max(4, (rpm / 120) * (1 + flutter));
+      const overrun = load < 0.15 && rpm > 2600;
 
-      const redline = state.setup?.redline ?? 7000;
-      const limiter = rpm >= redline * 0.965 && load > 0.1
-        ? (Math.sin(now * 22 * Math.PI * 2) > -0.15 ? 1 : 0.18)
-        : 1;
+      // Gear changes and the rev limiter cut ignition: a short hole in every engine layer.
+      if (gear !== lastGear) {
+        const upshift = gear > lastGear;
+        if (lastGear !== undefined) {
+          fireShiftClunk(upshift);
+          if (gear > 0 && lastGear > 0) cutEngine(upshift ? 0.3 : 0.55, upshift ? 0.1 : 0.06);
+        }
+        lastGear = gear;
+      } else if (throttle > 0.5 && rpm >= redline * 0.975 && now - lastLimiterAt > 0.085) {
+        lastLimiterAt = now;
+        cutEngine(0.2, 0.03);
+        if (nextRand() < 0.3) fireOverrunPop();
+      }
 
       // Activate & modulate real multi-RPM sample engine bank when loaded
       const carMeta = manifest?.engines?.[id];
       const hasRealEngine =
-        carMeta &&
-        ['low', 'mid', 'high'].every((k) => carMeta[k]?.file && decodedBuffers.has(carMeta[k].file));
+        carMeta && BANDS.every((k) => carMeta[k]?.file && decodedBuffers.has(carMeta[k].file));
       if (hasRealEngine) {
         if (activeCarLoops.id !== id) {
           stopCarLoops();
-          for (const k of ['low', 'mid', 'high']) {
-            activeCarLoops.bands[k] = startLoopNode(
-              carMeta[k],
-              decodedBuffers.get(carMeta[k].file),
-              graph.bandGains[k],
-            );
+          for (const k of BANDS) {
+            activeCarLoops.bands[k] = startLoopNode(carMeta[k], decodedBuffers.get(carMeta[k].file), graph.bandGains[k]);
           }
           activeCarLoops.id = id;
         }
-        const lr = Math.log2(Math.max(500, rpm));
-        const lr0 = Math.log2(Math.max(400, carMeta.low.baseRpm));
-        const lr1 = Math.log2(Math.max(800, carMeta.mid.baseRpm));
-        const lr2 = Math.log2(Math.max(1500, carMeta.high.baseRpm));
-        const u1 = Math.max(0, Math.min(1, (lr - lr0) / Math.max(0.15, lr1 - lr0)));
-        const u2 = Math.max(0, Math.min(1, (lr - lr1) / Math.max(0.15, lr2 - lr1)));
-        const weights = {
-          low: Math.cos(u1 * Math.PI * 0.5),
-          mid: Math.sin(u1 * Math.PI * 0.5) * Math.cos(u2 * Math.PI * 0.5),
-          high: Math.sin(u2 * Math.PI * 0.5),
-        };
-        for (const k of ['low', 'mid', 'high']) {
+        const weights = bandWeights(rpm, carMeta);
+        for (const k of BANDS) {
           const bandNode = activeCarLoops.bands[k];
           const base = Math.max(300, carMeta[k].baseRpm || 2000);
-          const rate = Math.max(0.52, Math.min(1.75, (rpm / base) * (1 + flutter * 0.6)));
+          const rate = clamp((rpm / base) * (1 + flutter * 0.6), 0.35, 2.6);
           if (bandNode?.playbackRate) ease(bandNode.playbackRate, rate, 0.03);
           ease(graph.bandGains[k].gain, weights[k], 0.045);
         }
-        ease(graph.realEngineGain.gain, (0.42 + 0.58 * load) * limiter, 0.03);
-        ease(graph.realEngineFilter.frequency, 950 + 5800 * load + rpm * 0.28, 0.04);
+        // On throttle the recording opens up and barks; off throttle it darkens into a hollow boom.
+        ease(graph.realEngineGain.gain, 0.4 + 0.6 * load, 0.04);
+        ease(graph.realEngineFilter.frequency, 900 + rpm * 0.32 + 5200 * load, 0.04);
+        ease(graph.realEngineBark.gain, -3 + 7 * load, 0.05);
+        ease(graph.realEngineRes.gain, 1.5 + (overrun ? 3.5 : 0), 0.08);
       } else {
         ease(graph.realEngineGain.gain, 0, 0.04);
       }
@@ -933,45 +1034,42 @@ export function createAudio() {
       ease(graph.valveFilter.frequency, engine.raspFreq + rpm * 0.28, 0.04);
 
       ease(graph.exhaustDrive.gain, 0.72 + 1.65 * load, 0.04);
-      ease(graph.exhaustGain.gain, (0.23 + 0.37 * load) * limiter * synthExhaustScale, 0.02);
+      ease(graph.exhaustGain.gain, (0.23 + 0.37 * load) * synthExhaustScale, 0.02);
       ease(graph.exhaustFilter.frequency, 460 + rpm * 0.21 + 1750 * load);
-      ease(graph.intakeGain.gain, (0.14 + 0.27 * load) * (hasRealEngine ? 0.32 : 1.0));
+      // Intake roar is a throttle sound; the exhaust burble below carries the overrun.
+      ease(graph.intakeGain.gain, (0.06 + 0.36 * load ** 1.3) * (hasRealEngine ? 0.32 : 1.0));
       ease(graph.intakeFilter.frequency, engine.intake + rpm * 0.105 + 160 * load);
-      ease(graph.subGain.gain, engine.subLevel * (0.45 + 0.55 * load + (load < 0.15 && rpm > 2600 ? 0.25 : 0)));
+      ease(graph.subGain.gain, engine.subLevel * (0.45 + 0.55 * load + (overrun ? 0.25 : 0)));
       ease(
         graph.valveGain.gain,
-        engine.valveGain * (0.35 + 0.65 * load) * (0.35 + 0.65 * (rpm / redline)) * limiter * (hasRealEngine ? 0.35 : 1.0),
+        engine.valveGain * (0.35 + 0.65 * load) * (0.35 + 0.65 * Math.min(1, rpm / redline)) * (hasRealEngine ? 0.35 : 1.0),
         0.03,
       );
 
-      // Dogbox gearbox whine
-      const gearFreq = Math.max(120, speed * (gear < 0 ? 52 : 28 + gear * 9) + 160);
+      // Straight-cut gears and diff whine follow road speed; reverse is the loud one.
+      const gearFreq = gear < 0 ? 220 + speed * 70 : 150 + speed * 30;
       ease(graph.gearboxOsc.frequency, gearFreq, 0.035);
       ease(graph.gearboxFilter.frequency, gearFreq, 0.04);
       ease(
         graph.gearboxGain.gain,
-        rolling * engine.whine * (0.42 + 0.58 * load + (load < 0.15 && speed > 10 ? 0.35 : 0)),
+        rolling * engine.whine * (gear < 0 ? 2.5 : 1) * (0.42 + 0.58 * load + (load < 0.15 && speed > 10 ? 0.35 : 0)),
         0.04,
       );
 
-      // Turbo spool, Group B wastegate compressor surge & sequential shift clunk
-      if (gear !== lastGear) {
-        if (lastGear !== undefined) fireShiftClunk(gear > lastGear);
-        release = Math.max(release, previousLoad * boost);
-      } else if (previousLoad - load > 0.35) {
-        release = Math.max(release, previousLoad * boost);
+      // Turbo: whoosh and whistle rise with boost; the blow-off is a one-shot on each lift or upshift.
+      const spool = boost * (0.35 + 0.65 * load);
+      ease(graph.turbo.amount.gain, 0.03 * spool, 0.05);
+      ease(graph.turbo.tone.frequency, 1700 + 2400 * boost, 0.06);
+      ease(graph.turboTone.frequency, 2200 + 3000 * boost + rpm * 0.08, 0.12);
+      ease(graph.turboGain.gain, 0.008 * spool * boost, 0.1);
+      const blowoff = clamp(finite(state.turboBlowoff), 0, 1);
+      if (blowoff > 0.2 && blowoff > prevBlowoff + 0.1 && now - lastBlowoffAt > 0.3) {
+        lastBlowoffAt = now;
+        fireBlowoff(blowoff, engine.surgeHz);
       }
-      release *= Math.exp(-dt * 8);
-      previousLoad = load;
-      lastGear = gear;
-      const blowoff = Math.max(release, state.turboBlowoff || 0);
-      const surge = blowoff > 0.06 ? 0.52 + 0.48 * Math.sin(now * engine.surgeHz * Math.PI * 2) : 1;
-      ease(graph.turbo.amount.gain, (0.028 * load + blowoff * 0.22 * surge) * Math.max(boost, blowoff));
-      ease(graph.turbo.tone.frequency, 1600 + 1150 * boost + 650 * blowoff);
-      ease(graph.turboTone.frequency, 940 + 1200 * boost, 0.15);
-      ease(graph.turboGain.gain, 0.009 * load * boost, 0.14);
+      prevBlowoff = blowoff;
 
-      // Gravel, wet spray, wind, dual-formant tyre screech, brake squeal, pass-by, ambience & brook
+      // Gravel, tarmac roll, wet spray, wind, tyre screech, brake squeal, pass-by, ambience & brook
       const fxMeta = manifest?.fx;
       for (const [key, filterDest] of [
         ['skid', graph.realSkidFilter],
@@ -984,49 +1082,64 @@ export function createAudio() {
         }
       }
 
-      const gravelPulse = 0.87 + 0.13 * Math.sin((state.wheelSpin || 0) * 0.41);
+      const wheelOff = state.wheelOff || [0, 0, 0, 0];
+      const offPan = clamp((finite(wheelOff[1]) + finite(wheelOff[3]) - finite(wheelOff[0]) - finite(wheelOff[2])) * 0.45, -0.85, 0.85);
+      const gravelPulse = 0.87 + 0.13 * Math.sin(finite(state.wheelSpin) * 0.41);
       const gravelAmt = rolling * (0.09 + 0.24 * grit + 0.26 * slip) * gravelPulse;
       const hasRealGravel = Boolean(activeFxLoops.gravel);
       ease(graph.gravel.amount.gain, gravelAmt * (hasRealGravel ? 0.18 : 1.0));
       ease(graph.gravel.tone.frequency, 410 + 520 * grit + speed * 4);
+      if (graph.gravelPanner.pan) ease(graph.gravelPanner.pan, offPan, 0.06);
       if (hasRealGravel) {
         ease(graph.realGravelGain.gain, gravelAmt * 1.45, 0.045);
         ease(graph.realGravelFilter.frequency, 1100 + 2100 * grit + speed * 45, 0.05);
         if (activeFxLoops.gravel.playbackRate) {
           ease(activeFxLoops.gravel.playbackRate, 0.78 + 0.45 * rolling, 0.06);
         }
-        if (graph.realGravelPanner?.pan) {
-          const wo = state.wheelOff || [0, 0, 0, 0];
-          const gPan = Math.max(-0.85, Math.min(0.85, ((wo[1] + wo[3]) - (wo[0] + wo[2])) * 0.45));
-          ease(graph.realGravelPanner.pan, gPan, 0.06);
-        }
       }
+
+      // Smooth tarmac gives a low tyre roar that the gravel loop replaces off the road.
+      ease(graph.roll.amount.gain, rolling * (1 - grit) * (0.025 + 0.035 * rolling), 0.08);
+      ease(graph.roll.tone.frequency, 140 + speed * 9, 0.08);
 
       ease(graph.wetSpray.amount.gain, wetness * rolling * 0.22, 0.04);
       ease(graph.wetSpray.tone.frequency, 2400 + speed * 48, 0.05);
 
-      ease(graph.wind.amount.gain, Math.min(0.19, (speed / 48) ** 2 * 0.12));
-      ease(graph.wind.tone.frequency, 350 + speed * 10);
+      ease(graph.wind.amount.gain, Math.min(0.17, (speed / 46) ** 2 * 0.12), 0.1);
+      ease(graph.wind.tone.frequency, 300 + speed * 13, 0.1);
 
-      const enclosure = 1 - (state.openness ?? 0.85);
+      const openness = clamp(finite(state.openness, 0.85), 0, 1);
+      const enclosure = 1 - openness;
       ease(graph.passBy.amount.gain, rolling * enclosure * 0.085, 0.08);
       ease(graph.passBy.tone.frequency, 320 + speed * 14, 0.08);
-      if (graph.passByPanner?.pan) ease(graph.passByPanner.pan, Math.sin((state.distance || 0) * 0.14) * 0.72, 0.08);
+      if (graph.passByPanner.pan) ease(graph.passByPanner.pan, Math.sin(distance * 0.14) * 0.72, 0.08);
 
       const idleDuck = 1 - Math.min(1, speed / 8);
       ease(graph.ambience.amount.gain, 0.018 * idleDuck, 0.25);
 
-      const brakeHeat = state.brakeHeat || 0;
-      const braking = state.braking || 0;
+      const brakeHeat = finite(state.brakeHeat);
+      const braking = finite(state.braking);
       const squealAmt = brakeHeat > 0.35 && braking > 0.45 && speed > 5
         ? Math.min(1, (brakeHeat - 0.35) * 1.6) * braking * 0.032
         : 0;
       ease(graph.brakeSqueal.amount.gain, squealAmt, 0.05);
       ease(graph.brakeSqueal.tone.frequency, 3450 + speed * 28, 0.05);
 
+      // Each tyre screams in proportion to its slip and the load pressing it into the road.
+      let left = 0,
+        right = 0;
+      for (let i = 0; i < 4; i++) {
+        const wheelSlip = clamp(finite(state.wheelSlip?.[i], slip), 0, 1);
+        const wheelLoad = clamp(finite(state.wheelLoad?.[i], 0.25) * 4, 0, 1.8);
+        const scrub = Math.max(0, wheelSlip - 0.16) * wheelLoad;
+        if (i & 1) right += scrub;
+        else left += scrub;
+      }
+      const scrub = Math.min(1.4, (left + right) * 0.5);
       const chatter = Math.sin(now * 29) * 35;
-      const skidLevel = Math.max(0, slip - 0.18) * (1 - grit * 0.85) * (1 - wetness * 0.72) * 0.24 * Math.min(1, speed / 4);
+      const skidLevel = scrub * (1 - grit * 0.85) * (1 - wetness * 0.72) * 0.26 * Math.min(1, speed / 4);
       const hasRealSkid = Boolean(activeFxLoops.skid);
+      if (graph.skidPanner.pan) ease(graph.skidPanner.pan, ((right - left) / (left + right + 0.05)) * 0.6, 0.05);
       ease(graph.skidLo.frequency, 580 + 340 * slip + chatter, 0.04);
       ease(graph.skidHi.frequency, 1220 + 580 * slip + chatter * 1.4, 0.04);
       ease(graph.skidGain.gain, skidLevel * (hasRealSkid ? 0.15 : 1.0), 0.035);
@@ -1038,32 +1151,37 @@ export function createAudio() {
         }
       }
 
-      const impact = state.impact || 0;
-      ease(graph.thud.amount.gain, impact ** 2 * 0.95, 0.015);
-      ease(graph.crunch.amount.gain, impact ** 1.6 * 0.48, 0.015);
+      // The crash one-shot carries the hit; these layers only add the scrape while it lasts.
+      const impact = clamp(finite(state.impact), 0, 1);
+      ease(graph.thud.amount.gain, impact ** 2 * 0.3, 0.02);
+      ease(graph.crunch.amount.gain, impact ** 1.6 * 0.16, 0.02);
 
       let brookLevel = 0;
       if (route?.brook && Number.isFinite(route.brook.distance)) {
-        const brookDelta = (state.distance || 0) - route.brook.distance;
+        const brookDelta = distance - route.brook.distance;
         const distToBrook = Math.abs(brookDelta);
         if (distToBrook < 48) {
           brookLevel = (1 - distToBrook / 48) ** 1.5 * 0.055;
-          if (graph.brookPanner?.pan) ease(graph.brookPanner.pan, Math.max(-0.85, Math.min(0.85, -brookDelta / 22)), 0.1);
+          if (graph.brookPanner.pan) ease(graph.brookPanner.pan, clamp(-brookDelta / 22, -0.85, 0.85), 0.1);
         }
       }
       const hasRealBrook = Boolean(activeFxLoops.brook);
       ease(graph.brook.amount.gain, hasRealBrook ? 0 : brookLevel, 0.12);
       if (hasRealBrook) ease(graph.realBrookGain.gain, brookLevel * 2.9, 0.12);
 
-      // Dynamic environmental reverb send
-      const sectorName =
-        route?.sectors?.find((s) => (state.distance || 0) < s.end)?.name || '';
-      const canyonBoost = sectorName.includes('Janova') ? 0.14 : sectorName.includes('Bukovina') ? 0.06 : 0;
-      const targetReverb = Math.min(0.36, Math.max(0.06, 0.06 + enclosure * 0.22 + canyonBoost));
-      ease(graph.reverbSend.gain, targetReverb, 0.12);
+      // Rock walls and dense trees bounce the car back at you; open meadow stays dry.
+      const sectorName = route?.sectors?.find((s) => distance < s.end)?.name || '';
+      const canyonBoost = sectorName.includes('Janova') ? 0.1 : sectorName.includes('Bukovina') ? 0.05 : 0;
+      ease(graph.reverbSend.gain, clamp(0.04 + enclosure * 0.28 + canyonBoost, 0.04, 0.38), 0.35);
 
-      // One-shot transients: exhaust backfire bang, overrun burble, suspension bumps, pebbles, landing thump
-      const bf = state.backfire || 0;
+      // One-shot transients: crash, exhaust backfire bang, overrun burble, suspension bumps, pebbles, landing thump
+      if (impact > 0.12 && impact > prevImpact + 0.08 && now - lastCrashAt > 0.15) {
+        lastCrashAt = now;
+        fireCrash(impact);
+      }
+      prevImpact = impact;
+
+      const bf = finite(state.backfire);
       if (bf > 0.28 && bf > prevBackfire + 0.08 && now - lastBackfireAt > 0.11) {
         lastBackfireAt = now;
         fireBackfire(bf);
@@ -1077,14 +1195,14 @@ export function createAudio() {
         }
       }
 
-      const bump = state.bumpIntensity || 0;
+      const bump = finite(state.bumpIntensity);
       if (bump > 0.42 && bump > prevBump + 0.14 && now - lastBumpAt > 0.12) {
         lastBumpAt = now;
         fireBump(bump);
       }
       prevBump = bump;
 
-      const landing = state.landingImpact || 0;
+      const landing = finite(state.landingImpact);
       if (landing > 0.24 && landing > prevLanding + 0.08 && now - lastLandingAt > 0.18) {
         lastLandingAt = now;
         fireLanding(landing);
@@ -1095,9 +1213,7 @@ export function createAudio() {
         const intensity = Math.min(1, offRoad * 0.9 + slip * 0.55);
         if (nextRand() < 0.32 + intensity * 0.45) {
           lastPebbleAt = now;
-          const wo = state.wheelOff || [0, 0, 0, 0];
-          const panBias = ((wo[1] + wo[3]) - (wo[0] + wo[2])) * 0.45;
-          const panPos = Math.abs(panBias) > 0.12 ? panBias : (nextRand() - 0.5) * 1.1;
+          const panPos = Math.abs(offPan) > 0.12 ? offPan : (nextRand() - 0.5) * 1.1;
           firePebble(intensity, panPos);
         }
       }
@@ -1105,6 +1221,8 @@ export function createAudio() {
     dispose() {
       disposed = true;
       wantsSound = false;
+      clearTimeout(sleepTimer);
+      for (const wake of sleepWaiters.splice(0)) wake();
       return closeGraph();
     },
   };

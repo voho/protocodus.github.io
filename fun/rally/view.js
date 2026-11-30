@@ -501,6 +501,9 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
         speedNorm: Math.min(1, Math.abs(s.speed || 0) / 48),
         impact: s.impact || 0,
         aspect: camera.aspect,
+        camera,
+        obscurance: activeDetail === 0,
+        time: performance.now() / 1000,
       });
     } else {
       renderer.setRenderTarget(null);

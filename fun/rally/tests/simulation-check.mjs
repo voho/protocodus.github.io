@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { pavementDistance, pavementMoisture, pavementOffset, runoutLength } from '../road-surface.js';
-import { createVehicle, resetVehicle, steeringLimit, stepVehicle } from '../physics.js';
+import { blendVehicle, createVehicle, resetVehicle, steeringLimit, stepVehicle } from '../physics.js';
 
 const three = new URL('../../../assets/vendor/three/three.module.min.js', import.meta.url).href;
 registerHooks({ resolve: (id, context, next) => id === 'three' ? { url: three, shortCircuit: true } : next(id, context) });
@@ -561,7 +561,21 @@ function checkAdvancedDrivingPhysics() {
     `barrier contact bleeds speed via wall friction and shocks chassis (v=${wallCar.speed.toFixed(2)}, peakImpact=${peakImpact.toFixed(2)})`);
 }
 
+function checkFrameBlend() {
+  const car = CARS[0], stage = STAGES[0], road = straight('asphalt', 0, 200);
+  const state = createVehicle(car, stage, road);
+  advance(state, { throttle: 1, steer: 0.2 }, 2, car, stage, road);
+  const before = blendVehicle({}, state, state, 1);
+  stepVehicle(state, { throttle: 1, steer: 0.2 }, 1 / 120, car, stage, road);
+  const half = blendVehicle({}, before, state, 0.5);
+  near(half.z, (before.z + state.z) / 2, 1e-9, 'a drawn frame lies between two physics steps');
+  near(half.wheelSpinAngle[0], (before.wheelSpinAngle[0] + state.wheelSpinAngle[0]) / 2, 1e-9, 'wheel rotation is blended');
+  assert.ok(half.wheelSpinAngle !== state.wheelSpinAngle && half.surface === state.surface && half.setup === state.setup);
+  assert.notEqual(before.z, state.z);
+}
+
 checkDynamics();
+checkFrameBlend();
 checkTreadOnBank();
 checkControlRecovery();
 checkBodyFootprint();
