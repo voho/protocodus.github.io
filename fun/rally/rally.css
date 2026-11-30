@@ -240,7 +240,10 @@ svg:not(.symbols) {
 }
 .hero-img {
   object-fit: cover;
-  object-position: 50% 55%;
+  object-position: 50% var(--hero-focus-y, 55%);
+}
+.hero-img.reverse-view {
+  --hero-focus-y: 35%;
 }
 .hero::after {
   content: "";
@@ -1259,7 +1262,7 @@ kbd {
 }
 
 .start-screen {
-  --load-photo: url("./art/sector-1.webp");
+  --load-scenery: url("./art/sector-1.webp");
   isolation: isolate;
   display: block;
   overflow: auto;
@@ -1267,7 +1270,7 @@ kbd {
   backdrop-filter: none;
 }
 .start-screen[data-direction="reverse"] {
-  --load-photo: url("./art/sector-4.webp");
+  --load-scenery: url("./art/sector-4-reverse.webp");
 }
 .load-scenery {
   position: absolute;
@@ -1278,7 +1281,7 @@ kbd {
     linear-gradient(90deg, #0f1918e6 0%, #0d1615a6 32%, #10191715 75%),
     linear-gradient(0deg, #0d1718 0%, #0c1516c9 21%, #17201c00 61%),
     linear-gradient(180deg, #06101078, transparent 24%),
-    var(--load-photo) center 42% / cover no-repeat;
+    var(--load-scenery) center 42% / cover no-repeat;
 }
 .load-shell {
   width: min(1520px, 100%);
@@ -1903,7 +1906,7 @@ kbd {
         #10191615 77%
       ),
       linear-gradient(180deg, #081516a6, transparent 22%),
-      var(--load-photo) 54% top / cover no-repeat,
+      var(--load-scenery) 54% top / cover no-repeat,
       #111a17;
   }
   #load-stage {
