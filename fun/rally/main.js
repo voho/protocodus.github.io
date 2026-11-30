@@ -86,6 +86,7 @@ const km = (m) => (m / 1000).toFixed(2) + ' km';
 const pad = (x) => String(x).padStart(2, '0');
 const directionName = () => (reverse ? 'Reverse' : 'Forward');
 const keyFor = (dir) => stage.id + '.' + (dir ? 'reverse' : 'forward');
+const stageRender = name => './art/' + name + (reverse ? '-reverse' : '') + '.webp';
 
 function panel(name) {
   for (const id of ['stages', 'garage', 'records']) $(id + '-panel').hidden = id !== name;
@@ -103,6 +104,10 @@ document
 function renderStage() {
   route = driveRoute(base, reverse);
   $('direction').value = reverse ? 'reverse' : 'forward';
+  $('hero-img').src = stageRender('bohemia');
+  $('hero-img').classList.toggle('reverse-view', reverse);
+  $('hero-img').alt = reverse ? 'The Lancia approaching Hrubá Skála château on the return stage' :
+    'The Lancia rounding the bend below the Janova sandstone towers';
   $('hero-location').textContent = stage.region + ', ' + stage.country;
   $('stage-length').textContent = km(route.length);
   $('stage-surface').textContent = stage.surface;
@@ -112,7 +117,7 @@ function renderStage() {
     .map((s, i) => {
       const canonical = reverse ? route.sectors.length - 1 - i : i;
       return `<button class="stage-card" data-sector="${i}" aria-label="Briefing for ${s.name}">
-        <img alt="" src="./art/sector-${canonical + 1}.webp">
+        <img alt="" src="${stageRender('sector-' + (canonical + 1))}">
         <span class="card-tag">Sector ${pad(i + 1)}</span>
         <span><strong>${s.name}</strong><span class="card-range">${sectorInfo[canonical].type}</span></span>
       </button>`;
@@ -132,7 +137,8 @@ function showSector(i) {
   sectorIndex = i;
   const s = route.sectors[i],
     canonical = reverse ? route.sectors.length - 1 - i : i;
-  $('sector-image').src = './art/sector-' + (canonical + 1) + '.webp';
+  $('sector-image').src = stageRender('sector-' + (canonical + 1));
+  $('sector-image').alt = s.name + ' on the ' + directionName().toLowerCase() + ' stage';
   $('sector-tag').textContent = 'Sector ' + pad(i + 1) + '  /  ' + km(s.start) + ' – ' + km(s.end);
   $('sector-name').textContent = s.name;
   $('sector-brief').textContent = reverse ? sectorInfo[canonical].returnBrief : sectorInfo[canonical].brief;

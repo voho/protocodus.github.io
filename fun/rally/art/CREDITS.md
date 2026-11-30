@@ -1,10 +1,14 @@
 # Menu and garage art
 
-The built-in ImageGen tool produced the Bohemian stage key art and four sector photographs used for the menu. The prompts used the supplied photographs of Bohemian Paradise as landscape references.
+The Bohemian Pass previews are WebP stills captured from the playable stage with its lighting, terrain, vegetation and Lancia Delta model. The hero shows the car at Janova at 1,190 m forward and approaching Hrubá Skála at 60 m in reverse. The game listing uses the forward render.
 
-- **bohemia.webp, rally-card.webp.** A white 1992 Lancia Delta HF Integrale Evoluzione rounding a paved road under pine-crowned sandstone pillars, with Hrubá Skála-inspired architecture, a roofed trail sign, timber rails and a summer valley. Wide front three-quarter motorsport composition with the Lancia on the right and a landscape vista on the left.
-- **sector-1.webp to sector-4.webp.** Four Czech location studies from one contact sheet. A meadow lane amid red-roofed timber houses, pale eroded sandstone towers above the canopy, a shaded Bukovina forest lane, and a cream château on a wooded sandstone crag.
+The sector cards, briefings and loading screens share these road views. Distances are measured from the start in the selected direction.
 
-The garage images in the cars directory are renders of the original playable 3D models. Menu photographs are briefing art. The driving view renders the course in real time.
+| Sector | Forward | Reverse |
+| --- | ---: | ---: |
+| Valdštejn Meadows | 170 m | 3,330 m |
+| Janova vyhlídka | 1,030 m | 2,670 m |
+| Bukovina Woods | 2,370 m | 1,210 m |
+| Hrubá Skála | 3,540 m | 100 m |
 
-Barlow Condensed by Jeremy Tribby is licensed under the SIL Open Font License. See [OFL.txt](../fonts/OFL.txt). Inter and Three.js are shared with the parent website, which includes their licenses.
+The garage images are renders of the playable car models. Barlow Condensed by Jeremy Tribby is licensed under the SIL Open Font License. Inter and Three.js are shared with the parent website. [Font license](../fonts/OFL.txt)
