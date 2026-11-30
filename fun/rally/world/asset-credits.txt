@@ -9,7 +9,7 @@ captured solar disc with the directional light and stores the sky's linear
 radiance logarithmically in a WebP. At load, the renderer recovers half-float
 radiance for the sky. Water and vehicles sample a matching reflection atlas
 prefiltered from the same radiance with the bundled Three.js GGX filter.
-https://polyhaven.com/a/kloofendal_38d_partly_cloudy_puresky
+https://polyhaven.com/a/table_mountain_2_puresky
 
 Trees and undergrowth, rendered in Blender from the original textured meshes
 https://polyhaven.com/a/fir_tree_01

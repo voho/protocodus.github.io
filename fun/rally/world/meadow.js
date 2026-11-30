@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { noise, pastureRelief, smooth } from './geology/surface.js';
+import { groundWear, noise, pastureRelief, smooth } from './geology/surface.js';
 
 // Drainage follows the same hollows as the hillside mesh. Local variation
 // breaks up the boundary between drying grass and the thicker, damp growth.
@@ -12,6 +12,10 @@ const hay = new THREE.Color(0xb19e70);
 const warmClover = new THREE.Color(0x8a8c55);
 const turf = new THREE.Color(0x657a4b);
 const damp = new THREE.Color(0x486638);
+const regrowth = new THREE.Color(0x8c9c45);
+const sedge = new THREE.Color(0x3c5433);
+const sorrel = new THREE.Color(0x9c7748);
+const earth = new THREE.Color(0x76593f);
 
 // Linear diffuse albedo shared by the terrain material and the base of every
 // blade. Lighting and canopy shade are applied by their respective materials.
@@ -23,6 +27,12 @@ export function meadowAlbedo(x, z, out, moisture = meadowMoisture(x, z)) {
   } else {
     out.copy(turf).lerp(damp, (moisture - 0.48) / 0.52);
   }
-  const mottle = 0.87 + 0.23 * noise(x * 0.12, z * 0.085, 503);
-  return out.multiplyScalar(mottle);
+  // A real field is a patchwork: fresh regrowth, dark sedge in the wet, rusty
+  // sorrel and seeding grass on the dry rises, bare earth where turf is broken.
+  const patch = noise(x * 0.043 + 9, z * 0.051, 388),
+    kind = noise(x * 0.019, z * 0.023 + 4, 126);
+  const strength = smooth(0.52, 0.8, patch) * 0.75;
+  out.lerp(kind < 0.34 ? sedge : kind < 0.62 ? regrowth : sorrel, strength);
+  const mottle = 0.8 + 0.4 * noise(x * 0.12, z * 0.085, 503);
+  return out.multiplyScalar(mottle).lerp(earth, groundWear(x, z) * 0.3);
 }

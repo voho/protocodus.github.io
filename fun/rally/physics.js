@@ -545,7 +545,7 @@ function integrate(state, input, dt, car, route) {
   const selfAlign = clamp(-state.steer * (0.45 + 0.45 * smooth(4, 24, absSpeed)) + (state.accelSide / G) * 0.18, -1, 1);
   state.steerTorque = selfAlign;
   const unwind = state.steer * (demand - state.steer) < 0;
-  const steerResponse = unwind ? 10.5 + 2.2 * smooth(5, 25, absSpeed) : 7.2 - 3.0 * smooth(6, 30, absSpeed);
+  const steerResponse = unwind ? 10.5 + 2.2 * smooth(5, 25, absSpeed) : 9.5 - 3.5 * smooth(6, 30, absSpeed);
   state.steer = approach(state.steer, demand, steerResponse, dt);
   const sinSteer = Math.sin(state.steer), cosSteer = Math.cos(state.steer);
   const drive = transmission(state, throttle, brake, dt);
@@ -608,7 +608,12 @@ function integrate(state, input, dt, car, route) {
   const splitBrakeYaw = -(offDelta * 0.10 + wetDelta * 0.04) * state.brakePressure * smooth(3, 18, absSpeed) * motionSign;
   const trailTurn = setup.trailRotate * state.brakePressure * Math.sin(state.steer) * smooth(5, 22, absSpeed) * (1 - smooth(0.16, 0.42, Math.abs(drift))) * (1 - hand);
   const countersteerHelp = steerInput * drift < 0 ? 1 + 0.35 * smooth(0.05, 0.25, Math.abs(drift)) * Math.abs(steerInput) : 1;
-  yawAccel += assist * (clamp(drift, -.85, .85) * 7.8 * countersteerHelp - excess * (3.1 + 1.8 * state.brakePressure)) + vergeDragYaw + splitBrakeYaw + trailTurn;
+  // Hard cornering needs a few degrees of body slip. While the driver steers
+  // into the turn, only the slide beyond the tyres' peak angle is corrected,
+  // otherwise the aid cancels the turn that was asked for.
+  const wanted = steerInput * drift < 0 ? peakSlip * .8 * Math.abs(steerInput) : 0;
+  const slide = Math.sign(drift) * Math.max(0, Math.min(.85, Math.abs(drift)) - wanted);
+  yawAccel += assist * (slide * 7.8 * countersteerHelp - excess * (3.1 + 1.8 * state.brakePressure)) + vergeDragYaw + splitBrakeYaw + trailTurn;
   yawAccel -= state.yawRate * (.82 + .46 * off);
   state.speed += (ax + state.yawRate * side) * dt;
   state.sideSpeed += (ay - state.yawRate * speed) * dt;

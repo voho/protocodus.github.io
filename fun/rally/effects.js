@@ -444,12 +444,12 @@ export function createStageEffects(scene, car) {
 
     // 4. Shaded-forest volumetric headlight cones
     const shade = Math.max(0, 1 - (state.openness ?? 1) - 0.18) / 0.82;
-    beamPivot.visible = shade > 0.02 && detail < 2;
+    beamPivot.visible = detail < 2;
     if (beamPivot.visible) {
       beamPivot.position.set(state.x, (state.supportY ?? state.y) + (state.bodyHeave || 0), state.z);
       beamPivot.rotation.set(state.pitch || 0, -state.heading, state.roll || 0, 'YXZ');
       beamPivot.updateMatrixWorld(true);
-      beamMat.uniforms.uIntensity.value = Math.min(0.16, shade * 0.16);
+      beamMat.uniforms.uIntensity.value = Math.min(0.16, 0.05 + shade * 0.14);
     }
   }
 
