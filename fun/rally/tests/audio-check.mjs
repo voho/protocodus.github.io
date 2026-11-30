@@ -1,15 +1,16 @@
-// Verify Web Audio rally synthesizer graph, parameter finiteness, one-shot transients, and cleanup.
+// Verify Web Audio rally synthesizer graph, parameter finiteness, one-shot transients, UI cues, and cleanup.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const created = { osc: 0, bufferSrc: 0, waveShaper: 0, convolver: 0, compressor: 0, panner: 0, calls: 0, contexts: [], gains: [] };
+const created = { osc: 0, bufferSrc: 0, waveShaper: 0, convolver: 0, compressor: 0, panner: 0, calls: 0, contexts: [], gains: [], filters: [], oscNodes: [] };
 const loopNodes = [];
 let activeSampleNodes = 0;
 
 function makeParam(initial = 0, positiveOnly = false) {
   let val = initial;
-  return {
+  const param = {
+    history: [],
     get value() {
       return val;
     },
@@ -18,27 +19,58 @@ function makeParam(initial = 0, positiveOnly = false) {
       val = v;
     },
     setTargetAtTime(v, t, c) {
-      assert.ok(Number.isFinite(v) && Number.isFinite(t) && Number.isFinite(c), 'setTargetAtTime finite');
+      assert.ok(Number.isFinite(v) && Number.isFinite(t) && Number.isFinite(c), 'setTargetAtTime finite: ' + [v, t, c]);
       val = v;
+      param.history.push(v);
       created.calls++;
     },
     setValueAtTime(v, t) {
       assert.ok(Number.isFinite(v) && Number.isFinite(t), 'setValueAtTime finite');
       val = v;
+      param.history.push(v);
       created.calls++;
     },
     linearRampToValueAtTime(v, t) {
       assert.ok(Number.isFinite(v) && Number.isFinite(t), 'linearRampToValueAtTime finite');
       val = v;
+      param.history.push(v);
       created.calls++;
     },
     exponentialRampToValueAtTime(v, t) {
       assert.ok(Number.isFinite(v) && Number.isFinite(t), 'exponentialRampToValueAtTime finite');
       if (positiveOnly) assert.ok(v > 0, 'exponentialRamp target must be > 0: ' + v);
       val = v;
+      param.history.push(v);
       created.calls++;
     },
+    cancelScheduledValues(t) {
+      assert.ok(Number.isFinite(t), 'cancelScheduledValues finite');
+    },
   };
+  return param;
+}
+
+// Every mock node records what it is connected to, so tests can trace signal paths.
+function node(props) {
+  const n = {
+    ...props,
+    dests: [],
+    connect(d) {
+      n.dests.push(d);
+      return d;
+    },
+    disconnect() {
+      n.dests.length = 0;
+    },
+  };
+  return n;
+}
+
+function reaches(from, target, seen = new Set()) {
+  if (from === target) return true;
+  if (!from?.dests || seen.has(from)) return false;
+  seen.add(from);
+  return from.dests.some((d) => reaches(d, target, seen));
 }
 
 class MockAudioContext {
@@ -50,55 +82,44 @@ class MockAudioContext {
     created.contexts.push(this);
   }
   createGain() {
-    const g = { gain: makeParam(1, true), connect() {}, disconnect() {} };
+    const g = node({ gain: makeParam(1, true) });
     created.gains.push(g);
     return g;
   }
   createStereoPanner() {
     created.panner++;
-    return { pan: makeParam(0, false), connect() {}, disconnect() {} };
+    return node({ pan: makeParam(0, false) });
   }
   createBiquadFilter() {
-    return {
-      type: 'lowpass',
-      frequency: makeParam(350, true),
-      Q: makeParam(1, false),
-      gain: makeParam(0, false),
-      connect() {},
-      disconnect() {},
-    };
+    const f = node({ type: 'lowpass', frequency: makeParam(350, true), Q: makeParam(1, false), gain: makeParam(0, false) });
+    created.filters.push(f);
+    return f;
   }
   createOscillator() {
     created.osc++;
-    return {
-      type: 'sine',
-      frequency: makeParam(440, true),
-      setPeriodicWave() {},
-      connect() {},
-      disconnect() {},
-      start() {},
-      stop() {},
-    };
+    const o = node({ type: 'sine', frequency: makeParam(440, true), setPeriodicWave() {}, start() {}, stop() {} });
+    created.oscNodes.push(o);
+    return o;
   }
   createWaveShaper() {
     created.waveShaper++;
-    return { curve: null, oversample: 'none', connect() {}, disconnect() {} };
+    return node({ curve: null, oversample: 'none' });
   }
   createConvolver() {
     created.convolver++;
-    return { buffer: null, connect() {}, disconnect() {} };
+    const c = node({ buffer: null });
+    created.convolverNode = c;
+    return c;
   }
   createDynamicsCompressor() {
     created.compressor++;
-    return {
+    return node({
       threshold: makeParam(-24),
       knee: makeParam(30),
       ratio: makeParam(12),
       attack: makeParam(0.003),
       release: makeParam(0.25),
-      connect() {},
-      disconnect() {},
-    };
+    });
   }
   createBuffer(channels, length, sr) {
     const data = Array.from({ length: channels }, () => new Float32Array(length));
@@ -106,7 +127,7 @@ class MockAudioContext {
   }
   createBufferSource() {
     created.bufferSrc++;
-    const node = {
+    const src = node({
       buffer: null,
       loop: false,
       loopStart: 0,
@@ -114,19 +135,17 @@ class MockAudioContext {
       playbackRate: makeParam(1, true),
       _started: false,
       _stopped: false,
-      connect() {},
-      disconnect() {},
       start() {
-        node._started = true;
-        if (node.loop) activeSampleNodes++;
-        loopNodes.push(node);
+        src._started = true;
+        if (src.loop) activeSampleNodes++;
+        loopNodes.push(src);
       },
       stop() {
-        if (node._started && !node._stopped && node.loop) activeSampleNodes--;
-        node._stopped = true;
+        if (src._started && !src._stopped && src.loop) activeSampleNodes--;
+        src._stopped = true;
       },
-    };
-    return node;
+    });
+    return src;
   }
   async decodeAudioData(bytes) {
     assert.ok(bytes && bytes.byteLength > 0, 'decodeAudioData receives non-empty audio bytes');
@@ -153,9 +172,9 @@ const { createAudio } = await import('../audio.js');
 const audio = createAudio();
 await audio.resume();
 
-assert.equal(created.waveShaper, 1, 'creates asymmetric manifold waveshaper');
-assert.equal(created.convolver, 1, 'creates stereo early-reflections convolver');
-assert.equal(created.compressor, 1, 'creates master dynamics compressor');
+assert.equal(created.waveShaper, 2, 'creates asymmetric manifold waveshaper and output safety curve');
+assert.equal(created.convolver, 1, 'creates stereo environment convolver');
+assert.equal(created.compressor, 2, 'creates bus glue compressor and output limiter');
 
 const mockStage = { surface: 'Broken tarmac' };
 const mockRoute = {
@@ -324,4 +343,154 @@ await realAudio.dispose();
 assert.equal(activeSampleNodes, 0, 'real sample-bank dispose stops every looping source');
 delete globalThis.fetch;
 
-console.log('Rally audio DSP graph, real multi-RPM sample bank, transients, reverb, and lifecycle passed.');
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+// The first two gains a fresh graph creates are the game bus and the cue bus.
+function openedGraph(gainsBefore) {
+  const ctx = created.contexts.at(-1);
+  const [master, cues] = created.gains.slice(gainsBefore, gainsBefore + 2);
+  const convolver = created.convolverNode;
+  const reverbSend = created.gains.slice(gainsBefore).find((g) => g.dests.some((d) => d.dests?.includes(convolver)));
+  return { ctx, master, cues, convolver, reverbSend };
+}
+const drivingState = (carId) => ({
+  carId,
+  rpm: 6900,
+  speed: 30,
+  gear: 3,
+  engineLoad: 1,
+  boost: 0.9,
+  slip: 0.5,
+  wheelSlip: [0.2, 0.7, 0.3, 0.9],
+  wheelLoad: [0.2, 0.35, 0.18, 0.31],
+  turboBlowoff: 0,
+  impact: 0,
+  openness: 0.5,
+  distance: 400,
+  setup: { redline: 7200 },
+});
+
+// ui(): plays from the hub without ever opening the game bus, respects mute, hover never wakes a context
+{
+  const gainsBefore = created.gains.length;
+  const contextsBefore = created.contexts.length;
+  const hub = createAudio();
+  hub.ui('hover');
+  assert.equal(created.contexts.length, contextsBefore, 'hover does not create an AudioContext');
+  hub.ui('select');
+  const g = openedGraph(gainsBefore);
+  assert.equal(created.contexts.length, contextsBefore + 1, 'a click cue creates the AudioContext itself');
+  await tick();
+  assert.equal(g.ctx.state, 'running', 'a click cue resumes the context');
+  const uiVoices = created.oscNodes.filter((o) => reaches(o, g.cues));
+  assert.ok(uiVoices.length >= 2, 'select plays a voice on the cue bus');
+  assert.ok(uiVoices.every((o) => !reaches(o, g.convolver) && !reaches(o, g.master)), 'UI cues bypass reverb and the game bus');
+  assert.equal(g.master.gain.value, 0, 'engine bus stays silent after a hub click');
+
+  let osc = created.osc;
+  hub.ui('hover');
+  hub.ui('hover');
+  assert.equal(created.osc, osc + 2, 'hover plays once and is rate limited');
+  hub.ui('nonsense');
+  assert.equal(created.osc, osc + 2, 'unknown ui kinds are ignored');
+
+  hub.setMuted(true);
+  osc = created.osc;
+  for (const kind of ['hover', 'select', 'confirm', 'back']) hub.ui(kind);
+  await tick();
+  assert.equal(created.osc, osc, 'ui() is silent while muted');
+  hub.setMuted(false);
+
+  // A race, then the menu: suspend fades the game bus and later UI cues never lift it.
+  await hub.resume();
+  assert.ok(g.master.gain.value > 0, 'resume opens the game bus');
+  for (let i = 0; i < 5; i++) hub.update(drivingState('audi'), { throttle: 1 }, mockStage, mockRoute);
+  const suspended = hub.suspend();
+  const mark = g.master.gain.history.length;
+  for (const kind of ['select', 'confirm', 'back', 'hover']) hub.ui(kind);
+  await tick();
+  hub.update(drivingState('audi'), { throttle: 1 }, mockStage, mockRoute);
+  assert.ok(g.master.gain.history.slice(mark).every((v) => v === 0), 'ui() and update() never raise the engine bus after suspend');
+  assert.equal(g.master.gain.value, 0, 'engine bus remains at 0 in the menu');
+  await hub.dispose();
+  await suspended;
+  osc = created.osc;
+  hub.ui('confirm');
+  assert.equal(created.osc, osc, 'ui() is a no-op after dispose');
+}
+
+// prepare() keeps the engine silent even if a menu click already woke the context
+{
+  const gainsBefore = created.gains.length;
+  const loader = createAudio();
+  loader.ui('confirm');
+  await tick();
+  const g = openedGraph(gainsBefore);
+  await Promise.race([loader.prepare('subaru'), tick()]);
+  assert.equal(g.master.gain.value, 0, 'engine bus stays at 0 during loading after a UI click');
+  await loader.dispose();
+}
+
+// Reverb wet follows openness; nothing non-finite reaches an AudioParam for odd but plausible states
+{
+  const gainsBefore = created.gains.length;
+  const env = createAudio();
+  await env.resume();
+  const g = openedGraph(gainsBefore);
+  assert.ok(g.reverbSend, 'finds the reverb send feeding the convolver');
+  const meadowRoute = { sectors: [{ name: 'Meadow', end: 1e6 }] };
+  const wetAt = (openness) => {
+    env.update({ ...drivingState('subaru'), openness }, { throttle: 0.6 }, mockStage, meadowRoute);
+    return g.reverbSend.gain.value;
+  };
+  const enclosedWet = wetAt(0),
+    midWet = wetAt(0.5),
+    openWet = wetAt(1);
+  assert.ok(enclosedWet > midWet && midWet > openWet, `reverb wet falls as openness rises (${enclosedWet}, ${midWet}, ${openWet})`);
+  assert.ok(Number.isFinite(wetAt(undefined)), 'undefined openness still gives a finite wet level');
+
+  let seed = 12345;
+  const rand = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+  const odd = [undefined, NaN, Infinity, -Infinity, null];
+  const pick = (v) => (rand() < 0.08 ? odd[Math.floor(rand() * odd.length)] : v);
+  for (let i = 0; i < 1500; i++) {
+    const redline = 6600 + rand() * 1200;
+    const state = {
+      carId: ['subaru', 'lancia', 'audi', 'unknown'][i % 4],
+      rpm: pick(800 + rand() * (redline + 400)),
+      speed: pick((rand() - 0.1) * 60),
+      gear: pick([-1, 1, 2, 3, 4, 5][Math.floor(rand() * 6)]),
+      engineLoad: pick(rand()),
+      boost: pick(rand()),
+      slip: pick(rand()),
+      wheelSlip: rand() < 0.1 ? undefined : [0, 1, 2, 3].map(() => pick(rand())),
+      wheelLoad: rand() < 0.1 ? undefined : [0, 1, 2, 3].map(() => pick(rand() * 0.8)),
+      wheelOff: rand() < 0.1 ? undefined : [0, 1, 2, 3].map(() => pick(rand())),
+      offRoad: pick(rand()),
+      wetness: pick(rand()),
+      surface: ['asphalt', 'gravel', 'broken tarmac', undefined][Math.floor(rand() * 4)],
+      bumpIntensity: pick(rand()),
+      landingImpact: pick(rand()),
+      impact: pick(rand() < 0.1 ? rand() : 0),
+      backfire: pick(rand()),
+      turboBlowoff: pick(rand()),
+      braking: pick(rand()),
+      brakeHeat: pick(rand()),
+      shiftTimer: pick(rand() * 0.1),
+      openness: rand() < 0.3 ? undefined : pick(rand()),
+      distance: pick(rand() * 4000),
+      wheelSpin: pick(rand() * 500),
+      setup: rand() < 0.1 ? undefined : { redline: pick(redline) },
+    };
+    env.update(state, rand() < 0.1 ? undefined : { throttle: pick(rand()) }, rand() < 0.5 ? mockStage : undefined, rand() < 0.5 ? mockRoute : undefined);
+  }
+  env.countdownBeep(true);
+  env.splitChime(true);
+  env.paceNoteCue('Hairpin');
+  env.setMuted(true);
+  env.setMuted(false);
+  await env.suspend();
+  await env.dispose();
+}
+
+console.log('Rally audio DSP graph, real multi-RPM sample bank, transients, reverb, UI cues, and lifecycle passed.');

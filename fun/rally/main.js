@@ -86,7 +86,9 @@ const km = (m) => (m / 1000).toFixed(2) + ' km';
 const pad = (x) => String(x).padStart(2, '0');
 const directionName = () => (reverse ? 'Reverse' : 'Forward');
 const keyFor = (dir) => stage.id + '.' + (dir ? 'reverse' : 'forward');
-const stageRender = name => './art/' + name + (reverse ? '-reverse' : '') + '.webp';
+const canonicalSector = (i) => (reverse ? route.sectors.length - 1 - i : i);
+// Where a sector sits along the stage, as 0-1 fractions for the card's span bar.
+const spanStyle = (s) => `--from:${s.start / route.length};--to:${s.end / route.length}`;
 
 function panel(name) {
   for (const id of ['stages', 'garage', 'records']) $(id + '-panel').hidden = id !== name;
@@ -104,10 +106,6 @@ document
 function renderStage() {
   route = driveRoute(base, reverse);
   $('direction').value = reverse ? 'reverse' : 'forward';
-  $('hero-img').src = stageRender('bohemia');
-  $('hero-img').classList.toggle('reverse-view', reverse);
-  $('hero-img').alt = reverse ? 'The Lancia approaching Hrubá Skála château on the return stage' :
-    'The Lancia rounding the bend below the Janova sandstone towers';
   $('hero-location').textContent = stage.region + ', ' + stage.country;
   $('stage-length').textContent = km(route.length);
   $('stage-surface').textContent = stage.surface;
@@ -115,11 +113,12 @@ function renderStage() {
   $('stage-ascent').textContent = Math.round(ascent) + ' m';
   $('stage-cards').innerHTML = route.sectors
     .map((s, i) => {
-      const canonical = reverse ? route.sectors.length - 1 - i : i;
       return `<button class="stage-card" data-sector="${i}" aria-label="Briefing for ${s.name}">
-        <img alt="" src="${stageRender('sector-' + (canonical + 1))}">
-        <span class="card-tag">Sector ${pad(i + 1)}</span>
-        <span><strong>${s.name}</strong><span class="card-range">${sectorInfo[canonical].type}</span></span>
+        <span class="card-num">${pad(i + 1)}</span>
+        <strong>${s.name}</strong>
+        <span class="card-type">${sectorInfo[canonicalSector(i)].type}</span>
+        <i class="card-span" style="${spanStyle(s)}"></i>
+        <span class="card-range">${km(s.start)} – ${km(s.end)}</span>
       </button>`;
     })
     .join('');
@@ -136,11 +135,11 @@ $('direction').addEventListener('change', (e) => {
 function showSector(i) {
   sectorIndex = i;
   const s = route.sectors[i],
-    canonical = reverse ? route.sectors.length - 1 - i : i;
-  $('sector-image').src = stageRender('sector-' + (canonical + 1));
-  $('sector-image').alt = s.name + ' on the ' + directionName().toLowerCase() + ' stage';
-  $('sector-tag').textContent = 'Sector ' + pad(i + 1) + '  /  ' + km(s.start) + ' – ' + km(s.end);
+    canonical = canonicalSector(i);
+  $('sector-tag').textContent = 'Sector ' + pad(i + 1) + ' / ' + pad(route.sectors.length);
   $('sector-name').textContent = s.name;
+  $('sector-meta').textContent = sectorInfo[canonical].type + ' · ' + km(s.start) + ' – ' + km(s.end);
+  $('sector-span').style.cssText = spanStyle(s);
   $('sector-brief').textContent = reverse ? sectorInfo[canonical].returnBrief : sectorInfo[canonical].brief;
   if (!$('sector-dialog').open) $('sector-dialog').showModal();
 }
@@ -158,21 +157,19 @@ function renderGarage() {
   $('car-meta').textContent = `#${car.number} · ${car.powerKW} kW · ${car.mass} kg`;
   $('garage-cards').innerHTML = CARS.map(
     (v) => {
-      const powerPct = Math.round((v.powerKW / 235) * 100);
-      const agilityPct = Math.round(((2.75 - v.wheelbase) / 0.75) * 100);
-      const ratioPct = Math.round(((v.powerKW / v.mass) / 0.19) * 100);
+      const bar = (label, fraction) =>
+        `<div><span>${label}</span><i><b style="--v:${Math.min(1, fraction).toFixed(2)}"></b></i></div>`;
       return `
     <button class="garage-card" data-car="${v.id}" aria-pressed="${v === car}">
       <div class="garage-top"><span class="car-year">${v.make} / ${v.year}</span><span class="car-number">#${v.number}</span></div>
       <img src="./cars/${v.id}.webp" alt="${v.name} front three-quarter view">
       <strong>${v.name.slice(v.make.length + 1)}</strong>
-      <span class="car-spec">${v.engine} · ${v.powerKW} kW · ${v.mass} kg</span>
+      <span class="car-spec">${v.engine}</span>
+      <span class="car-spec">${v.powerKW} kW · ${v.mass} kg</span>
       <div class="car-stats" aria-hidden="true">
-        <div><span>Power</span><i><b style="width:${Math.min(100, powerPct)}%"></b></i></div>
-        <div><span>Agility</span><i><b style="width:${Math.min(100, agilityPct)}%"></b></i></div>
-        <div><span>Punch</span><i><b style="width:${Math.min(100, ratioPct)}%"></b></i></div>
+        ${bar('Power', v.powerKW / 235)}${bar('Agility', (2.75 - v.wheelbase) / 0.75)}${bar('Punch', v.powerKW / v.mass / 0.19)}
       </div>
-      <span class="car-select">${v === car ? '✓ Selected' : 'Select car'}</span>
+      <span class="car-select">${v === car ? icon('check') + 'Selected' : 'Select car'}</span>
     </button>`;
     },
   ).join('');
@@ -410,3 +407,24 @@ renderStage();
 renderGarage();
 setSound();
 measureDisplayCadence();
+
+// UI sounds: one delegated listener block rather than per-button handlers.
+// The first matching rule wins, so Back buttons that are also data-panel links stay 'back'.
+const uiSounds = [
+  ['confirm', '#start, #load-retry'],
+  ['back', '.back-hub, #load-exit, #map-close, #sector-close, #controls-close'],
+  ['select', '[data-panel], [data-car], [data-sector], #route-briefing, .controls-open, #sector-prev, #sector-next'],
+];
+document.addEventListener('click', (e) => {
+  const kind = uiSounds.find(([, selector]) => e.target.closest(selector))?.[0];
+  if (kind) sound.ui(kind);
+});
+$('direction').addEventListener('change', () => sound.ui('select'));
+let hovered;
+document.addEventListener('pointerover', (e) => {
+  if (e.pointerType !== 'mouse') return;
+  const target = e.target.closest('#hub :is(button, select), #loading button, dialog button');
+  if (target === hovered) return;
+  hovered = target;
+  if (target && !target.disabled) sound.ui('hover');
+});

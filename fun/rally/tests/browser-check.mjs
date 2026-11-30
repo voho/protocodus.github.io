@@ -99,7 +99,7 @@ async function checkHub(page) {
   assert.match(await page.locator('#sector-name').textContent(), /Valdštejn/i);
   await page.locator('#sector-next').click();
   assert.match(await page.locator('#sector-name').textContent(), /Janova/i);
-  assert.equal(await page.locator('#sector-image').getAttribute('src'), './art/sector-2.webp');
+  assert.match(await page.locator('#sector-meta').textContent(), /Sandstone corridor/);
   await page.locator('#sector-close').click();
   await page.locator('.tabs [data-panel="records"]').click();
   assert.deepEqual(await page.locator('#records time').allTextContents(), ['—', '—']);
@@ -111,10 +111,8 @@ async function checkHub(page) {
   assert.match(await page.locator('#car-name').textContent(), /Subaru/i);
   await page.locator('#direction').selectOption('reverse');
   assert.match(await page.locator('.stage-card').first().getAttribute('aria-label'), /Hrubá Skála/i);
-  assert.equal(await page.locator('#hero-img').getAttribute('src'), './art/bohemia-reverse.webp');
   await page.locator('.stage-card').first().click();
-  assert.equal(await page.locator('#sector-image').getAttribute('src'), './art/sector-4-reverse.webp');
-  assert.equal(await page.locator('.stage-card img').first().getAttribute('src'), './art/sector-4-reverse.webp');
+  assert.match(await page.locator('#sector-meta').textContent(), /Château approach/);
   await page.locator('#sector-close').click();
   await page.locator('#sound').click();
   await page.reload();

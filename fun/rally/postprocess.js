@@ -43,10 +43,70 @@ void main() {
   gl_FragColor = vec4(sum, 1.0);
 }`;
 
+// Ambient obscurance estimated from the depth buffer alone (after McGuire's
+// scalable ambient obscurance). It darkens creases and contact areas that the
+// sun shadow maps and the sky light cannot resolve: under the car, at the foot
+// of walls, fences and trunks, and between grass tufts.
+const obscuranceFragment = `
+uniform sampler2D tDepth;
+uniform mat4 uProjection;
+uniform mat4 uProjectionInverse;
+varying vec2 vUv;
+
+vec3 viewPosition(vec2 uv) {
+  vec4 p = uProjectionInverse * vec4(vec3(uv, texture2D(tDepth, uv).x) * 2.0 - 1.0, 1.0);
+  return p.xyz / p.w;
+}
+
+void main() {
+  vec3 p = viewPosition(vUv);
+  float distance = -p.z;
+  // Beyond this range the haze hides contact shading, and the sky has none.
+  if (distance > 150.0) {
+    gl_FragColor = vec4(1.0, 1.0, 0.0, 1.0);
+    return;
+  }
+  vec3 n = normalize(cross(dFdx(p), dFdy(p)));
+  float turn = 6.2832 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  vec2 reach = 0.5 * 0.85 * vec2(uProjection[0][0], uProjection[1][1]) / distance;
+  float sum = 0.0;
+  for (int i = 0; i < 10; i++) {
+    float t = (float(i) + 0.5) / 10.0;
+    float angle = turn + float(i) * 2.399963;
+    vec3 v = viewPosition(vUv + vec2(cos(angle), sin(angle)) * reach * sqrt(t)) - p;
+    sum += max(0.0, dot(v, n) - 0.012 * distance) / (dot(v, v) + 0.02) * step(dot(v, v), 2.2);
+  }
+  float open = clamp(1.0 - 0.27 * sum, 0.0, 1.0);
+  gl_FragColor = vec4(mix(open, 1.0, smoothstep(90.0, 150.0, distance)), distance / 150.0, 0.0, 1.0);
+}`;
+
+// The rotated sample pattern leaves grain. Average neighbours at a similar
+// depth, so the shade does not bleed across the outline of the car.
+const obscuranceBlurFragment = `
+uniform sampler2D tInput;
+uniform vec2 uTexel;
+varying vec2 vUv;
+void main() {
+  vec2 centre = texture2D(tInput, vUv).rg;
+  float sum = 0.0, weight = 0.0;
+  for (int x = -2; x <= 1; x++) {
+    for (int y = -2; y <= 1; y++) {
+      vec2 tap = texture2D(tInput, vUv + (vec2(float(x), float(y)) + 0.5) * uTexel).rg;
+      float w = max(0.0, 1.0 - abs(tap.g - centre.g) * 600.0 / (1.0 + centre.g * 150.0));
+      sum += tap.r * w;
+      weight += w;
+    }
+  }
+  gl_FragColor = vec4(weight > 0.0 ? sum / weight : centre.r, centre.g, 0.0, 1.0);
+}`;
+
 const compositeFragment = `
 uniform sampler2D tScene;
 uniform sampler2D tBloomTight;
 uniform sampler2D tBloomWide;
+uniform sampler2D tObscurance;
+uniform float uObscurance;
+uniform float uTime;
 uniform vec2 uInvRes;
 uniform float uExposure;
 uniform vec3 uSunScreen;
@@ -104,6 +164,8 @@ void main() {
     sceneCol = max((cE + (cN + cS + cW + cO) * w) / max(1.0 + 4.0 * w, 0.25), vec3(0.0));
   }
 
+  if (uObscurance > 0.0) sceneCol *= mix(1.0, texture2D(tObscurance, vUv).r, uObscurance);
+
   vec3 bloomTight = texture2D(tBloomTight, vUv).rgb;
   vec3 bloomWide = texture2D(tBloomWide, vUv).rgb;
   vec3 hdr = sceneCol + (bloomTight * 0.45 + bloomWide * 0.75) * uBloomStrength;
@@ -131,14 +193,20 @@ void main() {
   vec3 mapped = acesFilmic(hdr * uExposure);
 
   // Gentle micro-contrast S-curve and subtle warm-highlight / cool-shadow split tone
-  mapped = mix(mapped, mapped * mapped * (3.0 - 2.0 * mapped), 0.12);
+  mapped = mix(mapped, mapped * mapped * (3.0 - 2.0 * mapped), 0.22);
   float luma = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
+  mapped = mix(vec3(luma), mapped, 1.12);
   vec3 splitTint = mix(vec3(0.985, 0.996, 1.018), vec3(1.018, 1.000, 0.972), smoothstep(0.18, 0.82, luma));
   mapped = clamp(mapped * splitTint, 0.0, 1.0);
 
   // Subtle optical lens vignette
   float vig = 1.0 - uVignette * dot(fromCenter * vec2(uAspect * 0.62, 1.0), fromCenter * vec2(uAspect * 0.62, 1.0));
-  gl_FragColor = vec4(mapped * max(vig, 0.62), 1.0);
+  mapped *= max(vig, 0.62);
+  // Fine film grain, strongest in the midtones. It also dithers the sky and
+  // haze gradients, which otherwise band in an 8-bit frame.
+  float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 71.0 * fract(uTime), vec2(0.06711056, 0.00583715)))) - 0.5;
+  mapped += grain * (0.006 + 0.022 * luma * (1.0 - luma));
+  gl_FragColor = vec4(mapped, 1.0);
   #include <colorspace_fragment>
 }`;
 
@@ -176,11 +244,37 @@ export function createPostProcess(renderer) {
     depthWrite: false,
   });
 
+  const obscuranceMat = new THREE.ShaderMaterial({
+    uniforms: {
+      tDepth: { value: null },
+      uProjection: { value: new THREE.Matrix4() },
+      uProjectionInverse: { value: new THREE.Matrix4() },
+    },
+    vertexShader: fullscreenVertex,
+    fragmentShader: obscuranceFragment,
+    depthTest: false,
+    depthWrite: false,
+  });
+
+  const obscuranceBlurMat = new THREE.ShaderMaterial({
+    uniforms: {
+      tInput: { value: null },
+      uTexel: { value: new THREE.Vector2() },
+    },
+    vertexShader: fullscreenVertex,
+    fragmentShader: obscuranceBlurFragment,
+    depthTest: false,
+    depthWrite: false,
+  });
+
   const compositeMat = new THREE.ShaderMaterial({
     uniforms: {
       tScene: { value: null },
       tBloomTight: { value: null },
       tBloomWide: { value: null },
+      tObscurance: { value: null },
+      uObscurance: { value: 0 },
+      uTime: { value: 0 },
       uInvRes: { value: new THREE.Vector2(1 / 1280, 1 / 720) },
       uExposure: { value: 1.04 },
       uSunScreen: { value: new THREE.Vector3(0.5, 0.5, 0) },
@@ -207,12 +301,14 @@ export function createPostProcess(renderer) {
   let brightTarget = null;
   let blurTargetA = null;
   let blurTargetB = null;
+  let obscuranceTarget = null;
+  let obscuranceBlurTarget = null;
   let curW = 0,
     curH = 0;
 
-  function makeTarget(w, h, samples = 0, depthBuffer = false) {
+  function makeTarget(w, h, samples = 0, depthBuffer = false, type = THREE.HalfFloatType) {
     return new THREE.WebGLRenderTarget(w, h, {
-      type: THREE.HalfFloatType,
+      type,
       format: THREE.RGBAFormat,
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
@@ -227,7 +323,9 @@ export function createPostProcess(renderer) {
     brightTarget?.dispose();
     blurTargetA?.dispose();
     blurTargetB?.dispose();
-    sceneTarget = brightTarget = blurTargetA = blurTargetB = null;
+    obscuranceTarget?.dispose();
+    obscuranceBlurTarget?.dispose();
+    sceneTarget = brightTarget = blurTargetA = blurTargetB = obscuranceTarget = obscuranceBlurTarget = null;
     curW = curH = 0;
   }
 
@@ -241,6 +339,11 @@ export function createPostProcess(renderer) {
     const qw = Math.max(2, Math.floor(w / 4));
     const qh = Math.max(2, Math.floor(h / 4));
     sceneTarget = makeTarget(w, h, maxSamples, true);
+    sceneTarget.depthTexture = new THREE.DepthTexture(w, h);
+    const hw = Math.max(2, Math.floor(w / 2));
+    const hh = Math.max(2, Math.floor(h / 2));
+    obscuranceTarget = makeTarget(hw, hh, 0, false, THREE.UnsignedByteType);
+    obscuranceBlurTarget = makeTarget(hw, hh, 0, false, THREE.UnsignedByteType);
     brightTarget = makeTarget(qw, qh, 0, false);
     blurTargetA = makeTarget(qw, qh, 0, false);
     blurTargetB = makeTarget(qw, qh, 0, false);
@@ -257,6 +360,9 @@ export function createPostProcess(renderer) {
     speedNorm,
     impact,
     aspect,
+    camera,
+    obscurance,
+    time,
   }) {
     renderer.getViewport(savedViewport);
     renderer.getScissor(savedScissor);
@@ -285,6 +391,21 @@ export function createPostProcess(renderer) {
     renderer.setRenderTarget(blurTargetB);
     renderer.render(postScene, postCamera);
 
+    if (obscurance) {
+      quad.material = obscuranceMat;
+      obscuranceMat.uniforms.tDepth.value = sceneTarget.depthTexture;
+      obscuranceMat.uniforms.uProjection.value.copy(camera.projectionMatrix);
+      obscuranceMat.uniforms.uProjectionInverse.value.copy(camera.projectionMatrixInverse);
+      renderer.setRenderTarget(obscuranceTarget);
+      renderer.render(postScene, postCamera);
+
+      quad.material = obscuranceBlurMat;
+      obscuranceBlurMat.uniforms.tInput.value = obscuranceTarget.texture;
+      obscuranceBlurMat.uniforms.uTexel.value.set(1 / obscuranceTarget.width, 1 / obscuranceTarget.height);
+      renderer.setRenderTarget(obscuranceBlurTarget);
+      renderer.render(postScene, postCamera);
+    }
+
     // Pass 3: Final composite to default backbuffer with exact viewport/scissor
     quad.material = compositeMat;
     const cu = compositeMat.uniforms;
@@ -298,6 +419,9 @@ export function createPostProcess(renderer) {
     cu.uSpeedNorm.value = speedNorm;
     cu.uImpact.value = impact;
     cu.uAspect.value = aspect;
+    cu.tObscurance.value = obscuranceBlurTarget.texture;
+    cu.uObscurance.value = obscurance ? 0.85 : 0;
+    cu.uTime.value = time;
 
     renderer.setRenderTarget(null);
     renderer.setViewport(savedViewport);
@@ -315,6 +439,8 @@ export function createPostProcess(renderer) {
       quadGeo.dispose();
       brightMat.dispose();
       blurMat.dispose();
+      obscuranceMat.dispose();
+      obscuranceBlurMat.dispose();
       compositeMat.dispose();
     },
   };

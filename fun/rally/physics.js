@@ -703,6 +703,21 @@ function integrate(state, input, dt, car, route) {
   }
 }
 
+// The display rarely refreshes exactly on a physics step. Drawing the latest
+// step as is makes the car judder against the smoothly moving camera, so the
+// view draws a blend of the last two steps. Text fields come from `to`.
+export function blendVehicle(out, from, to, t) {
+  for (const key in to) {
+    const b = to[key];
+    if (typeof b === 'number') out[key] = from[key] + (b - from[key]) * t;
+    else if (Array.isArray(b)) {
+      const a = from[key], mixed = (out[key] ??= []);
+      for (let i = 0; i < b.length; i++) mixed[i] = a[i] + (b[i] - a[i]) * t;
+    } else out[key] = b;
+  }
+  return out;
+}
+
 // Substeps keep tyre slip stable across the common 60/90/120 Hz game clocks.
 export function stepVehicle(state, input, dt, car, stage, route) {
   if (!(dt > 0) || !Number.isFinite(dt)) return state;

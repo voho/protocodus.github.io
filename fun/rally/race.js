@@ -1,5 +1,5 @@
 import { makeRouteMap } from './map.js';
-import { createVehicle, stepVehicle, resetVehicle } from './physics.js';
+import { blendVehicle, createVehicle, stepVehicle, resetVehicle } from './physics.js';
 import { createTiming, makePaceNotes, stageTime } from './run.js';
 import { activeFrameSeconds, measureDisplayCadence } from './loading.js';
 
@@ -42,6 +42,9 @@ export async function startRace({
 }) {
   const canvas = $('road-view');
   const state = createVehicle(car, stage, route);
+  // The view draws `shown`, a blend of the last two physics steps.
+  const previous = {}, shown = {};
+  const settle = () => blendVehicle(previous, state, state, 1);
   await view.startingGrid(state, { signal, onProgress });
   signal.throwIfAborted();
   const events = new AbortController();
@@ -98,6 +101,7 @@ export async function startRace({
     splitDisplayUntil = 0;
     resetVehicle(state, route, 0);
     state.recoveries = 0;
+    settle();
     elapsed = 0;
     countdown = 3;
     clear();
@@ -179,6 +183,7 @@ export async function startRace({
     elapsed += 3;
     penaltyMessage = 1.8;
     resetVehicle(state, route, timing.recoverDistance());
+    settle();
     view.snap();
     renderHud();
   }
@@ -300,6 +305,7 @@ export async function startRace({
       accumulated += activeDelta;
       while (accumulated >= fixed) {
         const before = state.recoveries;
+        settle();
         stepVehicle(state, input, fixed, car, stage, route);
         if (state.recoveries !== before) recover();
         timing.advance(state);
@@ -329,7 +335,9 @@ export async function startRace({
       view.drawGrid(state);
       return;
     }
-    view.draw(state, Math.min(delta, 0.15));
+    view.draw(blendVehicle(shown, previous, state, accumulated / fixed), Math.min(delta, 0.15));
+    // The view measures how enclosed the road is. The reverb follows it.
+    state.openness = shown.openness;
     hudTimer -= delta;
     if (hudTimer <= 0) {
       renderHud();
