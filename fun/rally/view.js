@@ -132,6 +132,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     sunWorld = new THREE.Vector3(),
     sunNDC = new THREE.Vector3(),
     camFwd = new THREE.Vector3(),
+    roadAhead = {},
     sunScreen = new THREE.Vector3();
   const fullScale = Math.min(devicePixelRatio, 1.5);
   const bufferScale = software ? Math.min(fullScale, 0.58) : fullScale;
@@ -143,11 +144,19 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     scale = bufferScale,
     renderedHeight = 0,
     renderedPixels = 0;
-  let detail = software ? 2 : 0,
-    renderedDetail = -1;
-  let slowFrames = 0,
-    stalledFrames = 0,
-    fastFrames = 0;
+  // Each step down gives up the least visible quality first: resolution on
+  // dense displays, then vegetation and shadow detail, then post-processing.
+  const ladder = [[0, 1.5], [0, 1.25], [0, 1], [1, 1], [1, 0.8], [2, 0.58]]
+    .map(([detail, size]) => ({ detail, scale: Math.min(fullScale, size) }))
+    .filter((step, i, steps) => !i || step.detail !== steps[i - 1].detail || step.scale !== steps[i - 1].scale);
+  let level = software ? ladder.length - 1 : 0,
+    detail = ladder[level].detail,
+    renderedLevel = -1;
+  let frameTime = 1 / 60,
+    overBudget = 0,
+    steady = 0,
+    sinceRaise = Infinity,
+    patience = 8;
   let exposure = 1.04,
     visualBrakeHeat = 0,
     visualDirt = 0,
@@ -201,7 +210,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       worldWarm = true;
     }
     if (!preserveCamera) mode = 0;
-    renderedDetail = -1;
+    renderedLevel = -1;
     snapped = true;
   }
 
@@ -284,32 +293,43 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
   }
 
   function sampleFrame(dt) {
-    // Keep the detail budget relative to the display cadence measured before
-    // drawing. A steady 30 Hz browser can still have ample GPU headroom.
+    // Hold 60 fps, or the display's own rate when the browser paces it lower.
+    // An averaged frame time notices a steady 45 fps; a brief hitch decays
+    // before the half second is up.
     const target = displayFrameSeconds();
-    slowFrames = dt > Math.max(0.029, target * 1.42) ? slowFrames + 1 : Math.max(0, slowFrames - 2);
-    stalledFrames = dt > Math.max(0.05, target * 1.96) ? stalledFrames + 1 : Math.max(0, stalledFrames - 2);
-    fastFrames = dt < target * 1.15 ? fastFrames + 1 : 0;
-    let next = detail;
-    if (stalledFrames >= 3) next = 2;
-    else if (detail === 0 && slowFrames >= 8) next = 1;
-    else if (detail > 0 && fastFrames * target >= 8) next = detail - 1;
-    if (next !== detail) {
-      detail = next;
-      fastFrames = slowFrames = stalledFrames = 0;
+    frameTime += (Math.min(dt, 0.1) - frameTime) * 0.08;
+    // A CPU rasterizer stays on the last step: nothing above it can reach the target.
+    if (software) return;
+    overBudget = frameTime > target * 1.15 ? overBudget + dt : 0;
+    steady += dt;
+    sinceRaise += dt;
+    let next = level;
+    if (overBudget > 0.5 && level < ladder.length - 1) {
+      next = level + 1;
+      // The display hides spare capacity, so raising is a trial. Wait longer
+      // after each trial that fails.
+      if (sinceRaise < 5) patience = Math.min(120, patience * 2);
+    } else if (frameTime < target * 1.06 && steady > patience && level > 0) {
+      next = level - 1;
+      sinceRaise = 0;
+    }
+    if (next !== level) {
+      level = next;
+      detail = ladder[level].detail;
+      frameTime = target;
+      overBudget = steady = 0;
     }
   }
 
-  function draw(s, dt, measure = true, startupDetail) {
+  function draw(s, dt, measure = true) {
     const width = canvas.clientWidth,
       height = canvas.clientHeight;
-    if (measure && dt > 0 && !software) sampleFrame(dt);
-    const activeDetail = startupDetail ?? (measure ? detail : 0);
-    const qualityChanged = activeDetail !== renderedDetail;
+    if (measure && dt > 0) sampleFrame(dt);
+    const activeDetail = detail;
+    const qualityChanged = level !== renderedLevel;
     if (qualityChanged) {
-      renderedDetail = activeDetail;
-      const nextScale = activeDetail === 0 ? fullScale : Math.min(fullScale, activeDetail === 1 ? 1 : 0.58);
-      scale = Math.min(bufferScale, nextScale);
+      renderedLevel = level;
+      scale = Math.min(bufferScale, ladder[level].scale);
       // At reduced detail the shadow atlas contains the static stage. The
       // car's own moving contact shadow remains directly beneath its wheels.
       for (const mesh of carCasters) mesh.castShadow = activeDetail === 0;
@@ -389,9 +409,9 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     });
     model.group.updateMatrixWorld();
     const driftBias = mode === 0 ? THREE.MathUtils.clamp(s.driftAngle || 0, -0.45, 0.45) * 0.4 : 0;
-    const aheadRoad = route.sample(Math.min(route.length, (s.distance || 0) + 18));
+    const aheadHeading = route.sampleInto(Math.min(route.length, (s.distance || 0) + 18), roadAhead).heading;
     const roadAheadBias = mode === 0
-      ? Math.atan2(Math.sin((aheadRoad?.heading ?? s.heading) - s.heading), Math.cos((aheadRoad?.heading ?? s.heading) - s.heading)) * 0.25
+      ? Math.atan2(Math.sin(aheadHeading - s.heading), Math.cos(aheadHeading - s.heading)) * 0.25
       : 0;
     const targetYaw = s.heading + driftBias + roadAheadBias;
     const gap = Math.atan2(Math.sin(targetYaw - yaw), Math.cos(targetYaw - yaw));
@@ -405,8 +425,8 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       const longG = THREE.MathUtils.clamp(s.longitudinalG || 0, -0.8, 0.8);
       const trail = 5.85 + speed * 0.022 + longG * 0.30;
       const driftSwing = THREE.MathUtils.clamp(s.driftAngle || 0, -0.42, 0.42) * 0.85;
-      const aheadPitchSample = route.sample(Math.min(route.length, (s.distance || 0) + 12));
-      const lookPitch = (s.pitch ?? s.groundPitch ?? 0) * 0.72 + Math.atan(aheadPitchSample?.grade || 0) * 0.28;
+      const aheadGrade = route.sampleInto(Math.min(route.length, (s.distance || 0) + 12), roadAhead).grade;
+      const lookPitch = (s.pitch ?? s.groundPitch ?? 0) * 0.72 + Math.atan(aheadGrade || 0) * 0.28;
       eye.set(
         s.x - fx * trail + cs * driftSwing,
         bodyY + 2.38 + speed * 0.010 - Math.sin(s.pitch ?? s.groundPitch ?? 0) * trail,
@@ -564,7 +584,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     if (!sectorsWarm && !software) await prepareSectorViews(signal, onProgress);
     onProgress?.(0.97, 'Rendering the starting grid');
     await nextPaint(signal);
-    draw(state, 0, false, detail);
+    draw(state, 0, false);
     // Wait for the actual first frame (including shadow pipelines and mesh
     // uploads) to reach the GPU before starting the countdown.
     const gl = renderer.getContext();
@@ -597,7 +617,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     drawGrid(state) {
       // The car sits still during the countdown. Keep the prepared frame
       // until the camera or canvas changes, leaving these refreshes idle.
-      if (snapped || w !== canvas.clientWidth || h !== canvas.clientHeight) draw(state, 0, false, detail);
+      if (snapped || w !== canvas.clientWidth || h !== canvas.clientHeight) draw(state, 0, false);
     },
     startingGrid,
     configure,
@@ -605,7 +625,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     invalidate() {
       worldWarm = false;
       sectorsWarm = false;
-      renderedDetail = -1;
+      renderedLevel = -1;
       snapped = true;
     },
     reset() {
@@ -629,6 +649,9 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     },
     getStats() {
       return {
+        fps: Math.round(1 / frameTime),
+        detail,
+        scale,
         calls: lastSceneStats.calls,
         triangles: lastSceneStats.triangles,
         programs: renderer.info.programs.length,
