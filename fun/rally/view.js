@@ -7,7 +7,7 @@ import { uploadStageTexture } from './world/stage-textures.js';
 import { tyreMarks } from './tyre-marks.js';
 import { makeTyreSpray } from './tyre-spray.js';
 import { createStageEffects } from './effects.js';
-import { applyStageLighting, distantShadow, positionShadow, sunDirection } from './world/daylight.js';
+import { applyStageLighting, carShadow, distantShadow, positionShadow, sunDirection } from './world/daylight.js';
 import { createPostProcess } from './postprocess.js';
 import { detectShaderCaps } from './world/shader-caps.js';
 
@@ -32,7 +32,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
   const post = caps.hdrPost ? createPostProcess(renderer) : null;
   const scene = new THREE.Scene(),
     camera = new THREE.PerspectiveCamera(58, 1, 0.12, 5500);
-  let world, model, marks, spray, effects, sun, broadSun;
+  let world, model, marks, spray, effects, sun, broadSun, carSun;
   const shadowCenter = new THREE.Vector3();
   const carCasters = [];
   const fullShadowSize = matchMedia('(pointer: coarse)').matches ? 1024 : 1536;
@@ -69,6 +69,12 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     for (const texture of textures) texture.dispose();
   }
   canvas.addEventListener('webglcontextlost', discardContextAllocations);
+  function hideFromStageShadows(_renderer, _mesh, _camera, shadowCamera, geometry) {
+    if (shadowCamera !== carSun.shadow.camera) geometry.setDrawRange(0, 0);
+  }
+  function restoreAfterShadow(_renderer, _mesh, _camera, _shadowCamera, geometry) {
+    geometry.setDrawRange(0, Infinity);
+  }
   function releaseCar() {
     effects?.dispose();
     spray?.dispose();
@@ -90,6 +96,9 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     broadSun?.shadow.dispose();
     broadSun?.target.removeFromParent();
     broadSun?.removeFromParent();
+    carSun?.shadow.dispose();
+    carSun?.target.removeFromParent();
+    carSun?.removeFromParent();
     renderer.dispose();
     canvas.style.transform = '';
     const gl = renderer.getContext();
@@ -115,7 +124,11 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       sun.shadow.radius = 1.45;
       sun.shadow.intensity = 0.96;
       scene.add(sun.target);
-      if (!software) broadSun = distantShadow(scene, fullShadowSize);
+      if (!software) {
+        sun.shadow.autoUpdate = false;
+        broadSun = distantShadow(scene, fullShadowSize);
+        carSun = carShadow(scene, scene.children[0]);
+      }
     }
     applyStageLighting(scene, caps);
     // Terrain and roadside props have their final world transforms. The car
@@ -159,9 +172,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     patience = 8;
   let exposure = 1.04,
     visualBrakeHeat = 0,
-    visualDirt = 0,
-    lastShX = Infinity,
-    lastShZ = Infinity;
+    visualDirt = 0;
   const lastSceneStats = { calls: 0, triangles: 0 };
 
   let worldWarm = false, sectorsWarm = false;
@@ -225,7 +236,13 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     model.group.traverse((m) => {
       if (m.isMesh) {
         m.castShadow = !m.material.transparent;
-        if (m.castShadow) carCasters.push(m);
+        if (m.castShadow) {
+          carCasters.push(m);
+          // The stage shadow maps are kept while the car moves on, so the
+          // car is drawn only into its own map.
+          m.onBeforeShadow = hideFromStageShadows;
+          m.onAfterShadow = restoreAfterShadow;
+        }
         m.receiveShadow = true;
       }
     });
@@ -334,7 +351,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       // car's own moving contact shadow remains directly beneath its wheels.
       for (const mesh of carCasters) mesh.castShadow = activeDetail === 0;
       renderer.shadowMap.autoUpdate = false;
-      renderer.shadowMap.needsUpdate = true;
+      if (carSun) carSun.shadow.intensity = activeDetail === 0 ? 0.96 : 0;
       if (broadSun) {
         const size = Math.min(
           fullShadowSize,
@@ -467,29 +484,32 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       shadowCenter.set(s.x + fx * 14, s.y, s.z + fz * 14);
       // A cached shadow texture keeps its original projection until rebuilt.
       // Turns, recovery and camera changes all move or invalidate that window.
-      const shift = activeDetail === 2 ? 6 : activeDetail === 1 ? 2.5 : 0.35;
-      const carMovedSq = (s.x - lastShX) ** 2 + (s.z - lastShZ) ** 2;
-      if (
-        qualityChanged ||
-        snapped ||
-        (activeDetail === 0 && carMovedSq >= 0.18 * 0.18) ||
-        shadowCenter.distanceToSquared(sun.target.position) >= shift * shift
-      ) {
+      const shift = activeDetail === 1 ? 2.5 : 6;
+      const jumped = snapped || qualityChanged;
+      if (jumped || shadowCenter.distanceToSquared(sun.target.position) >= shift * shift) {
         positionShadow(sun, shadowCenter, 108);
-        lastShX = s.x;
-        lastShZ = s.z;
-        renderer.shadowMap.needsUpdate = true;
+        sun.shadow.needsUpdate = true;
       }
       shadowCenter.set(s.x + fx * 46, s.y, s.z + fz * 46);
-      if (snapped || qualityChanged || shadowCenter.distanceToSquared(broadSun.target.position) > 26 * 26) {
+      // Redraw at most one stage map per frame, so neither refresh lands on
+      // top of the other and costs a frame.
+      if (
+        jumped ||
+        (!sun.shadow.needsUpdate && shadowCenter.distanceToSquared(broadSun.target.position) > 26 * 26)
+      ) {
         positionShadow(broadSun, shadowCenter, 240);
-        broadSun.shadow.needsUpdate = renderer.shadowMap.needsUpdate = true;
+        broadSun.shadow.needsUpdate = true;
         broadUpdated = true;
       }
     }
     snapped = false;
     world.updateCarWake?.(s);
     world.update?.(camera, activeDetail, broadUpdated, sun?.target?.position);
+    if (carSun && activeDetail === 0) {
+      positionShadow(carSun, shadowCenter.set(s.x, s.y, s.z), 12);
+      carSun.shadow.needsUpdate = true;
+    }
+    if (broadSun) renderer.shadowMap.needsUpdate = true;
     spray.update(s, dt, renderedHeight, camera.fov);
     effects?.update(s, dt, camera, renderedHeight, camera.fov, activeDetail);
     marks.update(s, route);
@@ -565,7 +585,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
           positionShadow(sun, shadowCenter, 108);
           shadowCenter.set(p.x + fx * 46, p.y, p.z + fz * 46);
           positionShadow(broadSun, shadowCenter, 240);
-          broadSun.shadow.needsUpdate = renderer.shadowMap.needsUpdate = true;
+          sun.shadow.needsUpdate = broadSun.shadow.needsUpdate = renderer.shadowMap.needsUpdate = true;
         }
         world.update(probe, detail, true);
         renderer.render(scene, probe);
