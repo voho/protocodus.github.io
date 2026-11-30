@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { finishSteps } from './construction.js';
-import { hash, noise, smooth } from './geology/surface.js';
+import { groundWear, hash, noise, smooth } from './geology/surface.js';
 import { meadowAlbedo, meadowMoisture } from './meadow.js';
 import { fieldMargins, grassSurfaceSteps } from './grass-surface.js';
 import { layFarmDrives } from './architecture/driveways.js';
@@ -348,6 +348,9 @@ export function* placeGrasslandSteps(ctx) {
       h = THREE.MathUtils.lerp(h, 0.42 + 0.19 * patch + 0.33 * uncut, sheltered * smooth(0.3, 1.2, rim));
     }
     const outerFeather = 1 - smooth(outerWidth - 16 + noise(x * 0.07, z * 0.07, 404) * 7, outerWidth + 1, p.offset);
+    // Tussocks stand over grazed turf, and broken ground carries none.
+    h *= 0.45 + 1.1 * noise(x * 0.37, z * 0.33, 771);
+    h *= 1 - smooth(0.35, 0.8, groundWear(x, z));
     h *= smooth(0, 0.56, clearance) * outerFeather;
     return { y, h, shade, margin: rim, fence, offset: p.offset };
   }

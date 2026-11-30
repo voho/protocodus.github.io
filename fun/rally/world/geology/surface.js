@@ -35,6 +35,29 @@ export function pastureRelief(x, z) {
   return (catchment - 0.47) * 3.7 + (shoulder - 0.5) * 1.64 - hollow * 1.05;
 }
 
+// Ground left to itself is lumpy. Rounded mounds meet in creases, a few low
+// earth scarps wander across the slope, and some stretches stay calm.
+function scarp(x, z) {
+  return smooth(0.47, 0.53, noise(x / 23 + noise(x / 5, z / 5, 329) * 0.1, z / 27, 903));
+}
+
+export function roughGround(x, z) {
+  const vigour = 0.3 + 0.7 * smooth(0.25, 0.7, noise(x / 67, z / 59, 811));
+  const mound = smooth(0, 1, Math.abs(2 * noise(x / 11, z / 9.5, 431) - 1));
+  const knob = smooth(0, 1, Math.abs(2 * noise(x / 4.6, z / 5.1, 187) - 1));
+  // Only ever rises: the brook is cut to the level of the ground beside it.
+  return vigour * Math.max(0, mound * 1.25 + knob * 0.45 + scarp(x, z) * 0.6 - 0.55);
+}
+
+// Where the turf is broken: 1 on the face of a scarp and in the creases
+// between mounds, where water runs and stock walk.
+export function groundWear(x, z) {
+  const face = scarp(x, z);
+  const crease = 1 - smooth(0.02, 0.2, Math.abs(2 * noise(x / 11, z / 9.5, 431) - 1));
+  const scuff = smooth(0.7, 0.86, noise(x / 3.1, z / 2.7, 644));
+  return Math.max(4 * face * (1 - face), crease * 0.8, scuff * 0.7);
+}
+
 // The short banks along the surveyed road have different cross sections. A
 // meadow lynchet has a rounded turf lip, while the bedrock cuts break in
 // steps and the damp woodlands retain shallow scour hollows. Dimensions are
@@ -80,5 +103,5 @@ export function roadsideRelief(x, z, distance, lateral, outside, length) {
     const crown = smooth(1.2, 5.1, u) * (1 - smooth(breadth - 1.6, breadth + 7, u));
     local += blend * rise * (cross * 0.79 + crown * 0.21);
   }
-  return (hollow + smooth(1.5, 7.5, outside) * hummocks + pasture + shelf + local) * (1 - smooth(44, 95, outside));
+  return (hollow + smooth(1.5, 7.5, outside) * (hummocks + roughGround(x, z)) + pasture + shelf + local) * (1 - smooth(44, 95, outside));
 }
