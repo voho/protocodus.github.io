@@ -3,7 +3,7 @@ import { sampleRoadside, roadsideEnvironment } from './roadside-probes.js';
 import * as THREE from 'three';
 import { finishSteps } from './construction.js';
 import { reliefUV } from './relief.js';
-import { fieldMargins } from './grass-surface.js';
+import { fieldMargins, terrainSurface } from './grass-surface.js';
 import { meadowAlbedo } from './meadow.js';
 import { woodlandHabitat } from './flora/habitat.js';
 import { noise } from './geology/surface.js';
@@ -219,6 +219,17 @@ export function* buildGroundSteps(ctx) {
     }
   };
   ctx.carOcclusion.apply(ground);
+  // Keep the hidden terrain below the roadbed across the drainage ditch.
+  // Sampling a high cutting and its low shoulder on a 2 m grid otherwise
+  // bridges the ditch with a row of triangular ramps. The verge mesh supplies
+  // the visible surface out to at least 6 m beyond the pavement.
+  function roadbedHeight(x, z, p) {
+    const y = route.heightAtProjection(x, z, p);
+    const outside = p.offset - p.width / 2;
+    if (outside >= 6) return y;
+    const bed = Math.min(y - 0.4, p.y - 1.5);
+    return THREE.MathUtils.lerp(bed, y, THREE.MathUtils.smoothstep(outside, 3.5, 6));
+  }
   const bounds = route.bounds,
     tile = 128,
     groups = new Map();
@@ -241,10 +252,7 @@ export function* buildGroundSteps(ctx) {
             z = z0 + (j * tile) / cells;
           const p = route.project(x, z),
             dist = p.offset - p.width / 2;
-          // Recess only the underlying terrain. The road and shoulder ribbons
-          // provide the exact driving surface, independent of grid resolution.
-          const recess = 0.4 * (1 - THREE.MathUtils.smoothstep(dist, 1.3, 5.4));
-          let y = route.heightAtProjection(x, z, p) - recess;
+          let y = roadbedHeight(x, z, p);
           if (cells === 64 && (i === 0 || i === cells || j === 0 || j === cells)) {
             const ux = Math.floor(x / 8) * 8,
               uz = Math.floor(z / 8) * 8;
@@ -252,13 +260,7 @@ export function* buildGroundSteps(ctx) {
               dx = horizontal ? 8 : 0,
               dz = horizontal ? 0 : 8;
             const t = horizontal ? (x - ux) / 8 : (z - uz) / 8;
-            const edgeHeight = (ex, ez) => {
-              const q = route.project(ex, ez);
-              return (
-                route.heightAtProjection(ex, ez, q) -
-                0.4 * (1 - THREE.MathUtils.smoothstep(q.offset - q.width / 2, 1.3, 5.4))
-              );
-            };
+            const edgeHeight = (ex, ez) => roadbedHeight(ex, ez, route.project(ex, ez));
             y = THREE.MathUtils.lerp(edgeHeight(ux, uz), edgeHeight(ux + dx, uz + dz), t);
           }
           pos.push(x, y, z);
@@ -315,6 +317,7 @@ export function* buildGroundSteps(ctx) {
     root.add(coarse);
     ctx.groundGroups.push({ tiles: g.tiles, coarse, b: geom.boundingSphere });
   }
+  ctx.terrainAt = terrainSurface(ctx);
 }
 
 // The timing area extends beyond the clock at both ends so the road remains
@@ -348,7 +351,7 @@ function* strip(ctx, material, start, end, cross, spacing, surface) {
       sn = Math.sin(p.heading),
       half = p.width * 0.5;
     for (let j = 0; j < cross.length; j++) {
-      const [lateral, lum, bias] = cross[j];
+      const [lateral, lum, bias, terrainMix] = cross[j];
       const l = lateral(half, d),
         x = p.x + cs * l,
         z = p.z + sn * l;
@@ -360,6 +363,9 @@ function* strip(ctx, material, start, end, cross, spacing, surface) {
       } else if (Math.abs(l) > half && d >= 0 && d <= route.length) {
         y = route.heightAt(x, z, p.distance);
       }
+      // Drape the outer verge onto the same triangle the tyre will meet
+      // when it leaves the ribbon, including where a cutting is very steep.
+      if (terrainMix) y = THREE.MathUtils.lerp(y, ctx.terrainAt(x, z, d), terrainMix);
       pos.push(x, y + bias, z);
       if (surface === 'verge') {
         uv.push(x / 5.3, z / 5.3);
@@ -580,8 +586,8 @@ export function* buildRoadSteps(ctx) {
         a,
         b,
         [
-          [(h, d) => sign * (h + edge(d) + 5.7), 1, -0.035],
-          [(h, d) => sign * (h + edge(d) + 3.8), 1, 0.025],
+          [(h, d) => sign * (h + edge(d) + 5.7), 1, -0.18, 1],
+          [(h, d) => sign * (h + edge(d) + 3.8), 1, 0.025, 0.35],
           [(h, d) => sign * (h + edge(d) + 2.3), 1, 0.025],
           [(h, d) => sign * (h + edge(d) + 1.2), 1, 0.025],
           [(h, d) => sign * (h + edge(d) + 0.55), 1, 0.028],

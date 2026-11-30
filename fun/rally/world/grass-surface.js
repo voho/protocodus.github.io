@@ -24,9 +24,8 @@ export function grassSurface(ctx) {
   return finishSteps(grassSurfaceSteps(ctx));
 }
 
-export function* grassSurfaceSteps(ctx) {
-  const terrain = new Map(),
-    ribbonCells = spatialBins(3);
+export function terrainSurface(ctx) {
+  const terrain = new Map();
   let width;
   for (const group of ctx.groundGroups)
     for (const tile of group.tiles) {
@@ -37,6 +36,27 @@ export function* grassSurfaceSteps(ctx) {
       width = pos.getX(n) - x;
       terrain.set(Math.round(x / width) * 65536 + Math.round(z / width), { pos, n, x, z });
     }
+  return (x, z, hint) => {
+    const tile = terrain.get(Math.floor(x / width) * 65536 + Math.floor(z / width));
+    if (!tile) return ctx.route.heightAt(x, z, typeof hint === 'number' ? hint : hint?.distance);
+    const { n, pos } = tile,
+      u = ((x - tile.x) * n) / width,
+      v = ((z - tile.z) * n) / width;
+    const i = Math.min(n - 1, Math.floor(u)),
+      j = Math.min(n - 1, Math.floor(v)),
+      a = j * (n + 1) + i;
+    const sy = pos.getY(a),
+      ey = pos.getY(a + n + 2),
+      fx = u - i,
+      fz = v - j;
+    const by = fx > fz ? pos.getY(a + 1) : pos.getY(a + n + 1);
+    return sy + (by - sy) * Math.max(fx, fz) + (ey - by) * Math.min(fx, fz);
+  };
+}
+
+export function* grassSurfaceSteps(ctx) {
+  const terrainAt = ctx.terrainAt ?? terrainSurface(ctx);
+  const ribbonCells = spatialBins(3);
   // The triangle coefficients stay packed. A spatial cell needs only a
   // numeric offset, even where the road, a shoulder and a drive overlap.
   const ribbons = ctx.root.children.filter(mesh => mesh.userData.contactRibbon);
@@ -82,20 +102,7 @@ export function* grassSurfaceSteps(ctx) {
   }
   for (const ribbon of ribbons) yield* addRibbon(ribbon);
   function ground(x, z, hint) {
-    const tile = terrain.get(Math.floor(x / width) * 65536 + Math.floor(z / width));
-    if (!tile) return ctx.route.heightAt(x, z, typeof hint === 'number' ? hint : hint?.distance);
-    const { n, pos } = tile,
-      u = ((x - tile.x) * n) / width,
-      v = ((z - tile.z) * n) / width;
-    const i = Math.min(n - 1, Math.floor(u)),
-      j = Math.min(n - 1, Math.floor(v)),
-      a = j * (n + 1) + i;
-    const sy = pos.getY(a),
-      ey = pos.getY(a + n + 2),
-      fx = u - i,
-      fz = v - j;
-    const by = fx > fz ? pos.getY(a + 1) : pos.getY(a + n + 1);
-    let y = sy + (by - sy) * Math.max(fx, fz) + (ey - by) * Math.min(fx, fz);
+    let y = terrainAt(x, z, hint);
     const cell = ribbonCells.at(x, z);
     if (cell) {
       for (const k of cell) {

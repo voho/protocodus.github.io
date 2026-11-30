@@ -382,7 +382,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       brakeHeat: s.brakeHeat ?? visualBrakeHeat,
       dirt: s.dirt ?? visualDirt,
       heave: s.bodyHeave,
-      wheelTravel: s.wheelWorldOffset ?? s.wheelTravel,
+      wheelTravel: s.wheelWorldOffset,
       groundAt: s.offRoad > 0.01 || Math.abs(s.groundRoll) > 0.11
         ? route.contactAt : undefined,
       distance: s.distance,
@@ -401,6 +401,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       cs = Math.cos(yaw);
     const speed = Math.min(Math.abs(s.speed), 55);
     const bodyY = s.sprungY ?? s.y;
+    const bodyPitch = s.pitch ?? s.groundPitch ?? 0;
     if (mode === 0) {
       const longG = THREE.MathUtils.clamp(s.longitudinalG || 0, -0.8, 0.8);
       const trail = 5.85 + speed * 0.022 + longG * 0.30;
@@ -415,13 +416,11 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       eye.y = Math.max(eye.y, route.heightAt(eye.x, eye.z, s.distance) + 0.8);
       target.set(s.x + fx * 7.5, bodyY + 1.05 + Math.sin(lookPitch) * 7.5, s.z + fz * 7.5);
     } else if (mode === 1) {
-      eye.set(s.x + fx * 0.25, bodyY + car.height + 0.1, s.z + fz * 0.25);
-      const bodyPitch = (s.groundPitch || 0) * 0.45 + (s.pitch || 0) * 0.55;
+      eye.set(s.x + fx * 0.25, bodyY + car.height + 0.1 + 0.25 * Math.sin(bodyPitch), s.z + fz * 0.25);
       target.set(s.x + fx * 25, eye.y + Math.sin(bodyPitch) * 25 - 0.62, s.z + fz * 25);
     } else {
       const noseFwd = car.length * 0.48;
-      eye.set(s.x + fx * noseFwd, bodyY + 0.68, s.z + fz * noseFwd);
-      const bodyPitch = (s.groundPitch || 0) * 0.45 + (s.pitch || 0) * 0.55;
+      eye.set(s.x + fx * noseFwd, bodyY + 0.68 + noseFwd * Math.sin(bodyPitch), s.z + fz * noseFwd);
       target.set(s.x + fx * (noseFwd + 25), eye.y + Math.sin(bodyPitch) * 25 - 0.12, s.z + fz * (noseFwd + 25));
     }
     if (snapped || mode !== 0) {

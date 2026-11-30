@@ -2,7 +2,6 @@
 """Build loop-engineered real rally audio assets from verified licensed sources."""
 import json
 import math
-import shutil
 import subprocess
 from pathlib import Path
 import numpy as np
@@ -30,70 +29,67 @@ def highpass_zero_phase(x: np.ndarray, cutoff_hz: float = 28.0, sr: int = SR) ->
     return np.fft.irfft(X * gain, n=len(x)).astype(np.float32)
 
 
-def est_pitch_hz(seg: np.ndarray, sr: int = SR, fmin: float = 26.0, fmax: float = 240.0) -> tuple[float, float]:
-    x = seg - float(np.mean(seg))
-    X = np.fft.rfft(x)
-    freqs = np.fft.rfftfreq(len(x), 1.0 / sr)
-    X[(freqs < fmin) | (freqs > 480.0)] = 0.0
-    xb = np.fft.irfft(X, n=len(x))
-    nfft = 1 << int(math.ceil(math.log2(max(8, 2 * len(xb)))))
-    R = np.fft.irfft(np.abs(np.fft.rfft(xb, n=nfft)) ** 2)[: len(xb)]
-    lmin = max(1, int(sr / fmax))
-    lmax = min(len(R) - 1, int(sr / fmin))
-    if lmax <= lmin or R[0] < 1e-10:
-        return 0.0, 0.0
-    sub = R[lmin:lmax]
-    idx = int(np.argmax(sub)) + lmin
-    clarity = float(sub[idx - lmin] / R[0])
-    return float(sr / idx), clarity
+# Selected regions are in seconds in the credited recordings. Track a specific
+# firing-order line through each pull or lift. An unconstrained autocorrelation
+# can lock to a half order (particularly on the boxer) and detune a whole band.
+# Each tuple is source, start, duration, approximate firing Hz at either end.
+ENGINE_TAKES = {
+    'subaru': {
+        'low': ('subaru2.opus', 78.2, 1.35, 55, 47),
+        'pickup': ('subaru1.opus', 216.1, 1.45, 87, 97),
+        'mid': ('subaru1.opus', 281.7, 1.45, 120, 144),
+        'high': ('subaru1.opus', 328.1, 1.65, 173, 197),
+        'coast': ('subaru1.opus', 342.1, 1.9, 109, 103),
+        'overrun': ('subaru1.opus', 329.95, 1.05, 201, 158),
+    },
+    'lancia': {
+        'low': ('lancia1.opus', 24.95, 1.50, 31, 30),
+        'pickup': ('lancia1.opus', 29.45, 1.35, 75, 79),
+        'mid': ('lancia1.opus', 85.75, 1.05, 99, 113),
+        'high': ('lancia2.opus', 44.72, 1.05, 175, 205),
+        'coast': ('lancia1.opus', 44.8, 1.25, 105, 71),
+        'overrun': ('lancia1.opus', 94.42, 0.85, 194, 137),
+    },
+    'audi': {
+        'low': ('audi_5cyl.ogg', 22.75, 1.8, 36, 36),
+        'pickup': ('audi_quattro.ogg', 0.66, 0.90, 75, 80),
+        'mid': ('audi_quattro.ogg', 5.08, 1.65, 171, 181),
+        'high': ('audi_quattro.ogg', 10.15, 1.52, 297, 342),
+        'coast': ('audi_quattro.ogg', 2.58, 1.25, 148, 119),
+        'overrun': ('audi_quattro.ogg', 11.85, 0.54, 331, 219),
+    },
+}
 
 
-def find_best_segment(
-    files: list[tuple[str, Path]],
-    min_hz: float,
-    max_hz: float,
-    target_hz: float,
-    win_sec: float = 0.78,
-    hop_sec: float = 0.14,
-) -> dict:
-    best = None
-    win = int(SR * win_sec)
-    hop = int(SR * hop_sec)
-    half = win // 2
-    for tag, path in files:
-        y = load_pcm(path, SR)
-        for s in range(0, len(y) - win, hop):
-            seg = y[s : s + win]
-            rms = float(np.sqrt(np.mean(seg * seg)))
-            peak = float(np.max(np.abs(seg)))
-            if rms < 0.035 or rms > 0.65 or peak > 0.995:
-                continue
-            hz, clar = est_pitch_hz(seg, SR, fmin=max(22.0, min_hz * 0.8), fmax=min(280.0, max_hz * 1.25))
-            if hz < min_hz or hz > max_hz or clar < 0.42:
-                continue
-            hz1, c1 = est_pitch_hz(seg[:half], SR, fmin=hz * 0.75, fmax=hz * 1.35)
-            hz2, c2 = est_pitch_hz(seg[half:], SR, fmin=hz * 0.75, fmax=hz * 1.35)
-            if c1 < 0.35 or c2 < 0.35 or hz1 <= 0 or hz2 <= 0:
-                continue
-            drift = abs(hz1 - hz2) / max(1.0, (hz1 + hz2) * 0.5)
-            if drift > 0.06:
-                continue
-            dist_penalty = abs(math.log2(hz / target_hz))
-            score = clar * 1.6 + min(c1, c2) * 0.8 - drift * 8.0 - dist_penalty * 0.45
-            if best is None or score > best['score']:
-                best = {
-                    'tag': tag,
-                    'path': path,
-                    'start': s,
-                    'y': y,
-                    'hz': hz,
-                    'clar': clar,
-                    'drift': drift,
-                    'score': score,
-                }
-    if best is None:
-        raise RuntimeError(f'No steady engine segment found for {min_hz}..{max_hz} Hz across {files}')
-    return best
+def engine_take(source, start, duration, first_hz, last_hz):
+    # Estimate the frequency in overlapping Hann windows around the selected
+    # spectral ridge, then resample to uniform crank angle. This removes the
+    # recorded RPM sweep while preserving cylinder and exhaust texture.
+    buf = subprocess.check_output([
+        'ffmpeg', '-v', 'error', '-ss', str(start), '-i', str(SRC / source),
+        '-t', str(duration), '-af', 'asetpts=N/SR/TB', '-ac', '1', '-ar', str(SR), '-f', 'f32le', '-',
+    ])
+    x = np.frombuffer(buf, dtype=np.float32)
+    window = 4096
+    taper = np.hanning(window)
+    centers = np.arange(window // 2, len(x) - window // 2 + 1, 512)
+    fft_size = 16384
+    estimates = []
+    for center in centers:
+        expected = first_hz + (last_hz - first_hz) * center / len(x)
+        lo, hi = np.rint(np.array([0.83, 1.18]) * expected * fft_size / SR).astype(int)
+        spectrum = np.abs(np.fft.rfft(x[center-window//2:center+window//2] * taper, fft_size))
+        peak = lo + np.argmax(spectrum[lo:hi+1])
+        a, b, c = np.log(spectrum[peak-1:peak+2] + 1e-12)
+        offset = np.clip(0.5 * (a - c) / min(-1e-12, a - 2*b + c), -0.5, 0.5)
+        estimates.append((peak + offset) * SR / fft_size)
+    hz = float(np.median(estimates))
+    positions = np.arange(len(x))
+    phase = np.cumsum(np.interp(positions, centers, estimates) / hz)
+    steady = np.interp(np.arange(phase[0], phase[-1]), phase, x)
+    # Trackside microphones carry wind and handling noise below the orders.
+    steady = highpass_zero_phase(steady, min(90, hz * 0.40))
+    return phase_locked_loop(steady), hz
 
 
 def phase_locked_loop(x: np.ndarray, fade_sec: float = 0.12, max_search_sec: float = 0.05) -> np.ndarray:
@@ -231,53 +227,17 @@ def build_gravel_bed(out_path: Path) -> dict:
 
 
 def main():
-    if OUT.exists():
-        shutil.rmtree(OUT)
     OUT.mkdir(parents=True, exist_ok=True)
-
-    sources = {
-        'subaru': {
-            'order': 30.0,  # 4-cyl firing rate: f * 30 = RPM
-            'files': [('subaru1', SRC / 'subaru1.opus'), ('subaru2', SRC / 'subaru2.opus')],
-            'bands': {
-                'low': (25.0, 44.0, 31.0, 0.90),
-                'mid': (64.0, 130.0, 92.0, 0.85),
-                'high': (145.0, 225.0, 175.0, 0.72),
-            },
-        },
-        'lancia': {
-            'order': 30.0,
-            'files': [('lancia1', SRC / 'lancia1.opus'), ('lancia2', SRC / 'lancia2.opus')],
-            'bands': {
-                'low': (25.0, 50.0, 32.0, 0.88),
-                'mid': (60.0, 125.0, 82.0, 0.82),
-                'high': (140.0, 225.0, 170.0, 0.70),
-            },
-        },
-        'audi': {
-            'order': 24.0,  # 5-cyl 4-stroke: 2.5 fires/rev => f * 24 = RPM
-            'files': [('audi_5cyl', SRC / 'audi_5cyl.ogg'), ('audi_quattro', SRC / 'audi_quattro.ogg')],
-            'bands': {
-                'low': (30.0, 62.0, 40.0, 0.85),
-                'mid': (75.0, 150.0, 108.0, 0.75),
-                'high': (155.0, 240.0, 188.0, 0.60),
-            },
-        },
-    }
-
     manifest = {'engines': {}, 'fx': {}}
-    for car_id, cfg in sources.items():
-        manifest['engines'][car_id] = {}
-        for band_name, (fmin, fmax, ftgt, wsec) in cfg['bands'].items():
-            best = find_best_segment(cfg['files'], fmin, fmax, ftgt, win_sec=wsec)
-            raw_seg = best['y'][best['start'] : best['start'] + int(SR * wsec)]
-            loop = phase_locked_loop(raw_seg, fade_sec=0.11, max_search_sec=0.045)
-            info = normalize_and_encode_mp3(loop, OUT / f'{car_id}-{band_name}.mp3', target_dbfs=-14.0, wrap_pad=True)
-            info['baseRpm'] = round(best['hz'] * cfg['order'], 1)
-            info['source'] = best['tag']
-            info['clarity'] = round(best['clar'], 2)
-            manifest['engines'][car_id][band_name] = info
-            print(f"{car_id}-{band_name}: src={best['tag']} hz={best['hz']:.1f} rpm={info['baseRpm']} clar={best['clar']:.2f} len={info['loopEnd']-info['loopStart']:.2f}s {info['bytes']}B")
+    for car, takes in ENGINE_TAKES.items():
+        bank = manifest['engines'][car] = {}
+        for name, take in takes.items():
+            loop, hz = engine_take(*take)
+            info = normalize_and_encode_mp3(loop, OUT / f'{car}-{name}.mp3', target_dbfs=-14)
+            info['baseRpm'] = round(hz * 120 / (5 if car == 'audi' else 4), 1)
+            info['source'] = Path(take[0]).stem
+            bank[name] = info
+            print(f"{car}-{name}: {info['baseRpm']:.0f} rpm, {len(loop)/SR:.2f}s")
 
     # Shared real tyre skid loop, gravel spray bed, brook stream, and real exhaust pops
     skid = load_pcm(SRC / 'skid.wav', SR)
@@ -302,7 +262,7 @@ def main():
 
     credits = """Bohemian Pass — Real Audio Recordings & Licenses
 
-All sound recordings stored in fun/rally/audio/ are trimmed, phase-crossfaded,
+All sound recordings stored in fun/rally/audio/ are trimmed, pitch-stabilized (engines), crossfaded,
 loudness-normalized, and converted to mono MP3 by scripts/rally/build-audio.py.
 
 1. Subaru Impreza WRX STI (Modified Exhaust) — CC BY 3.0
@@ -317,8 +277,13 @@ loudness-normalized, and converted to mono MP3 by scripts/rally/build-audio.py.
 
 3. Audi Sport Quattro S1 (1985) & 5-Cylinder Engine — CC BY-SA 3.0 / CC BY-SA 4.0
    Sources:
-   - https://commons.wikimedia.org/wiki/File:Audi_Sport_Quattro_S1_(1985).ogg
-   - https://commons.wikimedia.org/wiki/File:5_cylinder_engine_sound.ogg
+   - Sport quattro driving loops: Edvvc (Ed Pond), CC BY-SA 3.0, https://commons.wikimedia.org/wiki/File:Audi_Sport_Quattro_S1_(1985).ogg
+   - Five-cylinder idle: Jonas Tittmann, Volvo 850 T5, CC BY-SA 4.0, https://commons.wikimedia.org/wiki/File:5_cylinder_engine_sound.ogg
+
+   The adapted engine loops retain their respective source licenses.
+   https://creativecommons.org/licenses/by/3.0/
+   https://creativecommons.org/licenses/by-sa/3.0/
+   https://creativecommons.org/licenses/by-sa/4.0/
 
 4. Car Tire Squeal Skid Loop (`skid.mp3`) — CC BY 3.0
    Author: qubodup (OpenGameArt)

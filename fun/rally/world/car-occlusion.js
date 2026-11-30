@@ -76,12 +76,8 @@ export function carOcclusion() {
     const headGlow = 0.45 + 0.55 * (1 - (s.openness ?? openness));
     const popGlow = s.backfire || 0;
     glow.set(brakeGlow, revGlow, headGlow, popGlow);
-    const pitch = Math.tan(s.groundPitch);
-    const bank = Math.tan(s.groundRoll) / Math.cos(s.groundPitch);
-    const up = Math.cos(s.groundPitch) * Math.cos(s.groundRoll);
     for (let i = 0; i < 4; i++) {
-      const x = (i % 2 ? 1 : -1) * axles.x, z = i < 2 ? axles.y : axles.w;
-      const sole = s.supportY - z * pitch + x * bank + s.wheelTravel[i] * up;
+      const sole = s.supportY + s.wheelWorldOffset[i];
       const gap = Math.max(0, sole - s.contactHeight[i]);
       contact.setComponent(i, 1 / (1 + 14 * gap));
     }

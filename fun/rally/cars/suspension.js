@@ -82,34 +82,19 @@ export function makeSuspension(car, wheels, materials, body, group) {
   }
 
   function update(steer, spin, pitch, roll, heave, travel, groundAt, distance, rearSpin = spin, wheelSpinAngles = null) {
-    const limitedPitch = THREE.MathUtils.clamp(pitch, -0.45, 0.45),
-      limitedRoll = THREE.MathUtils.clamp(roll, -0.45, 0.45);
-    body.rotation.set(limitedPitch, 0, limitedRoll, 'YXZ');
-    let lift = Math.max(-0.14, heave);
+    body.rotation.set(pitch, 0, roll, 'YXZ');
+    body.position.y = cg + heave;
     if (groundAt) group.updateWorldMatrix(true, false);
-    // The driveline plate sits 19 cm above neutral. Only apply the last few
-    // centimetres of bump-stop travel when local ground would reach it.
-    for (const wheel of wheels) {
-      const offset = THREE.MathUtils.clamp(travel?.[wheel.contact] ?? 0, -0.38, 0.38);
-      wheel.pivot.position.y = car.wheelRadius + offset;
-      const p = wheel.pivot.position;
-      const bodyTilt = p.x * Math.sin(limitedRoll) - p.z * Math.sin(limitedPitch);
-      if (groundAt) {
-        const camber = wheel.side * (0.012 + THREE.MathUtils.clamp((offset - heave - bodyTilt) * 0.23, -0.024, 0.035));
-        wheel.pivot.rotation.set(0, wheel.front ? ackermannAngle(steer, wheel.side) : 0, camber, 'YXZ');
-        clearTread(wheel.pivot, groundAt, distance);
-      }
-      lift = Math.max(lift, p.y - car.wheelRadius - bodyTilt - 0.137);
-    }
-    body.position.y = cg + lift;
     for (const w of wheels) {
       const p = w.pivot.position,
         side = w.side,
-        travelAtWheel = p.y - car.wheelRadius;
-      const bodyAtWheel = lift + p.x * Math.sin(limitedRoll) - p.z * Math.sin(limitedPitch);
+        travelAtWheel = travel?.[w.contact] ?? 0;
+      p.y = car.wheelRadius + travelAtWheel;
+      const bodyAtWheel = heave + p.x * Math.sin(roll) - p.z * Math.sin(pitch);
       const compression = travelAtWheel - bodyAtWheel;
       const camber = side * (0.012 + THREE.MathUtils.clamp(compression * 0.23, -0.024, 0.035));
       w.pivot.rotation.set(0, w.front ? ackermannAngle(steer, side) : 0, camber, 'YXZ');
+      if (groundAt) clearTread(w.pivot, groundAt, distance);
       w.disc.rotation.x = -(wheelSpinAngles ? (wheelSpinAngles[w.contact] ?? 0) : (w.front ? spin : rearSpin));
       start.set(p.x - side * 0.088, p.y - 0.038, p.z);
       mount(end, p.x - side * 0.184, car.wheelRadius + 0.349, p.z + 0.041);

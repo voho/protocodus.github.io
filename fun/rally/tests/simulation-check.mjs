@@ -8,7 +8,7 @@ import { createVehicle, resetVehicle, steeringLimit, stepVehicle } from '../phys
 const three = new URL('../../../assets/vendor/three/three.module.min.js', import.meta.url).href;
 registerHooks({ resolve: (id, context, next) => id === 'three' ? { url: three, shortCircuit: true } : next(id, context) });
 const { CARS } = await import('../cars.js');
-const { Group, MeshBasicMaterial, Vector3 } = await import('three');
+const { Group, MeshBasicMaterial, Texture, Vector3 } = await import('three');
 const { makeSuspension } = await import('../cars/suspension.js');
 const { STAGES, createRoute } = await import('../stages.js');
 const { driveRoute, createTiming, makePaceNotes } = await import('../run.js');
@@ -201,9 +201,8 @@ function checkSuspension() {
       const ground = (f,r) => heightAt(s.x+sin*f+cos*r,s.z-cos*f+sin*r);
       let corner = 0;
       for(const f of [-car.frontZ,-car.frontZ-car.wheelbase]) for(const r of [-car.track/2,car.track/2]) {
+        const wheel = s.supportY + s.wheelWorldOffset[corner];
         const travel = s.wheelTravel[corner++];
-        const wheel = s.supportY + Math.tan(s.groundPitch)*f + Math.tan(s.groundRoll)*r/Math.cos(s.groundPitch)
-          + travel*Math.cos(s.groundRoll)*Math.cos(s.groundPitch);
         assert.ok(wheel >= ground(f,r)-.006, name + ' keeps each tyre above the contact patch');
         maxTravel = Math.max(maxTravel, Math.abs(travel));
       }
@@ -215,6 +214,54 @@ function checkSuspension() {
     }
     assert.ok(minimumFloor > .025 && lowLoad < .91, name + ' unloads the suspension without burying the chassis');
     if(name === 'single wheel') assert.ok(maxTravel > .035, 'an isolated wheel bump articulates the axles');
+  }
+}
+
+// Exercise the triangulated surface used in the race. The analytic survey
+// alone cannot reproduce coarse ground triangles bridging the roadside ditch.
+async function checkCuttingContact(base) {
+  const { buildGround, buildRoad } = await import('../world/landscape.js');
+  const { grassSurface } = await import('../world/grass-surface.js');
+  const at = base.sample(1211.65);
+  const route = { ...base, bounds: { minX: at.x, maxX: at.x, minZ: at.z, maxZ: at.z } };
+  const ctx = { route, root: new Group(), texture: () => new Texture(), shadeAt: () => 0,
+    carOcclusion: { apply() {} }, fences: [], drives: [], reservations: [] };
+  buildGround(ctx);
+  buildRoad(ctx);
+  const ground = grassSurface(ctx);
+  for (let d = 1203; d < 1220; d += 0.05) {
+    const p = route.sample(d);
+    const x = p.x + 4.5 * Math.cos(p.heading), z = p.z + 4.5 * Math.sin(p.heading);
+    const verge = route.heightAt(x, z, d);
+    assert.ok(Math.abs(ground(x, z, d) - verge) < 0.17,
+      `tyre contact follows the modeled verge at ${d.toFixed(2)} m`);
+  }
+}
+
+function checkDroopAndLanding() {
+  for (const car of CARS) {
+    const route = straight('asphalt');
+    let ground = 0;
+    route.heightAt = () => ground;
+    const state = createVehicle(car, STAGES[0], route);
+    // Release the platform. With all four wheels at full droop the CG must
+    // fall under gravity, even if the support plane is far below the chassis.
+    ground = -0.45;
+    stepVehicle(state, {}, 1 / 120, car, STAGES[0], route);
+    near(state.sprungY, -9.80665 / 120 ** 2, 0.00001, 'droop does not pull the body into a depression');
+    assert.ok(state.wheelLoad.every(load => load === 0));
+    assert.ok(state.wheelTravel.every(travel => Math.abs(travel + 0.145) < 1e-6));
+    let landings = 0;
+    for (let frame = 0; frame < 360; frame++) {
+      const lastImpact = state.landingImpact;
+      stepVehicle(state, {}, 1 / 120, car, STAGES[0], route);
+      if (state.landingImpact > lastImpact + 0.05) landings++;
+      if (frame > 240) {
+        near(state.sprungY, ground, 0.001, 'landed chassis settles on the platform');
+        assert.ok(Math.abs(state.verticalSpeed) < 0.001 && state.wheelLoad.every(load => load > 0));
+      }
+    }
+    assert.equal(landings, 1, 'one touchdown for one drop');
   }
 }
 
@@ -555,6 +602,7 @@ function checkAdvancedDrivingPhysics() {
 
 checkDynamics();
 checkTreadOnBank();
+checkDroopAndLanding();
 checkControlRecovery();
 checkBodyFootprint();
 checkSuspension();
@@ -563,6 +611,7 @@ checkChassisStabilityAndWeight();
 checkAdvancedDrivingPhysics();
 for (const stage of STAGES) {
   const base = createRoute(stage);
+  if (stage.id === 'czech') await checkCuttingContact(base);
   if (base.brook) checkBrook(base);
   for (const reverse of [false, true]) {
     const route = driveRoute(base, reverse);

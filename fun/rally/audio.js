@@ -39,6 +39,26 @@ const ENGINES = {
   },
 };
 
+const DRIVE_BANDS = ['low', 'pickup', 'mid', 'high'];
+const COAST_BANDS = ['low', 'coast', 'overrun'];
+const ENGINE_BANDS = [...DRIVE_BANDS, 'coast', 'overrun'];
+
+// Only adjacent takes overlap. Centre each fade between their native pitches
+// in octaves so neither note hangs at an artificial playback-rate limit.
+function blendRpmBands(meta, bands, rpm, amount, weights) {
+  for (let i = 1; i < bands.length; i++) {
+    const low = bands[i - 1], high = bands[i];
+    const interval = Math.log2(meta[high].baseRpm / meta[low].baseRpm);
+    const position = Math.log2(rpm / meta[low].baseRpm) / interval;
+    if (position >= 0.70) continue;
+    const angle = Math.max(0, (position - 0.30) / 0.40) * Math.PI / 2;
+    weights[low] += amount * Math.cos(angle);
+    weights[high] += amount * Math.sin(angle);
+    return;
+  }
+  weights[bands[bands.length - 1]] += amount;
+}
+
 function exhaustWave(ctx, engine, inlet) {
   const real = new Float32Array(81),
     imag = new Float32Array(81);
@@ -159,11 +179,7 @@ function buildGraph(ctx) {
   realEngineGain.connect(reverbSend);
   const realEngineRes = filter(realEngineGain, 'peaking', 215, 1.2, 2.5);
   const realEngineFilter = filter(realEngineRes, 'lowpass', 2800, 0.72);
-  const bandGains = {
-    low: gain(realEngineFilter, 0),
-    mid: gain(realEngineFilter, 0),
-    high: gain(realEngineFilter, 0),
-  };
+  const bandGains = Object.fromEntries(ENGINE_BANDS.map(band => [band, gain(realEngineFilter, 0)]));
 
   // Layer 2: Intake induction roar
   const intakeGain = gain(compressor, 0);
@@ -318,6 +334,7 @@ export function createAudio() {
   let muted = false,
     disposed = false,
     carId,
+    selectedCar = 'subaru',
     lastGear,
     previousLoad = 0,
     release = 0,
@@ -338,11 +355,12 @@ export function createAudio() {
   };
 
   let manifest = null,
-    manifestLoading = false,
+    manifestRequest = null,
     bankAbort = null;
   const decodedBuffers = new Map();
   const pendingFiles = new Set();
-  const activeCarLoops = { id: null, bands: {} };
+  const activeCarLoops = { bands: {}, drive: [], coast: [] };
+  const weights = Object.fromEntries(ENGINE_BANDS.map(band => [band, 0]));
   const activeFxLoops = { skid: null, gravel: null, brook: null };
 
   function stopSourceNode(src) {
@@ -356,11 +374,12 @@ export function createAudio() {
   }
 
   function stopCarLoops() {
-    for (const k of ['low', 'mid', 'high']) {
+    for (const k of ENGINE_BANDS) {
       stopSourceNode(activeCarLoops.bands[k]);
       activeCarLoops.bands[k] = null;
     }
-    activeCarLoops.id = null;
+    activeCarLoops.drive = [];
+    activeCarLoops.coast = [];
   }
 
   function stopAllSampleLoops() {
@@ -408,27 +427,19 @@ export function createAudio() {
   async function loadAudioBank(requestedCar = 'subaru') {
     if (!ctx || disposed || typeof fetch !== 'function' || typeof ctx.decodeAudioData !== 'function') return;
     bankAbort ??= typeof AbortController === 'function' ? new AbortController() : null;
-    if (!manifest && !manifestLoading) {
-      manifestLoading = true;
-      const localCtx = ctx;
-      try {
-        const res = await fetch(
-          new URL('./audio/manifest.json', import.meta.url).href,
-          bankAbort ? { signal: bankAbort.signal } : undefined,
-        );
-        if (res.ok && !disposed && ctx === localCtx) {
-          manifest = await res.json();
-        }
-      } catch {
-      } finally {
-        manifestLoading = false;
-      }
+    if (!manifest) {
+      // prepare, resume and the first driving frame may all request different
+      // cars while this fetch is pending. Each must finish loading its own bank.
+      manifestRequest ??= fetch(new URL('./audio/manifest.json', import.meta.url), {
+        signal: bankAbort?.signal,
+      }).then(res => res.ok ? res.json() : null).catch(() => null).finally(() => { manifestRequest = null; });
+      manifest = await manifestRequest;
     }
     if (!manifest || disposed) return;
     const jobs = [];
     const carBands = manifest.engines?.[requestedCar];
     if (carBands) {
-      for (const band of ['low', 'mid', 'high']) {
+      for (const band of ENGINE_BANDS) {
         if (carBands[band]?.file) jobs.push(fetchDecodeAudio(carBands[band].file));
       }
     }
@@ -780,7 +791,8 @@ export function createAudio() {
     if (!ctx || disposed) return;
     const localCtx = ctx;
     graph.master.gain.value = 0;
-    loadAudioBank(requestedCar || 'subaru').catch(() => {});
+    selectedCar = requestedCar || 'subaru';
+    loadAudioBank(selectedCar).catch(() => {});
     if (localCtx.state === 'running') await localCtx.suspend().catch(() => {});
     if (connecting) await connecting;
     if (!wantsSound && !disposed && ctx === localCtx) {
@@ -796,7 +808,7 @@ export function createAudio() {
     if (connecting) await connecting;
     if (!wantsSound || muted || disposed || !ctx) return;
     ease(graph.master.gain, 0.68, 0.035);
-    loadAudioBank(carId || 'subaru').catch(() => {});
+    loadAudioBank(selectedCar).catch(() => {});
     return ctx.resume();
   }
 
@@ -848,7 +860,7 @@ export function createAudio() {
       const id = ENGINES[state.carId] ? state.carId : 'subaru';
       const engine = ENGINES[id];
       if (id !== carId) {
-        carId = id;
+        selectedCar = carId = id;
         stopCarLoops();
         graph.exhaust.setPeriodicWave(graph.waves[id][0]);
         graph.intake.setPeriodicWave(graph.waves[id][1]);
@@ -861,12 +873,12 @@ export function createAudio() {
         prevBackfire = 0;
         prevLanding = 0;
         prevBump = 0;
-      } else if (!manifest && !manifestLoading) {
+      } else if (!manifest && !manifestRequest) {
         loadAudioBank(id).catch(() => {});
       }
 
       const load = state.engineLoad ?? (input?.throttle || 0);
-      const rpm = Number.isFinite(state.rpm) ? state.rpm : 980;
+      const rpm = Math.max(400, Number.isFinite(state.rpm) ? state.rpm : 980);
       const speed = Math.abs(state.speed || 0);
       const gear = state.gear ?? 1;
       const surface = state.surface || stage?.surface?.toLowerCase() || 'asphalt';
@@ -886,61 +898,62 @@ export function createAudio() {
 
       // Activate & modulate real multi-RPM sample engine bank when loaded
       const carMeta = manifest?.engines?.[id];
-      const hasRealEngine =
-        carMeta &&
-        ['low', 'mid', 'high'].every((k) => carMeta[k]?.file && decodedBuffers.has(carMeta[k].file));
+      let addedBand = false;
+      for (const band of ENGINE_BANDS) {
+        const meta = carMeta?.[band];
+        const buffer = meta && decodedBuffers.get(meta.file);
+        if (buffer && !activeCarLoops.bands[band]) {
+          activeCarLoops.bands[band] = startLoopNode(meta, buffer, graph.bandGains[band]);
+          addedBand = true;
+        }
+      }
+      if (addedBand) {
+        const available = band => Boolean(activeCarLoops.bands[band]);
+        activeCarLoops.drive = DRIVE_BANDS.filter(available);
+        activeCarLoops.coast = COAST_BANDS.filter(available);
+      }
+      const driveBands = activeCarLoops.drive;
+      const coastBands = activeCarLoops.coast.length > 1 ? activeCarLoops.coast : driveBands;
+      const hasRealEngine = driveBands.length > 0;
       if (hasRealEngine) {
-        if (activeCarLoops.id !== id) {
-          stopCarLoops();
-          for (const k of ['low', 'mid', 'high']) {
-            activeCarLoops.bands[k] = startLoopNode(
-              carMeta[k],
-              decodedBuffers.get(carMeta[k].file),
-              graph.bandGains[k],
-            );
-          }
-          activeCarLoops.id = id;
+        const power = Math.min(1, Math.max(0, load * (0.85 + 0.25 * boost)));
+        for (const k of ENGINE_BANDS) weights[k] = 0;
+        blendRpmBands(carMeta, coastBands, rpm, 1 - power, weights);
+        blendRpmBands(carMeta, driveBands, rpm, power, weights);
+        // Normalise after adding the shared idle take so it stays the same
+        // level on either pedal, including at the centre of a crossfade.
+        let sumSquares = 0;
+        for (const k of ENGINE_BANDS) sumSquares += weights[k] ** 2;
+        const norm = 1 / Math.sqrt(sumSquares);
+        for (const k of ENGINE_BANDS) {
+          const source = activeCarLoops.bands[k];
+          if (!source) continue;
+          ease(source.playbackRate, rpm / carMeta[k].baseRpm, 0.018);
+          ease(graph.bandGains[k].gain, weights[k] * norm, 0.032);
         }
-        const lr = Math.log2(Math.max(500, rpm));
-        const lr0 = Math.log2(Math.max(400, carMeta.low.baseRpm));
-        const lr1 = Math.log2(Math.max(800, carMeta.mid.baseRpm));
-        const lr2 = Math.log2(Math.max(1500, carMeta.high.baseRpm));
-        const u1 = Math.max(0, Math.min(1, (lr - lr0) / Math.max(0.15, lr1 - lr0)));
-        const u2 = Math.max(0, Math.min(1, (lr - lr1) / Math.max(0.15, lr2 - lr1)));
-        const weights = {
-          low: Math.cos(u1 * Math.PI * 0.5),
-          mid: Math.sin(u1 * Math.PI * 0.5) * Math.cos(u2 * Math.PI * 0.5),
-          high: Math.sin(u2 * Math.PI * 0.5),
-        };
-        for (const k of ['low', 'mid', 'high']) {
-          const bandNode = activeCarLoops.bands[k];
-          const base = Math.max(300, carMeta[k].baseRpm || 2000);
-          const rate = Math.max(0.52, Math.min(1.75, (rpm / base) * (1 + flutter * 0.6)));
-          if (bandNode?.playbackRate) ease(bandNode.playbackRate, rate, 0.03);
-          ease(graph.bandGains[k].gain, weights[k], 0.045);
-        }
-        ease(graph.realEngineGain.gain, (0.42 + 0.58 * load) * limiter, 0.03);
-        ease(graph.realEngineFilter.frequency, 950 + 5800 * load + rpm * 0.28, 0.04);
+        const shiftCut = state.shiftTimer > 0 ? 0.52 : 1;
+        ease(graph.realEngineGain.gain, (0.50 + 0.60 * power) * limiter * shiftCut, 0.020);
+        ease(graph.realEngineFilter.frequency, 1800 + 6500 * power + rpm * 0.32, 0.042);
       } else {
         ease(graph.realEngineGain.gain, 0, 0.04);
       }
-      const synthExhaustScale = hasRealEngine ? 0.14 : 1.0;
+      const synthLevel = hasRealEngine ? 0 : 1;
 
       ease(graph.exhaust.frequency, frequency, 0.026);
       ease(graph.intake.frequency, frequency, 0.025);
-      ease(graph.subOsc.frequency, frequency * 0.5, 0.028);
+      ease(graph.subOsc.frequency, frequency * 2, 0.028);
       ease(graph.valveOsc.frequency, frequency * engine.valveMult, 0.028);
       ease(graph.valveFilter.frequency, engine.raspFreq + rpm * 0.28, 0.04);
 
       ease(graph.exhaustDrive.gain, 0.72 + 1.65 * load, 0.04);
-      ease(graph.exhaustGain.gain, (0.23 + 0.37 * load) * limiter * synthExhaustScale, 0.02);
+      ease(graph.exhaustGain.gain, (0.23 + 0.37 * load) * limiter * synthLevel, 0.02);
       ease(graph.exhaustFilter.frequency, 460 + rpm * 0.21 + 1750 * load);
-      ease(graph.intakeGain.gain, (0.14 + 0.27 * load) * (hasRealEngine ? 0.32 : 1.0));
+      ease(graph.intakeGain.gain, (0.14 + 0.27 * load) * synthLevel);
       ease(graph.intakeFilter.frequency, engine.intake + rpm * 0.105 + 160 * load);
-      ease(graph.subGain.gain, engine.subLevel * (0.45 + 0.55 * load + (load < 0.15 && rpm > 2600 ? 0.25 : 0)));
+      ease(graph.subGain.gain, synthLevel * engine.subLevel * (0.45 + 0.55 * load + (load < 0.15 && rpm > 2600 ? 0.25 : 0)));
       ease(
         graph.valveGain.gain,
-        engine.valveGain * (0.35 + 0.65 * load) * (0.35 + 0.65 * (rpm / redline)) * limiter * (hasRealEngine ? 0.35 : 1.0),
+        engine.valveGain * (0.35 + 0.65 * load) * (0.35 + 0.65 * (rpm / redline)) * limiter * synthLevel,
         0.03,
       );
 
@@ -969,7 +982,7 @@ export function createAudio() {
       ease(graph.turbo.amount.gain, (0.028 * load + blowoff * 0.22 * surge) * Math.max(boost, blowoff));
       ease(graph.turbo.tone.frequency, 1600 + 1150 * boost + 650 * blowoff);
       ease(graph.turboTone.frequency, 940 + 1200 * boost, 0.15);
-      ease(graph.turboGain.gain, 0.009 * load * boost, 0.14);
+      ease(graph.turboGain.gain, 0.003 * load * boost, 0.14);
 
       // Gravel, wet spray, wind, dual-formant tyre screech, brake squeal, pass-by, ambience & brook
       const fxMeta = manifest?.fx;
@@ -1070,8 +1083,8 @@ export function createAudio() {
       }
       prevBackfire = bf;
 
-      if (load < 0.14 && rpm > 2800 && speed > 8 && gear > 0 && now - lastOverrunAt > 0.095) {
-        if (nextRand() < 0.38) {
+      if (load < 0.14 && blowoff > 0.08 && rpm > 2800 && speed > 8 && gear > 0 && now - lastOverrunAt > 0.14) {
+        if (nextRand() < -Math.expm1(-dt * 5)) {
           lastOverrunAt = now;
           fireOverrunPop();
         }

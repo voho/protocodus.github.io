@@ -4,105 +4,186 @@
       "low": {
         "file": "subaru-low.mp3",
         "loopStart": 0.1,
-        "loopEnd": 0.8705,
-        "duration": 0.9705,
+        "loopEnd": 1.2969,
+        "duration": 1.3969,
+        "rmsDbfs": -14.49,
+        "bytes": 20524,
+        "baseRpm": 1574.9,
+        "source": "subaru2"
+      },
+      "pickup": {
+        "file": "subaru-pickup.mp3",
+        "loopStart": 0.1,
+        "loopEnd": 1.3921,
+        "duration": 1.4921,
         "rmsDbfs": -14.39,
-        "bytes": 14673,
-        "baseRpm": 934.3,
-        "source": "subaru1",
-        "clarity": 0.95
+        "bytes": 21987,
+        "baseRpm": 2786.0,
+        "source": "subaru1"
       },
       "mid": {
         "file": "subaru-mid.mp3",
         "loopStart": 0.1,
-        "loopEnd": 0.815,
-        "duration": 0.915,
-        "rmsDbfs": -14.19,
-        "bytes": 13941,
-        "baseRpm": 2689.0,
-        "source": "subaru1",
-        "clarity": 0.91
+        "loopEnd": 1.4331,
+        "duration": 1.5331,
+        "rmsDbfs": -14.73,
+        "bytes": 22353,
+        "baseRpm": 3891.2,
+        "source": "subaru1"
       },
       "high": {
         "file": "subaru-high.mp3",
         "loopStart": 0.1,
-        "loopEnd": 0.6851,
-        "duration": 0.7851,
-        "rmsDbfs": -14.22,
-        "bytes": 12113,
-        "baseRpm": 4918.2,
-        "source": "subaru1",
-        "clarity": 0.95
+        "loopEnd": 1.5921,
+        "duration": 1.6921,
+        "rmsDbfs": -14.35,
+        "bytes": 24547,
+        "baseRpm": 5589.2,
+        "source": "subaru1"
+      },
+      "coast": {
+        "file": "subaru-coast.mp3",
+        "loopStart": 0.1,
+        "loopEnd": 1.8374,
+        "duration": 1.9374,
+        "rmsDbfs": -14.39,
+        "bytes": 28204,
+        "baseRpm": 3204.2,
+        "source": "subaru1"
+      },
+      "overrun": {
+        "file": "subaru-overrun.mp3",
+        "loopStart": 0.1,
+        "loopEnd": 0.9978,
+        "duration": 1.0978,
+        "rmsDbfs": -13.4,
+        "bytes": 16501,
+        "baseRpm": 5162.3,
+        "source": "subaru1"
       }
     },
     "lancia": {
       "low": {
         "file": "lancia-low.mp3",
         "loopStart": 0.1,
-        "loopEnd": 0.8287,
-        "duration": 0.9287,
-        "rmsDbfs": -14.26,
-        "bytes": 13941,
-        "baseRpm": 1153.4,
-        "source": "lancia1",
-        "clarity": 0.96
+        "loopEnd": 1.4456,
+        "duration": 1.5456,
+        "rmsDbfs": -14.27,
+        "bytes": 22718,
+        "baseRpm": 936.5,
+        "source": "lancia1"
+      },
+      "pickup": {
+        "file": "lancia-pickup.mp3",
+        "loopStart": 0.1,
+        "loopEnd": 1.3204,
+        "duration": 1.4204,
+        "rmsDbfs": -14.33,
+        "bytes": 20890,
+        "baseRpm": 2360.2,
+        "source": "lancia1"
       },
       "mid": {
         "file": "lancia-mid.mp3",
         "loopStart": 0.1,
-        "loopEnd": 0.7767,
-        "duration": 0.8767,
-        "rmsDbfs": -14.32,
-        "bytes": 13210,
-        "baseRpm": 2423.1,
-        "source": "lancia1",
-        "clarity": 0.96
+        "loopEnd": 1.0031,
+        "duration": 1.1031,
+        "rmsDbfs": -14.38,
+        "bytes": 16501,
+        "baseRpm": 3193.6,
+        "source": "lancia1"
       },
       "high": {
         "file": "lancia-high.mp3",
         "loopStart": 0.1,
-        "loopEnd": 0.6802,
-        "duration": 0.7802,
-        "rmsDbfs": -14.22,
-        "bytes": 11747,
-        "baseRpm": 4267.7,
-        "source": "lancia2",
-        "clarity": 0.88
+        "loopEnd": 0.9561,
+        "duration": 1.0561,
+        "rmsDbfs": -14.33,
+        "bytes": 15770,
+        "baseRpm": 5953.4,
+        "source": "lancia2"
+      },
+      "coast": {
+        "file": "lancia-coast.mp3",
+        "loopStart": 0.1,
+        "loopEnd": 1.2457,
+        "duration": 1.3457,
+        "rmsDbfs": -14.27,
+        "bytes": 19793,
+        "baseRpm": 2540.8,
+        "source": "lancia1"
+      },
+      "overrun": {
+        "file": "lancia-overrun.mp3",
+        "loopStart": 0.1,
+        "loopEnd": 0.8204,
+        "duration": 0.9204,
+        "rmsDbfs": -14.67,
+        "bytes": 13941,
+        "baseRpm": 4874.8,
+        "source": "lancia1"
       }
     },
     "audi": {
       "low": {
         "file": "audi-low.mp3",
         "loopStart": 0.1,
-        "loopEnd": 0.7995,
-        "duration": 0.8995,
-        "rmsDbfs": -14.44,
-        "bytes": 13575,
-        "baseRpm": 889.4,
-        "source": "audi_5cyl",
-        "clarity": 0.83
+        "loopEnd": 1.7638,
+        "duration": 1.8638,
+        "rmsDbfs": -14.46,
+        "bytes": 27107,
+        "baseRpm": 850.8,
+        "source": "audi_5cyl"
+      },
+      "pickup": {
+        "file": "audi-pickup.mp3",
+        "loopStart": 0.1,
+        "loopEnd": 0.8717,
+        "duration": 0.9717,
+        "rmsDbfs": -14.74,
+        "bytes": 14673,
+        "baseRpm": 1892.3,
+        "source": "audi_quattro"
       },
       "mid": {
         "file": "audi-mid.mp3",
         "loopStart": 0.1,
-        "loopEnd": 0.7332,
-        "duration": 0.8332,
-        "rmsDbfs": -14.69,
-        "bytes": 12478,
-        "baseRpm": 2800.0,
-        "source": "audi_quattro",
-        "clarity": 0.82
+        "loopEnd": 1.5964,
+        "duration": 1.6964,
+        "rmsDbfs": -14.38,
+        "bytes": 24547,
+        "baseRpm": 4329.8,
+        "source": "audi_quattro"
       },
       "high": {
         "file": "audi-high.mp3",
         "loopStart": 0.1,
-        "loopEnd": 0.578,
-        "duration": 0.678,
-        "rmsDbfs": -14.74,
-        "bytes": 10284,
-        "baseRpm": 5400.0,
-        "source": "audi_quattro",
-        "clarity": 0.91
+        "loopEnd": 1.4964,
+        "duration": 1.5964,
+        "rmsDbfs": -14.93,
+        "bytes": 23450,
+        "baseRpm": 7783.1,
+        "source": "audi_quattro"
+      },
+      "coast": {
+        "file": "audi-coast.mp3",
+        "loopStart": 0.1,
+        "loopEnd": 1.2185,
+        "duration": 1.3185,
+        "rmsDbfs": -14.78,
+        "bytes": 19427,
+        "baseRpm": 3007.0,
+        "source": "audi_quattro"
+      },
+      "overrun": {
+        "file": "audi-overrun.mp3",
+        "loopStart": 0.1,
+        "loopEnd": 0.4561,
+        "duration": 0.5561,
+        "rmsDbfs": -14.76,
+        "bytes": 8821,
+        "baseRpm": 6884.9,
+        "source": "audi_quattro"
       }
     }
   },

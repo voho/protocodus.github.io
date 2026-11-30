@@ -32,7 +32,7 @@ The reverse run uses the same physical world. The directed route in `run.js` rev
 - `stages.js` and `world/` define the route, terrain, landmarks and textures.
 - `cars.js` and `cars/` contain original drivable models of the Delta HF Integrale Evoluzione, Impreza 22B-STi and Sport quattro. Each has its own bodywork, wheels, lighting and spoiler, plus a modeled cockpit and crew. The garage images are renders of these same models. The garage uses road-homologation power and mass figures. Driving setups are approximations.
 - `physics.js` advances the car in fixed 1/120 s steps. Four contact patches set suspension travel and chassis clearance. Axle loads govern steering and braking grip. Speed-sensitive steering and yaw assistance make keyboard corrections more forgiving, and the handbrake lets the driver rotate the car deliberately.
-- `view.js` renders the chase and bonnet cameras, car articulation, contact shadows, tyre marks, and dust or smoke at the rear contact patches. `audio.js` synthesizes the engine and surface sounds.
+- `view.js` renders the chase and bonnet cameras, car articulation, contact shadows, tyre marks, and dust or smoke at the rear contact patches. `audio.js` blends RPM-matched acceleration and overrun recordings for each engine, with a synthesized fallback. Recording sources and licenses are in `audio/CREDITS.txt`.
 - `race.js` handles the clock, pace notes, inputs, pause, recovery and finish. `main.js` handles the race hub, garage, direction and records.
 
 Run `npm run test:rally` for the timing, handling and complete forward/reverse driving checks. Run `npm run test:rally:browser` for the garage, timing, records, keyboard and touch flows in Chromium.

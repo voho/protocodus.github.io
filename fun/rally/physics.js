@@ -3,6 +3,7 @@
 import { pavementMoisture } from './road-surface.js';
 
 const G = 9.80665;
+const BUMP_TRAVEL = 0.104, DROOP_TRAVEL = 0.145;
 const _driveOut = { torqueFactor: 0, brake: 0 };
 const _roadScratch = {};
 const _nearScratch = {};
@@ -66,7 +67,7 @@ export function createVehicle(car, stage, route) {
     wheelbase: car.wheelbase || setup.wheelbase || 2.52,
     length: car.length || 4.2, width: car.width || 1.77,
     wheelTravel: [0, 0, 0, 0], contactHeight: [0, 0, 0, 0],
-    wheelContactY: [0, 0, 0, 0], wheelWorldOffset: [0, 0, 0, 0],
+    wheelWorldOffset: [0, 0, 0, 0],
     prevContactHeight: [0, 0, 0, 0], wheelGroundVel: [0, 0, 0, 0],
     wheelOmega: [0, 0, 0, 0], wheelSpinAngle: [0, 0, 0, 0],
     wheelLoad: [fw, fw, rw, rw],
@@ -102,7 +103,7 @@ export function resetVehicle(state, route, distance = 0, mass = 1250) {
     groundRoll: 0, wheelSpin: 0, frontWheelSpin: 0, rearWheelSpin: 0,
     supportY: road.y, sprungY: road.y, bodyHeave: 0,
     verticalSpeed: 0, rollRate: 0, pitchRate: 0, frontOff: 0, rearOff: 0, brakePressure: 0,
-    normalLoad: 1, contactLoad: 1, prevNormalLoad: 1, aeroDownforce: 0, steerTorque: 0,
+    normalLoad: 1, contactLoad: 1, airborneTime: 0, aeroDownforce: 0, steerTorque: 0,
     slip: 0, wetness: 0, offRoad: 0, accelLong: 0, accelSide: 0, impact: 0,
     engineLoad: 0, boost: 0, braking: 0, brakeHeat: 0, tyreTemp: 0.25, backfire: 0, turboBlowoff: 0,
     bumpIntensity: 0, landingImpact: 0, driftAngle: 0, lateralG: 0, longitudinalG: 0,
@@ -306,20 +307,14 @@ function followTerrain(state, route, road, dt, mass = 1250) {
   const bank = ((h[1] - h[0]) + (h[3] - h[2])) / (2 * state.track);
   state.groundPitch = Math.atan(incline);
   state.groundRoll = Math.atan(bank * Math.cos(state.groundPitch));
-  const up = Math.max(.4, Math.cos(state.groundPitch) * Math.cos(state.groundRoll));
-  const twist = (h[0] + h[3] - h[1] - h[2]) * .25;
-  let support = frontHeight - front * incline;
-  // If an axle reaches its bump stop, the high contact takes the body weight;
-  // the diagonally opposite tyre can run out of droop and unload.
-  const axleLift = Math.max(0, Math.abs(twist) - .103 * up);
+  const support = frontHeight - front * incline;
   const setup = state.setup;
   const fw = (setup.frontWeight ?? 0.57) * 0.5;
   const rw = 0.5 - fw;
   _wStatic[0] = _wStatic[1] = fw;
   _wStatic[2] = _wStatic[3] = rw;
 
-  let totalAccel = 0;
-  const wc = state.wheelContactY;
+  let totalLoad = 1;
   if (dt > 0) {
     const absSpeed = Math.abs(state.speed);
     const fwdAir = Math.max(0, state.speed);
@@ -347,6 +342,9 @@ function followTerrain(state, route, road, dt, mass = 1250) {
 
     const tanPitch = Math.tan(state.pitch);
     const tanRoll = Math.tan(state.roll) / Math.max(0.4, Math.cos(state.pitch));
+    const pitchSlopeRate = state.pitchRate * (1 + tanPitch * tanPitch);
+    const bankSlopeRate = state.rollRate * (1 + Math.tan(state.roll) ** 2) / Math.cos(state.pitch)
+      + tanRoll * tanPitch * state.pitchRate;
     const speedFactor = smooth(2, 18, absSpeed);
     const surfRough = (SURFACES[state.surface || state.defaultSurface]?.roughness ?? 0.025) + 0.03 * state.offRoad;
     let peakVel = 0;
@@ -355,17 +353,19 @@ function followTerrain(state, route, road, dt, mass = 1250) {
     for (let i = 0; i < 4; i++) {
       const fOff = i < 2 ? front : rear;
       const rOff = i & 1 ? halfTrack : -halfTrack;
-      // Tire vertical compliance filters high-frequency polygon facet steps before reaching the damper.
-      wc[i] = approach(wc[i], h[i], 58, dt);
-      const rawVel = clamp((wc[i] - state.prevContactHeight[i]) / dt, -7, 7);
-      state.wheelGroundVel[i] = approach(state.wheelGroundVel[i], rawVel, 22, dt);
-      state.prevContactHeight[i] = wc[i];
+      // The spring sees the actual contact patch. Band-limit only the road
+      // velocity going into the damper so the tyre remains seated on a grade.
+      const rawVel = (h[i] - state.prevContactHeight[i]) / dt;
+      state.wheelGroundVel[i] = approach(state.wheelGroundVel[i], clamp(rawVel, -10, 10), 55, dt);
+      state.prevContactHeight[i] = h[i];
 
       const cornerHeight = state.sprungY + tanPitch * fOff + tanRoll * rOff;
-      const cornerVel = state.verticalSpeed + state.pitchRate * (fOff - cgAlong) + state.rollRate * rOff;
-      const comp = wc[i] - cornerHeight;
+      const cornerVel = state.verticalSpeed + pitchSlopeRate * (fOff - cgAlong) + bankSlopeRate * rOff;
+      const comp = h[i] - cornerHeight;
       const compVel = state.wheelGroundVel[i] - cornerVel;
-      _comp[i] = comp;
+      // Both the rubber stop and the anti-roll bar can store energy only
+      // within the available stroke. Resolve excess overlap inelastically.
+      _comp[i] = clamp(comp, -DROOP_TRAVEL, BUMP_TRAVEL);
       _compVel[i] = compVel;
       peakVel = Math.max(peakVel, Math.abs(compVel));
     }
@@ -391,7 +391,7 @@ function followTerrain(state, route, road, dt, mass = 1250) {
         ? kArbF * (comp - _comp[1 - i])
         : kArbR * (comp - _comp[5 - i]);
       const geomAdd = i < 2 ? geomLongTransfer : -geomLongTransfer;
-      const fn = comp <= -0.145
+      const fn = comp <= -DROOP_TRAVEL
         ? 0
         : Math.max(0, mass * G * w + k * comp + cCrit * zeta * digVel + stopForce + arbForce + geomAdd);
       state.wheelLoad[i] = fn / (mass * G);
@@ -404,17 +404,20 @@ function followTerrain(state, route, road, dt, mass = 1250) {
     tauPitch += mass * state.accelLong * setup.cg - downF * frontArm + downR * rearArm;
     tauRoll += mass * state.accelSide * setup.cg;
 
-    totalAccel = (sumFn - mass * G - state.aeroDownforce) / mass;
-    state.verticalSpeed += totalAccel * dt;
-    state.sprungY += state.verticalSpeed * dt;
+    totalLoad = sumFn / (mass * G);
+    const cgY = state.sprungY + tanPitch * cgAlong;
+    state.verticalSpeed += (sumFn - mass * G - state.aeroDownforce) / mass * dt;
     state.pitchRate += (tauPitch / iPitch) * dt;
     state.rollRate += (tauRoll / iRoll) * dt;
+    // Integrate about the same CG used by the corner velocities and moments.
+    // A wheel dropping into a ditch cannot pull the chassis down or rotate it.
     const nextPitch = state.pitch + state.pitchRate * dt;
     const nextRoll = state.roll + state.rollRate * dt;
-    state.pitch = clamp(nextPitch, state.groundPitch - .095, state.groundPitch + .095);
-    state.roll = clamp(nextRoll, state.groundRoll - .12, state.groundRoll + .12);
-    if (state.pitch !== nextPitch) state.pitchRate *= 0.2;
-    if (state.roll !== nextRoll) state.rollRate *= 0.2;
+    state.pitch = clamp(nextPitch, -0.85, 0.85);
+    state.roll = clamp(nextRoll, -0.85, 0.85);
+    if (state.pitch !== nextPitch) state.pitchRate = 0;
+    if (state.roll !== nextRoll) state.rollRate = 0;
+    state.sprungY = cgY + state.verticalSpeed * dt - Math.tan(state.pitch) * cgAlong;
 
     const roughAudio = Math.abs(surfaceRoughnessSignal(state.x, state.z)) * surfRough * 12;
     state.bumpIntensity = approach(state.bumpIntensity, clamp((peakVel * 0.45 + roughAudio) * speedFactor, 0, 1), 14, dt);
@@ -422,11 +425,11 @@ function followTerrain(state, route, road, dt, mass = 1250) {
   } else {
     state.aeroDownforce = 0;
     for (let i = 0; i < 4; i++) {
-      wc[i] = h[i];
       state.prevContactHeight[i] = h[i];
       state.wheelGroundVel[i] = 0;
       state.wheelLoad[i] = _wStatic[i];
     }
+    state.sprungY = support;
     state.roll = state.groundRoll;
     state.pitch = state.groundPitch;
     state.rollRate = 0;
@@ -437,45 +440,45 @@ function followTerrain(state, route, road, dt, mass = 1250) {
   // On a sharp ramp a bumper can reach the new grade before either axle.
   // Test the extremities and centre of the suspended floor at its current
   // angles. The clearance margin also covers mesh/raster interpolation.
-  let undertray = -Infinity;
+  let minimumY = -Infinity;
   const bodyIncline = Math.tan(state.pitch), bodyBank = Math.tan(state.roll) / Math.cos(state.pitch);
   const f = state.length * .46, r = state.width * .44;
   for (let row = -1; row <= 1; row++) {
     for (let col = -1; col <= 1; col++) {
       const patch = row || col ? sampleWheelGround(state, road, ground, sin, cos, f * row, r * col) : state.y;
-      undertray = Math.max(undertray, patch - .128 - support - f * row * bodyIncline - r * col * bodyBank);
+      minimumY = Math.max(minimumY, patch - .128 - f * row * bodyIncline - r * col * bodyBank);
     }
   }
-  const lift = Math.max(axleLift, undertray - .095);
-  support += lift;
+  for (let i = 0; i < 4; i++) {
+    const tilt = (i < 2 ? front : rear) * bodyIncline + (i & 1 ? halfTrack : -halfTrack) * bodyBank;
+    minimumY = Math.max(minimumY, h[i] - tilt - BUMP_TRAVEL);
+  }
+  // The floor and bump stops can support the car from below. Correct overlap
+  // inelastically: a geometric correction on a facet must not launch the CG.
+  if (state.sprungY < minimumY) {
+    state.sprungY = minimumY;
+    state.verticalSpeed = Math.max(state.verticalSpeed, Math.min(0, incline * state.speed + bank * state.sideSpeed));
+  }
   state.supportY = support;
+  state.bodyHeave = state.sprungY - support;
   let unloaded = 0;
   for (let i = 0; i < 4; i++) {
-    const corner = i === 0 || i === 3 ? twist : -twist;
-    const travel = (corner - lift) / up;
-    state.wheelTravel[i] = clamp(travel, -.145, .104);
-    state.wheelWorldOffset[i] = clamp(wc[i] - support, -0.34, 0.34);
-    unloaded += smooth(.11, .23, -travel);
+    const mount = state.sprungY + (i < 2 ? front : rear) * bodyIncline + (i & 1 ? halfTrack : -halfTrack) * bodyBank;
+    const sole = Math.max(h[i], mount - DROOP_TRAVEL);
+    state.wheelWorldOffset[i] = sole - support;
+    state.wheelTravel[i] = sole - mount;
+    unloaded += smooth(0, 0.10, sole - h[i]);
   }
   state.contactLoad = 1 - .10 * unloaded;
-
-  if (dt === 0) {
-    state.bodyHeave = Math.max(0, undertray - lift);
-    state.sprungY = support + state.bodyHeave;
-    return;
-  }
-  const supportRate = clamp(incline * state.speed + bank * state.sideSpeed, -8, 8);
-  const minimum = Math.max(-.080, undertray - lift);
-  const relative = state.sprungY - support;
-  state.bodyHeave = clamp(relative, minimum, Math.max(.14, minimum));
   state.landingImpact *= Math.exp(-dt * 6);
-  if ((state.prevNormalLoad < 0.80 && totalAccel > 7.0) || (relative < minimum - 0.002 && state.verticalSpeed < supportRate - 0.45)) {
-    state.landingImpact = Math.max(state.landingImpact, clamp(Math.abs(totalAccel) / 22, 0.2, 1));
-  }
-  state.prevNormalLoad = state.normalLoad;
-  if (state.bodyHeave !== relative) {
-    state.sprungY = support + state.bodyHeave;
-    state.verticalSpeed = relative < minimum ? Math.max(supportRate, state.verticalSpeed) : Math.min(supportRate, state.verticalSpeed);
+  if (totalLoad < 0.05) {
+    state.airborneTime += dt;
+  } else {
+    if (state.airborneTime > 0.055) {
+      const closingSpeed = incline * state.speed + bank * state.sideSpeed - state.verticalSpeed;
+      state.landingImpact = Math.max(state.landingImpact, clamp(closingSpeed / 6, 0, 1));
+    }
+    state.airborneTime = 0;
   }
 }
 
@@ -536,8 +539,8 @@ function integrate(state, input, dt, car, route) {
   // Tyre load sensitivity: heavier vertical load raises absolute grip sub-linearly.
   const frontLoadSens = 1 - 0.12 * clamp(dynFront - setup.frontWeight, -0.25, 0.45);
   const rearLoadSens = 1 - 0.12 * clamp(dynRear - (1 - setup.frontWeight), -0.25, 0.45);
-  const frontLoad = clamp(dynFront, 0.16, 1.15) * weight * loadEff * frontLoadSens;
-  const rearLoad = clamp(dynRear, 0.14, 1.15) * weight * loadEff * rearLoadSens;
+  const frontLoad = clamp(dynFront, 0, 1.15) * weight * loadEff * frontLoadSens;
+  const rearLoad = clamp(dynRear, 0, 1.15) * weight * loadEff * rearLoadSens;
 
   const rack = steeringLimit(speed);
   const demand = rack * steerInput * (.89 + .11 * steerInput * steerInput);
@@ -581,8 +584,8 @@ function integrate(state, input, dt, car, route) {
   );
   const frontLong = clamp(driveForce * frontDriveEff - frontBrake, -frontGrip, frontGrip);
   const rearLong = clamp(driveForce * (1 - frontDriveEff) - rearBrake - hand * weight * .61 * motionSign, -rearGrip, rearGrip);
-  const fBudget = Math.max(.36, Math.sqrt(Math.max(0, 1 - (frontLong / frontGrip) ** 2)));
-  const rBudget = Math.max(.32 - .24 * hand, Math.sqrt(Math.max(0, 1 - (rearLong / rearGrip) ** 2)));
+  const fBudget = Math.max(.36, Math.sqrt(Math.max(0, 1 - (frontLong / Math.max(1, frontGrip)) ** 2)));
+  const rBudget = Math.max(.32 - .24 * hand, Math.sqrt(Math.max(0, 1 - (rearLong / Math.max(1, rearGrip)) ** 2)));
   const peakSlip = surface.peakSlip ?? 0.20, slideFalloff = surface.slideFalloff ?? 0.08;
   const frontCorner = cornerForce(frontSideV, frontLongV, stiffness, frontGrip * fBudget, peakSlip, slideFalloff);
   const rearCorner = cornerForce(rearSideV, speed, stiffness + 1.35, rearGrip * rBudget, peakSlip, slideFalloff);

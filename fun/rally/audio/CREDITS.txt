@@ -1,6 +1,6 @@
 Bohemian Pass — Real Audio Recordings & Licenses
 
-All sound recordings stored in fun/rally/audio/ are trimmed, phase-crossfaded,
+All sound recordings stored in fun/rally/audio/ are trimmed, pitch-stabilized (engines), crossfaded,
 loudness-normalized, and converted to mono MP3 by scripts/rally/build-audio.py.
 
 1. Subaru Impreza WRX STI (Modified Exhaust) — CC BY 3.0
@@ -15,8 +15,13 @@ loudness-normalized, and converted to mono MP3 by scripts/rally/build-audio.py.
 
 3. Audi Sport Quattro S1 (1985) & 5-Cylinder Engine — CC BY-SA 3.0 / CC BY-SA 4.0
    Sources:
-   - https://commons.wikimedia.org/wiki/File:Audi_Sport_Quattro_S1_(1985).ogg
-   - https://commons.wikimedia.org/wiki/File:5_cylinder_engine_sound.ogg
+   - Sport quattro driving loops: Edvvc (Ed Pond), CC BY-SA 3.0, https://commons.wikimedia.org/wiki/File:Audi_Sport_Quattro_S1_(1985).ogg
+   - Five-cylinder idle: Jonas Tittmann, Volvo 850 T5, CC BY-SA 4.0, https://commons.wikimedia.org/wiki/File:5_cylinder_engine_sound.ogg
+
+   The adapted engine loops retain their respective source licenses.
+   https://creativecommons.org/licenses/by/3.0/
+   https://creativecommons.org/licenses/by-sa/3.0/
+   https://creativecommons.org/licenses/by-sa/4.0/
 
 4. Car Tire Squeal Skid Loop (`skid.mp3`) — CC BY 3.0
    Author: qubodup (OpenGameArt)
