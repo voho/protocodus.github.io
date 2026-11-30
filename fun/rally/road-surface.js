@@ -2,6 +2,15 @@
 // Bank is rise/run. Seep is signed toward the verge that supplies the water.
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 
+export const runoutLength = 38;
+
+// Projection ends at the clock. The paved ribbon continues along its tangent.
+export function pavementDistance(x, z, p, length) {
+  if (p.distance > 0.001 && p.distance < length - 0.001) return p.offset;
+  const along = (x - p.x) * Math.sin(p.heading) - (z - p.z) * Math.cos(p.heading);
+  return Math.hypot(p.lateral, Math.max(0, Math.abs(along) - runoutLength));
+}
+
 const seeps = [
   // Distance fraction, source side, half-length in metres, reach.
   [0.241, 1, 34, 0.72], [0.282, -1, 40, 0.90], [0.331, 1, 32, 0.83],

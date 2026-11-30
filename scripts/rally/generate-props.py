@@ -477,22 +477,44 @@ def build_wood_stack():
     for y_skid in (-0.65, 0.65):
         add_cylinder(bm, (-1.25, y_skid, 0.06), (1.25, y_skid, 0.06), 0.078, 0.075, segs=8, color=bark, end_color=cut_end, layer=col_layer)
 
-    # Stacked horizontal logs running along Y (depth ~2.3m), 8-sided for clean cylindrical shading
-    rows = [
-        (7, 0.23, 0.29),
-        (6, 0.46, 0.28),
-        (5, 0.68, 0.27),
-        (4, 0.89, 0.26),
-    ]
-    for ri, (count, zc, spacing) in enumerate(rows):
+    def face(verts, tint):
+        for loop in bm.faces.new(verts).loops:
+            loop[col_layer] = (*tint, 1.0)
+
+    # The bark follows the taper and slight bow of each stem. Cut ends have
+    # a dark bark rim and lighter sapwood around an off-centre heart.
+    for ri, count in enumerate([7, 6, 5, 3]):
         for i in range(count):
-            xc = (i - (count - 1) * 0.5) * spacing + (rng.random() - 0.5) * 0.03
-            r0 = 0.116 + rng.random() * 0.025
-            r1 = 0.104 + rng.random() * 0.025
-            y0 = -1.08 - rng.random() * 0.19
-            y1 = 1.08 + rng.random() * 0.19
-            col = bark if (i + ri) % 2 == 0 else bark_alt
-            add_cylinder(bm, (xc, y0, zc), (xc, y1, zc), r0, r1, segs=8, color=col, end_color=cut_end, layer=col_layer)
+            xc = (i - (count - 1) * 0.5) * 0.28 + (0.14 if ri == 3 else 0)
+            zc = 0.25 + ri * 0.234
+            radius = rng.uniform(0.125, 0.154)
+            y0, y1 = -rng.uniform(0.96, 1.38), rng.uniform(0.98, 1.29)
+            bow, phase = rng.uniform(-0.046, 0.046), rng.random() * math.tau
+            segments = 11
+            rings = []
+            for y, dx, taper in [(y0, 0, 1.08), (0, bow, 1), (y1, -bow * 0.3, 0.91)]:
+                ring = []
+                for j in range(segments):
+                    ang = phase + j * math.tau / segments
+                    r = radius * taper * (1 + 0.052 * math.cos(ang * 3 + phase))
+                    ring.append(bm.verts.new((xc + dx + r * math.cos(ang), y, zc + r * math.sin(ang))))
+                rings.append(ring)
+            for j in range(segments):
+                k = (j + 1) % segments
+                bark_light = rng.uniform(0.43, 1.12)
+                tint = tuple(c * bark_light for c in bark)
+                for a, b in zip(rings, rings[1:]):
+                    face([a[j], b[j], b[k], a[k]], tint)
+            for ring, dx, y in [(rings[0], 0, y0), (list(reversed(rings[-1])), -bow * 0.3, y1)]:
+                center = Vector((xc + dx + bow * 0.41, y, zc + radius * 0.09))
+                inner = [bm.verts.new(center.lerp(v.co, 0.87)) for v in ring]
+                heart = [bm.verts.new(center.lerp(v.co, 0.58)) for v in ring]
+                end_tone = rng.uniform(0.61, 0.96)
+                for j in range(segments):
+                    k = (j + 1) % segments
+                    face([ring[j], ring[k], inner[k], inner[j]], bark_alt)
+                    face([inner[j], inner[k], heart[k], heart[j]], tuple(c * end_tone for c in cut_end))
+                face(heart, tuple(c * end_tone * 0.67 for c in cut_end))
 
     # Retaining timber stakes
     for sx in (-1.08, 1.08):

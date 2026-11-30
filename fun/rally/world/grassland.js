@@ -6,6 +6,7 @@ import { fieldMargins, grassSurfaceSteps } from './grass-surface.js';
 import { layFarmDrives } from './architecture/driveways.js';
 import { thinLeafLighting } from './flora/lighting.js';
 import { woodlandHabitat } from './flora/habitat.js';
+import { pavementDistance } from '../road-surface.js';
 
 const chunkWidth = 24;
 const fieldWidth = 62;
@@ -34,14 +35,17 @@ function bladesPerCell(span) {
   const total = density * span * span;
   for (let i = 0; i < total; i++) {
     const random = (k) => hash(i, k, 825);
-    const u = ((i + 0.5) * 0.754877666 + random(1) * 0.032) % 1;
-    const v = ((i + 0.5) * 0.569840296 + random(2) * 0.032) % 1;
+    // Blades fan out from tussocks. Each density tier keeps roots across the
+    // whole cell, including the low-density stand seen from the other bank.
+    const tussock = i % Math.ceil(total / 5);
+    const u = (1 + (tussock + 0.5) * 0.754877666 + (random(1) - 0.5) * 0.15 / span) % 1;
+    const v = (1 + (tussock + 0.5) * 0.569840296 + (random(2) - 0.5) * 0.15 / span) % 1;
     const rank = (i + 0.5) / total;
     const angle = random(3) * Math.PI * 2,
       ax = Math.cos(angle),
       az = Math.sin(angle);
     const height = 0.3 + random(4) ** 0.83 * 1.03,
-      lean = 0.021 + random(5) ** 1.4 * 0.19;
+      lean = 0.045 + random(5) ** 1.2 * 0.27;
     const width = (0.0038 + random(6) ** 2 * 0.0074) * 1.16,
       pale = random(7),
       light = 0.54 + 0.75 * random(11);
@@ -107,22 +111,25 @@ function farTuftsPerCell(span) {
     colors = [],
     roots = [],
     index = [];
-  const clumps = 14;
+  // Four separate leaves give a distant tussock gaps at its tip. The old
+  // pair of wide solid triangles was visible across the village hillsides.
+  const clumps = 7;
   for (let i = 0; i < clumps; i++) {
     const random = (k) => hash(i, k, 941);
     const u = ((i + 0.5) * 0.754877666 + random(1) * 0.09) % 1;
     const v = ((i + 0.5) * 0.569840296 + random(2) * 0.09) % 1;
     const angle = random(3) * Math.PI * 2;
-    const height = (0.68 + random(4) ** 0.85 * 0.92) * 1.18;
-    const halfW = (0.24 + random(6) * 0.14) * (span * 0.25);
+    const height = 0.68 + random(4) ** 0.85 * 0.81;
+    const halfW = (0.029 + random(6) * 0.029) * (span * 0.25);
     const pale = random(7),
       golden = random(8) > 0.68,
       light = 0.72 + 0.45 * random(11);
-    for (let card = 0; card < 2; card++) {
-      const a = angle + card * (Math.PI * 0.5 + (random(12 + card) - 0.5) * 0.35);
+    for (let blade = 0; blade < 4; blade++) {
+      const a = angle + blade * 2.4 + (random(12 + blade) - 0.5) * 0.55;
       const ax = Math.cos(a),
         az = Math.sin(a);
-      const lean = (0.06 + random(5 + card) * 0.16) * (card ? -1 : 1);
+      const lean = 0.09 + random(5 + blade) * 0.18;
+      const tip = height * (0.54 + random(19 + blade) * 0.65);
       const base = pos.length / 3;
       const pushVert = (across, along, y, r, g, b) => {
         pos.push(across * ax - along * az, y, across * az + along * ax);
@@ -133,8 +140,8 @@ function farTuftsPerCell(span) {
       };
       pushVert(-halfW, 0, 0, 0.96, 0.96, 0.94);
       pushVert(halfW, 0, 0, 0.97, 0.98, 0.94);
-      if (golden) pushVert(0, lean, height * 1.14, 1.38 + 0.45 * pale, 1.16 + 0.14 * pale, 0.72);
-      else pushVert(0, lean, height, 0.96 + 0.65 * pale, 1.07 + 0.15 * pale, 0.94 - 0.24 * pale);
+      if (golden) pushVert(0, lean, tip * 1.14, 1.38 + 0.45 * pale, 1.16 + 0.14 * pale, 0.72);
+      else pushVert(0, lean, tip, 0.96 + 0.65 * pale, 1.07 + 0.15 * pale, 0.94 - 0.24 * pale);
       index.push(base, base + 1, base + 2);
     }
   }
@@ -318,16 +325,11 @@ export function* placeGrasslandSteps(ctx) {
   // Sample ecology and soil at shared corners, never once per isolated tuft.
   function corner(x, z, outerWidth = fieldWidth) {
     const p = route.project(x, z),
-      rim = p.offset - p.width * 0.5;
+      rim = pavementDistance(x, z, p, route.length) - p.width * 0.5;
     const y = ground(x, z, p);
     const fence = margins.fenceDistance(x, z);
-    const clearance = Math.min(rim - 0.32, margins.clearance(x, z));
-    if (
-      clearance <= 0 ||
-      p.offset > outerWidth + 3 ||
-      ((p.distance < 0.001 || p.distance > route.length - 0.001) &&
-        Math.abs((x - p.x) * Math.sin(p.heading) - (z - p.z) * Math.cos(p.heading)) > 30)
-    )
+    const clearance = Math.min(rim - 0.52, margins.clearance(x, z));
+    if (clearance <= 0 || p.offset > outerWidth + 3)
       return { y, h: -0.42, shade: 0, margin: rim, fence, offset: p.offset };
     const shade = ctx.shadeAt(x, z),
       moisture = meadowMoisture(x, z);
@@ -337,7 +339,7 @@ export function* placeGrasslandSteps(ctx) {
     const vergeWidth = 1.65 + 1.12 * noise(p.distance * 0.046, Math.sign(p.lateral) * 5, 216);
     const mown = smooth(vergeWidth - 0.6, vergeWidth + 1.35, rim);
     const short = 0.045 + 0.047 * patch;
-    const meadow = (0.17 + 0.26 * sway + 0.11 * (1 - moisture)) * (0.43 + 1.18 * smooth(0.12, 0.86, patch));
+    const meadow = (0.10 + 0.23 * sway + 0.40 * moisture) * (0.38 + 1.24 * smooth(0.12, 0.86, patch));
     let h = THREE.MathUtils.lerp(short, meadow, mown);
     h *= 1 - Math.min(0.79, 0.55 * shade + 0.3 * wooded);
     if (fence < 2.8) {

@@ -39,12 +39,17 @@ Road surfaces, terrain, masonry, timber and roof materials
 https://polyhaven.com/a/asphalt_02
 https://polyhaven.com/a/gravel_road
 https://polyhaven.com/a/leafy_grass
-https://polyhaven.com/a/forest_floor
 https://polyhaven.com/a/rock_face
 https://polyhaven.com/a/old_stone_wall
 https://polyhaven.com/a/weathered_brown_planks
 https://polyhaven.com/a/plastered_wall_04
 https://polyhaven.com/a/clay_roof_tiles
+
+The forest_floor.webp tile blends deciduous litter and pine needles from
+Leaves Forest Ground (Dimitrios Savva and Dario Barresi) and Forest Leaves
+04 (Rob Tuytel). The ground and the tarmac margins use matching world UVs.
+https://polyhaven.com/a/leaves_forest_ground
+https://polyhaven.com/a/forest_leaves_04
 
 The WebP derivatives have been cropped, resized, color-graded or re-lit for
 the game. The rocky towers, road mesh, buildings, fences and roadside props

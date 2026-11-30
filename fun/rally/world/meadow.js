@@ -1,20 +1,17 @@
 import * as THREE from 'three';
-import { noise, smooth } from './geology/surface.js';
+import { noise, pastureRelief, smooth } from './geology/surface.js';
 
-// All distances are in metres. Long bands of fresher growth follow the field,
-// with smaller variations from dry knolls and damp hollows inside each band.
+// Drainage follows the same hollows as the hillside mesh. Local variation
+// breaks up the boundary between drying grass and the thicker, damp growth.
 export function meadowMoisture(x, z) {
-  const drift = noise(x * 0.013, z * 0.013, 177) * 11;
-  const long = noise((x + z * 0.35 + drift) / 48, (z - x * 0.35) / 93, 57);
-  const local = noise((x + drift) / 14, z / 19, 612);
   const small = noise(x * 0.147, z * 0.105, 295);
-  return 0.09 + 0.82 * smooth(0.2, 0.83, long * 0.5 + local * 0.34 + small * 0.16);
+  return smooth(-1.65, 1.65, -pastureRelief(x, z) + (small - 0.5) * 0.87);
 }
 
-const hay = new THREE.Color(0xa69658);
-const warmClover = new THREE.Color(0x96914d);
-const turf = new THREE.Color(0x748449);
-const damp = new THREE.Color(0x567349);
+const hay = new THREE.Color(0xb19e70);
+const warmClover = new THREE.Color(0x8a8c55);
+const turf = new THREE.Color(0x657a4b);
+const damp = new THREE.Color(0x486638);
 
 // Linear diffuse albedo shared by the terrain material and the base of every
 // blade. Lighting and canopy shade are applied by their respective materials.

@@ -180,9 +180,16 @@ function garden(c, f, w, d, variant) {
   const gatePos = f.map([center, 0, front]);
   if (c.route.project(gatePos.x, gatePos.z).offset > 5.75) {
     laneFence(c, f, -w / 2 - 1.35, w / 2 + 1.7, front, center, variant % 3 !== 1);
-    if (variant % 3 === 0) {
-      const p = f.map([-w * 0.37, 0, front - 0.64]);
-      (c.gardenPlants ??= []).push({ x: p.x, z: p.z, kind: 'hazel', h: 1.85 });
+    // Garden hazel follows one side of the fence. Keep the walk to the
+    // front door open, including on the narrowest village plots.
+    const side = variant % 2 ? 1 : -1;
+    for (let along = 2.9; along < w / 2 + 0.8; along += 1.55) {
+      const p = f.map([center + side * along, 0, front - 0.92 - 0.24 * Math.sin(along + variant)]);
+      const road = c.route.project(p.x, p.z);
+      if (road.offset > road.width / 2 + 2 && c.free(p.x, p.z, 0.32))
+        (c.gardenPlants ??= []).push({
+          x: p.x, z: p.z, kind: 'hazel', h: 1.65 + 0.48 * Math.cos(along * 1.4 + variant),
+        });
     }
   }
   if (variant % 2 === 0) woodpile(f, -w * 0.32, -d / 2 - 0.65, 2.6);

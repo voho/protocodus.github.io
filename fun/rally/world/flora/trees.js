@@ -33,6 +33,7 @@ export function treePrototype(species, variation) {
     spruce = species === 'spruce',
     needle = pine || spruce;
   const phase = rng() * Math.PI * 2;
+  const asymmetric = variation === 2;
   const barkTint = oak
     ? [1.08, 1.0, 0.85]
     : pine
@@ -143,12 +144,12 @@ export function treePrototype(species, variation) {
     trunk = [];
   for (let j = 0; j <= 9; j++) {
     const t = j / 9;
-    const drift = oak ? 0.078 : pine ? 0.045 : 0.02;
+    const drift = (oak ? 0.078 : pine ? 0.045 : 0.02) * (asymmetric ? 1.65 : 1);
     trunk.push(
       V(
         drift * (Math.sin(t * 4.7 + phase) - Math.sin(phase)) * t,
         t * leaderHeight,
-        drift * Math.sin(t * 3.1) * t,
+        drift * Math.sin(t * 3.1) * t + (asymmetric ? 0.10 * t * t : 0),
       ),
     );
   }
@@ -173,11 +174,11 @@ export function treePrototype(species, variation) {
   if (spruce) {
     for (let layer = 0; layer < 11; layer++) {
       const t = layer / 11,
-        count = Math.round(8.4 - 3 * t);
+        count = Math.round((asymmetric ? 6.3 : 8.4) - 3 * t);
       for (let j = 0; j < count; j++) {
         const a = phase + (j / count) * 6.283 + layer * 2.17 + rng() * 0.25;
-        const base = fromTrunk(0.12 + 0.82 * t + (rng() - 0.5) * 0.067);
-        const reach = 0.245 * (1 - 0.87 * t) * (0.82 + 0.32 * rng()),
+        const base = fromTrunk((asymmetric ? 0.24 + 0.70 * t : 0.12 + 0.82 * t) + (rng() - 0.5) * 0.067);
+        const reach = 0.245 * (1 - 0.87 * t) * (0.82 + 0.32 * rng()) * (asymmetric ? 1 + .42 * Math.cos(a - phase) : 1),
           tip = base.clone().add(radial(a, reach, -0.006 + 0.038 * t));
         const mid = base.clone().lerp(tip, 0.58);
         mid.y -= reach * 0.19;
@@ -210,13 +211,18 @@ export function treePrototype(species, variation) {
       }
     }
   } else {
-    const limbs = oak ? 16 : pine ? 20 : 18;
+    const limbs = asymmetric ? (oak ? 10 : pine ? 13 : 14) : oak ? 16 : pine ? 20 : 18;
     for (let j = 0; j < limbs; j++) {
-      const t = j / (limbs - 1),
-        level = oak ? 0.26 + 0.69 * t : pine ? 0.5 + 0.48 * t : 0.32 + 0.62 * t;
+      const t = j / (limbs - 1);
+      // A low spreading oak, a high-crowned beech and a flat-topped pine
+      // have distinct scaffold limbs even when their leaves are silhouettes.
+      const first = asymmetric ? (oak ? .16 : pine ? .63 : .46) : oak ? .26 : pine ? .50 : .32;
+      const last = oak ? .95 : pine ? .98 : .94;
+      const level = first + (last - first) * t;
       const joint = fromTrunk(level),
         a = phase + j * 2.39996 + (rng() - 0.5) * 0.8;
-      const reach = (oak ? 0.39 : pine ? 0.27 : 0.29) * (1 - 0.68 * t * t) * (0.79 + 0.34 * rng());
+      const spread = asymmetric ? (oak ? 1.20 : pine ? 1.40 : .87) * (1 + .36 * Math.cos(a - phase)) : 1;
+      const reach = (oak ? 0.39 : pine ? 0.27 : 0.29) * (1 - 0.68 * t * t) * (0.79 + 0.34 * rng()) * spread;
       const upturn = (oak ? 0.12 : pine ? 0.08 : 0.14) + 0.06 * rng();
       const elbow = joint.clone().add(radial(a + 0.23, reach * 0.39, upturn * 0.79));
       const arm = joint.clone().add(radial(a, reach, upturn));

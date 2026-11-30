@@ -99,6 +99,11 @@ export function* dressUnderstorySteps(c, card, tree) {
     [0.832, -1, 33, 0.47, 42],
     [0.885, 1, 31, 0.89, 39],
     [0.964, -1, 29, -0.52, 33],
+    [0.102, -1, 25, -1.03, 48],
+    [0.137, 1, 21, 0.74, 36],
+    [0.744, -1, 28, 0.82, 49],
+    [0.81, 1, 31, -0.87, 56],
+    [0.905, -1, 23, 0.64, 38],
   ];
   for (const [fraction, side, off, turn, length] of hedges) {
     const d = fraction * L,

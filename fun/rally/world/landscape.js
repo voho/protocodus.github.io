@@ -1,4 +1,4 @@
-import { pavementOffset, pavementMoisture } from '../road-surface.js';
+import { pavementDistance, pavementOffset, pavementMoisture, runoutLength } from '../road-surface.js';
 import { sampleRoadside, roadsideEnvironment } from './roadside-probes.js';
 import * as THREE from 'three';
 import { finishSteps } from './construction.js';
@@ -114,7 +114,7 @@ export function* buildGroundSteps(ctx) {
         field2=texture2D(groundMixMap,vec2(-vMapUv.y,vMapUv.x)*.068+.37).rgb;
         fine=texture2D(groundMixMap,vMapUv*.31+field.rg*.032).rgb;
         vec3 grassTexel=texture2D(map,vMapUv*1.43+field.rb*.065).rgb;
-        vec3 leaves=texture2D(woodsMap,vMapUv*1.80+fine.gb*.10).rgb;
+        vec3 leaves=texture2D(woodsMap,vWorldPos.xz*.73).rgb;
         vec3 soil=texture2D(sedimentMap,vec2(vMapUv.y,-vMapUv.x)*1.26).rgb;
         wooded=clamp(vLandData.z*(.80+.36*field.g+.20*(fine.b-.50)),0.,.98);
         bare=smoothstep(.41,.88,.48*field.b+.26*fine.g+.18*field2.r+vSlope*.64);
@@ -129,21 +129,29 @@ export function* buildGroundSteps(ctx) {
         vec3 detail=mix(grassTexel/vec3(.201,.204,.067),rested/vec3(.149,.191,.086),moisture*.78);
         detail=mix(detail,straw/vec3(.253,.246,.109),hay*.64);
         vec3 grain=mix(vec3(dot(detail,vec3(.26,.62,.12))),detail,.34);
-        vec3 grass=vMeadow.rgb*clamp(mix(vec3(1.),grain,.80),vec3(.38),vec3(2.05));
+        vec3 grass=vMeadow.rgb*clamp(mix(vec3(1.),grain,.95),vec3(.32),vec3(2.18));
         float cloverWarm = smoothstep(.56,.86,field2.r*.65+field.r*.35)*(1.-wooded);
         grass *= mix(vec3(1.), vec3(1.12, 1.03, 0.80), cloverWarm * .45);
         duff=smoothstep(.29,.84,field.g*.62+field2.b*.22+fine.r*.26);
-        vec3 litter=mix(leaves*mix(vec3(.80,.63,.49),vec3(.57,.67,.53),field.r),
-                        soil*vec3(.73,.65,.51),duff*.64);
+        vec3 litter=mix(leaves*mix(vec3(1.02,.93,.83),vec3(.82,.88,.81),field.r),
+                        soil*vec3(.73,.65,.51),duff*.39);
         damp=smoothstep(.40,.78,vMeadow.w+(.5-field.b)*.20);
         litter*=mix(vec3(1.10,1.02,.93),vec3(.65,.77,.71),damp);
         vec3 covered=mix(mix(grass,soil*.93,bare*mix(.06,.66,wooded)),litter,wooded);
         outcrop=smoothstep(.11,.32,vSlope)*smoothstep(.35,2.4,vMargin);
-        vec2 slopeUV = vec2(vWorldPos.x * 0.21 + vWorldPos.z * 0.17, vWorldPos.y * 0.34);
-        vec3 slopeSoil = texture2D(sedimentMap, slopeUV + field.rg * .08).rgb;
-        vec3 exposed=mix(soil,slopeSoil,.62)*vec3(1.09,.87,.68);
-        exposed=mix(exposed,vec3(.32,.27,.20)*(.55+fine.g*.84),.26+.28*field.r);
-        covered=mix(covered,exposed,outcrop*(.66+.26*field.b));
+        // Project from the ground on shallow cuts, and from the two side
+        // planes on steep cuts so grain retains its scale around a bend.
+        vec3 dx=dFdx(vWorldPos)*.37, dy=dFdy(vWorldPos)*.37;
+        if(outcrop>.001){
+          vec3 face=cross(dx,dy);
+          vec3 weights=face*face;
+          weights/=max(dot(weights,vec3(1.)),1e-16);
+          vec3 bankGrain=textureGrad(sedimentMap,vWorldPos.zy*.37,dx.zy,dy.zy).rgb*weights.x
+            + textureGrad(sedimentMap,vWorldPos.xz*.37,dx.xz,dy.xz).rgb*weights.y
+            + textureGrad(sedimentMap,vWorldPos.xy*.37,dx.xy,dy.xy).rgb*weights.z;
+          vec3 exposed=mix(bankGrain*vec3(1.14,.94,.75),litter,wooded*.37);
+          covered=mix(covered,exposed,outcrop*(.66+.26*field.b));
+        }
         if (vViewPosition.z < 145.0) {
           if (vPlinth < 1.62) {
             // Gravel and sandy earth beneath the eaves feather into the sward.
@@ -160,10 +168,11 @@ export function* buildGroundSteps(ctx) {
             covered=mix(covered,apron,rockSkirt*(.66+.27*fine.b));
           }
           if(vMargin<2.4) {
-            swept=1.-smoothstep(.22,.86,vMargin/(.61+.93*fine.r)+field.g*.37);
+            float bankWidth=.32+field2.r*.80+fine.g*.37;
+            swept=1.-smoothstep(bankWidth-.23,bankWidth+.28,vMargin+(fine.r-.5)*.42);
             vec3 chips=texture2D(gravelMap,vMapUv*2.14+field.rg*.12).rgb;
-            vec3 verge=mix(soil*.89,chips*.85,.16+.66*fine.g);
-            verge *= 0.84 + 0.16 * smoothstep(0.0, 0.95, max(0.0, vMargin));
+            vec3 verge=mix(soil*.82,chips*1.09,.42+.51*fine.g);
+            verge=mix(verge,leaves*(.68+.32*field.r),wooded*wooded);
             covered=mix(covered,verge,swept);
           }
         }
@@ -190,7 +199,9 @@ export function* buildGroundSteps(ctx) {
             soilSlope=vec2(-soilXY.y,soilXY.x)*inversesqrt(max(.16,1.-dot(soilXY,soilXY)));
             groundOcclusion=mix(1.,packedSoil.b*packedSoil.b,soilCover*proximity);
           }
-          vec2 slope=mix(swardSlope*1.65,soilSlope*1.36,soilCover);
+          // Sub-centimetre scan relief should roughen the verge without
+          // casting furrow-like highlights in grazing light.
+          vec2 slope=mix(swardSlope*.71,soilSlope*.54,soilCover);
           normal=normalize(tbn*vec3(slope*proximity,1.));
         } else if (vViewPosition.z < 270. && vLandData.w < 0.995 && soilCover < 0.85) {
           float farMix = (1. - smoothstep(surfaceRange, 270., vViewPosition.z)) * (1. - soilCover);
@@ -240,7 +251,7 @@ export function* buildGroundSteps(ctx) {
           const x = x0 + (i * tile) / cells,
             z = z0 + (j * tile) / cells;
           const p = route.project(x, z),
-            dist = p.offset - p.width / 2;
+            dist = pavementDistance(x, z, p, route.length) - p.width / 2;
           // Recess only the underlying terrain. The road and shoulder ribbons
           // provide the exact driving surface, independent of grid resolution.
           const recess = 0.4 * (1 - THREE.MathUtils.smoothstep(dist, 1.3, 5.4));
@@ -256,7 +267,7 @@ export function* buildGroundSteps(ctx) {
               const q = route.project(ex, ez);
               return (
                 route.heightAtProjection(ex, ez, q) -
-                0.4 * (1 - THREE.MathUtils.smoothstep(q.offset - q.width / 2, 1.3, 5.4))
+                0.4 * (1 - THREE.MathUtils.smoothstep(pavementDistance(ex, ez, q, route.length) - q.width / 2, 1.3, 5.4))
               );
             };
             y = THREE.MathUtils.lerp(edgeHeight(ux, uz), edgeHeight(ux + dx, uz + dz), t);
@@ -264,7 +275,7 @@ export function* buildGroundSteps(ctx) {
           pos.push(x, y, z);
           uv.push(x / 5.3, z / 5.3);
           terrainColor(ctx, x, z, p, p.offset, land, col, meadow);
-          margins.push(p.offset - p.width * 0.5, yards.cottageDistance(x, z), yards.rockDistance(x, z));
+          margins.push(dist, yards.cottageDistance(x, z), yards.rockDistance(x, z));
         }
       }
       const levels = tileLevels.get(cells);
@@ -490,12 +501,12 @@ export function* buildRoadSteps(ctx) {
         float track=max(traffic*.73,rubber*bend);
         pavement*=1.03-.16*traffic*(.36+.64*macro.r)-rubber*bend*(.12+.10*fine.b);
         float into=vRoadData.x-abs(m.x);
-        float margin=(.025+.35*macro.b*macro.r+.16*fine.g);
-        float stone=(1.-smoothstep(margin-.10,margin+.08,into))*smoothstep(.18,.73,fine.b+macro.r*.15);
+        float margin=.04+.23*macro.b+.25*fine.g+.21*woodland*macro.r;
+        float stone=1.-smoothstep(margin-.18,margin+.09,into+(grain.g-.12)*.26);
         if(stone > .001){
           vec3 grit=texture2D(sandMap,baseUv*2.7).rgb;
-          vec3 fall=texture2D(litterMap,baseUv*2.3+macro.rg*.11).rgb;
-          pavement=mix(pavement,mix(grit*.84,fall*.72,woodland*.58),stone*.85);
+          vec3 fall=texture2D(litterMap,vRoadWorld.xz*.73).rgb;
+          pavement=mix(pavement,mix(grit*.90,fall*.83,woodland*.90),stone*.90);
         }
         // Mineral aggregate breaks through the thin paint film. The same
         // sun, cast shadows, repairs and fissures now apply across the stripe.
@@ -528,7 +539,7 @@ export function* buildRoadSteps(ctx) {
         float polished=track*(.38+.62*macro.r)*(1.-stone);
         float roughRoad=clamp(.60+.37*roadRelief.b*roadRelief.b-.16*polished-.085*repair
           +.09*stone+.06*joint+.04*fissure*age,.60,.99);
-        roughRoad=mix(roughRoad,.26,joint*.75);
+        roughRoad=mix(roughRoad,.68,joint*.40);
         roughRoad=mix(roughRoad,.46,damp*.74);
         roughRoad=mix(roughRoad,.09+.09*fine.b,film*.92);`,
       )
@@ -560,9 +571,9 @@ export function* buildRoadSteps(ctx) {
   const fractions = [-1, -0.9, -0.65, -0.42, -0.14, 0, 0.14, 0.42, 0.65, 0.9, 1];
   const brightness = [0.83, 0.97, 0.94, 0.95, 0.97, 0.98, 0.97, 0.95, 0.94, 0.97, 0.83];
   // Split long ribbons so the GPU can cull distant sectors on hairpins.
-  for (let a = -38; a < route.length + 38; a += 185) {
+  for (let a = -runoutLength; a < route.length + runoutLength; a += 185) {
     yield .82 * Math.max(0, a) / route.length;
-    const b = Math.min(a + 185, route.length + 38);
+    const b = Math.min(a + 185, route.length + runoutLength);
     yield* strip(
       ctx,
       road,

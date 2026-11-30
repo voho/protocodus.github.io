@@ -6,6 +6,8 @@ import { chateauSteps, church } from './architecture/buildings.js';
 import { propertySteps, roadName } from './architecture/properties.js';
 import { farmDrive } from './architecture/driveways.js';
 import { makePaceNotes } from '../run.js';
+import { runoutLength } from '../road-surface.js';
+import { noise } from './geology/surface.js';
 
 function railTimber(c) {
   const map = c.texture('weathered_brown_planks');
@@ -130,6 +132,19 @@ function gates(c) {
   for (const d of [0, c.route.length]) {
     const p = c.route.sample(d);
     const span = p.width + 2.9;
+    // A staggered marshal lane gives the paved run-out a visible destination
+    // when approaching either clock. Keep the centre open behind the line.
+    if (c.geos.rallyTape) {
+      const out = d === 0 ? -1 : 1;
+      for (const side of [-1, 1]) {
+        const lateral = side * (p.width / 2 - 0.45);
+        const along = out * (runoutLength - (side === out ? 12 : 8));
+        const x = p.x + Math.sin(p.heading) * along + Math.cos(p.heading) * lateral;
+        const z = p.z - Math.cos(p.heading) * along + Math.sin(p.heading) * lateral;
+        c.instance(c.geos.rallyTape, c.mats.fabricProp, x, c.route.heightAt(x, z, d) + 0.05, z,
+          1, 1, 1, -p.heading + side * 0.16);
+      }
+    }
     if (c.geos.gantryTower && c.geos.gantryBeam) {
       c.instance(c.geos.gantryBeam, c.mats.metalProp, p.x, p.y + 4.55, p.z, span, 1, 1, -p.heading, 0xffffff);
     }
@@ -416,7 +431,11 @@ function* crags(c) {
         side * (R.sample(d).width / 2 + Math.max(width, depth) * 1.46 + 2.7 + c.random() * 2),
       );
       const y = R.heightAt(at.x, at.z) - 1.9;
-      rock(at.x, at.z, y, width, depth, 13 + c.random() * 12, { pines: c.random() > 0.38, obstacle: true });
+      // A jointed bed disappears below the trees between its standing piers.
+      // Vary the exposed height along each side of the cutting independently.
+      const exposure = noise(d / 42, side * 11, 305);
+      const height = (13 + c.random() * 12) * (0.27 + 0.98 * exposure);
+      rock(at.x, at.z, y, width, depth, height, { pines: c.random() > 0.38, obstacle: true });
     }
   const approach = R.project(186, -2691);
   const distance = approach.distance,
@@ -440,10 +459,16 @@ function* crags(c) {
   for (let i = -3; i <= 3; i++)
     for (let j = -2; j <= 2; j++) {
       yield;
-      const x = p.x + Math.sin(forward) * i * 7 + Math.cos(forward) * j * 6;
-      const z = p.z - Math.cos(forward) * i * 7 + Math.sin(forward) * j * 6;
+      // Keep a continuous seat beneath the masonry. Exposed outer beds
+      // step down at different distances from it and split along the joints.
+      const flank = Math.abs(j) === 2, end = Math.abs(i) === 3;
+      const weathering = noise(i * 1.13, j * 1.31, 407);
+      const across = j * 6 + (flank ? Math.sign(j) * (1.8 + 5.2 * weathering) : 0);
+      const along = i * 7 + (end ? Math.sign(i) * weathering * 3.8 : 0);
+      const x = p.x + Math.sin(forward) * along + Math.cos(forward) * across;
+      const z = p.z - Math.cos(forward) * along + Math.sin(forward) * across;
       const bottom = R.heightAt(x, z) - 4;
-      const lip = Math.max(0, (Math.abs(i) - 2) * 3, (Math.abs(j) - 1) * 3.1);
+      const lip = flank || end ? 3.6 + weathering * 6.3 : 0;
       rock(
         x,
         z,
@@ -451,7 +476,7 @@ function* crags(c) {
         7.4 + c.random() * 2,
         7 + c.random() * 2,
         platform - bottom - lip + (c.random() - 0.5) * 1.1,
-        { pines: false, obstacle: false, bench: true },
+        { pines: flank && weathering > 0.49, pineHeight: 3.5 + weathering * 2, obstacle: false, bench: !flank && !end },
       );
     }
   yield;
@@ -598,31 +623,35 @@ export function* placeLandmarksSteps(c) {
   if (c.geos.woodStack) {
     for (const [t, side, extra] of [
       [0.19, 1, 4.2],
-      [0.25, -1, 4.6],
-      [0.37, 1, 4.4],
       [0.48, -1, 5.2],
       [0.53, 1, 4.8],
       [0.61, 1, 4.3],
       [0.66, -1, 5.4],
       [0.72, 1, 4.5],
       [0.76, -1, 4.7],
-      [0.82, 1, 5.0],
     ]) {
       const p = route.sample(d(t));
       const a = c.at(d(t), side * (p.width / 2 + extra));
       if (!c.free(a.x, a.z, 1.8)) continue;
       c.reservations.push({ x: a.x, z: a.z, sx: 2.0, sz: 2.0 });
+      const yaw = a.angle + (c.random() - 0.5) * 0.56;
+      const cs = Math.cos(yaw), sn = Math.sin(yaw);
+      const bed = (x, z) => route.heightAt(a.x + x * cs + z * sn, a.z - x * sn + z * cs, p.distance);
+      const pitch = -Math.atan((bed(0, 1) - bed(0, -1)) / 2);
+      const roll = Math.atan((bed(1, 0) - bed(-1, 0)) / 2);
       c.instance(
         c.geos.woodStack,
         c.mats.woodProp ?? c.mats.prop,
         a.x,
-        a.y,
+        a.y - 0.055,
         a.z,
-        0.95 + c.random() * 0.2,
-        0.95 + c.random() * 0.15,
-        0.95 + c.random() * 0.2,
-        a.angle + (c.random() - 0.5) * 0.35,
+        0.87 + c.random() * 0.30,
+        0.88 + c.random() * 0.21,
+        0.98 + c.random() * 0.32,
+        yaw,
         0xffffff,
+        pitch,
+        roll,
       );
       if (extra < 6.0) c.route.obstacles.push({ x: a.x, z: a.z, radius: 1.15 });
     }
@@ -653,16 +682,21 @@ export function* placeLandmarksSteps(c) {
     for (const note of notes) {
       if (note.label !== 'Tight' && note.label !== 'Hairpin') continue;
       const side = note.right ? -1 : 1;
-      const geo = note.right ? c.geos.chevronRight : c.geos.chevronLeft;
       const count = note.label === 'Hairpin' ? 3 : 2;
-      for (let i = 0; i < count; i++) {
-        const atDist = Math.min(L - 4, note.distance + 4 + i * 9);
-        const road = route.sample(atDist);
-        const a = c.at(atDist, side * (road.width * 0.5 + 1.45));
-        if (!c.free(a.x, a.z, 0.8)) continue;
-        c.reservations.push({ x: a.x, z: a.z, sx: 0.9, sz: 0.9 });
-        c.instance(geo, c.mats.metalProp, a.x, a.y, a.z, 1, 1, 1, a.angle + side * 0.22, 0xffffff);
-        c.route.obstacles.push({ x: a.x, z: a.z, radius: 0.26 });
+      for (const reverse of [false, true]) {
+        const geo = note.right !== reverse ? c.geos.chevronRight : c.geos.chevronLeft;
+        for (let i = 0; i < count; i++) {
+          const inset = 4 + i * 9;
+          const atDist = reverse ? note.end - inset : note.distance + inset;
+          if (atDist < note.distance || atDist > note.end) continue;
+          const road = route.sample(atDist);
+          const a = c.at(atDist, side * (road.width * 0.5 + 1.45));
+          if (!c.free(a.x, a.z, 0.8)) continue;
+          const yaw = a.angle + (reverse ? Math.PI - side * 0.22 : side * 0.22);
+          c.reservations.push({ x: a.x, z: a.z, sx: 0.9, sz: 0.9 });
+          c.instance(geo, c.mats.metalProp, a.x, a.y, a.z, 1, 1, 1, yaw);
+          c.route.obstacles.push({ x: a.x, z: a.z, radius: 0.26 });
+        }
       }
       if (note.label === 'Hairpin' && c.geos.rallyTape) {
         for (let tIdx = 0; tIdx < 2; tIdx++) {

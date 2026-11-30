@@ -7,6 +7,7 @@ export function rockMaterial(c) {
   const deposit = c.texture('geology/terrain-variation');
   const pores = c.texture('geology/erosion');
   const bedding = c.texture('geology/bedding');
+  const unbedded = c.texture('rock_face');
   normal.colorSpace = deposit.colorSpace = pores.colorSpace = bedding.colorSpace = THREE.NoColorSpace;
   const material = new THREE.MeshStandardMaterial({
     map: c.texture('geology/tower-face'),
@@ -21,6 +22,7 @@ export function rockMaterial(c) {
     shader.uniforms.stoneDeposit = { value: deposit };
     shader.uniforms.erosionMap = { value: pores };
     shader.uniforms.bedding = { value: bedding };
+    shader.uniforms.unbedded = { value: unbedded };
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
@@ -35,7 +37,7 @@ export function rockMaterial(c) {
         '#include <common>',
         `#include <common>
       uniform float surfaceRange;
-      uniform sampler2D rockMoss, stoneDeposit, erosionMap, bedding;
+      uniform sampler2D rockMoss, stoneDeposit, erosionMap, bedding, unbedded;
       varying vec2 vWeather;
       varying vec3 vStone, vStoneNormal;
     `,
@@ -48,7 +50,11 @@ export function rockMaterial(c) {
       vec3 surface = normalize(vStoneNormal);
       vec3 weight = pow(abs(surface),vec3(3.));
       weight /= max(.001, weight.x+weight.y+weight.z);
-      float level = vStone.y + .046*vStone.x - .031*vStone.z;
+      // The strata continue through neighbouring pillars, but change dip
+      // and thickness across the formation. Some lenses pinch out entirely.
+      vec3 formation=textureLod(stoneDeposit,vStone.xz*.008+vec2(.13,.61),4.).rgb;
+      float level=vStone.y+.046*vStone.x-.031*vStone.z+.72*(formation.r-.5)
+                  +1.2*sin(vStone.y*.18+vStone.x*.021-vStone.z*.018);
       vec2 sideX = vec2(-vStone.z*.19, level*.212);
       vec2 sideZ = vec2(vStone.x*.19+.28, level*.212);
       vec2 roof = vStone.xz*vec2(.205,-.205);
@@ -65,21 +71,31 @@ export function rockMaterial(c) {
       float wall = 1.-smoothstep(.52,.90,abs(surface.y));
       vec2 country = vec2(vStone.x*.029+vStone.z*.037+vStone.y*.002,vStone.y*.008+vStone.z*.0025);
       vec3 stain = texture2D(stoneDeposit,country).rgb;
-      float softBand = layer.g * wall;
+      float massive=smoothstep(.25,.76,formation.g*.45+stain.r*.34+vWeather.y*.18+formation.b*.16);
+      float beddingExposure=wall*(1.-.93*massive);
+      float softBand = layer.g * beddingExposure;
       float iron = smoothstep(.49,.85,stain.r+.21*stain.b)*(.13+.87*layer.b)*wall;
       float crust = clamp(vWeather.y*(.36+1.53*smoothstep(.31,.71,stain.g+.12*stain.b))
                           + .58*softBand,0.,.96);
       // Silvery exposed grain, cool carbon crust under lips and pockets of ochre.
-      vec3 face = mix(grit, vec3(dot(grit,vec3(.26,.55,.19))),.44);
-      face *= vec3(1.06,1.085,1.11)*(1.+.15*weight.y);
-      face *= mix(vec3(1.),vec3(.25,.29,.33),crust);
-      face *= mix(vec3(1.),vec3(1.26,.83,.62),smoothstep(.14,.77,iron));
+      vec3 face = mix(grit, vec3(dot(grit,vec3(.26,.55,.19))),.65);
+      vec2 faceUV=vec2((vStone.x*.66-vStone.z*.75)*.24, vStone.y*.22);
+      vec3 stoneGrain=texture2D(unbedded,faceUV+formation.rb*.18).rgb;
+      float matrixGrain=clamp(dot(stoneGrain,vec3(.26,.55,.19))/.075,.44,1.8);
+      face=mix(face,vec3(.32,.297,.26)*matrixGrain,(.12+.80*massive)*wall);
+      // A rain-washed face can cross several bedding planes. Keep dark
+      // mineral runs on sheltered flanks and pale quartz on exposed walls.
+      float runoff=smoothstep(.38,.73,stain.g+.14*stain.r)*wall;
+      face=mix(face,vec3(.46,.445,.415),.36*runoff);
+      face *= vec3(1.12,1.12,1.10)*(1.+.11*weight.y);
+      face *= mix(vec3(1.),vec3(.31,.33,.36),crust*(1.-.47*runoff));
+      face *= mix(vec3(1.),vec3(1.16,.89,.75),smoothstep(.14,.77,iron));
       vec2 grainUV = vec2(vStone.x*.29 - vStone.z*.24, level*.35);
       vec3 pits = texture2D(erosionMap,grainUV+stain.rg*.05).rgb;
       float eroded = smoothstep(.46,.77,stain.b+.20*vWeather.y)*wall;
       float socket=pits.g*eroded, lip=pits.b*eroded;
       face *= 1.-.49*socket+.15*lip;
-      float seepage = smoothstep(.52, .88, layer.g) * smoothstep(.40, .82, stain.b) * wall;
+      float seepage = smoothstep(.52, .88, layer.g) * smoothstep(.40, .82, stain.b) * beddingExposure;
       face *= 1.0 - 0.18 * seepage;
       vec3 moss = texture2D(rockMoss, vStone.xz*.27+vec2(level*.15,level*.23)).rgb;
       float shelf = smoothstep(-.08,.7,surface.y);
@@ -97,20 +113,21 @@ export function rockMaterial(c) {
         '#include <normal_fragment_maps>',
         `
       vec3 detail = vec3(0.);
+      float grainStrength=mix(.82,.22,massive*wall);
       if (weight.x > .01) {
         vec3 nx = texture2D(normalMap,sideX).xyz*2.-1.;
-        detail += getTangentFrame(-vViewPosition,nonPerturbedNormal,sideX)*vec3(nx.xy*.82,nx.z)*weight.x;
+        detail += getTangentFrame(-vViewPosition,nonPerturbedNormal,sideX)*vec3(nx.xy*grainStrength,nx.z)*weight.x;
       }
       if (weight.z > .01) {
         vec3 nz = texture2D(normalMap,sideZ).xyz*2.-1.;
-        detail += getTangentFrame(-vViewPosition,nonPerturbedNormal,sideZ)*vec3(nz.xy*.82,nz.z)*weight.z;
+        detail += getTangentFrame(-vViewPosition,nonPerturbedNormal,sideZ)*vec3(nz.xy*grainStrength,nz.z)*weight.z;
       }
       if (weight.y > .01) {
         vec3 ny = texture2D(normalMap,roof).xyz*2.-1.;
         detail += getTangentFrame(-vViewPosition,nonPerturbedNormal,roof)*vec3(ny.xy*.75,ny.z)*weight.y;
       }
       normal = normalize(detail);
-      float relief=(layer.r-.52)*.23*wall - .044*socket + .013*lip;
+      float relief=(layer.r-.52)*.16*beddingExposure + (matrixGrain-1.)*.002*massive*wall - .034*socket + .010*lip;
       vec3 dx=dFdx(-vViewPosition), dy=dFdy(-vViewPosition);
       vec3 across=cross(dy,nonPerturbedNormal), along=cross(nonPerturbedNormal,dx);
       float det=dot(dx,across);

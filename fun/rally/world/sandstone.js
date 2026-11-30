@@ -45,7 +45,7 @@ export function sandstone(c) {
   c.cragTalus = [];
   const clusters = new Map();
 
-  function place(x, z, base, rx, rz, height, { pines = true, obstacle = true, bench = false } = {}) {
+  function place(x, z, base, rx, rz, height, { pines = true, pineHeight, obstacle = true, bench = false } = {}) {
     // A fixed set of survey parameters also keeps neighbouring stands stable
     // if a tower is rendered at a different mesh resolution.
     const plan = Array.from({ length: 26 }, () => c.random());
@@ -82,17 +82,17 @@ export function sandstone(c) {
     const beds = [];
     // Differential weathering can expose a thick pair of adjacent beds on
     // one block and leave most of its neighbour as a single sheer face.
-    const bedCount = 3 + Math.floor(plan[9] * 3);
-    let bedHeight = 0.1 + plan[22] * 0.08;
+    const bedCount = 1 + Math.floor(plan[9] * 4);
+    let bedHeight = 0.10 + plan[22] * 0.24;
     for (let i = 0; i < bedCount && bedHeight < 0.88; i++) {
       beds.push({
         y: height * bedHeight,
-        depth: 0.28 + plan[12 + i] ** 1.35 * 0.98,
+        depth: 0.12 + plan[12 + i] ** 1.6 * 0.91,
         turn: TAU * plan[17 + i],
         tilt: (plan[(i + 1) % 6] - 0.5) * 0.16,
         width: 0.14 + plan[i + 2] * 0.47,
       });
-      bedHeight += 0.074 + 0.225 * plan[7 + i];
+      bedHeight += 0.09 + 0.31 * plan[7 + i];
     }
     const candidates = [];
     for (let part = 0; part < spans.length; part++) {
@@ -107,8 +107,8 @@ export function sandstone(c) {
       const H = height * (main ? 1 : 0.43 + 0.43 * plan[20 + part]);
       const direction = TAU * plan[23] + part * 1.36,
         crown = bench ? 0.88 : 0.67 + 0.21 * plan[24];
-      const leanX = (plan[14 + part] - 0.5) * w * 0.32,
-        leanZ = (plan[18 + part] - 0.5) * l * 0.32;
+      const leanX = (plan[14 + part] - 0.5) * w * (bench ? 0.32 : 0.63),
+        leanZ = (plan[18 + part] - 0.5) * l * (bench ? 0.32 : 0.63);
       const faceSeam = TAU * plan[10 + part],
         alcove = TAU * plan[6 + part];
       const caveY = H * (0.17 + 0.39 * plan[16 + part]);
@@ -163,7 +163,7 @@ export function sandstone(c) {
           bed,
           tilt: bed.tilt * (u * w + v * l),
           ripple: 0.3 * Math.sin(2 * a + bed.turn),
-          exposed: 0.08 + 0.92 * smooth(-0.58, 0.76, Math.cos(a - bed.turn) + 0.32 * wave),
+          exposed: smooth(-0.24, 0.81, Math.cos(a - bed.turn) + 0.32 * wave),
         }));
         return {
           a,
@@ -189,7 +189,7 @@ export function sandstone(c) {
           const crestSplit = splitDepth * splitFace * closed;
           const buttress = 0.5 + 0.5 * Math.cos(a - direction - 0.7);
           const blockAge = noise(u * 1.8 + seed, v * 1.8 + t * 1.35, part) - 0.5;
-          const crest = crestAxis * closed * (form === 2 ? 1.75 : form === 3 ? 1.36 : 1);
+          const crest = crestAxis * closed * (bench ? 1 : Math.min(3.4, H * 0.14));
           let loss = 0,
             shade = 0;
           for (const { bed, exposed, tilt, ripple } of erosion) {
@@ -232,7 +232,7 @@ export function sandstone(c) {
             const channels = Math.sin(5 * a + direction + 0.17 * Math.sin(t * 5));
             loss += Math.max(0, channels) ** 4 * (0.13 + 0.15 * cheek) * smooth(0.27, 0.66, t);
           }
-          const scale = Math.max(0.46, foot - bevel + outline) + 0.14 * blockAge;
+          const scale = Math.max(0.46, foot - bevel + outline) + (bench ? 0.14 : 0.28) * blockAge;
           const xx = cx + u * Math.max(w * 0.27, w * scale - loss) + t * leanX;
           const zz = cz + v * Math.max(l * 0.27, l * scale - loss) + t * leanZ;
           const [wx, wz] = transform(xx, zz);
@@ -342,8 +342,7 @@ export function sandstone(c) {
     }
     if (obstacle) c.route.obstacles.push({ x, z, radius: Math.max(rx, rz) * 1.1 });
     if (pines) {
-      const pineHeight = 2.4 + c.random() * 4.1;
-      shelves.sites.push({ candidates, base, height, pineHeight });
+      shelves.sites.push({ candidates, base, height, pineHeight: pineHeight ?? 3.6 + c.random() * 4.7 });
     }
     return base + height;
   }
