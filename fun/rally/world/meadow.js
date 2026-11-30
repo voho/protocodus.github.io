@@ -34,5 +34,5 @@ export function meadowAlbedo(x, z, out, moisture = meadowMoisture(x, z)) {
   const strength = smooth(0.52, 0.8, patch) * 0.75;
   out.lerp(kind < 0.34 ? sedge : kind < 0.62 ? regrowth : sorrel, strength);
   const mottle = 0.8 + 0.4 * noise(x * 0.12, z * 0.085, 503);
-  return out.multiplyScalar(mottle).lerp(earth, groundWear(x, z) * 0.85);
+  return out.multiplyScalar(mottle).lerp(earth, groundWear(x, z) * 0.3);
 }

@@ -6,7 +6,7 @@ import { reliefUV } from './relief.js';
 import { fieldMargins } from './grass-surface.js';
 import { meadowAlbedo } from './meadow.js';
 import { woodlandHabitat } from './flora/habitat.js';
-import { noise } from './geology/surface.js';
+import { groundWear, noise } from './geology/surface.js';
 import { placeRoadDebrisSteps } from './geology/debris.js';
 
 function geometry(positions, uvs, indices, colors) {
@@ -89,16 +89,16 @@ export function* buildGroundSteps(ctx) {
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        '#include <common>\nattribute vec3 margin; attribute vec4 landData; attribute vec4 meadowBase; varying vec4 vMeadow; varying float vMargin; varying float vPlinth; varying float vRockFoot; varying vec4 vLandData; varying float vSlope; varying vec3 vWorldPos;',
+        '#include <common>\nattribute vec4 margin; attribute vec4 landData; attribute vec4 meadowBase; varying vec4 vMeadow; varying float vMargin; varying float vWear; varying float vPlinth; varying float vRockFoot; varying vec4 vLandData; varying float vSlope; varying vec3 vWorldPos;',
       )
       .replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\nvLandData = landData; vMeadow=meadowBase; vMargin=margin.x; vPlinth=margin.y; vRockFoot=margin.z; vSlope=1.-abs(normal.y); vWorldPos=(modelMatrix*vec4(position,1.)).xyz;',
+        '#include <begin_vertex>\nvLandData = landData; vMeadow=meadowBase; vMargin=margin.x; vPlinth=margin.y; vRockFoot=margin.z; vWear=margin.w; vSlope=1.-abs(normal.y); vWorldPos=(modelMatrix*vec4(position,1.)).xyz;',
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform float surfaceRange, uWindTime; uniform sampler2D soilReliefMap, woodsMap, orthoMap, sedimentMap, groundMixMap, lowMeadowMap, dryPastureMap, gravelMap, rockFloor; varying vec4 vMeadow; varying float vMargin; varying float vPlinth; varying float vRockFoot; varying vec4 vLandData; varying float vSlope; varying vec3 vWorldPos;',
+        '#include <common>\nuniform float surfaceRange, uWindTime; uniform sampler2D soilReliefMap, woodsMap, orthoMap, sedimentMap, groundMixMap, lowMeadowMap, dryPastureMap, gravelMap, rockFloor; varying float vWear; varying vec4 vMeadow; varying float vMargin; varying float vPlinth; varying float vRockFoot; varying vec4 vLandData; varying float vSlope; varying vec3 vWorldPos;',
       )
       .replace(
         '#include <map_fragment>',
@@ -138,6 +138,14 @@ export function* buildGroundSteps(ctx) {
         damp=smoothstep(.40,.78,vMeadow.w+(.5-field.b)*.20);
         litter*=mix(vec3(1.10,1.02,.93),vec3(.65,.77,.71),damp);
         vec3 covered=mix(mix(grass,soil*.93,bare*mix(.06,.66,wooded)),litter,wooded);
+        // Broken turf: the texture grain tears the edge of each patch.
+        float worn=smoothstep(.36,.6,vWear+(fine.g-.5)*.5+(field2.r-.5)*.28)*(1.-wooded);
+        // Grass yellows and thins in a ring before the soil shows through.
+        float fringe=smoothstep(.16,.4,vWear+(fine.r-.5)*.4)*(1.-wooded);
+        covered=mix(covered,covered*vec3(1.42,1.20,.72),fringe*.55);
+        // The grit scan is far darker than dry earth; keep its grain only.
+        vec3 earth=soil/vec3(.085,.074,.057)*mix(vec3(.27,.20,.13),vec3(.13,.10,.075),damp);
+        covered=mix(covered,mix(earth,texture2D(gravelMap,vMapUv*1.9+field.rb*.1).rgb*.8,fine.b*fine.b*.5),worn);
         outcrop=smoothstep(.11,.32,vSlope)*smoothstep(.35,2.4,vMargin);
         // Project from the ground on shallow cuts, and from the two side
         // planes on steep cuts so grain retains its scale around a bend.
@@ -168,7 +176,7 @@ export function* buildGroundSteps(ctx) {
             covered=mix(covered,apron,rockSkirt*(.66+.27*fine.b));
           }
           if(vMargin<2.4) {
-            float bankWidth=.32+field2.r*.80+fine.g*.37;
+            float bankWidth=.12+field2.r*fine.g*2.6+fine.b*.45;
             swept=1.-smoothstep(bankWidth-.23,bankWidth+.28,vMargin+(fine.r-.5)*.42);
             vec3 chips=texture2D(gravelMap,vMapUv*2.14+field.rg*.12).rgb;
             vec3 verge=mix(soil*.82,chips*1.09,.42+.51*fine.g);
@@ -176,7 +184,7 @@ export function* buildGroundSteps(ctx) {
             covered=mix(covered,verge,swept);
           }
         }
-        soilCover=max(max(wooded*(.69+.28*duff),outcrop),max(max(bare*.47,swept),max(drip,rockSkirt*.76)));
+        soilCover=max(max(max(wooded*(.69+.28*duff),worn),outcrop),max(max(bare*.47,swept),max(drip,rockSkirt*.76)));
         vec3 distant=vLandData.w > 0.001 ? texture2D(orthoMap, vLandData.xy).rgb * (0.90 + 0.20 * fine.g) : covered;
         diffuseColor.rgb*=mix(covered,distant,vLandData.w) * cloudDapple;
       }`,
@@ -275,13 +283,13 @@ export function* buildGroundSteps(ctx) {
           pos.push(x, y, z);
           uv.push(x / 5.3, z / 5.3);
           terrainColor(ctx, x, z, p, p.offset, land, col, meadow);
-          margins.push(dist, yards.cottageDistance(x, z), yards.rockDistance(x, z));
+          margins.push(dist, yards.cottageDistance(x, z), yards.rockDistance(x, z), groundWear(x, z));
         }
       }
       const levels = tileLevels.get(cells);
       const terrain = geometry(pos, uv, levels[0], col);
       terrain.setAttribute('meadowBase', new THREE.Float32BufferAttribute(meadow, 4));
-      terrain.setAttribute('margin', new THREE.Float32BufferAttribute(margins, 3));
+      terrain.setAttribute('margin', new THREE.Float32BufferAttribute(margins, 4));
       terrain.setAttribute('landData', new THREE.Float32BufferAttribute(land, 4));
       const mesh = new THREE.Mesh(terrain, ground);
       mesh.userData.levels = levels;
@@ -302,7 +310,7 @@ export function* buildGroundSteps(ctx) {
           group.uv.push(uv[a * 2], uv[a * 2 + 1]);
           group.col.push(col[a * 3], col[a * 3 + 1], col[a * 3 + 2]);
           group.meadow.push(meadow[a * 4], meadow[a * 4 + 1], meadow[a * 4 + 2], meadow[a * 4 + 3]);
-          group.margins.push(margins[3 * a], margins[3 * a + 1], margins[3 * a + 2]);
+          group.margins.push(margins[4 * a], margins[4 * a + 1], margins[4 * a + 2], margins[4 * a + 3]);
           group.land.push(land[a * 4], land[a * 4 + 1], land[a * 4 + 2], land[a * 4 + 3]);
           if (i && j) {
             const v = base + j * 9 + i;
@@ -318,7 +326,7 @@ export function* buildGroundSteps(ctx) {
     yield;
     const geom = geometry(g.pos, g.uv, g.idx, g.col);
     geom.setAttribute('meadowBase', new THREE.Float32BufferAttribute(g.meadow, 4));
-    geom.setAttribute('margin', new THREE.Float32BufferAttribute(g.margins, 3));
+    geom.setAttribute('margin', new THREE.Float32BufferAttribute(g.margins, 4));
     geom.setAttribute('landData', new THREE.Float32BufferAttribute(g.land, 4));
     const coarse = new THREE.Mesh(geom, ground);
     coarse.userData.terrain = true;
@@ -376,7 +384,7 @@ function* strip(ctx, material, start, end, cross, spacing, surface) {
         uv.push(x / 5.3, z / 5.3);
         terrainColor(ctx, x, z, p, Math.abs(l), land, colors, meadow);
         const marginsAt = fieldMargins(ctx);
-        margins.push(Math.abs(l) - half, marginsAt.cottageDistance(x, z), marginsAt.rockDistance(x, z));
+        margins.push(Math.abs(l) - half, marginsAt.cottageDistance(x, z), marginsAt.rockDistance(x, z), groundWear(x, z));
       } else {
         uv.push(l / 4, d / 4);
         const mottling = 0.98 + 0.025 * Math.sin(d * 0.24 + l * 0.2) + 0.014 * Math.sin(d * 0.57 + l * 0.1);
@@ -396,7 +404,7 @@ function* strip(ctx, material, start, end, cross, spacing, surface) {
   if (surface === 'verge') {
     geo.setAttribute('meadowBase', new THREE.Float32BufferAttribute(meadow, 4));
     geo.setAttribute('landData', new THREE.Float32BufferAttribute(land, 4));
-    geo.setAttribute('margin', new THREE.Float32BufferAttribute(margins, 3));
+    geo.setAttribute('margin', new THREE.Float32BufferAttribute(margins, 4));
   }
   const mesh = new THREE.Mesh(geo, material);
   mesh.userData.contactRibbon = true;
@@ -502,6 +510,11 @@ export function* buildRoadSteps(ctx) {
         pavement*=1.03-.16*traffic*(.36+.64*macro.r)-rubber*bend*(.12+.10*fine.b);
         float into=vRoadData.x-abs(m.x);
         float margin=.04+.23*macro.b+.25*fine.g+.21*woodland*macro.r;
+        // The edge of old tarmac is never a ruled line. Verge soil washes
+        // across it in long tongues and the lip crumbles away in bites.
+        vec3 ragged=texture2D(roadMixMap,vec2(m.y*.0093+.31,m.x*.021)).rgb;
+        margin+=smoothstep(.46,.78,ragged.g)*(.35+.75*fine.b)+smoothstep(.62,.8,fine.r)*.3
+          +.07*sin(m.y*1.9+ragged.r*14.);
         float stone=1.-smoothstep(margin-.18,margin+.09,into+(grain.g-.12)*.26);
         if(stone > .001){
           vec3 grit=texture2D(sandMap,baseUv*2.7).rgb;
@@ -526,7 +539,7 @@ export function* buildRoadSteps(ctx) {
         float mineral=dot(aggregate,vec3(.27,.62,.11));
         float wear=clamp(.62+(fine.g-.5)*.77+(macro.r-.5)*.42, .24,.94);
         float flecks=smoothstep(.012,.091,mineral);
-        float paint=clamp(mask,0.,1.)*wear*(.35+.65*flecks)*(1.-repair*.93)*(1.-fissure*age*.89);
+        float paint=clamp(mask,0.,1.)*(1.-stone)*wear*(.35+.65*flecks)*(1.-repair*.93)*(1.-fissure*age*.89);
         pavement=mix(pavement,vec3(.56,.54,.445)*(.69+mineral*.9),paint);
         float damp=smoothstep(.035,.57,vWet*(.78+.56*macro.g)+(fine.g-.52)*.40);
         damp*=smoothstep(.01,.18,vWet);

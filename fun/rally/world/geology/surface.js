@@ -43,17 +43,17 @@ function scarp(x, z) {
 
 export function roughGround(x, z) {
   const vigour = 0.3 + 0.7 * smooth(0.25, 0.7, noise(x / 67, z / 59, 811));
-  const mound = smooth(0, 1, Math.abs(2 * noise(x / 11, z / 9.5, 431) - 1));
+  const mound = smooth(0, 1, Math.abs(2 * noise(x / 8.5, z / 7.5, 431) - 1));
   const knob = smooth(0, 1, Math.abs(2 * noise(x / 4.6, z / 5.1, 187) - 1));
   // Only ever rises: the brook is cut to the level of the ground beside it.
-  return vigour * Math.max(0, mound * 1.25 + knob * 0.45 + scarp(x, z) * 0.6 - 0.55);
+  return vigour * Math.max(0, mound * 1.5 + knob * 0.45 + scarp(x, z) * 0.8 - 0.6);
 }
 
 // Where the turf is broken: 1 on the face of a scarp and in the creases
 // between mounds, where water runs and stock walk.
 export function groundWear(x, z) {
   const face = scarp(x, z);
-  const crease = 1 - smooth(0.02, 0.2, Math.abs(2 * noise(x / 11, z / 9.5, 431) - 1));
+  const crease = 1 - smooth(0.02, 0.2, Math.abs(2 * noise(x / 8.5, z / 7.5, 431) - 1));
   const scuff = smooth(0.7, 0.86, noise(x / 3.1, z / 2.7, 644));
   return Math.max(4 * face * (1 - face), crease * 0.8, scuff * 0.7);
 }

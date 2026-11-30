@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { finishSteps } from './construction.js';
 import { speciesNames, treePrototype, treeMaterials, treeLodShader } from './flora/trees.js';
-import { hash } from './geology/surface.js';
+import { groundWear, hash } from './geology/surface.js';
 import { dressFenceMarginsSteps, dressUnderstorySteps } from './flora/understory.js';
 import { crownDimensions } from './flora/impostors.js';
 import { canopyCards } from './flora/canopies.js';
@@ -297,6 +297,34 @@ export function* plantStageSteps(c) {
           0xffffff,
         );
       }
+    }
+  }
+  // Loose stones collect where the turf is broken. Hashes keep this pass from
+  // shifting the random sequence that places everything after it.
+  const pebble = c.mats.stone.clone();
+  Object.assign(pebble.userData, { range: 130, cellSize: 96, understory: true });
+  for (let i = 0, d = 6; d < L; i++, d += 1.1 + hash(i, 1, 908) * 1.6) {
+    if (!(i % 24)) yield;
+    const p = route.sample(d),
+      side = hash(i, 2, 908) < 0.5 ? -1 : 1;
+    const spot = c.at(d, side * (p.width / 2 + 1.2 + hash(i, 3, 908) ** 1.5 * 24));
+    if (groundWear(spot.x, spot.z) < 0.5 || !c.free(spot.x, spot.z, 0.3)) continue;
+    for (let j = 0, n = 1 + Math.floor(hash(i, 4, 908) * 4); j < n; j++) {
+      const x = spot.x + (hash(i, j, 911) - 0.5) * 1.8,
+        z = spot.z + (hash(i, j, 912) - 0.5) * 1.8,
+        size = 0.07 + hash(i, j, 913) ** 2 * 0.3;
+      c.instance(
+        c.geos.boulder,
+        pebble,
+        x,
+        route.heightAt(x, z, d) - size * 0.25,
+        z,
+        size * 1.4,
+        size * 0.8,
+        size * 1.1,
+        hash(i, j, 914) * 6.3,
+        0xc9c2ad,
+      );
     }
   }
   yield 0.22;
