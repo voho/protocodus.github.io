@@ -1,0 +1,22 @@
+{
+  "sets": [
+    {
+      "name": "bark",
+      "source": "pine_bark",
+      "metres": 2.0,
+      "albedo": [0.1386, 0.089, 0.0541]
+    },
+    {
+      "name": "planks",
+      "source": "old_planks_02",
+      "metres": 2.0,
+      "albedo": [0.123, 0.0915, 0.0638]
+    },
+    {
+      "name": "roof",
+      "source": "roof_slates_02",
+      "metres": 3.0,
+      "albedo": [0.2947, 0.2516, 0.1925]
+    }
+  ]
+}

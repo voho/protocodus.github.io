@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="robots" content="noindex">
+  <title>Steil texture array probe</title>
+  <style>
+    body { margin: 0; background: #222; color: #ddd; font: 12px/1.4 system-ui, sans-serif; }
+    #sheet { position: relative; width: 960px; }
+    canvas { display: block; }
+    #sheet span { position: absolute; padding: 0 4px; background: #000a; }
+  </style>
+</head>
+<body>
+  <div id="sheet"><canvas id="view" width="960" height="1600"></canvas></div>
+  <script type="module">
+    // Proof that js/texture-array.js puts the packed WebPs on the GPU as
+    // stored. The sheet draws every layer of every array (colour above,
+    // alpha below); tests/texture-check.mjs calls __probe.measure() and
+    // compares what it reads back with texture-array.json, written by
+    // tools/textures/fetch_polyhaven.py from the source maps.
+    import * as THREE from '../../../../assets/vendor/three/three.module.min.js';
+    import { loadTextureArray } from '../../js/texture-array.js';
+
+    const CELL = 160;
+    const canvas = document.getElementById('view');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, preserveDrawingBuffer: true });
+    renderer.autoClear = false;
+    const gl = renderer.getContext();
+
+    const expected = await (await fetch('./texture-array.json')).json();
+    const url = (folder, name, kind) => new URL(`../../assets/textures/${folder}/${name}-${kind}.webp`, import.meta.url).href;
+    const stack = (folder, kind, colorSpace, anisotropy) => loadTextureArray(THREE, renderer,
+      expected[folder].map((set) => url(folder, set.name, kind)), { colorSpace, anisotropy });
+
+    const arrays = {
+      'ground-a': stack('ground', 'a', THREE.SRGBColorSpace, 8),
+      'ground-n': stack('ground', 'n', THREE.NoColorSpace, 4),
+      'surface-a': stack('surface', 'a', THREE.SRGBColorSpace, 8),
+      'surface-n': stack('surface', 'n', THREE.NoColorSpace, 4),
+      // One good layer and one that does not exist: the second must come out grey.
+      broken: loadTextureArray(THREE, renderer, [url('surface', 'planks', 'a'), url('surface', 'missing', 'a')],
+        { colorSpace: THREE.SRGBColorSpace }),
+    };
+
+    const material = new THREE.ShaderMaterial({
+      uniforms: { uMap: { value: null }, uLayer: { value: 0 }, uLod: { value: 0 }, uAlpha: { value: 0 },
+        uEncode: { value: 0 }, uShift: { value: 0 } },
+      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: `
+        precision highp sampler2DArray;
+        uniform sampler2DArray uMap;
+        uniform float uLayer, uLod, uAlpha, uEncode, uShift;
+        varying vec2 vUv;
+        void main() {
+          vec4 texel = uLod < 0.0 ? texture(uMap, vec3(vUv + uShift, uLayer)) : textureLod(uMap, vec3(vUv + uShift, uLayer), uLod);
+          // An sRGB array is sampled as linear light; encoding it again gives
+          // back the bytes in the file, which is what the check compares.
+          vec3 encoded = mix(texel.rgb * 12.92, 1.055 * pow(texel.rgb, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, texel.rgb));
+          vec3 rgb = mix(texel.rgb, encoded, uEncode);
+          gl_FragColor = vec4(mix(rgb, vec3(texel.a), uAlpha), 1.0);
+        }`,
+      depthTest: false, depthWrite: false,
+    });
+    const scene = new THREE.Scene();
+    scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material));
+    const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    const target = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false });
+
+    function draw(name, layer, { lod = 0, alpha = false, shift = 0 }) {
+      const { texture } = arrays[name];
+      const u = material.uniforms;
+      u.uMap.value = texture;
+      u.uLayer.value = layer;
+      u.uLod.value = lod;
+      u.uAlpha.value = alpha ? 1 : 0;
+      u.uEncode.value = texture.colorSpace === THREE.SRGBColorSpace ? 1 : 0;
+      u.uShift.value = shift;
+      renderer.render(scene, camera);
+    }
+
+    // One texel per pixel at lod 0, so the bytes read are the bytes stored.
+    function read(name, layer, options) {
+      const size = options.lod ? 4 : arrays[name].texture.image.width;
+      target.setSize(size, size);
+      renderer.setRenderTarget(target);
+      draw(name, layer, options);
+      const pixels = new Uint8Array(size * size * 4);
+      renderer.readRenderTargetPixels(target, 0, 0, size, size, pixels);
+      renderer.setRenderTarget(null);
+      return pixels;
+    }
+
+    const toLinear = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+
+    function measureLayer(name, layer, lowAlpha) {
+      const rgb = read(name, layer, {});
+      const a = read(name, layer, { alpha: true });
+      const count = rgb.length / 4;
+      const mean = [0, 0, 0, 0], top = [0, 0, 0, 0], low = [0, 0, 0], linear = [0, 0, 0];
+      let lowCount = 0;
+      for (let i = 0; i < count; i++) {
+        const texel = [rgb[i * 4], rgb[i * 4 + 1], rgb[i * 4 + 2], a[i * 4]];
+        for (let c = 0; c < 4; c++) mean[c] += texel[c];
+        // Row 0 of a read-back is v = 0, so the second half is the top of the picture.
+        if (i >= count / 2) for (let c = 0; c < 4; c++) top[c] += texel[c];
+        if (texel[3] <= lowAlpha * 255 + 0.5) { lowCount++; for (let c = 0; c < 3; c++) low[c] += texel[c]; }
+        for (let c = 0; c < 3; c++) linear[c] += toLinear(texel[c] / 255);
+      }
+      const coarse = read(name, layer, { lod: 20 });
+      const coarseAlpha = read(name, layer, { lod: 20, alpha: true });
+      const shifted = read(name, layer, { shift: 1 });
+      let wrap = 0;
+      for (let i = 0; i < rgb.length; i++) wrap = Math.max(wrap, Math.abs(rgb[i] - shifted[i]));
+      return {
+        size: Math.sqrt(count),
+        mean: mean.map((v) => v / count / 255),
+        top: top.map((v) => v / (count / 2) / 255),
+        low: low.map((v) => v / lowCount / 255),
+        linear: linear.map((v) => v / count),
+        // The last mip level: the whole layer averaged by the GPU.
+        coarse: [coarse[0], coarse[1], coarse[2], coarseAlpha[0]].map((v) => v / 255),
+        // Largest byte difference between the layer and itself one repeat away.
+        wrap,
+      };
+    }
+
+    function sheet() {
+      const names = Object.keys(arrays);
+      const holder = document.getElementById('sheet');
+      renderer.setRenderTarget(null);
+      renderer.setViewport(0, 0, canvas.width, canvas.height);
+      renderer.clear();
+      names.forEach((name, row) => {
+        const depth = arrays[name].texture.image.depth;
+        for (let layer = 0; layer < depth; layer++) {
+          for (const alpha of [false, true]) {
+            const y = (row * 2 + (alpha ? 1 : 0)) * CELL;
+            renderer.setViewport(layer * CELL, canvas.height - y - CELL, CELL, CELL);
+            // lod −1 lets the hardware pick the level: the sheet is drawn
+            // from the mip chain, not from the full-size layer.
+            draw(name, layer, { lod: -1, alpha });
+          }
+        }
+        const label = document.createElement('span');
+        label.textContent = `${name}: rgb above, alpha below`;
+        label.style.top = `${row * 2 * CELL}px`;
+        holder.append(label);
+      });
+    }
+
+    window.__probe = {
+      ready: Promise.all(Object.values(arrays).map((entry) => entry.ready)).then(sheet),
+      measure() {
+        const out = {};
+        for (const folder of ['ground', 'surface']) {
+          for (const kind of ['a', 'n']) {
+            out[`${folder}-${kind}`] = expected[folder].map((set, layer) =>
+              measureLayer(`${folder}-${kind}`, layer, set[kind].lowAlpha));
+          }
+        }
+        out.broken = [0, 1].map((layer) => measureLayer('broken', layer, 1));
+        out.glError = gl.getError();
+        sheet();
+        return out;
+      },
+      // Lose the context, get it back, refill every array and measure again.
+      async restore() {
+        const lose = gl.getExtension('WEBGL_lose_context');
+        const event = (type) => new Promise((resolve) => canvas.addEventListener(type, resolve, { once: true }));
+        const lost = event('webglcontextlost'), back = event('webglcontextrestored');
+        lose.loseContext();
+        await lost;
+        // Chromium refuses a restore requested while the lost event is still being dispatched.
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        lose.restoreContext();
+        await back;
+        // three still holds the dead context's framebuffer for the read-back
+        // target and deletes it here, which Chromium flags; that error is the
+        // probe's own and is cleared so it cannot be blamed on the arrays.
+        target.dispose();
+        gl.getError();
+        await Promise.all(Object.values(arrays).map((entry) => entry.restore()));
+        return this.measure();
+      },
+    };
+  </script>
+</body>
+</html>

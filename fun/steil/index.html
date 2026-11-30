@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Steil — Downhill BMX Simulator in the Swiss Alps | Protocodus</title>
+  <meta name="description"
+    content="A realistic downhill BMX time trial. Ride 2.3 km of Swiss alpine singletrack, 400 metres down, and chase your best time.">
+  <meta name="theme-color" content="#0c1c17">
+  <meta property="og:title" content="Steil — Downhill BMX Simulator in the Swiss Alps | Protocodus">
+  <meta property="og:description"
+    content="A realistic downhill BMX time trial. Ride 2.3 km of Swiss alpine singletrack, 400 metres down, and chase your best time.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Protocodus">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:url" content="https://protocodus.cz/fun/steil/">
+  <meta property="og:image" content="https://protocodus.cz/fun/steil/steil-card.webp?v=20261126">
+  <meta property="og:image:width" content="880">
+  <meta property="og:image:height" content="495">
+  <meta property="og:image:alt" content="Steil: a BMX rider descending an alpine trail above a Swiss valley">
+  <link rel="canonical" href="https://protocodus.cz/fun/steil/">
+  <!-- Without an icon declared, every load ends in a 404 for /favicon.ico,
+       the one guaranteed console error on an otherwise clean boot. -->
+  <link rel="icon" type="image/svg+xml" href="/assets/images/favicon.svg?v=20260911">
+  <link rel="stylesheet" href="./steil.css">
+  <script type="importmap">
+    { "imports": { "three": "/assets/vendor/three/three.module.min.js" } }
+  </script>
+  <link rel="modulepreload" href="/assets/vendor/three/three.module.min.js">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "VideoGame",
+        "name": "Steil",
+        "applicationCategory": "GameApplication",
+        "operatingSystem": "Web browser",
+        "playMode": "SinglePlayer",
+        "genre": ["Sports", "BMX", "Racing", "Simulation"],
+        "url": "https://protocodus.cz/fun/steil/",
+        "image": "https://protocodus.cz/fun/steil/steil-card.webp?v=20261126",
+        "description": "A realistic downhill BMX time trial. Ride 2.3 km of Swiss alpine singletrack, 400 metres down, and chase your best time.",
+        "author": { "@type": "Organization", "name": "Protocodus", "url": "https://protocodus.cz/" },
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD", "availability": "https://schema.org/InStock" }
+      },
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          { "@type": "ListItem", "position": 1, "name": "Protocodus", "item": "https://protocodus.cz/" },
+          { "@type": "ListItem", "position": 2, "name": "Browser Games", "item": "https://protocodus.cz/fun/" },
+          { "@type": "ListItem", "position": 3, "name": "Steil", "item": "https://protocodus.cz/fun/steil/" }
+        ]
+      }
+    ]
+  }
+  </script>
+  <script defer src="/assets/js/analytics.js"></script>
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Steil — Downhill BMX Simulator in the Swiss Alps | Protocodus">
+  <meta name="twitter:description" content="A realistic downhill BMX time trial. Ride 2.3 km of Swiss alpine singletrack, 400 metres down, and chase your best time.">
+  <meta name="twitter:image" content="https://protocodus.cz/fun/steil/steil-card.webp?v=20261126">
+  <meta name="twitter:image:alt" content="Steil: a BMX rider descending an alpine trail above a Swiss valley">
+</head>
+
+<body data-input-device="keyboard">
+  <!-- Google Tag Manager (noscript) -->
+  <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-TZZVDH4B" height="0" width="0" style="display:none;visibility:hidden" title="Google Tag Manager"></iframe></noscript>
+
+  <canvas id="stage"></canvas>
+
+  <!-- Text stays at CSS resolution even when the world scales to GPU load. -->
+  <div class="hud">
+    <p class="sr-only" data-readout aria-live="off"></p>
+    <p class="sr-only" data-callout aria-live="polite" aria-atomic="true"></p>
+  </div>
+
+  <!-- ================= TOUCH PAD ================= -->
+  <div class="pad" role="group" aria-label="Touch controls">
+    <div class="pad-tools">
+      <button type="button" class="pad-btn pad-tool" data-action="pause" aria-label="Pause" data-analytics-cta="hud_pause" data-analytics-action="pause"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3h3v14H5zm7 0h3v14h-3z" fill="currentColor"/></svg></button>
+      <button type="button" class="pad-btn pad-tool" data-action="mute"
+        aria-label="Mute sound" aria-pressed="false" data-analytics-cta="hud_mute" data-analytics-action="sound">♪</button>
+    </div>
+    <div class="pad-movement" data-analytics-ignore>
+      <div class="pad-row pad-drive">
+        <button type="button" class="pad-btn" data-key="pedal">PEDAL</button>
+        <button type="button" class="pad-btn" data-key="brake">BRAKE</button>
+      </div>
+      <div class="pad-row pad-steer">
+        <button type="button" class="pad-btn pad-left" data-key="left" aria-label="Steer left"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m14 3-10 7 10 7z" fill="currentColor"/></svg></button>
+        <button type="button" class="pad-btn pad-right" data-key="right" aria-label="Steer right"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 3 10 7-10 7z" fill="currentColor"/></svg></button>
+      </div>
+    </div>
+    <div class="pad-stack pad-body" data-analytics-ignore>
+      <div class="pad-row">
+        <button type="button" class="pad-btn" data-key="back" aria-label="Weight back">BACK</button>
+        <button type="button" class="pad-btn" data-key="forward" aria-label="Weight forward">FWD</button>
+      </div>
+      <button type="button" class="pad-btn pad-hop" data-key="hop">HOP</button>
+    </div>
+  </div>
+
+  <div class="curtain on" data-screen="start" role="dialog" aria-modal="true"
+    aria-labelledby="steil-title" tabindex="-1">
+    <div class="curtain-inner">
+      <p class="eyebrow"><svg class="trail-mark" viewBox="0 0 40 28" fill="none" aria-hidden="true"><path d="M3 4 37 25H3Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M8 12.5h7l-4 5h10l-4 4.5h9" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg> <span class="start-only">Gratweg · Swiss Alps</span><span class="pause-only">Gratweg · Paused</span><span class="finish-only">Gratweg · Finish</span></p>
+      <h1 class="wordmark" id="steil-title"><span class="start-only">STEIL</span><span class="pause-only">Hold the line. <br>Then let go.</span><span class="finish-only" data-finish-time>0:00.00</span></h1>
+      <p class="tagline start-only">One ridge, 400 metres down, 2.3 kilometres of trail. <br>A downhill BMX time trial against your own best.</p>
+      <p class="tagline pause-only" data-pause-note>Paused. The clock is stopped.</p>
+      <!-- HUD (js/hud.js): the new-best flag; shown by hud.finish(). -->
+      <p class="run-flag finish-only" data-finish-flag hidden>New personal best</p>
+      <p class="tagline finish-only" data-finish-note>Across the line.</p>
+
+      <p class="menu-notice" data-graphics-lost role="status" hidden>Graphics paused while the browser restores WebGL.</p>
+      <p class="menu-notice pause-only" data-controller-disconnected role="status" hidden>Controller disconnected</p>
+      <p class="menu-notice" data-sound-off role="status" hidden>Sound is off<span data-input-help="keyboard"> · <kbd>M</kbd> turns it on</span></p>
+      <!-- HUD (js/hud.js): where the paused run stands; filled on every pause. -->
+      <div class="run-stats pause-only" aria-label="This run so far">
+        <p><span>Time</span><strong data-pause-time>0:00.00</strong></p>
+        <p><span>Personal best</span><strong data-pause-best>—</strong></p>
+      </div>
+      <div class="run-stats finish-only" aria-label="This run">
+        <p><span>Medal</span><strong data-finish-medal>—</strong></p>
+        <p><span>Personal best</span><strong data-finish-best>—</strong></p>
+      </div>
+
+      <div class="loading start-only" data-loading>
+        <div class="loading-track" role="progressbar" aria-labelledby="steil-loading-label"
+          aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-loading-bar>
+          <i class="loading-fill" data-loading-fill></i>
+        </div>
+        <p class="loading-label" id="steil-loading-label" data-loading-label>Unloading the bike</p>
+      </div>
+
+      <div class="go">
+        <fieldset class="assist start-only" data-assist>
+          <legend>Riding</legend>
+          <label><input type="radio" name="difficulty" value="assisted" checked data-analytics-cta="curtain_assist_assisted" data-analytics-action="select_difficulty"><span><b>Assisted</b><small>Brakes that will not throw you, grip with a margin</small></span></label>
+          <label><input type="radio" name="difficulty" value="sim" data-analytics-cta="curtain_assist_sim" data-analytics-action="select_difficulty"><span><b>Sim</b><small>The whole tyre, and nothing between you and it</small></span></label>
+        </fieldset>
+        <button class="drop-in" type="button" data-analytics-cta="curtain_drop_in" data-analytics-action="start"><span class="start-only">Drop in</span><span class="pause-only">Keep riding</span><span class="finish-only">Ride again</span><svg class="drop-in-arrow" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 5 19 19M19 5v14H5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <button class="restart-run pause-only" type="button" data-analytics-cta="curtain_restart_run" data-analytics-action="restart">Restart from the gate</button>
+        <p class="go-hint"><span data-input-help="keyboard">Press Enter or click anywhere</span><span class="controller-menu-hint" data-input-help="gamepad">Stick / D-pad move · A select · B back<br>Start to ride</span><span data-input-help="touch">Tap anywhere to ride</span></p>
+      </div>
+      <!-- HUD: after the button, so a long list never pushes the way on off a short screen. -->
+      <ol class="splits finish-only" aria-label="Section times" data-finish-splits></ol>
+
+      <div class="first-steps start-only" data-input-help="keyboard" aria-label="The essentials">
+        <p><kbd>A</kbd> <kbd>D</kbd><span>Steer</span></p>
+        <p><kbd>W</kbd> <kbd>S</kbd><span>Pedal, brake</span></p>
+        <p><kbd>Space</kbd><span>Hold, release, hop</span></p>
+      </div>
+      <div class="first-steps start-only" data-input-help="gamepad" aria-label="The essentials">
+        <p><kbd>Left stick</kbd><span>Steer</span></p>
+        <p><kbd>RT</kbd> <kbd>LT</kbd><span>Pedal, brake</span></p>
+        <p><kbd>A</kbd><span>Hold, release, hop</span></p>
+      </div>
+      <p class="touch-first start-only" data-input-help="touch">Left thumb steers, pedals and brakes. Right thumb holds Hop, then lets go. Ride with the phone sideways.</p>
+
+      <details class="control-guide">
+        <summary>Controls &amp; technique <span aria-hidden="true">+</span></summary>
+        <div class="control-guide-content">
+          <p class="guide-note">The clock starts when your front wheel crosses the start line and stops at the finish arch. Every section boundary shows your split against your best. A crash puts you back on the trail a little way up; the clock keeps running.</p>
+          <dl class="keys" data-input-help="keyboard">
+            <div><dt>A · D / ← · →</dt><dd>Steer. The bike leans into it by itself.</dd></div>
+            <div><dt>W / ↑</dt><dd>Pedal.</dd></div>
+            <div><dt>S / ↓</dt><dd>Both brakes. Brake before the corner, not in it.</dd></div>
+            <div><dt>Space</dt><dd>Hold to crouch, release to bunny-hop. Release on a lip to jump further.</dd></div>
+            <div><dt>Q · E</dt><dd>Weight back · forward. Back for a manual and to land steep drops, forward to bring the nose down in the air.</dd></div>
+            <div><dt>R</dt><dd>Back on the trail at the last safe point.</dd></div>
+            <div><dt>Esc · M</dt><dd>Pause · sound.</dd></div>
+          </dl>
+          <dl class="keys" data-input-help="gamepad">
+            <div><dt>Left stick · D-pad</dt><dd>Steer. The bike leans into it by itself.</dd></div>
+            <div><dt>RT · LT</dt><dd>Pedal · both brakes. Squeeze harder for more.</dd></div>
+            <div><dt>A</dt><dd>Hold to crouch, release to bunny-hop. Release on a lip to jump further.</dd></div>
+            <div><dt>Right stick</dt><dd>Pull down for weight back, push up for weight forward.</dd></div>
+            <div><dt>Back</dt><dd>Back on the trail at the last safe point.</dd></div>
+            <div><dt>Start</dt><dd>Pause or resume.</dd></div>
+            <div><dt>In menus</dt><dd>Stick or D-pad to move and scroll help. A to select, B to go back.</dd></div>
+          </dl>
+          <dl class="touch-guide" data-input-help="touch">
+            <div><dt>◀ · ▶</dt><dd>Steer. Slide your thumb between them.</dd></div>
+            <div><dt>Pedal · Brake</dt><dd>Pedal · both brakes.</dd></div>
+            <div><dt>Hop</dt><dd>Hold to crouch, release to bunny-hop.</dd></div>
+            <div><dt>Back · Fwd</dt><dd>Weight back for manuals and drops · forward to bring the nose down.</dd></div>
+          </dl>
+        </div>
+      </details>
+    </div>
+    <div class="curtain-footer"><a class="exit-link" href="/fun/" data-analytics-cta="curtain_exit_games" data-analytics-action="exit_game"><span aria-hidden="true">←</span> Back to Fun</a><span>2050 m <b>↘</b> 1650 m</span></div>
+  </div>
+
+  <noscript>
+    <div class="curtain on">
+      <div class="curtain-inner">
+        <h1 class="wordmark">STEIL</h1>
+        <p class="tagline">Steil needs JavaScript and WebGL to run.</p>
+      </div>
+    </div>
+  </noscript>
+
+  <!-- The only inline script on the page, and it is inline because of what it
+       has to be in front of. Everything else here is a module, and a module
+       cannot report on its own arrival: by the time a line of main.js runs,
+       the engine and the whole import graph have been fetched and parsed,
+       which on a cold cache is the longest stage of the four. So the first
+       stage is tracked by the one thing that is already on the page.
+
+       `weights` are shares of the bar and roughly shares of the wall clock.
+       Nothing here animates on a timer: if a stage takes four seconds the bar
+       sits still for four seconds, and the label says what is being waited
+       for. -->
+  <script>
+    window.__steilBoot = (function () {
+      var stages = [
+        { id: 'engine', weight: 0.30, label: 'Unloading the bike' },
+        { id: 'terrain', weight: 0.35, label: 'Walking the track' },
+        { id: 'assets', weight: 0.20, label: 'Planting the forest' },
+        { id: 'shaders', weight: 0.15, label: 'Waiting for the light' },
+      ];
+      var done = {};
+      var root = document.querySelector('[data-loading]');
+      var bar = document.querySelector('[data-loading-bar]');
+      var fill = document.querySelector('[data-loading-fill]');
+      var label = document.querySelector('[data-loading-label]');
+      var curtain = document.querySelector('.curtain');
+      var handled = false;   // a failure that has put its own message on screen
+      var broken = false;    // …and one that has not
+      if (curtain) curtain.setAttribute('aria-busy', 'true');
+
+      function paint() {
+        var value = 0;
+        var waiting = null;
+        for (var i = 0; i < stages.length; i++) {
+          if (done[stages[i].id]) value += stages[i].weight;
+          else if (!waiting) waiting = stages[i];
+        }
+        var pct = Math.round(value * 100);
+        if (fill) fill.style.width = pct + '%';
+        if (bar) bar.setAttribute('aria-valuenow', String(pct));
+        if (curtain && (broken || !waiting)) curtain.setAttribute('aria-busy', 'false');
+        /* A boot that died is not a boot that finished. Marking every stage
+           done would hide the bar and put up "Drop in" over a game that
+           cannot start, so a broken load keeps the bar where it stopped,
+           says so, and never adds `loaded`. */
+        if (broken) {
+          if (root) root.classList.add('failed');
+          if (label) label.textContent = 'Could not start · try reloading';
+          return;
+        }
+        if (label) label.textContent = waiting ? waiting.label + ' · ' + pct + '%' : 'Ready';
+        if (!waiting) {
+          document.body.classList.add('loaded');
+          // Left in the tree it would keep announcing a finished progress bar
+          // every time the pause screen came back.
+          if (root) root.hidden = true;
+        }
+      }
+
+      paint();
+      return {
+        step: function (id) {
+          if (done[id] || broken) return;
+          done[id] = true;
+          paint();
+        },
+        /* A load that cannot finish, by a route that has already put its own
+           explanation on the page (the WebGL branch in main.js). Anything
+           unresolved is reported as done, because a bar still counting under
+           that message would be contradicting it. */
+        giveUp: function () {
+          handled = true;
+          for (var i = 0; i < stages.length; i++) done[stages[i].id] = true;
+          paint();
+        },
+        // …and one that has not: every unexpected failure during the boot.
+        fail: function () {
+          if (handled || broken) return;
+          broken = true;
+          paint();
+        },
+      };
+    }());
+    /* Registered in the capture phase on purpose. A script that threw fires a
+       bubbling ErrorEvent at the window. A resource that failed to load (the
+       engine 404ing, or any module in the graph) fires a plain event at the
+       element that asked for it and does not bubble, so only a capturing
+       listener hears it, and that is the case with no other backstop:
+       nothing in main.js runs, so nothing would ever close the first stage.
+
+       The rest is about not crying wolf. `ready` is set once the first frame
+       is drawn, and an exception after that belongs to the running game. And
+       the source has to be ours: extensions throw into this handler
+       constantly, and a stylesheet or an icon that fails is not the game. */
+    window.addEventListener('error', function (e) {
+      if (!window.__steilBoot) return;
+      if (document.body.classList.contains('ready')) return;
+      var target = e && e.target;
+      if (target && target !== window && target.nodeType === 1) {
+        if (target.tagName !== 'SCRIPT') return;
+        if (target.src && target.src.indexOf(location.origin) !== 0) return;
+      } else if (e && e.filename && e.filename.indexOf(location.origin) !== 0) {
+        return;
+      }
+      window.__steilBoot.fail();
+    }, true);
+  </script>
+  <script type="module" src="./js/main.js"></script>
+</body>
+
+</html>

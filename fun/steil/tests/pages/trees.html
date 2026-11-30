@@ -1,0 +1,521 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<title>Steil trees — LOD0, LOD1 and impostor</title>
+<style>
+  html, body { margin: 0; background: #1c1f22; color: #dfe4e8; font: 12px/1.3 system-ui, sans-serif; }
+  canvas { display: block; image-rendering: pixelated; }
+  #labels { position: absolute; left: 0; top: 0; pointer-events: none; }
+  #labels span { position: absolute; top: 4px; padding: 1px 5px; background: rgba(0, 0, 0, 0.55); white-space: nowrap; }
+</style>
+<script type="importmap">
+  { "imports": { "three": "/assets/vendor/three/three.module.min.js" } }
+</script>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="labels"></div>
+<script type="module">
+/* A viewer for assets/models/trees.glb and assets/textures/tree/*, and the
+   reference for the forest renderer: the three materials here are the
+   simplest ones that make the three stages read as one tree.
+
+   ?view=stages&tree=spruce_a&dist=60   LOD0 | LOD1 | impostor, one camera
+        &yaw=0.4 turns the tree, &f=935 is the focal length in pixels (935 is
+        a 1080p screen at 60 degrees), &w= &h= size one column, &zoom= scales
+        the canvas up without filtering
+   ?view=forest                         a stand at forest density with the
+        stages switched by distance; &cam=x,y,z &look=x,y,z &slope=0.2
+        &force=lod0|lod1|impostor &near=30 &far=110
+   &shadows=0 turns the sun's shadow map off, &msaa=0 the antialiasing (the
+   alpha test the low tier uses instead of alpha-to-coverage). The material's
+   numbers are parameters too, for tuning: &cut= &mip= &band= &edge= &cutfar=
+   &nm= &leak=. */
+import * as THREE from 'three';
+import { parseGlb } from '../../js/glb.js';
+import { SKY } from '../../js/config/sky.js';
+
+const q = new URLSearchParams(location.search);
+const num = (key, fallback) => (q.has(key) ? Number(q.get(key)) : fallback);
+const vec = (key, fallback) => (q.has(key) ? q.get(key).split(',').map(Number) : fallback);
+const VIEW = q.get('view') || 'stages';
+const MSAA = q.get('msaa') !== '0';
+const SHADOWS = q.get('shadows') !== '0';
+const NAMES = ['spruce_a', 'spruce_b', 'larch_a', 'larch_b'];
+const asset = (path) => new URL(`../../assets/${path}`, import.meta.url).href;
+
+const canvas = document.getElementById('view');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: MSAA, alpha: false, preserveDrawingBuffer: true });
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.AgXToneMapping;
+renderer.toneMappingExposure = num('exposure', 1.0);
+renderer.shadowMap.enabled = SHADOWS;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+
+const scene = new THREE.Scene();
+const SKY_COLOR = new THREE.Color(0x9ec1e6);
+scene.background = SKY_COLOR;
+scene.fog = new THREE.FogExp2(0xb9cfe2, num('fog', 0.0011));
+const sunDir = new THREE.Vector3(...SKY.sunDir).normalize();
+const sun = new THREE.DirectionalLight(0xfff0dc, num('sun', 3.3));
+scene.add(sun, sun.target);
+scene.add(new THREE.HemisphereLight(0xb7d0f2, 0x4d4a3a, num('ambient', 1.0)));
+
+const loader = new THREE.TextureLoader();
+const texture = async (file, colour) => {
+  const t = await loader.loadAsync(asset(`textures/tree/${file}`));
+  t.colorSpace = colour ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  t.anisotropy = 8;
+  return t;
+};
+const [sprigsA, sprigsN, impostorsA, impostorsN, glb] = await Promise.all([
+  texture('sprigs-a.webp', true), texture('sprigs-n.webp', false),
+  texture('impostors-a.webp', true).catch(() => null), texture('impostors-n.webp', false).catch(() => null),
+  fetch(asset('models/trees.glb')).then((r) => r.arrayBuffer()).then(parseGlb),
+]);
+
+/* --- shared shader pieces ------------------------------------------------ */
+
+const uniforms = {
+  uTime: { value: num('time', 0) },
+  uWind: { value: new THREE.Vector3(0.8, 0, 0.6).multiplyScalar(num('wind', 0.25)) },
+  uCut: { value: num('cut', 0.42) },
+  uMip: { value: num('mip', 0.2) },
+  uBand: { value: num('band', 0.3) },
+  uEdge: { value: num('edge', 0.22) },
+  uCutFar: { value: num('cutfar', 0.36) },
+  uLeak: { value: num('leak', 1.0) },
+};
+
+/* Coverage from a mip-mapped alpha. Sharpening it against its own screen-space
+   gradient gives one-pixel edges at any distance; without MSAA the same
+   expression is the alpha test. A mip level averages needles with the gaps
+   between them, so the mean sinks with distance and a fixed threshold would
+   thin the crown: `boost` lifts it back. */
+const COVERAGE = /* glsl */`
+  float steilCoverage(float a, float cut) {
+    #ifdef STEIL_A2C
+      return clamp((a - cut) / max(fwidth(a), 1e-4) + 0.5, 0.0, 1.0);
+    #else
+      return step(cut, a);
+    #endif
+  }
+  float steilMip(vec2 uv, vec2 size) {
+    vec2 dx = dFdx(uv * size), dy = dFdy(uv * size);
+    return max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy))));
+  }
+  float steilHash(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+  }
+  // A threshold that differs from one texel of the sampled mip to the next:
+  // where a mip has averaged shoots and gaps into a flat half-cover, a fixed
+  // cut makes the card solid or makes it vanish, and this makes it porous.
+  // The pattern is fixed to the card, so it does not crawl when the camera moves.
+  float steilCut(vec2 uv, vec2 size, float lod, float cut, float band) {
+    float l0 = floor(lod);
+    float h = mix(steilHash(floor(uv * size * exp2(-l0))), steilHash(floor(uv * size * exp2(-l0 - 1.0))), lod - l0);
+    return cut + (h - 0.5) * band * min(1.0, lod * 0.5);
+  }`;
+
+/* Light through the crown: a wrap term so the shaded side of a bough is not
+   black, and a lobe towards the sun for the glow of back-lit needles. */
+const LEAK = /* glsl */`
+  #if NUM_DIR_LIGHTS > 0
+  {
+    vec3 sunV = directionalLights[0].direction;
+    float nl = dot(normal, sunV);
+    float wrap = clamp((nl + 0.6) / 1.6, 0.0, 1.0) - clamp(nl, 0.0, 1.0);
+    float through = pow(clamp(dot(-sunV, normalize(vViewPosition)), 0.0, 1.0), 4.0);
+    reflectedLight.directDiffuse += diffuseColor.rgb * vec3(0.95, 1.15, 0.6) * directionalLights[0].color
+      * ((wrap * 0.28 + through * 0.45) * steilLeaf * uLeak * RECIPROCAL_PI);
+  }
+  #endif`;
+
+/* --- LOD0 and LOD1: one material, one draw per tree ---------------------- */
+
+function treeMaterial() {
+  const m = new THREE.MeshLambertMaterial({ map: sprigsA, normalMap: sprigsN, side: THREE.DoubleSide });
+  m.normalScale.setScalar(num('nm', 0.7));
+  m.alphaToCoverage = MSAA;
+  m.defines = MSAA ? { STEIL_A2C: 1 } : {};
+  m.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', /* glsl */`#include <common>
+        attribute float aSway; attribute float aAO; attribute float aLeaf;
+        uniform float uTime; uniform vec3 uWind;
+        varying float vAO; varying float vLeaf;`)
+      .replace('#include <begin_vertex>', /* glsl */`#include <begin_vertex>
+        vAO = aAO; vLeaf = aLeaf;
+        {
+          // the whole tree leans with the gust, the boughs nod, the tips flutter
+          vec3 foot = instanceMatrix[3].xyz;
+          float gust = sin(uTime * 0.9 + dot(foot.xz, vec2(0.05, 0.08)));
+          float s = aSway * aSway;
+          vec3 push = uWind * (s * (0.55 + 0.45 * gust));
+          push.y += sin(uTime * 2.3 + position.x * 1.7 + position.z * 1.3 + foot.x) * 0.05 * aSway * length(uWind);
+          // the instance matrix turns the tree; the wind does not turn with it
+          transformed += (vec4(push, 0.0) * instanceMatrix).xyz / dot(instanceMatrix[0].xyz, instanceMatrix[0].xyz);
+        }`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', /* glsl */`#include <common>
+        uniform float uCut; uniform float uMip; uniform float uBand; uniform float uLeak; uniform float uEdge;
+        varying float vAO; varying float vLeaf;
+        ${COVERAGE}`)
+      .replace('#include <map_fragment>', /* glsl */`#include <map_fragment>
+        diffuseColor.rgb *= vAO;
+        {
+          vec2 atlas = vec2(2048.0, 1024.0);
+          float lod = steilMip(vMapUv, atlas);
+          // a card seen along its own plane is a line across the crown: let it go
+          vec3 face = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
+          float edgeOn = mix(1.0, smoothstep(uEdge * 0.25, uEdge, abs(dot(face, normalize(vViewPosition)))), vLeaf);
+          diffuseColor.a = steilCoverage(sampledDiffuseColor.a * (1.0 + uMip * lod) * edgeOn,
+            steilCut(vMapUv, atlas, lod, uCut, uBand * vLeaf));
+        }
+        if (diffuseColor.a <= 0.0) discard;
+        float steilLeaf = vLeaf;`)
+      // a card is lit by the crown's normal on both of its faces
+      .replace('#include <normal_fragment_begin>', /* glsl */`
+        float faceDirection = gl_FrontFacing ? 1.0 : -1.0;
+        vec3 normal = normalize(vNormal);
+        vec3 nonPerturbedNormal = normal;`)
+      .replace('#include <normal_fragment_maps>', /* glsl */`
+        {
+          mat3 tbn = getTangentFrame(-vViewPosition, normal, vNormalMapUv);
+          vec3 mapN = texture2D(normalMap, vNormalMapUv).xyz * 2.0 - 1.0;
+          mapN.xy *= normalScale;
+          normal = normalize(tbn * mapN);
+        }`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>${LEAK}`);
+  };
+  m.customProgramCacheKey = () => `steil-tree:${MSAA}`;
+  return m;
+}
+
+function depthMaterial() {
+  const m = new THREE.MeshDepthMaterial({
+    depthPacking: THREE.RGBADepthPacking, map: sprigsA, alphaTest: 0.35, side: THREE.DoubleSide,
+  });
+  return m;
+}
+
+/* Both primitives in one geometry: bark and boughs share the atlas, so a tree
+   is one draw. glTF counts v from the top of the image; the atlas is loaded
+   flipY, so v is turned back here. */
+function treeGeometry(node) {
+  const total = node.prims.reduce((n, p) => n + p.attributes.POSITION.length / 3, 0);
+  const position = new Float32Array(total * 3);
+  const normal = new Float32Array(total * 3);
+  const uv = new Float32Array(total * 2);
+  const sway = new Float32Array(total);
+  const ao = new Float32Array(total);
+  const leaf = new Float32Array(total);
+  const index = [];
+  let at = 0;
+  for (const p of node.prims) {
+    const a = p.attributes;
+    const n = a.POSITION.length / 3;
+    position.set(a.POSITION, at * 3);
+    normal.set(a.NORMAL, at * 3);
+    for (let i = 0; i < n; i++) {
+      uv[(at + i) * 2] = a.TEXCOORD_0[i * 2];
+      uv[(at + i) * 2 + 1] = 1 - a.TEXCOORD_0[i * 2 + 1];
+    }
+    sway.set(a._SWAY, at);
+    ao.set(a._AO, at);
+    leaf.fill(p.role === 'boughs' ? 1 : 0, at, at + n);
+    for (const i of p.index) index.push(at + i);
+    at += n;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(position, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setAttribute('aSway', new THREE.BufferAttribute(sway, 1));
+  g.setAttribute('aAO', new THREE.BufferAttribute(ao, 1));
+  g.setAttribute('aLeaf', new THREE.BufferAttribute(leaf, 1));
+  g.setIndex(index);
+  return g;
+}
+
+/* --- impostors: two cards, the two nearest of eight views ---------------- */
+
+const layout = glb.tree_spruce_a_lod0.extras.impostorLayout;
+
+function impostorMaterial() {
+  const m = new THREE.MeshLambertMaterial({ map: impostorsA, side: THREE.DoubleSide });
+  m.alphaToCoverage = MSAA;
+  m.defines = MSAA ? { STEIL_A2C: 1 } : {};
+  const step = (layout.azimuthStep * Math.PI / 180).toFixed(8);
+  m.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms, {
+      uNormals: { value: impostorsN },
+      uCell: { value: new THREE.Vector4(layout.metres[0], layout.metres[1], layout.origin[1], 0) },
+    });
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', /* glsl */`#include <common>
+        attribute vec4 aTree;    // foot x, y, z and yaw
+        attribute vec3 aInfo;    // scale, atlas row, brightness
+        attribute float aCard;   // 0 or 1
+        uniform vec4 uCell;
+        varying vec2 vTurn; varying float vFade; varying float vTint;`)
+      .replace('#include <begin_vertex>', /* glsl */`
+        // The camera's bearing in the tree's own frame picks the two views
+        // either side of it. Each card stands square to its view, so both are
+        // within 45 degrees of facing the eye; a card fades out (by coverage)
+        // as its view becomes the further of the two, and has gone by the
+        // time the pair changes.
+        vec3 toCam = cameraPosition - aTree.xyz;
+        float c = (atan(toCam.x, toCam.z) - aTree.w) / ${step};
+        float col = floor(c) + aCard;
+        vFade = 1.0 - smoothstep(0.4, 0.95, abs(c - col));
+        float bearing = col * ${step} + aTree.w;
+        vec3 transformed = aTree.xyz
+          + vec3(cos(bearing), 0.0, -sin(bearing)) * (position.x * uCell.x * aInfo.x)
+          + vec3(0.0, (position.y - uCell.z) * uCell.y * aInfo.x, 0.0);
+        vMapUv = vec2((mod(col, ${layout.cols}.0) + position.x + 0.5) / ${layout.cols}.0,
+          1.0 - (aInfo.y + 1.0 - position.y) / ${layout.rows}.0);
+        vTurn = vec2(cos(aTree.w), sin(aTree.w));
+        vTint = aInfo.z;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', /* glsl */`#include <common>
+        uniform sampler2D uNormals; uniform float uCutFar; uniform float uLeak;
+        varying vec2 vTurn; varying float vFade; varying float vTint;
+        ${COVERAGE}`)
+      .replace('#include <map_fragment>', /* glsl */`#include <map_fragment>
+        diffuseColor.rgb *= vTint;
+        diffuseColor.a = steilCoverage(sampledDiffuseColor.a, uCutFar) * vFade;
+        #ifndef STEIL_A2C
+          // without MSAA the fade is a screen-door
+          if (vFade < fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard;
+        #endif
+        if (diffuseColor.a <= 0.0) discard;
+        float steilLeaf = 1.0;`)
+      .replace('#include <normal_fragment_begin>', /* glsl */`
+        float faceDirection = 1.0;
+        vec3 treeN = texture2D(uNormals, vMapUv).xyz * 2.0 - 1.0;
+        // the atlas stores normals in the tree's frame; turn them with the tree
+        vec3 worldN = vec3(treeN.x * vTurn.x + treeN.z * vTurn.y, treeN.y, treeN.z * vTurn.x - treeN.x * vTurn.y);
+        vec3 normal = normalize(mat3(viewMatrix) * worldN);
+        vec3 nonPerturbedNormal = normal;`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>${LEAK}`);
+  };
+  m.customProgramCacheKey = () => `steil-impostor:${MSAA}`;
+  return m;
+}
+
+function impostorMesh(trees, material) {
+  const g = new THREE.InstancedBufferGeometry();
+  // two cards; x across, y up, both in 0..1 of a cell
+  const position = [];
+  const card = [];
+  for (let k = 0; k < 2; k++) {
+    position.push(-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0);
+    card.push(k, k, k, k);
+  }
+  g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(24).fill(0), 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(16), 2));
+  g.setAttribute('aCard', new THREE.Float32BufferAttribute(card, 1));
+  g.setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
+  const aTree = new Float32Array(trees.length * 4);
+  const aInfo = new Float32Array(trees.length * 3);
+  trees.forEach((t, i) => {
+    aTree.set([t.x, t.y, t.z, t.yaw], i * 4);
+    aInfo.set([t.scale, t.kind, t.tint], i * 3);
+  });
+  g.setAttribute('aTree', new THREE.InstancedBufferAttribute(aTree, 4));
+  g.setAttribute('aInfo', new THREE.InstancedBufferAttribute(aInfo, 3));
+  g.instanceCount = trees.length;
+  const mesh = new THREE.Mesh(g, material);
+  mesh.frustumCulled = false;
+  return mesh;
+}
+
+/* --- placing trees -------------------------------------------------------- */
+
+const treeMat = treeMaterial();
+const depthMat = depthMaterial();
+const impostorMat = impostorsA && impostorsN ? impostorMaterial() : null;
+const geometry = {};
+for (const name of NAMES) {
+  for (const lod of ['lod0', 'lod1']) geometry[`${name}_${lod}`] = treeGeometry(glb[`tree_${name}_${lod}`]);
+}
+
+function instanced(key, trees) {
+  const mesh = new THREE.InstancedMesh(geometry[key], treeMat, Math.max(1, trees.length));
+  const m = new THREE.Matrix4();
+  const quat = new THREE.Quaternion();
+  const up = new THREE.Vector3(0, 1, 0);
+  const color = new THREE.Color();
+  trees.forEach((t, i) => {
+    quat.setFromAxisAngle(up, t.yaw);
+    m.compose(new THREE.Vector3(t.x, t.y, t.z), quat, new THREE.Vector3(t.scale, t.scale, t.scale));
+    mesh.setMatrixAt(i, m);
+    mesh.setColorAt(i, color.setScalar(t.tint));
+  });
+  mesh.count = trees.length;
+  mesh.frustumCulled = false;
+  mesh.castShadow = mesh.receiveShadow = true;
+  mesh.customDepthMaterial = depthMat;
+  return mesh;
+}
+
+function stage(trees, which) {
+  const group = new THREE.Group();
+  if (which === 'impostor') {
+    if (impostorMat) group.add(impostorMesh(trees, impostorMat));
+    return group;
+  }
+  NAMES.forEach((name, kind) => {
+    const mine = trees.filter((t) => t.kind === kind);
+    if (mine.length) group.add(instanced(`${name}_${which}`, mine));
+  });
+  return group;
+}
+
+function ground(slope, size, colourAt) {
+  const g = new THREE.PlaneGeometry(size, size, 160, 160);
+  g.rotateX(-Math.PI / 2);
+  const p = g.attributes.position;
+  const c = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) {
+    p.setY(i, -slope * p.getX(i));
+    c.set(colourAt(p.getX(i), p.getZ(i)), i * 3);
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+  g.computeVertexNormals();
+  const mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true }));
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+const hash = (x, z) => {
+  const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453;
+  return s - Math.floor(s);
+};
+
+function aimSun(target, half) {
+  sun.target.position.copy(target);
+  sun.position.copy(target).addScaledVector(sunDir, 260);
+  sun.castShadow = SHADOWS;
+  const cam = sun.shadow.camera;
+  cam.left = cam.bottom = -half;
+  cam.right = cam.top = half;
+  cam.near = 1;
+  cam.far = 520;
+  cam.updateProjectionMatrix();
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.bias = -0.0006;
+  sun.shadow.normalBias = 0.12;
+}
+
+/* --- the views ------------------------------------------------------------ */
+
+const labels = document.getElementById('labels');
+const label = (text, x) => {
+  const s = document.createElement('span');
+  s.textContent = text;
+  s.style.left = `${x}px`;
+  labels.append(s);
+};
+const zoom = num('zoom', 1);
+const size = (w, h) => {
+  renderer.setPixelRatio(1);
+  renderer.setSize(w, h, false);
+  canvas.style.width = `${w * zoom}px`;
+  canvas.style.height = `${h * zoom}px`;
+};
+const focal = num('f', 935);
+
+if (VIEW === 'stages') {
+  const name = q.get('tree') || 'spruce_a';
+  const dist = num('dist', 60);
+  const w = num('w', 400);
+  const h = num('h', 760);
+  const tree = [{ x: 0, y: 0, z: 0, yaw: num('yaw', 0), scale: num('scale', 1), kind: NAMES.indexOf(name), tint: 1 }];
+  const which = q.has('only') ? q.get('only').split(',') : ['lod0', 'lod1', 'impostor'];
+  const stages = which.map((s) => stage(tree, s));
+  scene.add(ground(0, 600, (x, z) => {
+    const n = hash(Math.round(x / 4), Math.round(z / 4));
+    return [0.09 + 0.03 * n, 0.12 + 0.03 * n, 0.045];
+  }));
+  size(w * stages.length, h);
+  for (const s of stages) scene.add(s);
+  const height = glb[`tree_${name}_lod0`].extras.height;
+  const camera = new THREE.PerspectiveCamera(2 * Math.atan(h / 2 / focal) * 180 / Math.PI, w / h, 0.5, 3000);
+  const bearing = num('bearing', 0) * Math.PI / 180;
+  camera.position.set(Math.sin(bearing) * dist, num('eye', 1.5), Math.cos(bearing) * dist);
+  camera.lookAt(0, num('aim', dist < 20 ? 5.5 : height * 0.5), 0);
+  aimSun(new THREE.Vector3(0, 8, 0), 26);
+  renderer.setScissorTest(true);
+  renderer.autoClear = true;
+  stages.forEach((s, i) => {
+    stages.forEach((o, j) => { o.visible = i === j; });
+    renderer.setViewport(i * w, 0, w, h);
+    renderer.setScissor(i * w, 0, w, h);
+    renderer.render(scene, camera);
+    label(`${name} ${which[i]} at ${dist} m`, i * w * zoom + 4);
+  });
+} else {
+  const slope = num('slope', 0.2);
+  const near = num('near', 30);
+  const far = num('far', 110);
+  const force = q.get('force');
+  const eye = new THREE.Vector3(...vec('cam', [0, 1.5, 0]));
+  eye.y += -slope * eye.x;
+  const look = new THREE.Vector3(...vec('look', [0, 3.2, -30]));
+  look.y += -slope * look.x;
+  size(num('w', 1280), num('h', 720));
+  const camera = new THREE.PerspectiveCamera(num('fov', 60), canvas.width / canvas.height, 0.5, 4000);
+  camera.position.copy(eye);
+  camera.lookAt(look);
+  const forward = new THREE.Vector3().subVectors(look, eye).setY(0).normalize();
+  const cell = num('cell', 5);
+  const reach = num('reach', 420);
+  const sets = { lod0: [], lod1: [], impostor: [] };
+  for (let gx = -reach; gx <= reach; gx += cell) {
+    for (let gz = -reach; gz <= reach; gz += cell) {
+      const x = eye.x + gx + (hash(gx, gz) - 0.5) * cell * 0.9;
+      const z = eye.z + gz + (hash(gz + 9.1, gx - 3.3) - 0.5) * cell * 0.9;
+      const dx = x - eye.x;
+      const dz = z - eye.z;
+      const d = Math.hypot(dx, dz);
+      // the trail: a clear lane along the view, as wide as the tread and its verge
+      const across = Math.abs(dx * forward.z - dz * forward.x);
+      const ahead = dx * forward.x + dz * forward.z;
+      if (across < num('lane', 2.6) && ahead > -20 && ahead < 140) continue;
+      if (ahead < -12 || d > reach) continue;
+      const h1 = hash(gx * 1.7 + 3.1, gz * 0.9 - 7.7);
+      const h2 = hash(gx - 11.3, gz + 5.9);
+      // spruce with larch scattered through it; open-grown forms only at the lane's edge
+      const larch = hash(Math.round(x / 40) + 0.5, Math.round(z / 40) - 0.5) * 0.5 + h1 * 0.5 > num('larch', 0.62);
+      const edge = across < 7 && h2 > 0.45;
+      const t = {
+        x, y: -slope * x - 0.15, z, yaw: h1 * Math.PI * 2, scale: 0.7 + 0.6 * h2,
+        kind: (larch ? 2 : 0) + (edge ? 0 : 1), tint: 0.86 + 0.28 * hash(gx + 0.37, gz + 0.11),
+      };
+      sets[force || (d < near ? 'lod0' : d < far ? 'lod1' : 'impostor')].push(t);
+    }
+  }
+  scene.add(ground(slope, 2400, (x, z) => {
+    const n = hash(Math.round(x / 3), Math.round(z / 3));
+    const lane = Math.abs((x - eye.x) * forward.z - (z - eye.z) * forward.x) < 1.2;
+    return lane ? [0.2 + 0.04 * n, 0.15 + 0.03 * n, 0.1] : [0.075 + 0.04 * n, 0.085 + 0.035 * n, 0.04];
+  }));
+  for (const which of ['lod0', 'lod1', 'impostor']) scene.add(stage(sets[which], which));
+  aimSun(eye.clone().addScaledVector(forward, 30), 60);
+  renderer.render(scene, camera);
+  label(`${sets.lod0.length} LOD0, ${sets.lod1.length} LOD1, ${sets.impostor.length} impostors, `
+    + `${renderer.info.render.triangles} triangles, ${renderer.info.render.calls} draws`, 4);
+}
+window.__trees = { ready: true, info: renderer.info.render, error: renderer.getContext().getError() };
+</script>
+</body>
+</html>

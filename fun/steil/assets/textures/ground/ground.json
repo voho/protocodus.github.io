@@ -1,0 +1,40 @@
+{
+  "layers": [
+    {
+      "name": "meadow",
+      "source": "grass_ground",
+      "metres": 2.51,
+      "albedo": [0.1107, 0.131, 0.0345]
+    },
+    {
+      "name": "hardpack",
+      "source": "dirt",
+      "metres": 2.0,
+      "albedo": [0.2269, 0.1544, 0.0886]
+    },
+    {
+      "name": "loose",
+      "source": "rocky_trail",
+      "metres": 2.0,
+      "albedo": [0.2988, 0.2235, 0.1512]
+    },
+    {
+      "name": "duff",
+      "source": "forrest_ground_03",
+      "metres": 2.0,
+      "albedo": [0.2444, 0.1592, 0.0988]
+    },
+    {
+      "name": "granite",
+      "source": "rock_boulder_dry",
+      "metres": 1.8,
+      "albedo": [0.3409, 0.308, 0.272]
+    },
+    {
+      "name": "scree",
+      "source": "gray_rocks",
+      "metres": 1.8,
+      "albedo": [0.2614, 0.2357, 0.196]
+    }
+  ]
+}

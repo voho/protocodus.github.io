@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="robots" content="noindex">
+  <title>Steil post stack bench</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #000; }
+    canvas { display: block; width: 100%; height: 100%; }
+  </style>
+  <script type="importmap">
+    { "imports": { "three": "/assets/vendor/three/three.module.min.js" } }
+  </script>
+</head>
+<body>
+<canvas id="view"></canvas>
+<script type="module">
+/* js/post.js on a scene whose right answers are known: an 18% grey card
+   and a colour chart square to the lens at exactly 10 m, a sphere forty
+   times brighter than paper, thin poles, a wall and boxes standing on a
+   chequered ground, and a red box at 4 m where the rider would be. Nothing
+   here is lit or fogged by the game; the cards are unlit so their radiance
+   is their colour.
+
+   ?quality=low|medium|high picks the tier (default high). It draws only
+   when asked, so a software GL capture costs one frame per shot:
+
+     __post.shot()                    draw; returns { width, height, glError }
+     __post.shot(__post.reference)    the scene through three's own AgX instead
+     __post.png()                     the last shot as a data URL
+     __post.sample(x, y, r)           mean [r, g, b] of the last shot around a pixel
+     __post.project(x, y, z)          world point to pixel
+     __post.post.debug = 'ao'         then shot() again
+
+   ?flat=1 takes the bloom, vignette, grain and grade out, leaving exposure,
+   AgX and the sRGB encode: what three's own tone mapping must agree with.
+   ?timer=1 stands in for EXT_disjoint_timer_query_webgl2, which software GL
+   lacks, with a GPU that always answers 4.2 ms.
+
+   tests/post-check.mjs drives it. */
+import * as THREE from 'three';
+import { RENDER } from '../../js/config/render.js';
+import { createPost } from '../../js/post.js';
+
+const query = new URLSearchParams(location.search);
+const tier = ['low', 'medium', 'high'].includes(query.get('quality')) ? query.get('quality') : 'high';
+
+const canvas = document.getElementById('view');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false });
+renderer.toneMapping = THREE.NoToneMapping;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+
+const scene = new THREE.Scene();
+const SKY = [0.3, 0.5, 1.0];
+scene.background = new THREE.Color().setRGB(...SKY);
+const camera = new THREE.PerspectiveCamera(RENDER.fov, 16 / 9, RENDER.near, RENDER.far);
+// Level, so a plane at z = -10 is at a view depth of 10 m edge to edge.
+camera.position.set(0, 1.5, 0);
+
+const sun = new THREE.DirectionalLight(0xfff1dc, 3);
+sun.position.set(-6, 9, 5);
+sun.castShadow = true;
+sun.shadow.mapSize.set(512, 512);
+Object.assign(sun.shadow.camera, { left: -20, right: 20, top: 20, bottom: -20, near: 1, far: 60 });
+scene.add(sun, new THREE.HemisphereLight(0xbcd6f5, 0x5f6b43, 1));
+
+const linear = (r, g, b) => new THREE.Color().setRGB(r, g, b);
+const unlit = (r, g, b) => new THREE.MeshBasicMaterial({ color: linear(r, g, b) });
+const lambert = (r, g, b) => new THREE.MeshLambertMaterial({ color: linear(r, g, b) });
+function add(geometry, material, x, y, z, shadow = true) {
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.position.set(x, y, z);
+  mesh.castShadow = shadow;
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+  return mesh;
+}
+
+// A 1 m chequer, so blur and AO have something to be seen against.
+const tiles = new Uint8Array(64 * 64 * 4);
+for (let i = 0; i < 64 * 64; i++) tiles.set(((i % 64) + (i >> 6)) % 2 ? [150, 160, 120, 255] : [105, 120, 85, 255], i * 4);
+const chequer = new THREE.DataTexture(tiles, 64, 64);
+chequer.colorSpace = THREE.SRGBColorSpace;
+chequer.wrapS = chequer.wrapT = THREE.RepeatWrapping;
+chequer.repeat.set(4, 4);
+chequer.generateMipmaps = true;
+chequer.minFilter = THREE.LinearMipmapLinearFilter;
+chequer.needsUpdate = true;
+const ground = add(new THREE.PlaneGeometry(256, 256), new THREE.MeshLambertMaterial({ map: chequer }), 0, 0, 0, false);
+ground.rotation.x = -Math.PI / 2;
+
+const CARD = { x: 0, y: 1.5, z: -10, size: 1.6 };
+add(new THREE.PlaneGeometry(CARD.size, CARD.size), unlit(0.18, 0.18, 0.18), CARD.x, CARD.y, CARD.z, false);
+// Primaries, secondaries, paper white and near black, 0.5 m each.
+const CHART = [
+  [0.45, 0.04, 0.04], [0.05, 0.3, 0.06], [0.04, 0.06, 0.4], [0.5, 0.42, 0.04],
+  [0.05, 0.35, 0.4], [0.4, 0.05, 0.35], [0.9, 0.9, 0.9], [0.02, 0.02, 0.02],
+];
+CHART.forEach((rgb, i) => add(new THREE.PlaneGeometry(0.5, 0.5), unlit(...rgb), -1.75 + i * 0.5, 2.7, -10, false));
+// The game's clear zenith (atmosphere.js, sun at 38 degrees), above the chart.
+const ZENITH = { x: 0, y: 3.3, z: -10, rgb: [0.046, 0.082, 0.146] };
+add(new THREE.PlaneGeometry(0.5, 0.5), unlit(...ZENITH.rgb), ZENITH.x, ZENITH.y, ZENITH.z, false);
+
+const GLINT = { x: -3, y: 2.6, z: -10, radius: 0.25, rgb: [40, 36, 28] };
+add(new THREE.SphereGeometry(GLINT.radius, 24, 16), unlit(...GLINT.rgb), GLINT.x, GLINT.y, GLINT.z, false);
+
+// Poles a pixel or two wide, leaning so their edges cross pixel rows.
+for (let i = 0; i < 5; i++) {
+  const pole = add(new THREE.CylinderGeometry(0.012 + i * 0.006, 0.012 + i * 0.006, 4, 8),
+    lambert(...(i % 2 ? [0.9, 0.9, 0.9] : [0.03, 0.03, 0.03])), 2 + i * 0.5, 2, -8 - i);
+  pole.rotation.z = 0.06 + i * 0.03;
+}
+
+// Where the rider would be, and post is told it is.
+const RIDER = { x: 0.9, y: 0.6, z: -4 };
+add(new THREE.BoxGeometry(0.5, 1.2, 0.5), lambert(0.5, 0.06, 0.05), RIDER.x, RIDER.y, RIDER.z);
+// A wall with a box against it: creases for the AO at 6 m, and more boxes
+// receding for the blur.
+const WALL = { x: -2.2, z: -6 };
+add(new THREE.BoxGeometry(2.4, 2, 0.3), lambert(0.6, 0.6, 0.58), WALL.x, 1, WALL.z);
+add(new THREE.BoxGeometry(0.8, 0.8, 0.8), lambert(0.6, 0.6, 0.58), WALL.x + 0.2, 0.4, WALL.z + 0.55);
+for (const z of [-14, -22, -34, -50]) add(new THREE.BoxGeometry(1, 1, 1), lambert(0.6, 0.55, 0.45), z * 0.75, 0.5, z);
+
+const timerLog = [];
+if (query.has('timer')) {
+  const gl = renderer.getContext();
+  const ext = { TIME_ELAPSED_EXT: 0x88BF, GPU_DISJOINT_EXT: 0x8FBB };
+  const { has, get } = renderer.extensions;
+  const getParameter = gl.getParameter.bind(gl);
+  renderer.extensions.has = (name) => name === 'EXT_disjoint_timer_query_webgl2' || has(name);
+  renderer.extensions.get = (name) => (name === 'EXT_disjoint_timer_query_webgl2' ? ext : get(name));
+  gl.beginQuery = () => timerLog.push('begin');
+  gl.endQuery = () => timerLog.push('end');
+  gl.getQueryParameter = (q, name) => (name === gl.QUERY_RESULT_AVAILABLE ? true : 4.2e6);
+  gl.getParameter = (name) => (name === ext.GPU_DISJOINT_EXT ? false : getParameter(name));
+}
+
+const FLAT = {
+  bloom: { amount: 0, spread: 0 }, grade: { toe: 0, shoulder: 0, saturation: 1, sky: { saturation: 1, turn: 0 } }, vignette: 0, grain: 0,
+};
+const config = { RENDER: query.has('flat') ? { ...RENDER, post: { ...RENDER.post, ...FLAT } } : RENDER };
+const post = createPost(THREE, {
+  renderer, scene, camera, tier, mobile: false, atmosphere: { sun }, config,
+});
+post.setRider(RIDER.x, RIDER.y, RIDER.z);
+
+// Three's own tone map and its own sRGB encode, straight to the canvas.
+function reference() {
+  renderer.toneMapping = THREE.AgXToneMapping;
+  renderer.toneMappingExposure = config.RENDER.post.exposure;
+  renderer.setRenderTarget(null);
+  renderer.render(scene, camera);
+  renderer.toneMapping = THREE.NoToneMapping;
+}
+
+function resize() {
+  post.setSize(window.innerWidth, window.innerHeight, window.devicePixelRatio || 1);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+}
+resize();
+window.addEventListener('resize', resize);
+
+const copy = document.createElement('canvas');
+const context = copy.getContext('2d', { willReadFrequently: true });
+let pixels = null;
+
+/* Drawn and read back in one task: the drawing buffer is not preserved.
+   `draw` is post.render unless the caller wants renderComposite. */
+function shot(draw = () => post.render(scene, camera)) {
+  draw();
+  const glError = renderer.getContext().getError();
+  copy.width = canvas.width;
+  copy.height = canvas.height;
+  context.drawImage(canvas, 0, 0);
+  pixels = context.getImageData(0, 0, copy.width, copy.height);
+  return { width: copy.width, height: copy.height, glError };
+}
+
+function sample(x, y, r = 0) {
+  const sum = [0, 0, 0];
+  let n = 0;
+  for (let j = Math.round(y) - r; j <= Math.round(y) + r; j++) {
+    for (let i = Math.round(x) - r; i <= Math.round(x) + r; i++) {
+      const at = (j * pixels.width + i) * 4;
+      for (let c = 0; c < 3; c++) sum[c] += pixels.data[at + c];
+      n++;
+    }
+  }
+  return sum.map((v) => v / n);
+}
+
+const point = new THREE.Vector3();
+function project(x, y, z) {
+  camera.updateMatrixWorld();
+  point.set(x, y, z).project(camera);
+  return [(point.x * 0.5 + 0.5) * canvas.width, (0.5 - point.y * 0.5) * canvas.height];
+}
+
+window.__post = {
+  post, renderer, scene, camera, tier, RENDER, sun,
+  marks: { CARD, CHART, GLINT, RIDER, WALL, SKY, ZENITH },
+  shot, sample, project, reference, timerLog,
+  png: () => copy.toDataURL('image/png'),
+};
+shot();
+</script>
+</body>
+</html>

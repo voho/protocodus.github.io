@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="robots" content="noindex">
+  <title>Steil atmosphere harness</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #000; }
+    canvas { display: block; width: 100%; height: 100%; }
+  </style>
+  <script type="importmap">
+    { "imports": { "three": "/assets/vendor/three/three.module.min.js" } }
+  </script>
+</head>
+<body>
+<canvas id="view"></canvas>
+<script type="module">
+/* js/atmosphere.js on a test range, with nothing else of the game: a tilted
+   meadow, things that cast and receive in each material class, and striped
+   walls at 0.5, 2 and 10 km to read the air against. It draws one frame on
+   demand, so a software-GL capture costs one frame:
+
+     __atmo.view([x, y, z], [x, y, z], fov);  __atmo.draw(time);  __atmo.shot(480)
+
+   ?quality=low|medium|high picks the tier, ?slope=0.4 the fall of the meadow
+   toward +z (south), ?self=1 makes the meadow cast onto itself (a single
+   sheet whose back faces are its own surface: the worst case for acne).
+   The meadow's origin is the world origin of the game, (0, 2050, 0). */
+import * as THREE from 'three';
+import { createAtmosphere, RIDER_CASTER } from '../../js/atmosphere.js';
+import { SKY } from '../../js/config/sky.js';
+
+const query = new URLSearchParams(location.search);
+const tier = query.get('quality') ?? 'high';
+const SLOPE = Number(query.get('slope') ?? 0.17);
+const Y0 = 2050;
+const groundY = (z) => Y0 - SLOPE * z;
+
+const canvas = document.getElementById('view');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false });
+renderer.setPixelRatio(1);
+renderer.setSize(window.innerWidth, window.innerHeight, false);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+const errors = [];
+renderer.debug.onShaderError = (gl, program, vertex, fragment) => {
+  errors.push(`${gl.getProgramInfoLog(program)}\n${gl.getShaderInfoLog(vertex)}\n${gl.getShaderInfoLog(fragment)}`);
+};
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0, 1, 2);
+const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.5, 30000);
+const atmosphere = createAtmosphere(THREE, { renderer, scene, camera, tier, mobile: false, config: { SKY } });
+
+const lambert = (color, opts) => atmosphere.apply(new THREE.MeshLambertMaterial({ color }), opts);
+const standard = (color, roughness, metalness = 0) => atmosphere.apply(new THREE.MeshStandardMaterial({ color, roughness, metalness }));
+const linear = (r, g = r, b = r) => new THREE.Color(r, g, b);
+
+/* The meadow: 400 m of it, tilted about the x axis. An 18% grey strip runs
+   down the middle so light levels can be read off it. */
+const tilt = Math.atan(SLOPE);
+function sheet(width, length, material, x, z, lift = 0) {
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, length / Math.cos(tilt), 8, 64), material);
+  mesh.rotation.x = -Math.PI / 2 + tilt;
+  mesh.position.set(x, groundY(z) + lift, z);
+  scene.add(mesh);
+  return mesh;
+}
+const meadow = sheet(400, 400, lambert(linear(0.09, 0.16, 0.04)), 0, 100);
+const card = sheet(6, 400, lambert(linear(0.18)), 0, 100, 0.01);
+if (query.has('self')) meadow.castShadow = card.castShadow = true;
+
+function stand(mesh, x, z, lift) {
+  mesh.position.set(x, groundY(z) + lift, z);
+  mesh.castShadow = true;
+  scene.add(mesh);
+  return mesh;
+}
+// Each material class, casting and receiving in the sun's box.
+stand(new THREE.Mesh(new THREE.BoxGeometry(1, 2, 1), standard(linear(0.5, 0.12, 0.08), 0.7)), -2.5, 8, 1);
+stand(new THREE.Mesh(new THREE.SphereGeometry(0.6, 32, 16), standard(linear(0.6), 0.25, 1)), 2.5, 8, 0.6);
+stand(new THREE.Mesh(new THREE.ConeGeometry(2.2, 9, 12), lambert(linear(0.03, 0.07, 0.03), { blob: false })), -9, 22, 4.5);
+stand(new THREE.Mesh(new THREE.BoxGeometry(6, 3, 4), lambert(linear(0.3, 0.22, 0.15), { blob: false })), 10, 30, 1.5);
+// A wall across the card, to read sunlit against shadowed grey.
+stand(new THREE.Mesh(new THREE.BoxGeometry(5, 2.4, 0.3), lambert(linear(0.3))), -1.2, 16, 1.2);
+// Tape poles: thin, and instanced.
+const poles = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.02, 0.02, 1.2, 8), standard(linear(0.7, 0.1, 0.1), 0.6), 24);
+const matrix = new THREE.Matrix4();
+for (let i = 0; i < 24; i++) {
+  const z = 4 + Math.floor(i / 2) * 3, x = i % 2 ? 3.6 : -3.6;
+  poles.setMatrixAt(i, matrix.makeTranslation(x, groundY(z) + 0.6, z));
+}
+poles.castShadow = true;
+// Its instances stand 2 km up; the default bounds would sit at the origin.
+poles.frustumCulled = false;
+scene.add(poles);
+// Fog only: a self-lit material has no light loop to patch.
+stand(new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.6, 0.6), atmosphere.apply(new THREE.MeshBasicMaterial({ color: linear(1, 0.6, 0) }))), 5, 12, 0.3)
+  .castShadow = false;
+
+/* A stand-in rider: a body and a wheel, on the rider's layer only. */
+const rider = new THREE.Group();
+const riderLook = standard(linear(0.1, 0.25, 0.6), 0.6);
+const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.7, 4, 12), riderLook);
+body.position.y = 0.95;
+const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.025, 8, 32), riderLook);
+wheel.rotation.y = Math.PI / 2;
+wheel.position.set(0, 0.285, 0.5);
+const rear = wheel.clone();
+rear.position.z = -0.5;
+rider.add(body, wheel, rear);
+rider.traverse((o) => o.layers.enable(RIDER_CASTER));
+scene.add(rider);
+
+/* Walls at 0.5, 2 and 10 km, each a dark and a pale half (albedo 0.04 and
+   0.6), sized to look alike from the origin. They are too far and too tall
+   for either shadow map or the blobs. */
+const far = { sunShadow: false, riderShadow: false, blob: false };
+for (const [distance, x] of [[500, -0.5], [2000, 0], [10000, 0.5]]) {
+  const size = distance * 0.2;
+  for (const [albedo, side] of [[0.04, -0.25], [0.6, 0.25]]) {
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(size * 0.5, size, 1), lambert(linear(albedo), far));
+    wall.position.set((x + side * 0.2) * distance, Y0 + size * 0.3, distance);
+    scene.add(wall);
+  }
+}
+
+const snap = {
+  px: 0, py: groundY(5) + 0.3, pz: 5, qx: 0, qy: 0, qz: 0, qw: 1,
+  vx: 0, vy: -8 * SLOPE, vz: 8, speed: 8, mode: 0, ragdoll: new Float32Array(105),
+};
+const frame = { dt: 0, time: 0, snap, mode: 'playing', reducedMotion: false };
+
+function draw(time = frame.time, dt = 0) {
+  frame.time = time;
+  frame.dt = dt;
+  rider.position.set(snap.px, snap.py - 0.3, snap.pz);
+  camera.updateMatrixWorld();
+  atmosphere.update(frame);
+  atmosphere.renderShadows();
+  renderer.setRenderTarget(null);
+  renderer.render(scene, camera);
+}
+
+window.__atmo = {
+  THREE, renderer, scene, camera, atmosphere, snap, errors, groundY, rider, meadow,
+  view(eye, at, fov = 62) {
+    camera.position.fromArray(eye);
+    camera.fov = fov;
+    camera.updateProjectionMatrix();
+    camera.lookAt(...at);
+  },
+  // 'agx' to look at, 'linear' to measure: exposure times radiance, clipped at 1.
+  tone(kind, exposure = 1) {
+    renderer.toneMapping = kind === 'agx' ? THREE.AgXToneMapping : THREE.LinearToneMapping;
+    renderer.toneMappingExposure = exposure;
+  },
+  draw,
+  shot(width = 480) {
+    draw();
+    const small = document.createElement('canvas');
+    small.width = width;
+    small.height = Math.round(width * canvas.height / canvas.width);
+    small.getContext('2d').drawImage(canvas, 0, 0, small.width, small.height);
+    return small.toDataURL('image/jpeg', 0.9);
+  },
+  /* Mean linear RGB of a w x h block centred on a fraction of the view,
+     divided by the exposure: scene radiance, as long as it did not clip. */
+  probe(u, v, w = 5, h = 5) {
+    draw();
+    const gl = renderer.getContext();
+    const pixels = new Uint8Array(w * h * 4);
+    gl.readPixels(Math.round(u * canvas.width - w / 2), Math.round((1 - v) * canvas.height - h / 2), w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    const sum = [0, 0, 0];
+    for (let i = 0; i < pixels.length; i += 4) {
+      for (let c = 0; c < 3; c++) {
+        const s = pixels[i + c] / 255;
+        sum[c] += s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+      }
+    }
+    return sum.map((value) => value / (w * h) / renderer.toneMappingExposure);
+  },
+  // Where a world point lands in the view, as fractions from the top left.
+  project(x, y, z) {
+    camera.updateMatrixWorld();
+    const p = new THREE.Vector3(x, y, z).project(camera);
+    return [(p.x + 1) / 2, (1 - p.y) / 2];
+  },
+  // Active sampler uniforms of every program compiled so far.
+  samplers() {
+    const gl = renderer.getContext();
+    return renderer.info.programs.map(({ program, name }) => {
+      const samplers = [];
+      for (let i = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS) - 1; i >= 0; i--) {
+        const { type, name: uniform } = gl.getActiveUniform(program, i);
+        if ([gl.SAMPLER_2D, gl.SAMPLER_2D_SHADOW, gl.SAMPLER_CUBE, gl.SAMPLER_2D_ARRAY, gl.SAMPLER_3D].includes(type)) samplers.push(uniform);
+      }
+      return { name, samplers };
+    });
+  },
+};
+__atmo.tone('agx');
+__atmo.view([0, Y0 + 1.7, 0], [0, groundY(20) + 1, 20]);
+draw();
+</script>
+</body>
+</html>

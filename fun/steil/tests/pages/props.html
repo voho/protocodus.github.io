@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="robots" content="noindex">
+  <title>Steil props viewer</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #9fc4e8; }
+    canvas { display: block; width: 100%; height: 100%; }
+  </style>
+  <script type="importmap">
+    { "imports": { "three": "/assets/vendor/three/three.module.min.js" } }
+  </script>
+</head>
+<body>
+<canvas id="view"></canvas>
+<script type="module">
+/* Every prop and rock on a meadow under the game's sun, read through the
+   game's own GLB reader, with a 1.8 m figure beside each for scale. It is a
+   harness, not the game's renderer: the looks below are stand-ins for the
+   ones js/props.js owns. It draws one frame on demand, so a software GL
+   capture costs one frame per shot:
+
+     await __props.ready;  __props.view([x, y, z], [x, y, z], fov);
+
+   or open it with ?eye=x,y,z&at=x,y,z. ?slope=0.17 tilts the meadow to
+   fall toward +z, each prop still standing plumb on its own origin, which
+   shows whether its footing reaches the ground on the downhill side.
+   ?backs=1 paints every back face magenta: on a solid none can be seen, so
+   any magenta is a face wound inside out or a hole. */
+import * as THREE from 'three';
+import { parseGlb, glbImages } from '../../js/glb.js';
+import { SKY } from '../../js/config/sky.js';
+
+const asset = (path) => new URL('../../assets/' + path, import.meta.url).href;
+const query = new URLSearchParams(location.search);
+const SLOPE = Number(query.get('slope')) || 0;
+const ground = (z) => -SLOPE * z;
+const BACKS = query.has('backs') && new THREE.MeshBasicMaterial({ color: '#ff00ff', side: THREE.BackSide });
+
+// role → [colour, roughness, metalness, photograph]
+const LOOKS = {
+  timber: ['#8a6a48', 0.85, 0, 'planks'], timberDark: ['#4b3524', 0.9, 0, 'planks'],
+  planks: ['#8d8576', 0.9, 0, 'planks'], roof: ['#6e6860', 0.9, 0, 'roof'],
+  stone: ['#8b8a84', 0.95, 0], plaster: ['#e9e4d8', 0.9, 0], metal: ['#b4b8bc', 0.45, 0.2],
+  steelDark: ['#2b2d31', 0.6, 0.3], bannerRed: ['#d3222a', 0.7, 0], bannerWhite: ['#f3f3ee', 0.7, 0],
+  signYellow: ['#f2c200', 0.55, 0], signBlack: ['#17171b', 0.6, 0], markerRed: ['#d21f26', 0.7, 0],
+  glass: ['#1b2630', 0.08, 0], flowerRed: ['#d1202c', 0.8, 0], leafGreen: ['#3f6b2a', 0.85, 0],
+  fibreglass: ['#e9e3d0', 0.5, 0], tape: ['#e03a2c', 0.6, 0],
+};
+
+// node → where it stands: [x, z, yaw, lift]
+const LAYOUT = [
+  ['prop_chalet', -15, -2, -0.55, 0],
+  ['prop_start_hut', 0, 1, 0, 0],
+  ['prop_finish_arch', 11, 0, 0, 0],
+  ['prop_hay_barn', 22, -2, -0.5, 0],
+  ['prop_fence', -11, 11, 0, 0], ['prop_fence', -8.5, 11, 0, 0], ['prop_fence', -6, 11, 0.35, 0],
+  ['prop_tape_pole', -2.5, 11, 0, 0], ['prop_tape_pole', 0, 11.2, 1, 0], ['prop_tape_pole', 2.5, 11, 2, 0],
+  ['prop_sign', 5.5, 11, 0.4, 0],
+  ['prop_marker', 7.5, 11, 0, 0],
+  ['prop_bench', 10, 11, 0, 0],
+  // lifted so the stringers under the deck can be seen
+  ['prop_bridge', 14, 9.5, 0, 0.45], ['prop_bridge', 14, 10.5, 0, 0.45], ['prop_bridge', 14, 11.5, 0, 0.45],
+  ['prop_bridge', 14, 12.5, 0, 0.45],
+  ['boulder_slate', -10, 19, 0, 0], ['boulder_iron', -5, 19, 0, 0], ['boulder_granite_a', 0, 19, 0, 0],
+  ['boulder_granite_b', 5, 19, 0, 0], ['boulder_granite_c', 10, 19, 0, 0],
+  ['crag_face', -28, -38, 0, 0], ['crag_buttress', 0, -40, 0, 0], ['crag_block', 28, -38, 0, 0],
+];
+const FIGURES = [[-10, 7], [2.6, 3], [9.4, 3.5], [26, 2], [-3.6, 12], [4.6, 12], [8.6, 11.6], [12, 11], [2.6, 19],
+  [14, -34]];
+
+const canvas = document.getElementById('view');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.9;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#9fc4e8');
+const camera = new THREE.PerspectiveCamera(45, 16 / 9, 0.3, 600);
+
+const sunDir = new THREE.Vector3(...SKY.sunDir);
+const sun = new THREE.DirectionalLight('#fff3de', 3.4);
+sun.position.copy(sunDir).multiplyScalar(120);
+sun.castShadow = true;
+sun.shadow.mapSize.set(4096, 4096);
+Object.assign(sun.shadow.camera, { left: -48, right: 48, top: 48, bottom: -48, near: 10, far: 260 });
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.03;
+scene.add(sun, new THREE.HemisphereLight('#bcd8ff', '#6f7f4a', 2.2));
+
+const meadow = new THREE.Mesh(new THREE.PlaneGeometry(600, 600).rotateX(-Math.PI / 2),
+  new THREE.MeshStandardMaterial({ color: '#56803a', roughness: 1 }));
+meadow.rotation.x = Math.atan(SLOPE);
+meadow.receiveShadow = true;
+scene.add(meadow);
+
+function figure(x, z) {
+  const mat = new THREE.MeshStandardMaterial({ color: '#e07a1f', roughness: 0.8 });
+  const g = new THREE.Group();
+  const part = (geo, y) => { const m = new THREE.Mesh(geo, mat); m.position.y = y; m.castShadow = true; g.add(m); };
+  part(new THREE.BoxGeometry(0.34, 0.86, 0.2), 0.43);
+  part(new THREE.BoxGeometry(0.46, 0.62, 0.24), 1.17);
+  part(new THREE.SphereGeometry(0.12, 12, 8), 1.68);
+  g.position.set(x, ground(z), z);
+  scene.add(g);
+}
+
+/* The texture set's photographs, by name: { map, albedo } with the UVs'
+   metres folded into map.repeat. Without the set (surface.json missing) the
+   roles keep their flat colours. */
+async function photographs() {
+  const sets = await fetch(asset('textures/surface/surface.json')).then((r) => (r.ok ? r.json() : null), () => null);
+  const out = {};
+  for (const { name, metres, albedo } of sets ? sets.sets : []) {
+    const map = await new THREE.TextureLoader().loadAsync(asset(`textures/surface/${name}-a.webp`));
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.wrapS = map.wrapT = THREE.RepeatWrapping;
+    map.repeat.setScalar(1 / metres);
+    map.anisotropy = 8;
+    out[name] = { map, albedo };
+  }
+  return out;
+}
+
+/* _TONE scales the albedo; _AO dims the sky's light and half of the sun's —
+   it stands in for the small shadows the shadow map is too coarse for. */
+function shaded(material) {
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aAo;\nvarying float vAo;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAo = aAo;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vAo;')
+      .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+        reflectedLight.indirectDiffuse *= vAo;
+        reflectedLight.indirectSpecular *= vAo;
+        reflectedLight.directDiffuse *= mix(1.0, vAo, 0.5);`);
+  };
+  return material;
+}
+
+async function atlas(buffer) {
+  const [{ mimeType, bytes }] = glbImages(buffer);
+  // glTF's v runs down from the image's top edge: upload unflipped.
+  const map = new THREE.Texture(await createImageBitmap(new Blob([bytes], { type: mimeType })));
+  map.flipY = false;
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
+  map.needsUpdate = true;
+  return map;
+}
+
+function geometryOf(prim) {
+  const a = prim.attributes;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(a.POSITION, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(a.NORMAL, 3));
+  if (a.TEXCOORD_0) g.setAttribute('uv', new THREE.BufferAttribute(a.TEXCOORD_0, 2));
+  if (a._AO) {
+    const tone = new Float32Array(a._TONE.length * 3);
+    for (let i = 0; i < a._TONE.length; i++) tone.fill(a._TONE[i], i * 3, i * 3 + 3);
+    g.setAttribute('color', new THREE.BufferAttribute(tone, 3));
+    g.setAttribute('aAo', new THREE.BufferAttribute(a._AO, 1));
+  }
+  g.setIndex(new THREE.BufferAttribute(prim.index, 1));
+  return g;
+}
+
+const stats = {};
+async function load() {
+  const [props, boulders, crags] = await Promise.all(['props.glb', 'alpine-boulders.glb', 'alpine-crags.glb']
+    .map((file) => fetch(asset('models/' + file)).then((r) => r.arrayBuffer())));
+  const photos = await photographs();
+  const materials = {};
+  for (const [role, [colour, roughness, metalness, photo]] of Object.entries(LOOKS)) {
+    const mat = shaded(new THREE.MeshStandardMaterial({ color: colour, roughness, metalness, vertexColors: true }));
+    if (photos[photo]) {
+      // Tinted so the photograph's mean comes out at the role's colour.
+      mat.map = photos[photo].map;
+      const c = mat.color;
+      c.setRGB(...c.toArray().map((v, i) => v / photos[photo].albedo[i]));
+    }
+    materials[role] = mat;
+  }
+  const nodes = { ...parseGlb(props) };
+  for (const buffer of [boulders, crags]) {
+    const rock = new THREE.MeshStandardMaterial({ map: await atlas(buffer), roughness: 0.95 });
+    for (const [name, node] of Object.entries(parseGlb(buffer))) nodes[name] = { ...node, material: rock };
+  }
+  for (const [name, x, z, yaw, lift] of LAYOUT) {
+    const node = nodes[name];
+    const group = new THREE.Group();
+    stats[name] = 0;
+    for (const prim of node.prims) {
+      const mesh = new THREE.Mesh(geometryOf(prim), node.material || materials[prim.role]);
+      mesh.castShadow = mesh.receiveShadow = true;
+      group.add(mesh);
+      if (BACKS) group.add(new THREE.Mesh(mesh.geometry, BACKS));
+      stats[name] += prim.index.length / 3;
+    }
+    group.position.set(x, ground(z) + lift, z);
+    group.rotation.y = yaw;
+    scene.add(group);
+  }
+  // Course tape strung clip to clip, as the game will string it.
+  const clip = nodes.prop_tape_pole.extras.clip;
+  const posts = LAYOUT.filter((row) => row[0] === 'prop_tape_pole');
+  const strip = [];
+  for (let i = 0; i + 1 < posts.length; i++) {
+    const [, x0, z0] = posts[i];
+    const [, x1, z1] = posts[i + 1];
+    const y0 = ground(z0) + clip;
+    const y1 = ground(z1) + clip;
+    strip.push(x0, y0 + 0.04, z0, x1, y1 + 0.04, z1, x1, y1 - 0.04, z1,
+      x0, y0 + 0.04, z0, x1, y1 - 0.04, z1, x0, y0 - 0.04, z0);
+  }
+  const tape = new THREE.BufferGeometry();
+  tape.setAttribute('position', new THREE.Float32BufferAttribute(strip, 3));
+  tape.computeVertexNormals();
+  scene.add(new THREE.Mesh(tape, new THREE.MeshStandardMaterial({ color: LOOKS.tape[0], side: THREE.DoubleSide })));
+  for (const [x, z] of FIGURES) figure(x, z);
+}
+
+function view(eye, at, fov = 45) {
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.fov = fov;
+  camera.position.set(...eye);
+  camera.lookAt(...at);
+  camera.updateProjectionMatrix();
+  renderer.render(scene, camera);
+}
+
+const triple = (key, fallback) => (query.get(key) ? query.get(key).split(',').map(Number) : fallback);
+const ready = load().then(() => view(triple('eye', [4, 14, 44]), triple('at', [4, 2, 0])));
+window.__props = { ready, view, stats, scene, renderer, camera };
+</script>
+</body>
+</html>

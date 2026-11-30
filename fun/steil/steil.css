@@ -1,0 +1,397 @@
+/* Steil — summer alpine typography around a full-window trail.
+   Native text and simple gradients: no live blur, pixel font, or UI canvas.
+   Spruce ink, warm paper, and the yellow of a Swiss trail marker. */
+:root {
+  color-scheme: dark;
+  --ink: #0c1c17;
+  --paper: #f6f1e4;
+  --accent: #ffd43a;
+  --ice: #bfe6dc;
+  --muted: rgba(246, 241, 228, 0.8);
+  --faint: rgba(246, 241, 228, 0.42);
+  --line: rgba(246, 241, 228, 0.22);
+  --gutter: clamp(20px, 3vw, 64px);
+  /* Scale text and its containers together; world resolution never sizes UI. */
+  --ui-label: clamp(14px, calc(8px + 0.45vw), 25px);
+  --ui-copy: calc(var(--ui-label) * 1.05);
+  --ui-control: var(--ui-copy);
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+body {
+  position: fixed;
+  inset: 0;
+  color: var(--paper);
+  background: var(--ink);
+  font-family: "Avenir Next", Avenir, "Segoe UI", Helvetica, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  touch-action: pan-y;
+  -webkit-tap-highlight-color: transparent;
+}
+button, summary { font: inherit; }
+button:focus-visible, summary:focus-visible, a:focus-visible,
+[data-controller-focus='true']:focus { outline: 2px solid var(--accent); outline-offset: 5px; }
+#stage { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+body:not(.ready) #stage { visibility: hidden; }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+kbd {
+  font: inherit;
+  display: inline-block;
+  min-width: 18px;
+  padding: 2px 5px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  text-align: center;
+}
+
+/* ===== HUD (js/hud.js) — begin ============================================
+   The clock and the course line top left, the speed top right, one line in
+   the middle when something has happened. The rider keeps the lower middle.
+   The clock and the speed are big enough to carry on a dark edge alone.
+   Everything smaller sits on a dark plate: over snow and sunlit dirt no
+   shadow keeps 14 px text readable (it measured 2–3:1, AA is 4.5:1), and
+   the split, which has to be read in a glance, is a solid chip. */
+.hud { position: absolute; inset: 0; pointer-events: none; }
+.ride-ui {
+  position: absolute;
+  inset: 0;
+  --top: max(var(--gutter), var(--hud-inset-top, env(safe-area-inset-top)));
+  --left: max(var(--gutter), var(--hud-inset-left, env(safe-area-inset-left)));
+  --right: max(var(--gutter), var(--hud-inset-right, env(safe-area-inset-right)));
+  --bottom: max(var(--gutter), var(--hud-inset-bottom, env(safe-area-inset-bottom)));
+  --ahead: #86e39a;
+  --behind: #ff9480;
+  /* 0.7 keeps paper above 6:1 and the gold marker above 5:1 on pure white. */
+  --plate: rgba(6, 20, 15, 0.7);
+  font-size: var(--ui-label);
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 1px rgba(5, 16, 12, 0.95), 0 0 4px rgba(5, 16, 12, 0.85), 0 1px 12px rgba(5, 16, 12, 0.65);
+}
+.ride-ui::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: max(170px, 12em);
+  background: linear-gradient(rgba(6, 20, 15, 0.5), rgba(6, 20, 15, 0.14) 62%, transparent);
+}
+.ride-eyebrow:not(:empty), .targets > span, .speed-line span, .assist-line, .ride-charge p,
+.event-name, .event-sub, .ride-tools, .ride-hint > span > span {
+  width: fit-content;
+  padding: 0.12em 0.5em;
+  border-radius: 3px;
+  background: var(--plate);
+}
+.ride-clock { position: absolute; top: var(--top); left: var(--left); }
+.ride-eyebrow { min-height: 1.5em; color: var(--paper); font-size: var(--ui-label); font-weight: 600; line-height: 1.5; text-transform: uppercase; letter-spacing: 0.16em; }
+.clock-line { display: flex; align-items: center; gap: 0.8em; margin-top: 2px; }
+/* A fixed box, so a changing digit never moves the chip beside it. */
+.clock-line strong { min-width: 4.2em; font-size: calc(var(--ui-label) * 2.8); font-weight: 600; line-height: 1.1; letter-spacing: -0.035em; contain: layout; }
+.split-chip { padding: 0.22em 0.55em; border-radius: 3px; color: var(--ink); background: var(--paper); font-size: calc(var(--ui-label) * 1.3); font-weight: 700; letter-spacing: 0.01em; text-shadow: none; white-space: nowrap; box-shadow: 0 1px 8px rgba(5, 16, 12, 0.45); animation: chip-in 0.24s var(--ease) both; }
+.split-chip[data-tone='ahead'] { background: var(--ahead); }
+.split-chip[data-tone='behind'] { background: var(--behind); }
+.progress-line { position: relative; width: 13em; height: 3px; margin-top: 9px; background: rgba(246, 241, 228, 0.3); box-shadow: 0 0 0 1px rgba(5, 16, 12, 0.3); }
+.progress-line > i { position: absolute; inset: 0; background: var(--accent); transform: scaleX(0); transform-origin: left; }
+.progress-line > span > i { position: absolute; top: -3px; width: 1px; height: 9px; background: var(--paper); box-shadow: 0 0 0 1px rgba(5, 16, 12, 0.35); }
+.targets { display: flex; flex-wrap: wrap; gap: 0 1.2em; margin-top: 10px; color: var(--paper); font-size: var(--ui-label); line-height: 1.5; letter-spacing: 0.045em; }
+.targets [data-medal='gold'] { color: var(--accent); }
+.targets [data-medal='silver'] { color: #e6ece8; }
+.targets [data-medal='bronze'] { color: #eab187; }
+.meter { display: block; height: 3px; background: rgba(246, 241, 228, 0.24); overflow: hidden; }
+.meter > i { display: block; width: 100%; height: 100%; background: var(--accent); transform: scaleX(0); transform-origin: left; }
+.ride-speed { position: absolute; top: var(--top); right: var(--right); text-align: right; }
+.speed-line { display: flex; align-items: baseline; justify-content: flex-end; gap: 7px; }
+.speed-line strong { font-size: calc(var(--ui-label) * 3.25); font-weight: 500; line-height: 1; letter-spacing: -0.045em; }
+.speed-line span { font-size: var(--ui-label); color: var(--paper); }
+.assist-line { margin: 9px 0 0 auto; color: var(--paper); font-size: var(--ui-label); text-transform: uppercase; letter-spacing: 0.1em; }
+/* The banner and the sound hint share one centred column, so the hint is
+   always below whatever the banner says and the two cannot overlap. */
+.ride-event {
+  position: absolute;
+  top: max(125px, 15vh);
+  left: 50%;
+  width: min(40em, calc(100% - 48px));
+  transform: translateX(-50%);
+  text-align: center;
+}
+.event-card { animation: event-in 0.28s var(--ease) both; }
+.event-name { margin-inline: auto; font-size: calc(var(--ui-label) * 1.75); font-weight: 600; line-height: 1.3; letter-spacing: 0.04em; }
+.event-card[data-tone='section'] .event-name { font-weight: 500; text-transform: uppercase; letter-spacing: 0.2em; }
+.event-card[data-tone='bad'] .event-name { color: #ffc0a6; }
+.event-card[data-tone='warn'] .event-name { color: var(--accent); }
+.event-card[data-tone='good'] .event-name { color: var(--ice); }
+.event-sub { margin: 5px auto 0; font-size: var(--ui-copy); letter-spacing: 0.05em; }
+.ride-ui kbd { min-width: 0; padding: 0 0.4em; border-color: rgba(246, 241, 228, 0.55); background: rgba(6, 20, 15, 0.45); font-weight: 600; }
+.ride-charge { position: absolute; right: var(--right); bottom: calc(var(--bottom) + 3em); width: 11em; }
+.ride-charge p { margin: 0 0 9px auto; font-size: var(--ui-label); font-weight: 600; letter-spacing: 0.06em; text-align: right; }
+.ride-charge .meter { height: 4px; background: rgba(9, 24, 18, 0.55); }
+/* Gone once the player is riding; the delay on visibility lets the fade finish. */
+.ride-hint { position: absolute; left: var(--left); bottom: var(--bottom); max-width: calc(100% - var(--left) - var(--right) - 13em); font-size: var(--ui-copy); line-height: 1.9; transition: opacity 0.6s, visibility 0s 0.6s; }
+.ride-hint[data-gone='true'] { opacity: 0; visibility: hidden; }
+.ride-hint > span > span { display: inline-block; margin: 0 0.6em 0.4em 0; line-height: 1.6; white-space: nowrap; }
+.ride-tools { margin: 10px auto 0; color: var(--accent); font-size: var(--ui-label); white-space: nowrap; }
+@keyframes event-in { from { opacity: 0; translate: 0 7px; } to { opacity: 1; translate: 0 0; } }
+@keyframes chip-in { from { opacity: 0; translate: -6px 0; } to { opacity: 1; translate: 0 0; } }
+/* ===== HUD — end ========================================================= */
+
+/* The trail is the title-screen artwork. Help is a native disclosure. */
+.curtain {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  font-size: var(--ui-label);
+  padding: max(42px, env(safe-area-inset-top)) max(7vw, env(safe-area-inset-right)) max(76px, env(safe-area-inset-bottom)) max(7vw, env(safe-area-inset-left));
+  background: linear-gradient(90deg, rgba(7, 22, 16, 0.9), rgba(7, 22, 16, 0.62) 39%, rgba(7, 22, 16, 0.06) 82%);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.28s var(--ease), visibility 0.28s;
+  cursor: pointer;
+}
+/* Opening must be focusable immediately, including before the first fade
+   frame. Only closing defers visibility until its opacity transition ends. */
+.curtain.on { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity 0.28s var(--ease); }
+.curtain:focus { outline: none; }
+.curtain-inner { width: min(100%, 34.5em); max-height: 100%; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; touch-action: pan-y; padding: 6px; margin: -6px; }
+.eyebrow { display: flex; align-items: center; gap: 13px; color: var(--accent); font-size: var(--ui-label); font-weight: 600; line-height: 1.5; letter-spacing: 0.22em; text-transform: uppercase; }
+.trail-mark { flex-shrink: 0; width: 35px; height: 25px; }
+/* Set on a slant: the one typographic nod to the name. */
+.wordmark { margin-top: 21px; font-size: clamp(92px, 9.5vw, calc(var(--ui-label) * 9.2)); font-weight: 700; font-style: italic; line-height: 0.94; letter-spacing: -0.055em; }
+.curtain:not([data-screen='start']) .wordmark { font-size: calc(var(--ui-label) * 4.7); font-style: normal; font-weight: 600; line-height: 1.05; letter-spacing: -0.045em; }
+.curtain[data-screen='finished'] .wordmark { font-size: calc(var(--ui-label) * 6); font-variant-numeric: tabular-nums; }
+.tagline { margin-top: 23px; color: rgba(246, 241, 228, 0.78); font-size: calc(var(--ui-copy) * 1.1); line-height: 1.7; text-wrap: pretty; }
+.go { margin-top: max(30px, 2em); }
+.drop-in { display: flex; align-items: center; justify-content: space-between; gap: max(60px, 4em); min-width: max(210px, 14.5em); padding: max(16px, 1em) max(21px, 1.35em); border: 1px solid var(--paper); background: var(--paper); color: var(--ink); font-size: var(--ui-control); font-weight: 600; cursor: pointer; transition: background-color 0.2s, border-color 0.2s; }
+.drop-in-arrow { width: 1.5em; height: 1.5em; flex: 0 0 auto; }
+.drop-in:hover { background: var(--accent); border-color: var(--accent); }
+/* The pause screen's second choice, quieter than the first: an outline, so
+   "keep riding" stays the obvious answer and restarting stays reachable by
+   touch, which has no key to press. */
+.restart-run { margin-top: 12px; padding: max(11px, 0.7em) max(21px, 1.35em); border: 1px solid var(--line); background: transparent; color: var(--paper); font-size: var(--ui-label); font-weight: 600; letter-spacing: 0.04em; cursor: pointer; transition: border-color 0.2s, color 0.2s; }
+.restart-run:hover, .restart-run:focus-visible { border-color: var(--accent); color: var(--accent); }
+.go-hint { margin-top: 11px; color: var(--muted); font-size: var(--ui-label); letter-spacing: 0.04em; }
+.menu-notice { margin-top: 14px; color: var(--accent); font-size: var(--ui-copy); }
+.controller-menu-hint { line-height: 1.6; }
+/* Two native radios drawn as a pair of cards. The input stays in the tab
+   order and keeps its arrow-key behaviour; only its dot is hidden. */
+.assist { display: flex; flex-wrap: wrap; gap: 8px; max-width: 31em; margin-bottom: max(18px, 1.3em); border: 0; cursor: default; }
+/* Named for screen readers; on screen the two cards explain themselves. */
+.assist legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.assist label { flex: 1 1 12em; cursor: pointer; }
+.assist input { position: absolute; opacity: 0; pointer-events: none; }
+.assist label > span { display: block; height: 100%; padding: max(10px, 0.7em) max(13px, 0.9em); border: 1px solid var(--line); color: var(--muted); font-size: var(--ui-label); line-height: 1.5; transition: border-color 0.2s, color 0.2s; }
+.assist b { display: block; color: var(--paper); font-size: var(--ui-copy); font-weight: 600; letter-spacing: 0.03em; }
+.assist small { font-size: inherit; }
+.assist label:hover > span { border-color: var(--faint); }
+.assist input:checked + span { border-color: var(--accent); color: var(--paper); }
+.assist input:checked + span b { color: var(--accent); }
+.assist input:focus-visible + span, .assist input[data-controller-focus='true']:focus + span { outline: 2px solid var(--accent); outline-offset: 3px; }
+.touch-first { margin-top: 24px; color: var(--muted); font-size: var(--ui-copy); line-height: 1.6; }
+.first-steps { display: flex; flex-wrap: wrap; gap: 16px 23px; margin-top: 29px; font-size: var(--ui-label); color: var(--paper); }
+.first-steps p > span { display: block; margin-top: 8px; color: var(--muted); }
+.first-steps kbd { font-size: inherit; }
+.control-guide { max-width: 100%; margin-top: 26px; border-top: 1px solid var(--line); cursor: default; }
+.control-guide summary { display: flex; align-items: center; justify-content: space-between; gap: 15px; padding: 16px 0 7px; color: var(--paper); font-size: var(--ui-copy); letter-spacing: 0.05em; list-style: none; cursor: pointer; }
+.control-guide summary::-webkit-details-marker { display: none; }
+/* Reserve the rotated square's corners so opening help cannot widen its scroller. */
+.control-guide summary > span { display: inline-grid; place-items: center; flex: none; width: 1em; height: 1em; margin-inline: 0.25em; color: var(--accent); font-size: calc(var(--ui-label) * 1.5); font-weight: 400; line-height: 1; }
+.control-guide[open] summary > span { transform: rotate(45deg); }
+.control-guide-content { padding-top: 13px; }
+.guide-note { margin-bottom: 16px; color: var(--accent); font-size: var(--ui-copy); line-height: 1.5; }
+.keys, .touch-guide { display: grid; gap: max(12px, 0.85em); }
+.keys > div, .touch-guide > div { display: grid; grid-template-columns: 10em 1fr; gap: 1em; align-items: baseline; }
+.keys dt, .touch-guide dt { color: var(--paper); font-size: var(--ui-label); font-weight: 600; }
+.keys dd, .touch-guide dd { color: var(--muted); font-size: var(--ui-copy); line-height: 1.55; }
+/* Help follows deliberate input, independently of touch-control availability. */
+body[data-input-device='gamepad'] [data-input-help='keyboard'],
+body[data-input-device='touch'] [data-input-help='keyboard'],
+body:not([data-input-device='gamepad']) [data-input-help='gamepad'],
+body:not([data-input-device='touch']) [data-input-help='touch'] { display: none; }
+.run-stats { display: flex; gap: 36px; margin-top: 27px; font-variant-numeric: tabular-nums; }
+.run-stats p > span { display: block; color: var(--muted); font-size: var(--ui-label); text-transform: uppercase; letter-spacing: 0.12em; }
+.run-stats strong { display: block; margin-top: 6px; font-size: calc(var(--ui-label) * 2); font-weight: 500; white-space: nowrap; }
+.run-stats strong[data-medal='gold'] { color: var(--accent); }
+.run-stats strong[data-medal='silver'] { color: #dfe6e2; }
+.run-stats strong[data-medal='bronze'] { color: #e2a476; }
+/* HUD: the new-best flag on the result screen. */
+.run-flag { display: inline-block; margin-top: 16px; padding: 0.3em 0.7em; border-radius: 3px; color: var(--ink); background: var(--accent); font-size: var(--ui-label); font-weight: 700; text-transform: uppercase; letter-spacing: 0.14em; }
+.splits li > i[data-tone='level'] { color: var(--muted); }
+.splits { display: grid; gap: 5px; max-width: 27em; margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--line); list-style: none; font-size: var(--ui-label); font-variant-numeric: tabular-nums; }
+.splits:empty { display: none; }
+.splits li { display: grid; grid-template-columns: 1fr auto 5.5em; gap: 1em; color: var(--muted); }
+.splits li > b { color: var(--paper); font-weight: 500; }
+.splits li > i { font-style: normal; text-align: right; }
+.splits li > i[data-tone='ahead'] { color: #86e39a; }
+.splits li > i[data-tone='behind'] { color: #ff9480; }
+.curtain-footer { position: absolute; bottom: max(26px, env(safe-area-inset-bottom)); left: max(7vw, env(safe-area-inset-left)); right: max(7vw, env(safe-area-inset-right)); display: flex; justify-content: space-between; gap: 20px; color: var(--muted); font-size: var(--ui-label); line-height: 1.5; text-transform: uppercase; letter-spacing: 0.14em; }
+.curtain-footer b { font-weight: 500; color: var(--accent); }
+.curtain-footer .exit-link { display: inline-flex; align-items: center; gap: 0.4em; min-height: 24px; color: inherit; font-size: var(--ui-label); letter-spacing: 0.06em; text-underline-offset: 4px; }
+.curtain-footer .exit-link:hover { color: var(--accent); }
+.curtain:not([data-screen='start']) .start-only,
+.curtain:not([data-screen='paused']) .pause-only,
+.curtain:not([data-screen='finished']) .finish-only { display: none; }
+.loading { margin-top: 32px; }
+.loading-track { width: min(280px, 100%); height: 2px; background: var(--line); overflow: hidden; }
+.loading-fill { display: block; width: 0; height: 100%; background: var(--accent); transition: width 0.3s var(--ease); }
+.loading-label { margin-top: 12px; color: var(--muted); font-size: var(--ui-label); letter-spacing: 0.08em; }
+.loading.failed .loading-label { color: var(--accent); }
+body:not(.loaded) .curtain[data-screen='start'] .go { display: none; }
+body.no-webgl .first-steps, body.no-webgl .touch-first, body.no-webgl .control-guide { display: none; }
+
+/* Two thumb-sized clusters stay at the edges in either orientation. The
+   empty middle belongs to the bike; button spacing never grows with it. */
+.pad { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; padding: 12px max(16px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); pointer-events: none; touch-action: none; --pad-width: 144px; --pad-gap: 8px; --pad-height: 58px; }
+/* HUD: pause and sound are buttons for a mouse too; only the riding clusters
+   wait for a touch screen. */
+body:not(.touch) .pad-movement, body:not(.touch) .pad-stack { display: none; }
+body:has(.curtain.on) .pad { visibility: hidden; }
+.pad-tools { position: absolute; top: max(12px, env(safe-area-inset-top)); left: 50%; display: flex; gap: 8px; transform: translateX(-50%); }
+.pad-stack, .pad-movement { display: flex; flex: 0 0 var(--pad-width); flex-direction: column; gap: var(--pad-gap); }
+.pad-row { display: flex; gap: var(--pad-gap); }
+.pad-row > .pad-btn { flex: 1; min-width: 0; }
+.pad-btn { min-width: 44px; min-height: var(--pad-height); padding: 0 8px; border: 1px solid rgba(246, 241, 228, 0.5); border-radius: 12px; color: var(--paper); background: rgba(9, 26, 19, 0.62); font-size: 11px; font-weight: 700; letter-spacing: 0.04em; pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.pad-btn.on { color: var(--ink); background: var(--ice); border-color: var(--ice); }
+.pad-btn svg { display: block; width: 18px; height: 18px; margin: auto; pointer-events: none; }
+.pad-tool { width: 44px; min-height: 44px; padding: 0 8px; font-size: 18px; }
+.pad-tool[aria-pressed='true'] { color: var(--accent); border-color: var(--accent); }
+/* HUD: sound off is the note struck through, not a colour alone; and without
+   a touch screen the two tools shrink to quiet ghosts under the top edge. */
+.pad-tool { position: relative; }
+.pad-tool[aria-pressed='true']::after { content: ""; position: absolute; left: 50%; top: 50%; width: 62%; height: 2px; background: currentColor; transform: translate(-50%, -50%) rotate(-45deg); }
+body:not(.touch) .pad-tool { width: 36px; min-width: 36px; min-height: 36px; border-color: rgba(246, 241, 228, 0.3); background: rgba(9, 26, 19, 0.38); font-size: 15px; cursor: pointer; }
+body:not(.touch) .pad-tool:hover { border-color: var(--paper); background: rgba(9, 26, 19, 0.7); }
+body:not(.touch) .pad-tool svg { width: 14px; height: 14px; }
+.pad-hop { color: var(--ink); background: rgba(255, 212, 58, 0.96); border-color: var(--accent); }
+.pad-left, .pad-right { font-size: 18px; }
+/* HUD: with the pad along the bottom, the hints sit in the middle above it. */
+body.touch .ride-hint { left: 50%; bottom: calc(max(18px, env(safe-area-inset-bottom)) + 182px); max-width: calc(100% - 40px); width: max-content; transform: translateX(-50%); text-align: center; }
+body.touch .ride-hint > span > span { margin: 0 0.75em; }
+body.touch .restart-run, body.touch .control-guide summary, body.touch .curtain-footer .exit-link { min-height: 44px; }
+body.touch .assist label > span { min-height: 44px; }
+body.touch .ride-charge { bottom: calc(max(18px, env(safe-area-inset-bottom)) + 140px); width: 144px; }
+
+@media (max-width: 620px) {
+  :root { --gutter: 20px; --ui-label: 10px; --ui-copy: 11px; --ui-control: 13px; }
+  body.touch .curtain { --ui-label: 12px; --ui-copy: 13px; --ui-control: 14px; }
+  .curtain { padding: max(35px, env(safe-area-inset-top)) 26px max(75px, env(safe-area-inset-bottom)); background: linear-gradient(90deg, rgba(7, 22, 16, 0.86), rgba(7, 22, 16, 0.4)); }
+  .curtain-inner { width: 100%; max-width: 430px; }
+  .eyebrow { font-size: 8px; letter-spacing: 0.18em; gap: 10px; }
+  .wordmark { font-size: clamp(68px, 20vw, 98px); }
+  .curtain[data-screen='finished'] .wordmark { font-size: clamp(48px, 15vw, 72px); }
+  .tagline { font-size: 13px; }
+  .curtain-footer { left: 26px; right: 26px; font-size: 8px; letter-spacing: 0.09em; }
+  .curtain-footer > span:last-child { text-align: right; }
+  .control-guide { margin-top: 22px; }
+  .first-steps { gap: 18px; }
+  .keys > div, .touch-guide > div { grid-template-columns: 105px 1fr; gap: 10px; }
+  .run-stats { gap: 25px; }
+  .run-stats strong { font-size: 20px; }
+  /* HUD: 12 px is the floor for text read in a glance over moving ground. */
+  .ride-ui { --ui-label: 12px; --ui-copy: 12px; }
+  .ride-eyebrow { font-size: 11px; letter-spacing: 0.1em; }
+  .clock-line { gap: 8px; }
+  .clock-line strong { font-size: 28px; }
+  .split-chip { font-size: 12px; }
+  .speed-line strong { font-size: 34px; }
+  .progress-line { width: 118px; }
+  .assist-line { font-size: 11px; }
+  .ride-charge { width: 150px; }
+  .ride-event { top: 147px; width: calc(100% - 40px); }
+  .event-name { font-size: 16px; }
+  .ride-hint { max-width: calc(100% - 40px); font-size: 12px; }
+  .pad { --pad-width: clamp(128px, 36vw, 152px); }
+}
+@media (max-width: 360px) {
+  .pad { --pad-width: 128px; --pad-gap: 6px; padding-right: max(12px, env(safe-area-inset-right)); padding-left: max(12px, env(safe-area-inset-left)); }
+  .first-steps { gap: 12px; }
+}
+/* A 13-inch laptop with browser chrome: close the gaps so the help
+   disclosure stays above the fold. */
+@media (max-height: 800px) {
+  .tagline { margin-top: 18px; }
+  .go { margin-top: 22px; }
+  .assist { margin-bottom: 14px; }
+  .first-steps { margin-top: 20px; }
+  .control-guide { margin-top: 16px; }
+}
+@media (max-height: 630px) {
+  .curtain { padding-top: max(24px, env(safe-area-inset-top)); padding-bottom: max(60px, env(safe-area-inset-bottom)); }
+  .wordmark { margin-top: 14px; font-size: 78px; }
+  .curtain:not([data-screen='start']) .wordmark { font-size: 42px; }
+  .tagline { margin-top: 15px; font-size: 13px; }
+  .go { margin-top: 20px; }
+  .first-steps { margin-top: 20px; }
+  .control-guide { margin-top: 18px; }
+  .drop-in { padding: 12px 19px; }
+  .run-stats { margin-top: 18px; }
+  .splits { margin-top: 14px; padding-top: 10px; }
+  .curtain-footer { bottom: max(18px, env(safe-area-inset-bottom)); }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  :root { --ui-label: 10px; --ui-copy: 11px; --ui-control: 13px; }
+  .curtain { align-items: flex-start; padding: max(20px, env(safe-area-inset-top)) max(6vw, env(safe-area-inset-right)) 40px max(6vw, env(safe-area-inset-left)); }
+  .curtain-inner { width: min(100%, 530px); }
+  .eyebrow { font-size: 8px; }
+  .trail-mark { width: 27px; height: 19px; }
+  .wordmark { margin-top: 10px; font-size: 62px; }
+  .curtain:not([data-screen='start']) .wordmark { font-size: 34px; }
+  .curtain[data-screen='paused'] .wordmark br { display: none; }
+  .tagline { margin-top: 12px; font-size: 11px; }
+  .tagline br { display: none; }
+  .go { margin-top: 17px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
+  /* No room for a row of its own: the two names sit beside the button. */
+  .assist { flex: 0 0 auto; flex-wrap: nowrap; margin-bottom: 0; }
+  .assist label { flex: 0 0 auto; }
+  .assist label > span { display: flex; align-items: center; }
+  .assist small { display: none; }
+  .go-hint { margin-top: 0; font-size: 9px; }
+  .drop-in { min-width: 170px; }
+  .restart-run { margin-top: 0; }
+  .first-steps, body.touch .touch-first { margin-top: 15px; font-size: 9px; }
+  .first-steps p > span { display: inline; margin-left: 6px; }
+  .control-guide { margin-top: 13px; }
+  .control-guide summary { padding-top: 10px; font-size: 10px; }
+  .curtain-footer { left: 6vw; right: 6vw; bottom: max(13px, env(safe-area-inset-bottom)); font-size: 8px; }
+  .run-stats { margin-top: 13px; }
+  .run-stats strong { font-size: 18px; }
+  .ride-ui { --ui-label: 12px; --ui-copy: 12px; }
+  .ride-event { top: 102px; width: min(430px, 58vw); }
+  .event-name { font-size: 15px; }
+  .pad { --pad-width: 144px; --pad-height: 48px; --pad-gap: 6px; padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+  body.touch .ride-charge { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 114px); }
+  body.touch .ride-hint { bottom: max(14px, env(safe-area-inset-bottom)); max-width: calc(100% - 340px); }
+}
+/* Keep tools away from the two corner readouts on narrow upright phones. */
+@media (orientation: portrait) and (max-width: 620px) {
+  .pad-tools { top: calc(max(20px, env(safe-area-inset-top)) + 94px); }
+  body.touch .ride-event { top: calc(max(20px, env(safe-area-inset-top)) + 154px); }
+  body.touch .ride-clock, body.touch .ride-speed { max-width: 48%; }
+  body.touch .curtain { padding-left: max(26px, env(safe-area-inset-left)); padding-right: max(26px, env(safe-area-inset-right)); }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  body.touch .curtain { --ui-label: 12px; --ui-copy: 13px; --ui-control: 14px; }
+  body.touch .ride-ui { --top: max(12px, env(safe-area-inset-top)); }
+  body.touch .ride-clock, body.touch .ride-speed { max-width: 36%; }
+  body.touch .assist-line { display: none; }
+  body.touch .clock-line strong { font-size: 28px; }
+  body.touch .speed-line strong { font-size: 32px; }
+  body.touch .targets { margin-top: 6px; }
+  body.touch .ride-event { top: max(66px, calc(env(safe-area-inset-top) + 54px)); width: min(420px, 48vw); }
+  body.touch .event-name { margin-top: 4px; font-size: 15px; }
+  body.touch .curtain { padding-bottom: max(60px, calc(env(safe-area-inset-bottom) + 48px)); }
+  body.touch .curtain-footer { bottom: max(6px, env(safe-area-inset-bottom)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
