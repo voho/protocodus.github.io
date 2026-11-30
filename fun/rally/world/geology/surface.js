@@ -25,6 +25,16 @@ export function smooth(a, b, x) {
   return t * t * (3 - 2 * t);
 }
 
+// A field is drained by shallow, wandering swales between broader shoulders.
+// Signed height in metres also describes where the sward retains moisture.
+export function pastureRelief(x, z) {
+  const drift = noise(x / 87, z / 94, 177) * 22;
+  const catchment = noise((x + z * 0.32 + drift) / 42, (z - x * 0.23) / 65, 57);
+  const hollow = 1 - smooth(0.018, 0.155, Math.abs(catchment - 0.40));
+  const shoulder = noise((x - drift) / 22, (z + drift) / 36, 612);
+  return (catchment - 0.47) * 3.7 + (shoulder - 0.5) * 1.64 - hollow * 1.05;
+}
+
 // The short banks along the surveyed road have different cross sections. A
 // meadow lynchet has a rounded turf lip, while the bedrock cuts break in
 // steps and the damp woodlands retain shallow scour hollows. Dimensions are
@@ -53,6 +63,9 @@ export function roadsideRelief(x, z, distance, lateral, outside, length) {
   const hummocks =
     (noise(x * 0.065, z * 0.065, 15) - 0.5) * 1.31 + (noise(x * 0.19, z * 0.19, 42) - 0.5) * 0.48;
   const t = distance / length;
+  const field = Math.max(1 - smooth(.14, .20, t), smooth(.74, .81, t),
+    side < 0 ? smooth(.38, .405, t) * (1 - smooth(.45, .48, t)) : 0);
+  const pasture = field > 0 && outside > 2 ? pastureRelief(x, z) * field * smooth(2, 11, outside) : 0;
   const crag = smooth(0.205, 0.23, t) * (1 - smooth(0.4, 0.48, t));
   const exposed = smooth(0.44, 0.76, noise(distance / 57, side * 5, 201));
   const shelf = crag * exposed * (smooth(2.8, 6.4, outside) * 1.28 + smooth(7.2, 9.1, outside) * 0.73);
@@ -67,5 +80,5 @@ export function roadsideRelief(x, z, distance, lateral, outside, length) {
     const crown = smooth(1.2, 5.1, u) * (1 - smooth(breadth - 1.6, breadth + 7, u));
     local += blend * rise * (cross * 0.79 + crown * 0.21);
   }
-  return (hollow + smooth(1.5, 7.5, outside) * hummocks + shelf + local) * (1 - smooth(44, 95, outside));
+  return (hollow + smooth(1.5, 7.5, outside) * hummocks + pasture + shelf + local) * (1 - smooth(44, 95, outside));
 }

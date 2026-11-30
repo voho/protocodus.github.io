@@ -1,6 +1,6 @@
 import { MathUtils } from '../../assets/vendor/three/three.core.min.js';
 import { createRouteLayout } from './route.js';
-import { pavementOffset } from './road-surface.js';
+import { pavementDistance, pavementOffset, runoutLength } from './road-surface.js';
 import { roadsideRelief } from './world/geology/surface.js';
 import { reliefHeight } from './world/relief.js';
 import { createBrookProfile } from './world/brook.js';
@@ -31,9 +31,9 @@ export function prepareDrivingRoute(layout) {
     // Projection clamps at the timing lines. Continue the grade for the
     // run-out, including points directly between the two road edges.
     const along = atGate ? (x - p.x) * Math.sin(p.heading) - (z - p.z) * Math.cos(p.heading) : 0;
-    const offset = atGate ? Math.hypot(p.lateral, Math.max(0, Math.abs(along) - 38)) : p.offset;
+    const offset = pavementDistance(x, z, p, length);
     const outside = Math.max(0, offset - p.width * 0.5);
-    const extension = clamp(along, -38, 38) * p.grade;
+    const extension = clamp(along, -runoutLength, runoutLength) * p.grade;
     if (outside >= 85) return brook.carve(p, reliefHeight(x, z));
     const edge = outside < 8 ? pavementOffset(p, p.lateral) : 0;
     if (outside === 0) return p.y + edge + extension;

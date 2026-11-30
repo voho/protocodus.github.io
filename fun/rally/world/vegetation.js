@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { finishSteps } from './construction.js';
-import { treePrototype, treeMaterials, treeLodShader } from './flora/trees.js';
+import { speciesNames, treePrototype, treeMaterials, treeLodShader } from './flora/trees.js';
+import { hash } from './geology/surface.js';
 import { dressFenceMarginsSteps, dressUnderstorySteps } from './flora/understory.js';
 import { crownDimensions } from './flora/impostors.js';
 import { canopyCards } from './flora/canopies.js';
@@ -9,6 +10,7 @@ import { thinLeafLighting } from './flora/lighting.js';
 import { plantCragWoodland } from './flora/crag-woodland.js';
 import { groundCards } from './flora/ground-cards.js';
 import { dressWoodlandEdgeSteps } from './flora/woodland-edge.js';
+import { pavementDistance } from '../road-surface.js';
 
 const aspect = {
   broadleaf0: 0.639,
@@ -78,11 +80,12 @@ export function* plantStageSteps(c) {
   }
   function tree(x, z, kind, h, widthScale, tint, p, summitY) {
     const y = summitY ?? route.heightAt(x, z, p.distance);
+    const verge = pavementDistance(x, z, p, L) - p.width / 2;
+    if (summitY === undefined && verge < 0.8) return;
     let w = h * (aspect[kind] ?? 0.78) * widthScale;
     // Broad crowns frequent the clearings; spruce, Scots pine and beech
     // interleave in the forest. Patch membership is stable in world space.
     const noise = Math.abs(Math.sin(x * 65.13 + z * 9.37) * 328.81) % 1;
-    const v = noise < 0.5 ? 0 : 1;
     let species;
     if (['oak', 'beech', 'pine', 'spruce', 'hazel', 'willow'].includes(kind)) species = kind;
     else if (kind === 'broadleaf0' && (p.offset < 35 || noise > 0.55))
@@ -91,12 +94,20 @@ export function* plantStageSteps(c) {
     else if (kind.startsWith('silver-fir') && (noise > 0.7 || p.offset < 27))
       species = noise > 0.59 ? 'pine' : 'spruce';
     else if (kind === 'ridge-pine' && noise > 0.27) species = 'pine';
+    // Low skirts need clearance for cars. Use the same width for the near
+    // branches, distant silhouette, shadow and baked ground shade.
+    const lowCrown = species === 'spruce' || species === 'willow' || species === 'hazel' || !species;
+    const maxWidth = lowCrown && summitY === undefined ? Math.max(1, verge - 0.45) * 1.8 : Infinity;
     if (species) {
+      // Keep growth form independent of the species roll. An oak selected
+      // in the upper tail of that roll should still use every oak model.
+      const variants = speciesNames.includes(species) ? 3 : 2;
+      const v = Math.floor(hash(Math.floor(x * 8), Math.floor(z * 8), 604) * variants);
       const name = species + '-' + v,
         [protoWidth, protoHeight] = crownDimensions[name];
-      const scale = h / protoHeight,
-        shape = (species === 'oak' ? 0.87 : 0.98) * widthScale;
-      w = scale * protoWidth * shape;
+      const scale = h / protoHeight;
+      w = Math.min(maxWidth, scale * protoWidth * (species === 'oak' ? 0.87 : 0.98) * widthScale);
+      const shape = w / (scale * protoWidth);
       const near =
         (p.offset < 34 || summitY !== undefined) &&
         ((species !== 'hazel' && species !== 'willow') || noise > 0.44);
@@ -141,7 +152,10 @@ export function* plantStageSteps(c) {
         new THREE.Color(tint).lerp(new THREE.Color(0xe8ecde), 0.41),
         near,
       );
-    } else card(kind, x, y - 0.1, z, h, w, tint);
+    } else {
+      w = Math.min(w, maxWidth);
+      card(kind, x, y - 0.1, z, h, w, tint);
+    }
     if (summitY === undefined) {
       c.shade(x, z, w * 0.73, 0.77);
       c.shade(x + h * 0.17, z - h * 0.12, w * 0.66, 0.6);
@@ -325,8 +339,14 @@ export function* plantStageSteps(c) {
     tree(item.x, item.z, item.kind, item.h, 1, 0xc9ca9b, near);
   }
   for (const patch of c.cragThicket ?? []) {
-    const k = patch.h > 3.2 ? 'young-fir0' : 'scrub0';
-    card(k, patch.x, patch.y - 0.12, patch.z, patch.h, patch.h * (k === 'scrub0' ? 1.36 : 0.78), 0xb2c293);
+    if (!c.free(patch.x, patch.z, 0.4)) continue;
+    const p = route.project(patch.x, patch.z);
+    if (patch.h > 2.6) {
+      const species = patch.h > 3.6 ? 'pine' : 'beech';
+      tree(patch.x, patch.z, species, patch.h * 2.35, 0.89, 0xb2c293, p);
+    } else {
+      card('scrub0', patch.x, patch.y - 0.12, patch.z, patch.h, patch.h * 1.36, 0xb2c293);
+    }
   }
   for (const root of c.ledgePlants ?? []) {
     const p = route.project(root.x, root.z);

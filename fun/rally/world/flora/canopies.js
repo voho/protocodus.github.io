@@ -6,9 +6,12 @@ import { treeWind } from './wind.js';
 
 const count = crowns.length;
 const slots = new Map(crowns.map(([name, page], i) => [name, { page, i }]));
-const rects = { value: crowns.map(([, page, x, y, w, h]) => {
+const rects = { value: crowns.map(([name, page, x, y, w, h]) => {
   const [width, height] = pageSizes[page];
-  return new THREE.Vector4(x / width, y / height, w / width, h / height);
+  // The signs identify photographed crowns and needles without another
+  // vertex attribute or assumptions about the order of the atlas pages.
+  const scanned = !name.startsWith('flora/'), needle = /pine|spruce|fir/.test(name);
+  return new THREE.Vector4(x / width, y / height, (scanned ? -w : w) / width, (needle ? -h : h) / height);
 }) };
 
 // A camera-facing crown has no physical yaw. Store species and whether it
@@ -19,13 +22,22 @@ function atlasUV(shader, ctx) {
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', `#include <common>
       uniform vec4 crownRects[${count}];
-      ${treeWind}`)
+      ${treeWind}
+      // An isolated far tree can grow into the clearing on one side. The
+      // displacement stays in world space as the view turns or reverses.
+      vec2 crownGrowth(vec2 root,float y,float w,float x,vec2 right) {
+        vec2 grain=fract(root*vec2(.75488,.56984)+root.yx*.1283)*2.-1.;
+        return grain*(w*.16*y*y) + right*(dot(grain,right)*abs(x)*w*.24*smoothstep(.24,.72,y));
+      }`)
     .replace('#include <uv_vertex>', `#include <uv_vertex>
       float yaw=atan(instanceMatrix[2].x,instanceMatrix[2].z);
       float variant=mod(floor(yaw*${(count / Math.PI).toFixed(9)}+.5)+${2 * count}.,${2 * count}.);
       int species=int(mod(variant,${count}.));
       vec4 rect=crownRects[species];
-      vMapUv=rect.xy+uv*rect.zw;`);
+      vec2 root=(modelMatrix*instanceMatrix)[3].xz;
+      float mirror=variant<${count}. && fract(dot(root,vec2(.313,.179)))>.5 ? -1.:1.;
+      vec2 crownTexel=vec2(.5+mirror*(uv.x-.5),uv.y);
+      vMapUv=rect.xy+crownTexel*abs(rect.zw);`);
   treeLodShader(shader, ctx.eye, true, `variant>=${count}.`);
 }
 
@@ -34,11 +46,12 @@ function canopyMaterial(ctx, page, sunDirection) {
     map: ctx.texture('flora/crowns-' + page, true),
     alphaTest: 0.34, alphaToCoverage: true, side: THREE.DoubleSide,
   });
-  const normals = ctx.texture('flora/crown-normals', true);
+  const growthForms = page === 2;
+  const normals = ctx.texture(growthForms ? 'flora/crown-growth-normals' : 'flora/crown-normals', true);
   normals.colorSpace = THREE.NoColorSpace;
   mat.userData.range = 790;
   mat.userData.cellSize = 144;
-  const varyings = 'varying vec2 crownFacing, crownType; varying vec4 crownUV;';
+  const varyings = 'varying vec3 crownFacing; varying vec2 crownType; varying vec4 crownUV;';
   mat.onBeforeCompile = (shader) => {
     atlasUV(shader, ctx);
     shader.uniforms.crownNormals = { value: normals };
@@ -51,15 +64,16 @@ function canopyMaterial(ctx, page, sunDirection) {
         float width=length(instanceMatrix[0].xyz), height=length(instanceMatrix[1].xyz);
         float index=float(species);
         vec2 tile=vec2(mod(index,5.),3.-floor(index/5.));
-        crownUV=vec4(uv,(tile+(vec2(2.)+uv*188.)/192.)/vec2(5.,4.));
-        crownType=vec2((species>=4 && species<8) || species>=13 ? .62:1., species>=12 ? 1.:0.);
-        crownFacing=front;
+        crownUV=vec4(crownTexel,${growthForms ? 'vMapUv' : '(tile+(vec2(2.)+crownTexel*188.)/192.)/vec2(5.,4.)'});
+        crownType=vec2(rect.w<0. ? .62:1., rect.z<0. ? 1.:0.);
+        crownFacing=vec3(front,mirror);
         vec2 shape=vec2(position.x*1.88,(position.y-.60)*1.66);
         float shell=sqrt(max(0.,1.-dot(shape,shape)));
         vec3 shellN=normalize(vec3(right.x*shape.x+front.x*shell,shape.y+.14,right.y*shape.x+front.y*shell));
         vec3 transformedNormal=mat3(viewMatrix)*shellN;
         float volume=width*.34*shell*smoothstep(.12,.36,position.y);
         vec2 displaced=right*(position.x*width)+front*volume+treeSway(origin.xz,position.y*height);
+        if(variant<${count}.)displaced+=crownGrowth(origin.xz,position.y,width,position.x,right);
         vec3 crownWorld=origin+vec3(displaced.x,position.y*height,displaced.y);`)
       .replace('#include <project_vertex>',
         'vec4 mvPosition=viewMatrix*vec4(crownWorld,1.); gl_Position=projectionMatrix*mvPosition; if(vTreeLod<=0.001)gl_Position=vec4(2.,2.,2.,1.);')
@@ -69,14 +83,14 @@ function canopyMaterial(ctx, page, sunDirection) {
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
         vec3 localLeaf=texture2D(crownNormals,crownUV.zw).xyz*2.-1.;
         vec2 crownRight=vec2(crownFacing.y,-crownFacing.x);
-        vec2 lateral=crownRight*localLeaf.x+crownFacing*localLeaf.z;
+        vec2 lateral=crownRight*localLeaf.x*crownFacing.z+crownFacing.xy*localLeaf.z;
         normal=normalize(mat3(viewMatrix)*vec3(lateral.x,localLeaf.y,lateral.y));`)
       .replace('#include <map_fragment>', `#include <map_fragment>
         float sourceFill=1.02-.22*(crownUV.x-.5)+.25*(crownUV.y-.5);
         diffuseColor.rgb*=mix(1.,1.19/sourceFill,crownType.y);`);
     thinLeafLighting(shader, 0.68, 'crownType.x', 0.48);
   };
-  mat.customProgramCacheKey = () => 'canopy-atlas';
+  mat.customProgramCacheKey = () => 'canopy-atlas-' + (growthForms ? 'growth' : 'original');
   const depth = new THREE.MeshDepthMaterial({
     depthPacking: THREE.RGBADepthPacking, map: mat.map, alphaTest: 0.36, side: THREE.DoubleSide,
   });
@@ -90,6 +104,7 @@ function canopyMaterial(ctx, page, sunDirection) {
         vec2 front=normalize(stageSunDirection.xz+vec2(.000001)),right=vec2(front.y,-front.x);
         float w=length(instanceMatrix[0].xyz),h=length(instanceMatrix[1].xyz);
         vec2 horizontal=right*position.x*w+treeSway(origin.xz,position.y*h);
+        if(variant<${count}.)horizontal+=crownGrowth(origin.xz,position.y,w,position.x,right);
         vec3 placed=origin+vec3(horizontal.x,h*position.y,horizontal.y);
         vec4 mvPosition=viewMatrix*vec4(placed,1.); gl_Position=projectionMatrix*mvPosition; if(vTreeLod<=0.001)gl_Position=vec4(2.,2.,2.,1.);`);
   };

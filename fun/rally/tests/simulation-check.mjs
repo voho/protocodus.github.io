@@ -2,7 +2,7 @@
 // vehicle, stage projection and timing APIs at the same cadence as the game.
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
-import { pavementMoisture, pavementOffset } from '../road-surface.js';
+import { pavementDistance, pavementMoisture, pavementOffset, runoutLength } from '../road-surface.js';
 import { createVehicle, resetVehicle, steeringLimit, stepVehicle } from '../physics.js';
 
 const three = new URL('../../../assets/vendor/three/three.module.min.js', import.meta.url).href;
@@ -272,6 +272,14 @@ function driveInput(state, route, car) {
 
 function checkDirection(base, route, reverse) {
   near(base.length, route.length, 1e-7, 'route length');
+  const gate = route.sample(route.length);
+  for (const along of [runoutLength / 2, runoutLength + 4]) {
+    const x = gate.x + Math.sin(gate.heading) * along + Math.cos(gate.heading) * 3;
+    const z = gate.z - Math.cos(gate.heading) * along + Math.sin(gate.heading) * 3;
+    const projection = base.project(x, z, reverse ? 0 : base.length);
+    near(pavementDistance(x, z, projection, base.length), Math.hypot(3, Math.max(0, along - runoutLength)), .05,
+      'the paved run-out continues to its physical end in both directions');
+  }
   for (let d = 5; d < route.length - 5; d += 23.5) {
     const p = route.sample(d);
     const original = base.sample(reverse ? route.length - d : d);
