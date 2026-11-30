@@ -52,9 +52,14 @@ uniform sampler2D tDepth;
 uniform mat4 uProjection;
 varying vec2 vUv;
 
+// A half-resolution pixel centre sits on the corner of four depth texels, and
+// which one a nearest lookup returns flips with rounding, leaving stripes on
+// the road. Pick the texel explicitly and rebuild the position at its centre.
 vec3 viewPosition(vec2 uv) {
-  float z = uProjection[3][2] / (texture2D(tDepth, uv).x * 2.0 - 1.0 + uProjection[2][2]);
-  return vec3((uv * 2.0 - 1.0) * z / vec2(uProjection[0][0], uProjection[1][1]), -z);
+  vec2 size = vec2(textureSize(tDepth, 0));
+  vec2 texel = clamp(floor(uv * size + 0.25), vec2(0.0), size - 1.0);
+  float z = uProjection[3][2] / (texelFetch(tDepth, ivec2(texel), 0).x * 2.0 - 1.0 + uProjection[2][2]);
+  return vec3(((texel + 0.5) / size * 2.0 - 1.0) * z / vec2(uProjection[0][0], uProjection[1][1]), -z);
 }
 
 void main() {
