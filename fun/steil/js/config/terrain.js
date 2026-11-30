@@ -44,8 +44,8 @@ export const TERRAIN = {
      culls one by one. Low (phones and software GL) gets a quarter of the
      vertices. */
   far: {
-    rings: { high: [[20, 3000], [40, 6000], [80, Infinity]], low: [[40, 3000], [80, 6000], [160, Infinity]] },
-    chunk: 32,
+    rings: { high: [[20, 2000], [40, 6000], [80, Infinity]], low: [[40, 2000], [80, 6000], [160, Infinity]] },
+    chunk: 16,
     skirt: 30,
   },
 

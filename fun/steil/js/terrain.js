@@ -2,9 +2,10 @@
    rings, all built off the page by terrain-build.js, and the one material
    that dresses them in photographs.
 
-   Draw calls. The near field is ~270 tiles and the ribbon ~50 segments, and
-   from the top of the course nearly all of them are in view. So each set is
-   one BatchedMesh: one multi-draw, culled and sorted per tile by three.
+   Draw calls. The near field is ~270 tiles, the ribbon ~50 segments and
+   the far rings ~270 chunks, and from the top of the course most of them
+   are in view. So each set is one BatchedMesh: one multi-draw, culled and
+   sorted per piece by three.
    Every tile also carries coarser copies of itself (every 2nd, 4th, 8th
    vertex, with their own skirts), and update() picks one by distance, which
    is what holds the triangle count; shading normals come from the ground
@@ -611,7 +612,8 @@ export function createTerrain(THREE, ctx, buildPromise) {
   const coverBlank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
   coverBlank.needsUpdate = true;
   const { dem } = ground;
-  const span = (dem.size - 1) * dem.cell;
+  // far-cover.webp: 2048 texels of 10 m from the DEM's corner (terrain.md).
+  const span = 20480;
   const uniforms = {
     uGroundA: { value: greyArray() },
     uGroundN: { value: greyArray() },
@@ -675,7 +677,7 @@ export function createTerrain(THREE, ctx, buildPromise) {
   const lods = [];       // { mesh, instance, box, ids, cell, current, far }
   const api = { ready: null, update, tileData: null, restore, group };
 
-  function batch(name, parts, material) {
+  function batch(name, parts, material, cover = false) {
     let vertices = 0, indices = 0;
     for (const part of parts) {
       for (const v of part.variants) { vertices += v.position.length / 3; indices += v.index.length; }
@@ -684,10 +686,10 @@ export function createTerrain(THREE, ctx, buildPromise) {
     mesh.name = name;
     const matrix = new THREE.Matrix4();
     for (const part of parts) {
-      const ids = part.variants.map((v) => mesh.addGeometry(geometryOf(THREE, v)));
+      const ids = part.variants.map((v) => mesh.addGeometry(geometryOf(THREE, v, cover)));
       const instance = mesh.addInstance(ids[0]);
       mesh.setMatrixAt(instance, matrix.makeTranslation(part.ox, 0, part.oz));
-      lods.push({ mesh, instance, ids, box: worldBox(part), current: 0, pick: part.pick });
+      if (ids.length > 1) lods.push({ mesh, instance, ids, box: worldBox(part), current: 0, pick: part.pick });
     }
     group.add(mesh);
     return mesh;
@@ -721,14 +723,9 @@ export function createTerrain(THREE, ctx, buildPromise) {
     // Its back faces go into the sun's map, so lips and berms shade the tread.
     ribbon.castShadow = true;
 
-    for (const sector of result.far) {
-      const mesh = new THREE.Mesh(geometryOf(THREE, sector, true), farMaterial);
-      mesh.name = 'terrain-far';
-      mesh.position.set(sector.ox, 0, sector.oz);
-      // After everything nearer, which hides most of it.
-      mesh.renderOrder = 1;
-      group.add(mesh);
-    }
+    const far = batch('terrain-far', result.far.map((chunk) => ({ ...chunk, variants: [chunk] })), farMaterial, true);
+    // After everything nearer, which hides most of it.
+    far.renderOrder = 1;
 
     atmosphere.setFarShadow(result.farShadow, result.farRect);
 

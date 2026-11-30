@@ -143,6 +143,8 @@ export function createBike(world, { assist = 'assisted', tune = null } = {}) {
     restY: 0, restZ: 0, restYRate: 0,
     legX: 0, legY: 0, legZ: 0,
     steer: 0, leanRef: 0, leanRefRate: 0, leanRefAcc: 0, leanTrim: 0, sideways: 0, brake: 0,
+    // Cross slope under the bike as last measured.
+    bank: 0,
     crank: 0, cadence: 0, drive: 0,
     // Ground normal averaged over the last metre.
     nx: 0, ny: 1, nz: 0,
@@ -583,6 +585,7 @@ export function createBike(world, { assist = 'assisted', tune = null } = {}) {
     let nx = cF.gx + cR.gx, ny = cF.gy + cR.gy, nz = cF.gz + cR.gz;
     const length = Math.hypot(nx, ny, nz);
     S.nx = nx / length; S.ny = ny / length; S.nz = nz / length;
+    S.bank = Math.atan2(S.nx * ch - S.nz * sh, S.ny);
 
     S.mode = 0;
     S.restY = S.restZ = S.restYRate = 0;
@@ -693,13 +696,21 @@ export function createBike(world, { assist = 'assisted', tune = null } = {}) {
     const hopping = assisted && (hopIn || S.hopPhase === 1 || S.hopPhase === 2);
     const grip = Math.atan(LEAN.grip[assist] * (hopping ? HOP.leanShare : 1) * muFront);
     const cornering = Math.atan(speed * speed / (LEAN.minRadius * G));
-    let want = steerIn >= 0
-      ? steerIn * Math.max(0, Math.min(bank + grip, cornering))
-      : steerIn * Math.max(0, Math.min(grip - bank, cornering));
+    const target = (b) => clamp(steerIn >= 0
+      ? steerIn * Math.max(0, Math.min(b + grip, cornering))
+      : steerIn * Math.max(0, Math.min(grip - b, cornering)),
     // On a bank steeper than the tyres hold, upright is not on offer.
-    want = clamp(want, bank - grip, bank + grip);
+    b - grip, b + grip);
+    const want = target(bank); S.dbgWant = want;
     let refAcc = 0;
     if (touching) {
+      /* What the input asks for is a lean against the ground as much as
+         against gravity, and the ground's cross slope changes under a bike
+         that turns across a hillside or climbs a berm wall. That part of
+         the target moves with it at once: left to the rate limits below, a
+         lean held into a turn onto an off-camber would be too much for the
+         ground before it could be taken back. */
+      S.leanRef += want - target(S.bank);
       /* The target moves toward the input no faster than a lean can be
          stopped again. Stopping takes side force on top of what the corner
          already uses, so a target near the grip limit is approached gently. */
@@ -737,6 +748,7 @@ export function createBike(world, { assist = 'assisted', tune = null } = {}) {
       S.leanRefRate = S.leanRefAcc = 0;
       S.leanTrim = 0;
     }
+    S.bank = bank;
     if (cF.active) {
       const error = lean - S.leanRef;
       // What the model below gets wrong shows up as a lean that settles off target; the trim takes it out.
