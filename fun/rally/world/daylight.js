@@ -1,8 +1,11 @@
 import * as THREE from 'three';
 
-// The solar disc in the local radiance panorama is 38° above the horizon
-// and 159° clockwise from +X towards -Z.
-export const sunDirection = new THREE.Vector3(-0.735, 0.616, -0.281).normalize();
+// The solar disc in the local radiance panorama is 7° above the horizon
+// and 115° clockwise from +X towards -Z, a little left of the way the stage
+// runs. scripts/rally/bake-sky.mjs places it there and prints the direction.
+export const sunDirection = new THREE.Vector3(-0.419, 0.127, -0.899).normalize();
+// The car's headlamps as one lamp in view space, kept current by the view.
+export const headlamp = { position: { value: new THREE.Vector3() }, direction: { value: new THREE.Vector3(0, 0, -1) } };
 const lightRight = new THREE.Vector3(sunDirection.z, 0, -sunDirection.x).normalize();
 const lightUp = new THREE.Vector3().crossVectors(sunDirection, lightRight);
 
@@ -90,7 +93,7 @@ export function loadDaylight(manager, onLoad) {
         THREE.RGBAFormat,
         THREE.HalfFloatType,
       );
-      texture.name = environment ? 'Bohemian afternoon reflections' : 'Bohemian afternoon radiance';
+      texture.name = environment ? 'Bohemian dusk reflections' : 'Bohemian dusk radiance';
       texture.mapping = environment ? THREE.CubeUVReflectionMapping : THREE.EquirectangularReflectionMapping;
       texture.colorSpace = THREE.LinearSRGBColorSpace;
       // The prefiltered GL atlas starts with the bottom cube row. Its packed
@@ -106,8 +109,8 @@ export function loadDaylight(manager, onLoad) {
       manager.itemEnd(url);
     }
   }
-  load('afternoon-radiance', false);
-  load('afternoon-reflections', true);
+  load('dusk-radiance', false);
+  load('dusk-reflections', true);
   return () => controller.abort();
 }
 
@@ -211,14 +214,27 @@ function sunShadowLighting(nearRadius) {
     #if NUM_DIR_LIGHT_SHADOWS != 3 || UNROLLED_LOOP_INDEX == 0
       ${shade}
     #endif`,
-  );
+  ) + `
+  {
+    vec3 toLamp = uLampPosition - geometryPosition;
+    float lampDistance = length(toLamp);
+    float cone = smoothstep(0.72, 0.96, dot(-toLamp / lampDistance, uLampDirection));
+    if (cone > 0.0 && lampDistance < 90.0) {
+      IncidentLight directLight;
+      directLight.direction = toLamp / lampDistance;
+      directLight.color = vec3(1.0, 0.9, 0.72) * cone * cone * 260.0 / (lampDistance * lampDistance + 6.0)
+        * (1.0 - smoothstep(55.0, 90.0, lampDistance));
+      directLight.visible = true;
+      RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+    }
+  }`;
 }
 const cascadeLighting = sunShadowLighting('');
 const cascadeLightingSoft = sunShadowLighting(' * 1.45');
 
-const fogSkyColor = new THREE.Color(0x9ebcd8);
-const fogSunColor = new THREE.Color(0xffd9a3);
-const fogMistColor = new THREE.Color(0xcad6dc);
+const fogSkyColor = new THREE.Color(0xa3b2c8);
+const fogSunColor = new THREE.Color(0xffc487);
+const fogMistColor = new THREE.Color(0xc6cdd6);
 
 const atmoFogFragment = `
 #ifdef USE_FOG
@@ -227,10 +243,10 @@ const atmoFogFragment = `
     vec3 atmoDir = vAtmoData.xyz / max(atmoDist, 0.001);
     float worldY = vAtmoData.w;
     float lowHeight = smoothstep(24.0, 4.0, worldY);
-    float valleyMist = 1.0 - exp(-atmoDist * (0.00050 + 0.0020 * lowHeight) * smoothstep(28.0, 250.0, atmoDist));
-    float atmoFactor = clamp(1.0 - exp(-atmoDist * 0.00072) + valleyMist * 0.40, 0.0, 0.94);
+    float valleyMist = 1.0 - exp(-atmoDist * (0.00050 + 0.0026 * lowHeight) * smoothstep(28.0, 250.0, atmoDist));
+    float atmoFactor = clamp(1.0 - exp(-atmoDist * 0.00095) + valleyMist * 0.50, 0.0, 0.94);
     float sunDot = max(dot(atmoDir, uSunDir), 0.0);
-    float mie = pow(sunDot, 5.5) * 0.72 + pow(sunDot, 22.0) * 0.45;
+    float mie = pow(sunDot, 5.5) * 0.66 + pow(sunDot, 22.0) * 0.50;
     vec3 horizonColor = mix(uFogSkyColor, uFogMistColor, lowHeight * 0.55);
     vec3 scatterColor = mix(horizonColor, uFogSunColor, clamp(mie, 0.0, 1.0));
     gl_FragColor.rgb = mix(gl_FragColor.rgb, scatterColor, atmoFactor);
@@ -265,10 +281,11 @@ export function applyStageLighting(scene, caps) {
       shader.uniforms.uFogSunColor = { value: fogSunColor };
       shader.uniforms.uFogMistColor = { value: fogMistColor };
       if (!material.isMeshBasicMaterial) {
-        shader.fragmentShader = shader.fragmentShader.replace(
-          '#include <lights_fragment_begin>',
-          softPCF ? cascadeLightingSoft : cascadeLighting,
-        );
+        shader.uniforms.uLampPosition = headlamp.position;
+        shader.uniforms.uLampDirection = headlamp.direction;
+        shader.fragmentShader = shader.fragmentShader
+          .replace('#include <common>', '#include <common>\nuniform vec3 uLampPosition, uLampDirection;')
+          .replace('#include <lights_fragment_begin>', softPCF ? cascadeLightingSoft : cascadeLighting);
       }
       if (material.fog !== false) {
         shader.vertexShader = shader.vertexShader
@@ -290,7 +307,7 @@ export function applyStageLighting(scene, caps) {
           .replace('#include <fog_fragment>', '');
       }
     };
-    material.customProgramCacheKey = () => originalKey + (softPCF ? '/bohemian-sun-soft-v3' : '/bohemian-sun-v3');
+    material.customProgramCacheKey = () => originalKey + (softPCF ? '/bohemian-sun-soft-v4' : '/bohemian-sun-v4');
     material.needsUpdate = true;
   }
 }

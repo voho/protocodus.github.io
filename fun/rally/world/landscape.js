@@ -338,6 +338,10 @@ export function* buildGroundSteps(ctx) {
 
 // The timing area extends beyond the clock at both ends so the road remains
 // continuous while approaching either gate and after crossing the line.
+// The whole stage is wet from a shower. The seeps in road-surface.js stay the
+// only places that cost grip, so this film is for the eye alone.
+const rainFilm = '.5';
+
 function continued(route, d) {
   const p = route.sample(d),
     rest = d - p.distance;
@@ -444,13 +448,14 @@ export function* buildRoadSteps(ctx) {
     shader.uniforms.litterMap = { value: leaves };
     shader.uniforms.roadMixMap = { value: macro };
     shader.uniforms.roadsideAtlas = { value: ctx.roadsideReflections };
+    shader.uniforms.mirror = ctx.mirror;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 roadData; attribute float roadCondition; varying vec4 vRoadData; varying float vWet; varying vec3 vRoadWorld;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoadData=roadData; vWet=roadCondition; vRoadWorld=(modelMatrix*vec4(position,1.)).xyz;');
+      .replace('#include <common>', `#include <common>\nconst float rainFilm=${rainFilm}; attribute vec4 roadData; attribute float roadCondition; varying vec4 vRoadData; varying float vWet; varying vec3 vRoadWorld;`)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoadData=roadData; vWet=max(roadCondition,rainFilm); vRoadWorld=(modelMatrix*vec4(position,1.)).xyz;');
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform float surfaceRange, uWindTime; uniform sampler2D wornMap,sandMap,litterMap,roadMixMap; varying vec4 vRoadData; varying float vWet; varying vec3 vRoadWorld;',
+        '#include <common>\nuniform float surfaceRange, uWindTime, mirror; uniform sampler2D wornMap,sandMap,litterMap,roadMixMap; varying vec4 vRoadData; varying float vWet; varying vec3 vRoadWorld;',
       )
       .replace('#include <envmap_physical_pars_fragment>', roadsideEnvironment(
         'vec3(floor(vRoadData.w),min(floor(vRoadData.w)+1.,15.),fract(vRoadData.w))', 'vWet > .035',
@@ -554,8 +559,14 @@ export function* buildRoadSteps(ctx) {
           +.09*stone+.06*joint+.04*fissure*age,.60,.99);
         roughRoad=mix(roughRoad,.68,joint*.40);
         roughRoad=mix(roughRoad,.46,damp*.74);
-        roughRoad=mix(roughRoad,.09+.09*fine.b,film*.92);`,
+        roughRoad=mix(roughRoad,.09+.09*fine.b,film*.92);
+        // With the reflection pass running, standing water mirrors the
+        // screen instead of the sky probe. Alpha above one tells that pass
+        // how much.
+        float mirrored=mirror*clamp(.9*film+.24*damp,0.,1.)*(1.-stone);`,
       )
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.indirectSpecular*=1.-mirrored;')
+      .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a=1.+mirrored;')
       .replace(
         '#include <roughnessmap_fragment>',
         'float roughnessFactor=roughRoad;',

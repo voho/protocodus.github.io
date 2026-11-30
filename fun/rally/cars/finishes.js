@@ -78,7 +78,7 @@ export function carFinishes(car, atlas, studioMap, stageReflections) {
       clearcoatRoughness: 0.08,
       emissive: 0xffe7b8,
       emissiveMap: atlas,
-      emissiveIntensity: 0.55,
+      emissiveIntensity: 2.4,
     }),
     glass: physical({
       metalness: 0,

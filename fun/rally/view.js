@@ -7,7 +7,7 @@ import { uploadStageTexture } from './world/stage-textures.js';
 import { tyreMarks } from './tyre-marks.js';
 import { makeTyreSpray } from './tyre-spray.js';
 import { createStageEffects } from './effects.js';
-import { applyStageLighting, carShadow, distantShadow, positionShadow, sunDirection } from './world/daylight.js';
+import { applyStageLighting, carShadow, distantShadow, headlamp, positionShadow, sunDirection } from './world/daylight.js';
 import { createPostProcess } from './postprocess.js';
 import { detectShaderCaps } from './world/shader-caps.js';
 import { bakeVisibility, loadVisibility } from './world/visibility.js';
@@ -147,6 +147,9 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     sunWorld = new THREE.Vector3(),
     sunNDC = new THREE.Vector3(),
     camFwd = new THREE.Vector3(),
+    carView = new THREE.Vector4(),
+    viewProjection = new THREE.Matrix4(),
+    reproject = new THREE.Matrix4(),
     roadAhead = {},
     sunScreen = new THREE.Vector3();
   const fullScale = Math.min(devicePixelRatio, 1.5);
@@ -504,7 +507,14 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
         broadUpdated = true;
       }
     }
+    // Across a camera cut the previous frame says nothing about motion.
+    const cut = snapped || dt <= 0;
     snapped = false;
+    camera.updateMatrixWorld();
+    const ahead = Math.sin(s.heading) * car.length * 0.45,
+      north = -Math.cos(s.heading) * car.length * 0.45;
+    headlamp.position.value.set(s.x + ahead, (s.supportY ?? s.y) + 1, s.z + north).applyMatrix4(camera.matrixWorldInverse);
+    headlamp.direction.value.set(ahead, -0.1, north).normalize().transformDirection(camera.matrixWorldInverse);
     world.updateCarWake?.(s);
     world.update?.(camera, activeDetail, broadUpdated, sun?.target?.position);
     if (carSun && activeDetail === 0) {
@@ -515,12 +525,14 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     spray.update(s, dt, renderedHeight, camera.fov);
     effects?.update(s, dt, camera, renderedHeight, camera.fov, activeDetail);
     marks.update(s, route);
+    const mirrors = Boolean(post && activeDetail === 0 && world.sky);
+    world.mirror.value = mirrors ? 1 : 0;
     if (post && activeDetail < 2) {
-      const targetExposure = 1.03 + 0.11 * (1 - openness);
-      exposure = dt > 0 ? exposure + (targetExposure - exposure) * (1 - Math.exp(-dt * 2.4)) : targetExposure;
-      camera.updateMatrixWorld();
       camera.getWorldDirection(camFwd);
       const sunDot = camFwd.dot(sunDirection);
+      // The eye stops down when it looks into the low sun.
+      const targetExposure = (1.03 + 0.11 * (1 - openness)) * (1 - 0.2 * THREE.MathUtils.smoothstep(sunDot, 0.5, 0.95));
+      exposure = dt > 0 ? exposure + (targetExposure - exposure) * (1 - Math.exp(-dt * 2.4)) : targetExposure;
       sunWorld.copy(camera.position).addScaledVector(sunDirection, 1000);
       sunNDC.copy(sunWorld).project(camera);
       sunScreen.set(sunNDC.x * 0.5 + 0.5, sunNDC.y * 0.5 + 0.5, sunDot);
@@ -540,13 +552,21 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
         exposure,
         sunScreen,
         sunOpenness: openness,
-        speedNorm: Math.min(1, Math.abs(s.speed || 0) / 48),
         impact: s.impact || 0,
         aspect: camera.aspect,
         camera,
         obscurance: activeDetail === 0,
+        sky: mirrors ? world.sky : null,
+        // Under trees the sky a ray would find off screen is mostly hidden.
+        skyShade: 0.35 + 0.65 * openness,
+        reproject: reproject.multiplyMatrices(viewProjection, camera.matrixWorld),
+        // A quarter of the frame is exposed. A film camera's half smears the
+        // verges too much to read the road.
+        shutter: cut ? 0 : 0.25,
+        carView: carView.set(s.x, (s.supportY ?? s.y) + 0.7, s.z, 1).applyMatrix4(camera.matrixWorldInverse).setW(2.4),
         time: performance.now() / 1000,
       });
+      viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     } else {
       renderer.setRenderTarget(null);
       renderer.toneMapping = THREE.ACESFilmicToneMapping;

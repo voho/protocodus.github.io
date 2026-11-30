@@ -52,7 +52,8 @@ vec3 roadRadiance(vec3 dir, float roughness, vec3 sky, vec3 blend) {
   if(dir.y<0.) oct=(1.-abs(oct.yx))*mix(vec2(-1.),vec2(1.),step(vec2(0.),oct));
   float blur=min(3.05,log2(1.+31.*roughness*roughness));
   vec4 local=mix(probeFetch(blend.x,oct,blur),probeFetch(blend.y,oct,blur),blend.z);
-  return sky*(1.-local.a)+local.rgb;
+  // The probes were captured in afternoon light. Dim them to the dusk stage.
+  return sky*(1.-local.a)+local.rgb*vec3(.34,.33,.37);
 }
 `;
 

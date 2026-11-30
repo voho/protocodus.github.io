@@ -74,18 +74,18 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps()) {
     }
     if (environment) {
       reflections = scene.environment = radiance;
-      textures.set('afternoon-reflections', radiance);
+      textures.set('dusk-reflections', radiance);
     } else {
       sky = scene.background = radiance;
-      textures.set('afternoon-radiance', radiance);
+      textures.set('dusk-radiance', radiance);
     }
   });
   scene.backgroundIntensity = 1.0;
   scene.environmentIntensity = 0.52;
-  const fog = new THREE.FogExp2(0xb2c8d8, 0.00072);
+  const fog = new THREE.FogExp2(0xa9b6c8, 0.00095);
   scene.fog = fog;
-  const hemi = new THREE.HemisphereLight(0xaecdf0, 0x6b6048, 0.86);
-  const sun = new THREE.DirectionalLight(0xffdfa8, 3.55);
+  const hemi = new THREE.HemisphereLight(0x9db4e0, 0x5f5648, 0.7);
+  const sun = new THREE.DirectionalLight(0xffc880, 7);
   sun.position.copy(sunDirection).multiplyScalar(100);
   root.add(hemi, sun, sun.target);
   const shadeCells = new Map();
@@ -107,6 +107,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps()) {
     drives: [],
     eye: new THREE.Vector3(),
     windTime: { value: 0 },
+    mirror: { value: 0 },
     carWake: { value: new THREE.Vector4(0, -1000, 0, 0) },
     caps,
     sun,
@@ -606,6 +607,8 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps()) {
       ctx.carWake.value.set(state?.x || 0, state?.y ?? -1000, state?.z || 0, s);
     },
     get roadsideReflections() { return ctx.roadsideReflections; },
+    mirror: ctx.mirror,
+    get sky() { return sky; },
     get textures() {
       return textures.values();
     },
