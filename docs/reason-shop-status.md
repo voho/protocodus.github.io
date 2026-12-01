@@ -5,6 +5,12 @@ the public [Protocodus catalog](https://www.reasonstudios.com/shop/browse/?devel
 and each listing. A developer-portal “released” row alone does not establish
 that a Shop page is public.
 
+## Public check — 1 December 2026
+
+Checked the public listings only (`node scripts/catalog-live-check.mjs`). The
+same fourteen products are public at the versions below; nothing changed since
+28 November.
+
 ## Public check — 28 November 2026
 
 Checked the public listings only. Fourteen products are public. New since

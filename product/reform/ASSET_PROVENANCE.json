@@ -2,19 +2,19 @@
  "product": "Reform",
  "availability": "in_development",
  "development_panels": {
-  "reviewed": "2026-11-28",
-  "build_version": "0.1.0d10",
-  "version_on_panel": "0.1.0d12",
+  "reviewed": "2026-12-01",
+  "build_version": "0.2.0f3",
+  "version_on_panel": "0.2.0f3",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "2370d406b81257336a16771072f288b7f636d76a",
-  "note": "The panel renderer's previews on Rack origin/main (2370d406), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6). The look is 0.1.0d9's with 0.1.0d6's Dynamics knob, as built in 0.1.0d10; the back prints 0.1.0d12. There is no Shop cover yet, so the front panel stands in for it.",
+  "source_commit": "1ff2a00316368aa4bb80f644df0e28c0a9876387",
+  "note": "The 0.2.0f3 panels in dist/ on Rack main (1ff2a003), converted to WebP quality 92 at full size with Pillow 13.0.0 (libwebp 1.6.0, method 6). The front is unchanged since 0.2.0f1; the back adds the Freeze A and B gate inputs. The Shop cover now stands in for the front panel on the card and in social previews.",
   "assets": [
    {
     "file": "reform-rack-front.webp",
-    "sha256": "6f00896f540429a8ec532e1b01b0e8256930a43a5e66e62d7c76c2aa30826cb4",
-    "source": "Examples/Reform/Design/previews/front_2x.png",
-    "source_sha256": "9f5ccf151e4a5bb3a51ba93b3ea47144a0a0c9c9e4fcd3cc1c828a4afdff2628",
+    "sha256": "887c3d28e8f246327f0266b3a9ad1b2cec52cf58d784e716271182fdb751b691",
+    "source": "dist/Reform_Front.png",
+    "source_sha256": "a5be2c20b3bfcf1d218fdf38f26aea5df3576f1e879d733039f411d0477585a3",
     "pixels": [
      1508,
      414
@@ -22,9 +22,9 @@
    },
    {
     "file": "reform-rack-rear.webp",
-    "sha256": "9a5f2957a4cebc42e733c7eee427e8a018c04284f8d9fe4f12260f73b8d0d602",
-    "source": "Examples/Reform/Design/previews/back_2x.png",
-    "source_sha256": "fc87deb06db95cd5e1028afaacbcb1e29768644c447748ce48e2db3b309f0c49",
+    "sha256": "4ddb7435bc79ed4af07ae6bfc85996dbfeb2d074788265dbda9f2283cb0b573a",
+    "source": "dist/Reform_Back.png",
+    "source_sha256": "113fd6fa6002d0a2ba68b3f0678359eec40fd0bfd6e5910add286eb8c6dca6ea",
     "pixels": [
      1508,
      414
@@ -32,13 +32,26 @@
    }
   ],
   "earlier": {
-   "build_version": "0.1.0d3",
-   "version_on_panel": "0.1.0d3",
-   "source_commit": "615582935fa4d06540893ac7a9ab8abe24297f9f"
+   "build_version": "0.1.0d10",
+   "version_on_panel": "0.1.0d12",
+   "source_commit": "2370d406b81257336a16771072f288b7f636d76a"
   }
+ },
+ "cover": {
+  "file": "Reform_Thumbnail_800.png",
+  "sha256": "cab8213a1d4db5680f2bc621e87dcb197fb3d06fa467b7f0ad9ffac99bd79ff0",
+  "pixels": [
+   800,
+   800
+  ],
+  "source": "dist/Reform_Thumbnail_800.png",
+  "source_sha256": "cab8213a1d4db5680f2bc621e87dcb197fb3d06fa467b7f0ad9ffac99bd79ff0",
+  "source_commit": "1ff2a00316368aa4bb80f644df0e28c0a9876387",
+  "note": "The Shop thumbnail on Rack main (named in dist/Reform-SHOP.md), copied unchanged."
  },
  "feature_sources": [
   "Examples/Reform/README.md",
-  "Examples/Reform/CHANGELOG.md"
+  "Examples/Reform/CHANGELOG.md",
+  "dist/Reform-SHOP.md"
  ]
 }

@@ -1,5 +1,16 @@
 # Product media and claim sources
 
+## Current verification — 1 December 2026
+
+Checked every product page against Rack `origin/main` `1ff2a003`: since `2370d406` only Keyra (already on the site), Reboot, Recut, Reform and Trancera changed their `info.lua`, `dist/` panels or Shop files. The live Shop is unchanged (`node scripts/catalog-live-check.mjs`: 14 listings, no drift); it reported three new YouTube uploads.
+
+- **Versions**: Reboot 0.10.0f4, Reform 0.2.0f3 and Trancera 0.9.9f2 are each the newest build in `dist/`, so their pages drop the source-only previews and show the `dist/` panels as development builds. Trancera's 10U panels are 1457 × 1200 in `dist/`.
+- **New page**: Recut 1.0.0f8, a frequency carver, from `dist/` with its Shop thumbnail as cover, listed first among the effects.
+- **Covers**: Reform's card and social preview take the new `dist/Reform_Thumbnail_800.png`, copied byte for byte, in place of the front panel.
+- **Copy**: Trancera's two parts (Single, Dual, Split), direct Part A and B outputs, 10U and 180 patches in nine folders; Reform's four Morph modes, Formant, Freeze A and B, seven CV inputs, two CV outputs and 16 patches; Reboot's new panel and Remote and automation; Recut from its README and `dist/Recut-SHOP.md`.
+- **Media**: Reboot, Reform and Churech videos added to `product/MEDIA.json` (41 videos). The Churech video's title names 0.15.3, which is not on Rack main; the page stays at 0.15.2d6.
+- Panels converted to WebP quality 92, method 6, at full size with Pillow 13.0.0 (libwebp 1.6.0).
+
 ## Current verification — 28 November 2026, second pass
 
 Checked every product page against Rack `origin/main` `2370d406`: each device's `info.lua` version, `CHANGELOG.md`, `dist/<Name>-SHOP.md`, `dist/` panels and covers, and the Shop gallery panels for the version that is live. `dist/` panels are unchanged since `615582935`.
