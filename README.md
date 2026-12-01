@@ -6,7 +6,7 @@
 
 ## Website checks and catalog updates
 
-The homepage leads with Riffle, followed by Reason instruments and effects,
+The homepage leads with Riffle and samplibro, followed by Reason instruments and effects,
 Podcare, and games. Released versions and current Shop artwork are recorded in
 [`product/STORE_SNAPSHOT.json`](product/STORE_SNAPSHOT.json); development
 candidates are identified separately. All channel videos and SoundCloud
