@@ -1,0 +1,97 @@
+/* samplibro: the Riffle page's editorial layout, in the app's own graphite and brightness ramp. */
+.p-samplibro { --bg: #14161c; --bg-well: #191c23; --line: #e2e6f015; --fg: #e9ebf0; --fg-muted: #a9b0bd; --fg-faint: #959cab; --accent: #eab24e; --accent-hover: #f0c06a; --accent-subtle: #eab24e18; --signal: #eab24e; --ramp: linear-gradient(90deg, #6866e8, #28b2bc 38%, #eab24e 72%, #f7eace); }
+.p-samplibro .site-header { background: #14161cf2; }
+.samplibro-subnav { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding-block: .7rem; border-bottom: 1px solid var(--line); }
+.samplibro-subnav nav { display: flex; gap: 1.8rem; font-size: .8rem; color: var(--fg-muted); }
+.samplibro-subnav nav a { padding-block: .8rem; }
+.samplibro-hero { padding-top: clamp(3.5rem, 7vw, 7rem); overflow: clip; background: radial-gradient(ellipse at 50% 85%, #3a3a8a66, transparent 65%); }
+.samplibro-hero-copy { max-width: 1000px; margin-inline: auto; text-align: center; }
+.samplibro-identity { display: flex; justify-content: center; align-items: center; gap: 1rem; margin-bottom: 1.8rem; }
+.samplibro-wordmark { font-size: 2.6rem; font-weight: 600; letter-spacing: -.04em; line-height: 1; }
+.samplibro-alpha { display: inline-block; padding: .25rem .6rem; border: 1px solid #eab24e55; border-radius: 4px; color: var(--accent); font-size: .65rem; font-weight: 600; letter-spacing: .12em; white-space: nowrap; }
+.samplibro-eyebrow { font-size: .75rem; letter-spacing: .13em; text-transform: uppercase; color: var(--fg-muted); }
+.samplibro-hero h1 { font-size: clamp(4rem, 8.7vw, 7.5rem); font-weight: 500; letter-spacing: -.075em; line-height: 1.05; margin-top: 1rem; }
+.samplibro-hero h1 em { font-family: Georgia, 'Times New Roman', serif; font-weight: 400; color: var(--accent); letter-spacing: -.07em; }
+.samplibro-ramp { display: block; width: min(16rem, 60%); height: 4px; margin: 1.6rem auto 0; border-radius: 2px; background: var(--ramp); }
+.samplibro-intro { max-width: 50ch; margin: 1.6rem auto 0; font-size: clamp(1.1rem, 1.7vw, 1.25rem); color: var(--fg-muted); line-height: 1.7; }
+.samplibro-hero .hero-actions { justify-content: center; margin-top: 2rem; }
+.p-samplibro .btn-primary { border-radius: 6px; box-shadow: 0 4px 16px #0002; }
+.samplibro-tour-link { font-size: .9rem; padding: .8rem; }
+.samplibro-platform-line { display: flex; justify-content: center; gap: 1.2rem; flex-wrap: wrap; margin-top: 1.3rem; font-size: .72rem; color: var(--fg-muted); }
+.samplibro-platform-line span { color: #8c93a8; }
+.samplibro-hero-shot { max-width: 1140px; margin: 4rem auto 0; padding: clamp(.35rem, 1vw, .75rem); border: 1px solid #b6bde030; border-bottom: 0; border-radius: 16px 16px 0 0; background: #ffffff05; }
+.p-samplibro .shot img { border-radius: 8px; border-color: #c3c9de2c; box-shadow: 0 25px 70px #0004; }
+.samplibro-hero-shot .shot-caption { padding-inline: .5rem; }
+.samplibro-spec-strip { border-block: 1px solid var(--line); }
+.samplibro-spec-strip .wrap { display: flex; justify-content: space-between; gap: 1rem; padding-block: 1.5rem; font-size: .8rem; color: var(--fg-muted); }
+.p-samplibro .band { padding-block: clamp(4.5rem, 8vw, 8rem); }
+.p-samplibro .title { font-size: clamp(2.2rem, 4.8vw, 4.3rem); line-height: 1.1; letter-spacing: -.055em; font-weight: 500; }
+.p-samplibro .tag { margin-bottom: 1.5rem; color: #a3acc8; font-size: .7rem; letter-spacing: .1em; }
+.samplibro-section-head { display: grid; grid-template-columns: 1.15fr 1fr; gap: 0 4rem; align-items: end; }
+.samplibro-section-head .tag { grid-column: 1/-1; }
+.samplibro-section-head .lede { max-width: 46ch; margin-top: 0; }
+.samplibro-gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); gap: 2rem; margin-top: 3rem; }
+.samplibro-principles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3rem; margin-top: 4rem; }
+.samplibro-principles article { border-top: 1px solid #e2e6f02a; padding-top: 1.5rem; }
+.samplibro-principles article > span { color: var(--accent); font-size: .75rem; }
+.samplibro-principles h3 { font-size: 1.2rem; font-weight: 500; margin-block: 1.2rem .7rem; letter-spacing: -.025em; }
+.samplibro-principles p { color: var(--fg-muted); font-size: .93rem; }
+.samplibro-editorial { display: grid; grid-template-columns: .8fr 1.2fr; gap: clamp(2rem, 6vw, 5rem); align-items: center; }
+.samplibro-editorial-reverse { grid-template-columns: 1.2fr .8fr; }
+.samplibro-editorial-reverse .samplibro-editorial-copy { order: 2; }
+.samplibro-editorial .lede { font-size: 1rem; }
+.samplibro-feature-list { margin-top: 2rem; border-top: 1px solid var(--line); }
+.samplibro-feature-list li { border-bottom: 1px solid var(--line); padding-block: .75rem; font-size: .8rem; color: var(--fg-muted); }
+.samplibro-feature-list li::before { content: '↗'; color: var(--accent); margin-right: .8rem; }
+/* The app's light theme; amber darkened to keep text contrast on the pale band. */
+.samplibro-derive { background: #eceef3; color: #161921; --fg: #161921; --fg-muted: #444b5a; --fg-faint: #4f5666; --line: #1619211f; --signal: #8a5608; --accent: #8a5608; }
+.samplibro-derive .tag { color: #4a4fa8; }
+.samplibro-derive-shot { max-width: 380px; justify-self: center; }
+.samplibro-disclosure { border-block-end: 1px solid var(--line); padding-block: 1rem; }
+.samplibro-disclosure summary { cursor: pointer; font-size: .86rem; font-weight: 500; padding-block: .25rem; }
+.samplibro-disclosure p { font-size: .86rem; color: var(--fg-muted); margin: .8rem 0; }
+.samplibro-editorial .samplibro-disclosure { margin-top: 1.2rem; }
+.samplibro-wide-shot { margin-top: 3rem; }
+.samplibro-next .samplibro-principles article > span { color: #a3acc8; }
+.samplibro-next blockquote { margin-top: .9rem; padding-left: .8rem; border-left: 2px solid var(--accent); color: var(--fg); font-size: .93rem; }
+.samplibro-download { background: #1b1d26; }
+.samplibro-download-head { display: grid; grid-template-columns: 1.15fr 1fr; gap: 3rem; align-items: center; }
+.samplibro-download-head .lede { font-size: 1rem; }
+.samplibro-download-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin-top: 3rem; }
+.samplibro-platform { display: flex; flex-direction: column; align-items: stretch; padding: clamp(1.2rem, 2.5vw, 2rem); border: 1px solid #b6bde030; border-radius: 10px; background: #10121880; }
+.samplibro-os-icon { font-size: 2rem; line-height: 1; color: #a3acc8; }
+.samplibro-platform h3 { margin-top: 1.5rem; font-size: 1.55rem; font-weight: 500; }
+.samplibro-platform p { font-size: .82rem; color: var(--fg-muted); margin: .5rem 0 1.5rem; }
+.samplibro-platform small { margin-top: auto; padding-top: 1rem; font-size: .72rem; color: var(--fg-muted); }
+.samplibro-editions { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 1rem; }
+.samplibro-editions article { padding: clamp(1.2rem, 2.5vw, 2rem); border: 1px solid var(--line); border-radius: 10px; }
+.samplibro-editions h3 { font-size: 1.2rem; font-weight: 500; }
+.samplibro-editions p { font-size: .88rem; color: var(--fg-muted); margin-top: .5rem; }
+.samplibro-support { text-align: center; }
+.samplibro-support .lede { max-width: 55ch; margin-inline: auto; }
+.samplibro-support .text-link { display: inline-block; margin-top: 1.5rem; }
+@media (max-width: 900px) {
+  .samplibro-editorial, .samplibro-editorial-reverse { grid-template-columns: 1fr; }
+  .samplibro-editorial-copy { max-width: 600px; }
+  .samplibro-editorial-reverse .samplibro-editorial-copy { order: 0; }
+  .samplibro-section-head { gap: 0 2rem; }
+  .samplibro-download-grid { gap: .6rem; }
+}
+@media (max-width: 650px) {
+  .samplibro-subnav nav { gap: 1rem; }
+  .samplibro-subnav nav a:first-child { display: none; }
+  .samplibro-subnav .back-link { font-size: .75rem; }
+  .samplibro-identity { margin-bottom: 1.5rem; }
+  .samplibro-hero h1 { font-size: clamp(3.6rem, 14vw, 5.4rem); }
+  .samplibro-eyebrow { font-size: .65rem; }
+  .samplibro-hero-shot { margin-top: 2.5rem; }
+  .samplibro-platform-line { gap: .4rem 1rem; }
+  .samplibro-spec-strip .wrap { display: grid; grid-template-columns: 1fr 1fr; font-size: .7rem; }
+  .samplibro-section-head, .samplibro-download-head, .samplibro-principles, .samplibro-download-grid, .samplibro-editions { grid-template-columns: 1fr; }
+  .samplibro-section-head .lede { margin-top: 1.5rem; }
+  .samplibro-principles { gap: 1.5rem; margin-top: 2.5rem; }
+  .samplibro-download-head { gap: 1.5rem; }
+  .samplibro-download-grid { gap: 1rem; }
+  .samplibro-platform { padding: 1.5rem; }
+  .p-samplibro .shot-caption { font-size: .7rem; }
+}

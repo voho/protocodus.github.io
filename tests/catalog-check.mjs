@@ -155,36 +155,45 @@ for (const path of pages) {
 assert.deepEqual(actualVideos, expectedVideos, 'All verified YouTube uploads are embedded');
 assert.deepEqual(actualPlaylists, expectedPlaylists, 'All verified SoundCloud playlists are embedded');
 assert.ok(commerceLinks >= catalog.products.length * 3, 'Shop CTAs carry campaign and placement tags');
-const riffle = read('product/riffle/index.html');
-const riffleProvenance = JSON.parse(read('product/riffle/ASSET_PROVENANCE.json'));
-const riffleApplication = JSON.parse(riffle.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);
-const riffleScreenshots = [];
-for (const [name, asset] of Object.entries(riffleProvenance.assets)) {
-  const bytes = readFileSync(new URL(`product/riffle/${name}`, root));
-  assert.equal(createHash('sha256').update(bytes).digest('hex'), asset.sha256, `Riffle ${name}: image matches its provenance`);
-  assert.equal(bytes.length, asset.bytes, `Riffle ${name}: recorded file size matches`);
-  if (!/\.(webp|jpg)$/.test(name)) continue;
-  const versioned = `${name}?v=${asset.sha256.slice(0, 12)}`;
-  const references = [...`${riffle}\n${home}`.matchAll(new RegExp(name.replaceAll('.', '\\.') + '(?:\\?v=[a-f0-9]+)?', 'g'))];
-  assert.ok(references.length, `Riffle ${name}: image is used`);
-  for (const reference of references) assert.equal(reference[0], versioned, `Riffle ${name}: every reference uses the current image`);
-  const url = `https://protocodus.cz/product/riffle/${versioned}`;
-  if (name.endsWith('.webp')) {
-    riffleScreenshots.push(url);
-    const image = riffle.match(new RegExp(`<img[^>]+src="${versioned.replace(/[.?]/g, '\\$&')}"[^>]*>`))?.[0];
-    assert.ok(image?.includes(`width="${asset.dimensions[0]}" height="${asset.dimensions[1]}"`), `Riffle ${name}: intrinsic dimensions match provenance`);
-  } else {
-    assert.equal(riffleApplication.image, url, 'Riffle structured data uses the current social cover');
-    for (const html of [riffle, home]) {
-      assert.ok(html.includes(`<meta property="og:image" content="${url}">`), 'Riffle and homepage Open Graph cover agree');
-      assert.ok(html.includes(`<meta name="twitter:image" content="${url}">`), 'Riffle and homepage Twitter cover agree');
-      assert.ok(html.includes(`<meta property="og:image:width" content="${asset.dimensions[0]}">`));
-      assert.ok(html.includes(`<meta property="og:image:height" content="${asset.dimensions[1]}">`));
+// Flagship desktop apps keep their screenshots traceable to a provenance manifest.
+function checkScreenshots(slug, label, socialPages) {
+  const page = read(`product/${slug}/index.html`);
+  const provenance = JSON.parse(read(`product/${slug}/ASSET_PROVENANCE.json`));
+  const application = JSON.parse(page.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);
+  const screenshots = [];
+  for (const [name, asset] of Object.entries(provenance.assets)) {
+    const bytes = readFileSync(new URL(`product/${slug}/${name}`, root));
+    assert.equal(createHash('sha256').update(bytes).digest('hex'), asset.sha256, `${label} ${name}: image matches its provenance`);
+    assert.equal(bytes.length, asset.bytes, `${label} ${name}: recorded file size matches`);
+    if (!/\.(webp|jpg)$/.test(name)) continue;
+    const versioned = `${name}?v=${asset.sha256.slice(0, 12)}`;
+    const references = [...`${page}\n${home}`.matchAll(new RegExp(name.replaceAll('.', '\\.') + '(?:\\?v=[a-f0-9]+)?', 'g'))];
+    assert.ok(references.length, `${label} ${name}: image is used`);
+    for (const reference of references) assert.equal(reference[0], versioned, `${label} ${name}: every reference uses the current image`);
+    const url = `https://protocodus.cz/product/${slug}/${versioned}`;
+    if (name.endsWith('.webp')) {
+      screenshots.push(url);
+      const image = page.match(new RegExp(`<img[^>]+src="${versioned.replace(/[.?]/g, '\\$&')}"[^>]*>`))?.[0];
+      assert.ok(image?.includes(`width="${asset.dimensions[0]}" height="${asset.dimensions[1]}"`), `${label} ${name}: intrinsic dimensions match provenance`);
+    } else {
+      assert.equal(application.image, url, `${label} structured data uses the current social cover`);
+      for (const html of socialPages.map(path => read(path))) {
+        assert.ok(html.includes(`<meta property="og:image" content="${url}">`), `${label} Open Graph cover is current`);
+        assert.ok(html.includes(`<meta name="twitter:image" content="${url}">`), `${label} Twitter cover is current`);
+        assert.ok(html.includes(`<meta property="og:image:width" content="${asset.dimensions[0]}">`));
+        assert.ok(html.includes(`<meta property="og:image:height" content="${asset.dimensions[1]}">`));
+      }
     }
   }
+  assert.deepEqual(application.screenshot, screenshots, `${label} structured data lists the current screenshots`);
+  return page;
 }
-assert.deepEqual(riffleApplication.screenshot, riffleScreenshots, 'Riffle structured data lists the current screenshots');
+const riffle = checkScreenshots('riffle', 'Riffle', ['product/riffle/index.html', 'index.html']);
+const samplibro = checkScreenshots('samplibro', 'samplibro', ['product/samplibro/index.html']);
 assert.doesNotMatch(`${riffle}\n${home}`, /nightly\.link|github\.com\/protocodus\/(?:rill|riffle)/, 'Riffle links no builds or source repository');
 assert.match(riffle, /ALPHA/);
 assert.match(riffle, /available soon/i);
-console.log(`Catalog checks passed: ${catalog.products.length} Shop releases, ${actualVideos.size} videos, ${actualPlaylists.size} playlists, ${commerceLinks} tagged Shop links, Riffle first and available soon.`);
+assert.equal(cards[1], 'samplibro', 'samplibro follows Riffle as the second flagship');
+assert.match(samplibro, /ALPHA/);
+assert.match(samplibro, /available soon/i);
+console.log(`Catalog checks passed: ${catalog.products.length} Shop releases, ${actualVideos.size} videos, ${actualPlaylists.size} playlists, ${commerceLinks} tagged Shop links, Riffle and samplibro first and available soon.`);

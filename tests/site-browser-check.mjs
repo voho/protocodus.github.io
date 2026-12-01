@@ -44,7 +44,7 @@ assert.ok(productRoutes.includes('/product/riffle/'), 'Riffle must be a publishe
 const allRoutes = ['/', ...productRoutes.sort()];
 const cases = [
   ...[390, 1440].flatMap(width => allRoutes.map(route => ({ width, route }))),
-  ...[320, 768].flatMap(width => ['/', '/product/riffle/', '/product/acustra/'].map(route => ({ width, route }))),
+  ...[320, 768].flatMap(width => ['/', '/product/riffle/', '/product/samplibro/', '/product/acustra/'].map(route => ({ width, route }))),
 ];
 const issues = [], reports = [], externalRequests = new Set();
 let browser, page, current = 'startup';
@@ -130,13 +130,13 @@ try {
       const after = await page.evaluate(id => window.dataLayer.filter(row => row.event === 'protocodus.shop_click' && row.analytics?.cta_id === id).length, cta);
       check(after === before + 1, 'shop CTA must produce exactly one semantic event');
     }
-    if (route === '/product/riffle/') {
+    if (['/product/riffle/', '/product/samplibro/'].includes(route)) {
       await page.locator('[data-analytics-cta="hero_download"]').click();
-      check(new URL(page.url()).hash === '#download', 'Riffle hero CTA must reach the availability section');
-      check(await page.locator('#download a[href*="github.com"], #download a[data-analytics-action="download_native"]').count() === 0, 'Riffle offers no downloads or repository links until it is available');
+      check(new URL(page.url()).hash === '#download', 'the hero CTA must reach the availability section');
+      check(await page.locator('#download a[href*="github.com"], #download a[data-analytics-action="download_native"]').count() === 0, 'no downloads or repository links until it is available');
     }
     await page.evaluate(() => scrollTo(0, 0));
-    if (['/', '/product/riffle/'].includes(route) || (route === '/product/acustra/' && [390, 1440].includes(width))) {
+    if (['/', '/product/riffle/', '/product/samplibro/'].includes(route) || (route === '/product/acustra/' && [390, 1440].includes(width))) {
       const slug = route === '/' ? 'home' : route.split('/').filter(Boolean).join('-');
       await page.screenshot({ path: resolve(output, `${slug}-${width}.png`), fullPage: true, animations: 'disabled' });
     }
