@@ -2,39 +2,39 @@
  "product": "Trancera",
  "availability": "in_development",
  "development_panels": {
-  "reviewed": "2026-11-28",
-  "build_version": "0.9.6f5",
-  "version_on_panel": "0.9.6f6",
+  "reviewed": "2026-12-01",
+  "build_version": "0.9.9f2",
+  "version_on_panel": "0.9.9f2",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "2370d406b81257336a16771072f288b7f636d76a",
-  "note": "The panel renderer's 0.9.6f6 previews (Examples/Trancera/Design/previews) on Rack origin/main (2370d406), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6). 0.9.6f6 is source only; its U45 build is pending, and dist/ still holds the 0.9.6f4 panels.",
+  "source_commit": "1ff2a00316368aa4bb80f644df0e28c0a9876387",
+  "note": "The 0.9.9f2 panels in dist/ on Rack main (1ff2a003), converted to WebP quality 92 at full size with Pillow 13.0.0 (libwebp 1.6.0, method 6). The 10U panels are 1457 x 1200 pixels in dist/.",
   "assets": [
    {
     "file": "trancera-rack-front.webp",
-    "sha256": "a81a59c024df3b70dbcbca03134364b5bbf778ccd492e95b70f9effd142cbfc4",
-    "source": "Examples/Trancera/Design/previews/front_2x.png",
-    "source_sha256": "08dad67c157be0ed9c09314457663a952e37cb39bba88e093348656e012e604c",
+    "sha256": "ebd160b88c00d9ed774a83e23a4f1847d96f66376c9c6b46f89174e01d1aef7b",
+    "source": "dist/Trancera_Front.png",
+    "source_sha256": "088410c297c90d6657fa83c09cd0f6de92fa23f987562f2ae990794f8c28ff7b",
     "pixels": [
-     1508,
-     1242
+     1457,
+     1200
     ]
    },
    {
     "file": "trancera-rack-rear.webp",
-    "sha256": "fd3b542773255f0a514487462d6b3831eab8dca0962dddb24b06a9a628968f65",
-    "source": "Examples/Trancera/Design/previews/back_2x.png",
-    "source_sha256": "08cf66e0af2f9f2c865f1fcdd079e1f4d829dcec06dc3e2bdd4ea455b844b2e7",
+    "sha256": "b7a13f1f6e678975660315b1dec9af59587310162f7fc65444d12a653537339d",
+    "source": "dist/Trancera_Back.png",
+    "source_sha256": "343a051ef54fc41e2ae923a17519b4c4ec544c9cec6691d7de876148316b2507",
     "pixels": [
-     1508,
-     1242
+     1457,
+     1200
     ]
    }
   ],
   "earlier": {
    "build_version": "0.9.6f5",
-   "version_on_panel": "0.9.6f4",
-   "source_commit": "615582935fa4d06540893ac7a9ab8abe24297f9f"
+   "version_on_panel": "0.9.6f6",
+   "source_commit": "2370d406b81257336a16771072f288b7f636d76a"
   }
  },
  "cover": {

@@ -1,0 +1,51 @@
+{
+ "product": "Recut",
+ "availability": "in_development",
+ "development_panels": {
+  "reviewed": "2026-12-01",
+  "build_version": "1.0.0f8",
+  "version_on_panel": "1.0.0f8",
+  "source_repository": "protocodus/reason-rack-extensions",
+  "source_branch": "main",
+  "source_commit": "1ff2a00316368aa4bb80f644df0e28c0a9876387",
+  "note": "The 1.0.0f8 panels in dist/ on Rack main (1ff2a003), converted to WebP quality 92 at full size with Pillow 13.0.0 (libwebp 1.6.0, method 6).",
+  "assets": [
+   {
+    "file": "recut-rack-front.webp",
+    "sha256": "8d77b846a89037e7ee2543353d59b54cecadc15c043b515309c22ade49df18fe",
+    "source": "dist/Recut_Front.png",
+    "source_sha256": "00ed413a86a2fd437c947473efc94cc8ebe55add0dcd0ef36775d3b9859cfd14",
+    "pixels": [
+     1508,
+     828
+    ]
+   },
+   {
+    "file": "recut-rack-rear.webp",
+    "sha256": "5286b148cf346f1b0ac6cb9a3f2121d1f99bd10fd87b5b88b5b940deacc10c74",
+    "source": "dist/Recut_Back.png",
+    "source_sha256": "a439df01d021a5da4fff63583f378330cc80b7404e869c75a75f66c6358fa172",
+    "pixels": [
+     1508,
+     828
+    ]
+   }
+  ]
+ },
+ "cover": {
+  "file": "Recut_Thumbnail_800.png",
+  "sha256": "ffee713b3ef7a6b51a2782ff564a8de3f07cf1e68a3e4688082bdc6599603f63",
+  "pixels": [
+   800,
+   800
+  ],
+  "source": "dist/Recut_Thumbnail_800.png",
+  "source_sha256": "ffee713b3ef7a6b51a2782ff564a8de3f07cf1e68a3e4688082bdc6599603f63",
+  "source_commit": "1ff2a00316368aa4bb80f644df0e28c0a9876387",
+  "note": "The Shop thumbnail on Rack main (named in dist/Recut-SHOP.md), copied unchanged."
+ },
+ "feature_sources": [
+  "Examples/Recut/README.md",
+  "dist/Recut-SHOP.md"
+ ]
+}

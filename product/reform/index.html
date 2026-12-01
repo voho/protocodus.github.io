@@ -5,18 +5,18 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Reform — Sound Morpher Rack Extension | Protocodus</title>
-  <meta name="description" content="Sound morpher Rack Extension for Reason, in development: two inputs become one sound, with Mix as the master and five Follow knobs for timbre, pitch, level, attack and noise.">
+  <meta name="description" content="Sound morpher Rack Extension for Reason, in development: two inputs become one sound, with Mix as the master, five Follow knobs, four Morph modes, Formant shift, Freeze A and B, and seven CV inputs.">
   <meta name="theme-color" content="#0d0e12">
   <meta property="og:title" content="Reform — Sound Morpher Rack Extension | Protocodus">
-  <meta property="og:description" content="Sound morpher Rack Extension for Reason, in development: two inputs become one sound, with Mix as the master and five Follow knobs for timbre, pitch, level, attack and noise.">
+  <meta property="og:description" content="Sound morpher Rack Extension for Reason, in development: two inputs become one sound, with Mix as the master, five Follow knobs, four Morph modes, Formant shift, Freeze A and B, and seven CV inputs.">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Protocodus">
   <meta property="og:locale" content="en_US">
   <meta property="og:url" content="https://protocodus.cz/product/reform/">
-  <meta property="og:image" content="https://protocodus.cz/product/reform/reform-rack-front.webp?v=6f00896f5404">
-  <meta property="og:image:width" content="1508">
-  <meta property="og:image:height" content="414">
-  <meta property="og:image:alt" content="Reform Rack Extension front panel: the morph display between the gold A and violet B, the five Follow knobs, Mix and Dynamics.">
+  <meta property="og:image" content="https://protocodus.cz/product/reform/Reform_Thumbnail_800.png?v=cab8213a1d4d">
+  <meta property="og:image:width" content="800">
+  <meta property="og:image:height" content="800">
+  <meta property="og:image:alt" content="Reform cover: gold and green spectra meeting in a white morphed curve above the Reform name and the words Sound Morpher.">
   <link rel="canonical" href="https://protocodus.cz/product/reform/">
   <link rel="icon" type="image/svg+xml" href="/assets/images/favicon.svg?v=20260911">
   <link rel="preload" href="/assets/fonts/space-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -27,12 +27,12 @@
   "@type": "SoftwareApplication",
   "name": "Reform",
   "url": "https://protocodus.cz/product/reform/",
-  "image": "https://protocodus.cz/product/reform/reform-rack-front.webp?v=6f00896f5404",
-  "description": "Sound morpher Rack Extension for Reason, in development: two inputs become one sound, with Mix as the master and five Follow knobs for timbre, pitch, level, attack and noise.",
+  "image": "https://protocodus.cz/product/reform/Reform_Thumbnail_800.png?v=cab8213a1d4d",
+  "description": "Sound morpher Rack Extension for Reason, in development: two inputs become one sound, with Mix as the master, five Follow knobs, four Morph modes, Formant shift, Freeze A and B, and seven CV inputs.",
   "applicationCategory": "MultimediaApplication",
   "operatingSystem": "macOS, Windows",
   "softwareRequirements": "Reason 14 or later",
-  "softwareVersion": "0.1.0d12",
+  "softwareVersion": "0.2.0f3",
   "author": {
     "@type": "Organization",
     "name": "Protocodus",
@@ -45,9 +45,9 @@
 
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Reform — Sound Morpher Rack Extension | Protocodus">
-  <meta name="twitter:description" content="Sound morpher Rack Extension for Reason, in development: two inputs become one sound, with Mix as the master and five Follow knobs for timbre, pitch, level, attack and noise.">
-  <meta name="twitter:image" content="https://protocodus.cz/product/reform/reform-rack-front.webp?v=6f00896f5404">
-  <meta name="twitter:image:alt" content="Reform Rack Extension front panel: the morph display between the gold A and violet B, the five Follow knobs, Mix and Dynamics.">
+  <meta name="twitter:description" content="Sound morpher Rack Extension for Reason, in development: two inputs become one sound, with Mix as the master, five Follow knobs, four Morph modes, Formant shift, Freeze A and B, and seven CV inputs.">
+  <meta name="twitter:image" content="https://protocodus.cz/product/reform/Reform_Thumbnail_800.png?v=cab8213a1d4d">
+  <meta name="twitter:image:alt" content="Reform cover: gold and green spectra meeting in a white morphed curve above the Reform name and the words Sound Morpher.">
   <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -128,22 +128,37 @@
             <p class="hero-sub">Two sounds in, one sound out. Mix sets how far the sound has gone from A to B: half way is one sound with a pitch, timbre and level between the two, not a crossfade.</p>
           </div>
           <div class="instrument-actions">
-            <ul class="instrument-facts" aria-label="Reform highlights"><li>Two stereo inputs</li><li>Mix with CV</li><li>Five Follow knobs &amp; Dynamics</li></ul>
+            <ul class="instrument-facts" aria-label="Reform highlights"><li>Two stereo inputs</li><li>Four Morph modes</li><li>Freeze A &amp; B, Formant</li></ul>
             <div class="hero-actions">
               <span class="product-status">In development</span>
-              <a href="#details" class="detail-link" data-analytics-cta="hero_details" data-analytics-action="view_details">Explore Reform <span aria-hidden="true">↓</span></a>
+              <a href="#listen" class="detail-link" data-analytics-cta="hero_listen" data-analytics-action="listen_demo">Hear it in action <span aria-hidden="true">↓</span></a>
             </div>
-            <p class="availability-note">Rack Extension in development. Source 0.1.0d12 (28 November 2026) is on Rack main; the last build is 0.1.0d10. Not yet in the Reason Shop. <a href="#versions" class="text-link" data-analytics-cta="hero_versions" data-analytics-action="view_versions">Version history</a>.</p>
+            <p class="availability-note">Rack Extension in development. Latest build is 0.2.0f3 (30 November 2026); not yet in the Reason Shop. <a href="#versions" class="text-link" data-analytics-cta="hero_versions" data-analytics-action="view_versions">Version history</a>.</p>
           </div>
         </div>
         <figure class="shot hero-shot">
-          <a class="screenshot-link" href="reform-rack-front.webp?v=6f00896f5404" aria-label="View the Reform Rack Extension front panel at full size" data-analytics-cta="front_panel" data-analytics-action="view_screenshot">
-            <img src="reform-rack-front.webp?v=6f00896f5404" width="1508" height="414" fetchpriority="high" decoding="async" alt="Reform Rack Extension 3U front panel on a gold-to-violet body, with the morph display, the five Follow knobs, Mix and Dynamics, A in gold and B in violet">
-            <span class="shot-caption">Front panel · 0.1.0d12 preview <span>View full size <span aria-hidden="true">↗</span></span></span>
+          <a class="screenshot-link" href="reform-rack-front.webp?v=887c3d28e8f2" aria-label="View the Reform Rack Extension front panel at full size" data-analytics-cta="front_panel" data-analytics-action="view_screenshot">
+            <img src="reform-rack-front.webp?v=887c3d28e8f2" width="1508" height="414" fetchpriority="high" decoding="async" alt="Reform Rack Extension 3U front panel in champagne and espresso, with the Morph display and its Glide, Reach, Blend and Formant keys, A in gold and B in green, the five Follow knobs, Freeze A and Freeze B, Mix, Dynamics and Formant">
+            <span class="shot-caption">Front panel · 0.2.0f3 development build <span>View full size <span aria-hidden="true">↗</span></span></span>
           </a>
         </figure>
       </div>
     </section>
+
+    <!-- product-media:start -->
+    <section class="band product-media" id="listen">
+      <div class="wrap">
+        <div class="media-heading"><div><span class="tag">Watch &amp; listen</span><h2 class="title">Reform in action.</h2></div></div>
+        <div class="video-grid">
+          <figure class="demo-video">
+            <iframe class="youtube-player" data-media-id="reform-bOEaNe_yOaM" width="560" height="315" loading="lazy" title="Protocodus Reform — Real-Time Stereo Spectral Morphing (Reason Rack Extension)" src="https://www.youtube-nocookie.com/embed/bOEaNe_yOaM?enablejsapi=1&amp;origin=https%3A%2F%2Fprotocodus.cz&amp;playsinline=1&amp;rel=0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+            <figcaption><span>Protocodus Reform — Real-Time Stereo Spectral Morphing (Reason Rack Extension)</span><a href="https://www.youtube.com/watch?v=bOEaNe_yOaM" data-analytics-cta="youtube_boeane_yoam" data-analytics-action="watch_demo">Watch on YouTube ↗</a></figcaption>
+          </figure>
+        </div>
+
+      </div>
+    </section>
+    <!-- product-media:end -->
 
     <section class="band" id="details">
       <div class="wrap">
@@ -155,7 +170,8 @@
         <ul class="features">
           <li><h3>Mix is the master</h3><p>From 0 % input A to 100 % input B, played by hand, stepped or driven by CV without clicks.</p></li>
           <li><h3>Five Follow knobs</h3><p>Timbre, Pitch, Amp, Attack and Noise each run with Mix at the middle, are held at A at the left end and held at B at the right.</p></li>
-          <li><h3>Timbre moves, not mixes</h3><p>A formant at 700 Hz becoming one at 1.2 kHz passes through 900 Hz instead of fading out at one place and in at another.</p></li>
+          <li><h3>Four ways to morph</h3><p>Glide slides the timbre from A’s to B’s, Reach moves it only as far as a formant would, Blend fades it in place, and Formant moves each resonance to its match in B.</p></li>
+          <li><h3>Formant &amp; Freeze</h3><p>Formant shifts the morphed timbre up to 12 semitones either way without moving the pitch. Freeze A and Freeze B hold either input’s spectrum while the other keeps playing.</p></li>
           <li><h3>Dynamics</h3><p>At 0 % the two inputs are weighed by Mix alone. Turned up, the louder input at each moment gives more of the texture and the timbre, so drums into a synth keep the drums on the hits and give way to the synth between them.</p></li>
           <li><h3>Live display</h3><p>A’s spectrum becoming B’s, with the sound Reform plays standing between them, drawn from the engine’s own readings.</p></li>
         </ul>
@@ -166,13 +182,13 @@
       <div class="wrap edition-layout">
         <div class="edition-copy">
           <span class="tag">In the rack</span>
-          <h2 class="title">Two stereo inputs and a Mix CV on the rear.</h2>
-          <p class="lede">Reason inserts Reform on input A; cable input B by hand. One cable in a pair plays on both sides, and the Mix CV input has its own trim.</p>
+          <h2 class="title">Two stereo inputs and seven CV inputs on the rear.</h2>
+          <p class="lede">Reason inserts Reform on input A; cable input B by hand. One cable in a pair plays on both sides. Mix, Formant, Timbre, Pitch and Dynamics each take CV with a trim, Freeze A and Freeze B take gates, and Pitch and Env CV outputs follow the morphed sound.</p>
         </div>
         <figure class="shot">
-          <a class="screenshot-link" href="reform-rack-rear.webp?v=9a5f2957a4ce" aria-label="View the Reform Rack Extension rear panel at full size" data-analytics-cta="rear_panel" data-analytics-action="view_screenshot">
-            <img src="reform-rack-rear.webp?v=9a5f2957a4ce" width="1508" height="414" loading="lazy" decoding="async" alt="Reform rear panel with stereo Input A and Input B, the stereo output and the Mix CV input with its trim">
-            <span class="shot-caption">Rear panel · 0.1.0d12 preview <span>View full size <span aria-hidden="true">↗</span></span></span>
+          <a class="screenshot-link" href="reform-rack-rear.webp?v=4ddb7435bc79" aria-label="View the Reform Rack Extension rear panel at full size" data-analytics-cta="rear_panel" data-analytics-action="view_screenshot">
+            <img src="reform-rack-rear.webp?v=4ddb7435bc79" width="1508" height="414" loading="lazy" decoding="async" alt="Reform rear panel with stereo Input A and Input B, five CV inputs with trims, Freeze A and B gate inputs, Pitch and Env CV outputs and the stereo output">
+            <span class="shot-caption">Rear panel · 0.2.0f3 development build <span>View full size <span aria-hidden="true">↗</span></span></span>
           </a>
         </figure>
       </div>
@@ -189,8 +205,9 @@
           <h3>Requirements &amp; availability</h3>
           <dl class="platforms">
             <div><dt>Format</dt><dd>Rack Extension for Reason · 3U</dd></div>
-            <div><dt>Audio &amp; CV</dt><dd>Stereo Inputs A and B, stereo output, Mix CV</dd></div>
+            <div><dt>Audio &amp; CV</dt><dd>Stereo Inputs A and B, stereo output, seven CV inputs, two CV outputs</dd></div>
             <div><dt>Latency</dt><dd>About 49 ms at 44.1 kHz, reported to Reason</dd></div>
+            <div><dt>Patches</dt><dd>16 factory patches</dd></div>
             <div><dt>Availability</dt><dd>In development</dd></div>
           </dl>
         </aside>
@@ -202,9 +219,25 @@
         <div class="head">
           <span class="tag">Rack Extension version history</span>
           <h2 class="title">Reform version history.</h2>
-          <p class="lede">In development for Reason; source 0.1.0d12 (28 November 2026) lets Dynamics weigh the timbre too. 0.1.0d10 is the latest SDK build, created fresh in Reason’s validation host but not uploaded.</p>
+          <p class="lede">In development for Reason; 0.2.0f3 (30 November 2026) is the latest build, with four Morph modes, Formant, Freeze A and B, CV in and out, 16 patches and a new champagne panel.</p>
         </div>
         <div class="version-history">
+          <article data-development-version="0.2.0f3">
+            <h3>0.2.0f3 <span>Development build · 30 November 2026 · built</span></h3>
+            <p>Freeze A and Freeze B gain gate inputs on the back, so a sequencer or envelope can latch either spectrum.</p>
+          </article>
+          <article data-development-version="0.2.0f1 – 0.2.0f2">
+            <h3>0.2.0f1 – 0.2.0f2 <span>Release candidates · 29 November 2026 · built</span></h3>
+            <p>A new champagne and espresso panel, steadier pitch tracking on pure tones, and 0.2.0f2’s fix for a display error in Reason when both inputs carried sound.</p>
+          </article>
+          <article data-development-version="0.2.0d1 – 0.2.0d2">
+            <h3>0.2.0d1 – 0.2.0d2 <span>Development builds · 29 November 2026</span></h3>
+            <p>Formant shift, Freeze A and Freeze B, linked stereo, pitch tracking down to 28 Hz, true bypass, five CV inputs and two CV outputs, 16 factory patches, and smoother vibrato and attacks at lower CPU, 192 kHz included.</p>
+          </article>
+          <article data-development-version="0.1.0d13 – 0.1.0d19">
+            <h3>0.1.0d13 – 0.1.0d19 <span>Development updates · 28–29 November 2026</span></h3>
+            <p>The Morph switch with Glide, Reach, Blend and Formant; a pitch followed behind a narrow resonance; hats over a bass keep their highs without shaking it; and about 15 % less CPU.</p>
+          </article>
           <article data-development-version="0.1.0d12">
             <h3>0.1.0d12 <span>Development update · 28 November 2026 · source only</span></h3>
             <p>Turned up, Dynamics weighs each input’s timbre by its level too, so a drum’s quiet, bright tail no longer brightens a synth between the hits. At Dynamics 0 the sound is unchanged.</p>

@@ -1,8 +1,29 @@
 {
-  "verified_at": "2026-11-28",
+  "verified_at": "2026-12-01",
   "youtube_channel": "https://www.youtube.com/@protocodus",
   "soundcloud_profile": "https://soundcloud.com/protocodus",
   "videos": [
+    {
+      "id": "2UqQtFQvX8U",
+      "title": "Protocodus Reboot | Pure 8-Bit Hardware Synth",
+      "product": "reboot",
+      "url": "https://www.youtube.com/watch?v=2UqQtFQvX8U",
+      "kind": "video"
+    },
+    {
+      "id": "bOEaNe_yOaM",
+      "title": "Protocodus Reform — Real-Time Stereo Spectral Morphing (Reason Rack Extension)",
+      "product": "reform",
+      "url": "https://www.youtube.com/watch?v=bOEaNe_yOaM",
+      "kind": "video"
+    },
+    {
+      "id": "DRIMufOEpkc",
+      "title": "Protocodus Churech 0.15.3 — four stone churches in one Reason reverb",
+      "product": "churech",
+      "url": "https://www.youtube.com/watch?v=DRIMufOEpkc",
+      "kind": "video"
+    },
     {
       "id": "JEvOyQ_5Q2E",
       "title": "Protocodus Oregana – one organ, from a chapel positive to a cathedral grand chœur",
