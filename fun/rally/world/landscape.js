@@ -338,10 +338,6 @@ export function* buildGroundSteps(ctx) {
 
 // The timing area extends beyond the clock at both ends so the road remains
 // continuous while approaching either gate and after crossing the line.
-// The whole stage is wet from a shower. The seeps in road-surface.js stay the
-// only places that cost grip, so this film is for the eye alone.
-const rainFilm = '.5';
-
 function continued(route, d) {
   const p = route.sample(d),
     rest = d - p.distance;
@@ -450,8 +446,8 @@ export function* buildRoadSteps(ctx) {
     shader.uniforms.roadsideAtlas = { value: ctx.roadsideReflections };
     shader.uniforms.mirror = ctx.mirror;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nconst float rainFilm=${rainFilm}; attribute vec4 roadData; attribute float roadCondition; varying vec4 vRoadData; varying float vWet; varying vec3 vRoadWorld;`)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoadData=roadData; vWet=max(roadCondition,rainFilm); vRoadWorld=(modelMatrix*vec4(position,1.)).xyz;');
+      .replace('#include <common>', '#include <common>\nattribute vec4 roadData; attribute float roadCondition; varying vec4 vRoadData; varying float vWet; varying vec3 vRoadWorld;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoadData=roadData; vWet=roadCondition; vRoadWorld=(modelMatrix*vec4(position,1.)).xyz;');
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
