@@ -5,6 +5,10 @@ the public [Protocodus catalog](https://www.reasonstudios.com/shop/browse/?devel
 and each listing. A developer-portal “released” row alone does not establish
 that a Shop page is public.
 
+## Public check — 2 December 2026
+
+Checked the public listings only (`node scripts/catalog-live-check.mjs`). Fifteen products are public: Retra 0.8.0 (`retra-retro-processor`, Shop date 1 December; rear prints 0.8.0f5) is new, and Remit updated to 0.5.2 (rear prints `v0.5.2f1`, Shop cover updated to `Remit-Phosphor-Borderless.png`).
+
 ## Public check — 1 December 2026
 
 Checked the public listings only (`node scripts/catalog-live-check.mjs`). The

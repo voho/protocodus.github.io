@@ -1,14 +1,74 @@
 {
  "product": "Retra",
- "availability": "in_development",
+ "availability": "published",
+ "public_release": {
+  "version": "0.8.0",
+  "url": "https://www.reasonstudios.com/shop/rack-extension/retra-retro-processor/",
+  "accepted_version": "0.8.0f5",
+  "accepted_version_basis": "The rear in the Shop gallery prints build 0.8.0f5.",
+  "shop_release_date_field": "2026-12-01",
+  "verified_on": "2026-12-02"
+ },
+ "current_shop_gallery": {
+  "checked_on": "2026-12-02",
+  "version": "0.8.0",
+  "url": "https://www.reasonstudios.com/shop/rack-extension/retra-retro-processor/",
+  "note": "Shop gallery originals converted to WebP quality 92 at their full dimensions with Pillow 13.0.0 (libwebp 1.6.0, method 6); the cover PNG is copied byte for byte.",
+  "assets": [
+   {
+    "file": "product/retra/shop-front.webp",
+    "role": "front",
+    "sha256": "b3826fb677892eeba0d01258de3f19e5eef1c4fd5bfe3d7b08b37d3d89488a64",
+    "dimensions": [
+     1508,
+     690
+    ],
+    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Retra/pictures/Retra_Front.png",
+    "source_sha256": "ab83dcd9861420f10ae553be210810dcd51beb6bfeb9660fc4d282a38caff2ce"
+   },
+   {
+    "file": "product/retra/shop-rear.webp",
+    "role": "rear",
+    "sha256": "ec63aa395aebdc2f09231665e66989cf370c8d8812ba353aba39e80a7680144d",
+    "dimensions": [
+     1508,
+     690
+    ],
+    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Retra/pictures/Retra_Back.png",
+    "source_sha256": "99890b6b776aba9ba1e7942cfd2e610f8c7e007114e62edf52a2cc6ef9249f91"
+   },
+   {
+    "file": "product/retra/shop-cover.webp",
+    "role": "cover",
+    "sha256": "f2168ce0da9ed54ca815e05728834ac98813209d62ce1fbe35bff6b00e17cbc0",
+    "dimensions": [
+     800,
+     800
+    ],
+    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/34929/Retra_Thumbnail_800.png",
+    "source_sha256": "991d6dfd3f8047341e3ebb10c6ebdc92fef73f9caadb9475d0864dc7dc4bb8e3"
+   },
+   {
+    "file": "product/retra/shop-cover.png",
+    "role": "social",
+    "sha256": "991d6dfd3f8047341e3ebb10c6ebdc92fef73f9caadb9475d0864dc7dc4bb8e3",
+    "dimensions": [
+     800,
+     800
+    ],
+    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/34929/Retra_Thumbnail_800.png",
+    "source_sha256": "991d6dfd3f8047341e3ebb10c6ebdc92fef73f9caadb9475d0864dc7dc4bb8e3"
+   }
+  ]
+ },
  "development_panels": {
-  "reviewed": "2026-11-28",
-  "build_version": "0.8.0f5",
-  "version_on_panel": "0.8.0f5",
+  "reviewed": "2026-12-02",
+  "build_version": "1.0.0f1",
+  "version_on_panel": "1.0.0f1",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "615582935fa4d06540893ac7a9ab8abe24297f9f",
-  "note": "The 0.8.0f5 panels in dist/ on Rack origin/main (615582935), converted to WebP quality 92 at full size with Pillow 11.0.0 (method 6).",
+  "source_commit": "cf5f4fe49b0c99e64904158a26977a06181f6607",
+  "note": "The 1.0.0f1 rear panel in dist/ on Rack origin/main (cf5f4fe49), converted to WebP quality 92 at full size with Pillow 13.0.0 (libwebp 1.6.0, method 6); the front panel is unchanged from Shop 0.8.0 (0.8.0f5).",
   "assets": [
    {
     "file": "retra-rack-front.webp",
@@ -22,9 +82,9 @@
    },
    {
     "file": "retra-rack-rear.webp",
-    "sha256": "ec63aa395aebdc2f09231665e66989cf370c8d8812ba353aba39e80a7680144d",
+    "sha256": "c30e290a58a259b8645ffabc0183d886204ae313d5eb62995759187c7ea03c2c",
     "source": "dist/Retra_Back.png",
-    "source_sha256": "99890b6b776aba9ba1e7942cfd2e610f8c7e007114e62edf52a2cc6ef9249f91",
+    "source_sha256": "353b8237aa4ac36994ce10847963ce7c80a4b989a3b3f61e8c90882a88205035",
     "pixels": [
      1508,
      690
@@ -32,9 +92,9 @@
    }
   ],
   "earlier": {
-   "build_version": "0.7.1f2",
-   "version_on_panel": "0.7.1f2",
-   "source_commit": "487a12e5b05c7020747ef3998059aaf7069e24dc"
+   "build_version": "0.8.0f5",
+   "version_on_panel": "0.8.0f5",
+   "source_commit": "615582935fa4d06540893ac7a9ab8abe24297f9f"
   }
  },
  "cover": {
@@ -48,7 +108,7 @@
    800
   ],
   "reviewed": "2026-11-28",
-  "note": "Copied byte for byte from dist/Retra_Thumbnail_800.png on Rack origin/main (2370d406b); supersedes the cover 90d73296b7f4."
+  "note": "Copied byte for byte from dist/Retra_Thumbnail_800.png on Rack origin/main (2370d406b); matches the live Shop thumbnail."
  },
  "feature_sources": [
   "dist/Retra-SHOP.md",

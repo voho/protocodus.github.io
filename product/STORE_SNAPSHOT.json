@@ -1,5 +1,5 @@
 {
-  "verified_at": "2026-12-01",
+  "verified_at": "2026-12-02",
   "developer_url": "https://www.reasonstudios.com/shop/browse/?developer=Protocodus",
   "products": [
     {
@@ -677,61 +677,61 @@
       "product": "remit",
       "title": "Remit Digital Reverberator",
       "url": "https://www.reasonstudios.com/shop/rack-extension/remit-digital-reverberator/",
-      "version": "0.4.0",
+      "version": "0.5.2",
       "release_date": "2026-11-20",
       "gallery": [
         "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Remit/pictures/Remit_Front.png.10000x10000_q85.webp",
         "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Remit/pictures/Remit_Back.png.10000x10000_q85.webp"
       ],
-      "thumbnail_url": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/34797/Remit_Thumbnail_800.png.228x228_q85.png",
+      "thumbnail_url": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/34930/Remit-Phosphor-Borderless.png.228x228_q85.png",
       "assets": [
         {
           "file": "product/remit/shop-front.webp",
           "role": "front",
-          "sha256": "3fd9ae81feec89020babb131c0f8e55c5da32a312d72f208e8790417b619fc6e",
+          "sha256": "3d4fb61b5379ee77b6114f7394849297ac05865354b648adf1da4436d7f32274",
           "dimensions": [
             1508,
             690
           ],
           "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Remit/pictures/Remit_Front.png",
-          "source_sha256": "15534c602ee3f9c2d213b2e373d075c2aea36413dc4d8de3691652b4340fa051"
+          "source_sha256": "5b0286ae450caca52552a5c7572b2b494011c3d3d34d7074d79b7dca66f39974"
         },
         {
           "file": "product/remit/shop-rear.webp",
           "role": "rear",
-          "sha256": "875cf15ef177cbd426bec5776a0b31da4faf866fca14b13f07320eaff4f21217",
+          "sha256": "9d7f1bb31e8c5027d3f36e8e7b86110170fa1f3c36d0844b0b5e733e80a7fa59",
           "dimensions": [
             1508,
             690
           ],
           "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Remit/pictures/Remit_Back.png",
-          "source_sha256": "819e0fe665351a8064c7b7de0ef210606532024b08ceae156496e0c3526e6a86"
+          "source_sha256": "f14a485f5a25b3d6feae15ed8ba5b07b4d0b82f1f0210895bf8f383a5a616c3d"
         },
         {
           "file": "product/remit/shop-cover.webp",
           "role": "cover",
-          "sha256": "43c9956c04044362afb6b80373014ce2a87309789548ec7d169fc4c47cfbf42c",
+          "sha256": "472a42eef77a0e7c4362e03cd45c495cc80d431c8dee3fd1bf4d8ee3a8755a4c",
           "dimensions": [
             800,
             800
           ],
-          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/34797/Remit_Thumbnail_800.png",
-          "source_sha256": "4ddfbb32711310d86e7981975d159cd26e9910a8c008e7bd92c5525a1ad21717"
+          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/34930/Remit-Phosphor-Borderless.png",
+          "source_sha256": "0608a9ee871f385fa8635aec797015338fb5c927032886a17606f7348ae3f31d"
         },
         {
           "file": "product/remit/shop-cover.png",
           "role": "social",
-          "sha256": "4ddfbb32711310d86e7981975d159cd26e9910a8c008e7bd92c5525a1ad21717",
+          "sha256": "0608a9ee871f385fa8635aec797015338fb5c927032886a17606f7348ae3f31d",
           "dimensions": [
             800,
             800
           ],
-          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/34797/Remit_Thumbnail_800.png",
-          "source_sha256": "4ddfbb32711310d86e7981975d159cd26e9910a8c008e7bd92c5525a1ad21717"
+          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/34930/Remit-Phosphor-Borderless.png",
+          "source_sha256": "0608a9ee871f385fa8635aec797015338fb5c927032886a17606f7348ae3f31d"
         }
       ],
-      "accepted_version": "0.4.0f18",
-      "accepted_version_basis": "The rear in the Shop gallery prints build 0.4.0f18."
+      "accepted_version": "0.5.2f1",
+      "accepted_version_basis": "The rear in the Shop gallery prints build v0.5.2f1."
     },
     {
       "product": "respira",
@@ -792,6 +792,66 @@
       ],
       "accepted_version": "0.1.27f1",
       "accepted_version_basis": "The rear in the Shop gallery prints build 0.1.27f1."
+    },
+    {
+      "product": "retra",
+      "title": "Retra Retro Processor",
+      "url": "https://www.reasonstudios.com/shop/rack-extension/retra-retro-processor/",
+      "version": "0.8.0",
+      "release_date": "2026-12-01",
+      "gallery": [
+        "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Retra/pictures/Retra_Front.png.10000x10000_q85.webp",
+        "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Retra/pictures/Retra_Back.png.10000x10000_q85.webp"
+      ],
+      "thumbnail_url": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/34929/Retra_Thumbnail_800.png.228x228_q85.png",
+      "assets": [
+        {
+          "file": "product/retra/shop-front.webp",
+          "role": "front",
+          "sha256": "b3826fb677892eeba0d01258de3f19e5eef1c4fd5bfe3d7b08b37d3d89488a64",
+          "dimensions": [
+            1508,
+            690
+          ],
+          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Retra/pictures/Retra_Front.png",
+          "source_sha256": "ab83dcd9861420f10ae553be210810dcd51beb6bfeb9660fc4d282a38caff2ce"
+        },
+        {
+          "file": "product/retra/shop-rear.webp",
+          "role": "rear",
+          "sha256": "ec63aa395aebdc2f09231665e66989cf370c8d8812ba353aba39e80a7680144d",
+          "dimensions": [
+            1508,
+            690
+          ],
+          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Retra/pictures/Retra_Back.png",
+          "source_sha256": "99890b6b776aba9ba1e7942cfd2e610f8c7e007114e62edf52a2cc6ef9249f91"
+        },
+        {
+          "file": "product/retra/shop-cover.webp",
+          "role": "cover",
+          "sha256": "f2168ce0da9ed54ca815e05728834ac98813209d62ce1fbe35bff6b00e17cbc0",
+          "dimensions": [
+            800,
+            800
+          ],
+          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/34929/Retra_Thumbnail_800.png",
+          "source_sha256": "991d6dfd3f8047341e3ebb10c6ebdc92fef73f9caadb9475d0864dc7dc4bb8e3"
+        },
+        {
+          "file": "product/retra/shop-cover.png",
+          "role": "social",
+          "sha256": "991d6dfd3f8047341e3ebb10c6ebdc92fef73f9caadb9475d0864dc7dc4bb8e3",
+          "dimensions": [
+            800,
+            800
+          ],
+          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/34929/Retra_Thumbnail_800.png",
+          "source_sha256": "991d6dfd3f8047341e3ebb10c6ebdc92fef73f9caadb9475d0864dc7dc4bb8e3"
+        }
+      ],
+      "accepted_version": "0.8.0f5",
+      "accepted_version_basis": "The rear in the Shop gallery prints build 0.8.0f5."
     },
     {
       "product": "youknow",

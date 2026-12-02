@@ -2,13 +2,13 @@
  "product": "Remit",
  "availability": "published",
  "development_panels": {
-  "reviewed": "2026-11-28",
+  "reviewed": "2026-12-02",
   "build_version": "0.5.2f1",
   "version_on_panel": "0.5.2f1",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
   "source_commit": "615582935fa4d06540893ac7a9ab8abe24297f9f",
-  "note": "The 0.5.2f1 panels in dist/ on Rack origin/main (615582935), converted to WebP quality 92 at full size with Pillow 11.0.0 (method 6).",
+  "note": "The 0.5.2f1 panels in dist/ on Rack origin/main (615582935), converted to WebP quality 92 at full size with Pillow 11.0.0 (method 6); matches the live Shop 0.5.2 gallery.",
   "assets": [
    {
     "file": "remit-rack-front.webp",
@@ -47,19 +47,7 @@
    800,
    800
   ],
-  "note": "The Shop thumbnail on Rack main, copied unchanged."
- },
- "shop_cover_refresh": {
-  "date": "2026-11-29",
-  "file": "Remit_Thumbnail_800.png",
-  "source": "Remit-Phosphor-Golden.png",
-  "source_sha256": "d4754daeae1adef91c2c125c5f0e1ede17d9e652372440cb1780212049933856",
-  "sha256": "d4754daeae1adef91c2c125c5f0e1ede17d9e652372440cb1780212049933856",
-  "pixels": [
-   800,
-   800
-  ],
-  "note": "Phosphor artwork for the Protocodus website, copied from the selected master. The preceding cover record describes the previous website image."
+  "note": "Earlier Shop thumbnail on Rack main; superseded in the live Reason Shop by Remit-Phosphor-Borderless.png."
  },
  "feature_sources": [
   "Examples/Remit/README.md",
@@ -67,62 +55,62 @@
   "dist/Remit-SHOP.md"
  ],
  "public_release": {
-  "version": "0.4.0",
+  "version": "0.5.2",
   "url": "https://www.reasonstudios.com/shop/rack-extension/remit-digital-reverberator/",
-  "accepted_version": "0.4.0f18",
-  "accepted_version_basis": "The rear in the Shop gallery prints build 0.4.0f18.",
+  "accepted_version": "0.5.2f1",
+  "accepted_version_basis": "The rear in the Shop gallery prints build v0.5.2f1.",
   "shop_release_date_field": "2026-11-20",
-  "verified_on": "2026-11-20"
+  "verified_on": "2026-12-02"
  },
  "current_shop_gallery": {
-  "checked_on": "2026-11-20",
-  "version": "0.4.0",
+  "checked_on": "2026-12-02",
+  "version": "0.5.2",
   "url": "https://www.reasonstudios.com/shop/rack-extension/remit-digital-reverberator/",
-  "note": "Shop gallery originals converted to WebP quality 92 at their full dimensions with Pillow (libwebp 1.4.0, method 6); the cover PNG is copied byte for byte.",
+  "note": "Shop gallery originals converted to WebP quality 92 at their full dimensions with Pillow 13.0.0 (libwebp 1.6.0, method 6); the cover PNG is copied byte for byte.",
   "assets": [
    {
     "file": "product/remit/shop-front.webp",
     "role": "front",
-    "sha256": "3fd9ae81feec89020babb131c0f8e55c5da32a312d72f208e8790417b619fc6e",
+    "sha256": "3d4fb61b5379ee77b6114f7394849297ac05865354b648adf1da4436d7f32274",
     "dimensions": [
      1508,
      690
     ],
     "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Remit/pictures/Remit_Front.png",
-    "source_sha256": "15534c602ee3f9c2d213b2e373d075c2aea36413dc4d8de3691652b4340fa051"
+    "source_sha256": "5b0286ae450caca52552a5c7572b2b494011c3d3d34d7074d79b7dca66f39974"
    },
    {
     "file": "product/remit/shop-rear.webp",
     "role": "rear",
-    "sha256": "875cf15ef177cbd426bec5776a0b31da4faf866fca14b13f07320eaff4f21217",
+    "sha256": "9d7f1bb31e8c5027d3f36e8e7b86110170fa1f3c36d0844b0b5e733e80a7fa59",
     "dimensions": [
      1508,
      690
     ],
     "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Remit/pictures/Remit_Back.png",
-    "source_sha256": "819e0fe665351a8064c7b7de0ef210606532024b08ceae156496e0c3526e6a86"
+    "source_sha256": "f14a485f5a25b3d6feae15ed8ba5b07b4d0b82f1f0210895bf8f383a5a616c3d"
    },
    {
     "file": "product/remit/shop-cover.webp",
     "role": "cover",
-    "sha256": "43c9956c04044362afb6b80373014ce2a87309789548ec7d169fc4c47cfbf42c",
+    "sha256": "472a42eef77a0e7c4362e03cd45c495cc80d431c8dee3fd1bf4d8ee3a8755a4c",
     "dimensions": [
      800,
      800
     ],
-    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/34797/Remit_Thumbnail_800.png",
-    "source_sha256": "4ddfbb32711310d86e7981975d159cd26e9910a8c008e7bd92c5525a1ad21717"
+    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/34930/Remit-Phosphor-Borderless.png",
+    "source_sha256": "0608a9ee871f385fa8635aec797015338fb5c927032886a17606f7348ae3f31d"
    },
    {
     "file": "product/remit/shop-cover.png",
     "role": "social",
-    "sha256": "4ddfbb32711310d86e7981975d159cd26e9910a8c008e7bd92c5525a1ad21717",
+    "sha256": "0608a9ee871f385fa8635aec797015338fb5c927032886a17606f7348ae3f31d",
     "dimensions": [
      800,
      800
     ],
-    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/34797/Remit_Thumbnail_800.png",
-    "source_sha256": "4ddfbb32711310d86e7981975d159cd26e9910a8c008e7bd92c5525a1ad21717"
+    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/34930/Remit-Phosphor-Borderless.png",
+    "source_sha256": "0608a9ee871f385fa8635aec797015338fb5c927032886a17606f7348ae3f31d"
    }
   ]
  }
