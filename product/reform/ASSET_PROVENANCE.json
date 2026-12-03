@@ -2,19 +2,19 @@
  "product": "Reform",
  "availability": "in_development",
  "development_panels": {
-  "reviewed": "2026-12-01",
-  "build_version": "0.2.0f3",
-  "version_on_panel": "0.2.0f3",
+  "reviewed": "2026-12-02",
+  "build_version": "1.0.0f2",
+  "version_on_panel": "1.0.0f2",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "1ff2a00316368aa4bb80f644df0e28c0a9876387",
-  "note": "The 0.2.0f3 panels in dist/ on Rack main (1ff2a003), converted to WebP quality 92 at full size with Pillow 13.0.0 (libwebp 1.6.0, method 6). The front is unchanged since 0.2.0f1; the back adds the Freeze A and B gate inputs. The Shop cover now stands in for the front panel on the card and in social previews.",
+  "source_commit": "cf5f4fe49b0c99e64904158a26977a06181f6607",
+  "note": "The 1.0.0f2 panels in dist/ on Rack origin/main (cf5f4fe49), converted to WebP quality 92 at full size with Pillow 13.0.0 (libwebp 1.6.0, method 6). Front adds Smooth; back adds Smooth, Amp, Attack and Noise trimmed CV inputs alongside Mix, Dynamics, Formant, Timbre and Pitch, and nests Freeze Gate CV under Input A and Input B.",
   "assets": [
    {
     "file": "reform-rack-front.webp",
-    "sha256": "887c3d28e8f246327f0266b3a9ad1b2cec52cf58d784e716271182fdb751b691",
+    "sha256": "37559ca8f91f505958423bf4fa707e26f0f8d086e1959727ffbb686cde7775dc",
     "source": "dist/Reform_Front.png",
-    "source_sha256": "a5be2c20b3bfcf1d218fdf38f26aea5df3576f1e879d733039f411d0477585a3",
+    "source_sha256": "4f3375e6292f17ea88ad4c5fc568f0763aaaa1c7c5d83c8b2543ad5333719103",
     "pixels": [
      1508,
      414
@@ -22,9 +22,9 @@
    },
    {
     "file": "reform-rack-rear.webp",
-    "sha256": "4ddb7435bc79ed4af07ae6bfc85996dbfeb2d074788265dbda9f2283cb0b573a",
+    "sha256": "53e441c1658ea97619a8d1dc9ba66edd0a7ad6542a9cb095e26f1ff18b61a7c4",
     "source": "dist/Reform_Back.png",
-    "source_sha256": "113fd6fa6002d0a2ba68b3f0678359eec40fd0bfd6e5910add286eb8c6dca6ea",
+    "source_sha256": "351f05bb8ad462da1496894a5003c4b3be66a2170892b48bbe748a8b78dc5a40",
     "pixels": [
      1508,
      414
@@ -32,9 +32,9 @@
    }
   ],
   "earlier": {
-   "build_version": "0.1.0d10",
-   "version_on_panel": "0.1.0d12",
-   "source_commit": "2370d406b81257336a16771072f288b7f636d76a"
+   "build_version": "0.2.0f3",
+   "version_on_panel": "0.2.0f3",
+   "source_commit": "1ff2a00316368aa4bb80f644df0e28c0a9876387"
   }
  },
  "cover": {

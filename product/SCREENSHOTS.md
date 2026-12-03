@@ -1,5 +1,14 @@
 # Product media and claim sources
 
+## Current verification — 2 December 2026
+
+Checked every product page against Rack `origin/main` `cf5f4fe49` and the live Reason Shop (`node scripts/catalog-live-check.mjs`):
+
+- **Live Shop**: 15 public listings. Retra 0.8.0 (`0.8.0f5`, Shop date 1 December) is now public and promoted to the published layout with its Shop gallery; Remit updated to 0.5.2 (`0.5.2f1`, Shop cover `Remit-Phosphor-Borderless.png`), matching its `dist/` panels.
+- **New page**: Basstra 0.5.0f1, a modelled four-string electric bass with split-coil P-bass pickup, built-in bass amp, three cabinets and dual room microphones, added first under Acoustic & modelled instruments from `dist/` and `dist/Basstra-SHOP.md`.
+- **Updated development builds**: Electry 3.0.1f1 (adds built-in valve amp, three cabinets, dual mics and room ambience on the 9U Amp page, replacing the 2.10.0f1/2.11.2d1 previews and direct-only copy); Reform 1.0.0f2 (adds Smooth, anti-wash refinements, 9 trimmed CV inputs + 2 nested Freeze Gate CV inputs, and 20 symmetric patches); Retra 1.0.0f1 rear panel (8 per-slot stereo outputs and 35 trimmed CV inputs); Acustra 1.9.71f1 source note.
+- Panels converted to WebP quality 92, method 6, at full size with Pillow 13.0.0 (libwebp 1.6.0).
+
 ## Current verification — 1 December 2026
 
 Checked every product page against Rack `origin/main` `1ff2a003`: since `2370d406` only Keyra (already on the site), Reboot, Recut, Reform and Trancera changed their `info.lua`, `dist/` panels or Shop files. The live Shop is unchanged (`node scripts/catalog-live-check.mjs`: 14 listings, no drift); it reported three new YouTube uploads.
