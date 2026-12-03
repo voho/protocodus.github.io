@@ -1,5 +1,12 @@
 # Product media and claim sources
 
+## Cover refresh — 3 December 2026
+
+Replaced the older front-panel-screenshot covers for **Recut** and **Convretor** with 800 × 800 flat schematic covers in the `Tools/shop_covers/build_shop_covers.py` style matching Retra, Remit, Unrest, Remix and Reform:
+
+- **Recut**: new five-layer flat schematic cover (`Frequency Carver`), showing a carved mint spectrum, sky-blue key/filter limits and an amber gain-reduction curve above the `RECUT` wordmark (`RE` dimmed) and Protocodus mark.
+- **Convretor**: restored `Examples/Convretor/Design/Shop/cover.png` (`5f613ab13c3a`, `Audio to CV`) from Rack `origin/main` (`63af6dbb8`), showing a teal audio burst traced by a gold peak envelope fanning into four CV outputs, in place of the 28 November panel-screenshot cover (`edc8016beedf`).
+
 ## Current verification — 2 December 2026
 
 Checked every product page against Rack `origin/main` `cf5f4fe49` and the live Reason Shop (`node scripts/catalog-live-check.mjs`):
