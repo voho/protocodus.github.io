@@ -86,6 +86,11 @@
     760,
     1400
    ]
+  },
+  "samplibro-logo.svg": {
+   "source": "protocodus/samplibro assets/logo/samplibro-logo-on-dark.svg (final logo, PR 12)",
+   "sha256": "9b33234da7c56e76309dfda74fbfe765bc9ee69cd4043d9459a642a04eab373e",
+   "bytes": 11997
   }
  }
 }

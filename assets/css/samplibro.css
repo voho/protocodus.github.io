@@ -7,7 +7,7 @@
 .samplibro-hero { padding-top: clamp(3.5rem, 7vw, 7rem); overflow: clip; background: radial-gradient(ellipse at 50% 85%, #3a3a8a66, transparent 65%); }
 .samplibro-hero-copy { max-width: 1000px; margin-inline: auto; text-align: center; }
 .samplibro-identity { display: flex; justify-content: center; align-items: center; gap: 1rem; margin-bottom: 1.8rem; }
-.samplibro-wordmark { font-size: 2.6rem; font-weight: 600; letter-spacing: -.04em; line-height: 1; }
+.samplibro-logo { display: block; width: auto; height: 3.4rem; }
 .samplibro-alpha { display: inline-block; padding: .25rem .6rem; border: 1px solid #eab24e55; border-radius: 4px; color: var(--accent); font-size: .65rem; font-weight: 600; letter-spacing: .12em; white-space: nowrap; }
 .samplibro-eyebrow { font-size: .75rem; letter-spacing: .13em; text-transform: uppercase; color: var(--fg-muted); }
 .samplibro-hero h1 { font-size: clamp(4rem, 8.7vw, 7.5rem); font-weight: 500; letter-spacing: -.075em; line-height: 1.05; margin-top: 1rem; }
@@ -63,9 +63,10 @@
 .samplibro-platform h3 { margin-top: 1.5rem; font-size: 1.55rem; font-weight: 500; }
 .samplibro-platform p { font-size: .82rem; color: var(--fg-muted); margin: .5rem 0 1.5rem; }
 .samplibro-platform small { margin-top: auto; padding-top: 1rem; font-size: .72rem; color: var(--fg-muted); }
-.samplibro-editions { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 1rem; }
+.samplibro-editions { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 1rem; margin-top: 1rem; }
 .samplibro-editions article { padding: clamp(1.2rem, 2.5vw, 2rem); border: 1px solid var(--line); border-radius: 10px; }
 .samplibro-editions h3 { font-size: 1.2rem; font-weight: 500; }
+.samplibro-editions .samplibro-founder { border: 1px solid transparent; background: linear-gradient(#1b1d26, #1b1d26) padding-box, linear-gradient(90deg, #e8574a, #f2873a, #f6b31c, #3fc4a8, #3f7fe8) border-box; }
 .samplibro-editions p { font-size: .88rem; color: var(--fg-muted); margin-top: .5rem; }
 .samplibro-support { text-align: center; }
 .samplibro-support .lede { max-width: 55ch; margin-inline: auto; }
