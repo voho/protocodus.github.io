@@ -208,7 +208,8 @@
     if (games.has(destinationGame) && url.origin === location.origin) params.game_name = destinationGame;
     const file = /\.([a-z0-9]+)$/i.exec(url.pathname)?.[1]?.toLowerCase();
     let name;
-    if (/(^|\.)reasonstudios\.com$/.test(url.hostname) && url.pathname.startsWith('/shop/')) name = 'shop_click';
+    if ((/(^|\.)reasonstudios\.com$/.test(url.hostname) && url.pathname.startsWith('/shop/'))
+      || (/(^|\.)gumroad\.com$/.test(url.hostname) && url.pathname.startsWith('/l/'))) name = 'shop_click';
     else if (link.classList.contains('screenshot-link')) name = 'screenshot_open';
     else if (link.hasAttribute('download') || /^(pdf|zip|dmg|pkg|exe|msi|mp3|ogg|wav|mp4|webm|clap|vst3)$/.test(file || '')) {
       name = 'file_download';

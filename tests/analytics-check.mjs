@@ -153,6 +153,8 @@ links.click(shop, 'auxclick', 1);
 assert.equal(links.gaEvents('shop_click').length, 2, 'Middle-click navigation is tracked');
 links.click(shop, 'auxclick', 2);
 assert.equal(links.gaEvents('shop_click').length, 2, 'Context-menu clicks do not imply navigation');
+links.click(link('https://protocodus.gumroad.com/l/samplibro'));
+assert.equal(links.gaEvents('shop_click').length, 3, 'Gumroad product links emit shop intent');
 links.click(link('Maremba_User_Guide.pdf?v=20261016-f7&email=privateaddress%40example.com'));
 assert.equal(links.gaEvents('file_download').length, 1, 'Guide links are classified as downloads');
 links.click(link('mailto:privateaddress@example.com?subject=private-subject'));
