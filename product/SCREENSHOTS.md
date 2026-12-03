@@ -2,10 +2,10 @@
 
 ## Cover refresh — 3 December 2026
 
-Replaced the older front-panel-screenshot covers for **Recut** and **Convretor** with 800 × 800 flat schematic covers in the `Tools/shop_covers/build_shop_covers.py` style matching Retra, Remit, Unrest, Remix and Reform:
+Replaced the older front-panel-screenshot covers for **Recut** and **Convretor** with 800 × 800 flat schematic covers in the `Tools/shop_covers/build_shop_covers.py` style matching Retra, Remit, Unrest, Remix and Reform, each centered vertically between the top edge and the wordmark at golden-ratio height (`art_h / title_top ≈ 0.618`):
 
 - **Recut**: new five-layer flat schematic cover (`Frequency Carver`), showing a carved mint spectrum, sky-blue key/filter limits and an amber gain-reduction curve above the `RECUT` wordmark (`RE` dimmed) and Protocodus mark.
-- **Convretor**: restored `Examples/Convretor/Design/Shop/cover.png` (`5f613ab13c3a`, `Audio to CV`) from Rack `origin/main` (`63af6dbb8`), showing a teal audio burst traced by a gold peak envelope fanning into four CV outputs, in place of the 28 November panel-screenshot cover (`edc8016beedf`).
+- **Convretor**: re-composed flat schematic cover (`Audio to CV`) from `Tools/shop_covers/cover_art.py:convretor()` on Rack `origin/main` (`63af6dbb8`), showing a teal audio burst traced by a gold peak envelope fanning into four true-circle CV outputs, in place of the 28 November panel-screenshot cover (`edc8016beedf`).
 
 ## Current verification — 2 December 2026
 

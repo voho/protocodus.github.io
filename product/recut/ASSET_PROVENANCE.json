@@ -34,13 +34,13 @@
  },
  "cover": {
   "file": "Recut_Thumbnail_800.png",
-  "sha256": "6955bd36c6fcc9e262d8ade097ab0a773dc2be30cd612012ef49270033083f81",
+  "sha256": "8221dff3b6a2e8909bbc6f45d26c927afeb825bc6980338aee0eb95ff8db83e7",
   "pixels": [
    800,
    800
   ],
   "reviewed": "2026-12-03",
-  "note": "5-layer flat schematic cover (carved mint spectrum, sky-blue key and filter limits, amber gain-reduction curve, RECUT wordmark with RE dimmed, Protocodus mark, Frequency Carver tagline) rendered on Rack Tools/shop_covers layout; replaces the earlier panel-screenshot thumbnail ffee713b3ef7.",
+  "note": "5-layer flat schematic cover (carved mint spectrum, sky-blue key and filter limits, amber gain-reduction curve, RECUT wordmark with RE dimmed, Protocodus mark, Frequency Carver tagline) rendered with golden-ratio vertical centering between top edge and RECUT wordmark on Rack Tools/shop_covers layout; replaces the earlier panel-screenshot thumbnail ffee713b3ef7.",
   "earlier_panel_thumbnail": {
    "sha256": "ffee713b3ef7a6b51a2782ff564a8de3f07cf1e68a3e4688082bdc6599603f63",
    "source": "dist/Recut_Thumbnail_800.png",

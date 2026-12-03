@@ -70,9 +70,8 @@
  },
  "cover": {
   "file": "Convretor_Thumbnail_800.png",
-  "sha256": "5f613ab13c3a36cacf82a8fa4b62c7610fc8c12dc9ca9a207a766d603000ebf9",
-  "source": "Examples/Convretor/Design/Shop/cover.png",
-  "source_sha256": "5f613ab13c3a36cacf82a8fa4b62c7610fc8c12dc9ca9a207a766d603000ebf9",
+  "sha256": "5aa7a055e86bda3b5ad46eb7509e5140bc1ece5dd9fa6bae25617bb8d9db62b2",
+  "source": "Tools/shop_covers/cover_art.py:convretor()",
   "source_commit": "63af6dbb84676b8e4eba2c3c081acfd36adfe9c9",
   "shop_cover_commit": "3bfd809460f125717f39d96c047a0d471fdf33ec",
   "generator": "Tools/shop_covers/build_shop_covers.py",
@@ -81,7 +80,7 @@
    800
   ],
   "reviewed": "2026-12-03",
-  "note": "Restored the flat schematic cover (teal audio burst, gold peak envelope fanning into four CV outputs, CONVRETOR wordmark, Audio to CV tagline) byte for byte from Examples/Convretor/Design/Shop/cover.png on Rack origin/main (63af6dbb8); supersedes the 28 November panel-screenshot cover edc8016beedf.",
+  "note": "Flat schematic cover adapted from cover_art.py:convretor() (teal audio burst, gold peak envelope fanning into four true-circle CV outputs, CONVRETOR wordmark, Audio to CV tagline) and re-composed with golden-ratio vertical centering between top edge and CONVRETOR wordmark; supersedes the 28 November panel-screenshot cover edc8016beedf.",
   "earlier_panel_thumbnail": {
    "sha256": "edc8016beedf31d7d6749599526678a7d6d01913b8312cb1f231a5316bd539dc",
    "source": "dist/Convretor_Thumbnail_800.png",
