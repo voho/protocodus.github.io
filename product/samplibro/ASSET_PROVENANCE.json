@@ -2,56 +2,56 @@
  "checked_on": "2026-12-03",
  "product": "samplibro sample library browser",
  "source_repository": "protocodus/samplibro",
- "source_commit": "150ff54",
+ "source_commit": "90fb9c9",
  "source_version": "0.1.0",
- "basis": "Native screenshots of samplibro origin/main 150ff54 (a debug build with optimized dependencies) on Linux under Xvfb at 2 pixels per point, dark appearance, driven with real pointer and keyboard input (xdotool), over a demo library assembled from the Dirt-Samples collection plus a few renamed and re-encoded copies for the duplicates view. The AI models could not be downloaded in the capture environment, so categories there come from folder and file names; the build used for capture hid only the resulting \"AI models unavailable\" notice. Search by description (samplibro-describe) is an earlier capture with the models loaded, from the 1 December interface.",
+ "basis": "Native screenshots of samplibro origin/main 90fb9c9 (a debug build with optimized dependencies) on Linux under Xvfb at 2 pixels per point, dark appearance, Premium license, driven with real pointer and keyboard input (xdotool), over a demo library assembled from the Dirt-Samples collection plus a few renamed and re-encoded copies for the duplicates view. The EfficientAT and CLAP models were downloaded and loaded, so categories and search by description come from the models.",
  "derivatives": "Window captures (2880x1800) are downsampled to 2000x1250 with Lanczos and saved as lossless WebP (Pillow 13.0.0, method 6). The Edit panel is a native-resolution crop of the preview column. The social cover is the browse capture at 1440x900 as an optimized JPEG, quality 86.",
  "assets": {
   "samplibro-browse.webp": {
-   "source": "capture 2026-12-03: browse-menu.png",
-   "source_sha256": "0f5dcbb25a15c2b75777831ffd4ce01e09b6fa973f307dbc0bb36ede32e8dd47",
-   "sha256": "a528cfb28b3a2c236751460e2ca1de06919827a73a99429c15c36336e838739f",
-   "bytes": 305238,
+   "source": "capture 2026-12-03: browse.png",
+   "source_sha256": "645a737fe13e5f9835da2076130a02a4a7bb14bf60dbb9f1b0e44e60fc987c77",
+   "sha256": "e8adc9978182cfc055b47cf40755aaad4bc6888cb784829189bcb53f99908b31",
+   "bytes": 365362,
    "dimensions": [
     2000,
     1250
    ]
   },
   "samplibro-browse.jpg": {
-   "source": "capture 2026-12-03: browse-menu.png",
-   "source_sha256": "0f5dcbb25a15c2b75777831ffd4ce01e09b6fa973f307dbc0bb36ede32e8dd47",
-   "sha256": "e93ea51c0fcd5ed4750eb7298837735ba2415b623c917840473e0447abec1b94",
-   "bytes": 128686,
+   "source": "capture 2026-12-03: browse.png",
+   "source_sha256": "645a737fe13e5f9835da2076130a02a4a7bb14bf60dbb9f1b0e44e60fc987c77",
+   "sha256": "7dcc602b102035eb7406e16b7ab0a2b7ef76e2cf9d272ad94925e45ec79b90bd",
+   "bytes": 144177,
    "dimensions": [
     1440,
     900
    ]
   },
   "samplibro-closeup.webp": {
-   "source": "capture 2026-12-03: closeup2.png",
-   "source_sha256": "38a6ce415a0efbb8c47f15626ddb547fbfcad304fe1890d137f8f4e3a819bb80",
-   "sha256": "5a90f5c99fe6dc759bd13c657e7fe3a1b58ed0b90c49a3ff62887d0e6bbfdeff",
-   "bytes": 618574,
+   "source": "capture 2026-12-03: closeup.png",
+   "source_sha256": "d76b4f0cae34105f2c17541835c6c9848c6516ac1699bd772fb9294cc38bdce7",
+   "sha256": "9f392f62849b3df884f14aa7be7a333eece9b1c313e52a64d01ccc316936b5c3",
+   "bytes": 616608,
    "dimensions": [
     2000,
     1250
    ]
   },
   "samplibro-describe.webp": {
-   "source": "samplibro-screens/category-filter.png",
-   "source_sha256": "838b61d43c1b751768b243b0fffcdabb772045d61dfef5ae1af2f5148d5d79a6",
-   "sha256": "239eaeea6ec4df3c11723c98dd0aa28861d808062f030a32a17f2f3685c44707",
-   "bytes": 135352,
+   "source": "capture 2026-12-03: describe.png",
+   "source_sha256": "760f1e848b310e4c97518cd14811719ff875182bb537e1ccae8ebac335d3e42e",
+   "sha256": "59c8f2c01d910b03c063cf64167c22730840588b23591048c9ac771d199a74ae",
+   "bytes": 220256,
    "dimensions": [
     1440,
     900
    ]
   },
   "samplibro-map.webp": {
-   "source": "capture 2026-12-03: map5.png",
-   "source_sha256": "55d954e39ea02ba36c1ec154c86be09e350be05c231b29e88d8369bcc6a68d15",
-   "sha256": "c847129db09913eb8363b3c3fb51baaceb84366957f9e34000c2b1733683a13a",
-   "bytes": 364236,
+   "source": "capture 2026-12-03: map.png",
+   "source_sha256": "f85f619a64374ddb70261a96c98fec7017bcfd31c425e9011b8e1a31c6036973",
+   "sha256": "ce4c03a7ea7fc8e3a129cc407a448d27ead3cb10ec47de17b7724cb5d6a3a0d1",
+   "bytes": 402426,
    "dimensions": [
     2000,
     1250
@@ -59,29 +59,29 @@
   },
   "samplibro-similar.webp": {
    "source": "capture 2026-12-03: similar.png",
-   "source_sha256": "7231eb11585b26eda65007ccdcaf06873d3908ac3fb96cdc5b66582a08691dda",
-   "sha256": "9f700542d9444ac505ec01024479a99126a156bcd0097206caa62b9adffcf432",
-   "bytes": 326810,
+   "source_sha256": "14c6df8594d568c7e469517d1dc8e6200e537c84c19c8cd9b57757043b17b3d4",
+   "sha256": "2e23d705babcad790119b6f3a42530cebe547af1fb6db9fc66612c5dad972b23",
+   "bytes": 337022,
    "dimensions": [
     2000,
     1250
    ]
   },
   "samplibro-duplicates.webp": {
-   "source": "capture 2026-12-03: dupes2.png",
-   "source_sha256": "1a3ab7078dc1f50b2d7cbdb4b5b7a31f1f428626c9d78b915ff11a1694dc0ee9",
-   "sha256": "4985233ce871b201003476a2ec9faaa75848f0ec5bb1b2f053bd093bc84343ab",
-   "bytes": 345064,
+   "source": "capture 2026-12-03: duplicates.png",
+   "source_sha256": "f9d565d7b5d8f47025cd50c9f9275067f46d09104c27fd0c184d8a4cf105c494",
+   "sha256": "ea4283d93a058f9f84e24644b3eec121563d15b0470a675d01175e57a9b67dcc",
+   "bytes": 341542,
    "dimensions": [
     2000,
     1250
    ]
   },
   "samplibro-edit.webp": {
-   "source": "capture 2026-12-03: edit-crop.png",
-   "source_sha256": "e2aa5704b12281e248e29a86c54b038c94363d9db26179b4bba761d8bb1e1261",
-   "sha256": "fac9b7330d474b1b8c717c242a95458af96cc619af72390407014637ec0bcb3e",
-   "bytes": 95834,
+   "source": "capture 2026-12-03: edit.png",
+   "source_sha256": "0fee795d9d9ccefe2b65474a012693abd89cc5095fa98b66c621923ccf572b4b",
+   "sha256": "6a4760bc3cd4289430aedb864805e80ad8ff00c9d2a3dbb66b357cf808bb2358",
+   "bytes": 93920,
    "dimensions": [
     760,
     1400
