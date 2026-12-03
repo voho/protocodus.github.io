@@ -79,7 +79,7 @@
 }
 @media (max-width: 650px) {
   .samplibro-subnav nav { gap: 1rem; }
-  .samplibro-subnav nav a:first-child { display: none; }
+  .samplibro-subnav nav a:not(:last-child) { display: none; }
   .samplibro-subnav .back-link { font-size: .75rem; }
   .samplibro-identity { margin-bottom: 1.5rem; }
   .samplibro-hero h1 { font-size: clamp(3.6rem, 14vw, 5.4rem); }
