@@ -133,7 +133,9 @@ try {
     if (['/product/riffle/', '/product/samplibro/'].includes(route)) {
       await page.locator('[data-analytics-cta="hero_download"]').click();
       check(new URL(page.url()).hash === '#download', 'the hero CTA must reach the availability section');
-      check(await page.locator('#download a[href*="github.com"], #download a[data-analytics-action="download_native"]').count() === 0, 'no downloads or repository links until it is available');
+      const downloads = await page.locator('#download a[href*="github.com"], #download a[data-analytics-action="download_native"]').count();
+      if (route === '/product/riffle/') check(downloads === 0, 'no downloads or repository links until it is available');
+      else check(downloads === 1, 'the free edition CTA must be in the availability section');
     }
     await page.evaluate(() => scrollTo(0, 0));
     if (['/', '/product/riffle/', '/product/samplibro/'].includes(route) || (route === '/product/acustra/' && [390, 1440].includes(width))) {
