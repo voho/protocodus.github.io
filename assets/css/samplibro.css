@@ -97,4 +97,23 @@
   .samplibro-download-grid { gap: 1rem; }
   .samplibro-platform { padding: 1.5rem; }
   .p-samplibro .shot-caption { font-size: .7rem; }
+  .samplibro-compare { min-width: 52rem; }
+  .samplibro-compare th:first-child { width: 9.5rem; min-width: 9.5rem; font-size: .74rem; }
+  .samplibro-compare-scroll { margin-top: 2rem; }
 }
+/* Comparison table: scrolls sideways on narrow screens with the feature column pinned. */
+.samplibro-compare-scroll { max-width: 100%; overflow-x: auto; margin-top: 3rem; border: 1px solid var(--line); border-radius: 10px; }
+.samplibro-compare { width: 100%; min-width: 68rem; border-collapse: collapse; font-size: .8rem; }
+.samplibro-compare th, .samplibro-compare td { padding: .7rem .6rem; border-bottom: 1px solid var(--line); text-align: center; vertical-align: middle; }
+.samplibro-compare thead th { font-weight: 500; font-size: .82rem; vertical-align: bottom; }
+.samplibro-compare thead small { display: block; margin-top: .25rem; font-size: .68rem; font-weight: 400; color: var(--fg-muted); }
+.samplibro-compare tbody th { text-align: left; font-weight: 400; color: var(--fg); min-width: 15rem; }
+.samplibro-compare th:first-child { position: sticky; left: 0; background: var(--bg-well); z-index: 1; }
+.samplibro-compare tbody tr:last-child > * { border-bottom: 0; }
+.samplibro-compare .samplibro-us { background: var(--accent-subtle); white-space: nowrap; font-weight: 500; }
+.samplibro-compare thead .samplibro-us { color: var(--accent); }
+.samplibro-yes { color: var(--accent); font-weight: 600; }
+.samplibro-compare td:not(.samplibro-us) .samplibro-yes { color: var(--fg); }
+.samplibro-no { color: var(--fg-faint); }
+.samplibro-soon { color: var(--fg-muted); font-weight: 400; }
+.samplibro-compare-note { margin-top: 1.2rem; font-size: .78rem; color: var(--fg-muted); max-width: 75ch; }
