@@ -195,5 +195,6 @@ assert.match(riffle, /ALPHA/);
 assert.match(riffle, /available soon/i);
 assert.equal(cards[1], 'samplibro', 'samplibro follows Riffle as the second flagship');
 assert.match(samplibro, /ALPHA/);
-assert.match(samplibro, /available soon/i);
-console.log(`Catalog checks passed: ${catalog.products.length} Shop releases, ${actualVideos.size} videos, ${actualPlaylists.size} playlists, ${commerceLinks} tagged Shop links, Riffle and samplibro first and available soon.`);
+assert.match(samplibro, /href="https:\/\/github\.com\/protocodus\/samplibro-releases\/releases\/latest"[^>]*>Get free edition/, 'samplibro links its free edition');
+assert.doesNotMatch(samplibro, /available soon|coming soon/i, 'samplibro no longer says it is coming');
+console.log(`Catalog checks passed: ${catalog.products.length} Shop releases, ${actualVideos.size} videos, ${actualPlaylists.size} playlists, ${commerceLinks} tagged Shop links, Riffle and samplibro first, Riffle available soon, samplibro free edition linked.`);
