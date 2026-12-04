@@ -62,6 +62,9 @@
 .samplibro-os-icon { font-size: 2rem; line-height: 1; color: #a3acc8; }
 .samplibro-platform h3 { margin-top: 1.5rem; font-size: 1.55rem; font-weight: 500; }
 .samplibro-platform p { font-size: .82rem; color: var(--fg-muted); margin: .5rem 0 1.5rem; }
+.samplibro-platform .samplibro-get { align-self: flex-start; }
+.samplibro-platform small a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.samplibro-edition-buy { display: inline-block; margin-top: 1rem; font-size: .88rem; }
 .samplibro-platform small { margin-top: auto; padding-top: 1rem; font-size: .72rem; color: var(--fg-muted); }
 .samplibro-editions { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 1rem; margin-top: 1rem; }
 .samplibro-editions article { padding: clamp(1.2rem, 2.5vw, 2rem); border: 1px solid var(--line); border-radius: 10px; }

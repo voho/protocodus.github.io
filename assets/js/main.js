@@ -14,6 +14,32 @@
   if (year) year.textContent = new Date().getFullYear();
 
   // ===========================================================================
+  // Direct downloads: a [data-os-download] link points at every platform's
+  // release page, and on a desktop we know it becomes that system's installer.
+  // Phones and anything unrecognised keep the release page.
+  // ===========================================================================
+  const downloads = document.querySelectorAll('a[data-os-download]');
+  const nav = window.navigator;
+  if (downloads.length && nav) {
+    const platform = (nav.userAgentData?.platform || nav.platform || '').toLowerCase();
+    const agent = (nav.userAgent || '').toLowerCase();
+    // iPads report themselves as Macs, but with touch.
+    const mobile = /android|iphone|ipad|ipod/.test(agent) || nav.maxTouchPoints > 1 && platform.startsWith('mac');
+    const os = mobile ? null
+      : platform.startsWith('mac') ? ['samplibro-macos.dmg', 'macOS']
+      : platform.startsWith('win') ? ['samplibro-windows-setup.exe', 'Windows']
+      : platform.includes('linux') ? ['samplibro-linux.AppImage', 'Linux']
+      : null;
+    if (os) {
+      for (const link of downloads) {
+        link.href = link.href.replace(/\/releases\/latest\/?$/, `/releases/latest/download/${os[0]}`);
+        const label = link.firstChild;
+        if (label?.nodeType === 3) label.textContent = `Download for ${os[1]} `;
+      }
+    }
+  }
+
+  // ===========================================================================
   // Mobile menu
   // ===========================================================================
   const toggle = document.querySelector('.menu-toggle');

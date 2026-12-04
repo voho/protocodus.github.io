@@ -195,6 +195,12 @@ assert.match(riffle, /ALPHA/);
 assert.match(riffle, /available soon/i);
 assert.equal(cards[1], 'samplibro', 'samplibro follows Riffle as the second flagship');
 assert.match(samplibro, /ALPHA/);
-assert.match(samplibro, /href="https:\/\/github\.com\/protocodus\/samplibro-public\/releases\/latest"[^>]*>Get free edition/, 'samplibro links its free edition');
+assert.match(samplibro, /href="https:\/\/github\.com\/protocodus\/samplibro-public\/releases\/latest"[^>]*data-os-download[^>]*>Get free edition/, 'samplibro links its free edition, made direct for the visitor system');
+for (const file of ['macos.dmg', 'windows-setup.exe', 'windows.msi', 'linux.AppImage', 'linux.deb', 'linux.rpm']) {
+  assert.ok(samplibro.includes(`https://github.com/protocodus/samplibro-public/releases/latest/download/samplibro-${file}`), `samplibro links the latest ${file}`);
+}
+for (const tier of ['Plus', 'Premium', 'Founder']) {
+  assert.ok(samplibro.includes(`https://protocodus.gumroad.com/l/samplibro?variant=${tier}&amp;`), `samplibro sells ${tier} on Gumroad`);
+}
 assert.doesNotMatch(samplibro, /available soon|coming soon/i, 'samplibro no longer says it is coming');
 console.log(`Catalog checks passed: ${catalog.products.length} Shop releases, ${actualVideos.size} videos, ${actualPlaylists.size} playlists, ${commerceLinks} tagged Shop links, Riffle and samplibro first, Riffle available soon, samplibro free edition linked.`);
