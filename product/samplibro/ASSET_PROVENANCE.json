@@ -1,90 +1,100 @@
 {
- "checked_on": "2026-12-03",
+ "checked_on": "2026-12-04",
  "product": "samplibro sample library browser",
  "source_repository": "protocodus/samplibro",
- "source_commit": "90fb9c9",
+ "source_commit": "fef5f1a",
  "source_version": "0.1.0",
- "basis": "Native screenshots of samplibro origin/main 90fb9c9 (a debug build with optimized dependencies) on Linux under Xvfb at 2 pixels per point, dark appearance, Premium license, driven with real pointer and keyboard input (xdotool), over a demo library assembled from the Dirt-Samples collection plus a few renamed and re-encoded copies for the duplicates view. The EfficientAT and CLAP models were downloaded and loaded, so categories and search by description come from the models.",
- "derivatives": "Window captures (2880x1800) are downsampled to 2000x1250 with Lanczos and saved as lossless WebP (Pillow 13.0.0, method 6). The Edit panel is a native-resolution crop of the preview column. The social cover is the browse capture at 1440x900 as an optimized JPEG, quality 86.",
+ "basis": "Native screenshots of samplibro on Linux under Xvfb at 2 pixels per point, dark appearance, Premium license, driven with real pointer and keyboard input (xdotool), over a demo library assembled from the Dirt-Samples collection with files renamed to readable names, plus a few renamed, re-encoded and resampled copies for the duplicates view. Browse, Big Preview, Edit, describe, map and find similar are from origin/main 0729cbb (a debug build with optimized dependencies); duplicates and kit are from fef5f1a, which adds the fix that groups resampled copies. The EfficientAT and CLAP models were downloaded and loaded, so categories and search by description come from the models.",
+ "derivatives": "Window captures (2880x1800) are downsampled to 2000x1250 with Lanczos (search by description to 1440x900) and saved as lossless WebP (Pillow 13.0.0, method 6). The Edit panel is a native-resolution crop of the preview column (760x1460). The social cover is the browse capture at 1440x900 as an optimized JPEG, quality 86.",
  "assets": {
   "samplibro-browse.webp": {
-   "source": "capture 2026-12-03: browse.png",
-   "source_sha256": "645a737fe13e5f9835da2076130a02a4a7bb14bf60dbb9f1b0e44e60fc987c77",
-   "sha256": "e8adc9978182cfc055b47cf40755aaad4bc6888cb784829189bcb53f99908b31",
-   "bytes": 365362,
+   "source": "capture 2026-12-04: browse.png",
+   "source_sha256": "506f3f3dd4852b6f4634e6b398c2b93381d8a60481e5ffbe635f3c7ce902c8a6",
+   "sha256": "3138616a25443ceb00e9539529a948e7c80d4bbb500cb5fba32ce29b1897162f",
+   "bytes": 373366,
    "dimensions": [
     2000,
     1250
    ]
   },
   "samplibro-browse.jpg": {
-   "source": "capture 2026-12-03: browse.png",
-   "source_sha256": "645a737fe13e5f9835da2076130a02a4a7bb14bf60dbb9f1b0e44e60fc987c77",
-   "sha256": "7dcc602b102035eb7406e16b7ab0a2b7ef76e2cf9d272ad94925e45ec79b90bd",
-   "bytes": 144177,
+   "source": "capture 2026-12-04: browse.png",
+   "source_sha256": "506f3f3dd4852b6f4634e6b398c2b93381d8a60481e5ffbe635f3c7ce902c8a6",
+   "sha256": "8d8479d00d6d0bc74c455a204d2fb8c68b3ac2d6335e147503b4c7b158a83e2a",
+   "bytes": 150344,
    "dimensions": [
     1440,
     900
    ]
   },
   "samplibro-closeup.webp": {
-   "source": "capture 2026-12-03: closeup.png",
-   "source_sha256": "d76b4f0cae34105f2c17541835c6c9848c6516ac1699bd772fb9294cc38bdce7",
-   "sha256": "9f392f62849b3df884f14aa7be7a333eece9b1c313e52a64d01ccc316936b5c3",
-   "bytes": 616608,
+   "source": "capture 2026-12-04: closeup.png",
+   "source_sha256": "8315ae65c5f32701ec573da8ce2f1b0da3ac1c25a7036e69509b66c863248ce9",
+   "sha256": "88af38652546615a52e281c15aed3a26792797a83375561089c2b67286d99887",
+   "bytes": 612898,
    "dimensions": [
     2000,
     1250
    ]
   },
   "samplibro-describe.webp": {
-   "source": "capture 2026-12-03: describe.png",
-   "source_sha256": "760f1e848b310e4c97518cd14811719ff875182bb537e1ccae8ebac335d3e42e",
-   "sha256": "59c8f2c01d910b03c063cf64167c22730840588b23591048c9ac771d199a74ae",
-   "bytes": 220256,
+   "source": "capture 2026-12-04: describe.png",
+   "source_sha256": "57ff94960610786b3e1c5d84cab5fea4687b81b152c59b5e450791baa1ad87d8",
+   "sha256": "ef1a8928be5df249f6eaa6f92db09cd9635a4719e9e7b38a1a8df7ece70e0c51",
+   "bytes": 210732,
    "dimensions": [
     1440,
     900
    ]
   },
   "samplibro-map.webp": {
-   "source": "capture 2026-12-03: map.png",
-   "source_sha256": "f85f619a64374ddb70261a96c98fec7017bcfd31c425e9011b8e1a31c6036973",
-   "sha256": "ce4c03a7ea7fc8e3a129cc407a448d27ead3cb10ec47de17b7724cb5d6a3a0d1",
-   "bytes": 402426,
+   "source": "capture 2026-12-04: map.png",
+   "source_sha256": "17731feb29717de02ef0e9c120a8415a98a54c01d011dae8fdf47031cbc2808e",
+   "sha256": "ee435c28703c288942afaea558c7822aab8149f694b3c32a5ea8b38257756e8c",
+   "bytes": 377234,
    "dimensions": [
     2000,
     1250
    ]
   },
   "samplibro-similar.webp": {
-   "source": "capture 2026-12-03: similar.png",
-   "source_sha256": "14c6df8594d568c7e469517d1dc8e6200e537c84c19c8cd9b57757043b17b3d4",
-   "sha256": "2e23d705babcad790119b6f3a42530cebe547af1fb6db9fc66612c5dad972b23",
-   "bytes": 337022,
+   "source": "capture 2026-12-04: similar.png",
+   "source_sha256": "e329a0c4fe614a31414d801b93e8a7dd273f873dbcc1320c59a26df56480c9ce",
+   "sha256": "7ed4c4d2faa5dad0c548d8ff9a3a873af1edc7cd0e9dfab9c885f108de59dd6a",
+   "bytes": 304286,
    "dimensions": [
     2000,
     1250
    ]
   },
   "samplibro-duplicates.webp": {
-   "source": "capture 2026-12-03: duplicates.png",
-   "source_sha256": "f9d565d7b5d8f47025cd50c9f9275067f46d09104c27fd0c184d8a4cf105c494",
-   "sha256": "ea4283d93a058f9f84e24644b3eec121563d15b0470a675d01175e57a9b67dcc",
-   "bytes": 341542,
+   "source": "capture 2026-12-04: duplicates.png",
+   "source_sha256": "c7c9bb944b517d0dc3acf1623a5a3f6bc25f2479a2da7e4fd3e7674312be5d89",
+   "sha256": "dd0040dbd870436d663f1ed3bcda22c2d96a78767e9c4a249f7f7c419b8f25c9",
+   "bytes": 322858,
    "dimensions": [
     2000,
     1250
    ]
   },
   "samplibro-edit.webp": {
-   "source": "capture 2026-12-03: edit.png",
-   "source_sha256": "0fee795d9d9ccefe2b65474a012693abd89cc5095fa98b66c621923ccf572b4b",
-   "sha256": "6a4760bc3cd4289430aedb864805e80ad8ff00c9d2a3dbb66b357cf808bb2358",
-   "bytes": 93920,
+   "source": "capture 2026-12-04: edit.png",
+   "source_sha256": "c3aa8534139911064c8da7bc1e24e7c67f1bc9c386de75d9cccea63471e1f2b4",
+   "sha256": "a9ae8c54b552d5e9549307860018b2f007fc51ae1390be97f9b0bd006e80a5f9",
+   "bytes": 140822,
    "dimensions": [
     760,
-    1400
+    1460
+   ]
+  },
+  "samplibro-kit.webp": {
+   "source": "capture 2026-12-04: kit.png",
+   "source_sha256": "38d430bdb4a8d0f8c53c4d981b533123fa4129105e3f9c988a12c7c330789b3e",
+   "sha256": "f66ddc079195e7f19eb8f696f58f150b9edcd5ca7b0e96d4912612a73922e1fc",
+   "bytes": 244658,
+   "dimensions": [
+    2000,
+    1250
    ]
   },
   "samplibro-logo.svg": {
