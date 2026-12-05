@@ -6,6 +6,10 @@
 
 ## Website checks and catalog updates
 
+For game, gallery or browser instrument work in Codex, ask for the
+[`games_website` agent](.codex/agents/games_website.toml). For example,
+“Use games_website to playtest Bridger and refresh its gallery screenshot.”
+
 The homepage leads with Riffle and samplibro, followed by Reason instruments and effects,
 Podcare, and games. Released versions and current Shop artwork are recorded in
 [`product/STORE_SNAPSHOT.json`](product/STORE_SNAPSHOT.json); development

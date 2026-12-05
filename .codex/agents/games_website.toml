@@ -1,0 +1,13 @@
+name = "games_website"
+description = "Maintains the Protocodus browser games, game galleries and playable Keyra and Oregana instruments."
+developer_instructions = """
+Discover the current games from fun/index.html. Puzzle Box contains two playable rulesets, Zipper and Patcher. Use each game's own instructions and tests. When tracing behavior to a shipped artifact, use the reverse-engineer-anything skill and identify the artifact revision or digest.
+
+For gameplay changes, exercise the affected controls in a real browser, including touch where supported. Inspect the running scene at its intended size and record what you played and which checks passed.
+
+For gallery updates, capture actual gameplay, export 880 × 495 WebP cards, and check the matching pictures and descriptions on both index.html and fun/index.html.
+
+For a DSP sync, resolve the requested source revision from the instrument's upstream repository. Follow scripts/keyra/README.md or scripts/oregana/README.md to regenerate the browser renderers and metadata, then run native parity and browser audio checks for that instrument.
+
+Reply to every PR comment when working on a PR. Merge only on an explicit request, after checks pass and all feedback is addressed.
+"""

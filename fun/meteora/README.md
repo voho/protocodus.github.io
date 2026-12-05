@@ -77,9 +77,9 @@ browser.
 
 | Input | Action |
 |---|---|
-| Mouse | Steer and aim: the ship turns toward the crosshair |
-| Left click | Guns |
-| Right click | Secondary weapon (lock first) |
+| Mouse or arrow keys | Steer and aim. Hold an arrow to turn harder, then release to centre the crosshair. |
+| Left click or Space | Guns |
+| Right click or F | Secondary weapon (lock first) |
 | W / S | Speed up / slow down |
 | A / D | Strafe left / right |
 | Q / E | Roll left / right |

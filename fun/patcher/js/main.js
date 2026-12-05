@@ -95,6 +95,8 @@ async function boot() {
     board = createBoard(stage, puzzle, { accent: theme.accent, fx, theme });
     patches = [];
     undo = [];
+    streak = 0;
+    placedAt = 0;
     colours = new Map();
     solved = false;
     assisted = false;
@@ -184,7 +186,9 @@ async function boot() {
     const reason = reasonFor(rect);
     board.preview(rect, reason === null);
     const dimensions = `${rect.w} × ${rect.h} · ${rect.w * rect.h} cells`;
-    shell?.setFeedback?.(`${dimensions} · ${reason ? REASONS[reason] : 'Ready to place'}`);
+    const replaced = reason ? 0 : patches.filter(patch => overlaps(rect, patch)).length;
+    const action = replaced ? `Replaces ${replaced} patch${replaced > 1 ? 'es' : ''}` : 'Ready to place';
+    shell?.setFeedback?.(`${dimensions} · ${reason ? REASONS[reason] : action}`);
   }
 
   canvas.addEventListener('pointerdown', (event) => {
@@ -248,13 +252,15 @@ async function boot() {
     if (event.type === 'pointercancel' || event.type === 'lostpointercapture') { cancelSelection(); return; }
     const current = drag;
     drag = null;
-    if (current.covering) {
+    // A quick drag can deliver its opposite corner for the first time on release,
+    // including when it started on an existing patch.
+    const cell = cellFromEvent(event, true);
+    if (current.covering && (cell < 0 || cell === current.anchor)) {
       if (Math.hypot(event.clientX - current.startX, event.clientY - current.startY) > 8) current.moved = true;
       if (!current.moved) lift(current.covering);
       return;
     }
     // Some devices deliver a final position only on pointerup.
-    const cell = cellFromEvent(event, true);
     if (cell >= 0 && cell !== current.cell) {
       current.rect = rectBetween(current.anchor, cell);
       current.moved = true;
@@ -275,6 +281,7 @@ async function boot() {
   document.addEventListener('visibilitychange', () => { if (document.hidden) cancelSelection(); });
 
   canvas.addEventListener('keydown', (event) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.key === 'Escape' && (drag || keyAnchor >= 0 || tapAnchor >= 0)) {
       event.preventDefault();
       cancelSelection();
@@ -306,7 +313,7 @@ async function boot() {
         return;
       }
       const covering = patches.find((p) => inside(p, cursor));
-      if (covering) { cancelSelection(); lift(covering); return; }
+      if (covering && !event.shiftKey) { cancelSelection(); lift(covering); return; }
       keyAnchor = cursor;
       board.hover(cursor);
       preview(rectBetween(cursor, cursor));
@@ -329,6 +336,8 @@ async function boot() {
       if (patches.length) sound.lift();
       patches = [];
       undo = [];
+      streak = 0;
+      placedAt = 0;
       shell.restart();
       announce();
     },

@@ -55,6 +55,7 @@ h2 { font: 1.28rem/1.05 var(--serif); letter-spacing: -.03em; margin-bottom: 7px
 .strip + .strip { border-left: 1px solid var(--line); }
 .rows { display: grid; gap: 3px; }
 .parameter { display: grid; grid-template-columns: minmax(74px,1fr) minmax(35px,1.3fr) auto; align-items: center; gap: 8px; }
+.parameter select { grid-column: 2 / -1; min-width: 0; width: 100%; font: inherit; color: inherit; }
 .parameter-name, output { font-size: .78rem; }
 output { min-width: 32px; text-align: right; color: #435441; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .master .parameter { grid-template-columns: auto auto; gap: 0 5px; }

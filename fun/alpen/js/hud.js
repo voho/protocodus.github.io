@@ -77,6 +77,7 @@ export function createHud(root) {
   const menuScore = curtain?.querySelector('[data-menu-score]');
   const menuDistance = curtain?.querySelector('[data-menu-distance]');
   const menuDrop = curtain?.querySelector('[data-menu-drop]');
+  const menuSpeed = curtain?.querySelector('[data-menu-speed]');
   let shownScore = 0;
   let bannerName = '', bannerPoints = '', bannerTone = '', bannerKicker = '';
   let bannerTimer = 0, bannerShown = 0, hintTime = 0, drawIn = 0, sayIn = 0;
@@ -172,6 +173,11 @@ export function createHud(root) {
   // Help and navigation must not trigger the curtain's click-anywhere start.
   // Browser chords pass through before any menu state or focus is changed.
   exitLink?.addEventListener('click', event => event.stopPropagation());
+  // Let the browser activate the focused checkpoint button with Enter or Space.
+  // Otherwise the window's riding shortcuts resume the current run first.
+  curtain?.querySelector('.restart-run')?.addEventListener('keydown', event => {
+    if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
+  });
   exitLink?.addEventListener('keydown', event => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     clearControllerFocus();
@@ -294,6 +300,7 @@ export function createHud(root) {
       if (menuScore) menuScore.textContent = fmt.format(Math.round(g.score));
       if (menuDistance) menuDistance.textContent = `${(rider.distance / 1000).toFixed(2)} km`;
       if (menuDrop) menuDrop.textContent = `${Math.round(rider.drop)} m`;
+      if (menuSpeed) menuSpeed.textContent = `${Math.round(g.topSpeedKmh)} km/h`;
     }
   }
 

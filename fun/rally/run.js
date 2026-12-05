@@ -55,6 +55,13 @@ export function createTiming(route) {
     recoverDistance() {
       return lastSafe;
     },
+    wrongWay(state) {
+      // Allow room to recover from a spin or reverse out of a ditch.
+      if (lastSafe - state.distance <= 10) return false;
+      const yaw = state.heading - route.sample(state.distance).heading;
+      const alongRoad = state.speed * Math.cos(yaw) - state.sideSpeed * Math.sin(yaw);
+      return alongRoad < -1.5;
+    },
     advance(state) {
       if (next === gates.length) return;
       const gate = gates[next],

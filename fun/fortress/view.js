@@ -54,7 +54,8 @@ export function createView(field, panorama, source, hud) {
   let needsPresent = true,
     lastPaintW = 0,
     lastPaintH = 0;
-  let pointers = new Map(),
+  const pointers = new Map();
+  let pinchDistance = 0,
     moved = false,
     focusX = MIDFIELD;
 
@@ -354,14 +355,30 @@ export function createView(field, panorama, source, hud) {
   );
   field.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
-    moved = false;
+    moved = pointers.size > 0;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, originX: e.clientX, originY: e.clientY });
-    if (zoom || e.pointerType === 'touch') field.setPointerCapture(e.pointerId);
+    field.setPointerCapture(e.pointerId);
+    if (pointers.size === 2) {
+      const [a, b] = pointers.values();
+      pinchDistance = Math.hypot(a.x - b.x, a.y - b.y);
+    }
   });
   field.addEventListener('pointermove', (e) => {
     const p = pointers.get(e.pointerId);
     if (!p) return;
     if (Math.hypot(e.clientX - p.originX, e.clientY - p.originY) > 6) moved = true;
+    if (pointers.size === 2) {
+      p.x = e.clientX;
+      p.y = e.clientY;
+      const [a, b] = pointers.values();
+      const distance = Math.hypot(a.x - b.x, a.y - b.y);
+      if (pinchDistance > 0 && (distance > pinchDistance * 1.24 || distance < pinchDistance / 1.24)) {
+        const midpoint = target((a.x + b.x) / 2, (a.y + b.y) / 2);
+        zoomTo(zoom + Math.sign(distance - pinchDistance), midpoint.x);
+        pinchDistance = distance;
+      }
+      return;
+    }
     if (zoom && moved && pointers.size === 1) {
       crewPan = null;
       zoomFrom = null;
@@ -378,10 +395,11 @@ export function createView(field, panorama, source, hud) {
     p.y = e.clientY;
   });
   field.addEventListener('pointerup', (e) => pointers.delete(e.pointerId));
-  field.addEventListener('pointercancel', (e) => {
-    moved = true;
-    pointers.delete(e.pointerId);
-  });
+  for (const event of ['pointercancel', 'lostpointercapture']) {
+    field.addEventListener(event, (e) => {
+      if (pointers.delete(e.pointerId)) moved = true;
+    });
+  }
   const observer = new ResizeObserver(() => {
     geometryDirty = true;
   });

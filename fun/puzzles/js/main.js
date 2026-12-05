@@ -8,8 +8,15 @@ const GAMES = {
 const read = () => { try { return localStorage.getItem('puzzles-game'); } catch { return null; } };
 const store = (value) => { try { localStorage.setItem('puzzles-game', value); } catch { /* private mode */ } };
 
-const asked = new URLSearchParams(location.search).get('game');
-const game = GAMES[asked] ? asked : GAMES[read()] ? read() : 'zipper';
+const url = new URL(location.href);
+const asked = url.searchParams.get('game');
+const saved = read();
+const game = Object.hasOwn(GAMES, asked) ? asked : Object.hasOwn(GAMES, saved) ? saved : 'zipper';
+// A shared board must open the same game even if its recipient last played the other one.
+if (game !== asked) {
+  url.searchParams.set('game', game);
+  history.replaceState(null, '', url);
+}
 store(game);
 
 document.documentElement.dataset.game = game;

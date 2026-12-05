@@ -216,6 +216,14 @@ try {
     await page.click('[data-dialog="confirm"] button[value="ok"]');
     await page.waitForFunction(() => bridger.members.length === bridger.mission.span);
     await page.click('[data-action="undo"]');
+    await page.click('[data-action="redo"]');
+    assert.equal(await count(), span, 'redo restores the repaired road');
+    await page.locator('#stage').focus();
+    await page.keyboard.press('Control+z');
+    assert.equal(await count(), span - 1, 'standard undo restores the road gap');
+    await page.keyboard.press('Control+Shift+z');
+    assert.equal(await count(), span, 'standard redo restores the repair');
+    await page.click('[data-action="undo"]');
     await reload();
     assert.equal(await count(), span - 1, `${device.name}: the road gap survives reload`);
     await drag([2, 0], [3, 0]);

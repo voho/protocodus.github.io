@@ -10,8 +10,8 @@ import sys
 # The module is ordinary, correct JS on browsers without asm.js acceleration.
 # Match the audited generated bodies independently of Binaryen’s function numbers.
 PIPE_KERNELS = {
-    "505b9e771d22beb268f6ed1baab00dee03f6b750f65955adfa2dda2ee06c7360": "renderFlue",
-    "a0fa0eb11f342d7e6a515b7d99c64c97f8c9cecc0704b43c4ac9228157d253f1": "renderReed",
+    "8a5290ace6d6fef7509e70b3109c8024b26c52ef2d00d8a26b620df38ba55b1e": "renderFlue",
+    "eb5084bf8d185d5d562e7e9e7ced0f8e6dbb8e96896141e8c9e595d001579b60": "renderReed",
 }
 
 
@@ -21,7 +21,13 @@ def extract_pipe_kernels(body):
 
     def extract(match):
         original, signature_body = match.groups()
-        name = PIPE_KERNELS.get(sha256(signature_body.encode()).hexdigest())
+        # wasm2js suffixes local names when they shadow a numbered module
+        # function. Ignore only those suffixes, and require a one-to-one rename.
+        locals_used = set(re.findall(r"(?<![\w$])\$\d+(?:_\d+)?\b", signature_body))
+        if len({local.split("_")[0] for local in locals_used}) != len(locals_used):
+            return match[0]
+        canonical = re.sub(r"(?<![\w$])(\$\d+)_\d+\b", r"\1", signature_body)
+        name = PIPE_KERNELS.get(sha256(canonical.encode()).hexdigest())
         if name is None:
             return match[0]
         signature, code = signature_body.split("\n", 1)

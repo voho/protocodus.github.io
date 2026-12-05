@@ -33,7 +33,7 @@ export async function startRace({
   car,
   view,
   sound,
-  bestSplits,
+  getBestSplits,
   onFinish,
   onExit,
   onReady,
@@ -63,6 +63,7 @@ export async function startRace({
     previousGap = 0,
     mode,
     previousMode;
+  let bestSplits;
   let restoring = Promise.resolve();
   let restoreController, finishSummary;
   let penaltyMessage = 0,
@@ -101,6 +102,7 @@ export async function startRace({
   }
   function restart() {
     timing = createTiming(route);
+    bestSplits = getBestSplits();
     splits.length = 0;
     splitDisplayUntil = 0;
     resetVehicle(state, route, 0);
@@ -151,7 +153,7 @@ export async function startRace({
         .map((sector, i) => {
           const sec = times[i] - (times[i - 1] ?? 0);
           const prev = bestSplits?.[i];
-          const diff = prev != null && !summary?.best ? sec - prev : null;
+          const diff = Number.isFinite(prev) ? sec - prev : null;
           const badge =
             diff == null
               ? ''
@@ -173,7 +175,7 @@ export async function startRace({
     showMenu(false);
   }
   function resume() {
-    if (mode !== 'paused' || $('resume').disabled) return;
+    if (mode !== 'paused' || $('resume').disabled || $('controls-dialog').open) return;
     mode = previousMode;
     last = performance.now();
     accumulated = 0;
@@ -259,7 +261,11 @@ export async function startRace({
     let call = '', distance = '', turn = '', symbol = '', severity = '';
     if (penaltyMessage > 0) call = 'Recovery +3 s';
     else if (state.distance > timing.nextGate + 10) call = 'Missed gate · Recover car';
-    else if (note && note.distance - state.distance < Math.max(55, Math.abs(state.speed) * 4.5)) {
+    else if (timing.wrongWay(state)) {
+      call = 'Wrong way';
+      symbol = '#bend-Hairpin';
+      severity = 'WrongWay';
+    } else if (note && note.distance - state.distance < Math.max(55, Math.abs(state.speed) * 4.5)) {
       const meters = Math.max(0, Math.round((note.distance - state.distance) / 5) * 5);
       turn = note.right ? 'right' : 'left';
       symbol = '#bend-' + note.label;
@@ -327,7 +333,7 @@ export async function startRace({
           splits.push(split);
           splitDisplayUntil = split + 4;
           const prevSplit = bestSplits?.[splits.length - 1];
-          const delta = prevSplit != null ? duration - prevSplit : null;
+          const delta = Number.isFinite(prevSplit) ? duration - prevSplit : null;
           const deltaStr = delta == null ? '' : ` (${delta <= 0 ? '-' : '+'}${Math.abs(delta).toFixed(2)} s)`;
           $('hud-split').textContent = `Split ${splits.length} · ${stageTime(duration)}${deltaStr}`;
           if (delta == null) delete $('hud-split').dataset.delta;
@@ -355,6 +361,8 @@ export async function startRace({
     }
   }
   on(window, 'keydown', (e) => {
+    // Let the controls dialog handle Escape and keyboard navigation while the race stays paused.
+    if (e.defaultPrevented || $('controls-dialog').open) return;
     if (e.code === 'Escape') {
       e.preventDefault();
       if (!e.repeat) {

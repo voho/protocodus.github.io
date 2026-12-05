@@ -126,6 +126,11 @@ try {
   assert.equal(await hint.textContent(), 'Click to fire');
   await page.locator('#angle').fill('52');
   await page.locator('#power').fill('80');
+  await page.locator('#angle').focus();
+  await page.keyboard.press('ArrowLeft');
+  assert.deepEqual([await page.locator('#angle').inputValue(), await page.locator('#power').inputValue()], ['51', '80']);
+  assert.ok(await page.locator('#angle').evaluate(input => input === document.activeElement));
+  await page.keyboard.press('ArrowRight');
   await battlefield.focus();
   await page.keyboard.press('ArrowLeft');
   assert.deepEqual([await page.locator('#angle').inputValue(), await page.locator('#power').inputValue()], ['52', '79']);
@@ -488,6 +493,16 @@ try {
     'A shared style link restores the selected architecture on a fresh device');
   // The page ships with the mouse wording. The first rendered frame replaces it.
   await phone.locator('#aim-hint').filter({ hasText: 'Tap to fire' }).waitFor();
+  const finger = (id, x) => ({ id, x, y: 450 });
+  const touch = await phone.context().newCDPSession(phone);
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [finger(1, 150), finger(2, 230)] });
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [finger(1, 125), finger(2, 256)] });
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await phone.waitForFunction(() => parseInt(document.querySelector('#zoom-fit').textContent) > 100);
+  assert.equal(await phone.locator('#spent').textContent(), '0', 'pinching to inspect the keep never fires');
+  await phone.locator('#game-toggle').tap();
+  await phone.locator('#zoom-fit').tap();
+  await phone.locator('#game-toggle').tap();
   await phone.getByRole('button', { name: 'Siege bomb, 90 gold' }).tap();
   await phone.touchscreen.tap(240, 320);
   await phone.getByRole('button', { name: 'Detonate bomb' }).waitFor();

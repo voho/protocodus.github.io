@@ -15,7 +15,7 @@ const event = (type, props = {}) => {
   return e;
 };
 
-function setup({ flying = true, request } = {}) {
+function setup({ flying = true, request, navigator } = {}) {
   const win = new EventTarget();
   const doc = Object.assign(new EventTarget(), {
     hidden: false, pointerLockElement: null, exits: 0,
@@ -35,7 +35,7 @@ function setup({ flying = true, request } = {}) {
     isFlying: () => flags.flying,
     onPause: reason => pauses.push(reason),
     onResume: reason => resumes.push(reason),
-  }, { window: win, document: doc });
+  }, { window: win, document: doc, navigator });
   const press = (code, extra = {}) => { const e = event('keydown', { code, repeat: false, ...extra }); win.dispatchEvent(e); return e; };
   const read = () => readInput(state, 1 / 60);
   return { win, doc, canvas, state, input, pauses, resumes, flags, press, read };
@@ -115,6 +115,17 @@ test('losing a held lock pauses once and drops held input', async () => {
   s.doc.pointerLockElement = null; s.doc.dispatchEvent(event('pointerlockchange'));
   assert.deepEqual(s.pauses, ['lock']);
   assert.equal(s.read().throttleDelta, 0);
+});
+test('unplugging a controller releases its axes and weapons and preserves keyboard boost', () => {
+  let pad = { connected: true, mapping: 'standard', axes: [1, -.7, .8, -.9],
+    buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: i === 0 || i === 7, value: i === 0 || i === 7 ? 1 : 0 })) };
+  const s = setup({ navigator: { getGamepads: () => [pad] } });
+  s.press('Tab'); s.input.pollPad();
+  assert.ok(s.read().fire);
+  pad = null; s.input.pollPad();
+  const c = s.read();
+  assert.deepEqual(c.cursor, [0, 0]); assert.equal(c.roll, 0); assert.equal(c.throttleDelta, 0);
+  assert.equal(c.fire, false); assert.equal(c.boost, true);
 });
 test('a click while flying fires and asks for the lock', () => {
   const s = setup({ request: () => undefined });

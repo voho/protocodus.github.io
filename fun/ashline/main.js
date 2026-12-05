@@ -1191,7 +1191,8 @@ function placeReadout() {
 function showMenu(finished = false, guide = false) {
   stopFrames();
   cancelFormationGesture();
-  paused = true; keys.clear(); pointer = null; view.drag = null;
+  paused = true; keys.clear(); pointer = null; touches.clear(); pinchDistance = 0;
+  mapPointer = null; view.drag = null; view.wallStart = null; view.wallPlan = null;
   audio.setPaused(true);
   $('menu-title').textContent = finished ? game.status === 'victory' ? 'The frontier is yours.' : 'The line has fallen.' : 'Hold the line.';
   $('menu-description').textContent = finished ? game.status === 'victory' ? `${RACES[teamRace(game, 1)].name} command is down. Your forces hold the sector.` : 'Your last nexus and construction vehicle were lost. Regroup and take another sector.' : 'The battlefield is paused.';
@@ -1478,11 +1479,18 @@ function commitFormation(active) {
 
 canvas.addEventListener('contextmenu', event => event.preventDefault());
 canvas.addEventListener('pointerdown', event => {
+  if (busy() || (pointer && (!pointer.touch || event.pointerType !== 'touch'))) return;
   if (event.pointerType === 'touch') {
+    if (touches.size >= 2) return;
     canvas.setPointerCapture(event.pointerId); touches.set(event.pointerId, localPoint(event)); pinchDistance = 0;
-    if (touches.size > 1 && pointer) { pointer.wall = false; pointer.pan = true; pointer.dragged = true; view.wallStart = null; view.wallPlan = null; }
+    if (touches.size === 2 && pointer?.touch) {
+      const [a, b] = touches.values();
+      pinchDistance = Math.hypot(a.x - b.x, a.y - b.y);
+      pointer.wall = false; pointer.pan = true; pointer.dragged = true;
+      view.wallStart = null; view.wallPlan = null;
+    }
   }
-  if (busy() || pointer) return;
+  if (pointer) return;
   event.preventDefault(); canvas.focus({ preventScroll: true });
   const point = localPoint(event), world = renderer.screenToWorld(point.x, point.y, view);
   canvas.setPointerCapture(event.pointerId);
@@ -1508,10 +1516,13 @@ canvas.addEventListener('pointermove', event => {
   view.hover = renderer.screenToWorld(point.x, point.y, view); placeReadout();
   $('coordinates').textContent = `${String(Math.floor(view.hover.x)).padStart(2, '0')} : ${String(Math.floor(view.hover.y)).padStart(2, '0')}`;
   if (touches.has(event.pointerId)) {
+    const previous = touches.get(event.pointerId);
     touches.set(event.pointerId, point);
     if (touches.size === 2 && pointer) {
-      // Pinch: zoom around the midpoint; the primary pointer keeps panning (pan stays true) so no tap or box select fires on release.
+      // Each moving finger contributes half its travel to the midpoint.
       const [a, b] = [...touches.values()], distance = Math.hypot(a.x - b.x, a.y - b.y), mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      view.x -= (point.x - previous.x) / (2 * view.zoom);
+      view.y -= (point.y - previous.y) / (2 * view.zoom); clampCamera();
       if (!pinchDistance) pinchDistance = distance;
       if (!busy() && (distance / pinchDistance > 1.14 || distance / pinchDistance < 1 / 1.14)) { zoom(distance / pinchDistance, mid); pinchDistance = distance; }
       pointer.dragged = true; view.drag = null;
@@ -1528,8 +1539,19 @@ canvas.addEventListener('pointermove', event => {
   }
   pointer.last = point;
 });
+// Keep panning with whichever finger remains after a pinch, including when
+// the browser cancels one contact. Its release must never place a wall or issue an order.
+function releaseTouch(id) {
+  if (!touches.delete(id)) return false;
+  pinchDistance = 0;
+  if (!pointer?.touch || !touches.size) return false;
+  if (pointer.id === id) pointer.id = touches.keys().next().value;
+  pointer.last = touches.get(pointer.id);
+  pointer.pan = true; pointer.dragged = true; pointer.wall = false;
+  return true;
+}
 canvas.addEventListener('pointerup', event => {
-  if (touches.delete(event.pointerId) && pinchDistance) { pinchDistance = 0; if (pointer && touches.size === 1) pointer.last = touches.values().next().value; }
+  if (releaseTouch(event.pointerId)) return;
   if (!pointer || event.pointerId !== pointer.id) return;
   const active = pointer; pointer = null;
   if (active.formation) clearTimeout(active.formation.timer);
@@ -1562,7 +1584,10 @@ canvas.addEventListener('pointerup', event => {
     else selectAt(world, active.shift, active.touch);
   }
 });
-canvas.addEventListener('pointercancel', event => { cancelFormationGesture(); touches.delete(event.pointerId); pinchDistance = 0; pointer = null; view.drag = null; view.wallStart = null; view.wallPlan = null; setOrderHint(); });
+canvas.addEventListener('pointercancel', event => {
+  if (releaseTouch(event.pointerId) || pointer?.id !== event.pointerId) return;
+  cancelFormationGesture(); pointer = null; view.drag = null; view.wallStart = null; view.wallPlan = null; setOrderHint();
+});
 canvas.addEventListener('pointerleave', () => { if (!pointer) { pointerPosition = null; view.hover = null; $('terrain-readout').hidden = true; } });
 canvas.addEventListener('dblclick', event => {
   if (busy()) return;
@@ -1601,22 +1626,24 @@ function minimapPoint(event) {
   return { x: (event.clientX - rect.left - ox) / scale, y: (event.clientY - rect.top - oy) / scale };
 }
 function navigateMinimap(event) { Object.assign(view, minimapPoint(event)); clampCamera(); }
-let mapDragging = false;
+let mapPointer = null;
 minimap.addEventListener('contextmenu', event => event.preventDefault());
 minimap.addEventListener('pointerdown', event => {
-  if (busy()) return;
+  if (busy() || mapPointer !== null) return;
   event.preventDefault();
   // Orders reach the tactical map too: right click commands the selection there, and an armed
   // attack-move, rally or ability target takes the next click instead of moving the camera.
-  const point = minimapPoint(event), inside = point.x >= 0 && point.y >= 0 && point.x <= game.width && point.y <= game.height;
+  const point = minimapPoint(event), inside = point.x >= 0 && point.y >= 0 && point.x < game.width && point.y < game.height;
   // As on the battlefield, a right click first cancels a pending order or placement.
   if (event.button === 2) { if (orderMode || view.placement) cancelOrder(); else if (inside && !view.formationPreview) commandAt(point); return; }
   if (event.button === 0 && orderMode && inside) { commandAt(point, orderMode); return; }
-  mapDragging = true; minimap.setPointerCapture(event.pointerId); navigateMinimap(event);
+  if (!inside || event.button !== 0) return;
+  mapPointer = event.pointerId; minimap.setPointerCapture(mapPointer); navigateMinimap(event);
 });
-minimap.addEventListener('pointermove', event => { if (mapDragging && !busy()) navigateMinimap(event); });
-minimap.addEventListener('pointerup', () => { mapDragging = false; });
-minimap.addEventListener('pointercancel', () => { mapDragging = false; });
+minimap.addEventListener('pointermove', event => { if (mapPointer === event.pointerId && !busy()) navigateMinimap(event); });
+for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) minimap.addEventListener(name, event => {
+  if (mapPointer === event.pointerId) mapPointer = null;
+});
 minimap.addEventListener('keydown', event => { if (['Enter', ' '].includes(event.key)) { event.preventDefault(); centerBase(); } });
 
 document.addEventListener('keydown', event => {

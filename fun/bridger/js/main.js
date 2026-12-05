@@ -39,7 +39,7 @@ let preparedSim = null, assetsPromise = null;
 const requestedTheme = new URLSearchParams(location.search).get('theme');
 const themeOverride = THEME_IDS.includes(requestedTheme) ? requestedTheme : null;
 let theme = null, survey = null, pendingSurvey = null, busy = false;
-let members = [], undoStack = [], tool = 'wood';
+let members = [], undoStack = [], redoStack = [], roadGaps = [], tool = 'wood';
 let joints = [], sites = [];
 let mode = 'build', sim = null, simClock = 0, resultShown = false, drawnBroken = new Set();
 let celebration = null, vehicleGone = false;
@@ -124,6 +124,7 @@ async function load(nextDifficulty, nextSeed, pushRiver = false) {
         if (!memberProblem(mission, members, m)) members.push(m);
       }
       undoStack = [];
+      redoStack = [];
       peaks = new Map();
       solutionShown = false;
       started = false;
@@ -181,6 +182,8 @@ function updateBudget() {
     for (const p of attachmentPoints(m)) if (jointAllowed(mission, p)) points.set(key(p), p);
   }
   sites = [...points.values()];
+  const roads = new Set(members.filter(m => m.mat === 'road').map(pairKey));
+  roadGaps = roadDeck(mission).filter(m => !roads.has(pairKey(m)));
   const cost = bridgeCost(members);
   $('[data-cost]').textContent = money(cost);
   $('[data-limit]').textContent = money(mission.budget);
@@ -190,11 +193,13 @@ function updateBudget() {
   box.classList.toggle('over', ratio > 1);
   box.classList.toggle('close', ratio > 0.9 && ratio <= 1);
   undoButton.disabled = undoStack.length === 0;
+  $('[data-action="redo"]').disabled = redoStack.length === 0;
   $('[data-action="clear"]').disabled = !built();
   store(`bridge-${seed}`, JSON.stringify({ members: members.map(({ a, b, mat }) => ({ a, b, mat })) }));
 }
 
 function commit(next) {
+  redoStack.length = 0;
   undoStack.push(members);
   if (undoStack.length > 200) undoStack.shift();
   members = next;
@@ -423,7 +428,9 @@ function updateDrag(px, py) {
   drag.ok = !!drag.plan && !drag.plan.problem;
   if (drag.ok) {
     drag.next = build(drag.plan);
-    drag.cost = bridgeCost(drag.next) - bridgeCost(members);
+    const total = bridgeCost(drag.next);
+    drag.cost = total - bridgeCost(members);
+    drag.overBudget = Math.max(0, total - mission.budget);
   }
   hover = null;
 }
@@ -441,7 +448,10 @@ function updateHover(px, py) {
   hover = null;
   if (mode === 'build') {
     const m = memberNear(px, py);
-    if (!m) return;
+    if (!m) {
+      if (memberNear(px, py, roadGaps)) hover = { px, py, label: 'Road gap · drag along the deck to repair', color: '#ffd469' };
+      return;
+    }
     const peak = peaks.get(peakKey(m));
     hover = {
       member: m, px, py, targets: tool === 'erase' ? [] : attachmentPoints(m).filter((p) => jointAllowed(mission, p)),
@@ -613,6 +623,7 @@ function finishTest(result) {
     setTimeout(() => {
       if (sim === finishedSim) toast(result === 'collision'
         ? `The ${name} hit an obstacle. Check for low beams or fallen pieces in its path.`
+        : roadGaps.length ? 'The road has a gap. Drag along the dashed deck line to restore the missing road.'
         : 'The road gave way. Look for red beams and try bracing them with triangles.', true, 4600);
     }, 900);
   }
@@ -648,7 +659,7 @@ function requestFrame() {
 function paintFrame() {
   const effectLength = reducedMotion.matches ? 0.4 : CELEBRATION_LENGTH;
   draw(ctx, labelCtx, {
-    mission, view, time, theme, scenery, mode, members, sim, parked, particles, drag, focus,
+    mission, view, time, theme, scenery, mode, members, roadGaps, sim, parked, particles, drag, focus,
     celebration: celebration && celebration.elapsed < effectLength ? celebration : null,
     vehicleGone, reducedMotion: reducedMotion.matches,
     hover: hover?.beam?.broken ? null : hover,
@@ -726,7 +737,14 @@ const actions = {
   undo: () => {
     if (mode !== 'build' || !undoStack.length) return;
     cancelDrag();
+    redoStack.push(members);
     members = undoStack.pop(); updateBudget(); sound.erase();
+  },
+  redo: () => {
+    if (mode !== 'build' || !redoStack.length) return;
+    cancelDrag();
+    undoStack.push(members);
+    members = redoStack.pop(); updateBudget(); sound.place('wood');
   },
   clear: () => confirmThen('Clear the bridge?', 'This removes your supports and restores the full road.', 'Clear', () => {
     commit(roadDeck(mission)); peaks = new Map(); sound.erase();
@@ -790,9 +808,16 @@ window.addEventListener('hashchange', () => {
   else load(target.difficulty, target.seed);
 });
 document.addEventListener('keydown', (event) => {
-  if (busy || !survey || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+  if (busy || !survey || event.defaultPrevented || event.altKey) return;
   if (event.target.isContentEditable || event.target.closest?.('input, textarea, select, dialog[open]')) return;
   const k = event.key.toLowerCase();
+  if (event.metaKey || event.ctrlKey) {
+    if (mode === 'build' && (k === 'z' || (k === 'y' && !event.metaKey))) {
+      event.preventDefault();
+      if (!event.repeat) (k === 'y' || event.shiftKey ? actions.redo : actions.undo)();
+    }
+    return;
+  }
   const material = event.target.closest?.('[data-tool]');
   if (material && ['arrowleft', 'arrowup', 'arrowright', 'arrowdown'].includes(k)) {
     event.preventDefault();

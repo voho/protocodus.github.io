@@ -31,6 +31,10 @@ int main(int argc, char** argv) {
             if (id == "width") parameters.width = value;
             else if (id == "tuning") parameters.tuning = value;
             else if (id == "micTube") parameters.mic[keyra::model::micTube] = value;
+            else if (id == "preparation") parameters.preparation = static_cast<keyra::model::Preparation>(static_cast<int>(value));
+            else if (id == "temperament") parameters.temperament = static_cast<keyra::model::Temperament>(static_cast<int>(value));
+            else if (id == "prepPosition") parameters.prepPosition = value;
+            else if (id == "prepAmount") parameters.prepAmount = value;
             else return 1;
             piano.setParameters(parameters);
         } else if (op == "noteOn") {

@@ -152,6 +152,12 @@ a.option:hover { background: #dac28c20; color: #fff2d1; }
 .stat-art { width: 1.1rem; height: 1.1rem; object-fit: contain; }
 .stat strong, .slider output { color: #f7ebcf; font: 650 .73rem var(--mono); }
 .stat:last-child strong { color: var(--gold); }
+#gold-stat { position: relative; }
+#gold-stat::after {
+  content: ''; position: absolute; right: 0; bottom: -.14rem; left: 0; height: 2px;
+  background: var(--gold); transform-origin: left; transform: scaleX(var(--par-used, 0));
+}
+#gold-stat[data-over]::after { background: #e69277; }
 .console { border-top: 1px solid var(--line); display: grid; grid-template-columns: minmax(0,1.8fr) minmax(16.8rem,1fr);
   align-items: stretch; gap: .68rem; padding: .35rem .59rem .45rem; }
 .ammo-grid { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: .24rem; min-width: 0; }

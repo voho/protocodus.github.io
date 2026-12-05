@@ -37,13 +37,22 @@ test('T cycles targets and Z toggles the speed lock, once per press', () => {
   c = readInput(s, DT); assert.equal(c.cycleTarget, false); assert.equal(c.toggleSpeedLock, false);
   keyDown(s, 'KeyZ', true); assert.equal(readInput(s, DT).toggleSpeedLock, false, 'key repeat ignored');
 });
-test('no other key flies the ship', () => {
+test('unrelated keys do not override the flight axes or trigger the guns', () => {
   const s = S();
-  for (const code of ['KeyA', 'KeyD', 'KeyR', 'KeyF', 'ShiftLeft', 'KeyX', 'Space', 'KeyV', 'ArrowUp']) keyDown(s, code);
+  for (const code of ['KeyA', 'KeyD', 'KeyR', 'KeyI', 'ShiftLeft', 'KeyX', 'KeyL', 'KeyV']) keyDown(s, code);
   const c = readInput(s, DT);
   assert.equal(c.strafe, 0); assert.equal(c.lift, 0); assert.equal(c.boost, false);
   assert.equal(c.throttleZero, false); assert.equal(c.fire, false); assert.equal(c.toggleCamera, false);
   assert.equal(c.toggleFA, false);
+});
+test('keyboard aim ramps from a fine turn and recentres; guns hold and ordnance fires once', () => {
+  const s = S();
+  keyDown(s, 'ArrowLeft'); keyDown(s, 'Space'); keyDown(s, 'KeyF');
+  const first = readInput(s, DT);
+  assert.ok(first.cursor[0] < 0 && first.cursor[0] > -.2); assert.ok(first.fire && first.missile);
+  const held = hold(s, .5); assert.ok(held.cursor[0] < -.8 && held.fire && !held.missile);
+  keyUp(s, 'ArrowLeft'); keyUp(s, 'Space');
+  const released = readInput(s, DT); assert.deepEqual(released.cursor, [0, 0]); assert.equal(released.fire, false);
 });
 test('the left mouse button fires the cannons while held', () => {
   const s = S(); mouseDown(s, 0);

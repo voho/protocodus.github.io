@@ -150,11 +150,10 @@ const checkout = process.argv[2] ? resolve(process.argv[2])
 const temp = mkdtempSync(join(tmpdir(), 'oregana-reference-'));
 try {
   const revision = readFileSync(new URL('../../scripts/oregana/revision.txt', import.meta.url), 'utf8').trim();
-  const archive = execFileSync('git', ['-C', checkout, 'archive', revision, 'Source/DSP']);
-  execFileSync('tar', ['-x', '-C', temp], { input: archive });
+  execFileSync('bash', [fileURLToPath(new URL('../../scripts/oregana/snapshot.sh', import.meta.url)), checkout, revision, temp]);
   const oracle = join(temp, 'reference');
   execFileSync(process.env.CXX || 'c++', ['-std=c++17', '-O2', '-ffp-contract=off',
-    '-I', join(temp, 'Source'), fileURLToPath(new URL('./reference.cpp', import.meta.url)),
+    '-I', join(temp, 'Source'), '-I', join(temp, 'External/ProtocodusDSP/Source'), fileURLToPath(new URL('./reference.cpp', import.meta.url)),
     join(temp, 'Source/DSP/OreganaEngine.cpp'), '-o', oracle], { stdio: 'inherit' });
   const module = await WebAssembly.compile(readFileSync(new URL('../../fun/oregana/dsp/organ-simd.wasm', import.meta.url)));
   for (const test of tests) {

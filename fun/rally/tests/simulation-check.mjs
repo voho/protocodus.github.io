@@ -356,6 +356,16 @@ function checkMarshalLines(stage, route) {
   timing.advance(car);
   assert.ok(timing.nextGate > firstGate);
   assert.ok(timing.recoverDistance() > 0 && timing.recoverDistance() <= firstGate);
+  resetVehicle(car, route, firstGate - 4);
+  car.speed = -6;
+  assert.equal(timing.wrongWay(car), false, 'a brief reversing manoeuvre does not interrupt pace notes');
+  resetVehicle(car, route, firstGate - 18);
+  car.speed = -6;
+  assert.equal(timing.wrongWay(car), true, 'backtracking down the stage triggers the warning');
+  car.speed = 6;
+  assert.equal(timing.wrongWay(car), false, 'heading towards the finish clears the warning immediately');
+  car.heading += Math.PI;
+  assert.equal(timing.wrongWay(car), true, 'forward gear can also take the car the wrong way');
   const notes = makePaceNotes(route);
   assert.ok(notes.length > 8 && notes.some(note => note.right) && notes.some(note => !note.right));
   assert.ok(notes.every((note, i) => note.end >= note.distance && (!i || note.distance > notes[i - 1].distance)));

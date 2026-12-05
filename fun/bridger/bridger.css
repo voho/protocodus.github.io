@@ -173,7 +173,7 @@ body.ready .loading, .loading:has([data-retry]:not([hidden])) i { display: none;
 .loading i { width: 18px; height: 18px; border: 2px solid var(--line-lift); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-@media (max-width: 900px) {
+@media (max-width: 1050px) {
   .hud-bottom { display: grid; grid-template-columns: auto 1fr; align-items: end; }
   .materials { grid-column: 1 / -1; grid-row: 1; justify-self: center; }
   .toolbar { justify-self: end; }
@@ -224,6 +224,12 @@ body.ready .loading, .loading:has([data-retry]:not([hidden])) i { display: none;
   .toolbar .btn { min-height: 46px; padding: 0 9px; font-size: 0.75rem; }
   .toolbar .btn:not(.go) span { display: none; }
   .card { max-height: 94dvh; padding: 18px 22px; }
+}
+@media (min-width: 540px) and (max-width: 720px) and (max-height: 520px) {
+  .hud-bottom { gap: 4px; }
+  .budget { flex: 0 0 66px; padding-inline: 3px; }
+  .budget-line { flex-direction: column; align-items: center; gap: 0; line-height: 1.1; }
+  .budget-line > span:first-child { display: none; }
 }
 @media (pointer: coarse) {
   .wordmark, .segmented, .icon-btn, .toolbar, .materials, .budget { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--glass-strong); }

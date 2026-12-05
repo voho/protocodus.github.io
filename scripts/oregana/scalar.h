@@ -1,4 +1,5 @@
-// Each lane of the native four-pipe kernel does the same float operations as a
-// single pipe. Select the original scalar kernels for a JavaScript runtime.
-#include "DspMath.h"
+// Preserve the native nave's four-lane summation order. Clang lowers those
+// lanes to scalar instructions for the JavaScript build. Only the pipes
+// switch to their independently compiled single-pipe kernels below.
+#include "Nave.h"
 #undef OREGANA_FOUR

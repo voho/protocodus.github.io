@@ -182,6 +182,9 @@ function syncHud() {
   $('orcs').textContent = s.orcsRemaining + ' / ' + s.orcsTotal;
   $('destruction').textContent = s.destruction + '%';
   $('spent').textContent = String(s.spent);
+  const gold = $('gold-stat');
+  gold.style.setProperty('--par-used', Math.min(1, s.spent / sim.level.par));
+  gold.toggleAttribute('data-over', s.spent > sim.level.par);
   const state = $('state');
   const touch = inputMode === 'touch', keyboard = inputMode === 'keyboard';
   $('aim-hint').dataset.mode = inputMode;
@@ -348,8 +351,9 @@ function enterFortress(world) {
   document.body.dataset.weather = weather;
   updateWind(sim.wind ?? level.wind ?? 0);
   const best = bests[fortressKey('.')];
-  $('objective').hidden = !best;
-  $('objective').textContent = best ? 'Best siege · ' + best + ' gold' : '';
+  $('objective').hidden = false;
+  $('objective').textContent = best ? 'Best siege · ' + best + ' gold' : 'Par · ' + level.par + ' gold';
+  $('gold-stat').title = 'Par for this fortress: ' + level.par + ' gold';
   document.body.dataset.phase = level.phase;
   camera.frame(level.phase, seed, landscapes[sim.themeIndex], level.sections);
   renderer.prepare(sim, landscapes[sim.themeIndex]);
@@ -490,7 +494,7 @@ function showHelp() {
     '<li><b>Point to aim. Click to fire.</b> The left half of the field aims the left catapult. The right half aims the right. ' +
     'Point at a reachable target to send the dotted arc through it. The outlined crew will fire. The two crews reload independently. On touchscreens, a tap aims and fires. ' +
     'Use A or D to choose a crew, ← and → for power, ↑ and ↓ for angle, and Space to fire. ' +
-    'The first seven number-row keys select ammunition (1–7 or +ěščřžý on a Czech keyboard). Zoom and drag to inspect the keep.</li>' +
+    'The first seven number-row keys select ammunition (1–7 or +ěščřžý on a Czech keyboard). Zoom and drag to inspect the keep. On touchscreens, pinch to zoom.</li>' +
     '<li><b>Use the terrain and weather.</b> A grazing stone skips off steel and loses speed against timber. ' +
     'Glass shatters around the strike, fallen stone can break again, and overloaded steel bends. ' +
     'Burning timber weakens and can ignite powder barrels. A fallen torch goes out. ' +
@@ -601,8 +605,10 @@ document.addEventListener('keydown', (event) => {
   if (!instruction) return;
   event.preventDefault();
   useInput('keyboard');
-  field.focus({ preventScroll: true });
-  const [control, delta] = instruction;
+  const slider = event.target === angles || event.target === powers;
+  const control = slider ? event.target : instruction[0];
+  const delta = slider ? (['ArrowLeft', 'ArrowDown'].includes(event.key) ? -1 : 1) : instruction[1];
+  if (!slider) field.focus({ preventScroll: true });
   control.value = +control.value + delta;
   updateSliders();
 });

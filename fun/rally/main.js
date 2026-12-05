@@ -346,7 +346,7 @@ function start() {
         car,
         view: retainedView,
         sound,
-        bestSplits: record(reverse)?.splits,
+        getBestSplits: () => record(reverse)?.splits,
         onFinish: finish,
         onExit: exitRace,
         onReady() {

@@ -72,6 +72,8 @@ body[data-preview=true] .hero-shade::before{content:'';position:fixed;inset:0;--
 .sector-flight .secondary-button>span{color:var(--orange);font-size:20px}
 .pause-panel .modal-emblem{margin-bottom:20px}
 .pause-panel .modal-actions{margin-top:23px}
+.pause-sector{display:flex;flex-wrap:wrap;gap:3px 14px;padding:0 0 12px;margin:0 0 12px;border-bottom:1px solid #485b4d;font:500 14px/1.4 var(--body);color:#c3d6c6}
+.pause-sector strong{flex-basis:100%;font-size:17px;color:#e3eedb}
 .pause-panel .save-status{margin-top:-3px;text-align:left}
 .pause-panel .modal-footnote{line-height:1.7}
 .campaign-route{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:6px;padding:0;margin:24px 0 20px;list-style:none}

@@ -19,6 +19,7 @@ fun/tyran/assets/sprites/source/**
 # Development and QA files are not public website assets
 work/**
 **/.claude/**
+**/.codex/**
 **/.entire/**
 **/.playwright-mcp/**
 **/.wrangler/**
@@ -29,6 +30,7 @@ fun/tyran/tools/**
 **/AGENTS.md
 **/README.md
 docs/**
+scripts/keyra/**
 scripts/oregana/**
 product/SCREENSHOTS.md
 wrangler.jsonc

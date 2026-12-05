@@ -35,6 +35,7 @@ try {
 
   // Pausing lists both goals with live progress.
   await page.evaluate(() => tyran.pause());
+  assert.match(await page.locator('#pause-checkpoint').innerText(), /Checkpoint at wave/);
   const listed = await page.locator('#pause-objectives li').allTextContents();
   assert.equal(listed.length, 2, 'two objectives on the pause screen');
   const titles = await page.evaluate(() => tyran.state.director.objectives.map(objective => objective.kind));
@@ -52,6 +53,10 @@ try {
   });
   assert.equal(await page.evaluate(() => tyran.state.checkpoint?.wave), middle);
   assert.match(await page.locator('#announcement').textContent(), /Checkpoint/);
+  await page.keyboard.press('p');
+  assert.equal(await page.locator('#pause-checkpoint').innerText(), 'Checkpoint reached');
+  assert.match(await page.locator('#pause-wave').innerText(), new RegExp(`Wave ${middle + 1} of`));
+  await page.locator('#resume-button').click();
   await page.evaluate(() => { const s = tyran.state; s.lives = 0; s.players[0].guard = 0; s.players[0].hurt = 0; s.players[0].invulnerableTime = 0; s.players[0].hull = 1; s.players[0].shield = 0; });
   await page.evaluate(async () => { const { hurtPlayer } = await import('./sim.js'); hurtPlayer(tyran.state, tyran.state.players[0], 50); tyran.step(.1); });
   await page.waitForFunction(() => tyran.scene === 'end' && !document.getElementById('end-screen').hidden, null, { timeout: 15000 });
