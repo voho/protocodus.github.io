@@ -128,6 +128,7 @@ async function boot() {
   function step(cell) {
     if (solved) return false;
     if (canStep(puzzle, path, cell)) {
+      shell.clearFeedback();
       path.push(cell);
       shell.begin();
       pathSound = 'step';
@@ -139,7 +140,14 @@ async function boot() {
     if (!path.includes(cell)) {
       const c = cell % puzzle.size, r = Math.floor(cell / puzzle.size);
       const hc = head() % puzzle.size, hr = Math.floor(head() / puzzle.size);
-      if (Math.abs(c - hc) + Math.abs(r - hr) === 1) { board.bump(head(), cell); sound.buzz(); }
+      if (Math.abs(c - hc) + Math.abs(r - hr) === 1) {
+        board.bump(head(), cell);
+        sound.buzz();
+        const nextNumber = 1 + path.filter(square => puzzle.numbers[square]).length;
+        if (!puzzle.neighbours[head()].includes(cell)) shell.setFeedback('A wall blocks this edge. Try another side.');
+        else if (puzzle.numbers[cell] !== nextNumber) shell.setFeedback(`Reach number ${nextNumber} first.`);
+        else shell.setFeedback('Cover every cell before the final number.');
+      }
     }
     return false;
   }
@@ -147,6 +155,7 @@ async function boot() {
   function cutTo(index) {
     index = Math.max(0, index);
     if (index >= path.length - 1) return;
+    shell.clearFeedback();
     for (let i = index + 1; i < path.length; i++) erasedCells.add(path[i]);
     path.length = index + 1;
     pathSound = 'back';
@@ -161,7 +170,8 @@ async function boot() {
     const index = path.indexOf(cell);
     if (index !== -1) { cutTo(index); return; }
     if (puzzle.neighbours[head()].includes(cell)) { step(cell); return; }
-    const line = dragged ? straightLine(puzzle.size, head(), cell) : null;
+    if (!dragged) { step(cell); return; }
+    const line = straightLine(puzzle.size, head(), cell);
     if (line) for (const c of line) if (!step(c)) break;
   }
 
@@ -206,7 +216,7 @@ async function boot() {
   }
 
   canvas.addEventListener('pointerdown', (event) => {
-    if (!board || solved || event.button > 0 || activePointer !== null) return;
+    if (!board || solved || event.button > 0 || event.isPrimary === false || activePointer !== null) return;
     const point = stage.pick(event.clientX, event.clientY, 0.16);
     const cell = point ? board.cellAt(point) : -1;
     if (cell < 0) return;
@@ -241,9 +251,10 @@ async function boot() {
   });
   canvas.addEventListener('pointerleave', () => { if (activePointer === null) board?.hover(-1); });
   canvas.addEventListener('blur', () => { releasePointer(); board?.hover(-1); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) releasePointer(); });
 
   canvas.addEventListener('keydown', (event) => {
-    if (!board || solved) return;
+    if (!board || solved || activePointer !== null || event.altKey || event.ctrlKey || event.metaKey) return;
     const n = puzzle.size;
     const h = head();
     const moves = { ArrowUp: h - n, ArrowDown: h + n, ArrowLeft: h % n > 0 ? h - 1 : -1, ArrowRight: h % n < n - 1 ? h + 1 : -1 };
@@ -267,7 +278,9 @@ async function boot() {
       releasePointer();
       clearTimeout(winTimer);
       if (solved) solved = false;
-      cutTo(0);
+      if (path.length > 1) cutTo(0);
+      else board.setPath(path, true);
+      shell.clearFeedback();
       shell.restart();
       announce();
     },

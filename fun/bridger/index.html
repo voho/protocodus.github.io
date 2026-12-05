@@ -14,10 +14,10 @@
   <meta property="og:site_name" content="Protocodus">
   <meta property="og:locale" content="en_US">
   <meta property="og:url" content="https://protocodus.cz/fun/bridger/">
-  <meta property="og:image" content="https://protocodus.cz/fun/bridger/bridger-card.webp">
+  <meta property="og:image" content="https://protocodus.cz/fun/bridger/bridger-card.webp?v=745057c560">
   <meta property="og:image:width" content="880">
   <meta property="og:image:height" content="495">
-  <meta property="og:image:alt" content="Bridger: a truck crossing a truss bridge over a river, its beams coloured by stress">
+  <meta property="og:image:alt" content="A red car crosses a cable-stayed bridge over an alpine river, with its supports coloured by stress.">
   <link rel="canonical" href="https://protocodus.cz/fun/bridger/">
   <link rel="icon" type="image/svg+xml" href="/assets/images/favicon.svg?v=20260911">
   <link rel="preload" href="/assets/fonts/space-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -34,7 +34,7 @@
         "playMode": "SinglePlayer",
         "genre": ["Puzzle", "Simulation", "Family"],
         "url": "https://protocodus.cz/fun/bridger/",
-        "image": "https://protocodus.cz/fun/bridger/bridger-card.webp",
+        "image": "https://protocodus.cz/fun/bridger/bridger-card.webp?v=745057c560",
         "description": "Build a bridge from road, wood, steel and cable, then watch a car, truck or train cross it in a real physics test. Every river is new, every mission is proven solvable, and stressed beams glow red.",
         "author": { "@type": "Organization", "name": "Protocodus", "url": "https://protocodus.cz/" },
         "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD", "availability": "https://schema.org/InStock" }
@@ -55,8 +55,8 @@
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Bridger — Bridge-Building Physics Game | Protocodus">
   <meta name="twitter:description" content="Build bridges from road, wood, steel and cable, then test them with a car, truck or train. Endless solvable rivers and live stress colours on every beam.">
-  <meta name="twitter:image" content="https://protocodus.cz/fun/bridger/bridger-card.webp">
-  <meta name="twitter:image:alt" content="Bridger: a truck crossing a truss bridge over a river, its beams coloured by stress">
+  <meta name="twitter:image" content="https://protocodus.cz/fun/bridger/bridger-card.webp?v=745057c560">
+  <meta name="twitter:image:alt" content="A red car crosses a cable-stayed bridge over an alpine river, with its supports coloured by stress.">
 </head>
 
 <body>
@@ -105,6 +105,7 @@
 
       <div class="toolbar" role="group" aria-label="Bridge actions">
         <button type="button" class="btn tool" data-action="undo" aria-label="Undo" disabled data-analytics-ignore data-build-only><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg><span>Undo</span></button>
+        <button type="button" class="btn tool" data-action="redo" aria-label="Redo" disabled data-analytics-ignore data-build-only><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg><span>Redo</span></button>
         <button type="button" class="btn tool" data-action="clear" aria-label="Clear the bridge" data-analytics-cta="hud_clear" data-analytics-action="reset" data-build-only><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg><span>Clear</span></button>
         <button type="button" class="btn tool" data-action="solution" aria-label="Show a solution" data-analytics-cta="hud_solution" data-analytics-action="hint" data-build-only><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.4 1.1 2.2h5c0-.8.4-1.6 1.1-2.2A6 6 0 0 0 12 3z" fill="currentColor" fill-opacity="0.18"/></svg><span>Solution</span></button>
         <button type="button" class="btn btn-primary tool go" data-action="test" aria-label="Test the bridge" data-analytics-ignore><svg class="play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z" fill="currentColor"/></svg><svg class="stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg><span data-test-label>Go!</span></button>
@@ -131,7 +132,7 @@
         <figure><svg viewBox="0 0 120 60" aria-hidden="true"><path class="i-ground" d="M0 28Q8 31 18 30C20 36 18 40 23 44Q26 50 30 60H0ZM102 30Q111 28 120 29V60H90Q92 48 98 42Q102 37 102 30Z"/><path class="i-road" d="M18 30h84"/><path class="i-wood" d="M18 44 32 36 46 32h28l14 4 14 8M32 36v-6M46 32v-2M74 32v-2M88 36v-6"/></svg><figcaption>Arch<small>Push into low bolts on the cliffs.</small></figcaption></figure>
         <figure><svg viewBox="0 0 120 60" aria-hidden="true"><path class="i-ground" d="M0 28Q8 31 18 30C20 36 18 40 23 44Q26 50 30 60H0ZM102 30Q111 28 120 29V60H90Q92 48 98 42Q102 37 102 30Z"/><path class="i-road" d="M18 30h84"/><path class="i-steel" d="M18 30V6M4 30 18 6M102 30V6M116 30 102 6"/><path class="i-cable" d="M18 6 32 30M18 6 46 30M18 6 60 30M102 6 88 30M102 6 74 30"/></svg><figcaption>Cable-stayed<small>Tall masts hold the road on cables.</small></figcaption></figure>
       </div>
-      <details class="keys"><summary>For grown-ups</summary>Grid points are 2 m apart. Tap a support with another material to swap it. Double-click, double-tap or use Erase on any bridge piece to remove it. Erasing a joint removes every piece attached there. Undo restores the last edit. Start or end a drag at a gold dot to connect to the middle of wood, steel or cable. Uprights and diagonal braces sit beside the lane. Leave room above the vehicle for horizontal beams. Joints must stay 1 m above the water and out of the rock. The road comes laid in 2 m pieces and counts toward the cost. Each material has a longest beam: wood 6 m, steel 8 m, cable 20 m. A member breaks when its force passes its strength; the colour shows that force as a share of the strength, and the last test's peak stays on the beams while you build. The physics is a position-based (XPBD) truss with self-weight, so bridges sag, sway and fall for real. Every river is generated from its seed and tested with a design the game built and drove across; Easy gives 50% more money than that design costs, Medium 25% and Hard 10%. Solution builds a fresh random design that has passed the same test within your budget. <kbd>Space</kbd> test · <kbd>1</kbd>–<kbd>4</kbd> tools · <kbd>U</kbd> undo · <kbd>N</kbd> new river · <kbd>M</kbd> sound.</details>
+      <details class="keys"><summary>For grown-ups</summary>Grid points are 2 m apart. Tap a support with another material to swap it. Double-click, double-tap or use Erase on any bridge piece to remove it. Erasing a joint removes every piece attached there. Undo restores the last edit. Redo reapplies it. Dashed amber lines mark missing road. Start or end a drag at a gold dot to connect to the middle of wood, steel or cable. Uprights and diagonal braces sit beside the lane. Leave room above the vehicle for horizontal beams. Joints must stay 1 m above the water and out of the rock. The road comes laid in 2 m pieces and counts toward the cost. Each material has a longest beam: wood 6 m, steel 8 m, cable 20 m. A member breaks when its force passes its strength; the colour shows that force as a share of the strength, and the last test's peak stays on the beams while you build. The physics is a position-based (XPBD) truss with self-weight, so bridges sag, sway and fall for real. Every river is generated from its seed and tested with a design the game built and drove across; Easy gives 50% more money than that design costs, Medium 25% and Hard 10%. Solution builds a fresh random design that has passed the same test within your budget. <kbd>Space</kbd> test · <kbd>1</kbd>–<kbd>4</kbd> tools · <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Z</kbd> undo (add Shift to redo) · <kbd>N</kbd> new river · <kbd>M</kbd> sound.</details>
       <div class="card-actions">
         <button class="btn btn-primary" value="close" data-analytics-cta="help_close" data-analytics-action="close_help">Let's build</button>
       </div>

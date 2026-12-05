@@ -14,7 +14,7 @@ function section(from, to) {
 }
 const handler = new vm.Script(section('function onKey(e) {', '\nfunction onMenuAction('));
 const frame = new vm.Script(section('  // Controllers have no key events:', '  const running ='));
-const clicks = new vm.Script(section("curtain.addEventListener('click', (e) => {",
+const clicks = new vm.Script(section("document.addEventListener('pointerup', (e) => {",
   "\ndocument.addEventListener('visibilitychange'"));
 const dt = 1 / 120;
 const previousWindow = globalThis.window;
@@ -49,8 +49,8 @@ function fixture(mode = 'paused', usePad = false) {
   let cancellations = 0;
   let input;
   const context = vm.createContext({
-    game, dt, document: { hidden: false }, curtain, touchPause, touchMute,
-    curtainPointers: new Map(), curtainClickReady: false, curtainClickDevice: null,
+    game, dt, document: Object.assign(new EventTarget(), { hidden: false }), curtain, touchPause, touchMute,
+    curtainPointers: new Map(), curtainRelease: null,
     begin() { actions.push('begin'); game.mode = 'playing'; },
     pause() { actions.push('pause'); game.mode = 'paused'; input.calm(); },
     restartRun() { actions.push('restart'); game.mode = 'playing'; },
@@ -76,7 +76,10 @@ function fixture(mode = 'paused', usePad = false) {
     up: (code, modifiers) => send(target, 'keyup', key(code, modifiers)).defaultPrevented,
     keyAt: (el, type, code, modifiers) => send(target, type, { ...key(code, modifiers), target: el }),
     click: (el, values = {}) => send(el, 'click', { detail: 0, ...values }),
-    pointerOrigin: (el, id) => { context.curtainPointers.set(id, 'touch'); },
+    touchRelease(id) {
+      context.curtainPointers.set(id, 'touch');
+      send(context.document, 'pointerup', { pointerId: id });
+    },
     flushTimers() { for (const [id, fn] of [...timers]) { timers.delete(id); fn(); } },
     direct: (code, modifiers) => context.onKey(key(code, modifiers)),
     poll: () => frame.runInContext(context),
@@ -89,6 +92,13 @@ function check(mode, run, usePad = false) {
   const f = fixture(mode, usePad);
   try { run(f); } finally { f.dispose(); }
 }
+check('attract', f => {
+  f.touchRelease(0);
+  f.click(f.curtain, { detail: 1, pointerId: 1, pointerType: 'mouse' });
+  assert.equal(f.game.mode, 'playing', 'A WebKit compatibility click starts a completed menu tap');
+  assert.equal(f.input.state.device, 'touch');
+});
+
 function neutral(f, label) {
   const s = f.input.state;
   assert.deepEqual([s.turnIntent, s.tuck, s.brake, s.jump, s.trickGrab, s.trickFlip],
@@ -242,7 +252,7 @@ try {
       assert.deepEqual(f.actions, ['begin'], 'an unrelated controller activation remains available');
     });
     check('paused', f => {
-      f.pointerOrigin(f.curtain, 9);
+      f.touchRelease(9);
       const click = f.click(f.curtain, { detail: 1, pointerId: 9, [modifier]: true });
       assert.equal(click.defaultPrevented, false, 'modified pointer activation retains browser defaults');
       assert.deepEqual(f.actions, []); assert.equal(f.input.state.device, 'gamepad');

@@ -1022,10 +1022,10 @@ export function createHud(canvas) {
         scanAndSensors(world, camera, target);
         if (view.cursor) {
           const cx = (view.cursor[0] * 0.5 + 0.5) * w, cy = (view.cursor[1] * 0.5 + 0.5) * h;
-          ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.lineWidth = 1.6;
           ctx.beginPath();
           for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { ctx.moveTo(cx + dx * 5, cy + dy * 5); ctx.lineTo(cx + dx * 13, cy + dy * 13); }
-          ctx.stroke();
+          ctx.strokeStyle = 'rgba(8,15,23,0.85)'; ctx.lineWidth = 4; ctx.stroke();
+          ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.lineWidth = 1.6; ctx.stroke();
         }
         feedback(world, camera, view, dt);
         radar(world, view);

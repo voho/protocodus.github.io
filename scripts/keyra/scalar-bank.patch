@@ -1,0 +1,24 @@
+--- a/Source/DSP/PianoModel.cpp
++++ b/Source/DSP/PianoModel.cpp
+@@ -4559,6 +4559,10 @@
+       }
+     }
+     alignas(32) float heard[keyCount][chunk];
++#if defined(KEYRA_FORCE_SCALAR)
++    // Keep the 88-key sympathetic traversal independently optimizable in JS.
++    const auto renderBank = [&]() __attribute__((noinline)) {
++#endif
+     for(int s=0;s<frames;++s){
+       alignas(16) float moved[points],duplexMoved[points];
+       Four sums[points/4];
+@@ -4625,6 +4629,10 @@
+         }else bridgeBack[p]=returned[p];
+       }
+     }
++#if defined(KEYRA_FORCE_SCALAR)
++    };
++    renderBank();
++#endif
+     bool hasAnswered=false;
+     for(int n=0;n<openCount;++n){const OpenKey& k=openKeys[n];
+       const float* from=heard[n];const int p=k.point;

@@ -2600,6 +2600,10 @@ export class Renderer {
     const drawDot = (e) => {
       const building = e.kind === 'building', size = building ? Math.max(4, e.size * s) : Math.max(3, s * .65);
       const center = building ? e.size / 2 : 0, x = ox + (e.x + center) * s, y = oy + (e.y + center) * s;
+      if (e.team === 0 && view.selected?.has(e.id)) {
+        ctx.strokeStyle = '#d8fff1'; ctx.lineWidth = 1;
+        ctx.strokeRect(x - size / 2 - 1.5, y - size / 2 - 1.5, size + 3, size + 3);
+      }
       teamInsignia(ctx, e.team, x, y, size);
       if (building) taken.push([x - size / 2, y - size / 2, size, size]);
     };
@@ -2652,8 +2656,10 @@ export class Renderer {
       ctx.beginPath(); ctx.arc(x, y, 2 + k * 7, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1;
       polygon(ctx, [[x, y - 3], [x + 3, y], [x, y + 3], [x - 3, y]], '#e2b67e', '#142027');
     }
-    ctx.strokeStyle = '#c5e7eebb'; ctx.lineWidth = 1;
-    ctx.strokeRect(ox + (view.x - this.width / view.zoom / 2) * s, oy + (view.y - this.height / view.zoom / 2) * s, this.width / view.zoom * s, this.height / view.zoom * s);
+    const width = this.width / view.zoom * s, height = this.height / view.zoom * s;
+    const left = ox + view.x * s - width / 2, top = oy + view.y * s - height / 2;
+    ctx.strokeStyle = '#142027bf'; ctx.lineWidth = 3; ctx.strokeRect(left, top, width, height);
+    ctx.strokeStyle = '#d0eff3'; ctx.lineWidth = 1; ctx.strokeRect(left, top, width, height);
     ctx.restore();
   }
 }

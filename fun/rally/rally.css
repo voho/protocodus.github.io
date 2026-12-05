@@ -1750,6 +1750,8 @@ kbd {
   box-shadow: 0 0 18px #ff4d5840, 0 8px 22px #0000004d;
 }
 #pace-note[data-severity="Hairpin"] > svg { stroke: #ff5c66; }
+#pace-note[data-severity="WrongWay"] { border-color: #ff7568; color: #ffb6a4; }
+#pace-note[data-severity="WrongWay"] > svg { display: block; stroke: #ff8e7c; }
 #pace-note[data-turn="left"] svg,
 #pace-note[data-turn="right"] svg {
   display: block;

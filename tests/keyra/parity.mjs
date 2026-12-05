@@ -28,6 +28,12 @@ const tests = [
     ['pitchBend', -0.5, 16], ['controlChange', 1, 25, 16], ['setControl', 'width', 0.5], ['render', 6163],
     ['allKeysUp'], ['render', 14153]
   ] },
+  { name: 'Prepared strings and historical tuning', rate: 48000, block: 128, score: [
+    ['setPreset', 13], ['setControl', 'temperament', 4], ['noteOn', 63, 85, 1], ['render', 8000],
+    ['noteOff', 63, 1], ['setPreset', 14], ['noteOn', 72, 81, 1], ['render', 8501],
+    ['setControl', 'preparation', 1], ['setControl', 'prepPosition', 0.41], ['setControl', 'prepAmount', 0.43],
+    ['noteOn', 54, 76, 1], ['render', 7199], ['allKeysUp'], ['render', 4311]
+  ] },
   { name: 'Bar Piano, momentary pedal switches, panic and restart', rate: 48000, block: 73, score: [
     ['setPreset', 12], ['noteOn', 14, 127, 1], ['noteOn', 21, 100, 1], ['noteOn', 108, 62, 1],
     ['render', 6673], ['noteOff', 21, 1], ['noteOff', 108, 1], ['render', 4231],
@@ -77,10 +83,13 @@ const source = process.argv[2] ? resolve(process.argv[2])
   : fileURLToPath(new URL('../../../virtual-instrument-keyra', import.meta.url));
 const temp = mkdtempSync(join(tmpdir(), 'keyra-reference-'));
 try {
+  const revision = readFileSync(new URL('../../scripts/keyra/revision.txt', import.meta.url), 'utf8').trim();
+  const archive = execFileSync('git', ['-C', source, 'archive', revision, 'Source/DSP'], { maxBuffer: 8 * 1024 * 1024 });
+  execFileSync('tar', ['-x', '-C', temp], { input: archive });
   const oracle = join(temp, 'reference');
-  execFileSync(process.env.CXX || 'c++', ['-std=c++17', '-O2', '-ffp-contract=off', '-I', join(source, 'Source'),
-    fileURLToPath(new URL('./reference.cpp', import.meta.url)), join(source, 'Source/DSP/KeyraEngine.cpp'),
-    join(source, 'Source/DSP/PianoModel.cpp'), '-o', oracle], { stdio: 'inherit' });
+  execFileSync(process.env.CXX || 'c++', ['-std=c++17', '-O2', '-ffp-contract=off', '-I', join(temp, 'Source'),
+    fileURLToPath(new URL('./reference.cpp', import.meta.url)), join(temp, 'Source/DSP/KeyraEngine.cpp'),
+    join(temp, 'Source/DSP/PianoModel.cpp'), '-o', oracle], { stdio: 'inherit' });
   const compile = name => WebAssembly.compile(readFileSync(new URL('../../fun/keyra/dsp/' + name, import.meta.url)));
   const [simd, scalar] = await Promise.all([compile('keyra-simd.wasm'), compile('keyra-scalar.wasm')]);
   for (const test of tests) {

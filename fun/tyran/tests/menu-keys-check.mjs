@@ -44,6 +44,14 @@ try {
   for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowLeft');
   assert.equal((await menuState()).difficulty, 'easy', 'difficulty clamps at Easy');
   assert.equal(await page.evaluate(() => localStorage.getItem('tyran-difficulty')), 'easy', 'the keyboard choice is remembered');
+  // The sector strip has its own focus, independent of the last console row and preview.
+  await page.locator('#world-list [data-world="7"]').focus();
+  await page.keyboard.press('ArrowRight'); await page.keyboard.press('Enter');
+  assert.equal((await menuState()).selected, 8);
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.world), '8');
+  assert.equal((await menuState()).difficulty, 'easy');
+  await page.locator('#world-list [data-world="1"]').click();
+  await page.locator('#difficulty-picker input:checked').focus();
   await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown');
   assert.equal((await menuState()).row, 'launch', 'the highlight wraps around');
   await page.locator('#sector-next').click(); await page.locator('#sector-next').click(); await page.locator('#sector-prev').click();

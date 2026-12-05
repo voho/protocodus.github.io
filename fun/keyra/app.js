@@ -1,4 +1,4 @@
-import { bodies, controls, micNames, presets } from './metadata.js';
+import { bodies, controls, micNames, preparations, presets, temperaments } from './metadata.js';
 import { createPanel } from './panel.js';
 import { setupInputs } from './inputs.js';
 import { createInstrumentAudio } from '../shared/instrument-audio.js';
@@ -32,7 +32,7 @@ function midi(status, data1, data2) {
 
 const inputs = setupInputs({ startAudio, midi });
 createPanel({
-  bodies, controls, micNames, presets, initialPreset: preset,
+  bodies, controls, micNames, preparations, presets, temperaments, initialPreset: preset,
   onPreset(index) {
     preset = index;
     // Native factory programs change only the parameters present in the program.

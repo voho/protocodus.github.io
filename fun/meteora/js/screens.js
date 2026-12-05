@@ -109,7 +109,9 @@ export function createScreens(root, settings, handlers) {
   /* ---------- settings ---------- */
   const settingsForms = [...root.querySelectorAll('[data-settings-form]')];
   const changed = () => { saveSettings(settings); handlers.settingsChanged?.(settings); };
+  let cancelRebind = null;
   const renderSettings = () => {
+    cancelRebind?.();
     for (const form of settingsForms) {
       form.textContent = '';
       const range = (key, text, min, max, step, show = v => `${Math.round(v * 100)}%`) => {
@@ -165,11 +167,12 @@ export function createScreens(root, settings, handlers) {
       const bound = keysOf(settings);
       const keyRows = el(doc, 'div', { class: 'keymap' });
       const listen = (action, button) => {
+        cancelRebind?.();
         button.textContent = 'Press a key…';
         button.classList.add('listening');
         const onKey = e => {
           e.preventDefault(); e.stopImmediatePropagation();
-          win.removeEventListener('keydown', onKey, true);
+          cancelRebind();
           if (e.code && e.code !== 'Escape') {
             const now = keysOf(settings);
             const next = { ...(settings.keys ?? {}) };
@@ -183,7 +186,16 @@ export function createScreens(root, settings, handlers) {
             refreshKeys();
           }
           renderSettings();
+          form.querySelector(`[data-analytics-cta="meteora_keybind_${action}"]`)?.focus({ preventScroll: true });
         };
+        cancelRebind = () => {
+          win.removeEventListener('keydown', onKey, true);
+          button.removeEventListener('blur', cancelRebind);
+          button.textContent = capOf(bound[action]);
+          button.classList.remove('listening');
+          cancelRebind = null;
+        };
+        button.addEventListener('blur', cancelRebind);
         win.addEventListener('keydown', onKey, true);
       };
       for (const [action, text] of ACTIONS) {
@@ -201,6 +213,7 @@ export function createScreens(root, settings, handlers) {
   const api = {
     get current() { return current; },
     show(name, { remember = true } = {}) {
+      cancelRebind?.();
       if (remember && current && current !== name && name) back.push(current);
       if (back.length > 12) back.shift();
       current = name;
@@ -455,7 +468,7 @@ export function createScreens(root, settings, handlers) {
     pause(world) {
       api.pauseTab('mission');
       const rt = world.mission;
-      $('[data-pause-eyebrow]').textContent = rt?.def.number ? `Mission ${rt.def.number} · ${rt.def.title}` : 'Survival';
+      $('[data-pause-eyebrow]').textContent = rt?.def && rt.def.id !== 'survival' ? `${missionLabel(rt.def)} · ${rt.def.title}` : 'Survival';
       const list = $('[data-pause-objectives]');
       list.textContent = '';
       for (const o of rt?.objectives ?? []) {
@@ -466,6 +479,7 @@ export function createScreens(root, settings, handlers) {
     },
     // The pause screen's tabs: the mission, the controls, the settings.
     pauseTab(name) {
+      cancelRebind?.();
       for (const t of screens.pause.querySelectorAll('[data-pane]')) t.setAttribute('aria-selected', String(t.dataset.pane === name));
       for (const p of screens.pause.querySelectorAll('[data-pane-body]')) p.hidden = p.dataset.paneBody !== name;
     },

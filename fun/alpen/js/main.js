@@ -450,8 +450,7 @@ const touchPause = pad.querySelector('[data-action="pause"]');
 const touchMute = pad.querySelector('[data-action="mute"]');
 const controllerNotice = curtain.querySelector('[data-controller-disconnected]');
 const curtainPointers = new Map();
-let curtainClickReady = false;
-let curtainClickDevice = null;
+let curtainRelease = null;
 
 /* ==========================================================================
    Game state
@@ -481,6 +480,7 @@ const game = {
   flowMaxAnnounced: false,
   maxDistanceAnnounced: 0,
   maxSpeedAnnounced: 0,
+  topSpeedKmh: 0,
   pendingMilestones: [], // earned during a tumble; celebrate once back in control
   manualWeather: 0,
   pisteOffset: 0,
@@ -604,8 +604,7 @@ function begin() {
   showMuted(audio.muted);
   if (!bootReady || contextLost) return;
   curtainPointers.clear();
-  curtainClickReady = false;
-  curtainClickDevice = null;
+  curtainRelease = null;
   controllerNotice.hidden = true;
   /* A run starts at the top of the mountain. `restart()` alone resumes from
      wherever the rider is standing, and on the title screen that is wherever
@@ -629,8 +628,7 @@ function begin() {
 function pause() {
   if (game.mode !== 'playing') return;
   curtainPointers.clear();
-  curtainClickReady = false;
-  curtainClickDevice = null;
+  curtainRelease = null;
   game.mode = 'paused';
   pausedRendered = false;
   pausedWorldReady = false;
@@ -672,6 +670,7 @@ function restart(fullReset = false) {
   rider.pos.z = start;
   rider.pos.y = world.height(startX, start);
   game.score = 0;
+  game.topSpeedKmh = 0;
   game.combo = 1;
   game.gateRun = 0;
   game.liveTrick = '';
@@ -793,8 +792,7 @@ function onMenuAction(action) {
 function restartRun() {
   if (!runStarted || !bootReady || contextLost) return;
   curtainPointers.clear();
-  curtainClickReady = false;
-  curtainClickDevice = null;
+  curtainRelease = null;
   controllerNotice.hidden = true;
   // The checkpoint is a fresh attempt: retire the old crash or reward with
   // the pose and HUD. Starting immediately keeps audio ready without parking.
@@ -831,23 +829,21 @@ curtain.addEventListener('keydown', (e) => {
   }
 }, true);
 document.addEventListener('pointerup', (e) => {
-  // Older Safari sends a MouseEvent click without a pointerId.
-  curtainClickReady = curtainPointers.has(e.pointerId);
-  curtainClickDevice = curtainPointers.get(e.pointerId);
+  const device = curtainPointers.get(e.pointerId);
+  curtainRelease = device ? { id: e.pointerId, device } : null;
+  curtainPointers.delete(e.pointerId);
 }, true);
 document.addEventListener('pointercancel', (e) => {
   curtainPointers.delete(e.pointerId);
-  curtainClickReady = false;
-  curtainClickDevice = null;
+  curtainRelease = null;
 }, true);
 curtain.addEventListener('click', (e) => {
-  const startedHere = typeof e.pointerId === 'number'
-    ? curtainPointers.has(e.pointerId) : curtainClickReady;
-  const device = typeof e.pointerId === 'number'
-    ? curtainPointers.get(e.pointerId) : curtainClickDevice;
-  curtainPointers.delete(e.pointerId);
-  curtainClickReady = false;
-  curtainClickDevice = null;
+  const release = curtainRelease;
+  curtainRelease = null;
+  // WebKit can synthesize a mouse click with a new ID after a touch release.
+  // Older versions send a MouseEvent with no pointer ID at all.
+  const startedHere = release && (e.pointerId === release.id || e.pointerId == null
+    || (release.device === 'touch' && e.pointerType === 'mouse'));
   // Ignore shortcut activations without cancelling a link's native default.
   // Immediate propagation also covers a click targeted at the curtain itself.
   if (input.isShortcutClick(e)) {
@@ -861,7 +857,7 @@ curtain.addEventListener('click', (e) => {
   }
   // Wait for the click target to be fixed before changing help layout:
   // moving a menu button between pointerdown and pointerup can lose a tap.
-  if (startedHere && e.detail !== 0) input.setDevice(device);
+  if (startedHere && e.detail !== 0) input.setDevice(release.device);
 }, true);
 curtain.addEventListener('click', begin);
 // The pause screen's restart. It must not also reach the curtain's
@@ -906,6 +902,10 @@ canvas.addEventListener('webglcontextlost', (e) => {
 
 canvas.addEventListener('webglcontextrestored', () => {
   contextLost = false;
+  if (!runStarted) {
+    game.mode = 'attract';
+    curtain.dataset.screen = 'start';
+  }
   pausedWorldReady = false;
   sky.refreshProbe();
   const note = curtain.querySelector('.pause-only.tagline');
@@ -1924,7 +1924,8 @@ function frame(now) {
         }
         game.pendingMilestones.length = 0;
       }
-      const kmh = Math.round(rider.speed * 3.6);
+      const kmh = rider.speed * 3.6;
+      game.topSpeedKmh = Math.max(game.topSpeedKmh, kmh);
       if (kmh >= 100 && game.maxSpeedAnnounced < 100) {
         game.maxSpeedAnnounced = 100;
         earnMilestone('speed', SCORE.comboStep * 200 * game.combo);

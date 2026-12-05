@@ -6,7 +6,7 @@
 #include <cstddef>
 
 namespace web {
-enum class ControlType { number, body, microphone, polarity };
+enum class ControlType { number, body, microphone, polarity, preparation, temperament };
 struct Control {
     const char* id;
     const char* name;
@@ -42,7 +42,7 @@ inline constexpr Control controls[] = {
     {"micXY", "XY mics", 0, 1, true, ControlType::microphone, nullptr, 1},
     {"micLive", "Live mics", 0, 1, true, ControlType::microphone, nullptr, 2},
     {"micDistant", "Distant mics", 0, 1, true, ControlType::microphone, nullptr, 3},
-    {"room", "Room size", 0, 1, true, ControlType::number, &keyra::Parameters::room},
+    {"room", "Room", 0, 1, true, ControlType::number, &keyra::Parameters::room},
     {"felt", "Practice felt", 0, 1, true, ControlType::number, &keyra::Parameters::felt},
     {"micTube", "Tube mic", 0, 1, true, ControlType::microphone, nullptr, 4},
     {"invertClose", "Close mic polarity", 0, 1, false, ControlType::polarity, nullptr, 0},
@@ -50,11 +50,17 @@ inline constexpr Control controls[] = {
     {"invertLive", "Live mic polarity", 0, 1, false, ControlType::polarity, nullptr, 2},
     {"invertDistant", "Distant mic polarity", 0, 1, false, ControlType::polarity, nullptr, 3},
     {"invertTube", "Tube mic polarity", 0, 1, false, ControlType::polarity, nullptr, 4},
+    {"preparation", "Preparation", 0, keyra::model::preparationCount - 1, true, ControlType::preparation, nullptr},
+    {"prepAmount", "Preparation amount", 0, 1, true, ControlType::number, &keyra::Parameters::prepAmount},
+    {"prepPosition", "String position", .08f, .50f, true, ControlType::number, &keyra::Parameters::prepPosition},
+    {"temperament", "Temperament", 0, keyra::model::temperamentCount - 1, false, ControlType::temperament, nullptr},
 };
 inline constexpr int controlCount = sizeof(controls) / sizeof(controls[0]);
 
 inline float read(const Control& c, const keyra::Parameters& p) {
     switch (c.type) {
+    case ControlType::preparation: return static_cast<int>(p.preparation);
+    case ControlType::temperament: return static_cast<int>(p.temperament);
     case ControlType::body: return static_cast<int>(p.body);
     case ControlType::microphone: return p.mic[c.mic];
     case ControlType::polarity: return p.invert[c.mic] ? 1.f : 0.f;
@@ -66,6 +72,8 @@ inline float read(const Control& c, const keyra::Parameters& p) {
 inline void write(const Control& c, keyra::Parameters& p, float input) {
     const float value = std::clamp(input, c.minimum, c.maximum);
     switch (c.type) {
+    case ControlType::preparation: p.preparation = static_cast<keyra::model::Preparation>(std::lround(value)); break;
+    case ControlType::temperament: p.temperament = static_cast<keyra::model::Temperament>(std::lround(value)); break;
     case ControlType::body: p.body = static_cast<keyra::model::Body>(std::lround(value)); break;
     case ControlType::microphone: p.mic[c.mic] = value; break;
     case ControlType::polarity: p.invert[c.mic] = value >= .5f; break;

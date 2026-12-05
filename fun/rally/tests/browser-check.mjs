@@ -192,6 +192,10 @@ async function checkKeyboardDrive() {
   await page.keyboard.press('c');
   await page.keyboard.press('Escape');
   await page.locator('#race-menu').waitFor();
+  await page.locator('#menu-controls').click();
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('#controls-dialog').open);
+  assert.ok(await page.locator('#race-menu').isVisible(), 'closing the controls keeps the stage paused');
   const pausedTime = await page.locator('#timer').textContent();
   await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
   assert.equal(await page.locator('#timer').textContent(), pausedTime);
@@ -304,6 +308,9 @@ async function checkFinishRecords() {
       assert.equal(await page.locator('#menu-title').textContent(), 'Stage complete');
       assert.deepEqual(await page.locator('#split-times dd').allTextContents(), splits);
       await contextControl.dispose();
+      await page.locator('#restart').click();
+      await page.locator('#race-menu').waitFor({ timeout: 60000 });
+      assert.equal(await page.locator('#split-times .split-delta').count(), 4, 'race again compares every sector with the previous best');
     }
     await page.locator('#exit').click();
   }

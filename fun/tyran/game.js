@@ -4,7 +4,7 @@ import { ENEMY_TYPES, SHIP_PALETTES, drawShip, warmShipSprites, warmGpuShipSprit
 import { createCampaign, beginLevel, update, buyUpgrade, upgradeCost, UPGRADES, WEAPONS, BULLET_SPECTRUM, MAX_UPGRADE, clamp, selectWeapon, shipStats, weaponStats, SECONDARY_ENERGY_COST, SECONDARY_RESTART_ENERGY, bossWeakPointPosition, applyGroundReward,
   PRIMARIES, SUPPLIES, buyPrimary, buySupply, supplyCost, supplyStock, primaryStats, firingInterval, MAX_POWER, SHIELD_FIRING_RECHARGE, SHIELD_REST_RECHARGE, freshSalt,
   resumeFromCheckpoint, sectorClearBonus } from './sim.js';
-import { isDormant, createDirector } from './waves.js';
+import { isDormant, createDirector, checkpointWave } from './waves.js';
 import { OBJECTIVES, objectiveProgress, objectiveLabel, sectorRank, RANK_BONUS } from './objectives.js';
 import { Effects, warmEffectsTextures, warmGpuEffectTextures } from './effects.js';
 import { CombatFeedback } from './combat-feedback.js';
@@ -256,7 +256,16 @@ function setScreen(next) {
   // still scroll and must never leave a bare row at the top.
   world.deferStrips = next === 'menu' || next === 'hangar';
   if (next !== 'end') { endFade = null; setEndFade(''); }
-  if (next === 'pause') renderObjectives();
+  if (next === 'pause') {
+    const { director, checkpoint } = state;
+    const wave = Math.max(0, Math.min(director.plan.length, director.wave + 1));
+    const stage = state.challenge ? 'Bonus flight' : state.enemies.some(e => e.boss && !e.dead) ? 'Sector guardian'
+      : wave > 0 ? `Wave ${wave} of ${director.plan.length}` : 'Sector entry';
+    $('pause-sector').textContent = environment(state.level).name;
+    $('pause-wave').textContent = stage;
+    $('pause-checkpoint').textContent = checkpoint ? 'Checkpoint reached' : `Checkpoint at wave ${checkpointWave(director.plan) + 1}`;
+    renderObjectives();
+  }
   for (const id of screens) if ($(id)) $(id).hidden = id !== `${next}-screen`;
   document.body.dataset.scene = next;
   // Overlays never change arena dimensions; launch reuses the prepared geometry.
@@ -531,14 +540,15 @@ function refreshHUD() {
     setText($(prefix + '-shield-value'), `${Math.ceil(p.shield / p.maxShield * 100)}%`);
     setAttribute($(prefix + '-hull-value')?.parentElement, 'data-critical', String(p.alive && p.hull < p.maxHull * .3));
     setAttribute($(prefix + '-hull').parentElement, 'aria-label', `Pilot ${p.id + 1} hull ${Math.ceil(p.hull)} of ${p.maxHull}`);
-    const shieldMode = p.shield >= p.maxShield ? 'full' : !p.alive || state.time - p.lastHit <= stats.delay ? 'wait' : (p.shieldFireDelay || 0) > 0 ? 'firing' : 'rest';
+    const shieldWait = Math.max(0, p.lastHit + stats.delay - state.time);
+    const shieldMode = !p.alive ? 'offline' : p.shield >= p.maxShield ? 'full' : shieldWait > 0 ? 'wait' : (p.shieldFireDelay || 0) > 0 ? 'firing' : 'rest';
     const shieldRate = stats.recharge * (shieldMode === 'firing' ? SHIELD_FIRING_RECHARGE : SHIELD_REST_RECHARGE);
     const shieldStatus = shieldMode === 'firing' ? `Weapons drawing power: slower shield recharge (${shieldRate.toFixed(1)} / s)`
       : shieldMode === 'rest' ? `Weapons resting: faster shield recharge (${shieldRate.toFixed(1)} / s)`
-        : shieldMode === 'full' ? 'Shield fully charged' : 'Shield recharge waiting after damage';
+        : shieldMode === 'full' ? 'Shield fully charged' : shieldMode === 'wait' ? `Recharge in ${Math.ceil(shieldWait)}s` : 'Shield offline';
     const shieldLabel = $(prefix + '-shield-label');
     if (shieldLabel) {
-      setText(shieldLabel, shieldMode === 'firing' ? 'Shield ↓' : shieldMode === 'rest' ? 'Shield ↑' : 'Shield');
+      setText(shieldLabel, shieldMode === 'firing' ? 'Shield ↓' : shieldMode === 'rest' ? 'Shield ↑' : shieldMode === 'wait' ? `Shield ${Math.ceil(shieldWait)}s` : 'Shield');
       setAttribute(shieldLabel, 'data-recharge', shieldMode); setAttribute(shieldLabel, 'title', shieldStatus);
       setAttribute(shieldLabel.parentElement, 'data-recharge', shieldMode); setAttribute(shieldLabel.parentElement, 'title', shieldStatus);
       setAttribute(shieldLabel.parentElement, 'data-collapsed', String(p.alive && p.shield <= 0));
@@ -1531,10 +1541,12 @@ function stepMenuRow(delta) {
   }
   highlightMenuRow(MENU_ROWS[index], true);
 }
-function stepSector(delta) {
+function stepSector(delta, from = selected) {
   document.body.dataset.preview = 'true';
-  selectWorld((selected + delta + WORLDS.length) % WORLDS.length);
-  $('world-list').querySelector(`[data-world="${selected}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  selectWorld((from + delta + WORLDS.length) % WORLDS.length);
+  const list = $('world-list'), card = list.querySelector(`[data-world="${selected}"]`);
+  if (list.contains(document.activeElement)) focusInterfaceControl(card);
+  else card?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 const stepDifficulty = delta => chooseDifficulty(DIFFICULTY_ORDER[Math.max(0, Math.min(DIFFICULTY_ORDER.length - 1, DIFFICULTY_ORDER.indexOf(selectedDifficulty) + delta))]);
 function activateMenuRow(row) {
@@ -1550,7 +1562,9 @@ function menuKey(event) {
   if (code === 'ArrowUp' || code === 'ArrowDown' || code === 'KeyW' || code === 'KeyS') { stepMenuRow(code === 'ArrowUp' || code === 'KeyW' ? -1 : 1); return true; }
   if (code === 'ArrowLeft' || code === 'ArrowRight' || code === 'KeyA' || code === 'KeyD') {
     const delta = code === 'ArrowLeft' || code === 'KeyA' ? -1 : 1;
-    if (MENU_ROWS[menuRow] === 'difficulty') { stepDifficulty(delta); highlightMenuRow('difficulty', true); }
+    const card = document.activeElement?.closest('#world-list .world-card');
+    if (card) stepSector(delta, Number(card.dataset.world));
+    else if (MENU_ROWS[menuRow] === 'difficulty') { stepDifficulty(delta); highlightMenuRow('difficulty', true); }
     else stepSector(delta);
     return true;
   }

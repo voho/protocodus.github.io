@@ -112,8 +112,8 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo 
       if (progressCount) progressCount.textContent = `${done} / ${total}`;
       if (progressDetail) progressDetail.textContent = detail;
     },
-    setFeedback(text) { if (feedback) feedback.textContent = text; },
-    clearFeedback() { if (feedback) feedback.textContent = defaultFeedback; },
+    setFeedback(text) { if (feedback && feedback.textContent !== text) feedback.textContent = text; },
+    clearFeedback() { if (feedback && feedback.textContent !== defaultFeedback) feedback.textContent = defaultFeedback; },
     setUndoAvailable(available) { if (undoButton) undoButton.disabled = !available; },
     countHint() { hints++; const badge = hintButton.querySelector('[data-hints]'); if (badge) badge.textContent = String(hints); },
     toast: showToast,
@@ -176,7 +176,7 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo 
   soundButton.addEventListener('click', () => { sound.toggle(); reflectSound(); });
   reflectSound();
   document.addEventListener('keydown', (event) => {
-    if (event.metaKey || event.ctrlKey || event.altKey || help.open || win.open || $('dialog[open]')) return;
+    if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || help.open || win.open || $('dialog[open]')) return;
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target?.tagName) || event.target?.isContentEditable) return;
     const key = event.key.toLowerCase();
     if (key === 'n') shell.fresh();

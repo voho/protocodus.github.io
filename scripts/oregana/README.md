@@ -6,12 +6,11 @@ JavaScript module uses the original scalar pipe kernels. Its counterpart in
 Both run the same pipe models, regulation, wind, action, nave, controls and
 sample-rate conversion. They expose the same stereo render and note interface.
 
-To regenerate the renderers and control metadata, use Debian 13 with Clang/LLD
-19.1.7, WASI libc, libc++ for wasm32-wasi and Binaryen 120. Pass the path to
-a separately provided Oregana checkout containing the pinned revision.
+To reproduce the published modules and control metadata, install the official WASI SDK 25.0 (Clang/LLD 19.1.5), Binaryen 120, a native C++17 compiler and Python 3. Put both `wasm-opt` and `wasm2js` from that release on `PATH`, set `WASI_SDK_PATH` to the SDK installation, and initialize the Oregana checkout’s `External/ProtocodusDSP` submodule. The build and native comparison both read the shared DSP revision pinned by Oregana.
 
 ```sh
-apt install clang-19 lld-19 wasi-libc libc++-19-dev-wasm32 libclang-rt-19-dev-wasm32 binaryen g++ python3
+export WASI_SDK_PATH=/path/to/wasi-sdk-25.0
+git -C /path/to/oregana-checkout submodule update --init External/ProtocodusDSP
 scripts/oregana/build-dsp.sh /path/to/oregana-checkout
 node tests/oregana/parity.mjs /path/to/oregana-checkout
 ```

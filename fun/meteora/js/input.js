@@ -26,7 +26,7 @@
    remote — the d-pad moves between the buttons (left and right move a
    slider or a choice), A presses, B and Menu do what Esc does. */
 
-import { dropAll, isBound, keyDown, keyUp, mouseDown, mouseUp, moveCursor, readPad, setCursor } from './controls.js';
+import { dropAll, isBound, keyDown, keyUp, mouseDown, mouseUp, moveCursor, readPad, releasePad, setCursor } from './controls.js';
 
 export function createInput(canvas, state, { isFlying, onPause, onResume }, env = globalThis) {
   const { window: win, document: doc } = env;
@@ -119,7 +119,10 @@ export function createInput(canvas, state, { isFlying, onPause, onResume }, env 
     release() { if (locked()) doc.exitPointerLock(); },
     pollPad() {
       const pad = firstPad();
-      if (!pad) return;
+      if (!pad) {
+        if (menuPrev.length) { releasePad(state); menuPrev = []; }
+        return;
+      }
       const edge = i => !!pad.buttons[i]?.pressed && !menuPrev[i];
       if (isFlying()) {
         if (readPad(state, pad).pause) lose('pad');

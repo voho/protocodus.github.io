@@ -73,10 +73,15 @@ assert.equal(patch.mutations.length, before, 'Patcher: brushing a placed patch d
 // A valid rectangle drawn over a placed patch replaces it, and Undo restores it.
 patch.pointer('pointerdown', 0);
 patch.pointer('pointermove', 3);
+assert.match(patch.feedback.at(-1), /Replaces 1 patch$/);
 patch.pointer('pointerup', 3);
 assert.deepEqual(patch.mutations.slice(before), [['lift', 0], ['place', { clue: 1, x: 0, y: 0, w: 1, h: 2 }]], 'Patcher: a valid patch replaces the ones it covers');
 patch.actions.onUndo();
 assert.deepEqual(patch.mutations.slice(-2), [['lift', 1], ['place', patchPuzzle.solution[0]]], 'Patcher: Undo brings the replaced patch back');
+patch.pointer('pointerdown', 0);
+patch.pointer('pointerup', 3);
+assert.equal(patch.mutations.at(-1)[1].clue, 1, 'A release-only drag can replace an existing patch');
+patch.actions.onUndo();
 patch.pointer('pointerdown', 1);
 patch.pointer('pointerup', 1);
 assert.deepEqual(patch.mutations.at(-1), ['lift', 0], 'Patcher: deliberate tap lifts a patch');
@@ -122,6 +127,11 @@ assert.equal(patch.mutations.length, beforeHidden, 'Patcher: hiding the page can
 // A quick replay must only show the latest result, even if the earlier
 // celebration timeout has not fired yet.
 const replayZip = await gameHarness('zipper', zipPuzzle, zipper);
+replayZip.pointer('pointerdown', 0);
+replayZip.hide();
+replayZip.pointer('pointermove', 2);
+replayZip.pointer('pointerup', 2);
+assert.deepEqual(replayZip.path(), [0], 'Hiding the page releases the drawing finger');
 const solveZip = () => {
   for (const key of ['ArrowRight', 'ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowLeft', 'ArrowDown', 'ArrowRight', 'ArrowRight']) replayZip.key(key);
 };

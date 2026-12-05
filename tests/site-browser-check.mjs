@@ -41,7 +41,7 @@ for (const entry of directories) {
   if (await stat(resolve(root, 'product', entry.name, 'index.html')).catch(() => null)) productRoutes.push(`/product/${entry.name}/`);
 }
 assert.ok(productRoutes.includes('/product/riffle/'), 'Riffle must be a published product route');
-const allRoutes = ['/', ...productRoutes.sort()];
+const allRoutes = ['/', '/fun/', ...productRoutes.sort()];
 const cases = [
   ...[390, 1440].flatMap(width => allRoutes.map(route => ({ width, route }))),
   ...[320, 768].flatMap(width => ['/', '/product/riffle/', '/product/samplibro/', '/product/acustra/'].map(route => ({ width, route }))),
@@ -133,9 +133,17 @@ try {
     if (['/product/riffle/', '/product/samplibro/'].includes(route)) {
       await page.locator('[data-analytics-cta="hero_download"]').click();
       check(new URL(page.url()).hash === '#download', 'the hero CTA must reach the availability section');
-      const downloads = await page.locator('#download a[href*="github.com"], #download a[data-analytics-action="download_native"]').count();
-      if (route === '/product/riffle/') check(downloads === 0, 'no downloads or repository links until it is available');
-      else check(downloads === 1, 'the free edition CTA must be in the availability section');
+      if (route === '/product/riffle/') {
+        const downloads = await page.locator('#download a[href*="github.com"], #download a[data-analytics-action="download_native"]').count();
+        check(downloads === 0, 'no downloads or repository links until it is available');
+      } else {
+        for (const platform of ['macos', 'windows', 'linux']) {
+          const installer = page.locator(`#download a[data-analytics-cta="download_${platform}"][data-analytics-action="download_native"]`
+            + '[href^="https://github.com/protocodus/samplibro-public/releases/latest/download/"]');
+          check(await installer.count() === 1 && await installer.isVisible(),
+            `the availability section must offer a visible ${platform} installer`);
+        }
+      }
     }
     await page.evaluate(() => scrollTo(0, 0));
     if (['/', '/product/riffle/', '/product/samplibro/'].includes(route) || (route === '/product/acustra/' && [390, 1440].includes(width))) {

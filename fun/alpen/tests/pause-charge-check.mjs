@@ -34,7 +34,7 @@ function fixture(cause) {
   const context = vm.createContext({
     rider, canvas, game, bootReady: true, runStarted: true, contextLost: false,
     curtain: { dataset: {}, classList: { add() {}, remove() {} }, querySelector: () => null },
-    curtainPointers: new Map(), curtainClickReady: false, curtainClickDevice: null,
+    curtainPointers: new Map(), curtainRelease: null,
     controllerNotice: { hidden: true }, pausedRendered: false, pausedWorldReady: false,
     audio: { start() {}, quiet() {}, muted: false }, retro: { fade() {} },
     sky: { refreshProbe() {} }, chase: { reset() {} }, scheduleResize() {},

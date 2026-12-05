@@ -38,6 +38,8 @@ export const KEY_GUIDE = [
   {
     title: 'Flight',
     items: [
+      { actions: ['aimLeft', 'aimRight', 'aimUp', 'aimDown'], label: 'Steer and aim' },
+      { actions: ['guns', 'ordnance'], label: 'Guns / secondary (lock first)' },
       { actions: ['faster', 'slower'], label: 'Speed up / slow down' },
       { actions: ['strafeLeft', 'strafeRight'], label: 'Strafe left / right' },
       { actions: ['rollLeft', 'rollRight'], label: 'Roll left / right' },

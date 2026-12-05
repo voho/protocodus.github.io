@@ -13,6 +13,37 @@ an edition or a recording.
 
 The licensed Reason Jukebox SDK is not part of this repository.
 
+## Protocodus DSP
+
+[Shared DSP license](./PROTOCODUS-DSP-LICENSE.txt)
+
+Protocodus DSP's own source code is covered by `LICENSE`. It bundles no
+third-party source code. The published work below supplies numbers or
+equations that the code uses, and is credited beside the code that uses it.
+
+- Cephes Mathematical Library, Stephen L. Moshier: the polynomial and
+  rational coefficients of `Tanh`, `Tan` and `Atan` in
+  `Source/ProtocodusDSP/Math/FastMath.h`. Cephes states that it "may be used
+  freely"; its author has also permitted its redistribution under the
+  3-clause BSD licence (as SciPy carries it).
+- fdlibm (Sun Microsystems, as FreeBSD's msun carries it): the polynomial
+  coefficients of `Sin` and `Cos` (`__kernel_sin`, `__kernel_cos`) and the
+  three-part pi/2 of their reduction (`__ieee754_rem_pio2`), in
+  `Source/ProtocodusDSP/Math/FastMath.h`. "Copyright (C) 1993 by Sun
+  Microsystems, Inc. All rights reserved. Developed at SunSoft, a Sun
+  Microsystems, Inc. business. Permission to use, copy, modify, and
+  distribute this software is freely granted, provided that this notice is
+  preserved."
+- SplitMix64 (Guy L. Steele Jr., Doug Lea and Christopher H. Flood, "Fast
+  splittable pseudorandom number generators", OOPSLA 2014) with the mixing
+  constants of Sebastiano Vigna's `splitmix64.c`, which he dedicated to the
+  public domain (CC0): `Random` in `Source/ProtocodusDSP/Math/Random.h`.
+- The ziggurat method (George Marsaglia and Wai Wan Tsang, "The Ziggurat
+  Method for Generating Random Variables", Journal of Statistical Software
+  5(8), 2000) in Jurgen A. Doornik's layout ("An Improved Ziggurat Method to
+  Generate Normal Random Samples", 2005): the 128-layer constants of
+  `Random::Gaussian`, in the same header.
+
 ## Browser runtime
 
 The browser builds include routines from WASI libc, musl and LLVM. The

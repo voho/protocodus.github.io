@@ -486,6 +486,20 @@ export function draw(ctx, labelCtx, state) {
   structure(false, ctx);
   drawWater(ctx, view, mission, state.scenery, theme, time, (target) => structure(true, target), building ? bridge : undefined, state.sim);
 
+  if (building && state.roadGaps?.length) {
+    ctx.save();
+    ctx.strokeStyle = '#ffd469';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([5, 5]);
+    ctx.beginPath();
+    for (const gap of state.roadGaps) {
+      ctx.moveTo(view.sx(gap.a[0] * CELL), view.sy(0));
+      ctx.lineTo(view.sx(gap.b[0] * CELL), view.sy(0));
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
   if (state.drag) {
     const { from, to, ok, mat, plan } = state.drag;
     const ax = view.sx(from[0] * CELL), ay = view.sy(from[1] * CELL);
@@ -506,7 +520,9 @@ export function draw(ctx, labelCtx, state) {
       ctx.globalAlpha = 1;
       const length = Math.hypot(to[0] - from[0], to[1] - from[1]) * CELL;
       const cost = ok ? state.drag.cost : Math.round(length * MATERIALS[mat].cost);
-      label(labelCtx, view, bx, by - 8, `${length.toFixed(1)} m · $${cost}`, ok ? '#fff' : '#ff9b8f');
+      const over = ok && state.drag.overBudget;
+      const warning = over ? ` · $${over} over budget` : '';
+      label(labelCtx, view, bx, by - 8, `${length.toFixed(1)} m · $${cost}${warning}`, !ok ? '#ff9b8f' : over ? '#ffd469' : '#fff');
     }
   }
 

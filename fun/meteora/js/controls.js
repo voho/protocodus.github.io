@@ -49,6 +49,8 @@ const TAP = 0.32, RAMP = 1.4;   // roll command = TAP + RAMP·held seconds, up t
 
 /* What the keyboard does, in the order the settings list it. */
 export const ACTIONS = [
+  ['aimLeft', 'Aim left'], ['aimRight', 'Aim right'], ['aimUp', 'Aim up'], ['aimDown', 'Aim down'],
+  ['guns', 'Fire guns'], ['ordnance', 'Fire secondary'],
   ['faster', 'Speed up'], ['slower', 'Slow down'], ['strafeLeft', 'Strafe left'], ['strafeRight', 'Strafe right'],
   ['rollLeft', 'Roll left'], ['rollRight', 'Roll right'], ['boost', 'Afterburner'],
   ['toggleSpeedLock', 'Match speed'], ['toggleCamera', 'Camera view'],
@@ -58,16 +60,27 @@ export const ACTIONS = [
   ['wingAttack', 'Wing: attack'], ['wingCover', 'Wing: cover'], ['wingForm', 'Wing: form up'],
 ];
 export const DEFAULT_KEYS = Object.freeze({
+  aimLeft: 'ArrowLeft', aimRight: 'ArrowRight', aimUp: 'ArrowUp', aimDown: 'ArrowDown', guns: 'Space', ordnance: 'KeyF',
   faster: 'KeyW', slower: 'KeyS', strafeLeft: 'KeyA', strafeRight: 'KeyD', rollLeft: 'KeyQ', rollRight: 'KeyE', boost: 'Tab',
   toggleSpeedLock: 'KeyZ', toggleCamera: 'KeyC', cycleTarget: 'KeyT', cycleFriendly: 'KeyY', targetTorpedo: 'KeyB',
   cycleSub: 'KeyV', cycleNav: 'KeyN', cycleBank: 'KeyG', equalize: 'KeyX', repair: 'KeyR',
   wingAttack: 'Digit1', wingCover: 'Digit2', wingForm: 'Digit3',
 });
 // Held for as long as the key is down; the rest act once per press.
-const HELD = new Set(['faster', 'slower', 'strafeLeft', 'strafeRight', 'rollLeft', 'rollRight', 'boost']);
-export const ONCE = ACTIONS.map(([a]) => a).filter(a => !HELD.has(a));
+const HELD = new Set(['aimLeft', 'aimRight', 'aimUp', 'aimDown', 'guns', 'faster', 'slower', 'strafeLeft', 'strafeRight', 'rollLeft', 'rollRight', 'boost']);
+export const ONCE = ACTIONS.map(([a]) => a).filter(a => !HELD.has(a) && a !== 'ordnance');
 /* The player's keys: the defaults with their own choices on top. */
-export const keysOf = settings => ({ ...DEFAULT_KEYS, ...(settings?.keys ?? {}) });
+export function keysOf(settings) {
+  const keys = { ...DEFAULT_KEYS };
+  // Replay swaps so pilots with an older binding on a new default key keep it.
+  for (const [action, code] of Object.entries(settings?.keys ?? {})) {
+    if (!Object.hasOwn(keys, action) || !code) continue;
+    const displaced = Object.keys(keys).find(other => keys[other] === code);
+    if (displaced) keys[displaced] = keys[action];
+    keys[action] = code;
+  }
+  return keys;
+}
 const CENTRE_RATE = 2.6;   // direct steering: the cursor's return to centre, 1/s
 const clamp1 = x => Math.max(-1, Math.min(1, x));
 
@@ -86,8 +99,8 @@ export function createControlState(settings) {
   const state = {
     // anyPress: some key, button or click went down since the last frame.
     settings, held: new Set(), pressed: new Set(), byCode: new Map(), anyPress: false,
-    mouse: { left: false, right: false }, cursor: [0, 0], rollHeld: 0, moved: 0,
-    pad: { roll: 0, throttle: 0, fire: false, aiming: false, prev: [] },
+    mouse: { left: false, right: false }, cursor: [0, 0], keyboardAiming: false, rollHeld: 0, moved: 0,
+    pad: { roll: 0, throttle: 0, fire: false, boost: false, aiming: false, prev: [] },
   };
   rebind(state);
   return state;
@@ -116,7 +129,7 @@ export function readPad(state, pad) {
   P.throttle = -stick(ry);
   P.fire = value(PAD.RT) > 0.3;
   if (value(PAD.LT) > 0.3 && !P.prev[PAD.LT]) state.pressed.add('missile');
-  if (down(PAD.BOOST)) state.held.add('boost'); else if (P.prev[PAD.BOOST]) state.held.delete('boost');
+  P.boost = down(PAD.BOOST);
   for (const [i, action] of Object.entries(PAD_ONCE)) if (edge(Number(i))) state.pressed.add(action);
   const pause = edge(PAD.MENU);
   if (pad.buttons.some((b, i) => edge(i))) state.anyPress = true;
@@ -128,7 +141,7 @@ export function keyDown(state, code, repeat = false) {
   const action = state.byCode.get(code);
   if (!action) return;
   if (HELD.has(action)) state.held.add(action);
-  else if (!repeat) state.pressed.add(action);
+  else if (!repeat) state.pressed.add(action === 'ordnance' ? 'missile' : action);
 }
 export function keyUp(state, code) {
   const action = state.byCode.get(code);
@@ -161,20 +174,35 @@ export function moveCursor(state, dx, dy) {
   place(state, state.cursor[0] + dx * k, state.cursor[1] + dy * k, false);
 }
 
+export function releasePad(state) {
+  if (state.pad.aiming) setCursor(state, 0, 0);
+  Object.assign(state.pad, { roll: 0, throttle: 0, fire: false, boost: false, aiming: false, prev: [] });
+}
+
 export function dropAll(state) {
   state.held.clear();
   state.pressed.clear();
   state.mouse.left = false;
   state.mouse.right = false;
   state.cursor[0] = 0; state.cursor[1] = 0;
-  state.rollHeld = 0;
-  Object.assign(state.pad, { roll: 0, throttle: 0, fire: false, aiming: false });
+  state.rollHeld = 0; state.keyboardAiming = false;
+  Object.assign(state.pad, { roll: 0, throttle: 0, fire: false, boost: false, aiming: false });
 }
 
 const axis = (state, plus, minus) => (state.held.has(plus) ? 1 : 0) - (state.held.has(minus) ? 1 : 0);
 
 export function readInput(state, dt) {
   const take = action => state.pressed.delete(action);
+  const aimX = axis(state, 'aimRight', 'aimLeft'), aimY = axis(state, 'aimDown', 'aimUp');
+  if (aimX || aimY) {
+    // Ramp up to a full turn while held. Short taps permit fine corrections.
+    const blend = 1 - Math.exp(-5 * dt);
+    const x = state.keyboardAiming ? state.cursor[0] : 0, y = state.keyboardAiming ? state.cursor[1] : 0;
+    setCursor(state, x + (aimX - x) * blend, y + (aimY - y) * blend);
+    state.keyboardAiming = true;
+  } else if (state.keyboardAiming) {
+    setCursor(state, 0, 0); state.keyboardAiming = false;
+  }
   const direction = axis(state, 'rollRight', 'rollLeft');
   let roll = 0;
   if (direction === 0) state.rollHeld = 0;
@@ -193,8 +221,8 @@ export function readInput(state, dt) {
     strafe: axis(state, 'strafeRight', 'strafeLeft'),
     throttleDelta: clamp1(axis(state, 'faster', 'slower') + state.pad.throttle),
     throttleSet: null, throttleZero: false, toggleFA: false,
-    boost: state.held.has('boost'),
-    fire: state.mouse.left || state.pad.fire,
+    boost: state.held.has('boost') || state.pad.boost,
+    fire: state.held.has('guns') || state.mouse.left || state.pad.fire,
     missile: take('missile'),
   };
   for (const action of ONCE) out[action] = take(action);

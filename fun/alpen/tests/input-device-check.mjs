@@ -279,7 +279,7 @@ try {
     const canvas = new EventTarget(), touchPause = new EventTarget();
     let quiets = 0;
     const context = vm.createContext({ rider, game, canvas, touchPause, input: f.input, RIDER, SCORE,
-      curtainPointers: new Map(), curtainClickReady: false, curtainClickDevice: null,
+      curtainPointers: new Map(), curtainRelease: null,
       pausedRendered: false, pausedWorldReady: false, contextLost: false, rearmProps: false,
       runStarted: true, bootReady: true, controllerNotice: { hidden: true },
       restart() { rider.reset(-1000, 0); }, showMuted() {}, trackRunStart() {},

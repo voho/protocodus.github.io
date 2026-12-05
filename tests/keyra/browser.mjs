@@ -133,12 +133,18 @@ async function exercise(browser) {
   await page.mouse.up();
   assert.equal(await pressed(page, 64), 'false');
 
-  for (let index = 0; index < 13; ++index) {
+  const presets = page.locator('#presets button');
+  assert.equal(await presets.count(), 15);
+  for (let index = 0; index < await presets.count(); ++index) {
     const button = page.locator('#preset-' + index);
     await button.click();
     assert.equal(await button.getAttribute('aria-pressed'), 'true');
   }
+  assert.equal(await page.locator('#control-preparation').inputValue(), '2');
+  await page.locator('#control-temperament').selectOption('4');
   await page.locator('#preset-0').click();
+  assert.equal(await page.locator('#control-preparation').inputValue(), '0');
+  assert.equal(await page.locator('#control-temperament').inputValue(), '4');
   await page.locator('#control-width').focus();
   await page.keyboard.press('Home');
   await page.keyboard.press('ArrowRight');

@@ -34,7 +34,7 @@ function displayValue(id, value) {
   return Math.round(100 * sliderPosition(id, value)) + '%';
 }
 
-export function createPanel({ controls, presets, bodies, micNames, onPreset, onControl, initialPreset = 0 }) {
+export function createPanel({ controls, presets, bodies, micNames, preparations, temperaments, onPreset, onControl, initialPreset = 0 }) {
   const catalog = new Map(controls.map(control => [control.id, control]));
   const values = Object.fromEntries(controls.map(control => [control.id, control.initial]));
   const refresh = new Map();
@@ -101,6 +101,18 @@ export function createPanel({ controls, presets, bodies, micNames, onPreset, onC
     parent.append(row);
   }
 
+  function addChoice(parent, id, names) {
+    const row = element('div', 'parameter');
+    const label = element('label', 'parameter-name', catalog.get(id).name);
+    const select = element('select');
+    select.id = label.htmlFor = 'control-' + id;
+    names.forEach((name, index) => select.add(new Option(name, String(index))));
+    select.addEventListener('change', () => edit(id, Number(select.value)));
+    refresh.set(id, value => { select.value = String(value); });
+    row.append(label, select);
+    parent.append(row);
+  }
+
   const bodyGroup = element('div', 'body-options');
   bodyGroup.id = 'control-body';
   bodyGroup.setAttribute('role', 'group');
@@ -118,7 +130,10 @@ export function createPanel({ controls, presets, bodies, micNames, onPreset, onC
 
   addRange(document.getElementById('master'), 'gain');
   for (const id of voicing) addRange(document.getElementById('voicing'), id);
+  addChoice(document.getElementById('voicing'), 'temperament', temperaments);
   for (const id of cabinet) addRange(document.getElementById('cabinet'), id);
+  addChoice(document.getElementById('cabinet'), 'preparation', preparations);
+  for (const id of ['prepAmount', 'prepPosition']) addRange(document.getElementById('cabinet'), id);
   for (const id of ['soft', 'sostenuto', 'sustain']) {
     addRange(document.getElementById('position-' + id), id, 'pedal-position', catalog.get(id).name + ' position');
   }

@@ -10,7 +10,8 @@ int main() {
               << "// Required Notice: Copyright (c) 2026 Protocodus (https://protocodus.cz)\n"
               << "export const controls = [\n";
     for (const auto& c : web::controls) {
-        const char* kind = c.type == web::ControlType::body ? "choice" :
+        const char* kind = c.type == web::ControlType::body || c.type == web::ControlType::preparation ||
+                           c.type == web::ControlType::temperament ? "choice" :
             c.type == web::ControlType::polarity ? "toggle" : "range";
         std::cout << "  {id:" << std::quoted(c.id) << ",name:" << std::quoted(c.name)
                   << ",min:" << c.minimum << ",max:" << c.maximum << ",initial:" << web::read(c, initial)
@@ -21,6 +22,10 @@ int main() {
         const int value = static_cast<int>(body);
         std::cout << "  {name:" << std::quoted(keyra::bodyNames[value]) << ",value:" << value << "},\n";
     }
+    std::cout << "];\nexport const preparations = [";
+    for (auto name : keyra::preparationNames) std::cout << std::quoted(name) << ",";
+    std::cout << "];\nexport const temperaments = [";
+    for (auto name : keyra::temperamentNames) std::cout << std::quoted(name) << ",";
     std::cout << "];\nexport const micNames = [";
     for (auto name : keyra::micNames) std::cout << std::quoted(name) << ",";
     std::cout << "];\nexport const presets = [\n";

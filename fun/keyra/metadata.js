@@ -23,7 +23,7 @@ export const controls = [
   {id:"micXY",name:"XY mics",min:0,max:1,initial:0,kind:"range"},
   {id:"micLive",name:"Live mics",min:0,max:1,initial:0,kind:"range"},
   {id:"micDistant",name:"Distant mics",min:0,max:1,initial:0,kind:"range"},
-  {id:"room",name:"Room size",min:0,max:1,initial:0.6,kind:"range"},
+  {id:"room",name:"Room",min:0,max:1,initial:0.6,kind:"range"},
   {id:"felt",name:"Practice felt",min:0,max:1,initial:0,kind:"range"},
   {id:"micTube",name:"Tube mic",min:0,max:1,initial:0,kind:"range"},
   {id:"invertClose",name:"Close mic polarity",min:0,max:1,initial:0,kind:"toggle"},
@@ -31,6 +31,10 @@ export const controls = [
   {id:"invertLive",name:"Live mic polarity",min:0,max:1,initial:0,kind:"toggle"},
   {id:"invertDistant",name:"Distant mic polarity",min:0,max:1,initial:0,kind:"toggle"},
   {id:"invertTube",name:"Tube mic polarity",min:0,max:1,initial:0,kind:"toggle"},
+  {id:"preparation",name:"Preparation",min:0,max:2,initial:0,kind:"choice"},
+  {id:"prepAmount",name:"Preparation amount",min:0,max:1,initial:0,kind:"range"},
+  {id:"prepPosition",name:"String position",min:0.08,max:0.5,initial:0.3,kind:"range"},
+  {id:"temperament",name:"Temperament",min:0,max:7,initial:0,kind:"choice"},
 ];
 export const bodies = [
   {name:"Concert Grand",value:0},
@@ -39,19 +43,23 @@ export const bodies = [
   {name:"Baby Grand",value:2},
   {name:"Upright",value:3},
 ];
+export const preparations = ["Off","Bolt","Plucked",];
+export const temperaments = ["Equal","Pythagorean","Just","Meantone 1/4","Werckmeister III","Kirnberger III","Vallotti","Kellner (Bach)",];
 export const micNames = ["Close","XY","Live","Distant","Tube",];
 export const presets = [
-  {name:"Concert Grand",values:{width:0.75,body:0,hammer:0,age:0,detune:0.3,stretch:1,dynamics:0.5,lid:1,soundboard:0.5,sympathetic:0.5,duplex:0.5,micClose:1,micXY:0,micLive:0,micDistant:0,room:0.6,felt:0,micTube:0,}},
-  {name:"Studio Grand",values:{width:0.6,body:4,hammer:0.3,age:0,detune:0.25,stretch:1,dynamics:0.45,lid:1,soundboard:0.4,sympathetic:0.35,duplex:0.5,micClose:0.9,micXY:0.45,micLive:0,micDistant:0,room:0.3,felt:0,micTube:0,}},
-  {name:"Parlor Grand",values:{width:0.75,body:1,hammer:0,age:0,detune:0.3,stretch:1,dynamics:0.5,lid:1,soundboard:0.5,sympathetic:0.5,duplex:0.5,micClose:1,micXY:0,micLive:0,micDistant:0,room:0.2,felt:0,micTube:0,}},
-  {name:"Baby Grand",values:{width:0.75,body:2,hammer:0.1,age:0.15,detune:0.35,stretch:1,dynamics:0.5,lid:1,soundboard:0.5,sympathetic:0.5,duplex:0.5,micClose:0.72,micXY:0.54,micLive:0,micDistant:0,room:0.15,felt:0,micTube:0,}},
-  {name:"Upright",values:{width:0.75,body:3,hammer:0,age:0.2,detune:0.4,stretch:1,dynamics:0.5,lid:1,soundboard:0.5,sympathetic:0.5,duplex:0,micClose:1,micXY:0,micLive:0,micDistant:0,room:0.15,felt:0,micTube:0,}},
-  {name:"Felt Nocturne",values:{width:0.65,body:0,hammer:-0.3,age:0.1,detune:0.3,stretch:1,dynamics:0.4,lid:0.5,soundboard:0.55,sympathetic:0.5,duplex:0.3,micClose:1,micXY:0.75,micLive:0,micDistant:0,room:0.35,felt:0.6,micTube:0,}},
-  {name:"Open Strings",values:{width:0.9,body:0,hammer:0,age:0,detune:0.35,stretch:1,dynamics:0.55,lid:1,soundboard:0.7,sympathetic:1,duplex:1,micClose:0.42,micXY:0.42,micLive:0.67,micDistant:0,room:0.7,felt:0,micTube:0,}},
-  {name:"Distant Hall",values:{width:0.9,body:0,hammer:-0.1,age:0,detune:0.3,stretch:1,dynamics:0.55,lid:1,soundboard:0.6,sympathetic:0.6,duplex:0.5,micClose:0,micXY:0.2,micLive:0.44,micDistant:0.64,room:0.9,felt:0,micTube:0,}},
-  {name:"Warm Walnut",values:{width:0.7,body:1,hammer:-0.5,age:0.25,detune:0.35,stretch:1,dynamics:0.5,lid:0.5,soundboard:0.6,sympathetic:0.6,duplex:0.4,micClose:0.7,micXY:0.7,micLive:0.3,micDistant:0,room:0.25,felt:0,micTube:0,}},
-  {name:"Old Parlor",values:{width:0.7,body:1,hammer:-0.2,age:0.8,detune:0.6,stretch:0.8,dynamics:0.5,lid:0.5,soundboard:0.5,sympathetic:0.6,duplex:0.6,micClose:0.71,micXY:0,micLive:0.95,micDistant:0,room:0.2,felt:0,micTube:0,}},
-  {name:"Felt Upright",values:{width:0.6,body:3,hammer:-0.4,age:0.3,detune:0.4,stretch:1,dynamics:0.4,lid:0.5,soundboard:0.5,sympathetic:0.4,duplex:0,micClose:1,micXY:0.8,micLive:0.65,micDistant:0,room:0.15,felt:0.7,micTube:0,}},
-  {name:"Pop Upright",values:{width:0.55,body:3,hammer:0.6,age:0.1,detune:0.3,stretch:1,dynamics:0.4,lid:1,soundboard:0.4,sympathetic:0.3,duplex:0,micClose:0.82,micXY:0.33,micLive:0,micDistant:0,room:0.1,felt:0,micTube:0,}},
-  {name:"Bar Piano",values:{width:0.7,body:3,hammer:0.5,age:0.7,detune:1,stretch:0.6,dynamics:0.45,lid:1,soundboard:0.5,sympathetic:0.5,duplex:0,micClose:0.72,micXY:0,micLive:0.96,micDistant:0,room:0.35,felt:0,micTube:0,}},
+  {name:"Concert Grand",values:{width:0.75,body:0,hammer:0,age:0,detune:0.3,stretch:1,dynamics:0.5,lid:1,soundboard:0.5,sympathetic:0.5,duplex:0.5,micClose:1,micXY:0,micLive:0,micDistant:0,room:0.6,felt:0,micTube:0,preparation:0,prepAmount:0,prepPosition:0.3,}},
+  {name:"Studio Grand",values:{width:0.6,body:4,hammer:0,age:0,detune:0.25,stretch:1,dynamics:0.45,lid:1,soundboard:0.4,sympathetic:0.35,duplex:0.5,micClose:0.9,micXY:0.45,micLive:0,micDistant:0,room:0.3,felt:0,micTube:0,preparation:0,prepAmount:0,prepPosition:0.3,}},
+  {name:"Parlor Grand",values:{width:0.75,body:1,hammer:0,age:0,detune:0.3,stretch:1,dynamics:0.5,lid:1,soundboard:0.5,sympathetic:0.5,duplex:0.5,micClose:1,micXY:0,micLive:0,micDistant:0,room:0.2,felt:0,micTube:0,preparation:0,prepAmount:0,prepPosition:0.3,}},
+  {name:"Baby Grand",values:{width:0.75,body:2,hammer:0.1,age:0.15,detune:0.35,stretch:1,dynamics:0.5,lid:1,soundboard:0.5,sympathetic:0.5,duplex:0.5,micClose:0.83,micXY:0.62,micLive:0,micDistant:0,room:0.15,felt:0,micTube:0,preparation:0,prepAmount:0,prepPosition:0.3,}},
+  {name:"Upright",values:{width:0.75,body:3,hammer:0,age:0.2,detune:0.4,stretch:1,dynamics:0.5,lid:1,soundboard:0.5,sympathetic:0.5,duplex:0,micClose:1,micXY:0,micLive:0,micDistant:0,room:0.15,felt:0,micTube:0,preparation:0,prepAmount:0,prepPosition:0.3,}},
+  {name:"Felt Nocturne",values:{width:0.65,body:0,hammer:-0.3,age:0.1,detune:0.3,stretch:1,dynamics:0.4,lid:0.5,soundboard:0.55,sympathetic:0.5,duplex:0.3,micClose:1,micXY:1,micLive:0.75,micDistant:0.3,room:0.35,felt:0.6,micTube:0.75,preparation:0,prepAmount:0,prepPosition:0.3,}},
+  {name:"Open Strings",values:{width:0.9,body:0,hammer:0,age:0,detune:0.35,stretch:1,dynamics:0.55,lid:1,soundboard:0.7,sympathetic:1,duplex:1,micClose:0.42,micXY:0.42,micLive:0.67,micDistant:0,room:0.7,felt:0,micTube:0,preparation:0,prepAmount:0,prepPosition:0.3,}},
+  {name:"Distant Hall",values:{width:0.9,body:0,hammer:-0.1,age:0,detune:0.3,stretch:1,dynamics:0.55,lid:1,soundboard:0.6,sympathetic:0.6,duplex:0.5,micClose:0,micXY:0.2,micLive:0.44,micDistant:0.64,room:0.9,felt:0,micTube:0,preparation:0,prepAmount:0,prepPosition:0.3,}},
+  {name:"Warm Walnut",values:{width:0.7,body:1,hammer:-0.5,age:0.25,detune:0.35,stretch:1,dynamics:0.5,lid:0.5,soundboard:0.6,sympathetic:0.6,duplex:0.4,micClose:0.7,micXY:0.7,micLive:0.3,micDistant:0,room:0.25,felt:0,micTube:0,preparation:0,prepAmount:0,prepPosition:0.3,}},
+  {name:"Old Parlor",values:{width:0.7,body:1,hammer:-0.2,age:0.8,detune:0.6,stretch:0.8,dynamics:0.5,lid:0.5,soundboard:0.5,sympathetic:0.6,duplex:0.6,micClose:0.75,micXY:0,micLive:1,micDistant:0,room:0.2,felt:0,micTube:0,preparation:0,prepAmount:0,prepPosition:0.3,}},
+  {name:"Felt Upright",values:{width:0.6,body:3,hammer:-0.4,age:0.3,detune:0.4,stretch:1,dynamics:0.4,lid:0.5,soundboard:0.5,sympathetic:0.4,duplex:0,micClose:1,micXY:1,micLive:1,micDistant:0.8,room:0.15,felt:0.62,micTube:1,preparation:0,prepAmount:0,prepPosition:0.3,}},
+  {name:"Pop Upright",values:{width:0.55,body:3,hammer:0.6,age:0.1,detune:0.3,stretch:1,dynamics:0.4,lid:1,soundboard:0.4,sympathetic:0.3,duplex:0,micClose:0.99,micXY:0.4,micLive:0,micDistant:0,room:0.1,felt:0,micTube:0,preparation:0,prepAmount:0,prepPosition:0.3,}},
+  {name:"Bar Piano",values:{width:0.7,body:3,hammer:0.5,age:0.7,detune:1,stretch:0.6,dynamics:0.45,lid:1,soundboard:0.5,sympathetic:0.5,duplex:0,micClose:0.72,micXY:0,micLive:0.96,micDistant:0,room:0.35,felt:0,micTube:0,preparation:0,prepAmount:0,prepPosition:0.3,}},
+  {name:"Prepared Bolt",values:{width:0.8,body:0,hammer:0,age:0.1,detune:0.3,stretch:1,dynamics:0.55,lid:1,soundboard:0.65,sympathetic:0.7,duplex:0.5,micClose:0.8,micXY:0.4,micLive:0.3,micDistant:0,room:0.5,felt:0,micTube:0,preparation:1,prepAmount:0.65,prepPosition:0.27,}},
+  {name:"Plucked Grand",values:{width:0.75,body:0,hammer:0.2,age:0,detune:0.25,stretch:1,dynamics:0.6,lid:1,soundboard:0.6,sympathetic:0.75,duplex:0.6,micClose:0.9,micXY:0.4,micLive:0.25,micDistant:0,room:0.5,felt:0,micTube:0,preparation:2,prepAmount:0.75,prepPosition:0.14,}},
 ];
