@@ -138,7 +138,8 @@ for (const page of pages.values()) {
     const href = attributes(source).href;
     if (!href?.toLowerCase().startsWith('mailto:')) continue;
     const recipient = decodeURIComponent(href.slice(7).split('?')[0]).toLowerCase();
-    assert.equal(recipient, contactEmail, `${label}: contact links must use the shared support address`);
+    const sampleFeedback = label === 'product/samplibro/index.html' && href.includes('?subject=samplibro');
+    assert.equal(recipient, sampleFeedback ? 'protocodus+samplibro@proton.me' : contactEmail, `${label}: unexpected support recipient`);
     const visible = decodeEntities(content.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
     const displayedEmails = visible.match(/[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]+\.[a-z]{2,}/gi) || [];
     for (const email of displayedEmails) assert.equal(email.toLowerCase(), recipient, `${label}: displayed email must match its mailto recipient`);

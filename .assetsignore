@@ -34,3 +34,4 @@ scripts/keyra/**
 scripts/oregana/**
 product/SCREENSHOTS.md
 wrangler.jsonc
+worker/**
