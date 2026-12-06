@@ -199,8 +199,31 @@ assert.match(samplibro, /href="https:\/\/github\.com\/protocodus\/samplibro-publ
 for (const file of ['macos.dmg', 'windows-setup.exe', 'windows.msi', 'linux.AppImage', 'linux.deb', 'linux.rpm']) {
   assert.ok(samplibro.includes(`https://github.com/protocodus/samplibro-public/releases/latest/download/samplibro-${file}`), `samplibro links the latest ${file}`);
 }
-for (const tier of ['Plus', 'Premium', 'Founder']) {
-  assert.ok(samplibro.includes(`https://protocodus.gumroad.com/l/samplibro?variant=${tier}&amp;`), `samplibro sells ${tier} on Gumroad`);
-}
+assert.doesNotMatch(samplibro, /\b(?:Plus|Founder)\b|come with Premium/);
+assert.match(samplibro, /kick AND 808 AND NOT\(wet OR live\)/);
+assert.match(samplibro, /\$29<\/strong> First 10[\s\S]+\$59<\/strong> Next 90[\s\S]+\$79<\/strong> Regular price/);
+assert.match(samplibro, /protocodus\.gumroad\.com\/l\/samplibro\?/);
 assert.doesNotMatch(samplibro, /available soon|coming soon/i, 'samplibro no longer says it is coming');
 console.log(`Catalog checks passed: ${catalog.products.length} Shop releases, ${actualVideos.size} videos, ${actualPlaylists.size} playlists, ${commerceLinks} tagged Shop links, Riffle and samplibro first, Riffle available soon, samplibro free edition linked.`);
+
+// Only verified, limited Premium options can drive the storefront counters.
+const { readOffers } = await import('../worker/samplibro.mjs');
+const option = (price, left) => ({
+  name: 'Premium', id: String(price), price_difference_cents: price * 100, quantity_left: left,
+});
+const storefront = (options, discount_code = null) => {
+  const product = { long_url: 'https://protocodus.gumroad.com/l/samplibro', currency_code: 'usd',
+    price_cents: 0, is_published: false, options };
+  const data = JSON.stringify({ props: { product, discount_code } }).replaceAll('"', '&quot;');
+  return `<div id="app" data-page="${data}"></div>`;
+};
+const prices = [option(79, null), option(59, 81), option(29, 0)];
+assert.deepEqual(readOffers(storefront(prices)), {
+  published: false, offers: [
+    { id: '29', price: 29, left: 0 }, { id: '59', price: 59, left: 81 }, { id: '79', price: 79, left: null },
+  ],
+});
+for (const invalid of [prices.slice(1), [...prices, option(29, 4)], [option(29, 11), ...prices.slice(0, 2)],
+  [option(29, null), ...prices.slice(0, 2)]]) assert.throws(() => readOffers(storefront(invalid)));
+assert.throws(() => readOffers(storefront(prices, 'FIRST100')));
+assert.throws(() => readOffers('<html></html>'));

@@ -54,8 +54,16 @@ try {
   const context = await browser.newContext({ serviceWorkers: 'block', reducedMotion: 'reduce' });
   context.setDefaultTimeout(15000);
   await context.addInitScript(() => { window.protocodusAnalyticsConfig = { debug: true }; });
+  let stock = [10, 90];
   await context.route('**/*', async route => {
     const url = new URL(route.request().url());
+    if (url.origin === origin && url.pathname === '/api/samplibro') {
+      return route.fulfill({ json: {
+        downloads: Boolean(stock),
+        inventory: stock && { published: true, offers: [29, 59, 79].map((price, i) =>
+          ({ price, left: stock[i] ?? null, id: 'option-' + price + '==' })) },
+      } });
+    }
     if (url.origin === origin) return route.continue();
     externalRequests.add(url.origin);
     const script = route.request().resourceType() === 'script';
@@ -151,6 +159,22 @@ try {
       await page.screenshot({ path: resolve(output, `${slug}-${width}.png`), fullPage: true, animations: 'disabled' });
     }
     reports.push({ route, width, ...report });
+  }
+  current = 'Samplibro launch prices';
+  for (const [counts, price, labels] of [
+    [[10, 90], 29, ['10 left', '90 left']],
+    [[0, 73], 59, ['Sold out', '73 left']],
+    [[0, 0], 79, ['Sold out', 'Sold out']],
+    [null, null, ['Launch offer', 'Launch offer']],
+  ]) {
+    stock = counts;
+    await page.goto(origin + '/product/samplibro/?case=' + price + '#download');
+    const buy = page.locator('[data-analytics-cta="editions_buy"]');
+    await page.waitForFunction(expected => document.querySelector('#sale-status').textContent.startsWith(expected),
+      price ? 'Gumroad confirms' : 'Check Gumroad');
+    assert.deepEqual(await page.locator('.launch-prices span').allTextContents(), labels);
+    assert.equal(new URL(await buy.getAttribute('href')).searchParams.get('option'), price ? 'option-' + price + '==' : null);
+    assert.equal(await page.locator('.samplibro-download-grid').isVisible(), Boolean(stock));
   }
   current = 'Homepage → Riffle navigation';
   await page.goto(origin + '/');

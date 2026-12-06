@@ -46,7 +46,7 @@
 /* The app's light theme; amber darkened to keep text contrast on the pale band. */
 .samplibro-derive { background: #eceef3; color: #161921; --fg: #161921; --fg-muted: #444b5a; --fg-faint: #4f5666; --line: #1619211f; --signal: #8a5608; --accent: #8a5608; }
 .samplibro-derive .tag { color: #4a4fa8; }
-.samplibro-derive-shot { max-width: 380px; justify-self: center; }
+.samplibro-derive-shot { max-width: 100%; justify-self: center; }
 .samplibro-disclosure { border-block-end: 1px solid var(--line); padding-block: 1rem; }
 .samplibro-disclosure summary { cursor: pointer; font-size: .86rem; font-weight: 500; padding-block: .25rem; }
 .samplibro-disclosure p { font-size: .86rem; color: var(--fg-muted); margin: .8rem 0; }
@@ -64,15 +64,23 @@
 .samplibro-platform p { font-size: .82rem; color: var(--fg-muted); margin: .5rem 0 1.5rem; }
 .samplibro-platform .samplibro-get { align-self: flex-start; }
 .samplibro-platform small a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
-.samplibro-edition-buy { display: inline-block; margin-top: 1rem; font-size: .88rem; }
 .samplibro-platform small { margin-top: auto; padding-top: 1rem; font-size: .72rem; color: var(--fg-muted); }
-.samplibro-editions { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 1rem; margin-top: 1rem; }
+.samplibro-editions { display: grid; grid-template-columns: 1fr 1.25fr; gap: 1rem; margin-top: 2rem; }
+.samplibro-download [hidden] { display: none; }
+.samplibro-editions .library-size { display: block; margin: .5rem 0; font-size: clamp(1.4rem, 3vw, 2.4rem); font-weight: 500; letter-spacing: -.04em; }
+.samplibro-editions article:last-child { background: #ffffff04; border-color: #eab24e66; }
+.samplibro-editions h3, .launch-prices .current-price { color: var(--accent); }
+.samplibro-editions .btn { margin-top: 1.3rem; }
+.launch-prices { padding: 0; margin-top: 1rem; list-style: none; font-variant-numeric: tabular-nums; }
+.launch-prices li { display: flex; align-items: center; gap: .8rem; font-size: .9rem; border-top: 1px solid var(--line); padding: .65rem 0; }
+.launch-prices strong { min-width: 3ch; font-size: 1.2rem; }
+.launch-prices span { margin-left: auto; font-size: .82rem; text-align: right; }
+.launch-prices .sold-out, .activation { color: var(--fg-muted); }
+.activation { margin-top: 1.25rem; font-size: .95rem; }
+.samplibro-editorial code { color: var(--accent); font-size: .92em; }
 .samplibro-editions article { padding: clamp(1.2rem, 2.5vw, 2rem); border: 1px solid var(--line); border-radius: 10px; }
 .samplibro-editions h3 { font-size: 1.2rem; font-weight: 500; }
-.samplibro-editions .samplibro-founder { border: 1px solid transparent; background: linear-gradient(#1b1d26, #1b1d26) padding-box, linear-gradient(90deg, #e8574a, #f2873a, #f6b31c, #3fc4a8, #3f7fe8) border-box; }
 .samplibro-editions p { font-size: .88rem; color: var(--fg-muted); margin-top: .5rem; }
-.samplibro-buy { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.5rem; margin-top: 1.5rem; }
-.samplibro-buy p { font-size: .88rem; color: var(--fg-muted); }
 .samplibro-support { text-align: center; }
 .samplibro-support .lede { max-width: 55ch; margin-inline: auto; }
 .samplibro-support .text-link { display: inline-block; margin-top: 1.5rem; }
