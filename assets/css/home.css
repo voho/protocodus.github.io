@@ -20,12 +20,16 @@
 .rack-intro { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: end; gap: 1rem clamp(2rem, 6vw, 5rem); margin-bottom: clamp(2rem, 4vw, 3rem); }
 .rack-intro .title { margin-top: 0; }
 .rack-intro p { max-width: 62ch; color: var(--fg-muted); line-height: 1.6; }
-.rack-columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(1.5rem, 3.5vw, 3rem); align-items: start; }
+/* Groups flow through three columns like text, so long groups continue in the next column and the columns end level. */
+.rack-columns { columns: 3; column-gap: clamp(1.5rem, 3.5vw, 3rem); }
+.rack-column + .rack-column { margin-top: clamp(2rem, 4vw, 2.75rem); }
+.rack-heading { break-after: avoid; break-inside: avoid; }
+.rack-list .product-card { break-inside: avoid; }
 .rack-heading { display: flex; justify-content: space-between; padding-bottom: .8rem; border-bottom: 1px solid var(--accent); color: var(--accent); font-size: .95rem; font-weight: 600; }
 .rack-heading span { color: var(--fg-faint); font-weight: 400; }
-.rack-list .product-card { display: grid; grid-template-columns: 3rem minmax(0, 1fr) auto; align-items: center; gap: .9rem; padding: .7rem 0; background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; position: relative; transition: background var(--interaction); }
+.rack-list .product-card { display: grid; grid-template-columns: 3rem minmax(0, 1fr) auto; align-items: center; gap: .9rem; padding: .7rem .9rem; background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; position: relative; transition: background var(--interaction); }
 .rack-list .product-card:is(:hover, :focus-within) { background: #ffffff06; }
-/* The title link stretches over the whole row; Try and Shop sit above it. */
+/* The title link stretches over the whole row; Try and Buy sit above it. */
 .rack-list .product-body h3 a::after { content: ""; position: absolute; inset: 0; }
 .rack-list .product-actions { position: relative; z-index: 1; }
 .rack-list .product-shot img { width: 3rem; height: 3rem; object-fit: cover; border-radius: 6px; }
@@ -38,10 +42,7 @@
 .rack-list .product-actions { margin: 0; flex-wrap: nowrap; gap: .9rem; }
 .rack-list :is(.store-link, .product-try) { display: inline-flex; align-items: center; gap: .3rem; min-height: 32px; color: var(--signal); font-size: .8rem; font-weight: 500; white-space: nowrap; }
 .rack-list :is(.store-link, .product-try):hover { text-decoration: underline; text-underline-offset: 4px; }
-.rack-list .store-link img { width: 1.25rem; height: auto; }
 .wip-badge { display: inline-block; margin-left: .35rem; padding: .05rem .4rem; border: 1px solid var(--line-lift); border-radius: 4px; color: var(--fg-faint); font-size: .625rem; font-weight: 600; letter-spacing: .06em; vertical-align: .15em; }
-.rack-tools { margin-top: clamp(2.5rem, 5vw, 3.5rem); }
-.rack-tools .rack-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: clamp(1.5rem, 3.5vw, 3rem); }
 .rack-tools .p-podcare .product-shot img { object-fit: contain; background: #15181b; }
 
 .fun-strip { padding-block: 2.5rem; }
@@ -70,7 +71,7 @@
 .footer-company .footer-meta { margin-top: 1.5rem; }
 
 @media (max-width: 1100px) {
-  .rack-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rack-columns { columns: 2; }
   .fun-links { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 880px) {
@@ -78,7 +79,7 @@
   .hero-slide-shot { margin-right: 0; }
   .hero-slide-shot img { border-radius: 10px; }
   .rack-intro, .footer-top { grid-template-columns: 1fr; }
-  .rack-columns, .rack-tools .rack-list { grid-template-columns: 1fr; }
+  .rack-columns { columns: 1; }
   .fun-links { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .company-details { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

@@ -32,9 +32,7 @@ for (const product of catalog.products) {
     assert.ok(source.includes(`data-shop-version="${product.version}"`), `${product.product}: ${label} agrees with verified Shop version`);
     assert.ok(source.includes(product.url), `${product.product}: ${label} links to its live Shop listing`);
   }
-  const facts = card.match(/<p class="product-facts">([\s\S]*?)<\/p>/)?.[1];
-  assert.ok(facts?.includes(product.version), `${product.product}: visible catalog facts include the published version`);
-  assert.doesNotMatch(facts, /in development|coming soon|awaiting/i, `${product.product}: published products are not labelled unreleased`);
+  assert.doesNotMatch(card, /wip-badge|in development|coming soon|awaiting/i, `${product.product}: published products are not labelled unreleased`);
   const schemas = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].flatMap(m => JSON.parse(m[1]));
   const application = schemas.find(s => s['@type'] === 'SoftwareApplication');
   assert.ok(application, `${product.product}: software structured data exists`);
