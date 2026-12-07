@@ -121,11 +121,18 @@
 .samplibro-compare thead small { display: block; margin-top: .25rem; font-size: .68rem; font-weight: 400; color: var(--fg-muted); }
 .samplibro-compare tbody th { text-align: left; font-weight: 400; color: var(--fg); min-width: 15rem; }
 .samplibro-compare th:first-child { position: sticky; left: 0; background: var(--bg-well); z-index: 1; }
-.samplibro-compare tbody tr:last-child > * { border-bottom: 0; }
+.samplibro-compare tbody:last-child tr:last-child > * { border-bottom: 0; }
 .samplibro-compare .samplibro-us { background: var(--accent-subtle); white-space: nowrap; font-weight: 500; }
 .samplibro-compare thead .samplibro-us { color: var(--accent); }
 .samplibro-yes { color: var(--accent); font-weight: 600; }
 .samplibro-compare td:not(.samplibro-us) .samplibro-yes { color: var(--fg); }
 .samplibro-no { color: var(--fg-faint); }
+.samplibro-compare td.samplibro-has { background: rgba(74, 222, 128, 0.12); }
+.samplibro-compare td.samplibro-has .samplibro-yes { color: #6ee7a0; }
+.samplibro-compare td.samplibro-only { background: rgba(246, 209, 85, 0.16); }
+.samplibro-star { color: var(--brand-primrose); font-weight: 600; }
+/* The header spans every column; its label sticks so it stays in view while the table scrolls. */
+.samplibro-compare .samplibro-compare-section th { padding-top: 1.4rem; background: var(--panel); color: var(--fg-muted); font-size: .72rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+.samplibro-compare-section span { position: sticky; left: .6rem; }
 .samplibro-soon { color: var(--fg-muted); font-weight: 400; }
 .samplibro-compare-note { margin-top: 1.2rem; font-size: .78rem; color: var(--fg-muted); max-width: 75ch; }
