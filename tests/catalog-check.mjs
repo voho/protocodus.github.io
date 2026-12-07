@@ -10,7 +10,7 @@ const home = read('index.html');
 const pages = ['index.html', ...readdirSync(new URL('product/', root), { withFileTypes: true }).filter(e => e.isDirectory() && existsSync(new URL(`product/${e.name}/index.html`, root))).map(e => `product/${e.name}/index.html`)];
 const decode = text => text.replaceAll('&amp;', '&');
 const cards = [...home.matchAll(/<article\b[^>]*class="product-card p-([a-z0-9]+)\b/g)].map(m => m[1]);
-assert.equal(cards[0], 'riffle', 'Riffle leads Products');
+assert.equal(cards[0], 'samplibro', 'samplibro leads Products');
 assert.equal(cards.at(-1), 'podcare', 'Podcare follows all instruments and effects');
 assert.ok(home.indexOf('id="fun"') > home.indexOf('p-podcare'), 'Games follow Podcare');
 assert.equal((home.match(/id="software"/g) || []).length, 1, 'Software navigation retains a single destination');
@@ -188,12 +188,7 @@ function checkScreenshots(slug, label, socialPages) {
   assert.deepEqual(application.screenshot, screenshots, `${label} structured data lists the current screenshots`);
   return page;
 }
-const riffle = checkScreenshots('riffle', 'Riffle', ['product/riffle/index.html', 'index.html']);
-const samplibro = checkScreenshots('samplibro', 'samplibro', ['product/samplibro/index.html']);
-assert.doesNotMatch(`${riffle}\n${home}`, /nightly\.link|github\.com\/protocodus\/(?:rill|riffle)/, 'Riffle links no builds or source repository');
-assert.match(riffle, /ALPHA/);
-assert.match(riffle, /available soon/i);
-assert.equal(cards[1], 'samplibro', 'samplibro follows Riffle as the second flagship');
+const samplibro = checkScreenshots('samplibro', 'samplibro', ['product/samplibro/index.html', 'index.html']);
 assert.match(samplibro, /ALPHA/);
 assert.match(samplibro, /href="https:\/\/github\.com\/protocodus\/samplibro-public\/releases\/latest"[^>]*data-os-download[^>]*>Get free edition/, 'samplibro links its free edition, made direct for the visitor system');
 for (const file of ['macos.dmg', 'windows-setup.exe', 'windows.msi', 'linux.AppImage', 'linux.deb', 'linux.rpm']) {
@@ -204,7 +199,7 @@ assert.match(samplibro, /kick AND 808 AND NOT\(wet OR live\)/);
 assert.match(samplibro, /\$29<\/strong> First 10[\s\S]+\$59<\/strong> Next 90[\s\S]+\$79<\/strong> Regular price/);
 assert.match(samplibro, /protocodus\.gumroad\.com\/l\/samplibro\?/);
 assert.doesNotMatch(samplibro, /available soon|coming soon/i, 'samplibro no longer says it is coming');
-console.log(`Catalog checks passed: ${catalog.products.length} Shop releases, ${actualVideos.size} videos, ${actualPlaylists.size} playlists, ${commerceLinks} tagged Shop links, Riffle and samplibro first, Riffle available soon, samplibro free edition linked.`);
+console.log(`Catalog checks passed: ${catalog.products.length} Shop releases, ${actualVideos.size} videos, ${actualPlaylists.size} playlists, ${commerceLinks} tagged Shop links, samplibro first, samplibro free edition linked.`);
 
 // Only verified, limited Premium options can drive the storefront counters.
 const { readOffers } = await import('../worker/samplibro.mjs');

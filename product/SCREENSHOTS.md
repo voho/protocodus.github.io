@@ -219,14 +219,7 @@ Rack cover builder and the two machines from its panel kit. Panels were
 converted with Pillow (libwebp 1.6.0, method 6, quality 92). Fires is not
 added.
 
-Riffle is a private development alpha, marked as available soon. The site
-serves native screenshots from its private repository and links no builds or source.
-The 16 November update shows the original sixteen-track *Night ferry* session
-in Compact and Overview, in both appearances. The R1 gallery shows the current
-device panels, including an eight-piece kit in R1 Drums. The other workflow
-views show the 32-bar *Glass Current* session captured on 9 November. The
-[source manifest](riffle/ASSET_PROVENANCE.json) records revisions, capture details
-and SHA-256 hashes. Podcare retains its existing illustration.
+Podcare retains its existing illustration.
 
 ## Video and audio inventory
 
