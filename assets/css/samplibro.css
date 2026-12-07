@@ -81,6 +81,7 @@
 .samplibro-editions article { padding: clamp(1.2rem, 2.5vw, 2rem); border: 1px solid var(--line); border-radius: 10px; }
 .samplibro-editions h3 { font-size: 1.2rem; font-weight: 500; }
 .samplibro-editions p { font-size: .88rem; color: var(--fg-muted); margin-top: .5rem; }
+.samplibro-editions .edition-status { margin-top: 1.3rem; color: var(--accent); font-weight: 500; }
 .samplibro-support { text-align: center; }
 .samplibro-support .lede { max-width: 55ch; margin-inline: auto; }
 .samplibro-support .text-link { display: inline-block; margin-top: 1.5rem; }

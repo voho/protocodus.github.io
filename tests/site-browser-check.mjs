@@ -54,16 +54,8 @@ try {
   const context = await browser.newContext({ serviceWorkers: 'block', reducedMotion: 'reduce' });
   context.setDefaultTimeout(15000);
   await context.addInitScript(() => { window.protocodusAnalyticsConfig = { debug: true }; });
-  let stock = [10, 90];
   await context.route('**/*', async route => {
     const url = new URL(route.request().url());
-    if (url.origin === origin && url.pathname === '/api/samplibro') {
-      return route.fulfill({ json: {
-        downloads: Boolean(stock),
-        inventory: stock && { published: true, offers: [29, 59, 79].map((price, i) =>
-          ({ price, left: stock[i] ?? null, id: 'option-' + price + '==' })) },
-      } });
-    }
     if (url.origin === origin) return route.continue();
     externalRequests.add(url.origin);
     const script = route.request().resourceType() === 'script';
@@ -141,12 +133,7 @@ try {
     if (route === '/product/samplibro/') {
       await page.locator('[data-analytics-cta="hero_download"]').click();
       check(new URL(page.url()).hash === '#download', 'the hero CTA must reach the availability section');
-      for (const platform of ['macos', 'windows', 'linux']) {
-        const installer = page.locator(`#download a[data-analytics-cta="download_${platform}"][data-analytics-action="download_native"]`
-          + '[href^="https://github.com/protocodus/samplibro-public/releases/latest/download/"]');
-        check(await installer.count() === 1 && await installer.isVisible(),
-          `the availability section must offer a visible ${platform} installer`);
-      }
+      check(await page.locator('#download a[href]').count() === 0, 'no downloads or store links until samplibro is available');
     }
     await page.evaluate(() => scrollTo(0, 0));
     if (['/', '/product/samplibro/'].includes(route) || (route === '/product/acustra/' && [390, 1440].includes(width))) {
@@ -154,22 +141,6 @@ try {
       await page.screenshot({ path: resolve(output, `${slug}-${width}.png`), fullPage: true, animations: 'disabled' });
     }
     reports.push({ route, width, ...report });
-  }
-  current = 'Samplibro launch prices';
-  for (const [counts, price, labels] of [
-    [[10, 90], 29, ['10 left', '90 left']],
-    [[0, 73], 59, ['Sold out', '73 left']],
-    [[0, 0], 79, ['Sold out', 'Sold out']],
-    [null, null, ['Launch offer', 'Launch offer']],
-  ]) {
-    stock = counts;
-    await page.goto(origin + '/product/samplibro/?case=' + price + '#download');
-    const buy = page.locator('[data-analytics-cta="editions_buy"]');
-    await page.waitForFunction(expected => document.querySelector('#sale-status').textContent.startsWith(expected),
-      price ? 'Gumroad confirms' : 'Check Gumroad');
-    assert.deepEqual(await page.locator('.launch-prices span').allTextContents(), labels);
-    assert.equal(new URL(await buy.getAttribute('href')).searchParams.get('option'), price ? 'option-' + price + '==' : null);
-    assert.equal(await page.locator('.samplibro-download-grid').isVisible(), Boolean(stock));
   }
   current = 'Homepage → samplibro navigation';
   await page.goto(origin + '/');

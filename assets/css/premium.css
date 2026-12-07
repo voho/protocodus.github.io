@@ -18,6 +18,8 @@
 .demo-playlist .soundcloud-player { display: block; width: 100%; border: 0; border-radius: 6px; }
 .product-page .instrument-hero { padding-bottom: 5rem; }
 @media (max-width: 760px) {
+  .media-heading { display: block; }
+  .media-heading .lede { margin-top: 1rem; }
   .video-grid { grid-template-columns: 1fr; gap: 1.5rem; }
   .demo-playlist { padding: 1rem; }
 }

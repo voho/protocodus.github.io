@@ -1,6 +1,6 @@
 # Protocodus
 
-> Protocodus s.r.o. is an independent software and audio engineering studio based in Prague, Czech Republic, founded by Vojtěch Hordějčuk on March 5, 2026. Protocodus develops samplibro (a sample library browser with Free and Premium editions), Reason Rack Extensions (physically modelled acoustic instruments, circuit-modelled synthesizers, and audio effects for the Reason Studios Rack), command-line audio tools, and ad-free browser games.
+> Protocodus s.r.o. is an independent software and audio engineering studio based in Prague, Czech Republic, founded by Vojtěch Hordějčuk on March 5, 2026. Protocodus develops samplibro (a sample library browser, available soon), Reason Rack Extensions (physically modelled acoustic instruments, circuit-modelled synthesizers, and audio effects for the Reason Studios Rack), command-line audio tools, and ad-free browser games.
 
 ## Studio & Entity Information
 
@@ -20,7 +20,7 @@
 
 ## Flagship Software
 
-- [samplibro — Sample Library Browser](https://protocodus.cz/product/samplibro/): Alpha for macOS, Windows and Linux. Free includes every feature for up to 10,000 samples. Premium removes the limit on up to 3 computers. One-time pricing is $29 for the first 10 licenses, $59 for the next 90 and $79 thereafter. [Check availability](https://protocodus.cz/product/samplibro/#download). Search your own samples with local AI, recordings, Boolean queries (AND, OR, NOT and parentheses) or a reference track. Includes a sound map, audio and MIDI previews, SoundFont browsing, duplicate detection, editing, kit export and MCP support.
+- [samplibro — Sample Library Browser](https://protocodus.cz/product/samplibro/): Available soon for macOS, Windows and Linux. A Free edition will include every feature for up to 10,000 samples; Premium will remove the limit on up to 3 computers. Search your own samples with local AI, recordings, Boolean queries (AND, OR, NOT and parentheses) or a reference track. Includes a sound map, audio and MIDI previews, SoundFont browsing, duplicate detection, editing, kit export and MCP support.
 
 ## Acoustic & Modelled Instruments (Newest First)
 
