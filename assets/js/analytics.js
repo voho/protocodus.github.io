@@ -290,7 +290,7 @@
         observer.unobserve(element);
       });
     }, { threshold: 0.25 });
-    document.querySelectorAll('section[id], footer[id], .product-card, a.game').forEach(element => observer.observe(element));
+    document.querySelectorAll('section[id], footer[id], .product-card, a.game, a.fun-link').forEach(element => observer.observe(element));
   }
   const depths = new Set();
   function scrollDepth() {
