@@ -111,7 +111,7 @@ try {
       const overflowElements = overflow > 1 ? [...document.querySelectorAll('main *')].filter(element => {
         const box = element.getBoundingClientRect(); return box.width > 0 && (box.right > innerWidth + 1 || box.left < -1);
       }).slice(0, 8).map(element => `${element.tagName.toLowerCase()}.${element.className}`) : [];
-      return { imageCount: document.images.length, imageProblems, frames, overflow, overflowElements, title: document.title, firstProduct: document.querySelector('#products .product-card')?.className };
+      return { imageCount: document.images.length, imageProblems, frames, overflow, overflowElements, title: document.title, firstProduct: document.querySelector('main .product-card')?.className };
     });
     check(report.overflow <= 1, `horizontal overflow ${report.overflow}px: ${report.overflowElements.join(', ')}`);
     for (const problem of report.imageProblems) check(false, problem);
