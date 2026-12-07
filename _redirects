@@ -4,6 +4,7 @@
 /fun/patcher/index.html /fun/puzzles/?game=patcher 301
 /fun/hedgerow/ /fun/ 301
 /fun/hedgerow/* /fun/ 301
-/product/rill/ /product/riffle/ 301
-/product/rill/* /product/riffle/ 301
-/scripts/rill-capture/* /scripts/riffle-capture/:splat 301
+/product/riffle/ / 301
+/product/riffle/* / 301
+/product/rill/ / 301
+/product/rill/* / 301

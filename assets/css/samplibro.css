@@ -1,4 +1,4 @@
-/* samplibro: the Riffle page's editorial layout, in the app's own graphite and brightness ramp. */
+/* samplibro: an editorial product layout, in the app's own graphite and brightness ramp. */
 .p-samplibro { --bg: #14161c; --bg-well: #191c23; --line: #e2e6f015; --fg: #e9ebf0; --fg-muted: #a9b0bd; --fg-faint: #959cab; --accent: #eab24e; --accent-hover: #f0c06a; --accent-subtle: #eab24e18; --signal: #eab24e; --ramp: linear-gradient(90deg, #6866e8, #28b2bc 38%, #eab24e 72%, #f7eace); }
 .p-samplibro .site-header { background: #14161cf2; }
 .samplibro-subnav { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding-block: .7rem; border-bottom: 1px solid var(--line); }

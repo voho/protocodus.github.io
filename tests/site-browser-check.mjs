@@ -40,11 +40,11 @@ for (const entry of directories) {
   if (!entry.isDirectory()) continue;
   if (await stat(resolve(root, 'product', entry.name, 'index.html')).catch(() => null)) productRoutes.push(`/product/${entry.name}/`);
 }
-assert.ok(productRoutes.includes('/product/riffle/'), 'Riffle must be a published product route');
+assert.ok(productRoutes.includes('/product/samplibro/'), 'samplibro must be a published product route');
 const allRoutes = ['/', '/fun/', ...productRoutes.sort()];
 const cases = [
   ...[390, 1440].flatMap(width => allRoutes.map(route => ({ width, route }))),
-  ...[320, 768].flatMap(width => ['/', '/product/riffle/', '/product/samplibro/', '/product/acustra/'].map(route => ({ width, route }))),
+  ...[320, 768].flatMap(width => ['/', '/product/samplibro/', '/product/acustra/'].map(route => ({ width, route }))),
 ];
 const issues = [], reports = [], externalRequests = new Set();
 let browser, page, current = 'startup';
@@ -120,7 +120,7 @@ try {
       check(frame.width >= 200 && frame.height >= 200, `${frame.provider} player is only ${frame.width}×${frame.height}`);
       check(frame.left >= -1 && frame.right <= width + 1, `${frame.provider} player escapes the viewport`);
     }
-    if (route === '/') check(report.firstProduct?.includes('p-riffle'), 'Riffle must be the first product in the catalog');
+    if (route === '/') check(report.firstProduct?.includes('p-samplibro'), 'samplibro must be the first product in the catalog');
     const menu = page.locator('.menu-toggle');
     if (await menu.isVisible()) {
       await menu.click();
@@ -138,23 +138,18 @@ try {
       const after = await page.evaluate(id => window.dataLayer.filter(row => row.event === 'protocodus.shop_click' && row.analytics?.cta_id === id).length, cta);
       check(after === before + 1, 'shop CTA must produce exactly one semantic event');
     }
-    if (['/product/riffle/', '/product/samplibro/'].includes(route)) {
+    if (route === '/product/samplibro/') {
       await page.locator('[data-analytics-cta="hero_download"]').click();
       check(new URL(page.url()).hash === '#download', 'the hero CTA must reach the availability section');
-      if (route === '/product/riffle/') {
-        const downloads = await page.locator('#download a[href*="github.com"], #download a[data-analytics-action="download_native"]').count();
-        check(downloads === 0, 'no downloads or repository links until it is available');
-      } else {
-        for (const platform of ['macos', 'windows', 'linux']) {
-          const installer = page.locator(`#download a[data-analytics-cta="download_${platform}"][data-analytics-action="download_native"]`
-            + '[href^="https://github.com/protocodus/samplibro-public/releases/latest/download/"]');
-          check(await installer.count() === 1 && await installer.isVisible(),
-            `the availability section must offer a visible ${platform} installer`);
-        }
+      for (const platform of ['macos', 'windows', 'linux']) {
+        const installer = page.locator(`#download a[data-analytics-cta="download_${platform}"][data-analytics-action="download_native"]`
+          + '[href^="https://github.com/protocodus/samplibro-public/releases/latest/download/"]');
+        check(await installer.count() === 1 && await installer.isVisible(),
+          `the availability section must offer a visible ${platform} installer`);
       }
     }
     await page.evaluate(() => scrollTo(0, 0));
-    if (['/', '/product/riffle/', '/product/samplibro/'].includes(route) || (route === '/product/acustra/' && [390, 1440].includes(width))) {
+    if (['/', '/product/samplibro/'].includes(route) || (route === '/product/acustra/' && [390, 1440].includes(width))) {
       const slug = route === '/' ? 'home' : route.split('/').filter(Boolean).join('-');
       await page.screenshot({ path: resolve(output, `${slug}-${width}.png`), fullPage: true, animations: 'disabled' });
     }
@@ -176,13 +171,13 @@ try {
     assert.equal(new URL(await buy.getAttribute('href')).searchParams.get('option'), price ? 'option-' + price + '==' : null);
     assert.equal(await page.locator('.samplibro-download-grid').isVisible(), Boolean(stock));
   }
-  current = 'Homepage → Riffle navigation';
+  current = 'Homepage → samplibro navigation';
   await page.goto(origin + '/');
-  await page.locator('[data-analytics-cta="product_riffle_details"]').click();
-  check(new URL(page.url()).pathname === '/product/riffle/', 'the featured Riffle card must open its product page');
+  await page.locator('[data-analytics-cta="product_samplibro_details"]').click();
+  check(new URL(page.url()).pathname === '/product/samplibro/', 'the featured samplibro card must open its product page');
   await writeFile(resolve(output, 'report.json'), JSON.stringify({ cases: reports, externalOriginsStubbed: [...externalRequests], issues }, null, 2));
   assert.deepEqual(issues, [], 'Responsive website checks failed (see test-results/site-qa/report.json)');
-  console.log(`Website browser checks passed: ${cases.length} page/viewport cases, decoded imagery, media dimensions, keyboard menus, Riffle navigation and availability; all third-party requests stubbed.`);
+  console.log(`Website browser checks passed: ${cases.length} page/viewport cases, decoded imagery, media dimensions, keyboard menus, samplibro navigation and availability; all third-party requests stubbed.`);
 } catch (error) {
   if (page) await page.screenshot({ path: resolve(output, 'failure.png'), fullPage: true, animations: 'disabled' }).catch(() => {});
   await writeFile(resolve(output, 'report.json'), JSON.stringify({ cases: reports, externalOriginsStubbed: [...externalRequests], issues, error: String(error), current }, null, 2));
