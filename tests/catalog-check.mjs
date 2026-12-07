@@ -190,16 +190,13 @@ function checkScreenshots(slug, label, socialPages) {
 }
 const samplibro = checkScreenshots('samplibro', 'samplibro', ['product/samplibro/index.html', 'index.html']);
 assert.match(samplibro, /ALPHA/);
-assert.match(samplibro, /href="https:\/\/github\.com\/protocodus\/samplibro-public\/releases\/latest"[^>]*data-os-download[^>]*>Get free edition/, 'samplibro links its free edition, made direct for the visitor system');
-for (const file of ['macos.dmg', 'windows-setup.exe', 'windows.msi', 'linux.AppImage', 'linux.deb', 'linux.rpm']) {
-  assert.ok(samplibro.includes(`https://github.com/protocodus/samplibro-public/releases/latest/download/samplibro-${file}`), `samplibro links the latest ${file}`);
-}
+// Owner rule (2026-12-07): samplibro is available soon, with no downloads or Gumroad links yet.
+assert.match(samplibro, /Available soon/, 'samplibro says it is available soon');
+assert.doesNotMatch(samplibro, /gumroad\.com|samplibro-public\/releases/, 'samplibro links no store or downloads yet');
+assert.doesNotMatch(home, /gumroad\.com|samplibro-public\/releases|\/product\/samplibro\/#download/, 'the homepage links samplibro only to its product page');
 assert.doesNotMatch(samplibro, /\b(?:Plus|Founder)\b|come with Premium/);
 assert.match(samplibro, /kick AND 808 AND NOT\(wet OR live\)/);
-assert.match(samplibro, /\$29<\/strong> First 10[\s\S]+\$59<\/strong> Next 90[\s\S]+\$79<\/strong> Regular price/);
-assert.match(samplibro, /protocodus\.gumroad\.com\/l\/samplibro\?/);
-assert.doesNotMatch(samplibro, /available soon|coming soon/i, 'samplibro no longer says it is coming');
-console.log(`Catalog checks passed: ${catalog.products.length} Shop releases, ${actualVideos.size} videos, ${actualPlaylists.size} playlists, ${commerceLinks} tagged Shop links, samplibro first, samplibro free edition linked.`);
+console.log(`Catalog checks passed: ${catalog.products.length} Shop releases, ${actualVideos.size} videos, ${actualPlaylists.size} playlists, ${commerceLinks} tagged Shop links, samplibro first, samplibro available soon.`);
 
 // Only verified, limited Premium options can drive the storefront counters.
 const { readOffers } = await import('../worker/samplibro.mjs');
