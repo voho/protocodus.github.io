@@ -40,7 +40,7 @@ for (const relative of [...products.map(product => `product/${product}/index.htm
   const page = browser(href, undefined, { setup: dom => parseBody(html, dom) });
   const main = page.document.querySelector('main');
   assert.ok(main, `${relative}: the public page has main content`);
-  if (relative === 'index.html' || relative === 'fun/index.html') {
+  if (relative === 'fun/index.html') {
     for (const slug of ['keyra', 'oregana']) {
       const tile = main.querySelector(`[data-analytics-cta="instrument_${slug}"]`);
       const preview = tile?.querySelector('img.game-shot')?.getAttribute('src');
@@ -52,11 +52,12 @@ for (const relative of [...products.map(product => `product/${product}/index.htm
     for (const slug of ['keyra', 'oregana']) {
       const card = main.querySelector(`.product-card.p-${slug}`);
       assert.ok(card, `The catalog includes ${slug}`);
-      for (const placement of ['image', 'title', 'play']) {
+      for (const placement of ['image', 'title']) {
         const link = card.querySelector(`[data-analytics-cta="product_${slug}_${placement}"]`);
-        assert.equal(link?.getAttribute('href'), `/fun/${slug}/`, `${slug} ${placement} opens its player`);
+        assert.equal(link?.getAttribute('href'), `/product/${slug}/`, `${slug} ${placement} opens its product page`);
       }
-      assert.ok(card.querySelector(`a[href="/product/${slug}/"]`), `${slug} retains a product details link`);
+      const play = card.querySelector(`[data-analytics-cta="product_${slug}_play"]`);
+      assert.equal(play?.getAttribute('href'), `/fun/${slug}/`, `${slug} Try opens its player`);
     }
   }
   const anchors = page.document.querySelectorAll('a[href]');

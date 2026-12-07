@@ -25,7 +25,7 @@
   <!-- Fonts (self-hosted) -->
   <link rel="preload" href="assets/fonts/space-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/fonts/space-grotesk-latin-ext.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="assets/css/style.css?v=20261124">
+  <link rel="stylesheet" href="assets/css/style.css?v=20261207">
   <script type="application/ld+json">
   [
     {
@@ -77,7 +77,8 @@
     }
   ]
   </script>
-  <link rel="stylesheet" href="/assets/css/premium.css?v=20261122">
+  <link rel="stylesheet" href="/assets/css/premium.css?v=20261207">
+  <link rel="stylesheet" href="/assets/css/home.css?v=20261207">
   <script defer src="/assets/js/analytics.js"></script>
 
   <meta name="twitter:card" content="summary_large_image">
@@ -101,11 +102,11 @@
       </a>
 
       <nav class="nav" aria-label="Main navigation">
-        <a href="#top" class="nav-link" data-analytics-cta="nav_studio" data-analytics-action="navigate_section">Studio</a>
-        <a href="#products" class="nav-link" data-analytics-cta="nav_products" data-analytics-action="navigate_section">Products</a>
-        <a href="#software" class="nav-link" data-analytics-cta="nav_software" data-analytics-action="navigate_section">Software</a>
-        <a href="#fun" class="nav-link" data-analytics-cta="nav_games" data-analytics-action="navigate_section">Fun</a>
-        <a href="#company" class="nav-link" data-analytics-cta="nav_company" data-analytics-action="navigate_section">Company</a>
+        <a href="#software" class="nav-link" data-analytics-cta="nav_software" data-analytics-action="navigate_section">samplibro</a>
+        <a href="#instruments" class="nav-link" data-analytics-cta="nav_instruments" data-analytics-action="navigate_section">Instruments</a>
+        <a href="#synths" class="nav-link" data-analytics-cta="nav_synths" data-analytics-action="navigate_section">Synths</a>
+        <a href="#effects" class="nav-link" data-analytics-cta="nav_effects" data-analytics-action="navigate_section">Effects</a>
+        <a href="#fun" class="nav-link" data-analytics-cta="nav_fun" data-analytics-action="navigate_section">Fun</a>
         <a href="#contact" class="nav-link" data-analytics-cta="nav_contact" data-analytics-action="navigate_section">Contact</a>
       </nav>
 
@@ -119,11 +120,11 @@
 
   <div class="mobile-menu" id="mobile-menu" hidden>
     <nav class="mobile-nav" aria-label="Mobile navigation">
-      <a href="#top" class="mobile-link" data-analytics-cta="mobile_nav_studio" data-analytics-action="navigate_section">Studio</a>
-      <a href="#products" class="mobile-link" data-analytics-cta="mobile_nav_products" data-analytics-action="navigate_section">Products</a>
-      <a href="#software" class="mobile-link" data-analytics-cta="mobile_nav_software" data-analytics-action="navigate_section">Software</a>
-      <a href="#fun" class="mobile-link" data-analytics-cta="mobile_nav_games" data-analytics-action="navigate_section">Fun</a>
-      <a href="#company" class="mobile-link" data-analytics-cta="mobile_nav_company" data-analytics-action="navigate_section">Company</a>
+      <a href="#software" class="mobile-link" data-analytics-cta="mobile_nav_software" data-analytics-action="navigate_section">samplibro</a>
+      <a href="#instruments" class="mobile-link" data-analytics-cta="mobile_nav_instruments" data-analytics-action="navigate_section">Instruments</a>
+      <a href="#synths" class="mobile-link" data-analytics-cta="mobile_nav_synths" data-analytics-action="navigate_section">Synths</a>
+      <a href="#effects" class="mobile-link" data-analytics-cta="mobile_nav_effects" data-analytics-action="navigate_section">Effects</a>
+      <a href="#fun" class="mobile-link" data-analytics-cta="mobile_nav_fun" data-analytics-action="navigate_section">Fun</a>
       <a href="#contact" class="mobile-link" data-analytics-cta="mobile_nav_contact" data-analytics-action="navigate_section">Contact</a>
     </nav>
     <div class="mobile-foot">
@@ -133,501 +134,348 @@
 
   <main id="main">
 
-    <section class="hero studio-hero" id="top">
-      <div class="wrap studio-hero-layout">
-        <div class="statement">
-          <span class="tag">Independent software studio · Prague</span>
-          <h1 class="hero-title">Make music.<br><em>Play games.</em></h1>
-          <p class="hero-sub">A sample library browser, modelled instruments, audio tools and browser games from an independent studio in Prague.</p>
-          <div class="hero-actions">
-            <a href="#products" class="btn btn-primary" data-analytics-cta="hero_products" data-analytics-action="view_details">Explore the products ↓</a>
-            <a href="/product/samplibro/" class="detail-link" data-analytics-cta="hero_samplibro" data-analytics-action="select_product">Meet samplibro ↗</a>
-          </div>
+    <section class="hero home-hero" id="top" aria-label="Featured">
+      <div class="wrap">
+        <div class="hero-slides">
+          <article class="product-card p-samplibro hero-slide" id="software">
+            <div class="statement">
+              <span class="hero-badge">New · samplibro alpha for macOS, Windows &amp; Linux</span>
+              <h1 class="hero-title">Find any sample by how it sounds.</h1>
+              <p class="hero-sub">Describe it, hum it or drop in a reference. samplibro searches your own library with local AI. Every feature is free for up to 10,000 samples.</p>
+              <div class="hero-actions">
+                <a class="btn btn-primary" href="/product/samplibro/#download" data-analytics-cta="product_samplibro_details" data-analytics-action="select_product">Download free <span aria-hidden="true">↓</span></a>
+                <a class="detail-link" href="/product/samplibro/#download" data-analytics-cta="product_samplibro_buy" data-analytics-action="view_details">Premium launch pricing <span aria-hidden="true">→</span></a>
+              </div>
+            </div>
+            <a class="hero-slide-shot" href="/product/samplibro/" aria-label="Discover samplibro" data-analytics-cta="product_samplibro_image" data-analytics-action="select_product"><img src="product/samplibro/samplibro-browse.webp?v=cd7f82f89e5d" width="2880" height="1800" fetchpriority="high" decoding="async" alt="Local AI search for warm synth chords with a waveform preview of Dusty Chords"></a>
+          </article>
         </div>
       </div>
     </section>
 
-    <section class="band showcase" id="products">
+    <section class="band rack-index" id="products" aria-labelledby="products-title">
       <div class="wrap">
-        <div class="head reveal">
-          <h2 class="title">Products.</h2>
-
+        <div class="rack-intro">
+          <h2 class="title" id="products-title">Reason Rack Extensions</h2>
+          <p>25 devices. Instruments modelled from physics, synths modelled from circuits, and the effects we wanted in our own rack. 15 are in the Reason Shop.</p>
         </div>
-        <div class="flagship-feature"><article class="product-card p-samplibro flagship-spotlight samplibro-spotlight" id="software">
-            <a class="product-shot" href="/product/samplibro/" aria-label="Discover samplibro" data-analytics-cta="product_samplibro_image" data-analytics-action="select_product"><img src="product/samplibro/samplibro-browse.webp?v=cd7f82f89e5d" width="2880" height="1800" loading="lazy" decoding="async" alt="Local AI search for warm synth chords with a waveform preview of Dusty Chords"></a>
-            <div class="product-body">
-              <div class="product-tags"><span>Desktop app</span><span class="product-type">Sample library browser · Alpha</span></div>
-              <h3><a href="/product/samplibro/" data-analytics-cta="product_samplibro_title" data-analytics-action="select_product">samplibro</a></h3><p class="spotlight-deck">Find it by sound.</p>
-              <p>Describe a sound, hum a phrase or match a loop. Search your own samples with local AI, edit a selection and drag it into your DAW.</p>
-              <p class="product-facts">macOS · Windows · Linux<br>Free up to 10,000 samples · Premium for unlimited libraries</p>
-              <div class="product-actions"><a class="btn btn-primary" href="/product/samplibro/" data-analytics-cta="product_samplibro_details" data-analytics-action="select_product">Discover samplibro <span aria-hidden="true">→</span></a><a class="product-more" href="/product/samplibro/#download" data-analytics-cta="product_samplibro_buy" data-analytics-action="view_details">Launch pricing →</a></div>
-            </div>
-          </article></div>
-        <div class="catalog-heading"><h3>Acoustic &amp; modelled instruments</h3><p>Ten Rack Extensions · newest first</p></div>
-        <div class="product-grid">
+        <div class="rack-columns">
+      <div class="rack-column" id="instruments">
+        <h3 class="rack-heading">Instruments <span>10</span></h3>
+        <div class="rack-list">
           <article class="product-card p-basstra">
             <a class="product-shot" href="/product/basstra/" aria-label="Explore Basstra" data-analytics-cta="product_basstra_image" data-analytics-action="select_product"><img src="product/basstra/Basstra_Thumbnail_800.png?v=85a1c4ad0f4e" width="800" height="800" loading="lazy" decoding="async" alt="Basstra cover: the four-string front panel with its fretboard, split-coil pickup, controls and keyswitches under the Basstra wordmark."></a>
             <div class="product-body">
-              <div class="product-tags"><span>Rack Extension (in development)</span><span class="product-type">Modelled electric bass</span></div>
               <h3><a href="/product/basstra/" data-analytics-cta="product_basstra_title" data-analytics-action="select_product">Basstra</a></h3>
-              <p>A four-string electric bass with a split-coil P-bass pickup, built-in bass amp, three cabinets, dual room mics and keyswitches for slap, pop, bends and slides.</p>
-              <p class="product-facts">Four strings · Built-in bass amp · 10 patches<br>In development · Latest build 0.5.0f1</p>
-              <div class="product-actions"><a class="product-more" href="/product/basstra/" data-analytics-cta="product_basstra_details" data-analytics-action="select_product">Explore Basstra <span aria-hidden="true">→</span></a><span class="product-status">In development</span></div>
+              <p class="product-line"><span class="product-type">Modelled electric bass</span></p>
+              <p class="product-facts">In development · Latest build 0.5.0f1</p>
             </div>
+              <div class="product-actions"><span class="product-status">In dev</span></div>
           </article>
           <article data-shop-version="0.12.3" class="product-card p-oregana">
-            <a class="product-shot" href="/fun/oregana/" aria-label="Play Oregana" data-analytics-cta="product_oregana_image" data-analytics-action="play_instrument"><img src="product/oregana/Oregana_Thumbnail_800.png?v=feabb8e3ca4d" width="800" height="800" loading="lazy" decoding="async" alt="Oregana cover: a green and gilt chamber organ with its front pipes over the Oregana nameplate, on oak panelling with gilt corners."></a>
+            <a class="product-shot" href="/product/oregana/" aria-label="Explore Oregana" data-analytics-cta="product_oregana_image" data-analytics-action="select_product"><img src="product/oregana/Oregana_Thumbnail_800.png?v=feabb8e3ca4d" width="800" height="800" loading="lazy" decoding="async" alt="Oregana cover: a green and gilt chamber organ with its front pipes over the Oregana nameplate, on oak panelling with gilt corners."></a>
             <div class="product-body">
-              <div class="product-tags"><span class="rack-extension-mark"><img src="/assets/images/reason-rack-extension.svg" width="1000" height="1118" alt="Reason Rack Extension" loading="lazy"></span><span class="product-type">Modelled church organ</span></div>
-              <h3><a href="/fun/oregana/" aria-label="Play Oregana" data-analytics-cta="product_oregana_title" data-analytics-action="play_instrument">Oregana</a></h3>
-              <p>A church organ of 51 modelled stops whose pipes take their division’s wind, in a chapel or cathedral you can resize.</p>
-              <p class="product-facts">51 stops · Three manuals &amp; pedal · 77 patches<br>Shop release: 0.12.3 · Latest build 0.14.0f1</p>
-              <div class="product-actions">
-                <a class="btn btn-primary" href="/fun/oregana/" data-analytics-cta="product_oregana_play" data-analytics-action="play_instrument">Play Oregana online</a>
-                <a class="product-more" href="/product/oregana/" data-analytics-cta="product_oregana_details" data-analytics-action="select_product">Explore Oregana <span aria-hidden="true">→</span></a>
-                <a class="store-link shop-badge shop-badge--compact" aria-label="Buy or try Oregana in the Reason Studios Shop" href="https://www.reasonstudios.com/shop/rack-extension/oregana-church-organ/?utm_source=protocodus.cz&amp;utm_medium=website&amp;utm_campaign=rack_extensions&amp;utm_content=product_oregana_shop" data-analytics-cta="product_oregana_shop" data-analytics-action="open_shop"><img src="/assets/images/reason-studios-shop-white.svg" width="1000" height="303" alt="Available in the Reason Studios Shop" loading="lazy"></a>
-              </div>
+              <h3><a href="/product/oregana/" data-analytics-cta="product_oregana_title" data-analytics-action="select_product">Oregana</a></h3>
+              <p class="product-line"><span class="product-type">Modelled church organ</span></p>
+              <p class="product-facts">Shop release: 0.12.3 · Latest build 0.14.0f1</p>
             </div>
+              <div class="product-actions"><a class="product-try" href="/fun/oregana/" aria-label="Try Oregana online" data-analytics-cta="product_oregana_play" data-analytics-action="play_instrument">Try</a><a class="store-link" aria-label="Buy or try Oregana in the Reason Studios Shop" href="https://www.reasonstudios.com/shop/rack-extension/oregana-church-organ/?utm_source=protocodus.cz&amp;utm_medium=website&amp;utm_campaign=rack_extensions&amp;utm_content=product_oregana_shop" data-analytics-cta="product_oregana_shop" data-analytics-action="open_shop">Shop <span aria-hidden="true">↗</span></a></div>
           </article>
           <article data-shop-version="0.1.27" class="product-card p-respira">
             <a class="product-shot" href="/product/respira/" aria-label="Explore Respira" data-analytics-cta="product_respira_image" data-analytics-action="select_product"><img src="product/respira/Respira_Thumbnail_800.png?v=87c9f3c2f0cc" width="800" height="800" loading="lazy" decoding="async" alt="Respira cover: an oxblood pearloid piano accordion with a nickel grille, on bookmatched flame mahogany in a gilt frame."></a>
             <div class="product-body">
-              <div class="product-tags"><span class="rack-extension-mark"><img src="/assets/images/reason-rack-extension.svg" width="1000" height="1118" alt="Reason Rack Extension" loading="lazy"></span><span class="product-type">Modelled accordion</span></div>
               <h3><a href="/product/respira/" data-analytics-cta="product_respira_title" data-analytics-action="select_product">Respira</a></h3>
-              <p>A modelled accordion you play with air: steel reeds on one simulated bellows, worked by Auto or the mod wheel, with eight registers and bass and chord buttons.</p>
-              <p class="product-facts">Eight registers · Four types in 0.10.0 builds<br>Shop release: 0.1.27 · Latest build 0.10.0f1</p>
-              <div class="product-actions"><a class="product-more" href="/product/respira/" data-analytics-cta="product_respira_details" data-analytics-action="select_product">Explore Respira <span aria-hidden="true">→</span></a><a class="store-link shop-badge shop-badge--compact" aria-label="Buy or try Respira in the Reason Studios Shop" href="https://www.reasonstudios.com/shop/rack-extension/respira-bellows-accordion/?utm_source=protocodus.cz&amp;utm_medium=website&amp;utm_campaign=rack_extensions&amp;utm_content=product_respira_shop" data-analytics-cta="product_respira_shop" data-analytics-action="open_shop"><img src="/assets/images/reason-studios-shop-white.svg" width="1000" height="303" alt="Available in the Reason Studios Shop" loading="lazy"></a></div>
+              <p class="product-line"><span class="product-type">Modelled accordion</span></p>
+              <p class="product-facts">Shop release: 0.1.27 · Latest build 0.10.0f1</p>
             </div>
+              <div class="product-actions"><a class="store-link" aria-label="Buy or try Respira in the Reason Studios Shop" href="https://www.reasonstudios.com/shop/rack-extension/respira-bellows-accordion/?utm_source=protocodus.cz&amp;utm_medium=website&amp;utm_campaign=rack_extensions&amp;utm_content=product_respira_shop" data-analytics-cta="product_respira_shop" data-analytics-action="open_shop">Shop <span aria-hidden="true">↗</span></a></div>
           </article>
           <article data-shop-version="2.24.0" class="product-card p-keyra">
-            <a class="product-shot" href="/fun/keyra/" aria-label="Play Keyra" data-analytics-cta="product_keyra_image" data-analytics-action="play_instrument"><img src="product/keyra/Keyra_Thumbnail_800.png?v=1fcdfeb259e1" width="800" height="800" loading="lazy" decoding="async" alt="Keyra cover: a grand piano seen from above without its lid, on four-way-matched walnut burl in a gilt frame."></a>
+            <a class="product-shot" href="/product/keyra/" aria-label="Explore Keyra" data-analytics-cta="product_keyra_image" data-analytics-action="select_product"><img src="product/keyra/Keyra_Thumbnail_800.png?v=1fcdfeb259e1" width="800" height="800" loading="lazy" decoding="async" alt="Keyra cover: a grand piano seen from above without its lid, on four-way-matched walnut burl in a gilt frame."></a>
             <div class="product-body">
-              <div class="product-tags"><span class="rack-extension-mark"><img src="/assets/images/reason-rack-extension.svg" width="1000" height="1118" alt="Reason Rack Extension" loading="lazy"></span><span class="product-type">Modelled piano</span></div>
-              <h3><a href="/fun/keyra/" aria-label="Play Keyra" data-analytics-cta="product_keyra_title" data-analytics-action="play_instrument">Keyra</a></h3>
-              <p>Five modelled pianos, four grands and an upright, played with three pedals through five microphones, with no samples.</p>
-              <p class="product-facts">Five pianos · Five microphones · 13 patches<br>Shop release: 2.24.0 · Latest build 2.27.0f1</p>
-              <div class="product-actions">
-                <a class="btn btn-primary" href="/fun/keyra/" data-analytics-cta="product_keyra_play" data-analytics-action="play_instrument">Play Keyra online</a>
-                <a class="product-more" href="/product/keyra/" data-analytics-cta="product_keyra_details" data-analytics-action="select_product">Explore Keyra <span aria-hidden="true">→</span></a>
-                <a class="store-link shop-badge shop-badge--compact" aria-label="Buy or try Keyra in the Reason Studios Shop" href="https://www.reasonstudios.com/shop/rack-extension/keyra-modelled-grand-piano/?utm_source=protocodus.cz&amp;utm_medium=website&amp;utm_campaign=rack_extensions&amp;utm_content=product_keyra_shop" data-analytics-cta="product_keyra_shop" data-analytics-action="open_shop"><img src="/assets/images/reason-studios-shop-white.svg" width="1000" height="303" alt="Available in the Reason Studios Shop" loading="lazy"></a>
-              </div>
+              <h3><a href="/product/keyra/" data-analytics-cta="product_keyra_title" data-analytics-action="select_product">Keyra</a></h3>
+              <p class="product-line"><span class="product-type">Modelled piano</span></p>
+              <p class="product-facts">Shop release: 2.24.0 · Latest build 2.27.0f1</p>
             </div>
+              <div class="product-actions"><a class="product-try" href="/fun/keyra/" aria-label="Try Keyra online" data-analytics-cta="product_keyra_play" data-analytics-action="play_instrument">Try</a><a class="store-link" aria-label="Buy or try Keyra in the Reason Studios Shop" href="https://www.reasonstudios.com/shop/rack-extension/keyra-modelled-grand-piano/?utm_source=protocodus.cz&amp;utm_medium=website&amp;utm_campaign=rack_extensions&amp;utm_content=product_keyra_shop" data-analytics-cta="product_keyra_shop" data-analytics-action="open_shop">Shop <span aria-hidden="true">↗</span></a></div>
           </article>
           <article class="product-card p-electry">
             <a class="product-shot" href="/product/electry/" aria-label="Explore Electry" data-analytics-cta="product_electry_image" data-analytics-action="select_product"><img src="product/electry/Electry_Thumbnail_800.png?v=392848ad6e9c" width="800" height="800" loading="lazy" decoding="async" alt="Electry cover: the 3.0.1f1 front panel, with its fretboard, Play and Amp page switch and lit keyswitches, under the Electry wordmark."></a>
             <div class="product-body">
-              <div class="product-tags"><span>Rack Extension (in development)</span><span class="product-type">Modelled electric guitar</span></div>
               <h3><a href="/product/electry/" data-analytics-cta="product_electry_title" data-analytics-action="select_product">Electry</a></h3>
-              <p>A modelled six-string electric guitar played by two modelled hands, with 15 keyswitches, plus a built-in valve amp, three cabinets and dual room microphones.</p>
-              <p class="product-facts">Three-coil &amp; two-coil · Built-in valve amp · 11 patches<br>In development · Latest build 3.0.1f1</p>
-              <div class="product-actions"><a class="product-more" href="/product/electry/" data-analytics-cta="product_electry_details" data-analytics-action="select_product">Explore Electry <span aria-hidden="true">→</span></a><span class="product-status">In development</span></div>
+              <p class="product-line"><span class="product-type">Modelled electric guitar</span></p>
+              <p class="product-facts">In development · Latest build 3.0.1f1</p>
             </div>
+              <div class="product-actions"><span class="product-status">In dev</span></div>
           </article>
           <article data-shop-version="0.25.23" class="product-card p-acukoto">
             <a class="product-shot" href="/product/acukoto/" aria-label="Explore Acukoto" data-analytics-cta="product_acukoto_image" data-analytics-action="select_product"><img src="product/acukoto/Acukoto_Thumbnail_800.png?v=ced6f938815f" width="800" height="800" loading="lazy" decoding="async" alt="Acukoto cover: a thirteen-string paulownia koto with its bridges set, on bookmatched keyaki burl in a gilt frame."></a>
             <div class="product-body">
-              <div class="product-tags"><span class="rack-extension-mark"><img src="/assets/images/reason-rack-extension.svg" width="1000" height="1118" alt="Reason Rack Extension" loading="lazy"></span><span class="product-type">Modelled koto</span></div>
               <h3><a href="/product/acukoto/" data-analytics-cta="product_acukoto_title" data-analytics-action="select_product">Acukoto</a></h3>
-              <p>A modelled 13-string koto on movable ji, with Hirajoshi and hankumoijoshi tunings, left-hand presses and seventeen technique keys.</p>
-              <p class="product-facts">Thirteen silk strings · Left-hand presses · Two tunings<br>Shop release: 0.25.23 · Latest build 0.25.23f2</p>
-              <div class="product-actions"><a class="product-more" href="/product/acukoto/" data-analytics-cta="product_acukoto_details" data-analytics-action="select_product">Explore Acukoto <span aria-hidden="true">→</span></a><a class="store-link shop-badge shop-badge--compact" aria-label="Buy or try Acukoto in the Reason Studios Shop" href="https://www.reasonstudios.com/shop/rack-extension/acukoto-modelled-koto/?utm_source=protocodus.cz&amp;utm_medium=website&amp;utm_campaign=rack_extensions&amp;utm_content=product_acukoto_shop" data-analytics-cta="product_acukoto_shop" data-analytics-action="open_shop"><img src="/assets/images/reason-studios-shop-white.svg" width="1000" height="303" alt="Available in the Reason Studios Shop" loading="lazy"></a></div>
+              <p class="product-line"><span class="product-type">Modelled koto</span></p>
+              <p class="product-facts">Shop release: 0.25.23 · Latest build 0.25.23f2</p>
             </div>
+              <div class="product-actions"><a class="store-link" aria-label="Buy or try Acukoto in the Reason Studios Shop" href="https://www.reasonstudios.com/shop/rack-extension/acukoto-modelled-koto/?utm_source=protocodus.cz&amp;utm_medium=website&amp;utm_campaign=rack_extensions&amp;utm_content=product_acukoto_shop" data-analytics-cta="product_acukoto_shop" data-analytics-action="open_shop">Shop <span aria-hidden="true">↗</span></a></div>
           </article>
           <article data-shop-version="0.4.70" class="product-card p-aculele">
             <a class="product-shot" href="/product/aculele/" aria-label="Explore Aculele" data-analytics-cta="product_aculele_image" data-analytics-action="select_product"><img src="product/aculele/Aculele_Thumbnail_800.png?v=2509926abb49" width="800" height="800" loading="lazy" decoding="async" alt="Aculele cover: a curly-koa concert ukulele with abalone purfling, on bookmatched curly koa in a gilt frame."></a>
             <div class="product-body">
-              <div class="product-tags"><span class="rack-extension-mark"><img src="/assets/images/reason-rack-extension.svg" width="1000" height="1118" alt="Reason Rack Extension" loading="lazy"></span><span class="product-type">Modelled ukulele</span></div>
               <h3><a href="/product/aculele/" data-analytics-cta="product_aculele_title" data-analytics-action="select_product">Aculele</a></h3>
-              <p>A modelled ukulele with soprano, concert and tenor bodies, nylon or fluorocarbon strings, strumming and picking.</p>
-              <p class="product-facts">Three bodies · Four ways to play · Mic &amp; piezo<br>Shop release: 0.4.70 · Latest build 0.4.70f6</p>
-              <div class="product-actions"><a class="product-more" href="/product/aculele/" data-analytics-cta="product_aculele_details" data-analytics-action="select_product">Explore Aculele <span aria-hidden="true">→</span></a><a class="store-link shop-badge shop-badge--compact" aria-label="Buy or try Aculele in the Reason Studios Shop" href="https://www.reasonstudios.com/shop/rack-extension/aculele-modelled-ukulele/?utm_source=protocodus.cz&amp;utm_medium=website&amp;utm_campaign=rack_extensions&amp;utm_content=product_aculele_shop" data-analytics-cta="product_aculele_shop" data-analytics-action="open_shop"><img src="/assets/images/reason-studios-shop-white.svg" width="1000" height="303" alt="Available in the Reason Studios Shop" loading="lazy"></a></div>
+              <p class="product-line"><span class="product-type">Modelled ukulele</span></p>
+              <p class="product-facts">Shop release: 0.4.70 · Latest build 0.4.70f6</p>
             </div>
+              <div class="product-actions"><a class="store-link" aria-label="Buy or try Aculele in the Reason Studios Shop" href="https://www.reasonstudios.com/shop/rack-extension/aculele-modelled-ukulele/?utm_source=protocodus.cz&amp;utm_medium=website&amp;utm_campaign=rack_extensions&amp;utm_content=product_aculele_shop" data-analytics-cta="product_aculele_shop" data-analytics-action="open_shop">Shop <span aria-hidden="true">↗</span></a></div>
           </article>
           <article data-shop-version="0.13.5" class="product-card p-aculyre">
             <a class="product-shot" href="/product/aculyre/" aria-label="Explore Aculyre" data-analytics-cta="product_aculyre_image" data-analytics-action="select_product"><img src="product/aculyre/Aculyre_Thumbnail_800.png?v=8ceed78a7064" width="800" height="800" loading="lazy" decoding="async" alt="Aculyre cover: a walnut lyre harp with floral inlay and a spruce soundboard, on four-way-matched walnut burl in a gilt frame."></a>
             <div class="product-body">
-              <div class="product-tags"><span class="rack-extension-mark"><img src="/assets/images/reason-rack-extension.svg" width="1000" height="1118" alt="Reason Rack Extension" loading="lazy"></span><span class="product-type">Modelled lyre</span></div>
               <h3><a href="/product/aculyre/" data-analytics-cta="product_aculyre_title" data-analytics-action="select_product">Aculyre</a></h3>
-              <p>A 27-string lyre harp in steel or nylon and a 16-string gut lyre, with sympathetic strings and sharping levers on the black keys.</p>
-              <p class="product-facts">Three instruments · Sympathetic strings · Mic &amp; piezo<br>Shop release: 0.13.5 · Latest build 0.13.17f1</p>
-              <div class="product-actions"><a class="product-more" href="/product/aculyre/" data-analytics-cta="product_aculyre_details" data-analytics-action="select_product">Explore Aculyre <span aria-hidden="true">→</span></a><a class="store-link shop-badge shop-badge--compact" aria-label="Buy or try Aculyre in the Reason Studios Shop" href="https://www.reasonstudios.com/shop/rack-extension/aculyre-modelled-lyre/?utm_source=protocodus.cz&amp;utm_medium=website&amp;utm_campaign=rack_extensions&amp;utm_content=product_aculyre_shop" data-analytics-cta="product_aculyre_shop" data-analytics-action="open_shop"><img src="/assets/images/reason-studios-shop-white.svg" width="1000" height="303" alt="Available in the Reason Studios Shop" loading="lazy"></a></div>
+              <p class="product-line"><span class="product-type">Modelled lyre</span></p>
+              <p class="product-facts">Shop release: 0.13.5 · Latest build 0.13.17f1</p>
             </div>
+              <div class="product-actions"><a class="store-link" aria-label="Buy or try Aculyre in the Reason Studios Shop" href="https://www.reasonstudios.com/shop/rack-extension/aculyre-modelled-lyre/?utm_source=protocodus.cz&amp;utm_medium=website&amp;utm_campaign=rack_extensions&amp;utm_content=product_aculyre_shop" data-analytics-cta="product_aculyre_shop" data-analytics-action="open_shop">Shop <span aria-hidden="true">↗</span></a></div>
           </article>
           <article data-shop-version="1.9.41" class="product-card p-acustra">
             <a class="product-shot" href="/product/acustra/" aria-label="Explore Acustra" data-analytics-cta="product_acustra_image" data-analytics-action="select_product"><img src="product/acustra/Acustra_Thumbnail_800.png?v=2649bffcabb5" width="800" height="800" loading="lazy" decoding="async" alt="Acustra cover: a six-string dreadnought guitar with a spruce top and rosewood back and sides, on bookmatched rosewood in a gilt frame."></a>
             <div class="product-body">
-              <div class="product-tags"><span class="rack-extension-mark"><img src="/assets/images/reason-rack-extension.svg" width="1000" height="1118" alt="Reason Rack Extension" loading="lazy"></span><span class="product-type">Physically modelled acoustic guitar</span></div>
               <h3><a href="/product/acustra/" data-analytics-cta="product_acustra_title" data-analytics-action="select_product">Acustra</a></h3>
-              <p>Fingerpick, pick or strum a modelled steel-string guitar with four bodies, heard through microphones or an under-saddle piezo.</p>
-              <p class="product-facts">Four bodies · Finger, pick &amp; thumb · Mics &amp; piezo<br>Shop release: 1.9.41 · Source 1.9.71f1</p>
-              <div class="product-actions"><a class="product-more" href="/product/acustra/" data-analytics-cta="product_acustra_details" data-analytics-action="select_product">Explore Acustra <span aria-hidden="true">→</span></a><a class="store-link shop-badge shop-badge--compact" aria-label="Buy or try Acustra in the Reason Studios Shop" href="https://www.reasonstudios.com/shop/rack-extension/acustra-acoustic-guitar/?utm_source=protocodus.cz&amp;utm_medium=website&amp;utm_campaign=rack_extensions&amp;utm_content=product_acustra_shop" data-analytics-cta="product_acustra_shop" data-analytics-action="open_shop"><img src="/assets/images/reason-studios-shop-white.svg" width="1000" height="303" alt="Available in the Reason Studios Shop" loading="lazy"></a></div>
+              <p class="product-line"><span class="product-type">Physically modelled acoustic guitar</span></p>
+              <p class="product-facts">Shop release: 1.9.41 · Source 1.9.71f1</p>
             </div>
+              <div class="product-actions"><a class="store-link" aria-label="Buy or try Acustra in the Reason Studios Shop" href="https://www.reasonstudios.com/shop/rack-extension/acustra-acoustic-guitar/?utm_source=protocodus.cz&amp;utm_medium=website&amp;utm_campaign=rack_extensions&amp;utm_content=product_acustra_shop" data-analytics-cta="product_acustra_shop" data-analytics-action="open_shop">Shop <span aria-hidden="true">↗</span></a></div>
           </article>
           <article data-shop-version="1.6.5" class="product-card p-maremba">
             <a class="product-shot" href="/product/maremba/" aria-label="Explore Maremba" data-analytics-cta="product_maremba_image" data-analytics-action="select_product"><img src="product/maremba/Maremba_Thumbnail_800.png?v=abcf8f157b53" width="800" height="800" loading="lazy" decoding="async" alt="Maremba cover: a rosewood concert marimba over brass resonator tubes, with yarn mallets, on bookmatched figured padauk in a gilt frame."></a>
             <div class="product-body">
-              <div class="product-tags"><span class="rack-extension-mark"><img src="/assets/images/reason-rack-extension.svg" width="1000" height="1118" alt="Reason Rack Extension" loading="lazy"></span><span class="product-type">Physically modelled mallet percussion</span></div>
               <h3><a href="/product/maremba/" data-analytics-cta="product_maremba_title" data-analytics-action="select_product">Maremba</a></h3>
-              <p>Two marimbas, a balafon and a kalimba built from physically modelled bars, tines and resonators.</p>
-              <p class="product-facts">Four instruments · 20 patches · Seven audio outputs<br>Shop release: 1.6.5 · Latest build 1.6.5f4</p>
-              <div class="product-actions"><a class="product-more" href="/product/maremba/" data-analytics-cta="product_maremba_details" data-analytics-action="select_product">Explore Maremba <span aria-hidden="true">→</span></a><a class="store-link shop-badge shop-badge--compact" aria-label="Buy or try Maremba in the Reason Studios Shop" href="https://www.reasonstudios.com/shop/rack-extension/maremba/?utm_source=protocodus.cz&amp;utm_medium=website&amp;utm_campaign=rack_extensions&amp;utm_content=product_maremba_shop" data-analytics-cta="product_maremba_shop" data-analytics-action="open_shop"><img src="/assets/images/reason-studios-shop-white.svg" width="1000" height="303" alt="Available in the Reason Studios Shop" loading="lazy"></a></div>
+              <p class="product-line"><span class="product-type">Physically modelled mallet percussion</span></p>
+              <p class="product-facts">Shop release: 1.6.5 · Latest build 1.6.5f4</p>
             </div>
+              <div class="product-actions"><a class="store-link" aria-label="Buy or try Maremba in the Reason Studios Shop" href="https://www.reasonstudios.com/shop/rack-extension/maremba/?utm_source=protocodus.cz&amp;utm_medium=website&amp;utm_campaign=rack_extensions&amp;utm_content=product_maremba_shop" data-analytics-cta="product_maremba_shop" data-analytics-action="open_shop">Shop <span aria-hidden="true">↗</span></a></div>
           </article>
         </div>
-
-        <div class="catalog-heading"><h3>Synthesizers</h3><p>Five Rack Extensions · newest first</p></div>
-        <div class="product-grid">
+      </div>
+      <div class="rack-column" id="synths">
+        <h3 class="rack-heading">Synthesizers <span>5</span></h3>
+        <div class="rack-list">
           <article class="product-card p-trancera">
             <a class="product-shot" href="/product/trancera/" aria-label="Explore Trancera" data-analytics-cta="product_trancera_image" data-analytics-action="select_product"><img src="product/trancera/Trancera_Thumbnail_800.png?v=0a7055bc8459" width="800" height="800" loading="lazy" decoding="async" alt="Trancera cover: a stack of detuned saw waves sweeping out of a blue synth panel above the Trancera name."></a>
             <div class="product-body">
-              <div class="product-tags"><span>Rack Extension (in development)</span><span class="product-type">Virtual analog synth</span></div>
               <h3><a href="/product/trancera/" data-analytics-cta="product_trancera_title" data-analytics-action="select_product">Trancera</a></h3>
-              <p>A two-part, eight-voice virtual analog polysynth with Dual and Split, a seven-saw super wave, multimode filter, Unison, arpeggiator and 13 effects.</p>
-              <p class="product-facts">Two parts · Direct A/B outputs · 180 patches<br>In development · Latest build 0.9.9f2</p>
-              <div class="product-actions"><a class="product-more" href="/product/trancera/" data-analytics-cta="product_trancera_details" data-analytics-action="select_product">Explore Trancera <span aria-hidden="true">→</span></a><span class="product-status">In development</span></div>
+              <p class="product-line"><span class="product-type">Virtual analog synth</span></p>
+              <p class="product-facts">In development · Latest build 0.9.9f2</p>
             </div>
+              <div class="product-actions"><span class="product-status">In dev</span></div>
           </article>
           <article class="product-card p-reboot">
             <a class="product-shot" href="/product/reboot/" aria-label="Explore Reboot" data-analytics-cta="product_reboot_image" data-analytics-action="select_product"><img src="product/reboot/Reboot_Thumbnail_800.png?v=3259755f7f27" width="800" height="800" loading="lazy" decoding="async" alt="Reboot cover: a sound chip between a green pulse wave and an orange stepped triangle wave, above the Reboot name."></a>
             <div class="product-body">
-              <div class="product-tags"><span>Rack Extension (in development)</span><span class="product-type">Sound chip synth</span></div>
               <h3><a href="/product/reboot/" data-analytics-cta="product_reboot_title" data-analytics-action="select_product">Reboot</a></h3>
-              <p>The sound hardware of two 8-bit machines emulated register by register and played from the keyboard.</p>
-              <p class="product-facts">Two machines · Expansions A to E · Up to eight boards<br>In development · Latest build 0.10.0f4</p>
-              <div class="product-actions"><a class="product-more" href="/product/reboot/" data-analytics-cta="product_reboot_details" data-analytics-action="select_product">Explore Reboot <span aria-hidden="true">→</span></a><span class="product-status">In development</span></div>
+              <p class="product-line"><span class="product-type">Sound chip synth</span></p>
+              <p class="product-facts">In development · Latest build 0.10.0f4</p>
             </div>
+              <div class="product-actions"><span class="product-status">In dev</span></div>
           </article>
           <article data-shop-version="1.4.11" class="product-card p-youknow">
             <a class="product-shot" href="/product/youknow/" aria-label="Explore YouKnow" data-analytics-cta="product_youknow_image" data-analytics-action="select_product"><img src="product/youknow/shop-cover.webp?v=42d68586ff6a" width="800" height="800" loading="lazy" decoding="async" alt="YouKnow Circuit-Modelled Synth — official product cover"></a>
             <div class="product-body">
-              <div class="product-tags"><span class="rack-extension-mark"><img src="/assets/images/reason-rack-extension.svg" width="1000" height="1118" alt="Reason Rack Extension" loading="lazy"></span><span class="product-type">Circuit-modelled polysynth</span></div>
               <h3><a href="/product/youknow/" data-analytics-cta="product_youknow_title" data-analytics-action="select_product">YouKnow</a></h3>
-              <p>A circuit-modelled 1984 polysynth with a resonant low-pass filter, BBD chorus and per-voice component drift.</p>
-              <p class="product-facts">1–16 voices · Stereo BBD chorus · Eight CV inputs<br>Shop release: 1.4.11 · Latest build 1.4.11f5</p>
-              <div class="product-actions"><a class="product-more" href="/product/youknow/" data-analytics-cta="product_youknow_details" data-analytics-action="select_product">Explore YouKnow <span aria-hidden="true">→</span></a><a class="store-link shop-badge shop-badge--compact" aria-label="Buy or try YouKnow in the Reason Studios Shop" href="https://www.reasonstudios.com/shop/rack-extension/youknow-circuit-modelled-synth/?utm_source=protocodus.cz&amp;utm_medium=website&amp;utm_campaign=rack_extensions&amp;utm_content=product_youknow_shop" data-analytics-cta="product_youknow_shop" data-analytics-action="open_shop"><img src="/assets/images/reason-studios-shop-white.svg" width="1000" height="303" alt="Available in the Reason Studios Shop" loading="lazy"></a></div>
+              <p class="product-line"><span class="product-type">Circuit-modelled polysynth</span></p>
+              <p class="product-facts">Shop release: 1.4.11 · Latest build 1.4.11f5</p>
             </div>
+              <div class="product-actions"><a class="store-link" aria-label="Buy or try YouKnow in the Reason Studios Shop" href="https://www.reasonstudios.com/shop/rack-extension/youknow-circuit-modelled-synth/?utm_source=protocodus.cz&amp;utm_medium=website&amp;utm_campaign=rack_extensions&amp;utm_content=product_youknow_shop" data-analytics-cta="product_youknow_shop" data-analytics-action="open_shop">Shop <span aria-hidden="true">↗</span></a></div>
           </article>
           <article data-shop-version="1.1.4" class="product-card p-ceres">
             <a class="product-shot" href="/product/ceres/" aria-label="Explore Ceres" data-analytics-cta="product_ceres_image" data-analytics-action="select_product"><img src="product/ceres/shop-cover.webp?v=162c2a55904b" width="800" height="800" loading="lazy" decoding="async" alt="Ceres Circuit-Modelled Synth — official product cover"></a>
             <div class="product-body">
-              <div class="product-tags"><span class="rack-extension-mark"><img src="/assets/images/reason-rack-extension.svg" width="1000" height="1118" alt="Reason Rack Extension" loading="lazy"></span><span class="product-type">Circuit-modelled polysynth</span></div>
               <h3><a href="/product/ceres/" data-analytics-cta="product_ceres_title" data-analytics-action="select_product">Ceres</a></h3>
-              <p>A circuit-modelled polysynth with saw, pulse, sine and noise, separate high- and low-pass filters, ring modulation and one or two layers.</p>
-              <p class="product-facts">1–16 voices per layer · 23 patches · Mono or Double<br>Shop release: 1.1.4 · Latest build 1.1.8f5</p>
-              <div class="product-actions"><a class="product-more" href="/product/ceres/" data-analytics-cta="product_ceres_details" data-analytics-action="select_product">Explore Ceres <span aria-hidden="true">→</span></a><a class="store-link shop-badge shop-badge--compact" href="https://www.reasonstudios.com/shop/rack-extension/ceres-circuit-modelled-synth/?utm_source=protocodus.cz&amp;utm_medium=website&amp;utm_campaign=rack_extensions&amp;utm_content=product_ceres_shop" aria-label="Buy or try Ceres in the Reason Studios Shop" data-analytics-cta="product_ceres_shop" data-analytics-action="open_shop"><img src="/assets/images/reason-studios-shop-white.svg" width="1000" height="303" alt="Available in the Reason Studios Shop" loading="lazy"></a></div>
+              <p class="product-line"><span class="product-type">Circuit-modelled polysynth</span></p>
+              <p class="product-facts">Shop release: 1.1.4 · Latest build 1.1.8f5</p>
             </div>
+              <div class="product-actions"><a class="store-link" href="https://www.reasonstudios.com/shop/rack-extension/ceres-circuit-modelled-synth/?utm_source=protocodus.cz&amp;utm_medium=website&amp;utm_campaign=rack_extensions&amp;utm_content=product_ceres_shop" aria-label="Buy or try Ceres in the Reason Studios Shop" data-analytics-cta="product_ceres_shop" data-analytics-action="open_shop">Shop <span aria-hidden="true">↗</span></a></div>
           </article>
           <article data-shop-version="1.0.4" class="product-card p-press78">
             <a class="product-shot" href="/product/press78/" aria-label="Explore Press78" data-analytics-cta="product_press78_image" data-analytics-action="select_product"><img src="product/press78/shop-cover.webp?v=a81089a2dde6" width="800" height="800" loading="lazy" decoding="async" alt="Press78 FM Synth — official product cover"></a>
             <div class="product-body">
-              <div class="product-tags"><span class="rack-extension-mark"><img src="/assets/images/reason-rack-extension.svg" width="1000" height="1118" alt="Reason Rack Extension" loading="lazy"></span><span class="product-type">Two-operator FM synth</span></div>
               <h3><a href="/product/press78/" data-analytics-cta="product_press78_title" data-analytics-action="select_product">Press78</a></h3>
-              <p>Two-operator FM with editable envelopes, stereo chorus, 150 factory presets and a modelled output stage.</p>
-              <p class="product-facts">Two operators · Twelve voices · 150 presets<br>Shop release: 1.0.4 · Latest build 1.0.6f4</p>
-              <div class="product-actions"><a class="product-more" href="/product/press78/" data-analytics-cta="product_press78_details" data-analytics-action="select_product">Explore Press78 <span aria-hidden="true">→</span></a><a class="store-link shop-badge shop-badge--compact" href="https://www.reasonstudios.com/shop/rack-extension/press78-fm-synth/?utm_source=protocodus.cz&amp;utm_medium=website&amp;utm_campaign=rack_extensions&amp;utm_content=product_press78_shop" aria-label="Buy or try Press78 in the Reason Studios Shop" data-analytics-cta="product_press78_shop" data-analytics-action="open_shop"><img src="/assets/images/reason-studios-shop-white.svg" width="1000" height="303" alt="Available in the Reason Studios Shop" loading="lazy"></a></div>
+              <p class="product-line"><span class="product-type">Two-operator FM synth</span></p>
+              <p class="product-facts">Shop release: 1.0.4 · Latest build 1.0.6f4</p>
             </div>
+              <div class="product-actions"><a class="store-link" href="https://www.reasonstudios.com/shop/rack-extension/press78-fm-synth/?utm_source=protocodus.cz&amp;utm_medium=website&amp;utm_campaign=rack_extensions&amp;utm_content=product_press78_shop" aria-label="Buy or try Press78 in the Reason Studios Shop" data-analytics-cta="product_press78_shop" data-analytics-action="open_shop">Shop <span aria-hidden="true">↗</span></a></div>
           </article>
         </div>
-
-        <div class="catalog-heading"><h3>Effects &amp; utilities</h3><p>Ten Rack Extensions · newest first</p></div>
-        <div class="product-grid">
+      </div>
+      <div class="rack-column" id="effects">
+        <h3 class="rack-heading">Effects &amp; utilities <span>10</span></h3>
+        <div class="rack-list">
           <article class="product-card p-recut">
             <a class="product-shot" href="/product/recut/" aria-label="Explore Recut" data-analytics-cta="product_recut_image" data-analytics-action="select_product"><img src="product/recut/Recut_Thumbnail_800.png?v=8221dff3b6a2" width="800" height="800" loading="lazy" decoding="async" alt="Recut cover: a carved mint spectrum, sky-blue key and filter limits, and an amber gain-reduction curve above the Recut wordmark and the words Frequency Carver."></a>
             <div class="product-body">
-              <div class="product-tags"><span>Rack Extension (in development)</span><span class="product-type">Frequency carver</span></div>
               <h3><a href="/product/recut/" data-analytics-cta="product_recut_title" data-analytics-action="select_product">Recut</a></h3>
-              <p>Makes room for a lead by cutting only the frequencies where it clashes with a track or bus, and only while it plays.</p>
-              <p class="product-facts">Up to 48 bands · Duck or Unmask · 1 ms latency<br>In development · Latest build 1.0.0f8</p>
-              <div class="product-actions"><a class="product-more" href="/product/recut/" data-analytics-cta="product_recut_details" data-analytics-action="select_product">Explore Recut <span aria-hidden="true">→</span></a><span class="product-status">In development</span></div>
+              <p class="product-line"><span class="product-type">Frequency carver</span></p>
+              <p class="product-facts">In development · Latest build 1.0.0f8</p>
             </div>
+              <div class="product-actions"><span class="product-status">In dev</span></div>
           </article>
           <article class="product-card p-reform">
             <a class="product-shot" href="/product/reform/" aria-label="Explore Reform" data-analytics-cta="product_reform_image" data-analytics-action="select_product"><img src="product/reform/Reform_Thumbnail_800.png?v=cab8213a1d4d" width="800" height="800" loading="lazy" decoding="async" alt="Reform cover: gold and green spectra meeting in a white morphed curve above the Reform name and the words Sound Morpher."></a>
             <div class="product-body">
-              <div class="product-tags"><span>Rack Extension (in development)</span><span class="product-type">Sound morpher</span></div>
               <h3><a href="/product/reform/" data-analytics-cta="product_reform_title" data-analytics-action="select_product">Reform</a></h3>
-              <p>Turns one sound into another: Mix sets how far from A to B, five Follow knobs hold timbre, pitch, level, attack or noise, Smooth shapes envelope tails and Freeze holds either input.</p>
-              <p class="product-facts">Four Morph modes · Smooth · 11 CV inputs · 20 patches<br>In development · Latest build 1.0.0f2</p>
-              <div class="product-actions"><a class="product-more" href="/product/reform/" data-analytics-cta="product_reform_details" data-analytics-action="select_product">Explore Reform <span aria-hidden="true">→</span></a><span class="product-status">In development</span></div>
+              <p class="product-line"><span class="product-type">Sound morpher</span></p>
+              <p class="product-facts">In development · Latest build 1.0.0f2</p>
             </div>
+              <div class="product-actions"><span class="product-status">In dev</span></div>
           </article>
           <article class="product-card p-churech">
             <a class="product-shot" href="/product/churech/" aria-label="Explore Churech" data-analytics-cta="product_churech_image" data-analytics-action="select_product"><img src="product/churech/Churech_Thumbnail_800.png?v=5d318de5131e" width="800" height="800" loading="lazy" decoding="async" alt="Churech cover: four Gothic church windows growing from chapel to cathedral above the Churech name on dark stone."></a>
             <div class="product-body">
-              <div class="product-tags"><span>Rack Extension (in development)</span><span class="product-type">Church reverb</span></div>
               <h3><a href="/product/churech/" data-analytics-cta="product_churech_title" data-analytics-action="select_product">Churech</a></h3>
-              <p>The church from Oregana as a reverb: four stone spaces from chapel to cathedral, organ-loft placement and Freeze.</p>
-              <p class="product-facts">Four churches · Sidechain duck · 64 patches<br>In development · Latest build 0.15.2d6</p>
-              <div class="product-actions"><a class="product-more" href="/product/churech/" data-analytics-cta="product_churech_details" data-analytics-action="select_product">Explore Churech <span aria-hidden="true">→</span></a><span class="product-status">In development</span></div>
+              <p class="product-line"><span class="product-type">Church reverb</span></p>
+              <p class="product-facts">In development · Latest build 0.15.2d6</p>
             </div>
+              <div class="product-actions"><span class="product-status">In dev</span></div>
           </article>
           <article class="product-card p-unrest">
             <a class="product-shot" href="/product/unrest/" aria-label="Explore Unrest" data-analytics-cta="product_unrest_image" data-analytics-action="select_product"><img src="product/unrest/Unrest_Thumbnail_800.png?v=0d706f44e9c2" width="800" height="800" loading="lazy" decoding="async" alt="Unrest cover: a spiky teal spectrum carved by an amber suppression curve into a smooth ivory contour."></a>
             <div class="product-body">
-              <div class="product-tags"><span>Rack Extension (in development)</span><span class="product-type">Resonance suppressor</span></div>
               <h3><a href="/product/unrest/" data-analytics-cta="product_unrest_title" data-analytics-action="select_product">Unrest</a></h3>
-              <p>Targets only narrow whistling or harsh spectral peaks in real time without dulling the body of the sound.</p>
-              <p class="product-facts">32-band EQ · Linear, Normal or Ahead · 65 patches<br>In development · Latest build 1.0.0f3</p>
-              <div class="product-actions"><a class="product-more" href="/product/unrest/" data-analytics-cta="product_unrest_details" data-analytics-action="select_product">Explore Unrest <span aria-hidden="true">→</span></a><span class="product-status">In development</span></div>
+              <p class="product-line"><span class="product-type">Resonance suppressor</span></p>
+              <p class="product-facts">In development · Latest build 1.0.0f3</p>
             </div>
+              <div class="product-actions"><span class="product-status">In dev</span></div>
           </article>
           <article data-shop-version="0.8.0" class="product-card p-retra">
             <a class="product-shot" href="/product/retra/" aria-label="Explore Retra" data-analytics-cta="product_retra_image" data-analytics-action="select_product"><img src="product/retra/shop-cover.webp?v=f2168ce0da9e" width="800" height="800" loading="lazy" decoding="async" alt="Retra cover: a cassette tape between two waveforms above the Retra wordmark."></a>
             <div class="product-body">
-              <div class="product-tags"><span class="rack-extension-mark"><img src="/assets/images/reason-rack-extension.svg" width="1000" height="1118" alt="Reason Rack Extension" loading="lazy"></span><span class="product-type">Retro processor</span></div>
               <h3><a href="/product/retra/" data-analytics-cta="product_retra_title" data-analytics-action="select_product">Retra</a></h3>
-              <p>Run audio through eight modelled old machines—from tape and vinyl to radio and MP3—with reactive noise.</p>
-              <p class="product-facts">Eight stages · 25 patches · One Amount knob<br>Shop release: 0.8.0 · Latest build 1.0.0f1</p>
-              <div class="product-actions"><a class="product-more" href="/product/retra/" data-analytics-cta="product_retra_details" data-analytics-action="select_product">Explore Retra <span aria-hidden="true">→</span></a><a class="store-link shop-badge shop-badge--compact" aria-label="Buy or try Retra in the Reason Studios Shop" href="https://www.reasonstudios.com/shop/rack-extension/retra-retro-processor/?utm_source=protocodus.cz&amp;utm_medium=website&amp;utm_campaign=rack_extensions&amp;utm_content=product_retra_shop" data-analytics-cta="product_retra_shop" data-analytics-action="open_shop"><img src="/assets/images/reason-studios-shop-white.svg" width="1000" height="303" alt="Available in the Reason Studios Shop" loading="lazy"></a></div>
+              <p class="product-line"><span class="product-type">Retro processor</span></p>
+              <p class="product-facts">Shop release: 0.8.0 · Latest build 1.0.0f1</p>
             </div>
+              <div class="product-actions"><a class="store-link" aria-label="Buy or try Retra in the Reason Studios Shop" href="https://www.reasonstudios.com/shop/rack-extension/retra-retro-processor/?utm_source=protocodus.cz&amp;utm_medium=website&amp;utm_campaign=rack_extensions&amp;utm_content=product_retra_shop" data-analytics-cta="product_retra_shop" data-analytics-action="open_shop">Shop <span aria-hidden="true">↗</span></a></div>
           </article>
           <article data-shop-version="0.5.2" class="product-card p-remit">
             <a class="product-shot" href="/product/remit/" aria-label="Explore Remit" data-analytics-cta="product_remit_image" data-analytics-action="select_product"><img src="product/remit/shop-cover.webp?v=472a42eef77a" width="800" height="800" loading="lazy" decoding="async" alt="Green phosphor traces show a reverb tail fading across a dark screen above the Remit wordmark."></a>
             <div class="product-body">
-              <div class="product-tags"><span class="rack-extension-mark"><img src="/assets/images/reason-rack-extension.svg" width="1000" height="1118" alt="Reason Rack Extension" loading="lazy"></span><span class="product-type">Digital reverberator</span></div>
               <h3><a href="/product/remit/" data-analytics-cta="product_remit_title" data-analytics-action="select_product">Remit</a></h3>
-              <p>Five digital studio reverbs from 1976 to 1986 running their own converters and delay tanks with no IRs.</p>
-              <p class="product-facts">Five machines · Four programs · Quad rear outputs<br>Shop release: 0.5.2 · Latest build 0.5.2f1</p>
-              <div class="product-actions"><a class="product-more" href="/product/remit/" data-analytics-cta="product_remit_details" data-analytics-action="select_product">Explore Remit <span aria-hidden="true">→</span></a><a class="store-link shop-badge shop-badge--compact" aria-label="Buy or try Remit in the Reason Studios Shop" href="https://www.reasonstudios.com/shop/rack-extension/remit-digital-reverberator/?utm_source=protocodus.cz&amp;utm_medium=website&amp;utm_campaign=rack_extensions&amp;utm_content=product_remit_shop" data-analytics-cta="product_remit_shop" data-analytics-action="open_shop"><img src="/assets/images/reason-studios-shop-white.svg" width="1000" height="303" alt="Available in the Reason Studios Shop" loading="lazy"></a></div>
+              <p class="product-line"><span class="product-type">Digital reverberator</span></p>
+              <p class="product-facts">Shop release: 0.5.2 · Latest build 0.5.2f1</p>
             </div>
+              <div class="product-actions"><a class="store-link" aria-label="Buy or try Remit in the Reason Studios Shop" href="https://www.reasonstudios.com/shop/rack-extension/remit-digital-reverberator/?utm_source=protocodus.cz&amp;utm_medium=website&amp;utm_campaign=rack_extensions&amp;utm_content=product_remit_shop" data-analytics-cta="product_remit_shop" data-analytics-action="open_shop">Shop <span aria-hidden="true">↗</span></a></div>
           </article>
           <article data-shop-version="0.1.0" class="product-card p-binaurel">
             <a class="product-shot" href="/product/binaurel/" aria-label="Explore Binaurel" data-analytics-cta="product_binaurel_image" data-analytics-action="select_product"><img src="product/binaurel/shop-cover.webp?v=9ed4b2916ade" width="800" height="800" loading="lazy" decoding="async" alt="Binaurel Advanced Panner — official product cover"></a>
             <div class="product-body">
-              <div class="product-tags"><span class="rack-extension-mark"><img src="/assets/images/reason-rack-extension.svg" width="1000" height="1118" alt="Reason Rack Extension" loading="lazy"></span><span class="product-type">Headphone 3D panner</span></div>
               <h3><a href="/product/binaurel/" data-analytics-cta="product_binaurel_title" data-analytics-action="select_product">Binaurel</a></h3>
-              <p>Place any sound around the listener on headphones with direction, elevation, distance and room reflections.</p>
-              <p class="product-facts">3D placement · Six CV inputs · 4U<br>Shop release: 0.1.0 · Latest build 0.1.0f4</p>
-              <div class="product-actions"><a class="product-more" href="/product/binaurel/" data-analytics-cta="product_binaurel_details" data-analytics-action="select_product">Explore Binaurel <span aria-hidden="true">→</span></a><a class="store-link shop-badge shop-badge--compact" aria-label="Buy or try Binaurel in the Reason Studios Shop" href="https://www.reasonstudios.com/shop/rack-extension/binaurel-advanced-panner/?utm_source=protocodus.cz&amp;utm_medium=website&amp;utm_campaign=rack_extensions&amp;utm_content=product_binaurel_shop" data-analytics-cta="product_binaurel_shop" data-analytics-action="open_shop"><img src="/assets/images/reason-studios-shop-white.svg" width="1000" height="303" alt="Available in the Reason Studios Shop" loading="lazy"></a></div>
+              <p class="product-line"><span class="product-type">Headphone 3D panner</span></p>
+              <p class="product-facts">Shop release: 0.1.0 · Latest build 0.1.0f4</p>
             </div>
+              <div class="product-actions"><a class="store-link" aria-label="Buy or try Binaurel in the Reason Studios Shop" href="https://www.reasonstudios.com/shop/rack-extension/binaurel-advanced-panner/?utm_source=protocodus.cz&amp;utm_medium=website&amp;utm_campaign=rack_extensions&amp;utm_content=product_binaurel_shop" data-analytics-cta="product_binaurel_shop" data-analytics-action="open_shop">Shop <span aria-hidden="true">↗</span></a></div>
           </article>
           <article class="product-card p-remix">
             <a class="product-shot" href="/product/remix/" aria-label="Explore Remix" data-analytics-cta="product_remix_image" data-analytics-action="select_product"><img src="product/remix/Remix_Thumbnail_800.png?v=883450bcbab1" width="800" height="800" loading="lazy" decoding="async" alt="Remix cover with teal and gold crossfade curves crossing above a centred fader."></a>
             <div class="product-body">
-              <div class="product-tags"><span>Rack Extension (in development)</span><span class="product-type">Crossfader utility</span></div>
               <h3><a href="/product/remix/" data-analytics-cta="product_remix_title" data-analytics-action="select_product">Remix</a></h3>
-              <p>Crossfade two audio sources by hand or CV along one live curve shaped by Shape, Skew and Sigmoid. Free.</p>
-              <p class="product-facts">Three mix modes · Live scope · CV control<br>Free · In development · Latest build 1.2.0f4</p>
-              <div class="product-actions"><a class="product-more" href="/product/remix/" data-analytics-cta="product_remix_details" data-analytics-action="select_product">Explore Remix <span aria-hidden="true">→</span></a><span class="product-status">In development</span></div>
+              <p class="product-line"><span class="product-type">Crossfader utility</span></p>
+              <p class="product-facts">Free · In development · Latest build 1.2.0f4</p>
             </div>
+              <div class="product-actions"><span class="product-status">In dev</span></div>
           </article>
           <article class="product-card p-convretor">
             <a class="product-shot" href="/product/convretor/" aria-label="Explore Convretor" data-analytics-cta="product_convretor_image" data-analytics-action="select_product"><img src="product/convretor/Convretor_Thumbnail_800.png?v=5aa7a055e86b" width="800" height="800" loading="lazy" decoding="async" alt="Convretor cover: a teal audio burst traced by a gold peak envelope splitting into four CV outputs, one inverted, above the Convretor wordmark and the words Audio to CV."></a>
             <div class="product-body">
-              <div class="product-tags"><span>Rack Extension (in development)</span><span class="product-type">Audio to CV utility</span></div>
               <h3><a href="/product/convretor/" data-analytics-cta="product_convretor_title" data-analytics-action="select_product">Convretor</a></h3>
-              <p>Turn any track into four scaled, invertible CV outputs and a gate, through a filter band and an envelope follower.</p>
-              <p class="product-facts">Four CV outputs · Gate output · 5U<br>In development · Latest build 0.2.0f7</p>
-              <div class="product-actions"><a class="product-more" href="/product/convretor/" data-analytics-cta="product_convretor_details" data-analytics-action="select_product">Explore Convretor <span aria-hidden="true">→</span></a><span class="product-status">In development</span></div>
+              <p class="product-line"><span class="product-type">Audio to CV utility</span></p>
+              <p class="product-facts">In development · Latest build 0.2.0f7</p>
             </div>
+              <div class="product-actions"><span class="product-status">In dev</span></div>
           </article>
           <article data-shop-version="1.0.0" class="product-card p-lamer">
             <a class="product-shot" href="/product/lamer/" aria-label="Explore Lamer Degrader" data-analytics-cta="product_lamer_image" data-analytics-action="select_product"><img src="product/lamer/shop-cover.webp?v=e520f1911413" width="800" height="800" loading="lazy" decoding="async" alt="Lamer Degrader — official product cover"></a>
             <div class="product-body">
-              <div class="product-tags"><span class="rack-extension-mark"><img src="/assets/images/reason-rack-extension.svg" width="1000" height="1118" alt="Reason Rack Extension" loading="lazy"></span><span class="product-type">Creative codec effect</span></div>
               <h3><a href="/product/lamer/" data-analytics-cta="product_lamer_title" data-analytics-action="select_product">Lamer Degrader</a></h3>
-              <p>Inject real-time MP3 or Ogg Vorbis artifacts across 1–4 encoding passes and blend them with the dry signal.</p>
-              <p class="product-facts">Two codecs · 8–256 kbps targets · 1–4 passes<br>Shop release: 1.0.0 · Latest build 1.0.1f3</p>
-              <div class="product-actions"><a class="product-more" href="/product/lamer/" data-analytics-cta="product_lamer_details" data-analytics-action="select_product">Explore Lamer Degrader <span aria-hidden="true">→</span></a><a class="store-link shop-badge shop-badge--compact" aria-label="Buy or try Lamer Degrader in the Reason Studios Shop" href="https://www.reasonstudios.com/shop/rack-extension/lamer-degrader/?utm_source=protocodus.cz&amp;utm_medium=website&amp;utm_campaign=rack_extensions&amp;utm_content=product_lamer_shop" data-analytics-cta="product_lamer_shop" data-analytics-action="open_shop"><img src="/assets/images/reason-studios-shop-white.svg" width="1000" height="303" alt="Available in the Reason Studios Shop" loading="lazy"></a></div>
+              <p class="product-line"><span class="product-type">Creative codec effect</span></p>
+              <p class="product-facts">Shop release: 1.0.0 · Latest build 1.0.1f3</p>
             </div>
+              <div class="product-actions"><a class="store-link" aria-label="Buy or try Lamer Degrader in the Reason Studios Shop" href="https://www.reasonstudios.com/shop/rack-extension/lamer-degrader/?utm_source=protocodus.cz&amp;utm_medium=website&amp;utm_campaign=rack_extensions&amp;utm_content=product_lamer_shop" data-analytics-cta="product_lamer_shop" data-analytics-action="open_shop">Shop <span aria-hidden="true">↗</span></a></div>
           </article>
         </div>
-
-        <div class="catalog-heading"><h3>Tools</h3><p>Command-line utility</p></div>
-        <div class="product-grid">
+      </div>
+        </div>
+        <div class="rack-tools">
+          <h3 class="rack-heading">Tools <span>2</span></h3>
+          <div class="rack-list">
+          <article class="product-card p-samplibro">
+            <a class="product-shot" href="/product/samplibro/" aria-label="Explore samplibro" data-analytics-cta="tools_samplibro_image" data-analytics-action="select_product"><img src="product/samplibro/samplibro-closeup.webp?v=88af38652546" width="2000" height="1250" loading="lazy" decoding="async" alt=""></a>
+            <div class="product-body">
+              <h3><a href="/product/samplibro/" data-analytics-cta="tools_samplibro_title" data-analytics-action="select_product">samplibro</a></h3>
+              <p class="product-line"><span class="product-type">Sample library browser</span></p>
+              <p class="product-facts">Desktop app · macOS, Windows &amp; Linux · Free up to 10,000 samples</p>
+            </div>
+            <div class="product-actions"><a class="product-try" href="/product/samplibro/#download" data-analytics-cta="tools_samplibro_download" data-analytics-action="view_details">Download</a></div>
+          </article>
           <article class="product-card p-podcare">
             <div class="product-shot"><img src="product/podcare/podcare-card.webp?v=20260909" width="880" height="502" loading="lazy" decoding="async" alt="Podcare illustration: separate microphones feeding into a cleaned audio waveform"></div>
             <div class="product-body">
-              <div class="product-tags"><span>Podcast production</span><span class="product-type">Command-line tool</span></div>
               <h3>Podcare</h3>
-              <p>Clean, align and level multi-mic speech recordings with noise reduction, filler removal and mastering.</p>
+              <p class="product-line"><span class="product-type">Command-line tool</span></p>
               <p class="product-facts">Python · Command line · Install from source</p>
             </div>
           </article>
+          </div>
         </div>
       </div>
     </section>
 
-
-
-    <section class="band band-well" id="fun">
+    <section class="band fun-strip" id="fun" aria-labelledby="fun-title">
       <div class="wrap">
-        <div class="head reveal">
-          <span class="tag">Side projects</span>
-          <h2 class="title">Browser games and instruments.</h2>
+        <div class="fun-head">
+          <h2 id="fun-title">Just for fun</h2>
+          <a class="detail-link" href="/fun/" data-analytics-cta="fun_all" data-analytics-action="navigate_section">All browser games <span aria-hidden="true">→</span></a>
         </div>
-
-        <div class="games stagger">
-          <a class="game reveal" href="/fun/oregana/" data-analytics-cta="instrument_oregana" data-analytics-action="play_instrument">
-            <img class="game-shot" src="/fun/oregana/oregana-card.webp" width="880" height="495" loading="lazy" decoding="async" alt="Oregana’s three manuals and pedalboard surrounded by organ stops">
-            <h3>Oregana</h3>
-            <p>Play a 51-stop church organ with your mouse, computer keyboard or MIDI keyboard.</p>
-            <div class="game-foot">
-              <span class="game-tech">Pipe organ · MIDI</span>
-              <span class="game-go">Play organ <span aria-hidden="true">→</span></span>
-            </div>
-          </a>
-          <a class="game reveal" href="/fun/keyra/" data-analytics-cta="instrument_keyra" data-analytics-action="play_instrument">
-            <img class="game-shot" src="/fun/keyra/keyra-card.webp" width="880" height="495" loading="lazy" decoding="async" alt="Keyra’s browser player with the piano keyboard, microphone mixer and three pedals">
-            <h3>Keyra</h3>
-            <p>Play four grands and an upright with your mouse, computer keyboard or MIDI keyboard.</p>
-            <div class="game-foot">
-              <span class="game-tech">Acoustic piano · MIDI</span>
-              <span class="game-go">Play piano <span aria-hidden="true">→</span></span>
-            </div>
-          </a>
-          <a class="game reveal" href="/fun/rally/" data-analytics-cta="game_rally" data-analytics-action="select_game">
-            <img class="game-shot" src="/fun/rally/art/rally-card.webp?v=f647db639f" width="880" height="495" loading="lazy" decoding="async" alt="A Lancia Delta accelerates along the village road at Valdštejn in Rally Atlas.">
-            <h3>Rally Atlas</h3>
-            <p>Race three classic rally cars through the sandstone corridors and forest lanes of Bohemian Paradise, in either direction.</p>
-            <div class="game-foot">
-              <span class="game-tech">Rally time trial · 1 player</span>
-              <span class="game-go">Play game <span aria-hidden="true">→</span></span>
-            </div>
-          </a>
-          <a class="game reveal" href="/fun/tyran/" data-analytics-cta="game_tyran" data-analytics-action="select_game">
-            <img class="game-shot" src="/fun/tyran/tyran-card.webp?v=85964eec62" width="880" height="495" loading="lazy" decoding="async" alt="A lone Tyran fighter faces a formation of red ships above a frozen river.">
-          <h3>Tyran</h3>
-            <p>A scrolling space shooter with ten sectors and boss fights.</p>
-            <div class="game-foot">
-              <span class="game-tech">Arcade shooter · 1 player</span>
-              <span class="game-go">Play game <span aria-hidden="true">→</span></span>
-            </div>
-          </a>
-          <a class="game reveal" href="/fun/ashline/" data-analytics-cta="game_ashline" data-analytics-action="select_game">
-            <img class="game-shot" src="/fun/ashline/ashline-card.webp?v=90a9217b26" width="880" height="495" loading="lazy" decoding="async" alt="Ivory-and-blue units guard an Ashline base beside green mineral crystals.">
-          <h3>Ashline</h3>
-            <p>Build a base, gather minerals and command an army through the fog of war.</p>
-            <div class="game-foot">
-              <span class="game-tech">Real-time strategy</span>
-              <span class="game-go">Play game <span aria-hidden="true">→</span></span>
-            </div>
-          </a>
-          <a class="game reveal" href="/fun/alpen/" data-analytics-cta="game_alpen" data-analytics-action="select_game">
-            <img class="game-shot" src="/fun/alpen/alpen-card.webp?v=d9b7f0d044" width="880" height="495" loading="lazy" decoding="async" alt="An Alpen snowboarder jumps above a groomed trail between snow-covered pines.">
-          <h3>Alpen</h3>
-            <p>Carve, jump and link tricks on an endless mountain.</p>
-            <div class="game-foot">
-              <span class="game-tech">Snowboarding</span>
-              <span class="game-go">Play game <span aria-hidden="true">→</span></span>
-            </div>
-          </a>
-          <a class="game reveal" href="/fun/meteora/" data-analytics-cta="game_meteora" data-analytics-action="select_game">
-            <img class="game-shot" src="/fun/meteora/meteora-card.webp?v=fd34858456" width="880" height="495" loading="lazy" decoding="async" alt="A Meteora fighter tracks a hostile ship among asteroids against a blue nebula.">
-          <h3>Meteora</h3>
-            <p>A ten-mission space-combat campaign: escort, scout, defend and strike in an asteroid belt.</p>
-            <div class="game-foot">
-              <span class="game-tech">Space combat</span>
-              <span class="game-go">Play game <span aria-hidden="true">→</span></span>
-            </div>
-          </a>
-          <a class="game reveal" href="/fun/bridger/" data-analytics-cta="game_bridger" data-analytics-action="select_game">
-            <img class="game-shot" src="/fun/bridger/bridger-card.webp?v=745057c560" width="880" height="495" loading="lazy" decoding="async" alt="A red car crosses a cable-stayed bridge over an alpine river, with its supports coloured by stress.">
-          <h3>Bridger</h3>
-            <p>Build a bridge, then send a car, truck or train across it in a real physics test.</p>
-            <div class="game-foot">
-              <span class="game-tech">Bridge building</span>
-              <span class="game-go">Play game <span aria-hidden="true">→</span></span>
-            </div>
-          </a>
-          <a class="game reveal" href="/fun/fortress/" data-analytics-cta="game_fortress" data-analytics-action="select_game">
-            <img class="game-shot" src="/fun/fortress/fortress-card.webp?v=c35bcfc61e" width="880" height="495" loading="lazy" decoding="async" alt="A fireball arcs from a dwarf catapult toward an orc gatehouse of glass in a mountain valley.">
-            <h3>Fortress</h3>
-            <p>Bring down hill forts with a catapult. Each siege generates new towers and defenses to clear for as few coins as possible.</p>
-            <div class="game-foot">
-              <span class="game-tech">Catapult physics</span>
-              <span class="game-go">Play game <span aria-hidden="true">→</span></span>
-            </div>
-          </a>
-          <a class="game reveal" href="/fun/puzzles/" data-analytics-cta="game_puzzles" data-analytics-action="select_game">
-            <img class="game-shot" src="/fun/puzzles/puzzles-card.webp?v=40cc826da0" width="880" height="495" loading="lazy" decoding="async" alt="A glowing line connects numbered tiles in Zipper beside a partly filled Patcher board.">
-          <h3>Puzzle Box</h3>
-            <p>Zipper and Patcher in one game: big buttons, endless 3D logic puzzles for kids and grown-ups.</p>
-            <div class="game-foot">
-              <span class="game-tech">Logic puzzles</span>
-              <span class="game-go">Play game <span aria-hidden="true">→</span></span>
-            </div>
-          </a>
-        </div>
-      </div>
-    </section>
-
-    <section class="band" id="company">
-      <div class="wrap">
-        <div class="head reveal">
-          <span class="tag">Company</span>
-          <h2 class="title">Protocodus s.r.o.</h2>
-        </div>
-
-        <dl class="details reveal">
-          <div class="detail">
-            <dt>Registered office</dt>
-            <dd>Příčná 1892/4, Nové Město<br>110 00 Praha 1, Czech Republic</dd>
-          </div>
-          <div class="detail">
-            <dt>Company ID (IČO)</dt>
-            <dd><a class="text-link" href="https://ares.gov.cz/ekonomicke-subjekty/res/24589101" data-analytics-cta="company_ares_registry" data-analytics-action="view_registry">24589101</a></dd>
-          </div>
-          <div class="detail">
-            <dt>Incorporated</dt>
-            <dd>5 March 2026<br><span class="detail-note">by notarial deed</span></dd>
-          </div>
-          <div class="detail">
-            <dt>Commercial register</dt>
-            <dd>Municipal Court in Prague<br>Section C, file 442841</dd>
-          </div>
-          <div class="detail">
-            <dt>Bank account</dt>
-            <dd>7899113004/5500<br><span class="detail-note">IBAN CZ89 5500 0000 0078 9911 3004</span></dd>
-          </div>
-          <div class="detail">
-            <dt>Data box</dt>
-            <dd>483zrp2</dd>
-          </div>
-        </dl>
-      </div>
-    </section>
-
-    <section class="band band-well" id="founder" aria-labelledby="founder-title">
-      <div class="wrap founder-layout reveal">
-        <img class="founder-photo" src="assets/images/founder.webp?v=20261114" width="400" height="400" loading="lazy" decoding="async" alt="Portrait of Vojtěch Hordějčuk">
-        <div>
-          <span class="tag">Founder</span>
-          <h2 class="title" id="founder-title">Ing. Vojtěch Hordějčuk</h2>
-          <div class="founder-experience">
-            <span class="experience-label">Engineering experience</span>
-            <div class="experience-logos">
-              <a class="experience-item" href="https://www.csas.cz/" data-analytics-cta="experience_csas" data-analytics-action="view_reference">Česká spořitelna</a>
-              <a class="experience-item" href="https://www.gooddata.com/" data-analytics-cta="experience_gooddata" data-analytics-action="view_reference">GoodData</a>
-              <a class="experience-item" href="https://www.amazon.com/" data-analytics-cta="experience_amazon" data-analytics-action="view_reference">Amazon</a>
-              <a class="experience-item" href="https://www.binance.com/" data-analytics-cta="experience_binance" data-analytics-action="view_reference">Binance</a>
-              <a class="experience-item" href="https://evangelist.so/" data-analytics-cta="experience_evangelist" data-analytics-action="view_reference">Evangelist</a>
-            </div>
-          </div>
-          <div class="founder-links">
-            <a class="detail-link" href="https://www.linkedin.com/in/vohocz/" data-analytics-cta="founder_linkedin" data-analytics-action="open_social">LinkedIn <span aria-hidden="true">↗</span></a>
-            <a class="detail-link" href="https://voho.cz/" data-analytics-cta="founder_website" data-analytics-action="view_reference">voho.cz <span aria-hidden="true">↗</span></a>
-          </div>
+        <div class="fun-links">
+          <a class="fun-link" href="/fun/rally/" data-analytics-cta="game_rally" data-analytics-action="select_game"><img src="/fun/rally/art/rally-card.webp?v=f647db639f" width="80" height="45" loading="lazy" decoding="async" alt=""><span><strong>Rally Atlas</strong><small>Rally time trial · 1 player</small></span></a>
+          <a class="fun-link" href="/fun/tyran/" data-analytics-cta="game_tyran" data-analytics-action="select_game"><img src="/fun/tyran/tyran-card.webp?v=85964eec62" width="80" height="45" loading="lazy" decoding="async" alt=""><span><strong>Tyran</strong><small>Arcade shooter · 1 player</small></span></a>
+          <a class="fun-link" href="/fun/ashline/" data-analytics-cta="game_ashline" data-analytics-action="select_game"><img src="/fun/ashline/ashline-card.webp?v=90a9217b26" width="80" height="45" loading="lazy" decoding="async" alt=""><span><strong>Ashline</strong><small>Real-time strategy</small></span></a>
+          <a class="fun-link" href="/fun/alpen/" data-analytics-cta="game_alpen" data-analytics-action="select_game"><img src="/fun/alpen/alpen-card.webp?v=d9b7f0d044" width="80" height="45" loading="lazy" decoding="async" alt=""><span><strong>Alpen</strong><small>Snowboarding</small></span></a>
+          <a class="fun-link" href="/fun/meteora/" data-analytics-cta="game_meteora" data-analytics-action="select_game"><img src="/fun/meteora/meteora-card.webp?v=fd34858456" width="80" height="45" loading="lazy" decoding="async" alt=""><span><strong>Meteora</strong><small>Space combat</small></span></a>
+          <a class="fun-link" href="/fun/bridger/" data-analytics-cta="game_bridger" data-analytics-action="select_game"><img src="/fun/bridger/bridger-card.webp?v=745057c560" width="80" height="45" loading="lazy" decoding="async" alt=""><span><strong>Bridger</strong><small>Bridge building</small></span></a>
+          <a class="fun-link" href="/fun/fortress/" data-analytics-cta="game_fortress" data-analytics-action="select_game"><img src="/fun/fortress/fortress-card.webp?v=c35bcfc61e" width="80" height="45" loading="lazy" decoding="async" alt=""><span><strong>Fortress</strong><small>Catapult physics</small></span></a>
+          <a class="fun-link" href="/fun/puzzles/" data-analytics-cta="game_puzzles" data-analytics-action="select_game"><img src="/fun/puzzles/puzzles-card.webp?v=40cc826da0" width="80" height="45" loading="lazy" decoding="async" alt=""><span><strong>Puzzle Box</strong><small>Logic puzzles</small></span></a>
         </div>
       </div>
     </section>
 
   </main>
 
-  <footer class="band band-contact" id="contact" aria-labelledby="contact-title">
-    <div class="wrap contact-layout">
-      <div class="contact-box reveal">
-        <span class="tag">Contact</span>
-        <h2 class="title" id="contact-title">Get in touch.</h2>
-        <p class="lede">For engineering projects, instrument support or licensing enquiries.</p>
-        <a href="mailto:protocodus@proton.me" class="mail" data-analytics-cta="contact_email" data-analytics-action="contact_support">protocodus@proton.me</a>
+  <footer class="site-footer" id="contact" aria-labelledby="contact-title">
+    <div class="wrap">
+      <div class="footer-top">
+        <div class="footer-contact">
+          <h2 id="contact-title">Get in touch</h2>
+          <p>Engineering projects, instrument support or licensing.</p>
+          <a href="mailto:protocodus@proton.me" class="mail" data-analytics-cta="contact_email" data-analytics-action="contact_support">protocodus@proton.me</a>
+        </div>
+        <div class="footer-founder" id="founder">
+          <h2>Founder</h2>
+          <p>Ing. Vojtěch Hordějčuk</p>
+          <div class="footer-links">
+            <a href="https://www.linkedin.com/in/vohocz/" data-analytics-cta="founder_linkedin" data-analytics-action="open_social">LinkedIn <span aria-hidden="true">↗</span></a>
+            <a href="https://voho.cz/" data-analytics-cta="founder_website" data-analytics-action="view_reference">voho.cz <span aria-hidden="true">↗</span></a>
+          </div>
+        </div>
       </div>
-      <div class="contact-identity">
-        <a href="#top" class="contact-logo" aria-label="Protocodus home" data-analytics-cta="footer_brand" data-analytics-action="navigate_home">
-          <img src="assets/images/logo.svg?v=20260911" alt="" width="1254" height="1254">
-        </a>
+      <section class="footer-company" id="company" aria-labelledby="company-title">
+        <h2 id="company-title">Protocodus s.r.o.</h2>
+        <dl class="company-details">
+          <div><dt>Registered office</dt><dd>Příčná 1892/4, Nové Město, 110 00 Praha 1, Czech Republic</dd></div>
+          <div><dt>Company ID (IČO)</dt><dd><a href="https://ares.gov.cz/ekonomicke-subjekty/res/24589101" data-analytics-cta="company_ares_registry" data-analytics-action="view_registry">24589101</a></dd></div>
+          <div><dt>Commercial register</dt><dd>Municipal Court in Prague, Section C, file 442841</dd></div>
+          <div><dt>Incorporated</dt><dd>5 March 2026 by notarial deed</dd></div>
+          <div><dt>Bank account</dt><dd>7899113004/5500 · IBAN CZ89 5500 0000 0078 9911 3004</dd></div>
+          <div><dt>Data box</dt><dd>483zrp2</dd></div>
+        </dl>
         <p class="footer-meta">© <span id="year">2026</span> Protocodus s.r.o.</p>
-      </div>
+      </section>
     </div>
   </footer>
   <script src="assets/js/main.js?v=20261204-downloads"></script>
