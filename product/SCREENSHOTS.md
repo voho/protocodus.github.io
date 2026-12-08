@@ -1,5 +1,9 @@
 # Product media and claim sources
 
+## Convretor removed — 8 December 2026
+
+The owner dropped Convretor ("deprecating the project ... there is a better tool in the shop already"). Its page `product/convretor/`, homepage card, `llms.txt` line, sitemap entry and analytics/CTA slug are removed. It was never published on the Shop. Older entries below still mention it as it was then.
+
 ## Current verification — 8 December 2026
 
 Checked every product page against Rack `origin/main` `d17b453a5`, the live Reason Studios Shop (`node scripts/catalog-live-check.mjs`), and YouTube uploads:
