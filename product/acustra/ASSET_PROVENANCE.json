@@ -345,13 +345,13 @@
   ]
  },
  "development_panels": {
-  "reviewed": "2026-12-02",
-  "build_version": "1.9.71f1",
-  "version_on_panel": "1.9.65f1",
+  "reviewed": "2026-12-08",
+  "build_version": "1.9.76f1",
+  "version_on_panel": "1.9.76f1",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "615582935fa4d06540893ac7a9ab8abe24297f9f",
-  "note": "The 1.9.65f1 panels in dist/ on Rack origin/main (615582935), converted to WebP quality 92 at full size with Pillow 11.0.0 (method 6).",
+  "source_commit": "d17b453a5aa60b1e88277d18ad657decc5f40470",
+  "note": "The 1.9.76f1 panels in dist/ on Rack origin/main (d17b453a5); rear converted to WebP quality 92 at full size with Pillow 13.0.0 (libwebp 1.6.0, method 6).",
   "assets": [
    {
     "file": "acustra-rack-front.webp",
@@ -365,9 +365,9 @@
    },
    {
     "file": "acustra-rack-rear.webp",
-    "sha256": "c7839735a00c608e582b3de411f56b65a7b125f4201a128cdea00788c208ca0b",
+    "sha256": "edb2d292186d9d7351e3713492a71327a535c7df3eec67e14f036b225db59bb3",
     "source": "dist/Acustra_Back.png",
-    "source_sha256": "a277b5698408c339458365c3da9ba55d6f0c272d673c015f8d97bd09b4dcc2d5",
+    "source_sha256": "a5c764d70553165c1f8586efa1e7e4d19e26b1064580c0411b23b2b961b401e8",
     "pixels": [
      1457,
      1200
@@ -375,8 +375,8 @@
    }
   ],
   "earlier": {
-   "build_version": "1.9.63f4",
-   "source_commit": "8e7b3240af2dc5068fc55f0f239db772c72ce06e"
+   "build_version": "1.9.65f1",
+   "source_commit": "615582935fa4d06540893ac7a9ab8abe24297f9f"
   }
  },
  "earlier_public_releases": [

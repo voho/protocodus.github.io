@@ -5,6 +5,10 @@ the public [Protocodus catalog](https://www.reasonstudios.com/shop/browse/?devel
 and each listing. A developer-portal “released” row alone does not establish
 that a Shop page is public.
 
+## Public check — 8 December 2026
+
+Checked the public listings (`node scripts/catalog-live-check.mjs`). Seventeen products are public: Churech 1.0.0 (`churech-saint-reverb`, Shop date 7 December; rear prints 1.0.0f3) and Reform 0.2.0 (`reform-sound-morpher`, Shop date 7 December; rear prints 0.2.0f3) are newly published, Retra updated to 1.0.0 (rear prints 1.0.0f4, adding `Retra_Shop_Hero.png` and `Retra_Back_1.0.0f4.png`), and Respira updated to 0.10.0 (rear prints 0.10.0f1 with `1508 × 828` 6U panels).
+
 ## Public check — 2 December 2026
 
 Checked the public listings only (`node scripts/catalog-live-check.mjs`). Fifteen products are public: Retra 0.8.0 (`retra-retro-processor`, Shop date 1 December; rear prints 0.8.0f5) is new, and Remit updated to 0.5.2 (rear prints `v0.5.2f1`, Shop cover updated to `Remit-Phosphor-Borderless.png`).

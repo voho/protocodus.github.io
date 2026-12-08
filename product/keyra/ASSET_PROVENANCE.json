@@ -131,38 +131,39 @@
   "style": "realistic: generated wood, instrument and corner layers recorded in Examples/Keyra/Design/Shop/realistic/layers.json"
  },
  "development_panels": {
-  "reviewed": "2026-11-30",
-  "build_version": "2.27.0f1",
-  "version_on_panel": "2.27.0f1",
+  "reviewed": "2026-12-08",
+  "build_version": "3.0.1f1",
+  "version_on_panel": "3.0.1f1",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "eb7cd789f010dea1aef9abb1d7771affb632aa6e",
-  "note": "The 2.27.0f1 panels in dist/ on Rack main (eb7cd789), converted to WebP quality 92 at full size with Pillow 12.3.0 (libwebp 1.6.0, method 6). Keyra_Front.png was unchanged and keyra-rack-front.webp was kept byte-identical.",
+  "source_commit": "d17b453a5aa60b1e88277d18ad657decc5f40470",
+  "note": "The 3.0.1f1 4U panels in dist/ on Rack origin/main (d17b453a5), converted to WebP quality 92 at full size with Pillow 13.0.0 (libwebp 1.6.0, method 6).",
   "assets": [
    {
     "file": "keyra-rack-front.webp",
-    "sha256": "011d600d3d15300dff0c10a3e8663e495109917be204ccbf5e667268a5d1759a",
+    "sha256": "619777a73bdc9aca8583838da73911208919d9418ef678e3f25b5f5018ad7bc1",
     "source": "dist/Keyra_Front.png",
-    "source_sha256": "5b0191382a68cf94e93d5110c9ea1eea300cf108ad122eccd3602c4bd5538340",
+    "source_sha256": "5136f5dc472f92b6b283c90dae2d60abc41142aeef8a8b8f2ce4cc8bb549f933",
     "pixels": [
      1508,
-     690
+     552
     ]
    },
    {
     "file": "keyra-rack-rear.webp",
-    "sha256": "4d7554d4e6d7e7cdb24f3493cdec1570e25e88a996582b90dff732511702dd23",
+    "sha256": "06d57383e8cec9438b894507c1ed3aebda12ac26215e20c14d26c0296567adf5",
     "source": "dist/Keyra_Back.png",
-    "source_sha256": "b28908d8ebab3aef88b20f78638a57390ec95a1ac123f3f6dfb04e0fb069361c",
+    "source_sha256": "4d365452747159ccf42d1d7a5248854daa2caee5f6b825eb44e61dea447b8302",
     "pixels": [
      1508,
-     690
+     552
     ]
    }
   ],
   "earlier": {
-   "build_version": "2.24.4f1",
-   "source_commit": "1928031251cd92b4cbb80856a2a3af3c6c749c99"
+   "build_version": "2.27.0f1",
+   "version_on_panel": "2.27.0f1",
+   "source_commit": "eb7cd789f010dea1aef9abb1d7771affb632aa6e"
   }
  },
  "earlier_reviews": [

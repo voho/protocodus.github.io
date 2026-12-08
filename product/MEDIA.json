@@ -1,5 +1,5 @@
 {
-  "verified_at": "2026-12-01",
+  "verified_at": "2026-12-08",
   "youtube_channel": "https://www.youtube.com/@protocodus",
   "soundcloud_profile": "https://soundcloud.com/protocodus",
   "videos": [
@@ -289,6 +289,20 @@
       "product": "youknow",
       "url": "https://www.youtube.com/watch?v=oFgi6h0BgcA",
       "kind": "short"
+    },
+    {
+      "id": "c4Ebr2bW9Ak",
+      "title": "Protocodus Retra: Brahms through eight old machines | Retro processor for Reason",
+      "product": "retra",
+      "url": "https://www.youtube.com/watch?v=c4Ebr2bW9Ak",
+      "kind": "video"
+    },
+    {
+      "id": "f_8pQ5OUjaU",
+      "title": "Protocodus Recut: How 48-Band Spectral Carving Makes Drums & Bass Hit Harder",
+      "product": "recut",
+      "url": "https://www.youtube.com/watch?v=f_8pQ5OUjaU",
+      "kind": "video"
     }
   ],
   "playlists": [

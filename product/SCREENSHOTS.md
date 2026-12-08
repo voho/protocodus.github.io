@@ -1,5 +1,14 @@
 # Product media and claim sources
 
+## Current verification — 8 December 2026
+
+Checked every product page against Rack `origin/main` `d17b453a5`, the live Reason Studios Shop (`node scripts/catalog-live-check.mjs`), and YouTube uploads:
+
+- **Live Shop (17 public listings)**: Churech `1.0.0` (`1.0.0f3`, Shop date 7 December) and Reform `0.2.0` (`0.2.0f3`, Shop date 7 December) are newly public and promoted to published layouts with their Shop galleries and UTM-tagged Shop links. Retra updated on Shop to `1.0.0` (`1.0.0f4`, new rear gallery image with 8 slot outputs and 35 CV inputs), and Respira updated on Shop to `0.10.0` (`0.10.0f1`, 6U `1508 × 828` panels with four accordion types and 14 patches).
+- **Media**: Added two new YouTube uploads (`c4Ebr2bW9Ak` on Retra and `f_8pQ5OUjaU` on Recut) to `product/MEDIA.json` (`43` videos and `6` playlists in total) and rendered via `node scripts/render-media.mjs`.
+- **Rack `main` (`d17b453a5`) development updates**: Synced recalibrated `ProtocodusDSP v0.25.0` builds (`Aculele 0.4.75f1`, `Acukoto 0.25.28f1`, `Aculyre 0.13.21f1`, `Acustra 1.9.76f1`, `Electry 3.0.0f3`, `Basstra 3.0.2f1`, plus `Keyra 3.0.1f1` / source `3.0.3f1` and `Reboot 0.11.0f1` / source `0.11.1f1`), updated `Electry` and `Basstra` thumbnails and 9U panels with trademark-clean copy, and refreshed rear/4U development panels.
+- Panels converted to WebP quality 92, method 6, at full size with Pillow 13.0.0 (libwebp 1.6.0); covers copied byte for byte.
+
 ## Cover refresh — 3 December 2026
 
 Replaced the older front-panel-screenshot covers for **Recut** and **Convretor** with 800 × 800 flat schematic covers in the `Tools/shop_covers/build_shop_covers.py` style matching Retra, Remit, Unrest, Remix and Reform, each centered vertically between the top edge and the wordmark at golden-ratio height (`art_h / title_top ≈ 0.618`):
@@ -12,7 +21,7 @@ Replaced the older front-panel-screenshot covers for **Recut** and **Convretor**
 Checked every product page against Rack `origin/main` `cf5f4fe49` and the live Reason Shop (`node scripts/catalog-live-check.mjs`):
 
 - **Live Shop**: 15 public listings. Retra 0.8.0 (`0.8.0f5`, Shop date 1 December) is now public and promoted to the published layout with its Shop gallery; Remit updated to 0.5.2 (`0.5.2f1`, Shop cover `Remit-Phosphor-Borderless.png`), matching its `dist/` panels.
-- **New page**: Basstra 0.5.0f1, a modelled four-string electric bass with split-coil P-bass pickup, built-in bass amp, three cabinets and dual room microphones, added first under Acoustic & modelled instruments from `dist/` and `dist/Basstra-SHOP.md`.
+- **New page**: Basstra 0.5.0f1, a modelled four-string electric bass with split-coil pickup, built-in bass amp, three cabinets and dual room microphones, added first under Acoustic &amp; modelled instruments from `dist/` and `dist/Basstra-SHOP.md`.
 - **Updated development builds**: Electry 3.0.1f1 (adds built-in valve amp, three cabinets, dual mics and room ambience on the 9U Amp page, replacing the 2.10.0f1/2.11.2d1 previews and direct-only copy); Reform 1.0.0f2 (adds Smooth, anti-wash refinements, 9 trimmed CV inputs + 2 nested Freeze Gate CV inputs, and 20 symmetric patches); Retra 1.0.0f1 rear panel (8 per-slot stereo outputs and 35 trimmed CV inputs); Acustra 1.9.71f1 source note.
 - Panels converted to WebP quality 92, method 6, at full size with Pillow 13.0.0 (libwebp 1.6.0).
 

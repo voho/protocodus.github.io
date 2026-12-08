@@ -170,40 +170,40 @@
   }
  },
  "public_release": {
-  "version": "0.1.27",
+  "version": "0.10.0",
   "url": "https://www.reasonstudios.com/shop/rack-extension/respira-bellows-accordion/",
-  "accepted_version": "0.1.27f1",
-  "accepted_version_basis": "The rear in the Shop gallery prints build 0.1.27f1.",
+  "accepted_version": "0.10.0f1",
+  "accepted_version_basis": "The rear in the Shop gallery prints build 0.10.0f1.",
   "shop_release_date_field": "2026-11-18",
-  "verified_on": "2026-11-20"
+  "verified_on": "2026-12-08"
  },
  "current_shop_gallery": {
-  "checked_on": "2026-11-20",
-  "version": "0.1.27",
+  "checked_on": "2026-12-08",
+  "version": "0.10.0",
   "url": "https://www.reasonstudios.com/shop/rack-extension/respira-bellows-accordion/",
-  "note": "Shop gallery originals converted to WebP quality 92 at their full dimensions with Pillow (libwebp 1.4.0, method 6); the cover PNG is copied byte for byte.",
+  "note": "Shop gallery originals converted to WebP quality 92 at their full dimensions with Pillow 13.0.0 (libwebp 1.6.0, method 6); the cover PNG is copied byte for byte.",
   "assets": [
    {
     "file": "product/respira/shop-front.webp",
     "role": "front",
-    "sha256": "49a208b4f6eac75dec85d59ccd71d01b8bab0a6f856cd15ea99ce91147ecfe74",
+    "sha256": "01539f27195ce3f9d1b64a0acbe5de7b88e41b289cdac1d99a6eeb93bf83c864",
     "dimensions": [
      1508,
-     690
+     828
     ],
     "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Respira/pictures/Respira_Front.png",
-    "source_sha256": "f0c2e8f999b9782febdeab855d112371fc32326dc0b24d5c9d64ebfd745cd281"
+    "source_sha256": "e1cd21ca69f2c2519e9c3fea2400950cf19e733fac8c0ea50d3e95e00189c16e"
    },
    {
     "file": "product/respira/shop-rear.webp",
     "role": "rear",
-    "sha256": "d04c52080a56fe1e5ea65669d6dd794e2ad19f88356d42e764bcf5c1a2aeb74c",
+    "sha256": "75ef32609f29bbd052684675f13a214629efcc1721d71b166d72ccc12a588666",
     "dimensions": [
      1508,
-     690
+     828
     ],
     "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Respira/pictures/Respira_Back.png",
-    "source_sha256": "54a532486dac7bf42e49dd967d151b94e309839da4156151103dd17379552736"
+    "source_sha256": "1c28fd285492188292875ba49cb5bb4aac3c5e0449213931af478f2ca3ac704e"
    },
    {
     "file": "product/respira/shop-cover.webp",

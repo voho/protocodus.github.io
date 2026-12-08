@@ -1,14 +1,78 @@
 {
  "product": "Churech",
- "availability": "in_development",
- "development_panels": {
+ "availability": "published",
+ "public_release": {
+  "version": "1.0.0",
+  "url": "https://www.reasonstudios.com/shop/rack-extension/churech-saint-reverb/",
+  "accepted_version": "1.0.0f3",
+  "accepted_version_basis": "The rear in the Shop gallery prints build 1.0.0f3.",
+  "shop_release_date_field": "2026-12-07",
+  "verified_on": "2026-12-08"
+ },
+ "current_shop_gallery": {
+  "checked_on": "2026-12-08",
+  "version": "1.0.0",
+  "url": "https://www.reasonstudios.com/shop/rack-extension/churech-saint-reverb/",
+  "note": "Shop gallery originals converted to WebP quality 92 at their full dimensions with Pillow 13.0.0 (libwebp 1.6.0, method 6); the cover PNG is copied byte for byte.",
+  "assets": [
+   {
+    "file": "product/churech/shop-front.webp",
+    "role": "front",
+    "sha256": "39db43c400d48f6a67e974619e763691a8fac2ba23994a6104b2d14ebc51e01d",
+    "dimensions": [
+     1508,
+     552
+    ],
+    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Churech/pictures/Churech_Front.png",
+    "source_sha256": "195b817c50cd54af0e2987cd4e76f9b368a355ef48b14283ed44520c00dc8309"
+   },
+   {
+    "file": "product/churech/shop-rear.webp",
+    "role": "rear",
+    "sha256": "ae916591e9a37e6d87bf892617194257919863ef7ff7fbf13282825bbe9c1f53",
+    "dimensions": [
+     1508,
+     552
+    ],
+    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Churech/pictures/Churech_Back.png",
+    "source_sha256": "f45b037f7c8a1982c331404f1f41fb993d85c68633ee48c551d71843f8e21c6f"
+   },
+   {
+    "file": "product/churech/shop-cover.webp",
+    "role": "cover",
+    "sha256": "add4fffc04de5e681431fb5bd3a22d94cbedb282b0c2a5d7cd76ead8bf7bc9e9",
+    "dimensions": [
+     800,
+     800
+    ],
+    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/35013/Churech_Thumbnail_800.png",
+    "source_sha256": "5d318de5131e39516f0375a09b91ebbd85252b1d7a6a2fcb7a2d5baa27d4e48a"
+   },
+   {
+    "file": "product/churech/shop-cover.png",
+    "role": "social",
+    "sha256": "5d318de5131e39516f0375a09b91ebbd85252b1d7a6a2fcb7a2d5baa27d4e48a",
+    "dimensions": [
+     800,
+     800
+    ],
+    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/35013/Churech_Thumbnail_800.png",
+    "source_sha256": "5d318de5131e39516f0375a09b91ebbd85252b1d7a6a2fcb7a2d5baa27d4e48a"
+   }
+  ]
+ },
+ "feature_sources": [
+  "Examples/Churech/CHANGELOG.md",
+  "Examples/Churech/SHOP.md"
+ ],
+ "earlier_development_panels": {
   "reviewed": "2026-11-28",
   "build_version": "0.15.2d6",
   "version_on_panel": "0.15.2d6",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
   "source_commit": "615582935fa4d06540893ac7a9ab8abe24297f9f",
-  "note": "The 0.15.2d6 panels in dist/ on Rack origin/main (615582935), converted to WebP quality 92 at full size with Pillow 11.0.0 (method 6).",
+  "note": "Earlier 0.15.2d6 panels retained in repo before 1.0.0 Shop publication; superseded by current_shop_gallery.",
   "assets": [
    {
     "file": "churech-rack-front.webp",
@@ -32,7 +96,7 @@
    }
   ]
  },
- "cover": {
+ "earlier_cover": {
   "file": "Churech_Thumbnail_800.png",
   "sha256": "5d318de5131e39516f0375a09b91ebbd85252b1d7a6a2fcb7a2d5baa27d4e48a",
   "source": "dist/Churech_Thumbnail_800.png",
@@ -42,10 +106,6 @@
    800,
    800
   ],
-  "note": "The Shop thumbnail on Rack main, copied unchanged."
- },
- "feature_sources": [
-  "Examples/Churech/CHANGELOG.md",
-  "Examples/Churech/SHOP.md"
- ]
+  "note": "Matches Shop thumbnail byte for byte; superseded as active cover by current_shop_gallery shop-cover files."
+ }
 }

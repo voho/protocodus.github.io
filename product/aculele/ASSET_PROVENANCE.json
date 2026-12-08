@@ -160,38 +160,28 @@
   "style": "realistic: generated wood, instrument and corner layers recorded in Examples/Aculele/Design/Shop/realistic/layers.json"
  },
  "development_panels": {
-  "reviewed": "2026-11-18",
-  "build_version": "0.4.70f3",
+  "reviewed": "2026-12-08",
+  "build_version": "0.4.75f1",
+  "version_on_panel": "0.4.75f1",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "8e7b3240af2dc5068fc55f0f239db772c72ce06e",
-  "note": "The 0.4.70f3 panels in dist/ on Rack main (8e7b3240), converted to WebP quality 92 at full size with Pillow (libwebp 1.3.2, method 6), as cwebp is not installed in this session. The front is byte-identical to the image already shown and kept.",
+  "source_commit": "d17b453a5aa60b1e88277d18ad657decc5f40470",
+  "note": "The 0.4.75f1 rear panel in dist/ on Rack origin/main (d17b453a5), converted to WebP quality 92 at full size with Pillow 13.0.0 (libwebp 1.6.0, method 6).",
   "assets": [
    {
-    "file": "aculele-rack-front.webp",
-    "sha256": "9cffc0b1693a05c5a18df37ca592b04838288ef92f2c1c5b6e700585c04ad415",
-    "source": "dist/Aculele_Front.png",
-    "source_sha256": "578e327e027256648d53c629250c9ad66c405c2467a0b1c9f33d5f4230f3b41b",
-    "pixels": [
-     1508,
-     1104
-    ]
-   },
-   {
     "file": "aculele-rack-rear.webp",
-    "sha256": "8c5631fe86e7e91aa6b0f6e4a89cc4612fcf035ab04b3590913a959a8aafbee1",
+    "sha256": "55d0e41b6f87be72d6d69185d00a9930b529e32aa1b7d9bdb24ee35851c6deec",
     "source": "dist/Aculele_Back.png",
-    "source_sha256": "2896b93f442abcec134b07d8543bf7978fcd74c2d97df8786dfc2f073cc04955",
+    "source_sha256": "bde24fa5a4ee0a67de110e890f83487f7521d48679228dad1d55f4b4ff5402b5",
     "pixels": [
      1508,
-     1104
+     1242
     ]
    }
   ],
   "earlier": {
-   "build_version": "0.4.67d1",
-   "version_on_panel": "0.4.67d1",
-   "source_commit": "520dcfd100df7146a1b96cf7bbc081aff41def69"
+   "build_version": "0.4.70f3",
+   "source_commit": "8e7b3240af2dc5068fc55f0f239db772c72ce06e"
   }
  },
  "earlier_publication_check": {

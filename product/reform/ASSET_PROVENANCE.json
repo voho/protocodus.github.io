@@ -1,6 +1,66 @@
 {
  "product": "Reform",
- "availability": "in_development",
+ "availability": "published",
+ "public_release": {
+  "version": "0.2.0",
+  "url": "https://www.reasonstudios.com/shop/rack-extension/reform-sound-morpher/",
+  "accepted_version": "0.2.0f3",
+  "accepted_version_basis": "The rear in the Shop gallery prints build 0.2.0f3.",
+  "shop_release_date_field": "2026-12-07",
+  "verified_on": "2026-12-08"
+ },
+ "current_shop_gallery": {
+  "checked_on": "2026-12-08",
+  "version": "0.2.0",
+  "url": "https://www.reasonstudios.com/shop/rack-extension/reform-sound-morpher/",
+  "note": "Shop gallery originals converted to WebP quality 92 at their full dimensions with Pillow 13.0.0 (libwebp 1.6.0, method 6); the cover PNG is copied byte for byte.",
+  "assets": [
+   {
+    "file": "product/reform/shop-front.webp",
+    "role": "front",
+    "sha256": "887c3d28e8f246327f0266b3a9ad1b2cec52cf58d784e716271182fdb751b691",
+    "dimensions": [
+     1508,
+     414
+    ],
+    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Reform/pictures/Reform_Front.png",
+    "source_sha256": "a5be2c20b3bfcf1d218fdf38f26aea5df3576f1e879d733039f411d0477585a3"
+   },
+   {
+    "file": "product/reform/shop-rear.webp",
+    "role": "rear",
+    "sha256": "4ddb7435bc79ed4af07ae6bfc85996dbfeb2d074788265dbda9f2283cb0b573a",
+    "dimensions": [
+     1508,
+     414
+    ],
+    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Reform/pictures/Reform_Back.png",
+    "source_sha256": "113fd6fa6002d0a2ba68b3f0678359eec40fd0bfd6e5910add286eb8c6dca6ea"
+   },
+   {
+    "file": "product/reform/shop-cover.webp",
+    "role": "cover",
+    "sha256": "c71492dbf55083bc941048798d4c9f7c7f463a31e88ea2a5e4614e24b93190da",
+    "dimensions": [
+     800,
+     800
+    ],
+    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/34865/Reform_Thumbnail_800.png",
+    "source_sha256": "14fd4d43635d3079e4d8eeb379fc17da07c46887be0795661f0e6f506522b17a"
+   },
+   {
+    "file": "product/reform/shop-cover.png",
+    "role": "social",
+    "sha256": "14fd4d43635d3079e4d8eeb379fc17da07c46887be0795661f0e6f506522b17a",
+    "dimensions": [
+     800,
+     800
+    ],
+    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/34865/Reform_Thumbnail_800.png",
+    "source_sha256": "14fd4d43635d3079e4d8eeb379fc17da07c46887be0795661f0e6f506522b17a"
+   }
+  ]
+ },
  "development_panels": {
   "reviewed": "2026-12-02",
   "build_version": "1.0.0f2",
