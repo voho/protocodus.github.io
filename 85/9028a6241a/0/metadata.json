@@ -1,0 +1,45 @@
+{
+  "cli_version": "0.4.5",
+  "checkpoint_id": "859028a6241a",
+  "session_id": "c33bf617-35bd-4ff6-a907-5e7d748d7fbc",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-08T14:47:47.901513Z",
+  "branch": "main",
+  "checkpoints_count": 0,
+  "files_touched": [
+    "sitemap.xml",
+    "tests/product-cta-check.mjs",
+    "assets/css/style.css",
+    "assets/js/analytics.js",
+    "docs/reason-shop-status.md",
+    "llms.txt",
+    "product/convretor/ASSET_PROVENANCE.json",
+    "product/convretor/Convretor_Thumbnail_800.png",
+    "product/convretor/convretor-rack-front.webp",
+    "product/convretor/convretor-rack-rear.webp",
+    "index.html",
+    "product/SCREENSHOTS.md",
+    "product/convretor/index.html"
+  ],
+  "agent": "Claude Code",
+  "turn_id": "6735397061bd",
+  "checkpoint_transcript_start": 45582,
+  "transcript_lines_at_start": 45582,
+  "token_usage": {
+    "input_tokens": 8302,
+    "cache_creation_tokens": 18905172,
+    "cache_read_tokens": 2350365703,
+    "output_tokens": 5182799,
+    "api_call_count": 4065
+  },
+  "initial_attribution": {
+    "calculated_at": "2026-12-08T14:46:53.004706Z",
+    "agent_lines": 607,
+    "human_added": 139563,
+    "human_modified": 0,
+    "human_removed": 0,
+    "total_committed": 140170,
+    "agent_percentage": 0.43304558750089184
+  },
+  "transcript_path": ".claude/projects/-Users-vojta-Dev-protocodus-github-io/c33bf617-35bd-4ff6-a907-5e7d748d7fbc.jsonl"
+}

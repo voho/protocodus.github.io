@@ -1,0 +1,38 @@
+{
+  "cli_version": "0.4.5",
+  "checkpoint_id": "859028a6241a",
+  "strategy": "manual-commit",
+  "branch": "main",
+  "checkpoints_count": 0,
+  "files_touched": [
+    "assets/css/style.css",
+    "assets/js/analytics.js",
+    "docs/reason-shop-status.md",
+    "index.html",
+    "llms.txt",
+    "product/SCREENSHOTS.md",
+    "product/convretor/ASSET_PROVENANCE.json",
+    "product/convretor/Convretor_Thumbnail_800.png",
+    "product/convretor/convretor-rack-front.webp",
+    "product/convretor/convretor-rack-rear.webp",
+    "product/convretor/index.html",
+    "sitemap.xml",
+    "tests/product-cta-check.mjs"
+  ],
+  "sessions": [
+    {
+      "metadata": "/85/9028a6241a/0/metadata.json",
+      "transcript": "/85/9028a6241a/0/full.jsonl",
+      "context": "/85/9028a6241a/0/context.md",
+      "content_hash": "/85/9028a6241a/0/content_hash.txt",
+      "prompt": "/85/9028a6241a/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 8302,
+    "cache_creation_tokens": 18905172,
+    "cache_read_tokens": 2350365703,
+    "output_tokens": 5182799,
+    "api_call_count": 4065
+  }
+}
