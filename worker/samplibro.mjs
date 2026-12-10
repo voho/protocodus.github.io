@@ -38,9 +38,20 @@ async function installersReady() {
     .every(file => assets.some(asset => asset.name === 'samplibro-' + file));
 }
 
+// Serve one canonical origin: www and plain-http requests move to https://protocodus.cz.
+// Local previews (localhost, workers.dev) are left alone.
+export function canonicalRedirect(url) {
+  if (!url.hostname.endsWith('protocodus.cz')) return null;
+  if (url.hostname === 'protocodus.cz' && url.protocol === 'https:') return null;
+  return 'https://protocodus.cz' + url.pathname + url.search;
+}
+
 export default {
   async fetch(request, env) {
-    if (new URL(request.url).pathname !== '/api/samplibro') return env.ASSETS.fetch(request);
+    const url = new URL(request.url);
+    const target = canonicalRedirect(url);
+    if (target) return Response.redirect(target, 301);
+    if (url.pathname !== '/api/samplibro') return env.ASSETS.fetch(request);
     if (request.method !== 'GET') return new Response(null, { status: 405 });
     const [inventory, downloads] = await Promise.all([
       get(store, 30).then(r => r.text()).then(readOffers).catch(() => null),
