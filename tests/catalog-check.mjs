@@ -207,10 +207,10 @@ const storefront = (options, discount_code = null) => {
   const data = JSON.stringify({ props: { product, discount_code } }).replaceAll('"', '&quot;');
   return `<div id="app" data-page="${data}"></div>`;
 };
-const prices = [option(79, null), option(59, 81), option(29, 0)];
+const prices = [option(99, null), option(59, 81), option(29, 0)];
 assert.deepEqual(readOffers(storefront(prices)), {
   published: false, offers: [
-    { id: '29', price: 29, left: 0 }, { id: '59', price: 59, left: 81 }, { id: '79', price: 79, left: null },
+    { id: '29', price: 29, left: 0 }, { id: '59', price: 59, left: 81 }, { id: '99', price: 99, left: null },
   ],
 });
 for (const invalid of [prices.slice(1), [...prices, option(29, 4)], [option(29, 11), ...prices.slice(0, 2)],
