@@ -4,35 +4,6 @@
  "availability": "coming_soon",
  "source_version": "1.1.0f3",
  "source_repository": "protocodus/reason-rack-extensions",
- "assets": [
-  {
-   "file": "Remix_Thumbnail_800.png",
-   "sha256": "883450bcbab1a1214224d8aa62c91003192f3a8189797ea150bf4f78ca07900d"
-  },
-  {
-   "file": "remix-rack-front.webp",
-   "sha256": "0029070bfcc9106bae857bd740ecef8dced03e2c52c75a4a08ba26a9cc4cce74"
-  },
-  {
-   "file": "remix-rack-rear.webp",
-   "sha256": "b1febc65a99a07aee7c72b5db776db12f0d2a0f1d2efdc9cc5edf9a297187a37"
-  }
- ],
- "shop_cover_refresh": {
-  "date": "2026-11-04",
-  "file": "Remix_Thumbnail_800.png",
-  "source": "Examples/Remix/Design/Shop/cover.png",
-  "source_sha256": "883450bcbab1a1214224d8aa62c91003192f3a8189797ea150bf4f78ca07900d",
-  "sha256": "883450bcbab1a1214224d8aa62c91003192f3a8189797ea150bf4f78ca07900d",
-  "pixels": [
-   800,
-   800
-  ],
-  "source_commit": "3bfd809460f125717f39d96c047a0d471fdf33ec",
-  "source_branch": "main",
-  "generator": "Tools/shop_covers/build_shop_covers.py",
-  "supersedes": "Earlier thumbnail records in this file describe the previous cover."
- },
  "rack_images": {
   "date": "2026-11-07",
   "source": "Examples/Remix/Docs/screenshots/Remix_Front.png and Remix_Back.png",
@@ -40,38 +11,50 @@
   "note": "3U 1.1.0f3 panels (narrower scope and Main fader, Shape and Skew side by side; narrower rear input groups and a wider Main fader CV group), converted to WebP quality 92"
  },
  "development_panels": {
-  "reviewed": "2026-11-18",
-  "build_version": "1.2.0f4",
+  "reviewed": "2026-12-11",
+  "build_version": "2.0.0f5",
+  "version_on_panel": "2.0.0f5",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "8e7b3240af2dc5068fc55f0f239db772c72ce06e",
-  "note": "The 1.2.0f4 panels in dist/ on Rack main (8e7b3240), converted to WebP quality 92 at full size with Pillow (libwebp 1.3.2, method 6), as cwebp is not installed in this session. The front is byte-identical to the image already shown and kept.",
+  "source_commit": "43f3242033b0ef6e25a25eb5d856404000fe5386",
+  "note": "The 2.0.0f5 panels in dist/ on Rack origin/main (43f324203), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
   "assets": [
    {
     "file": "remix-rack-front.webp",
-    "sha256": "5bfeb05e2a2fd5f5d6ec6461c805e15d94e3713f491cf2d0c6296acddb06c7f9",
+    "sha256": "84d0a4f69980ce56abb617b35f69deceb9b18e654a2a70557194aaa8c71b4df3",
     "source": "dist/Remix_Front.png",
-    "source_sha256": "fe10bc62beea1a9857ac1cd67f0df5daf7208f5986c4dbb7aad779dfcc9eb99c",
+    "source_sha256": "265a371eddaf69fce578afcbec76f5935f57baa6de1692da913ae5ff15ebd6c0",
     "pixels": [
      1508,
-     414
+     690
     ]
    },
    {
     "file": "remix-rack-rear.webp",
-    "sha256": "f3de598a6a78f0a8441e8b86e89e7b6595b369a229d5aacfd52c209aa28ac21d",
+    "sha256": "a1c3d48b36a2a52a81fede3f89a9c0e3e7c2dcd885515d83cdb9e80c1af6c19d",
     "source": "dist/Remix_Back.png",
-    "source_sha256": "46ad87f650ca07ae9ff9dd131eab0fd498bc37d49775d95c547a347bb04966fe",
+    "source_sha256": "b491861fca1320fcfa39c04ce3df0487febe01b3f88e55baaa2c60b168ca10e1",
     "pixels": [
      1508,
-     414
+     690
     ]
    }
   ],
   "earlier": {
-   "build_version": "1.2.0f2",
-   "version_on_panel": "1.2.0f2",
-   "source_commit": "a78ae2873994f6e90902647c4d234bbf27070896"
+   "build_version": "1.2.0f4",
+   "source_commit": "8e7b3240af2dc5068fc55f0f239db772c72ce06e"
   }
+ },
+ "cover": {
+  "file": "Remix_Thumbnail_800.png",
+  "sha256": "3699d866b6b29c796517c6924c7c7a5818950ecdfe1595aa1a41e61da1b1b8cf",
+  "pixels": [
+   800,
+   800
+  ],
+  "source": "dist/Remix_Thumbnail_800.png",
+  "source_sha256": "3699d866b6b29c796517c6924c7c7a5818950ecdfe1595aa1a41e61da1b1b8cf",
+  "source_commit": "43f3242033b0ef6e25a25eb5d856404000fe5386",
+  "note": "The Shop thumbnail on Rack main (named in dist/Remix-SHOP.md), copied unchanged."
  }
 }
