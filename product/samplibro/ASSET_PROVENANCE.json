@@ -1,30 +1,40 @@
 {
- "checked_on": "2026-12-06",
+ "checked_on": "2026-12-12",
  "product": "samplibro sample library browser",
  "source_repository": "protocodus/samplibro",
- "source_commit": "ab5e410",
+ "source_commit": "17dab8a",
  "source_version": "0.1.0",
- "basis": "December 6 captures use the Samplibro working tree based on ab5e410, the running webview UI in Chromium at 2x, a demo library and a local Rust command bridge with test playback and settings. The closeup and kit remain from the December 4 native Linux captures at 0729cbb and fef5f1a respectively.",
+ "basis": "December 12 captures (browse, grid) use samplibro main at 17dab8a: the webview UI in Chromium at 2x with a macOS user agent, over a real index of a synthesized demo library scanned by the samplibro CLI with its models, served by a local Rust command bridge. December 6 captures (describe, map, similar, duplicates, edit) use the working tree based on ab5e410 the same way. The closeup and kit remain from the December 4 native Linux captures at 0729cbb and fef5f1a respectively.",
  "derivatives": "New screenshots use lossless WebP at 2880x1800. The JPEG social preview uses the 1440x900 capture. Retained closeup and kit captures are 2000x1250 lossless WebP.",
  "assets": {
   "samplibro-browse.webp": {
-   "source": "capture 2026-12-06: cover.png",
-   "source_sha256": "7370e7f5fc9836dbe97afa90981c66ea3f6bfd3a10f4352f11eac265979278a6",
-   "sha256": "cd7f82f89e5d2745eb8263e3e582db48a8f94743551a8864724f812e7daf7ffa",
-   "bytes": 271130,
+   "source": "capture 2026-12-12: hero.png",
+   "source_sha256": "46aeb1f63c9a28a5b4728843ae39075ab31f97ba7b626e148eba40be7eb6c004",
+   "sha256": "c3154351480a837f3f75541ba1161cf5d955a4b25e5cf538c3fb68bac52a2bd5",
+   "bytes": 349758,
    "dimensions": [
     2880,
     1800
    ]
   },
   "samplibro-browse.jpg": {
-   "source": "capture 2026-12-06: cover-small.png",
-   "source_sha256": "9a5ba3c10093d2755f5f7e68c078fe5b7b8d7af00c70bb61309399d59ae9764e",
-   "sha256": "19f8897ad731219dc51df65dcb6067bee6648338a0dea0c32bad6789daf9c0d7",
-   "bytes": 235676,
+   "source": "capture 2026-12-12: hero.png, resized to 1440x900",
+   "source_sha256": "46aeb1f63c9a28a5b4728843ae39075ab31f97ba7b626e148eba40be7eb6c004",
+   "sha256": "98b47e69db13580834377752f8cbbf383db1feac2d5dac9c0bf12de19c5114da",
+   "bytes": 148387,
    "dimensions": [
     1440,
     900
+   ]
+  },
+  "samplibro-grid.webp": {
+   "source": "capture 2026-12-12: grid-length.png",
+   "source_sha256": "b3fe0a376e47dcc6ebbe336f754aa84620681d689083ab6a945c5a49ede03e69",
+   "sha256": "e9dbcbce739e4e5edef64660a3eb737b37d064e2c6b1513fa0df7b97abfefa9d",
+   "bytes": 546562,
+   "dimensions": [
+    2880,
+    1800
    ]
   },
   "samplibro-closeup.webp": {
