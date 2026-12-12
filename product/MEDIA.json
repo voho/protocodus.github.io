@@ -1,8 +1,22 @@
 {
-  "verified_at": "2026-12-08",
+  "verified_at": "2026-12-11",
   "youtube_channel": "https://www.youtube.com/@protocodus",
   "soundcloud_profile": "https://soundcloud.com/protocodus",
   "videos": [
+    {
+      "id": "edFmBFvEYIE",
+      "title": "Protocodus Keyra 3 - enhanced piano model for Reason rack (zero samples)",
+      "product": "keyra",
+      "url": "https://www.youtube.com/watch?v=edFmBFvEYIE",
+      "kind": "video"
+    },
+    {
+      "id": "unP3KNizCMs",
+      "title": "Protocodus Remix 2.0 for Reason | 6 Mixing Algos, 5 Curves, zero Latency",
+      "product": "remix",
+      "url": "https://www.youtube.com/watch?v=unP3KNizCMs",
+      "kind": "video"
+    },
     {
       "id": "2UqQtFQvX8U",
       "title": "Protocodus Reboot | Pure 8-Bit Hardware Synth",
@@ -306,6 +320,27 @@
     }
   ],
   "playlists": [
+    {
+      "id": 2335726782,
+      "title": "Acukoto sound demos - v1",
+      "product": "acukoto",
+      "permalink_url": "https://soundcloud.com/protocodus/sets/acukoto-sound-demos-v1",
+      "track_count": 1
+    },
+    {
+      "id": 2333467050,
+      "title": "Oregana sound demos - v1",
+      "product": "oregana",
+      "permalink_url": "https://soundcloud.com/protocodus/sets/oregana-sound-demos-v1",
+      "track_count": 13
+    },
+    {
+      "id": 2330776866,
+      "title": "Aculele sound demos - v1",
+      "product": "aculele",
+      "permalink_url": "https://soundcloud.com/protocodus/sets/aculele-sound-demos-v1",
+      "track_count": 8
+    },
     {
       "id": 2324647203,
       "title": "Ceres sound demos - v1",

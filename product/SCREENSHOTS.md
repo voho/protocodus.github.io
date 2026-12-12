@@ -1,5 +1,17 @@
 # Product media and claim sources
 
+## Current verification — 11 December 2026
+
+Checked every product page against Rack `origin/main` `43f324203`, the live Reason Shop (`node scripts/catalog-live-check.mjs`) and the YouTube and SoundCloud media each Shop page embeds:
+
+- **Live Shop (18 public listings)**: Recut `1.0.0` (`1.0.0f8`, Shop date 8 December) is newly public and moves to the published layout with its Shop gallery, cover and UTM-tagged Shop links; its separate development panels and cover are dropped, as the Shop files are the same bytes.
+- **Media**: two new YouTube uploads (`edFmBFvEYIE` on Keyra, `unP3KNizCMs` on Remix) and the three SoundCloud playlists the Shop pages embed but the site lacked (Acukoto, Aculele and Oregana sound demos v1) are added to `product/MEDIA.json` (45 videos, 9 playlists) and rendered. Every Shop page's YouTube and SoundCloud embeds now appear on the matching product page.
+- **New page**: Reelism `1.0.0f1`, an open-reel tape machine, from `dist/` and `dist/Reelism-SHOP.md`, listed first among the effects (in development).
+- **Development builds**: Remix `2.0.0f5` (5U redesign: six mixing algorithms, five curves, trims, phase invert, four CV inputs and two CV outputs; new cover; the page drops "Free", since the Shop copy prices it); Reboot `1.1.2f1` (the Computer as a third machine, fifteen sounds, 9U panel, 12 patches); Keyra `3.3.0f1` panels and copy (Resonator input, Mechanics output, Pitch, Mod and six trimmed CV inputs); Basstra `3.2.0f1` panels and cover from `dist/` (10U, six studio mics, 16 patches; source only, the newest U45 is `3.0.2f1`).
+- **Source notes**: Electry `3.4.0d1` built and `3.6.0d1` in source (its `dist/` panels are still `3.0.0f3`'s, so the page keeps them and says so); Retra `1.0.1f1` (RIAA fix) in source.
+- **Not shown**: the `info.lua` bumps of Ceres `1.1.10f1`, Maremba `1.6.7f1`, Oregana `0.15.8d1`, Trancera `0.9.11f1` and YouKnow `1.4.13f1` from the 8 December recalibration commit have no changelog entry or build, so their pages keep their last built versions.
+- Panels converted to WebP quality 92, method 6, at full size with Pillow 13.0.0; covers copied byte for byte.
+
 ## Convretor removed — 8 December 2026
 
 The owner dropped Convretor ("deprecating the project ... there is a better tool in the shop already"). Its page `product/convretor/`, homepage card, `llms.txt` line, sitemap entry and analytics/CTA slug are removed. It was never published on the Shop. Older entries below still mention it as it was then.

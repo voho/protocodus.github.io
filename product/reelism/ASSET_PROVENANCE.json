@@ -1,0 +1,52 @@
+{
+ "product": "Reelism",
+ "availability": "in_development",
+ "development_panels": {
+  "reviewed": "2026-12-11",
+  "build_version": "1.0.0f1",
+  "version_on_panel": "1.0.0f1",
+  "source_repository": "protocodus/reason-rack-extensions",
+  "source_branch": "main",
+  "source_commit": "43f3242033b0ef6e25a25eb5d856404000fe5386",
+  "note": "The 1.0.0f1 panels in dist/ on Rack origin/main (43f324203), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
+  "assets": [
+   {
+    "file": "reelism-rack-front.webp",
+    "sha256": "36f275f85e02251d097aca4e6780b89febee765bb1bfa56b45e8c7e7abe14f87",
+    "source": "dist/Reelism_Front.png",
+    "source_sha256": "34bb893a5585f599a0e8a1a74c78391cd35ed04b4e03a894d90e0dc5d5c99850",
+    "pixels": [
+     1508,
+     966
+    ]
+   },
+   {
+    "file": "reelism-rack-rear.webp",
+    "sha256": "c8e079fb2b5b105dbad27405a7fc7cb45b3a6d80c604f69e8ba4400fa16ee3b7",
+    "source": "dist/Reelism_Back.png",
+    "source_sha256": "78644733b514452537e51d7992e12b362933047a0d194d61410282b3d8432423",
+    "pixels": [
+     1508,
+     966
+    ]
+   }
+  ]
+ },
+ "cover": {
+  "file": "Reelism_Thumbnail_800.png",
+  "sha256": "c81c4514e8f1e924be3341ea70b3370a01f595129f62e292d5ea830f3f05a212",
+  "pixels": [
+   800,
+   800
+  ],
+  "source": "dist/Reelism_Thumbnail_800.png",
+  "source_sha256": "c81c4514e8f1e924be3341ea70b3370a01f595129f62e292d5ea830f3f05a212",
+  "source_commit": "43f3242033b0ef6e25a25eb5d856404000fe5386",
+  "note": "The Shop thumbnail on Rack main (named in dist/Reelism-SHOP.md), copied unchanged."
+ },
+ "feature_sources": [
+  "Examples/Reelism/README.md",
+  "Examples/Reelism/CHANGELOG.md",
+  "dist/Reelism-SHOP.md"
+ ]
+}

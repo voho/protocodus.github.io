@@ -1,5 +1,5 @@
 {
-  "verified_at": "2026-12-08",
+  "verified_at": "2026-12-11",
   "developer_url": "https://www.reasonstudios.com/shop/browse/?developer=Protocodus",
   "products": [
     {
@@ -733,6 +733,67 @@
       ],
       "accepted_version": "1.0.4f1",
       "shop_page_published_on": "2026-11-05"
+    },
+    {
+      "product": "recut",
+      "title": "Recut Frequency Carver",
+      "url": "https://www.reasonstudios.com/shop/rack-extension/recut-frequency-carver/",
+      "version": "1.0.0",
+      "release_date": "2026-12-08",
+      "gallery": [
+        "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Recut/pictures/Recut_Front.png.10000x10000_q85.webp",
+        "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Recut/pictures/Recut_Back.png.10000x10000_q85.webp",
+        "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Recut/pictures/Recut_Shop_Hero.png.10000x10000_q85.webp"
+      ],
+      "thumbnail_url": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/34991/Recut_Thumbnail_800.png.228x228_q85.png",
+      "assets": [
+        {
+          "file": "product/recut/shop-front.webp",
+          "role": "front",
+          "sha256": "8d77b846a89037e7ee2543353d59b54cecadc15c043b515309c22ade49df18fe",
+          "dimensions": [
+            1508,
+            828
+          ],
+          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Recut/pictures/Recut_Front.png",
+          "source_sha256": "00ed413a86a2fd437c947473efc94cc8ebe55add0dcd0ef36775d3b9859cfd14"
+        },
+        {
+          "file": "product/recut/shop-rear.webp",
+          "role": "rear",
+          "sha256": "5286b148cf346f1b0ac6cb9a3f2121d1f99bd10fd87b5b88b5b940deacc10c74",
+          "dimensions": [
+            1508,
+            828
+          ],
+          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Recut/pictures/Recut_Back.png",
+          "source_sha256": "a439df01d021a5da4fff63583f378330cc80b7404e869c75a75f66c6358fa172"
+        },
+        {
+          "file": "product/recut/shop-cover.webp",
+          "role": "cover",
+          "sha256": "5d920ee9cc78ac79a9c7ca9fbef641e75ebf19765a36e02453df8215cb668408",
+          "dimensions": [
+            800,
+            800
+          ],
+          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/34991/Recut_Thumbnail_800.png",
+          "source_sha256": "8221dff3b6a2e8909bbc6f45d26c927afeb825bc6980338aee0eb95ff8db83e7"
+        },
+        {
+          "file": "product/recut/shop-cover.png",
+          "role": "social",
+          "sha256": "8221dff3b6a2e8909bbc6f45d26c927afeb825bc6980338aee0eb95ff8db83e7",
+          "dimensions": [
+            800,
+            800
+          ],
+          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/34991/Recut_Thumbnail_800.png",
+          "source_sha256": "8221dff3b6a2e8909bbc6f45d26c927afeb825bc6980338aee0eb95ff8db83e7"
+        }
+      ],
+      "accepted_version": "1.0.0f8",
+      "accepted_version_basis": "The Shop gallery front and rear are byte for byte dist/Recut_Front.png and dist/Recut_Back.png of the 1.0.0f8 build on Rack main."
     },
     {
       "product": "reform",

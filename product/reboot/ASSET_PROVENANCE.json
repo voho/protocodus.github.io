@@ -2,39 +2,39 @@
  "product": "Reboot",
  "availability": "in_development",
  "development_panels": {
-  "reviewed": "2026-12-08",
-  "build_version": "0.11.0f1",
-  "version_on_panel": "0.11.0f1",
+  "reviewed": "2026-12-11",
+  "build_version": "1.1.2f1",
+  "version_on_panel": "1.1.2f1",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "d17b453a5aa60b1e88277d18ad657decc5f40470",
-  "note": "The 0.11.0f1 panels in dist/ on Rack origin/main (d17b453a5), converted to WebP quality 92 at full size with Pillow 13.0.0 (libwebp 1.6.0, method 6).",
+  "source_commit": "43f3242033b0ef6e25a25eb5d856404000fe5386",
+  "note": "The 1.1.2f1 panels in dist/ on Rack origin/main (43f324203), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
   "assets": [
    {
     "file": "reboot-rack-front.webp",
-    "sha256": "e1a3bf6842a74d8f57d9ee0709b702d01c0b2bee2eeaad9f093c8bef7323840e",
+    "sha256": "59a1bed51113fd43e5516bbbee201664c3b55add70d1aa2f65a86f8f91851574",
     "source": "dist/Reboot_Front.png",
-    "source_sha256": "022f0988a2d36380bb7cc6559b8ee910c81f74b9acea5d17f31d51f172670f18",
+    "source_sha256": "4ffe0cc63b5a46c3e77c2460f2c4f31918aeb966d929635d8dbbaf509aa2742b",
     "pixels": [
-     1508,
-     1104
+     1457,
+     1200
     ]
    },
    {
     "file": "reboot-rack-rear.webp",
-    "sha256": "53a1277ffae927d170185539362721aaa9a94276c625ab991cdf58a64c995d3a",
+    "sha256": "a278f9bfa7feabf39b2c75794a2eb835a2b46947b854d16cccf891d6030812e3",
     "source": "dist/Reboot_Back.png",
-    "source_sha256": "0c9d016a0695434adf2a12582e1975ef634ce6d46af03151e54f3db9ec6e70aa",
+    "source_sha256": "0d542dd9b98f39b02b5d5f6494ecc8e1eff44a583b2192680350d1b35ccb1028",
     "pixels": [
-     1508,
-     1104
+     1457,
+     1200
     ]
    }
   ],
   "earlier": {
-   "build_version": "0.10.0f4",
-   "version_on_panel": "0.10.0f4",
-   "source_commit": "1ff2a00316368aa4bb80f644df0e28c0a9876387"
+   "build_version": "0.11.0f1",
+   "version_on_panel": "0.11.0f1",
+   "source_commit": "d17b453a5aa60b1e88277d18ad657decc5f40470"
   }
  },
  "cover": {
