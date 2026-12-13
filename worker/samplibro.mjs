@@ -12,7 +12,7 @@ export function readOffers(html) {
 
   // Sold-out versions stay visible on Gumroad. Missing versions or changed
   // prices must not be mistaken for sold-out offers.
-  const offers = [[29, 10], [59, 90], [99, null]].map(([price, limit]) => {
+  const offers = [[29, 10], [59, 90], [79, null]].map(([price, limit]) => {
     const matches = product.options.filter(o => o.name === 'Premium' && o.price_difference_cents === price * 100);
     const { id, quantity_left: left } = matches[0] ?? {};
     if (matches.length !== 1 || !id || (limit === null ? left !== null :
@@ -34,7 +34,7 @@ async function get(url, ttl) {
 
 async function installersReady() {
   const { assets } = await (await get(releases, 600)).json();
-  return ['macos.dmg', 'windows-setup.exe', 'windows.msi', 'linux.AppImage', 'linux.deb', 'linux.rpm']
+  return ['macos.dmg', 'windows-setup.exe', 'linux.AppImage', 'linux.deb', 'linux.rpm']
     .every(file => assets.some(asset => asset.name === 'samplibro-' + file));
 }
 

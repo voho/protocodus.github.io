@@ -131,9 +131,10 @@ try {
       check(after === before + 1, 'shop CTA must produce exactly one semantic event');
     }
     if (route === '/product/samplibro/') {
-      await page.locator('[data-analytics-cta="hero_download"]').click();
-      check(new URL(page.url()).hash === '#download', 'the hero CTA must reach the availability section');
-      check(await page.locator('#download a[href]').count() === 0, 'no downloads or store links until samplibro is available');
+      // The download points at the release page, or straight at this system's installer.
+      const download = await page.locator('[data-analytics-cta="hero_download"]').getAttribute('href');
+      check(download?.startsWith('https://github.com/protocodus/samplibro-public/releases/latest'), 'the hero CTA must download samplibro');
+      check(await page.locator('#download a[href="https://protocodus.gumroad.com/l/samplibro"]').count() === 1, 'the download section must link Premium on Gumroad');
     }
     await page.evaluate(() => scrollTo(0, 0));
     if (['/', '/product/samplibro/'].includes(route) || (route === '/product/acustra/' && [390, 1440].includes(width))) {
