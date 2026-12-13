@@ -8,8 +8,10 @@ import { blendVehicle, createVehicle, resetVehicle, steeringLimit, stepVehicle }
 const three = new URL('../../../assets/vendor/three/three.module.min.js', import.meta.url).href;
 registerHooks({ resolve: (id, context, next) => id === 'three' ? { url: three, shortCircuit: true } : next(id, context) });
 const { CARS } = await import('../cars.js');
-const { Group, MeshBasicMaterial, Vector3 } = await import('three');
+const { BufferGeometry, Float32BufferAttribute, Group, MeshBasicMaterial, Vector3 } = await import('three');
 const { makeSuspension } = await import('../cars/suspension.js');
+const { grassSurface } = await import('../world/grass-surface.js');
+const { finishSteps } = await import('../world/construction.js');
 const { STAGES, createRoute } = await import('../stages.js');
 const { driveRoute, createTiming, makePaceNotes } = await import('../run.js');
 
@@ -147,6 +149,49 @@ function checkControlRecovery() {
   assert.ok(Math.abs(Math.atan2(catchable.sideSpeed,catchable.speed)) < .065, 'the released rack catches a moderate slide');
 }
 
+function checkIndividualBrakeGrip() {
+  const stage = STAGES[0];
+  for (const car of CARS) {
+    function brakeRun(seep, pedal = 1) {
+      const course = straight('asphalt', 0, 6.6);
+      const sample = course.sample;
+      course.sample = d => ({ ...sample(d), seep });
+      const state = createVehicle(car, stage, course);
+      state.speed = 30;
+      state.gear = 4;
+      let left = 0, right = 0;
+      for (let i = 0; i < 120; i++) {
+        stepVehicle(state, { brake: pedal }, 1 / 120, car, stage, course);
+        left = Math.max(left, state.wheelLock[0]);
+        right = Math.max(right, state.wheelLock[1]);
+      }
+      return { left, right, speed: state.speed, heading: state.heading };
+    }
+    const dry = brakeRun(0), wetRight = brakeRun(1), wetLeft = brakeRun(-1);
+    near(dry.heading, 0, 1e-8, 'symmetric braking holds a straight line');
+    assert.ok(wetRight.speed > dry.speed + .5, 'water reduces braking grip');
+    assert.ok(wetRight.right > wetRight.left + .02, 'ABS relieves the wet tyre more than its dry partner');
+    assert.ok(wetRight.heading < -.01 && wetRight.heading > -.10, 'hard braking pulls gently toward the dry side');
+    near(wetRight.heading, -wetLeft.heading, 1e-7, 'mirroring the seep reverses the brake moment');
+    near(wetRight.right, wetLeft.left, 1e-7, 'the pressure-limited wheel follows the wet patch');
+    const gentle = brakeRun(1, .25);
+    near(gentle.heading, 0, 1e-8, 'braking below both traction limits creates no yaw');
+    assert.equal(gentle.right, 0);
+
+    // Isolate the instant of zero load over a crest, before suspension
+    // integration establishes the normal loads for the next step.
+    const course = straight('asphalt');
+    const airborne = createVehicle(car, stage, course);
+    airborne.speed = 22;
+    airborne.steer = .2;
+    airborne.wheelLoad.fill(0);
+    stepVehicle(airborne, { steer: 1, brake: 1 }, 1 / 120, car, stage, course);
+    near(airborne.sideSpeed, 0, 1e-8, 'unloaded tyres cannot corner');
+    near(airborne.yawRate, 0, 1e-8, 'unloaded tyres cannot rotate the body');
+    assert.ok(airborne.speed > 21.995 && airborne.speed < 22, 'only aerodynamic drag remains');
+  }
+}
+
 function checkBodyFootprint() {
   for (const car of CARS) {
     const cases = [
@@ -216,6 +261,32 @@ function checkSuspension() {
     assert.ok(minimumFloor > .025 && lowLoad < .91, name + ' unloads the suspension without burying the chassis');
     if(name === 'single wheel') assert.ok(maxTravel > .035, 'an isolated wheel bump articulates the axles');
   }
+}
+
+function checkContactGrid() {
+  function patch(x, z, width, y) {
+    const geometry = new BufferGeometry();
+    geometry.setAttribute('position', new Float32BufferAttribute([
+      x, y, z, x + width, y, z,
+      x, y, z + width, x + width, y, z + width,
+    ], 3));
+    geometry.setIndex([0, 1, 3, 0, 3, 2]);
+    return { geometry, userData: { contactRibbon: true } };
+  }
+  const ground = grassSurface({
+    groundGroups: [{ tiles: [patch(-4, 0, 4, 0), patch(0, 0, 4, 1)] }],
+    root: { children: [patch(-1, 1, 2, 2)] },
+    route: { heightAt: () => -1 },
+  });
+  // Cross a tile edge and return on a road running over both tiles.
+  for (const x of [-.01, 0, .01, -.01]) {
+    assert.equal(ground(x, .5), x < 0 ? 0 : 1);
+    assert.equal(ground(x, 2), 2);
+  }
+  assert.equal(ground(4, 2), -1, 'sampling outside the terrain uses the route fallback');
+  finishSteps(ground.addRibbon(patch(-.5, 1.5, 1, 3)));
+  assert.equal(ground(0, 2), 3, 'a later drive wins at the shared diagonal of overlapping ribbons');
+  assert.equal(ground(.75, 2), 2, 'the road remains exposed next to the drive');
 }
 
 function checkTreadOnBank() {
@@ -586,8 +657,10 @@ function checkFrameBlend() {
 
 checkDynamics();
 checkFrameBlend();
+checkContactGrid();
 checkTreadOnBank();
 checkControlRecovery();
+checkIndividualBrakeGrip();
 checkBodyFootprint();
 checkSuspension();
 checkRallyDynamicsUpgrade();

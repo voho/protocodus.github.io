@@ -33,7 +33,7 @@ async function openPage(options = {}) {
   await context.addInitScript(() => { window.protocodusAnalyticsConfig = { debug: true, transport: 'gtm', tagManagerId: '' }; });
   const page = await context.newPage();
   page.on('console', entry => {
-    if (entry.type() === 'error' || /WebGL: INVALID_(OPERATION|ENUM|VALUE)/.test(entry.text())) errors.push(entry.text());
+    if (entry.type() === 'error' || /(?:GL_|WebGL: )INVALID_(OPERATION|ENUM|VALUE)/.test(entry.text())) errors.push(entry.text());
   });
   page.on('pageerror', error => errors.push(error.message));
   page.on('response', response => {
@@ -46,6 +46,10 @@ async function openPage(options = {}) {
 
 async function openRace(page, trigger = '#start') {
   await page.locator(trigger).click();
+  await waitForGrid(page);
+}
+
+async function waitForGrid(page) {
   await page.waitForFunction(() => document.querySelector('#load-title').textContent === 'Stage unavailable'
     || (!document.querySelector('#race').hidden && document.querySelector('#loading').hidden), null, { timeout: 60000 });
   assert.ok(await page.locator('#race-hud').isVisible(), (await page.locator('#load-status').textContent()) + '\n' + errors.join('\n'));
@@ -224,7 +228,7 @@ async function checkKeyboardDrive() {
     };
   });
   assert.deepEqual(quick, { active: true, hub: true, cancel: true });
-  await page.waitForFunction(() => !document.querySelector('#race-hud').hidden);
+  await waitForGrid(page);
   assert.ok(await page.locator('#hub').isHidden());
   await verifyWebGLFrame(page);
   await page.context().close();
@@ -327,7 +331,8 @@ async function checkFinishRecords() {
 try {
   browser = await chromium.launch({
     ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}),
-    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']
+    args: ['--use-gl=angle', '--use-angle=' + (process.env.RALLY_ANGLE || 'swiftshader'),
+      process.env.RALLY_ANGLE ? '--ignore-gpu-blocklist' : '--enable-unsafe-swiftshader']
   });
   await checkKeyboardDrive();
   console.log('Rally hub, cancelled load, failed-asset retry, keyboard driving and recovery passed.');
