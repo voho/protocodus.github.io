@@ -97,16 +97,6 @@
     1800
    ]
   },
-  "samplibro-kit.webp": {
-   "source": "capture 2026-12-04: kit.png",
-   "source_sha256": "38d430bdb4a8d0f8c53c4d981b533123fa4129105e3f9c988a12c7c330789b3e",
-   "sha256": "f66ddc079195e7f19eb8f696f58f150b9edcd5ca7b0e96d4912612a73922e1fc",
-   "bytes": 244658,
-   "dimensions": [
-    2000,
-    1250
-   ]
-  },
   "samplibro-logo.svg": {
    "source": "protocodus/samplibro assets/logo/samplibro-logo-on-dark.svg (final logo, PR 12)",
    "sha256": "9b33234da7c56e76309dfda74fbfe765bc9ee69cd4043d9459a642a04eab373e",
