@@ -188,13 +188,16 @@ function checkScreenshots(slug, label, socialPages) {
 }
 const samplibro = checkScreenshots('samplibro', 'samplibro', ['product/samplibro/index.html', 'index.html']);
 assert.match(samplibro, /ALPHA/);
-// Owner rule (2026-12-07): samplibro is available soon, with no downloads or Gumroad links yet.
-assert.match(samplibro, /Available soon/, 'samplibro says it is available soon');
-assert.doesNotMatch(samplibro, /gumroad\.com|samplibro-public\/releases/, 'samplibro links no store or downloads yet');
+// Owner rule (2026-12-13): samplibro is out in alpha. Its page links the free download and
+// Premium on Gumroad at $79; the homepage still leads to the product page only.
+assert.doesNotMatch(samplibro, /Available soon|coming soon/i, 'samplibro is no longer announced as coming');
+assert.match(samplibro, /href="https:\/\/github\.com\/protocodus\/samplibro-public\/releases\/latest"[^>]*data-os-download/, 'samplibro links the free download');
+assert.match(samplibro, /href="https:\/\/protocodus\.gumroad\.com\/l\/samplibro"/, 'samplibro links Premium on Gumroad');
+assert.doesNotMatch(samplibro, /Premium \$99/, 'Premium is $79');
 assert.doesNotMatch(home, /gumroad\.com|samplibro-public\/releases|\/product\/samplibro\/#download/, 'the homepage links samplibro only to its product page');
 assert.doesNotMatch(samplibro, /\b(?:Plus|Founder)\b|come with Premium/);
 assert.match(samplibro, /kick AND 808 AND NOT\(wet OR live\)/);
-console.log(`Catalog checks passed: ${catalog.products.length} Shop releases, ${actualVideos.size} videos, ${actualPlaylists.size} playlists, ${commerceLinks} tagged Shop links, samplibro first, samplibro available soon.`);
+console.log(`Catalog checks passed: ${catalog.products.length} Shop releases, ${actualVideos.size} videos, ${actualPlaylists.size} playlists, ${commerceLinks} tagged Shop links, samplibro first, samplibro downloadable.`);
 
 // Only verified, limited Premium options can drive the storefront counters.
 const { readOffers } = await import('../worker/samplibro.mjs');
@@ -207,10 +210,10 @@ const storefront = (options, discount_code = null) => {
   const data = JSON.stringify({ props: { product, discount_code } }).replaceAll('"', '&quot;');
   return `<div id="app" data-page="${data}"></div>`;
 };
-const prices = [option(99, null), option(59, 81), option(29, 0)];
+const prices = [option(79, null), option(59, 81), option(29, 0)];
 assert.deepEqual(readOffers(storefront(prices)), {
   published: false, offers: [
-    { id: '29', price: 29, left: 0 }, { id: '59', price: 59, left: 81 }, { id: '99', price: 99, left: null },
+    { id: '29', price: 29, left: 0 }, { id: '59', price: 59, left: 81 }, { id: '79', price: 79, left: null },
   ],
 });
 for (const invalid of [prices.slice(1), [...prices, option(29, 4)], [option(29, 11), ...prices.slice(0, 2)],

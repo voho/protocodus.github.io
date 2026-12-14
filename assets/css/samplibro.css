@@ -67,6 +67,7 @@
 .samplibro-platform small { margin-top: auto; padding-top: 1rem; font-size: .72rem; color: var(--fg-muted); }
 .samplibro-editions { display: grid; grid-template-columns: 1fr 1.25fr; gap: 1rem; margin-top: 2rem; }
 .samplibro-download [hidden] { display: none; }
+.samplibro-install-note { margin-top: 2rem; max-width: 46rem; color: var(--fg-muted); font-size: .92rem; }
 .samplibro-editions .library-size { display: block; margin: .5rem 0; font-size: clamp(1.4rem, 3vw, 2.4rem); font-weight: 500; letter-spacing: -.04em; }
 .samplibro-editions article:last-child { background: #ffffff04; border-color: #eab24e66; }
 .samplibro-editions h3, .launch-prices .current-price { color: var(--accent); }
