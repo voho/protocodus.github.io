@@ -1,60 +1,68 @@
 {
  "product": "Remix",
- "reviewed": "2026-11-07",
- "availability": "coming_soon",
- "source_version": "1.1.0f3",
- "source_repository": "protocodus/reason-rack-extensions",
- "rack_images": {
-  "date": "2026-11-07",
-  "source": "Examples/Remix/Docs/screenshots/Remix_Front.png and Remix_Back.png",
-  "source_commit": "d551b56",
-  "note": "3U 1.1.0f3 panels (narrower scope and Main fader, Shape and Skew side by side; narrower rear input groups and a wider Main fader CV group), converted to WebP quality 92"
+ "availability": "published",
+ "public_release": {
+  "version": "2.0.0",
+  "url": "https://www.reasonstudios.com/shop/rack-extension/remix-crossfader/",
+  "accepted_version": "2.0.0f5",
+  "accepted_version_basis": "The Shop gallery front, rear and thumbnail are byte for byte dist/Remix_Front.png, Remix_Back.png and Remix_Thumbnail_800.png of the 2.0.0f5 build on Rack main.",
+  "shop_release_date_field": "2026-12-16",
+  "verified_on": "2026-12-16"
  },
- "development_panels": {
-  "reviewed": "2026-12-11",
-  "build_version": "2.0.0f5",
-  "version_on_panel": "2.0.0f5",
-  "source_repository": "protocodus/reason-rack-extensions",
-  "source_branch": "main",
-  "source_commit": "43f3242033b0ef6e25a25eb5d856404000fe5386",
-  "note": "The 2.0.0f5 panels in dist/ on Rack origin/main (43f324203), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
+ "current_shop_gallery": {
+  "checked_on": "2026-12-16",
+  "version": "2.0.0",
+  "url": "https://www.reasonstudios.com/shop/rack-extension/remix-crossfader/",
+  "note": "Shop gallery originals converted to WebP quality 92 at their full dimensions with Pillow 13.0.0 (method 6); the cover PNG is copied byte for byte. The originals are the same bytes as the matching files in dist/ on Rack main 0675b16.",
   "assets": [
    {
-    "file": "remix-rack-front.webp",
+    "file": "product/remix/shop-front.webp",
+    "role": "front",
     "sha256": "84d0a4f69980ce56abb617b35f69deceb9b18e654a2a70557194aaa8c71b4df3",
-    "source": "dist/Remix_Front.png",
-    "source_sha256": "265a371eddaf69fce578afcbec76f5935f57baa6de1692da913ae5ff15ebd6c0",
-    "pixels": [
+    "dimensions": [
      1508,
      690
-    ]
+    ],
+    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Remix/pictures/Remix_Front.png",
+    "source_sha256": "265a371eddaf69fce578afcbec76f5935f57baa6de1692da913ae5ff15ebd6c0"
    },
    {
-    "file": "remix-rack-rear.webp",
+    "file": "product/remix/shop-rear.webp",
+    "role": "rear",
     "sha256": "a1c3d48b36a2a52a81fede3f89a9c0e3e7c2dcd885515d83cdb9e80c1af6c19d",
-    "source": "dist/Remix_Back.png",
-    "source_sha256": "b491861fca1320fcfa39c04ce3df0487febe01b3f88e55baaa2c60b168ca10e1",
-    "pixels": [
+    "dimensions": [
      1508,
      690
-    ]
+    ],
+    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Remix/pictures/Remix_Back.png",
+    "source_sha256": "b491861fca1320fcfa39c04ce3df0487febe01b3f88e55baaa2c60b168ca10e1"
+   },
+   {
+    "file": "product/remix/shop-cover.webp",
+    "role": "cover",
+    "sha256": "6344ebb8712e2f8f8d9e6f11adfb8d06905b2005fb0ee45d28d1ea34d83bbe71",
+    "dimensions": [
+     800,
+     800
+    ],
+    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/35130/Remix_Thumbnail_800.png",
+    "source_sha256": "f15ea5758f4f75b36a3c58f216a7d806704abffb5a569980b31924a137a997b8"
+   },
+   {
+    "file": "product/remix/shop-cover.png",
+    "role": "social",
+    "sha256": "f15ea5758f4f75b36a3c58f216a7d806704abffb5a569980b31924a137a997b8",
+    "dimensions": [
+     800,
+     800
+    ],
+    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/35130/Remix_Thumbnail_800.png",
+    "source_sha256": "f15ea5758f4f75b36a3c58f216a7d806704abffb5a569980b31924a137a997b8"
    }
-  ],
-  "earlier": {
-   "build_version": "1.2.0f4",
-   "source_commit": "8e7b3240af2dc5068fc55f0f239db772c72ce06e"
-  }
+  ]
  },
- "cover": {
-  "file": "Remix_Thumbnail_800.png",
-  "sha256": "3699d866b6b29c796517c6924c7c7a5818950ecdfe1595aa1a41e61da1b1b8cf",
-  "pixels": [
-   800,
-   800
-  ],
-  "source": "dist/Remix_Thumbnail_800.png",
-  "source_sha256": "3699d866b6b29c796517c6924c7c7a5818950ecdfe1595aa1a41e61da1b1b8cf",
-  "source_commit": "43f3242033b0ef6e25a25eb5d856404000fe5386",
-  "note": "The Shop thumbnail on Rack main (named in dist/Remix-SHOP.md), copied unchanged."
- }
+ "feature_sources": [
+  "Examples/Remix/README.md",
+  "dist/Remix-SHOP.md"
+ ]
 }

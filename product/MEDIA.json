@@ -1,8 +1,22 @@
 {
-  "verified_at": "2026-12-11",
+  "verified_at": "2026-12-16",
   "youtube_channel": "https://www.youtube.com/@protocodus",
   "soundcloud_profile": "https://soundcloud.com/protocodus",
   "videos": [
+    {
+      "id": "vpeZY7IjIXE",
+      "title": "Protocodus Reboot: real chiptunes in Reason",
+      "product": "reboot",
+      "url": "https://www.youtube.com/watch?v=vpeZY7IjIXE",
+      "kind": "video"
+    },
+    {
+      "id": "_Lp1B12YdmY",
+      "title": "1 Drum Loop, 9 Tape Machines | Protocodus Reelism for Reason",
+      "product": "reelism",
+      "url": "https://www.youtube.com/watch?v=_Lp1B12YdmY",
+      "kind": "video"
+    },
     {
       "id": "edFmBFvEYIE",
       "title": "Protocodus Keyra 3 - enhanced piano model for Reason rack (zero samples)",
@@ -320,6 +334,20 @@
     }
   ],
   "playlists": [
+    {
+      "id": 2345858310,
+      "title": "Reboot sound demos - v1",
+      "product": "reboot",
+      "permalink_url": "https://soundcloud.com/protocodus/sets/reboot-sound-demos-v1",
+      "track_count": 5
+    },
+    {
+      "id": 2345788479,
+      "title": "Binaurel sound demos - v2",
+      "product": "binaurel",
+      "permalink_url": "https://soundcloud.com/protocodus/sets/binaurel-sound-demos-v2",
+      "track_count": 18
+    },
     {
       "id": 2335726782,
       "title": "Acukoto sound demos - v1",

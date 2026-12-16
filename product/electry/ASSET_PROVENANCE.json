@@ -2,39 +2,39 @@
  "product": "Electry",
  "availability": "in_development",
  "development_panels": {
-  "reviewed": "2026-12-08",
-  "build_version": "3.0.0f3",
-  "version_on_panel": "3.0.0f3",
+  "reviewed": "2026-12-16",
+  "build_version": "3.12.0f1",
+  "version_on_panel": "3.12.0f1",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "d17b453a5aa60b1e88277d18ad657decc5f40470",
-  "note": "The 3.0.0f3 panels in dist/ on Rack origin/main (d17b453a5), converted to WebP quality 92 at full size with Pillow 13.0.0 (libwebp 1.6.0, method 6).",
+  "source_commit": "0675b16c910c7f5a556ddf25926da89c16d23825",
+  "note": "The 3.12.0f1 panels in dist/ on Rack origin/main (0675b16c9), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
   "assets": [
    {
     "file": "electry-rack-front.webp",
-    "sha256": "060d9eaecfaa36e0ad8ce1395b41624a480db7a943cb8e53a03b91b8e1fac1ca",
+    "sha256": "c7a5a30762336da1e217bbac6e3358abe985ac36711fc335a3baf94224c4a943",
     "source": "dist/Electry_Front.png",
-    "source_sha256": "4e1406234d8fef423c1ceeda20e9af3f92f486136a3b14a08395ae7b39977d6f",
+    "source_sha256": "9b1df0265104135fceca887133a3aececf145ac48ddd43179b27dbb33652cc7c",
     "pixels": [
-     1457,
+     1192,
      1200
     ]
    },
    {
     "file": "electry-rack-rear.webp",
-    "sha256": "96d2c7f2652a99620a470a8e721a4d4545f3ce2b0b9a82a595376d88ca05566e",
+    "sha256": "0d74c5dbbdec232e0b1a2d4499e6c01a4f8b286b0ff8444f1e675fb6614db48f",
     "source": "dist/Electry_Back.png",
-    "source_sha256": "ce4ca735ad58c3ad4ed79abc16abe49082c6af8c6ae811bb62d7b5ae9151c60b",
+    "source_sha256": "5dffaf3353018e1738a2b066bff59da05c8f9a18c9d8944091973466266653b7",
     "pixels": [
-     1457,
+     1192,
      1200
     ]
    }
   ],
   "earlier": {
-   "build_version": "3.0.1f1",
-   "version_on_panel": "3.0.1f1",
-   "source_commit": "cf5f4fe49b0c99e64904158a26977a06181f6607"
+   "build_version": "3.0.0f3",
+   "version_on_panel": "3.0.0f3",
+   "source_commit": "d17b453a5aa60b1e88277d18ad657decc5f40470"
   }
  },
  "cover": {

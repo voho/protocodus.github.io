@@ -1,142 +1,148 @@
 {
  "product": "Binaurel",
- "reviewed": "2026-10-31",
  "availability": "published",
- "source_version": "0.1.0d26",
- "source_repository": "protocodus/reason-rack-extensions",
- "assets": [
-  {
-   "file": "Binaurel_Thumbnail_800.png",
-   "sha256": "9665b50c5c657800c5b8c15daa92474ef7207a8b53acb57394983a0afe821c71"
-  },
-  {
-   "file": "binaurel-rack-front.webp",
-   "sha256": "a50962dc1320c8862ed8b662cf7f4827e12b6057b7d23b20e54c8040d3cb869a"
-  },
-  {
-   "file": "binaurel-rack-rear.webp",
-   "sha256": "80997308c5806f6ea0cee343dcc575aff243674cc29eeebc5787985750f18b86"
-  }
- ],
- "shop_cover_refresh": {
-  "date": "2026-11-04",
-  "file": "Binaurel_Thumbnail_800.png",
-  "source": "Examples/Binaurel/Design/Shop/cover.png",
-  "source_sha256": "cc05c32d9ecc5ec75ef154393e24f188362e9cb9a4463714f45ed096af0ee98f",
-  "sha256": "cc05c32d9ecc5ec75ef154393e24f188362e9cb9a4463714f45ed096af0ee98f",
-  "pixels": [
-   800,
-   800
-  ],
-  "source_commit": "3bfd809460f125717f39d96c047a0d471fdf33ec",
-  "source_branch": "main",
-  "generator": "Tools/shop_covers/build_shop_covers.py",
-  "supersedes": "Earlier thumbnail records in this file describe the previous cover."
+ "public_release": {
+  "version": "1.0.0",
+  "url": "https://www.reasonstudios.com/shop/rack-extension/binaurel-advanced-panner/",
+  "accepted_version": "1.0.0f1",
+  "accepted_version_basis": "The Shop gallery front, rear, hero and thumbnail are byte for byte dist/Binaurel_Front.png, Binaurel_Back.png, Binaurel_Shop_Hero.png and Binaurel_Thumbnail_800.png of the 1.0.0f1 build on Rack main.",
+  "shop_release_date_field": "2026-11-04",
+  "verified_on": "2026-12-16"
  },
  "current_shop_gallery": {
-  "checked_on": "2026-11-06",
-  "version": "0.1.0",
+  "checked_on": "2026-12-16",
+  "version": "1.0.0",
   "url": "https://www.reasonstudios.com/shop/rack-extension/binaurel-advanced-panner/",
+  "note": "Shop gallery originals converted to WebP quality 92 at their full dimensions with Pillow 13.0.0 (method 6); the cover PNG is copied byte for byte. The originals are the same bytes as the matching files in dist/ on Rack main 0675b16.",
   "assets": [
    {
     "file": "product/binaurel/shop-front.webp",
     "role": "front",
-    "sha256": "9ccb82c5f362ea4accd83b1950ee7f199fd85d095bfbc56a3964a2fd4f6ba9dd",
+    "sha256": "64fa50ad47e61380d86b6959f89bebf712eee395f0e7b15c0d90ecf0f06c2ab5",
     "dimensions": [
      1508,
-     552
+     1104
     ],
-    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Binaurel/pictures/Binaurel_Front.png",
-    "source_sha256": "708544816584c886b9408db555e8dd13e995b9e15cb627817e65bf602443e5a5"
+    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Binaurel/pictures/Binaurel_Front_1.0.0.png",
+    "source_sha256": "8d13328b646d8e9971a069f0f9ab2b7e639e50ac994be91e5b8fd8c253b0dec6"
    },
    {
     "file": "product/binaurel/shop-rear.webp",
     "role": "rear",
-    "sha256": "972c2899ba5f9a37521f49ac1e2c4e09c13ec6b2dda3d68c8b334cf4bf612cb8",
+    "sha256": "aa440b439c855d92ddefbb223129c3b40e4884d989107523ac9f636e8d35a21b",
     "dimensions": [
      1508,
-     552
+     1104
     ],
-    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Binaurel/pictures/Binaurel_Back.png",
-    "source_sha256": "3aa40c0140485b5b637c38c902b8173eeff13b2923f961a6ef515eb2a8147e54"
+    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Binaurel/pictures/Binaurel_Back_1.0.0.png",
+    "source_sha256": "698edd3fd012dd9c25a025a077be0e0fcc200f1722aa69b140b4c64f7b083906"
    },
    {
     "file": "product/binaurel/shop-banner.webp",
     "role": "banner",
-    "sha256": "98aa9a501fd09f6d6b8d2e1482c0d042d8a6adc26ff58a4436709424791bf7f9",
+    "sha256": "9e0c690f3e4fca867cac557e0d0d4b320f4884684248f36e95be2b5c0ea6dba1",
     "dimensions": [
      1650,
      600
     ],
-    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Binaurel/pictures/Binaurel_Orbit_Banner_1650x600.png",
-    "source_sha256": "b31e255e1cf4d0c96350b9aece0aa954c73404ac5a117a3f3d82e8dc48b17a1d"
+    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Binaurel/pictures/Binaurel_Shop_Hero_1.0.0.png",
+    "source_sha256": "dcc39805b2086175d4b5cb5bc17fd28b8ba97d51cbd19b4554c6e77d42d01082"
    },
    {
     "file": "product/binaurel/shop-cover.webp",
     "role": "cover",
-    "sha256": "9ed4b2916ade1d1440240ae93fd995db344e01bc2d8b59b50d2317e03761af63",
+    "sha256": "18077f2037f3749539a172117485b8a24ef838abb1ede59bce36d83f3c3771d3",
     "dimensions": [
      800,
      800
     ],
-    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/34488/Binaurel_Orbit_Cover_800x800.png",
-    "source_sha256": "d0e25ce436e3170f960621e9d0627810af66c389a8482e0c05b891904aeb6720"
+    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/35128/Binaurel_Thumbnail_800_1.0.0.png",
+    "source_sha256": "89abca0943a7a5f247c1ed86d152fdf50bb831c80f7fe33eaae034ec6ae5d28b"
    },
    {
     "file": "product/binaurel/shop-cover.png",
     "role": "social",
-    "sha256": "d0e25ce436e3170f960621e9d0627810af66c389a8482e0c05b891904aeb6720",
+    "sha256": "89abca0943a7a5f247c1ed86d152fdf50bb831c80f7fe33eaae034ec6ae5d28b",
     "dimensions": [
      800,
      800
     ],
-    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/34488/Binaurel_Orbit_Cover_800x800.png",
-    "source_sha256": "d0e25ce436e3170f960621e9d0627810af66c389a8482e0c05b891904aeb6720"
+    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/35128/Binaurel_Thumbnail_800_1.0.0.png",
+    "source_sha256": "89abca0943a7a5f247c1ed86d152fdf50bb831c80f7fe33eaae034ec6ae5d28b"
    }
-  ],
-  "note": "Published gallery originals converted to WebP at their complete original dimensions. Social cover PNG copied byte for byte. Earlier candidate assets are retained for provenance."
+  ]
  },
- "public_release": {
-  "version": "0.1.0",
-  "accepted_version": "0.1.0d26",
-  "shop_release_date_field": "2026-11-04",
-  "url": "https://www.reasonstudios.com/shop/rack-extension/binaurel-advanced-panner/",
-  "verified_on": "2026-11-06"
- },
- "development_panels": {
-  "reviewed": "2026-11-20",
-  "build_version": "0.1.0f4",
-  "version_on_panel": "0.1.0f4",
-  "source_repository": "protocodus/reason-rack-extensions",
-  "source_branch": "main",
-  "source_commit": "1928031251cd92b4cbb80856a2a3af3c6c749c99",
-  "note": "The 0.1.0f4 panels in dist/ on Rack main (19280312), converted to WebP quality 92 at full size with Pillow (libwebp 1.4.0, method 6), as cwebp is not installed in this session. Unchanged panels convert byte-identically and are kept.",
-  "assets": [
-   {
-    "file": "binaurel-rack-front.webp",
-    "sha256": "9ccb82c5f362ea4accd83b1950ee7f199fd85d095bfbc56a3964a2fd4f6ba9dd",
-    "source": "dist/Binaurel_Front.png",
-    "source_sha256": "708544816584c886b9408db555e8dd13e995b9e15cb627817e65bf602443e5a5",
-    "pixels": [
-     1508,
-     552
-    ]
-   },
-   {
-    "file": "binaurel-rack-rear.webp",
-    "sha256": "cea7f46f158bb15c4f9f819cf3b1605828eb9e92b6bdd40fb55b2cc966933e34",
-    "source": "dist/Binaurel_Back.png",
-    "source_sha256": "e748ff48e95f1df1e4492ab55d8224a93f69f9dd27c7f329c0baaae150502da1",
-    "pixels": [
-     1508,
-     552
-    ]
+ "feature_sources": [
+  "Examples/Binaurel/README.md",
+  "dist/Binaurel-SHOP.md"
+ ],
+ "earlier_reviews": [
+  {
+   "reviewed": "2026-10-31",
+   "source_version": "0.1.0d26",
+   "current_shop_gallery": {
+    "checked_on": "2026-11-06",
+    "version": "0.1.0",
+    "url": "https://www.reasonstudios.com/shop/rack-extension/binaurel-advanced-panner/",
+    "assets": [
+     {
+      "file": "product/binaurel/shop-front.webp",
+      "role": "front",
+      "sha256": "9ccb82c5f362ea4accd83b1950ee7f199fd85d095bfbc56a3964a2fd4f6ba9dd",
+      "dimensions": [
+       1508,
+       552
+      ],
+      "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Binaurel/pictures/Binaurel_Front.png",
+      "source_sha256": "708544816584c886b9408db555e8dd13e995b9e15cb627817e65bf602443e5a5"
+     },
+     {
+      "file": "product/binaurel/shop-rear.webp",
+      "role": "rear",
+      "sha256": "972c2899ba5f9a37521f49ac1e2c4e09c13ec6b2dda3d68c8b334cf4bf612cb8",
+      "dimensions": [
+       1508,
+       552
+      ],
+      "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Binaurel/pictures/Binaurel_Back.png",
+      "source_sha256": "3aa40c0140485b5b637c38c902b8173eeff13b2923f961a6ef515eb2a8147e54"
+     },
+     {
+      "file": "product/binaurel/shop-banner.webp",
+      "role": "banner",
+      "sha256": "98aa9a501fd09f6d6b8d2e1482c0d042d8a6adc26ff58a4436709424791bf7f9",
+      "dimensions": [
+       1650,
+       600
+      ],
+      "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Binaurel/pictures/Binaurel_Orbit_Banner_1650x600.png",
+      "source_sha256": "b31e255e1cf4d0c96350b9aece0aa954c73404ac5a117a3f3d82e8dc48b17a1d"
+     },
+     {
+      "file": "product/binaurel/shop-cover.webp",
+      "role": "cover",
+      "sha256": "9ed4b2916ade1d1440240ae93fd995db344e01bc2d8b59b50d2317e03761af63",
+      "dimensions": [
+       800,
+       800
+      ],
+      "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/34488/Binaurel_Orbit_Cover_800x800.png",
+      "source_sha256": "d0e25ce436e3170f960621e9d0627810af66c389a8482e0c05b891904aeb6720"
+     },
+     {
+      "file": "product/binaurel/shop-cover.png",
+      "role": "social",
+      "sha256": "d0e25ce436e3170f960621e9d0627810af66c389a8482e0c05b891904aeb6720",
+      "dimensions": [
+       800,
+       800
+      ],
+      "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/34488/Binaurel_Orbit_Cover_800x800.png",
+      "source_sha256": "d0e25ce436e3170f960621e9d0627810af66c389a8482e0c05b891904aeb6720"
+     }
+    ],
+    "note": "Published gallery originals converted to WebP at their complete original dimensions. Social cover PNG copied byte for byte. Earlier candidate assets are retained for provenance."
    }
-  ],
-  "earlier": {
-   "build_version": "0.1.0f2",
-   "version_on_panel": "0.1.0f2",
-   "source_commit": "a78ae2873994f6e90902647c4d234bbf27070896"
   }
- }
+ ]
 }

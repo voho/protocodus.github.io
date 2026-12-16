@@ -2,13 +2,13 @@
  "product": "Trancera",
  "availability": "in_development",
  "development_panels": {
-  "reviewed": "2026-12-01",
-  "build_version": "0.9.9f2",
-  "version_on_panel": "0.9.9f2",
+  "reviewed": "2026-12-16",
+  "build_version": "1.0.0f1",
+  "version_on_panel": "1.0.0f1",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "1ff2a00316368aa4bb80f644df0e28c0a9876387",
-  "note": "The 0.9.9f2 panels in dist/ on Rack main (1ff2a003), converted to WebP quality 92 at full size with Pillow 13.0.0 (libwebp 1.6.0, method 6). The 10U panels are 1457 x 1200 pixels in dist/.",
+  "source_commit": "0675b16c910c7f5a556ddf25926da89c16d23825",
+  "note": "The 1.0.0f1 panels in dist/ on Rack origin/main (0675b16c9), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
   "assets": [
    {
     "file": "trancera-rack-front.webp",
@@ -22,9 +22,9 @@
    },
    {
     "file": "trancera-rack-rear.webp",
-    "sha256": "b7a13f1f6e678975660315b1dec9af59587310162f7fc65444d12a653537339d",
+    "sha256": "d10989b4a2da16060b4fcd6df22157796347d26b993099ed61ca385da5745fe3",
     "source": "dist/Trancera_Back.png",
-    "source_sha256": "343a051ef54fc41e2ae923a17519b4c4ec544c9cec6691d7de876148316b2507",
+    "source_sha256": "4088378c69be16f9f2623f6cd7ae8fd23e74e13eb6554d6795e8f2c3a0be152f",
     "pixels": [
      1457,
      1200
@@ -32,9 +32,9 @@
    }
   ],
   "earlier": {
-   "build_version": "0.9.6f5",
-   "version_on_panel": "0.9.6f6",
-   "source_commit": "2370d406b81257336a16771072f288b7f636d76a"
+   "build_version": "0.9.9f2",
+   "version_on_panel": "0.9.9f2",
+   "source_commit": "1ff2a00316368aa4bb80f644df0e28c0a9876387"
   }
  },
  "cover": {
