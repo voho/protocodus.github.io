@@ -5,6 +5,10 @@ the public [Protocodus catalog](https://www.reasonstudios.com/shop/browse/?devel
 and each listing. A developer-portal “released” row alone does not establish
 that a Shop page is public.
 
+## Public check — 16 December 2026
+
+Checked the public listings (`node scripts/catalog-live-check.mjs`). Twenty products are public: Reboot 1.1.4 (`reboot-sound-chip-synth`, Shop date 16 December, $29; accepted 1.1.4f9) and Remix 2.0.0 (`remix-crossfader`, Shop date 16 December, free; accepted 2.0.0f5) are new, and Binaurel updated to 1.0.0 (accepted 1.0.0f1; Shop date still 4 November). Their Shop gallery originals are byte for byte the panels in Rack `dist/`. The other seventeen are unchanged since 11 December.
+
 ## Public check — 11 December 2026
 
 Checked the public listings (`node scripts/catalog-live-check.mjs`). Eighteen products are public: Recut 1.0.0 (`recut-frequency-carver`, Shop date 8 December) is new; its Shop front and rear are byte for byte the 1.0.0f8 panels in Rack `dist/`. The other seventeen are unchanged since 8 December.

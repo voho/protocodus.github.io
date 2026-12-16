@@ -2,19 +2,19 @@
  "product": "Reelism",
  "availability": "in_development",
  "development_panels": {
-  "reviewed": "2026-12-11",
-  "build_version": "1.0.0f1",
-  "version_on_panel": "1.0.0f1",
+  "reviewed": "2026-12-16",
+  "build_version": "1.0.0f5",
+  "version_on_panel": "1.0.0f5",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "43f3242033b0ef6e25a25eb5d856404000fe5386",
-  "note": "The 1.0.0f1 panels in dist/ on Rack origin/main (43f324203), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
+  "source_commit": "0675b16c910c7f5a556ddf25926da89c16d23825",
+  "note": "The 1.0.0f5 panels in dist/ on Rack origin/main (0675b16c9), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
   "assets": [
    {
     "file": "reelism-rack-front.webp",
-    "sha256": "36f275f85e02251d097aca4e6780b89febee765bb1bfa56b45e8c7e7abe14f87",
+    "sha256": "c20c5f35e7bbee47fb9236aaa2bd61b41500e33cb194c0ff01cdd759c45cc8d1",
     "source": "dist/Reelism_Front.png",
-    "source_sha256": "34bb893a5585f599a0e8a1a74c78391cd35ed04b4e03a894d90e0dc5d5c99850",
+    "source_sha256": "7edb6921d69afdf1e10dc264b4138364fbbe3552f7e8044efe65dc595fbdfe8d",
     "pixels": [
      1508,
      966
@@ -22,15 +22,20 @@
    },
    {
     "file": "reelism-rack-rear.webp",
-    "sha256": "c8e079fb2b5b105dbad27405a7fc7cb45b3a6d80c604f69e8ba4400fa16ee3b7",
+    "sha256": "b186f9dda31e2516e952625147c2ff4d529197a71f8ab9a79780c9d2e29e2e66",
     "source": "dist/Reelism_Back.png",
-    "source_sha256": "78644733b514452537e51d7992e12b362933047a0d194d61410282b3d8432423",
+    "source_sha256": "e7aad41daa7cc62f6a7eee77f173e1351dced228279dc8eaa4f2bddc60690650",
     "pixels": [
      1508,
      966
     ]
    }
-  ]
+  ],
+  "earlier": {
+   "build_version": "1.0.0f1",
+   "version_on_panel": "1.0.0f1",
+   "source_commit": "43f3242033b0ef6e25a25eb5d856404000fe5386"
+  }
  },
  "cover": {
   "file": "Reelism_Thumbnail_800.png",

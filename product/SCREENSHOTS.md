@@ -1,5 +1,15 @@
 # Product media and claim sources
 
+## Current verification — 16 December 2026
+
+Checked every product page against Rack `origin/main` `0675b16`, the live Reason Shop (`node scripts/catalog-live-check.mjs`) and the YouTube and SoundCloud media each Shop page embeds:
+
+- **Live Shop (20 public listings)**: Reboot `1.1.4` (`1.1.4f9`) and Remix `2.0.0` (`2.0.0f5`), both with Shop date 16 December, move to the published layout with their Shop galleries, covers and UTM-tagged Shop links; Binaurel moves to `1.0.0` (`1.0.0f1`, 8U panels and a new cover). Their separate development panels and thumbnails are removed. The homepage gains a "Browse extensions" link to the Protocodus catalog on the Shop.
+- **Media**: two new YouTube uploads (`vpeZY7IjIXE` on Reboot, `_Lp1B12YdmY` on Reelism) and the SoundCloud playlists Reboot sound demos v1 and Binaurel sound demos v2 are added to `product/MEDIA.json` (47 videos, 11 playlists) and rendered; Reelism gets its media section.
+- **Development builds**: panels refreshed from `dist/` for Acukoto and Aculele (rear), Aculyre, Acustra, Basstra, Ceres, Electry, Keyra, Oregana, Press78, Reelism, Reform, Trancera, Unrest and YouKnow. Basstra `3.12.1f1` (P-style and J-style, Play/Amp/Cab pages, recording outputs, 18 patches) and Electry `3.12.0f1` (S-style and T-style, string mic, seven recording outputs, 19 patches) are rewritten; their `dist/` panels print `3.11.0f3`, so the captions say so. Version notes for the other in-development devices follow their newest `dist/` build.
+- **samplibro**: six screenshots recaptured from main `f4dd849` (0.5.0), see `product/samplibro/ASSET_PROVENANCE.json`; the similar and closeup captures are kept, as the test bridge cannot rank by similarity. Copy covers 0.4 and 0.5 (resizable side panels, grouped details, the tag dialog, the instant preview). The comparison table was rechecked for Sononym 1.6.17, AudioCortex 2.5.4, XO and Atlas: AudioCortex now lists chords, loudness and stereo width, and does not offer search by description yet.
+- Panels converted to WebP quality 92, method 6, at full size with Pillow 13.0.0; covers copied byte for byte.
+
 ## Current verification — 11 December 2026
 
 Checked every product page against Rack `origin/main` `43f324203`, the live Reason Shop (`node scripts/catalog-live-check.mjs`) and the YouTube and SoundCloud media each Shop page embeds:

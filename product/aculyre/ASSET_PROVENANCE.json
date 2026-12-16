@@ -188,13 +188,13 @@
   "style": "realistic: generated wood, instrument and corner layers recorded in Examples/Aculyre/Design/Shop/realistic/layers.json"
  },
  "development_panels": {
-  "reviewed": "2026-12-08",
-  "build_version": "0.13.21f1",
-  "version_on_panel": "0.13.21f1",
+  "reviewed": "2026-12-16",
+  "build_version": "0.13.23f1",
+  "version_on_panel": "0.13.23f1",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "d17b453a5aa60b1e88277d18ad657decc5f40470",
-  "note": "The 0.13.21f1 panels in dist/ on Rack origin/main (d17b453a5); rear converted to WebP quality 92 at full size with Pillow 13.0.0 (libwebp 1.6.0, method 6).",
+  "source_commit": "0675b16c910c7f5a556ddf25926da89c16d23825",
+  "note": "The 0.13.23f1 panels in dist/ on Rack origin/main (0675b16c9), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
   "assets": [
    {
     "file": "aculyre-rack-front.webp",
@@ -208,9 +208,9 @@
    },
    {
     "file": "aculyre-rack-rear.webp",
-    "sha256": "925bb536578e41ed781ca4afb7372cf11593d60df0c727b1d12691d5c28d51a0",
+    "sha256": "cbc02bd0c0add363bca192aa25b13a350b47b4b22c0483f8fdfeff89b3bc6e0f",
     "source": "dist/Aculyre_Back.png",
-    "source_sha256": "cbe4cc550c947b2611e8c56ab822a44a55cf67528fa6a2d51967aa251cd7e16a",
+    "source_sha256": "2080b8358fc09051123963713001fbc1049d14deafc49605089b4bcae1bcb567",
     "pixels": [
      1508,
      966
@@ -218,9 +218,9 @@
    }
   ],
   "earlier": {
-   "build_version": "0.13.17f1",
-   "version_on_panel": "0.13.17f1",
-   "source_commit": "615582935fa4d06540893ac7a9ab8abe24297f9f"
+   "build_version": "0.13.21f1",
+   "version_on_panel": "0.13.21f1",
+   "source_commit": "d17b453a5aa60b1e88277d18ad657decc5f40470"
   }
  },
  "earlier_publication_check": {

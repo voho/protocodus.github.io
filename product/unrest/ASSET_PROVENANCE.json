@@ -2,19 +2,19 @@
  "product": "Unrest",
  "availability": "in_development",
  "development_panels": {
-  "reviewed": "2026-11-22",
-  "build_version": "1.0.0f2",
-  "version_on_panel": "1.0.0f2",
+  "reviewed": "2026-12-16",
+  "build_version": "1.0.0f4",
+  "version_on_panel": "1.0.0f4",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "487a12e5b05c7020747ef3998059aaf7069e24dc",
-  "note": "The 1.0.0f2 panels in dist/ on Rack origin/main (487a12e5b), converted to WebP quality 92 at full size with Pillow (libwebp 1.4.0, method 6).",
+  "source_commit": "0675b16c910c7f5a556ddf25926da89c16d23825",
+  "note": "The 1.0.0f4 panels in dist/ on Rack origin/main (0675b16c9), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
   "assets": [
    {
     "file": "unrest-rack-front.webp",
-    "sha256": "fbac38072f69bdc517c69e29521d93dd98ea38b69ef48a538f7e663dff9f2e5d",
+    "sha256": "fa2a5361dc792224d69444e82dc122f3e277124d57afffd4afb4fcf5e07b03a7",
     "source": "dist/Unrest_Front.png",
-    "source_sha256": "4e8edec818361b2d927017188b902d4833f76de8f7cd99d5cc56f18d55364dea",
+    "source_sha256": "9ad81d63474ad2f151c0ec1d963c727dc2183c6286040130f6ac99cfb85cb5fe",
     "pixels": [
      1508,
      1104
@@ -22,9 +22,9 @@
    },
    {
     "file": "unrest-rack-rear.webp",
-    "sha256": "c2bf0e16a3db902267b181fec4dd354b96ba8e372a088be6c0e7f6c227fbe917",
+    "sha256": "fe9ab25ad5fb2ea1ef6159df27e75cc4aa0561ece266bd2a8c18d95a4c1df4bd",
     "source": "dist/Unrest_Back.png",
-    "source_sha256": "dfb28fe783ea21aafa107e88da103070ad26912b1704dda2c034244ffd746d5e",
+    "source_sha256": "75dc97b0c5db59701130db6ba97db6471e11db636f5a756d332bdf358077d825",
     "pixels": [
      1508,
      1104
@@ -32,9 +32,9 @@
    }
   ],
   "earlier": {
-   "build_version": "0.4.0d1",
-   "version_on_panel": "0.4.0d1",
-   "source_commit": "1928031251cd92b4cbb80856a2a3af3c6c749c99"
+   "build_version": "1.0.0f2",
+   "version_on_panel": "1.0.0f2",
+   "source_commit": "487a12e5b05c7020747ef3998059aaf7069e24dc"
   }
  },
  "cover": {

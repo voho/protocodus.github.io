@@ -62,19 +62,19 @@
   ]
  },
  "development_panels": {
-  "reviewed": "2026-12-02",
-  "build_version": "1.0.0f2",
-  "version_on_panel": "1.0.0f2",
+  "reviewed": "2026-12-16",
+  "build_version": "1.0.0f3",
+  "version_on_panel": "1.0.0f3",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "cf5f4fe49b0c99e64904158a26977a06181f6607",
-  "note": "The 1.0.0f2 panels in dist/ on Rack origin/main (cf5f4fe49), converted to WebP quality 92 at full size with Pillow 13.0.0 (libwebp 1.6.0, method 6). Front adds Smooth; back adds Smooth, Amp, Attack and Noise trimmed CV inputs alongside Mix, Dynamics, Formant, Timbre and Pitch, and nests Freeze Gate CV under Input A and Input B.",
+  "source_commit": "0675b16c910c7f5a556ddf25926da89c16d23825",
+  "note": "The 1.0.0f3 panels in dist/ on Rack origin/main (0675b16c9), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
   "assets": [
    {
     "file": "reform-rack-front.webp",
-    "sha256": "37559ca8f91f505958423bf4fa707e26f0f8d086e1959727ffbb686cde7775dc",
+    "sha256": "2a29ba50c4335ac1b90617601ad4a936f845c42dda314df3eec91fe9eff79693",
     "source": "dist/Reform_Front.png",
-    "source_sha256": "4f3375e6292f17ea88ad4c5fc568f0763aaaa1c7c5d83c8b2543ad5333719103",
+    "source_sha256": "e948751dbf984479893f43e3c062238c18ffc4295efe2790fa692328540402b2",
     "pixels": [
      1508,
      414
@@ -82,9 +82,9 @@
    },
    {
     "file": "reform-rack-rear.webp",
-    "sha256": "53e441c1658ea97619a8d1dc9ba66edd0a7ad6542a9cb095e26f1ff18b61a7c4",
+    "sha256": "383ba95f6e9e6ca415e0c6bf43862313f91738d4bae79835da4a2960d683ada3",
     "source": "dist/Reform_Back.png",
-    "source_sha256": "351f05bb8ad462da1496894a5003c4b3be66a2170892b48bbe748a8b78dc5a40",
+    "source_sha256": "ff3651f40285840201169fa4942da71a16d1831e0b6eed1c35f71b8dd6ad8036",
     "pixels": [
      1508,
      414
@@ -92,9 +92,9 @@
    }
   ],
   "earlier": {
-   "build_version": "0.2.0f3",
-   "version_on_panel": "0.2.0f3",
-   "source_commit": "1ff2a00316368aa4bb80f644df0e28c0a9876387"
+   "build_version": "1.0.0f2",
+   "version_on_panel": "1.0.0f2",
+   "source_commit": "cf5f4fe49b0c99e64904158a26977a06181f6607"
   }
  },
  "cover": {

@@ -1,57 +1,69 @@
 {
  "product": "Reboot",
- "availability": "in_development",
- "development_panels": {
-  "reviewed": "2026-12-11",
-  "build_version": "1.1.2f1",
-  "version_on_panel": "1.1.2f1",
-  "source_repository": "protocodus/reason-rack-extensions",
-  "source_branch": "main",
-  "source_commit": "43f3242033b0ef6e25a25eb5d856404000fe5386",
-  "note": "The 1.1.2f1 panels in dist/ on Rack origin/main (43f324203), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
+ "availability": "published",
+ "public_release": {
+  "version": "1.1.4",
+  "url": "https://www.reasonstudios.com/shop/rack-extension/reboot-sound-chip-synth/",
+  "accepted_version": "1.1.4f9",
+  "accepted_version_basis": "The Shop gallery front, rear and thumbnail are byte for byte dist/Reboot_Front.png, Reboot_Back.png and Reboot_Thumbnail_800.png of the 1.1.4f9 build on Rack main.",
+  "shop_release_date_field": "2026-12-16",
+  "verified_on": "2026-12-16"
+ },
+ "current_shop_gallery": {
+  "checked_on": "2026-12-16",
+  "version": "1.1.4",
+  "url": "https://www.reasonstudios.com/shop/rack-extension/reboot-sound-chip-synth/",
+  "note": "Shop gallery originals converted to WebP quality 92 at their full dimensions with Pillow 13.0.0 (method 6); the cover PNG is copied byte for byte. The originals are the same bytes as the matching files in dist/ on Rack main 0675b16.",
   "assets": [
    {
-    "file": "reboot-rack-front.webp",
-    "sha256": "59a1bed51113fd43e5516bbbee201664c3b55add70d1aa2f65a86f8f91851574",
-    "source": "dist/Reboot_Front.png",
-    "source_sha256": "4ffe0cc63b5a46c3e77c2460f2c4f31918aeb966d929635d8dbbaf509aa2742b",
-    "pixels": [
+    "file": "product/reboot/shop-front.webp",
+    "role": "front",
+    "sha256": "4e468aa125e7c50de2563e40efb6d77a665dc4c2dd7888269a35dd49e4a39cbb",
+    "dimensions": [
      1457,
      1200
-    ]
+    ],
+    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Reboot/pictures/Reboot_Front.png",
+    "source_sha256": "ec15b65d2c4a53f9a2ad0a298fca76578230cdbdffbfe6985d21df98e074dfe0"
    },
    {
-    "file": "reboot-rack-rear.webp",
-    "sha256": "a278f9bfa7feabf39b2c75794a2eb835a2b46947b854d16cccf891d6030812e3",
-    "source": "dist/Reboot_Back.png",
-    "source_sha256": "0d542dd9b98f39b02b5d5f6494ecc8e1eff44a583b2192680350d1b35ccb1028",
-    "pixels": [
+    "file": "product/reboot/shop-rear.webp",
+    "role": "rear",
+    "sha256": "52840d32f0a54d8bb99f7f59fbba0454a8175545ee3776dc4e07626ee6471244",
+    "dimensions": [
      1457,
      1200
-    ]
+    ],
+    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Reboot/pictures/Reboot_Back.png",
+    "source_sha256": "0c92868e286e5d557e8e6ad3fa9a278b4a4af0fd6400240b643973fadac5afb5"
+   },
+   {
+    "file": "product/reboot/shop-cover.webp",
+    "role": "cover",
+    "sha256": "e89fcdd4930fa6fde01dbcdd28b9f0b20f1da7077f366ed5f9a6f70fdc4b6f56",
+    "dimensions": [
+     800,
+     800
+    ],
+    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/35132/Reboot_Thumbnail_800.png",
+    "source_sha256": "fe72e074fb42f62534f90ae850184294fdaae75b91ee298527710d61b0dba042"
+   },
+   {
+    "file": "product/reboot/shop-cover.png",
+    "role": "social",
+    "sha256": "fe72e074fb42f62534f90ae850184294fdaae75b91ee298527710d61b0dba042",
+    "dimensions": [
+     800,
+     800
+    ],
+    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/35132/Reboot_Thumbnail_800.png",
+    "source_sha256": "fe72e074fb42f62534f90ae850184294fdaae75b91ee298527710d61b0dba042"
    }
-  ],
-  "earlier": {
-   "build_version": "0.11.0f1",
-   "version_on_panel": "0.11.0f1",
-   "source_commit": "d17b453a5aa60b1e88277d18ad657decc5f40470"
-  }
- },
- "cover": {
-  "file": "Reboot_Thumbnail_800.png",
-  "sha256": "3259755f7f279455d493a7322a620a439489d7d8d76524a37e2f42e7dcedde41",
-  "pixels": [
-   800,
-   800
-  ],
-  "source": "dist/Reboot_Thumbnail_800.png",
-  "source_sha256": "3259755f7f279455d493a7322a620a439489d7d8d76524a37e2f42e7dcedde41",
-  "source_commit": "2370d406b81257336a16771072f288b7f636d76a",
-  "note": "The Shop thumbnail on Rack main (built by Tools/shop_covers/build_shop_covers.py and named in dist/Reboot-SHOP.md), copied unchanged. It replaces the website-composed cover (sha256 980d2aeb90e3…) that stood in while the website had no Shop thumbnail."
+  ]
  },
  "feature_sources": [
   "Examples/Reboot/README.md",
-  "Examples/Reboot/CHANGELOG.md"
+  "dist/Reboot-SHOP.md"
  ],
  "naming": "Real chip, console and computer names stay in the canonical repository; the website uses the device's generic names (the Handheld, the Console, expansions A to E)."
 }

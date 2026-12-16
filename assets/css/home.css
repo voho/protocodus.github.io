@@ -20,6 +20,7 @@
 .rack-intro { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: end; gap: 1rem clamp(2rem, 6vw, 5rem); margin-bottom: clamp(2rem, 4vw, 3rem); }
 .rack-intro .title { margin-top: 0; }
 .rack-intro p { max-width: 62ch; color: var(--fg-muted); line-height: 1.6; }
+.rack-intro .rack-browse { margin-top: .5rem; font-weight: 600; }
 /* Groups flow through three columns like text, so long groups continue in the next column and the columns end level. */
 .rack-columns { columns: 3; column-gap: clamp(1.5rem, 3.5vw, 3rem); }
 .rack-column + .rack-column { margin-top: clamp(2rem, 4vw, 2.75rem); }
