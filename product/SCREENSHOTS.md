@@ -1,5 +1,9 @@
 # Product media and claim sources
 
+## Bloomer added — 18 December 2026
+
+- **New page**: Bloomer `1.0.0f1`, a nonlinear reverb (the device once called Rebloom), from Rack `origin/main` `fde9ec515`: `Examples/Bloomer/README.md`, `CHANGELOG.md` and `SHOP.md`. Its front and rear are `dist/Bloomer_Front.png` and `dist/Bloomer_Back.png` (the panel renderer's 2x previews, 1508 × 828), converted to WebP quality 92, method 6; the cover is `dist/Bloomer_Thumbnail_800.png`, copied byte for byte. Listed with the effects as in development, before Unrest; not in the Reason Shop yet.
+
 ## Current verification — 18 December 2026
 
 Checked every product page against Rack `origin/main` `515a5674b`, the live Reason Shop (`node scripts/catalog-live-check.mjs`) and the YouTube and SoundCloud media each Shop page embeds:

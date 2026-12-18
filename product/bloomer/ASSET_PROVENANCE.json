@@ -1,0 +1,52 @@
+{
+ "product": "Bloomer",
+ "availability": "in_development",
+ "development_panels": {
+  "reviewed": "2026-12-18",
+  "build_version": "1.0.0f1",
+  "version_on_panel": "1.0.0f1",
+  "source_repository": "protocodus/reason-rack-extensions",
+  "source_branch": "main",
+  "source_commit": "fde9ec51564402ac5b0d1b92a240e051cf9f6c6a",
+  "note": "The 1.0.0f1 panel previews in dist/ on Rack origin/main (fde9ec515), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
+  "assets": [
+   {
+    "file": "bloomer-rack-front.webp",
+    "sha256": "c4a1ceb31e867ce30d7f10420602ede946edf2d89cb1498fef456e32d7e68c10",
+    "source": "dist/Bloomer_Front.png",
+    "source_sha256": "d17af0f993fa9720656ffd23ae538384e58e2cee5c55910edb3104a293ef2ff8",
+    "pixels": [
+     1508,
+     828
+    ]
+   },
+   {
+    "file": "bloomer-rack-rear.webp",
+    "sha256": "fb2d22ff8fc0df0c4544c04bb79f4e523f4c7a6529fae28c7ad087d0abfbdd62",
+    "source": "dist/Bloomer_Back.png",
+    "source_sha256": "a958e33f581e412254641533bb012c41e0d769f96deb309c3004ba6b5218fb93",
+    "pixels": [
+     1508,
+     828
+    ]
+   }
+  ]
+ },
+ "cover": {
+  "file": "Bloomer_Thumbnail_800.png",
+  "sha256": "1f2fd58e41630e0846f916543d640c1d02bb5c0d54ac56b3bdc8ba5688a48924",
+  "source": "dist/Bloomer_Thumbnail_800.png",
+  "source_sha256": "1f2fd58e41630e0846f916543d640c1d02bb5c0d54ac56b3bdc8ba5688a48924",
+  "source_commit": "fde9ec51564402ac5b0d1b92a240e051cf9f6c6a",
+  "pixels": [
+   800,
+   800
+  ],
+  "note": "The Shop thumbnail on Rack main, copied unchanged."
+ },
+ "feature_sources": [
+  "Examples/Bloomer/README.md",
+  "Examples/Bloomer/CHANGELOG.md",
+  "Examples/Bloomer/SHOP.md"
+ ]
+}
