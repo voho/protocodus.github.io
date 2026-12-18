@@ -131,13 +131,13 @@
   "style": "realistic: generated wood, instrument and corner layers recorded in Examples/Keyra/Design/Shop/realistic/layers.json"
  },
  "development_panels": {
-  "reviewed": "2026-12-16",
-  "build_version": "3.5.0f1",
-  "version_on_panel": "3.5.0f1",
+  "reviewed": "2026-12-18",
+  "build_version": "3.5.1f1",
+  "version_on_panel": "3.5.1f1",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "0675b16c910c7f5a556ddf25926da89c16d23825",
-  "note": "The 3.5.0f1 panels in dist/ on Rack origin/main (0675b16c9), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
+  "source_commit": "515a5674b036a1cf2a874bec0bab8c37e927444e",
+  "note": "The 3.5.1f1 panels in dist/ on Rack origin/main (515a5674b), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
   "assets": [
    {
     "file": "keyra-rack-front.webp",
@@ -151,9 +151,9 @@
    },
    {
     "file": "keyra-rack-rear.webp",
-    "sha256": "d34bc64c1eb20654b0e020754bd835c629c3985981bc30ab5e459fc76bc2f282",
+    "sha256": "b0267b3ea78b242062b9494a382b60cab319af8326e82e15fe762dd482bc9a3b",
     "source": "dist/Keyra_Back.png",
-    "source_sha256": "e69d8a62accf38be3aaddfbf626c81307860aacf96beefe35f78824df74c1bbf",
+    "source_sha256": "5a4d15add2a914e8e857053fea40a025ba54a0ec5706427d02a6aaf998efd45d",
     "pixels": [
      1508,
      966
@@ -161,9 +161,8 @@
    }
   ],
   "earlier": {
-   "build_version": "3.3.0f1",
-   "version_on_panel": "3.3.0f1",
-   "source_commit": "43f3242033b0ef6e25a25eb5d856404000fe5386"
+   "version_on_panel": "3.5.0f1",
+   "source_commit": "0675b16c910c7f5a556ddf25926da89c16d23825"
   }
  },
  "earlier_reviews": [

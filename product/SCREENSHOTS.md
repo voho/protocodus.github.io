@@ -1,5 +1,14 @@
 # Product media and claim sources
 
+## Current verification — 18 December 2026
+
+Checked every product page against Rack `origin/main` `515a5674b`, the live Reason Shop (`node scripts/catalog-live-check.mjs`) and the YouTube and SoundCloud media each Shop page embeds:
+
+- **Live Shop (21 public listings)**: Reelism `1.0.0` (`1.0.0f5`, Shop date 18 December) moves to the published layout with its Shop gallery, cover and UTM-tagged Shop links; its development panels and cover are dropped, as the Shop files are the same bytes. Its SoundCloud set, Reelism sound demo v1 (7 tracks), is added to `product/MEDIA.json` (47 videos, 12 playlists).
+- **Development builds**: panels refreshed from `dist/` for Acukoto `1.0.0f3` (rear), Aculele `1.0.0f2` (rear; `dist/` now holds it at 754 × 621), Aculyre `1.0.0f3`, Acustra `1.9.81f3`, Ceres `1.1.14f3` (rear), Press78 `1.0.8f3` (rear) and Keyra `3.5.1f1` (rear), with their version histories. Source-only notes: Basstra `3.12.2f1`, Electry `3.12.8f1`, Keyra `3.5.2d1`, Maremba `1.6.13f1` and Trancera `1.0.1f1`, whose `dist/` packages and panels are older.
+- **Not shown**: Bloomer `1.0.0f1`, a nonlinear reverb added to Rack main on 17 December, has no U45, Shop copy, changelog or rear render in `dist/` yet.
+- Panels converted to WebP quality 92, method 6, at full size with Pillow 13.0.0; covers copied byte for byte.
+
 ## Current verification — 16 December 2026
 
 Checked every product page against Rack `origin/main` `0675b16`, the live Reason Shop (`node scripts/catalog-live-check.mjs`) and the YouTube and SoundCloud media each Shop page embeds:

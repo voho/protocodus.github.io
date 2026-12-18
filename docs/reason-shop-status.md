@@ -5,6 +5,10 @@ the public [Protocodus catalog](https://www.reasonstudios.com/shop/browse/?devel
 and each listing. A developer-portal “released” row alone does not establish
 that a Shop page is public.
 
+## Public check — 18 December 2026
+
+Checked the public listings (`node scripts/catalog-live-check.mjs`). Twenty-one products are public: Reelism 1.0.0 (`reelism-tape-machine`, Shop date 18 December; accepted 1.0.0f5, its rear prints 1.0.0f5) is new. Its Shop front, rear and cover are byte for byte `dist/Reelism_Front.png`, `dist/Reelism_Back.png` and `dist/Reelism_Thumbnail_800.png` on Rack main, and its page embeds the Reelism sound demo v1 SoundCloud set and video `_Lp1B12YdmY`. The other twenty are unchanged since 16 December.
+
 ## Public check — 16 December 2026
 
 Checked the public listings (`node scripts/catalog-live-check.mjs`). Twenty products are public: Reboot 1.1.4 (`reboot-sound-chip-synth`, Shop date 16 December, $29; accepted 1.1.4f9) and Remix 2.0.0 (`remix-crossfader`, Shop date 16 December, free; accepted 2.0.0f5) are new, and Binaurel updated to 1.0.0 (accepted 1.0.0f1; Shop date still 4 November). Their Shop gallery originals are byte for byte the panels in Rack `dist/`. The other seventeen are unchanged since 11 December.

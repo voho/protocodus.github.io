@@ -1,5 +1,5 @@
 {
-  "verified_at": "2026-12-16",
+  "verified_at": "2026-12-18",
   "developer_url": "https://www.reasonstudios.com/shop/browse/?developer=Protocodus",
   "products": [
     {
@@ -855,6 +855,66 @@
       ],
       "accepted_version": "1.0.0f8",
       "accepted_version_basis": "The Shop gallery front and rear are byte for byte dist/Recut_Front.png and dist/Recut_Back.png of the 1.0.0f8 build on Rack main."
+    },
+    {
+      "product": "reelism",
+      "title": "Reelism Tape Machine",
+      "url": "https://www.reasonstudios.com/shop/rack-extension/reelism-tape-machine/",
+      "version": "1.0.0",
+      "release_date": "2026-12-18",
+      "gallery": [
+        "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Reelism/pictures/Reelism_Front.png.10000x10000_q85.webp",
+        "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Reelism/pictures/Reelism_Back.png.10000x10000_q85.webp"
+      ],
+      "thumbnail_url": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/35223/Reelism_Thumbnail_800.png.228x228_q85.png",
+      "assets": [
+        {
+          "file": "product/reelism/shop-front.webp",
+          "role": "front",
+          "sha256": "c20c5f35e7bbee47fb9236aaa2bd61b41500e33cb194c0ff01cdd759c45cc8d1",
+          "dimensions": [
+            1508,
+            966
+          ],
+          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Reelism/pictures/Reelism_Front.png",
+          "source_sha256": "7edb6921d69afdf1e10dc264b4138364fbbe3552f7e8044efe65dc595fbdfe8d"
+        },
+        {
+          "file": "product/reelism/shop-rear.webp",
+          "role": "rear",
+          "sha256": "b186f9dda31e2516e952625147c2ff4d529197a71f8ab9a79780c9d2e29e2e66",
+          "dimensions": [
+            1508,
+            966
+          ],
+          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Reelism/pictures/Reelism_Back.png",
+          "source_sha256": "e7aad41daa7cc62f6a7eee77f173e1351dced228279dc8eaa4f2bddc60690650"
+        },
+        {
+          "file": "product/reelism/shop-cover.webp",
+          "role": "cover",
+          "sha256": "3728afe83305c27d03cba5e1caa85fe0e8d7bb2eb45aca68b273289e9c2e7ca1",
+          "dimensions": [
+            800,
+            800
+          ],
+          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/35223/Reelism_Thumbnail_800.png",
+          "source_sha256": "c81c4514e8f1e924be3341ea70b3370a01f595129f62e292d5ea830f3f05a212"
+        },
+        {
+          "file": "product/reelism/shop-cover.png",
+          "role": "social",
+          "sha256": "c81c4514e8f1e924be3341ea70b3370a01f595129f62e292d5ea830f3f05a212",
+          "dimensions": [
+            800,
+            800
+          ],
+          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/35223/Reelism_Thumbnail_800.png",
+          "source_sha256": "c81c4514e8f1e924be3341ea70b3370a01f595129f62e292d5ea830f3f05a212"
+        }
+      ],
+      "accepted_version": "1.0.0f5",
+      "accepted_version_basis": "The Shop gallery front and rear are byte for byte dist/Reelism_Front.png and dist/Reelism_Back.png of the 1.0.0f5 build on Rack main, and the rear prints 1.0.0f5."
     },
     {
       "product": "reform",

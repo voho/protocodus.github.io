@@ -265,13 +265,13 @@
   "note": "Published gallery originals converted to WebP at their complete original dimensions. Social cover PNG copied byte for byte. Earlier candidate assets are retained for provenance."
  },
  "development_panels": {
-  "reviewed": "2026-12-17",
-  "build_version": "1.1.14f1",
-  "version_on_panel": "1.1.14f1",
+  "reviewed": "2026-12-18",
+  "build_version": "1.1.14f3",
+  "version_on_panel": "1.1.14f3",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "58e63e28a92e700f5a0d522201b9304a5cae5784",
-  "note": "The 1.1.14f1 panels in dist/ on Rack origin/main (58e63e28a), converted to WebP quality 92 at full size with Pillow 11.0.0 (method 6).",
+  "source_commit": "515a5674b036a1cf2a874bec0bab8c37e927444e",
+  "note": "The 1.1.14f3 panels in dist/ on Rack origin/main (515a5674b), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
   "assets": [
    {
     "file": "ceres-rack-front.webp",
@@ -285,9 +285,9 @@
    },
    {
     "file": "ceres-rack-rear.webp",
-    "sha256": "0e6ba8a8e4701a7bd477d5bd41fdb08fd2a735ff5296d3a881127ab03423d14e",
+    "sha256": "94878c8255fa8f3194ebfb6685c1dd6acf5371b60f785e5c5b5db18b263db6bf",
     "source": "dist/Ceres_Back.png",
-    "source_sha256": "78dc267613d20723a430f8a13c980e6ff371fd872b027e3c87347a8cdab60a74",
+    "source_sha256": "0d4d6aca1696c1907d60e2a15461585a7bde45ff769e0bd461e675c16fbc0330",
     "pixels": [
      754,
      621
@@ -295,8 +295,8 @@
    }
   ],
   "earlier": {
-   "version_on_panel": "1.1.13f1",
-   "source_commit": "0675b16c910c7f5a556ddf25926da89c16d23825"
+   "version_on_panel": "1.1.14f1",
+   "source_commit": "58e63e28a92e700f5a0d522201b9304a5cae5784"
   }
  }
 }

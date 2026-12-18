@@ -345,19 +345,19 @@
   ]
  },
  "development_panels": {
-  "reviewed": "2026-12-16",
-  "build_version": "1.9.77f1",
-  "version_on_panel": "1.9.77f1",
+  "reviewed": "2026-12-18",
+  "build_version": "1.9.81f3",
+  "version_on_panel": "1.9.81f3",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "0675b16c910c7f5a556ddf25926da89c16d23825",
-  "note": "The 1.9.77f1 panels in dist/ on Rack origin/main (0675b16c9), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
+  "source_commit": "515a5674b036a1cf2a874bec0bab8c37e927444e",
+  "note": "The 1.9.81f3 panels in dist/ on Rack origin/main (515a5674b), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
   "assets": [
    {
     "file": "acustra-rack-front.webp",
-    "sha256": "7e8288ff4f8fa851fe3d4c1da29f0a0cf6a947fab37c6aa9955ca60daab9b6f2",
+    "sha256": "8457bd59d3a37a7eacef1a723eb62df2b95efb62e09b010c4bf6639b2716f03a",
     "source": "dist/Acustra_Front.png",
-    "source_sha256": "41cffa2195ad3351def39db1e735e51d129a6866306e9e176e00ca7ab05a8262",
+    "source_sha256": "488e48ceffdc94894803834306ddf409a7baf16501e348ff0e8c7a6ccb9763d9",
     "pixels": [
      1457,
      1200
@@ -365,9 +365,9 @@
    },
    {
     "file": "acustra-rack-rear.webp",
-    "sha256": "df10c4f9e1f08e8b4a507b8e01c5019400662d850ff13648521ca2678b378368",
+    "sha256": "23b692fbe7b875db1190c2aa83cc89983193505607cc56a4082e1fa6c0e37097",
     "source": "dist/Acustra_Back.png",
-    "source_sha256": "84e3a461dc71cd3793c4dd7c9c12d83450ff387425faf2c0a8552b6d739854e2",
+    "source_sha256": "71a4ac5eccece9bfcefc5f57ce93f343ec0f3eefdf412fb2f363f8640a18c8b0",
     "pixels": [
      1457,
      1200
@@ -375,9 +375,8 @@
    }
   ],
   "earlier": {
-   "build_version": "1.9.76f1",
-   "version_on_panel": "1.9.76f1",
-   "source_commit": "d17b453a5aa60b1e88277d18ad657decc5f40470"
+   "version_on_panel": "1.9.77f1",
+   "source_commit": "0675b16c910c7f5a556ddf25926da89c16d23825"
   }
  },
  "earlier_public_releases": [
