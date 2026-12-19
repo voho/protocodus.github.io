@@ -3,18 +3,18 @@
  "availability": "in_development",
  "development_panels": {
   "reviewed": "2026-12-19",
-  "build_version": "1.0.0f2",
-  "version_on_panel": "1.0.0f2",
+  "build_version": "1.0.0f3",
+  "version_on_panel": "1.0.0f3",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "008120295ea6e5901a5d8aee825e769ec98190ef",
-  "note": "The 1.0.0f2 panel previews in dist/ on Rack origin/main (008120295), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
+  "source_commit": "f6fe7b8ff768f0de1adadb0f7266ca0806e7639a",
+  "note": "The 1.0.0f3 panel previews in dist/ on Rack origin/main (f6fe7b8ff), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
   "assets": [
    {
     "file": "bloomer-rack-front.webp",
-    "sha256": "a8a6628e3d6e5ea9fbb3f248dcb272e8d7f8932c5626fa2f3333019d333d28d4",
+    "sha256": "e7e3a4efd4f80d6ce937d90b66c500d790f25945103defbe44ad0dee00ec8e02",
     "source": "dist/Bloomer_Front.png",
-    "source_sha256": "914ad14e05ce899c4f3aa3bdc4402d338c5b313a2d7e285b00547e45b23c9ccf",
+    "source_sha256": "566c649dddf243f047d5059157fbdc66f2a15ec7c53781ebbc95528777ecfc3b",
     "pixels": [
      1508,
      828
@@ -22,9 +22,9 @@
    },
    {
     "file": "bloomer-rack-rear.webp",
-    "sha256": "3ae6e37d788f341d51dfd7c9816871e7bbfcb4449eed22235fbfc97713441075",
+    "sha256": "4e4e89e67dcb8cdecba93fe109ed318da4e7ce26af2f4bc6aa832cda4fa72901",
     "source": "dist/Bloomer_Back.png",
-    "source_sha256": "21889b5f7e03345f518b66178ef45b75189bc986094d990074ef6a97a5ba6115",
+    "source_sha256": "0948962316e61e0cba7dc8b0d27c4002da528b03fe9353af975b9085f5d4b5a5",
     "pixels": [
      1508,
      828
