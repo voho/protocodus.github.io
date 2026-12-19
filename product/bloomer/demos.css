@@ -1,0 +1,58 @@
+#listen {
+  --violet: #dfcaff;
+  scroll-margin-top: var(--header-height);
+}
+#listen h3 { font-size: 1.1rem; line-height: 1.35; font-weight: 600; }
+#listen p { color: var(--fg-muted); line-height: 1.5; margin-top: .3rem; }
+#listen audio { width: 100%; color-scheme: dark; display: block; }
+.demo-album img { width: 100%; height: auto; margin: 1.3rem 0 1rem; border-radius: var(--radius-md); }
+.demo-album h3 { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: .6rem; }
+.demo-album h3 span, .demo-clips time { font-size: .9rem; font-weight: 500; color: var(--violet); font-variant-numeric: tabular-nums; }
+
+.demo-clips { list-style: none; }
+.demo-clips li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 1rem;
+  padding: 1.25rem 0;
+  border-bottom: 1px solid var(--line-lift);
+}
+.demo-clips li:first-child { border-top: 1px solid var(--line-lift); }
+.demo-clips li:has(button:not([hidden])) { grid-template-columns: auto 1fr auto; }
+.demo-clips audio { grid-column: 1 / -1; }
+.demo-clips li::after {
+  content: "";
+  position: absolute;
+  bottom: -1px;
+  height: 2px;
+  width: var(--progress, 0%);
+  background: var(--violet);
+}
+.demo-clips button {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  color: var(--violet);
+  background: #c894ff0d;
+  border: 1px solid #dfcaff70;
+  cursor: pointer;
+}
+.demo-clips button::before {
+  content: "";
+  margin-left: 3px;
+  border: 8px solid transparent;
+  border-left: 13px solid;
+  border-right: 0;
+}
+.demo-clips button::after { content: ""; position: absolute; inset: 0; }
+.demo-clips button:focus-visible { outline: 2px solid var(--violet); outline-offset: 4px; }
+.demo-clips button:hover, .demo-clips .playing { background: var(--violet); color: var(--bg); }
+.demo-clips .playing::before { width: 13px; height: 16px; border: 0; border-inline: 4px solid; margin-left: 0; }
+@media (max-width: 560px) {
+  .demo-clips li { gap: .75rem; align-items: start; }
+  .demo-clips p { font-size: .9375rem; }
+}

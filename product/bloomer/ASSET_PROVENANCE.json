@@ -3,18 +3,16 @@
  "availability": "in_development",
  "development_panels": {
   "reviewed": "2026-12-19",
-  "build_version": "1.0.0f4",
-  "version_on_panel": "1.0.0f4",
+  "build_version": "1.0.0f6",
+  "version_on_panel": "1.0.0f6",
   "source_repository": "protocodus/reason-rack-extensions",
-  "source_branch": "main",
-  "source_commit": "4eefcd6980a62bc3394837a3e299d7821fe38e56",
-  "note": "The 1.0.0f4 panel previews in dist/ on Rack origin/main (4eefcd698), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
+  "note": "Local release candidate built on the recorded base revision. Full-size panel previews encoded with cwebp 1.6.0 at quality 92, method 6.",
   "assets": [
    {
     "file": "bloomer-rack-front.webp",
-    "sha256": "f29a682e8926076b0fae76812d1be07b04cd853688f1d53776856b7c9dc78da1",
+    "sha256": "a23e49c6dd661ded10f9dddad892ba97dbeeb5f7f86eb980b20c018fd57e58a9",
     "source": "dist/Bloomer_Front.png",
-    "source_sha256": "655bc156d0e18495cf91d748a98279ed375c9a9b0379db006446dc94cf2cfb2d",
+    "source_sha256": "3baa8d0d9c600262da3eda1a7a770f4b3c6e6db6439b40f9fb0d2b3349ae9db0",
     "pixels": [
      1508,
      828
@@ -22,31 +20,87 @@
    },
    {
     "file": "bloomer-rack-rear.webp",
-    "sha256": "7ea1fea1b2caba52c2c55f64c274493d5c745134eebb76d7a7830541ff223450",
+    "sha256": "8a623661510b0f1ca17b8ad01bdd42f1479c8440e6e41334b398724bf3db9036",
     "source": "dist/Bloomer_Back.png",
-    "source_sha256": "b313dffba3794bbd00a05020ca194d5eed5888b6ea0655c7f62ea8b8fd920527",
+    "source_sha256": "60a8af15de06eaa70b42cea5510e27a96b2fa8fd35ef7937287553d94ceb9106",
     "pixels": [
      1508,
      828
     ]
    }
-  ]
+  ],
+  "base_branch": "main",
+  "base_commit": "4eefcd6980a62bc3394837a3e299d7821fe38e56",
+  "build_sha256": "2e7e02002628fcf49d9d47c69fc6043054119af8c243381fb81e4fae95e955bf"
  },
  "cover": {
   "file": "Bloomer_Thumbnail_800.png",
-  "sha256": "1f2fd58e41630e0846f916543d640c1d02bb5c0d54ac56b3bdc8ba5688a48924",
+  "sha256": "df3359f69574472e348d2ec72f848af00aeb8aea1ef9ac5233fdb7401736a94c",
   "source": "dist/Bloomer_Thumbnail_800.png",
-  "source_sha256": "1f2fd58e41630e0846f916543d640c1d02bb5c0d54ac56b3bdc8ba5688a48924",
-  "source_commit": "fde9ec51564402ac5b0d1b92a240e051cf9f6c6a",
+  "source_sha256": "df3359f69574472e348d2ec72f848af00aeb8aea1ef9ac5233fdb7401736a94c",
   "pixels": [
    800,
    800
   ],
-  "note": "The Shop thumbnail on Rack main, copied unchanged."
+  "note": "Night Garden artwork from the Glass Halo section at 8.48 seconds. The layered Shop cover was rendered locally and copied unchanged."
  },
  "feature_sources": [
   "Examples/Bloomer/README.md",
   "Examples/Bloomer/CHANGELOG.md",
   "Examples/Bloomer/SHOP.md"
- ]
+ ],
+ "night_garden": {
+  "source": "Bloomer Night Garden (64-second film, 2026-12-19)",
+  "build_version": "1.0.0f6",
+  "artwork": {
+   "file": "night-garden.webp",
+   "sha256": "cc66bb60c2c8acae4fd9f6d40a3f0b7cfc9f018cc564e3001e4bd6ec2b385a90",
+   "pixels": [
+    960,
+    540
+   ],
+   "source": "Night Garden flower renderer, three blooms at 18.1, 8.48 and 27.8 seconds."
+  },
+  "audio_master": "audio/Night Garden.wav",
+  "master_sha256": "8d9a3447e78795624d5a71d0f492cef0c3b733e3799c2c0258840296d67b25f4",
+  "encoding": "Stereo MP3, 48 kHz, 256 kbps, encoded directly from the master with libmp3lame. Only the standalone clips at the 50-second transition have fades (60 ms out and 12 ms in).",
+  "audio": [
+   {
+    "file": "audio/night-garden.mp3",
+    "start_seconds": 0,
+    "end_seconds": 64,
+    "sha256": "dd352f9295dddfbd25f196caf2c84bbc4824c98c239fd7c381988b62a68aaa43"
+   },
+   {
+    "file": "audio/glass-halo.mp3",
+    "start_seconds": 0,
+    "end_seconds": 15,
+    "sha256": "c56e7d582326a1e988e0dcc13efd6ad472c47ce39a8ac3c054cdac8683b3cb0e"
+   },
+   {
+    "file": "audio/night-creature.mp3",
+    "start_seconds": 15,
+    "end_seconds": 25,
+    "sha256": "b1fe6acfff4d9e2aa6e6fd77919d8e0cedba8bff4162fbbb21a62c89c651f8bb"
+   },
+   {
+    "file": "audio/black-tide.mp3",
+    "start_seconds": 25,
+    "end_seconds": 34,
+    "sha256": "f00b6d27f5385ee0bb0fbfc4a83cc7cb71128e3db34bed32aa4609c5ec287a81"
+   },
+   {
+    "file": "audio/in-the-mix.mp3",
+    "start_seconds": 34,
+    "end_seconds": 50,
+    "sha256": "d4980ba239a71f02474574e8199887aebe07ebfd3c82b4a18b1c2480d18dba40"
+   },
+   {
+    "file": "audio/freeze.mp3",
+    "start_seconds": 50,
+    "end_seconds": 64,
+    "sha256": "5a282812bac3af5403410730026ff853159d0e8e67e6ff34f4faa9ef00caf5a1"
+   }
+  ]
+ }
 }

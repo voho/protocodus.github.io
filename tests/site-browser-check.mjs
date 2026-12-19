@@ -11,7 +11,7 @@ import { chromium } from 'playwright';
 const root = resolve(fileURLToPath(new URL('../', import.meta.url)));
 const output = resolve(process.env.SITE_QA_OUTPUT || resolve(root, 'test-results/site-qa'));
 await mkdir(output, { recursive: true });
-const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.woff2': 'font/woff2', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg' };
+const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.mp3': 'audio/mpeg', '.woff2': 'font/woff2', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg' };
 const server = createServer(async (req, res) => {
   try {
     let path = resolve(root, '.' + decodeURIComponent(new URL(req.url, 'http://localhost').pathname));
@@ -129,6 +129,28 @@ try {
       await shop.click();
       const after = await page.evaluate(id => window.dataLayer.filter(row => row.event === 'protocodus.shop_click' && row.analytics?.cta_id === id).length, cta);
       check(after === before + 1, 'shop CTA must produce exactly one semantic event');
+    }
+    if (route === '/product/bloomer/') {
+      const demos = page.locator('#listen audio');
+      check(await demos.count() === 6, 'Night Garden needs the full soundtrack and five clips');
+      await demos.evaluateAll(tracks => tracks.forEach(track => { track.muted = true; }));
+      await page.locator('[data-analytics-cta="hero_listen"]').click();
+      await page.locator('#night-garden').evaluate(track => track.play());
+      for (const button of await page.locator('.demo-clips button').all()) {
+        const id = await button.getAttribute('aria-controls');
+        await button.click();
+        await page.waitForFunction(key => document.getElementById(key).currentTime > 0, id);
+        const playing = await demos.evaluateAll(tracks => tracks.filter(track => !track.paused).map(track => track.id));
+        check(playing.length === 1 && playing[0] === id, 'only the selected clip should play');
+      }
+      await page.keyboard.press('Space');
+      check(await demos.evaluateAll(tracks => tracks.every(track => track.paused)), 'Space pauses the selected clip');
+      // A late play event from the previous selection must not cancel the newest one.
+      await page.locator('#listen').evaluate(async section => {
+        section.querySelector('.demo-clips button').click();
+        await section.querySelector('#night-garden').play();
+      });
+      check(await demos.evaluateAll(tracks => !tracks[0].paused && tracks.slice(1).every(track => track.paused)), 'the full track takes over immediately');
     }
     if (route === '/product/samplibro/') {
       // The download points at the release page, or straight at this system's installer.
