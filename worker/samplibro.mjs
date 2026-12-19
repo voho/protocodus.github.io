@@ -46,11 +46,41 @@ export function canonicalRedirect(url) {
   return 'https://protocodus.cz' + url.pathname + url.search;
 }
 
+// The static binding can return the whole MP3 for a byte range. Chromium
+// then plays the file but cannot seek. Limit buffering to these small demos.
+async function demoAudio(request, assets) {
+  const response = await assets.fetch(request);
+  if (response.status !== 200 || !response.headers.get('Content-Type')?.startsWith('audio/mpeg')) return response;
+
+  const headers = new Headers(response.headers);
+  headers.set('Accept-Ranges', 'bytes');
+  const range = /^bytes=(\d*)-(\d*)$/i.exec(request.headers.get('Range') || '');
+  const validator = request.headers.get('If-Range');
+  if (!range || !(range[1] || range[2]) ||
+      (validator && validator !== headers.get('ETag') && validator !== headers.get('Last-Modified'))) {
+    return new Response(response.body, { headers });
+  }
+
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  const size = bytes.length;
+  const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+  const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+  if (start > end) {
+    return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${size}` } });
+  }
+  headers.set('Content-Range', `bytes ${start}-${end}/${size}`);
+  headers.set('Content-Length', String(end - start + 1));
+  return new Response(bytes.subarray(start, end + 1), { status: 206, headers });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const target = canonicalRedirect(url);
     if (target) return Response.redirect(target, 301);
+    if (request.method === 'GET' && /^\/product\/bloomer\/audio\/[a-z-]+\.mp3$/.test(url.pathname)) {
+      return demoAudio(request, env.ASSETS);
+    }
     if (url.pathname !== '/api/samplibro') return env.ASSETS.fetch(request);
     if (request.method !== 'GET') return new Response(null, { status: 405 });
     const [inventory, downloads] = await Promise.all([
