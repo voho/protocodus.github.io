@@ -329,10 +329,11 @@ async function checkFinishRecords() {
 }
 
 try {
+  const angle = process.env.RALLY_ANGLE || 'swiftshader';
   browser = await chromium.launch({
     ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}),
-    args: ['--use-gl=angle', '--use-angle=' + (process.env.RALLY_ANGLE || 'swiftshader'),
-      process.env.RALLY_ANGLE ? '--ignore-gpu-blocklist' : '--enable-unsafe-swiftshader']
+    args: ['--use-gl=angle', '--use-angle=' + angle,
+      angle === 'swiftshader' ? '--enable-unsafe-swiftshader' : '--ignore-gpu-blocklist']
   });
   await checkKeyboardDrive();
   console.log('Rally hub, cancelled load, failed-asset retry, keyboard driving and recovery passed.');
