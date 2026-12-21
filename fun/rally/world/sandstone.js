@@ -332,6 +332,7 @@ export function sandstone(c) {
       );
       if (size > 0.63) c.route.obstacles.push({ x: px, z: pz, radius: size * 0.73 });
     }
+    c.skylight.cover(x, z, rx, rz, base + height);
     c.shade(x, z, Math.max(rx, rz) * 1.43, 0.68);
     c.reservations.push({ x, z, sx: rx + 1, sz: rz + 1, bedrock: !bench });
     if (!bench) {

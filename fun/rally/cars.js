@@ -100,7 +100,7 @@ function* buildCarSteps(car, { studio = false, stageReflections } = {}) {
   group.add(body);
   const atlas = yield* makeLiverySteps(car);
   const env = studio ? reflectionSky() : null;
-  const { materials, probes, dirt } = carFinishes(car, atlas, env, stageReflections);
+  const { materials, probes, dirt, skylight } = carFinishes(car, atlas, env, stageReflections);
   const ready = probes?.ready ?? Promise.resolve();
   // Observe early fetch failures while the caller is still awaiting the mesh.
   // The original promise still rejects for callers awaiting model.ready.
@@ -117,12 +117,15 @@ function* buildCarSteps(car, { studio = false, stageReflections } = {}) {
     reverse = false,
     brakeHeat = 0,
     dirt: grime = 0,
+    sky = 1,
+    sunlight = 1,
     heave = 0,
     wheelTravel,
     groundAt,
     distance,
   } = {}) {
     probes?.update(group.position);
+    skylight.value.set(sky, sunlight);
     suspension.update(steer, wheelSpin, pitch, roll, heave, wheelTravel, groundAt, distance, rearWheelSpin, wheelSpinAngles);
     const brakeLevel = THREE.MathUtils.clamp(Number(brake) || 0, 0, 1);
     materials.brake.emissiveIntensity = 0.9 + brakeLevel * 4.2;

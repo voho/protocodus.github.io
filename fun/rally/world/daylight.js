@@ -4,8 +4,12 @@ import * as THREE from 'three';
 // and 115° clockwise from +X towards -Z, a little left of the way the stage
 // runs. scripts/rally/bake-sky.mjs places it there and prints the direction.
 export const sunDirection = new THREE.Vector3(-0.419, 0.127, -0.899).normalize();
-// The car's headlamps as one lamp in view space, kept current by the view.
-export const headlamp = { position: { value: new THREE.Vector3() }, direction: { value: new THREE.Vector3(0, 0, -1) } };
+// The headlamp pair shares one lighting evaluation in view space.
+export const headlamp = {
+  position: { value: new THREE.Vector3() },
+  direction: { value: new THREE.Vector3(0, 0, -1) },
+  right: { value: new THREE.Vector3(1, 0, 0) },
+};
 const lightRight = new THREE.Vector3(sunDirection.z, 0, -sunDirection.x).normalize();
 const lightUp = new THREE.Vector3().crossVectors(sunDirection, lightRight);
 
@@ -117,16 +121,28 @@ export function loadDaylight(manager, onLoad) {
 // Quantize only the light-plane coordinates. Snapping on world X/Z still
 // slides static shadows across texels on bends and on vertical crests.
 export function positionShadow(light, centre, range) {
-  const step = (light.shadow.camera.right * 2) / light.shadow.mapSize.x;
+  const { camera, mapSize } = light.shadow;
+  const stepX = (2 * camera.right) / mapSize.x, stepY = (2 * camera.top) / mapSize.y;
   const x = lightRight.dot(centre),
     y = lightUp.dot(centre);
   light.target.position
     .copy(centre)
-    .addScaledVector(lightRight, Math.round(x / step) * step - x)
-    .addScaledVector(lightUp, Math.round(y / step) * step - y);
+    .addScaledVector(lightRight, Math.round(x / stepX) * stepX - x)
+    .addScaledVector(lightUp, Math.round(y / stepY) * stepY - y);
   light.position.copy(light.target.position).addScaledVector(sunDirection, range);
   light.target.updateWorldMatrix(true, false);
   light.updateWorldMatrix(true, false);
+}
+
+// Travelling towards the sun changes depth but barely shifts the footprint.
+// Keep extra depth on both sides of the road so a bend, not forward motion
+// along the light rays, determines when we have to redraw the map.
+const shift = new THREE.Vector3();
+export function outsideShadowCache(light, centre, broad = false) {
+  shift.subVectors(centre, light.target.position);
+  return Math.abs(lightRight.dot(shift)) >= (broad ? 44 : 8) ||
+    Math.abs(lightUp.dot(shift)) >= (broad ? 18 : 4) ||
+    Math.abs(sunDirection.dot(shift)) >= (broad ? 65 : 16);
 }
 
 export function distantShadow(scene, size) {
@@ -137,17 +153,16 @@ export function distantShadow(scene, size) {
   light.shadow.autoUpdate = false;
   light.shadow.needsUpdate = true;
   light.shadow.mapSize.setScalar(Math.min(1024, size));
-  Object.assign(light.shadow.camera, { left: -153, right: 153, top: 153, bottom: -153, near: 4, far: 480 });
+  Object.assign(light.shadow.camera, { left: -136, right: 136, top: 66, bottom: -66, near: 4, far: 530 });
   light.shadow.camera.updateProjectionMatrix();
-  light.shadow.normalBias = 0.13;
+  light.shadow.normalBias = 0.085;
   light.shadow.bias = -0.00042;
-  light.shadow.radius = 1.6;
   light.shadow.intensity = 0.92;
   scene.add(light, light.target);
   return light;
 }
 
-export function carShadow(scene, stage) {
+export function carShadow(scene, world, broadSun, getCar) {
   // A small depth map that follows the car and is the only one redrawn every
   // frame. The two stage maps then keep their static contents between moves.
   const light = new THREE.DirectionalLight(0xffffff, 0);
@@ -159,21 +174,33 @@ export function carShadow(scene, stage) {
   light.shadow.camera.updateProjectionMatrix();
   light.shadow.normalBias = 0.02;
   light.shadow.bias = -0.0004;
-  light.shadow.radius = 1.2;
   light.shadow.intensity = 0.96;
-  // Only the car belongs in this map, and three.js has no caster list per
-  // light. A marker drawn first in every shadow pass hides the stage for this
-  // light's pass. The colour pass has already collected its meshes by then.
+  // Three has collected the colour list before it visits the shadow casters.
+  // Switch entire groups at the start of each pass instead of zeroing draw
+  // ranges on every individual piece of the car (some share geometry).
   const marker = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
   marker.geometry.setAttribute('position', new THREE.Float32BufferAttribute(9, 3));
   marker.name = 'Car shadow pass marker';
   marker.castShadow = true;
   marker.frustumCulled = false;
+  let carVisible;
   marker.onBeforeShadow = (_renderer, _mesh, _camera, shadowCamera) => {
-    stage.visible = shadowCamera !== light.shadow.camera;
+    const car = getCar();
+    carVisible ??= car.visible;
+    const vehiclePass = shadowCamera === light.shadow.camera;
+    car.visible = vehiclePass && carVisible;
+    world.shadowPass(vehiclePass, shadowCamera === broadSun.shadow.camera);
   };
   scene.onAfterRender = () => {
-    stage.visible = true;
+    if (carVisible === undefined) return;
+    getCar().visible = carVisible;
+    carVisible = undefined;
+    world.endShadows();
+  };
+  light.userData.disposeMarker = () => {
+    marker.geometry.dispose();
+    marker.material.dispose();
+    marker.removeFromParent();
   };
   scene.add(light, light.target);
   scene.children.unshift(marker);
@@ -181,56 +208,89 @@ export function carShadow(scene, stage) {
   return light;
 }
 
-// One sun lights the stage. Its shadow comes from a near and a far stage map
-// blended at the edge of the near one, times the car's own map. The other two
-// lights only own depth maps, so their shading is skipped.
-function sunShadowLighting(nearRadius) {
-  const shadow = (i, radius = '') => `getShadow(directionalShadowMap[${i}], directionalLightShadows[${i}].shadowMapSize,
-    directionalLightShadows[${i}].shadowIntensity, directionalLightShadows[${i}].shadowBias,
-    directionalLightShadows[${i}].shadowRadius${radius}, vDirectionalShadowCoord[${i}])`;
+// A separable tent over a 3x3 neighbourhood, using the comparison sampler's
+// bilinear interpolation to gather four pairs of taps. The weights move with
+// the receiver in light space, so there is no screen-space noise on the road.
+const shadowFilter = `
+#if defined(USE_SHADOWMAP) && defined(SHADOWMAP_TYPE_PCF) && NUM_DIR_LIGHT_SHADOWS == 3
+  float stageShadow(sampler2DShadow map, DirectionalLightShadow light, vec3 coord) {
+    vec2 size = light.shadowMapSize;
+    vec2 texel = coord.xy * size;
+    vec2 centre = floor(texel + .5);
+    vec2 f = texel + .5 - centre;
+    vec2 a = 3. - 2. * f, b = 1. + 2. * f;
+    vec2 lo = (centre - 1.5 + (2. - f) / a) / size;
+    vec2 hi = (centre + .5 + f / b) / size;
+    float z = coord.z + light.shadowBias;
+    float sun = a.y * (a.x * texture(map, vec3(lo, z)) + b.x * texture(map, vec3(hi.x, lo.y, z)))
+              + b.y * (a.x * texture(map, vec3(lo.x, hi.y, z)) + b.x * texture(map, vec3(hi, z)));
+    return mix(1., sun * .0625, light.shadowIntensity);
+  }
+#endif`;
+
+// Blend the two stage maps, then multiply by the car's own map. The two
+// extra lights only supply depth, so skip their shading.
+function sunShadowLighting() {
   return THREE.ShaderChunk.lights_fragment_begin.replace(
     /(directLight\.color \*= [^;]*getShadow\( directionalShadowMap\[ i \][^;]+;)(\s*#endif\s*)(RE_Direct\([^;]+;)/,
     (match, standard, endif, shade) => `
-    #if NUM_DIR_LIGHT_SHADOWS == 3 && UNROLLED_LOOP_INDEX == 0
+    #if NUM_DIR_LIGHT_SHADOWS == 3 && defined(SHADOWMAP_TYPE_PCF) && UNROLLED_LOOP_INDEX == 0
       if (receiveShadow && directLight.visible) {
-        vec3 nearCoord = vDirectionalShadowCoord[0].xyz / vDirectionalShadowCoord[0].w;
+        // Orthographic coordinates already have w = 1.
+        vec3 nearCoord = vDirectionalShadowCoord[0].xyz;
         vec2 edge = abs(nearCoord.xy * 2.0 - 1.0);
         float blend = smoothstep(.73, .97, max(edge.x, edge.y));
-        if (nearCoord.z < .005 || nearCoord.z > .995) blend = 1.0;
+        blend = max(blend, smoothstep(.83, .98, nearCoord.z));
         float closeLight = 1.0, farLight = 1.0;
-        if (blend < 1.0) closeLight = ${shadow(0, nearRadius)};
+        if (blend < 1.0 && nearCoord.z > 0.) closeLight = stageShadow(directionalShadowMap[0], directionalLightShadows[0], nearCoord);
         if (blend > 0.0) {
-          farLight = ${shadow(1)};
-          vec2 farEdge = abs(vDirectionalShadowCoord[1].xy * 2.0 - 1.0);
-          farLight = mix(farLight, 1.0, smoothstep(.77, .99, max(farEdge.x, farEdge.y)));
+          vec3 farCoord = vDirectionalShadowCoord[1].xyz;
+          vec3 farEdge = abs(farCoord * 2.0 - 1.0);
+          float extent = max(farEdge.z, max(farEdge.x, farEdge.y));
+          if (extent < .99) {
+            farLight = stageShadow(directionalShadowMap[1], directionalLightShadows[1], farCoord);
+            farLight = mix(farLight, 1., smoothstep(.78, .99, extent));
+          }
         }
         directLight.color *= mix(closeLight, farLight, blend);
-        vec3 carCoord = abs(vDirectionalShadowCoord[2].xyz / vDirectionalShadowCoord[2].w * 2.0 - 1.0);
-        if (max(carCoord.x, max(carCoord.y, carCoord.z)) < .98) directLight.color *= ${shadow(2)};
+        vec3 carCoord = abs(vDirectionalShadowCoord[2].xyz * 2.0 - 1.0);
+        if (directionalLightShadows[2].shadowIntensity > 0. && max(carCoord.x, max(carCoord.y, carCoord.z)) < .98)
+          directLight.color *= stageShadow(directionalShadowMap[2], directionalLightShadows[2], vDirectionalShadowCoord[2].xyz);
       }
-    #elif NUM_DIR_LIGHT_SHADOWS != 3
+    #elif NUM_DIR_LIGHT_SHADOWS != 3 || !defined(SHADOWMAP_TYPE_PCF)
       ${standard}
     #endif${endif}
+    #if defined(ROAD_RECEIVER) && UNROLLED_LOOP_INDEX == 0
+      directLight.color *= vehicleSun() * vStageSky.y;
+    #elif defined(STAGE_CAR) && !defined(USE_SHADOWMAP)
+      directLight.color *= carSky.y;
+    #endif
     #if NUM_DIR_LIGHT_SHADOWS != 3 || UNROLLED_LOOP_INDEX == 0
       ${shade}
     #endif`,
   ) + `
   {
     vec3 toLamp = uLampPosition - geometryPosition;
-    float lampDistance = length(toLamp);
-    float cone = smoothstep(0.72, 0.96, dot(-toLamp / lampDistance, uLampDirection));
-    if (cone > 0.0 && lampDistance < 90.0) {
-      IncidentLight directLight;
-      directLight.direction = toLamp / lampDistance;
-      directLight.color = vec3(1.0, 0.9, 0.72) * cone * cone * 260.0 / (lampDistance * lampDistance + 6.0)
-        * (1.0 - smoothstep(55.0, 90.0, lampDistance));
-      directLight.visible = true;
-      RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+    float ahead = dot(-toLamp, uLampDirection);
+    if (ahead > .05 && ahead < 80.) {
+      // The pools overlap down the road. Evaluate one BRDF for the pair.
+      float x = dot(-toLamp, uLampRight);
+      float y = dot(-toLamp, cross(uLampRight, uLampDirection));
+      float side = abs(abs(x) - (.6 + .055 * ahead));
+      float beam = 1. - smoothstep(.10, .45, side / (ahead + 1.));
+      beam *= 1. - smoothstep(.035, .12, y / (ahead + .25));
+      beam *= smoothstep(.2, 2.8, ahead) * (1. - smoothstep(44., 80., ahead));
+      if (beam > .001) {
+        IncidentLight directLight;
+        directLight.direction = normalize(toLamp + uLampRight * (.58 * clamp(x * 2., -1., 1.)));
+        directLight.color = vec3(1., .86, .65) * beam * (320. / (dot(toLamp, toLamp) + 10.));
+        directLight.visible = true;
+        RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+      }
     }
   }`;
 }
-const cascadeLighting = sunShadowLighting('');
-const cascadeLightingSoft = sunShadowLighting(' * 1.45');
+const cascadeLighting = sunShadowLighting();
 
 const fogSkyColor = new THREE.Color(0xa3b2c8);
 const fogSunColor = new THREE.Color(0xffc487);
@@ -242,7 +302,7 @@ const atmoFogFragment = `
     float atmoDist = length(vAtmoData.xyz);
     vec3 atmoDir = vAtmoData.xyz / max(atmoDist, 0.001);
     float worldY = vAtmoData.w;
-    float lowHeight = smoothstep(24.0, 4.0, worldY);
+    float lowHeight = 1.0 - smoothstep(4.0, 24.0, worldY);
     float valleyMist = 1.0 - exp(-atmoDist * (0.00050 + 0.0026 * lowHeight) * smoothstep(28.0, 250.0, atmoDist));
     float atmoFactor = clamp(1.0 - exp(-atmoDist * 0.00095) + valleyMist * 0.50, 0.0, 0.94);
     float sunDot = max(dot(atmoDir, uSunDir), 0.0);
@@ -254,8 +314,7 @@ const atmoFogFragment = `
 #endif
 `;
 
-export function applyStageLighting(scene, caps) {
-  const softPCF = Boolean(caps?.pcfSoftShadows);
+export function applyStageLighting(scene) {
   const materials = new Set();
   scene.traverse((node) => {
     for (const mat of Array.isArray(node.material) ? node.material : [node.material]) {
@@ -283,9 +342,11 @@ export function applyStageLighting(scene, caps) {
       if (!material.isMeshBasicMaterial) {
         shader.uniforms.uLampPosition = headlamp.position;
         shader.uniforms.uLampDirection = headlamp.direction;
+        shader.uniforms.uLampRight = headlamp.right;
         shader.fragmentShader = shader.fragmentShader
-          .replace('#include <common>', '#include <common>\nuniform vec3 uLampPosition, uLampDirection;')
-          .replace('#include <lights_fragment_begin>', softPCF ? cascadeLightingSoft : cascadeLighting);
+          .replace('#include <common>', '#include <common>\nuniform vec3 uLampPosition, uLampDirection, uLampRight;')
+          .replace('#include <shadowmap_pars_fragment>', '#include <shadowmap_pars_fragment>\n' + shadowFilter)
+          .replace('#include <lights_fragment_begin>', cascadeLighting);
       }
       if (material.fog !== false) {
         shader.vertexShader = shader.vertexShader
@@ -307,7 +368,7 @@ export function applyStageLighting(scene, caps) {
           .replace('#include <fog_fragment>', '');
       }
     };
-    material.customProgramCacheKey = () => originalKey + (softPCF ? '/bohemian-sun-soft-v4' : '/bohemian-sun-v4');
+    material.customProgramCacheKey = () => originalKey + '/bohemian-sun-v5';
     material.needsUpdate = true;
   }
 }

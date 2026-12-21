@@ -26,7 +26,7 @@ export function grassSurface(ctx) {
 
 export function* grassSurfaceSteps(ctx) {
   const terrain = new Map(),
-    ribbonCells = spatialBins(3);
+    ribbonCells = spatialBins(2);
   let width;
   for (const group of ctx.groundGroups)
     for (const tile of group.tiles) {
@@ -81,8 +81,12 @@ export function* grassSurfaceSteps(ctx) {
     }
   }
   for (const ribbon of ribbons) yield* addRibbon(ribbon);
+  // All four tyres and the undertray usually share the same terrain tile.
+  let lastTile;
   function ground(x, z, hint) {
-    const tile = terrain.get(Math.floor(x / width) * 65536 + Math.floor(z / width));
+    let tile = lastTile;
+    if (!tile || x < tile.x || x >= tile.x + width || z < tile.z || z >= tile.z + width)
+      tile = lastTile = terrain.get(Math.floor(x / width) * 65536 + Math.floor(z / width));
     if (!tile) return ctx.route.heightAt(x, z, typeof hint === 'number' ? hint : hint?.distance);
     const { n, pos } = tile,
       u = ((x - tile.x) * n) / width,
@@ -98,11 +102,13 @@ export function* grassSurfaceSteps(ctx) {
     let y = sy + (by - sy) * Math.max(fx, fz) + (ey - by) * Math.min(fx, fz);
     const cell = ribbonCells.at(x, z);
     if (cell) {
-      for (const k of cell) {
+      for (let i = 0; i < cell.length; i++) {
+        const k = cell[i];
         const dx = x - coefficients[k], dz = z - coefficients[k + 1];
         const u = dx * coefficients[k + 3] + dz * coefficients[k + 4];
+        if (u < -.0001 || u > 1.0002) continue;
         const v = dx * coefficients[k + 5] + dz * coefficients[k + 6];
-        if (u >= -.0001 && v >= -.0001 && u + v <= 1.0001)
+        if (v >= -.0001 && u + v <= 1.0001)
           y = Math.max(y, coefficients[k + 2] + u * coefficients[k + 7] + v * coefficients[k + 8]);
       }
     }

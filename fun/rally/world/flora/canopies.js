@@ -16,7 +16,7 @@ const rects = { value: crowns.map(([name, page, x, y, w, h]) => {
 
 // A camera-facing crown has no physical yaw. Store species and whether it
 // has a near mesh in that component of the existing instanced transform.
-function atlasUV(shader, ctx) {
+function atlasUV(shader, ctx, shadow = false) {
   shader.uniforms.crownRects = rects;
   shader.uniforms.windTime = ctx.windTime;
   shader.vertexShader = shader.vertexShader
@@ -38,7 +38,7 @@ function atlasUV(shader, ctx) {
       float mirror=variant<${count}. && fract(dot(root,vec2(.313,.179)))>.5 ? -1.:1.;
       vec2 crownTexel=vec2(.5+mirror*(uv.x-.5),uv.y);
       vMapUv=rect.xy+crownTexel*abs(rect.zw);`);
-  treeLodShader(shader, ctx.eye, true, `variant>=${count}.`);
+  treeLodShader(shader, shadow ? ctx.shadowEye : ctx.eye, true, `variant>=${count}.`);
 }
 
 function canopyMaterial(ctx, page, sunDirection) {
@@ -95,7 +95,7 @@ function canopyMaterial(ctx, page, sunDirection) {
     depthPacking: THREE.RGBADepthPacking, map: mat.map, alphaTest: 0.36, side: THREE.DoubleSide,
   });
   depth.onBeforeCompile = (shader) => {
-    atlasUV(shader, ctx);
+    atlasUV(shader, ctx, true);
     shader.uniforms.stageSunDirection = { value: sunDirection };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nuniform vec3 stageSunDirection;')

@@ -299,19 +299,18 @@ export function treeMaterials(texture) {
   return { bark, foliage };
 }
 
-// Transition to the matching camera-facing bake at the same screen-space
-// threshold used by the colour and shadow passes. Mid-distance trees keep
-// their crown shape without paying for the individual branches.
+// Complementary dither for the branch mesh and its baked silhouette. The
+// distant shadow pass uses only silhouettes (treeEye.w = 0).
 export function treeLodShader(shader, eye, distant, paired = 'true') {
   shader.uniforms.treeEye = { value: eye };
   shader.vertexShader = shader.vertexShader
-    .replace('#include <common>', '#include <common>\nuniform vec3 treeEye; varying float vTreeLod;')
+    .replace('#include <common>', '#include <common>\nuniform vec4 treeEye; varying float vTreeLod;')
     .replace(
       '#include <begin_vertex>',
       `
     #include <begin_vertex>
     vec3 treeOrigin=(modelMatrix*instanceMatrix*vec4(0.,0.,0.,1.)).xyz;
-    vTreeLod=${paired} ? smoothstep(46.,60.,distance(treeEye,treeOrigin)) : 1.;`,
+    vTreeLod=${paired} ? smoothstep(treeEye.w - 14., treeEye.w, distance(treeEye.xyz,treeOrigin)) : 1.;`,
     );
   if (!distant) {
     shader.vertexShader = shader.vertexShader.replace(

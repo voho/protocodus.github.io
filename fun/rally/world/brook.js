@@ -137,7 +137,7 @@ function headwall(c, d, l, surface) {
   const masonry = new THREE.MeshStandardMaterial({
     map: c.texture('old_stone_wall'),
     normalMap: stoneNorm,
-    normalScale: stoneNorm ? new THREE.Vector2(0.62, 0.62) : undefined,
+    normalScale: new THREE.Vector2(0.62, 0.62),
     color: 0xaaa99b,
     roughness: 0.92,
   });

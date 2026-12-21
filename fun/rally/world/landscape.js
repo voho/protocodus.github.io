@@ -280,6 +280,7 @@ export function* buildGroundSteps(ctx) {
             };
             y = THREE.MathUtils.lerp(edgeHeight(ux, uz), edgeHeight(ux + dx, uz + dz), t);
           }
+          ctx.skylight.terrain(x, y + recess, z);
           pos.push(x, y, z);
           uv.push(x / 5.3, z / 5.3);
           terrainColor(ctx, x, z, p, p.offset, land, col, meadow);

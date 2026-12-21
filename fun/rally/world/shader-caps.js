@@ -6,7 +6,6 @@ export function defaultShaderCaps() {
     software: false,
     advanced: false,
     hdrPost: false,
-    pcfSoftShadows: false,
     anisotropy: 4,
     maxTextureSize: 4096,
   };
@@ -30,7 +29,6 @@ export function detectShaderCaps(renderer) {
     software,
     advanced,
     hdrPost: advanced && hasFloatRT,
-    pcfSoftShadows: advanced,
     anisotropy: software ? 2 : Math.min(8, Math.max(4, maxAniso)),
     maxTextureSize,
   };
