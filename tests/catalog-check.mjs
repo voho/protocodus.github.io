@@ -102,12 +102,18 @@ for (const pending of catalog.unpublished) {
     assert.doesNotMatch(html, /data-accepted-version=/, `${pending.product}: submitted does not mean accepted`);
   }
 }
+const bloomer = read('product/bloomer/index.html');
+assert.equal(bloomer.match(/\sid="listen"/g)?.length, 1, 'Bloomer has a single Listen target');
+assert.match(bloomer, /<section[^>]* id="listen"[^>]*>(?:(?!<\/section>)[\s\S])*?<audio\b/, 'Listen still opens the audio demos');
+assert.match(bloomer, /<section[^>]* id="watch"[^>]*>(?:(?!<\/section>)[\s\S])*?class="youtube-player"/, 'The performance has its own section');
 const expectedVideos = new Set(media.videos.map(v => v.id));
 const expectedPlaylists = new Set(media.playlists.map(v => String(v.id)));
 const actualVideos = new Set(), actualPlaylists = new Set();
 let commerceLinks = 0;
 for (const path of pages) {
   const html = read(path);
+  const sections = [...html.matchAll(/<section\b[^>]*\sid="(listen|watch)"/g)].map(match => match[1]);
+  assert.equal(new Set(sections).size, sections.length, `${path}: duplicate media anchor`);
   for (const [, source] of html.matchAll(/<a\b([^>]+)>/g)) {
     const href = /href="([^"]+)"/.exec(source)?.[1];
     if (!href) continue;
@@ -133,6 +139,9 @@ for (const path of pages) {
       assert.match(tag, /referrerpolicy="strict-origin-when-cross-origin"/);
       const id = url.pathname.split('/').at(-1);
       assert.ok(!actualVideos.has(id), `${id}: embedded only once`);
+      const video = media.videos.find(item => item.id === id);
+      assert.ok(video, `${id}: missing video metadata`);
+      assert.equal(path, `product/${video.product}/index.html`, `${id}: wrong product page`);
       actualVideos.add(id);
     }
     if (url.hostname === 'w.soundcloud.com') {
