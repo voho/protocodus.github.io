@@ -1,8 +1,22 @@
 {
-  "verified_at": "2026-12-18",
+  "verified_at": "2026-12-21",
   "youtube_channel": "https://www.youtube.com/@protocodus",
   "soundcloud_profile": "https://soundcloud.com/protocodus",
   "videos": [
+    {
+      "id": "-Sgp_-GPXSE",
+      "title": "Protocodus Keyra | Modelled Piano for Reason — Chopin, Liszt & Rachmaninoff",
+      "product": "keyra",
+      "url": "https://www.youtube.com/watch?v=-Sgp_-GPXSE",
+      "kind": "video"
+    },
+    {
+      "id": "IPE1eJqQpMU",
+      "title": "Can a Reverb Make Three Notes Sing? | Protocodus Bloomer for Reason",
+      "product": "bloomer",
+      "url": "https://www.youtube.com/watch?v=IPE1eJqQpMU",
+      "kind": "video"
+    },
     {
       "id": "vpeZY7IjIXE",
       "title": "Protocodus Reboot: real chiptunes in Reason",

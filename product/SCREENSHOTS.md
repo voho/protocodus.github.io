@@ -1,5 +1,14 @@
 # Product media and claim sources
 
+## Public demos · 21 December 2026
+
+The [Keyra piano performance](https://www.youtube.com/watch?v=-Sgp_-GPXSE)
+and [Bloomer reverb demo](https://www.youtube.com/watch?v=IPE1eJqQpMU)
+appear in the Videos tab on the Protocodus channel. The YouTube embed
+metadata confirms both titles and the channel. Bloomer's existing Listen
+link still opens its audio clips. The video follows them in a separate
+section. No release or Shop status changed.
+
 ## Bloomer added — 18 December 2026
 
 - **New page**: Bloomer `1.0.0f1`, a nonlinear reverb (the device once called Rebloom), from Rack `origin/main` `fde9ec515`: `Examples/Bloomer/README.md`, `CHANGELOG.md` and `SHOP.md`. Its front and rear are `dist/Bloomer_Front.png` and `dist/Bloomer_Back.png` (the panel renderer's 2x previews, 1508 × 828), converted to WebP quality 92, method 6; the cover is `dist/Bloomer_Thumbnail_800.png`, copied byte for byte. Listed with the effects as in development, before Unrest; not in the Reason Shop yet.

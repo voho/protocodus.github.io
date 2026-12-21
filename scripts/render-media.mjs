@@ -13,8 +13,10 @@ for (const product of new Set([...media.videos, ...media.playlists].map(item => 
     : ['keyra', 'oregana'].includes(product) ? 'Performances and walkthroughs recorded on development builds, so the sound can differ slightly from the Shop release.'
     : product === 'binaurel' ? 'Put on headphones to hear the movement, height and distance.'
     : '';
+  // Bloomer's existing audio player owns the hero’s #listen link.
+  const mediaId = product === 'bloomer' ? 'watch' : 'listen';
   const content = `    <!-- product-media:start -->
-    <section class="band product-media" id="listen">
+    <section class="band product-media" id="${mediaId}">
       <div class="wrap">
         <div class="media-heading"><div><span class="tag">Watch &amp; listen</span><h2 class="title">${escape(name)} in action.</h2></div>${note ? `<p class="lede">${note}</p>` : ''}</div>
         ${videos.length ? `<div class="video-grid">${videos.map(video => `
