@@ -64,5 +64,35 @@
  "feature_sources": [
   "Examples/Remix/README.md",
   "dist/Remix-SHOP.md"
- ]
+ ],
+ "development_gallery": {
+  "version": "2.0.1f1",
+  "built_on": "2026-12-19",
+  "source_commit": "a3d94670ceb64b14854e565993b8e20edccf848f",
+  "note": "Prepared from the 2.0.1f1 distribution with cwebp at quality 92 and method 6. The cover is unchanged. The public gallery remains on 2.0.0 until publication.",
+  "assets": [
+   {
+    "file": "product/remix/front-2.0.1.webp",
+    "role": "front",
+    "sha256": "bc2af803b3f01185b6423e0db37e9ad0f426041d060ccde153ad4d00eed02053",
+    "dimensions": [
+     1508,
+     690
+    ],
+    "source": "dist/Remix_Front.png",
+    "source_sha256": "cdfe882fa4a89430bf0df5b9e1be01961bf826653a3a50636534936d45634908"
+   },
+   {
+    "file": "product/remix/rear-2.0.1.webp",
+    "role": "rear",
+    "sha256": "a602cde82e024c0f8868d1fa0151ea63dcef2befb65bbfc477347342f6e1ac86",
+    "dimensions": [
+     1508,
+     690
+    ],
+    "source": "dist/Remix_Back.png",
+    "source_sha256": "999bbd992a7861d551e0ac75e346c282dffb2ed90c463c78c001a25524bfd833"
+   }
+  ]
+ }
 }
