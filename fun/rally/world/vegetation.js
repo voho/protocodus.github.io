@@ -52,6 +52,7 @@ export function* plantStageSteps(c) {
     c.sunDirection ?? c.root.getObjectByProperty('isDirectionalLight', true).position.clone().normalize();
   for (const mat of [nearMaterials.bark, nearMaterials.foliage]) {
     mat.userData.range = 62;
+    mat.userData.branchMesh = true;
     mat.userData.cellSize = 54;
     const leaves = mat === nearMaterials.foliage;
     mat.onBeforeCompile = (shader) => {
@@ -66,7 +67,7 @@ export function* plantStageSteps(c) {
       side: THREE.DoubleSide,
     });
     depth.onBeforeCompile = (shader) => {
-      treeLodShader(shader, c.eye, false);
+      treeLodShader(shader, c.shadowEye, false);
       bendBranchMesh(shader, c.windTime);
     };
     mat.userData.treeDepth = depth;
@@ -156,6 +157,7 @@ export function* plantStageSteps(c) {
       w = Math.min(w, maxWidth);
       card(kind, x, y - 0.1, z, h, w, tint);
     }
+    if (h > 2) c.skylight.cover(x, z, w * .46, w * .46, y + h, y + h * (lowCrown ? .16 : .36));
     if (summitY === undefined) {
       c.shade(x, z, w * 0.73, 0.77);
       c.shade(x + h * 0.17, z - h * 0.12, w * 0.66, 0.6);

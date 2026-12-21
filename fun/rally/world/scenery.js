@@ -6,6 +6,7 @@ import { placeBrookSteps } from './brook.js';
 import { placeLandmarksSteps } from './structures.js';
 import { plantStageSteps } from './vegetation.js';
 import { finishSteps, phase, runSteps, waitForAssets } from './construction.js';
+import { stageSkylight } from './skylight.js';
 import { carOcclusion } from './car-occlusion.js';
 import { stageTextureLoader } from './stage-textures.js';
 import { loadDaylight, sunDirection } from './daylight.js';
@@ -84,7 +85,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps()) {
   scene.environmentIntensity = 0.52;
   const fog = new THREE.FogExp2(0xa9b6c8, 0.00095);
   scene.fog = fog;
-  const hemi = new THREE.HemisphereLight(0x9db4e0, 0x5f5648, 0.7);
+  const hemi = new THREE.HemisphereLight(0xb3ceff, 0xa28466, 0.92);
   const sun = new THREE.DirectionalLight(0xffc880, 7);
   sun.position.copy(sunDirection).multiplyScalar(100);
   root.add(hemi, sun, sun.target);
@@ -94,7 +95,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps()) {
     stage,
     caps,
     carOcclusion: carOcclusion(),
-    carWake: { value: new THREE.Vector4(0, -1000, 0, 0) },
+    skylight: stageSkylight(route.bounds, sunDirection, caps.software),
     route: { ...route, obstacles: [] },
     random,
     texture,
@@ -105,11 +106,12 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps()) {
     },
     fences: [],
     drives: [],
-    eye: new THREE.Vector3(),
+    // xyz is the camera position, w is the end of the branch-to-crown fade.
+    eye: new THREE.Vector4(),
+    shadowEye: new THREE.Vector4(),
     windTime: { value: 0 },
     mirror: { value: 0 },
     carWake: { value: new THREE.Vector4(0, -1000, 0, 0) },
-    caps,
     sun,
     sunDirection,
   };
@@ -511,12 +513,13 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps()) {
     return true;
   };
   let updateGrass;
-  const renderCells = [];
+  const renderCells = [], casters = [];
   function* construct() {
     yield* phase(placeLandmarksSteps(ctx), 0.01, 0.25, 'Building villages and rock formations');
     yield* placeBrookSteps(ctx);
     yield* phase(plantStageSteps(ctx), 0.25, 0.46, 'Planting forest and roadside vegetation');
-    yield* phase(buildGroundSteps(ctx), 0.46, 0.73, 'Shaping the stage terrain');
+    yield* phase(buildGroundSteps(ctx), 0.46, 0.71, 'Shaping the stage terrain');
+    yield* phase(ctx.skylight.bake(), 0.71, 0.73, 'Baking light through the canopy');
     yield* phase(buildCzechReliefSteps(ctx), 0.73, 0.75, 'Building distant hills');
     yield* phase(buildRoadSteps(ctx), 0.75, 0.81, 'Laying the road and shoulders');
     updateGrass = yield* phase(placeGrasslandSteps(ctx), 0.81, 0.95, 'Growing meadow grass');
@@ -546,6 +549,18 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps()) {
       const geom = node.geometry;
       if (!geom.boundingSphere) geom.computeBoundingSphere();
       const b = (node.boundingSphere ?? geom.boundingSphere).clone().applyMatrix4(node.matrixWorld);
+      // Road, drives and shoulder triangles are already in world space.
+      // Let the rasterizer interpolate the two precomputed lighting channels.
+      if (node.material?.userData.roadReceiver) {
+        const pos = geom.attributes.position;
+        const sky = new Uint8Array(pos.count * 2);
+        for (let i = 0; i < pos.count; i++) {
+          const x = pos.getX(i), z = pos.getZ(i);
+          sky[i * 2] = Math.round(255 * ctx.skylight.sample(x, z));
+          sky[i * 2 + 1] = caps.software ? Math.round(255 * ctx.skylight.sample(x, z, 1)) : 255;
+        }
+        geom.setAttribute('stageSky', new THREE.BufferAttribute(sky, 2, true));
+      }
       const isTerrain = Boolean(node.userData.terrain || isHill);
       const isRoad = Boolean(node.userData.road);
       const range = isTerrain ? Infinity : (node.userData.range ?? 630);
@@ -562,7 +577,10 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps()) {
         node.castShadow = true;
         node.receiveShadow = true;
       }
-      renderCells.push({
+      // Near tree meshes fade to the matching crown at 60 m. Large instance
+      // bounds can overlap the camera even when every trunk has faded out.
+      const branches = Boolean(node.material?.userData.branchMesh);
+      const cell = {
         node,
         cx: b.center.x,
         cy: b.center.y,
@@ -576,10 +594,12 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps()) {
         ),
         isTerrain,
         isRoad,
-        hasTreeDepth: Boolean(node.customDepthMaterial),
-        smallCaster: range <= 240 || b.radius < 12,
-        baseCastShadow: node.castShadow,
-      });
+        branches,
+        colourVisible: false,
+      };
+      renderCells.push(cell);
+      if (node.userData.terrain && node.userData.levels) node.castShadow = true; // back slopes of the cuttings
+      if (node.castShadow) casters.push(cell);
     };
     root.updateWorldMatrix(true, false);
     for (let i = 0; i < root.children.length; i++) {
@@ -594,7 +614,15 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps()) {
     lastZ = Infinity,
     lastFwdX = 0,
     lastFwdZ = -1,
-    lastBroadActive = true;
+    lastCone = 0,
+    lastVisibility,
+    shadowing = false;
+  function anyTreeNear(node, x, z, range) {
+    const m = node.instanceMatrix.array;
+    for (let i = 12; i < m.length; i += 16)
+      if ((m[i] - x) ** 2 + (m[i + 2] - z) ** 2 < range * range) return true;
+    return false;
+  }
   const _camDir = new THREE.Vector3(),
     onRoad = {};
   const world = {
@@ -602,6 +630,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps()) {
     // Baked table from visibility.js, set by the view once it has loaded.
     visibility: null,
     updateCarOcclusion: ctx.carOcclusion.update,
+    lightAt: ctx.skylight.sample,
     updateCarWake(state) {
       const s = Math.min(1, Math.hypot(state?.speed || 0, state?.sideSpeed || 0) / 38);
       ctx.carWake.value.set(state?.x || 0, state?.y ?? -1000, state?.z || 0, s);
@@ -614,13 +643,37 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps()) {
     },
     ready,
     sun,
-    update(camera, detail = 0, broadShadowActive = true, sunTarget = null) {
-      ctx.eye.copy(camera.position);
+    // Visibility from the sun is independent of visibility from the road.
+    // In particular a hidden tree on the other side of a bend can throw a
+    // long shadow across the lane. Three clips this list to each light.
+    shadowPass(vehicle, broad) {
+      root.visible = !vehicle;
+      if (vehicle) return;
+      // Use the baked sun-facing crown silhouettes in the distant map.
+      const branchRange = broad ? 0 : Math.min(42, ctx.eye.w);
+      ctx.shadowEye.copy(ctx.eye).setW(branchRange);
+      for (const cell of casters) {
+        const { node, branches } = cell;
+        if (!shadowing) cell.colourVisible = node.visible;
+        if (branches) node.visible = !broad && anyTreeNear(node, ctx.eye.x, ctx.eye.z, branchRange);
+        else if (cell.range <= 240) {
+          const reach = cell.r + Math.min(cell.range, broad ? 100 : 65);
+          node.visible = (cell.cx - ctx.eye.x) ** 2 + (cell.cz - ctx.eye.z) ** 2 < reach * reach;
+        } else node.visible = true;
+      }
+      shadowing = true;
+    },
+    endShadows() {
+      root.visible = true;
+      if (!shadowing) return;
+      for (const cell of casters) cell.node.visible = cell.colourVisible;
+      shadowing = false;
+    },
+    update(camera, detail = 0) {
+      ctx.eye.copy(camera.position).setW(detail === 2 ? 26 : detail === 1 ? 44 : 60);
       ctx.windTime.value = performance.now() * 0.001;
       const x = camera.position.x,
         z = camera.position.z;
-      const sx = sunTarget ? sunTarget.x : x,
-        sz = sunTarget ? sunTarget.z : z;
       camera.getWorldDirection(_camDir);
       const fwdLen = Math.hypot(_camDir.x, _camDir.z) || 1;
       const fwdX = _camDir.x / fwdLen,
@@ -634,20 +687,22 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps()) {
       const turned = Math.abs(fwdX - lastFwdX) + Math.abs(fwdZ - lastFwdZ);
       if (
         detail === ctx.lastDetail &&
-        broadShadowActive === lastBroadActive &&
+        Math.abs(halfHorizFov - lastCone) < 0.035 &&
+        lastVisibility === world.visibility &&
         travelled < (detail ? 4 : 25) &&
         turned < 0.10
       )
         return;
       ctx.lastDetail = detail;
-      lastBroadActive = broadShadowActive;
+      lastCone = halfHorizFov;
+      lastVisibility = world.visibility;
       if (ctx.surfaceReliefRange) ctx.surfaceReliefRange.value = detail === 2 ? 23 : detail === 1 ? 41 : 72;
       lastX = x;
       lastZ = z;
       lastFwdX = fwdX;
       lastFwdZ = fwdZ;
       for (const cell of renderCells) {
-        const { node, cx, cz, r, range, isUnderstory, isTerrain, isRoad, hasTreeDepth, smallCaster, baseCastShadow } = cell;
+        const { node, cx, cz, r, range, isUnderstory, isTerrain, isRoad, branches } = cell;
         const dx = cx - x,
           dz = cz - z;
         const distSq = dx * dx + dz * dz;
@@ -657,32 +712,8 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps()) {
         const fwd = dx * fwdX + dz * fwdZ;
         const side = Math.abs(dx * rightX + dz * rightZ);
         const inCone = distSq < (r + 14) ** 2 || (fwd + r > 0 && side * cosCone - fwd * sinCone <= r);
-        if (vis && isUnderstory && !inCone) vis = false;
-        const sdx = cx - sx,
-          sdz = cz - sz;
-        const distSunSq = sdx * sdx + sdz * sdz;
-        let castShadow = false;
-        if (hasTreeDepth) {
-          const sRange = !broadShadowActive ? 54 : detail === 2 ? 75 : detail === 1 ? 140 : 170;
-          const sLimit = sRange + r;
-          castShadow = vis && distSunSq < sLimit * sLimit;
-          node.castShadow = castShadow;
-        } else if (isTerrain) {
-          if (baseCastShadow) {
-            const tRange = !broadShadowActive ? 56 : detail === 2 ? 75 : 168;
-            const tLimit = tRange + r;
-            castShadow = distSunSq < tLimit * tLimit;
-            node.castShadow = castShadow;
-          }
-        } else if (baseCastShadow) {
-          const cRange = !broadShadowActive ? 56 : smallCaster ? 68 : 170;
-          const cLimit = cRange + r;
-          castShadow = vis && distSunSq < cLimit * cLimit;
-          node.castShadow = castShadow;
-        }
-        if (vis && !castShadow && distSq > (isTerrain || isRoad ? 68 : 45) ** 2 && !inCone) {
-          vis = false;
-        }
+        if (vis && !inCone && (isUnderstory || distSq > (isTerrain || isRoad ? 68 : 45) ** 2)) vis = false;
+        if (vis && branches && !anyTreeNear(node, x, z, ctx.eye.w + 5)) vis = false;
         node.visible = vis;
         if (node.userData.levels) {
           const l0 = 44 + r,
@@ -708,22 +739,21 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps()) {
       if (!seen) return;
       // The table holds only what the bake saw from the road and its verges.
       route.projectInto(x, z, undefined, onRoad);
-      if (onRoad.offset > seen.reach) return;
+      if (onRoad.offset > seen.reach) return updateGrass.batchVisible(camera, detail);
       const row = Math.min(seen.rows - 1, Math.round(onRoad.distance / seen.step)) * seen.width;
       for (let i = 0; i < renderCells.length; i++) {
         const { node, cx, cz, r, isTerrain } = renderCells[i];
-        // A hidden caster still throws its shadow into view. Close scenery
-        // stays: the camera sits lower or wider than the bake's viewpoints,
-        // and a gap beside the car would show.
+        // Keep close scenery where the chase camera can swing lower or
+        // wider than the viewpoints used to bake the table.
         if (
           node.visible &&
           !isTerrain &&
-          !node.castShadow &&
           !(seen.bits[row + (i >> 3)] & (1 << (i & 7))) &&
           (cx - x) ** 2 + (cz - z) ** 2 > (r + 70) ** 2
         )
           node.visible = false;
       }
+      updateGrass.batchVisible(camera, detail);
     },
     dispose() {
       if (disposed) return;

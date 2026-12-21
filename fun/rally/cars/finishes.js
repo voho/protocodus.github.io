@@ -43,6 +43,7 @@ function roadside(shared) {
 export function carFinishes(car, atlas, studioMap, stageReflections) {
   const probes = studioMap ? null : roadside(stageReflections);
   const dirt = { value: 0 };
+  const skylight = { value: new THREE.Vector2(1, 1) };
   const base = { vertexColors: true, envMap: studioMap };
   const standard = (options) => new THREE.MeshStandardMaterial({ ...base, ...options });
   const physical = (options) => new THREE.MeshPhysicalMaterial({ ...base, ...options });
@@ -130,9 +131,12 @@ export function carFinishes(car, atlas, studioMap, stageReflections) {
         '#include <common>',
         '#include <common>\nvarying vec2 vSurfaceFinish; varying vec3 vBodyPos;' +
           (hasDirt ? '\nuniform float carDirt;' : '') +
-          (probes ? '\nuniform vec4 roadsideBlend;' : ''),
+          (probes ? '\n#define STAGE_CAR\nuniform vec4 roadsideBlend; uniform vec2 carSky;' : ''),
       );
-      if (probes) shader.uniforms.roadsideBlend = probes.mix;
+      if (probes) {
+        shader.uniforms.roadsideBlend = probes.mix;
+        shader.uniforms.carSky = skylight;
+      }
       if (reflective) {
         shader.uniforms.roadsideAtlas = probes.sampler;
         shader.fragmentShader = shader.fragmentShader.replace(
@@ -175,8 +179,15 @@ export function carFinishes(car, atlas, studioMap, stageReflections) {
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <aomap_fragment>',
         `#include <aomap_fragment>
-        reflectedLight.indirectDiffuse *= pow(max(0.001, vSurfaceFinish.x), 1.15) ${probes ? '* mix(.47,1.,roadsideBlend.w)' : ''};
-        reflectedLight.indirectSpecular *= mix(.38,1.,vSurfaceFinish.x);`,
+        reflectedLight.indirectDiffuse *= pow(max(0.001, vSurfaceFinish.x), 1.15);
+        reflectedLight.indirectSpecular *= mix(.38,1.,vSurfaceFinish.x);
+        #ifdef STAGE_CAR
+          // Keep the windows, paint and cockpit in the same patch of shade.
+          // The probe atlas supplies the surroundings, the local horizon
+          // controls how much of the bright sky reaches this body panel.
+          reflectedLight.indirectDiffuse *= mix(vec3(.69,.78,.9),vec3(1.24,1.2,1.18),carSky.x);
+          reflectedLight.indirectSpecular *= mix(.86,1.38,carSky.x);
+        #endif`,
       );
       if (kind === 'rubber' || kind === 'paint' || kind === 'flank' || kind === 'trim') {
         const isMetallic = car.id === 'subaru';
@@ -220,5 +231,5 @@ export function carFinishes(car, atlas, studioMap, stageReflections) {
     };
     mat.customProgramCacheKey = () => 'rally-surface-' + kind + (probes ? '-stage' : '-studio');
   }
-  return { materials, probes, dirt };
+  return { materials, probes, dirt, skylight };
 }

@@ -45,6 +45,9 @@ export async function startRace({
   // The view draws `shown`, a blend of the last two physics steps.
   const previous = {}, shown = {};
   const settle = () => blendVehicle(previous, state, state, 1);
+  // Clear a retained car's heat, tyre marks and dust before preparing the
+  // grid. The countdown can then display that frame without drawing twice.
+  view.reset();
   await view.startingGrid(state, { signal, onProgress });
   signal.throwIfAborted();
   const events = new AbortController();
@@ -100,18 +103,15 @@ export async function startRace({
     keySteer = 0;
     Object.assign(input, { throttle: 0, brake: 0, steer: 0, handbrake: 0 });
   }
-  function restart() {
+  function startCountdown() {
     timing = createTiming(route);
     bestSplits = getBestSplits();
     splits.length = 0;
     splitDisplayUntil = 0;
-    resetVehicle(state, route, 0);
-    state.recoveries = 0;
     settle();
     elapsed = 0;
     countdown = 3;
     clear();
-    view.reset();
     accumulated = 0;
     hudTimer = 0;
     penaltyMessage = 0;
@@ -188,7 +188,7 @@ export async function startRace({
     if (mode !== 'running') return;
     elapsed += 3;
     penaltyMessage = 1.8;
-    resetVehicle(state, route, timing.recoverDistance());
+    resetVehicle(state, route, timing.recoverDistance(), car.mass);
     settle();
     view.snap();
     renderHud();
@@ -434,7 +434,12 @@ export async function startRace({
   });
   on($('pause'), 'click', pause);
   on($('resume'), 'click', resume);
-  on($('restart'), 'click', restart);
+  on($('restart'), 'click', () => {
+    resetVehicle(state, route, 0, car.mass);
+    state.recoveries = 0;
+    view.reset();
+    startCountdown();
+  });
   on($('recover'), 'click', () => {
     resume();
     recover();
@@ -464,7 +469,7 @@ export async function startRace({
   $('restore-progress').hidden = true;
   $('camera-toast').hidden = true;
   onReady?.();
-  restart();
+  startCountdown();
   if (document.hidden) pause();
   last = performance.now();
   frame = requestAnimationFrame(loop);

@@ -508,6 +508,7 @@ export function cottage(c, f, w, d, h, variant) {
   }
   const footprint = f.reserve(0, 0, w / 2 + 0.32, d / 2 + 0.32, true);
   footprint.cottage = true;
+  c.skylight.cover(footprint.x, footprint.z, footprint.sx, footprint.sz, f.map([0, h + 1.5, 0]).y);
   c.shade(f.origin.x, f.origin.z, Math.max(w, d) * 0.75, 0.76);
 }
 
@@ -998,6 +999,7 @@ export function* chateauSteps(c, p, forward, platform) {
   yield;
   causeway(c, f);
   f.reserve(0, 0, 16.8, 22.8);
+  c.skylight.cover(p.x, p.z, 17, 22, platform + 11);
   c.shade(p.x, p.z, 30, 0.8);
 }
 
@@ -1062,5 +1064,6 @@ export function church(c, d, offset) {
   cap.rod('metal', 0x645f4e, [0, 2.08, 0], [0, 2.95, 0], 0.035, 0.031, 8);
   cap.box('metal', 0x736951, 0, 2.68, 0, 0.44, 0.05, 0.051);
   f.reserve(0, 0, w / 2 + 0.7, length / 2 + 0.7, true);
+  c.skylight.cover(p.x, p.z, w / 2, length / 2, p.y + 9);
   c.shade(p.x, p.z, 11, 0.81);
 }
