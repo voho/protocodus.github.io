@@ -12,6 +12,11 @@ mkdir -p "$target/dsp"
 reference=Experiments/Research/GrandPianoV2/reference
 git -C "$source_checkout" archive "$revision" Source/DSP LICENSE THIRD_PARTY_NOTICES.md \
     "$reference/ATTRIBUTION.md" "$reference/upstream/LICENSE-CC-BY-3.0.txt" | tar -xC "$build"
+# The shared DSP library at the exact revision Keyra's gitlink selects.
+shared=External/ProtocodusDSP
+shared_revision=$(git -C "$source_checkout" rev-parse "$revision:$shared")
+mkdir -p "$build/$shared"
+git -C "$source_checkout/$shared" archive "$shared_revision" Source/ProtocodusDSP LICENSE THIRD_PARTY_NOTICES.md | tar -xC "$build/$shared"
 git -C "$build" apply "$tools/scalar-bank.patch"
 
 if [[ -n ${WASI_SDK_PATH:-} ]]; then
@@ -29,7 +34,7 @@ compile() {
         -L"$sysroot/lib/wasm32-wasi" -ffile-prefix-map="$build/"= \
         -mexec-model=reactor -std=c++17 -fno-exceptions -fno-rtti -ffp-contract=off \
         -Wl,--initial-memory=67108864 -Wl,--max-memory=67108864 -Wl,-z,stack-size=2097152 \
-        -I"$build/Source/DSP" "$@" "$build/Source/DSP/PianoModel.cpp" \
+        -I"$build/Source/DSP" -I"$build/$shared/Source" "$@" "$build/Source/DSP/PianoModel.cpp" \
         "$build/Source/DSP/KeyraEngine.cpp" "$tools/bridge.cpp" -o "$output"
 }
 # Optimize native code in Clang, then give each browser backend its own post-link
@@ -44,9 +49,12 @@ wasm2js "$build/scalar.wasm" -O2 "${features[@]}" --one-caller-inline-max-functi
 python3 "$tools/package-dsp.py" "$build/module.js" "$target/dsp/core.mjs"
 compile "$build/simd.wasm" -O3 -msimd128 -flto -Wl,--strip-all
 install -m 644 "$build/simd.wasm" "$target/dsp/keyra-simd.wasm"
-"${CXX:-c++}" -std=c++17 -I"$build/Source/DSP" "$tools/export-metadata.cpp" -o "$build/export"
+"${CXX:-c++}" -std=c++17 -I"$build/Source/DSP" -I"$build/$shared/Source" "$tools/export-metadata.cpp" -o "$build/export"
 "$build/export" > "$target/metadata.js"
 cp "$build/LICENSE" "$target/dsp/LICENSE"
 cp "$build/$reference/upstream/LICENSE-CC-BY-3.0.txt" "$target/dsp/SALAMANDER-CC-BY-3.0.txt"
 cp "$build/$reference/ATTRIBUTION.md" "$target/dsp/SALAMANDER-ATTRIBUTION.md"
-python3 "$tools/browser-notices.py" "$build/THIRD_PARTY_NOTICES.md" "$target/dsp/THIRD_PARTY_NOTICES.md"
+cp "$build/$shared/LICENSE" "$target/dsp/PROTOCODUS-DSP-LICENSE.txt"
+python3 "$tools/browser-notices.py" "$build/THIRD_PARTY_NOTICES.md" "$target/dsp/THIRD_PARTY_NOTICES.md" "$build/$shared/THIRD_PARTY_NOTICES.md"
+shared_pin=$(git -C "$source_checkout" rev-parse "$revision:External/ProtocodusDSP")
+printf 'Built by scripts/keyra/build-dsp.sh from protocodus/virtual-instrument-keyra %s\nwith protocodus/dsp-shared-lib %s (the instrument'"'"'s External/ProtocodusDSP gitlink).\n' "$revision" "$shared_pin" > "$site/fun/keyra/dsp/SOURCE.txt"

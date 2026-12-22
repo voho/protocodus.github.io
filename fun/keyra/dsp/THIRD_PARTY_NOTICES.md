@@ -4,14 +4,17 @@
 
 Since 2.0.0 the piano itself (strings, hammers, soundboard, microphones) is a
 physical model, `Source/DSP/PianoModel.cpp`: it holds no recording and no
-table fitted from one. The recordings below serve three things: the action's
-noises, a few constants of the model, and benchmarks. No recorded waveform or
+table fitted from one. The recordings below serve historical action fits and
+numerical calibration/benchmarks. No recorded waveform or
 impulse response is loaded by the instrument, and none is in this repository,
 a Keyra build or any audio Keyra publishes.
 
-**The action's noises** (keys, dampers and pedal knocks) are numbers fitted
-for 1.0.0 and kept: body mode frequencies, decays and levels, knock levels
-and phases and band noise densities, in `Source/DSP/Measured*.h`.
+**The action's mechanics.** `1.0.0` fitted body modes, knock levels and phases,
+and band noise densities from recordings in `Source/DSP/Measured*.h`. Since
+`2.29.0`, keybed landings, key returns, falling dampers, and pedal mechanics
+are physically synthesized inside `Source/DSP/PianoModel.cpp` (with the unused
+`Source/DSP/Measured*.h` headers removed in `3.0.0`). The historical
+attributions below cover those earlier fits and the ongoing benchmarks.
 
 Salamander Grand Piano V3 recordings are by **Alexander Holm**, licensed under
 [Creative Commons Attribution 3.0 Unported](https://creativecommons.org/licenses/by/3.0/).
@@ -77,6 +80,167 @@ is in this repository, a Keyra build or any audio Keyra publishes.
 `Tools/corpus/maestro-v3.json` pins them by SHA256; the differences
 `Tools/benchmark_phrases.py` reads are reported as numbers. This credit does not imply endorsement by the dataset's authors,
 the performers or the instrument's maker.
+
+## ProtocodusDSP
+
+Keyra's reverberator (`ConcertHall.h`), microphone models (`Microphone.h`), and
+output limiter (`OutputStage.h`) come from the `External/ProtocodusDSP`
+submodule, covered by [`External/ProtocodusDSP/LICENSE`](./PROTOCODUS-DSP-LICENSE.txt)
+(PolyForm Noncommercial License 1.0.0 with official-build commercial-use
+permission; shipped as `ProtocodusDSP-LICENSE.txt` in release packages):
+
+> Required Notice: Copyright (c) 2026 Protocodus (https://protocodus.cz)
+
+Complete third-party numerical attributions for `External/ProtocodusDSP` are
+retained in [`External/ProtocodusDSP/THIRD_PARTY_NOTICES.md`](#protocodus-dsp-notices)
+(shipped as `ProtocodusDSP-THIRD_PARTY_NOTICES.md` in release packages),
+including the required notices used via `ProtocodusDSP/Math/FastMath.h`:
+
+- **fdlibm** (Sun Microsystems, as FreeBSD's msun carries it): polynomial
+  coefficients of `Sin` and `Cos` (`__kernel_sin`, `__kernel_cos`) and the
+  three-part pi/2 reduction (`__ieee754_rem_pio2`) in `FastMath.h`:
+  > Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+  > Developed at SunSoft, a Sun Microsystems, Inc. business.
+  > Permission to use, copy, modify, and distribute this software is freely
+  > granted, provided that this notice is preserved.
+- **Cephes Mathematical Library** (Stephen L. Moshier): polynomial and rational
+  coefficients of `Tanh`, `Tan`, and `Atan` in `FastMath.h` (may be used freely;
+  redistributed under the 3-clause BSD licence as carried by SciPy).
+- **SplitMix64** (CC0, Sebastiano Vigna; Steele, Lea & Flood 2014) and **the
+  ziggurat method** (Marsaglia & Tsang 2000; Doornik 2005), alongside circuit
+  references in `Circuits/PiezoPreamp.h`, are detailed in
+  [`External/ProtocodusDSP/THIRD_PARTY_NOTICES.md`](#protocodus-dsp-notices).
+
+## Protocodus DSP notices
+
+Protocodus DSP's own source code is covered by `LICENSE`. Apart from the
+MIT-licensed DSPFilters prototype synthesis adapted in
+`Source/ProtocodusDSP/Filters/IirDesign.h` (reproduced with its copyright and
+permission notice below), the library bundles no third-party source code; the
+other published works below supply numbers or equations that the code uses, and
+are credited beside the code that uses them.
+
+- Cephes Mathematical Library, Stephen L. Moshier: the polynomial and
+  rational coefficients of `Tanh`, `Tan` and `Atan` in
+  `Source/ProtocodusDSP/Math/FastMath.h`. Cephes states that it "may be used
+  freely"; its author has also permitted its redistribution under the
+  3-clause BSD licence (as SciPy carries it).
+- fdlibm (Sun Microsystems, as FreeBSD's msun carries it): the polynomial
+  coefficients of `Sin` and `Cos` (`__kernel_sin`, `__kernel_cos`) and the
+  three-part pi/2 of their reduction (`__ieee754_rem_pio2`), in
+  `Source/ProtocodusDSP/Math/FastMath.h`. "Copyright (C) 1993 by Sun
+  Microsystems, Inc. All rights reserved. Developed at SunSoft, a Sun
+  Microsystems, Inc. business. Permission to use, copy, modify, and
+  distribute this software is freely granted, provided that this notice is
+  preserved."
+- SplitMix64 (Guy L. Steele Jr., Doug Lea and Christopher H. Flood, "Fast
+  splittable pseudorandom number generators", OOPSLA 2014) with the mixing
+  constants of Sebastiano Vigna's `splitmix64.c`, which he dedicated to the
+  public domain (CC0): `Random` in `Source/ProtocodusDSP/Math/Random.h`.
+- The ziggurat method (George Marsaglia and Wai Wan Tsang, "The Ziggurat
+  Method for Generating Random Variables", Journal of Statistical Software
+  5(8), 2000) in Jurgen A. Doornik's layout ("An Improved Ziggurat Method to
+  Generate Normal Random Samples", 2005): the 128-layer constants of
+  `Random::Gaussian`, in the same header.
+- Rod Elliott, ESP Project 202 Figure 1, and Texas Instruments, OPA2134
+  datasheet SBOS058B, supply the preamp topology and component limits in
+  `Circuits/PiezoPreamp.h`. Manfred Zollner, *Physics of the Electric Guitar*,
+  chapter 6, supplies the measured Ovation piezo element characteristics.
+- DSPFilters ("A Collection of Useful C++ Classes for Digital Signal
+  Processing"), Copyright (c) 2009 by Vinnie Falco
+  (`https://github.com/vinniefalco/DSPFilters`), MIT License: analog prototype
+  pole/zero layouts, Laguerre complex polynomial root finder, Constantinides
+  s-to-z frequency transforms, and Papoulis Optimum 'L' Legendre polynomial
+  synthesis (after C. Bond / A. Papoulis, Proc. IRE 1959) adapted in
+  `Source/ProtocodusDSP/Filters/IirDesign.h`. Closed-form Landen-transformation
+  Jacobi elliptic synthesis and Type I/II/Elliptic shelving equations follow
+  S. J. Orfanidis (*Lecture Notes on Elliptic Filter Design*, 2005; *High-Order
+  Digital Parametric Equalizer Design*, 2005).
+
+  > MIT License — Copyright (c) 2009 by Vinnie Falco
+  >
+  > Permission is hereby granted, free of charge, to any person obtaining a copy
+  > of this software and associated documentation files (the "Software"), to deal
+  > in the Software without restriction, including without limitation the rights
+  > to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  > copies of the Software, and to permit persons to whom the Software is
+  > furnished to do so, subject to the following conditions:
+  >
+  > The above copyright notice and this permission notice shall be included in
+  > all copies or substantial portions of the Software.
+  >
+  > THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  > IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  > FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  > AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  > LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  > OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+  > THE SOFTWARE.
+
+- **Signalsmith Audio DSP** — Modified real-time mixed-radix / Stockham FFT
+  (`MixedRadixFft`, `ModifiedRealFft` in
+  `Source/ProtocodusDSP/Spectral/MixedRadixFft.h`), Kaiser bandwidth &
+  perfect-reconstruction window scaling (`KaiserBetaForBandwidth`,
+  `ForcePerfectReconstruction` in `Source/ProtocodusDSP/Spectral/Windows.h`),
+  drift-free ring box filter & cascaded box-stack smoother (`BoxSum`,
+  `BoxStackFilter` in `Source/ProtocodusDSP/Control/Smoother.h`), and
+  one-sided / Nyquist-matched biquad designs (`DesignOneSided`, `DesignVicanek`,
+  `DesignWithMethod` in `Source/ProtocodusDSP/Filters/Biquad.h`), adapted from
+  Geraint Luff's Signalsmith Audio C++ DSP library.
+
+  > MIT License — Copyright (c) 2020–2024 Geraint Luff / Signalsmith Audio
+  >
+  > Permission is hereby granted, free of charge, to any person obtaining a copy
+  > of this software and associated documentation files (the "Software"), to deal
+  > in the Software without restriction, including without limitation the rights
+  > to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  > copies of the Software, and to permit persons to whom the Software is
+  > furnished to do so, subject to the following conditions:
+  >
+  > The above copyright notice and this permission notice shall be included in
+  > all copies or substantial portions of the Software.
+  >
+  > THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  > IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  > FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  > AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  > LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  > OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+  > THE SOFTWARE.
+
+- **Cycfi Q DSP Library** — Bitstream XOR autocorrelation sub-sample pitch
+  detector (`BitstreamPitchDetector` in
+  `Source/ProtocodusDSP/Spectral/PitchDetector.h`) and Pascal binomial
+  FIR 2x decimators (`BinomialDecimator2x`, `BinomialDecimatorChain` in
+  `Source/ProtocodusDSP/Oversampling/BinomialDecimator.h`), adapted from
+  Joel de Guzman's Cycfi Q DSP Library (`zero_crossing_collector.hpp`,
+  `bitstream_acf.hpp`, `bacf_period_detector.hpp`, `fast_downsample.hpp`).
+
+  > MIT License — Copyright (c) 2014–2024 Joel de Guzman / Cycfi Research
+  >
+  > Permission is hereby granted, free of charge, to any person obtaining a copy
+  > of this software and associated documentation files (the "Software"), to deal
+  > in the Software without restriction, including without limitation the rights
+  > to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  > copies of the Software, and to permit persons to whom the Software is
+  > furnished to do so, subject to the following conditions:
+  >
+  > The above copyright notice and this permission notice shall be included in
+  > all copies or substantial portions of the Software.
+  >
+  > THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  > IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  > FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  > AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  > LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  > OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+  > THE SOFTWARE.
+
+- **MoogLadders (HyperionModel)** — Ratio-gain relinearized ZDF transistor ladder
+  equations (`MoogLadderT`, `MoogLadder`, `MoogLadderPair`, `MoogLadderTanh`,
+  `MoogLadderTanhPair` in `Source/ProtocodusDSP/Filters/MoogLadder.h`)
+  adapted from Dimitri Diakopoulos's `MoogLadders` (`HyperionModel.h`),
+  released under the Unlicense (public domain).
 
 ## Browser runtime
 

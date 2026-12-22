@@ -1,0 +1,2 @@
+Built by scripts/keyra/build-dsp.sh from protocodus/virtual-instrument-keyra c4879f8745543cabadc26f163208eb6c0ab09f47
+with protocodus/dsp-shared-lib f0f3938563eba58f01ed78b19ff61bcc593c6c35 (the instrument's External/ProtocodusDSP gitlink).
