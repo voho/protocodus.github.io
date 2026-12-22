@@ -264,5 +264,6 @@
     "source_sha256": "a43a5265b5530e306ca9a61a3da826cebe5849b30f9f414091e820d55d3ff6d9"
    }
   ]
- }
+ },
+ "source_repository_note": "Names the repository and commit as they were before the instruments moved to protocodus/dsp-product-lib (Products/Oregana) on 2026-12-22; the move changed commit hashes."
 }

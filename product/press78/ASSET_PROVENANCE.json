@@ -215,5 +215,6 @@
    "version_on_panel": "1.0.8f1",
    "source_commit": "58e63e28a92e700f5a0d522201b9304a5cae5784"
   }
- }
+ },
+ "source_repository_note": "Names the repository and commit as they were before the instruments moved to protocodus/dsp-product-lib (Products/Press78) on 2026-12-22; the move changed commit hashes."
 }

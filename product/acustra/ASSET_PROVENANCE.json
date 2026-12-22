@@ -472,5 +472,6 @@
     "source_sha256": "edd73e6663ef4f2ce25a851a6485b75e3a603ac29dec53fc9a6ffcc1e0c2f627"
    }
   ]
- }
+ },
+ "source_repository_note": "Names the repository and commit as they were before the instruments moved to protocodus/dsp-product-lib (Products/Acustra) on 2026-12-22; the move changed commit hashes."
 }

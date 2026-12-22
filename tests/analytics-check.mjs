@@ -219,13 +219,13 @@ const catalogPage = browser('https://protocodus.cz/');
 const catalogRow = catalogPage.document.body.appendChild(new catalogPage.Element('tr'));
 catalogRow.appendChild(new catalogPage.Element('th')).appendChild(new catalogPage.Element('a', { href: '/product/youknow/' }));
 const catalogSourceLink = catalogRow.appendChild(new catalogPage.Element('td')).appendChild(new catalogPage.Element('a', {
-  href: 'https://github.com/protocodus/virtual-instrument-youknow',
+  href: 'https://source.example/youknow',
 }));
 catalogPage.click(catalogSourceLink);
 assert.equal(catalogPage.gaEvents('outbound_click').at(-1)[2].product_id, 'youknow', 'Product table rows attribute outbound source clicks to their row product');
 const catalogListItem = catalogPage.document.body.appendChild(new catalogPage.Element('li', { id: 'acustra' }));
 const catalogNotesLink = catalogListItem.appendChild(new catalogPage.Element('a', {
-  href: 'https://github.com/protocodus/virtual-instrument-acustra/blob/main/README.md#release-history',
+  href: 'https://source.example/acustra/README.md#release-history',
 }));
 catalogPage.click(catalogNotesLink);
 assert.equal(catalogPage.gaEvents('outbound_click').at(-1)[2].product_id, 'acustra', 'Product list items attribute outbound release-note clicks to their product');

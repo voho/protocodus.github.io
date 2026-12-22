@@ -155,7 +155,7 @@ for (const [url, id, action, expected, parent, attrs] of [
   ['#listen', 'hero_listen', 'listen_demo', 'navigation_click'],
   ['https://soundcloud.com/protocodus/sets/maremba?email=privateaddress%40example.com', 'listen_playlist', 'listen_demo', 'social_click', demo],
   ['Maremba_Front.png?token=private-token', 'front_panel', 'view_screenshot', 'screenshot_open', hero, { class: 'screenshot-link' }],
-  ['https://github.com/protocodus/virtual-instrument-maremba#downloads', 'native_downloads', 'download_native', 'outbound_click'],
+  ['https://source.example/maremba#downloads', 'native_downloads', 'download_native', 'outbound_click'],
 ]) {
   const anchor = markedLink(url, id, action, parent, attrs);
   const nested = add('strong', {}, anchor);

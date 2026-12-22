@@ -292,5 +292,6 @@
     "source_sha256": "09ce1aafc3b5c100cd69a0286125e2ef55dc44801e77ea7e1abc1d011d1c2efa"
    }
   ]
- }
+ },
+ "source_repository_note": "Names the repository and commit as they were before the instruments moved to protocodus/dsp-product-lib (Products/Aculyre) on 2026-12-22; the move changed commit hashes."
 }

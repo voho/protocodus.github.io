@@ -437,5 +437,6 @@
     "source_sha256": "93d3572bfe0f2de148c784a0230c54f06770baa18c3333219a1f302de94698eb"
    }
   ]
- }
+ },
+ "source_repository_note": "Names the repository and commit as they were before the instruments moved to protocodus/dsp-product-lib (Products/Keyra) on 2026-12-22; the move changed commit hashes."
 }

@@ -310,5 +310,6 @@
     "source_sha256": "b176f8a62817f1ecfc27e46fa893f9304dc2e20b2bb91bf40d57b727dfb299e0"
    }
   ]
- }
+ },
+ "source_repository_note": "Names the repository and commit as they were before the instruments moved to protocodus/dsp-product-lib (Products/Respira) on 2026-12-22; the move changed commit hashes."
 }

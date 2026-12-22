@@ -266,5 +266,6 @@
    "shop_release_date_field": "2026-11-17",
    "verified_on": "2026-11-18"
   }
- ]
+ ],
+ "source_repository_note": "Names the repository and commit as they were before the instruments moved to protocodus/dsp-product-lib (Products/Aculele) on 2026-12-22; the move changed commit hashes."
 }

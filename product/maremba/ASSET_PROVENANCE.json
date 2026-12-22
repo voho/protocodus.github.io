@@ -514,5 +514,6 @@
     "source_sha256": "0ddc415c7afca84b1b260e1d5087c5d6b8f4247480a28513246580e6890bfe27"
    }
   ]
- }
+ },
+ "source_repository_note": "Names the repository and commit as they were before the instruments moved to protocodus/dsp-product-lib (Products/Maremba) on 2026-12-22; the move changed commit hashes."
 }

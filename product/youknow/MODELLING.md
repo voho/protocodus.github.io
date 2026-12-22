@@ -55,8 +55,8 @@ motherboard, wrapper and current SHOP metadata establish these claims:
 - The 1.3.2 arithmetic optimization preserves deterministic sample bits;
   native timing comparisons do not establish a Reason-host CPU improvement.
 
-The [native README](https://github.com/protocodus/virtual-instrument-youknow#downloads)
-lists macOS universal `.pkg`/manual `.zip`, Windows x64 `.zip` and Linux x64
+The native README in the private YouKnow source repository
+listed macOS universal `.pkg`/manual `.zip`, Windows x64 `.zip` and Linux x64
 `.tar.gz` packages. They are development artifacts requiring GitHub sign-in and
 expire after 30 days; macOS is ad-hoc signed/not notarized and Windows unsigned.
 The primary GitHub Releases page has no published signed/tagged release.
