@@ -52,3 +52,5 @@ NOTICE
 } > "$site/fun/oregana/dsp/THIRD_PARTY_NOTICES.md"
 "${CXX:-c++}" -std=c++17 -I"$build/Source/DSP" -I"$shared/Source" "$site/scripts/oregana/export-metadata.cpp" -o "$build/export-metadata"
 "$build/export-metadata" > "$site/fun/oregana/metadata.js"
+shared_pin=$(git -C "$source_checkout" rev-parse "$revision:External/ProtocodusDSP")
+printf 'Built by scripts/oregana/build-dsp.sh from protocodus/virtual-instrument-oregana %s\nwith protocodus/dsp-shared-lib %s (the instrument'"'"'s External/ProtocodusDSP gitlink).\n' "$revision" "$shared_pin" > "$site/fun/oregana/dsp/SOURCE.txt"

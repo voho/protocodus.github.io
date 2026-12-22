@@ -8,4 +8,4 @@ shared=External/ProtocodusDSP
 shared_revision=$(git -C "$checkout" rev-parse "$revision:$shared")
 git -C "$checkout" archive "$revision" Source/DSP LICENSE THIRD_PARTY_NOTICES.md | tar -xC "$destination"
 mkdir -p "$destination/$shared"
-git -C "$checkout/$shared" archive "$shared_revision" Source/ProtocodusDSP/Math LICENSE THIRD_PARTY_NOTICES.md | tar -xC "$destination/$shared"
+git -C "$checkout/$shared" archive "$shared_revision" Source/ProtocodusDSP LICENSE THIRD_PARTY_NOTICES.md | tar -xC "$destination/$shared"
