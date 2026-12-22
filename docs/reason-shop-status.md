@@ -5,6 +5,10 @@ the public [Protocodus catalog](https://www.reasonstudios.com/shop/browse/?devel
 and each listing. A developer-portal “released” row alone does not establish
 that a Shop page is public.
 
+## Public check — 22 December 2026
+
+Checked the public listings (`node scripts/catalog-live-check.mjs`). The same twenty-one products are public at the versions recorded on 18 December; nothing changed. Two new YouTube uploads, on Reform and Remix, are now on their pages.
+
 ## Public check — 18 December 2026
 
 Checked the public listings (`node scripts/catalog-live-check.mjs`). Twenty-one products are public: Reelism 1.0.0 (`reelism-tape-machine`, Shop date 18 December; accepted 1.0.0f5, its rear prints 1.0.0f5) is new. Its Shop front, rear and cover are byte for byte `dist/Reelism_Front.png`, `dist/Reelism_Back.png` and `dist/Reelism_Thumbnail_800.png` on Rack main, and its page embeds the Reelism sound demo v1 SoundCloud set and video `_Lp1B12YdmY`. The other twenty are unchanged since 16 December.

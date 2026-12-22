@@ -1,5 +1,16 @@
 # Product media and claim sources
 
+## Current verification — 22 December 2026
+
+Checked every product page against Rack `origin/main` `ed534cd`, the live Reason Shop (`node scripts/catalog-live-check.mjs`) and the YouTube channel:
+
+- **Live Shop (21 public listings)**: unchanged since 18 December.
+- **Development builds**: version histories, hero notes and `llms.txt` follow each device's `CHANGELOG.md` and the newest U45 in `dist/`: Acukoto `1.0.1f1`, Aculele `1.0.1f8`, Aculyre `1.0.1f1`, Acustra `1.9.85f7`, Basstra `3.12.7f2`, Binaurel `1.0.0f2`, Bloomer `1.0.0f9`, Churech `1.0.0f5`, Electry `3.12.12f2`, Keyra `3.7.2f4`, Lamer `1.0.1f5`, Recut `1.1.0f2`, Reelism `1.0.0f6`, Reform `1.0.0f8`, Remit `0.5.2f2`, Remix `2.0.1f2`, Retra `1.0.1f8` and Unrest `1.0.0f10`. Source-only notes: Acukoto, Aculele and Aculyre `1.0.3d1`, Acustra `1.9.93d1`, Basstra `3.12.12f1`, Ceres `1.1.15f1`, Electry `3.12.18f1`, Maremba `1.7.0f1` (Handpan), Press78 `1.0.9f1`, Reboot `1.1.5f1` and YouKnow `1.5.2f1`.
+- **Panels refreshed from `dist/`**: Keyra `3.7.2f4` (9U, 1457 × 1200), Reform `1.0.0f7` (4U, 1508 × 552), Unrest `1.0.0f9`, Acukoto `1.0.1f1` (rear), Aculele `1.0.1f1` (rear) and Aculyre front (`1.0.1f1` levels). Recut gains a development panel pair for the `1.1.0f2` 5U console. Other `dist/` panels are unchanged, so their captions keep the build they show. Unrest's copy follows `dist/Unrest-SHOP.md`: 44 patches, Focus and Target.
+- **Media**: YouTube uploads `LL5CLVd7eZs` (Reform) and `V9HwfSwv3O4` (Remix) added to `product/MEDIA.json` (51 videos, 12 playlists) and rendered.
+- **Not shown**: `dist/Hypra-0.7.1d3.u45` has no `Examples/` folder, changelog or Shop copy; Respira's source-only rear key-map change has no version yet.
+- Panels converted to WebP quality 92, method 6, at full size with Pillow 13.0.0.
+
 ## Public demos · 21 December 2026
 
 The [Keyra piano performance](https://www.youtube.com/watch?v=-Sgp_-GPXSE)

@@ -131,38 +131,39 @@
   "style": "realistic: generated wood, instrument and corner layers recorded in Examples/Keyra/Design/Shop/realistic/layers.json"
  },
  "development_panels": {
-  "reviewed": "2026-12-18",
-  "build_version": "3.5.1f1",
-  "version_on_panel": "3.5.1f1",
+  "reviewed": "2026-12-22",
+  "build_version": "3.7.2f4",
+  "version_on_panel": "3.7.2f4",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "515a5674b036a1cf2a874bec0bab8c37e927444e",
-  "note": "The 3.5.1f1 panels in dist/ on Rack origin/main (515a5674b), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
+  "source_commit": "ed534cd7330a0e03f348a5270d47387b2604babd",
+  "note": "The panels in dist/ on Rack origin/main (ed534cd) for build 3.7.2f4, converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
   "assets": [
    {
     "file": "keyra-rack-front.webp",
-    "sha256": "1840f09e3d707726f7f4cbd680aa90daa330b98cb1ef4c748b662e13bfcc3d80",
+    "sha256": "6586957d9cf87e83bc9dda2aeb4653b9f512cca6aa4a91e06e171a2c1e36f654",
     "source": "dist/Keyra_Front.png",
-    "source_sha256": "6533f2739111171060904cc9fa8955cc74b612bc3d4f3f71c8300bb527b36ad7",
+    "source_sha256": "ffcf9797edb5233de6c89a866e1fed307f31d2d1bc7d492c5b7274ec810132f9",
     "pixels": [
-     1508,
-     966
+     1457,
+     1200
     ]
    },
    {
     "file": "keyra-rack-rear.webp",
-    "sha256": "b0267b3ea78b242062b9494a382b60cab319af8326e82e15fe762dd482bc9a3b",
+    "sha256": "e9e1935ab6006920ce7aa8cf1278913a152d6ee4c9882fb15979da238d151729",
     "source": "dist/Keyra_Back.png",
-    "source_sha256": "5a4d15add2a914e8e857053fea40a025ba54a0ec5706427d02a6aaf998efd45d",
+    "source_sha256": "449c7e1f4b59ad0c4371a661cfc6f06be15b59fb297536d22af71cbfeceb66fa",
     "pixels": [
-     1508,
-     966
+     1457,
+     1200
     ]
    }
   ],
   "earlier": {
-   "version_on_panel": "3.5.0f1",
-   "source_commit": "0675b16c910c7f5a556ddf25926da89c16d23825"
+   "build_version": "3.5.1f1",
+   "version_on_panel": "3.5.1f1",
+   "source_commit": "515a5674b036a1cf2a874bec0bab8c37e927444e"
   }
  },
  "earlier_reviews": [

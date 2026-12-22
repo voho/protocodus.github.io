@@ -32,7 +32,7 @@
   "applicationCategory": "MultimediaApplication",
   "operatingSystem": "macOS, Windows",
   "softwareRequirements": "Reason 14 or later",
-  "softwareVersion": "1.0.0f4",
+  "softwareVersion": "1.0.0f10",
   "author": {
     "@type": "Organization",
     "name": "Protocodus",
@@ -128,18 +128,18 @@
             <p class="hero-sub">A self-tuning resonance suppressor: it tracks narrow harsh, whistling or boxy peaks while they last and cuts only the excess, with zero-phase spectral cuts or a 32-band parametric EQ.</p>
           </div>
           <div class="instrument-actions">
-            <ul class="instrument-facts" aria-label="Unrest highlights"><li>32-band EQ + Linear phase</li><li>L/R or M/S with Balance</li><li>65 factory patches</li></ul>
+            <ul class="instrument-facts" aria-label="Unrest highlights"><li>32-band EQ + Linear phase</li><li>L/R or M/S with Balance</li><li>44 factory patches</li></ul>
             <div class="hero-actions">
               <span class="product-status">In development</span>
               <a href="#details" class="detail-link" data-analytics-cta="hero_details" data-analytics-action="view_details">Explore Unrest <span aria-hidden="true">↓</span></a>
             </div>
-            <p class="availability-note">Rack Extension in development. Latest build is 1.0.0f4 (15 December 2026); not yet in the Reason Shop. <a href="#versions" class="text-link" data-analytics-cta="hero_versions" data-analytics-action="view_versions">Version history</a>.</p>
+            <p class="availability-note">Rack Extension in development. Latest build is 1.0.0f10 (22 December 2026); not yet in the Reason Shop. <a href="#versions" class="text-link" data-analytics-cta="hero_versions" data-analytics-action="view_versions">Version history</a>.</p>
           </div>
         </div>
         <figure class="shot hero-shot">
-          <a class="screenshot-link" href="unrest-rack-front.webp?v=fa2a5361dc79" aria-label="View the Unrest Rack Extension front panel at full size" data-analytics-cta="front_panel" data-analytics-action="view_screenshot">
-            <img src="unrest-rack-front.webp?v=fa2a5361dc79" width="1508" height="1104" fetchpriority="high" decoding="async" alt="Unrest 1.0.0f4 front panel: Soft or Hard, Linear, Normal or Ahead, 1x, 2x or 4x, L/R or M/S with Independency and Balance, the spectrum and cut display with Sidechain and Delta listen, Strength, Sharpness, Resolution, Max cut, Attack, Release, Guard, Low cut, High cut, Tilt, the Off, Iron, Tube and Opto circuits with Drive, Mix and Output">
-            <span class="shot-caption">Front panel · 1.0.0f4 development build <span>View full size <span aria-hidden="true">↗</span></span></span>
+          <a class="screenshot-link" href="unrest-rack-front.webp?v=a19824c787d6" aria-label="View the Unrest Rack Extension front panel at full size" data-analytics-cta="front_panel" data-analytics-action="view_screenshot">
+            <img src="unrest-rack-front.webp?v=a19824c787d6" width="1508" height="1104" fetchpriority="high" decoding="async" alt="Unrest 1.0.0f9 front panel: Soft or Hard, Linear, Normal or Ahead, L/R or M/S with Independence and Balance, Focus, Width and Amount, the spectrum and cut display with Target, Sidechain, Delta listen, FFT buffer and Oversampling, Strength, Sharpness, Resolution, Max cut, Attack, Release, Guard, Low cut, High cut, Tilt, the Off, Iron, Tube and Opto circuits with Drive, Mix and Output">
+            <span class="shot-caption">Front panel · 1.0.0f9 development build <span>View full size <span aria-hidden="true">↗</span></span></span>
           </a>
         </figure>
       </div>
@@ -153,10 +153,11 @@
           <p class="lede">Its detector separates narrow standing resonances, whistling overtones and boxy build-up from the musical contour underneath, and cuts only the excess while it lasts, instead of leaving fixed notches behind after a note moves on.</p>
         </div>
         <ul class="features">
-          <li><h3>Linear, Normal &amp; Ahead</h3><p>Linear cuts in zero phase, 2048 samples late at 1x and compensated by Reason; Normal is a zero-delay 32-band self-tuning parametric EQ; Ahead looks 1024 samples ahead so a cut is in place when a hit arrives.</p></li>
+          <li><h3>Linear, Normal &amp; Ahead</h3><p>Linear cuts in zero phase, 2048 samples late at 1x and compensated by Reason; Normal is a zero-delay 32-band self-tuning parametric EQ; Ahead looks 1024 samples ahead so a cut is in place when a hit arrives. 2x and 4x oversampling add 31 and 37 samples, and an optional FFT buffer spreads Linear and Ahead over four audio blocks for 192 more.</p></li>
           <li><h3>Strength, Max cut &amp; Sharpness</h3><p>Strength sets how readily it cuts and Max cut how deep, from 1 to 36 dB. Sharpness narrows the cuts, Resolution sets how long they persist, and Soft or Hard picks gentle or surgical cutting.</p></li>
           <li><h3>Timing, range &amp; Guard</h3><p>Attack and Release set how fast cuts engage and recover, Guard eases off on drum hits, plucks and consonants, and Low cut, High cut and Tilt keep the cutting where it belongs.</p></li>
-          <li><h3>Stereo, Sidechain &amp; Delta</h3><p>L/R or M/S with Independency from Link to Free and a Balance between the two; Sidechain lets another track steer the cuts, and Delta listen plays only what Unrest removes.</p></li>
+          <li><h3>Focus, Width &amp; Target</h3><p>Drag up on the spectrum to tame a frequency or down to protect it, and drag the bracket ends to set the width, from 1/8 to 4 octaves around 40 Hz to 16 kHz. Click Target to set the detection range around a ringing note; Amount sets how strongly Focus applies.</p></li>
+          <li><h3>Stereo, Sidechain &amp; Delta</h3><p>L/R or M/S with Independence from Link to Free and a Balance between the two; Sidechain lets another track steer the cuts, and Delta listen plays only what Unrest removes.</p></li>
           <li><h3>Analog circuits, Mix &amp; Output</h3><p>Iron, Tube or Opto EQ circuits with Drive shape the active cuts and leave untouched audio clean; Mix blends delay-compensated dry audio back in and Output trims the level.</p></li>
         </ul>
       </div>
@@ -167,12 +168,12 @@
         <div class="edition-copy">
           <span class="tag">In the rack</span>
           <h2 class="title">Main stereo pair and a sidechain on the back.</h2>
-          <p class="lede">Patch the main stereo pair in and out, and send a lead vocal or a snare into the stereo Sidechain inputs so it steers where the cuts land. A signal-flow drawing shows the detector, the dynamic EQ and the analog circuit. There are no CV inputs.</p>
+          <p class="lede">Patch the main stereo pair in and out, and send a lead vocal or a snare into the stereo Sidechain inputs so it steers where the cuts land. A signal-flow drawing shows the detector, Focus, the reduction and the analog circuit, beside the Oversampling and FFT buffer selectors with the latency each adds. There are no CV inputs.</p>
         </div>
         <figure class="shot">
-          <a class="screenshot-link" href="unrest-rack-rear.webp?v=fe9ab25ad5fb" aria-label="View the Unrest Rack Extension rear panel at full size" data-analytics-cta="rear_panel" data-analytics-action="view_screenshot">
-            <img src="unrest-rack-rear.webp?v=fe9ab25ad5fb" width="1508" height="1104" loading="lazy" decoding="async" alt="Unrest 1.0.0f4 rear panel with the signal flow, main stereo input and output, and stereo Sidechain inputs">
-            <span class="shot-caption">Rear panel · 1.0.0f4 development build <span>View full size <span aria-hidden="true">↗</span></span></span>
+          <a class="screenshot-link" href="unrest-rack-rear.webp?v=c999d3b10429" aria-label="View the Unrest Rack Extension rear panel at full size" data-analytics-cta="rear_panel" data-analytics-action="view_screenshot">
+            <img src="unrest-rack-rear.webp?v=c999d3b10429" width="1508" height="1104" loading="lazy" decoding="async" alt="Unrest 1.0.0f9 rear panel with the signal flow, the Oversampling and FFT buffer selectors with their latency, the main stereo input and output, and stereo Sidechain inputs">
+            <span class="shot-caption">Rear panel · 1.0.0f9 development build <span>View full size <span aria-hidden="true">↗</span></span></span>
           </a>
         </figure>
       </div>
@@ -182,15 +183,15 @@
       <div class="wrap workflow-layout">
         <div>
           <span class="tag">Reason Rack Extension</span>
-          <h2 class="title">Sixty-five patches in eight folders.</h2>
-          <p class="lede">Init and 16 quick-start patches at the root, and 48 starter presets in Vocals, Drums, Guitars and Keys, Bass, Sidechain, Mix and Mastering, Surgical Rescue and Zero-Latency Live.</p>
+          <h2 class="title">Forty-four patches in six folders.</h2>
+          <p class="lede">Init and 16 quick-start patches at the root, four of them in Normal at 1x for live input, and 27 more treatments in Bus and Stereo, Circuits, Instruments, Live, Rescue and Sidechain.</p>
         </div>
         <aside class="info-card compatibility" aria-label="Unrest requirements and availability">
           <h3>Requirements &amp; availability</h3>
           <dl class="platforms">
             <div><dt>Format</dt><dd>Rack Extension for Reason · 8U</dd></div>
             <div><dt>Audio &amp; CV</dt><dd>Stereo main I/O, stereo Sidechain In, no CV; latency by mode, compensated by Reason</dd></div>
-            <div><dt>Patches</dt><dd>65 factory patches (Init, 16 quick-start, 48 in folders)</dd></div>
+            <div><dt>Patches</dt><dd>44 factory patches (Init, 16 quick-start, 27 in folders)</dd></div>
             <div><dt>Availability</dt><dd>In development</dd></div>
           </dl>
         </aside>
@@ -202,9 +203,17 @@
         <div class="head">
           <span class="tag">Rack Extension version history</span>
           <h2 class="title">Unrest version history.</h2>
-          <p class="lede">In development for Reason; build 1.0.0f4 (15 December 2026) is the latest.</p>
+          <p class="lede">In development for Reason; build 1.0.0f10 (22 December 2026) is the latest.</p>
         </div>
         <div class="version-history">
+          <article data-development-version="1.0.0f9 – 1.0.0f10">
+            <h3>1.0.0f9 – 1.0.0f10 <span>Release candidates · 21–22 December 2026 · 1.0.0f10 built</span></h3>
+            <p>A smaller factory bank: Init, 16 quick starts (four in Normal at 1x for live input) and 27 treatments in six folders, with a guide to what to adjust first. 1.0.0f10 moves the engine to the shared product library with bit-identical audio.</p>
+          </article>
+          <article data-development-version="1.0.0f6 – 1.0.0f8">
+            <h3>1.0.0f6 – 1.0.0f8 <span>Release candidates · 21 December 2026</span></h3>
+            <p>Focus on the spectrum: tap a frequency, drag up to tame it or down to protect it and resize the bracket, or click Target to set the detection range around a ringing note. A new wordmark, a larger display with the strongest peak and the latency, and a rear that shows the timing cost of each quality option. Soft waits longer before treating a low note as persistent ringing, which changes some Soft patches; Ahead uses less CPU, an optional FFT buffer spreads Linear and Ahead over four audio blocks, and the dry path stays clean through oversampling.</p>
+          </article>
           <article data-development-version="1.0.0f4">
             <h3>1.0.0f4 <span>Release candidate · 15 December 2026 · built</span></h3>
             <p>The realtime controller binds Phase Mode, Oversampling and the sample rate as Reason’s testing build requires, so the device creates there; latency values and sound are unchanged.</p>

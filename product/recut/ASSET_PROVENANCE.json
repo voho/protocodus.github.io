@@ -64,5 +64,36 @@
  "feature_sources": [
   "Examples/Recut/README.md",
   "dist/Recut-SHOP.md"
- ]
+ ],
+ "development_panels": {
+  "reviewed": "2026-12-22",
+  "build_version": "1.1.0f2",
+  "version_on_panel": "1.1.0f2",
+  "source_repository": "protocodus/reason-rack-extensions",
+  "source_branch": "main",
+  "source_commit": "ed534cd7330a0e03f348a5270d47387b2604babd",
+  "note": "The panels in dist/ on Rack origin/main (ed534cd) for build 1.1.0f2, converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
+  "assets": [
+   {
+    "file": "recut-rack-front.webp",
+    "sha256": "3ce7adf5788e596c3727744ace8153056e2a536c0362478b2f8ba5aa8b0a7f95",
+    "source": "dist/Recut_Front.png",
+    "source_sha256": "aac58afd70af21064a864d723d3ce9ec31e7bcfc7db68119ea2956c9e500d225",
+    "pixels": [
+     1508,
+     690
+    ]
+   },
+   {
+    "file": "recut-rack-rear.webp",
+    "sha256": "bc0b94abd7322a557ac31c7d128045dfe7131478f87d9782e5c670ba2684e846",
+    "source": "dist/Recut_Back.png",
+    "source_sha256": "a414b102dac3ccc042283243850dbdbcac83913c099141cb7a415dee78d6120c",
+    "pixels": [
+     1508,
+     690
+    ]
+   }
+  ]
+ }
 }

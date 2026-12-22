@@ -131,19 +131,19 @@
   "style": "realistic: generated wood, instrument and corner layers recorded in Examples/Acukoto/Design/Shop/realistic/layers.json"
  },
  "development_panels": {
-  "reviewed": "2026-12-18",
-  "build_version": "1.0.0f3",
-  "version_on_panel": "1.0.0f3",
+  "reviewed": "2026-12-22",
+  "build_version": "1.0.1f1",
+  "version_on_panel": "1.0.1f1",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "515a5674b036a1cf2a874bec0bab8c37e927444e",
-  "note": "The 1.0.0f3 panels in dist/ on Rack origin/main (515a5674b), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
+  "source_commit": "ed534cd7330a0e03f348a5270d47387b2604babd",
+  "note": "The panels in dist/ on Rack origin/main (ed534cd) for build 1.0.1f1, converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
   "assets": [
    {
     "file": "acukoto-rack-rear.webp",
-    "sha256": "fd2616731dbf8552f91725b67eac434697966df5af4bc98785ab0acf6bbf0963",
+    "sha256": "1b873db5570c00a1fb229ca81df8021ca769b5777c7cab87c839dae6d0c9fdd4",
     "source": "dist/Acukoto_Back.png",
-    "source_sha256": "6c53237e915aadc79b63f61891db7d7695e10858561c65b76cba4c832a0913c9",
+    "source_sha256": "1ff4fae1e6bab471d9281f9f6d93565e5a8c35ae13a3743007cab4b2b7c00c5c",
     "pixels": [
      1508,
      828
@@ -151,8 +151,9 @@
    }
   ],
   "earlier": {
-   "version_on_panel": "0.25.31f1",
-   "source_commit": "0675b16c910c7f5a556ddf25926da89c16d23825"
+   "build_version": "1.0.0f3",
+   "version_on_panel": "1.0.0f3",
+   "source_commit": "515a5674b036a1cf2a874bec0bab8c37e927444e"
   }
  },
  "earlier_publication_check": {
