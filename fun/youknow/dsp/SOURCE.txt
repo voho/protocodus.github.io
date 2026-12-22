@@ -1,0 +1,2 @@
+Built by scripts/youknow/build-dsp.sh from protocodus/virtual-instrument-youknow 07f548bbcb19144980de158a1d311beab8ec2b4d
+with protocodus/dsp-shared-lib f0f3938563eba58f01ed78b19ff61bcc593c6c35 (the instrument's External/ProtocodusDSP gitlink).

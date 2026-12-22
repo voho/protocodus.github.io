@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YouKnow — Play the Circuit-Modelled Synth | Protocodus</title>
+  <meta name="description" content="Play YouKnow, a circuit-modelled 1984 polysynth, with your mouse, computer keyboard or MIDI controller. Six voices, the full front panel, BBD chorus and all 144 built-in tones.">
+  <meta name="theme-color" content="#1d1e21">
+  <link rel="canonical" href="https://protocodus.cz/fun/youknow/">
+  <link rel="icon" href="/assets/images/favicon.svg" type="image/svg+xml">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Protocodus">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:url" content="https://protocodus.cz/fun/youknow/">
+  <meta property="og:title" content="YouKnow — Play the Circuit-Modelled Synth | Protocodus">
+  <meta property="og:description" content="Play YouKnow, a circuit-modelled 1984 polysynth, with your mouse, computer keyboard or MIDI controller. Six voices, the full front panel, BBD chorus and all 144 built-in tones.">
+  <meta property="og:image" content="https://protocodus.cz/fun/youknow/youknow-card.webp">
+  <meta property="og:image:width" content="880">
+  <meta property="og:image:height" content="495">
+  <meta property="og:image:alt" content="YouKnow’s browser player with its front panel sliders and keyboard.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="YouKnow — Play the Circuit-Modelled Synth | Protocodus">
+  <meta name="twitter:description" content="Play YouKnow, a circuit-modelled 1984 polysynth, with your mouse, computer keyboard or MIDI controller. Six voices, the full front panel, BBD chorus and all 144 built-in tones.">
+  <meta name="twitter:image" content="https://protocodus.cz/fun/youknow/youknow-card.webp">
+  <meta name="twitter:image:alt" content="YouKnow’s browser player with its front panel sliders and keyboard.">
+  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./keys.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    "name": "YouKnow",
+    "url": "https://protocodus.cz/fun/youknow/",
+    "applicationCategory": "MultimediaApplication",
+    "operatingSystem": "Web browser",
+    "description": "Play YouKnow, a circuit-modelled 1984 polysynth, with your mouse, computer keyboard or MIDI controller. Six voices, the full front panel, BBD chorus and all 144 built-in tones."
+  }
+  </script>
+  <script defer src="/assets/js/analytics.js"></script>
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-TZZVDH4B" height="0" width="0" style="display:none;visibility:hidden" title="Google Tag Manager"></iframe></noscript>
+  <a class="skip-link" href="#synth">Skip to synth</a>
+  <header class="masthead">
+    <div class="wrap topbar">
+      <img class="cover" src="/product/youknow/shop-cover.webp" width="800" height="800" alt="">
+      <div class="identity"><h1>YouKnow</h1><p>Circuit-modelled 1984 polysynth</p></div>
+      <nav aria-label="Site navigation">
+        <a class="brand" href="/"><img src="/assets/images/logo.svg" width="24" height="24" alt="">Protocodus</a>
+        <a href="/fun/">Fun</a>
+        <a href="/product/youknow/">About YouKnow</a>
+        <a class="shop" href="https://www.reasonstudios.com/shop/rack-extension/youknow-circuit-modelled-synth/?utm_source=protocodus.cz&amp;utm_medium=website&amp;utm_campaign=rack_extensions&amp;utm_content=web_player_shop" data-analytics-cta="web_player_shop" data-analytics-action="open_shop">Get it for Reason <span aria-hidden="true">↗</span></a>
+      </nav>
+    </div>
+  </header>
+  <main id="synth" class="wrap">
+    <noscript><p>Enable JavaScript to play YouKnow.</p></noscript>
+    <section class="instrument" aria-label="Synthesizer">
+      <div class="control-bar">
+        <div class="loaded">
+          <span class="caption">Tone</span>
+          <strong id="current-preset" aria-live="polite">A11</strong>
+          <div class="preset-picker">
+            <button id="preset-previous" type="button" aria-label="Previous tone">‹</button>
+            <label class="visually-hidden" for="preset-select">Tone</label>
+            <select id="preset-select"></select>
+            <button id="preset-next" type="button" aria-label="Next tone">›</button>
+          </div>
+        </div>
+        <div id="master" class="master"></div>
+        <div class="connection"><span id="midi-status" class="status" role="status"></span><button id="midi-connect" type="button">Connect MIDI</button></div>
+        <div class="connection"><span id="audio-status" class="status" role="status">Sound off</span><button id="audio-start" type="button" aria-pressed="false">Start audio</button></div>
+      </div>
+      <div id="panel" class="panel"></div>
+      <section class="key-deck" aria-label="Keys and levers">
+        <div class="keyboard-rail">
+          <div class="levers">
+            <label for="bender">Bender</label><input id="bender" type="range" min="-1" max="1" step="any" value="0">
+            <label for="modulation">Mod</label><input id="modulation" type="range" min="0" max="1" step="any" value="0">
+          </div>
+          <p>Play <kbd>Z–M</kbd> and <kbd>Q–I</kbd>, or click the keys. <kbd>Space</kbd> holds.</p>
+          <div class="octave"><span class="octave-label">Computer keys</span><button id="octave-down" type="button" title="Octave down ([)" aria-label="Shift computer keys down one octave">−</button><span id="keyboard-range" aria-live="polite"></span><button id="octave-up" type="button" title="Octave up (])" aria-label="Shift computer keys up one octave">+</button></div>
+        </div>
+        <div class="key-frame"><div id="keyboard" role="group" aria-label="Synth keyboard"></div></div>
+        <div class="pedal-rail">
+          <div id="performance" class="performance" role="group" aria-label="Performance and unit"></div>
+          <div class="rail-actions">
+            <button id="pedal-hold" class="hold" type="button" aria-pressed="false">Hold</button>
+            <button class="panic" id="panic" type="button">All notes off</button>
+          </div>
+        </div>
+      </section>
+    </section>
+    <aside class="buy" aria-label="Get YouKnow">
+      <p><strong>Like it?</strong> The full YouKnow is a Rack Extension for Reason, with up to 16 voices, eight CV inputs and a tempo-synced LFO.</p>
+      <a class="buy-button" href="https://www.reasonstudios.com/shop/rack-extension/youknow-circuit-modelled-synth/?utm_source=protocodus.cz&amp;utm_medium=website&amp;utm_campaign=rack_extensions&amp;utm_content=web_player_try" data-analytics-cta="web_player_try" data-analytics-action="open_shop">Try it free in Reason <span aria-hidden="true">↗</span></a>
+    </aside>
+  </main>
+  <footer class="wrap credits">
+    <span>© 2026 Protocodus · The browser runs the YouKnow engine compiled from its C++ source.</span>
+    <a href="https://www.reasonstudios.com/shop/browse/?developer=Protocodus">Rack Extension Store</a>
+    <a href="./dsp/LICENSE">License</a>
+    <a href="./dsp/THIRD_PARTY_NOTICES.md">Notices</a>
+  </footer>
+</body>
+</html>
