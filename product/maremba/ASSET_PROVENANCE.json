@@ -432,5 +432,87 @@
   "shop_release_date_field": "2026-10-13",
   "url": "https://www.reasonstudios.com/shop/rack-extension/maremba/",
   "verified_on": "2026-11-06"
+ },
+ "preset_demos": {
+  "added_on": "2026-12-22",
+  "engine_version": "1.7.1",
+  "shop_version": "1.6.5",
+  "source_repository": "protocodus/virtual-instrument-maremba",
+  "source_commit": "d08d3c0ad2882f0c3530d5d9428f0d86d1069b2e",
+  "note": "The README demos the canonical repository commits from Docs/audio/midi through its demo renderer (48 kHz 24-bit WAV), encoded to 256 kb/s MP3 with ffmpeg libmp3lame and no level change.",
+  "assets": [
+   {
+    "number": 1,
+    "preset": "Ambient Cathedral Bloom",
+    "file": "product/maremba/audio/01-ambient-cathedral-bloom.mp3",
+    "length_s": 12.0,
+    "sha256": "778cdee51f8012075a238600f41d1c58b41eae786a80d47d9191f6332d7208b7",
+    "source": "protocodus/virtual-instrument-maremba@d08d3c0ad288:Docs/audio/01-ambient-cathedral-bloom.wav",
+    "source_sha256": "83bfce2231ff8c3d75c9da8eb2a1fe05ac8637251f3e80b40b26e4d88db7dc7f"
+   },
+   {
+    "number": 2,
+    "preset": "Concert Grand Rosewood",
+    "file": "product/maremba/audio/02-concert-grand-rosewood.mp3",
+    "length_s": 12.0,
+    "sha256": "aeb3d349f08b4608dc3fb443f5b477d5e4755fad95a3d809eceefa91976ab04b",
+    "source": "protocodus/virtual-instrument-maremba@d08d3c0ad288:Docs/audio/02-concert-grand-rosewood.wav",
+    "source_sha256": "4c6e67216be8d1a13c0bff3db63f08bc5287bea501a88a7939c72c64b2db0505"
+   },
+   {
+    "number": 4,
+    "preset": "Hard Acrylic Virtuoso",
+    "file": "product/maremba/audio/04-hard-acrylic-virtuoso.mp3",
+    "length_s": 11.5,
+    "sha256": "c4fde5b9c4834a9139b65d34d592fb829c98e4c7a7276a2cdadba766c157ed71",
+    "source": "protocodus/virtual-instrument-maremba@d08d3c0ad288:Docs/audio/04-hard-acrylic-virtuoso.wav",
+    "source_sha256": "2a3de95186673a0ecb85baaaa266e5a99be3c0ca4627bbae0ad5a11540f8a47d"
+   },
+   {
+    "number": 6,
+    "preset": "Rosewood Roll Chorale",
+    "file": "product/maremba/audio/06-rosewood-roll-chorale.mp3",
+    "length_s": 11.4,
+    "sha256": "923e8e00e6c866e58643fda92e59206c534d41cbe38fa3d9982d6d7a51cadc14",
+    "source": "protocodus/virtual-instrument-maremba@d08d3c0ad288:Docs/audio/06-rosewood-roll-chorale.wav",
+    "source_sha256": "0d523ecc7e3d22f15688d266d392bf379088d564bc72bda69df65e683f3feac6"
+   },
+   {
+    "number": 9,
+    "preset": "Guatemalan Charleo",
+    "file": "product/maremba/audio/09-guatemalan-charleo.mp3",
+    "length_s": 11.4,
+    "sha256": "aa4a781ec189375c49ac4fb497b009aa89950b77aabaf4a31ce5c0d0383c5c8c",
+    "source": "protocodus/virtual-instrument-maremba@d08d3c0ad288:Docs/audio/09-guatemalan-charleo.wav",
+    "source_sha256": "980bcc4d94c4b5458ea8bd1a534a4b3bc98df180557f1c0c4f9bf1091330236e"
+   },
+   {
+    "number": 12,
+    "preset": "Birifor Gyil Buzz",
+    "file": "product/maremba/audio/12-birifor-gyil-buzz.mp3",
+    "length_s": 11.8,
+    "sha256": "1a7af3489b7430978afc4db19043b2e0a0a58d7dd8577afe5298d8e56e716369",
+    "source": "protocodus/virtual-instrument-maremba@d08d3c0ad288:Docs/audio/12-birifor-gyil-buzz.wav",
+    "source_sha256": "c36c7badab515d28abafb4830827be0cdecb0e4233cd66435a7240b1b3b4f4cd"
+   },
+   {
+    "number": 13,
+    "preset": "Chopi Timbila Ensemble",
+    "file": "product/maremba/audio/13-chopi-timbila-ensemble.mp3",
+    "length_s": 11.7,
+    "sha256": "21bcb57ec1ed1e0adde96c654488ed5440212f976f2261272b13d4621018316a",
+    "source": "protocodus/virtual-instrument-maremba@d08d3c0ad288:Docs/audio/13-chopi-timbila-ensemble.wav",
+    "source_sha256": "7ff90f85f754d215a93936f0b84252f7509765c01d5c03a1ef8d72ac5404794e"
+   },
+   {
+    "number": 19,
+    "preset": "Kalimba Pick Sparkle",
+    "file": "product/maremba/audio/19-kalimba-pick-sparkle.mp3",
+    "length_s": 11.4,
+    "sha256": "f1077b8d4192b6b84a01790d5c7ad8dbe8f505e97cf0ea7dde195524ab5739ec",
+    "source": "protocodus/virtual-instrument-maremba@d08d3c0ad288:Docs/audio/19-kalimba-pick-sparkle.wav",
+    "source_sha256": "0ddc415c7afca84b1b260e1d5087c5d6b8f4247480a28513246580e6890bfe27"
+   }
+  ]
  }
 }

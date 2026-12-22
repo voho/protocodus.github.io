@@ -355,5 +355,87 @@
     ]
    }
   }
- ]
+ ],
+ "preset_demos": {
+  "added_on": "2026-12-22",
+  "engine_version": "3.7.2",
+  "shop_version": "3.7.2",
+  "source_repository": "protocodus/virtual-instrument-keyra",
+  "source_commit": "c4879f8745543cabadc26f163208eb6c0ab09f47",
+  "note": "The README demos the canonical repository commits from Docs/audio/midi through its demo renderer (48 kHz 24-bit WAV), encoded to 256 kb/s MP3 with ffmpeg libmp3lame and no level change.",
+  "assets": [
+   {
+    "number": 1,
+    "preset": "Concert Grand",
+    "file": "product/keyra/audio/01-concert-grand.mp3",
+    "length_s": 11.2,
+    "sha256": "752815fa460a952e239c9b52b7392ecdfbdea0b3896dd5e54b1a8ef1e728fc5f",
+    "source": "protocodus/virtual-instrument-keyra@c4879f874554:Docs/audio/01-concert-grand.wav",
+    "source_sha256": "18cd631e5166e9d37b79da43ff5cba12743b0f5844aae53eeae07782a84523b0"
+   },
+   {
+    "number": 4,
+    "preset": "Baby Grand",
+    "file": "product/keyra/audio/04-baby-grand.mp3",
+    "length_s": 9.7,
+    "sha256": "bf876313339e2e5198c9ddfddcf364de5f4403be77b124165e0d39711ba34937",
+    "source": "protocodus/virtual-instrument-keyra@c4879f874554:Docs/audio/04-baby-grand.wav",
+    "source_sha256": "244d15b99e587694f544b18fa5eb8237d485ffba0e5df8ca710ac74ab9cfd47a"
+   },
+   {
+    "number": 5,
+    "preset": "Upright",
+    "file": "product/keyra/audio/05-upright.mp3",
+    "length_s": 11.6,
+    "sha256": "c1995cf1153af4a9b68a5c37e9ced35b4801ce0644ba891947663def8d2a2f5a",
+    "source": "protocodus/virtual-instrument-keyra@c4879f874554:Docs/audio/05-upright.wav",
+    "source_sha256": "dc9b1fd6c615575ff1b170942d69643b29a8ee0fd4755fabf34735cda88ed419"
+   },
+   {
+    "number": 6,
+    "preset": "Felt Nocturne",
+    "file": "product/keyra/audio/06-felt-nocturne.mp3",
+    "length_s": 10.7,
+    "sha256": "a3b9fe4eed276c8899ade6bb10db7a4ac9f6728973fe7d4bf11898a75b33e8f9",
+    "source": "protocodus/virtual-instrument-keyra@c4879f874554:Docs/audio/06-felt-nocturne.wav",
+    "source_sha256": "4f8b9c2540fc020c6581fa9748d5127a1fefaa8f9d9fbba28eb4b2827ff0ed04"
+   },
+   {
+    "number": 7,
+    "preset": "Open Strings",
+    "file": "product/keyra/audio/07-open-strings.mp3",
+    "length_s": 11.7,
+    "sha256": "0143cc41488edd7e5b3899bd6dffa3518552b7b5d5609bdf0aaecd650c2dd0a2",
+    "source": "protocodus/virtual-instrument-keyra@c4879f874554:Docs/audio/07-open-strings.wav",
+    "source_sha256": "6f77b579d32826af02c5b7b69207573569fc4cee3c9d875499bf8f8e522b9972"
+   },
+   {
+    "number": 8,
+    "preset": "Distant Hall",
+    "file": "product/keyra/audio/08-distant-hall.mp3",
+    "length_s": 10.8,
+    "sha256": "d8b57290d0e652831ceeb5a5cc537e6b64debac90c52f8fc268d44f36bfae0ed",
+    "source": "protocodus/virtual-instrument-keyra@c4879f874554:Docs/audio/08-distant-hall.wav",
+    "source_sha256": "4f0b3f85c80881ca116422cfe5815e483470555d74ece14a1935d532fadcbd83"
+   },
+   {
+    "number": 9,
+    "preset": "Warm Walnut",
+    "file": "product/keyra/audio/09-warm-walnut.mp3",
+    "length_s": 11.1,
+    "sha256": "6836ea5f9389a097fdd7a12b9a7e426f9b3449b07c95091bebc23cf648d607b5",
+    "source": "protocodus/virtual-instrument-keyra@c4879f874554:Docs/audio/09-warm-walnut.wav",
+    "source_sha256": "b203eac9dbf808b9b6a81015bb462738225fce7d1c73eb38499326c45549fd28"
+   },
+   {
+    "number": 12,
+    "preset": "Pop Upright",
+    "file": "product/keyra/audio/12-pop-upright.mp3",
+    "length_s": 11.6,
+    "sha256": "dc6022b3bffb2b37ddd2b03180792e8e7da77ecb696c52b0ed03ef419b5771c7",
+    "source": "protocodus/virtual-instrument-keyra@c4879f874554:Docs/audio/12-pop-upright.wav",
+    "source_sha256": "93d3572bfe0f2de148c784a0230c54f06770baa18c3333219a1f302de94698eb"
+   }
+  ]
+ }
 }

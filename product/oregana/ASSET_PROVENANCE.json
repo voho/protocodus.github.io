@@ -182,5 +182,87 @@
     ]
    }
   }
- ]
+ ],
+ "preset_demos": {
+  "added_on": "2026-12-22",
+  "engine_version": "0.15.11",
+  "shop_version": "0.14.0",
+  "source_repository": "protocodus/virtual-instrument-oregana",
+  "source_commit": "bdd88db7ceeccb54e1e2366985c357f015389232",
+  "note": "The README demos the canonical repository commits from Docs/audio/midi through its demo renderer (48 kHz 24-bit WAV), encoded to 256 kb/s MP3 with ffmpeg libmp3lame and no level change.",
+  "assets": [
+   {
+    "number": 1,
+    "preset": "Principal 8",
+    "file": "product/oregana/audio/01-principal-8.mp3",
+    "length_s": 12.0,
+    "sha256": "c32a696e8a5620fa55c507e8e2900d7cae0e00b4a53318c950919e0ad26edc3f",
+    "source": "protocodus/virtual-instrument-oregana@bdd88db7ceec:Docs/audio/01-principal-8.wav",
+    "source_sha256": "9dc45d66c5615b821b4eb4de5b0c01d17c54033452734e0bfd0dbec0e5e8bf72"
+   },
+   {
+    "number": 2,
+    "preset": "Gedackt 8",
+    "file": "product/oregana/audio/02-gedackt-8.mp3",
+    "length_s": 12.0,
+    "sha256": "f6af82480a5d57d7830b8c5b7aa19690ee6288226931cd2081b337490b5d99e7",
+    "source": "protocodus/virtual-instrument-oregana@bdd88db7ceec:Docs/audio/02-gedackt-8.wav",
+    "source_sha256": "ad1be98321351c2fd1650e4945513fb402748633699194525042ce8580582b9a"
+   },
+   {
+    "number": 5,
+    "preset": "Voix celeste",
+    "file": "product/oregana/audio/05-voix-celeste.mp3",
+    "length_s": 12.0,
+    "sha256": "75306da00a5a509cb55021e5813f4457d8ed1321db394b3ab82ac07ed8145e0d",
+    "source": "protocodus/virtual-instrument-oregana@bdd88db7ceec:Docs/audio/05-voix-celeste.wav",
+    "source_sha256": "52287d51090f8ce3335d70c7b94b20e6cf67847183e5a82b0dcb987d86db8ecc"
+   },
+   {
+    "number": 7,
+    "preset": "Cornet",
+    "file": "product/oregana/audio/07-cornet.mp3",
+    "length_s": 12.0,
+    "sha256": "cd85421a31bd944014e63f8e9c35a394917945397a4eaefbef5b45fd52c5ca38",
+    "source": "protocodus/virtual-instrument-oregana@bdd88db7ceec:Docs/audio/07-cornet.wav",
+    "source_sha256": "8b226d029ebd3eea366a9141ed85042d45fb7f2bf1d6eb144adc45cba458e652"
+   },
+   {
+    "number": 9,
+    "preset": "Krummhorn",
+    "file": "product/oregana/audio/09-krummhorn.mp3",
+    "length_s": 12.0,
+    "sha256": "7de6ce19f4b3d3278888001c49f751891049a72dd2965a717e134f4a3a2d05e7",
+    "source": "protocodus/virtual-instrument-oregana@bdd88db7ceec:Docs/audio/09-krummhorn.wav",
+    "source_sha256": "9cf57bd33bd061c0bb9233ad7f7f3f25cee134a717bb231856d7e88ea76b8f00"
+   },
+   {
+    "number": 12,
+    "preset": "Trompete",
+    "file": "product/oregana/audio/12-trompete.mp3",
+    "length_s": 12.0,
+    "sha256": "648f7af74ba98db3979b60caff03d70ba924b2633181023c5153eb88235ec6cf",
+    "source": "protocodus/virtual-instrument-oregana@bdd88db7ceec:Docs/audio/12-trompete.wav",
+    "source_sha256": "64fcac2f7921da5876ab87b334513d5b46d37b7b36feec51fc0e8ff0ed4b86a8"
+   },
+   {
+    "number": 14,
+    "preset": "Plenum",
+    "file": "product/oregana/audio/14-plenum.mp3",
+    "length_s": 12.0,
+    "sha256": "16af3407b9f405d29b65368c1eece5e90247608566f73c0336dc85d28c244500",
+    "source": "protocodus/virtual-instrument-oregana@bdd88db7ceec:Docs/audio/14-plenum.wav",
+    "source_sha256": "f3a5fab10aff8469142914af58d835d00a03e7ee7781108793016678fabb4730"
+   },
+   {
+    "number": 17,
+    "preset": "Tutti",
+    "file": "product/oregana/audio/17-tutti.mp3",
+    "length_s": 12.0,
+    "sha256": "eec1db92f0e05121bdc2995e4caa34856999cbea87a796202a1525f15e417ef6",
+    "source": "protocodus/virtual-instrument-oregana@bdd88db7ceec:Docs/audio/17-tutti.wav",
+    "source_sha256": "a43a5265b5530e306ca9a61a3da826cebe5849b30f9f414091e820d55d3ff6d9"
+   }
+  ]
+ }
 }

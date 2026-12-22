@@ -228,5 +228,87 @@
     "source_sha256": "32ea9b3d0294aa1880280d45d30f5ba1023f423aadd7b358c4728263a4f747e4"
    }
   ]
+ },
+ "preset_demos": {
+  "added_on": "2026-12-22",
+  "engine_version": "0.10.4",
+  "shop_version": "0.10.0",
+  "source_repository": "protocodus/virtual-instrument-respira",
+  "source_commit": "5c99c28ea50f3a499359af41c5a66e1f12c3d264",
+  "note": "The README demos the canonical repository commits from Docs/audio/midi through its demo renderer (48 kHz 24-bit WAV), encoded to 256 kb/s MP3 with ffmpeg libmp3lame and no level change.",
+  "assets": [
+   {
+    "number": 1,
+    "preset": "Clarinet Solo",
+    "file": "product/respira/audio/01-clarinet-solo.mp3",
+    "length_s": 11.2,
+    "sha256": "22e5f8ca67cf09005be36e5380abc328e71feda738886f1e69104b9b36199128",
+    "source": "protocodus/virtual-instrument-respira@5c99c28ea50f:Docs/audio/01-clarinet-solo.wav",
+    "source_sha256": "9a629dde500f09fa0038848e6d6aff8841425133e846b607bdf917c852e6cee6"
+   },
+   {
+    "number": 2,
+    "preset": "Bassoon Low",
+    "file": "product/respira/audio/02-bassoon-low.mp3",
+    "length_s": 9.6,
+    "sha256": "d50f85499611978900b105e9becd2143249835faa4968055ba26cfd73f4e3e07",
+    "source": "protocodus/virtual-instrument-respira@5c99c28ea50f:Docs/audio/02-bassoon-low.wav",
+    "source_sha256": "57e19f31ef6951d66aa74c92d83b4e6a3b10afffb0037665c2774fb67c372011"
+   },
+   {
+    "number": 3,
+    "preset": "Violin Folk",
+    "file": "product/respira/audio/03-violin-folk.mp3",
+    "length_s": 10.4,
+    "sha256": "32b07e1422e15d6f43d6dc9d055a48d41202e19e3084541e8f08bdd782ac02a6",
+    "source": "protocodus/virtual-instrument-respira@5c99c28ea50f:Docs/audio/03-violin-folk.wav",
+    "source_sha256": "04b9d7c0aeae71c70cf4af4922278ae9d69a4febb0fc7f0d26ac4f5c08dfc005"
+   },
+   {
+    "number": 4,
+    "preset": "Paris Musette",
+    "file": "product/respira/audio/04-paris-musette.mp3",
+    "length_s": 10.7,
+    "sha256": "9f5d87784ed528bdbf2fe0b03f864d44f3697cab4bcdb15fb6bd8d36e71505fc",
+    "source": "protocodus/virtual-instrument-respira@5c99c28ea50f:Docs/audio/04-paris-musette.wav",
+    "source_sha256": "ae197a89228fb94374099f1f79e4e406849d5914b6f68eef694a42e893e6fdeb"
+   },
+   {
+    "number": 5,
+    "preset": "Tango Bandoneon",
+    "file": "product/respira/audio/05-tango-bandoneon.mp3",
+    "length_s": 11.2,
+    "sha256": "c6ac259beb15114b94b8aa23b42251c11120b254417a6bc19c01d3a4de664544",
+    "source": "protocodus/virtual-instrument-respira@5c99c28ea50f:Docs/audio/05-tango-bandoneon.wav",
+    "source_sha256": "1fbdbf4dbf39536a25cda4e040c899162f1b1e10f30474b1e658487f49a47c71"
+   },
+   {
+    "number": 6,
+    "preset": "Organ Bellows",
+    "file": "product/respira/audio/06-organ-bellows.mp3",
+    "length_s": 10.6,
+    "sha256": "1250f321bbe5e970e401331722f25da2e04a9e4f43f872f8623f57350edc6c5d",
+    "source": "protocodus/virtual-instrument-respira@5c99c28ea50f:Docs/audio/06-organ-bellows.wav",
+    "source_sha256": "b5aff7a860ae4b728449798bcb9d1d5f790c40a7ef4d029e0f44ae349d5226f5"
+   },
+   {
+    "number": 7,
+    "preset": "Bright Oboe",
+    "file": "product/respira/audio/07-bright-oboe.mp3",
+    "length_s": 9.8,
+    "sha256": "8eccc1ba6c57b4f3689188642874b9d12b991079234e4dfaac6bc16b2b2d23bd",
+    "source": "protocodus/virtual-instrument-respira@5c99c28ea50f:Docs/audio/07-bright-oboe.wav",
+    "source_sha256": "9a4064164140a2d850c9e8eef618482b160b5caa3fa261b84ee7dec4bde8c1d6"
+   },
+   {
+    "number": 8,
+    "preset": "Master Tutti",
+    "file": "product/respira/audio/08-master-tutti.mp3",
+    "length_s": 8.7,
+    "sha256": "f389402ecfc61845a476e5819520ee394ae97f66d1ebf35fee41172170dc7e73",
+    "source": "protocodus/virtual-instrument-respira@5c99c28ea50f:Docs/audio/08-master-tutti.wav",
+    "source_sha256": "b176f8a62817f1ecfc27e46fa893f9304dc2e20b2bb91bf40d57b727dfb299e0"
+   }
+  ]
  }
 }

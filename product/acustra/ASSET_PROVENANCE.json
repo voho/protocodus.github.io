@@ -390,5 +390,87 @@
    "url": "https://www.reasonstudios.com/shop/rack-extension/acustra-acoustic-guitar/",
    "verified_on": "2026-11-06"
   }
- ]
+ ],
+ "preset_demos": {
+  "added_on": "2026-12-22",
+  "engine_version": "1.9.98",
+  "shop_version": "1.9.41",
+  "source_repository": "protocodus/virtual-instrument-acustra",
+  "source_commit": "77236ad77a9325e28cbbb39c32f689b79623457f",
+  "note": "The README demos the canonical repository commits from Docs/audio/midi through its demo renderer (48 kHz 24-bit WAV), encoded to 256 kb/s MP3 with ffmpeg libmp3lame and no level change.",
+  "assets": [
+   {
+    "number": 1,
+    "preset": "Dreadnought Steel",
+    "file": "product/acustra/audio/01-dreadnought-steel.mp3",
+    "length_s": 11.7,
+    "sha256": "ef0a69eb7011631827717b6ec868a61a7869eaa24481df97f31eb2bac0ac51af",
+    "source": "protocodus/virtual-instrument-acustra@77236ad77a93:Docs/audio/01-dreadnought-steel.wav",
+    "source_sha256": "88b88fd4b8f696ed0d3f145bd61f4ed1ea713313e6780fac891c520545034f0d"
+   },
+   {
+    "number": 2,
+    "preset": "Parlor Steel Fingerstyle",
+    "file": "product/acustra/audio/02-parlor-steel-fingerstyle.mp3",
+    "length_s": 11.6,
+    "sha256": "a760aab8edbc6f3ef76794554aa987be55a10e85735772722e2ffe41b959077c",
+    "source": "protocodus/virtual-instrument-acustra@77236ad77a93:Docs/audio/02-parlor-steel-fingerstyle.wav",
+    "source_sha256": "08d118bf9c188abb32b4b361d5acc72e1c8971c436e63bf5eb1126731f353087"
+   },
+   {
+    "number": 3,
+    "preset": "Mahogany Steel Thumb",
+    "file": "product/acustra/audio/03-mahogany-steel-thumb.mp3",
+    "length_s": 11.8,
+    "sha256": "5f76d572f2bc6dcc1845e4fc42008fa72917ad0b9daa213d48fd9a4789c473fc",
+    "source": "protocodus/virtual-instrument-acustra@77236ad77a93:Docs/audio/03-mahogany-steel-thumb.wav",
+    "source_sha256": "d6ec0e3c9b3bcaf20bde19c87888ffd8a20854bea95b705dd7743a9a4f5c97a9"
+   },
+   {
+    "number": 4,
+    "preset": "Jumbo Steel Pick",
+    "file": "product/acustra/audio/04-jumbo-steel-pick.mp3",
+    "length_s": 11.1,
+    "sha256": "bc3a1b2433c54df15d92e561f554a55988a7017268f6c93f64a18f952a6bfbfe",
+    "source": "protocodus/virtual-instrument-acustra@77236ad77a93:Docs/audio/04-jumbo-steel-pick.wav",
+    "source_sha256": "e9bf291504358e9a2e9356d45e16aeb94f42dd34a54bcb691bca379d531d386b"
+   },
+   {
+    "number": 5,
+    "preset": "Palm Muted Steel Pick",
+    "file": "product/acustra/audio/05-palm-muted-steel-pick.mp3",
+    "length_s": 11.2,
+    "sha256": "332233c7723db58c8e86df126a8447d3c53e7c8d8121c790ac091594b20fabc0",
+    "source": "protocodus/virtual-instrument-acustra@77236ad77a93:Docs/audio/05-palm-muted-steel-pick.wav",
+    "source_sha256": "f4ce005f18ce8180e92486b9834a4e0fb16cdf5b9e709bcc3baa40f65c1845ae"
+   },
+   {
+    "number": 6,
+    "preset": "DADGAD Mono Mic",
+    "file": "product/acustra/audio/06-dadgad-mono-mic.mp3",
+    "length_s": 11.2,
+    "sha256": "02331989c9e8ca948f0a23d86d73b4e7364c0376016d1d2ce3f28d61d8d018b3",
+    "source": "protocodus/virtual-instrument-acustra@77236ad77a93:Docs/audio/06-dadgad-mono-mic.wav",
+    "source_sha256": "697bba8b3310983a6f0ab21d73aa52626bd68f86eb32e521b32af10fa84a78d4"
+   },
+   {
+    "number": 7,
+    "preset": "Open G Slide-ready",
+    "file": "product/acustra/audio/07-open-g-slide-ready.mp3",
+    "length_s": 11.5,
+    "sha256": "779839a8ff7bd86f3c3da99e3d0414034b42230a3866e7b3871e5b4d8787b1bd",
+    "source": "protocodus/virtual-instrument-acustra@77236ad77a93:Docs/audio/07-open-g-slide-ready.wav",
+    "source_sha256": "a35a5196b8c9d23a9b6a51cb2fcdb7165abf656c5ce86af5f45b519f4167db70"
+   },
+   {
+    "number": 8,
+    "preset": "Piezo Stage Steel",
+    "file": "product/acustra/audio/08-piezo-stage-steel.mp3",
+    "length_s": 10.6,
+    "sha256": "f602fde6630aa91bdbb999ef7cc04721cb8a0f01952e98afe76367231353831a",
+    "source": "protocodus/virtual-instrument-acustra@77236ad77a93:Docs/audio/08-piezo-stage-steel.wav",
+    "source_sha256": "edd73e6663ef4f2ce25a851a6485b75e3a603ac29dec53fc9a6ffcc1e0c2f627"
+   }
+  ]
+ }
 }
