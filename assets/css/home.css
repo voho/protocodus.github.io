@@ -89,3 +89,14 @@
   .rack-list .product-card { grid-template-columns: 2.75rem minmax(0, 1fr) auto; gap: .75rem; }
   .rack-list .product-shot img { width: 2.75rem; height: 2.75rem; }
 }
+/* Latest Shop releases and updates, above the full catalogue. */
+.featured-shop { margin-bottom: clamp(2.5rem, 5vw, 3.5rem); }
+.featured-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; margin-top: 1rem; padding: 0; list-style: none; }
+.featured-card { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: 1rem; padding: 1rem; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); }
+.featured-shot img { width: 100%; height: auto; border-radius: var(--radius-sm); }
+.featured-label { color: var(--accent); font-size: .8125rem; font-weight: 600; }
+.featured-card h3 { margin-top: .2rem; font-size: 1.125rem; font-weight: 500; }
+.featured-card p { margin-top: .35rem; color: var(--fg-muted); font-size: .875rem; line-height: 1.55; }
+.featured-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .8rem; }
+.featured-actions .btn { min-height: 40px; padding: .45rem .8rem; font-size: .875rem; }
+@media (max-width: 1100px) { .featured-list { grid-template-columns: 1fr; } }

@@ -16,6 +16,9 @@ devices (owner, 2026-12-22).
   free button), `scripts/render-media.mjs` writes the one in the media band,
   and `npm run test:static` fails on a page or band without one. Run both
   scripts after adding a band or publishing a page.
+- The home page's "Latest in the Reason Shop" strip shows the newest Shop
+  releases and updates with Buy and Try it free buttons; refresh it with each
+  Shop sync.
 - A device that is not in the Shop has no Shop page, so it gets no Buy or Try
   button.
 - Prices, sales and trials are the Shop's: do not print a price that can go
