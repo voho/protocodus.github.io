@@ -3,3 +3,20 @@
 Before adding 3D models, textures or other assets to a game under `fun/`, read
 [docs/game-dev-tools.md](docs/game-dev-tools.md): it lists the approved asset
 sources and tools, their licenses, and when to use each.
+
+## Product pages and the Reason Shop
+
+The site's job is to send visitors to the Reason Shop to buy or try the
+devices (owner, 2026-12-22).
+
+- Every band of a product page in the Shop ends with a Buy and a Try it free
+  button to its Shop page; the hero carries the official Shop badge and a
+  Try it free link. `scripts/shop-cta.mjs` writes them from
+  `product/STORE_SNAPSHOT.json` (a `"price": "free"` listing gets one Get it
+  free button), `scripts/render-media.mjs` writes the one in the media band,
+  and `npm run test:static` fails on a page or band without one. Run both
+  scripts after adding a band or publishing a page.
+- A device that is not in the Shop has no Shop page, so it gets no Buy or Try
+  button.
+- Prices, sales and trials are the Shop's: do not print a price that can go
+  stale, and do not invent reviews, user numbers or urgency.

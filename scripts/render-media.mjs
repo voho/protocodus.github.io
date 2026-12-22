@@ -1,5 +1,6 @@
 // Static, crawlable product demos. Run with --check in CI or without it to regenerate.
 import { readFile, writeFile } from 'node:fs/promises';
+import { shopCta } from './shop-cta.mjs';
 const root = new URL('../', import.meta.url);
 const media = JSON.parse(await readFile(new URL('product/MEDIA.json', root), 'utf8'));
 const escape = value => String(value).replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
@@ -15,6 +16,9 @@ for (const product of new Set([...media.videos, ...media.playlists].map(item => 
     : '';
   // Bloomer's existing audio player owns the hero’s #listen link.
   const mediaId = product === 'bloomer' ? 'watch' : 'listen';
+  const path = new URL(`product/${product}/index.html`, root);
+  const html = await readFile(path, 'utf8');
+  const title = html.match(/<h1 class="hero-title">([^<]+)<\/h1>/)?.[1];
   const content = `    <!-- product-media:start -->
     <section class="band product-media" id="${mediaId}">
       <div class="wrap">
@@ -29,11 +33,9 @@ for (const product of new Set([...media.videos, ...media.playlists].map(item => 
           <div class="playlist-heading"><h3>SoundCloud playlist</h3><a href="${escape(playlist.permalink_url)}" data-analytics-cta="soundcloud_${playlist.id}" data-analytics-action="listen_demo">${playlist.track_count} ${playlist.track_count === 1 ? 'demo' : 'demos'} · Open playlist ↗</a></div>
           <iframe class="soundcloud-player" data-media-id="${product}-playlist-${playlist.id}" title="${escape(playlist.title)} on SoundCloud" width="100%" height="300" scrolling="no" loading="lazy" allow="autoplay; encrypted-media" src="https://w.soundcloud.com/player/?url=https%3A%2F%2Fapi.soundcloud.com%2Fplaylists%2F${playlist.id}&amp;color=%2387d7be&amp;auto_play=false&amp;hide_related=true&amp;show_comments=false&amp;show_user=true&amp;show_reposts=false&amp;visual=false"></iframe>
         </div>`).join('\n        ')}
-      </div>
+${shopCta(product, title, mediaId)}      </div>
     </section>
     <!-- product-media:end -->`.replace(/[ \t]+$/gm, '');
-  const path = new URL(`product/${product}/index.html`, root);
-  const html = await readFile(path, 'utf8');
   const marker = /    <!-- product-media:start -->[\s\S]*?    <!-- product-media:end -->/;
   if (!marker.test(html)) throw new Error(`${product}: missing media markers`);
   const next = html.replace(marker, () => content);

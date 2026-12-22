@@ -1154,7 +1154,8 @@
         }
       ],
       "accepted_version": "2.0.1f1",
-      "accepted_version_basis": "The Shop rear prints 2.0.1f1; the Shop front and cover are byte for byte dist/Remix_Front.png and dist/Remix_Thumbnail_800.png on Rack main."
+      "accepted_version_basis": "The Shop rear prints 2.0.1f1; the Shop front and cover are byte for byte dist/Remix_Front.png and dist/Remix_Thumbnail_800.png on Rack main.",
+      "price": "free"
     },
     {
       "product": "respira",
