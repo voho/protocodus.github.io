@@ -215,7 +215,7 @@
       name = 'file_download';
       params.file_name = url.pathname.split('/').at(-1);
       params.file_extension = file || '';
-    } else if (/(^|\.)(linkedin\.com|youtube\.com|youtu\.be|soundcloud\.com|facebook\.com|instagram\.com)$/.test(url.hostname)) name = 'social_click';
+    } else if (/(^|\.)(linkedin\.com|youtube\.com|youtu\.be|soundcloud\.com|facebook\.com|instagram\.com|reddit\.com)$/.test(url.hostname)) name = 'social_click';
     else if (url.origin !== location.origin) name = 'outbound_click';
     else name = products.has(item) && /^\/product\/[^/]+\/(?:index.html)?$/.test(url.pathname)
       && url.pathname.replace(/index\.html$/, '') !== path ? 'select_item' : 'navigation_click';
