@@ -60,40 +60,40 @@
   "protocodus/virtual-instrument-oregana README.md"
  ],
  "public_release": {
-  "version": "0.12.3",
+  "version": "0.14.0",
   "url": "https://www.reasonstudios.com/shop/rack-extension/oregana-church-organ/",
-  "accepted_version": "0.12.3f1",
-  "accepted_version_basis": "The Shop article is 0.12.3 and 0.12.3f1 is its only build in Rack dist/; the Shop gallery panels print 0.12.5f1.",
+  "accepted_version": "0.14.0f1",
+  "accepted_version_basis": "The Shop rear prints 0.14.0f1.",
   "shop_release_date_field": "2026-11-24",
-  "verified_on": "2026-11-28"
+  "verified_on": "2026-12-22"
  },
  "current_shop_gallery": {
-  "checked_on": "2026-11-28",
-  "version": "0.12.3",
+  "checked_on": "2026-12-22",
+  "version": "0.14.0",
   "url": "https://www.reasonstudios.com/shop/rack-extension/oregana-church-organ/",
-  "note": "Shop gallery originals converted to WebP quality 92 at their full dimensions with Pillow 11.0.0 (method 6); the cover PNG is copied byte for byte.",
+  "note": "Shop gallery originals converted to WebP quality 92 at their full dimensions with Pillow 13.0.0 (method 6); the cover PNG is copied byte for byte.",
   "assets": [
    {
     "file": "product/oregana/shop-front.webp",
     "role": "front",
-    "sha256": "d77a5c0f02237cc44f983da7ec722cf59fb025a9e033ceddb53930258dc22312",
+    "sha256": "df3e22867e9c2d634ed20b75dbdd2d11529614472e7fbfa4cc5d03d933444bbf",
     "dimensions": [
      1508,
      1104
     ],
-    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Oregana/pictures/Oregana_Front.png",
-    "source_sha256": "6fb14ce7446cc6fccb5075f934ed33f4ffe51dc829322f231a212f68e815c1bb"
+    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Oregana/pictures/Oregana_0_14_0_Front.png",
+    "source_sha256": "449b917834c970459b3dfa60ba39e60600d1d6004782bf03442bb78597272b99"
    },
    {
     "file": "product/oregana/shop-rear.webp",
     "role": "rear",
-    "sha256": "1ac55cf203063c8b35b39e1c595ee5ac559dcd156d6d8d8360e8100bdd847408",
+    "sha256": "d2b2cf610c24da0b61d37265789739262e054541dcd0a41fff8f6a236aab22c7",
     "dimensions": [
      1508,
      1104
     ],
-    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Oregana/pictures/Oregana_Back.png",
-    "source_sha256": "c9a2c0aa4b281e564a9efa51e8fe2030098a0f7b7c61551b06ffe67aca2f9ab5"
+    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Oregana/pictures/Oregana_0_14_0_Back.png",
+    "source_sha256": "5de9b738a0cd90eb13bc32435b99e563b0f5b75ab060c2328523e64ed699ce91"
    },
    {
     "file": "product/oregana/shop-cover.webp",
@@ -103,7 +103,7 @@
      800,
      800
     ],
-    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/34867/Oregana_Thumbnail_800.png",
+    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/35028/Oregana_Thumbnail_800.png",
     "source_sha256": "feabb8e3ca4d96ac659d85d3238d8739717e9de710ed7f2ad1a2eb95e15bdfc0"
    },
    {
@@ -114,9 +114,73 @@
      800,
      800
     ],
-    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/34867/Oregana_Thumbnail_800.png",
+    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/35028/Oregana_Thumbnail_800.png",
     "source_sha256": "feabb8e3ca4d96ac659d85d3238d8739717e9de710ed7f2ad1a2eb95e15bdfc0"
    }
   ]
- }
+ },
+ "earlier_public_releases": [
+  {
+   "public_release": {
+    "version": "0.12.3",
+    "url": "https://www.reasonstudios.com/shop/rack-extension/oregana-church-organ/",
+    "accepted_version": "0.12.3f1",
+    "accepted_version_basis": "The Shop article is 0.12.3 and 0.12.3f1 is its only build in Rack dist/; the Shop gallery panels print 0.12.5f1.",
+    "shop_release_date_field": "2026-11-24",
+    "verified_on": "2026-11-28"
+   },
+   "shop_gallery": {
+    "checked_on": "2026-11-28",
+    "version": "0.12.3",
+    "url": "https://www.reasonstudios.com/shop/rack-extension/oregana-church-organ/",
+    "note": "Shop gallery originals converted to WebP quality 92 at their full dimensions with Pillow 11.0.0 (method 6); the cover PNG is copied byte for byte.",
+    "assets": [
+     {
+      "file": "product/oregana/shop-front.webp",
+      "role": "front",
+      "sha256": "d77a5c0f02237cc44f983da7ec722cf59fb025a9e033ceddb53930258dc22312",
+      "dimensions": [
+       1508,
+       1104
+      ],
+      "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Oregana/pictures/Oregana_Front.png",
+      "source_sha256": "6fb14ce7446cc6fccb5075f934ed33f4ffe51dc829322f231a212f68e815c1bb"
+     },
+     {
+      "file": "product/oregana/shop-rear.webp",
+      "role": "rear",
+      "sha256": "1ac55cf203063c8b35b39e1c595ee5ac559dcd156d6d8d8360e8100bdd847408",
+      "dimensions": [
+       1508,
+       1104
+      ],
+      "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Oregana/pictures/Oregana_Back.png",
+      "source_sha256": "c9a2c0aa4b281e564a9efa51e8fe2030098a0f7b7c61551b06ffe67aca2f9ab5"
+     },
+     {
+      "file": "product/oregana/shop-cover.webp",
+      "role": "cover",
+      "sha256": "3d50366dff3f5f6ab43bd4121b354c59f0a95a47a20bc3426aa222fbf5e88cea",
+      "dimensions": [
+       800,
+       800
+      ],
+      "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/34867/Oregana_Thumbnail_800.png",
+      "source_sha256": "feabb8e3ca4d96ac659d85d3238d8739717e9de710ed7f2ad1a2eb95e15bdfc0"
+     },
+     {
+      "file": "product/oregana/Oregana_Thumbnail_800.png",
+      "role": "social",
+      "sha256": "feabb8e3ca4d96ac659d85d3238d8739717e9de710ed7f2ad1a2eb95e15bdfc0",
+      "dimensions": [
+       800,
+       800
+      ],
+      "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/34867/Oregana_Thumbnail_800.png",
+      "source_sha256": "feabb8e3ca4d96ac659d85d3238d8739717e9de710ed7f2ad1a2eb95e15bdfc0"
+     }
+    ]
+   }
+  }
+ ]
 }

@@ -163,7 +163,9 @@
   "earlier": {
    "version_on_panel": "3.5.0f1",
    "source_commit": "0675b16c910c7f5a556ddf25926da89c16d23825"
-  }
+  },
+  "removed_on": "2026-12-22",
+  "removed_reason": "The Shop release 3.7.2 (3.7.2f4) is the latest build on Rack main, so the page shows only the Shop gallery."
  },
  "earlier_reviews": [
   {
@@ -231,40 +233,40 @@
   }
  ],
  "public_release": {
-  "version": "2.24.0",
+  "version": "3.7.2",
   "url": "https://www.reasonstudios.com/shop/rack-extension/keyra-modelled-grand-piano/",
-  "accepted_version": "2.24.0f3",
-  "accepted_version_basis": "The Shop rear prints no build; 2.24.0f3 is the last 2.24.0 build in Rack dist/, inferred, not read from the portal.",
+  "accepted_version": "3.7.2f4",
+  "accepted_version_basis": "The Shop rear prints 3.7.2f4, and the Shop front, rear and cover are byte for byte dist/Keyra_Front.png, Keyra_Back.png and Keyra_Thumbnail_800.png of the 3.7.2f4 build on Rack main.",
   "shop_release_date_field": "2026-11-24",
-  "verified_on": "2026-11-28"
+  "verified_on": "2026-12-22"
  },
  "current_shop_gallery": {
-  "checked_on": "2026-11-28",
-  "version": "2.24.0",
+  "checked_on": "2026-12-22",
+  "version": "3.7.2",
   "url": "https://www.reasonstudios.com/shop/rack-extension/keyra-modelled-grand-piano/",
-  "note": "Shop gallery originals converted to WebP quality 92 at their full dimensions with Pillow 11.0.0 (method 6); the cover PNG is copied byte for byte.",
+  "note": "Shop gallery originals converted to WebP quality 92 at their full dimensions with Pillow 13.0.0 (method 6); the cover PNG is copied byte for byte.",
   "assets": [
    {
     "file": "product/keyra/shop-front.webp",
     "role": "front",
-    "sha256": "011d600d3d15300dff0c10a3e8663e495109917be204ccbf5e667268a5d1759a",
+    "sha256": "6586957d9cf87e83bc9dda2aeb4653b9f512cca6aa4a91e06e171a2c1e36f654",
     "dimensions": [
-     1508,
-     690
+     1457,
+     1200
     ],
-    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Keyra/pictures/Keyra_Front.png",
-    "source_sha256": "5b0191382a68cf94e93d5110c9ea1eea300cf108ad122eccd3602c4bd5538340"
+    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Keyra/pictures/Keyra_3_7_2_Front.png",
+    "source_sha256": "ffcf9797edb5233de6c89a866e1fed307f31d2d1bc7d492c5b7274ec810132f9"
    },
    {
     "file": "product/keyra/shop-rear.webp",
     "role": "rear",
-    "sha256": "e495423c632e817341f05abf0ee9f26b8af2efa216cc287d3ef510615dc98072",
+    "sha256": "e9e1935ab6006920ce7aa8cf1278913a152d6ee4c9882fb15979da238d151729",
     "dimensions": [
-     1508,
-     690
+     1457,
+     1200
     ],
-    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Keyra/pictures/Keyra_Back.png",
-    "source_sha256": "42dcf5e6bdacc70427bb00b1bc369a57db3622240a8887c266d3ce986a876285"
+    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Keyra/pictures/Keyra_3_7_2_Back.png",
+    "source_sha256": "449c7e1f4b59ad0c4371a661cfc6f06be15b59fb297536d22af71cbfeceb66fa"
    },
    {
     "file": "product/keyra/shop-cover.webp",
@@ -274,7 +276,7 @@
      800,
      800
     ],
-    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/34866/Keyra_Thumbnail_800.png",
+    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/35329/Keyra_Thumbnail_800.png",
     "source_sha256": "1fcdfeb259e1fca1f3c23dd472f28be6a68438d460311622bd3af981a232fa2a"
    },
    {
@@ -285,9 +287,73 @@
      800,
      800
     ],
-    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/34866/Keyra_Thumbnail_800.png",
+    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/35329/Keyra_Thumbnail_800.png",
     "source_sha256": "1fcdfeb259e1fca1f3c23dd472f28be6a68438d460311622bd3af981a232fa2a"
    }
   ]
- }
+ },
+ "earlier_public_releases": [
+  {
+   "public_release": {
+    "version": "2.24.0",
+    "url": "https://www.reasonstudios.com/shop/rack-extension/keyra-modelled-grand-piano/",
+    "accepted_version": "2.24.0f3",
+    "accepted_version_basis": "The Shop rear prints no build; 2.24.0f3 is the last 2.24.0 build in Rack dist/, inferred, not read from the portal.",
+    "shop_release_date_field": "2026-11-24",
+    "verified_on": "2026-11-28"
+   },
+   "shop_gallery": {
+    "checked_on": "2026-11-28",
+    "version": "2.24.0",
+    "url": "https://www.reasonstudios.com/shop/rack-extension/keyra-modelled-grand-piano/",
+    "note": "Shop gallery originals converted to WebP quality 92 at their full dimensions with Pillow 11.0.0 (method 6); the cover PNG is copied byte for byte.",
+    "assets": [
+     {
+      "file": "product/keyra/shop-front.webp",
+      "role": "front",
+      "sha256": "011d600d3d15300dff0c10a3e8663e495109917be204ccbf5e667268a5d1759a",
+      "dimensions": [
+       1508,
+       690
+      ],
+      "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Keyra/pictures/Keyra_Front.png",
+      "source_sha256": "5b0191382a68cf94e93d5110c9ea1eea300cf108ad122eccd3602c4bd5538340"
+     },
+     {
+      "file": "product/keyra/shop-rear.webp",
+      "role": "rear",
+      "sha256": "e495423c632e817341f05abf0ee9f26b8af2efa216cc287d3ef510615dc98072",
+      "dimensions": [
+       1508,
+       690
+      ],
+      "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Keyra/pictures/Keyra_Back.png",
+      "source_sha256": "42dcf5e6bdacc70427bb00b1bc369a57db3622240a8887c266d3ce986a876285"
+     },
+     {
+      "file": "product/keyra/shop-cover.webp",
+      "role": "cover",
+      "sha256": "5ec3204e5e912756976f99bbad973a54a35403066e2a066753fe60afb64e42bf",
+      "dimensions": [
+       800,
+       800
+      ],
+      "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/34866/Keyra_Thumbnail_800.png",
+      "source_sha256": "1fcdfeb259e1fca1f3c23dd472f28be6a68438d460311622bd3af981a232fa2a"
+     },
+     {
+      "file": "product/keyra/Keyra_Thumbnail_800.png",
+      "role": "social",
+      "sha256": "1fcdfeb259e1fca1f3c23dd472f28be6a68438d460311622bd3af981a232fa2a",
+      "dimensions": [
+       800,
+       800
+      ],
+      "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/34866/Keyra_Thumbnail_800.png",
+      "source_sha256": "1fcdfeb259e1fca1f3c23dd472f28be6a68438d460311622bd3af981a232fa2a"
+     }
+    ]
+   }
+  }
+ ]
 }

@@ -1,8 +1,22 @@
 {
-  "verified_at": "2026-12-21",
+  "verified_at": "2026-12-22",
   "youtube_channel": "https://www.youtube.com/@protocodus",
   "soundcloud_profile": "https://soundcloud.com/protocodus",
   "videos": [
+    {
+      "id": "LL5CLVd7eZs",
+      "title": "I Made Drums Play Chords 🤯 | Protocodus ReForm for Reason",
+      "product": "reform",
+      "url": "https://www.youtube.com/watch?v=LL5CLVd7eZs",
+      "kind": "video"
+    },
+    {
+      "id": "V9HwfSwv3O4",
+      "title": "Protocodus Remix | FREE Advanced Crossfader for Reason!",
+      "product": "remix",
+      "url": "https://www.youtube.com/watch?v=V9HwfSwv3O4",
+      "kind": "video"
+    },
     {
       "id": "-Sgp_-GPXSE",
       "title": "Protocodus Keyra | Modelled Piano for Reason — Chopin, Liszt & Rachmaninoff",
@@ -348,6 +362,13 @@
     }
   ],
   "playlists": [
+    {
+      "id": 2349313650,
+      "title": "Keyra sound demos - v3",
+      "product": "keyra",
+      "permalink_url": "https://soundcloud.com/protocodus/sets/keyra-sound-demos-v3",
+      "track_count": 74
+    },
     {
       "id": 2345858310,
       "title": "Reboot sound demos - v1",

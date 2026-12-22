@@ -2,40 +2,40 @@
  "product": "Remix",
  "availability": "published",
  "public_release": {
-  "version": "2.0.0",
+  "version": "2.0.1",
   "url": "https://www.reasonstudios.com/shop/rack-extension/remix-crossfader/",
-  "accepted_version": "2.0.0f5",
-  "accepted_version_basis": "The Shop gallery front, rear and thumbnail are byte for byte dist/Remix_Front.png, Remix_Back.png and Remix_Thumbnail_800.png of the 2.0.0f5 build on Rack main.",
+  "accepted_version": "2.0.1f1",
+  "accepted_version_basis": "The Shop rear prints 2.0.1f1; the Shop front and cover are byte for byte dist/Remix_Front.png and dist/Remix_Thumbnail_800.png on Rack main.",
   "shop_release_date_field": "2026-12-16",
-  "verified_on": "2026-12-16"
+  "verified_on": "2026-12-22"
  },
  "current_shop_gallery": {
-  "checked_on": "2026-12-16",
-  "version": "2.0.0",
+  "checked_on": "2026-12-22",
+  "version": "2.0.1",
   "url": "https://www.reasonstudios.com/shop/rack-extension/remix-crossfader/",
-  "note": "Shop gallery originals converted to WebP quality 92 at their full dimensions with Pillow 13.0.0 (method 6); the cover PNG is copied byte for byte. The originals are the same bytes as the matching files in dist/ on Rack main 0675b16.",
+  "note": "Shop gallery originals converted to WebP quality 92 at their full dimensions with Pillow 13.0.0 (method 6); the cover PNG is copied byte for byte.",
   "assets": [
    {
     "file": "product/remix/shop-front.webp",
     "role": "front",
-    "sha256": "84d0a4f69980ce56abb617b35f69deceb9b18e654a2a70557194aaa8c71b4df3",
+    "sha256": "bc2af803b3f01185b6423e0db37e9ad0f426041d060ccde153ad4d00eed02053",
     "dimensions": [
      1508,
      690
     ],
-    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Remix/pictures/Remix_Front.png",
-    "source_sha256": "265a371eddaf69fce578afcbec76f5935f57baa6de1692da913ae5ff15ebd6c0"
+    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Remix/pictures/Remix_2_0_1_Front.png",
+    "source_sha256": "cdfe882fa4a89430bf0df5b9e1be01961bf826653a3a50636534936d45634908"
    },
    {
     "file": "product/remix/shop-rear.webp",
     "role": "rear",
-    "sha256": "a1c3d48b36a2a52a81fede3f89a9c0e3e7c2dcd885515d83cdb9e80c1af6c19d",
+    "sha256": "a602cde82e024c0f8868d1fa0151ea63dcef2befb65bbfc477347342f6e1ac86",
     "dimensions": [
      1508,
      690
     ],
-    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Remix/pictures/Remix_Back.png",
-    "source_sha256": "b491861fca1320fcfa39c04ce3df0487febe01b3f88e55baaa2c60b168ca10e1"
+    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Remix/pictures/Remix_2_0_1_Back.png",
+    "source_sha256": "999bbd992a7861d551e0ac75e346c282dffb2ed90c463c78c001a25524bfd833"
    },
    {
     "file": "product/remix/shop-cover.webp",
@@ -45,7 +45,7 @@
      800,
      800
     ],
-    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/35130/Remix_Thumbnail_800.png",
+    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/35312/Remix_Thumbnail_800.png",
     "source_sha256": "f15ea5758f4f75b36a3c58f216a7d806704abffb5a569980b31924a137a997b8"
    },
    {
@@ -56,7 +56,7 @@
      800,
      800
     ],
-    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/35130/Remix_Thumbnail_800.png",
+    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/35312/Remix_Thumbnail_800.png",
     "source_sha256": "f15ea5758f4f75b36a3c58f216a7d806704abffb5a569980b31924a137a997b8"
    }
   ]
@@ -94,5 +94,69 @@
     "source_sha256": "999bbd992a7861d551e0ac75e346c282dffb2ed90c463c78c001a25524bfd833"
    }
   ]
- }
+ },
+ "earlier_public_releases": [
+  {
+   "public_release": {
+    "version": "2.0.0",
+    "url": "https://www.reasonstudios.com/shop/rack-extension/remix-crossfader/",
+    "accepted_version": "2.0.0f5",
+    "accepted_version_basis": "The Shop gallery front, rear and thumbnail are byte for byte dist/Remix_Front.png, Remix_Back.png and Remix_Thumbnail_800.png of the 2.0.0f5 build on Rack main.",
+    "shop_release_date_field": "2026-12-16",
+    "verified_on": "2026-12-16"
+   },
+   "shop_gallery": {
+    "checked_on": "2026-12-16",
+    "version": "2.0.0",
+    "url": "https://www.reasonstudios.com/shop/rack-extension/remix-crossfader/",
+    "note": "Shop gallery originals converted to WebP quality 92 at their full dimensions with Pillow 13.0.0 (method 6); the cover PNG is copied byte for byte. The originals are the same bytes as the matching files in dist/ on Rack main 0675b16.",
+    "assets": [
+     {
+      "file": "product/remix/shop-front.webp",
+      "role": "front",
+      "sha256": "84d0a4f69980ce56abb617b35f69deceb9b18e654a2a70557194aaa8c71b4df3",
+      "dimensions": [
+       1508,
+       690
+      ],
+      "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Remix/pictures/Remix_Front.png",
+      "source_sha256": "265a371eddaf69fce578afcbec76f5935f57baa6de1692da913ae5ff15ebd6c0"
+     },
+     {
+      "file": "product/remix/shop-rear.webp",
+      "role": "rear",
+      "sha256": "a1c3d48b36a2a52a81fede3f89a9c0e3e7c2dcd885515d83cdb9e80c1af6c19d",
+      "dimensions": [
+       1508,
+       690
+      ],
+      "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Remix/pictures/Remix_Back.png",
+      "source_sha256": "b491861fca1320fcfa39c04ce3df0487febe01b3f88e55baaa2c60b168ca10e1"
+     },
+     {
+      "file": "product/remix/shop-cover.webp",
+      "role": "cover",
+      "sha256": "6344ebb8712e2f8f8d9e6f11adfb8d06905b2005fb0ee45d28d1ea34d83bbe71",
+      "dimensions": [
+       800,
+       800
+      ],
+      "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/35130/Remix_Thumbnail_800.png",
+      "source_sha256": "f15ea5758f4f75b36a3c58f216a7d806704abffb5a569980b31924a137a997b8"
+     },
+     {
+      "file": "product/remix/shop-cover.png",
+      "role": "social",
+      "sha256": "f15ea5758f4f75b36a3c58f216a7d806704abffb5a569980b31924a137a997b8",
+      "dimensions": [
+       800,
+       800
+      ],
+      "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/35130/Remix_Thumbnail_800.png",
+      "source_sha256": "f15ea5758f4f75b36a3c58f216a7d806704abffb5a569980b31924a137a997b8"
+     }
+    ]
+   }
+  }
+ ]
 }

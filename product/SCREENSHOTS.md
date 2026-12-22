@@ -1,5 +1,9 @@
 # Product media and claim sources
 
+## Shop updates · 22 December 2026
+
+Bloomer, Keyra, Remix and Oregana take their live Shop galleries and covers, converted to WebP at quality 92 (method 6) with Pillow 13.0.0; each cover PNG is copied byte for byte. Bloomer's Shop files are its 1.0.0f6 development panels and cover, unchanged, so those files are renamed. Keyra's 3.7.2f4 Shop gallery is the build on Rack main, so its separate development panels are removed. Version history and copy follow the live Shop pages and the Rack `CHANGELOG.md` files on main (`2e867df2`).
+
 ## Public demos · 21 December 2026
 
 The [Keyra piano performance](https://www.youtube.com/watch?v=-Sgp_-GPXSE)

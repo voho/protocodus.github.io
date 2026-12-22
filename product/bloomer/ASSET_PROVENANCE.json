@@ -1,48 +1,65 @@
 {
  "product": "Bloomer",
- "availability": "in_development",
- "development_panels": {
-  "reviewed": "2026-12-19",
-  "build_version": "1.0.0f6",
-  "version_on_panel": "1.0.0f6",
-  "source_repository": "protocodus/reason-rack-extensions",
-  "note": "Local release candidate built on the recorded base revision. Full-size panel previews encoded with cwebp 1.6.0 at quality 92, method 6.",
+ "availability": "published",
+ "public_release": {
+  "version": "1.0.0",
+  "url": "https://www.reasonstudios.com/shop/rack-extension/bloomer-nonlinear-space/",
+  "accepted_version": "1.0.0f6",
+  "accepted_version_basis": "The Shop gallery front, rear and cover are byte for byte dist/Bloomer_Front.png, dist/Bloomer_Back.png and dist/Bloomer_Thumbnail_800.png of the 1.0.0f6 build, and the rear prints 1.0.0f6.",
+  "shop_release_date_field": "2026-12-22",
+  "verified_on": "2026-12-22"
+ },
+ "current_shop_gallery": {
+  "checked_on": "2026-12-22",
+  "version": "1.0.0",
+  "url": "https://www.reasonstudios.com/shop/rack-extension/bloomer-nonlinear-space/",
+  "note": "Shop gallery originals converted to WebP quality 92 at their full dimensions with Pillow 13.0.0 (method 6); the cover PNG is copied byte for byte. The WebP panels are byte for byte the earlier 1.0.0f6 development panels, and the cover PNG is the earlier website cover.",
   "assets": [
    {
-    "file": "bloomer-rack-front.webp",
+    "file": "product/bloomer/shop-front.webp",
+    "role": "front",
     "sha256": "a23e49c6dd661ded10f9dddad892ba97dbeeb5f7f86eb980b20c018fd57e58a9",
-    "source": "dist/Bloomer_Front.png",
-    "source_sha256": "3baa8d0d9c600262da3eda1a7a770f4b3c6e6db6439b40f9fb0d2b3349ae9db0",
-    "pixels": [
+    "dimensions": [
      1508,
      828
-    ]
+    ],
+    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Bloomer/pictures/Bloomer_Front.png",
+    "source_sha256": "3baa8d0d9c600262da3eda1a7a770f4b3c6e6db6439b40f9fb0d2b3349ae9db0"
    },
    {
-    "file": "bloomer-rack-rear.webp",
+    "file": "product/bloomer/shop-rear.webp",
+    "role": "rear",
     "sha256": "8a623661510b0f1ca17b8ad01bdd42f1479c8440e6e41334b398724bf3db9036",
-    "source": "dist/Bloomer_Back.png",
-    "source_sha256": "60a8af15de06eaa70b42cea5510e27a96b2fa8fd35ef7937287553d94ceb9106",
-    "pixels": [
+    "dimensions": [
      1508,
      828
-    ]
+    ],
+    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Bloomer/pictures/Bloomer_Back.png",
+    "source_sha256": "60a8af15de06eaa70b42cea5510e27a96b2fa8fd35ef7937287553d94ceb9106"
+   },
+   {
+    "file": "product/bloomer/shop-cover.webp",
+    "role": "cover",
+    "sha256": "5bdf235ec7532eb430a2cb0dedd7c01df0d3f459d43e72b9b8ab24a66faded97",
+    "dimensions": [
+     800,
+     800
+    ],
+    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/35330/Bloomer_Thumbnail_800.png",
+    "source_sha256": "df3359f69574472e348d2ec72f848af00aeb8aea1ef9ac5233fdb7401736a94c"
+   },
+   {
+    "file": "product/bloomer/shop-cover.png",
+    "role": "social",
+    "sha256": "df3359f69574472e348d2ec72f848af00aeb8aea1ef9ac5233fdb7401736a94c",
+    "dimensions": [
+     800,
+     800
+    ],
+    "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/35330/Bloomer_Thumbnail_800.png",
+    "source_sha256": "df3359f69574472e348d2ec72f848af00aeb8aea1ef9ac5233fdb7401736a94c"
    }
-  ],
-  "base_branch": "main",
-  "base_commit": "4eefcd6980a62bc3394837a3e299d7821fe38e56",
-  "build_sha256": "2e7e02002628fcf49d9d47c69fc6043054119af8c243381fb81e4fae95e955bf"
- },
- "cover": {
-  "file": "Bloomer_Thumbnail_800.png",
-  "sha256": "df3359f69574472e348d2ec72f848af00aeb8aea1ef9ac5233fdb7401736a94c",
-  "source": "dist/Bloomer_Thumbnail_800.png",
-  "source_sha256": "df3359f69574472e348d2ec72f848af00aeb8aea1ef9ac5233fdb7401736a94c",
-  "pixels": [
-   800,
-   800
-  ],
-  "note": "Night Garden artwork from the Glass Halo section at 8.48 seconds. The layered Shop cover was rendered locally and copied unchanged."
+  ]
  },
  "feature_sources": [
   "Examples/Bloomer/README.md",
@@ -102,5 +119,51 @@
     "sha256": "5a282812bac3af5403410730026ff853159d0e8e67e6ff34f4faa9ef00caf5a1"
    }
   ]
+ },
+ "earlier_development_panels": {
+  "reviewed": "2026-12-19",
+  "build_version": "1.0.0f6",
+  "version_on_panel": "1.0.0f6",
+  "source_repository": "protocodus/reason-rack-extensions",
+  "note": "Local release candidate built on the recorded base revision. Full-size panel previews encoded with cwebp 1.6.0 at quality 92, method 6.",
+  "assets": [
+   {
+    "file": "bloomer-rack-front.webp",
+    "sha256": "a23e49c6dd661ded10f9dddad892ba97dbeeb5f7f86eb980b20c018fd57e58a9",
+    "source": "dist/Bloomer_Front.png",
+    "source_sha256": "3baa8d0d9c600262da3eda1a7a770f4b3c6e6db6439b40f9fb0d2b3349ae9db0",
+    "pixels": [
+     1508,
+     828
+    ]
+   },
+   {
+    "file": "bloomer-rack-rear.webp",
+    "sha256": "8a623661510b0f1ca17b8ad01bdd42f1479c8440e6e41334b398724bf3db9036",
+    "source": "dist/Bloomer_Back.png",
+    "source_sha256": "60a8af15de06eaa70b42cea5510e27a96b2fa8fd35ef7937287553d94ceb9106",
+    "pixels": [
+     1508,
+     828
+    ]
+   }
+  ],
+  "base_branch": "main",
+  "base_commit": "4eefcd6980a62bc3394837a3e299d7821fe38e56",
+  "build_sha256": "2e7e02002628fcf49d9d47c69fc6043054119af8c243381fb81e4fae95e955bf",
+  "retired_on": "2026-12-22",
+  "retired_reason": "Replaced by the identical Shop gallery files."
+ },
+ "earlier_cover": {
+  "file": "Bloomer_Thumbnail_800.png",
+  "sha256": "df3359f69574472e348d2ec72f848af00aeb8aea1ef9ac5233fdb7401736a94c",
+  "source": "dist/Bloomer_Thumbnail_800.png",
+  "source_sha256": "df3359f69574472e348d2ec72f848af00aeb8aea1ef9ac5233fdb7401736a94c",
+  "pixels": [
+   800,
+   800
+  ],
+  "note": "Night Garden artwork from the Glass Halo section at 8.48 seconds. The layered Shop cover was rendered locally and copied unchanged.",
+  "retired_on": "2026-12-22"
  }
 }

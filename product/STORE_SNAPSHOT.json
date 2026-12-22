@@ -1,5 +1,5 @@
 {
-  "verified_at": "2026-12-18",
+  "verified_at": "2026-12-22",
   "developer_url": "https://www.reasonstudios.com/shop/browse/?developer=Protocodus",
   "products": [
     {
@@ -315,6 +315,66 @@
       "accepted_version_basis": "The Shop gallery front, rear, hero and thumbnail are byte for byte dist/Binaurel_Front.png, Binaurel_Back.png, Binaurel_Shop_Hero.png and Binaurel_Thumbnail_800.png of the 1.0.0f1 build on Rack main."
     },
     {
+      "product": "bloomer",
+      "title": "Bloomer Nonlinear Space",
+      "url": "https://www.reasonstudios.com/shop/rack-extension/bloomer-nonlinear-space/",
+      "version": "1.0.0",
+      "release_date": "2026-12-22",
+      "gallery": [
+        "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Bloomer/pictures/Bloomer_Front.png.10000x10000_q85.webp",
+        "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Bloomer/pictures/Bloomer_Back.png.10000x10000_q85.webp"
+      ],
+      "thumbnail_url": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/35330/Bloomer_Thumbnail_800.png.228x228_q85.png",
+      "assets": [
+        {
+          "file": "product/bloomer/shop-front.webp",
+          "role": "front",
+          "sha256": "a23e49c6dd661ded10f9dddad892ba97dbeeb5f7f86eb980b20c018fd57e58a9",
+          "dimensions": [
+            1508,
+            828
+          ],
+          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Bloomer/pictures/Bloomer_Front.png",
+          "source_sha256": "3baa8d0d9c600262da3eda1a7a770f4b3c6e6db6439b40f9fb0d2b3349ae9db0"
+        },
+        {
+          "file": "product/bloomer/shop-rear.webp",
+          "role": "rear",
+          "sha256": "8a623661510b0f1ca17b8ad01bdd42f1479c8440e6e41334b398724bf3db9036",
+          "dimensions": [
+            1508,
+            828
+          ],
+          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Bloomer/pictures/Bloomer_Back.png",
+          "source_sha256": "60a8af15de06eaa70b42cea5510e27a96b2fa8fd35ef7937287553d94ceb9106"
+        },
+        {
+          "file": "product/bloomer/shop-cover.webp",
+          "role": "cover",
+          "sha256": "5bdf235ec7532eb430a2cb0dedd7c01df0d3f459d43e72b9b8ab24a66faded97",
+          "dimensions": [
+            800,
+            800
+          ],
+          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/35330/Bloomer_Thumbnail_800.png",
+          "source_sha256": "df3359f69574472e348d2ec72f848af00aeb8aea1ef9ac5233fdb7401736a94c"
+        },
+        {
+          "file": "product/bloomer/shop-cover.png",
+          "role": "social",
+          "sha256": "df3359f69574472e348d2ec72f848af00aeb8aea1ef9ac5233fdb7401736a94c",
+          "dimensions": [
+            800,
+            800
+          ],
+          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/35330/Bloomer_Thumbnail_800.png",
+          "source_sha256": "df3359f69574472e348d2ec72f848af00aeb8aea1ef9ac5233fdb7401736a94c"
+        }
+      ],
+      "accepted_version": "1.0.0f6",
+      "accepted_version_basis": "The Shop gallery front, rear and cover are byte for byte dist/Bloomer_Front.png, dist/Bloomer_Back.png and dist/Bloomer_Thumbnail_800.png of the 1.0.0f6 build, and the rear prints 1.0.0f6."
+    },
+    {
       "product": "ceres",
       "title": "Ceres Circuit-Modelled Synth",
       "url": "https://www.reasonstudios.com/shop/rack-extension/ceres-circuit-modelled-synth/",
@@ -439,36 +499,35 @@
       "product": "keyra",
       "title": "Keyra Modelled Grand Piano",
       "url": "https://www.reasonstudios.com/shop/rack-extension/keyra-modelled-grand-piano/",
-      "version": "2.24.0",
+      "version": "3.7.2",
       "release_date": "2026-11-24",
       "gallery": [
-        "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Keyra/pictures/Keyra_Front.png.10000x10000_q85.webp",
-        "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Keyra/pictures/Keyra_Back.png.10000x10000_q85.webp",
-        "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Keyra/pictures/Keyra_Shop_Hero.png.10000x10000_q85.webp"
+        "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Keyra/pictures/Keyra_3_7_2_Front.png.10000x10000_q85.webp",
+        "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Keyra/pictures/Keyra_3_7_2_Back.png.10000x10000_q85.webp"
       ],
-      "thumbnail_url": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/34866/Keyra_Thumbnail_800.png.228x228_q85.png",
+      "thumbnail_url": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/35329/Keyra_Thumbnail_800.png.228x228_q85.png",
       "assets": [
         {
           "file": "product/keyra/shop-front.webp",
           "role": "front",
-          "sha256": "011d600d3d15300dff0c10a3e8663e495109917be204ccbf5e667268a5d1759a",
+          "sha256": "6586957d9cf87e83bc9dda2aeb4653b9f512cca6aa4a91e06e171a2c1e36f654",
           "dimensions": [
-            1508,
-            690
+            1457,
+            1200
           ],
-          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Keyra/pictures/Keyra_Front.png",
-          "source_sha256": "5b0191382a68cf94e93d5110c9ea1eea300cf108ad122eccd3602c4bd5538340"
+          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Keyra/pictures/Keyra_3_7_2_Front.png",
+          "source_sha256": "ffcf9797edb5233de6c89a866e1fed307f31d2d1bc7d492c5b7274ec810132f9"
         },
         {
           "file": "product/keyra/shop-rear.webp",
           "role": "rear",
-          "sha256": "e495423c632e817341f05abf0ee9f26b8af2efa216cc287d3ef510615dc98072",
+          "sha256": "e9e1935ab6006920ce7aa8cf1278913a152d6ee4c9882fb15979da238d151729",
           "dimensions": [
-            1508,
-            690
+            1457,
+            1200
           ],
-          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Keyra/pictures/Keyra_Back.png",
-          "source_sha256": "42dcf5e6bdacc70427bb00b1bc369a57db3622240a8887c266d3ce986a876285"
+          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Keyra/pictures/Keyra_3_7_2_Back.png",
+          "source_sha256": "449c7e1f4b59ad0c4371a661cfc6f06be15b59fb297536d22af71cbfeceb66fa"
         },
         {
           "file": "product/keyra/shop-cover.webp",
@@ -478,7 +537,7 @@
             800,
             800
           ],
-          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/34866/Keyra_Thumbnail_800.png",
+          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/35329/Keyra_Thumbnail_800.png",
           "source_sha256": "1fcdfeb259e1fca1f3c23dd472f28be6a68438d460311622bd3af981a232fa2a"
         },
         {
@@ -489,12 +548,12 @@
             800,
             800
           ],
-          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/34866/Keyra_Thumbnail_800.png",
+          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/35329/Keyra_Thumbnail_800.png",
           "source_sha256": "1fcdfeb259e1fca1f3c23dd472f28be6a68438d460311622bd3af981a232fa2a"
         }
       ],
-      "accepted_version": "2.24.0f3",
-      "accepted_version_basis": "The Shop rear prints no build; 2.24.0f3 is the last 2.24.0 build in Rack dist/, inferred, not read from the portal."
+      "accepted_version": "3.7.2f4",
+      "accepted_version_basis": "The Shop rear prints 3.7.2f4, and the Shop front, rear and cover are byte for byte dist/Keyra_Front.png, Keyra_Back.png and Keyra_Thumbnail_800.png of the 3.7.2f4 build on Rack main."
     },
     {
       "product": "lamer",
@@ -619,35 +678,35 @@
       "product": "oregana",
       "title": "Oregana Church Organ",
       "url": "https://www.reasonstudios.com/shop/rack-extension/oregana-church-organ/",
-      "version": "0.12.3",
+      "version": "0.14.0",
       "release_date": "2026-11-24",
       "gallery": [
-        "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Oregana/pictures/Oregana_Front.png.10000x10000_q85.webp",
-        "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Oregana/pictures/Oregana_Back.png.10000x10000_q85.webp"
+        "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Oregana/pictures/Oregana_0_14_0_Front.png.10000x10000_q85.webp",
+        "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Oregana/pictures/Oregana_0_14_0_Back.png.10000x10000_q85.webp"
       ],
-      "thumbnail_url": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/34867/Oregana_Thumbnail_800.png.228x228_q85.png",
+      "thumbnail_url": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/35028/Oregana_Thumbnail_800.png.228x228_q85.png",
       "assets": [
         {
           "file": "product/oregana/shop-front.webp",
           "role": "front",
-          "sha256": "d77a5c0f02237cc44f983da7ec722cf59fb025a9e033ceddb53930258dc22312",
+          "sha256": "df3e22867e9c2d634ed20b75dbdd2d11529614472e7fbfa4cc5d03d933444bbf",
           "dimensions": [
             1508,
             1104
           ],
-          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Oregana/pictures/Oregana_Front.png",
-          "source_sha256": "6fb14ce7446cc6fccb5075f934ed33f4ffe51dc829322f231a212f68e815c1bb"
+          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Oregana/pictures/Oregana_0_14_0_Front.png",
+          "source_sha256": "449b917834c970459b3dfa60ba39e60600d1d6004782bf03442bb78597272b99"
         },
         {
           "file": "product/oregana/shop-rear.webp",
           "role": "rear",
-          "sha256": "1ac55cf203063c8b35b39e1c595ee5ac559dcd156d6d8d8360e8100bdd847408",
+          "sha256": "d2b2cf610c24da0b61d37265789739262e054541dcd0a41fff8f6a236aab22c7",
           "dimensions": [
             1508,
             1104
           ],
-          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Oregana/pictures/Oregana_Back.png",
-          "source_sha256": "c9a2c0aa4b281e564a9efa51e8fe2030098a0f7b7c61551b06ffe67aca2f9ab5"
+          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Oregana/pictures/Oregana_0_14_0_Back.png",
+          "source_sha256": "5de9b738a0cd90eb13bc32435b99e563b0f5b75ab060c2328523e64ed699ce91"
         },
         {
           "file": "product/oregana/shop-cover.webp",
@@ -657,7 +716,7 @@
             800,
             800
           ],
-          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/34867/Oregana_Thumbnail_800.png",
+          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/35028/Oregana_Thumbnail_800.png",
           "source_sha256": "feabb8e3ca4d96ac659d85d3238d8739717e9de710ed7f2ad1a2eb95e15bdfc0"
         },
         {
@@ -668,12 +727,12 @@
             800,
             800
           ],
-          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/34867/Oregana_Thumbnail_800.png",
+          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/35028/Oregana_Thumbnail_800.png",
           "source_sha256": "feabb8e3ca4d96ac659d85d3238d8739717e9de710ed7f2ad1a2eb95e15bdfc0"
         }
       ],
-      "accepted_version": "0.12.3f1",
-      "accepted_version_basis": "The Shop article is 0.12.3 and 0.12.3f1 is its only build in Rack dist/; the Shop gallery panels print 0.12.5f1."
+      "accepted_version": "0.14.0f1",
+      "accepted_version_basis": "The Shop rear prints 0.14.0f1."
     },
     {
       "product": "press78",
@@ -1041,35 +1100,35 @@
       "product": "remix",
       "title": "Remix Crossfader",
       "url": "https://www.reasonstudios.com/shop/rack-extension/remix-crossfader/",
-      "version": "2.0.0",
+      "version": "2.0.1",
       "release_date": "2026-12-16",
       "gallery": [
-        "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Remix/pictures/Remix_Front.png.10000x10000_q85.webp",
-        "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Remix/pictures/Remix_Back.png.10000x10000_q85.webp"
+        "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Remix/pictures/Remix_2_0_1_Front.png.10000x10000_q85.webp",
+        "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Remix/pictures/Remix_2_0_1_Back.png.10000x10000_q85.webp"
       ],
-      "thumbnail_url": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/35130/Remix_Thumbnail_800.png.228x228_q85.png",
+      "thumbnail_url": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/35312/Remix_Thumbnail_800.png.228x228_q85.png",
       "assets": [
         {
           "file": "product/remix/shop-front.webp",
           "role": "front",
-          "sha256": "84d0a4f69980ce56abb617b35f69deceb9b18e654a2a70557194aaa8c71b4df3",
+          "sha256": "bc2af803b3f01185b6423e0db37e9ad0f426041d060ccde153ad4d00eed02053",
           "dimensions": [
             1508,
             690
           ],
-          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Remix/pictures/Remix_Front.png",
-          "source_sha256": "265a371eddaf69fce578afcbec76f5935f57baa6de1692da913ae5ff15ebd6c0"
+          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Remix/pictures/Remix_2_0_1_Front.png",
+          "source_sha256": "cdfe882fa4a89430bf0df5b9e1be01961bf826653a3a50636534936d45634908"
         },
         {
           "file": "product/remix/shop-rear.webp",
           "role": "rear",
-          "sha256": "a1c3d48b36a2a52a81fede3f89a9c0e3e7c2dcd885515d83cdb9e80c1af6c19d",
+          "sha256": "a602cde82e024c0f8868d1fa0151ea63dcef2befb65bbfc477347342f6e1ac86",
           "dimensions": [
             1508,
             690
           ],
-          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Remix/pictures/Remix_Back.png",
-          "source_sha256": "b491861fca1320fcfa39c04ce3df0487febe01b3f88e55baaa2c60b168ca10e1"
+          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product/rae%3Acz.protocodus.Remix/pictures/Remix_2_0_1_Back.png",
+          "source_sha256": "999bbd992a7861d551e0ac75e346c282dffb2ed90c463c78c001a25524bfd833"
         },
         {
           "file": "product/remix/shop-cover.webp",
@@ -1079,7 +1138,7 @@
             800,
             800
           ],
-          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/35130/Remix_Thumbnail_800.png",
+          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/35312/Remix_Thumbnail_800.png",
           "source_sha256": "f15ea5758f4f75b36a3c58f216a7d806704abffb5a569980b31924a137a997b8"
         },
         {
@@ -1090,12 +1149,12 @@
             800,
             800
           ],
-          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/35130/Remix_Thumbnail_800.png",
+          "source": "https://shop-20220407094725533500000002.s3.amazonaws.com/product_pictures/thumbnails/3622/35312/Remix_Thumbnail_800.png",
           "source_sha256": "f15ea5758f4f75b36a3c58f216a7d806704abffb5a569980b31924a137a997b8"
         }
       ],
-      "accepted_version": "2.0.0f5",
-      "accepted_version_basis": "The Shop gallery front, rear and thumbnail are byte for byte dist/Remix_Front.png, Remix_Back.png and Remix_Thumbnail_800.png of the 2.0.0f5 build on Rack main."
+      "accepted_version": "2.0.1f1",
+      "accepted_version_basis": "The Shop rear prints 2.0.1f1; the Shop front and cover are byte for byte dist/Remix_Front.png and dist/Remix_Thumbnail_800.png on Rack main."
     },
     {
       "product": "respira",
