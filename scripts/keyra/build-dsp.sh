@@ -4,19 +4,15 @@ set -euo pipefail
 site=$(cd "$(dirname "$0")/../.." && pwd)
 tools="$site/scripts/keyra"
 target="$site/fun/keyra"
-source_checkout=${1:?Pass the path to a Keyra checkout}
+source_checkout=${1:?Pass the path to a dsp-product-lib checkout with External/ProtocodusDSP initialized}
 read -r revision < "$tools/revision.txt"
 build=$(mktemp -d)
 trap 'rm -rf "$build"' EXIT
 mkdir -p "$target/dsp"
 reference=Experiments/Research/GrandPianoV2/reference
-git -C "$source_checkout" archive "$revision" Source/DSP LICENSE THIRD_PARTY_NOTICES.md \
-    "$reference/ATTRIBUTION.md" "$reference/upstream/LICENSE-CC-BY-3.0.txt" | tar -xC "$build"
-# The shared DSP library at the exact revision Keyra's gitlink selects.
+bash "$site/scripts/product-snapshot.sh" "$source_checkout" "$revision" Keyra "$build" \
+    "$reference/ATTRIBUTION.md" "$reference/upstream/LICENSE-CC-BY-3.0.txt"
 shared=External/ProtocodusDSP
-shared_revision=$(git -C "$source_checkout" rev-parse "$revision:$shared")
-mkdir -p "$build/$shared"
-git -C "$source_checkout/$shared" archive "$shared_revision" Source/ProtocodusDSP LICENSE THIRD_PARTY_NOTICES.md | tar -xC "$build/$shared"
 git -C "$build" apply "$tools/scalar-bank.patch"
 
 if [[ -n ${WASI_SDK_PATH:-} ]]; then
@@ -57,4 +53,4 @@ cp "$build/$reference/ATTRIBUTION.md" "$target/dsp/SALAMANDER-ATTRIBUTION.md"
 cp "$build/$shared/LICENSE" "$target/dsp/PROTOCODUS-DSP-LICENSE.txt"
 python3 "$tools/browser-notices.py" "$build/THIRD_PARTY_NOTICES.md" "$target/dsp/THIRD_PARTY_NOTICES.md" "$build/$shared/THIRD_PARTY_NOTICES.md"
 shared_pin=$(git -C "$source_checkout" rev-parse "$revision:External/ProtocodusDSP")
-printf 'Built by scripts/keyra/build-dsp.sh from protocodus/virtual-instrument-keyra %s\nwith protocodus/dsp-shared-lib %s (the instrument'"'"'s External/ProtocodusDSP gitlink).\n' "$revision" "$shared_pin" > "$site/fun/keyra/dsp/SOURCE.txt"
+printf 'Built by scripts/keyra/build-dsp.sh from protocodus/dsp-product-lib %s (Products/Keyra)\nwith protocodus/dsp-shared-lib %s (the product library'"'"'s External/ProtocodusDSP gitlink).\n' "$revision" "$shared_pin" > "$site/fun/keyra/dsp/SOURCE.txt"

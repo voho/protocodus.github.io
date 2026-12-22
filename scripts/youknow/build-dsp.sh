@@ -4,19 +4,15 @@ set -euo pipefail
 site=$(cd "$(dirname "$0")/../.." && pwd)
 tools="$site/scripts/youknow"
 target="$site/fun/youknow"
-source_checkout=${1:?Pass the path to a YouKnow checkout with External/ProtocodusDSP initialized}
+source_checkout=${1:?Pass the path to a dsp-product-lib checkout with External/ProtocodusDSP initialized}
 read -r revision < "$tools/revision.txt"
 build=$(mktemp -d)
 trap 'rm -rf "$build"' EXIT
 mkdir -p "$target/dsp"
 # YOUKNOW_EMBEDDED_TARGET selects the frozen tables and exception-free paths
 # the Rack Extension build uses.
-# Read the pinned trees so local changes in the checkout cannot change the build.
-git -C "$source_checkout" archive "$revision" Source/DSP LICENSE THIRD_PARTY_NOTICES.md | tar -xC "$build"
+bash "$site/scripts/product-snapshot.sh" "$source_checkout" "$revision" YouKnow "$build"
 shared=External/ProtocodusDSP
-shared_revision=$(git -C "$source_checkout" rev-parse "$revision:$shared")
-mkdir -p "$build/$shared"
-git -C "$source_checkout/$shared" archive "$shared_revision" Source/ProtocodusDSP LICENSE THIRD_PARTY_NOTICES.md | tar -xC "$build/$shared"
 
 if [[ -n ${WASI_SDK_PATH:-} ]]; then
     WASI_CXX=${WASI_CXX:-$WASI_SDK_PATH/bin/clang++}
@@ -49,4 +45,4 @@ cp "$build/LICENSE" "$target/dsp/LICENSE"
 cp "$build/$shared/LICENSE" "$target/dsp/PROTOCODUS-DSP-LICENSE.txt"
 python3 "$tools/browser-notices.py" "$build/THIRD_PARTY_NOTICES.md" "$build/$shared/THIRD_PARTY_NOTICES.md" "$target/dsp/THIRD_PARTY_NOTICES.md"
 shared_pin=$(git -C "$source_checkout" rev-parse "$revision:External/ProtocodusDSP")
-printf 'Built by scripts/youknow/build-dsp.sh from protocodus/virtual-instrument-youknow %s\nwith protocodus/dsp-shared-lib %s (the instrument'"'"'s External/ProtocodusDSP gitlink).\n' "$revision" "$shared_pin" > "$site/fun/youknow/dsp/SOURCE.txt"
+printf 'Built by scripts/youknow/build-dsp.sh from protocodus/dsp-product-lib %s (Products/YouKnow)\nwith protocodus/dsp-shared-lib %s (the product library'"'"'s External/ProtocodusDSP gitlink).\n' "$revision" "$shared_pin" > "$site/fun/youknow/dsp/SOURCE.txt"

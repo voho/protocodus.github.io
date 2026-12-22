@@ -6,13 +6,13 @@ JavaScript module uses the original scalar pipe kernels. Its counterpart in
 Both run the same pipe models, regulation, wind, action, nave, controls and
 sample-rate conversion. They expose the same stereo render and note interface.
 
-To reproduce the published modules and control metadata, install the official WASI SDK 25.0 (Clang/LLD 19.1.5), Binaryen 120, a native C++17 compiler and Python 3. Put both `wasm-opt` and `wasm2js` from that release on `PATH`, set `WASI_SDK_PATH` to the SDK installation, and initialize the Oregana checkout’s `External/ProtocodusDSP` submodule. The build and native comparison both read the shared DSP revision pinned by Oregana.
+To reproduce the published modules and control metadata, install the official WASI SDK 25.0 (Clang/LLD 19.1.5), Binaryen 120, a native C++17 compiler and Python 3. Put both `wasm-opt` and `wasm2js` from that release on `PATH`, set `WASI_SDK_PATH` to the SDK installation, and initialize the `External/ProtocodusDSP` submodule of a `protocodus/dsp-product-lib` checkout. The build and native comparison both read `Products/Oregana` at the pinned commit and the shared DSP revision the product library pins.
 
 ```sh
 export WASI_SDK_PATH=/path/to/wasi-sdk-25.0
-git -C /path/to/oregana-checkout submodule update --init External/ProtocodusDSP
-scripts/oregana/build-dsp.sh /path/to/oregana-checkout
-node tests/oregana/parity.mjs /path/to/oregana-checkout
+git -C /path/to/dsp-product-lib submodule update --init External/ProtocodusDSP
+scripts/oregana/build-dsp.sh /path/to/dsp-product-lib
+node tests/oregana/parity.mjs /path/to/dsp-product-lib
 ```
 
 The build takes a clean snapshot of that revision. `division-keys.patch`
@@ -28,4 +28,4 @@ typed-array operations and explicit float rounding. The packager identifies
 the flue and reed loops by content hash and annotates their typed-array reads
 for browsers with asm.js acceleration. Each loop also runs as ordinary
 JavaScript. To test that path on a Node version offering the flag, run
-`node --no-validate-asm tests/oregana/parity.mjs /path/to/oregana-checkout`.
+`node --no-validate-asm tests/oregana/parity.mjs /path/to/dsp-product-lib`.

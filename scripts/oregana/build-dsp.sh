@@ -3,14 +3,14 @@
 set -euo pipefail
 
 site=$(cd "$(dirname "$0")/../.." && pwd)
-source_checkout=${1:?Pass the path to the virtual-instrument-oregana checkout}
+source_checkout=${1:?Pass the path to a dsp-product-lib checkout with External/ProtocodusDSP initialized}
 read -r revision < "$site/scripts/oregana/revision.txt"
 build=$(mktemp -d)
 trap 'rm -rf "$build"' EXIT
 
-# Read the pinned tree so that local changes in the instrument checkout cannot
+# Read the pinned tree so that local changes in the product library checkout cannot
 # silently change the published build.
-bash "$site/scripts/oregana/snapshot.sh" "$source_checkout" "$revision" "$build"
+bash "$site/scripts/product-snapshot.sh" "$source_checkout" "$revision" Oregana "$build"
 shared="$build/External/ProtocodusDSP"
 git -C "$build" apply "$site/scripts/oregana/division-keys.patch" "$site/scripts/oregana/stereo-output.patch"
 if [[ -n ${WASI_SDK_PATH:-} ]]; then
@@ -53,4 +53,4 @@ NOTICE
 "${CXX:-c++}" -std=c++17 -I"$build/Source/DSP" -I"$shared/Source" "$site/scripts/oregana/export-metadata.cpp" -o "$build/export-metadata"
 "$build/export-metadata" > "$site/fun/oregana/metadata.js"
 shared_pin=$(git -C "$source_checkout" rev-parse "$revision:External/ProtocodusDSP")
-printf 'Built by scripts/oregana/build-dsp.sh from protocodus/virtual-instrument-oregana %s\nwith protocodus/dsp-shared-lib %s (the instrument'"'"'s External/ProtocodusDSP gitlink).\n' "$revision" "$shared_pin" > "$site/fun/oregana/dsp/SOURCE.txt"
+printf 'Built by scripts/oregana/build-dsp.sh from protocodus/dsp-product-lib %s (Products/Oregana)\nwith protocodus/dsp-shared-lib %s (the product library'"'"'s External/ProtocodusDSP gitlink).\n' "$revision" "$shared_pin" > "$site/fun/oregana/dsp/SOURCE.txt"

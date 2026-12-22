@@ -1,4 +1,4 @@
-// node tests/youknow/parity.mjs /path/to/virtual-instrument-youknow
+// node tests/youknow/parity.mjs /path/to/dsp-product-lib
 // Feed the same timed events to both shipped WebAssembly builds and a native
 // build of the same engine revision and bridge.
 import assert from 'node:assert/strict';
@@ -60,17 +60,15 @@ function compare(synth, native, test, label) {
   assert.ok(relative < 1e-6, label + ': PCM drifted from the native engine');
 }
 
-const source = resolve(process.argv[2] ?? fileURLToPath(new URL('../../../virtual-instrument-youknow', import.meta.url)));
+const source = resolve(process.argv[2] ?? fileURLToPath(new URL('../../../dsp-product-lib', import.meta.url)));
 const temp = mkdtempSync(join(tmpdir(), 'youknow-reference-'));
 try {
   const revision = readFileSync(new URL('../../scripts/youknow/revision.txt', import.meta.url), 'utf8').trim();
-  execFileSync('tar', ['-x', '-C', temp], { input: execFileSync('git', ['-C', source, 'archive', revision, 'Source/DSP'], { maxBuffer: 64 << 20 }) });
-  const sharedRevision = execFileSync('git', ['-C', source, 'rev-parse', revision + ':External/ProtocodusDSP'], { encoding: 'utf8' }).trim();
-  execFileSync('tar', ['-x', '-C', temp], { input: execFileSync('git', ['-C', join(source, 'External/ProtocodusDSP'), 'archive', sharedRevision, 'Source/ProtocodusDSP'], { maxBuffer: 64 << 20 }) });
+  execFileSync('bash', [fileURLToPath(new URL('../../scripts/product-snapshot.sh', import.meta.url)), source, revision, 'YouKnow', temp]);
   const oracle = join(temp, 'reference');
   const cpp = readdirSync(join(temp, 'Source/DSP')).filter(f => f.endsWith('.cpp')).map(f => join(temp, 'Source/DSP', f));
   execFileSync(process.env.CXX || 'c++', ['-std=c++17', '-O2', '-ffp-contract=off', '-DNDEBUG', '-DYOUKNOW_EMBEDDED_TARGET', '-Wno-unknown-attributes',
-    '-I', join(temp, 'Source/DSP'), '-I', join(temp, 'Source'), ...cpp,
+    '-I', join(temp, 'Source/DSP'), '-I', join(temp, 'Source'), '-I', join(temp, 'External/ProtocodusDSP/Source'), ...cpp,
     fileURLToPath(new URL('../../scripts/youknow/bridge.cpp', import.meta.url)),
     fileURLToPath(new URL('./reference.cpp', import.meta.url)), '-o', oracle], { stdio: 'inherit' });
   const compile = name => WebAssembly.compile(readFileSync(new URL('../../fun/youknow/dsp/' + name, import.meta.url)));

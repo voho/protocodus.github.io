@@ -1,4 +1,4 @@
-// node tests/oregana/parity.mjs [path/to/virtual-instrument-oregana]
+// node tests/oregana/parity.mjs [path/to/dsp-product-lib]
 // Requires a C++17 compiler; only the test uses the native checkout.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -146,11 +146,11 @@ function runScore(organ, native, { name, rate, blockSize = 128, score }, backend
 }
 
 const checkout = process.argv[2] ? resolve(process.argv[2])
-  : fileURLToPath(new URL('../../../virtual-instrument-oregana', import.meta.url));
+  : fileURLToPath(new URL('../../../dsp-product-lib', import.meta.url));
 const temp = mkdtempSync(join(tmpdir(), 'oregana-reference-'));
 try {
   const revision = readFileSync(new URL('../../scripts/oregana/revision.txt', import.meta.url), 'utf8').trim();
-  execFileSync('bash', [fileURLToPath(new URL('../../scripts/oregana/snapshot.sh', import.meta.url)), checkout, revision, temp]);
+  execFileSync('bash', [fileURLToPath(new URL('../../scripts/product-snapshot.sh', import.meta.url)), checkout, revision, 'Oregana', temp]);
   const oracle = join(temp, 'reference');
   execFileSync(process.env.CXX || 'c++', ['-std=c++17', '-O2', '-ffp-contract=off',
     '-I', join(temp, 'Source'), '-I', join(temp, 'External/ProtocodusDSP/Source'), fileURLToPath(new URL('./reference.cpp', import.meta.url)),

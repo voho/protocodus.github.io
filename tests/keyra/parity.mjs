@@ -1,4 +1,4 @@
-// node tests/keyra/parity.mjs /path/to/pinned/virtual-instrument-keyra
+// node tests/keyra/parity.mjs /path/to/dsp-product-lib
 // Feed the exact same timed events to all shipped engines and a native oracle.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -80,18 +80,14 @@ function compare(piano, reference, test, renderer) {
 }
 
 const source = process.argv[2] ? resolve(process.argv[2])
-  : fileURLToPath(new URL('../../../virtual-instrument-keyra', import.meta.url));
+  : fileURLToPath(new URL('../../../dsp-product-lib', import.meta.url));
 const temp = mkdtempSync(join(tmpdir(), 'keyra-reference-'));
 try {
   const revision = readFileSync(new URL('../../scripts/keyra/revision.txt', import.meta.url), 'utf8').trim();
-  const archive = execFileSync('git', ['-C', source, 'archive', revision, 'Source/DSP'], { maxBuffer: 8 * 1024 * 1024 });
-  execFileSync('tar', ['-x', '-C', temp], { input: archive });
-  // The shared DSP library at the revision Keyra's gitlink selects.
-  const sharedRevision = execFileSync('git', ['-C', source, 'rev-parse', revision + ':External/ProtocodusDSP'], { encoding: 'utf8' }).trim();
-  const shared = execFileSync('git', ['-C', join(source, 'External/ProtocodusDSP'), 'archive', sharedRevision, 'Source/ProtocodusDSP'], { maxBuffer: 64 * 1024 * 1024 });
-  execFileSync('tar', ['-x', '-C', temp], { input: shared });
+  execFileSync('bash', [fileURLToPath(new URL('../../scripts/product-snapshot.sh', import.meta.url)), source, revision, 'Keyra', temp]);
   const oracle = join(temp, 'reference');
   execFileSync(process.env.CXX || 'c++', ['-std=c++17', '-O2', '-ffp-contract=off', '-I', join(temp, 'Source'), '-I', join(temp, 'Source/DSP'),
+    '-I', join(temp, 'External/ProtocodusDSP/Source'),
     fileURLToPath(new URL('./reference.cpp', import.meta.url)), join(temp, 'Source/DSP/KeyraEngine.cpp'),
     join(temp, 'Source/DSP/PianoModel.cpp'), '-o', oracle], { stdio: 'inherit' });
   const compile = name => WebAssembly.compile(readFileSync(new URL('../../fun/keyra/dsp/' + name, import.meta.url)));
