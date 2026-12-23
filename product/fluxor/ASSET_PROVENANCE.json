@@ -3,18 +3,18 @@
   "availability": "in_development",
   "development_panels": {
     "reviewed": "2026-12-23",
-    "build_version": "1.1.0d1",
-    "version_on_panel": "1.1.0d1",
+    "build_version": "1.1.1f1",
+    "version_on_panel": "1.1.1f1",
     "source_repository": "protocodus/reason-rack-extensions",
     "source_branch": "main",
-    "source_commit": "55c562dcfc1bac58d8f87636937428db1d5ec0c9",
-    "note": "The 2× previews from the local SDK 5 build, converted at full size with cwebp 1.6.0 at quality 92, method 6. The display and meters show representative activity with the default patch.",
+    "source_commit": "e8ea3201f6da31b9ab74d69240d49d13f12347d0",
+    "note": "Panel renders from the SDK 5 release candidate at two pixels per logical unit. The front shows the 2× factory setting in Init Rattle Orbit with representative meter and display readings. Both images use cwebp 1.6.0 at quality 92 and method 6.",
     "assets": [
       {
         "file": "fluxor-rack-front.webp",
-        "sha256": "b29558176950d0fc032f057b577a69a28042d949a18abc4a2ee6abf3dabc27a0",
+        "sha256": "4a0bab9e7629842e582c33176256186a656018987245cc9b1333965e74d72e9c",
         "source": "dist/Fluxor_Front.png",
-        "source_sha256": "245cb49ff91ae2ad7128bbae9d3fde20aa422b9dfdff43d468cf269a0cf73159",
+        "source_sha256": "c0604c37385fc388c079c022f75da30cb2eb25ae3440b8dff0952166cf84d96f",
         "pixels": [
           1508,
           690
@@ -22,9 +22,9 @@
       },
       {
         "file": "fluxor-rack-rear.webp",
-        "sha256": "dee308de123ea56e413338cd2472b04596a872e59e0e48441b72d620454fa492",
+        "sha256": "ee565cd0b539141e02119cd2773274826e053a17e0bb05c7eb2464a11339e9b6",
         "source": "dist/Fluxor_Back.png",
-        "source_sha256": "59c3916c108502cc9fa5678e5149977365cab45a644694b921bec40b72672636",
+        "source_sha256": "511f79c56d05280d9152769819cc8e70d34436b7431fe9c75f72629b7b5680bf",
         "pixels": [
           1508,
           690
@@ -41,13 +41,13 @@
       800,
       800
     ],
-    "source_commit": "55c562dcfc1bac58d8f87636937428db1d5ec0c9",
+    "source_commit": "e8ea3201f6da31b9ab74d69240d49d13f12347d0",
     "note": "The development cover copied unchanged from Rack main."
   },
   "feature_sources": [
     "Examples/Fluxor/README.md",
     "Examples/Fluxor/CHANGELOG.md",
-    "Examples/Fluxor/Docs/validation/1.1.0d1.md",
+    "Examples/Fluxor/Docs/validation/1.1.1f1.md",
     "dist/Fluxor-SHOP.md"
   ]
 }

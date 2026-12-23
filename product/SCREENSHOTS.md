@@ -1,5 +1,9 @@
 # Product media and claim sources
 
+## Fluxor 1.1.1f1 · 23 December 2026
+
+The [preview](fluxor/) uses Rack main at `e8ea3201f`. The [asset record](fluxor/ASSET_PROVENANCE.json) covers the two 1508 × 690 panels and the unchanged cover. Both controls show the new 2× default. The release candidate has no Shop listing.
+
 ## Fluxor 1.1.0d1 · 23 December 2026
 
 The [Fluxor page](fluxor/) and effects card use the local Rack Extension build on Rack main at `55c562dcf`. The [asset record](fluxor/ASSET_PROVENANCE.json) lists the original files, hashes and copy sources. The front and rear are the 1508 × 690 panel previews converted to WebP with cwebp 1.6.0 at quality 92, method 6. The 800 × 800 cover is unchanged. Fluxor is in development and has no Shop listing.
