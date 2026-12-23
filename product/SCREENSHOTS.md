@@ -1,5 +1,9 @@
 # Product media and claim sources
 
+## Remit 0.7.1f1 · 23 December 2026
+
+The Remit page names 0.7.1f1 as the latest build on Rack main, from `Examples/Remit/CHANGELOG.md` and `Docs/validation/published-build-comparison-2026-12-23.md`. The Shop still has 0.5.2, so the page keeps its Shop panels, cover, version, five machines and 20 patches. The copy said that machine and program changes crossfade. In 0.5.2 as well, the reverb fades out, the tank is cleared and the new machine fades in.
+
 ## Recut 1.1.1f1 · 23 December 2026
 
 The Recut page names 1.1.1f1 as the latest build on Rack main, from `Examples/Recut/CHANGELOG.md` and `README.md`. The Shop still has 1.0.0, so the page keeps its Shop panels, cover and version. The copy promised cuts of up to 30 dB in each band. That is a limit inside the filters: with Tilt at zero, a loud key at full Amount cuts about 18 dB, in 1.0.0 as well.
