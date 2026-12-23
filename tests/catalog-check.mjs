@@ -24,6 +24,29 @@ for (const path of pages.filter(path => path.startsWith('product/'))) {
     assert.ok(!tagline.toLowerCase().includes(name), `${path}: tagline "${tagline}" repeats the product name`);
   }
 }
+// A development build can appear in the catalog before there is a Shop SKU.
+{
+  const path = 'product/fluxor/';
+  const html = read(path + 'index.html');
+  const source = JSON.parse(read(path + 'ASSET_PROVENANCE.json'));
+  const panels = source.development_panels;
+  const card = home.match(/<article class="product-card p-fluxor">[\s\S]*?<\/article>/)?.[0];
+  assert.ok(card?.includes('href="/product/fluxor/"') && card.includes('wip-badge'));
+  assert.equal(cards.filter(name => name === 'fluxor').length, 1);
+  assert.equal(source.availability, 'in_development');
+  assert.doesNotMatch(html + card, /data-shop-version=|data-analytics-action="open_shop"|schema\.org\/InStock/);
+  const schema = JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);
+  assert.equal(schema.softwareVersion, panels.build_version);
+  assert.equal(html.match(/data-development-version="([^"]+)"/)[1], panels.build_version);
+  assert.ok(read('sitemap.xml').includes('<loc>' + schema.url + '</loc>'));
+  assert.ok(read('llms.txt').split('\n').some(line => line.includes(schema.url) && line.includes(panels.build_version)));
+  for (const asset of [source.cover, ...panels.assets]) {
+    const bytes = readFileSync(new URL(path + asset.file, root));
+    assert.equal(createHash('sha256').update(bytes).digest('hex'), asset.sha256, asset.file);
+    assert.ok(html.includes(asset.file + '?v=' + asset.sha256.slice(0, 12)), asset.file);
+  }
+}
+
 for (const product of catalog.products) {
   const html = read(`product/${product.product}/index.html`);
   const card = home.match(new RegExp(`<article[^>]*class="product-card p-${product.product}">[\\s\\S]*?</article>`))?.[0];

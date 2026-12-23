@@ -1,5 +1,9 @@
 # Product media and claim sources
 
+## Fluxor 1.1.0d1 · 23 December 2026
+
+The [Fluxor page](fluxor/) and effects card use the local Rack Extension build on Rack main at `55c562dcf`. The [asset record](fluxor/ASSET_PROVENANCE.json) lists the original files, hashes and copy sources. The front and rear are the 1508 × 690 panel previews converted to WebP with cwebp 1.6.0 at quality 92, method 6. The 800 × 800 cover is unchanged. Fluxor is in development and has no Shop listing.
+
 ## Remit 0.7.1f1 · 23 December 2026
 
 The Remit page names 0.7.1f1 as the latest build on Rack main, from `Examples/Remit/CHANGELOG.md` and `Docs/validation/published-build-comparison-2026-12-23.md`. The Shop still has 0.5.2, so the page keeps its Shop panels, cover, version, five machines and 20 patches. The copy said that machine and program changes crossfade. In 0.5.2 as well, the reverb fades out, the tank is cleared and the new machine fades in.

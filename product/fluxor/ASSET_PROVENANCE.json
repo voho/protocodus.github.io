@@ -1,0 +1,53 @@
+{
+  "product": "Fluxor",
+  "availability": "in_development",
+  "development_panels": {
+    "reviewed": "2026-12-23",
+    "build_version": "1.1.0d1",
+    "version_on_panel": "1.1.0d1",
+    "source_repository": "protocodus/reason-rack-extensions",
+    "source_branch": "main",
+    "source_commit": "55c562dcfc1bac58d8f87636937428db1d5ec0c9",
+    "note": "The 2× previews from the local SDK 5 build, converted at full size with cwebp 1.6.0 at quality 92, method 6. The display and meters show representative activity with the default patch.",
+    "assets": [
+      {
+        "file": "fluxor-rack-front.webp",
+        "sha256": "b29558176950d0fc032f057b577a69a28042d949a18abc4a2ee6abf3dabc27a0",
+        "source": "dist/Fluxor_Front.png",
+        "source_sha256": "245cb49ff91ae2ad7128bbae9d3fde20aa422b9dfdff43d468cf269a0cf73159",
+        "pixels": [
+          1508,
+          690
+        ]
+      },
+      {
+        "file": "fluxor-rack-rear.webp",
+        "sha256": "dee308de123ea56e413338cd2472b04596a872e59e0e48441b72d620454fa492",
+        "source": "dist/Fluxor_Back.png",
+        "source_sha256": "59c3916c108502cc9fa5678e5149977365cab45a644694b921bec40b72672636",
+        "pixels": [
+          1508,
+          690
+        ]
+      }
+    ]
+  },
+  "cover": {
+    "file": "Fluxor_Thumbnail_800.png",
+    "sha256": "75c3e6878619c7fdee3b943bc9b62a1db7eb26807225534f4b7dad4b9b25bac3",
+    "source": "dist/Fluxor_Thumbnail_800.png",
+    "source_sha256": "75c3e6878619c7fdee3b943bc9b62a1db7eb26807225534f4b7dad4b9b25bac3",
+    "pixels": [
+      800,
+      800
+    ],
+    "source_commit": "55c562dcfc1bac58d8f87636937428db1d5ec0c9",
+    "note": "The development cover copied unchanged from Rack main."
+  },
+  "feature_sources": [
+    "Examples/Fluxor/README.md",
+    "Examples/Fluxor/CHANGELOG.md",
+    "Examples/Fluxor/Docs/validation/1.1.0d1.md",
+    "dist/Fluxor-SHOP.md"
+  ]
+}
