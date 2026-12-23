@@ -1,5 +1,9 @@
 # Product media and claim sources
 
+## Recut 1.1.1f1 · 23 December 2026
+
+The Recut page names 1.1.1f1 as the latest build on Rack main, from `Examples/Recut/CHANGELOG.md` and `README.md`. The Shop still has 1.0.0, so the page keeps its Shop panels, cover and version. The copy promised cuts of up to 30 dB in each band. That is a limit inside the filters: with Tilt at zero, a loud key at full Amount cuts about 18 dB, in 1.0.0 as well.
+
 ## Shop updates · 22 December 2026
 
 Bloomer, Keyra, Remix and Oregana take their live Shop galleries and covers, converted to WebP at quality 92 (method 6) with Pillow 13.0.0; each cover PNG is copied byte for byte. Bloomer's Shop files are its 1.0.0f6 development panels and cover, unchanged, so those files are renamed. Keyra's 3.7.2f4 Shop gallery is the build on Rack main, so its separate development panels are removed. Version history and copy follow the live Shop pages and the Rack `CHANGELOG.md` files on main (`2e867df2`).
