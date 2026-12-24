@@ -214,6 +214,13 @@ for (const name of engines) {
           await page.locator('[data-action="map"]').click();
           await page.locator('.surprise').click();
           await page.waitForFunction(() => /^#mix-/.test(location.hash));
+          // A sticker picture fits the screen, and Escape leads back out.
+          await page.locator('[data-action="map"]').click();
+          await page.locator('[data-action="album"]').click();
+          await page.locator('[data-action="pictures"]').click();
+          assert.ok(await page.locator('.picture-card').evaluate((card) => card.scrollHeight <= card.clientHeight + 1 && card.scrollWidth <= card.clientWidth + 1), 'the picture needs no scrolling');
+          for (let i = 0; i < 3; i++) await page.keyboard.press('Escape');
+          await page.waitForFunction(() => !document.querySelector('dialog[open]'));
           // The calendar fits the screen and opens today's board.
           await page.locator('[data-action="daily"]').click();
           assert.ok(await page.locator('.calendar-card').evaluate((card) => card.scrollHeight <= card.clientHeight + 1 && card.scrollWidth <= card.clientWidth + 1), 'the calendar needs no scrolling');

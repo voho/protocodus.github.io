@@ -5,6 +5,8 @@ import { THEMES } from './themes.js';
 import { STICKERS, picture } from './album.js';
 
 const KEY = 'puzzle-pictures', MOST = 40, SMALL = 0.5, BIG = 2.5;
+// The side of a sticker as a share of the scene's width, as in puzzles.css.
+const SIDE = 0.15;
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 
 /* The pictures that make sense, by world: lists of { id, x, y, size, turn,
@@ -14,6 +16,31 @@ export function readPictures(storage = globalThis.localStorage) {
   try { kept = JSON.parse(storage.getItem(KEY)) || {}; } catch { /* nothing sensible stored */ }
   const sensible = (item) => STICKERS.some(({ id }) => id === item?.id) && ['x', 'y', 'size', 'turn'].every((name) => Number.isFinite(item[name]));
   return Object.fromEntries(WORLDS.map((world) => [world, (Array.isArray(kept[world]) ? kept[world] : []).filter(sensible).slice(0, MOST)]));
+}
+
+const load = async (src) => { const image = new Image(); image.src = src; await image.decode(); return image; };
+/* Hand the picture over as an image: shared from a phone, a file elsewhere. */
+async function save(items, world) {
+  const [scene, sheet] = await Promise.all([load(`/fun/puzzles/scenes/${world}.webp`), load('/fun/puzzles/stickers.webp')]);
+  const canvas = document.createElement('canvas'), pen = canvas.getContext('2d'), cell = sheet.width / 6;
+  const width = canvas.width = scene.width, height = canvas.height = scene.height, side = width * SIDE;
+  pen.drawImage(scene, 0, 0);
+  Object.assign(pen, { shadowColor: 'rgba(0, 0, 0, 0.35)', shadowBlur: 8, shadowOffsetY: 7 });
+  for (const { id, x, y, size, turn, flip } of items) {
+    const at = STICKERS.findIndex((sticker) => sticker.id === id);
+    pen.setTransform(1, 0, 0, 1, x * width, y * height);
+    pen.rotate(turn * Math.PI / 180);
+    pen.scale(flip ? -size : size, size);
+    pen.drawImage(sheet, at % 6 * cell, Math.floor(at / 6) * cell, cell, cell, -side / 2, -side / 2, side, side);
+  }
+  const blob = await new Promise((done) => { canvas.toBlob(done, 'image/png'); });
+  const file = new File([blob], `puzzle-box-${world}.png`, { type: blob.type });
+  if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file] }); return; }
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = file.name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
 }
 
 export function createPictures({ dialog, sound, storage = globalThis.localStorage }) {
@@ -97,7 +124,7 @@ export function createPictures({ dialog, sound, storage = globalThis.localStorag
     flip: (item) => { item.flip = !item.flip; },
   };
   function change(name) {
-    if (!chosen) return;
+    if (!chosen || !name) return;
     if (name === 'remove') {
       nodeOf(chosen).remove();
       pictures[world].splice(pictures[world].indexOf(chosen), 1);
@@ -110,7 +137,8 @@ export function createPictures({ dialog, sound, storage = globalThis.localStorag
     }
     store();
   }
-  tools.addEventListener('click', (event) => change(event.target.closest('button')?.dataset.change));
+  tools.addEventListener('click', (event) => change(event.target.closest('[data-change]')?.dataset.change));
+  $('[data-save]').addEventListener('click', () => save(pictures[world], world).catch(() => {}));
   scene.addEventListener('focusin', (event) => { if (!held) choose(pictures[world][[...scene.children].indexOf(event.target)] || null); });
   scene.addEventListener('keydown', (event) => {
     const step = { ArrowLeft: [-0.02, 0], ArrowRight: [0.02, 0], ArrowUp: [0, -0.03], ArrowDown: [0, 0.03] }[event.key];
