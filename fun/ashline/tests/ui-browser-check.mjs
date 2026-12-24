@@ -363,7 +363,7 @@ try {
   // Settings persist; the speed slider gives the arrow keys back to the camera after a drag.
   await desktop.locator('#pause').click();
   assert.deepEqual(await desktop.evaluate(() => [...document.querySelectorAll('.menu-settings button, .menu-settings input')].map(e => e.id)),
-    ['sfx-toggle', 'music-toggle', 'volume-master', 'volume-music', 'volume-effects', 'volume-voices', 'volume-ambient', 'edge-scroll-toggle', 'shake-toggle', 'tooltips-toggle'], 'One settings area holds the sound and interface controls');
+    ['sfx-toggle', 'music-toggle', 'volume-master', 'volume-music', 'volume-effects', 'volume-voices', 'volume-ambient', 'edge-scroll-toggle', 'shake-toggle', 'sky-toggle', 'tooltips-toggle'], 'One settings area holds the sound and interface controls');
   await desktop.locator('#edge-scroll-toggle').click(); await desktop.locator('#tooltips-toggle').click();
   assert.equal(await desktop.locator('#edge-scroll-toggle').getAttribute('aria-pressed'), 'false');
   await desktop.locator('#shake-toggle').click();
@@ -389,7 +389,7 @@ try {
   assert.equal(await desktop.locator('#game-speed').inputValue(), '200', 'Game speed persists');
   assert.equal(await desktop.locator('#edge-scroll-toggle').getAttribute('aria-pressed'), 'false', 'Edge scrolling preference persists');
   assert.equal(await desktop.locator('#tooltips-toggle').getAttribute('aria-pressed'), 'false');
-  assert.deepEqual(await desktop.evaluate(() => JSON.parse(localStorage.getItem('ashline.settings.v1'))), { speed: 200, edgeScroll: false, shake: true, tooltips: false });
+  assert.deepEqual(await desktop.evaluate(() => JSON.parse(localStorage.getItem('ashline.settings.v1'))), { speed: 200, edgeScroll: false, shake: true, sky: true, tooltips: false });
   await desktop.close();
 
   // Phone: the log, idle chips and comms stay clear of the selection panel and the console.

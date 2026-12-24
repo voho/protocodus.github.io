@@ -75,7 +75,7 @@ test('card statistics derive DPS from damage per interval and counters from the 
       if (multiplier <= .5) assert(stats.weak.includes(armor), `${type} is weak against ${armor}`);
     }
   }
-  assert.deepEqual(cardStats('rocket').strong, ['heavy']); assert.deepEqual(cardStats('rocket').weak, ['infantry']);
+  assert.deepEqual(cardStats('rocket').strong, ['heavy', 'air']); assert.deepEqual(cardStats('rocket').weak, ['infantry']);
   assert.deepEqual(cardStats('artillery').strong, ['building']);
   assert.equal(cardStats('scout').armor, 'light'); assert.equal(cardStats('reactor').armor, 'building'); assert.equal(cardStats('reactor').speed, null);
   assert.equal(cardStats('missing'), null);
@@ -109,6 +109,8 @@ test('idle summary lists only the player’s waiting forces and production', () 
   s.teams[0].credits = 0;
   assert.equal(idleSummary(s).labs.length, 1, 'Research that only waits for credits still counts as idle');
   s.teams[0].research = {infantryWeapons: true, infantryArmor: true, vehicleWeapons: true, mobility: true, gridEfficiency: true, advancedBallistics: true};
+  assert.equal(idleSummary(s).labs.length, 1, 'A mastery is still to be chosen');
+  s.teams[0].research.reactivePlating = true;
   assert.equal(idleSummary(s).labs.length, 0, 'A laboratory with nothing left to research is not idle');
   assert.deepEqual(idleSummary(null), Object.fromEntries(IDLE_GROUPS.map(group => [group, []])));
   assert(unitRole(far) === 'rifle' && raceBuilding(s, 0, 'lab'));
@@ -117,9 +119,9 @@ test('idle summary lists only the player’s waiting forces and production', () 
 test('interface settings persist, and damaged or missing storage falls back to defaults', () => {
   assert.deepEqual(readSettings(memoryStorage()), DEFAULT_SETTINGS);
   const storage = memoryStorage();
-  assert(writeSettings({speed: 150, edgeScroll: false, shake: false, tooltips: true, extra: 'ignored'}, storage));
-  assert.deepEqual(JSON.parse(storage.memory.get(SETTINGS_KEY)), {speed: 150, edgeScroll: false, shake: false, tooltips: true});
-  assert.deepEqual(readSettings(storage), {speed: 150, edgeScroll: false, shake: false, tooltips: true});
+  assert(writeSettings({speed: 150, edgeScroll: false, shake: false, sky: false, tooltips: true, extra: 'ignored'}, storage));
+  assert.deepEqual(JSON.parse(storage.memory.get(SETTINGS_KEY)), {speed: 150, edgeScroll: false, shake: false, sky: false, tooltips: true});
+  assert.deepEqual(readSettings(storage), {speed: 150, edgeScroll: false, shake: false, sky: false, tooltips: true});
   assert.deepEqual(readSettings(memoryStorage({[SETTINGS_KEY]: '{broken'})), DEFAULT_SETTINGS);
   assert.deepEqual(readSettings(memoryStorage({[SETTINGS_KEY]: '[1,2]'})), DEFAULT_SETTINGS);
   assert.deepEqual(readSettings(memoryStorage({[SETTINGS_KEY]: '{"speed":130,"edgeScroll":"no","tooltips":false}'})), {...DEFAULT_SETTINGS, tooltips: false}, 'Unknown speeds and non-boolean flags are ignored');

@@ -1,13 +1,16 @@
 // Start the static server: python3 -m http.server 8000
 // Install Playwright and its browsers outside this repository, then run:
 // PLAYWRIGHT_MODULE=/absolute/path/to/node_modules/playwright node fun/shared/tests/browser-check.mjs
-// Optional: BASE_URL, BROWSERS=chromium,firefox,webkit, QA_SCREENSHOT_DIR.
+// Optional: BASE_URL, BROWSERS=chromium,firefox,webkit, QA_SCREENSHOT_DIR, and
+// SURFACES=desktop,phone,tablet,landscape or GAMES=zipper,patcher,nester,slider to run a part.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { generate as zipper } from '../../zipper/js/puzzle.js';
 import { generate as patcher } from '../../patcher/js/puzzle.js';
+import { generate as nester } from '../../nester/js/puzzle.js';
+import { generate as slider, route, slides, cellsOf } from '../../slider/js/puzzle.js';
 
 const require = createRequire(import.meta.url);
 const playwright = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -20,7 +23,19 @@ const surfaces = [
   { name: 'phone', viewport: { width: 390, height: 844 }, touch: true, solve: true },
   { name: 'tablet', viewport: { width: 820, height: 1180 }, touch: true, solve: false },
   { name: 'landscape', viewport: { width: 844, height: 390 }, touch: true, solve: false },
-];
+].filter(({ name }) => !process.env.SURFACES || process.env.SURFACES.split(',').includes(name));
+const games = (process.env.GAMES || 'zipper,patcher,nester,slider').split(',');
+const boards = { zipper, patcher, nester, slider }, HARD_SIZE = { zipper: 7, patcher: 9, nester: 8, slider: 6 };
+// What the progress bar counts up to on a board of `size`.
+// What to draw in the workshop, and what the board it makes says.
+const OWN = {
+  zipper: { strokes: [[14, 17, 35, 31]], shows: 'Next: 2 of 3' },
+  patcher: { strokes: [[0, 7], [2, 5], [12, 26]], shows: '0 / 3 patches' },
+  nester: { strokes: [[0], [8], [16], [19], [27], [35]], shows: '6 still looking' },
+  slider: { strokes: [[9, 21]], shows: 'Best: 2 moves' },
+};
+// The columns the cart has to go in Slider, animals in Nester, else cells.
+const progressMax = (game, size, puzzle) => game === 'nester' ? size : game === 'slider' ? size - 2 - puzzle.start[0] % size : size * size;
 const report = [];
 const failures = [];
 
@@ -49,12 +64,14 @@ async function checkBounds(page, size) {
       const rect = node.getBoundingClientRect();
       return { label: node.getAttribute('aria-label') || node.textContent.trim(), left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
     });
-    return { cells, top: top.bottom, bottom: bottom.top, controls, width: innerWidth, height: innerHeight, scrollWidth: document.documentElement.scrollWidth };
+    // Held sideways, the controls stand left and right of the board.
+    const side = top.right < bottom.left;
+    return { cells, top: side ? 0 : top.bottom, bottom: side ? innerHeight : bottom.top, left: side ? top.right : 0, right: side ? bottom.left : innerWidth, controls, width: innerWidth, height: innerHeight, scrollWidth: document.documentElement.scrollWidth };
   }, size);
   assert.ok(bounds.scrollWidth <= bounds.width + 1, 'the page must not overflow horizontally');
   for (const cell of bounds.cells) {
     assert.ok(Number.isFinite(cell.x) && Number.isFinite(cell.y), 'projected cells must stay finite');
-    assert.ok(cell.x >= 0 && cell.x <= bounds.width, 'every cell remains horizontally visible');
+    assert.ok(cell.x >= bounds.left && cell.x <= bounds.right, 'every cell remains horizontally visible');
     assert.ok(cell.y > bounds.top && cell.y < bounds.bottom, `cells stay between the controls (${cell.y}, ${bounds.top}–${bounds.bottom})`);
   }
   for (const control of bounds.controls) {
@@ -107,6 +124,34 @@ async function playPatcher(page, puzzle, touch) {
   }
 }
 
+async function playNester(page, puzzle, touch) {
+  const [first] = puzzle.solution;
+  for (const cell of [first, first, ...puzzle.solution]) {
+    if (touch) await tapCell(page, cell);
+    else { const point = await cellPoint(page, cell); await page.mouse.click(point.x, point.y); }
+  }
+  await expectProgress(page, puzzle.size);
+}
+
+async function playSlider(page, puzzle, touch) {
+  let position = puzzle.start;
+  for (const { piece, position: next } of route(puzzle, position)) {
+    const from = position[piece], to = next[piece];
+    const start = await cellPoint(page, from), end = await cellPoint(page, to);
+    const cells = cellsOf(puzzle, puzzle.pieces[piece], position[piece]);
+    // A finger taps the end of a piece that goes as far as it can.
+    if (touch && slides(puzzle, position, piece).some(({ step, far }) => step * far === to - from)) await tapCell(page, to > from ? cells.at(-1) : from);
+    else {
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      await page.mouse.move(end.x, end.y, { steps: 4 });
+      await page.mouse.up();
+    }
+    position = next;
+    await expectProgress(page, Math.max(0, position[0] - puzzle.start[0]));
+  }
+}
+
 for (const name of engines) {
   const browserType = playwright[name];
   assert.ok(browserType, `unknown browser engine: ${name}`);
@@ -123,7 +168,7 @@ for (const name of engines) {
       });
       const page = await context.newPage();
       page.setDefaultTimeout(15000);
-      for (const game of ['zipper', 'patcher']) {
+      for (const game of games) {
         const errors = [];
         const onError = (error) => errors.push(error.stack || error.message);
         const onConsole = (message) => { if (message.type() === 'error') errors.push(message.text()); };
@@ -138,13 +183,15 @@ for (const name of engines) {
           const coarse = await page.evaluate(() => matchMedia('(any-pointer: coarse)').matches);
           if (surface.touch) assert.ok(coarse, 'touch emulation must exercise the coarse-pointer renderer');
           assert.doesNotMatch(await page.locator('[data-world-name]').textContent(), /Loading|^$/i, 'the world name loads');
-          assert.equal((await progress(page)).max, 25);
+          assert.equal((await progress(page)).max, progressMax(game, 5, boards[game]('easy', 'alpha')));
           const bootMs = Math.round(performance.now() - started);
           await checkBounds(page, 5);
           if (surface.solve) {
-            const puzzle = (game === 'zipper' ? zipper : patcher)('easy', 'alpha');
+            const puzzle = boards[game]('easy', 'alpha');
             if (game === 'zipper') await playZipper(page, puzzle, surface.touch);
-            else await playPatcher(page, puzzle, surface.touch);
+            else if (game === 'patcher') await playPatcher(page, puzzle, surface.touch);
+            else if (game === 'nester') await playNester(page, puzzle, surface.touch);
+            else await playSlider(page, puzzle, surface.touch);
             await page.locator('[data-dialog="win"][open]').waitFor();
             assert.equal(await page.locator('[data-status]').textContent(), 'Solved.');
             await page.locator('[data-action="stay"]').click();
@@ -152,12 +199,36 @@ for (const name of engines) {
             await expectProgress(page, game === 'zipper' ? 1 : 0);
           }
           await page.evaluate(() => { location.hash = '#hard-alpha'; });
-          const hardSize = game === 'zipper' ? 7 : 9;
-          await page.waitForFunction((total) => document.querySelector('[data-progress]').max === total, hardSize * hardSize);
+          const hardSize = HARD_SIZE[game];
+          await page.waitForFunction((total) => document.querySelector('[data-progress]').max === total, progressMax(game, hardSize, boards[game]('hard', 'alpha')));
           await checkBounds(page, hardSize);
+          // The map opens the first adventure board, and a reload comes back to it.
+          await page.locator('[data-action="map"]').click();
+          assert.equal(await page.locator('.world').count(), 8);
+          assert.equal(await page.locator('.stop:not(:disabled)').count(), 2, 'a new player has two boards to pick from');
+          await page.locator('.stop').first().click();
+          await page.waitForFunction(() => location.hash === '#jungle-1' && document.body.dataset.world === 'jungle');
+          await checkBounds(page, 4);
           if (screenshotDirectory) await page.screenshot({ path: join(screenshotDirectory, `${name}-${game}-${surface.name}.png`) });
+          {
+            // The workshop: something is drawn, then the board it makes is played.
+            await page.locator('[data-action="map"]').click();
+            await page.locator('[data-action="build"]').click();
+            await checkBounds(page, 6);
+            for (const stroke of OWN[game].strokes) {
+              for (const [i, cell] of stroke.entries()) {
+                const { x, y } = await cellPoint(page, cell);
+                await page.mouse.move(x, y, { steps: 3 });
+                if (!i) await page.mouse.down();
+              }
+              await page.mouse.up();
+            }
+            await page.waitForFunction(() => document.body.classList.contains('building') && !document.querySelector('[data-action="new"]').disabled);
+            await page.locator('[data-action="new"]').click();
+            await page.waitForFunction((text) => !document.body.classList.contains('building') && document.querySelector('[data-progress-detail]').textContent === text, OWN[game].shows);
+          }
           assert.deepEqual(errors, [], `${game}: browser errors`);
-          const result = `${name} · ${surface.name} · ${game}: ready in ${bootMs} ms, ${surface.solve ? 'solved and reset' : 'responsive bounds'}, hard ${hardSize}×${hardSize}, coarse=${coarse}`;
+          const result = `${name} · ${surface.name} · ${game}: ready in ${bootMs} ms, ${surface.solve ? 'solved and reset' : 'responsive bounds'}, hard ${hardSize}×${hardSize}, adventure map, coarse=${coarse}`;
           report.push(result); console.log(result);
         } catch (error) {
           failures.push(`${name}/${surface.name}/${game}: ${error.stack || error.message}${errors.length ? `\nBrowser errors: ${errors.join('\n')}` : ''}`);

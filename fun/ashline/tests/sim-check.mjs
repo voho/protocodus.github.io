@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {basePoint,lanePoint} from '../terrain.js';
-import {BUILDINGS,UNITS,MAP_SIZES,DEFAULT_MAP_SIZE,createGame,updateGame,canPlace,placeBuilding,trainUnit,issueOrder,stopUnits,powerStats,getEntity} from '../sim.js';
+import {airborne,BUILDINGS,UNITS,MAP_SIZES,DEFAULT_MAP_SIZE,createGame,updateGame,canPlace,placeBuilding,trainUnit,issueOrder,stopUnits,powerStats,getEntity} from '../sim.js';
 
 const advance=(s,seconds)=>{for(let i=0;i<Math.ceil(seconds/.1);i++)updateGame(s,.1);};
 const quiet=seed=>{const s=createGame(seed);s.ai.nextThink=Infinity;return s;};
@@ -160,7 +160,7 @@ for(let tick=0;tick<6000&&victory.status==='playing';tick++){
   updateGame(victory,.1);
   if(tick%10===0)for(const e of victory.entities){
     assert(Number.isFinite(e.x+e.y+e.hp),'Entity state must remain finite');
-    if(e.kind==='unit')assert.equal(victory.blocked[Math.floor(e.y)*victory.width+Math.floor(e.x)],0,'Units must remain outside terrain/building blockers');
+    if(e.kind==='unit'&&!airborne(e))assert.equal(victory.blocked[Math.floor(e.y)*victory.width+Math.floor(e.x)],0,'Units must remain outside terrain/building blockers');
   }
   assert(victory.teams.every(t=>t.credits>=0),'Production must never overdraw credits');
 }

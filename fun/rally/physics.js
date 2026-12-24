@@ -49,6 +49,8 @@ const SETUPS = {
   },
 };
 
+export const redlineOf = (carId) => SETUPS[carId].redline;
+
 function surfaceRoughnessSignal(x, z) {
   const a = Math.sin(x * 1.73 + z * 1.19) * Math.cos(x * 0.89 - z * 1.61);
   const b = Math.sin(x * 4.31 - z * 3.87) * 0.45;
@@ -59,15 +61,26 @@ function surfaceRoughnessSignal(x, z) {
 const SURFACES = {
   asphalt: { grip: 1.18, stiffness: 9.4, rolling: 0.013, roughness: 0.005, peakSlip: 0.16, slideFalloff: 0.12, wetPenalty: 0.16 },
   gravel: { grip: 0.86, stiffness: 6.3, rolling: 0.028, roughness: 0.024, peakSlip: 0.26, slideFalloff: 0.05, wetPenalty: 0.07 },
+  // Packed snow on studs. Water that runs over the road has frozen, hence the high penalty.
+  snow: { grip: 0.72, stiffness: 5.6, rolling: 0.024, roughness: 0.013, peakSlip: 0.27, slideFalloff: 0.03, wetPenalty: 0.3 },
   'broken tarmac': { grip: 1.03, stiffness: 7.9, rolling: 0.019, roughness: 0.016, peakSlip: 0.20, slideFalloff: 0.08, wetPenalty: 0.12 }
 };
 
-export function createVehicle(car, stage, route) {
+// `fit` is how the car starts: `manual` gears, the `damage` it carries, and
+// `fragile` if damage slows it down.
+export function createVehicle(car, stage, route, condition, fit = {}) {
   const setup = SETUPS[car.id] || SETUPS.subaru;
   const state = {
     carId: car.id, wheelRadius: car.wheelRadius || 0.315,
     setup,
-    defaultSurface: stage.surface?.toLowerCase() || 'asphalt',
+    // Rain wets the whole road, on top of the springs along the stage.
+    stageWet: condition?.wet ?? 0, stageGrip: condition?.grip ?? 1,
+    snow: condition?.snow ?? 0,
+    manual: Boolean(fit.manual), fragile: Boolean(fit.fragile),
+    damage: fit.damage?.amount ?? 0, bend: fit.damage?.bend ?? 0,
+    // Front, rear, left and right.
+    dents: [...(fit.damage?.dents ?? [0, 0, 0, 0])],
+    defaultSurface: condition?.snow ? 'snow' : stage.surface?.toLowerCase() || 'asphalt',
     track: car.track || 1.5, frontAxle: -(car.frontZ ?? -((car.wheelbase || 2.52) * .5)),
     wheelbase: car.wheelbase || setup.wheelbase || 2.52,
     length: car.length || 4.2, width: car.width || 1.77,
@@ -104,19 +117,19 @@ export function resetVehicle(state, route, distance = 0, mass = 1250) {
     roll: 0, pitch: Math.atan(road.grade || 0), groundPitch: Math.atan(road.grade || 0),
     groundRoll: 0, wheelSpin: 0, frontWheelSpin: 0, rearWheelSpin: 0,
     supportY: road.y, sprungY: road.y, bodyHeave: 0,
-    verticalSpeed: 0, rollRate: 0, pitchRate: 0, frontOff: 0, rearOff: 0, brakePressure: 0, absPhase: 0,
+    verticalSpeed: 0, air: 0, rollRate: 0, pitchRate: 0, frontOff: 0, rearOff: 0, brakePressure: 0, absPhase: 0,
     normalLoad: 1, contactLoad: 1, prevNormalLoad: 1, aeroDownforce: 0, steerTorque: 0,
     slip: 0, wetness: 0, offRoad: 0, accelLong: 0, accelSide: 0, impact: 0,
     engineLoad: 0, boost: 0, braking: 0, brakeHeat: 0, tyreTemp: 0.25, backfire: 0, turboBlowoff: 0,
-    bumpIntensity: 0, landingImpact: 0, driftAngle: 0, lateralG: 0, longitudinalG: 0,
+    bumpIntensity: 0, landingImpact: 0, air: 0, driftAngle: 0, lateralG: 0, longitudinalG: 0,
     prevLoad: 0, prevBoost: 0, prevGear: 1,
-    surface: road.surface || state.defaultSurface
+    surface: state.snow ? 'snow' : road.surface || state.defaultSurface
   });
   followTerrain(state, route, road, 0, mass);
   return state;
 }
 
-function transmission(state, throttle, brake, dt) {
+function transmission(state, throttle, brake, shift, dt) {
   const setup = state.setup;
   state.shiftTimer = Math.max(0, state.shiftTimer - dt);
   state.shiftLock = Math.max(0, state.shiftLock - dt);
@@ -140,7 +153,16 @@ function transmission(state, throttle, brake, dt) {
   let ratio = reverse ? 3.35 : setup.gears[state.gear - 1];
   let coupledRPM = wheelRPM * ratio * setup.final;
 
-  if (!reverse && state.shiftLock === 0) {
+  if (!reverse && state.manual) {
+    const next = clamp(state.gear + shift, 1, setup.gears.length);
+    // The box refuses a lower gear that would over-rev the engine.
+    if (next !== state.gear && wheelRPM * setup.gears[next - 1] * setup.final < setup.redline * 1.03) {
+      state.gear = next;
+      state.shiftTimer = 0.075;
+    }
+    ratio = setup.gears[state.gear - 1];
+    coupledRPM = wheelRPM * ratio * setup.final;
+  } else if (!reverse && state.shiftLock === 0) {
     const shiftAt = setup.redline * (0.63 + 0.30 * powerPedal);
     const lowerRPM = wheelRPM * setup.gears[Math.max(0, state.gear - 2)] * setup.final;
     if (coupledRPM > shiftAt && (powerPedal > 0.06 || coupledRPM > setup.redline * 0.94) && state.gear < setup.gears.length) {
@@ -282,6 +304,14 @@ function resolveContacts(state, route) {
     state.yawRate = clamp(state.yawRate + (impulse * arm + scrapeImpulse * tArm) * 0.62 / state.setup.inertia, -1.55, 1.55);
     const impactSeverity = Math.min(1, impactSpeed / 13);
     state.impact = Math.max(state.impact, impactSeverity);
+    const blow = clamp((impactSpeed - 2.5) / 15, 0, 1);
+    if (blow > 0) {
+      const harm = 0.7 * blow ** 1.4;
+      state.damage = Math.min(1, state.damage + harm);
+      state.bend = clamp(state.bend + normalSide * harm, -1, 1);
+      const [front, rear, left, right] = state.dents, dent = (old, share) => Math.min(1, old + Math.max(0, share) * blow * 1.3);
+      state.dents = [dent(front, -normalLong), dent(rear, normalLong), dent(left, normalSide), dent(right, -normalSide)];
+    }
     // Transfer real physical impact shock into chassis roll and pitch rates.
     state.rollRate = clamp(state.rollRate - normalSide * impactSeverity * 1.15, -2.2, 2.2);
     state.pitchRate = clamp(state.pitchRate - normalLong * impactSeverity * 0.85, -1.8, 1.8);
@@ -407,8 +437,10 @@ function followTerrain(state, route, road, dt, mass = 1250) {
     state.rollRate += (tauRoll / rates.iRoll) * dt;
     const nextPitch = state.pitch + state.pitchRate * dt;
     const nextRoll = state.roll + state.rollRate * dt;
-    state.pitch = clamp(nextPitch, state.groundPitch - .095, state.groundPitch + .095);
-    state.roll = clamp(nextRoll, state.groundRoll - .12, state.groundRoll + .12);
+    // In the air the body turns freely until the ground comes up to meet it.
+    const freedom = Math.min(.22, state.air * .6);
+    state.pitch = clamp(nextPitch, state.groundPitch - .095 - freedom, state.groundPitch + .095 + freedom);
+    state.roll = clamp(nextRoll, state.groundRoll - .12 - freedom, state.groundRoll + .12 + freedom);
     if (state.pitch !== nextPitch) state.pitchRate *= 0.2;
     if (state.roll !== nextRoll) state.rollRate *= 0.2;
 
@@ -444,18 +476,18 @@ function followTerrain(state, route, road, dt, mass = 1250) {
   }
   const lift = Math.max(axleLift, undertray - .095);
   support += lift;
-  state.supportY = support;
   let unloaded = 0;
   for (let i = 0; i < 4; i++) {
     const corner = i === 0 || i === 3 ? twist : -twist;
     const travel = (corner - lift) / up;
     state.wheelTravel[i] = clamp(travel, -.145, .104);
-    state.wheelWorldOffset[i] = clamp(wc[i] - support, -0.34, 0.34);
     unloaded += smooth(.11, .23, -travel);
   }
   state.contactLoad = 1 - .10 * unloaded;
 
   if (dt === 0) {
+    state.air = 0;
+    settleWheels(state, support);
     state.bodyHeave = Math.max(0, undertray - lift);
     state.sprungY = support + state.bodyHeave;
     return;
@@ -463,16 +495,31 @@ function followTerrain(state, route, road, dt, mass = 1250) {
   const supportRate = clamp(incline * state.speed + bank * state.sideSpeed, -8, 8);
   const minimum = Math.max(-.080, undertray - lift);
   const relative = state.sprungY - support;
-  state.bodyHeave = clamp(relative, minimum, Math.max(.14, minimum));
+  const droop = Math.max(.14, minimum);
+  const wasFlying = state.air > .02;
+  // Beyond full droop the tyres leave the road and gravity alone brings the car
+  // back. The whole car is then drawn above the ground, not only its body.
+  state.air = Math.max(0, relative - droop);
+  if (state.air > 0) state.contactLoad *= 1 - smooth(0, .05, state.air);
+  settleWheels(state, support);
+  state.bodyHeave = clamp(relative, minimum, droop);
   state.landingImpact *= Math.exp(-dt * 6);
   if ((state.prevNormalLoad < 0.80 && totalAccel > 7.0) || (relative < minimum - 0.002 && state.verticalSpeed < supportRate - 0.45)) {
     state.landingImpact = Math.max(state.landingImpact, clamp(Math.abs(totalAccel) / 22, 0.2, 1));
   }
+  if (wasFlying && state.air <= .02)
+    state.landingImpact = Math.max(state.landingImpact, clamp((supportRate - state.verticalSpeed) / 4, .25, 1));
   state.prevNormalLoad = state.normalLoad;
-  if (state.bodyHeave !== relative) {
-    state.sprungY = support + state.bodyHeave;
-    state.verticalSpeed = relative < minimum ? Math.max(supportRate, state.verticalSpeed) : Math.min(supportRate, state.verticalSpeed);
+  if (relative < minimum) {
+    state.sprungY = support + minimum;
+    state.verticalSpeed = Math.max(supportRate, state.verticalSpeed);
   }
+}
+
+function settleWheels(state, support) {
+  state.supportY = support + state.air;
+  const lowest = Math.min(0, state.air * 2 - .34);
+  for (let i = 0; i < 4; i++) state.wheelWorldOffset[i] = clamp(state.wheelContactY[i] - state.supportY, lowest, .34);
 }
 
 // Calibrated rack lock decreases with speed. Small key presses at motorway
@@ -487,7 +534,7 @@ function integrate(state, input, dt, car, route) {
   const steerInput = clamp(input.steer || 0, -1, 1);
   const speed = state.speed, side = state.sideSpeed, absSpeed = Math.abs(speed);
   const road = route.sampleInto ? route.sampleInto(state.distance, _roadScratch) : route.sample(state.distance);
-  const surfaceName = road.surface || state.defaultSurface;
+  const surfaceName = state.snow ? 'snow' : road.surface || state.defaultSurface;
   const surface = SURFACES[surfaceName] || SURFACES.asphalt;
   const yawToRoad = state.heading - road.heading;
   const axleAcross = Math.sin(yawToRoad), rightAcross = Math.cos(yawToRoad) * state.track * .5;
@@ -504,14 +551,16 @@ function integrate(state, input, dt, car, route) {
   state.frontOff = (state.wheelOff[0] + state.wheelOff[1]) * 0.5;
   state.rearOff = (state.wheelOff[2] + state.wheelOff[3]) * 0.5;
   const off = (state.frontOff + state.rearOff) * 0.5;
-  state.wheelWet[0] = pavementMoisture(road, flLat) * (1 - state.wheelOff[0]);
-  state.wheelWet[1] = pavementMoisture(road, frLat) * (1 - state.wheelOff[1]);
-  state.wheelWet[2] = pavementMoisture(road, rlLat) * (1 - state.wheelOff[2]);
-  state.wheelWet[3] = pavementMoisture(road, rrLat) * (1 - state.wheelOff[3]);
+  state.wheelWet[0] = Math.max(state.stageWet, pavementMoisture(road, flLat)) * (1 - state.wheelOff[0]);
+  state.wheelWet[1] = Math.max(state.stageWet, pavementMoisture(road, frLat)) * (1 - state.wheelOff[1]);
+  state.wheelWet[2] = Math.max(state.stageWet, pavementMoisture(road, rlLat)) * (1 - state.wheelOff[2]);
+  state.wheelWet[3] = Math.max(state.stageWet, pavementMoisture(road, rrLat)) * (1 - state.wheelOff[3]);
   state.wetness = (state.wheelWet[0] + state.wheelWet[1] + state.wheelWet[2] + state.wheelWet[3]) * 0.25;
-  const dryGrip = surface.grip * (0.985 + 0.045 * state.tyreTemp);
+  const dryGrip = surface.grip * state.stageGrip * (0.985 + 0.045 * state.tyreTemp);
   // Only the tyres on standing water suffer the additional high-speed loss.
   const hydro = clamp((absSpeed - 12) / 28, 0, 1) ** 2;
+  const vergeGrip = (1 - .17 * state.stageWet) * (1 - .3 * state.snow);
+  const frontVerge = .73 * vergeGrip, rearVerge = .74 * vergeGrip;
   const wetLoss = dryGrip * (surface.wetPenalty + hydro * .16);
   const setup = state.setup;
   const mass = car.mass || 1250;
@@ -538,14 +587,17 @@ function integrate(state, input, dt, car, route) {
   const baseLoad = weight * loadEff * state.contactLoad;
   const frontLoad = baseLoad * frontLoadSens * (dynFront > 1.15 ? 1.15 / dynFront : 1);
   const rearLoad = baseLoad * rearLoadSens * (dynRear > 1.15 ? 1.15 / dynRear : 1) * (1 - .40 * hand);
-  const flGrip = wl[0] * frontLoad * (dryGrip + (.73 - dryGrip) * state.wheelOff[0] - wetLoss * state.wheelWet[0]);
-  const frGrip = wl[1] * frontLoad * (dryGrip + (.73 - dryGrip) * state.wheelOff[1] - wetLoss * state.wheelWet[1]);
-  const rlGrip = wl[2] * rearLoad * (dryGrip + (.74 - dryGrip) * state.wheelOff[2] - wetLoss * state.wheelWet[2]);
-  const rrGrip = wl[3] * rearLoad * (dryGrip + (.74 - dryGrip) * state.wheelOff[3] - wetLoss * state.wheelWet[3]);
+  const flGrip = wl[0] * frontLoad * (dryGrip + (frontVerge - dryGrip) * state.wheelOff[0] - wetLoss * state.wheelWet[0]);
+  const frGrip = wl[1] * frontLoad * (dryGrip + (frontVerge - dryGrip) * state.wheelOff[1] - wetLoss * state.wheelWet[1]);
+  const rlGrip = wl[2] * rearLoad * (dryGrip + (rearVerge - dryGrip) * state.wheelOff[2] - wetLoss * state.wheelWet[2]);
+  const rrGrip = wl[3] * rearLoad * (dryGrip + (rearVerge - dryGrip) * state.wheelOff[3] - wetLoss * state.wheelWet[3]);
   const frontGrip = flGrip + frGrip, rearGrip = rlGrip + rrGrip;
 
   const rack = steeringLimit(speed);
-  const demand = rack * steerInput * (.89 + .11 * steerInput * steerInput);
+  const hurt = state.fragile ? state.damage : 0;
+  // A bent arm pulls the car to one side.
+  const pull = state.fragile ? state.bend * .022 * smooth(3, 15, absSpeed) : 0;
+  const demand = rack * steerInput * (.89 + .11 * steerInput * steerInput) + pull;
   // Self-aligning pneumatic trail torque assists return-to-center and subtly loads turn-in at speed.
   const selfAlign = clamp(-state.steer * (0.45 + 0.45 * smooth(4, 24, absSpeed)) + (state.accelSide / G) * 0.18, -1, 1);
   state.steerTorque = selfAlign;
@@ -553,10 +605,10 @@ function integrate(state, input, dt, car, route) {
   const steerResponse = unwind ? 10.5 + 2.2 * smooth(5, 25, absSpeed) : 9.5 - 3.5 * smooth(6, 30, absSpeed);
   state.steer = approach(state.steer, demand, steerResponse, dt);
   const sinSteer = Math.sin(state.steer), cosSteer = Math.cos(state.steer);
-  const drive = transmission(state, throttle, brake, dt);
+  const drive = transmission(state, throttle, brake, input.shift || 0, dt);
   const launchEase = state.gear === 1 && speed >= 0 && speed < 5 ? 0.86 + 0.14 * smooth(0, 5, speed) : 1;
   const peakTorque = (car.powerKW || 200) * 1000 / (setup.peak * Math.PI / 30);
-  const driveForce = peakTorque * drive.torqueFactor * launchEase * 0.86 / state.wheelRadius;
+  const driveForce = peakTorque * drive.torqueFactor * launchEase * (0.86 - 0.24 * hurt) / state.wheelRadius;
   const motionSign = clamp(speed / 0.32, -1, 1);
   state.brakePressure = approach(state.brakePressure, drive.brake ** 1.14, drive.brake > state.brakePressure ? 12 + 9 * drive.brake : 19, dt);
   const brakeForce = state.brakePressure * weight * 1.28 * motionSign;

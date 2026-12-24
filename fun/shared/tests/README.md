@@ -14,12 +14,24 @@ node fun/shared/tests/pointer-interaction-check.mjs
 node fun/shared/tests/theme-check.mjs
 node fun/shared/tests/shell-check.mjs
 node fun/shared/tests/stage-check.mjs
+node fun/shared/tests/scenery-check.mjs
+node fun/shared/tests/journey-check.mjs
+node fun/shared/tests/album-check.mjs
+node fun/nester/tests/puzzle-check.mjs
+node fun/nester/tests/interaction-check.mjs
+node fun/nester/tests/board-render-check.mjs
+node fun/slider/tests/puzzle-check.mjs
+node fun/slider/tests/interaction-check.mjs
+node fun/slider/tests/workshop-check.mjs
+node fun/slider/tests/board-render-check.mjs
 ```
 
 The checks cover seeded solvability and uniqueness, difficulty grading, fixed
 rendering buffers and cleanup, non-mutating hints, fast pointer samples, touch
 ownership, reversible rectangles, corner taps, cancellation, replay timing,
-scenery contrast and daily seeds, and the active-play clock. The board fakes run
+scenery contrast and daily seeds, the active-play clock, the triangle budget
+of every world, and which adventure boards are open. The board checks build the
+real boards (`board-harness.mjs`) and run
 `stage.afterRender` jobs at once; in the game a disposed board releases its
 GPU resources only after its successor has drawn, so shader programs survive
 the swap. Stage checks use
@@ -30,7 +42,7 @@ checks do not claim hardware-specific frame rates or CPU percentages. Clue
 layout checks cover horizontal spacing for tall clues, vertical spacing for
 wide/square clues and safe margins against normal,
 wide, tall and legacy font metrics, plus actual icon ink contrast across
-all six theme palettes. `/fun/shared/tests/clue-sampler.html` previews the
+all eight theme palettes. `/fun/shared/tests/clue-sampler.html` previews the
 clues on small phone keys, desktop keys and enlarged patches.
 
 ## Browser checks
@@ -61,14 +73,16 @@ environment variables:
 
 - `BASE_URL`: server URL; defaults to `http://127.0.0.1:8000`.
 - `BROWSERS`: comma-separated engines; defaults to `chromium,firefox,webkit`.
-- `QA_SCREENSHOT_DIR`: save a screenshot of every hard board after its checks.
+- `SURFACES`, `GAMES`: comma-separated parts of the suite to run, such as
+  `SURFACES=phone GAMES=nester`. Parts can run at the same time.
+- `QA_SCREENSHOT_DIR`: save a screenshot of every surface after its checks.
 
-The suite checks both games in desktop (1280×800), phone (390×844), tablet
+The suite checks all four games in desktop (1280×800), phone (390×844), tablet
 (820×1180), and landscape phone (844×390) viewports. Desktop and phone cases solve
 and reset an easy puzzle through keyboard/mouse or touchscreen inputs. Patcher's
 mouse case deliberately overshoots then shrinks each rectangle. All cases check
 help dismissal, loaded scenery, coverage, visible controls, hard-board framing,
-and browser errors.
+the adventure map and browser errors.
 
 Phone and tablet contexts enable touch and verify the coarse-pointer rendering
 branch. Chromium and WebKit also enable mobile viewport behavior. Firefox does

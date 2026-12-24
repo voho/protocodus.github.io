@@ -1,6 +1,6 @@
 // Run with: node fun/zipper/tests/puzzle-check.mjs
 import assert from 'node:assert/strict';
-import { generate, solve, isSolved, canStep, hint, straightLine, DIFFICULTIES, edgeKey } from '../js/puzzle.js';
+import { generate, solve, isSolved, canStep, hint, straightLine, DIFFICULTIES, edgeKey, encodeOwn, decodeOwn, puzzleFromOwn } from '../js/puzzle.js';
 
 const seeds = ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel', 'india', 'juliet', 'kilo', 'lima'];
 const report = [];
@@ -61,4 +61,14 @@ assert.equal(canStep(puzzle, [start], two), puzzle.neighbours[start].includes(tw
 assert.deepEqual(straightLine(n, 0, 3), [1, 2, 3]);
 assert.deepEqual(straightLine(n, 2 * n, 0), [n, 0]);
 assert.equal(straightLine(n, 0, n + 1), null);
+// A player's own line comes back from its code and is the only way over its board.
+for (const [path] of [[[7, 1, 2, 8, 14, 13, 19, 20]], [[0, 1, 2, 3, 4, 5, 11, 10, 9, 8, 7, 6, 12, 18, 24, 30, 31, 32, 33, 34, 35]]]) {
+  const own = encodeOwn('ocean', path);
+  assert.deepEqual(decodeOwn(own), { world: 'ocean', path });
+  const puzzle = puzzleFromOwn(own);
+  assert.deepEqual(solve(puzzle, 2).solutions, [path]);
+  assert.equal(puzzle.holes.length, 36 - path.length);
+}
+for (const bad of ['', '9e', '0-', '00a', '0ec', '0eh']) assert.equal(decodeOwn(bad), null, `"${bad}" is no line`);
+
 console.log('Zipper checks passed: unique seeded boards, legal stepping, hints.\n' + report.join('\n'));

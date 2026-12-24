@@ -2,6 +2,8 @@
    a child can pick a game and play by tapping pictures. */
 :root[data-game="zipper"] { --accent: #5fd8ff; }
 :root[data-game="patcher"] { --accent: #c9f04d; }
+:root[data-game="nester"] { --accent: #bfe9ff; }
+:root[data-game="slider"] { --accent: #c9f04d; }
 /* One soft, layered lift for every floating control, and a faint lit top
    edge so the glass panels read as raised rather than flat. */
 :root {
@@ -16,11 +18,12 @@
 
 .icon-btn, .back { width: 56px; height: 56px; min-width: 56px; min-height: 56px; padding: 0; justify-content: center; color: var(--paper); font-size: 1.6rem; font-weight: 700; }
 .icon-btn svg { width: 28px; height: 28px; }
-.icon-btn[aria-pressed="true"][data-action="daily"] { color: var(--accent); border-color: var(--accent); }
-.icon-btn .mute { display: none; }
-.icon-btn.off { text-decoration: none; }
-.icon-btn.off .waves { display: none; }
-.icon-btn.off .mute { display: inline; }
+.icon-btn[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+.icon-btn .speaker, .icon-btn .mute { display: none; }
+[data-mode="effects"] .speaker, [data-mode="off"] .speaker { display: inline; }
+[data-mode="effects"] .notes, [data-mode="off"] .notes, [data-mode="off"] .waves { display: none; }
+[data-mode="off"] .mute { display: inline; }
+.icon-btn[data-mode="off"] { color: var(--faint); }
 
 .game-switch { display: flex; gap: 8px; }
 .game-switch a {
@@ -44,6 +47,9 @@
 .game-switch a:active { transform: scale(0.96); }
 .game-switch a[aria-current="page"] { background: var(--accent); border-color: var(--accent); color: var(--ink); cursor: default; box-shadow: var(--glow), inset 0 1px 0 rgba(255, 255, 255, 0.35); }
 .game-switch svg { width: 36px; height: 36px; flex: none; }
+/* Today's daily board of this puzzle is solved. */
+.game-switch a { position: relative; }
+.game-switch .daily-done::after { content: '✓'; position: absolute; right: -4px; top: -4px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: #ffd54a; color: #1a1420; font-size: 0.8rem; font-weight: 700; line-height: 1; }
 .world-chip { margin-top: 8px; font-size: 0.8125rem; }
 
 .stars span { gap: 1px; min-height: 48px; padding: 0 12px; }
@@ -73,7 +79,7 @@
 
 .hud-brand { align-items: flex-start; }
 /* The big switcher and tools no longer fit one row on a tablet. */
-@media (max-width: 920px) and (min-height: 521px) {
+@media (max-width: 1010px) and (min-height: 521px) {
   .hud-top { display: grid; grid-template-columns: 1fr auto; }
   .hud-tools { grid-column: 1 / -1; justify-content: flex-start; }
   .hud-tools .segmented { margin-right: auto; }
@@ -91,8 +97,10 @@
   .toolbar { gap: 4px; padding: 4px; border-radius: 22px; }
   .toolbar .tool { width: 62px; min-width: 0; min-height: 60px; padding: 5px 2px 4px; border-radius: 18px; font-size: 0.75rem; }
   .toolbar .tool svg { width: 28px; height: 28px; }
-  .toast { bottom: calc(max(10px, env(safe-area-inset-bottom)) + 132px); }
+  .toast { bottom: calc(max(10px, env(safe-area-inset-bottom)) + 162px); }
 }
+/* No room for the word beside a name such as Industrial 4. */
+@media (max-width: 720px) { .board-word { display: none; } }
 @media (max-width: 380px) {
   .icon-btn, .back { width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
   .game-switch a { padding: 0 11px 0 8px; font-size: 0.95rem; }
@@ -129,6 +137,10 @@
 }
 
 /* ---------- picture guide ---------- */
+/* The way into the game stays in sight however long the guide is. */
+dialog[data-dialog="help"] .card { padding-bottom: 0; }
+dialog[data-dialog="help"] .card-actions { position: sticky; bottom: 0; margin: 8px -6px 0; padding: 14px 6px 22px; background: linear-gradient(transparent, #11161f 14px); }
+dialog[data-dialog="help"] .card-actions .btn { flex: 1; }
 .guide { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-top: 18px; }
 .guide figure { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 8px 10px; border: 1px solid var(--line); border-radius: 18px; background: rgba(255, 255, 255, 0.04); }
 .guide svg { width: 100%; max-width: 132px; aspect-ratio: 1; overflow: visible; }
@@ -152,10 +164,23 @@
 details.keys summary { cursor: pointer; color: var(--muted); }
 details.keys[open] summary { margin-bottom: 6px; }
 
+.g-nest { fill: rgba(255, 255, 255, 0.14); }
+.g-nest.a { fill: #ff8f7a; }
+.g-nest.b { fill: #ffd257; }
+.g-nest.c { fill: #59c9e8; }
+.g-nest.on { fill: rgba(255, 255, 255, 0.32); }
+.g-pet { fill: #fff; }
+.g-pet.sad { opacity: 0.45; }
+.g-pet .eye { fill: var(--ink); }
+.g-car { fill: #ff5468; }
+.g-car circle { fill: #20283a; }
+.g-car .head { fill: #fff; }
+
 /* Dialog buttons: a big picture with a short word beside it. */
 .card-actions .btn { white-space: nowrap; }
 .card-actions .btn svg { width: 28px; height: 28px; flex: none; }
 .card-actions .tool { flex: 1 1 0; flex-direction: column; gap: 4px; min-height: 92px; padding: 10px 8px; border-radius: 20px; }
+.card-actions .dare { flex: 1 1 100%; min-height: 50px; }
 .card-actions .tool svg { width: 38px; height: 38px; }
 
 /* ---------- the feel of a jewel game ---------- */
@@ -187,6 +212,31 @@ progress::-webkit-progress-bar { border-radius: 8px; }
 progress::-webkit-progress-value { border-radius: 8px; background: linear-gradient(90deg, var(--accent), var(--secondary, var(--accent))); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45); transition: width 260ms var(--ease); }
 progress::-moz-progress-bar { border-radius: 8px; background: linear-gradient(90deg, var(--accent), var(--secondary, var(--accent))); }
 
+/* The buddy of the world looks out of the top of the win card. */
+[data-world="jungle"], [data-to="jungle"] { --view: url(worlds/jungle.webp); }
+[data-world="ocean"], [data-to="ocean"] { --view: url(worlds/ocean.webp); }
+[data-world="arctic"], [data-to="arctic"] { --view: url(worlds/arctic.webp); }
+[data-world="industrial"], [data-to="industrial"] { --view: url(worlds/industrial.webp); }
+[data-world="volcano"], [data-to="volcano"] { --view: url(worlds/volcano.webp); }
+[data-world="moon"], [data-to="moon"] { --view: url(worlds/moon.webp); }
+[data-world="candy"], [data-to="candy"] { --view: url(worlds/candy.webp); }
+[data-world="spooky"], [data-to="spooky"] { --view: url(worlds/spooky.webp); }
+.win-card { padding-top: 172px; background: linear-gradient(transparent 90px, rgba(18, 22, 30, 0.75) 160px, #12161e 215px), var(--view) top center / 100% auto no-repeat #12161e; }
+/* Held sideways there is no room above, so it looks in from the side. */
+@media (max-height: 640px) and (min-width: 540px) {
+  .win-card { width: min(92vw, 640px); padding: 16px 22px 18px 250px; background: linear-gradient(90deg, transparent 150px, #12161e 235px), var(--view) -180px center / auto 100% no-repeat #12161e; }
+  .win-card .win-time { margin-top: 6px; font-size: 2.6rem; }
+  .win-card .win-stars { margin-top: 8px; }
+  .win-card .card-actions { margin-top: 12px; }
+  .win-card .card-actions .tool { min-height: 72px; }
+}
+@media (max-height: 400px) and (min-width: 540px) {
+  .win-card { display: grid; grid-template-columns: auto 1fr; column-gap: 18px; align-items: center; }
+  .win-card > :not(.win-stars, .win-time) { grid-column: 1 / -1; }
+  .win-card .card-actions .tool { min-height: 64px; }
+  .win-card .card-actions .tool svg { width: 28px; height: 28px; }
+  .card-actions .dare { min-height: 44px; }
+}
 /* The win card: stars land one by one, the time swells in after them. */
 dialog[data-dialog="win"][open] .card { animation: card-in 420ms var(--ease) both; }
 @keyframes card-in { from { opacity: 0; transform: translateY(18px) scale(0.92); } }
@@ -207,3 +257,193 @@ dialog[data-dialog="win"][open] .card { animation: card-in 420ms var(--ease) bot
   .pop { transform: translateY(-20px); }
 }
 .card .win-time { color: var(--accent); text-shadow: 0 0 28px color-mix(in srgb, var(--accent) 45%, transparent); }
+
+/* The worlds are bright, so everything written over them sits on glass. */
+:root { --glass: rgba(16, 22, 34, 0.66); --glass-strong: rgba(16, 22, 34, 0.84); }
+.status, .progress-area, .world-chip {
+  border: 1px solid var(--line);
+  background: var(--glass);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: var(--lift), var(--edge);
+}
+.status { padding: 12px 16px 10px; border-radius: 22px; }
+.progress-area { padding: 12px 16px; border-radius: 22px; width: min(28vw, 300px); }
+.play-feedback { color: var(--muted); }
+.world-chip { width: max-content; padding: 4px 12px; border-radius: 999px; }
+.seed { color: var(--muted); }
+@media (max-width: 720px) {
+  .status { padding: 8px 12px 6px; border-radius: 18px; }
+  .progress-area { width: 100%; padding: 8px 14px; border-radius: 18px; }
+}
+@media (max-height: 520px) and (min-width: 540px) {
+  .status { padding: 6px 12px; border-radius: 16px; }
+  .progress-area { width: min(30vw, 220px); padding: 6px 12px; border-radius: 16px; }
+}
+@media (pointer: coarse) {
+  .status, .progress-area, .world-chip { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--glass-strong); }
+}
+
+/* ---------- four puzzles in one row ---------- */
+/* The puzzles not being played keep only their picture where room is short. */
+@media (max-width: 1240px) {
+  .game-switch a:not([aria-current="page"]) { padding: 0 12px; }
+  .game-switch a:not([aria-current="page"]) span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+
+[data-action="new"] .onward, [data-action="new"].next .fresh { display: none; }
+[data-action="new"].next .onward { display: inline; }
+
+.rushing .timer { color: var(--accent); }
+.rushing .timer.low { color: #ff6b6b; }
+/* A rush counts boards where the link to one is. */
+.rushing .share-seed :is(.board-word, [aria-hidden]) { display: none; }
+/* Four round buttons beside the difficulty on a phone. */
+@media (max-width: 420px) { .stars span { padding: 0 6px; } }
+@media (max-width: 380px) { .hud-tools { gap: 3px; } .stars span { padding: 0 5px; } }
+
+/* The hand of the first board; the finger tip is its origin. */
+.hand { opacity: 0; position: absolute; left: -30px; top: -9px; width: 68px; transform-origin: 30px 9px; filter: drop-shadow(0 5px 8px rgba(0, 0, 0, 0.45)); }
+.hand svg { display: block; fill: #fff; stroke: #26324a; stroke-width: 1.4; stroke-linejoin: round; }
+
+/* ---------- the adventure map ---------- */
+.map-card { width: min(96vw, 1340px); max-height: 94dvh; padding: 0 22px 22px; }
+.map-head { position: sticky; z-index: 1; top: 0; display: flex; align-items: center; gap: 14px; margin: 0 -22px; padding: 18px 22px 0; background: #12161e; }
+.map-head h2 { margin: 0; flex: 1; }
+.map-head form { display: contents; }
+.map-total, .world header p { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.card .map-total { margin: 0; color: #ffd54a; font-size: 1.15rem; }
+.map-total svg, .world header svg { width: 1.25em; height: 1.25em; fill: #ffd54a; }
+.worlds { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 14px; }
+.world {
+  position: relative;
+  overflow: hidden;
+  padding: 148px 12px 12px;
+  border-radius: 20px;
+  background: linear-gradient(transparent 100px, rgba(10, 14, 22, 0.6) 165px, #10151f 215px), var(--view) top center / 100% auto no-repeat #10151f;
+  box-shadow: inset 0 0 0 1px var(--line), var(--lift);
+}
+.world header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; text-shadow: 0 1px 8px #000, 0 0 2px #000; }
+.world h3 { font-size: 1.3rem; letter-spacing: -0.02em; }
+.card .world header p { margin: 0; color: var(--paper); font-size: 0.9rem; }
+.hats { position: absolute; top: 12px; right: 12px; display: flex; gap: 4px; padding: 4px 9px; border-radius: 99px; background: rgba(10, 14, 22, 0.5); }
+.card .hats { margin: 0; }
+.hats svg { display: block; width: 17px; height: 17px; fill: rgba(255, 255, 255, 0.3); }
+.hats b svg { fill: #ffd54a; }
+.world.closed { background-blend-mode: normal, luminosity; }
+.world.closed .stops { opacity: 0.55; }
+.stops { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; }
+.stop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-height: 52px;
+  padding: 4px 0 3px;
+  border: 2px solid transparent;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.13);
+  font-size: 1.1rem;
+  line-height: 1.15;
+  transition: transform 160ms var(--ease), background 160ms ease;
+}
+.stop svg { width: 11px; height: 11px; }
+.stop b svg { width: 18px; height: 18px; vertical-align: -3px; }
+.stop-stars { display: flex; fill: rgba(255, 255, 255, 0.24); }
+.stop-stars[data-stars="1"] svg:nth-child(-n+1), .stop-stars[data-stars="2"] svg:nth-child(-n+2), .stop-stars[data-stars="3"] svg { fill: #ffd54a; }
+.stop.open { background: var(--accent); color: var(--ink); }
+.stop.open .stop-stars { fill: rgba(0, 0, 0, 0.25); }
+.stop.done { background: color-mix(in srgb, var(--accent) 30%, rgba(20, 26, 38, 0.8)); }
+.stop.golden.open, .stop.golden.done { background: linear-gradient(160deg, #ffe48a, #f5a81c); color: #4a2c00; fill: currentColor; }
+.stop.golden.done .stop-stars[data-stars] { fill: rgba(74, 44, 0, 0.3); }
+.stop.golden .stop-stars[data-stars="1"] svg:nth-child(-n+1), .stop.golden .stop-stars[data-stars="2"] svg:nth-child(-n+2), .stop.golden .stop-stars[data-stars="3"] svg { fill: #fff; }
+.stop.golden.locked { fill: var(--faint); }
+.stop:not(:disabled):hover { transform: translateY(-2px); }
+.stop:not(:disabled):active { transform: scale(0.94); }
+.stop:disabled { color: var(--faint); cursor: default; }
+.stop[aria-current] { border-color: #fff; }
+@media (max-width: 1140px) { .worlds { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 600px) {
+  .map-card { padding: 0 14px 14px; }
+  .map-head { margin: 0 -14px; padding: 14px 14px 0; gap: 8px; }
+  .build-btn { width: 56px; padding: 0; }
+  .build-btn span { display: none; }
+  .map-head h2 { font-size: 1.45rem; }
+  /* The map speaks for itself; its totals need the room. */
+  #map-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .map-head .map-total:not([data-sticker-count]) { flex: 1; font-size: 1rem; white-space: nowrap; }
+  .worlds { grid-template-columns: 1fr; }
+  .world { padding-top: 140px; }
+}
+
+/* The smallest phones: the open puzzle also shows only its picture. */
+@media (max-width: 460px) {
+  .game-switch { gap: 4px; }
+  .game-switch a, .game-switch a:not([aria-current="page"]) { padding: 0 9px; }
+  .game-switch a[aria-current="page"] span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+@media (max-width: 370px) { .game-switch a, .game-switch a:not([aria-current="page"]) { padding: 0 6px; } .stars span { padding: 0 3px; } .stars svg { width: 13px; height: 13px; } }
+@media (max-width: 350px) { .map-head .album-btn { width: 56px; padding: 0; } .map-head .album-btn span { display: none; } .game-switch a, .game-switch a:not([aria-current="page"]) { padding: 0 2px; border-radius: 14px; } .segmented { padding: 1px; } .stars svg { width: 11px; height: 11px; } }
+/* Held sideways, a phone has room beside the board and none above it, so the
+   controls stand in two columns. */
+@media (max-height: 520px) and (min-width: 540px) {
+  .hud { flex-direction: row; }
+  .hud-top, .hud-bottom { flex-direction: column; justify-content: space-between; height: 100%; gap: 6px; }
+  .hud-top { align-items: flex-start; width: 100px; }
+  .hud-brand, .hud-tools { flex-wrap: wrap; justify-content: flex-start; gap: 6px; }
+  .game-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .game-switch a, .game-switch a:not([aria-current="page"]) { width: 47px; padding: 0; justify-content: center; }
+  .game-switch a[aria-current="page"] span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .stars { width: 100px; justify-content: space-between; padding: 2px; }
+  .stars span { min-height: 34px; padding: 0 4px; }
+  .stars svg { width: 12px; height: 12px; }
+  .hud-bottom { align-items: flex-end; width: 136px; }
+  .status, .progress-area { width: 100%; }
+  .progress-area { order: 1; }
+  .play-feedback { white-space: normal; min-height: 0; }
+  .toolbar { order: 2; display: grid; grid-template-columns: 1fr 1fr; }
+  .toast { bottom: 14px; max-width: calc(100vw - 290px); }
+}
+/* The shortest ones pick their free boards from the map. */
+@media (max-height: 350px) and (min-width: 540px) { .hud-tools .stars { display: none; } }
+
+/* ---------- the curtain: loading, and the way to another world ---------- */
+.loading { flex-direction: column; gap: 22px; background: radial-gradient(circle, color-mix(in srgb, var(--accent) 16%, #0a0f16), #070a0e 60vmax); }
+.loading i { width: 168px; height: 168px; border-width: 5px; background: var(--view, none) center 15% / 150% auto no-repeat #12161e; animation: hop 900ms var(--ease) infinite alternate; }
+.loading p { font-size: 1.05rem; }
+.travelling .loading i { border-color: var(--accent); }
+.travelling .loading p { color: var(--paper); font-size: 2.6rem; font-weight: 600; letter-spacing: -0.03em; line-height: 1; }
+@keyframes hop { from { transform: translateY(5px) scale(1.02, 0.98); } to { transform: translateY(-7px); } }
+
+/* ---------- the sticker album ---------- */
+.sticker { --size: 88px; display: inline-block; flex: none; width: var(--size); height: var(--size); background: url(stickers.webp) calc(var(--x) * -1 * var(--size)) calc(var(--y) * -1 * var(--size)) / calc(6 * var(--size)) auto; }
+.album-btn, .map-total { white-space: nowrap; }
+.album-btn { gap: 6px; min-height: 56px; padding: 0 16px 0 8px; border-radius: 99px; font-size: 1.05rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.album-btn .sticker { --size: 44px; }
+.build-btn { padding-left: 14px; }
+.build-btn svg { width: 26px; height: 26px; }
+.building .timer, .building [data-action="hint"], .building [data-progress-count], .building .board-word { display: none; }
+.pages { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; margin-top: 14px; }
+.pages section { padding: 12px 14px 14px; border-radius: 20px; background: color-mix(in srgb, var(--accent) 9%, #161c28); box-shadow: inset 0 0 0 1px var(--line); }
+.pages section:last-child { grid-column: 1 / -1; }
+.pages h3 { font-size: 1.2rem; letter-spacing: -0.02em; color: var(--accent); }
+.pages ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(88px, 1fr)); gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
+.pages li { display: flex; flex-direction: column; align-items: center; text-align: center; font-size: 0.8rem; line-height: 1.25; color: var(--muted); }
+.pages li b { margin: 2px 0; color: var(--paper); font-size: 0.95rem; }
+.pages li:not(.got) .sticker { filter: brightness(0) opacity(0.32); }
+.pages li.got .sticker { transition: transform 200ms var(--ease); }
+.pages li.got:hover .sticker { transform: rotate(-6deg) scale(1.12); }
+.pages li.got span { opacity: 0.6; }
+@media (max-width: 760px) { .pages { grid-template-columns: 1fr; } }
+@media (max-width: 600px) { .pages ul { grid-template-columns: repeat(2, 1fr); } }
+dialog:focus-visible, .map-card:focus-visible { outline: none; }
+.card .win-stickers { display: flex; align-items: center; gap: 4px; color: #ffd54a; }
+.card .win-stickers[hidden] { display: none; }
+.win-stickers .sticker { --size: 72px; animation: stick 520ms var(--ease) 500ms backwards; }
+.win-stickers b { margin-left: 8px; font-size: 1.1rem; }
+/* One found on the board flies up, waits and goes. */
+.found { position: absolute; left: 50%; top: 34%; display: flex; flex-direction: column; align-items: center; margin: 0; transform: translate(-50%, 0); font-size: 1.5rem; font-weight: 700; text-shadow: 0 2px 10px #000, 0 0 3px #000; animation: found 2.6s ease both; }
+.found .sticker { --size: 176px; animation: stick 520ms var(--ease) backwards; }
+@keyframes stick { from { transform: rotate(28deg) scale(1.9); opacity: 0; } }
+@keyframes found { 0%, 82% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -60px); } }

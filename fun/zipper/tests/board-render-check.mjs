@@ -2,42 +2,13 @@
 // Exercise the real board against Three's scene graph without a GPU. The line
 // must reuse its geometry throughout drawing and dispose delayed solve effects.
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import vm from 'node:vm';
-import * as THREE from '../../../assets/vendor/three/three.module.min.js';
-import { generate } from '../js/puzzle.js';
+import { generate, generateLevel } from '../js/puzzle.js';
+import { THEMES } from '../../shared/themes.js';
+import { boardHarness } from '../../shared/tests/board-harness.mjs';
 
-const listeners = new Set();
-const timers = new Set();
-const scene = new THREE.Scene();
-let shadows = 0;
-const stage = {
-  scene, time: 0, reduced: false,
-  material: (options) => new THREE.MeshPhysicalMaterial(options),
-  frame() {}, wake() {}, pulse() {}, kick() {}, afterRender(job) { job(); },
-  invalidateShadows() { shadows++; },
-  onFrame(listener) { listeners.add(listener); return () => listeners.delete(listener); },
-};
-const fx = Object.fromEntries(['confetti', 'sparks'].map((name) => [name, { alive: false, update() {}, burst() {} }]));
-const context = vm.createContext({
-  THREE, console,
-  slabGeometry: (w, d, h) => new THREE.BoxGeometry(w, h, d),
-  digitPainter: () => () => {},
-  labelSheet: () => {
-    const material = new THREE.MeshBasicMaterial();
-    return { material, mesh: (index, size) => new THREE.Mesh(new THREE.PlaneGeometry(size, size), material), dispose() { material.dispose(); } };
-  },
-  setTimeout() { const timer = {}; timers.add(timer); return timer; },
-  clearTimeout(timer) { timers.delete(timer); },
-});
-const tileSource = (await readFile(new URL('../../shared/tiles.js', import.meta.url), 'utf8'))
-  .replace(/^import .*;\n/gm, '').replace('export function createTileBatch', 'globalThis.createTileBatch = function');
-vm.runInContext(tileSource, context);
-const source = (await readFile(new URL('../js/board.js', import.meta.url), 'utf8'))
-  .replace(/^import .*;\n/gm, '').replace('export function createBoard', 'globalThis.createBoard = function');
-vm.runInContext(source, context);
-const puzzle = generate('hard', 'render-check');
-const board = context.createBoard(stage, puzzle, { accent: '#87d7be', fx });
+const { THREE, createBoard, stage, scene, fx, counts, listeners, timers, advance } = await boardHarness('zipper');
+const puzzle = generate('hard', 'render-check'), theme = THEMES.ocean;
+const board = createBoard(stage, puzzle, { accent: theme.accent, theme, fx });
 const group = scene.children[0];
 const tiles = group.getObjectByName('tiles');
 assert.equal(tiles.count, puzzle.size ** 2, 'every tile is batched into one draw call');
@@ -46,12 +17,6 @@ const segmentGeometry = segments.geometry;
 const jointGeometry = joints.geometry;
 const segmentBuffer = segments.instanceMatrix.array;
 const jointBuffer = joints.instanceMatrix.array;
-const advance = (seconds) => {
-  for (let i = 0; i < seconds * 60; i++) {
-    stage.time += 1 / 60;
-    for (const listener of listeners) listener(1 / 60, stage.time);
-  }
-};
 board.setPath(puzzle.solution);
 advance(3);
 assert.equal(segments.count, puzzle.solution.length - 1, 'all solution edges reach the displayed line');
@@ -69,11 +34,11 @@ assert.equal(joints.instanceMatrix.array, jointBuffer, 'drawing reuses the join 
 // the inexpensive head/ring lighting continues to breathe.
 advance(3);
 const versions = [tiles.instanceMatrix.version, tiles.instanceColor.version, tiles.geometry.attributes.tileEmission.version];
-const restingShadows = shadows;
+const restingShadows = counts.shadows;
 advance(1);
 assert.deepEqual([tiles.instanceMatrix.version, tiles.instanceColor.version, tiles.geometry.attributes.tileEmission.version], versions, 'idle tiles do not upload unchanged GPU buffers');
 assert.equal(group.position.y, 0, 'the board holds still in the tilted view');
-assert.equal(shadows, restingShadows, 'resting tiles, pucks and head keep the cached shadows');
+assert.equal(counts.shadows, restingShadows, 'resting tiles, pucks and head keep the cached shadows');
 
 // A path arriving while the previous step is still animating must still
 // draw the new suffix correctly after retracing.
@@ -106,4 +71,20 @@ board.dispose();
 assert.equal(timers.size, 0, 'changing boards cancels delayed solve effects');
 assert.equal(listeners.size, 0, 'the disposed board stops updating');
 assert.equal(scene.children.length, 0, 'the disposed board leaves the scene');
-console.log('Zipper render checks passed: instanced tiles, idle GPU buffers, interrupted drawing/retracing, fixed line geometry and effect cleanup.');
+
+// An adventure board: the line jumps from one end of the portal to the other.
+const twisted = generateLevel('moon', 8);
+const second = createBoard(stage, twisted, { accent: THEMES.moon.accent, theme: THEMES.moon, fx });
+const parts = scene.children[0];
+assert.ok(parts.getObjectByName('obstacles'), 'something stands on every hole');
+second.setPath(twisted.solution);
+advance(4);
+const jump = twisted.solution.findIndex((cell, i) => twisted.portal.includes(cell) && twisted.portal.includes(twisted.solution[i + 1]));
+const [line] = parts.children.filter((mesh) => mesh.isInstancedMesh && mesh.name !== 'tiles');
+line.getMatrixAt(jump, endMatrix);
+assert.equal(new THREE.Vector3().setFromMatrixScale(endMatrix).x, 0, 'no line is drawn across the board between portals');
+for (const cell of twisted.holes) assert.equal(second.cellAt(second.centre(cell)), -1, 'a hole cannot be picked');
+second.dispose();
+assert.equal(listeners.size, 0);
+assert.equal(scene.children.length, 0);
+console.log('Zipper render checks passed: instanced tiles, idle GPU buffers, interrupted drawing/retracing, fixed line geometry, portals, holes and effect cleanup.');

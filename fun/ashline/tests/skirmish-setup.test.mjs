@@ -30,7 +30,7 @@ test('each explicit choice is honored without rerolling the other fields', () =>
     difficulty: 'easy', mode: 'relay', doctrine: 'swarm',
   }), {
     difficulty: 'easy', mode: 'relay', options: { ...MAP_SIZES.standard, profile: 'basin', environment: 'desert',
-      races: ['aiUnity', 'organics'], aiProfiles: { 1: { doctrine: 'swarm' } } },
+      races: ['aiUnity', 'organics'], aiProfiles: { 1: { doctrine: 'swarm' } }, field: { centre: false } },
   });
 });
 

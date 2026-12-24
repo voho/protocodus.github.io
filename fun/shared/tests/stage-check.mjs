@@ -10,11 +10,11 @@ import { THEMES } from '../themes.js';
 const source = (await readFile(new URL('../stage.js', import.meta.url), 'utf8'))
   .replace(/^import .*;\n/gm, '').replace('export function createStage', 'globalThis.createStage = function');
 
-function harness({ reduced = false, mobile = false, width = 1280, height = 800, frameHz = 60, ambience, theme = THEMES.ocean } = {}) {
+function harness({ reduced = false, mobile = false, width = 1280, height = 800, frameHz = 60, theme = THEMES.ocean } = {}) {
   let now = 0, nextId = 0;
   const jobs = new Map(), documentListeners = new Map();
   const frames = [], callbacks = { raf: 0, timer: 0 };
-  const environments = [];
+  const environments = [], sceneries = [];
   const schedule = (kind, callback, delay) => {
     const id = ++nextId;
     jobs.set(id, { kind, callback, due: now + delay });
@@ -56,6 +56,13 @@ function harness({ reduced = false, mobile = false, width = 1280, height = 800, 
   const context = vm.createContext({
     THREE: { ...THREE, WebGLRenderer: Renderer, PMREMGenerator },
     canRenderHalfFloat: () => false,
+    // The world and the buddy need a GPU and their own check; here they only count.
+    createScenery: (_renderer, name) => {
+      const scenery = { name, group: new THREE.Group(), updates: 0, time: 0, disposed: false, update(t) { this.updates++; this.time = t; }, pulse() {}, dispose() { this.disposed = true; } };
+      sceneries.push(scenery);
+      return scenery;
+    },
+    createBuddy: () => ({ group: new THREE.Group(), busy: false, update() {}, look() {}, wear: () => true, cheer() {}, frown() {}, dispose() {} }),
     createBursts: () => ({ alive: false, update() {}, burst() {}, mesh: new THREE.Mesh() }),
     performance: { now: () => now }, document,
     window: { innerWidth: width, innerHeight: height, devicePixelRatio: mobile ? 3 : 2,
@@ -69,7 +76,7 @@ function harness({ reduced = false, mobile = false, width = 1280, height = 800, 
     clearTimeout: (id) => jobs.delete(id),
   });
   vm.runInContext(source, context, { filename: 'stage.js' });
-  const stage = context.createStage(fakeCanvas, { theme, ambience });
+  const stage = context.createStage(fakeCanvas, { theme });
   function advance(ms) {
     const end = now + ms;
     let iterations = 0;
@@ -84,7 +91,20 @@ function harness({ reduced = false, mobile = false, width = 1280, height = 800, 
     }
     now = end;
   }
-  return { stage, advance, frames, jobs, callbacks, document, documentListeners, environments, now: () => now };
+  return { stage, advance, frames, jobs, callbacks, document, documentListeners, environments, sceneries, now: () => now };
+}
+
+// A new board drops, lands once and then rests exactly on the table.
+{
+  const h = harness(), group = new THREE.Group();
+  let landings = 0;
+  h.stage.frame(3, 3);
+  h.stage.start();
+  h.stage.land(group, () => landings++);
+  assert.ok(group.position.y > 1);
+  h.advance(3000);
+  assert.equal(landings, 1);
+  assert.equal(group.position.y, 0);
 }
 
 for (const mobile of [false, true]) {
@@ -94,7 +114,7 @@ for (const mobile of [false, true]) {
   stage.start();
   h.advance(8000);
   const angle = Math.atan2(stage.camera.position.z, stage.camera.position.y) * 180 / Math.PI;
-  assert.ok(angle > 8 && angle < 16, `the view has a slight fixed tilt (${angle.toFixed(2)}°)`);
+  assert.ok(angle > 14 && angle < 24, `the view has a slight fixed tilt (${angle.toFixed(2)}°)`);
   assert.ok(Math.abs(stage.camera.position.x) < 1e-9, 'the camera stays aligned with the board columns');
   const direction = stage.camera.getWorldDirection(new THREE.Vector3());
   assert.ok(Math.abs(direction.x) < 1e-9, 'the camera never turns around the board');
@@ -120,10 +140,14 @@ for (const mobile of [false, true]) {
   for (const { attribute, version } of weatherAttributes) {
     assert.equal(attribute.version, version, 'ambient animation keeps GPU geometry buffers unchanged');
   }
-  assert.ok(h.frames.length - count <= (mobile ? 11 : 13), 'idle rendering uses a low frame rate');
-  assert.ok(h.callbacks.raf - rafCount <= (mobile ? 12 : 14), 'idle scheduling avoids display-rate rAF polling');
+  assert.ok(h.frames.length - count <= (mobile ? 21 : 25), 'idle rendering uses a low frame rate');
+  assert.ok(h.callbacks.raf - rafCount <= (mobile ? 22 : 26), 'idle scheduling avoids display-rate rAF polling');
   assert.ok(h.callbacks.timer > timerCount, 'idle frames wait on a timer');
   assert.ok(h.jobs.size <= 1, 'idle scheduling keeps at most one pending callback');
+  h.advance(60000);
+  const doze = h.frames.length;
+  h.advance(1000);
+  assert.ok(h.frames.length - doze <= 9, 'a table left alone slows down further');
   const beforeWake = h.frames.length;
   stage.wake(0.5);
   h.advance(40);
@@ -147,6 +171,8 @@ for (const mobile of [false, true]) {
   assert.equal(h.jobs.size, 0, 'starting while hidden keeps the stage suspended');
   const previousEnvironment = h.environments.at(-1);
   stage.setTheme(THEMES.jungle);
+  assert.equal(h.sceneries.length, 2, 'each theme builds its own world');
+  assert.equal(stage.scene.children.includes(h.sceneries[0].group), false, 'the former world leaves the scene');
   assert.equal(previousEnvironment.disposed, true, 'switching themes releases the complete reflection render target');
   assert.equal(stage.scene.environment, h.environments.at(-1).texture, 'the new reflection texture belongs to the current target');
   assert.equal(h.jobs.size, 0, 'theme changes cannot restart a hidden stage');
@@ -179,40 +205,16 @@ for (const frameHz of [120, 144]) {
   assert.ok(h.frames.length > count, 'reduced motion still redraws after input');
 }
 
-for (const reduced of [false, true]) {
-  const classic = harness({ reduced });
-  const h = harness({ reduced, ambience: 'atelier' });
-  const clouds = (stage) => stage.scene.children.filter((object) => object.isPoints);
-  const particleCount = (stage) => clouds(stage).reduce((count, cloud) => count + cloud.geometry.attributes.position.count, 0);
-  assert.ok(particleCount(h.stage) < particleCount(classic.stage), 'the quiet table draws fewer atmospheric particles');
-  assert.equal(h.stage.camera.children.length, classic.stage.camera.children.length, 'the quiet table uses the existing single backdrop mesh');
-  assert.equal(h.stage.renderer.effects.length, classic.stage.renderer.effects.length, 'the quiet table adds no rendering passes');
-  const backdrop = h.stage.camera.children[0].material;
-  assert.notEqual(backdrop.fragmentShader, classic.stage.camera.children[0].material.fragmentShader, 'the quieter art direction is opt in');
+{
+  const h = harness();
   h.stage.frame(4.9, 4.9);
-  h.stage.start();
-  h.advance(8000);
-  classic.stage.start();
-  classic.advance(8000);
-  assert.ok(Math.max(...backdrop.uniforms.uGlow.value.toArray()) < Math.max(...classic.stage.camera.children[0].material.uniforms.uGlow.value.toArray()), 'ambient light stays restrained');
-  const geometry = clouds(h.stage).flatMap((cloud) => Object.values(cloud.geometry.attributes).map((attribute) => [attribute, attribute.version]));
-  const count = h.frames.length;
-  const sceneryTime = backdrop.uniforms.uTime.value;
-  h.advance(1000);
-  for (const [attribute, version] of geometry) assert.equal(attribute.version, version, 'quiet scenery moves without uploading geometry');
-  for (const cloud of clouds(h.stage)) {
-    assert.equal(cloud.material.uniforms.uBoard.value.x, 4.9, 'weather keeps the board centre clear after framing');
-    assert.equal(cloud.material.uniforms.uBoard.value.y, 4.9);
-  }
-  if (reduced) {
-    assert.equal(backdrop.uniforms.uTime.value, 0, 'reduced motion freezes organic backdrop flow');
-    assert.equal(h.frames.length, count, 'the quiet reduced-motion table sleeps when settled');
-    assert.equal(h.jobs.size, 0);
-  } else {
-    assert.ok(backdrop.uniforms.uTime.value > sceneryTime, 'organic scenery keeps drifting at idle');
-    assert.ok(h.frames.length - count <= 13, 'quiet scenery preserves the low idle frame rate');
+  assert.ok(Math.abs(h.sceneries[0].group.scale.x - 4.9 / 3) < 1e-9, 'the world is scaled to the board, so the picture is the same for every size');
+  for (const cloud of h.stage.scene.children.filter((object) => object.isPoints)) {
+    h.stage.start();
+    h.advance(100);
+    assert.equal(cloud.material.uniforms.uBoard.value.x, 4.9, 'weather keeps clear of the board after framing');
   }
   h.stage.stop();
-  classic.stage.stop();
 }
+
 console.log('Stage checks passed: fixed tilt, framing/picking, idle scheduling, active response, static weather buffers, shadow invalidation, reflection cleanup and tab suspension.');

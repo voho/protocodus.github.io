@@ -90,7 +90,18 @@ async function checkHub(page) {
     .map(entry => new URL(entry.name).pathname)
     .filter(path => path.endsWith('/three.module.min.js') || path.includes('/world/scenery.js') || path.endsWith('/rally/cars.js')));
   assert.deepEqual(renderModules, [], 'the hub starts independently of the 3D scene and model builders');
+  await page.locator('#stage-choice [data-stage="trosky"]').click();
+  assert.match(await page.locator('#hero-title').innerText(), /Trosky\s+Climb/i);
+  assert.equal(await page.locator('#stage-surface').textContent(), 'Gravel');
+  assert.match(await page.locator('.stage-card').first().textContent(), /Ktová/);
+  await page.locator('#stage-choice [data-stage="kozakov"]').click();
+  assert.match(await page.locator('.stage-card').last().textContent(), /Hairpins/);
+  await page.locator('#stage-choice [data-stage="czech"]').click();
   assert.equal(await page.locator('.stage-card').count(), 4);
+  await page.locator('[data-mode="daily"]').click();
+  assert.match(await page.locator('#stage-code').textContent(), /Stage of the day/);
+  assert.ok(await page.locator('#stages-shelf').isHidden() && await page.locator('#weather-shelf').isHidden() && await page.locator('#direction').isHidden());
+  await page.locator('[data-mode="trial"]').click();
   assert.ok(parseFloat(await page.locator('#stage-length').textContent()) > 3);
   await page.locator('.controls-open').click();
   assert.match(await page.locator('#controls-dialog[open]').textContent(), /Handbrake/);
@@ -106,9 +117,11 @@ async function checkHub(page) {
   assert.match(await page.locator('#sector-meta').textContent(), /Sandstone corridor/);
   await page.locator('#sector-close').click();
   await page.locator('.tabs [data-panel="records"]').click();
-  assert.deepEqual(await page.locator('#records time').allTextContents(), ['—', '—']);
+  assert.deepEqual(await page.locator('#records time').allTextContents(), Array(12).fill('—'));
   await page.locator('.tabs [data-panel="garage"]').click();
   assert.equal(await page.locator('.garage-card').count(), 3);
+  await page.locator('.showroom.live canvas').waitFor({ timeout: 30000 });
+  assert.equal(await page.locator('[data-livery]:disabled').count(), 3, 'medals unlock the other liveries');
   await page.locator('[data-car="subaru"]').click();
   assert.equal(await page.locator('[data-car="subaru"]').getAttribute('aria-pressed'), 'true');
   await page.locator('#garage-panel .back-hub').click();
@@ -124,6 +137,11 @@ async function checkHub(page) {
   assert.match(await page.locator('#car-name').textContent(), /Subaru/i);
   assert.equal(await page.locator('#sound').getAttribute('aria-label'), 'Unmute audio');
   await page.locator('#direction').selectOption('forward');
+  const gold = await page.locator('#targets li').first().textContent();
+  await page.locator('[data-condition="rain"]').click();
+  assert.equal(await page.locator('[data-condition="rain"]').getAttribute('aria-pressed'), 'true');
+  assert.notEqual(await page.locator('#targets li').first().textContent(), gold, 'a wet road has slower target times');
+  await page.locator('[data-condition="dusk"]').click();
 }
 
 async function checkInterruptedStart(page) {
@@ -316,15 +334,66 @@ async function checkFinishRecords() {
       await page.locator('#race-menu').waitFor({ timeout: 60000 });
       assert.equal(await page.locator('#split-times .split-delta').count(), 4, 'race again compares every sector with the previous best');
     }
+    if (direction === 'forward') {
+      await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+      await page.locator('[data-challenge]').click();
+      await page.waitForFunction(() => /copied/.test(document.querySelector('[data-challenge]').textContent));
+      const link = (await page.evaluate(() => navigator.clipboard.readText())).split('\n').at(-1);
+      const friend = await page.context().newPage();
+      await friend.goto(link);
+      await friend.locator('#duel').waitFor();
+      assert.match(await friend.locator('#duel-text').textContent(), /beat 0:\d\d\.\d\d set in the Audi/);
+      await friend.locator('#duel-end').click();
+      assert.ok(await friend.locator('#duel').isHidden());
+      assert.equal(new URL(friend.url()).hash, '');
+      await friend.close();
+    }
+    await page.locator('#replay').click();
+    assert.ok(await page.locator('#race-menu').isHidden() && await page.locator('#timer').isHidden());
+    await page.waitForFunction(() => /km/.test(document.querySelector('#replay-speed').textContent));
+    if (direction === 'forward') {
+      await page.locator('#replay-photo').click();
+      const frozen = await page.locator('#replay-time').textContent();
+      const download = page.waitForEvent('download');
+      await page.locator('#photo-save').click();
+      assert.match((await download).suggestedFilename(), /^rally-atlas-czech-.*\.jpg$/);
+      assert.equal(await page.locator('#replay-time').textContent(), frozen, 'the replay waits for the photographer');
+      await page.locator('#replay-photo').click();
+      // The rapid run is over in moments, and then the replay closes itself.
+      await page.locator('#race-menu').waitFor({ timeout: 60000 });
+    } else await page.locator('#replay-end').click();
+    assert.equal(await page.locator('#menu-title').textContent(), 'Stage complete');
     await page.locator('#exit').click();
   }
   await page.reload();
   await page.locator('.tabs [data-panel="records"]').click();
   const rows = await page.locator('#records .record').allInnerTexts();
-  assert.equal(rows.length, 2);
-  assert.match(rows[0], /Forward[\s\S]*Audi Sport quattro/i);
-  assert.match(rows[1], /Reverse[\s\S]*Lancia Delta/i);
-  for (const row of rows) assert.match(row, /\b\d+:\d{2}\.\d{2}\b/);
+  assert.equal(rows.length, 6);
+  assert.match(rows[0], /Forward[\s\S]*\d+:\d{2}\.\d{2}[\s\S]*Audi Sport quattro[\s\S]*Reverse[\s\S]*\d+:\d{2}\.\d{2}[\s\S]*Lancia Delta/i);
+  await page.locator('.tabs [data-panel="garage"]').click();
+  assert.equal(await page.locator('#livery-points').textContent(), '6 medal points');
+  const next = page.locator('[data-livery]:enabled').nth(1);
+  await next.click();
+  assert.equal(await next.getAttribute('aria-pressed'), 'true');
+  await page.locator('.tabs [data-panel="stages"]').click();
+  await page.locator('[data-mode="rally"]').click();
+  assert.ok(await page.locator('#direction').isHidden());
+  assert.equal(await page.locator('#standings tbody tr').count(), 8);
+  await openRace(page);
+  assert.match(await page.locator('#hud-stage').textContent(), /Leg 1/i);
+  await page.locator('#race-menu').waitFor({ timeout: 60000 });
+  assert.equal(await page.locator('#finish-report tbody tr').count(), 8);
+  assert.match(await page.locator('#next-leg').textContent(), /leg 2/i);
+  await page.locator('#next-leg').click();
+  await waitForGrid(page);
+  assert.match(await page.locator('#hud-stage').textContent(), /Leg 2/i);
+  await page.locator('#race-menu').waitFor({ timeout: 60000 });
+  await page.locator('#exit').click();
+  await page.reload();
+  assert.match(await page.locator('#start').textContent(), /leg 3/i);
+  await openRace(page);
+  assert.match(await page.locator('#hud-stage').textContent(), /Leg 3/i);
+  assert.match(await page.locator('#progress').textContent(), /4\.66 km/, 'the third leg runs on the third stage');
   await page.context().close();
 }
 
