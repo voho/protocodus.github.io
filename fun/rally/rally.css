@@ -2040,6 +2040,19 @@ kbd {
 #pace-note[data-turn="left"] svg {
   transform: scaleX(-1);
 }
+#pace-call::first-letter {
+  text-transform: uppercase;
+}
+#pace-next:empty {
+  display: none;
+}
+#pace-next {
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.12);
+  font-size: 0.72em;
+  color: #edeadd;
+}
 #pace-distance {
   display: none;
 }

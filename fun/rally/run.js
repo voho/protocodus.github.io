@@ -102,6 +102,38 @@ export function makePaceNotes(route) {
   return notes;
 }
 
+// What the co-driver reads for each corner: a grade from the tightest radius
+// (1 is walking pace, 6 is nearly flat), how the corner changes, and what follows.
+export function readNotes(route) {
+  const notes = makePaceNotes(route);
+  return notes.map((note, i) => {
+    const bends = [];
+    for (let d = note.distance; d <= note.end; d += 3)
+      bends.push(Math.abs(turnAngle(route.sample(d - 6).heading, route.sample(d + 6).heading)) / 12);
+    const sharpest = Math.max(...bends), radius = 1 / sharpest;
+    const third = Math.ceil(bends.length / 3), mean = (part) => part.reduce((a, b) => a + b, 0) / part.length;
+    const entry = mean(bends.slice(0, third)), exit = mean(bends.slice(-third));
+    const hairpin = radius < 26 && note.label === 'Hairpin';
+    const grade = hairpin ? 0 : 1 + [20, 28, 41, 48, 58].filter((limit) => radius > limit).length;
+    const length = note.end - note.distance;
+    const shape = exit > entry * 1.45 ? 'tightens' : entry > exit * 1.45 ? 'opens' : length > 150 ? 'long' : '';
+    const gap = i ? note.distance - notes[i - 1].end : Infinity;
+    return {
+      ...note,
+      grade,
+      shape,
+      symbol: ['Hairpin', 'Tight', 'Tight', 'Tight', 'Medium', 'Fast', 'Fast'][grade],
+      // Corners that run together are read as one sentence.
+      link: gap < 20 ? 'into' : gap < 32 ? 'and' : '',
+    };
+  });
+}
+const numbers = ['', 'one', 'two', 'three', 'four', 'five', 'six'];
+export const noteWords = (note) =>
+  [note.link, note.grade ? (note.right ? 'right' : 'left') : 'hairpin', note.grade ? numbers[note.grade] : note.right ? 'right' : 'left', note.shape]
+    .filter(Boolean)
+    .join(' ');
+
 export function stageTime(seconds) {
   const cs = Math.floor(Math.max(0, seconds) * 100 + 0.00001);
   return (

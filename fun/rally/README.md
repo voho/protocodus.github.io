@@ -1,6 +1,6 @@
 # Rally Atlas
 
-Serve the repository root with any static HTTP server and open `/fun/rally/`. The game uses the site's local Three.js distribution. It downloads its driving assets when a run starts. Best times and the last vehicle and direction are stored on the current device.
+Serve the repository root with any static HTTP server and open `/fun/rally/`. The game uses the site's local Three.js distribution. It downloads its driving assets when a run starts. Best times, ghosts, the rally and the last choices are stored on the current device.
 
 The hub initially loads the route layout and garage specifications. Starting a run loads the 3D engine and detailed scenery. The loading screen follows terrain construction, texture uploads, lighting compilation and the first rendered frame. The countdown starts once that frame reaches the GPU. Cancel returns to the hub and a failed load offers a retry. The hub retains the finished stage for 90 seconds. When switching direction or car, a compact progress panel keeps the hub visible until the next grid is ready. If the graphics context is interrupted during a run, the clock pauses while the restore indicator tracks texture uploads, shader compilation and the return of the driving view.
 
@@ -23,7 +23,7 @@ The villages include patterned timber gables and covered galleries on selected f
 
 Sixteen sculpted banks and hollows shape the pasture, rock cuttings and woodland floor. Their elevation feeds both the terrain mesh and tyre contact. At Janova vyhlídka, split crowns and stepped shelves cast their own shadows. Sandstone beds continue across neighbouring faces, with iron stains on the walls and moss around the foot of the rock. Fallen blocks collect below the exposed faces. Pine and scrub take root on the exposed triangles of the shelves, while the road bends between pockets of beech, spruce and hazel.
 
-A low dusk sky supplies the reflections and the direction of the sun. `node scripts/rally/bake-sky.mjs <local site address> <sky.hdr> dusk 3 -115` rebuilds its two textures from the Poly Haven sky `table_mountain_2_puresky` (CC0). During stage construction the game samples the horizon in twelve directions on a two-metre grid. The terrain, sandstone, buildings and tree crowns determine how much sky reaches the road. Road vertices, car paint and camera exposure share that light field. The headlamps follow the pitch and roll of the sprung body. At full detail, wet tarmac near springs reflects the scene on screen. Distant wet patches and lower settings use the baked roadside probes.
+In the golden hour a low dusk sky supplies the reflections and the direction of the sun. `node scripts/rally/bake-sky.mjs <local site address> <sky.hdr> dusk 3 -115` rebuilds its two textures from the Poly Haven sky `table_mountain_2_puresky` (CC0). During stage construction the game samples the horizon in twelve directions on a two-metre grid. The terrain, sandstone, buildings and tree crowns determine how much sky reaches the road. Road vertices, car paint and camera exposure share that light field. The headlamps follow the pitch and roll of the sprung body. At full detail, wet tarmac near springs reflects the scene on screen. Distant wet patches and lower settings use the baked roadside probes.
 
 Two overlapping shadow maps cover the stage. Their centres snap to the sun’s texel grid. A map is reused until movement in light space takes the car close to its margin. The distant map uses crown silhouettes, and trees outside the camera view can still shade the lane. At full detail the car casts into a third, smaller map every frame. Lower settings project the hull and cabin onto the road and verge. Software renderers also precompute direct sunlight at ground level during stage construction.
 
@@ -33,15 +33,25 @@ The loader prepares the scenery and shadows before the countdown. The stationary
 
 The reverse run uses the same physical world. The directed route in `run.js` reverses the heading, longitudinal grade, lateral sign, sector order and corner calls. The stage briefing displays 10 m contours and the road elevation profile, which ranges from 358 to 391 m above the Baltic datum. The HUD draws the angle and direction of each corner call and shows the distance to turn-in. The route map marks the sector splits, finish and current heading. An isolated browser stall resumes with one frame of driving time so the car and stopwatch stay together. Each direction has its own clock record. Ordered control lines block shortcuts and place a recovered car at its last verified section.
 
+## Conditions, rivals and the rally
+
+`conditions.js` lists five conditions: golden hour, clear day, morning mist, autumn rain and a night stage. Each sets the sun or moon, haze, sky, exposure, lamps, water and grip. `world/daylight.js` applies the light to one built stage, so a change of weather only loads two sky textures. Rain and mist wet the whole road in the physics as well as on screen. `node scripts/rally/paint-sky.mjs <id> <out.hdr>` paints the four newer skies, and `bake-sky.mjs` turns them into the shipped textures. `node scripts/rally/shoot-conditions.mjs <local site address>` prints the hub pictures from the playable stage.
+
+`crew.js` drives a car along a planned line at a planned pace, through the same pedals, steering and physics as the player. `node scripts/rally/build-pace-table.mjs` runs it at six levels of skill in every car, direction and condition, and writes `pace-table.js`. Medal times and the seven fictional rival crews in `rivals.js` read that table. Rebuild it after a change to the physics or the road.
+
+A ghost is a ten-per-second trace of a run (`ghost.js`). The next medal is driven by a simulated crew while the stage loads, and a personal best is stored in the browser. The HUD shows the live gap to it. The rally is five legs, each in its own condition and direction, against the crews at one of three levels. Its progress is saved after every leg.
+
+`run.js` grades each corner from 1 to 6 by its tightest radius, and notes whether it tightens, opens or runs long. The co-driver reads the notes from one recorded sprite. After a change to the road, rebuild it with `node scripts/rally/list-calls.mjs | python3 scripts/rally/build-codriver.py <kokoro.onnx> <af_heart.bin>`. The checks fail if a note has no recording.
+
 ## Driving systems
 
 - `stages.js` and `world/` define the route, terrain, landmarks and textures.
 - `cars.js` and `cars/` contain original drivable models of the Delta HF Integrale Evoluzione, Impreza 22B-STi and Sport quattro. Each has its own bodywork, wheels, lighting and spoiler, plus a modeled cockpit and crew. The garage images are renders of these same models. The garage uses road-homologation power and mass figures. Driving setups are approximations.
 - `physics.js` advances the car in fixed 1/120 s steps. The view draws a blend of the last two steps, so the car stays steady against the camera at any display refresh rate. Four contact patches set suspension travel and chassis clearance. Each tyre’s suspension load, road surface and moisture determine cornering grip and braking force. ABS modulates each wheel independently, so braking with one side on gravel can turn the car. Suspension rates and obstacle bins are prepared before the start. Speed-sensitive steering and yaw assistance make keyboard corrections more forgiving, and the handbrake lets the driver rotate the car deliberately.
 - `view.js` renders the chase and bonnet cameras, car articulation, contact shadows, tyre marks, and dust or smoke at the rear contact patches. `postprocess.js` adds depth-based ambient obscurance, bloom, sun glare, tone mapping, grading and film grain. `audio.js` mixes the recorded engine loops with synthesized turbo, tyre, surface and impact layers, an environment reverb and the menu cues.
-- `race.js` handles the clock, pace notes, inputs, pause, recovery and finish. `main.js` handles the race hub, garage, direction and records.
+- `race.js` handles the clock, pace notes, inputs, pause, recovery and finish. `main.js` handles the race hub, garage, conditions, rally and records.
 
-Run `npm run test:rally` for lighting, shadow caching, timing, handling and complete forward/reverse driving checks. Run `npm run test:rally:browser` for the garage, timing, records, keyboard and touch flows in Chromium with SwiftShader. Set `RALLY_ANGLE` to an available hardware backend (for example `metal` on macOS) to exercise the GPU shadows and post-processing passes.
+Run `npm run test:rally` for lighting, shadow caching, timing, rivals, handling and complete forward/reverse driving checks. Run `npm run test:rally:browser` for the garage, timing, records, keyboard and touch flows in Chromium with SwiftShader. Set `RALLY_ANGLE` to an available hardware backend (for example `metal` on macOS) to exercise the GPU shadows and post-processing passes.
 
 ## Later stage reference
 

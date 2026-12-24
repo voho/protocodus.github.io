@@ -149,5 +149,186 @@
         "bytes": 4433
       }
     ]
+  },
+  "codriver": {
+    "file": "codriver.mp3",
+    "clips": {
+      "and hairpin right tightens": [
+        0.05,
+        1.234
+      ],
+      "and left five opens": [
+        1.364,
+        1.093
+      ],
+      "and left four": [
+        2.537,
+        0.771
+      ],
+      "and left three long": [
+        3.388,
+        0.951
+      ],
+      "and left three tightens": [
+        4.419,
+        1.113
+      ],
+      "and left two tightens": [
+        5.612,
+        1.066
+      ],
+      "hairpin left tightens": [
+        6.758,
+        1.105
+      ],
+      "into hairpin left opens": [
+        7.943,
+        1.374
+      ],
+      "into hairpin left tightens": [
+        9.397,
+        1.263
+      ],
+      "into hairpin right long": [
+        10.74,
+        1.141
+      ],
+      "into hairpin right opens": [
+        11.961,
+        1.355
+      ],
+      "into left five long": [
+        13.396,
+        1.079
+      ],
+      "into left five opens": [
+        14.555,
+        1.184
+      ],
+      "into left four": [
+        15.819,
+        0.859
+      ],
+      "into left four opens": [
+        16.757,
+        1.209
+      ],
+      "into left six opens": [
+        18.047,
+        1.156
+      ],
+      "into left three long": [
+        19.282,
+        1.032
+      ],
+      "into right five long": [
+        20.394,
+        1.056
+      ],
+      "into right four": [
+        21.531,
+        0.868
+      ],
+      "into right six long": [
+        22.479,
+        1.01
+      ],
+      "into right three long": [
+        23.569,
+        1.008
+      ],
+      "into right three opens": [
+        24.657,
+        1.212
+      ],
+      "into right two opens": [
+        25.949,
+        1.088
+      ],
+      "left five long": [
+        27.117,
+        0.892
+      ],
+      "left four": [
+        28.09,
+        0.699
+      ],
+      "left six long": [
+        28.868,
+        0.874
+      ],
+      "left six tightens": [
+        29.822,
+        0.994
+      ],
+      "right five long": [
+        30.896,
+        0.843
+      ],
+      "right five tightens": [
+        31.819,
+        1.01
+      ],
+      "right four": [
+        32.909,
+        0.657
+      ],
+      "right four tightens": [
+        33.646,
+        0.944
+      ],
+      "right six opens": [
+        34.67,
+        1.0
+      ],
+      "right six tightens": [
+        35.75,
+        0.955
+      ],
+      "ready": [
+        36.785,
+        1.426
+      ],
+      "go": [
+        38.291,
+        0.795
+      ],
+      "ahead": [
+        39.166,
+        1.615
+      ],
+      "behind": [
+        40.861,
+        1.38
+      ],
+      "crash": [
+        42.32,
+        0.524
+      ],
+      "off": [
+        42.924,
+        1.064
+      ],
+      "recover": [
+        44.069,
+        1.691
+      ],
+      "wrong": [
+        45.84,
+        1.388
+      ],
+      "last": [
+        47.308,
+        1.042
+      ],
+      "best": [
+        48.43,
+        1.856
+      ],
+      "done": [
+        50.366,
+        1.373
+      ]
+    }
   }
 }

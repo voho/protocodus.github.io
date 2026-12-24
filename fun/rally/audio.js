@@ -41,6 +41,7 @@ const ENGINES = {
 
 const BANDS = ['low', 'mid', 'high'];
 const GAME_LEVEL = 0.68;
+const VOICE_LEVEL = 0.8;
 const UI_KINDS = new Set(['hover', 'select', 'confirm', 'back']);
 // Menu clicks keep the context awake this long so hover cues can play between clicks.
 const UI_AWAKE_MS = 4000;
@@ -394,6 +395,8 @@ export function createAudio() {
     lastCrashAt = -1,
     lastHoverAt = -1,
     cueTailUntil = 0,
+    talkingUntil = 0,
+    talking,
     uiAwakeUntil = 0,
     sleepTimer,
     rngSeed = 48271;
@@ -503,6 +506,7 @@ export function createAudio() {
     for (const key of ['skid', 'gravel', 'brook']) {
       if (fx[key]?.file) jobs.push(fetchDecodeAudio(fx[key].file));
     }
+    if (manifest.codriver?.file) jobs.push(fetchDecodeAudio(manifest.codriver.file));
     for (const pop of fx.pops || []) {
       if (pop?.file) jobs.push(fetchDecodeAudio(pop.file));
     }
@@ -743,6 +747,13 @@ export function createAudio() {
     }
   }
 
+  // Stop talking, and drop the engine's return that was timed to the last word.
+  function hush() {
+    talking?.stop();
+    talkingUntil = 0;
+    graph.master.gain.cancelScheduledValues(ctx.currentTime);
+  }
+
   // Engine fades are frozen while the context is suspended, so a fade that was
   // cut short would replay on the next wake. Pin the game bus at 0 instead.
   function silenceGame() {
@@ -808,7 +819,7 @@ export function createAudio() {
     for (const source of graph.sources) source.stop();
     graph = null;
     carId = undefined;
-    prevBackfire = prevLanding = prevBump = prevImpact = prevBlowoff = cueTailUntil = 0;
+    prevBackfire = prevLanding = prevBump = prevImpact = prevBlowoff = cueTailUntil = talkingUntil = 0;
     lastBackfireAt = lastPebbleAt = lastLandingAt = lastBumpAt = lastOverrunAt = -1;
     lastLimiterAt = lastBlowoffAt = lastCrashAt = lastHoverAt = -1;
     const closing = ctx.close();
@@ -881,6 +892,7 @@ export function createAudio() {
     setMuted(value) {
       muted = !!value;
       if (graph) {
+        hush();
         ease(graph.master.gain, muted || !wantsSound ? 0 : GAME_LEVEL, 0.025);
         ease(graph.cues.gain, muted ? 0 : 1, 0.02);
       }
@@ -889,6 +901,7 @@ export function createAudio() {
     suspend() {
       wantsSound = false;
       if (!graph || ctx.state === 'closed') return Promise.resolve();
+      hush();
       ease(graph.master.gain, 0, 0.015);
       return sleepWhenIdle(90);
     },
@@ -930,6 +943,39 @@ export function createAudio() {
       } else {
         voice(880, 0, 0.16, 0.09, { tick: 0.022 });
       }
+    },
+    // Read a line from the co-driver's recording. A waiting line follows the
+    // current one without a gap; an urgent one cuts it off. Returns false when
+    // it could not be said, so that the caller can fall back to a cue.
+    say(key, { urgent = false } = {}) {
+      const clip = manifest?.codriver?.clips[key], buffer = decodedBuffers.get(manifest?.codriver?.file);
+      if (!cueReady() || !clip || !buffer) return false;
+      const now = ctx.currentTime;
+      if (urgent) {
+        talking?.stop();
+        talkingUntil = now;
+      } else if (talkingUntil - now > 0.3) return false;
+      const at = Math.max(now, talkingUntil), end = at + clip[1];
+      const source = ctx.createBufferSource(), level = ctx.createGain();
+      source.buffer = buffer;
+      level.gain.value = VOICE_LEVEL;
+      source.connect(level);
+      level.connect(graph.cues);
+      source.onended = () => {
+        source.disconnect();
+        level.disconnect();
+        if (talking === source) talking = undefined;
+      };
+      source.start(at, clip[0], clip[1]);
+      talking = source;
+      talkingUntil = end;
+      cueTailUntil = Math.max(cueTailUntil, end + 0.05);
+      // The engine drops back while the notes are read.
+      const { gain } = graph.master;
+      gain.cancelScheduledValues(now);
+      gain.setTargetAtTime(GAME_LEVEL * 0.6, now, 0.05);
+      gain.setTargetAtTime(GAME_LEVEL, end, 0.16);
+      return true;
     },
     paceNoteCue(severity) {
       if (!cueReady()) return;

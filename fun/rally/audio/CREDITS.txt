@@ -1,6 +1,6 @@
 Bohemian Pass — Real Audio Recordings & Licenses
 
-All sound recordings stored in fun/rally/audio/ are trimmed, phase-crossfaded,
+All sound recordings 1 to 6 stored in fun/rally/audio/ are trimmed, phase-crossfaded,
 loudness-normalized, and converted to mono MP3 by scripts/rally/build-audio.py.
 
 1. Subaru Impreza WRX STI (Modified Exhaust) — CC BY 3.0
@@ -29,3 +29,8 @@ loudness-normalized, and converted to mono MP3 by scripts/rally/build-audio.py.
 6. Mountain Brook Stream (`brook.mp3`) — CC BY 3.0
    Author: TwoWings (Wikimedia Commons)
    Source: https://commons.wikimedia.org/wiki/File:Brook_sound.ogg
+
+7. Co-driver (`codriver.mp3`): synthetic speech, not a recording of a person
+   Made with Kokoro-82M v1.0 by hexgrad, voice `af_heart`. Weights and voice: Apache License 2.0.
+   Source: https://huggingface.co/hexgrad/Kokoro-82M
+   Filtered to sound like a helmet intercom by scripts/rally/build-codriver.py.

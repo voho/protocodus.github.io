@@ -1,6 +1,6 @@
 import { makeRouteMap } from './map.js';
 import { blendVehicle, createVehicle, stepVehicle, resetVehicle } from './physics.js';
-import { createTiming, makePaceNotes, stageTime } from './run.js';
+import { createTiming, noteWords, readNotes, stageTime } from './run.js';
 import { recordTrace, TRACE, traceStep } from './ghost.js';
 import { activeFrameSeconds, measureDisplayCadence } from './loading.js';
 
@@ -61,9 +61,9 @@ export async function startRace({
   const events = new AbortController();
   const on = (el, type, fn) => el.addEventListener(type, fn, { signal: events.signal });
   const map = makeRouteMap($('race-map'), base);
-  const notes = makePaceNotes(route);
+  const notes = readNotes(route);
   const pacePanel = $('pace-note'), paceCall = $('pace-call'), paceDistance = $('pace-distance');
-  const paceSymbol = $('pace-symbol');
+  const paceSymbol = $('pace-symbol'), paceNext = $('pace-next');
   let timing,
     elapsed,
     countdown,
@@ -87,7 +87,7 @@ export async function startRace({
   let keySteer = 0;
   const splits = [];
   let splitDisplayUntil = 0;
-  let lastAlertNote = null;
+  let calledNotes = 0, offRoadFor = 0, lastImpact = 0, warned = false;
   let toastTimer = null;
   // Open the game with ?stats to see what the quality governor settled on.
   const perfReadout = new URLSearchParams(location.search).has('stats')
@@ -126,7 +126,8 @@ export async function startRace({
     accumulated = 0;
     hudTimer = 0;
     penaltyMessage = 0;
-    lastAlertNote = null;
+    calledNotes = offRoadFor = lastImpact = 0;
+    warned = false;
     mode = 'countdown';
     measureDisplayCadence();
     last = performance.now();
@@ -135,7 +136,10 @@ export async function startRace({
     $('countdown').dataset.step = '3';
     $('countdown').hidden = false;
     $('hud-stage').textContent = legLabel;
-    sound.resume().then(() => sound.countdownBeep?.(false)).catch(() => {});
+    sound.resume().then(() => {
+      sound.countdownBeep?.(false);
+      sound.say('ready');
+    }).catch(() => {});
     canvas.focus();
     renderHud();
   }
@@ -144,9 +148,10 @@ export async function startRace({
     clear();
     if (done) {
       sound.splitChime?.(true);
+      const spoken = sound.say(summary.best ? 'best' : 'done', { urgent: true });
       setTimeout(() => {
         if (mode === 'finished') sound.suspend().catch(() => {});
-      }, 450);
+      }, spoken ? 2400 : 450);
     } else {
       sound.suspend().catch(() => {});
     }
@@ -208,6 +213,32 @@ export async function startRace({
     settle();
     view.snap();
     renderHud();
+    calledNotes = Math.max(0, notes.findIndex((note) => note.end > state.distance));
+    sound.say('recover', { urgent: true });
+  }
+  // Read the corners early enough to act on, then use the quiet stretches.
+  function codrive(dt) {
+    const speed = Math.max(8, Math.abs(state.speed)), note = notes[calledNotes];
+    const wrongWay = timing.wrongWay(state);
+    if (wrongWay && !warned) warned = sound.say('wrong', { urgent: true });
+    else if (!wrongWay) warned = false;
+    const away = note ? note.distance - state.distance : Infinity;
+    if (away < -12) calledNotes++;
+    else if (away < speed * (note?.link ? 5.2 : 4.2) + 12) {
+      if (sound.say(noteWords(note))) calledNotes++;
+      else if (away < speed * 1.6) {
+        sound.paceNoteCue(note.label);
+        calledNotes++;
+      }
+    } else if (!note && calledNotes === notes.length && state.distance > notes.at(-1).end) {
+      if (sound.say('last')) calledNotes++;
+    }
+    const free = away > speed * 6.5;
+    offRoadFor = state.offRoad > 0.6 && speed > 9 ? offRoadFor + dt : 0;
+    if (offRoadFor > 1.1 && free && sound.say('off')) offRoadFor = -6;
+    const impact = state.impact || 0;
+    if (impact > 0.45 && impact > lastImpact + 0.2) sound.say('crash');
+    lastImpact = impact;
   }
   function finish() {
     mode = 'finished';
@@ -275,6 +306,7 @@ export async function startRace({
       route.sectors.find((s) => state.distance < s.end) || route.sectors.at(-1)
     ).name;
     const note = notes.find((n) => n.end >= state.distance + 1);
+    let next;
     let call = '', distance = '', turn = '', symbol = '', severity = '';
     if (penaltyMessage > 0) call = 'Recovery +3 s';
     else if (state.distance > timing.nextGate + 10) call = 'Missed gate · Recover car';
@@ -285,20 +317,19 @@ export async function startRace({
     } else if (note && note.distance - state.distance < Math.max(55, Math.abs(state.speed) * 4.5)) {
       const meters = Math.max(0, Math.round((note.distance - state.distance) / 5) * 5);
       turn = note.right ? 'right' : 'left';
-      symbol = '#bend-' + note.label;
-      severity = note.label;
-      call = note.label + ' ' + turn;
+      symbol = '#bend-' + note.symbol;
+      severity = note.symbol;
+      call = (note.grade ? `${turn} ${note.grade}` : `Hairpin ${turn}`) + (note.shape ? ' ' + note.shape : '');
+      next = notes[notes.indexOf(note) + 1];
       distance = meters > 5 ? ' ' + meters + ' m' : ' Now';
-      if (mode === 'running' && note !== lastAlertNote) {
-        lastAlertNote = note;
-        sound.paceNoteCue?.(note.label);
-      }
     } else if (route.length - state.distance < 90) call = 'Finish';
     if (paceCall.textContent !== call) paceCall.textContent = call;
     if (paceDistance.textContent !== distance) paceDistance.textContent = distance;
     if (pacePanel.dataset.turn !== turn) pacePanel.dataset.turn = turn;
     if (pacePanel.dataset.severity !== severity) pacePanel.dataset.severity = severity;
     if (symbol && paceSymbol.getAttribute('href') !== symbol) paceSymbol.setAttribute('href', symbol);
+    const follows = next && next.distance - note.end < 90 ? (next.grade ? (next.right ? 'R' : 'L') + next.grade : 'H' + (next.right ? 'R' : 'L')) : '';
+    if (paceNext.textContent !== follows) paceNext.textContent = follows;
     pacePanel.hidden = !call;
     const gap = ghost && mode === 'running' && state.distance > 25 ? elapsed - ghost.timeAt(state.distance) : null;
     $('hud-gap').hidden = gap === null;
@@ -328,6 +359,7 @@ export async function startRace({
         $('countdown').textContent = 'Go';
         $('countdown').dataset.step = 'Go';
         sound.countdownBeep?.(true);
+        sound.say('go', { urgent: true });
         accumulated = 0;
       } else {
         const remaining = String(Math.ceil(countdown));
@@ -364,6 +396,8 @@ export async function startRace({
           if (delta == null) delete $('hud-split').dataset.delta;
           else $('hud-split').dataset.delta = delta <= 0 ? 'ahead' : 'behind';
           sound.splitChime?.(false);
+          const gap = ghost ? split - ghost.timeAt(sector.end) : delta;
+          if (gap !== null && !(notes[calledNotes]?.distance - state.distance < 6.5 * state.speed)) sound.say(gap < 0 ? 'ahead' : 'behind');
         }
         if (timing.finished) {
           finish();
@@ -371,6 +405,7 @@ export async function startRace({
         }
       }
     }
+    if (mode === 'running') codrive(activeDelta);
     if (mode !== 'finished') sound.update(state, input, stage, route);
     if (mode === 'countdown') {
       view.drawGrid(state);

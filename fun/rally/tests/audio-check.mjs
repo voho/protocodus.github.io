@@ -334,6 +334,10 @@ for (const carId of ['subaru', 'lancia', 'audi']) {
   }
 }
 
+assert.ok(realAudio.say('left four'), 'the co-driver reads a note');
+assert.ok(!realAudio.say('right four'), 'a second note waits for the first');
+assert.ok(realAudio.say('recover', { urgent: true }), 'an urgent line cuts in');
+assert.ok(!realAudio.say('no such line'));
 assert.ok(fetched.has('manifest.json'), 'loads manifest.json');
 assert.ok(fetched.has('subaru-mid.mp3') && fetched.has('lancia-mid.mp3') && fetched.has('audi-mid.mp3'), 'loads real car engine loops');
 assert.ok(fetched.has('skid.mp3') && fetched.has('gravel.mp3') && fetched.has('brook.mp3') && fetched.has('pop-0.mp3'), 'loads real FX loops and exhaust pops');
