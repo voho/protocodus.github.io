@@ -52,6 +52,8 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo,
   let rush = null, rushAgain = false;
   // The puzzle whose daily board comes after this one, on the card of a solved daily board.
   let nextDaily = null;
+  // The seconds of the friend whose challenge this is, and the ending of a link that makes one of this solve.
+  let rival = 0, dare = '';
   let analyticsStarted = false, analyticsFinished = false;
   const track = (event, parameters = {}) => window.protocodusAnalytics?.track(event, {
     game_name: storageKey, ...(level ? { game_mode: 'adventure', level: `${level.world}-${level.index + 1}` } : { game_mode: own ? 'own' : rush ? 'rush' : seed === dailySeed() ? 'daily' : 'puzzle', difficulty }), ...parameters,
@@ -81,7 +83,10 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo,
     showClock();
     if (rush && !left()) endRush();
   }, 250);
+  /* The board an address names. A friend's challenge ends in the seconds they took. */
   const parse = (hash) => {
+    const dare = /^(.+)~([1-9]\d{0,3})$/.exec(hash);
+    if (dare) { const wanted = parse(dare[1]); return wanted && { ...wanted, rival: Number(dare[2]) }; }
     const free = /^#(easy|medium|hard)-([a-z0-9]{3,16})$/i.exec(hash);
     if (free) return { difficulty: free[1].toLowerCase(), seed: free[2].toLowerCase() };
     const built = /^#own-([a-z0-9]+)$/i.exec(hash)?.[1].toLowerCase();
@@ -136,6 +141,7 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo,
     if (undoButton) undoButton.disabled = true;
     rushAgain = false;
     nextDaily = null;
+    rival = 0;
     tickDaily();
     if (win.open) win.close();
     toast.classList.remove('on');
@@ -166,6 +172,10 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo,
     if (wanted.own) loadOwn(wanted.own);
     else if (wanted.level) loadLevel(wanted.level.world, wanted.level.index);
     else load(wanted.difficulty, wanted.seed);
+    if (!wanted.rival) return;
+    rival = wanted.rival;
+    seedOut.textContent = `Beat ${format(rival * 1000)}`;
+    showToast(`A friend did this board in ${format(rival * 1000)}. Can you beat that?`, 7000);
   }
   /* On to another board: the next of the adventure, or a fresh free one. */
   function advance() {
@@ -221,7 +231,7 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo,
     win.querySelector('[data-action="next"] span').textContent = rushAgain ? 'Again' : own ? 'Change' : nextDaily ? nextDaily[0].toUpperCase() + nextDaily.slice(1) : 'Next';
     win.querySelector('[data-action="harder"]').hidden = rushAgain || Boolean(level || own) || difficulty === 'hard';
     win.querySelector('[data-action="win-map"]').hidden = !level && !own && !rushAgain;
-    win.querySelector('[data-action="stay"]').hidden = rushAgain;
+    win.querySelector('[data-action="stay"]').hidden = win.querySelector('[data-action="dare"]').hidden = rushAgain;
     const fresh = album.collect(), row = win.querySelector('[data-win-stickers]');
     row.hidden = !fresh.length;
     row.innerHTML = fresh.slice(0, 3).map((sticker) => `<i class="sticker" style="${picture(sticker)}"></i>`).join('') + `<b>New sticker${fresh.length > 1 ? 's' : ''}!</b>`;
@@ -229,9 +239,11 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo,
   }
 
   function showToast(text, ms = 2600) {
+    clearTimeout(toastTimer);
+    // It waits for the board to be in sight.
+    if (!document.body.classList.contains('ready') || help.open) { toastTimer = setTimeout(() => showToast(text, ms), 300); return; }
     toast.textContent = text;
     toast.classList.add('on');
-    clearTimeout(toastTimer);
     toastTimer = setTimeout(() => toast.classList.remove('on'), ms);
   }
   /* A hand that shows the first move again and again until the player makes it. */
@@ -390,6 +402,10 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo,
           note = `Daily puzzle complete${run > 1 ? `, ${run} days in a row` : ''}! ${left.length ? `${GAMES.length - left.length} of ${GAMES.length} today.` : 'All four today!'} ${note}`;
         }
       }
+      // Only a solve without hints beats a friend, or is a time to beat.
+      const seconds = Math.max(1, Math.floor(ms / 1000));
+      dare = assisted || seconds > 9999 ? '' : `~${seconds}`;
+      if (rival) note = !assisted && seconds < rival ? `You beat your friend’s ${format(rival * 1000)}! ${note}` : `Your friend’s ${format(rival * 1000)} still stands. ${note}`;
       showResult({ big: format(ms), stars, note: extra ? `${extra} ${note}` : note });
     },
   };
@@ -433,9 +449,19 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo,
   });
   win.querySelector('[data-action="harder"]').addEventListener('click', () => { shell.fresh(DIFFICULTIES[Math.min(2, DIFFICULTIES.indexOf(difficulty) + 1)]); focusBoard(); });
   win.querySelector('[data-action="stay"]').addEventListener('click', () => win.close());
-  shareButton.addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText(location.href); showToast('Puzzle link copied.'); }
-    catch { showToast('Copy the address to share this puzzle.'); }
+  async function share(url, done) {
+    try { await navigator.clipboard.writeText(url); showToast(done); }
+    catch {
+      history.replaceState(null, '', url);
+      showToast('Copy the address to share this puzzle.');
+    }
+  }
+  shareButton.addEventListener('click', () => share(location.href, 'Puzzle link copied.'));
+  win.querySelector('[data-action="dare"]').addEventListener('click', async () => {
+    const url = location.href + dare;
+    // Phones have a sheet for sending things; closing it is not an error.
+    if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ url }).catch(() => {});
+    else { win.close(); share(url, dare ? 'Link copied. Your time is in it: send it to a friend!' : 'Link copied. Send it to a friend!'); }
   });
   const SOUND = { all: 'Sound and music on', effects: 'Sound on, music off', off: 'Sound off' };
   const reflectSound = () => {
@@ -463,7 +489,8 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo,
   window.addEventListener('hashchange', () => {
     const wanted = parse(location.hash);
     if (!wanted) return;
-    if (wanted.own) { if (wanted.own !== own?.code) loadOwn(wanted.own); }
+    if (wanted.rival) openWanted(wanted);
+    else if (wanted.own) { if (wanted.own !== own?.code) loadOwn(wanted.own); }
     else if (wanted.level) { if (wanted.level.world !== level?.world || wanted.level.index !== level.index) loadLevel(wanted.level.world, wanted.level.index); }
     else if (level || own || wanted.seed !== seed || wanted.difficulty !== difficulty) load(wanted.difficulty, wanted.seed);
   });
