@@ -172,9 +172,9 @@ async function checkControllerHelp(page, pad, mode, profile) {
   }
   // A fresh left-stick deflection and d-pad presses share native menu order.
   await pad.set([], [0, .8]); await pad.set();
-  // The race link and the pause screen's outfits sit between the buttons and the help.
-  for (let stops = 0; stops < 9
-    && await page.evaluate(() => !!document.activeElement.closest('.goals, .race-today')); stops++) {
+  // The race link, the photo button and the outfits sit between the buttons and the help.
+  for (let stops = 0; stops < 10
+    && await page.evaluate(() => !!document.activeElement.closest('.goals, .race-today, [data-photo]')); stops++) {
     await pad.press(13);
   }
   await checkControllerFocus(page, '.control-guide summary');
