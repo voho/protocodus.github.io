@@ -24,6 +24,7 @@ const WIDTH = 1200; // Stable seeded districts; viewport coverage is independent
 const MARGIN = MAP_TILE_SIZE; // Actual offscreen cells cover lateral drift.
 const PAD = 140;
 const HIT_CELL = 160;
+const PAINTED = .5;
 const MAX_DAMAGE_SPRITES = 80; // 20.7 MiB: every damage appearance in the active sector, never all ten sectors.
 const STRIP_POOL = 1; // Spare strips per plane: the row leaving the screen becomes the next row ahead.
 const GROUND_STEPS = 8; // four ground slices, three neighbouring bands, publish
@@ -1072,11 +1073,13 @@ export class WorldRenderer {
     if(['tree','palm','fern'].includes(type))return ['#162c25','#29533a','#527a4a','#91a575'].map(rgb);
     if(type==='pine')return ['#2d4b50','#56797d','#a7c2c3','#e0eae0'].map(rgb);
     if(type==='cactus')return ['#39463a','#607253','#91956b','#b8b18a'].map(rgb);
-    if(type==='alienTree'||type==='pod')return ['#25343d','#40575b','#698279','#a1b49c'].map(rgb);
-    if(type==='mushroom')return ['#282d44','#52485f','#80708b','#b2a4b7'].map(rgb);
-    if(type==='coral')return ['#28535b','#537d7d','#93aaa0','#bfd1bb'].map(rgb);
+    if(type==='alienTree'||type==='pod')return ['#1b3046','#2c6468','#5a9c86','#bfe0a8'].map(rgb);
+    if(type==='mushroom')return ['#2a2350','#643f86','#a86cb4','#ecc4e0'].map(rgb);
+    if(type==='coral')return ['#46345e','#865892','#c48cb6','#eccbdc'].map(rgb);
     if(type==='ice')return ['#436575','#739ba9','#b3ced2','#e0eae4'].map(rgb);
     if(type==='crystal'&&this.index!==6)return [rgb(p.low),mixColor(rgb(p.mid),rgb('#738097'),.3),mixColor(rgb(p.high),rgb('#99a5b6'),.3),mixColor(rgb(p.high),rgb('#d1d7dc'),.5)];
+    // The island huts are thatched.
+    if(this.index===3&&BUILDINGS.has(type))return ['#33251a','#7b5a35','#bd9455','#efd596'].map(rgb);
     const structure=STRUCTURE_SPRITES.includes(type),neutral=structure?.3:0;
     return [
       mixColor(rgb(p.low),rgb('#101922'),.2),
@@ -1104,12 +1107,12 @@ export class WorldRenderer {
     const exposure=.96+variant*.018,ember=type==='vent'&&this.index===6?rgb(this.palette.shore):null;
     for(let i=0;i<data.length;i+=4){
       if(!data[i+3])continue;
-      // Preserve photographed surface detail while mapping all colors to the material ramp.
+      // Pull every sprite toward its material ramp, but keep half of its painted color.
       const x=(i/4)%260,y=Math.floor(i/4/260),light=1+(260-x-y)/260*.08;
       const luminance=clamp((data[i]*.2126+data[i+1]*.7152+data[i+2]*.0722)/255*exposure*light,0,.9999);
       const position=luminance*3,step=Math.floor(position),fraction=position-step;
       const incandescent=ember&&data[i]>100&&data[i]>data[i+1]*1.45;
-      for(let channel=0;channel<3;channel++)data[i+channel]=incandescent?ember[channel]*(.64+luminance*.36):ramp[step][channel]+(ramp[step+1][channel]-ramp[step][channel])*fraction;
+      for(let channel=0;channel<3;channel++)data[i+channel]=incandescent?ember[channel]*(.64+luminance*.36):(ramp[step][channel]+(ramp[step+1][channel]-ramp[step][channel])*fraction)*(1-PAINTED)+data[i+channel]*exposure*light*PAINTED;
     }
     b.putImageData(pixels,0,0);
     // Shadows use the actual silhouette, including fronds, antennae and tracks.
