@@ -12,6 +12,8 @@ import { HARD, RENDER } from './config.js';
 import { builtIn } from './bigair.js';
 import { tunnelNear } from './iceTunnel.js';
 import { railsIn } from './rails.js';
+import { finishZ } from './race.js';
+import { RIVAL, rivalAt } from './rivals.js';
 
 export const GROOMER = {
   first: 1900,          // metres down the hill
@@ -42,6 +44,17 @@ export function bankAt(x, z) {
 
 const found = [];
 
+// Somebody waiting for a race, their arch, or the end of the run
+function meetsPeople(lo, hi) {
+  const end = finishZ();
+  if (end > lo && end < hi) return true;
+  for (let k = Math.max(0, Math.floor(-hi / RIVAL.every) - 1); k * RIVAL.every < -lo; k++) {
+    const { from, to } = rivalAt(k);
+    if ((from > lo && from < hi) || (to > lo && to < hi)) return true;
+  }
+  return false;
+}
+
 /* Where the k-th one starts, or null where there is no room for it. */
 export function groomerAt(k) {
   if (k < 0) return null;
@@ -53,7 +66,7 @@ export function groomerAt(k) {
   for (; z > last; z -= 30) {
     const upper = z + G.reach;
     if (builtIn(z - 30, upper + 60) || tunnelNear(z - 10, upper + 10)
-      || railsIn(z - 10, upper + 10, found).some((r) => r.side === side)) continue;
+      || meetsPeople(z - 20, upper + 20) || railsIn(z - 10, upper + 10, found).some((r) => r.side === side)) continue;
     if (Math.min(corridorHalfAt(z), corridorHalfAt(upper)) < off + 6) continue;
     return { k, z, side, off };
   }

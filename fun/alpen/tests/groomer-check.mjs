@@ -4,6 +4,7 @@ import { setWorldSeed } from '../js/noise.js';
 import { GROOMER, groomerAt } from '../js/groomer.js';
 import { builtIn } from '../js/bigair.js';
 import { tunnelNear } from '../js/iceTunnel.js';
+import { rivalAt } from '../js/rivals.js';
 import { corridorHalfAt } from '../js/terrain.js';
 
 let out = 0;
@@ -17,6 +18,10 @@ for (const seed of ['A1', 'K9', 'ZED', 'WOLF7', 'KITE']) {
     assert(g.off - GROOMER.hw > 6, `${seed} ${k}: the racing line stays open`);
     assert(g.off + GROOMER.hw < corridorHalfAt(g.z), `${seed} ${k}: on the groomed run`);
     assert.equal(builtIn(g.z, top), false, `${seed} ${k}: no kicker or pipe in its way`);
+    for (let r = 0; r < 20; r++) {
+      const { from, to } = rivalAt(r);
+      assert(!(from > g.z && from < top) && !(to > g.z && to < top), `${seed} ${k}: nobody waits or finishes there`);
+    }
     assert.equal(tunnelNear(g.z, top), null, `${seed} ${k}: no tunnel in its way`);
   }
 }
