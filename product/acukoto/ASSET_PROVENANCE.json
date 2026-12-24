@@ -131,28 +131,39 @@
   "style": "realistic: generated wood, instrument and corner layers recorded in Examples/Acukoto/Design/Shop/realistic/layers.json"
  },
  "development_panels": {
-  "reviewed": "2026-12-18",
-  "build_version": "1.0.0f3",
-  "version_on_panel": "1.0.0f3",
+  "reviewed": "2026-12-24",
+  "build_version": "1.0.6f1",
+  "version_on_panel": "1.0.6f1",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "515a5674b036a1cf2a874bec0bab8c37e927444e",
-  "note": "The 1.0.0f3 panels in dist/ on Rack origin/main (515a5674b), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
+  "source_commit": "12772a52aec0b3208aeaac0474549cab89e08617",
+  "note": "The panels in dist/ on Rack origin/main (12772a52a), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
   "assets": [
    {
-    "file": "acukoto-rack-rear.webp",
-    "sha256": "fd2616731dbf8552f91725b67eac434697966df5af4bc98785ab0acf6bbf0963",
-    "source": "dist/Acukoto_Back.png",
-    "source_sha256": "6c53237e915aadc79b63f61891db7d7695e10858561c65b76cba4c832a0913c9",
+    "file": "acukoto-rack-front.webp",
+    "sha256": "2cf72714b80be80d1e28ac4fd62d0860afc0f0c6a91cd438bbc3456bea1d7519",
+    "source": "dist/Acukoto_Front.png",
+    "source_sha256": "b6e9180978424ed25d6d3bce3ee027c81ad55f5d276a57028b6869b444302360",
     "pixels": [
      1508,
-     828
+     966
+    ]
+   },
+   {
+    "file": "acukoto-rack-rear.webp",
+    "sha256": "2179561aed827554ad8928d14a528d964bec63bfa363a18da6afbeba45fd71bf",
+    "source": "dist/Acukoto_Back.png",
+    "source_sha256": "b1286aa833734fa16f75eb36989bfe7dd2bdaf367f2e5009235b9160041bead5",
+    "pixels": [
+     1508,
+     966
     ]
    }
   ],
   "earlier": {
-   "version_on_panel": "0.25.31f1",
-   "source_commit": "0675b16c910c7f5a556ddf25926da89c16d23825"
+   "build_version": "1.0.0f3",
+   "version_on_panel": "1.0.0f3",
+   "source_commit": "515a5674b036a1cf2a874bec0bab8c37e927444e"
   }
  },
  "earlier_publication_check": {

@@ -5,6 +5,10 @@ the public [Protocodus catalog](https://www.reasonstudios.com/shop/browse/?devel
 and each listing. A developer-portal “released” row alone does not establish
 that a Shop page is public.
 
+## Public check — 24 December 2026
+
+Checked the public listings (`node scripts/catalog-live-check.mjs`). The same twenty-two products are public, with no version, gallery or cover change since 22 December. The site's version histories now follow Rack main at `12772a52`; none of the builds newer than the Shop's is public yet.
+
 ## Public check — 22 December 2026
 
 Checked the public listings (`node scripts/catalog-live-check.mjs`). Twenty-two products are public. Bloomer 1.0.0 (`bloomer-nonlinear-space`, Shop date 22 December; accepted 1.0.0f6, its rear prints 1.0.0f6) is new. Its Shop front, rear and cover are byte for byte `dist/Bloomer_Front.png`, `dist/Bloomer_Back.png` and `dist/Bloomer_Thumbnail_800.png` of 1.0.0f6; Rack main has 1.0.0f9, bit-exact with 1.0.0f6. Three listings updated: Keyra 3.7.2 (rear prints 3.7.2f4, the build on Rack main), Remix 2.0.1 (rear prints 2.0.1f1; Rack main has 2.0.1f2) and Oregana 0.14.0 (rear prints 0.14.0f1; Rack main has 0.15.11d1). Reform 1.0.0f9 is on Rack main but the Shop still lists 0.2.0. The Keyra page now embeds the SoundCloud set `keyra-sound-demos-v3`, and the Remix and Reform videos uploaded on 21 December are on their pages.

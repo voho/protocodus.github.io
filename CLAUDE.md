@@ -19,6 +19,9 @@ devices (owner, 2026-12-22).
 - The home page's "Latest in the Reason Shop" strip shows the newest Shop
   releases and updates with Buy and Try it free buttons; refresh it with each
   Shop sync.
+- samplibro is not a Shop product: the site offers its free download everywhere it
+  appears, in every band of its page and on the home page. Premium is bought from
+  inside the app, so no page links to Gumroad (owner, 2026-12-23).
 - A device that is not in the Shop has no Shop page, so it gets no Buy or Try
   button.
 - Prices, sales and trials are the Shop's: do not print a price that can go
