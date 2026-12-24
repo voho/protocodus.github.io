@@ -464,11 +464,11 @@ const BACKDROP_FRAG = `
       float stands = faceA.b + faceB.b;
       vec2 outward = n.xz / max(length(n.xz), 1e-5);
       float relief = faceMask * (0.25 + 0.75 * steep);
-      n.xz += (outward * up * 0.7 - vec2(faceA.r, faceB.r) * 1.5) * relief;
-      snowPocket = -stands * 1.25 * steep * faceMask;
+      n.xz += (outward * up * 0.45 - vec2(faceA.r, faceB.r) * 0.95) * relief;
+      snowPocket = -stands * 0.70 * steep * faceMask;
       cavity *= 1.0 + stands * 0.5 * faceMask;
       gullyShade = 0.35 * relief * smoothstep(0.05, 0.40, -stands);
-      snowEdge = mix(0.32, 0.11, faceMask * steep);
+      snowEdge = mix(0.32, 0.17, faceMask * steep);
       // Trees keep to the ribs, and slides keep the gullies between clear.
       rib = stands * wooded;
       treeEdge = mix(0.32, 0.10, wooded);
@@ -523,6 +523,9 @@ const BACKDROP_FRAG = `
     float rock = clamp(1.0 - snow - forest - ice, 0.0, 1.0);
 
     vec3 rockColor = mix(uRockCool, uRockWarm, slow.r) * (0.6 + 0.9 * grain);
+    // In January no rock is bare that is not sheer: every ledge has its line
+    rockColor = mix(rockColor, uSnow * 0.85, 0.42 * smoothstep(0.30, 0.95,
+      n.y + (0.42 - grain) * 0.9 + (fast.b - 0.5) * 0.7 + (cavity - 0.5) * -0.8));
     /* A forest in January: dark crowns, a little snow lying between them.
        A little: snow is forty times brighter than a spruce crown, so a
        third of it was enough to turn a whole forest belt mid-grey. */

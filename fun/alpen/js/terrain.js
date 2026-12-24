@@ -173,6 +173,9 @@ export const SNOWPACK = {
      scoured shoulder. Cyan rather than blue — ice absorbs the red end first
      and the green last, so the green channel sits nearer the blue than the
      red, and that is the difference between glacier and a grey with a hint.
+     Only the wind's share of it, though: clear ice has a colour of its own
+     where the shader finds it, and the two together painted whole hillsides
+     turquoise.
 
      `shade` is snow lying in the mountain's own shadow, which is a deeper and
      slightly more violet blue than the ice is, because what is lighting it is
@@ -211,7 +214,7 @@ export const SNOWPACK = {
      pair: the cleft and the ridge it catches the light on. */
   deep: '#d6e2f0',
   groom: '#e4edf8',
-  ice: '#adc4d6',
+  ice: '#c2d1de',
   shade: '#a7bcd1',
   slate: ['#2c3646', '#7d8ba3'],
   iron: ['#443a41', '#948579'],
@@ -4086,6 +4089,11 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
      three's separate depth/shadow shader keeps its old no-normal path: adding
      the built-in `normal` attribute would also move every terrain shadow
      lookup by the sun light's receiver normalBias. */
+  // A stone's middle tone, for the shader
+  const stoneOf = ([dark, light]) => {
+    const c = new THREE.Color(dark).lerp(new THREE.Color(light), 0.5);
+    return `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`;
+  };
   const material = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
   material.defines = { ...material.defines, N64_SNOWPACK: 1 };
   material.onBeforeCompile = (shader) => {
@@ -4691,15 +4699,22 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
               + (n64Noise(n64GritAt * vec2(0.40, 0.34) + 3.7) - 0.5) * 0.8
                 * (1.0 - smoothstep(0.7, 1.4, n64GritFoot));
           }
-          n64RockW = smoothstep(0.10, 0.90, n64RockRaw
+          n64RockW = smoothstep(0.32, 0.68, n64RockRaw
             + ((n64RockLum - 0.44) * 2.4 + (n64Crag - 0.46) * 6.0 + n64Grit * 5.0)
               * n64RockRaw * (1.0 - n64RockRaw));
-          // PALETTE.deep in linear light. The vertex colour is no use out on
-          // the rock, where it is the rock's; at its foot it is still the
-          // apron's own, and has to be, or the join shows.
-          vec3 n64SnowBody = mix(diffuseColor.rgb, vec3(0.672, 0.760, 0.871),
-            smoothstep(0.35, 0.95, n64RockRaw));
-          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * n64RockTexel * 2.15, n64RockW * 0.82);
+          /* The vertex colour is the two already stirred together, and ground
+             a third stone was a third brown all over: mud, where a real slope
+             is white with stone standing out of it. So they are parted again,
+             the stone's own colour being known, and each is laid where it is.
+             Far out on the rock there is no snow left in it to find, and
+             there it is PALETTE.deep in linear light. */
+          vec3 n64Stone = mix(${stoneOf(SNOWPACK.slate)}, ${stoneOf(SNOWPACK.iron)}, n64RockKind);
+          vec3 n64SnowBody = mix(
+            clamp((diffuseColor.rgb - n64Stone * n64RockRaw) / max(1.0 - n64RockRaw, 0.2),
+              diffuseColor.rgb, vec3(0.84, 0.90, 1.0)),
+            vec3(0.672, 0.760, 0.871), smoothstep(0.35, 0.75, n64RockRaw));
+          n64Stone = mix(n64Stone, diffuseColor.rgb, smoothstep(0.75, 1.0, n64RockRaw));
+          diffuseColor.rgb = mix(n64SnowBody, n64Stone * mix(vec3(1.0), n64RockTexel * 2.15, 0.82), n64RockW);
           // The gullies between the ribs see less sky.
           diffuseColor.rgb *= mix(1.0, (0.45 + 1.15 * n64Crag) * (1.0 + n64Grit * 1.1), n64RockW);
           diffuseColor.rgb *= 1.0 - n64RockInk * n64RockW
