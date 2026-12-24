@@ -2896,12 +2896,8 @@ export function createLattice(layout, palette) {
           outNormals[p] = -dx * invNormal;
           outNormals[p + 1] = invNormal;
           outNormals[p + 2] = -dz * invNormal;
-          const centre = ctx.split > 0
-            ? (Math.abs(wx - (ctx.mid - ctx.split))
-              <= Math.abs(wx - (ctx.mid + ctx.split))
-              ? ctx.mid - ctx.split : ctx.mid + ctx.split)
-            : ctx.mid;
-          const rightSide = wx >= centre;
+          // Which fork this is, so the change-over lies on the island between them
+          const rightSide = wx >= ctx.mid;
           outGroomFrame[g] = rightSide ? frameRight : frameLeft;
           outGroomFrame[g + 1] = rightSide ? frameSlopeRight : frameSlopeLeft;
           continue;
@@ -3300,7 +3296,7 @@ export function createLattice(layout, palette) {
         outSurface[q + 1] = groomed * (1 - rock);
         outSurface[q + 2] = rock;
         outSurface[q + 3] = rockKind;
-        const frameRightSide = wx >= nearCentre;
+        const frameRightSide = wx >= ctx.mid;
         outGroomFrame[g] = frameRightSide ? frameRight : frameLeft;
         outGroomFrame[g + 1] = frameRightSide ? frameSlopeRight : frameSlopeLeft;
 
