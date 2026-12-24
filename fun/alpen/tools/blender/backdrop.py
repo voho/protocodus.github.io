@@ -941,6 +941,16 @@ def write_glb(path, parts, extras):
     return len(out)
 
 
+def near_first(position, index):
+    """The triangles in the order the eye, which stands in the middle, meets
+    them: ring by ring outwards, and round each ring in turn, so neighbours
+    share their vertices. Drawn so, the slopes behind a ridge fail the depth
+    test and are never shaded; in any other order half as many again were."""
+    at = position[index].mean(axis=1)
+    ring = np.floor(np.hypot(at[:, 0], at[:, 2]) / 20.0)
+    return index[np.lexsort((np.arctan2(at[:, 0], -at[:, 2]), ring))]
+
+
 def build(out_dir):
     import time
     t0 = time.time()
@@ -961,7 +971,7 @@ def build(out_dir):
     parts = []
     for s, used, idx in sectors(verts, tri):
         parts.append((f'range_{s:02d}', {
-            'position': verts[used], 'horizons': hz[used], 'index': idx,
+            'position': verts[used], 'horizons': hz[used], 'index': near_first(verts[used], idx),
             'extras': {'bearing': [s * 360 / SECTORS, (s + 1) * 360 / SECTORS], **frame},
         }))
     path = os.path.join(out_dir, 'models', 'backdrop', 'alps.glb')

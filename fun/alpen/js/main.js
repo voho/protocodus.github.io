@@ -2976,6 +2976,24 @@ function uploadTextures(root) {
   for (const t of textures) if (t.image && !t.isRenderTargetTexture) renderer.initTexture(t);
 }
 
+/* Nor does `compile` know of the shadow pass, whose programs are built for
+   the first caster of each kind to come by: the yeti, or the ice tunnel, met
+   at speed. So the boot's one frame draws every caster, in view or not. */
+function showEveryCaster(root) {
+  const undo = [];
+  const set = (o, key, value) => {
+    if (o[key] === value) return;
+    undo.push([o, key]);
+    o[key] = value;
+  };
+  root.traverse((o) => {
+    if (!o.isMesh || !o.castShadow) return;
+    set(o, 'frustumCulled', false);
+    for (let up = o; up; up = up.parent) set(up, 'visible', true);
+  });
+  return () => { for (const [o, key] of undo) o[key] = !o[key]; };
+}
+
 afterPaint(async () => {
   /* The sun, before the ground it has to light. The world-fixed horizon cache
      itself is direction-independent, but its very first shader evaluation
@@ -3009,7 +3027,9 @@ afterPaint(async () => {
     // allocated now rather than the first time the sun comes into view; the
     // first frame sets the real one.
     retro.setSun(0.5, 0.5, 0.01);
+    const hideAgain = showEveryCaster(scene);
     retro.render(scene, camera);
+    hideAgain();
     requestAnimationFrame((now) => {
       frame(now);
       document.body.classList.add('ready');

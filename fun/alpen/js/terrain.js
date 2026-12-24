@@ -2157,6 +2157,67 @@ const vertsZ = zs.length;
    index buffer that a point query needs to know. */
 const CELL_PARITY = ((half.offsets.length - 1) + (bwd.offsets.length - 1) + 1) & 1;
 
+/* The anchor moves by whole multiples of this many metres, so a lane chosen
+   on a grid no wider stays on the same world points through every hop. */
+const ANCHOR_STRIDE = TERRAIN.spacing * 8;
+
+/* THE TRIANGLES, WHICH ARE FEWER THAN THE CELLS.
+
+   Rows ahead stand wider apart with distance, but a column is three quarters
+   of a metre wide all the way to the horizon: cells four hundred metres out
+   were twelve metres long and a pixel across. A pixel is shaded once for every
+   triangle that touches it, so that ground cost several times the ground at
+   the rider's feet. So a row keeps only the columns as far apart as the rows
+   are there: nothing the lattice can show is lost, since a landform is
+   filtered by the longer side of its cell. Two rows that keep different
+   columns are zipped together, vertex by vertex, with no gap between. */
+function groundTriangles() {
+  const triangles = [];
+  const keptColumns = (r) => {
+    const width = Math.min(zStrides[r], ANCHOR_STRIDE);
+    const kept = [];
+    for (let c = 0; c < vertsX; c++) {
+      if (xStrides[c] >= width || xs[c] % width === 0) kept.push(c);
+    }
+    return kept;
+  };
+  let near = keptColumns(0);
+  for (let r = 0; r + 1 < vertsZ; r++) {
+    // Columns run left to right and rows run from behind the rider to in
+    // front of them, so this is the winding that faces up
+    const far = keptColumns(r + 1);
+    const a = r * vertsX;
+    const b = a + vertsX;
+    let i = 0;
+    let j = 0;
+    while (i + 1 < near.length || j + 1 < far.length) {
+      const nextNear = i + 1 < near.length ? near[i + 1] : vertsX;
+      const nextFar = j + 1 < far.length ? far[j + 1] : vertsX;
+      if (nextNear === nextFar) {
+        // Alternate the diagonal through successive quads. Repeating one
+        // diagonal across the whole mountain creates long false creases.
+        if ((r + i) & 1) {
+          triangles.push(a + near[i], a + nextNear, b + nextFar,
+            a + near[i], b + nextFar, b + far[j]);
+        } else {
+          triangles.push(a + near[i], a + nextNear, b + far[j],
+            a + nextNear, b + nextFar, b + far[j]);
+        }
+        i++;
+        j++;
+      } else if (nextNear < nextFar) {
+        triangles.push(a + near[i], a + nextNear, b + far[j]);
+        i++;
+      } else {
+        triangles.push(a + near[i], b + nextFar, b + far[j]);
+        j++;
+      }
+    }
+    near = far;
+  }
+  return new (vertsX * vertsZ > 65535 ? Uint32Array : Uint16Array)(triangles);
+}
+
 /* ==========================================================================
    The lattice
    ========================================================================== */
@@ -3396,6 +3457,10 @@ export function createLattice(layout, palette) {
     get colors() { return colors; },
     get surface() { return surface; },
     get groomFrame() { return groomFrame; },
+    // The five in the order above, as the next commit will show them
+    get nextSurface() {
+      return [buildPositions, buildNormals, buildColors, buildSurface, buildGroomFrame];
+    },
     get heights() { return heights; },
     get runnelCuts() { return runnelCuts; },
     get morphDY() { return morphDY; },
@@ -3418,8 +3483,6 @@ export function createLattice(layout, palette) {
 export function createTerrain(THREE, shading, maxAnisotropy = 1) {
   const { spacing } = TERRAIN;
 
-  const cols = vertsX - 1;
-  const rows = vertsZ - 1;
   const count = vertsX * vertsZ;
 
   /* The palette, unpacked into plain numbers.
@@ -3445,25 +3508,7 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
   };
   const lattice = createLattice(terrainLayout(), palette);
 
-  const indices = new (count > 65535 ? Uint32Array : Uint16Array)(rows * cols * 6);
-
-  // Alternate the diagonal through successive quads. Repeating one diagonal
-  // across the whole mountain creates long false creases in flat shading.
-  let t = 0;
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      // Columns run left to right and rows run from behind the rider to in
-      // front of them, so this is the winding that faces up
-      const a = r * vertsX + c;
-      if ((r + c) & 1) {
-        indices[t++] = a; indices[t++] = a + 1; indices[t++] = a + vertsX + 1;
-        indices[t++] = a; indices[t++] = a + vertsX + 1; indices[t++] = a + vertsX;
-      } else {
-        indices[t++] = a; indices[t++] = a + 1; indices[t++] = a + vertsX;
-        indices[t++] = a + 1; indices[t++] = a + vertsX + 1; indices[t++] = a + vertsX;
-      }
-    }
-  }
+  const indices = groundTriangles();
 
   /* ------------------------------------------------------------------------
      THE SUN'S SHADOW, as a world-fixed horizon cache
@@ -3875,16 +3920,17 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
   }
 
   const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position',
-    new THREE.BufferAttribute(lattice.positions, 3).setUsage(THREE.DynamicDrawUsage));
-  geometry.setAttribute('aSmoothNormal',
-    new THREE.BufferAttribute(lattice.normals, 3).setUsage(THREE.DynamicDrawUsage));
-  geometry.setAttribute('color',
-    new THREE.BufferAttribute(lattice.colors, 3).setUsage(THREE.DynamicDrawUsage));
-  geometry.setAttribute('aSurface',
-    new THREE.BufferAttribute(lattice.surface, 4).setUsage(THREE.DynamicDrawUsage));
-  geometry.setAttribute('aGroomFrame',
-    new THREE.BufferAttribute(lattice.groomFrame, 2).setUsage(THREE.DynamicDrawUsage));
+  /* The surface is on the card twice over: the set being drawn, and the set
+     the next hop is sent to (see `sendNext`). The shader knows nothing of
+     the `next` names, but three sends whatever a geometry carries. */
+  const SURFACE = [
+    ['position', 3], ['aSmoothNormal', 3], ['color', 3], ['aSurface', 4], ['aGroomFrame', 2]];
+  for (const [i, [name, size]] of SURFACE.entries()) {
+    for (const attribute of [name, `next-${name}`]) {
+      geometry.setAttribute(attribute, new THREE.BufferAttribute(lattice.nextSurface[i], size)
+        .setUsage(THREE.DynamicDrawUsage));
+    }
+  }
   geometry.setAttribute('aMorphDY',
     new THREE.BufferAttribute(lattice.morphDY, 1).setUsage(THREE.DynamicDrawUsage));
   geometry.setAttribute('aMorphDN',
@@ -4001,13 +4047,13 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
     tileGroomZ.value = wrap(az, snowTile.value.x) * snowTile.value.x;
   }
 
-  const snowpack = createSnowpack(THREE, Math.min(2, maxAnisotropy));
+  const snowpack = createSnowpack(THREE);
   const prepareSurface = (texture) => {
     texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
     texture.minFilter = THREE.LinearMipmapLinearFilter;
     texture.magFilter = THREE.LinearFilter;
     texture.colorSpace = THREE.NoColorSpace;
-    texture.anisotropy = maxAnisotropy;
+    texture.anisotropy = Math.min(4, maxAnisotropy);
     texture.generateMipmaps = true;
     return texture;
   };
@@ -4050,6 +4096,8 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
   const colourSurface = (texture) => {
     prepareSurface(texture);
     texture.colorSpace = THREE.SRGBColorSpace;
+    // The cliffs face the rider, and they are six reads already
+    texture.anisotropy = Math.min(2, maxAnisotropy);
     return texture;
   };
   const loadRock = (name, target) => new Promise((settle) => {
@@ -4205,14 +4253,15 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
         /* Ground seen along itself: a pixel covers eight times as much of it
            away from the eye as across. Filtering all of that properly is
            eight reads for every one here, and the snow makes eight. So the
-           long side is cut to four times the short one, the sampler takes two
-           reads along it, and the little it skips is in the direction the
-           ground streams past in. */
+           long side is cut to less than twice the short one and one read
+           does, and the little it skips is in the direction the ground
+           streams past in. The samplers must not filter by angle themselves:
+           two reads each was half of what this shader cost. */
         void n64Foreshorten(inout vec2 dx, inout vec2 dy) {
           float across = max(dot(dx, dx), 1e-14);
           float away = max(dot(dy, dy), 1e-14);
-          dx *= min(1.0, 4.0 * sqrt(away / across));
-          dy *= min(1.0, 4.0 * sqrt(across / away));
+          dx *= min(1.0, 1.6 * sqrt(away / across));
+          dy *= min(1.0, 1.6 * sqrt(across / away));
         }
         // Value noise and its two slopes, for the price of the one
         vec3 n64Swell(vec2 p) {
@@ -4641,33 +4690,36 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
           n64TriW *= n64TriW;
           n64TriW *= n64TriW;
           n64TriW /= max(n64TriW.x + n64TriW.y + n64TriW.z, 1e-4);
+          // A projection worth less than a twentieth is a read nobody sees
+          n64TriW = max(n64TriW - 0.05, 0.0);
+          n64TriW /= n64TriW.x + n64TriW.y + n64TriW.z;
           float n64RockKind = clamp(vRockKind, 0.0, 1.0);
           vec3 n64RockSample = vec3(0.0);
           if (n64RockKind < 0.998) {
-            if (n64TriW.x > 0.002) {
+            if (n64TriW.x > 0.0) {
               n64RockSample += texture2DGradEXT(uRockTex, vWorld.zy * 0.055,
                 n64WorldDx.zy * 0.055, n64WorldDy.zy * 0.055).rgb * n64TriW.x;
             }
-            if (n64TriW.y > 0.002) {
+            if (n64TriW.y > 0.0) {
               n64RockSample += texture2DGradEXT(uRockTex, vWorld.xz * 0.055,
                 n64WorldDx.xz * 0.055, n64WorldDy.xz * 0.055).rgb * n64TriW.y;
             }
-            if (n64TriW.z > 0.002) {
+            if (n64TriW.z > 0.0) {
               n64RockSample += texture2DGradEXT(uRockTex, vWorld.xy * 0.055,
                 n64WorldDx.xy * 0.055, n64WorldDy.xy * 0.055).rgb * n64TriW.z;
             }
           }
           vec3 n64GraniteSample = vec3(0.0);
           if (n64RockKind > 0.002) {
-            if (n64TriW.x > 0.002) {
+            if (n64TriW.x > 0.0) {
               n64GraniteSample += texture2DGradEXT(uSandstoneTex, vWorld.zy * 0.04,
                 n64WorldDx.zy * 0.04, n64WorldDy.zy * 0.04).rgb * n64TriW.x;
             }
-            if (n64TriW.y > 0.002) {
+            if (n64TriW.y > 0.0) {
               n64GraniteSample += texture2DGradEXT(uSandstoneTex, vWorld.xz * 0.04,
                 n64WorldDx.xz * 0.04, n64WorldDy.xz * 0.04).rgb * n64TriW.y;
             }
-            if (n64TriW.z > 0.002) {
+            if (n64TriW.z > 0.0) {
               n64GraniteSample += texture2DGradEXT(uSandstoneTex, vWorld.xy * 0.04,
                 n64WorldDx.xy * 0.04, n64WorldDy.xy * 0.04).rgb * n64TriW.z;
             }
@@ -4993,21 +5045,35 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
   let anchorY = NaN;
   let anchorSeed;
 
-  /* The lattice swaps arrays rather than copying them, at every commit and
-     whenever a build comes back from the worker, so an upload first points
-     the attributes at whatever it holds now. */
+  /* A hop replaces sixty bytes a vertex, and all eight megabytes of it used
+     to be sent in the frame of the swap: a long frame twice a second. The
+     next surface is finished before its lead starts to play, so it goes up
+     behind that, one attribute a frame, into the set nothing is drawn from. */
+  let sent = 0;
+  function sendNext() {
+    const next = geometry.attributes[`next-${SURFACE[sent][0]}`];
+    next.array = lattice.nextSurface[sent];
+    next.needsUpdate = true;
+    sent++;
+  }
+
+  /* Show the live surface: the set it was sent to becomes the one drawn,
+     after whatever the lead had no frame for. The lattice swaps arrays
+     rather than copying them, at every commit and whenever a build comes back
+     from the worker, so both sets are left pointing at what it holds now: a
+     retired array may be the worker's by the time a lost context asks for it. */
   function publish() {
-    const a = geometry.attributes;
-    a.position.array = lattice.positions;
-    a.aSmoothNormal.array = lattice.normals;
-    a.color.array = lattice.colors;
-    a.aSurface.array = lattice.surface;
-    a.aGroomFrame.array = lattice.groomFrame;
-    a.position.needsUpdate = true;
-    a.aSmoothNormal.needsUpdate = true;
-    a.color.needsUpdate = true;
-    a.aSurface.needsUpdate = true;
-    a.aGroomFrame.needsUpdate = true;
+    const live = [lattice.positions, lattice.normals, lattice.colors, lattice.surface,
+      lattice.groomFrame];
+    for (const [i, [name]] of SURFACE.entries()) {
+      const shown = geometry.attributes[name];
+      const next = geometry.attributes[`next-${name}`];
+      shown.array = next.array = live[i];
+      if (i >= sent) next.needsUpdate = true;
+      geometry.setAttribute(name, next);
+      geometry.setAttribute(`next-${name}`, shown);
+    }
+    sent = 0;
     uploadMorph();
   }
 
@@ -5042,7 +5108,7 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
   }
 
   // Six-metre anchor steps keep the fine lattice fixed in world space.
-  const stride = spacing * 8;
+  const stride = ANCHOR_STRIDE;
 
   // Adapt rebuild cadence to CPU duty; a two-stride cap preserves the
   // collision-exact near field. Keep the old console probe harmless.
@@ -5338,6 +5404,7 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
       return;
     }
     if (build.stage === 4) {
+      if (sent < SURFACE.length) sendNext();
       if (morphT < 1) return;
       if (build.follow) {
         commitBuild(build);
@@ -5460,6 +5527,7 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
 
   function reset(x, z) {
     build = null;
+    sent = 0;
 
     // A restart is a fresh read on the machine, not a continuation of the
     // last one's verdict: give the near lattice back and let it re-earn any

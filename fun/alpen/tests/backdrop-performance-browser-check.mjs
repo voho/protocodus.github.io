@@ -22,13 +22,17 @@ const REFERENCE_DETAIL = `
       0.125 / max(max(length(dFdx(fastUv)), length(dFdy(fastUv))), 1e-6));
     fast = mix(vec3(0.5), fast, mid * fastSeen);
     fine = mix(0.5, fine, near * fineSeen);
-    vec3 an = abs(n) + 0.001;
     vec3 q = vReal / 230.0;
     vec3 r = vec3(0.8 * vReal.x - 0.6 * vReal.z, vReal.y, 0.6 * vReal.x + 0.8 * vReal.z) / 61.0;
-    vec3 strata = ((texture2D(uRockDetail, q.zy).rgb + texture2D(uRockDetail, r.zy + 0.31).rgb) * an.x
-      + (texture2D(uRockDetail, q.xz).rgb + texture2D(uRockDetail, r.xz + 0.53).rgb) * an.y
-      + (texture2D(uRockDetail, q.xy).rgb + texture2D(uRockDetail, r.xy + 0.17).rgb) * an.z)
-      / (2.0 * (an.x + an.y + an.z));
+    // Every projection at both scales is read, whatever its weight comes to.
+    vec3 an = max(abs(n) - 0.2, 0.0);
+    an /= an.x + an.y + an.z;
+    float closeSeen = 1.0 - smoothstep(0.08, 0.16, max(length(dFdx(r)), length(dFdy(r))));
+    vec3 broad = texture2D(uRockDetail, q.zy).rgb * an.x
+      + texture2D(uRockDetail, q.xz).rgb * an.y + texture2D(uRockDetail, q.xy).rgb * an.z;
+    vec3 close = texture2D(uRockDetail, r.zy + 0.31).rgb * an.x
+      + texture2D(uRockDetail, r.xz + 0.53).rgb * an.y + texture2D(uRockDetail, r.xy + 0.17).rgb * an.z;
+    vec3 strata = 0.5 * (broad + mix(ROCK_MEAN, close, closeSeen));
     strata = mix(vec3(0.42), strata, mid);
 `;
 const VERTEX = `
@@ -70,7 +74,6 @@ export async function runBackdropPerformanceCheck() {
       new URL('../assets/textures/rock/rock-granite.jpg', import.meta.url).href);
     rock.wrapS = rock.wrapT = THREE.RepeatWrapping;
     rock.colorSpace = THREE.SRGBColorSpace;
-    rock.anisotropy = 4;
     textures.add(rock);
     const uniforms = {
       ...source.uniforms,
