@@ -20,7 +20,7 @@ export const CUMULUS = new URL('../assets/textures/clouds/cumulus.webp', import.
 
 const COUNT = 54;
 const LEVEL = 2.5;             // kilometres over the eye to a cloud's foot
-const NEAR = 11;
+const NEAR = 15;
 const FAR = 42;
 const DRAWN = 2840;            // metres out: inside the dome, past the ranges
 const FOOT = 0.13;             // where the foot stands in a tile
@@ -92,6 +92,10 @@ const FRAG = `
     // Against the sun: the body is its own shadow and the rim is not
     float against = max(-vFront, 0.0);
     lit += against * against * (1.0 - smoothstep(0.15, 0.95, t.a)) * 1.6;
+    // The heaps the picture is too coarse to carry on a near one: light where
+    // the plate says bulge, and deeper where the cloud already folds in
+    float heap = clamp((fray - 0.35) * 1.6, -0.4, 0.4);
+    lit *= 0.82 + heap * (1.1 - open) + 0.45 * (open - 0.4);
     vec3 c = mix(uUnder, uFill, 0.25 + 0.75 * t.b) * (0.62 + 0.38 * open)
       + uKey * lit * 0.78;
     c *= 0.3183099;

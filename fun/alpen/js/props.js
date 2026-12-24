@@ -3064,6 +3064,20 @@ export function createProps(THREE, shading) {
   const boughStep = `
     diffuseColor.a = clamp((diffuseColor.a - alphaTest) / max(fwidth(diffuseColor.a), 0.02) + 0.5, 0.0, 1.0);
     if (diffuseColor.a < 0.05) discard;`;
+  /* THE SNOW LIGHTS THE FOREST FROM BELOW. A crown stands over a field that
+     throws back nine tenths of the sun, and that is most of what reaches its
+     undersides and its shaded side: without it they were black cut-outs on a
+     white hill. The hemisphere light's ground half is the sky's share only.
+     The far cards take it too, or the forest would change tone where one
+     hands over to the other. */
+  const SNOW_BOUNCE = `if (uSunLevel > 0.02) {
+          float n64Bounce = 0.62 - 0.38 * dot(normal, viewMatrix[1].xyz);
+          #ifdef N64_SUN_VIS
+            n64Bounce *= 0.35 + 0.65 * n64SunVis;
+          #endif
+          reflectedLight.indirectDiffuse += diffuseColor.rgb * uSunTint
+            * (uSunLevel * n64Bounce * 0.6 * RECIPROCAL_PI);
+        }`;
   const spruceMat = (atlas, opts = {}) => {
     const m = new THREE.MeshLambertMaterial({
       map: atlas,
@@ -3142,6 +3156,7 @@ export function createProps(THREE, shading) {
         normal = normalize( vNormal );
         nonPerturbedNormal = normal;`)
         .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        ${SNOW_BOUNCE}
         if (n64Needle > 0.01 && uSunLevel > 0.02) {
           vec3 n64V = normalize(-vN64View);
           float n64NL = dot(normal, uSunView);
@@ -3170,7 +3185,10 @@ export function createProps(THREE, shading) {
             #ifdef N64_SUN_VIS
               n64Lit *= n64SunVis;
             #endif
-            reflectedLight.directDiffuse += diffuseColor.rgb * uSunTint
+            // What has been through a needle comes out yellower than it went
+            // in, and a crown's own shade is thin where its edge is.
+            vec3 n64Leaf = diffuseColor.rgb * mix(vec3(1.0), vec3(2.7, 2.3, 0.95), n64Through);
+            reflectedLight.directDiffuse += n64Leaf * uSunTint
               * (uSunLevel * n64Lit * n64Leak * n64Needle * RECIPROCAL_PI);
           }
         }`);
@@ -3224,7 +3242,9 @@ export function createProps(THREE, shading) {
         #include <alphamap_fragment>`)
         .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
         normal = normalize( vNormal );
-        nonPerturbedNormal = normal;`);
+        nonPerturbedNormal = normal;`)
+        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        ${SNOW_BOUNCE}`);
     };
     shading.apply(m, { streamFade: true, cameraFade: false, sheen: 0, fogPull: FOG_PULL_TREE });
     const key = m.customProgramCacheKey();
