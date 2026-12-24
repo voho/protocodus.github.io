@@ -18,7 +18,6 @@ import { RENDER, TERRAIN } from './config.js';
 
 const LIVE = 4;             // kickers and halfpipes that can be in view at once
 const PEOPLE = 26;          // round each
-const LOOKS = 4;
 const STEP = 90;            // metres of riding between rebuilds
 const BEHIND = 130;         // kept behind the rider: a landing looks back
 const ARCH = { up: 13, half: 8.6, height: 8.2, tube: 0.72 };
@@ -122,45 +121,75 @@ function boardTexture(THREE) {
   return tex;
 }
 
+// Jacket, its yoke and hood, trousers, hat
 const JACKETS = [
-  ['#d8344f', '#23303f', '#f2b632'], ['#1f7fb5', '#3a2d3c', '#f4efe6'],
-  ['#f0a02a', '#27343a', '#c2374a'], ['#3f9b6d', '#2b2a38', '#f07b3a'],
+  ['#c92f49', '#7e1c33', '#23303f', '#f2b632'], ['#1f7fb5', '#e8e2d4', '#33303c', '#f4efe6'],
+  ['#e8962a', '#2f3d49', '#27343a', '#c2374a'], ['#3a8f66', '#1f4f43', '#2b2a38', '#f07b3a'],
+  ['#6d4aa3', '#d9b8e8', '#2a2c33', '#3fb6b0'], ['#2c3442', '#e0c23c', '#5b5346', '#e8e4da'],
+];
+const LOOKS = JACKETS.length;
+
+/* What each look does with their hands: elbow and mitten on the right, then on
+   the left. Up, clapping, one waving, pocketed, filming, and one fist up. */
+const HANDS = [
+  [[0.40, 1.62, 0.04], [0.36, 1.92, 0.08], [-0.41, 1.60, 0.02], [-0.42, 1.90, 0.05]],
+  [[0.31, 1.17, 0.10], [0.06, 1.32, 0.32], [-0.31, 1.17, 0.10], [-0.06, 1.30, 0.32]],
+  [[0.42, 1.54, 0.03], [0.48, 1.84, 0.06], [-0.29, 1.13, -0.04], [-0.24, 0.91, 0.12]],
+  [[0.33, 1.14, -0.06], [0.22, 0.95, 0.12], [-0.33, 1.14, -0.06], [-0.22, 0.95, 0.12]],
+  [[0.27, 1.20, 0.18], [0.09, 1.52, 0.34], [-0.27, 1.20, 0.18], [-0.09, 1.52, 0.34]],
+  [[0.38, 1.60, 0.10], [0.24, 1.90, 0.16], [-0.31, 1.14, 0.02], [-0.25, 1.02, 0.22]],
 ];
 
-/* Somebody in a puffer jacket. Two of the four looks have their arms up. */
+/* Somebody in a puffer jacket, 1.8 m in their boots, facing +Z. */
 function personGeometry(THREE, look) {
-  const [jacket, trousers, hat] = JACKETS[look];
-  const ball = new THREE.SphereGeometry(1, 8, 6);
-  const limb = new THREE.CapsuleGeometry(1, 1, 2, 6);
-  const up = look % 2 === 0;
+  const [jacket, yoke, trousers, hat] = JACKETS[look];
+  const ball = new THREE.SphereGeometry(1, 10, 7);
+  const limb = new THREE.CapsuleGeometry(1, 1, 3, 8);
+  const box = new THREE.BoxGeometry(1, 1, 1);
+  const up = new THREE.Vector3(0, 1, 0);
+  const along = new THREE.Vector3();
+  const turn = new THREE.Euler();
+  const q = new THREE.Quaternion();
+  const bone = (color, a, b, r, depth = r) => {
+    along.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+    const length = along.length();
+    turn.setFromQuaternion(q.setFromUnitVectors(up, along.normalize()));
+    return { geo: limb, color, pos: a.map((v, k) => (v + b[k]) / 2), rot: [turn.x, turn.y, turn.z],
+      scale: [r, (length + 2 * r) / 3, depth] };
+  };
   const parts = [
-    { geo: limb, color: trousers, pos: [-0.11, 0.42, 0], scale: [0.095, 0.29, 0.10] },
-    { geo: limb, color: trousers, pos: [0.11, 0.42, 0], scale: [0.095, 0.29, 0.10] },
-    { geo: ball, color: '#1c1f25', pos: [-0.11, 0.07, 0.04], scale: [0.10, 0.09, 0.16] },
-    { geo: ball, color: '#1c1f25', pos: [0.11, 0.07, 0.04], scale: [0.10, 0.09, 0.16] },
-    { geo: limb, color: jacket, pos: [0, 1.10, 0], scale: [0.235, 0.24, 0.17] },
-    { geo: ball, color: jacket, pos: [0, 0.90, 0], scale: [0.245, 0.17, 0.185] },
-    { geo: ball, color: '#e2ae8d', pos: [0, 1.60, 0.02], scale: [0.105, 0.13, 0.115] },
-    { geo: ball, color: hat, pos: [0, 1.665, -0.005], scale: [0.125, 0.105, 0.13] },
-    { geo: ball, color: hat, pos: [0, 1.79, -0.01], scale: [0.045, 0.045, 0.045] },
-    { geo: limb, color: hat, pos: [0, 1.44, 0.01], scale: [0.115, 0.035, 0.115] },
+    { geo: ball, color: trousers, pos: [0, 0.90, 0], scale: [0.175, 0.13, 0.135] },
+    // The jacket: a hem, a waist and a chest, so it hangs instead of bulging
+    bone(jacket, [0, 0.96, 0], [0, 1.08, 0], 0.185, 0.145),
+    bone(jacket, [0, 1.10, 0], [0, 1.26, 0.005], 0.180, 0.140),
+    bone(yoke, [-0.115, 1.385, 0], [0.115, 1.385, 0], 0.092, 0.115),
+    { geo: box, color: yoke, pos: [0, 1.14, 0.143], scale: [0.018, 0.40, 0.012] },
+    { geo: ball, color: yoke, pos: [0, 1.45, -0.095], scale: [0.125, 0.085, 0.085] },
+    bone('#d9a282', [0, 1.44, 0.005], [0, 1.52, 0.012], 0.055),
+    { geo: ball, color: '#e2ae8d', pos: [0, 1.605, 0.018], scale: [0.082, 0.112, 0.098] },
+    { geo: ball, color: '#d9a282', pos: [0, 1.592, 0.118], scale: [0.014, 0.020, 0.018] },
+    { geo: ball, color: hat, pos: [0, 1.672, -0.002], scale: [0.098, 0.088, 0.110] },
+    bone(hat, [-0.02, 1.648, 0.002], [0.02, 1.648, 0.002], 0.094, 0.108),
+    look % 2 ? { geo: ball, color: yoke, pos: [0, 1.775, -0.01], scale: [0.036, 0.034, 0.036] }
+      : { geo: ball, color: '#15181d', pos: [0, 1.675, 0.092], scale: [0.070, 0.032, 0.030] },
   ];
   for (const s of [-1, 1]) {
-    if (up) {
-      parts.push(
-        { geo: limb, color: jacket, pos: [s * 0.34, 1.52, 0.02], rot: [0, 0, -s * 0.42], scale: [0.068, 0.20, 0.072] },
-        { geo: ball, color: '#23262c', pos: [s * 0.46, 1.86, 0.03], scale: [0.065, 0.08, 0.06] },
-      );
-    } else {
-      parts.push(
-        { geo: limb, color: jacket, pos: [s * 0.27, 1.12, 0.10], rot: [-0.75, 0, s * 0.22], scale: [0.068, 0.18, 0.072] },
-        { geo: ball, color: '#23262c', pos: [s * 0.18, 1.12, 0.33], scale: [0.065, 0.065, 0.07] },
-      );
-    }
+    const hip = [s * 0.085, 0.88, 0];
+    const knee = [s * 0.115, 0.50, 0.035];
+    const ankle = [s * 0.125, 0.15, -0.01];
+    const [elbow, hand] = HANDS[look].slice(s > 0 ? 0 : 2);
+    parts.push(
+      bone(trousers, hip, knee, 0.082, 0.090),
+      bone(trousers, knee, ankle, 0.072, 0.080),
+      { geo: ball, color: '#1c1f25', pos: [s * 0.13, 0.085, 0.045], scale: [0.066, 0.085, 0.150] },
+      bone(jacket, [s * 0.185, 1.37, 0], elbow, 0.062),
+      bone(jacket, elbow, hand, 0.053),
+      { geo: ball, color: '#23262c', pos: hand.map((v, k) => v + (v - elbow[k]) * 0.16), scale: [0.052, 0.058, 0.052] },
+    );
   }
+  if (look === 4) parts.push({ geo: box, color: '#0e1013', pos: [0, 1.61, 0.37], scale: [0.16, 0.085, 0.012] });
   const g = compose(THREE, parts);
-  ball.dispose();
-  limb.dispose();
+  for (const geo of [ball, limb, box]) geo.dispose();
   return g;
 }
 
