@@ -391,6 +391,7 @@ export function createCampaign(level = 0, checkpoint = null, difficulty = 'easy'
     weapon: 'pulse', formations: [], nextEnemyId: 1, nextFormationId: 1, formationTimer: 11,
     bossSpawned: false, bossDefeated: false, bossDeathTime: 0, spawnTimer: 1, showcase: 0,
     primary: 'pulse', secondary: 'plasma', owned: ['pulse'], lives: START_LIVES, livesBought: 0, nextLife: FIRST_EXTRA_LIFE, perks: {}, draft: [], contract: null, offers: [],
+    daily: checkpoint?.daily || null,
     gauntlet: checkpoint?.gauntlet ? { time: checkpoint.gauntlet.time + checkpoint.time } : null,
   };
   let carry = { power: 0, drones: 0, bombs: START_BOMBS };
@@ -1489,7 +1490,7 @@ function finishSector(s) {
   const rank = sectorRank(s), rankBonus = Math.round(bonus * RANK_BONUS[rank.grade]);
   s.credits += bonus + rankBonus; s.score += Math.round(2500 * (combatTier(s.level) + 1) * rewardScale);
   if (s.gauntlet) s.gauntlet.time += s.time;
-  if (s.gauntlet && s.level + 1 >= GAUNTLET_GUARDIANS) { s.status = 'victory'; s.events.push({ type: 'victory' }); return; }
+  if (s.daily || (s.gauntlet && s.level + 1 >= GAUNTLET_GUARDIANS)) { s.status = 'victory'; s.events.push({ type: 'victory' }); return; }
   const contractPay = Math.round(bonus * (contractInfo(s.contract)?.pay || 0));
   s.credits += contractPay; s.contract = null;
   s.status = 'hangar'; s.draft = draftPerks(s); s.offers = s.gauntlet ? [] : offerContracts(s);

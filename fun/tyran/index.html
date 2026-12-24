@@ -40,6 +40,8 @@
   <link rel="modulepreload" href="./gpu-ground.js">
   <link rel="modulepreload" href="./gpu-post.js">
   <link rel="modulepreload" href="./guardians.js">
+  <link rel="modulepreload" href="./daily.js">
+  <link rel="modulepreload" href="./hints.js">
   <link rel="modulepreload" href="./interface-navigation.js">
   <link rel="modulepreload" href="./objective-tracker.js">
   <link rel="modulepreload" href="./objectives.js">
@@ -211,6 +213,7 @@
           </fieldset>
           <button type="button" class="menu-row" id="sector-flight-button" data-row="practice" data-analytics-cta="menu_practice_sector" data-analytics-action="practice_sector"><span class="menu-marker" aria-hidden="true"></span><span class="menu-label" id="practice-label">Practice sector 01</span><small id="practice-route">Separate from your campaign.</small></button>
           <button type="button" class="menu-row" id="gauntlet-button" data-row="gauntlet" data-analytics-cta="menu_gauntlet" data-analytics-action="gauntlet"><span class="menu-marker" aria-hidden="true"></span><span class="menu-label">Guardian gauntlet</span><small id="gauntlet-route">Ten guardians against the clock.</small></button>
+          <button type="button" class="menu-row" id="daily-button" data-row="daily" data-analytics-cta="menu_daily" data-analytics-action="daily"><span class="menu-marker" aria-hidden="true"></span><span class="menu-label">Daily flight</span><small id="daily-route">One sector a day.</small></button>
           <button type="button" class="menu-row" id="help-button" data-row="manual" data-analytics-cta="menu_flight_manual" data-analytics-action="help"><span class="menu-marker" aria-hidden="true"></span><span class="menu-label">Flight manual</span></button>
           <div class="touch-assist-setting"><button id="touch-assist-toggle" class="touch-assist-toggle" type="button" data-analytics-cta="menu_touch_assist" data-analytics-action="toggle_touch_assist" aria-pressed="false" aria-describedby="touch-assist-note">Steer &amp; fire off</button><small id="touch-assist-note">Fire your primary while holding the stick.</small></div>
         </nav>
@@ -242,7 +245,7 @@
         <button type="button" class="secondary-button" id="restart-button" data-analytics-cta="pause_restart" data-analytics-action="restart">Restart sector</button>
         <button type="button" class="secondary-button menu-return-button" id="menu-button" data-analytics-cta="pause_main_menu" data-analytics-action="open_menu">Main menu <span aria-hidden="true">←</span></button>
       </div>
-      <div class="pause-settings"><button id="pause-sound-toggle" class="secondary-button" type="button" data-analytics-cta="pause_sound_toggle" data-analytics-action="sound" aria-pressed="true">Sound on</button><button id="pause-touch-assist-toggle" class="secondary-button touch-assist-toggle" type="button" data-analytics-cta="pause_touch_assist" data-analytics-action="toggle_touch_assist" aria-pressed="false" title="Fire your primary while holding the steering stick.">Steer &amp; fire off</button></div>
+      <div class="pause-settings"><button id="pause-sound-toggle" class="secondary-button" type="button" data-analytics-cta="pause_sound_toggle" data-analytics-action="sound" aria-pressed="true">Sound on</button><button id="pause-graphics-toggle" class="secondary-button" type="button" data-analytics-cta="pause_graphics" data-analytics-action="toggle_graphics" aria-pressed="true" title="Glow, weather and image effects. Turn them off on a slow device." hidden>Full graphics on</button><button id="pause-touch-assist-toggle" class="secondary-button touch-assist-toggle" type="button" data-analytics-cta="pause_touch_assist" data-analytics-action="toggle_touch_assist" aria-pressed="false" title="Fire your primary while holding the steering stick.">Steer &amp; fire off</button></div>
       <p class="modal-footnote"><kbd>Esc</kbd> Resume</p>
     </div>
   </section>

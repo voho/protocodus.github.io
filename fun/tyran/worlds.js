@@ -1358,8 +1358,9 @@ export class WorldRenderer {
       this.drawSoftCloudGroup(c,h,scroll,time,motion);
       c.globalAlpha=1;
     }
-    if(this.ground)this.gpu.weather.draw(this.index,this.viewportWidth,h,scroll,time);
-    const count=this.ground?0:quality==='low'?13:this.index===1?75:this.index===7?70:38;
+    const weather=this.ground&&this.gpu.weather;
+    if(weather)weather.draw(this.index,this.viewportWidth,h,scroll,time);
+    const count=weather?0:quality==='low'?13:this.index===1?75:this.index===7?70:38;
     const streaks=this.index===7||this.index===2||this.index===5;
     if(streaks){
       c.beginPath();c.strokeStyle=this.index===7?'rgba(162,189,220,.17)':'rgba(238,194,145,.2)';c.lineWidth=this.index===7?.8:.7;

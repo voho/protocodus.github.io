@@ -166,8 +166,11 @@ export class GPUCanvas2D {
   this._compactFloat=!!float;
   try{this.ground=new GpuGround(this);this.ground.prepare();this.post=new PostProcess(this);this.post.prepare();this.fire=new GpuFire(this);this.fire.prepare();this.weather=new GpuWeather(this);this.weather.prepare();}
   catch(error){this.ground=this.post=this.fire=this.weather=null;this._errors.push(String(error));return false;}
+  this._passes={post:this.post,weather:this.weather};
   return true;
  }
+ /** Drop or restore the full-screen passes, the costliest part on a small GPU. */
+ setFullGraphics(full){if(this._passes)Object.assign(this,full?this._passes:{post:null,weather:null});}
  _bindTarget(){
   const gl=this.gl,target=this._target||this.canvas;
   gl.bindFramebuffer(gl.FRAMEBUFFER,this._target?this._target.framebuffer:null);gl.viewport(0,0,target.width,target.height);

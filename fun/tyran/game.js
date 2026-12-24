@@ -23,6 +23,8 @@ import { ENCOUNTER_BRIEFS, ACE_NAMES, encounterSummary } from './encounters.js';
 import { warmShopArt, shopArtMarkup } from './shop-art.js';
 import { directionForKey, interfaceControls, focusInterfaceControl, moveInterfaceFocus } from './interface-navigation.js';
 import { createTouchControls } from './touch-input.js';
+import { dailyFlight, recordDaily } from './daily.js';
+import { nextHint } from './hints.js';
 import { createGamepadInput } from './gamepad-input.js';
 import { objectiveTracker, gauntletTime } from './objective-tracker.js';
 import { adaptiveResolutionScale } from './adaptive-resolution.js';
@@ -68,6 +70,14 @@ const gpu = new URLSearchParams(location.search).get('renderer') === 'native' ? 
 // Shader terrain and the final image pass; `?effects=on` forces them on a software renderer, `off` disables them.
 const effectsChoice = new URLSearchParams(location.search).get('effects');
 if (gpu && effectsChoice !== 'off') gpu.enableEffects(effectsChoice === 'on');
+// A device too slow for the full-screen passes keeps playing without them from then on.
+let fullGraphics = true;
+try { fullGraphics = localStorage.getItem('tyran-graphics') !== 'light'; } catch { /* optional */ }
+function setFullGraphics(full) {
+  fullGraphics = full; gpu?.setFullGraphics(full); renderDirty = true;
+  try { localStorage.setItem('tyran-graphics', full ? 'full' : 'light'); } catch { /* optional */ }
+}
+gpu?.setFullGraphics(fullGraphics);
 if (gpu) canvas.after(gpuSurface);
 let ctx = gpu || displayCtx;
 function syncGpuDisplay() {
@@ -98,7 +108,7 @@ function trackFlightStart() {
   if (!state || (analyticsFlight?.state === state && analyticsFlight.level === state.level)) return;
   analyticsFlight = { state, level: state.level, time: state.time, ended: false };
   window.protocodusAnalytics?.track('game_start', {
-    game_name: 'tyran', game_mode: activeCampaign ? 'campaign' : state.gauntlet ? 'gauntlet' : 'practice',
+    game_name: 'tyran', game_mode: activeCampaign ? 'campaign' : state.gauntlet ? 'gauntlet' : state.daily ? 'daily' : 'practice',
     level: state.level + 1, difficulty: state.difficulty,
   });
 }
@@ -106,7 +116,7 @@ function trackFlightEnd(result) {
   if (!analyticsFlight || analyticsFlight.state !== state || analyticsFlight.ended) return;
   analyticsFlight.ended = true;
   window.protocodusAnalytics?.track('game_end', {
-    game_name: 'tyran', game_mode: activeCampaign ? 'campaign' : state.gauntlet ? 'gauntlet' : 'practice',
+    game_name: 'tyran', game_mode: activeCampaign ? 'campaign' : state.gauntlet ? 'gauntlet' : state.daily ? 'daily' : 'practice',
     level: state.level + 1, difficulty: state.difficulty, result,
     score: Math.floor(state.score), duration_seconds: Math.max(0, state.time - analyticsFlight.time),
   });
@@ -432,6 +442,19 @@ function announce(kicker, title, description = '', seconds = 3, compact = false)
   $('announcement-description').textContent = description;
   $('announcement').hidden = false;
   announcementUntil = clock + seconds;
+}
+
+let seenHints;
+try { seenHints = new Set(JSON.parse(localStorage.getItem('tyran-hints') || '[]')); } catch { seenHints = new Set(); }
+// Tips belong to the opening sector of a campaign and never interrupt another notice.
+function showHint() {
+  if (!activeCampaign || state.level || !$('announcement').hidden) return;
+  const known = seenHints.size, hint = nextHint(state, controls[0], seenHints);
+  if (hint) {
+    announce('Tip', matchMedia('(any-pointer: coarse)').matches ? hint.touch : hint.keys, hint.text, 3.2, true);
+    seenHints.add(hint.id);
+  }
+  if (seenHints.size !== known) try { localStorage.setItem('tyran-hints', JSON.stringify([...seenHints])); } catch { /* optional */ }
 }
 
 function launch(level = 0, checkpoint = null, persist = true, fromCheckpoint = false) {
@@ -763,8 +786,17 @@ function refreshGauntlet() {
   setText($('gauntlet-route'), best ? `Best time ${best.text}` : 'Ten guardians against the clock.');
 }
 
+function dailyRecord() {
+  try { return JSON.parse(localStorage.getItem('tyran-daily')); } catch { return null; }
+}
+function launchDaily() { const flight = dailyFlight(); launch(flight.level, flight, false); }
+function refreshDaily() {
+  const flight = dailyFlight(), record = dailyRecord();
+  setText($('daily-route'), `${environment(flight.level).name} · ${contractInfo(flight.contract).name}${record?.day === flight.daily ? ` · Best ${number(record.best)}` : ''}`);
+}
+
 function showEnd(won, loading = false) {
-  const cleared = won && state.gauntlet;
+  const cleared = won && (state.gauntlet || state.daily);
   if (won && !cleared) { showHangar(0, loading); return; }
   if (!loading) trackFlightEnd(cleared ? 'win' : 'loss');
   setScreen('end'); $('announcement').hidden = true;
@@ -778,7 +810,7 @@ function showEnd(won, loading = false) {
   $('end-best').hidden = !bestScore;
   $('end-best').classList.toggle('record', record);
   $('end-best').textContent = record ? 'New best score!' : `Best score ${number(bestScore)}`;
-  setActionLabel($('retry-button'), cleared ? 'Fly it again' : 'Retry sector');
+  setActionLabel($('retry-button'), cleared || state.daily ? 'Fly it again' : 'Retry sector');
   if (state.gauntlet) {
     const time = gauntletTime(state), previous = gauntletBest();
     $('end-title').textContent = cleared ? 'Gauntlet cleared' : 'Signal lost';
@@ -789,8 +821,16 @@ function showEnd(won, loading = false) {
     $('end-best').classList.toggle('record', faster);
     $('end-best').textContent = faster ? 'New best time!' : previous ? `Best time ${previous.text}` : '';
   }
+  if (state.daily) {
+    const previous = dailyRecord(), best = previous?.day === state.daily ? previous.best : 0, entry = recordDaily(previous, state.daily, state.score);
+    if (!loading) try { localStorage.setItem('tyran-daily', JSON.stringify(entry)); } catch { /* optional */ }
+    $('end-title').textContent = cleared ? 'Daily flight cleared' : 'Signal lost';
+    $('end-description').textContent = `${environment(state.level).name} · ${contractInfo(state.contract || dailyFlight(state.daily * 86_400_000).contract).name}.${entry.streak > 1 ? ` ${entry.streak} days in a row.` : ''} A new flight starts every day at midnight UTC.`;
+    $('end-best').hidden = false; $('end-best').classList.toggle('record', state.score > best);
+    $('end-best').textContent = state.score > best ? 'Best of the day!' : `Today's best ${number(best)}`;
+  }
   // A flight that reached its checkpoint can resume from the middle of the sector.
-  const checkpoint = !!state.checkpoint;
+  const checkpoint = !!state.checkpoint && !state.daily;
   $('checkpoint-button').hidden = !checkpoint;
   $('retry-button').classList.toggle('primary-button', !checkpoint); $('retry-button').classList.toggle('secondary-button', checkpoint);
   refreshContinue();
@@ -806,11 +846,11 @@ function updateEndFade(dt) {
   endFade.complete = true; fx.reset();
   canvas.style.filter = ''; setEndFade('0');
   $('end-screen').hidden = false;
-  $(state.checkpoint ? 'checkpoint-button' : 'retry-button').focus({ preventScroll: true });
+  $($('checkpoint-button').hidden ? 'retry-button' : 'checkpoint-button').focus({ preventScroll: true });
 }
 
 function refreshContinue() {
-  refreshGauntlet();
+  refreshGauntlet(); refreshDaily();
   const run = campaign.run, error = campaignError || campaign.error;
   $('continue-button').hidden = false; $('continue-button').disabled = !run;
   setText($('continue-label'), 'Resume campaign');
@@ -822,7 +862,7 @@ function refreshContinue() {
     : 'Autosaved in this browser.';
   saveStatus(bestScore ? `${status} · Best ${number(bestScore)}` : status);
   if (state && !activeCampaign) {
-    for (const id of ['pause-save-status', 'hangar-save-status']) setText($(id), `${state.gauntlet ? 'Gauntlet' : 'Practice'} · Campaign save kept.`);
+    for (const id of ['pause-save-status', 'hangar-save-status']) setText($(id), `${state.gauntlet ? 'Gauntlet' : state.daily ? 'Daily flight' : 'Practice'} · Campaign save kept.`);
   }
 }
 
@@ -1549,6 +1589,8 @@ function frame(time) {
       const nextScale = adaptiveResolution ? adaptiveResolutionScale(resolutionScale, frameAverage, fastestFrame, perf.renderMs, wallClock - lastAdapt) : resolutionScale;
       if (nextScale !== resolutionScale) {
         resolutionScale = nextScale; sizeSurface(canvas.getBoundingClientRect(), true); lastAdapt = wallClock;
+      } else if (gpu?.post && adaptiveResolution && resolutionScale <= .7 && frameAverage > 25 && wallClock - lastAdapt > 6) {
+        setFullGraphics(false); syncSettings(); lastAdapt = wallClock;
       }
     }
   } else if (preview) previewScroll += dt * 45;
@@ -1559,7 +1601,7 @@ function frame(time) {
   audio.update(scene === 'playing' || (scene === 'bonus-outro' && !bonusOutro?.black), state?.level || 0,
     state?.challenge ? 'challenge' : state?.bossSpawned && !state.bossDefeated ? 'boss' : '', hullDanger(), scene === 'playing' && overdriveSurge() > .5);
   if (clock > announcementUntil && !$('announcement').hidden) $('announcement').hidden = true;
-  if (scene === 'playing') { hudClock += dt; if (hudClock > .1) { refreshHUD(); hudClock = 0; } }
+  if (scene === 'playing') { hudClock += dt; if (hudClock > .1) { refreshHUD(); showHint(); hudClock = 0; } }
   if (active || renderDirty) {
     const started = performance.now(); draw();
     perf.renderMs += (performance.now() - started - perf.renderMs) * .05;
@@ -1707,7 +1749,7 @@ $('difficulty-picker').addEventListener('change', event => {
 // highlighted. Enter/Space confirm once per press; C, F and H jump to
 // resume, practice and the manual. Tab retains normal focus navigation.
 const DIFFICULTY_ORDER = ['easy', 'medium', 'hard', 'real'];
-const MENU_ROWS = ['launch', 'continue', 'sector', 'difficulty', 'practice', 'gauntlet', 'manual'];
+const MENU_ROWS = ['launch', 'continue', 'sector', 'difficulty', 'practice', 'gauntlet', 'daily', 'manual'];
 let menuRow = 0;
 const menuRowElement = row => $('menu-list').querySelector(`[data-row="${row}"]`);
 function highlightMenuRow(row, focus = false) {
@@ -1741,6 +1783,7 @@ function activateMenuRow(row) {
   else if (row === 'continue') { if (!$('continue-button').disabled) resumeCampaign(); }
   else if (row === 'practice') launch(selected, null, false);
   else if (row === 'gauntlet') launch(0, GAUNTLET, false);
+  else if (row === 'daily') launchDaily();
   else if (row === 'manual') $('help-button').click();
   else if (row === 'sector') stepSector(1);
   else if (row === 'difficulty') stepDifficulty(1);
@@ -1770,9 +1813,10 @@ on('sector-flight-button', () => launch(selected, null, false));
 on('continue-button', resumeCampaign);
 on('hangar-menu-button', returnToMenu);
 on('pause-button', pause); on('resume-button', pause); on('menu-button', returnToMenu); on('end-menu-button', returnToMenu);
-on('restart-button', () => launch(state.level, state, activeCampaign));
-on('retry-button', () => state.status === 'victory' ? launch(0, GAUNTLET, false) : launch(state.level, state, activeCampaign));
+on('restart-button', () => state.daily ? launchDaily() : launch(state.level, state, activeCampaign));
+on('retry-button', () => state.daily ? launchDaily() : state.status === 'victory' ? launch(0, GAUNTLET, false) : launch(state.level, state, activeCampaign));
 on('gauntlet-button', () => launch(0, GAUNTLET, false));
+on('daily-button', launchDaily);
 on('checkpoint-button', () => launch(state.level, state, activeCampaign, true));
 on('next-button', () => {
   if (state?.status !== 'hangar') return;
@@ -1824,6 +1868,8 @@ function syncSettings() {
     setText($(id), `Steer & fire ${touch.assist ? 'on' : 'off'}`);
     setAttribute($(id), 'aria-pressed', String(touch.assist));
   }
+  setHidden($('pause-graphics-toggle'), !gpu?.ground);
+  setText($('pause-graphics-toggle'), `Full graphics ${fullGraphics ? 'on' : 'off'}`); setAttribute($('pause-graphics-toggle'), 'aria-pressed', String(fullGraphics));
   fx.quality = quality;
 }
 function toggleTouchAssist() {
@@ -1832,6 +1878,7 @@ function toggleTouchAssist() {
 }
 on('sound-toggle', toggleSound);
 on('pause-sound-toggle', toggleSound);
+on('pause-graphics-toggle', () => { setFullGraphics(!fullGraphics); syncSettings(); });
 on('touch-assist-toggle', toggleTouchAssist);
 on('pause-touch-assist-toggle', toggleTouchAssist);
 on('fullscreen-toggle', async () => { try { if (document.fullscreenElement) await document.exitFullscreen(); else await document.documentElement.requestFullscreen(); } catch { $('fullscreen-toggle').title = 'Fullscreen is unavailable in this browser'; } });

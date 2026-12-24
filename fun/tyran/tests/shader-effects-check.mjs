@@ -56,6 +56,17 @@ try {
   });
   const recovered = await picture(page);
   assert(recovered.mean > 8 && recovered.spread > 5, `the arena returns after a lost context (${JSON.stringify(recovered)})`);
+  // The pause setting drops the full-screen passes at once and brings them back.
+  await page.evaluate(() => { tyran.pause(); frame(2); });
+  for (const full of [false, true]) {
+    await page.evaluate(() => { document.querySelector('#pause-graphics-toggle').click(); frame(2); });
+    assert.equal(await page.locator('#pause-graphics-toggle').getAttribute('aria-pressed'), String(full));
+    assert.equal(await page.evaluate(() => localStorage.getItem('tyran-graphics')), full ? 'full' : 'light');
+    await page.evaluate(() => { tyran.pause(); tyran.step(.2); frame(3); });
+    const view = await picture(page);
+    assert(view.mean > 8 && view.spread > 5, `${full ? 'full' : 'light'} graphics show the arena (${JSON.stringify(view)})`);
+    await page.evaluate(() => { tyran.pause(); frame(2); });
+  }
   await page.close();
 
   const plain = await open(url.replace('=on', '=off'));

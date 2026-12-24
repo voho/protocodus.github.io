@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { createCampaign, update, spawnEnemy, killEnemy, hurtPlayer, choosePerk, beginLevel, buyWeapon, sectorClearBonus, GAUNTLET, GAUNTLET_GUARDIANS, primaryStats, dashCooldown, overdriveTime, PRIMARIES, MAX_POWER, PLAYER_SPEED, DASH_TIME, OVERDRIVE_FULL, OVERDRIVE_SLOW } from '../sim.js';
+import { dailyFlight, recordDaily } from '../daily.js';
+import { nextHint } from '../hints.js';
 import { signContract } from '../contracts.js';
 import { PERKS, draftPerks, normalizePerks } from '../perks.js';
 import { SIGNATURES } from '../guardians.js';
@@ -196,6 +198,27 @@ check('contracts bite in the next sector only and pay on the clear', () => {
   const dry = fly('drained'); dry.director = null; dry.players[0].shield = 10; run(dry, 8); assert.equal(dry.players[0].shield, 10);
   assert.equal(strikesFor(1), null); assert.equal(strikesFor(1, 'storm').kind, 'lightning');
   assert.equal(createCampaign(2, fly('glass')).contract, 'glass', 'a retry keeps the contract');
+});
+check('tips wait for their moment and skip what the pilot already does', () => {
+  const s = arena(), p = s.players[0], seen = new Set();
+  assert.equal(nextHint(s, {}, seen), null, 'nothing at once'); s.time = 3;
+  assert.equal(nextHint(s, {}, seen).id, 'fire'); assert.equal(nextHint(s, { fire: true }, seen), null); assert(seen.has('fire'));
+  s.bullets.push(round(p.x, p.y - 100)); assert.equal(nextHint(s, {}, seen).id, 'dash'); seen.add('dash');
+  p.shield = 0; assert.equal(nextHint(s, {}, seen).id, 'bomb'); p.bombs = 0; assert.equal(nextHint(s, {}, seen), null);
+});
+check('the daily flight is fixed per day, ends after its sector and keeps a streak', () => {
+  const now = Date.UTC(2026, 11, 24, 9), day = dailyFlight(now), levels = new Set();
+  assert.deepEqual(dailyFlight(now + 3_600_000), day); assert.notDeepEqual(dailyFlight(now + 86_400_000), day);
+  for (let i = 0; i < 40; i++) levels.add(dailyFlight(now + i * 86_400_000).level); assert(levels.size >= 8, 'sectors vary');
+  const s = createCampaign(day.level, day, 'easy'), p = s.players[0];
+  assert.equal(s.difficulty, 'medium'); assert.equal(s.contract, day.contract); assert.equal(s.primary, day.primary); assert.equal(s.secondary, day.secondary);
+  assert.equal(p.power, 2); assert.equal(s.score, 0); assert.deepEqual(s.perks, day.perks);
+  s.director.hold = true; s.bossSpawned = true; killEnemy(s, spawnEnemy(s, 9, s.width / 2, 200));
+  for (let i = 0; i < 60 * 6 && s.status === 'playing'; i++) { p.hurt = 1; if (s.challenge) s.challenge.done = true; update(s, STEP, [{}]); }
+  assert.equal(s.status, 'victory');
+  let record = recordDaily(null, 10, 500); assert.deepEqual(record, { day: 10, best: 500, streak: 1 });
+  record = recordDaily(record, 10, 400); assert.equal(record.best, 500);
+  record = recordDaily(record, 11, 100); assert.deepEqual(record, { day: 11, best: 100, streak: 2 }); assert.equal(recordDaily(record, 14, 1).streak, 1);
 });
 check('the new flight state survives a save', () => {
   const s = createCampaign(2), p = s.players[0];

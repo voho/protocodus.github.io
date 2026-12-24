@@ -60,6 +60,12 @@ All successful primary, plasma and nova volleys divert reactor power from shield
 
 **Guardian gauntlet.** A separate mode from the title menu: ten guardians in a row with a shop between them, against one clock that a retry keeps running. It starts with 5,000 credits, two power levels and one drone, leaves the campaign save untouched and remembers the best time for each difficulty in this browser.
 
+**Daily flight.** One sector a day with a fixed ship, three modifications and a contract, all derived from the UTC date, so every pilot in the world flies the same mission on Medium. It ends when the sector is cleared or the last ship is lost, and either way the score counts. The browser keeps the best score of the day and the number of days flown in a row (`tyran-daily`).
+
+**Contracts.** The shop offers three of six handicaps for the next sector: twice the strikes, tougher hulls, faster rounds, half a hull, no Nova charges or no shield recharge. Signing one is optional. It pays 60% to 120% of the sector clear bonus on top when the sector is cleared, and a retry keeps it.
+
+**Tips.** During the first sector of a first campaign, four short notices explain fire, dash, the secondary gun and Nova at the moment each one helps. A control the pilot already uses gets no notice, and each notice shows once per browser (`tyran-hints`).
+
 **Shields against weapons.** Each weapon class meets an enemy barrier differently: Pulse (and drones) strips it at 1.5×, Plasma overloads it at 1.25×, Scatter pellets glance off at 0.65× and Lance needles push 40% of every hit straight through to the hull. Overflow past a breaking barrier returns to raw hull damage; novas and chains stay neutral. Barrier hits show a bright flare for strong fire, dull sparks for resisted fire and a hot exit spark for piercing needles; a breaking barrier shatters. The pilot's shield stops energy rounds and beams completely, but kinetic impacts (rams, meteors, mines and bombs) push 30% of their damage through it. When a hit collapses the shield, it vents a pulse that clears hostile rounds within 140 units and then reboots 0.5 seconds later than after an ordinary hit; the HUD and a chime report it coming back online. A hostile round that skims within 22 units of the hull without striking it grazes the ship for 3 fire energy and a little score (once per round, never under a launch shield or invulnerability); the flight report counts grazes and quick successions tick upward in pitch.
 
 Primary fire is unlimited. Secondary plasma deals 58 base damage per orb, adds splash damage and costs 20 fire energy. Its orbs gently steer toward live, visible enemies ahead within 650 world units, balancing proximity against hull size: larger ships win at similar distance, while much closer fighters take priority. Guidance turns at most 0.65 radians (about 37 degrees) per second without changing projectile speed or lifetime, and reassesses targets as they move or are destroyed. Your ship has a 100-energy reserve that regenerates at 18/s after one second without a secondary shot. Depletion locks secondary fire until 40 energy has recovered, then a held secondary key resumes automatically. Primary fire remains available while energy recovers; holding both keys favors secondary while charged and primary during recovery. A shared shot cooldown prevents rapid key alternation from firing extra volleys. Fusion capacitor upgrades increase energy regeneration by 3/s per tier and reduce its delay by 0.1 seconds per tier, alongside their existing shield benefits. Rapid fire consumes secondary energy faster. New sectors refill the reserve.
@@ -130,6 +136,8 @@ Damage refreshes only the affected part of a scenery strip, retaining overlappin
 
 **Shader effects.** On a hardware GPU with half-float render targets, the ground, fireballs, sparks and final picture come from shaders: per-pixel relief lit by explosions and shots, animated water and lava, weather for each environment, bloom, refracting shockwaves and a colour grade for each environment. Software renderers and older GPUs keep the baked terrain and sprite effects described above. `?effects=on` and `?effects=off` force either path.
 
+The city sector trims its blocks with neon and runs two-way traffic along every street; the void sector glows through cracks in its plating. If a device still misses its frame rate at the lowest resolution step, the game drops the full-screen passes (glow, grading and weather) and remembers it. **Full graphics** in Pause shows and changes that choice.
+
 ## Structure
 
 | File | Responsibility |
@@ -144,6 +152,9 @@ Damage refreshes only the affected part of a scenery strip, retaining overlappin
 | `perks.js` | Campaign modifications: catalogue, ranks and the salted three-way offer |
 | `guardians.js` | The ten guardians' signature attacks and their warning time |
 | `hazards.js` | Environmental strikes: which environments have them, their schedule and warning time |
+| `contracts.js` | Optional handicaps for the next sector: catalogue, pay and the salted three-way offer |
+| `daily.js` | The daily flight: loadout from the UTC date, best score and streak |
+| `hints.js` | One-time tips for a first flight |
 | `gamepad-input.js` | Standard gamepad mapped onto the flight controls and pause |
 | `gpu-canvas.js` | Batched WebGL2 renderer with the Canvas 2D drawing interface |
 | `gpu-ground.js` | Shader terrain: relief lighting, water, lava, space and moving lights |
