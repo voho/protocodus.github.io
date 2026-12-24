@@ -92,3 +92,20 @@ export function roadsideRelief(x, z, distance, lateral, outside, route) {
   }
   return (hollow + smooth(1.5, 7.5, outside) * (hummocks + roughGround(x, z)) + pasture + shelf + local) * (1 - smooth(44, 95, outside));
 }
+
+// Some of the open land is farmed, in plots with straight edges: ripe wheat,
+// flowering mustard and ploughed soil. `rim` is the distance from the road and
+// `cover` how wooded the place is.
+export const WHEAT = 1, MUSTARD = 2, PLOUGHED = 3;
+const plot = { along: 96, across: 58 };
+export function cropAt(x, z, rim, cover, out = {}) {
+  const u = (x * 0.94 + z * 0.342) / plot.along, v = (z * 0.94 - x * 0.342) / plot.across;
+  const i = Math.floor(u), j = Math.floor(v), pick = hash(i, j, 517);
+  out.kind = pick < 0.2 ? WHEAT : pick < 0.33 ? MUSTARD : pick < 0.45 ? PLOUGHED : 0;
+  out.weight = 0;
+  if (!out.kind) return out;
+  // A grass balk is left between the plots and along the road.
+  const edge = Math.min(Math.min(u - i, 1 - u + i) * plot.along, Math.min(v - j, 1 - v + j) * plot.across);
+  out.weight = smooth(0.8, 2, edge) * smooth(4.5, 6.5, rim) * (1 - smooth(110, 150, rim)) * (1 - smooth(0.16, 0.3, cover));
+  return out;
+}

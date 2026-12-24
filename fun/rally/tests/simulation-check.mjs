@@ -156,6 +156,19 @@ function checkRoadside() {
 
   const bush = hit(20, { x: 0, z: -20, radius: 0.8, drag: 1.1 }).s;
   assert.ok(bush.speed < free.speed - 0.5 && bush.distance > 35 && bush.damage === 0 && bush.knocked.size === 0, 'a bush holds the car back');
+
+  const across = (kind) => {
+    const course = straight('asphalt');
+    course.fieldAt = () => ({ kind, weight: kind ? 1 : 0 });
+    const s = createVehicle(car, stage, course);
+    s.x = 15;
+    s.lateral = 15;
+    advance(s, { throttle: 1 }, 6, car, stage, course);
+    return s;
+  };
+  const grass = across(0), wheat = across(1), ploughed = across(3);
+  assert.ok(wheat.speed < grass.speed && wheat.brush > 0.3, 'a car wades through wheat');
+  assert.ok(ploughed.speed < wheat.speed && ploughed.speed > 5, 'ploughed soil is slow, but no trap');
 }
 
 function checkControlRecovery() {

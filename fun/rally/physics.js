@@ -1,6 +1,7 @@
 // Distances are metres, angles are radians, and positive steering turns right.
 // Body-frame velocities are longitudinal (speed) and lateral (sideSpeed).
 import { pavementMoisture } from './road-surface.js';
+import { PLOUGHED } from './world/geology/surface.js';
 
 const G = 9.80665;
 const _driveOut = { torqueFactor: 0, brake: 0 };
@@ -121,7 +122,7 @@ export function resetVehicle(state, route, distance = 0, mass = 1250) {
     supportY: road.y, sprungY: road.y, bodyHeave: 0,
     verticalSpeed: 0, air: 0, rollRate: 0, pitchRate: 0, frontOff: 0, rearOff: 0, brakePressure: 0, absPhase: 0,
     normalLoad: 1, contactLoad: 1, prevNormalLoad: 1, aeroDownforce: 0, steerTorque: 0,
-    slip: 0, wetness: 0, offRoad: 0, accelLong: 0, accelSide: 0, impact: 0, brush: 0,
+    slip: 0, wetness: 0, offRoad: 0, accelLong: 0, accelSide: 0, impact: 0, brush: 0, crop: 0, tilled: 0,
     engineLoad: 0, boost: 0, braking: 0, brakeHeat: 0, tyreTemp: 0.25, backfire: 0, turboBlowoff: 0,
     bumpIntensity: 0, landingImpact: 0, air: 0, driftAngle: 0, lateralG: 0, longitudinalG: 0,
     prevLoad: 0, prevBoost: 0, prevGear: 1,
@@ -382,6 +383,20 @@ const _compVel = [0, 0, 0, 0];
 // Rigid-chassis 4-corner spring-damper platform fitted above the four tyre
 // contact patches. Body heave, pitch, roll, and dynamic corner loads integrate
 // from real wheel deflections, anti-roll bars, bump stops, and CG inertia.
+// Standing crops brush along the car; a ploughed plot is soft and bogs it down.
+function crossField(state, route, dt) {
+  const field = state.offRoad > .95 && state.air < .03 && !state.snow && route.fieldAt?.(state.x, state.z, state.distance);
+  const weight = field ? field.weight : 0;
+  state.tilled = field?.kind === PLOUGHED ? weight : 0;
+  state.crop = weight && !state.tilled ? field.kind : 0;
+  if (!weight) return;
+  const pull = (state.tilled ? 3.2 : 1.1) * weight * dt, going = Math.hypot(state.speed, state.sideSpeed);
+  const slowed = going > pull ? 1 - pull / going : 0;
+  state.speed *= slowed;
+  state.sideSpeed *= slowed;
+  if (state.crop) state.brush = Math.max(state.brush, .7 * weight * Math.min(1, going / 9));
+}
+
 function followTerrain(state, route, road, dt, mass = 1250) {
   const sin = Math.sin(state.heading), cos = Math.cos(state.heading);
   const front = state.frontAxle, rear = front - state.wheelbase, halfTrack = state.track * .5;
@@ -394,7 +409,7 @@ function followTerrain(state, route, road, dt, mass = 1250) {
   h[3] = sampleWheelGround(state, road, ground, sin, cos, rear, halfTrack);
   // Tussocks, molehills and old ruts: finer than the ground mesh, and only off the road.
   for (let i = 0; i < 4; i++) {
-    const height = (.026 - .01 * state.snow) * state.wheelOff[i];
+    const height = (.026 - .01 * state.snow + .03 * state.tilled) * state.wheelOff[i];
     if (!height) continue;
     const forward = i < 2 ? front : rear, right = i & 1 ? halfTrack : -halfTrack;
     h[i] += height * Math.max(0, surfaceRoughnessSignal(state.x + sin * forward + cos * right, state.z - cos * forward + sin * right));
@@ -742,6 +757,7 @@ function integrate(state, input, dt, car, route) {
   state.z += (-state.speed * cos + state.sideSpeed * sin) * dt;
   state.impact = Math.max(0, state.impact - dt * 3.5);
   resolveContacts(state, route, dt, mass);
+  crossField(state, route, dt);
 
   const near = route.projectInto ? route.projectInto(state.x, state.z, state.distance, _nearScratch) : route.project(state.x, state.z, state.distance);
   state.distance = near.distance;

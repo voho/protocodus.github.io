@@ -471,7 +471,7 @@ export function createStageEffects(scene, car) {
       const wOff = state.wheelOff ? state.wheelOff[i] : i < 2 ? state.frontOff || 0 : state.rearOff || 0;
       const wSlip = state.wheelSlip ? state.wheelSlip[i] : state.slip || 0;
       if ((loose || wOff > 0.14 || wSlip > 0.45) && speed > 5 && !(state.air > 0.03)) {
-        gravelBudgets[i] += Math.min(24, wOff * 16 + wSlip * 14 + (loose ? speed * 0.12 : 0)) * dt;
+        gravelBudgets[i] += (1 + 1.5 * (state.tilled || 0)) * Math.min(24, wOff * 16 + wSlip * 14 + (loose ? speed * 0.12 : 0)) * dt;
       }
       if (gravelBudgets[i] >= 1) {
         const wx = state.x - sn * wheelLocalZ[i] + cs * (wheelSide[i] * halfTrack);
@@ -525,7 +525,7 @@ export function createStageEffects(scene, car) {
         else shed(false, 0.6, 0.6, 0.57);
     }
     leaves += (state.brush || 0) * 60 * dt;
-    for (; leaves >= 1; leaves--) shed(true, 0.16, 0.26, 0.05);
+    for (; leaves >= 1; leaves--) if (state.crop) shed(true, 0.55, 0.42, 0.16); else shed(true, 0.16, 0.26, 0.05);
 
     // Collision sparks
     if ((state.impact || 0) > 0.14 && sparkCooldown === 0) {

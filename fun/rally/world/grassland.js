@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { finishSteps } from './construction.js';
-import { groundWear, hash, noise, smooth } from './geology/surface.js';
-import { MUSTARD, PLOUGHED, cropAt, meadowAlbedo, meadowMoisture } from './meadow.js';
+import { MUSTARD, PLOUGHED, cropAt, groundWear, hash, noise, smooth } from './geology/surface.js';
+import { meadowAlbedo, meadowMoisture } from './meadow.js';
 import { fieldMargins, grassSurfaceSteps } from './grass-surface.js';
 import { layFarmDrives } from './architecture/driveways.js';
 import { weather } from './daylight.js';

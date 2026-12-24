@@ -36,6 +36,7 @@ export function driveRoute(base, reverse) {
       flipInto(base.projectInto ? base.projectInto(x, z, base.length - hint, out) : Object.assign(out, base.project(x, z, base.length - hint))),
     contactAt: (x, z, hint) => (base.contactAt ?? base.heightAt)(x, z, base.length - hint),
     heightAt: (x, z, hint) => base.heightAt(x, z, base.length - hint),
+    fieldAt: (x, z, hint) => base.fieldAt(x, z, base.length - hint),
   };
 }
 

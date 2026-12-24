@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { groundWear, hash, noise, pastureRelief, smooth } from './geology/surface.js';
+import { MUSTARD, PLOUGHED, WHEAT, groundWear, noise, pastureRelief, smooth } from './geology/surface.js';
 
 // Drainage follows the same hollows as the hillside mesh. Local variation
 // breaks up the boundary between drying grass and the thicker, damp growth.
@@ -17,23 +17,7 @@ const sedge = new THREE.Color(0x4f673c);
 const sorrel = new THREE.Color(0xa3894f);
 const earth = new THREE.Color(0x76593f);
 
-// Some of the open land is farmed, in plots with straight edges: ripe wheat,
-// flowering mustard and ploughed soil. `rim` is the distance from the road and
-// `cover` how wooded the place is.
-export const WHEAT = 1, MUSTARD = 2, PLOUGHED = 3;
-const plot = { along: 96, across: 58 };
 const crops = { [WHEAT]: new THREE.Color(0xcdb073), [MUSTARD]: new THREE.Color(0xada13e), [PLOUGHED]: new THREE.Color(0x6f523a) };
-export function cropAt(x, z, rim, cover, out = {}) {
-  const u = (x * 0.94 + z * 0.342) / plot.along, v = (z * 0.94 - x * 0.342) / plot.across;
-  const i = Math.floor(u), j = Math.floor(v), pick = hash(i, j, 517);
-  out.kind = pick < 0.2 ? WHEAT : pick < 0.33 ? MUSTARD : pick < 0.45 ? PLOUGHED : 0;
-  out.weight = 0;
-  if (!out.kind) return out;
-  // A grass balk is left between the plots and along the road.
-  const edge = Math.min(Math.min(u - i, 1 - u + i) * plot.along, Math.min(v - j, 1 - v + j) * plot.across);
-  out.weight = smooth(0.8, 2, edge) * smooth(4.5, 6.5, rim) * (1 - smooth(110, 150, rim)) * (1 - smooth(0.16, 0.3, cover));
-  return out;
-}
 
 // Linear diffuse albedo shared by the terrain material and the base of every
 // blade. Lighting and canopy shade are applied by their respective materials.

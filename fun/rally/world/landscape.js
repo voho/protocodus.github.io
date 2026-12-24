@@ -5,9 +5,9 @@ import * as THREE from 'three';
 import { finishSteps } from './construction.js';
 import { reliefUV } from './relief.js';
 import { fieldMargins } from './grass-surface.js';
-import { PLOUGHED, cropAt, meadowAlbedo } from './meadow.js';
+import { meadowAlbedo } from './meadow.js';
 import { woodlandHabitat } from './flora/habitat.js';
-import { groundWear, noise } from './geology/surface.js';
+import { PLOUGHED, cropAt, groundWear, noise } from './geology/surface.js';
 import { placeRoadDebrisSteps } from './geology/debris.js';
 
 function geometry(positions, uvs, indices, colors) {
