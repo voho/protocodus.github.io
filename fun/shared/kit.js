@@ -6,7 +6,7 @@ import * as THREE from 'three';
 
 const primitives = {
   ball: new THREE.SphereGeometry(1, 11, 7),
-  orb: new THREE.SphereGeometry(1, 20, 13), // for faces, which are seen up close
+  orb: new THREE.SphereGeometry(1, 28, 18), // for faces, which are seen up close
   bead: new THREE.SphereGeometry(1, 6, 4),
   dome: new THREE.SphereGeometry(1, 14, 7, 0, Math.PI * 2, 0, Math.PI / 2),
   box: new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0),
@@ -20,6 +20,8 @@ const primitives = {
   disc: new THREE.CircleGeometry(1, 18).rotateX(-Math.PI / 2),
 };
 primitives.shard.computeVertexNormals();
+/* Rounder ones for the big pieces of a big screen. */
+const rounder = { ball: new THREE.SphereGeometry(1, 17, 11), cone: new THREE.ConeGeometry(1, 1, 18).translate(0, 0.5, 0), dome: new THREE.SphereGeometry(1, 28, 10, 0, Math.PI * 2, 0, Math.PI / 2) };
 
 /* A few lumpy stones with flat faces. */
 export const stones = [1, 2, 3].map((k) => {
@@ -60,7 +62,7 @@ export function leaf(width = 0.3, droop = 0.5, lift = 0.25) {
   return geometry;
 }
 
-export function createKit() {
+export function createKit({ fine = false } = {}) {
   const positions = [], normals = [], colours = [], motion = [], index = [];
   const base = new THREE.Matrix4(), local = new THREE.Matrix4(), full = new THREE.Matrix4();
   const normalMatrix = new THREE.Matrix3();
@@ -72,8 +74,9 @@ export function createKit() {
     /* One piece. `size` is a number or three; `sway` bends it in the wind by
        its height, `glow` adds its own light, `flap` beats it like a wing. */
     put(shape, colour, at = [0, 0, 0], size = 1, turn = [0, 0, 0], { sway = 0, glow = 0, flap = 0, shade = true } = {}) {
-      const geometry = typeof shape === 'string' ? primitives[shape] : shape;
       scaling.set(...(Array.isArray(size) ? size : [size, size, size]));
+      const big = fine && Math.max(scaling.x, scaling.z) * base.getMaxScaleOnAxis() > 0.25;
+      const geometry = typeof shape === 'string' ? (big && rounder[shape]) || primitives[shape] : shape;
       local.compose(point.set(...at), quaternion.setFromEuler(euler.set(...turn)), scaling);
       full.multiplyMatrices(base, local);
       normalMatrix.getNormalMatrix(full);

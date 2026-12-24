@@ -34,7 +34,7 @@ for (const { world } of Object.values(THEMES)) {
     }
     assert.ok(onBoard / at.count < 0.002, `${world}: props keep off the board (${onBoard} of ${at.count})`);
     const total = triangles(scenery.group);
-    assert.ok(total < (sparse ? 85000 : 110000), `${world}: ${total} triangles`);
+    assert.ok(total < (sparse ? 85000 : 170000), `${world}: ${total} triangles`);
     assert.ok(scenery.group.children.length <= 6, `${world}: a handful of draw calls`);
     // The passing creatures go round the board, never across it.
     const matrix = new THREE.Matrix4(), place = new THREE.Vector3();
@@ -63,10 +63,10 @@ for (const { world } of Object.values(THEMES)) {
     assert.equal(released, meshes, `${world}: every geometry is released`);
   }
   const head = createHead(world);
-  assert.ok(triangles(head.group) < 6000, `${world}: a light head`);
+  assert.ok(triangles(head.group) < 11000, `${world}: a light head`);
   head.dispose();
   const buddy = createBuddy(world);
-  assert.ok(triangles(buddy.group) < 14000, `${world}: a light buddy`);
+  assert.ok(triangles(buddy.group) < 24000, `${world}: a light buddy`);
   const box = new THREE.Box3().setFromObject(buddy.group, true);
   assert.ok(box.min.y > -0.1 && box.max.y > 0.7 && box.max.y < 1.5, `${world}: the buddy stands on the ground (${box.min.y.toFixed(2)} to ${box.max.y.toFixed(2)})`);
   buddy.update(1 / 60, 1);

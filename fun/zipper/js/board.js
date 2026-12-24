@@ -369,7 +369,7 @@ export function createBoard(stage, puzzle, { accent, theme = {}, fx }) {
       head.scale.set(beat, beat, beat);
       stage.invalidateShadows?.();
     }
-    lamp.intensity = 1.6 + (stage.reduced ? 0 : Math.sin(time * 4) * 0.4) + linePulse * 4;
+    lamp.intensity = 0.8 + (stage.reduced ? 0 : Math.sin(time * 4) * 0.25) + linePulse * 4;
     tileBatch.flush();
     fx.confetti.update(dt);
     fx.sparks.update(dt);

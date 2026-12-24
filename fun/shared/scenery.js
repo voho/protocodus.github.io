@@ -73,8 +73,8 @@ void main() {
   vec2 q = abs(p) - 2.7;
   float away = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 0.3;
   vec3 colour = paint(p, away);
-  float shade = texture2D(uShadow, p / 24.0 + 0.5).r;
-  colour *= mix(vec3(1.0), SHADOW_TINT, shade);
+  vec2 shade = texture2D(uShadow, p / 24.0 + 0.5).rg;
+  colour *= mix(vec3(1.0), SHADOW_TINT, shade.r) * (1.0 - 0.5 * shade.g);
   colour *= 0.62 + 0.38 * smoothstep(0.0, 0.9, away);
   vec2 d = p - uPulseAt;
   colour += uPulseColour * uPulse * exp(-dot(d, d) * 0.1) * 0.7;
@@ -616,31 +616,61 @@ function travel(gang, i, time, out) {
 }
 
 /* The shadows of the props, drawn once from above into a texture that the
-   ground reads. They never move, so they never cost anything again. */
+   ground reads. They never move, so they never cost anything again. Red is
+   the shadow in the sunlight, green the dimness close round a prop. */
 function bakeShadows(renderer, geometry, light) {
+  const sharp = new THREE.WebGLRenderTarget(1024, 1024, { samples: 4, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
   const target = new THREE.WebGLRenderTarget(1024, 1024, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
-  const material = new THREE.ShaderMaterial({
-    uniforms: { uSlope: { value: new THREE.Vector2(light.x / light.y, light.z / light.y) } },
-    // Every point slides down the light onto the ground; nearer the ground is darker.
-    vertexShader: 'uniform vec2 uSlope;\nvoid main() { vec2 at = position.xz - uSlope * max(0.0, position.y); gl_Position = vec4(at / 12.0, 0.0, 1.0); }',
-    fragmentShader: 'void main() { gl_FragColor = vec4(1.0); }',
-    side: THREE.DoubleSide, depthTest: false, depthWrite: false, toneMapped: false,
+  const flat = { depthTest: false, depthWrite: false, toneMapped: false };
+  // Every point slides down the light onto the ground, or straight down.
+  const cast = (slope, colour) => new THREE.ShaderMaterial({
+    uniforms: { uSlope: { value: slope } },
+    vertexShader: 'uniform vec2 uSlope;\nvarying float vHigh;\nvoid main() { vHigh = position.y; vec2 at = position.xz - uSlope * max(0.0, position.y); gl_Position = vec4(at / 12.0, 0.0, 1.0); }',
+    fragmentShader: `varying float vHigh;\nvoid main() { gl_FragColor = vec4(${colour}, 0.0, 1.0); }`,
+    side: THREE.DoubleSide, blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, ...flat,
   });
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.frustumCulled = false;
-  const scene = new THREE.Scene();
-  scene.add(mesh);
+  const soften = new THREE.ShaderMaterial({
+    uniforms: { uSharp: { value: sharp.texture } },
+    vertexShader: 'varying vec2 vUv;\nvoid main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: /* glsl */ `
+uniform sampler2D uSharp;
+varying vec2 vUv;
+void main() {
+  float shadow = 0.0, dim = 0.0, weight = 0.0;
+  for (int i = 0; i < 24; i++) {
+    float r = sqrt((float(i) + 0.5) / 24.0), a = float(i) * 2.399963, w = exp(-r * r * 2.0);
+    vec2 to = vec2(cos(a), sin(a)) * r;
+    shadow += w * textureLod(uSharp, vUv + to * 0.0035, 0.0).r;
+    dim += w * textureLod(uSharp, vUv + to * 0.02, 3.0).g;
+    weight += w;
+  }
+  gl_FragColor = vec4(shadow / weight, dim / weight, 0.0, 1.0);
+}`,
+    ...flat,
+  });
+  const materials = [cast(new THREE.Vector2(light.x / light.y, light.z / light.y), '1.0, 0.0'), cast(new THREE.Vector2(), '0.0, clamp(1.2 - vHigh, 0.0, 1.0)'), soften];
+  const quad = new THREE.PlaneGeometry(2, 2);
+  const props = new THREE.Scene(), screen = new THREE.Scene(), camera = new THREE.Camera();
+  for (const material of materials) {
+    const mesh = new THREE.Mesh(material === soften ? quad : geometry, material);
+    mesh.frustumCulled = false;
+    (material === soften ? screen : props).add(mesh);
+  }
   const before = renderer.getRenderTarget();
   const colour = renderer.getClearColor(new THREE.Color()), alpha = renderer.getClearAlpha();
   const shadows = renderer.shadowMap.needsUpdate;
-  renderer.setRenderTarget(target);
   renderer.setClearColor('#000000', 1);
-  renderer.clear();
-  renderer.render(scene, new THREE.Camera());
+  for (const [to, scene] of [[sharp, props], [target, screen]]) {
+    renderer.setRenderTarget(to);
+    renderer.clear();
+    renderer.render(scene, camera);
+  }
   renderer.setRenderTarget(before);
   renderer.setClearColor(colour, alpha);
   renderer.shadowMap.needsUpdate = shadows;
-  material.dispose();
+  for (const material of materials) material.dispose();
+  quad.dispose();
+  sharp.dispose();
   return target;
 }
 
@@ -653,7 +683,7 @@ export function createScenery(renderer, name, { light, sparse = false, reduced =
   const time = { value: 0 };
   const clay = clayMaterial(time);
 
-  const kit = createKit();
+  const kit = createKit({ fine: !sparse });
   furnish(kit, name, rng, sparse);
   const props = new THREE.Mesh(kit.geometry(), clay);
   props.name = 'props';
