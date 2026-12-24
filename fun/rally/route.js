@@ -26,6 +26,17 @@ export const STAGES = [
       'A loose gravel road climbs through the woods to the two towers of Trosky castle, then twists down the farm terraces below them.',
     seed: 4127,
   },
+  {
+    id: 'kozakov',
+    name: 'Kozákov Hill',
+    region: 'Bohemian Paradise',
+    country: 'Czechia',
+    surface: 'Tarmac',
+    ends: ['Karlovice', 'Radostná'],
+    description:
+      'A hill climb on tarmac: fast bends through meadows and beech woods, then four stacked hairpins up the open slope of Kozákov.',
+    seed: 7321,
+  },
 ];
 
 const { clamp, lerp: mix } = MathUtils;
@@ -48,6 +59,27 @@ function segmentTree(points, lo, hi) {
     node.right = segmentTree(points, mid, hi);
   }
   return node;
+}
+
+// How far the ground on each side can take to fall from the road to the natural
+// slope. Between the legs of a hairpin both must meet it halfway, or a cliff
+// would run between them.
+export const openGround = 85;
+function measureRoom(points, step) {
+  for (const p of points) {
+    const right = { x: Math.cos(p.heading), z: Math.sin(p.heading) };
+    for (const q of points) {
+      const dx = q.x - p.x, dz = q.z - p.z, gap = Math.hypot(dx, dz);
+      if (gap > 2 * openGround || Math.abs(q.distance - p.distance) < gap * 1.8 + 1) continue;
+      const side = dx * right.x + dz * right.z > 0 ? 'roomRight' : 'roomLeft';
+      p[side] = Math.min(p[side], Math.max(4, gap / 2 - p.width / 2));
+    }
+  }
+  // Let the room open up gradually along the road.
+  for (const side of ['roomLeft', 'roomRight']) {
+    for (let i = 1; i < points.length; i++) points[i][side] = Math.min(points[i][side], points[i - 1][side] + step);
+    for (let i = points.length - 2; i >= 0; i--) points[i][side] = Math.min(points[i][side], points[i + 1][side] + step);
+  }
 }
 
 function boxDistance(x, z, node) {
@@ -95,6 +127,8 @@ export function createRouteLayout(stage) {
     });
   }
   surveyPavement(points, step, length, site.seeps);
+  for (const p of points) p.roomLeft = p.roomRight = openGround;
+  if (site.stacked) measureRoom(points, step);
   const bounds = segmentTree(points, 0, segments);
   // These segment terms are reused by every terrain vertex and by tyre contact.
   const turns = new Float64Array(segments);
@@ -126,6 +160,8 @@ export function createRouteLayout(stage) {
     out.drivingLine = mix(a.drivingLine, b.drivingLine, t);
     out.seep = mix(a.seep, b.seep, t);
     out.grade = mix(a.grade, b.grade, t);
+    out.roomLeft = mix(a.roomLeft, b.roomLeft, t);
+    out.roomRight = mix(a.roomRight, b.roomRight, t);
     out.surface = surface;
     return out;
   }

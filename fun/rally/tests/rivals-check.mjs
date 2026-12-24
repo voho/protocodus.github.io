@@ -24,6 +24,7 @@ for (const { id } of STAGES) {
 for (const [stageId, id, reverse, carId] of [
   ['czech', 'dusk', false, 'lancia'], ['czech', 'rain', true, 'subaru'], ['czech', 'snow', false, 'audi'],
   ['trosky', 'day', false, 'audi'], ['trosky', 'rain', true, 'lancia'],
+  ['kozakov', 'snow', false, 'subaru'], ['kozakov', 'dusk', true, 'audi'],
 ]) {
   const stage = STAGES.find(({ id }) => id === stageId), base = bases.get(stageId);
   const target = medalTimes(stage.id, reverse, id, carId)[1].time;

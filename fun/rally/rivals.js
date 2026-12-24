@@ -28,11 +28,11 @@ export const LEVELS = [
 
 export const LEGS = [
   { stage: 'czech', condition: 'day', reverse: false },
-  { stage: 'czech', condition: 'mist', reverse: true },
-  { stage: 'trosky', condition: 'dusk', reverse: false },
-  { stage: 'trosky', condition: 'rain', reverse: true },
+  { stage: 'trosky', condition: 'mist', reverse: true },
+  { stage: 'kozakov', condition: 'dusk', reverse: true },
+  { stage: 'czech', condition: 'rain', reverse: true },
   { stage: 'trosky', condition: 'night', reverse: false },
-  { stage: 'czech', condition: 'snow', reverse: true },
+  { stage: 'kozakov', condition: 'snow', reverse: false },
 ];
 
 export function paceTime(stageId, reverse, conditionId, carId, skill) {

@@ -155,6 +155,36 @@ const sectorInfo = {
       'Damp woods hide one more hairpin. After it the road falls through the farms of Troskovice to the finish.',
   },
   ],
+  kozakov: [
+  {
+    type: 'Valley meadows',
+    returnBrief:
+      'The last kilometre runs out through the meadows. One tight right waits just before the line.',
+    brief:
+      'The start is quick and open, but a tight left comes up at the shrine. Brake for it in a straight line.',
+  },
+  {
+    type: 'Beech woods',
+    returnBrief:
+      'The road drops into the shade of the beeches. Springs keep the inside of the bends wet.',
+    brief:
+      'The road swings through old beech woods. Springs run across the tarmac, so leave a margin in the shade.',
+  },
+  {
+    type: 'Hill village',
+    returnBrief:
+      'After the crest the farms of Lestkov come up fast. The road jinks left and right before the church.',
+    brief:
+      'Fast bends lead past the farms and the church. Beyond the last roof the road jinks right and left.',
+  },
+  {
+    type: 'Hairpin climb',
+    returnBrief:
+      'Four hairpins drop down the open slope, one under the other. Brake early, because the hill pushes the car on.',
+    brief:
+      'Four hairpins climb the open slope towards the lookout tower. You can see each one from the one before it.',
+  },
+  ],
 };
 let route,
   base,

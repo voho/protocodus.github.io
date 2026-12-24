@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { finishSteps } from './construction.js';
 import { sandstone } from './sandstone.js';
 import { castleSteps } from './castle.js';
+import { lookout } from './lookout.js';
 import { architecture } from './architecture/masonry.js';
 import { chateauSteps, church } from './architecture/buildings.js';
 import { propertySteps, roadName } from './architecture/properties.js';
@@ -392,7 +393,9 @@ function* crags(c) {
     }
   }
   yield;
-  yield* R.site.castle ? castleSteps(c, R.site.castle) : rockTown(c, rock);
+  if (R.site.rockTown) yield* rockTown(c, rock);
+  if (R.site.castle) yield* castleSteps(c, R.site.castle);
+  if (R.site.lookout) lookout(c, R.site.lookout);
   yield;
   yield* rock.finishSteps();
 }

@@ -46,6 +46,19 @@ A 4.19 km gravel stage around the hill of Trosky castle, about four kilometres f
 
 On gravel the tyres slide further before they let go, throw stones and raise dust that hangs behind the car, and traffic leaves two packed tracks with loose stone between them. The ruin is floodlit on the night stage. Three humps, listed as `jumps` in `sites.js`, throw a fast car into the air in either direction. The co-driver calls them, spectators gather there, and the replay films each one from where the cars land.
 
+## Kozákov Hill
+
+A 4.66 km tarmac hill climb from the meadows of Karlovice to the summit of Kozákov, 134 metres higher. The surveyed terrain is the same model again, and the road is original. Past the edge of the survey the land is mirrored, so that the summit has hills behind it.
+
+| Sector | Driving design | Main scenery |
+| --- | --- | --- |
+| Karlovice Meadows | Fast and open, with one tight left. | Meadows, a brook and scattered farms |
+| Beech Woods | Linked bends on tarmac kept wet by springs. | Dense beech and spruce |
+| Lestkov | Fast bends, a jump and a right-left jink. | A farm village with a church |
+| Kozákov Hairpins | Four hairpins stacked up an open slope. | Pastures, wide views and the lookout tower |
+
+The legs of the hairpins run close together. `stacked` in `sites.js` makes the ground between them meet halfway (`measureRoom` in `route.js`). `world/lookout.js` models the tower, which is lit at night.
+
 `sites.js` holds everything that differs between the stages: the survey points, sectors, banks, springs, buildings and landmarks. Its `character` table tells the planting and terrain code which kind of country each part of the road runs through. To add a stage, add an entry there and in `STAGES` (`route.js`), and its sector texts in `main.js`. Then rebuild the pace table, the co-driver, the visibility table and the hub pictures.
 
 ## Conditions, rivals and the rally
@@ -54,7 +67,7 @@ On gravel the tyres slide further before they let go, throw stones and raise dus
 
 `crew.js` drives a car along a planned line at a planned pace, through the same pedals, steering and physics as the player. `node scripts/rally/build-pace-table.mjs` runs it at six levels of skill in every stage, car, direction and condition, and writes `pace-table.js`. Medal times and the seven fictional rival crews in `rivals.js` read that table. Rebuild it after a change to the physics or the road.
 
-A ghost is a ten-per-second trace of a run (`ghost.js`). The next medal is driven by a simulated crew while the stage loads, and a personal best is stored in the browser. The HUD shows the live gap to it. The rally is six legs over both stages, each in its own condition, against the crews at one of three levels. Its progress is saved after every leg.
+A ghost is a ten-per-second trace of a run (`ghost.js`). The next medal is driven by a simulated crew while the stage loads, and a personal best is stored in the browser. The HUD shows the live gap to it. The rally is six legs over the three stages, each in its own condition, against the crews at one of three levels. Its progress is saved after every leg.
 
 A crash dents the bodywork (`cars/finishes.js` crumples the panels in the shader). In a rally it also costs power, pulls the steering to one side and stays with the car for the next leg. The crew can repair it at the roadside for a time penalty, or carry on to the service park before the third and fifth legs. In a time trial damage only shows. A badly damaged car steams.
 

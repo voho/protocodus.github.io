@@ -10,7 +10,7 @@ const width = TRACE.length;
 const X = TRACE.indexOf('x'), Z = TRACE.indexOf('z'), DISTANCE = TRACE.indexOf('distance');
 // Units per step in a saved ghost. Sixteen bits then hold every channel, with
 // the position counted from a point near the start of the run.
-const RESOLUTION = [0.05, 0.02, 0.1, 0.0005, 0.0005, 0.0005, 0.0005, 0.02, 0.15];
+const RESOLUTION = [0.1, 0.02, 0.1, 0.0005, 0.0005, 0.0005, 0.0005, 0.02, 0.15];
 
 export function encodeTrace(trace) {
   const words = new Int16Array(trace.length + 2);

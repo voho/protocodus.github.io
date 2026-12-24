@@ -30,9 +30,16 @@ export function reliefLocation(x, z) {
   };
 }
 
-export function reliefUV(x, z) {
+function surveyUV(x, z) {
   const { latitude, longitude } = reliefLocation(x, z);
   return { u: (longitude - west) / (east - west), v: (latitude - south) / (north - south) };
+}
+
+// Past its edge the survey is mirrored, so that the land goes on.
+const fold = (t) => 1 - Math.abs(1 - Math.abs(t));
+export function reliefUV(x, z) {
+  const { u, v } = surveyUV(x, z);
+  return { u: fold(u), v: fold(v) };
 }
 
 // Decode on the first Czech stage query. The close survey covers the whole
@@ -136,6 +143,7 @@ export function* buildCzechReliefSteps(ctx, groundBounds) {
         indices = [];
       // Clip the far ends of rays to the photographed area. This matters at
       // the diagonal corners because the survey is north-up and the road is rotated.
+      // A stage at the edge of the survey still needs hills behind it.
       const rays = [];
       for (let j = 0; j < columns; j++) {
         const t = (first + j) / cells;
@@ -143,13 +151,14 @@ export function* buildCzechReliefSteps(ctx, groundBounds) {
           z = THREE.MathUtils.lerp(az, bz, t);
         const dx = THREE.MathUtils.lerp(outward[side][0], outward[next][0], t);
         const dz = THREE.MathUtils.lerp(outward[side][1], outward[next][1], t);
-        const start = reliefUV(x, z),
-          end = reliefUV(x + dx * 2350, z + dz * 2350);
+        const start = surveyUV(x, z),
+          end = surveyUV(x + dx * 2350, z + dz * 2350);
         let reach = 1;
         for (const key of ['u', 'v']) {
           if (end[key] < 0) reach = Math.min(reach, (start[key] - 0.00001) / (start[key] - end[key]));
           if (end[key] > 1) reach = Math.min(reach, (0.99999 - start[key]) / (end[key] - start[key]));
         }
+        reach = Math.max(reach, 0.4);
         rays.push({ x, z, dx: dx * reach, dz: dz * reach });
       }
       let previous = [];

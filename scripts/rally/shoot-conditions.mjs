@@ -6,7 +6,7 @@ import { CONDITIONS } from '../../fun/rally/conditions.js';
 
 const [origin, stageId, ...ids] = process.argv.slice(2);
 // Where the car stands, and the folder under art/.
-const scene = { czech: { distance: 1650, folder: '' }, trosky: { distance: 2250, folder: 'trosky/' } }[stageId];
+const scene = { czech: { distance: 1650, folder: '' }, trosky: { distance: 2250, folder: 'trosky/' }, kozakov: { distance: 4260, folder: 'kozakov/' } }[stageId];
 if (!scene) throw new Error('Pass the address of the local site and the id of the stage.');
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 async function shoot(id) {
