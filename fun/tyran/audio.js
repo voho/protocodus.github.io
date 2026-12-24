@@ -49,7 +49,7 @@ export class AudioEngine {
   constructor() {
     this.context = null; this.muted = false; this.active = false; this.transitionGain = 1; this.lastShot = 0; this.slow = false; this.ambience = null; this.gale = null; this.engines = null;
     this.samples = audioAssets.samples; this.sampleVoices = new Set(); this.synthVoices = new Set(); this.lastSample = new Map();
-    this.music = null; this.musicSong = null; this.failedSongs = new Set(); this.songKey = 'flight'; this.musicPlaying = false; this.musicToken = 0;
+    this.music = null; this.musicSong = null; this.failedSongs = new Set(); this.songTimes = new Map(); this.songKey = 'flight'; this.musicPlaying = false; this.musicToken = 0;
     // A refused play is retried on the next key or tap. Registered first, so
     // flight input handlers cannot stop it from running.
     this.onGesture = () => { if (this.needsGesture()) this.start(); };
@@ -278,7 +278,11 @@ export class AudioEngine {
   playMusic() {
     if (!this.music || this.muted || this.musicBlocked || this.failedSongs.has(this.songKey) || this.musicPending || !this.music.paused) return;
     // A new song replaces the stream; the same song resumes where it paused.
-    if (this.musicSong !== this.songKey) { this.musicSong = this.songKey; this.music.src = songUrl(this.songKey); this.music.playbackRate = this.slow ? SLOW_MUSIC : 1; }
+    if (this.musicSong !== this.songKey) {
+      const song = this.songKey, from = this.songTimes.get(song), player = this.music;
+      if (from) player.addEventListener('loadedmetadata', () => { if (this.musicSong === song) player.currentTime = from; }, { once: true });
+      this.musicSong = this.songKey; player.src = songUrl(this.songKey); player.playbackRate = this.slow ? SLOW_MUSIC : 1;
+    }
     const token = ++this.musicToken, key = this.songKey;
     this.musicPending = true;
     const failed = error => {
@@ -330,7 +334,11 @@ export class AudioEngine {
     // A song that cannot be played is skipped; another track stands in.
     const key = [mood === 'boss' || mood === 'challenge' ? mood : flight, flight, ...FLIGHT_SONGS, 'boss', 'challenge'].find(song => !this.failedSongs.has(song));
     if (!key) return;
-    if (key !== this.songKey) { this.stopMusic(); this.songKey = key; }
+    if (key !== this.songKey) {
+      // After a guardian or a rival, the flight song goes on from where it was.
+      if (this.musicSong === flight) this.songTimes.set(flight, this.music.currentTime);
+      this.stopMusic(); this.songKey = key;
+    }
     this.playMusic();
     // One automation event per change, not one per rendered frame.
     const target = SONGS[key].gain;

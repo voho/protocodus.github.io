@@ -215,6 +215,9 @@ try {
   await page.unroute('**/assets/audio/music/4.mp3');
   await page.evaluate(() => { audioTest.pause(); audioTest.start(); audioTest.update(true, 0, 'boss'); });
   await page.waitForFunction(() => audioTest.musicPlaying && audioTest.songKey === 'boss');
+  // The flight song picks up where the guardian's track interrupted it.
+  await page.evaluate(() => { audioTest.songTimes.set('flight', 41); audioTest.update(true, 0, ''); });
+  await page.waitForFunction(() => audioTest.musicPlaying && audioTest.songKey === 'flight' && audioTest.music.currentTime >= 41);
   await page.evaluate(() => audioTest.pause());
   assert.deepEqual(effectRequests().length, EFFECTS, 'Flight, every mood, pause/resume and retries download no effect again');
   assert.equal(await page.evaluate(() => audioTest.music.paused), true, 'Pause/mute/menu never leave the stream playing');

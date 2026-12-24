@@ -1857,7 +1857,7 @@ function frame(time) {
   if (scene === 'bonus-outro') updateBonusOutro(dt);
   renderCombatFeedback();
   audio.update(scene === 'playing' || (scene === 'bonus-outro' && !bonusOutro?.black), state?.level || 0,
-    state?.challenge ? 'challenge' : state?.bossSpawned && !state.bossDefeated ? 'boss' : '', hullDanger(), scene === 'playing' && overdriveSurge() > .5, state ? Math.abs(windAt(state)) : 0, dreadnoughtNear());
+    state?.challenge ? 'challenge' : (state?.bossSpawned && !state.bossDefeated) || state?.enemies.some(e => e.role === 'rival' && e.ai !== 'retreat') ? 'boss' : '', hullDanger(), scene === 'playing' && overdriveSurge() > .5, state ? Math.abs(windAt(state)) : 0, dreadnoughtNear());
   if (clock > announcementUntil && !$('announcement').hidden) $('announcement').hidden = true;
   if (scene === 'playing') { hudClock += dt; if (hudClock > .1) { refreshHUD(); showHint(); hudClock = 0; } }
   if (active || renderDirty) {
