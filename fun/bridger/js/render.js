@@ -9,7 +9,7 @@ import { drawEffects } from './effects.js';
 import { drawBoat, drawPeople, gatherPeople } from './people.js';
 import { drawLightning, drawSnowfall, drawStorm } from './weather.js';
 import { makeView } from './camera.js';
-import { drawVictoryLight, drawVictoryGlow, drawConfetti } from './celebration.js';
+import { drawLaunch, drawVictoryLight, drawVictoryGlow, drawConfetti } from './celebration.js';
 
 const OUTLINE = '#141620';
 export { beamWidth, jointRadius, stressColor, drawVehicle };
@@ -327,6 +327,7 @@ export function draw(ctx, labelCtx, state) {
   if (placed) placeSky(ctx, base, state.screen, state.scenery.backdropFloor);
   if (!placed || live) drawBackdrop(ctx, base, state.scenery, theme);
   drawAmbient(ctx, base, state.scenery, theme, time);
+  if (state.celebration?.launch > 0) drawLaunch(ctx, base, state.celebration.launch);
   if (state.bolt) drawLightning(ctx, base, state.bolt);
   ctx.restore();
   ctx.save();
@@ -428,6 +429,17 @@ function drawValley(ctx, labelCtx, state) {
     ctx.restore();
   }
 
+  if (building && state.weak && !state.drag) {
+    const { a, b } = state.weak, x = view.sx((a[0] + b[0]) / 2 * CELL), y = view.sy((a[1] + b[1]) / 2 * CELL);
+    const r = Math.max(11, view.scale * 0.55) * (state.reducedMotion ? 1 : 1 + 0.12 * Math.sin(time * 4));
+    ctx.save();
+    for (const [color, width] of [[OUTLINE, 6], ['#ff5a44', 3.2]]) {
+      ctx.strokeStyle = color; ctx.lineWidth = width;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.restore();
+    label(labelCtx, view, x, y - r + 2, 'Broke first', '#ff9b8f');
+  }
   if (building && state.guide) {
     const { a, b } = state.guide, k = Math.min(1, (state.reducedMotion ? 1 : time * 0.7 % 1.35));
     const x0 = view.sx(a[0] * CELL), y0 = view.sy(a[1] * CELL), x1 = view.sx(b[0] * CELL), y1 = view.sy(b[1] * CELL);

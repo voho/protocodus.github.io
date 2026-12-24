@@ -435,6 +435,10 @@ export function createSound() {
       air.wind.filter.frequency.setTargetAtTime(330 + 520 * gust, now, 0.22);
       air.quake.gain.gain.setTargetAtTime(1.5 * (push?.swell ?? 0), now, 0.08);
     },
+    launch() {
+      noise({ duration: 4.4, gain: 0.5, filter: 130, to: 420, at: 0, attack: 0.7 });
+      noise({ duration: 3.8, gain: 0.09, filter: 900, to: 240, type: 'bandpass', q: 0.6, at: 0.5, attack: 0.5 });
+    },
     /* A crack, then a long roll that arrives `delay` seconds after the flash. */
     thunder(delay) {
       noise({ duration: 0.5, gain: 0.16, filter: 1500, to: 180, at: delay });

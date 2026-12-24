@@ -7,7 +7,7 @@ const rand = (lo, hi) => lo + Math.random() * (hi - lo);
 
 const PUFFS = { steam: '#f4f3ee', smoke: '#6d6c70', dust: '#c9b595', snow: '#ffffff', mist: '#e2f2f2' };
 const puffs = new Map();
-function puff(kind) {
+export function puff(kind) {
   if (puffs.has(kind)) return puffs.get(kind);
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 64;

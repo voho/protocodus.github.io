@@ -17,7 +17,7 @@ import { createCamera } from './camera.js';
 import { BOLT_LIFE } from './weather.js';
 import { createEffects } from './effects.js';
 import { swayBodies } from './vehicles.js';
-import { createCelebration, CELEBRATION_LENGTH } from './celebration.js';
+import { createCelebration, CELEBRATION_LENGTH, LAUNCH_LENGTH } from './celebration.js';
 
 const $ = (selector) => document.querySelector(selector);
 const canvas = $('#stage');
@@ -54,7 +54,7 @@ let members = [], undoStack = [], redoStack = [], roadGaps = [], tool = 'wood', 
 let joints = [], sites = [];
 let mode = 'build', sim = null, simClock = 0, resultShown = false, drawnBroken = new Set();
 let celebration = null, vehicleGone = false;
-let peaks = new Map(), started = false, startedAt = 0;
+let peaks = new Map(), weak = null, started = false, startedAt = 0;
 let recentSolutions = [];
 let pointer = null, hover = null, drag = null, focus = null;
 const camera = createCamera(), effects = createEffects();
@@ -655,6 +655,7 @@ function startTest() {
   simClock = 0;
   resultShown = false;
   drawnBroken = new Set();
+  weak = null;
   mode = 'test';
   hover = null;
   document.body.classList.add('testing');
@@ -780,6 +781,8 @@ function stepTest(dt) {
   sim.beams.forEach((b, i) => {
     if (b.broken && !drawnBroken.has(i)) {
       drawnBroken.add(i);
+      // A crash breaks whatever is near it, which says nothing about weak spots.
+      if (sim.result !== 'collision') weak ??= members[i];
       const na = sim.nodes[b.a], nb = sim.nodes[b.b];
       sound.snap(b.mat);
       if (!reducedMotion.matches) {
@@ -831,8 +834,9 @@ function testFrame() {
   const { base } = camera;
   let top = 3.6;
   for (const m of members) top = Math.max(top, m.a[1] * CELL, m.b[1] * CELL);
-  const low = Math.max(mission.bed, mission.water - 2.6), room = base.width < 600 ? 3 : 6.5;
-  const x0 = mission.left - room, x1 = mission.right + room - 0.5;
+  const low = Math.max(mission.bed, mission.water - 2.6), narrow = base.width < 600;
+  // The people watching stand in the first metres of the far bank.
+  const x0 = mission.left - (narrow ? 3 : 6.5), x1 = mission.right + (narrow ? 4.6 : 6);
   const k = Math.min(1.9, base.width / ((x1 - x0) * base.scale), base.height * 0.78 / ((top + 1 - low) * base.scale));
   return { k, x: (x0 + x1) / 2, y: (top + 1 + low) / 2 + 0.3 };
 }
@@ -883,17 +887,17 @@ function finishTest(result) {
     track('game_end', { result: 'win', score: mission.budget - cost, duration_seconds: Math.round((performance.now() - startedAt) / 1000), hints_used: borrowed.has(members) ? 1 : 0 });
     $('[data-win-cost]').textContent = money(cost);
     const saved = mission.budget - cost;
-    $('[data-win-title]').textContent = broken ? 'Wobbly, but across!' : 'Safe across!';
+    $('[data-win-title]').textContent = broken ? 'Wobbly, but across!' : mission.vehicle === 'rocket' ? 'We have liftoff!' : 'Safe across!';
     $('[data-win-note]').textContent = `${saved > 0 ? `${money(saved)} left over from ${money(mission.budget)}.` : `Right on the budget of ${money(mission.budget)}.`}${borrowed.has(members) ? mission.level ? ' Build your own to earn the other stars.' : ' Now try one of your own.' : ' Can you build it cheaper?'}`;
   } else {
     sound.fail();
     testLabel.textContent = 'Fix it';
     setTimeout(() => {
-      if (sim === finishedSim) toast(result === 'collision' && built()
+      if (sim === finishedSim) toast(result === 'collision' && built() && !weak
         ? `The ${name} hit an obstacle. Check for low beams or fallen pieces in its path.`
         : roadGaps.length ? 'The road has a gap. Drag along the dashed deck line to restore the missing road.'
         : !built() ? `The road can't hold the ${name} on its own. Draw beams from the red bolts to support it.`
-        : 'The road gave way. Look for red beams and try bracing them with triangles.', true, 4600);
+        : 'The bridge gave way. Press Fix it to see which beam broke first, then brace it with triangles.', true, 4600);
     }, 900);
   }
 }
@@ -961,10 +965,10 @@ function paintFrame() {
     mission, view: shot.view, live: jolt ? joltShot(shot, jolt) : shot.live, screen: shot.screen, base: camera.base,
     time, theme, scenery, mode, members, roadGaps, sim, parked, particles: effects.list, focus,
     drag: drag?.move ? null : drag, grabbed: drag?.move ? drag : null, mirror, guide: drag ? null : guide,
-    celebration: celebration && celebration.elapsed < effectLength ? celebration : null,
+    celebration: celebration && (celebration.elapsed < effectLength || celebration.launch) ? celebration : null,
     vehicleGone, reducedMotion: reducedMotion.matches,
     hover: hover?.beam?.broken ? null : hover,
-    touch: drag && pointer?.moved ? pointer.touch : null, bolt, peaks, peakOf: (m) => peaks.get(peakKey(m)),
+    weak: members.includes(weak) ? weak : null, touch: drag && pointer?.moved ? pointer.touch : null, bolt, peaks, peakOf: (m) => peaks.get(peakKey(m)),
   });
 }
 
@@ -995,7 +999,11 @@ function frame(now) {
       celebration.elapsed += dt;
       driveAway(dt * pace);
       if (!reducedMotion.matches) { effects.drive(sim.car, sim.car.def.speed, dt * pace); swayBodies(sim.car, dt * pace); }
-      if (vehicleGone && celebration.elapsed >= effectLength) {
+      if (vehicleGone && mission.vehicle === 'rocket' && !reducedMotion.matches && celebration.showCard) {
+        if (!celebration.launch) sound.launch();
+        celebration.launch = (celebration.launch ?? 0) + dt;
+      }
+      if (vehicleGone && celebration.elapsed >= effectLength && !(celebration.launch < LAUNCH_LENGTH)) {
         if (celebration.showCard) showWin();
         celebration = null;
       }
