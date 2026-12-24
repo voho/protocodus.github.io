@@ -63,11 +63,11 @@ class SpriteCache extends Map {
   clear() { for (const value of this.values()) releaseSprite(value); super.clear(); }
 }
 
-const hulls = new SpriteCache(18);
+const hulls = new SpriteCache(16);
 const flames = new SpriteCache(24);
 const glows = new SpriteCache(48);
 const silhouettes = new SpriteCache(14);
-const lights = new SpriteCache(18);
+const lights = new SpriteCache(16);
 const styles = new Map();
 const playerPalettes = new Map();
 const rasterHulls = new SpriteCache(14);
@@ -252,7 +252,7 @@ function paintedRaster(base, palette, player) {
   // copy there, then upload the finished livery to a drawing-only surface.
   // Only the source needs readbacks; the repeatedly drawn result does not.
   const pixels = base.getContext('2d').getImageData(0, 0, base.width, base.height), data = pixels.data;
-  const primary = rgb(palette.primary), rim = rgb(palette.rim || palette.primary);
+  const primary = rgb(palette.primary), rim = rgb(palette.rim || palette.primary), plates = palette.plates && rgb(palette.plates);
   let left=base.width,top=base.height,right=-1,bottom=-1;
   for (let i = 0; i < data.length; i += 4) {
     if (!data[i + 3]) continue;
@@ -266,12 +266,13 @@ function paintedRaster(base, palette, player) {
       // Ships taken from the enemy yards trade their red plates for ivory.
       else if (r > g * 1.14 && r > b * 1.22 && max - min > 20) target = IVORY;
       else if (r > b * 1.32 && g > b * 1.22 && g > r * .53 && max - min > 24) target = primary;
+      if (plates && target !== primary) target = plates;
     } else if (r > g * 1.14 && r > b * 1.22 && max - min > 20) target = primary;
     else if (r > b * 1.32 && g > b * 1.22 && g > r * .53 && max - min > 24) target = rim;
     if (!target) continue;
     // Keep the original specular highlights, scratches and dark recesses while
     // moving the broad armor blocks into the level's reserved flight colors.
-    const light = max / 255, highlight = (min / Math.max(1,max)) ** 2 * .55;
+    const light = max / 255, highlight = (min / Math.max(1,max)) ** 2 * (target === plates ? .16 : .55);
     for (let channel = 0; channel < 3; channel++) data[i + channel] = Math.round((target[channel] * (1 - highlight) + 255 * highlight) * light);
   }
   const out = surface(base.width);
@@ -722,6 +723,13 @@ function playerPalette(color='#71ecff') {
   if(playerPalettes.has(color))return playerPalettes.get(color);
   const palette={id:`player-${color}`,primary:color,rim:'#f2ffff',core:'#ffffff',engine:'#ff9a4b',glow:color};
   playerPalettes.set(color,palette);return palette;
+}
+
+/** One painted hull for a menu, outside the caches that belong to the flying fleet. */
+export function paintPreview(palette) {
+  syncRasterAssets();
+  const raster = rasterHull(0, true, 0);
+  return raster && paintedRaster(raster, palette, true);
 }
 
 /** Estimated retained RGBA bytes for private, bounded ship raster caches. */

@@ -1,12 +1,13 @@
 import { createGpuCanvas } from './gpu-canvas.js';
 import { WORLDS, PARALLAX_LAYERS, WorldRenderer } from './worlds.js';
-import { ENEMY_TYPES, SHIP_PALETTES, drawShip, warmShipSprites, warmGpuShipSprites } from './ships.js';
+import { ENEMY_TYPES, SHIP_PALETTES, drawShip, paintPreview, warmShipSprites, warmGpuShipSprites } from './ships.js';
 import { createCampaign, beginLevel, update, buyUpgrade, upgradeCost, UPGRADES, WEAPONS, BULLET_SPECTRUM, MAX_UPGRADE, clamp, selectWeapon, shipStats, flightStats, weaponStats, bossWeakPointPosition, applyGroundReward,
   PRIMARIES, SECONDARIES, SUPPLIES, buyGear, buySupply, supplyCost, supplyStock, primaryStats, firingInterval, MAX_POWER, SHIELD_FIRING_RECHARGE, SHIELD_REST_RECHARGE, freshSalt,
   resumeFromCheckpoint, sectorClearBonus, choosePerk, dashCooldown, overdriveTime, OVERDRIVE_FULL, GAUNTLET, challengeSector } from './sim.js';
 import { PERKS, perkInfo, perkRank } from './perks.js';
 import { contractInfo, signContract } from './contracts.js';
 import { FRAMES } from './frames.js';
+import { PAINTS, paintInfo } from './paints.js';
 import { MEDALS, MEDAL_CREDITS, readRecord, earnedMedals, countEvent } from './medals.js';
 import { SIGNATURE_WARNING } from './guardians.js';
 import { windAt, STRIKE_WARNING, STRIKE_RADIUS } from './hazards.js';
@@ -409,7 +410,7 @@ function warmFleet(index) {
   meteorWorld = METEOR_WORLDS.has(index) ? index : -1;
   const ships = (key, step) => world.queueWarm(`fleet:${key}`, () => { step(); if (gpu) warmGpuShipSprites(gpu); });
   warmShipSprites(SHIP_PALETTES[index], index, false, ships);
-  warmShipSprites('#a4ffee', index, true, ships, state?.frame);
+  warmShipSprites(paint, index, true, ships, state?.frame);
   warmShipSprites(DRONE_COLOR, index, true, ships); warmShipSprites(CAPTIVE_COLOR, index, true, ships);
   if (state?.director?.encounters?.some(entry => entry.kind === 'escort')) warmShipSprites(ESCORT_COLOR, index, true, ships, 'bastion');
   world.queueWarm(`fleet:art:${index}`, () => {
@@ -959,9 +960,25 @@ function soundVariant(e) {
 // Campaign, practice, gauntlet and daily flights all count towards the record.
 let pilotRecord = readRecord((() => { try { return JSON.parse(localStorage.getItem('tyran-record')); } catch { return null; } })());
 function savePilotRecord() { try { localStorage.setItem('tyran-record', JSON.stringify(pilotRecord)); } catch { /* optional */ } }
+let paint = PAINTS[0];
+try { paint = paintInfo(localStorage.getItem('tyran-paint'), earnedMedals(pilotRecord).length); } catch { /* optional */ }
+function renderPaints() {
+  const medals = earnedMedals(pilotRecord).length;
+  $('paint-list').innerHTML = PAINTS.map(item => `<button class="paint" type="button" data-paint="${item.id}" aria-pressed="${item === paint}" ${item.medals > medals ? 'disabled' : ''}><canvas width="168" height="168" aria-hidden="true"></canvas><strong>${item.name}</strong><small>${item.medals > medals ? `${item.medals} medal${item.medals > 1 ? 's' : ''}` : item === paint ? 'In use' : 'Use'}</small></button>`).join('');
+  $('paint-list').querySelectorAll('canvas').forEach((swatch, i) => { const hull = paintPreview(PAINTS[i]); if (hull) swatch.getContext('2d').drawImage(hull, -45, -45, 258, 258); });
+}
+$('paint-list').addEventListener('click', event => {
+  const id = event.target.closest('button')?.dataset.paint;
+  if (!id) return;
+  paint = paintInfo(id, earnedMedals(pilotRecord).length);
+  try { localStorage.setItem('tyran-paint', paint.id); } catch { /* optional */ }
+  renderPaints(); $('paint-list').querySelector('[aria-pressed=true]').focus();
+  warmFleet(state ? state.level : selected);
+});
 function countMedals(event) {
   const earned = countEvent(pilotRecord, event, state);
-  for (const medal of earned) announce('Medal earned', medal.name, `${medal.text}. New campaigns start with $${MEDAL_CREDITS} more.`, 3, true);
+  const total = earnedMedals(pilotRecord).length, opened = earned.length && PAINTS.find(item => item.medals <= total && item.medals > total - earned.length);
+  for (const medal of earned) announce('Medal earned', medal.name, opened ? `New ship paint: ${opened.name}. Choose it under Medals.` : `${medal.text}. New campaigns start with $${MEDAL_CREDITS} more.`, 3, true);
   if (earned.length) audio.effect('objective');
   if (earned.length || event.type === 'hangar' || event.type === 'victory') savePilotRecord();
 }
@@ -1703,12 +1720,12 @@ function drawFrame() {
     drawProjectiles(ctx, state.bullets, renderAlpha, W, H);
     for (const p of state.players) if (p.alive) {
       const travel = flightTravel(p), burn = travel ? .9 : 0;
-      const color = '#a4ffee', x = lerp(p.px, p.x), y = lerp(p.py, p.y) + travel;
-      for (const ghost of fx.ghosts) drawShip(ctx, ghost.x, ghost.y, 30, 'player', color, clock, { frame: state.frame, world: index, thrust: 1.4, quality, motion: !fx.reduced, opacity: .5 * (1 - ghost.age / ghost.life) });
+      const color = paint.primary, x = lerp(p.px, p.x), y = lerp(p.py, p.y) + travel;
+      for (const ghost of fx.ghosts) drawShip(ctx, ghost.x, ghost.y, 30, 'player', color, clock, { palette: paint, frame: state.frame, world: index, thrust: 1.4, quality, motion: !fx.reduced, opacity: .5 * (1 - ghost.age / ghost.life) });
       for (const drone of p.wing || []) drawShip(ctx, lerp(drone.px, drone.x), lerp(drone.py, drone.y) + travel, 17, 'player', DRONE_COLOR, clock, { world: index, thrust: p.thrust + burn, quality, motion: !fx.reduced });
       const guard = p.guard > 0;
       // A freshly launched ship blinks while its launch shield holds.
-      if (!guard || fx.reduced || Math.floor(clock * 14) % 3) drawShip(ctx, x, y, 30, 'player', color, clock, { hit: p.hurt > .2 ? 1 : 0, player: p.id, frame: state.frame, world: index, thrust: p.thrust + burn, quality, motion: !fx.reduced, opacity: p.phase > 0 ? .5 : 1 });
+      if (!guard || fx.reduced || Math.floor(clock * 14) % 3) drawShip(ctx, x, y, 30, 'player', color, clock, { palette: paint, hit: p.hurt > .2 ? 1 : 0, player: p.id, frame: state.frame, world: index, thrust: p.thrust + burn, quality, motion: !fx.reduced, opacity: p.phase > 0 ? .5 : 1 });
       if (guard) {
         ctx.save(); ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = Math.min(1, p.guard) * .7;
         ctx.strokeStyle = '#e7fff8'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 44 + Math.sin(clock * 9) * 2, 0, Math.PI * 2); ctx.stroke();
@@ -1731,7 +1748,7 @@ function drawFrame() {
     }
   } else {
     const px = W * .66 + (fx.reduced ? 0 : Math.sin(clock * .5) * 45), py = H * .57 + (fx.reduced ? 0 : Math.cos(clock * .8) * 15);
-    drawShip(ctx, px, py, 45, 'player', '#9bfff0', clock, { world: index, quality, motion: !fx.reduced });
+    drawShip(ctx, px, py, 45, 'player', paint.primary, clock, { palette: paint, world: index, quality, motion: !fx.reduced });
     drawShip(ctx, px + 145, py + 115, 25, 'player', '#ffd0a0', clock, { world: index, quality, motion: !fx.reduced });
   }
   ctx.beginPath();
@@ -1892,7 +1909,7 @@ window.addEventListener('keydown', event => {
     const pressed = !event.repeat && !capturedKeys.has(event.code);
     consumeInput(event); capturedKeys.add(event.code);
     if (pressed) {
-      if (!$('help-screen').hidden) $('help-close').click();
+      if (!$('help-screen').hidden) (document.activeElement.closest('.paint') || $('help-close')).click();
       else if (modal) {
         const controls = interfaceControls(modal);
         const target = controls.find(el => el === document.activeElement || el.contains(document.activeElement)) || controls[0];
@@ -2105,7 +2122,7 @@ on('pause-touch-assist-toggle', toggleTouchAssist);
 on('fullscreen-toggle', async () => { try { if (document.fullscreenElement) await document.exitFullscreen(); else await document.documentElement.requestFullscreen(); } catch { $('fullscreen-toggle').title = 'Fullscreen is unavailable in this browser'; } });
 function closeHelp() { $('help-screen').hidden = true; requestFrame(); if (helpPaused && scene === 'pause') pause(); else helpFocus?.focus({ preventScroll: true }); helpPaused = false; }
 function openManual(section = null) {
-  renderMedals();
+  renderMedals(); renderPaints();
   helpFocus = document.activeElement; helpPaused = scene === 'playing'; if (helpPaused) pause();
   // Arrows/WASD scroll the manual; Enter/Space or Escape return to the menu.
   $('help-screen').hidden = false; $('help-screen').scrollTop = 0; $('help-screen').focus();

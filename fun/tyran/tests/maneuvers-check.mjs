@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { createCampaign, update, spawnEnemy, killEnemy, hurtPlayer, choosePerk, beginLevel, buyGear, sectorClearBonus, GAUNTLET, GAUNTLET_GUARDIANS, primaryStats, dashCooldown, overdriveTime, PRIMARIES, MAX_POWER, PLAYER_SPEED, DASH_TIME, OVERDRIVE_FULL, OVERDRIVE_SLOW } from '../sim.js';
 import { dailyFlight, recordDaily } from '../daily.js';
-import { readRecord, countEvent, earnedMedals } from '../medals.js';
+import { MEDALS, readRecord, countEvent, earnedMedals } from '../medals.js';
+import { PAINTS, paintInfo } from '../paints.js';
 import { sectorSky, skyLight } from '../campaign.js';
 import { volleyLights } from '../projectile-sprites.js';
 import { nextHint } from '../hints.js';
@@ -218,6 +219,13 @@ check('volleys light the ground once each, only for the pilot, and brighter at n
   assert(volleyLights([round(1, 1)], 1)[0].color[1] > lights[0].color[1]);
   assert(volleyLights(Array.from({ length: 40 }, (_, i) => round(i * 200, 0))).length <= 6);
 });
+check('ship paint opens with medals and falls back to ivory', () => {
+  assert.deepEqual(PAINTS.map(paint => paint.medals), PAINTS.map(paint => paint.medals).sort((a, b) => a - b));
+  assert(PAINTS.at(-1).medals <= MEDALS.length, 'every paint can be earned');
+  assert.equal(paintInfo('player-jade', 8).id, 'player-jade');
+  for (const [id, medals] of [['player-jade', 7], [null, 13], ['constructor', 13]]) assert.equal(paintInfo(id, medals), PAINTS[0]);
+});
+
 check('medals count kills, clears and contracts once', () => {
   const record = readRecord({ kills: 999, aces: -4, tanks: 'x' }), s = { level: 9 };
   assert.equal(record.aces, 0); assert.equal(record.tanks, 0);
