@@ -544,3 +544,6 @@ button.queue-main:hover:not(:disabled) b{color:#f2c4aa}
 #threat i{grid-column:1/-1;height:6px;background:#3a2027;overflow:hidden}#threat s{display:block;height:100%;background:linear-gradient(90deg,#a81f36,#f0576a);transition:width .25s}
 @media(max-width:900px),(max-height:500px){#threat{display:none}}
 @media(min-width:901px) and (min-height:501px){body #game-shell:has(#threat:not([hidden])) #notifications{top:calc(var(--top) + 78px)}}
+/* The top bar sheds its captions, then its clock, before the last buttons would leave the screen. */
+@media(max-width:1279px){.resource small{display:none}}
+@media(min-width:901px) and (max-width:979px){.mission-clock{display:none}.resources{gap:14px}.topbar{gap:9px}}
