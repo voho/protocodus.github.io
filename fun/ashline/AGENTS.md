@@ -45,7 +45,7 @@ Use the existing palette as the reference; textured materials may vary naturally
 | Controls and selection accents | Pale cyan `#8dccca` |
 | Fine HUD borders | `#8bb0b32e` |
 | Friendly faction paint | Bright ivory armor, cobalt blue panels and square insignia `#2d7cf2`, ice highlights `#dcf1ff` |
-| Enemy faction paint | Broad crimson armor and diamond insignia `#d8344c`, pale salmon highlights `#ffd8d5` |
+| Enemy faction paint | Crimson armor shaded from deep red to a salmon edge light, dark maroon where the friendly trim is cobalt, and diamond insignia `#d8344c` |
 | Resources and work lights | Amber `#d9a764` |
 | Warnings | Warm orange `#e29677` |
 | Ground material | Low-contrast charcoal/taupe, around `#46443e` |

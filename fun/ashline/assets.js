@@ -125,9 +125,14 @@ function factionFrame(source, team) {
     const amount = blue ? Math.min(1, (b - r - 8) / 25)
       : team && neutral && !mineral && !biological ? Math.max(0, Math.min(1, (luminance - 75) / 65)) : 0;
     if (!amount) continue;
-    const pr = team ? Math.min(255, luminance * 1.05 + 38) : luminance * .3;
-    const pg = team ? luminance * .44 + 18 : luminance * .72 + 20;
-    const pb = team ? luminance * .43 + 20 : Math.min(255, luminance * 1.18 + 40);
+    let pr = luminance * .3, pg = luminance * .72 + 20, pb = Math.min(255, luminance * 1.18 + 40);
+    if (team) {
+      // Plates run from deep crimson to a salmon edge light. The cobalt trim turns dark maroon, so panels stay legible.
+      const light = luminance / 255, edge = Math.max(0, light - .62) / .38, tone = blue ? .62 : 1;
+      pr = (62 + 190 * Math.pow(light, .85)) * tone;
+      pg = (10 + 62 * light * light + 118 * edge * edge) * tone;
+      pb = (22 + 62 * light * light + 104 * edge * edge) * tone;
+    }
     data[i] += (pr - r) * amount;
     data[i + 1] += (pg - g) * amount;
     data[i + 2] += (pb - b) * amount;
