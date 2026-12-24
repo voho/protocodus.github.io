@@ -33,4 +33,4 @@ assert.deepEqual(ids(album.collect()), ['daily-four']);
 const later = createAlbum({ dialog, storage: kept });
 assert.equal(later.count, 10, 'a broken streak keeps its sticker');
 assert.deepEqual(later.collect(), []);
-console.log('Album checks passed: forty stickers, earned once and kept.');
+console.log('Album checks passed: forty-two stickers, earned once and kept.');

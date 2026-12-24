@@ -34,7 +34,8 @@ const OWN = {
   nester: { strokes: [[0], [8], [16], [19], [27], [35]], shows: '6 still looking' },
   slider: { strokes: [[9, 21]], shows: 'Best: 2 moves' },
 };
-const progressMax = (game, size) => game === 'nester' ? size : game === 'slider' ? size - 2 : size * size;
+// The columns the cart has to go in Slider, animals in Nester, else cells.
+const progressMax = (game, size, puzzle) => game === 'nester' ? size : game === 'slider' ? size - 2 - puzzle.start[0] % size : size * size;
 const report = [];
 const failures = [];
 
@@ -147,7 +148,7 @@ async function playSlider(page, puzzle, touch) {
       await page.mouse.up();
     }
     position = next;
-    await expectProgress(page, position[0] % puzzle.size);
+    await expectProgress(page, Math.max(0, position[0] - puzzle.start[0]));
   }
 }
 
@@ -182,7 +183,7 @@ for (const name of engines) {
           const coarse = await page.evaluate(() => matchMedia('(any-pointer: coarse)').matches);
           if (surface.touch) assert.ok(coarse, 'touch emulation must exercise the coarse-pointer renderer');
           assert.doesNotMatch(await page.locator('[data-world-name]').textContent(), /Loading|^$/i, 'the world name loads');
-          assert.equal((await progress(page)).max, progressMax(game, 5));
+          assert.equal((await progress(page)).max, progressMax(game, 5, boards[game]('easy', 'alpha')));
           const bootMs = Math.round(performance.now() - started);
           await checkBounds(page, 5);
           if (surface.solve) {
@@ -195,11 +196,11 @@ for (const name of engines) {
             assert.equal(await page.locator('[data-status]').textContent(), 'Solved.');
             await page.locator('[data-action="stay"]').click();
             await page.locator('[data-action="reset"]').click();
-            await expectProgress(page, game === 'zipper' ? 1 : game === 'slider' ? boards.slider('easy', 'alpha').start[0] % 5 : 0);
+            await expectProgress(page, game === 'zipper' ? 1 : 0);
           }
           await page.evaluate(() => { location.hash = '#hard-alpha'; });
           const hardSize = HARD_SIZE[game];
-          await page.waitForFunction((total) => document.querySelector('[data-progress]').max === total, progressMax(game, hardSize));
+          await page.waitForFunction((total) => document.querySelector('[data-progress]').max === total, progressMax(game, hardSize, boards[game]('hard', 'alpha')));
           await checkBounds(page, hardSize);
           // The map opens the first adventure board, and a reload comes back to it.
           await page.locator('[data-action="map"]').click();
