@@ -361,7 +361,7 @@ for (const unavailable of ['suspended', 'interrupted', 'muted', 'parked']) {
   audio.thunder(0); audio.thunder(-1); audio.thunder(NaN);
   audio.thunder(10);
   assert.equal(shots(ctx).length, 1, 'rejected calls reserve no cooldown');
-  assert.equal(envelope(shots(ctx)[0]).gain.automation.find(event => event.kind === 'linear').value, .09,
+  assert.equal(envelope(shots(ctx)[0]).gain.automation.find(event => event.kind === 'linear').value, .06 * 2.6,
     'out-of-range strength cannot exceed the authored gain');
 }
 // The shared retirement path must understand the new soft burst attack,

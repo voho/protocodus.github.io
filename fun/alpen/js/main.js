@@ -1944,6 +1944,16 @@ function updateWeatherAudio(w) {
   }
 }
 
+// The village church marks the turns of the day, four strokes at a time.
+const BELL_PHASES = ['DAWN', 'DAY', 'BLUE HOUR'];
+let lastPhase = '';
+function ringTheHour(phase) {
+  if (phase === lastPhase) return;
+  const first = !lastPhase;
+  lastPhase = phase;
+  if (!first && game.mode === 'playing' && BELL_PHASES.includes(phase)) audio.bell(4);
+}
+
 const onWildlifeNear = (x, z, kind) => {
   if (game.mode === 'playing' && (rider.state === 'ride' || rider.state === 'air')) {
     // Use the last drawn view: world X reverses the cue on a traverse, and
@@ -2119,6 +2129,7 @@ function frame(now) {
     audio.avalanche(slide.threat);
     const w = weather.update(dt);
     updateWeatherAudio(w);
+    ringTheHour(w.phase);
     retro.setGrade(w, dt);
     // Falling snow is fresh snow: progressively softer, slower and easier to
     // wash out on. The endpoints stay arcade-readable rather than punitive.
