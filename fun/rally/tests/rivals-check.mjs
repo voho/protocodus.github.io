@@ -4,7 +4,7 @@ import { registerHooks } from 'node:module';
 
 const three = new URL('../../../assets/vendor/three/three.module.min.js', import.meta.url).href;
 registerHooks({ resolve: (id, context, next) => id === 'three' ? { url: three, shortCircuit: true } : next(id, context) });
-const [{ CARS }, { CONDITIONS, conditionById }, { brakingAid, driveCrew }, { createGhost, decodeTrace, encodeTrace, TRACE }, rivals, { createTiming, driveRoute }, { createRoute, STAGES }, { readDuel, writeDuel }] =
+const [{ CARS }, { CONDITIONS, conditionById }, { driveCrew }, { createGhost, decodeTrace, encodeTrace, TRACE }, rivals, { createTiming, driveRoute }, { createRoute, STAGES }, { readDuel, writeDuel }] =
   await Promise.all(['garage', 'conditions', 'crew', 'ghost', 'rivals', 'run', 'stages', 'duel'].map(name => import(`../${name}.js`)));
 const { CREWS, crewLegTime, LEGS, LEVELS, medalFor, medalTimes, damageBefore, newEvent, repairCar, repairSeconds, paceTime, skillFor, standings, validEvent } = rivals;
 const bases = new Map(STAGES.map(stage => [stage.id, createRoute(stage)]));
@@ -184,25 +184,37 @@ assert.ok(validEvent(event) && !validEvent(null) && !validEvent({ ...event, time
   assert.equal(worst.name, route.sectors[losses.indexOf(Math.max(...losses))].name);
 }
 
-// With the braking aid a driver who never lifts and only steers stays on the road.
+// With full help a driver who never lifts and only steers stays on the road.
+// With some help so does one with slow eyes, who taps the keys and arrives too fast.
 const { createVehicle, stepVehicle } = await import('../physics.js');
-for (const [stageId, id, carId] of [['kozakov', 'day', 'lancia'], ['trosky', 'rain', 'subaru']]) {
+const { driverHelp, turnWheel } = await import('../controls.js');
+for (const [stageId, id, carId, level] of [
+  ['kozakov', 'day', 'lancia', 'full'], ['trosky', 'rain', 'subaru', 'full'],
+  ['czech', 'day', 'audi', 'some'], ['trosky', 'snow', 'lancia', 'some'], ['kozakov', 'rain', 'subaru', 'some'],
+]) {
   const stage = STAGES.find(s => s.id === stageId), car = CARS.find(c => c.id === carId), condition = conditionById(id);
-  const route = driveRoute(bases.get(stageId), false), aid = brakingAid({ car, stage, route, condition });
-  const state = createVehicle(car, stage, route, condition), timing = createTiming(route);
-  let time = 0, widest = 0;
-  for (; !timing.finished && time < 420; time += 1 / 120) {
-    const p = route.sample(Math.min(route.length + 40, state.distance + 6 + state.speed * 0.4));
-    const error = Math.atan2(p.x - state.x, state.z - p.z) - state.heading;
-    const input = { throttle: 1, brake: 0, handbrake: 0, steer: Math.max(-1, Math.min(1, 3.2 * Math.atan2(Math.sin(error), Math.cos(error)))) };
-    aid(state, input);
+  const route = driveRoute(bases.get(stageId), false), help = driverHelp(level, { car, stage, route, condition });
+  const state = createVehicle(car, stage, route, condition), timing = createTiming(route), seen = [];
+  let time = 0, widest = 0, key = 0, wheel = 0;
+  for (let step = 0; !timing.finished && time < 420; step++, time += 1 / 120) {
+    const slow = level === 'some';
+    seen.push([state.x, state.z, state.heading + state.yawRate * 0.2, state.distance, state.speed]);
+    const [x, z, heading, distance, speed] = seen[Math.max(0, step - (slow ? 24 : 0))];
+    const p = route.sample(Math.min(route.length + 40, distance + 6 + speed * (slow ? 0.75 : 0.4)));
+    const error = Math.atan2(p.x - x, z - p.z) - heading, wanted = 3.2 * Math.atan2(Math.sin(error), Math.cos(error));
+    if (step % 12 === 0) key = Math.abs(wanted) > 0.25 ? Math.sign(wanted) : 0;
+    wheel = turnWheel(wheel, key, state.speed, 1 / 120);
+    const input = { throttle: 1, brake: 0, handbrake: 0, steer: slow ? wheel : Math.max(-1, Math.min(1, wanted)) };
+    help(state, input);
     stepVehicle(state, input, 1 / 120, car, stage, route);
     timing.advance(state);
     widest = Math.max(widest, Math.abs(state.lateral));
   }
-  assert.ok(timing.finished && widest < 4, 'the braking aid slows the car for every corner');
+  assert.ok(timing.finished && !state.recoveries && widest < (level === 'full' ? 4 : 6), `${level} help keeps the car on the road (${stageId} ${id}: ${widest.toFixed(1)} m)`);
   const medal = medalFor(time, medalTimes(stageId, false, id, carId));
-  assert.ok(medal && medal.id !== 'gold', 'gold takes a driver who brakes later');
+  assert.ok(medal && (level === 'some' || medal.id !== 'gold'), 'gold takes a driver who brakes later');
 }
+// Without help the wheel is the player's alone.
+assert.equal(driverHelp('none', {}), null);
 
 console.log('Rally rivals checks passed: medals, crews, ghosts, replay, gears, damage and standings.');

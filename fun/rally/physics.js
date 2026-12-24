@@ -60,11 +60,11 @@ function surfaceRoughnessSignal(x, z) {
 }
 
 const SURFACES = {
-  asphalt: { grip: 1.18, stiffness: 9.4, rolling: 0.013, roughness: 0.005, peakSlip: 0.16, slideFalloff: 0.12, wetPenalty: 0.16 },
-  gravel: { grip: 0.86, stiffness: 6.3, rolling: 0.028, roughness: 0.024, peakSlip: 0.26, slideFalloff: 0.05, wetPenalty: 0.07 },
+  asphalt: { grip: 1.24, stiffness: 9.4, rolling: 0.013, roughness: 0.005, peakSlip: 0.16, slideFalloff: 0.12, wetPenalty: 0.16 },
+  gravel: { grip: 0.92, stiffness: 6.3, rolling: 0.028, roughness: 0.024, peakSlip: 0.26, slideFalloff: 0.05, wetPenalty: 0.07 },
   // Packed snow on studs. Water that runs over the road has frozen, hence the high penalty.
-  snow: { grip: 0.72, stiffness: 5.6, rolling: 0.024, roughness: 0.013, peakSlip: 0.27, slideFalloff: 0.03, wetPenalty: 0.3 },
-  'broken tarmac': { grip: 1.03, stiffness: 7.9, rolling: 0.019, roughness: 0.016, peakSlip: 0.20, slideFalloff: 0.08, wetPenalty: 0.12 }
+  snow: { grip: 0.77, stiffness: 5.6, rolling: 0.024, roughness: 0.013, peakSlip: 0.27, slideFalloff: 0.03, wetPenalty: 0.3 },
+  'broken tarmac': { grip: 1.09, stiffness: 7.9, rolling: 0.019, roughness: 0.016, peakSlip: 0.20, slideFalloff: 0.08, wetPenalty: 0.12 }
 };
 
 // `fit` is how the car starts: `manual` gears, the `damage` it carries, and
@@ -622,7 +622,7 @@ function integrate(state, input, dt, car, route) {
   // Only the tyres on standing water suffer the additional high-speed loss.
   const hydro = clamp((absSpeed - 12) / 28, 0, 1) ** 2;
   const vergeGrip = (1 - .17 * state.stageWet) * (1 - .3 * state.snow);
-  const frontVerge = .73 * vergeGrip, rearVerge = .74 * vergeGrip;
+  const frontVerge = .85 * vergeGrip, rearVerge = .89 * vergeGrip;
   const wetLoss = dryGrip * (surface.wetPenalty + hydro * .16);
   const setup = state.setup;
   const mass = car.mass || 1250;

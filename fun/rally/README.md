@@ -71,7 +71,7 @@ The legs of the hairpins run close together. `stacked` in `sites.js` makes the g
 
 The finish report shows the top speed, the longest jump, the time spent sideways and off the road, and a chart of the gap to the ghost along the stage (`telemetry.js`). It names the sector that cost the most. One button then practises that sector on its own: the car starts 110 m before it, the clock and the ghost start at its first metre, and the time does not count for the records. The sector briefings in the hub start the same practice.
 
-The controls dialog offers help with braking (`brakingAid` in `crew.js`). It follows the plan of a careful crew, so a player who only steers can finish every stage, but a gold medal takes a later foot on the brake. It is on from the start on a touchscreen.
+The controls dialog sets how much the car helps (`controls.js`): full, some or none. The help turns the wheel with the road, more so near its edge, and slows the car to the pace of a planned crew before a corner. It only moves the wheel and the pedals, so the ghosts and replays treat a helped run like any other. Some help is on from the start with a keyboard, and full help on a touchscreen. A player who only steers can finish every stage with full help, but a gold medal takes a later foot on the brake. The rivals check drives with slow, clumsy keys under some help and fails if the car strays from the road.
 
 A ghost is a ten-per-second trace of a run (`ghost.js`). The next medal is driven by a simulated crew while the stage loads, and a personal best is stored in the browser. The HUD shows the live gap to it. The rally is six legs over the three stages, each in its own condition, against the crews at one of three levels. Its progress is saved after every leg.
 
