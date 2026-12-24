@@ -11,8 +11,9 @@ export const ROLES = ['shield', 'shaman', 'bomber', 'warlord'];
 export const WARD_RADIUS = 88;
 const WARD_STRENGTH = 3, WARD_RECOVERY = 10;
 const SAPPER_SPEED = 50, SAPPER_BOUNTY = 10;
-// The last few orcs give up in a fort that is mostly rubble, one after another.
-const RUIN = 60, NERVE = 4.5;
+// The last few orcs give up in a ruined fort, one after another. The less of it
+// is left, the more of them lose heart.
+const RUIN = 50, RUBBLE = 75, NERVE = 4.5;
 const WINDUP = 1.15, POT_RADIUS = 8, GRAVITY = 680;
 const armor = { shield: 1, warlord: 2 };
 // How much of a ward each shot wears away. Anything unlisted breaks it.
@@ -69,10 +70,11 @@ export function createGarrison(sim) {
   const able = (guard) => sim.time >= (guard.frozenUntil || 0);
   const fighting = (guard) => guard.yieldedAt === undefined;
 
-  // Nobody yields while a warlord or an ogre is there to see it.
+  // Nobody yields while a warlord is there to see it. An ogre never does.
   function loseHeart() {
-    if (sim.level.version < 4 || sim.time - sim.lastFaint < NERVE || sim.ogre?.health > 0) return;
-    if (sim.orcsRemaining > Math.max(1, Math.floor(sim.orcsTotal / 6)) || sim.stats.destruction < RUIN) return;
+    if (sim.level.version < 4 || sim.time - sim.lastFaint < NERVE) return;
+    const { destruction } = sim.stats, few = Math.max(1, Math.floor(sim.orcsTotal / (destruction < RUBBLE ? 6 : 3)));
+    if (destruction < RUIN || sim.orcsRemaining - (sim.ogre?.health > 0) > few) return;
     const band = Array.from(sim.guards).filter(fighting);
     if (band.some(({ role }) => role === 'warlord')) return;
     const guard = band.find((orc) => able(orc) && orc.body.speed < 0.6);

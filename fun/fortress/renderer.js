@@ -738,10 +738,17 @@ function drawFragmentFace(ctx, b, finish) {
     shape.moveTo(points[0].x, points[0].y);
     for (let i = 1; i < points.length; i++) shape.lineTo(points[i].x, points[i].y);
     shape.closePath();
-    const edge = new Path2D();
+    const edge = new Path2D(), lit = new Path2D(), shaded = new Path2D();
     edge.moveTo(points[0].x, points[0].y);
     edge.lineTo(points[1].x, points[1].y);
-    paths = { shape, edge };
+    for (const [i, p] of points.entries()) {
+      const next = points[(i + 1) % points.length];
+      // Seen from the middle, an edge above it catches the light.
+      const side = p.y + next.y < 0 ? lit : shaded;
+      side.moveTo(p.x, p.y);
+      side.lineTo(next.x, next.y);
+    }
+    paths = { shape, edge, lit, shaded };
     piecePaths.set(b, paths);
   }
   ctx.save();
@@ -752,9 +759,37 @@ function drawFragmentFace(ctx, b, finish) {
     h = b.height;
   tintedFace(ctx, b.material, finish[b.material], -w * 0.6, -h * 0.6, w * 1.2, h * 1.2,
     0.2 + (b.id % 9) / 45, 0.14, 0.45, 0.69);
+  if (b.material === 'steel' && Math.min(w, h) > 7) {
+    // The rolled rib and the rivets of the girder it came from.
+    const long = w >= h, reach = Math.max(w, h) / 2, half = Math.min(w, h) / 2;
+    ctx.save();
+    if (!long) ctx.rotate(Math.PI / 2);
+    ctx.fillStyle = '#1b2a3866';
+    ctx.fillRect(-reach, half * 0.28, reach * 2, half * 0.22);
+    ctx.fillStyle = '#d3e6f04d';
+    ctx.fillRect(-reach, half * 0.5, reach * 2, 0.7);
+    for (const x of [-reach * 0.55, reach * 0.55]) {
+      ctx.fillStyle = '#1b2a3899';
+      ctx.beginPath(); ctx.arc(x, -half * 0.3, 1.25, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#d3e6f0aa';
+      ctx.beginPath(); ctx.arc(x - 0.3, -half * 0.3 - 0.3, 0.6, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
+  // The clip hides the outer half of each stroke.
+  ctx.lineCap = 'butt';
+  if (b.material !== 'glass') {
+    ctx.lineWidth = 3.2;
+    ctx.strokeStyle = '#ffffff30';
+    ctx.stroke(paths.lit);
+    ctx.strokeStyle = '#120c1459';
+    ctx.stroke(paths.shaded);
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = '#120c1480';
+    ctx.stroke(paths.shape);
+  }
   ctx.strokeStyle = fractureRim[b.material];
   ctx.lineWidth = 0.8;
-  ctx.lineCap = 'butt';
   ctx.stroke(paths.edge);
   // The center of mass of a splinter can sit off-center in its bounding box.
   drawCharcoal(ctx, b, -w * 0.72, -h * 0.72, w * 1.44, h * 1.44);
@@ -1464,6 +1499,7 @@ export function createRenderer(canvas) {
     foes.drawEngines(ctx, sim, lettering);
     foes.drawOgreHealth(ctx, sim, lettering);
     foes.drawFlags(ctx, sim, ambientTime, wind);
+    foes.drawLastFew(ctx, sim, lettering, reducedMotion);
     foes.drawWarnings(ctx, sim, lettering);
     foes.drawCries(ctx, view, lettering, reducedMotion);
     ctx.restore();

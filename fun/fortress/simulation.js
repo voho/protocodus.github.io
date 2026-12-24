@@ -9,7 +9,7 @@ import { addGuardRig, balanceGuards, removeGuardRig, wakeGuardRig } from './guar
 import { chooseMaterialProfile, planMaterials } from './material-profile.js';
 import { buildJoints, releaseJoint, updateJoints } from './joints.js';
 
-const { Bodies, Body, Composite, Engine, Events, Sleeping, Vertices } = Matter;
+const { Bodies, Body, Bounds, Composite, Engine, Events, Sleeping, Vertices } = Matter;
 
 export const WORLD = {
   width: 1200, height: 480, ground: 389, minX: -115, maxX: 1625,
@@ -90,6 +90,8 @@ function terrainShoulder(points, start, end, targetY) {
 // How long frost keeps a piece brittle, and a guard stuck to the spot.
 const FROST_SECONDS = { block: 16, guard: 7 };
 const BRITTLE = 0.42;
+// A girder that has buckled once gives way to a lighter blow.
+const BUCKLED = 0.45;
 const LOOT = 20;
 export const ENGINE_HULL = 4;
 const STREAK_SECONDS = 1.6;
@@ -259,7 +261,7 @@ const MATERIALS = {
   stone: { density: 0.0028, toughness: 10, bluntDamage: 0.7, friction: 0.76, skidFriction: 0.68, rebound: 0.27 },
   wood: { density: 0.0011, toughness: 6.2, bluntDamage: 0.86, friction: 0.83, skidFriction: 0.78, rebound: 0.06 },
   glass: { density: 0.0016, toughness: 2.8, bluntDamage: 1.22, friction: 0.66, skidFriction: 0.20, rebound: 0.12 },
-  steel: { density: 0.0038, toughness: 15, bluntDamage: 0.58, friction: 0.7, skidFriction: 0.24, rebound: 0.48 },
+  steel: { density: 0.0038, toughness: 11, bluntDamage: 0.58, friction: 0.7, skidFriction: 0.24, rebound: 0.48 },
 };
 const clamp = (v, min, max) => Math.max(min, Math.min(v, max));
 const ammoById = new Map(AMMO.map((ammo) => [ammo.id, ammo]));
@@ -1749,7 +1751,7 @@ export class FortressSimulation {
   }
 
   hit(e, energy, point) {
-    const threshold = MATERIALS[e.material].toughness * (1 - 0.68 * e.burn) * (this.isFrozen(e) ? BRITTLE : 1);
+    const threshold = MATERIALS[e.material].toughness * (1 - 0.68 * e.burn) * (this.isFrozen(e) ? BRITTLE : 1) * (e.bend ? BUCKLED : 1);
     if (energy < threshold * 0.32) return;
     this.damageBlock(e, (energy / threshold - 0.28) * 1.12, point);
     if (e.material === 'steel' && !this.isFrozen(e) && !e.roofType && !e.bend && e.damage > 0.25 && e.damage < 1) {
@@ -1923,7 +1925,13 @@ export class FortressSimulation {
         { angle: a, density: MATERIALS.steel.density },
       );
     });
-    Body.setParts(body, [body, ...parts]);
+    const { x, y } = body.position, velocity = Body.getVelocity(body);
+    Body.setParts(body, parts);
+    // Matter assumes a new body at the origin. For one in the field it leaves the
+    // outline a whole position away, where nothing meets it, and stops it dead.
+    Vertices.translate(body.vertices, { x, y }, -1);
+    Bounds.update(body.bounds, body.vertices, body.velocity);
+    Body.setVelocity(body, velocity);
   }
 
   faint(e, certain = false) {
@@ -2087,10 +2095,11 @@ export class FortressSimulation {
     });
     // Snapshot what the wave can reach. A new fragment only meets a second wave
     // if another charge goes off. Nearby cover still protects the far side while it breaks.
+    // A buckled girder has torn loose and lets the wave through.
     const targets = this.bodies.filter(({ body: { bounds } }) =>
       bounds.max.x >= origin.x - radius && bounds.min.x <= origin.x + radius &&
       bounds.max.y >= origin.y - radius && bounds.min.y <= origin.y + radius);
-    const walls = targets.filter((e) => e.kind === 'block' && (e.material === 'stone' || e.material === 'steel'));
+    const walls = targets.filter((e) => e.kind === 'block' && !e.bend && (e.material === 'stone' || e.material === 'steel'));
     const waveAngle = this.blastRandom() * 2 * Math.PI;
     const ripple = this.blastRandom() * 2 * Math.PI;
     for (const e of targets) {

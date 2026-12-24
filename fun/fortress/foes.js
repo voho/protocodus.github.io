@@ -7,6 +7,7 @@ import { drawFigure, drawOrcBoot, drawOrcPart, orcUnit, paintBalloon, paintBaske
 import { sprite } from './sprites.js';
 
 const TAU = Math.PI * 2;
+const LAST_FEW = 3;
 const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
 
 function bakeWard() {
@@ -318,6 +319,28 @@ export function createFoes() {
     }
   }
 
+  // The last few orcs are hard to find in a heap of rubble, so each gets a pointer over his head.
+  function drawLastFew(ctx, sim, pixel, reduced) {
+    if (sim.orcsRemaining > LAST_FEW) return;
+    const bob = reduced ? 0 : Math.sin(sim.time * 4) * 2.5;
+    ctx.save();
+    ctx.globalAlpha = clamp((sim.time - sim.lastFaint - 0.6) / 0.5, 0, 1);
+    ctx.lineJoin = 'round';
+    for (const guard of sim.guards) {
+      if (guard.yieldedAt !== undefined || guard.windupAt !== undefined) continue;
+      ctx.save();
+      ctx.translate(guard.x, guard.y - 31 - (9 + bob) * pixel);
+      ctx.scale(pixel * 1.5, pixel * 1.5);
+      ctx.beginPath();
+      ctx.moveTo(0, 5); ctx.lineTo(-8, -6); ctx.lineTo(0, -2.5); ctx.lineTo(8, -6);
+      ctx.closePath();
+      ctx.strokeStyle = '#2a160ce6'; ctx.lineWidth = 4; ctx.stroke();
+      ctx.fillStyle = '#ffd368'; ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
   const words = { 2: 'Double', 3: 'Triple', 4: 'Rampage', 5: 'Massacre' };
   function updateCries(events, dt) {
     for (const e of events) {
@@ -371,7 +394,7 @@ export function createFoes() {
     }
   }
 
-  return { drawWards, drawPots, drawBalloon, drawSappers, drawOgre, drawOgreHealth, drawWarnings, drawFlags, drawEngines, updateCries, drawCries, reset() { cries.length = 0; } };
+  return { drawWards, drawPots, drawBalloon, drawSappers, drawOgre, drawOgreHealth, drawWarnings, drawFlags, drawLastFew, drawEngines, updateCries, drawCries, reset() { cries.length = 0; } };
 }
 
 const ice = ['rgba(206,240,255,.5)', 'rgba(244,253,255,.85)'];

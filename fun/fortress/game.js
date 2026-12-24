@@ -658,7 +658,7 @@ function showHelp() {
     'Use A or D to choose a crew, ← and → for power, ↑ and ↓ for angle, and Space to fire. ' +
     'The number-row keys select ammunition (1–9 or +ěščřžýáí on a Czech keyboard). Zoom and drag to inspect the keep. On touchscreens, pinch to zoom.</li>' +
     '<li><b>Look for gold.</b> A strongbox hidden in the rooms gives back 20 gold when it breaks. ' +
-    'With 60% of the fort broken, the last few orcs soon hang out a white flag, unless a Warlord or an Ogre still stands.</li>' +
+    'With half of the fort broken, the last few orcs soon hang out a white flag, unless a Warlord still stands.</li>' +
     '<li><b>Use the terrain and weather.</b> A grazing stone skips off steel and loses speed against timber. ' +
     'Glass shatters around the strike, fallen stone can break again, and overloaded steel bends. ' +
     'Burning timber weakens and can ignite powder barrels. A fallen torch goes out. ' +
@@ -848,6 +848,13 @@ function advanceSim(seconds, frame) {
   return step;
 }
 
+// What a phone does in the hand, in milliseconds. Browsers without a motor lack vibrate.
+const BUZZES = { launch: () => 12, explosion: ({ strength }) => 25 + 45 * strength, 'engine-hit': () => 60, 'engine-wreck': () => 180 };
+function buzz(events) {
+  const longest = Math.max(0, ...events.map((e) => BUZZES[e.type]?.(e) ?? 0));
+  if (longest) navigator.vibrate?.(longest);
+}
+
 function tick(now) {
   const dt = previousFrame === null ? 0 : Math.min(0.1, (now - previousFrame) / 1000);
   previousFrame = now;
@@ -863,6 +870,7 @@ function tick(now) {
     if (heldPointer) aimThrough(heldPointer.x, heldPointer.y);
     audio.play(events, sim, view, clock);
     music.duck(events, dt);
+    if (!replay && !reduced.matches) buzz(events);
     if (replay) replay.pace = replayPace(events, now);
     else award(tally.update(events, feats));
     renderer.draw(sim, {

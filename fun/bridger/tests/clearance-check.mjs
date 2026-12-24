@@ -6,7 +6,7 @@ export async function checkClearance(page, origin) {
     await page.setViewportSize({ width: 390, height: 844 });
     for (const [seed, rule] of [['v2-check0', 'channel'], ['v2-check4', 'ceiling'], ['v2-check2', null], ['browsercheck', null]]) {
       await page.goto(`${origin}/fun/bridger/?theme=jungle#easy-${seed}`);
-      await page.waitForFunction((id) => bridger.mission?.seed === id && document.body.classList.contains('ready'), seed);
+      await page.waitForFunction((id) => window.bridger?.mission?.seed === id && document.body.classList.contains('ready'), seed);
       const note = page.locator('[data-clearance-note]');
       assert.equal(await note.isVisible(), Boolean(rule), `${seed}: show only applicable construction rules`);
       assert.ok(await page.evaluate(() => {

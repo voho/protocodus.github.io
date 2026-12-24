@@ -39,8 +39,12 @@ The 1024 px `car.webp`, `truck.webp`, `loco.webp` and `wagon.webp` are
 side-on, wheel-less bodies with transparent backgrounds. The independent
 256 px `wheel-road.webp` and `wheel-rail.webp` paintings turn at each axle.
 
-The game card shows a frame from a simulated truck crossing in the Sandstone
-world on the river with seed `sunset`.
+`bus.webp`, `rocket.webp`, `car-blue.webp` and `car-yellow.webp` were drawn for this game
+by [`tools/vehicle-art.mjs`](../tools/vehicle-art.mjs): the bus and the rocket hauler as
+vector shapes with a brushed finish, the two cars as recoloured copies of `car.webp`.
+No outside material was used. The bicycle is drawn in code.
+
+The game card shows a frame from the Journey level Rocket Road.
 
 ## Water impact
 
