@@ -1322,7 +1322,6 @@ function drawRival(e, x, y) {
   if (Math.abs(e.vx) > 380 && !fx.reduced) for (let i = 3; i > 0; i--) drawShip(ctx, e.vx * .035 * i, 0, 34, 'player', RIVAL_PAINT.primary, clock, { ...options, opacity: .45 - i * .1 });
   drawShip(ctx, 0, 0, 34, 'player', RIVAL_PAINT.primary, clock, { ...options, hit: e.hurt / .07 * .3 });
   ctx.restore();
-  drawHullBar(x, y - 62, e.hp / e.maxHp, '#ff8fa4');
 }
 function drawEscort() {
   const ship = state.escort;

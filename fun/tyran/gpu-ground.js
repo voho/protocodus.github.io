@@ -194,6 +194,15 @@ void main(){
   color=mix(water,color,w1);mask=(1.-w1)*(.12+.88*depth);
  }
  if(uBiome==7){
+  // Rain-dark concrete keeps the light for the neon.
+  float slab=smoothstep(.45,.50,h);
+  color=mix(color,dot(color,vec3(.33))*vec3(.40,.58,.98),slab*.72)*mix(1.,.80,slab);
+  // Rows of lit skylights, a roof section at a time.
+  ivec2 roof=ivec2(floor(world/184.)),pane=ivec2(floor(world/23.));vec2 at=abs(fract(world/23.)-.5);
+  float roofPick=unit(uSeed^0x77a1u,roof.x,roof.y),lit=step(roofPick,.42)*step(unit(uSeed^0x19c3u,pane.x,pane.y),.38);
+  vec3 lamp=roofPick<.16?vec3(1.,.68,.32):roofPick<.3?vec3(.25,.85,1.):vec3(.95,.35,.85);
+  float glass=smoothstep(.24,.20,at.x)*smoothstep(.12,.08,at.y),halo=exp(-dot(at,at)*14.);
+  color+=lamp*lit*(glass*(.16+.30*unit(uSeed^0x5511u,pane.x,pane.y))+halo*.07)*smoothstep(.50,.54,h);
   // Neon tubes trim the edges of some city blocks and light the paving beside them.
   vec2 s=vec2(unit(uSeed,0,0)*6.,unit(uSeed,1,0)*8.);ivec2 block=ivec2(floor((p+s-vec2(3.,4.))/vec2(6.,8.)));
   float pick=unit(uSeed^0x5e01u,block.x,block.y),off=abs(h-.63);
@@ -291,7 +300,14 @@ void main(){
   else if(uBiome==6)color=mix(base.rgb,lava(base),smoothstep(.02,.3,base.a));
   else color=mix(base.rgb,water(base),smoothstep(.02,.12,base.a));
  }
- if(uBiome==7)color+=traffic();
+ if(uBiome==7){
+  // Puddles hold the signs' colours, broken up by the rain.
+  float wet=smoothstep(.50,.66,texture(uNoise,vWorld/640.).w)*(1.-smoothstep(.02,.12,base.a));
+  float shake=texture(uNoise,vWorld/120.+vec2(0.,uTime*.05)).x-.5;
+  float streak=texture(uNoise,vec2(vWorld.x/52.+shake*.25,vWorld.y/760.)).z;
+  color=mix(color,color*.62,wet)+mix(vec3(.04,.50,.72),vec3(.78,.10,.58),smoothstep(.35,.65,texture(uNoise,vWorld/1100.).y))*streak*streak*wet*.62;
+  color+=traffic();
+ }
  // A low sun gilds what faces it and leaves the shade blue.
  if(uWarm>0.){float sun=dot(color,vec3(.3,.6,.1));vec3 gild=uBiome==1?vec3(1.20,.90,.86):uBiome==2||uBiome==5?vec3(1.12,.80,.74):vec3(1.42,.98,.60);color*=mix(vec3(1.),mix(vec3(.60,.56,.88),gild,smoothstep(.06,.42,sun)),uWarm*(1.-uNight.z*.6));}
  if(uNight.z>0.){
