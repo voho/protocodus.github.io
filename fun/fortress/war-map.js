@@ -134,7 +134,7 @@ const defeat = {
   chest: ['The chest is empty', 'There is no gold left for another shot. Aim for posts and powder, and let the walls do the killing.'],
 };
 
-export function createReport({ onNext, onRetry, onMap, onBoon }) {
+export function createReport({ onNext, onRetry, onMap, onReplay, onBoon }) {
   const dialog = $('result');
   dialog.addEventListener('click', (event) => {
     const boon = event.target.closest('[data-boon]')?.dataset.boon;
@@ -145,7 +145,7 @@ export function createReport({ onNext, onRetry, onMap, onBoon }) {
     }
     if (!action) return;
     dialog.close();
-    ({ next: onNext, retry: onRetry, map: onMap })[action]();
+    ({ next: onNext, retry: onRetry, map: onMap, replay: onReplay })[action]();
   });
   const button = (action, label, main) => `<button class="${main ? 'primary' : 'secondary'}-button" data-result="${action}" data-analytics-cta="result_${action}" data-analytics-action="${action}">${label}</button>`;
   return {
@@ -157,14 +157,14 @@ export function createReport({ onNext, onRetry, onMap, onBoon }) {
       $('result-body').innerHTML = `<p class="kicker">Siege ${siege.number} · ${siege.name}</p><h2 id="result-title">${last ? 'The March is won' : 'The fortress has fallen'}</h2>
         ${starRow(stars, 'large')}<p class="result-cost"><b>${spent} gold</b>${record ? ' · New best' : ' · Best ' + best}</p>
         <p>${last ? 'The Warlord’s banner is down and the king’s hall has a view again. ' : ''}${goal}${gained ? ` <b>+${gained} ${icon('star')}</b> for the workshop.` : ''}</p>${lesson}${gift}
-        <div class="result-actions">${last ? button('map', 'War map', true) : button('next', 'Next siege', true)}${button('retry', 'Try cheaper')}${last ? '' : button('map', 'War map')}</div>`;
+        <div class="result-actions">${last ? button('map', 'War map', true) : button('next', 'Next siege', true)}${button('retry', 'Try cheaper')}${button('replay', 'Watch again')}${last ? '' : button('map', 'War map')}</div>`;
       dialog.dataset.outcome = 'won';
       dialog.showModal();
     },
     lost(reason, siege) {
       const [title, advice] = defeat[reason];
       $('result-body').innerHTML = `<p class="kicker">${siege ? `Siege ${siege.number} · ${siege.name}` : 'Free siege'}</p><h2 id="result-title">${title}</h2><p>${advice}</p>
-        <div class="result-actions">${button('retry', 'Try again', true)}${button('map', 'War map')}</div>`;
+        <div class="result-actions">${button('retry', 'Try again', true)}${button('replay', 'Watch again')}${button('map', 'War map')}</div>`;
       dialog.dataset.outcome = 'lost';
       dialog.showModal();
     },
@@ -172,7 +172,7 @@ export function createReport({ onNext, onRetry, onMap, onBoon }) {
       $('result-body').innerHTML = `<p class="kicker">The Long Raid · fort ${fort}</p><h2 id="result-title">The fort has fallen</h2>
         <p class="result-cost"><b>${run.gold} gold</b> · ${saved} saved + ${spoils} spoils</p>
         <p>Hull ${run.hull.left} left, ${run.hull.right} right, after a night of repairs. Take one boon to fort ${run.fort}.</p>
-        <div class="boons">${boons.map(({ id, name, effect, icon: art }) => `<button class="boon" data-boon="${id}" data-analytics-cta="raid_boon" data-analytics-action="next">${icon(art)}<b>${name}</b><small>${effect}</small>${run.boons[id] ? `<i>${run.boons[id]} taken</i>` : ''}</button>`).join('')}</div>`;
+        <div class="boons">${boons.map(({ id, name, effect, icon: art }) => `<button class="boon" data-boon="${id}" data-analytics-cta="raid_boon" data-analytics-action="next">${icon(art)}<b>${name}</b><small>${effect}</small>${run.boons[id] ? `<i>${run.boons[id]} taken</i>` : ''}</button>`).join('')}</div><div class="result-actions">${button('replay', 'Watch again')}</div>`;
       dialog.dataset.outcome = 'won';
       dialog.showModal();
     },
@@ -180,7 +180,7 @@ export function createReport({ onNext, onRetry, onMap, onBoon }) {
       const [title, advice] = defeat[reason];
       $('result-body').innerHTML = `<p class="kicker">The Long Raid · fort ${fort}</p><h2 id="result-title">${title}</h2>
         <p class="result-cost"><b>${fort - 1} ${fort === 2 ? 'fort' : 'forts'} taken</b>${fort > best ? best ? ' · Your longest raid yet' : '' : ' · Your record ends at fort ' + best}</p><p>${advice}</p>
-        <div class="result-actions">${button('retry', 'Raid again', true)}${button('map', 'War map')}</div>`;
+        <div class="result-actions">${button('retry', 'Raid again', true)}${button('replay', 'Watch again')}${button('map', 'War map')}</div>`;
       dialog.dataset.outcome = 'lost';
       dialog.showModal();
     },

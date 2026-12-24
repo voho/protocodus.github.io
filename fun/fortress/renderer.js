@@ -8,6 +8,7 @@ import { createLighting } from './lighting.js';
 import { createWeatherEffects } from './weather-effects.js';
 import { sprite, sampleSprite, spriteReady, prepareSprites, drawCatapultOutline, materialFace } from './sprites.js';
 import { paintTerrain } from './terrain.js';
+import { GROWTH_ROOM, finishOf, growOn, growOnRoof, growthOf, inlay, openToSky, tintedFace } from './realm-finish.js';
 
 // All scene art uses world pixels, including the moving bodies and their fracture pieces.
 const WIDTH = 1200;
@@ -435,7 +436,7 @@ function paintStairs() {
   return image;
 }
 
-function drawMasonry(ctx, b) {
+function drawMasonry(ctx, b, tint) {
   const w = b.width,
     h = b.height,
     x = -w / 2,
@@ -443,17 +444,17 @@ function drawMasonry(ctx, b) {
   const pick = (n) => stones[(b.id * 11 + n * 3) % stones.length];
   if (b.detail === 'column') {
     const collar = h * 0.13, inset = w * 0.075;
-    materialFace(ctx, 'limestone', x + inset, y + collar, w - inset * 2, h - collar * 2);
+    tintedFace(ctx, 'limestone', tint, x + inset, y + collar, w - inset * 2, h - collar * 2);
     ctx.fillStyle = '#3a39364a';
     ctx.fillRect(x + w * 0.68, y + collar, w * 0.06, h - collar * 2);
     ctx.fillStyle = '#fff1c943';
     ctx.fillRect(x + w * 0.21, y + collar, w * 0.045, h - collar * 2);
-    materialFace(ctx, pick(1), x, y, w, collar + 0.25);
-    materialFace(ctx, pick(2), x, y + h - collar, w, collar);
+    tintedFace(ctx, pick(1), tint, x, y, w, collar + 0.25);
+    tintedFace(ctx, pick(2), tint, x, y + h - collar, w, collar);
     return;
   }
   if (b.detail === 'curtain' || b.detail === 'battlement' || b.detail === 'banner' || b.detail === 'watch') {
-    materialFace(ctx, pick(0), x, y, w, h);
+    tintedFace(ctx, pick(0), tint, x, y, w, h);
     return;
   }
   const courses = h > 25 ? 2 : 1;
@@ -464,7 +465,7 @@ function drawMasonry(ctx, b) {
     for (let i = 0; i < count; i++) {
       const pos = x + i * blockWidth;
       const py = y + row * rowHeight;
-      materialFace(ctx, pick(row + i), pos, py, blockWidth + 0.1, rowHeight + 0.12);
+      tintedFace(ctx, pick(row + i), tint, pos, py, blockWidth + 0.1, rowHeight + 0.12);
     }
   }
 }
@@ -611,7 +612,7 @@ function drawCharcoal(ctx, b, x, y, w, h) {
   } else ctx.drawImage(charcoal, sx, sy, COAL_W, COAL_H, x, y, w, h);
 }
 
-function drawBlock(ctx, b, time, wind, stamp) {
+function drawBlock(ctx, b, time, wind, stamp, finish) {
   const w = b.width,
     h = b.height;
   if (b.roofType) {
@@ -632,12 +633,12 @@ function drawBlock(ctx, b, time, wind, stamp) {
   }
   if (b.detail === 'banner') drawPennant(ctx, 0, -h / 2 + 1, time, b.id, wind);
   if (stamp && !b.bend && !b.burn) drawStamp(ctx, stamp);
-  else drawBlockFace(ctx, b);
+  else drawBlockFace(ctx, b, finish);
   if (b.damage > 0.18) scar(ctx, b);
   drawCharcoal(ctx, b, -w / 2, -h / 2, w, h);
 }
 
-function drawBlockFace(ctx, b) {
+function drawBlockFace(ctx, b, finish) {
   const w = b.width, h = b.height;
   drawBlockDepth(ctx, b);
   if (!spriteReady()) {
@@ -649,7 +650,7 @@ function drawBlockFace(ctx, b) {
       w,
       h,
     );
-  } else if (b.material === 'stone') drawMasonry(ctx, b);
+  } else if (b.material === 'stone') drawMasonry(ctx, b, finish.stone);
   else {
     const upright = h > w;
     ctx.save();
@@ -672,10 +673,12 @@ function drawBlockFace(ctx, b) {
       }
     } else {
       if (b.material === 'glass') ctx.globalAlpha = 0.89;
-      materialFace(ctx, b.material, -length / 2, -thickness / 2, length, thickness);
+      tintedFace(ctx, b.material, finish[b.material], -length / 2, -thickness / 2, length, thickness);
     }
     ctx.restore();
   }
+  inlay(ctx, b, finish);
+  if (b.growth) growOn(ctx, b);
 }
 
 // The cut ends and the shaded soffit behind each painted face move with the
@@ -726,7 +729,7 @@ function drawBlockDepth(ctx, b) {
 }
 
 const fragmentBase = { wood: '#b17949', steel: '#617a8c', glass: '#64bbc149', stone: '#a69f90' };
-function drawFragmentFace(ctx, b) {
+function drawFragmentFace(ctx, b, finish) {
   const points = b.vertices;
   if (!points?.length) return;
   let paths = piecePaths.get(b);
@@ -747,7 +750,7 @@ function drawFragmentFace(ctx, b) {
   ctx.clip(paths.shape);
   const w = b.width,
     h = b.height;
-  materialFace(ctx, b.material, -w * 0.6, -h * 0.6, w * 1.2, h * 1.2,
+  tintedFace(ctx, b.material, finish[b.material], -w * 0.6, -h * 0.6, w * 1.2, h * 1.2,
     0.2 + (b.id % 9) / 45, 0.14, 0.45, 0.69);
   ctx.strokeStyle = fractureRim[b.material];
   ctx.lineWidth = 0.8;
@@ -760,7 +763,7 @@ function drawFragmentFace(ctx, b) {
 
 // One immutable image per batch of pieces. Each frame has a transparent gutter
 // so filtering its edges at an angle cannot pull in a neighbor's material.
-function bakePieces(batch, density) {
+function bakePieces(batch, density, finish) {
   let x = 0, y = 0, rowHeight = 0, sheetWidth = 0;
   const frames = [];
   for (const { piece, stamp } of batch) {
@@ -775,6 +778,10 @@ function bakePieces(batch, density) {
         right = Math.max(right, p.x);
         bottom = Math.max(bottom, p.y);
       }
+    }
+    if (piece.growth) {
+      left -= GROWTH_ROOM.side; right += GROWTH_ROOM.side;
+      top -= GROWTH_ROOM.top; bottom = Math.max(bottom, top + GROWTH_ROOM.top + GROWTH_ROOM.bottom);
     }
     left = Math.floor(left * density) - 2;
     top = Math.floor(top * density) - 2;
@@ -805,8 +812,8 @@ function bakePieces(batch, density) {
   c.imageSmoothingQuality = 'high';
   for (const { piece, x, y, left, top } of frames) {
     c.setTransform(density, 0, 0, density, x - left * density, y - top * density);
-    if (piece.vertices) drawFragmentFace(c, piece);
-    else drawBlockFace(c, piece);
+    if (piece.vertices) drawFragmentFace(c, piece, finish);
+    else drawBlockFace(c, piece, finish);
   }
   const image = sheet.transferToImageBitmap?.() ?? sheet;
   for (const { stamp, x, y, w, h, left, top } of frames) {
@@ -818,7 +825,7 @@ function drawStamp(ctx, stamp) {
   ctx.drawImage(stamp.image, stamp.x, stamp.y, stamp.w, stamp.h, stamp.left, stamp.top, stamp.width, stamp.height);
 }
 
-function drawFragment(ctx, b, stamp) {
+function drawFragment(ctx, b, stamp, finish) {
   const dust = clamp(b.dustProgress || 0, 0, 1);
   if (dust) {
     ctx.save();
@@ -826,7 +833,7 @@ function drawFragment(ctx, b, stamp) {
     ctx.scale(1 - dust * .18, 1 - dust * .18);
   }
   if (stamp && !b.burn) drawStamp(ctx, stamp);
-  else drawFragmentFace(ctx, b);
+  else drawFragmentFace(ctx, b, finish);
   if (dust) ctx.restore();
 }
 
@@ -1169,13 +1176,14 @@ export function createRenderer(canvas) {
         // Timbers and girders of equal dimensions share one face. Stone also
         // depends on its masonry courses, carved collar and seeded stone color.
         const variant = b.material === 'stone' ? b.detail + '/' + b.id % stones.length : '';
-        const key = b.material + '/' + b.width + '/' + b.height + '/' + variant;
+        const growth = state.sky.has(b) ? state.growth : undefined;
+        const key = b.material + '/' + b.width + '/' + b.height + '/' + variant + (growth ? '/' + b.id % 6 : '');
         stamp = blockStamps.get(key);
         if (!stamp) {
           stamp = {};
           blockStamps.set(key, stamp);
           const { id, material, detail, width, height } = b;
-          pending.push({ piece: { id, material, detail, width, height }, stamp });
+          pending.push({ piece: { id, material, detail, width, height, growth }, stamp });
         }
       } else {
         if (!b.vertices?.length) return;
@@ -1186,12 +1194,28 @@ export function createRenderer(canvas) {
     }
     return stamp.image ? stamp : undefined;
   }
+  function drawRoofGrowth(b) {
+    let art = state.roofGrowth.get(b);
+    const { top, bottom, side } = GROWTH_ROOM, w = b.width + 2 * side, h = b.height + top + bottom;
+    if (!art) {
+      art = document.createElement('canvas');
+      art.width = Math.ceil(w * stampDensity);
+      art.height = Math.ceil(h * stampDensity);
+      const c = art.getContext('2d');
+      c.scale(stampDensity, stampDensity);
+      c.translate(w / 2, top + b.height * 2 / 3);
+      growOnRoof(c, b, state.growth);
+      state.roofGrowth.set(b, art);
+    }
+    ctx.drawImage(art, -w / 2, -top - b.height * 2 / 3, w, h);
+  }
   function reset() {
     weather.reset();
     interior.reset();
     tumblers.reset();
     foes.reset();
     state.stairFloors = null;
+    state.sky = null;
     stamps = new WeakMap();
     blockStamps.clear();
     pending.length = 0;
@@ -1234,6 +1258,12 @@ export function createRenderer(canvas) {
     const dt = state.lastTime == null ? 0 : clamp(t - state.lastTime, 0, 0.05);
     state.lastTime = t;
     const phase = sim.level?.phase || 'day';
+    if (!state.sky) {
+      state.sky = new Set(openToSky(sim.bodies));
+      state.finish = finishOf(sim.themeIndex);
+      state.growth = growthOf(sim.themeIndex, sim.level?.weather);
+      state.roofGrowth = new WeakMap();
+    }
     prepareSprites(phase, w / view.width);
     const density = Math.min(6, Math.max(2, Math.ceil(w / view.width)));
     if (density > stampDensity || phase !== stampPhase) {
@@ -1248,7 +1278,7 @@ export function createRenderer(canvas) {
     if (pending.length) {
       const batch = pending.splice(-16).filter(({ piece }) =>
         !piece.vertices || ((!sim.entities || sim.entities.has(piece.id)) && !piece.burn));
-      bakePieces(batch, stampDensity);
+      bakePieces(batch, stampDensity, state.finish);
     }
     const events = options.events ? options.events.slice() : [];
     interior.update(sim, dt, events);
@@ -1326,6 +1356,7 @@ export function createRenderer(canvas) {
     }
     // One transform per piece avoids pushing the entire canvas drawing state for each body.
     ctx.save();
+    foes.drawBalloon(ctx, sim, t, reducedMotion, cssW / view.width);
     foes.drawOgre(ctx, sim, t, reducedMotion, cssW / view.width);
     foes.drawSappers(ctx, sim, t, reducedMotion, cssW / view.width);
     const cameraX = shake.x - view.x,
@@ -1362,8 +1393,11 @@ export function createRenderer(canvas) {
       else if (b.kind === 'strongbox') drawStrongbox(ctx, b, reducedMotion ? 0 : ambientTime);
       else if (b.kind === 'torch') drawTorch(ctx, b);
       else if (b.kind === 'projectile' && !b.vertices) drawAmmo(ctx, b.material, b.radius || b.width / 2, ambientTime, true);
-      else if (b.kind === 'fragment' || b.detail === 'split-shot') drawFragment(ctx, b, pieceStamp(b));
-      else drawBlock(ctx, b, ambientTime, wind, pieceStamp(b));
+      else if (b.kind === 'fragment' || b.detail === 'split-shot') drawFragment(ctx, b, pieceStamp(b), state.finish);
+      else {
+        drawBlock(ctx, b, ambientTime, wind, pieceStamp(b), state.finish);
+        if (b.roofType && state.growth && !b.burn && state.sky.has(b)) drawRoofGrowth(b);
+      }
       if (b.frozenUntil > sim.time) drawFrost(ctx, b, sim.time);
     }
     ctx.restore();

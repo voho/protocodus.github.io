@@ -79,6 +79,8 @@ let ready = false;
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const overlay = $('overlay'), warMap = $('war-map'), result = $('result');
 const covered = () => overlay.open || warMap.open || result.open;
+// Set while the last siege plays again.
+let replay = null;
 const angles = $('angle');
 const powers = $('power');
 const settings = { ammo: AMMO[0].id, angle: +angles.value, power: +powers.value };
@@ -251,7 +253,7 @@ function syncHud() {
 }
 
 function primaryFire() {
-  if (!ready || covered()) return;
+  if (!ready || covered() || replay) return;
   if (sim.detonateRemote()) {
     syncHud();
     return;
@@ -303,7 +305,7 @@ function aimThrough(clientX, clientY, firing = false) {
   }
 }
 function aimAt(event) {
-  if (!ready || covered() || sim.armedBomb()) return;
+  if (!ready || covered() || replay || sim.armedBomb()) return;
   const fieldBounds = field.getBoundingClientRect();
   const side = event.clientX < fieldBounds.left + fieldBounds.width / 2 ? 'left' : 'right';
   const newCrew = chooseSide(side);
@@ -349,7 +351,7 @@ field.addEventListener('pointercancel', () => { pressedCharge = undefined; });
 field.addEventListener('click', (event) => {
   const charge = pressedCharge;
   pressedCharge = undefined;
-  if (event.button !== 0 || camera.dragged() || !ready || covered()) return;
+  if (event.button !== 0 || camera.dragged() || !ready || covered() || replay) return;
   // A defender can set off the charge between pointerdown and release.
   if (charge && charge !== sim.armedBomb()) return;
   aimAt(event);
@@ -383,7 +385,7 @@ function updateWind(wind) {
   $('wind-label').title = windText + (band < 0 ? ' blowing left' : ' blowing right');
 }
 
-function enterFortress(world) {
+function enterFortress(world, recording) {
   clearPointerAim();
   pressedCharge = undefined;
   sim = world;
@@ -414,12 +416,16 @@ function enterFortress(world) {
   $('march-title').hidden = !siege && !fort;
   $('march-title').textContent = siege ? siege.number + ' · ' + siege.name : 'Raid · fort ' + fort;
   const today = size === 'medium' && seed === dailySeed();
-  showBanner(siege ? { kicker: 'Siege ' + siege.number, title: siege.name, text: siege.brief, foe: siege.newFoe, shots: siege.number > 1 ? siege.newAmmo : [] }
+  replay = null;
+  $('siege-banner').hidden = true;
+  if (recording) startReplay(recording);
+  else showBanner(siege ? { kicker: 'Siege ' + siege.number, title: siege.name, text: siege.brief, foe: siege.newFoe, shots: siege.number > 1 ? siege.newAmmo : [] }
     : fort ? { kicker: 'The Long Raid', title: 'Fort ' + fort, text: `${sim.chest} gold in the chest. What you save, you keep.`, shots: [] }
     : { kicker: today ? 'Siege of the day' : 'Free siege', title: sizeName + ' ' + layoutName, text: 'Par is ' + level.par + ' gold.', shots: [] });
   ammoButtons.forEach((button, i) => { button.hidden = Boolean(siege) && !siege.ammo.includes(AMMO[i].id); });
   document.body.dataset.phase = level.phase;
   camera.frame(level.phase, seed, landscapes.get(sim.themeIndex), level.sections);
+  if (replay) camera.closeUp(true);
   renderer.prepare(sim, landscapes.get(sim.themeIndex));
   const composition = level.materialProfile === 'mixed' ? 'mixed materials' : 'mostly ' + level.materialProfile;
   $('construction').hidden = !level.materialProfile;
@@ -438,6 +444,7 @@ function enterFortress(world) {
   updateSliders();
   selectAmmo(0);
   syncHud();
+  $('end-replay').hidden = !replay;
   for (const dialog of [overlay, warMap, result]) if (dialog.open) dialog.close();
   const hash = '#' + fortressKey('/');
   if (hash !== location.hash) history.replaceState(null, '', hash);
@@ -481,19 +488,20 @@ function prepareNextFort() {
 
 function battleInProgress() {
   // A speculative fort uses spare time before firing or once the rubble sleeps.
-  return sim.shots > 0 && !sim.resting && !covered();
+  return replay || (sim.shots > 0 && !sim.resting && !covered());
 }
 
 // The realm's painting may still be on its way when its fort is ready.
 async function openFort(job) {
   await landscapes.load(job.world.themeIndex);
-  if (nextFort === job && job.fromHash === location.hash) enterFortress(job.world);
+  if (nextFort === job && job.fromHash === location.hash) enterFortress(job.world, job.recording);
 }
 
-function requestFortress({ size, seed, version = LAYOUT_VERSION, style = 'random', siege }) {
+function requestFortress({ size, seed, version = LAYOUT_VERSION, style = 'random', siege, recording }) {
   const orders = { size, seed, version, style, siege };
   if (JSON.stringify(nextFort?.orders) !== JSON.stringify(orders)) reserve(orders);
   nextFort.requested = true;
+  nextFort.recording = recording;
   nextFort.fromHash = location.hash;
   main.setAttribute('aria-busy', 'true');
   if (nextFort.world) openFort(nextFort);
@@ -525,6 +533,7 @@ const report = createReport({
   onNext: () => march(SIEGES[marching().number]),
   onRetry: restartFortress,
   onMap: openMap,
+  onReplay: () => watchReplay(result),
   onBoon: (id) => {
     saveRaid(take(raid.run, id));
     requestFortress(raidOrders(raid.run));
@@ -549,6 +558,44 @@ function restartFortress() {
   else requestFortress({ size: sim.difficulty, seed: sim.seed, version: sim.level.version, style: sim.styleChoice });
 }
 $('restart-button').addEventListener('click', restartFortress);
+
+// `dialog` is where the siege was reported, or null for the strip under the title.
+function watchReplay(dialog) {
+  requestFortress({ size: sim.difficulty, seed: sim.seed, version: sim.level.version, style: sim.styleChoice, siege: sim.siege, recording: { orders: sim.orders, dialog } });
+}
+function startReplay({ orders, dialog }) {
+  replay = { dialog, slowUntil: 0 };
+  sim.replay(orders);
+  // Whoever watched the weather for a minute before the first shot need not do it twice.
+  while (!sim.shots && orders[0].at - sim.weatherTick > 90) sim.update(0.1);
+}
+// Orders come thick and fast: a crew's pause for thought is run through, and
+// a blow that fells several orcs is worth a slower look.
+function replayPace(events, now) {
+  if (events.some((e) => e.type === 'feat' && e.feat === 'streak' && e.count >= 3)) replay.slowUntil = now + 700;
+  if (now < replay.slowUntil) return 0.35;
+  const next = sim.script[0];
+  const quiet = !sim.projectiles.size && !sim.implosions.length && sim.time - sim.lastFaint > 1.5;
+  return next && quiet && next.at - sim.weatherTick > 60 ? 5 : 1;
+}
+function endReplay() {
+  const { dialog } = replay;
+  replay = null;
+  sim.script = null;
+  victoryRecorded = true;
+  camera.closeUp(false);
+  $('end-replay').hidden = true;
+  if (dialog) dialog.showModal();
+  else {
+    $('mission').hidden = true;
+    $('victory-report').hidden = false;
+    camera.invalidate();
+  }
+  lastStats = '';
+  syncHud();
+}
+$('end-replay').addEventListener('click', endReplay);
+$('victory-replay').addEventListener('click', () => watchReplay(null));
 $('new-button').addEventListener('click', () => newFortress($('fort-size').value));
 $('fold-controls').addEventListener('click', () => {
   const folded = !$('siege-console').hidden;
@@ -730,6 +777,7 @@ document.addEventListener('keydown', (event) => {
   if (
     !ready ||
     covered() ||
+    replay ||
     event.target.tagName === 'SELECT' ||
     event.ctrlKey ||
     event.metaKey ||
@@ -789,7 +837,7 @@ function tick(now) {
   previousFrame = now;
   // The battle goes on behind the report of a siege.
   if (!document.hidden && !overlay.open && !warMap.open) {
-    const step = now < slowUntil ? dt * 0.22 : dt;
+    const step = now < slowUntil ? dt * 0.22 : dt * (replay?.pace ?? 1);
     clock += step;
     pace.measure(dt);
     sim.update(step);
@@ -800,10 +848,11 @@ function tick(now) {
     if (heldPointer) aimThrough(heldPointer.x, heldPointer.y);
     audio.play(events, sim, view, clock);
     music.duck(events, dt);
-    award(tally.update(events, feats));
+    if (replay) replay.pace = replayPace(events, now);
+    else award(tally.update(events, feats));
     renderer.draw(sim, {
       ...settings,
-      aiming: !sim.armedBomb(),
+      aiming: !sim.armedBomb() && !replay,
       time: clock,
       sharpness: pace.sharpness,
       events,
@@ -815,7 +864,7 @@ function tick(now) {
     // Let the last blow land before the report covers it.
     if (!victoryRecorded && (sim.winningCost !== null || sim.lost)) {
       if (!slowUntil) slowUntil = now + (reduced.matches ? 0 : 1300);
-      if (now >= slowUntil + 1700) showOutcome();
+      if (now >= slowUntil + 1700) replay ? endReplay() : showOutcome();
     }
   }
   prepareNextFort();

@@ -118,11 +118,13 @@
         <div class="victory-score"><strong id="victory-cost"></strong><span id="victory-par"></span><span id="victory-best"></span></div>
         <div class="victory-actions"><button id="victory-new" type="button" data-analytics-cta="victory_new_fortress" data-analytics-action="new_mission">New fortress</button>
           <button id="victory-retry" type="button" data-analytics-cta="victory_retry" data-analytics-action="restart">Try cheaper</button>
+          <button id="victory-replay" type="button" data-analytics-cta="victory_replay" data-analytics-action="replay">Watch again</button>
           <button id="victory-share" type="button" data-analytics-cta="victory_share" data-analytics-action="share">Copy challenge</button></div>
         <button id="dismiss-victory" class="icon-button" aria-label="Dismiss victory report" data-analytics-ignore><svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg></button>
       </section>
     </section>
   <section class="siege-banner" id="siege-banner" aria-hidden="true" hidden></section>
+  <button class="primary-button end-replay" id="end-replay" data-analytics-ignore hidden>End replay</button>
   </header>
   <main inert>
     <section class="battleframe" aria-label="Siege field">

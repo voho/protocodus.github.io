@@ -585,6 +585,15 @@ export function createEffects() {
       }
       return;
     }
+    if (e.type === 'balloon-pop') {
+      kick(1.4, e.x);
+      for (let i = 0; i < (reduced ? 6 : 26); i++) {
+        const a = random() * TAU, speed = 40 + random() * 110;
+        particle('wood', e.x, e.y, Math.cos(a) * speed, Math.sin(a) * speed - 20, 2.2 + random() * 2, 0.7 + random() * 0.6, i % 2 ? '#a5402f' : '#dcc08c');
+      }
+      for (let i = 0; i < 5; i++) particle('smoke', e.x, e.y, (random() - 0.5) * 70, -20 - random() * 30, 16, 0.8);
+      return;
+    }
     if (e.type === 'scatter') {
       for (let i = 0; i < (reduced ? 2 : 9); i++) {
         const a = random() * TAU;
@@ -966,6 +975,7 @@ export function createEffects() {
       else if (sim.remoteBombs.has(shot)) add(shot.x, shot.y, 58, 0.75);
     }
     for (const pot of sim.firePots) add(pot.x, pot.y, 70, 0.8);
+    if (sim.balloon && sim.balloon.poppedAt === undefined) add(sim.balloon.x, sim.balloon.y - 26, 105, 0.8);
     for (const { x, y } of sim.sappers) add(x, y - 38, 60, 0.75);
     // The garrison carries enough light to stay in sight.
     for (const guard of sim.guards) add(guard.x, guard.y, guard.ward?.up ? 95 : 46, guard.ward?.up ? 0.6 : 0.42);

@@ -15,6 +15,7 @@ export const FEATS = [
   { id: 'intercept', name: 'Clay pigeon', text: 'Shoot a fire pot out of the air', met: ({ intercepts }) => intercepts > 0 },
   { id: 'sappers', name: 'Not one step', text: 'Stop two sappers in one siege', met: ({ sappers }) => sappers > 1 },
   { id: 'frozen', name: 'Cold snap', text: 'Fell three frozen orcs in one siege', met: ({ frozen }) => frozen > 2 },
+  { id: 'balloon', name: 'Air mail', text: 'Bring down a powder balloon', met: ({ balloons }) => balloons > 0 },
   { id: 'ogre', name: 'Giant slayer', text: 'Bring down an ogre', met: ({ ogres }) => ogres > 0 },
   { id: 'loot', name: 'Tomb raider', text: 'Break both strongboxes of a large fort', met: ({ loot }) => loot > 1 },
   { id: 'untouched', name: 'Fresh paint', text: 'Beat a bombardier without a scratch on either catapult', won: true,
@@ -31,7 +32,7 @@ export const FEATS = [
 export const cleanFeats = (saved) => (Array.isArray(saved) ? FEATS.filter(({ id }) => saved.includes(id)).map(({ id }) => id) : []);
 
 export function createTally(sim, stars) {
-  const tally = { sim, stars, shots: new Set(), fired: 0, over: false, streak: 0, intercepts: 0, sappers: 0, frozen: 0, ogres: 0, loot: 0 };
+  const tally = { sim, stars, shots: new Set(), fired: 0, over: false, streak: 0, intercepts: 0, sappers: 0, frozen: 0, ogres: 0, balloons: 0, loot: 0 };
   return {
     // The feats newly met by these events, or by winning.
     update(events, earned, won = false) {
@@ -48,6 +49,7 @@ export function createTally(sim, stars) {
           if (e.role === 'ogre') tally.ogres++;
         } else if (e.type === 'feat' && e.feat === 'intercept') tally.intercepts++;
         else if (e.type === 'feat' && e.feat === 'sapper') tally.sappers++;
+        else if (e.type === 'feat' && e.feat === 'balloon') tally.balloons++;
         else if (e.type === 'feat') tally.streak = Math.max(tally.streak, e.count);
       }
       tally.over = !sim.orcsRemaining;

@@ -406,6 +406,13 @@ try {
   assert.deepEqual(await player.evaluate((p) => [p.currentSrc, p.paused]), [nextTrack, false]);
   assert.match(await page.locator('#objective').textContent(), new RegExp('Best siege.*' + winningCost));
   await clearSmallKeep();
+  await report.getByRole('button', { name: 'Watch again' }).click();
+  const ending = page.getByRole('button', { name: 'End replay' });
+  await ending.waitFor();
+  await page.keyboard.press('Space');
+  await ending.waitFor({ state: 'hidden', timeout: 30000 });
+  assert.equal(+(await spent.textContent()), winningCost, 'The replay wins with the same shot, and takes no orders');
+  assert.ok(await report.isVisible(), 'The report returns after the replay');
   await switchFortress('#victory-retry');
   assert.match(page.url(), /#small\/1$/);
   assert.equal(await spent.textContent(), '0');
@@ -610,8 +617,8 @@ async function checkCampaign(browser, errors) {
   }
   await page.getByRole('button', { name: 'War map' }).click();
   await map.getByRole('button', { name: 'Workshop' }).click();
-  await map.getByRole('button', { name: /^Feats \d+\/16$/ }).click();
-  assert.equal(await map.locator('#feats li').count(), 16);
+  await map.getByRole('button', { name: /^Feats \d+\/17$/ }).click();
+  assert.equal(await map.locator('#feats li').count(), 17);
   assert.ok(await map.locator('#workshop').isHidden(), 'One panel at a time covers the map');
   await map.getByRole('button', { name: 'Close the war map' }).click();
   await checkRaid(page, map, settled);
@@ -656,6 +663,9 @@ async function checkRaid(page, map, settled) {
   assert.equal(await page.locator('.boon').count(), 3);
   const after = await page.evaluate(() => JSON.parse(localStorage.getItem('fortress.v1.raid')));
   assert.equal(after.run.fort, 2, 'The raid moves on before the boon is chosen');
+  await page.getByRole('button', { name: 'Watch again' }).click();
+  await page.getByRole('button', { name: 'End replay' }).click();
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('fortress.v1.raid'))), after, 'A replay is not paid twice');
   await page.locator('.boon').first().click();
   await page.locator('#result').waitFor({ state: 'hidden' });
   await settled();

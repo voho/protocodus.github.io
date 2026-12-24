@@ -14,7 +14,7 @@ export const REALMS = [
 // The crew learns each shot at a siege that suits it, and keeps it from then on.
 const lessons = { 1: ['small-stone', 'big-stone'], 2: ['small-bomb'], 4: ['fireball'], 6: ['big-bomb'],
   8: ['scatter-shot'], 11: ['frost-orb'], 14: ['siege-bomb'], 18: ['magic-bomb'] };
-const foeLessons = { 3: 'shield', 5: 'bomber', 7: 'shaman', 10: 'warlord', 12: 'sapper', 15: 'ogre' };
+const foeLessons = { 3: 'shield', 5: 'bomber', 7: 'shaman', 9: 'balloon', 10: 'warlord', 12: 'sapper', 15: 'ogre' };
 
 export const FOES = {
   shield: { name: 'Shieldbearer', tip: 'His shield soaks up the first blow. Hit him twice, or drop the roof on him and hit him again.' },
@@ -22,6 +22,7 @@ export const FOES = {
   shaman: { name: 'Shaman', tip: 'His ward burns up three small stones before it breaks. Frost shatters it, a falling floor ignores it, and it dies with his last warrior.' },
   sapper: { name: 'Sapper', tip: 'He runs at your catapult with a lit keg worth two pots. Lead your shot, or blow him up beside his own walls.' },
   ogre: { name: 'Ogre', tip: 'He must fall too. Every hit wears him down, frost doubles it, and a blow in mid-throw makes him drop his boulder.' },
+  balloon: { name: 'Powder balloon', tip: 'Two kegs hang under its basket. Hole the cloth while it drifts over the roofs, and the delivery is yours.' },
   warlord: { name: 'Warlord', tip: 'Two layers of plate, and his sentries reload faster while he stands.' },
 };
 
@@ -36,7 +37,7 @@ const roster = [
   ['Fenwatch', 'small', 'spire', 'night', 'clear', -14, 'stone', { bomber: 1 }, 'A single tall tower over black water.'],
   ['The Chanting House', 'small', 'stair-tower', 'night', 'clear', 8, 'wood', { shaman: 1 }, 'Violet light behind the shutters. That is a ward.'],
   ['Willow Locks', 'medium', 'linked-towers', 'dusk', 'rain', 12, 'mixed', { shaman: 1, shield: 1 }, 'Rain drowns fires in the open. Roofs keep them alive.'],
-  ['Drowned Abbey', 'medium', 'pillar-hall', 'night', 'rain', -16, 'stone', { shaman: 1, bomber: 1 }, 'Tall columns, heavy lintels, very little between.'],
+  ['Drowned Abbey', 'medium', 'pillar-hall', 'night', 'rain', -16, 'stone', { shaman: 1, bomber: 1, balloon: 1 }, 'Tall columns, heavy lintels, and a delivery due from above.'],
   ['Moonfen Hold', 'medium', 'gatehouse', 'night', 'clear', 9, 'mixed', { warlord: 1, shaman: 1, shield: 1 }, 'The first of the warlords has seen your fires.'],
   // Cinderstone
   ['Slag Row', 'medium', 'curtain-keep', 'dusk', 'clear', 15, 'steel', { shield: 2 }, 'Steel bends before it breaks. Freeze it and it does neither.'],
@@ -46,13 +47,13 @@ const roster = [
   ['Cinderstone Forge', 'large', 'citadel', 'dusk', 'clear', 11, 'steel', { warlord: 1, shield: 2, bomber: 1, ogre: 1 }, 'The forge itself. Bring down the hall and the fires go with it.'],
   // Frostpeak
   ['Icefall Post', 'medium', 'gatehouse', 'dawn', 'snow', -13, 'glass', { shield: 1, bomber: 1 }, 'Glass walls, thin air.'],
-  ['The Mirror Stair', 'medium', 'stair-tower', 'day', 'snow', 17, 'glass', { shaman: 2 }, 'Two wards overlap on the stair.'],
+  ['The Mirror Stair', 'medium', 'stair-tower', 'day', 'snow', 17, 'glass', { shaman: 2, balloon: 1 }, 'Two wards overlap on the stair.'],
   ['Avalanche Gate', 'large', 'curtain-keep', 'day', 'clear', -9, 'mixed', { bomber: 1, shield: 2, sapper: 2 }, 'A long wall and a short temper behind it.'],
   ['Whiteout', 'medium', 'pillar-hall', 'night', 'snow', 21, 'stone', { shaman: 1, shield: 2, bomber: 1 }, 'Mind the wind. It has opinions tonight.'],
   ['Frostpeak Bastion', 'large', 'gatehouse', 'dawn', 'snow', -15, 'mixed', { warlord: 1, shaman: 1, shield: 2, ogre: 1 }, 'Nobody has taken the Bastion from below. Start from below.'],
   // Crownfall
   ['Aqueduct Ward', 'large', 'linked-towers', 'day', 'clear', 12, 'stone', { shield: 3, bomber: 1, sapper: 2 }, 'The last road into the kingdom runs under these arches.'],
-  ['Goldleaf Court', 'large', 'curtain-keep', 'dusk', 'rain', -18, 'glass', { shaman: 2, shield: 2 }, 'A pleasure palace. Not for much longer.'],
+  ['Goldleaf Court', 'large', 'curtain-keep', 'dusk', 'rain', -18, 'glass', { shaman: 2, shield: 2, balloon: 1 }, 'A pleasure palace. Not for much longer.'],
   ['Stormspire', 'large', 'spire', 'night', 'storm', 14, 'mixed', { shaman: 1, bomber: 2, shield: 2 }, 'Gusts will take a high shot and put it where they please.'],
   ['King’s Stair', 'large', 'stair-tower', 'dawn', 'clear', -12, 'steel', { warlord: 1, shaman: 2, bomber: 1, shield: 2, sapper: 2 }, 'One more door between you and the throne.'],
   ['Crownfall Citadel', 'large', 'citadel', 'dusk', 'storm', 16, 'mixed', { warlord: 2, shaman: 2, bomber: 1, shield: 3, sapper: 1, ogre: 1 }, 'All of them. All at once. Bring the house down.'],
@@ -63,29 +64,29 @@ const roster = [
 const balance = [
   [7919, 70, 110, 250],
   [15838, 110, 190, 250],
-  [23757, 110, 175, 250],
-  [31676, 160, 270, 340],
-  [39595, 335, 375, 900],
-  [47514, 85, 125, 320],
-  [55433, 75, 105, 250],
-  [63352, 120, 265, 480],
-  [176000, 520, 610, 980],
-  [183919, 365, 565, 1080],
-  [87109, 100, 170, 280],
-  [95028, 230, 290, 530],
-  [102947, 285, 570, 910],
-  [110866, 400, 495, 1390],
-  [328243, 580, 870, 1400],
-  [126704, 370, 425, 680],
-  [134623, 240, 595, 1010],
-  [142542, 320, 515, 1120],
-  [255190, 750, 895, 1440],
-  [158380, 540, 1000, 1700],
-  [166299, 340, 1200, 1920],
-  [278947, 790, 1055, 1690],
-  [182137, 875, 920, 1470],
-  [608972, 390, 940, 1570],
-  [197975, 780, 1270, 2000],
+  [23757, 90, 110, 250],
+  [31676, 150, 195, 350],
+  [39595, 220, 295, 500],
+  [47514, 50, 80, 250],
+  [55433, 60, 90, 250],
+  [63352, 135, 275, 480],
+  [176000, 390, 525, 1090],
+  [183919, 300, 565, 970],
+  [87109, 110, 170, 290],
+  [95028, 210, 275, 470],
+  [102947, 210, 260, 660],
+  [110866, 420, 550, 1090],
+  [328243, 380, 645, 1380],
+  [126704, 270, 430, 730],
+  [134623, 215, 310, 590],
+  [142542, 305, 495, 970],
+  [255190, 425, 745, 1270],
+  [158380, 685, 1020, 1730],
+  [166299, 315, 480, 1310],
+  [278947, 695, 870, 1480],
+  [182137, 640, 880, 1500],
+  [608972, 365, 530, 1640],
+  [197975, 635, 970, 1650],
 ];
 
 export const SIEGES = roster.map(([name, size, style, phase, weather, wind, profile, garrison, brief], index) => {

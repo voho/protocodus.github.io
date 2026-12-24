@@ -15,10 +15,11 @@ for (const siege of SIEGES) {
   assert.equal(sim.themeIndex, REALMS[siege.realm].theme);
   const posted = {};
   for (const { role } of sim.guards) if (role) posted[role] = (posted[role] ?? 0) + 1;
-  // Sappers wait inside the gate, and an ogre stands on his own feet.
-  const { sapper, ogre, ...garrison } = siege.rules.garrison;
+  // Sappers wait inside the gate, an ogre stands on his own feet, and a balloon has none.
+  const { sapper, ogre, balloon, ...garrison } = siege.rules.garrison;
   assert.equal(Boolean(sim.ogre), Boolean(ogre));
   assert.deepEqual(posted, garrison, siege.name + ' posts the garrison its card shows');
+  assert.ok(sim.bodies.every((e) => e.kind !== 'block' || Math.abs(e.angle) < 0.06), siege.name + ' stands upright before the first shot');
   const [chest, two, three] = siege.stars;
   assert.ok(three < two && two < chest, siege.name + ' has star limits in order');
   assert.ok(chest >= 5 * AMMO[1].cost);

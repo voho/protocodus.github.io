@@ -16,6 +16,8 @@ function play({ size, seed, style, ammo, siege }, luck) {
   const sim = new FortressSimulation(size, seed, LAYOUT_VERSION, style, siege);
   const run = (seconds) => { for (let i = 0; i < seconds * 30 && sim.orcsRemaining; i++) sim.update(1 / 30); };
   let stale = 0;
+  // Every other game undermines the keep first and hunts the survivors after.
+  const [keep] = sim.level.sections, sapping = luck % 2 === 0;
   while (sim.orcsRemaining && !sim.lost && sim.spent < 1500 && sim.time < 400) {
     const guards = [...sim.guards, ...(sim.ogre?.health > 0 ? [{ x: sim.ogre.x, y: sim.ogre.y - 30 }] : [])];
     const bombers = guards.filter((g) => g.role === 'bomber');
@@ -23,14 +25,21 @@ function play({ size, seed, style, ammo, siege }, luck) {
     const barrels = sim.bodies.filter((e) => e.kind === 'barrel');
     const [sapper] = sim.sappers;
     // A runner has to be led by about the time a shot spends in the air.
-    const aim = sapper && random() < 0.7 ? { x: sapper.x + sapper.dir * 75, y: sapper.y - 16 }
+    let aim = sapper && random() < 0.7 ? { x: sapper.x + sapper.dir * 75, y: sapper.y - 16 }
       : barrels.length && random() < 0.3 ? pick(barrels) : target;
+    const digging = sapping && guards.length > 4 && !sapper;
+    if (digging) Object.assign(aim = {}, { x: keep.left + (keep.right - keep.left) * (0.15 + random() * 0.7), y: keep.base - keep.storey * (0.5 + random() * 1.6) });
     // Cheap shots for lone or exposed orcs, heavier ones for a crowd.
+    // A balloon over the roofs is worth a stone, led by the time it takes.
+    const { balloon } = sim, over = balloon && balloon.poppedAt === undefined && balloon.x + balloon.vx * 1.8;
+    const delivery = over > keep.left && over < keep.right && random() < 0.5;
+    if (delivery) aim = { x: over, y: balloon.y - 62 };
     const crowd = guards.filter((g) => Math.hypot(g.x - aim.x, g.y - aim.y) < 130).length;
     const breakers = ammo.filter((id) => stale < 3 && sim.garrison.wardOver(aim, sim.release) && (id === 'scatter-shot' || id === 'frost-orb'));
     // Whatever is not working gets replaced by something heavier.
     const options = ammo.filter((id) => stale > 2 ? cost.get(id) >= 45 : crowd > 1 ? cost.get(id) >= 20 : cost.get(id) <= 45);
-    const id = pick(breakers.length ? breakers : options.length ? options : ammo);
+    const heavy = ['big-stone', 'big-bomb', 'small-bomb'].filter((id) => ammo.includes(id));
+    const id = delivery ? 'small-stone' : digging ? pick(heavy) : pick(breakers.length ? breakers : options.length ? options : ammo);
     const nearer = aim.x < sim.level.sections[0].center ? 'left' : 'right';
     const side = sim.engines[nearer].hull > 0 && random() < 0.85 ? nearer : nearer === 'left' ? 'right' : 'left';
     sim.selectSide(side);

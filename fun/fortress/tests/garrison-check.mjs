@@ -191,4 +191,28 @@ for (const seed of [5, 6]) {
   assert.equal(runner.side, seed === 6 ? 'right' : 'left');
   assert.ok(seed === 6 ? runner.x > keep.right : runner.x < keep.left);
 }
-console.log('Fortress garrison checks passed: shields, wards, fire pots, frost, Scatter shot, strongboxes, sappers and the ogre.');
+
+// The balloon drops its kegs where it is hit, once, and leaves the headcount alone.
+const sky = field({ balloon: 1 }), { balloon } = sky, [below] = sky.level.sections;
+assert.equal(sky.orcsTotal, sky.guards.size);
+assert.ok(balloon.x < below.left || balloon.x > below.right, 'It starts clear of the roofs');
+assert.ok(sky.fire('small-stone', 80, 25));
+run(sky, 20, () => Math.abs(balloon.x - below.center) < 20);
+const powder = () => sky.bodies.filter((e) => e.kind === 'barrel').length, kegs = powder(), tall = sky.level.sections[0].skyline;
+assert.ok(balloon.y - 62 > tall, 'The view leaves room for it');
+balloon.blast({ x: balloon.x, y: balloon.y - 62 }, 60);
+balloon.blast({ x: balloon.x, y: balloon.y - 62 }, 60);
+assert.equal(powder(), kegs + 2);
+const drop = run(sky, 3);
+assert.equal(drop.filter((e) => e.type === 'balloon-pop').length, 1);
+assert.ok(drop.filter((e) => e.type === 'explosion').length >= 2, 'Both kegs go off');
+const pierced = field({ balloon: 1 });
+assert.ok(pierced.fire('small-stone', 80, 25));
+run(pierced, 0.5);
+const mark = pierced.balloon, near = mark.x < pierced.level.sections[0].center ? 'left' : 'right';
+pierced.selectSide(near);
+const shotAt = pierced.aimForPoint('small-stone', mark.x + mark.vx, mark.y - 62);
+assert.ok(pierced.fire('small-stone', shotAt.angle, shotAt.power));
+run(pierced, 4, () => mark.poppedAt !== undefined);
+assert.notEqual(mark.poppedAt, undefined, 'A stone holes the cloth');
+console.log('Fortress garrison checks passed: shields, wards, fire pots, frost, Scatter shot, strongboxes, sappers, the ogre and the balloon.');

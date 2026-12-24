@@ -16,7 +16,7 @@ function winning(over, events = [launch('big-bomb'), launch('big-bomb')], stars 
   return ids([...during, ...tally.update([], ids(during), true)]);
 }
 
-assert.equal(new Set(FEATS.map(({ id }) => id)).size, 16);
+assert.equal(new Set(FEATS.map(({ id }) => id)).size, 17);
 assert.deepEqual(winning(), []);
 assert.deepEqual(winning({}, [launch('small-bomb')]), ['one-shot']);
 assert.deepEqual(winning({}, [launch('small-stone'), launch('big-stone')]), ['mason'], 'A shot after the win does not count');
@@ -32,9 +32,9 @@ assert.deepEqual(winning({}, undefined, { 6: 3, 7: 3, 8: 3, 9: 3, 10: 2 }), []);
 const tally = createTally(siege(), {});
 const feat = (name, count) => ({ type: 'feat', feat: name, count });
 assert.deepEqual(ids(tally.update([feat('streak', 4), feat('sapper'), { type: 'loot' }, { type: 'faint', frozen: true }], [])), []);
-assert.deepEqual(ids(tally.update([feat('streak', 5), feat('sapper'), feat('intercept'), { type: 'loot' }, { type: 'faint', frozen: true }, { type: 'faint', frozen: true, role: 'ogre' }], [])),
-  ['frozen', 'intercept', 'loot', 'ogre', 'sappers', 'streak']);
-assert.deepEqual(tally.update([feat('streak', 6)], ['frozen', 'intercept', 'loot', 'ogre', 'sappers', 'streak']), [], 'A feat is earned once');
+assert.deepEqual(ids(tally.update([feat('streak', 5), feat('sapper'), feat('intercept'), feat('balloon'), { type: 'loot' }, { type: 'faint', frozen: true }, { type: 'faint', frozen: true, role: 'ogre' }], [])),
+  ['balloon', 'frozen', 'intercept', 'loot', 'ogre', 'sappers', 'streak']);
+assert.deepEqual(tally.update([feat('streak', 6)], ['balloon', 'frozen', 'intercept', 'loot', 'ogre', 'sappers', 'streak']), [], 'A feat is earned once');
 assert.deepEqual(cleanFeats(['storm', 'nonsense', 'one-shot', 'storm']), ['one-shot', 'storm']);
 assert.deepEqual(cleanFeats({}), []);
 console.log('Fortress feat checks passed: every feat, repeats, shots after the win and saved feats.');

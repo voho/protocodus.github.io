@@ -19,8 +19,8 @@ const wear = { 'small-stone': 1, stone: 1, 'big-stone': 2, 'scatter-shot': 2 };
 export function rollGarrison(difficulty, random) {
   const n = (low, high) => low + Math.floor(random() * (high - low + 1));
   if (difficulty === 'small') return random() < 0.5 ? { shield: 1 } : { bomber: 1 };
-  if (difficulty === 'medium') return { shield: n(1, 2), shaman: n(0, 1), bomber: 1, warlord: random() < 0.3 ? 1 : 0, sapper: n(0, 1) };
-  return { shield: n(2, 3), shaman: n(1, 2), bomber: n(1, 2), warlord: 1, sapper: n(1, 2), ogre: random() < 0.35 ? 1 : 0 };
+  if (difficulty === 'medium') return { shield: n(1, 2), shaman: n(0, 1), bomber: 1, warlord: random() < 0.3 ? 1 : 0, sapper: n(0, 1), balloon: random() < 0.35 ? 1 : 0 };
+  return { shield: n(2, 3), shaman: n(1, 2), bomber: n(1, 2), warlord: 1, sapper: n(1, 2), ogre: random() < 0.35 ? 1 : 0, balloon: random() < 0.4 ? 1 : 0 };
 }
 
 export const garrisonCost = (garrison = {}) => 10 * (garrison.shield || 0) + 35 * (garrison.shaman || 0) +

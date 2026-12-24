@@ -379,11 +379,72 @@ export function paintCape(c, sway) {
   path(c, [[-52, -160], [40, -160], [44, -60], [10 + sway, -8], [-46 + sway, -2], [-96 + sway * 1.4, -14], [-74, -70]], '#7d1f23', 5);
   path(c, [[-52, -160], [-20, -160], [-40, -60], [-64 + sway, -4], [-96 + sway * 1.4, -14], [-74, -70]], '#a32f2c', 0);
 }
+// The balloon, painted on 240 by 280 with the mouth of the bag at the bottom.
+export function paintBalloon(c) {
+  c.save();
+  c.translate(120, 130);
+  const bag = new Path2D('M0-122C74-122 112-72 112-12C112 46 60 82 34 122L-34 122C-60 82-112 46-112-12C-112-72-74-122 0-122Z');
+  c.fillStyle = '#cdb07c';
+  c.fill(bag);
+  c.save();
+  c.clip(bag);
+  // Gores of patched hide, dyed red one by one.
+  for (const [x, w] of [[-112, 34], [-46, 32], [14, 32], [78, 36]]) {
+    c.fillStyle = '#97392b';
+    c.beginPath();
+    c.moveTo(0, -130);
+    c.bezierCurveTo(x * 1.5, -90, x * 1.3, 40, x * 0.3, 130);
+    c.lineTo((x + w) * 0.3, 130);
+    c.bezierCurveTo((x + w) * 1.3, 40, (x + w) * 1.5, -90, 0, -130);
+    c.fill();
+  }
+  c.fillStyle = '#7f6a49';
+  for (const [x, y, w, h, turn] of [[-74, 22, 32, 26, 0.3], [64, -66, 30, 24, -0.4], [40, 60, 24, 20, 0.2]]) {
+    c.save(); c.translate(x, y); c.rotate(turn); c.fillRect(-w / 2, -h / 2, w, h);
+    c.strokeStyle = '#efdcae'; c.lineWidth = 2; c.setLineDash([4, 4]); c.strokeRect(-w / 2, -h / 2, w, h);
+    c.restore();
+  }
+  const shade = c.createRadialGradient(-38, -58, 12, 0, -10, 150);
+  shade.addColorStop(0, '#fff2cc70'); shade.addColorStop(0.35, '#fff2cc00'); shade.addColorStop(0.6, '#2a120c26'); shade.addColorStop(1, '#1d0c0ac0');
+  c.fillStyle = shade;
+  c.fillRect(-120, -130, 240, 260);
+  c.restore();
+  // The horde's mark: a tusked skull.
+  path(c, [[-36, -30], [-24, -58], [24, -58], [36, -30], [26, -6], [18, 14], [-18, 14], [-26, -6]], '#f2e6c4', 5);
+  for (const turn of [-1, 1]) {
+    path(c, [[8 * turn, -30], [26 * turn, -36], [24 * turn, -14], [11 * turn, -14]], INK, 0);
+    path(c, [[12 * turn, 12], [27 * turn, -4], [30 * turn, -28], [38 * turn, -2], [22 * turn, 20]], '#f2e6c4', 4);
+  }
+  // Netting carries the load down to the ropes.
+  c.strokeStyle = '#3b2a1c';
+  c.lineWidth = 3;
+  for (const y of [-74, 44]) { c.beginPath(); c.ellipse(0, y, y < 0 ? 87 : 88, 13, 0, 0.1, Math.PI - 0.1); c.stroke(); }
+  c.lineWidth = 6;
+  c.strokeStyle = INK;
+  c.stroke(bag);
+  path(c, [[-38, 112], [38, 112], [34, 128], [-34, 128]], '#5b3c26', 5);
+  c.restore();
+}
+export function paintBasket(c) {
+  path(c, [[72, 24], [168, 24], [158, 84], [82, 84]], '#96683a', 5);
+  c.strokeStyle = '#5a3a1e';
+  c.lineWidth = 3;
+  for (let y = 38; y < 80; y += 13) { c.beginPath(); c.moveTo(76, y); c.lineTo(164, y); c.stroke(); }
+  for (let x = 88; x < 160; x += 12) { c.beginPath(); c.moveTo(x, 28); c.lineTo(x + (120 - x) * 0.1, 80); c.stroke(); }
+  path(c, [[66, 16], [174, 16], [172, 32], [68, 32]], '#b98850', 5);
+}
 // A figure for the campaign's cards, drawn from the same art as the field.
 export function foePortrait(role) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 144;
   const c = canvas.getContext('2d');
+  if (role === 'balloon') {
+    c.translate(24, 2);
+    c.scale(0.4, 0.4);
+    c.save(); c.translate(0, 256); paintBasket(c); c.restore();
+    paintBalloon(c);
+    return canvas;
+  }
   c.translate(66, 140);
   c.scale(0.44, 0.44);
   if (role === 'sapper' || role === 'ogre') {

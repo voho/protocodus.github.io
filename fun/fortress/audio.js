@@ -39,6 +39,7 @@ const cues = {
   'pot-windup': [0.95, 0.3, 2],
   'pot-throw': [0.6, 0.2, 2],
   'sapper-run': [1.5, 0.5, 3],
+  'balloon-pop': [1.1, 0.3, 3],
   'ogre-roar': [1.9, 0.8, 4],
   'ogre-hurt': [0.9, 0.15, 3],
   'ogre-throw': [0.7, 0.3, 2],
@@ -412,6 +413,12 @@ function synthesize(sound) {
     case 'ogre-throw':
       growl(0, 0.3, 1.8, 66, 108, [360, 760], [600, 1050]);
       grit(0.03, 0.3, 0.5, 200, 1600, 0.08);
+      break;
+    case 'balloon-pop':
+      // A sharp tear, then the hot air rushing out.
+      grit(0, 0.08, 1.3, 400, 7200, 0.001);
+      ring(0, 0.2, 0.6, 210, 70);
+      grit(0.05, 0.9, 0.7, 700, 5200, 0.03, 600);
       break;
     case 'sapper-run':
       // Three grunts at a run over the hiss of the fuse.

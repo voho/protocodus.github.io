@@ -1,7 +1,10 @@
 // Everything the garrison's tradesmen put on the field besides themselves:
 // wards, fire pots, the damage they do to the engines, and the battle cries.
+import { CLOTH } from './balloon.js';
 import { WARD_RADIUS } from './garrison.js';
-import { drawFigure, drawOrcBoot, orcUnit, paintBoulder, paintFirePot } from './orc-art.js';
+import { drawFigure, drawOrcBoot, drawOrcPart, orcUnit, paintBalloon, paintBasket, paintBoulder, paintFirePot } from './orc-art.js';
+
+import { sprite } from './sprites.js';
 
 const TAU = Math.PI * 2;
 const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
@@ -51,6 +54,12 @@ export function createFoes() {
   const boulder = document.createElement('canvas');
   boulder.width = boulder.height = 96;
   paintBoulder(boulder.getContext('2d'), 48, 48, 40);
+  const cloth = document.createElement('canvas'), basket = document.createElement('canvas');
+  cloth.width = basket.width = 240;
+  cloth.height = 280;
+  basket.height = 120;
+  paintBalloon(cloth.getContext('2d'));
+  paintBasket(basket.getContext('2d'));
   const cries = [];
 
   function drawWards(ctx, sim, time, reduced) {
@@ -94,6 +103,47 @@ export function createFoes() {
       else ctx.drawImage(pot, -15, -17, 30, 30);
       ctx.restore();
     }
+  }
+
+  // Four painted pixels to a unit, like the figures that stand near it.
+  function drawBalloon(ctx, sim, time, reduced, screenScale) {
+    const { balloon } = sim;
+    if (!balloon) return;
+    const age = balloon.poppedAt === undefined ? -1 : sim.time - balloon.poppedAt;
+    if (age > 1.7) return;
+    ctx.save();
+    if (age >= 0) {
+      // The empty cloth folds up and flutters down after its cargo.
+      ctx.globalAlpha = Math.min(1, (1.7 - age) / 0.5);
+      ctx.translate(balloon.x + balloon.vx * age + Math.sin(age * 7) * 9, balloon.y - CLOTH.rise + 46 * age * age);
+      ctx.rotate(Math.sin(age * 5) * 0.5 * Math.min(1, age * 2));
+      ctx.scale(1 - 0.35 * Math.min(1, age * 2), 1 - 0.72 * Math.min(1, age * 2.4));
+      ctx.drawImage(cloth, -30, -35, 60, 70);
+      ctx.restore();
+      return;
+    }
+    ctx.translate(balloon.x, balloon.y);
+    ctx.rotate(reduced ? 0 : Math.sin(sim.time * 1.3) * 0.035 + balloon.vx * 0.0016);
+    ctx.strokeStyle = '#3b2a1c';
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    for (const x of [-1, 1]) {
+      ctx.moveTo(x * 14, -CLOTH.rise + 28); ctx.lineTo(x * 10, -9);
+      ctx.moveTo(x * 5, -CLOTH.rise + 32); ctx.lineTo(x * 5, -9);
+      ctx.moveTo(x * 9, 0); ctx.lineTo(x * 13, 4);
+    }
+    ctx.stroke();
+    const glow = 9 + (reduced ? 0 : 1.6 * Math.sin(time * 23));
+    drawOrcPart(ctx, 0, orcUnit(27, screenScale), screenScale);
+    ctx.drawImage(basket, -30, -14, 60, 30);
+    for (const x of [-1, 1]) sprite(ctx, 'keg', x * 13 - 12.7, -4, 25.4, 38);
+    ctx.drawImage(cloth, -30, -CLOTH.rise - 35, 60, 70);
+    ctx.globalCompositeOperation = 'screen';
+    const fire = ctx.createRadialGradient(0, -CLOTH.rise + 27, 0, 0, -CLOTH.rise + 27, glow * 2.2);
+    fire.addColorStop(0, '#ffd27acc'); fire.addColorStop(0.4, '#ff8a3066'); fire.addColorStop(1, '#ff5a0000');
+    ctx.fillStyle = fire;
+    ctx.fillRect(-24, -CLOTH.rise + 3, 48, 48);
+    ctx.restore();
   }
 
   function drawOgre(ctx, sim, time, reduced, screenScale) {
@@ -257,7 +307,7 @@ export function createFoes() {
         const gold = (last && e.count > 2 ? last.gold : 0) + e.gold;
         if (last && e.count > 2) Object.assign(last, { text, gold, age: 0.06, x: e.x, y: e.y, count: e.count });
         else cries.push({ streak: true, text, gold, age: 0, x: e.x, y: e.y, count: e.count });
-      } else cries.push({ text: e.feat === 'sapper' ? 'Sapper down!' : 'Shot down!', gold: e.gold || 0, age: 0, x: e.x, y: e.y - 14, count: 2 });
+      } else cries.push({ text: e.feat === 'sapper' ? 'Sapper down!' : e.feat === 'balloon' ? 'Bombs away!' : 'Shot down!', gold: e.gold || 0, age: 0, x: e.x, y: e.y - 14, count: 2 });
     }
     for (let i = cries.length - 1; i >= 0; i--) if ((cries[i].age += dt) > 1.9) cries.splice(i, 1);
   }
@@ -297,7 +347,7 @@ export function createFoes() {
     }
   }
 
-  return { drawWards, drawPots, drawSappers, drawOgre, drawOgreHealth, drawWarnings, drawEngines, updateCries, drawCries, reset() { cries.length = 0; } };
+  return { drawWards, drawPots, drawBalloon, drawSappers, drawOgre, drawOgreHealth, drawWarnings, drawEngines, updateCries, drawCries, reset() { cries.length = 0; } };
 }
 
 const ice = ['rgba(206,240,255,.5)', 'rgba(244,253,255,.85)'];

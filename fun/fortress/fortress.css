@@ -286,6 +286,11 @@ dialog li { padding-left: .12rem; }
 #objective .icon { width: .72rem; height: .72rem; color: var(--gold); vertical-align: -.08rem; }
 #gold-stat[data-low] strong { color: #ff9b72; }
 
+.end-replay { position: absolute; top: calc(100% + .7rem); left: 50%; translate: -50% 0; pointer-events: auto; }
+.end-replay[hidden] { display: none; }
+body:has(.end-replay:not([hidden])) #siege-console { opacity: .45; pointer-events: none; }
+body:has(.end-replay:not([hidden])) #aim-hint { visibility: hidden; }
+
 /* Campaign */
 .siege-banner { position: absolute; top: calc(100% + .7rem); left: 50%; translate: -50% 0; width: min(30rem,calc(100% - 1.4rem)); padding: .8rem 1.1rem; pointer-events: none; text-align: center;
   border: 1px solid #a48a5999; border-radius: .5rem; background: #1f2621e8; box-shadow: 0 .8rem 2.4rem #0008; animation: banner 7s ease both; }

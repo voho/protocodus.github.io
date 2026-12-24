@@ -2,6 +2,7 @@ import Matter from './vendor/matter.min.js';
 import { roofVertices, selectRoofs } from './roofs.js';
 import { FORTRESS_STYLES, planArchitecture } from './architecture.js';
 import { createGuardDefense, splitShot } from './guard-fire.js';
+import { balloonLane, createBalloon } from './balloon.js';
 import { createOgre } from './ogre.js';
 import { assignRoles, createGarrison, garrisonCost, rollGarrison } from './garrison.js';
 import { addGuardRig, balanceGuards, removeGuardRig, wakeGuardRig } from './guard-rig.js';
@@ -201,6 +202,7 @@ export function generateLevel(difficulty, seed, version = LAYOUT_VERSION, style 
   const rooms = heights.reduce((n, h, bay) => n + h - (architecture?.openFloors[bay] || 0), 0);
   const extraGuards = lookouts.length + (ward.outposts?.length ?? 0);
   const garrison = siege.garrison ?? (version >= 4 ? rollGarrison(difficulty, seededRandom(seed ^ 0x2f6a91c3)) : null);
+  if (garrison?.balloon) ward.skyline = balloonLane(ward).top;
   const par = siege.par ?? 5 * Math.round(((small ? 50 : large ? 170 : 100) + rooms * 1.5) / 5) +
     extraGuards * AMMO[0].cost + (garrison ? garrisonCost(garrison) : 0);
   const angle = large ? 24 : 38;
@@ -570,6 +572,9 @@ export class FortressSimulation {
     this.blastRandom = seededRandom(this.seed ^ 0xb1a574);
     this.shots = 0;
     this.spent = 0;
+    // Every order given to the crews, by weather tick. The same orders fell the same fort again.
+    this.orders = [];
+    this.script = null;
     this.lastFaint = -10;
     this.winningCost = null;
     this.side = 'left';
@@ -646,6 +651,7 @@ export class FortressSimulation {
     this.garrison = createGarrison(this);
     this.defend = createGuardDefense(this, shieldsBlast);
     this.ogre = level.garrison?.ogre ? createOgre(this) : null;
+    this.balloon = level.garrison?.balloon ? createBalloon(this) : null;
     this.orcsTotal = this.guards.size + (this.ogre ? 1 : 0);
     this.orcsRemaining = this.orcsTotal;
     Events.on(this.engine, 'collisionStart', (event) => this.collisions(event.pairs));
@@ -900,9 +906,7 @@ export class FortressSimulation {
         // floor. Leave occupied cells and the upper timberwork open.
         const reinforced = row === 0 ? c !== level.gate : zone === 'wall' ||
           zone !== 'gallery' && zone !== 'hall' && stage && row < (stage === 4 ? 4 : 2) && c !== stairBay && (c + pattern) % 2 === 0;
-        if (reinforced &&
-            !level.orcs.some(([bay, floor]) => bay === c && floor === row) &&
-            !level.barrels.some(([bay, floor]) => bay === c && floor === row)) {
+        if (reinforced && ![...level.orcs, ...level.barrels, ...level.strongboxes].some(([bay, floor]) => bay === c && floor === row)) {
           const cx = (columns[c] + columns[c + 1]) / 2;
           const h = storey - ROOF;
           if (row === 0 || zone === 'wall') {
@@ -1380,6 +1384,7 @@ export class FortressSimulation {
   fire(ammoId, angle, power) {
     const ammo = ammoById.get(ammoId);
     if (!ammo || !this.stats.ready || !Number.isFinite(angle) || !Number.isFinite(power) || !this.affords(ammo)) return false;
+    this.orders.push({ at: this.weatherTick, ammo: ammoId, angle, power, side: this.side });
     const { x, y } = this.release,
       r = ammo.radius,
       v = launchVelocity(angle, power, ammo, this.difficulty === 'large');
@@ -1457,12 +1462,28 @@ export class FortressSimulation {
   detonateRemote(ammoId, side) {
     const armed = this.armedBomb(ammoId, side);
     if (!armed) return false;
+    this.orders.push({ at: this.weatherTick, detonate: ammoId ?? true, side });
     this.explode(armed);
     return true;
   }
 
   detonateSiegeBomb() {
     return this.detonateRemote('siege-bomb');
+  }
+
+  replay(orders) {
+    this.script = orders.slice();
+  }
+
+  followScript() {
+    while (this.script?.[0]?.at === this.weatherTick) {
+      const { ammo, angle, power, side, detonate } = this.script.shift();
+      if (detonate) this.detonateRemote(detonate === true ? undefined : detonate, side);
+      else {
+        this.selectSide(side);
+        this.fire(ammo, angle, power);
+      }
+    }
   }
 
   resumePhysics() {
@@ -1495,12 +1516,14 @@ export class FortressSimulation {
 
   update(seconds) {
     if (!Number.isFinite(seconds) || seconds <= 0) return;
+    if (this.script) this.followScript();
     const rain = this.level.weather === 'rain' || this.level.weather === 'storm';
     if (!this.shots && !rain && !this.level.gust) return;
     const wasResting = this.resting;
     this.accumulator += Math.min(seconds, 0.125);
     while (this.accumulator + 1e-10 >= STEP) {
       this.accumulator -= STEP;
+      if (this.script) this.followScript();
       this.weatherTick++;
       const wind = this.wind;
       const gale = this.shots && Math.abs(wind) > 30;
@@ -1510,6 +1533,7 @@ export class FortressSimulation {
       this.ticks++;
       this.garrison.update(STEP);
       this.ogre?.update(STEP);
+      this.balloon?.update();
       if (this.ticks % 12 === 0) this.checkChest();
       // The other crew takes over from a wrecked catapult, once its last charge is spent.
       if (!this.engines[this.side].hull && !this.lost) this.selectSide(this.side === 'left' ? 'right' : 'left');
@@ -2128,6 +2152,7 @@ export class FortressSimulation {
     }
     this.garrison.absorbBlast(origin, radius);
     this.ogre?.blast(origin, radius);
+    this.balloon?.blast(origin, radius);
     if (!fireball) this.excavate(origin, radius);
   }
 
