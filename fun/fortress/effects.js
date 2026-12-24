@@ -945,6 +945,7 @@ export function createEffects() {
       else if (sim.remoteBombs.has(shot)) add(shot.x, shot.y, 58, 0.75);
     }
     for (const pot of sim.firePots) add(pot.x, pot.y, 70, 0.8);
+    for (const { x, y } of sim.sappers) add(x, y - 38, 60, 0.75);
     // The garrison carries enough light to stay in sight.
     for (const guard of sim.guards) add(guard.x, guard.y, guard.ward?.up ? 95 : 46, guard.ward?.up ? 0.6 : 0.42);
     // Each crew works by a lantern after dark.

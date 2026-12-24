@@ -12,7 +12,7 @@ export const starRow = (count, size = '') =>
 // Where each siege sits on its realm's painting, as a share of its panel.
 const camps = [[28, 82], [66, 66], [32, 49], [70, 33], [46, 14]];
 
-export function createWarMap({ progress, save, dailyBest, onMarch, onFree, onDaily }) {
+export function createWarMap({ progress, save, dailyBest, raid, onMarch, onFree, onDaily, onRaid }) {
   const dialog = $('war-map');
   let selected = nextSiege(progress);
   const portraits = {};
@@ -47,6 +47,7 @@ export function createWarMap({ progress, save, dailyBest, onMarch, onFree, onDai
     $('stars-won').textContent = starsWon(progress) + ' / ' + SIEGES.length * 3;
     const spare = starsLeft(progress);
     const best = dailyBest();
+    $('long-raid').querySelector('span').textContent = 'Long Raid' + (raid.run?.fort > 1 ? ' · fort ' + raid.run.fort : raid.best ? ' · best ' + raid.best : '');
     $('daily-siege').querySelector('span').textContent = 'Siege of the day' + (best ? ' · ' + best + ' gold' : '');
     const bargain = UPGRADES.some(({ id, costs }) => costs[progress.bought[id] || 0] <= spare);
     $('workshop-button').toggleAttribute('data-ready', bargain);
@@ -100,6 +101,7 @@ export function createWarMap({ progress, save, dailyBest, onMarch, onFree, onDai
     ($('workshop').querySelector(`[data-upgrade="${offer.dataset.upgrade}"]:enabled`) ?? $('workshop-button')).focus();
   });
   $('free-siege').addEventListener('click', onFree);
+  $('long-raid').addEventListener('click', onRaid);
   $('daily-siege').addEventListener('click', onDaily);
   $('close-map').addEventListener('click', () => dialog.close());
 
@@ -117,14 +119,19 @@ export function createWarMap({ progress, save, dailyBest, onMarch, onFree, onDai
 }
 
 const defeat = {
-  engines: ['The engines are lost', 'Both catapults are in splinters. Deal with the bombardiers first, or shoot their pots out of the air.'],
+  engines: ['The engines are lost', 'Both catapults are in splinters. Deal with bombardiers and sappers first, or shoot the pots out of the air.'],
   chest: ['The chest is empty', 'There is no gold left for another shot. Aim for posts and powder, and let the walls do the killing.'],
 };
 
-export function createReport({ onNext, onRetry, onMap }) {
+export function createReport({ onNext, onRetry, onMap, onBoon }) {
   const dialog = $('result');
   dialog.addEventListener('click', (event) => {
+    const boon = event.target.closest('[data-boon]')?.dataset.boon;
     const action = event.target.closest('[data-result]')?.dataset.result;
+    if (boon) {
+      dialog.close();
+      onBoon(boon);
+    }
     if (!action) return;
     dialog.close();
     ({ next: onNext, retry: onRetry, map: onMap })[action]();
@@ -147,6 +154,22 @@ export function createReport({ onNext, onRetry, onMap }) {
       const [title, advice] = defeat[reason];
       $('result-body').innerHTML = `<p class="kicker">${siege ? `Siege ${siege.number} · ${siege.name}` : 'Free siege'}</p><h2 id="result-title">${title}</h2><p>${advice}</p>
         <div class="result-actions">${button('retry', 'Try again', true)}${button('map', 'War map')}</div>`;
+      dialog.dataset.outcome = 'lost';
+      dialog.showModal();
+    },
+    raidWon(fort, { saved, spoils, run, boons }) {
+      $('result-body').innerHTML = `<p class="kicker">The Long Raid · fort ${fort}</p><h2 id="result-title">The fort has fallen</h2>
+        <p class="result-cost"><b>${run.gold} gold</b> · ${saved} saved + ${spoils} spoils</p>
+        <p>Hull ${run.hull.left} left, ${run.hull.right} right, after a night of repairs. Take one boon to fort ${run.fort}.</p>
+        <div class="boons">${boons.map(({ id, name, effect, icon: art }) => `<button class="boon" data-boon="${id}" data-analytics-cta="raid_boon" data-analytics-action="next">${icon(art)}<b>${name}</b><small>${effect}</small>${run.boons[id] ? `<i>${run.boons[id]} taken</i>` : ''}</button>`).join('')}</div>`;
+      dialog.dataset.outcome = 'won';
+      dialog.showModal();
+    },
+    raidOver(reason, fort, best) {
+      const [title, advice] = defeat[reason];
+      $('result-body').innerHTML = `<p class="kicker">The Long Raid · fort ${fort}</p><h2 id="result-title">${title}</h2>
+        <p class="result-cost"><b>${fort - 1} ${fort === 2 ? 'fort' : 'forts'} taken</b>${fort > best ? best ? ' · Your longest raid yet' : '' : ' · Your record ends at fort ' + best}</p><p>${advice}</p>
+        <div class="result-actions">${button('retry', 'Raid again', true)}${button('map', 'War map')}</div>`;
       dialog.dataset.outcome = 'lost';
       dialog.showModal();
     },

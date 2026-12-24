@@ -106,16 +106,18 @@ function bake() {
 // Tradesmen share the painted body. Their dyed tunics are recoloured once, and
 // what they carry is painted over it. All coordinates are the poses' own.
 const INK = '#17150f';
-const dyes = { shaman: [0.60, 0.42, 0.98], bomber: [0.88, 0.62, 0.22] };
-function dyedBody(dye, lift) {
+const dyes = { shaman: [0.60, 0.42, 0.98], bomber: [0.88, 0.62, 0.22], sapper: [0.30, 0.62, 0.52] };
+function dyedBody(dye, lift, boots = true) {
   const canvas = document.createElement('canvas');
   canvas.width = cellW;
   canvas.height = cellH;
   const c = canvas.getContext('2d', { willReadFrequently: true });
   c.setTransform(scale, 0, 0, scale, footX * scale, footY * scale);
   c.scale(-1, 1);
-  cut(c, 355, 753, 289, 247, -.43, -68, 83.43, 68);
-  cut(c, 69, 753, 286, 247, -83, -68, 82.57, 68);
+  if (boots) {
+    cut(c, 355, 753, 289, 247, -.43, -68, 83.43, 68);
+    cut(c, 69, 753, 286, 247, -83, -68, 82.57, 68);
+  }
   cut(c, 69, 23, 575, 762, -83, -bodyHeight + lift, 166, 210 - lift);
   const image = c.getImageData(0, 0, cellW, cellH), p = image.data;
   for (let i = 0; i < p.length; i += 4) {
@@ -194,7 +196,19 @@ export function paintFirePot(c, x, y, r) {
   c.restore();
 }
 
-export const figures = ['shaman', 'shaman-cast', 'bomber', 'bomber-windup', 'bomber-throw'];
+function paintKeg(c, x, y) {
+  c.save();
+  c.translate(x, y);
+  const wood = c.createLinearGradient(0, -34, 0, 34);
+  wood.addColorStop(0, '#e2603f'); wood.addColorStop(0.5, '#b5352a'); wood.addColorStop(1, '#6d1d1c');
+  path(c, [[-50, -28], [-22, -36], [22, -36], [50, -28], [54, 0], [50, 28], [22, 36], [-22, 36], [-50, 28], [-54, 0]], wood, 5);
+  for (const at of [-36, 24]) path(c, [[at, -34], [at + 12, -35], [at + 12, 35], [at, 34]], '#7f8a90', 3);
+  path(c, [[4, -24], [-14, 3], [-2, 3], [-8, 24], [14, -5], [2, -5]], '#ffd45e', 2.6);
+  stick(c, 50, -18, 72, -40, 5, '#d8c49a');
+  c.restore();
+}
+
+export const figures = ['shaman', 'shaman-cast', 'bomber', 'bomber-windup', 'bomber-throw', 'sapper'];
 let figureSheet;
 function bakeFigures() {
   const canvas = document.createElement('canvas');
@@ -210,7 +224,7 @@ function bakeFigures() {
       upperArm(c, 46, -146, 72, name === 'shaman' ? -118 : -150);
     }
     c.setTransform(1, 0, 0, 1, i * cellW, 0);
-    c.drawImage(dyedBody(dyes[role], lift), 0, 0);
+    c.drawImage(dyedBody(dyes[role], lift, role !== 'sapper'), 0, 0);
     place();
     if (role === 'shaman') {
       // A bone necklace and a hood of feathers over the helmet.
@@ -223,6 +237,12 @@ function bakeFigures() {
       staff(c, 74, name === 'shaman' ? 0.05 : 0.2, name === 'shaman' ? 0 : 36);
       upperArm(c, -48, -146, -64, -98);
       fist(c, -64, -92);
+    } else if (role === 'sapper') {
+      paintKeg(c, 2, -274);
+      for (const side of [-1, 1]) {
+        upperArm(c, 48 * side, -148, 50 * side, -244);
+        fist(c, 46 * side, -246);
+      }
     } else {
       // Raised arms swing from the shoulders to the pot, then follow through.
       const [handX, handY] = name === 'bomber' ? [30, -96] : name === 'bomber-windup' ? [-4, -238] : [92, -190];
@@ -301,6 +321,10 @@ export function foePortrait(role) {
   const c = canvas.getContext('2d');
   c.translate(66, 140);
   c.scale(0.44, 0.44);
+  if (role === 'sapper') {
+    c.scale(0.8, 0.8);
+    for (const boot of [leftBoot, rightBoot]) drawOrcPart(c, boot, 1);
+  }
   if (figures.includes(role)) drawFigure(c, role, 1);
   else {
     if (role === 'warlord') paintCape(c, 0);

@@ -15,7 +15,9 @@ for (const siege of SIEGES) {
   assert.equal(sim.themeIndex, REALMS[siege.realm].theme);
   const posted = {};
   for (const { role } of sim.guards) if (role) posted[role] = (posted[role] ?? 0) + 1;
-  assert.deepEqual(posted, siege.rules.garrison, siege.name + ' posts the garrison its card shows');
+  // Sappers wait inside the gate until the siege is under way.
+  const { sapper, ...garrison } = siege.rules.garrison;
+  assert.deepEqual(posted, garrison, siege.name + ' posts the garrison its card shows');
   const [chest, two, three] = siege.stars;
   assert.ok(three < two && two < chest, siege.name + ' has star limits in order');
   assert.ok(chest >= 5 * AMMO[1].cost);

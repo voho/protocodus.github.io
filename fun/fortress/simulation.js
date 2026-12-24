@@ -55,7 +55,7 @@ export const THEMES = [
   { id: 'crownfall', name: 'Crownfall Citadel' },
 ];
 
-function seededRandom(seed) {
+export function seededRandom(seed) {
   let state = seed >>> 0;
   return () => {
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
@@ -88,8 +88,8 @@ function terrainShoulder(points, start, end, targetY) {
 // How long frost keeps a piece brittle, and a guard stuck to the spot.
 const FROST_SECONDS = { block: 16, guard: 7 };
 const BRITTLE = 0.42;
-export const LOOT = 20;
-const ENGINE_HULL = 4;
+const LOOT = 20;
+export const ENGINE_HULL = 4;
 const STREAK_SECONDS = 1.6;
 
 export const LAYOUT_VERSION = 4;
@@ -576,14 +576,16 @@ export class FortressSimulation {
     this.clearAt = Infinity;
     this.cleared = false;
     this.siege = siege;
-    this.boost = { stone: 1, blast: 1, hull: 0, ...siege.boost };
+    this.boost = { stone: 1, blast: 1, hull: 0, bounty: 1, ...siege.boost };
     // Gold still in the war chest. A free siege has no limit.
     this.chest = siege.chest ?? Infinity;
     this.bounty = 0;
     this.lost = null;
     this.lastFired = 'left';
-    const hull = ENGINE_HULL + this.boost.hull;
-    this.engines = { left: { hull, full: hull }, right: { hull, full: hull } };
+    const full = ENGINE_HULL + this.boost.hull;
+    // A raid brings its catapults along in the state the last fort left them.
+    const { left = full, right = full } = siege.hull ?? {};
+    this.engines = { left: { hull: left, full }, right: { hull: right, full } };
     this.streak = { count: 0, until: 0 };
     this.buildTerrain();
     yield* this.buildFort(level.sections[0]);
@@ -1855,10 +1857,14 @@ export class FortressSimulation {
 
   // Gold from a broken strongbox pays for part of the siege, in any mode.
   loot(e) {
-    const gold = this.orcsRemaining ? Math.min(LOOT, this.spent) : 0;
-    this.spent -= gold;
-    Object.assign(this.emit('loot', e, 0.8), { gold, ...e.body.position });
+    Object.assign(this.emit('loot', e, 0.8), { gold: this.refund(LOOT), ...e.body.position });
     this.remove(e);
+  }
+
+  refund(amount) {
+    const gold = this.orcsRemaining ? Math.min(Math.round(amount * this.boost.bounty), this.spent) : 0;
+    this.spent -= gold;
+    return gold;
   }
 
   bendGirder(e) {
@@ -1912,7 +1918,7 @@ export class FortressSimulation {
     streak.count = this.time < streak.until ? streak.count + 1 : 1;
     streak.until = this.time + STREAK_SECONDS;
     if (streak.count < 2) return;
-    const gold = this.chest === Infinity ? 0 : 5;
+    const gold = this.chest === Infinity ? 0 : Math.round(5 * this.boost.bounty);
     this.bounty += gold;
     this.events.push({ type: 'feat', feat: 'streak', count: streak.count, gold, strength: Math.min(1, 0.3 + streak.count * 0.12),
       x: e.body.position.x, y: e.body.position.y - 16 });
@@ -2007,6 +2013,7 @@ export class FortressSimulation {
   freezeAt(origin, radius) {
     this.events.push({ type: 'frost', ...origin, radius, strength: 1 });
     this.garrison.breakWards(origin, radius);
+    this.garrison.freeze(origin, radius, this.time + FROST_SECONDS.guard);
     for (const e of this.bodies) {
       if (e.kind === 'projectile') continue;
       if (e.kind === 'torch') {

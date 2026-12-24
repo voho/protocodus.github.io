@@ -7,6 +7,7 @@ import { createMusic } from './music.js';
 import { createPace } from './pace.js';
 import { prepareAssets } from './assets.js';
 import { FOES, SIEGES, ammoOf, cleanProgress, isOpen, nextSiege, recordWin, siegeRules, starsFor } from './campaign.js';
+import { advance, cleanRaid, offer, raidOrders, spoilsOf, startRaid, take } from './raid.js';
 import { createReport, createWarMap, starRow } from './war-map.js';
 import { whenSpritesReady } from './sprites.js';
 
@@ -30,6 +31,7 @@ function readFortress() {
     const siege = SIEGES[parts[0] - 1];
     return ordersFor(siege && isOpen(progress, siege.number) ? siege : nextSiege(progress));
   }
+  if (id === 'raid') return raidOrders(raidRun());
   const size = validSize(id) ? id : null;
   const parseSeed = (word) => {
     const n = /^[0-9a-z]{1,7}$/.test(word ?? '') ? parseInt(word, 36) : 0;
@@ -52,6 +54,15 @@ function readFortress() {
 const progress = cleanProgress(stored('march', null));
 // A campaign siege is an ordinary fort with a fixed seed, plus its own rules.
 const ordersFor = (siege) => ({ size: siege.size, seed: siege.seed, version: 4, style: siege.style, siege: siegeRules(siege, progress) });
+const raid = cleanRaid(stored('raid', null));
+function raidRun() {
+  if (!raid.run) saveRaid(startRaid(rollSeed()));
+  return raid.run;
+}
+function saveRaid(run) {
+  raid.run = run;
+  store('raid', raid);
+}
 const initial = readFortress();
 let sim = new FortressSimulation(initial.size, initial.seed, initial.version, initial.style, initial.siege);
 const marching = () => SIEGES[sim.siege.march - 1];
@@ -87,6 +98,7 @@ function store(key, value) {
 
 function fortressKey(separator) {
   if (marching()) return 'march' + separator + marching().number;
+  if (sim.siege.raid) return 'raid';
   const parts = [sim.difficulty, sim.seed.toString(36)];
   if (sim.level.version > 1) parts.push('v' + sim.level.version);
   if (sim.styleChoice !== 'random') parts.push(sim.styleChoice);
@@ -185,8 +197,8 @@ $('sound-button').addEventListener('click', () => {
 function track(event, extra) {
   window.protocodusAnalytics?.track(event, {
     game_name: 'fortress',
-    game_mode: marching() ? 'campaign' : 'skirmish',
-    ...(marching() && { level: marching().number }),
+    game_mode: marching() ? 'campaign' : sim.siege.raid ? 'raid' : 'skirmish',
+    ...((marching() || sim.siege.raid) && { level: sim.siege.march ?? sim.siege.raid }),
     difficulty: sim.difficulty,
     ...extra,
   });
@@ -200,12 +212,12 @@ function syncHud() {
   $('orcs').textContent = s.orcsRemaining + ' / ' + s.orcsTotal;
   $('destruction').textContent = s.destruction + '%';
   const siege = marching();
-  const chest = s.chest + s.spent;
-  $('spent').textContent = siege ? s.spent + ' / ' + chest : String(s.spent);
+  const chest = s.chest + s.spent, limited = chest !== Infinity;
+  $('spent').textContent = limited ? s.spent + ' / ' + chest : String(s.spent);
   const gold = $('gold-stat');
-  gold.style.setProperty('--par-used', Math.min(1, s.spent / (siege ? chest : sim.level.par)));
-  gold.toggleAttribute('data-over', !siege && s.spent > sim.level.par);
-  gold.toggleAttribute('data-low', Boolean(siege) && s.chest < chest / 4);
+  gold.style.setProperty('--par-used', Math.min(1, s.spent / (limited ? chest : sim.level.par)));
+  gold.toggleAttribute('data-over', !limited && s.spent > sim.level.par);
+  gold.toggleAttribute('data-low', limited && s.chest < chest / 4);
   if (siege && !s.cleared) {
     const stars = starsFor(siege, s.spent);
     $('objective').innerHTML = starRow(stars) + (stars > 1 ? ' up to ' + siege.stars[stars - 1] + ' gold' : ' for a win');
@@ -388,12 +400,15 @@ function enterFortress(world) {
   const best = bests[fortressKey('.')];
   $('objective').hidden = false;
   $('objective').textContent = best ? 'Best siege · ' + best + ' gold' : 'Par · ' + level.par + ' gold';
-  $('gold-stat').title = siege ? 'Gold spent, and gold in the war chest' : 'Par for this fortress: ' + level.par + ' gold';
-  document.body.dataset.mode = siege ? 'march' : 'free';
-  $('march-title').hidden = !siege;
-  if (siege) $('march-title').textContent = siege.number + ' · ' + siege.name;
+  const { raid: fort } = sim.siege;
+  if (fort) $('objective').textContent = raid.best ? 'Your record · fort ' + raid.best : 'Your first raid';
+  $('gold-stat').title = siege || fort ? 'Gold spent, and gold in the war chest' : 'Par for this fortress: ' + level.par + ' gold';
+  document.body.dataset.mode = siege ? 'march' : fort ? 'raid' : 'free';
+  $('march-title').hidden = !siege && !fort;
+  $('march-title').textContent = siege ? siege.number + ' · ' + siege.name : 'Raid · fort ' + fort;
   const today = size === 'medium' && seed === dailySeed();
   showBanner(siege ? { kicker: 'Siege ' + siege.number, title: siege.name, text: siege.brief, foe: siege.newFoe, shots: siege.number > 1 ? siege.newAmmo : [] }
+    : fort ? { kicker: 'The Long Raid', title: 'Fort ' + fort, text: `${sim.chest} gold in the chest. What you save, you keep.`, shots: [] }
     : { kicker: today ? 'Siege of the day' : 'Free siege', title: sizeName + ' ' + layoutName, text: 'Par is ' + level.par + ' gold.', shots: [] });
   ammoButtons.forEach((button, i) => { button.hidden = Boolean(siege) && !siege.ammo.includes(AMMO[i].id); });
   document.body.dataset.phase = level.phase;
@@ -494,12 +509,18 @@ const map = createWarMap({
   dailyBest: () => bests['medium.' + dailySeed().toString(36) + '.v' + LAYOUT_VERSION],
   onMarch: march,
   onFree: () => newFortress(validSize(stored('size', 'small')) ? stored('size', 'small') : 'small', 'random'),
+  raid,
+  onRaid: () => requestFortress(raidOrders(raidRun())),
   onDaily: () => requestFortress({ size: 'medium', seed: dailySeed() }),
 });
 const report = createReport({
   onNext: () => march(SIEGES[marching().number]),
   onRetry: restartFortress,
   onMap: openMap,
+  onBoon: (id) => {
+    saveRaid(take(raid.run, id));
+    requestFortress(raidOrders(raid.run));
+  },
 });
 function openMap() {
   setGameMenu(false);
@@ -516,6 +537,7 @@ $('fort-size').addEventListener('change', (event) => newFortress(event.target.va
 $('fort-style').addEventListener('change', () => newFortress($('fort-size').value));
 function restartFortress() {
   if (marching()) march(marching());
+  else if (sim.siege.raid) requestFortress(raidOrders(raidRun()));
   else requestFortress({ size: sim.difficulty, seed: sim.seed, version: sim.level.version, style: sim.styleChoice });
 }
 $('restart-button').addEventListener('click', restartFortress);
@@ -568,7 +590,7 @@ function showHelp() {
   }
   $('dialog-body').innerHTML =
     '<div class="modal-kicker">' + icon('help') + 'Field guide</div><h2 id="dialog-title">How to play</h2>' +
-    '<p>Defeat every orc for the least gold. Your score locks when the last orc falls. The Iron March is a campaign of 25 sieges: win stars by spending little, and trade them for upgrades in the workshop.</p>' +
+    '<p>Defeat every orc for the least gold. Your score locks when the last orc falls. The Iron March is a campaign of 25 sieges: win stars by spending little, and trade them for upgrades in the workshop. The Long Raid is one chest against fort after fort: gold and damage carry over, and every win brings a boon.</p>' +
     '<ol><li><b>Choose a shot.</b> Each crew can fire again after 0.2 seconds with any ammunition. ' +
     'Bombs dig craters. Fireballs ignite timber and powder. Siege and Magic bombs stay armed after landing. ' +
     'The firing crew stays selected until the charge goes off. Click either half of the field or press Space to activate it. ' +
@@ -596,12 +618,29 @@ $('victory-new').addEventListener('click', () => newFortress(sim.difficulty));
 $('victory-retry').addEventListener('click', restartFortress);
 function showOutcome() {
   victoryRecorded = true;
-  if (sim.lost) {
+  if (sim.siege.raid) showRaidReport();
+  else if (sim.lost) {
     track('game_end', { result: 'lose', score: sim.spent, duration_seconds: Math.round(sim.time) });
     $('announcement').textContent = 'The siege is lost.';
     report.lost(sim.lost, marching());
   } else if (marching()) showSiegeReport(marching());
   else showReport();
+}
+function showRaidReport() {
+  const { raid: fort } = sim.siege, won = !sim.lost;
+  track('game_end', { result: won ? 'win' : 'lose', score: fort, duration_seconds: Math.round(sim.time) });
+  if (!won) {
+    $('announcement').textContent = 'The raid ends at fort ' + fort + '.';
+    report.raidOver(sim.lost, fort, raid.best);
+    raid.best = Math.max(raid.best, fort);
+    saveRaid(null);
+    return;
+  }
+  const { run } = raid, saved = sim.stats.chest, spoils = spoilsOf(run, sim.level.par);
+  // The march to the next fort is saved at once; leaving now only forfeits the boon.
+  saveRaid(advance(run, { chest: saved, spoils, engines: sim.engines }));
+  $('announcement').textContent = 'Fort ' + fort + ' has fallen. Choose a boon.';
+  report.raidWon(fort, { saved, spoils, run: raid.run, boons: offer(run) });
 }
 function showSiegeReport(siege) {
   const spent = sim.winningCost;

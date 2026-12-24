@@ -549,26 +549,13 @@ async function checkCampaign(browser, errors) {
   // Play on until the first siege is won, as a careless player might.
   await page.keyboard.press('2');
   const next = page.getByRole('button', { name: 'Next siege' });
-  const field = page.locator('#battlefield');
   const aims = await page.evaluate(async () => {
     const { FortressSimulation } = await import('./simulation.js');
     const { SIEGES, siegeRules } = await import('./campaign.js');
     const { size, seed, style } = SIEGES[0];
     return [...new FortressSimulation(size, seed, 4, style, siegeRules(SIEGES[0])).guards].map(({ x, y }) => ({ x, y }));
   });
-  for (let shot = 0; shot < 30 && !await next.isVisible(); shot++) {
-    const target = aims[shot % aims.length];
-    const point = await field.evaluate((canvas, { x, y }) => {
-      const pixel = new DOMPoint(x, y).matrixTransform(canvas.getContext('2d').getTransform());
-      const rect = canvas.getBoundingClientRect();
-      return [pixel.x * rect.width / canvas.width, pixel.y * rect.height / canvas.height];
-    }, target);
-    await page.mouse.move(...point);
-    await page.mouse.click(...point);
-    if (await page.locator('#result[open]').isVisible()) break;
-    await page.waitForTimeout(700);
-  }
-  await page.locator('#result[open]').waitFor({ timeout: 25000 });
+  await playOut(page, aims);
   const won = await next.isVisible();
   if (won) {
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('fortress.v1.march')));
@@ -616,7 +603,52 @@ async function checkCampaign(browser, errors) {
       `The map's controls fit at ${width} by ${height}`);
     await map.getByRole('button', { name: 'Close the war map' }).click();
   }
+  await checkRaid(page, map, settled);
   await page.close();
+}
+
+// Fire at where each orc stood until the siege is won or lost.
+async function playOut(page, aims) {
+  for (let shot = 0; shot < 30; shot++) {
+    const point = await page.locator('#battlefield').evaluate((canvas, { x, y }) => {
+      const pixel = new DOMPoint(x, y).matrixTransform(canvas.getContext('2d').getTransform());
+      const rect = canvas.getBoundingClientRect();
+      return [pixel.x * rect.width / canvas.width, pixel.y * rect.height / canvas.height];
+    }, aims[shot % aims.length]);
+    await page.mouse.move(...point);
+    await page.mouse.click(...point);
+    if (await page.locator('#result[open]').isVisible()) break;
+    await page.waitForTimeout(700);
+  }
+  await page.locator('#result[open]').waitFor({ timeout: 25000 });
+}
+
+async function checkRaid(page, map, settled) {
+  const aims = await page.evaluate(async () => {
+    const { FortressSimulation } = await import('./simulation.js');
+    const { raidOrders, startRaid } = await import('./raid.js');
+    const run = { ...startRaid(4242), gold: 1900 };
+    localStorage.setItem('fortress.v1.raid', JSON.stringify({ best: 5, run }));
+    const { size, seed, version, style, siege } = raidOrders(run);
+    return [...new FortressSimulation(size, seed, version, style, siege).guards].map(({ x, y }) => ({ x, y }));
+  });
+  await page.reload();
+  await page.locator('#preflight').waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: 'War map' }).click();
+  await map.getByRole('button', { name: 'Long Raid · best 5' }).click();
+  await map.waitFor({ state: 'hidden' });
+  assert.match(page.url(), /#raid$/);
+  assert.equal(await page.locator('#spent').textContent(), '0 / 1900', 'A raid resumes with the gold it had');
+  assert.ok(await page.locator('#restart-button').isHidden(), 'A raid has no second tries');
+  await page.keyboard.press('4');
+  await playOut(page, aims);
+  assert.equal(await page.locator('.boon').count(), 3);
+  const after = await page.evaluate(() => JSON.parse(localStorage.getItem('fortress.v1.raid')));
+  assert.equal(after.run.fort, 2, 'The raid moves on before the boon is chosen');
+  await page.locator('.boon').first().click();
+  await page.locator('#result').waitFor({ state: 'hidden' });
+  await settled();
+  assert.match(await page.locator('#march-title').textContent(), /fort 2$/);
 }
 
 async function unobstructed(controls) {
@@ -724,7 +756,7 @@ async function checkFallenTorch(page) {
       bodies: [],
       level: { phase: 'day', terrain, catapults: {},
         sections: [{ left: 400, base: 389, storey: 49, spans: [92], heights: [0], pattern: 0 }] },
-      projectiles: new Set(), guards: new Set(), firePots: [], engines: {},
+      projectiles: new Set(), guards: new Set(), firePots: [], sappers: [], engines: {},
       themeIndex: 1,
       terrain,
       stats: { ready: false, reloadRemaining: 0 },

@@ -1,7 +1,7 @@
 // Everything the garrison's tradesmen put on the field besides themselves:
 // wards, fire pots, the damage they do to the engines, and the battle cries.
 import { WARD_RADIUS } from './garrison.js';
-import { paintFirePot } from './orc-art.js';
+import { drawFigure, drawOrcBoot, orcUnit, paintFirePot } from './orc-art.js';
 
 const TAU = Math.PI * 2;
 const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
@@ -92,8 +92,59 @@ export function createFoes() {
     }
   }
 
+  function drawSappers(ctx, sim, time, reduced, screenScale) {
+    const unit = orcUnit(30, screenScale);
+    for (const s of sim.sappers) {
+      const frozen = s.frozenUntil > sim.time, stride = reduced || frozen ? 0 : Math.sin((sim.time - s.born) * 15);
+      ctx.save();
+      ctx.translate(s.x, s.y + 1.5);
+      ctx.scale(s.dir, 1);
+      for (const i of [0, 1]) {
+        const swing = i ? stride : -stride;
+        ctx.save();
+        ctx.translate(swing * 5, -Math.max(0, swing) * 4);
+        ctx.rotate(-swing * 0.35);
+        drawOrcBoot(ctx, i, unit, screenScale);
+        ctx.restore();
+      }
+      ctx.translate(0, -Math.abs(stride) * 2.6);
+      ctx.rotate(0.09 + stride * 0.045);
+      drawFigure(ctx, 'sapper', unit, screenScale);
+      if (!frozen) {
+        // The fuse end sits at (74, -316) on the painted figure.
+        const x = 74 * unit, y = -316 * unit;
+        const flare = (reduced ? 5 : 4.4 + 1.6 * Math.sin(time * 41)) * 1.5;
+        const glow = ctx.createRadialGradient(x, y, 0, x, y, flare);
+        glow.addColorStop(0, '#fffbe2'); glow.addColorStop(0.35, '#ffc23dd0'); glow.addColorStop(1, '#ff6a0000');
+        ctx.fillStyle = glow;
+        ctx.fillRect(x - flare, y - flare, flare * 2, flare * 2);
+      }
+      ctx.restore();
+      if (frozen) {
+        ctx.save();
+        ctx.translate(s.x, s.y - 17);
+        drawFrost(ctx, { ...s, kind: 'orc' }, sim.time);
+        ctx.restore();
+      }
+    }
+  }
+
   // A lit fuse of a warning: who is about to throw, and at which engine.
   function drawWarnings(ctx, sim, pixel) {
+    for (const s of sim.sappers) {
+      // The nearer he gets, the faster the mark over his head beats.
+      const way = (s.x - s.start) / (s.goal - s.start);
+      ctx.save();
+      ctx.globalAlpha = 0.65 + 0.35 * Math.cos((sim.time - s.born) * (6 + way * 16));
+      ctx.font = `900 ${Math.max(17, 19 * pixel)}px Cinzel, serif`;
+      ctx.textAlign = 'center';
+      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = '#2b120b';
+      ctx.fillStyle = way > 0.6 ? '#ff6a3c' : '#ffb24a';
+      ctx.strokeText('!', s.x, s.y - 52);
+      ctx.fillText('!', s.x, s.y - 52);
+      ctx.restore();
+    }
     for (const guard of sim.guards) {
       if (guard.windupAt === undefined) continue;
       const age = sim.time - guard.windupAt, beat = 0.6 + 0.4 * Math.cos(age * 17);
@@ -118,7 +169,7 @@ export function createFoes() {
   }
 
   function drawEngines(ctx, sim, pixel) {
-    const threatened = Boolean(sim.level.garrison?.bomber);
+    const threatened = Boolean(sim.level.garrison?.bomber || sim.level.garrison?.sapper);
     for (const [side, engine] of Object.entries(sim.engines)) {
       if (!threatened && engine.hull === engine.full) continue;
       const sling = sim.level.catapults[side], x = sling.x + (side === 'left' ? -62 : 62);
@@ -151,7 +202,7 @@ export function createFoes() {
         const gold = (last && e.count > 2 ? last.gold : 0) + e.gold;
         if (last && e.count > 2) Object.assign(last, { text, gold, age: 0.06, x: e.x, y: e.y, count: e.count });
         else cries.push({ streak: true, text, gold, age: 0, x: e.x, y: e.y, count: e.count });
-      } else cries.push({ text: 'Shot down!', gold: 0, age: 0, x: e.x, y: e.y - 14, count: 2 });
+      } else cries.push({ text: e.feat === 'sapper' ? 'Sapper down!' : 'Shot down!', gold: e.gold || 0, age: 0, x: e.x, y: e.y - 14, count: 2 });
     }
     for (let i = cries.length - 1; i >= 0; i--) if ((cries[i].age += dt) > 1.9) cries.splice(i, 1);
   }
@@ -185,7 +236,7 @@ export function createFoes() {
     }
   }
 
-  return { drawWards, drawPots, drawWarnings, drawEngines, updateCries, drawCries, reset() { cries.length = 0; } };
+  return { drawWards, drawPots, drawSappers, drawWarnings, drawEngines, updateCries, drawCries, reset() { cries.length = 0; } };
 }
 
 const ice = ['rgba(206,240,255,.5)', 'rgba(244,253,255,.85)'];

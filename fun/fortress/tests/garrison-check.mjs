@@ -106,4 +106,35 @@ const looted = run(vault, 0.1).filter((e) => e.type === 'loot');
 assert.equal(boxes().length, 0);
 assert.deepEqual(looted.map((e) => e.gold), [Math.min(20, paid)]);
 assert.equal(vault.spent, paid - looted[0].gold);
-console.log('Fortress garrison checks passed: shields, wards, fire pots, frost, Scatter shot and strongboxes.');
+
+// A sapper who arrives costs the engine two hull; one shot down pays a bounty.
+const runner = (rules) => {
+  const sim = field({ sapper: 1 }, rules);
+  assert.ok(sim.fire('small-stone', 80, 25));
+  run(sim, 12, () => sim.sappers.length > 0);
+  assert.equal(sim.sappers.length, 1);
+  return sim;
+};
+const slow = runner();
+const { left: engine } = slow.engines;
+const guards = slow.orcsTotal;
+run(slow, 25, () => !slow.sappers.length);
+assert.equal(engine.hull, engine.full - 2);
+assert.equal(slow.orcsTotal, guards, 'A sapper is never one of the orcs to beat');
+run(slow, 30);
+assert.equal(engine.hull, engine.full - 2, 'One sapper runs once');
+
+const quick = runner();
+run(quick, 4);
+const [sapper] = quick.sappers, halted = sapper.x;
+quick.freezeAt({ x: sapper.x, y: sapper.y }, 60);
+run(quick, 1);
+assert.equal(sapper.x, halted, 'Frost stops him in his tracks');
+quick.spent = 50;
+quick.garrison.absorbBlast({ x: sapper.x, y: sapper.y }, 40);
+const blown = run(quick, 0.1);
+assert.equal(quick.sappers.length, 0);
+assert.equal(quick.spent, 40);
+assert.ok(blown.some((e) => e.type === 'explosion' && e.material === 'barrel'), 'His keg goes off where he falls');
+assert.equal(quick.engines.left.hull, quick.engines.left.full);
+console.log('Fortress garrison checks passed: shields, wards, fire pots, frost, Scatter shot, strongboxes and sappers.');

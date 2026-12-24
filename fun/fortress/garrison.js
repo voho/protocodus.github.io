@@ -5,9 +5,12 @@
 //             frost, or bring the floor down underneath it
 //   bomber    lobs fire pots at the catapult that fired last
 //   warlord   two layers of plate, and the sentries reload faster around him
+//   sapper    leaves the fort and runs at the catapult with a lit powder keg.
+//             He is not one of the defenders to beat, only a danger on its way
 export const ROLES = ['shield', 'shaman', 'bomber', 'warlord'];
 export const WARD_RADIUS = 88;
 const WARD_STRENGTH = 3, WARD_RECOVERY = 10;
+const SAPPER_SPEED = 50, SAPPER_BOUNTY = 10;
 const WINDUP = 1.15, POT_RADIUS = 8, GRAVITY = 680;
 const armor = { shield: 1, warlord: 2 };
 // How much of a ward each shot wears away. Anything unlisted breaks it.
@@ -16,12 +19,12 @@ const wear = { 'small-stone': 1, stone: 1, 'big-stone': 2, 'scatter-shot': 2 };
 export function rollGarrison(difficulty, random) {
   const n = (low, high) => low + Math.floor(random() * (high - low + 1));
   if (difficulty === 'small') return random() < 0.5 ? { shield: 1 } : { bomber: 1 };
-  if (difficulty === 'medium') return { shield: n(1, 2), shaman: n(0, 1), bomber: 1, warlord: random() < 0.3 ? 1 : 0 };
-  return { shield: n(2, 3), shaman: n(1, 2), bomber: n(1, 2), warlord: 1 };
+  if (difficulty === 'medium') return { shield: n(1, 2), shaman: n(0, 1), bomber: 1, warlord: random() < 0.3 ? 1 : 0, sapper: n(0, 1) };
+  return { shield: n(2, 3), shaman: n(1, 2), bomber: n(1, 2), warlord: 1, sapper: n(1, 2) };
 }
 
 export const garrisonCost = (garrison = {}) => 10 * (garrison.shield || 0) + 35 * (garrison.shaman || 0) +
-  15 * (garrison.bomber || 0) + 40 * (garrison.warlord || 0);
+  15 * (garrison.bomber || 0) + 10 * (garrison.sapper || 0) + 40 * (garrison.warlord || 0);
 
 // Hand the trades to orcs whose post suits them.
 export function assignRoles(sim, garrison, random) {
@@ -54,6 +57,8 @@ export function assignRoles(sim, garrison, random) {
 
 export function createGarrison(sim) {
   const pots = sim.firePots = [];
+  const sappers = sim.sappers = [];
+  let waiting = sim.level.garrison?.sapper || 0, nextSapper = 9;
   let randomState = (sim.seed ^ 0x6d2b79f5) >>> 0;
   function random() {
     randomState = (Math.imul(randomState, 1664525) + 1013904223) >>> 0;
@@ -200,6 +205,43 @@ export function createGarrison(sim) {
     }
   }
 
+  function sendSapper() {
+    const other = sim.lastFired === 'left' ? 'right' : 'left';
+    const side = sim.engines[sim.lastFired].hull > 0 ? sim.lastFired : other;
+    const keep = sim.level.sections[0], x = side === 'left' ? keep.left + 12 : keep.right - 12;
+    const sapper = { x, y: sim.terrainHeight(x), start: x, side, dir: side === 'left' ? -1 : 1, born: sim.time, frozenUntil: 0,
+      goal: sim.level.catapults[side].x + (side === 'left' ? -20 : 20) };
+    sappers.push(sapper);
+    waiting--;
+    nextSapper = sim.time + 15 + random() * 7;
+    sim.events.push({ type: 'sapper-run', x, y: sapper.y - 16, strength: 0.7 });
+  }
+
+  function advanceSappers(dt) {
+    for (const sapper of sappers.slice()) {
+      const { side } = sapper, chest = { x: sapper.x, y: sapper.y - 20 };
+      // He hops over a spent stone in the grass; only one still flying or rolling floors him.
+      for (const { radius, body: { position: p, speed } } of sim.projectiles)
+        if (speed > 1 && Math.hypot(p.x - chest.x, p.y - chest.y) < radius + 17) sapper.hit = true;
+      if (sapper.hit) {
+        sappers.splice(sappers.indexOf(sapper), 1);
+        sim.events.push({ type: 'faint', ...chest, material: 'orc', strength: 0.6, id: Math.round(sapper.start), role: 'sapper',
+          frozen: false, vx: sapper.dir * -60, vy: -90, angle: 0, gunAngle: side === 'left' ? Math.PI : 0 });
+        sim.events.push({ type: 'feat', feat: 'sapper', gold: sim.refund(SAPPER_BOUNTY), ...chest, strength: 0.7 });
+        // His keg is real powder. Close to the walls it does your work for you.
+        sim.explode(sim.add('barrel', 'barrel', chest.x, chest.y - 14, 24, 32, 'powder'));
+      } else if ((sapper.goal - sapper.x) * sapper.dir <= 0) {
+        sappers.splice(sappers.indexOf(sapper), 1);
+        sim.events.push({ type: 'explosion', ...chest, radius: 95, material: 'barrel', strength: 0.8 });
+        sim.damageEngine(side);
+        sim.damageEngine(side);
+      } else if (sim.time >= sapper.frozenUntil) {
+        sapper.x += sapper.dir * SAPPER_SPEED * dt;
+        sapper.y = sim.terrainHeight(sapper.x);
+      }
+    }
+  }
+
   return {
     wardOver,
     able,
@@ -210,8 +252,13 @@ export function createGarrison(sim) {
         const { x, y } = shaman.body.position, gap = Math.hypot(origin.x - x, origin.y - y) - WARD_RADIUS;
         if (gap > 0 && gap < radius * 0.6) wearWard(shaman, 2, origin);
       }
+      for (const sapper of sappers) if (Math.hypot(sapper.x - origin.x, sapper.y - 16 - origin.y) < radius * 0.8) sapper.hit = true;
       for (let i = pots.length - 1; i >= 0; i--)
         if (Math.hypot(pots[i].x - origin.x, pots[i].y - origin.y) < radius) burst(i);
+    },
+    freeze(origin, radius, until) {
+      for (const sapper of sappers)
+        if (Math.hypot(sapper.x - origin.x, sapper.y - 16 - origin.y) < radius) Object.assign(sapper, { frozenAt: sim.time, frozenUntil: until });
     },
     breakWards(origin, radius) {
       for (const shaman of sim.guards) {
@@ -221,7 +268,11 @@ export function createGarrison(sim) {
     },
     update(dt) {
       guardWards();
-      if (sim.orcsRemaining && !sim.lost) bombard();
+      if (sim.orcsRemaining && !sim.lost) {
+        bombard();
+        if (waiting && sim.time >= nextSapper) sendSapper();
+        advanceSappers(dt);
+      }
       if (pots.length) advancePots(dt);
     },
   };

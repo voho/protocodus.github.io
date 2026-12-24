@@ -1326,6 +1326,7 @@ export function createRenderer(canvas) {
     }
     // One transform per piece avoids pushing the entire canvas drawing state for each body.
     ctx.save();
+    foes.drawSappers(ctx, sim, t, reducedMotion, cssW / view.width);
     const cameraX = shake.x - view.x,
       cameraY = shake.y - view.y;
     for (const b of bodies) {
