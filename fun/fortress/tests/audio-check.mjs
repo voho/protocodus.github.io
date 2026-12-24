@@ -6,7 +6,8 @@ export async function checkFortressAudio(page) {
   const sounds = await page.evaluate(async () => {
     const { createAudio } = await import('./audio.js');
     const { stormStrikeTime } = await import('./weather-effects.js');
-    await createAudio().prepare();
+    const bank = createAudio();
+    await Promise.all([bank.prepare(), bank.prepareWeather()]);
     const liveContext = window.AudioContext;
     let offline, sources, frames;
     window.AudioContext = class extends OfflineAudioContext {
@@ -73,7 +74,7 @@ export async function checkFortressAudio(page) {
         }
         return Math.sqrt(jump / derivative);
       });
-      return { rms, brightness: Math.sqrt(change / energy), tail: tail / energy, lateEnergy, releaseEnergy, width: stereoDifference / energy,
+      return { rms, energy, brightness: Math.sqrt(change / energy), tail: tail / energy, lateEnergy, releaseEnergy, width: stereoDifference / energy,
         seams, loops: loops.map((source) => source.loopEnd - source.loopStart),
         claps: recorded.filter((source) => !source.loop).map((source) => source.buffer.duration) };
     }
@@ -98,6 +99,8 @@ export async function checkFortressAudio(page) {
         gust: await render({}, { condition: 'clear', wind: 75 }),
         paused: await render({}, { condition: 'storm', wind: 70, strike: true, pause: true }),
         blast: await render({ type: 'explosion' }),
+        cry: await render({ type: 'faint' }),
+        bell: await render({ type: 'far-bell', strength: 0.5 }),
         magicRelease: await render({ type: 'explosion', material: 'magic-bomb' }),
       };
     } finally {
@@ -122,6 +125,8 @@ export async function checkFortressAudio(page) {
   assert.ok(rolls.every((seconds) => seconds > 8) && new Set(rolls).size === 3, 'Strikes use three separate field recordings');
   assert.ok(sounds.paused.rms[0] > 0.001 && sounds.paused.lateEnergy < sounds.storm.lateEnergy * 0.0001,
     'Pausing fades active rain, wind and thunder');
+  assert.ok(sounds.blast.energy > 1.2 * sounds.cry.energy, 'A blast is louder than a cry');
+  assert.ok(sounds.bell.rms[1] > 0.001 && sounds.bell.energy < sounds.blast.energy / 4, 'A far bell stays behind the battle');
   assert.ok(sounds.magicRelease.releaseEnergy > sounds.blast.releaseEnergy * 2 && sounds.magicRelease.releaseEnergy > 0.0001,
     'The magic release still rings after the ordinary blast has decayed');
   return sounds;
