@@ -94,7 +94,8 @@ export function createBoard(stage, puzzle, { theme, fx }) {
   let held = -1, hovered = -1, hinted = -1, hintUntil = -1, leftAt = -1;
   batch.flush();
   stage.invalidateShadows?.();
-  stage.frame(tray.half, tray.half);
+  // Wide enough to show the arrow outside the gate on a narrow screen.
+  stage.frame(tray.half + 0.3, tray.half);
 
   const goal = (piece, cell) => [cellX(cell) + (piece.down ? 0 : piece.reach), cellZ(cell) + (piece.down ? piece.reach : 0)];
   const dust = (piece) => fx.sparks.burst({

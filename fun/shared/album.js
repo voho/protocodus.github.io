@@ -4,7 +4,8 @@
 import { WORLDS, LEVELS_PER_WORLD, createJourney } from './journey.js';
 import { THEMES } from './themes.js';
 
-const KEY = 'puzzle-stickers', GAMES = ['zipper', 'patcher', 'nester', 'slider'];
+const KEY = 'puzzle-stickers';
+export const GAMES = ['zipper', 'patcher', 'nester', 'slider'];
 const NAMES = {
   jungle: ['Butterfly', 'Mushroom', 'Palm tree', 'Frog'],
   ocean: ['Fish', 'Coral', 'Treasure chest', 'Octopus'],
@@ -33,6 +34,7 @@ export const STICKERS = [
   { id: 'rush-5', name: 'Ringed planet', how: 'Solve 5 boards in one rush', test: (all) => all.some(({ rush }) => rush >= 5) },
   { id: 'rush-10', name: 'Moon base', how: 'Solve 10 boards in one rush', test: (all) => all.some(({ rush }) => rush >= 10) },
   { id: 'built', name: 'Racing cart', how: 'Build a board and solve it', test: (all) => all.some(({ built }) => built) },
+  { id: 'daily-four', name: 'Trophy', how: 'Solve all four daily puzzles on one day', test: (all) => all.every(({ day }) => day && day === all[0].day) },
 ];
 /* Where a sticker's picture is on the sheet. */
 export const picture = (sticker) => { const at = STICKERS.indexOf(sticker); return `--x: ${at % 6}; --y: ${Math.floor(at / 6)}`; };
@@ -47,7 +49,7 @@ export function createAlbum({ dialog, storage = globalThis.localStorage }) {
     /* Look for stickers earned since the last time, `met` among them, and return them. */
     collect(met) {
       const all = GAMES.map((game) => ({
-        journey: createJourney(game, storage), run: parsed(`${game}-daily`)?.run || 0,
+        journey: createJourney(game, storage), run: parsed(`${game}-daily`)?.run || 0, day: parsed(`${game}-daily`)?.day,
         hard: Boolean(read(`${game}-best-hard`)), rush: Number(read(`${game}-rush-best`)) || 0, built: Boolean(read(`${game}-built`)),
       }));
       const fresh = STICKERS.filter((sticker) => !earned.has(sticker.id) && (sticker.id === met || sticker.test?.(all)));

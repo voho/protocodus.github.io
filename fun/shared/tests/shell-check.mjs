@@ -43,7 +43,7 @@ let clock = 0, tick;
 const context = vm.createContext({
   document, window, location, dailySeed, THEMES, ...journey,
   createJourney: (game) => journey.createJourney(game, { getItem: (key) => storage.get(key), setItem: (key, value) => storage.set(key, value) }),
-  createMap: () => ({ open() {} }), createAlbum: () => ({ count: 0, collect: () => [], open() {} }), picture: () => '', STICKERS: [], randomSeed: () => 'newseed',
+  createMap: () => ({ open() {} }), createAlbum: () => ({ count: 0, collect: () => [], open() {} }), picture: () => '', STICKERS: [], GAMES: ['zipper', 'patcher', 'nester', 'slider'], randomSeed: () => 'newseed',
   history: { replaceState(_state, _title, hash) { location.hash = hash; } },
   localStorage: { getItem: (key) => storage.get(key), setItem: (key, value) => storage.set(key, value) },
   performance: { now: () => clock }, setInterval(callback) { tick = callback; },
@@ -158,8 +158,9 @@ $('[data-action="daily"]').emit('click');
 for (let i = 0; i < 2; i++) {
   shell.begin();
   shell.showWin({ ms: shell.finish(), assisted: false });
-  assert.match($('[data-dialog="win"]').querySelector('[data-win-note]').textContent, /4 days in a row/, 'solving it again does not count twice');
+  assert.match($('[data-dialog="win"]').querySelector('[data-win-note]').textContent, /4 days in a row! 1 of 4 today/, 'solving it again does not count twice');
 }
+assert.equal($('[data-dialog="win"]').querySelector('[data-action="next"] span').textContent, 'Patcher', 'the daily board of the next puzzle follows');
 $('[data-dialog="win"]').close();
 // A rush: the clock runs down over many boards and only waits for the first move.
 const beforeRush = location.hash;

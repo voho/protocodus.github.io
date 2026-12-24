@@ -9,7 +9,7 @@ const dialog = { addEventListener() {} };
 const ids = (stickers) => stickers.map(({ id }) => id);
 const album = createAlbum({ dialog, storage: kept });
 
-assert.equal(new Set(ids(STICKERS)).size, 39, 'thirty-nine different stickers');
+assert.equal(new Set(ids(STICKERS)).size, 40, 'forty different stickers');
 assert.equal(picture(STICKERS[7]), '--x: 1; --y: 1');
 assert.deepEqual(album.collect(), [], 'nothing is given away');
 assert.deepEqual(ids(album.collect('ocean-creature')), ['ocean-creature']);
@@ -26,7 +26,11 @@ storage.set('zipper-rush-best', '6');
 assert.deepEqual(ids(album.collect()), ['daily', 'all-three', 'streak', 'hard', 'rush-5']);
 
 storage.set('nester-daily', JSON.stringify({ day: '20260105', run: 1 }));
+for (const game of ['zipper', 'patcher']) storage.set(`${game}-daily`, JSON.stringify({ day: '20260105', run: 1 }));
+assert.deepEqual(album.collect(), [], 'three daily boards are not four');
+storage.set('slider-daily', JSON.stringify({ day: '20260105', run: 1 }));
+assert.deepEqual(ids(album.collect()), ['daily-four']);
 const later = createAlbum({ dialog, storage: kept });
-assert.equal(later.count, 9, 'a broken streak keeps its sticker');
+assert.equal(later.count, 10, 'a broken streak keeps its sticker');
 assert.deepEqual(later.collect(), []);
-console.log('Album checks passed: thirty-nine stickers, earned once and kept.');
+console.log('Album checks passed: forty stickers, earned once and kept.');

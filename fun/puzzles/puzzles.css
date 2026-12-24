@@ -47,6 +47,9 @@
 .game-switch a:active { transform: scale(0.96); }
 .game-switch a[aria-current="page"] { background: var(--accent); border-color: var(--accent); color: var(--ink); cursor: default; box-shadow: var(--glow), inset 0 1px 0 rgba(255, 255, 255, 0.35); }
 .game-switch svg { width: 36px; height: 36px; flex: none; }
+/* Today's daily board of this puzzle is solved. */
+.game-switch a { position: relative; }
+.game-switch .daily-done::after { content: '✓'; position: absolute; right: -4px; top: -4px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: #ffd54a; color: #1a1420; font-size: 0.8rem; font-weight: 700; line-height: 1; }
 .world-chip { margin-top: 8px; font-size: 0.8125rem; }
 
 .stars span { gap: 1px; min-height: 48px; padding: 0 12px; }

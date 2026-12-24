@@ -4,7 +4,7 @@ import { randomSeed } from './rng.js';
 import { THEMES, dailySeed } from './themes.js';
 import { WORLDS, LEVELS_PER_WORLD, TO_OPEN_NEXT, createJourney } from './journey.js';
 import { createMap } from './map.js';
-import { createAlbum, picture, STICKERS } from './album.js';
+import { createAlbum, picture, STICKERS, GAMES } from './album.js';
 
 const DIFFICULTIES = ['easy', 'medium', 'hard'];
 // The curtain between two worlds: how long it takes to close, and stays.
@@ -50,6 +50,8 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo,
   // A rush: as many boards as three minutes hold. `used` is the time spent on
   // earlier boards and on hints.
   let rush = null, rushAgain = false;
+  // The puzzle whose daily board comes after this one, on the card of a solved daily board.
+  let nextDaily = null;
   let analyticsStarted = false, analyticsFinished = false;
   const track = (event, parameters = {}) => window.protocodusAnalytics?.track(event, {
     game_name: storageKey, ...(level ? { game_mode: 'adventure', level: `${level.world}-${level.index + 1}` } : { game_mode: own ? 'own' : rush ? 'rush' : seed === dailySeed() ? 'daily' : 'puzzle', difficulty }), ...parameters,
@@ -94,7 +96,7 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo,
     seed = nextSeed;
     level = own = null;
     if (!rush) store('difficulty', difficulty);
-    open(`#${difficulty}-${seed}`, rush ? `${rush.score} solved` : seed);
+    open(`#${difficulty}-${seed}`, rush ? `${rush.score} solved` : seed === dailySeed() ? 'Today' : seed);
   }
   function loadLevel(world, index) {
     rush = own = null;
@@ -133,6 +135,8 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo,
     if (badge) badge.textContent = hints ? String(hints) : '';
     if (undoButton) undoButton.disabled = true;
     rushAgain = false;
+    nextDaily = null;
+    tickDaily();
     if (win.open) win.close();
     toast.classList.remove('on');
     if (feedback) feedback.textContent = defaultFeedback;
@@ -213,7 +217,7 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo,
     const rating = win.querySelector('[data-win-stars]');
     rating.setAttribute('data-stars', String(stars));
     rating.setAttribute('aria-label', `${stars} of 3 stars`);
-    win.querySelector('[data-action="next"] span').textContent = rushAgain ? 'Again' : own ? 'Change' : 'Next';
+    win.querySelector('[data-action="next"] span').textContent = rushAgain ? 'Again' : own ? 'Change' : nextDaily ? nextDaily[0].toUpperCase() + nextDaily.slice(1) : 'Next';
     win.querySelector('[data-action="harder"]').hidden = rushAgain || Boolean(level || own) || difficulty === 'hard';
     win.querySelector('[data-action="win-map"]').hidden = !level && !own && !rushAgain;
     win.querySelector('[data-action="stay"]').hidden = rushAgain;
@@ -248,6 +252,13 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo,
     // A hand taken away still finishes its last run.
     const shown = hand;
     run.onfinish = () => { if (hand === shown) handTimer = setTimeout(() => moveHand(points), 700); };
+  }
+  /* The puzzles whose daily board is solved today get a tick on their tab.
+     Returns the names of the others. */
+  function tickDaily() {
+    const left = GAMES.filter((game) => { try { return JSON.parse(localStorage.getItem(`${game}-daily`))?.day !== dailySeed(); } catch { return true; } });
+    for (const tab of document.querySelectorAll('[data-game-link]')) tab.classList.toggle('daily-done', !left.includes(tab.dataset.gameLink));
+    return left;
   }
   /* Solved daily boards in a row, today's included. */
   function countDaily() {
@@ -371,8 +382,10 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo,
         else if (record) note = `${name} · a new best time${previous ? `, down from ${format(previous)}` : ''}!`;
         else note = `${name} · best ${format(previous)}.`;
         if (seed === dailySeed()) {
-          const run = countDaily();
-          note = `Daily puzzle complete${run > 1 ? `, ${run} days in a row` : ''}! ${note}`;
+          const run = countDaily(), left = tickDaily();
+          // On to the daily board of the next puzzle along the tabs.
+          nextDaily = [...GAMES, ...GAMES].slice(GAMES.indexOf(storageKey) + 1).find((game) => left.includes(game)) || null;
+          note = `Daily puzzle complete${run > 1 ? `, ${run} days in a row` : ''}! ${left.length ? `${GAMES.length - left.length} of ${GAMES.length} today.` : 'All four today!'} ${note}`;
         }
       }
       showResult({ big: format(ms), stars, note: extra ? `${extra} ${note}` : note });
@@ -411,7 +424,11 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo,
     }
     focusBoard();
   });
-  win.querySelector('[data-action="next"]').addEventListener('click', () => { if (rushAgain) startRush(); else advance(); focusBoard(); });
+  win.querySelector('[data-action="next"]').addEventListener('click', () => {
+    if (nextDaily) { location.href = `?game=${nextDaily}#${difficulty}-${dailySeed()}`; return; }
+    if (rushAgain) startRush(); else advance();
+    focusBoard();
+  });
   win.querySelector('[data-action="harder"]').addEventListener('click', () => { shell.fresh(DIFFICULTIES[Math.min(2, DIFFICULTIES.indexOf(difficulty) + 1)]); focusBoard(); });
   win.querySelector('[data-action="stay"]').addEventListener('click', () => win.close());
   shareButton.addEventListener('click', async () => {
