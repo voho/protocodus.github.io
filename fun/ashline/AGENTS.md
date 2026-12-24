@@ -108,6 +108,14 @@ Unit ranks use three small fixed-screen chevrons beneath the sprite: subdued gre
 
 Rocket infantry walks and trains as infantry, without vehicle tracks or assembly gantries. Rockets have a readable ivory missile body, brief amber exhaust, a restrained smoke trail, and an impact burst. Their trails and targeting must respect current visibility; never reveal a concealed launch site or hidden target movement.
 
+### Light and weather
+
+The sky multiplies the finished battlefield by an ambient colour and adds lamp light back. Night stays above about half brightness, and lamps are small, warm (Organics) or cool white (AI Unity), so ivory and crimson armor always read. Only things the player can currently see may emit light. Weather is drift over ground in current vision: thin veils, sparse particles, no flat overlay strong enough to hide a unit, and no effect on any rule. Derive both only from the sector seed and simulation time.
+
+### Relays and support
+
+Relay sites are public; ownership is the player's last sighting, drawn as cobalt squares or crimson diamonds on the plinth and as hexagons on the tactical map. A relay under fog holds still. A support call by the rival may show only on ground in current vision. Ground circles use the existing languages: cyan for the player's own calls, amber for the player's strike, warm orange for a hostile one.
+
 ## Review visual changes in context
 
 Inspect changed art in the running game at normal and minimum zoom, on desktop and mobile. Check both factions, a complete smooth turn including angles between the eight compass headings, idle/moving frames, mixed groups, and units beside rocks, buildings, and bright minerals. Verify that roof-to-side proportions and the direction of visible side depth stay consistent throughout rotation. Compare silhouettes and grayscale readability as well as color. Reject clipped weapons, unstable scale, drifting anchors, chroma-key halos, or units that disappear into terrain.

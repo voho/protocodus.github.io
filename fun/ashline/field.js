@@ -1,0 +1,183 @@
+// Ashline field command: neutral relays held by the forces beside them, and the support calls their
+// traffic pays for. A game carries this state only when created with the `field` option, so saves and
+// scripted operations without it behave exactly as before.
+// Relay sites are public; ownership is not. `known` is what each side has seen for itself.
+// The import cycle with sim.js is safe: neither module reads the other's bindings while it evaluates.
+import {UNITS,BUILDINGS,alive,cell,center,distance,entityRole,event,hurt,addEntity,own,raceUnit,tally,teamRace,unitCapacity,walkable} from './sim.js';
+import {mapLayout} from './terrain.js';
+
+export const RELAY_RADIUS=4.5,RELAY_SIGHT=8,RELAY_INCOME=1.5,AUTHORITY_CAP=100;
+const INTERVAL=.25,CAPTURE_SECONDS=9,PASSIVE=.12,RELAY_AUTHORITY=.13,KILL_SHARE=.012,PAD=1.6;
+
+export const SUPPORT={
+  sweep:{names:{organics:'Sensor sweep',aiUnity:'Deep scan'},cost:20,cooldown:25,radius:10,duration:15,
+    description:'Lights a 10-tile radius anywhere in the sector for 15 seconds. Only your forces see it.'},
+  repair:{names:{organics:'Field workshop',aiUnity:'Nano-swarm'},cost:30,cooldown:45,radius:5,duration:8,heal:.05,sight:true,
+    description:'Restores 5% of maximum HP a second for 8 seconds to your units and structures within 5 tiles. Needs current vision.'},
+  drop:{names:{organics:'Reserve drop',aiUnity:'Fabricator pod'},cost:50,cooldown:75,radius:2.5,delay:4,sight:true,
+    units:{organics:[['tank',1],['rifle',4],['rocket',1]],aiUnity:[['striker',2],['rifle',3],['rocket',1]]},
+    description:'Lands six fresh units on open ground in current vision after 4 seconds.'},
+  strike:{names:{organics:'Orbital lance',aiUnity:'Arc verdict'},cost:80,cooldown:120,radius:3.5,delay:4,damage:520,
+    description:'Hits explored ground after 4 seconds: 520 damage at the centre, half at 3.5 tiles. Anyone watching the ground sees it coming.'},
+};
+export const SUPPORT_IDS=Object.keys(SUPPORT);
+export const supportName=(s,team,id)=>SUPPORT[id].names[teamRace(s,team)];
+
+const armed=e=>e.kind==='unit'&&UNITS[e.type].damage>0;
+const mirror=(s,p)=>({x:s.width-p.x,y:s.height-p.y});
+
+// Open ground closest to a named site that the home base can walk to, clear of shards and rock.
+function padNear(s,site,home){
+  let best=null,score=Infinity;
+  for(let y=Math.max(3,Math.floor(site.y)-7);y<=Math.min(s.height-4,site.y+7);y++)for(let x=Math.max(3,Math.floor(site.x)-7);x<=Math.min(s.width-4,site.x+7);x++){
+    const d=Math.hypot(x+.5-site.x,y+.5-site.y);if(d>=score||s.regions[y*s.width+x]!==home)continue;
+    let clear=true;
+    for(let dy=-1;clear&&dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const i=(y+dy)*s.width+x+dx;if(s.blocked[i]||s.minerals[i]>0){clear=false;break;}}
+    if(clear){score=d;best={x:x+.5,y:y+.5};}
+  }
+  return best;
+}
+// One relay near the centre and mirrored pairs on contested ground, more of them in larger sectors.
+export function createField(s,{centre=true,relays=true}={}){
+  s.field={relays:[],calls:[],nextCheck:INTERVAL,teams:[0,1].map(()=>({authority:25,ready:{}}))};
+  if(!relays)return;
+  const {start,end}=mapLayout(s),scout=s.entities.find(e=>e.kind==='unit'),home=scout?s.regions[cell(s,scout.x,scout.y)]:1;
+  const place=(id,name,p)=>s.field.relays.push({id,name,x:p.x,y:p.y,owner:null,side:null,progress:0,known:[null,null]});
+  const middle={x:s.width/2,y:s.height/2};
+  if(centre){const p=padNear(s,middle,home);if(p)place('relay-centre','Central relay',p);}
+  const pairs=s.width>=200?3:s.width>=100?2:1,used=[middle],reach=Math.min(s.width,s.height);
+  const spread=p=>Math.min(...used.map(q=>distance(p,q))),rim=p=>Math.min(p.x,p.y,s.width-p.x,s.height-p.y);
+  const candidates=(s.sites||[]).filter(site=>['contested','third','outpost'].includes(site.kind)).map(site=>({site,p:padNear(s,site,home)}))
+    .filter(({p})=>p&&distance(p,start)>20&&distance(p,end)>20&&rim(p)>reach*.08);
+  for(let i=0;i<pairs;i++){
+    // Well apart, so the network spans the sector, yet as even a march from both bases as the ground offers.
+    const score=({p})=>Math.min(spread(p),reach*.4)-.12*Math.abs(distance(p,start)-distance(p,end));
+    const next=candidates.filter(({p})=>spread(p)>14).sort((a,b)=>score(b)-score(a)||(a.site.id<b.site.id?-1:1))[0];
+    if(!next)break;
+    const p=next.p,q=mirror(s,p),far=mirror(s,next.site),twin=s.sites.find(site=>site!==next.site&&distance(site,far)<3);
+    place(`relay-${i+1}a`,`${next.site.name} relay`,p);place(`relay-${i+1}b`,`${twin?.name??`Far ${next.site.name}`} relay`,q);used.push(p,q);
+  }
+}
+
+// Nothing may be built on a relay's pad, so no side can wall one in at its foot.
+export function relayGround(s,x,y){return s.field?.relays.some(r=>Math.hypot(x+.5-r.x,y+.5-r.y)<PAD)??false;}
+export const relaySight=(s,team)=>s.field?s.field.relays.filter(r=>r.owner===team):[];
+export function relaysHeld(s,team){return s.field?.relays.filter(r=>r.owner===team).length??0;}
+export function authorityRate(s,team){return PASSIVE+RELAY_AUTHORITY*relaysHeld(s,team);}
+export function creditKill(s,team,target){
+  if(!s.field)return;
+  const d=target.kind==='unit'?UNITS[target.type]:BUILDINGS[target.type],side=s.field.teams[team];
+  side.authority=Math.min(AUTHORITY_CAP,side.authority+d.cost*KILL_SHARE);
+}
+
+// Called after every step. Capture is settled on a quarter-second clock; calls land on time.
+export function updateField(s,dt){
+  const f=s.field;if(!f)return;
+  for(let team=0;team<2;team++){
+    const held=relaysHeld(s,team);
+    f.teams[team].authority=Math.min(AUTHORITY_CAP,f.teams[team].authority+authorityRate(s,team)*dt);
+    s.teams[team].credits+=held*RELAY_INCOME*dt;
+  }
+  if(f.calls.length)updateCalls(s,f,dt);
+  if(s.time+1e-9<f.nextCheck)return;
+  f.nextCheck=s.time+INTERVAL;
+  if(!f.relays.length)return;
+  const present=f.relays.map(()=>[0,0]);
+  for(const e of s.entities)if(armed(e)&&alive(e))for(let i=0;i<f.relays.length;i++){const r=f.relays[i];if(Math.abs(e.x-r.x)<=RELAY_RADIUS&&Math.abs(e.y-r.y)<=RELAY_RADIUS&&distance(e,r)<=RELAY_RADIUS)present[i][e.team]++;}
+  f.relays.forEach((r,i)=>{
+    const [home,rival]=present[i];
+    if(!(home&&rival)){
+      const team=home?0:rival?1:null,speed=INTERVAL/CAPTURE_SECONDS*(team===null?.5:Math.min(2,.8+.2*(home+rival)));
+      // An empty relay settles back to whoever holds it; a rival claim must drain the old one first.
+      const favoured=team??r.owner;
+      if(r.side===favoured&&favoured!==null)r.progress=Math.min(1,r.progress+speed);
+      else{
+        r.progress=Math.max(0,r.progress-speed);
+        if(r.progress===0){if(r.owner!==null)release(s,r);r.side=favoured;}
+      }
+      if(r.progress===1&&r.owner!==r.side)claim(s,r);
+    }
+    const at=cell(s,r.x,r.y);
+    for(let team=0;team<2;team++)if(s.visible[team][at])r.known[team]=r.owner;
+  });
+}
+function release(s,r){
+  const team=r.owner;r.owner=null;
+  // The holder always knows: the relay's own signal stops.
+  r.known[team]=null;event(s,`${r.name} lost`,team,{kind:'relayLost',x:r.x,y:r.y});
+}
+function claim(s,r){
+  r.owner=r.known[r.side]=r.side;event(s,`${r.name} secured`,r.side,{kind:'relay',x:r.x,y:r.y});
+}
+
+function updateCalls(s,f,dt){
+  const due=f.calls;f.calls=[];
+  for(const call of due){
+    const def=SUPPORT[call.id];
+    if(call.id==='repair'){
+      for(const e of s.entities)if(e.team===call.team&&alive(e)&&e.progress>=1&&e.hp<e.maxHp&&distance(center(e),call)<=def.radius+(e.kind==='building'?e.size/2:0))e.hp=Math.min(e.maxHp,e.hp+e.maxHp*def.heal*dt);
+      if(s.time<call.at)f.calls.push(call);
+    }else if(s.time+1e-9<call.at)f.calls.push(call);
+    else if(call.id==='drop')land(s,call,def);
+    else impact(s,call,def);
+  }
+}
+function land(s,call,def){
+  let landed=0,step=0;
+  for(const [role,count] of def.units[teamRace(s,call.team)])for(let i=0;i<count;i++){
+    if(own(s,call.team).filter(e=>e.kind==='unit').length>=unitCapacity(s,call.team))break;
+    const type=raceUnit(s,call.team,role);
+    for(;step<60;step++){
+      // A sunflower spread fills the zone from the middle outward without stacking anyone.
+      const reach=.75*Math.sqrt(step),angle=step*2.39996,x=call.x+Math.cos(angle)*reach,y=call.y+Math.sin(angle)*reach;
+      if(!walkable(s,x,y,UNITS[type].size*.45)||s.entities.some(e=>e.kind==='unit'&&alive(e)&&Math.hypot(e.x-x,e.y-y)<(e.size+UNITS[type].size)*.5))continue;
+      addEntity(s,call.team,'unit',type,x,y);tally(s,call.team,'trained');landed++;step++;break;
+    }
+  }
+  s.effects.push({type:'explosion',weapon:'drop',x:call.x,y:call.y,life:.6,maxLife:.6,team:call.team,size:1.6});
+  event(s,landed?`${supportName(s,call.team,'drop')}: ${landed} units on the ground`:`${supportName(s,call.team,'drop')} turned back: no room to land`,call.team,{kind:'support',support:'drop',status:'landed',x:call.x,y:call.y});
+}
+function impact(s,call,def){
+  s.effects.push({type:'explosion',weapon:'strike',x:call.x,y:call.y,life:.9,maxLife:.9,team:call.team,size:4});
+  // The lance has no crew: nobody earns rank and there is no attacker to hunt.
+  const source={id:null,type:'artillery',team:call.team};
+  for(const e of [...s.entities]){
+    if(e.team===call.team||!alive(e))continue;
+    const d=Math.max(0,distance(center(e),call)-(e.kind==='building'?e.size*.45:0));
+    if(d<=def.radius)hurt(s,e,def.damage*(1-.5*d/def.radius),source);
+  }
+}
+
+export function supportStatus(s,team,id){
+  const def=SUPPORT[id],side=s.field?.teams[team];if(!def||!side)return null;
+  const remaining=Math.max(0,(side.ready[id]??0)-s.time);
+  const reason=s.status!=='playing'?'Operation has ended':remaining>0?`Recharging, ${Math.ceil(remaining)}s`:side.authority<def.cost?`Needs ${def.cost} command authority`:'';
+  return{id,name:supportName(s,team,id),cost:def.cost,remaining,ready:!reason,reason};
+}
+export function supportTarget(s,team,id,point){
+  const def=SUPPORT[id];
+  if(!point||!Number.isFinite(point.x)||!Number.isFinite(point.y)||point.x<0||point.y<0||point.x>=s.width||point.y>=s.height)return'Target outside the sector';
+  const at=cell(s,point.x,point.y);
+  if(def.sight&&!s.visible[team][at])return'Needs current vision';
+  if(id==='strike'&&!s.explored[team][at])return'Target unexplored ground';
+  if(id==='drop'){
+    if(!walkable(s,point.x,point.y))return'Needs open ground';
+    if(own(s,team).filter(e=>e.kind==='unit').length>=unitCapacity(s,team))return'Unit limit reached';
+  }
+  return'';
+}
+export function callSupport(s,team,id,point){
+  const status=[0,1].includes(team)?supportStatus(s,team,id):null;
+  if(!status)return{ok:false,reason:'Support is not available in this operation'};
+  const reason=status.reason||supportTarget(s,team,id,point);if(reason)return{ok:false,reason};
+  const def=SUPPORT[id],side=s.field.teams[team],{x,y}=point;
+  side.authority-=def.cost;side.ready[id]=s.time+def.cooldown;
+  if(id==='sweep')(s.reveals??=[]).push({team,x,y,r:def.radius,until:s.time+def.duration,source:'sweep'});
+  else s.field.calls.push({id,team,x,y,from:s.time,at:s.time+(def.delay??def.duration)});
+  event(s,`${status.name} ${id==='drop'||id==='strike'?'inbound':'active'}`,team,{kind:'support',support:id,status:'called',x,y});
+  const rival=team===0?1:0;
+  if(id==='strike'&&s.visible[rival][cell(s,x,y)])event(s,`Incoming ${status.name.toLowerCase()}! Clear the area`,rival,{kind:'incoming',x,y});
+  return{ok:true,reason:''};
+}
+// Calls a side may know about: its own, and anything marked on ground it is watching.
+export function visibleCalls(s,team){return s.field?s.field.calls.filter(c=>c.team===team||s.visible[team][cell(s,c.x,c.y)]):[];}

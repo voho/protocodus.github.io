@@ -256,7 +256,7 @@ test('enemy contact sounds only for visible rival units, after a quiet gap and c
 test('ambient beds follow the view: wider views are windier and hear the distant front, busy friendly industry hums', () => {
   const s = field(), {audio, view, frame, advance} = rig(s, {view: {x: 20, y: 20, zoom: 48}});
   frame();
-  assert.deepEqual(Object.keys(audio.ambient).sort(), ['front', 'industry', 'wind'], 'Wind, industry and the distant front are the beds');
+  assert.deepEqual(Object.keys(audio.ambient).sort(), ['front', 'industry', 'rain', 'wind'], 'Wind, rain, industry and the distant front are the beds');
   assert.equal(audio.ambient.industry.gain, 0, 'Idle bays are silent');
   assert.equal(audio.ambient.front.gain, 0, 'Close in and in calm, the front is silent');
   const near = {...audio.ambient};
@@ -334,4 +334,30 @@ test('the soundscape only reads the simulation and never replays a trimmed log',
   s.events.splice(0, 3);
   trimmed.tick(s); show();
   assert.deepEqual(audio.take(), [], 'Trimming old events replays nothing');
+});
+
+test('rain and thunder follow the drawn sky, and turning the weather off silences both', async () => {
+  const {skyAt, strikeTime} = await import('../atmosphere.js');
+  const s = field('storm-watch'); s.environment = 'jungle';
+  // The first strike of a full storm on this sector.
+  let strike = null;
+  for (let span = 12; strike === null; span++) { const t = strikeTime(s, span); if (t !== null && skyAt(s, t).weather === 'storm' && skyAt(s, t).strength === 1) strike = t; }
+  const play = atmosphere => {
+    const {audio, view, frame, advance} = rig(s, {view: {x: 20, y: 20, zoom: 40, atmosphere}});
+    for (let t = strike - .5; t < strike + 3; t += .1) { s.time = t; advance(.3); frame(); }
+    return {thunder: audio.names().filter(name => name === 'weather.thunder').length, rain: audio.ambient.rain.gain};
+  };
+  const heard = play(true); assert.equal(heard.thunder, 1, 'One roll for one strike'); assert(heard.rain > .5);
+  assert.deepEqual(play(false), {thunder: 0, rain: 0});
+});
+
+test('support calls and relays are heard from their own events, a rival call only where it can be seen', () => {
+  const s = field(), {audio, scape, frame} = rig(s), kinds = () => audio.take().map(call => call.name);
+  const push = event => s.events.push({text: '', time: s.time, x: 20, y: 20, ...event});
+  push({team: 0, kind: 'support', support: 'drop', status: 'called'}); push({team: 0, kind: 'relay'}); push({team: 1, kind: 'support', support: 'strike', status: 'called'}); push({team: 1, kind: 'relay'});
+  scape.tick(s); frame(); assert.deepEqual(kinds().sort(), ['alert.relay', 'support.drop']);
+  push({team: 0, kind: 'incoming'}); scape.tick(s); frame(); assert.deepEqual(kinds(), ['alert.incoming']);
+  const lance = {type: 'explosion', weapon: 'strike', x: 20, y: 20, life: .9, maxLife: .9, team: 1, size: 4};
+  s.effects.push({...lance}); scape.tick(s); frame(); assert.deepEqual(kinds(), [], 'A lance under fog is silent');
+  reveal(s, 15, 15, 25, 25); s.effects.push({...lance}); scape.tick(s); frame(); assert.deepEqual(kinds(), ['impact.lance']);
 });

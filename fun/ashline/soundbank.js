@@ -762,6 +762,82 @@ R['ambient.front'] = bed(8, (o, r) => {
   for (let i = 0; i < n; i++) o[i] = rumble[i] * .7 + guns[i];
 });
 
+// Rain on canvas, plate and mud: a broad hiss, a low wash and single drops that ring off nearby metal.
+R['ambient.rain'] = bed(5, (o, r) => {
+  const n = o.length, overlap = Math.round(.8 * RATE), raw = new Float32Array(n + overlap), state = r.state;
+  const hiss = new Filter(3400, .6), wash = new Filter(700, .7), phases = [r(), r()];
+  let brown = 0, swell = 0;
+  for (let i = 0; i < raw.length; i++) {
+    if ((i & 31) === 0) { const u = i / RATE / 5 % 1; swell = .8 + .14 * sin1((u + phases[0]) % 1) + .06 * sin1((3 * u + phases[1]) % 1); }
+    const white = nextRandom(state) * 2 - 1;
+    brown = brown * .97 + white * .2;
+    hiss.step(white); wash.step(brown);
+    raw[i] = (hiss.band * .28 + wash.band * .5) * swell;
+  }
+  const sheet = loopFold(raw, overlap);
+  const drops = wrapped(n, scratch => {
+    for (let i = 0; i < 110; i++) {
+      const at = r() * 5, near = r();
+      if (near > .8) modal(scratch, r, { at, f: 700 + 900 * r(), gain: .05, hard: .0008, modes: [[1, 1, 60], [2.7, .4, 90]] });
+      else noise(scratch, r, { at, type: 'band', f: 1500 + 1800 * r(), q: 2, decay: 130, gain: .05 + .1 * near });
+    }
+  });
+  for (let i = 0; i < n; i++) o[i] = sheet[i] + drops[i];
+});
+// Thunder follows its lightning: a tearing crack, then the sky rolling away in uneven steps.
+R['weather.thunder'] = impact(4.4, (o, r) => {
+  for (let i = 0; i < 5; i++) noise(o, r, { at: i * .05 + .03 * r(), type: 'band', f: 900 - i * 90, q: .7, decay: 14, gain: .34 - i * .04, grain: .5, grainRate: 260 });
+  for (let i = 0, at = .12; i < 7; i++, at += .3 + .32 * r()) noise(o, r, { at, type: 'low', f: 190 - i * 14, q: .7, attack: .06 + .05 * r(), decay: 2.2, gain: .75 * (1 - i * .1) * (.6 + .4 * r()), color: .9 });
+  tone(o, { at: .1, f: 48, to: 26, time: 1, attack: .05, decay: 1.6, gain: .4 });
+  reflect(o, [[.31, .3, 500], [.63, .2, 380]]);
+}, { variants: 1, cooldown: 1.5, level: .85, drive: 1.6 });
+
+// Field command. A relay changing hands is a mast's own machinery; support calls are answered from orbit or the
+// rear, so each opens on the radio.
+R['alert.relay'] = alert(1.1, (o, r) => {
+  relay(o, r, 0, { f: 950, gain: .12, tick: .07 }); servo(o, r, .08, { from: 180, to: 420, length: .3, gain: .12, q: 4 });
+  chord(o, r, [D2, A2, D3], { ...BRASS, at: .12, attack: .14, length: .35, release: .45, gain: .12, bright: 1500 });
+}, { cooldown: 1, duck: .35 });
+R['alert.relayLost'] = alert(1.1, (o, r) => {
+  relay(o, r, 0, { f: 700, gain: .14, tick: .09 }); noise(o, r, { at: .05, type: 'band', f: 1500, to: 300, time: .5, q: 3, attack: .02, decay: 5, gain: .25, grain: .4, grainRate: 300 });
+  chord(o, r, [A2, Eb3], { ...BRASS, at: .1, attack: .08, length: .35, release: .4, gain: .12, bright: 1100, dark: 150, bend: .92 });
+}, { cooldown: 1, duck: .45 });
+R['alert.incoming'] = alert(1.8, (o, r) => {
+  for (const at of [0, .42, .84]) { drum(o, r, { at, f: 60, gain: .34, decay: 7 }); chord(o, r, [D3, Eb3, Ab3], { ...BRASS, at, attack: .03, length: .2, release: .12, gain: .11, bend: 1.06, vibrato: 0 }); }
+}, { cooldown: 3, duck: .7, drive: 1.8 });
+R['support.sweep'] = ability((o, r) => {
+  relay(o, r, 0, { f: 900, gain: .12, tick: .07 });
+  for (const at of [.12, .5]) { noise(o, r, { at, type: 'band', f: 520, q: 16, attack: .004, decay: 5, gain: .8 * (1.3 - at) }); noise(o, r, { at, type: 'band', f: 260, q: 9, attack: .004, decay: 7, gain: .25 }); }
+}, 1, { drive: 1.4 });
+R['support.repair'] = ability((o, r) => {
+  relay(o, r, 0, { f: 820, gain: .1, tick: .07 }); servo(o, r, .08, { from: 220, to: 520, length: .25, gain: .2, q: 4 });
+  for (const at of [.3, .46, .58]) clank(o, r, at + .02 * r(), { f: 900 + 500 * r(), gain: .16, decay: 45 });
+  noise(o, r, { at: .3, type: 'band', f: 1900, q: 1, attack: .02, decay: 4, gain: .18, grain: .5, grainRate: 190 });
+}, 1, { drive: 1.3 });
+// Retro thrusters open far above and swell on the way down.
+R['support.drop'] = ability((o, r) => {
+  relay(o, r, 0, { f: 860, gain: .12, tick: .07 });
+  noise(o, r, { at: .1, type: 'low', f: 240, to: 620, time: 1.4, q: .8, attack: 1.1, curve: 2, decay: 3, gain: .8, color: .7 });
+  noise(o, r, { at: .2, type: 'band', f: 1500, to: 800, time: 1.3, q: 1, attack: 1, curve: 2, decay: 3.5, gain: .16, grain: .4, grainRate: 200 });
+}, 1.9, { drive: 1.5 });
+R['support.strike'] = ability((o, r) => {
+  relay(o, r, 0, { f: 720, gain: .14, tick: .1 });
+  charge(o, r, .1, { length: 1.5, f: 38, bend: 2.6, gain: .32 });
+  noise(o, r, { at: .1, type: 'band', f: 500, to: 1500, time: 1.5, q: 5, attack: 1.4, curve: 2, decay: 9, gain: .3 });
+}, 1.9, { drive: 1.6 });
+R['impact.pod'] = impact(1.3, (o, r) => {
+  blast(o, r, 0, { size: .9, crack: 900, body: 340, sub: 58, metal: .9, debris: .25, rumble: .3 });
+  for (const at of [.32, .41, .52]) clank(o, r, at, { f: 620 + 260 * r(), gain: .2, decay: 28 });
+  noise(o, r, { at: .3, type: 'band', f: 1300, q: .8, attack: .05, decay: 3, gain: .12 });
+}, { variants: 1, drive: 1.8 });
+// The lance: the air splits, then the ground answers.
+R['impact.lance'] = impact(3.2, (o, r) => {
+  noise(o, r, { type: 'band', f: 2600, to: 300, time: .35, q: 1.2, decay: 7, gain: .7, grain: .3, grainRate: 700 });
+  horn(o, r, { f: 90, bend: .35, attack: .004, length: .5, release: .4, gain: .3, bright: 1700, dark: 120, q: 2.2, detune: .014, vibrato: 0 });
+  blast(o, r, .05, { size: 2.3, crack: 1300, body: 420, sub: 40, metal: .4, debris: .3, rumble: .9 });
+  scatter(o, r, .4, 2.4, 30, .2, 700); reflect(o, [[.19, .32, 620], [.45, .2, 420], [.8, .1, 320]]);
+}, { variants: 1, drive: 2.3, cooldown: .4 });
+
 for (const [kind, recipe] of Object.entries(R)) recipe.kind = kind;
 export const RECIPES = R;
 export const SOUND_KINDS = Object.keys(R).filter(kind => !R[kind].loop);

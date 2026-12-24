@@ -116,7 +116,7 @@ try {
   // Ambient beds run beside the voice budget and stop with mute or pause.
   await page.evaluate(() => sound.setAmbient({ wind: { gain: .5 }, front: { gain: .4 }, lava: { gain: .4, pan: .5 } }));
   await page.waitForFunction(() => sound.status.ambientActive === 2);
-  assert.deepEqual(await page.evaluate(() => Object.keys(sound.status.ambient).sort()), ['front', 'industry', 'wind'], 'Wind, industry and the distant front are the beds; lava has none');
+  assert.deepEqual(await page.evaluate(() => Object.keys(sound.status.ambient).sort()), ['front', 'industry', 'rain', 'wind'], 'Wind, rain, industry and the distant front are the beds; lava has none');
   assert.equal(await page.evaluate(() => sound.status.activeVoices <= 1), true, 'Ambient beds are not voices');
   await page.evaluate(() => sound.setSfxEnabled(false));
   status = await page.evaluate(() => sound.status);

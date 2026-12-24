@@ -7,6 +7,7 @@ import {MAP_SIZES,MAP_PROFILES,DEFAULT_MAP_SIZE,mapLayout,basePoint,hash,generat
 import {ENVIRONMENTS} from './environments.js';
 import {newAI,aiState,thinkAI,teamPace} from './ai.js';
 import {missionDefinition,missionSettings,createMissionState,updateMission,settleMission,missionAllows,noteDelivery,noteTrained,missionDeployment,noteTagLost} from './mission.js';
+import {createField,updateField,relaySight,relayGround,creditKill,RELAY_SIGHT} from './field.js';
 import {ABILITIES,abilitySpeed,abilityRange,abilityDamageTaken,endHeldAbility} from './abilities.js';
 export {MAP_SIZES,MAP_PROFILES,DEFAULT_MAP_SIZE,mapLayout};
 export const UNIT_CAP=2000;
@@ -263,7 +264,7 @@ export function setUnitStance(s,ids,stance){
 export function random(s){let x=s.rng|0;x^=x<<13;x^=x>>>17;x^=x<<5;s.rng=x>>>0;return s.rng/4294967296;}
 // Event kinds are stable identifiers; text stays player-facing copy. x/y and entity details only ever
 // describe the event team's own entities (or static mission points), so a log entry cannot leak fog.
-export const EVENT_KINDS=['opening','power','researchStarted','researchComplete','upgradeStarted','upgradeComplete','placed','online','deployed','walls','sold','delivery','explored','underAttack','promotion','unitLost','structureLost','haulersLost','victory','defeat','ready','bayBlocked','objective','objectiveFailed','dialogue','wave','mission','ability','trainingCancelled'];
+export const EVENT_KINDS=['opening','power','researchStarted','researchComplete','upgradeStarted','upgradeComplete','placed','online','deployed','walls','sold','delivery','explored','underAttack','promotion','unitLost','structureLost','haulersLost','victory','defeat','ready','bayBlocked','objective','objectiveFailed','dialogue','wave','mission','ability','trainingCancelled','relay','relayLost','support','incoming'];
 export function event(s,text,team=0,extra){s.events.push({text,team,time:s.time,...extra});}
 const subject=e=>{const c=center(e);return{entityId:e.id,role:entityRole(e),x:c.x,y:c.y};};
 // Match statistics are optional (older saves lack them); only mission objectives and the interface read them.
@@ -406,6 +407,7 @@ export function createGame(seed='ASH-001',difficulty='normal',options={}){
   for(const e of s.entities)if(e.kind==='building')for(let y=e.y;y<e.y+e.size;y++)for(let x=e.x;x<e.x+e.size;x++){s.terrain[y*W+x]=0;s.minerals[y*W+x]=0;}
   if(operation)createMissionState(s,options.mission,options);
   rebuildNavigation(s);for(const e of [...s.entities])deliverRefineryHauler(s,e);
+  if(options.field)createField(s,options.field===true?{}:options.field);
   // Statistics start after the opening deployment: starting forces and haulers are not counted as trained.
   s.teams.forEach((team,index)=>{team.stats={...Object.fromEntries(TEAM_STATS.map(key=>[key,0])),peakArmy:armySize(s,index)};});
   updateFog(s);event(s,operation?.opening??'Command online. Secure the shards. Destroy the hostile nexus.',0,{kind:'opening'});
@@ -440,7 +442,7 @@ export function rebuildNavigation(s){
   const sizes=s.regionSize=new Uint32Array(region+1);for(let i=0;i<N;i++)sizes[regions[i]]++;
   s.navBuilt=s.navVersion;rebuildClearance(s);
 }
-function walkable(s,x,y,r=.19){
+export function walkable(s,x,y,r=.19){
   const {width:W,height:H}=s;
   if(x<r||y<r||x>=W-r||y>=H-r)return false;
   const b=s.blocked,top=Math.floor(y-r)*W,bottom=Math.floor(y+r)*W,left=Math.floor(x-r),right=Math.floor(x+r);
@@ -485,7 +487,7 @@ export function placementCheck(s,team,type){
     if(x<1||y<1||x+d.size>=W||y+d.size>=H)return bad('Outside construction zone');
     rebuildNavigation(s);
     for(let yy=y;yy<y+d.size;yy++)for(let xx=x;xx<x+d.size;xx++){
-      const i=yy*W+xx;if(!s.visible[team][i])return bad('Requires sensor coverage');if(s.terrain[i]===4)return bad('Tree roots obstruct construction');if(s.terrain[i]===5)return bad('Crater ground cannot support construction');if(s.blocked[i])return bad('Ground is obstructed');if(s.minerals[i]>0)return bad('Shard field obstructs construction');
+      const i=yy*W+xx;if(!s.visible[team][i])return bad('Requires sensor coverage');if(s.terrain[i]===4)return bad('Tree roots obstruct construction');if(s.terrain[i]===5)return bad('Crater ground cannot support construction');if(s.blocked[i])return bad('Ground is obstructed');if(s.minerals[i]>0)return bad('Shard field obstructs construction');if(relayGround(s,xx,yy))return bad('Relay ground must stay clear');
     }
     if(unitInArea(x,y))return bad('Unit in construction area');
     finished??=own(s,team).filter(e=>e.kind==='building'&&e.progress>=1);
@@ -516,7 +518,7 @@ export function deploymentStatus(s,team,unitId,x,y){
   for(let yy=y;yy<y+d.size;yy++)for(let xx=x;xx<x+d.size;xx++)if(!s.explored[team][yy*s.width+xx])return bad('Explore the deployment site first');
   for(let yy=y;yy<y+d.size;yy++)for(let xx=x;xx<x+d.size;xx++){
     const i=yy*s.width+xx;
-    if(s.terrain[i]===4)return bad('Tree roots obstruct construction');if(s.terrain[i]===5)return bad('Crater ground cannot support construction');if(s.blocked[i])return bad('Ground is obstructed');if(s.minerals[i]>0)return bad('Shard field obstructs construction');
+    if(s.terrain[i]===4)return bad('Tree roots obstruct construction');if(s.terrain[i]===5)return bad('Crater ground cannot support construction');if(s.blocked[i])return bad('Ground is obstructed');if(s.minerals[i]>0)return bad('Shard field obstructs construction');if(relayGround(s,xx,yy))return bad('Relay ground must stay clear');
   }
   if(s.entities.some(e=>e!==u&&alive(e)&&e.kind==='unit'&&e.x>x-.3&&e.x<x+d.size+.3&&e.y>y-.3&&e.y<y+d.size+.3))return bad('Unit in construction area');
   return good();
@@ -835,6 +837,7 @@ function updateFog(s){
     const v=s.visible[team],explored=s.explored[team];v.fill(0);
     for(const e of own(s,team))lightDisc(s,v,explored,center(e),e.progress<1?4:definition(e).sight);
     if(s.reveals)for(const r of s.reveals)if(r.team===team)lightDisc(s,v,explored,r,r.r);
+    for(const r of relaySight(s,team))lightDisc(s,v,explored,r,RELAY_SIGHT);
   }
   for(const team of s.aiTeams||[1]){
     const ai=aiState(s,team);if(!ai)continue;
@@ -1377,7 +1380,7 @@ export function armorMultiplier(attacker,target){
 export function terrainCover(s,e){
   return e?.kind==='unit'&&e.hp>0&&inside(s,e.x,e.y)&&s.terrain[cell(s,e.x,e.y)]===5?.15:0;
 }
-function hurt(s,target,amount,attacker){
+export function hurt(s,target,amount,attacker){
   if(!alive(target))return;
   if(!['artillery','rocket','rocketTower'].includes(entityRole(attacker)))amount*=1-terrainCover(s,target);
   amount*=abilityDamageTaken(s,target);
@@ -1388,7 +1391,7 @@ function hurt(s,target,amount,attacker){
   if(target.team===0&&!engaging&&s.time-(s.alertAt??-99)>8){s.alertAt=s.time;event(s,`${definition(target).name} under attack`,0,{kind:'underAttack',...subject(target)});}
   if(target.hp<=0){
     if(s.mission&&target.tag)noteTagLost(s,target);
-    s.teams[attacker.team].kills++;
+    s.teams[attacker.team].kills++;creditKill(s,attacker.team,target);
     const structure=target.kind==='building',unseen=!seen(s,attacker.team,target);tally(s,attacker.team,structure?'structureKills':'unitKills');tally(s,target.team,structure?'structuresLost':'lost');
     if(unseen)tally(s,attacker.team,structure?'unseenStructureKills':'unseenUnitKills');
     // Walls count toward team kills, but a cheap unarmed barrier never earns a unit its rank.
@@ -1772,6 +1775,7 @@ function step(s,dt){
   for(let i=0;i<s.entities.length;i++)if(s.entities[i].hp<=0){hasDead=true;break;}
   if(hasDead)s.entities=s.entities.filter(alive);
   spatialStates.delete(s);
+  updateField(s,dt);
   if(s.mission)updateMission(s);
   if(s.status==='playing')for(const team of s.aiTeams||[1])if(s.time>=aiState(s,team).nextThink)thinkAI(s,team);
 }

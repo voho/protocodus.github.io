@@ -8,6 +8,7 @@ import { ABILITIES } from './abilities.js';
 import { missionDefinition } from './mission.js';
 import { witnessedKill } from './hud-data.js';
 import { defenseMuzzle } from './defense-sprites.js';
+import { drawRelays, drawSupport, drawLance, drawRelayMarks, drawCallMarks } from './field-view.js';
 import { Atmosphere } from './atmosphere.js';
 
 const TILE = 32;
@@ -1418,7 +1419,7 @@ export class Renderer {
     const vehicle = body?.kind === 'unit' && !isInfantry(body), x = fx.x * TILE, y = fx.y * TILE;
     // A structure lost during construction collapses in proportion to what was built.
     const built = structure ? Math.max(0, Math.min(1, body.progress ?? 1)) : 1;
-    this.addShake(born, fx.x, fx.y, fx.weapon ? fx.weapon === 'artillery' ? .9 : fx.weapon === 'rocketTower' ? .5 : .25
+    this.addShake(born, fx.x, fx.y, fx.weapon ? fx.weapon === 'strike' ? 5 : fx.weapon === 'artillery' ? .9 : fx.weapon === 'rocketTower' ? .5 : .25
       : structure ? (1.8 + body.size * .8) * (.4 + built * .6) : vehicle ? 1.2 : body ? .6 : .8 * Math.sqrt(size));
     const debris = Math.min(18, Math.round((body ? structure ? (9 + size * 3) * (.3 + built * .7) : vehicle ? 8 : 4 : 3) * (fx.weapon ? .8 : 1)));
     for (let j = 0; j < debris; j++) {
@@ -1941,6 +1942,7 @@ export class Renderer {
       this.bodies = bodies;
       this.bodyTime = state.time; this.bodyState = state;
     }
+    drawRelays(ctx, state, clock, visible, explored, sky, inView);
     if (rangeUnits.length) {
       const fade = 1 / Math.sqrt(rangeUnits.length);
       ctx.lineWidth = 1 / scale;
@@ -2302,6 +2304,7 @@ export class Renderer {
         }
       } else if (fx.type === 'explosion') {
         explosion(ctx, x, y, fx.size || 1, age, alpha, fx.x, fx.y);
+        if (fx.weapon === 'strike') drawLance(ctx, fx, age * maxLife, sky, unity);
         sky.add(x, y, 110 * Math.sqrt(fx.size || 1), LIGHT.fire, .95 * alpha * alpha, false);
       }
       ctx.globalAlpha = 1;
@@ -2319,6 +2322,7 @@ export class Renderer {
     this.drawSiteLabels(state, view, explored);
     for (const e of live) if (e.kind === 'unit' && e.hp > 0) this.drawUnitRank(e, view);
     this.drawAbilityMarkers(state, view, clock, visibleUnits);
+    if (state.field) drawSupport(ctx, state, { zoom, width: this.width, height: this.height }, clock, (x, y) => this.worldToScreen(x, y, view));
     for (const e of visibleUnits) {
       if (e.team !== 0 || !view.selected?.has(e.id) || !['move', 'attackMove'].includes(e.order?.type)) continue;
       const goal = e.order, gx = goal.x, gy = goal.y;
@@ -2631,6 +2635,7 @@ export class Renderer {
     };
     for (const e of state.entities) if (e.hp > 0 && (e.team === 0 || entityVisible(e))) drawDot(e);
     for (const e of this.rememberedBuildings.values()) if (!entityVisible(e)) { ctx.globalAlpha = .4; drawDot(e); ctx.globalAlpha = 1; }
+    taken.push(...drawRelayMarks(ctx, state, s, ox, oy));
     // Named sites once explored, and the mission zones the player may see. Sites are rings because squares
     // and diamonds mean friendly and hostile.
     const sites = (state.sites || []).filter(site => Number.isFinite(site.x) && Number.isFinite(site.y)
@@ -2671,6 +2676,7 @@ export class Renderer {
       ctx.strokeStyle = '#e29677'; ctx.lineWidth = 1.5;
       ctx.strokeRect(ox + (e.x + n) * s - pulse, oy + (e.y + n) * s - pulse, pulse * 2, pulse * 2);
     }
+    drawCallMarks(ctx, state, s, ox, oy);
     // Active objective beacons pulse on the tactical map as well.
     for (const [zone, goal] of this.missionZones(state) || []) if (goal === 'active') {
       const k = time * .45 % 1, x = ox + zone.x * s, y = oy + zone.y * s;

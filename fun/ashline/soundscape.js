@@ -5,10 +5,12 @@ import { teamRace, unitRole, buildingRole, getEntity } from './sim.js';
 import { RECIPES, VOICE_ROLES, voiceFamily, voiceKey } from './soundbank.js';
 import { VOLUME_CHANNELS } from './audio.js';
 import { witnessedKill } from './hud-data.js';
+import { skyAt, strikeSpan, strikeTime } from './atmosphere.js';
 
 const AREA = 6; // Identical cues within one AREA×AREA tile cell merge into one louder cue per frame.
 const FRAME_LIMITS = { weapon: 6, impact: 5 };
 const INTENSITY_HALF_LIFE = 6;
+const THUNDER_DELAY = .9;
 const SPOT_GAP = 8, SPOT_COOLDOWN = 25;
 // Cues heard from events, by kind. Positioned kinds use the event's own-entity point; the rest are centred.
 // Events that echo the player's own click (placed, walls, sold, deployed, research and upgrade starts,
@@ -16,6 +18,7 @@ const SPOT_GAP = 8, SPOT_COOLDOWN = 25;
 const STINGERS = {
   underAttack: 'alert.underAttack', unitLost: 'alert.unitLost', structureLost: 'alert.structureLost', researchComplete: 'alert.research',
   upgradeComplete: 'alert.upgrade', promotion: 'alert.promotion', objectiveFailed: 'alert.objectiveFailed', wave: 'alert.wave', mission: 'alert.objectiveNew',
+  relay: 'alert.relay', relayLost: 'alert.relayLost', incoming: 'alert.incoming',
   bayBlocked: 'alert.warning', haulersLost: 'alert.warning', explored: 'alert.explored', online: 'buildComplete', ready: 'unitReady',
 };
 const POWER = { brownout: 'alert.powerDown', reserve: 'alert.reserve', stable: 'alert.powerUp' };
@@ -57,7 +60,7 @@ export function speakerVoice(speaker, text) {
 
 export function createSoundscape(audio, { clock = () => performance.now() / 1000 } = {}) {
   let game = null, heard = new WeakSet(), cursor = 0, lastEvent = null, lastTime = 0, nextScan = 0;
-  let pending = [], landings = [], intensity = 0, nextAmbient = 0, lastContact = -Infinity, lastSpotted = -Infinity;
+  let pending = [], landings = [], intensity = 0, nextAmbient = 0, thunderSpan = -1, lastContact = -Infinity, lastSpotted = -Infinity;
   let lastAck = -Infinity, lastSelect = { signature: '', at: -Infinity, count: 0 }, selectSpoke = -Infinity, timed = [], replies = [];
   const deaths = new Map(), centredAt = new Map(), stats = { cues: 0, merged: 0, dropped: 0, landings: 0, stingers: 0, voices: 0 };
 
@@ -112,6 +115,8 @@ export function createSoundscape(audio, { clock = () => performance.now() / 1000
       if (VOICE_ROLES.includes(event.role)) reply(event, 'ability');
       return;
     }
+    // A drop's landing is heard from its blast.
+    if (kind === 'support') { if (event.status === 'called') centred(`support.${event.support}`); return; }
     // Scripted dialogue is voiced by transmission() when the tracker puts the line on screen.
     if (kind === 'dialogue') return;
     if (kind === 'ready' && VOICE_ROLES.includes(event.role) && clock() - lastAck > 5) reply(event, 'ready');
@@ -137,6 +142,7 @@ export function createSoundscape(audio, { clock = () => performance.now() / 1000
     if (type !== 'explosion' || effect.weapon === 'artillery' || !visible(effect.x, effect.y)) return;
     const until = game.time + Math.max(.05, effect.life ?? .6);
     if (effect.weapon === 'rocket' || effect.weapon === 'rocketTower') { timed.push({ fx: effect, until, name: effect.weapon === 'rocketTower' ? 'impact.rocketHeavy' : 'impact.rocket', x: effect.x, y: effect.y }); return; }
+    if (effect.weapon === 'strike' || effect.weapon === 'drop') { timed.push({ fx: effect, until, name: effect.weapon === 'strike' ? 'impact.lance' : 'impact.pod', x: effect.x, y: effect.y }); return; }
     // A death: the loss event from the same step names what was destroyed.
     const death = deaths.get(`${effect.x},${effect.y}`), race = teamRace(game, effect.team);
     let name;
@@ -165,6 +171,16 @@ export function createSoundscape(audio, { clock = () => performance.now() / 1000
     const at = picture.blastTime(item.fx);
     if (at == null && game.time > item.until) item.expired = true;
     return at != null && at <= picture.drawClock;
+  }
+
+  // Thunder rolls in a moment after its flash, once per strike. Light and sound read the same schedule.
+  function thunder() {
+    const at = game.time - THUNDER_DELAY, span = strikeSpan(at), strike = strikeTime(game, span);
+    if (span === thunderSpan || strike === null || at < strike) return;
+    thunderSpan = span;
+    const sky = skyAt(game, strike);
+    // A loaded operation or a skipped stretch does not replay an old strike.
+    if (at - strike < .5 && sky.weather === 'storm' && sky.strength > .5) audio.play('weather.thunder', { gain: .55 + .35 * sky.strength, pan: (span % 5 - 2) * .3, distant: true });
   }
 
   return {
@@ -209,6 +225,7 @@ export function createSoundscape(audio, { clock = () => performance.now() / 1000
         }
         timed.length = keep;
       }
+      if (view.atmosphere !== false) thunder();
       const wall = clock(), groups = new Map();
       for (const item of pending) {
         if (item.centred) {
@@ -254,8 +271,11 @@ export function createSoundscape(audio, { clock = () => performance.now() / 1000
         industry += at.gain; industryPan += at.pan * at.gain;
       }
       const levels = screen.levels, far = levels?.length ? 1 - clamp((view.zoom - levels[0]) / Math.max(1e-6, levels.at(-1) - levels[0]), 0, 1) : .5;
+      const sky = view.atmosphere === false ? null : skyAt(game, game.time);
       audio.setAmbient?.({
-        wind: { gain: .3 + .45 * far, pan: 0 },
+        // Wind follows the weather: a squall or blizzard roars, and falling rain has its own bed.
+        wind: { gain: Math.min(1, .3 + .45 * far + (sky ? .5 * (sky.wind - .15) : 0)), pan: 0 },
+        rain: { gain: sky?.weather === 'rain' ? .4 * sky.strength : sky?.weather === 'storm' ? .7 * sky.strength : 0, pan: 0 },
         industry: { gain: Math.min(.9, industry * .35), pan: industry ? clamp(industryPan / industry, -.8, .8) : 0 },
         front: { gain: Math.min(.7, .22 * far + .6 * intensity), pan: 0 },
       });

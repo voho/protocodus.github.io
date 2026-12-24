@@ -25,7 +25,7 @@ const BUS_LEVELS = { ui: .75, alerts: .95, weapons: .72, impacts: .85, voice: 1,
 // Reverb sends per bus into the one shared convolver. Unit voices stay dry; combat beyond the view keeps
 // only part of its dry signal and sends most of it into the space, so it sounds far away.
 const REVERB_SENDS = { ui: .04, alerts: .2, weapons: .14, impacts: .22, distant: .7 }, REVERB_SECONDS = 2.8, DISTANT_DRY = .7;
-const BEDS = ['wind', 'industry', 'front'];
+const BEDS = ['wind', 'industry', 'front', 'rain'];
 const TERMINAL = new Set(['victory', 'defeat']);
 const QUEUE_LIMIT = 12, VOICE_CACHE = 160;
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -496,7 +496,7 @@ export function createAudio({ storage = defaultStorage() } = {}) {
       if (!bank) return;
       for (const key of keys) if (parseVoiceKey(key)) for (let variant = 0; variant < VOICE_RECIPE.variants; variant++) bank.request(key, variant, true);
     },
-    // Looping beds: {wind, industry, front} → {gain 0–1, pan −1–1}. They never count as voices.
+    // Looping beds: {wind, industry, front, rain} → {gain 0–1, pan −1–1}. They never count as voices.
     setAmbient(levels = {}) {
       ambientLevels = levels;
       if (blocked(false) || context.state !== 'running' || volumes.ambient <= 0) return;

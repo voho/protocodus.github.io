@@ -13,6 +13,7 @@ import {BUILDINGS,UNITS,RESEARCH,BUILDING_UPGRADES,alive,seen,center,distance,ce
 import {mapLayout,basePoint,hash} from './terrain.js';
 import {ABILITIES,abilityFor,useAbility} from './abilities.js';
 import {missionDirective} from './mission.js';
+import {SUPPORT,callSupport,supportStatus,supportTarget} from './field.js';
 
 // Doctrine knobs: mix is the desired share of each combat role; raid and wave scale attack timing and size;
 // towers, walls (0 never, 1 Veteran, 2 Commander and up) and outpostTowers shape static defense; expand
@@ -972,6 +973,65 @@ function barragePoint(s,v,u){
   return best&&distance(best,from)<=reach-.2?best:null;
 }
 
+// Relays: a small detail walks to the nearest relay the commander does not know to be its own, takes it and
+// comes home. It judges ownership by what its side last saw, gives up against a stronger garrison and leaves
+// that relay alone for a while; the main waves stay with their own objectives.
+function relayAI(s,team,ai,v,k,ctx,directive,pressed){
+  const relays=s.field?.relays;if(!relays?.length)return;
+  const parties=ai.relays??=[],rest=ai.relayRest??={},size=k.level==='easy'?2:k.level==='hard'?5:4;
+  for(const party of [...parties]){
+    const r=relays.find(r=>r.id===party.id);
+    party.ids=party.ids.filter(id=>{const u=v.byId.get(id);return u&&!ctx.claimed.has(id)&&u.hp/u.maxHp>.3;});
+    const members=party.ids.map(id=>v.byId.get(id)),done=r.known[team]===team;
+    let end=!members.length||done;
+    if(!end){
+      const c=centroid(members),near=v.threats.filter(e=>distance(center(e),c)<11);
+      const ours=members.reduce((sum,u)=>sum+aiCombatPower(u,near),0),theirs=near.reduce((sum,e)=>sum+aiCombatPower(e,members),0);
+      if(theirs>ours*1.25||s.time-party.since>150){end=true;issueOrder(s,party.ids,{type:'move',...ctx.rally});}
+      // Whoever arrived holds the ring: an attack move that ends on the pad keeps the claim running.
+      else orderGroup(s,members.filter(u=>u.order.type!=='attack'),'attackMove',{x:r.x,y:r.y});
+    }
+    if(end){parties.splice(parties.indexOf(party),1);if(!done)rest[r.id]=s.time+75;}
+    else for(const id of party.ids){ctx.claimed.add(id);ctx.reserved.add(id);}
+  }
+  if(pressed||directive?.defend||parties.length>=(k.level==='easy'?1:2)||s.time<(ai.nextRelay??(k.level==='easy'?150:70)))return;
+  ai.nextRelay=s.time+(k.level==='hard'?15:25);
+  const open=relays.filter(r=>r.known[team]!==team&&!(rest[r.id]>s.time)&&!parties.some(p=>p.id===r.id)).sort((a,b)=>distance(a,ctx.rally)-distance(b,ctx.rally)||(a.id<b.id?-1:1))[0];
+  if(!open)return;
+  const staged=v.army.filter(u=>!ctx.claimed.has(u.id)&&!ctx.waveIds.has(u.id)&&u.hp/u.maxHp>.6&&u.order.type==='idle'&&entityRole(u)!=='artillery'&&distance(u,ctx.rally)<14).sort((a,b)=>UNITS[b.type].speed-UNITS[a.type].speed||a.id-b.id).slice(0,size);
+  if(staged.length<Math.min(size,3))return;
+  parties.push({id:open.id,ids:staged.map(u=>u.id),since:s.time});
+  for(const u of staged){ctx.claimed.add(u.id);ctx.reserved.add(u.id);}
+  orderGroup(s,staged,'attackMove',{x:open.x,y:open.y});
+}
+
+// Support calls, spent only on what the commander sees or remembers. The lance goes to the richest cluster,
+// a drop reinforces a fight under way, the workshop mends a battered group and a sweep finds a lost enemy.
+function supportAI(s,team,ai,v,k,ctx,intruders){
+  if(!s.field||k.level==='easy'&&s.time<300)return;
+  const ready=id=>supportStatus(s,team,id)?.ready,call=(id,p)=>!supportTarget(s,team,id,p)&&callSupport(s,team,id,{x:p.x,y:p.y}).ok;
+  if(k.level!=='easy'&&ready('strike')){
+    const worth=e=>e.kind==='building'?entityRole(e)==='wall'?0:BUILDINGS[e.type].cost*(BUILDINGS[e.type].damage?1.3:.6):UNITS[e.type].cost*(e.order?.type==='idle'?1:.6);
+    const targets=[...v.enemies.map(e=>({...center(e),worth:worth(e)})),...v.knownBuildings.filter(m=>!v.enemyById.has(m.id)).map(m=>({x:m.x,y:m.y,worth:worth(m)}))].filter(t=>t.worth>0);
+    let best=null,score=k.level==='hard'?700:950;
+    for(const t of targets){const sum=targets.reduce((n,o)=>n+(distance(o,t)<=SUPPORT.strike.radius*.8?o.worth:0),0);if(sum>score){score=sum;best=t;}}
+    if(best&&call('strike',best))return;
+  }
+  if(ready('drop')){
+    const wave=(ai.waves||[]).find(w=>w.state==='advance'&&w.ids.some(id=>s.time-(v.byId.get(id)?.lastHit??-99)<4));
+    const point=intruders.length>2&&v.core?ctx.rally:wave?centroid(wave.ids.map(id=>v.byId.get(id)).filter(Boolean)):null;
+    if(point&&call('drop',point))return;
+  }
+  if(ready('repair')){
+    const hurtNow=[...v.units,...v.buildings].filter(e=>e.progress>=1&&e.hp<e.maxHp*.65&&entityRole(e)!=='wall').map(e=>({...center(e),lack:(1-e.hp/e.maxHp)*definition(e).cost}));
+    let best=null,score=450;
+    for(const t of hurtNow){const sum=hurtNow.reduce((n,o)=>n+(distance(o,t)<=SUPPORT.repair.radius?o.lack:0),0);if(sum>score){score=sum;best=t;}}
+    if(best&&call('repair',best))return;
+  }
+  // With authority to spare and no target remembered, look at the rival's ground before it caps out.
+  if(ready('sweep')&&s.field.teams[team].authority>=90&&!v.knownBuildings.length)call('sweep',enemyAnchor(s,team));
+}
+
 function rallyPoint(s,team,ai,v,directive){
   const zone=directive?.defend;if(zone)return onMap(s,zone);
   if(!v.core)return v.army.length?onMap(s,centroid(v.army)):enemyAnchor(s,team===1?0:1);
@@ -1034,6 +1094,7 @@ export function thinkAI(s,team=1){
   }
   scoutAI(s,team,ai,v,k,ctx);
   harassAI(s,team,ai,v,k,ctx,directive);
+  relayAI(s,team,ai,v,k,ctx,directive,intruders.length>0);
   shellingResponse(s,team,ai,v,k,ctx);
   manageWaves(s,team,ai,v,k,ctx,directive);
   for(const engineer of v.role('engineer'))if(engineer.order.type==='idle'&&!engineer.repairActive){
@@ -1041,6 +1102,7 @@ export function thinkAI(s,team=1){
     if(escort&&distance(engineer,escort)>5)issueOrder(s,[engineer.id],{type:'attackMove',x:escort.x,y:escort.y});
   }
   useAbilities(s,team,v,k,ctx);
+  supportAI(s,team,ai,v,k,ctx,intruders);
   // Unassigned units return to the rally and hold it in Defend stance, answering visible attackers.
   const loose=v.army.filter(u=>!ctx.claimed.has(u.id)&&u.order.type==='idle');
   const away=loose.filter(u=>distance(u,ctx.rally)>4&&!bound(u,ctx.rally,'attackMove'));

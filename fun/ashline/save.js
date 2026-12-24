@@ -2,11 +2,12 @@ import {BUILDINGS, UNITS, UNIT_CAP, RESEARCH, BUILDING_UPGRADES, RACES, MAP_SIZE
 import {DOCTRINES} from './ai.js';
 import {ABILITIES, abilityFor} from './abilities.js';
 import {MISSIONS} from './campaign.js';
+import {SUPPORT, SUPPORT_IDS, AUTHORITY_CAP} from './field.js';
 import {ENVIRONMENTS} from './environments.js';
 
 export const SAVE_KEY = 'ashline.save.v1';
 const VERSION = 1, MAX_BYTES = 16_000_000, MAX_EFFECTS = Math.max(4096, UNIT_CAP * 8);
-const FIELDS = ['width', 'height', 'seed', 'mapProfile', 'environment', 'layout', 'difficulty', 'rng', 'nextId', 'time', 'status', 'entities', 'teams', 'effects', 'events', 'navVersion', 'navBuilt', 'fogClock', 'ai', 'aiTeams', 'aiByTeam', 'alertAt', 'sites', 'mission', 'reveals'];
+const FIELDS = ['width', 'height', 'seed', 'mapProfile', 'environment', 'layout', 'difficulty', 'rng', 'nextId', 'time', 'status', 'entities', 'teams', 'effects', 'events', 'navVersion', 'navBuilt', 'fogClock', 'ai', 'aiTeams', 'aiByTeam', 'alertAt', 'sites', 'mission', 'reveals', 'field'];
 const GRIDS = {terrain: Uint8Array, minerals: Float32Array, mineralTypes: Uint8Array, blocked: Uint8Array, regions: Uint16Array};
 const fail = reason => { throw new Error(reason); };
 const valid = condition => { if (!condition) fail('Saved operation is damaged or incompatible.'); };
@@ -172,6 +173,9 @@ function validateGame(s) {
       ['advance','regroup'].includes(w.state)&&moment(w.since)&&entityId(w.targetId)&&entityId(w.siege)&&(w.tries===undefined||integer(w.tries,0,1e6))&&
       (w.state==='regroup'?point({x:w.rx,y:w.ry})&&number(w.need,0):w.rx===undefined&&w.ry===undefined&&w.need===undefined)));
     if(ai.harass!==undefined){const h=ai.harass;valid(object(h)&&unitIds(h.ids,8)&&point({x:h.tx,y:h.ty})&&['hunt','return'].includes(h.state)&&moment(h.since)&&integer(h.legs,0,1e6)&&[h.preyAt,h.arrived].every(t=>t===undefined||moment(t)));}
+    if(ai.relays!==undefined)valid(Array.isArray(ai.relays)&&ai.relays.length<=8&&ai.relays.every(p=>object(p)&&s.field?.relays?.some(r=>r.id===p.id)&&unitIds(p.ids,8)&&moment(p.since)));
+    if(ai.relayRest!==undefined)valid(object(ai.relayRest)&&Object.keys(ai.relayRest).length<=16&&Object.values(ai.relayRest).every(at=>number(at,0)));
+    if(ai.nextRelay!==undefined)valid(number(ai.nextRelay,0));
     if(ai.intel!==undefined){
       const i=ai.intel;valid(object(i)&&integer(i.index,0,64)&&number(i.next,0)&&entityId(i.scoutId)&&(i.repair===undefined||i.repair===true)&&(i.explore===undefined||number(i.explore,0)));
       if(i.spot!==undefined)valid(point(i.spot)&&number(i.spot.until,0));
@@ -206,6 +210,7 @@ function validateGame(s) {
     if(e.speaker!==undefined)valid(label(e.speaker,40));
     if(e.status!==undefined)valid(label(e.status,40));
     if(e.objective!==undefined)valid(label(e.objective,40));
+    if(e.support!==undefined)valid(SUPPORT_IDS.includes(e.support));
     if(e.ability!==undefined)valid(Object.values(ABILITIES).some(a=>a.id===e.ability));
     if(e.count!==undefined)valid(integer(e.count,1,UNIT_CAP*2));
   }
@@ -216,7 +221,21 @@ function validateGame(s) {
   }
   // Flares and other temporary reveals belong to one team and expire with simulation time.
   if(s.reveals!==undefined)valid(Array.isArray(s.reveals)&&s.reveals.length<=UNIT_CAP*2&&s.reveals.every(r=>object(r)&&[0,1].includes(r.team)&&point(r)&&number(r.r,.5,20)&&number(r.until,0,s.time+60)));
+  if(s.field!==undefined)validateField(s,s.field,point);
   if(s.mission!==undefined)validateMission(s,s.mission,point);
+}
+
+// Relays, command authority and support calls still in the air.
+function validateField(s,f,point){
+  const side=value=>value===null||value===0||value===1;
+  valid(object(f)&&Array.isArray(f.relays)&&f.relays.length<=16&&number(f.nextCheck,0,s.time+.25+1e-6));
+  const ids=new Set();
+  for(const r of f.relays){
+    valid(object(r)&&label(r.id,40)&&!ids.has(r.id)&&label(r.name,80)&&point(r)&&r.x<s.width&&r.y<s.height);ids.add(r.id);
+    valid(side(r.owner)&&side(r.side)&&(r.owner===null||r.side===r.owner)&&number(r.progress,0,1)&&Array.isArray(r.known)&&r.known.length===2&&r.known.every(side));
+  }
+  valid(Array.isArray(f.teams)&&f.teams.length===2&&f.teams.every(t=>object(t)&&number(t.authority,0,AUTHORITY_CAP)&&object(t.ready)&&Object.entries(t.ready).every(([id,at])=>SUPPORT_IDS.includes(id)&&number(at,0,s.time+SUPPORT[id].cooldown+1e-6))));
+  valid(Array.isArray(f.calls)&&f.calls.length<=64&&f.calls.every(c=>object(c)&&SUPPORT_IDS.includes(c.id)&&c.id!=='sweep'&&[0,1].includes(c.team)&&point(c)&&c.x<s.width&&c.y<s.height&&number(c.from,0,s.time)&&number(c.at,c.from,c.from+(SUPPORT[c.id].delay??SUPPORT[c.id].duration)+1e-6)));
 }
 
 // Mission progress is plain data tied to its definition: objectives, triggers and zones must match by id.

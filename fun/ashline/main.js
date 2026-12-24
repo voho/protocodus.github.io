@@ -1,4 +1,5 @@
 import { BUILDINGS, UNITS, UNIT_CAP, UNIT_CAP_PER_NEXUS, unitCapacity, deploymentStatus, deployNexus, RESEARCH, BUILDING_UPGRADES, MAP_SIZES, MAP_PROFILES, RACES, buildingRole, unitRole, teamRace, raceBuilding, raceUnit, planWallLine, buildWallLine, terrainCover, researchStatus, startResearch, cancelResearch, buildingUpgradeStatus, startBuildingUpgrade, updateGame, placeBuilding, canPlace, trainUnit, cancelTraining, setRallyPoint, issueOrder, stopUnits, setUnitStance, effectiveUnitStance, powerStats, productionRate, getEntity, unitRank, unitStats, toggleRepair, sellBuilding, salvageValue } from './sim.js';
+import { SUPPORT, SUPPORT_IDS, AUTHORITY_CAP, authorityRate, callSupport, relaysHeld, supportStatus, supportTarget } from './field.js';
 import { ABILITIES, abilityFor, abilityStatus, useAbility } from './abilities.js';
 import { DOCTRINES, doctrineOptions, randomDoctrine } from './ai.js';
 import { callsign, barkLine, rivalCommander, approachingColumn } from './character.js';
@@ -25,7 +26,7 @@ const compactScreen = matchMedia('(max-width: 680px)'), coarsePointer = matchMed
 const renderer = new Renderer(canvas, $('minimap'));
 const view = { x: 14, y: 37, zoom: innerWidth <= 680 ? 24 : 38, selected: new Set(), hover: null, placement: null, placementValid: false, placementReason: '', drag: null, formationPreview: null, abilityPreview: null, commandMarker: null, showGrid: false };
 let frameRequest = 0;
-let game = null, launched = false, paused = true, loading = false, activeTab = 'build', orderMode = null;
+let game = null, launched = false, paused = true, loading = false, activeTab = 'build', orderMode = null, supportId = null;
 let lastTime = performance.now(), accumulator = 0, hudTimer = 0, lastEvent = 0;
 const settings = readSettings();
 let gameSpeed = settings.speed / 100;
@@ -657,6 +658,12 @@ function setOrderHint() {
     $('order-hint-text').textContent = `Wall line · ${plan?.count ?? 1} segment${(plan?.count ?? 1) === 1 ? '' : 's'} · ◈ ${plan?.cost ?? BUILDINGS.wall.cost}${plan?.reason ? ` · ${plan.reason}` : ' · Drag to build'}`;
     return;
   }
+  for (const id of SUPPORT_IDS) $(`support-${id}`).classList.toggle('active', orderMode === 'support' && supportId === id);
+  if (orderMode === 'support') {
+    const reason = view.hover ? supportTarget(game, 0, supportId, view.hover) : '';
+    $('order-hint-text').textContent = `${supportStatus(game, 0, supportId).name} · ${reason || 'Select a target · Tactical map works too'}`;
+    return;
+  }
   if (orderMode === 'ability') {
     const group = abilityGroup(selectedUnits()), ability = group.length ? ABILITIES[unitRole(group[0])] : null, status = group.length ? abilityStatus(game, group[0]) : null;
     $('order-hint-text').textContent = status ? `${status.name} · Select a target within ${Number(status.range.toFixed(1))} tiles${ability.id === 'barrage' ? ' on explored ground' : ''} · Tactical map works too` : 'Ability · Select a target';
@@ -717,6 +724,14 @@ function selectAt(point, additive = false, touch = false) {
 }
 
 function commandAt(point, explicitType) {
+  if (explicitType === 'support') {
+    const result = callSupport(game, 0, supportId, { x: point.x, y: point.y });
+    // As with abilities, a refused target keeps the targeting mode for the next click.
+    if (!result.ok) { notify(result.reason, 'warning'); return; }
+    view.commandMarker = { x: point.x, y: point.y, time: performance.now() / 1000, type: 'ability' };
+    orderMode = null; setOrderHint(); updateHUD();
+    return;
+  }
   const units = selectedUnits();
   const x = Math.max(.5, Math.min(game.width - .5, point.x)), y = Math.max(.5, Math.min(game.height - .5, point.y));
   const producers = selectedProducers();
@@ -770,7 +785,9 @@ function placeAt(point, repeat = false) {
   cancelOrder(); notify(`${BUILDINGS[type].name} construction started.`); playSound('build'); updateHUD();
 }
 
+const SUPPORT_KEYS = { z: 'sweep', c: 'repair', v: 'drop', n: 'strike' };
 function updateHUD() {
+  updateSupport();
   $('credits').textContent = fmt(game.teams[0].credits);
   const power = powerStats(game, 0);
   const low = power.ratio < 1;
@@ -1119,6 +1136,35 @@ function updateAbilityButton(group) {
   button.classList.toggle('recharging', !ready);
   const description = `${name}: ${ability.description}${ready ? ` ${ready} of ${group.length} ready.` : ` ${reason}.`} Press F${ability.target === 'ground' ? ', then choose a target' : ''}.`;
   button.title = description; button.setAttribute('aria-label', `${name} · F`);
+}
+function updateSupport() {
+  $('support').hidden = !game.field;
+  if (!game.field) return;
+  const authority = game.field.teams[0].authority, held = relaysHeld(game, 0), total = game.field.relays.length;
+  $('support-authority').textContent = `Authority ${Math.floor(authority)}`;
+  $('support-relays').textContent = total ? `⬡ ${held}/${total}` : '';
+  $('support').title = `Command authority pays for support. It grows ${(authorityRate(game, 0) * 60).toFixed(0)} a minute, and with every kill.${total ? ' Each relay you hold speeds it up and earns 90 credits a minute.' : ''}`;
+  $('support-fill').style.width = `${authority / AUTHORITY_CAP * 100}%`;
+  for (const id of SUPPORT_IDS) {
+    const button = $(`support-${id}`), status = supportStatus(game, 0, id), key = button.getAttribute('aria-keyshortcuts');
+    button.style.setProperty('--cooldown', String(status.remaining / SUPPORT[id].cooldown));
+    button.lastElementChild.previousElementSibling.textContent = status.remaining > 0 ? `${Math.ceil(status.remaining)}s` : String(status.cost);
+    button.setAttribute('aria-disabled', String(!status.ready)); button.disabled = busy();
+    button.title = `${status.name} · ${key} · ${status.cost} authority. ${SUPPORT[id].description}${status.reason ? ` ${status.reason}.` : ''}`;
+    button.setAttribute('aria-label', `${status.name}, ${status.cost} authority${status.reason ? `, ${status.reason}` : ''}`);
+  }
+  if (orderMode === 'support') { if (supportStatus(game, 0, supportId).ready) setOrderHint(); else cancelOrder(); }
+}
+function triggerSupport(id) {
+  if (busy() || !game.field) return;
+  if (orderMode === 'support' && supportId === id) { cancelOrder(); return; }
+  const status = supportStatus(game, 0, id);
+  if (!status.ready) { notify(`${status.name}: ${status.reason}`, 'warning'); return; }
+  cancelOrder(); supportId = id; orderMode = 'support'; setOrderHint();
+}
+function supportPreview() {
+  if (orderMode !== 'support' || !view.hover) return null;
+  return { x: view.hover.x, y: view.hover.y, radius: SUPPORT[supportId].radius, valid: !supportTarget(game, 0, supportId, view.hover) };
 }
 function triggerAbility() {
   if (busy()) return;
@@ -1668,6 +1714,7 @@ document.addEventListener('keydown', event => {
   else if (key === 'x') toggleExplore();
   else if (key === 'e') selectArmy();
   else if (key === 'f') triggerAbility();
+  else if (SUPPORT_KEYS[key]) triggerSupport(SUPPORT_KEYS[key]);
   else if (key === 'backspace') { event.preventDefault(); jumpToAlert(); }
   else if (event.code === 'Period') cycleIdle('units', event.shiftKey);
   else if (event.code === 'Comma') cycleIdle('production');
@@ -1754,6 +1801,7 @@ $('select-army').addEventListener('click', selectArmy);
 $('idle-units').addEventListener('click', event => cycleIdle('units', event.shiftKey));
 $('idle-production').addEventListener('click', () => cycleIdle('production'));
 $('ability-order').addEventListener('click', triggerAbility);
+for (const id of SUPPORT_IDS) $(`support-${id}`).addEventListener('click', () => { triggerSupport(id); canvas.focus({ preventScroll: true }); });
 $('home').addEventListener('click', centerBase);
 $('zoom-in').addEventListener('click', () => zoom(1.18));
 $('zoom-out').addEventListener('click', () => zoom(1 / 1.18));
@@ -1880,7 +1928,7 @@ function frameStep(now) {
   if ((check?.reason || '') !== view.placementReason) { view.placementReason = check?.reason || ''; setOrderHint(); }
   if (view.commandMarker && now / 1000 - view.commandMarker.time > .85) view.commandMarker = null;
   renderer.pendingTime = accumulator; // How far the drawn frame has progressed toward the next tick.
-  view.abilityPreview = abilityPreview();
+  view.abilityPreview = abilityPreview() ?? supportPreview();
   renderer.draw(game, view);
   // After the draw, so blasts the renderer holds for an arriving shell are heard when they are shown.
   if (!busy()) soundscape.frame(game, view, { width: renderer.width, height: renderer.height, levels: cameraLevels() }, renderer);
