@@ -10,6 +10,8 @@ import { generate, generateLevel, blockers, isSolved, stuck, hint } from './puzz
 import { createBoard } from './board.js';
 
 const PRAISE = ['Cosy!', 'Nice!', 'Great!', 'Sweet!', 'Super!', 'Wow!', 'Amazing!', 'Brilliant!'];
+/* The rules of the adventure: a name, where they apply and what they say. */
+const NEWS = [['holes', (puzzle) => puzzle.holes?.length, 'Something is in the way! Nobody can live there.']];
 const canvas = document.getElementById('stage');
 const loading = document.querySelector('[data-loading]');
 const status = document.querySelector('[data-status]');
@@ -43,6 +45,7 @@ async function boot() {
   let cursor = -1;
   let hintedAt = null;
   let winTimer = 0;
+  let explained = null;
 
   const ruledOut = () => puzzle.nest.flatMap((own, cell) => (own >= 0 && !animals.includes(cell) && blockers(puzzle, animals, cell).length ? [cell] : []));
   const snapshot = () => ({ animals: animals.slice(), pebbles: new Set(pebbles) });
@@ -51,6 +54,12 @@ async function boot() {
     if (!puzzle) return;
     const total = puzzle.size;
     status.textContent = solved ? 'Solved.' : `${animals.length} of ${total} animals placed.`;
+    // A rule met for the first time is explained once.
+    if (shell && explained !== puzzle) {
+      explained = puzzle;
+      const news = NEWS.find(([key, isHere]) => isHere(puzzle) && shell.once(key));
+      if (news) shell.toast(news[2], 7000);
+    }
     sound.setFullness(animals.length / total);
     shell?.setSize?.(puzzle.size);
     shell?.keep?.(!solved && (animals.length || pebbles.size) ? { animals, pebbles: [...pebbles] } : null);

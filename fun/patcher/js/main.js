@@ -18,6 +18,13 @@ const REASONS = {
   hole: 'A patch cannot cover that.',
   fence: 'A patch cannot cross a fence.',
 };
+/* The rules of the adventure: a name, where they apply and what they say. */
+const NEWS = [
+  ['holes', (puzzle) => puzzle.holes?.length, 'Something is in the way! Patches fit around it.'],
+  ['fences', (puzzle) => puzzle.fences?.length, 'Fences! No patch may cross one.'],
+  ['blank', (puzzle) => puzzle.clues.some((clue) => clue.shape === 'any' && !clue.number), 'A question mark! This patch can be any size and shape.'],
+  ['counts', (puzzle) => puzzle.clues.some((clue) => clue.shape === 'any'), 'Only a number! The patch has that many squares, in any shape.'],
+];
 const canvas = document.getElementById('stage');
 const loading = document.querySelector('[data-loading]');
 const status = document.querySelector('[data-status]');
@@ -48,6 +55,7 @@ async function boot() {
   let drag = null;
   let tapAnchor = -1;
   let winTimer = 0;
+  let explained = null;
   // Patches placed one after another without a slip; the chime climbs with it.
   let streak = 0, placedAt = 0;
   // Keyboard: a cursor cell, and the cell a patch is being grown from.
@@ -75,6 +83,12 @@ async function boot() {
     if (!puzzle) return;
     const covered = patches.reduce((sum, patch) => sum + patch.w * patch.h, 0);
     status.textContent = solved ? 'Solved.' : `${patches.length} of ${puzzle.clues.length} patches placed. ${covered} of ${cellCount(puzzle)} cells covered.`;
+    // A rule met for the first time is explained once.
+    if (shell && explained !== puzzle) {
+      explained = puzzle;
+      const news = NEWS.find(([key, isHere]) => isHere(puzzle) && shell.once(key));
+      if (news) shell.toast(news[2], 7000);
+    }
     sound.setFullness(covered / cellCount(puzzle));
     shell?.setSize?.(puzzle.size);
     shell?.keep?.(!solved && patches.length ? patches : null);

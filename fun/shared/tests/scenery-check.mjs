@@ -58,7 +58,7 @@ for (const { world } of Object.values(THEMES)) {
   head.dispose();
   const buddy = createBuddy(world);
   assert.ok(triangles(buddy.group) < 14000, `${world}: a light buddy`);
-  const box = new THREE.Box3().setFromObject(buddy.group);
+  const box = new THREE.Box3().setFromObject(buddy.group, true);
   assert.ok(box.min.y > -0.1 && box.max.y > 0.7 && box.max.y < 1.5, `${world}: the buddy stands on the ground (${box.min.y.toFixed(2)} to ${box.max.y.toFixed(2)})`);
   buddy.update(1 / 60, 1);
   buddy.cheer(1);

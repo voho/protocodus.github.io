@@ -272,6 +272,7 @@ export function createBuddy(world, { reduced = false } = {}) {
   figure.add(build(spec.body), head, ...arms);
   // The table is seen from high up, so it leans back to show its face.
   figure.rotation.x = LEAN;
+  figure.position.y = 0.15;
   group.add(figure);
 
   let now = 0, turn = 0, nod = 0, wantTurn = 0, wantNod = 0, lookedAt = -9;
@@ -303,7 +304,7 @@ export function createBuddy(world, { reduced = false } = {}) {
       const leap = (clock - jumpAt) / JUMP, jumping = leap < jumps;
       const arc = jumping ? Math.sin((leap % 1) * Math.PI) : 0;
       busy = jumping || upset > 0;
-      figure.position.y = arc * 0.55;
+      figure.position.y = 0.15 + arc * 0.55;
       // It squashes as it lands and breathes when it stands.
       const squash = jumping ? 1 + arc * 0.1 - Math.max(0, 0.18 - (leap % 1)) * 0.9 : 1 + Math.sin(clock * 2) * 0.018;
       figure.scale.set(1 / Math.sqrt(squash), squash, 1 / Math.sqrt(squash));

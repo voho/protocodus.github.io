@@ -116,6 +116,8 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo 
     get difficulty() { return difficulty; }, get level() { return level; }, get seed() { return seed; }, get hints() { return hints; },
     load, loadLevel,
     setSize(size) { const out = $('[data-board-size]'); if (out) out.textContent = `${size} × ${size}`; },
+    /* True the first time it is asked about `key`, ever. */
+    once(key) { if (read(`met-${key}`)) return false; store(`met-${key}`, '1'); return true; },
     /* Keep an unfinished board; null forgets it. */
     keep(state) { store('kept', state ? JSON.stringify({ hash: location.hash, elapsed: Math.round(now()), hints, state }) : ''); },
     fresh: (nextDifficulty = difficulty) => load(nextDifficulty, randomSeed()),
@@ -248,8 +250,12 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo 
   document.addEventListener('visibilitychange', () => { if (document.hidden) pauseClock(); else resumeClock(); });
   if (!read('seen')) { store('seen', '1'); help.showModal(); }
   if (DIFFICULTIES.includes(read('difficulty'))) difficulty = read('difficulty');
-  // A shared link first, then the board of the last visit, then the adventure.
-  const wanted = parse(location.hash) || parse(read('last') || '') || { level: journey.next() };
+  // A shared link first, then the board of the last visit or the one after it.
+  let wanted = parse(location.hash);
+  if (!wanted) {
+    wanted = parse(read('last') || '') || { level: journey.next() };
+    if (wanted.level && journey.stars(wanted.level.world, wanted.level.index)) wanted.level = journey.next(wanted.level.world, wanted.level.index);
+  }
   if (wanted.level) loadLevel(wanted.level.world, wanted.level.index);
   else load(wanted.difficulty, wanted.seed);
   return shell;

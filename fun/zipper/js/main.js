@@ -10,6 +10,13 @@ import { generate, generateLevel, canStep, isSolved, hint, straightLine, through
 import { createBoard } from './board.js';
 
 const PRAISE = ['Nice!', 'Great!', 'Sweet!', 'Super!', 'Wow!', 'Amazing!', 'Brilliant!'];
+/* The rules of the adventure: a name, where they apply and what they say. */
+const NEWS = [
+  ['holes', (puzzle) => puzzle.holes?.length, 'Something is in the way! The line goes round it.'],
+  ['portal', (puzzle) => puzzle.portal, 'Portals! Walk into one and come out of the other.'],
+  ['arrows', (puzzle) => puzzle.arrows && Object.keys(puzzle.arrows).length, 'Arrows! Leave them only the way they point.'],
+  ['walls', (puzzle) => puzzle.walls.length, 'Walls! The line cannot cross a glowing wall.'],
+];
 const canvas = document.getElementById('stage');
 const loading = document.querySelector('[data-loading]');
 const status = document.querySelector('[data-status]');
@@ -39,6 +46,7 @@ async function boot() {
   let lastPoint = null;
   let lastCell = -1;
   let winTimer = 0;
+  let explained = null;
   let pointerBatch = false;
   let pathDirty = false;
   let pathSound = null;
@@ -54,6 +62,12 @@ async function boot() {
     for (const cell of path) if (puzzle.numbers[cell]) next = puzzle.numbers[cell] + 1;
     next = Math.min(next, puzzle.waypoints.length);
     status.textContent = solved ? 'Solved.' : `${path.length} of ${N()} cells. Next number ${next}.`;
+    // A rule met for the first time is explained once.
+    if (shell && explained !== puzzle) {
+      explained = puzzle;
+      const news = NEWS.find(([key, isHere]) => isHere(puzzle) && shell.once(key));
+      if (news) shell.toast(news[2], 7000);
+    }
     sound.setFullness(path.length / N());
     shell?.setSize?.(puzzle.size);
     shell?.keep?.(!solved && path.length > 1 ? path : null);
