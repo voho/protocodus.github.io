@@ -256,7 +256,7 @@ test('enemy contact sounds only for visible rival units, after a quiet gap and c
 test('ambient beds follow the view: wider views are windier and hear the distant front, busy friendly industry hums', () => {
   const s = field(), {audio, view, frame, advance} = rig(s, {view: {x: 20, y: 20, zoom: 48}});
   frame();
-  assert.deepEqual(Object.keys(audio.ambient).sort(), ['front', 'industry', 'rain', 'wind'], 'Wind, rain, industry and the distant front are the beds');
+  assert.deepEqual(Object.keys(audio.ambient).sort(), ['front', 'industry', 'rain', 'rotors', 'wind'], 'Wind, rain, industry, rotors and the distant front are the beds');
   assert.equal(audio.ambient.industry.gain, 0, 'Idle bays are silent');
   assert.equal(audio.ambient.front.gain, 0, 'Close in and in calm, the front is silent');
   const near = {...audio.ambient};
@@ -266,6 +266,18 @@ test('ambient beds follow the view: wider views are windier and hear the distant
   const refinery = s.entities.find(e => e.team === 0 && e.type === 'refinery');
   view.x = refinery.x; view.y = refinery.y; refinery.processingAmount = 50; advance(.3); frame();
   assert(audio.ambient.industry.gain > .2, 'A refinery processing shards hums');
+});
+
+test('gunships are heard overhead only where the player sees them', () => {
+  const s = field(), {audio, frame, advance} = rig(s, {view: {x: 20, y: 20, zoom: 48}});
+  addEntity(s, 1, 'unit', 'unityGunship', 21, 20);
+  frame();
+  assert.equal(audio.ambient.rotors.gain, 0, 'A gunship in the fog is silent');
+  reveal(s, 10, 10, 30, 30); advance(.3); frame();
+  const one = audio.ambient.rotors.gain;
+  assert(one > .2, 'A gunship in sight is heard');
+  addEntity(s, 0, 'unit', 'gunship', 20, 21); advance(.3); frame();
+  assert(audio.ambient.rotors.gain > one, 'A flight of them is louder');
 });
 
 test('the distant front swells with combat the player hears, never with hidden fighting or hidden enemies', () => {

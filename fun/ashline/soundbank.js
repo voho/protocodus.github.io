@@ -795,6 +795,22 @@ R['ambient.rain'] = bed(5, (o, r) => {
   });
   for (let i = 0; i < n; i++) o[i] = sheet[i] + drops[i];
 });
+// Gunships on station: blades slapping eleven times a second over a turbine's breath.
+R['ambient.rotors'] = bed(4, (o, r) => {
+  const n = o.length, overlap = Math.round(.5 * RATE), raw = new Float32Array(n + overlap), state = r.state;
+  const slap = new Filter(170, 1.1), wash = new Filter(620, .8), breath = new Filter(1900, 3);
+  let brown = 0, chop = 0;
+  for (let i = 0; i < raw.length; i++) {
+    if ((i & 31) === 0) chop = (.5 + .5 * sin1(11 * i / RATE % 1)) ** 3;
+    const white = nextRandom(state) * 2 - 1;
+    brown = brown * .98 + white * .14;
+    slap.step(brown * 3); wash.step(brown * 2); breath.step(white);
+    raw[i] = slap.band * (.15 + chop) + wash.band * (.12 + .4 * chop) + breath.band * .035;
+  }
+  o.set(loopFold(raw, overlap));
+  // Whole cycles over the loop, like the hum of the machinery bed.
+  for (let i = 0; i < n; i++) { const t = i / RATE; o[i] += .035 * sin1(212 * t % 1) * (.8 + .2 * sin1(t / 2 % 1)); }
+});
 // Thunder follows its lightning: a tearing crack, then the sky rolling away in uneven steps.
 R['weather.thunder'] = impact(4.4, (o, r) => {
   for (let i = 0; i < 5; i++) noise(o, r, { at: i * .05 + .03 * r(), type: 'band', f: 900 - i * 90, q: .7, decay: 14, gain: .34 - i * .04, grain: .5, grainRate: 260 });

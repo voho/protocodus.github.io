@@ -81,6 +81,8 @@ export function raceBuilding(s,team,role){const key=buildingRole(role);return BU
 export function raceUnit(s,team,role){return teamRace(s,team)==='aiUnity'?unityId(unitRole(role)):unitRole(role);}
 export const entityRole=value=>buildingRole(unitRole(value));
 export const airborne=e=>UNITS[e?.type]?.armor==='air';
+// How long a downed aircraft is drawn falling before it strikes the ground. Only the picture and sound read it.
+export const CRASH_TIME=1.1;
 const grounded=e=>e.kind==='unit'&&!airborne(e);
 
 export const RESEARCH = {

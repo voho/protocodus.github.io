@@ -1,7 +1,7 @@
 // Fog-safe glue between the simulation and audio.js. It turns new effects and typed events into positioned
 // cues, unit acknowledgements, ambient beds and the soundtrack's combat intensity. It only reads the state:
 // every cue about another team is gated on the player's current vision, and the state is never written.
-import { teamRace, unitRole, buildingRole, getEntity } from './sim.js';
+import { teamRace, airborne, CRASH_TIME, unitRole, buildingRole, getEntity } from './sim.js';
 import { RECIPES, VOICE_ROLES, voiceFamily, voiceKey } from './soundbank.js';
 import { VOLUME_CHANNELS } from './audio.js';
 import { witnessedKill } from './hud-data.js';
@@ -151,6 +151,8 @@ export function createSoundscape(audio, { clock = () => performance.now() / 1000
     else if (death && INFANTRY.has(death.role)) name = race === 'aiUnity' ? 'death.robot' : 'death.infantry';
     else name = 'death.vehicle';
     timed.push({ fx: effect, until, name, x: effect.x, y: effect.y });
+    // A gunship is hit in the air and heard again when it strikes the ground.
+    if (death?.role === 'gunship') timed.push({ at: game.time + CRASH_TIME, name: 'impact.shell', x: effect.x, y: effect.y });
   }
   // A unit line. It counts as said even when muted or not yet rendered, so the comms text that repeats
   // it never depends on the audio.
@@ -260,11 +262,15 @@ export function createSoundscape(audio, { clock = () => performance.now() / 1000
     },
     // Ambient beds from what the camera shows and the player has heard: wind grows as the view widens, the
     // distant front with the view's width and with the combat intensity (fed only by fighting the player
-    // could see), industry from friendly refineries processing shards and busy production bays. No bed reads
+    // could see), rotors from gunships in sight, industry from friendly refineries processing shards and busy production bays. No bed reads
     // hidden state.
     ambience(view, screen) {
-      let industry = 0, industryPan = 0;
+      let industry = 0, industryPan = 0, rotors = 0, rotorPan = 0;
       for (const e of game.entities) {
+        if (airborne(e) && e.hp > 0 && (e.team === 0 || visible(e.x, e.y))) {
+          const at = placeCue(e.x, e.y, view, screen);
+          rotors += at.gain; rotorPan += at.pan * at.gain;
+        }
         if (e.team !== 0 || e.kind !== 'building' || e.hp <= 0 || (e.progress ?? 1) < 1) continue;
         const role = buildingRole(e), busy = role === 'refinery' ? e.processingAmount > 0 || e.queue?.length > 0 : (role === 'barracks' || role === 'factory') && e.queue?.length > 0;
         if (!busy) continue;
@@ -278,6 +284,7 @@ export function createSoundscape(audio, { clock = () => performance.now() / 1000
         wind: { gain: Math.min(1, .3 + .45 * far + (sky ? .5 * (sky.wind - .15) : 0)), pan: 0 },
         rain: { gain: sky?.weather === 'rain' ? .4 * sky.strength : sky?.weather === 'storm' ? .7 * sky.strength : 0, pan: 0 },
         industry: { gain: Math.min(.9, industry * .35), pan: industry ? clamp(industryPan / industry, -.8, .8) : 0 },
+        rotors: { gain: Math.min(.8, .4 * Math.sqrt(rotors)), pan: rotors ? clamp(rotorPan / rotors, -.8, .8) : 0 },
         front: { gain: Math.min(.7, .22 * far + .6 * intensity), pan: 0 },
       });
       audio.setIntensity?.(intensity);

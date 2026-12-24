@@ -1,6 +1,6 @@
 import { paintWhenDue } from './loading.js';
 import { drawRotors, drawSprite, drawSpriteShadow, drawSpriteOverlay, drawBattlefieldSprite, drawBattlefieldShadow, releaseZoomCache, releaseSpriteOverlays, drawProp, drawPropShadow, terrainImages, assetsReady, unitSpriteAngle, UNIT_DIRECTIONS } from './assets.js';
-import { powerStats, UNITS, BUILDINGS as BUILDING_DEFS, airborne, unitRank, unitRange, buildingRole, unitRole } from './sim.js';
+import { powerStats, UNITS, BUILDINGS as BUILDING_DEFS, airborne, CRASH_TIME, unitRank, unitRange, buildingRole, unitRole } from './sim.js';
 import { mapRoutes, mapLayout, PROFILE_RELIEF } from './terrain.js';
 import { environmentFor } from './environments.js';
 import { drawEnvironmentProp, drawEnvironmentPropShadow, releaseEnvironmentProps } from './environment-props.js';
@@ -1328,8 +1328,9 @@ export class Renderer {
         this.held.add(fx);
         this.addParticle({ kind: 'blast', born: land, life: fx.maxLife || .6, x: fx.x * TILE, y: fx.y * TILE - 3, size: fx.size || 1, sx: fx.x, sy: fx.y });
         if (body) this.dying.push({ body, until: land });
-        this.pendingRuins.push({ born: land, fx, body, gated: false });
-      } else this.ruin(ctx, fx, body);
+        this.pendingRuins.push({ born: land + (airborne(body) ? CRASH_TIME : 0), fx, body, gated: false });
+      } else if (airborne(body)) this.pendingRuins.push({ born: land + CRASH_TIME, fx, body, gated: false });
+      else this.ruin(ctx, fx, body);
     }
     if (this.pendingRuins.length) {
       let keep = 0;
@@ -1437,6 +1438,14 @@ export class Renderer {
     }
     const role = body && entityRole(body), structure = body?.kind === 'building' && role !== 'wall';
     const vehicle = body?.kind === 'unit' && !isInfantry(body), x = fx.x * TILE, y = fx.y * TILE;
+    // A gunship is hit in the air, spins down trailing smoke and only burns where it strikes the ground.
+    const fall = airborne(body) ? CRASH_TIME : 0;
+    if (fall) {
+      const ghost = { type: body.type, team: body.team, kind: 'unit', hp: 1, id: body.id };
+      this.addParticle({ kind: 'crash', born, life: fall, x, y, ghost, angle: body.angle, spin: seed < .5 ? -1 : 1 });
+      this.addParticle({ kind: 'blast', born: born + fall, life: .6, x, y, size: 1.1, sx: fx.x, sy: fx.y });
+      this.addShake(born + fall, fx.x, fx.y, 1.2);
+    }
     // A structure lost during construction collapses in proportion to what was built.
     const built = structure ? Math.max(0, Math.min(1, body.progress ?? 1)) : 1;
     this.addShake(born, fx.x, fx.y, fx.weapon ? fx.weapon === 'strike' ? 5 : fx.weapon === 'artillery' ? .9 : fx.weapon === 'rocketTower' ? .5 : .25
@@ -1452,7 +1461,7 @@ export class Renderer {
     const fires = structure ? Math.round(body.size * built) : vehicle ? 1 : 0, gate = Math.floor(fx.y) * state.width + Math.floor(fx.x);
     for (let j = 0; j < fires; j++) {
       const spread = structure ? body.size * TILE * .55 : 0;
-      this.addParticle({ kind: 'burn', born: born + .12 + j * .2, life: (structure ? 20 : 11) + noise(j, 11, seed) * 7, x: x + (noise(j, 12, seed) - .5) * spread, y: y + (noise(j, 13, seed) - .5) * spread + 3,
+      this.addParticle({ kind: 'burn', born: born + fall + .12 + j * .2, life: (structure ? 20 : 11) + noise(j, 11, seed) * 7, x: x + (noise(j, 12, seed) - .5) * spread, y: y + (noise(j, 13, seed) - .5) * spread + 3,
         size: structure ? 1.25 : .9, seed: noise(j, 14, seed), gate });
     }
     if (!structure) return body;
@@ -1571,6 +1580,25 @@ export class Renderer {
       } else if (p.kind === 'blast') {
         explosion(ctx, p.x, p.y, p.size, k, 1 - k, p.sx, p.sy);
         this.atmosphere.add(p.x, p.y, 110 * Math.sqrt(p.size), LIGHT.fire, .95 * (1 - k) ** 2, false);
+      } else if (p.kind === 'crash') {
+        const drop = k * k, matrix = ctx.getTransform(), scale = 1 - drop * .14;
+        p.ghost.angle = p.angle + p.spin * (k * 2 + drop * 7);
+        ctx.globalAlpha = .5 + drop * .3;
+        ctx.translate(p.x - drop * 9, p.y - drop * 9); drawSpriteShadow(ctx, p.ghost, clock);
+        ctx.setTransform(matrix); ctx.globalAlpha = 1;
+        ctx.translate(p.x, p.y + drop * 8); ctx.scale(scale, scale); drawSprite(ctx, p.ghost, clock); drawRotors(ctx, p.ghost, clock);
+        ctx.setTransform(matrix);
+        for (let j = 0; j < 9; j++) {
+          const t = (clock * 1.7 + j / 9) % 1, r = 5 + t * 13;
+          ctx.globalAlpha = Math.sin(t * Math.PI) * .75 * Math.min(1, age * 5);
+          stamp(ctx, radialSprite(DARK_SMOKE), p.x + t * t * 18 + Math.sin(clock * 5 + j * 2) * 3, p.y + drop * 8 - 4 - t * 44, r, r);
+        }
+        for (let j = 0; j < 4; j++) {
+          const t = (clock * 2.4 + j / 4) % 1;
+          ctx.globalAlpha = (1 - t) * .95;
+          stamp(ctx, radialSprite(FLAME), p.x + Math.sin(clock * 11 + j * 2) * 5, p.y + drop * 8 - 3 - t * 15, 6 * (1 - t * .4), 9 * (1 - t * .3));
+        }
+        this.atmosphere.add(p.x, p.y, 80, LIGHT.fire, .55 + Math.sin(clock * 21) * .12, false);
       } else if (p.kind === 'smoke') {
         const drift = Math.sin(clock * .4 + p.seed * 6) * 4 + age * 7, r = p.size * (.6 + k * .9);
         ctx.globalAlpha = Math.sin(k * Math.PI) * .8;

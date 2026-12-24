@@ -37,7 +37,7 @@ const INTERFACE = ['select', 'order', 'attackOrder', 'harvestOrder', 'rally', 'e
 
 test('every recipe renders finite, audible, normalized and click-free audio', () => {
   assert.deepEqual([...SOUND_KINDS, ...AMBIENT_KINDS].sort(), Object.keys(RECIPES).sort());
-  assert.deepEqual(AMBIENT_KINDS.sort(), ['ambient.front', 'ambient.industry', 'ambient.rain', 'ambient.wind']);
+  assert.deepEqual(AMBIENT_KINDS.sort(), ['ambient.front', 'ambient.industry', 'ambient.rain', 'ambient.rotors', 'ambient.wind']);
   for (const [kind, recipe] of Object.entries(RECIPES)) {
     assert(['ui', 'weapons', 'impacts', 'alerts', 'ambient'].includes(recipe.bus), `${kind} routes to a mixer bus`);
     for (let variant = 0; variant < (recipe.variants || 1); variant++) {
@@ -154,6 +154,6 @@ test('the full bank renders within a background budget', () => {
   let samples = 0;
   for (const [kind, recipe] of Object.entries(RECIPES)) for (let variant = 0; variant < (recipe.variants || 1); variant++) samples += renderKind(kind, variant).length;
   const elapsed = performance.now() - started;
-  assert(samples / RATE < 136, `The effect bank stays compact (${(samples / RATE).toFixed(1)} s of audio)`);
+  assert(samples / RATE < 140, `The effect bank stays compact (${(samples / RATE).toFixed(1)} s of audio)`);
   assert(elapsed < 4000, `The effect bank renders in ${elapsed.toFixed(0)} ms`);
 });
