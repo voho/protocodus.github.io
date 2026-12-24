@@ -1,3 +1,4 @@
+import { RIVAL_WORLDS } from '../rival.js';
 import assert from 'node:assert/strict';
 import { ENCOUNTER_KINDS, ENCOUNTER_BUDGET, ENCOUNTER_BRIEFS, ACE_NAMES, BUSY_WAVES, sectorEncounters, encounterShips, encounterSummary } from '../encounters.js';
 import { FORMATION_KINDS, tacticalPlan, waveTactics } from '../tactics.js';
@@ -324,6 +325,29 @@ check('a gale pushes the pilot and every shot downwind, then dies away', () => {
   assert(shot.x > 640, `shot drifts to ${shot.x}`);
   assert.equal(restoreRun(serializeRun(state)).state.gale, state.gale);
   run(GALE_TIME); assert.equal(windAt(state), 0); const calm = pilot.x; run(1); assert.equal(pilot.x, calm);
+});
+
+check('a rival escapes from two meetings, falls in the third and dashes out of a line of fire', () => {
+  const outcomes = RIVAL_WORLDS.map(level => {
+    const state = createCampaign(level, null, 'easy', 8); state.width = 1200; state.director.hold = true; state.enemies = [];
+    const pilot = state.players[0], seen = [];
+    launchEncounter(state, spawnEnemy, { kind: 'rival', size: 0, wave: 1 }, pilot);
+    const rival = state.enemies[0], run = seconds => { for (let i = 0; i < seconds * 60; i++) { pilot.hurt = pilot.guard = 1; update(state, 1 / 60, [{}]); seen.push(...state.events); state.events = []; } };
+    run(2.5);
+    state.bullets.push({ x: rival.x, y: rival.y + 200, px: rival.x, py: rival.y + 200, vx: 0, vy: -500, damage: 1, radius: 4, team: 0, life: 5, kind: 'pulse', color: '#ffffff' });
+    run(.1); assert(seen.some(event => event.type === 'rival-dash') && Math.abs(rival.vx) > 400, 'it dashes');
+    const saved = restoreRun(serializeRun(state)).state.enemies.find(enemy => enemy.role === 'rival');
+    assert.deepEqual([saved.mount, saved.aceName, saved.hold], [rival.mount, rival.aceName, rival.hold]);
+    rival.shieldHp = 0; damageEnemy(state, rival, 1e6); if (rival.hp <= 0) killEnemy(state, rival);
+    run(6); assert.equal(state.enemies.length, 0);
+    return { name: rival.aceName, fled: seen.some(event => event.type === 'rival-flees' && event.beaten), down: seen.some(event => event.type === 'ace-down' && event.rival) };
+  });
+  assert.deepEqual(outcomes.map(({ fled, down }) => [fled, down]), [[true, false], [true, false], [false, true]]);
+  assert.equal(new Set(outcomes.map(outcome => outcome.name)).size, 1, 'the same pilot returns');
+  for (const level of [...RIVAL_WORLDS, 12]) for (let salt = 0; salt < 40; salt++) {
+    const plan = sectorPlan(level, salt);
+    assert(sectorEncounters(level, plan, salt).some(entry => entry.kind === 'rival' && entry.wave < plan.length - 2));
+  }
 });
 
 check('raiders ram the transport, a guarded one pays out and a lost one does not', () => {

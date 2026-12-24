@@ -1,3 +1,4 @@
+import { RIVAL_WORLDS } from './rival.js';
 import { DREADNOUGHT_GUNS } from './roles.js';
 import { normalizeLevel, environmentIndex, campaignCycle, combatTier } from './campaign.js';
 
@@ -5,7 +6,7 @@ import { normalizeLevel, environmentIndex, campaignCycle, combatTier } from './c
  * waves. Each campaign draws a different schedule from its salt, a retry or a
  * saved flight keeps the same one, and every encounter waits for room inside
  * the existing live-actor and hostile-projectile budgets. */
-export const ENCOUNTER_KINDS = Object.freeze(['convoy', 'bonusFlight', 'ambush', 'meteors', 'minefield', 'ace', 'phantoms', 'bombers', 'medics', 'armor', 'carrier', 'dreadnought', 'gale', 'escort']);
+export const ENCOUNTER_KINDS = Object.freeze(['convoy', 'bonusFlight', 'ambush', 'meteors', 'minefield', 'ace', 'phantoms', 'bombers', 'medics', 'armor', 'carrier', 'dreadnought', 'gale', 'escort', 'rival']);
 // Live hulls the arena may hold when an encounter launches: the same ceiling
 // as the largest authored wave, so difficulty never changes actor counts.
 export const ENCOUNTER_BUDGET = 28;
@@ -26,6 +27,7 @@ export const ENCOUNTER_BRIEFS = Object.freeze({
   dreadnought: { kicker: 'Warning · dreadnought', title: 'Dreadnought below', detail: 'Each gun you destroy weakens its reactor. Destroy the reactor before the ship has passed.', label: 'Dreadnought' },
   gale: { kicker: 'Hazard · weather', title: 'Gale-force wind', detail: 'It pushes every aircraft and every shot sideways. Lead your aim into it.', label: 'Gale' },
   escort: { kicker: 'Mission · escort', title: 'Protect the transport', detail: 'Raiders ignore you and ram it. You are paid for the hull it has left.', label: 'Escort' },
+  rival: { kicker: 'Rival', title: 'Rival inbound', detail: '', label: 'Rival' },
 });
 
 // Named aces: the flight report and the warning use the same roster.
@@ -37,7 +39,7 @@ const AFFINITY = Object.freeze({
   meteors: { tier: 1, worlds: [4, 5, 6, 9] }, minefield: { tier: 2, worlds: [2, 4, 5, 9] },
   ace: { tier: 2 }, phantoms: { tier: 3, worlds: [7, 8, 9] }, bombers: { tier: 3 }, medics: { tier: 4 },
   armor: { tier: 1, worlds: [1, 2, 5, 7] }, carrier: { tier: 5 }, dreadnought: { tier: 3, worlds: [3, 6, 9] },
-  gale: { tier: 1, worlds: [0, 1, 2, 3, 5, 7] }, escort: { tier: 2 },
+  gale: { tier: 1, worlds: [0, 1, 2, 3, 5, 7] }, escort: { tier: 2 }, rival: { tier: 2, worlds: RIVAL_WORLDS },
 });
 // Waves that already carry a heavy scripted actor never host an encounter.
 export const BUSY_WAVES = new Set(['captor', 'midboss']);
@@ -66,6 +68,7 @@ export function encounterShips(kind, size = 0) {
     case 'medics': return 2;
     case 'armor': return 3 + size;
     case 'carrier': return 1;
+    case 'rival': return 1;
     case 'dreadnought': return 1 + DREADNOUGHT_GUNS.length;
     default: return 0;
   }
@@ -95,9 +98,9 @@ export function sectorEncounters(level, plan, salt = 0) {
   const result = [];
   for (let index = 0; index < count && waves.length; index++) {
     const seed = encounterSeed(level, salt, index);
-    // Its home sectors always send their dreadnought, early enough to pass before the guardian.
-    const flagship = index === 0 && eligible.includes('dreadnought');
-    let kind = flagship ? 'dreadnought' : eligible[seed % eligible.length];
+    // Their home sectors always send a dreadnought or the rival, early enough to be over before the guardian.
+    const flagship = index === 0 && ['dreadnought', 'rival'].find(kind => eligible.includes(kind));
+    let kind = flagship ? flagship : eligible[seed % eligible.length];
     // Avoid repeating the previous encounter kind within one sector when possible.
     if (result.some(entry => entry.kind === kind) && eligible.length > 1) kind = eligible[(seed % eligible.length + 1 + (seed >>> 8) % (eligible.length - 1)) % eligible.length];
     const early = flagship ? Math.max(1, waves.filter(wave => wave < plan.length - 2).length) : waves.length;

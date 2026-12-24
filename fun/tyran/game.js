@@ -16,6 +16,7 @@ import { OBJECTIVES, objectiveProgress, objectiveLabel, sectorRank, RANK_BONUS }
 import { Effects, STRIKE_COLORS, warmEffectsTextures, warmGpuEffectTextures } from './effects.js';
 import { CombatFeedback } from './combat-feedback.js';
 import { difficultyProfile, normalizeDifficulty } from './difficulty.js';
+import { RIVAL_NAMES } from './rival.js';
 import { ESCORT_HULL } from './escort.js';
 import { dreadnoughtHull } from './dreadnought.js';
 import { DREADNOUGHT_GUNS, LOW_ROLES } from './roles.js';
@@ -413,6 +414,7 @@ function warmFleet(index) {
   warmShipSprites(paint, index, true, ships, state?.frame);
   warmShipSprites(DRONE_COLOR, index, true, ships); warmShipSprites(CAPTIVE_COLOR, index, true, ships);
   if (state?.director?.encounters?.some(entry => entry.kind === 'escort')) warmShipSprites(ESCORT_COLOR, index, true, ships, 'bastion');
+  if (state?.director?.encounters?.some(entry => entry.kind === 'rival')) warmShipSprites(RIVAL_PAINT, index, true, ships, 'wasp');
   world.queueWarm(`fleet:art:${index}`, () => {
     warmProjectileTextures([...WEAPONS, ...PRIMARIES, { id: 'drone', kind: 'pulse', color: DRONE_COLOR }], BULLET_SPECTRUM);
     for (const kind of BONUS_KINDS) pickupTexture(kind);
@@ -1032,11 +1034,14 @@ function processEvents() {
     if (e.type === 'challenge-result') announce(e.perfect ? 'Perfect!' : 'Challenge complete', `${e.hits} / ${e.total}`, `+${number(e.credits)} credits · +${number(e.score)} score`, 2.6);
     if (e.type === 'encounter' && ENCOUNTER_BRIEFS[e.kind]) {
       const brief = ENCOUNTER_BRIEFS[e.kind], calm = e.kind === 'convoy' || e.kind === 'bonusFlight';
-      announce(brief.kicker, e.kind === 'ace' ? `${ACE_NAMES[e.aceName] || 'Ace'} inbound` : brief.title, brief.detail, calm ? 2.4 : 2.8);
+      if (e.kind === 'rival') announce(`Rival · meeting ${e.meeting + 1} of 3`, RIVAL_NAMES[e.aceName], RIVAL_LINES[e.meeting], 3.2);
+      else announce(brief.kicker, e.kind === 'ace' ? `${ACE_NAMES[e.aceName] || 'Ace'} inbound` : brief.title, brief.detail, calm ? 2.4 : 2.8);
     }
     if (e.type === 'objective') announce('Objective complete', e.title, `+${number(e.credits)} credits · +${number(e.score)} score`, 1.8, true);
     if (e.type === 'formation-broken') announce('Leader down', `${e.label} broken`, `+${number(e.bonus)} · survivors dive or scatter`, 1.4, true);
-    if (e.type === 'ace-down') announce('Ace down', `${ACE_NAMES[e.aceName] || 'Ace'} destroyed`, 'Its wreck released prizes.', 2, true);
+    if (e.type === 'rival-flees') announce('Rival', `${RIVAL_NAMES[e.aceName]} breaks off`, e.beaten ? 'Beaten, but not down. You will meet again.' : 'Out of fuel, still flying.', 2.4, true);
+    if (e.type === 'ace-down' && e.rival) announce('Rival down', RIVAL_NAMES[e.aceName], 'There is no fourth meeting.', 2.8, true);
+    else if (e.type === 'ace-down') announce('Ace down', `${ACE_NAMES[e.aceName] || 'Ace'} destroyed`, 'Its wreck released prizes.', 2, true);
     if (e.type === 'extra-life' && state.time > .05) announce('Extra ship', e.credits ? `+$${e.credits}` : 'Reserve ship +1', e.credits ? 'Reserve hangar full.' : `${e.lives} ship${e.lives === 1 ? '' : 's'} in reserve.`, 1.8, true);
     if (e.type === 'respawn') announce('Reserve ship launched', `${e.lives} reserve ship${e.lives === 1 ? '' : 's'} left`, 'Two power levels and one drone lost.', 1.6, true);
     if (e.type === 'hit' && e.shield && e.angle !== null) shieldFlare = { at: clock, angle: e.angle };
@@ -1305,12 +1310,26 @@ function smoulderGuns(dt) {
     fx.smoulder({ x: reactor.x + dx, y: reactor.y + dy, radius: 24, hp: 45, maxHp: 100, seed: mount }, dt);
   });
 }
+const RIVAL_LINES = ['A ship like yours, and a pilot who dashes like you do.', 'Back again, with homing rounds.', 'No way out for either of you. Finish it.'];
+const RIVAL_PAINT = Object.freeze({ id: 'player-rival', primary: '#ffcf8a', plates: '#a8294a', rim: '#f2ffff', core: '#ffffff', engine: '#ff9a4b', glow: '#ff4f6d' });
+function drawHullBar(x, y, ratio, color) {
+  ctx.save(); ctx.fillStyle = '#09171aca'; ctx.fillRect(x - 38, y, 76, 5); ctx.fillStyle = ratio < .35 ? '#ff6c5e' : color; ctx.fillRect(x - 38, y, 76 * ratio, 5); ctx.restore();
+}
+function drawRival(e, x, y) {
+  const options = { palette: RIVAL_PAINT, frame: 'wasp', world: environmentIndex(state.level), thrust: 1.3, quality, motion: !fx.reduced };
+  ctx.save(); ctx.translate(x, y); ctx.rotate(Math.PI);
+  // Afterimages trail its dash; the turned canvas flips their side.
+  if (Math.abs(e.vx) > 380 && !fx.reduced) for (let i = 3; i > 0; i--) drawShip(ctx, e.vx * .035 * i, 0, 34, 'player', RIVAL_PAINT.primary, clock, { ...options, opacity: .45 - i * .1 });
+  drawShip(ctx, 0, 0, 34, 'player', RIVAL_PAINT.primary, clock, { ...options, hit: e.hurt / .07 * .3 });
+  ctx.restore();
+  drawHullBar(x, y - 62, e.hp / e.maxHp, '#ff8fa4');
+}
 function drawEscort() {
   const ship = state.escort;
   if (!ship) return;
   const x = lerp(ship.px, ship.x), y = lerp(ship.py, ship.y), leaving = ship.py - ship.y > 1.5, left = ship.hp / ESCORT_HULL;
   drawShip(ctx, x, y, 52, 'player', ESCORT_COLOR, clock, { frame: 'bastion', world: environmentIndex(state.level), thrust: leaving ? 1.9 : 1, quality, motion: !fx.reduced });
-  ctx.save(); ctx.fillStyle = '#09171aca'; ctx.fillRect(x - 38, y - 70, 76, 5); ctx.fillStyle = left < .35 ? '#ff6c5e' : '#8affd7'; ctx.fillRect(x - 38, y - 70, 76 * left, 5); ctx.restore();
+  drawHullBar(x, y - 70, left, '#8affd7');
 }
 // The ship flies in as a sector opens and burns ahead once it is cleared. Only
 // the picture moves: the simulation keeps the pilot in the arena throughout.
@@ -1680,6 +1699,7 @@ function drawFrame() {
       if (e.role === 'meteor') { drawMeteor(e, x, y); continue; }
       if (e.role === 'mine') { drawMine(e, x, y); continue; }
       if (LOW_ROLES.has(e.role)) continue;
+      if (e.role === 'rival') { drawRival(e, x, y); continue; }
       drawShip(ctx, x, y, e.radius * (e.type < 2 ? 1.35 : 1), e.type, palette?.primary || WORLDS[index].enemyColor || '#b07355', clock, { hit: e.hurt / .07 * .3, phase: e.phase, world: index, quality, thrust: e.thrust, palette, motion: !fx.reduced, opacity: e.cloaked ? cloakOpacity(e) : 1 });
     }
     ctx.beginPath();

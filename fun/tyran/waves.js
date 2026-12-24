@@ -3,6 +3,7 @@ import { difficultyProfile } from './difficulty.js';
 import { tacticalPlan, waveTactics, applyTactics } from './tactics.js';
 import { sectorEncounters, encounterShips, ENCOUNTER_BUDGET, BUSY_WAVES, ACE_NAMES } from './encounters.js';
 import { applyRole, addBarrier, DREADNOUGHT_GUNS } from './roles.js';
+import { rivalName, rivalMeeting, RIVAL_HOLD } from './rival.js';
 import { startEscort } from './escort.js';
 import { GALE_TIME } from './hazards.js';
 import { sectorObjectives } from './objectives.js';
@@ -470,6 +471,10 @@ export function launchEncounter(s, spawn, encounter, pilot) {
   } else if (kind === 'carrier') {
     const carrier = applyRole(stationShip(s, spawn, 8, s.width * (.5 - mirror * .22), 170, wave, waveTactics(s.level, encounter.wave, s.salt || 0), { hold: 24, sway: 90 }), 'carrier');
     carrier.mineBudget = 10 + extra * 2;
+  } else if (kind === 'rival') {
+    const rival = applyRole(spawn(s, 6, s.width * (.5 + mirror * .2), -60), 'rival', { aceName: rivalName(s.level, seed), mount: Math.max(0, rivalMeeting(s.level)), hold: RIVAL_HOLD });
+    rival.wave = wave; rival.ai = 'drift';
+    event.aceName = rival.aceName; event.meeting = rival.mount;
   } else if (kind === 'escort') {
     startEscort(s, extra, mirror, wave);
   } else if (kind === 'gale') {
@@ -496,7 +501,7 @@ function triggerEncounters(s, d, spawn, pilot) {
     if (encounter.done || d.wave < encounter.wave || d.clock < encounter.time) continue;
     // A deferred encounter rolls into a later wave, never a cruiser or captor wave.
     if (d.wave > encounter.wave && BUSY_WAVES.has(d.kind)) continue;
-    if (encounter.kind === 'dreadnought' && d.wave >= d.plan.length - 1) continue;
+    if ((encounter.kind === 'dreadnought' || encounter.kind === 'rival') && d.wave >= d.plan.length - 1) continue;
     if (live + encounterShips(encounter.kind, encounter.size) > ENCOUNTER_BUDGET) return;
     encounter.done = true;
     launchEncounter(s, spawn, encounter, pilot);

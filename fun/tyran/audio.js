@@ -544,7 +544,7 @@ export class AudioEngine {
     }
     if (type === 'objective' && !this.sample('objective', .22, 1, .6)) [659, 880, 1175, 1568].forEach((f, i) => this.tone(f, f, .2, .09, 'triangle', t + i * .08));
     if (type === 'checkpoint' && !this.sample('checkpoint', .14, 1, .6)) [523, 784].forEach((f, i) => this.tone(f, f * 1.005, .26, .07, 'sine', t + i * .14));
-    if (type === 'dash') {
+    if (type === 'dash' || type === 'rival-dash') {
       if (!this.sample('respawn', .2, 1.9, .28, pan)) this.burst(.16, .07, 5200, null, pan);
       this.sample('dive', .07, 1.8, .2, pan);
     }

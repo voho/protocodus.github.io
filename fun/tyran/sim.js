@@ -7,6 +7,7 @@ import { OBJECTIVES, objectiveMet, objectiveReward, sectorRank, RANK_BONUS } fro
 import { applyRole, roleScoreScale, roleCreditScale, roleCollisionDamage, healable, HAZARD_ROLES, LOW_ROLES, DREADNOUGHT_GUNS, MINE_LIFETIME, PHANTOM_CYCLE, PHANTOM_VISIBLE } from './roles.js';
 import { contractInfo, offerContracts } from './contracts.js';
 import { perkRank, normalizePerks, draftPerks } from './perks.js';
+import { steerRival, rivalVolley, rivalEscapes } from './rival.js';
 import { updateEscort, steerRaider } from './escort.js';
 import { scheduleStrikes, strikesFor, windAt, STRIKE_RADIUS } from './hazards.js';
 import { FRAMES, frameInfo } from './frames.js';
@@ -967,6 +968,7 @@ export function damageEnemy(s, enemy, amount, kind = null) {
     if (amount <= 1e-9) return 0;
   }
   enemy.hp -= amount;
+  if (rivalEscapes(enemy)) enemy.hp = Math.max(1, enemy.hp);
   return amount;
 }
 
@@ -1207,6 +1209,13 @@ function enemyFire(s, e) {
   } else if (e.role === 'reactor') {
     for (let i = 0; i < 12; i++) hostileShot(s, e, aimed + (i + .5) * TAU / 12, speed * .8, 5);
     e.fire = 3.4; return;
+  } else if (e.role === 'rival') {
+    rivalVolley(s, e, aimed, speed, (angle, pace, radius, options) => {
+      const before = s.bullets.length;
+      hostileShot(s, e, angle, pace, radius);
+      if (options && s.bullets.length > before) Object.assign(s.bullets.at(-1), { variant: 2, color: '#ff5d8f' }, options);
+    });
+    return;
   } else if (e.role === 'ace') {
     // Tight aimed triple with two wide sentinels; quicker than any regular hull.
     for (let i = -1; i <= 1; i++) hostileShot(s, e, aimed + i * .11, speed * 1.15, 5);
@@ -1435,7 +1444,7 @@ export function killEnemy(s, e, cause = 'shot') {
   rewardKill(s, e, cause);
   if (diving && s.stats) s.stats.dives++;
   if (s.stats) {
-    if (e.role === 'ace') s.stats.aces = (s.stats.aces || 0) + 1;
+    if (e.role === 'ace' || e.role === 'rival') s.stats.aces = (s.stats.aces || 0) + 1;
     if (e.role === 'convoy') s.stats.convoys = (s.stats.convoys || 0) + 1;
     if (HAZARD_ROLES.has(e.role) && cause !== 'ram') s.stats.hazards = (s.stats.hazards || 0) + 1;
   }
@@ -1459,11 +1468,11 @@ export function killEnemy(s, e, cause = 'shot') {
   }
   if (e.role === 'carrier') s.pickups.push({ x: e.x, y: e.y, age: 0, kind: 'power', value: 0 });
   if (e.role === 'convoy') s.pickups.push({ x: e.x, y: e.y, age: 0, kind: 'credit', value: Math.round(110 * cycleScale(s.level, .3)) });
-  if (e.role === 'ace') {
+  if (e.role === 'ace' || e.role === 'rival') {
     const pilot = s.players[0];
     s.pickups.push({ x: e.x - 34, y: e.y, age: 0, kind: 'power', value: 0 }, { x: e.x + 34, y: e.y, age: 0, kind: (pilot?.bombs || 0) < MAX_BOMBS ? 'bomb' : 'repair', value: 0 },
       { x: e.x, y: e.y + 30, age: 0, kind: 'credit', value: Math.round(260 * cycleScale(s.level, .3)) });
-    s.events.push({ type: 'ace-down', x: e.x, y: e.y, aceName: e.aceName });
+    s.events.push({ type: 'ace-down', x: e.x, y: e.y, aceName: e.aceName, rival: e.role === 'rival' });
   }
   if (e.captive) {
     // Rescue: the captured drone flies home and rejoins the wing.
@@ -1821,6 +1830,8 @@ export function update(s, dt, input = [], environmentHit = null) {
     } else if (e.role === 'tank') {
       // Tanks drive on the terrain: its scroll carries them, at full speed even in Overdrive.
       e.vx = 0; e.vy = s.scrollSpeed + 16; e.y += e.vy * dt;
+    } else if (e.role === 'rival') {
+      steerRival(s, e, hostileDt, pilot);
     } else if (e.role === 'raider') {
       steerRaider(s, e, hostileDt);
     } else if (e.role === 'pod') {
@@ -1892,7 +1903,7 @@ export function update(s, dt, input = [], environmentHit = null) {
     for (const p of s.players) if (p.alive && !(p.phase > 0) && distance(p, e) < p.radius + e.radius * .75) {
       hurtPlayer(s, p, (e.boss ? 55 : roleCollisionDamage(e)) * difficultyProfile(s.difficulty).damage, 'kinetic', e);
       // Light craft are destroyed by the collision; heavy hulls shrug it off.
-      if (!e.boss && e.radius < 36 && e.role !== 'midboss') killEnemy(s, e, 'ram');
+      if (!e.boss && e.radius < 36 && e.role !== 'midboss' && e.role !== 'rival') killEnemy(s, e, 'ram');
       else repel(s, p, e);
     }
   }

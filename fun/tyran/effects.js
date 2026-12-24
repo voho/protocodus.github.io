@@ -388,6 +388,8 @@ export class Effects {
       this.rings.push({ x, y, age: 0, life: .3, radius: 95, color: '#ff8b78' });
     } else if (event.type === 'formation-broken') {
       this.rings.push({ x, y, age: 0, life: .6, radius: 130, color: '#ffe36d' });
+    } else if (event.type === 'rival-dash') {
+      this.rings.push({ x, y, age: 0, life: .3, radius: 60, color: '#ff8fa4' });
     } else if (event.type === 'ace-down') {
       this.rings.push({ x, y, age: 0, life: .9, radius: 170, color: '#ffe36d' }, { x, y, age: 0, life: 1.2, radius: 260, color: '#fff6d0' });
     } else if (event.type === 'beam') {
