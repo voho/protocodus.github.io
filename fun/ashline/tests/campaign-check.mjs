@@ -402,7 +402,7 @@ const place=(s,type,near,radius=14)=>{
   const s=start('spearhead'),sorties=()=>s.events.filter(e=>e.kind==='wave').length,credits=s.teams[0].credits;
   destroy(s.entities.filter(e=>e.tag==='picket'));advance(s,1);
   assert.equal(objective(s,'picket').state,'done');assert.equal(s.teams[0].credits-credits,500,'A broken hold pays');
-  const forward=own(s,0,'barracks')[0],picket=zone(s,'picket');assert(forward.progress===1&&Math.hypot(forward.x-picket.x,forward.y-picket.y)<9,'A broken hold leaves a finished forward barracks');
+  advance(s,21);const forward=own(s,0,'barracks')[0],picket=zone(s,'picket');assert(forward.progress===1&&Math.hypot(forward.x-picket.x,forward.y-picket.y)<9,'A broken hold leaves a finished forward barracks');
   s.time=s.mission.startedAt+155;advance(s,1);assert.equal(sorties(),0,'A broken hold sends nothing');
   s.time=s.mission.startedAt+245;advance(s,1);assert.equal(sorties(),1,'A standing hold sends its sortie');
   for(const id of ['crossing','foundry','citadel'])destroy(s.entities.filter(e=>e.tag===id));

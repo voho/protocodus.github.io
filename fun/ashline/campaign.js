@@ -616,7 +616,9 @@ export const MISSIONS={
       {id:'route',when:{time:1},do:[say(VALE,'Four holds on one road, and the relief fleet lands in forty minutes. Every hold we leave standing sends its garrison at us, so do not sit still.')]},
       {id:'grid',when:{time:12},do:[say(TESK,'All four holds feed from one grid. Break enough of their reactors and every gun down the road slows.')]},
       ...HOLDS.map(({id,sortie,first,every})=>({id:`sortie-${id}`,when:{time:first,every,objectiveActive:id},do:[{spawn:{team:1,units:sortie,at:id,order:'attackBase',tag:'sortie',cap:140}}]})),
-      ...HOLDS.slice(0,-1).map(({id,label})=>({id:`broken-${id}`,when:{objectiveDone:id},do:[{credits:500},{spawn:{team:0,units:[['barracks',1]],at:id,text:`The ${label.toLowerCase()} barracks is yours. Recruit and build from here.`}},say(KADE,`The ${label.toLowerCase()} is ours, and so is what they kept in it. On to the next.`)]})),
+      ...HOLDS.slice(0,-1).map(({id,label})=>({id:`broken-${id}`,when:{objectiveDone:id},do:[{credits:500},say(KADE,`The ${label.toLowerCase()} is ours, and so is what they kept in it. On to the next.`)]})),
+      // Not at once: the last of the garrison would only shoot it down.
+      ...HOLDS.slice(0,-1).map(({id,label})=>({id:`forward-${id}`,when:{after:{trigger:`broken-${id}`,seconds:20}},do:[{spawn:{team:0,units:[['barracks',1]],at:id,text:`The ${label.toLowerCase()} barracks is yours. Recruit and build from here.`}}]})),
       {id:'late',when:{time:1800},do:[say(VALE,'Ten minutes until the relief fleet lands. Whatever still stands, hit it now.')]},
     ],
     setup(s,api){
