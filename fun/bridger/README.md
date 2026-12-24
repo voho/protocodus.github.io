@@ -24,6 +24,9 @@ triangles, steel and cable, stone arches and snow, wind, then earthquakes and a 
   split joint, pistons grow by 38% to lift it (`moveLift` in `js/physics.js`), the ship passes,
   the halves lock again and the traffic crosses. While you build, dashed lines show where
   the open bridge will end up, green when the ship fits.
+- **Coach.** After a collapse the tip explains whether the first beam was pulled apart or
+  squeezed and what helps, and *Show me one beam* points at the next beam of the proven
+  design closest to yours (`js/coach.js`).
 - **Replay.** After a collapse, Replay runs the same crossing again from just before the
   first beam broke, slowly and close up, with that beam's strain beside it.
 - **River of the day.** Crossing it on days in a row builds a streak, shown on the map.

@@ -409,7 +409,7 @@ export function createSim(mission, members, vehicleId = mission.vehicle, { abort
         const a = nodes[beam.a], b = nodes[beam.b], t = THICKNESS[beam.mat];
         if (Math.max(a.x, b.x) < x0 - t || Math.min(a.x, b.x) > x1 + t ||
             Math.max(a.y, b.y) < y0 - t - 2 * radius || Math.min(a.y, b.y) > y1 + t) continue;
-        if (Math.max(a.y, b.y) >= y0 - t && touchesHull(ring, a, b, t)) return true;
+        if (Math.max(a.y, b.y) >= y0 - t && touchesHull(ring, a, b, t)) { sim.hit = beams.indexOf(beam); return true; }
         if (beam.road) continue; // rolling contact is handled by support()
         for (let i = fi; i <= ri; i++) {
           const along = r.offset - car.axles[i].offset;

@@ -481,6 +481,7 @@ function drawValley(ctx, labelCtx, state) {
     ctx.fillStyle = '#ffd469'; ctx.strokeStyle = OUTLINE; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.arc(x0 + (x1 - x0) * k, y0 + (y1 - y0) * k, 11, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     ctx.restore();
+    if (state.guide.mat) label(labelCtx, view, (x0 + x1) / 2, Math.min(y0, y1) - 8, `${MATERIALS[state.guide.mat].name} goes here`, '#ffd469');
   }
 
   if (state.drag) {

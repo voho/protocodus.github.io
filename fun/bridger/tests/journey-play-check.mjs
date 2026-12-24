@@ -93,6 +93,24 @@ export async function checkJourney(browser, origin) {
     assert.ok(await page.evaluate((i) => bridger.sim.beams[i].broken, collapse), 'the replay breaks the same beam');
     await page.click('[data-action="test"]');
 
+    assert.equal(await page.locator('[data-brief-eyebrow]').textContent(), 'Why it failed');
+    const hinted = await page.evaluate(async () => {
+      const { nextBeam, stands } = await import('./js/coach.js');
+      const { mission } = bridger, built = [...bridger.members];
+      let steps = 0;
+      for (let beam; (beam = nextBeam(mission.pool, built, mission.anchors)); steps++) built.push(beam);
+      return steps > 0 && mission.pool.some((d) => d.members.every((m) => m.mat === 'road' || stands(built, m)));
+    });
+    assert.ok(hinted, 'one hint after another ends in a proven bridge');
+    await page.click('[data-action="hint"]');
+    assert.equal(await page.locator('[data-brief]').isVisible(), false);
+    // Steel drawn over wood takes its place.
+    await page.evaluate((hash) => { location.hash = hash; }, '#journey-7~w0,0,1,1');
+    await page.waitForFunction(() => bridger.mission.seed === 'journey-7' && bridger.members.some((m) => m.mat === 'wood'));
+    await page.click('[data-tool="steel"]');
+    await drag([0, 0], [1, 1]);
+    assert.deepEqual(await page.evaluate(() => bridger.members.filter((m) => m.mat !== 'road').map((m) => m.mat)), ['steel']);
+
     // A drawbridge opens for the ship and closes again before the car sets off.
     await page.evaluate((hash) => { location.hash = hash; }, '#journey-37');
     await page.waitForFunction(() => bridger.mission.seed === 'journey-37' && bridger.mission.lift);
