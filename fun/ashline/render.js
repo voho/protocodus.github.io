@@ -1903,11 +1903,12 @@ export class Renderer {
       this.decalDirty = null; this.decalFullDirty = false;
     } else if (this.decalDirty) {
       // Patch only the newly stamped decal bounds inside the cached ground surface.
-      const dirty = this.decalDirty, pad = 4 / scale;
-      const cx0 = Math.max(-M, this.groundLeft + Math.max(0, dirty.x0 - pad) * scale);
-      const cy0 = Math.max(-M, this.groundTop + Math.max(0, dirty.y0 - pad) * scale);
-      const cx1 = Math.min(this.width + M, this.groundLeft + Math.min(W * TILE, dirty.x1 + pad) * scale);
-      const cy1 = Math.min(this.height + M, this.groundTop + Math.min(H * TILE, dirty.y1 + pad) * scale);
+      // The patch covers whole device pixels: a blended clip edge would leave a dark hairline around every stamp.
+      const dirty = this.decalDirty, pad = 4 / scale, down = v => Math.floor(v * dpr) / dpr, up = v => Math.ceil(v * dpr) / dpr;
+      const cx0 = Math.max(-M, down(this.groundLeft + Math.max(0, dirty.x0 - pad) * scale));
+      const cy0 = Math.max(-M, down(this.groundTop + Math.max(0, dirty.y0 - pad) * scale));
+      const cx1 = Math.min(this.width + M, up(this.groundLeft + Math.min(W * TILE, dirty.x1 + pad) * scale));
+      const cy1 = Math.min(this.height + M, up(this.groundTop + Math.min(H * TILE, dirty.y1 + pad) * scale));
       if (cx1 > cx0 && cy1 > cy0) {
         const g = ground.getContext('2d', { alpha: false });
         g.setTransform(dpr, 0, 0, dpr, M * dpr, M * dpr);
