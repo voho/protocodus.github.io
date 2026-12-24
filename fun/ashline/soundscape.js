@@ -24,7 +24,7 @@ const STINGERS = {
 const POWER = { brownout: 'alert.powerDown', reserve: 'alert.reserve', stable: 'alert.powerUp' };
 // Interface chimes that many buildings or units can trigger at once (wall lines, mass production).
 const CENTRED_GAP = { buildComplete: .8, unitReady: .6, 'alert.explored': 2 };
-const INTENSITY = { weapon: .035, impact: .06, 'death.infantry': .05, 'death.robot': .05, 'death.vehicle': .1, 'death.small': .1, 'death.building': .22, 'alert.underAttack': .25 };
+const INTENSITY = { weapon: .035, impact: .06, 'death.infantry': .05, 'death.robot': .05, 'death.vehicle': .1, 'death.small': .1, 'death.building': .22, 'death.capital': .22, 'alert.underAttack': .25 };
 const HEAVY = new Set(['tank', 'artillery', 'rocketTower', 'turret', 'capital']);
 const INFANTRY = new Set(['rifle', 'rocket']);
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -149,10 +149,10 @@ export function createSoundscape(audio, { clock = () => performance.now() / 1000
     let name;
     if (death?.kind === 'structureLost' || !death && effect.size >= 2) name = (effect.size || 1) >= 2 ? 'death.building' : 'death.small';
     else if (death && INFANTRY.has(death.role)) name = race === 'aiUnity' ? 'death.robot' : 'death.infantry';
-    else name = 'death.vehicle';
+    else name = death?.role === 'capital' ? 'death.capital' : 'death.vehicle';
     timed.push({ fx: effect, until, name, x: effect.x, y: effect.y });
-    // A gunship is hit in the air and heard again when it strikes the ground.
-    if (['gunship', 'capital'].includes(death?.role)) timed.push({ at: game.time + CRASH_TIME, name: 'impact.shell', x: effect.x, y: effect.y });
+    // An aircraft is hit in the air and heard again when it strikes the ground.
+    if (['gunship', 'capital'].includes(death?.role)) timed.push({ at: game.time + CRASH_TIME, name: death.role === 'capital' ? 'death.building' : 'impact.shell', x: effect.x, y: effect.y });
   }
   // A unit line. It counts as said even when muted or not yet rendered, so the comms text that repeats
   // it never depends on the audio.

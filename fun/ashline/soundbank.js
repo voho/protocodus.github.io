@@ -353,11 +353,11 @@ R['organics.rifle'] = weapon(.5, (o, r) => {
 R['organics.scout'] = weapon(.42, (o, r) => {
   for (let i = 0; i < 4; i++) powder(o, r, i * .056 + (r() - .5) * .008, { crack: 3100, body: 1150, low: 170, size: .8 });
   reflect(o, [[.07, .2, 1100], [.14, .1, 800]]);
-}, { level: .82 });
+}, { level: .82, drive: 1.7 });
 R['organics.striker'] = weapon(.5, (o, r) => {
   for (let i = 0; i < 2; i++) { powder(o, r, i * .095, { crack: 2100, body: 650, low: 100, size: 1.35, grit: .14 }); clank(o, r, i * .095 + .06, { f: 900, gain: .07 }); }
   reflect(o, [[.1, .26, 850], [.2, .14, 650]]);
-});
+}, { drive: 1.7 });
 // Heavier than the striker's pair and further from the ground: slow twin cannon with the rotors' beat behind it.
 R['organics.gunship'] = weapon(.6, (o, r) => {
   for (let i = 0; i < 3; i++) powder(o, r, i * .078, { crack: 1750, body: 520, low: 92, size: 1.45, grit: .16 });
@@ -367,9 +367,10 @@ R['organics.gunship'] = weapon(.6, (o, r) => {
 // A deck salvo: two heavy tubes and the hull ringing under them.
 R['organics.capital'] = weapon(1.3, (o, r) => {
   for (const at of [0, .11]) { launch(o, r, at, { thump: 62 }); powder(o, r, at, { crack: 1300, body: 420, low: 58, size: 1.9, grit: .16 }); }
+  tone(o, { at: .11, f: 56, to: 24, time: .24, decay: 4.5, gain: .6 });
   modal(o, r, { at: .02, f: 118, gain: .12, hard: .002, modes: modes(PLATE, 9) });
   reflect(o, [[.16, .28, 620], [.36, .16, 420]]);
-}, { variants: 2, cooldown: .2, level: .9, drive: 1.6 });
+}, { variants: 2, cooldown: .2, drive: 3.4 });
 R['organics.tank'] = weapon(1.1, (o, r) => {
   powder(o, r, 0, { crack: 1900, body: 560, low: 75, size: 2.2, grit: .18 });
   noise(o, r, { type: 'low', f: 380, to: 90, time: .2, q: .8, decay: 5, gain: .55, color: .6 });
@@ -447,7 +448,7 @@ R['aiUnity.capital'] = weapon(1.3, (o, r) => {
   charge(o, r, 0, { length: .14, f: 34, bend: 2.8, gain: .4 });
   rail(o, r, .13, { ring: 620, size: 2.3, thump: 52, snap: .3 }); plasma(o, r, .15, { f: 1200, to: 320, thump: 48 });
   reflect(o, [[.17, .28, 760], [.38, .15, 480]]);
-}, { variants: 2, cooldown: .2, level: .9, drive: 1.6 });
+}, { variants: 2, cooldown: .2, drive: 2.3 });
 R['aiUnity.tank'] = weapon(1, (o, r) => {
   charge(o, r, 0, { length: .05, f: 45, bend: 2.1, gain: .3 });
   rail(o, r, .04, { ring: 1150, size: 1.9, thump: 70, snap: .35 });
@@ -514,6 +515,15 @@ R['death.small'] = impact(1.4, (o, r) => {
   scatter(o, r, .15, .9, 14, .25, 500);
   reflect(o, [[.12, .2, 700]]);
 }, { variants: 1, drive: 2.1 });
+// A capital ship is mortally hit in the air: the blast, magazines going off along the hull, girders groaning and
+// the engines running down. The ground gets its own collapse when the wreck arrives.
+R['death.capital'] = impact(2.6, (o, r) => {
+  blast(o, r, 0, { size: 1.5, crack: 1500, body: 420, sub: 54, metal: .6, debris: .2, rumble: .4 });
+  for (const at of [.38 + .06 * r(), .72 + .08 * r(), 1.05 + .08 * r()]) blast(o, r, at, { size: .75, crack: 1700, body: 560, sub: 72, metal: .9, debris: .12, rumble: .1 });
+  noise(o, r, { at: .15, type: 'band', f: 320, to: 120, time: 1.6, q: 11, attack: .2, decay: 1.2, gain: .3 });
+  tone(o, { at: .2, f: 210, to: 48, time: 1.4, decay: 1.5, gain: .22 });
+  reflect(o, [[.18, .25, 620], [.4, .12, 440]]);
+}, { variants: 1, drive: 2, cooldown: .25 });
 // A building comes down: the blast, a long swelling roar of collapse, girders groaning, floors pancaking,
 // debris raining down and grit trickling as it settles.
 R['death.building'] = impact(3.6, (o, r) => {
