@@ -52,14 +52,14 @@ try {
   assert.equal((await menuState()).difficulty, 'easy');
   await page.locator('#world-list [data-world="1"]').click();
   await page.locator('#difficulty-picker input:checked').focus();
-  await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowDown');
   assert.equal((await menuState()).row, 'launch', 'the highlight wraps around');
   await page.locator('#sector-next').click(); await page.locator('#sector-next').click(); await page.locator('#sector-prev').click();
   assert.equal((await menuState()).selected, 2, 'the sector arrows step the selection');
   await page.hover('#help-button');
   assert.equal((await menuState()).row, 'manual', 'hovering a row highlights it');
   await page.evaluate(() => document.activeElement?.blur?.());
-  await page.keyboard.press('ArrowUp'); await page.keyboard.press('ArrowUp');
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowUp');
   assert.equal((await menuState()).row, 'difficulty');
   await page.keyboard.press('ArrowUp'); await page.keyboard.press('KeyA');
   assert.equal((await menuState()).selected, 1, 'Left on the sector row steps the sector');

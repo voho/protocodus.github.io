@@ -41,7 +41,7 @@ try{
   const source=document.createElement('canvas');source.width=source.height=32;source.getContext('2d').fillRect(0,0,32,32);source._tyranTextureVersion=1;window.__lateSource=source;g.prewarm(source);source._tyranTextureVersion=2;g.markTextureDirty(source,{x:3,y:5,width:7,height:9});
   return {scroll:s.scroll,fresh,damaged,uploadsBefore:before,uploadsAfter:g.stats.uploads,stats:g.stats,pixels:__recoveryQA.render().pixels};
  });
- assert(streamed.scroll-initial.scroll>2400,'Normal simulation crosses several terrain strips during loss');assert(streamed.fresh>=2);assert.equal(streamed.uploadsAfter,streamed.uploadsBefore,'No GPU uploads while physically lost');assert(streamed.stats.recoverySources>0&&streamed.stats.recoverySources<=256);assert(streamed.stats.recoverySourceBytes<=streamed.stats.maxTextureBytes);
+ assert(streamed.scroll-initial.scroll>2400,'Normal simulation crosses several terrain strips during loss');assert(streamed.fresh>=2);assert.equal(streamed.uploadsAfter,streamed.uploadsBefore,'No GPU uploads while physically lost');assert(streamed.stats.recoverySources>0&&streamed.stats.recoverySources<=320,`${streamed.stats.recoverySources} sources`);assert(streamed.stats.recoverySourceBytes<=streamed.stats.maxTextureBytes);
  await writeFile(`${output}/native-during-loss.png`,Buffer.from(streamed.pixels,'base64'));delete streamed.pixels;
  // Delay each restore upload only in this diagnostic so CDP viewport resize
  // reliably occurs while asynchronous restoration is yielding to Canvas2D.

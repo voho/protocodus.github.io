@@ -51,6 +51,8 @@
 .samplibro-disclosure summary { cursor: pointer; font-size: .86rem; font-weight: 500; padding-block: .25rem; }
 .samplibro-disclosure p { font-size: .86rem; color: var(--fg-muted); margin: .8rem 0; }
 .samplibro-editorial .samplibro-disclosure { margin-top: 1.2rem; }
+/* Reversed bands reorder their copy, so the download row has to be ordered after it. */
+.samplibro-editorial .shop-cta { order: 3; }
 .samplibro-wide-shot { margin-top: 3rem; }
 .samplibro-next .samplibro-principles article > span { color: #a3acc8; }
 .samplibro-next blockquote { margin-top: .9rem; padding-left: .8rem; border-left: 2px solid var(--accent); color: var(--fg); font-size: .93rem; }

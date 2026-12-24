@@ -136,11 +136,14 @@
 #flight-layout #touch-controls{display:none;position:absolute;inset:auto env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);z-index:2;padding:12px 18px;gap:12px;align-items:end;justify-content:space-between;pointer-events:none;background:none;border:0}
 #flight-layout .touch-stick{width:84px;height:84px;flex:none;overflow:hidden;pointer-events:auto;background:#071a1266;border-color:#bddfc166}
 #flight-layout .touch-stick>span{width:24px;height:24px;transform:translate(clamp(-20px,var(--stick-x,0px),20px),clamp(-20px,var(--stick-y,0px),20px));background:#b9e3c333}
-#flight-layout .touch-weapons{display:grid;grid-template-columns:repeat(3,58px);grid-template-rows:58px;gap:8px;align-items:center;justify-items:center;min-width:0}
-#flight-layout #touch-fire,#flight-layout #touch-secondary,#flight-layout #touch-bomb{grid-row:1;width:58px;height:58px;min-width:44px;min-height:44px;margin:0;gap:3px;pointer-events:auto;background:#251b1480;border-radius:50%;text-shadow:0 1px 3px #000}
+#flight-layout .touch-weapons{display:grid;grid-template-columns:repeat(3,58px);grid-template-rows:repeat(2,58px);gap:8px;align-items:center;justify-items:center;min-width:0}
+#flight-layout .touch-weapons>.touch-fire{grid-row:2;width:58px;height:58px;min-width:44px;min-height:44px;margin:0;gap:3px;pointer-events:auto;background:#251b1480;border-radius:50%;text-shadow:0 1px 3px #000}
 #flight-layout #touch-fire{grid-column:1}
 #flight-layout #touch-secondary{grid-column:2;background:#21192e80}
 #flight-layout #touch-bomb{grid-column:3;background:#25221480}
+#flight-layout .touch-weapons>#touch-dash{grid-column:2;grid-row:1;background:#12282880;border-color:#91ffee70;color:#c8fff5}
+#flight-layout .touch-weapons>#touch-overdrive{grid-column:3;grid-row:1;background:#2c251280;border-color:#ffd35c55;color:#e5cf97}
+#flight-layout .touch-weapons>#touch-overdrive[data-ready=true]{border-color:#ffd35c;color:#fff1c2;background:#6b521fb3}
 #flight-layout .touch-fire svg{width:20px;height:20px}
 #flight-layout .touch-fire>span{font-size:11px;line-height:13px;letter-spacing:0}
 body:is([data-scene=menu],[data-scene=hangar]) #flight-header,body:not([data-scene=playing]):not([data-scene=bonus-outro]) #touch-controls{visibility:hidden}
@@ -148,21 +151,21 @@ body:is([data-scene=menu],[data-scene=hangar]) #flight-header,body:not([data-sce
 @media(any-pointer:coarse) and (max-width:380px){
   #flight-layout #touch-controls{padding:10px;gap:10px}
   #flight-layout .touch-stick{width:76px;height:76px}
-  #flight-layout .touch-weapons{grid-template-columns:repeat(3,56px);grid-template-rows:56px;gap:7px}
-  #flight-layout #touch-fire,#flight-layout #touch-secondary,#flight-layout #touch-bomb{width:56px;height:56px}
+  #flight-layout .touch-weapons{grid-template-columns:repeat(3,56px);grid-template-rows:repeat(2,56px);gap:7px}
+  #flight-layout .touch-weapons>.touch-fire{width:56px;height:56px}
 }
 @media(any-pointer:coarse) and (max-height:400px){
   #flight-layout #touch-controls{padding:8px 12px}
   #flight-layout .touch-stick{width:70px;height:70px}
-  #flight-layout .touch-weapons{grid-template-columns:repeat(3,50px);grid-template-rows:50px;gap:8px}
-  #flight-layout #touch-fire,#flight-layout #touch-secondary,#flight-layout #touch-bomb{width:50px;height:50px}
+  #flight-layout .touch-weapons{grid-template-columns:repeat(3,50px);grid-template-rows:repeat(2,50px);gap:8px}
+  #flight-layout .touch-weapons>.touch-fire{width:50px;height:50px}
   #flight-layout .touch-fire svg{width:16px;height:16px}
 }
 #game-gpu-canvas{display:block;pointer-events:none}
 #game-canvas.gpu-backing-hidden{opacity:0!important}
 
 /* Persistent pressed feedback also covers steering-assisted primary fire. */
-#flight-layout :is(#touch-fire,#touch-secondary,#touch-bomb)[data-held=true]{background:#634535b3;border-color:#ffc4a3;box-shadow:0 0 0 2px #ffc4a326}
+#flight-layout :is(#touch-fire,#touch-secondary,#touch-bomb,#touch-dash,#touch-overdrive)[data-held=true]{background:#634535b3;border-color:#ffc4a3;box-shadow:0 0 0 2px #ffc4a326}
 #flight-layout #touch-secondary[data-held=true]{background:#594675b3;border-color:#e2c4ff}
 #flight-layout #touch-bomb[data-held=true]{background:#61552cb3;border-color:#fff0c2}
 #flight-layout .touch-stick[data-held=true]{border-color:#d3ecd7;background:#16382599}

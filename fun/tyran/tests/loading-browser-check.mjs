@@ -37,7 +37,7 @@ try {
         }
       };
     });
-    await page.route(`**/assets/audio/sfx/${LAST_EFFECT}.wav`, async route => {
+    await page.route(`**/assets/audio/sfx/${LAST_EFFECT}.flac`, async route => {
       notifyHeld();
       await new Promise(resolve => { releaseEffect = resolve; });
       await route.continue();
