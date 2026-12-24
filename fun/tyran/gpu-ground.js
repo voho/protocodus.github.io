@@ -328,6 +328,17 @@ void main(){
   color=mix(color,color*.62,wet)+mix(vec3(.04,.50,.72),vec3(.78,.10,.58),smoothstep(.35,.65,texture(uNoise,vWorld/1100.).y))*streak*streak*wet*.62;
   color+=traffic();
  }
+ // The alien ground is alive: slow waves of light run through its veins.
+ if(uBiome==8){
+  float n=texture(uNoise,vWorld/540.).w,hue=max(color.r,max(color.g,color.b))-min(color.r,min(color.g,color.b));
+  float wave=pow(.5+.5*sin(vWorld.y*.009+vWorld.x*.004+n*9.-uTime*1.15),5.);
+  color+=(color*1.5+vec3(.10,.02,.16))*wave*smoothstep(.10,.34,hue)*(1.-base.a*.6);
+ }
+ // Mist hangs over the jungle's low ground and slides along the river.
+ if(uBiome==0){
+  float bank=texture(uNoise,vWorld/760.+vec2(.006,.011)*uTime).w*.6+texture(uNoise,vWorld/310.-vec2(.012,.004)*uTime).w*.4;
+  color=mix(color,vec3(.52,.66,.60),smoothstep(.50,.78,bank)*.34);
+ }
  // Snow glitters as it passes under the sun, crystal by crystal.
  if(uBiome==1&&base.a<.02){
   vec2 grid=floor(vWorld/5.);float spark=fract(sin(dot(grid,vec2(12.9898,78.233)))*43758.5453);
