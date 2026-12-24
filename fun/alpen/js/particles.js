@@ -496,7 +496,7 @@ const VERT = `
     float keep = (1.0 - kG) * (1.0 - kL) * (1.0 - fogMix);
     vec3 addCol = mix(mix(vec3(kG), uLampColor, kL) + hut * 0.3183, uFog, fogMix);
     vSunCol = c0 * (litGain * keep);
-    vConstCol = c0 * ((1.0 - 0.5 * litGain) * keep) + addCol;
+    vConstCol = c0 * ((1.0 - 0.4 * litGain) * keep) + addCol;
   }
 `;
 
@@ -1392,16 +1392,13 @@ export function createSpray(THREE, shading) {
          breaking up on the way. It has to be light enough to hang — hence the
          high `fine`, which is what the update loop reads as weight — and
          opaque enough to read against a snowfield, which is the one number
-         here that is a judgement rather than an observation. It swells a long
-         way, so a dozen of them are a plume rather than a dozen dots. */
+         here that is a judgement rather than an observation. The body of the
+         plume is the powder's; these are the grains that sparkle in it. */
       fine[i] = 0.55 + r1 * 0.30;
       maxLife[i] = (0.52 + r0 * 0.52 + skid * 0.22) * (0.7 + drive * 0.5);
-      // Cubed, so most of it stays grain and a few big soft puffs bind the
-      // grains into one sheet.
-      const puff = r2 * r2 * r2;
-      born[i] = 0.050 + r2 * 0.060 + drive * (0.050 + puff * 0.34);
-      grow[i] = 0.70 + r3 * 0.85 + puff * 1.1;
-      peak[i] = 0.42 + r4 * 0.26 + drive * 0.16 - puff * 0.34;
+      born[i] = 0.013 + r2 * r2 * 0.036 + drive * 0.009;
+      grow[i] = 0.50 + r3 * 0.60;
+      peak[i] = 0.42 + r4 * 0.26 + drive * 0.16;
       streak[i] = 0.50 + skid * 0.30;
     } else {
       // The cutting sheet is granular snow: firmer than powder mist and much
@@ -1730,6 +1727,9 @@ export function createSpray(THREE, shading) {
     sprayTime = (sprayTime + dt) % 512;
     uniforms.uTime.value = sprayTime;
     readAir(uniforms);
+    // Thrown snow is in the sun the slope is in, so it takes its colour too:
+    // the blue of the air alone is grey smoke against a pink piste
+    uniforms.uColor.value.lerp(uniforms.uSunTint.value, 0.45 * Math.min(1, uniforms.uSunLevel.value));
     applyLimits(uniforms, camera, SPRAY.wide, SPRAY.long);
     uniforms.uDepthFade.value.set(SPRAY.fade[0], SPRAY.fade[1]);
     uniforms.uExposure.value = SPRAY.exposure;

@@ -113,9 +113,9 @@ export function createPowder(THREE, sun) {
         float a = smoothstep(edge, edge + 0.7, t.a) * vCover * (1.0 - vWear * vWear) * smoothstep(-0.12, 0.30, vLift);
         a *= 1.0 - vFog;
         if (a < 0.004) discard;
-        // Under open sky, over snow: the air's own colour from every side, and
-        // bluer, or the plume of a low sun is a cloud of sand
-        vec3 c = uFog * vec3(0.50, 0.55, 0.64) * (0.80 + 0.40 * t.b) + uSunTint * (min(uSunLevel, 1.6) * 0.44 * puffLight(t, vSun));
+        // Under open sky, over sunlit snow, both of which light it from every
+        // side: darker than what it hangs over, a plume is a cloud of sand
+        vec3 c = uFog * vec3(0.50, 0.55, 0.64) * (0.80 + 0.40 * t.b) + uSunTint * (min(uSunLevel, 1.6) * (0.21 + 0.33 * puffLight(t, vSun)));
         gl_FragColor = vec4(c, a);
       }`,
     transparent: true, depthWrite: false,
