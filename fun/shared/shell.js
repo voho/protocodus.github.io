@@ -2,6 +2,7 @@
    board kept for next time and a clock that counts play time. */
 import { randomSeed } from './rng.js';
 import { THEMES, dailySeed, hourOf } from './themes.js';
+import { createPictures } from './pictures.js';
 import { createCalendar, dayOf, recordDay } from './calendar.js';
 import { WORLDS, LEVELS_PER_WORLD, GOLDEN, TO_OPEN_NEXT, createJourney } from './journey.js';
 import { createMap } from './map.js';
@@ -421,6 +422,8 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo,
   const album = createAlbum({ dialog: $('[data-dialog="album"]') });
   const albumButton = $('[data-action="album"]');
   albumButton.addEventListener('click', () => album.open());
+  const pictures = createPictures({ dialog: $('[data-dialog="pictures"]'), sound });
+  $('[data-action="pictures"]').addEventListener('click', () => pictures.open(document.body.dataset.world, album.has));
   const openMap = () => { pauseClock(); if (win.open) win.close(); album.collect(); albumButton.querySelector('span').textContent = `${album.count} / ${STICKERS.length}`; map.open(level); };
   $('[data-action="map"]').addEventListener('click', openMap);
   win.querySelector('[data-action="win-map"]').addEventListener('click', openMap);

@@ -494,3 +494,29 @@ dialog:focus-visible, .map-card:focus-visible { outline: none; }
   .calendar-card .legend, .calendar-card .card-actions { margin-top: 7px; }
   .calendar-card .btn { min-height: 40px; }
 }
+
+/* ---------- sticker pictures ---------- */
+.picture-card { width: min(96vw, 980px, 110vh); max-height: 97dvh; padding: 14px 16px 16px; }
+.scene { position: relative; aspect-ratio: 5 / 3; margin-top: 10px; overflow: hidden; border-radius: 18px; background: #10151f center / cover; box-shadow: inset 0 0 0 1px var(--line); container-type: inline-size; touch-action: none; user-select: none; -webkit-user-select: none; }
+.placed, .tray button { border: 0; background: none; }
+.placed { position: absolute; padding: 0; line-height: 0; cursor: grab; filter: drop-shadow(0 5px 5px rgba(0, 0, 0, 0.35)); touch-action: none; }
+.placed .sticker { --size: 15cqw; pointer-events: none; }
+.placed.fresh .sticker { animation: stick 380ms var(--ease); }
+.placed.chosen { filter: drop-shadow(0 0 3px #fff) drop-shadow(0 8px 8px rgba(0, 0, 0, 0.5)); z-index: 1; }
+.placed:focus-visible { outline: none; }
+.picture-tools { display: flex; justify-content: center; gap: 8px; margin-top: 10px; }
+.tray { display: flex; gap: 4px; margin-top: 8px; overflow-x: auto; }
+.tray button { flex: none; padding: 2px; border-radius: 14px; line-height: 0; }
+.tray button:hover { background: rgba(255, 255, 255, 0.1); }
+.tray .sticker { --size: 68px; }
+.tray p { flex: 1; margin: 12px 0; text-align: center; }
+@media (max-height: 520px) and (min-width: 540px) {
+  .picture-card { display: grid; grid-template-columns: 1fr 40px 66px; column-gap: 8px; width: min(96vw, 160vh); padding: 8px 12px; }
+  .picture-card .calendar-head { grid-column: 1 / -1; }
+  .picture-card .calendar-head .icon-btn { width: 40px; height: 40px; }
+  .scene { margin-top: 6px; }
+  .picture-tools { flex-direction: column; margin-top: 6px; }
+  .picture-tools .icon-btn { width: 40px; height: 40px; }
+  .tray { flex-direction: column; align-items: center; height: 0; min-height: 100%; margin-top: 0; overflow: hidden auto; }
+  .tray .sticker { --size: 56px; }
+}

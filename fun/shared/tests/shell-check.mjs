@@ -46,7 +46,7 @@ const context = vm.createContext({
   document, window, location, dailySeed, hourOf, THEMES, ...journey,
   createJourney: (game) => journey.createJourney(game, { getItem: (key) => storage.get(key), setItem: (key, value) => storage.set(key, value) }),
   createCalendar: ({ onPick }) => ({ open() { onPick(dailySeed()); } }), dayOf, recordDay: (game, seed) => calendar.recordDay(game, seed, { getItem: (key) => storage.get(key), setItem: (key, value) => storage.set(key, value) }),
-  createMap: () => ({ open() {} }), createAlbum: () => ({ count: 0, collect: () => [], open() {} }), picture: () => '', STICKERS: [], GAMES: ['zipper', 'patcher', 'nester', 'slider'], randomSeed: () => 'newseed',
+  createMap: () => ({ open() {} }), createPictures: () => ({ open() {} }), createAlbum: () => ({ count: 0, collect: () => [], open() {} }), picture: () => '', STICKERS: [], GAMES: ['zipper', 'patcher', 'nester', 'slider'], randomSeed: () => 'newseed',
   history: { replaceState(_state, _title, hash) { location.hash = hash; } },
   localStorage: { getItem: (key) => storage.get(key), setItem: (key, value) => storage.set(key, value) },
   performance: { now: () => clock }, setInterval(callback) { tick = callback; },

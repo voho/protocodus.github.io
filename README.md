@@ -84,6 +84,7 @@ The lightning button starts a rush in any of them: as many boards as three minut
 - **Hours.** The nine boards of a world go from the morning through the evening into the night. Every hour has scenery of its own (another seed in `createScenery`), a tint for the ground and the props (`HOURS`), lanterns that light the ground at night, and calmer music. In some it rains in the evening or stars fall at night (`fallAt` in `themes.js`, drawn by `weather.js`).
 - **Build.** The pencil on the map opens a workshop in every puzzle: a line, patches, six animals or a crowd of pieces drawn by the player becomes a board, with only one answer in Zipper, Patcher and Nester. The board is in its link (`#own-…`), so it can be sent to a friend; `encodeOwn`, `decodeOwn` and `puzzleFromOwn` in each `puzzle.js` do the work.
 - **Stickers.** The album, opened from the map, holds 42 stickers shared by the puzzles: a tapped creature, solved boards and stars of each world, daily puzzles, rushes and more (`fun/shared/album.js`). `fun/puzzles/stickers.webp` is a sheet of pictures of the game's own models, six to a row in the order of `STICKERS`.
+- **Sticker pictures.** From the album a player can put earned stickers on a scene of each world, then move, turn, resize and flip them (`fun/shared/pictures.js`). The scenes (`fun/puzzles/scenes/`) are screenshots of the worlds without a board.
 - The pictures on the map (`fun/puzzles/worlds/`) are screenshots of the buddies in the game.
 - Shared checks are listed in [fun/shared/tests/README.md](fun/shared/tests/README.md).
 
