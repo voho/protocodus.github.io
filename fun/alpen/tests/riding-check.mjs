@@ -77,7 +77,7 @@ assert.equal(perfectPops, 1);
   };
   const charged = (world, ticks, z = 0, x = 0) => {
     const r = rider(world); r.reset(z, x);
-    r.vel.set(0, 0, -1).projectOnPlane(r.normal).setLength(22);
+    r.vel.set(0, 0, -1).projectOnPlane(r.normal).setLength(26);
     const f = feedback(r);
     for (let i = 0; i < ticks; i++) r.step(dt, { ...neutral, jump: true });
     assert.equal(r.state, 'ride', 'the charge finishes before leaving the snow');
@@ -619,7 +619,7 @@ function send(target, type, values = {}) {
     r.on('land', summary => lands.push(summary));
     let steering = 0, peak = 0, before, after;
     const snapshot = () => ({ state: r.state, charge: r.charge, charging: r.charging,
-      buffer: r._jumpBuffer, bend: r.bend, lip: r.lipPop, lipReady: r.lipReady,
+      buffer: r._jumpBuffer, bend: r.bend, sprung: r.sprung, lip: r.lipPop, lipReady: r.lipReady,
       lipAhead: r.lipAhead, pumpReady: r.pumpReady, velocity: r.vel.toArray() });
     try {
       for (let frame = 0; frame < release + 90; frame++) {
@@ -651,7 +651,7 @@ function send(target, type, values = {}) {
   try {
     setWorldSeed('ALPEN01');
     for (const duration of [6, 30]) { // a 100 ms tap and a full half-second hold
-      const weak = releaseOnRoller(873, duration);
+      const weak = releaseOnRoller(839, duration);
       assert(weak.after.bend > RIDER.pumpFrom && weak.after.bend < RIDER.pumpFrom + .01,
         'real snow puts the release just inside the compression branch');
       assert(!weak.before.pumpReady,
@@ -659,8 +659,8 @@ function send(target, type, values = {}) {
       assert.equal(weak.after.state, 'air', 'an unapplied pump must honor the released jump');
       assert.equal(weak.launches.length, 1, 'the release launches once');
       assert.deepEqual(weak.pumps, [], 'a weak pump cannot also pay speed');
-      close(weak.launches[0].pop, RIDER.popMin + (RIDER.popMax - RIDER.popMin) * weak.before.charge,
-        'the fallback keeps the actual held charge');
+      close(weak.launches[0].pop, (RIDER.popMin + (RIDER.popMax - RIDER.popMin) * weak.before.charge)
+        * (1 + RIDER.popLoad * weak.after.sprung), 'the fallback keeps the actual held charge');
       assert.equal(weak.launches[0].lip, false, 'ordinary compression does not earn a lip bonus');
       assert.equal(weak.after.charge, 0); assert.equal(weak.after.charging, false);
       assert(!weak.after.pumpReady, 'the airborne release clears pump guidance');
@@ -668,22 +668,26 @@ function send(target, type, values = {}) {
       assert(weak.peak > (duration === 6 ? .3 : .9), 'the requested tap/full jump clears the snow');
       assert.equal(weak.lands.length, 1); assert.equal(weak.lands[0].verdict, CLEAN);
 
-      const normal = releaseOnRoller(874, duration);
+      const normal = releaseOnRoller(840, duration);
       assert(!normal.before.pumpReady, 'ordinary charged hops retain flight guidance');
       assert(normal.after.bend < RIDER.pumpFrom, 'one frame later is outside the pump branch');
-      assert.deepEqual(normal.launches, weak.launches, 'the neighboring release keeps the same pop');
+      assert.equal(normal.launches.length, 1);
+      assert(Math.abs(normal.launches[0].pop - weak.launches[0].pop) < .05, 'the neighboring release keeps the same pop');
       assert.deepEqual(normal.pumps, []);
       assert(Math.abs(normal.peak - weak.peak) < .02, 'the narrow load boundary does not swallow jump height');
     }
-    const untouched = releaseOnRoller(770, 0);
+    const untouched = releaseOnRoller(784, 0);
     assert(!untouched.before.pumpReady, 'compression alone cannot offer an uncharged pump');
-    for (const duration of [6, 30]) {
-      const pumped = releaseOnRoller(770, duration);
+    const tapped = releaseOnRoller(784, 6);
+    assert(!tapped.before.pumpReady); assert.deepEqual(tapped.pumps, []);
+    assert.equal(tapped.after.state, 'air', 'a tap has too little in it to pump with, and hops');
+    {
+      const pumped = releaseOnRoller(784, 30);
       assert.equal(pumped.before.pumpReady, true, 'the held charge exposes its accepted speed release');
       assert.equal(pumped.before.lipReady, false); assert.equal(pumped.before.lipAhead, false);
       assert(pumped.after.bend > RIDER.pumpFrom + .2, 'the stronger compression is also real terrain');
       assert.deepEqual(pumped.launches, [], 'an accepted pump spends the release on speed');
-      assert.equal(pumped.pumps.length, 1); assert(pumped.pumps[0] > .1);
+      assert.equal(pumped.pumps.length, 1); assert(pumped.pumps[0] > .5);
       assert.equal(pumped.after.charge, 0); assert.equal(pumped.after.charging, false);
       assert(!pumped.after.pumpReady, 'spending the charge retires pump guidance');
       assert.equal(pumped.after.buffer, 0); assert.equal(pumped.after.lip, false);
@@ -695,14 +699,15 @@ function send(target, type, values = {}) {
     }
     // Readiness reports the completed step, as the lip cue does. The next
     // release still reads its own terrain, even when a roller ends between frames.
-    const leaving = releaseOnRoller(772, 30);
+    const leaving = releaseOnRoller(787, 30);
     assert.equal(leaving.before.pumpReady, true, 'the last held step still has useful compression');
     assert(!leaving.after.pumpReady);
     assert.equal(leaving.after.state, 'air', 'crossing the threshold cannot latch the prior pump');
     assert.deepEqual(leaving.pumps, []);
     assert.equal(leaving.launches.length, 1);
-    close(leaving.launches[0].pop, RIDER.popMax, 'the next step honors the full-charge hop');
-    const unpressed = releaseOnRoller(873, 0);
+    close(leaving.launches[0].pop, RIDER.popMax * (1 + RIDER.popLoad * leaving.after.sprung),
+      'the next step honors the full-charge hop');
+    const unpressed = releaseOnRoller(839, 0);
     assert.deepEqual(unpressed.launches, []); assert.deepEqual(unpressed.pumps, []);
     assert.equal(unpressed.peak, 0, 'crossing the weak compression alone does not invent a jump');
   } finally { setWorldSeed(savedSeed); }
@@ -1363,4 +1368,131 @@ console.log('Riding checks passed: charged/late/buffered pops, production takeof
   assert.ok(park.pop > all.pop * 1.1 && park.spin > all.spin * 1.15 && park.piste < all.piste, 'the park board pops and spins, and is slower');
 assert.deepEqual(on('all', PISTE).board.sink + on('all', PISTE).board.grip, 2);
   console.log('Boards: ' + JSON.stringify(numbers, (k, v) => (typeof v === 'number' ? +v.toFixed(1) : v)));
+}
+
+/* --- what the shape of the hill and the snow on it do ------------------- */
+{
+  const SLOPE = 0.3; // 17° down
+  const snow = (kind) => () => ({ groomed: 0, powder: 0, ice: 0, rock: 0, [kind]: 1 });
+  const hill = (height, kind = 'groomed') => ({ height, canStall: () => false, surfaceAt: snow(kind) });
+  const at = (world, speed) => {
+    const r = rider(world);
+    r.reset(0, 0);
+    r.vel.set(0, 0, -1).projectOnPlane(r.normal).setLength(speed);
+    return r;
+  };
+  const past = (world, speed, end, input = () => neutral) => {
+    const r = at(world, speed);
+    let height = 0;
+    for (let i = 0; i < 30 / dt && r.pos.z > end; i++) {
+      r.step(dt, input(r));
+      height = Math.max(height, r.pos.y - world.height(r.pos.x, r.pos.z));
+    }
+    assert.notEqual(r.state, 'fall', 'the shape is ridden, not crashed');
+    return { speed: r.speed, height };
+  };
+  const hump = (z, from, length, rise) => {
+    const u = (from - z) / length;
+    return u > 0 && u < 1 ? rise / 2 * (1 - Math.cos(u * TAU)) : 0;
+  };
+
+  // A rounded bump costs no speed worth naming, and throws a fast rider
+  // further than a slow one.
+  const plain = hill((x, z) => z * SLOPE);
+  const roller = hill((x, z) => z * SLOPE + hump(z, -40, 26, 2.2));
+  const thrown = [15, 25, 40].map((speed) => {
+    const over = past(roller, speed, -110);
+    assert.ok(over.speed > past(plain, speed, -110).speed * 0.95, `a roller at ${speed} m/s keeps the run`);
+    return over.height;
+  });
+  assert.ok(thrown[0] > 0.2 && thrown[1] > thrown[0] * 1.4 && thrown[2] > thrown[1] * 1.4,
+    'a crest throws by speed: ' + thrown.map((h) => h.toFixed(2)));
+
+  // A line of dips is free to coast and pays a rider who pushes through them.
+  const dips = hill((x, z) => z * 0.12 + (z < -20 ? 0.6 * (Math.cos((z + 20) / 24 * TAU) - 1) : 0));
+  const end = -20 - 24 * 5;
+  const smooth = past(hill((x, z) => z * 0.12), 20, end).speed;
+  const coasted = past(dips, 20, end).speed;
+  const pumped = past(dips, 20, end, (r) => ({ ...neutral, jump: ((-20 - r.pos.z) / 24 + 1) % 1 < 0.5 })).speed;
+  assert.ok(coasted > smooth * 0.92, `dips do not brake: ${coasted} / ${smooth}`);
+  assert.ok(pumped > coasted + 3, `pumping pays: ${pumped} / ${coasted}`);
+
+  // Legs loaded by the ground they just came through push harder.
+  const pop = (sprung) => {
+    const r = rider();
+    for (let i = 0; i < 60; i++) r.step(dt, { ...neutral, jump: true });
+    r.sprung = sprung;
+    r.step(dt, neutral);
+    return r.vel.y;
+  };
+  assert.ok(pop(1) > pop(0) * 1.1, 'a loaded jump goes higher');
+
+  // The edge gives back part of what the turn took, and never more.
+  {
+    const turned = at(flat, 25);
+    const straight = at(flat, 25);
+    let back = 0;
+    for (let i = 0; i < 2.5 / dt; i++) {
+      const turn = i < 1 / dt ? 1 : 0;
+      const before = turned.speed;
+      turned.step(dt, { ...neutral, turn, turnIntent: turn });
+      straight.step(dt, neutral);
+      back = Math.max(back, turned.speed - before);
+      assert.ok(turned.speed <= straight.speed + 1e-6, 'a turn is never faster than no turn');
+    }
+    assert.ok(back > 0, 'the board springs out of a turn');
+  }
+
+  // The same arrival, on each snow
+  const arrive = (kind, into, { along = 20, tuck = false, skew = 0, popped = true } = {}) => {
+    const r = at(hill(() => 0, kind), along);
+    r.takeOff(0, r.UP);
+    r.airPop = popped ? 1 : 0;
+    r.pos.y = 0.01;
+    r.vel.set(0, -into, -along);
+    r.yaw += skew;
+    r.spinAccum = skew;
+    r.tuckAmount = tuck ? 1 : 0;
+    let result = null;
+    r.on('land', (s) => { result = s; });
+    for (let i = 0; i < 30 && r.state === 'air'; i++) r.step(dt, { ...neutral, tuck });
+    return { state: r.state, verdict: result?.verdict, reason: r.fallReason, speed: r.speed };
+  };
+  assert.deepEqual(['powder', 'groomed', 'ice'].map((kind) => arrive(kind, 30).state), ['ride', 'ride', 'fall'],
+    'ice breaks a landing that packed snow holds');
+  assert.deepEqual(['powder', 'groomed'].map((kind) => arrive(kind, 36).state), ['ride', 'fall'],
+    'powder takes a landing that packed snow does not');
+  assert.ok(arrive('groomed', 19).verdict === CLEAN && arrive('groomed', 19, { tuck: true }).verdict !== CLEAN,
+    'standing up out of the tuck is what absorbs a big one');
+  assert.equal(arrive('groomed', 5, { skew: 1.4 }).reason, 'CAUGHT AN EDGE');
+  assert.equal(arrive('ice', 5, { skew: 1.4 }).state, 'ride', 'ice has nothing to catch');
+  assert.equal(arrive('groomed', 5, { skew: 1.4, popped: false }).state, 'ride', 'and a bump taken mid-turn is not a trick');
+
+  // A fall carries on for as far as the speed and the snow say, and ends
+  // lying on one side of the body or the other.
+  const tumble = (kind, speed) => {
+    const r = at(hill((x, z) => z * SLOPE, kind), speed);
+    r.fall('hit', speed);
+    let turns = 0;
+    let contacts = 0;
+    let flying = true;
+    while (r.state === 'fall') {
+      r.step(dt, neutral);
+      assert.ok(r.fallElapsed <= RIDER.fallMax + dt, 'a fall never holds the run');
+      if (flying && !r.airborne) contacts++;
+      flying = r.airborne;
+      turns = r.tumble / TAU;
+    }
+    return { far: -r.pos.z, time: r.fallElapsed, turns, contacts, flat: Math.abs(Math.cos(r.tumble)) };
+  };
+  const slid = Object.fromEntries(['powder', 'groomed', 'ice'].map((kind) => [kind, tumble(kind, 20)]));
+  assert.ok(slid.powder.far < slid.groomed.far * 0.8 && slid.groomed.far * 1.3 < slid.ice.far,
+    'powder stops a body short and ice does not: ' + JSON.stringify(slid));
+  const slow = tumble('groomed', 10);
+  const fast = tumble('groomed', 35);
+  assert.ok(fast.far > slow.far * 2.5 && fast.time > slow.time && fast.turns > slow.turns, 'a faster fall is a longer one');
+  assert.ok(slid.groomed.flat < 0.35 && slow.flat < 0.35, 'and comes to rest lying down');
+  assert.ok(fast.contacts < 8, 'an even slope does not keep throwing a sliding body: ' + fast.contacts);
+  console.log(`Hill and snow: rollers ${thrown.map((h) => h.toFixed(1))} m, dips ${smooth.toFixed(1)}/${coasted.toFixed(1)}/${pumped.toFixed(1)} m/s, `
+    + `falls ${Object.values(slid).map((q) => q.far.toFixed(0))} m`);
 }

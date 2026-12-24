@@ -66,6 +66,13 @@ as the snow did, the tuck gains nothing on the flat or up a climb, an ollie
 never brakes the run along the slope, the board lands matched to the slope it
 lands on (never level over a pitch), and a landing skewed off its travel skids
 off speed while a square one keeps it.
+Its last block rides shaped hills on each kind of snow: a rounded roller costs
+almost no speed and throws a rider by how fast they meet it, a line of dips is
+free to coast and pays a rider who pumps it, legs loaded by the ground jump
+higher, and an edge gives back part of what a turn cost but never more. Ice
+breaks a landing that packed snow holds and powder takes one that it does not,
+only a trick can catch an edge, and a fall runs as far as its speed and the
+snow say before the body comes to rest lying down.
 It also pins trick stance: a trick is named and paid by the stance it took off
 in (a regular 180 lands switch but is a plain FRONTSIDE 180; a switch take-off
 is SWITCH FRONTSIDE 180), with the landed stance kept separately as

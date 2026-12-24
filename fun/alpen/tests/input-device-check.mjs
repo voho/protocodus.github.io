@@ -345,14 +345,14 @@ try {
       hud: { clearBanner() {}, beginFlight() {}, banner() {} }, syncCombo() {}, rearmProps: false,
     });
     contactHandlers.runInContext(context);
-    const control = { turn: .65, turnIntent: .65, tuck: false, brake: false,
+    const control = { turn: .75, turnIntent: .75, tuck: false, brake: false,
       jump: false, trickGrab: false, trickFlip: false };
-    for (let tick = 0; tick < 180; tick++) {
+    for (let tick = 0; tick < 174; tick++) {
       hapticTime = Math.floor(tick / 2) * 1000 / 60;
       context.prev.copy(rider.pos);
-      control.jump = action === 'launch' && tick >= 36 && tick < 179;
+      control.jump = action === 'launch' && tick >= 36 && tick < 173;
       rider.step(1 / 120, control);
-      if (tick === 179 && action === 'crash') {
+      if (tick === 173 && action === 'crash') {
         assert.equal(rider.grace, 0, 'the real grace period has expired');
         const direction = rider.pos.clone().sub(context.prev).setY(0).normalize();
         context.solids = [{ x: context.prev.x + direction.x * (.5 + RIDER.radius + .03),
@@ -360,7 +360,7 @@ try {
           r: .5, top: 999, kind: 0, volume: true }];
         assert.equal(hitObstacle.runInContext(context), true, 'the swept collision causes a real fall');
       }
-      if (tick < 179) assert.equal(rider.state, 'ride', 'the setup remains a controlled carve');
+      if (tick < 173) assert.equal(rider.state, 'ride', 'the setup remains a controlled carve');
       if (tick % 2 === 1) chatterFrame.runInContext(context);
     }
     assert(rider.chatter > .25, 'the transition really leaves an eligible stale chatter value');
