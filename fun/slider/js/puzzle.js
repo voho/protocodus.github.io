@@ -15,7 +15,7 @@
    that nothing passes, crates of one cell that slide all four ways, `ice` on which a piece stops only when
    something is in its way, and pieces `tied` together that move as one. */
 import { createRng } from '../../shared/rng.js';
-import { WORLDS } from '../../shared/journey.js';
+import { WORLDS, mixOf } from '../../shared/journey.js';
 import { LEVELS, CROWDS } from './levels.js';
 
 export { LEVELS };
@@ -227,6 +227,12 @@ function begin(puzzle, position, [least, most], rng, any = false) {
    same board. */
 export function generate(difficulty, seed) {
   const spec = DIFFICULTIES[difficulty] || DIFFICULTIES.medium, rng = createRng(`slider:${difficulty}:${seed}`);
+  // A surprise: the crowd of one of the adventure's boards in another muddle.
+  if (difficulty === 'mix') {
+    const mix = mixOf(seed), puzzle = read(LEVELS[mix.world][mix.index], difficulty, seed);
+    begin(puzzle, puzzle.start, [Math.ceil(puzzle.best * 0.6), puzzle.best + 8], rng, true);
+    return Object.assign(puzzle, { world: mix.world, mix });
+  }
   if (CROWDS[difficulty]) {
     const puzzle = read({ map: rng.pick(CROWDS[difficulty]) }, difficulty, seed);
     begin(puzzle, puzzle.start, spec.moves, rng, true);

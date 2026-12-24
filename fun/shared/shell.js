@@ -7,7 +7,8 @@ import { WORLDS, LEVELS_PER_WORLD, GOLDEN, TO_OPEN_NEXT, createJourney } from '.
 import { createMap } from './map.js';
 import { createAlbum, picture, STICKERS, GAMES } from './album.js';
 
-const DIFFICULTIES = ['easy', 'medium', 'hard'];
+// The sizes of free play, and surprises with the rules of all the worlds.
+const DIFFICULTIES = ['easy', 'medium', 'hard', 'mix'];
 // The curtain between two worlds: how long it takes to close, and stays.
 const CLOSE_MS = 420, STAY_MS = 900;
 const RUSH_MS = 180000, RUSH_EASY = 3;
@@ -88,7 +89,7 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo,
   const parse = (hash) => {
     const dare = /^(.+)~([1-9]\d{0,3})$/.exec(hash);
     if (dare) { const wanted = parse(dare[1]); return wanted && { ...wanted, rival: Number(dare[2]) }; }
-    const free = /^#(easy|medium|hard)-([a-z0-9]{3,16})$/i.exec(hash);
+    const free = /^#(easy|medium|hard|mix)-([a-z0-9]{3,16})$/i.exec(hash);
     if (free) return { difficulty: free[1].toLowerCase(), seed: free[2].toLowerCase() };
     const built = /^#own-([a-z0-9]+)$/i.exec(hash)?.[1].toLowerCase();
     if (built) return isOwn?.(built) ? { own: built } : null;
@@ -230,7 +231,7 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo,
     rating.setAttribute('data-stars', String(stars));
     rating.setAttribute('aria-label', `${stars} of 3 stars`);
     win.querySelector('[data-action="next"] span').textContent = rushAgain ? 'Again' : own ? 'Change' : nextDaily ? nextDaily[0].toUpperCase() + nextDaily.slice(1) : 'Next';
-    win.querySelector('[data-action="harder"]').hidden = rushAgain || Boolean(level || own) || difficulty === 'hard';
+    win.querySelector('[data-action="harder"]').hidden = rushAgain || Boolean(level || own) || ['hard', 'mix'].includes(difficulty);
     win.querySelector('[data-action="win-map"]').hidden = !level && !own && !rushAgain;
     win.querySelector('[data-action="stay"]').hidden = win.querySelector('[data-action="dare"]').hidden = rushAgain;
     const fresh = album.collect(), row = win.querySelector('[data-win-stickers]');
@@ -393,7 +394,7 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo,
         const previous = Number(read(bestKey)) || 0;
         const record = !assisted && (!previous || ms < previous);
         if (record) store(bestKey, String(Math.round(ms)));
-        const name = `${difficulty[0].toUpperCase()}${difficulty.slice(1)}`;
+        const name = difficulty === 'mix' ? 'Surprise' : `${difficulty[0].toUpperCase()}${difficulty.slice(1)}`;
         if (assisted) note = `${name} · ${hinted}. Best without hints: ${previous ? format(previous) : '—'}.`;
         else if (record) note = `${name} · a new best time${previous ? `, down from ${format(previous)}` : ''}!`;
         else note = `${name} · best ${format(previous)}.`;
@@ -416,7 +417,7 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo,
   const focusBoard = () => { if (!$('dialog[open]')) canvas.focus({ preventScroll: true }); };
   radios.forEach((radio) => radio.addEventListener('change', () => { if (radio.checked && (level || own || radio.value !== difficulty)) shell.fresh(radio.value); }));
   newButton.addEventListener('click', () => { advance(); focusBoard(); });
-  const map = createMap({ journey, dialog: $('[data-dialog="map"]'), onPick: (world, index) => { travel(world, index); focusBoard(); } });
+  const map = createMap({ journey, dialog: $('[data-dialog="map"]'), onPick: (world, index) => { travel(world, index); focusBoard(); }, onSurprise: () => { shell.fresh('mix'); focusBoard(); } });
   const album = createAlbum({ dialog: $('[data-dialog="album"]') });
   const albumButton = $('[data-action="album"]');
   albumButton.addEventListener('click', () => album.open());

@@ -130,7 +130,7 @@ async function boot() {
     cancelSelection();
     board?.dispose();
     board = null;
-    themes.pin(world || puzzle.world, level);
+    themes.pin(world || puzzle.world, level || puzzle.mix);
     sound.setWorld(themes.name, themes.current.hour);
     const theme = themes.current;
     board = createBoard(stage, puzzle, { accent: theme.accent, fx, theme });

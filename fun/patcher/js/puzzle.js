@@ -16,7 +16,7 @@
    two cells that no patch may cross, `bows` that tie two cells into one patch, and clues of `any` shape, which give
    only a number or nothing at all. */
 import { createRng } from '../../shared/rng.js';
-import { WORLDS } from '../../shared/journey.js';
+import { WORLDS, mixOf } from '../../shared/journey.js';
 
 /* `kinds`: how clues are written. full: shape and number; shape: the shape
    alone, which the neighbours have to size. `level` is the deduction a
@@ -309,6 +309,7 @@ function settle(puzzle, rng) {
 /* A puzzle of the difficulty for the seed. The same two always give the
    same board. */
 export function generate(difficulty, seed) {
+  if (difficulty === 'mix') return surprise(seed);
   const spec = DIFFICULTIES[difficulty] || DIFFICULTIES.medium;
   const rng = createRng(`patcher:${difficulty}:${seed}`);
   for (let tries = 0; tries < 400; tries++) {
@@ -320,9 +321,18 @@ export function generate(difficulty, seed) {
 
 /* Board `index` (0 to 9) of an adventure world: always the same one. */
 export function generateLevel(world, index) {
-  const rng = createRng(`patcher:adventure:${world}:${index}`);
+  return fit(world, String(index + 1), LEVELS[world][index], createRng(`patcher:adventure:${world}:${index}`));
+}
+
+/* A new board after one of the adventure's, with the rules of its world. */
+function surprise(seed) {
+  const mix = mixOf(seed);
+  return { ...fit('mix', seed, LEVELS[mix.world][mix.index], createRng(`patcher:mix:${seed}`)), world: mix.world, mix };
+}
+
+function fit(difficulty, seed, spec, rng) {
   for (let tries = 0; tries < 4000; tries++) {
-    const puzzle = attempt(world, String(index + 1), LEVELS[world][index], rng);
+    const puzzle = attempt(difficulty, seed, spec, rng);
     if (puzzle) return puzzle;
   }
   throw new Error(`Patcher: no board for ${world} ${index + 1}`);

@@ -110,7 +110,7 @@ async function boot() {
     releasePointer();
     board?.dispose();
     board = null;
-    themes.pin(world || puzzle.world, level);
+    themes.pin(world || puzzle.world, level || puzzle.mix);
     sound.setWorld(themes.name, themes.current.hour);
     board = createBoard(stage, puzzle, { theme: themes.current, fx });
     stage.land(board.group, () => sound.land());

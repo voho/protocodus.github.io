@@ -315,6 +315,12 @@ dialog[data-dialog="win"][open] .card { animation: card-in 420ms var(--ease) bot
 .card .map-total { margin: 0; color: #ffd54a; font-size: 1.15rem; }
 .map-total svg, .world header svg { width: 1.25em; height: 1.25em; fill: #ffd54a; }
 .worlds { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 14px; }
+.surprise { grid-column: 1 / -1; position: relative; isolation: isolate; display: flex; min-height: 84px; overflow: hidden; padding: 0; border-radius: 20px; box-shadow: inset 0 0 0 1px var(--line), var(--lift); text-shadow: 0 1px 8px #000, 0 0 3px #000; transition: transform 160ms var(--ease); }
+.surprise i { position: relative; flex: 1 0 0; align-self: stretch; background: center 30% / cover; }
+.surprise::after { content: ''; position: absolute; inset: 0; background: rgba(10, 14, 22, 0.5); }
+.surprise b { position: absolute; z-index: 1; inset: 0; display: grid; align-content: center; justify-items: center; gap: 2px; font-size: 1.45rem; letter-spacing: -0.02em; }
+.surprise small { font-size: 0.95rem; font-weight: 500; letter-spacing: 0; }
+.surprise:hover { transform: translateY(-2px); }
 .world {
   position: relative;
   overflow: hidden;
@@ -334,6 +340,7 @@ dialog[data-dialog="win"][open] .card { animation: card-in 420ms var(--ease) bot
 .world.closed .stops { opacity: 0.55; }
 .stops { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; }
 .stop {
+  scroll-margin: 150px 0 80px;
   display: flex;
   flex-direction: column;
   align-items: center;

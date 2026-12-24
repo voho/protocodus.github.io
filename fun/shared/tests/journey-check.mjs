@@ -37,4 +37,11 @@ for (const world of WORLDS) for (let i = 0; i <= GOLDEN; i++) journey.record(wor
 assert.equal(journey.hat('spooky'), 3);
 assert.deepEqual(journey.next('spooky', GOLDEN), { world: 'jungle', index: 0 }, 'after everything it starts over');
 assert.doesNotThrow(() => createJourney('blocked', { getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); } }).record('jungle', 0, 3));
+// Surprises: a seed always gives the same playable board, dressed in its world.
+for (const [name, game] of Object.entries({ zipper, patcher, nester, slider })) for (let i = 0; i < 12; i++) {
+  const board = game.generate('mix', `s${i}`);
+  assert.deepEqual(board, game.generate('mix', `s${i}`), `${name}: the same surprise twice`);
+  assert.ok(WORLDS.includes(board.world) && board.mix.index >= 2);
+  if (name === 'slider') assert.equal(slider.route(board, board.start).length, board.best, 'the way out is as long as it says');
+}
 console.log('Journey checks passed: opening of boards and worlds, best results, the next board and private mode.');
