@@ -4,7 +4,7 @@ import { BURST_AT } from './celebration.js';
 export function createSound() {
   const key = 'bridger-sound';
   let context = null, mix = null, master = null, noiseBuffer = null, engine = null, air = null;
-  let splashBuffer = null, preparation = null;
+  let splashBuffer = null, preparation = null, lastPlop = 0;
   const lastBreak = new Map();
   let enabled = true;
   let deviceUnavailable = false;
@@ -406,6 +406,13 @@ export function createSound() {
       source.start();
     },
     /* A wreck hitting the ground or the river bed. */
+    /* A piece of wreckage dropping into the river. */
+    plop() {
+      if (!enabled || !context || context.currentTime - lastPlop < 0.09) return;
+      lastPlop = context.currentTime;
+      noise({ duration: 0.16, gain: 0.09, filter: 1500, to: 420, attack: 0.01 });
+      tone({ freq: 210 + Math.random() * 120, to: 520, duration: 0.09, gain: 0.05, at: 0.05 });
+    },
     /* A boulder: the blow, then its pieces rattling away. */
     rock() {
       tone({ freq: 95, to: 34, duration: 0.5, gain: 0.4 });

@@ -59,6 +59,14 @@ export function createEffects() {
       }
       cloud('mist', x, y + 0.2, 9, 1.8, 0.7, 1.3, 0.5);
     },
+    /* A piece of the bridge dropping into the river. */
+    dip(x, y, speed) {
+      for (let i = 0; i < 9; i++) {
+        const vy = Math.min(5, 1.4 + speed * 0.35) * rand(0.5, 1.1);
+        add({ type: 'drop', x: x + rand(-0.15, 0.15), y, vx: rand(-1.3, 1.3), vy, life: 2 * vy / 9.81, gravity: 9.81, size: rand(0.02, 0.045), color: i % 3 ? '#e2f4efc8' : '#a8d9decc' });
+      }
+      cloud('mist', x, y + 0.1, 2, 0.7, 0.3, 0.8, 0.4);
+    },
     /* A boulder bursting where it landed. */
     rock(x, y) {
       for (let i = 0; i < 18; i++) add({

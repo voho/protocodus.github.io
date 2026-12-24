@@ -151,10 +151,35 @@ export async function checkJourney(browser, origin) {
     await page.click('[data-action="fit"]');
     await page.waitForFunction((scale) => Math.abs(bridger.view.scale - scale) < 0.01, wide);
 
+    // A solution stays a borrowed one after a reload. The player's own best bridge is on offer.
+    const cross = async () => {
+      await page.click('[data-action="test"]');
+      await page.waitForFunction(() => document.querySelector('[data-dialog="win"]').open, null, { timeout: 60000 });
+      const note = await page.locator('[data-win-note]').textContent();
+      await page.click('[data-action="improve"]');
+      return note;
+    };
+    await page.click('[data-action="solution"]');
+    await page.reload();
+    await page.waitForSelector('body.ready');
+    assert.match(await cross(), /Build your own/);
+    await page.evaluate(() => localStorage.setItem('bridger-bridge-journey-2', JSON.stringify({ members: bridger.mission.pool[1].members })));
+    await page.reload();
+    await page.waitForSelector('body.ready');
+    const mine = (await supports()).sort();
+    assert.doesNotMatch(await cross(), /Build your own/);
+    await page.click('[data-action="clear"]');
+    await page.click('[data-confirm-ok]');
+    await page.waitForFunction(() => bridger.members.every((m) => m.mat === 'road'));
+    await page.click('[data-action="solution"]');
+    await page.click('[data-confirm-other]');
+    await page.waitForFunction((count) => bridger.members.filter((m) => m.mat !== 'road').length === count, mine.length);
+    assert.deepEqual((await supports()).sort(), mine);
+
     await page.reload();
     await page.waitForSelector('body.ready');
     await page.keyboard.press('j');
-    assert.match(await page.locator('[data-map-total]').textContent(), /^1 of 144/, 'stars survive a reload');
+    assert.match(await page.locator('[data-map-total]').textContent(), /^[1-6] of 144/, 'stars survive a reload');
     await page.click('[data-action="daily"]');
     await page.waitForFunction(() => /^v3-20\d{6}$/.test(bridger.mission.seed));
     assert.ok(await page.locator('.segmented').isVisible(), 'free rivers let the player choose a budget');

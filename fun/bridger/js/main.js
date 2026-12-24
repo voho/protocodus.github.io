@@ -158,6 +158,7 @@ async function load(nextDifficulty, nextSeed, pushRiver = false, design = '') {
         if (m.mat === 'road' && !roads.has(pairKey(m))) continue;
         if (!memberProblem(mission, members, m)) members.push(m);
       }
+      if (saved?.borrowed) borrowed.add(members);
       undoStack = [];
       redoStack = [];
       peaks = new Map();
@@ -278,7 +279,7 @@ function updateBudget() {
   undoButton.disabled = undoStack.length === 0;
   $('[data-action="redo"]').disabled = redoStack.length === 0;
   $('[data-action="clear"]').disabled = !built();
-  store(`bridge-${seed}`, JSON.stringify({ members: members.map(({ a, b, mat }) => ({ a, b, mat })) }));
+  store(`bridge-${seed}`, JSON.stringify({ borrowed: borrowed.has(members), members: members.map(({ a, b, mat }) => ({ a, b, mat })) }));
 }
 
 /* The first level shows where its two beams go, then points at Go! */
@@ -291,7 +292,7 @@ function updateGuide() {
   }
   guide = hint ?? steps?.find((g) => !members.some((m) => pairKey(m) === pairKey(g))) ?? null;
   $('.go').classList.toggle('urge', !!steps && !guide && !steps[0].mat);
-  $('[data-tool="piston"]').classList.toggle('urge', !!guide?.mat === 'piston' && tool !== 'piston');
+  $('[data-tool="piston"]').classList.toggle('urge', guide?.mat === 'piston' && tool !== 'piston');
 }
 
 function showCost() {
@@ -309,8 +310,8 @@ function showCost() {
 
 // Bridges that came from a solution or a link, and whatever is built from them.
 const borrowed = new WeakSet();
-function commit(next) {
-  if (borrowed.has(members)) borrowed.add(next);
+function commit(next, lent = borrowed.has(members)) {
+  if (lent) borrowed.add(next);
   redoStack.length = 0;
   undoStack.push(members);
   if (undoStack.length > 200) undoStack.shift();
@@ -888,6 +889,11 @@ function stepTest(dt) {
       }
     }
   });
+  if (sim.brokeCount) for (const n of sim.nodes) {
+    if (n.wet || n.body || n.rock || n.y > mission.water) continue;
+    n.wet = true;
+    if (n.vy < -2) { sound.plop(); if (!reducedMotion.matches) effects.dip(n.x, mission.water, -n.vy); }
+  }
   showStrain();
   if (sim.car.state !== 'crossed') {
     sound.engine(sim.car.state === 'driving' && !document.hidden, sim.car, vehiclePan());
@@ -989,6 +995,7 @@ function finishTest(result) {
     }
     const { best } = progressOf(seed), own = !borrowed.has(members);
     if (mission.level) showStars(cost, own);
+    if (own && !(bestBridge()?.cost <= cost)) store(`best-${seed}`, JSON.stringify({ cost, design: designText(members) }));
     showBadges($('[data-win-badges]'), {
       peak: sim.peakUsage(), days: dailyStreak(dailySeed(), yesterdaySeed()).days, met: [mission.vehicle, ...(mission.hazard ? [mission.hazard.kind] : [])],
     });
@@ -1016,6 +1023,9 @@ function finishTest(result) {
 }
 
 const STAR_TEXT = () => ['On budget', `Under ${money(mission.thrift + 1)}`, `Strain up to ${SOLID * 100}%`];
+/* The cheapest bridge of the player's own that carried the vehicle here. */
+function bestBridge() { try { return JSON.parse(read(`best-${seed}`)); } catch { return null; } }
+
 function showBadges(list, facts) {
   const fresh = borrowed.has(members) ? [] : award({ mission, members, cost: buildCost(mission, members), own: isWorkshop(seed), ...facts });
   list.innerHTML = fresh.map((badge) => `<li>${medal(badge)}<div><small>New badge</small><b>${badge.name}</b></div></li>`).join('');
@@ -1157,21 +1167,23 @@ function showSolution() {
   const { members: solution, kind } = survey.solution(recentSolutions);
   recentSolutions = [...recentSolutions.slice(-7), solution];
   peaks = new Map();
-  commit(solution);
-  borrowed.add(members);
+  commit(solution, true);
   sound.place('steel');
   toast(`Here is ${/^[aeiou]/.test(DESIGN_NAMES[kind]) ? 'an' : 'a'} ${DESIGN_NAMES[kind]} that works, for ${money(buildCost(mission, solution))}. Press Go! to watch it.`, false, 4200);
 }
 
+function membersOf(design) {
+  const next = roadDeck(mission);
+  for (const m of readDesign(design)) if (!memberProblem(mission, next, m)) next.push(m);
+  return next;
+}
 /* Somebody else's bridge, from a link. Undo and the next visit bring back your own. */
 function showShared(design) {
-  const next = roadDeck(mission), own = read(`bridge-${seed}`);
-  for (const m of readDesign(design)) if (!memberProblem(mission, next, m)) next.push(m);
+  const next = membersOf(design), own = read(`bridge-${seed}`);
   if (next.length === mission.span) return;
   peaks = new Map();
-  commit(next);
+  commit(next, true);
   if (own) store(`bridge-${seed}`, own);
-  borrowed.add(members);
   toast('Somebody built this bridge for you. Press Go! to watch it.', false, 5200);
 }
 
@@ -1182,15 +1194,20 @@ const built = () => {
   const start = new Set(startMembers(mission).map(peakKey));
   return members.length !== start.size || members.some((m) => !start.has(peakKey(m)));
 };
-function confirmThen(title, text, ok, run) {
+function confirmThen(title, text, ok, run, other) {
   cancelDrag();
-  if (!built()) { run(); return; }
+  if (!built() && !other) { run(); return; }
+  $('[data-confirm-other]').hidden = !other;
+  $('[data-confirm-other]').textContent = other?.label ?? '';
   $('[data-confirm-title]').textContent = title;
   $('[data-confirm-text]').textContent = text;
   $('[data-confirm-ok]').textContent = ok;
   const current = survey;
   confirmDialog.returnValue = '';
-  confirmDialog.onclose = () => { if (confirmDialog.returnValue === 'ok' && current === survey && !busy) run(); };
+  confirmDialog.onclose = () => {
+    const go = { ok: run, other: other?.run }[confirmDialog.returnValue];
+    if (current === survey && !busy) go?.();
+  };
   sound.engine(false);
   sound.weather(false);
   confirmDialog.showModal();
@@ -1233,9 +1250,13 @@ const actions = {
     members = redoStack.pop(); updateBudget(); sound.place('wood');
   },
   clear: () => confirmThen('Clear the bridge?', mission.old ? 'This removes your repairs and leaves the old bridge as you found it.' : 'This removes your supports and restores the full road.', 'Clear', () => {
-    commit(startMembers(mission)); peaks = new Map(); borrowed.delete(members); sound.erase();
+    commit(startMembers(mission), false); peaks = new Map(); sound.erase();
   }),
-  solution: () => confirmThen('Show a solution?', 'It replaces the bridge you built. Undo brings yours back.', 'Show solution', showSolution),
+  solution: () => {
+    const mine = bestBridge(), offer = mine && designText(members) !== mine.design;
+    confirmThen('Show a solution?', offer ? 'Or go back to the cheapest bridge of your own that worked here. Undo brings the present one back.' : 'It replaces the bridge you built. Undo brings yours back.', 'Show solution', showSolution,
+      offer && { label: `My best, ${money(mine.cost)}`, run: () => { peaks = new Map(); commit(membersOf(mine.design), false); sound.place('steel'); } });
+  },
   new: () => confirmThen('Start a new river?', 'Your bridge here stays saved, but you leave this river. Its link takes you back.', 'New river', newMission),
   next: () => {
     win.close();
