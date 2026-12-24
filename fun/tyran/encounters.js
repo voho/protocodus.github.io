@@ -5,7 +5,7 @@ import { normalizeLevel, environmentIndex, campaignCycle, combatTier } from './c
  * waves. Each campaign draws a different schedule from its salt, a retry or a
  * saved flight keeps the same one, and every encounter waits for room inside
  * the existing live-actor and hostile-projectile budgets. */
-export const ENCOUNTER_KINDS = Object.freeze(['convoy', 'bonusFlight', 'ambush', 'meteors', 'minefield', 'ace', 'phantoms', 'bombers', 'medics', 'armor', 'carrier', 'dreadnought']);
+export const ENCOUNTER_KINDS = Object.freeze(['convoy', 'bonusFlight', 'ambush', 'meteors', 'minefield', 'ace', 'phantoms', 'bombers', 'medics', 'armor', 'carrier', 'dreadnought', 'gale']);
 // Live hulls the arena may hold when an encounter launches: the same ceiling
 // as the largest authored wave, so difficulty never changes actor counts.
 export const ENCOUNTER_BUDGET = 28;
@@ -24,6 +24,7 @@ export const ENCOUNTER_BRIEFS = Object.freeze({
   armor: { kicker: 'Warning · ground armor', title: 'Tank column', detail: 'Their flak bursts at your height. Keep moving and hit them early.', label: 'Tank column' },
   carrier: { kicker: 'Warning · carrier', title: 'Carrier on station', detail: 'It launches fighters until it runs out or goes down. It has no guns.', label: 'Carrier' },
   dreadnought: { kicker: 'Warning · dreadnought', title: 'Dreadnought below', detail: 'Each gun you destroy weakens its reactor. Destroy the reactor before the ship has passed.', label: 'Dreadnought' },
+  gale: { kicker: 'Hazard · weather', title: 'Gale-force wind', detail: 'It pushes every aircraft and every shot sideways. Lead your aim into it.', label: 'Gale' },
 });
 
 // Named aces: the flight report and the warning use the same roster.
@@ -35,6 +36,7 @@ const AFFINITY = Object.freeze({
   meteors: { tier: 1, worlds: [4, 5, 6, 9] }, minefield: { tier: 2, worlds: [2, 4, 5, 9] },
   ace: { tier: 2 }, phantoms: { tier: 3, worlds: [7, 8, 9] }, bombers: { tier: 3 }, medics: { tier: 4 },
   armor: { tier: 1, worlds: [1, 2, 5, 7] }, carrier: { tier: 5 }, dreadnought: { tier: 3, worlds: [3, 6, 9] },
+  gale: { tier: 1, worlds: [0, 1, 2, 3, 5, 7] },
 });
 // Waves that already carry a heavy scripted actor never host an encounter.
 export const BUSY_WAVES = new Set(['captor', 'midboss']);

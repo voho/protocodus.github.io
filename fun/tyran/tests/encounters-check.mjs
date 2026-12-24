@@ -4,6 +4,7 @@ import { FORMATION_KINDS, tacticalPlan, waveTactics } from '../tactics.js';
 import { sectorPlan, updateDirector, launchEncounter, ENCOUNTER_WAVE, isDormant, PATHS } from '../waves.js';
 import { createCampaign, beginLevel, update, spawnEnemy, spawnFormation, killEnemy, damageEnemy, missionScrollSpeed, FORMATIONS, freshSalt, MAX_BOMBS } from '../sim.js';
 import { ROLES, HAZARD_ROLES, applyRole, DREADNOUGHT_GUNS, PHANTOM_CYCLE, PHANTOM_VISIBLE, MINE_LIFETIME, roleScoreScale } from '../roles.js';
+import { windAt, GALE_TIME } from '../hazards.js';
 import { serializeRun, restoreRun } from '../save-game.js';
 import { ENEMY_TYPES } from '../ships.js';
 
@@ -48,7 +49,7 @@ check('encounter schedules are deterministic, bounded, calm at first, and vary w
         assert(ENCOUNTER_KINDS.includes(entry.kind));
         assert(entry.wave >= 1 && entry.wave < plan.length && !BUSY_WAVES.has(plan[entry.wave]), 'cruiser and captor waves stay clear');
         assert(entry.time >= 1.2 && entry.time <= 11 && entry.size >= 0 && entry.size <= 2 && entry.done === false);
-        assert(encounterShips(entry.kind, entry.size) >= 1 && encounterShips(entry.kind, entry.size) <= 12);
+        assert(encounterShips(entry.kind, entry.size) >= (entry.kind === 'gale' ? 0 : 1) && encounterShips(entry.kind, entry.size) <= 12);
         if (level === 0) assert(['convoy', 'bonusFlight'].includes(entry.kind) && entry.wave >= 2, 'the first sector only offers calm opportunities after the basics');
         kinds.add(entry.kind);
       }
@@ -292,6 +293,18 @@ check('a dreadnought keeps its guns aboard, weakens with each one lost and falls
   const shield = state.players[0].shield; state.players[0].x = reactor.x; state.players[0].y = reactor.y; fly(1 / 60); assert.equal(state.players[0].shield, shield, 'aircraft pass over it');
   killEnemy(state, reactor); assert(guns.every(gun => gun.dead), 'the ship goes down with its reactor');
   const passing = launch(); passing.fly(34); assert.equal(passing.state.enemies.length, 0, 'an unbroken ship leaves below');
+});
+
+check('a gale pushes the pilot and every shot downwind, then dies away', () => {
+  const state = createCampaign(2, null, 'easy', 1); state.width = 1200; state.director.hold = true; state.enemies = [];
+  const pilot = state.players[0], from = pilot.x;
+  launchEncounter(state, spawnEnemy, { kind: 'gale', size: 0, wave: 1 }, pilot);
+  const run = seconds => { for (let i = 0; i < seconds * 60; i++) { pilot.hurt = 1; update(state, 1 / 60, [{}]); } };
+  run(2); assert(windAt(state) > .5 && pilot.x > from + 40, `${pilot.x - from} units`);
+  const shot = { x: 600, y: 500, px: 600, py: 500, vx: 0, vy: -60, damage: 1, radius: 4, team: 0, life: 5, kind: 'pulse', color: '#ffffff' }; state.bullets.push(shot); run(1);
+  assert(shot.x > 640, `shot drifts to ${shot.x}`);
+  assert.equal(restoreRun(serializeRun(state)).state.gale, state.gale);
+  run(GALE_TIME); assert.equal(windAt(state), 0); const calm = pilot.x; run(1); assert.equal(pilot.x, calm);
 });
 
 check('three sectors of every circuit send a dreadnought well before the guardian', () => {

@@ -1354,6 +1354,15 @@ export class WorldRenderer {
       drawCloudImage(c,this.cloudSprite,x-r,position.y-r*.67,r*2,r*1.34);
     }
   }
+  drawGale(c,h,time) {
+    const force=Math.abs(this.gale),across=Math.sign(this.gale);
+    c.beginPath();c.strokeStyle=this.index===2||this.index===5?'#eec291':'#dcecf6';c.lineWidth=1.1;c.globalAlpha=.5*force;
+    for(let i=0;i<90;i++){
+      const speed=900+i%7*130,x=((i*191.7+across*time*speed)%(this.viewportWidth+160)+this.viewportWidth+160)%(this.viewportWidth+160)-80,y=(i*149.31+time*speed*.4)%(h+40)-20;
+      c.moveTo(x,y);c.lineTo(x-across*46,y-18);
+    }
+    c.stroke();c.globalAlpha=1;
+  }
   drawAtmosphere(c,h,scroll,time,quality,motion=true) {
     const space=this.index===4||this.index===9;
     c.save();
@@ -1362,7 +1371,8 @@ export class WorldRenderer {
       c.globalAlpha=1;
     }
     const weather=this.ground&&this.gpu.weather;
-    if(weather)weather.draw(this.index,this.viewportWidth,h,scroll,time);
+    if(weather)weather.draw(this.index,this.viewportWidth,h,scroll,time,this.gale);
+    else if(this.gale)this.drawGale(c,h,time);
     const count=weather?0:quality==='low'?13:this.index===1?75:this.index===7?70:38;
     const streaks=this.index===7||this.index===2||this.index===5;
     if(streaks){

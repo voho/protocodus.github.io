@@ -8,7 +8,7 @@ out vec2 vUV;
 void main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));vUV=p;gl_Position=vec4(p*2.-1.,0.,1.);}`;
 const FRAGMENT = `#version 300 es
 precision highp float;
-uniform sampler2D uNoise;uniform vec2 uView;uniform float uTime;uniform float uScroll;uniform int uBiome;uniform float uNight;
+uniform sampler2D uNoise;uniform vec2 uView;uniform float uTime;uniform float uScroll;uniform int uBiome;uniform float uNight,uGale;
 in vec2 vUV;out vec4 outputColor;
 vec3 hash(vec2 p){vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));q+=dot(q,q.yxz+33.33);return fract((q.xxy+q.yzz)*q.zyx);}
 // Soft round motes: xy drift in units per second, a cell size and the share of filled cells.
@@ -72,6 +72,14 @@ void main(){
    light+=(uBiome==0?vec3(1.05,.95,.48):vec3(.8,.95,1.))*m*(.35+.3*sin(uTime*.8+id.x*30.));}
   if(uBiome==0){cover=smoothstep(.55,.88,cloud(ground/vec2(1300.,900.)+uTime*vec2(.010,.004)))*.12;veil=vec3(.62,.78,.62);}
  }
+ // A gale drives sheets of snow, sand or rain sideways at any hour.
+ if(uGale!=0.){
+  bool sand=uBiome==2||uBiome==5;float force=abs(uGale);vec2 along=normalize(vec2(sign(uGale),sand?.12:uBiome==1?.45:1.1)),q=vec2(dot(ground,along),dot(ground,vec2(-along.y,along.x)));
+  vec3 tone=uBiome==1?vec3(.82,.91,1.):sand?(uBiome==2?vec3(.90,.70,.43):vec3(.78,.42,.25)):vec3(.60,.74,.92);
+  float sheet=smoothstep(.40,.78,cloud(vec2(q.x/1300.-uTime*.42,q.y/240.)));
+  light+=tone*force*(streaks(at,along,1500.,vec2(9.,190.),.9,.34,11.)*.34+streaks(at,along,1900.,vec2(15.,280.),1.3,.30,12.)*.40+streaks(at,along,2600.,vec2(31.,460.),2.,.22,13.)*.36);
+  float haze=force*(sand?sheet*.52+.12:uBiome==1?sheet*.34+.08:sheet*.26+.20);veil=mix(veil,sand||uBiome==1?tone*.86:vec3(.16,.21,.28),haze/max(haze+cover,.001));cover=max(cover,haze);
+ }
  // After dark the haze loses its sun, dust streaks fade and jungle pollen turns into fireflies.
  veil*=1.-.78*uNight;if(uBiome==2||uBiome==5)light*=1.-.65*uNight;if(uBiome==0)light*=1.+1.6*uNight;
  outputColor=vec4(light*(1.-cover)+veil*cover,cover);
@@ -83,14 +91,14 @@ export class GpuWeather {
     if (this.generation === this.gpu.generation) return;
     this.generation = this.gpu.generation; this.program = this.gpu.createProgram(VERTEX, FRAGMENT);
   }
-  draw(biome, viewWidth, viewHeight, scroll, time) {
+  draw(biome, viewWidth, viewHeight, scroll, time, gale = 0) {
     this.prepare();
     const gpu = this.gpu, { program, at } = this.program;
     gpu.external(gl => {
       gl.useProgram(program); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, gpu.ground.noise); gl.uniform1i(at.uNoise, 0);
       // The hashes lose precision far from the origin, so both clocks wrap.
-      gl.uniform2f(at.uView, viewWidth, viewHeight); gl.uniform1f(at.uTime, time % 900); gl.uniform1f(at.uScroll, scroll % 36000); gl.uniform1i(at.uBiome, biome); gl.uniform1f(at.uNight, gpu.ground.night[2]);
+      gl.uniform2f(at.uView, viewWidth, viewHeight); gl.uniform1f(at.uTime, time % 900); gl.uniform1f(at.uScroll, scroll % 36000); gl.uniform1i(at.uBiome, biome); gl.uniform1f(at.uNight, gpu.ground.night[2]); gl.uniform1f(at.uGale, gale);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     });
   }

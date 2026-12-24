@@ -4,6 +4,7 @@ import { normalizePerks, perkInfo } from './perks.js';
 import { contractInfo } from './contracts.js';
 import { createDirector, WAVE_KINDS, AI_MODES, PATHS } from './waves.js';
 import { normalizeDifficulty } from './difficulty.js';
+import { GALE_TIME } from './hazards.js';
 import { ROLES } from './roles.js';
 import { ENCOUNTER_KINDS, sectorEncounters } from './encounters.js';
 import { OBJECTIVE_KINDS, sectorObjectives } from './objectives.js';
@@ -185,6 +186,7 @@ function restoreState(raw) {
   // Older saves never tracked milestones: start from the next one ahead of the score.
   if (raw.nextLife === undefined) state.nextLife = nextLifeAfterScore(state.score);
   state.respawn = number(raw.respawn, 0, -1, RESPAWN_DELAY);
+  state.gale = number(raw.gale, 0, 0, GALE_TIME);
   const rawStats = raw.stats === undefined ? {} : object(raw.stats) ? raw.stats : invalid();
   state.stats = Object.fromEntries(STAT_KEYS.map(key => [key, integer(rawStats[key], 0)]));
   if (raw.checkpoint === undefined || raw.checkpoint === null) state.checkpoint = null;

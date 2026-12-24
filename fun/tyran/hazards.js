@@ -33,3 +33,10 @@ export function scheduleStrikes(s, dt, pilot) {
   }
   return circles.map((circle, i) => ({ ...circle, kind: strike.kind, time: STRIKE_WARNING + i * .22 }));
 }
+
+/* A gale leans on everything in the air for a while. Each environment has one
+ * prevailing direction, so the drifting weather always shows where it pushes. */
+export const GALE_TIME = 18;
+const PREVAILING = [-1, -1, 1, -1, 0, 1, 0, -1, 0, 0];
+/** Signed wind from -1 to 1; it builds and dies away over three seconds. */
+export const windAt = s => s.gale > 0 ? PREVAILING[environmentIndex(s.level)] * Math.min(1, s.gale / 3, (GALE_TIME - s.gale) / 3) : 0;

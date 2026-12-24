@@ -7,7 +7,7 @@ import { OBJECTIVES, objectiveMet, objectiveReward, sectorRank, RANK_BONUS } fro
 import { applyRole, roleScoreScale, roleCreditScale, roleCollisionDamage, healable, HAZARD_ROLES, LOW_ROLES, DREADNOUGHT_GUNS, MINE_LIFETIME, PHANTOM_CYCLE, PHANTOM_VISIBLE } from './roles.js';
 import { contractInfo, offerContracts } from './contracts.js';
 import { perkRank, normalizePerks, draftPerks } from './perks.js';
-import { scheduleStrikes, strikesFor, STRIKE_RADIUS } from './hazards.js';
+import { scheduleStrikes, strikesFor, windAt, STRIKE_RADIUS } from './hazards.js';
 import { FRAMES, frameInfo } from './frames.js';
 import { SIGNATURES, advanceSignature, chooseSignature } from './guardians.js';
 export { applyRole } from './roles.js';
@@ -38,6 +38,7 @@ export const BULLET_SPECTRUM = Object.freeze([
 ]);
 const MAX_HOSTILE_BULLETS = 78;
 const DREADNOUGHT_SPEED = 62;
+const GALE_DRIFT = 90, GALE_SHOTS = 70;
 export const BONUS_DURATION = 10;
 export const RAPID_FIRE_MULTIPLIER = 1.65;
 export const SECONDARY_ENERGY_COST = 20;
@@ -436,7 +437,7 @@ export function beginLevel(s, level) {
   s.salt = Number.isFinite(s.salt) ? s.salt >>> 0 : 0;
   s.director = createDirector(s.level, s.salt); s.hive = { age: 0 }; s.squadrons = []; s.nextSquadId = 1;
   if (s.gauntlet) Object.assign(s.director, { wave: s.director.plan.length - 1, encounters: [], objectives: [] });
-  s.challenge = null; s.beams = []; s.strikes = []; s.strikeClock = 5; s.strikeCount = 0; s.respawn = 0; s.stats = newStats(); s.checkpoint = null; s.perks = s.perks || {}; s.draft = []; s.offers = [];
+  s.challenge = null; s.beams = []; s.strikes = []; s.strikeClock = 5; s.strikeCount = 0; s.gale = 0; s.respawn = 0; s.stats = newStats(); s.checkpoint = null; s.perks = s.perks || {}; s.draft = []; s.offers = [];
   s.primary = normalizePrimary(s.primary); s.secondary = normalizeSecondary(s.secondary); s.owned = s.owned?.length ? s.owned : ['pulse'];
   s.lives = clamp(Number.isFinite(s.lives) ? s.lives : START_LIVES, 0, MAX_LIVES);
   s.nextLife = s.nextLife || FIRST_EXTRA_LIFE; s.livesBought = s.livesBought || 0;
@@ -1707,6 +1708,7 @@ export function update(s, dt, input = [], environmentHit = null) {
     updateManeuvers(s, p, controls, x, y, dt);
     if (p.dash > 0) { p.x += p.vx * dt; p.y += p.vy * dt; p.dash = Math.max(0, p.dash - dt); if (!p.dash) { p.vx = p.dashX * stats.speed; p.vy = p.dashY * stats.speed; if (perkRank(s, 'wake')) shockwave(s, p, 110 + perkRank(s, 'wake') * 20, 14 * perkRank(s, 'wake'), '#9cfff0'); } }
     else accelerate(p, x / norm * stats.speed, y / norm * stats.speed, (x || y ? .095 : .13) * p.mass, dt);
+    p.x += windAt(s) * GALE_DRIFT * dt;
     confinePilot(s, p);
     const thrustResponse = 1 - Math.exp(-dt / (.085 * Math.sqrt(p.mass)));
     p.thrust += (.9 + Math.hypot(x, y) / norm * .28 + Math.max(0, -y / norm) * .43 - p.thrust) * thrustResponse;
@@ -1758,6 +1760,7 @@ export function update(s, dt, input = [], environmentHit = null) {
   const hostileDt = pilot?.overdrive > 0 ? dt * OVERDRIVE_SLOW : dt;
   updateFormationAnchors(s, hostileDt);
   updateStrikes(s, hostileDt, pilot);
+  if (s.gale > 0) s.gale = Math.max(0, s.gale - dt);
   // Count once per step, then reserve each shot as it is emitted. Dense boss
   // volleys no longer rescan the entire projectile array for every round.
   s.hostileCount = 0;
@@ -1877,12 +1880,12 @@ export function update(s, dt, input = [], environmentHit = null) {
   // Iterate the original array: a boss death can replace s.bullets while this
   // frame is resolving, and the replacement intentionally contains no hostile
   // rounds. The old iterator remains safe and is compacted below.
-  const bullets = s.bullets;
+  const bullets = s.bullets, wind = windAt(s) * GALE_SHOTS;
   for (const b of bullets) {
     if (!b || b.life <= 0) continue;
     const step = b.team < 0 ? hostileDt : dt;
     b.age = (b.age || 0) + step; guideProjectile(s, b, step);
-    b.px = b.x; b.py = b.y; b.x += b.vx * step; b.y += b.vy * step; b.life -= step;
+    b.px = b.x; b.py = b.y; b.x += (b.vx + wind) * step; b.y += b.vy * step; b.life -= step;
     // Calculate each segment's bounds once, then reuse for every candidate.
     b.left = Math.min(b.px, b.x); b.right = Math.max(b.px, b.x);
     b.top = Math.min(b.py, b.y); b.bottom = Math.max(b.py, b.y);

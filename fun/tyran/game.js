@@ -9,7 +9,7 @@ import { contractInfo, signContract } from './contracts.js';
 import { FRAMES } from './frames.js';
 import { MEDALS, MEDAL_CREDITS, readRecord, earnedMedals, countEvent } from './medals.js';
 import { SIGNATURE_WARNING } from './guardians.js';
-import { STRIKE_WARNING, STRIKE_RADIUS } from './hazards.js';
+import { windAt, STRIKE_WARNING, STRIKE_RADIUS } from './hazards.js';
 import { isDormant, createDirector, checkpointWave } from './waves.js';
 import { OBJECTIVES, objectiveProgress, objectiveLabel, sectorRank, RANK_BONUS } from './objectives.js';
 import { Effects, STRIKE_COLORS, warmEffectsTextures, warmGpuEffectTextures } from './effects.js';
@@ -1540,6 +1540,7 @@ function drawFrame() {
     // A lost ship takes its searchlight with it.
     gpu.ground.setNight(night, night ? lerp(pilot.px, pilot.x) : 0, night && pilot.alive ? lerp(pilot.py, pilot.y) - 20 : -9999);
   }
+  world.gale = state ? windAt(state) : 0;
   world.draw(ctx, W, H, scroll, clock, quality, focusX, !fx.reduced);
   ctx.beginPath();
   if (state) {
@@ -1730,7 +1731,7 @@ function frame(time) {
   if (scene === 'bonus-outro') updateBonusOutro(dt);
   renderCombatFeedback();
   audio.update(scene === 'playing' || (scene === 'bonus-outro' && !bonusOutro?.black), state?.level || 0,
-    state?.challenge ? 'challenge' : state?.bossSpawned && !state.bossDefeated ? 'boss' : '', hullDanger(), scene === 'playing' && overdriveSurge() > .5);
+    state?.challenge ? 'challenge' : state?.bossSpawned && !state.bossDefeated ? 'boss' : '', hullDanger(), scene === 'playing' && overdriveSurge() > .5, state ? Math.abs(windAt(state)) : 0);
   if (clock > announcementUntil && !$('announcement').hidden) $('announcement').hidden = true;
   if (scene === 'playing') { hudClock += dt; if (hudClock > .1) { refreshHUD(); showHint(); hudClock = 0; } }
   if (active || renderDirty) {

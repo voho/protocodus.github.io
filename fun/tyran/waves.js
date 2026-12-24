@@ -3,6 +3,7 @@ import { difficultyProfile } from './difficulty.js';
 import { tacticalPlan, waveTactics, applyTactics } from './tactics.js';
 import { sectorEncounters, encounterShips, ENCOUNTER_BUDGET, BUSY_WAVES, ACE_NAMES } from './encounters.js';
 import { applyRole, addBarrier, DREADNOUGHT_GUNS } from './roles.js';
+import { GALE_TIME } from './hazards.js';
 import { sectorObjectives } from './objectives.js';
 
 /* Tyran choreography: Galaga-style squadron flights, a breathing hive with
@@ -468,6 +469,8 @@ export function launchEncounter(s, spawn, encounter, pilot) {
   } else if (kind === 'carrier') {
     const carrier = applyRole(stationShip(s, spawn, 8, s.width * (.5 - mirror * .22), 170, wave, waveTactics(s.level, encounter.wave, s.salt || 0), { hold: 24, sway: 90 }), 'carrier');
     carrier.mineBudget = 10 + extra * 2;
+  } else if (kind === 'gale') {
+    s.gale = GALE_TIME;
   } else if (kind === 'dreadnought') {
     const x = s.width * (.5 + mirror * .1), y = -480, reactor = applyRole(spawn(s, 8, x, y), 'reactor');
     const guns = DREADNOUGHT_GUNS.map(([dx, dy], mount) => applyRole(spawn(s, 4, x + dx, y + dy), 'deckgun', { mount }));
