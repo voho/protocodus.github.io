@@ -4672,8 +4672,21 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
              (No back-ticks in here: this comment is inside a template literal.) */
           float n64RockLum = dot(n64RockTexel, vec3(0.30, 0.55, 0.15));
           float n64RockRaw = 1.0 - n64SnowMask;
+          /* GRIT. Between the ribs, twenty metres apart, and a plate whose
+             stones have averaged out by then there was nothing, and a face
+             of soft ribs alone looked poured. Two fields, eight metres and
+             three, long down the face, break every edge below. Each is gone
+             by two pixels to a cell. */
+          float n64GritFoot = length(n64WorldDx) + length(n64WorldDy);
+          vec2 n64GritAt = vec2(vWorld.z + vWorld.x * 0.35, vWorld.y * 0.42 - vWorld.x * 0.12);
+          float n64Grit = 0.0;
+          if (n64GritFoot < 3.6) {
+            n64Grit = (n64Noise(n64GritAt * 0.13) - 0.5) * (1.0 - smoothstep(1.8, 3.6, n64GritFoot))
+              + (n64Noise(n64GritAt * vec2(0.40, 0.34) + 3.7) - 0.5) * 0.8
+                * (1.0 - smoothstep(0.7, 1.4, n64GritFoot));
+          }
           float n64RockW = smoothstep(0.10, 0.90, n64RockRaw
-            + ((n64RockLum - 0.44) * 2.4 + (n64Crag - 0.46) * 6.0)
+            + ((n64RockLum - 0.44) * 2.4 + (n64Crag - 0.46) * 6.0 + n64Grit * 5.0)
               * n64RockRaw * (1.0 - n64RockRaw));
           // PALETTE.deep in linear light. The vertex colour is no use out on
           // the rock, where it is the rock's; at its foot it is still the
@@ -4682,20 +4695,20 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
             smoothstep(0.35, 0.95, n64RockRaw));
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * n64RockTexel * 2.15, n64RockW * 0.82);
           // The gullies between the ribs see less sky.
-          diffuseColor.rgb *= mix(1.0, 0.45 + 1.15 * n64Crag, n64RockW);
+          diffuseColor.rgb *= mix(1.0, (0.45 + 1.15 * n64Crag) * (1.0 + n64Grit * 1.1), n64RockW);
           diffuseColor.rgb *= 1.0 - n64RockInk * n64RockW
             * smoothstep(0.20, 0.72, 1.0 - n64StrataUp);
           /* Benches and ledges on a steep face hold snow, and hold it in the
              seams first. */
           float n64LedgeSnow = smoothstep(0.42, 0.76, n64StrataUp) * n64RockW
-            * clamp(0.55 + 0.9 * (0.5 - n64RockLum) + 2.6 * (0.46 - n64Crag), 0.0, 1.0);
+            * clamp(0.55 + 0.9 * (0.5 - n64RockLum) + 2.6 * (0.46 - n64Crag) - 2.4 * n64Grit, 0.0, 1.0);
           if (n64LedgeSnow > 0.005) {
             diffuseColor.rgb = mix(diffuseColor.rgb, n64SnowBody * 1.04,
               min(n64LedgeSnow * 0.5, 0.6));
           }
           // Couloirs: the deepest gullies are full of snow, steep or not.
           diffuseColor.rgb = mix(diffuseColor.rgb, n64SnowBody,
-            smoothstep(0.43, 0.34, n64Crag + (n64RockLum - 0.44) * 0.45)
+            smoothstep(0.42, 0.36, n64Crag + (n64RockLum - 0.44) * 0.45 + n64Grit * 0.42)
               * n64RockW * 0.9);
         }`)
       // Terrain always uses its height-field normal. Skip Three's unused
