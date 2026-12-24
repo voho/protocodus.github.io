@@ -237,7 +237,7 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo,
     win.querySelector('[data-action="stay"]').hidden = win.querySelector('[data-action="dare"]').hidden = rushAgain;
     const fresh = album.collect(), row = win.querySelector('[data-win-stickers]');
     row.hidden = !fresh.length;
-    row.innerHTML = fresh.slice(0, 3).map((sticker) => `<i class="sticker" style="${picture(sticker)}"></i>`).join('') + `<b>New sticker${fresh.length > 1 ? 's' : ''}!</b>`;
+    row.innerHTML = fresh.slice(0, 3).map((sticker) => `<i class="sticker" style="${picture(sticker)}"></i>`).join('') + `<b>New sticker${fresh.length > 1 ? 's' : ''}!<small>Use ${fresh.length > 1 ? 'them' : 'it'} in a picture</small></b>`;
     if (!win.open) win.showModal();
   }
 
@@ -423,7 +423,7 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo,
   const albumButton = $('[data-action="album"]');
   albumButton.addEventListener('click', () => album.open());
   const pictures = createPictures({ dialog: $('[data-dialog="pictures"]'), sound });
-  $('[data-action="pictures"]').addEventListener('click', () => pictures.open(document.body.dataset.world, album.has));
+  for (const button of [$('[data-action="pictures"]'), win.querySelector('[data-win-stickers]')]) button.addEventListener('click', () => pictures.open(document.body.dataset.world, album.has));
   const openMap = () => { pauseClock(); if (win.open) win.close(); album.collect(); albumButton.querySelector('span').textContent = `${album.count} / ${STICKERS.length}`; map.open(level); };
   $('[data-action="map"]').addEventListener('click', openMap);
   win.querySelector('[data-action="win-map"]').addEventListener('click', openMap);
