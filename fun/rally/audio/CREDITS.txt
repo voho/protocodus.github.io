@@ -34,3 +34,9 @@ loudness-normalized, and converted to mono MP3 by scripts/rally/build-audio.py.
    Made with Kokoro-82M v1.0 by hexgrad, voice `af_heart`. Weights and voice: Apache License 2.0.
    Source: https://huggingface.co/hexgrad/Kokoro-82M
    Filtered to sound like a helmet intercom by scripts/rally/build-codriver.py.
+
+8. Crowd (`crowd.mp3`): synthetic voices of the same Kokoro-82M model (Apache License 2.0),
+   layered with synthesized claps, whistles and an air horn by scripts/rally/build-ambience.py.
+
+9. Rain, crickets and birds (`rain.mp3`, `night.mp3`, `birds.mp3`): synthesized for this game
+   by scripts/rally/build-ambience.py. No recordings were used.

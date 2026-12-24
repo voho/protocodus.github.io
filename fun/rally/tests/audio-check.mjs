@@ -334,6 +334,18 @@ for (const carId of ['subaru', 'lancia', 'audi']) {
   }
 }
 
+// A car that is far down the road is quieter, and lower once it drives away.
+{
+  const st = { carId: 'audi', rpm: 5200, speed: 30, gear: 4, engineLoad: 0.9, setup: { redline: 7200 } };
+  const loop = () => loopNodes.filter((n) => n.loop && n._started && !n._stopped).map((n) => n.playbackRate.value);
+  realAudio.update(st, { throttle: 1 }, mockStage, mockRoute, { far: 60, closing: 30, crowd: 0.8, crowdSide: -0.5, rain: 1 });
+  const near = loop();
+  realAudio.update(st, { throttle: 1 }, mockStage, mockRoute, { far: 60, closing: -30, night: true });
+  const away = loop();
+  assert.ok(near.some((rate, i) => rate > away[i] * 1.15), 'the engine note falls as the car passes a roadside camera');
+}
+for (const file of ['crowd.mp3', 'rain.mp3', 'night.mp3', 'birds.mp3']) assert.ok(fetched.has(file), 'loads ' + file);
+
 assert.ok(realAudio.say('left four'), 'the co-driver reads a note');
 assert.ok(!realAudio.say('right four'), 'a second note waits for the first');
 assert.ok(realAudio.say('recover', { urgent: true }), 'an urgent line cuts in');

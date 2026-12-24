@@ -745,6 +745,16 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     chase(pose) {
       ghostPose = pose;
     },
+    // What the camera hears: the crowd and, from the roadside, the moving car.
+    hear(s) {
+      const { crowd, crowdSide } = world.crowdHeard;
+      if (!shot) return { crowd, crowdSide, rain: condition.rain, night: condition.id === 'night' };
+      const x = s.x - camera.position.x, z = s.z - camera.position.z, far = Math.hypot(x, z);
+      const vx = Math.sin(s.heading) * s.speed, vz = -Math.cos(s.heading) * s.speed;
+      // A camera that travels with the car hears no change of pitch.
+      const closing = !shot.still ? 0 : -(vx * x + vz * z) / far;
+      return { crowd, crowdSide, rain: condition.rain, night: condition.id === 'night', far: Math.max(0, far - 6), closing };
+    },
     // Film from a fixed place: `eye` and `target` vectors and a field of view.
     // A new shot is a cut. Pass null to give the camera back to the driver.
     film(next) {

@@ -42,6 +42,7 @@ const ENGINES = {
 const BANDS = ['low', 'mid', 'high'];
 const GAME_LEVEL = 0.68;
 const VOICE_LEVEL = 0.8;
+const FX_LOOPS = ['skid', 'gravel', 'brook', 'crowd', 'rain', 'night', 'birds'];
 const UI_KINDS = new Set(['hover', 'select', 'confirm', 'back']);
 // Menu clicks keep the context awake this long so hover cues can play between clicks.
 const UI_AWAKE_MS = 4000;
@@ -182,6 +183,10 @@ function buildGraph(ctx) {
   compressor.release.value = 0.18;
   compressor.connect(master);
 
+  // Everything the car makes. Heard from the roadside it is quieter and duller.
+  const carAir = filter(compressor, 'lowpass', 20000, 0.5);
+  const carBus = gain(carAir, 1);
+
   // The wet return skips the glue compressor so engine peaks don't pump the tail.
   const reverb = ctx.createConvolver();
   reverb.buffer = makeEnvironmentImpulse(ctx);
@@ -190,7 +195,7 @@ function buildGraph(ctx) {
   const reverbSend = gain(reverbTone, 0.08);
 
   // Every engine layer passes one gain so shifts and the rev limiter cut them together.
-  const engineCut = gain(compressor, 1);
+  const engineCut = gain(carBus, 1);
   engineCut.connect(reverbSend);
 
   // Layer 1: Exhaust through asymmetric manifold waveshaper + resonant chest + cabinet roll-off
@@ -232,7 +237,7 @@ function buildGraph(ctx) {
   const valveOsc = oscillator(valveFilter, 16.34, 'sawtooth');
 
   // Layer 4: Straight-cut dogbox transmission whine
-  const gearboxGain = gain(compressor, 0);
+  const gearboxGain = gain(carBus, 0);
   const gearboxFilter = filter(gearboxGain, 'bandpass', 420, 4.2);
   const gearboxOsc = oscillator(gearboxFilter, 420, 'sawtooth');
 
@@ -250,7 +255,7 @@ function buildGraph(ctx) {
   noiseSource.loop = true;
   buffers.push(noiseSource);
 
-  function noiseBand(type, cutoff, q, dest = compressor) {
+  function noiseBand(type, cutoff, q, dest = carBus) {
     const amount = gain(dest, 0);
     const tone = filter(amount, type, cutoff, q);
     noiseSource.connect(tone);
@@ -259,15 +264,15 @@ function buildGraph(ctx) {
 
   const brookPanner = makePanner(compressor, 0.25);
   const passByPanner = makePanner(compressor, 0);
-  const gravelPanner = makePanner(compressor, 0);
-  const skidPanner = makePanner(compressor, 0);
+  const gravelPanner = makePanner(carBus, 0);
+  const skidPanner = makePanner(carBus, 0);
   const gravel = noiseBand('bandpass', 670, 0.8, gravelPanner);
   const roll = noiseBand('lowpass', 220, 0.9);
   const wetSpray = noiseBand('bandpass', 3200, 0.85);
   const brook = noiseBand('bandpass', 740, 0.75, brookPanner);
   const wind = noiseBand('lowpass', 450, 0.4);
   const passBy = noiseBand('bandpass', 380, 0.9, passByPanner);
-  const ambience = noiseBand('lowpass', 620, 0.5);
+  const ambience = noiseBand('lowpass', 620, 0.5, compressor);
   const brakeSqueal = noiseBand('bandpass', 3650, 14.0);
   const turbo = noiseBand('bandpass', 2100, 2.6);
   const thud = noiseBand('lowpass', 185, 1.0);
@@ -289,7 +294,16 @@ function buildGraph(ctx) {
   const realGravelFilter = filter(realGravelGain, 'lowpass', 2400, 0.7);
   const realBrookGain = gain(brookPanner, 0);
 
-  const turboGain = gain(compressor, 0);
+  // The stage around the car: spectators to one side, rain, crickets, birds.
+  const crowdPanner = makePanner(compressor, 0);
+  const crowdGain = gain(crowdPanner, 0);
+  crowdGain.connect(reverbSend);
+  const crowdFilter = filter(crowdGain, 'lowpass', 6000, 0.5);
+  const rainGain = gain(compressor, 0);
+  const nightGain = gain(compressor, 0);
+  const birdsGain = gain(compressor, 0);
+
+  const turboGain = gain(carBus, 0);
   const turboTone = oscillator(turboGain, 2400, 'sine');
 
   const waves = {};
@@ -304,6 +318,14 @@ function buildGraph(ctx) {
     master,
     cues,
     compressor,
+    carBus,
+    carAir,
+    crowdPanner,
+    crowdGain,
+    crowdFilter,
+    rainGain,
+    nightGain,
+    birdsGain,
     reverbSend,
     engineCut,
     realEngineGain,
@@ -413,7 +435,7 @@ export function createAudio() {
   const decodedBuffers = new Map();
   const pendingFiles = new Set();
   const activeCarLoops = { id: null, bands: {} };
-  const activeFxLoops = { skid: null, gravel: null, brook: null };
+  const activeFxLoops = {};
 
   function stopSourceNode(src) {
     if (!src) return;
@@ -435,7 +457,7 @@ export function createAudio() {
 
   function stopAllSampleLoops() {
     stopCarLoops();
-    for (const k of ['skid', 'gravel', 'brook']) {
+    for (const k of FX_LOOPS) {
       stopSourceNode(activeFxLoops[k]);
       activeFxLoops[k] = null;
     }
@@ -503,7 +525,7 @@ export function createAudio() {
       }
     }
     const fx = manifest.fx || {};
-    for (const key of ['skid', 'gravel', 'brook']) {
+    for (const key of FX_LOOPS) {
       if (fx[key]?.file) jobs.push(fetchDecodeAudio(fx[key].file));
     }
     if (manifest.codriver?.file) jobs.push(fetchDecodeAudio(manifest.codriver.file));
@@ -535,7 +557,7 @@ export function createAudio() {
       prev.connect(node);
       prev = node;
     }
-    out.connect(graph.compressor);
+    out.connect(graph.carBus);
     if (verb) out.connect(graph.reverbSend);
     source.onended = () => {
       source.disconnect();
@@ -992,7 +1014,10 @@ export function createAudio() {
       voice(1318.5, 0.075, isFinish ? 0.14 : 0.22, 0.075);
       if (isFinish) voice(1568, 0.15, 0.42, 0.085);
     },
-    update(state, input, stage, route) {
+    // `around` is what the camera hears: { rain, night } from the conditions,
+    // { crowd, crowdSide }, and for a roadside camera how far away the car is
+    // and how fast it approaches ({ far, closing }).
+    update(state, input, stage, route, around = {}) {
       if (!graph || !wantsSound || ctx.state !== 'running') return;
       const now = ctx.currentTime;
       const id = ENGINES[state.carId] ? state.carId : 'subaru';
@@ -1025,8 +1050,10 @@ export function createAudio() {
       const rolling = Math.min(1, speed / 28);
       const slip = clamp(finite(state.slip), 0, 1);
       const distance = finite(state.distance);
+      const far = Math.max(0, finite(around.far));
+      const doppler = 1 / (1 - clamp(finite(around.closing), -60, 60) / 343);
       const flutter = Math.sin(now * 15.7) * 0.0015 + Math.sin(now * 8.1) * 0.002;
-      const frequency = Math.max(4, (rpm / 120) * (1 + flutter));
+      const frequency = Math.max(4, (rpm / 120) * (1 + flutter) * doppler);
       const overrun = load < 0.15 && rpm > 2600;
 
       // Gear changes and the rev limiter cut ignition: a short hole in every engine layer.
@@ -1059,7 +1086,7 @@ export function createAudio() {
         for (const k of BANDS) {
           const bandNode = activeCarLoops.bands[k];
           const base = Math.max(300, carMeta[k].baseRpm || 2000);
-          const rate = clamp((rpm / base) * (1 + flutter * 0.6), 0.35, 2.6);
+          const rate = clamp((rpm / base) * (1 + flutter * 0.6) * doppler, 0.35, 2.6);
           if (bandNode?.playbackRate) ease(bandNode.playbackRate, rate, 0.03);
           ease(graph.bandGains[k].gain, weights[k], 0.045);
         }
@@ -1121,6 +1148,10 @@ export function createAudio() {
         ['skid', graph.realSkidFilter],
         ['gravel', graph.realGravelFilter],
         ['brook', graph.realBrookGain],
+        ['crowd', graph.crowdFilter],
+        ['rain', graph.rainGain],
+        ['night', graph.nightGain],
+        ['birds', graph.birdsGain],
       ]) {
         const meta = fxMeta?.[key];
         if (!activeFxLoops[key] && meta?.file && decodedBuffers.has(meta.file)) {
@@ -1162,6 +1193,18 @@ export function createAudio() {
 
       const idleDuck = 1 - Math.min(1, speed / 8);
       ease(graph.ambience.amount.gain, 0.018 * idleDuck, 0.25);
+
+      ease(graph.carBus.gain, 1 / (1 + (far / 22) ** 1.4), 0.08);
+      ease(graph.carAir.frequency, Math.max(900, 20000 / (1 + far / 16)), 0.08);
+      const crowd = clamp(finite(around.crowd), 0, 1), rain = clamp(finite(around.rain), 0, 1);
+      ease(graph.crowdGain.gain, crowd * (0.25 + 0.75 * Math.min(1, speed / 9)) * 1.8, 0.22);
+      ease(graph.crowdFilter.frequency, 900 + 8000 * crowd, 0.2);
+      if (graph.crowdPanner.pan) ease(graph.crowdPanner.pan, clamp(finite(around.crowdSide), -0.9, 0.9), 0.1);
+      ease(graph.rainGain.gain, rain * 0.75, 0.4);
+      // A racing engine hides the animals; they return when it calms down.
+      const calm = 0.12 + 0.88 * Math.max(idleDuck, 1 - 1 / (1 + far / 30));
+      ease(graph.nightGain.gain, around.night ? 0.75 * calm : 0, 0.3);
+      ease(graph.birdsGain.gain, around.night ? 0 : 0.6 * calm * (1 - rain), 0.3);
 
       const brakeHeat = finite(state.brakeHeat);
       const braking = finite(state.braking);

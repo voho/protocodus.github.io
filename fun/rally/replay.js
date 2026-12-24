@@ -115,7 +115,7 @@ export function createDirector(route) {
     post = kind === 'side' ? roadside(car) : null;
     if (kind === 'side' && !post) kind = 'lead';
     age = 0;
-    shot = { eye: { x: 0, y: 0, z: 0 }, target: { x: car.x, y: car.supportY + 0.7, z: car.z }, fov: 40 };
+    shot = { still: kind === 'side', eye: { x: 0, y: 0, z: 0 }, target: { x: car.x, y: car.supportY + 0.7, z: car.z }, fov: 40 };
   }
 
   function over(car) {

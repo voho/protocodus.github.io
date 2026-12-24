@@ -9,6 +9,7 @@ import { finishSteps, phase, runSteps, waitForAssets } from './construction.js';
 import { stageSkylight } from './skylight.js';
 import { carOcclusion } from './car-occlusion.js';
 import { stageTextureLoader } from './stage-textures.js';
+import { gatherCrowd } from './crowd.js';
 import { loadSky, setDaylight, sunDirection } from './daylight.js';
 import { CONDITIONS } from '../conditions.js';
 import { unpackBlenderProps } from './blender-props.js';
@@ -530,7 +531,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
       }
     return true;
   };
-  let updateGrass;
+  let updateGrass, crowd;
   const renderCells = [], casters = [];
   function* construct() {
     yield* phase(placeLandmarksSteps(ctx), 0.01, 0.25, 'Building villages and rock formations');
@@ -542,6 +543,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
     yield* phase(buildRoadSteps(ctx), 0.75, 0.81, 'Laying the road and shoulders');
     updateGrass = yield* phase(placeGrasslandSteps(ctx), 0.81, 0.95, 'Growing meadow grass');
     yield [0.95, 'Preparing scenery'];
+    crowd = yield* gatherCrowd(ctx);
     shadeCells.clear();
     occupied.clear();
     let batchIndex = 0;
@@ -626,6 +628,8 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
       child.updateWorldMatrix(false, true);
       child.traverse(register);
     }
+    // The crowd stays out of the cells, so that moving it keeps the baked table.
+    root.add(crowd.group);
     manager.itemEnd(constructionItem);
   }
   let lastX = Infinity,
@@ -653,6 +657,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
       const s = Math.min(1, Math.hypot(state?.speed || 0, state?.sideSpeed || 0) / 38);
       ctx.carWake.value.set(state?.x || 0, state?.y ?? -1000, state?.z || 0, s);
     },
+    get crowdHeard() { return crowd.heard; },
     get roadsideReflections() { return ctx.roadsideReflections; },
     mirror: ctx.mirror,
     get sky() { return sky; },
@@ -693,6 +698,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
       ctx.windTime.value = performance.now() * 0.001;
       const x = camera.position.x,
         z = camera.position.z;
+      crowd.update(camera, detail);
       camera.getWorldDirection(_camDir);
       const fwdLen = Math.hypot(_camDir.x, _camDir.z) || 1;
       const fwdX = _camDir.x / fwdLen,

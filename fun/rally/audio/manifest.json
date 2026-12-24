@@ -148,7 +148,27 @@
         "rmsDbfs": -13.59,
         "bytes": 4433
       }
-    ]
+    ],
+    "crowd": {
+      "file": "crowd.mp3",
+      "loopStart": 0.1,
+      "loopEnd": 11.1
+    },
+    "rain": {
+      "file": "rain.mp3",
+      "loopStart": 0.1,
+      "loopEnd": 7.1
+    },
+    "night": {
+      "file": "night.mp3",
+      "loopStart": 0.1,
+      "loopEnd": 8.1
+    },
+    "birds": {
+      "file": "birds.mp3",
+      "loopStart": 0.1,
+      "loopEnd": 14.1
+    }
   },
   "codriver": {
     "file": "codriver.mp3",

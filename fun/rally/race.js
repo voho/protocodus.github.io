@@ -283,7 +283,7 @@ export async function startRace({
     view.film(replay.film.frame(seen, active));
     view.draw(seen, Math.min(delta, 0.15));
     replay.state.openness = seen.openness;
-    sound.update(replay.state, replay.input, stage, route);
+    sound.update(replay.state, replay.input, stage, route, view.hear(seen));
     hudTimer -= delta;
     if (hudTimer <= 0) {
       hudTimer = 0.07;
@@ -451,7 +451,7 @@ export async function startRace({
       }
     }
     if (mode === 'running') codrive(activeDelta);
-    if (mode !== 'finished') sound.update(state, input, stage, route);
+    if (mode !== 'finished') sound.update(state, input, stage, route, view.hear(state));
     if (mode === 'countdown') {
       view.drawGrid(state);
       return;
