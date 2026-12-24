@@ -4544,9 +4544,11 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
           float n64RockW = smoothstep(0.10, 0.90, n64RockRaw
             + ((n64RockLum - 0.44) * 2.4 + (n64Crag - 0.46) * 6.0)
               * n64RockRaw * (1.0 - n64RockRaw));
-          // PALETTE.deep in linear light. The vertex colour is no use here:
-          // out on the rock it is the rock's.
-          vec3 n64SnowBody = vec3(0.672, 0.760, 0.871);
+          // PALETTE.deep in linear light. The vertex colour is no use out on
+          // the rock, where it is the rock's; at its foot it is still the
+          // apron's own, and has to be, or the join shows.
+          vec3 n64SnowBody = mix(diffuseColor.rgb, vec3(0.672, 0.760, 0.871),
+            smoothstep(0.35, 0.95, n64RockRaw));
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * n64RockTexel * 2.15, n64RockW * 0.82);
           // The gullies between the ribs see less sky.
           diffuseColor.rgb *= mix(1.0, 0.45 + 1.15 * n64Crag, n64RockW);

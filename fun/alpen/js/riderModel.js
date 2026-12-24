@@ -1633,7 +1633,7 @@ export function createRiderModel(THREE, shading) {
     float n64Trim = smoothstep(0.30, 0.50, diffuseColor.g);
     float n64Fabric = 1.0 + 0.06 * sin(dot(normal, vec3(17.0, 31.0, 13.0)));
     float n64Spec = pow(max(dot(normal, n64H), 0.0), ${power.toFixed(1)}) * n64NoL
-      * (${base.toFixed(3)} + ${gloss.toFixed(3)} * n64Trim) * n64Fabric;
+      * (${base.toFixed(3)}${fabric ? ' * (1.0 - 0.85 * vCloth.x)' : ''} + ${gloss.toFixed(3)} * n64Trim) * n64Fabric;
     float n64Rim = pow(1.0 - n64NoV, 2.5);
     /* WHETHER THE SUN IS ACTUALLY ON THIS PIXEL.
 
@@ -1772,6 +1772,21 @@ export function createRiderModel(THREE, shading) {
         normal = normalize(normal + n64Along * (n64Baffle * 0.13 / n64AlongLen));
       }
       diffuseColor.rgb *= 1.0 - 0.055 * max(0.0, -n64Baffle);
+    }
+    /* CREASES, for the garments that are not baffled. A loose trouser leg
+       hangs in slanting folds that crowd at the knee; without them the
+       legs were smooth tubes, and a smooth tube is plastic. */
+    float n64Loose = vCloth.x * (1.0 - vCloth.y)
+      * (1.0 - smoothstep(0.30, 0.50, diffuseColor.g));
+    if (n64Loose > 0.05) {
+      vec3 n64P = vClothWorld;
+      float n64Fold = n64P.y * 46.0 + n64P.x * 21.0 + 1.9 * sin(n64P.z * 27.0 + n64P.y * 13.0);
+      float n64Fine = n64P.y * 83.0 - n64P.z * 34.0 + 1.4 * sin(n64P.x * 41.0);
+      float n64Seen = n64Loose * (1.0 - smoothstep(0.7, 1.9, fwidth(n64Fold)));
+      vec3 n64Lie = vClothAxis - normal * dot(normal, vClothAxis);
+      normal = normalize(normal
+        + n64Lie * ((sin(n64Fold) * 0.26 + sin(n64Fine) * 0.12) * n64Seen));
+      diffuseColor.rgb *= 1.0 + 0.16 * sin(n64Fold + 1.2) * n64Seen;
     }
     /* …and the weave itself as relief. The same plate the colour reads,
        differenced across three texels, leans the normal along the plane's
