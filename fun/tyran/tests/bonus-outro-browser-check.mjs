@@ -164,12 +164,12 @@ try {
   assert.deepEqual(pixelResult, { max: 0, minAlpha: 255, width: 1280, height: 720 }, 'Every viewport pixel, including instruments and touch controls, is opaque black');
   const finished = await page.evaluate(() => {
     __frames(6); const heldBlack = __snapshot(); __frames(3); const hangar = __snapshot();
-    return { heldBlack, hangar, history: __audioHistory, focus: document.activeElement.id || document.activeElement.dataset.primary || '' };
+    return { heldBlack, hangar, history: __audioHistory, focus: document.activeElement.id || document.activeElement.dataset.gun || '' };
   });
   assert.equal(finished.heldBlack.scene, 'bonus-outro'); assert.equal(finished.heldBlack.opacity, 1);
   assert.equal(finished.hangar.scene, 'hangar'); assert.equal(finished.hangar.hangar, true);
   assert.equal(finished.hangar.overlay, false); assert.equal(finished.hangar.gain, 1); assert.equal(finished.hangar.musicPaused, true);
-  assert.equal(finished.focus, 'pulse');
+  assert.equal(finished.focus, 'vanguard');
   assert(finished.history.every(frame => frame.song === 'challenge'), 'Challenge music never swaps to a flight song during results, fade or shop entry');
   const fadeGains = finished.history.filter(frame => frame.scene === 'bonus-outro').map(frame => frame.gain);
   assert(fadeGains.every((gain, index) => index === 0 || gain <= fadeGains[index - 1]), 'The complete fade is monotonic');

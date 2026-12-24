@@ -3,7 +3,7 @@ import { WORLDS, PARALLAX_LAYERS, WorldRenderer } from './worlds.js';
 import { ENEMY_TYPES, SHIP_PALETTES, drawShip, warmShipSprites, warmGpuShipSprites } from './ships.js';
 import { createCampaign, beginLevel, update, buyUpgrade, upgradeCost, UPGRADES, WEAPONS, BULLET_SPECTRUM, MAX_UPGRADE, clamp, selectWeapon, shipStats, flightStats, weaponStats, bossWeakPointPosition, applyGroundReward,
   PRIMARIES, SECONDARIES, SUPPLIES, buyGear, buySupply, supplyCost, supplyStock, primaryStats, firingInterval, MAX_POWER, SHIELD_FIRING_RECHARGE, SHIELD_REST_RECHARGE, freshSalt,
-  resumeFromCheckpoint, sectorClearBonus, choosePerk, dashCooldown, overdriveTime, OVERDRIVE_FULL, GAUNTLET } from './sim.js';
+  resumeFromCheckpoint, sectorClearBonus, choosePerk, dashCooldown, overdriveTime, OVERDRIVE_FULL, GAUNTLET, challengeSector } from './sim.js';
 import { PERKS, perkInfo, perkRank } from './perks.js';
 import { contractInfo, signContract } from './contracts.js';
 import { FRAMES } from './frames.js';
@@ -677,6 +677,8 @@ function showHangar(bonus, loading = false) {
   renderUpgrades();
   // A fire key still held from the fight must not choose the modification.
   focusInterfaceControl(interfaceControls($('hangar-screen')).find(control => !control.dataset.perk));
+  // Focus may sit below the fold; the debrief is read first.
+  for (const box of [$('hangar-screen'), $('hangar-screen').firstElementChild]) box.scrollTop = 0;
   if (!loading) autosave();
   // Prepare the next world and fleet while the shop is on screen, not at launch.
   // The cleared world's destruction ledger is no longer needed after its guardian.
@@ -707,8 +709,10 @@ function renderDebrief() {
   for (const objective of state.director?.objectives || []) {
     cells.push(`<div><dt>${OBJECTIVES[objective.kind].title}</dt><dd class="${objective.done ? 'met' : 'missed'}">${objective.done ? '✓ Met' : '✗ Missed'}<small>${objectiveLabel(objective)}</small></dd></div>`);
   }
-  const next = nextSector(state.level), goals = createDirector(next, state.salt).objectives;
-  if (!state.gauntlet) cells.push(`<div><dt>Next sector goals</dt><dd>${String(next + 1).padStart(2, '0')}<small>${goals.map(objectiveLabel).join(' · ')}</small></dd></div>`);
+  const next = nextSector(state.level), { objectives: goals, encounters } = createDirector(next, state.salt);
+  // A pilot can shop for what the scouts have seen.
+  const seen = [nightSector(next, state.salt) && 'Night', ...['dreadnought', 'gale', 'carrier'].map(kind => encounters.some(entry => entry.kind === kind) && ENCOUNTER_BRIEFS[kind].label)].filter(Boolean);
+  if (!state.gauntlet) cells.push(`<div><dt>Next sector goals</dt><dd>${String(next + 1).padStart(2, '0')}<small>${goals.map(objectiveLabel).join(' · ')}</small>${seen.length ? `<small>Scouts report: ${seen.join(', ').toLowerCase()}</small>` : ''}</dd></div>`);
   $('hangar-debrief').innerHTML = cells.join('');
 }
 
@@ -1196,7 +1200,7 @@ function drawTank(e, x, y, palette, pilot) {
   ctx.restore();
 }
 // The hull is drawn from its reactor; once that is gone it sinks away burning.
-let sinking = null;
+let sinking = null, departing = false;
 function drawDreadnought(e, x, y, palette, pilot) {
   const { canvas, shadow, core, shutter, width, height } = dreadnoughtHull(palette), fall = clamp((e.sink || 0) / 2.2, 0, 1), size = 1 - fall * .2;
   ctx.save(); ctx.translate(x, y); ctx.scale(size, size); ctx.globalAlpha = .5 * (1 - fall);
@@ -1233,6 +1237,20 @@ function smoulderGuns(dt) {
     if (state.enemies.some(e => e.role === 'deckgun' && e.mount === mount && !e.dead)) return;
     fx.smoulder({ x: reactor.x + dx, y: reactor.y + dy, radius: 24, hp: 45, maxHp: 100, seed: mount }, dt);
   });
+}
+// The ship flies in as a sector opens and burns ahead once it is cleared. Only
+// the picture moves: the simulation keeps the pilot in the arena throughout.
+function departure() {
+  const s = state;
+  if (!s?.bossDefeated || fx.reduced) return 0;
+  if (s.challenge) return s.challenge.done ? clamp((s.time - s.challenge.result - 1.5) / 1.05, 0, 1) : 0;
+  return challengeSector(s) && !s.gauntlet ? 0 : clamp((s.time - s.bossDeathTime - 2) / 1.15, 0, 1);
+}
+function flightTravel(pilot) {
+  if (fx.reduced) return 0;
+  const leave = departure();
+  if (leave) return 26 * Math.sin(Math.min(1, leave * 3) * Math.PI) - leave ** 3 * (pilot.y + 160);
+  return state.time < 1.2 ? (1 - state.time / 1.2) ** 3 * (H - pilot.y + 140) : 0;
 }
 // One black silhouette per rock sprite, shared by every meteor that uses it.
 const meteorShadows = new WeakMap();
@@ -1538,7 +1556,7 @@ function drawFrame() {
     const pilot = state?.players[0], night = pilot && nightSector(state.level, state.salt) ? clamp((state.time - 4) / 16, 0, 1) : 0;
     gpu.ground.setLights(state ? fx.groundLights(W, H) : []);
     // A lost ship takes its searchlight with it.
-    gpu.ground.setNight(night, night ? lerp(pilot.px, pilot.x) : 0, night && pilot.alive ? lerp(pilot.py, pilot.y) - 20 : -9999);
+    gpu.ground.setNight(night, night ? lerp(pilot.px, pilot.x) : 0, night && pilot.alive ? lerp(pilot.py, pilot.y) + flightTravel(pilot) - 20 : -9999);
   }
   world.gale = state ? windAt(state) : 0;
   world.draw(ctx, W, H, scroll, clock, quality, focusX, !fx.reduced);
@@ -1617,12 +1635,13 @@ function drawFrame() {
     ctx.beginPath();
     drawProjectiles(ctx, state.bullets, renderAlpha, W, H);
     for (const p of state.players) if (p.alive) {
-      const color = '#a4ffee', x = lerp(p.px, p.x), y = lerp(p.py, p.y);
+      const travel = flightTravel(p), burn = travel ? .9 : 0;
+      const color = '#a4ffee', x = lerp(p.px, p.x), y = lerp(p.py, p.y) + travel;
       for (const ghost of fx.ghosts) drawShip(ctx, ghost.x, ghost.y, 30, 'player', color, clock, { frame: state.frame, world: index, thrust: 1.4, quality, motion: !fx.reduced, opacity: .5 * (1 - ghost.age / ghost.life) });
-      for (const drone of p.wing || []) drawShip(ctx, lerp(drone.px, drone.x), lerp(drone.py, drone.y), 17, 'player', DRONE_COLOR, clock, { world: index, thrust: p.thrust, quality, motion: !fx.reduced });
+      for (const drone of p.wing || []) drawShip(ctx, lerp(drone.px, drone.x), lerp(drone.py, drone.y) + travel, 17, 'player', DRONE_COLOR, clock, { world: index, thrust: p.thrust + burn, quality, motion: !fx.reduced });
       const guard = p.guard > 0;
       // A freshly launched ship blinks while its launch shield holds.
-      if (!guard || fx.reduced || Math.floor(clock * 14) % 3) drawShip(ctx, x, y, 30, 'player', color, clock, { hit: p.hurt > .2 ? 1 : 0, player: p.id, frame: state.frame, world: index, thrust: p.thrust, quality, motion: !fx.reduced, opacity: p.phase > 0 ? .5 : 1 });
+      if (!guard || fx.reduced || Math.floor(clock * 14) % 3) drawShip(ctx, x, y, 30, 'player', color, clock, { hit: p.hurt > .2 ? 1 : 0, player: p.id, frame: state.frame, world: index, thrust: p.thrust + burn, quality, motion: !fx.reduced, opacity: p.phase > 0 ? .5 : 1 });
       if (guard) {
         ctx.save(); ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = Math.min(1, p.guard) * .7;
         ctx.strokeStyle = '#e7fff8'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 44 + Math.sin(clock * 9) * 2, 0, Math.PI * 2); ctx.stroke();
@@ -1709,6 +1728,9 @@ function frame(time) {
     perf.updateMs += (performance.now() - started - perf.updateMs) * .05;
     for (const e of state.enemies) if ((e.boss || e.role === 'midboss' || e.role === 'carrier' || e.role === 'reactor') && !e.dead) fx.smoulder(e, dt);
     smoulderGuns(dt);
+    const leaving = departure();
+    if (leaving && !departing) audio.effect('dash');
+    departing = leaving > 0;
     if (sinking) { sinking.sink += dt; sinking.y += sinking.vy * dt; if (sinking.sink > 2.2) sinking = null; }
     fx.update(dt); feedback.update(dt);
     if (elapsed > .006) {
