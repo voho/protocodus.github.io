@@ -4,10 +4,11 @@ let saved = {};
 try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { /* private mode or a broken save */ }
 
 export const progressOf = (seed) => ({ stars: [false, false, false], best: null, ...saved[seed] });
-/* Adds newly earned stars to the old ones. Returns which are new. */
+/* Adds newly earned stars to the old ones. Returns which are new. A borrowed
+   design has no cost of its own to keep. */
 export function recordResult(seed, stars, cost) {
   const old = progressOf(seed);
-  saved[seed] = { stars: stars.map((s, i) => s || old.stars[i]), best: old.best === null ? cost : Math.min(old.best, cost) };
+  saved[seed] = { stars: stars.map((s, i) => s || old.stars[i]), best: old.best === null || cost === null ? old.best ?? cost : Math.min(old.best, cost) };
   try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch { /* private mode */ }
   return stars.map((s, i) => s && !old.stars[i]);
 }

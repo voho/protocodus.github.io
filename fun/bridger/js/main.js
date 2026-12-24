@@ -883,12 +883,14 @@ function finishTest(result) {
       toast(`It works! But it costs ${money(cost)}, which is ${money(cost - mission.budget)} over budget. Try a cheaper shape.`, true, 5200);
       return;
     }
-    if (mission.level) showStars(cost);
-    track('game_end', { result: 'win', score: mission.budget - cost, duration_seconds: Math.round((performance.now() - startedAt) / 1000), hints_used: borrowed.has(members) ? 1 : 0 });
+    const { best } = progressOf(seed), own = !borrowed.has(members);
+    if (mission.level) showStars(cost, own);
+    track('game_end', { result: 'win', score: mission.budget - cost, duration_seconds: Math.round((performance.now() - startedAt) / 1000), hints_used: own ? 0 : 1 });
     $('[data-win-cost]').textContent = money(cost);
     const saved = mission.budget - cost;
     $('[data-win-title]').textContent = broken ? 'Wobbly, but across!' : mission.vehicle === 'rocket' ? 'We have liftoff!' : 'Safe across!';
-    $('[data-win-note]').textContent = `${saved > 0 ? `${money(saved)} left over from ${money(mission.budget)}.` : `Right on the budget of ${money(mission.budget)}.`}${borrowed.has(members) ? mission.level ? ' Build your own to earn the other stars.' : ' Now try one of your own.' : ' Can you build it cheaper?'}`;
+    $('[data-win-note]').textContent = `${saved > 0 ? `${money(saved)} left over from ${money(mission.budget)}.` : `Right on the budget of ${money(mission.budget)}.`}${!own ? mission.level ? ' Build your own to earn the other stars.' : ' Now try one of your own.'
+      : best === null || !mission.level ? ' Can you build it cheaper?' : cost < best ? ` That beats your best of ${money(best)}.` : ` Your best here is ${money(best)}.`}`;
   } else {
     sound.fail();
     testLabel.textContent = 'Fix it';
@@ -903,10 +905,10 @@ function finishTest(result) {
 }
 
 const STAR_TEXT = () => ['On budget', `Under ${money(mission.thrift + 1)}`, `Strain up to ${SOLID * 100}%`];
-function showStars(cost) {
+function showStars(cost, own) {
   // A borrowed design opens the next river; the other stars are for your own.
-  const stars = starsFor(mission, members, sim).map((s, i) => s && !(borrowed.has(members) && i));
-  const fresh = recordResult(seed, stars, cost), text = STAR_TEXT();
+  const stars = starsFor(mission, members, sim).map((s, i) => s && (own || !i));
+  const fresh = recordResult(seed, stars, own ? cost : null), text = STAR_TEXT();
   $('[data-win-stars]').innerHTML = stars.map((s, i) =>
     `<li class="${s ? 'on' : ''}${fresh[i] ? ' fresh' : ''}" style="--i:${i}">${starRow([s])}<span>${text[i]}</span></li>`).join('');
   $('[data-win-eyebrow]').textContent = `Strain reached ${Math.round(sim.peakUsage() * 100)}%`;
@@ -1191,7 +1193,7 @@ window.addEventListener('hashchange', () => {
   const selected = pendingSurvey || survey;
   if (!target) return;
   if (target.seed === selected?.seed && (target.difficulty === selected.difficulty || mission?.level)) {
-    if (target.design && !busy) { stopTest(); history.replaceState(null, '', hashOf(difficulty, seed)); showShared(target.design); }
+    if (target.design && !busy) { if (win.open) win.close(); if (loadCard.open) loadCard.close(); stopTest(); history.replaceState(null, '', hashOf(difficulty, seed)); showShared(target.design); }
     return;
   }
   // An externally opened, unsurveyed legacy link gets its own startup.
