@@ -824,6 +824,7 @@ const DOME_FRAG = `
   uniform sampler2D uCloudTex;
   uniform float uCirrus;
 #ifdef SKY_PROBE
+  uniform vec4 uProbeWindow;
   varying highp vec2 vProbeUv;
   highp vec3 vDir;
 #else
@@ -837,8 +838,8 @@ const DOME_FRAG = `
     // The direction this texel stands for, laid out exactly as the dome
     // sphere lays out its own u — see SphereGeometry — and as n64Sky in
     // shading.js reads it back.
-    float probeElev = (vProbeUv.y - 0.5) * 3.14159265;
-    float probeAz = vProbeUv.x * 6.28318531;
+    float probeElev = (vProbeUv.y / uProbeWindow.w + uProbeWindow.z - 0.5) * 3.14159265;
+    float probeAz = ((vProbeUv.x - 0.5) / uProbeWindow.y + uProbeWindow.x) * 6.28318531;
     vDir = vec3(-cos(probeAz) * cos(probeElev), sin(probeElev),
       sin(probeAz) * cos(probeElev));
 #endif
@@ -1643,20 +1644,26 @@ export function createSky(THREE) {
      Cirrus, deck, glow, peaks: a fogged ridge goes into the colour of what
      is behind it. Below the skyline the dome keeps the curtain's haze — see
      the probe's branch in DOME_FRAG. */
-  /* At a degree and a half to the texel this was fine for a sky, which
-     has nothing sharp in it below the clouds; with the modelled range drawn
-     in, the far edge of the ground dissolved into a thirty-pixel blur of
-     it — soft grey hills in front of crisp mountains. A third of a degree
-     is a few pixels on a desktop panel, so the fade lands on the range
-     itself. On a phone the closer haze and smaller frame allow a coarser
-     panorama, saving sixteen times the off-screen pixels. */
-  const PROBE_W = MOBILE_RENDER ? 256 : 1024;
-  const PROBE_H = MOBILE_RENDER ? 128 : 512;
+  /* THE PANORAMA HOLDS WHAT THE LENS CAN SEE. It used to be the whole
+     sphere, a third of a degree to the texel, of which any frame could read
+     a quarter; so the far edge of the ground dissolved into a blurred copy
+     of the mountains standing crisp behind it, with their snow in squares.
+     The same texels now cover 170 degrees round the lens's heading and 65
+     up and down, which is an eighth of a degree: under two pixels. The
+     window is wider than any lens here by twenty degrees a side, and it is
+     drawn again at once when the heading has used half of that. Past its
+     edge the outermost texel serves, and there it is plain sky or haze.
+     x is the heading in turns, y one over the width in turns, z the lowest
+     elevation in half turns from the nadir, w one over the height. */
+  const probeWindow = new THREE.Vector4(0.75, 360 / 170, (90 - 25) / 180, 180 / 65);
+  const probeAim = new THREE.Vector3();
+  const PROBE_W = MOBILE_RENDER ? 512 : 1024;
+  const PROBE_H = MOBILE_RENDER ? 256 : 512;
   const probe = new THREE.WebGLRenderTarget(PROBE_W, PROBE_H, {
     type: THREE.HalfFloatType,
     minFilter: THREE.LinearFilter,
     magFilter: THREE.LinearFilter,
-    wrapS: THREE.RepeatWrapping,
+    wrapS: THREE.ClampToEdgeWrapping,
     wrapT: THREE.ClampToEdgeWrapping,
     generateMipmaps: false,
     // the range's own ridges in front of each other
@@ -1665,7 +1672,7 @@ export function createSky(THREE) {
     colorSpace: THREE.LinearSRGBColorSpace,
   });
   const probeMat = new THREE.ShaderMaterial({
-    uniforms: domeMat.uniforms,
+    uniforms: { ...domeMat.uniforms, uProbeWindow: { value: probeWindow } },
     defines: { SKY_PROBE: '' },
     vertexShader: PROBE_VERT,
     fragmentShader: DOME_FRAG,
@@ -1693,8 +1700,20 @@ export function createSky(THREE) {
   function refreshProbe() {
     probeForced = true;
   }
-  function renderProbe(renderer) {
-    if (probeAge < PROBE_EVERY && !probeForced) return;
+  function renderProbe(renderer, camera) {
+    let heading = probeWindow.x;
+    if (camera) {
+      camera.getWorldDirection(probeAim);
+      // Looking straight up or down has no heading; keep the last one.
+      if (Math.hypot(probeAim.x, probeAim.z) > 0.05) {
+        heading = Math.atan2(probeAim.z, -probeAim.x) / (Math.PI * 2);
+      }
+    }
+    const strayed = heading - probeWindow.x;
+    if (probeAge < PROBE_EVERY && !probeForced
+      && Math.abs(strayed - Math.round(strayed)) < 10 / 360) return;
+    probeWindow.x = heading;
+    backdrop.aimProbe(heading);
     probeAge = 0;
     probeForced = false;
     // Bytes where float targets cannot be drawn to, as the frame's own
@@ -2517,7 +2536,9 @@ export function createSky(THREE) {
   /* And the range itself, as modelled — see backdrop.js. It joins the frame
      and the probe the moment its file is read; the shell and the ribbons
      above stand down as it does (see `backdropShown` in `update`). */
-  const backdrop = createBackdrop(THREE, { sunDir, noise: fieldTex, rockDetail });
+  const backdrop = createBackdrop(THREE, {
+    sunDir, noise: fieldTex, rockDetail, probeWindow,
+  });
   group.add(backdrop.group);
   probeScene.add(backdrop.probeGroup);
   const backdropReady = backdrop.load().then((ok) => {
@@ -3375,7 +3396,7 @@ export function createSky(THREE) {
      One number, owned in one place, read by both. */
   return {
     group, lights, sunDir, sun, update, project, renderProbe, refreshProbe,
-    probe: probe.texture, backdropReady, snapBackdrop,
+    probe: probe.texture, probeWindow, backdropReady, snapBackdrop,
     get shadowLevel() { return key.shadow.intensity; },
   };
 }

@@ -145,7 +145,7 @@ if (process.argv[2]) {
   assert.equal(desktop.samples, 4);
   assert.deepEqual(mobile.shadowMap, [1024, 1024]);
   assert.deepEqual(desktop.shadowMap, [4096, 4096]);
-  assert.deepEqual(mobile.skyProbe, [256, 128]);
+  assert.deepEqual(mobile.skyProbe, [512, 256]);
   assert.deepEqual(desktop.skyProbe, [1024, 512]);
   assert.ok(mobile.regularProbes <= desktop.regularProbes * 0.6);
   console.log(`Mobile rendering checks passed: terrain ${desktop.vertices} → ${mobile.vertices} vertices, `
