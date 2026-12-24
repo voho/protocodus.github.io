@@ -124,17 +124,7 @@ export function carFinishes(car, atlas, studioMap, stageReflections) {
       clearcoat: 0.88,
       clearcoatRoughness: 0.095,
     }),
-    headlamp: physical({
-      map: atlas,
-      metalness: 0.26,
-      roughness: 0.22,
-      ior: 1.52,
-      clearcoat: 0.9,
-      clearcoatRoughness: 0.08,
-      emissive: 0xffe7b8,
-      emissiveMap: atlas,
-      emissiveIntensity: 2.4,
-    }),
+    headlamp: standard({ metalness: 0.83, roughness: 0.32, emissive: 0xffe7b8, emissiveIntensity: 0 }),
     glass: physical({
       metalness: 0,
       roughness: 0.06,
@@ -244,6 +234,17 @@ export function carFinishes(car, atlas, studioMap, stageReflections) {
             normal = normalize(abs(area) * normal - .55 * sign(area) * (dot(slope, along) * r1 + dot(slope, down) * r2));
           }`,
         );
+      }
+      if (kind === 'headlamp') {
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', '#include <common>\nvarying vec3 vAhead;')
+          .replace('#include <project_vertex>', '#include <project_vertex>\nvAhead = (modelViewMatrix * vec4(0., 0., -1., 0.)).xyz;');
+        // Seen from the side a lit lamp is far dimmer than from within its beam.
+        shader.fragmentShader = shader.fragmentShader
+          .replace('#include <common>', '#include <common>\nvarying vec3 vAhead;')
+          .replace('#include <emissivemap_fragment>', `
+            vec3 seen = normalize(vViewPosition);
+            totalEmissiveRadiance *= (.25 + 1.75 * pow(max(0., dot(seen, normalize(vAhead))), 5.)) * (.5 + .5 * abs(dot(normal, seen)));`);
       }
       if (kind === 'mirror' && probes) {
         shader.vertexShader = shader.vertexShader

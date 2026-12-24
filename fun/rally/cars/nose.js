@@ -51,7 +51,7 @@ export function frontDetails(car, b, s) {
         return uvFor('optic', 0.5 + q * Math.cos(a), 0.5 + q * Math.sin(a));
       });
     ring('metal', bezel, 5, (t) => [r + 0.011 - 0.014 * t, -0.004 + 0.011 * Math.sin(Math.PI * t)]);
-    ring('metal', tint, 8, (t) => [r * (1 - 0.8 * t), -0.008 - deep * (1 - (1 - 0.8 * t) ** 2)]);
+    ring('headlamp', tint, 8, (t) => [r * (1 - 0.8 * t), -0.008 - deep * (1 - (1 - 0.8 * t) ** 2)]);
     ring('headlamp', glow, 4, (t) => [r * bulb * (1 - t), -0.012 - deep * (0.96 - 0.4 * t * t)]);
     ring('glass', '#dfe6e6', 6, (t) => [r * (1 - t), 0.002 + 0.011 * (1 - (1 - t) ** 2)]);
   }
@@ -63,7 +63,7 @@ export function frontDetails(car, b, s) {
       return -0.005 - 0.024 * Math.sqrt(Math.max(0, most));
     };
     const at = (u, t) => [mix(x0, x1, u), mix(y0, y1, t)];
-    b.panel('metal', '#dde1df', 30, 12, (u, t) => flush(...at(u, t), depth(...at(u, t))), forward);
+    b.panel('headlamp', '#dde1df', 30, 12, (u, t) => flush(...at(u, t), depth(...at(u, t))), forward);
     for (const [cx, r] of bowls)
       b.panel('headlamp', '#f4f0e2', 24, 4, (u, t) => {
         const a = u * Math.PI * 2, q = r * 0.2 * (1 - t);

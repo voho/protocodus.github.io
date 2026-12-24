@@ -499,6 +499,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
         ? route.contactAt : undefined,
       distance: s.distance,
       lampPod: condition.lamps[2] > 0,
+      headlights: condition.beam > 0,
       wiping: condition.rain || condition.snow ? now : null,
       inside: seated ? s : null,
     });

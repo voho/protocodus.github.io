@@ -128,6 +128,7 @@ function* buildCarSteps(car, { studio = false, stageReflections } = {}) {
     groundAt,
     distance,
     lampPod = false,
+    headlights = false,
     // Seconds since the wipers started, or null while they rest.
     wiping = null,
     // What the instruments show, when the camera sits in the driver's seat.
@@ -135,6 +136,7 @@ function* buildCarSteps(car, { studio = false, stageReflections } = {}) {
   } = {}) {
     probes?.update(group.position);
     lamps.pod.visible = lampPod;
+    materials.headlamp.emissiveIntensity = headlights ? 5 : 0;
     wipers.update(wiping);
     if (cockpit) {
       cockpit.group.visible = Boolean(inside);
