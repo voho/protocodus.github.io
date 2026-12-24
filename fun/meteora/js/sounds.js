@@ -580,6 +580,21 @@ function lanternOut(rng) {
   });
 }
 // Through a gate: a rush of air past the hull and a struck fifth.
+// A wave folding in: the Harrow call to each other, a low torn horn a
+// fifth deep, its throat opening as it holds.
+function horn(rng) {
+  const f = svf(), g = svf();
+  const reeds = [58, 58.7, 87.2, 116.9].map((hz, i) => ({ hz, k: [1, 0.8, 0.6, 0.35][i], phase: rng.next() }));
+  return render(2.8, t => {
+    const bend = 1 - 0.12 * Math.exp(-t / 0.12) - 0.1 * Math.max(0, t - 1.9);
+    let saw = 0;
+    for (const r of reeds) { r.phase = (r.phase + r.hz * bend / RATE) % 1; saw += r.k * (2 * r.phase - 1); }
+    const growl = 0.72 + 0.28 * Math.sin(TAU * (23 + 5 * Math.sin(TAU * 0.7 * t)) * t);
+    const open = 240 + 1500 * rise(t, 0.5) * Math.exp(-Math.max(0, t - 1.4) / 0.6);
+    const breath = g(rng.next() * 2 - 1, 700, 1.2, 1) * 0.18;
+    return Math.tanh((f(saw * growl, open, 1.3, 0) + breath) * 1.5) * rise(t, 0.09) * Math.min(1, (2.8 - t) / 0.9);
+  });
+}
 function gate(rng) {
   const f = svf();
   return render(0.7, t => {
@@ -666,6 +681,7 @@ const BANK = {
   arc: [2, arc],
   thunder: [2, thunder],
   gather: [1, gather],
+  horn: [1, horn],
   undertow: [1, undertow],
   lanternLit: [1, lanternLit],
   lanternOut: [1, lanternOut],

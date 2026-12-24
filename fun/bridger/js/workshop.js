@@ -9,11 +9,11 @@ import { levelTerrain, packDesign, unpackDesign } from './journey.js';
 export const CHOICES = {
   vehicle: ['bike', 'car', 'bus', 'convoy', 'truck', 'train', 'rocket'],
   middle: ['none', 'pier', 'island', 'ship'],
-  weather: ['calm', 'snow', 'wind', 'quake'],
+  weather: ['calm', 'snow', 'wind', 'quake', 'rocks'],
 };
 const WIDEST = { bike: 11, car: 11, bus: 9, convoy: 11, truck: 9, train: 9, rocket: 5 };
-const FULL = { snow: { kind: 'snow', load: 90 }, wind: { kind: 'wind', force: 600 }, quake: { kind: 'quake', force: 5 } };
-const LIGHT = { snow: { kind: 'snow', load: 40 }, wind: { kind: 'wind', force: 300 }, quake: { kind: 'quake', force: 2 } };
+const FULL = { snow: { kind: 'snow', load: 90 }, wind: { kind: 'wind', force: 600 }, quake: { kind: 'quake', force: 5 }, rocks: { kind: 'rocks', mass: 300 } };
+const LIGHT = { snow: { kind: 'snow', load: 40 }, wind: { kind: 'wind', force: 300 }, quake: { kind: 'quake', force: 2 }, rocks: { kind: 'rocks', mass: 150 } };
 
 /* The narrowest and widest span, in cells of two metres. */
 export const spanLimits = ({ vehicle, middle }) => (middle === 'ship' ? [6, 7] : [middle === 'none' ? 4 : 7, WIDEST[vehicle] + (middle === 'none' ? 0 : 2)]);
@@ -36,10 +36,11 @@ export function parseWorkshop(seed) {
 function terrainFor(seed, attempt) {
   const { vehicle, span, middle, weather } = parseWorkshop(seed), rng = createRng(`${seed}:river:${attempt}`), ship = middle === 'ship';
   const leaf = rng.pick(['left', 'both', 'right']);
+  const hazard = (ship || vehicle === 'rocket' || attempt >= 3 ? LIGHT : FULL)[weather];
   const { level, ...terrain } = levelTerrain({
     seed, vehicle, span, water: -(ship ? 7 : rng.range(40, 66) / 10), bolts: ship ? 2 : undefined, feature: ship ? 'none' : middle,
     // Weather that no bridge survives gets milder.
-    hazard: (ship || vehicle === 'rocket' || attempt >= 3 ? LIGHT : FULL)[weather],
+    hazard: weather === 'rocks' ? { ...hazard, at: [Math.round(span * 0.3), Math.round(span * 0.7)] } : hazard,
     lift: ship ? { leaf, split: { left: Math.ceil(span / 2), both: Math.round(span / 2), right: Math.floor(span / 2) }[leaf] } : undefined,
     materials: ['wood', 'steel', 'cable', ship ? 'piston' : 'stone'],
   }, attempt) ?? {};

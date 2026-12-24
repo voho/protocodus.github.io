@@ -756,7 +756,7 @@ function milestoneFixture() {
     bootReady: true, contextLost: false, runStarted: true, controllerNotice: { hidden: true },
     showMuted: noop, trackRunStart: noop, hadStep: false,
     props: { ...resettable, gates: [], reopenGatesBelow: noop }, terrain: resettable,
-    trail: resettable, wildlife: resettable, huts: resettable, rails: resettable, bigAir: resettable, goal() {}, goals: { open: () => [], save() {} }, goalsPanel: { refresh() {} }, race: null, rivals: null, music: { quiet() {} }, goalMetres: 0, avalanche: resettable, yeti: resettable, mountainLife: resettable,
+    trail: resettable, wildlife: resettable, huts: resettable, rails: resettable, bigAir: resettable, goal() {}, goals: { open: () => [], save() {} }, goalsPanel: { refresh() {} }, race: null, rivals: null, music: { quiet() {} }, goalMetres: 0, avalanche: resettable, yeti: resettable, iceTunnel: { reset() {}, step() {} }, groomer: { reset() {}, solids: [] }, mountainLife: resettable,
     model: resettable, shading: resettable,
   });
   context.input.calm = noop; context.chase.reset = noop; context.spray.clear = noop;
@@ -1134,7 +1134,7 @@ function recordFixture(storage, options = {}) {
     lastPassedGate: { x: 4, z: -153 }, hadStep: true, rearmProps: false, chapterCheck: 0,
     guideAt: () => 0, nearestCenter: () => 0, corridorHalfAt: () => 24, chapterNameAt: () => 'Piste',
     chase: resettable, spray: resettable, trail: resettable, wildlife: resettable,
-    huts: resettable, rails: resettable, bigAir: resettable, goal() {}, goals: { open: () => [], save() {} }, goalsPanel: { refresh() {} }, race: null, rivals: null, music: { quiet() {} }, goalMetres: 0, avalanche: resettable, yeti: resettable, mountainLife: resettable, model: resettable, shading: resettable,
+    huts: resettable, rails: resettable, bigAir: resettable, goal() {}, goals: { open: () => [], save() {} }, goalsPanel: { refresh() {} }, race: null, rivals: null, music: { quiet() {} }, goalMetres: 0, avalanche: resettable, yeti: resettable, iceTunnel: { reset() {}, step() {} }, groomer: { reset() {}, solids: [] }, mountainLife: resettable, model: resettable, shading: resettable,
     props: { ...resettable, reopenGatesBelow: noop }, terrain: resettable,
   });
   recordHandlers.runInContext(context);

@@ -898,7 +898,9 @@ export function createScenery(renderer, name, { light, hour = 0, sparse = false,
   const rng = createRng(hour ? `world:${name}:${hour}` : `world:${name}`);
   const group = new THREE.Group();
   const time = { value: 0 };
-  const clay = clayMaterial(time, { lamps });
+  // Where, when and how far around everything was last nudged.
+  const nudge = new THREE.Vector4(0, 0, -99, 1);
+  const clay = clayMaterial(time, { lamps, nudge });
   clay.color.setRGB(...mood);
 
   const kit = createKit({ fine: !sparse });
@@ -983,6 +985,7 @@ export function createScenery(renderer, name, { light, hour = 0, sparse = false,
       }
       return hit;
     },
+    nudge(x, z, reach) { nudge.set(x, z, time.value, reach); },
     pulse(x, z, colour) { paint.uniforms.uPulseAt.value.set(x, z); paint.uniforms.uPulseColour.value.copy(colour); },
     set glow(value) { paint.uniforms.uPulse.value = value; },
     dispose() {

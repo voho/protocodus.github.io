@@ -95,6 +95,22 @@ export const THEMES = {
   },
 };
 
+/* What falls: `velocity` and `length` in table units, `flight` how many
+   seconds a streak lasts and `every` how many until it comes again. */
+const RAIN = { kind: 'rain', count: 340, colours: ['#cfe8ff', '#ffffff'], velocity: [-1.6, -11, 0.8], length: 0.9, width: 0.05, top: 5, flight: 0.48, every: 0.6, opacity: 0.8, rings: 90 };
+const STARS = { kind: 'stars', count: 5, colours: ['#ffffff', '#bfe0ff', '#ffe9b8'], velocity: [-7, -0.6, 4.5], length: 2.6, width: 0.12, top: 2.4, flight: 1.1, every: 9, opacity: 1 };
+const FALLS = {
+  jungle: { 1: RAIN },
+  arctic: { 2: STARS },
+  industrial: { 1: RAIN },
+  volcano: { 2: { ...STARS, colours: ['#ffb347', '#ff7a3c', '#fff0c0'], every: 6 } },
+  moon: { 1: STARS, 2: { ...STARS, count: 9 } },
+  candy: { 2: { ...STARS, colours: ['#ff9ed2', '#8fe8ff', '#ffe066'] } },
+  spooky: { 1: RAIN },
+};
+/* What falls from the sky of a world at an hour, if anything (weather.js). */
+export const fallAt = (world, hour) => FALLS[world]?.[hour];
+
 /* Local calendar dates make the daily board change at the player's midnight. */
 export function dailySeed(date = new Date()) {
   return `day${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, '0')}${String(date.getDate()).padStart(2, '0')}`;

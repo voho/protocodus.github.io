@@ -12,6 +12,7 @@ import {objectiveRows,objectiveProgress} from '../objectives-hud.js';
 import {encodeGame,decodeGame} from '../save.js';
 import {matchReport,medalFor,missionTime,commanderGoals,survivingVeterans,addToCareer,readCareer,emptyCareer,rivalName,COMMANDER_GOALS} from '../debrief.js';
 import {readProgress,emptyProgress,isUnlocked,recordResult,launchSettings,newlyCleared,archiveEntries,steppedDifficulty,launchedLevel} from '../campaign-ui.js';
+import {resolveSkirmish} from '../skirmish-setup.js';
 
 const advance=(s,seconds)=>{for(let t=0;t<seconds&&s.status==='playing';t++)updateGame(s,1);};
 const json=s=>JSON.parse(encodeGame(s)).game;
@@ -27,7 +28,7 @@ const progressText=(s,id)=>{const def=MISSIONS[s.mission.id],i=def.objectives.fi
 // Modes take the skirmish settings; campaign operations fix their own sector.
 const MODE_SETTINGS={width:144,height:112,profile:'rift',races:['organics','aiUnity']};
 const start=(id,seed,difficulty='normal',extra={})=>createGame(seed??MISSIONS[id].seed??`MODE-${id}`,difficulty,{...(MISSIONS[id].seed?{}:MODE_SETTINGS),mission:id,...extra});
-const PLAYABLE=[...CAMPAIGN,'relay-control','last-light'];
+const PLAYABLE=[...CAMPAIGN,'relay-control','last-light','spearhead'];
 
 // ---- Data -----------------------------------------------------------------------------------------------
 assert.deepEqual(CAMPAIGN.map(id=>MISSIONS[id].name),['Landfall','Hold the Line','Signal in the Ash','Convoy to Cinder Gap','Red Ledger','Dead Signal','The Fifth','Long Guns','Hold the Relay','Severance','The High Shelf','Archon']);
@@ -45,7 +46,7 @@ for(const id of PLAYABLE){
   const def=MISSIONS[id],uses=JSON.stringify({...def,zones:undefined})+String(def.setup??'');
   for(const z of def.zones||[])assert(uses.includes(`"${z.id}"`)||uses.includes(`'${z.id}'`),`${id} uses its ${z.id} zone`);
 }
-assert.deepEqual(SKIRMISH_MODES.map(m=>m.id),['annihilation','relay','lastLight']);
+assert.deepEqual(SKIRMISH_MODES.map(m=>m.id),['annihilation','relay','lastLight','spearhead']);
 assert(SKIRMISH_MODES.every(m=>m.name&&m.description&&(m.mission===undefined||Object.hasOwn(MISSIONS,m.mission))));
 // Every unit and structure of both races has an archive entry with an original flavor line.
 for(const type of [...Object.keys(UNITS),...Object.keys(BUILDINGS)])assert(typeof ARCHIVE.flavor[type]==='string'&&ARCHIVE.flavor[type].length>20,`Archive flavor for ${type}`);
@@ -389,6 +390,25 @@ const place=(s,type,near,radius=14)=>{
   assert.equal(lost.status,'defeat');assert.equal(lost.events.at(-1).text,'The rival holds the relay. Operation failed.');
   assert.equal(lost.mission.counters['rivalHold:relay'],300);
 }
+// Spearhead: holds stand on reachable ground in every sector, a standing hold sends sorties, and a broken one pays and stops.
+{
+  for(const [size,profile] of [['standard','highlands'],['frontier','basin'],['wilds','badlands']]){
+    const {options}=resolveSkirmish(size,{mode:'spearhead',size,profile}),s=createGame(size,'normal',{...options,mission:'spearhead'});
+    updateGame(s,.05);
+    const region=e=>s.regions[Math.floor(e.y)*s.width+Math.floor(e.x)],home=region(s.entities.find(e=>e.team===0&&e.kind==='unit'));
+    assert.deepEqual(s.mission.zones.map(z=>s.entities.filter(e=>e.tag===z.id).length),[3,6,9,11],`${size}: every structure found its site`);
+    assert(rivals(s).every(e=>region(e)===home),`${size}: every garrison stands on reachable ground`);
+  }
+  const s=start('spearhead'),sorties=()=>s.events.filter(e=>e.kind==='wave').length,credits=s.teams[0].credits;
+  destroy(s.entities.filter(e=>e.tag==='picket'));advance(s,1);
+  assert.equal(objective(s,'picket').state,'done');assert.equal(s.teams[0].credits-credits,500,'A broken hold pays');
+  advance(s,21);const forward=own(s,0,'barracks')[0],picket=zone(s,'picket');assert(forward.progress===1&&Math.hypot(forward.x-picket.x,forward.y-picket.y)<9,'A broken hold leaves a finished forward barracks');
+  s.time=s.mission.startedAt+155;advance(s,1);assert.equal(sorties(),0,'A broken hold sends nothing');
+  s.time=s.mission.startedAt+245;advance(s,1);assert.equal(sorties(),1,'A standing hold sends its sortie');
+  for(const id of ['crossing','foundry','citadel'])destroy(s.entities.filter(e=>e.tag===id));
+  advance(s,1);assert.equal(s.status,'victory');
+  const late=start('spearhead');late.time=late.mission.startedAt+2401;advance(late,1);assert.equal(late.status,'defeat');
+}
 // Last Light: endless waves from hidden edges under a live population cap; the score grows until the end.
 {
   const s=start('last-light'),core=own(s,0,'core')[0];
@@ -555,6 +575,8 @@ delete MISSIONS['check-broken'];
   assert.deepEqual(stored.veterans,progress.veterans);assert.equal(stored.tab,'skirmish');
   assert.deepEqual(readProgress('garbage'),emptyProgress());
   const lastLight=recordResult(emptyProgress(),{mission:{id:'last-light'}},{survival:420});assert.equal(lastLight.lastLight.best,420);
+  let assault=emptyProgress();for(const [status,time] of [['victory',900],['defeat',300],['victory',1100]])assault=recordResult(assault,{mission:{id:'spearhead'},difficulty:'hard'},{status,time});
+  assert.deepEqual(assault.spearhead,{hard:900});assert.deepEqual(readProgress({spearhead:{hard:-1,easy:'x',normal:70,bogus:5}}).spearhead,{normal:70});
   // Career totals count each finished operation once.
   let career=addToCareer(emptyCareer(),report,'k1');career=addToCareer(career,report,'k1');
   assert.equal(career.operations,1);assert.equal(career.victories,1);assert.equal(career.kills,report.kills);assert.equal(career.bestGrade,report.grade);

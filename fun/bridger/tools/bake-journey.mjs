@@ -7,7 +7,7 @@ import { availableParallelism } from 'node:os';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 
 const file = new URL('../js/journey-catalog.js', import.meta.url);
-const TOTAL = 42, SECONDS = Number(process.env.SECONDS ?? 40);
+const TOTAL = 48, SECONDS = Number(process.env.SECONDS ?? 40);
 
 if (isMainThread) {
   let old = [];
@@ -102,10 +102,10 @@ if (isMainThread) {
       const families = [...new Map(found.map((d) => [d.kind, d]).reverse()).values()];
       const now = Date.now(), cheapest = found.slice(0, 3).map((d, i) => improve(mission, d, rng, now + (i + 1) * SECONDS * 250, (m) => bridgeCost(m)))
         .sort((a, b) => bridgeCost(a.members) - bridgeCost(b.members))[0];
-      const low = bridgeCost(cheapest.members), first = bridgeCost(found[0].members);
+      const sturdy = improve(mission, found.find((d) => d.peak <= 0.75) ?? found.reduce((a, b) => (b.peak < a.peak ? b : a)), rng, Date.now() + SECONDS * (mission.lift ? 1200 : 300), (m, peak) => Math.max(peak, 0.55) * 4000 + bridgeCost(m) * 0.35);
+      const low = Math.min(bridgeCost(cheapest.members), bridgeCost(sturdy.members)), first = bridgeCost(found[0].members);
       const thrift = Math.ceil(low * 1.08 / 10) * 10;
       let budget = Math.max(Math.ceil(low * (index < 6 ? 1.75 : index < 18 ? 1.6 : 1.5) / 10) * 10, Math.ceil(first * 1.05 / 10) * 10);
-      const sturdy = improve(mission, found.find((d) => d.peak <= 0.75) ?? found.reduce((a, b) => (b.peak < a.peak ? b : a)), rng, Date.now() + SECONDS * (mission.lift ? 1200 : 300), (m, peak) => Math.max(peak, 0.55) * 4000 + bridgeCost(m) * 0.35);
       if (sturdy.peak > SOLID - 0.04) { console.log(`${index + 1}: attempt ${attempt} found ${found.length}, cheapest ${low}, best strain ${sturdy.peak.toFixed(2)}`); continue; }
       if (level.ruin) {
         const job = repairJob(mission, level, index, attempt, sturdy, rng);

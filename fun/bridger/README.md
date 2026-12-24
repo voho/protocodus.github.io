@@ -8,7 +8,7 @@ on the drawing while you rebuild.
 
 ## The Journey
 
-A first visit starts at level 1 of the Journey: forty-two rivers in seven regions, reached
+A first visit starts at level 1 of the Journey: forty-eight rivers in eight regions, reached
 through the map button (or `#journey-12`). Each region adds something: wood and
 triangles, steel and cable, stone arches and snow, wind, then earthquakes and a rocket.
 
@@ -40,10 +40,15 @@ triangles, steel and cable, stone arches and snow, wind, then earthquakes and a 
   hard river never blocks the way.
 - **Hazards.** Snow adds weight to every member that is level enough to hold it. Wind
   pushes and lifts the bridge in gusts. An earthquake shakes everything in bursts.
+  Boulders fall on marked spots before the traffic goes, and burst on what they hit.
 - **Free rivers.** The map also has a random river, with a choice of budget, a river of
   the day that is the same for everyone, and wild rivers with any vehicle, any weather
   and now and then a drawbridge ([`js/wild.js`](js/wild.js), proven by
   [this tool](tools/bake-wild.mjs)).
+- **My best.** The Solution dialog also offers the player's own cheapest bridge that worked on
+  this river.
+- **Badges.** Twelve goals for special bridges, such as one without wood or one with at most
+  twelve beams ([`js/badges.js`](js/badges.js)). Borrowed solutions earn none.
 - **Workshop.** Players pick the vehicle, width, water, weather and place of their own river
   and share its link. The link spells out the choices. [`js/workshop.js`](js/workshop.js)
   builds a few bridges in a worker before play, so the budget and the hints are proven too.

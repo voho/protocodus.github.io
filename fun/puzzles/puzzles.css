@@ -231,10 +231,11 @@ progress::-moz-progress-bar { border-radius: 8px; background: linear-gradient(90
   .win-card .card-actions .tool { min-height: 72px; }
 }
 @media (max-height: 400px) and (min-width: 540px) {
-  .win-card { display: grid; grid-template-columns: auto 1fr; column-gap: 18px; align-items: center; }
+  .win-card { display: grid; grid-template-columns: auto 1fr; column-gap: 18px; align-items: center; padding-block: 8px 10px; }
   .win-card > :not(.win-stars, .win-time) { grid-column: 1 / -1; }
-  .win-card .card-actions .tool { min-height: 64px; }
+  .win-card .card-actions .tool { min-height: 60px; }
   .win-card .card-actions .tool svg { width: 28px; height: 28px; }
+  .win-card .card-actions { margin-top: 8px; }
   .card-actions .dare { min-height: 44px; }
 }
 /* The win card: stars land one by one, the time swells in after them. */
@@ -315,6 +316,12 @@ dialog[data-dialog="win"][open] .card { animation: card-in 420ms var(--ease) bot
 .card .map-total { margin: 0; color: #ffd54a; font-size: 1.15rem; }
 .map-total svg, .world header svg { width: 1.25em; height: 1.25em; fill: #ffd54a; }
 .worlds { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 14px; }
+.surprise { grid-column: 1 / -1; position: relative; isolation: isolate; display: flex; min-height: 84px; overflow: hidden; padding: 0; border-radius: 20px; box-shadow: inset 0 0 0 1px var(--line), var(--lift); text-shadow: 0 1px 8px #000, 0 0 3px #000; transition: transform 160ms var(--ease); }
+.surprise i { position: relative; flex: 1 0 0; align-self: stretch; background: center 30% / cover; }
+.surprise::after { content: ''; position: absolute; inset: 0; background: rgba(10, 14, 22, 0.5); }
+.surprise b { position: absolute; z-index: 1; inset: 0; display: grid; align-content: center; justify-items: center; gap: 2px; font-size: 1.45rem; letter-spacing: -0.02em; }
+.surprise small { font-size: 0.95rem; font-weight: 500; letter-spacing: 0; }
+.surprise:hover { transform: translateY(-2px); }
 .world {
   position: relative;
   overflow: hidden;
@@ -334,6 +341,7 @@ dialog[data-dialog="win"][open] .card { animation: card-in 420ms var(--ease) bot
 .world.closed .stops { opacity: 0.55; }
 .stops { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; }
 .stop {
+  scroll-margin: 150px 0 80px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -438,12 +446,86 @@ dialog[data-dialog="win"][open] .card { animation: card-in 420ms var(--ease) bot
 @media (max-width: 760px) { .pages { grid-template-columns: 1fr; } }
 @media (max-width: 600px) { .pages ul { grid-template-columns: repeat(2, 1fr); } }
 dialog:focus-visible, .map-card:focus-visible { outline: none; }
-.card .win-stickers { display: flex; align-items: center; gap: 4px; color: #ffd54a; }
+.card .win-stickers { display: flex; align-items: center; gap: 4px; margin: 10px 0; padding: 4px 14px 4px 6px; border: 0; border-radius: 18px; color: #ffd54a; background: rgba(255, 213, 74, 0.1); text-align: left; }
+.card .win-stickers:hover { background: rgba(255, 213, 74, 0.18); }
 .card .win-stickers[hidden] { display: none; }
 .win-stickers .sticker { --size: 72px; animation: stick 520ms var(--ease) 500ms backwards; }
 .win-stickers b { margin-left: 8px; font-size: 1.1rem; }
+.win-stickers small { display: block; color: var(--muted); font-size: 0.85rem; font-weight: 500; }
+@media (max-height: 520px) and (min-width: 540px) {
+  .card .win-stickers { margin: 0; padding-block: 0; }
+  .win-stickers .sticker { --size: 44px; }
+}
 /* One found on the board flies up, waits and goes. */
 .found { position: absolute; left: 50%; top: 34%; display: flex; flex-direction: column; align-items: center; margin: 0; transform: translate(-50%, 0); font-size: 1.5rem; font-weight: 700; text-shadow: 0 2px 10px #000, 0 0 3px #000; animation: found 2.6s ease both; }
 .found .sticker { --size: 176px; animation: stick 520ms var(--ease) backwards; }
 @keyframes stick { from { transform: rotate(28deg) scale(1.9); opacity: 0; } }
 @keyframes found { 0%, 82% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -60px); } }
+
+/* ---------- the calendar of daily boards ---------- */
+.calendar-card { width: min(94vw, 480px); padding: 18px 20px 20px; }
+.calendar-head { display: flex; align-items: center; gap: 8px; }
+.calendar-head form { display: contents; }
+.card .calendar-head h2 { flex: 1; margin: 0; font-size: 1.35rem; text-align: center; }
+.icon-btn:disabled { opacity: 0.35; cursor: default; }
+.days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; margin-top: 14px; }
+.weekday { color: var(--muted); font-size: 0.8rem; text-align: center; }
+.day { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 46px; border: 2px solid transparent; border-radius: 12px; background: rgba(255, 255, 255, 0.09); font-variant-numeric: tabular-nums; }
+.day:not(:disabled):hover { background: rgba(255, 255, 255, 0.18); }
+.day:disabled { opacity: 0.35; cursor: default; }
+.day[aria-current] { border-color: var(--accent); }
+.day.full { background: linear-gradient(160deg, #ffe48a, #f5a81c); color: #4a2c00; }
+.day-dots { display: flex; align-items: center; gap: 3px; }
+.day-dots i { width: 7px; height: 7px; border-radius: 50%; background: rgba(255, 255, 255, 0.16); }
+.day-dots .zipper.on { background: #c8f24a; }
+.day-dots .patcher.on { background: #ff8fc8; }
+.day-dots .nester.on { background: #6fd6ff; }
+.day-dots .slider.on { background: #ff7a5c; }
+.day.full i.on { background: #7a4a00; }
+.card .legend { flex-wrap: wrap; justify-content: center; gap: 5px; margin-top: 12px; font-size: 0.85rem; }
+.legend i:not(:first-child) { margin-left: 8px; }
+.calendar-card .card-actions { margin-top: 12px; }
+.calendar-card .btn { flex: 1; }
+@media (max-width: 420px) {
+  .calendar-card { padding: 14px 12px; }
+  .calendar-head { gap: 4px; }
+  .card .calendar-head h2 { font-size: 1.15rem; }
+  .days { gap: 4px; }
+  .day .day-dots { gap: 2px; }
+  .day .day-dots i { width: 6px; height: 6px; }
+}
+@media (max-height: 520px) {
+  .calendar-card { width: min(94vw, 600px); padding: 10px 16px 12px; max-height: 96vh; }
+  .calendar-card .days { gap: 3px; margin-top: 6px; }
+  .calendar-card .day { flex-direction: row; min-height: 32px; }
+  .calendar-card .legend, .calendar-card .card-actions { margin-top: 7px; }
+  .calendar-card .btn { min-height: 40px; }
+}
+
+/* ---------- sticker pictures ---------- */
+.picture-card { width: min(96vw, 980px, (97vh - 246px) * 5 / 3 + 34px); max-height: 97dvh; padding: 14px 16px 16px; }
+.scene { position: relative; aspect-ratio: 5 / 3; margin-top: 10px; overflow: hidden; border-radius: 18px; background: #10151f center / cover; box-shadow: inset 0 0 0 1px var(--line); container-type: inline-size; touch-action: none; user-select: none; -webkit-user-select: none; }
+.placed, .tray button { border: 0; background: none; }
+.placed { position: absolute; padding: 0; line-height: 0; cursor: grab; filter: drop-shadow(0 5px 5px rgba(0, 0, 0, 0.35)); touch-action: none; }
+.placed .sticker { --size: 15cqw; pointer-events: none; transform-origin: 50% 90%; animation: sway 3.4s ease-in-out calc(var(--x) * -0.7s + var(--y) * -0.4s) infinite alternate; }
+.placed.fresh .sticker { animation-name: stick, sway; animation-duration: 380ms, 3.4s; animation-timing-function: var(--ease), ease-in-out; animation-delay: 0s, 380ms; animation-iteration-count: 1, infinite; animation-direction: normal, alternate; }
+.placed.hop .sticker { animation-name: hop, sway; animation-duration: 520ms, 3.4s; animation-timing-function: ease-out, ease-in-out; animation-delay: 0s, 520ms; animation-iteration-count: 1, infinite; animation-direction: normal, alternate; }
+@keyframes hop { 0% { transform: scale(1.15, 0.8); } 35% { transform: translateY(-34%) scale(0.92, 1.1); } 70% { transform: scale(1.12, 0.86); } }
+@keyframes sway { from { transform: rotate(-3deg); } to { transform: rotate(3deg) scale(1, 1.04); } }
+.placed.chosen { filter: drop-shadow(0 0 3px #fff) drop-shadow(0 8px 8px rgba(0, 0, 0, 0.5)); z-index: 1; }
+.placed:focus-visible { outline: none; }
+.picture-tools { display: flex; justify-content: center; gap: 8px; margin-top: 10px; }
+.tray { display: flex; gap: 4px; margin-top: 8px; overflow-x: auto; }
+.tray button { flex: none; padding: 2px; border-radius: 14px; line-height: 0; }
+.tray button:hover { background: rgba(255, 255, 255, 0.1); }
+.tray .sticker { --size: 68px; }
+.tray p { flex: 1; margin: 12px 0; text-align: center; }
+@media (max-height: 520px) and (min-width: 540px) {
+  .picture-card { display: grid; grid-template-columns: 1fr 40px 66px; column-gap: 8px; width: min(96vw, 160vh); padding: 8px 12px; }
+  .picture-card .calendar-head { grid-column: 1 / -1; }
+  .picture-card .calendar-head .icon-btn { width: 40px; height: 40px; }
+  .scene { margin-top: 6px; }
+  .picture-tools { flex-direction: column; margin-top: 6px; }
+  .tray { flex-direction: column; align-items: center; height: 0; min-height: 100%; margin-top: 0; overflow: hidden auto; }
+  .tray .sticker { --size: 56px; }
+}

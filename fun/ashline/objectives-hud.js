@@ -183,6 +183,8 @@ export function createObjectivesHud({ focus, transmit } = {}) {
       if (table.classified) items.push({ label: `${table.classified} classified objective${table.classified > 1 ? 's' : ''}`, state: 'active', kind: 'note', progress: '' });
       const contest = contestLine(s, table.def);
       if (contest) items.push({ label: contest.label, state: 'active', kind: 'note', progress: contest.progress });
+      const limit = table.def.fail?.find(rule => rule.type === 'timeLimit');
+      if (limit) items.push({ label: 'Time left', state: 'active', kind: 'note', progress: clock(limit.seconds - missionTime(s)) });
       if (table.def.score === 'survival') items.push({ label: 'Score', state: 'active', kind: 'note', progress: `${fmt(s.mission.score || 0)} · ${fmt(confirmedKills(s, 0))} kills` });
       // Alternative routes to victory ("Or destroy every rival claim") are not counted as extra steps.
       const required = table.def.objectives.map((o, i) => ({ o, state: s.mission.objectives[i] })).filter(({ o }) => !o.secondary && !objectiveVoid(s.mission, o.id));

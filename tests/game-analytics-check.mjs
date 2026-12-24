@@ -27,7 +27,7 @@ function collector() {
   return { events, window: { protocodusAnalytics: { track: (event, fields) => events.push({ event, ...plain(fields) }) } } };
 }
 
-// Ashline uses the authored mission tables, including its two mission-backed
+// Ashline uses the authored mission tables, including its three mission-backed
 // skirmishes. An unknown save value must never become a free-form dimension.
 const ash = collector();
 const ashline = await functions('fun/ashline/main.js', ['operationAnalyticsContext', 'trackOperationStart', 'simulateFrameStep'], {
@@ -37,7 +37,7 @@ const ashline = await functions('fun/ashline/main.js', ['operationAnalyticsConte
   renderer: { snapshot: noop }, soundscape: { tick: noop }, replay: { tick: noop }, showMenu: noop, playSound: noop,
   updateGame(game, dt) { if (game.status === 'playing') { game.time += dt; game.status = 'victory'; } },
 });
-for (const [id, expected] of [[undefined, 'skirmish'], [CAMPAIGN[0], 'campaign'], ['drill', 'training'], ['relay-control', 'relay'], ['last-light', 'survival']]) {
+for (const [id, expected] of [[undefined, 'skirmish'], [CAMPAIGN[0], 'campaign'], ['drill', 'training'], ['relay-control', 'relay'], ['last-light', 'survival'], ['spearhead', 'skirmish']]) {
   const context = plain(ashline.operationAnalyticsContext({ difficulty: 'hard', mission: id ? { id } : null }));
   assert.equal(context.game_mode, expected);
   assert.equal(context.level, id ?? SKIRMISH_MODES[0].id);

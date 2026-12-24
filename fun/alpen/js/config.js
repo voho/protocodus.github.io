@@ -2094,6 +2094,8 @@ export const SCORE = {
   /* Outrunning an avalanche: the flat sum, and what letting it get within a
      few metres adds to that. */
   rival: 1500,           // for beating one to the arch
+  tunnel: 400,           // for riding an ice tunnel from end to end
+  groomer: 1200,         // for clearing the piste groomer's cab in the air
   avalanche: 1400,
   avalancheNerve: 1000,
   avalancheNerveFrom: 40,   // metres

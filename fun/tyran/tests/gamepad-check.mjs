@@ -16,7 +16,8 @@ source.axes = [.1, 0]; pad.poll(); assert.equal(pad.state.x, 0, 'a resting stick
 pad.rumble(1, 100); assert.equal(shakes.length, 0, 'an unused controller lies still');
 source.axes = [1, 0]; press(0, true); pad.poll(); assert.equal(pad.state.x, 1); assert(pad.state.fire);
 pad.rumble(.5, 100); assert.deepEqual(shakes, [{ duration: 100, strongMagnitude: .5, weakMagnitude: .3 }]);
-playing = false; source.axes = [0, 0]; pad.poll(); assert.deepEqual(keys, [], 'a held trigger does not choose a menu entry');
+playing = false; pad.poll(); assert.deepEqual(keys, [], 'a held trigger or stick does not touch the menu');
+source.axes = [0, 0]; pad.poll(); source.axes = [1, 0]; pad.poll(); assert.deepEqual(keys, ['ArrowRight']); source.axes = [0, 0]; pad.poll(); keys.length = 0;
 press(0, false); pad.poll(); press(0, true); pad.poll(); assert.deepEqual(keys, ['Enter']);
 playing = true; press(0, false); pad.poll(); press(9, true); pad.poll(); pad.poll(); assert.equal(pauses, 1, 'Start pauses once');
 press(9, false); clock += 10_000; pad.poll(); pad.rumble(1, 100); assert.equal(shakes.length, 1, 'put down, it stops shaking');

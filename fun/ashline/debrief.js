@@ -171,6 +171,8 @@ export function readCareer(value) {
 const DAY = 86_400_000;
 export const today = (now = Date.now()) => Math.floor(now / DAY);
 export const dailySeed = day => `DAILY-${new Date(day * DAY).toISOString().slice(0, 10)}`;
+// Every third day is an assault on the Spearhead holds.
+export const dailyMode = day => day % 3 === 0 ? 'spearhead' : 'annihilation';
 export function recordDaily(record, s, report) {
   const day = Date.parse(/^DAILY-(\d{4}-\d\d-\d\d)$/.exec(s.seed)?.[1] ?? '') / DAY;
   if (!Number.isInteger(day) || s.mission || s.difficulty !== 'normal' || day < record.day) return record;

@@ -1,4 +1,4 @@
-import { BUILDINGS, UNITS, UNIT_CAP, UNIT_CAP_PER_NEXUS, unitCapacity, deploymentStatus, deployNexus, RESEARCH, BUILDING_UPGRADES, MAP_SIZES, MAP_PROFILES, RACES, buildingRole, unitRole, teamRace, raceBuilding, raceUnit, planWallLine, buildWallLine, terrainCover, researchStatus, startResearch, cancelResearch, buildingUpgradeStatus, startBuildingUpgrade, updateGame, placeBuilding, canPlace, trainUnit, cancelTraining, setRallyPoint, issueOrder, patrolUnits, stopUnits, setUnitStance, effectiveUnitStance, powerStats, productionRate, getEntity, unitRank, unitStats, toggleRepair, sellBuilding, salvageValue, serving } from './sim.js';
+import { BUILDINGS, UNITS, UNIT_CAP, UNIT_CAP_PER_NEXUS, unitCapacity, deploymentStatus, deployNexus, RESEARCH, BUILDING_UPGRADES, MAP_SIZES, MAP_PROFILES, RACES, buildingRole, unitRole, teamRace, raceBuilding, raceUnit, planWallLine, buildWallLine, terrainCover, researchStatus, startResearch, cancelResearch, buildingUpgradeStatus, startBuildingUpgrade, updateGame, placeBuilding, canPlace, trainUnit, cancelTraining, setRallyPoint, issueOrder, patrolUnits, stopUnits, needRepair, fallBack, setUnitStance, effectiveUnitStance, powerStats, productionRate, getEntity, unitRank, unitStats, toggleRepair, sellBuilding, salvageValue, serving } from './sim.js';
 import { skyLabel } from './atmosphere.js';
 import { SUPPORT, SUPPORT_IDS, AUTHORITY_CAP, authorityRate, callSupport, relaysHeld, salvageTarget, supportStatus, supportTarget } from './field.js';
 import { ABILITIES, abilityFor, abilityName, abilityStatus, useAbility } from './abilities.js';
@@ -938,6 +938,7 @@ function updateHUD() {
   const portraitKey = first ? `${first.id}:${first.type}:${Math.floor(first.progress * 10)}:${first.queue?.[0]?.type}:${Math.floor((first.queue?.[0]?.progress || 0) * 10)}:${Math.ceil((first.processingAmount || 0) / 50)}:${first.processingType}:${first.cargoType}:${Math.ceil((first.cargo || 0) * (first.unloadDepotId ? Math.max(0, 1 - (first.unload || 0) / 1.2) : 1) / 50)}:${Math.round(power.ratio * 20)}:${power.status}:${Math.round((first.research?.progress || 0) * 10)}:${Math.round((first.reserve || 0) / 100)}:${Math.round((first.upgrade?.progress || 0) * 10)}` : 'core';
   if (portraitKey !== lastPortrait) { drawIcon($('portrait'), first?.type || raceBuilding(game, 0, 'core'), 0, { ...first, powerRatio: power.ratio, powerStatus: power.status }); lastPortrait = portraitKey; }
   for (const id of ['move-order', 'attack-order', 'patrol-order', 'explore-order', 'stop-order']) { $(id).disabled = busy() || !units.length; $(id).hidden = !units.length; }
+  $('fallback-order').hidden = busy() || !needRepair(units).length;
   updateAbilityButton(abilityGroup(units));
   // A pending destination order needs something left to command.
   if ((['attackMove', 'move', 'patrol'].includes(orderMode) && !units.length) || (orderMode === 'rally' && !producers.length)) cancelOrder();
@@ -1489,6 +1490,16 @@ function stopSelection() {
   stopUnits(game, selectedUnits().map(e => e.id)); cancelOrder(); playSound('confirm'); updateHUD();
 }
 
+function fallBackSelection() {
+  if (busy()) return;
+  const units = needRepair(selectedUnits());
+  if (!units.length) return;
+  const sent = fallBack(game, units.map(e => e.id));
+  if (!sent) { notify('No finished nexus to fall back to.', 'warning'); return; }
+  cancelOrder(); acknowledge('move', 'order', units); updateHUD();
+  notify(`${sent} hurt ${sent === 1 ? 'unit falls' : 'units fall'} back for repairs.`);
+}
+
 function toggleExplore() {
   const units = selectedUnits();
   if (busy() || !units.length) return;
@@ -1743,7 +1754,7 @@ document.addEventListener('keydown', event => {
   else if (key === 'q') setOrder('attackMove');
   else if (key === 'm') setOrder('patrol');
   else if (key === 'r') setOrder('rally');
-  else if (key === 'h') stopSelection();
+  else if (key === 'h') { if (event.shiftKey) fallBackSelection(); else stopSelection(); }
   else if (key === 'x') toggleExplore();
   else if (key === 'e') selectArmy();
   else if (key === 'f') triggerAbility();
@@ -1829,6 +1840,7 @@ $('sell-building').addEventListener('click', () => {
   updateHUD(); updateCatalog();
 });
 $('stop-order').addEventListener('click', stopSelection);
+$('fallback-order').addEventListener('click', fallBackSelection);
 $('deselect').addEventListener('click', () => { cancelOrder(); view.selected.clear(); updateHUD(); });
 $('explore-order').addEventListener('click', toggleExplore);
 $('select-army').addEventListener('click', selectArmy);

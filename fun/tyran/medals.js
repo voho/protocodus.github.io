@@ -15,6 +15,7 @@ export const MEDALS = Object.freeze([
   { id: 'escort', icon: '⛨', name: 'Safe passage', text: 'Bring 5 transports through', count: 'escorts', goal: 5 },
   { id: 'contractor', icon: '✎', name: 'Fine print', text: 'Clear 5 contracts', count: 'contracts', goal: 5 },
   { id: 'gauntlet', icon: '◈', name: 'Ten in a row', text: 'Finish the guardian gauntlet', count: 'gauntlets', goal: 1 },
+  { id: 'blitz', icon: 'ϟ', name: 'On one ship', text: 'Clear 10 sectors in one blitz run', count: 'blitz', goal: 10 },
   { id: 'regular', icon: '☀', name: 'Regular', text: 'Clear 7 daily flights', count: 'dailies', goal: 7 },
 ]);
 export const MEDAL_CREDITS = 50;
@@ -41,6 +42,7 @@ export function countEvent(record, event, s) {
     if (event.rank === 'S') add.sRanks = 1;
     if (event.contract) add.contracts = 1;
     add.farthest = Math.max(0, s.level + 1 - record.farthest);
+    if (s.blitz) add.blitz = Math.max(0, s.level + 1 - record.blitz);
   } else if (event.type === 'victory') add[s.gauntlet ? 'gauntlets' : 'dailies'] = 1;
   const before = { ...record };
   for (const key of Object.keys(add)) record[key] += add[key];

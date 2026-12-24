@@ -22,6 +22,7 @@ export const UPGRADES = {
   gimbal: { name: 'Loose gimbals', kind: 'guns', tier: 1, max: 2, text: 'Guns swing 5° further toward the crosshair.', apply: add('gimbal', 5 * Math.PI / 180) },
   twin: { name: 'Twin cast', kind: 'guns', tier: 2, max: 3, text: 'Every fourth shot fires both barrels, then every third, then every second.', apply: add('twin', 1) },
   arc: { name: 'Arc discharge', kind: 'guns', tier: 2, max: 3, text: 'A kill throws lightning into one more nearby hostile.', apply: add('arc', 1) },
+  gyros: { name: 'Drift gyros', kind: 'guns', tier: 2, max: 3, text: 'Bolts fired while drifting hit 50% harder.', apply: add('drift', 0.5) },
 
   capacitor: { name: 'Shield capacitor', kind: 'shields', tier: 1, max: 5, text: '20% more shield.', apply: mul('shield', 0.2) },
   emitters: { name: 'Quick emitters', kind: 'shields', tier: 1, max: 3, text: 'Shields recharge 35% faster.', apply: mul('regen', 0.35) },
@@ -35,11 +36,13 @@ export const UPGRADES = {
   nozzles: { name: 'Bored nozzles', kind: 'engines', tier: 1, max: 3, text: '8% faster.', apply: mul('speed', 0.08) },
   thrusters: { name: 'Hot thrusters', kind: 'engines', tier: 1, max: 3, text: 'Turns 10% quicker and slides 20% harder.', apply: (p, n) => { p.mods.turn = 1 + 0.1 * n; p.mods.lateral = 1 + 0.2 * n; } },
   burner: { name: 'Deep burner', kind: 'engines', tier: 1, max: 3, text: '35% more afterburner, back 35% sooner.', apply: mul('burner', 0.35) },
+  static: { name: 'Static hull', kind: 'engines', tier: 2, max: 3, text: 'Skimming a rock charges the hull; the charge leaps to the nearest hostile.', apply: add('static', 1) },
 
   loader: { name: 'Autoloader', kind: 'ordnance', tier: 1, max: 3, text: 'Secondaries rearm a quarter faster.', apply: (p, n) => { p.mods.rearm = 0.75 ** n; } },
   warheads: { name: 'Shaped warheads', kind: 'ordnance', tier: 1, max: 3, text: 'Missiles do 25% more damage over a 20% wider blast.', apply: (p, n) => { p.mods.missileDamage = 1 + 0.25 * n; p.mods.blast = 1 + 0.2 * n; } },
   salvo: { name: 'Ripple launcher', kind: 'ordnance', tier: 2, max: 2, text: 'One more missile in every launch, at no cost.', apply: add('salvo', 1) },
   flares: { name: 'Flare rack', kind: 'ordnance', tier: 1, max: 2, text: 'Three more flares, and a full rack now.', apply: (p, n) => { p.mods.flares = 3 * n; p.flares.count = 6 + 3 * n; } },
+  backdraft: { name: 'Backdraft', kind: 'ordnance', tier: 2, max: 3, text: 'Flares go off like a warhead and scorch every hostile close by.', apply: add('backdraft', 1) },
 
   wick: { name: 'Long wick', kind: 'lantern', tier: 1, max: 3, text: 'The Lantern burns 2 seconds longer.', apply: add('span', 2) },
   oil: { name: 'Lamp oil', kind: 'lantern', tier: 1, max: 3, text: 'The Lantern charges 30% faster.', apply: mul('charge', 0.3) },

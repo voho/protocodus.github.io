@@ -205,7 +205,7 @@
       <p class="win-stars" data-win-stars role="img"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.6 2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4l-5.8 3.1 1.1-6.5L2.6 9.4l6.5-.9z"/></svg><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.6 2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4l-5.8 3.1 1.1-6.5L2.6 9.4l6.5-.9z"/></svg><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.6 2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4l-5.8 3.1 1.1-6.5L2.6 9.4l6.5-.9z"/></svg></p>
       <p class="win-time" data-win-time>0:00</p>
       <p data-win-note></p>
-      <p class="win-stickers" data-win-stickers hidden></p>
+      <button type="button" class="win-stickers" data-win-stickers title="Make a sticker picture" data-analytics-cta="win_pictures" data-analytics-action="open_pictures" hidden></button>
       <div class="card-actions">
         <button type="button" class="btn btn-primary tool" data-action="next" data-analytics-cta="win_next_puzzle" data-analytics-action="next"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg><span>Next</span></button>
         <button type="button" class="btn btn-ghost tool" data-action="win-map" hidden data-analytics-cta="win_map" data-analytics-action="open_map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 6.5 9 4l6 2.5L20.5 4v13.5L15 20l-6-2.5-5.5 2.5z" fill="currentColor" fill-opacity="0.18"/><path d="M9 4v13.5M15 6.5V20"/></svg><span>Map</span></button>
@@ -230,11 +230,47 @@
     </div>
   </dialog>
 
+  <dialog data-dialog="calendar" aria-labelledby="calendar-title">
+    <div class="card calendar-card">
+      <header class="calendar-head">
+        <button type="button" class="icon-btn" data-month="-1" aria-label="The month before" data-analytics-cta="calendar_earlier" data-analytics-action="calendar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button>
+        <h2 id="calendar-title">Daily puzzles</h2>
+        <button type="button" class="icon-btn" data-month="1" aria-label="The month after" data-analytics-cta="calendar_later" data-analytics-action="calendar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></button>
+        <form method="dialog"><button type="submit" class="icon-btn" aria-label="Close the calendar" data-analytics-cta="calendar_close" data-analytics-action="close_calendar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></form>
+      </header>
+      <div class="days" data-days></div>
+      <p class="day-dots legend"><i class="zipper on"></i>Zipper <i class="patcher on"></i>Patcher <i class="nester on"></i>Nester <i class="slider on"></i>Slider</p>
+      <div class="card-actions"><button type="button" class="btn btn-primary" data-today data-analytics-cta="calendar_today" data-analytics-action="daily">Play today’s puzzle</button></div>
+    </div>
+  </dialog>
+
+  <dialog data-dialog="pictures" aria-labelledby="pictures-title">
+    <div class="card picture-card">
+      <header class="calendar-head">
+        <button type="button" class="icon-btn" data-world-step="-1" aria-label="The world before" data-analytics-cta="picture_earlier" data-analytics-action="picture_world"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button>
+        <h2 id="pictures-title">Sticker picture</h2>
+        <button type="button" class="icon-btn" data-world-step="1" aria-label="The next world" data-analytics-cta="picture_later" data-analytics-action="picture_world"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></button>
+        <button type="button" class="icon-btn" data-save aria-label="Save the picture" title="Save the picture" data-analytics-cta="picture_save" data-analytics-action="save_picture"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7.5 11 12 15.5 16.5 11M5 19.5h14"/></svg></button>
+        <form method="dialog"><button type="submit" class="icon-btn" aria-label="Close the picture" data-analytics-cta="picture_close" data-analytics-action="close_picture"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></form>
+      </header>
+      <div class="scene" data-scene></div>
+      <div class="picture-tools" data-tools>
+        <button type="button" class="icon-btn" data-change="bigger" aria-label="Bigger" title="Bigger" data-analytics-cta="picture_bigger" data-analytics-action="edit_picture"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+        <button type="button" class="icon-btn" data-change="smaller" aria-label="Smaller" title="Smaller" data-analytics-cta="picture_smaller" data-analytics-action="edit_picture"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+        <button type="button" class="icon-btn" data-change="turn" aria-label="Turn" title="Turn" data-analytics-cta="picture_turn" data-analytics-action="edit_picture"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2-4.9M19 4v4h-4"/></svg></button>
+        <button type="button" class="icon-btn" data-change="flip" aria-label="Flip" title="Flip" data-analytics-cta="picture_flip" data-analytics-action="edit_picture"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v16M9 8l-5 8h5zM15 8l5 8h-5z"/></svg></button>
+        <button type="button" class="icon-btn" data-change="remove" aria-label="Remove" title="Remove" data-analytics-cta="picture_remove" data-analytics-action="edit_picture"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7h14M10 7V4.5h4V7M7 7l1 12.5h8L17 7"/></svg></button>
+      </div>
+      <div class="tray" data-tray></div>
+    </div>
+  </dialog>
+
   <dialog data-dialog="album" aria-labelledby="album-title">
     <div class="card map-card">
       <header class="map-head">
         <h2 id="album-title">Sticker album</h2>
         <p class="map-total" data-sticker-count></p>
+        <button type="button" class="btn btn-ghost album-btn build-btn" data-action="pictures" aria-label="Make a sticker picture" title="Make a sticker picture" data-analytics-cta="album_pictures" data-analytics-action="open_pictures"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="3" fill="currentColor" fill-opacity="0.18"/><path d="m4 16.5 4.5-4.5 3.5 3.5 3-2.5 5 4"/><circle cx="15" cy="9" r="1.4" fill="currentColor"/></svg><span>Make a picture</span></button>
         <form method="dialog"><button type="submit" class="icon-btn" aria-label="Close the album" data-analytics-cta="album_close" data-analytics-action="close_album"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></form>
       </header>
       <div class="pages" data-pages></div>

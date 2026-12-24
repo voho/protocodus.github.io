@@ -560,6 +560,25 @@ for (const [flip, expected] of [[5.2, CLEAN], [Math.PI, BAIL]]) {
   assert.equal(expected === BAIL ? r.state : r.landing?.verdict,
     expected === BAIL ? 'fall' : CLEAN, 'assist finishes only an almost-complete flip');
 }
+// A lip is taken whole from any angle and wherever the last step before it
+// happens to land: no approach may find it a wall.
+for (const angle of [0, 0.15, 0.4, 0.7]) {
+  for (let start = 0; start < 0.3; start += 0.02) {
+    const r = rider({ canStall: () => false, height: (x, z) => (z > 0 && z < 8 ? 1.75 * (1 - z / 8) ** 2 : 0) });
+    r.reset(9 + start, 0);
+    r.heading.set(-Math.sin(angle), 0, -Math.cos(angle));
+    r.vel.set(-Math.sin(angle) * 22, 0, -Math.cos(angle) * 22);
+    let jolt = 0;
+    while (r.pos.z > -1 && r.state === 'ride') {
+      const before = r.vel.length();
+      r.step(dt, neutral);
+      jolt = Math.max(jolt, before - r.vel.length());
+    }
+    assert.equal(r.state, 'air', 'the lip lets go');
+    assert.ok(jolt < 2, `a lip met at ${angle} rad from ${start.toFixed(2)} m is no wall: ${jolt} m/s lost in a step`);
+  }
+}
+
 const slope = rider({ height: (x, z) => z * 0.8 });
 slope.pos.y += 1; slope.vel.set(0, -6, -20);
 slope.state = 'air'; slope.grounded = false; slope.airTime = 0.8; slope.yaw = 0.4;

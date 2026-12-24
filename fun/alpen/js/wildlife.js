@@ -49,6 +49,7 @@ import { parseGlb } from './glb.js';
 import { track } from './loading.js';
 import { WILDLIFE } from './config.js';
 import { heightAt, centersAt, nearestCenter, corridorHalfAt } from './terrain.js';
+import { tunnelNear } from './iceTunnel.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -920,7 +921,10 @@ export function createWildlife(THREE, shading) {
   const beasts = [];
 
   function placeRabbit(r, rider) {
-    const z = rider.pos.z - range(WILDLIFE.rabbitSpawnRange);
+    let z = rider.pos.z - range(WILDLIFE.rabbitSpawnRange);
+    // Below a tunnel, not in it: nothing lights a hare for the ice
+    const tunnel = tunnelNear(z - 20, z + 20);
+    if (tunnel) z = tunnel.z1 - 25;
     r.z = z;
     // Out past the groomed edge as well as inside it — a hare that only ever
     // sits on the piste is furniture, and the twelve metres of trees either

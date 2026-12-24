@@ -25,7 +25,7 @@ const status = document.querySelector('[data-status]');
 let retheme = null, shell = null;
 const themes = createThemeSwitch({ fallback: 'jungle', onChange: (theme) => retheme?.(theme), onPick: (theme) => shell?.toast(theme.label) });
 const sound = createSound('slider');
-const stage = createStage(canvas, { theme: themes.current, onPoke: (what) => { sound.poke(what); if (what === 'creature') shell?.meet(); } });
+const stage = createStage(canvas, { theme: themes.current, onPoke: (poke) => { sound.poke(poke); if (poke.what === 'creature') shell?.meet(); } });
 if (!stage) {
   loading.classList.add('failed');
   loading.querySelector('[data-loading-text]').textContent = 'Slider needs WebGL 2, which this browser or device does not provide.';
@@ -92,7 +92,7 @@ async function boot() {
     releasePointer();
     board?.dispose();
     board = null;
-    themes.pin(world || puzzle.world, level);
+    themes.pin(world || puzzle.world, level || puzzle.mix);
     sound.setWorld(themes.name, themes.current.hour);
     board = createBoard(stage, puzzle, { theme: themes.current, fx });
     stage.land(board.group, () => sound.land());

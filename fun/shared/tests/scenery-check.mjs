@@ -80,6 +80,13 @@ for (const { world } of Object.values(THEMES)) {
   assert.ok(buddy.busy, `${world}: a poke does a trick`);
   buddy.update(1 / 60, 5);
   assert.equal(buddy.busy, false, `${world}: and ends it`);
+  buddy.look(1, 1);
+  buddy.update(1 / 60, 6);
+  assert.equal(buddy.busy, false, `${world}: a look alone is no reason to jump`);
+  for (let t = 6; t < 60; t += 0.1) buddy.update(0.1, t);
+  buddy.look(1, 1);
+  buddy.update(1 / 60, 60.1);
+  assert.ok(buddy.busy, `${world}: left alone it dozes off, and starts when play goes on`);
   buddy.dispose();
 }
 const source = await readFile(new URL('../scenery.js', import.meta.url), 'utf8');

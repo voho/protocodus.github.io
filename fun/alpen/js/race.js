@@ -6,6 +6,7 @@
    Days turn over at midnight UTC for the same reason. */
 
 import { heightAt, guideAt, corridorHalfAt } from './terrain.js';
+import { tunnelNear } from './iceTunnel.js';
 import { compose } from './geom.js';
 import { archGeometry, bannerTexture, builtIn } from './bigair.js';
 
@@ -44,10 +45,10 @@ export const gapText = (seconds) => `${seconds < 0 ? '−' : '+'}${Math.abs(seco
 export const medalFor = (seconds) => RACE.medals.find(([, par]) => seconds <= par)?.[0] ?? null;
 
 /* The line is moved down the hill until no kicker flies over it
-   and it stands in no halfpipe. */
+   and it stands in no halfpipe or ice tunnel. */
 export function finishZ() {
   let z = -RACE.metres;
-  while (builtIn(z - 40, z + RACE.kickerClear)) z -= 20;
+  while (builtIn(z - 40, z + RACE.kickerClear) || tunnelNear(z - 40, z + 40)) z -= 20;
   return z;
 }
 

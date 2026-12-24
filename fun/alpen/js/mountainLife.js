@@ -34,6 +34,7 @@
    that read, and they ride the body piece as five bones rather than as
    meshes of their own — see `NPC_POLE`. */
 
+import { tunnelNear } from './iceTunnel.js';
 import {
   heightAt, nearestCenter, centersAt, guideAt, pipeAt, rockBandAt,
 } from './terrain.js';
@@ -1516,6 +1517,7 @@ export function createMountainLife(THREE, scene, shading, spray, audio) {
   let cabinsPlaced = false;
 
   return {
+    npcs,
     update(dt, rider, w = null, spareRider = false) {
       if (!rider) {
         contactRider = null;
@@ -1695,7 +1697,7 @@ export function createMountainLife(THREE, scene, shading, spray, audio) {
         glassMesh.instanceMatrix.needsUpdate = true;
       }
 
-      /* --- snow cannons streaming and snowmaking spray --- */
+      /* --- snow cannons; what they throw is in snowmaking.js --- */
       for (let i = 0; i < NUM_CANNONS; i++) {
         const c = cannons[i];
         // If cannon is behind the rider (> 80m uphill), wrap it far downstream
@@ -1703,29 +1705,6 @@ export function createMountainLife(THREE, scene, shading, spray, audio) {
           placeCannon(c, c.z - NUM_CANNONS * CANNON_SPACING);
         } else if (c.z < rz - NUM_CANNONS * CANNON_SPACING) {
           placeCannon(c, c.z + NUM_CANNONS * CANNON_SPACING);
-        }
-
-        /* Active snowmaking spray plumes, out of the nozzle ring and along
-           the barrel: the gun's own nozzle and aim, turned by the yaw it was
-           placed with. These used to be offsets written in world terms,
-           which were right for exactly one gun on exactly one side. Only
-           guns in front of the rider spray: the ring is shared with the
-           rider's own snow, and plumes behind the camera were spending a
-           fifth of the guns' share of it. */
-        if (spray && !c.hidden && c.z < rz + 20 && c.z > rz - 200
-          && Math.random() < 24 * dt) {
-          const cy = Math.cos(c.yaw);
-          const sy = Math.sin(c.yaw);
-          const ax = gunAim.x * cy + gunAim.z * sy;
-          const az = gunAim.z * cy - gunAim.x * sy;
-          const reach = Math.hypot(ax, az) || 1;
-          const speed = 10 + Math.random() * 4;
-          const fan = (Math.random() - 0.5) * 3;
-          spray.burst({
-            x: c.x + gunNozzle.x * cy + gunNozzle.z * sy,
-            y: c.y + gunNozzle.y,
-            z: c.z + gunNozzle.z * cy - gunNozzle.x * sy,
-          }, (ax * speed - az * fan) / reach, (az * speed + ax * fan) / reach, 8, 3.5);
         }
       }
       // A cannon is bolted to the hill: its matrix only changes on the frame
@@ -1838,7 +1817,7 @@ export function createMountainLife(THREE, scene, shading, spray, audio) {
         let targetX = (npc.branch > 0 ? npcCentres[1] : npcCentres[0]) + sTurn;
         // Through a halfpipe they keep to its floor, and line up for it early
         const g = guideAt(npc.z);
-        const pipe = pipeAt(g, npc.z) || pipeAt(g, npc.z - 40);
+        const pipe = pipeAt(g, npc.z) || pipeAt(g, npc.z - 40) || tunnelNear(npc.z - 60, npc.z);
         npc.floor = (npc.floor || 0) + ((pipe ? 1 : 0) - (npc.floor || 0)) * (1 - Math.exp(-1.6 * dt));
         targetX += (g + edge * 2 - targetX) * npc.floor;
         npc.vx = (targetX - npc.x) * TURN_GAIN;
@@ -1996,6 +1975,9 @@ export function createMountainLife(THREE, scene, shading, spray, audio) {
        takes parsed nodes directly, which is how the checks feed it. */
     liftReady,
     adoptLift,
+    guns: cannons,
+    gunNozzle,
+    gunAim,
     reset(riderZ = 0) {
       contactRider = null;
       // A checkpoint restart teleports the datum; take the fresh one rather

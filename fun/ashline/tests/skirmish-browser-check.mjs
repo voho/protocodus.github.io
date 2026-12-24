@@ -25,7 +25,8 @@ try {
   assert.equal(await page.locator('#seed').getAttribute('placeholder'), 'Random');
   assert(!(await page.locator('#launch-form').textContent()).includes('undefined'));
   await page.screenshot({ path: `${output}/random-setup-desktop.png` });
-  const seed = 'ALL-RANDOM';
+  // This seed draws a mode with a rival commander, so the doctrine is checked too.
+  const seed = 'ALL-RANDOM-3';
   const expected = await page.evaluate(async seed => {
     const { resolveSkirmish } = await import('./skirmish-setup.js'), { SKIRMISH_MODES } = await import('./campaign.js');
     const choice = resolveSkirmish(seed), options = choice.options;

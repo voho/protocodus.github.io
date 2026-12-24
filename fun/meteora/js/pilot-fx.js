@@ -8,11 +8,12 @@ import { LIFE, SALVAGE } from './salvage.js';
 import { LANCE } from './lancer.js';
 import { STORM } from './storm.js';
 import { VORTEX } from './vortex.js';
+import { qRotate } from './vec.js';
 
 const ARC_LIFE = 0.28, JOINTS = 9;
 
 export function createPilotFx(glow) {
-  const arcs = [], rings = [], bolts = [];
+  const arcs = [], fires = [], rings = [], bolts = [];
   // Lightning far off in the cloud: where it is, and how long it has left.
   const sheet = { x: 0, y: 0, z: 0, left: 0, next: 1 };
   // How far the Lantern's light has come up, 0 to 1.
@@ -99,6 +100,7 @@ export function createPilotFx(glow) {
         bolts.push({ pos: e.pos, from: e.pos.map((c, k) => c + d[k]), to: e.pos.map((c, k) => c - d[k] * 0.7), age: 0,
           forks: [0, 1, 2, 3].map(() => e.pos.map(c => c + (Math.random() - 0.5) * 520)) });
       }
+      else if (e.type === 'backdraft') fires.push({ pos: [...e.pos], vel: e.vel, radius: e.radius, age: 0 });
       else if (e.type === 'lanternLit') rings.push({ age: 0 });
     },
     add(world, at, dt) {
@@ -146,10 +148,31 @@ export function createPilotFx(glow) {
         const a = arcs[i];
         a.age += dt;
         if (a.age > ARC_LIFE) { arcs.splice(i, 1); continue; }
-        lightning(a.from, a.to, 1 - a.age / ARC_LIFE);
+        // One that leaves the player's own hull starts next to the camera.
+        const own = Math.hypot(...a.from.map((c, k) => c - world.player.ship.pos[k])) < 60;
+        lightning(a.from, a.to, 1 - a.age / ARC_LIFE, own ? 0.35 : 1);
+      }
+      // A backdraft: a shell of burning streaks, thin where the pilot looks through it.
+      for (let i = fires.length - 1; i >= 0; i--) {
+        const f = fires[i];
+        f.age += dt;
+        if (f.age > 0.7) { fires.splice(i, 1); continue; }
+        const u = f.age / 0.7, r = f.radius * (1 - (1 - u) ** 3), k = (1 - u) ** 1.5;
+        for (let j = 0; j < 110; j++) {
+          const a = j * 2.4, up = 1 - (2 * j + 1) / 110, flat = Math.sqrt(1 - up * up), dx = Math.cos(a) * flat, dz = Math.sin(a) * flat, d = 12 + r * (0.8 + 0.2 * Math.sin(j * 5.3));
+          glow.add(f.pos[0] + f.vel[0] * f.age + dx * d, f.pos[1] + f.vel[1] * f.age + up * d, f.pos[2] + f.vel[2] * f.age + dz * d, 0.9 + 1.6 * u, 1, 0.5 - 0.25 * u, 0.14, 2.6 * k, dx, up, dz, 5 + 16 * (1 - u));
+        }
       }
       for (const v of world.vortices) whirl(v, world.time);
       if (world.storm) storm(world, dt);
+      // What feeds on the storm: the cloud keeps running down its mast, until it is stunned.
+      for (const e of world.larges) {
+        if (!e.mast || !e.alive || e.frozen || e.folding) continue;
+        const t = (world.time * 0.9 + e.id * 0.37) % 1, k = t < 0.3 ? 1 - t / 0.3 : 0;
+        const up = qRotate([0, 0, 0], e.ship.q, [0, 1, 0]), top = e.ship.pos.map((c, i) => c + up[i] * e.radius * 0.5);
+        glow.add(top[0], top[1], top[2], 16 + 30 * k, 0.45, 0.5, 1, 0.8 + 2 * k);
+        if (k) lightning(top.map((c, i) => c + up[i] * 1400 + (i === 1 ? 0 : 260 * Math.sin(Math.floor(world.time * 0.9) * 2.4 + i))), top, k * 0.7, 3);
+      }
       const p = world.player, lit = p?.alive && p.lantern.left > 0;
       lamp += ((lit ? Math.min(1, p.lantern.left / 0.5) : 0) - lamp) * Math.min(1, dt * 8);
       if (!at) return;
@@ -172,6 +195,6 @@ export function createPilotFx(glow) {
         }
       }
     },
-    clear() { arcs.length = 0; rings.length = 0; bolts.length = 0; lamp = 0; },
+    clear() { arcs.length = 0; fires.length = 0; rings.length = 0; bolts.length = 0; lamp = 0; },
   };
 }

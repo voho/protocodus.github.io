@@ -1,7 +1,7 @@
 /* Specialist enemy roles layered on the existing hull classes. A role changes
  * behaviour, durability and rewards; the renderer marks it with overlays, so no
  * new hull artwork is needed and derived sprite caches stay bounded. */
-export const ROLES = Object.freeze(['midboss', 'captor', 'elite', 'shielded', 'splitter', 'miner', 'bomber', 'phantom', 'medic', 'mine', 'convoy', 'meteor', 'ace', 'tank', 'carrier', 'reactor', 'deckgun', 'pod', 'raider', 'rival']);
+export const ROLES = Object.freeze(['midboss', 'captor', 'elite', 'shielded', 'splitter', 'miner', 'bomber', 'phantom', 'medic', 'mine', 'convoy', 'meteor', 'ace', 'tank', 'carrier', 'reactor', 'deckgun', 'pod', 'raider', 'rival', 'link']);
 // Drifting hazards: shot or dodged, never counted as a crowd that slows terrain.
 export const HAZARD_ROLES = new Set(['mine', 'meteor']);
 export const MINE_LIFETIME = 14;
@@ -58,6 +58,8 @@ export function applyRole(enemy, role, options = {}) {
       // `mount` is the meeting, 0 to 2.
       enemy.mount = options.mount ?? 0; enemy.aceName = options.aceName ?? 0; enemy.radius = 26; enemy.hold = options.hold ?? 28; enemy.dropTimer = 1.5; enemy.fire = 1.6; enemy.vx = 0;
       enemy.hp *= 3 + enemy.mount; enemy.maxHp = enemy.hp; addBarrier(enemy, .3); break;
+    case 'link':
+      enemy.hp *= 1.4; enemy.maxHp = enemy.hp; enemy.mount = options.mount ?? 0; enemy.noFire = true; enemy.vx = 0; break;
     case 'raider':
       enemy.noFire = true; enemy.vx = 0; enemy.vy = 160; break;
     case 'pod':

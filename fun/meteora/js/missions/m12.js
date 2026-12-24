@@ -127,7 +127,7 @@ export default defineMission({
       helm: { path: [from, at(AMPHORA, 215, 850, 160)], speed: 45, then: 'hold' },
     });
     // The storm never stops feeding it: no lull to wait for.
-    warden.shieldRegen = 160; warden.shieldDelay = 0;
+    warden.shieldRegen = 160; warden.shieldDelay = 0; warden.mast = true;
     wave(m, 'thorn', m.n(2), at(AMPHORA, 225, 2800, 100), { toward: amphora });
     m.music('climax');
     m.objective('warden', 'Destroy the Stormdrinker');

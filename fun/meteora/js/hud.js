@@ -639,6 +639,20 @@ export function createHud(canvas) {
     }
   }
 
+  function armament(p, bx, y0) {
+    const gun = p.gun, gp = gun.params;
+    bar(bx, y0 + 42, 130, gun.heat / gp.lockAt, gun.overheated ? RED : 'rgba(127,216,255,0.6)',
+      gun.overheated ? `${(gp.short ?? 'GUNS').toUpperCase()} OVERHEAT` : `${(gp.short ?? 'GUNS').toUpperCase()}`);
+    let y = y0 + 66;
+    p.banks.forEach((b, i) => {
+      const active = i === p.bank;
+      const wpn = SECONDARIES[b.weapon];
+      text(`${active ? '▶' : ' '} ${wpn.short.toUpperCase()}  ${b.count}/${b.max}`, bx, y, 12, active ? (b.count ? AMBER : RED) : MUTED, 'left', active ? 600 : 500);
+      y += 16;
+    });
+    text(`  FLARES  ${p.flares.count}/${p.flares.max}`, bx, y, 12, p.flares.count ? MUTED : RED, 'left');
+  }
+
   function shipPanel(world) {
     const p = world.player;
     const [x1, y0] = shipAt();
@@ -664,17 +678,13 @@ export function createHud(canvas) {
     const hullF = p.hull / p.maxHull;
     const bx = x1 + 76;
     bar(bx, y0 + 12, 130, hullF, hullF < 0.3 ? RED : hullF < 0.5 ? AMBER : INK, `HULL ${Math.round(hullF * 100)}%`, false, 6);
-    const gun = p.gun, gp = gun.params;
-    bar(bx, y0 + 42, 130, gun.heat / gp.lockAt, gun.overheated ? RED : 'rgba(127,216,255,0.6)',
-      gun.overheated ? `${(gp.short ?? 'GUNS').toUpperCase()} OVERHEAT` : `${(gp.short ?? 'GUNS').toUpperCase()}`);
-    let y = y0 + 66;
-    p.banks.forEach((b, i) => {
-      const active = i === p.bank;
-      const wpn = SECONDARIES[b.weapon];
-      text(`${active ? '▶' : ' '} ${wpn.short.toUpperCase()}  ${b.count}/${b.max}`, bx, y, 12, active ? (b.count ? AMBER : RED) : MUTED, 'left', active ? 600 : 500);
-      y += 16;
-    });
-    text(`  FLARES  ${p.flares.count}/${p.flares.max}`, bx, y, 12, p.flares.count ? MUTED : RED, 'left');
+    // A race has nothing to shoot at: how fast it has gone instead.
+    if (world.race) {
+      text('TOP SPEED', bx, y0 + 42, 11, MUTED, 'left');
+      text(`${world.race.top.toFixed(0)} m/s`, bx + 130, y0 + 42, 13, INK, 'right', 600);
+      text('GATE', bx, y0 + 64, 11, MUTED, 'left');
+      text(`${world.race.next}/${world.race.gates.length}`, bx + 130, y0 + 64, 13, INK, 'right', 600);
+    } else armament(p, bx, y0);
     // Where the reactor's spare power goes, under the shields.
     ['guns', 'engines', 'shields'].forEach((to, i) => {
       const on = p.power === to, x = cx - 30 + i * 21;

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { createCampaign, update, spawnEnemy, killEnemy, hurtPlayer, choosePerk, beginLevel, buyGear, sectorClearBonus, GAUNTLET, GAUNTLET_GUARDIANS, primaryStats, dashCooldown, overdriveTime, PRIMARIES, MAX_POWER, PLAYER_SPEED, DASH_TIME, OVERDRIVE_FULL, OVERDRIVE_SLOW } from '../sim.js';
+import { createCampaign, update, spawnEnemy, killEnemy, hurtPlayer, choosePerk, beginLevel, buyGear, sectorClearBonus, GAUNTLET, GAUNTLET_GUARDIANS, primaryStats, dashCooldown, overdriveTime, PRIMARIES, MAX_POWER, PLAYER_SPEED, DASH_TIME, OVERDRIVE_FULL, OVERDRIVE_SLOW, BLITZ_WAVES } from '../sim.js';
+import { blitzFlight, betterBlitz } from '../blitz.js';
 import { dailyFlight, recordDaily } from '../daily.js';
 import { MEDALS, readRecord, countEvent, earnedMedals } from '../medals.js';
 import { PAINTS, paintInfo } from '../paints.js';
@@ -157,6 +158,25 @@ check('strikes are announced, avoidable and hit both sides', () => {
     assert(p.hull + p.shield >= after, 'outside is safe');
   }
 });
+check('a blitz flies three waves a sector on one ship and meets every fifth guardian', () => {
+  const s = createCampaign(0, blitzFlight(0xb11c5eed), 'medium'), draws = new Set();
+  for (let salt = 1; salt < 2 ** 31; salt *= 3) { const flight = blitzFlight(salt); draws.add(`${flight.primary} ${flight.secondary} ${flight.frame}`); }
+  assert(draws.size > 8, `${draws.size} loadouts`); assert.equal(s.lives, 0); assert(s.owned.includes(s.primary) && s.owned.includes(s.frame));
+  for (let level = 0; level < 6; level++) {
+    let waves = 0, guardians = 0;
+    for (let i = 0; i < 60 * 300 && s.status === 'playing'; i++) {
+      s.players[0].hurt = 1; update(s, STEP, [{}]);
+      waves += s.events.filter(event => event.type === 'wave').length; guardians += s.events.filter(event => event.type === 'boss').length; s.events.length = 0;
+      for (const enemy of [...s.enemies]) if (!enemy.dead && enemy.age > 3) killEnemy(s, enemy);
+    }
+    assert.equal(s.status, 'hangar', `sector ${level + 1}`); assert.equal(waves, BLITZ_WAVES); assert.equal(guardians, Number(level === 4)); assert(!s.checkpoint && !s.challenge);
+    assert.equal(s.draft.length, 3); assert.equal(s.offers.length, 0); assert.equal(Object.values(s.upgrades).reduce((sum, rank) => sum + rank, 0), level + 1);
+    choosePerk(s, s.draft[0]); beginLevel(s, level + 1); assert.equal(s.difficulty, level + 1 < 5 ? 'medium' : 'hard');
+  }
+  s.players[0].alive = false; update(s, STEP, [{}]); assert.equal(s.status, 'defeat');
+  const record = readRecord({ blitz: 9 }); s.level = 9; assert.deepEqual(countEvent(record, { type: 'hangar' }, s).filter(medal => medal.id === 'blitz').length, 1); assert.equal(record.blitz, 10);
+  const best = { sector: 4, score: 900 }; assert.equal(betterBlitz(best, { sector: 3, score: 9999 }), best); assert.equal(betterBlitz(null, best), best); assert.equal(betterBlitz(best, { sector: 4, score: 901 }).score, 901);
+});
 check('the gauntlet goes from guardian to guardian on one clock', () => {
   let s = createCampaign(0, GAUNTLET, 'medium'), clock = 0;
   assert.equal(s.difficulty, 'medium'); assert.equal(GAUNTLET.gauntlet.time, 0);
@@ -174,6 +194,14 @@ check('the gauntlet goes from guardian to guardian on one clock', () => {
 });
 const armed = (secondary, level = 0) => Object.assign(arena(level), { owned: ['pulse', 'beam', 'gravity'], secondary });
 const target = (s, x, y, hp = 1e6) => Object.assign(spawnEnemy(s, 0, x, y), { hp, maxHp: hp, noFire: true, harmless: true, ai: 'hold' });
+check('drone modifications aim, repair and rebuild the wing', () => {
+  const s = arena(), p = s.players[0]; p.drones = 2; run(s, 1);
+  const prey = target(s, p.x + 260, p.y - 330), drift = () => { s.bullets = []; run(s, .4, { fire: true }); return Math.max(...s.bullets.filter(bullet => bullet.drone).map(bullet => bullet.vx)); };
+  assert(Math.abs(drift()) < 1e-6, 'drones fire straight ahead'); s.perks = { hunters: 1 }; assert(drift() > 100, 'the link turns their guns'); prey.dead = true;
+  s.perks = { tenders: 2 }; p.hull = 50; run(s, 5); assert(Math.abs(p.hull - 56) < .1, `${p.hull} hull`); p.hull = p.maxHull; run(s, 1); assert.equal(p.hull, p.maxHull);
+  p.drones = 1; run(s, 16); assert.equal(p.drones, 1); s.perks = { hunters: 1, tenders: 1, foundry: 1 }; run(s, 10); const saved = createCampaign(0); saved.players[0].foundry = p.foundry;
+  assert(p.foundry > 9); assert.equal(restoreRun(serializeRun(saved)).state.players[0].foundry, p.foundry); run(s, 6); assert.equal(p.drones, 2); assert.equal(p.wing.length, 2);
+});
 check('the beam burns every ship in line and stops at a guardian', () => {
   const s = armed('beam'), p = s.players[0];
   const near = target(s, p.x, p.y - 200), far = target(s, p.x, p.y - 400), beside = target(s, p.x + 90, p.y - 300);

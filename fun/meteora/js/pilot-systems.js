@@ -37,11 +37,16 @@ export const LANTERN = {
   skimSpeed: 150, skimGap: 26, skimRock: 7, skim: 6,
 };
 
+// Survival's upgrades: what skimming stores, and what flares do to whoever is close.
+const STATIC = { fill: 0.8, reach: 600, damage: 50 };
+const BACKDRAFT = { damage: 40, blast: 240, push: 5e5, shieldMul: 1, hullMul: 1, rockMul: 0, pierce: 0.3 };
+
 /* What upgrades can change; every entry neutral. */
 export const freshMods = () => ({
   rate: 1, damage: 1, cool: 1, pierce: 0, gimbal: 0, speed: 1, lateral: 1, turn: 1, burner: 1,
   shield: 1, regen: 1, delay: 1, hull: 1, armor: 0, charge: 1, span: 0, blast: 1, missileDamage: 1, lockTime: 1,
   twin: 0, arc: 0, leech: 0, mend: 0, ram: 0, secondWind: 0, flares: 0, rearm: 1, salvo: 0,
+  drift: 0, static: 0, backdraft: 0,
 });
 
 export function fitSystems(p, stats) {
@@ -53,7 +58,7 @@ export function fitSystems(p, stats) {
   p.power = 'even';
   p.flares = { count: FLARES.capacity, max: FLARES.capacity, cool: 0 };
   p.lantern = { charge: 0, left: 0, span: LANTERN.span };
-  p.skim = { close: 0, wait: 0 };
+  p.skim = { close: 0, wait: 0, static: 0 };
 }
 
 export function retune(p) {
@@ -118,6 +123,10 @@ function dropFlares(world) {
   F.count--; F.cool = FLARES.cooldown;
   const fooled = popFlares(world, p);
   if (fooled) charge(world, 6 * fooled);
+  if (p.mods.backdraft) {
+    world.events.push({ type: 'backdraft', pos: [...p.ship.pos], vel: [...p.ship.vel], radius: BACKDRAFT.blast });
+    world.blast({ ...BACKDRAFT, damage: BACKDRAFT.damage * p.mods.backdraft }, p.ship.pos, p.id);
+  }
 }
 
 /* Any ship's flares: how many missiles fell for them. */
@@ -172,6 +181,19 @@ function skims(world, dt) {
     }
   }
   if (S.close > 0) charge(world, LANTERN.skim * dt);
+  if (!p.mods.static) return;
+  if (S.close > 0) S.static = Math.min(1, S.static + dt / STATIC.fill);
+  if (S.static < 1) return;
+  let to = null, near = STATIC.reach;
+  for (const e of world.smalls) {
+    if (!e.alive || e.team !== 1 || e.folding) continue;
+    const d = Math.hypot(e.ship.pos[0] - s.pos[0], e.ship.pos[1] - s.pos[1], e.ship.pos[2] - s.pos[2]);
+    if (d < near) { near = d; to = e; }
+  }
+  if (!to) return;
+  S.static = 0;
+  world.events.push({ type: 'arc', from: [...s.pos], to: [...to.ship.pos], id: to.id });
+  world.damage(to, STATIC.damage * p.mods.static, [...to.ship.pos], null, { sourceId: p.id, sourceTeam: 0 });
 }
 
 export function stepSystems(world, input, dt) {

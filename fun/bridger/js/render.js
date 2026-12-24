@@ -1,13 +1,13 @@
 /* Canvas drawing: sky, valley, river, the bridge and the vehicle. World
    units are metres with y up; the view maps them onto the canvas. */
-import { CELL, MATERIALS } from './physics.js';
+import { CELL, MATERIALS, ROCK } from './physics.js';
 import { isOld, jointAllowed } from './mission.js';
 import { DEPTH, LANE, beamWidth, jointRadius, stressColor, drawMember, drawFarSide, drawNearSide } from './structure.js';
 import { drawBackdrop, drawAmbient, drawWeather, drawGround, drawWater } from './scenery.js';
 import { drawVehicle, drawVehicleShadow, drawLamps } from './vehicles.js';
 import { drawEffects } from './effects.js';
 import { drawBoat, drawTallShip, drawPeople, gatherPeople } from './people.js';
-import { drawLightning, drawSnowfall, drawStorm } from './weather.js';
+import { drawLightning, drawSnowfall, drawStorm, drawFallingRock, drawRockMarks } from './weather.js';
 import { makeView } from './camera.js';
 import { drawLaunch, drawVictoryLight, drawVictoryGlow, drawConfetti } from './celebration.js';
 
@@ -457,6 +457,8 @@ function drawValley(ctx, labelCtx, state) {
   }
 
   if (building && mission.lift) liftMarker(ctx, view, mission, state.opening);
+  if (building && mission.hazard?.kind === 'rocks') drawRockMarks(ctx, view, mission, CELL, calm);
+  for (const rock of state.sim?.rocks ?? []) if (rock.state === 'falling') drawFallingRock(ctx, view.sx(rock.x), view.sy(rock.y), ROCK.radius * view.scale, rock.node.vy, rock.y * 0.5);
 
   if (state.mark && !state.drag) {
     const x = view.sx(state.mark.x), y = view.sy(state.mark.y);

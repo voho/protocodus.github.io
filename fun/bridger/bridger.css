@@ -153,7 +153,7 @@ dialog::backdrop { background: rgba(4, 7, 10, 0.5); backdrop-filter: blur(6px); 
 kbd { display: inline-block; min-width: 20px; padding: 0 6px; border: 1px solid var(--line-lift); border-radius: 5px; font: inherit; font-size: 0.74rem; text-align: center; color: var(--paper); }
 .card-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
 [data-dialog="win"] .card { width: min(92vw, 550px); }
-[data-dialog="confirm"] .card { width: min(92vw, 400px); }
+[data-dialog="confirm"] .card { width: min(92vw, 470px); }
 [data-dialog="confirm"] .card-actions { justify-content: flex-end; }
 .card .btn.danger, body .card .btn.danger { background: #d4473a; color: #fff; }
 .win-cost { font-size: 3.4rem !important; font-weight: 600; line-height: 1; letter-spacing: -0.04em; color: var(--accent-text, var(--accent)) !important; font-variant-numeric: tabular-nums; }
@@ -347,14 +347,29 @@ body:not(.journey) [data-journey-only], .journey [data-free-only] { display: non
 .map-foot p { flex: 1; font-size: 0.88rem; }
 .map-foot b { color: var(--paper); font-weight: 600; }
 
+.medal { flex: none; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; background: var(--line); color: var(--faint); }
+.medal svg { width: 28px; height: 28px; }
+.medal.on { background: radial-gradient(circle at 34% 28%, #ffe9a6, #f3b52c 58%, #b87a10); box-shadow: inset 0 0 0 3px rgba(255, 246, 214, 0.55), 0 3px 8px rgba(6, 12, 20, 0.28); color: #5b3904; }
+.badges { padding: 20px 24px 24px; }
+.badges h3 { font-size: 1.2rem; font-weight: 600; letter-spacing: -0.02em; }
+.badges h3 span { margin-left: 6px; color: var(--muted); font-size: 0.88rem; font-weight: 500; letter-spacing: 0; }
+.badges ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(225px, 1fr)); gap: 16px 20px; margin-top: 14px; list-style: none; }
+.badges li, .new-badges li { display: flex; align-items: center; gap: 12px; }
+.badges b, .badges small, .new-badges b, .new-badges small { display: block; line-height: 1.3; }
+.badges small, .new-badges small { color: var(--muted); font-size: 0.82rem; }
+.badges li:not(.on) b { color: var(--muted); }
+.new-badges { display: flex; flex-wrap: wrap; gap: 12px 24px; margin-top: 16px; list-style: none; }
+.new-badges:empty { display: none; }
+.new-badges .medal { animation: stamp 520ms var(--ease) 700ms both; }
 .plan { position: relative; width: min(94vw, 620px); padding-bottom: 0; }
 .plan .card-actions { position: sticky; bottom: 0; margin: 18px -26px 0; padding: 12px 26px 18px; background: #11151b; }
 body[data-ui="light"] .plan .card-actions { background: #f2f5f8; }
-body[data-ui="light"] .plan input[type="range"] { color-scheme: light; }
 .plan fieldset { min-width: 0; margin: 14px 0 0; padding: 0; border: 0; }
 .plan legend { margin-bottom: 7px; padding: 0; color: var(--paper); font-size: 0.92rem; font-weight: 600; }
 .plan output { color: var(--muted); font-weight: 500; }
-.plan input[type="range"] { width: 100%; height: 28px; margin: 0; accent-color: var(--accent); }
+.plan input[type="range"] { appearance: none; -webkit-appearance: none; width: 100%; height: 28px; margin: 0; background: linear-gradient(var(--line-lift), var(--line-lift)) center / 100% 6px no-repeat; cursor: pointer; }
+.plan input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height: 26px; border: 3px solid #fff; border-radius: 50%; background: var(--accent); box-shadow: 0 2px 6px rgba(6, 12, 20, 0.35); }
+.plan input[type="range"]::-moz-range-thumb { width: 20px; height: 20px; border: 3px solid #fff; border-radius: 50%; background: var(--accent); box-shadow: 0 2px 6px rgba(6, 12, 20, 0.35); }
 .chips { display: flex; flex-wrap: wrap; gap: 7px; }
 .chips label { position: relative; }
 .chips input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
@@ -375,6 +390,7 @@ body[data-ui="light"] .plan input[type="range"] { color-scheme: light; }
 .postcard svg { width: 20px; height: 20px; }
 /* The result and its buttons come first where the card would have to scroll. */
 @media (max-height: 779px) { .postcard { display: none; } }
+@media (max-height: 839px) { .card:has(.new-badges li) .postcard { display: none; } }
 .win-stars { display: flex; justify-content: space-between; gap: 8px; margin: 18px 0 16px; list-style: none; }
 .win-stars li { flex: 1; display: grid; justify-items: center; gap: 6px; color: var(--muted); font-size: 0.84rem; line-height: 1.25; text-align: center; }
 .win-stars .on { color: var(--paper); font-weight: 600; }
@@ -399,7 +415,7 @@ body[data-ui="light"] .plan input[type="range"] { color-scheme: light; }
   .route { display: none; }
   .map-foot { flex-wrap: wrap; padding: 10px 14px 12px; }
   .map-foot p { flex: 1 0 100%; }
-  .map-foot .btn { flex: 1; min-height: 42px; }
+  .map-foot .btn { flex: 1 1 40%; min-height: 40px; }
   .win-stars .star-row i { width: 50px; height: 50px; }
   [data-dialog="win"] .btn { padding: 0 12px; }
   [data-dialog="win"] .card-actions { gap: 8px; }

@@ -912,9 +912,13 @@ const FRAG_FOG = `
        Snow is already nearly the colour of the haze, so almost all of the
        change lands where it belongs: on dark things at range.
 
+       Lightly, though: conifers are close to black, so the head start is all
+       the colour they have out there, and at more than twice this the far
+       stands were violet against neutral snow and rock.
+
        The branch tests the blue factor, the largest of the three, or the
        nearest band of it would switch on with a step. */
-    float n64Air = 0.28 * n64Clear;
+    float n64Air = 0.12 * n64Clear;
     vec3 n64FogRgb = pow(vec3(n64Fog),
       vec3(1.0 + n64Air, 1.0 + n64Air * 0.25, 1.0 - n64Air));
     if (n64FogRgb.b > 0.003) {

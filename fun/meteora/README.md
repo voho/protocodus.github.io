@@ -309,12 +309,16 @@ tighter timers, more guns finished on the Mother, older seeds.
 - **Survival's upgrades** (`js/upgrades.js`) last for the run and stack:
   gun, shield, hull, engine and ordnance numbers, and rarer ones that change
   how you fly — lightning between kills, a ram prow, twin shots, a second
-  wind, Saint and Wren joining in. Elites wear a paint that says what they
+  wind, harder bolts in a drift, a charge from skimming rocks, flares that
+  scorch, Saint and Wren joining in. Elites wear a paint that says what they
   do: gilded ones have heavy shields, cinder ones go up like a warhead,
   wraiths are half again as fast, and Lancers shoot from two kilometres: a
   line of light follows you, holds still for a moment, and then the shot
   comes down it, so break when it stops moving. From the sixth wave on the
-  Harrow grow faster than your upgrades do: every run ends.
+  Harrow grow faster than your upgrades do: every run ends. The corvette of
+  every tenth wave is a Warden, a Broodwarden that hatches Mites, or a
+  Stormwarden with lightning around it. A horn sounds from where each wave
+  arrives, deeper for a corvette.
 - **Contracts** (`js/contracts.js`) come with most waves: clear it in time,
   without losing hull, with guns only, with style, or the marked ship first; keep
   a stray Skiff alive as it crosses, or reach a drifting cache in time.
@@ -545,6 +549,9 @@ meteora.pilot = createBot(7); meteora.speed = 3;
   bolts, fire and the Harrow's red lights bleed: about 1.4 ms of GPU time
   at 1440 × 900 on an Apple-silicon Mac. Settings turn the bloom off;
   `?ldr` forces the old 8-bit path.
+- A light that adds nothing to a pixel, because it is out, out of reach or
+  behind the surface, costs it next to nothing: three.js works its
+  reflection out regardless, and `js/main.js` has it skipped.
 - The belt's spatial hash is a flat grid of typed arrays, so the AI's
   rock-avoidance sweeps walk index ranges.
 - The sound bank is synthesised during loading in short slices between

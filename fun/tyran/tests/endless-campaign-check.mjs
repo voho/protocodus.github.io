@@ -122,6 +122,13 @@ for (const level of [9, 10, 19, 20, 10000, Number.MAX_SAFE_INTEGER]) {
   assert(state.enemies.every(enemy => enemy.pathSpeed <= 474 && enemy.harmless && enemy.noFire));
 }
 
+// The second circuit's ships answer a distant kill with one round; the first circuit's never do.
+for (const [level, distance, answers] of [[3, 500, 0], [13, 500, 1], [13, 120, 0]]) {
+  const state = isolated(level), pilot = state.players[0]; pilot.y = 800;
+  killEnemy(state, spawnEnemy(state, 2, pilot.x, 800 - distance));
+  assert.equal(state.bullets.filter(round => round.team < 0).length, answers, `sector ${level + 1} at ${distance}`);
+}
+
 // Sustained high-cycle combat retains the existing global hostile round limit.
 const stress = isolated(1000000);
 for (let type = 0; type < 10; type++) {
