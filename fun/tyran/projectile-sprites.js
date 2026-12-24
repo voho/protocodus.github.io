@@ -90,6 +90,12 @@ export function projectileTexture(bullet) {
   if (textures.size >= 128) { const oldest = textures.keys().next().value; gpuCache?.release(textures.get(oldest)); textures.delete(oldest); requested.delete(oldest); }
   requested.set(key, { team: bullet.team, kind: bullet.kind, variant: bullet.variant, color });
   const canvas = surface(), context = canvas.getContext('2d'), source = spriteCell('projectiles', info.cell);
+  if (bullet.team < 0) {
+    // A dark bed under every hostile round keeps it apart from sand, snow and lava.
+    const bed = context.createRadialGradient(HALF, HALF, info.body[0] * .3, HALF, HALF, HALF * .62);
+    bed.addColorStop(0, '#060606d9'); bed.addColorStop(.45, '#06060699'); bed.addColorStop(1, '#06060600');
+    context.fillStyle = bed; context.fillRect(0, 0, SIZE, SIZE);
+  }
   const glow = context.createRadialGradient(HALF, HALF, 1, HALF, HALF, HALF * .92);
   glow.addColorStop(0, `${color}6b`); glow.addColorStop(.33, `${color}22`); glow.addColorStop(1, `${color}00`);
   context.fillStyle = glow; context.fillRect(0, 0, SIZE, SIZE);
@@ -100,13 +106,19 @@ export function projectileTexture(bullet) {
     context.shadowColor = '#06101bd9'; context.shadowBlur = 2.5; context.shadowOffsetY = 1.5;
     context.drawImage(tinted, x, y, tinted.width * scale, tinted.height * scale);
   } else fallback(context, info, color);
+  if (bullet.team < 0) {
+    const heart = context.createRadialGradient(HALF, HALF, 1, HALF, HALF, info.body[0] * .42);
+    heart.addColorStop(0, '#ffffff'); heart.addColorStop(.45, '#ffffffc0'); heart.addColorStop(1, '#ffffff00');
+    context.fillStyle = heart; context.fillRect(0, 0, SIZE, SIZE);
+  }
   textures.set(key, canvas);
   return canvas;
 }
 
 /** Dimensions for a centered sprite, before rotation to the bullet velocity. */
 export function projectileLayout(bullet) {
-  const info = profile(bullet), radius = Math.max(.1, bullet.radius || 3), key = `${info.cell}:${radius}`;
+  // Small hostile rounds are drawn larger than they hit: easy to see, fair to graze.
+  const info = profile(bullet), size = Math.max(.1, bullet.radius || 3), radius = bullet.team < 0 ? Math.max(size, 3.4 + size * .6) : size, key = `${info.cell}:${radius}`;
   if (!layouts.has(key)) layouts.set(key, Object.freeze({ width: info.frame[0] * radius, height: info.frame[1] * radius, offsetY: 0 }));
   return layouts.get(key);
 }
