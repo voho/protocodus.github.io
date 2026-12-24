@@ -269,6 +269,9 @@ async function checkTouchDrive() {
   await page.waitForFunction(() => Number(document.querySelector('#speed').textContent) > 12, null, { timeout: 45000 });
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [gas, left] });
   await page.waitForFunction(() => document.querySelectorAll('[data-drive].active').length === 2);
+  const right = await point(2, 'right');
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [gas, right] });
+  await page.waitForFunction(() => document.querySelector('[data-drive="right"].active') && !document.querySelector('[data-drive="left"].active'));
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await page.waitForFunction(() => !document.querySelector('[data-drive].active'));
   await page.locator('#pause').tap();
@@ -307,6 +310,8 @@ async function checkFinishRecords() {
       return minutes * 60 + seconds;
     };
     const seconds = splits.map(parseTime);
+    assert.match(await page.locator('#gap-chart').textContent(), /Gap to \w+[+−]\d/);
+    assert.equal(await page.locator('#run-facts dd').count(), 4);
     assert.ok(seconds.every(value => Number.isFinite(value) && value > 0));
     const elapsed = parseTime(await page.locator('#timer').textContent());
     assert.ok(Math.abs(seconds.reduce((sum, time) => sum + time, 0) - elapsed) < 0.05, 'sector times add up to the finish time');
@@ -363,6 +368,19 @@ async function checkFinishRecords() {
       await page.locator('#race-menu').waitFor({ timeout: 60000 });
     } else await page.locator('#replay-end').click();
     assert.equal(await page.locator('#menu-title').textContent(), 'Stage complete');
+    if (direction === 'reverse') {
+      const saved = () => page.evaluate(() => localStorage.getItem('rally-atlas.records'));
+      const records = await saved(), sector = (await page.locator('#practice').textContent()).replace('Practise ', '');
+      await page.locator('#practice').click();
+      await page.locator('#race-menu').waitFor({ timeout: 60000 });
+      assert.equal(await page.locator('#menu-title').textContent(), sector);
+      assert.match(await page.locator('#finish-report').textContent(), /\w+ [+−]\d+\.\d\d s/);
+      assert.ok(await page.locator('#replay').isHidden());
+      assert.equal(await saved(), records, 'practice leaves the records alone');
+      await page.locator('#practice').click();
+      await page.locator('#race-menu').waitFor({ timeout: 60000 });
+      assert.equal(await page.locator('#menu-title').textContent(), 'Stage complete');
+    }
     await page.locator('#exit').click();
   }
   await page.reload();
@@ -370,6 +388,9 @@ async function checkFinishRecords() {
   const rows = await page.locator('#records .record').allInnerTexts();
   assert.equal(rows.length, 6);
   assert.match(rows[0], /Forward[\s\S]*\d+:\d{2}\.\d{2}[\s\S]*Audi Sport quattro[\s\S]*Reverse[\s\S]*\d+:\d{2}\.\d{2}[\s\S]*Lancia Delta/i);
+  await page.locator('#records [data-run="rain"][data-reverse="true"]').click();
+  assert.equal(await page.locator('#weather-cards [aria-pressed="true"]').getAttribute('data-condition'), 'rain');
+  assert.equal(await page.locator('#direction').inputValue(), 'reverse');
   await page.locator('.tabs [data-panel="garage"]').click();
   assert.equal(await page.locator('#livery-points').textContent(), '6 medal points');
   const next = page.locator('[data-livery]:enabled').nth(1);

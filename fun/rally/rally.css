@@ -949,6 +949,13 @@ svg:not(.symbols) {
   color: #6ee89f;
   stroke-width: 2.6;
 }
+.weather-card > .medal {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 20px;
+  height: 20px;
+}
 .weather-copy {
   position: absolute;
   inset: auto 14px 12px;
@@ -1227,6 +1234,18 @@ svg:not(.symbols) {
   font-size: clamp(24px, 2.4vw, 34px);
   text-transform: uppercase;
 }
+.record button {
+  margin: -10px -12px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+.record button:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
 .record :is(span, small) {
   display: block;
   color: var(--muted);
@@ -1331,6 +1350,10 @@ dialog[open] {
 }
 .sector-next {
   margin-top: 24px;
+}
+#sector-practice {
+  width: 100%;
+  margin-top: 12px;
 }
 .sector-dialog .secondary {
   height: 40px;
@@ -2470,6 +2493,85 @@ kbd {
   font: var(--label);
   font-size: 14px;
 }
+.run-facts {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin: 24px 0 16px;
+}
+.run-facts dt,
+.gap-chart figcaption,
+.gap-chart p,
+.gap-plot span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.run-facts dd {
+  margin: 2px 0 0;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.gap-chart {
+  margin: 16px 0 0;
+}
+.gap-chart figcaption {
+  display: flex;
+  justify-content: space-between;
+}
+.gap-chart :is(b, output) {
+  color: var(--white);
+}
+.gap-chart p {
+  margin: 6px 0 0;
+}
+.gap-plot {
+  position: relative;
+  height: 88px;
+  margin-top: 6px;
+  touch-action: pan-y;
+}
+.gap-plot svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.gap-plot span {
+  position: absolute;
+  left: 0;
+  top: 0;
+  font-size: 11px;
+}
+.gap-plot span + span {
+  top: auto;
+  bottom: 0;
+}
+.gap-plot path {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+}
+.gap-plot :is(.gap-sector, .gap-zero) {
+  stroke: var(--line-hi);
+}
+.gap-plot .gap-sector {
+  stroke-dasharray: 2 4;
+}
+.gap-plot .gap-ahead {
+  fill: #6ee89f55;
+}
+.gap-plot .gap-behind {
+  fill: #ff9a7655;
+}
+.gap-plot .gap-line {
+  stroke: var(--white);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.gap-cursor {
+  position: absolute;
+  inset-block: 0;
+  width: 1px;
+  background: var(--white);
+}
 .split-delta {
   font: var(--label);
   font-size: 11px;
@@ -2483,6 +2585,9 @@ kbd {
   color: #ff9a76;
 }
 @media (max-width: 560px) {
+  .run-facts {
+    grid-template-columns: 1fr 1fr;
+  }
   #race-hud {
       --hud-left: max(10px, env(safe-area-inset-left));
       --hud-right: max(10px, env(safe-area-inset-right));
@@ -2606,7 +2711,7 @@ kbd {
       -webkit-tap-highlight-color: transparent;
     }
   .touch-controls .steering button {
-      width: clamp(45px, 7.5vw, 64px);
+      width: clamp(58px, 11vw, 88px);
     }
   .steering svg {
       width: 23px;
@@ -2737,9 +2842,6 @@ kbd {
   .touch-controls button {
       height: 49px;
       min-width: 48px;
-    }
-  .touch-controls .steering button {
-      width: 51px;
     }
   .touch-controls .gas {
       min-width: 58px;

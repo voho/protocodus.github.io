@@ -41,12 +41,12 @@ export function driveRoute(base, reverse) {
 
 // Marshal lines subdivide long sectors so that a jump to a nearby switchback
 // cannot count as a finish. Recovery is restricted to the last verified section.
-export function createTiming(route) {
+export function createTiming(route, start = 0) {
   const gates = [];
-  for (let d = 40; d < route.length - 12; d += 40) gates.push(d);
+  for (let d = start + 40; d < route.length - 12; d += 40) gates.push(d);
   gates.push(route.length - 0.5);
   let next = 0,
-    lastSafe = 0;
+    lastSafe = start;
   return {
     get finished() {
       return next === gates.length;

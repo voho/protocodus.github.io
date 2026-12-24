@@ -52,9 +52,10 @@ function figure(far) {
     loft([[0.9, x, 0, 0.038, 0.04], [1.13, x, 0, 0.047, 0.05], [1.16, x, 0, 0.05, 0.053], [1.4, x, 0, 0.058, 0.062], [1.46, x * 0.94, 0, 0.035, 0.045]], 6, arm, JACKET, below);
     loft(ball(0.845, x, 0.01, 0.036, 0.065, 0.045), 6, arm, SKIN, below);
   }
-  loft([[0.84, 0, 0, 0.172, 0.125], [1.0, 0, 0, 0.165, 0.12], [1.2, 0, 0.005, 0.18, 0.125], [1.37, 0, 0, 0.2, 0.125], [1.46, 0, -0.005, 0.165, 0.095], [1.51, 0, -0.005, 0.07, 0.065]], 10, BODY, JACKET);
+  loft([[0.83, 0, 0, 0.194, 0.138], [1.0, 0, 0, 0.178, 0.127], [1.2, 0, 0.005, 0.18, 0.125], [1.37, 0, 0, 0.2, 0.125], [1.46, 0, -0.005, 0.165, 0.095], [1.51, 0, -0.005, 0.07, 0.065]], 10, BODY, JACKET);
   loft([[1.48, 0, 0, 0.05, 0.052], [1.57, 0, 0.005, 0.048, 0.05]], 7, HEAD, SKIN);
   loft(ball(1.665, 0, 0.01, 0.076, 0.115, 0.094), 9, HEAD, SKIN);
+  loft(ball(1.662, 0, 0.104, 0.013, 0.024, 0.018), 5, HEAD, SKIN);
   loft(ball(1.685, 0, -0.012, 0.086, 0.112, 0.1, -0.35, 1), 9, HEAD, HAIR);
   loft([[1.64, 0, 0.15, 0.065, 0.03], [1.72, 0, 0.15, 0.065, 0.03]], 4, CAMERA, SHOE);
   loft([[1.68, 0, 0.18, 0.035, 0.05], [1.681, 0, 0.18, 0.001, 0.05]], 6, CAMERA, SHOE);
@@ -98,7 +99,8 @@ const deform = `
   attribute float daylight;
   uniform float uTime, uRain;
   uniform vec4 uCar;
-  varying vec3 vDress;
+  varying vec3 vDress, vSpot;
+  varying vec4 vWho;
   vec3 turnX(vec3 p, float a) { float c = cos(a), s = sin(a); return vec3(p.x, c * p.y - s * p.z, s * p.y + c * p.z); }
   vec3 turnY(vec3 p, float a) { float c = cos(a), s = sin(a); return vec3(c * p.x + s * p.z, p.y, c * p.z - s * p.x); }
   vec3 turnZ(vec3 p, float a) { float c = cos(a), s = sin(a); return vec3(c * p.x - s * p.y, s * p.x + c * p.y, p.z); }
@@ -147,6 +149,51 @@ const deform = `
     p += transpose(mat3(instanceMatrix)) * retreat;
   }`;
 
+// Faces, seams and prints are painted on by where a point sits on the body.
+const dress = `
+  {
+    vec3 at = vSpot;
+    int part = int(vWho.x + .5), dye = int(vWho.y + .5);
+    float who = fract(vWho.z * 7.31), front = step(0., at.z);
+    float soft = clamp(length(fwidth(at)) * 1.2, .0015, .05);
+    #define BAND(v, middle, half_) (1. - smoothstep(half_ - soft * .5, half_ + soft * .5, abs(v - (middle))))
+    if (dye == 0) {
+      bool steward = vDress.r > vDress.g * 8. && vDress.r > .35;
+      float folds = sin(at.y * 41. + sin(at.x * 17. + who * 9.) * 1.8) * sin(at.x * 13. + at.z * 9. + who * 20.);
+      diffuseColor.rgb *= 1. + .11 * folds;
+      if (steward) {
+        float tape = max(BAND(at.y, 1.04, .024), BAND(at.y, 1.24, .024));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.62, .64, .6) * length(vDress), tape);
+      } else if (who < .3) {
+        diffuseColor.rgb = mix(diffuseColor.rgb, vDress.bgr * .8 + .12 * length(vDress), BAND(at.y, 1.27, .045));
+      } else if (who < .5) {
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * .38, step(1.24, at.y));
+      }
+      if (part == 0) {
+        diffuseColor.rgb *= 1. - .6 * BAND(at.x, 0., .006) * front;
+        diffuseColor.rgb *= 1. - .35 * max(BAND(at.y, .85, .02), step(1.455, at.y));
+        diffuseColor.rgb *= 1. - .45 * front * BAND(abs(at.x) - (at.y - 1.) * .3, .115, .005) * step(.93, at.y) * step(at.y, 1.06);
+      } else diffuseColor.rgb *= 1. - .4 * BAND(at.y, .915, .012);
+    } else if (dye == 1) {
+      diffuseColor.rgb *= 1. + .13 * sin(at.y * 47. + at.x * 23. + who * 12.) * smoothstep(.75, .25, abs(at.y - .5));
+    } else if (dye == 2 && part == 3) {
+      vec2 face = vec2(abs(at.x), at.y);
+      float ahead = smoothstep(.03, .06, at.z);
+      float eye = 1. - smoothstep(.75, 1.25, length((face - vec2(.031, 1.686)) / vec2(.0125, .0085)));
+      float brow = BAND(face.y, 1.708 - face.x * .06, .0045) * BAND(face.x, .031, .016);
+      float mouth = BAND(face.y, 1.619 + face.x * face.x * 5., .0042) * BAND(face.x, 0., .021);
+      float beard = step(.72, who) * smoothstep(1.648, 1.63, face.y) * (1. - .7 * mouth) * step(1.56, face.y);
+      diffuseColor.rgb *= 1. - .2 * smoothstep(1.6, 1.56, face.y);
+      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.3, .23, .2), beard * .8);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.03, .022, .02), ahead * max(eye, brow * .75));
+      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.62, .3, .28), ahead * mouth);
+    } else if (dye == 3 && part == 3) {
+      // Bright heads wear knitted hats, with a turned-up brim.
+      diffuseColor.rgb *= .88 + .16 * sin(at.y * 420. * step(at.y, 1.68) + atan(at.x, at.z) * 46.);
+      diffuseColor.rgb *= mix(1., .72, BAND(at.y, 1.66, .016));
+    }
+  }`;
+
 function crowdMaterial(caps, uniforms) {
   const material = new THREE[caps.advanced ? 'MeshStandardMaterial' : 'MeshLambertMaterial']({ side: THREE.DoubleSide });
   if (caps.advanced) material.roughness = 0.86;
@@ -161,14 +208,16 @@ function crowdMaterial(caps, uniforms) {
         int dye = int(role.y + .5);
         vDress = dye == 0 ? jacket : dye == 1 ? trousers : dye == 2 ? mix(vec3(.60, .40, .31), vec3(.26, .13, .08), look.x)
           : dye == 3 ? hair : dye == 4 ? vec3(.035) : dye == 5 ? vec3(.72) : dye == 6 ? vec3(.55, .03, .03) : vec3(.03, .09, .32);
+        vSpot = position;
+        vWho = vec4(role.xy, look.z, look.y);
         // Feet and shaded banks see less of the sky.
         vDress *= daylight * mix(.62, 1., smoothstep(0., 1.1, position.y));`)
       .replace('#include <begin_vertex>', 'vec3 transformed = posed;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\n#define STAGE_PEOPLE\nvarying vec3 vDress;')
-      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = vDress;');
+      .replace('#include <common>', '#include <common>\n#define STAGE_PEOPLE\nvarying vec3 vDress, vSpot; varying vec4 vWho;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = vDress;' + dress);
   };
-  material.customProgramCacheKey = () => 'rally-crowd-v1';
+  material.customProgramCacheKey = () => 'rally-crowd-v2';
   return material;
 }
 
@@ -178,9 +227,9 @@ function crowdDepth(uniforms) {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\n' + deform)
-      .replace('#include <begin_vertex>', 'vec3 transformed = position, unused = vec3(0.);\npose(transformed, unused);\nvDress = vec3(0.);');
+      .replace('#include <begin_vertex>', 'vec3 transformed = position, unused = vec3(0.);\npose(transformed, unused);\nvDress = vSpot = vec3(0.);\nvWho = vec4(0.);');
   };
-  material.customProgramCacheKey = () => 'rally-crowd-depth-v1';
+  material.customProgramCacheKey = () => 'rally-crowd-depth-v2';
   return material;
 }
 

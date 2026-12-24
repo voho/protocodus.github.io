@@ -341,7 +341,7 @@ export function* placeGrasslandSteps(ctx) {
     const outerFeather = 1 - smooth(outerWidth - 16 + noise(x * 0.07, z * 0.07, 404) * 7, outerWidth + 1, p.offset);
     // Tussocks stand over grazed turf, and broken ground carries none.
     h *= 0.45 + 1.1 * noise(x * 0.37, z * 0.33, 771);
-    h *= 1 - smooth(0.35, 0.8, groundWear(x, z));
+    h *= 1 - smooth(0.6, 0.95, groundWear(x, z));
     h *= smooth(0, 0.56, clearance) * outerFeather;
     return { y, h, shade, margin: rim, fence, offset: p.offset };
   }

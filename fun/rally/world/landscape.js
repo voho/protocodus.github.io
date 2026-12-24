@@ -140,9 +140,9 @@ export function* buildGroundSteps(ctx) {
         litter*=mix(vec3(1.10,1.02,.93),vec3(.65,.77,.71),damp);
         vec3 covered=mix(mix(grass,soil*.93,bare*mix(.06,.66,wooded)),litter,wooded);
         // Broken turf: the texture grain tears the edge of each patch.
-        float worn=smoothstep(.36,.6,vWear+(fine.g-.5)*.5+(field2.r-.5)*.28)*(1.-wooded);
+        float worn=smoothstep(.6,.95,vWear+(fine.g-.5)*.5+(field2.r-.5)*.5)*(1.-wooded)*.86;
         // Grass yellows and thins in a ring before the soil shows through.
-        float fringe=smoothstep(.16,.4,vWear+(fine.r-.5)*.4)*(1.-wooded);
+        float fringe=smoothstep(.36,.78,vWear+(fine.r-.5)*.4+(field2.r-.5)*.4)*(1.-wooded);
         covered=mix(covered,covered*vec3(1.42,1.20,.72),fringe*.55);
         // The grit scan is far darker than dry earth; keep its grain only.
         vec3 earth=soil/vec3(.085,.074,.057)*mix(vec3(.27,.20,.13),vec3(.13,.10,.075),damp);

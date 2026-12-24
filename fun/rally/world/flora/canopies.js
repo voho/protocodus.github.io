@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { crowns, pageSizes } from './crown-atlas.js';
 import { treeLodShader } from './trees.js';
-import { thinLeafLighting } from './lighting.js';
+import { partLeaves, thinLeafLighting } from './lighting.js';
 import { treeWind } from './wind.js';
 
 const count = crowns.length;
@@ -89,6 +89,7 @@ function canopyMaterial(ctx, page, sunDirection) {
         float sourceFill=1.02-.22*(crownUV.x-.5)+.25*(crownUV.y-.5);
         diffuseColor.rgb*=mix(1.,1.19/sourceFill,crownType.y);`);
     thinLeafLighting(shader, 0.68, 'crownType.x', 0.48);
+    partLeaves(shader);
   };
   mat.customProgramCacheKey = () => 'canopy-atlas-' + (growthForms ? 'growth' : 'original');
   const depth = new THREE.MeshDepthMaterial({

@@ -4,6 +4,7 @@ import { brakingAid } from './crew.js';
 import { createTiming, noteWords, readNotes, stageTime } from './run.js';
 import { recordTrace, TRACE, traceStep } from './ghost.js';
 import { createRecorder, createReplay } from './replay.js';
+import { compareRuns, drawGap } from './telemetry.js';
 import { activeFrameSeconds, measureDisplayCadence } from './loading.js';
 
 const $ = (id) => document.getElementById(id);
@@ -43,6 +44,7 @@ export async function startRace({
   legLabel,
   getFit,
   newcomer,
+  practice: firstPractice,
   getGhost,
   view,
   sound,
@@ -58,7 +60,7 @@ export async function startRace({
   const track = (kind, fields) =>
     window.protocodusAnalytics?.track(kind, {
       game_name: 'rally',
-      game_mode: gameMode,
+      game_mode: practice ? 'practice' : gameMode,
       level: stage.id + (reverse ? '_reverse' : '_forward') + (condition.id === 'dusk' ? '' : '_' + condition.id),
       ...fields,
     });
@@ -99,10 +101,16 @@ export async function startRace({
   const held = new Set(),
     touches = new Map(),
     input = { throttle: 0, brake: 0, steer: 0, handbrake: 0 };
+  // How far a thumb on the steering buttons turns the wheel.
+  let reach = 1;
   let keySteer = 0, shift = 0, shiftHeld = false;
   let aid;
   // Metres flown since the car last touched the road.
   let flight = 0;
+  let facts;
+  // One sector on its own, timed from its first metre after a short run-up.
+  let practice, worstSector;
+  const practiceBest = [];
   let rumbled = 0;
   const splits = [];
   let splitDisplayUntil = 0;
@@ -125,19 +133,29 @@ export async function startRace({
   function clear() {
     held.clear();
     touches.clear();
+    reach = 1;
     document.querySelectorAll('[data-drive]').forEach((b) => b.classList.remove('active'));
     keySteer = 0;
     Object.assign(input, { throttle: 0, brake: 0, steer: 0, handbrake: 0 });
   }
+  function setPractice(index) {
+    const { start, end, name } = route.sectors[index], lead = Math.max(0, start - 110);
+    practice = { index, name, start, end, lead, timed: false };
+  }
+  // The stage time that the ghost had when the clock started.
+  const ghostLag = () => (practice ? ghost.timeAt(practice.start) : 0);
   function startCountdown() {
-    timing = createTiming(route);
+    if (practice) setPractice(practice.index);
+    timing = createTiming(route, practice?.lead);
     bestSplits = getBestSplits();
     ghost = getGhost();
     aid = getFit().aid ? aid ?? brakingAid({ car, stage, route, condition }) : null;
     trace = [];
     record = createRecorder(getFit());
     Object.assign(state, createVehicle(car, stage, route, condition, record.fit));
+    if (practice) resetVehicle(state, route, practice.lead, car.mass);
     shift = flight = 0;
+    facts = { top: 0, jump: 0, sideways: 0, off: 0 };
     view.chase(null);
     $('hud-gap').hidden = true;
     splits.length = 0;
@@ -149,7 +167,8 @@ export async function startRace({
     accumulated = 0;
     hudTimer = 0;
     penaltyMessage = 0;
-    calledNotes = offRoadFor = lastImpact = 0;
+    offRoadFor = lastImpact = 0;
+    calledNotes = notes.findIndex((note) => note.end > state.distance);
     warned = false;
     mode = 'countdown';
     measureDisplayCadence();
@@ -158,7 +177,7 @@ export async function startRace({
     $('countdown').textContent = '3';
     $('countdown').dataset.step = '3';
     $('countdown').hidden = false;
-    $('hud-stage').textContent = legLabel;
+    $('hud-stage').textContent = practice ? 'Practice' : legLabel;
     sound.resume().then(() => {
       sound.countdownBeep?.(false);
       sound.say('ready');
@@ -172,15 +191,18 @@ export async function startRace({
     if (!done) sound.suspend().catch(() => {});
     $('race-menu').hidden = false;
     $('race-menu').firstElementChild.dataset.best = String(!!(done && summary?.best));
-    $('menu-kicker').textContent = legLabel + ' · ' + condition.name;
+    $('menu-kicker').textContent = (practice ? 'Practice' : legLabel) + ' · ' + condition.name;
     $('menu-title').textContent = done ? 'Stage complete' : 'Stage paused';
     $('menu-detail').textContent = done
       ? stageTime(elapsed) + (summary.best ? ' · Personal best' : ' · Best ' + stageTime(summary.previous))
       : car.name + ' · ' + stageTime(elapsed);
     $('finish-report').hidden = !done;
     $('finish-report').innerHTML = done ? summary.report : '';
-    $('split-times').hidden = !done;
-    if (done) {
+    const whole = done && !practice;
+    $('split-times').hidden = $('run-facts').hidden = !whole;
+    $('gap-chart').hidden = !whole || !ghost;
+    if (practice) $('menu-title').textContent = practice.name;
+    if (whole) {
       const times = [...splits, elapsed];
       $('split-times').innerHTML = route.sectors
         .map((sector, i) => {
@@ -196,13 +218,15 @@ export async function startRace({
         .join('');
     }
     $('resume').hidden = done;
-    $('replay').hidden = !done;
+    $('replay').hidden = !whole;
+    $('practice').hidden = practice ? false : !done || worstSector === undefined || gameMode === 'rally';
+    $('practice').textContent = practice ? 'Drive the whole stage' : `Practise ${route.sectors[worstSector ?? 0].name}`;
     $('recover').hidden = done || previousMode === 'countdown';
     $('menu-controls').hidden = done;
     const next = done && summary.next;
     $('next-leg').hidden = !next;
     if (next) $('next-leg').textContent = next;
-    $('restart').textContent = done ? 'Drive again' : 'Restart stage';
+    $('restart').textContent = practice ? 'Practise again' : done ? 'Drive again' : 'Restart stage';
     (next ? $('next-leg') : done ? $('restart') : $('resume')).focus();
   }
   function pause() {
@@ -257,6 +281,21 @@ export async function startRace({
     if (impact > 0.45 && impact > lastImpact + 0.2) sound.say('crash');
     lastImpact = impact;
   }
+  function finishPractice() {
+    mode = 'finished';
+    const { index, start, end } = practice, previous = practiceBest[index], best = !(previous <= elapsed);
+    if (best) practiceBest[index] = elapsed;
+    const target = ghost && (index === route.sectors.length - 1 ? ghost.time : ghost.timeAt(end)) - ghost.timeAt(start);
+    const report = ghost ? `<p class="medal-line"><b>${ghost.label} ${signed(elapsed - target)} s</b><span>${stageTime(target)} here</span></p>` : '';
+    finishSummary = { best, previous, report };
+    renderHud();
+    sound.splitChime?.(true);
+    sound.say(best && previous ? 'best' : 'done', { urgent: true });
+    setTimeout(() => {
+      if (mode === 'finished') sound.suspend().catch(() => {});
+    }, 2400);
+    showMenu(true, finishSummary);
+  }
   function finish() {
     mode = 'finished';
     const times = [...splits, elapsed];
@@ -265,6 +304,18 @@ export async function startRace({
     finishSummary = onFinish(elapsed, sectorDurations, Float32Array.from(trace), { amount: state.damage, bend: state.bend, dents: state.dents });
     track('game_end', { result: 'win', duration_seconds: Math.round(elapsed) });
     renderHud();
+    $('run-facts').innerHTML = [
+      ['Top speed', Math.round(facts.top * 3.6) + ' km/h'],
+      ['Longest jump', facts.jump > 1 ? Math.round(facts.jump) + ' m' : 'None'],
+      ['Sideways', facts.sideways.toFixed(1) + ' s'],
+      ['Off the road', facts.off.toFixed(1) + ' s'],
+    ].map(([name, value]) => `<div><dt>${name}</dt><dd>${value}</dd></div>`).join('');
+    worstSector = undefined;
+    if (ghost) {
+      const comparison = compareRuns({ trace: Float32Array.from(trace), time: elapsed }, ghost, route);
+      worstSector = comparison.worst.index;
+      drawGap($('gap-chart'), comparison, ghost, route);
+    }
     sound.splitChime?.(true);
     const spoken = sound.say(finishSummary.best ? 'best' : 'done', { urgent: true });
     setTimeout(() => {
@@ -378,7 +429,7 @@ export async function startRace({
       return false;
     };
     const analog = pad?.axes[0] || 0;
-    const digitalTarget = Number(down('right')) - Number(down('left'));
+    const digitalTarget = (Number(down('right')) - Number(down('left'))) * reach;
     const speedFactor = clamp((Math.abs(state.speed) - 6) / 20, 0, 1);
     const reversingOrCenter = digitalTarget === 0 || keySteer * digitalTarget < 0;
     const rampRate = reversingOrCenter ? 14.0 : 8.5 - 3.3 * speedFactor;
@@ -462,13 +513,13 @@ export async function startRace({
     const follows = next && next.distance - note.end < 90 ? next.jump ? 'Jump' : (next.grade ? (next.right ? 'R' : 'L') + next.grade : 'H' + (next.right ? 'R' : 'L')) : '';
     if (paceNext.textContent !== follows) paceNext.textContent = follows;
     pacePanel.hidden = !call;
-    const gap = ghost && mode === 'running' && state.distance > 25 ? elapsed - ghost.timeAt(state.distance) : null;
+    const gap = ghost && mode === 'running' && state.distance > (practice?.start ?? 0) + 25 ? elapsed + ghostLag() - ghost.timeAt(state.distance) : null;
     $('hud-gap').hidden = gap === null;
     if (gap !== null) {
       $('hud-gap').textContent = `${ghost.label} ${signed(gap)}`;
       $('hud-gap').dataset.delta = gap < 0 ? 'ahead' : 'behind';
     }
-    map(reverse, state, ghost && mode === 'running' ? ghost.at(elapsed) : null);
+    map(reverse, state, ghost && mode === 'running' ? ghost.at(elapsed + ghostLag()) : null);
     if (perfReadout) {
       const { fps, detail, scale, calls, triangles } = view.getStats();
       perfReadout.textContent = `${fps} fps · detail ${detail} · scale ${scale} · ${calls} calls · ${Math.round(triangles / 1000)}k tris`;
@@ -504,7 +555,7 @@ export async function startRace({
     } else {
       elapsed += activeDelta;
       penaltyMessage = Math.max(0, penaltyMessage - activeDelta);
-      $('countdown').hidden = elapsed > 0.75;
+      $('countdown').hidden = elapsed > 0.75 || state.distance > (practice?.lead ?? 0) + 8;
       accumulated += activeDelta;
       while (accumulated >= fixed) {
         const before = state.recoveries;
@@ -513,18 +564,27 @@ export async function startRace({
         shift = 0;
         record.step(input);
         stepVehicle(state, input, fixed, car, stage, route);
+        const speed = Math.abs(state.speed);
+        facts.top = Math.max(facts.top, speed);
+        if (speed > 6 && Math.abs(state.sideSpeed) > speed * 0.2) facts.sideways += fixed;
+        if (state.offRoad > 0.5) facts.off += fixed;
         if (state.air > 0.03) flight += Math.abs(state.speed) * fixed;
         else if (flight) {
+          facts.jump = Math.max(facts.jump, flight);
           if (flight > 7) showCameraToast(`Jump ${Math.round(flight)} m`);
           flight = 0;
         }
         if (state.recoveries !== before) recover();
         timing.advance(state);
+        if (practice && !practice.timed) {
+          elapsed = accumulated;
+          practice.timed = timing.recoverDistance() >= practice.start;
+        }
         accumulated -= fixed;
         // A recovery adds three seconds at once. The ghost waits them out.
         while ((trace.length / TRACE.length) * traceStep <= elapsed - accumulated) recordTrace(trace, state);
         const sector = route.sectors[splits.length];
-        if (splits.length < route.sectors.length - 1 && timing.recoverDistance() >= sector.end) {
+        if (!practice && splits.length < route.sectors.length - 1 && timing.recoverDistance() >= sector.end) {
           const split = Math.max(0, elapsed - accumulated);
           const duration = split - (splits.at(-1) ?? 0);
           splits.push(split);
@@ -539,8 +599,8 @@ export async function startRace({
           const gap = ghost ? split - ghost.timeAt(sector.end) : delta;
           if (gap !== null && !(notes[calledNotes]?.distance - state.distance < 6.5 * state.speed)) sound.say(gap < 0 ? 'ahead' : 'behind');
         }
-        if (timing.finished) {
-          finish();
+        if (practice ? timing.finished || timing.recoverDistance() >= practice.end : timing.finished) {
+          (practice ? finishPractice : finish)();
           break;
         }
       }
@@ -554,7 +614,7 @@ export async function startRace({
       view.drawGrid(state);
       return;
     }
-    const pose = ghost?.at(elapsed);
+    const pose = ghost?.at(elapsed + ghostLag());
     view.chase(pose && !pose.finished ? pose : null);
     view.draw(blendVehicle(shown, previous, state, accumulated / fixed), Math.min(delta, 0.15));
     // The view measures how enclosed the road is. The reverb follows it.
@@ -678,6 +738,12 @@ export async function startRace({
     view.reset();
     startCountdown();
   });
+  on($('practice'), 'click', () => {
+    if (practice) practice = undefined;
+    else setPractice(worstSector);
+    view.reset();
+    startCountdown();
+  });
   on($('recover'), 'click', () => {
     resume();
     recover();
@@ -688,17 +754,33 @@ export async function startRace({
     showCameraToast(view.changeCamera());
     canvas.focus();
   });
+  const showTouches = () => document.querySelectorAll('[data-drive]').forEach((b) =>
+    b.classList.toggle('active', [...touches.values()].includes(b.dataset.drive)));
   document.querySelectorAll('[data-drive]').forEach((b) => {
     on(b, 'pointerdown', (e) => {
       e.preventDefault();
       sound.unlockOnInput();
       b.setPointerCapture(e.pointerId);
       touches.set(e.pointerId, b.dataset.drive);
-      b.classList.add('active');
+      showTouches();
+      slide(e);
     });
+    // The wheel turns fully from the middle of a button outwards, less towards
+    // the gap between the two, and the thumb may cross over.
+    const steering = b.closest('.steering');
+    function slide(e) {
+      if (!steering || !touches.has(e.pointerId)) return;
+      const box = steering.getBoundingClientRect();
+      const turn = clamp((e.clientX - box.left - box.width / 2) / (box.width / 4), -1, 1);
+      reach = Math.abs(turn);
+      touches.set(e.pointerId, turn < 0 ? 'left' : 'right');
+      showTouches();
+    }
+    on(b, 'pointermove', slide);
     const release = (e) => {
       touches.delete(e.pointerId);
-      if (![...touches.values()].includes(b.dataset.drive)) b.classList.remove('active');
+      if (steering) reach = 1;
+      showTouches();
     };
     on(b, 'pointerup', release);
     on(b, 'pointercancel', release);
@@ -708,6 +790,10 @@ export async function startRace({
   $('restore-progress').hidden = true;
   $('camera-toast').hidden = true;
   onReady?.();
+  if (firstPractice !== null) {
+    setPractice(firstPractice);
+    view.reset();
+  }
   startCountdown();
   if (document.hidden) pause();
   last = performance.now();

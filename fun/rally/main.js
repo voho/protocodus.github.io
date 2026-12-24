@@ -259,6 +259,11 @@ $('stage-choice').addEventListener('click', (e) => {
   renderStage();
   $('stage-choice').querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
 });
+// The best medal so far for one direction and condition of a stage.
+function wonMedal(dir, id, s = stage) {
+  const r = record(dir, id, s), won = r && medalFor(r.time, medalTimes(s.id, dir, id, r.car));
+  return won ? medal(won.id) : '';
+}
 function renderWeather() {
   const rally = mode === 'rally';
   $('weather-shelf').hidden = mode === 'daily';
@@ -271,7 +276,7 @@ function renderWeather() {
       return `<button class="weather-card" data-condition="${c.id}" aria-pressed="${selected}" ${rally ? 'disabled' : ''}>
         <img src="${pictureOf(rally ? stageById(LEGS[i].stage) : stage, c, '-small')}" width="480" height="270" alt="" loading="lazy">
         <span class="weather-copy">${rally ? `<small>Leg ${i + 1} · ${stageById(LEGS[i].stage).name}</small>` : ''}<strong>${c.name}</strong><span>${note}</span></span>
-        ${driven && rally ? icon('check') : ''}
+        ${driven && rally ? icon('check') : ''}${!rally ? wonMedal(reverse, c.id) : ''}
       </button>`;
     })
     .join('');
@@ -474,6 +479,10 @@ $('stage-cards').addEventListener('click', (e) => {
 });
 $('sector-prev').onclick = () => showSector((sectorIndex + route.sectors.length - 1) % route.sectors.length);
 $('sector-next').onclick = () => showSector((sectorIndex + 1) % route.sectors.length);
+$('sector-practice').onclick = () => {
+  $('sector-dialog').close();
+  start(sectorIndex);
+};
 $('sector-close').onclick = () => $('sector-dialog').close();
 
 // Bronze, silver and gold are worth one, two and three points towards the liveries.
@@ -582,13 +591,27 @@ function renderRecords() {
     (c) => `<article class="record"><img src="${pictureOf(choice.stage, c, '-small')}" width="480" height="270" alt="" loading="lazy"><strong>${c.name}</strong>${[false, true]
       .map((dir) => {
         const r = record(dir, c.id, choice.stage);
-        const won = r && medalFor(r.time, medalTimes(choice.stage.id, dir, c.id, r.car));
-        return `<div><span>${dir ? 'Reverse' : 'Forward'}</span><time>${won ? medal(won.id) : ''}${r ? stageTime(r.time) : '—'}</time>
-          <small>${r ? carById(r.car).name : 'No finish yet'}</small></div>`;
+        return `<button data-run="${c.id}" data-reverse="${dir}"><span>${dir ? 'Reverse' : 'Forward'}</span><time>${wonMedal(dir, c.id, choice.stage)}${r ? stageTime(r.time) : '—'}</time>
+          <small>${r ? carById(r.car).name : 'No finish yet'}</small></button>`;
       })
       .join('')}</article>`,
   ).join('');
 }
+
+// A record opens its stage in the hub, ready to drive again.
+$('records').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-run]');
+  if (!b) return;
+  mode = 'trial';
+  Object.assign(choice, { condition: conditionById(b.dataset.run), reverse: b.dataset.reverse === 'true' });
+  save('mode', mode);
+  save('condition', choice.condition.id);
+  save('reverse', choice.reverse);
+  renderStage();
+  renderGarage();
+  panel('stages');
+  $('start').focus();
+});
 
 // The run to chase: a saved best, a simulated crew on medal pace, or in a
 // rally the crew one place ahead.
@@ -734,6 +757,7 @@ const loadTips = [
   'Tip: Tap Handbrake (Space) on hairpins to rotate the nose cleanly around the apex.',
   'Tip: Press C to switch between the chase, cockpit, bonnet and bumper cameras · M mutes audio.',
   'Tip: Too fast for the corners? Turn on help with braking under Controls.',
+  'Tip: The finish report names your weakest sector. One button starts it on its own, with the ghost beside you.',
   'Tip: Watch the replay after the finish. Press P there to stop and take a picture.',
   'Tip: Water and ice lie where the springs cross the road in the woods. Cross them with the wheel straight.',
 ];
@@ -772,7 +796,8 @@ function showLoading() {
   document.body.style.overflow = 'hidden';
 }
 
-function start() {
+// Drives the whole stage, or practises one sector of it.
+function start(practice = null) {
   if (activeLoad || race) return;
   closeShowroom();
   clearTimeout(releaseTimer);
@@ -791,6 +816,7 @@ function start() {
     if ($('load-phase').textContent !== phase) $('load-phase').textContent = phase;
   }
   session.leg = legIndex();
+  session.practice = practice;
   previousLoad = (async () => {
     try {
       // A cancelled load may still own a compiler request. Serialize access
@@ -826,6 +852,7 @@ function start() {
         car,
         condition,
         gameMode: mode === 'trial' ? 'time_trial' : mode,
+        practice,
         legLabel: mode === 'rally' ? `Leg ${session.leg + 1} / ${directionName()}` : codeOf(stage) + ' / ' + directionName(),
         // Damage slows the car in a rally. In a time trial it only shows.
         // Show the keys until the first finish.
@@ -885,7 +912,7 @@ $('start').onclick = () => {
   if (mode === 'rally' && rallyDone()) $('new-rally').click();
   else start();
 };
-$('load-retry').onclick = start;
+$('load-retry').onclick = () => start(session.practice);
 $('load-exit').onclick = exitRace;
 window.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && !$('loading').hidden && !$('race').hidden) {
