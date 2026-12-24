@@ -416,7 +416,7 @@ export function createStageEffects(scene, car) {
     for (let i = 0; i < 4; i++) {
       const wOff = state.wheelOff ? state.wheelOff[i] : i < 2 ? state.frontOff || 0 : state.rearOff || 0;
       const wSlip = state.wheelSlip ? state.wheelSlip[i] : state.slip || 0;
-      if ((loose || wOff > 0.14 || wSlip > 0.45) && speed > 5) {
+      if ((loose || wOff > 0.14 || wSlip > 0.45) && speed > 5 && !(state.air > 0.03)) {
         gravelBudgets[i] += Math.min(24, wOff * 16 + wSlip * 14 + (loose ? speed * 0.12 : 0)) * dt;
       }
       if (gravelBudgets[i] >= 1) {

@@ -543,7 +543,7 @@ export function* buildRoadSteps(ctx) {
   macro.colorSpace = THREE.NoColorSpace;
   const dirt = texture('geology/sand-grit'),
     leaves = texture('forest_floor');
-  const cracked = texture('asphalt_02');
+  const cracked = loose ? null : texture('asphalt_02');
   const advanced = Boolean(ctx.caps?.advanced);
   road.onBeforeCompile = (shader) => {
     shader.uniforms.surfaceRange = ctx.surfaceReliefRange;

@@ -88,7 +88,7 @@ export function tyreMarks(scene, car) {
 
   function update(s, route) {
     const absSpeed = Math.abs(s.speed || 0);
-    if (absSpeed < 2.5) {
+    if (absSpeed < 2.5 || s.air > 0.03) {
       breakContact();
       return;
     }

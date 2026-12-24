@@ -34,11 +34,19 @@ export function racingLine(route, margin = 1.35) {
     const before = Math.atan2(x[i] - x[i - 3], z[i - 3] - z[i]), after = Math.atan2(x[i + 3] - x[i], z[i] - z[i + 3]);
     curvature[i] = wrap(after - before) / (3 * spacing);
   }
-  return { count, x, z, curvature, grade: road.map((p) => p.grade) };
+  // The speed at which the car would just lose touch with each hump.
+  const lift = new Float64Array(count).fill(Infinity);
+  for (const { distance, height, reach } of route.jumps ?? [])
+    for (let i = Math.floor((distance - reach) / spacing); i * spacing < distance; i++)
+      if (i >= 0) lift[i] = (reach / Math.PI) * Math.sqrt(19.6 / height);
+  return { count, x, z, curvature, lift, grade: road.map((p) => p.grade) };
 }
 
 export function planPace(line, { corner, brake, top }) {
-  const speed = Float64Array.from(line.curvature, (k) => Math.min(top, Math.sqrt(corner / Math.max(1e-4, Math.abs(k)))));
+  // Good crews fly, but not so far that they land in the next corner.
+  const daring = 0.75 + corner * 0.045;
+  const speed = Float64Array.from(line.curvature, (k, i) =>
+    Math.min(top, line.lift[i] * daring, Math.sqrt(corner / Math.max(1e-4, Math.abs(k)))));
   // A tyre that corners hard has little left for the brakes or the engine.
   const spare = (i, v) => Math.sqrt(Math.max(0.03, 1 - ((v * v * Math.abs(line.curvature[i])) / corner) ** 2));
   for (let i = line.count - 2; i >= 0; i--) {

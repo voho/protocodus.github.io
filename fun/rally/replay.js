@@ -87,7 +87,10 @@ export function createDirector(route) {
   function roadside(car) {
     const lead = clamp(car.speed * 2.1, 26, 70);
     let best = null, most = 0;
-    for (const ahead of [lead, lead * 0.75, lead * 1.25]) {
+    // Nobody films a rally and misses the jump: stand just past where the cars land.
+    const jump = route.jumps.find(({ distance }) => distance > car.distance + 12 && distance < car.distance + 110);
+    const places = jump ? [jump.distance + 34 - car.distance] : [lead, lead * 0.75, lead * 1.25];
+    for (const ahead of places) {
       const at = car.distance + ahead;
       if (at > route.length + 8) continue;
       const p = route.sample(Math.min(route.length, at)), over = Math.max(0, at - route.length);
@@ -110,6 +113,7 @@ export function createDirector(route) {
 
   function cut(car) {
     kind = programme[turn++ % programme.length];
+    if (route.jumps.some(({ distance }) => distance > car.distance + 12 && distance < car.distance + 110)) kind = 'side';
     // A crane needs open sky, and the crown of the road hides a low camera.
     if (kind === 'crane' && (car.openness ?? 1) < 0.72) kind = 'lead';
     post = kind === 'side' ? roadside(car) : null;

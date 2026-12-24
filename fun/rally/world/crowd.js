@@ -192,6 +192,7 @@ const vest = 0xff5a0a;
 // Where to stand: [middle of the group, half-length, sides].
 function zones(route) {
   const list = [[15, 24, [-1, 1]], [route.length - 16, 26, [-1, 1]]];
+  for (const jump of route.jumps) list.push([jump.distance + 14, 20, [-1, 1]]);
   for (const note of makePaceNotes(route)) {
     if (note.label !== 'Hairpin' && note.label !== 'Tight') continue;
     const inside = note.right ? 1 : -1;

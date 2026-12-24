@@ -180,7 +180,9 @@ export function makeTyreSpray(scene, car) {
       let kind = 0;
       let rate = 0;
       let intensity = 0;
-      if (weather.snow.value) {
+      if (state.air > 0.03) {
+        // Nothing touches the ground.
+      } else if (weather.snow.value) {
         kind = 4;
         intensity = Math.max(wOff, wSlip, landing * 0.8);
         rate = speed > 4 ? Math.min(40, speed * 0.7 + intensity * 18) : 0;

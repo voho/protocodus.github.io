@@ -2028,6 +2028,8 @@ kbd {
 }
 #pace-note[data-severity="Fast"] { border-left-color: #5ee3a0; }
 #pace-note[data-severity="Fast"] > svg { stroke: #5ee3a0; }
+#pace-note[data-severity="Jump"] { border-left-color: #7cc4ff; }
+#pace-note[data-severity="Jump"] > svg { stroke: #7cc4ff; }
 #pace-note[data-severity="Medium"] { border-left-color: #ffd166; }
 #pace-note[data-severity="Medium"] > svg { stroke: #ffd166; }
 #pace-note[data-severity="Tight"] { border-left-color: #ff8a47; }

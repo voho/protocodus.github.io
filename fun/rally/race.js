@@ -359,10 +359,10 @@ export async function startRace({
       severity = 'WrongWay';
     } else if (note && note.distance - state.distance < Math.max(55, Math.abs(state.speed) * 4.5)) {
       const meters = Math.max(0, Math.round((note.distance - state.distance) / 5) * 5);
-      turn = note.right ? 'right' : 'left';
+      turn = note.jump ? '' : note.right ? 'right' : 'left';
       symbol = '#bend-' + note.symbol;
       severity = note.symbol;
-      call = (note.grade ? `${turn} ${note.grade}` : `Hairpin ${turn}`) + (note.shape ? ' ' + note.shape : '');
+      call = note.jump ? 'Jump' : (note.grade ? `${turn} ${note.grade}` : `Hairpin ${turn}`) + (note.shape ? ' ' + note.shape : '');
       next = notes[notes.indexOf(note) + 1];
       distance = meters > 5 ? ' ' + meters + ' m' : ' Now';
     } else if (route.length - state.distance < 90) call = 'Finish';
@@ -371,7 +371,7 @@ export async function startRace({
     if (pacePanel.dataset.turn !== turn) pacePanel.dataset.turn = turn;
     if (pacePanel.dataset.severity !== severity) pacePanel.dataset.severity = severity;
     if (symbol && paceSymbol.getAttribute('href') !== symbol) paceSymbol.setAttribute('href', symbol);
-    const follows = next && next.distance - note.end < 90 ? (next.grade ? (next.right ? 'R' : 'L') + next.grade : 'H' + (next.right ? 'R' : 'L')) : '';
+    const follows = next && next.distance - note.end < 90 ? next.jump ? 'Jump' : (next.grade ? (next.right ? 'R' : 'L') + next.grade : 'H' + (next.right ? 'R' : 'L')) : '';
     if (paceNext.textContent !== follows) paceNext.textContent = follows;
     pacePanel.hidden = !call;
     const gap = ghost && mode === 'running' && state.distance > 25 ? elapsed - ghost.timeAt(state.distance) : null;

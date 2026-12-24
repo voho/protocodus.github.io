@@ -437,7 +437,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       const absSpeed = Math.abs(s.speed || 0);
       visualDirt = Math.min(
         0.85,
-        visualDirt + dt * absSpeed * (0.00018 + 0.0022 * (s.offRoad || 0) + 0.0009 * (s.wetness || 0)),
+        visualDirt + dt * absSpeed * ((s.surface === 'gravel' ? 0.00032 : 0.00018) + 0.0022 * (s.offRoad || 0) + 0.0009 * (s.wetness || 0)),
       );
       if ((s.braking || 0) > 0.12 && absSpeed > 4) {
         visualBrakeHeat = Math.min(1, visualBrakeHeat + dt * s.braking * Math.min(1, absSpeed / 25) * 0.65);
@@ -495,7 +495,8 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       const lookPitch = (s.pitch ?? s.groundPitch ?? 0) * 0.72 + Math.atan(aheadGrade || 0) * 0.28;
       eye.set(
         s.x - fx * trail + cs * driftSwing,
-        bodyY + 2.38 + speed * 0.010 - Math.sin(s.pitch ?? s.groundPitch ?? 0) * trail,
+        // Hang back a little in the air, so that the car is seen to rise.
+        bodyY - (s.air || 0) * 0.5 + 2.38 + speed * 0.010 - Math.sin(s.pitch ?? s.groundPitch ?? 0) * trail,
         s.z - fz * trail + fx * driftSwing,
       );
       eye.y = Math.max(eye.y, route.heightAt(eye.x, eye.z, s.distance) + 0.8);

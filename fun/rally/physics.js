@@ -109,11 +109,11 @@ export function resetVehicle(state, route, distance = 0, mass = 1250) {
     roll: 0, pitch: Math.atan(road.grade || 0), groundPitch: Math.atan(road.grade || 0),
     groundRoll: 0, wheelSpin: 0, frontWheelSpin: 0, rearWheelSpin: 0,
     supportY: road.y, sprungY: road.y, bodyHeave: 0,
-    verticalSpeed: 0, rollRate: 0, pitchRate: 0, frontOff: 0, rearOff: 0, brakePressure: 0, absPhase: 0,
+    verticalSpeed: 0, air: 0, rollRate: 0, pitchRate: 0, frontOff: 0, rearOff: 0, brakePressure: 0, absPhase: 0,
     normalLoad: 1, contactLoad: 1, prevNormalLoad: 1, aeroDownforce: 0, steerTorque: 0,
     slip: 0, wetness: 0, offRoad: 0, accelLong: 0, accelSide: 0, impact: 0,
     engineLoad: 0, boost: 0, braking: 0, brakeHeat: 0, tyreTemp: 0.25, backfire: 0, turboBlowoff: 0,
-    bumpIntensity: 0, landingImpact: 0, driftAngle: 0, lateralG: 0, longitudinalG: 0,
+    bumpIntensity: 0, landingImpact: 0, air: 0, driftAngle: 0, lateralG: 0, longitudinalG: 0,
     prevLoad: 0, prevBoost: 0, prevGear: 1,
     surface: state.snow ? 'snow' : road.surface || state.defaultSurface
   });
@@ -412,8 +412,10 @@ function followTerrain(state, route, road, dt, mass = 1250) {
     state.rollRate += (tauRoll / rates.iRoll) * dt;
     const nextPitch = state.pitch + state.pitchRate * dt;
     const nextRoll = state.roll + state.rollRate * dt;
-    state.pitch = clamp(nextPitch, state.groundPitch - .095, state.groundPitch + .095);
-    state.roll = clamp(nextRoll, state.groundRoll - .12, state.groundRoll + .12);
+    // In the air the body turns freely until the ground comes up to meet it.
+    const freedom = Math.min(.22, state.air * .6);
+    state.pitch = clamp(nextPitch, state.groundPitch - .095 - freedom, state.groundPitch + .095 + freedom);
+    state.roll = clamp(nextRoll, state.groundRoll - .12 - freedom, state.groundRoll + .12 + freedom);
     if (state.pitch !== nextPitch) state.pitchRate *= 0.2;
     if (state.roll !== nextRoll) state.rollRate *= 0.2;
 
@@ -449,18 +451,18 @@ function followTerrain(state, route, road, dt, mass = 1250) {
   }
   const lift = Math.max(axleLift, undertray - .095);
   support += lift;
-  state.supportY = support;
   let unloaded = 0;
   for (let i = 0; i < 4; i++) {
     const corner = i === 0 || i === 3 ? twist : -twist;
     const travel = (corner - lift) / up;
     state.wheelTravel[i] = clamp(travel, -.145, .104);
-    state.wheelWorldOffset[i] = clamp(wc[i] - support, -0.34, 0.34);
     unloaded += smooth(.11, .23, -travel);
   }
   state.contactLoad = 1 - .10 * unloaded;
 
   if (dt === 0) {
+    state.air = 0;
+    settleWheels(state, support);
     state.bodyHeave = Math.max(0, undertray - lift);
     state.sprungY = support + state.bodyHeave;
     return;
@@ -468,16 +470,31 @@ function followTerrain(state, route, road, dt, mass = 1250) {
   const supportRate = clamp(incline * state.speed + bank * state.sideSpeed, -8, 8);
   const minimum = Math.max(-.080, undertray - lift);
   const relative = state.sprungY - support;
-  state.bodyHeave = clamp(relative, minimum, Math.max(.14, minimum));
+  const droop = Math.max(.14, minimum);
+  const wasFlying = state.air > .02;
+  // Beyond full droop the tyres leave the road and gravity alone brings the car
+  // back. The whole car is then drawn above the ground, not only its body.
+  state.air = Math.max(0, relative - droop);
+  if (state.air > 0) state.contactLoad *= 1 - smooth(0, .05, state.air);
+  settleWheels(state, support);
+  state.bodyHeave = clamp(relative, minimum, droop);
   state.landingImpact *= Math.exp(-dt * 6);
   if ((state.prevNormalLoad < 0.80 && totalAccel > 7.0) || (relative < minimum - 0.002 && state.verticalSpeed < supportRate - 0.45)) {
     state.landingImpact = Math.max(state.landingImpact, clamp(Math.abs(totalAccel) / 22, 0.2, 1));
   }
+  if (wasFlying && state.air <= .02)
+    state.landingImpact = Math.max(state.landingImpact, clamp((supportRate - state.verticalSpeed) / 4, .25, 1));
   state.prevNormalLoad = state.normalLoad;
-  if (state.bodyHeave !== relative) {
-    state.sprungY = support + state.bodyHeave;
-    state.verticalSpeed = relative < minimum ? Math.max(supportRate, state.verticalSpeed) : Math.min(supportRate, state.verticalSpeed);
+  if (relative < minimum) {
+    state.sprungY = support + minimum;
+    state.verticalSpeed = Math.max(supportRate, state.verticalSpeed);
   }
+}
+
+function settleWheels(state, support) {
+  state.supportY = support + state.air;
+  const lowest = Math.min(0, state.air * 2 - .34);
+  for (let i = 0; i < 4; i++) state.wheelWorldOffset[i] = clamp(state.wheelContactY[i] - state.supportY, lowest, .34);
 }
 
 // Calibrated rack lock decreases with speed. Small key presses at motorway

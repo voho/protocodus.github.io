@@ -1047,7 +1047,8 @@ export function createAudio() {
       const wetness = clamp(finite(state.wetness), 0, 1);
       const grit = Math.max(offRoad, surface === 'gravel' ? 0.95 : surface === 'snow' ? 0.5 : surface === 'broken tarmac' ? 0.38 : 0.10);
       const boost = clamp(finite(state.boost, (rpm - 1900) / 3700), 0, 1);
-      const rolling = Math.min(1, speed / 28);
+      // Off the ground the road goes quiet and only the engine is left.
+      const rolling = finite(state.air) > 0.03 ? 0 : Math.min(1, speed / 28);
       const slip = clamp(finite(state.slip), 0, 1);
       const distance = finite(state.distance);
       const far = Math.max(0, finite(around.far));
@@ -1224,7 +1225,7 @@ export function createAudio() {
         if (i & 1) right += scrub;
         else left += scrub;
       }
-      const scrub = Math.min(1.4, (left + right) * 0.5);
+      const scrub = rolling ? Math.min(1.4, (left + right) * 0.5) : 0;
       const chatter = Math.sin(now * 29) * 35;
       const skidLevel = scrub * (1 - grit * 0.85) * (1 - wetness * 0.72) * 0.26 * Math.min(1, speed / 4);
       const hasRealSkid = Boolean(activeFxLoops.skid);

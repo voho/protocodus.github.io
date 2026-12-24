@@ -92,6 +92,7 @@ export const sites = {
       ['Hrubá Skála', 0.735, 0.955],
     ],
     brook: 0.678,
+    jumps: [],
     // Station, source side, half-length in metres, reach.
     seeps: [
       [0.241, 1, 34, 0.72], [0.282, -1, 40, 0.90], [0.331, 1, 32, 0.83],
@@ -281,6 +282,9 @@ export const sites = {
       ['Troskovice', 0.665, 0.9],
     ],
     brook: 0.13,
+    // Station, height, and half-length in metres. The road rises and falls away
+    // over these humps, so a fast car leaves the ground in either direction.
+    jumps: [[0.029, 1.0, 17], [0.829, 1.35, 19], [0.886, 0.95, 17]],
     seeps: [
       [0.19, 1, 30, 0.7], [0.27, -1, 34, 0.9], [0.55, 1, 26, 0.6], [0.72, 1, 38, 0.95], [0.78, -1, 30, 0.8],
     ],

@@ -17,6 +17,7 @@ export function driveRoute(base, reverse) {
   return {
     ...base,
     character: (d) => base.character(base.length - d),
+    jumps: base.jumps.map((jump) => ({ ...jump, distance: base.length - jump.distance })).reverse(),
     points: base.points.slice().reverse().map(flip),
     sectors: base.sectors
       .slice()
@@ -103,11 +104,18 @@ export function makePaceNotes(route) {
   return notes;
 }
 
+const jumpNotes = (route) =>
+  route.jumps.map(({ distance, reach }) => ({ distance: distance - reach, end: distance + reach, label: 'Jump', jump: true }));
+
 // What the co-driver reads for each corner: a grade from the tightest radius
 // (1 is walking pace, 6 is nearly flat), how the corner changes, and what follows.
 export function readNotes(route) {
-  const notes = makePaceNotes(route);
+  const notes = [...makePaceNotes(route), ...jumpNotes(route)].sort((a, b) => a.distance - b.distance);
   return notes.map((note, i) => {
+    const gap = i ? note.distance - notes[i - 1].end : Infinity;
+    // Calls that run together are read as one sentence.
+    const link = gap < 20 ? 'into' : gap < 32 ? 'and' : '';
+    if (note.jump) return { ...note, shape: '', symbol: 'Jump', link };
     const bends = [];
     for (let d = note.distance; d <= note.end; d += 3)
       bends.push(Math.abs(turnAngle(route.sample(d - 6).heading, route.sample(d + 6).heading)) / 12);
@@ -118,20 +126,18 @@ export function readNotes(route) {
     const grade = hairpin ? 0 : 1 + [20, 28, 41, 48, 58].filter((limit) => radius > limit).length;
     const length = note.end - note.distance;
     const shape = exit > entry * 1.45 ? 'tightens' : entry > exit * 1.45 ? 'opens' : length > 150 ? 'long' : '';
-    const gap = i ? note.distance - notes[i - 1].end : Infinity;
     return {
       ...note,
       grade,
       shape,
       symbol: ['Hairpin', 'Tight', 'Tight', 'Tight', 'Medium', 'Fast', 'Fast'][grade],
-      // Corners that run together are read as one sentence.
-      link: gap < 20 ? 'into' : gap < 32 ? 'and' : '',
+      link,
     };
   });
 }
 const numbers = ['', 'one', 'two', 'three', 'four', 'five', 'six'];
 export const noteWords = (note) =>
-  [note.link, note.grade ? (note.right ? 'right' : 'left') : 'hairpin', note.grade ? numbers[note.grade] : note.right ? 'right' : 'left', note.shape]
+  (note.jump ? [note.link, 'jump'] : [note.link, note.grade ? (note.right ? 'right' : 'left') : 'hairpin', note.grade ? numbers[note.grade] : note.right ? 'right' : 'left', note.shape])
     .filter(Boolean)
     .join(' ');
 

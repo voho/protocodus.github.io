@@ -66,6 +66,7 @@ export function createRouteLayout(stage) {
   const segments = Math.ceil(length / 3.5);
   const step = length / segments;
   const surface = stage.surface.toLowerCase();
+  const jumps = site.jumps.map(([station, height, reach]) => ({ distance: station * length, height, reach }));
   const points = [];
   const v = new Vector3(),
     dir = new Vector3();
@@ -75,15 +76,22 @@ export function createRouteLayout(stage) {
     curve.getPoint(parameter, v);
     curve.getTangent(parameter, dir);
     const distance = t * length;
+    let y = v.y, grade = dir.y / Math.hypot(dir.x, dir.z);
+    for (const jump of jumps) {
+      const phase = (distance - jump.distance) / jump.reach;
+      if (Math.abs(phase) >= 1) continue;
+      y += jump.height * (0.5 + 0.5 * Math.cos(Math.PI * phase));
+      grade -= jump.height * 0.5 * Math.PI / jump.reach * Math.sin(Math.PI * phase);
+    }
     points.push({
       x: v.x,
-      y: v.y,
+      y,
       z: v.z,
       distance,
       surface,
       width: site.width + 0.44 * Math.sin(distance / 63) + 0.24 * Math.cos(distance / 33),
       heading: Math.atan2(dir.x, -dir.z),
-      grade: dir.y / Math.hypot(dir.x, dir.z),
+      grade,
     });
   }
   surveyPavement(points, step, length, site.seeps);
@@ -182,5 +190,5 @@ export function createRouteLayout(stage) {
     end: (site.sectors[i + 1]?.[1] ?? 1) * length,
     viewpoint: viewpoint * length,
   }));
-  return { site, character, length, points, sample, sampleInto, project, projectInto, sectors, bounds };
+  return { site, character, jumps, length, points, sample, sampleInto, project, projectInto, sectors, bounds };
 }
