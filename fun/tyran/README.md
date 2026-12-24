@@ -52,7 +52,7 @@ All successful primary, plasma and nova volleys divert reactor power from shield
 
 **Phase dash and Overdrive.** A dash covers about 250 units in 0.17 seconds, in the steered direction or forward. For 0.3 seconds the ship is out of phase: it takes no damage, passes through hulls and swallows hostile rounds. It recovers in 1.5 seconds. Kills, grazes and swallowed rounds fill the Overdrive meter. A full meter buys six seconds in which hostile ships and rounds run at half speed while the pilot fires 35% faster for 30% more damage. Two arcs beside the ship show both states: charge on the left, dash recovery on the right.
 
-**Modifications** (`perks.js`). Each cleared sector offers three of fifteen campaign modifications and one of them is free. They stack up to their rank limit and last for the campaign: shorter dash recovery, longer Overdrive, faster charging, repairs on kills, exploding hulls, critical hits, homing missiles, a shield that answers hits, a blast after each dash and more. The offer comes from the campaign salt, so reloading the shop shows the same three.
+**Modifications** (`perks.js`). Each cleared sector offers three of fifteen campaign modifications and one of them is free. They stack up to their rank limit and last for the campaign: shorter dash recovery, longer Overdrive, faster charging, repairs on kills, exploding hulls, critical hits, homing missiles, a shield that answers hits, a blast after each dash and more. The offer comes from the campaign salt, so reloading the shop shows the same three. Six pairs open a **fusion** once both are fitted, and it takes the first place in the offer until the pilot chooses it: bursting rack missiles, a laser that shoots back, a dash that burns rounds, stronger critical hits, an Overdrive that near misses extend, and kills that restore shield. A card names what it fuses with.
 
 **Signature attacks** (`guardians.js`). Each of the ten guardians has one attack of its own, such as a sweeping beam, a lunge or homing rounds. It is announced 1.2 seconds ahead and stays within the hostile-projectile ceiling. Below 30% hull a guardian alternates it with an attack borrowed from another environment. From the fifth sector on it also raises **shield pods** each time it enters a new phase: three, then four small hulls that circle it and stop every round they meet. Piercing, homing and splash weapons get past them. Guardians and midbosses also burn: fires break out on their wings one by one as the hull weakens. When the guardian of the tenth environment falls, the ground under the arena is razed and the next hangar opens with a closing scene.
 
@@ -166,6 +166,9 @@ The city sector trims its blocks with neon and runs two-way traffic along every 
 | `hazards.js` | Environmental strikes: which environments have them, their schedule and warning time |
 | `dreadnought.js` | Dreadnought hull, reactor and shutter artwork, painted from the material and structure atlases |
 | `medals.js` | Lifetime record and the medals read from it |
+| `paints.js` | Ship liveries and the medals that open them |
+| `rival.js` | The rival: names, meetings, movement and fire patterns |
+| `escort.js` | The transport, its raiders and the pay |
 | `frames.js` | The three pilot ships: cost, multipliers and artwork |
 | `contracts.js` | Optional handicaps for the next sector: catalogue, pay and the salted three-way offer |
 | `daily.js` | The daily flight: loadout from the UTC date, best score and streak |

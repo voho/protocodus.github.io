@@ -4,7 +4,7 @@ import { ENEMY_TYPES, SHIP_PALETTES, drawShip, paintPreview, warmShipSprites, wa
 import { createCampaign, beginLevel, update, buyUpgrade, upgradeCost, UPGRADES, WEAPONS, BULLET_SPECTRUM, MAX_UPGRADE, clamp, selectWeapon, shipStats, flightStats, weaponStats, bossWeakPointPosition, applyGroundReward,
   PRIMARIES, SECONDARIES, SUPPLIES, buyGear, buySupply, supplyCost, supplyStock, primaryStats, firingInterval, MAX_POWER, SHIELD_FIRING_RECHARGE, SHIELD_REST_RECHARGE, freshSalt,
   resumeFromCheckpoint, sectorClearBonus, choosePerk, dashCooldown, overdriveTime, OVERDRIVE_FULL, GAUNTLET, challengeSector } from './sim.js';
-import { PERKS, perkInfo, perkRank } from './perks.js';
+import { PERKS, perkInfo, perkRank, fusionPartner } from './perks.js';
 import { contractInfo, signContract } from './contracts.js';
 import { FRAMES } from './frames.js';
 import { PAINTS, paintInfo } from './paints.js';
@@ -730,7 +730,7 @@ function renderDebrief() {
   }
   const next = nextSector(state.level), { objectives: goals, encounters } = createDirector(next, state.salt);
   // A pilot can shop for what the scouts have seen.
-  const seen = [{ night: 'Night', dusk: 'Dusk', dawn: 'Dawn' }[sectorSky(next, state.salt)], ...['dreadnought', 'gale', 'carrier'].map(kind => encounters.some(entry => entry.kind === kind) && ENCOUNTER_BRIEFS[kind].label)].filter(Boolean);
+  const seen = [{ night: 'Night', dusk: 'Dusk', dawn: 'Dawn' }[sectorSky(next, state.salt)], ...['dreadnought', 'rival', 'escort', 'gale', 'carrier'].map(kind => encounters.some(entry => entry.kind === kind) && ENCOUNTER_BRIEFS[kind].label)].filter(Boolean);
   if (!state.gauntlet) cells.push(`<div><dt>Next sector goals</dt><dd>${String(next + 1).padStart(2, '0')}<small>${goals.map(objectiveLabel).join(' · ')}</small>${seen.length ? `<small>Scouts report: ${seen.join(', ').toLowerCase()}</small>` : ''}</dd></div>`);
   $('hangar-debrief').innerHTML = cells.join('');
 }
@@ -758,8 +758,9 @@ function renderPerks() {
   setHidden($('perk-rule'), !draft.length && !fitted.length);
   setText($('perk-note'), draft.length ? 'Choose one, free' : 'Fitted for this campaign');
   $('perk-list').innerHTML = draft.map(id => {
-    const perk = perkInfo(id), rank = perkRank(state, id);
-    return `<button type="button" class="upgrade-card perk-card" data-perk="${id}" data-analytics-cta="tyran_perk_${id}" data-analytics-action="choose_perk"><span class="perk-icon" aria-hidden="true">${perk.icon}</span><span class="upgrade-level">${perk.max > 1 ? `Rank ${rank + 1} / ${perk.max}` : 'Unique'}</span><span class="upgrade-name">${perk.name}</span><span class="upgrade-description">${perk.text}</span></button>`;
+    const perk = perkInfo(id), rank = perkRank(state, id), partner = fusionPartner(id);
+    const level = perk.needs ? `Fusion · ${perk.needs.map(need => perkInfo(need).name).join(' + ')}` : perk.max > 1 ? `Rank ${rank + 1} / ${perk.max}` : 'Unique';
+    return `<button type="button" class="upgrade-card perk-card" data-fusion="${Boolean(perk.needs)}" data-perk="${id}" data-analytics-cta="tyran_perk_${id}" data-analytics-action="choose_perk"><span class="perk-icon" aria-hidden="true">${perk.icon}</span><span class="upgrade-level">${level}</span><span class="upgrade-name">${perk.name}</span><span class="upgrade-description">${perk.text}</span>${partner ? `<span class="perk-pair" data-ready="${perkRank(state, partner.id) > 0}">Fuses with ${partner.name}</span>` : ''}</button>`;
   }).join('');
   setHidden($('perk-list'), !draft.length);
   $('perk-fitted').innerHTML = fitted.map(perk => `<li title="${perk.text}"><b aria-hidden="true">${perk.icon}</b> ${perk.name}${perk.max > 1 ? ` <small>${perkRank(state, perk.id)}</small>` : ''}</li>`).join('');

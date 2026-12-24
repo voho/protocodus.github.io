@@ -71,6 +71,18 @@ check('each sector offers three different modifications, stable for a save', () 
   s.perks = Object.fromEntries(PERKS.map(perk => [perk.id, perk.max])); assert.deepEqual(draftPerks(s), []);
   assert.deepEqual(normalizePerks({ phase: 99, bogus: 3, magnet: -1 }), { phase: 3 });
 });
+check('two matching modifications open their fusion', () => {
+  const s = arena(), p = s.players[0];
+  assert(PERKS.filter(perk => perk.needs).every(perk => perk.needs.every(id => PERKS.some(other => other.id === id && !other.needs))));
+  s.perks = { rack: 1 }; assert(!draftPerks(s).some(id => PERKS.find(perk => perk.id === id).needs));
+  s.perks = { rack: 1, volatile: 1 }; assert.equal(draftPerks(s)[0], 'cluster'); assert.equal(new Set(draftPerks(s)).size, 3);
+  s.perks.cluster = 1; assert(!draftPerks(s).includes('cluster'));
+  update(s, STEP, [{ fire: true }]); assert(s.bullets.some(b => b.splash === 95), 'missiles burst');
+  s.bullets = []; s.perks = { interceptor: 3, mirror: 1, aegis: 1 }; s.bullets.push(round(p.x, p.y - 100)); update(s, STEP, [{}]);
+  assert(s.bullets.some(b => b.team === 0 && b.homing), 'the laser answers');
+  s.bullets = []; s.perks = { phase: 1, wake: 1, comet: 1 }; run(s, .1, { dash: true, x: 1 }); s.bullets.push(round(p.x + 160, p.y - 60)); run(s, .15);
+  assert(!s.bullets.some(b => b.team < 0), 'the dash blast burns rounds');
+});
 check('modifications do what they say', () => {
   const s = arena(), p = s.players[0], base = dashCooldown(s);
   s.perks = { phase: 1, overdrive: 2, nanites: 1, volatile: 3, reserve: 1, interceptor: 3 };

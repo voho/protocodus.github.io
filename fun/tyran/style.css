@@ -499,6 +499,8 @@ body[data-scene=end] #end-screen{backdrop-filter:none}
 .perk-list{grid-template-columns:repeat(3,minmax(0,1fr))}
 .perk-list .perk-card{display:flex;flex-direction:column;align-items:center;padding:16px 14px;border-color:#ffd35c4d;background:#ffd35c0d}
 .perk-card:hover{border-color:#ffd35ca6;background:#ffd35c1c}
+.perk-card[data-fusion=true]{border-color:#ffd35c;background:linear-gradient(#ffd35c30,#ff8a5c1f);box-shadow:0 0 26px #ffd35c2b}
+.perk-pair{margin-top:8px;font-size:12px;color:#8fa396}.perk-pair[data-ready=true]{color:#ffd98a}
 .perk-icon{display:block;margin-bottom:8px;font-size:24px;line-height:28px;color:#ffd98a}
 .perk-card .upgrade-level,.perk-card .upgrade-name,.perk-card .upgrade-description{display:block}
 .perk-card .upgrade-description{margin-top:6px;font-size:14px;line-height:1.45}

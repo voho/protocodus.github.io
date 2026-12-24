@@ -16,9 +16,18 @@ export const PERKS = Object.freeze([
   { id: 'salvage', name: 'Salvage rights', icon: '$', max: 3, text: 'Kills pay 12% more credits.' },
   { id: 'nova', name: 'Nova amplifier', icon: '✺', max: 2, text: 'Novas hit 35% harder and one more charge waits at each launch.' },
   { id: 'reserve', name: 'Emergency cell', icon: '♥', max: 1, text: 'Once per sector, survive a lethal hit with 30% hull.' },
+  // Fusions: offered first once both of the modifications they need are fitted.
+  { id: 'cluster', name: 'Cluster warheads', icon: '❋', max: 1, needs: ['rack', 'volatile'], text: 'Rack missiles burst and hurt everything around their target.' },
+  { id: 'aegis', name: 'Aegis', icon: '⛊', max: 1, needs: ['interceptor', 'mirror'], text: 'Every round your laser burns is answered with a homing bolt.' },
+  { id: 'comet', name: 'Comet drive', icon: '☄', max: 1, needs: ['phase', 'wake'], text: 'The dash blast hits twice as hard and burns hostile rounds.' },
+  { id: 'railcore', name: 'Rail core', icon: '⟟', max: 1, needs: ['optics', 'rounds'], text: 'Critical shots deal 5 times the damage.' },
+  { id: 'perpetual', name: 'Perpetual motion', icon: '∞', max: 1, needs: ['overdrive', 'capacitor'], text: 'Each near miss during Overdrive makes it last 0.3 seconds longer.' },
+  { id: 'recycler', name: 'Recycler', icon: '♻', max: 1, needs: ['nanites', 'salvage'], text: 'Every kill also restores 2 shield.' },
 ]);
 const byId = new Map(PERKS.map(perk => [perk.id, perk]));
 export const perkInfo = id => byId.get(id);
+/** What a modification can be fused with, or null. */
+export const fusionPartner = id => { const pair = PERKS.find(perk => perk.needs?.includes(id))?.needs; return pair ? perkInfo(pair.find(other => other !== id)) : null; };
 export const perkRank = (s, id) => s.perks?.[id] || 0;
 
 /** Keep only known perks at legal ranks, e.g. from a save. */
@@ -33,9 +42,10 @@ export function normalizePerks(raw) {
 
 /** Three different upgrades that still have a rank left; a campaign's salt and sector fix the offer. */
 export function draftPerks(s) {
-  const pool = PERKS.filter(perk => perkRank(s, perk.id) < perk.max).map(perk => perk.id);
+  const open = PERKS.filter(perk => perkRank(s, perk.id) < perk.max);
+  const fusion = open.find(perk => perk.needs?.every(id => perkRank(s, id))), pool = open.filter(perk => !perk.needs).map(perk => perk.id);
   let seed = (Math.imul(s.salt + 1, 0x9e3779b1) ^ Math.imul(s.level + 1, 0x85ebca6b)) >>> 0;
-  const draft = [];
+  const draft = fusion ? [fusion.id] : [];
   while (draft.length < 3 && pool.length) {
     seed = (Math.imul(seed ^ seed >>> 15, 0x2c1b3c6d) + 0x9e3779b9) >>> 0;
     draft.push(pool.splice(seed % pool.length, 1)[0]);

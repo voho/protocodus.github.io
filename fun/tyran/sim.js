@@ -635,9 +635,9 @@ function bolt(s, p, x, y, angle, profile, damage, extra = null) {
 }
 
 /** A homing round from a modification: like a drone's bolt it leaves accuracy and the terrain alone. */
-function launchSeeker(s, p, angle, weapon, scale) {
+function launchSeeker(s, p, angle, weapon, scale, extra = null) {
   const profile = weaponStats(s, weapon);
-  bolt(s, p, p.x, p.y - 18, angle, { ...profile, homing: 5, color: '#ffd37a' }, profile.damage * scale * 1.35, { drone: true, ground: false });
+  bolt(s, p, p.x, p.y - 18, angle, { ...profile, homing: 5, color: '#ffd37a', ...extra }, profile.damage * scale * 1.35, { drone: true, ground: false });
 }
 function shoot(s, p, id, remainder, environmentHit) {
   p.shieldFireDelay = SHIELD_FIRE_DELAY;
@@ -939,7 +939,7 @@ function strikeEnemy(s, b, target, result, x, y) {
   b.hitIds.push(target.id);
   if (result.blocked) { s.events.push({ type: 'blocked', x, y, size: 8 }); return false; }
   const critical = Math.random() < .08 * perkRank(s, 'optics');
-  if (critical) { result.damage *= 2.5; s.events.push({ type: 'critical', x, y }); }
+  if (critical) { result.damage *= perkRank(s, 'railcore') ? 5 : 2.5; s.events.push({ type: 'critical', x, y }); }
   const dealt = damageEnemy(s, target, result.damage, b.drone ? 'pulse' : b.kind); target.hurt = .07;
   if (dealt > 0) s.events.push({ type: result.weak ? 'weak-hit' : 'spark', x, y, size: result.weak ? 10 : 5, boss: target.boss });
   if (result.weak) {
@@ -1272,6 +1272,7 @@ function graze(s, p, b, energy) {
   const capacitor = perkRank(s, 'capacitor');
   p.fireEnergy = Math.min(energy, p.fireEnergy + GRAZE_ENERGY);
   if (capacitor && p.shield > 0) p.shield = Math.min(p.maxShield, p.shield + 2 * capacitor);
+  if (p.overdrive > 0 && perkRank(s, 'perpetual')) p.overdrive = Math.min(overdriveTime(s), p.overdrive + .3);
   addCharge(s, p, CHARGE_GRAZE * frameInfo(s.frame).graze * (1 + .5 * capacitor));
   if (p.fireEnergyLocked && p.fireEnergy >= SECONDARY_RESTART_ENERGY) p.fireEnergyLocked = false;
   const score = Math.round(GRAZE_SCORE * (1 + combatTier(s.level) * .15) * cycleScale(s.level, .3));
@@ -1287,8 +1288,9 @@ export const KINETIC_BLEED = .3;
 // longer reboot than an ordinary hit before it recharges.
 export const SHIELD_BREAK_DELAY = .5, SHIELD_COLLAPSE_RADIUS = 140;
 
-function collapseShield(s, p) {
-  const cancels = [], reach = SHIELD_COLLAPSE_RADIUS * SHIELD_COLLAPSE_RADIUS;
+/** Burn every hostile round within reach; returns up to 24 places for the sparks. */
+function clearRounds(s, p, radius) {
+  const cancels = [], reach = radius * radius;
   // Mark rounds spent rather than filtering: the bullet loop may be iterating.
   for (const b of s.bullets) {
     if (b.team >= 0 || b.life <= 0) continue;
@@ -1297,6 +1299,10 @@ function collapseShield(s, p) {
     b.life = 0; s.hostileCount = Math.max(0, (s.hostileCount || 0) - 1);
     if (cancels.length < 24) cancels.push([Math.round(b.x), Math.round(b.y)]);
   }
+  return cancels;
+}
+function collapseShield(s, p) {
+  const cancels = clearRounds(s, p, SHIELD_COLLAPSE_RADIUS);
   p.lastHit = s.time + SHIELD_BREAK_DELAY;
   s.events.push({ type: 'shield-break', x: p.x, y: p.y, size: SHIELD_COLLAPSE_RADIUS, cancels });
 }
@@ -1412,6 +1418,7 @@ function rewardKill(s, e, cause) {
   addCharge(s, pilot, CHARGE_KILL * (HAZARD_ROLES.has(e.role) ? .3 : 1 + e.type * .15));
   const nanites = perkRank(s, 'nanites'), volatile = perkRank(s, 'volatile');
   if (nanites && pilot.alive) pilot.hull = Math.min(pilot.maxHull, pilot.hull + .8 * nanites);
+  if (pilot.alive && perkRank(s, 'recycler')) pilot.shield = Math.min(pilot.maxShield, pilot.shield + 2);
   // A blast kill never starts another blast, so a hive cannot unravel at once.
   if (!volatile || cause === 'volatile') return;
   shockwave(s, e, 80 + volatile * 18 + e.radius, 10 * volatile, '#ffb36b');
@@ -1644,6 +1651,12 @@ function updateCaptor(s, e, dt, pilot) {
   pilot.blastVx = clamp((pilot.blastVx || 0) + Math.sign(e.x - pilot.x) * 240 * dt, -MAX_BLAST_SPEED, MAX_BLAST_SPEED);
 }
 
+function dashBlast(s, p) {
+  const wake = perkRank(s, 'wake'), comet = perkRank(s, 'comet'), reach = 110 + wake * 20;
+  if (comet) clearRounds(s, p, reach);
+  shockwave(s, p, reach, 14 * wake * (1 + comet), comet ? '#ffe08a' : '#9cfff0');
+}
+
 // Both moves trigger on a fresh press only, like nova charges.
 function updateManeuvers(s, p, controls, x, y, dt) {
   p.phase = Math.max(0, (p.phase || 0) - dt); p.dashWait = Math.max(0, (p.dashWait || 0) - dt);
@@ -1667,7 +1680,7 @@ function updateManeuvers(s, p, controls, x, y, dt) {
   p.rack = Math.max(0, (p.rack || 0) - dt);
   if (rack && controls.fire && !p.rack) {
     p.rack = [4, 2.8, 1.8][rack - 1];
-    for (const side of [-1, 1]) launchSeeker(s, p, -Math.PI / 2 + side * .7, 'seeker', 1.5);
+    for (const side of [-1, 1]) launchSeeker(s, p, -Math.PI / 2 + side * .7, 'seeker', 1.5, perkRank(s, 'cluster') ? { splash: 95, splashFactor: .7 } : null);
   }
   const defence = perkRank(s, 'interceptor');
   if (!defence) return;
@@ -1681,6 +1694,7 @@ function updateManeuvers(s, p, controls, x, y, dt) {
   }
   if (!threat) return;
   threat.life = 0; p.defence = [3.2, 2.3, 1.5][defence - 1];
+  if (perkRank(s, 'aegis')) launchSeeker(s, p, Math.atan2(threat.y - p.y, threat.x - p.x), 'pulse', 2.5);
   s.events.push({ type: 'arc', x: p.x, y: p.y - 12, toX: threat.x, toY: threat.y, size: 6, color: '#ddffed' });
 }
 
@@ -1727,7 +1741,7 @@ export function update(s, dt, input = [], environmentHit = null) {
     const norm = Math.max(1, Math.hypot(x, y));
     p.mass = stats.mass;
     updateManeuvers(s, p, controls, x, y, dt);
-    if (p.dash > 0) { p.x += p.vx * dt; p.y += p.vy * dt; p.dash = Math.max(0, p.dash - dt); if (!p.dash) { p.vx = p.dashX * stats.speed; p.vy = p.dashY * stats.speed; if (perkRank(s, 'wake')) shockwave(s, p, 110 + perkRank(s, 'wake') * 20, 14 * perkRank(s, 'wake'), '#9cfff0'); } }
+    if (p.dash > 0) { p.x += p.vx * dt; p.y += p.vy * dt; p.dash = Math.max(0, p.dash - dt); if (!p.dash) { p.vx = p.dashX * stats.speed; p.vy = p.dashY * stats.speed; if (perkRank(s, 'wake')) dashBlast(s, p); } }
     else accelerate(p, x / norm * stats.speed, y / norm * stats.speed, (x || y ? .095 : .13) * p.mass, dt);
     p.x += windAt(s) * GALE_DRIFT * dt;
     confinePilot(s, p);
