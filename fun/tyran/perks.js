@@ -1,0 +1,48 @@
+/* Field modifications: one free pick of three after every cleared sector.
+ * Ranks stack for the whole campaign, so each run grows its own build. */
+export const PERKS = Object.freeze([
+  { id: 'phase', name: 'Phase battery', icon: '⇡', max: 3, text: 'Phase dash recharges 22% sooner.' },
+  { id: 'overdrive', name: 'Overdrive core', icon: '◎', max: 3, text: 'Overdrive lasts 1.5 seconds longer.' },
+  { id: 'capacitor', name: 'Graze capacitor', icon: '≈', max: 3, text: 'Near misses restore 2 shield and charge Overdrive 50% faster.' },
+  { id: 'nanites', name: 'Salvage nanites', icon: '✚', max: 3, text: 'Every kill repairs 0.8 hull.' },
+  { id: 'volatile', name: 'Volatile rounds', icon: '✹', max: 3, text: 'Destroyed ships explode and damage their neighbours.' },
+  { id: 'optics', name: 'Critical optics', icon: '⌖', max: 3, text: '8% of your shots deal 2.5 times the damage.' },
+  { id: 'rounds', name: 'Dense rounds', icon: '▮', max: 3, text: 'Guns and drones deal 8% more damage.' },
+  { id: 'interceptor', name: 'Point defence', icon: '✕', max: 3, text: 'A laser burns one nearby hostile round every few seconds.' },
+  { id: 'magnet', name: 'Tractor magnet', icon: '⊃', max: 2, text: 'Pull in pickups from much farther away.' },
+  { id: 'salvage', name: 'Salvage rights', icon: '$', max: 3, text: 'Kills pay 12% more credits.' },
+  { id: 'nova', name: 'Nova amplifier', icon: '✺', max: 2, text: 'Novas hit 35% harder and one more charge waits at each launch.' },
+  { id: 'reserve', name: 'Emergency cell', icon: '♥', max: 1, text: 'Once per sector, survive a lethal hit with 30% hull.' },
+]);
+const byId = new Map(PERKS.map(perk => [perk.id, perk]));
+export const perkInfo = id => byId.get(id);
+export const perkRank = (s, id) => s.perks?.[id] || 0;
+
+/** Keep only known perks at legal ranks, e.g. from a save. */
+export function normalizePerks(raw) {
+  const result = {};
+  for (const { id, max } of PERKS) {
+    const rank = Math.floor(Number(raw?.[id]) || 0);
+    if (rank > 0) result[id] = Math.min(max, rank);
+  }
+  return result;
+}
+
+/** Three different upgrades that still have a rank left; a campaign's salt and sector fix the offer. */
+export function draftPerks(s) {
+  const pool = PERKS.filter(perk => perkRank(s, perk.id) < perk.max).map(perk => perk.id);
+  let seed = (Math.imul(s.salt + 1, 0x9e3779b1) ^ Math.imul(s.level + 1, 0x85ebca6b)) >>> 0;
+  const draft = [];
+  while (draft.length < 3 && pool.length) {
+    seed = (Math.imul(seed ^ seed >>> 15, 0x2c1b3c6d) + 0x9e3779b9) >>> 0;
+    draft.push(pool.splice(seed % pool.length, 1)[0]);
+  }
+  return draft;
+}
+
+export function choosePerk(s, id) {
+  if (s.status !== 'hangar' || !s.draft?.includes(id)) return false;
+  s.perks = { ...s.perks, [id]: perkRank(s, id) + 1 };
+  s.draft = [];
+  return true;
+}

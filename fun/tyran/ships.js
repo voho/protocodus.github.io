@@ -781,7 +781,7 @@ export function drawShip(ctx,x,y,size,kind,color,time=0,options={}) {
   ctx.globalAlpha=shipAlpha;
 
   const flame=kit.flame,flameBounds=kit.flameBounds,engines=shape.engines;
-  ctx.globalCompositeOperation='screen';
+  ctx.globalCompositeOperation='screen';ctx.emissive=1.9;
   for(let i=0;i<engines.length;i++) {
     const engine=engines[i],ex=engine[0],ey=engine[1],er=engine[2];
     const shimmer=1+Math.sin(animatedTime*31+i*2.7+phase)*.055;
@@ -790,7 +790,7 @@ export function drawShip(ctx,x,y,size,kind,color,time=0,options={}) {
     ctx.globalAlpha=shipAlpha*(.79+thrust*.08);
     drawKitSprite(ctx,flame,flameBounds,ex-width/2,ey-8,width,length+14);
   }
-  ctx.globalAlpha=shipAlpha;ctx.globalCompositeOperation=composite;
+  ctx.globalAlpha=shipAlpha;ctx.globalCompositeOperation=composite;ctx.emissive=1;
 
   drawKitSprite(ctx,kit.hull,kit.hullBounds,-140,-140,280,280);
 

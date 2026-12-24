@@ -3,10 +3,13 @@ import { WORLDS, PARALLAX_LAYERS, WorldRenderer } from './worlds.js';
 import { ENEMY_TYPES, SHIP_PALETTES, drawShip, warmShipSprites, warmGpuShipSprites } from './ships.js';
 import { createCampaign, beginLevel, update, buyUpgrade, upgradeCost, UPGRADES, WEAPONS, BULLET_SPECTRUM, MAX_UPGRADE, clamp, selectWeapon, shipStats, weaponStats, SECONDARY_ENERGY_COST, SECONDARY_RESTART_ENERGY, bossWeakPointPosition, applyGroundReward,
   PRIMARIES, SUPPLIES, buyPrimary, buySupply, supplyCost, supplyStock, primaryStats, firingInterval, MAX_POWER, SHIELD_FIRING_RECHARGE, SHIELD_REST_RECHARGE, freshSalt,
-  resumeFromCheckpoint, sectorClearBonus } from './sim.js';
+  resumeFromCheckpoint, sectorClearBonus, choosePerk, dashCooldown, overdriveTime, OVERDRIVE_FULL, GAUNTLET } from './sim.js';
+import { PERKS, perkInfo, perkRank } from './perks.js';
+import { SIGNATURE_WARNING } from './guardians.js';
+import { STRIKE_WARNING, STRIKE_RADIUS } from './hazards.js';
 import { isDormant, createDirector, checkpointWave } from './waves.js';
 import { OBJECTIVES, objectiveProgress, objectiveLabel, sectorRank, RANK_BONUS } from './objectives.js';
-import { Effects, warmEffectsTextures, warmGpuEffectTextures } from './effects.js';
+import { Effects, STRIKE_COLORS, warmEffectsTextures, warmGpuEffectTextures } from './effects.js';
 import { CombatFeedback } from './combat-feedback.js';
 import { difficultyProfile, normalizeDifficulty } from './difficulty.js';
 import { AudioEngine, preloadAudio } from './audio.js';
@@ -19,7 +22,8 @@ import { ENCOUNTER_BRIEFS, ACE_NAMES, encounterSummary } from './encounters.js';
 import { warmShopArt, shopArtMarkup } from './shop-art.js';
 import { directionForKey, interfaceControls, focusInterfaceControl, moveInterfaceFocus } from './interface-navigation.js';
 import { createTouchControls } from './touch-input.js';
-import { objectiveTracker } from './objective-tracker.js';
+import { createGamepadInput } from './gamepad-input.js';
+import { objectiveTracker, gauntletTime } from './objective-tracker.js';
 import { adaptiveResolutionScale } from './adaptive-resolution.js';
 
 const environment = level => WORLDS[environmentIndex(level)];
@@ -60,6 +64,9 @@ const canvas = $('game-canvas'), displayCtx = canvas.getContext('2d', { alpha: f
 const gpuSurface = document.createElement('canvas');
 gpuSurface.id = 'game-gpu-canvas'; gpuSurface.setAttribute('aria-hidden', 'true'); gpuSurface.hidden = true;
 const gpu = new URLSearchParams(location.search).get('renderer') === 'native' ? null : createGpuCanvas(1, 1, gpuSurface);
+// Shader terrain and the final image pass; `?effects=on` forces them on a software renderer, `off` disables them.
+const effectsChoice = new URLSearchParams(location.search).get('effects');
+if (gpu && effectsChoice !== 'off') gpu.enableEffects(effectsChoice === 'on');
 if (gpu) canvas.after(gpuSurface);
 let ctx = gpu || displayCtx;
 function syncGpuDisplay() {
@@ -90,7 +97,7 @@ function trackFlightStart() {
   if (!state || (analyticsFlight?.state === state && analyticsFlight.level === state.level)) return;
   analyticsFlight = { state, level: state.level, time: state.time, ended: false };
   window.protocodusAnalytics?.track('game_start', {
-    game_name: 'tyran', game_mode: activeCampaign ? 'campaign' : 'practice',
+    game_name: 'tyran', game_mode: activeCampaign ? 'campaign' : state.gauntlet ? 'gauntlet' : 'practice',
     level: state.level + 1, difficulty: state.difficulty,
   });
 }
@@ -98,7 +105,7 @@ function trackFlightEnd(result) {
   if (!analyticsFlight || analyticsFlight.state !== state || analyticsFlight.ended) return;
   analyticsFlight.ended = true;
   window.protocodusAnalytics?.track('game_end', {
-    game_name: 'tyran', game_mode: activeCampaign ? 'campaign' : 'practice',
+    game_name: 'tyran', game_mode: activeCampaign ? 'campaign' : state.gauntlet ? 'gauntlet' : 'practice',
     level: state.level + 1, difficulty: state.difficulty, result,
     score: Math.floor(state.score), duration_seconds: Math.max(0, state.time - analyticsFlight.time),
   });
@@ -133,11 +140,19 @@ const environmentHit = (...args) => {
   return world.hit(...args);
 };
 const lerp = (before, after) => (before ?? after) + (after - (before ?? after)) * renderAlpha;
-const controls = [{ x: 0, y: 0, fire: false, secondary: false, bomb: false }];
+const controls = [{ x: 0, y: 0, fire: false, secondary: false, bomb: false, dash: false, overdrive: false }];
 const touch = createTouchControls({
   stick: $('touch-stick'),
-  buttons: { fire: $('touch-fire'), secondary: $('touch-secondary'), bomb: $('touch-bomb') },
+  buttons: { fire: $('touch-fire'), secondary: $('touch-secondary'), bomb: $('touch-bomb'), dash: $('touch-dash'), overdrive: $('touch-overdrive') },
   clickRoot: window, isPlaying: () => scene === 'playing', onGesture: () => audio.start(), consume: consumeInput,
+});
+const gamepad = createGamepadInput({
+  isPlaying: () => scene === 'playing',
+  onPause: () => { if (scene === 'playing' || scene === 'pause') pause(); },
+  pressKey: code => {
+    const target = document.activeElement || document.body;
+    for (const type of ['keydown', 'keyup']) target.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true, cancelable: true }));
+  },
 });
 
 let bestScore = 0;
@@ -260,10 +275,10 @@ function setScreen(next) {
     const { director, checkpoint } = state;
     const wave = Math.max(0, Math.min(director.plan.length, director.wave + 1));
     const stage = state.challenge ? 'Bonus flight' : state.enemies.some(e => e.boss && !e.dead) ? 'Sector guardian'
-      : wave > 0 ? `Wave ${wave} of ${director.plan.length}` : 'Sector entry';
+      : state.gauntlet ? 'Guardian approach' : wave > 0 ? `Wave ${wave} of ${director.plan.length}` : 'Sector entry';
     $('pause-sector').textContent = environment(state.level).name;
     $('pause-wave').textContent = stage;
-    $('pause-checkpoint').textContent = checkpoint ? 'Checkpoint reached' : `Checkpoint at wave ${checkpointWave(director.plan) + 1}`;
+    $('pause-checkpoint').textContent = state.gauntlet ? `Guardian ${state.level + 1} of 10 · ${gauntletTime(state)}` : checkpoint ? 'Checkpoint reached' : `Checkpoint at wave ${checkpointWave(director.plan) + 1}`;
     renderObjectives();
   }
   for (const id of screens) if ($(id)) $(id).hidden = id !== `${next}-screen`;
@@ -356,6 +371,7 @@ function resize() {
       for (const offset of formation.offsets) { offset.x *= W / oldW; offset.y *= H / oldH; }
     }
     for (const b of state.bullets) { b.x *= W / oldW; b.px = b.x; b.py = b.y; }
+    for (const strike of state.strikes || []) strike.x *= W / oldW;
     for (const p of state.pickups) { p.x *= W / oldW; const prev = pickupPrev.get(p); if (prev) { prev.x = p.x; prev.y = p.y; } }
     for (const list of [fx.particles, fx.rings, fx.lights, fx.flares]) for (const effect of list) if (!effect.ground) effect.x *= W / oldW;
   }
@@ -524,6 +540,8 @@ function refreshHUD() {
   }
   setHidden($('p1-drones').parentElement, !pilot.drones);
   setText($('touch-bomb-count'), String(pilot.bombs || 0));
+  setAttribute($('touch-overdrive'), 'data-ready', String(pilot.charge >= OVERDRIVE_FULL && !pilot.overdrive));
+  setText($('touch-charge'), pilot.overdrive > 0 ? 'On' : pilot.charge >= OVERDRIVE_FULL ? 'Ready' : `${Math.floor(pilot.charge)}%`);
   for (const p of state.players) {
     const prefix = `p${p.id + 1}`;
     setFill($(prefix + '-energy'), p.fireEnergy / stats.energy);
@@ -622,7 +640,9 @@ function showHangar(bonus, loading = false) {
     const sector = routeStart + index, complete = sector >= (state.startLevel || 0) && sector <= state.level, current = sector === next;
     return `<li class="${complete ? 'complete' : current ? 'current' : ''}" ${current ? 'aria-current="step"' : ''}><span>${String(sector + 1).padStart(2, '0')}${complete ? ' ✓' : ''}</span><strong>${world.name}</strong></li>`;
   }).join('');
-  renderUpgrades(); focusInterfaceControl(interfaceControls($('hangar-screen'))[0]);
+  renderUpgrades();
+  // A fire key still held from the fight must not choose the modification.
+  focusInterfaceControl(interfaceControls($('hangar-screen')).find(control => !control.dataset.perk));
   if (!loading) autosave();
   // Prepare the next world and fleet while the shop is on screen, not at launch.
   // The cleared world's destruction ledger is no longer needed after its guardian.
@@ -654,7 +674,7 @@ function renderDebrief() {
     cells.push(`<div><dt>${OBJECTIVES[objective.kind].title}</dt><dd class="${objective.done ? 'met' : 'missed'}">${objective.done ? '✓ Met' : '✗ Missed'}<small>${objectiveLabel(objective)}</small></dd></div>`);
   }
   const next = nextSector(state.level), goals = createDirector(next, state.salt).objectives;
-  cells.push(`<div><dt>Next sector goals</dt><dd>${String(next + 1).padStart(2, '0')}<small>${goals.map(objectiveLabel).join(' · ')}</small></dd></div>`);
+  if (!state.gauntlet) cells.push(`<div><dt>Next sector goals</dt><dd>${String(next + 1).padStart(2, '0')}<small>${goals.map(objectiveLabel).join(' · ')}</small></dd></div>`);
   $('hangar-debrief').innerHTML = cells.join('');
 }
 
@@ -672,7 +692,21 @@ function renderUpgrades() {
       : `${stats[u.id]} → ${upgraded[u.id]} ${u.id}`;
     return `<button class="upgrade-card" data-upgrade="${u.id}" data-analytics-cta="tyran_upgrade_${u.id}" data-analytics-action="buy_upgrade" ${maxed || state.credits < cost ? 'disabled' : ''}>${shopArtMarkup(`upgrade:${u.id}`)}<span class="upgrade-level">Mk ${String(level + 1).padStart(2, '0')} / ${String(MAX_UPGRADE + 1).padStart(2, '0')}</span><span class="upgrade-name">${u.name}</span><span class="upgrade-description">${u.subtitle}</span><span class="upgrade-preview">${maxed ? 'Maximum level' : preview}</span><span class="upgrade-pips" aria-hidden="true">${Array.from({ length: MAX_UPGRADE }, (_, i) => `<i class="${i < level ? 'filled' : ''}"></i>`).join('')}</span><span class="upgrade-cost">${maxed ? 'Fully upgraded' : `${number(cost)} credits <span aria-hidden="true">+</span>`}</span></button>`;
   }).join('');
-  renderWeapons(); renderSupplies();
+  renderWeapons(); renderSupplies(); renderPerks();
+}
+
+// One free modification per cleared sector, then the list of what is fitted.
+function renderPerks() {
+  const draft = state.draft || [], fitted = PERKS.filter(perk => perkRank(state, perk.id));
+  setHidden($('perk-rule'), !draft.length && !fitted.length);
+  setText($('perk-note'), draft.length ? 'Choose one, free' : 'Fitted for this campaign');
+  $('perk-list').innerHTML = draft.map(id => {
+    const perk = perkInfo(id), rank = perkRank(state, id);
+    return `<button type="button" class="upgrade-card perk-card" data-perk="${id}" data-analytics-cta="tyran_perk_${id}" data-analytics-action="choose_perk"><span class="perk-icon" aria-hidden="true">${perk.icon}</span><span class="upgrade-level">${perk.max > 1 ? `Rank ${rank + 1} / ${perk.max}` : 'Unique'}</span><span class="upgrade-name">${perk.name}</span><span class="upgrade-description">${perk.text}</span></button>`;
+  }).join('');
+  setHidden($('perk-list'), !draft.length);
+  $('perk-fitted').innerHTML = fitted.map(perk => `<li title="${perk.text}"><b aria-hidden="true">${perk.icon}</b> ${perk.name}${perk.max > 1 ? ` <small>${perkRank(state, perk.id)}</small>` : ''}</li>`).join('');
+  setHidden($('perk-fitted'), !fitted.length);
 }
 
 function renderSupplies() {
@@ -683,7 +717,7 @@ function renderSupplies() {
   }).join('');
 }
 
-const WEAPON_ICONS = { pulse: 'Ⅱ', scatter: '⋔', lance: '|', plasma: '◉' };
+const WEAPON_ICONS = { pulse: 'Ⅱ', scatter: '⋔', lance: '|', arc: 'ϟ', seeker: '⋏', plasma: '◉' };
 function weaponBars(stats, count, fastestInterval) {
   const power = Math.round(Math.min(100, stats.damage * count * 1.18));
   const speed = Math.round(Math.min(100, 100 * fastestInterval / firingInterval(stats)));
@@ -704,9 +738,22 @@ function renderWeapons() {
   $('weapon-list').innerHTML = primaries.join('');
 }
 
+const gauntletKey = () => `tyran-gauntlet-${state?.difficulty || selectedDifficulty}`;
+function gauntletBest() {
+  try {
+    const best = JSON.parse(localStorage.getItem(gauntletKey()));
+    return Number.isFinite(best?.time) && typeof best.text === 'string' ? best : null;
+  } catch { return null; }
+}
+function refreshGauntlet() {
+  const best = gauntletBest();
+  setText($('gauntlet-route'), best ? `Best time ${best.text}` : 'Ten guardians against the clock.');
+}
+
 function showEnd(won, loading = false) {
-  if (won) { showHangar(0, loading); return; }
-  if (!loading) trackFlightEnd('loss');
+  const cleared = won && state.gauntlet;
+  if (won && !cleared) { showHangar(0, loading); return; }
+  if (!loading) trackFlightEnd(cleared ? 'win' : 'loss');
   setScreen('end'); $('announcement').hidden = true;
   endFade = { elapsed: 0, complete: false };
   $('end-screen').hidden = true;
@@ -718,7 +765,17 @@ function showEnd(won, loading = false) {
   $('end-best').hidden = !bestScore;
   $('end-best').classList.toggle('record', record);
   $('end-best').textContent = record ? 'New best score!' : `Best score ${number(bestScore)}`;
-  setActionLabel($('retry-button'), 'Retry sector');
+  setActionLabel($('retry-button'), cleared ? 'Fly it again' : 'Retry sector');
+  if (state.gauntlet) {
+    const time = gauntletTime(state), previous = gauntletBest();
+    $('end-title').textContent = cleared ? 'Gauntlet cleared' : 'Signal lost';
+    $('end-description').textContent = cleared ? `All ten guardians down in ${time} on ${difficultyProfile(state.difficulty).label}.` : `Guardian ${state.level + 1} of 10. The clock stands at ${time}; a retry keeps it running.`;
+    const faster = cleared && (!previous || state.gauntlet.time < previous.time);
+    if (faster) try { localStorage.setItem(gauntletKey(), JSON.stringify({ time: state.gauntlet.time, text: time })); } catch { /* optional */ }
+    $('end-best').hidden = !faster && !previous;
+    $('end-best').classList.toggle('record', faster);
+    $('end-best').textContent = faster ? 'New best time!' : previous ? `Best time ${previous.text}` : '';
+  }
   // A flight that reached its checkpoint can resume from the middle of the sector.
   const checkpoint = !!state.checkpoint;
   $('checkpoint-button').hidden = !checkpoint;
@@ -740,6 +797,7 @@ function updateEndFade(dt) {
 }
 
 function refreshContinue() {
+  refreshGauntlet();
   const run = campaign.run, error = campaignError || campaign.error;
   $('continue-button').hidden = false; $('continue-button').disabled = !run;
   setText($('continue-label'), 'Resume campaign');
@@ -751,7 +809,7 @@ function refreshContinue() {
     : 'Autosaved in this browser.';
   saveStatus(bestScore ? `${status} · Best ${number(bestScore)}` : status);
   if (state && !activeCampaign) {
-    for (const id of ['pause-save-status', 'hangar-save-status']) setText($(id), 'Practice · Campaign save kept.');
+    for (const id of ['pause-save-status', 'hangar-save-status']) setText($(id), `${state.gauntlet ? 'Gauntlet' : 'Practice'} · Campaign save kept.`);
   }
 }
 
@@ -778,11 +836,14 @@ function selectWorld(index) {
 }
 
 function input() {
-  controls[0].x = Number(keys.has('KeyD') || keys.has('ArrowRight')) - Number(keys.has('KeyA') || keys.has('ArrowLeft')) + touch.x;
-  controls[0].y = Number(keys.has('KeyS') || keys.has('ArrowDown')) - Number(keys.has('KeyW') || keys.has('ArrowUp')) + touch.y;
-  controls[0].fire = keys.has('Space') || keys.has('Enter') || keys.has('NumpadEnter') || touch.fire;
-  controls[0].secondary = keys.has('KeyQ') || touch.secondary;
-  controls[0].bomb = keys.has('KeyE') || touch.bomb;
+  const pad = gamepad.state; gamepad.poll();
+  controls[0].x = Number(keys.has('KeyD') || keys.has('ArrowRight')) - Number(keys.has('KeyA') || keys.has('ArrowLeft')) + touch.x + pad.x;
+  controls[0].y = Number(keys.has('KeyS') || keys.has('ArrowDown')) - Number(keys.has('KeyW') || keys.has('ArrowUp')) + touch.y + pad.y;
+  controls[0].fire = keys.has('Space') || keys.has('Enter') || keys.has('NumpadEnter') || touch.fire || pad.fire;
+  controls[0].secondary = keys.has('KeyQ') || touch.secondary || pad.secondary;
+  controls[0].bomb = keys.has('KeyE') || touch.bomb || pad.bomb;
+  controls[0].dash = keys.has('ShiftLeft') || keys.has('ShiftRight') || keys.has('KeyC') || touch.dash || pad.dash;
+  controls[0].overdrive = keys.has('KeyR') || touch.overdrive || pad.overdrive;
   return controls;
 }
 
@@ -803,6 +864,7 @@ function soundVariant(e) {
   if (e.type === 'hit') return e.hull ? (e.kinetic ? 'kinetic' : 'hull') : 'shield';
   if (e.type === 'blocked') return e.strong ? 'strong' : e.resist ? 'resist' : e.drone ? 'drone' : '';
   if (e.type === 'volley') return e.boss ? 'boss' : '';
+  if (e.type === 'strike') return e.kind;
   return e.weapon || e.label;
 }
 function processEvents() {
@@ -824,6 +886,10 @@ function processEvents() {
       for (const prop of environmentHit(e.x, e.y, 320, 420, state.scroll)) applyGroundReward(state, prop, 1.2);
     }
     if (e.type === 'boss') announce('Warning · heavy signature', 'Guardian incoming', 'Break through its armor. Watch for changing attack patterns.', 3);
+    if (e.type === 'signature-warning') announce('Guardian charging', e.name, e.advice, SIGNATURE_WARNING + .9, true);
+    if (e.type === 'strike-warning' && e.first) announce('Hazard', e.name, 'Leave the marked circles. Enemies inside them are hit too.', 2.2, true);
+    if (e.type === 'overdrive-ready') announce('Overdrive', matchMedia('(any-pointer: coarse)').matches ? 'Overdrive ready' : 'Overdrive ready · press R', '', 1.8, true);
+    if (e.type === 'reserve') announce('Emergency cell', 'Hull breach sealed', '30% hull restored. The cell is spent for this sector.', 1.8, true);
     if (e.type === 'phase') announce('Reactor surge', 'Guardian enraged', 'New attack pattern detected.', 1.6, true);
     if (e.type === 'boss-open' && e.openCount === 1) announce('Window open', 'Core open · hit weak points', 'Aim for the glowing weak points before the armor seals.', 1.5, true);
     if (e.type === 'formation' && !state.director) announce('Tactical formation', e.label, `${e.count} contacts moving as one.`, 1.15, true);
@@ -880,6 +946,25 @@ function pilotBarrierTexture() {
   paint.shadowBlur = 0; paint.globalAlpha = .38; paint.lineWidth = 1;
   paint.beginPath(); paint.ellipse(0, 0, 37, 48, 0, 0, Math.PI * 2); paint.stroke();
   pilotBarrier = out; return out;
+}
+
+// Overdrive charge and dash recovery sit beside the ship, where the pilot is looking.
+function drawManeuvers(p, x, y) {
+  const charge = clamp((p.charge || 0) / OVERDRIVE_FULL, 0, 1), wait = p.dashWait > 0 ? p.dashWait / dashCooldown(state) : 0;
+  const ready = charge >= 1 && !(p.overdrive > 0), span = Math.PI * .5;
+  ctx.save(); ctx.lineCap = 'round'; ctx.emissive = 1.6;
+  if (charge > .02) {
+    const pulse = ready && !fx.reduced ? .72 + .28 * Math.sin(clock * 8) : 1;
+    ctx.lineWidth = 3; ctx.globalAlpha = .22; ctx.strokeStyle = '#0b1a1c';
+    ctx.beginPath(); ctx.arc(x, y, 58, Math.PI - span / 2, Math.PI + span / 2); ctx.stroke();
+    ctx.globalAlpha = (p.overdrive > 0 || ready ? .95 : .6) * pulse; ctx.strokeStyle = p.overdrive > 0 ? '#ffe9a6' : ready ? '#ffd35c' : '#d8a94a';
+    ctx.beginPath(); ctx.arc(x, y, 58, Math.PI + span / 2 - span * charge, Math.PI + span / 2); ctx.stroke();
+  }
+  if (wait > 0) {
+    ctx.lineWidth = 2.5; ctx.globalAlpha = .6; ctx.strokeStyle = '#a4ffee';
+    ctx.beginPath(); ctx.arc(x, y, 58, span / 2 - span * (1 - wait), span / 2); ctx.stroke();
+  }
+  ctx.restore();
 }
 
 function drawPilotBonuses(p, x, y) {
@@ -1096,6 +1181,22 @@ function findLiveEnemy(id) {
   return null;
 }
 
+// Where the environment is about to strike: a ring closes on the marked circle.
+function drawStrikes() {
+  if (!state.strikes?.length) return;
+  ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.emissive = 1.3;
+  for (const strike of state.strikes) {
+    const k = clamp(1 - strike.time / STRIKE_WARNING, 0, 1), pulse = fx.reduced ? 1 : .7 + .3 * Math.sin(clock * (14 + k * 26));
+    ctx.fillStyle = ctx.strokeStyle = STRIKE_COLORS[strike.kind];
+    ctx.globalAlpha = .05 + .16 * k * pulse;
+    ctx.beginPath(); ctx.arc(strike.x, strike.y, STRIKE_RADIUS, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = .35 + .4 * k; ctx.lineWidth = 1.5; ctx.setLineDash(BEAM_DASH); ctx.lineDashOffset = fx.reduced ? 0 : clock * 40; ctx.stroke(); ctx.setLineDash(EMPTY_DASH);
+    ctx.globalAlpha = .3 + .6 * k * pulse; ctx.lineWidth = 2 + k * 2;
+    ctx.beginPath(); ctx.arc(strike.x, strike.y, STRIKE_RADIUS * (1.6 - k * .6), 0, Math.PI * 2); ctx.stroke();
+  }
+  ctx.restore();
+}
+
 // Lancer beams: a pulsing dashed line while aiming, then a short heavy beam.
 function drawBeams() {
   if (!state.beams?.length) return;
@@ -1106,7 +1207,7 @@ function drawBeams() {
     const x = lerp(owner.px, owner.x) + beam.dx, y = lerp(owner.py, owner.y) + beam.dy;
     const ex = x + Math.cos(beam.angle) * 2200, ey = y + Math.sin(beam.angle) * 2200;
     if (beam.t < beam.warn) {
-      const k = beam.t / beam.warn, pulse = fx.reduced ? 1 : .65 + .35 * Math.sin(clock * 38);
+      const k = Math.max(0, beam.t / beam.warn), pulse = fx.reduced ? 1 : .65 + .35 * Math.sin(clock * 38);
       ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(ex, ey);
       ctx.setLineDash(BEAM_DASH); ctx.lineDashOffset = fx.reduced ? 0 : -clock * 90;
       ctx.strokeStyle = '#ff6b9a'; ctx.lineWidth = 1.5 + k * 2.5;
@@ -1117,7 +1218,7 @@ function drawBeams() {
       ctx.strokeStyle = '#fff0f5'; ctx.lineWidth = 1.5; ctx.globalAlpha = .45 + .45 * k;
       ctx.beginPath(); ctx.arc(x, y, 16 - k * 10, 0, Math.PI * 2); ctx.stroke();
     } else {
-      const k = clamp(1 - (beam.t - beam.warn) / .42, 0, 1);
+      const k = beam.fire ? clamp((beam.warn + beam.fire - beam.t) / .25, 0, 1) * (.8 + .2 * Math.sin(clock * 50)) : clamp(1 - (beam.t - beam.warn) / .42, 0, 1);
       ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(ex, ey);
       ctx.strokeStyle = '#ff4d86'; ctx.lineWidth = 40 * k; ctx.globalAlpha = .3 * k; ctx.stroke();
       ctx.strokeStyle = '#ffc2d6'; ctx.lineWidth = 16 * k; ctx.globalAlpha = .85 * k; ctx.stroke();
@@ -1174,8 +1275,30 @@ function draw() {
   if (gpuFrame && !gpu.usable) drawFrame();
 }
 
+// How strongly Overdrive colours the picture: quick to rise, gentle to fade.
+const overdriveSurge = () => {
+  const pilot = state?.players[0];
+  return pilot?.overdrive > 0 ? Math.min(1, pilot.overdrive / .5, (overdriveTime(state) - pilot.overdrive) / .15 + .2) : 0;
+};
+
+// The final image pass replaces the CSS blur and the drawn vignette.
+function setLook(look, index, impactMotion) {
+  const moving = impactMotion && !fx.reduced;
+  Object.assign(look, { world: index, time: clock, viewWidth: W, viewHeight: H, haze: !fx.reduced && index === 6 ? .55 : 0,
+    defocus: moving ? Math.min(.7, Math.max(fx.damagePulse * .5, fx.impact * .55)) : 0, desaturate: moving ? fx.impact * .6 : 0,
+    split: moving ? Math.min(.012, fx.damagePulse * .008 + fx.impact * .007 + fx.shake * .00012) : 0,
+    edge: hullDanger() * (.16 + (fx.reduced ? 0 : .06 * Math.sin(clock * 5))), edgeColor: [1, .1, .06] });
+  const surge = overdriveSurge();
+  if (surge > 0) {
+    look.desaturate = Math.max(look.desaturate, .25 * surge); look.split = Math.max(look.split, moving ? .0022 * surge : 0);
+    if (!look.edge) { look.edge = .11 * surge; look.edgeColor = [1, .72, .28]; }
+  }
+  look.shocks = moving ? fx.shocks(W, H) : [];
+}
+
 function drawFrame() {
   ctx = gpu?.usable ? gpu : displayCtx;
+  fx.fire = ctx === gpu ? gpu.fire : null;
   syncGpuDisplay();
   if (scene === 'end' && endFade?.complete) return;
   // The terrain covers the whole arena; clearing to its substrate color makes
@@ -1193,6 +1316,7 @@ function drawFrame() {
   let focusX = 0, focusPilots = 0;
   for (const pilot of state?.players || []) if (pilot.alive) { focusX += lerp(pilot.px, pilot.x); focusPilots++; }
   focusX = focusPilots ? focusX / focusPilots : W * .66;
+  if (ctx === gpu) gpu.ground?.setLights(state ? fx.groundLights(W, H) : []);
   world.draw(ctx, W, H, scroll, clock, quality, focusX, !fx.reduced);
   ctx.beginPath();
   if (state) {
@@ -1210,7 +1334,7 @@ function drawFrame() {
     }
     drawEntryWarnings();
     for (const e of state.enemies) if (e.ai === 'captor' && (e.capState === 1 || e.capState === 2) && !e.dead) drawTractor(e);
-    drawBeams();
+    drawStrikes(); drawBeams();
     ctx.beginPath();
     const palette = SHIP_PALETTES[index];
     for (const e of state.enemies) {
@@ -1265,10 +1389,11 @@ function drawFrame() {
     drawProjectiles(ctx, state.bullets, renderAlpha, W, H);
     for (const p of state.players) if (p.alive) {
       const color = '#a4ffee', x = lerp(p.px, p.x), y = lerp(p.py, p.y);
+      for (const ghost of fx.ghosts) drawShip(ctx, ghost.x, ghost.y, 30, 'player', color, clock, { world: index, thrust: 1.4, quality, motion: !fx.reduced, opacity: .5 * (1 - ghost.age / ghost.life) });
       for (const drone of p.wing || []) drawShip(ctx, lerp(drone.px, drone.x), lerp(drone.py, drone.y), 17, 'player', DRONE_COLOR, clock, { world: index, thrust: p.thrust, quality, motion: !fx.reduced });
       const guard = p.guard > 0;
       // A freshly launched ship blinks while its launch shield holds.
-      if (!guard || fx.reduced || Math.floor(clock * 14) % 3) drawShip(ctx, x, y, 30, 'player', color, clock, { hit: p.hurt > .2 ? 1 : 0, player: p.id, world: index, thrust: p.thrust, quality, motion: !fx.reduced });
+      if (!guard || fx.reduced || Math.floor(clock * 14) % 3) drawShip(ctx, x, y, 30, 'player', color, clock, { hit: p.hurt > .2 ? 1 : 0, player: p.id, world: index, thrust: p.thrust, quality, motion: !fx.reduced, opacity: p.phase > 0 ? .5 : 1 });
       if (guard) {
         ctx.save(); ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = Math.min(1, p.guard) * .7;
         ctx.strokeStyle = '#e7fff8'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 44 + Math.sin(clock * 9) * 2, 0, Math.PI * 2); ctx.stroke();
@@ -1287,7 +1412,7 @@ function drawFrame() {
         }
         ctx.restore();
       }
-      drawPilotBonuses(p, x, y);
+      drawPilotBonuses(p, x, y); drawManeuvers(p, x, y);
     }
   } else {
     const px = W * .66 + (fx.reduced ? 0 : Math.sin(clock * .5) * 45), py = H * .57 + (fx.reduced ? 0 : Math.cos(clock * .8) * 15);
@@ -1297,13 +1422,15 @@ function drawFrame() {
   ctx.beginPath();
   fx.draw(ctx, W, H);
   ctx.restore();
-  ctx.drawImage(vignette, 0, 0, W, H);
+  const post = ctx === gpu ? gpu.post : null;
+  if (post) setLook(post.look, index, impactMotion);
+  else ctx.drawImage(vignette, 0, 0, W, H);
   if (ctx === gpu) gpu.present(displayCtx);
   // Brief defocus belongs to the flight canvas, keeping menus and HUD text sharp.
-  const blur = quality === 'high' && !fx.reduced && impactMotion
+  const blur = !post && quality === 'high' && !fx.reduced && impactMotion
     ? Math.max(fx.damagePulse * 1.65, fx.impact * 2.4, fx.shake > 8 ? Math.min(.85, fx.shake * .045) : 0) : 0;
   const blurTenths = Math.round(blur * 10);
-  const saturation = quality === 'high' && !fx.reduced && impactMotion ? Math.round((1 - fx.impact * .78) * 100) : 100;
+  const saturation = !post && quality === 'high' && !fx.reduced && impactMotion ? Math.round((1 - fx.impact * .78) * 100) : 100;
   const filter = !blurTenths && saturation >= 100 ? ''
     : [blurTenths ? `blur(${(blurTenths / 10).toFixed(1)}px)` : '', saturation < 100 ? `saturate(${saturation}%)` : ''].filter(Boolean).join(' ');
   if (canvas.style.filter !== filter) canvas.style.filter = filter;
@@ -1370,7 +1497,7 @@ function frame(time) {
   if (scene === 'bonus-outro') updateBonusOutro(dt);
   renderCombatFeedback();
   audio.update(scene === 'playing' || (scene === 'bonus-outro' && !bonusOutro?.black), state?.level || 0,
-    state?.challenge ? 'challenge' : state?.bossSpawned && !state.bossDefeated ? 'boss' : '', hullDanger());
+    state?.challenge ? 'challenge' : state?.bossSpawned && !state.bossDefeated ? 'boss' : '', hullDanger(), scene === 'playing' && overdriveSurge() > .5);
   if (clock > announcementUntil && !$('announcement').hidden) $('announcement').hidden = true;
   if (scene === 'playing') { hudClock += dt; if (hudClock > .1) { refreshHUD(); hudClock = 0; } }
   if (active || renderDirty) {
@@ -1391,7 +1518,7 @@ function frame(time) {
   else idleHandle = setTimeout(() => { idleHandle = 0; requestFrame(); }, 180);
 }
 
-const controlledKeys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Enter', 'NumpadEnter', 'KeyQ', 'KeyE']);
+const controlledKeys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Enter', 'NumpadEnter', 'KeyQ', 'KeyE', 'KeyR', 'KeyC', 'ShiftLeft', 'ShiftRight']);
 const confirmKeys = new Set(['Enter', 'NumpadEnter', 'Space']);
 const capturedKeys = new Set();
 const lockKeys = [...controlledKeys, 'Escape', 'KeyP', 'KeyV', 'KeyF', 'F11'];
@@ -1510,7 +1637,7 @@ function on(id, fn) { $(id)?.addEventListener('click', fn); }
 function chooseDifficulty(value) {
   selectedDifficulty = normalizeDifficulty(value);
   try { localStorage.setItem('tyran-difficulty', selectedDifficulty); } catch { /* optional */ }
-  refreshDifficultyChoice();
+  refreshDifficultyChoice(); refreshGauntlet();
 }
 $('difficulty-picker').addEventListener('change', event => {
   if (event.target.matches('input[name="difficulty"]')) chooseDifficulty(event.target.value);
@@ -1520,7 +1647,7 @@ $('difficulty-picker').addEventListener('change', event => {
 // highlighted. Enter/Space confirm once per press; C, F and H jump to
 // resume, practice and the manual. Tab retains normal focus navigation.
 const DIFFICULTY_ORDER = ['easy', 'medium', 'hard', 'real'];
-const MENU_ROWS = ['launch', 'continue', 'sector', 'difficulty', 'practice', 'manual'];
+const MENU_ROWS = ['launch', 'continue', 'sector', 'difficulty', 'practice', 'gauntlet', 'manual'];
 let menuRow = 0;
 const menuRowElement = row => $('menu-list').querySelector(`[data-row="${row}"]`);
 function highlightMenuRow(row, focus = false) {
@@ -1553,6 +1680,7 @@ function activateMenuRow(row) {
   if (row === 'launch') launch(0);
   else if (row === 'continue') { if (!$('continue-button').disabled) resumeCampaign(); }
   else if (row === 'practice') launch(selected, null, false);
+  else if (row === 'gauntlet') launch(0, GAUNTLET, false);
   else if (row === 'manual') $('help-button').click();
   else if (row === 'sector') stepSector(1);
   else if (row === 'difficulty') stepDifficulty(1);
@@ -1583,7 +1711,8 @@ on('continue-button', resumeCampaign);
 on('hangar-menu-button', returnToMenu);
 on('pause-button', pause); on('resume-button', pause); on('menu-button', returnToMenu); on('end-menu-button', returnToMenu);
 on('restart-button', () => launch(state.level, state, activeCampaign));
-on('retry-button', () => launch(state.level, state, activeCampaign));
+on('retry-button', () => state.status === 'victory' ? launch(0, GAUNTLET, false) : launch(state.level, state, activeCampaign));
+on('gauntlet-button', () => launch(0, GAUNTLET, false));
 on('checkpoint-button', () => launch(state.level, state, activeCampaign, true));
 on('next-button', () => {
   if (state?.status !== 'hangar') return;
@@ -1596,6 +1725,10 @@ $('weapon-list').addEventListener('click', event => {
   const id = button.dataset.primary, owned = state.owned.includes(id);
   if (state.primary === id) return;
   if (buyPrimary(state, id)) { audio.effect(owned ? 'weapon' : 'upgrade'); refreshPurchasedControl(button); }
+});
+$('perk-list').addEventListener('click', event => {
+  const button = event.target.closest('[data-perk]'); if (!button || !state) return;
+  if (choosePerk(state, button.dataset.perk)) { audio.effect('power'); refreshPurchasedControl(button); }
 });
 $('supply-list').addEventListener('click', event => {
   const button = event.target.closest('[data-supply]'); if (!button || !state) return;

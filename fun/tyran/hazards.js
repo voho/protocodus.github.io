@@ -1,0 +1,34 @@
+import { environmentIndex } from './campaign.js';
+import { encounterSeed } from './encounters.js';
+
+/* The battlefield strikes back in the later environments: marked circles that
+ * lightning, magma or a rift hits a moment later. They hurt every hull inside,
+ * hostile ones too, so a pilot can lure a formation under them. */
+export const STRIKE_WARNING = 1.5;
+export const STRIKE_RADIUS = 88;
+const STRIKES = Object.freeze({
+  3: { kind: 'lightning', name: 'Tropical storm' }, 5: { kind: 'eruption', name: 'Gas eruptions' },
+  6: { kind: 'eruption', name: 'Magma eruptions' }, 7: { kind: 'lightning', name: 'Grid discharge' },
+  8: { kind: 'rift', name: 'Spore rifts' }, 9: { kind: 'rift', name: 'Void rifts' },
+});
+const INTERVAL = 9, SPACING = STRIKE_RADIUS * 2.4;
+
+export const strikesFor = level => STRIKES[environmentIndex(level)] || null;
+
+/** Advance the strike clock; returns the circles of a new volley, or null. */
+export function scheduleStrikes(s, dt, pilot) {
+  const strike = strikesFor(s.level);
+  // Only authored waves: rests, guardians, challenges and heavy scripted actors stay clear.
+  if (!strike || !pilot || s.bossSpawned || !s.director || s.director.hold || s.director.state !== 'wave' || ['captor', 'midboss'].includes(s.director.kind)) return null;
+  s.strikeClock = (s.strikeClock ?? 5) - dt;
+  if (s.strikeClock > 0) return null;
+  s.strikeClock = INTERVAL;
+  const volley = s.strikeCount = (s.strikeCount || 0) + 1, seed = encounterSeed(s.level, s.salt, 1000 + volley);
+  // One circle under the pilot, the others beside it with room to pass between.
+  const turn = (seed % 628) / 100, circles = [{ x: pilot.x, y: pilot.y }];
+  for (let i = 0; i < 2; i++) {
+    const angle = turn + i * (1.8 + (seed >>> 16) % 90 / 100), reach = SPACING * (1 + (seed >>> 8 * i) % 80 / 100);
+    circles.push({ x: Math.max(60, Math.min(s.width - 60, pilot.x + Math.cos(angle) * reach)), y: Math.max(140, Math.min(s.height - 60, pilot.y + Math.sin(angle) * reach)) });
+  }
+  return circles.map((circle, i) => ({ ...circle, kind: strike.kind, time: STRIKE_WARNING + i * .22 }));
+}

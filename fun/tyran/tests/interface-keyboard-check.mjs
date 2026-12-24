@@ -135,6 +135,7 @@ try {
   await page.keyboard.press('ArrowRight'); assert.equal(await active(), 'primary:scatter');
   await page.keyboard.press('KeyA'); assert.equal(await active(), 'primary:pulse');
   await page.keyboard.press('ArrowDown'); assert.equal(await active(), 'primary:lance', 'Down moves to the next weapon row, preserving the column');
+  await page.keyboard.press('KeyS'); assert.equal(await active(), 'primary:seeker', 'S moves to the last weapon row');
   await page.keyboard.press('KeyS'); assert.equal(await active(), 'supply:drone', 'S reaches the supply row');
   await page.keyboard.press('KeyS'); assert.equal(await active(), 'upgrade:weapon', 'S reaches the upgrade row');
   await page.keyboard.press('KeyW'); assert.equal(await active(), 'supply:drone');

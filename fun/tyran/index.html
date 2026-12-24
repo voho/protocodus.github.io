@@ -32,11 +32,19 @@
   <link rel="modulepreload" href="./difficulty.js">
   <link rel="modulepreload" href="./effects.js">
   <link rel="modulepreload" href="./encounters.js">
+  <link rel="modulepreload" href="./gamepad-input.js">
   <link rel="modulepreload" href="./geometry.js">
   <link rel="modulepreload" href="./gpu-canvas.js">
+  <link rel="modulepreload" href="./gpu-fire.js">
+  <link rel="modulepreload" href="./gpu-weather.js">
+  <link rel="modulepreload" href="./gpu-ground.js">
+  <link rel="modulepreload" href="./gpu-post.js">
+  <link rel="modulepreload" href="./guardians.js">
   <link rel="modulepreload" href="./interface-navigation.js">
   <link rel="modulepreload" href="./objective-tracker.js">
   <link rel="modulepreload" href="./objectives.js">
+  <link rel="modulepreload" href="./perks.js">
+  <link rel="modulepreload" href="./hazards.js">
   <link rel="modulepreload" href="./projectile-sprites.js">
   <link rel="modulepreload" href="./roles.js">
   <link rel="modulepreload" href="./save-game.js">
@@ -122,7 +130,7 @@
     </div>
   </section>
   <div class="flight-layout" id="flight-layout">
-  <canvas id="game-canvas" tabindex="-1" aria-label="Tyran flight arena. Arrow keys or W, A, S and D move; Enter or Space fires your primary gun, Q fires secondary plasma, E detonates a nova charge. Secondary fire uses regenerating energy. Escape pauses; v toggles sound."></canvas>
+  <canvas id="game-canvas" tabindex="-1" aria-label="Tyran flight arena. Arrow keys or W, A, S and D move; Enter or Space fires your primary gun, Q fires secondary plasma, E detonates a nova charge, Shift or C dashes through enemy fire, R starts Overdrive when it is charged. Secondary fire uses regenerating energy. Escape pauses; v toggles sound."></canvas>
   <section class="hud" id="hud" aria-label="Flight instruments">
     <header class="flight-header" id="flight-header">
       <div class="player-panel" id="p1-panel">
@@ -162,10 +170,10 @@
         <div class="credits-instrument" title="Credits"><span class="hud-secondary">Credits</span><strong><span class="credit-symbol">$</span> <span id="credits-value">0</span></strong></div>
       </div>
       <button type="button" class="pause-button hud-island" id="pause-button" data-analytics-cta="hud_pause" data-analytics-action="pause" aria-label="Pause flight" title="Pause · Escape"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M8 5v14M16 5v14" stroke="currentColor" stroke-width="3"/></svg></button>
-      <div class="control-legend flight-controls" aria-label="Flight controls"><span><kbd>wasd</kbd> Move</span><span><kbd>space</kbd> Primary</span><span><kbd>q</kbd> Plasma</span><span><kbd>e</kbd> Nova</span></div>
+      <div class="control-legend flight-controls" aria-label="Flight controls"><span><kbd>wasd</kbd> Move</span><span><kbd>space</kbd> Primary</span><span><kbd>q</kbd> Plasma</span><span><kbd>e</kbd> Nova</span><span><kbd>shift</kbd> Dash</span><span><kbd>r</kbd> Overdrive</span></div>
     </header>
   </section>
-  <div class="touch-controls" id="touch-controls" data-analytics-ignore><div id="touch-stick" class="touch-stick" role="region" aria-label="Drag to steer"><span></span></div><div class="touch-weapons"><button id="touch-fire" class="touch-fire" type="button" aria-label="Hold for primary gun fire"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M16 2v7m0 14v7M2 16h7m14 0h7" stroke="currentColor" stroke-width="2"/><circle cx="16" cy="16" r="9" stroke="currentColor" stroke-width="1.5"/><circle cx="16" cy="16" r="3" fill="currentColor"/></svg><span>Primary</span></button><button id="touch-secondary" class="touch-fire touch-secondary" type="button" aria-label="Hold for secondary plasma fire; uses energy"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><circle cx="16" cy="16" r="10" stroke="currentColor" stroke-width="1.5"/><circle cx="16" cy="16" r="5" fill="currentColor"/></svg><span>Plasma</span></button><button id="touch-bomb" class="touch-fire touch-bomb" type="button" aria-label="Detonate a nova charge"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="m16 3 3 9 9-3-6 7 6 7-9-3-3 9-3-9-9 3 6-7-6-7 9 3 3-9Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg><span>Nova <b id="touch-bomb-count">3</b></span></button></div></div>
+  <div class="touch-controls" id="touch-controls" data-analytics-ignore><div id="touch-stick" class="touch-stick" role="region" aria-label="Drag to steer"><span></span></div><div class="touch-weapons"><button id="touch-fire" class="touch-fire" type="button" aria-label="Hold for primary gun fire"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M16 2v7m0 14v7M2 16h7m14 0h7" stroke="currentColor" stroke-width="2"/><circle cx="16" cy="16" r="9" stroke="currentColor" stroke-width="1.5"/><circle cx="16" cy="16" r="3" fill="currentColor"/></svg><span>Primary</span></button><button id="touch-secondary" class="touch-fire touch-secondary" type="button" aria-label="Hold for secondary plasma fire; uses energy"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><circle cx="16" cy="16" r="10" stroke="currentColor" stroke-width="1.5"/><circle cx="16" cy="16" r="5" fill="currentColor"/></svg><span>Plasma</span></button><button id="touch-bomb" class="touch-fire touch-bomb" type="button" aria-label="Detonate a nova charge"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="m16 3 3 9 9-3-6 7 6 7-9-3-3 9-3-9-9 3 6-7-6-7 9 3 3-9Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg><span>Nova <b id="touch-bomb-count">3</b></span></button><button id="touch-dash" class="touch-fire touch-dash" type="button" aria-label="Phase dash through enemy fire"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="m7 24 9-9 9 9M7 16l9-9 9 9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Dash</span></button><button id="touch-overdrive" class="touch-fire touch-overdrive" type="button" aria-label="Start Overdrive when fully charged"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><circle cx="16" cy="16" r="10" stroke="currentColor" stroke-width="1.5"/><path d="M16 10v6l4 3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span id="touch-charge">0%</span></button></div></div>
   </div>
 
   <main id="menu-screen" class="menu-screen" aria-label="Flight command" inert>
@@ -201,6 +209,7 @@
             <small id="difficulty-scope" class="menu-scope">Applies to new flights. Saves keep their difficulty.</small>
           </fieldset>
           <button type="button" class="menu-row" id="sector-flight-button" data-row="practice" data-analytics-cta="menu_practice_sector" data-analytics-action="practice_sector"><span class="menu-marker" aria-hidden="true"></span><span class="menu-label" id="practice-label">Practice sector 01</span><small id="practice-route">Separate from your campaign.</small></button>
+          <button type="button" class="menu-row" id="gauntlet-button" data-row="gauntlet" data-analytics-cta="menu_gauntlet" data-analytics-action="gauntlet"><span class="menu-marker" aria-hidden="true"></span><span class="menu-label">Guardian gauntlet</span><small id="gauntlet-route">Ten guardians against the clock.</small></button>
           <button type="button" class="menu-row" id="help-button" data-row="manual" data-analytics-cta="menu_flight_manual" data-analytics-action="help"><span class="menu-marker" aria-hidden="true"></span><span class="menu-label">Flight manual</span></button>
           <div class="touch-assist-setting"><button id="touch-assist-toggle" class="touch-assist-toggle" type="button" data-analytics-cta="menu_touch_assist" data-analytics-action="toggle_touch_assist" aria-pressed="false" aria-describedby="touch-assist-note">Steer &amp; fire off</button><small id="touch-assist-note">Fire your primary while holding the stick.</small></div>
         </nav>
@@ -249,6 +258,9 @@
       <dl id="hangar-report" class="hangar-loadout hangar-report" aria-label="Sector results"></dl>
       <dl id="hangar-debrief" class="hangar-loadout hangar-report hangar-debrief" aria-label="Sector rank and objectives"></dl>
       <dl id="hangar-loadout" class="hangar-loadout" aria-label="Current ship systems"></dl>
+      <div class="hangar-rule" id="perk-rule"><span>Field modification</span><span id="perk-note">Choose one, free</span></div>
+      <div id="perk-list" class="upgrade-list perk-list" aria-label="Field modifications to choose from"></div>
+      <ul id="perk-fitted" class="perk-fitted" aria-label="Fitted modifications"></ul>
       <div class="hangar-rule"><span>Weapons</span><span>Select a primary</span></div>
       <div id="weapon-list" class="weapon-list" aria-label="Weapon systems"></div>
       <div class="hangar-rule"><span>Supplies</span><span>Carry between sectors</span></div>
@@ -279,28 +291,34 @@
       </header>
       <section class="manual-section" aria-labelledby="manual-controls-title">
         <h3 id="manual-controls-title">Controls</h3>
-        <p class="touch-help"><strong>Touch.</strong> Drag left to steer. Hold Primary or Plasma to fire; tap Nova to detonate. Enable <strong>Steer &amp; fire</strong> in the menu or Pause to fire your primary while holding the stick. Release the stick and both fire buttons to let your weapons rest; shield recovery still waits after a hit. Plasma and Nova stay manual.</p>
+        <p class="touch-help"><strong>Touch.</strong> Drag left to steer. Hold Primary or Plasma to fire; tap Nova to detonate, Dash to slip through fire and the dial beside it to start Overdrive once it reads Ready. Enable <strong>Steer &amp; fire</strong> in the menu or Pause to fire your primary while holding the stick. Release the stick and both fire buttons to let your weapons rest; shield recovery still waits after a hit. Plasma and Nova stay manual.</p>
         <dl class="manual-keys">
           <div><dt><kbd>arrows</kbd> / <kbd>wasd</kbd></dt><dd>Move</dd></div>
           <div><dt><kbd>enter</kbd> / <kbd>space</kbd></dt><dd>Primary gun</dd></div>
           <div><dt><kbd>q</kbd></dt><dd>Plasma mortar</dd></div>
           <div><dt><kbd>e</kbd></dt><dd>Nova charge</dd></div>
+          <div><dt><kbd>shift</kbd> / <kbd>c</kbd></dt><dd>Phase dash</dd></div>
+          <div><dt><kbd>r</kbd></dt><dd>Overdrive</dd></div>
           <div><dt><kbd>Esc</kbd> <kbd>p</kbd></dt><dd>Pause</dd></div>
           <div><dt><kbd>v</kbd></dt><dd>Sound on or off</dd></div>
         </dl>
         <p><strong>Menus and upgrades.</strong> Use arrows or WASD to navigate, Enter or Space to select. On the title screen, left/right or A/D changes the sector or difficulty. <kbd>Tab</kbd> also moves between controls.</p>
+        <p><strong>Controller.</strong> Left stick or D-pad moves. <kbd>A</kbd> or the right trigger fires, <kbd>X</kbd> plasma, <kbd>B</kbd> dash, <kbd>Y</kbd> nova, left bumper Overdrive, Start pauses. The D-pad and <kbd>A</kbd> also work in menus.</p>
         <p><strong>Manual.</strong> Up/down or W/S scrolls. Enter, Space or Escape returns. Shortcuts: <kbd>c</kbd> resume, <kbd>f</kbd> practice, <kbd>h</kbd> manual.</p>
       </section>
       <section class="manual-section" aria-labelledby="manual-enemy-title">
         <h3 id="manual-enemy-title">Enemy fleet</h3>
         <p><strong>Swarms.</strong> Shoot ships on arrival or as they dive. Dive kills score double. Clear a whole squadron before any escape for a bonus; every third wipe drops a power core.</p>
         <p><strong>Captors.</strong> Tractor beams steal drones. Destroy the captor to rescue yours. Without a drone, the beam drains shields and energy.</p>
+        <p><strong>Lightning, eruptions, rifts.</strong> In later sectors the battlefield strikes marked circles. Leave them, dash through, or lure enemies in: they are hit too.</p>
         <p><strong>Lancers.</strong> Move away from the warning line before the beam fires.</p>
-        <p><strong>Guardians.</strong> Wait for the armored core to open, then target glowing weak points for extra damage.</p>
+        <p><strong>Guardians.</strong> Wait for the armored core to open, then target glowing weak points for extra damage. Each world's guardian has its own signature attack; two rings close in on it just before it strikes.</p>
         <p><strong>Challenge stages.</strong> After odd-numbered sectors, hit all forty unarmed ships for a perfect bonus.</p>
       </section>
       <section class="manual-section" aria-labelledby="manual-weapons-title">
         <h3 id="manual-weapons-title">Weapons and shields</h3>
+        <p><strong>Phase dash.</strong> A short burst in your steering direction, or straight ahead. For a moment nothing can hit you, and every round you touch is swallowed to charge Overdrive. It recharges in 1.5 seconds; the arc to the right of your ship shows it.</p>
+        <p><strong>Overdrive.</strong> Kills, near misses, swallowed rounds and broken weak points fill the arc to the left of your ship. When it is full, press <kbd>r</kbd>: for six seconds the enemy moves at half speed while your guns fire faster and hit harder.</p>
         <p><strong>Plasma.</strong> Guided blasts cost 20 energy. After depletion, plasma waits for 40 energy; your primary keeps firing.</p>
         <p><strong>Power cores.</strong> Upgrade your primary through five levels. Hull damage knocks a core loose; catch it to recover.</p>
         <p><strong>Drones.</strong> Copy your primary fire and absorb stray rounds. Buy them in the hangar or collect them from heavy cruisers.</p>
@@ -314,6 +332,7 @@
         <p><strong>Objectives.</strong> Two per sector, listed in Pause and the hangar. Completed goals pay credits. Accuracy, hull and ship-loss goals are judged at sector end; your S–D rank adds to the clear bonus.</p>
         <p><strong>Checkpoints and ships.</strong> A mid-sector checkpoint allows a retry after defeat. Reserve ships keep you flying, at the cost of two power levels and a drone. Score milestones award extra ships.</p>
         <p><strong>Supplies.</strong> Destroy green-marked buildings for repairs, credits or bonuses. Trees, rocks and vegetation stay intact.</p>
+        <p><strong>Field modifications.</strong> Every cleared sector offers three; take one, free. They last for the whole campaign and most can be fitted up to three times.</p>
         <p><strong>Hangar.</strong> Buy weapons, drones, nova charges, reserve ships and permanent upgrades. Fire rate and Fire power each offer six 2% steps. After ten worlds, keep your equipment and enter a harder cycle with greater rewards.</p>
         <p><strong>Saves.</strong> Campaigns autosave in this browser. Practice keeps your campaign save intact.</p>
       </section>

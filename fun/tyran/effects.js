@@ -5,8 +5,8 @@ const random = (a, b) => a + Math.random() * (b - a);
 const TAU = Math.PI * 2;
 // Effects retain shared artwork and current playback state only. Repeated bursts
 // reuse particle records instead of leaving hundreds of short-lived objects for GC.
-export const EFFECT_LIMITS = Object.freeze({ particles: 700, rings: 96, lights: 48, delayed: 72, flares: 6, textures: 24, sparkTextures: 24 });
-const CAPPED_STATES = ['rings', 'lights', 'delayed', 'flares'];
+export const EFFECT_LIMITS = Object.freeze({ particles: 700, rings: 96, lights: 48, delayed: 72, flares: 6, bursts: 96, ghosts: 8, bolts: 40, textures: 24, sparkTextures: 24 });
+const CAPPED_STATES = ['rings', 'lights', 'delayed', 'flares', 'bursts', 'ghosts', 'bolts'];
 const EFFECT_STATES = ['particles', ...CAPPED_STATES];
 // Capital ships get a short camera response; routine kills and collateral
 // bursts keep their impact local so a crowded wave remains readable.
@@ -16,6 +16,13 @@ export function explosionIntensity(event) {
   if (event.midboss) return .8;
   if (event.player) return .65;
   return Math.max(0, Math.min(.72, ((event.size || 20) - 36) / 36));
+}
+export const STRIKE_COLORS = Object.freeze({ lightning: '#8ad7ff', eruption: '#ffbb6b', rift: '#c79bff' });
+const NEUTRAL_TINT = Object.freeze([1, 1, 1]);
+const lightColors = new Map();
+function lightRgb(color) {
+  if (!lightColors.has(color)) lightColors.set(color, [1, 3, 5].map(at => parseInt(color.slice(at, at + 2), 16) / 255));
+  return lightColors.get(color);
 }
 const textures = new Map();
 // Sparks have their own tiny, preflight-only cache: their palette must never
@@ -133,7 +140,7 @@ function keepNewest(list, limit) {
   if (list.length > limit) { list.copyWithin(0, list.length - limit); list.length = limit; }
 }
 export class Effects {
-  constructor() { this.particles = []; this.particlePool = []; this.rings = []; this.lights = []; this.delayed = []; this.flares = []; this.shake = 0; this.flash = 0; this.damagePulse = 0; this.impact = 0; this.impactPeak = 0; this.impactStart = 0; this.impactAge = 0; this.impactDuration = 0; this.glitch = 0; this.signalY = 0; this.reduced = matchMedia('(prefers-reduced-motion: reduce)').matches; this.quality = 'high'; this.softLightPass = { width: 0, height: 0 }; this.softLightDraw = ctx => { const pass = this.softLightPass; this.drawLights(ctx, pass.width, pass.height); }; }
+  constructor() { this.particles = []; this.particlePool = []; this.rings = []; this.lights = []; this.delayed = []; this.flares = []; this.bursts = []; this.ghosts = []; this.bolts = []; this.fire = null; this.shake = 0; this.flash = 0; this.damagePulse = 0; this.impact = 0; this.impactPeak = 0; this.impactStart = 0; this.impactAge = 0; this.impactDuration = 0; this.glitch = 0; this.signalY = 0; this.reduced = matchMedia('(prefers-reduced-motion: reduce)').matches; this.quality = 'high'; this.softLightPass = { width: 0, height: 0 }; this.softLightDraw = ctx => { const pass = this.softLightPass; this.drawLights(ctx, pass.width, pass.height); }; }
   reset() {
     for (const key of EFFECT_STATES) this[key].length = 0;
     this.particlePool.length = 0;
@@ -156,6 +163,20 @@ export class Effects {
     p.smoke = smoke; p.ground = ground;
     this.particles.push(p);
   }
+  /** Jagged lightning between two points; each bolt keeps two shapes and flickers between them. */
+  bolt(x, y, toX, toY, color, width = 3, life = .2) {
+    const length = Math.hypot(toX - x, toY - y), count = Math.max(3, Math.min(16, Math.round(length / 34)));
+    const nx = -(toY - y) / (length || 1), ny = (toX - x) / (length || 1), sway = Math.min(26, length * .12);
+    const shape = () => Array.from({ length: count + 1 }, (_, i) => {
+      const t = i / count, offset = i && i < count ? random(-sway, sway) : 0;
+      return [x + (toX - x) * t + nx * offset, y + (toY - y) * t + ny * offset];
+    });
+    this.bolts.push({ age: 0, life, color, width, shapes: [shape(), shape()] });
+  }
+  /** A shader fireball; the plain renderer draws the ring's sprite frames instead. */
+  burst(x, y, diameter, life, { tint = NEUTRAL_TINT, smoke = 0, power = 1, vx = 0, vy = 0 } = {}) {
+    if (this.fire) this.bursts.push({ x, y, vx, vy, radius: diameter / 2, age: 0, life, seed: Math.random(), smoke, power, tint });
+  }
   emit(event) {
     const { x = 0, y = 0, size = 20 } = event;
     if (event.type === 'explosion' || event.type === 'phase') {
@@ -176,6 +197,7 @@ export class Effects {
         this.particle(x, y, Math.cos(angle) * speed + driftX, Math.sin(angle) * speed + driftY, random(.3, boss ? 2.3 : 1.2), random(1.2, size * .12 + 2), color, i % 4 === 0, !!event.ground);
       }
       this.rings.push({ x, y, age: 0, life: boss ? 1.35 : .5 + weight * .25, radius: size * (boss ? 7 : 3 + weight * 2), color, explosion: true, diameter: size * (4 + weight), ground: !!event.ground });
+      this.burst(x, y, size * (4.6 + weight * 1.4), (boss ? 2 : .8 + weight * .7) * random(.85, 1.15), { smoke: event.ground ? 1 : .15, power: event.secondary ? .8 : 1, vx: driftX, vy: driftY });
       if (weight >= .35) this.rings.push({ x, y, age: 0, life: boss ? 1.05 : .75, radius: size * (boss ? 8.5 : 5), color: '#ffd7a0' });
       this.lights.push({ x, y, age: 0, life: boss ? 1.05 : .3 + weight * .35, radius: size * (5 + weight), color, fire: true, ground: !!event.ground });
       if (!this.reduced && !event.secondary && (boss || size >= 45)) {
@@ -210,14 +232,30 @@ export class Effects {
       this.shake = Math.min(18, this.shake + 2 + event.combo * .35);
     } else if (event.type === 'blast') {
       this.rings.push({ x, y, age: 0, life: .45, radius: size * 1.9, color: event.color || '#ff9e7d', explosion: true, diameter: size * 2.3 });
+      this.burst(x, y, size * 2.5, .5, { tint: lightRgb(event.color || '#ff9e7d'), power: 1.2 });
       this.lights.push({ x, y, age: 0, life: .24, radius: size * 2.8, color: event.color || '#ff9e7d', fire: true });
       this.shake = Math.min(18, this.shake + size * .035);
     } else if (event.type === 'arc') {
-      const segments = 5;
-      this.reserveParticles(segments);
-      for (let i = 0; i < segments; i++) {
-        const t = (i + .5) / segments;
-        this.particle(x + (event.toX - x) * t, y + (event.toY - y) * t, random(-32, 32), random(-32, 32), .16, random(1.5, 3.5), event.color || '#ffe88d');
+      this.bolt(x, y, event.toX, event.toY, event.color || '#ffe88d', 2.6, .16);
+      this.reserveParticles(4);
+      for (let i = 0; i < 4; i++) this.particle(event.toX, event.toY, random(-150, 150), random(-150, 150), random(.1, .22), random(1.2, 2.6), event.color || '#ffe88d');
+    } else if (event.type === 'strike') {
+      const color = STRIKE_COLORS[event.kind];
+      this.lights.push({ x, y, age: 0, life: .5, radius: size * 3.4, color, fire: event.kind === 'eruption' });
+      this.rings.push({ x, y, age: 0, life: .45, radius: size * 1.15, color });
+      this.shake = Math.min(18, this.shake + 5);
+      if (event.kind === 'lightning') {
+        for (let i = 0; i < 3; i++) this.bolt(x + random(-150, 150), -40, x + random(-14, 14), y + random(-14, 14), color, i ? 2.2 : 6, i ? .22 : .32);
+        for (let i = 0; i < 5; i++) { const angle = random(0, TAU); this.bolt(x, y, x + Math.cos(angle) * size, y + Math.sin(angle) * size, color, 2, random(.14, .3)); }
+        this.flash = Math.max(this.flash, .12);
+      } else if (event.kind === 'eruption') {
+        this.burst(x, y, size * 3, .8, { smoke: 1, power: 1.3, vy: -60 });
+        this.reserveParticles(22);
+        for (let i = 0; i < 22; i++) this.particle(x + random(-30, 30), y + random(-20, 20), random(-260, 260), random(-420, 80), random(.3, .8), random(1.8, 4.6), i % 3 ? '#ffbb6b' : '#fffbea');
+      } else {
+        this.rings.push({ x, y, age: 0, life: .55, radius: size * 2.1, color, closing: true }, { x, y, age: 0, life: .3, radius: size * 1.5, color: '#fffbea', closing: true });
+        this.reserveParticles(20);
+        for (let i = 0; i < 20; i++) { const angle = random(0, TAU), reach = random(.8, 1.5) * size; this.particle(x + Math.cos(angle) * reach, y + Math.sin(angle) * reach, -Math.cos(angle) * 330, -Math.sin(angle) * 330, random(.2, .42), random(1.6, 3.4), color); }
       }
     } else if (event.type === 'blocked' && event.shield) {
       // Energy strips a barrier with a bright flare; kinetic rounds glance off
@@ -273,6 +311,35 @@ export class Effects {
       this.reserveParticles(10);
       for (let i = 0; i < 10; i++) { const angle = random(0, TAU), speed = random(60, 220); this.particle(x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, random(.2, .45), random(1.5, 3), '#ffd27a'); }
       this.rings.push({ x, y, age: 0, life: .35, radius: size * 2.4, color: '#ffd27a' });
+    } else if (event.type === 'dash') {
+      // Afterimages mark the path; the ship itself is already at the far end.
+      if (!this.reduced) for (let i = 0; i < 5; i++) this.ghosts.push({ x: x + event.dx * i * 46, y: y + event.dy * i * 46, age: 0, life: .16 + i * .05 });
+      this.reserveParticles(10);
+      for (let i = 0; i < 10; i++) this.particle(x + random(-12, 12), y + random(-12, 12), -event.dx * random(60, 320) + random(-40, 40), -event.dy * random(60, 320) + random(-40, 40), random(.15, .35), random(1.2, 2.6), '#91ffee');
+      this.rings.push({ x, y, age: 0, life: .32, radius: 70, color: '#91ffee' });
+    } else if (event.type === 'absorb') {
+      this.reserveParticles(3);
+      for (let i = 0; i < 3; i++) this.particle(x, y, random(-90, 90), random(-90, 90), random(.12, .28), random(1.4, 2.6), '#ffe38a');
+      this.rings.push({ x, y, age: 0, life: .22, radius: 26, color: '#ffe38a' });
+    } else if (event.type === 'overdrive') {
+      this.rings.push({ x, y, age: 0, life: .7, radius: 900, color: '#ffe38a' }, { x, y, age: 0, life: .45, radius: 420, color: '#fff1c2' });
+      this.lights.push({ x, y, age: 0, life: .5, radius: 360, color: '#ffe8b0', fire: false });
+      this.shake = Math.min(23, this.shake + 6); this.flash = Math.max(this.flash, .22);
+    } else if (event.type === 'overdrive-ready') {
+      this.rings.push({ x, y, age: 0, life: .5, radius: 90, color: '#ffe38a' });
+    } else if (event.type === 'overdrive-end') {
+      this.rings.push({ x, y, age: 0, life: .4, radius: 150, color: '#ffe38a' });
+    } else if (event.type === 'critical') {
+      this.rings.push({ x, y, age: 0, life: .22, radius: 34, color: '#fff1a6' });
+      this.reserveParticles(5);
+      for (let i = 0; i < 5; i++) this.particle(x, y, random(-260, 260), random(-260, 120), random(.12, .26), random(1.4, 2.8), '#ffe88d');
+    } else if (event.type === 'reserve') {
+      this.rings.push({ x, y, age: 0, life: .7, radius: 420, color: '#ffb36b' }, { x, y, age: 0, life: .5, radius: 200, color: '#fff1c2' });
+      this.shake = Math.min(23, this.shake + 10); this.flash = Math.max(this.flash, .3);
+    } else if (event.type === 'signature-warning') {
+      // Two rings close in on the guardian while it charges.
+      this.rings.push({ x, y, age: 0, life: 1.1, radius: 260, color: '#ff8b78', closing: true }, { x, y, age: 0, life: .8, radius: 170, color: '#ffd7a0', closing: true });
+      this.lights.push({ x, y, age: 0, life: 1.1, radius: 240, color: '#ff9e7d', fire: false });
     } else if (event.type === 'graze') {
       this.reserveParticles(2);
       for (let i = 0; i < 2; i++) this.particle(x, y, random(-70, 70), random(-70, 70), random(.08, .16), random(.9, 1.6), '#ddffed');
@@ -314,7 +381,24 @@ export class Effects {
       this.particles[length++] = p;
     }
     this.particles.length = length;
-    ageAndCompact(this.rings, dt); ageAndCompact(this.lights, dt); ageAndCompact(this.flares, dt);
+    ageAndCompact(this.rings, dt); ageAndCompact(this.lights, dt); ageAndCompact(this.flares, dt); ageAndCompact(this.bursts, dt); ageAndCompact(this.ghosts, dt); ageAndCompact(this.bolts, dt);
+    for (const burst of this.bursts) { burst.x += burst.vx * dt; burst.y += burst.vy * dt; burst.vx *= drag; burst.vy *= drag; }
+  }
+  /** The strongest shockwave rings, for the final image pass to bend the picture around. */
+  shocks(W, H) {
+    return this.rings.filter(ring => !ring.closing && (ring.explosion || ring.radius > 300)).map(ring => {
+      const t = ring.age / ring.life;
+      return { x: ring.x, y: ring.y, radius: ring.radius * (ring.explosion ? .75 : 1) * Math.sqrt(t), strength: Math.min(24, 3 + ring.radius * .045) * (1 - t) ** 2 };
+    }).filter(shock => shock.strength > .4 && intersectsView(shock.x, shock.y, shock.radius + 40, shock.radius + 40, W, H))
+      .sort((a, b) => b.strength - a.strength);
+  }
+  /** The strongest fires, for the shader terrain to catch their light. */
+  groundLights(W, H) {
+    return this.lights.map(light => {
+      const t = light.age / light.life, power = (1 - t) ** 2 * (light.fire ? 1.1 : .6), [r, g, b] = lightRgb(light.color);
+      return { x: light.x, y: light.y, radius: light.radius * (1.1 + t * .5) + 40, power, color: [r * power, g * power * .8, b * power * .6] };
+    }).filter(light => light.power > .03 && intersectsView(light.x, light.y, light.radius, light.radius, W, H))
+      .sort((a, b) => b.power * b.radius - a.power * a.radius);
   }
   shouldUseSoftLights(W, H) {
     // At half resolution, the light quads cost roughly one quarter as many
@@ -344,11 +428,13 @@ export class Effects {
     return false;
   }
   drawLights(ctx, W, H) {
+    // Bloom and the lit ground already carry most of the glow on the shader path.
+    const strength = this.fire ? .3 : 1;
     for (const l of this.lights) {
       const a = 1 - l.age / l.life, r = l.radius * (.5 + l.age / l.life);
       if (a <= 0 || !intersectsView(l.x, l.y, r, r, W, H)) continue;
-      ctx.globalAlpha = a; ctx.drawImage(lightTexture(l.color), l.x - r, l.y - r, r * 2, r * 2);
-      if (l.fire) {
+      ctx.globalAlpha = a * strength; ctx.drawImage(lightTexture(l.color), l.x - r, l.y - r, r * 2, r * 2);
+      if (l.fire && !this.fire) {
         const core = r * .62;
         ctx.globalAlpha = a * a * (this.reduced ? .28 : this.quality === 'high' ? .6 : .38);
         ctx.drawImage(fireBloomTexture(), l.x - core, l.y - core, core * 2, core * 2);
@@ -365,7 +451,8 @@ export class Effects {
       ctx.globalAlpha = a * (p.ground ? .6 : .48);
       fitSprite(ctx, sprite, p.x, p.y, diameter);
     }
-    for (const burst of this.rings) if (burst.explosion) {
+    if (this.fire) this.fire.drawBursts(this.bursts, ctx.getTransform());
+    else for (const burst of this.rings) if (burst.explosion) {
       const t = burst.age / burst.life, diameter = burst.diameter * (.4 + t * .9);
       if (t >= 1 || !intersectsView(burst.x, burst.y, diameter / 2, diameter / 2, W, H)) continue;
       const sprite = spriteCell('effects', Math.min(7, Math.floor(t * 8)));
@@ -381,9 +468,10 @@ export class Effects {
       const pass = this.softLightPass; pass.width = W; pass.height = H;
       ctx.drawSoftLayer(this.softLightDraw);
     } else this.drawLights(ctx, W, H);
+    if (this.fire) this.fire.drawSparks(this.particles, ctx.getTransform(), lightRgb);
     const { a, b, c, d } = ctx.getTransform();
     const sparkScale = Math.max(Math.hypot(a, b), Math.hypot(c, d));
-    for (const p of this.particles) if (!p.smoke) {
+    if (!this.fire) for (const p of this.particles) if (!p.smoke) {
       const radius = Math.max(.3, p.radius * (1 - p.age / p.life));
       if (p.age >= p.life || !intersectsView(p.x, p.y, radius, radius, W, H)) continue;
       ctx.globalAlpha = 1 - p.age / p.life;
@@ -400,10 +488,22 @@ export class Effects {
         ctx.fillStyle = color; ctx.beginPath(); ctx.arc(p.x, p.y, radius, 0, TAU); ctx.fill();
       }
     }
+    if (this.bolts.length) {
+      ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.emissive = 1.8;
+      for (const bolt of this.bolts) {
+        const t = bolt.age / bolt.life, points = bolt.shapes[this.reduced ? 0 : Math.floor(bolt.age * 24) % 2];
+        ctx.beginPath(); ctx.moveTo(points[0][0], points[0][1]);
+        for (let i = 1; i < points.length; i++) ctx.lineTo(points[i][0], points[i][1]);
+        ctx.strokeStyle = bolt.color; ctx.globalAlpha = (1 - t) * .3; ctx.lineWidth = bolt.width * 4; ctx.stroke();
+        ctx.globalAlpha = (1 - t) * .9; ctx.lineWidth = bolt.width; ctx.stroke();
+        ctx.strokeStyle = '#ffffff'; ctx.globalAlpha = 1 - t; ctx.lineWidth = bolt.width * .4; ctx.stroke();
+      }
+      ctx.emissive = 1;
+    }
     for (const ring of this.rings) {
-      const t = ring.age / ring.life;
-      if (t >= 1 || !intersectsView(ring.x, ring.y, ring.radius * t + 8, ring.radius * t * .77 + 8, W, H)) continue;
-      ctx.globalAlpha = (1 - t) ** 2; ctx.strokeStyle = ring.color; ctx.lineWidth = (1 - t) * 5 + 1;
+      const t = ring.closing ? 1 - ring.age / ring.life : ring.age / ring.life;
+      if (ring.age >= ring.life || !intersectsView(ring.x, ring.y, ring.radius * t + 8, ring.radius * t * .77 + 8, W, H)) continue;
+      ctx.globalAlpha = (1 - t) ** 2 * (this.fire && ring.explosion ? .3 : 1); ctx.strokeStyle = ring.color; ctx.lineWidth = (1 - t) * 5 + 1;
       ctx.beginPath(); ctx.ellipse(ring.x, ring.y, Math.max(1, ring.radius * t), Math.max(1, ring.radius * t * .77), 0, 0, TAU); ctx.stroke();
       if (this.quality === 'high' && !this.reduced) { ctx.lineWidth = 16 * (1 - t); ctx.globalAlpha *= .14; ctx.stroke(); }
     }

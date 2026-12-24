@@ -7,7 +7,7 @@ let ready;
 const ITEMS=Object.freeze({
   'upgrade:weapon':'#91efe0','upgrade:shield':'#8ecfff','upgrade:hull':'#d8d4b5','upgrade:recharge':'#ffce8f',
   'upgrade:fireRate':'#82ddff','upgrade:firePower':'#ffb577',
-  'weapon:pulse':'#9cfff0','weapon:scatter':'#ffd37a','weapon:lance':'#c9b2ff','weapon:plasma':'#ff9e7d',
+  'weapon:pulse':'#9cfff0','weapon:scatter':'#ffd37a','weapon:lance':'#c9b2ff','weapon:arc':'#8fd0ff','weapon:seeker':'#ffa9d4','weapon:plasma':'#ff9e7d',
   'supply:drone':'#ffc46b','supply:bomb':'#d8bcff','supply:life':'#9cfff0',
 });
 function path(c,points){c.beginPath();points.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));c.closePath();}
@@ -47,6 +47,16 @@ function firing(c,kind,color){
     c.strokeStyle=`${color}42`;c.lineWidth=1;c.beginPath();c.moveTo(160+Math.sin(angle)*22,68);c.lineTo(x,y+9);c.stroke();
   }else if(kind==='lance'){
     c.strokeStyle=`${color}32`;c.lineWidth=7;c.beginPath();c.moveTo(160,0);c.lineTo(160,72);c.stroke();bolt(c,kind,color,160,33,30,87);
+  }else if(kind==='arc'){
+    const hops=[[160,62],[136,38],[183,26],[222,46]];c.lineJoin='round';
+    for(const [width,alpha] of [[7,'2e'],[2,'e6']]){
+      c.strokeStyle=`${color}${alpha}`;c.lineWidth=width;c.beginPath();c.moveTo(160,70);
+      for(let i=1;i<hops.length;i++){const [ax,ay]=hops[i-1],[bx,by]=hops[i];c.lineTo(ax,ay);c.lineTo((ax+bx)*.5+6,(ay+by)*.5-7);c.lineTo((ax+bx)*.5-5,(ay+by)*.5+4);c.lineTo(bx,by);}c.stroke();
+    }
+    for(const [x,y]of hops.slice(1)){glow(c,x,y,24,color,.5);bolt(c,kind,color,x,y,24,30);}
+  }else if(kind==='seeker')for(const [x,y,angle]of [[104,34,.5],[128,18,.2],[192,18,-.2],[216,34,-.5]]){
+    c.strokeStyle=`${color}4d`;c.lineWidth=2;c.beginPath();c.moveTo(160+(x-160)*.2,74);c.quadraticCurveTo(x+(x-160)*.35,66,x,y+12);c.stroke();
+    bolt(c,kind,color,x,y,32,40,angle);
   }else{glow(c,160,34,41,color,.32);bolt(c,kind,color,160,34,94,94);}
 }
 function armor(c){

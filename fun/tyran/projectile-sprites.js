@@ -132,7 +132,8 @@ export function drawProjectiles(ctx, bullets, alpha = 1, width = Infinity, heigh
   if (!bullets.length) return;
   if (revision !== spriteRevision) { clearTextures(); revision = spriteRevision; }
   const { a, b, c, d, e, f } = ctx.getTransform();
-  ctx.save(); ctx.globalCompositeOperation = 'source-over';
+  // Rounds burn brighter than the scenery where the renderer has the range for it.
+  ctx.save(); ctx.globalCompositeOperation = 'source-over'; ctx.emissive = 1.7;
   let dimmed = false;
   for (const bullet of bullets) {
     const art = artFor(bullet), layout = art.layout;

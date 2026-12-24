@@ -1,5 +1,9 @@
 /* Batched WebGL2 flight renderer. Source artwork is prepared once with Canvas2D. */
 import {installGeometry,parseColor} from './geometry.js';
+import {GpuGround} from './gpu-ground.js';
+import {PostProcess} from './gpu-post.js';
+import {GpuFire} from './gpu-fire.js';
+import {GpuWeather} from './gpu-weather.js';
 const STRIDE=11, CAPACITY=49152, MAX_BYTES=256*1024*1024, MAX_TEXTURES=1024, TEXTURE_UNITS=8;
 const MAX_SOFT_LAYER_BYTES=32*1024*1024;
 // A fixed guarded annulus keeps large, thin rings off their empty centers.
@@ -117,9 +121,9 @@ vec4 sampleImage(int slot){
 }
 void main(){outputColor=sampleImage(vMode==0?0:vMode-3)*vColor;}
 `;
-function state(){return {matrix:[1,0,0,1,0,0],globalAlpha:1,composite:'source-over',fillStyle:'#000000',strokeStyle:'#000000',lineWidth:1,lineCap:'butt',lineJoin:'miter',miterLimit:10,dash:[],lineDashOffset:0,shadowColor:'rgba(0,0,0,0)',shadowBlur:0,shadowOffsetX:0,shadowOffsetY:0,imageSmoothingEnabled:true,imageSmoothingQuality:'low'};}
+function state(){return {matrix:[1,0,0,1,0,0],globalAlpha:1,composite:'source-over',fillStyle:'#000000',strokeStyle:'#000000',lineWidth:1,lineCap:'butt',lineJoin:'miter',miterLimit:10,dash:[],lineDashOffset:0,shadowColor:'rgba(0,0,0,0)',shadowBlur:0,shadowOffsetX:0,shadowOffsetY:0,imageSmoothingEnabled:true,imageSmoothingQuality:'low',emissive:1};}
 const DEFAULT_STATE=state(), MAX_POOLED_STATES=64;
-const STATE_KEYS=['globalAlpha','composite','fillStyle','strokeStyle','lineWidth','lineCap','lineJoin','miterLimit','lineDashOffset','shadowColor','shadowBlur','shadowOffsetX','shadowOffsetY','imageSmoothingEnabled','imageSmoothingQuality'];
+const STATE_KEYS=['globalAlpha','composite','fillStyle','strokeStyle','lineWidth','lineCap','lineJoin','miterLimit','lineDashOffset','shadowColor','shadowBlur','shadowOffsetX','shadowOffsetY','imageSmoothingEnabled','imageSmoothingQuality','emissive'];
 function copyState(target,source){
  // Styles (including gradient objects) retain identity; mutable arrays belong
  // to one saved state and are copied into its reusable storage. A fixed key
@@ -141,10 +145,77 @@ export class GPUCanvas2D {
   this._vertices=new Float32Array(CAPACITY*STRIDE);this._count=0;this._batchStart=0;this._batchTextures=[];this._commands=[];this._commandCount=0;this._gradientSnapshots=new WeakMap();this._cache=new Map();this._textureUse=0;this._dirty=new WeakMap();this._lost=false;this._failure=null;this._restoreEpoch=0;
   this._softLayer=null;this._softLayerScale=0;this._softDrawing=false;this._softState=state();this._softStack=[];this._clearColor=[0,0,0];this._pendingReleases=[];
   this._disposed=false;this._contextAvailable=true;this._recoveryActive=false;this._recoverySources=new Map();this._recoveryPending=new Map();this._recoveryBytes=0;this._recoveryPrewarm=null;this._recoveryPromise=null;
+  // Optional passes; see enableEffects().
+  this.ground=null;this.post=null;this.fire=null;this.weather=null;this.generation=0;this._target=null;this._targets=new Set();this._programs=new Set();
   this._errors=[];this._unchecked=0;this._fence=null;this.deferChecks=false;this._metrics={frames:0,drawCalls:0,frameDrawCalls:0,vertices:0,uploads:0,partialUploads:0,uploadedBytes:0,textureBytes:0,evictions:0,restores:0,vertexUploads:0,vertexUploadBytes:0,frameSegments:0,vertexOrphans:0,vertexOrphanBytes:0,frameVertexOrphans:0};
   try{this._initialize();this.reset();}catch(error){this.fail(error);throw error;}
   this.canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();this._loseContext();});
   this.canvas.addEventListener('webglcontextrestored',()=>{if(this._disposed||this._failure)return;this._contextAvailable=true;return this._recoveryPromise=this._restore();});
+ }
+ /**
+  * Shader terrain, high-range colour and the final image pass. They need
+  * float render targets, and a software rasterizer would crawl through them,
+  * so both keep the plain renderer unless `force` asks otherwise.
+  */
+ enableEffects(force=false){
+  const gl=this.gl,float=gl.getExtension('EXT_color_buffer_float'),half=float||gl.getExtension('EXT_color_buffer_half_float');
+  if(!half)return false;
+  const info=gl.getExtension('WEBGL_debug_renderer_info'),name=String(gl.getParameter(info?info.UNMASKED_RENDERER_WEBGL:gl.RENDERER));
+  this.software=/swiftshader|llvmpipe|softpipe|software|basic render/i.test(name);
+  if(this.software&&!force)return false;
+  this._compactFloat=!!float;
+  try{this.ground=new GpuGround(this);this.ground.prepare();this.post=new PostProcess(this);this.post.prepare();this.fire=new GpuFire(this);this.fire.prepare();this.weather=new GpuWeather(this);this.weather.prepare();}
+  catch(error){this.ground=this.post=this.fire=this.weather=null;this._errors.push(String(error));return false;}
+  return true;
+ }
+ _bindTarget(){
+  const gl=this.gl,target=this._target||this.canvas;
+  gl.bindFramebuffer(gl.FRAMEBUFFER,this._target?this._target.framebuffer:null);gl.viewport(0,0,target.width,target.height);
+ }
+ /** Run raw WebGL between batches, then restore everything the batcher caches. */
+ external(work){
+  this.flush();const gl=this.gl;gl.bindVertexArray(null);
+  try{return work(gl);}finally{
+   gl.bindVertexArray(this._vao);gl.bindBuffer(gl.ARRAY_BUFFER,this._buffer);this._activeProgram=null;this._appliedBlend=null;gl.enable(gl.BLEND);this._blendEnabled=true;
+   // A texture left bound here may become the next render target.
+   this._activeTextureUnit=-1;this._boundTextures.fill(null);for(let unit=0;unit<TEXTURE_UNITS;unit++)this._bindTextureUnit(unit,this._white);
+   this._bindTarget();
+  }
+ }
+ createProgram(vertexSource,fragmentSource){
+  const gl=this.gl,program=gl.createProgram();
+  for(const [type,source]of [[gl.VERTEX_SHADER,vertexSource],[gl.FRAGMENT_SHADER,fragmentSource]]){
+   const shader=gl.createShader(type);gl.shaderSource(shader,source);gl.compileShader(shader);
+   if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(shader));
+   gl.attachShader(program,shader);gl.deleteShader(shader);
+  }
+  gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
+  const at={};for(let i=0;i<gl.getProgramParameter(program,gl.ACTIVE_UNIFORMS);i++){const {name}=gl.getActiveUniform(program,i);at[name.replace('[0]','')]=gl.getUniformLocation(program,name);}
+  this._programs.add(program);return {program,at};
+ }
+ /** A texture that can be drawn into: 'rgba8' keeps a mask in alpha, 'hdr' and 'glow' hold high-range colour. */
+ createTarget(width,height,format){
+  const gl=this.gl,[internal,layout,type]=format==='rgba8'?[gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE]:format==='rg16f'?[gl.RG16F,gl.RG,gl.HALF_FLOAT]
+   :format==='glow'&&this._compactFloat?[gl.R11F_G11F_B10F,gl.RGB,gl.HALF_FLOAT]:[gl.RGBA16F,gl.RGBA,gl.HALF_FLOAT];
+  const target={texture:gl.createTexture(),framebuffer:gl.createFramebuffer(),width,height,hdr:format==='hdr'||format==='glow',mask:format==='rgba8'};
+  const complete=this.external(()=>{
+   gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,target.texture);gl.texImage2D(gl.TEXTURE_2D,0,internal,width,height,0,layout,type,null);
+   for(const [name,value]of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,name,value);
+   gl.bindFramebuffer(gl.FRAMEBUFFER,target.framebuffer);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,target.texture,0);
+   return gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE;
+  });
+  this._targets.add(target);if(!complete){this.deleteTarget(target);return null;}
+  return target;
+ }
+ deleteTarget(target){if(this._targets.delete(target)){this.gl.deleteFramebuffer(target.framebuffer);this.gl.deleteTexture(target.texture);}}
+ /** Draw into a target with the usual 2D calls, optionally limited to a pixel rectangle. */
+ drawInto(target,work,clip=null){
+  this.flush();const gl=this.gl,outer=this._target,w=this._sizedWidth,h=this._sizedHeight;
+  this._target=target;this._bindTarget();this._setProgramSizes(target.width,target.height);this._appliedBlend=null;
+  if(clip){gl.enable(gl.SCISSOR_TEST);gl.scissor(clip.x,target.height-clip.y-clip.height,clip.width,clip.height);}
+  this.save();
+  try{this.resetTransform();this._state.globalAlpha=1;this._state.composite='source-over';work(this);}
+  finally{this.restore();this.flush();if(clip)gl.disable(gl.SCISSOR_TEST);this._target=outer;this._bindTarget();this._setProgramSizes(w,h);this._appliedBlend=null;}
  }
  get usable(){return !this._lost&&!this._failure;}
  get contextLost(){return this._lost;}
@@ -152,6 +223,7 @@ export class GPUCanvas2D {
  get stats(){this.checkErrors();return {...this._metrics,errors:this._errors.slice(),textureCount:this._cache.size,maxTextureBytes:MAX_BYTES,maxTextures:MAX_TEXTURES,textureUnits:TEXTURE_UNITS,maxTextureSize:this.maxTextureSize,softLayerBytes:this._softLayer?.bytes||0,maxSoftLayerBytes:MAX_SOFT_LAYER_BYTES,recoverySources:this._recoverySources.size,recoveryPending:this._recoveryPending.size,recoverySourceBytes:this._recoveryBytes,usable:this.usable};}
  checkErrors(){if(this._lost)return this._errors.slice();this._verifyUploads(true);let error;for(let i=0;i<8&&(error=this.gl.getError())!==this.gl.NO_ERROR;i++)this._errors.push(error);return this._errors.slice();}
  _initialize(){
+  this.generation++;this._target=null;this._targets.clear();this._programs.clear();
   const gl=this.gl,compile=(type,source)=>{const shader=gl.createShader(type);gl.shaderSource(shader,source);gl.compileShader(shader);if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS)){const message=gl.getShaderInfoLog(shader);gl.deleteShader(shader);throw Error(message);}return shader;};
   const vertex=compile(gl.VERTEX_SHADER,VERTEX);
   const link=source=>{const fragment=compile(gl.FRAGMENT_SHADER,source),program=gl.createProgram();gl.attachShader(program,vertex);gl.attachShader(program,fragment);gl.linkProgram(program);gl.deleteShader(fragment);if(!gl.getProgramParameter(program,gl.LINK_STATUS)){const message=gl.getProgramInfoLog(program);gl.deleteProgram(program);throw Error(message);}return program;};
@@ -192,6 +264,7 @@ export class GPUCanvas2D {
   if(valid){
    if(this._fence)gl.deleteSync(this._fence.sync);
    for(const entry of this._cache.values())gl.deleteTexture(entry.texture);
+    for(const target of this._targets)this.deleteTarget(target);for(const program of this._programs)gl.deleteProgram(program);
    if(this._white)gl.deleteTexture(this._white);if(this._buffer)gl.deleteBuffer(this._buffer);if(this._vao)gl.deleteVertexArray(this._vao);
    if(this.program)gl.deleteProgram(this.program);if(this.imageProgram)gl.deleteProgram(this.imageProgram);
   }
@@ -254,10 +327,10 @@ export class GPUCanvas2D {
   // Reset releases retained style references but keeps the reusable arrays.
   for(const saved of pool)copyState(saved,DEFAULT_STATE);
   this._state=copyState(this._state||state(),DEFAULT_STATE);this.beginPath?.();
-  if(this._softDrawing&&!this._lost){this.gl.bindFramebuffer(this.gl.FRAMEBUFFER,null);this.gl.viewport(0,0,this.canvas.width,this.canvas.height);}this._softDrawing=false;
+  if(this._softDrawing&&!this._lost){this._target=null;this._bindTarget();}this._softDrawing=false;
  }
  resize(width,height){width=Math.max(1,Math.round(width));height=Math.max(1,Math.round(height));const changed=this.canvas.width!==width||this.canvas.height!==height,recovering=this._recoveryActive;this.reset();if(changed){this._restoreEpoch++;this.canvas.width=width;this.canvas.height=height;}if(this.usable){this.gl.viewport(0,0,width,height);this._setProgramSizes(width,height);if(this._softLayerScale)this.prepareSoftLayer(this._softLayerScale);}else if(changed&&recovering&&this._contextAvailable&&!this._disposed)this._recoveryPromise=this._restore(false);return this;}
- beginFrame(){if(!this.usable||!this._verifyUploads())return false;if(this._pendingReleases.length)this._flushReleases();this._gpuVertexCursor=0;this._vertexBufferNeedsOrphan=true;this._count=0;this._batchStart=0;this._commandCount=0;this._batchTextures.length=0;this._batchUsesGradient=false;this._metrics.frames++;this._metrics.frameDrawCalls=0;this._metrics.frameSegments=0;this._metrics.frameVertexOrphans=0;this._batchKind=null;const gl=this.gl,clear=this._clearColor,w=this.canvas.width,h=this.canvas.height;gl.bindVertexArray(this._vao);gl.bindBuffer(gl.ARRAY_BUFFER,this._buffer);gl.viewport(0,0,w,h);if(this._sizedWidth!==w||this._sizedHeight!==h)this._setProgramSizes(w,h);gl.clearColor(clear[0],clear[1],clear[2],1);gl.clear(gl.COLOR_BUFFER_BIT);return true;}
+ beginFrame(){if(!this.usable||!this._verifyUploads())return false;if(this._pendingReleases.length)this._flushReleases();this._gpuVertexCursor=0;this._vertexBufferNeedsOrphan=true;this._count=0;this._batchStart=0;this._commandCount=0;this._batchTextures.length=0;this._batchUsesGradient=false;this._metrics.frames++;this._metrics.frameDrawCalls=0;this._metrics.frameSegments=0;this._metrics.frameVertexOrphans=0;this._batchKind=null;const gl=this.gl,clear=this._clearColor,w=this.canvas.width,h=this.canvas.height;gl.bindVertexArray(this._vao);gl.bindBuffer(gl.ARRAY_BUFFER,this._buffer);this._target=this.post?.target()||null;this._bindTarget();if(this._sizedWidth!==w||this._sizedHeight!==h)this._setProgramSizes(w,h);gl.clearColor(clear[0],clear[1],clear[2],1);gl.clear(gl.COLOR_BUFFER_BIT);return true;}
  /** Opaque frame background. The world's terrain covers every pixel, so the
   * clear replaces a blended full-screen fill without changing the picture. */
  setClearColor(value){const c=parseColor(value),target=this._clearColor;target[0]=c[0];target[1]=c[1];target[2]=c[2];this.clearColorValue=value;}
@@ -270,7 +343,7 @@ export class GPUCanvas2D {
   this._pendingReleases.length=0;
  }
  endFrame(){this.flush();if(this.gl.isContextLost())this._loseContext();return this.usable;}
- present(display){if(!this.usable||!this.endFrame())return false;if(this.direct)return true;display.save();display.setTransform(1,0,0,1,0,0);display.globalAlpha=1;display.globalCompositeOperation='copy';display.drawImage(this.canvas,0,0);display.restore();return true;}
+ present(display){if(!this.usable||!this.endFrame())return false;if(this._target){this._target=null;this.post.present();this._bindTarget();}if(this.direct)return true;display.save();display.setTransform(1,0,0,1,0,0);display.globalAlpha=1;display.globalCompositeOperation='copy';display.drawImage(this.canvas,0,0);display.restore();return true;}
  _releaseSoftLayer(){
   const layer=this._softLayer;this._softLayer=null;if(!layer||!this._contextAvailable||this.gl.isContextLost())return;
   this.gl.bindFramebuffer(this.gl.FRAMEBUFFER,null);this._forgetTexture(layer.texture);this.gl.deleteFramebuffer(layer.framebuffer);this.gl.deleteTexture(layer.texture);
@@ -288,7 +361,7 @@ export class GPUCanvas2D {
   this._bindTextureUnit(0,texture);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,width,height,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
   // Even inactive sampler uniforms must not retain the current render target.
   this._forgetTexture(texture);gl.bindFramebuffer(gl.FRAMEBUFFER,framebuffer);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,texture,0);
-  const complete=gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE;gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+  const complete=gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE;this._bindTarget();
   if(!complete){gl.deleteFramebuffer(framebuffer);gl.deleteTexture(texture);return false;}
   this._softLayer={texture,framebuffer,width,height,sourceWidth,sourceHeight,bytes:width*height*4};return true;
  }
@@ -311,7 +384,7 @@ export class GPUCanvas2D {
   const gl=this.gl;this._forgetTexture(layer.texture);gl.bindFramebuffer(gl.FRAMEBUFFER,layer.framebuffer);gl.viewport(0,0,layer.width,layer.height);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);this._softDrawing=true;
   let result;
   try{result=callback(this);}finally{
-   try{this.flush();}finally{const clear=this._clearColor;gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,this.canvas.width,this.canvas.height);gl.clearColor(clear[0],clear[1],clear[2],1);this._softDrawing=false;this._finishSoftState(caller,stack);}
+   try{this.flush();}finally{const clear=this._clearColor;this._bindTarget();gl.clearColor(clear[0],clear[1],clear[2],1);this._softDrawing=false;this._finishSoftState(caller,stack);}
   }
   if(!this.usable)return result;
   // The callback already included its alpha. Composite its premultiplied RGBA
@@ -360,7 +433,7 @@ export class GPUCanvas2D {
     for(let unit=0;unit<textures.length;unit++)if(this._boundTextures[unit]!==textures[unit])this._bindTextureUnit(unit,textures[unit]);
     if(composite!==this._appliedBlend){
       if(composite==='copy'){if(this._blendEnabled){gl.disable(gl.BLEND);this._blendEnabled=false;}}
-      else {if(!this._blendEnabled){gl.enable(gl.BLEND);this._blendEnabled=true;}if(composite==='lighter')gl.blendFuncSeparate(gl.ONE,gl.ONE,gl.ONE,gl.ONE);else if(composite==='screen')gl.blendFuncSeparate(gl.ONE,gl.ONE_MINUS_SRC_COLOR,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);else gl.blendFuncSeparate(gl.ONE,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);}
+      else {if(!this._blendEnabled){gl.enable(gl.BLEND);this._blendEnabled=true;}if(composite==='lighter'||(composite==='screen'&&this._target?.hdr))gl.blendFuncSeparate(gl.ONE,gl.ONE,gl.ONE,gl.ONE);else if(composite==='screen')gl.blendFuncSeparate(gl.ONE,gl.ONE_MINUS_SRC_COLOR,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);else if(this._target?.mask)gl.blendFuncSeparate(gl.ONE,gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ONE_MINUS_SRC_ALPHA);else gl.blendFuncSeparate(gl.ONE,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);}
       this._appliedBlend=composite;
     }
     if(g&&g!==this._appliedGradient){gl.uniform4f(this._uniforms.uGradient,g.x0,g.y0,g.x1,g.y1);gl.uniform4fv(this._uniforms['uStopColors[0]'],g.colors);gl.uniform1fv(this._uniforms['uStops[0]'],g.stops);gl.uniform1i(this._uniforms.uStopCount,g.count);this._appliedGradient=g;}
@@ -416,7 +489,7 @@ export class GPUCanvas2D {
   const large=outerX>256||outerY>256;
   const innerWidth=outerX*innerX,innerHeight=outerY*innerY;
   if(outerX>2048||outerY>2048||(large&&(Math.min(outerX,outerY)<32||Math.min(outerX,outerY)/Math.max(outerX,outerY)<.75||(strokeWidth&&innerX&&innerY&&(Math.min(innerWidth,innerHeight)<32||Math.min(innerWidth,innerHeight)/Math.max(innerWidth,innerHeight)<.7)))))return false;
-  const c=paint.color,a=c[3]*this._state.globalAlpha,r=c[0]*a,g=c[1]*a,b=c[2]*a;
+  const c=paint.color,a=c[3]*this._state.globalAlpha,glow=this._target?.hdr?a*this._state.emissive:a,r=c[0]*glow,g=c[1]*glow,b=c[2]*glow;
   const annulus=large&&strokeWidth&&innerX>=.75&&innerY>=.75;
   if(this._count+(annulus?ELLIPSE_SEGMENTS*6:6)>CAPACITY)this.flush();this._batch();
   if(annulus){
@@ -447,7 +520,7 @@ export class GPUCanvas2D {
   this._vertex(right,bottom,ux,uy,r,g,b,a,mode,innerX,innerY);
   return true;
  }
- _emitTriangles(vertices,paint){if(!this.usable||!vertices.length)return;const gradient=paint.gradient,color=paint.color||[0,0,0,0],alpha=this._state.globalAlpha;this._batch(null,gradient);for(let i=0;i<vertices.length;i+=3){const a=vertices[i+2]*alpha*(gradient?1:color[3]);this._vertex(vertices[i],vertices[i+1],0,0,gradient?0:color[0]*a,gradient?0:color[1]*a,gradient?0:color[2]*a,a,gradient?2:1);}}
+ _emitTriangles(vertices,paint){if(!this.usable||!vertices.length)return;const gradient=paint.gradient,color=paint.color||[0,0,0,0],alpha=this._state.globalAlpha,glow=this._target?.hdr?this._state.emissive:1;this._batch(null,gradient);for(let i=0;i<vertices.length;i+=3){const a=vertices[i+2]*alpha*(gradient?1:color[3]);this._vertex(vertices[i],vertices[i+1],0,0,gradient?0:color[0]*a*glow,gradient?0:color[1]*a*glow,gradient?0:color[2]*a*glow,a,gradient?2:1);}}
  _point(x,y){const m=this._state.matrix;return [m[0]*x+m[2]*y+m[4],m[1]*x+m[3]*y+m[5]];}
  save(){const previous=this._state,next=this._statePool.pop()||state();copyState(next,previous);this._stack.push(previous);this._state=next;}
  restore(){if(this._stack.length){const released=this._state;this._state=this._stack.pop();if(this._statePool.length<MAX_POOLED_STATES)this._statePool.push(released);}}
@@ -552,7 +625,7 @@ export class GPUCanvas2D {
   const m=this._state.matrix,ex=dx+dw,ey=dy+dh;
   const x0=m[0]*dx+m[2]*dy+m[4],y0=m[1]*dx+m[3]*dy+m[5],x1=m[0]*ex+m[2]*dy+m[4],y1=m[1]*ex+m[3]*dy+m[5];
   const x2=m[0]*ex+m[2]*ey+m[4],y2=m[1]*ex+m[3]*ey+m[5],x3=m[0]*dx+m[2]*ey+m[4],y3=m[1]*dx+m[3]*ey+m[5];
-  if(Math.max(x0,x1,x2,x3)<0||Math.min(x0,x1,x2,x3)>this.canvas.width||Math.max(y0,y1,y2,y3)<0||Math.min(y0,y1,y2,y3)>this.canvas.height)return;
+  const surface=this._target||this.canvas;if(Math.max(x0,x1,x2,x3)<0||Math.min(x0,x1,x2,x3)>surface.width||Math.max(y0,y1,y2,y3)<0||Math.min(y0,y1,y2,y3)>surface.height)return;
   const entry=this._texture(source,false,width,height);if(!entry)return;
   // Keep a quad within one submitted segment so its sampler slots cannot be
   // reset between its two triangles at the vertex-buffer capacity boundary.
@@ -562,12 +635,12 @@ export class GPUCanvas2D {
   // shape, so the caller's Canvas state and native path must remain untouched.
   const a=this._state.globalAlpha,composite=this._state.composite;
   const drawComposite=source._tyranOpaque===true&&a===1&&composite==='source-over'?'copy':composite;
-  const mode=3+this._batch(entry.texture,null,drawComposite),u=sx/width,v=sy/height,u1=(sx+sw)/width,v1=(sy+sh)/height;
-  this._vertex(x0,y0,u,v,a,a,a,a,mode);this._vertex(x1,y1,u1,v,a,a,a,a,mode);this._vertex(x2,y2,u1,v1,a,a,a,a,mode);this._vertex(x0,y0,u,v,a,a,a,a,mode);this._vertex(x2,y2,u1,v1,a,a,a,a,mode);this._vertex(x3,y3,u,v1,a,a,a,a,mode);
+  const mode=3+this._batch(entry.texture,null,drawComposite),u=sx/width,v=sy/height,u1=(sx+sw)/width,v1=(sy+sh)/height,e=this._target?.hdr?a*this._state.emissive:a;
+  this._vertex(x0,y0,u,v,e,e,e,a,mode);this._vertex(x1,y1,u1,v,e,e,e,a,mode);this._vertex(x2,y2,u1,v1,e,e,e,a,mode);this._vertex(x0,y0,u,v,e,e,e,a,mode);this._vertex(x2,y2,u1,v1,e,e,e,a,mode);this._vertex(x3,y3,u,v1,e,e,e,a,mode);
  }
  dispose(){if(this._disposed)return;this._disposed=true;this._softLayerScale=0;this._recoveryPrewarm=null;this.fail(this._failure||'disposed');}
 }
-for(const name of ['fillStyle','strokeStyle','lineCap','lineJoin','miterLimit','lineWidth','lineDashOffset','shadowColor','shadowBlur','shadowOffsetX','shadowOffsetY','imageSmoothingEnabled','imageSmoothingQuality'])Object.defineProperty(GPUCanvas2D.prototype,name,{get(){return this._state[name];},set(value){this._state[name]=value;}});
+for(const name of ['fillStyle','strokeStyle','lineCap','lineJoin','miterLimit','lineWidth','lineDashOffset','shadowColor','shadowBlur','shadowOffsetX','shadowOffsetY','imageSmoothingEnabled','imageSmoothingQuality','emissive'])Object.defineProperty(GPUCanvas2D.prototype,name,{get(){return this._state[name];},set(value){this._state[name]=value;}});
 Object.defineProperty(GPUCanvas2D.prototype,'globalAlpha',{get(){return this._state.globalAlpha;},set(value){if(Number.isFinite(value)&&value>=0&&value<=1)this._state.globalAlpha=value;}});
 Object.defineProperty(GPUCanvas2D.prototype,'globalCompositeOperation',{get(){return this._state.composite;},set(value){if(['source-over','screen','lighter','copy'].includes(value))this._state.composite=value;}});
 installGeometry(GPUCanvas2D);

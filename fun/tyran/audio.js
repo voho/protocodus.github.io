@@ -11,6 +11,22 @@ const MAX_SYNTH_VOICES = 64;
 const COMBAT = new Set(['laser-small', 'laser-retro', 'laser-heavy', 'enemy-shot', 'enemy-shot-heavy', 'explosion', 'explosion-large', 'boom', 'debris', 'impact', 'shield-hit', 'deflect', 'graze']);
 const COMBAT_VOICES = 16;
 const GROUP_VOICES = { 'laser-small': 5, 'laser-retro': 5, 'laser-heavy': 5, 'enemy-shot': 4, explosion: 4 };
+// A quiet procedural bed per environment: filtered noise that swells slowly,
+// over an optional low drone. [filter, Hz, Q, gain, swell seconds, drone Hz, drone gain]
+const AMBIENCE = [
+  ['bandpass', 2400, .8, .035, 7, 0, 0],       // jungle canopy
+  ['bandpass', 620, 1.6, .09, 9, 0, 0],        // polar wind
+  ['bandpass', 380, 1.1, .085, 11, 0, 0],      // desert wind
+  ['lowpass', 900, .3, .07, 6, 0, 0],          // surf
+  ['lowpass', 130, .7, .12, 16, 41, .013],      // open space
+  ['bandpass', 300, 1.4, .09, 8, 49, .012],     // thin Martian wind
+  ['lowpass', 170, .9, .1, 5, 37, .012],        // lava rumble
+  ['bandpass', 1500, 2.4, .016, 4, 55, .014],   // city hum
+  ['bandpass', 900, 4, .045, 6, 73, .014],     // alien air
+  ['lowpass', 110, 1.2, .07, 13, 31, .015],     // void drone
+];
+// Overdrive slows the soundtrack like a turntable and dulls the hostile world.
+const SLOW_MUSIC = .82, SLOW_EFFECTS = .86;
 // Decaying stereo noise with a soft onset: a small hangar-like room.
 function roomImpulse(context, seconds) {
   const rate = context.sampleRate, length = Math.floor(rate * seconds), onset = rate * .012;
@@ -24,7 +40,7 @@ function roomImpulse(context, seconds) {
 
 export class AudioEngine {
   constructor() {
-    this.context = null; this.muted = false; this.active = false; this.transitionGain = 1; this.lastShot = 0;
+    this.context = null; this.muted = false; this.active = false; this.transitionGain = 1; this.lastShot = 0; this.slow = false; this.ambience = null;
     this.samples = audioAssets.samples; this.sampleVoices = new Set(); this.synthVoices = new Set(); this.lastSample = new Map();
     this.music = null; this.musicSong = null; this.failedSongs = new Set(); this.songKey = 'flight'; this.musicPlaying = false; this.musicToken = 0;
     // A refused play is retried on the next key or tap. Registered first, so
@@ -73,7 +89,7 @@ export class AudioEngine {
   mute(value) {
     this.muted = value;
     if (this.master) this.master.gain.setTargetAtTime(value ? 0 : .34, this.context.currentTime, .04);
-    if (value) { this.stopMusic(); this.stopVoices(); }
+    if (value) { this.stopMusic(); this.stopVoices(); this.stopAmbience(); }
   }
   setTransitionGain(value) {
     if (!Number.isFinite(value)) return;
@@ -92,7 +108,36 @@ export class AudioEngine {
       gain.linearRampToValueAtTime(value, now + .012);
     }
   }
-  pause() { this.active = false; this.danger = -1; this.stopMusic(); this.stopVoices(); }
+  pause() { this.active = false; this.danger = -1; this.stopMusic(); this.stopVoices(); this.stopAmbience(); }
+  playAmbience(environment) {
+    if (this.ambience?.environment === environment) return;
+    this.stopAmbience(1.5);
+    const [type, frequency, Q, volume, swell, drone, droneVolume] = AMBIENCE[environment], c = this.context, t = c.currentTime;
+    const bus = c.createGain(), filter = c.createBiquadFilter(), noise = c.createBufferSource(), level = c.createGain(), lfo = c.createOscillator(), depth = c.createGain(), sweep = c.createGain();
+    const sources = [noise, lfo], nodes = [bus, filter, level, depth, sweep];
+    noise.buffer = this.noise; noise.loop = true; noise.playbackRate.value = .7;
+    filter.type = type; filter.frequency.value = frequency; filter.Q.value = Q;
+    level.gain.value = volume; lfo.frequency.value = 1 / swell; depth.gain.value = volume * .45; sweep.gain.value = frequency * .3;
+    lfo.connect(depth); depth.connect(level.gain); lfo.connect(sweep); sweep.connect(filter.frequency);
+    noise.connect(filter); filter.connect(level); level.connect(bus);
+    // Two detuned voices beat slowly against each other.
+    if (drone) for (const detune of [-5, 6]) {
+      const osc = c.createOscillator(), gain = c.createGain();
+      osc.type = 'triangle'; osc.frequency.value = drone; osc.detune.value = detune; gain.gain.value = droneVolume;
+      osc.connect(gain); gain.connect(bus); sources.push(osc); nodes.push(gain);
+    }
+    bus.gain.setValueAtTime(0, t); bus.gain.linearRampToValueAtTime(1, t + 2); bus.connect(this.master);
+    noise.onended = () => { for (const node of [...sources, ...nodes]) node.disconnect(); };
+    for (const source of sources) source.start(t);
+    this.ambience = { environment, bus, sources };
+  }
+  stopAmbience(fade = 0) {
+    if (!this.ambience) return;
+    const { bus, sources } = this.ambience, t = this.context.currentTime;
+    this.ambience = null;
+    if (fade) { bus.gain.cancelScheduledValues(t); bus.gain.setTargetAtTime(0, t, fade / 4); }
+    for (const source of sources) source.stop(t + fade);
+  }
   stopVoices() {
     for (const voice of [...this.sampleVoices, ...this.synthVoices]) {
       try { voice.source.stop(); } catch { /* Already ended. */ }
@@ -148,7 +193,7 @@ export class AudioEngine {
     this.lastSample.set(group, key);
     const source = this.context.createBufferSource(), gain = this.context.createGain(), t = when ?? this.context.currentTime;
     // Combat sounds vary a little in pitch; melodic cues stay in tune.
-    source.buffer = this.samples.get(key); source.playbackRate.value = rate * (combat ? .96 + Math.random() * .08 : .995 + Math.random() * .01);
+    source.buffer = this.samples.get(key); source.playbackRate.value = rate * (combat && this.slow ? SLOW_EFFECTS : 1) * (combat ? .96 + Math.random() * .08 : .995 + Math.random() * .01);
     source.loop = loop;
     const duration = loop ? maxDuration : Math.min(maxDuration, source.buffer.duration / source.playbackRate.value);
     const attack = Math.min(.004, duration * .25), hold = Math.max(attack + .001, duration - Math.min(.04, duration * .35));
@@ -172,7 +217,7 @@ export class AudioEngine {
       this.musicDuck = this.context.createGain();
       this.musicGain.connect(this.musicFilter); this.musicFilter.connect(this.musicDuck); this.musicDuck.connect(this.master);
       const player = new Audio();
-      player.preload = 'auto'; player.loop = true;
+      player.preload = 'auto'; player.loop = true; player.preservesPitch = false;
       this.musicSource = this.context.createMediaElementSource(player); this.musicSource.connect(this.musicGain);
       player.addEventListener('playing', () => {
         if (!this.active || this.muted) this.stopMusic();
@@ -192,7 +237,7 @@ export class AudioEngine {
   playMusic() {
     if (!this.music || this.muted || this.musicBlocked || this.failedSongs.has(this.songKey) || this.musicPending || !this.music.paused) return;
     // A new song replaces the stream; the same song resumes where it paused.
-    if (this.musicSong !== this.songKey) { this.musicSong = this.songKey; this.music.src = songUrl(this.songKey); }
+    if (this.musicSong !== this.songKey) { this.musicSong = this.songKey; this.music.src = songUrl(this.songKey); this.music.playbackRate = this.slow ? SLOW_MUSIC : 1; }
     const token = ++this.musicToken, key = this.songKey;
     this.musicPending = true;
     const failed = error => {
@@ -224,7 +269,10 @@ export class AudioEngine {
   // Critical hull muffles the soundtrack and sounds a soft two-tone alarm.
   updateDanger(danger) {
     const now = this.context.currentTime;
-    if (this.musicFilter && danger !== this.danger) this.musicFilter.frequency.setTargetAtTime(danger > 0 ? 3200 - danger * 1800 : 20000, now, .15);
+    if (this.musicFilter && (danger !== this.danger || this.slow !== this.filteredSlow)) {
+      this.musicFilter.frequency.setTargetAtTime(danger > 0 ? 3200 - danger * 1800 : this.slow ? 2400 : 20000, now, .15);
+      this.filteredSlow = this.slow;
+    }
     this.danger = danger;
     if (danger <= 0) { this.nextAlarm = 0; return; }
     if (now < (this.nextAlarm || 0)) return;
@@ -421,6 +469,47 @@ export class AudioEngine {
     }
     if (type === 'objective' && !this.sample('objective', .22, 1, .6)) [659, 880, 1175, 1568].forEach((f, i) => this.tone(f, f, .2, .09, 'triangle', t + i * .08));
     if (type === 'checkpoint' && !this.sample('checkpoint', .14, 1, .6)) [523, 784].forEach((f, i) => this.tone(f, f * 1.005, .26, .07, 'sine', t + i * .14));
+    if (type === 'dash') {
+      if (!this.sample('respawn', .2, 1.9, .28, pan)) this.burst(.16, .07, 5200, null, pan);
+      this.sample('dive', .07, 1.8, .2, pan);
+    }
+    if (type === 'absorb') {
+      // Each swallowed round climbs a step, like a run of grazes.
+      this.absorbStep = t - (this.lastAbsorb || 0) < .5 ? Math.min(12, (this.absorbStep || 0) + 1) : 0;
+      this.lastAbsorb = t;
+      const pitch = 520 * 2 ** (this.absorbStep / 12);
+      this.tone(pitch, pitch * 1.5, .1, .06, 'triangle', null, pan);
+    }
+    if (type === 'overdrive-ready' && !this.sample('power-up', .24, 1.25, .6)) this.tone(660, 1320, .3, .08, 'triangle');
+    if (type === 'overdrive') {
+      if (!this.sample('power-up', .4, .8, 1)) this.tone(220, 880, .5, .12, 'sawtooth');
+      this.sample('boom', .4, .8, 1.2, 0, .4);
+      this.duck(.4, .8);
+    }
+    if (type === 'overdrive-end' && !this.sample('power-down', .22, .9, .6)) this.tone(660, 220, .4, .07, 'triangle');
+    if (type === 'critical') {
+      if (t - (this.lastCritical || 0) < .07) return;
+      this.lastCritical = t;
+      if (!this.sample('weak-break', .16, 1.5, .2, pan)) this.tone(1500, 2400, .06, .05, 'square', null, pan);
+    }
+    if (type === 'reserve' && !this.sample('respawn', .4, .8, .8, 0, .3)) this.tone(180, 720, .6, .12, 'triangle');
+    if (type === 'signature-warning') {
+      if (!this.sample('alert', .24, .8, .9, pan)) this.tone(160, 320, .8, .09, 'sawtooth', null, pan);
+      this.sample('tractor-charge', .12, 1.1, 1, pan);
+    }
+    if (type === 'strike-warning' && !this.sample('beam-charge', .1, .7, 1.2, pan)) this.tone(140, 420, 1, .05, 'sine', null, pan);
+    if (type === 'strike') {
+      if (variant === 'lightning') {
+        // A crack, then thunder rolling away.
+        if (!this.sample('beam', .3, 1.3, .5, pan, .3)) this.burst(.12, .25, 9000, null, pan, .3);
+        this.burst(1.6, .2, 420, t + .06, pan, .5);
+      } else if (variant === 'eruption') {
+        if (!this.sample('explosion-large', .4, .95, 1.3, pan, .3)) this.burst(.7, .3, 1200, null, pan, .3);
+      } else {
+        this.tone(520, 48, .6, .16, 'sine', null, pan, .4);
+        this.sample('power-down', .2, .7, .7, pan, .3);
+      }
+    }
     if (type === 'graze') {
       // A faint high tick; grazes in quick succession climb in pitch.
       if (t - (this.lastGraze || 0) < .05) return;
@@ -451,11 +540,16 @@ export class AudioEngine {
     this.trackSynth(osc, [gain]); this.trackSynth(lfo, [depth]);
     osc.start(t); lfo.start(t); osc.stop(t + duration + .02); lfo.stop(t + duration + .02);
   }
-  update(playing, level = 0, mood = '', danger = 0) {
+  update(playing, level = 0, mood = '', danger = 0, slow = false) {
     if (!playing && this.active) this.pause();
     this.active = playing;
+    if (slow !== this.slow) {
+      this.slow = slow;
+      if (this.music) this.music.playbackRate = slow ? SLOW_MUSIC : 1;
+    }
     this.updateMusic(playing, mood, level);
     if (!this.context || this.muted || !playing || this.context.state !== 'running') return;
     this.updateDanger(danger);
+    this.playAmbience(level % AMBIENCE.length);
   }
 }

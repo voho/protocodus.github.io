@@ -26,6 +26,7 @@ const PAD = 140;
 const HIT_CELL = 160;
 const MAX_DAMAGE_SPRITES = 80; // 20.7 MiB: every damage appearance in the active sector, never all ten sectors.
 const STRIP_POOL = 1; // Spare strips per plane: the row leaving the screen becomes the next row ahead.
+const GROUND_STEPS = 8; // four ground slices, three neighbouring bands, publish
 const SCENERY_STEPS = 6; // terrain blit, three neighbouring bands, publish, GPU upload
 // The light shaft is a slanted band inside a mostly transparent sprite. Each
 // horizontal slice submits only the band's own columns (plus a filter guard).
@@ -145,7 +146,7 @@ export class WorldRenderer {
     this.sceneryLayers=[new Map()];this.sceneryDirty=new Map();this.pendingScenery=new Map();
     // Evicted strips are repainted for the next row instead of allocating new
     // surfaces (and new GPU textures) during flight.
-    this.tilePool=[];this.stripPool=[];this.gpu=null;this.draining=false;
+    this.tilePool=[];this.stripPool=[];this.gpu=null;this.ground=null;this.draining=false;
     // Resident rows whose artwork changed: they keep drawing until a staged repaint replaces them.
     this.staleTiles=new Set();this.staleStrips=new Set();
     // Menus and the shop preview the world while it is still being prepared:
@@ -176,7 +177,7 @@ export class WorldRenderer {
     if(reuse)return;
     this.releaseGpuSources();
     this.warmEpoch=(this.warmEpoch||0)+1;this.warmJobs=[];this.warmKeys=new Set();this.warmPending=false;this.flightAssetsQueued=false;this.resetTiles();
-    this.terrain=new TerrainSprites(this.index,this.palette);this.sprites.clear();this.damageSpriteKeys.clear();this.activitySprites=new Map();this.fixtureDone=new Set();this.clouds=[];
+    this.terrain=new TerrainSprites(this.index,this.palette);this.ground?.setBiome(this.index,this.palette,this.terrain.colors,this.levelHash);this.sprites.clear();this.damageSpriteKeys.clear();this.activitySprites=new Map();this.fixtureDone=new Set();this.clouds=[];
     this.extendClouds();
     this.cloudSprite=this.makeCloud();this.cloudShadowSprite=this.makeCloudShadow();this.lightSprite=this.makeLight();this.radarSweepSprite=this.makeRadarSweep();
     this.structureEffects=new StructureEffects(this.index,this.palette,this.world.accent);
@@ -188,7 +189,7 @@ export class WorldRenderer {
     });
     // The first frames draw these at once, so they go ahead of the terrain materials.
     this.queueGpuUpload();this.warmScenery();
-    for(let material=0;material<4;material++)for(let variant=0;variant<6;variant++)this.queueWarm(`material:${material}:${variant}`,()=>this.terrain.getMaterial(material,variant),false,true);
+    if(!this.ground)for(let material=0;material<4;material++)for(let variant=0;variant<6;variant++)this.queueWarm(`material:${material}:${variant}`,()=>this.terrain.getMaterial(material,variant),false,true);
   }
   /** Upload the sector's atmosphere sprites before its first preview frame draws them; the renderer is known after the first sweep. */
   queueGpuUpload() {this.queueWarm('gpu:sector',()=>{if(this.gpu)this.warmGpuSources(this.gpu);},false,true);}
@@ -201,7 +202,8 @@ export class WorldRenderer {
   warmGpuSources(gpu) {
     this.gpu = gpu;
     this.updateDetailScale();
-    gpu.prewarm([...this.sceneryLayers[0].values(), this.cloudSprite, this.cloudShadowSprite,
+    if(gpu.usable)this.useGround(gpu.ground||null);
+    gpu.prewarm([...(this.ground?[]:this.sceneryLayers[0].values()), this.cloudSprite, this.cloudShadowSprite,
       this.lightSprite, this.radarSweepSprite, this.shaftSprite, this.vignetteSprite,
       this.structureEffects.light, this.structureEffects.heat, this.structureEffects.fire,
       this.structureEffects.smoke, ...this.structureEffects.fixtures.values(), ...this.structureEffects.fixtureGlows.values(),
@@ -224,7 +226,7 @@ export class WorldRenderer {
   warmFlightAssets() {
     if(this.flightAssetsQueued)return;
     this.flightAssetsQueued=true;
-    for(let material=0;material<4;material++)for(let variant=0;variant<6;variant++){
+    if(!this.ground)for(let material=0;material<4;material++)for(let variant=0;variant<6;variant++){
       this.queueWarm(`material:${material}:${variant}`,()=>this.terrain.getMaterial(material,variant),false,true);
       if(material)for(let mask=1;mask<15;mask++)this.queueWarm(`edge:${material}:${variant}:${mask}`,()=>this.terrain.get(material,variant,mask),false,true);
     }
@@ -237,6 +239,7 @@ export class WorldRenderer {
     this.sprites.clear();this.damageSpriteKeys.clear();
     this.warmEpoch++;this.warmJobs=[];this.warmKeys.clear();this.warmPending=false;this.flightAssetsQueued=false;
     this.terrain.materials.clear();this.terrain.edges.clear();
+    this.ground?.setBiome(this.index,this.palette,this.terrain.colors,this.levelHash);
     // Sprite atlases finish one sheet at a time, sometimes in flight. Resident
     // strips keep drawing with the previous artwork while staged repaints
     // replace them row by row; nothing is rebuilt inside a frame.
@@ -257,7 +260,7 @@ export class WorldRenderer {
     this.warmKeys=new Set(this.warmJobs.map(job=>job.key));
     this.resetSceneryLayers();this.sceneryScratch=null;
     // Pooled surfaces only fit the dimensions they were made for.
-    for(const pool of [this.tilePool,this.stripPool]){for(const surface of pool)this.gpu?.release(surface);pool.length=0;}
+    for(const pool of [this.tilePool,this.stripPool]){for(const surface of pool)this.discardStrip(surface);pool.length=0;}
     if(geometry){this.bands.clear();this.hitBuckets.clear();this.visibleProps.length=0;}
     this.staleTiles.clear();this.staleStrips.clear();
   }
@@ -265,13 +268,22 @@ export class WorldRenderer {
   /** A strip surface for the current dimensions, reusing an evicted one when possible. */
   takeStrip(pool) {
     const width=this.stripWidth(),height=TILE*this.detailScale;
-    while(pool.length){const surface=pool.pop();if(surface.width===width&&surface.height===height)return surface;this.gpu?.release(surface);}
-    return canvas(width,height);
+    while(pool.length){const surface=pool.pop();if(surface.width===width&&surface.height===height&&(!surface.ground||surface.generation===this.gpu.generation))return surface;this.discardStrip(surface);}
+    return this.ground?this.ground.createStrip(width,height):canvas(width,height);
+  }
+  discardStrip(surface) {if(surface.ground)surface.release();else this.gpu?.release(surface);}
+  /** Shader terrain when the renderer offers it. Strips belong to one renderer, so a change drops them all. */
+  useGround(ground) {
+    const current=!ground||this.groundGeneration===this.gpu.generation;
+    if(ground===this.ground&&current)return;
+    // Strips lost with their context cannot be pooled; the others are deleted.
+    this.clearStripCaches();this.ground=ground;this.groundGeneration=ground?this.gpu.generation:0;
+    if(ground)ground.setBiome(this.index,this.palette,this.terrain.colors,this.levelHash);
   }
   recycleStrip(pool,surface) {
     if(!surface)return;
     if(surface.width===this.stripWidth()&&surface.height===TILE*this.detailScale&&pool.length<STRIP_POOL)pool.push(surface);
-    else this.gpu?.release(surface);
+    else this.discardStrip(surface);
   }
   resetTiles() {
     for(const surface of this.tiles.values())this.recycleStrip(this.tilePool,surface);
@@ -370,6 +382,7 @@ export class WorldRenderer {
     }
   }
   prepare(width,height,scroll=0) {
+    if(this.gpu?.usable)this.useGround(this.gpu.ground||null);
     this.setViewport(width);this.warmFlightAssets();
     const h=height,first=Math.floor(-scroll/TILE),last=Math.floor((h-scroll)/TILE);
     this.warmFirst=first-1;this.warmLast=last+1;
@@ -381,7 +394,7 @@ export class WorldRenderer {
     }
     // Damage copies into this shared buffer, never allocating it on a first hit.
     this.queueWarm('scenery:scratch',()=>{
-      if(!this.sceneryScratch)this.sceneryScratch=canvas((this.mapWidth+MARGIN*2)*this.detailScale,TILE*this.detailScale);
+      if(!this.sceneryScratch&&!this.ground)this.sceneryScratch=canvas((this.mapWidth+MARGIN*2)*this.detailScale,TILE*this.detailScale);
     });
   }
   /** Complete preparation before entering play; menu/shop idle work usually did it already. */
@@ -417,6 +430,8 @@ export class WorldRenderer {
     return ran;
   }
   queueTerrain(row,replace=false) {
+    // Shader strips bake their own ground.
+    if(this.ground){this.staleTiles.delete(row);return;}
     if(this.pendingTiles.has(row)||(this.tiles.has(row)&&!replace))return;
     const state={out:null,next:0,waits:0};this.pendingTiles.set(row,state);
     const key=`terrain:${row}`;
@@ -455,11 +470,11 @@ export class WorldRenderer {
       if(state.step<=4){
         // A fused strip needs finished terrain. Let the existing row jobs finish
         // instead of synchronously baking the remaining terrain during flight.
-        if(!this.tiles.has(row)||(replace&&this.staleTiles.has(row))){this.queueTerrain(row,replace);this.queueWarm(key,work);return;}
+        if(!this.ground&&(!this.tiles.has(row)||(replace&&this.staleTiles.has(row)))){this.queueTerrain(row,replace);this.queueWarm(key,work);return;}
         if(!state.out&&!this.stripPool.length&&!this.draining&&!replace&&state.waits++<90&&!this.rowImminent(row)){this.queueWarm(key,work);return;}
       }
       this.advanceScenery(row,state);
-      if(state.step<SCENERY_STEPS)this.queueWarm(key,work,true);
+      if(state.step<(this.ground?GROUND_STEPS:SCENERY_STEPS))this.queueWarm(key,work,true);
       else this.pendingScenery.delete(row);
     };
     this.queueWarm(key,work,true);
@@ -477,6 +492,7 @@ export class WorldRenderer {
   }
   /** One small step of a fused strip: blit, three neighbouring bands, publish, upload. */
   advanceScenery(row,state) {
+    if(this.ground){this.advanceGround(row,state);return;}
     const d=this.detailScale,width=this.mapWidth+MARGIN*2,step=state.step++;
     if(step===0){
       const out=state.out=this.takeStrip(this.stripPool),c=out.getContext('2d',{alpha:false});
@@ -501,6 +517,26 @@ export class WorldRenderer {
       return;
     }
     if(this.gpu)this.gpu.prewarm(state.out);
+  }
+  /** The same staged build for a shader strip: ground in slices, three bands of scenery, then publish. */
+  advanceGround(row,state) {
+    const step=state.step++,rows=MAP_TILE_SIZE*2,ground=GROUND_STEPS-4;
+    state.out||=this.takeStrip(this.stripPool);
+    if(step<ground)this.ground.bake(state.out,-MARGIN,row*TILE,this.detailScale,0,step*rows,this.mapWidth+MARGIN*2,rows);
+    else if(step<ground+3)this.paintGroundScenery(state.out,row,row-1+step-ground);
+    else{
+      const previous=this.sceneryLayers[0].get(row);
+      if(!state.replace)this.sceneryDirty.delete(row);
+      if(previous&&previous!==state.out)this.recycleStrip(this.stripPool,previous);
+      this.sceneryLayers[0].set(row,state.out);this.staleStrips.delete(row);
+    }
+  }
+  paintGroundScenery(strip,row,sourceRow,bounds=null) {
+    const d=this.detailScale,clip=bounds&&{x:Math.floor(bounds.x*d),y:Math.floor(bounds.y*d),width:Math.ceil(bounds.width*d),height:Math.ceil(bounds.height*d)};
+    this.gpu.drawInto(strip,c=>{
+      c.setTransform(d,0,0,d,0,0);
+      this.paintSceneryBand(c,row,sourceRow,bounds&&{left:bounds.x-MARGIN,right:bounds.x+bounds.width-MARGIN,top:bounds.y+row*TILE,bottom:bounds.y+bounds.height+row*TILE});
+    },clip);
   }
   runWarmQueue() {
     if(this.warmPending||!this.warmJobs.length)return;
@@ -652,8 +688,9 @@ export class WorldRenderer {
       // A strip needed now finishes its remaining staged steps in place; the
       // queued job later uploads it or finds it published.
       const pending=this.pendingScenery.get(row);
-      if(pending){while(pending.step<=4)this.advanceScenery(row,pending);return pending.out;}
+      if(pending){while(pending.step<=(this.ground?GROUND_STEPS-1:4))this.advanceScenery(row,pending);return pending.out;}
     }
+    if(this.ground)return this.refreshGround(row,existing,dirty);
     const d=this.detailScale,width=this.mapWidth+MARGIN*2;
     const out=existing||this.takeStrip(this.stripPool),bounds=existing?dirty:null;
     const target=bounds?(this.sceneryScratch||(this.sceneryScratch=canvas(out.width,out.height))):out;
@@ -715,6 +752,18 @@ export class WorldRenderer {
         old.top=Math.min(old.top,bounds.top);old.bottom=Math.max(old.bottom,bounds.bottom);
       }else this.sceneryDirty.set(row,{...bounds});
     }
+  }
+  /** Build a missing shader strip now, or repair only the rectangle that damage changed. */
+  refreshGround(row,existing,dirty) {
+    const width=this.mapWidth+MARGIN*2;let bounds=null;
+    if(existing){
+      const x=Math.max(0,dirty.left+MARGIN),y=Math.max(0,dirty.top-row*TILE);
+      bounds={x,y,width:Math.min(width,dirty.right+MARGIN)-x,height:Math.min(TILE,dirty.bottom-row*TILE)-y};
+    }
+    const out=existing||this.takeStrip(this.stripPool),area=bounds||{x:0,y:0,width,height:TILE};
+    this.ground.bake(out,-MARGIN,row*TILE,this.detailScale,area.x,area.y,area.width,area.height);
+    for(let sourceRow=row-1;sourceRow<=row+1;sourceRow++)this.paintGroundScenery(out,row,sourceRow,bounds);
+    this.sceneryDirty.delete(row);this.sceneryLayers[0].set(row,out);return out;
   }
   getGroundDetails(row) {
     const band=this.getBand(row);if(band.details)return band.details;
@@ -841,12 +890,19 @@ export class WorldRenderer {
     if(this.sceneryDirty.size){
       for(let row=drawnFirst;row<=drawnLast;row++)if(this.sceneryDirty.has(row)&&(!this.deferStrips||cache.has(row)))this.getSceneryLayer(row,this.getBand(row));
     }
+    const strips=[];
     c.save();c.translate(view.x,view.y);c.globalAlpha=1;
     for(let row=drawnFirst;row<=drawnLast;row++){
       if(this.deferStrips&&!cache.has(row)){this.queueTerrain(row);this.queueScenery(row);continue;}
+      if(this.ground){strips.push({strip:this.getSceneryLayer(row,this.getBand(row)),row,y:row*TILE+view.y});continue;}
       c.drawImage(this.getSceneryLayer(row,this.getBand(row)),-MARGIN,row*TILE,this.mapWidth+MARGIN*2,TILE+.5);
     }
     c.restore();
+    if(this.ground){
+      const m=c.getTransform(),unit=m.a||1;
+      this.ground.draw(strips,{x:view.x-MARGIN,width:this.mapWidth+MARGIN*2,stripHeight:TILE,viewWidth:c.canvas.width/unit,viewHeight:c.canvas.height/unit,
+        shiftX:m.e/unit,shiftY:m.f/unit,time:motion?time:0,scroll,accent:this.world.accent,scale:this.detailScale});
+    }
     // Altitude shadows now shade the complete ground, including tree canopies
     // and roofs. Animated lights and flames remain above the moving shadows.
     if(quality!=='low')this.drawCloudShadows(c,h,scroll,motion?time:0,motion);
@@ -874,6 +930,7 @@ export class WorldRenderer {
     for(const row of cache.keys())if(row<drawnFirst-1||row>drawnLast){this.recycleStrip(this.stripPool,cache.get(row));cache.delete(row);this.sceneryDirty.delete(row);}
   }
   draw(ctx,W,H,scroll,time,quality='high',focusX=W*.5,motion=true) {
+    this.useGround(ctx===this.gpu&&ctx.usable?ctx.ground||null:null);
     this.setViewport(W);this.refreshSpriteAssets();
     const h=H;
     this.scale=1;this.scroll=scroll;this.parallaxX=(.5-clamp(focusX/W,0,1))*WIDTH*.02;this.visibleProps.length=0;
@@ -1301,7 +1358,8 @@ export class WorldRenderer {
       this.drawSoftCloudGroup(c,h,scroll,time,motion);
       c.globalAlpha=1;
     }
-    const count=quality==='low'?13:this.index===1?75:this.index===7?70:38;
+    if(this.ground)this.gpu.weather.draw(this.index,this.viewportWidth,h,scroll,time);
+    const count=this.ground?0:quality==='low'?13:this.index===1?75:this.index===7?70:38;
     const streaks=this.index===7||this.index===2||this.index===5;
     if(streaks){
       c.beginPath();c.strokeStyle=this.index===7?'rgba(162,189,220,.17)':'rgba(238,194,145,.2)';c.lineWidth=this.index===7?.8:.7;

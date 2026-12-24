@@ -9,9 +9,9 @@ export function createTouchControls({ stick, buttons = {}, clickRoot, isPlaying,
   clickRoot?.addEventListener('click', event => {
     if (pendingClicks.delete(event.pointerId)) consume(event);
   }, { capture: true });
-  const touch = { x: 0, y: 0, fire: false, secondary: false, bomb: false, pointer: null, assist: false };
+  const touch = { x: 0, y: 0, fire: false, secondary: false, bomb: false, dash: false, overdrive: false, pointer: null, assist: false };
   let originX = 0, originY = 0, radius = 30;
-  const channels = ['fire', 'secondary', 'bomb'];
+  const channels = ['fire', 'secondary', 'bomb', 'dash', 'overdrive'];
   const accepts = event => (event.pointerType === 'touch' || event.pointerType === 'pen') && isPlaying();
   const capture = (target, pointer) => {
     try {
@@ -30,6 +30,7 @@ export function createTouchControls({ stick, buttons = {}, clickRoot, isPlaying,
     touch.fire = owners.has('fire') || (touch.assist && touch.pointer != null);
     touch.secondary = owners.has('secondary');
     touch.bomb = owners.has('bomb');
+    touch.dash = owners.has('dash'); touch.overdrive = owners.has('overdrive');
     for (const channel of channels) {
       if (buttons[channel]) buttons[channel].dataset.held = String(touch[channel]);
     }

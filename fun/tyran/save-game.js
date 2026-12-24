@@ -1,5 +1,6 @@
 import { createCampaign, MAX_UPGRADE, shipStats, normalizeWeapon, FORMATIONS, SECONDARY_ENERGY_COST, SHIELD_FIRE_DELAY, PRIMARIES, normalizePrimary,
-  MAX_POWER, MAX_DRONES, MAX_BOMBS, MAX_LIVES, START_LIVES, START_BOMBS, FIRST_EXTRA_LIFE, nextLifeAfterScore, RESPAWN_DELAY, RESPAWN_GUARD, PICKUP_KINDS, sectorDuration, missionScrollSpeed, MAX_SCROLL_SPEED, STAT_KEYS } from './sim.js';
+  MAX_POWER, MAX_DRONES, MAX_BOMBS, MAX_LIVES, START_LIVES, START_BOMBS, FIRST_EXTRA_LIFE, nextLifeAfterScore, RESPAWN_DELAY, RESPAWN_GUARD, PICKUP_KINDS, sectorDuration, missionScrollSpeed, MAX_SCROLL_SPEED, STAT_KEYS, OVERDRIVE_FULL, DASH_TIME, DASH_PHASE, DASH_COOLDOWN } from './sim.js';
+import { normalizePerks, perkInfo } from './perks.js';
 import { createDirector, WAVE_KINDS, AI_MODES, PATHS } from './waves.js';
 import { normalizeDifficulty } from './difficulty.js';
 import { ROLES } from './roles.js';
@@ -89,7 +90,7 @@ const ENEMY_FIELDS = {
   diveWeave: ['num', 0, 400], diveHome: ['int', 0, 1], diveFired: ['int', 0, 8], returnToHive: ['bool'], leaveDx: ['num', -1, 1], leaveDy: ['num', -1, 1],
   stationX: ['num'], stationY: ['num'], hold: ['num', -1000, 1000], sway: ['num', 0, 2000],
   capState: ['int', 0, 3], capTimer: ['num', -1000, 1000], capBeams: ['int', 0, 16], capX: ['num'], capGrip: ['num', 0, 10], captive: ['int', 0, 1], captiveFire: ['num', -1000, 1000],
-  harmless: ['bool'], noFire: ['bool'], challenge: ['bool'], potshot: ['int', 0, 1], volley: ['int', 0, 8], gone: ['bool'], launch: ['num', -1000, 1000],
+  harmless: ['bool'], noFire: ['bool'], challenge: ['bool'], potshot: ['int', 0, 1], volley: ['int', 0, 8], gone: ['bool'], launch: ['num', -1000, 1000], signature: ['num', -1000, 1000], signatureWarned: ['bool'], lunge: ['num', -10, 10],
   tacticSpeed: ['num', .5, 2], tacticFire: ['num', .5, 2], hiveShape: ['enum', 0, 0, ['ranks', 'chevron', 'stagger', 'split', 'diamond', 'orbit']],
   // Specialist roles: barrier state, cloak timing, repair and minelaying
   // clocks, hazard drift and the identity of a named ace.
@@ -172,6 +173,8 @@ function restoreState(raw) {
   state.bossSpawned = bool(raw.bossSpawned); state.bossDefeated = bool(raw.bossDefeated);
   state.owned = PRIMARIES.map(weapon => weapon.id).filter(id => id === 'pulse' || list(raw.owned, 8).includes(id));
   state.primary = state.owned.includes(normalizePrimary(raw.primary)) ? normalizePrimary(raw.primary) : 'pulse';
+  state.perks = normalizePerks(raw.perks === undefined || object(raw.perks) ? raw.perks : invalid());
+  state.draft = list(raw.draft, 3).filter(perkInfo);
   state.lives = integer(raw.lives, START_LIVES, 0, MAX_LIVES);
   state.livesBought = integer(raw.livesBought, 0, 0, 20);
   state.nextLife = integer(raw.nextLife, FIRST_EXTRA_LIFE, FIRST_EXTRA_LIFE, Number.MAX_SAFE_INTEGER);
@@ -212,6 +215,7 @@ function restoreState(raw) {
     const result = { owner: integer(beam.owner, 0, 1), angle: number(beam.angle, 0, -10, 10), t: number(beam.t, 0, 0, 10), warn: number(beam.warn, 1, 0, 5), dx: number(beam.dx, 0, -500, 500), dy: number(beam.dy, 0, -500, 500) };
     if (beam.x !== undefined) { result.x = number(beam.x); result.y = number(beam.y); }
     if (beam.fired !== undefined) result.fired = bool(beam.fired);
+    optional(result, beam, { fire: ['num', 0, 5], spin: ['num', -4, 4] });
     return result;
   });
   const stats = shipStats(state.upgrades);
@@ -240,6 +244,10 @@ function restoreState(raw) {
     result.bombs = integer(player.bombs, START_BOMBS, 0, MAX_BOMBS);
     result.guard = number(player.guard, 0, 0, RESPAWN_GUARD);
     result.bombHeld = bool(player.bombHeld);
+    result.charge = number(player.charge, 0, 0, OVERDRIVE_FULL); result.overdrive = number(player.overdrive, 0, 0, 20);
+    result.dash = number(player.dash, 0, 0, DASH_TIME); result.dashX = number(player.dashX, 0, -1, 1); result.dashY = number(player.dashY, 0, -1, 1);
+    result.dashWait = number(player.dashWait, 0, 0, DASH_COOLDOWN); result.phase = number(player.phase, 0, 0, DASH_PHASE); result.defence = number(player.defence, 0, 0, 10);
+    result.dashHeld = bool(player.dashHeld); result.overdriveHeld = bool(player.overdriveHeld); result.reserveUsed = bool(player.reserveUsed);
     // Drone spring velocity is kept when present; older records stay at rest.
     result.wing = list(player.wing, MAX_DRONES).map(drone => {
       const { x, y, px, py, vx, vy } = coordinates(drone);

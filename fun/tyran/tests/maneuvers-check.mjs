@@ -1,0 +1,146 @@
+import assert from 'node:assert/strict';
+import { createCampaign, update, spawnEnemy, killEnemy, hurtPlayer, choosePerk, beginLevel, GAUNTLET, GAUNTLET_GUARDIANS, primaryStats, dashCooldown, overdriveTime, PRIMARIES, MAX_POWER, PLAYER_SPEED, DASH_TIME, OVERDRIVE_FULL, OVERDRIVE_SLOW } from '../sim.js';
+import { PERKS, draftPerks, normalizePerks } from '../perks.js';
+import { SIGNATURES } from '../guardians.js';
+import { scheduleStrikes, strikesFor, STRIKE_WARNING, STRIKE_RADIUS } from '../hazards.js';
+import { serializeRun, restoreRun } from '../save-game.js';
+
+let failures = 0;
+function check(name, fn) {
+  try { fn(); console.log(`PASS ${name}`); }
+  catch (error) { failures++; console.error(`FAIL ${name}: ${error.stack}`); }
+}
+const STEP = 1 / 60;
+/** An empty arena: no waves arrive while a check runs. */
+function arena(level = 0) {
+  const s = createCampaign(level);
+  s.director = null; s.enemies = []; s.bullets = [];
+  return s;
+}
+const run = (s, seconds, input = {}) => { for (let i = 0; i < Math.round(seconds * 60); i++) update(s, STEP, [input]); };
+const round = (x, y, extra = {}) => ({ x, y, px: x, py: y, vx: 0, vy: 0, damage: 10, radius: 4, team: -1, life: 5, color: '#ffffff', kind: 'hostile', variant: 0, age: 0, ...extra });
+
+check('a dash covers ground quickly, once per press, then recharges', () => {
+  const s = arena(), p = s.players[0], x = p.x;
+  run(s, DASH_TIME, { x: 1, dash: true });
+  assert(p.x - x > PLAYER_SPEED * DASH_TIME * 3, `moved ${p.x - x}`);
+  run(s, 3, { dash: true });
+  assert.equal(s.events.filter(e => e.type === 'dash').length, 1, 'a held key must not repeat');
+  run(s, STEP, {}); run(s, STEP, { dash: true });
+  assert.equal(s.events.filter(e => e.type === 'dash').length, 2);
+  run(s, STEP, {}); run(s, STEP, { dash: true });
+  assert.equal(s.events.filter(e => e.type === 'dash').length, 2, 'the cooldown must hold');
+});
+check('a dash without steering goes forward and stays in the arena', () => {
+  const s = arena(), p = s.players[0], y = p.y;
+  run(s, DASH_TIME, { dash: true }); assert(p.y < y - 150);
+  p.x = 40; p.dashWait = 0; run(s, STEP, {}); run(s, .5, { x: -1, dash: true });
+  assert.equal(p.x, 30);
+});
+check('dashing swallows rounds and charges Overdrive without damage', () => {
+  const s = arena(), p = s.players[0], shield = p.shield;
+  for (let i = 0; i < 4; i++) s.bullets.push(round(p.x + 40 + i * 30, p.y));
+  run(s, DASH_TIME, { x: 1, dash: true });
+  assert.equal(p.shield, shield); assert.equal(s.bullets.length, 0);
+  assert.equal(s.events.filter(e => e.type === 'absorb').length, 4); assert.equal(p.charge, 16);
+});
+check('Overdrive needs a full meter, slows the enemy and runs out', () => {
+  const s = arena(), p = s.players[0];
+  p.charge = OVERDRIVE_FULL - 1; run(s, STEP, { overdrive: true }); assert.equal(p.overdrive, 0);
+  p.charge = OVERDRIVE_FULL; run(s, STEP, {}); run(s, STEP, { overdrive: true }); assert.equal(p.overdrive, overdriveTime(s));
+  s.bullets.push(round(100, 200, { vy: 120 })); run(s, 1);
+  assert(Math.abs(s.bullets[0].y - 200 - 120 * OVERDRIVE_SLOW) < 1);
+  run(s, overdriveTime(s)); assert.equal(p.overdrive, 0); assert.equal(p.charge, 0);
+});
+check('kills fill the meter', () => {
+  const s = arena(); killEnemy(s, spawnEnemy(s, 2, 300, 300)); assert(s.players[0].charge > 2);
+});
+check('each sector offers three different modifications, stable for a save', () => {
+  const s = createCampaign(3, null, 'easy', 1234); s.status = 'hangar';
+  s.draft = draftPerks(s);
+  assert.equal(new Set(s.draft).size, 3); assert.deepEqual(draftPerks(s), s.draft);
+  const [pick] = s.draft; assert(!choosePerk(s, 'missing')); assert(choosePerk(s, pick)); assert.equal(s.perks[pick], 1);
+  assert(!choosePerk(s, pick), 'only one pick per sector');
+  s.perks = Object.fromEntries(PERKS.map(perk => [perk.id, perk.max])); assert.deepEqual(draftPerks(s), []);
+  assert.deepEqual(normalizePerks({ phase: 99, bogus: 3, magnet: -1 }), { phase: 3 });
+});
+check('modifications do what they say', () => {
+  const s = arena(), p = s.players[0], base = dashCooldown(s);
+  s.perks = { phase: 1, overdrive: 2, nanites: 1, volatile: 3, reserve: 1, interceptor: 3 };
+  assert(dashCooldown(s) < base); assert.equal(overdriveTime(s), 9);
+  p.hull -= 20; const hull = p.hull, near = spawnEnemy(s, 0, 340, 300); near.hp = 1;
+  killEnemy(s, spawnEnemy(s, 0, 300, 300)); assert(near.dead); assert(p.hull > hull);
+  s.bullets.push(round(p.x, p.y - 120)); run(s, STEP); assert.equal(s.bullets.length, 0, 'point defence');
+  p.shield = 0; p.hurt = 0; hurtPlayer(s, p, 9999); assert(p.alive && p.hull > 0); p.guard = 0; p.hurt = 0; p.shield = 0; hurtPlayer(s, p, 9999); assert(!p.alive);
+});
+check('every primary fires at every power level and can destroy a ship', () => {
+  for (const weapon of PRIMARIES) for (let power = 0; power <= MAX_POWER; power++) {
+    const s = arena(), p = s.players[0]; s.primary = weapon.id; p.power = power;
+    assert.equal(primaryStats(s, p).volley.length, primaryStats(s, p).count);
+    const e = spawnEnemy(s, 0, p.x, p.y - 300); e.noFire = true; e.speed = 0;
+    for (let i = 0; i < 480 && !e.dead; i++) { e.x = p.x; e.y = p.y - 300; update(s, STEP, [{ fire: true }]); }
+    assert(e.dead, `${weapon.id} power ${power}`);
+  }
+});
+check('the Tesla Coil leaps to a second hull', () => {
+  const s = arena(), p = s.players[0]; s.primary = 'arc';
+  const [first, second] = [0, 90].map(dx => spawnEnemy(s, 4, p.x + dx, p.y - 200));
+  for (let i = 0; i < 40; i++) { first.x = p.x; second.x = p.x + 90; first.y = second.y = p.y - 200; update(s, STEP, [{ fire: true }]); }
+  assert(second.hp < second.maxHp); assert(s.events.some(e => e.type === 'arc'));
+});
+check('all ten guardians warn before their signature attack and stay within the round budget', () => {
+  SIGNATURES.forEach((signature, level) => {
+    const s = arena(level), boss = spawnEnemy(s, 9, 600, 100); s.width = 1600; let warned = 0, most = 0;
+    for (const phase of [0, 1, 2]) {
+      boss.hp = boss.maxHp * [1, .5, .2][phase];
+      for (let i = 0; i < 60 * 12; i++) {
+        s.players[0].hurt = 1; s.players[0].alive = true; s.director = null; update(s, STEP, [{}]);
+        most = Math.max(most, s.bullets.filter(b => b.team < 0).length);
+        assert(s.beams.length <= 16); assert(s.enemies.length <= 60);
+      }
+    }
+    warned = s.events.filter(e => e.type === 'signature-warning').length;
+    assert(warned >= 3, `${signature.id} warned ${warned}`); assert(most <= 90, `${most} rounds`);
+    s.director = createCampaign(level).director;
+    assert(restoreRun(serializeRun(s, { unlocked: level })), `${signature.id} must save mid-attack`);
+  });
+});
+check('strikes are announced, avoidable and hit both sides', () => {
+  for (let level = 0; level < 10; level++) {
+    const s = arena(level), p = s.players[0], wave = { state: 'wave', kind: 'sweep' };
+    s.director = { ...wave, state: 'rest' }; assert.equal(scheduleStrikes(s, 60, p), null, 'rests stay clear');
+    s.director = wave; const volley = scheduleStrikes(s, 60, p);
+    assert.equal(!!volley, !!strikesFor(level)); s.director = null;
+    if (!volley) continue;
+    assert.equal(volley.length, 3); assert(volley.every(strike => strike.time >= STRIKE_WARNING && strike.x > 0 && strike.x < s.width && strike.y > 0 && strike.y < s.height));
+    const enemy = spawnEnemy(s, 4, p.x, p.y), hp = p.hull + p.shield; Object.assign(enemy, { noFire: true, harmless: true });
+    s.strikes = [{ ...volley[0], time: STEP * 2 }];
+    for (let i = 0; i < 3; i++) { enemy.x = volley[0].x; enemy.y = volley[0].y; update(s, STEP, [{}]); }
+    assert(p.hull + p.shield < hp, 'the pilot is hit inside'); assert(enemy.hp <= enemy.maxHp * .5, 'so is the enemy'); assert.equal(s.strikes.length, 0);
+    p.hurt = 0; const after = p.hull + p.shield;
+    s.enemies = []; s.strikes = [{ ...volley[0], x: p.x + STRIKE_RADIUS + 5, y: p.y, time: STEP }]; update(s, STEP, [{}]);
+    assert(p.hull + p.shield >= after, 'outside is safe');
+  }
+});
+check('the gauntlet goes from guardian to guardian on one clock', () => {
+  let s = createCampaign(0, GAUNTLET, 'medium'), clock = 0;
+  assert.equal(s.difficulty, 'medium'); assert.equal(GAUNTLET.gauntlet.time, 0);
+  for (let level = 0; level < GAUNTLET_GUARDIANS; level++) {
+    if (level === 2) { run(s, 1); clock += s.time; s = createCampaign(level, s); assert.equal(s.gauntlet.time.toFixed(3), clock.toFixed(3), 'a retry keeps the clock'); }
+    for (let i = 0; i < 60 * 8 && !s.bossSpawned; i++) { s.players[0].hurt = 1; update(s, STEP, [{}]); }
+    assert(s.bossSpawned, `guardian ${level + 1} arrives without waves`); assert.equal(s.enemies.length, 1);
+    killEnemy(s, s.enemies[0]);
+    for (let i = 0; i < 60 * 5 && s.status === 'playing'; i++) { s.players[0].hurt = 1; update(s, STEP, [{}]); }
+    clock += s.time; assert(!s.challenge, 'no challenge stages');
+    if (level + 1 < GAUNTLET_GUARDIANS) { assert.equal(s.status, 'hangar'); beginLevel(s, level + 1); }
+  }
+  assert.equal(s.status, 'victory'); assert.equal(s.gauntlet.time.toFixed(3), clock.toFixed(3));
+});
+check('the new flight state survives a save', () => {
+  const s = createCampaign(2), p = s.players[0];
+  Object.assign(p, { charge: 42, overdrive: 3, dashWait: .5, reserveUsed: true }); s.perks = { optics: 2 }; s.draft = ['phase', 'nova'];
+  s.beams = []; const run_ = restoreRun(serializeRun(s, {}));
+  assert.equal(run_.state.players[0].charge, 42); assert.equal(run_.state.players[0].overdrive, 3); assert(run_.state.players[0].reserveUsed);
+  assert.deepEqual(run_.state.perks, { optics: 2 }); assert.deepEqual(run_.state.draft, ['phase', 'nova']);
+});
+if (failures) process.exitCode = 1;
