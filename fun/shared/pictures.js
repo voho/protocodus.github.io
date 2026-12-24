@@ -151,6 +151,8 @@ export function createPictures({ dialog, sound, storage = globalThis.localStorag
   }
   tools.addEventListener('click', (event) => change(event.target.closest('[data-change]')?.dataset.change));
   $('[data-save]').addEventListener('click', () => save(pictures[world], world).catch(() => {}));
+  // Enter and Space do what a tap does.
+  scene.addEventListener('click', (event) => { if (!event.detail && chosen) speak(chosen, nodeOf(chosen)); });
   scene.addEventListener('focusin', (event) => { if (!held) choose(pictures[world][[...scene.children].indexOf(event.target)] || null); });
   scene.addEventListener('keydown', (event) => {
     const step = { ArrowLeft: [-0.02, 0], ArrowRight: [0.02, 0], ArrowUp: [0, -0.03], ArrowDown: [0, 0.03] }[event.key];
