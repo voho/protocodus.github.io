@@ -152,7 +152,7 @@ dialog[data-dialog="help"] .card-actions .btn { flex: 1; }
 .guide { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-top: 18px; }
 .guide figure { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 8px 10px; border: 1px solid var(--line); border-radius: 18px; background: rgba(255, 255, 255, 0.04); }
 .guide svg { width: 100%; max-width: 132px; aspect-ratio: 1; overflow: visible; }
-.guide figcaption { color: var(--paper); font-size: 1rem; font-weight: 600; line-height: 1.2; text-align: center; }
+.guide figcaption { color: var(--paper); font-size: 1rem; font-weight: 600; line-height: 1.2; text-align: center; text-wrap: balance; }
 .g-cell { fill: rgba(255, 255, 255, 0.1); }
 .g-cell.lit { fill: color-mix(in srgb, var(--accent) 22%, transparent); }
 .g-line { fill: none; stroke: var(--accent); stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
