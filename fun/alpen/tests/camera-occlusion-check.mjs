@@ -13,7 +13,7 @@ const start = source.indexOf('const blockedSpan = []');
 const end = source.indexOf('\n// Hoisted out of the frame loop', start);
 assert(start > 0 && end > start, 'locate the production camera obstacle queries');
 const makeWorld = new Function('HARD', 'props', 'huts', 'heightAt', 'getTerrainMaterialAt',
-  'nearestCenter', 'corridorHalfAt', 'beyondLipAt', source.slice(start, end) + ';return { world, blockedIn };');
+  'nearestCenter', 'corridorHalfAt', 'beyondLipAt', 'rails', 'bigAir', source.slice(start, end) + ';return { world, blockedIn };');
 const collisionStart = source.indexOf('const sweepHit = ');
 const collisionEnd = source.indexOf('\n/* ==========================================================================', collisionStart);
 assert(collisionStart > 0 && collisionEnd > collisionStart, 'locate production collision response');
@@ -32,7 +32,7 @@ function fixture(solids = [], huts = [], height = flat.height) {
   const { world, blockedIn } = makeWorld(HARD, { solids, querySolids(lo, hi, out) {
     stats.spans++; return index.query(lo, hi, out);
   } }, { solids: huts }, (x, z) => { stats.heights++; return height(x, z); },
-  () => 0, x => x, () => 10, () => -10);
+  () => 0, x => x, () => 10, () => -10, { at: () => [] }, { kickerAt: () => null });
   const blocked = world.blocked;
   world.blocked = (x, z, r, bottomY) => {
     stats.probes++;

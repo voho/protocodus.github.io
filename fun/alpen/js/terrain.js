@@ -4121,7 +4121,62 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
         uniform sampler2D uIceTex;
         uniform vec2 uSnowTile;
         uniform vec2 uSnowAlbedo;
-        uniform vec2 uSnowHeight;`)
+        uniform vec2 uSnowHeight;
+        /* CRAGS. The mesh out on the flanks has cells tens of metres wide and
+           the plates are eighteen-metre tiles that average to a flat tone by
+           two hundred, so a whole mountainside arrived as one smooth brown
+           dome. This is the relief between those two scales: ridged ribs
+           about twenty metres apart with shorter ones across them, stretched
+           down the height so they stand up the face. */
+        float n64CragH(vec3 p) {
+          vec2 q = vec2(p.x + p.y * 0.35, p.z - p.y * 0.35);
+          float a = 1.0 - abs(n64Noise(q * 0.045) * 2.0 - 1.0);
+          float b = 1.0 - abs(n64Noise(q * 0.12 + 9.1) * 2.0 - 1.0);
+          float c = n64Noise(vec2(p.x + p.z, p.y * 1.7) * 0.17 + 4.4);
+          return a * a * 0.55 + b * b * 0.30 + c * 0.15;
+        }
+        /* THE DAY'S TRAFFIC. A piste is corduroy at eight in the morning and
+           carved up by ten, and unbroken ribs from edge to edge combed the
+           whole frame into one stripe pattern. Five riders' lines wander down
+           the ribbon in the groomer's own frame, each a pair of grooves that
+           has flattened the ribs under it, and slow patches between them are
+           skidded smooth. x is how much of the corduroy is gone, yz the
+           grooves' lean in world X and Z.
+           p is metres across the ribbon and down it; foot is how many of
+           those metres across one pixel covers, and a groove lets go before
+           it is thinner than that. */
+        vec3 n64Skied(vec2 p, float foot) {
+          float seen = 1.0 - smoothstep(0.10, 0.34, foot);
+          float worn = smoothstep(0.50, 0.78,
+            n64Noise(vec2(p.x * 0.19 + 3.7, p.y * 0.045))) * 0.8;
+          vec3 skied = vec3(worn, 0.0, 0.0);
+          if (seen < 0.01) return skied;
+          for (int i = 0; i < 5; i++) {
+            float k = float(i);
+            // Carved lines come and go: a rider joins, stops, takes the lift.
+            float live = smoothstep(0.30, 0.44,
+              n64Noise(vec2(p.y * 0.011 + k * 17.3, k * 5.1)));
+            if (live < 0.01) continue;
+            float swing = 1.1 + 0.55 * k;
+            float rate = 0.33 - 0.045 * k;
+            float bend = p.y * rate + k * 2.4;
+            float drift = p.y * 0.031 + k * 1.9;
+            float across = p.x - (k * 2.6 - 5.2) - sin(bend) * swing - sin(drift) * 1.6;
+            float slope = cos(bend) * swing * rate + cos(drift) * 0.05;
+            float d = across / sqrt(1.0 + slope * slope);
+            // Two edges a hip's width apart, the outside one cut deeper.
+            float side = d < 0.0 ? -1.0 : 1.0;
+            float g = (abs(d) - 0.19) / 0.085;
+            float cut = exp(-g * g) * live * seen
+              * (0.72 + 0.28 * side * sign(sin(bend)));
+            skied.x = max(skied.x, max(cut,
+              (1.0 - smoothstep(0.24, 0.46, abs(d))) * live * seen * 0.75));
+            float lean = -g * side * cut * 0.8;
+            skied.y += lean;
+            skied.z -= lean * slope;
+          }
+          return skied;
+        }`)
       .replace('#include <map_fragment>', `
         // Fogged fragments must still supply their neighbours' gradients.
         // Only coordinates and derivatives run here; texture reads, material
@@ -4205,6 +4260,16 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
            piste edge soft and agrees with the cover calculation exactly. */
         float n64FreshCover = smoothstep(0.10, 0.82, uSnowFresh);
         float n64GroomBlend = clamp(vGroomed * (1.0 - n64FreshCover * 0.55), 0.0, 1.0);
+        vec3 n64Traffic = vec3(0.0);
+        if (n64GroomBlend > 0.02 && vDist < 150.0) {
+          n64Traffic = n64Skied(vec2(vWorld.x - vGroomFrame.x, vWorld.z),
+              (abs(n64CordColorDx.y) + abs(n64CordColorDy.y)) * uSnowTile.y)
+            * vec3(1.0, vGroomed, vGroomed)
+            * (1.0 - n64FreshCover) * (1.0 - smoothstep(90.0, 150.0, vDist));
+          n64GroomBlend *= 1.0 - n64Traffic.x;
+          // Packed snow is a shade denser than the ribs it was made from.
+          diffuseColor.rgb *= 1.0 - n64Traffic.x * vGroomed * vec3(0.075, 0.055, 0.030);
+        }
         float n64GroomWeight = n64GroomBlend * uSnowReady.y;
         /* Until the groomed plate has decoded, powder remains the fallback on
            the piste. The reveal therefore cannot pass through a neutral,
@@ -4352,7 +4417,14 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
         vec3 n64TriN = n64TriLen > 1e-12
           ? n64TriRaw / n64TriLen
           : vec3(0.0, 1.0, 0.0);
+        float n64Crag = 0.0;
+        vec2 n64CragLean = vec2(0.0);
         if (n64SnowMask < 0.998) {
+          n64Crag = n64CragH(vWorld);
+          // Three metres is well under the shortest rib and over the float's
+          // step at the bottom of the run.
+          n64CragLean = (n64Crag - vec2(n64CragH(vWorld + vec3(3.0, 0.0, 0.0)),
+            n64CragH(vWorld + vec3(0.0, 0.0, 3.0)))) * 4.5;
           float n64SlateW = mod(n64SlateC, 64.0);
           float n64IronW = mod(n64IronC, 64.0);
           float n64JointW = mod(n64JointC, 64.0);
@@ -4468,9 +4540,12 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
           float n64RockLum = dot(n64RockTexel, vec3(0.30, 0.55, 0.15));
           float n64RockRaw = 1.0 - n64SnowMask;
           float n64RockW = smoothstep(0.10, 0.90, n64RockRaw
-            + (n64RockLum - 0.44) * 2.4 * n64RockRaw * (1.0 - n64RockRaw));
+            + ((n64RockLum - 0.44) * 2.4 + (n64Crag - 0.46) * 6.0)
+              * n64RockRaw * (1.0 - n64RockRaw));
           vec3 n64SnowBody = diffuseColor.rgb;
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * n64RockTexel * 2.15, n64RockW * 0.82);
+          // The gullies between the ribs see less sky.
+          diffuseColor.rgb *= mix(1.0, 0.45 + 1.15 * n64Crag, n64RockW);
           diffuseColor.rgb *= 1.0 - n64RockInk * n64RockW
             * smoothstep(0.20, 0.72, 1.0 - n64StrataUp);
           /* Benches and ledges on a steep face hold snow, and hold it in the
@@ -4478,7 +4553,7 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
              rather than a painted constant, so it keeps the snowpack's own
              palette through every hour of the day. */
           float n64LedgeSnow = smoothstep(0.42, 0.76, n64StrataUp) * n64RockW
-            * clamp(0.55 + 0.9 * (0.5 - n64RockLum), 0.0, 1.0);
+            * clamp(0.55 + 0.9 * (0.5 - n64RockLum) + 2.6 * (0.46 - n64Crag), 0.0, 1.0);
           if (n64LedgeSnow > 0.005) {
             diffuseColor.rgb = mix(diffuseColor.rgb, n64SnowBody * 1.04,
               min(n64LedgeSnow * 0.72, 0.8));
@@ -4508,8 +4583,8 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
           vec3 n64IronDir = normalize(vec3(0.14, 0.0, -0.18));
           vec3 n64RockLean = mix(n64SlateDir * n64SlateLean,
             n64IronDir * n64IronLean, clamp(vRockKind, 0.0, 1.0));
-          normal = normalize(normal + mat3(viewMatrix) * n64RockLean
-            * vRock * 0.18);
+          normal = normalize(normal + mat3(viewMatrix) * (n64RockLean * 0.18
+            + vec3(n64CragLean.x, 0.0, n64CragLean.y)) * vRock);
         }
         /* The plates' height, spent as light rather than geometry: its
            slope leans the smooth normal — powder sastrugi off-piste and
@@ -4580,6 +4655,11 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
           }
           normal = normalize(normal + mat3(viewMatrix)
             * vec3(n64SlopeX, 0.0, n64SlopeZ) * n64SnowMask);
+        }
+        if (n64Traffic.x > 0.002) {
+          normal = normalize(normal + mat3(viewMatrix)
+            * vec3(n64Traffic.y, 0.0, n64Traffic.z + vGroomFrame.y * -n64Traffic.y)
+            * n64SnowMask);
         }
         /* THE SNOW BETWEEN THE PLATES AND THE CURTAIN.
 

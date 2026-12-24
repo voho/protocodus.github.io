@@ -3100,8 +3100,8 @@ export function createProps(THREE, shading) {
         // Preserve the atlas's needle colour; the instance still supplies
         // canopy occlusion and a restrained variation in stand brightness.
         if (vN64Sheen < 0.5) {
-          float canopyLight = clamp(max(vColor.r, max(vColor.g, vColor.b)) * 5.5, 0.40, 1.15);
-          diffuseColor.rgb = sampledDiffuseColor.rgb * canopyLight;
+          float canopyLight = clamp(max(vColor.r, max(vColor.g, vColor.b)) * 5.5, 0.55, 1.2);
+          diffuseColor.rgb = sampledDiffuseColor.rgb * canopyLight * vec3(1.22, 1.52, 1.22);
         }` : ''}
         /* The sprig cells store needle luminance, not colour: the cast on
            the instance is the colour. Lift them back to needle brightness;
@@ -3113,7 +3113,7 @@ export function createProps(THREE, shading) {
         diffuseColor.rgb *= mix(1.0, ${opts.colored ? '1.0' : '1.85'}, n64Needle);
         {
           float n64NeedleUp = dot(normalize(vNormal), viewMatrix[1].xyz);
-          float n64Load = smoothstep(0.15, 0.75, n64NeedleUp) * uSnowFresh * n64Needle;
+          float n64Load = smoothstep(0.15, 0.75, n64NeedleUp) * (0.22 + 0.78 * uSnowFresh) * n64Needle;
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.839, 0.890, 0.957), n64Load * 0.55);
         }
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.839, 0.890, 0.957) * 1.15, n64FrostTexel);
@@ -3197,7 +3197,7 @@ export function createProps(THREE, shading) {
         #include <clipping_planes_fragment>`)
         .replace('#include <alphamap_fragment>', `
         {
-          float canopyLight = clamp(max(vColor.r, max(vColor.g, vColor.b)) * 5.5, 0.40, 1.15);
+          float canopyLight = clamp(max(vColor.r, max(vColor.g, vColor.b)) * 5.5, 0.55, 1.2) * 1.35;
           float snowTexel = smoothstep(0.55, 0.8, dot(sampledDiffuseColor.rgb, vec3(0.3333)));
           diffuseColor.rgb = sampledDiffuseColor.rgb * mix(canopyLight, 1.0, snowTexel);
         }

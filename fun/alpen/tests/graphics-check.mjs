@@ -458,6 +458,7 @@ for (const tod of [0, 0.09, 0.17, 0.30, 0.48, 0.66, 0.79, 0.86, 0.95]) {
     weatherCases++;
   }
 }
+bands.delete('AURORA');   // announced in place of CLEAR, and not a snowfall band
 assert.equal(bands.size, 6, 'all six snowfall bands are exercised');
 sky.update(skyPosition, modeWeather.check(0.48, 0), 0);
 const dayRange = luma(farRange.material.uniforms.uPeak.value);

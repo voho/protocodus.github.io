@@ -44,8 +44,7 @@
    The stars sit just inside the dome and fade in with the night. They are
    the one thing a storm can take away completely.
 
-   The aurora sits between them, and on three nights in four it is not there
-   at all. `weather.aurora` decides when — see the gates on it there — and
+   The aurora sits between them, and under a storm it is not there at all. `weather.aurora` decides when — see the gates on it there — and
    this end decides only what it looks like: a wide band of curtains across
    the north, three octaves of noise scrolling upward through a vertical
    ramp, green at the foot and a violet fringe at the top. It is drawn
@@ -1732,7 +1731,10 @@ export function createSky(THREE) {
     [1.00, 0.84, 0.64],
   ];
   const stars = (() => {
-    const n = 420;
+    const n = 1500;
+    // The rest of the galaxy: a band leaning across the run's own sky
+    const pole = new THREE.Vector3(0.78, 0.52, 0.35).normalize();
+    const at = new THREE.Vector3();
     const pos = new Float32Array(n * 3);
     const size = new Float32Array(n);
     const twinkle = new Float32Array(n);
@@ -1744,9 +1746,16 @@ export function createSky(THREE) {
       const a = Math.random() * Math.PI * 2;
       const y = Math.abs(u) * 0.92 + 0.06;
       const r = Math.sqrt(Math.max(0, 1 - y * y));
-      pos[i * 3] = Math.cos(a) * r * RADIUS * 0.97;
-      pos[i * 3 + 1] = y * RADIUS * 0.97;
-      pos[i * 3 + 2] = Math.sin(a) * r * RADIUS * 0.97;
+      at.set(Math.cos(a) * r, y, Math.sin(a) * r);
+      const milky = i >= 600;
+      if (milky) {
+        const off = (Math.random() + Math.random() + Math.random() - 1.5) * 0.26;
+        at.addScaledVector(pole, off - at.dot(pole)).normalize();
+        if (at.y < 0.06) at.negate();
+      }
+      pos[i * 3] = at.x * RADIUS * 0.97;
+      pos[i * 3 + 1] = at.y * RADIUS * 0.97;
+      pos[i * 3 + 2] = at.z * RADIUS * 0.97;
       /* Magnitude follows a power law rather than a uniform draw, which is
          what a real sky does: each step down in brightness has several times
          the members of the one above it. A uniform field has no bright stars
@@ -1755,7 +1764,7 @@ export function createSky(THREE) {
          as night. The magnitude sets the point size and most of the light
          together, so the handful at the top are unmistakably stars and the
          rest are the dust they stand in front of. */
-      const mag = Math.pow(Math.random(), 2.4);
+      const mag = Math.pow(Math.random(), milky ? 7 : 2.4);
       size[i] = 1 + mag * 2.8;
       twinkle[i] = Math.random();
       const roll = Math.random();
