@@ -363,34 +363,57 @@ export function createBigAir(THREE, shading) {
     paint(mesh, pos, index);
   }
 
-  /* The lamps' light, thrown `half` metres either side of `middle(z)` from one
-     z down to another. The falloff is painted on a sheet of the same snow. */
-  function layLight(mesh, middle, half, zFrom, zTo) {
+  /* The lamps' light, on a sheet of the same snow `half` metres either side of
+     `middle(z)`. Each lamp makes a pool that fades over `reach` metres and
+     with the slant of the snow under it, so a lit wall is still a wall; one
+     even, yellow sheet turned a halfpipe into a sand dune. */
+  function layLight(mesh, middle, half, zFrom, zTo, bulbs, reach) {
     const length = zFrom - zTo;
     const nx = 2 * half;
     const nz = Math.round(length);
     const pos = new Float32Array((nx + 1) * (nz + 1) * 3);
     const col = new Float32Array(pos.length);
     const index = [];
+    const row = (nx + 1) * 3;
     for (let j = 0, o = 0; j <= nz; j++) {
-      const s = length * j / nz;
-      const z = zFrom - s;
+      const z = zFrom - length * j / nz;
       const x0 = middle(z);
-      const along = clamp01(s / 12) * clamp01((length - s) / 26);
       for (let i = 0; i <= nx; i++, o += 3) {
-        const u = -1 + 2 * i / nx;
-        const x = x0 + u * half;
+        const x = x0 + (i - half);
         pos[o] = x;
         pos[o + 1] = heightAt(x, z) + 0.09;
         pos[o + 2] = z;
-        const e = along * along * (1 - u * u) ** 1.5;
-        col[o] = e;
-        col[o + 1] = e * 0.86;
-        col[o + 2] = e * 0.66;
         if (i < nx && j < nz) {
           const a = j * (nx + 1) + i;
           index.push(a, a + 1, a + nx + 2, a, a + nx + 2, a + nx + 1);
         }
+      }
+    }
+    for (let j = 0, o = 0; j <= nz; j++) {
+      const s = length * j / nz;
+      const along = clamp01(s / 12) * clamp01((length - s) / 26);
+      for (let i = 0; i <= nx; i++, o += 3) {
+        const u = -1 + 2 * i / nx;
+        const l = i ? o - 3 : o;
+        const r = i < nx ? o + 3 : o;
+        const b = j ? o - row : o;
+        const f = j < nz ? o + row : o;
+        const gx = (pos[r + 1] - pos[l + 1]) / (pos[r] - pos[l]);
+        const gz = (pos[f + 1] - pos[b + 1]) / (pos[f + 2] - pos[b + 2]);
+        const up = 1 / Math.hypot(gx, 1, gz);
+        let e = 0;
+        for (const [bx, by, bz] of bulbs) {
+          const dx = bx - pos[o];
+          const dy = by - pos[o + 1];
+          const dz = bz - pos[o + 2];
+          const d = Math.hypot(dx, dy, dz);
+          const facing = Math.max(0, (dy - gx * dx - gz * dz) * up / d);
+          e += facing / (1 + (d / reach) ** 2);
+        }
+        e = e / (0.55 + e) * 1.2 * along * (1 - u ** 4);
+        col[o] = e;
+        col[o + 1] = e * 0.95;
+        col[o + 2] = e * 0.88;
       }
     }
     mesh.geometry.dispose();
@@ -410,6 +433,7 @@ export function createBigAir(THREE, shading) {
     const from = pipe.z0 - TERRAIN.pipe.rampIn;
     const length = from - pipe.z1 - TERRAIN.pipe.rampOut;
     const deck = (s, z, off) => guideAt(z) + s * (PIPE_LIP + off);
+    const bulbs = [];
     const perSide = Math.min(FLAGS / 2, Math.floor(length / 11) + 1);
     for (const s of [-1, 1]) {
       for (let i = 0; i < perSide; i++) {
@@ -422,6 +446,7 @@ export function createBigAir(THREE, shading) {
         const x = deck(s, z, 4.2);
         put(masts, x, heightAt(x, z), z, -s * Math.PI / 2);
         put(lamps, x, heightAt(x, z), z, -s * Math.PI / 2);
+        bulbs.push([x, heightAt(x, z) + 9, z]);
       }
     }
     for (let i = 0; i < PEOPLE; i++) {
@@ -431,7 +456,7 @@ export function createBigAir(THREE, shading) {
       person(deck(s, z, 1.5 + h(1) * 1.1), z, s, slot, i, h);
     }
     layPipeDye(dye[slot], pipe);
-    layLight(floodlit[slot], guideAt, 16, pipe.z0, pipe.z1);
+    layLight(floodlit[slot], guideAt, 16, pipe.z0, pipe.z1, bulbs, 7);
   }
 
   // Somebody watching, turned towards what is on the inner side of them
@@ -450,11 +475,13 @@ export function createBigAir(THREE, shading) {
     put(arches, hit.x, y, zArch, 0);
     put(banners, hit.x, y + ARCH.height - 2.05, zArch + 0.1, 0);
     const out = hit.side;
+    const bulbs = [];
     for (const s of [-1, 1]) {
       const x = hit.x + s * (hit.halfWidth + 2.4);
       const z = hit.z + 5;
       put(masts, x, heightAt(x, z), z, 0.5 * -s);
       put(lamps, x, heightAt(x, z), z, 0.5 * -s);
+      bulbs.push([x, heightAt(x, z) + 9, z]);
       BOARDS.forEach((metres, row) => {
         const bx = hit.x + s * (hit.halfWidth + 1.6);
         const bz = hit.z - metres;
@@ -477,7 +504,8 @@ export function createBigAir(THREE, shading) {
       person(x, z, out, slot, i, h);
     }
     layDye(dye[slot], hit);
-    layLight(floodlit[slot], () => hit.x, 17, hit.z + hit.face + 8, hit.z - hit.lee - 34);
+    layLight(floodlit[slot], () => hit.x, 17, hit.z + hit.face + 8, hit.z - hit.lee - 34,
+      bulbs, 26);
   }
 
   const still = [arches, banners, pipeBanners, posts, masts, lamps, flags, fence, ...boards];
