@@ -34,7 +34,6 @@
    that read, and they ride the body piece as five bones rather than as
    meshes of their own — see `NPC_POLE`. */
 
-import { tunnelNear } from './iceTunnel.js';
 import {
   heightAt, nearestCenter, centersAt, guideAt, pipeAt, rockBandAt,
 } from './terrain.js';
@@ -1817,7 +1816,7 @@ export function createMountainLife(THREE, scene, shading, spray, audio) {
         let targetX = (npc.branch > 0 ? npcCentres[1] : npcCentres[0]) + sTurn;
         // Through a halfpipe they keep to its floor, and line up for it early
         const g = guideAt(npc.z);
-        const pipe = pipeAt(g, npc.z) || pipeAt(g, npc.z - 40) || tunnelNear(npc.z - 60, npc.z);
+        const pipe = pipeAt(g, npc.z) || pipeAt(g, npc.z - 40);
         npc.floor = (npc.floor || 0) + ((pipe ? 1 : 0) - (npc.floor || 0)) * (1 - Math.exp(-1.6 * dt));
         targetX += (g + edge * 2 - targetX) * npc.floor;
         npc.vx = (targetX - npc.x) * TURN_GAIN;
