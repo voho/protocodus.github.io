@@ -3064,6 +3064,20 @@ export function createProps(THREE, shading) {
   const boughStep = `
     diffuseColor.a = clamp((diffuseColor.a - alphaTest) / max(fwidth(diffuseColor.a), 0.02) + 0.5, 0.0, 1.0);
     if (diffuseColor.a < 0.05) discard;`;
+  /* THE SNOW LIGHTS THE FOREST FROM BELOW. A crown stands over a field that
+     throws back nine tenths of the sun, and that is most of what reaches its
+     undersides and its shaded side: without it they were black cut-outs on a
+     white hill. The hemisphere light's ground half is the sky's share only.
+     The far cards take it too, or the forest would change tone where one
+     hands over to the other. */
+  const SNOW_BOUNCE = `if (uSunLevel > 0.02) {
+          float n64Bounce = 0.62 - 0.38 * dot(normal, viewMatrix[1].xyz);
+          #ifdef N64_SUN_VIS
+            n64Bounce *= 0.35 + 0.65 * n64SunVis;
+          #endif
+          reflectedLight.indirectDiffuse += diffuseColor.rgb * uSunTint
+            * (uSunLevel * n64Bounce * 0.6 * RECIPROCAL_PI);
+        }`;
   const spruceMat = (atlas, opts = {}) => {
     const m = new THREE.MeshLambertMaterial({
       map: atlas,
@@ -3142,6 +3156,7 @@ export function createProps(THREE, shading) {
         normal = normalize( vNormal );
         nonPerturbedNormal = normal;`)
         .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        ${SNOW_BOUNCE}
         if (n64Needle > 0.01 && uSunLevel > 0.02) {
           vec3 n64V = normalize(-vN64View);
           float n64NL = dot(normal, uSunView);
@@ -3170,7 +3185,10 @@ export function createProps(THREE, shading) {
             #ifdef N64_SUN_VIS
               n64Lit *= n64SunVis;
             #endif
-            reflectedLight.directDiffuse += diffuseColor.rgb * uSunTint
+            // What has been through a needle comes out yellower than it went
+            // in, and a crown's own shade is thin where its edge is.
+            vec3 n64Leaf = diffuseColor.rgb * mix(vec3(1.0), vec3(2.7, 2.3, 0.95), n64Through);
+            reflectedLight.directDiffuse += n64Leaf * uSunTint
               * (uSunLevel * n64Lit * n64Leak * n64Needle * RECIPROCAL_PI);
           }
         }`);
@@ -3224,7 +3242,9 @@ export function createProps(THREE, shading) {
         #include <alphamap_fragment>`)
         .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
         normal = normalize( vNormal );
-        nonPerturbedNormal = normal;`);
+        nonPerturbedNormal = normal;`)
+        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        ${SNOW_BOUNCE}`);
     };
     shading.apply(m, { streamFade: true, cameraFade: false, sheen: 0, fogPull: FOG_PULL_TREE });
     const key = m.customProgramCacheKey();
@@ -3540,6 +3560,7 @@ export function createProps(THREE, shading) {
      but its change is provably invisible. The interval is cached once per
      rendered shadow camera, not recomputed for all twelve tree variants. */
   let currentBand = NaN;
+  let aheadOf = NaN;           // the band whose successor has been placed early
   const nearAheadRings = Math.min(TREE_RINGS, ahead);
   const frustumCorner = new THREE.Vector3();
   const invProjWorld = new THREE.Matrix4();
@@ -5291,6 +5312,26 @@ export function createProps(THREE, shading) {
     solidIndex.rebuild();
   }
 
+  /* The next band down, placed a few frames before the crossing that needs
+     it. Placing one is the larger half of a rebuild, and both in one frame
+     was a hitch every forty metres. It is written past the end of what is
+     drawn, copied into the cache and forgotten; a pool with no room left for
+     all of it would cache a band with holes, so that one waits its turn. */
+  function placeAhead(b, currentSpacing) {
+    const spacing = spacingByBand.get(b) ?? currentSpacing;
+    const startN = allPools.map((p) => p.n);
+    const solidFrom = solids.length;
+    const gateFrom = gates.length;
+    place(b, spacing);
+    if (allPools.every((p) => p.n < p.capacity)) {
+      spacingByBand.set(b, spacing);
+      bandCache.set(b, snapshotBand(spacing, startN, solidFrom, gateFrom));
+    }
+    allPools.forEach((p, i) => { p.n = startN[i]; });
+    solids.length = solidFrom;
+    gates.length = gateFrom;
+  }
+
   /* Where the dissolve before the streaming edge finishes — see FRAG_STREAM
      in shading.js. The nearest the far edge of the window can ever be is
      `ahead` whole bands in front of the rider (when they are at the downhill
@@ -5308,7 +5349,13 @@ export function createProps(THREE, shading) {
   function update(riderZ, spacing = 1) {
     setStreamEdge(riderZ);
     const bi = Math.floor(riderZ / band);
-    if (bi === currentBand) return;
+    if (bi === currentBand) {
+      if (bi !== aheadOf && riderZ < (bi + 0.5) * band) {
+        aheadOf = bi;
+        if (!bandCache.has(bi - ahead - 1)) placeAhead(bi - ahead - 1, Math.max(1, spacing));
+      }
+      return;
+    }
     /* Two metres of dead band on the boundary just crossed. A full rebuild
        regenerates all eighteen streamed bands in one frame, which is fine
        forty metres apart and pathological when a tumble bounces back and

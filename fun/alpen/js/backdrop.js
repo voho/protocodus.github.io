@@ -43,6 +43,7 @@ import { getWorldSeed } from './noise.js';
 export const BACKDROP_GLB = new URL('../assets/models/backdrop/alps.glb', import.meta.url).href;
 export const BACKDROP_SHAPE = new URL('../assets/textures/backdrop/alps-shape.webp', import.meta.url).href;
 export const BACKDROP_COVER = new URL('../assets/textures/backdrop/alps-cover.webp', import.meta.url).href;
+export const BACKDROP_FACES = new URL('../assets/textures/backdrop/alps-faces.webp', import.meta.url).href;
 
 /* The frame the file was built in. `backdrop.py` writes the same numbers to
    every node's extras and the model check holds the two to each other. */
@@ -199,6 +200,7 @@ const BACKDROP_VERT = `
   uniform vec4 uSunB;
 #ifdef SKY_PROBE
   uniform float uRef;
+  uniform vec4 uProbeWindow;
 #endif
   varying float vAO;
   varying float vSunHorizon;
@@ -261,16 +263,17 @@ const BACKDROP_VERT = `
     vec4 sb = sin(aHorizonB * ${HORIZON_RAD.toFixed(6)});
     vAO = 1.0 - dot(sa + sb, vec4(0.125));
 #ifdef SKY_PROBE
-    // The panorama the fog reads: u round the ring, kept within half a turn
-    // of this sector's own middle so no triangle spans the join; v the
-    // elevation; depth the drawn distance, nearest wins.
+    // The window of the panorama the fog reads (sky.js): u round the ring
+    // from the window's middle, kept within half a turn of this sector's own
+    // so no triangle spans the join behind the lens; v the elevation; depth
+    // the drawn distance, nearest wins.
     // the probe is the world's panorama, so the range's turn is applied here
     vec3 pw = mat3(modelMatrix) * p;
-    float u = atan(pw.z, -pw.x) * 0.15915494;
+    float u = atan(pw.z, -pw.x) * 0.15915494 - uProbeWindow.x;
     u -= floor(u - uRef + 0.5);
     float len = length(pw);
     float v = asin(pw.y / len) * 0.31830989 + 0.5;
-    gl_Position = vec4(u * 2.0 - 1.0, v * 2.0 - 1.0,
+    gl_Position = vec4(u * uProbeWindow.y * 2.0, (v - uProbeWindow.z) * uProbeWindow.w * 2.0 - 1.0,
       clamp((len - 1400.0) / 1600.0, 0.0, 1.0) * 2.0 - 1.0, 1.0);
 #else
     gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
@@ -297,6 +300,7 @@ const BACKDROP_FRAG = `
   uniform sampler2D uRockDetail;
   uniform sampler2D uShape;
   uniform sampler2D uCover;
+  uniform sampler2D uFaces;
   varying float vAO;
   varying float vSunHorizon;
   varying highp vec3 vReal;
@@ -405,10 +409,15 @@ const BACKDROP_FRAG = `
     }
     float grain = dot(strata, vec3(0.2126, 0.7152, 0.0722));
 
-    /* Broad ribs and snow-filled gullies outlive the granite grain.
-       Ribs span about 225 m across and 1.1 km vertically; pixel filtering
-       fades them before they become unresolved shimmer. */
-    vec2 faceScale = vec2(1800.0, 9000.0);
+    /* RIBS AND COULOIRS. The maps give a face its shape down to about ten
+       metres of its bearing, and nothing under that, so a wall eight
+       kilometres off was a smooth sheet with soft stains on it. This is the
+       relief of a slope that water has run down (tools/textures/faces.py):
+       laid on the faces with its fall along theirs, once at three
+       kilometres and once, closer in, at eight hundred metres. It turns the
+       light, and it decides where the snow lies: off the ribs and in the
+       gullies, with the edge a real one has. */
+    vec2 faceScale = vec2(3100.0, 2300.0);
     vec2 faceXY = vReal.xy / faceScale;
     vec2 faceZY = vReal.zy / faceScale + vec2(0.37, 0.61);
     vec2 faceXYdx = dFdx(faceXY), faceXYdy = dFdy(faceXY);
@@ -416,27 +425,53 @@ const BACKDROP_FRAG = `
     vec2 faceSeen = vec2(
       smoothstep(2.0, 7.0, 0.125 / max(max(length(faceXYdx), length(faceXYdy)), 1e-6)),
       smoothstep(2.0, 7.0, 0.125 / max(max(length(faceZYdx), length(faceZYdy)), 1e-6)));
+    // Mostly one projection or the other: two reliefs averaged are neither.
     vec2 faceWeight = abs(n.zx);
+    faceWeight *= faceWeight * faceWeight;
     faceWeight /= max(faceWeight.x + faceWeight.y, 1e-5);
     float faceMask = smoothstep(0.001, 0.03, 1.0 - n.y)
-      * (1.0 - smoothstep(0.12, 0.58, cover.g))
+      * (1.0 - smoothstep(0.12, 0.90, cover.g))
       * (1.0 - smoothstep(30000.0, 45000.0, vDist))
       * (1.0 - clamp(uWhiteout, 0.0, 1.0));
     float snowPocket = 0.0;
     float gullyShade = 0.0;
-    if (faceMask * dot(faceSeen, faceWeight) > 0.0) {
-      vec3 faceA = textureGrad(uNoise, faceXY, faceXYdx, faceXYdy).rgb;
-      vec3 faceB = textureGrad(uNoise, faceZY, faceZYdx, faceZYdy).rgb;
-      vec3 face = vec3(0.5)
-        + (faceA - 0.5) * faceWeight.x * faceSeen.x
-        + (faceB - 0.5) * faceWeight.y * faceSeen.y;
-      vec2 across = vec2(n.z, -n.x) / max(length(n.xz), 1e-5);
+    float snowEdge = 0.32;
+    float rib = 0.0;
+    float treeEdge = 0.32;
+    // Wooded slopes have the same bones, which draw the trees' own edges.
+    float wooded = smoothstep(0.02, 0.2, cover.g) * dot(faceSeen, faceWeight)
+      * (1.0 - clamp(uWhiteout, 0.0, 1.0));
+    if (max(faceMask * dot(faceSeen, faceWeight), wooded) > 0.0) {
+      float steep = smoothstep(0.02, 0.26, 1.0 - n.y);
+      vec2 share = faceWeight * faceSeen;
+      vec3 faceA = vec3(0.0);
+      vec3 faceB = vec3(0.0);
+      float closer = 1.0 - smoothstep(7000.0, 14000.0, vDist);
+      // Most of a mountain is one projection alone, and pays for that one.
+      if (share.x > 0.02) {
+        faceA = textureGrad(uFaces, faceXY, faceXYdx, faceXYdy).rgb - 0.5;
+        if (closer > 0.0) faceA += (textureGrad(uFaces, faceXY * 3.7 + 0.19,
+          faceXYdx * 3.7, faceXYdy * 3.7).rgb - 0.5) * 0.6 * closer;
+        faceA *= share.x;
+      }
+      if (share.y > 0.02) {
+        faceB = textureGrad(uFaces, faceZY, faceZYdx, faceZYdy).rgb - 0.5;
+        if (closer > 0.0) faceB += (textureGrad(uFaces, faceZY * 3.7 + 0.19,
+          faceZYdx * 3.7, faceZYdy * 3.7).rgb - 0.5) * 0.6 * closer;
+        faceB *= share.y;
+      }
+      float up = faceA.g + faceB.g;
+      float stands = faceA.b + faceB.b;
       vec2 outward = n.xz / max(length(n.xz), 1e-5);
-      n.xz += (across * (face.g - 0.5) * 0.80
-        + outward * (face.b - 0.5) * 0.75) * faceMask;
-      snowPocket = (smoothstep(0.32, 0.68, face.b) - 0.5) * 0.26 * faceMask;
-      cavity *= 1.0 + (face.b - 0.5) * 0.24 * faceMask;
-      gullyShade = 0.35 * faceMask * (1.0 - smoothstep(0.34, 0.48, face.g));
+      float relief = faceMask * (0.25 + 0.75 * steep);
+      n.xz += (outward * up * 0.7 - vec2(faceA.r, faceB.r) * 1.5) * relief;
+      snowPocket = -stands * 1.25 * steep * faceMask;
+      cavity *= 1.0 + stands * 0.5 * faceMask;
+      gullyShade = 0.35 * relief * smoothstep(0.05, 0.40, -stands);
+      snowEdge = mix(0.32, 0.11, faceMask * steep);
+      // Trees keep to the ribs, and slides keep the gullies between clear.
+      rib = stands * wooded;
+      treeEdge = mix(0.32, 0.10, wooded);
     }
 
 
@@ -473,12 +508,13 @@ const BACKDROP_FRAG = `
         + textureGrad(uNoise, chuteZY * 0.31 + 0.27,
           chuteZYdx * 0.31, chuteZYdy * 0.31).rb * faceWeight.y;
       float often = 0.70 - (broad.x - 0.5) * 1.3 + (fast.r - 0.5) * 0.12;
-      chute = smoothstep(often - 0.09, often + 0.09, lines.g) * chuteSeen
+      float cut = lines.g - rib * 0.45;
+      chute = smoothstep(often - 0.045, often + 0.045, cut) * chuteSeen
         * (0.55 + 0.45 * smoothstep(0.35, 0.65, broad.y));
       fold = (lines.r - 0.5) * chuteSeen;
     }
-    float snow = smoothstep(0.18, 0.82, cover.r + wob + snowPocket);
-    float forest = smoothstep(0.18, 0.82, cover.g - wob);
+    float snow = smoothstep(0.5 - snowEdge, 0.5 + snowEdge, cover.r + wob + snowPocket);
+    float forest = smoothstep(0.5 - treeEdge, 0.5 + treeEdge, cover.g - wob + rib * 0.9);
     float ice = smoothstep(0.25, 0.75, cover.b + wob * 0.5);
     snow += forest * chute * 0.85;
     forest *= 1.0 - chute * 0.85;
@@ -630,7 +666,7 @@ const BACKDROP_FRAG = `
    probe's scene, both empty until the file arrives. `ready` settles either
    way; `loaded` says which. `skyline(bearing)` is the elevation of the
    ridge on a bearing, or -π/2 before (or without) the model. */
-export function createBackdrop(THREE, { sunDir, noise, rockDetail }) {
+export function createBackdrop(THREE, { sunDir, noise, rockDetail, probeWindow }) {
   const group = new THREE.Group();
   group.name = 'backdrop';
   const probeGroup = new THREE.Group();
@@ -669,6 +705,7 @@ export function createBackdrop(THREE, { sunDir, noise, rockDetail }) {
     uRockDetail: rockDetail,
     uShape: { value: null },
     uCover: { value: null },
+    uFaces: { value: null },
   };
   const material = new THREE.ShaderMaterial({
     uniforms,
@@ -722,30 +759,21 @@ export function createBackdrop(THREE, { sunDir, noise, rockDetail }) {
       mesh.receiveShadow = false;
       group.add(mesh);
       const [from, to] = node.extras.bearing;
-      const ref = probeU(side * ((from + to) / 2) * Math.PI / 180 + turn);
-      /* The file's sectors end on the panorama's join, but a turned range's
-         do not, and the part of a sector unwrapped past either edge is
-         clipped rather than wrapped. Such a sector is drawn a second time
-         one turn over, which puts that part at the opposite edge. */
-      const reach = (to - from) / 720 + 0.01;
-      const refs = [ref];
-      if (ref < reach) refs.push(ref + 1);
-      if (ref > 1 - reach) refs.push(ref - 1);
-      for (const uRef of refs) {
-        const probeMaterial = new THREE.ShaderMaterial({
-          uniforms: { ...uniforms, uRef: { value: uRef } },
-          defines: { SKY_PROBE: '' },
-          vertexShader: BACKDROP_VERT,
-          fragmentShader: BACKDROP_FRAG,
-          side: THREE.DoubleSide,
-          depthWrite: true,
-          depthTest: true,
-        });
-        const probeMesh = new THREE.Mesh(geometry, probeMaterial);
-        probeMesh.frustumCulled = false;
-        probeMesh.renderOrder = 1;
-        probeGroup.add(probeMesh);
-      }
+      const probeMaterial = new THREE.ShaderMaterial({
+        uniforms: { ...uniforms, uRef: { value: 0 }, uProbeWindow: { value: probeWindow } },
+        defines: { SKY_PROBE: '' },
+        vertexShader: BACKDROP_VERT,
+        fragmentShader: BACKDROP_FRAG,
+        side: THREE.DoubleSide,
+        depthWrite: true,
+        depthTest: true,
+      });
+      const probeMesh = new THREE.Mesh(geometry, probeMaterial);
+      probeMesh.frustumCulled = false;
+      probeMesh.renderOrder = 1;
+      probeMesh.userData.middle = probeU(side * ((from + to) / 2) * Math.PI / 180 + turn);
+      probeMesh.userData.half = (to - from) / 720;
+      probeGroup.add(probeMesh);
     }
     /* Where in the fields this run's ranges are cut: two golden-ratio
        hashes of the seed, which is fixed for the life of the page. */
@@ -756,13 +784,25 @@ export function createBackdrop(THREE, { sunDir, noise, rockDetail }) {
     loaded = true;
   }
 
+  /* The probe's window has turned to `heading` (in turns): where each sector
+     stands from its middle, and whether any of it is inside. */
+  function aimProbe(heading) {
+    for (const mesh of probeGroup.children) {
+      const off = mesh.userData.middle - heading;
+      const ref = off - Math.round(off);
+      mesh.material.uniforms.uRef.value = ref;
+      // the piste's wander shifts a near ridge by a few degrees more
+      mesh.visible = Math.abs(ref) < 0.5 / probeWindow.y + mesh.userData.half + 0.02;
+    }
+  }
+
   /* The maps are data — normals and fractions — so no colour space, and
      mipmapped and anisotropic, because the far ranges are nothing but
      minification. */
-  const map = (url) => new Promise((resolve, reject) => new THREE.TextureLoader().load(url, (t) => {
+  const map = (url, wrapT = THREE.ClampToEdgeWrapping) => new Promise((resolve, reject) => new THREE.TextureLoader().load(url, (t) => {
     t.colorSpace = THREE.NoColorSpace;
     t.wrapS = THREE.RepeatWrapping;
-    t.wrapT = THREE.ClampToEdgeWrapping;
+    t.wrapT = wrapT;
     t.minFilter = THREE.LinearMipmapLinearFilter;
     t.magFilter = THREE.LinearFilter;
     t.generateMipmaps = true;
@@ -770,7 +810,7 @@ export function createBackdrop(THREE, { sunDir, noise, rockDetail }) {
     resolve(t);
   }, undefined, reject));
 
-  /* All three files or none: the model without its maps would be drawn
+  /* All the files or none: the model without its maps would be drawn
      with no normals at all. */
   function load(fetcher = globalThis.fetch) {
     if (typeof fetcher !== 'function') {
@@ -783,9 +823,13 @@ export function createBackdrop(THREE, { sunDir, noise, rockDetail }) {
         .then(parseGlb),
       map(BACKDROP_SHAPE),
       map(BACKDROP_COVER),
-    ]).then(([nodes, shape, cover]) => {
+      map(BACKDROP_FACES, THREE.RepeatWrapping),
+    ]).then(([nodes, shape, cover, faces]) => {
       uniforms.uShape.value = shape;
       uniforms.uCover.value = cover;
+      // Laid down the slopes it is on, so it is never seen edge-on
+      faces.anisotropy = 2;
+      uniforms.uFaces.value = faces;
       adopt(nodes);
       settle(true);
     }).catch((err) => {
@@ -822,6 +866,7 @@ export function createBackdrop(THREE, { sunDir, noise, rockDetail }) {
     ready,
     load,
     adopt,
+    aimProbe,
     setSun,
     get loaded() { return loaded; },
     skyline: (bearing) => (table ? skylineAt(table, modelBearing(bearing)) : -Math.PI / 2),

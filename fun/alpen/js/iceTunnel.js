@@ -11,7 +11,7 @@ import { TERRAIN, RENDER } from './config.js';
 import { getWorldSeed, hash2, noise2 } from './noise.js';
 import { corridorHalfAt, gateSlotsIn, guideAt, heightAt, sideHitsIn } from './terrain.js';
 import { builtIn } from './bigair.js';
-import { compose } from './geom.js';
+import { compose, unbuilt } from './geom.js';
 
 export const TUNNEL = {
   first: 1250,        // metres down the hill the first stretch that may hold one starts
@@ -342,7 +342,7 @@ export function createIceTunnel(THREE, shading, on) {
   const bulb = new THREE.MeshBasicMaterial({ color: '#000000' });
 
   const mesh = (name, material, order = 0) => {
-    const m = new THREE.Mesh(new THREE.BufferGeometry(), material);
+    const m = new THREE.Mesh(unbuilt(THREE, { normal: 3, color: name === 'floor' ? 4 : 3 }), material);
     m.name = `ice-tunnel-${name}`;
     m.renderOrder = order;
     group.add(m);
@@ -436,10 +436,12 @@ export function createIceTunnel(THREE, shading, on) {
     const at = [...inner, ...outer];
     const both = [...colour];
     const uv = [...s.uv, ...s.uv.map((v, i) => v + (i % 2) * 0.4)];
+    yield;
     for (let v = 0; v < n; v++) {
       const top = Math.sin(Math.PI * (v % row) / AROUND) ** 3;
       both.push(lerp(0.34, 0.90, top), lerp(0.70, 1.02, top), lerp(0.92, 1.12, top));
     }
+    yield;
     const faces = [...s.inFaces];
     const join = (a, b) => faces.push(a, b, a + n, b, b + n, a + n);
     for (let i = 0; i < AROUND; i++) {
@@ -454,7 +456,9 @@ export function createIceTunnel(THREE, shading, on) {
         for (const i of [h.i - h.di, h.i + h.di]) join(j * row + i, (j + 1) * row + i);
       }
     }
+    yield;
     fill(inside, at, both, faces, uv);
+    yield;
     fill(outside, outer, white, s.outFaces);
 
     yield;
@@ -480,6 +484,7 @@ export function createIceTunnel(THREE, shading, on) {
         hang((h.j + h.dj) * row + h.i + i, 0.9, 1100 + q * 40 + i);
       }
     });
+    yield;
     spikes.geometry.dispose();
     spikes.geometry = compose(THREE, parts);
     // Unlit, like the ice they hang from, so their roundness is painted on
@@ -516,10 +521,14 @@ export function createIceTunnel(THREE, shading, on) {
         }
       }
     }
+    yield;
     fill(floor, pos, rgba, index, null, 4);
+    yield;
     const base = inner.length / 3;
     fill(glow, [...inner, ...pos], [...lamps, ...warmth],
       [...s.inFaces, ...index.map((v) => v + base)]);
+
+    yield;
 
     // Shafts of day down through the holes
     const sp = [];
@@ -542,6 +551,7 @@ export function createIceTunnel(THREE, shading, on) {
       }
     }
     fill(beams, sp, sc, si);
+    yield;
     lanterns.geometry.dispose();
     lanterns.geometry = compose(THREE, bulbs.map((p) => ({ geo: lamp, color: '#ffffff', pos: p })));
   }

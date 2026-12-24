@@ -236,6 +236,8 @@ const wildlife = createWildlife(THREE, shading);
 const sky = createSky(THREE);
 // Every fogged surface dissolves into the dome as drawn — see renderProbe.
 shading.uniforms.uSkyProbe.value = sky.probe;
+shading.uniforms.uProbeWindow.value = sky.probeWindow;
+sky.backdropReady.then(() => { if (sky.faces.value) terrain.lendFaces(sky.faces.value); });
 // The particles share the shading block's sun uniforms by reference, so a
 // low sun backlights the powder without a single per-frame copy.
 const snowfall = createSnowfall(THREE, shading);
@@ -2643,7 +2645,7 @@ function frame(now) {
       try {
         // Where the rider is drawn, which between steps is not where they are.
         riderShadow.update(scene, model.root, camera, sky.shadowLevel, sky.lights);
-        sky.renderProbe(renderer);
+        sky.renderProbe(renderer, camera);
         retro.render(scene, camera);
         complete = true;
       } finally {
@@ -2997,9 +2999,9 @@ afterPaint(async () => {
        map, upload the complete opening horizon cache and warm the post stack
        while the canvas is still covered. First use during a landing is the
        wrong time for a driver to discover a shader or a 3.3 MiB texture. */
-    renderer.compile(scene, camera);
+    retro.compile(scene, camera);
     uploadTextures(scene);
-    sky.renderProbe(renderer);
+    sky.renderProbe(renderer, camera);
     // A faint sun on screen, so the shafts' pass is compiled and its target
     // allocated now rather than the first time the sun comes into view; the
     // first frame sets the real one.
