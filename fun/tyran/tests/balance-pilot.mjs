@@ -1,9 +1,10 @@
 // One deterministic, difficulty-blind pilot policy. It only returns normal game
 // controls and buys stock through the public shop functions while in the hangar.
-import { buyUpgrade, upgradeCost, buySupply, MAX_UPGRADE, PLAYER_SPEED } from '../sim.js';
+import { buyUpgrade, upgradeCost, buySupply, choosePerk, MAX_UPGRADE, PLAYER_SPEED, OVERDRIVE_FULL } from '../sim.js';
+import { STRIKE_RADIUS } from '../hazards.js';
 import { isDormant } from '../waves.js';
 
-export const PILOT_VERSION = 'predictive-pilot-v1';
+export const PILOT_VERSION = 'predictive-pilot-v2';
 
 export function pilotControls(state, pilot) {
   if (!pilot.alive) return {};
@@ -57,6 +58,9 @@ export function pilotControls(state, pilot) {
       const across = Math.abs(-dx * Math.sin(beam.angle) + dy * Math.cos(beam.angle));
       if (along > 0) danger += Math.max(0, 1 - across / 90) ** 2 * 150;
     }
+    for (const strike of state.strikes || []) {
+      if (strike.time < 1.1) danger += Math.max(0, 1 - Math.hypot(strike.x - px, strike.y - py) / (STRIKE_RADIUS + 25)) * 160;
+    }
     score += danger;
     if (score < bestScore) { bestScore = score; bestDanger = danger; best = { x, y, fire: true }; }
   }
@@ -66,11 +70,14 @@ export function pilotControls(state, pilot) {
   // A fresh Nova press is a finite inventory decision, never a direct state edit.
   best.bomb = !pilot.bombHeld && pilot.bombs > 0 && !pilot.guard && !pilot.invulnerableTime
     && ((bestDanger > 24 && pilot.shield < pilot.maxShield * .45) || (threats.length > 12 && pilot.hull < pilot.maxHull * .5));
+  best.dash = !pilot.dashHeld && !(pilot.dashWait > 0) && bestDanger > 34;
+  best.overdrive = !pilot.overdriveHeld && pilot.charge >= OVERDRIVE_FULL && (!!target?.boss || threats.length > 7 || pilot.shield < pilot.maxShield * .3);
   return best;
 }
 
 export function buyBalanced(state) {
   const purchases = [];
+  if (state.draft?.length) choosePerk(state, state.draft[0]);
   const buy = (kind, id) => {
     const credits = state.credits;
     if (!(kind === 'upgrade' ? buyUpgrade(state, id) : buySupply(state, id))) return false;

@@ -14,8 +14,9 @@ try {
   await page.addInitScript(() => {
     localStorage.setItem('tyran-muted', 'false');
     window.audioAudit = { oscillators: 0 };
-    const create = AudioContext.prototype.createOscillator;
-    AudioContext.prototype.createOscillator = function () { audioAudit.oscillators++; return create.call(this); };
+    // A tune would play notes; the sector's ambience only uses a slow swell and drones below 100 Hz.
+    const start = OscillatorNode.prototype.start;
+    OscillatorNode.prototype.start = function (...args) { if (this.frequency.value >= 100) audioAudit.oscillators++; return start.apply(this, args); };
   });
   await page.goto(url);
   await page.waitForFunction(() => window.tyran && document.body.dataset.ready === 'true', null, { timeout: 120000 });

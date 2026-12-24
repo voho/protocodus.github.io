@@ -21,7 +21,7 @@ try {
     await page.goto(process.env.TYRAN_URL||'http://127.0.0.1:8773/fun/tyran/');
     await page.waitForFunction(()=>window.tyran&&document.body.dataset.ready==='true');
     const ready=await page.evaluate(async()=>{const {shopArtStats}=await import('./shop-art.js');return shopArtStats();});
-    assert.equal(ready.count,13);assert.equal(ready.decoded,13,'All previews decode before launch is enabled');
+    assert.equal(ready.count,20);assert.equal(ready.decoded,20,'All previews decode before launch is enabled');
     assert(ready.keys.includes('upgrade:fireRate')&&ready.keys.includes('upgrade:firePower'),'Both new upgrade previews are prepared before flight');
     await page.evaluate(()=>{
       window.lateShopArtBuilds=0;
@@ -47,8 +47,8 @@ try {
       assert(preview.upgraded>preview.current,`${key} shows a real improvement`);
     }
     const images=await page.locator('.shop-art img').evaluateAll(images=>images.map(image=>({complete:image.complete,width:image.naturalWidth,height:image.naturalHeight,src:image.src,display:image.getBoundingClientRect().height})));
-    assert.equal(images.length,13);assert.ok(images.every(image=>image.complete&&image.width===640&&image.height===280&&image.display>90),'All thirteen previews are real, decoded, visible-sized images');
-    assert.equal(new Set(images.map(image=>image.src)).size,13,'Every product has a distinct preview');
+    assert.equal(images.length,20);assert.ok(images.every(image=>image.complete&&image.width===640&&image.height===280&&image.display>90),'All previews are real, decoded, visible-sized images');
+    assert.equal(new Set(images.map(image=>image.src)).size,20,'Every product has a distinct preview');
     assert.deepEqual(requests,[],'Opening the shop makes no image network requests');
     const geometry=await page.evaluate(()=>({overflow:document.documentElement.scrollWidth>innerWidth,cards:[...document.querySelectorAll('.upgrade-card,.weapon-card')].map(card=>{
       const box=card.getBoundingClientRect();return [...card.querySelectorAll('.upgrade-name,.upgrade-preview,.weapon-copy,.upgrade-cost,.weapon-status')].every(el=>{
@@ -78,7 +78,7 @@ try {
       assert.equal(after.displayed,after.expected,`${upgrade} preview refreshes to the next actual values`);
       assert.notEqual(after.displayed,before.displayed,`${upgrade} preview changes after purchase`);
     }
-    await page.locator('[data-primary="scatter"]').click();
+    await page.locator('[data-gun="scatter"]').click();
     assert.equal(await page.evaluate(()=>tyran.state.primary),'scatter');
     await page.locator('[data-supply="drone"]').click();
     assert.equal(await page.evaluate(()=>tyran.state.players[0].drones),1);
@@ -88,5 +88,5 @@ try {
     assert.equal(reused.builds,0,'Flight, shop and purchases never rebuild shop artwork');
     await page.close();
   }
-  assert.deepEqual(errors,[]);console.log('PASS six finite stat previews and purchase updates, thirteen predecoded unique shop images, desktop/mobile layout, no image downloads or late artwork builds, and upgrade/weapon/supply purchases.');
+  assert.deepEqual(errors,[]);console.log('PASS six finite stat previews and purchase updates, seventeen predecoded unique shop images, desktop/mobile layout, no image downloads or late artwork builds, and upgrade/weapon/supply purchases.');
 }finally{await browser.close();}

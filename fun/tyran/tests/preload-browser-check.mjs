@@ -26,7 +26,7 @@ page.on('requestfailed', request => pending.delete(request));
 // request after readiness still fails the separate request-start assertion.
 const pendingDownloads = () => [...pending.values()].filter(({ url }) => /^https?:/.test(url) && !isSong(url));
 await page.addInitScript(() => localStorage.setItem('tyran-muted', 'false'));
-await page.route(`**/assets/audio/sfx/${LAST_EFFECT}.wav`, async route => {
+await page.route(`**/assets/audio/sfx/${LAST_EFFECT}.flac`, async route => {
   heldEffect();
   await new Promise(resolve => { releaseEffect = resolve; });
   await route.continue();

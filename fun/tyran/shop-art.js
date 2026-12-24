@@ -1,4 +1,6 @@
 /** Hangar product previews composed once from the already decoded flight artwork. */
+import { FRAMES } from './frames.js';
+import { drawShip } from './ships.js';
 import { spriteCell } from './sprite-assets.js';
 import { projectileTexture } from './projectile-sprites.js';
 
@@ -7,7 +9,8 @@ let ready;
 const ITEMS=Object.freeze({
   'upgrade:weapon':'#91efe0','upgrade:shield':'#8ecfff','upgrade:hull':'#d8d4b5','upgrade:recharge':'#ffce8f',
   'upgrade:fireRate':'#82ddff','upgrade:firePower':'#ffb577',
-  'weapon:pulse':'#9cfff0','weapon:scatter':'#ffd37a','weapon:lance':'#c9b2ff','weapon:plasma':'#ff9e7d',
+  'weapon:pulse':'#9cfff0','weapon:scatter':'#ffd37a','weapon:lance':'#c9b2ff','weapon:arc':'#8fd0ff','weapon:seeker':'#ffa9d4','weapon:plasma':'#ff9e7d','weapon:beam':'#ffe08a','weapon:gravity':'#b48cff',
+  ...Object.fromEntries(FRAMES.map(frame=>[`ship:${frame.id}`,frame.color])),
   'supply:drone':'#ffc46b','supply:bomb':'#d8bcff','supply:life':'#9cfff0',
 });
 function path(c,points){c.beginPath();points.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));c.closePath();}
@@ -47,6 +50,26 @@ function firing(c,kind,color){
     c.strokeStyle=`${color}42`;c.lineWidth=1;c.beginPath();c.moveTo(160+Math.sin(angle)*22,68);c.lineTo(x,y+9);c.stroke();
   }else if(kind==='lance'){
     c.strokeStyle=`${color}32`;c.lineWidth=7;c.beginPath();c.moveTo(160,0);c.lineTo(160,72);c.stroke();bolt(c,kind,color,160,33,30,87);
+  }else if(kind==='arc'){
+    const hops=[[160,62],[136,38],[183,26],[222,46]];c.lineJoin='round';
+    for(const [width,alpha] of [[7,'2e'],[2,'e6']]){
+      c.strokeStyle=`${color}${alpha}`;c.lineWidth=width;c.beginPath();c.moveTo(160,70);
+      for(let i=1;i<hops.length;i++){const [ax,ay]=hops[i-1],[bx,by]=hops[i];c.lineTo(ax,ay);c.lineTo((ax+bx)*.5+6,(ay+by)*.5-7);c.lineTo((ax+bx)*.5-5,(ay+by)*.5+4);c.lineTo(bx,by);}c.stroke();
+    }
+    for(const [x,y]of hops.slice(1)){glow(c,x,y,24,color,.5);bolt(c,kind,color,x,y,24,30);}
+  }else if(kind==='seeker')for(const [x,y,angle]of [[104,34,.5],[128,18,.2],[192,18,-.2],[216,34,-.5]]){
+    c.strokeStyle=`${color}4d`;c.lineWidth=2;c.beginPath();c.moveTo(160+(x-160)*.2,74);c.quadraticCurveTo(x+(x-160)*.35,66,x,y+12);c.stroke();
+    bolt(c,kind,color,x,y,32,40,angle);
+  }else if(kind==='beam'){
+    for(const [width,tone]of [[34,'#ff9b3d2e'],[17,'#ffc45e8c'],[6,'#fffbea']]){c.strokeStyle=tone;c.lineWidth=width;c.beginPath();c.moveTo(160,0);c.lineTo(160,72);c.stroke();}
+    c.strokeStyle='#ffd27a';c.lineWidth=1.4;
+    for(const side of [-1,1]){c.beginPath();for(let y=0;y<=72;y+=4)c.lineTo(160+side*11*Math.sin(y*.13),y);c.stroke();}
+    glow(c,160,70,26,'#fff2cb',.7);
+  }else if(kind==='gravity'){
+    glow(c,160,38,62,color,.42);c.lineCap='round';
+    for(let i=0;i<12;i++){const r=[20,29,39][i%3];c.strokeStyle=['#f3e6ff','#b48cff','#7a5cff'][i%3];c.globalAlpha=.9-(i%3)*.24;c.lineWidth=2.6-(i%3)*.6;c.beginPath();c.ellipse(160,38,r,r*.72,-.25,i*2.1,i*2.1+1.2);c.stroke();}
+    c.globalAlpha=1;c.fillStyle='#05020c';c.beginPath();c.arc(160,38,14,0,TAU);c.fill();c.strokeStyle='#fff';c.lineWidth=1.4;c.stroke();
+    for(const [x,y,a]of [[104,20,1.9],[216,24,-1.9],[205,64,-.9]]){c.save();c.translate(x,y);c.rotate(a);c.fillStyle='#ff5d78';c.beginPath();c.ellipse(0,0,3,6,0,0,TAU);c.fill();c.restore();}
   }else{glow(c,160,34,41,color,.32);bolt(c,kind,color,160,34,94,94);}
 }
 function armor(c){
@@ -89,7 +112,8 @@ function build(key,color){
   const out=document.createElement('canvas');out.width=WIDTH;out.height=HEIGHT;
   // Painted on the CPU: encoding a GPU canvas waits for a readback of every preview.
   const c=out.getContext('2d',{willReadFrequently:true});c.scale(2,2);c.imageSmoothingQuality='high';stage(c,color);
-  if(key.startsWith('weapon:'))firing(c,key.slice(7),color);
+  if(key.startsWith('ship:'))drawShip(c,160,74,56,'player',color,0,{frame:key.slice(5),motion:false,thrust:1.2});
+  else if(key.startsWith('weapon:'))firing(c,key.slice(7),color);
   else if(key==='upgrade:weapon'){
     fighter(c,160,83,104,116);for(const x of [127,193]){bolt(c,'pulse',color,x,47,27,77);c.fillStyle='#798d8b';c.fillRect(x-3,62,6,27);c.fillStyle='#c3d9ce';c.fillRect(x-1,60,2,23);}
     glow(c,160,74,42,color,.12);

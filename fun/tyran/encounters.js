@@ -1,10 +1,12 @@
+import { RIVAL_WORLDS } from './rival.js';
+import { DREADNOUGHT_GUNS } from './roles.js';
 import { normalizeLevel, environmentIndex, campaignCycle, combatTier } from './campaign.js';
 
 /* Surprise encounters: short scripted events layered over a sector's authored
  * waves. Each campaign draws a different schedule from its salt, a retry or a
  * saved flight keeps the same one, and every encounter waits for room inside
  * the existing live-actor and hostile-projectile budgets. */
-export const ENCOUNTER_KINDS = Object.freeze(['convoy', 'bonusFlight', 'ambush', 'meteors', 'minefield', 'ace', 'phantoms', 'bombers', 'medics']);
+export const ENCOUNTER_KINDS = Object.freeze(['convoy', 'bonusFlight', 'ambush', 'meteors', 'minefield', 'ace', 'phantoms', 'bombers', 'medics', 'armor', 'carrier', 'dreadnought', 'gale', 'escort', 'rival', 'gates']);
 // Live hulls the arena may hold when an encounter launches: the same ceiling
 // as the largest authored wave, so difficulty never changes actor counts.
 export const ENCOUNTER_BUDGET = 28;
@@ -20,6 +22,13 @@ export const ENCOUNTER_BRIEFS = Object.freeze({
   phantoms: { kicker: 'Warning · phantoms', title: 'Cloaked fighters', detail: 'Shots pass through cloaked hulls. Strike when they shimmer.', label: 'Phantoms' },
   bombers: { kicker: 'Warning · bombers', title: 'Bomb run', detail: 'Slow bombs burst into rings. Do not linger below them.', label: 'Bombers' },
   medics: { kicker: 'Warning · repair ships', title: 'Field medics', detail: 'They repair nearby hulls. Priority targets.', label: 'Medics' },
+  armor: { kicker: 'Warning · ground armor', title: 'Tank column', detail: 'Their flak bursts at your height. Keep moving and hit them early.', label: 'Tank column' },
+  carrier: { kicker: 'Warning · carrier', title: 'Carrier on station', detail: 'It launches fighters until it runs out or goes down. It has no guns.', label: 'Carrier' },
+  dreadnought: { kicker: 'Warning · dreadnought', title: 'Dreadnought below', detail: 'Each gun you destroy weakens its reactor. Destroy the reactor before the ship has passed.', label: 'Dreadnought' },
+  gale: { kicker: 'Hazard · weather', title: 'Gale-force wind', detail: 'It pushes every aircraft and every shot sideways. Lead your aim into it.', label: 'Gale' },
+  escort: { kicker: 'Mission · escort', title: 'Protect the transport', detail: 'Raiders ignore you and ram it. You are paid for the hull it has left.', label: 'Escort' },
+  gates: { kicker: 'Course · Overdrive', title: 'Fly through the gates', detail: 'Each gate charges Overdrive. All nine fill it.', label: 'Gate course' },
+  rival: { kicker: 'Rival', title: 'Rival inbound', detail: '', label: 'Rival' },
 });
 
 // Named aces: the flight report and the warning use the same roster.
@@ -30,6 +39,8 @@ const AFFINITY = Object.freeze({
   convoy: { tier: 0 }, bonusFlight: { tier: 0 }, ambush: { tier: 1 },
   meteors: { tier: 1, worlds: [4, 5, 6, 9] }, minefield: { tier: 2, worlds: [2, 4, 5, 9] },
   ace: { tier: 2 }, phantoms: { tier: 3, worlds: [7, 8, 9] }, bombers: { tier: 3 }, medics: { tier: 4 },
+  armor: { tier: 1, worlds: [1, 2, 5, 7] }, carrier: { tier: 5 }, dreadnought: { tier: 3, worlds: [3, 6, 9] },
+  gale: { tier: 1, worlds: [0, 1, 2, 3, 5, 7] }, escort: { tier: 2 }, rival: { tier: 2, worlds: RIVAL_WORLDS }, gates: { tier: 1 },
 });
 // Waves that already carry a heavy scripted actor never host an encounter.
 export const BUSY_WAVES = new Set(['captor', 'midboss']);
@@ -56,6 +67,10 @@ export function encounterShips(kind, size = 0) {
     case 'phantoms': return 4 + size;
     case 'bombers': return 2 + size;
     case 'medics': return 2;
+    case 'armor': return 3 + size;
+    case 'carrier': return 1;
+    case 'rival': return 1;
+    case 'dreadnought': return 1 + DREADNOUGHT_GUNS.length;
     default: return 0;
   }
 }
@@ -84,10 +99,13 @@ export function sectorEncounters(level, plan, salt = 0) {
   const result = [];
   for (let index = 0; index < count && waves.length; index++) {
     const seed = encounterSeed(level, salt, index);
-    let kind = eligible[seed % eligible.length];
+    // Their home sectors always send a dreadnought or the rival, early enough to be over before the guardian.
+    const flagship = index === 0 && ['dreadnought', 'rival'].find(kind => eligible.includes(kind));
+    let kind = flagship ? flagship : eligible[seed % eligible.length];
     // Avoid repeating the previous encounter kind within one sector when possible.
     if (result.some(entry => entry.kind === kind) && eligible.length > 1) kind = eligible[(seed % eligible.length + 1 + (seed >>> 8) % (eligible.length - 1)) % eligible.length];
-    const slot = waves.splice((seed >>> 16) % waves.length, 1)[0];
+    const early = flagship ? Math.max(1, waves.filter(wave => wave < plan.length - 2).length) : waves.length;
+    const slot = waves.splice((seed >>> 16) % early, 1)[0];
     // Keep neighbouring waves free so encounters never stack on each other.
     for (let i = waves.length - 1; i >= 0; i--) if (Math.abs(waves[i] - slot) < 2) waves.splice(i, 1);
     const calm = kind === 'convoy' || kind === 'bonusFlight';
