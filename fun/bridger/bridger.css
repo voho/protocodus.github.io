@@ -127,7 +127,7 @@ button { cursor: pointer; }
 .go { min-width: 92px; font-size: 1.05rem; }
 .go .stop, .testing .go .play { display: none; }
 .testing .go .stop { display: block; }
-.testing [data-build-only], body:not(.testing) [data-test-only] { display: none !important; }
+.testing [data-build-only], body:not(.testing) [data-test-only], body:not(.failed) [data-action="replay"], .failed [data-action="speed"] { display: none !important; }
 .fit { position: absolute; left: 50%; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 92px); transform: translateX(-50%); min-height: 40px; border-color: var(--line); background: var(--glass-strong) !important; pointer-events: auto; }
 .fit:active { transform: translateX(-50%) scale(0.96); }
 
@@ -151,6 +151,7 @@ dialog::backdrop { background: rgba(4, 7, 10, 0.5); backdrop-filter: blur(6px); 
 .keys summary { cursor: pointer; color: var(--muted); }
 kbd { display: inline-block; min-width: 20px; padding: 0 6px; border: 1px solid var(--line-lift); border-radius: 5px; font: inherit; font-size: 0.74rem; text-align: center; color: var(--paper); }
 .card-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+[data-dialog="win"] .card { width: min(92vw, 550px); }
 [data-dialog="confirm"] .card { width: min(92vw, 400px); }
 [data-dialog="confirm"] .card-actions { justify-content: flex-end; }
 .card .btn.danger, body .card .btn.danger { background: #d4473a; color: #fff; }
@@ -343,6 +344,13 @@ body:not(.journey) [data-journey-only], .journey [data-free-only] { display: non
 .map-foot p { flex: 1; font-size: 0.88rem; }
 .map-foot b { color: var(--paper); font-weight: 600; }
 
+.postcard { position: relative; display: block; width: min(100%, 400px); margin: 0 auto 20px; padding: 0; border: 0; background: none; cursor: pointer; rotate: -1.5deg; transition: rotate 200ms var(--ease), scale 200ms var(--ease); }
+.postcard:hover, .postcard:focus-visible { rotate: 0deg; scale: 1.02; }
+.postcard canvas { display: block; width: 100%; height: auto; border-radius: 4px; box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35); }
+.postcard span { position: absolute; top: 18px; right: 18px; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: rgba(14, 18, 24, 0.72); color: #fff; }
+.postcard svg { width: 20px; height: 20px; }
+/* The result and its buttons come first where the card would have to scroll. */
+@media (max-height: 779px) { .postcard { display: none; } }
 .win-stars { display: flex; justify-content: space-between; gap: 8px; margin: 18px 0 16px; list-style: none; }
 .win-stars li { flex: 1; display: grid; justify-items: center; gap: 6px; color: var(--muted); font-size: 0.84rem; line-height: 1.25; text-align: center; }
 .win-stars .on { color: var(--paper); font-weight: 600; }

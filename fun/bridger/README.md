@@ -20,6 +20,10 @@ triangles, steel and cable, stone arches and snow, wind, then earthquakes and a 
 - **Repair jobs.** In the last region part of a bridge already stands. Those mossy beams
   cost nothing while they stay where they are, even when a new beam cuts them in two.
   Moving one or changing its material means buying it (`isOld` in `js/mission.js`).
+- **Replay.** After a collapse, Replay runs the same crossing again from just before the
+  first beam broke, slowly and close up, with that beam's strain beside it.
+- **Postcard.** The game takes a picture as the vehicle passes mid-river. The win card
+  shows it, and a press saves it as a PNG (`js/postcard.js`).
 - **Break it.** After a win, the same vehicle crosses again with more and more weight on
   it until the bridge gives way. The most it held is kept for each river.
 - **Copy link** on the win card links to the river with your bridge on it. Opening such a

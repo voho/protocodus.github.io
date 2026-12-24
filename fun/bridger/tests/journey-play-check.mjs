@@ -58,6 +58,11 @@ export async function checkJourney(browser, origin) {
     await page.locator('[data-dialog="win"]').waitFor({ state: 'visible', timeout: 30000 });
     assert.deepEqual(await page.locator('[data-win-stars] li').evaluateAll((els) => els.map((el) => el.classList.contains('on'))),
       [true, false, false], 'a borrowed design earns the first star only');
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.action), 'next', 'Enter goes on to the next river');
+    await page.setViewportSize({ width: 1100, height: 820 });
+    const [picture] = await Promise.all([page.waitForEvent('download'), page.click('[data-action="postcard"]')]);
+    assert.equal(picture.suggestedFilename(), 'bridger-journey-1.png');
+    await page.setViewportSize({ width: 1100, height: 700 });
     // The bridge travels in a link, and the load test drives it until it breaks.
     await page.click('[data-dialog="win"] [data-action="share-bridge"]');
     const link = await page.evaluate(() => navigator.clipboard.readText()), built = (await supports()).sort();
@@ -75,6 +80,18 @@ export async function checkJourney(browser, origin) {
     await page.waitForFunction(() => document.querySelector('[data-toast]').textContent.startsWith('Somebody'));
     assert.deepEqual((await supports()).sort(), built, 'a shared link rebuilds the same bridge');
     assert.equal(await page.evaluate(() => location.hash), '#journey-1');
+
+    // A collapse can be watched again from just before the first break.
+    await page.evaluate((hash) => { location.hash = hash; }, '#journey-6~w0,-2,1,0');
+    await page.waitForFunction(() => bridger.mission.seed === 'journey-6' && document.body.classList.contains('ready') && bridger.members.some((m) => m.mat === 'wood'));
+    await page.click('[data-action="test"]');
+    await page.locator('[data-action="replay"]').waitFor({ state: 'visible', timeout: 30000 });
+    const collapse = await page.evaluate(() => bridger.sim.beams.findIndex((b) => b.broken));
+    await page.click('[data-action="replay"]');
+    assert.ok(await page.evaluate(() => bridger.sim.brokeCount === 0), 'the replay starts before the break');
+    await page.waitForFunction(() => bridger.sim.brokeCount > 0, null, { timeout: 30000 });
+    assert.ok(await page.evaluate((i) => bridger.sim.beams[i].broken, collapse), 'the replay breaks the same beam');
+    await page.click('[data-action="test"]');
 
     await page.keyboard.press('j');
     const levels = page.locator('[data-level]');

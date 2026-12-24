@@ -9,6 +9,7 @@ import { mirrorMember, mirrorPoint, moveJoint, designText, readDesign } from './
 import { openSurvey, hasSurvey, newRiverSeed, dailySeed, levelOf } from './survey.js';
 import { LEVELS, REGIONS, SOLID, starsFor } from './journey.js';
 import { cleared, nextLevel, progressOf, recordResult } from './progress.js';
+import { drawPostcard, savePostcard, takePicture } from './postcard.js';
 import { createAtlas, starRow } from './atlas.js';
 import { createSound } from './sound.js';
 import { THEMES, THEME_IDS, buildScenery, prepareSceneryArt, banksFor } from './scenery.js';
@@ -54,8 +55,8 @@ let members = [], undoStack = [], redoStack = [], roadGaps = [], tool = 'wood', 
 let joints = [], sites = [];
 let mode = 'build', sim = null, simClock = 0, resultShown = false, drawnBroken = new Set();
 let celebration = null, vehicleGone = false;
-let peaks = new Map(), weak = null, started = false, startedAt = 0;
-let recentSolutions = [];
+let peaks = new Map(), weak = null, weakAt = 0, replay = null, started = false, startedAt = 0;
+let recentSolutions = [], picture = null;
 let pointer = null, hover = null, drag = null, focus = null;
 const camera = createCamera(), effects = createEffects();
 let settleTimer = 0, pace = 1, slow = 0, shake = 0, bolt = null, lastBolt = 0;
@@ -649,6 +650,8 @@ function startTest() {
   mode = 'test';
   hover = null;
   document.body.classList.add('testing');
+  document.body.classList.remove('failed');
+  picture = null;
   shownStrain = -1;
   showStrain();
   slow = shake = 0;
@@ -658,6 +661,24 @@ function startTest() {
   $('[data-action="test"]').setAttribute('aria-label', 'Stop the test');
   sound.horn(mission.vehicle, vehiclePan());
   say(`The ${VEHICLES[mission.vehicle].name.toLowerCase()} is driving onto your bridge.`);
+}
+
+/* Watch the last crossing again, from just before the first beam broke. */
+function replayBreak() {
+  if (mode !== 'test' || ballast || !document.body.classList.contains('failed')) return;
+  const again = { beam: members.indexOf(weak), at: weakAt };
+  stopTest();
+  startTest();
+  replay = again;
+  weak = members[again.beam];
+  while (sim.time < replay.at - 1.3) sim.step();
+  const b = sim.beams[replay.beam], na = sim.nodes[b.a], nb = sim.nodes[b.b];
+  if (!reducedMotion.matches) camera.aim({ k: Math.max(2.1, testFrame().k * 1.5), x: (na.x + nb.x) / 2, y: (na.y + nb.y) / 2 }, 5);
+}
+const weakMark = () => ({ x: (weak.a[0] + weak.b[0]) / 2 * CELL, y: (weak.a[1] + weak.b[1]) / 2 * CELL, text: 'Broke first' });
+function replayMark() {
+  const b = sim.beams[replay.beam], na = sim.nodes[b.a], nb = sim.nodes[b.b];
+  return { x: (na.x + nb.x) / 2, y: (na.y + nb.y) / 2, text: b.broken ? 'Broke first' : `${Math.round(b.usage * 100)}% strain` };
 }
 
 /* The load test drives the same vehicle across with ever more weight on it,
@@ -705,7 +726,8 @@ function finishLoad(result) {
 
 function stopTest() {
   ballast = 0;
-  document.body.classList.remove('loading-up');
+  replay = null;
+  document.body.classList.remove('loading-up', 'failed');
   requestFrame();
   if (sim) {
     // Keep every member's worst moment on the drawing so weak spots stay visible.
@@ -772,7 +794,7 @@ function stepTest(dt) {
     if (b.broken && !drawnBroken.has(i)) {
       drawnBroken.add(i);
       // A crash breaks whatever is near it, which says nothing about weak spots.
-      if (sim.result !== 'collision') weak ??= members[i];
+      if (sim.result !== 'collision' && !weak && members[i]) { weak = members[i]; weakAt = sim.time; }
       const na = sim.nodes[b.a], nb = sim.nodes[b.b];
       sound.snap(b.mat);
       if (!reducedMotion.matches) {
@@ -813,7 +835,7 @@ function showStrain() {
 
 /* Move in on a fall, slowly at first, then show the whole river again. */
 function dramatize() {
-  if (reducedMotion.matches) return;
+  if (reducedMotion.matches || replay) return;
   const [front] = sim.car.axles, rear = sim.car.axles.at(-1);
   slow = 1.1;
   camera.aim({ k: Math.max(1.5, camera.zoom * 1.3), x: (front.x + rear.x) / 2, y: (front.y + rear.y) / 2 - 1.5 }, 4);
@@ -836,6 +858,8 @@ function vehiclePan() {
 }
 
 function showWin() {
+  if (picture) drawPostcard($('[data-postcard]'), picture, mission.level?.name ?? `${mission.right - mission.left} m river`,
+    `${VEHICLES[mission.vehicle].name} · ${money(buildCost(mission, members))} · Bridger`);
   win.showModal();
   if (!mission.level) return;
   // One chime as each earned star lands.
@@ -884,12 +908,14 @@ function finishTest(result) {
   } else {
     sound.fail();
     testLabel.textContent = 'Fix it';
+    document.body.classList.toggle('failed', !!weak);
+    if (replay) return;
     setTimeout(() => {
       if (sim === finishedSim) toast(result === 'collision' && built() && !weak
         ? `The ${name} hit an obstacle. Check for low beams or fallen pieces in its path.`
         : roadGaps.length ? 'The road has a gap. Drag along the dashed deck line to restore the missing road.'
         : !built() ? `The road can't hold the ${name} on its own. Draw beams from the red bolts to support it.`
-        : 'The bridge gave way. Press Fix it to see which beam broke first, then brace it with triangles.', true, 4600);
+        : 'The bridge gave way. Press Replay to watch the first beam break slowly, or Fix it to brace it with triangles.', true, 4600);
     }, 900);
   }
 }
@@ -960,9 +986,12 @@ function paintFrame() {
     celebration: celebration && (celebration.elapsed < effectLength || celebration.launch) ? celebration : null,
     vehicleGone, reducedMotion: reducedMotion.matches,
     hover: hover?.beam?.broken ? null : hover,
-    weak: members.includes(weak) ? weak : null, touch: drag && pointer?.moved ? pointer.touch : null, bolt, peaks, peakOf: (m) => peaks.get(peakKey(m)),
+    mark: replay && sim ? replayMark() : mode === 'build' && members.includes(weak) ? weakMark() : null, touch: drag && pointer?.moved ? pointer.touch : null, bolt, peaks, peakOf: (m) => peaks.get(peakKey(m)),
   });
+  if (!picture && !ballast && sim?.car.state === 'driving' && midway(sim.car)) picture = takePicture(canvas, view, mission);
 }
+
+const midway = ({ axles }) => axles[0].x + axles.at(-1).x > mission.left + mission.right;
 
 // Scale up by a hair while shaking, so no edge of the painting shows.
 function joltShot({ live, view: painted }, { x, y }) {
@@ -984,7 +1013,8 @@ function frame(now) {
     if (!paused) shake *= Math.exp(-6 * dt);
     slow = Math.max(0, slow - dt);
     if (slow === 0 && sim?.car.state === 'falling' && camera.frame.k > testFrame().k + 0.01 && sim.time > sim.resultAt + 1.6) camera.aim(testFrame(), 2.5);
-    const rate = pace * (slow > 0 ? 0.3 : 1);
+    if (replay && sim && sim.time > replay.at + 0.7) { replay = null; camera.aim(testFrame(), reducedMotion.matches ? 0 : 2.5); }
+    const rate = replay ? 0.2 : pace * (slow > 0 ? 0.3 : 1);
     if (!paused && mode === 'test' && sim && !sim.settled) stepTest(dt * rate);
     const effectLength = reducedMotion.matches ? 0.4 : CELEBRATION_LENGTH;
     if (celebration && !paused) {
@@ -1114,6 +1144,8 @@ const actions = {
     $('[data-action="mirror"]').setAttribute('aria-pressed', String(mirror));
     say(mirror ? 'Mirror on. Both halves are built together.' : 'Mirror off.');
   },
+  replay: () => replayBreak(),
+  postcard: () => savePostcard($('[data-postcard]'), `bridger-${seed}`),
   overload: () => breakIt(),
   rebuild: () => { loadCard.close(); stopTest(); },
   improve: () => { win.close(); stopTest(); },
@@ -1228,6 +1260,7 @@ document.addEventListener('keydown', (event) => {
   else if (k === 'u' || k === 'backspace') { event.preventDefault(); actions.undo(); }
   else if (k === 'n' && !mission.level) actions.new();
   else if (k === 'f' && mode === 'test') actions.speed();
+  else if (k === 'r') actions.replay();
   else if (mode === 'build' && (k === '+' || k === '=' || k === '-')) { camera.zoomAt(k === '-' ? 0.8 : 1.25, innerWidth / 2, view.sy(0)); afterGesture(); }
   else if (mode === 'build' && k === '0') actions.fit();
   else if (k === 'm') actions.sound();

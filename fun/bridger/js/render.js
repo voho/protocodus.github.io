@@ -429,8 +429,8 @@ function drawValley(ctx, labelCtx, state) {
     ctx.restore();
   }
 
-  if (building && state.weak && !state.drag) {
-    const { a, b } = state.weak, x = view.sx((a[0] + b[0]) / 2 * CELL), y = view.sy((a[1] + b[1]) / 2 * CELL);
+  if (state.mark && !state.drag) {
+    const x = view.sx(state.mark.x), y = view.sy(state.mark.y);
     const r = Math.max(11, view.scale * 0.55) * (state.reducedMotion ? 1 : 1 + 0.12 * Math.sin(time * 4));
     ctx.save();
     for (const [color, width] of [[OUTLINE, 6], ['#ff5a44', 3.2]]) {
@@ -438,7 +438,7 @@ function drawValley(ctx, labelCtx, state) {
       ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
     }
     ctx.restore();
-    label(labelCtx, view, x, y - r + 2, 'Broke first', '#ff9b8f');
+    label(labelCtx, view, x, y - r + 2, state.mark.text, '#ff9b8f');
   }
   if (building && state.guide) {
     const { a, b } = state.guide, k = Math.min(1, (state.reducedMotion ? 1 : time * 0.7 % 1.35));
