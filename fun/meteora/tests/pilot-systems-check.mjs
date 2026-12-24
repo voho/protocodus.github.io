@@ -107,6 +107,30 @@ test('every upgrade applies up to its limit, leaves finite numbers and changes s
     assert.ok(!drawUpgrades(w, 99).includes(id), `${id} is not offered past its limit`);
   }
 });
+test('drift gyros, static hull and backdraft do what their cards say', () => {
+  const ready = (id, at = [0, 0, -150]) => {
+    const w = open(), foe = spawn(w, 'thorn', { team: 1, pos: w.player.ship.pos.map((c, k) => c + at[k]) });
+    foe.brain = null; w.wave = 6;
+    w.draft = { options: [id], wave: 6 }; takeUpgrade(w, id);
+    return { w, foe };
+  };
+  let { w, foe } = ready('gyros', [0, 0, 3000]);
+  fly(w, { fire: true }, 0.2);
+  const straight = w.weapons.bolts[0].w.damage;
+  w.weapons.bolts.length = 0;
+  fly(w, { fire: true, drift: true }, 0.4);
+  near(w.weapons.bolts.at(-1).w.damage, straight * 1.5, 1e-6);
+  ({ w, foe } = ready('static'));
+  fly(w, {}, 0.2);
+  assert.equal(foe.shield, foe.maxShield);
+  w.player.skim.static = 1;
+  fly(w, {}, 0.2);
+  assert.ok(foe.shield < foe.maxShield && w.player.skim.static === 0);
+  ({ w, foe } = ready('backdraft'));
+  const hull = w.player.hull;
+  fly(w, { flares: true }, 0.1);
+  assert.ok(foe.shield < foe.maxShield && w.player.hull === hull);
+});
 test('a draft offers three different cards, and only a card on offer can be taken', () => {
   const w = createWorld({ seed: 5, difficulty: 'pilot' }); startRun(w); w.wave = 6;
   for (let k = 0; k < 50; k++) assert.equal(new Set(drawUpgrades(w)).size, 3);

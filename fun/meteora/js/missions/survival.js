@@ -22,11 +22,20 @@ import { drawUpgrades, takeUpgrade } from '../upgrades.js';
 import { FLARES, charge } from '../pilot-systems.js';
 import { ELITES, makeElite } from '../elites.js';
 import { dropSalvage } from '../salvage.js';
+import { createStorm } from '../storm.js';
+import { onDeath } from './kit.js';
 import { CONTRACTS, offerContract, payContract } from '../contracts.js';
 import { forward } from '../flight.js';
 import { normalize, sub } from '../vec.js';
 
 const ELITE_KEYS = Object.keys(ELITES);
+/* The corvette of every tenth wave, and what makes it more than one: the
+   first may be a plain Warden; after that it never is. */
+const BOSSES = {
+  warden: { name: 'Warden', text: 'a Warden' },
+  brood: { name: 'Broodwarden', text: 'a Broodwarden, and it hatches Mites', every: 24, broods: 4 },
+  storm: { name: 'Stormwarden', text: 'a Stormwarden, and the storm that follows it' },
+};
 const VOLATILE = { damage: 60, blast: 90, push: 4e5, shieldMul: 1, hullMul: 1, rockMul: 1, pierce: 0.2, friendlyBlast: true };
 
 export const SURVIVAL = defineMission({
@@ -56,7 +65,7 @@ export const SURVIVAL = defineMission({
       p.quad.fill(p.maxShield / 4); p.shield = p.maxShield;
       w.events.push({ type: 'secondWind' });
     });
-    let lastContract = null;
+    let lastContract = null, boss = null;
     for (;;) {
       w.wave++;
       const n = waveSize(w.wave), tenth = w.wave % 10 === 0;
@@ -90,11 +99,25 @@ export const SURVIVAL = defineMission({
       if (ace) enter('ninth', points[points.length - 1].map((c, i) => c + (i === 1 ? 120 : 0)), { name: 'Harrow ace' });
       if (tenth) {
         const at = p.ship.pos.map((c, i) => c + (points[0][i] - c) * 0.8);
-        enter('warden', at, { fold: true, hullScale: 0.6 + 0.02 * w.wave, shieldScale: 0.6, helm: { path: [at, [...p.ship.pos]], speed: 55, then: 'hold' }, name: 'Warden' });
+        // A sector with a storm of its own needs no second one.
+        boss = BOSSES[w.wave === 10 && w.rng.next() < 0.34 ? 'warden' : w.storm || w.rng.next() < 0.5 ? 'brood' : 'storm'];
+        const e = enter('warden', at, { fold: true, hullScale: 0.35 + 0.02 * w.wave, shieldScale: 0.5, helm: { path: [at, [...p.ship.pos]], speed: 55, then: 'hold' }, name: boss.name });
+        if (boss === BOSSES.brood) m.thread((function* () {
+          for (let left = BOSSES.brood.broods; left > 0; left--) {
+            yield m.wait(BOSSES.brood.every);
+            if (!e.alive) return;
+            for (let k = 0; k < 3; k++) enter('mite', e.ship.pos.map((c, i) => c + (i === 1 ? -110 : (k - 1) * 40)), { throttle: 1 });
+            w.events.push({ type: 'hatch', pos: [...e.ship.pos] });
+          }
+        })(), 'brood');
+        if (boss === BOSSES.storm) {
+          w.storm = createStorm(); e.mast = true;
+          onDeath(m, e, () => { w.storm = null; });
+        }
       }
-      const kinds = [tenth && 'a Warden', ace && 'an ace', swarm && 'a Mite swarm', elites && `${elites} elite${elites > 1 ? 's' : ''}`].filter(Boolean);
+      const kinds = [tenth && boss.text, ace && 'an ace', swarm && 'a Mite swarm', elites && `${elites} elite${elites > 1 ? 's' : ''}`].filter(Boolean);
       const kind = kinds.length ? (kinds.length === 1 && ace ? 'led by an ace' : kinds.length === 1 && swarm ? 'Mite swarm' : kinds.join(', ')) : null;
-      w.events.push({ type: 'wave', n: w.wave, count: w.entities.filter(e => e.team === 1 && e.alive).length, kind });
+      w.events.push({ type: 'wave', n: w.wave, count: w.entities.filter(e => e.team === 1 && e.alive).length, kind, pos: points[0], lead: tenth ? 'boss' : ace ? 'ace' : null });
       const contract = offerContract(m, w.wave, lastContract);
       if (contract) { lastContract = contract.key; m.objective(contract.id, contract.text, { bonus: true }); if (contract.until) m.timer(contract.id, 'Contract', contract.until - w.time); }
       let open = !!contract;

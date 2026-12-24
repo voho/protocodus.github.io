@@ -356,6 +356,12 @@ async function boot() {
   showKeys();
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
+  // three works out every light's full reflection on every pixel, the lamps
+  // that are out and the suns behind the surface too. Nothing they add is
+  // ever more than zero, so skip them, and the shadow lookup with them.
+  THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin
+    .replace(/get(Point|Directional)LightInfo\([^;]*;/g, '$&\n\t\tdirectLight.visible = directLight.visible && dot( geometryNormal, directLight.direction ) > 0.0;')
+    .replaceAll('\t\tRE_Direct( directLight', '\t\tif ( directLight.visible ) RE_Direct( directLight');
   // Shadows fade out toward the edge of the map: a big rock's would end in
   // a straight cut across whatever it falls on.
   THREE.ShaderChunk.shadowmap_pars_fragment = THREE.ShaderChunk.shadowmap_pars_fragment.replaceAll('mix( 1.0, shadow, shadowIntensity )',
@@ -1101,6 +1107,7 @@ function handleEvents(events) {
         if (survivalRun && !REDUCED_MOTION && e.team === 1 && p?.alive && !world.entities.some(x => x.team === 1 && x.alive)) slowmo = 0.9;
         break;
       case 'bigKill': if (!REDUCED_MOTION) slowmo = 1.4; break;
+      case 'backdraft': shock(e.pos, e.vel, e.radius, 0.6); jolt(e.pos, 0.7, 60); break;
       case 'vortexOpen': shock(e.pos, null, 200, 0.5); jolt(e.pos, 1.2, 300); break;
       case 'vortexCollapse': shock(e.pos, null, 520, 0.9); jolt(e.pos, 2, 400); break;
       case 'missileExplode': case 'missileExpire': shock(e.pos, e.vel, e.torpedo ? 260 : 70, e.torpedo ? 0.7 : 0.4); jolt(e.pos, e.torpedo ? 1.6 : 0.9, e.torpedo ? 120 : 60); break;

@@ -70,7 +70,7 @@ export default defineMission({
     m.flag('perpetua', p.id);
     // The Mauls go for her engines, and only Lantern really stops them:
     // tuned so that the night is lost when nobody does.
-    const engineScale = { pilot: 1, veteran: 1.2, ace: 1.4 }[m.diff.key] ?? 1;
+    const engineScale = { pilot: 1.2, veteran: 1.6, ace: 1.6 }[m.diff.key] ?? 1;
     for (const s of p.subsystems) if (s.kind === 'engine') { s.hull *= engineScale; s.maxHull *= engineScale; }
     // Three hundred years old: only some of her guns still work.
     const guns = { recruit: 8, pilot: 5, veteran: 5, ace: 7 }[m.diff.key] ?? 5;

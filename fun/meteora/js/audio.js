@@ -196,7 +196,7 @@ export function createAudio(volume = 0.8) {
   const velocityOf = (world, id) => world.byId.get(id)?.ship.vel ?? null;
   // Engines worth hearing: every small craft but our own.
   const flyers = world => world.entities.filter(e => e.alive && !e.big && e !== world.player && !e.folding);
-  let beatAt = 0, alarmAt = 0, warnAt = 0, scanAt = 0, weldAt = 0, lastShield = 1;
+  let beatAt = 0, alarmAt = 0, warnAt = 0, scanAt = 0, weldAt = 0, tickAt = 0, lastShield = 1;
 
   function handle(e, world) {
     if (!ctx) return;
@@ -267,12 +267,15 @@ export function createAudio(volume = 0.8) {
       case 'graze': play('graze', { pos: e.pos, gain: 0.8, ref: 14 }); break;
       case 'vortexOpen': play('undertow', { pos: e.pos, gain: 1.1, ref: 380 }); break;
       case 'vortexCollapse': play('bigExplosion', { pos: e.pos, gain: 0.9, rate: 1.35, ref: 300, echoed: 0.6 }); break;
+      case 'backdraft': play('bigExplosion', { pos: e.pos, gain: 0.55, rate: 1.7, ref: 120, echoed: 0.4 }); break;
       case 'stormGather': play('gather', { pos: e.pos, gain: 0.6, rate: STORM.warn / e.warn, ref: 220 }); break;
       case 'stormStrike': play('thunder', { pos: e.pos, gain: 1.1, ref: 420 }); break;
       case 'rodCharged': play('power', { gain: 0.6, rate: 0.9 + 0.2 * e.n, bus: cockpit }); break;
       case 'rodBanked': play('upgrade', { gain: 0.55, bus: cockpit }); break;
       case 'arc': play('arc', { pos: e.to, gain: 0.7, ref: 70 }); break;
       case 'power': play('power', { gain: 0.45, rate: e.to === 'guns' ? 1.2 : e.to === 'engines' ? 1 : e.to === 'shields' ? 0.84 : 0.7, bus: cockpit }); break;
+      // From where they are, so the ear knows which way to turn.
+      case 'wave': play('horn', { pos: e.pos, ref: 1500, echoed: 0.7, ...(e.lead === 'boss' ? { gain: 1, rate: 0.72 } : e.lead === 'ace' ? { gain: 0.65, rate: 0.95 } : { gain: 0.4, rate: 1.2 }) }); break;
       case 'gate': play(e.last ? 'upgrade' : 'gate', { gain: e.last ? 0.7 : 0.6, rate: e.last ? 1 : 1 + 0.02 * e.i, bus: cockpit }); break;
       case 'gateMissed': play('objectiveFail', { gain: 0.4, rate: 1.2, bus: cockpit }); break;
       case 'lanternReady': play('lanternReady', { gain: 0.45, bus: cockpit }); break;
@@ -303,6 +306,13 @@ export function createAudio(volume = 0.8) {
     for (const m of world.weapons.missiles) if (m.team === 1 && m.targetId != null && (m.targetId === p.id || m.hp > 0)) { inbound = true; break; }
     if (inbound && now > warnAt) { play('torpedoWarn', { gain: 0.22, bus: cockpit }); warnAt = now + 1.1; }
     if (world.scanning?.inRange && world.scanning.inCone && now > scanAt) { play('scanTick', { gain: 0.3, bus: cockpit }); scanAt = now + 0.22; }
+    // The last ten seconds of whatever is counting down.
+    if (now > tickAt) for (const t of world.mission?.timers.values() ?? []) {
+      if (!t.visible || t.paused || t.left <= 0 || t.left > 10) continue;
+      play('uiClick', { gain: t.left < 4 ? 0.6 : 0.4, rate: t.left < 4 ? 2 : 1.6, bus: cockpit });
+      tickAt = now + (t.left < 4 ? 0.5 : 1);
+      break;
+    }
     const drone = world.repair?.droneId != null ? world.byId.get(world.repair.droneId) : null;
     if (drone?.tender?.state === 'docked' && now > weldAt) { play('weld', { gain: 0.25, bus: cockpit }); weldAt = now + 1.1; }
   }

@@ -62,7 +62,7 @@ export default defineMission({
     m.wing('kestrel', 2, { names: ['Saint', 'Wren'], tags: ['lantern'] });
     // The harder settings send a third strike; Varlaam's crews have had
     // longer to brace the reactor (it still takes only a handful of hits).
-    const hullScale = { pilot: 1.07, veteran: 1.3, ace: 1.55 }[m.diff.key] ?? 1;
+    const hullScale = { pilot: 1.07, veteran: 1.45, ace: 2.8 }[m.diff.key] ?? 1;
     const v = m.spawn('varlaam', { team: 0, pos: VARLAAM, forward: [0, 0, -1], name: 'Varlaam', objective: true, hullScale });
     m.flag('varlaam', v.id);
     m.nav('fold', 'Fold point', FOLD, { r: 350 });

@@ -67,9 +67,9 @@ export default defineMission({
     // Mites off you, and the seeds are yours to crack.
     m.wing('kestrel', 2, { names: ['Saint', 'Wren'], tags: ['lantern'], primary: 'wingPulse' });
     m.spawn('varlaam', { team: 0, pos: VARLAAM, forward: [0, 0, -1], name: 'Varlaam', objective: true });
-    const diffTime = { recruit: 1.35, pilot: 1.1, veteran: 0.85, ace: 0.7 }[m.diff.key] ?? 1;
+    const diffTime = { recruit: 1.35, pilot: 1.1, veteran: 0.85, ace: 0.8 }[m.diff.key] ?? 1;
     // Older growths on the harder settings: thicker stone, quicker to ripen.
-    const hullScale = { recruit: 0.85, pilot: 1, veteran: 1.15, ace: 1.3 }[m.diff.key] ?? 1;
+    const hullScale = { recruit: 0.85, pilot: 1, veteran: 1.15, ace: 1.2 }[m.diff.key] ?? 1;
     const seeds = SEEDS.map((pos, i) => m.spawn('seed', {
       team: 1, pos, forward: m.rng.unit([0, 0, 0]), name: `Seed ${i + 1}`, objective: true, tags: ['seed'], hullScale,
       hatch: { in: (150 + i * 15 + m.rng.range(0, 20)) * diffTime, cls: 'mite', count: m.n(5) },
@@ -134,7 +134,7 @@ export default defineMission({
     const movers = seeds.filter(e => e.alive && !e.hatched).sort((a, b) => m.dist(b, varlaam) - m.dist(a, varlaam)).slice(0, 3);
     if (movers.length) {
       m.music('climax');
-      const speed = { recruit: 16, pilot: 18, veteran: 20, ace: 23 }[m.diff.key] ?? 20;
+      const speed = { recruit: 16, pilot: 18, veteran: 20, ace: 21 }[m.diff.key] ?? 20;
       for (const s of movers) {
         s.fixed = false;
         s.tags.add('falling');
