@@ -3050,6 +3050,20 @@ export function createProps(THREE, shading) {
     if (vMapUv.x > ${SPRUCE_LAYOUT.bark.u1.toFixed(3)})
       diffuseColor.a *= smoothstep(0.006, 0.065,
         max(sampledDiffuseColor.r, max(sampledDiffuseColor.g, sampledDiffuseColor.b)));`;
+  /* …and what the eye sees of it, which the depth map's hard cut would draw
+     as stair-steps outlined in black. The keyed brightness is left as a ramp,
+     so that where it crosses the cutout can be spread over the one pixel it
+     crosses in; and a texel filtered against the background is still a
+     needle, so it is no darker than the dark ones are. */
+  const boughEdge = `
+    if (vMapUv.x > ${SPRUCE_LAYOUT.bark.u1.toFixed(3)}) {
+      float n64Key = max(sampledDiffuseColor.r, max(sampledDiffuseColor.g, sampledDiffuseColor.b));
+      diffuseColor.a *= min(1.0, n64Key / 0.06);
+      sampledDiffuseColor.rgb *= max(1.0, 0.045 / max(n64Key, 0.004));
+    }`;
+  const boughStep = `
+    diffuseColor.a = clamp((diffuseColor.a - alphaTest) / max(fwidth(diffuseColor.a), 0.02) + 0.5, 0.0, 1.0);
+    if (diffuseColor.a < 0.05) discard;`;
   const spruceMat = (atlas, opts = {}) => {
     const m = new THREE.MeshLambertMaterial({
       map: atlas,
@@ -3091,7 +3105,7 @@ export function createProps(THREE, shading) {
         vN64Sheen = 1.0 - clamp( surfaceOwn, 0.0, 1.0 );`);
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <map_fragment>', `#include <map_fragment>
-        ${opts.colored ? boughCoverage : ''}
+        ${opts.colored ? boughEdge : ''}
         float n64FrostTexel = ${frost
     ? 'smoothstep(1.06, 1.16, diffuseColor.b / max(diffuseColor.r, 0.02))'
     : '0.0'};`)
@@ -3123,6 +3137,7 @@ export function createProps(THREE, shading) {
         }
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.839, 0.890, 0.957) * 1.15, n64FrostTexel);
         #include <alphamap_fragment>`)
+        .replace('#include <alphatest_fragment>', opts.colored ? boughStep : '#include <alphatest_fragment>')
         .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
         normal = normalize( vNormal );
         nonPerturbedNormal = normal;`)
