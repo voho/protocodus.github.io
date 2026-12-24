@@ -87,7 +87,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/alpen-detail-before"
           for file in config terrain backdrop; do
-            curl --fail --silent --show-error --retry 3 --output "$RUNNER_TEMP/alpen-detail-before/$file.js" "https://raw.githubusercontent.com/voho/protocodus.github.io/ebb84e902a97c7f97f7e4423544c49c1b21ed270/fun/alpen/js/$file.js"
+            curl --fail --silent --show-error --retry 3 --output "$RUNNER_TEMP/alpen-detail-before/$file.js" "https://raw.githubusercontent.com/voho/protocodus.github.io/d20c3d723e598489028af8acccbd016e2c3fe959/fun/alpen/js/$file.js"
           done
           echo "ALPEN_DETAIL_BASE=$RUNNER_TEMP/alpen-detail-before" >> "$GITHUB_ENV"
       - name: Check real gameplay and capture mountain scenes
