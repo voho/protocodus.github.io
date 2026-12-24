@@ -210,6 +210,13 @@ function sameBytes(a, b) {
 // The visible pose and animation clock between two 50 ms ticks; age < 0 means "not yet".
 const pulse = (age, length) => age < 0 ? 0 : Math.max(0, 1 - age / length);
 const shortestArc = angle => Math.atan2(Math.sin(angle), Math.cos(angle));
+// How each direct-fire weapon reads. Organics fire tracers in bursts of `rounds`; AI Unity fires a held beam. `barrel` is
+// the world-pixel distance from the body's centre to the muzzle, and a cannon leaves gun smoke and kicks up dirt.
+const GUNS = {
+  rifle: { barrel: 9, rounds: 3, width: .9, flash: .8 }, scout: { barrel: 11, rounds: 4, width: .9, flash: .9 },
+  striker: { barrel: 17, rounds: 4, width: 1.1, flash: 1.1 }, gunship: { barrel: 15, rounds: 5, width: 1.1, flash: 1.1 },
+  tank: { barrel: 23, rounds: 1, width: 1.7, flash: 1.6, cannon: true }, turret: { barrel: 0, rounds: 1, width: 1.5, flash: 1.4, cannon: true },
+};
 const SHELL_FLIGHT = .35, GRAVITY = 260, PARTICLE_LIMIT = 900, HIT_FLASH = .11;
 // Tiles a particle or effect may draw beyond its anchor or flight path: a size-3 collapse's debris and sparks
 // land within four tiles, and so does the field patch ring. Anything farther outside the view draws nothing.
@@ -1324,6 +1331,12 @@ export class Renderer {
         this.addShake(land, fx.tx, fx.ty, .45);
         continue;
       }
+      if (fx.type === 'shot') {
+        if (!GUNS[fx.weapon]?.cannon || this.seenShells.has(fx)) continue;
+        this.seenShells.add(fx);
+        this.cannonFire(state, fx, visible);
+        continue;
+      }
       if (fx.type !== 'explosion' || this.seenEffects.has(fx)) continue;
       const i = Math.floor(fx.y) * state.width + Math.floor(fx.x);
       if (visible && !visible[i]) continue;
@@ -1426,6 +1439,22 @@ export class Renderer {
     let keep = 0;
     for (const fx of this.landed) if (fx.end > clock) { fx.life = fx.end - time; this.landed[keep++] = fx; }
     this.landed.length = keep;
+  }
+
+  // Gun smoke at a cannon's muzzle and earth thrown up where its round lands, each only where the player sees.
+  cannonFire(state, fx, visible) {
+    const angle = Math.atan2(fx.ty - fx.y, fx.tx - fx.x), cell = (x, y) => Math.floor(y) * state.width + Math.floor(x);
+    const barrel = GUNS[fx.weapon].barrel || 16, muzzle = cell(fx.x, fx.y), target = cell(fx.tx, fx.ty);
+    const beam = state.teams[fx.team]?.race === 'aiUnity';
+    if (!beam && (!visible || visible[muzzle])) this.addParticle({ kind: 'gunsmoke', born: state.time, life: .7, x: fx.x * TILE + Math.cos(angle) * barrel, y: fx.y * TILE + Math.sin(angle) * barrel - 3, angle, gate: muzzle });
+    if (!visible || visible[target]) {
+      const x = fx.tx * TILE, y = fx.ty * TILE;
+      for (let j = 0; j < 5; j++) {
+        const a = angle + Math.PI + (noise(j, fx.tx * 31, this.seed) - .5) * 2.4, speed = 18 + noise(fx.ty * 17, j, this.seed) * 34, vz = 40 + noise(j, fx.x * 13, this.seed) * 55;
+        this.addParticle({ kind: 'debris', born: state.time + .06, life: 2 * vz / GRAVITY + .3, x, y, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed * .62, vz, size: .9 + noise(j, 5, this.seed), color: beam ? '#a9dbe6' : j % 2 ? '#5a5348' : '#ffcf8a', gate: target });
+      }
+      if (!beam) this.addParticle({ kind: 'dust', born: state.time + .06, life: .6, x, y, gate: target });
+    }
   }
 
   scorch(ctx, fx) {
@@ -1629,6 +1658,16 @@ export class Renderer {
         const drift = Math.sin(clock * .4 + p.seed * 6) * 4 + age * 7, r = p.size * (.6 + k * .9);
         ctx.globalAlpha = Math.sin(k * Math.PI) * .8;
         stamp(ctx, radialSprite(COLUMN), p.x + drift, p.y - age * 26, r, r);
+      } else if (p.kind === 'gunsmoke') {
+        const puff = radialSprite(STEAM);
+        for (let j = 0; j < 4; j++) {
+          const d = (4 + j * 5) * (1 - (1 - k) ** 2), r = 2.5 + k * (7 - j);
+          ctx.globalAlpha = (1 - k) * (.42 - j * .07);
+          stamp(ctx, puff, p.x + Math.cos(p.angle) * d + k * 3, p.y + Math.sin(p.angle) * d - k * 6, r, r * .85);
+        }
+      } else if (p.kind === 'dust') {
+        ctx.globalAlpha = (1 - k) * .5;
+        for (let j = -1; j < 2; j++) stamp(ctx, radialSprite(TRAIL), p.x + j * (3 + k * 7), p.y + 2 - k * (9 - Math.abs(j) * 4), 3 + k * 7, 2.4 + k * 5);
       } else if (p.kind === 'impact') {
         const r = 4 + k * 14;
         ctx.globalAlpha = (1 - k) * .55;
@@ -2333,18 +2372,34 @@ export class Renderer {
       const x = launchX * TILE, y = launchY * TILE - launchHeight;
       const unity = state.teams[fx.team]?.race === 'aiUnity';
       if (fx.type === 'shot') {
-        const dx = (fx.tx - launchX) * TILE, dy = (fx.ty - launchY) * TILE + launchHeight - 3;
-        const head = Math.min(1, age * 2.2), tail = Math.max(0, head - .2);
+        const gun = GUNS[fx.weapon] ?? GUNS.rifle, tx = fx.tx * TILE, ty = fx.ty * TILE - 3;
+        const span = Math.hypot(tx - x, ty - y) || 1, reach = Math.min(gun.barrel, span * .5) / span;
+        const mx = x + (tx - x) * reach, my = y + (ty - y) * reach, dx = tx - mx, dy = ty - my;
+        const seenAlong = f => seenAt(launchX + (fx.tx - launchX) * f, launchY + (fx.ty - launchY) * f);
         ctx.globalAlpha = alpha;
-        if (seenAt(launchX + (fx.tx - launchX) * tail, launchY + (fx.ty - launchY) * tail) && seenAt(launchX + (fx.tx - launchX) * head, launchY + (fx.ty - launchY) * head)) {
-          line(ctx, x + dx * tail, y + dy * tail, x + dx * head, y + dy * head, unity ? '#7fd3e396' : '#f3d8a996', 2.8);
-          line(ctx, x + dx * tail, y + dy * tail, x + dx * head, y + dy * head, unity ? '#e8fbff' : '#fff6de', 1);
+        if (unity) {
+          // The beam is lit in short lengths, so none of it shows over ground the player cannot see.
+          const width = gun.width * (1 - age * .6), steps = Math.max(1, Math.ceil(span / TILE));
+          ctx.beginPath();
+          for (let j = 0; j < steps; j++) if (seenAlong(j / steps) && seenAlong((j + 1) / steps)) {
+            ctx.moveTo(mx + dx * j / steps, my + dy * j / steps); ctx.lineTo(mx + dx * (j + 1) / steps, my + dy * (j + 1) / steps);
+          }
+          ctx.strokeStyle = '#58c6e02e'; ctx.lineWidth = width * 4.6; ctx.stroke();
+          ctx.strokeStyle = '#7fd3e398'; ctx.lineWidth = width * 2; ctx.stroke();
+          ctx.strokeStyle = '#f1fdff'; ctx.lineWidth = width * .8; ctx.stroke();
+        } else for (let j = 0; j < gun.rounds; j++) {
+          const head = Math.min(1, age * 2.2 - j * .17), tail = Math.max(0, head - (gun.cannon ? .3 : .13));
+          if (head <= 0 || !seenAlong(tail) || !seenAlong(head)) continue;
+          line(ctx, mx + dx * tail, my + dy * tail, mx + dx * head, my + dy * head, '#f0b46a90', gun.width * 2.8);
+          line(ctx, mx + dx * tail, my + dy * tail, mx + dx * head, my + dy * head, '#fff6de', gun.width);
         }
         if (age < .55) {
           if (seenAt(launchX, launchY)) {
-            sky.add(x, y, 58, unity ? LIGHT.pulse : LIGHT.muzzle, .55 * alpha, false);
-            glow(ctx, x, y, 13 * alpha, unity ? '#8fe0ee99' : '#ffc07099');
-            ellipse(ctx, x, y, 3.8 * alpha, 2.7 * alpha, unity ? '#e8fbff' : '#fff5dd');
+            sky.add(mx, my, 58 * Math.sqrt(gun.flash), unity ? LIGHT.pulse : LIGHT.muzzle, .55 * alpha, false);
+            glow(ctx, mx, my, 13 * alpha * gun.flash, unity ? '#8fe0ee99' : '#ffc07099');
+            // A tongue of flame along the bore, or the emitter's flare.
+            const cos = dx / span, sin = dy / span, tongue = unity ? 0 : 4.5 * gun.flash * alpha;
+            for (let j = 0; j < (unity ? 1 : 3); j++) ellipse(ctx, mx + cos * tongue * j, my + sin * tongue * j, (3 - j * .8) * gun.flash * alpha, (2.2 - j * .55) * gun.flash * alpha, unity ? '#e8fbff' : j ? '#ffd58c' : '#fff5dd');
           }
         } else if (seenAt(fx.tx, fx.ty)) {
           const impact = (age - .55) / .45, ix = fx.tx * TILE, iy = fx.ty * TILE - 3;

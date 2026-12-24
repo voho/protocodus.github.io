@@ -85,6 +85,8 @@ export const entityRole=value=>buildingRole(unitRole(value));
 // Every pair of close neighbours asks this each step, so it reads a set rather than the unit table.
 const AIRCRAFT=new Set(Object.keys(UNITS).filter(type=>UNITS[type].armor==='air'));
 export const airborne=e=>AIRCRAFT.has(e?.type);
+// How long a direct shot stays in the picture; its damage is done when it is fired.
+const SHOT_LIFE=.2;
 // How long a downed aircraft is drawn falling before it strikes the ground. Only the picture and sound read it.
 export const CRASH_TIME=1.1;
 const grounded=e=>e.kind==='unit'&&!airborne(e);
@@ -1532,7 +1534,7 @@ function shoot(s,e,target){
       .sort((x,y)=>targetDistance(e,x)-targetDistance(e,y)||x.id-y.id).slice(0,d.broadside.guns);
     for(const other of others){
       const to=center(other);recordRetaliation(other,e);
-      s.effects.push({type:'shot',weapon:'striker',x:a.x,y:a.y,tx:to.x,ty:to.y,life:.13,maxLife:.13,team:e.team});
+      s.effects.push({type:'shot',weapon:'striker',x:a.x,y:a.y,tx:to.x,ty:to.y,life:SHOT_LIFE,maxLife:SHOT_LIFE,team:e.team});
       hurt(s,other,damage/d.damage*d.broadside.damage*armorMultiplier(e,other),e);
     }
   }
@@ -1541,7 +1543,7 @@ function shoot(s,e,target){
     s.effects.push({type:'rocket',weapon:entityRole(e),attackerId:e.id,targetId:target.id,damage,x:a.x,y:a.y,tx:b.x,ty:b.y,life:flight,maxLife:flight,team:e.team});
     return;
   }
-  s.effects.push({type:entityRole(e)==='artillery'?'shell':'shot',weapon:entityRole(e),x:a.x,y:a.y,tx:b.x,ty:b.y,life:entityRole(e)==='artillery'?.35:.13,maxLife:entityRole(e)==='artillery'?.35:.13,team:e.team});
+  s.effects.push({type:entityRole(e)==='artillery'?'shell':'shot',weapon:entityRole(e),x:a.x,y:a.y,tx:b.x,ty:b.y,life:entityRole(e)==='artillery'?.35:SHOT_LIFE,maxLife:entityRole(e)==='artillery'?.35:SHOT_LIFE,team:e.team});
   hurt(s,target,damage*armorMultiplier(e,target),e);
   if(entityRole(e)==='artillery')for(const other of nearbyEntities(s,b,1.6))if(other!==target&&other.team!==e.team&&alive(other)&&canEngage(e,other)&&distance(center(other),b)<1.6)hurt(s,other,damage*.45*armorMultiplier(e,other),e);
 }
