@@ -65,10 +65,10 @@ export function createBoard(stage, puzzle, { theme, fx }) {
     if (below && puzzle.nest[cell + n] === own) joins.push([cell, cell + n, 0.8, 0.26]);
     if (right && below && [1, n, n + 1].every((step) => puzzle.nest[cell + step] === own)) joins.push([cell, cell + n + 1, 0.3, 0.3]);
   }
-  const bridges = new THREE.InstancedMesh(new THREE.BoxGeometry(1, TILE_H - 0.02, 1), new THREE.MeshStandardMaterial({ roughness: 0.6 }), joins.length);
+  const bridges = new THREE.InstancedMesh(new THREE.BoxGeometry(1, TILE_H - 0.045, 1), new THREE.MeshStandardMaterial({ roughness: 0.6 }), joins.length);
   const dummy = new THREE.Object3D(), tint = new THREE.Color();
   joins.forEach(([a, b, width, depth], i) => {
-    dummy.position.set((cellX(a) + cellX(b)) / 2, (TILE_H - 0.02) / 2, (cellZ(a) + cellZ(b)) / 2);
+    dummy.position.set((cellX(a) + cellX(b)) / 2, (TILE_H - 0.045) / 2, (cellZ(a) + cellZ(b)) / 2);
     dummy.scale.set(width, 1, depth);
     dummy.updateMatrix();
     bridges.setMatrixAt(i, dummy.matrix);
@@ -153,8 +153,8 @@ export function createBoard(stage, puzzle, { theme, fx }) {
       data.shake = Math.max(0, data.shake - dt * 3);
       tile.material.color.lerpColors(data.base, data.shaded, data.shade);
       tile.material.emissive.copy(hinted ? (hintMistake ? mistakeColour : hintColour) : accent);
-      tile.material.emissiveIntensity = data.glow * 0.12 + (hinted ? 0.3 + (stage.reduced ? 0 : Math.sin(now * 6) * 0.16) : 0);
-      tile.position.y = stage.reduced ? 0 : data.glow * 0.04 - data.shade * 0.045 - data.press * 0.07;
+      tile.material.emissiveIntensity = data.glow * 0.12 + (hinted ? 0.4 + (stage.reduced ? 0 : Math.sin(now * 6) * 0.25) : 0);
+      tile.position.y = stage.reduced ? 0 : data.glow * 0.04 + (hinted ? 0.05 + Math.sin(now * 6) * 0.05 : 0) - data.shade * 0.045 - data.press * 0.07;
       tile.position.x = cellX(cell) + (stage.reduced ? 0 : Math.sin(now * 55) * 0.05 * data.shake);
       if (data.shade !== shade || data.glow !== glow || data.press || data.shake || hinted) moving = true;
     }

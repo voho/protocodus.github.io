@@ -264,9 +264,12 @@ export function generate(difficulty, seed) {
   return firstFit(difficulty, seed, DIFFICULTIES[difficulty] || DIFFICULTIES.medium, createRng(`nester:${difficulty}:${seed}`));
 }
 
+/* Where the dice stand after the failed tries of the slowest boards, which
+   then need not be made again while the player waits. */
+const START = { 'jungle-7': 1185205177, 'arctic-4': 3775801375, 'industrial-6': 3037270315, 'moon-5': 4243559642, 'moon-9': 372047574 };
 /* Board `index` (0 to 9) of an adventure world: always the same one. */
 export function generateLevel(world, index) {
-  return firstFit(world, String(index + 1), LEVELS[world][index], createRng(`nester:adventure:${world}:${index}`));
+  return firstFit(world, String(index + 1), LEVELS[world][index], createRng(START[`${world}-${index + 1}`] ?? `nester:adventure:${world}:${index}`));
 }
 
 /* ---------- boards of the player's own ---------- */

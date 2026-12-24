@@ -335,7 +335,7 @@ function fit(difficulty, seed, spec, rng) {
     const puzzle = attempt(difficulty, seed, spec, rng);
     if (puzzle) return puzzle;
   }
-  throw new Error(`Patcher: no board for ${world} ${index + 1}`);
+  throw new Error(`Patcher: no board for ${difficulty} ${seed}`);
 }
 
 /* ---------- boards of the player's own ---------- */

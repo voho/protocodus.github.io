@@ -27,9 +27,11 @@ function harness({ reduced = false, mobile = false, width = 1280, height = 800, 
     return id;
   };
   class Renderer {
-    constructor() { this.shadowMap = {}; this.debug = {}; this.info = { render: {} }; }
+    constructor() { this.size = new THREE.Vector2(); this.shadowMap = {}; this.debug = {}; this.info = { render: {} }; }
     setPixelRatio(value) { this.pixelRatio = value; }
-    setSize() {}
+    getPixelRatio() { return this.pixelRatio; }
+    getSize(target) { return target.copy(this.size); }
+    setSize(width, height) { this.size.set(width, height); }
     setClearColor() {}
     setEffects(effects) { this.effects = effects; }
     render(scene, camera) { scene.updateMatrixWorld(true); frames.push(now); }
@@ -54,7 +56,8 @@ function harness({ reduced = false, mobile = false, width = 1280, height = 800, 
   const document = {
     hidden: false,
     createElement: () => ({ getContext: (kind) => kind === 'webgl2' ? { getExtension() { return null; } } : context2d }),
-    querySelector: (selector) => ({ getBoundingClientRect: () => selector === '.hud-top'
+    covered: false,
+    querySelector: (selector) => selector.startsWith('dialog') ? (document.covered || null) : ({ getBoundingClientRect: () => selector === '.hud-top'
       ? { top: 0, bottom: 96, height: 96 } : { top: height - 140, bottom: height, height: 140 } }),
     querySelectorAll: () => [],
     addEventListener: (name, callback) => documentListeners.set(name, callback),
@@ -142,20 +145,22 @@ for (const mobile of [false, true]) {
   });
   assert.ok(weatherAttributes.length, 'the theme includes weather geometry');
   const camera = stage.camera.position.clone();
-  const count = h.frames.length, rafCount = h.callbacks.raf, timerCount = h.callbacks.timer;
+  const count = h.frames.length;
   h.advance(1000);
   assert.ok(stage.camera.position.distanceTo(camera) < 0.003, 'the settled view does not rotate or drift');
   for (const { attribute, version } of weatherAttributes) {
     assert.equal(attribute.version, version, 'ambient animation keeps GPU geometry buffers unchanged');
   }
-  assert.ok(h.frames.length - count <= (mobile ? 21 : 25), 'idle rendering uses a low frame rate');
-  assert.ok(h.callbacks.raf - rafCount <= (mobile ? 22 : 26), 'idle scheduling avoids display-rate rAF polling');
-  assert.ok(h.callbacks.timer > timerCount, 'idle frames wait on a timer');
+  const idle = h.frames.slice(count);
+  assert.ok(idle.length >= 29 && idle.length <= 31, `the living scenery moves 30 times a second (${idle.length})`);
+  const gaps = idle.slice(1).map((at, i) => at - idle[i]);
+  assert.ok(Math.max(...gaps) - Math.min(...gaps) < 1, 'at an even pace');
   assert.ok(h.jobs.size <= 1, 'idle scheduling keeps at most one pending callback');
-  h.advance(60000);
-  const doze = h.frames.length;
+  h.advance(100000);
+  const doze = h.frames.length, timerCount = h.callbacks.timer;
   h.advance(1000);
-  assert.ok(h.frames.length - doze <= 9, 'a table left alone slows down further');
+  assert.ok(h.frames.length - doze <= 13, 'a table left alone slows down further');
+  assert.ok(h.callbacks.timer > timerCount, 'and waits on a timer');
   const beforeWake = h.frames.length;
   stage.wake(0.5);
   h.advance(40);
@@ -195,7 +200,7 @@ for (const mobile of [false, true]) {
   assert.equal(calm.stage.scene.children.some((child) => child.geometry?.isInstancedBufferGeometry), false, 'less motion, no rain');
 }
 
-for (const frameHz of [120, 144]) {
+for (const [frameHz, fps] of [[60, 60], [90, 90], [120, 60], [144, 72]]) {
   const h = harness({ frameHz });
   h.stage.start();
   h.advance(8000);
@@ -203,8 +208,26 @@ for (const frameHz of [120, 144]) {
   h.stage.wake(1.2);
   h.advance(1000);
   const rendered = h.frames.length - count;
-  assert.ok(rendered >= 58 && rendered <= 61, `a ${frameHz} Hz display keeps active animation near 60 fps (${rendered})`);
+  assert.ok(Math.abs(rendered - fps) <= 1, `a ${frameHz} Hz display draws ${fps} times a second (${rendered})`);
+  const gaps = h.frames.slice(count + 2).map((at, i) => at - h.frames[count + 1 + i]);
+  assert.ok(Math.max(...gaps) - Math.min(...gaps) < 1, 'and at an even pace');
   h.stage.stop();
+}
+
+// Nothing is drawn behind an open window; closing it goes on.
+{
+  const h = harness();
+  h.stage.start();
+  h.advance(8000);
+  h.document.covered = true;
+  h.advance(100);
+  const count = h.frames.length;
+  h.advance(3000);
+  assert.equal(h.frames.length, count, 'an open window stops the drawing');
+  h.document.covered = false;
+  h.documentListeners.get('close')();
+  h.advance(1000);
+  assert.ok(h.frames.length > count + 30, 'and closing it goes on');
 }
 
 {
