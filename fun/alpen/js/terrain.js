@@ -4247,6 +4247,15 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
            about twenty metres apart with shorter ones between them. The
            flanks climb along x, so the ribs are long in x and wander in z:
            cells as wide as they were long were a leopard's spots. */
+        // Height in metres of the wind's drifts: sharp-crested ridges lying
+        // aslant the fall line, each a few metres long, bent and broken.
+        float n64DriftH(vec2 p, float bend) {
+          vec2 q = vec2(p.x * 0.80 - p.y * 0.60, p.x * 0.60 + p.y * 0.80);
+          q.y += bend;
+          float a = 1.0 - abs(2.0 * n64Noise(vec2(q.x * 0.10, q.y * 0.34)) - 1.0);
+          float b = 1.0 - abs(2.0 * n64Noise(vec2(q.x * 0.26, q.y * 0.85) + 7.7) - 1.0);
+          return a * a * 0.42 + b * b * 0.10;
+        }
         float n64CragH(vec3 p) {
           float bend = n64Noise(p.xz * 0.013 + 2.7) * 40.0 + n64Noise(p.xz * 0.045 + 6.2) * 9.0;
           vec2 q = vec2(p.x * 0.42, p.z + bend);
@@ -4480,6 +4489,10 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
             * (vLocal * (${ICE_REPEAT.toFixed(1)} / uSnowTile.x));
           vec3 n64IceSample = 1.54 * texture2DGradEXT(uIceTex, n64IceUv,
             n64MacroDx * ${ICE_REPEAT.toFixed(1)}, n64MacroDy * ${ICE_REPEAT.toFixed(1)}).rgb;
+          // Two thirds of the photograph's colour goes: laid over a snow the
+          // palette already cools, all of it read as spilled dye.
+          n64IceSample = mix(vec3(dot(n64IceSample, vec3(0.2126, 0.7152, 0.0722))),
+            n64IceSample, 0.34);
           diffuseColor.rgb = mix(diffuseColor.rgb,
             diffuseColor.rgb * (0.52 + 1.05 * n64IceSample), n64IceW * 0.8);
         }
@@ -4749,8 +4762,9 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
           if (n64PowderDetail * n64SnowMask > 0.002) {
             vec2 n64PowderSlope = texture2DGradEXT(uSnowPowder, n64DetailUv,
               n64DetailDx, n64DetailDy).ba * 2.0 - 1.0;
-            n64SlopeX += n64PowderSlope.x * uSnowHeight.x * n64PowderDetail;
-            n64SlopeZ += n64PowderSlope.y * uSnowHeight.x * n64PowderDetail;
+            // Softened: at full height the plate read as carpet pile.
+            n64SlopeX += n64PowderSlope.x * uSnowHeight.x * 0.6 * n64PowderDetail;
+            n64SlopeZ += n64PowderSlope.y * uSnowHeight.x * 0.6 * n64PowderDetail;
             /* Crystal grain inside the riding space: the same slope plate
                at a third of the tile, so the nine-centimetre probe becomes
                a three-centimetre one. A whole-number multiple of the wrapped
@@ -4781,6 +4795,21 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
           }
           normal = normalize(normal + mat3(viewMatrix)
             * vec3(n64SlopeX, 0.0, n64SlopeZ) * n64SnowMask);
+        }
+        /* Wind drifts within reach of the board: low ridges two to four metres
+           apart, the scale between the plates' grain and the mesh, in
+           fields with smooth snow between. They are gone by where the far drift lines take over. */
+        float n64DriftLive = (1.0 - n64GroomBlend) * n64SnowMask
+          * (1.0 - smoothstep(55.0, 110.0, vDist));
+        if (n64DriftLive > 0.01) {
+          n64DriftLive *= smoothstep(0.22, 0.58, n64Noise(vWorld.xz * 0.045 + 3.1));
+          float n64DriftBend = n64Noise(vWorld.xz * 0.11 + 2.3) * 5.0;
+          float n64Drift = n64DriftH(vWorld.xz, n64DriftBend);
+          vec2 n64DriftSlope = (vec2(n64DriftH(vWorld.xz + vec2(0.2, 0.0), n64DriftBend),
+            n64DriftH(vWorld.xz + vec2(0.0, 0.2), n64DriftBend)) - n64Drift) / 0.2;
+          normal = normalize(normal - mat3(viewMatrix)
+            * vec3(n64DriftSlope.x, 0.0, n64DriftSlope.y) * n64DriftLive);
+          diffuseColor.rgb *= 1.0 + (n64Drift - 0.22) * 0.30 * n64DriftLive;
         }
         if (n64Traffic.x > 0.002) {
           normal = normalize(normal + mat3(viewMatrix)
