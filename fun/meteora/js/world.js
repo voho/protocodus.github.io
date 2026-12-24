@@ -43,6 +43,7 @@ import { makeRng } from './rng.js';
 import { createWell } from './well.js';
 import { LANTERN, charge, fitSystems, popFlares, retune, stepFlares, stepSystems, styleOf } from './pilot-systems.js';
 import { stepSalvage } from './salvage.js';
+import { createStorm, stepStorm } from './storm.js';
 import { stepLance } from './lancer.js';
 import { clamp, dot, hypot3, len, normalize, qLookRotation, qRotate, sub } from './vec.js';
 
@@ -225,6 +226,7 @@ export function resetWorld(world, { mission = world.missionDef, loadout = world.
   world.scratch.aiCtx.field = world.field;
   world.scratch.weaponsCtx.field = world.field;
   // A black hole, for the mission that has one (well.js).
+  world.storm = def?.storm ? createStorm() : null;
   world.well = def?.well ? createWell(def.well) : null;
   world.scratch.aiCtx.well = world.well;
   world.weapons = createWeapons();
@@ -242,7 +244,7 @@ export function resetWorld(world, { mission = world.missionDef, loadout = world.
   world.speedLock = false; world.leaving = false;
   world.stats = {
     shots: 0, hits: 0, kills: {}, killCount: 0, damageTaken: 0, hullTaken: 0, torpedoesDowned: 0, subsystems: 0,
-    rocks: 0, missilesFired: 0, saves: 0, bestStreak: 0, repairs: 0, detected: 0, commandKills: 0, grazes: 0, styleKills: 0,
+    rocks: 0, missilesFired: 0, saves: 0, bestStreak: 0, repairs: 0, detected: 0, commandKills: 0, grazes: 0, styleKills: 0, struck: 0,
   };
   world.streak = { count: 0, last: -99, mult: 1 };
   world.repair = { charges: world.diff.repairDrones, droneId: null };
@@ -935,6 +937,7 @@ export function stepWorld(world, input, dt) {
   stepWeapons(world.weapons, world.scratch.weaponsCtx, dt);
   if (world.flares.length) stepFlares(world, dt);
   if (world.salvage.length) stepSalvage(world, dt);
+  if (world.storm) stepStorm(world, dt);
   field.step(dt, ev);
   for (const rock of field.dynamic) for (const L of world.larges) resolveRockLarge(rock, L);
 

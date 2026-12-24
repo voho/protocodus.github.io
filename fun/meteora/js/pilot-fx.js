@@ -6,16 +6,19 @@
 import { FLARES } from './pilot-systems.js';
 import { LIFE, SALVAGE } from './salvage.js';
 import { LANCE } from './lancer.js';
+import { STORM } from './storm.js';
 
 const ARC_LIFE = 0.28, JOINTS = 9;
 
 export function createPilotFx(glow) {
-  const arcs = [], rings = [];
+  const arcs = [], rings = [], bolts = [];
+  // Lightning far off in the cloud: where it is, and how long it has left.
+  const sheet = { x: 0, y: 0, z: 0, left: 0, next: 1 };
   // How far the Lantern's light has come up, 0 to 1.
   let lamp = 0;
 
   // A jagged bolt between two points, its joints thrown again every frame.
-  function lightning(a, b, k) {
+  function lightning(a, b, k, wide = 1) {
     const L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
     let x = a[0], y = a[1], z = a[2];
     for (let i = 1; i <= JOINTS; i++) {
@@ -24,17 +27,54 @@ export function createPilotFx(glow) {
       const ny = a[1] + (b[1] - a[1]) * t + (Math.random() - 0.5) * 2 * off;
       const nz = a[2] + (b[2] - a[2]) * t + (Math.random() - 0.5) * 2 * off;
       const dx = nx - x, dy = ny - y, dz = nz - z, d = Math.hypot(dx, dy, dz) || 1;
-      glow.add((x + nx) / 2, (y + ny) / 2, (z + nz) / 2, 2.2, 0.35, 0.65, 1, 2.6 * k, dx / d, dy / d, dz / d, d);
-      glow.add((x + nx) / 2, (y + ny) / 2, (z + nz) / 2, 0.5, 0.9, 0.96, 1, 7 * k, dx / d, dy / d, dz / d, d);
+      glow.add((x + nx) / 2, (y + ny) / 2, (z + nz) / 2, 2.2 * wide, 0.35, 0.65, 1, 2.6 * k, dx / d, dy / d, dz / d, d);
+      glow.add((x + nx) / 2, (y + ny) / 2, (z + nz) / 2, 0.5 * wide, 0.9, 0.96, 1, 7 * k, dx / d, dy / d, dz / d, d);
       x = nx; y = ny; z = nz;
     }
     glow.add(b[0], b[1], b[2], 14 * k, 0.4, 0.7, 1, 4 * k);
+  }
+
+  function storm(world, dt) {
+    for (const s of world.storm.strikes) {
+      // Gathers: sparks run in to a core that swells.
+      const k = 1 - s.left / STORM.warn, [x, y, z] = s.pos;
+      glow.add(x, y, z, 30 + 120 * k, 0.45, 0.4, 1, 0.5 + 0.7 * k);
+      glow.add(x, y, z, 5 + 14 * k, 0.8, 0.85, 1, 3 + 6 * k * Math.random());
+      for (let i = 0; i < 14; i++) {
+        const a = i * 2.4, up = 1 - (2 * i + 1) / 14, flat = Math.sqrt(1 - up * up), r = STORM.radius * (1 - (k * 2.5 + i * 0.37) % 1);
+        const dx = Math.cos(a) * flat, dz = Math.sin(a) * flat;
+        glow.add(x + dx * r, y + up * r, z + dz * r, 1, 0.7, 0.75, 1, 5, dx, up, dz, 18);
+      }
+    }
+    for (let i = bolts.length - 1; i >= 0; i--) {
+      const b = bolts[i], [x, y, z] = b.pos;
+      b.age += dt;
+      if (b.age > 0.45) { bolts.splice(i, 1); continue; }
+      // Struck twice, the second time fainter.
+      const k = b.age < 0.16 ? 1 - b.age / 0.2 : Math.max(0, 0.6 - (b.age - 0.16) / 0.48);
+      lightning(b.from, b.pos, k, 5); lightning(b.pos, b.to, k, 5);
+      for (const f of b.forks) lightning(b.pos, f, k, 1.8);
+      glow.add(x, y, z, STORM.radius * 1.4, 0.45, 0.5, 1, 1.1 * k);
+    }
+    sheet.left -= dt; sheet.next -= dt;
+    if (sheet.next <= 0) {
+      const a = Math.random() * Math.PI * 2, [x, y, z] = world.player.ship.pos;
+      sheet.x = x + Math.cos(a) * 6000; sheet.y = y + (Math.random() - 0.4) * 2500; sheet.z = z + Math.sin(a) * 6000;
+      sheet.left = 0.35; sheet.next = 0.8 + 3 * Math.random();
+    }
+    if (sheet.left > 0) glow.add(sheet.x, sheet.y, sheet.z, 1800, 0.5, 0.5, 1, 0.5 * (sheet.left / 0.35) * (0.4 + 0.6 * Math.random()));
   }
 
   return {
     get lamp() { return lamp; },
     handle(e) {
       if (e.type === 'arc') arcs.push({ from: e.from, to: e.to, age: 0 });
+      else if (e.type === 'stormStrike') {
+        // Down out of the cloud and on through it.
+        const a = Math.random() * Math.PI * 2, d = [Math.cos(a) * 700, 1500, Math.sin(a) * 700];
+        bolts.push({ pos: e.pos, from: e.pos.map((c, k) => c + d[k]), to: e.pos.map((c, k) => c - d[k] * 0.7), age: 0,
+          forks: [0, 1, 2, 3].map(() => e.pos.map(c => c + (Math.random() - 0.5) * 520)) });
+      }
       else if (e.type === 'lanternLit') rings.push({ age: 0 });
     },
     add(world, at, dt) {
@@ -52,7 +92,8 @@ export function createPilotFx(glow) {
         // In pieces, so the near end is sorted and faded where it is.
         for (let i = 0; i < 8; i++) {
           const at = (i + 0.5) / 8 * len;
-          glow.add(x + dx * at, y + dy * at, z + dz * at, held ? 0.5 : 0.28, 0.8, 0.25, 1, 2.6 * k, dx, dy, dz, len / 8);
+          glow.add(x + dx * at, y + dy * at, z + dz * at, held ? 0.9 : 0.4, 0.85, 0.4, 1, 3.4 * k, dx, dy, dz, len / 8);
+          glow.add(x + dx * at, y + dy * at, z + dz * at, held ? 7 : 3, 0.7, 0.15, 1, 0.5 * k, dx, dy, dz, len / 8);
         }
         glow.add(x + dx * 9, y + dy * 9, z + dz * 9, 3 + 9 * (1 - L.charge / LANCE.charge), 0.85, 0.4, 1, 4 * k);
       }
@@ -73,6 +114,7 @@ export function createPilotFx(glow) {
         if (a.age > ARC_LIFE) { arcs.splice(i, 1); continue; }
         lightning(a.from, a.to, 1 - a.age / ARC_LIFE);
       }
+      if (world.storm) storm(world, dt);
       const p = world.player, lit = p?.alive && p.lantern.left > 0;
       lamp += ((lit ? Math.min(1, p.lantern.left / 0.5) : 0) - lamp) * Math.min(1, dt * 8);
       if (!at) return;
@@ -95,6 +137,6 @@ export function createPilotFx(glow) {
         }
       }
     },
-    clear() { arcs.length = 0; rings.length = 0; lamp = 0; },
+    clear() { arcs.length = 0; rings.length = 0; bolts.length = 0; lamp = 0; },
   };
 }

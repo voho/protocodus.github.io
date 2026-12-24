@@ -373,6 +373,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .hangar-side { grid-column: 3; grid-row: 1; align-self: start; padding: 22px; }
 .hangar-bar { grid-column: 1 / -1; grid-row: 2; display: flex; align-items: center; gap: 16px; padding: 12px 14px 12px 18px; }
 .choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.choices.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .choices.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .choice {
   position: relative; display: grid; align-content: center; gap: 1px; min-height: 50px; text-align: left;

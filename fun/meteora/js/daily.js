@@ -1,11 +1,11 @@
 /* Meteora — the daily run: Survival with the same dice for everyone.
 
    The date (UTC) seeds the waves and the upgrades on offer, and picks the
-   day's condition, which bends the run one way. The best score of the day
+   sector and the day's condition, which bends the run one way. The best score of the day
    is kept; tomorrow is another run. */
 
 import { SURVIVAL } from './missions/survival.js';
-import { defineMission } from './mission.js';
+import { SECTORS, inSector } from './sectors.js';
 
 /* `fit` changes what the fighter starts from (`p.base`); the rest is read
    by Survival's script. */
@@ -23,5 +23,7 @@ export const CONDITIONS = [
 export function dailyRun(date = new Date()) {
   const day = date.toISOString().slice(0, 10), n = Math.floor(date.getTime() / 864e5);
   const condition = CONDITIONS[n % CONDITIONS.length];
-  return { ...defineMission({ ...SURVIVAL, seed: (n * 2654435761) >>> 0, title: 'Daily run', condition, bestKey: 'meteora.daily' }), day };
+  // Shifted by one each time round the conditions, so the two never settle into pairs.
+  const places = Object.keys(SECTORS), sector = places[(n + Math.floor(n / CONDITIONS.length)) % places.length];
+  return { ...inSector({ ...SURVIVAL, seed: (n * 2654435761) >>> 0, title: 'Daily run', condition, bestKey: 'meteora.daily' }, sector), day, sector };
 }

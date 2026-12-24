@@ -72,7 +72,9 @@ export const SURVIVAL = defineMission({
     for (;;) {
       w.wave++;
       const n = waveSize(w.wave), tenth = w.wave % 10 === 0;
-      const points = spawnPoints(w.rng, p.ship.pos, forward([0, 0, 0], p.ship), n);
+      let points = spawnPoints(w.rng, p.ship.pos, forward([0, 0, 0], p.ship), n);
+      // Nobody folds in on the way down a black hole.
+      for (let i = 0; w.well && i < 20 && points.some(q => w.well.distance(q) < w.well.rs * 4); i++) points = spawnPoints(w.rng, p.ship.pos, forward([0, 0, 0], p.ship), n);
       const toward = pos => normalize([0, 0, 0], sub([0, 0, 0], p.ship.pos, pos));
       // Compounding, because the player's upgrades compound too: a run has to end.
       const tough = 1.1 ** Math.max(0, w.wave - 6), sharp = 1.12 ** Math.max(0, w.wave - 5);

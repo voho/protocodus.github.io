@@ -521,6 +521,29 @@ function arc(rng) {
     return Math.tanh((snapF(rng.next() * 2 - 1, 2600, 0.7, 2) * Math.exp(-t / 0.008) * 1.5 + buzzF(buzz, 1900, 1.1, 1) * 1.1 + snapF(spit(t), 3000, 0.8, 1) * 1.6) * 1.2) * Math.min(1, (0.42 - t) / 0.12);
   });
 }
+// A storm strike: the crack, then the cloud rolling with it.
+function thunder(rng) {
+  const crackF = svf(), rollF = svf();
+  const spit = clicks(rng, scatter(rng, 70, 0.002, 0.3, 0.5), 0.002, t => Math.exp(-t / 0.15));
+  const swell = [0.1, 0.45, 0.85, 1.5].map(at => ({ at: at * rng.range(0.85, 1.15), k: rng.range(0.6, 1) }));
+  return render(3, t => {
+    const n = rng.next() * 2 - 1;
+    let roll = 0;
+    for (const s of swell) if (t > s.at) roll += s.k * Math.exp(-(t - s.at) / 0.55) * rise(t - s.at, 0.06);
+    return Math.tanh((crackF(n, 1900, 0.6, 1) * Math.exp(-t / 0.05) + spit(t)) * 1.7 + rollF(n, 60 + 130 * Math.exp(-t / 0.7), 0.7, 0) * roll * 3.2) * Math.min(1, (3 - t) / 0.6);
+  });
+}
+// The cloud gathering to strike: a hum that climbs and thickens.
+function gather(rng) {
+  const f = svf();
+  let phase = 0;
+  return render(2.2, t => {
+    const u = t / 2.2;
+    phase += TAU * (90 + 420 * u * u) / RATE;
+    const hum = Math.sign(Math.sin(phase)) * 0.4 + (rng.next() * 2 - 1) * 0.5;
+    return Math.tanh(f(hum, 500 + 2600 * u, 1.6, 1) * u * u * 1.6) * Math.min(1, (2.2 - t) / 0.03);
+  });
+}
 /* The Lantern opens: air drawn in, a struck fifth that keeps ringing, and
    a sub-bass drop as time gives way. Going out, the same fifth falls. */
 function lanternLit(rng) {
@@ -619,6 +642,8 @@ const BANK = {
   flares: [1, flares],
   graze: [3, graze],
   arc: [2, arc],
+  thunder: [2, thunder],
+  gather: [1, gather],
   lanternLit: [1, lanternLit],
   lanternOut: [1, lanternOut],
   lanternReady: [1, lanternReady],

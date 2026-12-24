@@ -5,6 +5,7 @@
    and write is wrapped: private browsing, a full quota or a corrupt record
    just means a fresh campaign, never a crash. */
 
+import { SECTORS } from './sectors.js';
 import m01 from './missions/m01.js';
 import m02 from './missions/m02.js';
 import m03 from './missions/m03.js';
@@ -116,6 +117,11 @@ export const COMMENDATIONS = [
   { id: 'ace-diff', name: 'Iron Nerve', text: 'Win any mission on Ace.', test: r => r.won && r.difficulty === 'ace' },
   { id: 'well', name: 'Lifeline', text: 'Bring every hulk out of the Well.', test: r => r.won && r.id === 'm11' && r.objectives.some(o => o.id === 'all' && o.state === 'done') },
   { id: 'mercy', name: 'Long Mercy', text: 'Finish the campaign.', test: r => r.won && r.id === 'm10' },
+  { id: 'showman', name: 'Showman', text: 'Ten kills with style in one flight.', test: r => r.stats.styleKills >= 10 },
+  { id: 'tenth', name: 'Tenth Wave', text: 'Reach the tenth wave of Survival.', test: r => r.wave >= 10 },
+  { id: 'today', name: 'Today of All Days', text: 'Reach the seventh wave of a daily run.', test: r => r.daily && r.wave >= 7 },
+  { id: 'storm', name: 'Rainmaker', text: 'Bring lightning down on eight Harrow in one run.', test: r => r.stats.struck >= 8 },
+  { id: 'fronts', name: 'Every Front', text: 'Reach the fifth wave in every Survival sector.', test: (r, p) => Object.keys(SECTORS).every(k => p.sectors[k] >= 5) },
   { id: 'allgold', name: 'Perpetua\'s Own', text: 'Gold on every mission.', test: (r, p) => MISSIONS.every(m => p.best[m.id]?.medal === 'gold') },
 ];
 
@@ -125,7 +131,7 @@ const KEY = 'meteora.campaign.v1';
 export function freshProgress() {
   return {
     version: 1, difficulty: DEFAULT_DIFFICULTY, won: [], best: {}, loadouts: {}, commendations: {},
-    total: 0, seenPrologue: false, survival: {}, daily: null, lastPlayed: null, caseFile: [], done: [],
+    total: 0, seenPrologue: false, survival: {}, sectors: {}, daily: null, lastPlayed: null, caseFile: [], done: [],
   };
 }
 const medalRank = { gold: 3, silver: 2, bronze: 1 };
@@ -140,7 +146,7 @@ export function loadProgress(storage) {
     p.done = Array.isArray(p.done) ? p.done.filter(id => SPECIAL_OPS.some(m => m.id === id)) : [];
     if (!DIFFICULTIES[p.difficulty]) p.difficulty = DEFAULT_DIFFICULTY;
     if (typeof p.total !== 'number' || !Number.isFinite(p.total)) p.total = 0;
-    for (const k of ['best', 'loadouts', 'commendations', 'survival']) if (!p[k] || typeof p[k] !== 'object') p[k] = {};
+    for (const k of ['best', 'loadouts', 'commendations', 'survival', 'sectors']) if (!p[k] || typeof p[k] !== 'object') p[k] = {};
     // The daily run's best, { day, score, wave }.
     if (!p.daily || typeof p.daily.day !== 'string' || !Number.isFinite(p.daily.score)) p.daily = null;
     const known = new Set(CASE_FILE.map(c => c.id));
@@ -170,6 +176,24 @@ export function loadoutFor(progress, mission) {
   return normalizeLoadout(base, unlockedFor(progress, mission));
 }
 
+function commend(progress, results) {
+  const out = [];
+  for (const c of COMMENDATIONS) {
+    if (progress.commendations[c.id]) continue;
+    let earned = false;
+    try { earned = !!c.test(results, progress); } catch { earned = false; }
+    if (earned) { progress.commendations[c.id] = Date.now(); out.push(c); }
+  }
+  return out;
+}
+
+/* The same for a Survival run, flown in `sector` to `wave`: the furthest
+   wave reached in each sector is kept. */
+export function recordRun(progress, results) {
+  progress.sectors[results.sector] = Math.max(progress.sectors[results.sector] ?? 0, results.wave);
+  return { newBest: false, unlocks: [], commendations: commend(progress, results) };
+}
+
 /* Fold a finished mission's results into the progress. Returns what changed,
    for the debrief: rank-up, new unlocks, new commendations, a new best. */
 export function recordResult(progress, results) {
@@ -194,12 +218,7 @@ export function recordResult(progress, results) {
     // Total score counts each mission's best once.
     progress.total = Object.values(progress.best).reduce((s, b) => s + (b.score ?? 0), 0);
   }
-  for (const c of COMMENDATIONS) {
-    if (progress.commendations[c.id]) continue;
-    let earned = false;
-    try { earned = !!c.test(results, progress); } catch { earned = false; }
-    if (earned) { progress.commendations[c.id] = Date.now(); out.commendations.push(c); }
-  }
+  out.commendations = commend(progress, results);
   // The case file: what this mission found, and what it could have.
   out.evidence = [];
   out.missed = [];

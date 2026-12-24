@@ -25,10 +25,11 @@ import { NEUTRAL_CONTROLS } from './flight.js';
 import { advance, createWorld, drainEvents, resetWorld, spawn, startRun, IDLE } from './world.js';
 import { SURVIVAL, ELITES } from './missions/survival.js';
 import { dailyRun } from './daily.js';
+import { SECTORS, inSector } from './sectors.js';
 import { takeUpgrade } from './upgrades.js';
 import { defineMission, results } from './mission.js';
 import {
-  ALL_UNLOCKED, MISSIONS, TRAINING, freshProgress, loadProgress, loadoutFor, missionById, missionLabel, nextMission, recordResult, saveProgress, unlockedFor,
+  ALL_UNLOCKED, MISSIONS, TRAINING, freshProgress, loadProgress, loadoutFor, missionById, missionLabel, nextMission, recordResult, recordRun, saveProgress, unlockedFor,
 } from './campaign.js';
 import { HULLS, CLASSES } from './catalog.js';
 import { defaultLoadout, normalizeLoadout } from './loadout.js';
@@ -143,7 +144,7 @@ const screens = createScreens(document, settings, {
   continue: () => openBriefing(nextMission(progress)),
   newCampaign: () => {
     screens.difficulties(progress.difficulty, key => {
-      const keep = { commendations: progress.commendations, survival: progress.survival, daily: progress.daily };
+      const keep = { commendations: progress.commendations, survival: progress.survival, daily: progress.daily, sector: progress.sector, sectors: progress.sectors };
       progress = { ...freshProgress(), ...keep, difficulty: key };
       saveProgress(storage, progress);
       prologueStep = 0;
@@ -640,11 +641,15 @@ function openHangar(mission) {
   library.preload(models).then(() => targetView.prefetch(looksOf(models)));
   screens.show('hangar');
 }
+// The sector Survival is flown in: the one last chosen.
+const sectorNow = () => (SECTORS[progress.sector] ? progress.sector : 'belt');
 function refreshHangar(loadout) {
   const unlocked = hangarMission ? unlockedFor(progress, hangarMission) : unlockedFor(progress, null);
   hangarLoadout = screens.hangar({
-    loadout, unlocked, mission: hangarMission, eyebrow: hangarMission ? null : `Hangar · ${daily ? `Daily run · ${daily.condition.name}` : 'Survival'}`, note: !hangarMission && daily ? daily.condition.text : null, difficulty: progress.difficulty,
+    loadout, unlocked, mission: hangarMission, eyebrow: hangarMission ? null : `Hangar · ${daily ? `Daily run · ${daily.condition.name}` : 'Survival'}`, note: hangarMission ? null : daily ? `${SECTORS[daily.sector].name}. ${daily.condition.text}` : SECTORS[sectorNow()].text, difficulty: progress.difficulty,
     onChange: L => refreshHangar(L),
+    sectors: hangarMission || daily ? null : SECTORS, sector: sectorNow(), reached: progress.sectors,
+    onSector: key => { progress.sector = key; saveProgress(storage, progress); refreshHangar(hangarLoadout); },
   });
   // The hull on the turntable.
   const model = CLASSES[hangarLoadout.hull].model;
@@ -675,14 +680,14 @@ async function launch(mission, loadout) {
   audio?.setPaused(false);
   // Survival's dice are thrown anew each run; the bench and the tests'
   // autopilot fly the same one every time.
-  const def = mission ?? daily ?? (BENCH || AUTOPILOT ? SURVIVAL : { ...SURVIVAL, seed: Math.floor(Math.random() * 2 ** 31) });
+  const def = mission ?? daily ?? (BENCH || AUTOPILOT ? SURVIVAL : inSector({ ...SURVIVAL, seed: Math.floor(Math.random() * 2 ** 31) }, sectorNow()));
   const title = def.title;
   // The flight's music and voices come down the wire while the drive spools.
   music?.prepare(def.soundtrack ?? null);
   voices.prepare(def.id);
   voices.prepare('chatter');
   const tip = HINTS[Math.floor(Math.random() * HINTS.length)];
-  const where = mission ? `${missionLabel(mission)} · folding to ${mission.location}` : 'Belt sector 7';
+  const where = mission ? `${missionLabel(mission)} · folding to ${mission.location}` : def.location;
   screens.fold(title, where, 0, 'Spooling the drive', tip);
   screens.show('loading');
   const models = flightModels(mission, currentLoadout);
@@ -712,7 +717,7 @@ async function launch(mission, loadout) {
   // Arrive through a fold, under the mission's title.
   const pp = world.player;
   world.events.push({ type: 'foldIn', id: pp.id, pos: [...pp.ship.pos], q: [...pp.ship.q], radius: pp.radius, big: false, team: 0, dur: 1.1 });
-  hud.banner(mission ? (mission.training ? mission.title : `Mission ${mission.number} · ${mission.title}`) : daily ? `Daily run · ${daily.condition.name}` : 'Survival', mission ? `${mission.location} · ${mission.dateline ?? ''}` : daily ? daily.condition.text : 'How long can you last?', '#ffffff', 3.6);
+  hud.banner(mission ? (mission.training ? mission.title : `Mission ${mission.number} · ${mission.title}`) : daily ? `Daily run · ${daily.condition.name}` : 'Survival', mission ? `${mission.location} · ${mission.dateline ?? ''}` : daily ? daily.condition.text : `${def.location} · How long can you last?`, '#ffffff', 3.6);
   if (!BENCH && !AUTOPILOT && roomForIntro()) chase.intro(4.6);
   mode = 'flight';
   flightSince = performance.now();
@@ -836,16 +841,15 @@ function showDebrief() {
   const res = results(world);
   let change = null;
   if (!survivalRun && currentMission && !currentMission.training) change = recordResult(progress, res);
+  if (survivalRun) change = recordRun(progress, { ...res, wave: world.wave, daily: !!daily, sector: daily?.sector ?? sectorNow() });
   let survival = null;
   if (survivalRun && daily) {
     const today = progress.daily?.day === daily.day ? progress.daily.score : 0;
-    change = { newBest: false, unlocks: [], commendations: [] };
     survival = { title: `Daily run · ${daily.condition.name}`, wave: world.wave, score: world.score, best: Math.max(today, world.score), newBest: world.score > today, scope: 'today' };
     if (survival.newBest) progress.daily = { day: daily.day, score: world.score, wave: world.wave };
   } else if (survivalRun) {
     const hull = currentLoadout.hull;
     const best = Math.max(progress.survival[hull] ?? 0, world.score);
-    change = { newBest: false, unlocks: [], commendations: [] };
     survival = { wave: world.wave, score: world.score, best, newBest: world.score > (progress.survival[hull] ?? 0), scope: `the ${CLASSES[hull].name}` };
     progress.survival[hull] = best;
   }

@@ -11,6 +11,8 @@ import { applyDamage } from '../js/combat.js';
 import { forward } from '../js/flight.js';
 import { defineMission } from '../js/mission.js';
 import { ELITES, SURVIVAL } from '../js/missions/survival.js';
+import { SECTORS, inSector } from '../js/sectors.js';
+import { freshProgress, recordRun } from '../js/campaign.js';
 import { LANCE } from '../js/lancer.js';
 import { STEP } from '../js/config.js';
 import { LIFE, SALVAGE, dropSalvage } from '../js/salvage.js';
@@ -226,5 +228,36 @@ test('a Talon drops flares against the player\'s missile on Veteran and not on P
     return 1 - foe.decoys;
   };
   assert.deepEqual([used('veteran'), used('pilot')], [1, 0]);
+});
+test('lightning strips whoever stays by the charge, Harrow or not, and nobody else', () => {
+  const w = createWorld({ mission: { ...empty(), storm: true } }); startRun(w);
+  const p = w.player, by = spawn(w, 'thorn', { team: 1, pos: [0, 0, -4000] }), clear = spawn(w, 'thorn', { team: 1, pos: [0, 1200, -4000] });
+  w.storm.next = Infinity;
+  for (const e of [by, clear]) e.brain = null;
+  w.storm.strikes.push({ pos: p.ship.pos.map((c, k) => c + (k === 0 ? 100 : 0)), left: 0.5 }, { pos: [0, 0, -3900], left: 0.5 });
+  const hull = p.hull;
+  fly(w, {}, 0.4);
+  assert.equal(p.hull, hull);
+  fly(w, {}, 0.2);
+  assert.ok(p.shield < 1 && p.hull < hull);
+  assert.ok(by.shield < 1 && by.hull < by.maxHull);
+  assert.equal(clear.hull, clear.maxHull);
+});
+test('every sector flies its waves, and the day decides the daily one', () => {
+  for (const key of Object.keys(SECTORS)) {
+    const w = createWorld({ mission: inSector(SURVIVAL, key) }); startRun(w);
+    let met = 0;
+    for (let i = 0; i < 12 / STEP; i++) { stepWorld(w, IDLE, STEP); met = Math.max(met, w.entities.filter(e => e.team === 1).length); drainEvents(w); }
+    assert.ok(met >= 2, key);
+    assert.ok(w.player.alive && w.player.ship.pos.every(Number.isFinite), key);
+  }
+  const days = [...Array(32).keys()].map(i => dailyRun(new Date(864e5 * (20000 + i))));
+  assert.equal(new Set(days.map(d => `${d.sector} ${d.condition.id}`)).size, 32);
+});
+test('a run keeps the furthest wave of its sector and earns its commendations once', () => {
+  const p = freshProgress(), run1 = { wave: 8, sector: 'storm', daily: true, stats: { killCount: 0, kills: {}, bestStreak: 0, struck: 8 }, objectives: [] };
+  assert.deepEqual(recordRun(p, run1).commendations.map(c => c.id).sort(), ['storm', 'today']);
+  assert.deepEqual(recordRun(p, { ...run1, wave: 5 }).commendations, []);
+  assert.equal(p.sectors.storm, 8);
 });
 run();

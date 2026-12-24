@@ -404,7 +404,7 @@ export function createScreens(root, settings, handlers) {
       drawMap($('[data-brief-map]'), mapState.mission, mapState.focus, mapState.t, mapState.plan);
     },
     /* ---------- the hangar ---------- */
-    hangar({ loadout, unlocked, mission, onChange, eyebrow, difficulty = null, note = null }) {
+    hangar({ loadout, unlocked, mission, onChange, eyebrow, difficulty = null, note = null, sectors = null, sector = null, reached = {}, onSector = null }) {
       const L = normalizeLoadout(loadout, unlocked);
       const rec = mission?.recommend ?? null;
       const match = matchesRecommendation(rec, L);
@@ -419,6 +419,13 @@ export function createScreens(root, settings, handlers) {
         b.addEventListener('click', onClick);
         return b;
       };
+      const places = $('[data-hangar-sectors]');
+      places.textContent = '';
+      if (sectors) {
+        const row = el(doc, 'div', { class: 'choices two' });
+        for (const [k, s] of Object.entries(sectors)) row.append(choice(s.name, reached[k] ? `Reached wave ${reached[k]}` : 'Not flown yet', sector === k, true, false, () => onSector(k), undefined, s.text));
+        places.append(el(doc, 'h3', { class: 'section', text: 'Sector' }), row);
+      }
       const hulls = $('[data-hangar-hulls]');
       hulls.textContent = '';
       for (const h of HULLS) {

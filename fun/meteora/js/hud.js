@@ -18,6 +18,7 @@
    secondary banks and the Tender (bottom right), and warnings (top
    centre). Hits, kills, streaks and score pop up where they happen. */
 
+import { STORM } from './storm.js';
 import * as THREE from 'three';
 import { GUNS, PRIMARIES, SECONDARIES } from './loadout.js';
 import { gimbal, leadPoint } from './weapons.js';
@@ -800,10 +801,12 @@ export function createHud(canvas) {
     }
     if (lockOnUs) out.push([`MISSILE INBOUND${p.flares.count ? ` · ${key('flares')} FLARES` : ''}`, RED, true]);
     if (world.smalls.some(e => e.lance?.charge > 0 && e.brain.target === p)) out.push(['LANCER AIMING · BREAK', '#d79bff', true]);
+    if (world.storm?.strikes.some(s => Math.hypot(s.pos[0] - p.ship.pos[0], s.pos[1] - p.ship.pos[1], s.pos[2] - p.ship.pos[2]) < STORM.radius * 1.4)) out.push(['CHARGE GATHERING · GET CLEAR', '#a9a4ff', true]);
     for (const [name, n] of torps) out.push([`TORPEDO${n > 1 ? `ES ×${n}` : ''} INBOUND → ${name.toUpperCase()}`, '#ff7a2a', true]);
     if (world.sentries.some(e => e.alive && e.alarmed && !e.folding)) out.push(['DETECTED', RED, false]);
     if (world.leaving) out.push(['LEAVING THE AREA OF OPERATIONS', AMBER, false]);
-    let y = 34;
+    // Below the score, where there is one.
+    let y = world.missionDef.id === 'survival' ? 56 : 34;
     for (const [s, colour, blink] of out.slice(0, 4)) {
       if (blink && time % 0.7 > 0.5) { y += 22; continue; }
       shadowed(() => text(s, w / 2, y, 15, colour, 'center', 700));
