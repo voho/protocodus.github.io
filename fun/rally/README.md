@@ -67,6 +67,8 @@ The legs of the hairpins run close together. `stacked` in `sites.js` makes the g
 
 `crew.js` drives a car along a planned line at a planned pace, through the same pedals, steering and physics as the player. `node scripts/rally/build-pace-table.mjs` runs it at six levels of skill in every stage, car, direction and condition, and writes `pace-table.js`. Medal times and the seven fictional rival crews in `rivals.js` read that table. Rebuild it after a change to the physics or the road.
 
+The controls dialog offers help with braking (`brakingAid` in `crew.js`). It follows the plan of a careful crew, so a player who only steers can finish every stage, but a gold medal takes a later foot on the brake. It is on from the start on a touchscreen.
+
 A ghost is a ten-per-second trace of a run (`ghost.js`). The next medal is driven by a simulated crew while the stage loads, and a personal best is stored in the browser. The HUD shows the live gap to it. The rally is six legs over the three stages, each in its own condition, against the crews at one of three levels. Its progress is saved after every leg.
 
 A crash dents the bodywork (`cars/finishes.js` crumples the panels in the shader). In a rally it also costs power, pulls the steering to one side and stays with the car for the next leg. The crew can repair it at the roadside for a time penalty, or carry on to the service park before the third and fifth legs. In a time trial damage only shows. A badly damaged car steams.

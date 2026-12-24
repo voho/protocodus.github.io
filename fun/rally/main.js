@@ -66,6 +66,7 @@ if (!validEvent(event) || !carById(event.car)) event = startEvent();
 const painted = { ...read('liveries', {}) };
 let ghostChoice = read('ghost', 'target');
 let gearbox = read('gearbox', 'automatic');
+let braking = read('braking', matchMedia('(pointer: coarse)').matches ? 'aided' : 'driver');
 let { stage, reverse, condition, car } = choice;
 const rallyDone = () => event.times.length === LEGS.length;
 const legIndex = () => Math.min(event.times.length, LEGS.length - 1);
@@ -161,7 +162,7 @@ const sectorInfo = {
     returnBrief:
       'The last kilometre runs out through the meadows. One tight right waits just before the line.',
     brief:
-      'The start is quick and open, but a tight left comes up at the shrine. Brake for it in a straight line.',
+      'The start is quick and open, but a tight left comes up just before the brook. Brake for it in a straight line.',
   },
   {
     type: 'Beech woods',
@@ -350,6 +351,11 @@ $('gearbox').value = gearbox;
 $('gearbox').addEventListener('change', (e) => {
   gearbox = e.target.value;
   save('gearbox', gearbox);
+});
+$('braking').value = braking;
+$('braking').addEventListener('change', (e) => {
+  braking = e.target.value;
+  save('braking', braking);
 });
 // What there is to say about the car before the next leg.
 function carReport() {
@@ -727,6 +733,9 @@ const loadTips = [
   'Tip: Finish braking before crests. The road drops away fast behind them.',
   'Tip: Tap Handbrake (Space) on hairpins to rotate the nose cleanly around the apex.',
   'Tip: Press C to switch between the chase, cockpit, bonnet and bumper cameras · M mutes audio.',
+  'Tip: Too fast for the corners? Turn on help with braking under Controls.',
+  'Tip: Watch the replay after the finish. Press P there to stop and take a picture.',
+  'Tip: Water and ice lie where the springs cross the road in the woods. Cross them with the wheel straight.',
 ];
 
 function showLoading() {
@@ -753,7 +762,7 @@ function showLoading() {
   $('loading').setAttribute('aria-labelledby', quick ? 'load-title' : 'load-stage');
   $('load-title').textContent = quick ? 'Returning to the stage' : 'Preparing stage';
   $('load-status').textContent = '';
-  $('load-tip').textContent = quick ? '' : loadTips[reverse ? 1 : 0];
+  $('load-tip').textContent = quick ? '' : loadTips[Math.floor(Math.random() * loadTips.length)];
   $('load-progress').value = 0;
   $('load-percent').textContent = '0%';
   $('load-phase').textContent = 'Opening stage';
@@ -821,7 +830,7 @@ function start() {
         // Damage slows the car in a rally. In a time trial it only shows.
         // Show the keys until the first finish.
         newcomer: !Object.keys(records).length,
-        getFit: () => ({ manual: gearbox === 'manual', fragile: mode === 'rally', damage: mode === 'rally' ? damageBefore(event, session.leg) : null }),
+        getFit: () => ({ manual: gearbox === 'manual', aid: braking === 'aided', fragile: mode === 'rally', damage: mode === 'rally' ? damageBefore(event, session.leg) : null }),
         getGhost: () => ghost,
         view: retainedView,
         sound,
@@ -911,7 +920,7 @@ document.addEventListener('click', (e) => {
   const kind = uiSounds.find(([, selector]) => e.target.closest(selector))?.[0];
   if (kind) sound.ui(kind);
 });
-for (const id of ['direction', 'ghost', 'level', 'gearbox']) $(id).addEventListener('change', () => sound.ui('select'));
+for (const id of ['direction', 'ghost', 'level', 'gearbox', 'braking']) $(id).addEventListener('change', () => sound.ui('select'));
 let hovered;
 document.addEventListener('pointerover', (e) => {
   if (e.pointerType !== 'mouse') return;

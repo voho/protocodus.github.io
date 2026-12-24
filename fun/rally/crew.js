@@ -58,6 +58,19 @@ export function planPace(line, { corner, brake, top }) {
   return speed;
 }
 
+// The braking aid follows the plan of a careful crew, so it costs some time.
+export function brakingAid({ car, stage, route, condition }) {
+  const pace = planPace(racingLine(route), paceFor(0.62, condition, car, stage));
+  return (state, input) => {
+    if (state.speed < 5) return;
+    const at = clamp((state.distance + state.speed * 0.15) / spacing, 0, pace.length - 1);
+    const over = state.speed - pace[Math.floor(at)];
+    if (over < 0) return;
+    input.throttle = Math.min(input.throttle, clamp(1 - over, 0, 1));
+    input.brake = Math.max(input.brake, clamp(over * 0.4, 0, 1));
+  };
+}
+
 export function crewInput(state, car, line, pace, out) {
   const speed = Math.max(0, state.speed), at = state.distance / spacing;
   const pick = (values, i) => {

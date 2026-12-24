@@ -1,5 +1,6 @@
 import { makeRouteMap } from './map.js';
 import { blendVehicle, createVehicle, stepVehicle, resetVehicle } from './physics.js';
+import { brakingAid } from './crew.js';
 import { createTiming, noteWords, readNotes, stageTime } from './run.js';
 import { recordTrace, TRACE, traceStep } from './ghost.js';
 import { createRecorder, createReplay } from './replay.js';
@@ -99,6 +100,7 @@ export async function startRace({
     touches = new Map(),
     input = { throttle: 0, brake: 0, steer: 0, handbrake: 0 };
   let keySteer = 0, shift = 0, shiftHeld = false;
+  let aid;
   // Metres flown since the car last touched the road.
   let flight = 0;
   let rumbled = 0;
@@ -131,6 +133,7 @@ export async function startRace({
     timing = createTiming(route);
     bestSplits = getBestSplits();
     ghost = getGhost();
+    aid = getFit().aid ? aid ?? brakingAid({ car, stage, route, condition }) : null;
     trace = [];
     record = createRecorder(getFit());
     Object.assign(state, createVehicle(car, stage, route, condition, record.fit));
@@ -391,6 +394,7 @@ export async function startRace({
     input.throttle = Math.max(Number(down('throttle')), pad?.buttons[7]?.value || 0);
     input.brake = Math.max(Number(down('brake')), pad?.buttons[6]?.value || 0);
     input.handbrake = Number(down('handbrake') || !!pad?.buttons[0]?.pressed);
+    aid?.(state, input);
     const change = Number(!!pad?.buttons[5]?.pressed) - Number(!!pad?.buttons[4]?.pressed);
     if (change && !shiftHeld) shift = change;
     shiftHeld = change !== 0;
