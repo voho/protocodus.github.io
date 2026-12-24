@@ -12,7 +12,7 @@ export function compareRuns({ trace, time }, ghost, route) {
   const gaps = Array.from({ length: samples + 1 }, (_, i) => (i ? at((i / samples) * route.length) : 0));
   gaps[samples] = time - ghost.time;
   const ends = [0, ...route.sectors.map((s, i) => (i === route.sectors.length - 1 ? gaps[samples] : at(s.end)))];
-  const losses = route.sectors.map((sector, i) => ({ name: sector.name, loss: ends[i + 1] - ends[i] }));
+  const losses = route.sectors.map((sector, i) => ({ index: i, name: sector.name, loss: ends[i + 1] - ends[i] }));
   return { gaps, worst: losses.reduce((a, b) => (b.loss > a.loss ? b : a)) };
 }
 

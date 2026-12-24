@@ -67,7 +67,7 @@ The legs of the hairpins run close together. `stacked` in `sites.js` makes the g
 
 `crew.js` drives a car along a planned line at a planned pace, through the same pedals, steering and physics as the player. `node scripts/rally/build-pace-table.mjs` runs it at six levels of skill in every stage, car, direction and condition, and writes `pace-table.js`. Medal times and the seven fictional rival crews in `rivals.js` read that table. Rebuild it after a change to the physics or the road.
 
-The finish report shows the top speed, the longest jump, the time spent sideways and off the road, and a chart of the gap to the ghost along the stage (`telemetry.js`). It names the sector that cost the most.
+The finish report shows the top speed, the longest jump, the time spent sideways and off the road, and a chart of the gap to the ghost along the stage (`telemetry.js`). It names the sector that cost the most. One button then practises that sector on its own: the car starts 110 m before it, the clock and the ghost start at its first metre, and the time does not count for the records. The sector briefings in the hub start the same practice.
 
 The controls dialog offers help with braking (`brakingAid` in `crew.js`). It follows the plan of a careful crew, so a player who only steers can finish every stage, but a gold medal takes a later foot on the brake. It is on from the start on a touchscreen.
 

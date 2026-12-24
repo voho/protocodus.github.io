@@ -365,6 +365,19 @@ async function checkFinishRecords() {
       await page.locator('#race-menu').waitFor({ timeout: 60000 });
     } else await page.locator('#replay-end').click();
     assert.equal(await page.locator('#menu-title').textContent(), 'Stage complete');
+    if (direction === 'reverse') {
+      const saved = () => page.evaluate(() => localStorage.getItem('rally-atlas.records'));
+      const records = await saved(), sector = (await page.locator('#practice').textContent()).replace('Practise ', '');
+      await page.locator('#practice').click();
+      await page.locator('#race-menu').waitFor({ timeout: 60000 });
+      assert.equal(await page.locator('#menu-title').textContent(), sector);
+      assert.match(await page.locator('#finish-report').textContent(), /\w+ [+−]\d+\.\d\d s/);
+      assert.ok(await page.locator('#replay').isHidden());
+      assert.equal(await saved(), records, 'practice leaves the records alone');
+      await page.locator('#practice').click();
+      await page.locator('#race-menu').waitFor({ timeout: 60000 });
+      assert.equal(await page.locator('#menu-title').textContent(), 'Stage complete');
+    }
     await page.locator('#exit').click();
   }
   await page.reload();

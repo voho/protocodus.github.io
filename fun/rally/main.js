@@ -474,6 +474,10 @@ $('stage-cards').addEventListener('click', (e) => {
 });
 $('sector-prev').onclick = () => showSector((sectorIndex + route.sectors.length - 1) % route.sectors.length);
 $('sector-next').onclick = () => showSector((sectorIndex + 1) % route.sectors.length);
+$('sector-practice').onclick = () => {
+  $('sector-dialog').close();
+  start(sectorIndex);
+};
 $('sector-close').onclick = () => $('sector-dialog').close();
 
 // Bronze, silver and gold are worth one, two and three points towards the liveries.
@@ -772,7 +776,8 @@ function showLoading() {
   document.body.style.overflow = 'hidden';
 }
 
-function start() {
+// Drives the whole stage, or practises one sector of it.
+function start(practice = null) {
   if (activeLoad || race) return;
   closeShowroom();
   clearTimeout(releaseTimer);
@@ -791,6 +796,7 @@ function start() {
     if ($('load-phase').textContent !== phase) $('load-phase').textContent = phase;
   }
   session.leg = legIndex();
+  session.practice = practice;
   previousLoad = (async () => {
     try {
       // A cancelled load may still own a compiler request. Serialize access
@@ -826,6 +832,7 @@ function start() {
         car,
         condition,
         gameMode: mode === 'trial' ? 'time_trial' : mode,
+        practice,
         legLabel: mode === 'rally' ? `Leg ${session.leg + 1} / ${directionName()}` : codeOf(stage) + ' / ' + directionName(),
         // Damage slows the car in a rally. In a time trial it only shows.
         // Show the keys until the first finish.
@@ -885,7 +892,7 @@ $('start').onclick = () => {
   if (mode === 'rally' && rallyDone()) $('new-rally').click();
   else start();
 };
-$('load-retry').onclick = start;
+$('load-retry').onclick = () => start(session.practice);
 $('load-exit').onclick = exitRace;
 window.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && !$('loading').hidden && !$('race').hidden) {

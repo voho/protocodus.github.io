@@ -1332,6 +1332,10 @@ dialog[open] {
 .sector-next {
   margin-top: 24px;
 }
+#sector-practice {
+  width: 100%;
+  margin-top: 12px;
+}
 .sector-dialog .secondary {
   height: 40px;
   font-size: 13px;
