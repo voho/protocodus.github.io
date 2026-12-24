@@ -469,7 +469,7 @@ function prepareNextFort() {
   if (!job || job.world || idleTicket || document.hidden || battleInProgress()) return;
   idleTicket = idle((deadline) => {
     idleTicket = 0;
-    if (nextFort !== job || document.hidden || battleInProgress()) return;
+    if (nextFort !== job || job.world || document.hidden || battleInProgress()) return;
     const budget = deadline.timeRemaining() - 1;
     if (budget >= 1) raise(job, Math.min(budget, 2.5));
   }, { timeout: 100 });
