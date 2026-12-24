@@ -89,7 +89,7 @@ const PAINT = {
     c.beginPath(); c.moveTo(x, h * 0.07); c.lineTo(x, 1); c.stroke();
   } },
   palm: { aspect: 0.95, paint(c, w, h, rng, p) {
-    const x = w * 0.5, lean = (rng.next() - 0.5) * h * 0.24, top = h * 0.3;
+    const x = w * 0.5, lean = (rng.next() - 0.5) * h * 0.16, top = h * 0.3;
     for (let i = 0; i <= 26; i++) {
       const t = i / 26, px = x + lean * t * t, y = h - (h - top) * t;
       c.fillStyle = i % 2 ? p.bark[0] : p.bark[1];
@@ -100,7 +100,7 @@ const PAINT = {
     // Dark fronds hang behind, light ones arch in front. Gaps between them keep each one readable.
     const fronds = [[-0.1, 0], [1.1, 0], [0.28, 0], [0.72, 0], [0.02, 1], [0.98, 1], [0.5, 1], [0.16, 2], [0.84, 2], [0.36, 2], [0.64, 2]];
     for (const [turn, tone] of fronds) {
-      const a = -Math.PI * (turn + (rng.next() - 0.5) * 0.05), len = h * (0.4 + rng.next() * 0.06), side = Math.cos(a) < 0 ? -1 : 1;
+      const a = -Math.PI * (turn + (rng.next() - 0.5) * 0.05), len = h * (0.37 + rng.next() * 0.06), side = Math.cos(a) < 0 ? -1 : 1;
       const tipX = Math.cos(a) * len, tipY = Math.sin(a) * len * 0.42 + len * 0.3;
       const bendX = Math.cos(a) * len * 0.55, bendY = Math.sin(a) * len * 0.75 - len * 0.16;
       const at = (t) => [cx + 2 * (1 - t) * t * bendX + t * t * tipX, cy + 2 * (1 - t) * t * bendY + t * t * tipY];
@@ -123,27 +123,29 @@ const PAINT = {
     for (const [dx, dy] of [[-0.016, 0.014], [0.018, 0.018], [0.002, 0.03]]) dab(c, cx + dx * h, cy + dy * h, h * 0.017, h * 0.018);
   } },
   cactus: { aspect: 0.62, paint(c, w, h, rng, p) {
-    const x = w / 2, flip = rng.next() < 0.5 ? -1 : 1;
-    const limb = (points, width) => {
-      for (const [tone, dx, k] of [[p.leaf[0], 0, 1], [p.leaf[1], -0.1, 0.72], [p.leaf[2], -0.2, 0.34]]) {
-        c.strokeStyle = tone; c.lineWidth = width * k; c.lineCap = c.lineJoin = 'round';
-        c.beginPath();
-        points.forEach(([px, py], i) => (i ? c.lineTo : c.moveTo).call(c, px + dx * width, py));
-        c.stroke();
+    const x = w / 2, flip = rng.next() < 0.5 ? -1 : 1, blooms = [];
+    // A limb is a curve that turns upward: from the trunk, out, then up.
+    const limb = (from, out, top, width) => {
+      const path = new Path2D(), bend = Math.min(Math.abs(out) * 0.9, h * 0.09);
+      path.moveTo(x, from);
+      if (out) path.bezierCurveTo(x + out * 0.75, from + h * 0.012, x + out, from - bend * 0.15, x + out, from - bend * 1.25);
+      path.lineTo(x + out, top);
+      c.lineCap = c.lineJoin = 'round';
+      const layer = (color, k, dx) => { c.save(); c.translate(dx * width, 0); c.strokeStyle = color; c.lineWidth = width * k; c.stroke(path); c.restore(); };
+      layer(p.leaf[0], 1, 0); layer(p.leaf[1], 0.8, -0.09); layer(p.leaf[2], 0.42, -0.2);
+      for (const dx of [-0.3, -0.06, 0.2]) layer(rgba(p.leaf[0], 0.55), 0.055, dx);
+      c.strokeStyle = 'rgba(255, 246, 214, 0.75)'; c.lineWidth = Math.max(0.6, h * 0.003);
+      for (let y = top; y < (out ? from - bend : h); y += h * 0.03) for (const dx of [-0.42, -0.18, 0.08, 0.36]) {
+        const px = x + out + dx * width, py = y + (rng.next() - 0.5) * h * 0.012;
+        c.beginPath(); c.moveTo(px - h * 0.005, py - h * 0.005); c.lineTo(px, py); c.lineTo(px + h * 0.005, py - h * 0.005); c.stroke();
       }
-      c.strokeStyle = rgba(p.leaf[0], 0.65); c.lineWidth = Math.max(0.5, width * 0.06);
-      for (const dx of [-0.05, 0.2]) {
-        c.beginPath();
-        points.forEach(([px, py], i) => (i ? c.lineTo : c.moveTo).call(c, px + dx * width, py));
-        c.stroke();
-      }
+      blooms.push([x + out, top - width * 0.48]);
     };
-    limb([[x, h], [x, h * 0.12]], h * 0.11);
-    const arm = (side, low, high, out) => limb([[x, low * h], [x + side * out * h, low * h], [x + side * out * h, high * h]], h * 0.075);
-    arm(flip, 0.62, 0.32, 0.2);
-    arm(-flip, 0.5, 0.26, 0.17);
-    c.fillStyle = '#f0708a';
-    for (const [dx, y] of [[0, 0.065], [0.2 * flip, 0.28], [-0.17 * flip, 0.22]]) dab(c, x + dx * h, y * h, h * 0.02, h * 0.016);
+    const reach = () => h * (0.17 + rng.next() * 0.035);
+    limb(h * (0.56 + rng.next() * 0.06), -flip * reach(), h * (0.24 + rng.next() * 0.08), h * 0.072);
+    limb(h * (0.68 + rng.next() * 0.05), flip * reach(), h * (0.36 + rng.next() * 0.1), h * 0.066);
+    limb(h * 1.05, 0, h * 0.08, h * 0.112);
+    for (const [bx, by] of blooms) for (const [dx, dy, color] of [[-0.012, 0.004, '#e8577a'], [0.012, 0.004, '#e8577a'], [0, -0.004, '#ff8fa3']]) { c.fillStyle = color; dab(c, bx + dx * h, by + dy * h, h * 0.011, h * 0.013); }
   } },
   bush: { aspect: 1.7, paint(c, w, h, rng, p) {
     for (const [dx, y, r] of [[-0.42, 0.66, 0.32], [0.42, 0.68, 0.31], [0.02, 0.55, 0.42]]) {
@@ -218,20 +220,25 @@ const PAINT = {
       const a = Math.PI + Math.PI * i / n, r = 0.82 + rng.next() * 0.18;
       ring.push([w / 2 + Math.cos(a) * w * 0.47 * r, h + Math.sin(a) * h * 0.95 * r]);
     }
-    const face = c.createLinearGradient(w * 0.15, 0, w * 0.8, h);
-    face.addColorStop(0, p.stone[2]); face.addColorStop(0.45, p.stone[1]); face.addColorStop(1, p.stone[0]);
-    c.fillStyle = face;
-    c.beginPath(); c.moveTo(ring[0][0], h); for (const q of ring) c.lineTo(...q); c.lineTo(ring[n][0], h); c.closePath(); c.fill();
-    c.save(); c.clip();
-    for (let i = 0; i < 34; i++) {
-      const x = rng.next() * w, y = rng.next() * h;
-      c.fillStyle = rgba(p.stone[x + y < (w + h) * 0.45 ? 2 : 0], 0.32);
-      c.beginPath(); c.moveTo(x, y); c.lineTo(x + h * 0.28, y - h * 0.06); c.lineTo(x + h * 0.16, y + h * 0.12); c.closePath(); c.fill();
+    // Broad facets, lit from the upper left, around a flatter front.
+    const front = ring.map(([x, y]) => [w * 0.47 + (x - w * 0.47) * (0.5 + rng.next() * 0.16), h * 1.02 + (y - h * 1.02) * (0.58 + rng.next() * 0.14)]);
+    const tone = (t) => (t < 0.5 ? mix(p.stone[0], p.stone[1], t * 2) : mix(p.stone[1], p.stone[2], Math.min(1, t * 2 - 1)));
+    const facet = (t, ...points) => { c.fillStyle = c.strokeStyle = tone(Math.max(0, Math.min(1, t))); c.lineWidth = 1; c.beginPath(); for (const q of points) c.lineTo(...q); c.closePath(); c.fill(); c.stroke(); };
+    c.save();
+    c.beginPath(); c.moveTo(ring[0][0], h); for (const q of ring) c.lineTo(...q); c.lineTo(ring[n][0], h); c.closePath(); c.clip();
+    for (let i = 0; i < n; i++) {
+      const at = Math.PI + Math.PI * (i + 0.5) / n, light = 0.5 - 0.27 * Math.cos(at) - 0.36 * Math.sin(at) - 0.04;
+      facet(light + (rng.next() - 0.5) * 0.12, ring[i], ring[i + 1], front[i]);
+      facet(light - 0.08 + (rng.next() - 0.5) * 0.12, ring[i + 1], front[i + 1], front[i]);
     }
+    const foot = [w * (0.32 + rng.next() * 0.1), h], edge = [w * (0.52 + rng.next() * 0.1), h * (0.6 + rng.next() * 0.1)];
+    facet(0.7, ...front.slice(0, 4), edge, foot);
+    facet(0.6, front[3], front[4], front[5], front[6], edge);
+    facet(0.42, edge, ...front.slice(6), [w * 0.6, h]);
+    facet(0.52, foot, edge, [w * 0.6, h]);
+    for (let i = 0; i < 26; i++) { c.fillStyle = rgba(p.stone[i % 2 ? 0 : 2], 0.3); dab(c, rng.next() * w, h * (0.25 + rng.next() * 0.75), h * 0.012, h * 0.009); }
     if (p.snow) { c.fillStyle = p.snow; dab(c, w * 0.44, h * 0.08, w * 0.36, h * 0.2, -0.08); }
     c.restore();
-    c.strokeStyle = rgba(p.stone[0], 0.8); c.lineWidth = Math.max(0.7, h * 0.03);
-    c.beginPath(); c.moveTo(w * 0.52, h * 0.2); c.lineTo(w * 0.6, h * 0.5); c.lineTo(w * 0.54, h * 0.82); c.stroke();
   } },
   lamp: { aspect: 0.42, paint(c, w, h) {
     const x = w * 0.34, iron = c.createLinearGradient(x - h * 0.02, 0, x + h * 0.02, 0);
