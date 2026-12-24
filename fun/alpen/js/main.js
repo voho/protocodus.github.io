@@ -2046,6 +2046,19 @@ function ringTheHour(phase) {
   if (!first && game.mode === 'playing' && BELL_PHASES.includes(phase)) audio.bell(4);
 }
 
+// Something of the mountain's own every so often, louder than nothing only
+// because the wind is not: at speed it is lost in it, as it should be.
+let nextVoice = 12;
+function mountainVoices(dt, w) {
+  nextVoice -= dt;
+  if (nextVoice > 0) return;
+  nextVoice = 14 + Math.random() * 20;
+  const pan = (Math.random() < 0.5 ? -1 : 1) * (0.3 + Math.random() * 0.5);
+  if (w.storm > 0.45) audio.creak(pan);
+  else if (w.night > 0.6) audio.owl(pan);
+  else if (w.night < 0.2) audio.chough(pan);
+}
+
 const onWildlifeNear = (x, z, kind) => {
   if (game.mode === 'playing' && (rider.state === 'ride' || rider.state === 'air')) {
     // Use the last drawn view: world X reverses the cue on a traverse, and
@@ -2222,6 +2235,7 @@ function frame(now) {
     const w = weather.update(dt);
     updateWeatherAudio(w);
     ringTheHour(w.phase);
+    mountainVoices(dt, w);
     retro.setGrade(w, dt);
     // Falling snow is fresh snow: progressively softer, slower and easier to
     // wash out on. The endpoints stay arcade-readable rather than punitive.

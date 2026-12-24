@@ -499,7 +499,16 @@ export function createAudio() {
      to get one: a run started from the pad has no user activation, its
      resume is refused, and the game goes on playing into the frozen clock
      until the next key or tap. */
-  function tone(freq, endFreq, dur, level, type = 'sine', delay = 0) {
+  // Where a sound goes on its way out: straight, or by one ear first
+  function towards(pan) {
+    if (!pan || !ctx.createStereoPanner) return master;
+    const panner = ctx.createStereoPanner();
+    panner.pan.setValueAtTime(pan, now());
+    panner.connect(master);
+    return panner;
+  }
+
+  function tone(freq, endFreq, dur, level, type = 'sine', delay = 0, pan = 0) {
     if (!started || !ctx || parked || ctx.state !== 'running') return;
     const gain = level * EVENT_LEVEL;
     const t = now() + delay;
@@ -511,7 +520,7 @@ export function createAudio() {
     g.gain.setValueAtTime(0, t);
     g.gain.linearRampToValueAtTime(gain, t + 0.012);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g).connect(master);
+    o.connect(g).connect(towards(pan));
     o.start(t);
     o.stop(t + dur + 0.05);
     trackShot(o, g, t, dur, gain, 0.012);
@@ -873,6 +882,29 @@ export function createAudio() {
           [1.5, 0.3, 1.5], [2, 0.45, 1.2], [2.67, 0.14, 0.6]]) {
           tone(349.2 * ratio, 349.2 * ratio, last, 0.034 * level, 'sine', at);
         }
+      }
+    },
+
+    // The mountain when nothing is happening: a pair of choughs by day, an
+    // owl at night, and in a wind a trunk that creaks. All of it far off.
+    chough(pan) {
+      for (const [at, f, level] of [[0, 3300, 0.034], [0.21, 3150, 0.028], [0.9, 3500, 0.014], [1.08, 3380, 0.012]]) {
+        tone(f, f * 0.62, 0.17, level, 'triangle', at, pan);
+        tone(f * 1.52, f * 0.94, 0.12, level * 0.3, 'sine', at, pan);
+      }
+    },
+
+    owl(pan) {
+      for (const [at, dur, level] of [[0, 0.75, 0.05], [2.1, 0.16, 0.022], [2.42, 0.14, 0.03], [2.66, 1.1, 0.055]]) {
+        tone(610, 560, dur, level, 'sine', at, pan);
+        tone(1220, 1120, dur * 0.7, level * 0.12, 'sine', at, pan);
+      }
+    },
+
+    creak(pan) {
+      for (let i = 0, at = 0; i < 11; i++) {
+        burst(0.035, 420 + i * 26, 0.05 + 0.03 * Math.sin(i * 0.3), 'bandpass', 300, at, null, pan, 0, false);
+        at += 0.045 + 0.05 * Math.abs(i - 5) / 5;
       }
     },
 

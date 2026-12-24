@@ -10,6 +10,7 @@
    each other. */
 
 import { Rider } from './rider.js';
+import { createTrail } from './trail.js';
 import { createRiderModel } from './riderModel.js';
 import { archGeometry, bannerTexture, builtIn } from './bigair.js';
 import { corridorHalfAt, guideAt, heightAt } from './terrain.js';
@@ -114,8 +115,10 @@ export function createRivals(THREE, shading, world, spray, on) {
   // The rails are the player's: a rival who strayed onto one would be stuck to it
   const rider = new Rider(THREE, Object.assign(Object.create(world), { rails: () => [] }));
   const model = createRiderModel(THREE, shading);
+  // The line they cut is there to be followed
+  const trail = createTrail(THREE, shading);
   model.root.traverse((o) => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
-  group.add(model.root, model.shadow);
+  group.add(model.root, model.shadow, trail.mesh);
 
   const inflated = shading.apply(new THREE.MeshStandardMaterial({
     vertexColors: true, roughness: 0.55, emissive: '#ff7a3c', emissiveIntensity: 0,
@@ -147,7 +150,6 @@ export function createRivals(THREE, shading, world, spray, on) {
   const input = { turn: 0, turnIntent: 0, tuck: false, tuckAmount: 0, brake: false, brakeAmount: 0,
     jump: false, trickGrab: false, trickFlip: false };
   let time = 0;
-  let sprayAt = 0;
   let side = 0;
   let dressed = -1;
 
@@ -177,6 +179,7 @@ export function createRivals(THREE, shading, world, spray, on) {
 
   function reset(z) {
     run.reset(z);
+    trail.clear();
     dress();
   }
 
@@ -203,10 +206,6 @@ export function createRivals(THREE, shading, world, spray, on) {
       const ease = Math.max(-5, Math.min(4, (pace - rider.speed) * 0.7)) * dt;
       rider.vel.multiplyScalar(1 + ease / rider.speed);
     }
-    if (time - sprayAt > 0.05 && rider.grounded && rider.speed > 12 && Math.abs(input.turn) > 0.25) {
-      sprayAt = time;
-      spray.burst(p, -rider.vel.x * 0.06 - Math.sign(input.turn) * 1.6, -rider.vel.z * 0.06, 3, 0.35);
-    }
   }
 
   function update(dt, player, weather, camera, ready) {
@@ -214,7 +213,6 @@ export function createRivals(THREE, shading, world, spray, on) {
     if (event === 'start') {
       rider.vel.copy(player.heading).setLength(Math.max(9, player.speed * 0.95));
       time = 0;
-      sprayAt = 0;
     }
     if (event) on[event](run, rider);
     if (run.phase !== 'waiting' && dt > 0) drive(dt, player);
@@ -226,6 +224,8 @@ export function createRivals(THREE, shading, world, spray, on) {
 
     const d = Math.hypot(rider.pos.x - player.pos.x, rider.pos.z - player.pos.z);
     const near = d < 420;
+    // Their spray comes out of the player's pool, so only where it can be seen
+    if (dt > 0) trail.update(rider, dt, d < 70 && rider.state === 'ride' ? spray.edgeSample : null);
     model.root.visible = model.shadow.visible = near;
     if (near) model.update(rider, dt, weather, null);
     tag.visible = near && d > 4 && d < 240;
