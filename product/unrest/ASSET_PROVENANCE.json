@@ -2,19 +2,19 @@
  "product": "Unrest",
  "availability": "in_development",
  "development_panels": {
-  "reviewed": "2026-12-16",
-  "build_version": "1.0.0f4",
-  "version_on_panel": "1.0.0f4",
+  "reviewed": "2026-12-24",
+  "build_version": "1.0.0f9",
+  "version_on_panel": "1.0.0f9",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "0675b16c910c7f5a556ddf25926da89c16d23825",
-  "note": "The 1.0.0f4 panels in dist/ on Rack origin/main (0675b16c9), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
+  "source_commit": "12772a52aec0b3208aeaac0474549cab89e08617",
+  "note": "The panels in dist/ on Rack origin/main (12772a52a), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
   "assets": [
    {
     "file": "unrest-rack-front.webp",
-    "sha256": "fa2a5361dc792224d69444e82dc122f3e277124d57afffd4afb4fcf5e07b03a7",
+    "sha256": "a19824c787d688f78fe61a667d17e4dda8376e73504565de5178208346ce8d2a",
     "source": "dist/Unrest_Front.png",
-    "source_sha256": "9ad81d63474ad2f151c0ec1d963c727dc2183c6286040130f6ac99cfb85cb5fe",
+    "source_sha256": "898b499d18b842e5ed54856aff6f6fcb65aacdadcc36dc79f981cb136663269e",
     "pixels": [
      1508,
      1104
@@ -22,9 +22,9 @@
    },
    {
     "file": "unrest-rack-rear.webp",
-    "sha256": "fe9ab25ad5fb2ea1ef6159df27e75cc4aa0561ece266bd2a8c18d95a4c1df4bd",
+    "sha256": "c999d3b10429cf1b1bca76eb763657ac141d89636315302b0b64f3849831440e",
     "source": "dist/Unrest_Back.png",
-    "source_sha256": "75dc97b0c5db59701130db6ba97db6471e11db636f5a756d332bdf358077d825",
+    "source_sha256": "fe18a701167e744f195537f42ebf770ac8aba99bf50833e2a6d3268c672c6f60",
     "pixels": [
      1508,
      1104
@@ -32,17 +32,17 @@
    }
   ],
   "earlier": {
-   "build_version": "1.0.0f2",
-   "version_on_panel": "1.0.0f2",
-   "source_commit": "487a12e5b05c7020747ef3998059aaf7069e24dc"
+   "build_version": "1.0.0f4",
+   "version_on_panel": "1.0.0f4",
+   "source_commit": "0675b16c910c7f5a556ddf25926da89c16d23825"
   }
  },
  "cover": {
   "file": "Unrest_Thumbnail_800.png",
-  "sha256": "0d706f44e9c2b6ad6bdbeca207971132d3dd3d81b093bb2a41274ccf9eb13009",
+  "sha256": "08a5673eacc182f5ca1c69df4a5f770eb42d2e1d3fdd28fcb02001b5fb30e421",
   "source": "dist/Unrest_Thumbnail_800.png",
-  "source_sha256": "0d706f44e9c2b6ad6bdbeca207971132d3dd3d81b093bb2a41274ccf9eb13009",
-  "source_commit": "ebbfa1be29a15aaca23048cfce179a0b64064947",
+  "source_sha256": "08a5673eacc182f5ca1c69df4a5f770eb42d2e1d3fdd28fcb02001b5fb30e421",
+  "source_commit": "12772a52aec0b3208aeaac0474549cab89e08617",
   "pixels": [
    800,
    800

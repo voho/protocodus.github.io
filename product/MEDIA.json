@@ -1,8 +1,22 @@
 {
-  "verified_at": "2026-12-22",
+  "verified_at": "2026-12-24",
   "youtube_channel": "https://www.youtube.com/@protocodus",
   "soundcloud_profile": "https://soundcloud.com/protocodus",
   "videos": [
+    {
+      "id": "aglMxTcjKU0",
+      "title": "Protocodus Fluxor for Reason | Hear a Beat Bounce, Bend and Spin",
+      "product": "fluxor",
+      "url": "https://www.youtube.com/watch?v=aglMxTcjKU0",
+      "kind": "video"
+    },
+    {
+      "id": "qRNfpWMG9Ww",
+      "title": "Physical Modelling Explained With One Piano Note | Protocodus Keyra 3.7.2",
+      "product": "keyra",
+      "url": "https://www.youtube.com/watch?v=qRNfpWMG9Ww",
+      "kind": "video"
+    },
     {
       "id": "LL5CLVd7eZs",
       "title": "I Made Drums Play Chords 🤯 | Protocodus ReForm for Reason",
