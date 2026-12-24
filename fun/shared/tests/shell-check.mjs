@@ -43,7 +43,7 @@ let clock = 0, tick;
 const context = vm.createContext({
   document, window, location, dailySeed, THEMES, ...journey,
   createJourney: (game) => journey.createJourney(game, { getItem: (key) => storage.get(key), setItem: (key, value) => storage.set(key, value) }),
-  createMap: () => ({ open() {} }), randomSeed: () => 'newseed',
+  createMap: () => ({ open() {} }), createAlbum: () => ({ count: 0, collect: () => [], open() {} }), picture: () => '', STICKERS: [], randomSeed: () => 'newseed',
   history: { replaceState(_state, _title, hash) { location.hash = hash; } },
   localStorage: { getItem: (key) => storage.get(key), setItem: (key, value) => storage.set(key, value) },
   performance: { now: () => clock }, setInterval(callback) { tick = callback; },

@@ -720,19 +720,22 @@ export function createScenery(renderer, name, { light, sparse = false, reduced =
   const dummy = new THREE.Object3D(), place = new THREE.Vector4();
   // When each creature last took fright, and which way it ran.
   const frights = Array.from({ length: count }, () => ({ at: -9, x: 0, z: 0 }));
+  /* Where a creature is, running away included. */
+  function locate(member, now) {
+    travel(gang, member, now, place);
+    const fright = frights[member], p = (now - fright.at) / FRIGHT;
+    if (p >= 1) return;
+    const away = Math.sin(p * Math.PI) * 1.4;
+    place.x += fright.x * away;
+    place.z += fright.z * away;
+    place.y += Math.abs(Math.sin(p * Math.PI * 3)) * (1 - p) * 0.6;
+    place.w += Math.sin(p * Math.PI) * 2.4;
+  }
   function update(now) {
     time.value = now;
     for (const { mesh, members } of flocks) {
       members.forEach((member, slot) => {
-        travel(gang, member, now, place);
-        const fright = frights[member], p = (now - fright.at) / FRIGHT;
-        if (p < 1) {
-          const away = Math.sin(p * Math.PI) * 1.4;
-          place.x += fright.x * away;
-          place.z += fright.z * away;
-          place.y += Math.abs(Math.sin(p * Math.PI * 3)) * (1 - p) * 0.6;
-          place.w += Math.sin(p * Math.PI) * 2.4;
-        }
+        locate(member, now);
         dummy.position.set(place.x, place.y, place.z);
         dummy.rotation.set(0, place.w, gang.path === 'march' ? Math.sin(now * 5 + member * 2.4) * 0.12 : 0);
         dummy.scale.setScalar(gang.size);
@@ -753,10 +756,10 @@ export function createScenery(renderer, name, { light, sparse = false, reduced =
     scare(x, z) {
       let hit = false;
       for (let i = 0; i < count; i++) {
-        travel(gang, i, time.value, place);
+        locate(i, time.value);
         const dx = place.x - x, dz = place.z - z, distance = Math.hypot(dx, dz);
+        hit ||= distance < 0.7;
         if (distance > 1.7 || time.value - frights[i].at < FRIGHT) continue;
-        hit ||= distance < 0.6;
         Object.assign(frights[i], { at: time.value, x: dx / (distance || 1), z: dz / (distance || 1) });
       }
       return hit;

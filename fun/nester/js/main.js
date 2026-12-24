@@ -20,7 +20,7 @@ const status = document.querySelector('[data-status]');
 let retheme = null, shell = null;
 const themes = createThemeSwitch({ fallback: 'arctic', onChange: (theme) => retheme?.(theme), onPick: (theme) => shell?.toast(theme.label) });
 const sound = createSound('nester');
-const stage = createStage(canvas, { theme: themes.current, onPoke: sound.poke });
+const stage = createStage(canvas, { theme: themes.current, onPoke: (what) => { sound.poke(what); if (what === 'creature') shell?.meet(); } });
 if (!stage) {
   loading.classList.add('failed');
   loading.querySelector('[data-loading-text]').textContent = 'Nester needs WebGL 2, which this browser or device does not provide.';

@@ -32,6 +32,7 @@
   <link rel="modulepreload" href="/assets/vendor/three/three.core.min.js">
   <link rel="modulepreload" href="../shared/stage.js">
   <link rel="modulepreload" href="../shared/shell.js">
+  <link rel="modulepreload" href="../shared/album.js">
   <link rel="modulepreload" href="../shared/slab.js">
   <link rel="modulepreload" href="../shared/tiles.js">
   <link rel="modulepreload" href="../shared/themes.js">
@@ -190,6 +191,7 @@
       <p class="win-stars" data-win-stars role="img"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.6 2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4l-5.8 3.1 1.1-6.5L2.6 9.4l6.5-.9z"/></svg><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.6 2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4l-5.8 3.1 1.1-6.5L2.6 9.4l6.5-.9z"/></svg><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.6 2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4l-5.8 3.1 1.1-6.5L2.6 9.4l6.5-.9z"/></svg></p>
       <p class="win-time" data-win-time>0:00</p>
       <p data-win-note></p>
+      <p class="win-stickers" data-win-stickers hidden></p>
       <div class="card-actions">
         <button type="button" class="btn btn-primary tool" data-action="next" data-analytics-cta="win_next_puzzle" data-analytics-action="next"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg><span>Next</span></button>
         <button type="button" class="btn btn-ghost tool" data-action="win-map" hidden data-analytics-cta="win_map" data-analytics-action="open_map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 6.5 9 4l6 2.5L20.5 4v13.5L15 20l-6-2.5-5.5 2.5z" fill="currentColor" fill-opacity="0.18"/><path d="M9 4v13.5M15 6.5V20"/></svg><span>Map</span></button>
@@ -205,9 +207,21 @@
       <header class="map-head">
         <h2 id="map-title">Adventure map</h2>
         <p class="map-total"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.6 2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4l-5.8 3.1 1.1-6.5L2.6 9.4l6.5-.9z"/></svg><span data-map-total></span></p>
+        <button type="button" class="btn btn-ghost album-btn" data-action="album" aria-label="Sticker album" title="Sticker album" data-analytics-cta="map_album" data-analytics-action="open_album"><i class="sticker" style="--x: 3; --y: 0"></i><span></span></button>
         <form method="dialog"><button type="submit" class="icon-btn" aria-label="Close the map" data-analytics-cta="map_close" data-analytics-action="close_map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></form>
       </header>
       <div class="worlds" data-worlds></div>
+    </div>
+  </dialog>
+
+  <dialog data-dialog="album" aria-labelledby="album-title">
+    <div class="card map-card">
+      <header class="map-head">
+        <h2 id="album-title">Sticker album</h2>
+        <p class="map-total" data-sticker-count></p>
+        <form method="dialog"><button type="submit" class="icon-btn" aria-label="Close the album" data-analytics-cta="album_close" data-analytics-action="close_album"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></form>
+      </header>
+      <div class="pages" data-pages></div>
     </div>
   </dialog>
 

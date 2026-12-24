@@ -16,6 +16,7 @@ node fun/shared/tests/shell-check.mjs
 node fun/shared/tests/stage-check.mjs
 node fun/shared/tests/scenery-check.mjs
 node fun/shared/tests/journey-check.mjs
+node fun/shared/tests/album-check.mjs
 node fun/nester/tests/puzzle-check.mjs
 node fun/nester/tests/interaction-check.mjs
 node fun/nester/tests/board-render-check.mjs

@@ -4,6 +4,7 @@ import { randomSeed } from './rng.js';
 import { THEMES, dailySeed } from './themes.js';
 import { WORLDS, LEVELS_PER_WORLD, TO_OPEN_NEXT, createJourney } from './journey.js';
 import { createMap } from './map.js';
+import { createAlbum, picture, STICKERS } from './album.js';
 
 const DIFFICULTIES = ['easy', 'medium', 'hard'];
 // The curtain between two worlds: how long it takes to close, and stays.
@@ -196,6 +197,9 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo 
     win.querySelector('[data-action="harder"]').hidden = rushAgain || Boolean(level) || difficulty === 'hard';
     win.querySelector('[data-action="win-map"]').hidden = !level && !rushAgain;
     win.querySelector('[data-action="stay"]').hidden = rushAgain;
+    const fresh = album.collect(), row = win.querySelector('[data-win-stickers]');
+    row.hidden = !fresh.length;
+    row.innerHTML = fresh.slice(0, 3).map((sticker) => `<i class="sticker" style="${picture(sticker)}"></i>`).join('') + `<b>New sticker${fresh.length > 1 ? 's' : ''}!</b>`;
     if (!win.open) win.showModal();
   }
 
@@ -243,6 +247,17 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo 
     isFirst: () => Boolean(level) && level.index === 0 && level.world === WORLDS[0] && !journey.stars(level.world, 0),
     guide(points) { if (!reduced) handTimer = setTimeout(() => moveHand(points), 1500); },
     hat: (world) => journey.hat(world),
+    /* The player tapped a creature of this world; the first time it leaves a sticker. */
+    meet() {
+      const id = `${document.body.dataset.world}-creature`, sticker = album.collect(id).find((earned) => earned.id === id);
+      if (!sticker) return;
+      sound.number(4);
+      const note = document.createElement('p');
+      note.className = 'found';
+      note.innerHTML = `<i class="sticker" style="${picture(sticker)}"></i><b>New sticker!</b>`;
+      note.addEventListener('animationend', (event) => { if (event.target === note) note.remove(); });
+      pops.append(note);
+    },
     /* True the first time it is asked about `key`, ever. */
     once(key) { if (read(`met-${key}`)) return false; store(`met-${key}`, '1'); return true; },
     /* Keep an unfinished board; null forgets it. */
@@ -338,7 +353,10 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo 
   radios.forEach((radio) => radio.addEventListener('change', () => { if (radio.checked && (level || radio.value !== difficulty)) shell.fresh(radio.value); }));
   newButton.addEventListener('click', () => { advance(); focusBoard(); });
   const map = createMap({ journey, dialog: $('[data-dialog="map"]'), onPick: (world, index) => { travel(world, index); focusBoard(); } });
-  const openMap = () => { pauseClock(); if (win.open) win.close(); map.open(level); };
+  const album = createAlbum({ dialog: $('[data-dialog="album"]') });
+  const albumButton = $('[data-action="album"]');
+  albumButton.addEventListener('click', () => album.open());
+  const openMap = () => { pauseClock(); if (win.open) win.close(); album.collect(); albumButton.querySelector('span').textContent = `${album.count} / ${STICKERS.length}`; map.open(level); };
   $('[data-action="map"]').addEventListener('click', openMap);
   win.querySelector('[data-action="win-map"]').addEventListener('click', openMap);
   $('[data-dialog="map"]').addEventListener('close', () => { resumeClock(); focusBoard(); });
