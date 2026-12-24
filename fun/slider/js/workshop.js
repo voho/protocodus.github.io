@@ -90,7 +90,6 @@ export function createWorkshop(game) {
       cursor = game.puzzle.start[0] + 2;
       judge();
       game.shell.setSize(game.puzzle.size);
-      game.shell.setFeedback('Draw to add a piece. Tap a square to change it.');
       // A stroke down across the cart's road, to begin with.
       if (game.puzzle.pieces.length === 1) game.shell.guide(() => [9, 15, 21].map((cell) => stage.project(game.board.centre(cell))));
     },

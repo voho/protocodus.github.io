@@ -27,6 +27,13 @@ const surfaces = [
 const games = (process.env.GAMES || 'zipper,patcher,nester,slider').split(',');
 const boards = { zipper, patcher, nester, slider }, HARD_SIZE = { zipper: 7, patcher: 9, nester: 8, slider: 6 };
 // What the progress bar counts up to on a board of `size`.
+// What to draw in the workshop, and what the board it makes says.
+const OWN = {
+  zipper: { strokes: [[14, 17, 35, 31]], shows: 'Next: 2 of 3' },
+  patcher: { strokes: [[0, 7], [2, 5], [12, 26]], shows: '0 / 3 patches' },
+  nester: { strokes: [[0], [8], [16], [19], [27], [35]], shows: '6 still looking' },
+  slider: { strokes: [[9, 21]], shows: 'Best: 2 moves' },
+};
 const progressMax = (game, size) => game === 'nester' ? size : game === 'slider' ? size - 2 : size * size;
 const report = [];
 const failures = [];
@@ -202,18 +209,22 @@ for (const name of engines) {
           await page.waitForFunction(() => location.hash === '#jungle-1' && document.body.dataset.world === 'jungle');
           await checkBounds(page, 4);
           if (screenshotDirectory) await page.screenshot({ path: join(screenshotDirectory, `${name}-${game}-${surface.name}.png`) });
-          if (game === 'slider') {
-            // The workshop: a stroke across the cart's road, then the board is played.
+          {
+            // The workshop: something is drawn, then the board it makes is played.
             await page.locator('[data-action="map"]').click();
             await page.locator('[data-action="build"]').click();
-            const from = await cellPoint(page, 9), to = await cellPoint(page, 21);
-            await page.mouse.move(from.x, from.y);
-            await page.mouse.down();
-            await page.mouse.move(to.x, to.y, { steps: 3 });
-            await page.mouse.up();
-            await page.waitForFunction(() => location.hash === '#own-09d');
+            await checkBounds(page, 6);
+            for (const stroke of OWN[game].strokes) {
+              for (const [i, cell] of stroke.entries()) {
+                const { x, y } = await cellPoint(page, cell);
+                await page.mouse.move(x, y, { steps: 3 });
+                if (!i) await page.mouse.down();
+              }
+              await page.mouse.up();
+            }
+            await page.waitForFunction(() => document.body.classList.contains('building') && !document.querySelector('[data-action="new"]').disabled);
             await page.locator('[data-action="new"]').click();
-            await page.waitForFunction(() => document.querySelector('[data-progress-detail]').textContent === 'Best: 2 moves');
+            await page.waitForFunction((text) => !document.body.classList.contains('building') && document.querySelector('[data-progress-detail]').textContent === text, OWN[game].shows);
           }
           assert.deepEqual(errors, [], `${game}: browser errors`);
           const result = `${name} · ${surface.name} · ${game}: ready in ${bootMs} ms, ${surface.solve ? 'solved and reset' : 'responsive bounds'}, hard ${hardSize}×${hardSize}, adventure map, coarse=${coarse}`;

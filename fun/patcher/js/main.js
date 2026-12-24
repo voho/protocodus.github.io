@@ -6,7 +6,7 @@ import { createShell } from '../../shared/shell.js';
 import { waitForFont } from '../../shared/slab.js';
 import { randomSeed } from '../../shared/rng.js';
 import { createThemeSwitch } from '../../shared/themes.js';
-import { generate, generateLevel, cellCount, cluesInside, rejectReason, isSolved, hint, overlaps } from './puzzle.js';
+import { generate, generateLevel, cellCount, cluesInside, rejectReason, isSolved, hint, overlaps, blankOwn, encodeOwn, decodeOwn, puzzleFromOwn, OWN_LEAST } from './puzzle.js';
 import { createBoard } from './board.js';
 
 const REASONS = {
@@ -87,6 +87,16 @@ async function boot() {
   function announce() {
     if (!puzzle) return;
     const covered = patches.reduce((sum, patch) => sum + patch.w * patch.h, 0);
+    if (shell?.building) {
+      status.textContent = `${patches.length} patches.`;
+      shell.keepOwn(encodeOwn(puzzle.world, patches));
+      shell.setReady(patches.length >= OWN_LEAST);
+      shell.setSize(puzzle.size);
+      shell.setUndoAvailable(undo.length > 0);
+      shell.setProgress(covered, cellCount(puzzle), patches.length < OWN_LEAST ? `${OWN_LEAST} patches or more` : 'Ready to play');
+      if (!patches.length) shell.guide(() => [7, 15].map((cell) => stage.project(board.centre(cell))));
+      return;
+    }
     status.textContent = solved ? 'Solved.' : `${patches.length} of ${puzzle.clues.length} patches placed. ${covered} of ${cellCount(puzzle)} cells covered.`;
     // A rule met for the first time is explained once.
     if (shell && explained !== puzzle) {
@@ -103,10 +113,13 @@ async function boot() {
     shell?.setUndoAvailable?.(!solved && undo.length > 0);
   }
 
-  function start(difficulty, seed, { level = null, world, kept = null, assisted: helped = false } = {}) {
+  function start(difficulty, seed, { level = null, own = null, world, kept = null, assisted: helped = false } = {}) {
     clearTimeout(winTimer);
+    // A board being built is shown with the patches drawn so far.
+    const drawn = own?.building && decodeOwn(own.code);
     try {
-      puzzle = level ? generateLevel(level.world, level.index) : generate(difficulty, seed);
+      puzzle = drawn ? blankOwn(drawn.world, drawn.rects) : own ? puzzleFromOwn(own.code) : level ? generateLevel(level.world, level.index) : generate(difficulty, seed);
+      if (drawn) kept = puzzle.solution;
     } catch (error) {
       // An unverified board must not reach the table. Retry next turn
       // with a fresh seed, including during initial startup.
@@ -117,7 +130,7 @@ async function boot() {
     cancelSelection();
     board?.dispose();
     board = null;
-    themes.pin(world);
+    themes.pin(world || puzzle.world);
     sound.setWorld(themes.name);
     const theme = themes.current;
     board = createBoard(stage, puzzle, { accent: theme.accent, fx, theme });
@@ -150,6 +163,24 @@ async function boot() {
     for (const patch of patches) board.place(patch, colourFor(patch.clue), null, true);
     if (solved) board.wakeAll();
     if (cursor >= 0) board.hover(cursor);
+  }
+
+  /* While the player builds, every patch changes the board itself. */
+  function redraw(rects, fresh = false) {
+    puzzle = blankOwn(puzzle.world, rects);
+    patches = puzzle.solution;
+    const added = fresh && patches.pop();
+    rebuild();
+    if (added) {
+      patches.push(added);
+      board.place(added, colourFor(added.clue), () => stage.kick(0.35));
+    }
+    announce();
+  }
+  function draw(rects, fresh) {
+    undo.push(patches);
+    if (fresh) sound.place(1); else sound.lift();
+    redraw(rects, fresh);
   }
 
   function finish() {
@@ -186,6 +217,7 @@ async function boot() {
   }
 
   function placeOver(patch) {
+    if (shell.building) { draw([...patches.filter((other) => !overlaps(other, patch)), patch], true); return; }
     const replaced = patches.filter((p) => overlaps(p, patch));
     for (const old of replaced) lift(old, false);
     undo.push({ type: 'place', patch, replaced });
@@ -195,6 +227,7 @@ async function boot() {
   }
 
   function lift(patch, record = true) {
+    if (shell.building) { draw(patches.filter((other) => other !== patch)); return; }
     patches = patches.filter((p) => p !== patch);
     if (record) undo.push({ type: 'lift', patch });
     board.lift(patch.clue);
@@ -218,7 +251,7 @@ async function boot() {
   }
 
   // A new patch may be drawn over placed ones; it replaces them on landing.
-  const reasonFor = (rect) => rejectReason(puzzle, [], rect);
+  const reasonFor = (rect) => (shell?.building ? (rect.w * rect.h === 1 ? 'single' : null) : rejectReason(puzzle, [], rect));
   function preview(rect) {
     const reason = reasonFor(rect);
     board.preview(rect, reason === null);
@@ -367,11 +400,13 @@ async function boot() {
   };
   shell = createShell({
     storageKey: 'patcher', sound,
+    isOwn: (code) => decodeOwn(code)?.rects.length >= OWN_LEAST,
     onNew: start,
     onReset() {
       if (!board) return;
       clearTimeout(winTimer);
       cancelSelection();
+      if (shell.building) { draw([]); return; }
       board.clearHint?.();
       if (solved) solved = false;
       for (const patch of patches.slice()) board.lift(patch.clue);
@@ -388,6 +423,7 @@ async function boot() {
       cancelSelection();
       const last = undo.pop();
       if (!last) return;
+      if (shell.building) { sound.back(); redraw(last); return; }
       if (last.type === 'place') {
         lift(last.patch, false);
         for (const old of last.replaced || []) place(old, false);

@@ -16,6 +16,7 @@
    is taken, and `hidden` cells, whose number is a secret: the board can be
    solved knowing only which numbers are missing. */
 import { createRng } from '../../shared/rng.js';
+import { WORLDS } from '../../shared/journey.js';
 
 export const DIFFICULTIES = {
   easy: { size: 5, numbers: [4, 5], maxNumbers: 7, decorWalls: [0, 0], maxWalls: 0, fixWithWalls: 0 },
@@ -363,7 +364,11 @@ function attempt(difficulty, seed, spec, rng) {
     rng.shuffle(free);
     walls.push(...free.slice(0, decor));
   }
-  let puzzle = build(difficulty, seed, n, path, positions, walls, twists);
+  return settle(build(difficulty, seed, n, path, positions, walls, twists), spec, rng, positions, walls, path, twists);
+}
+
+/* Add numbers and walls to `puzzle` until its own path is the only one, or null. */
+function settle(puzzle, spec, rng, positions, walls, path, twists) {
   for (let round = 0; round < 24; round++) {
     const { solutions, exhausted } = solve(puzzle, 2);
     if (exhausted) return null;
@@ -395,6 +400,60 @@ export function generateLevel(world, index) {
     if (puzzle) return puzzle;
   }
   throw new Error(`Zipper: no board for ${world} ${index + 1}`);
+}
+
+/* ---------- boards of the player's own ---------- */
+
+const OWN_SIZE = 6;
+/* The shortest line that makes a puzzle. */
+export const OWN_LEAST = 8;
+const TURNS = [-OWN_SIZE, 1, OWN_SIZE, -1];
+
+/* The board a line is drawn on, from any cell and with nothing in its way. */
+export function blankOwn(world, start) {
+  const puzzle = build('own', '', OWN_SIZE, [start], [0], []);
+  return { ...puzzle, world };
+}
+
+/* A line as a code short enough for a link: the world, the first cell, then
+   a letter for every two steps and one for a last single step. */
+export function encodeOwn(world, path) {
+  const turns = path.slice(1).map((cell, i) => TURNS.indexOf(cell - path[i]));
+  let code = WORLDS.indexOf(world).toString(36) + path[0].toString(36);
+  for (let i = 0; i < turns.length; i += 2) code += String.fromCharCode(97 + (i + 1 < turns.length ? turns[i] * 4 + turns[i + 1] : 16 + turns[i]));
+  return code;
+}
+
+/* { world, path } of a code, or null when it is not one. */
+export function decodeOwn(code) {
+  const world = WORLDS[parseInt(code[0], 36)];
+  if (!world || !/^.([0-9a-z][a-p]*[q-t]?)?$/.test(code)) return null;
+  // The world alone is a board not begun.
+  const path = [parseInt(code[1] ?? 'e', 36)];
+  for (const letter of code.slice(2)) {
+    const value = letter.charCodeAt(0) - 97;
+    for (const turn of value < 16 ? [value >> 2, value & 3] : [value - 16]) {
+      const next = path.at(-1) + TURNS[turn];
+      if (!gridNeighbours(OWN_SIZE, path.at(-1)).includes(next) || path.includes(next)) return null;
+      path.push(next);
+    }
+  }
+  return { world, path };
+}
+
+/* The puzzle a line makes: cells it leaves out become obstacles, and it gets
+   enough numbers and walls to be the only way. */
+export function puzzleFromOwn(code) {
+  const { world, path } = decodeOwn(code), N = path.length;
+  const twists = { holes: Array.from({ length: OWN_SIZE ** 2 }, (_, cell) => cell).filter((cell) => !path.includes(cell)) };
+  const spec = { maxNumbers: 12, maxWalls: 14, fixWithWalls: 0.5 };
+  for (let tries = 0; ; tries++) {
+    const rng = createRng(`zipper:own:${code}:${tries}`), positions = spreadNumbers(N, Math.max(3, Math.round(N / 6)), rng), walls = [];
+    const first = build('own', code, OWN_SIZE, path, positions, walls, twists);
+    // A line nothing can pin down is still a puzzle, only with more than one way.
+    const puzzle = settle(first, spec, rng, positions, walls, path, twists) || (tries > 8 && first);
+    if (puzzle) return { ...puzzle, world };
+  }
 }
 
 /* ---------- play ---------- */

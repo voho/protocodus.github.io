@@ -6,7 +6,7 @@ import { createShell } from '../../shared/shell.js';
 import { waitForFont } from '../../shared/slab.js';
 import { randomSeed } from '../../shared/rng.js';
 import { createThemeSwitch } from '../../shared/themes.js';
-import { generate, generateLevel, canStep, isSolved, hint, straightLine, through, cellCount } from './puzzle.js';
+import { generate, generateLevel, canStep, isSolved, hint, straightLine, through, cellCount, blankOwn, encodeOwn, decodeOwn, puzzleFromOwn, OWN_LEAST } from './puzzle.js';
 import { createBoard } from './board.js';
 
 const PRAISE = ['Nice!', 'Great!', 'Sweet!', 'Super!', 'Wow!', 'Amazing!', 'Brilliant!'];
@@ -60,6 +60,16 @@ async function boot() {
 
   function announce() {
     if (!puzzle) return;
+    if (shell?.building) {
+      status.textContent = `${path.length} cells.`;
+      shell.keepOwn(encodeOwn(puzzle.world, path));
+      shell.setReady(path.length >= OWN_LEAST);
+      shell.setSize(puzzle.size);
+      shell.setUndoAvailable(path.length > 1);
+      shell.setProgress(path.length, N(), path.length < OWN_LEAST ? 'Make it longer' : 'Ready to play');
+      if (path.length === 1) shell.guide(() => (path[0] % puzzle.size < 3 ? [0, 1, 2] : [0, -1, -2]).map((by) => stage.project(board.centre(path[0] + by))));
+      return;
+    }
     let next = 1;
     for (const cell of path) if (puzzle.numbers[cell]) next = puzzle.numbers[cell] + 1;
     next = Math.min(next, puzzle.waypoints.length);
@@ -79,9 +89,12 @@ async function boot() {
     shell?.setUndoAvailable?.(!solved && path.length > 1);
   }
 
-  function start(difficulty, seed, { level = null, world, kept = null, assisted: helped = false } = {}) {
+  function start(difficulty, seed, { level = null, own = null, world, kept = null, assisted: helped = false } = {}) {
+    // A board being built is a line on an empty one.
+    const drawn = own?.building && decodeOwn(own.code);
+    if (drawn) kept = drawn.path;
     try {
-      puzzle = level ? generateLevel(level.world, level.index) : generate(difficulty, seed);
+      puzzle = drawn ? blankOwn(drawn.world, drawn.path[0]) : own ? puzzleFromOwn(own.code) : level ? generateLevel(level.world, level.index) : generate(difficulty, seed);
     } catch (error) {
       // An unverified board must not reach the table. Retry next turn
       // with a fresh seed, including during initial startup.
@@ -93,7 +106,7 @@ async function boot() {
     clearTimeout(winTimer);
     board?.dispose();
     board = null;
-    themes.pin(world);
+    themes.pin(world || puzzle.world);
     sound.setWorld(themes.name);
     const theme = themes.current;
     board = createBoard(stage, puzzle, { accent: theme.accent, theme, fx });
@@ -272,6 +285,16 @@ async function boot() {
     lastPoint = { x: point.x, z: point.z };
     lastCell = cell;
     canvas.setPointerCapture(event.pointerId);
+    // A line being built may begin anywhere.
+    if (shell.building && path.length === 1 && cell !== head()) {
+      puzzle = blankOwn(puzzle.world, cell);
+      path = [cell];
+      board.dispose();
+      board = createBoard(stage, puzzle, { accent: themes.current.accent, theme: themes.current, fx });
+      board.setPath(path, true);
+      announce();
+      return;
+    }
     moveTo(cell, false);
   });
   canvas.addEventListener('pointermove', (event) => {
@@ -323,6 +346,8 @@ async function boot() {
   };
   shell = createShell({
     storageKey: 'zipper', sound,
+    // On a visit from a link too, the board has to be long enough.
+    isOwn: (code) => decodeOwn(code)?.path.length >= OWN_LEAST,
     onNew: start,
     onReset() {
       if (!board) return;

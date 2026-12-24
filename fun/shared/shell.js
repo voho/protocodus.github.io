@@ -27,7 +27,8 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo,
   const hintButton = $('[data-action="hint"]');
   const undoButton = $('[data-action="undo"]');
   const feedback = $('[data-feedback]');
-  const defaultFeedback = feedback?.textContent || '';
+  const playFeedback = feedback?.textContent || '';
+  let defaultFeedback = playFeedback;
   const rushButton = $('[data-action="rush"]');
   const dailyButton = $('[data-action="daily"]');
   const canvas = $('#stage');
@@ -111,6 +112,7 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo,
   function open(hash, name) {
     dropHand();
     document.body.classList.toggle('building', Boolean(own?.building));
+    defaultFeedback = own?.building ? feedback.dataset.build : playFeedback;
     newButton.disabled = false;
     // The boards of a rush leave no trace: the one before it is still the last.
     if (!rush) { history.replaceState(null, '', hash); store('last', hash); }
@@ -243,7 +245,9 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo,
       { opacity: 1, transform: at(spots[last], 1.3), offset: (total - 250) / total },
       { opacity: 0, transform: at(spots[last], 1.3), offset: 1 },
     ], { duration: total });
-    run.onfinish = () => { handTimer = setTimeout(() => moveHand(points), 700); };
+    // A hand taken away still finishes its last run.
+    const shown = hand;
+    run.onfinish = () => { if (hand === shown) handTimer = setTimeout(() => moveHand(points), 700); };
   }
   /* Solved daily boards in a row, today's included. */
   function countDaily() {
@@ -288,6 +292,7 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo,
     /* How long to enjoy a solved board before the next thing happens. */
     get pause() { return rush ? 700 : 1600; },
     begin() {
+      if (own?.building) return;
       dropHand();
       if (!analyticsStarted) { analyticsStarted = true; if (!rush?.running) track('game_start'); }
       if (rush) rush.running = true;

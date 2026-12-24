@@ -14,6 +14,7 @@
    which are holes that say how many animals live around them, corners
    included, and `guests`, animals that are home from the start. */
 import { createRng } from '../../shared/rng.js';
+import { WORLDS } from '../../shared/journey.js';
 
 /* `level` is the deduction a board may need: 1 means some row, column or
    nest always has one cell left, 2 that a cell can be ruled out because an
@@ -112,10 +113,11 @@ function holdsTogether(n, nest, cell) {
   return seen.size === cells.length;
 }
 
-/* Whether animals on two cells break the rule between them. */
-export function clash({ size: n, nest }, a, b) {
+/* Whether animals on two cells break the rule between them. An `open`
+   board, one being built, has no nests yet. */
+export function clash({ size: n, nest, open }, a, b) {
   const row = Math.floor(a / n) - Math.floor(b / n), column = a % n - b % n;
-  return row === 0 || column === 0 || nest[a] === nest[b] || (Math.abs(row) === 1 && Math.abs(column) === 1);
+  return row === 0 || column === 0 || (!open && nest[a] === nest[b]) || (Math.abs(row) === 1 && Math.abs(column) === 1);
 }
 
 /* Up to `limit` full placements, each a cell per row. */
@@ -150,10 +152,10 @@ export function solve(puzzle, limit = 2) {
 
 /* Every row, column, nest and sign, as { kind, index, cells, count }: that
    many animals live in those cells. */
-export function units({ size: n, nest, signs = [] }) {
+export function units({ size: n, nest, signs = [], open }) {
   const list = [];
   for (let i = 0; i < n; i++) {
-    list.push({ kind: 'nest', index: i, count: 1, cells: nest.flatMap((k, cell) => (k === i ? [cell] : [])) });
+    if (!open) list.push({ kind: 'nest', index: i, count: 1, cells: nest.flatMap((k, cell) => (k === i ? [cell] : [])) });
     list.push({ kind: 'row', index: i, count: 1, cells: Array.from({ length: n }, (_, k) => i * n + k).filter((cell) => nest[cell] >= 0) });
     list.push({ kind: 'column', index: i, count: 1, cells: Array.from({ length: n }, (_, k) => k * n + i).filter((cell) => nest[cell] >= 0) });
   }
@@ -213,28 +215,34 @@ function attempt(difficulty, seed, spec, rng) {
   const puzzle = { difficulty, seed, size: n, nest, holes: gone.slice(0, gaps), solution };
   if (signs) puzzle.signs = gone.slice(gaps).map((cell) => ({ cell, count: around(n, cell).filter((other) => solution.includes(other)).length }));
   if (spec.guests) puzzle.guests = rng.shuffle(solution.slice()).slice(0, spec.guests);
+  if (!settle(puzzle, rng)) return null;
+  const level = grade(puzzle);
+  // A nest of one cell gives itself away; one is a welcome start.
+  const tiny = solution.filter((_, i) => nest.filter((k) => k === i).length === 1).length;
+  if (level < spec.level[0] || level > spec.level[1] || tiny > 1) return null;
+  // A twist that changes nothing would only be decoration.
+  if (['signs', 'guests'].some((twist) => puzzle[twist] && solve({ ...puzzle, [twist]: undefined }).length === 1)) return null;
+  puzzle.level = level;
+  return puzzle;
+}
+
+/* Move cells between the nests of `puzzle` until only its own placement
+   fits; false when that leads nowhere. */
+function settle(puzzle, rng) {
+  const { size: n, nest, solution } = puzzle;
   for (let round = 0; round < 80; round++) {
     const other = solve(puzzle, 2).find((cells) => cells.some((cell, row) => cell !== solution[row]));
-    if (!other) {
-      const level = grade(puzzle);
-      // A nest of one cell gives itself away; one is a welcome start.
-      const tiny = solution.filter((_, i) => nest.filter((k) => k === i).length === 1).length;
-      if (level < spec.level[0] || level > spec.level[1] || tiny > 1) return null;
-      // A twist that changes nothing would only be decoration.
-      if (['signs', 'guests'].some((twist) => puzzle[twist] && solve({ ...puzzle, [twist]: undefined }).length === 1)) return null;
-      puzzle.level = level;
-      return puzzle;
-    }
+    if (!other) return true;
     const moves = [];
     for (const cell of other) {
       if (solution.includes(cell) || !holdsTogether(n, nest, cell)) continue;
       for (const neighbour of beside(n, cell)) if (nest[neighbour] >= 0 && nest[neighbour] !== nest[cell]) moves.push([cell, nest[neighbour]]);
     }
-    if (!moves.length) return null;
+    if (!moves.length) return false;
     const [cell, owner] = rng.pick(moves);
     nest[cell] = owner;
   }
-  return null;
+  return false;
 }
 
 function firstFit(difficulty, seed, spec, rng) {
@@ -254,6 +262,46 @@ export function generate(difficulty, seed) {
 /* Board `index` (0 to 8) of an adventure world: always the same one. */
 export function generateLevel(world, index) {
   return firstFit(world, String(index + 1), LEVELS[world][index], createRng(`nester:adventure:${world}:${index}`));
+}
+
+/* ---------- boards of the player's own ---------- */
+
+const OWN_SIZE = 6;
+
+/* The meadow animals are put on: no nests yet, only rows and columns. */
+export const blankOwn = (world) => ({ difficulty: 'own', seed: '', world, size: OWN_SIZE, open: true, holes: [], nest: new Array(OWN_SIZE ** 2).fill(0), solution: [] });
+
+/* A code short enough for a link: the world, how many animals and where, a
+   letter for how the nests grow, and the cells that are to be obstacles. */
+export const encodeOwn = ({ world, animals, growth, rocks }) => [WORLDS.indexOf(world), animals.length, ...animals, growth, ...rocks].map((value) => value.toString(36)).join('');
+
+/* What `encodeOwn` was given, or null when it is no such code. */
+export function decodeOwn(code) {
+  const [at, count = 0, ...rest] = [...code].map((digit) => parseInt(digit, 36)), world = WORLDS[at];
+  if (!world || !(count <= OWN_SIZE)) return null;
+  const animals = rest.slice(0, count), [growth = 0, ...rocks] = rest.slice(count), blank = blankOwn(world);
+  if (animals.length < count || rest.some(Number.isNaN) || new Set([...animals, ...rocks]).size < animals.length + rocks.length) return null;
+  return animals.some((cell, i) => animals.some((other, k) => k < i && clash(blank, cell, other))) ? null : { world, animals, growth, rocks };
+}
+
+/* The puzzle whose answer is where the animals of the code are: nests grow
+   around them. Null while some are missing or where obstacles leave a corner
+   that no nest can reach. */
+export function puzzleFromOwn(code) {
+  const { world, animals, rocks } = decodeOwn(code);
+  if (animals.length < OWN_SIZE) return null;
+  const solution = animals.slice().sort((a, b) => a - b);
+  let kept = null;
+  for (let tries = 0; tries < 60; tries++) {
+    const rng = createRng(`nester:own:${code}:${tries}`), nest = growNests(OWN_SIZE, solution, rocks, rng);
+    if (!nest) return null;
+    const puzzle = { difficulty: 'own', seed: code, world, size: OWN_SIZE, nest, holes: rocks, solution };
+    if (!settle(puzzle, rng)) continue;
+    // Rather one that takes no guessing.
+    if (grade(puzzle) < 3) return puzzle;
+    kept ||= puzzle;
+  }
+  return kept;
 }
 
 /* ---------- play ---------- */

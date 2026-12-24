@@ -16,6 +16,7 @@
    two cells that no patch may cross, `bows` that tie two cells into one patch, and clues of `any` shape, which give
    only a number or nothing at all. */
 import { createRng } from '../../shared/rng.js';
+import { WORLDS } from '../../shared/journey.js';
 
 /* `kinds`: how clues are written. full: shape and number; shape: the shape
    alone, which the neighbours have to size. `level` is the deduction a
@@ -283,22 +284,26 @@ function attempt(difficulty, seed, spec, rng) {
     difficulty, seed, size: n, clues, ...twists,
     solution: rects.map((rect, k) => ({ clue: k, x: rect.x, y: rect.y, w: rect.w, h: rect.h })),
   };
+  if (!settle(puzzle, rng)) return null;
+  const level = grade(puzzle);
+  if (level < spec.level[0] || level > spec.level[1]) return null;
+  // Bows that change nothing would only be decoration.
+  if (puzzle.bows && solve({ ...puzzle, bows: [] }).solutions.length === 1) return null;
+  puzzle.level = level;
+  return puzzle;
+}
+
+/* Let the clues of `puzzle` say more until only its own cutting fits; false
+   when they cannot. */
+function settle(puzzle, rng) {
   for (let round = 0; round < 40; round++) {
-    const candidates = allCandidates(puzzle);
-    const { solutions, exhausted } = solve(puzzle, { limit: 2, candidates });
-    if (exhausted) return null;
-    if (solutions.length === 1) {
-      const level = grade(puzzle, candidates);
-      if (level < spec.level[0] || level > spec.level[1]) return null;
-      // Bows that change nothing would only be decoration.
-      if (puzzle.bows && solve({ ...puzzle, bows: [] }).solutions.length === 1) return null;
-      puzzle.level = level;
-      return puzzle;
-    }
+    const { solutions, exhausted } = solve(puzzle, { limit: 2 });
+    if (exhausted) return false;
+    if (solutions.length === 1) return true;
     const other = solutions.find((s) => s.some((p) => { const r = puzzle.solution[p.clue]; return p.x !== r.x || p.y !== r.y || p.w !== r.w || p.h !== r.h; }));
-    if (!strengthen(puzzle, other, rng)) return null;
+    if (!strengthen(puzzle, other, rng)) return false;
   }
-  return null;
+  return false;
 }
 
 /* A puzzle of the difficulty for the seed. The same two always give the
@@ -321,6 +326,52 @@ export function generateLevel(world, index) {
     if (puzzle) return puzzle;
   }
   throw new Error(`Patcher: no board for ${world} ${index + 1}`);
+}
+
+/* ---------- boards of the player's own ---------- */
+
+const OWN_SIZE = 6;
+/* The fewest patches that make a puzzle. */
+export const OWN_LEAST = 3;
+
+/* The board patches are drawn on: every one brings its own clue. */
+export const blankOwn = (world, rects) => ({
+  difficulty: 'own', seed: '', world, size: OWN_SIZE,
+  clues: rects.map(({ x, y, w, h }) => ({ cell: (y + ((h - 1) >> 1)) * OWN_SIZE + x + ((w - 1) >> 1), number: w * h, shape: shapeOf(w, h) })),
+  solution: rects.map(({ x, y, w, h }, k) => ({ clue: k, x, y, w, h })),
+});
+
+/* Patches as a code short enough for a link: the world, then the first cell
+   and the size of each. */
+export const encodeOwn = (world, rects) => WORLDS.indexOf(world).toString(36)
+  + rects.map(({ x, y, w, h }) => (y * OWN_SIZE + x).toString(36) + ((h - 1) * OWN_SIZE + w - 1).toString(36)).join('');
+
+/* { world, rects } of a code, or null when it is not one. */
+export function decodeOwn(code) {
+  const world = WORLDS[parseInt(code[0], 36)], rects = [];
+  if (!world || !/^.([0-9a-z]{2})*$/.test(code)) return null;
+  for (const [, at, size] of code.slice(1).matchAll(/(.)(.)/g)) {
+    const cell = parseInt(at, 36), sides = parseInt(size, 36);
+    const rect = { x: cell % OWN_SIZE, y: Math.floor(cell / OWN_SIZE), w: sides % OWN_SIZE + 1, h: Math.floor(sides / OWN_SIZE) + 1 };
+    if (!sides || rect.x + rect.w > OWN_SIZE || rect.y + rect.h > OWN_SIZE || rects.some((other) => overlaps(other, rect))) return null;
+    rects.push(rect);
+  }
+  return { world, rects };
+}
+
+/* The puzzle that patches make: what they leave bare becomes obstacles, and
+   the clues say no more than it takes to leave one way to cut the board. */
+export function puzzleFromOwn(code) {
+  const { world, rects } = decodeOwn(code), blank = blankOwn(world, rects);
+  const holes = Array.from({ length: OWN_SIZE ** 2 }, (_, cell) => cell).filter((cell) => !rects.some((rect) => holds(OWN_SIZE, rect, cell)));
+  for (let tries = 0; tries < 8; tries++) {
+    const rng = createRng(`patcher:own:${code}:${tries}`);
+    const clues = rects.map((rect) => clueFor({ ...rect, n: OWN_SIZE }, pickKind({ full: 0.5, shape: 0.5 }, rng), rng));
+    const puzzle = { ...blank, seed: code, holes, clues };
+    if (settle(puzzle, rng)) return puzzle;
+  }
+  // Clues that cannot leave one way only still make a puzzle, with several.
+  return { ...blank, seed: code, holes };
 }
 
 /* ---------- play ---------- */

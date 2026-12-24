@@ -1,6 +1,6 @@
 // Run with: node fun/nester/tests/puzzle-check.mjs
 import assert from 'node:assert/strict';
-import { generate, generateLevel, solve, grade, isSolved, around, freeCells, blockers, stuck, hint, units, DIFFICULTIES, LEVELS } from '../js/puzzle.js';
+import { generate, generateLevel, solve, grade, isSolved, around, freeCells, blockers, stuck, hint, units, DIFFICULTIES, LEVELS, encodeOwn, decodeOwn, puzzleFromOwn } from '../js/puzzle.js';
 
 const report = [];
 function checkBoard(name, spec, build) {
@@ -61,4 +61,15 @@ assert.deepEqual(hint(puzzle, [wrong]), { type: 'lift', cell: wrong });
 const sweets = generateLevel('candy', 3), sign = sweets.signs.find(({ count }) => count === 1);
 const near = around(sweets.size, sign.cell), lodger = sweets.solution.find((cell) => near.includes(cell));
 assert.ok(near.every((cell) => !freeCells(sweets, [lodger]).has(cell)), 'a sign with all its animals closes the cells around it');
+// Nests grow around a player's own animals, another way for every growth.
+const drawn = { world: 'ocean', animals: [35, 0, 8, 16, 19, 27], growth: 4, rocks: [30, 31] }, own = encodeOwn(drawn);
+assert.deepEqual(decodeOwn(own), drawn);
+const grown = puzzleFromOwn(own);
+assert.deepEqual(solve(grown), [[0, 8, 16, 19, 27, 35]]);
+assert.deepEqual(grown.holes, [30, 31]);
+assert.notDeepEqual(puzzleFromOwn(encodeOwn({ ...drawn, growth: 5 })).nest, grown.nest);
+assert.equal(puzzleFromOwn(encodeOwn({ ...drawn, animals: [0, 8] })), null, 'some animals are missing');
+assert.equal(puzzleFromOwn(encodeOwn({ ...drawn, rocks: [24, 31] })), null, 'no nest reaches a corner behind rocks');
+for (const bad of ['', '9', '07', '0201', '0205', '0-']) assert.equal(decodeOwn(bad), null, `"${bad}" is no board`);
+
 console.log(`Nester checks passed: unique, connected and graded boards whose hints explain themselves.\n${report.join('\n')}`);

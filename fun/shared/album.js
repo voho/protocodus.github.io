@@ -32,7 +32,7 @@ export const STICKERS = [
   { id: 'hard', name: 'Crown', how: 'Solve a three-star free board without a hint', test: (all) => all.some(({ hard }) => hard) },
   { id: 'rush-5', name: 'Ringed planet', how: 'Solve 5 boards in one rush', test: (all) => all.some(({ rush }) => rush >= 5) },
   { id: 'rush-10', name: 'Moon base', how: 'Solve 10 boards in one rush', test: (all) => all.some(({ rush }) => rush >= 10) },
-  { id: 'built', name: 'Racing cart', how: 'Build a board in Slider and solve it', test: (all) => all.some(({ built }) => built) },
+  { id: 'built', name: 'Racing cart', how: 'Build a board and solve it', test: (all) => all.some(({ built }) => built) },
 ];
 /* Where a sticker's picture is on the sheet. */
 export const picture = (sticker) => { const at = STICKERS.indexOf(sticker); return `--x: ${at % 6}; --y: ${Math.floor(at / 6)}`; };

@@ -1,6 +1,6 @@
 // Run with: node fun/patcher/tests/puzzle-check.mjs
 import assert from 'node:assert/strict';
-import { generate, generateLevel, solve, grade, isSolved, rejectReason, hint, fitsClue, shapeOf, DIFFICULTIES, LEVELS } from '../js/puzzle.js';
+import { generate, generateLevel, solve, grade, isSolved, rejectReason, hint, fitsClue, shapeOf, DIFFICULTIES, LEVELS, encodeOwn, decodeOwn, puzzleFromOwn } from '../js/puzzle.js';
 
 const seeds = ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel', 'india', 'juliet', 'kilo', 'lima'];
 const report = [];
@@ -106,4 +106,12 @@ const stripSolutions = [3, 2, 1].map((w) => [
 assert.deepEqual(solve(strips, { limit: 10 }), { solutions: stripSolutions, exhausted: false });
 assert.deepEqual(solve(strips, { placed: [stripSolutions[1][0]] }), { solutions: [stripSolutions[1]], exhausted: false });
 assert.deepEqual(solve(strips, { budget: 1 }), { solutions: [], exhausted: true });
+// A player's own patches come back from their code and are the only way to cut the board.
+const drawn = [{ x: 0, y: 0, w: 2, h: 2 }, { x: 2, y: 0, w: 4, h: 1 }, { x: 0, y: 2, w: 3, h: 3 }, { x: 4, y: 3, w: 1, h: 3 }];
+const own = encodeOwn('ocean', drawn);
+assert.deepEqual(decodeOwn(own), { world: 'ocean', rects: drawn });
+assert.deepEqual(solve(puzzleFromOwn(own)).solutions, [drawn.map((rect, clue) => ({ clue, ...rect }))]);
+assert.equal(puzzleFromOwn(own).holes.length, 36 - 20);
+for (const bad of ['', '9', '00', '000', '057', '007007']) assert.equal(decodeOwn(bad), null, `"${bad}" is no board`);
+
 console.log('Patcher checks passed: unique seeded cuttings, graded deduction, rejections, hints.\n' + report.join('\n'));

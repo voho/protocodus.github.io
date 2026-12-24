@@ -6,7 +6,7 @@ import { createShell } from '../../shared/shell.js';
 import { waitForFont } from '../../shared/slab.js';
 import { randomSeed } from '../../shared/rng.js';
 import { createThemeSwitch } from '../../shared/themes.js';
-import { generate, generateLevel, blockers, freeCells, fullSigns, around, isSolved, stuck, hint } from './puzzle.js';
+import { generate, generateLevel, blockers, freeCells, fullSigns, around, isSolved, stuck, hint, blankOwn, encodeOwn, decodeOwn, puzzleFromOwn } from './puzzle.js';
 import { createBoard } from './board.js';
 
 const PRAISE = ['Cosy!', 'Nice!', 'Great!', 'Sweet!', 'Super!', 'Wow!', 'Amazing!', 'Brilliant!'];
@@ -50,6 +50,8 @@ async function boot() {
   let hintedAt = null;
   let winTimer = 0;
   let explained = null;
+  // How the nests of a board being built will grow: another way on every visit.
+  let growth = 0;
 
   const ruledOut = () => {
     const free = freeCells(puzzle, animals);
@@ -60,6 +62,17 @@ async function boot() {
   function announce() {
     if (!puzzle) return;
     const total = puzzle.size;
+    if (shell?.building) {
+      status.textContent = `${animals.length} of ${total} animals placed.`;
+      const code = encodeOwn({ world: puzzle.world, animals, growth, rocks: [...pebbles] }), full = animals.length === total, ready = full && Boolean(puzzleFromOwn(code));
+      shell.keepOwn(code);
+      shell.setReady(ready);
+      shell.setSize(total);
+      shell.setUndoAvailable(undo.length > 0);
+      shell.setProgress(animals.length, total, ready ? 'Ready to play' : full ? 'Too many pebbles' : `${total - animals.length} more`);
+      if (!animals.length) shell.guide(() => [stage.project(board.centre(14))]);
+      return;
+    }
     status.textContent = solved ? 'Solved.' : `${animals.length} of ${total} animals placed.`;
     // A rule met for the first time is explained once.
     if (shell && explained !== puzzle) {
@@ -80,10 +93,13 @@ async function boot() {
     announce();
   }
 
-  function start(difficulty, seed, { level = null, world, kept = null, assisted: helped = false } = {}) {
+  function start(difficulty, seed, { level = null, own = null, world, kept = null, assisted: helped = false } = {}) {
     clearTimeout(winTimer);
+    // A board being built is a meadow with the animals and pebbles put down so far.
+    const drawn = own?.building && decodeOwn(own.code);
+    if (drawn) { kept = { animals: drawn.animals, pebbles: drawn.rocks }; growth = Math.floor(Math.random() * 36); }
     try {
-      puzzle = level ? generateLevel(level.world, level.index) : generate(difficulty, seed);
+      puzzle = drawn ? blankOwn(drawn.world) : own ? puzzleFromOwn(own.code) : level ? generateLevel(level.world, level.index) : generate(difficulty, seed);
     } catch (error) {
       // An unverified board must not reach the table. Retry next turn
       // with a fresh seed, including during initial startup.
@@ -94,7 +110,7 @@ async function boot() {
     releasePointer();
     board?.dispose();
     board = null;
-    themes.pin(world);
+    themes.pin(world || puzzle.world);
     sound.setWorld(themes.name);
     board = createBoard(stage, puzzle, { theme: themes.current, fx });
     stage.land(board.group, () => sound.land());
@@ -154,7 +170,7 @@ async function boot() {
       sound.buzz();
       stage.react('frown', board.centre(cell));
       const n = puzzle.size, other = inTheWay[0];
-      if (puzzle.nest[other] === puzzle.nest[cell]) shell.setFeedback('This nest is taken. One animal in each colour.');
+      if (!puzzle.open && puzzle.nest[other] === puzzle.nest[cell]) shell.setFeedback('This nest is taken. One animal in each colour.');
       else if (Math.floor(other / n) === Math.floor(cell / n)) shell.setFeedback('This row is taken. One animal in each row.');
       else if (other % n === cell % n) shell.setFeedback('This column is taken. One animal in each column.');
       else shell.setFeedback('Too close! Animals never touch, not even at a corner.');
@@ -172,7 +188,7 @@ async function boot() {
     pebbles.delete(cell);
     animals.push(cell);
     shell.begin();
-    if (isSolved(puzzle, animals)) { sound.place(animals.length); finish(); return; }
+    if (!shell.building && isSolved(puzzle, animals)) { sound.place(animals.length); finish(); return; }
     show();
     sound.place(animals.length);
     const crowded = stuck(puzzle, animals);
@@ -276,6 +292,7 @@ async function boot() {
   };
   shell = createShell({
     storageKey: 'nester', sound,
+    isOwn: (code) => Boolean(decodeOwn(code) && puzzleFromOwn(code)),
     onNew: start,
     onReset() {
       if (!board) return;
