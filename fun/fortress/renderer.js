@@ -1180,7 +1180,7 @@ export function createRenderer(canvas) {
     const bounds = canvas.getBoundingClientRect();
     const cssW = bounds.width || WIDTH,
       cssH = bounds.height || HEIGHT;
-    const pixelRatio = Math.min(window.devicePixelRatio || 1, 3840 / cssW, 3840 / cssH);
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, 3840 / cssW, 3840 / cssH) * (options.sharpness ?? 1);
     const w = Math.max(1, Math.round(cssW * pixelRatio)),
       h = Math.max(1, Math.round(cssH * pixelRatio));
     if (canvas.width !== w || canvas.height !== h) {

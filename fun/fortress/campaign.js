@@ -46,7 +46,7 @@ const roster = [
   ['Icefall Post', 'medium', 'gatehouse', 'dawn', 'snow', -13, 'glass', { shield: 1, bomber: 1 }, 'Glass walls, thin air.'],
   ['The Mirror Stair', 'medium', 'stair-tower', 'day', 'snow', 17, 'glass', { shaman: 2 }, 'Two wards overlap on the stair.'],
   ['Avalanche Gate', 'large', 'curtain-keep', 'day', 'clear', -9, 'mixed', { bomber: 2, shield: 2 }, 'A long wall and a short temper behind it.'],
-  ['Whiteout', 'large', 'pillar-hall', 'night', 'snow', 21, 'stone', { shaman: 1, shield: 2, bomber: 1 }, 'Mind the wind. It has opinions tonight.'],
+  ['Whiteout', 'medium', 'pillar-hall', 'night', 'snow', 21, 'stone', { shaman: 1, shield: 2, bomber: 1 }, 'Mind the wind. It has opinions tonight.'],
   ['Frostpeak Bastion', 'large', 'gatehouse', 'dawn', 'snow', -15, 'mixed', { warlord: 1, shaman: 1, bomber: 1, shield: 2 }, 'Nobody has taken the Bastion from below. Start from below.'],
   // Crownfall
   ['Aqueduct Ward', 'large', 'linked-towers', 'day', 'clear', 12, 'stone', { shield: 3, bomber: 1 }, 'The last road into the kingdom runs under these arches.'],
@@ -58,12 +58,38 @@ const roster = [
 
 // [seed, gold for three stars, gold for two stars, gold in the chest], measured
 // by playing every siege many times over with tests/campaign-balance.mjs.
-const balance = [];
+const balance = [
+  [7919, 70, 90, 250],
+  [15838, 65, 120, 250],
+  [23757, 65, 120, 250],
+  [31676, 130, 255, 410],
+  [39595, 180, 295, 1120],
+  [47514, 100, 135, 250],
+  [55433, 70, 120, 250],
+  [63352, 170, 405, 860],
+  [176000, 340, 660, 1050],
+  [183919, 225, 360, 900],
+  [87109, 160, 250, 1010],
+  [95028, 240, 275, 580],
+  [102947, 250, 590, 1080],
+  [110866, 315, 570, 920],
+  [328243, 385, 640, 1740],
+  [126704, 260, 410, 970],
+  [134623, 225, 325, 840],
+  [142542, 425, 480, 1080],
+  [255190, 590, 790, 1270],
+  [158380, 505, 1025, 1640],
+  [166299, 480, 845, 1460],
+  [278947, 600, 705, 1780],
+  [182137, 765, 1105, 1770],
+  [504243, 585, 725, 1700],
+  [197975, 880, 1190, 1900],
+];
 
 export const SIEGES = roster.map(([name, size, style, phase, weather, wind, profile, garrison, brief], index) => {
   const number = index + 1, realm = Math.floor(index / 5);
   const ammo = Object.entries(lessons).flatMap(([at, ids]) => (at <= number ? ids : []));
-  const [seed, three, two, chest] = balance[index] ?? [number * 7919, 60, 120, 400];
+  const [seed, three, two, chest] = balance[index];
   return { number, realm, name, size, style, seed, brief, ammo, newAmmo: lessons[number] ?? [], newFoe: foeLessons[number],
     stars: [chest, two, three], chest,
     rules: { theme: REALMS[realm].theme, phase, weather, wind, profile, garrison, par: two } };

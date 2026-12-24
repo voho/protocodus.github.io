@@ -4,6 +4,7 @@ import { createRenderer } from './renderer.js';
 import { createView } from './view.js';
 import { createAudio } from './audio.js';
 import { createMusic } from './music.js';
+import { createPace } from './pace.js';
 import { prepareAssets } from './assets.js';
 import { FOES, SIEGES, ammoOf, cleanProgress, isOpen, nextSiege, recordWin, siegeRules, starsFor } from './campaign.js';
 import { createReport, createWarMap, starRow } from './war-map.js';
@@ -58,6 +59,7 @@ const camera = createView($('battlefield'), $('panorama'), $('scenery'), $('hud'
 const renderer = createRenderer($('battlefield'));
 const audio = createAudio();
 const music = createMusic($('soundtrack'));
+const pace = createPace();
 let landscapes;
 let ready = false;
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -489,6 +491,7 @@ function dailySeed(date = new Date()) {
 const map = createWarMap({
   progress,
   save: () => store('march', progress),
+  dailyBest: () => bests['medium.' + dailySeed().toString(36) + '.v' + LAYOUT_VERSION],
   onMarch: march,
   onFree: () => newFortress(validSize(stored('size', 'small')) ? stored('size', 'small') : 'small', 'random'),
   onDaily: () => requestFortress({ size: 'medium', seed: dailySeed() }),
@@ -717,6 +720,7 @@ function tick(now) {
   if (!document.hidden && !overlay.open && !warMap.open) {
     const step = now < slowUntil ? dt * 0.22 : dt;
     clock += step;
+    pace.measure(dt);
     sim.update(step);
     if (sim.level.gust) updateWind(sim.wind);
     const events = sim.drainEvents();
@@ -729,6 +733,7 @@ function tick(now) {
       ...settings,
       aiming: !sim.armedBomb(),
       time: clock,
+      sharpness: pace.sharpness,
       events,
       reducedMotion: reduced.matches,
       view,

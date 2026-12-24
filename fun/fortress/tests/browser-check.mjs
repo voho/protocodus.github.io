@@ -442,7 +442,8 @@ try {
     await page.waitForFunction(
       ([w, h]) => {
         const field = document.getElementById('battlefield');
-        return field.width === w && field.height === h;
+        // A slow machine may draw with fewer pixels, always in the window's shape.
+        return field.width >= w * 0.6 && field.width <= w && Math.abs(field.width * h - field.height * w) <= w + h;
       },
       [width, height],
     );

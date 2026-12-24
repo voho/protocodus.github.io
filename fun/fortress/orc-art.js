@@ -247,7 +247,7 @@ export function drawFigure(ctx, name, unit, screenScale) {
 // the screen draw then only has to trim the last fifth.
 const reduced = new Map();
 function drawCell(ctx, art, column, row, unit, screenScale = Infinity) {
-  const step = Math.ceil(Math.log(unit * screenScale / scale) / Math.log(1.25));
+  const step = Math.ceil(Math.log(unit * screenScale * devicePixelRatio / scale) / Math.log(1.25));
   let sx = column * cellW, sy = row * cellH, w = cellW, h = cellH;
   if (step < 0) {
     const key = (art === figureSheet ? 'f' : 'p') + column + '/' + row + '/' + step;

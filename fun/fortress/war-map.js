@@ -12,7 +12,7 @@ export const starRow = (count, size = '') =>
 // Where each siege sits on its realm's painting, as a share of its panel.
 const camps = [[28, 82], [66, 66], [32, 49], [70, 33], [46, 14]];
 
-export function createWarMap({ progress, save, onMarch, onFree, onDaily }) {
+export function createWarMap({ progress, save, dailyBest, onMarch, onFree, onDaily }) {
   const dialog = $('war-map');
   let selected = nextSiege(progress);
   const portraits = {};
@@ -46,6 +46,8 @@ export function createWarMap({ progress, save, onMarch, onFree, onDaily }) {
   function refresh() {
     $('stars-won').textContent = starsWon(progress) + ' / ' + SIEGES.length * 3;
     const spare = starsLeft(progress);
+    const best = dailyBest();
+    $('daily-siege').querySelector('span').textContent = 'Siege of the day' + (best ? ' · ' + best + ' gold' : '');
     const bargain = UPGRADES.some(({ id, costs }) => costs[progress.bought[id] || 0] <= spare);
     $('workshop-button').toggleAttribute('data-ready', bargain);
     for (const camp of realms.querySelectorAll('.camp')) {
