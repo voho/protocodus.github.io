@@ -13,6 +13,7 @@ import { defineMission } from '../js/mission.js';
 import { ELITES, SURVIVAL } from '../js/missions/survival.js';
 import { SECTORS, inSector } from '../js/sectors.js';
 import { freshProgress, recordRun } from '../js/campaign.js';
+import { CONTRACTS, payContract } from '../js/contracts.js';
 import { LANCE } from '../js/lancer.js';
 import { STEP } from '../js/config.js';
 import { LIFE, SALVAGE, dropSalvage } from '../js/salvage.js';
@@ -259,5 +260,21 @@ test('a run keeps the furthest wave of its sector and earns its commendations on
   assert.deepEqual(recordRun(p, run1).commendations.map(c => c.id).sort(), ['storm', 'today']);
   assert.deepEqual(recordRun(p, { ...run1, wave: 5 }).commendations, []);
   assert.equal(p.sectors.storm, 8);
+});
+test('a contract kept pays in points and salvage, a broken one costs nothing', () => {
+  const outcome = act => {
+    const w = open(), m = w.mission.m, p = w.player;
+    const ships = [0, 1].map(k => spawn(w, 'thorn', { team: 1, pos: [k * 300, 0, -2500] }));
+    for (const e of ships) e.brain = null;
+    const c = { ...CONTRACTS.mark.open(m, { ships, count: 2 }), key: 'mark', id: 'x', wave: 3 };
+    const first = act === 'mark' ? c.mark : ships.find(e => e !== c.mark);
+    w.damage(first, 1e6, first.ship.pos, [0, 0, 1], { sourceId: p.id, sourceTeam: 0 });
+    fly(w, {}, 0.1);
+    const verdict = CONTRACTS.mark.check(m, c, false), score = w.score;
+    if (verdict === 'done') payContract(m, c);
+    return [verdict, w.score > score, w.salvage.length];
+  };
+  assert.deepEqual(outcome('mark'), ['done', true, 2]);
+  assert.deepEqual(outcome('other'), ['failed', false, 0]);
 });
 run();

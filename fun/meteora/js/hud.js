@@ -225,7 +225,8 @@ export function createHud(canvas) {
         brackets(q.x, q.y, half, teamColour(e, true), 1, 0.3);
         if (depth < 6000) label(e.name, q.x, q.y - half - 9, 11, teamColour(e, true));
       } else if (e.team === 1) {
-        if (depth < 4500) brackets(q.x, q.y, 8, RED_DIM, 1.2, 0.5);
+        if (e.marked) { brackets(q.x, q.y, 12, AMBER, 1.6, 0.5); label('MARKED', q.x, q.y - 20, 11, AMBER, 700); }
+        else if (depth < 4500) brackets(q.x, q.y, 8, RED_DIM, 1.2, 0.5);
       } else if (e.team === 0) {
         if (depth < 2500) {
           ctx.strokeStyle = GREEN_DIM; ctx.lineWidth = 1;
@@ -444,7 +445,7 @@ export function createHud(canvas) {
     };
     for (const e of world.entities) {
       if (!e.alive || e.folding || e === world.player || e.hidden) continue;
-      plot(e.ship.pos, teamColour(e), e.big ? 3.5 : 2, e.big, e === world.target);
+      plot(e.ship.pos, e.marked ? AMBER : teamColour(e), e.big ? 3.5 : 2, e.big, e === world.target);
     }
     for (const m of world.weapons.missiles) if (m.team === 1 && m.hp > 0 && time % 0.4 < 0.25) plot(m.pos, '#ff7a2a', 2.2);
     if (world.nav && !world.nav.hidden) plot(world.nav.pos, CYAN, 3, true);

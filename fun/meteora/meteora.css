@@ -108,6 +108,9 @@ body.flying, body.flying #stage { cursor: none; }
   overflow-y: auto;
 }
 .screen.on { opacity: 1; visibility: visible; transition: opacity 0.35s ease; }
+.screen.photo { background: none; place-items: end center; cursor: grab; touch-action: none; }
+.screen.photo:active { cursor: grabbing; }
+.photo-bar { user-select: none; display: flex; align-items: center; gap: 14px; padding: 10px 14px; background: var(--glass); border: 1px solid var(--line); border-radius: 10px; cursor: default; }
 .screen.beyond { background: radial-gradient(ellipse at 50% 35%, #0d1a33, #03050a 70%); }
 
 .panel {

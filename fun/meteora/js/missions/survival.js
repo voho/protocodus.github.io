@@ -8,7 +8,8 @@
    tougher and hit harder by the wave.
 
    Elites, aces and Wardens leave salvage (salvage.js), and so does the odd
-   other wreck: fly through it. When a wave is down the pilot picks one of three upgrades (upgrades.js)
+   other wreck: fly through it. Most waves come with a contract
+   (contracts.js) that pays for winning them a certain way. When a wave is down the pilot picks one of three upgrades (upgrades.js)
    and flies on with it: the run is the ship they end up with. A kill scores
    its class's worth times the wave; secondaries rearm one round every eight
    seconds; the best score is kept per hull. */
@@ -21,6 +22,7 @@ import { drawUpgrades, takeUpgrade } from '../upgrades.js';
 import { FLARES, charge } from '../pilot-systems.js';
 import { createLance } from '../lancer.js';
 import { dropSalvage } from '../salvage.js';
+import { CONTRACTS, offerContract, payContract } from '../contracts.js';
 import { forward } from '../flight.js';
 import { normalize, sub } from '../vec.js';
 
@@ -69,6 +71,7 @@ export const SURVIVAL = defineMission({
       p.quad.fill(p.maxShield / 4); p.shield = p.maxShield;
       w.events.push({ type: 'secondWind' });
     });
+    let lastContract = null;
     for (;;) {
       w.wave++;
       const n = waveSize(w.wave), tenth = w.wave % 10 === 0;
@@ -107,7 +110,16 @@ export const SURVIVAL = defineMission({
       const kinds = [tenth && 'a Warden', ace && 'an ace', swarm && 'a Mite swarm', elites && `${elites} elite${elites > 1 ? 's' : ''}`].filter(Boolean);
       const kind = kinds.length ? (kinds.length === 1 && ace ? 'led by an ace' : kinds.length === 1 && swarm ? 'Mite swarm' : kinds.join(', ')) : null;
       w.events.push({ type: 'wave', n: w.wave, count: w.entities.filter(e => e.team === 1 && e.alive).length, kind });
-      yield m.until(() => !hostilesLeft());
+      const contract = offerContract(m, w.wave, lastContract);
+      if (contract) { lastContract = contract.key; m.objective(contract.id, contract.text, { bonus: true }); if (contract.until) m.timer(contract.id, 'Contract', contract.until - w.time); }
+      let open = !!contract;
+      yield m.until(() => {
+        const cleared = !hostilesLeft();
+        const verdict = open ? CONTRACTS[contract.key].check(m, contract, cleared) : null;
+        if (verdict) { open = false; m.removeTimer(contract.id); }
+        if (verdict === 'done') { m.complete(contract.id); payContract(m, contract); } else if (verdict === 'failed') { m.fail(contract.id); if (contract.mark) contract.mark.marked = false; }
+        return cleared;
+      });
       // Down: mend, restock the flares, and choose.
       if (p.mods.mend) p.hull = Math.min(p.maxHull, p.hull + p.maxHull * p.mods.mend);
       p.flares.count = Math.min(p.flares.max, p.flares.count + Math.ceil(FLARES.capacity / 3));
@@ -119,6 +131,7 @@ export const SURVIVAL = defineMission({
       // nobody at the screen the first card is taken.
       if (w.draft?.options.length) takeUpgrade(w, w.draft.options[0]);
       w.draft = null;
+      if (contract) m.dropObjective(contract.id);
     }
   },
 });

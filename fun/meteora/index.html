@@ -222,10 +222,19 @@
       </div>
       <div class="go">
         <button class="launch" type="button" data-action="resume" data-analytics-cta="pause_resume" data-analytics-action="resume">Resume <span aria-hidden="true">↗</span></button>
+        <button class="ghost" type="button" data-action="photo" data-analytics-cta="pause_photo" data-analytics-action="open_photo_mode">Photo</button>
         <button class="ghost" type="button" data-action="restart" data-analytics-cta="pause_restart" data-analytics-action="restart">Restart</button>
         <button class="ghost" type="button" data-action="abort" data-analytics-cta="pause_abort" data-analytics-action="abort">Abort</button>
         <span class="hint"><kbd>Esc</kbd> resumes</span>
       </div>
+    </div>
+  </section>
+
+  <section class="screen photo" data-screen="photo" aria-label="Photo mode">
+    <div class="photo-bar">
+      <span class="hint">Drag to look round · scroll to move · Shift and scroll for the lens</span>
+      <button class="launch" type="button" data-action="savePhoto" data-analytics-cta="photo_save" data-analytics-action="save_photo">Save picture</button>
+      <button class="ghost" type="button" data-action="closePhoto" data-analytics-cta="photo_close" data-analytics-action="navigate_back">Back</button>
     </div>
   </section>
 

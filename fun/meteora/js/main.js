@@ -69,6 +69,7 @@ import { createHaze } from './haze.js';
 import { createPilotFx } from './pilot-fx.js';
 import { createWarmup } from './warmup.js';
 import { createHangar } from './hangar.js';
+import { createPhoto } from './photo.js';
 
 const params = new URLSearchParams(location.search);
 const DEBUG = params.has('debug');
@@ -95,7 +96,7 @@ try { storage = window.localStorage; } catch { /* nothing is kept */ }
 let progress = loadProgress(storage);
 
 let world, renderer, scene, camera, chase, fieldRender = null, library, sky, glow, smoke, fx, plumes, projectiles, hud, engineLight, input, resolution;
-let folds, shields, pilotFx, entities, wrecks, bloom = null, fill, dust, haze, trails, warmup, hangar = null, hangarStage = null;
+let folds, shields, pilotFx, entities, wrecks, bloom = null, fill, dust, haze, trails, warmup, hangar = null, hangarStage = null, photo;
 // The place's look (environments.js) and the lights it sets.
 let look = null, lookKey = null, sunLight, hemiLight, ambientLight, holeLight;
 let targetView = null;
@@ -175,6 +176,9 @@ const screens = createScreens(document, settings, {
   useRecommended: () => { if (hangarMission) refreshHangar({ ...hangarMission.recommend }); },
   resume: () => resume(),
   takeUpgrade: button => choose(button.dataset.upgrade),
+  photo: () => { const v = entities.view(world.player.id)?.root; if (v) { photo.open(v.position); screens.show('photo', { remember: false }); } },
+  savePhoto: () => photo.save(),
+  closePhoto: () => closePhoto(),
   restart: () => launch(survivalRun ? null : currentMission, currentLoadout),
   abort: () => { paused = false; audio?.setPaused(false); toMenu(); },
   debriefNext: () => {
@@ -334,6 +338,7 @@ async function boot() {
   // a straight cut across whatever it falls on.
   THREE.ShaderChunk.shadowmap_pars_fragment = THREE.ShaderChunk.shadowmap_pars_fragment.replaceAll('mix( 1.0, shadow, shadowIntensity )',
     'mix( 1.0, shadow, shadowIntensity * ( 1.0 - smoothstep( 0.32, 0.5, max( abs( shadowCoord.x - 0.5 ), abs( shadowCoord.y - 0.5 ) ) ) ) )');
+  photo = createPhoto(camera, document.querySelector('[data-screen=photo]'));
   // The hangar bay, behind the hangar screen.
   hangar = createHangar(renderer, library);
   hangarStage = document.querySelector('[data-hangar-stage]');
@@ -344,7 +349,7 @@ async function boot() {
   input = createInput(canvas, controlState, {
     isFlying: () => mode === 'flight' && world.state === 'flying' && !paused,
     onPause: () => pause(),
-    onResume: () => { if (paused && !drafting) resume(); },
+    onResume: () => { if (photo.on) closePhoto(); else if (paused && !drafting) resume(); },
   });
   window.addEventListener('keydown', e => {
     const k = drafting ? ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code) : -1;
@@ -807,6 +812,11 @@ function pause() {
   screens.show('pause', { remember: false });
 }
 
+function closePhoto() {
+  photo.close();
+  screens.show('pause', { remember: false });
+}
+
 function resume() {
   if (mode !== 'flight') return;
   paused = false;
@@ -1175,7 +1185,7 @@ function tick(dt) {
   const p = world.player;
   const step = paused ? 0 : dt;
   // Place everything first, then move the camera onto the player's pose.
-  entities.sync(world, alpha, step, camera, { hidePlayer: chase.mode === 'nose' && flying && !chase.inOutro && !chase.inCutaway });
+  entities.sync(world, alpha, step, camera, { hidePlayer: chase.mode === 'nose' && flying && !photo.on && !chase.inOutro && !chase.inCutaway });
   const playerObject = entities.view(p.id)?.root ?? null;
   const burning = flight && settings.vibration !== false && p.alive && p.ship.afterburner;
   amps.rumble += ((burning ? SHAKE.rumble * (1.2 + 1.6 * p.ship.burnRamp) : 0) - amps.rumble) * Math.min(1, step * 6);
@@ -1188,6 +1198,8 @@ function tick(dt) {
     const orbit = screens.current === 'hangar' ? Math.max(26, (hardpoints(p.model).length || 15) * 2.4) : 48;
     chase.update(playerObject.position, playerObject.quaternion, p.ship.accelLocal, p.ship.afterburner ? 0.5 + 0.5 * p.ship.burnRamp : 0, dt, jolted, showcase || world.state === 'attract', orbit);
   }
+
+  if (photo.on && playerObject) photo.place(playerObject.position);
 
   glow.begin();
   smoke.begin();
@@ -1254,9 +1266,10 @@ function tick(dt) {
     hangar.update(dt, hangarStage?.getBoundingClientRect(), window.innerWidth, window.innerHeight);
     renderer.render(hangar.scene, hangar.camera);
   } else renderer.render(scene, camera);
+  photo.drawn(renderer.domElement);
   gpuEnd(query);
 
-  if (flight && !drafting && (world.state === 'flying' || world.state === 'dead') && playerObject) {
+  if (flight && !drafting && !photo.on && (world.state === 'flying' || world.state === 'dead') && playerObject) {
     hud.draw(world, camera, {
       position: playerObject.position, quaternion: playerObject.quaternion,
       cursor: lastControls.cursor, aimPoint: lastControls.aimPoint, cinematic: chase.cinematic, closing: chase.inOutro,

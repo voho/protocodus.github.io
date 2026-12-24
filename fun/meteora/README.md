@@ -45,8 +45,10 @@ guns, a locked missile, flares, power and the Lantern, one step at a time, then 
 nothing shoots back and it counts for nothing in the campaign),
 **Survival** (endless waves flown as a run: after each you pick one of
 three upgrades; a Mite swarm every third wave, a bone-white ace every
-fifth, elites from the sixth, a Warden every tenth; the best score is kept
-per hull), **Codex** (the story
+fifth, elites from the sixth, a Warden every tenth; flown in one of four
+sectors; the best score is kept per hull), **Daily run** (the same for
+everyone that day: one sector, one set of dice and one condition that bends
+the rules), **Codex** (the story
 so far, the case file, the craft, the weapons, your service record and
 commendations, and the controls) and **Settings**.
 
@@ -192,7 +194,7 @@ asteroid field: the mission's ships and objectives define the space.
 Each mission has primary objectives, bonus objectives (which raise the
 medal from bronze to silver to gold) and a score from kills, streaks,
 objectives, time and difficulty. Wins unlock the rest of the armoury in
-story order, and eighteen commendations reward particular feats; the
+story order, and twenty-three commendations reward particular feats; the
 score adds up to a rank, from Cadet to Wing Commander. A wingmate killing
 a target you designated earns 40% of its base score as a command assist,
 without counting as a personal kill or extending your streak. Three such
@@ -211,7 +213,9 @@ drive ring to earn their escape bonus.
 
 - **Guns:** Pulse (balanced), Needle (fast light bolts, easy to land on
   fighters, weak on armour), Ion (strips shields and scrambles their
-  recharge, barely scratches hull), Breaker (slow, heavy, armour-piercing).
+  recharge, barely scratches hull), Breaker (slow, heavy, armour-piercing),
+  Hail (seven short-range pellets a shot), Firefly (slow motes that bend
+  toward the target).
 - **Ordnance:** Hornet (homing missile, locks on anything), Swarm pod (four
   rockets at once, for fighters and bombers), Lance torpedo (heavy bank
   only; locks on large ships and their subsystems, can be shot down).
@@ -266,7 +270,8 @@ tighter timers, more guns finished on the Mother, older seeds.
   the engines (faster, a longer burn) or the shields (quicker recharge), at
   the others' expense, or is shared evenly.
 - **The Lantern** is charged by hits, kills, downed torpedoes, broken
-  subsystems and hostile bolts that miss you by metres. Lit, it burns for
+  subsystems, hostile bolts that miss you by metres and by skimming rocks
+  at speed. Lit, it burns for
   six seconds: time slows, the guns fire faster and harder without heating,
   and the ship turns quicker. Kills made in style (drifting, point blank,
   at long range, on the last of the hull) score and charge more.
@@ -275,7 +280,21 @@ tighter timers, more guns finished on the Mother, older seeds.
   how you fly — lightning between kills, a ram prow, twin shots, a second
   wind, Saint and Wren joining in. Elites wear a paint that says what they
   do: gilded ones have heavy shields, cinder ones go up like a warhead,
-  wraiths are half again as fast.
+  wraiths are half again as fast, and Lancers shoot from two kilometres: a
+  line of light follows you, holds still for a moment, and then the shot
+  comes down it, so break when it stops moving. From the sixth wave on the
+  Harrow grow faster than your upgrades do: every run ends.
+- **Contracts** (`js/contracts.js`) come with most waves: clear it in time,
+  without losing hull, with guns only, with style, or the marked ship first.
+  Keeping one pays points, lamp oil and salvage.
+- **Salvage** (`js/salvage.js`) is left by elites, aces and Wardens: hull
+  plating, shield cells, ordnance or lamp oil. Fly close and it comes to you.
+- **Sectors** (`js/sectors.js`): Sector Seven; the storm front, where
+  lightning gathers in plain sight and then strikes whoever is near it, on
+  either side; the Deep, dark and full of rock; and the rim of the Well,
+  where everything falls.
+- **Photo mode** is on the pause screen: drag to look round the fighter,
+  scroll to move, Shift and scroll for the lens, and save the picture.
 - **Wing orders:** Saint and Wren attack your target (1), cover you (2) or
   form up (3). Their names, hull and status stay visible above the speed
   panel. They acknowledge orders and check in during quiet stretches,
@@ -283,7 +302,8 @@ tighter timers, more guns finished on the Mother, older seeds.
   too far away and break off to recharge when badly hurt. They give other
   fighters space and hold fire when a friendly or rock blocks a shot.
   Veteran and Ace opponents flank and strafe more aggressively, and can
-  disengage to recover too. Between the script's lines your wing calls
+  disengage to recover too; there, Talons and aces drift to keep their guns
+  on you and drop flares against your missiles. Between the script's lines your wing calls
   kills, warns of bombers and torpedoes and responds when you need cover.
 - **Large ships** are built of collision spheres, carry subsystems
   (generators, engines, reactors, bays, beam emitters) and turrets. V
@@ -333,7 +353,9 @@ Every sound is synthesised at load from oscillators and noise — there are
 no audio files — and placed in 3D (Web Audio's HRTF panner, best on
 headphones). Engines glide in pitch with speed, other ships bend through
 doppler as they pass, hits sound by what they strike, and the cockpit adds
-lock tones, warnings, the radio and the Tender's welding.
+lock tones, warnings, the radio and the Tender's welding. In the belt a
+synthesised echo comes back off the rocks. Below 40 % hull you hear your
+heart, and the music opens up as the danger grows.
 
 The soundtrack is six pieces made for the game, crossfaded with the mood
 and lifted into combat when the Harrow close in:

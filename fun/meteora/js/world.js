@@ -194,6 +194,7 @@ export function createWorld({ seed = 1234, storage = null, fieldCfg = FIELD, mis
     stats: null, streak: null, repair: null, shieldCooldown: 0, playerSignature: 1,
   };
   world.foldOut = e => foldOut(world, e);
+  world.award = (points, pos, label) => award(world, points, pos, label);
   world.damage = (target, amount, point, dir, o = {}) => damageEntity(world, target, amount, point, dir, o);
   // An explosion on the player's account at `point`, sparing entity `hitId`.
   world.blast = (warhead, point, hitId) => blast(world.scratch.weaponsCtx, { team: 0, ownerId: world.player.id }, warhead, point, hitId);
