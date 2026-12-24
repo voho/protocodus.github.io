@@ -2999,7 +2999,7 @@ afterPaint(async () => {
        map, upload the complete opening horizon cache and warm the post stack
        while the canvas is still covered. First use during a landing is the
        wrong time for a driver to discover a shader or a 3.3 MiB texture. */
-    renderer.compile(scene, camera);
+    retro.compile(scene, camera);
     uploadTextures(scene);
     sky.renderProbe(renderer, camera);
     // A faint sun on screen, so the shafts' pass is compiled and its target

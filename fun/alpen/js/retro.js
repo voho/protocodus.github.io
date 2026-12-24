@@ -971,6 +971,16 @@ export function createRetro(THREE, renderer) {
     return true;
   }
 
+  /* The world is drawn into `scene3d`, never straight to the canvas, and a
+     program is keyed by where it writes. Compiled against the canvas, every
+     warmed shader was the wrong one, and whatever first came into view on the
+     run had its own built there and then: a freeze on the snow. */
+  function compile(worldScene, worldCamera) {
+    renderer.setRenderTarget(scene3d);
+    renderer.compile(worldScene, worldCamera);
+    renderer.setRenderTarget(null);
+  }
+
   function render(worldScene, worldCamera) {
     compositeReady = false;
     let renderedWide = false;
@@ -1206,6 +1216,7 @@ export function createRetro(THREE, renderer) {
     setSize,
     beginGpuFrame,
     endGpuFrame,
+    compile,
     render,
     renderComposite,
     fade,

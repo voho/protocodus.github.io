@@ -11,7 +11,7 @@
    crowd stand outside it, and anybody a rider does aim at hops out of the
    way. */
 
-import { compose } from './geom.js';
+import { compose, unbuilt } from './geom.js';
 import { hash2, getWorldSeed } from './noise.js';
 import { heightAt, guideAt, sideHitsIn, pipesIn, PIPE_LIP } from './terrain.js';
 import { RENDER, TERRAIN } from './config.js';
@@ -281,7 +281,7 @@ export function createBigAir(THREE, shading) {
 
   // The dye lies on the snow it was sprayed on, so it is built from it
   const dye = Array.from({ length: LIVE }, () => {
-    const mesh = new THREE.Mesh(new THREE.BufferGeometry(), dyeMat);
+    const mesh = new THREE.Mesh(unbuilt(THREE, { normal: 3 }), dyeMat);
     mesh.name = 'big-air-dye';
     mesh.receiveShadow = true;
     mesh.renderOrder = 1;
@@ -291,7 +291,7 @@ export function createBigAir(THREE, shading) {
   });
 
   const floodlit = Array.from({ length: LIVE }, () => {
-    const mesh = new THREE.Mesh(new THREE.BufferGeometry(), poolMat);
+    const mesh = new THREE.Mesh(unbuilt(THREE, { color: 3 }), poolMat);
     mesh.name = 'big-air-floodlight';
     mesh.renderOrder = 2;
     group.add(mesh);

@@ -478,3 +478,14 @@ export function weld(THREE, geometry) {
     keep.length > 65535 ? remap : Uint16Array.from(remap), 1));
   return geometry;
 }
+
+/* An empty geometry with the attributes its built one will have, by name and
+   size. Which ones a mesh has is part of its shader's key, so without them the
+   boot warms a program that is never drawn with. */
+export function unbuilt(THREE, sizes) {
+  const g = new THREE.BufferGeometry();
+  for (const [name, size] of Object.entries({ position: 3, ...sizes })) {
+    g.setAttribute(name, new THREE.Float32BufferAttribute([], size));
+  }
+  return g;
+}

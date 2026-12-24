@@ -11,7 +11,7 @@ import { TERRAIN, RENDER } from './config.js';
 import { getWorldSeed, hash2, noise2 } from './noise.js';
 import { corridorHalfAt, gateSlotsIn, guideAt, heightAt, sideHitsIn } from './terrain.js';
 import { builtIn } from './bigair.js';
-import { compose } from './geom.js';
+import { compose, unbuilt } from './geom.js';
 
 export const TUNNEL = {
   first: 1250,        // metres down the hill the first stretch that may hold one starts
@@ -342,7 +342,7 @@ export function createIceTunnel(THREE, shading, on) {
   const bulb = new THREE.MeshBasicMaterial({ color: '#000000' });
 
   const mesh = (name, material, order = 0) => {
-    const m = new THREE.Mesh(new THREE.BufferGeometry(), material);
+    const m = new THREE.Mesh(unbuilt(THREE, { normal: 3, color: name === 'floor' ? 4 : 3 }), material);
     m.name = `ice-tunnel-${name}`;
     m.renderOrder = order;
     group.add(m);
