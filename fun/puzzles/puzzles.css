@@ -137,6 +137,10 @@
 }
 
 /* ---------- picture guide ---------- */
+/* The way into the game stays in sight however long the guide is. */
+dialog[data-dialog="help"] .card { padding-bottom: 0; }
+dialog[data-dialog="help"] .card-actions { position: sticky; bottom: 0; margin: 8px -6px 0; padding: 14px 6px 22px; background: linear-gradient(transparent, #11161f 14px); }
+dialog[data-dialog="help"] .card-actions .btn { flex: 1; }
 .guide { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-top: 18px; }
 .guide figure { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 8px 10px; border: 1px solid var(--line); border-radius: 18px; background: rgba(255, 255, 255, 0.04); }
 .guide svg { width: 100%; max-width: 132px; aspect-ratio: 1; overflow: visible; }
