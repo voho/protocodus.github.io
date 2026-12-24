@@ -2,6 +2,9 @@ import Matter from './vendor/matter.min.js';
 import { roofVertices, selectRoofs } from './roofs.js';
 import { FORTRESS_STYLES, planArchitecture } from './architecture.js';
 import { createGuardDefense, splitShot } from './guard-fire.js';
+import { balloonLane, createBalloon } from './balloon.js';
+import { createOgre } from './ogre.js';
+import { assignRoles, createGarrison, garrisonCost, rollGarrison } from './garrison.js';
 import { addGuardRig, balanceGuards, removeGuardRig, wakeGuardRig } from './guard-rig.js';
 import { chooseMaterialProfile, planMaterials } from './material-profile.js';
 import { buildJoints, releaseJoint, updateJoints } from './joints.js';
@@ -36,6 +39,8 @@ export const AMMO = [
   },
   { id: 'magic-bomb', name: 'Magic bomb', cost: 110, radius: 13, density: 0.006, implosionRadius: 168,
     burstRadius: SIEGE_BLAST_RADIUS * 1.2, remote: true },
+  { id: 'scatter-shot', name: 'Scatter shot', cost: 40, radius: 13, density: 0.011, scatter: 7, remote: true },
+  { id: 'frost-orb', name: 'Frost orb', cost: 50, radius: 12, density: 0.0045, frostRadius: 104 },
 ].map((ammo) => ({ ...ammo, reload: RELOAD_SECONDS }));
 
 export const DIFFICULTIES = [
@@ -52,7 +57,7 @@ export const THEMES = [
   { id: 'crownfall', name: 'Crownfall Citadel' },
 ];
 
-function seededRandom(seed) {
+export function seededRandom(seed) {
   let state = seed >>> 0;
   return () => {
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
@@ -82,18 +87,27 @@ function terrainShoulder(points, start, end, targetY) {
   return last.y + rise;
 }
 
-export const LAYOUT_VERSION = 3;
+// How long frost keeps a piece brittle, and a guard stuck to the spot.
+const FROST_SECONDS = { block: 16, guard: 7 };
+const BRITTLE = 0.42;
+const LOOT = 20;
+export const ENGINE_HULL = 4;
+const STREAK_SECONDS = 1.6;
 
-export function generateLevel(difficulty, seed, version = LAYOUT_VERSION, style = 'random') {
+export const LAYOUT_VERSION = 4;
+
+export function generateLevel(difficulty, seed, version = LAYOUT_VERSION, style = 'random', siege = {}) {
   const small = difficulty === 'small',
     large = difficulty === 'large';
   const index = small ? 0 : large ? 4 : 2;
-  const themeIndex = Math.floor(seededRandom(seed ^ 0x51e651ad)() * THEMES.length);
+  const themeIndex = siege.theme ?? Math.floor(seededRandom(seed ^ 0x51e651ad)() * THEMES.length);
   const sky = seededRandom(seed ^ 0xa45912f1);
-  const wind = (sky() < 0.5 ? -1 : 1) * (8 + Math.floor(sky() * 17));
+  const breeze = (sky() < 0.5 ? -1 : 1) * (8 + Math.floor(sky() * 17));
+  const wind = siege.wind ?? breeze;
   const front = sky();
-  const weather = sky() < 0.52 ? 'clear' : front < 0.38 ? 'snow' : front < 0.73 ? 'rain' : 'storm';
-  const gale = weather === 'storm' || (weather === 'clear' && front > 0.88 && Math.abs(wind) >= 20);
+  const forecast = sky() < 0.52 ? 'clear' : front < 0.38 ? 'snow' : front < 0.73 ? 'rain' : 'storm';
+  const weather = siege.weather ?? forecast;
+  const gale = weather === 'storm' || (!siege.weather && weather === 'clear' && front > 0.88 && Math.abs(wind) >= 20);
   const gust = gale ? {
     strength: (weather === 'storm' ? 57 : 40) + 18 * sky(),
     period: 3.4 + sky() * 3.8,
@@ -167,7 +181,16 @@ export function generateLevel(difficulty, seed, version = LAYOUT_VERSION, style 
       }
     }
   }
-  const ward = { left, center, base, spans, heights, storey, orcs, barrels, gate,
+  // A strongbox waits indoors, out of plain sight, for a crew that aims at gold.
+  const strongboxes = [];
+  if (version >= 4) {
+    const pick = seededRandom(seed ^ 0x5bd1e995);
+    const free = heights.flatMap((height, bay) => Array.from({ length: height }, (_, row) => [bay, row]))
+      .filter(([bay, row]) => row > (architecture?.openFloors[bay] || 0) &&
+        ![...orcs, ...barrels].some(([c, r]) => c === bay && r === row));
+    for (let i = 0; i < (large ? 2 : 1) && free.length; i++) strongboxes.push(...free.splice(Math.floor(pick() * free.length), 1));
+  }
+  const ward = { left, right, center, base, spans, heights, storey, orcs, barrels, strongboxes, gate,
     style: 'keep', ...architecture, pattern: integer(0, 30000) };
   if (version >= 3) {
     const postRandom = seededRandom(seed ^ 0x3ca4d97);
@@ -178,7 +201,10 @@ export function generateLevel(difficulty, seed, version = LAYOUT_VERSION, style 
   }
   const rooms = heights.reduce((n, h, bay) => n + h - (architecture?.openFloors[bay] || 0), 0);
   const extraGuards = lookouts.length + (ward.outposts?.length ?? 0);
-  const par = 5 * Math.round(((small ? 50 : large ? 170 : 100) + rooms * 1.5) / 5) + extraGuards * AMMO[0].cost;
+  const garrison = siege.garrison ?? (version >= 4 ? rollGarrison(difficulty, seededRandom(seed ^ 0x2f6a91c3)) : null);
+  if (garrison?.balloon) ward.skyline = balloonLane(ward).top;
+  const par = siege.par ?? 5 * Math.round(((small ? 50 : large ? 170 : 100) + rooms * 1.5) / 5) +
+    extraGuards * AMMO[0].cost + (garrison ? garrisonCost(garrison) : 0);
   const angle = large ? 24 : 38;
   const dx = ward.left - WORLD.release.x,
     dy = ward.base - ward.storey * 0.77 - WORLD.release.y;
@@ -194,12 +220,14 @@ export function generateLevel(difficulty, seed, version = LAYOUT_VERSION, style 
       aim.power = p;
     }
   }
-  const phase = ['day', 'dusk', 'night', 'dawn'][integer(0, 3)];
+  const hour = ['day', 'dusk', 'night', 'dawn'][integer(0, 3)];
+  const phase = siege.phase ?? hour;
   return {
     name: THEMES[themeIndex].name,
     difficulty,
     version,
-    ...(version >= 3 && { materialProfile: chooseMaterialProfile(seededRandom(seed ^ 0x734c17b5)) }),
+    ...(version >= 3 && { materialProfile: siege.profile ?? chooseMaterialProfile(seededRandom(seed ^ 0x734c17b5)) }),
+    garrison,
     themeIndex,
     seed,
     sections: [ward],
@@ -400,6 +428,7 @@ function transferWeight(piece, seats, carried, pressure) {
     seat.moment = 0;
   }
   let leftOverhang = 0, rightOverhang = 0;
+  const [leftEdge] = pierHead(piece, seats[0]), [, rightEdge] = pierHead(piece, seats.at(-1));
   const loads = pressure.get(piece.id) ?? [];
   loads.push({ x: piece.body.position.x, mass: piece.body.mass });
   for (const { x, mass } of loads) {
@@ -407,10 +436,10 @@ function transferWeight(piece, seats, carried, pressure) {
     if (next < 0) {
       const last = seats.at(-1);
       last.mass += mass;
-      rightOverhang += mass * (x - last.x);
+      rightOverhang += mass * Math.max(0, x - rightEdge);
     } else if (next === 0) {
       seats[0].mass += mass;
-      leftOverhang += mass * (seats[0].x - x);
+      leftOverhang += mass * Math.max(0, leftEdge - x);
     } else {
       const left = seats[next - 1], right = seats[next];
       const fraction = (x - left.x) / (right.x - left.x);
@@ -431,6 +460,15 @@ function transferWeight(piece, seats, carried, pressure) {
     below.push({ x: seat.x, mass: seat.mass });
   }
   return maximum;
+}
+
+// A leaning pier touches its beam at one corner for a moment, yet its whole head
+// still stands under it. Only a load beyond that head hangs free.
+function pierHead(piece, seat) {
+  const below = seat.e;
+  if (below?.kind !== 'block' || Math.abs(below.body.angle) > 0.08 || Math.abs(piece.body.angle) > 0.08) return [seat.x, seat.x];
+  const top = piece.body.bounds, head = below.body.bounds;
+  return [Math.min(seat.x, Math.max(top.min.x, head.min.x)), Math.max(seat.x, Math.min(top.max.x, head.max.x))];
 }
 
 // Find the exposed face on a rotated plank or an irregular rubble outline.
@@ -480,13 +518,13 @@ function indexSpan(bands, start, end, piece, bandSize = 64) {
 }
 
 export class FortressSimulation {
-  constructor(difficulty = 'small', seed = newSeed(), version = LAYOUT_VERSION, style = 'random') {
-    this.loadLevel(difficulty, seed, version, style);
+  constructor(difficulty = 'small', seed = newSeed(), version = LAYOUT_VERSION, style = 'random', siege) {
+    this.loadLevel(difficulty, seed, version, style, siege);
   }
 
   loadLevel(difficulty = this.difficulty, seed = difficulty === this.difficulty ? this.seed : newSeed(),
-            version = this.level?.version ?? LAYOUT_VERSION, style = this.styleChoice ?? 'random') {
-    const builder = this.buildLevel(difficulty, seed, version, style);
+            version = this.level?.version ?? LAYOUT_VERSION, style = this.styleChoice ?? 'random', siege) {
+    const builder = this.buildLevel(difficulty, seed, version, style, siege);
     let step;
     do step = builder.next(); while (!step.done);
     return step.value;
@@ -494,12 +532,12 @@ export class FortressSimulation {
 
   // Drive the identical generator a few steps per idle frame when preparing a
   // new siege. A separate simulation owns all collision pairs and callbacks.
-  static *prepareLevel(difficulty, seed, version = LAYOUT_VERSION, style = 'random') {
+  static *prepareLevel(difficulty, seed, version = LAYOUT_VERSION, style = 'random', siege) {
     const sim = Object.create(FortressSimulation.prototype);
-    if (yield* sim.buildLevel(difficulty, seed, version, style)) return sim;
+    if (yield* sim.buildLevel(difficulty, seed, version, style, siege)) return sim;
   }
 
-  *buildLevel(difficulty, seed, version, style) {
+  *buildLevel(difficulty, seed, version, style, siege = {}) {
     if (!DIFFICULTIES.some((size) => size.id === difficulty)) return false;
     if (this.engine) {
       Events.off(this.engine);
@@ -509,7 +547,7 @@ export class FortressSimulation {
     this.difficulty = difficulty;
     this.seed = seed >>> 0 || 1;
     this.styleChoice = version !== 1 && FORTRESS_STYLES.includes(style) ? style : 'random';
-    const level = (this.level = generateLevel(difficulty, this.seed, version, this.styleChoice));
+    const level = (this.level = generateLevel(difficulty, this.seed, version, this.styleChoice, siege));
     this.themeIndex = level.themeIndex;
     this.terrain = level.terrain;
     this.terrainVersion = 0;
@@ -544,11 +582,27 @@ export class FortressSimulation {
     this.blastRandom = seededRandom(this.seed ^ 0xb1a574);
     this.shots = 0;
     this.spent = 0;
+    // Every order given to the crews, by weather tick. The same orders fell the same fort again.
+    this.orders = [];
+    this.script = null;
+    this.lastFaint = -10;
     this.winningCost = null;
     this.side = 'left';
     this.reloadEnd = { left: 0, right: 0 };
     this.clearAt = Infinity;
     this.cleared = false;
+    this.siege = siege;
+    this.boost = { stone: 1, blast: 1, hull: 0, bounty: 1, ...siege.boost };
+    // Gold still in the war chest. A free siege has no limit.
+    this.chest = siege.chest ?? Infinity;
+    this.bounty = 0;
+    this.lost = null;
+    this.lastFired = 'left';
+    const full = ENGINE_HULL + this.boost.hull;
+    // A raid brings its catapults along in the state the last fort left them.
+    const { left = full, right = full } = siege.hull ?? {};
+    this.engines = { left: { hull: left, full }, right: { hull: right, full } };
+    this.streak = { count: 0, until: 0 };
     this.buildTerrain();
     yield* this.buildFort(level.sections[0]);
     this.joints = new Set();
@@ -603,8 +657,12 @@ export class FortressSimulation {
     }
     this.torches = [];
     this.mountTorches();
+    if (level.garrison) assignRoles(this, level.garrison, seededRandom(this.seed ^ 0x19d3b05f));
+    this.garrison = createGarrison(this);
     this.defend = createGuardDefense(this, shieldsBlast);
-    this.orcsTotal = this.guards.size;
+    this.ogre = level.garrison?.ogre ? createOgre(this) : null;
+    this.balloon = level.garrison?.balloon ? createBalloon(this) : null;
+    this.orcsTotal = this.guards.size + (this.ogre ? 1 : 0);
     this.orcsRemaining = this.orcsTotal;
     Events.on(this.engine, 'collisionStart', (event) => this.collisions(event.pairs));
     Events.on(this.engine, 'collisionEnd', ({ pairs }) => {
@@ -858,9 +916,7 @@ export class FortressSimulation {
         // floor. Leave occupied cells and the upper timberwork open.
         const reinforced = row === 0 ? c !== level.gate : zone === 'wall' ||
           zone !== 'gallery' && zone !== 'hall' && stage && row < (stage === 4 ? 4 : 2) && c !== stairBay && (c + pattern) % 2 === 0;
-        if (reinforced &&
-            !level.orcs.some(([bay, floor]) => bay === c && floor === row) &&
-            !level.barrels.some(([bay, floor]) => bay === c && floor === row)) {
+        if (reinforced && ![...level.orcs, ...level.barrels, ...level.strongboxes].some(([bay, floor]) => bay === c && floor === row)) {
           const cx = (columns[c] + columns[c + 1]) / 2;
           const h = storey - ROOF;
           if (row === 0 || zone === 'wall') {
@@ -943,6 +999,10 @@ export class FortressSimulation {
         'powder',
         { density: 0.0017, chamfer: { radius: 3 } },
       );
+    }
+    for (const [c, row] of level.strongboxes) {
+      this.add('strongbox', 'strongbox', (columns[c] + columns[c + 1]) / 2, level.base - row * storey - 9, 26, 18, 'gold',
+        { density: 0.0019 });
     }
   }
 
@@ -1061,6 +1121,7 @@ export class FortressSimulation {
     }
     for (const e of bodies) {
       if (e.material !== 'wood' && e.kind !== 'barrel') continue;
+      if (this.isFrozen(e)) continue;
       if (!e.burning) {
         let heated = flames.some((flame) => {
           const reach = (e.width + e.height) / 2 + 6, p = e.body.position;
@@ -1169,7 +1230,7 @@ export class FortressSimulation {
   }
 
   selectSide(side) {
-    if (side === this.side || (side !== 'left' && side !== 'right') || this.remoteBombs.size) return false;
+    if (side === this.side || (side !== 'left' && side !== 'right') || this.remoteBombs.size || !this.engines[side].hull) return false;
     this.side = side;
     return true;
   }
@@ -1196,7 +1257,9 @@ export class FortressSimulation {
       destruction: Math.min(100, Math.round((100 * this.lostWeight) / this.totalWeight)),
       cleared: this.cleared,
       reloadRemaining,
-      ready: reloadRemaining === 0 && this.remoteBombs.size === 0,
+      ready: reloadRemaining === 0 && this.remoteBombs.size === 0 && this.engines[this.side].hull > 0 && !this.lost,
+      chest: this.chest + this.bounty - this.spent,
+      lost: this.lost,
     };
   }
 
@@ -1330,24 +1393,28 @@ export class FortressSimulation {
 
   fire(ammoId, angle, power) {
     const ammo = ammoById.get(ammoId);
-    if (!ammo || !this.stats.ready || !Number.isFinite(angle) || !Number.isFinite(power)) return false;
+    if (!ammo || !this.stats.ready || !Number.isFinite(angle) || !Number.isFinite(power) || !this.affords(ammo)) return false;
+    this.orders.push({ at: this.weatherTick, time: this.time, ammo: ammoId, angle, power, side: this.side });
     const { x, y } = this.release,
       r = ammo.radius,
       v = launchVelocity(angle, power, ammo, this.difficulty === 'large');
     const direction = this.side === 'left' ? 1 : -1;
     const body = Bodies.circle(x, y, r, {
-      density: ammo.density,
+      density: ammo.density * (ammo.id.endsWith('stone') || ammo.scatter ? this.boost.stone : 1),
       frictionAir: 0,
       friction: 0.65,
       restitution: 0.19,
     });
     const e = this.add('projectile', ammo.id, x, y, r * 2, r * 2, 'shot', { radius: r }, body);
     e.side = this.side;
-    e.blast = ammo.blast;
+    e.blast = ammo.blast && ammo.blast * this.boost.blast;
+    e.scatter = ammo.scatter;
+    e.frostRadius = ammo.frostRadius;
+    this.lastFired = this.side;
     if (ammo.remote) this.remoteBombs.add(e);
     e.flameRadius = ammo.flameRadius;
     e.implosionRadius = ammo.implosionRadius;
-    e.burstRadius = ammo.burstRadius;
+    e.burstRadius = ammo.burstRadius && ammo.burstRadius * this.boost.blast;
     e.flightPath = this.trajectory(ammoId, angle, power);
     e.contacts = new Set();
     this.projectiles.add(e);
@@ -1360,6 +1427,42 @@ export class FortressSimulation {
     return true;
   }
 
+  affords(ammo) {
+    return this.spent + ammo.cost <= this.chest + this.bounty;
+  }
+
+  damageEngine(side) {
+    const engine = this.engines[side];
+    if (engine.hull <= 0) return;
+    engine.hull--;
+    engine.hitAt = this.time;
+    const sling = this.level.catapults[side];
+    const at = { x: sling.x + (side === 'left' ? -62 : 62), y: 356 };
+    this.events.push({ type: engine.hull ? 'engine-hit' : 'engine-wreck', side, ...at, material: 'wood', strength: 1 });
+    if (engine.hull) return;
+    if (!this.engines.left.hull && !this.engines.right.hull) this.lose('engines');
+  }
+
+  lose(reason) {
+    if (this.lost || !this.orcsRemaining) return;
+    this.lost = reason;
+    this.events.push({ type: 'lost', reason, x: 900, y: 280, strength: 0.8 });
+  }
+
+  // The chest cannot buy another shot: wait for the last one to play out.
+  checkChest() {
+    if (this.lost || !this.orcsRemaining || this.chest === Infinity ||
+        this.spent + this.cheapest() <= this.chest + this.bounty) { this.brokeAt = undefined; return; }
+    this.brokeAt ??= this.time;
+    const quiet = !this.projectiles.size && !this.implosions.length && this.time - this.lastFaint > 2;
+    if (this.time - this.brokeAt > (quiet && this.resting ? 1.2 : 11)) this.lose('chest');
+  }
+
+  cheapest() {
+    const allowed = this.siege.ammo;
+    return Math.min(...AMMO.filter(({ id }) => !allowed || allowed.includes(id)).map(({ cost }) => cost));
+  }
+
   armedBomb(ammoId, side) {
     for (const bomb of this.remoteBombs) {
       if ((!side || bomb.side === side) && (!ammoId || bomb.material === ammoId)) return bomb;
@@ -1369,12 +1472,28 @@ export class FortressSimulation {
   detonateRemote(ammoId, side) {
     const armed = this.armedBomb(ammoId, side);
     if (!armed) return false;
+    this.orders.push({ at: this.weatherTick, detonate: ammoId ?? true, side });
     this.explode(armed);
     return true;
   }
 
   detonateSiegeBomb() {
     return this.detonateRemote('siege-bomb');
+  }
+
+  replay(orders) {
+    this.script = orders.slice();
+  }
+
+  followScript() {
+    while (this.script?.[0]?.at === this.weatherTick) {
+      const { ammo, angle, power, side, detonate } = this.script.shift();
+      if (detonate) this.detonateRemote(detonate === true ? undefined : detonate, side);
+      else {
+        this.selectSide(side);
+        this.fire(ammo, angle, power);
+      }
+    }
   }
 
   resumePhysics() {
@@ -1407,12 +1526,14 @@ export class FortressSimulation {
 
   update(seconds) {
     if (!Number.isFinite(seconds) || seconds <= 0) return;
+    if (this.script) this.followScript();
     const rain = this.level.weather === 'rain' || this.level.weather === 'storm';
     if (!this.shots && !rain && !this.level.gust) return;
     const wasResting = this.resting;
     this.accumulator += Math.min(seconds, 0.125);
     while (this.accumulator + 1e-10 >= STEP) {
       this.accumulator -= STEP;
+      if (this.script) this.followScript();
       this.weatherTick++;
       const wind = this.wind;
       const gale = this.shots && Math.abs(wind) > 30;
@@ -1420,6 +1541,12 @@ export class FortressSimulation {
       if (!this.shots) continue;
       this.time += STEP;
       this.ticks++;
+      this.garrison.update(STEP);
+      this.ogre?.update(STEP);
+      this.balloon?.update();
+      if (this.ticks % 12 === 0) this.checkChest();
+      // The other crew takes over from a wrecked catapult, once its last charge is spent.
+      if (!this.engines[this.side].hull && !this.lost) this.selectSide(this.side === 'left' ? 'right' : 'left');
       if (this.resting) {
         this.engine.timing.timestamp += STEP * 1000;
         this.idleSteps++;
@@ -1441,7 +1568,7 @@ export class FortressSimulation {
       }
       for (const e of this.entities.values()) {
         if (e.body.position.y > WORLD.height + 100 || e.body.position.x < WORLD.minX - 70 || e.body.position.x > WORLD.maxX + 70) {
-          if (e.kind === 'orc') this.faint(e);
+          if (e.kind === 'orc') this.faint(e, true);
           this.remove(e);
         } else if (e.dustAt !== undefined && this.time >= e.dustAt) {
           e.dustProgress = Math.min(1, (this.time - e.dustAt) / 1.15);
@@ -1531,6 +1658,12 @@ export class FortressSimulation {
       }
       ea?.contacts?.add(pair);
       eb?.contacts?.add(pair);
+      for (const [shot, target] of [[ea, eb], [eb, ea]]) {
+        if (shot?.kind !== 'projectile') continue;
+        if (shot.frostRadius) shot.fuse = this.time;
+        // An unburst net of stones lands as one heavy lump.
+        else if (shot.scatter && this.remoteBombs.has(shot) && target !== shot) this.remoteBombs.delete(shot);
+      }
       if (ea?.flameRadius || eb?.flameRadius) {
         const shot = ea?.flameRadius ? ea : eb,
           target = shot === ea ? eb : ea;
@@ -1567,13 +1700,15 @@ export class FortressSimulation {
           (speed > 3.8 || (energy > 3 && (other?.kind === 'block' || other?.kind === 'projectile')))
         ) {
           this.faint(e);
+        } else if (e.kind === 'strongbox' && (energy > 5 || other?.kind === 'projectile')) {
+          this.work.add(e);
         } else if (
           (e.kind === 'barrel' && (energy > 4 || other?.kind === 'projectile')) ||
           (e.blast && !this.remoteBombs.has(e))
         ) {
           e.fuse = Math.min(e.fuse, this.time + (e.blast ? 0.025 : 0.13));
         }
-        if (e.kind === 'projectile' && (e.material === 'small-stone' || e.material === 'big-stone' || e.detail === 'split-shot') &&
+        if (e.kind === 'projectile' && (e.material === 'small-stone' || e.material === 'big-stone' || e.scatter || e.detail === 'split-shot') &&
             (other?.kind === 'block' || other?.kind === 'fragment')) {
           // At shallow incidence the surface governs the skip. Give Matter
           // the contact coefficients before it resolves linear and angular momentum.
@@ -1609,11 +1744,15 @@ export class FortressSimulation {
     this.work.add(e);
   }
 
+  isFrozen(e) {
+    return e.frozenUntil > this.time;
+  }
+
   hit(e, energy, point) {
-    const threshold = MATERIALS[e.material].toughness * (1 - 0.68 * e.burn);
+    const threshold = MATERIALS[e.material].toughness * (1 - 0.68 * e.burn) * (this.isFrozen(e) ? BRITTLE : 1);
     if (energy < threshold * 0.32) return;
     this.damageBlock(e, (energy / threshold - 0.28) * 1.12, point);
-    if (e.material === 'steel' && !e.roofType && !e.bend && e.damage > 0.25 && e.damage < 1) {
+    if (e.material === 'steel' && !this.isFrozen(e) && !e.roofType && !e.bend && e.damage > 0.25 && e.damage < 1) {
       e.bend = (point.x < e.body.position.x ? -1 : 1) * clamp(e.damage, 0.28, 0.85);
       this.work.add(e);
     }
@@ -1745,11 +1884,24 @@ export class FortressSimulation {
   resolveDamage() {
     for (const e of this.work) {
       if (!this.entities.has(e.id)) continue;
-      if (e.rockHit) this.fractureStone(e);
+      if (e.kind === 'strongbox') this.loot(e);
+      else if (e.rockHit) this.fractureStone(e);
       else if (e.damage >= 1) this.fracture(e);
       else if (e.bend) this.bendGirder(e);
     }
     this.work.clear();
+  }
+
+  // Gold from a broken strongbox pays for part of the siege, in any mode.
+  loot(e) {
+    Object.assign(this.emit('loot', e, 0.8), { gold: this.refund(LOOT), ...e.body.position });
+    this.remove(e);
+  }
+
+  refund(amount) {
+    const gold = this.orcsRemaining ? Math.min(Math.round(amount * this.boost.bounty), this.spent) : 0;
+    this.spent -= gold;
+    return gold;
   }
 
   bendGirder(e) {
@@ -1774,17 +1926,45 @@ export class FortressSimulation {
     Body.setParts(body, [body, ...parts]);
   }
 
-  faint(e) {
-    if (e.fainted) return;
-    e.fainted = true;
-    this.orcsRemaining--;
-    this.emit('faint', e, 0.6);
-    if (!this.orcsRemaining) {
-      this.winningCost = this.spent;
-      this.clearAt = this.time + 0.7;
+  faint(e, certain = false) {
+    if (e.fainted || e.yieldedAt !== undefined) return;
+    if (e.armor && !certain) {
+      if (this.time < e.staggeredUntil) return;
+      e.armor--;
+      e.staggeredUntil = this.time + 0.45;
+      this.emit('armor-break', e, 0.7).role = e.role;
+      return;
     }
+    e.fainted = true;
+    const { x, y } = Body.getVelocity(e.body);
+    this.fell({ type: 'faint', ...e.body.position, material: e.material, strength: 0.6, id: e.id, role: e.role, frozen: this.isFrozen(e),
+      vx: x * 60, vy: y * 60, angle: e.body.angle, gunAngle: e.gunAngle });
     e.body.collisionFilter.mask = 0;
     this.remove(e);
+  }
+
+  fell(event) {
+    this.orcsRemaining--;
+    this.lastFaint = this.time;
+    if (event.type === 'faint') this.countStreak(event);
+    this.events.push(event);
+    if (this.orcsRemaining) return;
+    this.winningCost = this.spent;
+    this.wonAt = this.time;
+    this.strongboxesLeft = this.bodies.filter((e) => e.kind === 'strongbox').length;
+    this.clearAt = this.time + 0.7;
+  }
+
+  // Orcs felled in quick succession earn a little of their gold back for the chest.
+  countStreak({ x, y }) {
+    const { streak } = this;
+    streak.count = this.time < streak.until ? streak.count + 1 : 1;
+    streak.until = this.time + STREAK_SECONDS;
+    if (streak.count < 2) return;
+    const gold = this.chest === Infinity ? 0 : Math.round(5 * this.boost.bounty);
+    this.bounty += gold;
+    this.events.push({ type: 'feat', feat: 'streak', count: streak.count, gold, strength: Math.min(1, 0.3 + streak.count * 0.12),
+      x, y: y - 16 });
   }
 
   disintegrate(e, type, contact) {
@@ -1834,6 +2014,14 @@ export class FortressSimulation {
     this.wakeWard(source.body.position.x);
     const origin = { ...source.body.position };
     this.remove(source);
+    if (source.scatter) {
+      this.scatter(source);
+      return;
+    }
+    if (source.frostRadius) {
+      this.freezeAt(origin, source.frostRadius);
+      return;
+    }
     if (source.implosionRadius) {
       const radius = source.implosionRadius;
       const twist = (this.blastRandom() - 0.5) * 0.16;
@@ -1843,6 +2031,50 @@ export class FortressSimulation {
     }
     this.blastAt(origin, source.flameRadius || source.blast || 125, source.material,
       source.kind === 'projectile', Boolean(source.flameRadius));
+  }
+
+  scatter(source) {
+    const { x, y } = source.body.position, v = Body.getVelocity(source.body);
+    const speed = Math.hypot(v.x, v.y) || 1, r = 6.6;
+    this.events.push({ type: 'scatter', x, y, strength: 0.6, side: source.side });
+    for (let i = 0; i < source.scatter; i++) {
+      const fan = i - (source.scatter - 1) / 2, along = i % 2 ? 6 : -6;
+      const nx = -v.y / speed, ny = v.x / speed;
+      const px = x + nx * fan * r * 1.1 + v.x / speed * along, py = y + ny * fan * r * 1.1 + v.y / speed * along;
+      const body = Bodies.circle(px, py, r, { density: 0.0165 * this.boost.stone, frictionAir: 0, friction: 0.65, restitution: 0.19 });
+      const pellet = this.add('projectile', 'small-stone', px, py, r * 2, r * 2, 'shot', { radius: r }, body);
+      pellet.side = source.side;
+      pellet.contacts = new Set();
+      pellet.countered = true;
+      this.projectiles.add(pellet);
+      Body.setVelocity(body, { x: v.x + nx * fan * 0.62 + v.x * along * 0.006, y: v.y + ny * fan * 0.62 + v.y * along * 0.006 });
+      Body.setAngularVelocity(body, 0.1 * fan);
+    }
+  }
+
+  // Cold makes every material brittle, pins guards in place and snuffs flames.
+  freezeAt(origin, radius) {
+    this.events.push({ type: 'frost', ...origin, radius, strength: 1 });
+    this.garrison.breakWards(origin, radius);
+    this.garrison.freeze(origin, radius, this.time + FROST_SECONDS.guard);
+    this.ogre?.freeze(origin, radius, this.time + FROST_SECONDS.guard);
+    for (const e of this.bodies) {
+      if (e.kind === 'projectile') continue;
+      if (e.kind === 'torch') {
+        if (e.lit && Math.hypot(e.flameX - origin.x, e.flameY - origin.y) < radius) this.extinguish(e);
+        continue;
+      }
+      const contact = blastContact(e.body, origin);
+      if (contact.distance >= radius) continue;
+      e.frozenAt = this.time;
+      e.frozenUntil = this.time + (e.kind === 'orc' ? FROST_SECONDS.guard : FROST_SECONDS.block);
+      if (e.burning) this.emit('extinguish', e, 0.4);
+      e.burning = false;
+      e.heat = 0;
+      if (e.kind === 'barrel') e.fuse = Infinity;
+      if (e.kind === 'block') this.damageBlock(e, 0.1 * (1 - contact.distance / radius), contact);
+      if (e.kind === 'orc') { e.drawingBolt = false; e.windupAt = undefined; }
+    }
   }
 
   blastAt(origin, radius, material, fromProjectile, fireball = false) {
@@ -1874,6 +2106,7 @@ export class FortressSimulation {
       let strength = (1 - (fireball ? distance : contact.distance) / radius) * variation,
         heatTransmission = 1;
       if (this.hills.some((hill) => shieldsBlast(hill, origin, contact))) strength *= 0.25;
+      if (this.garrison.wardOver(contact, origin)) { strength *= 0.18; heatTransmission *= 0.1; }
       for (const wall of walls) {
         if (wall !== e && shieldsBlast(wall.body, origin, contact)) {
           strength *= fireball ? 0.65 : 0.55;
@@ -1924,10 +2157,14 @@ export class FortressSimulation {
         this.emit('fracture', e, strength, contact).material = 'stone';
         splitShot(this, e);
       } else if (e.kind === 'orc' && strength > 0.29) this.faint(e);
+      else if (e.kind === 'strongbox' && strength > 0.16) this.work.add(e);
       else if (e.kind === 'barrel' && strength > 0.1)
         e.fuse = Math.min(e.fuse, this.time + 0.1 + 0.18 * (1 - strength));
       else if ((e.blast || e.implosionRadius) && !this.remoteBombs.has(e)) e.fuse = Math.min(e.fuse, this.time + 0.07);
     }
+    this.garrison.absorbBlast(origin, radius);
+    this.ogre?.blast(origin, radius);
+    this.balloon?.blast(origin, radius);
     if (!fireball) this.excavate(origin, radius);
   }
 
@@ -2070,6 +2307,8 @@ export class FortressSimulation {
       const fragment = this.add('fragment', e.material, p.x, p.y, width, height, 'debris', {}, piece);
       fragment.vertices = local;
       fragment.generation = generation;
+      fragment.frozenAt = e.frozenAt;
+      fragment.frozenUntil = e.frozenUntil;
       fragment.burning = e.burning;
       fragment.burn = e.burn;
       if (e.wet) fragment.wet = e.wet;

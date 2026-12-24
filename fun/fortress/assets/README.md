@@ -76,6 +76,8 @@ The built-in image generator created `ammo-fireball.webp` from the prompt “a c
 
 The Siege bomb inventory illustration is a generated transparent cutout of a dwarven iron orb with bronze bands and an emerald rune. The HUD and battlefield share the same optimized WebP.
 
+`ammo-scatter-shot.webp` and `ammo-frost-orb.webp` were composed on a canvas from this folder's own cutouts on 24 December 2026: the first nets copies of the small and big stones in drawn rope, the second recolors the Magic bomb to ice and paints crystals over it. The shaman, the bombardier, the tower shield, the Warlord's regalia, the furnished rooms, the wards, fireworks and frost are drawn in code from the sentry sheet and plain shapes. No outside assets were added.
+
 The Magic bomb uses a generated illustration of a faceted amethyst orb in engraved silver bands. The inventory and projectile share the transparent `ammo-magic-bomb.webp` cutout.
 
 ## Soundtrack
