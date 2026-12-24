@@ -7,8 +7,8 @@ const siege = (over = {}) => ({ difficulty: 'large', orcsRemaining: 3, stats: { 
   level: { weather: 'clear', garrison: { bomber: 1 } }, siege: {}, ...over });
 const ids = (feats) => feats.map(({ id }) => id).sort();
 const launch = (material) => ({ type: 'launch', material });
-function winning(over, events = [launch('big-bomb'), launch('big-bomb')], stars = {}) {
-  const sim = siege(over), tally = createTally(sim, stars);
+function winning(over, events = [launch('big-bomb'), launch('big-bomb')], stars = {}, oaths = {}) {
+  const sim = siege(over), tally = createTally(sim, { stars, oaths });
   const during = tally.update(events, []);
   sim.orcsRemaining = 0;
   tally.update([{ type: 'faint' }], []);
@@ -16,7 +16,7 @@ function winning(over, events = [launch('big-bomb'), launch('big-bomb')], stars 
   return ids([...during, ...tally.update([], ids(during), true)]);
 }
 
-assert.equal(new Set(FEATS.map(({ id }) => id)).size, 17);
+assert.equal(new Set(FEATS.map(({ id }) => id)).size, 18);
 assert.deepEqual(winning(), []);
 assert.deepEqual(winning({}, [launch('small-bomb')]), ['one-shot']);
 assert.deepEqual(winning({}, [launch('small-stone'), launch('big-stone')]), ['mason'], 'A shot after the win does not count');
@@ -29,7 +29,9 @@ assert.deepEqual(winning({ siege: { march: 25 } }), ['march']);
 assert.deepEqual(winning({}, undefined, { 6: 3, 7: 3, 8: 3, 9: 3, 10: 3 }), ['realm']);
 assert.deepEqual(winning({}, undefined, { 6: 3, 7: 3, 8: 3, 9: 3, 10: 2 }), []);
 
-const tally = createTally(siege(), {});
+assert.deepEqual(winning({}, undefined, {}, Object.fromEntries(Array.from({ length: 10 }, (_, i) => [i + 1, true]))), ['oaths']);
+
+const tally = createTally(siege(), { stars: {}, oaths: {} });
 const feat = (name, count) => ({ type: 'feat', feat: name, count });
 assert.deepEqual(ids(tally.update([feat('streak', 4), feat('sapper'), { type: 'loot' }, { type: 'faint', frozen: true }], [])), []);
 assert.deepEqual(ids(tally.update([feat('streak', 5), feat('sapper'), feat('intercept'), feat('balloon'), { type: 'loot' }, { type: 'faint', frozen: true }, { type: 'faint', frozen: true, role: 'ogre' }], [])),

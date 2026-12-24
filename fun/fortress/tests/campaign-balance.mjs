@@ -1,15 +1,16 @@
 // Plays every campaign siege many times with a simple aiming crew and prints
 // the gold it took. Run by hand after changing the physics, the garrison or
 // the roster: node tests/campaign-balance.mjs [first] [last] [games] [seeds]
+// or, for how often a crew bound by a siege's oath keeps it: ... oaths [first] [last] [games]
 // or, for how far the same crew gets in the Long Raid: ... raid [first seed] [raids]
 import { FortressSimulation, AMMO, LAYOUT_VERSION } from '../simulation.js';
-import { SIEGES, siegeRules } from '../campaign.js';
+import { SIEGES, oathKept, oathText, siegeRules } from '../campaign.js';
 import { advance, offer, raidOrders, spoilsOf, startRaid, take } from '../raid.js';
 
-const [first = 1, last = SIEGES.length, games = 12, tries = 1] = (process.argv[2] === 'raid' ? [1, 0] : process.argv.slice(2)).map(Number);
+const [first = 1, last = SIEGES.length, games = 12, tries = 1] = (['raid', 'oaths'].includes(process.argv[2]) ? [1, 0] : process.argv.slice(2)).map(Number);
 const cost = new Map(AMMO.map((a) => [a.id, a.cost]));
 
-function play({ size, seed, style, ammo, siege }, luck) {
+function play({ size, seed, style, ammo, siege }, luck, crew) {
   let state = luck * 2654435761 >>> 0;
   const random = () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296;
   const pick = (list) => list[Math.floor(random() * list.length)];
@@ -41,7 +42,7 @@ function play({ size, seed, style, ammo, siege }, luck) {
     const heavy = ['big-stone', 'big-bomb', 'small-bomb'].filter((id) => ammo.includes(id));
     const id = delivery ? 'small-stone' : digging ? pick(heavy) : pick(breakers.length ? breakers : options.length ? options : ammo);
     const nearer = aim.x < sim.level.sections[0].center ? 'left' : 'right';
-    const side = sim.engines[nearer].hull > 0 && random() < 0.85 ? nearer : nearer === 'left' ? 'right' : 'left';
+    const side = crew ?? (sim.engines[nearer].hull > 0 && random() < 0.85 ? nearer : nearer === 'left' ? 'right' : 'left');
     sim.selectSide(side);
     if (!sim.stats.ready) { run(0.3); sim.selectSide(sim.engines.left.hull > 0 ? 'left' : 'right'); }
     const { angle, power } = sim.aimForPoint(id, aim.x + (random() - 0.5) * 24, aim.y + (random() - 0.5) * 20);
@@ -92,5 +93,23 @@ if (process.argv[2] === 'raid') {
       run = take(run, offer(run)[0].id);
       purse.push(run.gold);
     }
+  }
+}
+
+if (process.argv[2] === 'oaths') {
+  const [from = 1, to = SIEGES.length, tries = 10] = process.argv.slice(3).map(Number);
+  for (const siege of SIEGES.slice(from - 1, to)) {
+    const [kind, limit] = siege.oath, shots = [], seconds = [];
+    const ammo = siege.ammo.filter((id) => kind === 'stones' ? id.endsWith('stone') : kind !== 'bombless' || !id.endsWith('bomb'));
+    let kept = 0;
+    for (let i = 1; i <= tries; i++) {
+      const { sim, end } = play({ ...siege, ammo, siege: siegeRules(siege) }, i, kind === 'crew' ? limit : undefined);
+      if (end !== 'won') continue;
+      if (oathKept(siege, sim)) kept++;
+      shots.push(sim.shots);
+      seconds.push(Math.round(sim.wonAt));
+    }
+    for (const list of [shots, seconds]) list.sort((a, b) => a - b);
+    console.log(JSON.stringify({ siege: siege.number, oath: oathText(siege), kept: kept + '/' + tries, shots, seconds }));
   }
 }

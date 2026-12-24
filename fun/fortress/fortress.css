@@ -347,6 +347,12 @@ body:has(.end-replay:not([hidden])) #aim-hint { visibility: hidden; }
 .siege-brief h3 { margin: .1rem 0 .25rem; font: 700 1.4rem/1.1 var(--display); color: #f8e8bd; }
 .siege-brief p:not(.kicker) { margin: 0; font-size: .86rem; line-height: 1.4; color: #e2decd; }
 .siege-brief .brief-conditions { margin-top: .3rem; color: var(--muted); font-size: .74rem; }
+.oath { font-size: .8rem; color: #d9c9b4; }
+.oath .icon { width: 1rem; height: 1rem; margin-right: .35rem; vertical-align: -.2rem; color: #8b7f6d; }
+.oath.kept { color: #ffd9c2; }
+.oath.kept .icon, #result .oath.kept .icon { color: #e0563c; }
+.siege-brief .oath { margin-top: .3rem; font-size: .78rem; }
+.camp[data-sealed] b::after { content: ''; position: absolute; right: .12rem; top: .12rem; width: .72rem; height: .72rem; border-radius: 50%; background: radial-gradient(circle at 38% 34%,#ff9a7c,#d2402b 55%,#8c1f14); box-shadow: 0 0 0 1.5px #fff0c8; }
 .brief-conditions::first-letter { text-transform: uppercase; }
 .brief-foes { display: flex; gap: .7rem; }
 .brief-foes figure { margin: 0; width: 5rem; text-align: center; }
@@ -419,11 +425,12 @@ p.lesson:not(:has(img)) { display: block; }
   .siege-brief h3 { font-size: 1.12rem; }
   .siege-brief p:not(.kicker) { font-size: .78rem; }
   .brief-foes { gap: .35rem; }
-  .brief-foes figure { width: 3.7rem; }
-  .brief-foes img { width: 2.5rem; height: 2.5rem; }
+  .brief-foes figure { flex: 0 1 3.7rem; min-width: 0; }
+  .brief-foes img { width: min(2.5rem,100%); height: auto; aspect-ratio: 1; }
   .brief-foes figcaption { font-size: .58rem; }
   .march-button { font-size: .85rem; padding: .65rem .8rem; }
 }
+@media (max-width: 350px) { .brief-foes figcaption { position: absolute; clip-path: inset(50%); } }
 @media (max-height: 480px) and (orientation: landscape) {
   .map-bar { padding-block: .2rem; flex-wrap: nowrap; }
   .map-bar nav .nav-button { flex: none; flex-direction: row; padding: .2rem .45rem; font-size: .7rem; }
@@ -440,6 +447,12 @@ p.lesson:not(:has(img)) { display: block; }
   .realm > header { padding: .4rem .5rem; }
   .realm h3 { font-size: .8rem; }
   .siege-banner { padding: .4rem .8rem; top: calc(100% + .3rem); }
+  #result { width: min(36rem,calc(100% - 1.6rem)); }
+  #result .dialog-inner { padding-block: .7rem; }
+  #result h2 { font-size: 1.35rem; margin: .1rem 0 .3rem; }
+  #result p { margin-block: .35rem; }
+  #result .star-row.large svg { width: 1.8rem; height: 1.8rem; }
+  #result .result-actions { margin-top: .6rem; }
   .siege-banner .kicker { display: none; }
   .siege-banner h2 { font-size: 1.05rem; }
   .siege-banner p:not(.kicker) { font-size: .74rem; }

@@ -24,6 +24,7 @@ export const FEATS = [
     met: ({ sim }) => sim.engines.left.hull + sim.engines.right.hull === 1 },
   { id: 'storm', name: 'Weatherproof', text: 'Win a siege in a storm', won: true, met: ({ sim }) => sim.level.weather === 'storm' },
   { id: 'raid', name: 'Long way home', text: 'Take five forts in one Long Raid', won: true, met: ({ sim }) => sim.siege.raid >= 5 },
+  { id: 'oaths', name: 'Oathkeeper', text: 'Keep ten oaths of the Iron March', won: true, met: ({ oaths }) => Object.keys(oaths).length >= 10 },
   { id: 'march', name: 'Kingmaker', text: 'Win the last siege of the Iron March', won: true, met: ({ sim }) => sim.siege.march === SIEGES.length },
   { id: 'realm', name: 'Spotless', text: 'Earn all fifteen stars of one realm', won: true,
     met: ({ stars }) => [0, 1, 2, 3, 4].some((realm) => SIEGES.every((s) => s.realm !== realm || stars[s.number] === 3)) },
@@ -31,8 +32,8 @@ export const FEATS = [
 
 export const cleanFeats = (saved) => (Array.isArray(saved) ? FEATS.filter(({ id }) => saved.includes(id)).map(({ id }) => id) : []);
 
-export function createTally(sim, stars) {
-  const tally = { sim, stars, shots: new Set(), fired: 0, over: false, streak: 0, intercepts: 0, sappers: 0, frozen: 0, ogres: 0, balloons: 0, loot: 0 };
+export function createTally(sim, { stars, oaths }) {
+  const tally = { sim, stars, oaths, shots: new Set(), fired: 0, over: false, streak: 0, intercepts: 0, sappers: 0, frozen: 0, ogres: 0, balloons: 0, loot: 0 };
   return {
     // The feats newly met by these events, or by winning.
     update(events, earned, won = false) {

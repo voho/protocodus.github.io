@@ -1,7 +1,7 @@
 // The campaign's own screens: the map of the five realms, the workshop, and
 // the report after each siege. They read and change one progress record.
 import { FEATS } from './feats.js';
-import { FOES, REALMS, SIEGES, UPGRADES, ammoOf, buy, isOpen, nextSiege, starsLeft, starsWon } from './campaign.js';
+import { FOES, REALMS, SIEGES, UPGRADES, ammoOf, buy, isOpen, nextSiege, oathText, starsLeft, starsWon } from './campaign.js';
 import { THEMES } from './simulation.js';
 import { foePortrait } from './orc-art.js';
 
@@ -35,6 +35,7 @@ export function createWarMap({ progress, save, dailyBest, raid, feats, onMarch, 
     const foes = Object.entries(rules.garrison);
     $('siege-brief').innerHTML = `
       <div class="brief-text"><p class="kicker">Siege ${number} · ${REALMS[selected.realm].name}</p><h3>${name}</h3><p>${brief}</p>
+        <p class="oath${progress.oaths[number] ? ' kept' : ''}">${icon('seal')}${progress.oaths[number] ? 'Oath kept' : 'Oath'}: ${oathText(selected)}.</p>
         <p class="brief-conditions">${rules.phase} · ${rules.weather} · ${selected.size} ${selected.style.replaceAll('-', ' ')}</p></div>
       <div class="brief-foes">${foes.map(([role, count]) => `<figure${role === newFoe ? ' class="fresh"' : ''}><img src="${portrait(role)}" alt=""><figcaption>${FOES[role].name}${count > 1 ? ' ×' + count : ''}</figcaption></figure>`).join('')}
         ${newAmmo.filter(() => number > 1).map((id) => `<figure class="fresh"><img src="./assets/ammo-${id}.webp" alt=""><figcaption>${ammoOf(id).name}</figcaption></figure>`).join('')}</div>
@@ -58,7 +59,8 @@ export function createWarMap({ progress, save, dailyBest, raid, feats, onMarch, 
       camp.disabled = !open;
       camp.toggleAttribute('data-next', open && !won);
       camp.querySelector('.camp-stars').innerHTML = won ? starRow(won) : '';
-      camp.setAttribute('aria-label', `Siege ${siege.number}, ${siege.name}${open ? won ? `, ${won} of 3 stars` : '' : ', locked'}`);
+      camp.toggleAttribute('data-sealed', Boolean(progress.oaths[siege.number]));
+      camp.setAttribute('aria-label', `Siege ${siege.number}, ${siege.name}${open ? won ? `, ${won} of 3 stars${progress.oaths[siege.number] ? ', oath kept' : ''}` : '' : ', locked'}`);
     }
     for (const realm of realms.children) {
       const own = SIEGES.filter((siege) => siege.realm === +realm.dataset.realm);
@@ -149,14 +151,15 @@ export function createReport({ onNext, onRetry, onMap, onReplay, onBoon }) {
   });
   const button = (action, label, main) => `<button class="${main ? 'primary' : 'secondary'}-button" data-result="${action}" data-analytics-cta="result_${action}" data-analytics-action="${action}">${label}</button>`;
   return {
-    won(siege, { stars, spent, best, record, gained }) {
+    won(siege, { stars, spent, best, record, gained, oath, sealed }) {
       const last = siege.number === SIEGES.length, upcoming = SIEGES[siege.number];
       const goal = stars < 3 ? `Spend ${siege.stars[stars]} gold or less for the next star.` : 'Nobody will take it cheaper.';
       const lesson = !last && upcoming.newFoe ? `<p class="lesson"><b>Ahead: ${FOES[upcoming.newFoe].name}.</b> ${FOES[upcoming.newFoe].tip}</p>` : '';
       const gift = last ? '' : upcoming.newAmmo.map((id) => `<p class="lesson"><img src="./assets/ammo-${id}.webp" alt=""><span><b>New shot: ${ammoOf(id).name}.</b> It joins your crews at the next siege.</span></p>`).join('');
       $('result-body').innerHTML = `<p class="kicker">Siege ${siege.number} · ${siege.name}</p><h2 id="result-title">${last ? 'The March is won' : 'The fortress has fallen'}</h2>
         ${starRow(stars, 'large')}<p class="result-cost"><b>${spent} gold</b>${record ? ' · New best' : ' · Best ' + best}</p>
-        <p>${last ? 'The Warlord’s banner is down and the king’s hall has a view again. ' : ''}${goal}${gained ? ` <b>+${gained} ${icon('star')}</b> for the workshop.` : ''}</p>${lesson}${gift}
+        <p>${last ? 'The Warlord’s banner is down and the king’s hall has a view again. ' : ''}${goal}${gained ? ` <b>+${gained} ${icon('star')}</b> for the workshop.` : ''}</p>
+        <p class="oath${oath ? ' kept' : ''}">${icon('seal')}${sealed ? 'Oath kept, and sealed on the map' : oath ? 'Oath kept again' : 'Oath not kept'}: ${oathText(siege)}.</p>${lesson}${gift}
         <div class="result-actions">${last ? button('map', 'War map', true) : button('next', 'Next siege', true)}${button('retry', 'Try cheaper')}${button('replay', 'Watch again')}${last ? '' : button('map', 'War map')}</div>`;
       dialog.dataset.outcome = 'won';
       dialog.showModal();

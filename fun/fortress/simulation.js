@@ -1384,7 +1384,7 @@ export class FortressSimulation {
   fire(ammoId, angle, power) {
     const ammo = ammoById.get(ammoId);
     if (!ammo || !this.stats.ready || !Number.isFinite(angle) || !Number.isFinite(power) || !this.affords(ammo)) return false;
-    this.orders.push({ at: this.weatherTick, ammo: ammoId, angle, power, side: this.side });
+    this.orders.push({ at: this.weatherTick, time: this.time, ammo: ammoId, angle, power, side: this.side });
     const { x, y } = this.release,
       r = ammo.radius,
       v = launchVelocity(angle, power, ammo, this.difficulty === 'large');
@@ -1940,6 +1940,8 @@ export class FortressSimulation {
     this.events.push(event);
     if (this.orcsRemaining) return;
     this.winningCost = this.spent;
+    this.wonAt = this.time;
+    this.strongboxesLeft = this.bodies.filter((e) => e.kind === 'strongbox').length;
     this.clearAt = this.time + 0.7;
   }
 

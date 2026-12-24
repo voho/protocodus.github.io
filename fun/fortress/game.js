@@ -6,7 +6,7 @@ import { createAudio } from './audio.js';
 import { createMusic } from './music.js';
 import { createPace } from './pace.js';
 import { prepareAssets } from './assets.js';
-import { FOES, SIEGES, ammoOf, cleanProgress, isOpen, nextSiege, recordWin, siegeRules, starsFor } from './campaign.js';
+import { FOES, SIEGES, ammoOf, cleanProgress, isOpen, nextSiege, oathKept, oathText, recordWin, siegeRules, starsFor } from './campaign.js';
 import { advance, cleanRaid, offer, raidOrders, spoilsOf, startRaid, take } from './raid.js';
 import { cleanFeats, createTally } from './feats.js';
 import { createReport, createWarMap, starRow } from './war-map.js';
@@ -67,7 +67,7 @@ function saveRaid(run) {
 const initial = readFortress();
 let sim = new FortressSimulation(initial.size, initial.seed, initial.version, initial.style, initial.siege);
 const feats = cleanFeats(stored('feats', null));
-let tally = createTally(sim, progress.stars);
+let tally = createTally(sim, progress);
 const marching = () => SIEGES[sim.siege.march - 1];
 const camera = createView($('battlefield'), $('panorama'), $('scenery'), $('hud'));
 const renderer = createRenderer($('battlefield'));
@@ -389,7 +389,7 @@ function enterFortress(world, recording) {
   clearPointerAim();
   pressedCharge = undefined;
   sim = world;
-  tally = createTally(sim, progress.stars);
+  tally = createTally(sim, progress);
   field.dataset.side = sim.side;
   windBand = 0;
   const { difficulty: size, seed } = sim;
@@ -419,7 +419,7 @@ function enterFortress(world, recording) {
   replay = null;
   $('siege-banner').hidden = true;
   if (recording) startReplay(recording);
-  else showBanner(siege ? { kicker: 'Siege ' + siege.number, title: siege.name, text: siege.brief, foe: siege.newFoe, shots: siege.number > 1 ? siege.newAmmo : [] }
+  else showBanner(siege ? { kicker: 'Siege ' + siege.number, title: siege.name, text: siege.brief, oath: progress.oaths[siege.number] ? '' : oathText(siege), foe: siege.newFoe, shots: siege.number > 1 ? siege.newAmmo : [] }
     : fort ? { kicker: 'The Long Raid', title: 'Fort ' + fort, text: `${sim.chest} gold in the chest. What you save, you keep.`, shots: [] }
     : { kicker: today ? 'Siege of the day' : 'Free siege', title: sizeName + ' ' + layoutName, text: 'Par is ' + level.par + ' gold.', shots: [] });
   ammoButtons.forEach((button, i) => { button.hidden = Boolean(siege) && !siege.ammo.includes(AMMO[i].id); });
@@ -453,9 +453,10 @@ function enterFortress(world, recording) {
     : { size, seed: rollSeed(), version: LAYOUT_VERSION, style: sim.styleChoice });
 }
 
-function showBanner({ kicker, title, text, foe, shots }) {
+function showBanner({ kicker, title, text, oath, foe, shots }) {
   const banner = $('siege-banner');
   banner.innerHTML = `<p class="kicker">${kicker}</p><h2>${title}</h2><p>${text}</p>` +
+    (oath ? `<p class="oath">${icon('seal')}Oath: ${oath}.</p>` : '') +
     (foe ? `<p class="lesson"><img src="${map.portrait(foe)}" alt=""><span><b>${FOES[foe].name}.</b> ${FOES[foe].tip}</span></p>` : '') +
     shots.map((id) => `<p class="lesson"><img src="./assets/ammo-${id}.webp" alt=""><span><b>${ammoOf(id).name}.</b> ${descriptions[AMMO.indexOf(ammoOf(id))]}</span></p>`).join('');
   // Restart the fade when one siege follows another.
@@ -645,7 +646,7 @@ function showHelp() {
   }
   $('dialog-body').innerHTML =
     '<div class="modal-kicker">' + icon('help') + 'Field guide</div><h2 id="dialog-title">How to play</h2>' +
-    '<p>Defeat every orc for the least gold. Your score locks when the last orc falls. The Iron March is a campaign of 25 sieges: win stars by spending little, and trade them for upgrades in the workshop. The Long Raid is one chest against fort after fort: gold and damage carry over, and every win brings a boon.</p>' +
+    '<p>Defeat every orc for the least gold. Your score locks when the last orc falls. The Iron March is a campaign of 25 sieges: win stars by spending little, and trade them for upgrades in the workshop. Each siege also has an oath, an extra goal that earns a seal on the map. The Long Raid is one chest against fort after fort: gold and damage carry over, and every win brings a boon.</p>' +
     '<ol><li><b>Choose a shot.</b> Each crew can fire again after 0.2 seconds with any ammunition. ' +
     'Bombs dig craters. Fireballs ignite timber and powder. Siege and Magic bombs stay armed after landing. ' +
     'The firing crew stays selected until the charge goes off. Click either half of the field or press Space to activate it. ' +
@@ -721,7 +722,7 @@ function showRaidReport() {
 }
 function showSiegeReport(siege) {
   const spent = sim.winningCost;
-  const outcome = recordWin(progress, siege, spent);
+  const outcome = recordWin(progress, siege, spent, oathKept(siege, sim));
   store('march', progress);
   track('game_end', { result: 'win', score: spent, stars: outcome.stars, duration_seconds: Math.round(sim.time) });
   $('announcement').textContent = siege.name + ' has fallen. ' + outcome.stars + ' of 3 stars.';
