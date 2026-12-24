@@ -15,7 +15,6 @@ import { compose } from './geom.js';
 import { hash2, stream } from './noise.js';
 import { AVALANCHE, slideIn } from './avalanche.js';
 import { builtIn } from './bigair.js';
-import { tunnelNear } from './iceTunnel.js';
 import { rivalAt, RIVAL } from './rivals.js';
 import { corridorHalfAt, guideAt, heightAt } from './terrain.js';
 
@@ -58,8 +57,8 @@ function busy(z) {
     const slide = slideIn(k);
     if (slide && slide.z > end && slide.z - chase < z) return true;
   }
-  // Nor among the crowd of a kicker or a halfpipe, nor through a wall of ice
-  return builtIn(z - 120, z + 90) || !!tunnelNear(end, z + 30);
+  // Nor among the crowd of a kicker or a halfpipe
+  return builtIn(z - 120, z + 90);
 }
 
 /* The k-th place one could stand, or null where nobody does. */

@@ -39,7 +39,6 @@ import { createHuts } from './huts.js';
 import { createGoals, createGoalsPanel, BOARDS, KITS } from './goals.js';
 import { createAvalanche } from './avalanche.js';
 import { createYeti } from './yeti.js';
-import { createIceTunnel } from './iceTunnel.js';
 import { createTorches } from './torches.js';
 import { createSnowmaking } from './snowmaking.js';
 import { bankAt, createGroomer } from './groomer.js';
@@ -517,30 +516,6 @@ const yeti = createYeti(THREE, shading, spray, {
 });
 scene.add(yeti.group);
 
-// Through the ice, for whoever keeps to the line
-const iceTunnel = createIceTunnel(THREE, shading, {
-  enter() { audio.whoosh(1); },
-  through() {
-    award(SCORE.tunnel * game.combo, 'THROUGH THE ICE', 'near');
-    feedFlow(game, SCORE.flowGate * 3);
-    syncCombo();
-    goal('tunnel');
-  },
-  wall(rider, side, hit) {
-    spray.burst(rider.pos, -side * 2, rider.vel.z * 0.05, 10, 0.5);
-    audio.thud();
-    chase.kick(Math.min(0.6, hit * 0.06));
-    rider.vel.multiplyScalar(1 - Math.min(0.2, hit * 0.015));
-  },
-  mouth(rider) {
-    const outcome = rider.strike(0, 1, 1);
-    spray.burst(rider.pos, 0, 4, 40, 1.1);
-    audio.thud();
-    chase.kick(1);
-    if (outcome === 'fall') rider.vel.z = Math.max(rider.vel.z, -3);
-  },
-});
-scene.add(iceTunnel.group);
 const fireworks = createFireworks(THREE, (pan) => audio.firework(pan));
 scene.add(fireworks.points);
 const mountainLife = createMountainLife(THREE, scene, shading, spray, audio);
@@ -981,7 +956,6 @@ function restart(fullReset = false) {
   bigAir.reset();
   avalanche.reset(rider.pos.z);
   yeti.reset(rider.pos.z);
-  iceTunnel.reset();
   groomer.reset();
   race?.reset();
   rivals?.reset(rider.pos.z);
@@ -1876,8 +1850,7 @@ function collide() {
   props.querySolids(zLo, zHi, collisionPropSolids);
   if (collideWith(collisionPropSolids, zLo, zHi)) return;
   if (collideWith(huts.solids, zLo, zHi)) return;
-  if (collideWith(groomer.solids, zLo, zHi)) return;
-  iceTunnel.step(prev, rider);
+  collideWith(groomer.solids, zLo, zHi);
 }
 
 // A volume holds the rider out of itself: back to the swept entry point,
@@ -2468,8 +2441,6 @@ function frame(now) {
     }
 
     chase.update(rider, dt, world);
-    iceTunnel.update(rider, camera.position, w);
-    snowfall.points.visible = iceTunnel.rule.side !== 'in';
     // One write, and every material in the world agrees about the sky it is
     // dissolving into. It follows both the sky and the chase camera so the
     // view-space sun cannot lag a carve by one rendered frame.
@@ -2582,7 +2553,6 @@ function frame(now) {
         air: rider.state === 'air' && !rider.grind ? rider.airTime : 0,
       });
     }
-    audio.indoors(iceTunnel.rule.side === 'in');
     audio.engine(groomer.group.visible
       ? Math.max(0, 1 - groomer.group.position.distanceTo(rider.pos) / 90) : 0);
     audio.ambience(rider.speed, rider.slide, rider.grounded, w.storm,
@@ -2823,7 +2793,7 @@ window.__alpen = {
   // the fall line, which is invisible going straight and 180° out in a carve.
   // Without a handle on it that can only be checked by eye, and it is exactly
   // the class of bug an eye slides over.
-  wildlife, audio, trail, huts, rails, bigAir, avalanche, yeti, iceTunnel, groomer, mountainLife, fireworks, rivals, model,
+  wildlife, audio, trail, huts, rails, bigAir, avalanche, yeti, groomer, mountainLife, fireworks, rivals, model,
   /* And the handles needed to *drive* the game from here rather than only
      read it. `input` is the live control state, so a carve can be held from
      the console; the three particle systems are the parts of the picture
@@ -2977,8 +2947,8 @@ function uploadTextures(root) {
 }
 
 /* Nor does `compile` know of the shadow pass, whose programs are built for
-   the first caster of each kind to come by: the yeti, or the ice tunnel, met
-   at speed. So the boot's one frame draws every caster, in view or not. */
+   the first caster of each kind to come by: the yeti, met at speed. So the
+   boot's one frame draws every caster, in view or not. */
 function showEveryCaster(root) {
   const undo = [];
   const set = (o, key, value) => {

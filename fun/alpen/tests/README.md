@@ -18,7 +18,6 @@ node tests/bigair-check.mjs
 node tests/pipe-check.mjs
 node tests/avalanche-check.mjs
 node tests/yeti-check.mjs
-node tests/ice-tunnel-check.mjs
 node tests/groomer-check.mjs
 node tests/goals-check.mjs
 node tests/race-check.mjs
