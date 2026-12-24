@@ -4,7 +4,7 @@ import { TERRAIN } from '../js/config.js';
 import { setWorldSeed } from '../js/noise.js';
 import { sideHitsIn, heightAt, guideAt } from '../js/terrain.js';
 
-const records = [], kinds = ['roller', 'drift', 'windlip'];
+const records = [], kinds = ['roller', 'drift', 'windlip', 'kicker'];
 function reseed(seed) {
   setWorldSeed('shape-cache-flush'); sideHitsIn(-2400, 0); heightAt(0, 0); setWorldSeed(seed);
 }
@@ -68,4 +68,4 @@ for (let a = 0; a < kinds.length; a++) for (let b = a + 1; b < kinds.length; b++
 }
 const span = key => Math.max(...records.map(r => r.hit[key])) / Math.min(...records.map(r => r.hit[key]));
 assert(span('halfWidth') > 2.5 && span('height') > 2 && span('face') > 3, 'width, height and length have meaningful variety');
-console.log('Side-hit shape checks passed: ' + records.length + ' actual heightfield profiles, three silhouettes, smooth joins, ribbon and seed determinism. ' + JSON.stringify(differences));
+console.log('Side-hit shape checks passed: ' + records.length + ' actual heightfield profiles, four silhouettes, smooth joins, ribbon and seed determinism. ' + JSON.stringify(differences));

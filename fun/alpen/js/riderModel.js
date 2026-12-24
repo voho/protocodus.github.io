@@ -1633,7 +1633,7 @@ export function createRiderModel(THREE, shading) {
     float n64Trim = smoothstep(0.30, 0.50, diffuseColor.g);
     float n64Fabric = 1.0 + 0.06 * sin(dot(normal, vec3(17.0, 31.0, 13.0)));
     float n64Spec = pow(max(dot(normal, n64H), 0.0), ${power.toFixed(1)}) * n64NoL
-      * (${base.toFixed(3)} + ${gloss.toFixed(3)} * n64Trim) * n64Fabric;
+      * (${base.toFixed(3)}${fabric ? ' * (1.0 - 0.85 * vCloth.x)' : ''} + ${gloss.toFixed(3)} * n64Trim) * n64Fabric;
     float n64Rim = pow(1.0 - n64NoV, 2.5);
     /* WHETHER THE SUN IS ACTUALLY ON THIS PIXEL.
 
@@ -1772,6 +1772,21 @@ export function createRiderModel(THREE, shading) {
         normal = normalize(normal + n64Along * (n64Baffle * 0.13 / n64AlongLen));
       }
       diffuseColor.rgb *= 1.0 - 0.055 * max(0.0, -n64Baffle);
+    }
+    /* CREASES, for the garments that are not baffled. A loose trouser leg
+       hangs in slanting folds that crowd at the knee; without them the
+       legs were smooth tubes, and a smooth tube is plastic. */
+    float n64Loose = vCloth.x * (1.0 - vCloth.y)
+      * (1.0 - smoothstep(0.30, 0.50, diffuseColor.g));
+    if (n64Loose > 0.05) {
+      vec3 n64P = vClothWorld;
+      float n64Fold = n64P.y * 46.0 + n64P.x * 21.0 + 1.9 * sin(n64P.z * 27.0 + n64P.y * 13.0);
+      float n64Fine = n64P.y * 83.0 - n64P.z * 34.0 + 1.4 * sin(n64P.x * 41.0);
+      float n64Seen = n64Loose * (1.0 - smoothstep(0.7, 1.9, fwidth(n64Fold)));
+      vec3 n64Lie = vClothAxis - normal * dot(normal, vClothAxis);
+      normal = normalize(normal
+        + n64Lie * ((sin(n64Fold) * 0.26 + sin(n64Fine) * 0.12) * n64Seen));
+      diffuseColor.rgb *= 1.0 + 0.16 * sin(n64Fold + 1.2) * n64Seen;
     }
     /* …and the weave itself as relief. The same plate the colour reads,
        differenced across three texels, leans the normal along the plane's
@@ -1949,6 +1964,7 @@ export function createRiderModel(THREE, shading) {
   boardGraphicTex.colorSpace = THREE.SRGBColorSpace;
   boardGraphicTex.anisotropy = 8;
 
+  const deckUniform = { value: new THREE.Vector4(1, 1, 1, 0) };
   const boardMat = (() => {
     const m = new THREE.MeshLambertMaterial({
       vertexColors: true,
@@ -1957,6 +1973,7 @@ export function createRiderModel(THREE, shading) {
     });
     m.onBeforeCompile = (shader) => {
       shader.uniforms.uBend = flexUniform;
+      shader.uniforms.uDeck = deckUniform;
       shader.uniforms.uLampGlow = lampUniform;
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>
@@ -1989,11 +2006,15 @@ export function createRiderModel(THREE, shading) {
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>
           uniform float uLampGlow;
+          uniform vec4 uDeck;
           varying float vDeckUp;`)
         .replace('#include <map_fragment>', `
           #ifdef USE_MAP
           {
             vec4 n64Sheet = texture2D( map, vMapUv );
+            // Another board is the same print in another ink
+            n64Sheet.rgb = mix(n64Sheet.rgb, uDeck.rgb * (0.12
+              + 1.9 * dot(n64Sheet.rgb, vec3(0.2126, 0.7152, 0.0722))), uDeck.a);
             float n64Deck = step(2.9, vColor.r + vColor.g + vColor.b);
             vec3 n64Face = mix(vec3(0.009, 0.009, 0.011), n64Sheet.rgb,
               smoothstep(0.30, 0.70, vDeckUp));
@@ -2567,7 +2588,7 @@ export function createRiderModel(THREE, shading) {
       : rider.state === 'rise' ? clamp(rider.fallTimer / RISE_TIME, 0, 1)
         : 0;
     s.down = approach(s.down, fallen, 9, sdt);
-    s.air = approach(s.air, rider.grounded ? 0 : 1, 13, sdt);
+    s.air = approach(s.air, rider.grounded || rider.grind ? 0 : 1, 13, sdt);
     /* The knees come up off the lip and go back down to meet the snow. In
        the last `airReach` seconds before the predicted touchdown the legs
        reach for the landing, so the landing has a leg's length to fold them
@@ -3921,8 +3942,39 @@ export function createRiderModel(THREE, shading) {
     for (const old of retired) old.dispose();
     geo.kit.deck.dispose();
     modelled = true;
+    if (kit) wear(kit);
   }
   let modelled = false;
+
+  /* Another kit: the palette's own colours, exchanged in the vertex colours
+     of every garment. `base` keeps what the geometry was built in. */
+  const inks = [['shell', SHELL], ['shellDark', SHELL_DARK], ['trim', MINT],
+    ['trouser', DENIM], ['trouser', '#24324c'], ['trouser', '#25344d']];
+  let kit = null;
+  function wear(next) {
+    kit = next;
+    const from = inks.map(([, c]) => new THREE.Color(c));
+    const to = inks.map(([role, c]) => new THREE.Color(kit[role] || c));
+    const seen = new Set();
+    root.traverse((node) => {
+      const colour = node.geometry?.attributes.color;
+      if (!colour || seen.has(colour)) return;
+      seen.add(colour);
+      const base = colour.userData ||= {};
+      base.colours ||= colour.array.slice();
+      for (let i = 0; i < colour.array.length; i += 3) {
+        const k = from.findIndex((c) => Math.abs(base.colours[i] - c.r) < 2e-3
+          && Math.abs(base.colours[i + 1] - c.g) < 2e-3 && Math.abs(base.colours[i + 2] - c.b) < 2e-3);
+        if (k >= 0) to[k].toArray(colour.array, i);
+      }
+      colour.needsUpdate = true;
+    });
+  }
+
+  function ride({ deck }) {
+    const ink = new THREE.Color(deck || '#ffffff');
+    deckUniform.value.set(ink.r, ink.g, ink.b, deck ? 1 : 0);
+  }
 
   function reset() {
     seen = false;
@@ -3950,6 +4002,8 @@ export function createRiderModel(THREE, shading) {
     update,
     reset,
     adopt,
+    wear,
+    ride,
     get modelled() { return modelled; },
     rearBoot,
     headlamp,

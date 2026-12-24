@@ -125,7 +125,7 @@ globalThis.window = { AudioContext: TestContext, addEventListener() {}, removeEv
 
 const audio = createAudio();
 audio.start();
-assert.equal(context.sources.length, 6, 'six continuous voices');
+assert.equal(context.sources.length, 9, 'nine continuous voices');
 assert.equal(context.panners.length, 1, 'one shared snow panner');
 assert.equal(context.gains[4].connections[0], context.panners[0], 'edge is spatial');
 assert.equal(context.gains[5].connections[0], context.panners[0], 'wash shares the same panner');
@@ -218,7 +218,7 @@ assert.ok(snowGains()[0] > 0, 'touchdown also bypasses the throttle');
   assert.equal(r.state, 'ride');
   assert(impacts > 0 && airborne > 0 && sliding > 0 && rising > 0,
     'the real trace includes ballistic tumbling, bounce impacts, sliding and recovery');
-  assert.equal(context.sources.length, 6, 'body sliding reuses the existing six continuous voices');
+  assert.equal(context.sources.length, 9, 'body sliding reuses the existing nine continuous voices');
 }
 
 const bodyTarget = (speed, bodySpeed, grounded = false, rock = 0, elapsed = 40) => {
@@ -263,7 +263,7 @@ assert.equal(bodyTarget(20, 20), 0, 'paused body contact cannot repopulate the q
 target(120, false);
 audio.land(10);
 assert.equal(context.filters[0].frequency.events.length, pausedWrites);
-assert.equal(context.sources.length, 6, 'pause never queues stale one-shots');
+assert.equal(context.sources.length, 9, 'pause never queues stale one-shots');
 assert.equal(context.oscillators.length, 0);
 for (const timer of timers.values()) timer();
 await Promise.resolve();
@@ -273,7 +273,7 @@ assert.equal(context.state, 'running');
 assert(bodyTarget(20, 20, false, 0, 0) > 0, 'resume immediately restores a current body slide');
 audio.ambience(30, 0, true, 0);
 assert.ok(context.gains[3].gain.value > 0, 'resume immediately repopulates the ride mix');
-assert.equal(context.sources.length, 6, 'resume reuses the graph');
+assert.equal(context.sources.length, 9, 'resume reuses the graph');
 
 // Older browsers keep all six voices when the optional panner is missing or
 // refuses creation. No per-update nodes are needed in either path.
@@ -287,17 +287,17 @@ for (const panner of [undefined, () => { throw new Error('unsupported'); }]) {
     clock += 40;
     mono.ambience(20 + i, 3, true, 0, 0.5, 0, null, 0, -RIDER.lean);
   }
-  assert.equal(context.sources.length, 6);
+  assert.equal(context.sources.length, 9);
   assert.equal(context.panners.length, 0);
   assert.ok(context.gains[4].gain.value > 0, 'mono fallback keeps the carve');
   clock += 40;
   mono.ambience(20, 7, false, 0, .8, 20);
   assert(context.gains[6].gain.value > 0, 'mono fallback keeps body dragging');
   assert.deepEqual(context.gains.slice(3, 6).map(node => node.gain.value), [0, 0, 0]);
-  assert.equal(context.sources.length, 6, 'mono body contact adds no extra voice');
+  assert.equal(context.sources.length, 9, 'mono body contact adds no extra voice');
 }
 
-const shots = ctx => [...ctx.oscillators, ...ctx.sources.slice(6)];
+const shots = ctx => [...ctx.oscillators, ...ctx.sources.slice(9)];
 const envelope = source => {
   let node = source.connections[0];
   while (!node.gain) node = node.connections[0];
@@ -333,7 +333,7 @@ const fresh = (fallback = false) => {
   assert.equal(source.buffer, ctx.sources[0].buffer, 'thunder reuses the existing brown buffer');
   assert.equal(gain.connections[0], ctx.gains[0], 'thunder shares the mute gain and limiter');
   assert.equal(ctx.oscillators.length, 0); assert.equal(ctx.panners.length, 1);
-  assert(ctx.sources.slice(0, 6).every(loop => loop.stops.length === 0));
+  assert(ctx.sources.slice(0, 9).every(loop => loop.stops.length === 0));
   assert.equal(timers.size, 0, 'the delayed cue creates no wall-clock timer');
   for (const time of [0, start / 2, start, attack.time, 1, end - .001]) {
     ctx.currentTime = time; audio.thunder();
@@ -361,7 +361,7 @@ for (const unavailable of ['suspended', 'interrupted', 'muted', 'parked']) {
   audio.thunder(0); audio.thunder(-1); audio.thunder(NaN);
   audio.thunder(10);
   assert.equal(shots(ctx).length, 1, 'rejected calls reserve no cooldown');
-  assert.equal(envelope(shots(ctx)[0]).gain.automation.find(event => event.kind === 'linear').value, .09,
+  assert.equal(envelope(shots(ctx)[0]).gain.automation.find(event => event.kind === 'linear').value, .06 * 2.6,
     'out-of-range strength cannot exceed the authored gain');
 }
 // The shared retirement path must understand the new soft burst attack,
@@ -426,10 +426,10 @@ for (const fallback of [false, true]) for (const pauseAt of [.1, .4, 1]) {
     const { audio, ctx } = fresh(fallback);
     audio.crash(RIDER.hardImpact, 'hit'); audio.cocoa(); audio.thunder();
     const old = shots(ctx), stops = old.map(source => source.stops.at(-1));
-    const loops = ctx.sources.slice(0, 6);
+    const loops = ctx.sources.slice(0, 9);
     let calms = 0, resets = 0, suspends = 0;
     ctx.suspend = async () => { suspends++; ctx.state = 'suspended'; };
-    const run = vm.createContext({ audio, runStarted: true, bootReady: true, contextLost: false,
+    const run = vm.createContext({ audio, music: { quiet() {} }, race: null, rivals: null, runStarted: true, bootReady: true, contextLost: false,
       game: { mode: 'playing' }, input: { calm() { calms++; } }, restart() { resets++; },
       curtainPointers: new Map(), curtainRelease: null,
       controllerNotice: { hidden: false }, pausedRendered: true, pausedWorldReady: true,
@@ -453,8 +453,8 @@ for (const fallback of [false, true]) for (const pauseAt of [.1, .4, 1]) {
     ctx.currentTime = .155; run.game.mode = 'paused'; audio.quiet(); run.restartRun();
     assert.deepEqual(old.map(source => source.stops.at(-1)), retired, 'a second restart cannot extend old fades');
     assert.equal(timers.size, 0); assert.equal(suspends, 0); assert.equal(ctx.state, 'running');
-    assert.equal(audio.context, ctx); assert.deepEqual(ctx.sources.slice(0, 6), loops);
-    assert(loops.every(source => source.stops.length === 0), 'restart reuses all six continuous voices');
+    assert.equal(audio.context, ctx); assert.deepEqual(ctx.sources.slice(0, 9), loops);
+    assert(loops.every(source => source.stops.length === 0), 'restart reuses all nine continuous voices');
     audio.ambience(20, 0, true, 0);
     assert(ctx.gains[1].gain.value > 0, 'the new ride immediately restores its current ambience');
     audio.jump(.7);
@@ -489,8 +489,8 @@ for (const fallback of [false, true]) for (const pauseAt of [.005, .05]) {
     }
   }
   assert(active > 0 && delayed > 0);
-  assert(ctx.sources.slice(0, 6).every(source => source.stops.length === 0), 'the six continuous loops survive pause');
-  assert.equal(ctx.sources.length, 8, 'only the two requested noise bursts were allocated');
+  assert(ctx.sources.slice(0, 9).every(source => source.stops.length === 0), 'the nine continuous loops survive pause');
+  assert.equal(ctx.sources.length, 11, 'only the two requested noise bursts were allocated');
   assert.equal(timers.size, 1); assert.equal([...timers.values()][0].delay, 350, 'parking still waits for the loop fade');
   // The old cue must retire before the 350 ms park, independently of how
   // long wall time then passes while the native audio clock stays frozen.
@@ -542,7 +542,7 @@ for (const state of ['suspended', 'interrupted']) {
     assert.equal(source.stops.at(-1), .05, state + ': no old source survives into resume');
     assert.equal(gain.gain.at(.05), 0, state + ': the frozen envelope has no saved fade');
   }
-  assert(ctx.sources.slice(0, 6).every(source => source.stops.length === 0));
+  assert(ctx.sources.slice(0, 9).every(source => source.stops.length === 0));
 }
 
 // A browser interruption can freeze an already retiring source mid-fade.
@@ -643,7 +643,7 @@ try {
     assert.equal(f.events.activeListeners, listeners);
     assert.equal(f.ctx.resumes.length, resumes, 'reading presentation status cannot resume audio');
     assert.equal(timers.size, 0, 'reading status schedules no work');
-    assert.equal(f.ctx.sources.length, 6);
+    assert.equal(f.ctx.sources.length, 9);
     for (const state of ['interrupted', 'closed', 'running']) {
       f.ctx.state = state;
       assert.equal(f.audio.needsGesture, false, state + ' is not a suspended gesture wait');
@@ -683,7 +683,7 @@ try {
     f.audio.toggleMute();
     assert.equal(f.ctx.resumes.length, 1, 'paused menu gestures cannot wake a parked context');
     assert.equal(f.ctx.state, 'suspended'); assert.equal(timers.size, 0);
-    assert.equal(f.ctx.sources.length, 6, 'parking reuses the six-loop graph');
+    assert.equal(f.ctx.sources.length, 9, 'parking reuses the nine-loop graph');
     // A later real start can still need browser activation. A refused first
     // gesture must leave the retry available for the subsequent valid click.
     f.ctx.resumeMode = 'reject'; f.audio.start(); await flushAudioPromises(); await f.frame();
@@ -695,7 +695,7 @@ try {
     assert.equal(f.events.activeListeners, 0, 'successful recovery releases its gesture listeners');
     f.audio.ambience(30, 0, true, 0);
     assert(f.ctx.gains[3].gain.value > 0, 'genuine later playback restores the riding mix');
-    assert.equal(f.ctx.sources.length, 6);
+    assert.equal(f.ctx.sources.length, 9);
   }
 
   // A successful resume before the fade deadline must not park early.
@@ -727,7 +727,7 @@ try {
     f.ctx.suspends[0].finish(); await flushAudioPromises();
     assert.equal(f.ctx.state, 'suspended'); assert.equal(timers.size, 0);
     assert(f.ctx.gains.slice(1, 7).every(node => node.gain.value === 0), 'late settlements cannot repopulate the parked mix');
-    assert.equal(f.ctx.sources.length, 6);
+    assert.equal(f.ctx.sources.length, 9);
   }
 
   // An intentional start can race the context's asynchronous suspension.
@@ -744,7 +744,7 @@ try {
     assert.equal(f.ctx.state, pauseAgain ? 'suspended' : 'running', 'suspension settlement follows the newest play/pause intent');
     assert.equal(f.ctx.resumes.length, pauseAgain ? 1 : 2);
     if (pauseAgain) await f.park();
-    assert.equal(timers.size, 0); assert.equal(f.ctx.sources.length, 6);
+    assert.equal(timers.size, 0); assert.equal(f.ctx.sources.length, 9);
   }
 } finally {
   globalThis.window = oldWindow; globalThis.requestAnimationFrame = oldRAF;
