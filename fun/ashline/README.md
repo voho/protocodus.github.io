@@ -122,7 +122,7 @@ Destroyed vehicles and structures (not infantry or walls) also leave **wrecks** 
 
 ## Campaign, modes and records
 
-The briefing has two tabs. **Skirmish** is the classic setup, with the rival commander and a **Mode** choice; **Campaign** plays **Operation Ashline**, ten scripted operations with Expedition 07:
+The briefing has two tabs. **Skirmish** is the classic setup, with the rival commander and a **Mode** choice; **Campaign** plays **Operation Ashline**, twelve scripted operations with Expedition 07:
 
 | # | Operation | Goal | Cleared for the first time |
 | --- | --- | --- | --- |
@@ -136,8 +136,12 @@ The briefing has two tabs. **Skirmish** is the classic setup, with the rival com
 | 8 | Long Guns | Shell the walled Varn bastion from beyond its towers: light its six batteries with rovers or flares, destroy them with siege crawlers, then the bastion mainframe. Keeping both lead crawlers running and blacking out its two reactors are secondary objectives | Siege crawlers |
 | 9 | Hold the Relay | Hold the lit central relay for four minutes in total before Unity does, or void its claim; the commander plays one opposition level above your setting | Everything else |
 | 10 | Severance | Destroy every Unity mainframe, including two outlying cores; Dead Signal veterans deploy with their ranks, and keeping them alive is a secondary objective only when some deploy | — |
+| 11 | The High Shelf | Burn three uplink spires on shelves closed in by rock: only aircraft cross the rim, though a siege crawler can shell a lit target from below. Four gunships are there from the start, and Unity's raids bring aircraft of their own. Silencing the crown shelf's Shard batteries and bringing one of the first flight home are secondary objectives | — |
+| 12 | Archon | After eight minutes a ranked Unity capital ship leaves a hidden edge of the sector for your nexus. Bring it down, and destroy the foundry at Slipway Zero before it lays a second hull at twenty minutes. Destroying both lift cells before the launch leaves it without its escort of Skimmers | — |
 
 Each operation has a fixed sector, seed and par time. Its briefing lists the story, visible objectives, newly cleared equipment and your best result; **Remix sector** plays it on a freshly generated map, and its zones follow the map layout so any seed works. Campaign operations start paused on their briefing: press **Begin operation**. Commanders, launcher chiefs, Charter auditors and Unity itself speak through transmissions, which queue and play in order when several arrive together; objectives reveal as the operation unfolds, and secondary and classified objectives reward a thorough commander. Scripted waves scale with the chosen opposition (Cadet 70%, Commander 100%, Veteran 130%). Construction and recruitment list only what the operation clears.
+
+An enemy capital ship in sight has its own health bar at the top of the screen, in every mode; press it to centre the camera on the ship.
 
 Skirmish modes: **Annihilation** (destroy every hostile nexus and construction vehicle), **Relay control** (the map-centre relay is lit for both sides; hold it for five minutes in total, or void the rival claim; the rival wins by holding it first) and **Last Light** (no rival base: endless, growing waves arrive from map edges you cannot see, at most 150 attackers alive at once; score is seconds survived × kills ÷ 10, with a local best; during play it counts only kills you saw, and the final score counts every kill).
 

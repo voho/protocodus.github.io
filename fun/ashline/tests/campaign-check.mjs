@@ -30,7 +30,7 @@ const start=(id,seed,difficulty='normal',extra={})=>createGame(seed??MISSIONS[id
 const PLAYABLE=[...CAMPAIGN,'relay-control','last-light'];
 
 // ---- Data -----------------------------------------------------------------------------------------------
-assert.deepEqual(CAMPAIGN.map(id=>MISSIONS[id].name),['Landfall','Hold the Line','Signal in the Ash','Convoy to Cinder Gap','Red Ledger','Dead Signal','The Fifth','Long Guns','Hold the Relay','Severance']);
+assert.deepEqual(CAMPAIGN.map(id=>MISSIONS[id].name),['Landfall','Hold the Line','Signal in the Ash','Convoy to Cinder Gap','Red Ledger','Dead Signal','The Fifth','Long Guns','Hold the Relay','Severance','The High Shelf','Archon']);
 for(const id of CAMPAIGN){
   const def=MISSIONS[id];
   assert(def.seed&&def.location&&def.summary&&def.briefing&&def.opening&&def.victoryText&&Array.isArray(def.story)&&def.story.length,`${id} carries its briefing copy`);
@@ -339,6 +339,41 @@ const place=(s,type,near,radius=14)=>{
   destroy(tagged(bare,'outlier'));destroy([...own(bare,1,'core'),...own(bare,1,'constructor')]);advance(bare,1);
   assert.equal(bare.status,'victory');assert.equal(objective(bare,'veterans').state,'active');
   assert.deepEqual(matchReport(bare).secondary,{done:1,total:1});assert.equal(medalFor(bare),'gold');
+}
+// The High Shelf: rock closes each shelf to everything that drives or walks, on any seed; gunships burn the spires.
+{
+  for(const seed of [undefined,'REMIX-CHECK','REMIX-SHELF']){
+    const s=start('high-shelf',seed),region=p=>s.regions[Math.floor(p.y)*s.width+Math.floor(p.x)],home=own(s,0,'rifle')[0];
+    for(const id of ['spur','lower','crown'])assert.notEqual(region(zone(s,id)),region(home),`No road reaches the ${id} shelf`);
+    assert.equal(tagged(s,'uplink').length,3);assert(tagged(s,'uplink').every(e=>s.mission.zones.some(z=>Math.hypot(z.x-e.x,z.y-e.y)<7)),'Every spire stands on its shelf');
+  }
+  const s=start('high-shelf'),flight=tagged(s,'flight'),spur=zone(s,'spur');
+  assert.equal(flight.length,4);assert(flight.every(e=>e.team===0&&entityRole(e)==='gunship'));
+  destroy(rivals(s).filter(e=>UNITS[e.type]?.damage>0||BUILDINGS[e.type]?.damage>0));
+  issueOrder(s,flight.map(e=>e.id),{type:'attackMove',x:spur.x,y:spur.y});
+  for(let i=0;i<120&&tagged(s,'uplink').length===3;i++)advance(s,1);
+  advance(s,1);assert.equal(tagged(s,'uplink').length,2,'The first flight crosses the rim and burns a spire');
+  assert(s.mission.fired.first&&objective(s,'battery').revealed);
+  witness(s,tagged(s,'uplink'));advance(s,1);win(s,'The High Shelf');assert.equal(objective(s,'flight').state,'done');
+}
+// Archon: the capital ship launches on time from a hidden edge, escorted only while a lift cell stands, and both it
+// and the yard must fall. A yard left standing lays a second hull.
+{
+  const run=cells=>{
+    const s=start('archon');if(!cells)destroy(tagged(s,'cell'));
+    for(let i=0;i<479;i++){updateGame(s,1);for(const e of own(s,0,'core'))e.hp=e.maxHp;}
+    assert(!tagged(s,'archon').length&&!objective(s,'archon').revealed);
+    for(let i=0;i<4;i++){updateGame(s,1);for(const e of own(s,0,'core'))e.hp=e.maxHp;}
+    assert.equal(tagged(s,'archon').length,1);assert(objective(s,'archon').revealed);
+    return s;
+  };
+  const s=run(false),ship=tagged(s,'archon')[0];
+  assert.equal(entityRole(ship),'capital');assert(ship.maxHp>UNITS.unityCapital.hp,'The Archon flies ranked');
+  assert.equal(tagged(s,'escort').length,0,'Without lift cells it flies alone');assert.equal(objective(s,'cells').state,'done');
+  assert.equal(tagged(run(true),'escort').length,7);
+  destroy([ship]);advance(s,1);assert.equal(objective(s,'archon').state,'done');assert.equal(s.status,'playing','The yard still stands');
+  const second=structuredClone(s);second.time=second.mission.startedAt+1200;second.mission.nextCheck=second.time;advance(second,1);assert.equal(tagged(second,'second').length,1,'A yard left standing lays another hull');
+  destroy(tagged(s,'yard'));advance(s,1);win(s,'Archon');
 }
 // Relay control: either side can win the relay.
 {

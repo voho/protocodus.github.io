@@ -42,7 +42,7 @@ try {
   await page.locator('#campaign-tab').click();
   assert(await page.locator('#campaign-panel').isVisible() && await page.locator('#skirmish-panel').isHidden());
   const list = await page.evaluate(() => [...document.querySelectorAll('.campaign-entry')].map(b => ({ id: b.dataset.mission, disabled: b.disabled })));
-  assert.equal(list.length, 10); assert.deepEqual(list.map(e => e.disabled), [false, true, true, true, true, true, true, true, true, true]);
+  assert.equal(list.length, 12); assert.deepEqual(list.map(e => e.disabled), [false, true, true, true, true, true, true, true, true, true, true, true]);
   assert.equal(await page.locator('#campaign-name').textContent(), 'Landfall');
   assert.match(await page.locator('#campaign-unlocks').textContent(), /Field barracks/);
   assert.equal(await page.locator('#campaign-par').textContent(), '05:00');
@@ -165,10 +165,10 @@ try {
   assert.equal(await page.evaluate(() => document.activeElement.id), 'campaign-start', 'Focus starts on the open tab\'s launch button, not the way out');
   const after = await page.evaluate(() => ({ entries: [...document.querySelectorAll('.campaign-entry')].map(b => ({ disabled: b.disabled, medal: b.querySelector('.medal').dataset.medal, pressed: b.getAttribute('aria-pressed') })),
     name: document.querySelector('#campaign-name').textContent, progress: document.querySelector('#campaign-progress').textContent, career: document.querySelector('#career-line').textContent }));
-  assert.deepEqual(after.entries.map(e => e.disabled), [false, false, false, true, true, true, true, true, true, true]);
+  assert.deepEqual(after.entries.map(e => e.disabled), [false, false, false, true, true, true, true, true, true, true, true, true]);
   // The remix launched last keeps Hold the Line selected; the unfinished remix records nothing.
   assert(after.entries.slice(0, 2).every(e => e.medal !== 'none')); assert.equal(after.entries[1].pressed, 'true'); assert.equal(after.name, 'Hold the Line');
-  assert.equal(after.progress, '2 / 10'); assert.match(after.career, /2 operations · 2 victories/);
+  assert.equal(after.progress, '2 / 12'); assert.match(after.career, /2 operations · 2 victories/);
   await page.screenshot({ path: `${output}/campaign-progress.png` });
 
   // Signal in the Ash: two speakers answer the same intrusion, and the tracker plays both lines in order.

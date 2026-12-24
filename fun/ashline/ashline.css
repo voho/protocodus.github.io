@@ -536,3 +536,11 @@ button.queue-main:hover:not(:disabled) b{color:#f2c4aa}
 @media(pointer:coarse){.support-calls kbd{display:none}}
 @media(max-width:680px){body:has(#support:not([hidden])){--map-height:300px}.support{padding:5px 3px 0}.support-head span:first-child{font-size:9px}.support-calls{grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:4px}.support-calls button{height:40px}}
 @media(max-height:500px){.support-head{padding-bottom:3px}.support-calls button{height:32px;padding-bottom:0}.support-calls b{display:none}}
+
+/* An enemy capital ship in sight: its name and what is left of it, above the fight. */
+#threat{position:absolute;left:50%;top:calc(var(--top) + 12px);transform:translateX(-50%);width:min(420px,34vw);display:grid;grid-template-columns:1fr auto;gap:6px 12px;align-items:baseline;padding:9px 13px 11px;background:#1d1418ed;border:1px solid #d8344c66;color:#ffd8d5;text-align:left;z-index:3;cursor:pointer}
+#threat[hidden]{display:none}
+#threat b{font:600 14px var(--font);letter-spacing:.4px}#threat span{font:11px var(--mono);font-variant-numeric:tabular-nums}
+#threat i{grid-column:1/-1;height:6px;background:#3a2027;overflow:hidden}#threat s{display:block;height:100%;background:linear-gradient(90deg,#a81f36,#f0576a);transition:width .25s}
+@media(max-width:900px),(max-height:500px){#threat{display:none}}
+@media(min-width:901px) and (min-height:501px){body #game-shell:has(#threat:not([hidden])) #notifications{top:calc(var(--top) + 78px)}}

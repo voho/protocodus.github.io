@@ -227,6 +227,18 @@ Operations with a rival commander now set its doctrine in `campaign.js` (`aiProf
 - **Hold the Relay → Ironclad.** Unity's veteran cohorts wall in and garrison the relay from the first minute, then reinforce it with walkers. Contesting the relay early wins against either rival; waiting until 420 seconds loses either way, because the rival holds the relay for four minutes first.
 - **Severance → Prospector.** Unity runs the reach from outlying mainframes on the expansion shelves; a Survey core that keeps claiming fields fits the finale. The probe won both games, as against Balanced. Siegebreaker was tried first, on an intermediate engine whose Siegebreaker still held a wave for one crawler, and dropped: the probe lost both games against it (at 819 and 763 seconds).
 
+The two closing operations have no rival commander, only garrisons and scripted raids. The probe played both at every Opposition setting (2026-12-24):
+
+| Operation | Style | Cadet | Commander | Veteran |
+| --- | --- | --- | --- | --- |
+| The High Shelf | Rush (8 gunships) | won at 298 s | won at 297 s | won at 302 s |
+| The High Shelf | Macro (14 gunships) | won at 493 s | not finished in 2,400 s | won at 494 s |
+| Archon | Rush | won at 610 s | won at 582 s | won at 626 s |
+| Archon | Macro | won at 717 s | won at 720 s | lost at 713 s |
+
+- **The High Shelf.** On the unfinished game the probe never had 14 gunships at once, so it never attacked. It does not use crawlers against the shelves.
+- **Archon.** The probe calls its army home from 400 seconds and raises three rocket towers. Without that it lost all six games, so ignoring the warning is the way to lose this operation. The ship first launched from the yard itself, where an army already besieging the yard shot it down within ten seconds; it now comes from a map edge the player does not see.
+
 The briefing copy names the rivals' plans. A rival doctrine changes only how the commander plays: it is stored when an operation starts, so an operation saved before this change continues against Balanced.
 
 ## Army composition
@@ -529,7 +541,7 @@ The operation probe prints one JSON line per game; `--mission`, `--doctrine` (do
 node tests/operation-probe.mjs --mission red-ledger --doctrine balanced,operation --style rush,macro
 node tests/operation-probe.mjs --mission hold-the-relay --doctrine balanced,operation --style rush,macro
 node tests/operation-probe.mjs --mission severance --doctrine balanced,operation --style rush,macro
-node tests/operation-probe.mjs --mission the-fifth,long-guns --style rush,macro
+node tests/operation-probe.mjs --mission the-fifth,long-guns,high-shelf,archon --style rush,macro
 ```
 
 The [complete recorded results](balance-results.json) hold every race and doctrine match with configuration snapshots, composition, research and economy samples. `tests/balance-docs.test.mjs` checks that the `race-balance` commands above play the profiles recorded there.

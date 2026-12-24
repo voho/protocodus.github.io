@@ -1,7 +1,7 @@
 import { BUILDINGS, UNITS, UNIT_CAP, UNIT_CAP_PER_NEXUS, unitCapacity, deploymentStatus, deployNexus, RESEARCH, BUILDING_UPGRADES, MAP_SIZES, MAP_PROFILES, RACES, buildingRole, unitRole, teamRace, raceBuilding, raceUnit, planWallLine, buildWallLine, terrainCover, researchStatus, startResearch, cancelResearch, buildingUpgradeStatus, startBuildingUpgrade, updateGame, placeBuilding, canPlace, trainUnit, cancelTraining, setRallyPoint, issueOrder, patrolUnits, stopUnits, setUnitStance, effectiveUnitStance, powerStats, productionRate, getEntity, unitRank, unitStats, toggleRepair, sellBuilding, salvageValue, serving } from './sim.js';
 import { skyLabel } from './atmosphere.js';
 import { SUPPORT, SUPPORT_IDS, AUTHORITY_CAP, authorityRate, callSupport, relaysHeld, salvageTarget, supportStatus, supportTarget } from './field.js';
-import { ABILITIES, abilityFor, abilityStatus, useAbility } from './abilities.js';
+import { ABILITIES, abilityFor, abilityName, abilityStatus, useAbility } from './abilities.js';
 import { DOCTRINES, doctrineOptions, randomDoctrine } from './ai.js';
 import { callsign, barkLine, rivalCommander, approachingColumn } from './character.js';
 import { eventRoute, witnessedKill, cardStats, ARMOR_CLASSES, idleSummary, readSettings, writeSettings } from './hud-data.js';
@@ -798,6 +798,18 @@ function placeAt(point, repeat = false) {
 }
 
 const SUPPORT_KEYS = { z: 'sweep', c: 'repair', v: 'drop', n: 'strike' };
+// An enemy capital ship in sight gets its own bar, whatever the camera shows.
+let threat = null;
+function updateThreat() {
+  threat = game.entities.find(e => e.team === 1 && e.hp > 0 && unitRole(e) === 'capital' && game.visible[0][Math.floor(e.y) * game.width + Math.floor(e.x)]) ?? null;
+  $('threat').hidden = !threat;
+  if (!threat) return;
+  const share = Math.ceil(threat.hp / threat.maxHp * 100);
+  $('threat-name').textContent = UNITS[threat.type].name;
+  $('threat-state').textContent = threat.abilityUntil > game.time ? `${abilityName(threat)} up · ${share}%` : `${share}%`;
+  $('threat-fill').style.width = `${share}%`;
+}
+$('threat').onclick = () => { if (threat) { centerOn(threat); canvas.focus({ preventScroll: true }); } };
 function updateHUD() {
   updateSupport();
   $('credits').textContent = fmt(game.teams[0].credits);
@@ -837,6 +849,7 @@ function updateHUD() {
   $('army').closest('.resource').title = `${deployed} deployed · ${reserved} reserved · ${nexuses} completed nexuses × ${UNIT_CAP_PER_NEXUS} slots · maximum ${UNIT_CAP}. Deploy another nexus to expand capacity.`;
   $('mission-time').textContent = minutes(game.time);
   $('mission-sky').textContent = settings.sky ? skyLabel(game, game.time) : '';
+  updateThreat();
   campaign.hud(game);
   for (const id of view.selected) if (!owned.has(id)) view.selected.delete(id);
   if (heldPromotions.size) releaseHeldPromotions();
