@@ -510,3 +510,7 @@ body[data-scene=end] #end-screen{backdrop-filter:none}
 .contract-list .perk-card[aria-pressed=true]{border-color:#ff9e7d;background:#ff9e7d2e;box-shadow:inset 0 0 0 1px #ff9e7d}
 .contract-list .perk-icon{color:#ffb79c}
 @media(max-width:760px){.perk-list{grid-template-columns:1fr}}
+/* Three ships fill one row on a wide shop. */
+#ship-list .weapon-readout{grid-template-columns:repeat(3,auto)}
+#ship-list .weapon-bars{align-content:start}
+@media(min-width:761px){#ship-list{grid-template-columns:repeat(3,minmax(0,1fr))}}

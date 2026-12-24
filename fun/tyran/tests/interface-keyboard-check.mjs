@@ -80,13 +80,13 @@ async function openHangar() {
     killEnemy(s, spawnEnemy(s, 9, s.width / 2, 180)); tyran.step(3.4); __keyboardFrame(0);
   });
   assert.equal(await scene(), 'hangar');
-  assert((await active()).startsWith('gun:'), 'entering the hangar selects a weapon instead of launch');
+  assert((await active()).startsWith('gun:'), 'entering the hangar selects a ship instead of launch');
   const credits = await page.evaluate(() => tyran.state.credits);
   await page.keyboard.press('ArrowRight');
-  assert.equal(await active(), 'gun:scatter');
+  assert.equal(await active(), 'gun:wasp');
   await repeat('Space');
-  assert(await page.evaluate(credits => tyran.state.credits === credits && tyran.state.primary === 'pulse', credits),
-    'a fire key held through the sector clear cannot buy the newly selected weapon');
+  assert(await page.evaluate(credits => tyran.state.credits === credits && tyran.state.frame === 'vanguard', credits),
+    'a fire key held through the sector clear cannot buy the newly selected ship');
   await page.keyboard.up('Space'); await page.keyboard.press('ArrowLeft');
 }
 
@@ -132,8 +132,9 @@ try {
   console.log('PASS WASD/Space sector, difficulty, practice and flight controls');
 
   await openHangar();
-  await page.keyboard.press('ArrowRight'); assert.equal(await active(), 'gun:scatter');
-  await page.keyboard.press('KeyA'); assert.equal(await active(), 'gun:pulse');
+  await page.keyboard.press('ArrowRight'); assert.equal(await active(), 'gun:wasp');
+  await page.keyboard.press('KeyA'); assert.equal(await active(), 'gun:vanguard');
+  await page.keyboard.press('KeyS'); assert.equal(await active(), 'gun:pulse', 'S moves from the ships to the weapons');
   await page.keyboard.press('ArrowDown'); assert.equal(await active(), 'gun:lance', 'Down moves to the next weapon row, preserving the column');
   await page.keyboard.press('KeyS'); assert.equal(await active(), 'gun:seeker', 'S moves to the third weapon row');
   await page.keyboard.press('KeyS'); assert.equal(await active(), 'gun:beam', 'S moves to the last weapon row');
@@ -144,6 +145,7 @@ try {
   await page.keyboard.press('ArrowUp'); assert.equal(await active(), 'gun:seeker');
   await page.keyboard.press('ArrowUp'); assert.equal(await active(), 'gun:lance');
   await page.keyboard.press('KeyW'); assert.equal(await active(), 'gun:pulse');
+  await page.keyboard.press('KeyW'); assert.equal(await active(), 'gun:vanguard');
   await auditShopNavigation('ArrowRight');
   await moveTo('upgrade:hull');
   const hullBefore = await page.evaluate(async () => {

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createCampaign, update, spawnEnemy, killEnemy, hurtPlayer, choosePerk, beginLevel, buyWeapon, sectorClearBonus, GAUNTLET, GAUNTLET_GUARDIANS, primaryStats, dashCooldown, overdriveTime, PRIMARIES, MAX_POWER, PLAYER_SPEED, DASH_TIME, OVERDRIVE_FULL, OVERDRIVE_SLOW } from '../sim.js';
+import { createCampaign, update, spawnEnemy, killEnemy, hurtPlayer, choosePerk, beginLevel, buyGear, sectorClearBonus, GAUNTLET, GAUNTLET_GUARDIANS, primaryStats, dashCooldown, overdriveTime, PRIMARIES, MAX_POWER, PLAYER_SPEED, DASH_TIME, OVERDRIVE_FULL, OVERDRIVE_SLOW } from '../sim.js';
 import { dailyFlight, recordDaily } from '../daily.js';
 import { nextHint } from '../hints.js';
 import { signContract } from '../contracts.js';
@@ -108,6 +108,12 @@ check('all ten guardians warn before their signature attack and stay within the 
     assert(restoreRun(serializeRun(s, { unlocked: level })), `${signature.id} must save mid-attack`);
   });
 });
+check('a guardian in its last phase alternates its own attack with a borrowed one', () => {
+  const s = arena(0), boss = spawnEnemy(s, 9, 600, 100); s.width = 1600; s.director = null; boss.hp = boss.maxHp * .2;
+  for (let i = 0; i < 60 * 26; i++) { s.players[0].hurt = 1; update(s, STEP, [{}]); }
+  const ids = s.events.filter(e => e.type === 'signature-warning').map(e => e.id);
+  assert.deepEqual(ids.slice(0, 4), ['orbs', 'rain', 'orbs', 'rain']);
+});
 check('strikes are announced, avoidable and hit both sides', () => {
   for (let level = 0; level < 10; level++) {
     const s = arena(level), p = s.players[0], wave = { state: 'wave', kind: 'sweep' };
@@ -170,13 +176,26 @@ check('a gravity well swallows fire and bursts harder for it', () => {
 });
 check('secondary guns are bought once, equipped and kept', () => {
   const s = createCampaign(1); s.status = 'hangar'; s.credits = 5000;
-  assert(buyWeapon(s, 'gravity')); assert.equal(s.secondary, 'gravity'); assert.equal(s.primary, 'pulse'); assert.equal(s.credits, 1800);
-  assert(!buyWeapon(s, 'beam'), 'too expensive'); assert(buyWeapon(s, 'plasma')); assert(buyWeapon(s, 'gravity')); assert.equal(s.credits, 1800);
+  assert(buyGear(s, 'gravity')); assert.equal(s.secondary, 'gravity'); assert.equal(s.primary, 'pulse'); assert.equal(s.credits, 1800);
+  assert(!buyGear(s, 'beam'), 'too expensive'); assert(buyGear(s, 'plasma')); assert(buyGear(s, 'gravity')); assert.equal(s.credits, 1800);
   beginLevel(s, 2); s.beams = []; assert.equal(createCampaign(2, s).secondary, 'gravity', 'a retry keeps it');
   s.players[0].fireEnergy = 100; run(s, STEP, { secondary: true });
   const saved = JSON.parse(serializeRun(s, {})), restored = restoreRun(JSON.stringify(saved)).state;
   assert.equal(restored.secondary, 'gravity'); assert.equal(restored.bullets.find(b => b.pull)?.absorbed, 0, 'a well in flight survives');
   saved.state.secondary = 'beam'; assert.equal(restoreRun(JSON.stringify(saved)).state.secondary, 'plasma', 'an unowned gun is not granted');
+});
+check('ships are bought once and trade hull, speed and dashes', () => {
+  const s = createCampaign(0); const start = { hull: s.players[0].maxHull, dash: dashCooldown(s) };
+  s.status = 'hangar'; s.credits = 1000; assert(!buyGear(s, 'wasp')); s.credits = 5000; assert(buyGear(s, 'wasp')); assert.equal(s.credits, 3200);
+  assert(buyGear(s, 'bastion')); assert(buyGear(s, 'wasp')); assert.equal(s.credits, 1000); assert.equal(s.frame, 'wasp');
+  assert(restoreRun(serializeRun(s, { unlocked: 0 })), 'a ship chosen in the shop must save');
+  beginLevel(s, 1); assert(s.players[0].maxHull < start.hull); assert(dashCooldown(s) < start.dash);
+  const wide = createCampaign(1); const run = state => { for (let i = 0; i < 40; i++) update(state, STEP, [{ x: 1 }]); return state.players[0].x; };
+  assert(run(s) > run(wide) + 20, 'the Wasp is faster');
+  s.status = 'hangar'; buyGear(s, 'bastion'); const saved = restoreRun(serializeRun(s, { unlocked: 1 }));
+  assert.equal((saved.state || saved).frame, 'bastion');
+  beginLevel(s, 2); assert(s.players[0].maxHull > start.hull);
+  assert(restoreRun(serializeRun(s, { unlocked: 2 })), 'the larger hull must save');
 });
 check('contracts bite in the next sector only and pay on the clear', () => {
   const finish = contract => {

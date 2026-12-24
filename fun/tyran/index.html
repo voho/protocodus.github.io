@@ -41,6 +41,7 @@
   <link rel="modulepreload" href="./gpu-post.js">
   <link rel="modulepreload" href="./guardians.js">
   <link rel="modulepreload" href="./daily.js">
+  <link rel="modulepreload" href="./frames.js">
   <link rel="modulepreload" href="./hints.js">
   <link rel="modulepreload" href="./interface-navigation.js">
   <link rel="modulepreload" href="./objective-tracker.js">
@@ -265,7 +266,9 @@
       <div class="hangar-rule" id="perk-rule"><span>Field modification</span><span id="perk-note">Choose one, free</span></div>
       <div id="perk-list" class="upgrade-list perk-list" aria-label="Field modifications to choose from"></div>
       <ul id="perk-fitted" class="perk-fitted" aria-label="Fitted modifications"></ul>
-      <div class="hangar-rule"><span>Weapons</span><span>Select a primary</span></div>
+      <div class="hangar-rule"><span>Ship</span><span>Choose what you fly</span></div>
+      <div id="ship-list" class="weapon-list" aria-label="Ships"></div>
+      <div class="hangar-rule"><span>Weapons</span><span>One primary, one secondary</span></div>
       <div id="weapon-list" class="weapon-list" aria-label="Weapon systems"></div>
       <div class="hangar-rule"><span>Supplies</span><span>Carry between sectors</span></div>
       <div id="supply-list" class="upgrade-list supply-list" aria-label="Support equipment"></div>
@@ -325,6 +328,7 @@
         <h3 id="manual-weapons-title">Weapons and shields</h3>
         <p><strong>Phase dash.</strong> A short burst in your steering direction, or straight ahead. For a moment nothing can hit you, and every round you touch is swallowed to charge Overdrive. It recharges in 1.5 seconds; the arc to the right of your ship shows it.</p>
         <p><strong>Overdrive.</strong> Kills, near misses, swallowed rounds and broken weak points fill the arc to the left of your ship. When it is full, press <kbd>r</kbd>: for six seconds the enemy moves at half speed while your guns fire faster and hit harder.</p>
+        <p><strong>Ships.</strong> The shop sells two more ships. The Wasp is fast and fragile, with a quicker dash. The Bastion is slow and tough, with stronger Novas.</p>
         <p><strong>Secondary guns.</strong> All three draw on fire energy. The plasma mortar lobs guided blasts. The Helios Beam burns through every ship in a straight line. The Gravity Well swallows hostile rounds, then bursts harder for each one. An empty reserve waits for 40 energy; your primary keeps firing.</p>
         <p><strong>Power cores.</strong> Upgrade your primary through five levels. Hull damage knocks a core loose; catch it to recover.</p>
         <p><strong>Drones.</strong> Copy your primary fire and absorb stray rounds. Buy them in the hangar or collect them from heavy cruisers.</p>
@@ -339,6 +343,7 @@
         <p><strong>Checkpoints and ships.</strong> A mid-sector checkpoint allows a retry after defeat. Reserve ships keep you flying, at the cost of two power levels and a drone. Score milestones award extra ships.</p>
         <p><strong>Supplies.</strong> Destroy green-marked buildings for repairs, credits or bonuses. Trees, rocks and vegetation stay intact.</p>
         <p><strong>Field modifications.</strong> Every cleared sector offers three; take one, free. They last for the whole campaign and most can be fitted up to three times.</p>
+        <p><strong>Daily flight.</strong> One sector a day with a fixed ship, modifications and contract, the same for every pilot. Your best score of the day counts.</p>
         <p><strong>Contracts.</strong> The shop offers three handicaps for the next sector, such as faster enemy fire or half your hull. Sign one, or none. It pays extra credits when you clear the sector, and a retry keeps it.</p>
         <p><strong>Hangar.</strong> Buy weapons, drones, nova charges, reserve ships and permanent upgrades. Fire rate and Fire power each offer six 2% steps. After ten worlds, keep your equipment and enter a harder cycle with greater rewards.</p>
         <p><strong>Saves.</strong> Campaigns autosave in this browser. Practice keeps your campaign save intact.</p>

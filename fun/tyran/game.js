@@ -1,11 +1,12 @@
 import { createGpuCanvas } from './gpu-canvas.js';
 import { WORLDS, PARALLAX_LAYERS, WorldRenderer } from './worlds.js';
 import { ENEMY_TYPES, SHIP_PALETTES, drawShip, warmShipSprites, warmGpuShipSprites } from './ships.js';
-import { createCampaign, beginLevel, update, buyUpgrade, upgradeCost, UPGRADES, WEAPONS, BULLET_SPECTRUM, MAX_UPGRADE, clamp, selectWeapon, shipStats, weaponStats, bossWeakPointPosition, applyGroundReward,
-  PRIMARIES, SECONDARIES, SUPPLIES, buyWeapon, buySupply, supplyCost, supplyStock, primaryStats, firingInterval, MAX_POWER, SHIELD_FIRING_RECHARGE, SHIELD_REST_RECHARGE, freshSalt,
+import { createCampaign, beginLevel, update, buyUpgrade, upgradeCost, UPGRADES, WEAPONS, BULLET_SPECTRUM, MAX_UPGRADE, clamp, selectWeapon, shipStats, flightStats, weaponStats, bossWeakPointPosition, applyGroundReward,
+  PRIMARIES, SECONDARIES, SUPPLIES, buyGear, buySupply, supplyCost, supplyStock, primaryStats, firingInterval, MAX_POWER, SHIELD_FIRING_RECHARGE, SHIELD_REST_RECHARGE, freshSalt,
   resumeFromCheckpoint, sectorClearBonus, choosePerk, dashCooldown, overdriveTime, OVERDRIVE_FULL, GAUNTLET } from './sim.js';
 import { PERKS, perkInfo, perkRank } from './perks.js';
 import { contractInfo, signContract } from './contracts.js';
+import { FRAMES } from './frames.js';
 import { SIGNATURE_WARNING } from './guardians.js';
 import { STRIKE_WARNING, STRIKE_RADIUS } from './hazards.js';
 import { isDormant, createDirector, checkpointWave } from './waves.js';
@@ -403,7 +404,7 @@ function warmFleet(index) {
   meteorWorld = METEOR_WORLDS.has(index) ? index : -1;
   const ships = (key, step) => world.queueWarm(`fleet:${key}`, () => { step(); if (gpu) warmGpuShipSprites(gpu); });
   warmShipSprites(SHIP_PALETTES[index], index, false, ships);
-  warmShipSprites('#a4ffee', index, true, ships);
+  warmShipSprites('#a4ffee', index, true, ships, state?.frame);
   warmShipSprites(DRONE_COLOR, index, true, ships); warmShipSprites(CAPTIVE_COLOR, index, true, ships);
   world.queueWarm(`fleet:art:${index}`, () => {
     warmProjectileTextures([...WEAPONS, ...PRIMARIES, { id: 'drone', kind: 'pulse', color: DRONE_COLOR }], BULLET_SPECTRUM);
@@ -705,11 +706,11 @@ function renderDebrief() {
 
 function renderUpgrades() {
   $('hangar-credits').textContent = number(state.credits);
-  const stats = shipStats(state.upgrades), weapon = primaryStats(state);
+  const flying = { ...state, contract: null }, stats = flightStats(flying), weapon = primaryStats(state);
   $('hangar-loadout').innerHTML = `<div><dt>Hull capacity</dt><dd>${stats.hull}</dd></div><div><dt>Shield capacity</dt><dd>${stats.shield}</dd></div><div><dt>Fire energy</dt><dd>${stats.energy}<small>${stats.energyRecharge}/s · ${stats.energyDelay.toFixed(1)}s delay</small></dd></div><div><dt>Armament</dt><dd>Mk ${weapon.level + 1}<small>${weapon.name} · power ${weapon.power + 1}</small></dd></div>`;
   $('upgrade-list').innerHTML = UPGRADES.map(u => {
     const level = state.upgrades[u.id], maxed = level >= MAX_UPGRADE, cost = upgradeCost(state, u.id);
-    const next = { ...state, upgrades: { ...state.upgrades, [u.id]: Math.min(MAX_UPGRADE, level + 1) } }, upgraded = shipStats(next.upgrades), nextWeapon = primaryStats(next);
+    const next = { ...state, upgrades: { ...state.upgrades, [u.id]: Math.min(MAX_UPGRADE, level + 1) } }, upgraded = flightStats({ ...flying, upgrades: next.upgrades }), nextWeapon = primaryStats(next);
     const preview = u.id === 'fireRate' ? `${(1 / firingInterval(weapon)).toFixed(2)} → ${(1 / firingInterval(nextWeapon)).toFixed(2)} volleys/s`
       : u.id === 'firePower' ? `${weapon.damage.toFixed(2)} → ${nextWeapon.damage.toFixed(2)} shot damage`
       : u.id === 'weapon' ? `${weapon.damage.toFixed(1)} → ${nextWeapon.damage.toFixed(1)} damage · ${(1 / firingInterval(nextWeapon)).toFixed(2)} volleys/s`
@@ -764,7 +765,14 @@ function weaponCard(weapon, stats, count, equipped, detail) {
   const disabled = !owned && state.credits < weapon.cost;
   return `<button type="button" class="weapon-card" data-gun="${weapon.id}" data-analytics-cta="tyran_weapon_${weapon.id}" data-analytics-action="select_weapon" data-state="${equipped ? 'equipped' : owned ? 'owned' : 'shop'}" aria-pressed="${equipped}" style="--weapon-color:${weapon.color}" ${disabled ? 'disabled' : ''}>${shopArtMarkup(`weapon:${weapon.id}`)}<span class="weapon-copy"><strong>${weapon.name}</strong><small>${detail} · ${weapon.tag}</small></span><span class="weapon-description">${weapon.description}${weapon.energyCost ? ` ${weapon.energyCost} energy/shot.` : ''}</span>${weaponBars(stats, count, fastestInterval)}<span class="weapon-status">${status}</span></button>`;
 }
+function frameCard(frame) {
+  const owned = !frame.cost || state.owned.includes(frame.id), equipped = state.frame === frame.id;
+  const stats = flightStats({ ...state, contract: null, frame: frame.id }), share = (value, best) => `${Math.round(100 * value / best)}%`;
+  const status = equipped ? 'Flying' : owned ? 'Owned · select to fly' : `${number(frame.cost)} credits to buy`;
+  return `<button type="button" class="weapon-card" data-gun="${frame.id}" data-analytics-cta="tyran_ship_${frame.id}" data-analytics-action="select_ship" data-state="${equipped ? 'equipped' : owned ? 'owned' : 'shop'}" aria-pressed="${equipped}" style="--weapon-color:${frame.color}" ${!owned && state.credits < frame.cost ? 'disabled' : ''}>${shopArtMarkup(`ship:${frame.id}`)}<span class="weapon-copy"><strong>${frame.name}</strong><small>Ship · ${frame.tag}</small></span><span class="weapon-description">${frame.description}</span><span class="weapon-bars" aria-label="Hull ${stats.hull}, shield ${stats.shield}, speed ${Math.round(stats.speed)}"><i style="--bar:${share(frame.hull, 1.4)}"></i><i style="--bar:${share(frame.shield, 1.4)}"></i><i style="--bar:${share(frame.speed, 1.16)}"></i></span><span class="weapon-readout"><b>${stats.hull} hull</b><b>${stats.shield} shield</b><b>${Math.round(stats.speed)} speed</b></span><span class="weapon-status">${status}</span></button>`;
+}
 function renderWeapons() {
+  $('ship-list').innerHTML = FRAMES.map(frameCard).join('');
   const primaries = PRIMARIES.map(weapon => {
     const stats = primaryStats({ ...state, primary: weapon.id });
     return weaponCard(weapon, stats, stats.count, state.primary === weapon.id, 'Primary');
@@ -1489,11 +1497,11 @@ function drawFrame() {
     drawProjectiles(ctx, state.bullets, renderAlpha, W, H);
     for (const p of state.players) if (p.alive) {
       const color = '#a4ffee', x = lerp(p.px, p.x), y = lerp(p.py, p.y);
-      for (const ghost of fx.ghosts) drawShip(ctx, ghost.x, ghost.y, 30, 'player', color, clock, { world: index, thrust: 1.4, quality, motion: !fx.reduced, opacity: .5 * (1 - ghost.age / ghost.life) });
+      for (const ghost of fx.ghosts) drawShip(ctx, ghost.x, ghost.y, 30, 'player', color, clock, { frame: state.frame, world: index, thrust: 1.4, quality, motion: !fx.reduced, opacity: .5 * (1 - ghost.age / ghost.life) });
       for (const drone of p.wing || []) drawShip(ctx, lerp(drone.px, drone.x), lerp(drone.py, drone.y), 17, 'player', DRONE_COLOR, clock, { world: index, thrust: p.thrust, quality, motion: !fx.reduced });
       const guard = p.guard > 0;
       // A freshly launched ship blinks while its launch shield holds.
-      if (!guard || fx.reduced || Math.floor(clock * 14) % 3) drawShip(ctx, x, y, 30, 'player', color, clock, { hit: p.hurt > .2 ? 1 : 0, player: p.id, world: index, thrust: p.thrust, quality, motion: !fx.reduced, opacity: p.phase > 0 ? .5 : 1 });
+      if (!guard || fx.reduced || Math.floor(clock * 14) % 3) drawShip(ctx, x, y, 30, 'player', color, clock, { hit: p.hurt > .2 ? 1 : 0, player: p.id, frame: state.frame, world: index, thrust: p.thrust, quality, motion: !fx.reduced, opacity: p.phase > 0 ? .5 : 1 });
       if (guard) {
         ctx.save(); ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = Math.min(1, p.guard) * .7;
         ctx.strokeStyle = '#e7fff8'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 44 + Math.sin(clock * 9) * 2, 0, Math.PI * 2); ctx.stroke();
@@ -1578,6 +1586,7 @@ function frame(time) {
     }
     renderAlpha = scene === 'playing' ? clamp(accumulator / STEP, 0, 1) : 1;
     perf.updateMs += (performance.now() - started - perf.updateMs) * .05;
+    for (const e of state.enemies) if ((e.boss || e.role === 'midboss') && !e.dead) fx.smoulder(e, dt);
     fx.update(dt); feedback.update(dt);
     if (elapsed > .006) {
       fastestFrame = Math.min(fastestFrame, elapsed * 1000);
@@ -1824,11 +1833,11 @@ on('next-button', () => {
   $('announcement').hidden = true; refreshHUD(); canvas.focus({ preventScroll: true });
   autosave();
 });
-$('weapon-list').addEventListener('click', event => {
+for (const list of ['ship-list', 'weapon-list']) $(list).addEventListener('click', event => {
   const button = event.target.closest('[data-gun]'); if (!button || !state) return;
   const id = button.dataset.gun, owned = state.owned.includes(id);
-  if (state.primary === id || state.secondary === id) return;
-  if (buyWeapon(state, id)) { audio.effect(owned ? 'weapon' : 'upgrade'); refreshPurchasedControl(button); }
+  if (state.primary === id || state.secondary === id || state.frame === id) return;
+  if (buyGear(state, id)) { if (state.frame === id) warmFleet(nextSector(state.level)); audio.effect(owned ? 'weapon' : 'upgrade'); refreshPurchasedControl(button); }
 });
 $('perk-list').addEventListener('click', event => {
   const button = event.target.closest('[data-perk]'); if (!button || !state) return;
@@ -1907,7 +1916,7 @@ window.tyran = {
   get adaptiveResolution() { return adaptiveResolution; },
   set adaptiveResolution(value) { adaptiveResolution = !!value; },
   get renderer() { return { backend: ctx === gpu ? 'webgl2' : 'canvas2d', ...(gpu?.stats || {}) }; },
-  launch, selectWorld, selectWeapon, pause, spriteStatus, buyWeapon, buySupply,
+  launch, selectWorld, selectWeapon, pause, spriteStatus, buyGear, buySupply,
   step(seconds, controls = []) { for (let i = 0; i < Math.ceil(seconds * 60); i++) { if (state && scene === 'playing') { previousScroll = state.scroll; update(state, STEP, controls, environmentHit); processEvents(); } } accumulator = 0; renderAlpha = 1; renderDirty = true; refreshHUD(); requestFrame(); },
 };
 document.body.dataset.ready = 'true';

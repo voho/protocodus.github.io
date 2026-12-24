@@ -8,7 +8,8 @@ import { applyRole, roleScoreScale, roleCreditScale, roleCollisionDamage, healab
 import { contractInfo, offerContracts } from './contracts.js';
 import { perkRank, normalizePerks, draftPerks } from './perks.js';
 import { scheduleStrikes, strikesFor, STRIKE_RADIUS } from './hazards.js';
-import { SIGNATURES, advanceSignature } from './guardians.js';
+import { FRAMES, frameInfo } from './frames.js';
+import { SIGNATURES, advanceSignature, chooseSignature } from './guardians.js';
 export { applyRole } from './roles.js';
 export { choosePerk } from './perks.js';
 
@@ -77,7 +78,7 @@ const DRONE_COLOR = '#ffc46b';
 export const DASH_TIME = .17, DASH_SPEED = 1450, DASH_PHASE = .3, DASH_COOLDOWN = 1.5;
 export const OVERDRIVE_TIME = 6, OVERDRIVE_SLOW = .5, OVERDRIVE_FIRE = 1.35, OVERDRIVE_DAMAGE = 1.3, OVERDRIVE_FULL = 100;
 const CHARGE_KILL = 2.4, CHARGE_GRAZE = 2.5, CHARGE_ABSORB = 4, CHARGE_WEAK_POINT = 14;
-export const dashCooldown = s => DASH_COOLDOWN * (1 - .22 * perkRank(s, 'phase'));
+export const dashCooldown = s => DASH_COOLDOWN * frameInfo(s.frame).dash * (1 - .22 * perkRank(s, 'phase'));
 export const overdriveTime = s => OVERDRIVE_TIME + 1.5 * perkRank(s, 'overdrive');
 function addCharge(s, p, amount) {
   if (!p?.alive || p.overdrive > 0 || p.charge >= OVERDRIVE_FULL) return;
@@ -111,7 +112,7 @@ const secondaryById = new Map(SECONDARIES.map(weapon => [weapon.id, weapon]));
 const GRAVITY_CORE = 24, GRAVITY_PULL = 420, GRAVITY_DRAG = 1.7, GRAVITY_ROUND = .07, GRAVITY_MAX_ROUNDS = 25;
 export const normalizeSecondary = id => secondaryById.has(id) ? id : 'plasma';
 /** The guns a stored list grants, in shop order; the free pulse array is always there. */
-export const ownedWeapons = ids => [...PRIMARIES, ...SECONDARIES.slice(1)].map(weapon => weapon.id).filter(id => id === 'pulse' || ids?.includes?.(id));
+export const ownedGear = ids => [...PRIMARIES, ...SECONDARIES.slice(1), ...FRAMES.slice(1)].map(item => item.id).filter(id => id === 'pulse' || ids?.includes?.(id));
 export const normalizePrimary = id => primaryById.has(id) ? id : 'pulse';
 // [x offset, angle, damage scale, extra pierce] for every power level.
 const VOLLEYS = {
@@ -154,9 +155,10 @@ export const shipStats = u => ({ hull: 120 + u.hull * 45, shield: 85 + u.shield 
   energy: 100, energyRecharge: 18 + u.recharge * 3, energyDelay: Math.max(.4, 1 - u.recharge * .1),
   mass: 1 + u.hull * .055 + u.weapon * .018 + u.shield * .014 + u.recharge * .008 });
 
-/** Ship systems for this sector, after its contract. */
+/** Ship systems for this sector, after the pilot's frame and its contract. */
 export function flightStats(s) {
-  const stats = shipStats(s.upgrades);
+  const stats = shipStats(s.upgrades), frame = frameInfo(s.frame);
+  stats.hull = Math.round(stats.hull * frame.hull); stats.shield = Math.round(stats.shield * frame.shield); stats.speed = PLAYER_SPEED * frame.speed;
   if (s.contract === 'glass') stats.hull *= .5;
   if (s.contract === 'drained') stats.recharge = 0;
   return stats;
@@ -390,7 +392,7 @@ export function createCampaign(level = 0, checkpoint = null, difficulty = 'easy'
     events: [], kills: 0, destroyed: 0, totalKills: 0, combo: 0, comboTime: 0, comboDamage: 1, comboBlast: 1, comboLabel: '',
     weapon: 'pulse', formations: [], nextEnemyId: 1, nextFormationId: 1, formationTimer: 11,
     bossSpawned: false, bossDefeated: false, bossDeathTime: 0, spawnTimer: 1, showcase: 0,
-    primary: 'pulse', secondary: 'plasma', owned: ['pulse'], lives: START_LIVES, livesBought: 0, nextLife: FIRST_EXTRA_LIFE, perks: {}, draft: [], contract: null, offers: [],
+    primary: 'pulse', secondary: 'plasma', frame: 'vanguard', owned: ['pulse'], lives: START_LIVES, livesBought: 0, nextLife: FIRST_EXTRA_LIFE, perks: {}, draft: [], contract: null, offers: [],
     daily: checkpoint?.daily || null,
     gauntlet: checkpoint?.gauntlet ? { time: checkpoint.gauntlet.time + checkpoint.time } : null,
   };
@@ -401,9 +403,10 @@ export function createCampaign(level = 0, checkpoint = null, difficulty = 'easy'
     state.score = campaignTotal(checkpoint.score);
     state.totalKills = campaignTotal(checkpoint.totalKills);
     state.weapon = normalizeWeapon(checkpoint.weapon);
-    state.owned = ownedWeapons(checkpoint.owned);
+    state.owned = ownedGear(checkpoint.owned);
     state.primary = state.owned.includes(checkpoint.primary) ? checkpoint.primary : 'pulse';
     state.secondary = state.owned.includes(checkpoint.secondary) ? checkpoint.secondary : 'plasma';
+    state.frame = state.owned.includes(checkpoint.frame) ? checkpoint.frame : 'vanguard';
     state.perks = normalizePerks(checkpoint.perks);
     state.contract = contractInfo(checkpoint.contract)?.id || null;
     state.livesBought = clamp(Math.floor(Number(checkpoint.livesBought) || 0), 0, 20);
@@ -459,15 +462,15 @@ export function buyUpgrade(s, id) {
   return true;
 }
 
-/** Buy a primary gun once, or equip one already owned. */
-export function buyWeapon(s, id) {
-  const weapon = primaryById.get(id) || secondaryById.get(id);
-  if (s.status !== 'hangar' || !weapon) return false;
-  if (weapon.cost && !s.owned.includes(id)) {
-    if (s.credits < weapon.cost) return false;
-    s.credits -= weapon.cost; s.owned = [...s.owned, id];
+/** Buy a gun or a ship once, or equip one already owned. */
+export function buyGear(s, id) {
+  const item = primaryById.get(id) || secondaryById.get(id) || FRAMES.find(frame => frame.id === id);
+  if (s.status !== 'hangar' || !item) return false;
+  if (item.cost && !s.owned.includes(id)) {
+    if (s.credits < item.cost) return false;
+    s.credits -= item.cost; s.owned = [...s.owned, id];
   }
-  s[primaryById.has(id) ? 'primary' : 'secondary'] = id;
+  s[primaryById.has(id) ? 'primary' : secondaryById.has(id) ? 'secondary' : 'frame'] = id;
   return true;
 }
 
@@ -1215,7 +1218,7 @@ function graze(s, p, b, energy) {
   const capacitor = perkRank(s, 'capacitor');
   p.fireEnergy = Math.min(energy, p.fireEnergy + GRAZE_ENERGY);
   if (capacitor && p.shield > 0) p.shield = Math.min(p.maxShield, p.shield + 2 * capacitor);
-  addCharge(s, p, CHARGE_GRAZE * (1 + .5 * capacitor));
+  addCharge(s, p, CHARGE_GRAZE * frameInfo(s.frame).graze * (1 + .5 * capacitor));
   if (p.fireEnergyLocked && p.fireEnergy >= SECONDARY_RESTART_ENERGY) p.fireEnergyLocked = false;
   const score = Math.round(GRAZE_SCORE * (1 + combatTier(s.level) * .15) * cycleScale(s.level, .3));
   s.score += score;
@@ -1301,7 +1304,7 @@ function detonateNova(s, p) {
     s.bullets[retained++] = b;
   }
   s.bullets.length = retained; s.hostileCount = 0; s.beams.length = 0;
-  const damage = (120 + combatTier(s.level) * 26 + s.upgrades.weapon * 16) * cycleScale(s.level, .22) * (1 + .35 * perkRank(s, 'nova'));
+  const damage = (120 + combatTier(s.level) * 26 + s.upgrades.weapon * 16) * cycleScale(s.level, .22) * (1 + .35 * perkRank(s, 'nova')) * frameInfo(s.frame).nova;
   for (const e of s.enemies) {
     if (e.dead || isDormant(e) || e.y < -e.radius || e.y > s.height + e.radius || e.x < -e.radius || e.x > s.width + e.radius) continue;
     if (e.boss) { if (!e.vulnerable) continue; e.hp -= Math.min(damage * 3, e.maxHp * .05); }
@@ -1647,8 +1650,8 @@ export function update(s, dt, input = [], environmentHit = null) {
     const norm = Math.max(1, Math.hypot(x, y));
     p.mass = stats.mass;
     updateManeuvers(s, p, controls, x, y, dt);
-    if (p.dash > 0) { p.x += p.vx * dt; p.y += p.vy * dt; p.dash = Math.max(0, p.dash - dt); if (!p.dash) { p.vx = p.dashX * PLAYER_SPEED; p.vy = p.dashY * PLAYER_SPEED; } }
-    else accelerate(p, x / norm * PLAYER_SPEED, y / norm * PLAYER_SPEED, (x || y ? .095 : .13) * p.mass, dt);
+    if (p.dash > 0) { p.x += p.vx * dt; p.y += p.vy * dt; p.dash = Math.max(0, p.dash - dt); if (!p.dash) { p.vx = p.dashX * stats.speed; p.vy = p.dashY * stats.speed; } }
+    else accelerate(p, x / norm * stats.speed, y / norm * stats.speed, (x || y ? .095 : .13) * p.mass, dt);
     confinePilot(s, p);
     const thrustResponse = 1 - Math.exp(-dt / (.085 * Math.sqrt(p.mass)));
     p.thrust += (.9 + Math.hypot(x, y) / norm * .28 + Math.max(0, -y / norm) * .43 - p.thrust) * thrustResponse;
@@ -1727,9 +1730,9 @@ export function update(s, dt, input = [], environmentHit = null) {
       }
     }
     if (e.boss && pilot && !s.bossDefeated && e.y > 60) {
-      const cue = advanceSignature(e, hostileDt), signature = SIGNATURES[environmentIndex(s.level)];
-      if (cue === 'warn') s.events.push({ type: 'signature-warning', x: e.x, y: e.y, ...signature });
-      else if (cue === 'fire') fireSignature(s, e, signature.id, pilot);
+      const cue = advanceSignature(e, hostileDt);
+      if (cue === 'warn') s.events.push({ type: 'signature-warning', x: e.x, y: e.y, ...SIGNATURES[chooseSignature(e, environmentIndex(s.level))] });
+      else if (cue === 'fire') fireSignature(s, e, SIGNATURES[e.signatureIndex ?? environmentIndex(s.level)].id, pilot);
     }
     if (e.boss) {
       e.windowClock -= hostileDt;

@@ -1,4 +1,6 @@
 /** Hangar product previews composed once from the already decoded flight artwork. */
+import { FRAMES } from './frames.js';
+import { drawShip } from './ships.js';
 import { spriteCell } from './sprite-assets.js';
 import { projectileTexture } from './projectile-sprites.js';
 
@@ -8,6 +10,7 @@ const ITEMS=Object.freeze({
   'upgrade:weapon':'#91efe0','upgrade:shield':'#8ecfff','upgrade:hull':'#d8d4b5','upgrade:recharge':'#ffce8f',
   'upgrade:fireRate':'#82ddff','upgrade:firePower':'#ffb577',
   'weapon:pulse':'#9cfff0','weapon:scatter':'#ffd37a','weapon:lance':'#c9b2ff','weapon:arc':'#8fd0ff','weapon:seeker':'#ffa9d4','weapon:plasma':'#ff9e7d','weapon:beam':'#ffe08a','weapon:gravity':'#b48cff',
+  ...Object.fromEntries(FRAMES.map(frame=>[`ship:${frame.id}`,frame.color])),
   'supply:drone':'#ffc46b','supply:bomb':'#d8bcff','supply:life':'#9cfff0',
 });
 function path(c,points){c.beginPath();points.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));c.closePath();}
@@ -109,7 +112,8 @@ function build(key,color){
   const out=document.createElement('canvas');out.width=WIDTH;out.height=HEIGHT;
   // Painted on the CPU: encoding a GPU canvas waits for a readback of every preview.
   const c=out.getContext('2d',{willReadFrequently:true});c.scale(2,2);c.imageSmoothingQuality='high';stage(c,color);
-  if(key.startsWith('weapon:'))firing(c,key.slice(7),color);
+  if(key.startsWith('ship:'))drawShip(c,160,74,56,'player',color,0,{frame:key.slice(5),motion:false,thrust:1.2});
+  else if(key.startsWith('weapon:'))firing(c,key.slice(7),color);
   else if(key==='upgrade:weapon'){
     fighter(c,160,83,104,116);for(const x of [127,193]){bolt(c,'pulse',color,x,47,27,77);c.fillStyle='#798d8b';c.fillRect(x-3,62,6,27);c.fillStyle='#c3d9ce';c.fillRect(x-1,60,2,23);}
     glow(c,160,74,42,color,.12);

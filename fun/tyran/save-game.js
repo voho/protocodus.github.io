@@ -1,4 +1,4 @@
-import { createCampaign, MAX_UPGRADE, shipStats, normalizeWeapon, FORMATIONS, SECONDARY_ENERGY_COST, SHIELD_FIRE_DELAY, ownedWeapons, normalizeSecondary, normalizePrimary,
+import { createCampaign, MAX_UPGRADE, flightStats, normalizeWeapon, FORMATIONS, SECONDARY_ENERGY_COST, SHIELD_FIRE_DELAY, ownedGear, normalizeSecondary, normalizePrimary,
   MAX_POWER, MAX_DRONES, MAX_BOMBS, MAX_LIVES, START_LIVES, START_BOMBS, FIRST_EXTRA_LIFE, nextLifeAfterScore, RESPAWN_DELAY, RESPAWN_GUARD, PICKUP_KINDS, sectorDuration, missionScrollSpeed, MAX_SCROLL_SPEED, STAT_KEYS, OVERDRIVE_FULL, DASH_TIME, DASH_PHASE, DASH_COOLDOWN } from './sim.js';
 import { normalizePerks, perkInfo } from './perks.js';
 import { contractInfo } from './contracts.js';
@@ -91,7 +91,7 @@ const ENEMY_FIELDS = {
   diveWeave: ['num', 0, 400], diveHome: ['int', 0, 1], diveFired: ['int', 0, 8], returnToHive: ['bool'], leaveDx: ['num', -1, 1], leaveDy: ['num', -1, 1],
   stationX: ['num'], stationY: ['num'], hold: ['num', -1000, 1000], sway: ['num', 0, 2000],
   capState: ['int', 0, 3], capTimer: ['num', -1000, 1000], capBeams: ['int', 0, 16], capX: ['num'], capGrip: ['num', 0, 10], captive: ['int', 0, 1], captiveFire: ['num', -1000, 1000],
-  harmless: ['bool'], noFire: ['bool'], challenge: ['bool'], potshot: ['int', 0, 1], volley: ['int', 0, 8], gone: ['bool'], launch: ['num', -1000, 1000], signature: ['num', -1000, 1000], signatureWarned: ['bool'], lunge: ['num', -10, 10],
+  harmless: ['bool'], noFire: ['bool'], challenge: ['bool'], potshot: ['int', 0, 1], volley: ['int', 0, 8], gone: ['bool'], launch: ['num', -1000, 1000], signature: ['num', -1000, 1000], signatureIndex: ['int', 0, 9], signatureWarned: ['bool'], lunge: ['num', -10, 10],
   tacticSpeed: ['num', .5, 2], tacticFire: ['num', .5, 2], hiveShape: ['enum', 0, 0, ['ranks', 'chevron', 'stagger', 'split', 'diamond', 'orbit']],
   // Specialist roles: barrier state, cloak timing, repair and minelaying
   // clocks, hazard drift and the identity of a named ace.
@@ -172,8 +172,9 @@ function restoreState(raw) {
   state.comboDamage = number(raw.comboDamage, 1, 1, 1.27); state.comboBlast = number(raw.comboBlast, 1, 1, 1.38);
   state.comboLabel = string(raw.comboLabel, '', 24);
   state.bossSpawned = bool(raw.bossSpawned); state.bossDefeated = bool(raw.bossDefeated);
-  state.owned = ownedWeapons(list(raw.owned, 8));
+  state.owned = ownedGear(list(raw.owned, 12));
   state.primary = state.owned.includes(normalizePrimary(raw.primary)) ? normalizePrimary(raw.primary) : 'pulse';
+  state.frame = state.owned.includes(raw.frame) ? raw.frame : 'vanguard';
   state.secondary = state.owned.includes(raw.secondary) ? normalizeSecondary(raw.secondary) : 'plasma';
   state.perks = normalizePerks(raw.perks === undefined || object(raw.perks) ? raw.perks : invalid());
   state.draft = list(raw.draft, 3).filter(perkInfo);
@@ -221,7 +222,7 @@ function restoreState(raw) {
     optional(result, beam, { fire: ['num', 0, 5], spin: ['num', -4, 4] });
     return result;
   });
-  const stats = shipStats(state.upgrades);
+  const stats = flightStats({ upgrades: state.upgrades, frame: state.frame });
   if (raw.players.length !== raw.mode) invalid();
   state.players = raw.players.map((player, index) => {
     const result = { ...coordinates(player), ...fields(player, { mass: stats.mass, thrust: .9, radius: 17, fire: 0, hurt: 0, lastHit: -10 }, ['fire', 'hurt', 'lastHit']) };

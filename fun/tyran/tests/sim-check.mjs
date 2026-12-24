@@ -3,7 +3,7 @@ import { ENEMY_TYPES } from '../ships.js';
 import { createCampaign, beginLevel, update, spawnEnemy, killEnemy, hurtPlayer,
   spawnFormation, selectWeapon, weaponStats, firingInterval, WEAPONS, buyUpgrade, upgradeCost, shipStats, UPGRADES, MAX_UPGRADE, applyStructureBlast, missionScrollSpeed, SECONDARY_ENERGY_COST, SECONDARY_RESTART_ENERGY,
   SHIELD_FIRE_DELAY, SHIELD_FIRING_RECHARGE, SHIELD_REST_RECHARGE,
-  PRIMARIES, primaryStats, buyWeapon, buySupply, supplyCost, MAX_POWER, MAX_DRONES, MAX_BOMBS, MAX_LIVES, START_LIVES, FIRST_EXTRA_LIFE, RESPAWN_DELAY, challengeSector, FORMATIONS } from '../sim.js';
+  PRIMARIES, primaryStats, buyGear, buySupply, supplyCost, MAX_POWER, MAX_DRONES, MAX_BOMBS, MAX_LIVES, START_LIVES, FIRST_EXTRA_LIFE, RESPAWN_DELAY, challengeSector, FORMATIONS } from '../sim.js';
 import { sectorPlan, isDormant, hiveSlot, pathTable, pathPoint, PATHS, CHALLENGE_SIZE } from '../waves.js';
 import { serializeRun, restoreRun } from '../save-game.js';
 import { RANK_BONUS } from '../objectives.js';
@@ -1193,11 +1193,11 @@ check('power cores widen every primary, cap at five levels, and a hull breach kn
 
 check('the shop sells primaries once, equips owned guns and caps supplies', () => {
   const state = isolated(); state.status = 'hangar'; state.credits = 100000;
-  assert.equal(buyWeapon(state, 'scatter'), true); assert.equal(state.primary, 'scatter');
+  assert.equal(buyGear(state, 'scatter'), true); assert.equal(state.primary, 'scatter');
   const afterScatter = state.credits;
-  assert.equal(buyWeapon(state, 'pulse'), true); assert.equal(buyWeapon(state, 'scatter'), true);
+  assert.equal(buyGear(state, 'pulse'), true); assert.equal(buyGear(state, 'scatter'), true);
   assert.equal(state.credits, afterScatter, 'owned guns switch for free');
-  assert.equal(buyWeapon(state, 'railgun'), false);
+  assert.equal(buyGear(state, 'railgun'), false);
   for (let i = 0; i < 9; i++) buySupply(state, 'drone');
   assert.equal(state.players[0].drones, MAX_DRONES);
   for (let i = 0; i < 9; i++) buySupply(state, 'bomb');

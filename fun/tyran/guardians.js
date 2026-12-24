@@ -16,6 +16,12 @@ export const SIGNATURES = Object.freeze([
 ]);
 const INTERVAL = [9, 7.5, 6];
 
+/** A guardian in its last phase alternates its own attack with one borrowed from another environment. */
+export function chooseSignature(e, world) {
+  const borrow = e.phase >= 2 && e.signatureIndex === world;
+  return e.signatureIndex = borrow ? (world + 3) % SIGNATURES.length : world;
+}
+
 /** Advance a guardian's signature clock; returns 'warn' or 'fire' on the step it happens. */
 export function advanceSignature(e, dt) {
   e.signature = (e.signature ?? 6) - dt;

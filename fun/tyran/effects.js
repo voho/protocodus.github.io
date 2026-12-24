@@ -19,6 +19,8 @@ export function explosionIntensity(event) {
 }
 export const STRIKE_COLORS = Object.freeze({ lightning: '#8ad7ff', eruption: '#ffbb6b', rift: '#c79bff' });
 const NEUTRAL_TINT = Object.freeze([1, 1, 1]);
+// Where a heavy hull burns, in hull radii from its centre: on the wings, clear of the weak points.
+const WOUNDS = Object.freeze([[-.85, .12], [.85, -.06], [-.7, -.42], [.7, .4], [-.6, .5]]);
 const lightColors = new Map();
 function lightRgb(color) {
   if (!lightColors.has(color)) lightColors.set(color, [1, 3, 5].map(at => parseInt(color.slice(at, at + 2), 16) / 255));
@@ -176,6 +178,19 @@ export class Effects {
   /** A shader fireball; the plain renderer draws the ring's sprite frames instead. */
   burst(x, y, diameter, life, { tint = NEUTRAL_TINT, smoke = 0, power = 1, vx = 0, vy = 0 } = {}) {
     if (this.fire) this.bursts.push({ x, y, vx, vy, radius: diameter / 2, age: 0, life, seed: Math.random(), smoke, power, tint });
+  }
+  /** Hull damage on guardians and midbosses: fires break out one by one as they weaken. */
+  smoulder(enemy, dt) {
+    const left = enemy.hp / enemy.maxHp, fires = left > .75 ? 0 : left > .5 ? 1 : left > .3 ? 2 : left > .15 ? 3 : 4;
+    for (let i = 0; i < fires; i++) {
+      if (Math.random() > dt * (6 + (4 - i))) continue;
+      const [atX, atY] = WOUNDS[(i + Math.floor(enemy.seed || 0)) % WOUNDS.length], reach = enemy.radius;
+      const x = enemy.x + atX * reach, y = enemy.y + atY * reach, size = random(.24, .4) * reach;
+      this.reserveParticles(1);
+      this.burst(x, y, size * 2, random(.6, 1), { smoke: 1, power: .9, vx: random(-14, 14), vy: -85 });
+      this.particle(x, y, random(-90, 90), random(-170, -30), random(.2, .55), random(1.2, 2.6), '#ffbb6b', !this.fire && Math.random() < .5);
+      if (fires > 2 && !this.reduced && Math.random() < .1) this.bolt(x, y, x + random(-.5, .5) * reach, y + random(-.4, .4) * reach, '#ffe9b8', 1.6, .12);
+    }
   }
   emit(event) {
     const { x = 0, y = 0, size = 20 } = event;

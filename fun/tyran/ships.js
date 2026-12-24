@@ -1,4 +1,5 @@
 /* Original Tyran spacecraft. Coordinates and effects use logical canvas pixels. */
+import { FRAMES } from './frames.js';
 import { spriteCell, spriteRevision } from './sprite-assets.js';
 
 export const ENEMY_TYPES = Object.freeze([
@@ -62,14 +63,14 @@ class SpriteCache extends Map {
   clear() { for (const value of this.values()) releaseSprite(value); super.clear(); }
 }
 
-const hulls = new SpriteCache(16);
+const hulls = new SpriteCache(18);
 const flames = new SpriteCache(24);
 const glows = new SpriteCache(48);
-const silhouettes = new SpriteCache(12);
-const lights = new SpriteCache(16);
+const silhouettes = new SpriteCache(14);
+const lights = new SpriteCache(18);
 const styles = new Map();
 const playerPalettes = new Map();
-const rasterHulls = new SpriteCache(12);
+const rasterHulls = new SpriteCache(14);
 const rasterShapes = new Map();
 // Keep the full artwork and sampling grid. Weak metadata follows the existing
 // bounded caches without retaining an evicted Canvas or allocating in flight.
@@ -99,7 +100,7 @@ function kitValid(kit) {
 function shipKit(kind, player, world, palette, flightColor) {
   let byIndex = kits.get(palette);
   if (!byIndex) { byIndex = []; kits.set(palette, byIndex); }
-  const index = (player ? 10 : kind) * 10 + world;
+  const index = (player ? 10 + kind : kind) * 10 + world;
   const existing = byIndex[index];
   if (existing && kitValid(existing)) return existing;
   const silhouettes = silhouetteSprites(kind, player, world), glowColor = palette.glow || flightColor;
@@ -165,9 +166,12 @@ function syncRasterAssets() {
 }
 
 function fleetSource(kind, player, world) {
-  const index = player ? 0 : kind + 1, family = FAMILY_ATLASES[world];
-  return !player && spriteCell(family, index) ? family : 'fleet';
+  if (player) return FRAMES[kind].art[0];
+  const family = FAMILY_ATLASES[world];
+  return spriteCell(family, kind + 1) ? family : 'fleet';
 }
+const frameIndex = id => Math.max(0, FRAMES.findIndex(frame => frame.id === id));
+const hullCell = (kind, player) => player ? FRAMES[kind].art[1] : kind + 1;
 
 function rearNozzle(cell, x, reversed = false) {
   const { width, height } = cell;
@@ -194,7 +198,7 @@ function nosePosition(cell, reversed) {
 
 function rasterHull(kind, player, world = 0) {
   const source = fleetSource(kind, player, world), family = source !== 'fleet';
-  const index = player ? 0 : kind + 1, key = `${source}:${index}`;
+  const index = hullCell(kind, player), key = `${source}:${index}:${player}`;
   if (rasterHulls.has(key)) return rasterHulls.get(key);
   const cell = spriteCell(source, index);
   if (!cell) return null;
@@ -237,11 +241,12 @@ function rasterHull(kind, player, world = 0) {
 }
 
 function flightShape(kind, player, world = 0) {
-  const source = fleetSource(kind, player, world), index = player ? 0 : kind + 1, key = `${source}:${index}`;
+  const source = fleetSource(kind, player, world), index = hullCell(kind, player), key = `${source}:${index}:${player}`;
   if (!rasterShapes.has(key)) rasterHull(kind, player, world);
   return rasterShapes.get(key) || (player ? PLAYER : SHAPES[kind]);
 }
 
+const IVORY = [255, 253, 246];
 function paintedRaster(base, palette, player) {
   // The immutable base already lives in CPU memory. Recolor a fresh pixel
   // copy there, then upload the finished livery to a drawing-only surface.
@@ -258,6 +263,9 @@ function paintedRaster(base, palette, player) {
     if (player) {
       // Preserve ivory armor and metal; each pilot owns the cockpit/blue fittings.
       if (b > r * 1.1 && g > r * 1.12 && max - min > 18) target = primary;
+      // Ships taken from the enemy yards trade their red plates for ivory.
+      else if (r > g * 1.14 && r > b * 1.22 && max - min > 20) target = IVORY;
+      else if (r > b * 1.32 && g > b * 1.22 && g > r * .53 && max - min > 24) target = primary;
     } else if (r > g * 1.14 && r > b * 1.22 && max - min > 20) target = primary;
     else if (r > b * 1.32 && g > b * 1.22 && g > r * .53 && max - min > 24) target = rim;
     if (!target) continue;
@@ -549,7 +557,7 @@ function shipDetails(ctx,kind,color,world,player,palette) {
 
 function hullSprite(kind,color,world,player,palette=shipPalette(world,color)) {
   const sector=player&&spriteCell('fleet',0)?'shared':world;
-  const key=`${player?'p':kind}:${color}:${sector}:${palette.id||palette.primary}`;
+  const key=`${player?`p${kind}`:kind}:${color}:${sector}:${palette.id||palette.primary}`;
   if(hulls.has(key))return hulls.get(key);
   const raster = rasterHull(kind, player,world);
   if (raster) {
@@ -601,7 +609,7 @@ function hullSprite(kind,color,world,player,palette=shipPalette(world,color)) {
 }
 
 function silhouetteSprites(kind,player,world=0) {
-  const source=fleetSource(kind,player,world),key=`${source}:${player?'player':kind}`;
+  const source=fleetSource(kind,player,world),key=`${source}:${player?`p${kind}`:kind}`;
   if(silhouettes.has(key))return silhouettes.get(key);
   const raster = rasterHull(kind, player, world);
   const shape=player?PLAYER:SHAPES[kind];
@@ -677,7 +685,7 @@ function flameSprite(color, large = false) {
 }
 
 function lightsSprite(kind,color,player,palette=shipPalette(0,color),world=0) {
-  const key=`${player?'p':kind}:${player?'shared':world}:${color}:${palette.id||palette.primary}`;
+  const key=`${player?`p${kind}`:kind}:${player?'shared':world}:${color}:${palette.id||palette.primary}`;
   if(lights.has(key))return lights.get(key);
   const canvas=surface(320),ctx=canvas.getContext('2d'),shape=flightShape(kind,player,world);
   ctx.translate(160,160);
@@ -728,7 +736,7 @@ export function shipSpriteMemory() {
  * Prepare cached artwork between stages, keeping vector rasterization out of combat. Without `defer` the
  * fleet is built at once; with it, `defer(key, step)` receives each hull's silhouettes, livery and lights to run later.
  */
-export function warmShipSprites(color,world=0,player=false,defer=null) {
+export function warmShipSprites(color,world=0,player=false,defer=null,frame='vanguard') {
   syncRasterAssets();
   const palette=typeof color==='object'&&color ? color : player ? playerPalette(color||'#71ecff') : shipPalette(world,color||'#ff7866');
   color=palette.primary;
@@ -738,7 +746,8 @@ export function warmShipSprites(color,world=0,player=false,defer=null) {
     flameSprite(palette.engine||color);lightStyles(palette.glow||color);
     if (!player) flameSprite(palette.engine||color, true);
   });
-  for(let kind=0;kind<(player?1:SHAPES.length);kind++) {
+  const pilot=frameIndex(frame);
+  for(let kind=player?pilot:0;kind<(player?pilot+1:SHAPES.length);kind++) {
     step(`${kind}s`,()=>{syncRasterAssets();silhouetteSprites(kind,player,world);});
     step(`${kind}h`,()=>{syncRasterAssets();hullSprite(kind,color,world,player,palette);});
     step(`${kind}l`,()=>{syncRasterAssets();lightsSprite(kind,palette.glow||color,player,palette,world);});
@@ -748,14 +757,14 @@ export function warmShipSprites(color,world=0,player=false,defer=null) {
 /**
  * Draw an original spacecraft with animated exhaust, core light and optional shield.
  * size: collision radius; kind: 0–9, -1, or 'player'; time: elapsed seconds.
- * options: { hit, shield, player, phase, world, thrust, opacity, quality, motion }.
+ * options: { hit, shield, player, frame, phase, world, thrust, opacity, quality, motion }.
  * One fixed hull sprite per ship; motion:false freezes decorative animation.
  * shield is opacity/strength from 0 to 1; world is the zero-based sector number.
  */
 export function drawShip(ctx,x,y,size,kind,color,time=0,options={}) {
   syncRasterAssets();
   const player=kind===-1||kind==='player'||options.player===true;
-  kind=player?0:Math.max(0,Math.min(9,Math.floor(Number(kind)||0)));
+  kind=player?frameIndex(options.frame):Math.max(0,Math.min(9,Math.floor(Number(kind)||0)));
   color=color||(player?'#71ecff':'#ff7866');
   const world=Math.abs(Math.floor(options.world||0))%10;
   const palette=options.palette || (player ? playerPalette(color) : shipPalette(world,color));

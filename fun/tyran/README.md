@@ -54,7 +54,7 @@ All successful primary, plasma and nova volleys divert reactor power from shield
 
 **Modifications** (`perks.js`). Each cleared sector offers three of twelve campaign modifications and one of them is free. They stack up to their rank limit and last for the campaign: shorter dash recovery, longer Overdrive, faster charging, repairs on kills, exploding hulls, critical hits and more. The offer comes from the campaign salt, so reloading the shop shows the same three.
 
-**Signature attacks** (`guardians.js`). Each of the ten guardians has one attack of its own, such as a sweeping beam, a lunge or homing rounds. It is announced 1.2 seconds ahead and stays within the hostile-projectile ceiling.
+**Signature attacks** (`guardians.js`). Each of the ten guardians has one attack of its own, such as a sweeping beam, a lunge or homing rounds. It is announced 1.2 seconds ahead and stays within the hostile-projectile ceiling. Below 30% hull a guardian alternates it with an attack borrowed from another environment. Guardians and midbosses also burn: fires break out on their wings one by one as the hull weakens.
 
 **Environmental strikes** (`hazards.js`). Six later environments join the fight during authored waves: lightning over the archipelago and the neon city, eruptions on Mars and in the foundry, rifts in the alien garden and the citadel. Every nine seconds three circles are marked for at least 1.5 seconds, one of them under the pilot, and then hit every hull inside, hostile ones too. Rests, cruisers, captors, challenges and guardians stay clear.
 
@@ -69,6 +69,16 @@ All successful primary, plasma and nova volleys divert reactor power from shield
 **Shields against weapons.** Each weapon class meets an enemy barrier differently: Pulse (and drones) strips it at 1.5×, Plasma overloads it at 1.25×, Scatter pellets glance off at 0.65× and Lance needles push 40% of every hit straight through to the hull. Overflow past a breaking barrier returns to raw hull damage; novas and chains stay neutral. Barrier hits show a bright flare for strong fire, dull sparks for resisted fire and a hot exit spark for piercing needles; a breaking barrier shatters. The pilot's shield stops energy rounds and beams completely, but kinetic impacts (rams, meteors, mines and bombs) push 30% of their damage through it. When a hit collapses the shield, it vents a pulse that clears hostile rounds within 140 units and then reboots 0.5 seconds later than after an ordinary hit; the HUD and a chime report it coming back online. A hostile round that skims within 22 units of the hull without striking it grazes the ship for 3 fire energy and a little score (once per round, never under a launch shield or invulnerability); the flight report counts grazes and quick successions tick upward in pitch.
 
 Primary fire is unlimited. Secondary plasma deals 58 base damage per orb, adds splash damage and costs 20 fire energy. Its orbs gently steer toward live, visible enemies ahead within 650 world units, balancing proximity against hull size: larger ships win at similar distance, while much closer fighters take priority. Guidance turns at most 0.65 radians (about 37 degrees) per second without changing projectile speed or lifetime, and reassesses targets as they move or are destroyed. Your ship has a 100-energy reserve that regenerates at 18/s after one second without a secondary shot. Depletion locks secondary fire until 40 energy has recovered, then a held secondary key resumes automatically. Primary fire remains available while energy recovers; holding both keys favors secondary while charged and primary during recovery. A shared shot cooldown prevents rapid key alternation from firing extra volleys. Fusion capacitor upgrades increase energy regeneration by 3/s per tier and reduce its delay by 0.1 seconds per tier, alongside their existing shield benefits. Rapid fire consumes secondary energy faster. New sectors refill the reserve.
+
+**Ships** (`frames.js`). The Vanguard is issued at launch. The shop sells two more, bought once and swapped freely between sectors:
+
+| Ship | Cost | Hull | Shield | Speed | Trait |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Vanguard | – | 100% | 100% | 100% | None |
+| Wasp | 1,800 | 70% | 90% | 116% | Dash recharges 30% sooner; near misses charge Overdrive 60% faster |
+| Bastion | 2,200 | 140% | 115% | 87% | Novas hit 30% harder; dash recharges 20% later |
+
+Both new hulls are painted from fleet atlas cells in the Vanguard's ivory, so they add no download.
 
 **Secondary guns.** All three share the energy reserve, trigger and cooldown. The **Helios Beam** (2,400 credits) costs 5 energy a pulse, ten pulses a second. It burns through every ship and ground site in a straight line above you, and only a guardian's hull stops it. The **Gravity Well** (3,200 credits) costs 40 energy. It drifts to a halt ahead of the ship, bends hostile rounds into its core and drags light ships along, then bursts after 1.5 seconds. Every swallowed round adds 7% damage, up to 25 rounds. On the shader path the picture bends around it. `SECONDARIES` in `sim.js` holds the numbers.
 
@@ -152,6 +162,7 @@ The city sector trims its blocks with neon and runs two-way traffic along every 
 | `perks.js` | Campaign modifications: catalogue, ranks and the salted three-way offer |
 | `guardians.js` | The ten guardians' signature attacks and their warning time |
 | `hazards.js` | Environmental strikes: which environments have them, their schedule and warning time |
+| `frames.js` | The three pilot ships: cost, multipliers and artwork |
 | `contracts.js` | Optional handicaps for the next sector: catalogue, pay and the salted three-way offer |
 | `daily.js` | The daily flight: loadout from the UTC date, best score and streak |
 | `hints.js` | One-time tips for a first flight |
