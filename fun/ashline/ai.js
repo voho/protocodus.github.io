@@ -1018,6 +1018,21 @@ function relayAI(s,team,ai,v,k,ctx,directive,pressed){
   orderGroup(s,staged,'attackMove',{x:open.x,y:open.y});
 }
 
+// Lost cargo it has seen: the fastest idle unit nearby walks over, one errand at a time.
+function cargoAI(s,team,v,ctx,pressed){
+  const seenCargo=s.field?.cargo?.filter(c=>c.known[team]);if(!seenCargo?.length)return;
+  const errand=u=>u.order.type==='move'&&seenCargo.some(c=>distance(u.order,c)<1);
+  for(const u of v.units)if(errand(u)){ctx.claimed.add(u.id);ctx.reserved.add(u.id);return;}
+  if(pressed)return;
+  let best=null,score=Infinity;
+  for(const u of v.army){
+    if(ctx.claimed.has(u.id)||ctx.waveIds.has(u.id)||u.order.type!=='idle'||airborne(u)||u.hp/u.maxHp<.5||entityRole(u)==='artillery')continue;
+    for(const c of seenCargo){const time=distance(u,c)/UNITS[u.type].speed;if(time<score&&time<25&&!v.threats.some(e=>distance(center(e),c)<9)){score=time;best={u,c};}}
+  }
+  if(!best)return;
+  ctx.claimed.add(best.u.id);ctx.reserved.add(best.u.id);issueOrder(s,[best.u.id],{type:'move',x:best.c.x,y:best.c.y});
+}
+
 // Support calls, spent only on what the commander sees or remembers. The lance goes to the richest cluster,
 // a drop reinforces a fight under way, the workshop mends a battered group and a sweep finds a lost enemy.
 function supportAI(s,team,ai,v,k,ctx,intruders){
@@ -1107,7 +1122,7 @@ export function thinkAI(s,team=1){
   }
   scoutAI(s,team,ai,v,k,ctx);
   harassAI(s,team,ai,v,k,ctx,directive);
-  relayAI(s,team,ai,v,k,ctx,directive,intruders.length>0);
+  relayAI(s,team,ai,v,k,ctx,directive,intruders.length>0);cargoAI(s,team,v,ctx,intruders.length>0);
   shellingResponse(s,team,ai,v,k,ctx);
   manageWaves(s,team,ai,v,k,ctx,directive);
   for(const engineer of v.role('engineer'))if(engineer.order.type==='idle'&&!engineer.repairActive){

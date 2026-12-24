@@ -87,6 +87,45 @@ export function drawRelays(ctx, state, clock, visible, explored, sky, inView) {
   }
 }
 
+// A dented cargo canister with its torn drogue still attached, painted once like the mast.
+let canister = null;
+function canisterSprite() {
+  if (canister) return canister;
+  const S = 3, size = 56, canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size * S;
+  const c = canvas.getContext('2d'); c.scale(S, S); c.translate(size / 2, size / 2); c.lineJoin = c.lineCap = 'round';
+  // The cloth lies up-left of the canister, lines slack across the ground.
+  c.fillStyle = '#070b0e55'; circle(c, -9, -10, 14, 9); c.fill();
+  for (let i = 0; i < 6; i++) {
+    const a = 2.5 + i * .46, b = a + .46;
+    c.fillStyle = i % 2 ? '#c9602c' : '#d8cdb0'; c.beginPath(); c.moveTo(-8, -10); c.lineTo(-8 + Math.cos(a) * 15, -11 + Math.sin(a) * 10); c.quadraticCurveTo(-8 + Math.cos(a + .23) * 18, -11 + Math.sin(a + .23) * 12, -8 + Math.cos(b) * 15, -11 + Math.sin(b) * 10); c.fill();
+    c.strokeStyle = '#2b221b88'; c.lineWidth = .6; c.stroke();
+  }
+  c.strokeStyle = '#d8cdb0aa'; c.lineWidth = .6; for (const x of [-16, -10, -4]) { c.beginPath(); c.moveTo(x, -9); c.quadraticCurveTo(x + 3, -2, 0, 2); c.stroke(); }
+  c.fillStyle = '#070b0e77'; circle(c, 5, 9, 15, 8); c.fill();
+  const body = c.createLinearGradient(0, -6, 0, 12); body.addColorStop(0, '#e3a44a'); body.addColorStop(.45, '#b9762b'); body.addColorStop(1, '#5f3a18');
+  c.save(); c.translate(2, 4); c.rotate(.22);
+  c.fillStyle = '#17110c'; c.beginPath(); c.roundRect(-14, -7.6, 28, 16.4, 5); c.fill();
+  c.fillStyle = body; c.beginPath(); c.roundRect(-13, -6.8, 26, 14.4, 4.4); c.fill();
+  for (const x of [-9.5, 6.5]) { c.fillStyle = '#3a3b3c'; c.fillRect(x, -7.2, 3.4, 15.2); c.fillStyle = '#8b8e8c'; c.fillRect(x + .5, -7.2, .9, 15.2); }
+  c.fillStyle = '#efe4c4'; c.fillRect(-4, -3.4, 8, 5.6); c.fillStyle = '#2f5f8f'; c.fillRect(-2.6, -2.2, 5.2, 1.2); c.fillRect(-2.6, .1, 3.4, 1.1);
+  c.fillStyle = '#ffe3ae66'; c.fillRect(-11, -5.6, 22, 1.1); c.restore();
+  canister = canvas; return canister;
+}
+// Lost cargo the player has seen. One opened by the rival in fog stays until its ground is seen again.
+export function drawCargo(ctx, state, clock, visible, sky, inView) {
+  for (const p of state.field?.cargo ?? []) {
+    if (!p.known[0] || !inView(p)) continue;
+    const x = p.x * TILE, y = p.y * TILE, live = !visible || visible[Math.floor(p.y) * state.width + Math.floor(p.x)];
+    ctx.drawImage(canisterSprite(), x - 28, y - 28, 56, 56);
+    if (!live) continue;
+    // A distress lamp blinks twice, then rests.
+    const beat = clock % 2, on = beat < .12 || beat > .3 && beat < .42;
+    ctx.fillStyle = on ? '#fff0b8' : '#7a4a20'; circle(ctx, x + 13, y + 1, on ? 2.4 : 1.6); ctx.fill();
+    sky.add(x + 13, y, on ? 110 : 40, [255, 196, 96], on ? .9 : .25);
+  }
+}
+
 // Salvage left in wrecks, on ground in current vision only: a slow amber glint, and cutting sparks with a
 // stream of scrap while an engineer works on one.
 export function drawSalvage(ctx, state, clock, units, seenAt, inView, sky) {
@@ -187,6 +226,11 @@ export function drawRelayMarks(ctx, state, s, ox, oy) {
     hexagon(ctx, x, y, 6); ctx.fillStyle = '#0a151d'; ctx.fill();
     hexagon(ctx, x, y, 4.6); ctx.fillStyle = tone(r.known[0]); ctx.globalAlpha = r.known[0] === null ? .55 : 1; ctx.fill(); ctx.globalAlpha = 1;
     ctx.strokeStyle = '#dbe4de'; ctx.lineWidth = .8; ctx.stroke(); marks.push([x - 6, y - 6, 12, 12]);
+  }
+  for (const p of state.field?.cargo ?? []) if (p.known[0]) {
+    const x = ox + p.x * s, y = oy + p.y * s;
+    ctx.fillStyle = '#0a151d'; ctx.fillRect(x - 4, y - 1.8, 8, 3.6); ctx.fillRect(x - 1.8, y - 4, 3.6, 8);
+    ctx.fillStyle = '#e2a45a'; ctx.fillRect(x - 3, y - .8, 6, 1.6); ctx.fillRect(x - .8, y - 3, 1.6, 6);
   }
   return marks;
 }

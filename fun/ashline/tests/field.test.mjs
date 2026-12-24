@@ -162,3 +162,32 @@ test('engineers strip wrecks for part of their price until these burn out', () =
   hurt(plain, addEntity(plain, 1, 'unit', 'tank', 40, 40), 1e5, killer);
   assert.equal(plain.field, undefined);
 });
+
+test('lost cargo lies in fair pairs, and the first unit to reach a canister keeps what is inside', () => {
+  for (const [name, size] of Object.entries(MAP_SIZES)) {
+    const s = createGame('CARGO', 'normal', {...size, field: true}), {cargo, relays} = s.field;
+    assert(cargo.length >= 4 && cargo.length % 2 === 0, `${name}: ${cargo.length} canisters`);
+    for (const c of cargo) {
+      const twin = cargo.find(q => Math.abs(q.x + c.x - s.width) < 1e-9 && Math.abs(q.y + c.y - s.height) < 1e-9);
+      assert.equal(twin?.kind, c.kind); assert.equal(s.blocked[at(s, c)], 0); assert(relays.every(r => Math.hypot(r.x - c.x, r.y - c.y) >= 9));
+    }
+  }
+  const s = game(), [supply, crew, signal] = ['credits', 'crew', 'authority'].map(kind => s.field.cargo.find(c => c.kind === kind));
+  const flyer = addEntity(s, 0, 'unit', 'gunship', supply.x, supply.y); run(s, 1);
+  assert(s.field.cargo.includes(supply) && supply.known[0] && !supply.known[1], 'Aircraft see a canister but cannot open it');
+  flyer.x = flyer.y = 5; const credits = s.teams[0].credits, haulers = s.entities.filter(e => e.type === 'harvester'); for (const h of haulers) h.hp = 0;
+  const rifle = addEntity(s, 0, 'unit', 'rifle', supply.x, supply.y); run(s, .5);
+  assert(s.teams[0].credits - credits >= 400); assert(!s.field.cargo.includes(supply));
+  assert(s.events.some(e => e.kind === 'cargo' && e.team === 0) && !s.events.some(e => e.kind === 'cargo' && e.team === 1), 'Only the finder is told');
+  const authority = s.field.teams[0].authority; rifle.x = signal.x; rifle.y = signal.y; run(s, .5); assert(s.field.teams[0].authority > authority + 29);
+  rifle.x = crew.x; rifle.y = crew.y; const before = s.entities.length; run(s, .5);
+  const tank = s.entities.at(-1); assert.equal(s.entities.length, before + 1); assert.equal(tank.type, 'tank'); assert.equal(tank.kills, 5); assert.equal(tank.hp, tank.maxHp);
+});
+
+test('a canister opened out of sight stays remembered until its ground is seen again', () => {
+  const s = game(), c = s.field.cargo[0], scout = addEntity(s, 0, 'unit', 'scout', c.x, c.y - 6); run(s, .5); assert(c.known[0]);
+  scout.hp = 0; run(s, .5); const thief = addEntity(s, 1, 'unit', 'unityRifle', c.x, c.y); run(s, .5);
+  assert(c.opened && c.known[0] && !c.known[1]); thief.hp = 0; run(s, .1);
+  const copy = decodeGame(encodeGame(s, {x: 20, y: 20, zoom: 8})).game; assert.deepEqual(copy.field.cargo, s.field.cargo);
+  addEntity(s, 0, 'unit', 'scout', c.x, c.y - 6); run(s, .5); assert(!s.field.cargo.includes(c));
+});

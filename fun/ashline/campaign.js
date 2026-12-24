@@ -594,6 +594,7 @@ export const ARCHIVE={
     {title:'Relays',text:`Survey masts older than either claim. Armed units beside one take it over; it then lights the ground, pays ${income} credits a second and carries command traffic. Rivals beside it freeze the capture, and an empty relay settles back to its holder.`},
     {title:'Command authority',text:'The bandwidth to call on orbit. It trickles in on its own, faster with each relay held, and rises with every enemy destroyed. Skirmishes only: the campaign runs on your own forces.'},
     {title:'Salvage',text:`A destroyed vehicle or structure leaves a quarter of its price in the wreck for a while. Any engineer within ${reach} tiles strips it for credits once nothing nearby needs repair, whoever owned it.`},
+    {title:'Lost cargo',text:'Convoy canisters that came down wide of their landing zones. The first ground unit to reach one keeps the credits, the command traffic or the crew inside.'},
     {title:'Aircraft',text:'Gunships cross rock, craters and walls. Tanks and siege guns cannot raise their barrels that far, so a column without launchers, strikers or rocket towers has no answer. Nobody holds a relay from the air. Each side can also raise one capital ship; answer it with massed rockets, not armor.'},
     {title:'Day, night and weather',text:'Tephra turns in twelve minutes. Lamps, headlights and gunfire carry the night, and every environment has its own fronts. None of it changes sight or fire: the ground you see is the ground you hold.'},
   ],

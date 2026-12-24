@@ -20,7 +20,7 @@ const ROUTES = {
   haulersLost: { tone: 'warning', alert: true }, bayBlocked: { tone: 'warning', alert: true },
   wave: { tone: 'warning', alert: true }, objectiveFailed: { tone: 'warning', toast: false, announce: true },
   unitLost: { tone: 'loss', alert: true }, promotion: { tone: 'success' }, ready: { tone: 'info' },
-  relay: { tone: 'success' }, relayLost: { tone: 'warning', alert: true }, support: { tone: 'info' }, incoming: { tone: 'warning', alert: true },
+  relay: { tone: 'success' }, relayLost: { tone: 'warning', alert: true }, cargo: { tone: 'success' }, support: { tone: 'info' }, incoming: { tone: 'warning', alert: true },
   victory: { tone: 'success' }, defeat: { tone: 'warning' }, objective: { tone: 'success', toast: false, announce: true }, dialogue: { tone: 'comms', toast: false }, message: { tone: 'info' },
 };
 // Every event the simulation logs carries its kind, and a power event its status. Events in a save from before

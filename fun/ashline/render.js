@@ -8,7 +8,7 @@ import { ABILITIES } from './abilities.js';
 import { missionDefinition } from './mission.js';
 import { witnessedKill } from './hud-data.js';
 import { defenseMuzzle } from './defense-sprites.js';
-import { drawRelays, drawSalvage, drawSupport, drawLance, drawRelayMarks, drawCallMarks } from './field-view.js';
+import { drawRelays, drawCargo, drawSalvage, drawSupport, drawLance, drawRelayMarks, drawCallMarks } from './field-view.js';
 import { Atmosphere } from './atmosphere.js';
 
 const TILE = 32;
@@ -2091,6 +2091,7 @@ export class Renderer {
       this.bodyTime = state.time; this.bodyState = state;
     }
     drawRelays(ctx, state, clock, visible, explored, sky, inView);
+    drawCargo(ctx, state, clock, visible, sky, inView);
     for (const e of shields) {
       const reach = BUILDING_DEFS[e.type].shield.radius * TILE;
       ctx.globalAlpha = .85 + Math.sin(clock * 1.7 + e.id) * .15;

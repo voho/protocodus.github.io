@@ -122,6 +122,8 @@ Authority pays for four support calls, on the panel above the tactical map:
 
 A strike or drop on ground the other side is watching shows them its circle and countdown, so units can clear out. The rival commander plays by the same rules: it sends small details to relays it does not know to be its own, and spends authority only on what it sees or remembers (a Cadet commander never calls the lance). **Relay control** keeps its lit central relay and adds the outer ones; **Last Light** has support but no relays. Campaign operations keep their authored rules without field command.
 
+**Lost cargo** lies on open ground away from both bases: eight to ten canisters in mirrored pairs. The first ground unit to reach one opens it, for 400 credits, 30 command authority or a veteran tank with its crew. You see a canister once its ground has been in view, as an orange cross on the tactical map; one the rival opened stays marked until you look again. Rival commanders send for the ones they have seen.
+
 Destroyed vehicles and structures (not infantry or walls) also leave **wrecks** holding a quarter of their price, up to 250 credits, for 100 seconds. A field engineer within four tiles strips the nearest one at 22 credits a second whenever nothing beside it needs repair, whoever owned it. A small amber glint marks what is left, on ground you can see; rival engineers go after wrecks too.
 
 ## Campaign, modes and records
