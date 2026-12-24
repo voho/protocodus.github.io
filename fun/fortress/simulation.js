@@ -1981,7 +1981,7 @@ export class FortressSimulation {
   // Cold makes every material brittle, pins guards in place and snuffs flames.
   freezeAt(origin, radius) {
     this.events.push({ type: 'frost', ...origin, radius, strength: 1 });
-    this.garrison.breakWards(origin, radius * 0.4);
+    this.garrison.breakWards(origin, radius);
     for (const e of this.bodies) {
       if (e.kind === 'projectile') continue;
       if (e.kind === 'torch') {

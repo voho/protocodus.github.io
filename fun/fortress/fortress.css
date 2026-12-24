@@ -306,7 +306,7 @@ dialog li { padding-left: .12rem; }
 #result .star-row .won:nth-child(3) { animation-delay: .44s; }
 @keyframes star-in { from { transform: scale(0) rotate(-70deg); opacity: 0; } }
 #war-map { width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; border: 0; border-radius: 0; overflow: hidden;
-  background: #171c19; grid-template-rows: auto minmax(0,1fr) auto; }
+  background: #171c19; grid-template: auto minmax(0,1fr) auto / minmax(0,1fr); }
 #war-map[open] { display: grid; }
 .map-bar { display: flex; align-items: center; gap: .7rem; padding: .55rem max(.9rem,env(safe-area-inset-right)) .55rem max(.9rem,env(safe-area-inset-left)); border-bottom: 1px solid #88754f; background: #20271fee; }
 .map-bar h2 { margin: 0; font: 750 1.35rem/1 var(--display); color: #f8e8bd; letter-spacing: 0; }
@@ -382,6 +382,7 @@ p.lesson:not(:has(img)) { display: block; }
   .map-bar h2 { font-size: 1.08rem; }
   .map-bar nav { width: 100%; margin: 0; }
   .map-bar nav .nav-button { flex: 1; padding: .2rem; font-size: .72rem; background: #ffffff0c; }
+  .map-bar .nav-button span { position: static; clip-path: none; width: auto; height: auto; display: inline; }
   .realms { display: flex; overflow-x: auto; scroll-snap-type: x proximity; }
   .realm { flex: 0 0 min(74vw,19rem); scroll-snap-align: center; }
   .siege-brief { gap: .55rem .8rem; padding-block: .6rem; }
@@ -401,6 +402,14 @@ p.lesson:not(:has(img)) { display: block; }
   .march-button { grid-column: auto; }
   .brief-text p:nth-of-type(2) { display: none; }
   .camp { width: 2.1rem; height: 2.3rem; font-size: .8rem; }
+  .realm > header { padding: .4rem .5rem; }
+  .realm h3 { font-size: .8rem; }
+  .siege-banner { padding: .4rem .8rem; top: calc(100% + .3rem); }
+  .siege-banner .kicker { display: none; }
+  .siege-banner h2 { font-size: 1.05rem; }
+  .siege-banner p:not(.kicker) { font-size: .74rem; }
+  .siege-banner .lesson { margin-top: .25rem !important; padding: .25rem .5rem; }
+  .siege-banner .lesson img { width: 1.7rem; height: 1.7rem; }
 }
 @media (max-width: 840px) {
   .game-panel { gap: .45rem; }
@@ -455,6 +464,12 @@ p.lesson:not(:has(img)) { display: block; }
   .ammo-art { height: 1.44rem; }
   .cost { font-size: .52rem; right: .12rem; }
   .fire-button { min-height: 1.82rem; }
+}
+@media (max-width: 360px) {
+  .game-panel { gap: .2rem; padding-inline: .25rem; }
+  .game-panel .brand { display: none; }
+  .style-picker select { width: 5rem; }
+  .round-actions button { min-width: 1.8rem; padding: .2rem; }
 }
 @media (max-height: 480px) and (orientation: landscape) {
   #hud { top: max(.18rem,env(safe-area-inset-top)); gap: .12rem; }

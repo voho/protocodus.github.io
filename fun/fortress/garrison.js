@@ -87,9 +87,16 @@ export function createGarrison(sim) {
   }
 
   function guardWards() {
+    // A ward feeds on the courage of the band. With no warrior left it dies,
+    // so a siege never ends in a hunt for shamans behind their domes.
+    const company = Array.from(sim.guards).some(({ ward }) => !ward);
     for (const shaman of sim.guards) {
       const { ward } = shaman;
       if (!ward) continue;
+      if (!company) {
+        if (ward.up) breakWard(shaman);
+        continue;
+      }
       if (!ward.up) {
         if (sim.time >= ward.returnsAt && able(shaman) && shaman.body.speed < 0.6) {
           Object.assign(ward, { up: true, strength: WARD_STRENGTH, raisedAt: sim.time });

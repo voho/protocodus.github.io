@@ -391,7 +391,7 @@ function enterFortress(world) {
   $('march-title').hidden = !siege;
   if (siege) $('march-title').textContent = siege.number + ' · ' + siege.name;
   const today = size === 'medium' && seed === dailySeed();
-  showBanner(siege ? { kicker: 'Siege ' + siege.number, title: siege.name, text: siege.brief, foe: siege.newFoe, shots: siege.newAmmo }
+  showBanner(siege ? { kicker: 'Siege ' + siege.number, title: siege.name, text: siege.brief, foe: siege.newFoe, shots: siege.number > 1 ? siege.newAmmo : [] }
     : { kicker: today ? 'Siege of the day' : 'Free siege', title: sizeName + ' ' + layoutName, text: 'Par is ' + level.par + ' gold.', shots: [] });
   ammoButtons.forEach((button, i) => { button.hidden = Boolean(siege) && !siege.ammo.includes(AMMO[i].id); });
   document.body.dataset.phase = level.phase;
@@ -738,7 +738,7 @@ function tick(now) {
     // Let the last blow land before the report covers it.
     if (!victoryRecorded && (sim.winningCost !== null || sim.lost)) {
       if (!slowUntil) slowUntil = now + (reduced.matches ? 0 : 1300);
-      if (now >= slowUntil + 900) showOutcome();
+      if (now >= slowUntil + 1700) showOutcome();
     }
   }
   prepareNextFort();

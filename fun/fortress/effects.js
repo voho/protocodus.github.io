@@ -191,6 +191,13 @@ function plumeAtlas() {
   return { canvas, w, h, variants, smoke };
 }
 
+// The crews send these up when the fort is theirs: seconds after victory,
+// where each one opens, and its color. The sound of them keeps the same time.
+export const SALUTES = [
+  [0.1, 470, 60, '#ffd27a'], [0.55, 1020, 20, '#ff8f6b'], [1.05, 740, -40, '#9fe3ff'], [1.5, 330, 10, '#c9f28a'],
+  [1.85, 1190, 70, '#ffd27a'], [2.4, 600, 20, '#e3a6ff'], [2.75, 900, -30, '#ff8f6b'], [3.15, 740, 50, '#fff0b8'],
+];
+
 export function createEffects() {
   const flames = flameAtlas();
   const plumes = plumeAtlas();
@@ -474,7 +481,23 @@ export function createEffects() {
     }
   }
 
+  let salute = Infinity;
+  function salutes(dt) {
+    const before = salute;
+    salute += dt;
+    for (const [at, x, y, color] of SALUTES) {
+      if (before > at || salute <= at) continue;
+      const count = reduced ? 10 : 60;
+      particle('halo', x, y, 0, 0, 170, 0.5);
+      for (let i = 0; i < count; i++) {
+        const a = i / count * TAU + random() * 0.12, speed = (i % 3 ? 330 : 190) * (0.88 + random() * 0.2);
+        particle('star', x, y, Math.cos(a) * speed, Math.sin(a) * speed, 2.5, 1.3 + random() * 0.8, i % 5 ? color : '#fffbe8');
+      }
+    }
+  }
+
   function burst(e) {
+    if (e.type === 'clear') { salute = 0; return; }
     const energy = clamp(e.strength ?? 0.6, 0.1, 1);
     const material = e.material in fragmentColors ? e.material : 'stone';
     if (e.type === 'implosion') {
@@ -768,6 +791,7 @@ export function createEffects() {
     powderBudget = reduced ? 10 : 42;
     for (const event of events) burst(event);
     if (!newFrame) return;
+    salutes(dt);
     const airDrag = Math.exp(-dt * 1.4);
     let kept = 0;
     for (let i = 0; i < particleCount; i++) {
@@ -794,6 +818,10 @@ export function createEffects() {
       if (p.kind === 'dust' || p.kind === 'powder' || p.kind === 'smoke' || p.kind === 'soot') {
         p.vx = p.vx * airDrag + wind * 1.8 * (1 - airDrag);
         p.vy -= dt * (p.kind === 'soot' ? 12 : 4);
+      } else if (p.kind === 'star') {
+        const drag = Math.exp(-dt * 2.1);
+        p.vx *= drag;
+        p.vy = p.vy * drag + dt * 34;
       } else if (p.kind === 'ash') {
         p.vx = wind + (p.vx - wind) * airDrag;
         p.vy = Math.min(14, p.vy + dt * 20);
@@ -1198,6 +1226,19 @@ export function createEffects() {
         ctx.globalAlpha = fade(age / 0.16) * (1 - age) * (p.kind === 'rime' ? 0.9 : 0.64);
         const size = p.size * (0.48 + Math.sqrt(age) * 1.05);
         glow(ctx, sprite, p.x, p.y, size, size * 0.86);
+      } else if (p.kind === 'halo') {
+        ctx.globalAlpha = (1 - age) ** 2 * 0.8;
+        glow(ctx, firelight, p.x, p.y, p.size);
+      } else if (p.kind === 'star') {
+        // Trails burn long at first, and the last of them flicker.
+        ctx.globalAlpha = opacity * (age > 0.6 ? 0.55 + 0.45 * Math.sin(p.roll + time * 34) : 1);
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = p.size;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(p.x - p.vx * 0.12, p.y - p.vy * 0.12);
+        ctx.lineTo(p.x, p.y);
+        ctx.stroke();
       } else if (p.kind === 'spark' || p.kind === 'ember') {
         ctx.strokeStyle = p.color;
         ctx.lineWidth = Math.min(1.3, p.size * 0.55);
@@ -1256,6 +1297,7 @@ export function createEffects() {
       return shake;
     },
     reset() {
+      salute = Infinity;
       particleStart = particleCount = 0;
       trails.clear();
       fires.length = torches.length = lightCount = 0;

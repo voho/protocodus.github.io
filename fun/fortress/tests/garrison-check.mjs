@@ -1,0 +1,89 @@
+// The trades of the garrison: shields, wards, fire pots and plate, and the two
+// shots made to answer them.
+import assert from 'node:assert/strict';
+import { FortressSimulation } from '../simulation.js';
+import { WARD_RADIUS } from '../garrison.js';
+
+const field = (garrison, rules = {}) => new FortressSimulation('medium', 5, 4, 'gatehouse',
+  { phase: 'day', weather: 'clear', wind: 0, garrison, ...rules });
+const find = (sim, role) => Array.from(sim.guards).find((guard) => guard.role === role);
+function run(sim, seconds, until = () => false) {
+  const events = [];
+  for (let i = 0; i < seconds * 60 && !until(events); i++) {
+    sim.update(1 / 60);
+    events.push(...sim.drainEvents());
+  }
+  return events;
+}
+const seen = (events, type) => events.filter((e) => e.type === type).length;
+
+// Old links keep their old garrison.
+for (const version of [1, 2, 3]) {
+  const old = new FortressSimulation('large', 9, version);
+  assert.ok(Array.from(old.guards).every((guard) => !guard.role), 'Plans before the fourth have sentries only');
+}
+assert.ok(Array.from(new FortressSimulation('large', 9, 4).guards).some((guard) => guard.role === 'warlord'));
+
+// One blow for the shield, the next for the orc.
+const shields = field({ shield: 1 });
+const bearer = find(shields, 'shield');
+shields.faint(bearer);
+assert.ok(!bearer.fainted && bearer.armor === 0);
+shields.faint(bearer);
+assert.ok(bearer.fainted);
+assert.deepEqual(shields.drainEvents().map((e) => e.type).filter((t) => t !== 'feat'), ['armor-break', 'faint']);
+
+// A ward burns up light stones until it breaks, returns later, and dies when
+// only shamans are left.
+const wards = field({ shaman: 1 });
+const shaman = find(wards, 'shaman');
+assert.ok(shaman.ward.up);
+const { x, y } = shaman.body.position;
+assert.equal(wards.garrison.wardOver({ x, y }, { x: x - 400, y }), shaman);
+assert.equal(wards.garrison.wardOver({ x, y }, { x: x - 10, y }), undefined, 'A blast inside the dome meets no ward');
+wards.fire('small-stone', 40, 10);
+run(wards, 0.1);
+wards.freezeAt({ x: x + WARD_RADIUS + 60, y }, 104);
+assert.equal(shaman.ward.up, false, 'Frost reaches through a wall and shatters a ward');
+run(wards, 26, () => shaman.ward.up);
+assert.ok(shaman.fainted || shaman.ward.up, 'A living shaman raises his ward again');
+for (const guard of Array.from(wards.guards)) if (guard !== shaman) wards.faint(guard, true);
+run(wards, 0.2);
+assert.ok(shaman.fainted || !shaman.ward.up, 'A ward dies with the last warrior');
+
+// A bombardier wrecks an idle crew's engine, the other crew takes over, and
+// losing both ends the siege.
+const raid = field({ bomber: 3 });
+raid.fire('small-stone', 40, 10);
+const before = raid.engines.left.full;
+let events = run(raid, 90, () => raid.engines.left.hull < before);
+assert.ok(seen(events, 'pot-windup') && seen(events, 'pot-throw') && seen(events, 'engine-hit'), 'Pots are announced, thrown and land');
+while (raid.engines.left.hull) raid.damageEngine('left');
+run(raid, 0.1);
+assert.equal(raid.side, 'right');
+assert.equal(raid.selectSide('left'), false, 'Nobody can aim a wreck');
+while (raid.engines.right.hull) raid.damageEngine('right');
+assert.equal(raid.lost, 'engines');
+assert.equal(raid.fire('small-stone', 40, 60), false);
+
+// Frost pins a guard, then the wall around him breaks more easily.
+const cold = field({ warlord: 1 });
+const lord = find(cold, 'warlord');
+cold.fire('small-stone', 40, 10);
+run(cold, 0.1);
+cold.freezeAt({ x: lord.body.position.x, y: lord.body.position.y }, 104);
+assert.ok(cold.isFrozen(lord));
+assert.ok(Array.from(cold.entities.values()).some((e) => e.kind === 'block' && cold.isFrozen(e)));
+run(cold, 12);
+assert.ok(lord.fainted || !cold.isFrozen(lord), 'The thaw comes');
+
+// The net opens into seven stones, once, for the price of one shot.
+const net = field({});
+assert.ok(net.fire('scatter-shot', 55, 70));
+const spent = net.spent;
+run(net, 0.5);
+assert.ok(net.detonateRemote());
+assert.equal(Array.from(net.projectiles).length, 7);
+assert.equal(net.spent, spent);
+assert.equal(net.detonateRemote(), false);
+console.log('Fortress garrison checks passed: shields, wards, fire pots, frost and Scatter shot.');

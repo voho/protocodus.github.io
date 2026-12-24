@@ -1,3 +1,4 @@
+import { SALUTES } from './effects.js';
 import { stormStrikePosition, stormStrikeTime } from './weather-effects.js';
 
 // The simulation supplies contact material, impact strength, and position. The
@@ -45,6 +46,7 @@ const cues = {
   feat: [0.85, 0.5, 3],
   lost: [2.2, 2, 4],
   rumble: [1.4, 0.35, 1],
+  firework: [1, 0.2, 2],
   clear: [1.3, 0.9, 4],
 };
 // Cries sound wrong when every orc repeats the same one.
@@ -145,7 +147,7 @@ function synthesize(sound) {
   function growl(at, seconds, level, pitch, end, from, to, rasp = 0.35) {
     const offset = Math.round(at * RATE);
     const count = Math.min(Math.ceil(seconds * RATE), data.length - offset);
-    const mouth = from.map((hz, i) => ({ hz, to: to[i], a: 0, b: 0, gain: i ? 0.3 : 0.26 }));
+    const mouth = from.map((hz, i) => ({ hz, to: to[i], a: 0, b: 0, gain: i ? 0.2 : 0.17 }));
     let phase = 0, rough = 0;
     for (let i = 0; i < count; i++) {
       const t = i / count;
@@ -449,6 +451,11 @@ function synthesize(sound) {
         }
       }
       break;
+    case 'firework':
+      ring(0, 0.3, 0.5, 170, 52);
+      grit(0, 0.5, 0.9, 120, 2400, 0.002, 300);
+      for (let i = 0; i < 11; i++) grit(0.22 + 0.6 * Math.random(), 0.025, 0.2, 2400, 8800);
+      break;
     case 'rumble':
       grit(0, 1.3, 1.6, 34, 420, 0.12, 120);
       tumble(0.1, 0.2, 7, 0.36, 230, 1700);
@@ -712,7 +719,7 @@ export function createAudio() {
     return orc && { type: 'orc-shout', x: orc.x, strength: 0.1 };
   }
 
-  let nextFireCheck = 0;
+  let nextFireCheck = 0, saluteAt = -Infinity, saluteHeard = 0;
   function play(events, sim, view, clock = sim?.time ?? 0) {
     if (!enabled || !context || context.state === 'closed' || context.state === 'interrupted') return;
     const now = context.currentTime;
@@ -731,7 +738,11 @@ export function createAudio() {
       if (pieces) crackle = { type: 'crackle', x: sumX / pieces, strength: Math.min(0.75, 0.08 + pieces * 0.1) };
     }
     const shout = sim?.level && banter(sim, now);
-    if (!events?.length && !crackle && !thunder && !shout) return;
+    if (clock < saluteHeard) saluteAt = -Infinity;
+    if (events?.some((e) => e.type === 'clear')) saluteAt = clock;
+    const salute = SALUTES.find(([at]) => clock - saluteAt >= at && saluteHeard < saluteAt + at);
+    saluteHeard = clock;
+    if (!events?.length && !crackle && !thunder && !shout && !salute) return;
     const selected = new Map();
     const left = view?.x ?? 0;
     const width = view?.width ?? 1200;
@@ -767,6 +778,7 @@ export function createAudio() {
     if (crackle) consider(crackle);
     if (thunder) consider(thunder);
     if (shout) consider(shout);
+    if (salute) consider({ type: 'firework', x: salute[1], strength: 0.42 });
     for (const event of events ?? []) consider(event);
     const ordered = [...selected].sort(([, a], [, b]) => cues[b.sound][2] - cues[a.sound][2] || b.gain - a.gain);
     for (const [key, voice] of ordered) {

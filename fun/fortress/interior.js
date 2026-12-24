@@ -175,10 +175,10 @@ export function createInterior() {
   let rooms = null, world = null;
 
   function survey(sim) {
+    rooms = [];
     const ward = sim.level.sections[0], { heights, spans, storey, base, pattern } = ward;
     const blocks = sim.bodies.filter((e) => e.kind === 'block');
     const holding = (x, y) => blocks.find((e) => Math.abs(e.home.x - x) <= e.width / 2 + 1 && Math.abs(e.home.y - y) <= e.height / 2 + 1);
-    rooms = [];
     let left = ward.left;
     for (const [bay, span] of spans.entries()) {
       for (let row = ward.openFloors?.[bay] || 0; row < heights[bay]; row++) {

@@ -13,6 +13,7 @@ function play(siege, seed, luck) {
   const pick = (list) => list[Math.floor(random() * list.length)];
   const sim = new FortressSimulation(siege.size, seed, LAYOUT_VERSION, siege.style, { ...siegeRules(siege), chest: Infinity });
   const run = (seconds) => { for (let i = 0; i < seconds * 30 && sim.orcsRemaining; i++) sim.update(1 / 30); };
+  let stale = 0;
   while (sim.orcsRemaining && !sim.lost && sim.spent < 1500 && sim.time < 400) {
     const guards = [...sim.guards];
     const bombers = guards.filter((g) => g.role === 'bomber');
@@ -21,14 +22,17 @@ function play(siege, seed, luck) {
     const aim = barrels.length && random() < 0.3 ? pick(barrels) : target;
     // Cheap shots for lone or exposed orcs, heavier ones for a crowd.
     const crowd = guards.filter((g) => Math.hypot(g.x - aim.x, g.y - aim.y) < 130).length;
-    const options = siege.ammo.filter((id) => crowd > 1 ? cost.get(id) >= 20 : cost.get(id) <= 45);
-    const id = pick(options.length ? options : siege.ammo);
+    const breakers = siege.ammo.filter((id) => stale < 3 && sim.garrison.wardOver(aim, sim.release) && (id === 'scatter-shot' || id === 'frost-orb'));
+    // Whatever is not working gets replaced by something heavier.
+    const options = siege.ammo.filter((id) => stale > 2 ? cost.get(id) >= 45 : crowd > 1 ? cost.get(id) >= 20 : cost.get(id) <= 45);
+    const id = pick(breakers.length ? breakers : options.length ? options : siege.ammo);
     const nearer = aim.x < sim.level.sections[0].center ? 'left' : 'right';
     const side = sim.engines[nearer].hull > 0 && random() < 0.85 ? nearer : nearer === 'left' ? 'right' : 'left';
     sim.selectSide(side);
     if (!sim.stats.ready) { run(0.3); sim.selectSide(sim.engines.left.hull > 0 ? 'left' : 'right'); }
     const { angle, power } = sim.aimForPoint(id, aim.x + (random() - 0.5) * 24, aim.y + (random() - 0.5) * 20);
     if (!sim.fire(id, angle, power)) { run(0.5); continue; }
+    const before = sim.orcsRemaining;
     for (let i = 0; i < 90 && sim.armedBomb(); i++) {
       run(1 / 30);
       const bomb = sim.armedBomb();
@@ -37,18 +41,19 @@ function play(siege, seed, luck) {
     }
     if (sim.armedBomb()) sim.detonateRemote();
     run(2.6);
+    stale = sim.orcsRemaining < before ? 0 : stale + 1;
   }
-  return sim.orcsRemaining ? null : sim.winningCost;
+  return { spent: sim.winningCost, end: sim.lost ?? (sim.orcsRemaining ? sim.spent < 1500 ? 'time' : 'gold' : 'won') };
 }
 
 for (const siege of SIEGES.slice(first - 1, last)) {
   for (let t = 0; t < tries; t++) {
     const seed = siege.seed + t * 104729;
     const costs = [];
-    let losses = 0;
+    const losses = {};
     for (let i = 1; i <= games; i++) {
-      const spent = play(siege, seed, i + t * 100);
-      if (spent === null) losses++; else costs.push(spent);
+      const { spent, end } = play(siege, seed, i + t * 100);
+      if (end === 'won') costs.push(spent); else losses[end] = (losses[end] ?? 0) + 1;
     }
     costs.sort((a, b) => a - b);
     const at = (q) => costs[Math.min(costs.length - 1, Math.floor(q * costs.length))];

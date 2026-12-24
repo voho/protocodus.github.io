@@ -46,9 +46,9 @@ export function createTumblers() {
       ctx.rotate(f.angle);
       ctx.scale(f.facing, 1);
       ctx.translate(0, 19.5);
-      drawOrcBoot(ctx, 0, unit);
-      drawOrcBoot(ctx, 1, unit);
-      drawOrcPart(ctx, 2, unit);
+      drawOrcBoot(ctx, 0, unit, screenScale);
+      drawOrcBoot(ctx, 1, unit, screenScale);
+      drawOrcPart(ctx, 2, unit, screenScale);
       ctx.restore();
     }
   }

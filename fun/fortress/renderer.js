@@ -839,7 +839,7 @@ function drawTorch(ctx, b) {
   line(ctx, '#b9a684', 0.8, -2.3, -7, 2.1, -7);
 }
 
-function drawCatapult(ctx, ammo, time, recovery, ready, theme, reduced, contact, active, distant, wrecked) {
+function drawCatapult(ctx, ammo, time, recovery, ready, theme, reduced, contact, active, distant, wrecked, cheering) {
   const recoil =
     !reduced && recovery < 0.54 ? Math.sin((Math.PI * recovery) / 0.54) * (1 - recovery / 0.54) * 2.7 : 0;
   ctx.save();
@@ -919,13 +919,14 @@ function drawCatapult(ctx, ammo, time, recovery, ready, theme, reduced, contact,
   }
   ctx.restore();
   const role = theme === 1 ? 'gnome' : theme === 4 ? 'elf' : 'dwarf';
+  const hop = cheering && !reduced ? Math.abs(Math.sin(time * 7)) * 7 : 0;
   const gesture = !reduced && (time + 0.7) % 5.2 < 0.95 ? '-idle' : '';
-  const pose = !reduced && recovery < 0.82 ? '-action' : gesture;
+  const pose = !reduced && recovery < 0.82 || hop > 2 ? '-action' : gesture;
   const height = role === 'elf' ? 33 : role === 'gnome' ? 29 : 30;
   const width = role === 'dwarf' ? 24 : 20.5;
   ctx.drawImage(contact, 198 - width * 0.65, GROUND - 1.7, width * 1.3, 4.7);
-  if (!sprite(ctx, role + pose, 198 - width * 0.5, GROUND - height, width, height))
-    sprite(ctx, role, 198 - width * 0.5, GROUND - height, width, height);
+  if (!sprite(ctx, role + pose, 198 - width * 0.5, GROUND - height - hop, width, height))
+    sprite(ctx, role, 198 - width * 0.5, GROUND - height - hop, width, height);
 }
 
 function prepareTrajectory(ctx, points, targetX) {
@@ -1015,7 +1016,7 @@ function drawGuard(ctx, b, t, launchAge, reduced, screenScale, shotTime, keepCen
     ctx.save();
     ctx.translate(0, foot);
     ctx.scale(face, 1);
-    drawFigure(ctx, figure, unit);
+    drawFigure(ctx, figure, unit, screenScale);
     ctx.restore();
     return;
   }
@@ -1036,7 +1037,7 @@ function drawGuard(ctx, b, t, launchAge, reduced, screenScale, shotTime, keepCen
       ctx.rotate(leg.angle - b.angle);
       ctx.translate(i ? -6.2 : 6.2, 5.5);
       ctx.scale(facing, 1);
-      drawOrcBoot(ctx, facing > 0 ? i : 1 - i, unit);
+      drawOrcBoot(ctx, facing > 0 ? i : 1 - i, unit, screenScale);
       ctx.restore();
     }
   }
@@ -1044,10 +1045,10 @@ function drawGuard(ctx, b, t, launchAge, reduced, screenScale, shotTime, keepCen
   ctx.translate(0, foot);
   ctx.scale(facing, 1);
   if (!b.rig || b.rig.resting) {
-    drawOrcBoot(ctx, 0, unit);
-    drawOrcBoot(ctx, 1, unit);
+    drawOrcBoot(ctx, 0, unit, screenScale);
+    drawOrcBoot(ctx, 1, unit, screenScale);
   }
-  drawOrcPart(ctx, pose, unit);
+  drawOrcPart(ctx, pose, unit, screenScale);
   if (b.role === 'warlord' || (b.role === 'shield' && b.armor)) {
     ctx.scale(unit, unit);
     if (b.role === 'warlord') paintRegalia(ctx);
@@ -1265,7 +1266,7 @@ export function createRenderer(canvas) {
       // The cached chassis, arm and crew artwork share this local cup position.
       ctx.translate(-160, -326);
       drawCatapult(ctx, ammo, ambientTime, recovery, recovery === 1 && !wrecked,
-        sim.themeIndex ?? sim.levelIndex, reducedMotion, state.contactShadow, side === sim.side && !wrecked, cssW / view.width < 0.65, wrecked);
+        sim.themeIndex ?? sim.levelIndex, reducedMotion, state.contactShadow, side === sim.side && !wrecked, cssW / view.width < 0.65, wrecked, sim.cleared);
       ctx.restore();
     }
     state.stairFloors ||= bodies.filter((b) => b.stairs);

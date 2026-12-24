@@ -237,10 +237,36 @@ function bakeFigures() {
   });
   return outlined(canvas);
 }
-export function drawFigure(ctx, name, unit) {
+export function drawFigure(ctx, name, unit, screenScale) {
   const i = figures.indexOf(name);
-  if (!figureSheet || i < 0) return;
-  ctx.drawImage(figureSheet, i * cellW, 0, cellW, cellH, -footX * unit, -footY * unit, cellW * unit / scale, cellH * unit / scale);
+  if (figureSheet && i >= 0) drawCell(ctx, figureSheet, i, 0, unit, screenScale);
+}
+
+// Shrinking a large sheet for every orc in every frame is the most expensive
+// part of a crowded fort. Each pose is reduced once per zoom step instead, and
+// the screen draw then only has to trim the last fifth.
+const reduced = new Map();
+function drawCell(ctx, art, column, row, unit, screenScale = Infinity) {
+  const step = Math.ceil(Math.log(unit * screenScale / scale) / Math.log(1.25));
+  let sx = column * cellW, sy = row * cellH, w = cellW, h = cellH;
+  if (step < 0) {
+    const key = (art === figureSheet ? 'f' : 'p') + column + '/' + row + '/' + step;
+    w = Math.ceil(cellW * 1.25 ** step);
+    h = Math.ceil(cellH * 1.25 ** step);
+    let small = reduced.get(key);
+    if (!small) {
+      small = document.createElement('canvas');
+      small.width = w;
+      small.height = h;
+      const c = small.getContext('2d');
+      c.imageSmoothingQuality = 'high';
+      c.drawImage(art, sx, sy, cellW, cellH, 0, 0, w, h);
+      reduced.set(key, small);
+    }
+    art = small;
+    sx = sy = 0;
+  }
+  ctx.drawImage(art, sx, sy, w, h, -footX * unit, -footY * unit, cellW * unit / scale, cellH * unit / scale);
 }
 
 // A riveted tower shield, held out toward the enemy.
@@ -298,9 +324,7 @@ export function orcUnit(height, screenScale) {
   return height * (1.18 + .31 * tiny) / bodyHeight;
 }
 
-export function drawOrcPart(ctx, index, unit) {
-  if (!sheet) return;
-  ctx.drawImage(sheet, index % columns * cellW, Math.floor(index / columns) * cellH, cellW, cellH,
-    -footX * unit, -footY * unit, cellW * unit / scale, cellH * unit / scale);
+export function drawOrcPart(ctx, index, unit, screenScale) {
+  if (sheet) drawCell(ctx, sheet, index % columns, Math.floor(index / columns), unit, screenScale);
 }
-export function drawOrcBoot(ctx, index, unit) { drawOrcPart(ctx, index ? rightBoot : leftBoot, unit); }
+export function drawOrcBoot(ctx, index, unit, screenScale) { drawOrcPart(ctx, index ? rightBoot : leftBoot, unit, screenScale); }

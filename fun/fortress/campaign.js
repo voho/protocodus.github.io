@@ -19,7 +19,7 @@ const foeLessons = { 3: 'shield', 5: 'bomber', 7: 'shaman', 10: 'warlord' };
 export const FOES = {
   shield: { name: 'Shieldbearer', tip: 'His shield soaks up the first blow. Hit him twice, or drop the roof on him and hit him again.' },
   bomber: { name: 'Bombardier', tip: 'He lobs fire pots at your catapults. Lose both and the siege is lost. Take him first, or shoot the pots down.' },
-  shaman: { name: 'Shaman', tip: 'His ward burns up three small stones before it breaks. Scatter shot wears it out at once, frost shatters it, and a falling floor ignores it.' },
+  shaman: { name: 'Shaman', tip: 'His ward burns up three small stones before it breaks. Frost shatters it, a falling floor ignores it, and it dies with his last warrior.' },
   warlord: { name: 'Warlord', tip: 'Two layers of plate, and his sentries reload faster while he stands.' },
 };
 

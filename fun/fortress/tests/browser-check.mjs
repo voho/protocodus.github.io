@@ -140,7 +140,7 @@ try {
   assert.deepEqual([await page.locator('#angle').inputValue(), await page.locator('#power').inputValue()], ['52', '80']);
   assert.match(await hint.textContent(), /← → Power.*↑ ↓ Angle.*Space to fire/);
   for (const physical of [true, false]) {
-    for (const [i, key] of Array.from('+ěščřžý').entries()) {
+    for (const [i, key] of Array.from('+ěščřžýáí').entries()) {
       const code = physical ? 'Digit' + (i + 1) : 'Unidentified';
       await battlefield.dispatchEvent('keydown', { key, code, bubbles: true });
       assert.equal(await page.locator('.ammo').nth(i).getAttribute('aria-pressed'), 'true');
@@ -176,6 +176,7 @@ try {
   page.on('request', (r) => {
     if (r.url().startsWith(origin + '/fun/fortress/')) requests.push(r.url());
   });
+  await page.locator('body[data-loaded]').waitFor();
   await page.context().setOffline(true);
   await page.keyboard.press('1');
   await page.waitForFunction(() => document.querySelector('audio').currentTime > 0.05);
@@ -260,7 +261,7 @@ try {
   assert.equal(await page.getByRole('button', { name: 'Detonate bomb' }).count(), 0);
   await switchFortress('#restart-button');
   const fireball = page.getByRole('button', { name: 'Fireball, 45 gold' });
-  assert.equal(await page.locator('.ammo').count(), 7);
+  assert.equal(await page.locator('.ammo').count(), 9);
   await page.keyboard.press('5');
   assert.equal(await fireball.getAttribute('aria-pressed'), 'true');
   await page.keyboard.press('Space');
@@ -271,7 +272,7 @@ try {
   for (const choice of ['medium', 'large', 'small']) {
     await size.selectOption(choice);
     await page.waitForFunction((choice) => location.hash.startsWith('#' + choice + '/'), choice);
-    assert.match(new URL(page.url()).hash, /^#\w+\/[a-z0-9]+\/v3$/);
+    assert.match(new URL(page.url()).hash, /^#\w+\/[a-z0-9]+\/v4$/);
     assert.equal(await style.inputValue(), 'random', 'Size changes keep Random selected');
     assert.equal(await spent.textContent(), '0');
     const first = page.url();
@@ -282,22 +283,22 @@ try {
     assert.equal(page.url(), second);
   }
   await style.selectOption('linked-towers');
-  await page.waitForFunction(() => /^#small\/[a-z0-9]+\/v3\/linked-towers$/.test(location.hash));
+  await page.waitForFunction(() => /^#small\/[a-z0-9]+\/v4\/linked-towers$/.test(location.hash));
   const linked = page.url();
   assert.match(await page.locator('#construction-material').textContent(), /^(Mostly (wood|stone|steel|glass)|Mixed materials)$/);
   await switchFortress('#restart-button');
   assert.equal(page.url(), linked, 'A retry restores the chosen architecture and seed');
   await switchFortress('#new-button');
   assert.notEqual(page.url(), linked);
-  assert.match(new URL(page.url()).hash, /^#small\/[a-z0-9]+\/v3\/linked-towers$/);
+  assert.match(new URL(page.url()).hash, /^#small\/[a-z0-9]+\/v4\/linked-towers$/);
   await size.selectOption('medium');
-  await page.waitForFunction(() => /^#medium\/[a-z0-9]+\/v3\/linked-towers$/.test(location.hash));
+  await page.waitForFunction(() => /^#medium\/[a-z0-9]+\/v4\/linked-towers$/.test(location.hash));
   await page.evaluate(() => { location.hash = 'medium/6/v2/spire'; });
   await page.waitForFunction(() => document.querySelector('#fort-style').value === 'spire' &&
     !document.querySelector('main[aria-busy]'));
   assert.equal(await page.locator('#construction').evaluate((row) => row.hidden), true);
   await style.selectOption('random');
-  await page.waitForFunction(() => /^#medium\/[a-z0-9]+\/v3$/.test(location.hash));
+  await page.waitForFunction(() => /^#medium\/[a-z0-9]+\/v4$/.test(location.hash));
 
   // A late idle slice from a superseded size must never replace the requested seed.
   await size.selectOption('large');
@@ -519,12 +520,102 @@ try {
   assert.equal(await phone.getByRole('button', { name: 'Detonate bomb' }).count(), 0);
   assert.equal(await phone.locator('#spent').textContent(), '180');
   await phone.close();
+  await checkCampaign(browser, errors);
   console.log(
     'Fortress browser checks passed: compact top menus, style selection and seeded retries, pointer trajectories, stereo audio, offline play, volleys, mobile and native 4K.',
   );
 } finally {
   await browser?.close();
   await new Promise((done) => server.close(done));
+}
+
+async function checkCampaign(browser, errors) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+  page.on('pageerror', (error) => errors.push(error.message));
+  const ready = () => page.locator('#preflight').waitFor({ state: 'hidden' });
+  const settled = () => page.waitForFunction(() => !document.querySelector('main[aria-busy]'));
+  const url = origin + '/fun/fortress/';
+  await page.goto(url);
+  await ready();
+  assert.match(page.url(), /#march\/1$/, 'A first visit starts the campaign without a menu');
+  assert.equal(await page.locator('dialog[open]').count(), 0);
+  assert.equal(await page.locator('.ammo:visible').count(), 2, 'The crew starts with two kinds of stone');
+  await page.keyboard.press('7');
+  assert.equal(await page.locator('.ammo').first().getAttribute('aria-pressed'), 'true', 'A shot not yet learned cannot be chosen');
+  assert.match(await page.locator('#spent').textContent(), /^0 \/ \d+$/);
+  assert.ok(await page.locator('.setup').isHidden() && await page.locator('#new-button').isHidden());
+
+  // Play on until the first siege is won, as a careless player might.
+  await page.keyboard.press('2');
+  const next = page.getByRole('button', { name: 'Next siege' });
+  const field = page.locator('#battlefield');
+  const aims = await page.evaluate(async () => {
+    const { FortressSimulation } = await import('./simulation.js');
+    const { SIEGES, siegeRules } = await import('./campaign.js');
+    const { size, seed, style } = SIEGES[0];
+    return [...new FortressSimulation(size, seed, 4, style, siegeRules(SIEGES[0])).guards].map(({ x, y }) => ({ x, y }));
+  });
+  for (let shot = 0; shot < 30 && !await next.isVisible(); shot++) {
+    const target = aims[shot % aims.length];
+    const point = await field.evaluate((canvas, { x, y }) => {
+      const pixel = new DOMPoint(x, y).matrixTransform(canvas.getContext('2d').getTransform());
+      const rect = canvas.getBoundingClientRect();
+      return [pixel.x * rect.width / canvas.width, pixel.y * rect.height / canvas.height];
+    }, target);
+    await page.mouse.move(...point);
+    await page.mouse.click(...point);
+    if (await page.locator('#result[open]').isVisible()) break;
+    await page.waitForTimeout(700);
+  }
+  await page.locator('#result[open]').waitFor({ timeout: 25000 });
+  const won = await next.isVisible();
+  if (won) {
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('fortress.v1.march')));
+    assert.ok(saved.stars[1] >= 1 && saved.best[1] > 0, 'A win is saved with its stars and its cost');
+    await next.click();
+    await settled();
+    assert.match(page.url(), /#march\/2$/);
+  } else {
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await settled();
+    assert.match(page.url(), /#march\/1$/);
+  }
+
+  await page.evaluate(() => localStorage.setItem('fortress.v1.march',
+    JSON.stringify({ stars: { 1: 3, 2: 3, 3: 1 }, best: { 1: 60 }, bought: {} })));
+  await page.goto(url + '?map');
+  await ready();
+  const map = page.getByRole('dialog', { name: 'The Iron March' });
+  assert.ok(await map.isVisible(), 'A returning player chooses from the map');
+  assert.equal(await map.locator('#stars-won').textContent(), '7 / 75');
+  assert.equal(await map.locator('.camp:enabled').count(), 4, 'Won sieges and the next one are open');
+  await map.getByRole('button', { name: 'Workshop' }).click();
+  await map.locator('[data-upgrade="purse"]').click();
+  assert.equal(await map.locator('#workshop header b').textContent(), '4');
+  assert.ok(await map.locator('[data-upgrade="purse"]').isDisabled(), 'The next level costs more than the stars left');
+  await map.getByRole('button', { name: 'Workshop' }).click();
+  await map.getByRole('button', { name: /^Siege 1, Harvest Gate/ }).click();
+  await map.getByRole('button', { name: 'Begin siege' }).click();
+  await map.waitFor({ state: 'hidden' });
+  const { chest } = await page.evaluate(async () => (await import('./campaign.js')).SIEGES[0]);
+  assert.equal(await page.locator('#spent').textContent(), '0 / ' + 5 * Math.round(chest * 1.1 / 5), 'The upgrade fills the chest');
+  await page.getByRole('button', { name: 'War map' }).click();
+  await map.getByRole('button', { name: 'Free siege' }).click();
+  await map.waitFor({ state: 'hidden' });
+  assert.match(page.url(), /#small\/[0-9a-z]+\/v4$/);
+  assert.equal(await page.locator('.ammo:visible').count(), 9, 'A free siege has every shot');
+  await page.goto(url + '?locked#march/20');
+  await ready();
+  assert.match(page.url(), /#march\/4$/, 'A link to a siege not yet reached opens the next one instead');
+  for (const [width, height] of [[320, 640], [390, 844], [812, 375], [1280, 800]]) {
+    await page.setViewportSize({ width, height });
+    await page.getByRole('button', { name: 'War map' }).click();
+    const begin = map.getByRole('button', { name: 'Begin siege' });
+    assert.ok(await unobstructed(begin) && await unobstructed(map.locator('.map-bar button')),
+      `The map's controls fit at ${width} by ${height}`);
+    await map.getByRole('button', { name: 'Close the war map' }).click();
+  }
+  await page.close();
 }
 
 async function unobstructed(controls) {
@@ -596,7 +687,7 @@ async function checkOpenBay(page) {
       view: { x: 0, y: 0, width: 1200, height: 480 } };
     function snapshot() {
       renderer.draw(sim, frame);
-      const pixels = (x, y, w, h) => new Uint32Array(ctx.getImageData(x, y, w, h).data.buffer);
+      const pixels = (x, y, w, h) => ctx.getImageData(x, y, w, h).data;
       return { opening: pixels(524, 222, 42, 37), lintel: pixels(524, 202, 42, 8) };
     }
     const empty = snapshot();
@@ -608,7 +699,8 @@ async function checkOpenBay(page) {
     Matter.Body.translate(post.body, { x: -20, y: 0 });
     sim.sync(post);
     const shifted = snapshot();
-    const changed = (a, b) => a.reduce((n, color, i) => n + (color !== b[i]), 0);
+    // The shade map rounds a color up or down by one.
+    const changed = (a, b) => a.reduce((n, value, i) => n + (Math.abs(value - b[i]) > 2), 0);
     return { intact: changed(intact.opening, empty.opening), shifted: changed(shifted.opening, empty.opening),
       lintel: changed(intact.lintel, empty.lintel) };
   });
@@ -629,7 +721,9 @@ async function checkFallenTorch(page) {
     ];
     const test = {
       bodies: [],
-      level: { phase: 'day', terrain, sections: [] },
+      level: { phase: 'day', terrain, catapults: {},
+        sections: [{ left: 400, base: 389, storey: 49, spans: [92], heights: [0], pattern: 0 }] },
+      projectiles: new Set(), guards: new Set(), firePots: [], engines: {},
       themeIndex: 1,
       terrain,
       stats: { ready: false, reloadRemaining: 0 },
