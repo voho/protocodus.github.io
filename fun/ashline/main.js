@@ -1,5 +1,7 @@
-import { BUILDINGS, UNITS, UNIT_CAP, UNIT_CAP_PER_NEXUS, unitCapacity, deploymentStatus, deployNexus, RESEARCH, BUILDING_UPGRADES, MAP_SIZES, MAP_PROFILES, RACES, buildingRole, unitRole, teamRace, raceBuilding, raceUnit, planWallLine, buildWallLine, terrainCover, researchStatus, startResearch, cancelResearch, buildingUpgradeStatus, startBuildingUpgrade, updateGame, placeBuilding, canPlace, trainUnit, cancelTraining, setRallyPoint, issueOrder, stopUnits, setUnitStance, effectiveUnitStance, powerStats, productionRate, getEntity, unitRank, unitStats, toggleRepair, sellBuilding, salvageValue } from './sim.js';
-import { ABILITIES, abilityFor, abilityStatus, useAbility } from './abilities.js';
+import { BUILDINGS, UNITS, UNIT_CAP, UNIT_CAP_PER_NEXUS, unitCapacity, deploymentStatus, deployNexus, RESEARCH, BUILDING_UPGRADES, MAP_SIZES, MAP_PROFILES, RACES, buildingRole, unitRole, teamRace, raceBuilding, raceUnit, planWallLine, buildWallLine, terrainCover, researchStatus, startResearch, cancelResearch, buildingUpgradeStatus, startBuildingUpgrade, updateGame, placeBuilding, canPlace, trainUnit, cancelTraining, setRallyPoint, issueOrder, patrolUnits, stopUnits, setUnitStance, effectiveUnitStance, powerStats, productionRate, getEntity, unitRank, unitStats, toggleRepair, sellBuilding, salvageValue, serving } from './sim.js';
+import { skyLabel } from './atmosphere.js';
+import { SUPPORT, SUPPORT_IDS, AUTHORITY_CAP, authorityRate, callSupport, relaysHeld, salvageTarget, supportStatus, supportTarget } from './field.js';
+import { ABILITIES, abilityFor, abilityName, abilityStatus, useAbility } from './abilities.js';
 import { DOCTRINES, doctrineOptions, randomDoctrine } from './ai.js';
 import { callsign, barkLine, rivalCommander, approachingColumn } from './character.js';
 import { eventRoute, witnessedKill, cardStats, ARMOR_CLASSES, idleSummary, readSettings, writeSettings } from './hud-data.js';
@@ -18,6 +20,7 @@ import { ENVIRONMENTS } from './environments.js';
 import { resolveSkirmish } from './skirmish-setup.js';
 import { CAMPAIGN, MISSIONS, SKIRMISH_MODES } from './campaign.js';
 import { matchReport } from './debrief.js';
+import { createReplay } from './replay.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('world'), tacticalMap = document.querySelector('.tactical-map');
@@ -25,11 +28,11 @@ const compactScreen = matchMedia('(max-width: 680px)'), coarsePointer = matchMed
 const renderer = new Renderer(canvas, $('minimap'));
 const view = { x: 14, y: 37, zoom: innerWidth <= 680 ? 24 : 38, selected: new Set(), hover: null, placement: null, placementValid: false, placementReason: '', drag: null, formationPreview: null, abilityPreview: null, commandMarker: null, showGrid: false };
 let frameRequest = 0;
-let game = null, launched = false, paused = true, loading = false, activeTab = 'build', orderMode = null;
+let game = null, launched = false, paused = true, loading = false, activeTab = 'build', orderMode = null, supportId = null;
 let lastTime = performance.now(), accumulator = 0, hudTimer = 0, lastEvent = 0;
 const settings = readSettings();
 let gameSpeed = settings.speed / 100;
-view.screenShake = settings.shake;
+view.screenShake = settings.shake; view.atmosphere = settings.sky;
 let pointer = null, pointerPosition = null, lastPortrait = '', lastQueue = '', lowPower = false, pinchDistance = 0;
 const touches = new Map();
 let edgePointer = null, wheelTravel = 0, lastZoomAt = 0;
@@ -38,11 +41,11 @@ let preferredZoomIndex = compactScreen.matches ? 1 : 2;
 const cameraLevels = () => zoomLevels(spriteNativeZoom(renderer.dpr));
 const audio = createAudio();
 audio.setPaused(true);
-const soundscape = createSoundscape(audio);
+const soundscape = createSoundscape(audio), replay = createReplay();
 // Campaign, skirmish modes, objectives and debrief (campaign-ui.js); it launches through prepareOperation
 // and centres the camera on an objective's zone. A transmission is voiced, and read to screen readers, as it
 // comes on screen.
-const campaign = createCampaign({ launch: () => prepareOperation(), focus: (x, y) => centerOn({ x, y }), transmit: line => { soundscape.transmission(line); announce(`${line.speaker}: ${line.text}`); } });
+const campaign = createCampaign({ launch: () => prepareOperation(), focus: (x, y) => centerOn({ x, y }), replay, transmit: line => { soundscape.transmission(line); announce(`${line.speaker}: ${line.text}`); } });
 const keys = new Set();
 // Message log, alert history and unit comms are interface state only; none of it enters the save.
 const toasts = [], alerts = [], announcements = new Map();
@@ -58,14 +61,14 @@ let barkUntil = 0, barkSequence = 0;
 let lastGroupPress = { group: null, at: 0 }, interceptAt = -Infinity, interceptCheckAt = 0, sliderPointer = false;
 const idleCursor = { units: 0, production: 0 };
 let idle = idleSummary(null), idleCheckedAt = -Infinity;
-// Console card keys: the free top-row letters, then the free home-row letters, in card order.
-const CARD_KEYS = ['t', 'y', 'u', 'i', 'o', 'g', 'j', 'k', 'l'];
-const buildTypes = ['reactor', 'refinery', 'barracks', 'factory', 'lab', 'capacitor', 'turret', 'rocketTower', 'wall'];
-const unitTypes = ['rifle', 'rocket', 'scout', 'tank', 'artillery', 'striker', 'engineer', 'harvester', 'constructor'];
+// Console card keys: the free top-row letters, then the free home-row letters, in card order. Zero and nine take the rest.
+const CARD_KEYS = ['t', 'y', 'u', 'i', 'o', 'g', 'j', 'k', 'l', '0', '9'];
+const buildTypes = ['reactor', 'refinery', 'barracks', 'factory', 'lab', 'capacitor', 'turret', 'rocketTower', 'wall', 'aegis'];
+const unitTypes = ['rifle', 'rocket', 'scout', 'tank', 'artillery', 'striker', 'engineer', 'harvester', 'constructor', 'gunship', 'capital'];
 const researchBranches = [
-  { name: 'Infantry doctrine', ids: ['infantryWeapons', 'infantryArmor'] },
-  { name: 'Armored warfare', ids: ['vehicleWeapons', 'mobility'] },
-  { name: 'Grid & systems', ids: ['gridEfficiency', 'advancedBallistics'] },
+  { name: 'Infantry doctrine', ids: ['infantryWeapons', 'infantryArmor', 'fieldMedicine'] },
+  { name: 'Armored warfare', ids: ['vehicleWeapons', 'mobility', 'reactivePlating'] },
+  { name: 'Grid & systems', ids: ['gridEfficiency', 'advancedBallistics', 'overchargedGrid'] },
 ];
 const fmt = value => Math.floor(value).toLocaleString('en-US');
 const minutes = time => `${Math.floor(time / 60).toString().padStart(2, '0')}:${Math.floor(time % 60).toString().padStart(2, '0')}`;
@@ -397,6 +400,7 @@ function updateCatalog(selected = selectedProducers()) {
     if (activeTab === 'train' && def.research && !game.teams[0].research?.[def.research]) reason ||= `Research ${RESEARCH[def.research]?.name || def.research}`;
     const producer = activeTab === 'train' ? chosenProducer(type, selected) : null;
     if (activeTab === 'train' && unitRole(type) === 'striker' && !(producer ? producer.upgrades?.advancedProduction : own.some(e => buildingRole(e) === 'factory' && e.upgrades?.advancedProduction))) reason ||= 'Requires Advanced assembly bay';
+    if (activeTab === 'train' && def.limit && serving(game, 0, type) >= def.limit) reason ||= `Only one ${def.name} at a time`;
     const eligibleProducers = activeTab === 'train' ? own.filter(e => e.type === def.producer && (unitRole(type) !== 'striker' || e.upgrades?.advancedProduction)) : [];
     if (producer?.progress < 1) reason ||= 'Selected producer is under construction';
     if (activeTab === 'train' && (producer ? (producer.queue || []).length >= 6 : eligibleProducers.every(e => (e.queue || []).length >= 6))) reason ||= 'Production queues full';
@@ -404,7 +408,7 @@ function updateCatalog(selected = selectedProducers()) {
     if (game.teams[0].credits < def.cost) reason ||= 'Insufficient credits';
     const previousReason = button.dataset.reason;
     button.dataset.reason = reason;
-    button.querySelector('.card-meta').textContent = reason || cardMeta(def);
+    button.querySelector('.card-meta').textContent = reason === 'Insufficient credits' ? `${fmt(Math.ceil(def.cost - game.teams[0].credits))} short` : reason || cardMeta(def);
     button.setAttribute('aria-label', `${activeTab === 'build' ? 'Construct' : 'Recruit'} ${def.name}, ${def.cost} credits${reason ? `, ${reason}` : ''}`);
     button.disabled = !launched || paused || game.status !== 'playing' || Boolean(reason);
     // The floating tooltip replaces the browser's title text unless tooltips are switched off.
@@ -461,7 +465,9 @@ function tooltipRows(card) {
   if (stats.splash) figures.push(`${stats.splash}-tile splash`);
   rows.push(['stats', figures.join(' · ')]);
   if (stats.strong.length) rows.push(['good', `Strong against ${armorList(stats.strong)}`]);
-  if (stats.weak.length) rows.push(['bad', `Weak against ${armorList(stats.weak)}`]);
+  const weak = stats.weak.filter(armor => stats.multipliers[armor] > 0);
+  if (weak.length) rows.push(['bad', `Weak against ${armorList(weak)}`]);
+  if (stats.multipliers?.air === 0) rows.push(['bad', 'Cannot hit aircraft']);
   if (abilityFor(type)) { const ability = ABILITIES[unitRole(type)]; rows.push(['text', `${ability.names[UNITS[type].race] ?? ability.names.organics} (F): ${ability.description}`]); }
   if (card.dataset.reason) rows.push(['warn', card.dataset.reason]);
   if (key) rows.push(['key', activeTab === 'train' ? `Key ${key} · Shift recruits five` : `Key ${key} · Shift keeps placing`]);
@@ -492,7 +498,7 @@ $('catalog').addEventListener('pointerout', event => { if (tooltipCard && !toolt
 
 function createResearchCatalog() {
   $('catalog').replaceChildren();
-  $('catalog-tip').textContent = 'Each branch unlocks its next project. Upgrades apply to existing and future forces. Click an active project to cancel it for a full refund.';
+  $('catalog-tip').textContent = 'Each branch unlocks its next project and ends in a mastery; you can commit to only one mastery. Upgrades apply to existing and future forces. Click an active project to cancel it for a full refund.';
   let index = 0;
   for (const branch of researchBranches) {
     const section = document.createElement('section'); section.className = 'research-branch';
@@ -529,7 +535,7 @@ function createResearchCatalog() {
 function updateResearchCatalog() {
   const labs = game.entities.filter(e => e.team === 0 && buildingRole(e) === 'lab' && e.hp > 0 && e.progress >= 1);
   const complete = Object.keys(RESEARCH).filter(id => game.teams[0].research?.[id]).length;
-  $('production-target').textContent = `${complete} / ${Object.keys(RESEARCH).length} upgrades · ${labs.length ? `${labs.length} lab${labs.length === 1 ? '' : 's'} online` : `Build ${BUILDINGS[raceBuilding(game, 0, 'lab')].name}`}`;
+  $('production-target').textContent = `${complete} / ${Object.keys(RESEARCH).filter(id => !RESEARCH[id].mastery).length + 1} upgrades · ${labs.length ? `${labs.length} lab${labs.length === 1 ? '' : 's'} online` : `Build ${BUILDINGS[raceBuilding(game, 0, 'lab')].name}`}`;
   for (const button of $('catalog').querySelectorAll('[data-research]')) {
     const id = button.dataset.research, def = RESEARCH[id], status = researchStatus(game, 0, id);
     const lab = labs.find(e => e.research?.id === id), progress = lab?.research?.progress || 0;
@@ -646,6 +652,7 @@ function setOrderHint() {
   canvas.classList.toggle('ordering', Boolean(view.placement || orderMode || view.formationPreview));
   $('attack-order').classList.toggle('active', orderMode === 'attackMove');
   $('move-order').classList.toggle('active', orderMode === 'move');
+  $('patrol-order').classList.toggle('active', orderMode === 'patrol');
   $('rally-order').classList.toggle('active', orderMode === 'rally');
   $('ability-order').classList.toggle('active', orderMode === 'ability');
   if (view.formationPreview) {
@@ -657,12 +664,19 @@ function setOrderHint() {
     $('order-hint-text').textContent = `Wall line · ${plan?.count ?? 1} segment${(plan?.count ?? 1) === 1 ? '' : 's'} · ◈ ${plan?.cost ?? BUILDINGS.wall.cost}${plan?.reason ? ` · ${plan.reason}` : ' · Drag to build'}`;
     return;
   }
+  for (const id of SUPPORT_IDS) $(`support-${id}`).classList.toggle('active', orderMode === 'support' && supportId === id);
+  if (orderMode === 'support') {
+    const reason = view.hover ? supportTarget(game, 0, supportId, view.hover) : '';
+    $('order-hint-text').textContent = `${supportStatus(game, 0, supportId).name} · ${reason || 'Select a target · Tactical map works too'}`;
+    return;
+  }
   if (orderMode === 'ability') {
     const group = abilityGroup(selectedUnits()), ability = group.length ? ABILITIES[unitRole(group[0])] : null, status = group.length ? abilityStatus(game, group[0]) : null;
     $('order-hint-text').textContent = status ? `${status.name} · Select a target within ${Number(status.range.toFixed(1))} tiles${ability.id === 'barrage' ? ' on explored ground' : ''} · Tactical map works too` : 'Ability · Select a target';
     return;
   }
-  $('order-hint-text').textContent = view.placement ? `${view.deployUnitId ? 'Deploy' : 'Place'} ${BUILDINGS[view.placement].name} · ${view.placementReason || (view.deployUnitId ? 'Within 4 tiles of the vehicle · consumes vehicle' : coarsePointer.matches ? 'Tap to build' : 'Click to build · Shift keeps placing')}` : orderMode === 'rally' ? 'Rally point · Select a destination' : orderMode === 'attackMove' ? 'Attack move · Select a destination' : 'Move · Select a destination';
+  const queueing = coarsePointer.matches ? '' : ' · Shift adds a waypoint';
+  $('order-hint-text').textContent = view.placement ? `${view.deployUnitId ? 'Deploy' : 'Place'} ${BUILDINGS[view.placement].name} · ${view.placementReason || (view.deployUnitId ? 'Within 4 tiles of the vehicle · consumes vehicle' : coarsePointer.matches ? 'Tap to build' : 'Click to build · Shift keeps placing')}` : orderMode === 'rally' ? 'Rally point · Select a destination' : orderMode === 'patrol' ? `Patrol · Select the far point${queueing}` : `${orderMode === 'attackMove' ? 'Attack move' : 'Move'} · Select a destination${queueing}`;
 }
 
 function cancelOrder() { cancelFormationGesture(); view.deployUnitId = null; view.placement = null; view.placementReason = ''; view.showGrid = false; view.wallStart = null; view.wallPlan = null; orderMode = null; abilityRole = null; view.drag = null; setOrderHint(); updateCatalog(); }
@@ -691,17 +705,19 @@ function entityAt(point) {
   // Units get pointer priority when standing in front of a structure. Position is tested before
   // visibility so the hover readout does not scan every footprint on each refresh; units are hit
   // where they are drawn, which can trail the simulation by part of a tick.
-  let building = null;
+  let building = null, ship = null;
   for (const e of game.entities) {
     if (e.hp <= 0) continue;
     if (e.kind === 'unit') {
       if (Math.abs(e.x - point.x) > 2 || Math.abs(e.y - point.y) > 2) continue;
       const p = renderer.poseOf(e), dx = p.x - point.x, dy = p.y - point.y;
-      if (dx * dx + dy * dy < .3025 && isVisible(e)) return e;
+      const near = dx * dx + dy * dy;
+      // A capital ship covers whatever fights beneath it, so smaller units under the pointer come first.
+      if (e.size > 1) { if (near < 1.8 && isVisible(e)) ship = e; } else if (near < .3025 && isVisible(e)) return e;
     }
     else if (!building && point.x >= e.x && point.y >= e.y && point.x <= e.x + e.size && point.y <= e.y + e.size && isVisible(e)) building = e;
   }
-  return building;
+  return ship ?? building;
 }
 
 function selectAt(point, additive = false, touch = false) {
@@ -716,7 +732,16 @@ function selectAt(point, additive = false, touch = false) {
   else if (!additive) { view.selected.clear(); updateHUD(); }
 }
 
-function commandAt(point, explicitType) {
+// `queue` adds the order to the end of each unit's route; the armed order stays in hand for the next waypoint.
+function commandAt(point, explicitType, queue = false) {
+  if (explicitType === 'support') {
+    const result = callSupport(game, 0, supportId, { x: point.x, y: point.y });
+    // As with abilities, a refused target keeps the targeting mode for the next click.
+    if (!result.ok) { notify(result.reason, 'warning'); return; }
+    view.commandMarker = { x: point.x, y: point.y, time: performance.now() / 1000, type: 'ability' };
+    orderMode = null; setOrderHint(); updateHUD();
+    return;
+  }
   const units = selectedUnits();
   const x = Math.max(.5, Math.min(game.width - .5, point.x)), y = Math.max(.5, Math.min(game.height - .5, point.y));
   const producers = selectedProducers();
@@ -749,13 +774,16 @@ function commandAt(point, explicitType) {
     if (hit && hit.team !== 0) type = 'attack';
     else if ((game.visible[0][index] ? game.minerals[index] : renderer.knownOre[index]) > 0 && game.explored[0][index] && units.some(e => unitRole(e) === 'harvester')) type = 'harvest';
   }
-  if (type === 'harvest') {
+  if (type === 'patrol') patrolUnits(game, units.map(e => e.id), { x, y, queue });
+  // Haulers reaching a queued field start mining it by themselves.
+  else if (type === 'harvest' && !queue) {
     issueOrder(game, units.filter(e => unitRole(e) === 'harvester').map(e => e.id), { type, x, y });
     issueOrder(game, units.filter(e => unitRole(e) !== 'harvester').map(e => e.id), { type: 'move', x, y });
-  } else issueOrder(game, units.map(e => e.id), { type, x, y, targetId: type === 'attack' ? hit.id : undefined });
+  } else issueOrder(game, units.map(e => e.id), { type: type === 'harvest' ? 'move' : type, x, y, targetId: type === 'attack' ? hit.id : undefined, queue });
   view.commandMarker = { x, y, time: performance.now() / 1000, type, ...(type === 'attack' ? { targetId: hit.id } : {}) };
-  orderMode = null; setOrderHint();
-  acknowledge(type, type === 'attack' || type === 'attackMove' ? 'attackOrder' : type === 'harvest' ? 'harvestOrder' : 'order', type === 'harvest' ? units.filter(e => unitRole(e) === 'harvester') : units);
+  if (!queue) orderMode = null;
+  setOrderHint();
+  acknowledge(type === 'patrol' ? 'attackMove' : type, type === 'attack' || type === 'attackMove' || type === 'patrol' ? 'attackOrder' : type === 'harvest' ? 'harvestOrder' : 'order', type === 'harvest' ? units.filter(e => unitRole(e) === 'harvester') : units);
   updateHUD();
 }
 
@@ -770,7 +798,21 @@ function placeAt(point, repeat = false) {
   cancelOrder(); notify(`${BUILDINGS[type].name} construction started.`); playSound('build'); updateHUD();
 }
 
+const SUPPORT_KEYS = { z: 'sweep', c: 'repair', v: 'drop', n: 'strike' };
+// An enemy capital ship in sight gets its own bar, whatever the camera shows.
+let threat = null;
+function updateThreat() {
+  threat = game.entities.find(e => e.team === 1 && e.hp > 0 && unitRole(e) === 'capital' && game.visible[0][Math.floor(e.y) * game.width + Math.floor(e.x)]) ?? null;
+  $('threat').hidden = !threat;
+  if (!threat) return;
+  const share = Math.ceil(threat.hp / threat.maxHp * 100);
+  $('threat-name').textContent = UNITS[threat.type].name;
+  $('threat-state').textContent = threat.abilityUntil > game.time ? `${abilityName(threat)} up · ${share}%` : `${share}%`;
+  $('threat-fill').style.width = `${share}%`;
+}
+$('threat').onclick = () => { if (threat) { centerOn(threat); canvas.focus({ preventScroll: true }); } };
 function updateHUD() {
+  updateSupport();
   $('credits').textContent = fmt(game.teams[0].credits);
   const power = powerStats(game, 0);
   const low = power.ratio < 1;
@@ -807,6 +849,8 @@ function updateHUD() {
   $('army').textContent = capacity ? `${deployed} / ${capacity}` : `${deployed}`;
   $('army').closest('.resource').title = `${deployed} deployed · ${reserved} reserved · ${nexuses} completed nexuses × ${UNIT_CAP_PER_NEXUS} slots · maximum ${UNIT_CAP}. Deploy another nexus to expand capacity.`;
   $('mission-time').textContent = minutes(game.time);
+  $('mission-sky').textContent = settings.sky ? skyLabel(game, game.time) : '';
+  updateThreat();
   campaign.hud(game);
   for (const id of view.selected) if (!owned.has(id)) view.selected.delete(id);
   if (heldPromotions.size) releaseHeldPromotions();
@@ -838,7 +882,7 @@ function updateHUD() {
       const cargo = (first.cargo || 0) * (first.unloadDepotId ? Math.max(0, 1 - (first.unload || 0) / 1.2) : 1);
       detail = `${cargo < 1 ? 'Empty' : cargo >= UNITS[first.type].capacity ? 'Full' : `Cargo ${Math.ceil(cargo)} / ${UNITS[first.type].capacity}`} · ${first.unloadDepotId ? 'Unloading minerals' : first.order?.type === 'explore' ? 'Auto-exploring' : first.order?.type === 'move' ? 'Relocating · auto-harvest next' : first.harvestPhase === 'return' ? 'Returning cargo' : 'Auto-harvesting'}`;
     }
-    else detail = `${Math.ceil(first.hp)} / ${first.maxHp} integrity · ${first.order?.type === 'explore' ? `Auto-exploring${first.targetId ? ' · Engaging' : ''}` : first.order?.type === 'move' ? 'Moving' : unitRole(first) === 'constructor' ? `Ready to deploy · +${UNIT_CAP_PER_NEXUS} slots` : unitRole(first) === 'engineer' ? first.repairTargetId ? 'Repairing nearby machinery' : 'Auto-repair within 4 tiles' : first.targetId || first.order?.type === 'attack' ? 'Engaging' : first.order?.type === 'attackMove' ? 'Advancing' : first.stance === 'defend' ? 'Defending' : 'Guarding'}`;
+    else detail = `${Math.ceil(first.hp)} / ${first.maxHp} integrity · ${first.order?.type === 'explore' ? `Auto-exploring${first.targetId ? ' · Engaging' : ''}` : first.order?.type === 'move' ? 'Moving' : unitRole(first) === 'constructor' ? `Ready to deploy · +${UNIT_CAP_PER_NEXUS} slots` : unitRole(first) === 'engineer' ? first.repairTargetId ? 'Repairing nearby machinery' : salvageTarget(game, first) ? 'Salvaging a wreck' : 'Repairs and salvages within 4 tiles' : first.targetId || first.order?.type === 'attack' ? 'Engaging' : first.order?.type === 'attackMove' ? 'Advancing' : first.stance === 'defend' ? 'Defending' : 'Guarding'}`;
     if (producers.length) detail += first.rally ? ` · Rally ${Math.floor(first.rally.x)}:${Math.floor(first.rally.y)}` : ' · Set rally with R or right click';
   }
   if (selection.length === 1 && first.kind === 'unit' && terrainCover(game, first) > 0) detail += ' · 15% crater cover';
@@ -893,10 +937,10 @@ function updateHUD() {
   }
   const portraitKey = first ? `${first.id}:${first.type}:${Math.floor(first.progress * 10)}:${first.queue?.[0]?.type}:${Math.floor((first.queue?.[0]?.progress || 0) * 10)}:${Math.ceil((first.processingAmount || 0) / 50)}:${first.processingType}:${first.cargoType}:${Math.ceil((first.cargo || 0) * (first.unloadDepotId ? Math.max(0, 1 - (first.unload || 0) / 1.2) : 1) / 50)}:${Math.round(power.ratio * 20)}:${power.status}:${Math.round((first.research?.progress || 0) * 10)}:${Math.round((first.reserve || 0) / 100)}:${Math.round((first.upgrade?.progress || 0) * 10)}` : 'core';
   if (portraitKey !== lastPortrait) { drawIcon($('portrait'), first?.type || raceBuilding(game, 0, 'core'), 0, { ...first, powerRatio: power.ratio, powerStatus: power.status }); lastPortrait = portraitKey; }
-  for (const id of ['move-order', 'attack-order', 'explore-order', 'stop-order']) { $(id).disabled = busy() || !units.length; $(id).hidden = !units.length; }
+  for (const id of ['move-order', 'attack-order', 'patrol-order', 'explore-order', 'stop-order']) { $(id).disabled = busy() || !units.length; $(id).hidden = !units.length; }
   updateAbilityButton(abilityGroup(units));
   // A pending destination order needs something left to command.
-  if (((orderMode === 'attackMove' || orderMode === 'move') && !units.length) || (orderMode === 'rally' && !producers.length)) cancelOrder();
+  if ((['attackMove', 'move', 'patrol'].includes(orderMode) && !units.length) || (orderMode === 'rally' && !producers.length)) cancelOrder();
   const military = units.filter(unit => UNITS[unit.type].damage > 0);
   $('unit-stance').hidden = !military.length;
   const preferredDefend = military.filter(unit => unit.stance === 'defend').length;
@@ -938,6 +982,9 @@ function updateHUD() {
     $('building-actions-note').textContent = notes.join(' ');
   }
   const exploring = units.filter(e => e.order?.type === 'explore').length;
+  const patrolling = units.filter(e => e.route?.loop).length;
+  $('patrol-order').setAttribute('aria-pressed', patrolling ? patrolling === units.length ? 'true' : 'mixed' : 'false');
+  $('patrol-order').classList.toggle('active', patrolling > 0 || orderMode === 'patrol');
   $('explore-order').setAttribute('aria-pressed', exploring ? exploring === units.length ? 'true' : 'mixed' : 'false');
   $('explore-order').classList.toggle('active', exploring > 0);
   $('select-army').disabled = busy();
@@ -962,6 +1009,7 @@ function buildingActivity(e, power) {
   else if (role === 'lab') activity.push('Idle · choose a research project');
   if (role === 'capacitor') activity.push(`${Math.round(e.reserve || 0)} stored · ${power.usingReserve && e.reserve > 0 ? 'Reserve available' : e.reserve >= d.reserveCapacity ? 'Fully charged' : power.supply > power.demand ? `Charging ${Math.round(capacitorCharge(e, power))}/s` : 'Waiting for spare power'}`);
   if (d.power > 0) activity.push(`+${d.power} power`);
+  if (d.shield) activity.push(power.ratio >= 1 ? `Shielding ${d.shield.radius} tiles · ${game.teams[0].research?.overchargedGrid ? 40 : 30}% less damage` : 'Offline · needs power');
   if (d.damage) activity.push(power.ratio >= 1 ? `${Number((d.damage / d.interval).toFixed(1))} DPS · range ${d.range}` : 'Offline · needs power');
   if (e.processingAmount > 0) activity.push(`Processing ${Math.round(UNITS.harvester.capacity / 6 * power.ratio * power.productionMultiplier * (e.upgrades?.speed ? 1.25 : 1))} shards/s · ${Math.ceil(e.processingAmount)} remaining`);
   else if (role === 'refinery') activity.push('Awaiting deliveries');
@@ -1119,6 +1167,35 @@ function updateAbilityButton(group) {
   button.classList.toggle('recharging', !ready);
   const description = `${name}: ${ability.description}${ready ? ` ${ready} of ${group.length} ready.` : ` ${reason}.`} Press F${ability.target === 'ground' ? ', then choose a target' : ''}.`;
   button.title = description; button.setAttribute('aria-label', `${name} · F`);
+}
+function updateSupport() {
+  $('support').hidden = !game.field;
+  if (!game.field) return;
+  const authority = game.field.teams[0].authority, held = relaysHeld(game, 0), total = game.field.relays.length;
+  $('support-authority').textContent = `Authority ${Math.floor(authority)}`;
+  $('support-relays').textContent = total ? `⬡ ${held}/${total}` : '';
+  $('support').title = `Command authority pays for support. It grows ${(authorityRate(game, 0) * 60).toFixed(0)} a minute, and with every kill.${total ? ' Each relay you hold speeds it up and earns 90 credits a minute.' : ''}`;
+  $('support-fill').style.width = `${authority / AUTHORITY_CAP * 100}%`;
+  for (const id of SUPPORT_IDS) {
+    const button = $(`support-${id}`), status = supportStatus(game, 0, id), key = button.getAttribute('aria-keyshortcuts');
+    button.style.setProperty('--cooldown', String(status.remaining / SUPPORT[id].cooldown));
+    button.lastElementChild.previousElementSibling.textContent = status.remaining > 0 ? `${Math.ceil(status.remaining)}s` : String(status.cost);
+    button.setAttribute('aria-disabled', String(!status.ready)); button.disabled = busy();
+    button.title = `${status.name} · ${key} · ${status.cost} authority. ${SUPPORT[id].description}${status.reason ? ` ${status.reason}.` : ''}`;
+    button.setAttribute('aria-label', `${status.name}, ${status.cost} authority${status.reason ? `, ${status.reason}` : ''}`);
+  }
+  if (orderMode === 'support') { if (supportStatus(game, 0, supportId).ready) setOrderHint(); else cancelOrder(); }
+}
+function triggerSupport(id) {
+  if (busy() || !game.field) return;
+  if (orderMode === 'support' && supportId === id) { cancelOrder(); return; }
+  const status = supportStatus(game, 0, id);
+  if (!status.ready) { notify(`${status.name}: ${status.reason}`, 'warning'); return; }
+  cancelOrder(); supportId = id; orderMode = 'support'; setOrderHint();
+}
+function supportPreview() {
+  if (orderMode !== 'support' || !view.hover) return null;
+  return { x: view.hover.x, y: view.hover.y, radius: SUPPORT[supportId].radius, valid: !supportTarget(game, 0, supportId, view.hover) };
 }
 function triggerAbility() {
   if (busy()) return;
@@ -1577,10 +1654,10 @@ canvas.addEventListener('pointerup', event => {
     }
     view.drag = null; return;
   }
-  if (active.button === 2) { if (view.placement || orderMode) cancelOrder(); else commandAt(world); }
+  if (active.button === 2) { if (view.placement || orderMode) cancelOrder(); else commandAt(world, undefined, active.shift); }
   else if (active.button === 0) {
     if (view.placement) placeAt(world, active.shift);
-    else if (orderMode) commandAt(world, orderMode);
+    else if (orderMode) commandAt(world, orderMode, active.shift);
     else selectAt(world, active.shift, active.touch);
   }
 });
@@ -1635,8 +1712,8 @@ minimap.addEventListener('pointerdown', event => {
   // attack-move, rally or ability target takes the next click instead of moving the camera.
   const point = minimapPoint(event), inside = point.x >= 0 && point.y >= 0 && point.x < game.width && point.y < game.height;
   // As on the battlefield, a right click first cancels a pending order or placement.
-  if (event.button === 2) { if (orderMode || view.placement) cancelOrder(); else if (inside && !view.formationPreview) commandAt(point); return; }
-  if (event.button === 0 && orderMode && inside) { commandAt(point, orderMode); return; }
+  if (event.button === 2) { if (orderMode || view.placement) cancelOrder(); else if (inside && !view.formationPreview) commandAt(point, undefined, event.shiftKey); return; }
+  if (event.button === 0 && orderMode && inside) { commandAt(point, orderMode, event.shiftKey); return; }
   if (!inside || event.button !== 0) return;
   mapPointer = event.pointerId; minimap.setPointerCapture(mapPointer); navigateMinimap(event);
 });
@@ -1651,7 +1728,8 @@ document.addEventListener('keydown', event => {
   if (event.target.closest('button') && [' ', 'Enter'].includes(event.key)) return;
   if ($('menu').open) { if (event.key.toLowerCase() === 'p') { event.preventDefault(); resume(); } return; }
   if (game.status !== 'playing') return;
-  const key = event.key.toLowerCase();
+  // The digit row moves with Shift and with the keyboard layout, so zero and nine are read by position.
+  const key = event.key.toLowerCase(), cardKey = /^Digit[09]$/.test(event.code) ? event.code.at(-1) : key;
   if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(key)) event.preventDefault();
   keys.add(key);
   if (event.repeat) return;
@@ -1663,11 +1741,13 @@ document.addEventListener('keydown', event => {
   else if (key === 'b') { event.preventDefault(); setConsole($('command-console').hidden); }
   else if (key === 'p') showMenu();
   else if (key === 'q') setOrder('attackMove');
+  else if (key === 'm') setOrder('patrol');
   else if (key === 'r') setOrder('rally');
   else if (key === 'h') stopSelection();
   else if (key === 'x') toggleExplore();
   else if (key === 'e') selectArmy();
   else if (key === 'f') triggerAbility();
+  else if (SUPPORT_KEYS[key]) triggerSupport(SUPPORT_KEYS[key]);
   else if (key === 'backspace') { event.preventDefault(); jumpToAlert(); }
   else if (event.code === 'Period') cycleIdle('units', event.shiftKey);
   else if (event.code === 'Comma') cycleIdle('production');
@@ -1689,7 +1769,7 @@ document.addEventListener('keydown', event => {
       updateHUD();
     }
   }
-  else if (CARD_KEYS.includes(key) && !event.ctrlKey && !event.metaKey && !event.altKey && !$('command-console').hidden) { event.preventDefault(); pressCard(CARD_KEYS.indexOf(key), event.shiftKey); }
+  else if (CARD_KEYS.includes(cardKey) && !event.ctrlKey && !event.metaKey && !event.altKey && !$('command-console').hidden) { event.preventDefault(); pressCard(CARD_KEYS.indexOf(cardKey), event.shiftKey); }
   else if (key === '+' || key === '=') zoom(1.15);
   else if (key === '-') zoom(1 / 1.15);
 });
@@ -1723,6 +1803,7 @@ $('deploy-nexus').addEventListener('click', () => {
   canvas.focus({ preventScroll: true });
 });
 $('attack-order').addEventListener('click', () => setOrder('attackMove'));
+$('patrol-order').addEventListener('click', () => setOrder('patrol'));
 $('move-order').addEventListener('click', () => setOrder('move'));
 $('rally-order').addEventListener('click', () => setOrder('rally'));
 for (const stance of ['guard', 'defend']) $(`stance-${stance}`).addEventListener('click', () => {
@@ -1754,6 +1835,7 @@ $('select-army').addEventListener('click', selectArmy);
 $('idle-units').addEventListener('click', event => cycleIdle('units', event.shiftKey));
 $('idle-production').addEventListener('click', () => cycleIdle('production'));
 $('ability-order').addEventListener('click', triggerAbility);
+for (const id of SUPPORT_IDS) $(`support-${id}`).addEventListener('click', () => { triggerSupport(id); canvas.focus({ preventScroll: true }); });
 $('home').addEventListener('click', centerBase);
 $('zoom-in').addEventListener('click', () => zoom(1.18));
 $('zoom-out').addEventListener('click', () => zoom(1 / 1.18));
@@ -1773,13 +1855,13 @@ $('game-speed').addEventListener('pointerup', releaseSlider);
 $('game-speed').addEventListener('focus', () => keys.clear());
 // Interface preferences persist in this browser (hud-data settings); the renderer reads screen shake from
 // view.screenShake. Sound mutes and levels are the audio engine's own settings, stored apart from these.
-const SETTING_LABELS = { edgeScroll: ['edge-scroll-toggle', 'Edge scroll'], shake: ['shake-toggle', 'Screen shake'], tooltips: ['tooltips-toggle', 'Tooltips'] };
+const SETTING_LABELS = { edgeScroll: ['edge-scroll-toggle', 'Edge scroll'], shake: ['shake-toggle', 'Screen shake'], sky: ['sky-toggle', 'Night & weather'], tooltips: ['tooltips-toggle', 'Tooltips'] };
 function updateSettingButtons() {
   for (const [key, [id, label]] of Object.entries(SETTING_LABELS)) { $(id).setAttribute('aria-pressed', String(settings[key])); $(id).textContent = `${label} ${settings[key] ? 'on' : 'off'}`; }
 }
 for (const [key, [id]] of Object.entries(SETTING_LABELS)) $(id).addEventListener('click', () => {
   settings[key] = !settings[key]; writeSettings(settings);
-  view.screenShake = settings.shake; if (!settings.tooltips) hideCardTooltip();
+  view.screenShake = settings.shake; view.atmosphere = settings.sky; if (!settings.tooltips) hideCardTooltip();
   updateSettingButtons(); if (game) updateHUD();
 });
 $('help').addEventListener('click', () => { if (launched) showMenu(game.status !== 'playing', true); });
@@ -1828,7 +1910,7 @@ function stopFrames() { if (frameRequest) cancelAnimationFrame(frameRequest); fr
 
 function simulateFrameStep(dt) {
   renderer.snapshot(game); // Frames until the next tick blend from these poses.
-  updateGame(game, dt); soundscape.tick(game);
+  updateGame(game, dt); soundscape.tick(game); replay.tick(game);
   if (game.status === 'playing') return true;
   if (analyticsStarted) {
     analyticsStarted = false;
@@ -1880,7 +1962,7 @@ function frameStep(now) {
   if ((check?.reason || '') !== view.placementReason) { view.placementReason = check?.reason || ''; setOrderHint(); }
   if (view.commandMarker && now / 1000 - view.commandMarker.time > .85) view.commandMarker = null;
   renderer.pendingTime = accumulator; // How far the drawn frame has progressed toward the next tick.
-  view.abilityPreview = abilityPreview();
+  view.abilityPreview = abilityPreview() ?? supportPreview();
   renderer.draw(game, view);
   // After the draw, so blasts the renderer holds for an arriving shell are heard when they are shown.
   if (!busy()) soundscape.frame(game, view, { width: renderer.width, height: renderer.height, levels: cameraLevels() }, renderer);

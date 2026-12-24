@@ -19,7 +19,7 @@ try {
     const renderer = new Renderer(world, null), s = createGame('operation-visual');
     s.terrain.fill(0); s.minerals.fill(0); s.effects = [];
     s.visible.forEach(grid => grid.fill(1)); s.explored.forEach(grid => grid.fill(1));
-    const view = {x: 30, y: 30, zoom: 38, selected: new Set()}, rows = [];
+    const view = {x: 30, y: 30, zoom: 38, selected: new Set(), atmosphere: false}, rows = [];
     const entity = (type, id = 2, team = 0, x = 28, y = 28) => {
       const d = BUILDINGS[type] || UNITS[type], building = Boolean(BUILDINGS[type]);
       return {id, type, team, kind: building ? 'building' : 'unit', x, y, size: d.size, hp: d.hp, maxHp: d.hp, progress: 1, angle: 0, queue: [], path: [], order: {type: 'idle'}, cargo: 0, unload: 0, unloadDepotId: null, processingAmount: 0, processingTotal: 0};

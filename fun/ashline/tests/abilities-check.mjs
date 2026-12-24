@@ -16,12 +16,12 @@ function quiet(seed='abilities',races=['organics','aiUnity']){
 const unit=(s,role,team,x,y)=>addEntity(s,team,'unit',team&&s.teams[1].race==='aiUnity'?`unity${role[0].toUpperCase()}${role.slice(1)}`:role,x,y);
 
 // Every combat role has exactly one ability, named for each race; support and economy units have none.
-for(const role of ['rifle','rocket','scout','tank','striker','artillery','engineer']){
+for(const role of ['rifle','rocket','scout','tank','striker','artillery','gunship','capital','engineer']){
   const a=abilityFor(role);assert(a&&a.role===role&&a.names.organics&&a.names.aiUnity&&a.cooldown>0);
   assert.equal(abilityFor(`unity${role[0].toUpperCase()}${role.slice(1)}`),a);
 }
 for(const role of ['harvester','constructor','unityConstructor','core','wall'])assert.equal(abilityFor(role),null);
-assert.equal(new Set(Object.values(ABILITIES).map(a=>a.id)).size,7);
+assert.equal(new Set(Object.values(ABILITIES).map(a=>a.id)).size,9);
 assert.equal(abilityName('rifle'),'Dig in');assert.equal(abilityName('unityRifle'),'Brace protocol');assert.equal(abilityName('unityArtillery'),'Arc barrage');
 
 // Dig in: 35% less damage while holding still, for its duration only; Stop keeps it and a move order ends it.

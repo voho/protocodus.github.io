@@ -6,6 +6,9 @@ import { DOCTRINES, randomDoctrine } from './ai.js';
 import { SKIRMISH_MODES } from './campaign.js';
 import { ENVIRONMENTS } from './environments.js';
 
+// Relay control already has its own central relay to fight over; Last Light has nobody to hold ground against.
+const FIELD = { relay: { centre: false }, lastLight: { relays: false } };
+
 function choose(seed, field, value, values) {
   if (values.includes(value)) return value;
   return values[Math.floor(hash(`${seed}:skirmish:${field}`) / 4294967296 * values.length)];
@@ -20,5 +23,5 @@ export function resolveSkirmish(seed, choices = {}) {
   const mode = choose(seed, 'mode', choices.mode, SKIRMISH_MODES.map(entry => entry.id));
   // Keep the existing seed-to-commander mapping, including save restoration's concealed identity.
   const doctrine = Object.hasOwn(DOCTRINES, choices.doctrine ?? '') ? choices.doctrine : randomDoctrine(seed, 1);
-  return { difficulty, mode, options: { ...MAP_SIZES[size], profile, environment, races, aiProfiles: { 1: { doctrine } } } };
+  return { difficulty, mode, options: { ...MAP_SIZES[size], profile, environment, races, aiProfiles: { 1: { doctrine } }, field: FIELD[mode] ?? true } };
 }
