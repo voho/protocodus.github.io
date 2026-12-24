@@ -756,7 +756,7 @@ function milestoneFixture() {
     bootReady: true, contextLost: false, runStarted: true, controllerNotice: { hidden: true },
     showMuted: noop, trackRunStart: noop, hadStep: false,
     props: { ...resettable, gates: [], reopenGatesBelow: noop }, terrain: resettable,
-    trail: resettable, wildlife: resettable, huts: resettable, rails: resettable, bigAir: resettable, goal() {}, goals: { open: () => [], save() {} }, goalsPanel: { refresh() {} }, race: null, rivals: null, music: { quiet() {} }, goalMetres: 0, avalanche: resettable, yeti: resettable, iceTunnel: { reset() {}, step() {} }, groomer: { reset() {}, solids: [] }, mountainLife: resettable,
+    trail: resettable, wildlife: resettable, huts: resettable, rails: resettable, bigAir: resettable, goal() {}, goals: { open: () => [], save() {} }, goalsPanel: { refresh() {} }, race: null, rivals: null, music: { quiet() {} }, goalMetres: 0, avalanche: resettable, yeti: resettable, groomer: { reset() {}, solids: [] }, mountainLife: resettable,
     model: resettable, shading: resettable,
   });
   context.input.calm = noop; context.chase.reset = noop; context.spray.clear = noop;
@@ -803,7 +803,7 @@ function guidedCrashFixture(chargeBelow, gateEnd) {
   return { ...fixture, step, age: () => frame / 60 - fallAt, crossingPoints: () => crossingPoints };
 }
 function rideToTumblingMilestone() {
-  const fixture = guidedCrashFixture(-970, -1500), { rider, game, step } = fixture;
+  const fixture = guidedCrashFixture(-965, -1500), { rider, game, step } = fixture;
   for (let i = 0; i < 3600 && !game.maxDistanceAnnounced; i++) step();
   assert.equal(rider.state, 'fall'); assert.equal(rider.fallReason, 'UPSIDE DOWN');
   assert(rider.pos.z < -1000 && fixture.age() < .3);
@@ -928,7 +928,7 @@ for (const [level, airborne] of [[1000, false], [5000, true]]) {
     return notices;
   };
   const crossWhileFalling = () => {
-    const run = guidedCrashFixture(-1550, -2200), notices = observeChapters(run);
+    const run = guidedCrashFixture(-1535, -2200), notices = observeChapters(run);
     const previousChapter = run.game.chapter;
     for (let i = 0; i < 4800 && run.rider.pos.z > -1590; i++) run.step();
     assert.equal(run.rider.state, 'fall'); assert.equal(run.rider.fallReason, 'UPSIDE DOWN');
@@ -1134,7 +1134,7 @@ function recordFixture(storage, options = {}) {
     lastPassedGate: { x: 4, z: -153 }, hadStep: true, rearmProps: false, chapterCheck: 0,
     guideAt: () => 0, nearestCenter: () => 0, corridorHalfAt: () => 24, chapterNameAt: () => 'Piste',
     chase: resettable, spray: resettable, trail: resettable, wildlife: resettable,
-    huts: resettable, rails: resettable, bigAir: resettable, goal() {}, goals: { open: () => [], save() {} }, goalsPanel: { refresh() {} }, race: null, rivals: null, music: { quiet() {} }, goalMetres: 0, avalanche: resettable, yeti: resettable, iceTunnel: { reset() {}, step() {} }, groomer: { reset() {}, solids: [] }, mountainLife: resettable, model: resettable, shading: resettable,
+    huts: resettable, rails: resettable, bigAir: resettable, goal() {}, goals: { open: () => [], save() {} }, goalsPanel: { refresh() {} }, race: null, rivals: null, music: { quiet() {} }, goalMetres: 0, avalanche: resettable, yeti: resettable, groomer: { reset() {}, solids: [] }, mountainLife: resettable, model: resettable, shading: resettable,
     props: { ...resettable, reopenGatesBelow: noop }, terrain: resettable,
   });
   recordHandlers.runInContext(context);

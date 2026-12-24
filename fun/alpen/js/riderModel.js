@@ -2533,7 +2533,7 @@ export function createRiderModel(THREE, shading) {
     clock: 0, down: 0, air: 0, grab: 0, tuck: 0, push: 0, charge: 0,
     twist: 0, lean: 0, comp: 0, pop: 0, thump: 0,
     popAim: 0, thumpAim: 0, popShown: 0, thumpShown: 0,
-    tumbleLag: 0, tumbleShown: 0, wash: 0, press: 0, airTuck: 0,
+    tumbleLag: 0, tumbleShown: 0, fallSide: 1, wash: 0, press: 0, airTuck: 0,
     edge: 0, load: 0, steer: 0, switched: 0, sink: 0,
     // the head's lead into a turn, and the follow-through spring's state:
     // the slow copies of the two accelerations, then position and velocity
@@ -2961,12 +2961,20 @@ export function createRiderModel(THREE, shading) {
        physics zeroing it at the end snapped what was left. */
     if (rider.state === 'fall') s.tumbleShown = rider.tumble;
     else s.tumbleShown -= TAU * Math.round(s.tumbleShown / TAU);
+    /* …and he goes over the edge that was in the snow, face first off his
+       toes and backwards off his heels, with the board swinging across the
+       run behind him. Rolled about the line across the board instead he
+       cartwheels, and comes to rest with the deck standing on its nose. */
+    if (rider.state !== 'fall' && s.down < 0.02) s.fallSide = s.edge < 0 ? -1 : 1;
     // `flipGlide` is the un-drained pitch correction from landing or recovery
     // — presentation only, exactly like `yawGlide` on the axis above.
-    qx.setFromAxisAngle(AX, rider.flip + rider.flipGlide
-      + s.tumbleShown * s.down + tweakPitch);
+    // Both count forwards as positive, which about +X is negative.
+    qx.setFromAxisAngle(AX, tweakPitch - rider.flip - rider.flipGlide
+      - s.tumbleShown * s.down);
     qz.setFromAxisAngle(AZ, -s.lean * (1 + 1.2 * s.down) + tweakRoll);
-    q.multiply(qy).multiply(qx).multiply(qz);
+    q.multiply(qy).multiply(qx);
+    if (s.down > 0) q.multiply(qy.setFromAxisAngle(UP, s.fallSide * s.down * Math.PI / 2));
+    q.multiply(qz);
 
     root.quaternion.copy(q);
     // The root is the board's contact patch and nothing else. It used to be
@@ -3240,7 +3248,9 @@ export function createRiderModel(THREE, shading) {
 
     /* --- torso ------------------------------------------------------------- */
 
-    const lag = clamp(rider.tumble - s.tumbleLag, -1.4, 1.4);
+    // Before it is read, so a second draw of the same instant reads the same
+    s.tumbleLag = approach(s.tumbleLag, rider.tumble, 7, sdt);
+    const lag = clamp(rider.tumble - s.tumbleLag, -1.4, 1.4) * s.fallSide;
     /* The chest is ahead of the hips, and that is the constant the pose was
        missing rather than another reaction to be triggered.
 
@@ -3352,10 +3362,10 @@ export function createRiderModel(THREE, shading) {
        left behind by an accelerating one, it comes up. */
     head.rotation.set(
       -0.05 + s.air * 0.22 + s.thumpShown * 0.30
-        - s.down * (lag * 0.6 + Math.sin(s.clock * 5.2) * 0.25),
+        - s.down * Math.sin(s.clock * 5.2) * 0.25,
       POSE.look * sw - s.twist * 0.55 + Math.sin(s.clock * 0.41) * 0.05 * idle
         + s.down * Math.sin(s.clock * 3.9 + 2.1) * 0.35 + lead * 0.7,
-      s.lean * 0.18 + s.down * (0.4 + Math.sin(s.clock * 4.4 + 0.7) * 0.25)
+      s.lean * 0.18 + s.down * (0.4 + lag * 0.3 + Math.sin(s.clock * 4.4 + 0.7) * 0.25)
         - lagF * 2.6 * upright,
     );
 
@@ -3727,11 +3737,11 @@ export function createRiderModel(THREE, shading) {
       ? 1 - smooth01((rider.fallElapsed || 0) / ARMS.braceTime) : 0, 18, sdt);
     if (s.down > 0.002) {
       const tumbleArms = s.down * (1 - s.brace);
-      _f.set(0.05, -0.26, -0.44)
-        .applyAxisAngle(AX, (-lag * 0.9 + Math.sin(s.clock * 7.1) * 0.22) * sw);
+      _f.set(0.22, -0.26, -0.38)
+        .applyAxisAngle(AZ, lag * 0.9 + Math.sin(s.clock * 7.1) * 0.22);
       hand.lerp(_f, tumbleArms);
-      _f.set(0.05, -0.24, 0.42)
-        .applyAxisAngle(AX, (-lag * 1.1 + Math.sin(s.clock * 6.3 + 2.1) * 0.22) * sw);
+      _f.set(0.22, -0.24, 0.36)
+        .applyAxisAngle(AZ, lag * 1.1 + Math.sin(s.clock * 6.3 + 2.1) * 0.22);
       other.lerp(_f, tumbleArms);
       const braced = s.down * s.brace;
       toward(hand, ARMS.braceLead, braced);
@@ -3741,7 +3751,6 @@ export function createRiderModel(THREE, shading) {
       wish(wLead, -0.6 * s.brace, 0, 1, 0, s.down);
       wish(wRear, -0.6 * s.brace, 0, 1, 0, s.down);
     }
-    s.tumbleLag = approach(s.tumbleLag, rider.tumble, 7, sdt);
 
     /* Out of the travel frame and onto two actual shoulders.
 

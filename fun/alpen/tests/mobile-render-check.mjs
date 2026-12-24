@@ -77,12 +77,17 @@ async function snapshot(device) {
   const pos = new THREE.Vector3();
   sky.update(pos, weather.state, 1 / 120);
   sky.renderProbe(renderer);
-  submissions = 0;
-  for (let frame = 0; frame < 120; frame++) {
-    sky.update(pos, weather.state, 1 / 120);
-    sky.renderProbe(renderer);
-  }
-  const regularProbes = submissions;
+  const probesInASecond = () => {
+    submissions = 0;
+    for (let frame = 0; frame < 120; frame++) {
+      sky.update(pos, weather.update(1 / 120), 1 / 120);
+      sky.renderProbe(renderer);
+    }
+    return submissions;
+  };
+  const stillProbes = probesInASecond();
+  weather.pin(0.72);    // the sun starts to set
+  const regularProbes = probesInASecond();
   sky.refreshProbe();
   sky.renderProbe(renderer);
   assert.equal(submissions, regularProbes + 1, 'forced sky refresh remains immediate');
@@ -110,7 +115,7 @@ async function snapshot(device) {
     sizes: { portrait, landscape, large }, samples,
     shadowMap: sky.lights.children.find(o => o.isDirectionalLight).shadow.mapSize.toArray(),
     skyProbe: [sky.probe.image.width, sky.probe.image.height],
-    regularProbes,
+    regularProbes, stillProbes,
     gameplay: { ridingTerrain, obstacles, rider: RIDER, samplesAt },
   };
 }
@@ -158,7 +163,9 @@ if (process.argv[2]) {
   assert.deepEqual(desktop.shadowMap, [4096, 4096]);
   assert.deepEqual(mobile.skyProbe, [512, 256]);
   assert.deepEqual(desktop.skyProbe, [896, 384]);
+  assert.ok(desktop.regularProbes >= 10, 'the sky probe follows light that is changing');
   assert.ok(mobile.regularProbes <= desktop.regularProbes * 0.6);
+  assert.ok(desktop.stillProbes <= 3, 'and rests while the light holds still');
   console.log(`Mobile rendering checks passed: terrain ${desktop.vertices} → ${mobile.vertices} vertices, `
     + `${desktop.triangles} → ${mobile.triangles} triangles; scenery ${desktop.bands} → ${mobile.bands} bands; `
     + 'portrait/landscape, desktop detection, gameplay, HUD and rendering budgets.');

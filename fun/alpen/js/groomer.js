@@ -10,7 +10,6 @@ import { getWorldSeed, hash2 } from './noise.js';
 import { corridorHalfAt, guideAt, heightAt } from './terrain.js';
 import { HARD, RENDER } from './config.js';
 import { builtIn } from './bigair.js';
-import { tunnelNear } from './iceTunnel.js';
 import { railsIn } from './rails.js';
 import { finishZ } from './race.js';
 import { RIVAL, rivalAt } from './rivals.js';
@@ -65,8 +64,8 @@ export function groomerAt(k) {
   const off = G.offset[0] + hash2(k, 6121, 3) * (G.offset[1] - G.offset[0]);
   for (; z > last; z -= 30) {
     const upper = z + G.reach;
-    if (builtIn(z - 30, upper + 60) || tunnelNear(z - 10, upper + 10)
-      || meetsPeople(z - 20, upper + 20) || railsIn(z - 10, upper + 10, found).some((r) => r.side === side)) continue;
+    if (builtIn(z - 30, upper + 60) || meetsPeople(z - 20, upper + 20)
+      || railsIn(z - 10, upper + 10, found).some((r) => r.side === side)) continue;
     if (Math.min(corridorHalfAt(z), corridorHalfAt(upper)) < off + 6) continue;
     return { k, z, side, off };
   }

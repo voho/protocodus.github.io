@@ -18,7 +18,6 @@ node tests/bigair-check.mjs
 node tests/pipe-check.mjs
 node tests/avalanche-check.mjs
 node tests/yeti-check.mjs
-node tests/ice-tunnel-check.mjs
 node tests/groomer-check.mjs
 node tests/goals-check.mjs
 node tests/race-check.mjs
@@ -67,6 +66,13 @@ as the snow did, the tuck gains nothing on the flat or up a climb, an ollie
 never brakes the run along the slope, the board lands matched to the slope it
 lands on (never level over a pitch), and a landing skewed off its travel skids
 off speed while a square one keeps it.
+Its last block rides shaped hills on each kind of snow: a rounded roller costs
+almost no speed and throws a rider by how fast they meet it, a line of dips is
+free to coast and pays a rider who pumps it, legs loaded by the ground jump
+higher, and an edge gives back part of what a turn cost but never more. Ice
+breaks a landing that packed snow holds and powder takes one that it does not,
+only a trick can catch an edge, and a fall runs as far as its speed and the
+snow say before the body comes to rest lying down.
 It also pins trick stance: a trick is named and paid by the stance it took off
 in (a regular 180 lands switch but is a plain FRONTSIDE 180; a switch take-off
 is SWITCH FRONTSIDE 180), with the landed stance kept separately as
@@ -424,7 +430,8 @@ use a 450 m fog curtain, fewer outer terrain rows and scenery bands, smaller
 world buffers, and lighter shadow and fog-panorama targets. Portrait and
 landscape use the same profile; narrow desktop windows and touch laptops
 retain desktop quality. The check measures actual geometry and render targets,
-keeps the HUD at display resolution, and compares near-ground heights and
+keeps the HUD at display resolution, counts how often the fog panorama is
+redrawn while the light moves and while it holds still, and compares near-ground heights and
 riding rules across profiles so reducing scenery cannot change the ride.
 For distant-hill detail, run
 `await (await import('./tests/backdrop-detail-browser-check.mjs')).runBackdropDetailCheck()`
@@ -444,8 +451,9 @@ For the mountain rendering optimization, run
 `await (await import('./tests/backdrop-performance-browser-check.mjs')).runBackdropPerformanceCheck()`.
 It compares the full lit image with the original texture-reading path at
 near and far distances, across fade cutoffs, on steep cliffs and at the
-panorama seam. The reference applies the same distance and pixel fades,
-unconditionally. Texture reads are skipped only after their fade reaches zero;
+panorama seam. The reference applies the same distance and pixel fades and
+the same projection weights, unconditionally. Texture reads are skipped only
+after their fade or weight reaches zero;
 the check allows at most one byte of GPU rounding difference.
 `await (await import('./tests/forest-clip-browser-check.mjs')).runForestClipCheck()`
 compares the real tree models and distant images before and after vertex
@@ -585,7 +593,9 @@ check proves they are the same bits. A deterministic 60 s streaming ride
 (a flow burst, snapped builds, a restart, a new seed and a checkpoint jump)
 hashes every mesh buffer at every upload with every build on the main thread
 and then with every build in the worker, on the desktop and phone grids, and
-each pair must match upload for upload. It then holds the worker's answers
+each pair must match upload for upload. No frame of a hop may send more than
+one attribute: the next surface goes up during its lead, into a second set of
+buffers, and the swap changes which set is drawn. It then holds the worker's answers
 back (a few frames, every sixth for 0.75 s, one never) and requires the late
 builds to be finished on the main thread, the silent worker to be retired, and
 every surface shown to match a fresh build of its transition. Node has no web

@@ -67,6 +67,9 @@ if (!isMainThread) {
       `${profile}: the worker builds every re-anchor (${worker.workerJobs} of ${worker.commits})`);
     assert.equal(worker.lateBuilds, 0, `${profile}: an answer in its own frame is never late`);
     assert.equal(worker.uploads, main.uploads, `${profile}: the same uploads`);
+    assert.ok(worker.sentPerVertex <= 16,
+      `${profile}: a hop goes to the card one attribute a frame, not all at its swap`
+      + ` (${worker.sentPerVertex} bytes a vertex at once)`);
     assert.equal(worker.fingerprint, main.fingerprint,
       `${profile}: every mesh buffer hashes the same from the worker as from the main thread`);
   }
@@ -123,16 +126,22 @@ async function ride(profile, mode) {
   const surfaceNames = ['position', 'aSmoothNormal', 'color', 'aSurface', 'aGroomFrame'];
   const morphNames = ['aMorphDY', 'aMorphDN', 'aMorphDC', 'aMorphDS'];
   const names = [...surfaceNames, ...morphNames];
-  const versions = Object.fromEntries(names.map((n) => [n, attributes[n].version]));
+  // A hop swaps which attribute a name holds, so what a name shows is both
+  const shown = Object.fromEntries(names.map((n) => [n, attributes[n]]));
+  const versions = new Map(Object.values(attributes).map((a) => [a, a.version]));
   const sha1 = (a) => createHash('sha1')
     .update(new Uint8Array(a.buffer, a.byteOffset, a.byteLength)).digest('hex');
   const events = [];
   let uploads = 0;
+  let mostSent = 0;   // bytes in one frame, walking from one surface to the next
   let live = null;
   function record(frame, kind) {
-    const changed = names.filter((n) => attributes[n].version !== versions[n]);
-    for (const n of changed) versions[n] = attributes[n].version;
-    uploads += changed.length;
+    const isSent = (a) => a.version !== versions.get(a);
+    const changed = names.filter((n) => attributes[n] !== shown[n] || isSent(attributes[n]));
+    const sent = Object.values(attributes).filter(isSent);
+    for (const n of changed) shown[n] = attributes[n];
+    for (const a of sent) versions.set(a, a.version);
+    uploads += sent.length;
     const d = terrain.debug();
     const anchor = [d.anchorX, d.anchorZ, d.anchorY];
     const hashes = (list) => list.map((n) => sha1(attributes[n].array));
@@ -142,6 +151,7 @@ async function ride(profile, mode) {
     } else if (changed.length) {
       events.push({ frame, kind: kind ? 'settle' : 'lead', seed: getWorldSeed(), deltas: hashes(morphNames) });
     }
+    if (d.morphPhase) mostSent = Math.max(mostSent, sent.reduce((n, a) => n + a.array.byteLength, 0));
     live = anchor;
   }
 
@@ -184,6 +194,7 @@ async function ride(profile, mode) {
 
   const result = {
     profile, mode, vertices: terrain.vertexCount, uploads,
+    sentPerVertex: mostSent / terrain.vertexCount,
     commits: events.filter((e) => e.kind === 'commit').length,
     morphs: events.filter((e) => e.kind === 'commit' && e.morph).length,
     fingerprint: createHash('sha1').update(JSON.stringify(events)).digest('hex'),

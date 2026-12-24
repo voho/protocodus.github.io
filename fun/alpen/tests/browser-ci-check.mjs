@@ -1,6 +1,7 @@
 // Run from fun/alpen with ALPEN_PLAYWRIGHT, ALPEN_URL and optional ALPEN_SOFTWARE_GPU=1.
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { RIDER } from '../js/config.js';
 
 const { chromium } = await import(process.env.ALPEN_PLAYWRIGHT || 'playwright');
 const url = new URL(process.env.ALPEN_URL || 'http://127.0.0.1:8773/fun/alpen/');
@@ -671,6 +672,8 @@ try {
               body = body.replace(from, to);
             }
           }
+          // …but a rider on it who rides by today's rules, which today's rider.js reads
+          if (baseline && file === 'config.js') body += `\nObject.assign(RIDER, ${JSON.stringify(RIDER)});\n`;
           if (file === 'config.js') {
             assert.equal(body.split('minScale: 0.55').length, 2, 'fixed art quality anchor');
             body = body.replace('minScale: 0.55', 'minScale: 1.0');

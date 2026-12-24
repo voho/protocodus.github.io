@@ -13,7 +13,6 @@ import { Rider } from './rider.js';
 import { createTrail } from './trail.js';
 import { createRiderModel } from './riderModel.js';
 import { archGeometry, bannerTexture, builtIn } from './bigair.js';
-import { tunnelNear } from './iceTunnel.js';
 import { corridorHalfAt, guideAt, heightAt } from './terrain.js';
 import { hash2 } from './noise.js';
 
@@ -38,10 +37,10 @@ export const PEOPLE = [
 ];
 
 /* Where the k-th one waits and where their arch stands, clear of anything a
-   kicker throws over the piste, and of the halfpipes and the ice. */
+   kicker throws over the piste, and of the halfpipes. */
 export function rivalAt(k) {
   const clear = (z) => {
-    while (builtIn(z - 40, z + 90) || tunnelNear(z - 30, z + 30)) z -= 20;
+    while (builtIn(z - 40, z + 90)) z -= 20;
     return z;
   };
   const from = clear(-(RIVAL.first + k * RIVAL.every + hash2(k, 4111, 3) * RIVAL.jitter));
@@ -193,7 +192,6 @@ export function createRivals(THREE, shading, world, spray, on) {
     const dz = p.z - player.pos.z;
     const dx = p.x - player.pos.x;
     if (Math.abs(dz) < 9 && Math.abs(dx) < 3) lane += (dx < 0 ? -1 : 1) * 3;
-    if (tunnelNear(p.z - look, p.z)) lane = Math.max(-4, Math.min(4, lane));
     const wanted = Math.atan2(guideAt(p.z - look) + lane - p.x, look);
     const going = Math.atan2(rider.vel.x, -rider.vel.z);
     input.turn = input.turnIntent = rider.grounded

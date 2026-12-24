@@ -1049,11 +1049,12 @@ export const TERRAIN = {
      and only then do the rings widen. That resolves the board, banks and
      moguls at gameplay scale while the graded outer field reaches the horizon.
 
-     This is no longer budgeted as a low-poly surface. Roughly one hundred and
-     nine thousand vertices and two hundred and sixteen thousand triangles are
-     sensible for a native-resolution WebGL scene, and the denser outer rings
-     keep the last visible terrain cells from turning the piste into broad
-     triangular planes before the fog has actually hidden them.
+     This is no longer budgeted as a low-poly surface. A lattice of a hundred
+     and thirty-seven thousand points, drawn as two hundred and nine
+     thousand triangles (see `groundTriangles`), is sensible for a
+     native-resolution WebGL scene, and the denser outer rings keep the last
+     visible terrain cells from turning the piste into broad triangular
+     planes before the fog has actually hidden them.
 
      The anchor still snaps to the finest spacing, so the cells nearest the
      rider land on the same lattice every time and the facets stay welded to
@@ -1307,6 +1308,7 @@ export const RIDER = {
      hard the rider is climbing — and it is what makes riding a wall a
      decision with a price rather than a free way to change lanes. */
   climbScrub: 7.5,
+  climbFirm: 0.3,        // share of that on snow too firm to be driven into
 
   /* THE BOUNDARY MOUNTAINS, and the one thing the terrain alone could not
      promise about them.
@@ -1470,6 +1472,15 @@ export const RIDER = {
      `chatterGrip` once every `chatterWave` metres — about fifteen cycles a
      second at 25 m/s. */
   snowGrip: { groomed: 1.0, powder: 0.8, ice: 0.65, rock: 0.70 },
+  /* …and what else each of them does, on the same terms: the corduroy is one.
+     `snowEdge` is how fast the board goes from edge to edge, slow and surfy
+     in the deep and twitchy on ice; `snowHard` how much of a landing reaches
+     the legs; `snowDig` how much the snow holds on to anything driven into
+     it, a landing board or a falling rider. */
+  snowEdge: { groomed: 1.0, powder: 0.65, ice: 1.2, rock: 1.0 },
+  snowHard: { groomed: 1.0, powder: 0.7, ice: 1.12, rock: 1.25 },
+  snowDig: { groomed: 1.0, powder: 1.7, ice: 0.6, rock: 1.6 },
+  powderPop: 0.2,        // share of a pop lost pushing off something soft
   powderScrub: 0.8,
   powderWash: 0.6,
   powderSink: 2.4,
@@ -1552,6 +1563,12 @@ export const RIDER = {
      in the way — this is that, and it is why holding a hard carve all the way
      down a pitch costs speed a straight line would have kept. */
   edgeDrag: 3.2,
+  // The bent board springing straight as a turn is let go: the share of what
+  // the turn cost that comes back, how fast it leaks away while the edge is
+  // held, and the lift it gives the rider for each m/s. See `groundStep`.
+  flexKeep: 0.65,
+  flexFade: 0.5,
+  flexLift: 2.5,
   /* How far past the edge angle the snow can actually support the rider is
      allowed to push. This is the narrow band the whole handling model lives
      in: at 1.0 the board is on rails and never slips, and much past 1.15
@@ -1701,9 +1718,11 @@ export const RIDER = {
 
      One key, two outcomes, chosen by where you are on the terrain rather than
      by a second button. `pumpFrom` is the load below which there is nothing to
-     push against and the release is simply a small hop. */
+     push against and the release is simply a small hop, and `pumpLeast` the
+     push not worth taking a jump away for. */
   pumpFrom: 0.25,     // g of bend before a release starts paying speed
-  pumpSpeed: 4.2,     // m/s from a full charge released at full load
+  pumpSpeed: 6,       // m/s from a full charge released at full load
+  pumpLeast: 0.4,     // m/s
 
   /* Suspension. The rider's legs are a spring, and this is the part that
      makes the hill something you feel rather than something you watch: it
@@ -1725,12 +1744,17 @@ export const RIDER = {
   // Failed flips can still bail below this; truly larger impacts still crash.
   softImpact: 9,      // m/s into the slope
   hardImpact: 32,
+  openLegs: 2.5,      // m/s more of it a rider out of the tuck can take cleanly
   // The ramp supplies speed * sin(actual takeoff angle); the legs add a
-  // modest ollie. On flat snow a full charge rises about 0.93 m at gravity 22,
+  // modest ollie. On flat snow a full charge rises about 1.1 m at gravity 22,
   // and a quick tap about 0.24 m, so speed and angle dominate kicker height.
   chargeTime: 0.45,
   popMin: 3.2,
-  popMax: 6.4,
+  popMax: 6.9,
+  // …more off ground that has just pressed the legs down: the share a pop
+  // gains per g of it, and how fast, per second, the legs let it go.
+  popLoad: 0.22,
+  sprungFade: 4.5,
   // Keep the timing window forgiving, with a small premium on leg effort.
   // This never multiplies the momentum already supplied by the ramp.
   /* Rails (rails.js). `railCatch` is wider than any board and that is the
@@ -1800,6 +1824,11 @@ export const RIDER = {
      board landed fifty degrees off loses a seventh. A sketchy landing's
      wobble keeps `sketchyKeep` of what is left. */
   landSkid: 0.40,
+  // m/s lost per m/s of landing past `softImpact`, on groomed snow
+  landDrag: 0.32,
+  // Radians off its travel, and m/s, past which a spun board catches an edge
+  edgeCatch: 1.2,
+  edgeCatchSpeed: 13,
   sketchyKeep: 0.93,
   /* Two rates that keep yaw corrections from teleporting the board.
 
@@ -1920,16 +1949,19 @@ export const RIDER = {
   launchGap: 0.12,
   /* Sample that look-ahead in distance as well as time. At 50 m/s four time
      samples were more than a metre apart and could leap over the support
-     between two tiny terrain crests. A real board also bridges a short hollow,
-     so an unmarked natural release needs a continuous clear run before it is
-     allowed to become flight. Explicit kicker/cliff edges bypass that second
-     condition and release directly from their trailing tangent. */
+     between two tiny terrain crests. */
   launchSampleSpacing: 0.30,
   // The 250 m/s ceiling still needs a bounded predictor budget. Normal play
   // is far below this count; only extreme powered speeds widen the sweep.
   launchSampleMax: 192,
-  launchSupportLength: 0.68,
-  launchSupportShare: 0.55,
+  // A crest with no edge to it lets go once the ground drops further than the
+  // legs can straighten after it: metres of that, how many more for a rider
+  // holding an edge or a brake, and the seconds ahead it is judged over.
+  legReach: 0.28,
+  legAbsorb: 0.60,
+  legHorizon: 0.45,
+  // m/s of a sudden change of slope the legs fold through for nothing
+  legGive: 1.6,
   // Any meaningful penetration means the ramp still obstructs the ballistic
   // path. Half a millimetre ignores height-field rounding without allowing a
   // convex face to release the rider before its lip.
@@ -1971,6 +2003,10 @@ export const RIDER = {
   // A hop small enough not to count: below this the landing is never
   // judged, so chattering over moguls can never end a combo.
   minJudgedAir: 0.34,
+  // Seconds of flight, end to end, under which air nobody popped for is a hop,
+  // and how fast, per second, the board is kept in line through one.
+  hopAir: 0.45,
+  hopAlign: 10,
   radius: 0.55,
   height: 1.75,
   /* Falling over is the only failure state, and it is temporary — the run
@@ -1988,14 +2024,29 @@ export const RIDER = {
      have actually stopped, so a slow spill is over in a second and a bad one
      at speed throws them a long way down the hill before it lets go. */
   riseTime: 0.55,
-  fallLaunch: 0.62,   // share of the speed the body keeps out of the impact
+  fallLaunch: 0.62,   // share of the speed the body keeps out of a collision
   fallLift: 0.40,     // and the share of it turned into height
   fallBounce: 0.34,   // restitution against the snow, per contact
+  fallGrip: 0.25,     // friction of a body on snow, against what drives it in
+  fallSkip: 0.008,    // …and the more of it per m/s, as limbs catch and flip them
+  fallSpin: 13,       // rad/s, the fastest anyone goes over
+  bodyRadius: 0.95,   // metres: how big a wheel a tumbling rider is
+  // Sliding, the roll dies away and they settle on their front or their back
+  fallFlat: 30,       // rad/s² towards the nearer of the two
+  fallSettle: 5,      // per second
   fallDrag: 0.16,     // air, per second, while tumbling
-  fallFriction: 8.5,  // m/s² once it is sliding rather than flying
+  fallFriction: 7,    // m/s² once it is sliding rather than flying
+  fallDig: 0.5,       // …and the share more of it for every second of sliding
   fallRest: 3.2,      // m/s under which the rider is allowed to get up
   fallMin: 0.7,       // seconds they are down no matter how gentle it was
-  fallMax: 5.0,       // and the longest any tumble is allowed to run
+  fallMax: 4.0,       // and the longest any tumble is allowed to run
+  powderPillow: 0.75, // share of a body's bounce that powder swallows
+
+  /* A bad landing or a clipped tree leaves the rider off balance for a
+     moment: arms out, a softer edge, and less in the legs for the next hit. */
+  staggerTime: 0.9,   // seconds to get over the worst of them
+  staggerMin: 0.45,
+  staggerLegs: 6,     // m/s of landing the legs are short while fully off
 
   /* Hitting things.
 
@@ -2094,7 +2145,6 @@ export const SCORE = {
   /* Outrunning an avalanche: the flat sum, and what letting it get within a
      few metres adds to that. */
   rival: 1500,           // for beating one to the arch
-  tunnel: 400,           // for riding an ice tunnel from end to end
   groomer: 1200,         // for clearing the piste groomer's cab in the air
   avalanche: 1400,
   avalancheNerve: 1000,

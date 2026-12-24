@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { setWorldSeed } from '../js/noise.js';
 import { GROOMER, groomerAt } from '../js/groomer.js';
 import { builtIn } from '../js/bigair.js';
-import { tunnelNear } from '../js/iceTunnel.js';
 import { rivalAt } from '../js/rivals.js';
 import { corridorHalfAt } from '../js/terrain.js';
 
@@ -22,7 +21,6 @@ for (const seed of ['A1', 'K9', 'ZED', 'WOLF7', 'KITE']) {
       const { from, to } = rivalAt(r);
       assert(!(from > g.z && from < top) && !(to > g.z && to < top), `${seed} ${k}: nobody waits or finishes there`);
     }
-    assert.equal(tunnelNear(g.z, top), null, `${seed} ${k}: no tunnel in its way`);
   }
 }
 assert(out >= 35, `most stretches have one (${out} of 50)`);
