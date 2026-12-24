@@ -279,7 +279,33 @@ uniform vec2 uGlassHalves;
 uniform vec4 uPivots;
 uniform vec2 uReach;
 uniform vec2 uSweep;
+uniform vec2 uFocus;
 varying vec2 vUv;
+
+// How far out of focus this pixel is, in screen heights, and its distance.
+// Everything within a car's length of the sharp plane stays sharp.
+vec2 defocus(vec2 uv) {
+  float z = uProjection[3][2] / (texture2D(tDepth, uv).x * 2.0 - 1.0 + uProjection[2][2]);
+  return vec2(uFocus.y * clamp((abs(1.0 - uFocus.x / z) - 0.3) * 1.6, 0.0, 1.0), z);
+}
+
+// One gathering pass over a spiral (after Dennis Gustafsson). Only a picture
+// frozen in the replay uses it, so it can afford the samples.
+vec3 lensBlur(vec2 uv) {
+  vec2 here = defocus(uv);
+  vec3 sum = max(texture2D(tScene, uv).rgb, vec3(0.0));
+  float total = 1.0;
+  for (int i = 0; i < 96; i++) {
+    float reach = sqrt((float(i) + 0.5) / 96.0) * uFocus.y, angle = float(i) * 2.399963;
+    vec2 at = uv + vec2(cos(angle) / uAspect, sin(angle)) * reach;
+    vec2 there = defocus(at);
+    float size = there.y > here.y ? min(there.x, here.x * 2.0) : there.x;
+    vec3 tap = min(max(texture2D(tScene, at).rgb, vec3(0.0)), vec3(9.0));
+    sum += mix(sum / total, tap, smoothstep(reach - 0.0008, reach + 0.0008, size));
+    total += 1.0;
+  }
+  return sum / total;
+}
 
 vec3 hash32(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
@@ -396,6 +422,7 @@ void main() {
     sceneCol = max((cE + (cN + cS + cW + cO) * w) / max(1.0 + 4.0 * w, 0.25), vec3(0.0));
   }
 
+  if (uFocus.y > 0.0) sceneCol = lensBlur(vUv);
   if (uRain > 0.0) {
     // A drop is a small lens: it shows the view behind it upside down.
     vec3 drop = raindrops();
@@ -542,6 +569,7 @@ export function createPostProcess(renderer) {
       uPivots: { value: new THREE.Vector4() },
       uReach: { value: new THREE.Vector2() },
       uSweep: { value: new THREE.Vector2() },
+      uFocus: { value: new THREE.Vector2() },
     },
     vertexShader: fullscreenVertex,
     fragmentShader: compositeFragment,
@@ -641,6 +669,8 @@ export function createPostProcess(renderer) {
     rain,
     screen,
     body,
+    focus,
+    blur,
   }) {
     const cu = compositeMat.uniforms;
     cu.tScene.value = sceneTarget.texture;
@@ -742,6 +772,7 @@ export function createPostProcess(renderer) {
     // Keep the clock small: the drops need fractions of a second in 32 bits.
     cu.uTime.value = screen ? time % (screen.period * 1000) : time % 1000;
     cu.uRain.value = rain;
+    cu.uFocus.value.set(focus, blur);
     cu.uGlassLength.value = screen ? screen.length : 0;
     if (rain && screen) {
       cu.uGlassOrigin.value.copy(screen.origin).applyMatrix4(body).applyMatrix4(camera.matrixWorldInverse);

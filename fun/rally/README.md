@@ -39,7 +39,7 @@ A 4.19 km gravel stage around the hill of Trosky castle, about four kilometres f
 
 | Sector | Driving design | Main scenery |
 | --- | --- | --- |
-| Ktová Fields | A fast descent over loose stone to the brook. | Open fields, scattered farmsteads and the castle on the skyline |
+| Ktová Fields | A fast descent over loose stone, with a jump. | Open fields, scattered farmsteads and the castle on the skyline |
 | Castle Wood | A steep climb that breaks out of the trees into a long hairpin. | Dark mixed forest, then the two towers above the road |
 | Trosky Terraces | Three hairpins stepping down the hill. | Pastures, hay bales and stone farmhouses |
 | Troskovice | One more hairpin in damp woods, then a run through the village. | Forest, a church and a dense group of cottages |
@@ -56,11 +56,17 @@ On gravel the tyres slide further before they let go, throw stones and raise dus
 
 A ghost is a ten-per-second trace of a run (`ghost.js`). The next medal is driven by a simulated crew while the stage loads, and a personal best is stored in the browser. The HUD shows the live gap to it. The rally is six legs over both stages, each in its own condition, against the crews at one of three levels. Its progress is saved after every leg.
 
-A crash dents the bodywork (`cars/finishes.js` crumples the panels in the shader). In a rally it also costs power, pulls the steering to one side and stays with the car for the next leg. The crew can repair it at the roadside for a time penalty, or carry on to the service park before the third and fifth legs. In a time trial damage only shows.
+A crash dents the bodywork (`cars/finishes.js` crumples the panels in the shader). In a rally it also costs power, pulls the steering to one side and stays with the car for the next leg. The crew can repair it at the roadside for a time penalty, or carry on to the service park before the third and fifth legs. In a time trial damage only shows. A badly damaged car steams.
+
+The stage of the day picks a car, road and weather from the date, the same for everyone. It keeps its own best time, ghost and streak.
+
+*Challenge a friend* packs the last run into the end of a link (`duel.js`, about 2.5 KB). Whoever opens it drives the same stage against that ghost.
+
+Over open country, listed as `flights` in `sites.js`, a television helicopter (`helicopter.js`) flies ahead of the car, and rooks (`birds.js`) leave the verge as it comes near.
 
 Medals add up to points, three for gold and one for bronze, which unlock liveries in the garage. `garage.js` lists the liveries, and `showroom.js` draws the turntable.
 
-The replay (`replay.js`) feeds the recorded pedals back into the physics, so it repeats the run exactly. Its director places roadside cameras where the ground and the trunks leave the car in view, and cuts to moving shots in between.
+The replay (`replay.js`) feeds the recorded pedals back into the physics, so it repeats the run exactly. Its director places roadside cameras where the ground and the trunks leave the car in view, and cuts to moving shots in between. The film slows down while the car is in the air. *Take a picture* stops it and hands the camera to the player, who can go around the car, blur the background and save the frame.
 
 `run.js` grades each corner from 1 to 6 by its tightest radius, and notes whether it tightens, opens or runs long. The co-driver reads the notes from one recorded sprite. After a change to the road, rebuild it with `node scripts/rally/list-calls.mjs | python3 scripts/rally/build-codriver.py <kokoro.onnx> <af_heart.bin>`. The checks fail if a note has no recording.
 

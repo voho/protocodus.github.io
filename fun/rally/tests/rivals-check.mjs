@@ -4,8 +4,8 @@ import { registerHooks } from 'node:module';
 
 const three = new URL('../../../assets/vendor/three/three.module.min.js', import.meta.url).href;
 registerHooks({ resolve: (id, context, next) => id === 'three' ? { url: three, shortCircuit: true } : next(id, context) });
-const [{ CARS }, { CONDITIONS, conditionById }, { driveCrew }, { createGhost, decodeTrace, encodeTrace, TRACE }, rivals, { driveRoute }, { createRoute, STAGES }] =
-  await Promise.all(['garage', 'conditions', 'crew', 'ghost', 'rivals', 'run', 'stages'].map(name => import(`../${name}.js`)));
+const [{ CARS }, { CONDITIONS, conditionById }, { driveCrew }, { createGhost, decodeTrace, encodeTrace, TRACE }, rivals, { driveRoute }, { createRoute, STAGES }, { readDuel, writeDuel }] =
+  await Promise.all(['garage', 'conditions', 'crew', 'ghost', 'rivals', 'run', 'stages', 'duel'].map(name => import(`../${name}.js`)));
 const { CREWS, crewLegTime, LEGS, LEVELS, medalFor, medalTimes, damageBefore, newEvent, repairCar, repairSeconds, paceTime, skillFor, standings, validEvent } = rivals;
 const bases = new Map(STAGES.map(stage => [stage.id, createRoute(stage)]));
 
@@ -46,11 +46,28 @@ for (const [stageId, id, reverse, carId] of [
     last = t;
   }
   assert.ok(ghost.at(time).finished && !ghost.at(time - 1).finished);
+  const driven = createGhost({ trace, time });
+  const away = (other) => {
+    let most = 0;
+    for (let t = 0.05; t < time; t += 0.37) {
+      const a = { ...driven.at(t) }, b = other.at(t);
+      most = Math.max(most, Math.hypot(a.x - b.x, a.z - b.z, a.supportY - b.supportY));
+    }
+    return most;
+  };
+  assert.ok(away(ghost) < 0.15, 'a saved ghost drives where the car drove');
+
+  const link = await writeDuel({ stage: stageId, reverse, condition: id, car: carId, time, trace });
+  assert.ok(link.length < 6000 && !/[^\w.-]/.test(link), `a challenge fits in a link: ${link.length} characters`);
+  const duel = await readDuel(link);
+  assert.deepEqual([duel.stage, duel.reverse, duel.condition, duel.car], [stageId, reverse, id, carId]);
+  assert.ok(away(createGhost(duel)) < 1.5, 'a challenger drives where the car drove');
 }
 const jump = new Float32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 40, 0, 0, 3, 0, 0, 0, 0, 10]);
 assert.equal(jump.length, 2 * TRACE.length);
 assert.equal(createGhost({ trace: jump, time: 0.1 }).at(0.02).x, 0, 'a recovered ghost jumps and does not slide');
 assert.throws(() => decodeTrace('AAAA'));
+for (const text of ['', 'czech.f.dusk.lancia.9000', 'czech.f.dusk.lancia.9000.AAAA', 'czech.f.dusk.lancia.x.AAAA']) await assert.rejects(readDuel(text));
 
 assert.ok(LEGS.every(leg => bases.has(leg.stage)), 'every leg has a stage');
 const event = newEvent('lancia', 'national', 7);

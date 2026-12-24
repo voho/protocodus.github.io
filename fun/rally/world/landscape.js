@@ -504,8 +504,8 @@ const gravelCourse = `
   float into=vRoadData.x-abs(m.x);
   vec3 stones=mix(grain,coarse,smoothstep(.35,.65,fine.g));
   float pebble=dot(stones,vec3(.3,.58,.12));
-  vec3 dust=mix(vec3(.265,.205,.135),vec3(.165,.135,.098),woodland*.8)*(.82+.36*macro.b);
-  vec3 pavement=mix(stones*vec3(.98,.86,.70)*(.62+2.4*pebble),dust*(.84+1.1*pebble),.22+.66*track)*(.89+.31*track);
+  vec3 dust=mix(vec3(.42,.345,.245),vec3(.25,.21,.16),woodland*.8)*(.82+.36*macro.b);
+  vec3 pavement=mix(stones*vec3(1.28,1.15,.97)*(.62+2.4*pebble),dust*(.84+1.1*pebble),.22+.66*track)*(.89+.31*track);
   // Stone swept off the tracks lies in long windrows.
   float windrow=(1.-track)*smoothstep(.42,.7,fine.r*.55+macro.r*.5);
   pavement*=1.+windrow*.5*(pebble-.10)*9.;

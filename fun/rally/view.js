@@ -7,6 +7,8 @@ import { uploadStageTexture } from './world/stage-textures.js';
 import { tyreMarks } from './tyre-marks.js';
 import { makeTyreSpray } from './tyre-spray.js';
 import { createStageEffects } from './effects.js';
+import { makeHelicopter } from './helicopter.js';
+import { makeBirds } from './birds.js';
 import { makeGhostCar } from './ghost-car.js';
 import { applyStageLighting, carShadow, distantShadow, headlamp, outsideShadowCache, positionShadow, shadowReach, sunDirection, weather } from './world/daylight.js';
 import { CONDITIONS } from './conditions.js';
@@ -35,7 +37,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
   const post = caps.hdrPost ? createPostProcess(renderer) : null;
   const scene = new THREE.Scene(),
     camera = new THREE.PerspectiveCamera(58, 1, 0.12, 5500);
-  let world, model, marks, spray, effects, sun, broadSun, carSun;
+  let world, model, marks, spray, effects, helicopter, birds, sun, broadSun, carSun;
   let ghost, ghostCar, ghostPose, shot;
   const shadowCenter = new THREE.Vector3();
 
@@ -92,6 +94,8 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     world?.dispose();
     sun?.shadow.dispose();
     sun?.target.removeFromParent();
+    helicopter?.dispose();
+    birds?.dispose();
     broadSun?.shadow.dispose();
     broadSun?.target.removeFromParent();
     broadSun?.removeFromParent();
@@ -129,6 +133,10 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
         carSun = carShadow(scene, world, broadSun, () => model.group);
       }
       fitShadows();
+    }
+    if (!software) {
+      helicopter = makeHelicopter(scene, base);
+      birds = makeBirds(scene, base);
     }
     applyStageLighting(scene);
     // Terrain and roadside props have their final world transforms. The car
@@ -225,6 +233,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       marks.reset();
       spray.reset();
       effects?.reset();
+      helicopter?.reset();
     }
     const newGhost = nextGhost !== ghostCar;
     if (newGhost) {
@@ -580,13 +589,16 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     spray.update(s, dt, renderedHeight, camera.fov);
     effects?.update(s, dt, camera, renderedHeight, camera.fov, activeDetail, route.character(s.distance), seated);
     marks.update(s, route);
+    const onward = route === base ? 1 : -1, along = onward > 0 ? s.distance : base.length - s.distance;
+    helicopter?.update(s, dt, camera, along, onward, condition.rain || condition.lamps[2]);
+    if (condition.id !== 'night') birds?.update(s, dt, along, onward);
     const mirrors = Boolean(post && activeDetail === 0 && world.sky && (condition.wet > 0.2 || nearWater(camera.position)));
     world.mirror.value = mirrors ? 1 : 0;
     if (post) {
       camera.getWorldDirection(camFwd);
       const sunDot = camFwd.dot(sunDirection);
       // The eye stops down when it looks into the low sun.
-      const targetExposure = (1.06 + 0.42 * (1 - openness)) *
+      const targetExposure = (1.06 + 1.05 * (1 - openness)) *
         condition.exposure * (1 - 0.19 * condition.glare * openness * THREE.MathUtils.smoothstep(sunDot, 0.5, 0.95));
       exposure = dt > 0 ? exposure + (targetExposure - exposure) * (1 - Math.exp(-dt * 2.4)) : targetExposure;
       sunWorld.copy(camera.position).addScaledVector(sunDirection, 1000);
@@ -626,6 +638,8 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
         rain: mode && !shot ? condition.rain : 0,
         screen: seated ? model.screen : null,
         body: model.body.matrixWorld,
+        focus: eye.distanceTo(target),
+        blur: shot?.blur ?? 0,
       });
       viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     } else {
@@ -756,6 +770,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       marks.reset();
       spray.reset();
       effects?.reset();
+      helicopter?.reset();
       visualBrakeHeat = 0;
       visualDirt = 0;
       snapped = true;
@@ -764,6 +779,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       marks.breakContact();
       spray.reset();
       effects?.reset();
+      helicopter?.reset();
       snapped = true;
     },
     // The recorded car to draw ahead or behind, or null for an empty road.
@@ -773,18 +789,36 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     // What the camera hears: the crowd and, from the roadside, the moving car.
     hear(s) {
       const { crowd, crowdSide } = world.crowdHeard;
-      if (!shot) return { crowd, crowdSide, rain: condition.rain, night: condition.id === 'night', inside: mode === 1 };
+      if (!shot) {
+        const inside = mode === 1;
+        // The blades turn fastest halfway across the glass.
+        const wiper = inside && (condition.rain || condition.snow)
+          ? Math.abs(Math.sin((2 * Math.PI * performance.now()) / 1000 / model.screen.period)) : 0;
+        return { crowd, crowdSide, ...helicopter?.heard, rain: condition.rain, night: condition.id === 'night', inside, wiper };
+      }
       const x = s.x - camera.position.x, z = s.z - camera.position.z, far = Math.hypot(x, z);
       const vx = Math.sin(s.heading) * s.speed, vz = -Math.cos(s.heading) * s.speed;
       // A camera that travels with the car hears no change of pitch.
       const closing = !shot.still ? 0 : -(vx * x + vz * z) / far;
-      return { crowd, crowdSide, rain: condition.rain, night: condition.id === 'night', far: Math.max(0, far - 6), closing };
+      return { crowd, crowdSide, ...helicopter?.heard, rain: condition.rain, night: condition.id === 'night', far: Math.max(0, far - 6), closing };
     },
-    // Film from a fixed place: `eye` and `target` vectors and a field of view.
+    // Film from a fixed place: `eye` and `target` vectors, a field of view and
+    // the `blur` of what is out of focus, as a fraction of the picture height.
     // A new shot is a cut. Pass null to give the camera back to the driver.
     film(next) {
       if (next !== shot) snapped = true;
       shot = next;
+    },
+    // The scene in the best quality this device can draw, as a JPEG file.
+    picture(s) {
+      const kept = level;
+      if (!software) level = 0;
+      detail = ladder[level].detail;
+      draw(s, 0, false);
+      const file = new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.94));
+      level = kept;
+      detail = ladder[level].detail;
+      return file;
     },
     changeCamera() {
       mode = (mode + 1) % 4;

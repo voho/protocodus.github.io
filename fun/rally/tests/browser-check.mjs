@@ -332,9 +332,33 @@ async function checkFinishRecords() {
       await page.locator('#race-menu').waitFor({ timeout: 60000 });
       assert.equal(await page.locator('#split-times .split-delta').count(), 4, 'race again compares every sector with the previous best');
     }
+    if (direction === 'forward') {
+      await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+      await page.locator('[data-challenge]').click();
+      await page.waitForFunction(() => /copied/.test(document.querySelector('[data-challenge]').textContent));
+      const link = (await page.evaluate(() => navigator.clipboard.readText())).split('\n').at(-1);
+      const friend = await page.context().newPage();
+      await friend.goto(link);
+      await friend.locator('#duel').waitFor();
+      assert.match(await friend.locator('#duel-text').textContent(), /beat 0:\d\d\.\d\d set in the Audi/);
+      await friend.locator('#duel-end').click();
+      assert.ok(await friend.locator('#duel').isHidden());
+      assert.equal(new URL(friend.url()).hash, '');
+      await friend.close();
+    }
     await page.locator('#replay').click();
     assert.ok(await page.locator('#race-menu').isHidden() && await page.locator('#timer').isHidden());
     await page.waitForFunction(() => /km/.test(document.querySelector('#replay-speed').textContent));
+    if (direction === 'forward') {
+      await page.locator('#replay-photo').click();
+      const frozen = await page.locator('#replay-time').textContent();
+      const download = page.waitForEvent('download');
+      await page.locator('#photo-save').click();
+      assert.match((await download).suggestedFilename(), /^rally-atlas-czech-.*\.jpg$/);
+      assert.equal(await page.locator('#replay-time').textContent(), frozen, 'the replay waits for the photographer');
+      await page.locator('#replay-photo').click();
+      await page.waitForFunction((time) => document.querySelector('#replay-time').textContent !== time, frozen);
+    }
     await page.locator('#replay-end').click();
     assert.equal(await page.locator('#menu-title').textContent(), 'Stage complete');
     await page.locator('#exit').click();

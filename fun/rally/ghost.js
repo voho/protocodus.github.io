@@ -8,15 +8,19 @@ export function recordTrace(trace, state) {
 
 const width = TRACE.length;
 const X = TRACE.indexOf('x'), Z = TRACE.indexOf('z'), DISTANCE = TRACE.indexOf('distance');
-// Units per step in a saved ghost. Sixteen bits then hold every channel.
+// Units per step in a saved ghost. Sixteen bits then hold every channel, with
+// the position counted from a point near the start of the run.
 const RESOLUTION = [0.05, 0.02, 0.1, 0.0005, 0.0005, 0.0005, 0.0005, 0.02, 0.15];
 
 export function encodeTrace(trace) {
-  const words = new Int16Array(trace.length);
+  const words = new Int16Array(trace.length + 2);
+  const origin = [Math.round(trace[X]), Math.round(trace[Z])];
+  words.set(origin, trace.length);
   for (let i = 0; i < trace.length; i++) {
     const k = i % width;
     // A run can turn through several circles. Save the heading within one.
-    const value = TRACE[k] === 'heading' ? Math.atan2(Math.sin(trace[i]), Math.cos(trace[i])) : trace[i];
+    const value = TRACE[k] === 'heading' ? Math.atan2(Math.sin(trace[i]), Math.cos(trace[i]))
+      : k === X ? trace[i] - origin[0] : k === Z ? trace[i] - origin[1] : trace[i];
     words[i] = Math.max(-32768, Math.min(32767, Math.round(value / RESOLUTION[k])));
   }
   const bytes = new Uint8Array(words.buffer);
@@ -28,8 +32,12 @@ export function encodeTrace(trace) {
 export function decodeTrace(text) {
   const bytes = Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
   const words = new Int16Array(bytes.buffer, 0, bytes.length >> 1);
-  if (!words.length || words.length % width) throw new Error('Damaged ghost');
-  return Float32Array.from(words, (v, i) => v * RESOLUTION[i % width]);
+  if (words.length < width || words.length % width !== 2) throw new Error('Damaged ghost');
+  const x = words.at(-2), z = words.at(-1);
+  return Float32Array.from(words.subarray(0, -2), (v, i) => {
+    const k = i % width;
+    return v * RESOLUTION[k] + (k === X ? x : k === Z ? z : 0);
+  });
 }
 
 // `time` sets the finish. A simulated run is stretched a little to meet it.
@@ -53,7 +61,7 @@ export function createGhost({ trace, time, carId, label }) {
         pose[TRACE[k]] = from + change * f;
       }
       // A recovery moves the car at once: do not slide it through the scenery.
-      if ((trace[b + X] - trace[a + X]) ** 2 + (trace[b + Z] - trace[a + Z]) ** 2 > 64)
+      if ((trace[b + X] - trace[a + X]) ** 2 + (trace[b + Z] - trace[a + Z]) ** 2 > (80 * step) ** 2)
         for (let k = 0; k < width; k++) pose[TRACE[k]] = trace[(f < 0.5 ? a : b) + k];
       pose.finished = elapsed >= time;
       return pose;

@@ -17,6 +17,15 @@ const keys = {
   KeyD: 'right',
   Space: 'handbrake',
 };
+// Turn, rise and zoom of the picture camera.
+const photoKeys = {
+  ArrowLeft: [-0.06, 0, 1],
+  ArrowRight: [0.06, 0, 1],
+  ArrowUp: [0, 0.04, 1],
+  ArrowDown: [0, -0.04, 1],
+  Equal: [0, 0, 0.94],
+  Minus: [0, 0, 1.06],
+};
 const fixed = 1 / 120;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 // A gap of a hundredth is still ahead or behind.
@@ -32,6 +41,7 @@ export async function startRace({
   gameMode,
   legLabel,
   getFit,
+  newcomer,
   getGhost,
   view,
   sound,
@@ -76,7 +86,9 @@ export async function startRace({
     previousGap = 0,
     mode,
     previousMode;
-  let bestSplits, ghost, trace, record, replay;
+  let bestSplits, ghost, trace, record, replay, photo, frozen;
+  let pace = 1;
+  const fingers = new Map();
   let restoring = Promise.resolve();
   let restoreController, finishSummary;
   let penaltyMessage = 0,
@@ -271,6 +283,7 @@ export async function startRace({
   }
   function endReplay() {
     if (mode !== 'replay') return;
+    if (photo) togglePhoto();
     mode = 'finished';
     replay = undefined;
     view.film(null);
@@ -281,10 +294,19 @@ export async function startRace({
     showMenu(true, finishSummary);
   }
   function drawReplay(delta, active) {
-    const { shown: seen, moved } = replay.advance(active);
+    // The film slows down while the car is in the air.
+    pace += ((replay.state.air > 0.12 ? 0.35 : 1) - pace) * (1 - Math.exp(-active * 9));
+    const { shown: seen, moved } = replay.advance(photo ? 0 : active * pace);
     if (moved) view.snap();
     const pose = ghost?.at(replay.elapsed);
     view.chase(pose && !pose.finished ? pose : null);
+    if (photo) {
+      frozen = seen;
+      view.film(photo.shot);
+      framePhoto();
+      view.draw(seen, 0, false);
+      return;
+    }
     view.film(replay.film.frame(seen, active));
     view.draw(seen, Math.min(delta, 0.15));
     replay.state.openness = seen.openness;
@@ -296,6 +318,42 @@ export async function startRace({
       $('replay-speed').textContent = Math.round(Math.abs(seen.speed) * 3.6) + ' km/h';
     }
     if (replay.finished) endReplay();
+  }
+  // Stop the replay and walk around the car with the camera.
+  function togglePhoto() {
+    if (photo) photo = undefined;
+    else {
+      // A tall screen has to step back to fit the car in.
+      const reach = Math.max(6.2, 6.5 * canvas.clientHeight / canvas.clientWidth);
+      photo = { turn: 0.65, rise: 0.13, reach, shot: { still: true, eye: {}, target: {}, fov: 38, blur: 0 } };
+      replay.film.next();
+    }
+    fingers.clear();
+    (photo ? sound.suspend() : sound.resume()).catch(() => {});
+    $('race-hud').classList.toggle('photographing', Boolean(photo));
+    $('replay-photo').querySelector('span').textContent = photo ? 'Back to the replay' : 'Take a picture';
+    $('replay-camera').hidden = Boolean(photo);
+    $('photo-tools').hidden = !photo;
+  }
+  function framePhoto() {
+    const { eye, target } = photo.shot, angle = frozen.heading + photo.turn, y = frozen.supportY ?? frozen.y;
+    const out = Math.cos(photo.rise) * photo.reach;
+    Object.assign(target, { x: frozen.x, y: y + 0.62, z: frozen.z });
+    Object.assign(eye, { x: frozen.x + Math.sin(angle) * out, z: frozen.z - Math.cos(angle) * out });
+    eye.y = Math.max(target.y + Math.sin(photo.rise) * photo.reach, route.heightAt(eye.x, eye.z, frozen.distance) + 0.25);
+    photo.shot.blur = Number($('photo-blur').value) / 1000;
+  }
+  function movePhoto(turn, rise, zoom) {
+    photo.turn += turn;
+    photo.rise = clamp(photo.rise + rise, -0.12, 1.35);
+    photo.reach = clamp(photo.reach * zoom, 2.9, 24);
+  }
+  async function savePhoto() {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(await view.picture(frozen));
+    link.download = `rally-atlas-${stage.id}-${stageTime(replay.elapsed).replace(/[:.]/g, '-')}.jpg`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
   }
   function readInputs(dt) {
     const pads = navigator.getGamepads?.() || [];
@@ -353,6 +411,7 @@ export async function startRace({
     }
   }
   function renderHud() {
+    $('key-hints').hidden = !newcomer || state.distance > 160;
     const km = (state.distance / 1000).toFixed(2);
     $('timer').textContent = stageTime(elapsed);
     $('hud-split').hidden = elapsed >= splitDisplayUntil;
@@ -514,7 +573,14 @@ export async function startRace({
       }
       return;
     }
-    if (mode === 'replay' && e.code === 'KeyC') replay.film.next();
+    if (mode === 'replay' && photo) {
+      const move = photoKeys[e.code];
+      if (move && e.target !== $('photo-blur')) {
+        e.preventDefault();
+        movePhoto(...move);
+      }
+    } else if (mode === 'replay' && e.code === 'KeyC') replay.film.next();
+    if (mode === 'replay' && e.code === 'KeyP' && !e.repeat) togglePhoto();
     if (mode !== 'running' && mode !== 'countdown') return;
     if (keys[e.code]) {
       e.preventDefault();
@@ -532,6 +598,25 @@ export async function startRace({
   on($('replay'), 'click', startReplay);
   on($('replay-end'), 'click', endReplay);
   on($('replay-camera'), 'click', () => replay.film.next());
+  on($('replay-photo'), 'click', togglePhoto);
+  on($('photo-save'), 'click', savePhoto);
+  // Drag to go around the car, pinch or scroll to come closer.
+  on(canvas, 'pointerdown', (e) => {
+    if (!photo) return;
+    canvas.setPointerCapture(e.pointerId);
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  });
+  on(canvas, 'pointermove', (e) => {
+    const finger = fingers.get(e.pointerId);
+    if (!finger || !photo) return;
+    const other = [...fingers.values()].find((f) => f !== finger);
+    const before = other && Math.hypot(finger.x - other.x, finger.y - other.y);
+    if (!other) movePhoto((finger.x - e.clientX) * 0.006, (e.clientY - finger.y) * 0.005, 1);
+    Object.assign(finger, { x: e.clientX, y: e.clientY });
+    if (other) movePhoto(0, 0, before / Math.max(1, Math.hypot(finger.x - other.x, finger.y - other.y)));
+  });
+  for (const type of ['pointerup', 'pointercancel']) on(canvas, type, (e) => fingers.delete(e.pointerId));
+  on(canvas, 'wheel', (e) => photo && movePhoto(0, 0, Math.exp(clamp(e.deltaY, -60, 60) * 0.002)));
   on(window, 'blur', pause);
   on(document, 'visibilitychange', () => {
     if (!document.hidden) return;

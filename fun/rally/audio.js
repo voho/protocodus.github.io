@@ -274,6 +274,16 @@ function buildGraph(ctx) {
   const passBy = noiseBand('bandpass', 380, 0.9, passByPanner);
   const ambience = noiseBand('lowpass', 620, 0.5, compressor);
   const brakeSqueal = noiseBand('bandpass', 3650, 14.0);
+  const roof = noiseBand('bandpass', 1050, 0.6, compressor);
+  // The rotor beats the air about 13 times a second.
+  const rotorPanner = makePanner(compressor, 0);
+  const rotorGain = gain(rotorPanner, 0);
+  const rotorBeat = gain(rotorGain, 0.45);
+  noiseSource.connect(filter(rotorBeat, 'lowpass', 240, 0.9));
+  noiseSource.connect(filter(rotorBeat, 'bandpass', 900, 0.5));
+  const rotorDepth = gain(rotorBeat.gain, 0.45);
+  oscillator(rotorDepth, 13, 'sawtooth');
+  const wiper = noiseBand('bandpass', 1500, 2.2, compressor);
   const turbo = noiseBand('bandpass', 2100, 2.6);
   const thud = noiseBand('lowpass', 185, 1.0);
   const crunch = noiseBand('bandpass', 520, 1.2);
@@ -365,6 +375,10 @@ function buildGraph(ctx) {
     passByPanner,
     ambience,
     brakeSqueal,
+    roof,
+    wiper,
+    rotorPanner,
+    rotorGain,
     turbo,
     thud,
     crunch,
@@ -1202,7 +1216,12 @@ export function createAudio() {
       ease(graph.crowdGain.gain, crowd * (0.25 + 0.75 * Math.min(1, speed / 9)) * 1.8, 0.22);
       ease(graph.crowdFilter.frequency, 900 + 8000 * crowd, 0.2);
       if (graph.crowdPanner.pan) ease(graph.crowdPanner.pan, clamp(finite(around.crowdSide), -0.9, 0.9), 0.1);
-      ease(graph.rainGain.gain, rain * 0.75, 0.4);
+      ease(graph.rainGain.gain, rain * (around.inside ? 0.45 : 0.75), 0.4);
+      // Inside, the rain drums on the roof and the blades rub over the glass.
+      ease(graph.roof.amount.gain, around.inside ? rain * (0.05 + 0.05 * Math.min(1, speed / 40)) : 0, 0.3);
+      ease(graph.rotorGain.gain, clamp(finite(around.rotor), 0, 1) * (around.inside ? 0.25 : 0.55), 0.1);
+      if (graph.rotorPanner.pan) ease(graph.rotorPanner.pan, clamp(finite(around.rotorSide), -0.9, 0.9), 0.1);
+      ease(graph.wiper.amount.gain, 0.05 * clamp(finite(around.wiper), 0, 1), 0.04);
       // A racing engine hides the animals; they return when it calms down.
       const calm = 0.12 + 0.88 * Math.max(idleDuck, 1 - 1 / (1 + far / 30));
       ease(graph.nightGain.gain, around.night ? 0.75 * calm : 0, 0.3);

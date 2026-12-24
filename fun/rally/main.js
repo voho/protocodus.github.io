@@ -8,6 +8,7 @@ import { CONDITIONS, conditionById } from './conditions.js';
 import { createRng } from '../shared/rng.js';
 import { dailySeed } from '../shared/themes.js';
 import { createGhost, decodeTrace, encodeTrace } from './ghost.js';
+import { readDuel, writeDuel } from './duel.js';
 import {
   CREWS, LEGS, LEVELS, SERVICE_BEFORE, crewLegTime, damageBefore, medalFor, medalTimes, newEvent, repairCar, repairSeconds, skillFor, standings, validEvent,
 } from './rivals.js';
@@ -55,6 +56,8 @@ const choice = {
 const savedMode = read('mode', 'trial');
 let mode = ['daily', 'rally'].includes(savedMode) ? savedMode : 'trial';
 // The best run of the stage of the day, and how many days in a row have one.
+// The last run, to challenge a friend with, and the challenge that a link brought.
+let lastRun = null, duel = null;
 let today = dailySeed(), daily = { streak: 0, ...read('daily', {}) };
 let level = LEVELS.find((l) => l.id === read('level', 'national')) ?? LEVELS[1];
 const startEvent = () => newEvent(choice.car.id, level.id, Math.floor(Math.random() * 1e6));
@@ -126,9 +129,9 @@ const sectorInfo = {
   {
     type: 'Open fields',
     returnBrief:
-      'The woods let go above the brook and the road runs down through open fields. Stay off the loose stone outside the tracks.',
+      'The woods let go and the road runs down through open fields. Stay off the loose stone outside the tracks.',
     brief:
-      'Loose gravel runs down through the fields to the brook at Ktová. Settle the car before the road turns up into the trees.',
+      'Loose gravel runs down through the fields to Ktová. Settle the car before the road turns up into the trees.',
   },
   {
     type: 'Forest climb',
@@ -280,6 +283,8 @@ function renderMode() {
     $('standings').innerHTML = standingsTable(rows);
   }
   $('targets').hidden = rally;
+  $('duel').hidden = !racingDuel();
+  if (duel) $('duel-text').innerHTML = `Challenge: beat <b>${stageTime(duel.time)}</b> set in the ${carById(duel.car).make}`;
   const best = currentBest();
   $('targets').innerHTML = targets()
     .map((t) => `<li class="${best && best.time <= t.time ? 'won' : ''}">${medal(t.id)}<span>${t.name}</span><b>${stageTime(t.time)}</b></li>`)
@@ -323,6 +328,43 @@ function carReport() {
   const amount = `Damage ${Math.round(damage.amount * 100)}%`;
   return SERVICE_BEFORE.includes(next) ? { note: `${amount}. The service park repairs the car before leg ${next + 1}.` } : { note: `${amount}. The car is down on power and pulls to one side.`, cost: repairSeconds(damage) };
 }
+function racingDuel() {
+  return Boolean(duel) && mode === 'trial' && stage.id === duel.stage && reverse === duel.reverse && condition.id === duel.condition;
+}
+document.addEventListener('click', async ({ target }) => {
+  if (!target.closest('[data-challenge]')) return;
+  const url = `${location.origin}${location.pathname}#duel=${await writeDuel(lastRun)}`;
+  const day = mode === 'daily' ? `Stage of the day, ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}: ` : '';
+  const text = `${day}${stageTime(lastRun.time)} on ${stage.name} (${condition.name.toLowerCase()}) in the ${car.name}. Can you beat my ghost?`;
+  try {
+    if (matchMedia('(pointer: coarse)').matches && navigator.share) await navigator.share({ title: 'Rally Atlas', text, url });
+    else {
+      await navigator.clipboard.writeText(`${text}\n${url}`);
+      target.textContent = 'Link copied. Send it to a friend.';
+    }
+  } catch (error) {
+    // Closing the share sheet is not a failure.
+    if (error.name !== 'AbortError') target.textContent = 'This browser cannot share';
+  }
+});
+async function openDuel() {
+  const text = location.hash.match(/^#duel=(.+)/)?.[1];
+  if (!text) return;
+  const run = await readDuel(text).catch(() => null);
+  if (!run || !stageById(run.stage) || !carById(run.car) || conditionById(run.condition).id !== run.condition) return;
+  duel = run;
+  mode = 'trial';
+  Object.assign(choice, { stage: stageById(run.stage), reverse: run.reverse, condition: conditionById(run.condition) });
+  renderStage();
+  renderGarage();
+}
+addEventListener('hashchange', openDuel);
+$('duel-end').onclick = () => {
+  duel = null;
+  history.replaceState(null, '', location.pathname + location.search);
+  renderStage();
+  $('start').focus();
+};
 document.addEventListener('click', ({ target }) => {
   if (!target.closest('[data-repair]')) return;
   repairCar(event);
@@ -526,6 +568,7 @@ function pickGhost() {
       : times.sort((a, b) => a.time - b.time)[event.times.length ? 0 : 3];
     return { label: pick.crew.name, carId: pick.crew.car, time: pick.time };
   }
+  if (racingDuel()) return { label: 'Rival', carId: duel.car, time: duel.time, run: duel.trace };
   const best = currentBest(), saved = best && read('ghost.' + (mode === 'daily' ? 'daily' : keyFor(reverse)), null);
   if (ghostChoice === 'target') {
     const next = targets().filter((t) => !best || t.time < best.time).at(-1);
@@ -537,6 +580,7 @@ function pickGhost() {
 async function prepareGhost(signal) {
   const pick = pickGhost();
   if (!pick) return null;
+  if (pick.run) return createGhost({ ...pick, trace: pick.run });
   if (pick.trace) {
     try {
       return createGhost({ ...pick, trace: decodeTrace(pick.trace) });
@@ -586,7 +630,10 @@ function finish(time, splits, trace, damage) {
     const list = targets(), won = medalFor(time, list), next = list.filter((t) => t.time < time).at(-1);
     summary.report = `<p class="medal-line">${won ? medal(won.id) + `<b>${won.name}</b>` : '<b>No medal yet</b>'}${
       next ? `<span>${next.name} is ${(time - next.time).toFixed(1)} s away</span>` : '<span>Nobody is faster</span>'}</p>`
-      + (mode === 'daily' ? `<p>${daily.streak > 1 ? `${daily.streak} days in a row.` : 'Come back tomorrow for a new stage.'}</p>` : '');
+      + (racingDuel() ? `<p><b>${time < duel.time ? 'You won the challenge' : 'You lost the challenge'}</b> by ${Math.abs(time - duel.time).toFixed(2)} s.</p>` : '')
+      + (mode === 'daily' ? `<p>${daily.streak > 1 ? `${daily.streak} days in a row.` : 'Come back tomorrow for a new stage.'}</p>` : '')
+      + '<button class="secondary" data-challenge>Challenge a friend</button>';
+    lastRun = { stage: stage.id, reverse, condition: condition.id, car: car.id, time, trace };
   }
   return summary;
 }
@@ -742,6 +789,8 @@ function start() {
         gameMode: mode === 'trial' ? 'time_trial' : mode,
         legLabel: mode === 'rally' ? `Leg ${session.leg + 1} / ${directionName()}` : codeOf(stage) + ' / ' + directionName(),
         // Damage slows the car in a rally. In a time trial it only shows.
+        // Show the keys until the first finish.
+        newcomer: !Object.keys(records).length,
         getFit: () => ({ manual: gearbox === 'manual', fragile: mode === 'rally', damage: mode === 'rally' ? damageBefore(event, session.leg) : null }),
         getGhost: () => ghost,
         view: retainedView,
@@ -841,6 +890,8 @@ document.addEventListener('pointerover', (e) => {
   hovered = target;
   if (target && !target.disabled) sound.ui('hover');
 });
+
+openDuel();
 
 // Get ahead of the Start button. The code is fetched once the hub is idle, and
 // the largest pictures only when the player has touched something, so that a

@@ -857,6 +857,17 @@ svg:not(.symbols) {
   font: var(--label);
   font-size: 15px;
 }
+.duel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  width: fit-content;
+  margin: -8px 0 20px;
+  padding: 8px 14px;
+  border-left: 3px solid var(--warm);
+  background: #0b1016b3;
+}
 .targets li {
   display: flex;
   align-items: center;
@@ -1942,6 +1953,38 @@ kbd {
   font: 12px/1.4 ui-monospace, monospace;
   white-space: nowrap;
 }
+.key-hints {
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  gap: 26px;
+  padding: 12px 20px;
+  border-radius: 10px;
+  background: rgba(15, 21, 20, 0.78);
+  font: var(--label);
+  font-size: 15px;
+  white-space: nowrap;
+}
+.key-hints span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.key-hints kbd:last-of-type {
+  margin-right: 5px;
+}
+@media (max-width: 1100px) {
+  .key-hints {
+    bottom: 128px;
+  }
+}
+@media (pointer: coarse), (max-width: 720px) {
+  .key-hints {
+    display: none;
+  }
+}
 #camera-toast {
   position: absolute;
   top: max(68px, calc(env(safe-area-inset-top) + 52px));
@@ -2302,9 +2345,42 @@ kbd {
 #replay-speed {
   margin-right: auto;
 }
-.replay-bar .secondary {
+.replay-bar .secondary,
+.replay-bar .primary {
   height: 40px;
+  min-height: 0;
+}
+.replay-bar .secondary {
   background: rgba(16, 22, 21, 0.78);
+}
+.photo-tools,
+.photo-tools label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.replay-bar :is(label, #replay-speed, button) {
+  white-space: nowrap;
+}
+.photographing :is(.eyebrow, #replay-speed) {
+  display: none;
+}
+.photographing #replay-time {
+  margin-right: auto;
+}
+.photo-tools input {
+  width: 110px;
+  accent-color: var(--warm-hi);
+}
+#race:has(.photographing) #road-view {
+  cursor: grab;
+  touch-action: none;
+}
+@media (max-width: 760px) {
+  .replay-bar {
+    flex-wrap: wrap;
+    gap: 8px 12px;
+  }
 }
 #countdown {
   position: absolute;

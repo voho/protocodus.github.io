@@ -83,6 +83,7 @@
               <div id="hero-best-wrap" hidden><dt>Best time</dt><dd id="hero-best">—</dd></div>
             </dl>
             <ul class="targets" id="targets" aria-label="Target times"></ul>
+            <p class="duel" id="duel" hidden><span id="duel-text"></span><button class="text-button" id="duel-end">Dismiss</button></p>
             <div class="hero-actions"><button class="primary" id="start"><span id="start-label">Start stage</span> <svg><use href="#i-arrow"/></svg></button>
               <label class="direction-select"><svg><use href="#i-direction"/></svg><select id="direction" aria-label="Stage direction"><option value="forward">Forward</option><option value="reverse">Reverse</option></select><svg class="caret"><use href="#i-down"/></svg></label>
               <label class="direction-select"><svg><use href="#i-flag"/></svg><select id="level" aria-label="Rally level"><option value="club">Club</option><option value="national">National</option><option value="works">Works</option></select><svg class="caret"><use href="#i-down"/></svg></label>
@@ -126,7 +127,8 @@
         </div>
       </div>
       <div id="camera-toast" role="status" aria-live="polite" hidden></div>
-      <div id="replay-bar" class="replay-bar" hidden><span class="eyebrow">Replay</span><b id="replay-time"></b><span id="replay-speed"></span><button class="secondary" id="replay-camera"><svg aria-hidden="true"><use href="#i-camera"/></svg>Next camera</button><button class="secondary" id="replay-end">Close replay</button></div>
+      <div id="replay-bar" class="replay-bar" hidden><span class="eyebrow">Replay</span><b id="replay-time"></b><span id="replay-speed"></span><button class="secondary" id="replay-camera"><svg aria-hidden="true"><use href="#i-camera"/></svg>Next camera</button><span id="photo-tools" class="photo-tools" hidden><label>Background blur<input id="photo-blur" type="range" min="0" max="22" value="9"></label><button class="primary" id="photo-save">Save picture</button></span><button class="secondary" id="replay-photo"><span>Take a picture</span></button><button class="secondary" id="replay-end">Close replay</button></div>
+      <div id="key-hints" class="key-hints" hidden><span><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd>Drive</span><span><kbd>Space</kbd>Handbrake for hairpins</span><span><kbd>R</kbd>Back on the road</span><span><kbd>C</kbd>Camera</span></div>
       <div id="countdown" aria-live="polite"></div>
       <div class="race-bottom">
         <div class="route-hud instrument">
