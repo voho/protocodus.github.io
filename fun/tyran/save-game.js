@@ -4,6 +4,7 @@ import { normalizePerks, perkInfo } from './perks.js';
 import { contractInfo } from './contracts.js';
 import { createDirector, WAVE_KINDS, AI_MODES, PATHS } from './waves.js';
 import { normalizeDifficulty } from './difficulty.js';
+import { ESCORT_HULL } from './escort.js';
 import { GALE_TIME } from './hazards.js';
 import { ROLES } from './roles.js';
 import { ENCOUNTER_KINDS, sectorEncounters } from './encounters.js';
@@ -187,6 +188,9 @@ function restoreState(raw) {
   if (raw.nextLife === undefined) state.nextLife = nextLifeAfterScore(state.score);
   state.respawn = number(raw.respawn, 0, -1, RESPAWN_DELAY);
   state.gale = number(raw.gale, 0, 0, GALE_TIME);
+  state.escort = raw.escort === undefined || raw.escort === null ? null : object(raw.escort) ? {
+    x: number(raw.escort.x), y: number(raw.escort.y), px: number(raw.escort.x), py: number(raw.escort.y), originX: number(raw.escort.originX), hp: number(raw.escort.hp, 1, 1, ESCORT_HULL),
+    age: number(raw.escort.age, 0, 0, 60), raiders: integer(raw.escort.raiders, 0, 0, 20), clock: number(raw.escort.clock, 0, -10, 10), wave: integer(raw.escort.wave, -1, -100, 100) } : invalid();
   const rawStats = raw.stats === undefined ? {} : object(raw.stats) ? raw.stats : invalid();
   state.stats = Object.fromEntries(STAT_KEYS.map(key => [key, integer(rawStats[key], 0)]));
   if (raw.checkpoint === undefined || raw.checkpoint === null) state.checkpoint = null;

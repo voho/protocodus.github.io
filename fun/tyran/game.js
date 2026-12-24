@@ -15,6 +15,7 @@ import { OBJECTIVES, objectiveProgress, objectiveLabel, sectorRank, RANK_BONUS }
 import { Effects, STRIKE_COLORS, warmEffectsTextures, warmGpuEffectTextures } from './effects.js';
 import { CombatFeedback } from './combat-feedback.js';
 import { difficultyProfile, normalizeDifficulty } from './difficulty.js';
+import { ESCORT_HULL } from './escort.js';
 import { dreadnoughtHull } from './dreadnought.js';
 import { DREADNOUGHT_GUNS, LOW_ROLES } from './roles.js';
 import { AudioEngine, preloadAudio } from './audio.js';
@@ -387,6 +388,7 @@ function resize() {
     }
     for (const b of state.bullets) { b.x *= W / oldW; b.px = b.x; b.py = b.y; }
     for (const strike of state.strikes || []) strike.x *= W / oldW;
+    if (state.escort) for (const key of ['x', 'px', 'originX']) state.escort[key] *= W / oldW;
     for (const p of state.pickups) { p.x *= W / oldW; const prev = pickupPrev.get(p); if (prev) { prev.x = p.x; prev.y = p.y; } }
     for (const list of [fx.particles, fx.rings, fx.lights, fx.flares]) for (const effect of list) if (!effect.ground) effect.x *= W / oldW;
   }
@@ -409,6 +411,7 @@ function warmFleet(index) {
   warmShipSprites(SHIP_PALETTES[index], index, false, ships);
   warmShipSprites('#a4ffee', index, true, ships, state?.frame);
   warmShipSprites(DRONE_COLOR, index, true, ships); warmShipSprites(CAPTIVE_COLOR, index, true, ships);
+  if (state?.director?.encounters?.some(entry => entry.kind === 'escort')) warmShipSprites(ESCORT_COLOR, index, true, ships, 'bastion');
   world.queueWarm(`fleet:art:${index}`, () => {
     warmProjectileTextures([...WEAPONS, ...PRIMARIES, { id: 'drone', kind: 'pulse', color: DRONE_COLOR }], BULLET_SPECTRUM);
     for (const kind of BONUS_KINDS) pickupTexture(kind);
@@ -1020,6 +1023,8 @@ function processEvents() {
     if (e.type === 'extra-life' && state.time > .05) announce('Extra ship', e.credits ? `+$${e.credits}` : 'Reserve ship +1', e.credits ? 'Reserve hangar full.' : `${e.lives} ship${e.lives === 1 ? '' : 's'} in reserve.`, 1.8, true);
     if (e.type === 'respawn') announce('Reserve ship launched', `${e.lives} reserve ship${e.lives === 1 ? '' : 's'} left`, 'Two power levels and one drone lost.', 1.6, true);
     if (e.type === 'hit' && e.shield && e.angle !== null) shieldFlare = { at: clock, angle: e.angle };
+    if (e.type === 'escort-saved') announce('Escort complete', `Transport safe · ${e.hull}% hull`, `+${number(e.score)} score · +$${e.credits}`, 2.4, true);
+    if (e.type === 'escort-lost') announce('Escort failed', 'Transport lost', 'The raiders got through.', 2.4, true);
     if (e.type === 'weapon') renderWeapons();
     if (e.type === 'hangar') {
       if (state.challenge?.done) beginBonusOutro(e.bonus);
@@ -1044,7 +1049,7 @@ function processEvents() {
   if (scene === 'playing' && activeCampaign && state.time - lastAutosaveTime >= 5) queueAutosave();
 }
 
-const DRONE_COLOR = '#ffc46b', CAPTIVE_COLOR = '#ff7a8a';
+const DRONE_COLOR = '#ffc46b', CAPTIVE_COLOR = '#ff7a8a', ESCORT_COLOR = '#8affd7';
 // A patch of shield cells facing right; it is turned towards whatever struck.
 let shieldFlare = null, shieldCells = null;
 function shieldCellTexture() {
@@ -1282,6 +1287,13 @@ function smoulderGuns(dt) {
     if (state.enemies.some(e => e.role === 'deckgun' && e.mount === mount && !e.dead)) return;
     fx.smoulder({ x: reactor.x + dx, y: reactor.y + dy, radius: 24, hp: 45, maxHp: 100, seed: mount }, dt);
   });
+}
+function drawEscort() {
+  const ship = state.escort;
+  if (!ship) return;
+  const x = lerp(ship.px, ship.x), y = lerp(ship.py, ship.y), leaving = ship.py - ship.y > 1.5, left = ship.hp / ESCORT_HULL;
+  drawShip(ctx, x, y, 52, 'player', ESCORT_COLOR, clock, { frame: 'bastion', world: environmentIndex(state.level), thrust: leaving ? 1.9 : 1, quality, motion: !fx.reduced });
+  ctx.save(); ctx.fillStyle = '#09171aca'; ctx.fillRect(x - 38, y - 70, 76, 5); ctx.fillStyle = left < .35 ? '#ff6c5e' : '#8affd7'; ctx.fillRect(x - 38, y - 70, 76 * left, 5); ctx.restore();
 }
 // The ship flies in as a sector opens and burns ahead once it is cleared. Only
 // the picture moves: the simulation keeps the pilot in the arena throughout.
@@ -1686,6 +1698,7 @@ function drawFrame() {
       ctx.restore();
     }
     ctx.beginPath();
+    drawEscort();
     drawTracers(ctx, state.bullets, renderAlpha, clock);
     drawProjectiles(ctx, state.bullets, renderAlpha, W, H);
     for (const p of state.players) if (p.alive) {

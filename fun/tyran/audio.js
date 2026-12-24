@@ -519,6 +519,7 @@ export class AudioEngine {
       this.duck(.45, 1);
     }
     if (type === 'extra-life' && !this.sample('extra-life', .38, 1, 1.1)) [523, 659, 784, 1046, 784, 1046].forEach((f, i) => this.tone(f, f, .16, .12, 'square', t + i * .09));
+    if (type === 'escort-saved' && !this.sample('extra-life', .3, .9, 1.1)) [523, 659, 784].forEach((f, i) => this.tone(f, f, .16, .1, 'square', t + i * .09));
     if (type === 'squadron' && !this.sample('bonus', .32, 1, .5, pan)) { [659, 830, 988].forEach(f => this.tone(f, f * 1.02, .32, .07, 'triangle', null, pan)); this.tone(1318, 1320, .22, .05, 'sine', t + .08, pan); }
     if (type === 'tractor-charge' && !this.sample('tractor-charge', .22, 1, 1.1, pan)) this.tone(180, 520, .6, .07, 'sawtooth', null, pan);
     if (type === 'tractor' && !this.sample('tractor', .16, 1, 2.5, pan, 0, null, true)) this.warble(2.5, .07);

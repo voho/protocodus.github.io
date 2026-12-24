@@ -13,6 +13,8 @@ import { ENEMY_TYPES } from '../ships.js';
 // and scheduled encounters, plus their save round trips.
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 let failures = 0;
+// Weather and escorts start without a hull of their own in the enemy list.
+const NO_SHIPS = new Set(['gale', 'escort']);
 function check(name, fn) {
   try { fn(); console.log(`PASS ${name}`); }
   catch (error) { failures++; console.error(`FAIL ${name}: ${error.stack}`); }
@@ -50,7 +52,7 @@ check('encounter schedules are deterministic, bounded, calm at first, and vary w
         assert(ENCOUNTER_KINDS.includes(entry.kind));
         assert(entry.wave >= 1 && entry.wave < plan.length && !BUSY_WAVES.has(plan[entry.wave]), 'cruiser and captor waves stay clear');
         assert(entry.time >= 1.2 && entry.time <= 11 && entry.size >= 0 && entry.size <= 2 && entry.done === false);
-        assert(encounterShips(entry.kind, entry.size) >= (entry.kind === 'gale' ? 0 : 1) && encounterShips(entry.kind, entry.size) <= 12);
+        assert(encounterShips(entry.kind, entry.size) >= (NO_SHIPS.has(entry.kind) ? 0 : 1) && encounterShips(entry.kind, entry.size) <= 12);
         if (level === 0) assert(['convoy', 'bonusFlight'].includes(entry.kind) && entry.wave >= 2, 'the first sector only offers calm opportunities after the basics');
         kinds.add(entry.kind);
       }
@@ -324,6 +326,24 @@ check('a gale pushes the pilot and every shot downwind, then dies away', () => {
   run(GALE_TIME); assert.equal(windAt(state), 0); const calm = pilot.x; run(1); assert.equal(pilot.x, calm);
 });
 
+check('raiders ram the transport, a guarded one pays out and a lost one does not', () => {
+  const fly = guard => {
+    const state = createCampaign(3, null, 'easy', 1); state.width = 1200; state.director.hold = true; state.enemies = [];
+    const pilot = state.players[0], seen = [], credits = state.credits;
+    launchEncounter(state, spawnEnemy, { kind: 'escort', size: 0, wave: 1 }, pilot);
+    for (let i = 0; i < 60 * 32; i++) {
+      pilot.hurt = 1; update(state, 1 / 60, [{}]); seen.push(...state.events); state.events = [];
+      if (i === 400) assert.deepEqual(restoreRun(serializeRun(state)).state.escort, { ...state.escort, px: state.escort.x, py: state.escort.y });
+      if (guard) for (const raider of state.enemies) if (raider.role === 'raider' && !raider.dead && raider.y > 200) killEnemy(state, raider);
+    }
+    assert.equal(state.escort, null); assert.equal(state.enemies.filter(enemy => enemy.role === 'raider').length, 0);
+    return { saved: seen.find(event => event.type === 'escort-saved'), lost: seen.some(event => event.type === 'escort-lost'), earned: state.credits - credits };
+  };
+  const guarded = fly(true), abandoned = fly(false);
+  assert(guarded.saved?.hull === 100 && !guarded.lost && guarded.earned >= guarded.saved.credits);
+  assert(abandoned.lost && !abandoned.saved);
+});
+
 check('three sectors of every circuit send a dreadnought well before the guardian', () => {
   for (const level of [3, 6, 9, 13, 16, 19]) for (let salt = 0; salt < 40; salt++) {
     const plan = sectorPlan(level, salt), entry = sectorEncounters(level, plan, salt).find(item => item.kind === 'dreadnought');
@@ -357,7 +377,7 @@ check('scheduled encounters launch inside the live budget across real sectors an
         const live = state.enemies.filter(enemy => !enemy.dead).length;
         peakAtLaunch = Math.max(peakAtLaunch, live);
         assert(live <= ENCOUNTER_BUDGET, `${event.kind} launches only into a bounded arena (${live})`);
-        assert(event.kind === 'gale' || state.enemies.filter(enemy => enemy.wave === ENCOUNTER_WAVE && !enemy.dead).length >= 1);
+        assert(NO_SHIPS.has(event.kind) || state.enemies.filter(enemy => enemy.wave === ENCOUNTER_WAVE && !enemy.dead).length >= 1);
         if (!saved.has(event.kind)) {
           saved.add(event.kind);
           const run = restoreRun(serializeRun(state));
