@@ -574,6 +574,8 @@ delete MISSIONS['check-broken'];
   assert.deepEqual(stored.veterans,progress.veterans);assert.equal(stored.tab,'skirmish');
   assert.deepEqual(readProgress('garbage'),emptyProgress());
   const lastLight=recordResult(emptyProgress(),{mission:{id:'last-light'}},{survival:420});assert.equal(lastLight.lastLight.best,420);
+  let assault=emptyProgress();for(const [status,time] of [['victory',900],['defeat',300],['victory',1100]])assault=recordResult(assault,{mission:{id:'spearhead'},difficulty:'hard'},{status,time});
+  assert.deepEqual(assault.spearhead,{hard:900});assert.deepEqual(readProgress({spearhead:{hard:-1,easy:'x',normal:70,bogus:5}}).spearhead,{normal:70});
   // Career totals count each finished operation once.
   let career=addToCareer(emptyCareer(),report,'k1');career=addToCareer(career,report,'k1');
   assert.equal(career.operations,1);assert.equal(career.victories,1);assert.equal(career.kills,report.kills);assert.equal(career.bestGrade,report.grade);

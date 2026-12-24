@@ -6,7 +6,7 @@
 import { replayGround, drawReplayFrame } from './replay.js';
 import { UNITS, BUILDINGS, RESEARCH, BUILDING_UPGRADES, MAP_PROFILES } from './sim.js';
 import { MISSIONS, CAMPAIGN, SKIRMISH_MODES, ARCHIVE } from './campaign.js';
-import { matchReport, matchTimeline, survivingVeterans, addToCareer, readCareer, today, dailySeed, recordDaily, readDaily, rivalName, rivalLabel, MEDALS } from './debrief.js';
+import { matchReport, matchTimeline, survivingVeterans, addToCareer, readCareer, today, dailySeed, dailyMode, recordDaily, readDaily, rivalName, rivalLabel, MEDALS } from './debrief.js';
 import { SUPPORT, RELAY_INCOME, SALVAGE_REACH } from './field.js';
 import { createObjectivesHud, menuObjective, clock } from './objectives-hud.js';
 
@@ -20,7 +20,7 @@ const $ = id => document.getElementById(id);
 
 // ---- Stored progress -------------------------------------------------------------------------------------
 
-export function emptyProgress() { return { version: 1, missions: {}, veterans: [], lastLight: { best: 0 }, tab: 'skirmish', selected: CAMPAIGN[0], difficulty: 'normal' }; }
+export function emptyProgress() { return { version: 1, missions: {}, veterans: [], lastLight: { best: 0 }, spearhead: {}, tab: 'skirmish', selected: CAMPAIGN[0], difficulty: 'normal' }; }
 // Accepts whatever storage returned and keeps only well-formed, bounded records.
 export function readProgress(value) {
   const progress = emptyProgress();
@@ -37,6 +37,7 @@ export function readProgress(value) {
   }
   if (Array.isArray(value.veterans)) progress.veterans = value.veterans.filter(v => v && Object.hasOwn(UNITS, v.role) && UNITS[v.role].role === v.role && UNITS[v.role].damage > 0 && Number.isInteger(v.kills) && v.kills >= 0 && v.kills <= 1000).slice(0, 12).map(({ role, kills }) => ({ role, kills }));
   if (Number.isFinite(value.lastLight?.best) && value.lastLight.best >= 0) progress.lastLight.best = value.lastLight.best;
+  for (const level of LEVELS) if (Number.isFinite(value.spearhead?.[level]) && value.spearhead[level] > 0) progress.spearhead[level] = value.spearhead[level];
   if (['campaign', 'skirmish'].includes(value.tab)) progress.tab = value.tab;
   if (CAMPAIGN.includes(value.selected)) progress.selected = value.selected;
   if (LEVELS.includes(value.difficulty)) progress.difficulty = value.difficulty;
@@ -51,10 +52,11 @@ function store(key, value) { try { localStorage.setItem(key, JSON.stringify(valu
 export const isUnlocked = (progress, id) => { const index = CAMPAIGN.indexOf(id), won = key => (progress.missions[key]?.wins || 0) > 0; return index === 0 || index > 0 && (won(CAMPAIGN[index - 1]) || won(id)); };
 const better = (a, b) => MEDALS.indexOf(a) > MEDALS.indexOf(b) ? a : b;
 // Folds a finished operation into campaign progress: medals and best times only improve, Dead Signal
-// survivors become the veterans Severance deploys, and Last Light keeps its best score.
+// survivors become the veterans Severance deploys, Last Light keeps its best score and Spearhead its fastest win at each level.
 export function recordResult(progress, s, report) {
   const next = readProgress(progress), id = s.mission?.id;
   if (id === 'last-light') { next.lastLight.best = Math.max(next.lastLight.best, report.survival || 0); return next; }
+  if (id === 'spearhead' && report.status === 'victory') next.spearhead[s.difficulty] = Math.min(next.spearhead[s.difficulty] ?? Infinity, report.time);
   if (!CAMPAIGN.includes(id)) return next;
   const record = next.missions[id] ?? { plays: 0, wins: 0, medal: null, best: null, grade: null };
   record.plays++;
@@ -244,18 +246,20 @@ export function createCampaign({ launch, focus, transmit, replay }) {
     const select = $('skirmish-mode');
     if (select.options.length !== SKIRMISH_MODES.length + 1) select.replaceChildren(new Option('Random', 'random', true, true), ...SKIRMISH_MODES.map(mode => new Option(mode.name, mode.id)));
     const mode = SKIRMISH_MODES.find(entry => entry.id === select.value);
-    $('mode-description').textContent = mode ? `${mode.description}${mode.id === 'lastLight' && progress.lastLight.best ? ` Best score ${fmt(progress.lastLight.best)}.` : ''}` : 'The sector seed chooses one of the four modes when you deploy.';
+    const fastest = LEVELS.filter(level => progress.spearhead[level]).map(level => `${LEVEL_NAMES[level]} ${clock(progress.spearhead[level])}`);
+    const best = mode?.id === 'lastLight' && progress.lastLight.best ? ` Best score ${fmt(progress.lastLight.best)}.` : mode?.id === 'spearhead' && fastest.length ? ` Fastest win: ${fastest.join(', ')}.` : '';
+    $('mode-description').textContent = mode ? `${mode.description}${best}` : 'The sector seed chooses one of the four modes when you deploy.';
   }
   $('skirmish-mode').addEventListener('change', renderModes);
 
   function renderDaily() {
     const day = today(), played = daily.day === day, streak = daily.won >= day - 1 ? daily.streak : 0;
     setText('daily-date', new Date(day * 86_400_000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' }));
-    setText('daily-status', [played ? `Best today ${fmt(daily.score)}, grade ${daily.grade}` : 'Not attempted yet', streak ? `${count(streak, 'day')} won in a row` : ''].filter(Boolean).join(' · '));
+    setText('daily-status', [SKIRMISH_MODES.find(mode => mode.id === dailyMode(day)).name, played ? `Best today ${fmt(daily.score)}, grade ${daily.grade}` : 'Not attempted yet', streak ? `${count(streak, 'day')} won in a row` : ''].filter(Boolean).join(' · '));
   }
   // The day's settings go through the setup form, so it shows what is being played.
   $('daily-start').addEventListener('click', () => {
-    const fixed = { difficulty: 'normal', 'map-size': 'standard', 'skirmish-mode': 'annihilation' };
+    const fixed = { difficulty: 'normal', 'map-size': 'standard', 'skirmish-mode': dailyMode(today()) };
     for (const id of ['player-race', 'enemy-race', 'difficulty', 'map-size', 'map-profile', 'environment', 'rival-doctrine', 'skirmish-mode']) {
       $(id).value = fixed[id] ?? 'random'; $(id).dispatchEvent(new Event('change'));
     }
