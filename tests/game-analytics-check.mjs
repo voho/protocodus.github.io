@@ -63,7 +63,7 @@ assert.equal('seed' in ash.events[0], false);
 const alpine = collector();
 const alpen = await functions('fun/alpen/js/main.js', ['trackRunStart', 'begin', 'restartRun'], {
   ...alpine, chapterNameAt, rider: { pos: { z: -200 } }, game: { mode: 'attract' },
-  input: { calm: noop }, audio: { start: noop, quiet: noop, muted: false }, music: { quiet: noop }, showMuted: noop,
+  input: { calm: noop }, audio: { start: noop, quiet: noop, muted: false }, music: { quiet: noop }, race: null, showMuted: noop,
   bootReady: false, contextLost: false, runStarted: false,
   curtainPointers: new Set(), curtainClickReady: false, curtainClickDevice: null,
   controllerNotice: { hidden: false },

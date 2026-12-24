@@ -17,6 +17,7 @@ node tests/rail-check.mjs
 node tests/bigair-check.mjs
 node tests/avalanche-check.mjs
 node tests/goals-check.mjs
+node tests/race-check.mjs
 node tests/music-check.mjs
 node tests/terrain-shadow-check.mjs
 node tests/terrain-worker-check.mjs

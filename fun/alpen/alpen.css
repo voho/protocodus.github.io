@@ -131,6 +131,10 @@ kbd {
 .ride-goals p { display: flex; justify-content: space-between; gap: 14px; }
 .ride-goals p > span + span { color: var(--muted); white-space: nowrap; }
 .ride-goals .meter { height: 2px; margin-top: 5px; }
+.race-clock { position: absolute; top: var(--top); left: 50%; transform: translateX(-50%); display: grid; justify-items: center; gap: 3px; font-variant-numeric: tabular-nums; }
+.race-clock strong { font-size: calc(var(--ui-label) * 2.2); font-weight: 600; }
+.race-clock span { font-size: var(--ui-copy); color: var(--accent); }
+.race-clock .ahead { color: #8fd0a8; }
 .ride-guide { position: absolute; right: var(--right); top: calc(var(--top) + 9.5em); font-size: var(--ui-copy); color: var(--accent); }
 .ride-hint { position: absolute; left: var(--left); bottom: calc(var(--bottom) + 2.2em); font-size: var(--ui-copy); color: var(--paper); }
 .ride-hint > span > span { margin: 0 9px; color: var(--muted); }
@@ -173,6 +177,11 @@ kbd {
    touch, which had no R key to press. */
 .restart-run { margin-top: 12px; padding: max(11px, 0.7em) max(21px, 1.35em); border: 1px solid var(--line); background: transparent; color: var(--paper); font-size: var(--ui-label); font-weight: 600; letter-spacing: 0.04em; cursor: pointer; transition: border-color 0.2s, color 0.2s; }
 .restart-run:hover, .restart-run:focus-visible { border-color: var(--accent); color: var(--accent); }
+.race-copy { margin: 12px 0 0 10px; padding: max(11px, 0.7em) max(16px, 1em); border: 0; background: none; color: var(--paper); font-size: var(--ui-label); font-weight: 600; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+.race-copy:hover { color: var(--accent); }
+.race-today { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 14px; color: var(--muted); font-size: var(--ui-label); }
+.race-today a { color: var(--accent); font-weight: 600; text-underline-offset: 4px; }
+.race-today a:hover { color: var(--paper); }
 .go-hint { margin-top: 11px; color: var(--muted); font-size: var(--ui-label); letter-spacing: 0.04em; }
 .menu-notice { margin-top: 14px; color: var(--accent); font-size: var(--ui-copy); }
 .controller-menu-hint { line-height: 1.6; }
@@ -251,6 +260,8 @@ body.touch:has(.curtain.on) .pad { visibility: hidden; }
 .pad-left, .pad-right { font-size: 18px; }
 body.touch .ride-goals, body.touch .ride-hint, body.touch .desktop-pause { display: none; }
 body.touch .restart-run, body.touch .control-guide summary, body.touch .curtain-footer .exit-link, body.touch .music-toggle { min-height: 44px; }
+/* Pause and sound have the top middle, so the clock goes under the score. */
+body.touch .race-clock { top: calc(var(--top) + 11em); left: var(--left); transform: none; justify-items: start; }
 body.touch .ride-charge { bottom: calc(max(18px, env(safe-area-inset-bottom)) + 140px); width: 144px; }
 body.touch .ride-tools { bottom: calc(max(18px, env(safe-area-inset-bottom)) + 140px); }
 /* The sound hint shares this row with the 144px charge meter. */

@@ -176,7 +176,10 @@ export const GRADE = {
      velocity, so a jump keeps whatever the takeoff earned and loses it again
      with the landing. */
   blurSpan: 10,
-  blurAmount: 0.007,
+  /* Down a third: at a hundred and forty kilometres an hour the old strength
+     smeared the whole forest either side into grey, and the forest going by
+     sharp is a better speed cue than the forest gone. */
+  blurAmount: 0.0045,
 };
 
 /* The only sky colour anything outside `weather.js` needs: the haze the

@@ -131,7 +131,9 @@
       <div class="go">
         <button class="drop-in" type="button" data-analytics-cta="curtain_drop_in" data-analytics-action="start"><span class="start-only">Drop in</span><span class="pause-only">Keep riding</span><svg class="drop-in-arrow" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 19 19 5M5 5h14v14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
         <button class="restart-run pause-only" type="button" data-analytics-cta="curtain_restart_run" data-analytics-action="restart">Restart from the last gate</button>
+        <button class="race-copy pause-only" type="button" data-race-copy data-analytics-cta="curtain_race_copy" data-analytics-action="share" hidden>Copy my time</button>
         <p class="go-hint"><span data-input-help="keyboard">Press Enter or click anywhere</span><span class="controller-menu-hint" data-input-help="gamepad">Stick / D-pad move · A select · B back<br>Start to ride</span><span data-input-help="touch">Tap anywhere to ride</span></p>
+        <p class="race-today"><a href="./" data-race data-analytics-cta="curtain_race" data-analytics-action="race">Race today's mountain</a><span class="start-only">3 km against the clock</span></p>
       </div>
 
       <section class="goals" data-goals data-analytics-ignore data-started="false" aria-label="Goals"></section>
@@ -153,6 +155,7 @@
         <div class="control-guide-content">
           <p class="guide-note">Clean riding holds a small multiplier. Tricks, butters and cocoa stops build it higher, and it fades when you stop. Falling costs most of it. The first clean landing of each grab type earns 12% extra points each run. Your first grab sets the type for that jump.</p>
           <p class="guide-note">Ride onto a rail, a box or a log to slide it; tap a turn to go across, and jump to leave. Built kickers pay by the metre. When an avalanche breaks, tuck.</p>
+          <p class="guide-note">Today's race is the same 3 km for everyone until midnight UTC. Beat your best and it rides beside you as a ghost.</p>
           <dl class="keys" data-input-help="keyboard">
             <div><dt>A · D / ← · →</dt><dd>Carve on snow. Spin in the air.</dd></div>
             <div><dt>Space</dt><dd>Hold to load the legs, release to jump.</dd></div>

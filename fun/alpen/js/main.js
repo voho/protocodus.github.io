@@ -39,6 +39,7 @@ import { createHuts } from './huts.js';
 import { createGoals, createGoalsPanel, KITS } from './goals.js';
 import { createAvalanche } from './avalanche.js';
 import { createBigAir } from './bigair.js';
+import { clockText, createRace, dayName, gapText, raceDay, today } from './race.js';
 import { createRails, RAIL_STEEL, RAIL_LOG } from './rails.js';
 import { createMountainLife } from './mountainLife.js';
 import {
@@ -113,7 +114,9 @@ const boot = {
 boot.step('engine');
 
 const seedParams = new URLSearchParams(window.location.search);
-const suppliedSeed = seedParams.get('seed');
+// A race is its date: the same mountain for everyone who opens it.
+const racing = raceDay(seedParams.get('race'));
+const suppliedSeed = racing ? `race-${racing}` : seedParams.get('seed');
 const runSeed = setWorldSeed(suppliedSeed || randomWorldSeed());
 const runCode = worldSeedCode(runSeed);
 
@@ -508,6 +511,75 @@ function goal(on, value = 1) {
   goals.save();
 }
 
+const race = racing ? createRace(THREE, shading, goalStore, racing) : null;
+if (race) scene.add(race.group);
+const raceClock = document.createElement('p');
+raceClock.className = 'race-clock';
+raceClock.hidden = true;
+raceClock.append(document.createElement('strong'), document.createElement('span'));
+hudRoot.querySelector('.ride-ui').append(raceClock);
+
+function showRace() {
+  const { time, gap } = race.clock;
+  const [clock, behind] = raceClock.children;
+  raceClock.hidden = false;
+  clock.textContent = clockText(time);
+  behind.textContent = gap === null ? '' : gapText(gap);
+  behind.classList.toggle('ahead', gap < 0);
+}
+
+const raceTagline = curtain.querySelectorAll('.tagline');
+const raceLink = curtain.querySelector('[data-race]');
+const raceCopy = curtain.querySelector('[data-race-copy]');
+function showRaceMenu() {
+  for (const line of raceTagline) line.textContent = `Race of ${dayName(race.day)}. ${race.status()}`;
+  raceCopy.hidden = !race.clock.best;
+}
+if (race) {
+  showRaceMenu();
+  curtain.querySelector('.restart-run').textContent = 'Restart the race';
+  raceLink.textContent = 'Leave the race and ride freely';
+  raceLink.nextElementSibling.remove();
+  hudRoot.querySelector('.ride-eyebrow span').textContent = '/ Race';
+}
+raceLink.href = race ? './' : `./?race=${today()}`;
+raceLink.addEventListener('click', (e) => e.stopPropagation());
+raceLink.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.stopPropagation(); });
+raceCopy.addEventListener('click', async (e) => {
+  e.stopPropagation();
+  try {
+    await navigator.clipboard.writeText(race.share(new URL(`?race=${race.day}`, window.location.href).href));
+    raceCopy.textContent = 'Copied';
+  } catch { raceCopy.textContent = 'Copying was blocked'; }
+});
+raceCopy.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();
+});
+
+function onRace(event) {
+  if (event.type === 'split') {
+    if (event.gap !== null) {
+      hud.banner(gapText(event.gap), 0, event.gap < 0 ? 'near' : 'warn',
+        { kicker: `${event.metres} m · against your best`, hold: 1.6 });
+      if (event.gap < 0) audio.chime(3); else audio.gateMiss();
+    }
+    return;
+  }
+  hud.banner(clockText(event.time), 0, 'near',
+    { kicker: event.medal ? `Finish · ${event.medal}` : 'Finish', hold: 4 });
+  if (event.record && event.previous !== null) {
+    hud.banner(`${(event.previous - event.time).toFixed(2)} s faster`, 0, 'near', { kicker: 'Your best run' });
+  }
+  audio.cheer(1);
+  goal('race');
+  if (event.medal) goal('medal');
+  if (event.medal === 'Gold') goal('gold');
+  window.protocodusAnalytics?.track('game_end', {
+    game_name: 'alpen', game_mode: 'race', result: event.medal ? 'win' : 'complete',
+    duration_seconds: Math.round(event.time),
+  });
+}
+
 /* ==========================================================================
    Game state
    ========================================================================== */
@@ -652,7 +724,7 @@ let contextLost = false;
 
 function trackRunStart(action) {
   window.protocodusAnalytics?.track('game_start', {
-    game_name: 'alpen', game_mode: 'freeride', level: chapterNameAt(rider.pos.z), action,
+    game_name: 'alpen', game_mode: race ? 'race' : 'freeride', level: chapterNameAt(rider.pos.z), action,
   });
 }
 
@@ -705,6 +777,7 @@ function pause() {
   persistBest(true);
   goals.save();
   goalsPanel.refresh();
+  if (race) showRaceMenu();
 }
 
 let lastPassedGate = null;
@@ -768,6 +841,7 @@ function restart(fullReset = false) {
   rails.reset();
   bigAir.reset();
   avalanche.reset(rider.pos.z);
+  race?.reset();
   mountainLife.reset(rider.pos.z);
   model.reset();
   shading.reset();
@@ -786,6 +860,7 @@ function restart(fullReset = false) {
 
 function newMountain() {
   const url = new URL(window.location.href);
+  url.searchParams.delete('race');
   url.searchParams.set('seed', worldSeedCode(randomWorldSeed()));
   window.location.assign(url);
 }
@@ -871,7 +946,7 @@ function restartRun() {
   music.quiet();
   audio.start();
   showMuted(audio.muted);
-  restart();
+  restart(!!race);   // the clock starts at the top or not at all
   trackRunStart('restart');
   game.mode = 'playing';
   pausedRendered = false;
@@ -1994,7 +2069,7 @@ function frame(now) {
        envelope beside `triggerStorm`, which also ignores calls while a front
        is still on the mountain, so this line can stay a plain rate. */
     if (game.mode === 'playing') {
-      if (Math.random() < dt / 180) { // on average one call every 3 minutes
+      if (!race && Math.random() < dt / 180) { // on average one call every 3 minutes
         weather.triggerStorm();
       }
     }
@@ -2113,6 +2188,13 @@ function frame(now) {
     huts.update(dt, rider, w, onCocoa);
     rails.update(rider.pos.z, w.night);
     bigAir.update(dt, rider, w.night, rider.state === 'air' && !!rider.kicker);
+    if (race) {
+      if (game.mode === 'playing') {
+        const event = race.update(dt, rider, w.night);
+        if (event) onRace(event);
+        showRace();
+      } else race.place(rider, w.night);
+    }
 
     const center = nearestCenter(rider.pos.x, rider.pos.z);
     const half = corridorHalfAt(rider.pos.z);
