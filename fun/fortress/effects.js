@@ -245,13 +245,9 @@ export function createEffects() {
     ],
     true,
   );
-  const magic = lightSprite([
-    [0, '#efffcddb'],
-    [0.26, '#c1ecc782'],
-    [0.68, '#89bfc136'],
-    [1, '#9adbd000'],
-  ]);
   const violet = lightSprite([[0, '#f2dcff'], [0.14, '#c897ffdf'], [0.43, '#9453dd6b'], [1, '#623eaa00']]);
+  const rime = lightSprite([[0, '#ffffff'], [0.2, '#d2f3ffd9'], [0.55, '#86cbf06b'], [1, '#5aa6dc00']]);
+  const mist = lightSprite([[0, '#eaf9ff8c'], [0.6, '#c9e9f94d'], [1, '#b8def200']], true);
   const vortices = Array.from({ length: 4 }, () => ({ end: -1 }));
   let nextVortex = 0;
   const particles = Array.from({ length: MAX_PARTICLES }, () => ({}));
@@ -343,6 +339,7 @@ export function createEffects() {
     flash.radius = radius;
     flash.magical = magical;
     flash.arcane = arcane;
+    flash.frost = false;
     flash.start = time;
     flash.end = time + (magical ? 0.68 : 0.55);
     kick(magical ? 1.6 : 2.2 + radius / 39, e.x);
@@ -508,6 +505,69 @@ export function createEffects() {
       earthBurst(e);
       return;
     }
+    if (e.type === 'ward-hit' || e.type === 'ward-burn' || e.type === 'ward-raise') {
+      const count = reduced ? 3 : e.type === 'ward-burn' ? 16 : 7;
+      for (let i = 0; i < count; i++) {
+        const a = random() * TAU, speed = 26 + random() * 80;
+        particle(i % 2 ? 'twinkle' : 'spark', e.x, e.y, Math.cos(a) * speed, Math.sin(a) * speed, 1.5 + random() * 1.3,
+          0.35 + random() * 0.45, ['#f0dcff', '#c08bff', '#b7efff'][i % 3]);
+      }
+      return;
+    }
+    if (e.type === 'ward-break') {
+      // The dome comes apart all around its rim.
+      const count = reduced ? 8 : 46;
+      for (let i = 0; i < count; i++) {
+        const a = i / count * TAU + random() * 0.1, x = Math.cos(a), y = Math.sin(a);
+        particle(i % 3 ? 'glass' : 'twinkle', e.x + x * e.radius, e.y + y * e.radius, x * (30 + random() * 70), y * (30 + random() * 60) - 20,
+          1.8 + random() * 2.6, 0.5 + random() * 0.6, ['#dcbcff', '#a86dff', '#f4e6ff'][i % 3]);
+      }
+      kick(1.7, e.x);
+      return;
+    }
+    if (e.type === 'armor-break') {
+      kick(1.2, e.x);
+      for (let i = 0; i < (reduced ? 3 : 13); i++) {
+        const a = random() * TAU, speed = 50 + random() * 90;
+        particle(i % 3 ? 'spark' : 'wood', e.x, e.y - 3, Math.cos(a) * speed, Math.sin(a) * speed - 30, 1.7 + random() * 1.8,
+          0.4 + random() * 0.4, i % 3 ? fragmentColors.steel[i % 3] : '#93402f');
+      }
+      return;
+    }
+    if (e.type === 'scatter') {
+      for (let i = 0; i < (reduced ? 2 : 9); i++) {
+        const a = random() * TAU;
+        particle(i % 3 ? 'wood' : 'dust', e.x, e.y, Math.cos(a) * 60, Math.sin(a) * 60, i % 3 ? 1.6 : 9, 0.4 + random() * 0.3, '#c99a5e');
+      }
+      return;
+    }
+    if (e.type === 'frost') {
+      const flash = flashes[nextFlash];
+      nextFlash = (nextFlash + 1) % flashes.length;
+      Object.assign(flash, { x: e.x, y: e.y, radius: e.radius * 0.9, magical: false, arcane: false, frost: true, start: time, end: time + 0.7 });
+      kick(1.6, e.x);
+      for (let i = 0; i < (reduced ? 6 : 44); i++) {
+        const a = random() * TAU, speed = e.radius * (0.6 + random() * 1.3);
+        particle(i % 4 ? 'glass' : 'twinkle', e.x, e.y, Math.cos(a) * speed, Math.sin(a) * speed, 1.3 + random() * 2.2,
+          0.4 + random() * 0.6, ['#f4fdff', '#aee6ff', '#d3f4ff'][i % 3]);
+      }
+      for (let i = 0; i < (reduced ? 3 : 16); i++) {
+        const a = random() * TAU, reach = e.radius * random() * 0.7;
+        particle('rime', e.x + Math.cos(a) * reach, e.y + Math.sin(a) * reach, Math.cos(a) * 26, Math.sin(a) * 16 + 6,
+          e.radius * (0.2 + random() * 0.17), 1 + random() * 1.1);
+      }
+      return;
+    }
+    if (e.type === 'engine-hit' || e.type === 'engine-wreck') {
+      const wreck = e.type === 'engine-wreck';
+      kick(wreck ? 5.5 : 3.2, e.x);
+      for (let i = 0; i < (reduced ? 4 : wreck ? 34 : 15); i++) {
+        const a = -Math.PI * random(), speed = 50 + random() * (wreck ? 170 : 100);
+        particle(i % 4 ? 'wood' : 'dust', e.x + (random() - 0.5) * 60, e.y + (random() - 0.5) * 30, Math.cos(a) * speed, Math.sin(a) * speed,
+          i % 4 ? 1.8 + random() * 2.2 : 13, 0.6 + random() * 0.7, fragmentColors.wood[i % 3]);
+      }
+      return;
+    }
     if (e.type === 'wall-fall') {
       const count = reduced ? 1 : 4;
       for (let i = 0; i < count; i++) {
@@ -559,6 +619,10 @@ export function createEffects() {
       return;
     }
     if (e.type === 'faint') {
+      if (e.frozen) for (let i = 0; i < (reduced ? 3 : 14); i++) {
+        const a = random() * TAU;
+        particle('glass', e.x, e.y, Math.cos(a) * 95, Math.sin(a) * 85 - 40, 1.6 + random() * 2, 0.5 + random() * 0.5, fragmentColors.glass[i % 3]);
+      }
       for (let i = 0; i < (reduced ? 2 : 8); i++) {
         const a = random() * TAU;
         particle(
@@ -845,8 +909,9 @@ export function createEffects() {
       if (shot.flameRadius) add(shot.x, shot.y, 125, 0.95);
       else if (sim.remoteBombs.has(shot)) add(shot.x, shot.y, 58, 0.75);
     }
+    for (const pot of sim.firePots) add(pot.x, pot.y, 70, 0.8);
     // The garrison carries enough light to stay in sight.
-    for (const guard of sim.guards) add(guard.x, guard.y, 46, 0.42);
+    for (const guard of sim.guards) add(guard.x, guard.y, guard.ward?.up ? 95 : 46, guard.ward?.up ? 0.6 : 0.42);
     // Each crew works by a lantern after dark.
     for (const sling of Object.values(sim.level.catapults)) add(sling.x, sling.y + 24, 150, 0.68);
     glows.length = n;
@@ -871,13 +936,13 @@ export function createEffects() {
       const flashOpacity = fade(age / 0.055) * (1 - age) ** (light.magical ? 1.5 : 2.8);
       const reach = light.radius * (0.94 + Math.sqrt(age) * 0.58);
       ctx.globalAlpha = flashOpacity * (0.48 + exposure * 0.35) * (front ? 0.77 : 1) * (reduced ? 0.44 : 1);
-      glow(ctx, light.arcane ? violet : firelight, light.x, light.y - age * 7, reach);
+      glow(ctx, light.frost ? rime : light.arcane ? violet : firelight, light.x, light.y - age * 7, reach);
       if (!front) {
         const ground = surfaceY(light.x);
         const land = clamp(1 - Math.abs(ground - light.y) / reach, 0, 1);
         if (land > 0.12) {
           ctx.globalAlpha *= land;
-          glow(ctx, light.arcane ? violet : hot, light.x, ground + 1, reach * 0.78, reach * 0.095);
+          glow(ctx, light.frost ? rime : light.arcane ? violet : hot, light.x, ground + 1, reach * 0.78, reach * 0.095);
         }
       }
     }
@@ -891,7 +956,7 @@ export function createEffects() {
       if (!light.magical && !reduced) {
         const r = Math.max(0.1, light.radius * (0.07 + (1 - (1 - age) ** 3) * 0.92));
         ctx.globalAlpha = (1 - age) ** 2.4 * 0.7;
-        ctx.strokeStyle = light.arcane ? '#ddbcff' : '#ffedae';
+        ctx.strokeStyle = light.frost ? '#d8f5ff' : light.arcane ? '#ddbcff' : '#ffedae';
         ctx.lineWidth = 0.6 + (1 - age) * 1.75;
         ctx.beginPath();
         ctx.arc(light.x, light.y, r, 0, TAU);
@@ -906,7 +971,7 @@ export function createEffects() {
       }
       if (age < 0.4) {
         ctx.globalAlpha = fade(age / 0.05) * (1 - age / 0.4) * (reduced ? 0.38 : 0.92);
-        glow(ctx, light.arcane ? violet : hot, light.x, light.y, light.radius * (light.magical ? 0.31 : 0.38));
+        glow(ctx, light.frost ? rime : light.arcane ? violet : hot, light.x, light.y, light.radius * (light.magical ? 0.31 : 0.38));
       }
     }
   }
@@ -1128,11 +1193,11 @@ export function createEffects() {
         ctx.rotate(p.roll);
         ctx.drawImage(soots[phase], p.plume * plumes.w, 0, plumes.w, plumes.h, -size * 1.15, -size * 1.3, size * 2.3, size * 2.6);
         ctx.restore();
-      } else if (p.kind === 'dust' || p.kind === 'powder' || p.kind === 'smoke' || p.kind === 'poof') {
-        const sprite = p.kind === 'powder' ? (p.color === 'stone' ? dusts[phase] : powder[p.color]) : p.kind === 'dust' ? dusts[phase] : p.kind === 'smoke' ? smokes[phase] : magic;
-        ctx.globalAlpha = fade(age / 0.16) * (1 - age) * (p.kind === 'poof' ? 1 : 0.64);
+      } else if (p.kind === 'dust' || p.kind === 'powder' || p.kind === 'smoke' || p.kind === 'rime') {
+        const sprite = p.kind === 'powder' ? (p.color === 'stone' ? dusts[phase] : powder[p.color]) : p.kind === 'dust' ? dusts[phase] : p.kind === 'smoke' ? smokes[phase] : mist;
+        ctx.globalAlpha = fade(age / 0.16) * (1 - age) * (p.kind === 'rime' ? 0.9 : 0.64);
         const size = p.size * (0.48 + Math.sqrt(age) * 1.05);
-        glow(ctx, sprite, p.x, p.y, size, size * (p.kind === 'poof' ? 1 : 0.86));
+        glow(ctx, sprite, p.x, p.y, size, size * 0.86);
       } else if (p.kind === 'spark' || p.kind === 'ember') {
         ctx.strokeStyle = p.color;
         ctx.lineWidth = Math.min(1.3, p.size * 0.55);

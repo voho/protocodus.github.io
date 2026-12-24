@@ -643,7 +643,7 @@ for (const burning of [false, true]) {
 }
 
 function openGroundShot(ammo) {
-  const sim = new FortressSimulation('small', 1),
+  const sim = new FortressSimulation('small', 1, 3),
     initial = sim.terrain;
   const pristine = JSON.stringify(initial);
   const distant = sim.hills.at(-2);

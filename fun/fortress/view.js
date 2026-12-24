@@ -422,26 +422,24 @@ export function createView(field, panorama, source, hud) {
       crewPan = { value: center, velocity: crewPan?.velocity ?? 0, target };
     },
     dragged: () => moved,
-    async prepareSkies(images) {
+    async prepareSky(image) {
       // The blurred, desaturated sky is shared by every phase and seed. Bake it
-      // during preflight so changing fortresses never filters a 4K image on the play thread.
+      // before its first fort opens, so play never filters a 4K image.
       const density = devicePixelRatio || 1;
       const pixelsWide = Math.min(3840, Math.max(innerWidth, screen.width) * density);
       const pixelsHigh = Math.min(2560, Math.max(innerHeight, screen.height) * density);
-      for (const image of images) {
-        const iw = image.naturalWidth;
-        const shelf = image.naturalHeight * GROUND_FRACTION;
-        const scale = Math.min(1, 2560 / iw, Math.max(pixelsWide / iw, pixelsHigh * 0.81 / shelf));
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.round(iw * scale);
-        canvas.height = Math.round(shelf * scale);
-        const c = canvas.getContext('2d', { alpha: false });
-        c.filter = 'saturate(.69) contrast(.88) blur(' + Math.min(2.4, pixelsWide / 1450).toFixed(2) + 'px)';
-        c.drawImage(image, 0, 0, iw, shelf, -1, -1, canvas.width + 2, canvas.height + 2);
-        // Snapshot flushes the deferred filters before controls become interactive.
-        const sky = typeof createImageBitmap === 'function' ? await createImageBitmap(canvas).catch(() => canvas) : canvas;
-        atmosphericSkies.set(image, sky);
-      }
+      const iw = image.naturalWidth;
+      const shelf = image.naturalHeight * GROUND_FRACTION;
+      const scale = Math.min(1, 2560 / iw, Math.max(pixelsWide / iw, pixelsHigh * 0.81 / shelf));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(iw * scale);
+      canvas.height = Math.round(shelf * scale);
+      const c = canvas.getContext('2d', { alpha: false });
+      c.filter = 'saturate(.69) contrast(.88) blur(' + Math.min(2.4, pixelsWide / 1450).toFixed(2) + 'px)';
+      c.drawImage(image, 0, 0, iw, shelf, -1, -1, canvas.width + 2, canvas.height + 2);
+      // Snapshot flushes the deferred filters before controls become interactive.
+      const sky = typeof createImageBitmap === 'function' ? await createImageBitmap(canvas).catch(() => canvas) : canvas;
+      atmosphericSkies.set(image, sky);
     },
     frame(phaseName, variant, image, sections) {
       if (source !== image) {

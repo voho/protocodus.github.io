@@ -1,4 +1,5 @@
-import { drawOrcPart, drawOrcBoot, crossbowTip, orcUnit, shootingPose } from './orc-art.js';
+import { drawOrcPart, drawOrcBoot, drawFigure, paintShield, paintCape, paintRegalia, crossbowTip, orcUnit, shootingPose } from './orc-art.js';
+import { createFoes, drawFrost } from './foes.js';
 import { drawRoof, prepareRoofArt } from './roofs.js';
 import { createEffects } from './effects.js';
 import { createInterior } from './interior.js';
@@ -138,7 +139,7 @@ function bomb(ctx, r, big, t = 0) {
 }
 
 const ammunition = new Map(
-  ['small-stone', 'big-stone', 'small-bomb', 'big-bomb', 'siege-bomb', 'magic-bomb'].map((id) => {
+  ['small-stone', 'big-stone', 'small-bomb', 'big-bomb', 'siege-bomb', 'magic-bomb', 'scatter-shot', 'frost-orb'].map((id) => {
     const image = new Image();
     image.src = new URL('./assets/ammo-' + id + '.webp', import.meta.url).href;
     return [id, image];
@@ -838,11 +839,17 @@ function drawTorch(ctx, b) {
   line(ctx, '#b9a684', 0.8, -2.3, -7, 2.1, -7);
 }
 
-function drawCatapult(ctx, ammo, time, recovery, ready, theme, reduced, contact, active, distant) {
+function drawCatapult(ctx, ammo, time, recovery, ready, theme, reduced, contact, active, distant, wrecked) {
   const recoil =
     !reduced && recovery < 0.54 ? Math.sin((Math.PI * recovery) / 0.54) * (1 - recovery / 0.54) * 2.7 : 0;
   ctx.save();
   ctx.translate(-recoil, 0);
+  if (wrecked) {
+    // One axle has gone. The frame settles on its hub.
+    ctx.translate(108, GROUND);
+    ctx.rotate(-0.13);
+    ctx.translate(-108, -GROUND + 7);
+  }
   ctx.drawImage(contact, 24, GROUND - 3, 168, 8);
   const baseX = 29,
     baseY = 293,
@@ -859,7 +866,7 @@ function drawCatapult(ctx, ammo, time, recovery, ready, theme, reduced, contact,
     recovery < 0.16
       ? -Math.sin(((recovery / 0.16) * Math.PI) / 2) * 1.15
       : -Math.pow((1 - recovery) / 0.84, 2) * 1.15;
-  const theta = rest + flick;
+  const theta = rest + flick + (wrecked ? 0.34 : 0);
   const armX = -armW * 0.307, armY = -armH * 0.378;
   if (active) {
     // Both rims sit behind both sprites, so the arm crossing the chassis
@@ -999,7 +1006,26 @@ function drawGuard(ctx, b, t, launchAge, reduced, screenScale, shotTime, keepCen
       : age < 0.15 ? 2 : age < 0.28 ? 1 : 0;
     pose = shootingPose(reduced ? 1 : frame, Math.atan2(Math.sin(aim), Math.abs(Math.cos(aim))));
   }
-  const unit = orcUnit(b.height, screenScale);
+  const unit = orcUnit(b.height, screenScale) * (b.role === 'warlord' ? 1.26 : 1);
+  if (b.role === 'shaman' || b.role === 'bomber') {
+    const casting = b.ward && (!b.ward.up || shotTime - b.ward.hitAt < 0.5 || shotTime - b.ward.raisedAt < 0.8 && b.ward.raisedAt >= 0);
+    const figure = b.role === 'shaman' ? (casting ? 'shaman-cast' : 'shaman')
+      : b.windupAt !== undefined ? 'bomber-windup' : shotTime - b.threwAt < 0.45 ? 'bomber-throw' : 'bomber';
+    const face = b.windupAt !== undefined || shotTime - b.threwAt < 0.45 ? (b.targetSide === 'left' ? -1 : 1) : watchingLeft ? -1 : 1;
+    ctx.save();
+    ctx.translate(0, foot);
+    ctx.scale(face, 1);
+    drawFigure(ctx, figure, unit);
+    ctx.restore();
+    return;
+  }
+  if (b.role === 'warlord') {
+    ctx.save();
+    ctx.translate(0, foot);
+    ctx.scale(facing * unit, unit);
+    paintCape(ctx, reduced ? 0 : Math.sin(t * 1.7) * 6);
+    ctx.restore();
+  }
   if (b.rig && !b.rig.resting) {
     const c = Math.cos(b.angle), s = Math.sin(b.angle);
     for (let i = 0; i < b.rig.legs.length; i++) {
@@ -1022,6 +1048,11 @@ function drawGuard(ctx, b, t, launchAge, reduced, screenScale, shotTime, keepCen
     drawOrcBoot(ctx, 1, unit);
   }
   drawOrcPart(ctx, pose, unit);
+  if (b.role === 'warlord' || (b.role === 'shield' && b.armor)) {
+    ctx.scale(unit, unit);
+    if (b.role === 'warlord') paintRegalia(ctx);
+    else paintShield(ctx);
+  }
   ctx.restore();
 }
 
@@ -1068,6 +1099,7 @@ export function createRenderer(canvas) {
   const interior = createInterior();
   const lighting = createLighting();
   const tumblers = createTumblers();
+  const foes = createFoes();
   charcoal ||= paintCharcoal();
   prepareRoofArt();
   const backdrop = document.getElementById('scenery');
@@ -1114,6 +1146,7 @@ export function createRenderer(canvas) {
     weather.reset();
     interior.reset();
     tumblers.reset();
+    foes.reset();
     state.stairFloors = null;
     stamps = new WeakMap();
     blockStamps.clear();
@@ -1175,6 +1208,7 @@ export function createRenderer(canvas) {
     }
     const events = options.events ? options.events.slice() : [];
     interior.update(sim, dt, events);
+    foes.updateCries(events, dt);
     if (!reducedMotion) tumblers.update(events, dt, (x) => sim.terrainHeight(x));
     for (const event of events) {
       if (event.type !== 'launch') continue;
@@ -1223,14 +1257,15 @@ export function createRenderer(canvas) {
     for (const side of launcherSides) {
       const sling = sim.level?.catapults?.[side];
       if (!sling || sling.x + 155 < view.x || sling.x - 155 > view.x + view.width) continue;
+      const wrecked = sim.engines[side].hull <= 0;
       const recovery = sim.recovery(side);
       ctx.save();
       ctx.translate(sling.x, sling.y);
       if (side === 'right') ctx.scale(-1, 1);
       // The cached chassis, arm and crew artwork share this local cup position.
       ctx.translate(-160, -326);
-      drawCatapult(ctx, ammo, ambientTime, recovery, recovery === 1,
-        sim.themeIndex ?? sim.levelIndex, reducedMotion, state.contactShadow, side === sim.side, cssW / view.width < 0.65);
+      drawCatapult(ctx, ammo, ambientTime, recovery, recovery === 1 && !wrecked,
+        sim.themeIndex ?? sim.levelIndex, reducedMotion, state.contactShadow, side === sim.side && !wrecked, cssW / view.width < 0.65, wrecked);
       ctx.restore();
     }
     state.stairFloors ||= bodies.filter((b) => b.stairs);
@@ -1282,11 +1317,14 @@ export function createRenderer(canvas) {
       else if (b.kind === 'projectile' && !b.vertices) drawAmmo(ctx, b.material, b.radius || b.width / 2, ambientTime, true);
       else if (b.kind === 'fragment' || b.detail === 'split-shot') drawFragment(ctx, b, pieceStamp(b));
       else drawBlock(ctx, b, ambientTime, wind, pieceStamp(b));
+      if (b.frozenUntil > sim.time) drawFrost(ctx, b, sim.time);
     }
     ctx.restore();
     tumblers.draw(ctx, cssW / view.width);
     lighting.draw(ctx, sim, view, effects.lightSources(sim));
     drawGuardBolts(ctx, sim, reducedMotion, cssW / view.width);
+    foes.drawPots(ctx, sim);
+    foes.drawWards(ctx, sim, t, reducedMotion);
     if (options.aiming !== false) {
       // A gust changes the upcoming arc even while the pointer stays still.
       const windFrame = sim.level?.gust ? Math.floor(sim.weatherTick / 6) : 0;
@@ -1300,6 +1338,11 @@ export function createRenderer(canvas) {
     }
     weather.drawAir(ctx, sim, bodies, view, t, reducedMotion, wind, cssW, true);
     effects.drawFront(ctx);
+    // Lettering keeps its size on the screen while the camera moves in and out.
+    const lettering = clamp(0.9 * view.width / cssW, 0.35, 2.2);
+    foes.drawEngines(ctx, sim, lettering);
+    foes.drawWarnings(ctx, sim, lettering);
+    foes.drawCries(ctx, view, lettering, reducedMotion);
     ctx.restore();
   }
   return { draw, reset, prepare };

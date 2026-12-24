@@ -59,24 +59,9 @@ function paintPose(ctx, pose) {
   ctx.restore();
 }
 
-function bake() {
-  const art = document.createElement('canvas');
-  art.width = cellW * columns;
-  art.height = cellH * Math.ceil((rightBoot + 1) / columns);
+// A pale rim and a soft shadow keep the figures readable against timber.
+function outlined(art) {
   const ctx = art.getContext('2d');
-  ctx.imageSmoothingQuality = 'high';
-  for (let i = 0; i <= rightBoot; i++) {
-    ctx.setTransform(scale, 0, 0, scale, (i % columns) * cellW + footX * scale,
-      Math.floor(i / columns) * cellH + footY * scale);
-    if (i < leftBoot) paintPose(ctx, poses[i]);
-    else {
-      // Overlap the tunic hem. The two boot sprites can also follow the ragdoll.
-      const isLeft = i === leftBoot;
-      ctx.scale(-1, 1);
-      cut(ctx, isLeft ? 355 : 69, 753, isLeft ? 289 : 286, 247,
-        isLeft ? -.43 : -83, -68, isLeft ? 83.43 : 82.57, 68);
-    }
-  }
   const mask = document.createElement('canvas');
   mask.width = art.width;
   mask.height = art.height;
@@ -97,8 +82,212 @@ function bake() {
   return art;
 }
 
+function bake() {
+  const art = document.createElement('canvas');
+  art.width = cellW * columns;
+  art.height = cellH * Math.ceil((rightBoot + 1) / columns);
+  const ctx = art.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  for (let i = 0; i <= rightBoot; i++) {
+    ctx.setTransform(scale, 0, 0, scale, (i % columns) * cellW + footX * scale,
+      Math.floor(i / columns) * cellH + footY * scale);
+    if (i < leftBoot) paintPose(ctx, poses[i]);
+    else {
+      // Overlap the tunic hem. The two boot sprites can also follow the ragdoll.
+      const isLeft = i === leftBoot;
+      ctx.scale(-1, 1);
+      cut(ctx, isLeft ? 355 : 69, 753, isLeft ? 289 : 286, 247,
+        isLeft ? -.43 : -83, -68, isLeft ? 83.43 : 82.57, 68);
+    }
+  }
+  return outlined(art);
+}
+
+// Tradesmen share the painted body. Their dyed tunics are recoloured once, and
+// what they carry is painted over it. All coordinates are the poses' own.
+const INK = '#17150f';
+const dyes = { shaman: [0.60, 0.42, 0.98], bomber: [0.88, 0.62, 0.22] };
+function dyedBody(dye, lift) {
+  const canvas = document.createElement('canvas');
+  canvas.width = cellW;
+  canvas.height = cellH;
+  const c = canvas.getContext('2d', { willReadFrequently: true });
+  c.setTransform(scale, 0, 0, scale, footX * scale, footY * scale);
+  c.scale(-1, 1);
+  cut(c, 355, 753, 289, 247, -.43, -68, 83.43, 68);
+  cut(c, 69, 753, 286, 247, -83, -68, 82.57, 68);
+  cut(c, 69, 23, 575, 762, -83, -bodyHeight + lift, 166, 210 - lift);
+  const image = c.getImageData(0, 0, cellW, cellH), p = image.data;
+  for (let i = 0; i < p.length; i += 4) {
+    const r = p[i], g = p[i + 1], b = p[i + 2];
+    // Rust-red cloth only: skin is green, the armour grey, the leather dull.
+    const cloth = Math.min(1, Math.max(0, (r - g * 1.42) / 34)) * Math.min(1, Math.max(0, (r - b * 1.3) / 30));
+    if (!cloth) continue;
+    const value = Math.min(255, r * 1.25);
+    p[i] += (value * dye[0] - r) * cloth;
+    p[i + 1] += (value * dye[1] - g) * cloth;
+    p[i + 2] += (value * dye[2] - b) * cloth;
+  }
+  c.putImageData(image, 0, 0);
+  return canvas;
+}
+
+function path(c, points, fill, width = 4) {
+  c.beginPath();
+  points.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
+  c.closePath();
+  c.fillStyle = fill;
+  c.fill();
+  if (!width) return;
+  c.strokeStyle = INK;
+  c.lineWidth = width;
+  c.lineJoin = 'round';
+  c.stroke();
+}
+function stick(c, x, y, endX, endY, width, color) {
+  for (const [w, tone] of [[width + 6, INK], [width, color]]) {
+    c.beginPath();
+    c.moveTo(x, y);
+    c.lineTo(endX, endY);
+    c.lineWidth = w;
+    c.lineCap = 'round';
+    c.strokeStyle = tone;
+    c.stroke();
+  }
+}
+function fist(c, x, y) {
+  c.beginPath();
+  c.arc(x, y, 13, 0, 7);
+  c.fillStyle = '#76a945';
+  c.fill();
+  c.lineWidth = 4;
+  c.strokeStyle = INK;
+  c.stroke();
+}
+function staff(c, x, tilt, raised) {
+  c.save();
+  c.translate(x, -118 - raised);
+  c.rotate(tilt);
+  stick(c, 0, 112, 0, -116, 9, '#7b5a39');
+  path(c, [[-17, -112], [-27, -146], [-8, -132], [0, -168], [9, -132], [28, -146], [17, -112]], '#d9cfae');
+  const orb = c.createRadialGradient(-5, -130, 2, 0, -124, 19);
+  orb.addColorStop(0, '#fdf6ff'); orb.addColorStop(0.45, '#c48bff'); orb.addColorStop(1, '#5a2fa6');
+  c.beginPath(); c.arc(0, -124, 16, 0, 7); c.fillStyle = orb; c.fill();
+  c.lineWidth = 3.4; c.strokeStyle = INK; c.stroke();
+  path(c, [[-6, -92], [-22, -76], [-13, -58], [-4, -76]], '#a3463a', 3);
+  path(c, [[6, -92], [20, -72], [10, -56], [3, -76]], '#d5a74e', 3);
+  fist(c, 0, 0);
+  c.restore();
+}
+export function paintFirePot(c, x, y, r) {
+  c.save();
+  c.translate(x, y);
+  c.scale(r / 26, r / 26);
+  const clay = c.createRadialGradient(-9, -8, 2, 0, 2, 28);
+  clay.addColorStop(0, '#e39a5e'); clay.addColorStop(0.5, '#a9552f'); clay.addColorStop(1, '#5b2a1d');
+  c.beginPath(); c.ellipse(0, 3, 26, 24, 0, 0, 7); c.fillStyle = clay; c.fill();
+  c.lineWidth = 4; c.strokeStyle = INK; c.stroke();
+  c.fillStyle = '#d7b56b'; c.fillRect(-24, -2, 48, 5);
+  path(c, [[-12, -18], [-15, -29], [15, -29], [12, -18]], '#7c4027', 3.6);
+  path(c, [[-10, -29], [-15, -44], [-5, -40], [1, -58], [8, -42], [16, -46], [10, -29]], '#ff9a2e', 0);
+  path(c, [[-5, -29], [-6, -38], [1, -46], [7, -37], [5, -29]], '#fff0a0', 0);
+  c.restore();
+}
+
+export const figures = ['shaman', 'shaman-cast', 'bomber', 'bomber-windup', 'bomber-throw'];
+let figureSheet;
+function bakeFigures() {
+  const canvas = document.createElement('canvas');
+  canvas.width = cellW * figures.length;
+  canvas.height = cellH;
+  const c = canvas.getContext('2d');
+  c.imageSmoothingQuality = 'high';
+  figures.forEach((name, i) => {
+    const place = () => c.setTransform(scale, 0, 0, scale, i * cellW + footX * scale, footY * scale);
+    const role = name.split('-')[0], lift = name.endsWith('windup') ? 5 : 0;
+    if (role === 'shaman') {
+      place();
+      upperArm(c, 46, -146, 72, name === 'shaman' ? -118 : -150);
+    }
+    c.setTransform(1, 0, 0, 1, i * cellW, 0);
+    c.drawImage(dyedBody(dyes[role], lift), 0, 0);
+    place();
+    if (role === 'shaman') {
+      // A bone necklace and a hood of feathers over the helmet.
+      for (const [x, y] of [[-34, -132], [-20, -124], [-6, -121], [8, -122], [22, -127]]) path(c, [[x - 5, y], [x + 5, y], [x, y + 17]], '#efe5c6', 2.6);
+      for (const [x, tilt, color] of [[-34, -0.5, '#7e55c9'], [-16, -0.22, '#d6a848'], [4, 0.05, '#7e55c9'], [23, 0.3, '#d6a848']]) {
+        c.save(); c.translate(x, -252); c.rotate(tilt);
+        path(c, [[-6, 4], [-10, -24], [0, -46], [9, -24], [6, 4]], color, 3.4);
+        c.restore();
+      }
+      staff(c, 74, name === 'shaman' ? 0.05 : 0.2, name === 'shaman' ? 0 : 36);
+      upperArm(c, -48, -146, -64, -98);
+      fist(c, -64, -92);
+    } else {
+      // Raised arms swing from the shoulders to the pot, then follow through.
+      const [handX, handY] = name === 'bomber' ? [30, -96] : name === 'bomber-windup' ? [-4, -238] : [92, -190];
+      if (name !== 'bomber-throw') paintFirePot(c, handX, handY - (name === 'bomber' ? 4 : 22), name === 'bomber' ? 31 : 28);
+      upperArm(c, -50, -148, handX - 26, handY + 4);
+      upperArm(c, 48, -148, handX + 24, handY + 4);
+      fist(c, handX - 26, handY + 4);
+      fist(c, handX + 24, handY + 4);
+      path(c, [[-66, -150], [-52, -160], [54, -84], [44, -72]], '#4b3626', 3);
+      for (const t of [0.2, 0.45, 0.7]) paintFirePot(c, -60 + t * 110, -152 + t * 72, 9);
+    }
+  });
+  return outlined(canvas);
+}
+export function drawFigure(ctx, name, unit) {
+  const i = figures.indexOf(name);
+  if (!figureSheet || i < 0) return;
+  ctx.drawImage(figureSheet, i * cellW, 0, cellW, cellH, -footX * unit, -footY * unit, cellW * unit / scale, cellH * unit / scale);
+}
+
+// A riveted tower shield, held out toward the enemy.
+export function paintShield(c) {
+  const steel = c.createLinearGradient(20, 0, 98, 0);
+  steel.addColorStop(0, '#98a7ae'); steel.addColorStop(0.45, '#6d7f8b'); steel.addColorStop(1, '#3d4b57');
+  path(c, [[26, -186], [58, -198], [92, -186], [95, -60], [60, -20], [24, -60]], steel, 6);
+  path(c, [[36, -174], [58, -183], [82, -174], [84, -66], [60, -38], [35, -66]], '#8a3a2d', 3);
+  path(c, [[59, -183], [82, -174], [84, -66], [60, -38]], '#6b2b24', 0);
+  path(c, [[44, -128], [60, -150], [76, -128], [70, -98], [60, -88], [50, -98]], '#e3cf98', 3);
+  c.fillStyle = INK;
+  for (const x of [52, 63]) { c.beginPath(); c.arc(x + 2, -121, 5, 0, 7); c.fill(); }
+  c.fillStyle = '#d9e3e2';
+  for (const [x, y] of [[32, -178], [87, -178], [31, -64], [89, -64], [59, -28]]) { c.beginPath(); c.arc(x, y, 3.6, 0, 7); c.fill(); }
+}
+export function paintRegalia(c) {
+  // Horns, a gilded band and a wolf-fur mantle mark the warlord.
+  path(c, [[-42, -238], [-74, -256], [-92, -300], [-66, -286], [-34, -262]], '#eee0bb');
+  path(c, [[40, -238], [72, -256], [90, -300], [64, -286], [32, -262]], '#d9c594');
+  path(c, [[-46, -232], [-46, -246], [-26, -240], [-14, -258], [0, -242], [14, -258], [26, -240], [46, -246], [46, -232]], '#f0bd4c');
+  path(c, [[-86, -140], [-74, -168], [-40, -176], [-52, -150], [-62, -154], [-66, -134], [-76, -146]], '#8d8176');
+  path(c, [[86, -140], [74, -168], [40, -176], [52, -150], [62, -154], [66, -134], [76, -146]], '#756a61');
+}
+export function paintCape(c, sway) {
+  path(c, [[-52, -160], [40, -160], [44, -60], [10 + sway, -8], [-46 + sway, -2], [-96 + sway * 1.4, -14], [-74, -70]], '#7d1f23', 5);
+  path(c, [[-52, -160], [-20, -160], [-40, -60], [-64 + sway, -4], [-96 + sway * 1.4, -14], [-74, -70]], '#a32f2c', 0);
+}
+// A figure for the campaign's cards, drawn from the same art as the field.
+export function foePortrait(role) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 144;
+  const c = canvas.getContext('2d');
+  c.translate(66, 140);
+  c.scale(0.44, 0.44);
+  if (figures.includes(role)) drawFigure(c, role, 1);
+  else {
+    if (role === 'warlord') paintCape(c, 0);
+    for (const part of [leftBoot, rightBoot, 0]) drawOrcPart(c, part, 1);
+    if (role === 'warlord') paintRegalia(c);
+    else paintShield(c);
+  }
+  return canvas;
+}
+
 export function prepareOrcArt() {
   return preparing ??= parts.decode().then(async () => {
+    figureSheet = bakeFigures();
     const art = bake();
     sheet = typeof createImageBitmap === 'function' ? await createImageBitmap(art).catch(() => art) : art;
   }).catch((error) => { preparing = undefined; throw error; });

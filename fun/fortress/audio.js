@@ -29,10 +29,28 @@ const cues = {
   crackle: [0.85, 0.4, 0],
   ignite: [1.42, 0.3, 1],
   extinguish: [0.48, 0.2, 1],
-  faint: [0.5, 0.16, 2],
+  faint: [0.95, 0.16, 2],
+  'orc-shout': [0.7, 1.6, 2],
+  'orc-laugh': [1.5, 3, 3],
+  'ward-raise': [1.5, 0.4, 2],
+  'ward-hit': [0.75, 0.07, 2],
+  'ward-break': [1.3, 0.2, 3],
+  'pot-windup': [0.95, 0.3, 2],
+  'pot-throw': [0.6, 0.2, 2],
+  'engine-hit': [0.9, 0.15, 4],
+  'engine-wreck': [1.7, 0.2, 4],
+  'armor-break': [0.8, 0.09, 2],
+  frost: [1.5, 0.12, 3],
+  scatter: [0.42, 0.1, 3],
+  feat: [0.85, 0.5, 3],
+  lost: [2.2, 2, 4],
+  rumble: [1.4, 0.35, 1],
   clear: [1.3, 0.9, 4],
 };
+// Cries sound wrong when every orc repeats the same one.
+const variants = { stone: 3, wood: 3, glass: 3, steel: 3, faint: 5, 'orc-shout': 3 };
 const materials = new Set(['stone', 'wood', 'glass', 'steel']);
+const fanfares = new Set(['clear', 'feat', 'lost', 'orc-laugh']);
 const variation = (amount) => 1 + (Math.random() * 2 - 1) * amount;
 const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
 const rainLoops = {
@@ -119,6 +137,31 @@ function synthesize(sound) {
         v = wire[j];
       wire[j] = loss * (0.56 * v + 0.44 * wire[(j + 1) % period]);
       data[offset + i] += v * level * Math.min(1, i / 90);
+    }
+  }
+
+  // An orc's throat: a rough buzzing source through the resonances of an open
+  // mouth. Each vowel is [first formant, second formant] in hertz.
+  function growl(at, seconds, level, pitch, end, from, to, rasp = 0.35) {
+    const offset = Math.round(at * RATE);
+    const count = Math.min(Math.ceil(seconds * RATE), data.length - offset);
+    const mouth = from.map((hz, i) => ({ hz, to: to[i], a: 0, b: 0, gain: i ? 0.3 : 0.26 }));
+    let phase = 0, rough = 0;
+    for (let i = 0; i < count; i++) {
+      const t = i / count;
+      rough += 0.02 * (2 * Math.random() - 1 - rough);
+      phase += pitch * (end / pitch) ** t * (1 + 0.05 * Math.sin(38 * t * seconds) + rough * 1.6) / RATE;
+      // Every second pulse is weaker, which the ear hears as a growl an octave down.
+      const pulse = (1 - 2 * (phase % 1)) * (Math.floor(phase) % 2 ? 1 - rasp : 1) + rasp * 0.35 * (2 * Math.random() - 1);
+      let voice = 0;
+      for (const formant of mouth) {
+        const w = 2 * Math.PI * (formant.hz + (formant.to - formant.hz) * t) / RATE, r = 0.985;
+        const y = pulse * (1 - r) * 2 + 2 * r * Math.cos(w) * formant.a - r * r * formant.b;
+        formant.b = formant.a;
+        formant.a = y;
+        voice += y * formant.gain;
+      }
+      data[offset + i] += voice * level * Math.min(1, t * 14) * Math.min(1, (1 - t) * 3.5);
     }
   }
 
@@ -309,9 +352,106 @@ function synthesize(sound) {
       grit(0, 0.43, 0.91, 860, 6900, 0.028, 1600);
       grit(0.102, 0.24, 0.27, 500, 3300, 0.032, 1100);
       break;
-    case 'faint':
-      ring(0, 0.17, 0.26, 555, 690, 0.012);
-      ring(0.088, 0.36, 0.34, 484, 184, 0.015);
+    case 'faint': {
+      // A cry that drops away as he does.
+      const pitch = 150 * variation(0.28);
+      growl(0, 0.34 + 0.5 * Math.random(), 1.5, pitch * 1.5, pitch * 0.62, [790, 1350], [420, 900], 0.3);
+      break;
+    }
+    case 'orc-shout': {
+      const pitch = 105 * variation(0.2);
+      growl(0, 0.15, 1.3, pitch * 0.9, pitch * 1.2, [400, 860], [560, 1000]);
+      growl(0.17, 0.42, 1.7, pitch * 1.35, pitch, [760, 1250], [610, 1080]);
+      break;
+    }
+    case 'orc-laugh':
+      for (let i = 0; i < 6; i++) {
+        growl(0.21 * i, 0.17, 1.5 - 0.13 * i, 128 - 7 * i, 92 - 6 * i, [700, 1180], [520, 1000]);
+      }
+      break;
+    case 'ward-raise':
+      for (const [at, hz] of [[0, 196], [0.12, 294], [0.24, 440], [0.4, 587]]) {
+        ring(at, 1.05, 0.2, hz, hz * 1.01, 0.12);
+        ring(at, 0.8, 0.1, hz * 2.02, hz * 2, 0.16);
+      }
+      break;
+    case 'ward-hit':
+      ring(0, 0.62, 0.42, 880, 610, 0.003);
+      ring(0.004, 0.5, 0.24, 1322, 960);
+      ring(0.01, 0.34, 0.12, 2210, 1720);
+      grit(0, 0.11, 0.5, 900, 5200);
+      break;
+    case 'ward-break':
+      grit(0, 0.3, 0.95, 700, 8200, 0.001, 1500);
+      for (const [at, hz] of [[0, 1320], [0.05, 988], [0.11, 740], [0.18, 554], [0.27, 370]]) {
+        ring(at, 0.75, 0.26, hz * 1.06, hz * 0.7);
+        ring(at, 0.3, 0.12, hz * 2.4, hz * 1.9);
+      }
+      ring(0.02, 0.6, 0.5, 120, 42);
+      break;
+    case 'pot-windup':
+      growl(0, 0.3, 1.1, 92, 118, [430, 900], [520, 980]);
+      grit(0.05, 0.86, 0.36, 2300, 8200, 0.18, 9000);
+      break;
+    case 'pot-throw':
+      growl(0, 0.24, 1.6, 135, 96, [690, 1200], [470, 940]);
+      grit(0.06, 0.45, 0.8, 260, 2600, 0.09, 700);
+      break;
+    case 'engine-hit':
+    case 'engine-wreck':
+      ring(0, 0.42, 0.95, 118, 41);
+      grit(0, 0.16, 1.3, 300, 5200, 0.001, 1200);
+      for (const [at, hz] of [[0.02, 210], [0.07, 330], [0.15, 178]]) {
+        grit(at, 0.09, 0.95, 520, 4200);
+        ring(at, 0.24, 0.4, hz, hz * 0.8);
+      }
+      tumble(0.2, 0.15, 5, 0.5, 260, 3300);
+      if (sound === 'engine-wreck') {
+        grit(0.3, 0.9, 0.9, 60, 1300, 0.12, 260);
+        cord(0.34, 88, 0.9, 0.6);
+        tumble(0.55, 0.22, 7, 0.75, 230, 2900);
+        ring(0.5, 0.8, 0.6, 82, 34);
+      }
+      break;
+    case 'armor-break':
+      grit(0, 0.05, 1, 900, 6800);
+      for (const [hz, decay, volume] of [[418, 0.5, 0.42], [1043, 0.62, 0.3], [1710, 0.44, 0.2], [2903, 0.24, 0.1]]) {
+        ring(0.001, decay, volume, hz, hz * 0.985);
+      }
+      grit(0.12, 0.04, 0.6, 900, 5200);
+      ring(0.121, 0.4, 0.24, 760);
+      break;
+    case 'frost':
+      ring(0, 0.3, 0.6, 150, 60);
+      grit(0, 0.9, 0.95, 1700, 9500, 0.02, 3600);
+      for (const [at, hz] of [[0.03, 2093], [0.09, 2637], [0.16, 3136], [0.25, 3951], [0.36, 4699], [0.52, 3520]]) {
+        ring(at * variation(0.1), 0.7, 0.13, hz, hz * 1.004, 0.006);
+      }
+      break;
+    case 'scatter':
+      cord(0, 260, 0.8, 0.12);
+      cord(0.03, 190, 0.7, 0.16);
+      grit(0, 0.05, 0.9, 700, 6000);
+      grit(0.03, 0.33, 0.7, 300, 3200, 0.05, 900);
+      break;
+    case 'feat':
+      // Two horn calls, the second a fifth higher.
+      for (const [at, hz, long] of [[0, 294, 0.2], [0.15, 440, 0.62]]) {
+        for (const [part, volume] of [[1, 0.3], [2, 0.22], [3, 0.13], [4, 0.07], [5, 0.04]]) {
+          ring(at, long, volume, hz * part * 0.985, hz * part, 0.028);
+        }
+      }
+      break;
+    case 'lost':
+      for (const [at, hz, long] of [[0, 220, 0.7], [0.48, 196, 0.7], [0.96, 147, 1.2]]) {
+        for (const [part, volume] of [[1, 0.34], [2, 0.2], [3, 0.12], [4, 0.05]]) {
+          ring(at, long, volume, hz * part, hz * part * 0.97, 0.06);
+        }
+      }
+      break;
+    case 'rumble':
+      grit(0, 1.3, 1.6, 34, 420, 0.12, 120);
+      tumble(0.1, 0.2, 7, 0.36, 230, 1700);
       break;
     case 'clear':
       for (const [at, hz] of [
@@ -335,6 +475,7 @@ function effect({ type, material }) {
     if (materials.has(material)) return material + '-hit';
     return material === 'earth' ? 'earth-hit' : 'impact';
   }
+  if (type === 'wall-fall') return 'rumble';
   if (type === 'explosion' && material === 'barrel') return 'barrel';
   if (type === 'explosion' && material === 'magic-bomb') return 'magic-release';
   return Object.hasOwn(cues, type) ? type : null;
@@ -386,11 +527,9 @@ export function createAudio() {
   function prepare() {
     if (!preparation) {
       preparation = (async () => {
-        const weather = prepareWeather();
         let deadline = performance.now() + 6;
         for (const sound of Object.keys(cues)) {
-          const variants = materials.has(sound) ? 3 : 1;
-          for (let i = 0; i < variants; i++) {
+          for (let i = 0; i < (variants[sound] ?? 1); i++) {
             sampleFor(sound, i);
             if (performance.now() >= deadline) {
               await new Promise((resolve) => setTimeout(resolve, 0));
@@ -398,7 +537,6 @@ export function createAudio() {
             }
           }
         }
-        await weather;
       })();
     }
     return preparation;
@@ -537,7 +675,8 @@ export function createAudio() {
     }
 
     const bed = weather === 'storm' ? 'downpour' : weather === 'rain' ? 'rain' : null;
-    if (rain && rain.name !== bed) {
+    // The recording can arrive after its synthesized stand-in has started.
+    if (rain && (rain.name !== bed || rain.filter && recordings.has(bed))) {
       fadeLoop(rain, now, 0.22);
       rain = null;
     }
@@ -560,6 +699,19 @@ export function createAudio() {
     }
   }
 
+  // The garrison is never quite silent, and it enjoys a siege that goes wrong.
+  let nextShout = 0;
+  function banter(sim, now) {
+    if (now < nextShout) return;
+    const waiting = nextShout > 0;
+    nextShout = now + 9 + Math.random() * 12;
+    if (!waiting || !sim.orcsRemaining) return;
+    if (sim.lost) return { type: 'orc-laugh', strength: 0.5 };
+    const orcs = Array.from(sim.entities.values()).filter((e) => e.kind === 'orc' && !e.fainted && !sim.isFrozen(e));
+    const orc = orcs[Math.floor(Math.random() * orcs.length)];
+    return orc && { type: 'orc-shout', x: orc.x, strength: 0.1 };
+  }
+
   let nextFireCheck = 0;
   function play(events, sim, view, clock = sim?.time ?? 0) {
     if (!enabled || !context || context.state === 'closed' || context.state === 'interrupted') return;
@@ -578,7 +730,8 @@ export function createAudio() {
       nextFireCheck = now + (pieces ? 0.54 + Math.random() * 0.26 : 0.35);
       if (pieces) crackle = { type: 'crackle', x: sumX / pieces, strength: Math.min(0.75, 0.08 + pieces * 0.1) };
     }
-    if (!events?.length && !crackle && !thunder) return;
+    const shout = sim?.level && banter(sim, now);
+    if (!events?.length && !crackle && !thunder && !shout) return;
     const selected = new Map();
     const left = view?.x ?? 0;
     const width = view?.width ?? 1200;
@@ -588,7 +741,7 @@ export function createAudio() {
       const isContact = event.type === 'impact' || event.type === 'damage' || event.type === 'fracture' ||
         event.type === 'burnout' || event.type === 'stone-dust';
       const screenX = event.screenX ?? ((event.x ?? left + width / 2) - left) / width;
-      const offset = sound === 'clear' ? 0 : 2 * screenX - 1;
+      const offset = fanfares.has(sound) ? 0 : 2 * screenX - 1;
       const pan = clamp(offset * 0.94, -0.9, 0.9);
       // Adjacent blocks share their loudest hit. Separate parts of a collapse
       // can still sound simultaneously on opposite sides of the listener.
@@ -613,6 +766,7 @@ export function createAudio() {
     }
     if (crackle) consider(crackle);
     if (thunder) consider(thunder);
+    if (shout) consider(shout);
     for (const event of events ?? []) consider(event);
     const ordered = [...selected].sort(([, a], [, b]) => cues[b.sound][2] - cues[a.sound][2] || b.gain - a.gain);
     for (const [key, voice] of ordered) {
@@ -627,10 +781,10 @@ export function createAudio() {
         old.stop(now + 0.018);
         active.delete(old);
       }
-      const variant = materials.has(sound) ? Math.floor(Math.random() * 3) : 0;
+      const variant = Math.floor(Math.random() * (variants[sound] ?? 1));
       const source = context.createBufferSource();
       source.buffer = recordings.get(event.recording) || sampleFor(sound, variant);
-      source.playbackRate.value = sound === 'clear' ? 1 : voice.pitch * variation(0.04);
+      source.playbackRate.value = fanfares.has(sound) ? 1 : voice.pitch * variation(0.04);
       const gain = context.createGain();
       gain.gain.value = voice.gain;
       source.connect(gain);
@@ -654,5 +808,5 @@ export function createAudio() {
       source.start(now + (event.type === 'fracture' && ordered.length > 1 ? 0.018 + Math.random() * 0.012 : 0));
     }
   }
-  return { prepare, unlock, setEnabled, play, pauseWeather };
+  return { prepare, prepareWeather, unlock, setEnabled, play, pauseWeather };
 }

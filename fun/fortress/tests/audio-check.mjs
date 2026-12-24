@@ -6,7 +6,8 @@ export async function checkFortressAudio(page) {
   const sounds = await page.evaluate(async () => {
     const { createAudio } = await import('./audio.js');
     const { stormStrikeTime } = await import('./weather-effects.js');
-    await createAudio().prepare();
+    const bank = createAudio();
+    await Promise.all([bank.prepare(), bank.prepareWeather()]);
     const liveContext = window.AudioContext;
     let offline, sources, frames;
     window.AudioContext = class extends OfflineAudioContext {

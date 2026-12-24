@@ -1,0 +1,226 @@
+// Everything the garrison's tradesmen put on the field besides themselves:
+// wards, fire pots, the damage they do to the engines, and the battle cries.
+import { WARD_RADIUS } from './garrison.js';
+import { paintFirePot } from './orc-art.js';
+
+const TAU = Math.PI * 2;
+const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
+
+function bakeWard() {
+  const size = 384, canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const c = canvas.getContext('2d'), r = size / 2 - 4;
+  c.translate(size / 2, size / 2);
+  const shell = c.createRadialGradient(-r * 0.2, -r * 0.3, r * 0.2, 0, 0, r);
+  for (const [at, color] of [[0, 'rgba(178,122,255,.05)'], [0.6, 'rgba(160,104,255,.13)'], [0.88, 'rgba(176,128,255,.36)'], [0.97, 'rgba(232,208,255,.85)'], [1, 'rgba(200,150,255,0)']])
+    shell.addColorStop(at, color);
+  c.fillStyle = shell;
+  c.beginPath(); c.arc(0, 0, r, 0, TAU); c.fill();
+  // Rune cells bulge toward the middle, as if drawn on the near face of a dome.
+  c.save();
+  c.beginPath(); c.arc(0, 0, r * 0.97, 0, TAU); c.clip();
+  c.strokeStyle = 'rgba(222,192,255,.30)';
+  c.lineWidth = 1.6;
+  const cell = 0.23;
+  const dome = (x, y) => { const d = Math.min(1, Math.hypot(x, y)), k = d ? Math.sin(d * Math.PI / 2) / d : 1; return [x * k * r, y * k * r]; };
+  for (let row = -5; row <= 5; row++) for (let col = -4; col <= 4; col++) {
+    const cx = (col + (row & 1) / 2) * cell * 1.05, cy = row * cell * 0.9;
+    if (Math.hypot(cx, cy) > 1.05) continue;
+    c.beginPath();
+    for (let i = 0; i <= 6; i++) {
+      const a = (i + 0.5) * TAU / 6;
+      const [x, y] = dome(cx + Math.cos(a) * cell * 0.56, cy + Math.sin(a) * cell * 0.56);
+      if (i) c.lineTo(x, y); else c.moveTo(x, y);
+    }
+    c.stroke();
+  }
+  c.restore();
+  const shine = c.createLinearGradient(-r * 0.7, -r * 0.8, 0, 0);
+  shine.addColorStop(0, 'rgba(255,250,255,.42)'); shine.addColorStop(1, 'rgba(255,250,255,0)');
+  c.strokeStyle = shine;
+  c.lineWidth = 9;
+  c.beginPath(); c.arc(0, 0, r * 0.86, Math.PI * 1.05, Math.PI * 1.45); c.stroke();
+  return canvas;
+}
+
+export function createFoes() {
+  const dome = bakeWard();
+  const pot = document.createElement('canvas');
+  pot.width = pot.height = 96;
+  paintFirePot(pot.getContext('2d'), 48, 56, 26);
+  const cries = [];
+
+  function drawWards(ctx, sim, time, reduced) {
+    for (const guard of sim.guards) {
+      const { ward } = guard;
+      if (!ward?.up) continue;
+      const rise = clamp((sim.time - ward.raisedAt) / 0.5, 0, 1), age = sim.time - ward.hitAt;
+      const r = WARD_RADIUS * (1.02 - (1 - rise) ** 3 * 0.9) * (reduced ? 1 : 1 + 0.008 * Math.sin(time * 2.3 + guard.id));
+      ctx.save();
+      ctx.translate(guard.x, guard.y);
+      ctx.globalAlpha = rise * (0.42 + 0.17 * ward.strength + (age < 0.4 ? 0.4 * (1 - age / 0.4) : 0));
+      ctx.drawImage(dome, -r, -r, r * 2, r * 2);
+      if (age < 0.5) {
+        ctx.globalAlpha = 1 - age / 0.5;
+        ctx.strokeStyle = '#f7e9ff';
+        ctx.lineWidth = 3.4 * (1 - age / 0.5);
+        const spread = 0.25 + age * 2.4;
+        ctx.beginPath(); ctx.arc(0, 0, WARD_RADIUS, ward.hitAngle - spread, ward.hitAngle + spread); ctx.stroke();
+      }
+      // One pip for every stone the ward can still burn.
+      ctx.globalAlpha = 0.95;
+      for (let i = 0; i < 3; i++) {
+        ctx.beginPath();
+        ctx.arc((i - 1) * 8, -WARD_RADIUS - 7, 2.5, 0, TAU);
+        ctx.fillStyle = i < ward.strength ? '#e3c5ff' : '#4a3d5e';
+        ctx.fill();
+        ctx.lineWidth = 0.9;
+        ctx.strokeStyle = '#2a1c40';
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  function drawPots(ctx, sim) {
+    for (const p of sim.firePots) {
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate((sim.time - p.born) * 6 * p.spin);
+      ctx.drawImage(pot, -15, -17, 30, 30);
+      ctx.restore();
+    }
+  }
+
+  // A lit fuse of a warning: who is about to throw, and at which engine.
+  function drawWarnings(ctx, sim, pixel) {
+    for (const guard of sim.guards) {
+      if (guard.windupAt === undefined) continue;
+      const age = sim.time - guard.windupAt, beat = 0.6 + 0.4 * Math.cos(age * 17);
+      ctx.save();
+      ctx.globalAlpha = beat;
+      ctx.font = `900 ${Math.max(17, 19 * pixel)}px Cinzel, serif`;
+      ctx.textAlign = 'center';
+      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = '#2b120b';
+      ctx.fillStyle = '#ffb24a';
+      ctx.strokeText('!', guard.x, guard.y - 33);
+      ctx.fillText('!', guard.x, guard.y - 33);
+      const sling = sim.level.catapults[guard.targetSide], x = sling.x + (guard.targetSide === 'left' ? -62 : 62);
+      ctx.translate(x, 356);
+      ctx.rotate(age * 1.4);
+      ctx.strokeStyle = '#ff7a3c';
+      ctx.lineWidth = 2;
+      const r = 58 - age * 14;
+      for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.arc(0, 0, r, i * TAU / 4 + 0.2, (i + 1) * TAU / 4 - 0.2); ctx.stroke(); }
+      ctx.restore();
+    }
+  }
+
+  function drawEngines(ctx, sim, pixel) {
+    const threatened = Boolean(sim.level.garrison?.bomber);
+    for (const [side, engine] of Object.entries(sim.engines)) {
+      if (!threatened && engine.hull === engine.full) continue;
+      const sling = sim.level.catapults[side], x = sling.x + (side === 'left' ? -62 : 62);
+      const w = 11 * Math.min(1.6, Math.max(1, pixel)), gap = w + 2.5, h = w * 0.42;
+      const y = sling.y + 63 + 14;
+      const jolt = clamp(1 - (sim.time - (engine.hitAt ?? -9)) / 0.4, 0, 1);
+      ctx.save();
+      ctx.translate(x + Math.sin(sim.time * 70) * jolt * 3, y);
+      for (let i = 0; i < engine.full; i++) {
+        const left = (i - engine.full / 2) * gap;
+        ctx.fillStyle = '#17150fd9';
+        ctx.fillRect(left - 1.2, -1.2, w + 2.4, h + 2.4);
+        ctx.fillStyle = i < engine.hull ? (engine.hull === 1 ? '#ec7244' : '#b8cf7a') : '#4a4338';
+        ctx.fillRect(left, 0, w, h);
+        if (i < engine.hull) { ctx.fillStyle = '#ffffff50'; ctx.fillRect(left, 0, w, h * 0.35); }
+      }
+      ctx.restore();
+    }
+  }
+
+  const words = { 2: 'Double', 3: 'Triple', 4: 'Rampage', 5: 'Massacre' };
+  function updateCries(events, dt) {
+    for (const e of events) {
+      if (e.type !== 'feat') continue;
+      if (e.feat === 'streak') {
+        // A growing streak keeps one banner instead of stacking several.
+        const last = cries.find((cry) => cry.streak && cry.age < 1.6);
+        const text = words[Math.min(5, e.count)] + (e.count > 5 ? ' ×' + e.count : '');
+        const gold = (last && e.count > 2 ? last.gold : 0) + e.gold;
+        if (last && e.count > 2) Object.assign(last, { text, gold, age: 0.06, x: e.x, y: e.y, count: e.count });
+        else cries.push({ streak: true, text, gold, age: 0, x: e.x, y: e.y, count: e.count });
+      } else cries.push({ text: 'Shot down!', gold: 0, age: 0, x: e.x, y: e.y - 14, count: 2 });
+    }
+    for (let i = cries.length - 1; i >= 0; i--) if ((cries[i].age += dt) > 1.9) cries.splice(i, 1);
+  }
+
+  function drawCries(ctx, view, pixel, reduced) {
+    for (const cry of cries) {
+      const pop = reduced ? 1 : cry.age < 0.16 ? 0.5 + cry.age / 0.16 * 0.68 : 1 + 0.18 * Math.max(0, 1 - (cry.age - 0.16) / 0.12);
+      const size = (17 + Math.min(5, cry.count) * 3) * pixel * pop;
+      ctx.save();
+      ctx.globalAlpha = clamp((1.9 - cry.age) / 0.5, 0, 1);
+      ctx.font = `800 ${size}px Cinzel, serif`;
+      ctx.textAlign = 'center';
+      const half = ctx.measureText(cry.text).width / 2 + 8;
+      const x = clamp(cry.x, view.x + half, view.x + view.width - half), y = cry.y - 26 * pixel - cry.age * 14;
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = size * 0.2;
+      ctx.strokeStyle = '#2a160cd9';
+      ctx.strokeText(cry.text, x, y);
+      const gilt = ctx.createLinearGradient(0, y - size, 0, y + size * 0.1);
+      gilt.addColorStop(0, '#fff3c4'); gilt.addColorStop(0.55, '#ffcf62'); gilt.addColorStop(1, '#e8863a');
+      ctx.fillStyle = gilt;
+      ctx.fillText(cry.text, x, y);
+      if (cry.gold) {
+        ctx.font = `700 ${size * 0.55}px Inter, sans-serif`;
+        ctx.lineWidth = size * 0.14;
+        ctx.strokeText('+' + cry.gold + ' gold', x, y + size * 0.62);
+        ctx.fillStyle = '#ffe49b';
+        ctx.fillText('+' + cry.gold + ' gold', x, y + size * 0.62);
+      }
+      ctx.restore();
+    }
+  }
+
+  return { drawWards, drawPots, drawWarnings, drawEngines, updateCries, drawCries, reset() { cries.length = 0; } };
+}
+
+const ice = ['rgba(206,240,255,.5)', 'rgba(244,253,255,.85)'];
+// Rime over a frozen piece. It thins out in the last seconds before the thaw.
+export function drawFrost(ctx, b, now) {
+  const left = b.frozenUntil - now;
+  if (!(left > 0)) return;
+  ctx.save();
+  ctx.globalAlpha *= Math.min(1, left / 2.5) * Math.min(1, (now - b.frozenAt) / 0.18);
+  const w = b.width / 2, h = b.height / 2;
+  if (b.kind === 'orc') {
+    ctx.beginPath();
+    [[-15, 20], [-17, -6], [-11, -21], [2, -26], [14, -19], [17, -2], [14, 20]].forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    ctx.closePath();
+  } else if (b.vertices) {
+    ctx.beginPath();
+    b.vertices.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+    ctx.closePath();
+  } else {
+    ctx.beginPath();
+    ctx.rect(-w, -h, w * 2, h * 2);
+  }
+  ctx.fillStyle = ice[0];
+  ctx.fill();
+  ctx.strokeStyle = ice[1];
+  ctx.lineWidth = 0.9;
+  ctx.stroke();
+  if (b.kind === 'block' && !b.vertices) {
+    // Icicles hang from whatever faced down when the frost took it.
+    ctx.fillStyle = ice[1];
+    ctx.beginPath();
+    for (let i = 0, x = -w + 3; x < w - 3; i++, x += 6 + (b.id * 7 + i * 5) % 6) {
+      const drop = 3 + (b.id * 3 + i * 11) % 6;
+      ctx.moveTo(x - 1.4, h); ctx.lineTo(x + 1.4, h); ctx.lineTo(x, h + drop);
+    }
+    ctx.fill();
+  }
+  ctx.restore();
+}

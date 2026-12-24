@@ -29,7 +29,11 @@ export function splitShot(sim, shot) {
 export function createGuardDefense(sim, blocksRay) {
   const bolts = sim.guardBolts = [];
   const boltSpeed = 1120;
-  const recovery = 2.6;
+  // A warlord in earshot keeps the sentries winding their crossbows.
+  const recovery = () => {
+    for (const guard of sim.guards) if (guard.role === 'warlord') return 1.6;
+    return 2.6;
+  };
   // Each approach to the new layouts has a watch. Older sieges share one
   // firing cycle across the garrison to preserve their recorded shots.
   const watches = (sim.level.version >= 3 ? ['left', 'right'] : [null])
@@ -50,7 +54,8 @@ export function createGuardDefense(sim, blocksRay) {
   }
 
   function sight(guard, shot) {
-    if (!sim.entities.has(guard.id) || guard.body.speed > 1.6 || Math.abs(guard.body.angle) > 0.55) return;
+    if (!sim.entities.has(guard.id) || guard.frozenUntil > sim.time || guard.role === 'shaman' || guard.role === 'bomber' ||
+        guard.body.speed > 1.6 || Math.abs(guard.body.angle) > 0.55) return;
     const target = shot.body.position, pos = guard.body.position;
     const muzzle = { x: pos.x + (target.x < pos.x ? -10 : 10), y: pos.y - 2 };
     const dx = target.x - muzzle.x, dy = target.y - muzzle.y;
@@ -60,7 +65,7 @@ export function createGuardDefense(sim, blocksRay) {
   }
 
   function strike(shot) {
-    if (shot.blast || shot.flameRadius) {
+    if (shot.blast || shot.flameRadius || shot.frostRadius) {
       sim.explode(shot);
       return;
     }
@@ -169,7 +174,7 @@ export function createGuardDefense(sim, blocksRay) {
             shot.countered || shot.contacts.size || shot.lastImpact >= 0 || shot.body.speed < 2 ||
             sim.time - shot.born < 0.18 || (sim.difficulty === 'small' && sim.shots % 3 !== 0)) continue;
         for (const guard of sim.guards) {
-          if (watch.side && (guard.drawingBolt || sim.time - (guard.firedAt ?? -Infinity) < recovery)) continue;
+          if (watch.side && (guard.drawingBolt || sim.time - (guard.firedAt ?? -Infinity) < recovery())) continue;
           const line = sight(guard, shot);
           if (!line) continue;
           shot.countered = true;
@@ -187,7 +192,7 @@ export function createGuardDefense(sim, blocksRay) {
     const { guard, shot } = aiming;
     watch.aiming = null;
     guard.drawingBolt = false;
-    watch.nextLook = sim.time + recovery;
+    watch.nextLook = sim.time + recovery();
     if (!sim.entities.has(shot.id) || shot.contacts.size || shot.lastImpact >= 0) return;
     const line = sight(guard, shot);
     if (!line) return;
