@@ -350,7 +350,7 @@ void main(){
  if(uNight.z>0.){
   // Moonlight, except on what glows by itself. The searchlight opens ahead of the ship.
   float hue=max(color.r,max(color.g,color.b))-min(color.r,min(color.g,color.b));
-  float own=uBiome==7?smoothstep(.36,.62,hue):smoothstep(.62,1.05,hue);
+  float own=uBiome==7?smoothstep(.19,.40,hue):smoothstep(.62,1.05,hue);
   if(uBiome==8)own=max(own,max(smoothstep(.05,.3,base.a),smoothstep(.24,.5,hue)*.6));
   vec2 to=vScreen-uNight.xy;float ahead=-to.y,spread=30.+max(ahead,0.)*.34;
   float cone=smoothstep(1.,.35,abs(to.x)/spread)*smoothstep(-20.,60.,ahead)*(1.-smoothstep(260.,620.,ahead));
