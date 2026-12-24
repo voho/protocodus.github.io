@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { weather } from './world/daylight.js';
 
 // Recycle a single batch of sunlit volumetric particles at all four contact patches.
 // Loose shoulders kick up tan dust, wet tarmac throws rooster-tail mist, and dry
@@ -37,7 +38,7 @@ export function makeTyreSpray(scene, car) {
     transparent: true,
     depthWrite: false,
     vertexColors: true,
-    uniforms: { focalPixels: { value: 650 } },
+    uniforms: { focalPixels: { value: 650 }, uAir: weather.air },
     vertexShader: `
       attribute float diameter, density, spin;
       uniform float focalPixels;
@@ -52,6 +53,7 @@ export function makeTyreSpray(scene, car) {
         vSpin = spin;
       }`,
     fragmentShader: `
+      uniform vec3 uAir;
       varying vec3 tint;
       varying float alpha, vSpin;
       void main() {
@@ -68,7 +70,7 @@ export function makeTyreSpray(scene, car) {
         float sunHemisphere = clamp(0.5 - p.y * 0.55 - p.x * 0.25, 0.0, 1.0);
         float rimGlow = smoothstep(0.25, 0.92, r) * (0.4 + 0.6 * sunHemisphere);
         vec3 lit = tint * mix(vec3(0.84, 0.87, 0.91), vec3(1.20, 1.14, 1.04), sunHemisphere) + tint * vec3(0.14, 0.11, 0.07) * rimGlow;
-        gl_FragColor = vec4(lit, edge * alpha);
+        gl_FragColor = vec4(lit * uAir, edge * alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,

@@ -7,7 +7,8 @@ import { uploadStageTexture } from './world/stage-textures.js';
 import { tyreMarks } from './tyre-marks.js';
 import { makeTyreSpray } from './tyre-spray.js';
 import { createStageEffects } from './effects.js';
-import { applyStageLighting, carShadow, distantShadow, headlamp, outsideShadowCache, positionShadow, sunDirection } from './world/daylight.js';
+import { applyStageLighting, carShadow, distantShadow, headlamp, outsideShadowCache, positionShadow, shadowReach, sunDirection, weather } from './world/daylight.js';
+import { CONDITIONS } from './conditions.js';
 import { createPostProcess } from './postprocess.js';
 import { detectShaderCaps } from './world/shader-caps.js';
 import { bakeVisibility, loadVisibility } from './world/visibility.js';
@@ -38,6 +39,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
 
   const fullShadowSize = matchMedia('(pointer: coarse)').matches ? 1024 : 1536;
   let disposed = false,
+    condition = options.condition ?? CONDITIONS[0],
     carId;
   let contextVersion = 0;
   function discardContextAllocations() {
@@ -107,14 +109,13 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       signal: options.signal,
       onProgress: (fraction, label) => options.onProgress?.(0.03 + fraction * 0.52, label),
       caps,
+      condition,
     });
     world.visibility = await loadVisibility(new URL('./world/visibility-' + stage.id + '.bin', import.meta.url), world.cells, options.signal);
     sun = world.sun || scene.getObjectByProperty('isDirectionalLight', true);
     if (sun) {
       sun.castShadow = true;
       sun.shadow.mapSize.setScalar(fullShadowSize);
-      Object.assign(sun.shadow.camera, { left: -34, right: 34, top: 18, bottom: -18, near: 3, far: 258 });
-      sun.shadow.camera.updateProjectionMatrix();
       sun.shadow.normalBias = 0.022;
       sun.shadow.bias = -0.00008;
       sun.shadow.intensity = 0.96;
@@ -124,6 +125,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
         broadSun = distantShadow(scene, fullShadowSize);
         carSun = carShadow(scene, world, broadSun, () => model.group);
       }
+      fitShadows();
     }
     applyStageLighting(scene);
     // Terrain and roadside props have their final world transforms. The car
@@ -133,6 +135,17 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
   } catch (error) {
     dispose();
     throw error;
+  }
+  // The maps cover the same stretch of road for a low sun and a high one.
+  function fitShadows() {
+    for (const [light, width, height, near, far] of [[sun, 34, shadowReach.near, 3, 258], [broadSun, 136, shadowReach.broad, 4, 530]]) {
+      if (!light) continue;
+      Object.assign(light.shadow.camera, { left: -width, right: width, top: height, bottom: -height, near, far });
+      light.shadow.camera.updateProjectionMatrix();
+      light.shadow.needsUpdate = true;
+    }
+    if (sun) sun.shadow.intensity = 0.96 * condition.shadow;
+    if (broadSun) broadSun.shadow.intensity = 0.92 * condition.shadow;
   }
   const target = new THREE.Vector3(),
     eye = new THREE.Vector3(),
@@ -182,8 +195,15 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
   const lastSceneStats = { calls: 0, triangles: 0 };
 
   let worldWarm = false, sectorsWarm = false;
-  async function configure(nextRoute, nextCar, { signal, onProgress, preserveCamera = false } = {}) {
+  async function configure(nextRoute, nextCar, { signal, onProgress, preserveCamera = false, condition: nextCondition = condition } = {}) {
     signal?.throwIfAborted();
+    if (nextCondition !== condition) {
+      onProgress?.(0.56, 'Changing the weather');
+      await world.setCondition(nextCondition, signal);
+      condition = nextCondition;
+      fitShadows();
+      for (const texture of [scene.background, scene.environment]) await uploadStageTexture(renderer, texture, signal);
+    }
     route = nextRoute;
     car = nextCar;
     const changed = carId !== car.id;
@@ -365,7 +385,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       // At reduced detail the shadow atlas contains the static stage. The
       // car's own moving contact shadow remains directly beneath its wheels.
       renderer.shadowMap.autoUpdate = false;
-      if (carSun) carSun.shadow.intensity = activeDetail === 0 ? 0.96 : 0;
+      if (carSun) carSun.shadow.intensity = activeDetail === 0 ? 0.96 * condition.shadow : 0;
       if (broadSun) {
         const size = Math.min(
           fullShadowSize,
@@ -520,14 +540,14 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     spray.update(s, dt, renderedHeight, camera.fov);
     effects?.update(s, dt, camera, renderedHeight, camera.fov, activeDetail);
     marks.update(s, route);
-    const mirrors = Boolean(post && activeDetail === 0 && world.sky && nearWater(camera.position));
+    const mirrors = Boolean(post && activeDetail === 0 && world.sky && (condition.wet > 0.2 || nearWater(camera.position)));
     world.mirror.value = mirrors ? 1 : 0;
     if (post) {
       camera.getWorldDirection(camFwd);
       const sunDot = camFwd.dot(sunDirection);
       // The eye stops down when it looks into the low sun.
       const targetExposure = (1.06 + 0.42 * (1 - openness)) *
-        (1 - 0.19 * openness * THREE.MathUtils.smoothstep(sunDot, 0.5, 0.95));
+        condition.exposure * (1 - 0.19 * condition.glare * openness * THREE.MathUtils.smoothstep(sunDot, 0.5, 0.95));
       exposure = dt > 0 ? exposure + (targetExposure - exposure) * (1 - Math.exp(-dt * 2.4)) : targetExposure;
       sunWorld.copy(camera.position).addScaledVector(sunDirection, 1000);
       sunNDC.copy(sunWorld).project(camera);
@@ -548,13 +568,14 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
         exposure,
         sunScreen,
         sunOpenness: openness,
+        glare: condition.glare,
         impact: s.impact || 0,
         aspect: camera.aspect,
         camera,
         obscurance: activeDetail === 0,
         sky: mirrors ? world.sky : null,
         // Under trees the sky a ray would find off screen is mostly hidden.
-        skyShade: 0.35 + 0.65 * openness,
+        skyShade: condition.sky * (0.35 + 0.65 * openness),
         reproject: reproject.multiplyMatrices(viewProjection, camera.matrixWorld),
         // A quarter of the frame is exposed. A film camera's half smears the
         // verges too much to read the road.
@@ -566,7 +587,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     } else {
       renderer.setRenderTarget(null);
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.06;
+      renderer.toneMappingExposure = 1.06 * condition.exposure;
       renderer.render(scene, camera);
       lastSceneStats.calls = renderer.info.render.calls;
       lastSceneStats.triangles = renderer.info.render.triangles;

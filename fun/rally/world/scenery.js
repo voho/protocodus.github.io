@@ -9,7 +9,8 @@ import { finishSteps, phase, runSteps, waitForAssets } from './construction.js';
 import { stageSkylight } from './skylight.js';
 import { carOcclusion } from './car-occlusion.js';
 import { stageTextureLoader } from './stage-textures.js';
-import { loadDaylight, sunDirection } from './daylight.js';
+import { loadSky, setDaylight, sunDirection } from './daylight.js';
+import { CONDITIONS } from '../conditions.js';
 import { unpackBlenderProps } from './blender-props.js';
 import { defaultShaderCaps } from './shader-caps.js';
 
@@ -21,7 +22,7 @@ function randomGenerator(seed) {
   };
 }
 
-function worldTask(scene, stage, route, fail, caps = defaultShaderCaps()) {
+function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condition = CONDITIONS[0]) {
   const root = new THREE.Group();
   root.name = stage.name;
   scene.add(root);
@@ -67,28 +68,45 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps()) {
   };
   const fallback = new THREE.Color(0xb7cedc);
   scene.background = fallback;
-  let sky, reflections;
-  const stopDaylight = loadDaylight(manager, (radiance, environment) => {
-    if (disposed) {
-      radiance.dispose();
-      return;
-    }
-    if (environment) {
-      reflections = scene.environment = radiance;
-      textures.set('dusk-reflections', radiance);
-    } else {
-      sky = scene.background = radiance;
-      textures.set('dusk-radiance', radiance);
-    }
-  });
-  scene.backgroundIntensity = 1.0;
-  scene.environmentIntensity = 0.52;
+  let sky, reflections, skyName;
+  const hemi = new THREE.HemisphereLight();
+  const sun = new THREE.DirectionalLight();
+  root.add(hemi, sun, sun.target);
   const fog = new THREE.FogExp2(0xa9b6c8, 0.00095);
   scene.fog = fog;
-  const hemi = new THREE.HemisphereLight(0xb3ceff, 0xa28466, 0.92);
-  const sun = new THREE.DirectionalLight(0xffc880, 7);
-  sun.position.copy(sunDirection).multiplyScalar(100);
-  root.add(hemi, sun, sun.target);
+  const skyLoading = new AbortController();
+  // Also called on a finished stage, which keeps its scenery between runs.
+  async function applyCondition(next, signal) {
+    if (skyName !== next.id) {
+      const loaded = await loadSky(next.id, signal);
+      sky?.dispose();
+      reflections?.dispose();
+      sky = scene.background = loaded.radiance;
+      reflections = scene.environment = loaded.reflections;
+      textures.set('sky-radiance', sky);
+      textures.set('sky-reflections', reflections);
+      skyName = next.id;
+    }
+    setDaylight(next);
+    scene.backgroundIntensity = next.sky;
+    scene.environmentIntensity = next.environment;
+    hemi.color.set(next.hemisphere[0]);
+    hemi.groundColor.set(next.hemisphere[1]);
+    hemi.intensity = next.hemisphere[2];
+    sun.color.set(next.sunColor);
+    sun.intensity = next.sunPower;
+    sun.position.copy(sunDirection).multiplyScalar(100);
+  }
+  setDaylight(condition);
+  const skyItem = 'stage sky';
+  manager.itemStart(skyItem);
+  applyCondition(condition, skyLoading.signal).then(
+    () => manager.itemEnd(skyItem),
+    () => {
+      if (!disposed) manager.itemError(condition.id + '-radiance.webp');
+      manager.itemEnd(skyItem);
+    },
+  );
   const shadeCells = new Map();
   const ctx = {
     root,
@@ -643,6 +661,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps()) {
     },
     ready,
     sun,
+    setCondition: applyCondition,
     // Visibility from the sun is independent of visibility from the road.
     // In particular a hidden tree on the other side of a bend can throw a
     // long shadow across the lane. Three clips this list to each light.
@@ -760,7 +779,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps()) {
       disposed = true;
       if (route.contactAt === ctx.drivingGround) delete route.contactAt;
       loader.abort();
-      stopDaylight();
+      skyLoading.abort();
       for (const { geo, mat } of batches.values()) {
         resources.add(geo);
         resources.add(mat);
@@ -817,11 +836,11 @@ export function populateWorld(scene, stage, route, caps) {
   }
 }
 
-export async function populateWorldAsync(scene, stage, route, { signal, onProgress, caps } = {}) {
+export async function populateWorldAsync(scene, stage, route, { signal, onProgress, caps, condition } = {}) {
   signal?.throwIfAborted();
   const controller = new AbortController();
   const abort = () => controller.abort(signal.reason);
-  const task = worldTask(scene, stage, route, (error) => controller.abort(error), caps);
+  const task = worldTask(scene, stage, route, (error) => controller.abort(error), caps, condition);
   let building = true,
     loaded = 0,
     total = 0;

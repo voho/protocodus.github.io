@@ -1,3 +1,4 @@
+import { weather } from './daylight.js';
 import { pavementDistance, pavementOffset, pavementMoisture, runoutLength } from '../road-surface.js';
 import { sampleRoadside, roadsideEnvironment } from './roadside-probes.js';
 import * as THREE from 'three';
@@ -445,6 +446,8 @@ export function* buildRoadSteps(ctx) {
     shader.uniforms.litterMap = { value: leaves };
     shader.uniforms.roadMixMap = { value: macro };
     shader.uniforms.roadsideAtlas = { value: ctx.roadsideReflections };
+    shader.uniforms.uAir = weather.air;
+    shader.uniforms.uRain = weather.rain;
     shader.uniforms.mirror = ctx.mirror;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 roadData; attribute float roadCondition; varying vec4 vRoadData; varying float vWet; varying vec3 vRoadWorld;')
@@ -452,10 +455,24 @@ export function* buildRoadSteps(ctx) {
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform float surfaceRange, uWindTime, mirror; uniform sampler2D wornMap,sandMap,litterMap,roadMixMap; varying vec4 vRoadData; varying float vWet; varying vec3 vRoadWorld;',
+        `#include <common>
+uniform float surfaceRange, uWindTime, mirror, uRain; uniform sampler2D wornMap,sandMap,litterMap,roadMixMap; varying vec4 vRoadData; varying float vWet; varying vec3 vRoadWorld;
+        // Rings from single drops: one drop per cell, each on its own clock.
+        vec2 rainRipple(vec2 p, float time) {
+          vec2 cell=floor(p), slope=vec2(0.);
+          for(int k=0;k<2;k++){
+            vec2 id=cell+float(k)*vec2(37.,17.);
+            vec3 r=fract(sin(vec3(dot(id,vec2(127.1,311.7)),dot(id,vec2(269.5,183.3)),dot(id,vec2(419.2,371.9))))*43758.5453);
+            float age=fract(time*(.9+r.z*.5)+r.x*7.);
+            vec2 d=p-cell-.3-.4*r.xy; float l=length(d), ring=l-age*.55;
+            slope+=d/max(l,.02)*sin(ring*42.)*exp(-ring*ring*260.)*(1.-age)*(1.-age);
+            p=p*1.37+.5; cell=floor(p);
+          }
+          return slope;
+        }`,
       )
       .replace('#include <envmap_physical_pars_fragment>', roadsideEnvironment(
-        'vec3(floor(vRoadData.w),min(floor(vRoadData.w)+1.,15.),fract(vRoadData.w))', 'vWet > .035',
+        'vec3(floor(vRoadData.w),min(floor(vRoadData.w)+1.,15.),fract(vRoadData.w))', 'vWet > .035 || uWet > .1',
       ))
       .replace(
         '#include <map_fragment>',
@@ -543,9 +560,11 @@ export function* buildRoadSteps(ctx) {
         float flecks=smoothstep(.012,.091,mineral);
         float paint=clamp(mask,0.,1.)*(1.-stone)*wear*(.35+.65*flecks)*(1.-repair*.93)*(1.-fissure*age*.89);
         pavement=mix(pavement,vec3(.56,.54,.445)*(.69+mineral*.9),paint);
-        float damp=smoothstep(.035,.57,vWet*(.78+.56*macro.g)+(fine.g-.52)*.40);
-        damp*=smoothstep(.01,.18,vWet);
-        float film=smoothstep(.41,.80,vWet+(macro.g-.5)*.49+(fine.r-.50)*.38)
+        // Rain runs along the wheel tracks and stands in the hollows.
+        float water=max(vWet,uWet*(.62+.62*(macro.g-.3)+.22*track+.16*smoothstep(1.4,.2,into)));
+        float damp=smoothstep(.035,.57,water*(.78+.56*macro.g)+(fine.g-.52)*.40);
+        damp*=smoothstep(.01,.18,water);
+        float film=smoothstep(.41,.80,water+(macro.g-.5)*.49+(fine.r-.50)*.38)
                   *(.60+.40*(1.-track));
         pavement*=1.-.39*damp-.12*film;
         diffuseColor.rgb*=pavement;
@@ -583,6 +602,7 @@ export function* buildRoadSteps(ctx) {
         if (film > 0.05) {
           float _rWave = sin(vRoadWorld.x * 7.3 + vRoadWorld.z * 5.1 + uWindTime * 2.4) * 0.028 * film;
           gritSlope += vec2(_rWave, cos(vRoadWorld.z * 8.1 - uWindTime * 2.0) * 0.025 * film);
+          if (uRain > 0. && vViewPosition.z < 26.) gritSlope += rainRipple(vRoadWorld.xz * 4.6, uWindTime) * film * .8 * (1. - vViewPosition.z / 26.);
         }` : ''}
         float proximity=1.-smoothstep(surfaceRange*.55,surfaceRange*1.4,vViewPosition.z);
         normal=normalize(tbn*vec3(gritSlope*proximity*(1.-.70*film),1.));`,

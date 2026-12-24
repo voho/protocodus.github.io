@@ -549,6 +549,7 @@ export function createPostProcess(renderer) {
     exposure,
     sunScreen,
     sunOpenness,
+    glare,
     impact,
     aspect,
     camera,
@@ -597,7 +598,7 @@ export function createPostProcess(renderer) {
     // Fade while the solar disc crosses the frame edge instead of sampling
     // a clamped strip along the side of the image.
     const edge = Math.min(sunScreen.x, 1 - sunScreen.x, sunScreen.y, 1 - sunScreen.y);
-    uSunGain.value = THREE.MathUtils.smoothstep(sunScreen.z, 0.15, 0.88) * THREE.MathUtils.smoothstep(edge, -0.035, 0.02);
+    uSunGain.value = THREE.MathUtils.smoothstep(sunScreen.z, 0.15, 0.88) * THREE.MathUtils.smoothstep(edge, -0.035, 0.02) * glare;
     quad.material = brightMat;
     brightMat.uniforms.tScene.value = sceneTarget.texture;
     brightMat.uniforms.tReflection.value = reflection;

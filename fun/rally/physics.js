@@ -62,11 +62,13 @@ const SURFACES = {
   'broken tarmac': { grip: 1.03, stiffness: 7.9, rolling: 0.019, roughness: 0.016, peakSlip: 0.20, slideFalloff: 0.08, wetPenalty: 0.12 }
 };
 
-export function createVehicle(car, stage, route) {
+export function createVehicle(car, stage, route, condition) {
   const setup = SETUPS[car.id] || SETUPS.subaru;
   const state = {
     carId: car.id, wheelRadius: car.wheelRadius || 0.315,
     setup,
+    // Rain wets the whole road, on top of the springs along the stage.
+    stageWet: condition?.wet ?? 0, stageGrip: condition?.grip ?? 1,
     defaultSurface: stage.surface?.toLowerCase() || 'asphalt',
     track: car.track || 1.5, frontAxle: -(car.frontZ ?? -((car.wheelbase || 2.52) * .5)),
     wheelbase: car.wheelbase || setup.wheelbase || 2.52,
@@ -504,14 +506,15 @@ function integrate(state, input, dt, car, route) {
   state.frontOff = (state.wheelOff[0] + state.wheelOff[1]) * 0.5;
   state.rearOff = (state.wheelOff[2] + state.wheelOff[3]) * 0.5;
   const off = (state.frontOff + state.rearOff) * 0.5;
-  state.wheelWet[0] = pavementMoisture(road, flLat) * (1 - state.wheelOff[0]);
-  state.wheelWet[1] = pavementMoisture(road, frLat) * (1 - state.wheelOff[1]);
-  state.wheelWet[2] = pavementMoisture(road, rlLat) * (1 - state.wheelOff[2]);
-  state.wheelWet[3] = pavementMoisture(road, rrLat) * (1 - state.wheelOff[3]);
+  state.wheelWet[0] = Math.max(state.stageWet, pavementMoisture(road, flLat)) * (1 - state.wheelOff[0]);
+  state.wheelWet[1] = Math.max(state.stageWet, pavementMoisture(road, frLat)) * (1 - state.wheelOff[1]);
+  state.wheelWet[2] = Math.max(state.stageWet, pavementMoisture(road, rlLat)) * (1 - state.wheelOff[2]);
+  state.wheelWet[3] = Math.max(state.stageWet, pavementMoisture(road, rrLat)) * (1 - state.wheelOff[3]);
   state.wetness = (state.wheelWet[0] + state.wheelWet[1] + state.wheelWet[2] + state.wheelWet[3]) * 0.25;
-  const dryGrip = surface.grip * (0.985 + 0.045 * state.tyreTemp);
+  const dryGrip = surface.grip * state.stageGrip * (0.985 + 0.045 * state.tyreTemp);
   // Only the tyres on standing water suffer the additional high-speed loss.
   const hydro = clamp((absSpeed - 12) / 28, 0, 1) ** 2;
+  const frontVerge = .73 * (1 - .17 * state.stageWet), rearVerge = .74 * (1 - .17 * state.stageWet);
   const wetLoss = dryGrip * (surface.wetPenalty + hydro * .16);
   const setup = state.setup;
   const mass = car.mass || 1250;
@@ -538,10 +541,10 @@ function integrate(state, input, dt, car, route) {
   const baseLoad = weight * loadEff * state.contactLoad;
   const frontLoad = baseLoad * frontLoadSens * (dynFront > 1.15 ? 1.15 / dynFront : 1);
   const rearLoad = baseLoad * rearLoadSens * (dynRear > 1.15 ? 1.15 / dynRear : 1) * (1 - .40 * hand);
-  const flGrip = wl[0] * frontLoad * (dryGrip + (.73 - dryGrip) * state.wheelOff[0] - wetLoss * state.wheelWet[0]);
-  const frGrip = wl[1] * frontLoad * (dryGrip + (.73 - dryGrip) * state.wheelOff[1] - wetLoss * state.wheelWet[1]);
-  const rlGrip = wl[2] * rearLoad * (dryGrip + (.74 - dryGrip) * state.wheelOff[2] - wetLoss * state.wheelWet[2]);
-  const rrGrip = wl[3] * rearLoad * (dryGrip + (.74 - dryGrip) * state.wheelOff[3] - wetLoss * state.wheelWet[3]);
+  const flGrip = wl[0] * frontLoad * (dryGrip + (frontVerge - dryGrip) * state.wheelOff[0] - wetLoss * state.wheelWet[0]);
+  const frGrip = wl[1] * frontLoad * (dryGrip + (frontVerge - dryGrip) * state.wheelOff[1] - wetLoss * state.wheelWet[1]);
+  const rlGrip = wl[2] * rearLoad * (dryGrip + (rearVerge - dryGrip) * state.wheelOff[2] - wetLoss * state.wheelWet[2]);
+  const rrGrip = wl[3] * rearLoad * (dryGrip + (rearVerge - dryGrip) * state.wheelOff[3] - wetLoss * state.wheelWet[3]);
   const frontGrip = flGrip + frGrip, rearGrip = rlGrip + rrGrip;
 
   const rack = steeringLimit(speed);

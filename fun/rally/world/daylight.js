@@ -1,8 +1,7 @@
 import * as THREE from 'three';
 
-// The solar disc in the local radiance panorama is 7° above the horizon
-// and 115° clockwise from +X towards -Z, a little left of the way the stage
-// runs. scripts/rally/bake-sky.mjs places it there and prints the direction.
+// Every material, shadow map and effect reads this one vector, so changing the
+// time of day only has to move it. It starts at the dusk stage's sun.
 export const sunDirection = new THREE.Vector3(-0.419, 0.127, -0.899).normalize();
 // The headlamp pair shares one lighting evaluation in view space.
 export const headlamp = {
@@ -12,6 +11,42 @@ export const headlamp = {
 };
 const lightRight = new THREE.Vector3(sunDirection.z, 0, -sunDirection.x).normalize();
 const lightUp = new THREE.Vector3().crossVectors(sunDirection, lightRight);
+// Live values shared by the stage, car and particle shaders.
+export const weather = {
+  wet: { value: 0 },
+  rain: { value: 0 },
+  // Strength of the lamps, the distance in metres where they give out, and
+  // how much of the wide rally lamp pod is lit.
+  lamps: { value: new THREE.Vector3(1, 80, 0) },
+  // Uniform haze, extra haze in the valley and the most it may cover.
+  haze: { value: new THREE.Vector3(0.00095, 0.0026, 0.94) },
+  // Ambient light on unlit particles, and on the captured roadside probes.
+  air: { value: new THREE.Color(1, 1, 1) },
+  beam: { value: 1 },
+  windows: { value: 0 },
+};
+// Half-height of the two stage shadow maps and how far the car may move along
+// it before a redraw. A low sun stretches the same map over much more road.
+export const shadowReach = { near: 18, nearStep: 4, broad: 66, broadStep: 18 };
+
+export function setDaylight(condition) {
+  sunDirection.fromArray(condition.sun).normalize();
+  lightRight.set(sunDirection.z, 0, -sunDirection.x).normalize();
+  lightUp.crossVectors(sunDirection, lightRight);
+  const steep = THREE.MathUtils.smoothstep(sunDirection.y, 0.13, 0.6);
+  shadowReach.near = 18 + 16 * steep;
+  shadowReach.nearStep = 4 + 4 * steep;
+  shadowReach.broad = 66 + 54 * steep;
+  shadowReach.broadStep = 18 + 20 * steep;
+  weather.wet.value = condition.wet;
+  weather.rain.value = condition.rain;
+  weather.lamps.value.fromArray(condition.lamps);
+  weather.haze.value.fromArray(condition.haze);
+  weather.air.value.setRGB(...condition.air);
+  weather.beam.value = condition.beam;
+  weather.windows.value = condition.windows;
+  [fogSkyColor, fogSunColor, fogMistColor].forEach((color, i) => color.set(condition.hazeColors[i]));
+}
 
 // A logarithmic WebP retains the bright sky in a small browser download. Decode
 // to linear half-floats before Three filters it for the sky, paint and water.
@@ -65,57 +100,51 @@ function decodeOffThread(url, table, signal) {
   });
 }
 
-export function loadDaylight(manager, onLoad) {
-  const controller = new AbortController();
-  const { signal } = controller;
-  const table = new Uint16Array(256);
-  for (let i = 0; i < table.length; i++)
-    table[i] = THREE.DataUtils.toHalfFloat(Math.expm1((i / 255) * Math.log1p(32 * 24)) / 32);
+const radianceTable = new Uint16Array(256);
+for (let i = 0; i < radianceTable.length; i++)
+  radianceTable[i] = THREE.DataUtils.toHalfFloat(Math.expm1((i / 255) * Math.log1p(32 * 24)) / 32);
 
-  async function load(name, environment) {
-    const url = new URL(name + '.webp', import.meta.url).href;
-    manager.itemStart(url);
+async function loadSkyTexture(name, environment, signal) {
+  const url = new URL(name + '.webp', import.meta.url).href;
+  let pixels;
+  if (
+    typeof Worker !== 'undefined' &&
+    typeof OffscreenCanvas !== 'undefined' &&
+    typeof createImageBitmap !== 'undefined'
+  ) {
     try {
-      let pixels;
-      if (
-        typeof Worker !== 'undefined' &&
-        typeof OffscreenCanvas !== 'undefined' &&
-        typeof createImageBitmap !== 'undefined'
-      ) {
-        try {
-          pixels = await decodeOffThread(url, table, signal);
-        } catch {
-          signal.throwIfAborted();
-        }
-      }
-      pixels ??= await decodeOnPage(url, table, signal);
-      signal.throwIfAborted();
-      const texture = new THREE.DataTexture(
-        pixels.half,
-        pixels.width,
-        pixels.height,
-        THREE.RGBAFormat,
-        THREE.HalfFloatType,
-      );
-      texture.name = environment ? 'Bohemian dusk reflections' : 'Bohemian dusk radiance';
-      texture.mapping = environment ? THREE.CubeUVReflectionMapping : THREE.EquirectangularReflectionMapping;
-      texture.colorSpace = THREE.LinearSRGBColorSpace;
-      // The prefiltered GL atlas starts with the bottom cube row. Its packed
-      // roughness levels replace both hardware mipmaps and a runtime PMREM pass.
-      texture.flipY = !environment;
-      texture.generateMipmaps = false;
-      texture.minFilter = texture.magFilter = THREE.LinearFilter;
-      texture.needsUpdate = true;
-      onLoad(texture, environment);
+      pixels = await decodeOffThread(url, radianceTable, signal);
     } catch {
-      if (!signal.aborted) manager.itemError(url);
-    } finally {
-      manager.itemEnd(url);
+      signal.throwIfAborted();
     }
   }
-  load('dusk-radiance', false);
-  load('dusk-reflections', true);
-  return () => controller.abort();
+  pixels ??= await decodeOnPage(url, radianceTable, signal);
+  signal.throwIfAborted();
+  const texture = new THREE.DataTexture(
+    pixels.half,
+    pixels.width,
+    pixels.height,
+    THREE.RGBAFormat,
+    THREE.HalfFloatType,
+  );
+  texture.name = name;
+  texture.mapping = environment ? THREE.CubeUVReflectionMapping : THREE.EquirectangularReflectionMapping;
+  texture.colorSpace = THREE.LinearSRGBColorSpace;
+  // The prefiltered GL atlas starts with the bottom cube row. Its packed
+  // roughness levels replace both hardware mipmaps and a runtime PMREM pass.
+  texture.flipY = !environment;
+  texture.generateMipmaps = false;
+  texture.minFilter = texture.magFilter = THREE.LinearFilter;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+export async function loadSky(name, signal) {
+  const [radiance, reflections] = await Promise.all([
+    loadSkyTexture(name + '-radiance', false, signal),
+    loadSkyTexture(name + '-reflections', true, signal),
+  ]);
+  return { radiance, reflections };
 }
 
 // Quantize only the light-plane coordinates. Snapping on world X/Z still
@@ -141,7 +170,7 @@ const shift = new THREE.Vector3();
 export function outsideShadowCache(light, centre, broad = false) {
   shift.subVectors(centre, light.target.position);
   return Math.abs(lightRight.dot(shift)) >= (broad ? 44 : 8) ||
-    Math.abs(lightUp.dot(shift)) >= (broad ? 18 : 4) ||
+    Math.abs(lightUp.dot(shift)) >= (broad ? shadowReach.broadStep : shadowReach.nearStep) ||
     Math.abs(sunDirection.dot(shift)) >= (broad ? 65 : 16);
 }
 
@@ -153,7 +182,7 @@ export function distantShadow(scene, size) {
   light.shadow.autoUpdate = false;
   light.shadow.needsUpdate = true;
   light.shadow.mapSize.setScalar(Math.min(1024, size));
-  Object.assign(light.shadow.camera, { left: -136, right: 136, top: 66, bottom: -66, near: 4, far: 530 });
+  Object.assign(light.shadow.camera, { left: -136, right: 136, top: shadowReach.broad, bottom: -shadowReach.broad, near: 4, far: 530 });
   light.shadow.camera.updateProjectionMatrix();
   light.shadow.normalBias = 0.085;
   light.shadow.bias = -0.00042;
@@ -231,7 +260,16 @@ const shadowFilter = `
 // Blend the two stage maps, then multiply by the car's own map. The two
 // extra lights only supply depth, so skip their shading.
 function sunShadowLighting() {
-  return THREE.ShaderChunk.lights_fragment_begin.replace(
+  // Water fills the pores of soil, bark and stone: they darken and turn glossy.
+  return `
+  #ifndef STAGE_CAR
+    material.diffuseColor *= 1. - .34 * uWet;
+    #ifdef STANDARD
+      material.diffuseContribution *= 1. - .34 * uWet;
+      material.roughness = mix(material.roughness, max(.4, material.roughness * .72), uWet * .8);
+    #endif
+  #endif
+  ` + THREE.ShaderChunk.lights_fragment_begin.replace(
     /(directLight\.color \*= [^;]*getShadow\( directionalShadowMap\[ i \][^;]+;)(\s*#endif\s*)(RE_Direct\([^;]+;)/,
     (match, standard, endif, shade) => `
     #if NUM_DIR_LIGHT_SHADOWS == 3 && defined(SHADOWMAP_TYPE_PCF) && UNROLLED_LOOP_INDEX == 0
@@ -272,18 +310,18 @@ function sunShadowLighting() {
   {
     vec3 toLamp = uLampPosition - geometryPosition;
     float ahead = dot(-toLamp, uLampDirection);
-    if (ahead > .05 && ahead < 80.) {
+    if (ahead > .05 && ahead < uLamps.y) {
       // The pools overlap down the road. Evaluate one BRDF for the pair.
       float x = dot(-toLamp, uLampRight);
       float y = dot(-toLamp, cross(uLampRight, uLampDirection));
       float side = abs(abs(x) - (.6 + .055 * ahead));
-      float beam = 1. - smoothstep(.10, .45, side / (ahead + 1.));
-      beam *= 1. - smoothstep(.035, .12, y / (ahead + .25));
-      beam *= smoothstep(.2, 2.8, ahead) * (1. - smoothstep(44., 80., ahead));
+      float beam = 1. - smoothstep(.10, .45 + .5 * uLamps.z, side / (ahead + 1.));
+      beam *= 1. - smoothstep(.035, .12 + .34 * uLamps.z, y / (ahead + .25));
+      beam *= smoothstep(.2, 2.8, ahead) * (1. - smoothstep(uLamps.y * .55, uLamps.y, ahead));
       if (beam > .001) {
         IncidentLight directLight;
         directLight.direction = normalize(toLamp + uLampRight * (.58 * clamp(x * 2., -1., 1.)));
-        directLight.color = vec3(1., .86, .65) * beam * (320. / (dot(toLamp, toLamp) + 10.));
+        directLight.color = vec3(1., .86, .65) * beam * uLamps.x * (320. / (dot(toLamp, toLamp) / (1. + .035 * uLamps.z * ahead) + 10. + 80. * uLamps.z));
         directLight.visible = true;
         RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
       }
@@ -303,8 +341,8 @@ const atmoFogFragment = `
     vec3 atmoDir = vAtmoData.xyz / max(atmoDist, 0.001);
     float worldY = vAtmoData.w;
     float lowHeight = 1.0 - smoothstep(4.0, 24.0, worldY);
-    float valleyMist = 1.0 - exp(-atmoDist * (0.00050 + 0.0026 * lowHeight) * smoothstep(28.0, 250.0, atmoDist));
-    float atmoFactor = clamp(1.0 - exp(-atmoDist * 0.00095) + valleyMist * 0.50, 0.0, 0.94);
+    float valleyMist = 1.0 - exp(-atmoDist * (uHaze.y * (0.19 + lowHeight)) * smoothstep(28.0, 250.0, atmoDist));
+    float atmoFactor = clamp(1.0 - exp(-atmoDist * uHaze.x) + valleyMist * 0.50, 0.0, uHaze.z);
     float sunDot = max(dot(atmoDir, uSunDir), 0.0);
     float mie = pow(sunDot, 5.5) * 0.66 + pow(sunDot, 22.0) * 0.50;
     vec3 horizonColor = mix(uFogSkyColor, uFogMistColor, lowHeight * 0.55);
@@ -339,12 +377,15 @@ export function applyStageLighting(scene) {
       shader.uniforms.uFogSkyColor = { value: fogSkyColor };
       shader.uniforms.uFogSunColor = { value: fogSunColor };
       shader.uniforms.uFogMistColor = { value: fogMistColor };
+      shader.uniforms.uHaze = weather.haze;
       if (!material.isMeshBasicMaterial) {
         shader.uniforms.uLampPosition = headlamp.position;
         shader.uniforms.uLampDirection = headlamp.direction;
         shader.uniforms.uLampRight = headlamp.right;
+        shader.uniforms.uLamps = weather.lamps;
+        shader.uniforms.uWet = weather.wet;
         shader.fragmentShader = shader.fragmentShader
-          .replace('#include <common>', '#include <common>\nuniform vec3 uLampPosition, uLampDirection, uLampRight;')
+          .replace('#include <common>', '#include <common>\nuniform vec3 uLampPosition, uLampDirection, uLampRight; uniform vec3 uLamps; uniform float uWet;\n#define uSkyward viewMatrix[1].xyz')
           .replace('#include <shadowmap_pars_fragment>', '#include <shadowmap_pars_fragment>\n' + shadowFilter)
           .replace('#include <lights_fragment_begin>', cascadeLighting);
       }
@@ -362,13 +403,13 @@ export function applyStageLighting(scene) {
         shader.fragmentShader = shader.fragmentShader
           .replace(
             '#include <common>',
-            '#include <common>\nvarying vec4 vAtmoData;\nuniform vec3 uSunDir, uFogSkyColor, uFogSunColor, uFogMistColor;',
+            '#include <common>\nvarying vec4 vAtmoData;\nuniform vec3 uSunDir, uFogSkyColor, uFogSunColor, uFogMistColor, uHaze;',
           )
           .replace('#include <tonemapping_fragment>', atmoFogFragment + '\n#include <tonemapping_fragment>')
           .replace('#include <fog_fragment>', '');
       }
     };
-    material.customProgramCacheKey = () => originalKey + '/bohemian-sun-v5';
+    material.customProgramCacheKey = () => originalKey + '/bohemian-sun-v6';
     material.needsUpdate = true;
   }
 }

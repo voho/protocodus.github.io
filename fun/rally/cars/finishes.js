@@ -2,6 +2,7 @@
 // Its transparent directions use the current scene environment and exposure.
 import * as THREE from 'three';
 
+import { weather } from '../world/daylight.js';
 import { sampleRoadside, roadsideEnvironment } from '../world/roadside-probes.js';
 
 function roadside(shared) {
@@ -139,6 +140,7 @@ export function carFinishes(car, atlas, studioMap, stageReflections) {
       }
       if (reflective) {
         shader.uniforms.roadsideAtlas = probes.sampler;
+        shader.uniforms.uAir = weather.air;
         shader.fragmentShader = shader.fragmentShader.replace(
           '#include <envmap_physical_pars_fragment>',
           roadsideEnvironment('roadsideBlend.xyz'),
