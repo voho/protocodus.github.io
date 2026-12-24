@@ -664,6 +664,8 @@ export function createStage(canvas, { theme, exposure = 1.1, onPoke }) {
   // comes back by itself; three re-uploads what it needs.
   canvas.addEventListener('pointerdown', (event) => {
     if (reduced || event.button > 0 || event.isPrimary === false) return;
+    const touched = stage.pick(event.clientX, event.clientY);
+    if (touched) buddy.look(touched.x, touched.z);
     const poke = stage.poke(event.clientX, event.clientY);
     if (poke) onPoke?.(poke);
   });
