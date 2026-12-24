@@ -5,6 +5,9 @@ export const LEVELS_PER_WORLD = 9;
 /* Boards to solve in a world before the next one opens. */
 export const TO_OPEN_NEXT = 6;
 
+/* Stars of a world for each of its buddy's hats. */
+export const HAT_EVERY = 9;
+
 export function createJourney(game, storage = globalThis.localStorage) {
   const key = `${game}-journey`;
   let earned = {};
@@ -16,6 +19,8 @@ export function createJourney(game, storage = globalThis.localStorage) {
   const isOpen = (world, index) => worldOpen(world) && (stars(world, index) > 0 || index < solved(world) + 2);
   return {
     stars, solved, worldOpen, isOpen,
+    /* The hat a world's buddy has earned: 0 for none, then 1 to 3. */
+    hat(world) { return Math.floor(this.worldStars(world) / HAT_EVERY); },
     worldStars: (world) => { let sum = 0; for (let i = 0; i < LEVELS_PER_WORLD; i++) sum += stars(world, i); return sum; },
     /* Keep the best result; says whether it was an improvement. */
     record(world, index, count) {

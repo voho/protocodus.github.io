@@ -67,7 +67,9 @@ async function boot() {
       explained = puzzle;
       const news = NEWS.find(([key, isHere]) => isHere(puzzle) && shell.once(key));
       if (news) shell.toast(news[2], 7000);
+      if (shell.isFirst() && path.length === 1) shell.guide(() => puzzle.solution.slice(0, 1 + puzzle.solution.findIndex((cell) => puzzle.numbers[cell] === 2)).map((cell) => stage.project(board.centre(cell))));
     }
+    stage.wear(shell?.hat(themes.name) || 0);
     sound.setFullness(path.length / N());
     shell?.setSize?.(puzzle.size);
     shell?.keep?.(!solved && path.length > 1 ? path : null);
@@ -93,6 +95,7 @@ async function boot() {
     sound.setWorld(themes.name);
     const theme = themes.current;
     board = createBoard(stage, puzzle, { accent: theme.accent, theme, fx });
+    stage.land(board.group, () => sound.land());
     path = [puzzle.waypoints[0]];
     for (const cell of kept || []) if (canStep(puzzle, path, cell)) path.push(cell);
     solved = false;
@@ -145,7 +148,7 @@ async function boot() {
     stage.flash(themes.current.accent, 1);
     shell.pop(assisted ? 'Solved!' : 'Perfect!', { x: stage.width / 2, y: stage.height * 0.42 }, true);
     const finished = puzzle;
-    winTimer = setTimeout(() => { if (puzzle === finished && solved) shell.showWin({ ms, assisted }); }, 1500);
+    winTimer = setTimeout(() => { if (puzzle === finished && solved) { shell.showWin({ ms, assisted }); announce(); } }, 1500);
   }
 
   function step(cell) {

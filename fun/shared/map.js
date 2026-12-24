@@ -1,10 +1,14 @@
 /* The adventure map: a card for each world with its nine boards on a path
    and the stars earned so far. */
-import { WORLDS, LEVELS_PER_WORLD, TO_OPEN_NEXT } from './journey.js';
+import { WORLDS, LEVELS_PER_WORLD, TO_OPEN_NEXT, HAT_EVERY } from './journey.js';
 import { THEMES } from './themes.js';
 
 const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.6 2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.4l-5.8 3.1 1.1-6.5L2.6 9.4l6.5-.9z"/></svg>';
 const LOCK = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><rect x="5" y="10.5" width="14" height="10" rx="3" fill="currentColor"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg>';
+
+/* The hats a world's buddy can earn: a party hat, a top hat and a crown. */
+const HATS = ['M12 3.5 18.5 20h-13z', 'M7.5 5h9v11h-9zM4 16h16v3H4z', 'm4 7 4 4.5L12 5l4 6.5L20 7l-1.5 12h-13z']
+  .map((path) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`);
 
 export function createMap({ journey, dialog, onPick }) {
   const list = dialog.querySelector('[data-worlds]');
@@ -23,7 +27,9 @@ export function createMap({ journey, dialog, onPick }) {
           + `<b>${state === 'locked' && !open ? LOCK : i + 1}</b><span class="stop-stars" data-stars="${count}">${STAR.repeat(3)}</span></button>`;
       }).join('');
       return `<section class="world ${open ? '' : 'closed'}" style="--accent: ${accent}; --view: url(/fun/puzzles/worlds/${world}.webp)" aria-label="${label}">`
-        + `<header><h3>${label}</h3><p>${open ? `${STAR} ${stars} / ${LEVELS_PER_WORLD * 3}` : `${missing} more in ${THEMES[WORLDS[at - 1]].label}`}</p></header><div class="stops">${boards}</div></section>`;
+        + `<header><h3>${label}</h3><p>${open ? `${STAR} ${stars} / ${LEVELS_PER_WORLD * 3}` : `${missing} more in ${THEMES[WORLDS[at - 1]].label}`}</p></header>`
+        + (open ? `<p class="hats" role="img" aria-label="${journey.hat(world)} of 3 hats earned" title="A hat for every ${HAT_EVERY} stars">${HATS.map((hat, i) => (i < journey.hat(world) ? `<b>${hat}</b>` : hat)).join('')}</p>` : '')
+        + `<div class="stops">${boards}</div></section>`;
     }).join('');
     dialog.querySelector('[data-map-total]').textContent = `${total} / ${WORLDS.length * LEVELS_PER_WORLD * 3}`;
   }

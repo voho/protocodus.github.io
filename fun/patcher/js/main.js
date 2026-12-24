@@ -79,6 +79,9 @@ async function boot() {
     return colours.get(clue);
   };
 
+  // The first cell of a patch, or with 1 its last.
+  const corner = ({ x, y, w, h }, end) => (y + end * (h - 1)) * puzzle.size + x + end * (w - 1);
+
   function announce() {
     if (!puzzle) return;
     const covered = patches.reduce((sum, patch) => sum + patch.w * patch.h, 0);
@@ -88,7 +91,9 @@ async function boot() {
       explained = puzzle;
       const news = NEWS.find(([key, isHere]) => isHere(puzzle) && shell.once(key));
       if (news) shell.toast(news[2], 7000);
+      if (shell.isFirst() && !patches.length) shell.guide(() => [corner(puzzle.solution[0], 0), corner(puzzle.solution[0], 1)].map((cell) => stage.project(board.centre(cell))));
     }
+    stage.wear(shell?.hat(themes.name) || 0);
     sound.setFullness(covered / cellCount(puzzle));
     shell?.setSize?.(puzzle.size);
     shell?.keep?.(!solved && patches.length ? patches : null);
@@ -114,6 +119,7 @@ async function boot() {
     sound.setWorld(themes.name);
     const theme = themes.current;
     board = createBoard(stage, puzzle, { accent: theme.accent, fx, theme });
+    stage.land(board.group, () => sound.land());
     patches = [];
     undo = [];
     streak = 0;
@@ -155,7 +161,7 @@ async function boot() {
     announce();
     const finished = puzzle;
     clearTimeout(winTimer);
-    winTimer = setTimeout(() => { if (puzzle === finished && solved) shell.showWin({ ms, assisted }); }, 1600);
+    winTimer = setTimeout(() => { if (puzzle === finished && solved) { shell.showWin({ ms, assisted }); announce(); } }, 1600);
   }
 
   function place(patch, record = true) {

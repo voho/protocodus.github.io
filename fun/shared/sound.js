@@ -313,6 +313,12 @@ export function createSound(storageKey) {
       strike(note(step), { gain: 0.3, at: 0.03, wet: 0.4 });
       strike(note(step + 2), { gain: 0.14, at: 0.09, wet: 0.5, pan: 0.3 });
     }, (streak = 1) => (streak > 2 ? [10, 30, 14] : 12)),
+    /* A new board comes down; silent until the player has touched the page. */
+    land() {
+      if (!context || mode === 'off') return;
+      slide({ from: 150, to: 45, duration: 0.24, gain: 0.5 });
+      hiss({ duration: 0.12, gain: 0.14, filter: 900, wet: 0.2 });
+    },
     pebble: effect(() => { slide({ type: 'triangle', from: 900 + Math.random() * 300, to: 500, duration: 0.05, gain: 0.14 }); }, 5),
     lift: effect(() => {
       hiss({ duration: 0.16, gain: 0.1, filter: 900, sweep: 2600, type: 'highpass' });

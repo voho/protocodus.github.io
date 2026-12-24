@@ -377,6 +377,7 @@ export function createBoard(stage, puzzle, { accent, theme = {}, fx }) {
   const stopFrames = stage.onFrame(update);
 
   return {
+    group,
     /* The cell under a point on the table, or -1 off the board. */
     cellAt(point) {
       const c = Math.round(point.x / CELL + mid), r = Math.round(point.z / CELL + mid);

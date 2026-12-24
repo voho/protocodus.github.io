@@ -6,6 +6,8 @@ import { WORLDS, LEVELS_PER_WORLD, TO_OPEN_NEXT, createJourney } from './journey
 import { createMap } from './map.js';
 
 const DIFFICULTIES = ['easy', 'medium', 'hard'];
+const HATS = ['a party hat', 'a top hat', 'the crown'];
+const HAND = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11.5v-7a1.6 1.6 0 0 1 3.2 0V10l5 .9a2.5 2.5 0 0 1 2 2.8l-.6 4.5a3.2 3.2 0 0 1-3.2 2.8h-3.9a3.2 3.2 0 0 1-2.5-1.2L4.9 15a1.6 1.6 0 0 1 2.4-2.1L9 14.5z"/></svg>';
 
 export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo }) {
   const $ = (selector) => document.querySelector(selector);
@@ -29,6 +31,7 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo 
   const read = (name) => { try { return localStorage.getItem(`${storageKey}-${name}`); } catch { return null; } };
   const store = (name, value) => { try { localStorage.setItem(`${storageKey}-${name}`, value); } catch { /* private mode */ } };
 
+  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const newButton = $('[data-action="new"]');
   const journey = createJourney(storageKey);
   // `level` is { world, index } on an adventure board and null on a free one.
@@ -75,6 +78,7 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo 
     open(`#${world}-${index + 1}`, `${THEMES[world].label} ${index + 1}`);
   }
   function open(hash, name) {
+    dropHand();
     history.replaceState(null, '', hash);
     store('last', hash);
     radios.forEach((radio) => { radio.checked = !level && radio.value === difficulty; });
@@ -113,16 +117,51 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo 
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => toast.classList.remove('on'), ms);
   }
+  /* A hand that shows the first move again and again until the player makes it. */
+  let hand = null, handTimer = 0;
+  function dropHand() { clearTimeout(handTimer); hand?.remove(); hand = null; }
+  function moveHand(points) {
+    // It waits for the rules to be read.
+    if ($('dialog[open]')) { handTimer = setTimeout(() => moveHand(points), 400); return; }
+    if (!hand) { hand = document.createElement('i'); hand.className = 'hand'; hand.innerHTML = HAND; pops.append(hand); }
+    const spots = points(), last = spots.length - 1, total = 900 + spots.length * 380;
+    const at = ({ x, y }, size) => `translate(${x}px, ${y}px) scale(${size})`;
+    const run = hand.animate([
+      { opacity: 0, transform: at(spots[0], 1.3), offset: 0 },
+      { opacity: 1, transform: at(spots[0], 1.3), offset: 300 / total },
+      ...spots.map((spot, i) => ({ opacity: 1, transform: at(spot, 1), offset: (480 + i * 380) / total })),
+      { opacity: 1, transform: at(spots[last], 1.3), offset: (total - 250) / total },
+      { opacity: 0, transform: at(spots[last], 1.3), offset: 1 },
+    ], { duration: total });
+    run.onfinish = () => { handTimer = setTimeout(() => moveHand(points), 700); };
+  }
+  /* Solved daily boards in a row, today's included. */
+  function countDaily() {
+    let kept = {};
+    try { kept = JSON.parse(read('daily')) || {}; } catch { /* nothing sensible stored */ }
+    if (kept.day === seed) return kept.run;
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    const run = kept.day === dailySeed(yesterday) ? kept.run + 1 : 1;
+    store('daily', JSON.stringify({ day: seed, run }));
+    return run;
+  }
+
   const shell = {
     get difficulty() { return difficulty; }, get level() { return level; }, get seed() { return seed; }, get hints() { return hints; },
     load, loadLevel,
     setSize(size) { const out = $('[data-board-size]'); if (out) out.textContent = `${size} × ${size}`; },
+    /* Whether this is the very first board and has never been solved. */
+    isFirst: () => Boolean(level) && level.index === 0 && level.world === WORLDS[0] && !journey.stars(level.world, 0),
+    guide(points) { if (!reduced) handTimer = setTimeout(() => moveHand(points), 1500); },
+    hat: (world) => journey.hat(world),
     /* True the first time it is asked about `key`, ever. */
     once(key) { if (read(`met-${key}`)) return false; store(`met-${key}`, '1'); return true; },
     /* Keep an unfinished board; null forgets it. */
     keep(state) { store('kept', state ? JSON.stringify({ hash: location.hash, elapsed: Math.round(now()), hints, state }) : ''); },
     fresh: (nextDifficulty = difficulty) => load(nextDifficulty, randomSeed()),
     begin() {
+      dropHand();
       if (!analyticsStarted) { analyticsStarted = true; track('game_start'); }
       ticking = true; resumeClock();
     },
@@ -170,11 +209,12 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo 
       win.querySelector('[data-win-time]').textContent = format(ms);
       const hinted = `${hints} hint${hints === 1 ? '' : 's'}`;
       if (level) {
-        const { world, index } = level, before = journey.solved(world), after = WORLDS[WORLDS.indexOf(world) + 1];
+        const { world, index } = level, before = journey.solved(world), hat = journey.hat(world), after = WORLDS[WORLDS.indexOf(world) + 1];
         journey.record(world, index, stars);
         const done = journey.solved(world), place = THEMES[world].label;
         if (done > before && done === LEVELS_PER_WORLD) note.textContent = `${place} is complete!`;
         else if (done > before && done === TO_OPEN_NEXT && after) note.textContent = `${THEMES[after].label} is open now!`;
+        else if (journey.hat(world) > hat) note.textContent = `Your buddy in ${place} has earned ${HATS[hat]}!`;
         else note.textContent = assisted ? `${place} ${index + 1} with ${hinted}. Solve it without for three stars.` : `${place} ${index + 1} · ${journey.worldStars(world)} of ${LEVELS_PER_WORLD * 3} stars here.`;
       } else {
         const bestKey = `best-${difficulty}`;
@@ -185,7 +225,10 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo 
         if (assisted) note.textContent = `${name} · ${hinted}. Best without hints: ${previous ? format(previous) : '—'}.`;
         else if (record) note.textContent = `${name} · a new best time${previous ? `, down from ${format(previous)}` : ''}!`;
         else note.textContent = `${name} · best ${format(previous)}.`;
-        if (seed === dailySeed()) note.textContent = `Daily puzzle complete! ${note.textContent}`;
+        if (seed === dailySeed()) {
+          const run = countDaily();
+          note.textContent = `Daily puzzle complete${run > 1 ? `, ${run} days in a row` : ''}! ${note.textContent}`;
+        }
       }
       const rating = win.querySelector('[data-win-stars]');
       rating.setAttribute('data-stars', String(stars));

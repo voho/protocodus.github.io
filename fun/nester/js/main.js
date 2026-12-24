@@ -59,7 +59,9 @@ async function boot() {
       explained = puzzle;
       const news = NEWS.find(([key, isHere]) => isHere(puzzle) && shell.once(key));
       if (news) shell.toast(news[2], 7000);
+      if (shell.isFirst() && !animals.length) shell.guide(() => [puzzle.solution[0]].map((cell) => stage.project(board.centre(cell))));
     }
+    stage.wear(shell?.hat(themes.name) || 0);
     sound.setFullness(animals.length / total);
     shell?.setSize?.(puzzle.size);
     shell?.keep?.(!solved && (animals.length || pebbles.size) ? { animals, pebbles: [...pebbles] } : null);
@@ -88,6 +90,7 @@ async function boot() {
     themes.pin(level?.world);
     sound.setWorld(themes.name);
     board = createBoard(stage, puzzle, { theme: themes.current, fx });
+    stage.land(board.group, () => sound.land());
     animals = [];
     for (const cell of kept?.animals || []) if (puzzle.nest[cell] >= 0 && !blockers(puzzle, animals, cell).length) animals.push(cell);
     pebbles = new Set((kept?.pebbles || []).filter((cell) => puzzle.nest[cell] >= 0 && !animals.includes(cell)));
@@ -118,7 +121,7 @@ async function boot() {
     stage.flash('#ffffff', 0.8);
     shell.pop(assisted ? 'Solved!' : 'Perfect!', { x: stage.width / 2, y: stage.height * 0.42 }, true);
     const finished = puzzle;
-    winTimer = setTimeout(() => { if (puzzle === finished && solved) shell.showWin({ ms, assisted }); }, 1600);
+    winTimer = setTimeout(() => { if (puzzle === finished && solved) { shell.showWin({ ms, assisted }); announce(); } }, 1600);
   }
 
   /* A tap on a cell: an animal moves in, or out again. */

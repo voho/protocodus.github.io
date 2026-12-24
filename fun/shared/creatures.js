@@ -231,6 +231,30 @@ const BUDDIES = {
   },
 };
 
+/* What a buddy may wear on its head, for 9, 18 and all 27 stars of its world. */
+const HATS = [
+  (k) => { // a party hat
+    k.put('cone', '#ff4f8b', [0, 0, 0], [0.17, 0.36, 0.17], [0, 0, 0], flat);
+    k.put('hoop', '#ffe14d', [0, 0.02, 0], [0.17, 0.3, 0.17], [0, 0, 0], flat);
+    k.put('hoop', '#5fe0ff', [0, 0.14, 0], [0.11, 0.3, 0.11], [0, 0, 0], flat);
+    k.put('ball', '#ffe14d', [0, 0.37, 0], 0.065, [0, 0, 0], flat);
+  },
+  (k) => { // a top hat
+    k.put('tube', '#2a2548', [0, 0, 0], [0.27, 0.03, 0.27], [0, 0, 0], flat);
+    k.put('tube', '#3a3363', [0, 0.02, 0], [0.17, 0.28, 0.17], [0, 0, 0], flat);
+    k.put('tube', '#ff5a72', [0, 0.03, 0], [0.176, 0.07, 0.176], [0, 0, 0], flat);
+  },
+  (k) => { // a crown
+    const gold = { shade: false, glow: 0.35 };
+    k.put('ring', '#ffc928', [0, 0.04, 0], [0.19, 0.3, 0.19], [0, 0, 0], gold);
+    for (let i = 0; i < 6; i++) {
+      const a = i / 6 * Math.PI * 2, x = Math.sin(a) * 0.19, z = Math.cos(a) * 0.19;
+      k.put('cone', '#ffc928', [x, 0.03, z], [0.08, 0.2, 0.05], [0, a, 0], gold);
+      k.put('bead', ['#ff4f6d', '#5fe0ff'][i % 2], [x, 0.24, z], 0.035, [0, 0, 0], { shade: false, glow: 0.8 });
+    }
+  },
+];
+
 /* A smile: a row of dark beads that dips in the middle. */
 function smile(k, y, width, z) {
   for (let i = -3; i <= 3; i++) k.put('bead', '#7a2438', [i / 3 * width, y + (i / 3) ** 2 * 0.045, z - (i / 3) ** 2 * 0.05], 0.02, [0, 0, 0], flat);
@@ -263,7 +287,12 @@ export function createBuddy(world, { reduced = false } = {}) {
   const face = new THREE.Mesh(eyes(gap, size), material);
   face.position.set(0, y, z);
   head.position.set(...spec.neck);
-  head.add(build(spec.head), face);
+  const skull = build(spec.head);
+  head.add(skull, face);
+  // A hat sits where the head is highest over its middle.
+  const at = skull.geometry.attributes.position;
+  let crown = 0, hat = null, worn = 0;
+  for (let i = 0; i < at.count; i++) if (Math.hypot(at.getX(i), at.getZ(i)) < 0.09) crown = Math.max(crown, at.getY(i));
   const arms = [-1, 1].map((s) => {
     const arm = build(spec.arm);
     arm.position.set(spec.shoulder[0] * s, spec.shoulder[1], spec.shoulder[2]);
@@ -287,6 +316,15 @@ export function createBuddy(world, { reduced = false } = {}) {
       wantTurn = Math.max(-0.9, Math.min(0.9, Math.atan2(dx, Math.max(0.6, dz))));
       wantNod = 0.12;
       lookedAt = now;
+    },
+    /* Put on hat 1, 2 or 3, or none; false when it is already on. */
+    wear(which) {
+      if (which === worn) return false;
+      worn = which;
+      if (hat) { head.remove(hat); hat.geometry.dispose(); }
+      hat = which ? build(HATS[which - 1]) : null;
+      if (hat) { hat.position.set(0, crown - 0.03, -0.03); hat.rotation.set(-0.12, 0, 0.14); head.add(hat); }
+      return true;
     },
     cheer(times = 1) { if (now - jumpAt > jumps * JUMP) { jumpAt = now; jumps = times; } },
     frown() { frownAt = now; },

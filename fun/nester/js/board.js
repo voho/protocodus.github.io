@@ -156,6 +156,7 @@ export function createBoard(stage, puzzle, { theme, fx }) {
   const stopFrames = stage.onFrame(update);
 
   return {
+    group,
     cellAt(point) {
       const c = Math.round(point.x + mid), r = Math.round(point.z + mid);
       return c < 0 || c >= n || r < 0 || r >= n || puzzle.nest[r * n + c] < 0 ? -1 : r * n + c;

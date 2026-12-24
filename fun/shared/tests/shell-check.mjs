@@ -150,6 +150,17 @@ assert.deepEqual([...actions.new.at(-1)[2].kept], [1, 2, 3]);
 assert.equal(actions.new.at(-1)[2].assisted, true, 'a hint taken before still counts');
 assert.equal($('[data-timer]').textContent, '0:07');
 assert.equal(storage.get('zipper-last'), '#jungle-2', 'the next visit opens the same board');
+// Daily boards solved on days in a row are counted.
+const yesterday = new Date();
+yesterday.setDate(yesterday.getDate() - 1);
+storage.set('zipper-daily', JSON.stringify({ day: dailySeed(yesterday), run: 3 }));
+$('[data-action="daily"]').emit('click');
+for (let i = 0; i < 2; i++) {
+  shell.begin();
+  shell.showWin({ ms: shell.finish(), assisted: false });
+  assert.match($('[data-dialog="win"]').querySelector('[data-win-note]').textContent, /4 days in a row/, 'solving it again does not count twice');
+}
+$('[data-dialog="win"]').close();
 delete window.protocodusAnalytics;
 assert.doesNotThrow(() => { shell.begin(); shell.finish(); }, 'Games remain playable when analytics is unavailable');
 console.log('Shell checks passed: active play time, help/background pauses, finish/reset, daily links, adventure boards and stars, unfinished boards, accessible progress, keyboard focus and deduplicated optional analytics.');

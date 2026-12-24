@@ -62,7 +62,7 @@ function harness({ reduced = false, mobile = false, width = 1280, height = 800, 
       sceneries.push(scenery);
       return scenery;
     },
-    createBuddy: () => ({ group: new THREE.Group(), busy: false, update() {}, look() {}, cheer() {}, frown() {}, dispose() {} }),
+    createBuddy: () => ({ group: new THREE.Group(), busy: false, update() {}, look() {}, wear: () => true, cheer() {}, frown() {}, dispose() {} }),
     createBursts: () => ({ alive: false, update() {}, burst() {}, mesh: new THREE.Mesh() }),
     performance: { now: () => now }, document,
     window: { innerWidth: width, innerHeight: height, devicePixelRatio: mobile ? 3 : 2,
@@ -92,6 +92,19 @@ function harness({ reduced = false, mobile = false, width = 1280, height = 800, 
     now = end;
   }
   return { stage, advance, frames, jobs, callbacks, document, documentListeners, environments, sceneries, now: () => now };
+}
+
+// A new board drops, lands once and then rests exactly on the table.
+{
+  const h = harness(), group = new THREE.Group();
+  let landings = 0;
+  h.stage.frame(3, 3);
+  h.stage.start();
+  h.stage.land(group, () => landings++);
+  assert.ok(group.position.y > 1);
+  h.advance(3000);
+  assert.equal(landings, 1);
+  assert.equal(group.position.y, 0);
 }
 
 for (const mobile of [false, true]) {

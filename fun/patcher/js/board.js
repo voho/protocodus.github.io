@@ -308,6 +308,7 @@ export function createBoard(stage, puzzle, { accent, fx, theme = {} }) {
   const stopFrames = stage.onFrame(update);
 
   return {
+    group,
     cellAt(point, clamp = false) {
       let c = Math.round(point.x / CELL + mid), r = Math.round(point.z / CELL + mid);
       if (clamp) { c = Math.max(0, Math.min(n - 1, c)); r = Math.max(0, Math.min(n - 1, r)); }

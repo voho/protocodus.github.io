@@ -12,6 +12,8 @@ import { createBuddy } from './creatures.js';
 const TILT = THREE.MathUtils.degToRad(20);
 // The board's tray stands on the ground of the world.
 const GROUND = -0.36;
+/* A new board falls from this high (in table units) for this many seconds. */
+const LAND_FROM = 3, LAND_FALL = 0.36;
 const CAMERA_UP = Math.cos(TILT), CAMERA_BACK = Math.sin(TILT);
 
 /* Weather moves analytically in the vertex shader. Its buffers are uploaded
@@ -216,6 +218,7 @@ export function createStage(canvas, { theme, exposure = 1.1 }) {
   // weather. One table unit is a third of the board's half width.
   let scenery = null, buddy = null, unit = 1;
   const pulseColour = new THREE.Color();
+  let landing = null;
   let environment = null, dressed = null;
   const weather = [];
 
@@ -341,6 +344,17 @@ export function createStage(canvas, { theme, exposure = 1.1 }) {
     scenery.update(sceneryTime);
     buddy.update(dt, time);
     if (buddy.busy) { stage.invalidateShadows(); stage.wake(0.2); }
+    if (landing) {
+      const { group } = landing, before = landing.t;
+      landing.t += dt;
+      if (landing.t >= LAND_FALL && before < LAND_FALL) { stage.kick(1); landing.onLand?.(); }
+      const u = landing.t / LAND_FALL, since = landing.t - LAND_FALL;
+      group.position.y = unit * (u < 1 ? LAND_FROM * (1 - u * u) : Math.abs(Math.sin(since * 13)) * 0.16 * Math.exp(-since * 9));
+      floor.material.uniforms.uOpacity.value = 0.5 / (1 + group.position.y / unit);
+      if (since > 0.7) { group.position.y = 0; landing = null; }
+      stage.invalidateShadows();
+      stage.wake(0.2);
+    }
     // The rim light wanders between the two accents, so highlights never sit still.
     rim.color.copy(rimAccent).lerp(rimSecondary, 0.5 + 0.5 * Math.sin(sceneryTime * 0.23));
     for (const listener of listeners) listener(dt, time);
@@ -460,6 +474,15 @@ export function createStage(canvas, { theme, exposure = 1.1 }) {
       else if (mood === 'party') buddy.cheer(6);
       else if (mood === 'frown') buddy.frown();
       stage.wake();
+    },
+    /* The buddy's hat: 1, 2, 3 or 0 for none. */
+    wear(hat) { if (buddy.wear(hat)) { stage.invalidateShadows(); stage.wake(); } },
+    /* A new board drops onto the table; `onLand` runs as it hits. */
+    land(group, onLand) {
+      if (reduced) return;
+      landing = { group, onLand, t: 0 };
+      group.position.y = LAND_FROM * unit;
+      stage.wake(1);
     },
     onFrame(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     /* Run `job` once the next frame is drawn. three frees a shader program
