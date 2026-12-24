@@ -307,6 +307,8 @@ async function checkFinishRecords() {
       return minutes * 60 + seconds;
     };
     const seconds = splits.map(parseTime);
+    assert.match(await page.locator('#gap-chart').textContent(), /Gap to \w+[+−]\d/);
+    assert.equal(await page.locator('#run-facts dd').count(), 4);
     assert.ok(seconds.every(value => Number.isFinite(value) && value > 0));
     const elapsed = parseTime(await page.locator('#timer').textContent());
     assert.ok(Math.abs(seconds.reduce((sum, time) => sum + time, 0) - elapsed) < 0.05, 'sector times add up to the finish time');

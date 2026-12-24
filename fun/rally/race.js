@@ -4,6 +4,7 @@ import { brakingAid } from './crew.js';
 import { createTiming, noteWords, readNotes, stageTime } from './run.js';
 import { recordTrace, TRACE, traceStep } from './ghost.js';
 import { createRecorder, createReplay } from './replay.js';
+import { compareRuns, drawGap } from './telemetry.js';
 import { activeFrameSeconds, measureDisplayCadence } from './loading.js';
 
 const $ = (id) => document.getElementById(id);
@@ -103,6 +104,7 @@ export async function startRace({
   let aid;
   // Metres flown since the car last touched the road.
   let flight = 0;
+  let facts;
   let rumbled = 0;
   const splits = [];
   let splitDisplayUntil = 0;
@@ -138,6 +140,7 @@ export async function startRace({
     record = createRecorder(getFit());
     Object.assign(state, createVehicle(car, stage, route, condition, record.fit));
     shift = flight = 0;
+    facts = { top: 0, jump: 0, sideways: 0, off: 0 };
     view.chase(null);
     $('hud-gap').hidden = true;
     splits.length = 0;
@@ -179,7 +182,8 @@ export async function startRace({
       : car.name + ' · ' + stageTime(elapsed);
     $('finish-report').hidden = !done;
     $('finish-report').innerHTML = done ? summary.report : '';
-    $('split-times').hidden = !done;
+    $('split-times').hidden = $('run-facts').hidden = !done;
+    $('gap-chart').hidden = !done || !ghost;
     if (done) {
       const times = [...splits, elapsed];
       $('split-times').innerHTML = route.sectors
@@ -265,6 +269,13 @@ export async function startRace({
     finishSummary = onFinish(elapsed, sectorDurations, Float32Array.from(trace), { amount: state.damage, bend: state.bend, dents: state.dents });
     track('game_end', { result: 'win', duration_seconds: Math.round(elapsed) });
     renderHud();
+    $('run-facts').innerHTML = [
+      ['Top speed', Math.round(facts.top * 3.6) + ' km/h'],
+      ['Longest jump', facts.jump > 1 ? Math.round(facts.jump) + ' m' : 'None'],
+      ['Sideways', facts.sideways.toFixed(1) + ' s'],
+      ['Off the road', facts.off.toFixed(1) + ' s'],
+    ].map(([name, value]) => `<div><dt>${name}</dt><dd>${value}</dd></div>`).join('');
+    if (ghost) drawGap($('gap-chart'), compareRuns({ trace: Float32Array.from(trace), time: elapsed }, ghost, route), ghost, route);
     sound.splitChime?.(true);
     const spoken = sound.say(finishSummary.best ? 'best' : 'done', { urgent: true });
     setTimeout(() => {
@@ -513,8 +524,13 @@ export async function startRace({
         shift = 0;
         record.step(input);
         stepVehicle(state, input, fixed, car, stage, route);
+        const speed = Math.abs(state.speed);
+        facts.top = Math.max(facts.top, speed);
+        if (speed > 6 && Math.abs(state.sideSpeed) > speed * 0.2) facts.sideways += fixed;
+        if (state.offRoad > 0.5) facts.off += fixed;
         if (state.air > 0.03) flight += Math.abs(state.speed) * fixed;
         else if (flight) {
+          facts.jump = Math.max(facts.jump, flight);
           if (flight > 7) showCameraToast(`Jump ${Math.round(flight)} m`);
           flight = 0;
         }

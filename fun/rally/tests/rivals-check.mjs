@@ -172,6 +172,18 @@ assert.ok(validEvent(event) && !validEvent(null) && !validEvent({ ...event, time
   rally.damage.push(wear);
   assert.equal(damageBefore(rally, 2), null, 'the service park comes before the third leg');
 }
+// The debrief finds the sector where a slower run lost its time.
+{
+  const { compareRuns } = await import('../telemetry.js');
+  const car = CARS[0], stage = STAGES[0], route = driveRoute(bases.get(stage.id), false), condition = conditionById('day');
+  const drive = (skill) => { const run = driveCrew({ car, stage, route, condition, skill }); let step; do step = run.next(); while (!step.done); return step.value; };
+  const fast = drive(0.74), slow = drive(0.66), { gaps, worst } = compareRuns(slow, createGhost(fast), route);
+  assert.equal(gaps[0], 0);
+  assert.ok(Math.abs(gaps.at(-1) - (slow.time - fast.time)) < 0.01, 'the gap ends at the difference of the times');
+  const losses = route.sectors.map((_, i) => ((slow.splits[i] ?? slow.time) - (slow.splits[i - 1] ?? 0)) - ((fast.splits[i] ?? fast.time) - (fast.splits[i - 1] ?? 0)));
+  assert.equal(worst.name, route.sectors[losses.indexOf(Math.max(...losses))].name);
+}
+
 // With the braking aid a driver who never lifts and only steers stays on the road.
 const { createVehicle, stepVehicle } = await import('../physics.js');
 for (const [stageId, id, carId] of [['kozakov', 'day', 'lancia'], ['trosky', 'rain', 'subaru']]) {
