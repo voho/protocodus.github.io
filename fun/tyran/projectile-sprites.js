@@ -136,6 +136,7 @@ export function drawProjectiles(ctx, bullets, alpha = 1, width = Infinity, heigh
   ctx.save(); ctx.globalCompositeOperation = 'source-over'; ctx.emissive = 1.7;
   let dimmed = false;
   for (const bullet of bullets) {
+    if (bullet.pull) continue; // gravity wells are drawn as scenery-bending cores, not rounds
     const art = artFor(bullet), layout = art.layout;
     // Fused bombs blink as they near their burst; other rounds stay solid.
     if (bullet.fuse !== undefined) { ctx.globalAlpha = bullet.fuse < .6 && Math.floor(bullet.fuse * 14) % 2 ? .35 : 1; dimmed = true; }

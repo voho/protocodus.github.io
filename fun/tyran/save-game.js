@@ -1,4 +1,4 @@
-import { createCampaign, MAX_UPGRADE, shipStats, normalizeWeapon, FORMATIONS, SECONDARY_ENERGY_COST, SHIELD_FIRE_DELAY, PRIMARIES, normalizePrimary,
+import { createCampaign, MAX_UPGRADE, shipStats, normalizeWeapon, FORMATIONS, SECONDARY_ENERGY_COST, SHIELD_FIRE_DELAY, ownedWeapons, normalizeSecondary, normalizePrimary,
   MAX_POWER, MAX_DRONES, MAX_BOMBS, MAX_LIVES, START_LIVES, START_BOMBS, FIRST_EXTRA_LIFE, nextLifeAfterScore, RESPAWN_DELAY, RESPAWN_GUARD, PICKUP_KINDS, sectorDuration, missionScrollSpeed, MAX_SCROLL_SPEED, STAT_KEYS, OVERDRIVE_FULL, DASH_TIME, DASH_PHASE, DASH_COOLDOWN } from './sim.js';
 import { normalizePerks, perkInfo } from './perks.js';
 import { createDirector, WAVE_KINDS, AI_MODES, PATHS } from './waves.js';
@@ -14,7 +14,7 @@ const VERSION = 2, SCENERY_VERSION = 3, MAX_BYTES = 4_000_000, MAX_SCENERY = 24_
 const POSITIVE_INFINITY = '@infinity', NEGATIVE_INFINITY = '@-infinity';
 // Retired projectiles already in flight keep their original appearance and
 // mechanics when resuming an older campaign; only future selections migrate.
-const projectileKinds = new Set(['pulse', 'plasma', 'scatter', 'lance', 'seeker', 'arc', 'hostile']);
+const projectileKinds = new Set(['pulse', 'plasma', 'scatter', 'lance', 'seeker', 'arc', 'gravity', 'hostile']);
 const object = value => value && typeof value === 'object' && !Array.isArray(value);
 const invalid = () => { throw new Error('Invalid campaign save'); };
 
@@ -171,8 +171,9 @@ function restoreState(raw) {
   state.comboDamage = number(raw.comboDamage, 1, 1, 1.27); state.comboBlast = number(raw.comboBlast, 1, 1, 1.38);
   state.comboLabel = string(raw.comboLabel, '', 24);
   state.bossSpawned = bool(raw.bossSpawned); state.bossDefeated = bool(raw.bossDefeated);
-  state.owned = PRIMARIES.map(weapon => weapon.id).filter(id => id === 'pulse' || list(raw.owned, 8).includes(id));
+  state.owned = ownedWeapons(list(raw.owned, 8));
   state.primary = state.owned.includes(normalizePrimary(raw.primary)) ? normalizePrimary(raw.primary) : 'pulse';
+  state.secondary = state.owned.includes(raw.secondary) ? normalizeSecondary(raw.secondary) : 'plasma';
   state.perks = normalizePerks(raw.perks === undefined || object(raw.perks) ? raw.perks : invalid());
   state.draft = list(raw.draft, 3).filter(perkInfo);
   state.lives = integer(raw.lives, START_LIVES, 0, MAX_LIVES);
@@ -327,7 +328,7 @@ function restoreState(raw) {
     }
     if (bullet.weaponColor !== undefined) result.weaponColor = color(bullet.weaponColor, '#9cfff0');
     // A loaded blast must stay within a bounded area of the scenery grid.
-    for (const [key, max] of Object.entries({ baseDamage: 1_000_000, pierce: 8, homing: 20, splash: 160, splashFactor: 2, chain: 8, chainRange: 400, chainFactor: 2, comboBlast: 1.38, variant: 5, sourceRadius: 256, fuse: 10 })) {
+    for (const [key, max] of Object.entries({ baseDamage: 1_000_000, pierce: 8, homing: 20, splash: 160, splashFactor: 2, chain: 8, chainRange: 400, chainFactor: 2, comboBlast: 1.38, variant: 5, pull: 300, absorbed: 25, sourceRadius: 256, fuse: 10 })) {
       if (bullet[key] !== undefined) result[key] = number(bullet[key], 0, 0, max);
     }
     if (bullet.hitIds !== undefined) result.hitIds = list(bullet.hitIds, 128).map(id => integer(id, 0, 1));

@@ -82,7 +82,7 @@ try {
   assert.deepEqual(await page.evaluate(() => audioStatus), { ready: true, completed: EFFECTS, total: EFFECTS, loaded: EFFECTS, failed: 0 });
   assert.equal(await page.evaluate(() => audioProgress.at(-1).ready), true, 'Progress reports settled readiness');
   assert.equal(await page.evaluate(() => audioTest.context), null, 'Preloading creates no live playback context');
-  assert.equal(await page.evaluate(() => audioTest.samples.size), EFFECTS, 'All WAVs are already decoded before a user gesture');
+  assert.equal(await page.evaluate(() => audioTest.samples.size), EFFECTS, 'All effects are already decoded before a user gesture');
   assert.equal(await page.evaluate(() => [...audioTest.samples.values()].every(buffer => buffer.sampleRate === 44100)), true, 'Effects decode at their full 44.1 kHz rate');
   assert.deepEqual(await page.evaluate(() => ({ players: audioMediaAudit.players.length, plays: audioMediaAudit.plays, contexts: audioMediaAudit.contexts })),
     { players: 0, plays: 0, contexts: 0 }, 'Preflight neither creates a music player nor plays anything');

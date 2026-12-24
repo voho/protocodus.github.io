@@ -239,6 +239,15 @@ export class Effects {
       this.bolt(x, y, event.toX, event.toY, event.color || '#ffe88d', 2.6, .16);
       this.reserveParticles(4);
       for (let i = 0; i < 4; i++) this.particle(event.toX, event.toY, random(-150, 150), random(-150, 150), random(.1, .22), random(1.2, 2.6), event.color || '#ffe88d');
+    } else if (event.type === 'swallow') {
+      this.reserveParticles(2);
+      for (let i = 0; i < 2; i++) this.particle(x, y, random(-60, 60), random(-60, 60), random(.1, .2), random(1.2, 2.2), '#d9c2ff');
+    } else if (event.type === 'collapse') {
+      this.rings.push({ x, y, age: 0, life: .5, radius: size * 2.4, color: '#b48cff' }, { x, y, age: 0, life: .22, radius: size * .9, color: '#fff6ff', closing: true });
+      this.lights.push({ x, y, age: 0, life: .4, radius: size * 2.6, color: '#b48cff', fire: false });
+      this.reserveParticles(26);
+      for (let i = 0; i < 26; i++) { const angle = i * TAU / 26, speed = random(180, 430); this.particle(x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, random(.25, .55), random(1.6, 3.4), i % 3 ? '#c9a8ff' : '#ffffff'); }
+      this.shake = Math.min(18, this.shake + 5);
     } else if (event.type === 'strike') {
       const color = STRIKE_COLORS[event.kind];
       this.lights.push({ x, y, age: 0, life: .5, radius: size * 3.4, color, fire: event.kind === 'eruption' });

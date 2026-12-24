@@ -100,6 +100,17 @@ export const PRIMARIES = [
   { id: 'seeker', name: 'Swarm Racks', tag: 'Homing missiles', description: 'Missiles that curl toward the nearest ship and burst on impact. Never misses a diver, but slow to arrive.', kind: 'seeker', color: '#ffa9d4', interval: .34, damage: 14.5, count: 2, spread: .2, speed: 620, life: 2.1, radius: 4.6, homing: 5.2, splash: 34, splashFactor: .4, cost: 2600 },
 ];
 const primaryById = new Map(PRIMARIES.map(weapon => [weapon.id, weapon]));
+// Secondary guns share one energy reserve and trigger; plasma is always owned.
+export const SECONDARIES = [
+  { ...WEAPONS[1], cost: 0, energyCost: SECONDARY_ENERGY_COST },
+  { id: 'beam', name: 'Helios Beam', tag: 'Sustained cutter', description: 'A burning column that passes through every ship above you. Hold it steady: it does nothing off its line.', kind: 'beam', color: '#ffe08a', interval: .099, damage: 15, count: 1, spread: 0, speed: 1200, life: 1, radius: 11, energyCost: 5, cost: 2400 },
+  { id: 'gravity', name: 'Gravity Well', tag: 'Swallows fire', description: 'Hangs ahead of you, drags in light ships and swallows hostile rounds. Every round makes its collapse stronger.', kind: 'gravity', color: '#b48cff', interval: .8, damage: 140, count: 1, spread: 0, speed: 460, life: 1.5, radius: 9, splash: 150, splashFactor: 1, pull: 210, energyCost: 40, cost: 3200 },
+];
+const secondaryById = new Map(SECONDARIES.map(weapon => [weapon.id, weapon]));
+const GRAVITY_CORE = 24, GRAVITY_PULL = 420, GRAVITY_DRAG = 1.7, GRAVITY_ROUND = .07, GRAVITY_MAX_ROUNDS = 25;
+export const normalizeSecondary = id => secondaryById.has(id) ? id : 'plasma';
+/** The guns a stored list grants, in shop order; the free pulse array is always there. */
+export const ownedWeapons = ids => [...PRIMARIES, ...SECONDARIES.slice(1)].map(weapon => weapon.id).filter(id => id === 'pulse' || ids?.includes?.(id));
 export const normalizePrimary = id => primaryById.has(id) ? id : 'pulse';
 // [x offset, angle, damage scale, extra pierce] for every power level.
 const VOLLEYS = {
@@ -158,7 +169,7 @@ export function supplyStock(s, id) {
 }
 
 export function weaponStats(s, id = s.players?.[0]?.weapon ?? s.weapon) {
-  const profile = primaryById.get(id) && id !== 'pulse' ? primaryById.get(id) : weaponInfo(id), level = upgradeRank(s.upgrades?.weapon);
+  const profile = id === 'pulse' || id === 'plasma' ? weaponInfo(id) : primaryById.get(id) || secondaryById.get(id) || weaponInfo(id), level = upgradeRank(s.upgrades?.weapon);
   const fireRate = upgradeRank(s.upgrades?.fireRate), firePower = upgradeRank(s.upgrades?.firePower);
   return {
     ...profile,
@@ -370,7 +381,7 @@ export function createCampaign(level = 0, checkpoint = null, difficulty = 'easy'
     events: [], kills: 0, destroyed: 0, totalKills: 0, combo: 0, comboTime: 0, comboDamage: 1, comboBlast: 1, comboLabel: '',
     weapon: 'pulse', formations: [], nextEnemyId: 1, nextFormationId: 1, formationTimer: 11,
     bossSpawned: false, bossDefeated: false, bossDeathTime: 0, spawnTimer: 1, showcase: 0,
-    primary: 'pulse', owned: ['pulse'], lives: START_LIVES, livesBought: 0, nextLife: FIRST_EXTRA_LIFE, perks: {}, draft: [],
+    primary: 'pulse', secondary: 'plasma', owned: ['pulse'], lives: START_LIVES, livesBought: 0, nextLife: FIRST_EXTRA_LIFE, perks: {}, draft: [],
     gauntlet: checkpoint?.gauntlet ? { time: checkpoint.gauntlet.time + checkpoint.time } : null,
   };
   let carry = { power: 0, drones: 0, bombs: START_BOMBS };
@@ -380,8 +391,9 @@ export function createCampaign(level = 0, checkpoint = null, difficulty = 'easy'
     state.score = campaignTotal(checkpoint.score);
     state.totalKills = campaignTotal(checkpoint.totalKills);
     state.weapon = normalizeWeapon(checkpoint.weapon);
-    state.owned = PRIMARIES.map(weapon => weapon.id).filter(id => id === 'pulse' || checkpoint.owned?.includes?.(id));
+    state.owned = ownedWeapons(checkpoint.owned);
     state.primary = state.owned.includes(checkpoint.primary) ? checkpoint.primary : 'pulse';
+    state.secondary = state.owned.includes(checkpoint.secondary) ? checkpoint.secondary : 'plasma';
     state.perks = normalizePerks(checkpoint.perks);
     state.livesBought = clamp(Math.floor(Number(checkpoint.livesBought) || 0), 0, 20);
     state.nextLife = nextLifeAfterScore(state.score, checkpoint.nextLife);
@@ -410,7 +422,7 @@ export function beginLevel(s, level) {
   s.director = createDirector(s.level, s.salt); s.hive = { age: 0 }; s.squadrons = []; s.nextSquadId = 1;
   if (s.gauntlet) Object.assign(s.director, { wave: s.director.plan.length - 1, encounters: [], objectives: [] });
   s.challenge = null; s.beams = []; s.strikes = []; s.strikeClock = 5; s.strikeCount = 0; s.respawn = 0; s.stats = newStats(); s.checkpoint = null; s.perks = s.perks || {}; s.draft = [];
-  s.primary = normalizePrimary(s.primary); s.owned = s.owned?.length ? s.owned : ['pulse'];
+  s.primary = normalizePrimary(s.primary); s.secondary = normalizeSecondary(s.secondary); s.owned = s.owned?.length ? s.owned : ['pulse'];
   s.lives = clamp(Number.isFinite(s.lives) ? s.lives : START_LIVES, 0, MAX_LIVES);
   s.nextLife = s.nextLife || FIRST_EXTRA_LIFE; s.livesBought = s.livesBought || 0;
   const stats = shipStats(s.upgrades);
@@ -437,14 +449,14 @@ export function buyUpgrade(s, id) {
 }
 
 /** Buy a primary gun once, or equip one already owned. */
-export function buyPrimary(s, id) {
-  const weapon = primaryById.get(id);
+export function buyWeapon(s, id) {
+  const weapon = primaryById.get(id) || secondaryById.get(id);
   if (s.status !== 'hangar' || !weapon) return false;
-  if (!s.owned.includes(id)) {
+  if (weapon.cost && !s.owned.includes(id)) {
     if (s.credits < weapon.cost) return false;
     s.credits -= weapon.cost; s.owned = [...s.owned, id];
   }
-  s.primary = id;
+  s[primaryById.has(id) ? 'primary' : 'secondary'] = id;
   return true;
 }
 
@@ -604,17 +616,21 @@ function bolt(s, p, x, y, angle, profile, damage, extra = null) {
   s.bullets.push(b);
 }
 
-function shoot(s, p, id, remainder = 0) {
+function shoot(s, p, id, remainder, environmentHit) {
   p.shieldFireDelay = SHIELD_FIRE_DELAY;
   const comboDamage = (s.comboDamage || 1) * (p.overdrive > 0 ? OVERDRIVE_DAMAGE : 1) * (1 + .08 * perkRank(s, 'rounds'));
   // Keep the existing single-player damage balance.
   const damageAssist = 1.35;
   let profile;
-  if (id === 'plasma') {
-    profile = weaponStats(s, 'plasma');
+  if (id === 'beam') {
+    profile = weaponStats(s, id); s.stats.shots++;
+    fireBeam(s, p, { ...profile, damage: profile.damage * comboDamage * damageAssist }, environmentHit);
+  } else if (secondaryById.has(id)) {
+    profile = weaponStats(s, id);
     for (let i = 0; i < profile.count; i++) {
       const offset = i - (profile.count - 1) / 2, angle = -Math.PI / 2 + offset * profile.spread;
-      bolt(s, p, p.x + Math.cos(angle) * offset * 5, p.y - 24, angle, profile, profile.damage * comboDamage * damageAssist);
+      bolt(s, p, p.x + Math.cos(angle) * offset * 5, p.y - 24, angle, profile, profile.damage * comboDamage * damageAssist,
+        profile.pull ? { pull: profile.pull, absorbed: 0 } : null);
     }
     s.stats.shots += profile.count;
   } else {
@@ -638,9 +654,59 @@ function shoot(s, p, id, remainder = 0) {
   // keep the original timing, and fresh presses never inherit idle-time debt.
   p.fire = (profile.fireRate > 0 ? firingInterval(profile, p.rapidFireTime > 0) + remainder
     : profile.interval / (p.rapidFireTime > 0 ? RAPID_FIRE_MULTIPLIER : 1)) / (p.overdrive > 0 ? OVERDRIVE_FIRE : 1);
-  p.weapon = id === 'plasma' ? 'plasma' : 'pulse';
+  p.weapon = secondaryById.has(id) ? 'plasma' : 'pulse';
   if (p.id === 0) s.weapon = p.weapon;
-  s.events.push({ type: 'shot', player: p.id, weapon: id === 'plasma' ? 'plasma' : profile.id, x: p.x, y: p.y });
+  s.events.push({ type: 'shot', player: p.id, weapon: profile.id, x: p.x, y: p.y });
+}
+
+// One pulse of the beam reaches everything above the ship at once. A guardian's
+// hull stops it; ordinary ships do not.
+const BEAM_LINGER = .16;
+function fireBeam(s, p, profile, environmentHit) {
+  const top = -40, y = p.y - 24;
+  const ray = { x: p.x, y: top, px: p.x, py: y, left: p.x, right: p.x, top, bottom: y, radius: profile.radius, damage: profile.damage, kind: 'beam', hitIds: [] };
+  p.beam = BEAM_LINGER; p.beamEnd = top;
+  const boss = s.enemies.find(e => e.boss && !e.dead && e.y < y && bossHit(s, ray, e));
+  if (boss) { p.beamEnd = ray.y = ray.top = boss.y; }
+  for (const e of s.enemies) {
+    if (e.dead || e.cloaked || isDormant(e) || e.y < -e.radius) continue;
+    const result = bossHit(s, ray, e);
+    if (result && strikeEnemy(s, ray, e, result, p.x, Math.min(y, e.y + e.radius * .6)) && e.hp <= 0) killEnemy(s, e);
+  }
+  if (environmentHit) for (let at = y - 60; at > p.beamEnd && at > 0; at -= 90) {
+    for (const prop of environmentHit(p.x, at, 14, profile.damage, s.scroll) || []) applyGroundReward(s, prop, s.comboBlast || 1);
+  }
+}
+
+// A well slows to a halt, bends nearby rounds into its core and drags light
+// ships along. It bursts at the end of its life.
+function updateWell(s, b, dt) {
+  const drag = Math.exp(-dt * GRAVITY_DRAG);
+  b.vx *= drag; b.vy *= drag;
+  for (const shot of s.bullets) {
+    if (shot.team >= 0 || shot.life <= 0) continue;
+    const dx = b.x - shot.x, dy = b.y - shot.y, d = Math.hypot(dx, dy);
+    if (d > b.pull) continue;
+    if (d < GRAVITY_CORE + shot.radius) { shot.life = 0; b.absorbed = Math.min(GRAVITY_MAX_ROUNDS, b.absorbed + 1); s.score += 10; s.events.push({ type: 'swallow', x: shot.x, y: shot.y }); continue; }
+    // Bring the round's velocity round to face the core.
+    const turn = 1 - Math.exp(-dt * 9 * (1 - d / b.pull)), speed = Math.max(GRAVITY_PULL, Math.hypot(shot.vx, shot.vy));
+    shot.vx += (dx / d * speed - shot.vx) * turn; shot.vy += (dy / d * speed - shot.vy) * turn;
+  }
+  for (const e of s.enemies) {
+    if (e.dead || e.boss || isDormant(e) || e.radius > 36) continue;
+    const dx = b.x - e.x, dy = b.y - e.y, d = Math.hypot(dx, dy);
+    if (d > b.pull || d < 8) continue;
+    const pull = GRAVITY_PULL * 2 * (1 - d / b.pull) * dt / Math.max(.6, e.mass || 1);
+    e.blastVx = clamp((e.blastVx || 0) + dx / d * pull, -MAX_BLAST_SPEED, MAX_BLAST_SPEED);
+    e.blastVy = clamp((e.blastVy || 0) + dy / d * pull, -MAX_BLAST_SPEED, MAX_BLAST_SPEED);
+  }
+}
+function collapseWell(s, b, environmentHit) {
+  b.damage *= 1 + b.absorbed * GRAVITY_ROUND;
+  if (s.enemies.some(e => !e.dead && distance(e, b) < b.splash)) s.stats.hits++;
+  damageSplash(s, b, b);
+  if (environmentHit) for (const prop of environmentHit(b.x, b.y, b.splash * .6, b.damage, s.scroll) || []) applyGroundReward(s, prop, b.comboBlast || 1);
+  s.events.push({ type: 'collapse', x: b.x, y: b.y, size: b.splash });
 }
 
 function hostileShot(s, e, angle, speed = 220, radius = 5, origin = null) {
@@ -809,8 +875,30 @@ export const BARRIER_RESPONSE = Object.freeze({
   lance: Object.freeze({ barrier: .6, bleed: .4 }),
   arc: Object.freeze({ barrier: 1.4, bleed: 0 }),
   seeker: Object.freeze({ barrier: .8, bleed: 0 }),
+  beam: Object.freeze({ barrier: 1.25, bleed: 0 }),
+  gravity: Object.freeze({ barrier: .8, bleed: .4 }),
 });
 const NEUTRAL_RESPONSE = Object.freeze({ barrier: 1, bleed: 0 });
+
+// One player hit: counts it and resolves armour, critical and weak point
+// damage. The caller checks for the kill. Returns false when a sealed guardian shrugged it off.
+function strikeEnemy(s, b, target, result, x, y) {
+  if (!b.hitIds.length && !b.drone) s.stats.hits++;
+  b.hitIds.push(target.id);
+  if (result.blocked) { s.events.push({ type: 'blocked', x, y, size: 8 }); return false; }
+  const critical = Math.random() < .08 * perkRank(s, 'optics');
+  if (critical) { result.damage *= 2.5; s.events.push({ type: 'critical', x, y }); }
+  const dealt = damageEnemy(s, target, result.damage, b.drone ? 'pulse' : b.kind); target.hurt = .07;
+  if (dealt > 0) s.events.push({ type: result.weak ? 'weak-hit' : 'spark', x, y, size: result.weak ? 10 : 5, boss: target.boss });
+  if (result.weak) {
+    result.weak.hp -= result.damage;
+    if (result.weak.hp <= 0 && result.weak.alive) {
+      result.weak.alive = false; addCharge(s, s.players[0], CHARGE_WEAK_POINT);
+      s.events.push({ type: 'weak-break', x, y, size: result.weak.radius * 2 });
+    }
+  }
+  return true;
+}
 
 /** Apply hull damage after any energy barrier; returns the hull damage dealt. */
 export function damageEnemy(s, enemy, amount, kind = null) {
@@ -1463,7 +1551,7 @@ function updateCaptor(s, e, dt, pilot) {
   const drain = difficultyProfile(s.difficulty).damage;
   pilot.shield = Math.max(0, pilot.shield - 26 * dt * drain); pilot.fireEnergy = Math.max(0, pilot.fireEnergy - 34 * dt * drain);
   pilot.fireEnergyDelay = Math.max(pilot.fireEnergyDelay, .5);
-  if (pilot.fireEnergy < SECONDARY_ENERGY_COST) pilot.fireEnergyLocked = true;
+  if (pilot.fireEnergy < secondaryById.get(s.secondary).energyCost) pilot.fireEnergyLocked = true;
   pilot.lastHit = Math.max(s.time, pilot.lastHit ?? -10);
   pilot.blastVy = Math.max(-MAX_BLAST_SPEED, (pilot.blastVy || 0) - 520 * dt);
   pilot.blastVx = clamp((pilot.blastVx || 0) + Math.sign(e.x - pilot.x) * 240 * dt, -MAX_BLAST_SPEED, MAX_BLAST_SPEED);
@@ -1563,18 +1651,19 @@ export function update(s, dt, input = [], environmentHit = null) {
     // Nova charges trigger on a fresh press only.
     if (controls.bomb && !p.bombHeld && p.bombs > 0) detonateNova(s, p);
     if (p.bombHeld !== undefined || controls.bomb) p.bombHeld = !!controls.bomb;
-    const fireWasCooling = p.fire > 0;
+    const fireWasCooling = p.fire > 0, secondaryCost = secondaryById.get(s.secondary).energyCost;
+    if (p.beam) p.beam = Math.max(0, p.beam - dt);
     p.fire -= dt;
     const remainder = fireWasCooling ? Math.min(0, p.fire) : 0;
     if (p.fire <= 0) {
-      if (controls.secondary && !p.fireEnergyLocked && p.fireEnergy >= SECONDARY_ENERGY_COST) {
-        p.fireEnergy -= SECONDARY_ENERGY_COST;
+      if (controls.secondary && !p.fireEnergyLocked && p.fireEnergy >= secondaryCost) {
+        p.fireEnergy -= secondaryCost;
         p.fireEnergyDelay = stats.energyDelay;
         // Recharge enough for a useful burst instead of stuttering one shot
         // every time the meter reaches its minimum cost.
-        if (p.fireEnergy < SECONDARY_ENERGY_COST) p.fireEnergyLocked = true;
-        shoot(s, p, 'plasma', remainder);
-      } else if (controls.fire) shoot(s, p, 'pulse', remainder);
+        if (p.fireEnergy < secondaryCost) p.fireEnergyLocked = true;
+        shoot(s, p, s.secondary, remainder, environmentHit);
+      } else if (controls.fire) shoot(s, p, 'pulse', remainder, environmentHit);
     }
     // Integrate only the eligible portion of the tick, splitting at the hit
     // cooldown and weapon-load boundaries. A shot this tick immediately diverts
@@ -1720,6 +1809,7 @@ export function update(s, dt, input = [], environmentHit = null) {
       b.fuse -= step;
       if (b.fuse <= 0) { b.life = 0; burstBomb(s, b); continue; }
     }
+    if (b.pull) { updateWell(s, b, step); if (b.life <= 0) collapseWell(s, b, environmentHit); continue; }
     if (b.team >= 0) {
       const hitIds = b.hitIds || (b.hitIds = []);
       let target = null, result = null;
@@ -1729,23 +1819,8 @@ export function update(s, dt, input = [], environmentHit = null) {
         if (candidate) { target = e; result = candidate; break; }
       }
       if (target && result) {
-        if (!hitIds.length && !b.drone) s.stats.hits++;
-        hitIds.push(target.id);
-        if (result.blocked) {
-          b.life = 0;
-          s.events.push({ type: 'blocked', x: b.x, y: b.y, size: 8 });
-        } else {
-          const critical = Math.random() < .08 * perkRank(s, 'optics');
-          if (critical) { result.damage *= 2.5; s.events.push({ type: 'critical', x: b.x, y: b.y }); }
-          const dealt = damageEnemy(s, target, result.damage, b.drone ? 'pulse' : b.kind); target.hurt = .07;
-          if (dealt > 0) s.events.push({ type: result.weak ? 'weak-hit' : 'spark', x: b.x, y: b.y, size: result.weak ? 10 : 5, boss: target.boss });
-          if (result.weak) {
-            result.weak.hp -= result.damage;
-            if (result.weak.hp <= 0 && result.weak.alive) {
-              result.weak.alive = false; addCharge(s, s.players[0], CHARGE_WEAK_POINT);
-              s.events.push({ type: 'weak-break', x: b.x, y: b.y, size: result.weak.radius * 2 });
-            }
-          }
+        if (!strikeEnemy(s, b, target, result, b.x, b.y)) b.life = 0;
+        else {
           if (b.splash) damageSplash(s, b, target);
           if (b.chain) chainDamage(s, b, target);
           if (target.hp <= 0) killEnemy(s, target);

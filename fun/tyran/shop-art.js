@@ -7,7 +7,7 @@ let ready;
 const ITEMS=Object.freeze({
   'upgrade:weapon':'#91efe0','upgrade:shield':'#8ecfff','upgrade:hull':'#d8d4b5','upgrade:recharge':'#ffce8f',
   'upgrade:fireRate':'#82ddff','upgrade:firePower':'#ffb577',
-  'weapon:pulse':'#9cfff0','weapon:scatter':'#ffd37a','weapon:lance':'#c9b2ff','weapon:arc':'#8fd0ff','weapon:seeker':'#ffa9d4','weapon:plasma':'#ff9e7d',
+  'weapon:pulse':'#9cfff0','weapon:scatter':'#ffd37a','weapon:lance':'#c9b2ff','weapon:arc':'#8fd0ff','weapon:seeker':'#ffa9d4','weapon:plasma':'#ff9e7d','weapon:beam':'#ffe08a','weapon:gravity':'#b48cff',
   'supply:drone':'#ffc46b','supply:bomb':'#d8bcff','supply:life':'#9cfff0',
 });
 function path(c,points){c.beginPath();points.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));c.closePath();}
@@ -57,6 +57,16 @@ function firing(c,kind,color){
   }else if(kind==='seeker')for(const [x,y,angle]of [[104,34,.5],[128,18,.2],[192,18,-.2],[216,34,-.5]]){
     c.strokeStyle=`${color}4d`;c.lineWidth=2;c.beginPath();c.moveTo(160+(x-160)*.2,74);c.quadraticCurveTo(x+(x-160)*.35,66,x,y+12);c.stroke();
     bolt(c,kind,color,x,y,32,40,angle);
+  }else if(kind==='beam'){
+    for(const [width,tone]of [[34,'#ff9b3d2e'],[17,'#ffc45e8c'],[6,'#fffbea']]){c.strokeStyle=tone;c.lineWidth=width;c.beginPath();c.moveTo(160,0);c.lineTo(160,72);c.stroke();}
+    c.strokeStyle='#ffd27a';c.lineWidth=1.4;
+    for(const side of [-1,1]){c.beginPath();for(let y=0;y<=72;y+=4)c.lineTo(160+side*11*Math.sin(y*.13),y);c.stroke();}
+    glow(c,160,70,26,'#fff2cb',.7);
+  }else if(kind==='gravity'){
+    glow(c,160,38,62,color,.42);c.lineCap='round';
+    for(let i=0;i<12;i++){const r=[20,29,39][i%3];c.strokeStyle=['#f3e6ff','#b48cff','#7a5cff'][i%3];c.globalAlpha=.9-(i%3)*.24;c.lineWidth=2.6-(i%3)*.6;c.beginPath();c.ellipse(160,38,r,r*.72,-.25,i*2.1,i*2.1+1.2);c.stroke();}
+    c.globalAlpha=1;c.fillStyle='#05020c';c.beginPath();c.arc(160,38,14,0,TAU);c.fill();c.strokeStyle='#fff';c.lineWidth=1.4;c.stroke();
+    for(const [x,y,a]of [[104,20,1.9],[216,24,-1.9],[205,64,-.9]]){c.save();c.translate(x,y);c.rotate(a);c.fillStyle='#ff5d78';c.beginPath();c.ellipse(0,0,3,6,0,0,TAU);c.fill();c.restore();}
   }else{glow(c,160,34,41,color,.32);bolt(c,kind,color,160,34,94,94);}
 }
 function armor(c){

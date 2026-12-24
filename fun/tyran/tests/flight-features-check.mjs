@@ -132,12 +132,12 @@ try {
   await page.evaluate(() => { tyran.state.credits = 50000; document.querySelector('#hangar-credits'); });
   await page.locator('[data-supply="drone"]').click();
   assert.ok(await page.locator('[data-supply="drone"]').isDisabled(), 'the wing is full at two drones');
-  await page.locator('[data-primary="lance"]').click();
+  await page.locator('[data-gun="lance"]').click();
   assert.equal(await page.evaluate(() => tyran.state.primary), 'lance');
-  assert.equal(await page.locator('[data-primary="lance"]').getAttribute('data-state'), 'equipped');
+  assert.equal(await page.locator('[data-gun="lance"]').getAttribute('data-state'), 'equipped');
   const credits = await page.evaluate(() => tyran.state.credits);
-  await page.locator('[data-primary="pulse"]').click();
-  await page.locator('[data-primary="lance"]').click();
+  await page.locator('[data-gun="pulse"]').click();
+  await page.locator('[data-gun="lance"]').click();
   assert.equal(await page.evaluate(() => tyran.state.credits), credits, 'owned guns switch for free');
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('tyran-campaign')));
   assert.equal(saved.state.primary, 'lance'); assert.deepEqual(saved.state.owned, ['pulse', 'lance']);

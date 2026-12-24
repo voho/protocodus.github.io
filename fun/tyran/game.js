@@ -1,8 +1,8 @@
 import { createGpuCanvas } from './gpu-canvas.js';
 import { WORLDS, PARALLAX_LAYERS, WorldRenderer } from './worlds.js';
 import { ENEMY_TYPES, SHIP_PALETTES, drawShip, warmShipSprites, warmGpuShipSprites } from './ships.js';
-import { createCampaign, beginLevel, update, buyUpgrade, upgradeCost, UPGRADES, WEAPONS, BULLET_SPECTRUM, MAX_UPGRADE, clamp, selectWeapon, shipStats, weaponStats, SECONDARY_ENERGY_COST, SECONDARY_RESTART_ENERGY, bossWeakPointPosition, applyGroundReward,
-  PRIMARIES, SUPPLIES, buyPrimary, buySupply, supplyCost, supplyStock, primaryStats, firingInterval, MAX_POWER, SHIELD_FIRING_RECHARGE, SHIELD_REST_RECHARGE, freshSalt,
+import { createCampaign, beginLevel, update, buyUpgrade, upgradeCost, UPGRADES, WEAPONS, BULLET_SPECTRUM, MAX_UPGRADE, clamp, selectWeapon, shipStats, weaponStats, bossWeakPointPosition, applyGroundReward,
+  PRIMARIES, SECONDARIES, SUPPLIES, buyWeapon, buySupply, supplyCost, supplyStock, primaryStats, firingInterval, MAX_POWER, SHIELD_FIRING_RECHARGE, SHIELD_REST_RECHARGE, freshSalt,
   resumeFromCheckpoint, sectorClearBonus, choosePerk, dashCooldown, overdriveTime, OVERDRIVE_FULL, GAUNTLET } from './sim.js';
 import { PERKS, perkInfo, perkRank } from './perks.js';
 import { SIGNATURE_WARNING } from './guardians.js';
@@ -539,7 +539,7 @@ function refreshHUD() {
     if (el.textContent !== text) { if (el.textContent) flash(el.parentElement); el.textContent = text; }
   }
   setHidden($('p1-drones').parentElement, !pilot.drones);
-  setText($('touch-bomb-count'), String(pilot.bombs || 0));
+  setText($('touch-bomb-count'), String(pilot.bombs || 0)); setText($('touch-secondary-name'), SECONDARY_NAMES[state.secondary]);
   setAttribute($('touch-overdrive'), 'data-ready', String(pilot.charge >= OVERDRIVE_FULL && !pilot.overdrive));
   setText($('touch-charge'), pilot.overdrive > 0 ? 'On' : pilot.charge >= OVERDRIVE_FULL ? 'Ready' : `${Math.floor(pilot.charge)}%`);
   for (const p of state.players) {
@@ -717,27 +717,29 @@ function renderSupplies() {
   }).join('');
 }
 
-const WEAPON_ICONS = { pulse: 'Ⅱ', scatter: '⋔', lance: '|', arc: 'ϟ', seeker: '⋏', plasma: '◉' };
+const SECONDARY_NAMES = { plasma: 'Plasma', beam: 'Beam', gravity: 'Gravity' };
 function weaponBars(stats, count, fastestInterval) {
   const power = Math.round(Math.min(100, stats.damage * count * 1.18));
   const speed = Math.round(Math.min(100, 100 * fastestInterval / firingInterval(stats)));
   const range = Math.round(Math.min(100, stats.speed * stats.life / 12));
   return `<span class="weapon-bars" aria-label="Power ${power}, fire rate ${speed}, reach ${range}"><i style="--bar:${power}%"></i><i style="--bar:${speed}%"></i><i style="--bar:${range}%"></i></span><span class="weapon-readout"><b>${stats.damage.toFixed(1)} damage${count > 1 ? ` × ${count}` : ''}</b><b>${(1 / firingInterval(stats)).toFixed(2)} / s</b></span>`;
 }
+function weaponCard(weapon, stats, count, equipped, detail) {
+  const owned = !weapon.cost || state.owned?.includes(weapon.id), fastestInterval = firingInterval(weaponStats(state, 'pulse'));
+  const status = equipped ? 'Equipped' : owned ? 'Owned · select to equip' : `${number(weapon.cost)} credits to buy`;
+  const disabled = !owned && state.credits < weapon.cost;
+  return `<button type="button" class="weapon-card" data-gun="${weapon.id}" data-analytics-cta="tyran_weapon_${weapon.id}" data-analytics-action="select_weapon" data-state="${equipped ? 'equipped' : owned ? 'owned' : 'shop'}" aria-pressed="${equipped}" style="--weapon-color:${weapon.color}" ${disabled ? 'disabled' : ''}>${shopArtMarkup(`weapon:${weapon.id}`)}<span class="weapon-copy"><strong>${weapon.name}</strong><small>${detail} · ${weapon.tag}</small></span><span class="weapon-description">${weapon.description}${weapon.energyCost ? ` ${weapon.energyCost} energy/shot.` : ''}</span>${weaponBars(stats, count, fastestInterval)}<span class="weapon-status">${status}</span></button>`;
+}
 function renderWeapons() {
-  const fastestInterval = firingInterval(weaponStats(state, 'pulse'));
   const primaries = PRIMARIES.map(weapon => {
-    const owned = state.owned?.includes(weapon.id), equipped = state.primary === weapon.id;
     const stats = primaryStats({ ...state, primary: weapon.id });
-    const status = equipped ? 'Equipped' : owned ? 'Owned · select to equip' : `${number(weapon.cost)} credits to buy`;
-    const disabled = !owned && state.credits < weapon.cost;
-    return `<button type="button" class="weapon-card" data-primary="${weapon.id}" data-analytics-cta="tyran_weapon_${weapon.id}" data-analytics-action="select_weapon" data-state="${equipped ? 'equipped' : owned ? 'owned' : 'shop'}" aria-pressed="${equipped}" style="--weapon-color:${weapon.color}" ${disabled ? 'disabled' : ''}>${shopArtMarkup(`weapon:${weapon.id}`)}<span class="weapon-copy"><strong>${weapon.name}</strong><small>Primary · ${weapon.tag}</small></span><span class="weapon-description">${weapon.description}</span>${weaponBars(stats, stats.count, fastestInterval)}<span class="weapon-status">${status}</span></button>`;
+    return weaponCard(weapon, stats, stats.count, state.primary === weapon.id, 'Primary');
   });
-  const plasma = WEAPONS[1], stats = weaponStats(state, 'plasma');
-  primaries.push(`<article class="weapon-card" data-weapon="plasma" data-state="equipped" style="--weapon-color:${plasma.color}">${shopArtMarkup('weapon:plasma')}<span class="weapon-copy"><strong>${plasma.name}</strong><small>Secondary · q</small></span><span class="weapon-description">${plasma.description} ${SECONDARY_ENERGY_COST} energy/shot · restarts at ${SECONDARY_RESTART_ENERGY}.</span>${weaponBars(stats, 1, fastestInterval)}<span class="weapon-status">Always equipped</span></article>`);
-  $('weapon-list').innerHTML = primaries.join('');
+  $('weapon-list').innerHTML = [...primaries, ...SECONDARIES.map(weapon => weaponCard(weapon, weaponStats(state, weapon.id), 1, state.secondary === weapon.id, 'Secondary'))].join('');
 }
 
+// Width, opacity and colour of each beam layer, from the halo to the core.
+const BEAM_LAYERS = [[62, .1, '#ff8a2b'], [44, .14, '#ff9b3d'], [28, .24, '#ffb04a'], [17, .5, '#ffd27a'], [8, 1, '#fffbea']];
 const gauntletKey = () => `tyran-gauntlet-${state?.difficulty || selectedDifficulty}`;
 function gauntletBest() {
   try {
@@ -1230,6 +1232,51 @@ function drawBeams() {
   ctx.restore();
 }
 
+// The beam flickers while it fires and thins out once the trigger is released.
+function drawPilotBeam(p, x, y) {
+  if (!(p.beam > 0)) return;
+  const k = clamp(p.beam / .1, 0, 1) * (fx.reduced ? 1 : .88 + .12 * Math.sin(clock * 70)), top = p.beamEnd;
+  ctx.save(); ctx.globalCompositeOperation = 'screen'; ctx.lineCap = 'round'; ctx.emissive = 2;
+  for (const [width, alpha, color] of BEAM_LAYERS) {
+    ctx.beginPath(); ctx.moveTo(x, y - 26); ctx.lineTo(x, top);
+    ctx.strokeStyle = color; ctx.lineWidth = width * k; ctx.globalAlpha = alpha * k; ctx.stroke();
+  }
+  // Two strands wind around the core.
+  if (!fx.reduced) for (const side of [-1, 1]) {
+    ctx.beginPath(); ctx.moveTo(x, y - 26);
+    for (let at = y - 50; at > top; at -= 24) ctx.lineTo(x + side * 11 * Math.sin(at * .035 + clock * 26), at);
+    ctx.strokeStyle = '#ffd27a'; ctx.lineWidth = 1.8; ctx.globalAlpha = .7 * k; ctx.stroke();
+  }
+  ctx.fillStyle = '#fffbea'; ctx.globalAlpha = .9 * k;
+  ctx.beginPath(); ctx.arc(x, y - 26, 10 * k, 0, Math.PI * 2); ctx.fill();
+  if (top > 0) { ctx.beginPath(); ctx.arc(x, top, 17 * k, 0, Math.PI * 2); ctx.fill(); }
+  ctx.restore();
+}
+function drawWells() {
+  for (const b of state.bullets) {
+    if (!b.pull) continue;
+    // The core swells with every round it swallows and shrinks just before it bursts.
+    const x = lerp(b.px, b.x), y = lerp(b.py, b.y), grow = Math.min(1, b.age * 5) * clamp(b.life / .12, 0, 1), core = (19 + b.absorbed * .6) * grow;
+    if (!(core > .5)) continue;
+    const spin = fx.reduced ? 0 : clock * 5;
+    ctx.save(); ctx.translate(x, y); ctx.lineCap = 'round';
+    ctx.fillStyle = '#12052e';
+    for (let i = 1; i < 5; i++) { ctx.globalAlpha = .16; ctx.beginPath(); ctx.arc(0, 0, core * (1 + i * .55), 0, Math.PI * 2); ctx.fill(); }
+    ctx.emissive = 1.9;
+    for (let i = 0; i < 9; i++) {
+      const radius = core * (1.5 + (i % 3) * .75), at = spin * (1.6 - (i % 3) * .4) + i * 2.1;
+      ctx.beginPath(); ctx.arc(0, 0, radius, at, at + 1.25);
+      ctx.strokeStyle = i % 3 === 0 ? '#d9b8ff' : i % 3 === 1 ? '#9a5cff' : '#5a3cff'; ctx.lineWidth = 4.6 - (i % 3) * 1.1; ctx.globalAlpha = .85 - (i % 3) * .22; ctx.stroke();
+    }
+    // A faint edge shows how far the well reaches.
+    ctx.beginPath(); ctx.arc(0, 0, b.pull * grow, 0, Math.PI * 2); ctx.strokeStyle = '#b48cff'; ctx.lineWidth = 1.2; ctx.globalAlpha = .2; ctx.stroke();
+    ctx.emissive = 1; ctx.globalAlpha = 1;
+    ctx.fillStyle = '#05020c'; ctx.beginPath(); ctx.arc(0, 0, core, 0, Math.PI * 2); ctx.fill();
+    ctx.emissive = 2.4; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0, 0, core * 1.06, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+  }
+}
+
 function drawBossWeakPoints(enemy, clock, x = enemy.x, y = enemy.y) {
   if (!enemy.boss) return;
   ctx.save(); ctx.globalCompositeOperation = 'screen';
@@ -1294,6 +1341,8 @@ function setLook(look, index, impactMotion) {
     if (!look.edge) { look.edge = .11 * surge; look.edgeColor = [1, .72, .28]; }
   }
   look.shocks = moving ? fx.shocks(W, H) : [];
+  // Space bends around a gravity well.
+  if (moving) for (const b of state.bullets) if (b.pull) look.shocks.unshift({ x: b.x, y: b.y, radius: 62 + b.absorbed, strength: 13 * Math.min(1, b.age * 4) });
 }
 
 function drawFrame() {
@@ -1334,7 +1383,7 @@ function drawFrame() {
     }
     drawEntryWarnings();
     for (const e of state.enemies) if (e.ai === 'captor' && (e.capState === 1 || e.capState === 2) && !e.dead) drawTractor(e);
-    drawStrikes(); drawBeams();
+    drawStrikes(); drawBeams(); drawWells();
     ctx.beginPath();
     const palette = SHIP_PALETTES[index];
     for (const e of state.enemies) {
@@ -1412,7 +1461,7 @@ function drawFrame() {
         }
         ctx.restore();
       }
-      drawPilotBonuses(p, x, y); drawManeuvers(p, x, y);
+      drawPilotBeam(p, x, y); drawPilotBonuses(p, x, y); drawManeuvers(p, x, y);
     }
   } else {
     const px = W * .66 + (fx.reduced ? 0 : Math.sin(clock * .5) * 45), py = H * .57 + (fx.reduced ? 0 : Math.cos(clock * .8) * 15);
@@ -1721,10 +1770,10 @@ on('next-button', () => {
   autosave();
 });
 $('weapon-list').addEventListener('click', event => {
-  const button = event.target.closest('[data-primary]'); if (!button || !state) return;
-  const id = button.dataset.primary, owned = state.owned.includes(id);
-  if (state.primary === id) return;
-  if (buyPrimary(state, id)) { audio.effect(owned ? 'weapon' : 'upgrade'); refreshPurchasedControl(button); }
+  const button = event.target.closest('[data-gun]'); if (!button || !state) return;
+  const id = button.dataset.gun, owned = state.owned.includes(id);
+  if (state.primary === id || state.secondary === id) return;
+  if (buyWeapon(state, id)) { audio.effect(owned ? 'weapon' : 'upgrade'); refreshPurchasedControl(button); }
 });
 $('perk-list').addEventListener('click', event => {
   const button = event.target.closest('[data-perk]'); if (!button || !state) return;
@@ -1740,7 +1789,7 @@ $('upgrade-list').addEventListener('click', event => {
 });
 function refreshPurchasedControl(button) {
   const container = $('hangar-screen'), index = interfaceControls(container).indexOf(button);
-  const kind = ['primary', 'supply', 'upgrade'].find(key => button.dataset[key]);
+  const kind = ['gun', 'supply', 'upgrade'].find(key => button.dataset[key]);
   const selector = `[data-${kind}="${button.dataset[kind]}"]`;
   renderUpgrades(); autosave();
   const controls = interfaceControls(container), replacement = container.querySelector(selector);
@@ -1796,7 +1845,7 @@ window.tyran = {
   get adaptiveResolution() { return adaptiveResolution; },
   set adaptiveResolution(value) { adaptiveResolution = !!value; },
   get renderer() { return { backend: ctx === gpu ? 'webgl2' : 'canvas2d', ...(gpu?.stats || {}) }; },
-  launch, selectWorld, selectWeapon, pause, spriteStatus, buyPrimary, buySupply,
+  launch, selectWorld, selectWeapon, pause, spriteStatus, buyWeapon, buySupply,
   step(seconds, controls = []) { for (let i = 0; i < Math.ceil(seconds * 60); i++) { if (state && scene === 'playing') { previousScroll = state.scroll; update(state, STEP, controls, environmentHit); processEvents(); } } accumulator = 0; renderAlpha = 1; renderDirty = true; refreshHUD(); requestFrame(); },
 };
 document.body.dataset.ready = 'true';

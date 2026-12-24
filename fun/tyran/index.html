@@ -130,7 +130,7 @@
     </div>
   </section>
   <div class="flight-layout" id="flight-layout">
-  <canvas id="game-canvas" tabindex="-1" aria-label="Tyran flight arena. Arrow keys or W, A, S and D move; Enter or Space fires your primary gun, Q fires secondary plasma, E detonates a nova charge, Shift or C dashes through enemy fire, R starts Overdrive when it is charged. Secondary fire uses regenerating energy. Escape pauses; v toggles sound."></canvas>
+  <canvas id="game-canvas" tabindex="-1" aria-label="Tyran flight arena. Arrow keys or W, A, S and D move; Enter or Space fires your primary gun, Q fires your secondary gun, E detonates a nova charge, Shift or C dashes through enemy fire, R starts Overdrive when it is charged. Secondary fire uses regenerating energy. Escape pauses; v toggles sound."></canvas>
   <section class="hud" id="hud" aria-label="Flight instruments">
     <header class="flight-header" id="flight-header">
       <div class="player-panel" id="p1-panel">
@@ -170,10 +170,10 @@
         <div class="credits-instrument" title="Credits"><span class="hud-secondary">Credits</span><strong><span class="credit-symbol">$</span> <span id="credits-value">0</span></strong></div>
       </div>
       <button type="button" class="pause-button hud-island" id="pause-button" data-analytics-cta="hud_pause" data-analytics-action="pause" aria-label="Pause flight" title="Pause · Escape"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M8 5v14M16 5v14" stroke="currentColor" stroke-width="3"/></svg></button>
-      <div class="control-legend flight-controls" aria-label="Flight controls"><span><kbd>wasd</kbd> Move</span><span><kbd>space</kbd> Primary</span><span><kbd>q</kbd> Plasma</span><span><kbd>e</kbd> Nova</span><span><kbd>shift</kbd> Dash</span><span><kbd>r</kbd> Overdrive</span></div>
+      <div class="control-legend flight-controls" aria-label="Flight controls"><span><kbd>wasd</kbd> Move</span><span><kbd>space</kbd> Primary</span><span><kbd>q</kbd> Secondary</span><span><kbd>e</kbd> Nova</span><span><kbd>shift</kbd> Dash</span><span><kbd>r</kbd> Overdrive</span></div>
     </header>
   </section>
-  <div class="touch-controls" id="touch-controls" data-analytics-ignore><div id="touch-stick" class="touch-stick" role="region" aria-label="Drag to steer"><span></span></div><div class="touch-weapons"><button id="touch-fire" class="touch-fire" type="button" aria-label="Hold for primary gun fire"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M16 2v7m0 14v7M2 16h7m14 0h7" stroke="currentColor" stroke-width="2"/><circle cx="16" cy="16" r="9" stroke="currentColor" stroke-width="1.5"/><circle cx="16" cy="16" r="3" fill="currentColor"/></svg><span>Primary</span></button><button id="touch-secondary" class="touch-fire touch-secondary" type="button" aria-label="Hold for secondary plasma fire; uses energy"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><circle cx="16" cy="16" r="10" stroke="currentColor" stroke-width="1.5"/><circle cx="16" cy="16" r="5" fill="currentColor"/></svg><span>Plasma</span></button><button id="touch-bomb" class="touch-fire touch-bomb" type="button" aria-label="Detonate a nova charge"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="m16 3 3 9 9-3-6 7 6 7-9-3-3 9-3-9-9 3 6-7-6-7 9 3 3-9Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg><span>Nova <b id="touch-bomb-count">3</b></span></button><button id="touch-dash" class="touch-fire touch-dash" type="button" aria-label="Phase dash through enemy fire"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="m7 24 9-9 9 9M7 16l9-9 9 9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Dash</span></button><button id="touch-overdrive" class="touch-fire touch-overdrive" type="button" aria-label="Start Overdrive when fully charged"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><circle cx="16" cy="16" r="10" stroke="currentColor" stroke-width="1.5"/><path d="M16 10v6l4 3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span id="touch-charge">0%</span></button></div></div>
+  <div class="touch-controls" id="touch-controls" data-analytics-ignore><div id="touch-stick" class="touch-stick" role="region" aria-label="Drag to steer"><span></span></div><div class="touch-weapons"><button id="touch-fire" class="touch-fire" type="button" aria-label="Hold for primary gun fire"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M16 2v7m0 14v7M2 16h7m14 0h7" stroke="currentColor" stroke-width="2"/><circle cx="16" cy="16" r="9" stroke="currentColor" stroke-width="1.5"/><circle cx="16" cy="16" r="3" fill="currentColor"/></svg><span>Primary</span></button><button id="touch-secondary" class="touch-fire touch-secondary" type="button" aria-label="Hold for secondary fire; uses energy"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><circle cx="16" cy="16" r="10" stroke="currentColor" stroke-width="1.5"/><circle cx="16" cy="16" r="5" fill="currentColor"/></svg><span id="touch-secondary-name">Plasma</span></button><button id="touch-bomb" class="touch-fire touch-bomb" type="button" aria-label="Detonate a nova charge"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="m16 3 3 9 9-3-6 7 6 7-9-3-3 9-3-9-9 3 6-7-6-7 9 3 3-9Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg><span>Nova <b id="touch-bomb-count">3</b></span></button><button id="touch-dash" class="touch-fire touch-dash" type="button" aria-label="Phase dash through enemy fire"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="m7 24 9-9 9 9M7 16l9-9 9 9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Dash</span></button><button id="touch-overdrive" class="touch-fire touch-overdrive" type="button" aria-label="Start Overdrive when fully charged"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><circle cx="16" cy="16" r="10" stroke="currentColor" stroke-width="1.5"/><path d="M16 10v6l4 3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span id="touch-charge">0%</span></button></div></div>
   </div>
 
   <main id="menu-screen" class="menu-screen" aria-label="Flight command" inert>
@@ -291,11 +291,11 @@
       </header>
       <section class="manual-section" aria-labelledby="manual-controls-title">
         <h3 id="manual-controls-title">Controls</h3>
-        <p class="touch-help"><strong>Touch.</strong> Drag left to steer. Hold Primary or Plasma to fire; tap Nova to detonate, Dash to slip through fire and the dial beside it to start Overdrive once it reads Ready. Enable <strong>Steer &amp; fire</strong> in the menu or Pause to fire your primary while holding the stick. Release the stick and both fire buttons to let your weapons rest; shield recovery still waits after a hit. Plasma and Nova stay manual.</p>
+        <p class="touch-help"><strong>Touch.</strong> Drag left to steer. Hold the primary or secondary button to fire; tap Nova to detonate, Dash to slip through fire and the dial beside it to start Overdrive once it reads Ready. Enable <strong>Steer &amp; fire</strong> in the menu or Pause to fire your primary while holding the stick. Release the stick and both fire buttons to let your weapons rest; shield recovery still waits after a hit. Plasma and Nova stay manual.</p>
         <dl class="manual-keys">
           <div><dt><kbd>arrows</kbd> / <kbd>wasd</kbd></dt><dd>Move</dd></div>
           <div><dt><kbd>enter</kbd> / <kbd>space</kbd></dt><dd>Primary gun</dd></div>
-          <div><dt><kbd>q</kbd></dt><dd>Plasma mortar</dd></div>
+          <div><dt><kbd>q</kbd></dt><dd>Secondary gun</dd></div>
           <div><dt><kbd>e</kbd></dt><dd>Nova charge</dd></div>
           <div><dt><kbd>shift</kbd> / <kbd>c</kbd></dt><dd>Phase dash</dd></div>
           <div><dt><kbd>r</kbd></dt><dd>Overdrive</dd></div>
@@ -303,7 +303,7 @@
           <div><dt><kbd>v</kbd></dt><dd>Sound on or off</dd></div>
         </dl>
         <p><strong>Menus and upgrades.</strong> Use arrows or WASD to navigate, Enter or Space to select. On the title screen, left/right or A/D changes the sector or difficulty. <kbd>Tab</kbd> also moves between controls.</p>
-        <p><strong>Controller.</strong> Left stick or D-pad moves. <kbd>A</kbd> or the right trigger fires, <kbd>X</kbd> plasma, <kbd>B</kbd> dash, <kbd>Y</kbd> nova, left bumper Overdrive, Start pauses. The D-pad and <kbd>A</kbd> also work in menus.</p>
+        <p><strong>Controller.</strong> Left stick or D-pad moves. <kbd>A</kbd> or the right trigger fires, <kbd>X</kbd> secondary, <kbd>B</kbd> dash, <kbd>Y</kbd> nova, left bumper Overdrive, Start pauses. The D-pad and <kbd>A</kbd> also work in menus.</p>
         <p><strong>Manual.</strong> Up/down or W/S scrolls. Enter, Space or Escape returns. Shortcuts: <kbd>c</kbd> resume, <kbd>f</kbd> practice, <kbd>h</kbd> manual.</p>
       </section>
       <section class="manual-section" aria-labelledby="manual-enemy-title">
@@ -319,12 +319,12 @@
         <h3 id="manual-weapons-title">Weapons and shields</h3>
         <p><strong>Phase dash.</strong> A short burst in your steering direction, or straight ahead. For a moment nothing can hit you, and every round you touch is swallowed to charge Overdrive. It recharges in 1.5 seconds; the arc to the right of your ship shows it.</p>
         <p><strong>Overdrive.</strong> Kills, near misses, swallowed rounds and broken weak points fill the arc to the left of your ship. When it is full, press <kbd>r</kbd>: for six seconds the enemy moves at half speed while your guns fire faster and hit harder.</p>
-        <p><strong>Plasma.</strong> Guided blasts cost 20 energy. After depletion, plasma waits for 40 energy; your primary keeps firing.</p>
+        <p><strong>Secondary guns.</strong> All three draw on fire energy. The plasma mortar lobs guided blasts. The Helios Beam burns through every ship in a straight line. The Gravity Well swallows hostile rounds, then bursts harder for each one. An empty reserve waits for 40 energy; your primary keeps firing.</p>
         <p><strong>Power cores.</strong> Upgrade your primary through five levels. Hull damage knocks a core loose; catch it to recover.</p>
         <p><strong>Drones.</strong> Copy your primary fire and absorb stray rounds. Buy them in the hangar or collect them from heavy cruisers.</p>
         <p><strong>Nova.</strong> Press <kbd>e</kbd> to clear hostile rounds, damage every visible enemy and briefly shield your ship. Each sector starts with at least two charges.</p>
         <p><strong>Shield recovery.</strong> Release both guns for 0.75 seconds to recharge faster: 12.5 shield per second, versus 1 while firing, before upgrades. Recovery still waits for the delay after a hit. The shield arrow indicates the rate.</p>
-        <p><strong>Enemy barriers.</strong> Pulse and plasma strip them quickly; scatter is weaker, while Lance bypasses part of the barrier. Your shield blocks energy, but collisions, mines and bombs can damage hull through it. A collapsed shield clears nearby rounds and briefly reboots.</p>
+        <p><strong>Enemy barriers.</strong> Pulse, plasma and the beam strip them quickly; scatter is weaker, while Lance bypasses part of the barrier. Your shield blocks energy, but collisions, mines and bombs can damage hull through it. A collapsed shield clears nearby rounds and briefly reboots.</p>
         <p><strong>Grazes and chains.</strong> Near misses restore energy and earn score. Chained kills briefly boost damage and blast radius; taking a hit ends the boost.</p>
       </section>
       <section class="manual-section" aria-labelledby="manual-campaign-title">

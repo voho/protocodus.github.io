@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createCampaign, beginLevel, spawnEnemy, spawnFormation, update, buyUpgrade, shipStats, selectWeapon, killEnemy, buyPrimary, buySupply, START_LIVES, missionScrollSpeed, MAX_SCROLL_SPEED } from '../sim.js';
+import { createCampaign, beginLevel, spawnEnemy, spawnFormation, update, buyUpgrade, shipStats, selectWeapon, killEnemy, buyWeapon, buySupply, START_LIVES, missionScrollSpeed, MAX_SCROLL_SPEED } from '../sim.js';
 import { serializeRun, restoreRun, readCampaign, writeCampaign, clearCampaign, SAVE_KEY, LEGACY_SAVE_KEY } from '../save-game.js';
 import { startDive } from '../waves.js';
 
@@ -901,7 +901,7 @@ check('shop loadout, reserve ships and challenge results survive the hangar and 
   }
   assert.equal(state.status, 'hangar');
   state.credits = 20000;
-  assert.ok(buyPrimary(state, 'lance')); assert.ok(buySupply(state, 'drone')); assert.ok(buySupply(state, 'life'));
+  assert.ok(buyWeapon(state, 'lance')); assert.ok(buySupply(state, 'drone')); assert.ok(buySupply(state, 'life'));
   const run = restoreRun(serializeRun(state));
   assert.equal(run.scene, 'hangar');
   assert.equal(run.state.primary, 'lance'); assert.deepEqual(run.state.owned, ['pulse', 'lance']);

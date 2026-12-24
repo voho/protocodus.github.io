@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createCampaign, update, spawnEnemy, killEnemy, hurtPlayer, choosePerk, beginLevel, GAUNTLET, GAUNTLET_GUARDIANS, primaryStats, dashCooldown, overdriveTime, PRIMARIES, MAX_POWER, PLAYER_SPEED, DASH_TIME, OVERDRIVE_FULL, OVERDRIVE_SLOW } from '../sim.js';
+import { createCampaign, update, spawnEnemy, killEnemy, hurtPlayer, choosePerk, beginLevel, buyWeapon, GAUNTLET, GAUNTLET_GUARDIANS, primaryStats, dashCooldown, overdriveTime, PRIMARIES, MAX_POWER, PLAYER_SPEED, DASH_TIME, OVERDRIVE_FULL, OVERDRIVE_SLOW } from '../sim.js';
 import { PERKS, draftPerks, normalizePerks } from '../perks.js';
 import { SIGNATURES } from '../guardians.js';
 import { scheduleStrikes, strikesFor, STRIKE_WARNING, STRIKE_RADIUS } from '../hazards.js';
@@ -135,6 +135,45 @@ check('the gauntlet goes from guardian to guardian on one clock', () => {
     if (level + 1 < GAUNTLET_GUARDIANS) { assert.equal(s.status, 'hangar'); beginLevel(s, level + 1); }
   }
   assert.equal(s.status, 'victory'); assert.equal(s.gauntlet.time.toFixed(3), clock.toFixed(3));
+});
+const armed = (secondary, level = 0) => Object.assign(arena(level), { owned: ['pulse', 'beam', 'gravity'], secondary });
+const target = (s, x, y, hp = 1e6) => Object.assign(spawnEnemy(s, 0, x, y), { hp, maxHp: hp, noFire: true, harmless: true, ai: 'hold' });
+check('the beam burns every ship in line and stops at a guardian', () => {
+  const s = armed('beam'), p = s.players[0];
+  const near = target(s, p.x, p.y - 200), far = target(s, p.x, p.y - 400), beside = target(s, p.x + 90, p.y - 300);
+  run(s, STEP, { secondary: true });
+  assert(near.hp < 1e6 && far.hp < 1e6, 'both ships in line are hit'); assert.equal(beside.hp, 1e6);
+  assert.equal(p.fireEnergy, 95); assert(p.beam > 0); assert.equal(s.bullets.length, 0, 'a beam leaves no round behind');
+  run(s, 1); assert.equal(p.beam, 0);
+  const boss = spawnEnemy(s, 9, p.x, 300), behind = target(s, p.x, 60);
+  Object.assign(boss, { x: p.x, y: 300, px: p.x, py: 300, vulnerable: false });
+  run(s, STEP, { secondary: true });
+  assert.equal(boss.hp, boss.maxHp, 'sealed armour holds'); assert.equal(behind.hp, 1e6, 'the hull shields what is behind it'); assert(p.beamEnd > 200);
+});
+check('a gravity well swallows fire and bursts harder for it', () => {
+  const burst = shots => {
+    const s = armed('gravity'), p = s.players[0], enemy = target(s, p.x + 60, p.y - 300);
+    run(s, STEP, { secondary: true }); assert.equal(p.fireEnergy, 60);
+    const well = s.bullets.find(b => b.pull); assert(well);
+    for (let i = 0; i < 90; i++) {
+      if (i < shots) s.bullets.push(round(well.x + 80, well.y - 60, { vy: 200 }));
+      enemy.x = well.x + 60; enemy.y = well.y; run(s, STEP);
+    }
+    assert(!s.bullets.some(b => b.pull), 'the well is gone'); assert(s.events.some(e => e.type === 'collapse'));
+    return { damage: 1e6 - enemy.hp, left: s.bullets.length, swallowed: s.events.filter(e => e.type === 'swallow').length };
+  };
+  const quiet = burst(0), fed = burst(10);
+  assert.equal(fed.swallowed, 10); assert.equal(fed.left, 0); assert(quiet.damage > 0); assert(fed.damage > quiet.damage * 1.5, `${quiet.damage} against ${fed.damage}`);
+});
+check('secondary guns are bought once, equipped and kept', () => {
+  const s = createCampaign(1); s.status = 'hangar'; s.credits = 5000;
+  assert(buyWeapon(s, 'gravity')); assert.equal(s.secondary, 'gravity'); assert.equal(s.primary, 'pulse'); assert.equal(s.credits, 1800);
+  assert(!buyWeapon(s, 'beam'), 'too expensive'); assert(buyWeapon(s, 'plasma')); assert(buyWeapon(s, 'gravity')); assert.equal(s.credits, 1800);
+  beginLevel(s, 2); s.beams = []; assert.equal(createCampaign(2, s).secondary, 'gravity', 'a retry keeps it');
+  s.players[0].fireEnergy = 100; run(s, STEP, { secondary: true });
+  const saved = JSON.parse(serializeRun(s, {})), restored = restoreRun(JSON.stringify(saved)).state;
+  assert.equal(restored.secondary, 'gravity'); assert.equal(restored.bullets.find(b => b.pull)?.absorbed, 0, 'a well in flight survives');
+  saved.state.secondary = 'beam'; assert.equal(restoreRun(JSON.stringify(saved)).state.secondary, 'plasma', 'an unowned gun is not granted');
 });
 check('the new flight state survives a save', () => {
   const s = createCampaign(2), p = s.players[0];

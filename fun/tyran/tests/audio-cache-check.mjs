@@ -19,7 +19,7 @@ const inventory = () => page.evaluate(async () => {
   const cache = await caches.open(AUDIO_CACHE);
   const stored = {};
   for (const key of Object.keys(SAMPLE_BYTES)) {
-    const hit = await cache.match(new URL(`./assets/audio/sfx/${key}.wav`, location.href).href);
+    const hit = await cache.match(new URL(`./assets/audio/sfx/${key}.flac`, location.href).href);
     stored[key] = hit ? (await hit.arrayBuffer()).byteLength : null;
   }
   const songs = (await cache.keys()).filter(request => request.url.includes('/music/')).length;
@@ -39,7 +39,7 @@ try {
     const old = await caches.open('tyran-audio-v4');
     await old.put(new URL('./assets/audio/music/1.mp3', location.href).href, new Response(new Uint8Array(4096), { headers: { 'Content-Type': 'audio/mpeg' } }));
     const cache = await caches.open(AUDIO_CACHE);
-    await cache.put(new URL('./assets/audio/sfx/pickup-1.wav', location.href).href, new Response(new Uint8Array(77), { headers: { 'Content-Type': 'audio/wav' } }));
+    await cache.put(new URL('./assets/audio/sfx/pickup-1.flac', location.href).href, new Response(new Uint8Array(77), { headers: { 'Content-Type': 'audio/flac' } }));
   });
   await ready();
   const repaired = await inventory();

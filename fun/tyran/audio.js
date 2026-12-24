@@ -25,15 +25,22 @@ const AMBIENCE = [
   ['bandpass', 900, 4, .045, 6, 73, .014],     // alien air
   ['lowpass', 110, 1.2, .07, 13, 31, .015],     // void drone
 ];
+// Room tone per environment: [seconds, damping]. Open ground swallows echoes,
+// canyons and craters return them, and the void answers slowly and darkly.
+const ROOMS = [[.9, .5], [1.3, .2], [1.5, .3], [.8, .4], [.5, .7], [1.9, .45], [1.7, .55], [1.1, .15], [1.8, .35], [2.6, .72]];
 // Overdrive slows the soundtrack like a turntable and dulls the hostile world.
 const SLOW_MUSIC = .82, SLOW_EFFECTS = .86;
-// Decaying stereo noise with a soft onset: a small hangar-like room.
-function roomImpulse(context, seconds) {
+// Decaying stereo noise with a soft onset; damping darkens it like a one-pole filter.
+function roomImpulse(context, seconds, damping = 0) {
   const rate = context.sampleRate, length = Math.floor(rate * seconds), onset = rate * .012;
   const buffer = context.createBuffer(2, length, rate);
   for (let channel = 0; channel < 2; channel++) {
     const data = buffer.getChannelData(channel);
-    for (let i = 0; i < length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / length) ** 2.6 * Math.min(1, i / onset);
+    let last = 0;
+    for (let i = 0; i < length; i++) {
+      last += (Math.random() * 2 - 1 - last) * (1 - damping);
+      data[i] = last * (1 - i / length) ** 2.6 * Math.min(1, i / onset);
+    }
   }
   return buffer;
 }
@@ -112,6 +119,7 @@ export class AudioEngine {
   playAmbience(environment) {
     if (this.ambience?.environment === environment) return;
     this.stopAmbience(1.5);
+    if (this.room !== environment) { this.room = environment; this.reverbImpulse = roomImpulse(this.context, ...ROOMS[environment]); this.connectReverb(); }
     const [type, frequency, Q, volume, swell, drone, droneVolume] = AMBIENCE[environment], c = this.context, t = c.currentTime;
     const bus = c.createGain(), filter = c.createBiquadFilter(), noise = c.createBufferSource(), level = c.createGain(), lfo = c.createOscillator(), depth = c.createGain(), sweep = c.createGain();
     const sources = [noise, lfo], nodes = [bus, filter, level, depth, sweep];
@@ -313,11 +321,44 @@ export class AudioEngine {
     this.trackSynth(noise, nodes);
     noise.start(t); noise.stop(t + duration);
   }
+  // The beam's pulses arrive ten times a second; each one keeps a single voice
+  // sounding a little longer instead of starting another.
+  holdBeam(pan) {
+    const t = this.context.currentTime;
+    if (!this.beamVoice) {
+      const c = this.context, gain = c.createGain(), filter = c.createBiquadFilter(), hiss = c.createBufferSource(), air = c.createGain(), sources = [hiss];
+      filter.type = 'lowpass'; filter.frequency.setValueAtTime(400, t); filter.frequency.exponentialRampToValueAtTime(2600, t + .18); filter.Q.value = 4;
+      hiss.buffer = this.noise; hiss.loop = true; air.gain.value = .25; hiss.connect(air); air.connect(filter);
+      for (const [frequency, detune] of [[82, -7], [82, 8], [164, 3], [41, 0]]) {
+        const osc = c.createOscillator(); osc.type = 'sawtooth'; osc.frequency.value = frequency; osc.detune.value = detune; osc.connect(filter); sources.push(osc);
+      }
+      filter.connect(gain); gain.gain.setValueAtTime(0, t);
+      const nodes = [gain, filter, air]; this.route(gain, nodes, pan);
+      for (const source of sources) { this.trackSynth(source, []); source.start(t); }
+      const ended = hiss.onended;
+      hiss.onended = () => { ended(); nodes.forEach(node => node.disconnect()); this.beamVoice = null; };
+      this.beamVoice = { gain, sources };
+    }
+    const { gain, sources } = this.beamVoice;
+    gain.gain.cancelScheduledValues(t); gain.gain.setTargetAtTime(.075, t, .025); gain.gain.setTargetAtTime(0, t + .15, .05);
+    for (const source of sources) source.stop(t + .5);
+  }
   // Every cue plays a CC0 recording; its original synth layer only stands in
   // when that file could not be loaded.
   effect(type, size = 20, variant = '', pan = 0) {
     if (!this.context || this.muted || this.context.state !== 'running') return;
     const t = this.context.currentTime;
+    if (type === 'shot' && variant === 'beam') { this.holdBeam(pan); return; }
+    if (type === 'shot' && variant === 'gravity') {
+      this.tone(190, 34, .7, .2, 'sine', null, pan, .25);
+      this.sample('tractor-charge', .16, 1.7, .6, pan, .2);
+      return;
+    }
+    if (type === 'collapse') {
+      if (!this.sample('explosion-large', .5, .72, 1.5, pan, .6)) this.burst(.9, .32, 1500, null, pan, .6);
+      this.tone(130, 24, .9, .24, 'sine', null, pan, .4);
+      this.duck(.3, .6);
+    }
     if (type === 'shot') {
       if (t - this.lastShot < .045) return;
       this.lastShot = t;
@@ -473,12 +514,13 @@ export class AudioEngine {
       if (!this.sample('respawn', .2, 1.9, .28, pan)) this.burst(.16, .07, 5200, null, pan);
       this.sample('dive', .07, 1.8, .2, pan);
     }
-    if (type === 'absorb') {
+    if (type === 'absorb' || type === 'swallow') {
       // Each swallowed round climbs a step, like a run of grazes.
       this.absorbStep = t - (this.lastAbsorb || 0) < .5 ? Math.min(12, (this.absorbStep || 0) + 1) : 0;
       this.lastAbsorb = t;
       const pitch = 520 * 2 ** (this.absorbStep / 12);
-      this.tone(pitch, pitch * 1.5, .1, .06, 'triangle', null, pan);
+      if (type === 'swallow') this.tone(pitch * .5, pitch * .2, .14, .05, 'sine', null, pan, .2);
+      else this.tone(pitch, pitch * 1.5, .1, .06, 'triangle', null, pan);
     }
     if (type === 'overdrive-ready' && !this.sample('power-up', .24, 1.25, .6)) this.tone(660, 1320, .3, .08, 'triangle');
     if (type === 'overdrive') {

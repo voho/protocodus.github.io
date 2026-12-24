@@ -19,7 +19,7 @@ await page.addInitScript(() => {
     for (const callback of callbacks) callback(time);
   };
   window.__keyboardAdvance = count => { for (let i = 0; i < count; i++) __keyboardFrame(); };
-  window.__focusKey = el => el?.id || ['primary', 'supply', 'upgrade', 'perk'].map(key => el?.dataset?.[key] ? `${key}:${el.dataset[key]}` : '').find(Boolean) || '';
+  window.__focusKey = el => el?.id || ['gun', 'supply', 'upgrade', 'perk'].map(key => el?.dataset?.[key] ? `${key}:${el.dataset[key]}` : '').find(Boolean) || '';
 });
 const active = () => page.evaluate(() => __focusKey(document.activeElement));
 const scene = () => page.evaluate(() => tyran.scene);
@@ -80,10 +80,10 @@ async function openHangar() {
     killEnemy(s, spawnEnemy(s, 9, s.width / 2, 180)); tyran.step(3.4); __keyboardFrame(0);
   });
   assert.equal(await scene(), 'hangar');
-  assert((await active()).startsWith('primary:'), 'entering the hangar selects a weapon instead of launch');
+  assert((await active()).startsWith('gun:'), 'entering the hangar selects a weapon instead of launch');
   const credits = await page.evaluate(() => tyran.state.credits);
   await page.keyboard.press('ArrowRight');
-  assert.equal(await active(), 'primary:scatter');
+  assert.equal(await active(), 'gun:scatter');
   await repeat('Space');
   assert(await page.evaluate(credits => tyran.state.credits === credits && tyran.state.primary === 'pulse', credits),
     'a fire key held through the sector clear cannot buy the newly selected weapon');
@@ -132,16 +132,18 @@ try {
   console.log('PASS WASD/Space sector, difficulty, practice and flight controls');
 
   await openHangar();
-  await page.keyboard.press('ArrowRight'); assert.equal(await active(), 'primary:scatter');
-  await page.keyboard.press('KeyA'); assert.equal(await active(), 'primary:pulse');
-  await page.keyboard.press('ArrowDown'); assert.equal(await active(), 'primary:lance', 'Down moves to the next weapon row, preserving the column');
-  await page.keyboard.press('KeyS'); assert.equal(await active(), 'primary:seeker', 'S moves to the last weapon row');
+  await page.keyboard.press('ArrowRight'); assert.equal(await active(), 'gun:scatter');
+  await page.keyboard.press('KeyA'); assert.equal(await active(), 'gun:pulse');
+  await page.keyboard.press('ArrowDown'); assert.equal(await active(), 'gun:lance', 'Down moves to the next weapon row, preserving the column');
+  await page.keyboard.press('KeyS'); assert.equal(await active(), 'gun:seeker', 'S moves to the third weapon row');
+  await page.keyboard.press('KeyS'); assert.equal(await active(), 'gun:beam', 'S moves to the last weapon row');
   await page.keyboard.press('KeyS'); assert.equal(await active(), 'supply:drone', 'S reaches the supply row');
   await page.keyboard.press('KeyS'); assert.equal(await active(), 'upgrade:weapon', 'S reaches the upgrade row');
   await page.keyboard.press('KeyW'); assert.equal(await active(), 'supply:drone');
-  await page.keyboard.press('ArrowUp'); assert.equal(await active(), 'primary:seeker');
-  await page.keyboard.press('ArrowUp'); assert.equal(await active(), 'primary:lance');
-  await page.keyboard.press('KeyW'); assert.equal(await active(), 'primary:pulse');
+  await page.keyboard.press('ArrowUp'); assert.equal(await active(), 'gun:beam');
+  await page.keyboard.press('ArrowUp'); assert.equal(await active(), 'gun:seeker');
+  await page.keyboard.press('ArrowUp'); assert.equal(await active(), 'gun:lance');
+  await page.keyboard.press('KeyW'); assert.equal(await active(), 'gun:pulse');
   await auditShopNavigation('ArrowRight');
   await moveTo('upgrade:hull');
   const hullBefore = await page.evaluate(async () => {
@@ -153,11 +155,11 @@ try {
     { rank: hullBefore.rank + 1, credits: hullBefore.credits - hullBefore.cost }, 'holding Enter buys exactly one upgrade');
   assert.equal(await active(), 'upgrade:hull', 'purchasing retains focus on the recreated upgrade card');
   await page.keyboard.up('Enter');
-  await moveTo('primary:scatter');
+  await moveTo('gun:scatter');
   await page.keyboard.down('Space'); await repeat('Space'); await page.keyboard.up('Space');
   assert.equal(await page.evaluate(() => tyran.state.primary), 'scatter');
-  assert.equal(await active(), 'primary:scatter', 'buying/equipping preserves weapon focus');
-  await moveTo('primary:pulse'); await page.keyboard.press('Enter');
+  assert.equal(await active(), 'gun:scatter', 'buying/equipping preserves weapon focus');
+  await moveTo('gun:pulse'); await page.keyboard.press('Enter');
   assert.equal(await page.evaluate(() => tyran.state.primary), 'pulse', 'an owned weapon is equipped using Enter');
   await moveTo('supply:bomb');
   const bombsBefore = await page.evaluate(() => tyran.state.players[0].bombs);
