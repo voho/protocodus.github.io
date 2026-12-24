@@ -292,7 +292,7 @@ export function createChaseCamera(THREE, camera) {
     // A flight, not merely an absence of ground: a wipeout also leaves the
     // ground, and framing the tumble with the flight's opened boom and lens
     // made every crash look like a soaring air.
-    const air = rider.state === 'air';
+    const air = rider.state === 'air' && !rider.grind;
     const tuck = rider.tucking ? 1 : 0;
     airBlend += ((air ? 1 : 0) - airBlend)
       * (1 - Math.exp(-(air ? 9 : 6.5) * dt));

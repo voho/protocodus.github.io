@@ -2567,7 +2567,7 @@ export function createRiderModel(THREE, shading) {
       : rider.state === 'rise' ? clamp(rider.fallTimer / RISE_TIME, 0, 1)
         : 0;
     s.down = approach(s.down, fallen, 9, sdt);
-    s.air = approach(s.air, rider.grounded ? 0 : 1, 13, sdt);
+    s.air = approach(s.air, rider.grounded || rider.grind ? 0 : 1, 13, sdt);
     /* The knees come up off the lip and go back down to meet the snow. In
        the last `airReach` seconds before the predicted touchdown the legs
        reach for the landing, so the landing has a leg's length to fold them

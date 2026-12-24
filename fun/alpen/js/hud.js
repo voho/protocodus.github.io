@@ -242,15 +242,16 @@ export function createHud(root) {
     const slope = Math.round(Math.atan(gradeAt(rider.pos.z)) * 180 / Math.PI);
     text('weather', `${g.weather.phase} · ${g.weather.conditions} · ${slope}°`);
     const carryingBanner = bannerTimer > 0 && rider.state === 'air';
-    const inAir = !rider.grounded && (rider.airTime > 0.25 || carryingBanner);
+    const grind = rider.grind || null;
+    const inAir = !rider.grounded && !grind && (rider.airTime > 0.25 || carryingBanner);
     // main.js already publishes a name only after a press has carried a
     // qualifying rotation. Reuse that result; the HUD never judges it again.
     const inButter = g.mode === 'playing' && rider.state === 'ride'
       && rider.grounded && !!g.liveTrick;
     const showingBanner = bannerTimer > 0 && !carryingBanner;
     const flashing = flashTimer > 0;
-    hidden('event', !showingBanner && !inAir && !inButter && !flashing);
-    if (showingBanner || inAir || inButter || flashing) {
+    hidden('event', !showingBanner && !inAir && !inButter && !flashing && !grind);
+    if (showingBanner || inAir || inButter || flashing || grind) {
       /* The read-outs share one band, in this order: a banner (what the
          last thing was worth, and — in the kicker — why: the multiplier and
          the factors that paid it, or what went wrong); the flight (air clock
@@ -263,6 +264,10 @@ export function createHud(root) {
         kicker = bannerKicker || (bannerPoints ? 'Run score' : 'Freeride');
         name = bannerName;
         tone = bannerTone;
+      } else if (grind) {
+        kicker = flashing ? flashText : `${Math.round(grind.metres)} m`;
+        name = g.liveTrick;
+        tone = 'near';
       } else if (inAir) {
         const air = `${rider.airTime.toFixed(1)} s airtime`;
         // Use the rider's existing ballistic prediction: this is advice,

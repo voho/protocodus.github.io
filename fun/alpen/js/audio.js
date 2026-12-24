@@ -57,6 +57,8 @@ export function createAudio() {
   let edge = null;
   let wash = null;
   let scrape = null;
+  let grind = null;
+  let grindHum = null;
   let snowPan = null;
   let voices = [];
   const oneShots = new Set();
@@ -76,6 +78,7 @@ export function createAudio() {
   let ambienceAt = 0;
   let snowContact = null;
   let bodyContact = null;
+  let railContact = null;
 
   try {
     muted = localStorage.getItem('alpen.muted') === '1';
@@ -158,7 +161,11 @@ export function createAudio() {
     // an edged snowboard. Keeping that scrape on its own voice lets it begin
     // only when the tumble has reached the ground and stop again on a bounce.
     scrape = loop(whiteBuf, 'bandpass', 1050, 0.95);
-    voices = [rush, whistle, rumble, edge, wash, scrape];
+    // A board on a rail: a narrow, high rasp for the steel or the grain, over
+    // a low resonance for the thing itself. Both silent anywhere else.
+    grind = loop(whiteBuf, 'bandpass', 3200, 5.5);
+    grindHum = loop(brownBuf, 'bandpass', 320, 7);
+    voices = [rush, whistle, rumble, edge, wash, scrape, grind, grindHum];
     return true;
   }
 
@@ -268,7 +275,7 @@ export function createAudio() {
      still makes a sensible noise: without it the edge simply never sings and
      everything else behaves exactly as before. */
   function ambience(speed, slide, grounded, storm, carveLoad = 0, tumbleSlide = 0, surf = null,
-    chatter = 0, lean = 0) {
+    chatter = 0, lean = 0, rail = null) {
     /* Not gated on `muted`: the master gain is already zero, so the voices
        are silent either way, and the gains have to keep tracking the run —
        frozen at their pre-mute values, unmuting at a standstill replayed a
@@ -277,13 +284,16 @@ export function createAudio() {
 
     const ms = performance.now();
     const bodyOn = tumbleSlide > 0;
+    const railOn = !!rail;
     // Board and body contacts must reach the ear even between the ordinary
     // 28 Hz control updates. A tumble can leave or reach the snow while the
     // board remains ungrounded, so each contact has its own history.
-    if (ms - ambienceAt < 35 && snowContact === grounded && bodyContact === bodyOn) return;
+    if (ms - ambienceAt < 35 && snowContact === grounded && bodyContact === bodyOn
+      && railContact === railOn) return;
     ambienceAt = ms;
     snowContact = grounded;
     bodyContact = bodyOn;
+    railContact = railOn;
 
     const t = now();
     const v = clamp01(speed / 42);
@@ -357,6 +367,15 @@ export function createAudio() {
     const rockScrape = rock * (v * 0.15) * contact;
     scrape.gain.gain.setTargetAtTime(bodyScrape + rockScrape, t, grounded || bodyOn ? 0.035 : release);
     scrape.filter.frequency.setTargetAtTime(720 + (drag + rock) * 1500, t, 0.07);
+
+    const wood = railOn && rail.rail.kind === 'log';
+    const steel = railOn && rail.rail.kind === 'steel';
+    grind.gain.gain.setTargetAtTime(railOn ? (wood ? 0.10 : steel ? 0.17 : 0.12) * (0.4 + v * 0.6) : 0, t, 0.03);
+    grindHum.gain.gain.setTargetAtTime(railOn ? (wood ? 0.75 : 0.5) * (0.4 + v * 0.6) : 0, t, 0.04);
+    if (railOn) {
+      grind.filter.frequency.setTargetAtTime(wood ? 1100 + v * 500 : steel ? 3000 + v * 1900 : 2100 + v * 900, t, 0.05);
+      grindHum.filter.frequency.setTargetAtTime(wood ? 150 : steel ? 430 + v * 160 : 240, t, 0.05);
+    }
   }
 
   /* --- one-shots ------------------------------------------------------- */
@@ -700,6 +719,25 @@ export function createAudio() {
     // a line close enough to a tree to regret it
     whoosh(pan = 0) {
       burst(0.22, 700, 0.16, 'bandpass', 2600, 0, null, pan);
+    },
+
+    railOn(kind, fromAir) {
+      const hit = fromAir ? 1 : 0.55;
+      if (kind === 'log') {
+        tone(170, 92, 0.13, 0.20 * hit, 'triangle');
+        burst(0.09, 900, 0.16 * hit, 'bandpass', 420);
+      } else {
+        const f = kind === 'steel' ? 1240 : 720;
+        tone(f, f * 0.985, 0.34, 0.075 * hit, 'triangle');
+        tone(f * 1.51, f * 1.49, 0.22, 0.045 * hit, 'sine', 0.004);
+        burst(0.06, 3400, 0.13 * hit, 'bandpass', 2200, 0, whiteBuf);
+        tone(150, 70, 0.12, 0.13 * hit, 'sine');
+      }
+    },
+
+    railOff(kind) {
+      if (kind === 'log') burst(0.10, 700, 0.10, 'bandpass', 300);
+      else tone(kind === 'steel' ? 1560 : 900, kind === 'steel' ? 1530 : 880, 0.26, 0.05, 'triangle');
     },
 
     thud() {

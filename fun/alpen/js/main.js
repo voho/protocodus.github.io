@@ -36,9 +36,10 @@ import {
 } from './particles.js';
 import { createTrail } from './trail.js';
 import { createHuts } from './huts.js';
+import { createRails, RAIL_STEEL, RAIL_LOG } from './rails.js';
 import { createMountainLife } from './mountainLife.js';
 import {
-  Rider, trickName, butterName, butterHalfTurns, CLEAN, SKETCHY, BAIL,
+  Rider, trickName, grindName, butterName, butterHalfTurns, CLEAN, SKETCHY, BAIL,
 } from './rider.js';
 import { createRiderModel } from './riderModel.js';
 import { loadRiderModels } from './riderAssets.js';
@@ -50,7 +51,7 @@ import { createInput } from './input.js';
 import { createAudio } from './audio.js';
 import { createHud } from './hud.js';
 import {
-  comboFor, feedFlow, flowFromPoints, stepFlowMeter, scoreTrick, repeatShare,
+  comboFor, feedFlow, flowFromPoints, stepFlowMeter, scoreTrick, scoreGrind, repeatShare,
   firstGrabShare, GRAB_DISCOVERY_BONUS,
 } from './flow.js';
 import {
@@ -230,9 +231,10 @@ setPointSizeCap(renderer.getContext()
   .getParameter(renderer.getContext().ALIASED_POINT_SIZE_RANGE)[1]);
 const trail = createTrail(THREE, shading);
 const huts = createHuts(THREE, shading);
+const rails = createRails(THREE, shading);
 
 scene.add(sky.group, sky.lights, terrain.mesh, props.group, wildlife.group,
-  huts.group, trail.mesh, snowfall.points, spray.points, streaks.lines);
+  huts.group, rails.group, trail.mesh, snowfall.points, spray.points, streaks.lines);
 
 /* Who casts and who receives, decided here and by name.
 
@@ -311,6 +313,7 @@ const cameraSolids = [cameraPropSolids, huts.solids];
 const world = {
   height: heightAt,
   surfaceAt: getTerrainMaterialAt,
+  rails: rails.at,
   /* Running out of momentum on the wall is a real failed commitment. Doing
      the same on a steep-looking patch inside the groomed piste is not: the
      board can wash out and recover downhill there without a hidden wipeout. */
@@ -528,6 +531,7 @@ if (window.matchMedia('(hover: none)').matches || 'ontouchstart' in window) {
 
 const demo = { t: 0, turn: 0, stall: 0 };
 let sparkCarry = 0;   // fractional overdrive sparks owed — see the emit below
+let railCarry = 0;    // …and for what comes off a board on a rail
 let scrapeCarry = 0;  // fractional fall-scrape puffs owed — the same idea
 let chatterBuzz = 0;  // seconds until the next ice-chatter pulse on the pad
 let chapterCheck = 0; // seconds until the chapter is next looked up
@@ -703,6 +707,7 @@ function restart(fullReset = false) {
   trail.clear();
   wildlife.reset();
   huts.reset();
+  rails.reset();
   mountainLife.reset(rider.pos.z);
   model.reset();
   shading.reset();
@@ -1121,6 +1126,31 @@ rider.on('fall', (cause, into = 0, reason = '') => {
   // after recovery. Their points have already been banked.
   hud.clearBanner();
   hud.banner('WIPEOUT', 0, 'bad', reason ? { kicker: reason } : null);
+});
+
+rider.on('rail', (rail, fromAir) => {
+  if (game.mode !== 'playing') return;
+  audio.railOn(rail.kind, fromAir);
+  chase.kick(fromAir ? 0.5 : 0.25);
+  input.rumble(0.3, 0.35, 110);
+});
+
+rider.on('grind', (g) => {
+  if (game.mode !== 'playing') return;
+  audio.railOff(g.rail.kind);
+  const { points, factors } = scoreGrind(g);
+  if (!points) return;
+  const name = grindName(g);
+  const repeat = repeatShare(game.recentTricks, name);
+  const kicker = [
+    `${Math.round(g.metres)} m`,
+    game.combo > 1 ? `×${game.combo}` : '',
+    ...factors,
+    repeat < 1 ? `Repeat ×${repeat}` : '',
+  ].filter(Boolean).join(' · ');
+  award(points * repeat * game.combo, name, 'near', { kicker });
+  feedFlow(game, flowFromPoints(points));
+  syncCombo();
 });
 
 rider.on('impact', (v) => {
@@ -1674,6 +1704,7 @@ function liveTrickName() {
      have a name — which is the only feedback a butter gets while it is
      happening, and it is what tells a rider they have made the half turn
      before they let go of it. */
+  if (rider.grind) return rider.grind.name;
   if (rider.grounded) {
     if (rider.press > 0.35 && Math.abs(rider.pressSpin) >= RIDER.pressMinSpin) {
       return butterName(Math.abs(rider.pressSpin));
@@ -1962,6 +1993,7 @@ function frame(now) {
     }
 
     huts.update(dt, rider, w, onCocoa);
+    rails.update(rider.pos.z, w.night);
 
     const center = nearestCenter(rider.pos.x, rider.pos.z);
     const half = corridorHalfAt(rider.pos.z);
@@ -2065,6 +2097,19 @@ function frame(now) {
       scrapeCarry = 0;
     }
 
+    if (rider.grind) {
+      railCarry += dt * (rider.grind.rail.kind === RAIL_STEEL ? 95 : 55);
+      const chips = Math.min(4, Math.floor(railCarry));
+      railCarry = Math.min(1, railCarry - chips);
+      if (chips > 0) {
+        if (rider.grind.rail.kind === RAIL_LOG) {
+          spray.burst(rider.pos, -rider.vel.x * 0.12, -rider.vel.z * 0.12, chips, 0.3);
+        } else {
+          spray.sparks(rider.pos, -rider.vel.x * 0.05, -rider.vel.z * 0.05, chips);
+        }
+      }
+    }
+
     /* The max-flow crystal wake (see `sparks` in particles.js), budgeted
        against time rather than frames — a per-frame emit was twice as dense
        at 120 Hz as at 60, and rolled the whole spray pool over in seconds,
@@ -2096,7 +2141,7 @@ function frame(now) {
     const surfMat = getTerrainMaterialAt(rider.pos.x, rider.pos.z);
     audio.ambience(rider.speed, rider.slide, rider.grounded, w.storm,
       rider.carveLoad, tumbleSlide, surfMat, rider.chatter,
-      rider.state === 'ride' ? rider.roll : 0);
+      rider.state === 'ride' ? rider.roll : 0, rider.grind);
     /* The icy edge's rattle, in the hands. A pulse every tenth of a second
        while it lasts rather than a rumble per frame: the pad's own motor
        smooths the train into a buzz, and a request every frame at 144 Hz
@@ -2330,7 +2375,7 @@ window.__alpen = {
   // the fall line, which is invisible going straight and 180° out in a carve.
   // Without a handle on it that can only be checked by eye, and it is exactly
   // the class of bug an eye slides over.
-  wildlife, audio, trail, huts, model,
+  wildlife, audio, trail, huts, rails, model,
   /* And the handles needed to *drive* the game from here rather than only
      read it. `input` is the live control state, so a carve can be held from
      the console; the three particle systems are the parts of the picture

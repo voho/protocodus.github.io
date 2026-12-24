@@ -1695,6 +1695,19 @@ export const RIDER = {
   popMax: 6.4,
   // Keep the timing window forgiving, with a small premium on leg effort.
   // This never multiplies the momentum already supplied by the ramp.
+  /* Rails (rails.js). `railCatch` is wider than any board and that is the
+     point: the lens stands six metres back, and a rail that has to be hit to
+     the centimetre is a rail nobody lands on. `railDraw` is how far to the
+     side a falling rider is still eased over the top of one. */
+  railMinSpeed: 4,
+  railAlign: 0.80,     // cosine between the line of travel and the rail
+  railCatch: 1.15,     // metres either side of it
+  railDraw: 2.4,
+  railDrawRate: 5,
+  railMouth: 6,        // metres past the start where riding on from snow works
+  railFriction: 1.1,   // m/s², steel under a waxed base
+  railSpin: 6.2,       // rad/s the board can be turned at on it
+
   lipWindow: 0.16,
   lipBonus: 1.10,
   /* How much of a rider's own pop they are braced to land — see `land` in
@@ -2038,6 +2051,15 @@ export const SCORE = {
      it for a fast line are now the same currency, which is the whole of
      the decision this rework exists to create. */
   flowTuckDrain: 0.085,
+  /* A slide pays by the metre, by how it was held, and by what was brought to
+     it: spun onto it, spun on it. Riding a whole rail from its mouth to its
+     end is worth a quarter again over dropping onto the last of it. */
+  grindPerMetre: 9,
+  grindAcross: 1.35,
+  grindPress: 1.35,
+  grindFull: 1.25,
+  grindHalfTurn: 160,
+  grindMinMetres: 5,
   // Below this a landing is just a landing: no banner, no combo, no points.
   minTrickScore: 60,
   nearMiss: 40,

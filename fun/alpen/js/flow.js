@@ -99,6 +99,23 @@ export function scoreTrick(s) {
   return { points, factors };
 }
 
+/* What a slide is worth, before the multiplier — see `SCORE.grindPerMetre`.
+   Zero for a brush along the last few metres: that is a touch, not a trick. */
+export function scoreGrind(g) {
+  if (g.metres < SCORE.grindMinMetres) return { points: 0, factors: [] };
+  const factors = [];
+  let points = g.metres * SCORE.grindPerMetre;
+  if (g.across > g.time * 0.4) points *= SCORE.grindAcross;
+  if (g.pressed > g.time * 0.4) points *= SCORE.grindPress;
+  if (g.full) {
+    points *= SCORE.grindFull;
+    factors.push('Whole rail');
+  }
+  points += (g.entryHalfTurns + g.halfTurns) * SCORE.grindHalfTurn
+    + g.entryFlips * SCORE.perFlip;
+  return { points, factors };
+}
+
 /* DIMINISHING RETURNS on the identical trick.
 
    Nothing stopped a run from being one trick: find the move that pays best
