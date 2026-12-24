@@ -3,6 +3,7 @@
    hill, moved entirely in the vertex shader. */
 
 import { hash2 } from './noise.js';
+import { PUFF_LIGHT, puffTexture } from './powder.js';
 
 const PUFFS = 16;          // in one gun's plume
 const IDLE = 0.35;         // the share of guns standing switched off
@@ -21,6 +22,7 @@ export function createSnowmaking(THREE, guns) {
   geo.setAttribute('aSeed', seed);
 
   const uniforms = {
+    uPuffs: { value: puffTexture(THREE) },
     uTime: { value: 0 },
     uWind: { value: new THREE.Vector2() },
     uSun: { value: new THREE.Vector3() },
@@ -36,17 +38,17 @@ export function createSnowmaking(THREE, guns) {
     uniforms,
     vertexShader: `
       attribute vec3 aFrom; attribute vec3 aAim; attribute vec2 aSeed;
-      uniform float uTime; uniform vec2 uWind; uniform vec3 uSun; uniform float uNear; uniform float uFar;
-      varying vec2 vP; varying float vAlpha; varying float vAge; varying float vGlow; varying float vFog; varying float vSeed;
+      uniform float uTime; uniform vec2 uWind; uniform vec3 uSun; uniform vec3 uSunView; uniform float uNear; uniform float uFar;
+      varying vec2 vUv; varying vec3 vLit; varying float vAlpha; varying float vAge; varying float vGlow; varying float vFog;
       void main() {
         float turn = uTime * 0.21 + aSeed.x;
         float age = fract(turn);
         // Another puff every time round, or the plume is a loop
-        vSeed = fract(aSeed.y + floor(turn) * 0.7548);
+        float seed = fract(aSeed.y + floor(turn) * 0.7548);
         float go = 28.0 * (1.0 - exp(-1.1 * age));
         vec3 at = aFrom + aAim * go;
-        at.y += 1.4 * age - 6.5 * age * age + (vSeed - 0.5) * 2.4 * age;
-        at.xz += uWind * age * age * 0.8 + (vec2(vSeed, fract(vSeed * 7.3)) - 0.5) * 4.0 * age;
+        at.y += 1.4 * age - 6.5 * age * age + (seed - 0.5) * 2.4 * age;
+        at.xz += uWind * age * age * 0.8 + (vec2(seed, fract(seed * 7.3)) - 0.5) * 4.0 * age;
         vec4 mv = viewMatrix * vec4(at, 1.0);
         float d = length(mv.xyz);
         float size = 0.6 + 4.6 * pow(age, 0.7);
@@ -56,34 +58,24 @@ export function createSnowmaking(THREE, guns) {
         vFog = smoothstep(uNear, uFar, d);
         vAge = age;
         vGlow = pow(max(dot(normalize(at - cameraPosition), uSun), 0.0), 7.0);
-        float a = vSeed * 6.283 + age * 1.4;
-        vP = position.xy;
-        if (vAlpha * (1.0 - vFog) > 0.01) {
-          mv.xy += mat2(cos(a), sin(a), -sin(a), cos(a)) * position.xy * size;
-          vP = mat2(cos(a), sin(a), -sin(a), cos(a)) * position.xy;
-        }
+        float a = seed * 6.283 + age * 1.4;
+        mat2 spin = mat2(cos(a), sin(a), -sin(a), cos(a));
+        if (vAlpha * (1.0 - vFog) > 0.01) mv.xy += spin * position.xy * size;
+        vLit = vec3(uSunView.xy * spin, uSunView.z);
+        float tile = floor(fract(seed * 13.0) * 4.0);
+        vUv = (vec2(mod(tile, 2.0), floor(tile * 0.5)) + mix(vec2(0.008), vec2(0.992), position.xy * 0.5 + 0.5)) * 0.5;
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: `
-      uniform vec3 uKey; uniform vec3 uShade; uniform vec3 uFog; uniform vec3 uSunView; uniform float uLamp;
-      varying vec2 vP; varying float vAlpha; varying float vAge; varying float vGlow; varying float vFog; varying float vSeed;
-      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-      float noise(vec2 p) {
-        vec2 i = floor(p), f = fract(p);
-        f = f * f * (3.0 - 2.0 * f);
-        return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
-          mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-      }
+      uniform sampler2D uPuffs; uniform vec3 uKey; uniform vec3 uShade; uniform vec3 uFog; uniform float uLamp;
+      varying vec2 vUv; varying vec3 vLit; varying float vAlpha; varying float vAge; varying float vGlow; varying float vFog;
+      ${PUFF_LIGHT}
       void main() {
-        float r = length(vP);
-        if (r >= 1.0) discard;
-        vec2 q = vP * 2.2 + vSeed * 37.0;
-        float lump = noise(q) * 0.65 + noise(q * 2.7 + 4.1) * 0.35;
-        float body = smoothstep(1.0, 0.15, r + (lump - 0.5) * 0.75);
-        float a = min(0.92, body * vAlpha * 0.95);
+        vec4 t = texture2D(uPuffs, vUv);
+        float edge = vAge * 0.35;
+        float a = min(0.92, smoothstep(edge, edge + 0.6, t.a) * vAlpha);
         if (a < 0.004) discard;
-        float side = 0.55 + 0.45 * dot(vP, uSunView.xy) + (lump - 0.5) * 0.5;
-        vec3 c = uShade + uKey * (0.62 * side + 1.1 * vGlow * (1.0 - body * 0.4));
+        vec3 c = uShade * (0.75 + 0.35 * t.b) + uKey * (0.75 * puffLight(t, vLit) + 1.1 * vGlow * (1.0 - t.a * 0.4));
         // The gun's own work light, on what has only just left it
         c += vec3(1.0, 0.86, 0.62) * uLamp * exp(-vAge * 7.0);
         gl_FragColor = vec4(mix(c, uFog, vFog), a * (1.0 - vFog));

@@ -1661,7 +1661,7 @@ assert.ok(meshes <= 24, 'resort draw-call budget');
     muzzles.push({ at: nozzle.clone().applyMatrix4(M), aim: aim.clone().transformDirection(M) });
   }
   const { createSnowmaking } = await import('../js/snowmaking.js');
-  const snowmaking = createSnowmaking(THREE, modelled.guns);
+  const snowmaking = createSnowmaking(namespace, modelled.guns);
   const w = { windX: 0, windZ: 0, night: 0, key: new THREE.Color(), haze: new THREE.Color(), mid: new THREE.Color() };
   snowmaking.update(0, w, new THREE.Vector3(0, 1, 0), new THREE.PerspectiveCamera(), modelled.gunNozzle, modelled.gunAim);
   const { aFrom, aAim } = snowmaking.mesh.geometry.attributes;

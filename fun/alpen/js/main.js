@@ -252,7 +252,8 @@ const rails = createRails(THREE, shading);
 const bigAir = createBigAir(THREE, shading);
 
 scene.add(sky.group, sky.lights, terrain.mesh, props.group, wildlife.group,
-  huts.group, rails.group, bigAir.group, trail.mesh, snowfall.points, spray.points, streaks.lines);
+  huts.group, rails.group, bigAir.group, trail.mesh, snowfall.points, spray.points, spray.powder,
+  streaks.lines);
 
 /* Who casts and who receives, decided here and by name.
 
@@ -421,7 +422,7 @@ function blockedIn(solids, x, z, r, bottomY) {
 
 // Hoisted out of the frame loop: an array literal there is a fresh
 // allocation per frame, and this list never changes.
-const foggedPoints = [snowfall.points, spray.points, wildlife.eyes];
+const foggedPoints = [snowfall.points, spray.points, spray.powder, wildlife.eyes];
 const flashWhite = new THREE.Color(1, 1, 1);
 
 const rider = new Rider(THREE, world);
