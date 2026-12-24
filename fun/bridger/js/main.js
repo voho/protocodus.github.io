@@ -11,6 +11,7 @@ import { isWorkshop, workshopSeed } from './workshop.js';
 import { createPlanner } from './planner.js';
 import { LEVELS, REGIONS, SOLID, starsFor } from './journey.js';
 import { cleared, dailyStreak, nextLevel, progressOf, recordDaily, recordResult } from './progress.js';
+import { award, medal } from './badges.js';
 import { advice, nextBeam, stands } from './coach.js';
 import { drawPostcard, savePostcard, takePicture } from './postcard.js';
 import { createAtlas, starRow } from './atlas.js';
@@ -778,6 +779,7 @@ function finishLoad(result) {
     $('[data-load-tonnes]').textContent = `${tonnes < 10 ? tonnes.toFixed(1) : Math.round(tonnes)} tonnes`;
     $('[data-load-note]').textContent = borrowed.has(members) ? 'Now see how much a bridge of your own can carry.'
       : record ? 'Your record on this river. The red beams gave way first.' : `Your record on this river is ${loadBest}×.`;
+    showBadges($('[data-load-badges]'), { peak: 1, load: held });
     loadCard.showModal();
   }, 2600);
 }
@@ -977,6 +979,9 @@ function finishTest(result) {
     }
     const { best } = progressOf(seed), own = !borrowed.has(members);
     if (mission.level) showStars(cost, own);
+    showBadges($('[data-win-badges]'), {
+      peak: sim.peakUsage(), days: dailyStreak(dailySeed(), yesterdaySeed()).days, met: [mission.vehicle, ...(mission.hazard ? [mission.hazard.kind] : [])],
+    });
     track('game_end', { result: 'win', score: mission.budget - cost, duration_seconds: Math.round((performance.now() - startedAt) / 1000), hints_used: own ? 0 : 1 });
     $('[data-win-cost]').textContent = money(cost);
     const saved = mission.budget - cost;
@@ -1001,6 +1006,11 @@ function finishTest(result) {
 }
 
 const STAR_TEXT = () => ['On budget', `Under ${money(mission.thrift + 1)}`, `Strain up to ${SOLID * 100}%`];
+function showBadges(list, facts) {
+  const fresh = borrowed.has(members) ? [] : award({ mission, members, cost: buildCost(mission, members), own: isWorkshop(seed), ...facts });
+  list.innerHTML = fresh.map((badge) => `<li>${medal(badge)}<div><small>New badge</small><b>${badge.name}</b></div></li>`).join('');
+}
+
 function showStars(cost, own) {
   // A borrowed design opens the next river; the other stars are for your own.
   const stars = starsFor(mission, members, sim).map((s, i) => s && (own || !i));

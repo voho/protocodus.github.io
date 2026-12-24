@@ -4,6 +4,7 @@ import { image } from './art.js';
 import { THEMES } from './scenery.js';
 import { VEHICLES } from './physics.js';
 import { REGIONS, LEVELS, spanMetres } from './journey.js';
+import { badgeState, medal } from './badges.js';
 import { cleared, nextLevel, progressOf, starCount, unlocked } from './progress.js';
 
 const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.2 2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.5l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg>';
@@ -31,7 +32,7 @@ export function createAtlas(root) {
       <svg class="route" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="${road}S98 50 104 50"/><path d="${road}S98 50 104 50"/></svg>
       <ol>${levels.map((level, i) => `<li style="--x:${x(i)}%;--y:${stopHeight(i)}%"><button type="button" data-level="${level.index}" data-analytics-ignore><b>${level.index + 1}</b><span class="lock">${LOCK}</span><span data-stars></span></button><span class="stop-name">${level.name}<small></small></span></li>`).join('')}</ol>
     </section>`;
-  }).join('');
+  }).join('') + '<section class="badges"><h3>Badges <span data-badge-count></span></h3><ul data-badges></ul></section>';
   root.querySelectorAll('canvas').forEach((canvas, i) => paintRegion(canvas, FACES[i]));
 
   return {
@@ -49,6 +50,9 @@ export function createAtlas(root) {
         button.title = open ? `${level.name}: ${facts}` : 'Finish earlier rivers to open this one';
         button.setAttribute('aria-label', `Level ${level.index + 1}, ${level.name}. ${facts}. ${open ? `${starCount(level.seed)} of 3 stars` : 'Locked'}.`);
       }
+      const badges = badgeState();
+      root.querySelector('[data-badge-count]').textContent = `${badges.filter((b) => b.earned).length} of ${badges.length}`;
+      root.querySelector('[data-badges]').innerHTML = badges.map((b) => `<li class="${b.earned ? 'on' : ''}">${medal(b)}<div><b>${b.name}</b><small>${b.how}${b.progress && !b.earned && b.progress[0] ? ` (${b.progress.join(' of ')})` : ''}</small></div></li>`).join('');
       const totals = REGIONS.map((_, r) => LEVELS.filter((l) => l.region === r).reduce((sum, l) => sum + starCount(l.seed), 0));
       root.querySelectorAll('[data-region]').forEach((el, r) => { el.innerHTML = `${STAR}${totals[r]}/18`; });
       return totals.reduce((a, b) => a + b, 0);

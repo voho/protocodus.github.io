@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { VEHICLES, MATERIALS, bridgeCost, createSim, key } from '../js/physics.js';
 import { buildCost, memberProblem, pairKey, roadDeck, startMembers } from '../js/mission.js';
 import { LEVELS, REGIONS, levelMission, starsFor } from '../js/journey.js';
+import { award, badgeState } from '../js/badges.js';
 import { wildMission } from '../js/wild.js';
 import { CHOICES, fits, isWorkshop, parseWorkshop, prepareWorkshop, spanLimits, workshopMission, workshopSeed } from '../js/workshop.js';
 import { mirrorMember, moveJoint } from '../js/edit.js';
@@ -80,6 +81,22 @@ for (const from of joints.values()) {
 assert.ok(moves > 0, 'some joints can move');
 assert.equal(memberProblem({ ...mission, materials: ['wood'] }, [], { a: [0, 0], b: [1, 1], mat: 'steel' }), 'material');
 assert.ok(MATERIALS.stone.tension < MATERIALS.stone.strength, 'stone is weak in tension');
+// Badges: every goal can be met by a bridge that is known to work.
+const reached = new Set();
+for (const level of LEVELS) {
+  const mission = levelMission(level.index);
+  for (const { members } of mission.pool) {
+    const sim = createSim(mission, members);
+    sim.run();
+    for (const { id } of award({ mission, members, cost: bridgeCost(members), peak: sim.peakUsage(), own: false, met: [mission.vehicle, ...(mission.hazard ? [mission.hazard.kind] : [])] })) reached.add(id);
+  }
+}
+assert.deepEqual([...reached].sort(), ['arch', 'calm', 'drivers', 'few', 'strings', 'thrift', 'trees', 'weather']);
+const extra = { mission: levelMission(0), members: [], cost: Infinity, peak: 1 };
+assert.deepEqual(award({ ...extra, days: 2 }), []);
+assert.deepEqual([award({ ...extra, days: 3 }), award({ ...extra, own: true }), award({ ...extra, load: 5 }), award({ ...extra, load: 9 })].map((l) => l.map((b) => b.id)), [['streak'], ['maker'], ['strong'], []]);
+assert.equal(badgeState().filter((b) => b.earned).length, 11);
+
 for (const [i, vehicle] of CHOICES.vehicle.entries()) {
   const middle = CHOICES.middle[i % 4], weather = [CHOICES.weather[(i + 1) % 4], 'calm'].find((w) => fits({ vehicle, middle, weather: w }));
   const river = { vehicle, middle, weather, span: spanLimits({ vehicle, middle })[1], theme: i }, seed = workshopSeed(river, 'abc');
