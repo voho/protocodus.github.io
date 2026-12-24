@@ -7,7 +7,7 @@ import { drawBackdrop, drawAmbient, drawWeather, drawGround, drawWater } from '.
 import { drawVehicle, drawVehicleShadow, drawLamps } from './vehicles.js';
 import { drawEffects } from './effects.js';
 import { drawBoat, drawPeople, gatherPeople } from './people.js';
-import { drawSnowfall, drawStorm } from './weather.js';
+import { drawLightning, drawSnowfall, drawStorm } from './weather.js';
 import { makeView } from './camera.js';
 import { drawVictoryLight, drawVictoryGlow, drawConfetti } from './celebration.js';
 
@@ -327,6 +327,7 @@ export function draw(ctx, labelCtx, state) {
   if (placed) placeSky(ctx, base, state.screen, state.scenery.backdropFloor);
   if (!placed || live) drawBackdrop(ctx, base, state.scenery, theme);
   drawAmbient(ctx, base, state.scenery, theme, time);
+  if (state.bolt) drawLightning(ctx, base, state.bolt);
   ctx.restore();
   ctx.save();
   if (live) ctx.imageSmoothingQuality = 'low';
@@ -339,6 +340,21 @@ export function draw(ctx, labelCtx, state) {
   const { hazard } = state.mission, still = state.reducedMotion ? 0 : time;
   if (hazard?.kind === 'wind') drawStorm(ctx, view.width, view.height, theme, state.sim?.push?.gust ?? 0.3, still);
   if (hazard?.kind === 'snow') drawSnowfall(ctx, view.width, view.height, hazard.load, still);
+  if (state.touch) drawLoupe(ctx, labelCtx, view, state.touch);
+}
+
+/* A finger hides the very joint it aims for, so show that spot beside it. */
+function drawLoupe(ctx, labelCtx, view, [x, y]) {
+  const r = 46, zoom = 1.9, side = x > view.width / 2 ? -1 : 1, k = ctx.canvas.width / view.width, reach = r / zoom;
+  const cx = x + side * 100, cy = Math.max(r + 6, y - 52);
+  labelCtx.save();
+  labelCtx.beginPath(); labelCtx.arc(cx, cy, r, 0, Math.PI * 2);
+  labelCtx.save(); labelCtx.clip();
+  labelCtx.drawImage(ctx.canvas, (x - reach) * k, (y - reach) * k, 2 * reach * k, 2 * reach * k, cx - r, cy - r, 2 * r, 2 * r);
+  labelCtx.restore();
+  labelCtx.lineWidth = 5; labelCtx.strokeStyle = OUTLINE; labelCtx.stroke();
+  labelCtx.lineWidth = 2.5; labelCtx.strokeStyle = '#fff4d8'; labelCtx.stroke();
+  labelCtx.restore();
 }
 
 function drawValley(ctx, labelCtx, state) {

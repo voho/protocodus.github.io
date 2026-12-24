@@ -20,11 +20,41 @@ export function drawSnowLoad(ctx, view, lines, load, widthOf) {
   }
 }
 
+/* Darkens the painted sky once, so a storm costs nothing more per frame. */
+export function drawStormVeil(ctx, width, height) {
+  const veil = ctx.createLinearGradient(0, 0, 0, height);
+  veil.addColorStop(0, 'rgba(38, 48, 64, 0.82)'); veil.addColorStop(0.55, 'rgba(52, 66, 84, 0.5)'); veil.addColorStop(1, 'rgba(38, 54, 74, 0.26)');
+  ctx.fillStyle = veil; ctx.fillRect(0, 0, width, height);
+}
+
+/* A fork of lightning in front of the painted sky. `bolt` has an age in
+   seconds and a seed; it fades once instead of flickering. */
+export const BOLT_LIFE = 0.7;
+export function drawLightning(ctx, view, bolt) {
+  const left = Math.max(0, 1 - bolt.age / BOLT_LIFE) ** 1.6, end = view.sy(0) * 0.6;
+  const r = (i) => R[(bolt.seed * 31 + i * 7) % 256], x0 = view.width * (0.12 + 0.76 * r(0));
+  ctx.save();
+  ctx.globalAlpha = left;
+  const glow = ctx.createRadialGradient(x0, 0, 0, x0, 0, view.width * 0.6);
+  glow.addColorStop(0, 'rgba(206, 222, 255, 0.55)'); glow.addColorStop(1, 'rgba(206, 222, 255, 0)');
+  ctx.fillStyle = glow; ctx.fillRect(0, 0, view.width, end * 1.4);
+  const path = new Path2D();
+  const fork = (x, y, reach, k, depth) => {
+    path.moveTo(x, y);
+    for (let i = 1; i <= 7; i++) {
+      x += (r(k + i) - 0.5) * end * 0.17 + (depth ? (depth === 1 ? 1 : -1) * end * 0.035 : 0); y += reach / 7;
+      path.lineTo(x, y);
+      if (!depth && (i === 3 || i === 5)) { fork(x, y, reach * 0.36, k + 10 * i, i === 3 ? 1 : 2); path.moveTo(x, y); }
+    }
+  };
+  fork(x0, -4, end, 1, 0);
+  ctx.lineJoin = 'round';
+  for (const [color, width] of [['rgba(150, 180, 255, 0.28)', 11], ['rgba(200, 216, 255, 0.6)', 4.5], ['#ffffff', 1.8]]) { ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke(path); }
+  ctx.restore();
+}
+
 /* Streaks across the window. `gust` runs from 0 to about 1. */
 export function drawStorm(ctx, width, height, theme, gust, time) {
-  const veil = ctx.createLinearGradient(0, 0, 0, height * 0.7);
-  veil.addColorStop(0, `rgba(38, 54, 74, ${0.5 + 0.12 * gust})`); veil.addColorStop(1, 'rgba(38, 54, 74, 0.08)');
-  ctx.fillStyle = veil; ctx.fillRect(0, 0, width, height);
   const slant = 0.5 + 1.1 * gust, count = Math.round(width * height / 9000);
   ctx.lineCap = 'round'; ctx.lineWidth = 1;
   ctx.strokeStyle = 'rgba(226, 240, 246, 0.34)';

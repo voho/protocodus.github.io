@@ -4,6 +4,7 @@ import { createRng } from '../../shared/rng.js';
 
 import { image, ready } from './art.js';
 import { mix, rgba } from './flora.js';
+import { drawStormVeil } from './weather.js';
 import { paintBanks, waterfallAt, drawWaterfall, drawRiverLife, settleRiver } from './terrain.js';
 
 const ROCK_TILE = 7; // metres of bank one rock texture tile covers
@@ -196,7 +197,7 @@ export function buildScenery(mission) {
     return 0.5 - shoreDepth * bowl + 0.33 * Math.sin(x * 0.6 + phase) + 0.12 * Math.sin(x * 1.7 + phase);
   };
   return {
-    farBank, backdropFloor: -shoreDepth, phase,
+    farBank, backdropFloor: -shoreDepth, phase, storm: mission.hazard?.kind === 'wind',
     falls: waterfallAt(mission, mission.seed), life: settleRiver(mission, mission.seed),
   };
 }
@@ -300,6 +301,7 @@ export function drawBackdrop(ctx, view, scenery, theme) {
     layer.ctx.fillStyle = theme.skyTop;
     layer.ctx.fillRect(0, 0, layer.w, layer.h);
     layer.ctx.drawImage(sky, x, y, w, h);
+    if (scenery.storm) drawStormVeil(layer.ctx, layer.w, layer.h);
     cache.sky = layer;
   }
   ctx.fillRect(0, cache.sky.h, width, height - cache.sky.h);

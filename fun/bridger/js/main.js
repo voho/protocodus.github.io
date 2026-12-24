@@ -14,6 +14,7 @@ import { createSound } from './sound.js';
 import { THEMES, THEME_IDS, buildScenery, prepareSceneryArt, banksFor } from './scenery.js';
 import { preloadArt } from './art.js';
 import { createCamera } from './camera.js';
+import { BOLT_LIFE } from './weather.js';
 import { createEffects } from './effects.js';
 import { swayBodies } from './vehicles.js';
 import { createCelebration, CELEBRATION_LENGTH } from './celebration.js';
@@ -57,7 +58,7 @@ let peaks = new Map(), started = false, startedAt = 0;
 let recentSolutions = [];
 let pointer = null, hover = null, drag = null, focus = null;
 const camera = createCamera(), effects = createEffects();
-let settleTimer = 0, pace = 1, slow = 0, shake = 0;
+let settleTimer = 0, pace = 1, slow = 0, shake = 0, bolt = null, lastBolt = 0;
 let atlas = null;
 let toastTimer = 0, last = performance.now(), time = 0, frameId = null;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -564,6 +565,7 @@ function onMove(event) {
   requestFrame();
   const px = event.offsetX, py = event.offsetY;
   if (pointer && Math.hypot(px - pointer.x, py - pointer.y) > 6) pointer.moved = true;
+  if (pointer && event.pointerType === 'touch') pointer.touch = [px, py];
   if (pointer?.pan) {
     if (pointer.moved) { camera.pan(px - (pointer.lastX ?? pointer.x), py - (pointer.lastY ?? pointer.y)); pointer.lastX = px; pointer.lastY = py; afterGesture(); }
   } else if (drag) { if (pointer.moved) updateDrag(px, py); }
@@ -659,6 +661,7 @@ function startTest() {
   shownStrain = -1;
   showStrain();
   slow = shake = 0;
+  lastBolt = -4;
   if (!reducedMotion.matches) camera.aim(testFrame(), 5);
   testLabel.textContent = 'Stop';
   $('[data-action="test"]').setAttribute('aria-label', 'Stop the test');
@@ -762,6 +765,11 @@ function stepTest(dt) {
     }
   }
   sound.weather(!document.hidden && !sim.settled, sim.push);
+  if (sim.push?.wind && sim.push.gust > 0.75 && sim.time - lastBolt > 5) {
+    lastBolt = sim.time;
+    if (!reducedMotion.matches) bolt = { age: 0, seed: Math.floor(Math.random() * 200) };
+    sound.thunder(0.5 + Math.random());
+  }
   if (sim.push?.swell && !reducedMotion.matches) {
     shake = Math.max(shake, 0.4 * sim.push.swell);
     if (Math.random() < dt * 26 * sim.push.swell) {
@@ -956,7 +964,7 @@ function paintFrame() {
     celebration: celebration && celebration.elapsed < effectLength ? celebration : null,
     vehicleGone, reducedMotion: reducedMotion.matches,
     hover: hover?.beam?.broken ? null : hover,
-    peaks, peakOf: (m) => peaks.get(peakKey(m)),
+    touch: drag && pointer?.moved ? pointer.touch : null, bolt, peaks, peakOf: (m) => peaks.get(peakKey(m)),
   });
 }
 
@@ -976,6 +984,7 @@ function frame(now) {
   const paused = help.open || confirmDialog.open || map.open;
   if (mission && view) {
     camera.step(dt);
+    if (bolt && !paused && (bolt.age += dt) > BOLT_LIFE) bolt = null;
     if (!paused) shake *= Math.exp(-6 * dt);
     slow = Math.max(0, slow - dt);
     if (slow === 0 && sim?.car.state === 'falling' && camera.frame.k > testFrame().k + 0.01 && sim.time > sim.resultAt + 1.6) camera.aim(testFrame(), 2.5);

@@ -435,6 +435,13 @@ export function createSound() {
       air.wind.filter.frequency.setTargetAtTime(330 + 520 * gust, now, 0.22);
       air.quake.gain.gain.setTargetAtTime(1.5 * (push?.swell ?? 0), now, 0.08);
     },
+    /* A crack, then a long roll that arrives `delay` seconds after the flash. */
+    thunder(delay) {
+      noise({ duration: 0.5, gain: 0.16, filter: 1500, to: 180, at: delay });
+      for (const [at, duration, gain, filter] of [[0.05, 1.5, 0.5, 210], [0.6, 1.9, 0.36, 150], [1.5, 2.4, 0.22, 110]]) {
+        noise({ duration, gain, filter, to: 60, at: delay + at, attack: 0.12 });
+      }
+    },
     /* Each vehicle says hello as it sets off and as it reaches the far bank. */
     horn(id, pan = 0) {
       const c = enabled && ensure();
