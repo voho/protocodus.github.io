@@ -1,3 +1,5 @@
+import { puff } from './effects.js';
+
 // Two glints race in from the banks. When they meet, the span throws paper
 // and curled streamers from its own deck and trusses.
 export const BURST_AT = 0.6;
@@ -62,6 +64,42 @@ function deckHeight(sim, x) {
     }
   }
   return null;
+}
+
+/* The delivered rocket lifts off behind the far bank once its hauler is gone. */
+export const LAUNCH_LENGTH = 4.2;
+export function drawLaunch(ctx, view, t) {
+  const ground = view.sy(0), size = Math.max(26, Math.min(view.width, view.height) * 0.07), x = view.width * 0.8;
+  const climb = Math.max(0, t - 0.7), y = ground + size * 0.4 - climb * climb * ground * 0.13, base = y + size * 0.55;
+  const shake = Math.sin(t * 47) * size * 0.012 * Math.min(1, t * 2);
+  ctx.save();
+  // Smoke stays where the engine left it, and spreads with age.
+  for (let i = 0; i < 90; i++) {
+    const born = i * 0.04, age = t - born;
+    if (age <= 0) continue;
+    const from = Math.max(0, born - 0.7), py = Math.min(ground, ground + size * 0.95 - from * from * ground * 0.13);
+    const wide = born < 1.1 ? (i % 2 ? 1 : -1) * Math.sqrt(age) * size * (0.5 + (i % 5) * 0.22) : Math.sin(i * 2.4) * size * 0.12 * (1 + age);
+    ctx.globalAlpha = 0.9 * Math.max(0, 1 - age / 3.4);
+    const r = size * (0.3 + 0.38 * Math.sqrt(age));
+    ctx.drawImage(puff('steam'), x + wide - r, py - r, 2 * r, 2 * r);
+  }
+  ctx.globalAlpha = 1;
+  const flame = size * (0.62 + 0.13 * Math.sin(t * 61)) * Math.min(1, t * 1.6);
+  const glow = ctx.createRadialGradient(x, base, 0, x, base, size * 1.9);
+  glow.addColorStop(0, 'rgba(255, 214, 130, 0.75)'); glow.addColorStop(1, 'rgba(255, 170, 80, 0)');
+  ctx.fillStyle = glow; ctx.fillRect(x - size * 2, base - size * 2, size * 4, size * 4);
+  for (const [color, w, l] of [['#ff9b3d', 0.17, 1], ['#fff1b8', 0.09, 0.62]]) {
+    ctx.fillStyle = color;
+    ctx.beginPath(); ctx.moveTo(x - size * w, base); ctx.quadraticCurveTo(x, base + flame * l * 1.9, x + size * w, base); ctx.closePath(); ctx.fill();
+  }
+  ctx.translate(x + shake, y); ctx.scale(size, size);
+  ctx.strokeStyle = '#2b2530'; ctx.lineWidth = 0.035; ctx.lineJoin = 'round';
+  const part = (color, path) => { ctx.fillStyle = color; ctx.beginPath(); path(); ctx.closePath(); ctx.fill(); ctx.stroke(); };
+  for (const side of [-1, 1]) part('#d9482f', () => { ctx.moveTo(side * 0.16, 0.1); ctx.quadraticCurveTo(side * 0.42, 0.28, side * 0.4, 0.66); ctx.lineTo(side * 0.14, 0.46); });
+  part('#f4efe2', () => { ctx.moveTo(-0.15, 0.55); ctx.quadraticCurveTo(-0.27, -0.1, -0.13, -0.52); ctx.lineTo(0.13, -0.52); ctx.quadraticCurveTo(0.27, -0.1, 0.15, 0.55); });
+  part('#d9482f', () => { ctx.moveTo(-0.13, -0.52); ctx.quadraticCurveTo(-0.08, -0.82, 0, -0.95); ctx.quadraticCurveTo(0.08, -0.82, 0.13, -0.52); });
+  for (const wy of [-0.3, -0.04]) part('#3f7f94', () => ctx.arc(0, wy, 0.075, 0, tau));
+  ctx.restore();
 }
 
 // A brief pool of warm light behind the center gives the paper contrast on

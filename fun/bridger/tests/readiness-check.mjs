@@ -11,7 +11,8 @@ export async function checkReadiness(browser, origin) {
     await context.route('**/*', async route => {
       const url = new URL(route.request().url());
       if (url.origin !== origin) return route.abort();
-      if (offline) { late.push(url.pathname); return route.abort(); }
+      // The browser may look up its tab icon again whenever the address changes.
+      if (offline) { if (!url.pathname.endsWith('favicon.svg')) late.push(url.pathname); return route.abort(); }
       if (url.pathname.endsWith('/sky-snow.webp')) await held;
       return route.continue();
     });
