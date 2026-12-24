@@ -229,6 +229,7 @@ function applyGraphics() {
       renderer.setPixelRatio(resolution.ratio);
       renderer.setSize(window.innerWidth, window.innerHeight, false);
     }
+    if (haze) goLean(resolution.ratio);
   }
 }
 
@@ -481,10 +482,22 @@ function lookEffects() {
   bloom?.lens.rays.set(sun.r, sun.g, sun.b).multiplyScalar(0.55);
 }
 
+/* Below full resolution the renderer is struggling: half the haze, and the
+   shadows drawn every other frame. */
+let lean = false, shadowTurn = false;
+function goLean(ratio) {
+  lean = ratio < 0.9;
+  haze.setLean(lean);
+  sunLight.shadow.autoUpdate = !lean;
+}
+
 /* The sun's shadows fall in a box round the camera, reaching further ahead
    than behind, and moved in whole texels so that their edges do not crawl. */
 const shade = new THREE.Vector3(), shadeX = new THREE.Vector3(), shadeY = new THREE.Vector3();
 function shadeSun() {
+  shadowTurn = !shadowTurn;
+  if (lean && !shadowTurn) return;
+  sunLight.shadow.needsUpdate = lean;
   const dir = sky.sunDir, S = sunLight.shadow, half = RENDER.shadowBox / 2;
   if (S.camera.right !== half) {
     Object.assign(S.camera, { left: -half, right: half, top: half, bottom: -half, near: 10, far: RENDER.shadowReach + 2 * half });
@@ -1074,6 +1087,7 @@ function frame(now) {
     if (ratio !== renderer.getPixelRatio()) {
       renderer.setPixelRatio(ratio);
       renderer.setSize(window.innerWidth, window.innerHeight, false);
+      goLean(ratio);
     }
   }
   try {

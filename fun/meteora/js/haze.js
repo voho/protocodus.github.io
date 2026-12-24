@@ -100,14 +100,18 @@ export function createHaze(scene) {
   }));
   mesh.frustumCulled = false;
   scene.add(mesh);
+  let wanted = 0, lean = false;
+  const share = () => { geometry.instanceCount = Math.round(wanted * (lean ? 0.5 : 1)); mesh.visible = wanted > 0; };
   return {
     mesh,
+    /* Half the clouds, for a renderer that cannot keep up. */
+    setLean(on) { lean = on; share(); },
     /* `amount`: how much of it, as the place's dust; `tint`: its light. */
     setLook(tint, amount, sunDir) {
       uniforms.uTint.value.set(tint[0], tint[1], tint[2]);
       uniforms.uSunDir.value.copy(sunDir);
-      geometry.instanceCount = Math.round(COUNT * Math.min(1, amount));
-      mesh.visible = geometry.instanceCount > 0;
+      wanted = COUNT * Math.min(1, amount);
+      share();
     },
   };
 }
