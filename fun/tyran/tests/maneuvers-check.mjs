@@ -174,6 +174,7 @@ check('a blitz flies three waves a sector on one ship and meets every fifth guar
     choosePerk(s, s.draft[0]); beginLevel(s, level + 1); assert.equal(s.difficulty, level + 1 < 5 ? 'medium' : 'hard');
   }
   s.players[0].alive = false; update(s, STEP, [{}]); assert.equal(s.status, 'defeat');
+  const record = readRecord({ blitz: 9 }); s.level = 9; assert.deepEqual(countEvent(record, { type: 'hangar' }, s).filter(medal => medal.id === 'blitz').length, 1); assert.equal(record.blitz, 10);
   const best = { sector: 4, score: 900 }; assert.equal(betterBlitz(best, { sector: 3, score: 9999 }), best); assert.equal(betterBlitz(null, best), best); assert.equal(betterBlitz(best, { sector: 4, score: 901 }).score, 901);
 });
 check('the gauntlet goes from guardian to guardian on one clock', () => {

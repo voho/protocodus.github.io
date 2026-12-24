@@ -66,7 +66,7 @@ All successful primary, plasma and nova volleys divert reactor power from shield
 
 **Contracts.** The shop offers three of six handicaps for the next sector: twice the strikes, tougher hulls, faster rounds, half a hull, no Nova charges or no shield recharge. Signing one is optional. It pays 60% to 120% of the sector clear bonus on top when the sector is cleared, and a retry keeps it.
 
-**Medals** (`medals.js`). Fifteen medals read from one lifetime record of kills, guardians, sector clears, ranks and special flights, kept in `tyran-record`. Every flight counts, and each medal adds 50 credits to the start of every new campaign. Medals also open six ship paints (`paints.js`, kept in `tyran-paint`), which change only the look. The menu's Medals button opens both at the end of the flight manual.
+**Medals** (`medals.js`). Sixteen medals read from one lifetime record of kills, guardians, sector clears, ranks and special flights, kept in `tyran-record`. Every flight counts, and each medal adds 50 credits to the start of every new campaign. Medals also open six ship paints (`paints.js`, kept in `tyran-paint`), which change only the look. The menu's Medals button opens both at the end of the flight manual.
 
 **Tips.** During the first sector of a first campaign, four short notices explain fire, dash, the secondary gun and Nova at the moment each one helps. A control the pilot already uses gets no notice, and each notice shows once per browser (`tyran-hints`).
 
