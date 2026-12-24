@@ -260,7 +260,7 @@ function restoreState(raw) {
     result.bombHeld = bool(player.bombHeld);
     result.charge = number(player.charge, 0, 0, OVERDRIVE_FULL); result.overdrive = number(player.overdrive, 0, 0, 20);
     result.dash = number(player.dash, 0, 0, DASH_TIME); result.dashX = number(player.dashX, 0, -1, 1); result.dashY = number(player.dashY, 0, -1, 1);
-    result.dashWait = number(player.dashWait, 0, 0, DASH_COOLDOWN * 1.2); result.phase = number(player.phase, 0, 0, DASH_PHASE); result.defence = number(player.defence, 0, 0, 10); result.rack = number(player.rack, 0, 0, 10);
+    result.dashWait = number(player.dashWait, 0, 0, DASH_COOLDOWN * 1.2); result.phase = number(player.phase, 0, 0, DASH_PHASE); result.defence = number(player.defence, 0, 0, 10); result.rack = number(player.rack, 0, 0, 10); result.foundry = number(player.foundry, 0, 0, 15);
     result.dashHeld = bool(player.dashHeld); result.overdriveHeld = bool(player.overdriveHeld); result.reserveUsed = bool(player.reserveUsed);
     // Drone spring velocity is kept when present; older records stay at rest.
     result.wing = list(player.wing, MAX_DRONES).map(drone => {

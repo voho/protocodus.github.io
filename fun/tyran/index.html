@@ -41,9 +41,11 @@
   <link rel="modulepreload" href="./gpu-post.js">
   <link rel="modulepreload" href="./guardians.js">
   <link rel="modulepreload" href="./daily.js">
+  <link rel="modulepreload" href="./blitz.js">
   <link rel="modulepreload" href="./dreadnought.js">
   <link rel="modulepreload" href="./escort.js">
   <link rel="modulepreload" href="./gates.js">
+  <link rel="modulepreload" href="./tripwire.js">
   <link rel="modulepreload" href="./rival.js">
   <link rel="modulepreload" href="./frames.js">
   <link rel="modulepreload" href="./medals.js">
@@ -221,6 +223,7 @@
           </fieldset>
           <button type="button" class="menu-row" id="sector-flight-button" data-row="practice" data-analytics-cta="menu_practice_sector" data-analytics-action="practice_sector"><span class="menu-marker" aria-hidden="true"></span><span class="menu-label" id="practice-label">Practice sector 01</span><small id="practice-route">Separate from your campaign.</small></button>
           <button type="button" class="menu-row" id="gauntlet-button" data-row="gauntlet" data-analytics-cta="menu_gauntlet" data-analytics-action="gauntlet"><span class="menu-marker" aria-hidden="true"></span><span class="menu-label">Guardian gauntlet</span><small id="gauntlet-route">Ten guardians against the clock.</small></button>
+          <button type="button" class="menu-row" id="blitz-button" data-row="blitz" data-analytics-cta="menu_blitz" data-analytics-action="blitz"><span class="menu-marker" aria-hidden="true"></span><span class="menu-label">Blitz run</span><small id="blitz-route">One ship. Three waves a sector.</small></button>
           <button type="button" class="menu-row" id="daily-button" data-row="daily" data-analytics-cta="menu_daily" data-analytics-action="daily"><span class="menu-marker" aria-hidden="true"></span><span class="menu-label">Daily flight</span><small id="daily-route">One sector a day.</small></button>
           <button type="button" class="menu-row" id="help-button" data-row="manual" data-analytics-cta="menu_flight_manual" data-analytics-action="help"><span class="menu-marker" aria-hidden="true"></span><span class="menu-label">Flight manual</span></button>
           <div class="touch-assist-setting"><button id="touch-assist-toggle" class="touch-assist-toggle" type="button" data-analytics-cta="menu_touch_assist" data-analytics-action="toggle_touch_assist" aria-pressed="false" aria-describedby="touch-assist-note">Steer &amp; fire off</button><small id="touch-assist-note">Fire your primary while holding the stick.</small></div>
@@ -274,6 +277,7 @@
       <div class="hangar-rule" id="perk-rule"><span>Field modification</span><span id="perk-note">Choose one, free</span></div>
       <div id="perk-list" class="upgrade-list perk-list" aria-label="Field modifications to choose from"></div>
       <ul id="perk-fitted" class="perk-fitted" aria-label="Fitted modifications"></ul>
+      <div id="hangar-shop">
       <div class="hangar-rule"><span>Ship</span><span>Choose what you fly</span></div>
       <div id="ship-list" class="weapon-list" aria-label="Ships"></div>
       <div class="hangar-rule"><span>Weapons</span><span>One primary, one secondary</span></div>
@@ -282,6 +286,7 @@
       <div id="supply-list" class="upgrade-list supply-list" aria-label="Support equipment"></div>
       <div class="hangar-rule"><span>Upgrades</span><span>Permanent this campaign</span></div>
       <div id="upgrade-list" class="upgrade-list"></div>
+      </div>
       <div class="hangar-rule" id="contract-rule"><span>Contract for the next sector</span><span>Optional · paid when you clear it</span></div>
       <div id="contract-list" class="upgrade-list perk-list contract-list" aria-label="Contracts for the next sector"></div>
       <div class="hangar-bottom"><p>Hull, shield and energy refill at launch. Equipment carries over.</p><button type="button" class="primary-button" id="next-button" data-analytics-cta="hangar_next_sector" data-analytics-action="next_sector">Next sector <span aria-hidden="true">→</span></button></div>
@@ -331,6 +336,7 @@
         <p><strong>Dreadnoughts.</strong> You fly over them, so only their fire can hurt you. Each gun you destroy weakens the reactor; destroy the reactor before the ship has passed.</p>
         <p><strong>Gales.</strong> Wind pushes your ship and every shot sideways, the way the rain, snow or sand is blowing. Steer against it and aim upwind.</p>
         <p><strong>Escorts.</strong> Raiders ignore you and ram the friendly transport. Shoot them down first: you are paid for the hull it has left.</p>
+        <p><strong>Tripwires.</strong> A beam pulses between each pair of linked ships. Go round it, cross while it is dark, or destroy one of the two.</p>
         <p><strong>Gate courses.</strong> Fly through the light gates. Each one charges Overdrive, and all nine fill it.</p>
         <p><strong>Your rival.</strong> One named pilot hunts you through three sectors and gets away twice. It dashes out of your line of fire, then needs a moment before it can dash again.</p>
         <p><strong>Lancers.</strong> Move away from the warning line before the beam fires.</p>
@@ -356,6 +362,7 @@
         <p><strong>Checkpoints and ships.</strong> A mid-sector checkpoint allows a retry after defeat. Reserve ships keep you flying, at the cost of two power levels and a drone. Score milestones award extra ships.</p>
         <p><strong>Supplies.</strong> Destroy green-marked buildings for repairs, credits or bonuses. Trees, rocks and vegetation stay intact.</p>
         <p><strong>Field modifications.</strong> Every cleared sector offers three; take one, free. They last for the whole campaign and most can be fitted up to three times. Two that match open a fusion, which waits at the top of the list until you take it.</p>
+        <p><strong>Blitz run.</strong> One ship, three waves a sector and a free modification after each. A guardian waits in every fifth sector, and the difficulty rises after each.</p>
         <p><strong>Daily flight.</strong> One sector a day with a fixed ship, modifications and contract, the same for every pilot. Your best score of the day counts.</p>
         <p><strong>Contracts.</strong> The shop offers three handicaps for the next sector, such as faster enemy fire or half your hull. Sign one, or none. It pays extra credits when you clear the sector, and a retry keeps it.</p>
         <p><strong>Hangar.</strong> Buy weapons, drones, nova charges, reserve ships and permanent upgrades. Fire rate and Fire power each offer six 2% steps. After ten worlds, keep your equipment and enter a harder cycle with greater rewards.</p>

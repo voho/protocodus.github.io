@@ -16,6 +16,8 @@ export const PERKS = Object.freeze([
   { id: 'salvage', name: 'Salvage rights', icon: '$', max: 3, text: 'Kills pay 12% more credits.' },
   { id: 'nova', name: 'Nova amplifier', icon: '✺', max: 2, text: 'Novas hit 35% harder and one more charge waits at each launch.' },
   { id: 'reserve', name: 'Emergency cell', icon: '♥', max: 1, text: 'Once per sector, survive a lethal hit with 30% hull.' },
+  { id: 'hunters', name: 'Hunter link', icon: '⌬', max: 1, text: 'Wing drones aim at the nearest ship ahead of them.' },
+  { id: 'tenders', name: 'Repair tenders', icon: '⊕', max: 3, text: 'Each wing drone repairs 0.3 hull a second.' },
   // Fusions: offered first once both of the modifications they need are fitted.
   { id: 'cluster', name: 'Cluster warheads', icon: '❋', max: 1, needs: ['rack', 'volatile'], text: 'Rack missiles burst and hurt everything around their target.' },
   { id: 'aegis', name: 'Aegis', icon: '⛊', max: 1, needs: ['interceptor', 'mirror'], text: 'Every round your laser burns is answered with a homing bolt.' },
@@ -23,6 +25,7 @@ export const PERKS = Object.freeze([
   { id: 'railcore', name: 'Rail core', icon: '⟟', max: 1, needs: ['optics', 'rounds'], text: 'Critical shots deal 5 times the damage.' },
   { id: 'perpetual', name: 'Perpetual motion', icon: '∞', max: 1, needs: ['overdrive', 'capacitor'], text: 'Each near miss during Overdrive makes it last 0.3 seconds longer.' },
   { id: 'recycler', name: 'Recycler', icon: '♻', max: 1, needs: ['nanites', 'salvage'], text: 'Every kill also restores 2 shield.' },
+  { id: 'foundry', name: 'Drone foundry', icon: '⚙', max: 1, needs: ['hunters', 'tenders'], text: 'A lost wing drone is replaced after 15 seconds.' },
 ]);
 const byId = new Map(PERKS.map(perk => [perk.id, perk]));
 export const perkInfo = id => byId.get(id);

@@ -20,7 +20,8 @@ function runAttempt(seed, difficulty) {
   const originalRandom = Math.random; let rng = seed;
   Math.random = () => { rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0; return rng / 4294967296; };
   try {
-    const state = createCampaign(0, null, difficulty), sectors = [];
+    // The seed is the salt too: every attempt meets its own encounters and modifications.
+    const state = createCampaign(0, null, difficulty, seed), sectors = [];
     // Viewport is configuration; reset the new level through its normal API.
     state.width = WIDTH; state.height = HEIGHT; beginLevel(state, 0);
     let frames = 0, deaths = 0;

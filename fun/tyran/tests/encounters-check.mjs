@@ -4,6 +4,7 @@ import { ENCOUNTER_KINDS, ENCOUNTER_BUDGET, ENCOUNTER_BRIEFS, ACE_NAMES, BUSY_WA
 import { FORMATION_KINDS, tacticalPlan, waveTactics } from '../tactics.js';
 import { sectorPlan, updateDirector, launchEncounter, ENCOUNTER_WAVE, isDormant, PATHS } from '../waves.js';
 import { createCampaign, beginLevel, update, spawnEnemy, spawnFormation, killEnemy, damageEnemy, missionScrollSpeed, FORMATIONS, freshSalt, MAX_BOMBS, GAUNTLET } from '../sim.js';
+import { eachWire, wirePhase } from '../tripwire.js';
 import { BARE_CORE, CORE_HULL, HIDES_CORE } from '../guardians.js';
 import { ROLES, HAZARD_ROLES, applyRole, DREADNOUGHT_GUNS, PHANTOM_CYCLE, PHANTOM_VISIBLE, MINE_LIFETIME, roleScoreScale } from '../roles.js';
 import { windAt, GALE_TIME } from '../hazards.js';
@@ -337,6 +338,24 @@ check('the last guardian loses its armor, clears the arena and fights on as a ba
   killEnemy(state, guardian); assert(guardian.dead && state.bossDefeated);
 });
 
+check('a tripwire burns only while it is live, spares a dash and dies with either ship', () => {
+  const state = createCampaign(4, null, 'easy', 1); state.width = 1200; state.director.hold = true; state.enemies = [];
+  const pilot = state.players[0]; launchEncounter(state, spawnEnemy, { kind: 'tripwire', size: 0, wave: 1 }, pilot);
+  const links = state.enemies.filter(enemy => enemy.role === 'link'); assert.equal(links.length, encounterShips('tripwire'));
+  let hits = 0, crossings = 0, dark = 0;
+  const [a, b] = links;
+  while (a.y < 700) {
+    pilot.hurt = 0; pilot.invulnerableTime = 0; pilot.guard = 0; pilot.shield = pilot.maxShield; pilot.x = (a.x + b.x) / 2; pilot.y = a.y; state.events.length = 0;
+    update(state, 1 / 60, [{}]); const hurt = state.events.some(event => event.type === 'hit');
+    if (a.y < 60) continue;
+    if (hurt) hits++; if (wirePhase(a) === 2) crossings++; else { dark++; assert(!hurt, 'a dark wire is harmless'); }
+  }
+  assert(hits > crossings * .9 && dark > 40, `${hits} of ${crossings}, ${dark} dark`);
+  const loaded = restoreRun(serializeRun(state)).state; let wires = 0; eachWire(loaded.enemies, () => wires++); assert.equal(wires, 3);
+  killEnemy(state, a); wires = 0; eachWire(state.enemies, () => wires++); assert.equal(wires, 2);
+  for (let i = 0; i < 60 * 20; i++) { pilot.hurt = 1; pilot.x = 5; update(state, 1 / 60, [{}]); } assert.equal(state.enemies.length, 0, 'they leave below');
+});
+
 check('a gale pushes the pilot and every shot downwind, then dies away', () => {
   const state = createCampaign(2, null, 'easy', 1); state.width = 1200; state.director.hold = true; state.enemies = [];
   const pilot = state.players[0], from = pilot.x;
@@ -431,10 +450,10 @@ check('scheduled encounters launch inside the live budget across real sectors an
   for (const { level, salt } of targets) seeded(level * 97 + salt, () => {
     const state = createCampaign(level, null, 'easy', salt);
     state.width = 1200; state.height = 900;
-    state.players[0].hull = state.players[0].maxHull = 1e9;
     const schedule = state.director.encounters.map(entry => entry.kind);
     let ticks = 0;
     while (state.status === 'playing' && ticks++ < 60 * 400) {
+      state.players[0].hull = 1e9; // Every tick: a repair pickup would bring it back to normal.
       update(state, 1 / 60, [{}]);
       for (const event of state.events) if (event.type === 'encounter') {
         launched.add(event.kind);
