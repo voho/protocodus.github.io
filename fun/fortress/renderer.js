@@ -1,6 +1,9 @@
 import { drawOrcPart, drawOrcBoot, crossbowTip, orcUnit, shootingPose } from './orc-art.js';
 import { drawRoof, prepareRoofArt } from './roofs.js';
 import { createEffects } from './effects.js';
+import { createInterior } from './interior.js';
+import { createTumblers } from './tumble.js';
+import { createLighting } from './lighting.js';
 import { createWeatherEffects } from './weather-effects.js';
 import { sprite, sampleSprite, spriteReady, prepareSprites, drawCatapultOutline, materialFace } from './sprites.js';
 import { paintTerrain } from './terrain.js';
@@ -1062,6 +1065,9 @@ export function createRenderer(canvas) {
   const ctx = canvas.getContext('2d');
   const effects = createEffects();
   const weather = createWeatherEffects(canvas.parentElement?.querySelector('#weather-sky'));
+  const interior = createInterior();
+  const lighting = createLighting();
+  const tumblers = createTumblers();
   charcoal ||= paintCharcoal();
   prepareRoofArt();
   const backdrop = document.getElementById('scenery');
@@ -1106,6 +1112,8 @@ export function createRenderer(canvas) {
   }
   function reset() {
     weather.reset();
+    interior.reset();
+    tumblers.reset();
     state.stairFloors = null;
     stamps = new WeakMap();
     blockStamps.clear();
@@ -1165,7 +1173,9 @@ export function createRenderer(canvas) {
         !piece.vertices || ((!sim.entities || sim.entities.has(piece.id)) && !piece.burn));
       bakePieces(batch, stampDensity);
     }
-    const events = options.events || [];
+    const events = options.events ? options.events.slice() : [];
+    interior.update(sim, dt, events);
+    if (!reducedMotion) tumblers.update(events, dt, (x) => sim.terrainHeight(x));
     for (const event of events) {
       if (event.type !== 'launch') continue;
       state.launchTime = t;
@@ -1207,6 +1217,7 @@ export function createRenderer(canvas) {
     }
     drawGroundShadows(ctx, sim, bodies, state.contactShadow, view, state.terrain?.top ?? GROUND - 90);
     ambient(ctx, ambientTime, sim.themeIndex ?? sim.levelIndex);
+    interior.draw(ctx, view);
     effects.drawBehind(ctx);
     const age = t - state.launchTime;
     for (const side of launcherSides) {
@@ -1273,6 +1284,8 @@ export function createRenderer(canvas) {
       else drawBlock(ctx, b, ambientTime, wind, pieceStamp(b));
     }
     ctx.restore();
+    tumblers.draw(ctx, cssW / view.width);
+    lighting.draw(ctx, sim, view, effects.lightSources(sim));
     drawGuardBolts(ctx, sim, reducedMotion, cssW / view.width);
     if (options.aiming !== false) {
       // A gust changes the upcoming arc even while the pointer stays still.

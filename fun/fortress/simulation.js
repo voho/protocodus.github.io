@@ -1778,7 +1778,8 @@ export class FortressSimulation {
     if (e.fainted) return;
     e.fainted = true;
     this.orcsRemaining--;
-    this.emit('faint', e, 0.6);
+    const { x, y } = Body.getVelocity(e.body);
+    Object.assign(this.emit('faint', e, 0.6), { id: e.id, vx: x * 60, vy: y * 60, angle: e.body.angle, gunAngle: e.gunAngle });
     if (!this.orcsRemaining) {
       this.winningCost = this.spent;
       this.clearAt = this.time + 0.7;

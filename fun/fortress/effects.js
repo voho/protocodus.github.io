@@ -1,6 +1,6 @@
 // Effects run in world coordinates. They consume physics events without changing trajectories or collisions.
 const TAU = Math.PI * 2;
-const MAX_PARTICLES = 300;
+const MAX_PARTICLES = 640;
 const FLAME_STEPS = 51;
 const FLAME_COLUMNS = 17;
 const FLAME_SWAY = 0.56;
@@ -107,7 +107,7 @@ function plumeAtlas() {
     variants = 6;
   const canvas = document.createElement('canvas');
   canvas.width = w * variants;
-  canvas.height = h * 2;
+  canvas.height = h * 3;
   const ctx = canvas.getContext('2d');
   const raster = ctx.createImageData(canvas.width, canvas.height);
   const values = new Float32Array(64 * 64);
@@ -160,9 +160,35 @@ function plumeAtlas() {
         raster.data[powder + 1] = 70 + heat * 184;
         raster.data[powder + 2] = 41 + heat * heat * 192;
         raster.data[powder + 3] = 240 * alpha;
+        const arcane = powder + h * canvas.width * 4;
+        raster.data[arcane] = 88 + heat * 158;
+        raster.data[arcane + 1] = 34 + heat * heat * 196;
+        raster.data[arcane + 2] = 168 + heat * 87;
+        raster.data[arcane + 3] = 236 * alpha;
       }
   ctx.putImageData(raster, 0, 0);
-  return { canvas, w, h, variants };
+  // The same folds, cooled to soot. Lit from the upper left like the painted art.
+  function smoke([r, g, b]) {
+    const sheet = document.createElement('canvas');
+    sheet.width = canvas.width;
+    sheet.height = h;
+    const c = sheet.getContext('2d');
+    const cooled = c.createImageData(sheet.width, h);
+    for (let i = 0; i < cooled.data.length; i += 4) {
+      const alpha = raster.data[i + 3];
+      if (!alpha) continue;
+      const x = (i / 4) % sheet.width, y = Math.floor(i / 4 / sheet.width);
+      const heat = (raster.data[i + 1] - 79) / 173;
+      const light = 0.62 + heat * 0.62 + 0.2 * (1 - (x % w) / w) - 0.22 * (y / h);
+      cooled.data[i] = r * light;
+      cooled.data[i + 1] = g * light;
+      cooled.data[i + 2] = b * light;
+      cooled.data[i + 3] = alpha * 0.86;
+    }
+    c.putImageData(cooled, 0, 0);
+    return sheet;
+  }
+  return { canvas, w, h, variants, smoke };
 }
 
 export function createEffects() {
@@ -198,36 +224,19 @@ export function createEffects() {
     [0.55, '#f58a3aaa'],
     [1, '#ef551b00'],
   ]);
-  const dust = lightSprite(
-    [
-      [0, '#b8a48488'],
-      [0.63, '#aa96784d'],
-      [1, '#c8bc9f00'],
-    ],
-    true,
-  );
-  const smoke = lightSprite(
-    [
-      [0, '#58555d88'],
-      [0.64, '#72737955'],
-      [1, '#68696b00'],
-    ],
-    true,
-  );
+  // Dust and smoke hang in front of the shade map, so they carry their own dusk.
+  const dustTones = { day: [184, 164, 132], dawn: [178, 150, 130], dusk: [132, 110, 112], night: [62, 66, 84] };
+  const smokeTones = { day: [96, 93, 99], dawn: [92, 82, 90], dusk: [66, 56, 70], night: [34, 36, 48] };
+  const cloud = (tones, dense, thin) => Object.fromEntries(Object.entries(tones).map(([name, [r, g, b]]) =>
+    [name, lightSprite([[0, `rgba(${r},${g},${b},${dense})`], [0.63, `rgba(${r},${g},${b},${thin})`], [1, `rgba(${r},${g},${b},0)`]], true)]));
+  const dusts = cloud(dustTones, 0.55, 0.3), smokes = cloud(smokeTones, 0.55, 0.33);
   const powder = {
-    stone: dust,
+    stone: dusts.day,
     glass: lightSprite([[0, '#d0e7e19c'], [0.6, '#a9c7c05e'], [1, '#add6cf00']], true),
     wood: lightSprite([[0, '#b18b64b5'], [0.6, '#97775b66'], [1, '#aa8c6600']], true),
   };
-  const soot = lightSprite(
-    [
-      [0, '#494040a6'],
-      [0.48, '#68544ea6'],
-      [0.79, '#826f6166'],
-      [1, '#8e796800'],
-    ],
-    true,
-  );
+  const soots = Object.fromEntries(Object.entries({ day: [92, 80, 76], dawn: [90, 74, 78], dusk: [68, 53, 62], night: [36, 37, 48] })
+    .map(([name, tone]) => [name, plumes.smoke(tone)]));
   const char = lightSprite(
     [
       [0, '#261d1ada'],
@@ -291,9 +300,13 @@ export function createEffects() {
     p.age = 0;
     p.roll = random() * TAU;
     p.spin = (random() - 0.5) * 8;
+    if (kind === 'soot') {
+      p.plume = Math.floor(random() * plumes.variants);
+      p.spin *= 0.09;
+    }
     if (kind === 'billow') {
       p.plume = Math.floor(random() * plumes.variants);
-      p.powder = false;
+      p.fuel = 0;
       p.roll = Math.atan2(vx, Math.max(13, -vy)) * 0.74 + (random() - 0.5) * 0.44;
       p.spin *= 0.18;
     }
@@ -320,6 +333,8 @@ export function createEffects() {
 
   function eruption(e, magical) {
     const arcane = e.material === 'magic-bomb';
+    // Which row of the plume atlas burns: wildfire, black powder or magic.
+    const fuel = magical ? 0 : arcane ? 2 : 1;
     const radius = clamp(e.radius ?? 95, 38, 260);
     const flash = flashes[nextFlash];
     nextFlash = (nextFlash + 1) % flashes.length;
@@ -357,13 +372,32 @@ export function createEffects() {
         y,
         dx * speed,
         dy * speed * 0.67 - 11,
-        (10 + random() * 17 + radial * 0.08) * (magical ? 1 : 1.12),
-        0.26 + random() * (magical ? 0.36 : 0.21),
+        (10 + random() * 17 + radial * 0.1) * (magical ? 1 : 1.12) * Math.max(1, radius / 125),
+        0.34 + random() * (magical ? 0.36 : 0.28),
       );
-      lobe.powder = !magical;
+      lobe.fuel = fuel;
     }
-    const core = particle('billow', e.x, e.y + 4, wind * 0.22, -17, radius * 0.23, magical ? 0.57 : 0.37);
-    core.powder = !magical;
+    if (!reduced) {
+      // The fireball is over in half a second. Its smoke climbs for a while after.
+      const column = Math.round(4 + radius / 24);
+      for (let i = 0; i < column; i++) {
+        const life = 1.5 + random() * 1.9;
+        particle('soot', e.x + (random() - 0.5) * radius * 0.42, e.y - random() * radius * 0.24,
+          (random() - 0.5) * 15, -20 - random() * 34, radius * (0.15 + random() * 0.14), life);
+      }
+      for (let i = 0; i < radius / 11; i++) {
+        const a = -Math.PI * random();
+        particle('ember', e.x, e.y, Math.cos(a) * radius * (0.3 + random() * 0.7), Math.sin(a) * radius * (0.35 + random() * 0.6),
+          1.3 + random() * 0.8, 0.8 + random() * 1.1, arcane ? '#e2c4ff' : random() < 0.5 ? '#ffd98a' : '#ff9a48');
+      }
+      if (nearGround) for (const side of [-1, 1]) for (let i = 0; i < 5; i++) {
+        const x = e.x + side * radius * (0.12 + i * 0.09);
+        particle('dust', x, surfaceY(x) - 3, side * radius * (0.75 + random() * 0.7), -5 - random() * 9,
+          radius * (0.1 + random() * 0.08), 0.8 + random() * 0.7);
+      }
+    }
+    const core = particle('billow', e.x, e.y + 4, wind * 0.22, -17, radius * 0.31, magical ? 0.57 : 0.37);
+    core.fuel = fuel;
     if (magical && Math.abs(surface - e.y) <= 32) {
       const mark = scorchMarks[nextMark];
       nextMark = (nextMark + 1) % scorchMarks.length;
@@ -474,6 +508,16 @@ export function createEffects() {
       earthBurst(e);
       return;
     }
+    if (e.type === 'wall-fall') {
+      const count = reduced ? 1 : 4;
+      for (let i = 0; i < count; i++) {
+        const x = e.x + (random() - 0.5) * e.width * 0.8, y = e.y + (random() - 0.5) * e.height * 0.7;
+        particle('dust', x, y, (random() - 0.5) * 16, 6 + random() * 12, 9 + random() * 8, 0.6 + random() * 0.5);
+        if (!reduced) particle('stone', x, y, (random() - 0.5) * 46, -random() * 22, 1 + random() * 1.9,
+          0.5 + random() * 0.6, ['#5c5751', '#77705f', '#494645'][i % 3]);
+      }
+      return;
+    }
     if (e.type === 'stone-dust') {
       if (e.blast) {
         const count = Math.min(powderBudget, reduced ? 1 : 3);
@@ -515,7 +559,6 @@ export function createEffects() {
       return;
     }
     if (e.type === 'faint') {
-      particle('poof', e.x, e.y - 4, 0, -8, 16, 0.48);
       for (let i = 0; i < (reduced ? 2 : 8); i++) {
         const a = random() * TAU;
         particle(
@@ -693,6 +736,7 @@ export function createEffects() {
         p.y = Math.min(surfaceY(p.x), p.y);
       } else if (p.kind === 'billow' || p.kind === 'ember') {
         p.vx += wind * dt;
+        if (p.kind === 'ember') { p.vx *= airDrag; p.vy = p.vy * airDrag + dt * 34; }
         if (p.kind === 'billow') {
           p.vx *= airDrag;
           p.vy = p.vy * airDrag - dt * 20;
@@ -776,6 +820,37 @@ export function createEffects() {
       entry.intensity = isTorch ? fade(time / 0.35) * (1 - (body.wet || 0)) : fireIntensity(body);
       lightCount++;
     }
+  }
+
+  // Everything that glows, for the shade map. Radii are wider than the painted
+  // halos: stone further off still catches some of the light.
+  const glows = [];
+  function lightSources(sim) {
+    let n = 0;
+    const add = (x, y, radius, power) => {
+      const entry = glows[n] || (glows[n] = {});
+      n++;
+      entry.x = x; entry.y = y; entry.radius = radius; entry.power = power;
+    };
+    for (let i = 0; i < lightCount; i++) {
+      const entry = lightPoints[i];
+      add(entry.x, entry.y, entry.radius * 2.5, 0.95 * entry.intensity);
+    }
+    for (const light of flashes) {
+      if (light.end < time) continue;
+      const age = (time - light.start) / (light.end - light.start);
+      add(light.x, light.y, light.radius * (1.9 + age), (reduced ? 0.6 : 1.25) * (1 - age) ** 1.6);
+    }
+    for (const shot of sim.projectiles) {
+      if (shot.flameRadius) add(shot.x, shot.y, 125, 0.95);
+      else if (sim.remoteBombs.has(shot)) add(shot.x, shot.y, 58, 0.75);
+    }
+    // The garrison carries enough light to stay in sight.
+    for (const guard of sim.guards) add(guard.x, guard.y, 46, 0.42);
+    // Each crew works by a lantern after dark.
+    for (const sling of Object.values(sim.level.catapults)) add(sling.x, sling.y + 24, 150, 0.68);
+    glows.length = n;
+    return glows;
   }
 
   function lights(ctx, front) {
@@ -1027,8 +1102,8 @@ export function createEffects() {
         }
       } else if (p.kind === 'billow') {
         const size = p.size * (0.62 + Math.sqrt(age) * 1.03);
-        const width = size * (p.powder ? 2.4 : 1.9);
-        const height = size * (p.powder ? 1.83 : 2.42);
+        const width = size * (p.fuel ? 2.4 : 1.9);
+        const height = size * (p.fuel ? 1.83 : 2.42);
         ctx.globalAlpha = fade(age / 0.14) * fade((1 - age) / 0.59);
         ctx.save();
         ctx.translate(p.x, p.y);
@@ -1036,7 +1111,7 @@ export function createEffects() {
         ctx.drawImage(
           plumes.canvas,
           p.plume * plumes.w,
-          p.powder ? plumes.h : 0,
+          p.fuel * plumes.h,
           plumes.w,
           plumes.h,
           -width * 0.5,
@@ -1047,10 +1122,14 @@ export function createEffects() {
         ctx.restore();
       } else if (p.kind === 'soot') {
         const size = p.size * (0.5 + Math.sqrt(age) * 1.15);
-        ctx.globalAlpha = Math.min(age * 4, 1) * (1 - age) * 0.81;
-        glow(ctx, soot, p.x, p.y, size, size * 1.05);
+        ctx.globalAlpha = Math.min(age * 5, 1) * (1 - age) ** 1.3 * 0.84;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.roll);
+        ctx.drawImage(soots[phase], p.plume * plumes.w, 0, plumes.w, plumes.h, -size * 1.15, -size * 1.3, size * 2.3, size * 2.6);
+        ctx.restore();
       } else if (p.kind === 'dust' || p.kind === 'powder' || p.kind === 'smoke' || p.kind === 'poof') {
-        const sprite = p.kind === 'powder' ? powder[p.color] : p.kind === 'dust' ? dust : p.kind === 'smoke' ? smoke : magic;
+        const sprite = p.kind === 'powder' ? (p.color === 'stone' ? dusts[phase] : powder[p.color]) : p.kind === 'dust' ? dusts[phase] : p.kind === 'smoke' ? smokes[phase] : magic;
         ctx.globalAlpha = fade(age / 0.16) * (1 - age) * (p.kind === 'poof' ? 1 : 0.64);
         const size = p.size * (0.48 + Math.sqrt(age) * 1.05);
         glow(ctx, sprite, p.x, p.y, size, size * (p.kind === 'poof' ? 1 : 0.86));
@@ -1103,6 +1182,7 @@ export function createEffects() {
     update,
     drawBehind,
     drawFront,
+    lightSources,
     getShake() {
       const age = time - shakeStart;
       const envelope = reduced ? 0 : shakePower * Math.exp(-age * 9);
