@@ -432,7 +432,7 @@ void main() {
   vec3 view = normalize(cameraPosition - vWorld);
   float rim = pow(1.0 - max(dot(n, view), 0.0), 3.0);
   vec3 atmosphere = uAtmo * rim * smoothstep(-0.2, 0.4, ndl) * 0.8;
-  gl_FragColor = vec4(col * light * 1.1 + atmosphere, 1.0);
+  gl_FragColor = vec4(col * col * light * 0.62 + atmosphere * 0.7, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
@@ -482,7 +482,7 @@ void main() {
   vec3 view = cameraPosition - vWorld;
   bool litFace = dot(uPole, uSun) * dot(uPole, view) > 0.0;
   float behind = pow(max(dot(normalize(-view), uSun), 0.0), 6.0);
-  vec3 col = uRingColour * shadow * (litFace ? 1.05 : 0.45 + 0.9 * behind);
+  vec3 col = uRingColour * shadow * (litFace ? 0.46 : 0.24 + 0.8 * behind);
   gl_FragColor = vec4(col * density, density * 0.85);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>

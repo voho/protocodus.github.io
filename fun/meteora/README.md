@@ -40,11 +40,13 @@ opens with the narrator's "previously"; the codex keeps the whole file.
 
 From the main menu: **Campaign** (choose a difficulty, read the prologue,
 then pick a mission), **Flight training** (Saint takes you through
-steering, speed, the afterburner, rolling and sliding, targeting, guns and
-a locked missile, one step at a time, then five weaving drones to pass;
+steering, speed, the afterburner, rolling, sliding and drifting, targeting,
+guns, a locked missile, flares, power and the Lantern, one step at a time, then five weaving drones to pass;
 nothing shoots back and it counts for nothing in the campaign),
-**Survival** (endless waves — a Mite swarm every third, a bone-white ace
-at the head of every fifth — with the best score kept per hull), **Codex** (the story
+**Survival** (endless waves flown as a run: after each you pick one of
+three upgrades; a Mite swarm every third wave, a bone-white ace every
+fifth, elites from the sixth, a Warden every tenth; the best score is kept
+per hull), **Codex** (the story
 so far, the case file, the craft, the weapons, your service record and
 commendations, and the controls) and **Settings**.
 
@@ -84,6 +86,10 @@ browser.
 | A / D | Strafe left / right |
 | Q / E | Roll left / right |
 | Tab | Afterburner (hold) |
+| Left Shift | Drift (hold): the nose turns freely, the course stays |
+| H | Flares |
+| 4 or middle click | Light the Lantern |
+| 5 / 6 / 7 | Power to guns / engines / shields (again: even) |
 | Z | Match the target's speed |
 | C | Chase / cockpit view |
 | T | Next hostile |
@@ -100,10 +106,12 @@ browser.
 A gamepad works too, in flight and in the menus (standard Xbox layout):
 the left stick aims, the right stick rolls and sets the speed, RT and LT
 fire the guns and the secondary, A burns the afterburner, B matches speed,
-X and Y pick the next hostile and the nearest torpedo, the bumpers switch
-bank and subsystem, the stick clicks level the shields and call a Tender,
-the d-pad gives the wing its orders (← picks the next nav point), View
-switches the camera and Menu pauses. In the menus the d-pad moves between
+X and Y pick the next hostile and the nearest torpedo, RB drops flares, the
+stick clicks level the shields and call a Tender, the d-pad gives the wing
+its orders (← switches bank), View switches the camera and Menu pauses.
+LB drifts while held and shifts the rest: with RB it lights the Lantern,
+with X and Y it picks the next subsystem and nav point, with the d-pad it
+moves the power. In the menus the d-pad moves between
 the buttons, A presses and B goes back.
 
 Settings hold the mouse sensitivity, the field of view, the steering
@@ -111,7 +119,7 @@ style — **Direct** (the crosshair drifts back to the centre when the mouse
 rests, so the ship settles by itself) or **Stick** (the crosshair stays
 where you leave it) — inverted pitch, the effects, music and radio-voice
 volumes, the render quality (how sharp the adaptive resolution may go),
-the bloom, the cutaways and the keys: click an action, press the key you
+the lens effects, the shadows, the cutaways and the keys: click an action, press the key you
 want for it (a key already in use swaps over), and the guides everywhere
 print your keys.
 
@@ -225,8 +233,7 @@ profile, the engines, high over the back, the other side — each shot held
 and eased into the next. Drag to look round it yourself, scroll to come
 closer; left alone, the tour picks up again. Out of flight only the music and the buttons are
 heard. The bay is a model of its own (`assets/models/hangar.glb`), a
-scene of its own with its own lights (`js/hangar.js`), and the only thing
-in the game that casts a real shadow.
+scene of its own with its own lights (`js/hangar.js`).
 
 ## Difficulty
 
@@ -250,6 +257,25 @@ tighter timers, more guns finished on the Mother, older seeds.
   drone folds in, docks — slow down to let it — patches the hull and
   restocks the banks, then leaves. Below 30 % the HUD warns HULL CRITICAL
   and an alarm sounds.
+- **Drift** cuts the flight assist while it is held: the ship keeps the
+  velocity it has and the nose turns freely, so you can pass a target and
+  keep shooting it. Strafing and the burner still push.
+- **Flares** (six, restocked by a Tender) pull every homing missile within
+  1.5 km off you. Torpedoes ignore them.
+- **Power:** the reactor's spare output goes to the guns (faster, cooler),
+  the engines (faster, a longer burn) or the shields (quicker recharge), at
+  the others' expense, or is shared evenly.
+- **The Lantern** is charged by hits, kills, downed torpedoes, broken
+  subsystems and hostile bolts that miss you by metres. Lit, it burns for
+  six seconds: time slows, the guns fire faster and harder without heating,
+  and the ship turns quicker. Kills made in style (drifting, point blank,
+  at long range, on the last of the hull) score and charge more.
+- **Survival's upgrades** (`js/upgrades.js`) last for the run and stack:
+  gun, shield, hull, engine and ordnance numbers, and rarer ones that change
+  how you fly — lightning between kills, a ram prow, twin shots, a second
+  wind, Saint and Wren joining in. Elites wear a paint that says what they
+  do: gilded ones have heavy shields, cinder ones go up like a warhead,
+  wraiths are half again as fast.
 - **Wing orders:** Saint and Wren attack your target (1), cover you (2) or
   form up (3). Their names, hull and status stay visible above the speed
   panel. They acknowledge orders and check in during quiet stretches,

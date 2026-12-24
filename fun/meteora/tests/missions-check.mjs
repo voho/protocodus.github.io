@@ -106,6 +106,10 @@ test('flight training teaches one thing at a time, in order, and passes on five 
     if (id === 'burn') c.boost = true;
     if (id === 'roll') c.roll = 1;
     if (id === 'slide') c.strafe = 1;
+    if (id === 'drift') { c.throttleSet = throttle = 0.6; c.drift = speed > 100; c.yaw = c.drift ? 1 : 0; }
+    if (id === 'flares') c.flares = true;
+    if (id === 'power') c.powerEngines = i % 60 === 0;
+    if (id === 'lantern') c.lantern = true;
     if (id === 'switch') c.cycleTarget = i % 60 === 0;
     // Aim where the target will be when the bolts arrive, as the pipper shows.
     const lead = t => { const d = Math.hypot(...t.ship.pos.map((v, k) => v - ship.pos[k])); return t.ship.pos.map((v, k) => v + t.ship.vel[k] * d / 900); };
@@ -116,7 +120,7 @@ test('flight training teaches one thing at a time, in order, and passes on five 
     if (i % 120 === 0) drainEvents(world);
   }
   assert.equal(rt.outcome, 'won', rt.reason ?? 'timed out');
-  assert.deepEqual(order, ['steer', 'fast', 'slow', 'burn', 'roll', 'slide', 'switch', 'guns', 'missile', 'five']);
+  assert.deepEqual(order, ['steer', 'fast', 'slow', 'burn', 'roll', 'slide', 'drift', 'switch', 'guns', 'missile', 'flares', 'power', 'lantern', 'five']);
   // It is the range: nothing there shoots back.
   assert.ok(world.player.hull === world.player.maxHull);
   assert.equal(missionById('training'), TRAINING);

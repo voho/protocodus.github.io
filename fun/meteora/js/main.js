@@ -34,7 +34,7 @@ import { defaultLoadout, normalizeLoadout } from './loadout.js';
 import { hardpoints } from './hardpoints.js';
 import { createControlState, dropAll, keysOf, readInput, rebind } from './controls.js';
 import { createModelLibrary } from './models.js';
-import { createFieldRender } from './field-render.js';
+import { createAir, createFieldRender } from './field-render.js';
 import { createChaseCamera } from './camera.js';
 import { createInput } from './input.js';
 import { createScreens, loadSettings } from './screens.js';
@@ -61,6 +61,8 @@ import { createChatter } from './chatter.js';
 import { canRenderHalfFloat, createBloom } from './bloom.js';
 import { createVoices } from './voices.js';
 import { createDust } from './dust.js';
+import { createTrails } from './trails.js';
+import { createHaze } from './haze.js';
 import { createPilotFx } from './pilot-fx.js';
 import { createWarmup } from './warmup.js';
 import { createHangar } from './hangar.js';
@@ -90,7 +92,7 @@ try { storage = window.localStorage; } catch { /* nothing is kept */ }
 let progress = loadProgress(storage);
 
 let world, renderer, scene, camera, chase, fieldRender = null, library, sky, glow, smoke, fx, plumes, projectiles, hud, engineLight, input, resolution;
-let folds, shields, pilotFx, entities, bloom = null, fill, dust, warmup, hangar = null, hangarStage = null;
+let folds, shields, pilotFx, entities, bloom = null, fill, dust, haze, trails, warmup, hangar = null, hangarStage = null;
 // The place's look (environments.js) and the lights it sets.
 let look = null, lookKey = null, sunLight, hemiLight, ambientLight, holeLight;
 let targetView = null;
@@ -110,7 +112,7 @@ const shake = createShake(5), amps = { fine: 0, rumble: 0, buffet: 0 };
 // Sound starts on the first click, as browsers require; the scripted flights stay silent.
 const audio = AUTOPILOT ? null : createAudio(settings.volume);
 const music = audio ? createMusic(audio, settings.music) : null;
-const beltTime = { value: 0 };
+const beltTime = { value: 0 }, air = createAir();
 const chatter = createChatter();
 const voices = createVoices({ volume: () => (AUTOPILOT ? 0 : settings.volume * (settings.voices ?? 0.9)), context: () => audio?.ctx });
 
@@ -216,6 +218,7 @@ function probeGL() {
 const QUALITY_CAP = { sharp: 1.5, balanced: 1, fast: 0.75 };
 function applyGraphics() {
   if (bloom) renderer.setEffects(settings.bloom ? [bloom] : []);
+  if (sunLight) { sunLight.castShadow = settings.shadows !== false; fieldRender?.castShadows(sunLight.castShadow); }
   chase?.setFov(settings.fov ?? RENDER.fov);
   if (resolution && !BENCH) {
     resolution.setCap(QUALITY_CAP[settings.quality] ?? 1.5);
@@ -253,6 +256,10 @@ async function boot() {
   camera = new THREE.PerspectiveCamera(RENDER.fov, 1, RENDER.near, RENDER.far);
   // The sun; its direction, colour and strength belong to the place.
   sunLight = new THREE.DirectionalLight(0xfff1e0, 5);
+  // It throws shadows in a box round the camera (`shadeSun`).
+  sunLight.castShadow = settings.shadows !== false;
+  sunLight.shadow.mapSize.set(RENDER.shadowSize, RENDER.shadowSize);
+  sunLight.shadow.bias = -0.0006; sunLight.shadow.normalBias = 0.35;
   scene.add(sunLight, sunLight.target);
   ambientLight = new THREE.AmbientLight(0x8090b0, 0.05);
   scene.add(ambientLight);
@@ -297,6 +304,10 @@ async function boot() {
   [smoke.mesh, fx.fireballs.lobes, glow.mesh, fx.fireballs.rings].forEach((mesh, k) => { mesh.renderOrder = (9 + k) * layer; });
   plumes = createPlumes(glow);
   dust = createDust(glow);
+  haze = createHaze(scene);
+  trails = createTrails(scene);
+  trails.mesh.renderOrder = 8 * layer;
+  haze.mesh.renderOrder = 6 * layer;
   lookEffects();
   projectiles = createProjectiles(glow);
   pilotFx = createPilotFx(glow);
@@ -412,7 +423,7 @@ function buildFieldRender() {
     fieldRender.group.traverse(o => { if (o.isMesh) o.geometry.dispose(); });
   }
   // Legacy bench: every rock switches to its far mesh at 2 km, as before.
-  fieldRender = createFieldRender(scene, world.field, library.rocks, beltTime, LEGACY ? { lod: world.field.cfg.types.map(() => [Infinity, Infinity]), lodCap: 2000 } : {});
+  fieldRender = createFieldRender(scene, world.field, library.rocks, beltTime, LEGACY ? { lod: world.field.cfg.types.map(() => [Infinity, Infinity]), lodCap: 2000 } : {}, air);
   fieldRender.field = world.field;
 }
 
@@ -431,7 +442,7 @@ function applyLook(key, well = null) {
   scene.environment = sky.environment;
   const L = next.light;
   scene.environmentIntensity = L.environment;
-  sunLight.position.copy(sky.sunDir).multiplyScalar(1000);
+  shadeSun();
   sunLight.color.set(L.sun.colour);
   sunLight.intensity = L.sun.intensity;
   hemiLight.color.set(L.hemi.sky);
@@ -453,7 +464,62 @@ function applyLook(key, well = null) {
 function lookEffects() {
   smoke?.setSun(sky.sunDir, 1.7 * look.light.sun.intensity / 5, 0.12 * look.light.hemi.intensity / 0.45);
   dust?.setLook(look.dust);
+  // The dust's own light: the sun on it and the sky round it.
+  const sun = sunLight.color, k = 0.011 * look.light.sun.intensity / 5, t = look.dust.tint;
+  const lit = [t[0] * sun.r * k, t[1] * sun.g * k, t[2] * sun.b * k];
+  haze?.setLook(lit.map(v => v * 1.5), look.dust.amount, sky.sunDir);
+  air.uAir.value.set(lit[0] * 1.6, lit[1] * 1.6, lit[2] * 1.6, 0.00022 * Math.min(1.5, look.dust.amount));
+  air.uAirSun.value.copy(sky.sunDir);
+  air.uRim.value.set(sun.r, sun.g, sun.b).multiplyScalar(0.055 * look.light.sun.intensity);
+  bloom?.lens.rays.set(sun.r, sun.g, sun.b).multiplyScalar(0.55);
 }
+
+/* The sun's shadows fall in a box round the camera, reaching further ahead
+   than behind, and moved in whole texels so that their edges do not crawl. */
+const shade = new THREE.Vector3(), shadeX = new THREE.Vector3(), shadeY = new THREE.Vector3();
+function shadeSun() {
+  const dir = sky.sunDir, S = sunLight.shadow, half = RENDER.shadowBox / 2;
+  if (S.camera.right !== half) {
+    Object.assign(S.camera, { left: -half, right: half, top: half, bottom: -half, near: 10, far: RENDER.shadowReach + 2 * half });
+    S.camera.updateProjectionMatrix();
+  }
+  camera.getWorldDirection(shade).multiplyScalar(half * 0.6).add(camera.position);
+  const texel = RENDER.shadowBox / RENDER.shadowSize;
+  shadeX.set(0, 1, 0).cross(dir).normalize(); shadeY.crossVectors(dir, shadeX);
+  shade.addScaledVector(shadeX, Math.round(shade.dot(shadeX) / texel) * texel - shade.dot(shadeX));
+  shade.addScaledVector(shadeY, Math.round(shade.dot(shadeY) / texel) * texel - shade.dot(shadeY));
+  sunLight.target.position.copy(shade);
+  sunLight.position.copy(shade).addScaledVector(dir, RENDER.shadowReach);
+  if (sunLight.castShadow) fieldRender?.shadows(shade, dir, half, RENDER.shadowReach, performance.now() / 1000);
+}
+
+/* What the lens shows of it all (bloom.js). */
+const shocks = [], onScreen = new THREE.Vector3();
+function setLens(dt, flight) {
+  const L = bloom.lens, p = world.player;
+  L.time += dt;
+  onScreen.copy(sky.sunDir).multiplyScalar(1000).add(camera.position).project(camera);
+  const ahead = sky.sunDir.dot(camera.getWorldDirection(tmpV)), off = Math.max(Math.abs(onScreen.x), Math.abs(onScreen.y));
+  L.sun.set(onScreen.x * 0.5 + 0.5, onScreen.y * 0.5 + 0.5, ahead > 0.1 ? Math.max(0, Math.min(1, (1.5 - off) / 0.5)) : 0);
+  const burn = flight && p.alive && p.ship.afterburner && !REDUCED_MOTION && !chase.inCutaway ? 0.45 + 0.55 * p.ship.burnRamp : 0;
+  L.burn += (burn - L.burn) * Math.min(1, dt * 5);
+  L.lamp = flight ? pilotFx.lamp : 0;
+  L.hurt += ((flight && p.alive ? Math.max(0, 1 - p.hull / p.maxHull / 0.3) : 0) - L.hurt) * Math.min(1, dt * 3);
+  for (let i = shocks.length - 1; i >= 0; i--) if ((shocks[i].age += dt) > shocks[i].life) shocks.splice(i, 1);
+  for (let i = 0; i < 4; i++) {
+    const s = shocks[shocks.length - 1 - i], out = L.shocks[i];
+    out.w = 0;
+    if (!s) continue;
+    onScreen.set(s.pos[0] + s.vel[0] * s.age, s.pos[1] + s.vel[1] * s.age, s.pos[2] + s.vel[2] * s.age);
+    const d = onScreen.distanceTo(camera.position);
+    onScreen.applyMatrix4(camera.matrixWorldInverse);
+    if (onScreen.z > -5) continue;
+    onScreen.applyMatrix4(camera.projectionMatrix);
+    const k = s.age / s.life, r = s.size * (1 - (1 - k) ** 2.5) / d / (2 * Math.tan(camera.fov * Math.PI / 360));
+    out.set(onScreen.x * 0.5 + 0.5, onScreen.y * 0.5 + 0.5, r, Math.min(0.05, 0.35 * r) * (1 - k) ** 1.5);
+  }
+}
+const shock = (pos, vel, size, life) => { if (!REDUCED_MOTION && pos) { shocks.push({ pos: [...pos], vel: vel ? [...vel] : [0, 0, 0], size, life, age: 0 }); if (shocks.length > 4) shocks.shift(); } };
 
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
@@ -468,8 +534,8 @@ function resize() {
 let effectsRun = 0;
 function clearEffects() {
   effectsRun++;
-  drafting = false;
-  fx.clear(); folds.clear(); shields.clear(); pilotFx.clear(); entities.clear(); plumes.reset(); hud.reset(); audio?.reset(); chatter.reset();
+  drafting = false; shocks.length = 0;
+  fx.clear(); folds.clear(); shields.clear(); pilotFx.clear(); trails.clear(); entities.clear(); plumes.reset(); hud.reset(); audio?.reset(); chatter.reset();
   critical.clear();
   wreck = null; lastKnock = -Infinity; deadTimer = 0; outcomeAt = null; debriefShown = false; slowmo = 0; jumped = false;
 }
@@ -909,9 +975,10 @@ function handleEvents(events) {
       case 'shipKilled':
         if (e.id === p?.id) wreck = { pos: e.pos, vel: e.vel, t: 0 };
         jolt(e.pos, e.big ? 3 : e.id === p?.id ? 2 : 1.1, e.big ? 900 : 90);
+        shock(e.pos, e.vel, e.big ? 1500 : 110, e.big ? 1.6 : 0.55);
         break;
       case 'bigKill': if (!REDUCED_MOTION) slowmo = 1.4; break;
-      case 'missileExplode': case 'missileExpire': jolt(e.pos, e.torpedo ? 1.6 : 0.9, e.torpedo ? 120 : 60); break;
+      case 'missileExplode': case 'missileExpire': shock(e.pos, e.vel, e.torpedo ? 260 : 70, e.torpedo ? 0.7 : 0.4); jolt(e.pos, e.torpedo ? 1.6 : 0.9, e.torpedo ? 120 : 60); break;
       case 'flak': jolt(e.pos, 0.5, 40); break;
       case 'rockBreak': if (!e.crumble) jolt(e.pos, 0.05 * e.radius, 30); break;
       case 'boltHit': if (e.targetId === p?.id) jolt(e.pos, e.shielded ? 0.15 : 0.35, 30); break;
@@ -1111,6 +1178,7 @@ function tick(dt) {
     const v = entities.view(e.id);
     if (v && v.root.visible) plumes.add(e, v.root, world.time, dt, camera);
   }
+  trails.update(world, id => entities.poseOf(id), camera, step * world.timeScale);
   // Ships going critical shed explosions until they go.
   criticalTimer -= step;
   if (critical.size && criticalTimer <= 0) {
@@ -1138,6 +1206,8 @@ function tick(dt) {
   glow.end();
   smoke.end();
   fieldRender.update(camera, renderer.domElement.height);
+  shadeSun();
+  if (bloom) setLens(paused ? 0 : dt, flight);
   screens.animate(dt);
   const query = BENCH ? gpuBegin() : null;
   // The bloom's passes are renders of their own: count the frame as a whole.

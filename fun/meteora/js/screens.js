@@ -24,7 +24,7 @@ const KEY = 'meteora.settings';
 const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 export const DEFAULT_SETTINGS = Object.freeze({
   volume: 0.8, music: 0.7, invertPitch: false, vibration: !reducedMotion, sensitivity: 1.6, steering: 'direct',
-  bloom: true, voices: 0.9, cutaways: true, fov: 70, quality: 'sharp',
+  bloom: true, shadows: true, voices: 0.9, cutaways: true, fov: 70, quality: 'sharp',
 });
 
 export function loadSettings() {
@@ -158,7 +158,8 @@ export function createScreens(root, settings, handlers) {
             ['balanced', 'Balanced', 'Up to the screen\'s own pixels'],
             ['fast', 'Fast', 'Three quarters of the screen\'s pixels'],
           ], 'sharp'),
-          toggle('bloom', 'Bloom', 'Light bleeds around flames, bolts and fire', v => v !== false),
+          toggle('bloom', 'Lens effects', 'Glow, shafts of sunlight, shock waves and the blur of the afterburner', v => v !== false),
+          toggle('shadows', 'Shadows', 'Rocks and ships shade each other round you', v => v !== false),
           toggle('cutaways', 'Cutaways', 'The camera cuts to the big moments', v => v !== false)),
         group('Flight',
           range('sensitivity', 'Mouse sensitivity', 0.5, 3, 0.1, v => `${v.toFixed(1)}×`),
