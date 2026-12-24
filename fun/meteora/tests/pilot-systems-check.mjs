@@ -179,4 +179,20 @@ test('the Hail throws a cone of pellets; a Firefly mote bends onto a target a Pu
   assert.equal(shoot('pulse').hits, 0);
   assert.equal(shoot('firefly').hits, 1);
 });
+test('skimming: flying fast along a big rock charges the Lantern; slowly, or further out, it does not', () => {
+  const pass = (gap, speed) => {
+    const w = createWorld({ mission: SURVIVAL, difficulty: 'pilot' });
+    startRun(w);
+    const b = w.field.belt, p = w.player;
+    let i = 0;
+    while (b.collide[i] < 40) i++;
+    p.ship.pos = [b.pos[3 * i] + b.collide[i] + p.radius + gap, b.pos[3 * i + 1], b.pos[3 * i + 2]];
+    p.ship.vel = [0, speed, 0];
+    const before = p.lantern.charge;
+    for (let n = 0; n < 12; n++) stepWorld(w, IDLE, STEP);
+    return p.lantern.charge - before;
+  };
+  assert.ok(pass(10, 220) > 0.3);
+  assert.equal(pass(10, 60), 0);
+});
 run();

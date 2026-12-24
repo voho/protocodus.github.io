@@ -592,6 +592,7 @@ export function createHud(canvas) {
     bar(x0, y0 + 82, 180, ship.boost / Math.max(1, ship.stats.boost.capacity), ship.boostLocked ? '#8a6040' : AMBER,
       'AFTERBURNER');
     if (ship.drifting) text('DRIFTING', x0, y0 + 104, 11, AMBER, 'left', 600);
+    else if (p.skim.close > 0) text('SKIMMING · LANTERN CHARGING', x0, y0 + 104, 11, LAMP, 'left', 600);
     else if (world.speedLock) text('MATCHING TARGET SPEED', x0, y0 + 104, 11, AMBER, 'left');
     else if (world.target) text(`${key('toggleSpeedLock')} · match speed`, x0, y0 + 104, 11, MUTED, 'left');
     const wing = world.entities.filter(e => e.alive && e.leaderId === p.id && e.brain);
@@ -1008,7 +1009,7 @@ export function createHud(canvas) {
         case 'decoys': this.callout(e.fooled ? `Flares away · ${e.fooled} missile${e.fooled > 1 ? 's' : ''} fooled` : 'Flares away', 'rgba(255, 210, 122, A)'); break;
         case 'power': this.callout(e.to === 'even' ? 'Power shared evenly' : `Power to ${e.to}`); break;
         case 'lanternReady': this.callout('The Lantern is ready', 'rgba(255, 210, 122, A)'); break;
-        case 'lanternDenied': this.callout(`Lantern at ${Math.floor(e.charge)}% · hits, kills and near misses charge it`); break;
+        case 'lanternDenied': this.callout(`Lantern at ${Math.floor(e.charge)}% · hits, kills and flying close charge it`); break;
         case 'salvage': this.callout(`${SALVAGE[e.kind].name} · ${SALVAGE[e.kind].text.toLowerCase()}`, 'rgba(93, 255, 143, A)'); break;
         case 'secondWind': this.callout('Second wind · shields restored', 'rgba(127, 216, 255, A)'); break;
         case 'upgrade': this.callout(`${e.name}${e.n > 1 ? ` · level ${e.n}` : ''} fitted`, 'rgba(255, 210, 122, A)'); break;

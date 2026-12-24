@@ -556,6 +556,11 @@ function salvage(rng) {
     return Math.tanh((knock(t) + knock(t - 0.07) + hit) * 0.9 + note(t - 0.1, 784) * 0.5 + note(t - 0.19, 1175) * 0.5);
   });
 }
+// Two beats of a heart, felt more than heard.
+function heartbeat() {
+  const beat = (u, hz, k) => (u < 0 ? 0 : Math.sin(TAU * (hz * u + 0.55 * (1 - Math.exp(-u / 0.018)))) * rise(u, 0.006) * Math.exp(-u / 0.07) * k);
+  return render(0.6, t => Math.tanh((beat(t, 46, 1.2) + beat(t - 0.17, 40, 0.8)) * 1.5));
+}
 // Power moves over: a relay's clack, and a tone that settles into place.
 function power(rng) {
   const f = svf();
@@ -620,7 +625,27 @@ const BANK = {
   power: [1, power],
   upgrade: [1, upgrade],
   salvage: [1, salvage],
+  heartbeat: [1, heartbeat],
 };
+/* What the belt sends back: a slap off the nearest rocks, then a scatter
+   of later and duller ones dying away over two seconds. An impulse
+   response, for a convolver. */
+export function echoes() {
+  const rng = makeRng(77), n = Math.round(RATE * 2.2), out = new Float32Array(n);
+  const slaps = scatter(rng, 90, 0.05, 0.45, 2);
+  for (const at of slaps) {
+    const from = Math.floor(at * RATE), k = Math.exp(-at / 0.5) * (rng.next() < 0.5 ? -1 : 1), length = Math.floor(RATE * (0.004 + 0.03 * at));
+    for (let i = 0; i < length && from + i < n; i++) out[from + i] += k * (1 - i / length) * (rng.next() * 2 - 1);
+  }
+  // Duller the later: a one-pole lowpass that closes as it goes.
+  let y = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / RATE, a = 1 - Math.exp(-TAU * (400 + 5000 * Math.exp(-t / 0.35)) / RATE);
+    y += (out[i] - y) * a;
+    out[i] = y * Math.min(1, (n - i) / (RATE * 0.2));
+  }
+  return out;
+}
 export const SOUND_NAMES = Object.keys(BANK);
 
 const seedOf = (name, k) => 101 + k * 7919 + name.length;

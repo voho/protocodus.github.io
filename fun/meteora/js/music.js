@@ -47,6 +47,7 @@ export function createMusic(audio, volume = 0.6) {
   let ctx = null, out = null, level = volume;
   let mood = 'menu', base = 'menu', heat = 0, soundtrack = null, playing = null, ducked = false;
   const pieces = new Map();
+  let tone = null, open = null;
 
   const clock = () => performance.now() / 1000;
   function piece(key) {
@@ -100,7 +101,10 @@ export function createMusic(audio, volume = 0.6) {
     if (!ctx || out) return;
     out = ctx.createGain();
     out.gain.value = level * level * GAIN;
-    out.connect(ctx.destination);
+    // The score opens up with the danger and sinks when time slows.
+    tone = ctx.createBiquadFilter();
+    tone.type = 'lowpass'; tone.Q.value = 0.5; tone.frequency.value = 20000;
+    out.connect(tone).connect(ctx.destination);
     for (const p of pieces.values()) piece(p.key);
     refresh();
   }
@@ -153,6 +157,11 @@ export function createMusic(audio, volume = 0.6) {
           if (d < (e.big ? 3500 : 1600)) { near = true; break; }
         }
       }
+      const lamp = world.state === 'flying' && p.lantern?.left > 0;
+      const fight = mood === 'combat' && base === 'combat';
+      // In a fight that has gone quiet — between waves — it waits behind a door.
+      const want = lamp ? 700 : fight && heat < 0.2 && world.state === 'flying' ? 1500 : 20000;
+      if (want !== open) { open = want; tone.frequency.setTargetAtTime(want, ctx.currentTime, lamp ? 0.1 : 0.5); }
       heat = near ? Math.min(1, heat + dt * 0.8) : Math.max(0, heat - dt / 9);
       const lifted = heat > 0.5 && (base === 'calm' || base === 'tension' || base === 'stealth') ? 'combat' : base;
       if (lifted !== mood) { mood = lifted; refresh(); }

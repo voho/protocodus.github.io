@@ -116,6 +116,7 @@ export const HINTS = [
   'Z matches your speed to your target\'s: the easiest way to stay on a bomber\'s tail.',
   'Hold Left Shift to drift: the ship keeps its course while the nose turns wherever you like. Shoot what is behind you.',
   'H drops flares. Every homing missile on your tail goes for them instead; torpedoes do not.',
+  'Fly fast along a rock, close enough to scrape the paint, and the Lantern charges.',
   'Hits, kills and near misses charge the Lantern. 4 or a middle click lights it: slow time, cold guns, faster hands.',
   '5, 6 and 7 send the reactor\'s spare power to guns, engines or shields. The same key again shares it out.',
   'An Eye cannot see through rock. Slow down, go cold, and hide behind the big ones.',

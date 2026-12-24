@@ -9,8 +9,8 @@
               ship within reach turns for the flares and goes off among
               them; torpedoes, which want bigger game, ignore them.
      lantern  the wing's name for the capacitor behind the cockpit. Kills,
-              hits, shot-down torpedoes and bolts that pass close by charge
-              it; lit, it burns for a few seconds: the guns fire faster,
+              hits, shot-down torpedoes, bolts that pass close by and
+              flying close along a rock charge it; lit, it burns for a few seconds: the guns fire faster,
               hit harder and do not heat, the ship turns quicker and (in
               main.js) time itself seems to slow.
 
@@ -33,6 +33,8 @@ export const LANTERN = {
   full: 100, span: 6,
   hit: 0.7, graze: 3, grazeRange: 14, torpedo: 12, subsystem: 12, killScale: 0.2, killMin: 7, killMax: 30,
   rate: 1.5, damage: 1.3, turn: 1.3,
+  // Skimming: this fast, this close to a rock at least so big, charges so much a second.
+  skimSpeed: 150, skimGap: 26, skimRock: 7, skim: 6,
 };
 
 /* What upgrades can change; every entry neutral. */
@@ -51,6 +53,7 @@ export function fitSystems(p, stats) {
   p.power = 'even';
   p.flares = { count: FLARES.capacity, max: FLARES.capacity, cool: 0 };
   p.lantern = { charge: 0, left: 0, span: LANTERN.span };
+  p.skim = { close: 0, wait: 0 };
 }
 
 export function retune(p) {
@@ -146,6 +149,25 @@ function grazes(world) {
   }
 }
 
+/* Flying fast along a rock, close enough to scrape the paint. Looked for
+   ten times a second. */
+function skims(world, dt) {
+  const p = world.player, S = p.skim, s = p.ship;
+  S.wait -= dt;
+  if (S.wait <= 0) {
+    S.wait = 0.1;
+    S.close = 0;
+    if (Math.hypot(...s.vel) > LANTERN.skimSpeed) {
+      for (const r of world.field.queryRadius(s.pos, p.radius + LANTERN.skimGap)) {
+        if (r.radius < LANTERN.skimRock) continue;
+        const gap = Math.hypot(r.pos[0] - s.pos[0], r.pos[1] - s.pos[1], r.pos[2] - s.pos[2]) - r.radius - p.radius;
+        S.close = Math.max(S.close, 1 - Math.max(0, gap) / LANTERN.skimGap);
+      }
+    }
+  }
+  if (S.close > 0) charge(world, LANTERN.skim * dt);
+}
+
 export function stepSystems(world, input, dt) {
   const p = world.player, L = p.lantern;
   if (input.powerGuns) setPower(world, 'guns');
@@ -159,6 +181,7 @@ export function stepSystems(world, input, dt) {
     if (L.left === 0) { retune(p); world.events.push({ type: 'lanternOut' }); }
   }
   grazes(world);
+  skims(world, dt);
 }
 
 export function stepFlares(world, dt) {
