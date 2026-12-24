@@ -56,7 +56,7 @@ async function boot() {
 
   function announce() {
     if (!puzzle) return;
-    const n = puzzle.size, column = position[0] % n;
+    const n = puzzle.size, column = position[0] % n, from = puzzle.start[0] % n;
     status.textContent = solved ? 'Solved.' : `${count(undo.length)}. The cart is in column ${column + 1} of ${n - 1}.`;
     // A rule met for the first time is explained once.
     if (shell && explained !== puzzle) {
@@ -75,7 +75,7 @@ async function boot() {
     sound.setFullness(column / (n - 2));
     shell?.setSize?.(n);
     shell?.keep?.(!solved && undo.length ? { position, undo } : null);
-    shell?.setProgress?.(column, n - 2, solved ? `Out in ${count(undo.length)}` : `Best: ${count(puzzle.best)}`, undo.length);
+    shell?.setProgress?.(Math.max(0, column - from), Math.max(1, n - 2 - from), solved ? `Out in ${count(undo.length)}` : `Best: ${count(puzzle.best)}`, undo.length);
     shell?.setUndoAvailable?.(!solved && undo.length > 0);
   }
 
