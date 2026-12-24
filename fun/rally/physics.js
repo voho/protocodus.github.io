@@ -394,10 +394,10 @@ function followTerrain(state, route, road, dt, mass = 1250) {
   h[3] = sampleWheelGround(state, road, ground, sin, cos, rear, halfTrack);
   // Tussocks, molehills and old ruts: finer than the ground mesh, and only off the road.
   for (let i = 0; i < 4; i++) {
-    if (!(state.wheelOff[i] > 0)) continue;
+    const height = (.026 - .01 * state.snow) * state.wheelOff[i];
+    if (!height) continue;
     const forward = i < 2 ? front : rear, right = i & 1 ? halfTrack : -halfTrack;
-    h[i] += state.wheelOff[i] * (.021 - .009 * state.snow) *
-      surfaceRoughnessSignal(state.x + sin * forward + cos * right, state.z - cos * forward + sin * right);
+    h[i] += height * Math.max(0, surfaceRoughnessSignal(state.x + sin * forward + cos * right, state.z - cos * forward + sin * right));
   }
   const frontHeight = (h[0] + h[1]) * .5, rearHeight = (h[2] + h[3]) * .5;
   const incline = (frontHeight - rearHeight) / state.wheelbase;

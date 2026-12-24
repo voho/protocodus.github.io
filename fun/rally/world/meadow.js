@@ -14,7 +14,7 @@ const turf = new THREE.Color(0x78874f);
 const damp = new THREE.Color(0x5e7842);
 const regrowth = new THREE.Color(0x8c9c45);
 const sedge = new THREE.Color(0x4f673c);
-const sorrel = new THREE.Color(0x9c7748);
+const sorrel = new THREE.Color(0xa3894f);
 const earth = new THREE.Color(0x76593f);
 
 // Linear diffuse albedo shared by the terrain material and the base of every

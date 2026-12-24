@@ -4,6 +4,7 @@ import { groundWear, hash, noise, smooth } from './geology/surface.js';
 import { meadowAlbedo, meadowMoisture } from './meadow.js';
 import { fieldMargins, grassSurfaceSteps } from './grass-surface.js';
 import { layFarmDrives } from './architecture/driveways.js';
+import { weather } from './daylight.js';
 import { thinLeafLighting } from './flora/lighting.js';
 import { woodlandHabitat } from './flora/habitat.js';
 import { pavementDistance } from '../road-surface.js';
@@ -264,12 +265,14 @@ function leafMaterial(wind, carWake, trample, advanced = false, turf = false) {
     shader.uniforms.grassTime = wind;
     shader.uniforms.uCarWake = carWake;
     shader.uniforms.uTrample = trample.uniform;
+    shader.uniforms.uSnowCover = weather.snow;
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
         `#include <common>
         ${patchShader}
         uniform vec4 uCarWake;
+        uniform float uSnowCover;
         ${trample.glsl}`,
       )
       .replace(
@@ -280,7 +283,8 @@ function leafMaterial(wind, carWake, trample, advanced = false, turf = false) {
         ${bladeBase}
         ${turf ? turfGrowth : bladeGrowth}
         float crushed=trampled(worldBase);
-        h*=1.-.86*crushed;
+        // Only the taller stems reach out of the snow.
+        h=max(0.,h-.15*uSnowCover)*(1.-.86*crushed);
         ${bladeFrame}
         float gust=sin(worldBase.x*.14+worldBase.y*.063+grassTime*1.56)
              +.36*sin(worldBase.y*.22-worldBase.x*.037+grassTime*2.14);
@@ -389,7 +393,7 @@ export function* placeGrasslandSteps(ctx) {
       rim = pavementDistance(x, z, p, route.length) - p.width * 0.5;
     const y = ground(x, z, p);
     const fence = margins.fenceDistance(x, z);
-    const clearance = Math.min(rim - 0.52, margins.clearance(x, z));
+    const clearance = Math.min(rim - 0.36, margins.clearance(x, z));
     if (clearance <= 0 || p.offset > outerWidth + 3)
       return { y, h: -0.42, shade: 0, margin: rim, fence, offset: p.offset };
     const shade = ctx.shadeAt(x, z),
@@ -412,7 +416,7 @@ export function* placeGrasslandSteps(ctx) {
     // Tussocks stand over grazed turf, and broken ground carries none.
     h *= 0.62 + 0.8 * noise(x * 0.37, z * 0.33, 771);
     h *= 1 - smooth(0.6, 0.95, groundWear(x, z));
-    h *= smooth(0, 0.56, clearance) * outerFeather;
+    h *= smooth(0, 0.42, clearance) * outerFeather;
     return { y, h, shade, margin: rim, fence, offset: p.offset };
   }
 
@@ -748,7 +752,7 @@ export function* placeGrasslandSteps(ctx) {
         const closest = Math.max(0, Math.sqrt(dx * dx + dz * dz) - margin);
         if (closest >= 110) continue;
         addToBatch(sward, span, closest, x, z, source, i);
-        if (closest < turfRange) addToBatch(turf, span, closest, x, z, source, i);
+        if (closest < turfRange && !weather.snow.value) addToBatch(turf, span, closest, x, z, source, i);
       }
     }
     for (const mesh of batches) {
