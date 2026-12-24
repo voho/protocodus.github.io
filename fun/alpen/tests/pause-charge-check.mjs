@@ -38,7 +38,7 @@ function fixture(cause) {
     controllerNotice: { hidden: true }, pausedRendered: false, pausedWorldReady: false,
     audio: { start() {}, quiet() {}, muted: false }, music: { quiet() {} }, retro: { fade() {} },
     sky: { refreshProbe() {} }, chase: { reset() {} }, scheduleResize() {},
-    persistBest() {}, goals: { save() {} }, goalsPanel: { refresh() {} }, race: null, showMuted() {},
+    persistBest() {}, goals: { save() {} }, goalsPanel: { refresh() {} }, race: null, rivals: null, showMuted() {},
   });
   handlers.runInContext(context);
   const input = createInput(target, { cancelJump: () => context.cancelJump() });

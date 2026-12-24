@@ -2071,6 +2071,7 @@ export const SCORE = {
   flowTuckDrain: 0.085,
   /* Outrunning an avalanche: the flat sum, and what letting it get within a
      few metres adds to that. */
+  rival: 1500,           // for beating one to the arch
   avalanche: 1400,
   avalancheNerve: 1000,
   avalancheNerveFrom: 40,   // metres

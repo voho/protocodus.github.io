@@ -285,7 +285,7 @@ try {
       restart() { rider.reset(-1000, 0); }, showMuted() {}, trackRunStart() {},
       curtain: { dataset: {}, classList: { add() {}, remove() {} }, querySelector: () => null },
       audio: { crash() {}, quiet() { quiets++; }, start() {} }, music: { quiet() {} },
-      goals: { save() {} }, goalsPanel: { refresh() {} }, race: null, retro: { crash() {}, fade() {} }, chase: { kick() {} },
+      goals: { save() {} }, goalsPanel: { refresh() {} }, race: null, rivals: null, retro: { crash() {}, fade() {} }, chase: { kick() {} },
       spray: { burst() {} }, hud: { clearBanner() {}, banner() {} }, persistBest() {}, syncCombo() {},
     });
     handlers.runInContext(context); f.onKey = context.onKey; f.cancelJump = context.cancelJump;

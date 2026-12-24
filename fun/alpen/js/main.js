@@ -40,6 +40,7 @@ import { createGoals, createGoalsPanel, KITS } from './goals.js';
 import { createAvalanche } from './avalanche.js';
 import { createBigAir } from './bigair.js';
 import { clockText, createRace, dayName, gapText, raceDay, today } from './race.js';
+import { createRivals } from './rivals.js';
 import { createPhotoMode } from './photo.js';
 import { createRails, RAIL_STEEL, RAIL_LOG } from './rails.js';
 import { createMountainLife } from './mountainLife.js';
@@ -479,6 +480,7 @@ const mountainLife = createMountainLife(THREE, scene, shading, spray, audio);
 const ridersReady = loadRiderModels().then((m) => {
   model.adopt(m.rider);
   mountainLife.adopt(m.npcs);
+  return m.rider;
 }).catch((err) => {
   console.warn('Alpen: keeping the procedural riders —', err);
 });
@@ -527,6 +529,42 @@ function showRace() {
   clock.textContent = clockText(time);
   behind.textContent = gap === null ? '' : gapText(gap);
   behind.classList.toggle('ahead', gap < 0);
+}
+
+// Not in the daily race, which is against the clock
+const rivals = race ? null : createRivals(THREE, shading, world, spray, {
+  start({ slot, togo }) {
+    hud.banner(`Race ${slot.who.name}`, 0, 'near', { kicker: `First to the arch · ${Math.round(togo / 10) * 10} m`, hold: 2.4 });
+    audio.chime(4);
+  },
+  win({ slot, lead }) {
+    award(SCORE.rival * game.combo, `BEAT ${slot.who.name.toUpperCase()}`, 'near', { kicker: `By ${Math.round(lead)} m`, hold: 2.8 });
+    feedFlow(game, SCORE.flowAvalanche);
+    syncCombo();
+    audio.cheer(1);
+    goal('rival');
+  },
+  lose({ slot }) {
+    hud.banner(`${slot.who.name} was faster`, 0, 'warn', { kicker: 'Another one is waiting further down', hold: 2.4 });
+    audio.gateMiss();
+  },
+  off() {},
+});
+if (rivals) {
+  scene.add(rivals.group);
+  // Undefined when the files never came, and then the built figure rides
+  ridersReady.then((figure) => figure && rivals.adopt(figure));
+}
+
+function showRival() {
+  const racing = rivals.run.phase === 'racing';
+  raceClock.hidden = !racing;
+  if (!racing) return;
+  const { lead, togo, slot } = rivals.run;
+  const [clock, behind] = raceClock.children;
+  clock.textContent = `${Math.round(togo)} m`;
+  behind.textContent = `${Math.round(Math.abs(lead))} m ${lead >= 0 ? 'ahead of' : 'behind'} ${slot.who.name}`;
+  behind.classList.toggle('ahead', lead >= 0);
 }
 
 const raceTagline = curtain.querySelectorAll('.tagline');
@@ -843,6 +881,7 @@ function restart(fullReset = false) {
   bigAir.reset();
   avalanche.reset(rider.pos.z);
   race?.reset();
+  rivals?.reset(rider.pos.z);
   mountainLife.reset(rider.pos.z);
   model.reset();
   shading.reset();
@@ -2244,6 +2283,10 @@ function frame(now) {
         if (event) onRace(event);
         showRace();
       } else race.place(rider, w.night);
+    } else {
+      const playing = game.mode === 'playing';
+      rivals.update(dt, rider, w, camera, playing && avalanche.state.phase === 'idle' && rider.state !== 'fall');
+      showRival();
     }
 
     const center = nearestCenter(rider.pos.x, rider.pos.z);
@@ -2633,7 +2676,7 @@ window.__alpen = {
   // the fall line, which is invisible going straight and 180° out in a carve.
   // Without a handle on it that can only be checked by eye, and it is exactly
   // the class of bug an eye slides over.
-  wildlife, audio, trail, huts, rails, bigAir, avalanche, model,
+  wildlife, audio, trail, huts, rails, bigAir, avalanche, rivals, model,
   /* And the handles needed to *drive* the game from here rather than only
      read it. `input` is the live control state, so a carve can be held from
      the console; the three particle systems are the parts of the picture
