@@ -82,7 +82,16 @@ export function* plantStageSteps(c) {
     if (groundCard(kind, x, y, z, h, w, color)) return;
     canopy(kind, x, y, z, h, w, color, distant);
   }
+  // Within reach of a car a bush gives way, a young tree snaps and a grown one stands.
   function tree(x, z, kind, h, widthScale, tint, p, summitY) {
+    const grown = () => grow(x, z, kind, h, widthScale, tint, p, summitY);
+    if (p.offset >= 15 || summitY !== undefined || pavementDistance(x, z, p, L) - p.width / 2 < 0.8) return grown();
+    if (h > 2.6 && h < 4.8)
+      return c.knockable({ x, z, radius: 0.2, mass: 12 * h, holds: 1.2 * h, topples: true }, grown);
+    grown();
+    route.obstacles.push(h <= 2.6 ? { x, z, radius: h * 0.3, drag: 1.1 } : { x, z, radius: Math.max(0.2, h * 0.021) });
+  }
+  function grow(x, z, kind, h, widthScale, tint, p, summitY) {
     const y = summitY ?? route.heightAt(x, z, p.distance);
     const verge = pavementDistance(x, z, p, L) - p.width / 2;
     if (summitY === undefined && verge < 0.8) return;
@@ -165,8 +174,6 @@ export function* plantStageSteps(c) {
       c.shade(x, z, w * 0.73, 0.77);
       c.shade(x + h * 0.17, z - h * 0.12, w * 0.66, 0.6);
     }
-    if (p.offset < 15 && summitY === undefined)
-      route.obstacles.push({ x, z, radius: Math.max(0.2, h * 0.021) });
   }
   function clearing(p) {
     const t = route.character(p.distance),

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { buildCzechReliefSteps } from './relief.js';
 import { buildGroundSteps, buildRoadSteps } from './landscape.js';
 import { placeGrasslandSteps } from './grassland.js';
+import { createKnocked } from './knocked.js';
 import { placeBrookSteps } from './brook.js';
 import { placeLandmarksSteps } from './structures.js';
 import { plantStageSteps } from './vegetation.js';
@@ -484,8 +485,17 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
     temp.updateMatrix();
     temp.matrix.toArray(batch.matrices, batch.count * 16);
     color.set(tint).toArray(batch.colors, batch.count * 3);
+    collecting?.push({ batch, index: batch.count });
     batch.count++;
   }
+  // Everything `build` places gives way together when a car hits the obstacle.
+  let collecting = null;
+  ctx.knockable = (obstacle, build) => {
+    collecting = obstacle.parts = [];
+    build();
+    collecting = null;
+    ctx.route.obstacles.push(obstacle);
+  };
   ctx.instance = (geo, mat, x, y, z, sx, sy, sz, angle = 0, tint = 0xffffff, rx = 0, rz = 0) => {
     const cell = mat.userData.cellSize ?? (mat.userData.range === 130 ? 96 : 220);
     temp.position.set(x, y, z);
@@ -548,9 +558,11 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
     shadeCells.clear();
     occupied.clear();
     let batchIndex = 0;
-    for (const { geo, mat, count, matrices, colors } of batches.values()) {
+    for (const batch of batches.values()) {
+      const { geo, mat, count, matrices, colors } = batch;
       if (!(batchIndex++ % 32)) yield;
-      const mesh = new THREE.InstancedMesh(geo, mat, count);
+      const mesh = (batch.mesh = new THREE.InstancedMesh(geo, mat, count));
+      batch.matrices = batch.colors = null;
       mesh.instanceMatrix.array.set(matrices.subarray(0, count * 16));
       mesh.instanceColor = new THREE.InstancedBufferAttribute(colors.slice(0, count * 3), 3);
       mesh.instanceMatrix.needsUpdate = true;
@@ -654,6 +666,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
     visibility: null,
     updateCarOcclusion: ctx.carOcclusion.update,
     lightAt: ctx.skylight.sample,
+    updateKnocked: createKnocked(ctx),
     updateCarWake(state) {
       const s = Math.min(1, Math.hypot(state?.speed || 0, state?.sideSpeed || 0) / 38);
       ctx.carWake.value.set(state?.x || 0, state?.y ?? -1000, state?.z || 0, s);

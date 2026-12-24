@@ -2140,6 +2140,10 @@ kbd {
   white-space: nowrap;
 }
 .route-hud {
+  /* The stage shows through the map. The car on it stays solid. */
+  background: #1119174d;
+  border-color: #ffffff1f;
+  text-shadow: 0 1px 3px #0009;
   width: 340px;
   padding: 9px 12px 10px;
   color: #f9f7ec;

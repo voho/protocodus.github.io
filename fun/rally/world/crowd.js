@@ -261,7 +261,7 @@ export function* gatherCrowd(c) {
   const color = new THREE.Color(), place = new THREE.Vector3(), size = new THREE.Vector3();
   const pick = (list) => list[Math.floor(random() * list.length)];
   const owned = [depth, shape, farShape];
-  const flashes = [], tape = { positions: [], uvs: [], indices: [] };
+  const flashes = [], tape = { positions: [], uvs: [], indices: [], points: [] };
 
   // Clear, fairly level ground with a view of the road.
   function stand(d, side, off) {
@@ -290,6 +290,7 @@ export function* gatherCrowd(c) {
       tape.uvs.push(d / 0.9, 0, d / 0.9, 0);
       if (last !== null) tape.indices.push(last, base, last + 1, last + 1, base, base + 1);
       last = base;
+      tape.points.push({ x: a.x, y: a.y, z: a.z, base, post: sag ? null : base + 2 });
       if (sag) continue;
       const post = tape.positions.length / 3;
       for (const y of [-0.1, 0.92])
@@ -367,6 +368,23 @@ export function* gatherCrowd(c) {
   tapes.name = 'Barrier tape';
   tapes.receiveShadow = true;
   group.add(tapes);
+  // The car carries the tape off its posts. Each point drops with the post under it.
+  const standing = line.attributes.position.array.slice();
+  for (const { x, y, z, base, post } of tape.points) {
+    const { position } = line.attributes, loose = [base, base + 1];
+    if (post !== null) loose.push(post + 3, post + 4, post + 5);
+    c.route.obstacles.push({
+      x, z, radius: 0.1, mass: 1.5,
+      fall(t, dx, dz) {
+        for (const i of loose) {
+          const [ax, ay, az] = standing.subarray(i * 3, i * 3 + 3);
+          const height = ay - y, swing = t * Math.PI / 2;
+          position.setXYZ(i, ax + dx * height * Math.sin(swing), y + 0.03 + height * Math.cos(swing), az + dz * height * Math.sin(swing));
+        }
+        position.needsUpdate = true;
+      },
+    });
+  }
 
   // Camera flashes after dark.
   const sparks = new THREE.BufferGeometry();

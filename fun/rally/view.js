@@ -575,6 +575,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     headlamp.right.value.set(1, 0, 0).transformDirection(model.body.matrixWorld)
       .transformDirection(camera.matrixWorldInverse);
     world.updateCarWake?.(s);
+    world.updateKnocked(s, dt);
     world.update(camera, activeDetail);
     if (ghost) {
       if (ghostPose) ghost.place(ghostPose, s);

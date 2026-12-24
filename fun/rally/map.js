@@ -73,6 +73,8 @@ export function makeRouteMap(canvas, base, ink = 1) {
   }
   return (reverse, car, ghost) => {
     ctx.clearRect(0, 0, width, height);
+    // While driving the view shows through the road still to come.
+    ctx.globalAlpha = car ? 0.62 : 1;
     ctx.drawImage(layouts.get(reverse) ?? layout(reverse), 0, 0);
     if (!car) return;
     // The road behind the car is filled in, so the tip of the colour is the car.
@@ -83,7 +85,9 @@ export function makeRouteMap(canvas, base, ink = 1) {
     ctx.lineCap = ctx.lineJoin = 'round';
     ctx.lineWidth = 4.5 * ink;
     ctx.strokeStyle = '#ff6a33';
+    ctx.globalAlpha = 0.8;
     ctx.stroke(driven);
+    ctx.globalAlpha = 1;
     if (ghost) {
       ctx.beginPath();
       ctx.arc(...screen(project(ghost.x, ghost.z)), 6 * ink, 0, Math.PI * 2);

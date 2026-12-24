@@ -91,7 +91,9 @@ export function createVehicle(car, stage, route, condition, fit = {}) {
     wheelLoad: [0, 0, 0, 0],
     wheelOff: [0, 0, 0, 0], wheelWet: [0, 0, 0, 0],
     wheelSlip: [0, 0, 0, 0], wheelLock: [0, 0, 0, 0],
-    recoveries: 0
+    recoveries: 0,
+    // Roadside things this run has knocked down, in order, with the car's velocity at each hit.
+    knocked: new Map()
   };
   state.suspension = suspensionRates(state, car.mass || 1250);
   return resetVehicle(state, route, 0, car.mass || 1250);
@@ -119,7 +121,7 @@ export function resetVehicle(state, route, distance = 0, mass = 1250) {
     supportY: road.y, sprungY: road.y, bodyHeave: 0,
     verticalSpeed: 0, air: 0, rollRate: 0, pitchRate: 0, frontOff: 0, rearOff: 0, brakePressure: 0, absPhase: 0,
     normalLoad: 1, contactLoad: 1, prevNormalLoad: 1, aeroDownforce: 0, steerTorque: 0,
-    slip: 0, wetness: 0, offRoad: 0, accelLong: 0, accelSide: 0, impact: 0,
+    slip: 0, wetness: 0, offRoad: 0, accelLong: 0, accelSide: 0, impact: 0, brush: 0,
     engineLoad: 0, boost: 0, braking: 0, brakeHeat: 0, tyreTemp: 0.25, backfire: 0, turboBlowoff: 0,
     bumpIntensity: 0, landingImpact: 0, air: 0, driftAngle: 0, lateralG: 0, longitudinalG: 0,
     prevLoad: 0, prevBoost: 0, prevGear: 1,
@@ -255,12 +257,39 @@ function contactGrid(route) {
   return grid;
 }
 
-function resolveContacts(state, route) {
+// A post, board or thin trunk that gives way. It takes some speed with it and
+// stays down for the rest of the run, also after a recovery.
+function knockDown(state, o, impactSpeed, normalLong, normalSide, arm, mass) {
+  const sin = Math.sin(state.heading), cos = Math.cos(state.heading);
+  state.knocked.set(o, {
+    vx: state.speed * sin + state.sideSpeed * cos,
+    vz: -state.speed * cos + state.sideSpeed * sin,
+  });
+  if (o.joined) state.knocked.set(o.joined, state.knocked.get(o));
+  const lost = Math.min(impactSpeed, impactSpeed * o.mass / (mass + o.mass) + (o.holds ?? 0) * .3);
+  state.speed += lost * normalLong;
+  state.sideSpeed += lost * normalSide;
+  state.yawRate = clamp(state.yawRate + lost * arm * .5 / state.setup.inertia, -1.55, 1.55);
+  state.impact = Math.max(state.impact, clamp(.1 + lost * .11 + impactSpeed * Math.min(o.mass, 12) * .0008, 0, .8));
+  const blow = clamp((lost - .6) / 15, 0, 1);
+  if (blow > 0) dentBody(state, .7 * blow ** 1.4, blow, normalLong, normalSide);
+}
+
+function dentBody(state, harm, blow, normalLong, normalSide) {
+  state.damage = Math.min(1, state.damage + harm);
+  state.bend = clamp(state.bend + normalSide * harm, -1, 1);
+  const [front, rear, left, right] = state.dents, dent = (old, share) => Math.min(1, old + Math.max(0, share) * blow * 1.3);
+  state.dents = [dent(front, -normalLong), dent(rear, normalLong), dent(left, normalSide), dent(right, -normalSide)];
+}
+
+function resolveContacts(state, route, dt, mass) {
+  state.brush = Math.max(0, state.brush - dt * 5);
   const grid = contactGrid(route);
   const nearby = grid?.get(gridKey(Math.floor(state.x / CELL), Math.floor(state.z / CELL)));
   if (!nearby) return;
   const sin = Math.sin(state.heading), cos = Math.cos(state.heading);
   for (const o of nearby) {
+    if (state.knocked.has(o)) continue;
     // Minkowski sum of a rounded, model-sized body and the roadside post.
     const long = (o.x - state.x) * sin - (o.z - state.z) * cos;
     const side = (o.x - state.x) * cos + (o.z - state.z) * sin;
@@ -272,6 +301,15 @@ function resolveContacts(state, route) {
     const reach = o.radius + corner;
     if (separationSq >= reach * reach) continue;
     const separation = Math.sqrt(separationSq);
+    if (o.drag) {
+      // Twigs and leaves hold the car back without stopping it.
+      const press = Math.min(1, (reach - separation) / .5);
+      const slowed = Math.exp(-o.drag * press * dt);
+      state.speed *= slowed;
+      state.sideSpeed *= slowed;
+      state.brush = Math.max(state.brush, press * Math.min(1, Math.abs(state.speed) / 9));
+      continue;
+    }
     let depth = reach - separation;
     let normalLong = dl / Math.max(separation, 1e-6), normalSide = ds / Math.max(separation, 1e-6);
     if (separation < 1e-6) {
@@ -285,10 +323,14 @@ function resolveContacts(state, route) {
         depth += halfSide - Math.abs(side);
       }
     }
-    state.x += (normalLong * sin + normalSide * cos) * depth;
-    state.z += (-normalLong * cos + normalSide * sin) * depth;
     const arm = lever * normalSide - across * normalLong;
     const incoming = state.speed * normalLong + state.sideSpeed * normalSide + state.yawRate * arm;
+    if (o.mass && -incoming > (o.holds ?? .3)) {
+      knockDown(state, o, -incoming, normalLong, normalSide, arm, mass);
+      continue;
+    }
+    state.x += (normalLong * sin + normalSide * cos) * depth;
+    state.z += (-normalLong * cos + normalSide * sin) * depth;
     if (incoming >= 0) continue;
     // Speed-dependent restitution (low-speed brush vs hard impact) + tangential scrape friction.
     const impactSpeed = -incoming;
@@ -307,10 +349,7 @@ function resolveContacts(state, route) {
     const blow = clamp((impactSpeed - 2.5) / 15, 0, 1);
     if (blow > 0) {
       const harm = 0.7 * blow ** 1.4;
-      state.damage = Math.min(1, state.damage + harm);
-      state.bend = clamp(state.bend + normalSide * harm, -1, 1);
-      const [front, rear, left, right] = state.dents, dent = (old, share) => Math.min(1, old + Math.max(0, share) * blow * 1.3);
-      state.dents = [dent(front, -normalLong), dent(rear, normalLong), dent(left, normalSide), dent(right, -normalSide)];
+      dentBody(state, harm, blow, normalLong, normalSide);
     }
     // Transfer real physical impact shock into chassis roll and pitch rates.
     state.rollRate = clamp(state.rollRate - normalSide * impactSeverity * 1.15, -2.2, 2.2);
@@ -694,7 +733,7 @@ function integrate(state, input, dt, car, route) {
   state.x += (state.speed * sin + state.sideSpeed * cos) * dt;
   state.z += (-state.speed * cos + state.sideSpeed * sin) * dt;
   state.impact = Math.max(0, state.impact - dt * 3.5);
-  resolveContacts(state, route);
+  resolveContacts(state, route, dt, mass);
 
   const near = route.projectInto ? route.projectInto(state.x, state.z, state.distance, _nearScratch) : route.project(state.x, state.z, state.distance);
   state.distance = near.distance;

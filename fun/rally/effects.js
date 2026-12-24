@@ -66,7 +66,7 @@ export function createStageEffects(scene, car) {
   scene.add(flamePivot);
 
   // 2. Ballistic Gravel Stones, Dirt Clods, Leaves & Collision Sparks
-  const debrisCount = 140;
+  const debrisCount = 220;
   const debris = Array.from({ length: debrisCount }, () => ({
     age: 0,
     life: 0,
@@ -329,6 +329,7 @@ export function createStageEffects(scene, car) {
   const wheelLocalZ = [car.frontZ, car.frontZ, car.frontZ + car.wheelbase, car.frontZ + car.wheelbase];
   const wheelSide = [-1, 1, -1, 1];
   const gravelBudgets = new Float32Array(4);
+  let knocked, knocks = 0, leaves = 0;
   let debrisHead = 0;
   let sparkCooldown = 0;
   let emberCooldown = 0;
@@ -447,8 +448,35 @@ export function createStageEffects(scene, car) {
       }
     }
 
-    // Collision sparks
+    // Splinters, plastic and torn leaves from whatever the car has just run down
     sparkCooldown = Math.max(0, sparkCooldown - dt);
+    const shed = (green, r, g, b) => {
+      const ang = Math.random() * Math.PI * 2, out = Math.random() * (green ? 2.4 : 3.6), carry = (state.speed || 0) * (0.25 + Math.random() * 0.45);
+      const ahead = car.length * 0.42 * (Math.random() < 0.8 ? 1 : 0), wide = (Math.random() - 0.5) * car.width;
+      const shade = 0.7 + Math.random() * 0.6, y = state.supportY ?? state.y;
+      spawnDebris(
+        state.x + sn * ahead + cs * wide, y + 0.3 + Math.random() * 0.9, state.z - cs * ahead + sn * wide,
+        Math.cos(ang) * out + sn * carry, 1.2 + Math.random() * 3.4, Math.sin(ang) * out - cs * carry,
+        y + 0.02, r * shade, g * shade, b * shade, 0.04 + Math.random() * 0.06, 0.6 + Math.random() * 0.6, 0,
+      );
+    };
+    if (state.knocked !== knocked) {
+      knocked = state.knocked;
+      knocks = knocked?.size ?? 0;
+    }
+    if (knocked?.size > knocks) {
+      const o = [...knocked.keys()].at(-1);
+      knocks = knocked.size;
+      sparkCooldown = 0.35;
+      for (let k = 0; k < 26; k++)
+        if (o.topples) shed(true, 0.16, 0.26, 0.05);
+        else if (o.holds || o.mass > 100) shed(false, 0.42, 0.31, 0.17);
+        else shed(false, 0.6, 0.6, 0.57);
+    }
+    leaves += (state.brush || 0) * 60 * dt;
+    for (; leaves >= 1; leaves--) shed(true, 0.16, 0.26, 0.05);
+
+    // Collision sparks
     if ((state.impact || 0) > 0.14 && sparkCooldown === 0) {
       sparkCooldown = 0.06;
       const burst = Math.round(14 + (state.impact || 0) * 10);
@@ -545,6 +573,7 @@ export function createStageEffects(scene, car) {
     beamPivot.visible = false;
     for (const p of debris) p.life = 0;
     gravelBudgets.fill(0);
+    leaves = 0;
     sparkCooldown = 0;
     emberCooldown = 0;
     debrisMesh.visible = false;
