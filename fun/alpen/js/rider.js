@@ -182,6 +182,7 @@ const FALL_REASONS = {
   hit: 'CAUGHT AN OBSTACLE',
   npc: 'COLLISION',
   avalanche: 'BURIED BY THE AVALANCHE',
+  yeti: 'THROWN BY THE YETI',
   land: 'HARD LANDING',
 };
 

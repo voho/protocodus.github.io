@@ -2098,6 +2098,11 @@ export const SCORE = {
   avalancheNerve: 1000,
   avalancheNerveFrom: 40,   // metres
   flowAvalanche: 0.25,
+  /* The yeti: every leap it misses, times how many that makes, and seeing it
+     off for good. */
+  yetiDodge: 250,
+  yeti: 1500,
+  flowYeti: 0.15,
   /* A slide pays by the metre, by how it was held, and by what was brought to
      it: spun onto it, spun on it. Riding a whole rail from its mouth to its
      end is worth a quarter again over dropping onto the last of it. */

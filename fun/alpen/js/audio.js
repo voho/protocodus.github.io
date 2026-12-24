@@ -819,6 +819,26 @@ export function createAudio() {
       }
     },
 
+    // Two rough voices a fifth apart, sliding down, and the breath behind them
+    yetiRoar(level, pan = 0) {
+      for (const [f, at] of [[128, 0], [133, 0.02], [192, 0.05], [71, 0]]) {
+        tone(f * 1.25, f * 0.62, 0.55 + level * 0.65, 0.13 * level, 'sawtooth', at);
+      }
+      burst(0.5 + level * 0.7, 900, 0.34 * level, 'bandpass', 320, 0, null, pan, 0.07);
+      burst(0.4 + level * 0.6, 240, 0.30 * level, 'lowpass', 90, 0.04, null, pan, 0.05);
+    },
+
+    yetiStep(pan = 0) {
+      burst(0.13, 260, 0.20, 'lowpass', 70, 0, null, pan, 0, false);
+      burst(0.10, 1500, 0.07, 'bandpass', 700, 0.02, whiteBuf, pan, 0, false);
+    },
+
+    yetiLand() {
+      tone(92, 36, 0.32, 0.26, 'sine');
+      burst(0.45, 700, 0.30, 'lowpass', 120);
+      burst(0.55, 2600, 0.12, 'bandpass', 900, 0.03, whiteBuf);
+    },
+
     // A small crowd, outdoors: breath through a few open vowels, and a bell
     cheer(level) {
       for (const [f, at] of [[620, 0], [900, 0.07], [1250, 0.13], [760, 0.3]]) {

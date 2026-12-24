@@ -38,6 +38,7 @@ import { createTrail } from './trail.js';
 import { createHuts } from './huts.js';
 import { createGoals, createGoalsPanel, KITS } from './goals.js';
 import { createAvalanche } from './avalanche.js';
+import { createYeti } from './yeti.js';
 import { createBigAir } from './bigair.js';
 import { clockText, createRace, dayName, gapText, raceDay, today } from './race.js';
 import { createRivals } from './rivals.js';
@@ -472,6 +473,40 @@ const avalanche = createAvalanche(THREE, shading, {
   },
 });
 scene.add(avalanche.group);
+const yetiPan = (s) => Math.max(-1, Math.min(1, (s.x - rider.pos.x) / 12));
+const yeti = createYeti(THREE, shading, spray, {
+  start(s) {
+    audio.yetiRoar(1, yetiPan(s));
+    hud.banner('YETI!', 0, 'bad', { kicker: 'When it leaps, change your line or jump', hold: 2.4 });
+    input.rumble(0.5, 0.2, 380);
+  },
+  step(s) { audio.yetiStep(yetiPan(s)); },
+  windup(s) { audio.yetiRoar(0.6, yetiPan(s)); },
+  leap() { audio.whoosh(0); },
+  miss(s) {
+    audio.yetiLand();
+    chase.kick(0.7);
+    award(SCORE.yetiDodge * s.leaps * game.combo, 'DODGED THE YETI', 'near');
+    feedFlow(game, SCORE.flowYeti);
+    syncCombo();
+  },
+  lost() {
+    audio.yetiLand();
+    chase.kick(0.7);
+    award(SCORE.yeti * game.combo, 'THE YETI GIVES UP', 'near', { hold: 2.8 });
+    feedFlow(game, SCORE.flowYeti);
+    syncCombo();
+    audio.avalancheEscaped();
+    goal('yeti');
+    input.rumble(0.4, 0.4, 300);
+  },
+  caught() {
+    audio.yetiRoar(1, 0);
+    rider.vel.y += 7;
+    rider.fall('yeti', RIDER.hardImpact);
+  },
+});
+scene.add(yeti.group);
 const mountainLife = createMountainLife(THREE, scene, shading, spray, audio);
 /* The modelled riders (see riderAssets.js). Both rigs are already drawing
    their procedural selves, so this is a swap and never a wait: the boot
@@ -882,6 +917,7 @@ function restart(fullReset = false) {
   rails.reset();
   bigAir.reset();
   avalanche.reset(rider.pos.z);
+  yeti.reset(rider.pos.z);
   race?.reset();
   rivals?.reset(rider.pos.z);
   mountainLife.reset(rider.pos.z);
@@ -2305,6 +2341,7 @@ function frame(now) {
       const playing = game.mode === 'playing';
       rivals.update(dt, rider, w, camera, playing && avalanche.state.phase === 'idle' && rider.state !== 'fall');
       showRival();
+      yeti.update(dt, rider, w.night, playing && avalanche.state.phase === 'idle' && rivals.run.phase !== 'racing');
     }
 
     const center = nearestCenter(rider.pos.x, rider.pos.z);
@@ -2694,7 +2731,7 @@ window.__alpen = {
   // the fall line, which is invisible going straight and 180° out in a carve.
   // Without a handle on it that can only be checked by eye, and it is exactly
   // the class of bug an eye slides over.
-  wildlife, audio, trail, huts, rails, bigAir, avalanche, rivals, model,
+  wildlife, audio, trail, huts, rails, bigAir, avalanche, yeti, rivals, model,
   /* And the handles needed to *drive* the game from here rather than only
      read it. `input` is the live control state, so a carve can be held from
      the console; the three particle systems are the parts of the picture
