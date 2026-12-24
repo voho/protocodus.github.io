@@ -165,7 +165,7 @@ export function fieldstones(c) {
         const x = q.x + l * Math.cos(q.heading),
           z = q.z + l * Math.sin(q.heading);
         if (!c.free(x, z, radius * 0.63)) continue;
-        const id = large ? 0 : kind === 2 || i % 3 === 0 ? moss : 1;
+        const id = large ? (i % 3 === 1 ? 1 : moss) : kind === 2 || i % 3 === 0 ? moss : 1;
         const angle = (large ? -q.heading + Math.PI / 2 : 0) + hash(i, seed, 26) * (large ? 0.58 : 6.28);
         const h = large
           ? radius * (0.51 + 0.24 * hash(i, seed, 23))
