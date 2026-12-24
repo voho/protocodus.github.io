@@ -14,7 +14,7 @@
    which are holes that say how many animals live around them, corners
    included, and `guests`, animals that are home from the start. */
 import { createRng } from '../../shared/rng.js';
-import { WORLDS } from '../../shared/journey.js';
+import { WORLDS, mixOf } from '../../shared/journey.js';
 
 /* `level` is the deduction a board may need: 1 means some row, column or
    nest always has one cell left, 2 that a cell can be ruled out because an
@@ -256,6 +256,11 @@ function firstFit(difficulty, seed, spec, rng) {
 /* A puzzle of the difficulty for the seed. The same two always give the
    same board. */
 export function generate(difficulty, seed) {
+  // A surprise: a new board after one of the adventure's, with the rules of its world.
+  if (difficulty === 'mix') {
+    const mix = mixOf(seed);
+    return { ...firstFit(difficulty, seed, LEVELS[mix.world][mix.index], createRng(`nester:mix:${seed}`)), world: mix.world, mix };
+  }
   return firstFit(difficulty, seed, DIFFICULTIES[difficulty] || DIFFICULTIES.medium, createRng(`nester:${difficulty}:${seed}`));
 }
 

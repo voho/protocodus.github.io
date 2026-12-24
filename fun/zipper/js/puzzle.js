@@ -16,7 +16,7 @@
    is taken, and `hidden` cells, whose number is a secret: the board can be
    solved knowing only which numbers are missing. */
 import { createRng } from '../../shared/rng.js';
-import { WORLDS } from '../../shared/journey.js';
+import { WORLDS, mixOf } from '../../shared/journey.js';
 
 export const DIFFICULTIES = {
   easy: { size: 5, numbers: [4, 5], maxNumbers: 7, decorWalls: [0, 0], maxWalls: 0, fixWithWalls: 0 },
@@ -370,7 +370,7 @@ function attempt(difficulty, seed, spec, rng) {
 /* Add numbers and walls to `puzzle` until its own path is the only one, or null. */
 function settle(puzzle, spec, rng, positions, walls, path, twists) {
   for (let round = 0; round < 24; round++) {
-    const { solutions, exhausted } = solve(puzzle, 2);
+    const { solutions, exhausted } = solve(puzzle, 2, spec.budget);
     if (exhausted) return null;
     if (solutions.length === 1) return puzzle;
     const other = solutions.find((s) => s.some((cell, i) => cell !== path[i]));
@@ -383,6 +383,7 @@ function settle(puzzle, spec, rng, positions, walls, path, twists) {
 /* A puzzle of the difficulty for the seed. The same two always give the
    same board. */
 export function generate(difficulty, seed) {
+  if (difficulty === 'mix') return surprise(seed);
   const spec = DIFFICULTIES[difficulty] || DIFFICULTIES.medium;
   const rng = createRng(`zipper:${difficulty}:${seed}`);
   for (let tries = 0; tries < 60; tries++) {
@@ -394,9 +395,20 @@ export function generate(difficulty, seed) {
 
 /* Board `index` (0 to 9) of an adventure world: always the same one. */
 export function generateLevel(world, index) {
-  const rng = createRng(`zipper:adventure:${world}:${index}`);
+  return fit(world, String(index + 1), LEVELS[world][index], createRng(`zipper:adventure:${world}:${index}`));
+}
+
+/* A new board after one of the adventure's, with the rules of its world. The
+   player waits for it, so two more numbers and an early end to long searches
+   keep the making short. */
+function surprise(seed) {
+  const mix = mixOf(seed), spec = LEVELS[mix.world][mix.index];
+  return { ...fit('mix', seed, { ...spec, numbers: spec.numbers.map((n) => n + 2), maxNumbers: spec.maxNumbers + 2, budget: 5e4 }, createRng(`zipper:mix:${seed}`)), world: mix.world, mix };
+}
+
+function fit(difficulty, seed, spec, rng) {
   for (let tries = 0; tries < 400; tries++) {
-    const puzzle = attempt(world, String(index + 1), LEVELS[world][index], rng);
+    const puzzle = attempt(difficulty, seed, spec, rng);
     if (puzzle) return puzzle;
   }
   throw new Error(`Zipper: no board for ${world} ${index + 1}`);

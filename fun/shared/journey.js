@@ -1,5 +1,7 @@
 /* The adventure: eight worlds of nine boards and a golden one for each
    puzzle, and the stars earned on them. Stars are kept in the browser, per puzzle. */
+import { createRng } from './rng.js';
+
 export const WORLDS = ['jungle', 'ocean', 'arctic', 'industrial', 'volcano', 'moon', 'candy', 'spooky'];
 export const LEVELS_PER_WORLD = 9;
 /* The board after those, for whoever has solved them all. Its stars are extra. */
@@ -9,6 +11,12 @@ export const TO_OPEN_NEXT = 6;
 
 /* Stars of a world for each of its buddy's hats. */
 export const HAT_EVERY = 9;
+
+/* The board a surprise takes after: any but the first of any world. */
+export function mixOf(seed) {
+  const rng = createRng(`mix:${seed}`);
+  return { world: rng.pick(WORLDS), index: rng.range(2, LEVELS_PER_WORLD - 1) };
+}
 
 export function createJourney(game, storage = globalThis.localStorage) {
   const key = `${game}-journey`;

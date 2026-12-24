@@ -10,12 +10,13 @@ const LOCK = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="cu
 const HATS = ['M12 3.5 18.5 20h-13z', 'M7.5 5h9v11h-9zM4 16h16v3H4z', 'm4 7 4 4.5L12 5l4 6.5L20 7l-1.5 12h-13z']
   .map((path) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`);
 
-export function createMap({ journey, dialog, onPick }) {
+export function createMap({ journey, dialog, onPick, onSurprise }) {
   const list = dialog.querySelector('[data-worlds]');
 
   function draw(current) {
     let total = 0;
-    list.innerHTML = WORLDS.map((world, at) => {
+    list.innerHTML = `<button type="button" class="surprise">${WORLDS.map((world) => `<i style="background-image: url(/fun/puzzles/worlds/${world}.webp)"></i>`).join('')}`
+      + `<b>Surprise me!<small>New boards with the rules of any world</small></b></button>` + WORLDS.map((world, at) => {
       const { label, accent } = THEMES[world], open = journey.worldOpen(world), stars = journey.worldStars(world);
       total += stars;
       const missing = at ? TO_OPEN_NEXT - journey.solved(WORLDS[at - 1]) : 0;
@@ -35,6 +36,7 @@ export function createMap({ journey, dialog, onPick }) {
   }
 
   list.addEventListener('click', (event) => {
+    if (event.target.closest('.surprise')) { dialog.close(); onSurprise(); return; }
     const stop = event.target.closest('.stop');
     if (!stop || stop.disabled) return;
     dialog.close();
@@ -48,7 +50,7 @@ export function createMap({ journey, dialog, onPick }) {
       draw(current);
       dialog.showModal();
       const here = list.querySelector('[aria-current]') || list.querySelector('.stop.open');
-      here?.scrollIntoView({ block: 'center' });
+      here?.scrollIntoView({ block: 'nearest' });
       here?.focus({ preventScroll: true });
     },
   };

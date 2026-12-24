@@ -128,13 +128,14 @@ export function createKit({ fine = false } = {}) {
 }
 
 /* The one material of everything made with the kit. */
-export function clayMaterial(time, { roughness = 0.7, lamps = 1 } = {}) {
+export function clayMaterial(time, { roughness = 0.7, lamps = 1, nudge = new THREE.Vector4(0, 0, -99, 1) } = {}) {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness, metalness: 0, side: THREE.DoubleSide, envMapIntensity: 0.55 });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uWind = time;
     shader.uniforms.uLamps = { value: lamps };
+    shader.uniforms.uNudge = { value: nudge };
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 motion;\nuniform float uWind;\nvarying float vGlow;')
+      .replace('#include <common>', '#include <common>\nattribute vec4 motion;\nuniform float uWind;\nuniform vec4 uNudge;\nvarying float vGlow;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 vGlow = motion.y;
 transformed.x += sin(uWind * 1.1 + motion.z) * motion.x * 0.16 + sin(uWind * 2.7 + motion.z * 1.9 + position.z * 3.0) * motion.x * 0.05;
@@ -143,12 +144,17 @@ transformed.z += cos(uWind * 0.9 + motion.z * 1.3) * motion.x * 0.12;
   float beat = sin(uWind * 11.0 + instanceMatrix[3].x * 3.0 + float(gl_InstanceID) * 1.7);
 #else
   float beat = sin(uWind * 11.0 + motion.z);
+  // A nudge runs outward from where it was given, and what stands there hops and wobbles.
+  float away = distance(position.xz, uNudge.xy), since = uWind - uNudge.z - away * 0.09;
+  float wobble = since > 0.0 ? exp(-since * 2.7 - away * away / (uNudge.w * uNudge.w)) : 0.0;
+  transformed.y = transformed.y * (1.0 + sin(since * 17.0) * 0.3 * wobble) + abs(sin(since * 7.0)) * 0.95 * wobble;
+  transformed.x += sin(since * 13.0) * (0.1 + position.y * 0.4) * wobble;
 #endif
 transformed.y += beat * motion.w;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vGlow;\nuniform float uLamps;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * vGlow * uLamps;');
   };
-  material.customProgramCacheKey = () => 'puzzle-clay-v2';
+  material.customProgramCacheKey = () => 'puzzle-clay-v3';
   return material;
 }

@@ -376,7 +376,8 @@ export function createBuddy(world, { reduced = false } = {}) {
 
   let now = 0, turn = 0, nod = 0, wantTurn = 0, wantNod = 0, lookedAt = -9;
   let jumps = 0, jumpAt = -9, frownAt = -9, busy = false, trick = 0, trickAt = -9;
-  const JUMP = 0.42, TRICK = 0.75;
+  let asleep = 0;
+  const JUMP = 0.42, TRICK = 0.75, DOZES_AFTER = 40;
   return {
     group,
     get busy() { return busy; },
@@ -385,6 +386,8 @@ export function createBuddy(world, { reduced = false } = {}) {
       wantTurn = Math.max(-0.9, Math.min(0.9, Math.atan2(dx, Math.max(0.6, dz))));
       wantNod = 0.12;
       lookedAt = now;
+      // Woken up, it starts.
+      if (asleep > 0.5) { asleep = 0.4; this.cheer(); }
     },
     /* Put on hat 1, 2 or 3, or none; false when it is already on. */
     wear(which) {
@@ -405,12 +408,16 @@ export function createBuddy(world, { reduced = false } = {}) {
       if (reduced) return;
       // Left alone, it glances about.
       if (clock - lookedAt > 6) { wantTurn = Math.sin(clock * 0.35) * 0.55; wantNod = Math.sin(clock * 0.23) * 0.06; }
+      // After a while it nods off.
+      const dozing = clock - Math.max(lookedAt, jumpAt, trickAt, frownAt) > DOZES_AFTER;
+      asleep += ((dozing ? 1 : 0) - asleep) * (1 - Math.exp(-dt * (dozing ? 0.8 : 9)));
+      if (dozing) { wantTurn = 0.25; wantNod = 0.42 + Math.sin(clock * 1.1) * 0.05; }
       const pull = 1 - Math.exp(-dt * 7);
       turn += (wantTurn - turn) * pull;
       nod += (wantNod - nod) * pull;
       const upset = Math.max(0, 1 - (clock - frownAt) / 0.7);
       head.rotation.set(nod - 0.22 + upset * 0.15, turn + Math.sin(clock * 24) * 0.32 * upset, Math.sin(clock * 0.8) * 0.04);
-      face.scale.y = upset > 0.2 ? 0.45 : blink(clock, 0);
+      face.scale.y = upset > 0.2 ? 0.45 : Math.min(blink(clock, 0), 1 - 0.9 * asleep);
       const leap = (clock - jumpAt) / JUMP, jumping = leap < jumps;
       const arc = jumping ? Math.sin((leap % 1) * Math.PI) : 0;
       const act = (clock - trickAt) / TRICK, playing = act < 1;
@@ -421,7 +428,7 @@ export function createBuddy(world, { reduced = false } = {}) {
       figure.rotation.x = LEAN - (trick === 2 ? turnover : 0);
       figure.rotation.z = giggle * 0.22;
       // It squashes as it lands and breathes when it stands.
-      const squash = jumping ? 1 + arc * 0.1 - Math.max(0, 0.18 - (leap % 1)) * 0.9 : 1 + Math.sin(clock * 2) * 0.018;
+      const squash = jumping ? 1 + arc * 0.1 - Math.max(0, 0.18 - (leap % 1)) * 0.9 : 1 + Math.sin(clock * 2) * (0.018 + 0.02 * asleep);
       figure.scale.set(1 / Math.sqrt(squash), squash, 1 / Math.sqrt(squash));
       figure.rotation.y = jumping && jumps > 2 ? Math.floor(leap) % 2 ? (leap % 1) * Math.PI * 2 : 0 : trick === 1 ? turnover : 0;
       arms.forEach((arm, i) => {

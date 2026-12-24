@@ -5,6 +5,8 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { THEMES, dailySeed, hourOf } from '../themes.js';
 import * as journey from '../journey.js';
+import * as calendar from '../calendar.js';
+const { dayOf } = calendar;
 
 function element() {
   const listeners = new Map();
@@ -43,7 +45,8 @@ let clock = 0, tick;
 const context = vm.createContext({
   document, window, location, dailySeed, hourOf, THEMES, ...journey,
   createJourney: (game) => journey.createJourney(game, { getItem: (key) => storage.get(key), setItem: (key, value) => storage.set(key, value) }),
-  createMap: () => ({ open() {} }), createAlbum: () => ({ count: 0, collect: () => [], open() {} }), picture: () => '', STICKERS: [], GAMES: ['zipper', 'patcher', 'nester', 'slider'], randomSeed: () => 'newseed',
+  createCalendar: ({ onPick }) => ({ open() { onPick(dailySeed()); } }), dayOf, recordDay: (game, seed) => calendar.recordDay(game, seed, { getItem: (key) => storage.get(key), setItem: (key, value) => storage.set(key, value) }),
+  createMap: () => ({ open() {} }), createPictures: () => ({ open() {} }), createAlbum: () => ({ count: 0, collect: () => [], open() {} }), picture: () => '', STICKERS: [], GAMES: ['zipper', 'patcher', 'nester', 'slider'], randomSeed: () => 'newseed',
   history: { replaceState(_state, _title, hash) { location.hash = hash; } },
   localStorage: { getItem: (key) => storage.get(key), setItem: (key, value) => storage.set(key, value) },
   performance: { now: () => clock }, setInterval(callback) { tick = callback; },
@@ -161,6 +164,13 @@ for (let i = 0; i < 2; i++) {
   assert.match($('[data-dialog="win"]').querySelector('[data-win-note]').textContent, /4 days in a row! 1 of 4 today/, 'solving it again does not count twice');
 }
 assert.equal($('[data-dialog="win"]').querySelector('[data-action="next"] span').textContent, 'Patcher', 'the daily board of the next puzzle follows');
+$('[data-dialog="win"]').close();
+// The calendar: a day gone by can still be solved, and is no part of the run.
+location.hash = '#easy-day20260102'; window.emit('hashchange');
+assert.equal($('[data-seed]').textContent, 'Jan 2');
+shell.showWin({ ms: 9000, assisted: false });
+assert.deepEqual(JSON.parse(storage.get('zipper-days')), [dailySeed(yesterday), dailySeed(), 'day20260102']);
+assert.equal(JSON.parse(storage.get('zipper-daily')).run, 4);
 $('[data-dialog="win"]').close();
 // A rush: the clock runs down over many boards and only waits for the first move.
 const beforeRush = location.hash;
