@@ -526,3 +526,4 @@ body[data-scene=end] #end-screen{backdrop-filter:none}
 .medal[data-earned=true] .medal-icon{border-color:#ffd37a;color:#1a1206;background:radial-gradient(circle at 34% 28%,#fff3cd,#ffd37a 45%,#a8701f);box-shadow:0 0 18px #ffd37a3d}
 .medal-bar{height:3px;margin-top:8px;background:#c8dcc41f}.medal-bar i{display:block;height:100%;width:var(--bar);background:#ffd37a}
 .medal small{margin-top:4px;font-size:12px}
+.hangar-finale{margin:18px 0 22px;padding:clamp(70px,13vw,150px) 26px 22px;border:1px solid #ffb36b66;background:linear-gradient(0deg,#07110df5 4%,#07110d99 38%,#07110d00 72%),url('./assets/hero.jpg') 60% 38%/cover;animation:finale-in 1.4s ease-out}.hangar-finale h3{margin:0;font:600 clamp(26px,3.4vw,40px)/1.1 var(--display);color:#fff3d6}.hangar-finale p{max-width:62ch;margin:8px 0 0;font-size:15px;line-height:1.5;color:#d9e4d3}.hangar-finale .finale-stats{color:#ffcf96;font-size:14px}@keyframes finale-in{from{opacity:0;transform:translateY(12px)}}

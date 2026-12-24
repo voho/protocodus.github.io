@@ -666,6 +666,7 @@ function showHangar(bonus, loading = false) {
   setScreen('hangar'); $('announcement').hidden = true;
   $('hangar-title').textContent = 'Hangar';
   $('hangar-subtitle').textContent = `${sectorLabel(state.level)} cleared · ${environment(state.level).name}${bonus ? ` · +${number(bonus)} credits` : ''}${environmentIndex(state.level) === 9 ? ' · New cycle awaits' : ''}`;
+  renderFinale();
   renderReport();
   setActionLabel($('next-button'), `Launch sector ${String(next + 1).padStart(2, '0')} — ${environment(next).name}`);
   const routeStart = campaignCycle(next) * WORLDS.length;
@@ -689,6 +690,18 @@ function showHangar(bonus, loading = false) {
   };
   if (typeof requestIdleCallback === 'function') requestIdleCallback(prepareNext);
   else setTimeout(prepareNext, 0);
+}
+
+// The last guardian of a circuit closes a chapter before the next one opens.
+function renderFinale() {
+  const last = environmentIndex(state.level) === WORLDS.length - 1, cycle = campaignCycle(state.level) + 1;
+  $('hangar-finale').hidden = !last;
+  if (!last) return;
+  $('finale-title').textContent = cycle === 1 ? 'The citadel has fallen' : `Cycle ${cycle} complete`;
+  $('finale-text').textContent = cycle === 1
+    ? 'Ten worlds are free and the last light is behind you. Beyond the horizon the rest of the fleet is gathering, stronger than before. Your ship and everything on it goes with you.'
+    : 'Ten more sectors held. The fleet beyond the horizon grows again, and it has learned your name.';
+  $('finale-stats').textContent = `Score ${number(state.score)} · ${number(state.totalKills)} ships destroyed · ${state.lives} ship${state.lives === 1 ? '' : 's'} in reserve · ${difficultyProfile(state.difficulty).label}`;
 }
 
 // Galaga-style results: shots, hits and ratio, plus this campaign's extras.
@@ -971,6 +984,7 @@ function processEvents() {
       fx.sinkHull(e.x, e.y, DREADNOUGHT_GUNS);
       announce('Capital ship down', 'Dreadnought destroyed', `+${number(e.value)} score`, 2.6);
     }
+    if (e.type === 'explosion' && e.boss && environmentIndex(state.level) === WORLDS.length - 1) fx.razeGround(W, H);
     if (e.type === 'explosion' && !e.ground) {
       const blast = e.blast || 1;
       for (const prop of environmentHit(e.x, e.y, Math.min(250, e.size * 1.5 * blast), e.size * 2 * blast, state.scroll)) {

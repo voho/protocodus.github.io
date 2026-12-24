@@ -199,6 +199,10 @@ export class Effects {
       this.delayed.push({ delay: .1 + i * .1, event: { type: 'explosion', x: x + dx * random(.2, 1), y: y + dy * random(.6, 1.25), size: random(34, 64), secondary: true } });
     }
   }
+  /** The citadel burns from the top down as its last guardian falls. */
+  razeGround(width, height) {
+    for (let i = 0; i < 26; i++) this.delayed.push({ delay: .5 + i * .1, event: { type: 'explosion', x: random(.04, .96) * width, y: (i / 26 * .8 + random(0, .2)) * height, size: random(26, 58), ground: true, secondary: true } });
+  }
   emit(event) {
     const { x = 0, y = 0, size = 20 } = event;
     if (event.type === 'explosion' || event.type === 'phase') {
