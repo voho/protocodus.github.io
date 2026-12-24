@@ -27,7 +27,7 @@ function harness({ reduced = false, mobile = false, width = 1280, height = 800, 
     return id;
   };
   class Renderer {
-    constructor() { this.shadowMap = {}; this.info = { render: {} }; }
+    constructor() { this.shadowMap = {}; this.debug = {}; this.info = { render: {} }; }
     setPixelRatio(value) { this.pixelRatio = value; }
     setSize() {}
     setClearColor() {}
@@ -73,6 +73,7 @@ function harness({ reduced = false, mobile = false, width = 1280, height = 800, 
     createBursts: () => ({ alive: false, update() {}, burst() {}, mesh: new THREE.Mesh() }),
     performance: { now: () => now }, document,
     window: { innerWidth: width, innerHeight: height, devicePixelRatio: mobile ? 3 : 2,
+      location: { hostname: 'localhost' },
       matchMedia: (query) => ({ matches: query.includes('reduced-motion') ? reduced : mobile }),
       addEventListener() {},
     },

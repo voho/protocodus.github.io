@@ -141,6 +141,9 @@ export function createStage(canvas, { theme, exposure = 1.1, onPoke }) {
     // until the tone mapping, and the bloom can let the brightest bleed.
     outputBufferType: hdr ? THREE.HalfFloatType : THREE.UnsignedByteType,
   });
+  // Asking a shader for its errors makes the page wait for the compiler, so
+  // that is left to a developer's own machine.
+  renderer.debug.checkShaderErrors = ['localhost', '127.0.0.1'].includes(window.location.hostname);
   // A device that proved too slow for the finest picture is not asked again
   // while the tab is open: every switch of puzzle loads the page anew.
   let known = Infinity;

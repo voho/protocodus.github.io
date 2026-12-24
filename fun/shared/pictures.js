@@ -88,6 +88,15 @@ export function createPictures({ dialog, sound, storage = globalThis.localStorag
     store();
   });
 
+  /* A tap makes a sticker hop: buddies call out and creatures chirp. */
+  function speak({ id, x }, node) {
+    const [home, kind] = id.split('-');
+    sound.poke({ what: { 27: 'buddy', creature: 'creature' }[kind] || 'ground', place: x * 14 - 7, home });
+    node.classList.remove('fresh', 'hop');
+    node.getBoundingClientRect(); // starts the hop anew
+    node.classList.add('hop');
+  }
+
   let held = null;
   scene.addEventListener('pointerdown', (event) => {
     const node = event.target.closest('.placed');
@@ -97,7 +106,7 @@ export function createPictures({ dialog, sound, storage = globalThis.localStorag
     pictures[world].push(...pictures[world].splice(pictures[world].indexOf(item), 1));
     scene.append(node);
     choose(item);
-    held = { id: event.pointerId, item, node, dx: item.x - (event.clientX - box.left) / box.width, dy: item.y - (event.clientY - box.top) / box.height };
+    held = { id: event.pointerId, item, node, from: [event.clientX, event.clientY], moved: false, dx: item.x - (event.clientX - box.left) / box.width, dy: item.y - (event.clientY - box.top) / box.height };
     scene.setPointerCapture(event.pointerId);
     event.preventDefault();
     node.focus({ preventScroll: true });
@@ -105,6 +114,8 @@ export function createPictures({ dialog, sound, storage = globalThis.localStorag
   });
   scene.addEventListener('pointermove', (event) => {
     if (held?.id !== event.pointerId) return;
+    held.moved ||= Math.hypot(event.clientX - held.from[0], event.clientY - held.from[1]) > 5;
+    if (!held.moved) return;
     const box = scene.getBoundingClientRect(), { item, node, dx, dy } = held;
     item.x = clamp((event.clientX - box.left) / box.width + dx, 0, 1);
     item.y = clamp((event.clientY - box.top) / box.height + dy, 0, 1);
@@ -112,8 +123,9 @@ export function createPictures({ dialog, sound, storage = globalThis.localStorag
   });
   for (const type of ['pointerup', 'pointercancel']) scene.addEventListener(type, (event) => {
     if (held?.id !== event.pointerId) return;
+    const { moved, item, node } = held;
     held = null;
-    sound.pebble();
+    if (moved) sound.pebble(); else speak(item, node);
     store();
   });
 
