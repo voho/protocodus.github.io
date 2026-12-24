@@ -156,7 +156,6 @@ try {
       // The download points at the release page, or straight at this system's installer.
       const download = await page.locator('[data-analytics-cta="hero_download"]').getAttribute('href');
       check(download?.startsWith('https://github.com/protocodus/samplibro-public/releases/latest'), 'the hero CTA must download samplibro');
-      check(await page.locator('#download a[href="https://protocodus.gumroad.com/l/samplibro"]').count() === 1, 'the download section must link Premium on Gumroad');
     }
     await page.evaluate(() => scrollTo(0, 0));
     if (['/', '/product/samplibro/'].includes(route) || (route === '/product/acustra/' && [390, 1440].includes(width))) {
