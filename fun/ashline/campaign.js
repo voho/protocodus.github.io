@@ -41,7 +41,7 @@ export const SKIRMISH_MODES=[
   {id:'annihilation',name:'Annihilation',description:'Destroy every hostile nexus and construction vehicle. A side left without either loses its claim to the sector.'},
   {id:'relay',name:'Relay control',mission:'relay-control',description:'A lit relay sits at the centre of the sector. Hold it for five minutes in total, or void the rival claim. The rival contests it, and wins if it holds the relay first.'},
   {id:'lastLight',name:'Last Light',mission:'last-light',description:'No rival base, no relief. Endless waves arrive from the dark edges and grow each time. Score is seconds survived × kills ÷ 10.'},
-  {id:'spearhead',name:'Spearhead',mission:'spearhead',description:'No rival commander, but four fortified holds along the main route. Each sends sorties until it falls and pays you when it does. Break all four within forty minutes.'},
+  {id:'spearhead',name:'Spearhead',mission:'spearhead',description:'No rival commander, but four fortified holds along the main route. Each sends sorties until it falls, then pays you and gives you a forward barracks. Break all four within forty minutes.'},
 ];
 
 // The campaign plays these operations in order; finishing one unlocks the next.
@@ -602,7 +602,7 @@ export const MISSIONS={
 
   spearhead:{
     id:'spearhead',name:'Spearhead',
-    briefing:'Four fortified holds bar the main route, each stronger than the last. A standing hold keeps sending sorties; a broken one pays 500 credits. Break all four before the relief fleet lands at forty minutes.',
+    briefing:'Four fortified holds bar the main route, each stronger than the last. A standing hold keeps sending sorties; a broken one pays 500 credits and gives you a forward barracks. Break all four before the relief fleet lands at forty minutes.',
     opening:'Spearhead: four holds bar the route. Break them in turn.',
     victoryText:'The last hold is down. The route is open.',
     aiTeams:[],start:['standard','none'],credits:[2000,0],
@@ -616,11 +616,11 @@ export const MISSIONS={
       {id:'route',when:{time:1},do:[say(VALE,'Four holds on one road, and the relief fleet lands in forty minutes. Every hold we leave standing sends its garrison at us, so do not sit still.')]},
       {id:'grid',when:{time:12},do:[say(TESK,'All four holds feed from one grid. Break enough of their reactors and every gun down the road slows.')]},
       ...HOLDS.map(({id,sortie,first,every})=>({id:`sortie-${id}`,when:{time:first,every,objectiveActive:id},do:[{spawn:{team:1,units:sortie,at:id,order:'attackBase',tag:'sortie',cap:140}}]})),
-      ...HOLDS.slice(0,-1).map(({id,label})=>({id:`broken-${id}`,when:{objectiveDone:id},do:[{credits:500},say(KADE,`The ${label.toLowerCase()} is ours, and so is what they kept in it. On to the next.`)]})),
+      ...HOLDS.slice(0,-1).map(({id,label})=>({id:`broken-${id}`,when:{objectiveDone:id},do:[{credits:500},{spawn:{team:0,units:[['barracks',1]],at:id,text:`The ${label.toLowerCase()} barracks is yours. Recruit and build from here.`}},say(KADE,`The ${label.toLowerCase()} is ours, and so is what they kept in it. On to the next.`)]})),
       {id:'late',when:{time:1800},do:[say(VALE,'Ten minutes until the relief fleet lands. Whatever still stands, hit it now.')]},
     ],
     setup(s,api){
-      const strength={easy:.7,normal:1,hard:1.4}[s.difficulty];
+      const strength={easy:.5,normal:1,hard:1.2}[s.difficulty];
       for(const {id,structures,garrison} of HOLDS){
         api.clearArea(id,9);
         for(const [role,dx,dy] of structures)api.spawn(1,role,1,{at:id,dx,dy},{tag:id});
