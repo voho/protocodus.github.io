@@ -356,6 +356,12 @@ async function boot() {
   showKeys();
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
+  // three works out every light's full reflection on every pixel, the lamps
+  // that are out and the suns behind the surface too. Nothing they add is
+  // ever more than zero, so skip them, and the shadow lookup with them.
+  THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin
+    .replace(/get(Point|Directional)LightInfo\([^;]*;/g, '$&\n\t\tdirectLight.visible = directLight.visible && dot( geometryNormal, directLight.direction ) > 0.0;')
+    .replaceAll('\t\tRE_Direct( directLight', '\t\tif ( directLight.visible ) RE_Direct( directLight');
   // Shadows fade out toward the edge of the map: a big rock's would end in
   // a straight cut across whatever it falls on.
   THREE.ShaderChunk.shadowmap_pars_fragment = THREE.ShaderChunk.shadowmap_pars_fragment.replaceAll('mix( 1.0, shadow, shadowIntensity )',

@@ -548,6 +548,9 @@ meteora.pilot = createBot(7); meteora.speed = 3;
   bolts, fire and the Harrow's red lights bleed: about 1.4 ms of GPU time
   at 1440 × 900 on an Apple-silicon Mac. Settings turn the bloom off;
   `?ldr` forces the old 8-bit path.
+- A light that adds nothing to a pixel, because it is out, out of reach or
+  behind the surface, costs it next to nothing: three.js works its
+  reflection out regardless, and `js/main.js` has it skipped.
 - The belt's spatial hash is a flat grid of typed arrays, so the AI's
   rock-avoidance sweeps walk index ranges.
 - The sound bank is synthesised during loading in short slices between
