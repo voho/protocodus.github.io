@@ -3,17 +3,17 @@
 // resolution one step. If a step does not help, something else sets the pace
 // (a battery saver holding 30 frames, a busy processor), so it is undone and
 // the picture stays sharp from then on.
-const WINDOW = 90, SLOW = 1 / 40, FLOOR = 0.6;
+const WINDOW = 90, PATIENCE = 2, SLOW = 1 / 40, FLOOR = 0.5;
 
 export function createPace() {
   let sharpness = 1, frames = 0, seconds = 0, before = 0, settled = false;
   return {
     get sharpness() { return sharpness; },
-    // Takes the seconds since the last frame. A pause or a tab switch is no frame.
+    // Takes the seconds since the last frame. Half a second and more is a pause.
     measure(dt) {
-      if (settled || dt <= 0 || dt >= 0.1) return;
+      if (settled || dt <= 0 || dt > 0.5) return;
       seconds += dt;
-      if (++frames < WINDOW) return;
+      if (++frames < WINDOW && seconds < PATIENCE) return;
       const average = seconds / frames;
       frames = seconds = 0;
       if (before && average > before * 0.92) {

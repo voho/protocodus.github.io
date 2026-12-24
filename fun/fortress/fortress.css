@@ -94,12 +94,14 @@ button:disabled { cursor: default; }
 }
 #battlefield[data-zoomed='true'] { cursor: grab; }
 #battlefield[data-zoomed='true']:active { cursor: grabbing; }
-#battlefield:focus-visible { outline-offset: -3px; }
+/* A ring around the whole screen reads as a glitch. The hint at the crew shows the focus instead. */
+#battlefield:focus-visible { outline: none; }
+main:has(#battlefield:focus-visible) .aim-hint { border-color: #ffe0a2; box-shadow: 0 0 0 1px #ffe0a2; }
 
 #hud {
   position: fixed; z-index: 3; top: max(.55rem, env(safe-area-inset-top)); left: 50%;
   transform: translateX(-50%); width: min(63rem, calc(100% - 1.2rem - env(safe-area-inset-left) - env(safe-area-inset-right)));
-  display: grid; gap: .3rem; pointer-events: none;
+  display: grid; grid-template-columns: minmax(0,1fr); gap: .3rem; pointer-events: none;
 }
 .hud-panel { pointer-events: auto; border: 1px solid #88754f; border-radius: .42rem;
   background: linear-gradient(115deg, #293029f7, #191f1df7 67%, #242924f7);
@@ -138,14 +140,14 @@ a.option:hover { background: #dac28c20; color: #fff2d1; }
 .picker select { color: #f5eddd; font: 620 .77rem var(--sans); background: #1a221e; border: 1px solid #756a52;
   border-radius: .25rem; min-height: 1.98rem; padding: .15rem .34rem; cursor: pointer; }
 .round-actions { gap: .28rem; margin-left: auto; }
-.nav-button { padding: .25rem .55rem; }
+.nav-button { padding: .25rem .55rem; white-space: nowrap; }
 .new-fort { border-color: #87734e; background: #ad8a4d1c; color: #f2d69f; }
 .siege-summary { gap: .6rem; padding: .12rem .62rem; min-height: 1.9rem; }
 .siege-toggle { min-height: 1.65rem; padding: .15rem .25rem; color: #f1dec0; font: 700 .85rem var(--display); }
 .conditions { gap: .5rem; color: #d1cbbb; font-size: .7rem; text-transform: capitalize; white-space: nowrap; }
 .conditions > span + span::before { content: '·'; color: #948d77; padding-right: .5rem; }
 #wind-label { color: #e4c990; }
-#objective { color: #dfce9d; font-size: .65rem; }
+#objective { display: flex; align-items: center; gap: .3rem; color: #dfce9d; font-size: .7rem; }
 .stats { gap: .7rem; margin-left: auto; white-space: nowrap; }
 .stat { gap: .22rem; }
 .stat > div { gap: .32rem; }
@@ -204,7 +206,7 @@ input[type='range'] {
   appearance: none;
   accent-color: var(--gold);
   width: 100%;
-  height: .99rem;
+  height: 1.3rem;
   padding: 0;
   margin: 0;
   background: transparent;
@@ -260,7 +262,6 @@ dialog {
 }
 dialog::backdrop { background: #0a1112b0; backdrop-filter: blur(3px); }
 .dialog-inner { position: relative; padding: 1.85rem; }
-.close-dialog { position: absolute; right: .84rem; top: .84rem; border-color: var(--line); background: #222824; }
 .modal-kicker { display: flex; align-items: center; gap: .45rem; color: var(--gold); }
 .modal-kicker .icon { width: 1rem; height: 1rem; }
 dialog h2 { margin: .63rem 2.2rem 1rem 0; font: 700 1.8rem/1.16 var(--display); letter-spacing: -.025em; }
@@ -268,6 +269,22 @@ dialog p, dialog li { margin: 0 0 .7rem; color: #e2decd; font-size: .88rem; line
 dialog b { color: #f8e9c6; }
 dialog ol { padding-left: 1.2rem; margin: .9rem 0 1rem; }
 dialog li { padding-left: .12rem; }
+.close-dialog { position: sticky; z-index: 1; float: right; top: .84rem; margin: -1rem -1rem 0 0; border-color: var(--line); background: #222824; }
+#overlay { width: min(46rem, calc(100% - 1.6rem)); }
+#overlay h3 { margin: 1.3rem 0 .6rem; padding-top: 1rem; border-top: 1px solid var(--line); font: 700 1.12rem/1.2 var(--display); color: #f8e8bd; }
+.rules { margin: 0; padding-left: 1.1rem; }
+.rules li { margin-bottom: .4rem; }
+.rules li::marker { color: var(--gold); }
+.lessons { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(17rem,100%),1fr)); gap: .9rem 1.4rem; margin: 0; padding: 0; list-style: none; }
+.lessons li { display: flex; align-items: flex-start; gap: .75rem; margin: 0; padding: 0; font-size: .82rem; line-height: 1.45; }
+.lessons img { flex: none; width: 3rem; height: 3rem; padding: .2rem; object-fit: contain; border: 1px solid #6e6a51; border-radius: .35rem; background: radial-gradient(circle at 50% 40%,#4b5344,#2a312a); }
+.lessons b { display: flex; justify-content: space-between; font-size: .9rem; }
+.lessons em { font: 620 .74rem/1.8 var(--mono); color: #f8d087; }
+.keys { display: flex; flex-wrap: wrap; gap: .5rem 1.3rem; margin: .9rem 0 0; font-size: .8rem; }
+.keys div { display: flex; align-items: center; gap: .45rem; }
+.keys dd { margin: 0; color: #e2decd; }
+kbd { display: inline-block; min-width: 1.6rem; padding: .18rem .4rem; text-align: center; border: 1px solid #857552; border-bottom-width: 2px; border-radius: .25rem; background: #1a211d; color: #f7ebcf; font: 650 .74rem var(--mono); }
+#overlay .primary-button { margin-top: 1.1rem; }
 .primary-button, .secondary-button { padding: .65rem .95rem; font: 650 .8rem var(--sans); }
 .secondary-button { background: #373b32; border: 1px solid #74705b; border-radius: .28rem; }
 .secondary-button:hover { background: #45483b; }
@@ -281,6 +298,15 @@ dialog li { padding-left: .12rem; }
 #prep-progress::-webkit-progress-bar { background: #121a17; }
 #prep-progress::-webkit-progress-value { background: var(--gold); }
 #prep-progress::-moz-progress-bar { background: var(--gold); }
+/* A fort that takes longer than a blink gets a sign that it is on its way. */
+.raising { position: fixed; inset: 0; z-index: 7; display: none; place-items: center; background: #10181699; }
+main[aria-busy] ~ .raising { display: grid; animation: raising .25s .18s ease-out both; }
+.raising p { display: flex; align-items: center; gap: .8rem; margin: 0; padding: .9rem 1.4rem 1.15rem; position: relative; overflow: hidden;
+  border: 1px solid #a48a5999; border-radius: .5rem; background: #1f2621f2; box-shadow: 0 .8rem 2.4rem #0008; color: var(--ivory); font: 650 1.1rem var(--display); }
+.raising .crest { width: 1.7rem; height: 2rem; }
+.raising p::after { content: ''; position: absolute; left: 0; bottom: 0; width: 40%; height: 3px; background: var(--gold); animation: raising-bar 1.1s linear infinite; }
+@keyframes raising { from { opacity: 0; } }
+@keyframes raising-bar { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
 .march-title { margin: 0; font: 650 .92rem/1.15 var(--display); color: #f2d69f; }
 .march-title small { display: block; font: 600 .62rem/1.3 var(--sans); color: var(--muted); }
 #objective .icon { width: .72rem; height: .72rem; color: var(--gold); vertical-align: -.08rem; }
@@ -306,6 +332,7 @@ body:has(.end-replay:not([hidden])) #aim-hint { visibility: hidden; }
 .star-row .won { color: #ffd166; }
 .star-row.large { gap: .5rem; margin: .2rem 0 .7rem; }
 .star-row.large svg { width: 3.6rem; height: 3.6rem; }
+#result p.oath:not(.kept) .icon { color: #8b7f6d; }
 #result .star-row .won { animation: star-in .5s cubic-bezier(.2,1.7,.4,1) backwards; }
 #result .star-row .won:nth-child(2) { animation-delay: .22s; }
 #result .star-row .won:nth-child(3) { animation-delay: .44s; }
@@ -414,6 +441,7 @@ p.lesson:not(:has(img)) { display: block; }
   .march-button { grid-column: 2; }
 }
 @media (max-width: 760px) {
+  .round-actions span { display: none; }
   .map-bar { flex-wrap: wrap; gap: .3rem .55rem; padding-block: .4rem; }
   .map-bar .crest { width: 1.3rem; height: 1.6rem; }
   .map-bar h2 { font-size: 1.08rem; }
@@ -471,7 +499,7 @@ p.lesson:not(:has(img)) { display: block; }
   .slider { grid-template-columns: 4.35rem minmax(1.3rem,1fr); }
   .slider .icon { display: none; }
 }
-@media (max-width: 650px) {
+@media (max-width: 650px), (max-width: 840px) and (orientation: portrait) {
   .brand { border: 0; padding: 0; }
   .brand h1 { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
   .stat-art { width: .96rem; height: .96rem; }
@@ -479,48 +507,56 @@ p.lesson:not(:has(img)) { display: block; }
   .aim-controls { border: 0; padding: 0; gap: .65rem; }
   .sliders { display: flex; gap: .55rem; }
   .slider { display: block; flex: 1; min-width: 0; }
-  .launch-control { min-width: 8.1rem; }
-  .ammo { height: 2.7rem; }
-  .ammo-art { height: 1.6rem; }
+  .launch-control { min-width: 8.6rem; }
+  .ammo { height: 3.7rem; }
+  .ammo-art { height: 2.1rem; }
+  .fire-button { min-height: 2.9rem; }
+  .dialog-inner { padding: 1.35rem 1.15rem; }
+  .close-dialog { margin: -.6rem -.4rem 0 0; }
+  .slider label { font-size: .76rem; }
+  .slider output { font-size: .76rem; }
+  .menu-toggle, .round-actions button, .option, .view-btn, .zoom-readout, .picker select { min-height: 2.7rem; }
+  .view-btn { min-width: 2.7rem; }
+  .slider input { height: 2rem; }
   .shortcut { display: none; }
   .conditions { gap: .25rem; font-size: .62rem; }
   .conditions > span + span::before { padding-right: .25rem; }
   #objective { font-size: .61rem; }
-  .round-actions span { display: none; }
   .march-title { font-size: .74rem; }
-  .round-actions button { min-width: 2.2rem; padding: .28rem; }
+  .round-actions button { min-width: 2.7rem; padding: .28rem; }
   .stat > div { gap: 0; }
 }
 @media (max-width: 450px) {
   #hud { top: max(.25rem,env(safe-area-inset-top)); width: calc(100% - .45rem - env(safe-area-inset-left) - env(safe-area-inset-right)); gap:.18rem; }
   .game-panel { padding: .18rem .3rem; gap: .24rem; }
   .brand .crest { width: 1.28rem; height: 1.65rem; }
+  .setup, .picker { min-width: 0; }
   .setup { gap: .24rem; }
   .picker { flex-direction: column; align-items: flex-start; gap: .04rem; }
   .picker > span { padding-left: .2rem; font-size: .53rem; }
-  .picker select { min-height: 1.72rem; padding: .1rem; font-size: .70rem; }
+  .picker select { min-height: 2.1rem; padding: .1rem; font-size: .74rem; }
   .menu-toggle { padding-inline: .25rem; gap: .28rem; }
   .round-actions { gap: .05rem; }
-  .round-actions button { min-width: 2rem; }
   .siege-summary { gap: .3rem; padding-inline: .35rem; flex-wrap: wrap; row-gap: .04rem; }
-  .stats { gap: .4rem; }
-  .stat { gap: .09rem; }
-  .stat strong { font-size: .64rem; }
+  .stats { flex: 0 0 calc(100% - 6rem); justify-content: flex-end; gap: .6rem; }
+  .stat { gap: .2rem; }
+  .stat-art { width: 1.15rem; height: 1.15rem; }
+  .stat strong { font-size: .8rem; }
+  .conditions { order: 1; font-size: .7rem; }
   #phase-label, #weather-label::before { display: none; }
-  #objective:not([hidden]) { order: 1; flex-basis: 100%; }
-  .console { padding: .26rem .34rem .32rem; }
+  #objective { order: 2; margin-left: auto; font-size: .7rem; }
+  .console { padding: .35rem .34rem .45rem; }
   .ammo-grid { gap: .16rem; }
-  .ammo { height: 2.75rem; padding-bottom: .14rem; }
-  .ammo-name { font-size: .57rem; white-space: normal; line-height: 1; }
-  .ammo-art { height: 1.44rem; }
-  .cost { font-size: .52rem; right: .12rem; }
-  .fire-button { min-height: 1.82rem; }
+  .ammo { padding-block: .5rem .2rem; }
+  .ammo-name { font-size: .6rem; white-space: normal; line-height: 1.05; }
+  .cost { font-size: .62rem; right: .12rem; }
 }
 @media (max-width: 360px) {
   .game-panel { gap: .2rem; padding-inline: .25rem; }
   .game-panel .brand { display: none; }
-  .style-picker select { width: 5rem; }
-  .round-actions button { min-width: 1.8rem; padding: .2rem; }
+  .picker select { width: 100%; }
+  .round-actions { flex: none; }
+  .round-actions button { min-width: 2.2rem; padding: .2rem; }
 }
 @media (max-height: 480px) and (orientation: landscape) {
   #hud { top: max(.18rem,env(safe-area-inset-top)); gap: .12rem; }
@@ -530,12 +566,30 @@ p.lesson:not(:has(img)) { display: block; }
   .sliders { display: grid; gap: .02rem; }
   .slider { display: grid; }
   .launch-control { min-width: 0; }
-  .ammo { height: 2.38rem; padding-inline: 0; }
+  .state { position: absolute; clip-path: inset(50%); }
+  .launch-control { align-self: stretch; }
+  .ammo { height: 2.9rem; padding-inline: 0; }
   .ammo-name { font-size: min(.62rem,1vw); letter-spacing: -.03em; }
-  .ammo-art { height: 1.45rem; }
-  .siege-summary { min-height: 1.55rem; }
-  .menu-toggle { min-height: 1.6rem; }
+  .ammo-art { height: 1.75rem; }
+  .siege-summary { min-height: 1.8rem; }
+  .menu-toggle, .round-actions button, .picker select { min-height: 2.1rem; }
+  .siege-toggle { min-height: 1.8rem; }
+  .slider input { height: 1.4rem; }
+  #objective { white-space: nowrap; }
   .shortcut { display: none; }
+}
+/* A fingertip covers what a mouse pointer only touches. */
+@media (pointer: coarse) {
+  .keys { display: none; }
+  input[type='range']::-webkit-slider-thumb { width: 1.05rem; height: 1.35rem; margin-top: calc(2px - .675rem); border-radius: .25rem; }
+  input[type='range']::-moz-range-thumb { width: 1.05rem; height: 1.35rem; border-radius: .25rem; }
+  input[type='range'] { height: 1.4rem; }
+  dialog .icon-button { min-width: 2.7rem; min-height: 2.7rem; }
+}
+@media (max-width: 700px) and (max-height: 480px) and (orientation: landscape) {
+  .console { grid-template-columns: minmax(0,1.35fr) minmax(13.4rem,1fr); }
+  .fire-button { min-width: 0; width: 5.2rem; font-size: .74rem; }
+  .fire-button .icon, #phase-label, #weather-label::before { display: none; }
 }
 @media (min-width: 2000px) and (min-height: 900px) { :root { font-size: clamp(18px, .8vw, 24px); } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; } .siege-banner { animation: banner 7s step-end both !important; } .feat-toast { animation: toast 5.5s step-end both !important; } }

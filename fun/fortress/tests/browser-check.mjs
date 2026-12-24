@@ -597,11 +597,13 @@ async function checkCampaign(browser, errors) {
   await map.getByRole('button', { name: /^Siege 1, Harvest Gate/ }).click();
   await map.getByRole('button', { name: 'Begin siege' }).click();
   await map.waitFor({ state: 'hidden' });
+  await settled();
   const { chest } = await page.evaluate(async () => (await import('./campaign.js')).SIEGES[0]);
   assert.equal(await page.locator('#spent').textContent(), '0 / ' + 5 * Math.round(chest * 1.1 / 5), 'The upgrade fills the chest');
   await page.getByRole('button', { name: 'War map' }).click();
   await map.getByRole('button', { name: 'Free siege' }).click();
   await map.waitFor({ state: 'hidden' });
+  await settled();
   assert.match(page.url(), /#small\/[0-9a-z]+\/v4$/);
   assert.equal(await page.locator('.ammo:visible').count(), 9, 'A free siege has every shot');
   await page.goto(url + '?locked#march/20');
@@ -658,6 +660,7 @@ async function checkRaid(page, map, settled) {
   await page.getByRole('button', { name: 'War map' }).click();
   await map.getByRole('button', { name: 'Long Raid · best 5' }).click();
   await map.waitFor({ state: 'hidden' });
+  await settled();
   assert.match(page.url(), /#raid$/);
   assert.equal(await page.locator('#spent').textContent(), '0 / 1900', 'A raid resumes with the gold it had');
   assert.ok(await page.locator('#restart-button').isHidden(), 'A raid has no second tries');
