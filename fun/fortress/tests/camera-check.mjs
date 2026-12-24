@@ -230,7 +230,8 @@ for (const [width, height, top, bottom] of [
     let view = base,
       maxPanRate = 0,
       maxZoomRate = 0;
-    for (let frame = 0; frame < 900; frame++) {
+    // The garrison answers with a fire pot after seven seconds; the way home starts after that.
+    for (let frame = 0; frame < 960; frame++) {
       // The two high arcs use the extended draw. The middle shot lands on the
       // approach and gives the camera a visible impact while the others fly.
       if (frame === 0 || frame === 20) assert.ok(sim.fire('small-stone', 70, 100));

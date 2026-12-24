@@ -75,6 +75,31 @@ export const LOOKS = {
     dust: { amount: 1, tint: [1, 0.86, 0.66] },
   },
 
+  // The Kalavryta front: a charged cloud, lit from inside in violet and
+  // steel, the sun a pale smear behind it.
+  front: {
+    sky: {
+      seed: 52,
+      galaxy: { normal: [0.2, 0.9, 0.4], band: 0.4 },
+      stars: 0.5,
+      nebulae: [
+        { kind: 'reflection', at: [0.1, 0.15, -0.98], radius: 0.8, gain: 0.7, tint: [0.6, 0.65, 1.5] },
+        { kind: 'emission', at: [-0.7, 0.1, 0.7], radius: 0.7, gain: 0.55, tint: [0.75, 0.4, 1.4] },
+        { kind: 'reflection', at: [0.8, -0.2, 0.55], radius: 0.6, gain: 0.5, tint: [0.4, 0.8, 1.3] },
+        { kind: 'dark', at: [0.35, 0.05, -0.93], radius: 0.35, gain: 0.9 },
+        { kind: 'dark', at: [-0.4, -0.2, 0.89], radius: 0.3, gain: 0.9 },
+      ],
+      veils: [
+        { a: [0.3, 0.25, 0.75], b: [0.15, 0.35, 0.6], gain: 0.1 },
+        { a: [0.45, 0.2, 0.6], b: [0.2, 0.2, 0.55], gain: 0.06 },
+      ],
+      planet: null,
+      sun: { dir: [0.5, 0.6, -0.62], colour: [0.85, 0.88, 1], corona: [0.6, 0.62, 1], size: 0.9, glow: 0.6 },
+    },
+    light: { sun: { colour: 0xc8ccff, intensity: 4.4 }, hemi: { sky: 0x9a94e6, ground: 0x4a4a80, intensity: 0.9 }, ambient: 0.08, environment: 0.6 },
+    dust: { amount: 1.5, tint: [0.66, 0.68, 1] },
+  },
+
   // Kalavryta Deep: dense and dark. Dust walls off half the sky, the
   // Milky Way is a smear, and the sun a dull coin behind you.
   kalavryta: {

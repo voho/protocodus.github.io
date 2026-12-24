@@ -5,6 +5,7 @@
    and write is wrapped: private browsing, a full quota or a corrupt record
    just means a fresh campaign, never a crash. */
 
+import { SECTORS } from './sectors.js';
 import m01 from './missions/m01.js';
 import m02 from './missions/m02.js';
 import m03 from './missions/m03.js';
@@ -17,10 +18,12 @@ import m09 from './missions/m09.js';
 import m10 from './missions/m10.js';
 import training from './missions/training.js';
 import m11 from './missions/m11.js';
+import m12 from './missions/m12.js';
 import { DEFAULT_DIFFICULTY, DIFFICULTIES } from './difficulty.js';
 import { HULLS } from './catalog.js';
 import { PRIMARIES, PLAYER_SECONDARIES, REACTORS, defaultLoadout, normalizeLoadout } from './loadout.js';
 import { CASE_FILE } from './story.js';
+import { COURSES } from './races.js';
 
 /* The campaign: ten missions, flown in order. */
 export const MISSIONS = [m01, m02, m03, m04, m05, m06, m07, m08, m09, m10];
@@ -29,12 +32,12 @@ export const MISSIONS = [m01, m02, m03, m04, m05, m06, m07, m08, m09, m10];
    The Well, between the foreman's death and the Narrows. They earn medals,
    commendations and evidence for the case file, but no unlocks, and the
    campaign does not wait for them. */
-export const SPECIAL_OPS = [m11];
+export const SPECIAL_OPS = [m12, m11];
 /* Flight training: flown from the menu, before or between missions; it
    counts for nothing in the campaign. */
 export const TRAINING = training;
 export const missionById = id => MISSIONS.find(m => m.id === id) ?? SPECIAL_OPS.find(m => m.id === id) ?? (id === 'training' ? TRAINING : null);
-export const missionLabel = m => (m.training ? 'Training' : m.special ? 'Special operation' : `Mission ${m.number}`);
+export const missionLabel = m => (m.race ? 'Race' : m.training ? 'Training' : m.special ? 'Special operation' : `Mission ${m.number}`);
 
 /* What is in service once `done` missions have been won. */
 const SCHEDULE = [
@@ -44,6 +47,9 @@ const SCHEDULE = [
   { hulls: ['anvil'], primaries: ['breaker'], secondaries: ['lance'] },
   { secondaries: ['swarm'], reactors: ['forge'] },
   { primaries: ['ion'], reactors: ['aegis'] },
+  { primaries: ['hail'] },
+  { primaries: ['firefly'] },
+  { secondaries: ['undertow'] },
 ];
 export function unlockedAfter(done) {
   const u = { hulls: [], primaries: [], secondaries: [], reactors: [] };
@@ -113,7 +119,15 @@ export const COMMENDATIONS = [
   { id: 'gold', name: 'Gold Wing', text: 'Earn a gold medal.', test: r => r.medal === 'gold' },
   { id: 'ace-diff', name: 'Iron Nerve', text: 'Win any mission on Ace.', test: r => r.won && r.difficulty === 'ace' },
   { id: 'well', name: 'Lifeline', text: 'Bring every hulk out of the Well.', test: r => r.won && r.id === 'm11' && r.objectives.some(o => o.id === 'all' && o.state === 'done') },
+  { id: 'rod', name: 'Full of Sky', text: 'Deliver three charges at once in Lightning Rod.', test: r => r.won && !!r.flags?.trio },
   { id: 'mercy', name: 'Long Mercy', text: 'Finish the campaign.', test: r => r.won && r.id === 'm10' },
+  { id: 'showman', name: 'Showman', text: 'Ten kills with style in one flight.', test: r => r.stats.styleKills >= 10 },
+  { id: 'tenth', name: 'Tenth Wave', text: 'Reach the tenth wave of Survival.', test: r => r.wave >= 10 },
+  { id: 'today', name: 'Today of All Days', text: 'Reach the seventh wave of a daily run.', test: r => r.daily && r.wave >= 7 },
+  { id: 'storm', name: 'Rainmaker', text: 'Bring lightning down on eight Harrow in one run.', test: r => r.stats.struck >= 8 },
+  { id: 'fronts', name: 'Every Front', text: 'Reach the fifth wave in every Survival sector.', test: (r, p) => Object.keys(SECTORS).every(k => p.sectors[k] >= 5) },
+  { id: 'racer', name: 'Between the Rocks', text: 'Win gold in a race.', test: r => r.race?.medal === 'gold' },
+  { id: 'grandprix', name: 'Grand Tour', text: 'Gold on every race course.', test: (r, p) => !!r.race && Object.keys(COURSES).every(k => p.races[k]?.medal === 'gold') },
   { id: 'allgold', name: 'Perpetua\'s Own', text: 'Gold on every mission.', test: (r, p) => MISSIONS.every(m => p.best[m.id]?.medal === 'gold') },
 ];
 
@@ -123,7 +137,7 @@ const KEY = 'meteora.campaign.v1';
 export function freshProgress() {
   return {
     version: 1, difficulty: DEFAULT_DIFFICULTY, won: [], best: {}, loadouts: {}, commendations: {},
-    total: 0, seenPrologue: false, survival: {}, lastPlayed: null, caseFile: [], done: [],
+    total: 0, seenPrologue: false, survival: {}, sectors: {}, races: {}, daily: null, lastPlayed: null, caseFile: [], done: [],
   };
 }
 const medalRank = { gold: 3, silver: 2, bronze: 1 };
@@ -138,7 +152,9 @@ export function loadProgress(storage) {
     p.done = Array.isArray(p.done) ? p.done.filter(id => SPECIAL_OPS.some(m => m.id === id)) : [];
     if (!DIFFICULTIES[p.difficulty]) p.difficulty = DEFAULT_DIFFICULTY;
     if (typeof p.total !== 'number' || !Number.isFinite(p.total)) p.total = 0;
-    for (const k of ['best', 'loadouts', 'commendations', 'survival']) if (!p[k] || typeof p[k] !== 'object') p[k] = {};
+    for (const k of ['best', 'loadouts', 'commendations', 'survival', 'sectors', 'races']) if (!p[k] || typeof p[k] !== 'object') p[k] = {};
+    // The daily run's best, { day, score, wave }.
+    if (!p.daily || typeof p.daily.day !== 'string' || !Number.isFinite(p.daily.score)) p.daily = null;
     const known = new Set(CASE_FILE.map(c => c.id));
     p.caseFile = Array.isArray(p.caseFile) ? p.caseFile.filter(id => known.has(id)) : [];
     // A campaign saved before the case file: what its wins already found.
@@ -161,9 +177,37 @@ export function isAvailable(progress, mission) {
 }
 
 export function loadoutFor(progress, mission) {
-  const saved = progress.loadouts[mission?.id] ?? progress.loadouts.last;
+  // A race is flown in the fast ship, not whatever the last mission needed.
+  const saved = progress.loadouts[mission?.id] ?? (mission?.race ? null : progress.loadouts.last);
   const base = saved ?? mission?.recommend ?? defaultLoadout('kestrel');
   return normalizeLoadout(base, unlockedFor(progress, mission));
+}
+
+function commend(progress, results) {
+  const out = [];
+  for (const c of COMMENDATIONS) {
+    if (progress.commendations[c.id]) continue;
+    let earned = false;
+    try { earned = !!c.test(results, progress); } catch { earned = false; }
+    if (earned) { progress.commendations[c.id] = Date.now(); out.push(c); }
+  }
+  return out;
+}
+
+/* The same for a Survival run, flown in `sector` to `wave`: the furthest
+   wave reached in each sector is kept. */
+export function recordRun(progress, results) {
+  progress.sectors[results.sector] = Math.max(progress.sectors[results.sector] ?? 0, results.wave);
+  return { newBest: false, unlocks: [], commendations: commend(progress, results) };
+}
+
+/* A race flown to the end, `race` { id, time, medal, hull }: the best time
+   on each course is kept. */
+export function recordRace(progress, results, race) {
+  const best = progress.races[race.id];
+  const newBest = !best || race.time < best.time;
+  if (newBest) progress.races[race.id] = { time: race.time, medal: race.medal, hull: race.hull };
+  return { newBest, unlocks: [], commendations: commend(progress, { ...results, won: false, race }) };
 }
 
 /* Fold a finished mission's results into the progress. Returns what changed,
@@ -190,12 +234,7 @@ export function recordResult(progress, results) {
     // Total score counts each mission's best once.
     progress.total = Object.values(progress.best).reduce((s, b) => s + (b.score ?? 0), 0);
   }
-  for (const c of COMMENDATIONS) {
-    if (progress.commendations[c.id]) continue;
-    let earned = false;
-    try { earned = !!c.test(results, progress); } catch { earned = false; }
-    if (earned) { progress.commendations[c.id] = Date.now(); out.commendations.push(c); }
-  }
+  out.commendations = commend(progress, results);
   // The case file: what this mission found, and what it could have.
   out.evidence = [];
   out.missed = [];

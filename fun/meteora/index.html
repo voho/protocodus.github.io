@@ -26,6 +26,9 @@
   <script type="importmap">
     { "imports": { "three": "/assets/vendor/three/three.module.min.js" } }
   </script>
+  <link rel="modulepreload" href="/assets/vendor/three/three.module.min.js">
+  <link rel="modulepreload" href="/assets/vendor/three/three.core.min.js">
+  <link rel="modulepreload" href="./js/main.js">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -97,6 +100,8 @@
         <button type="button" class="menu-item" data-action="training" data-analytics-cta="menu_flight_training" data-analytics-action="start_training">Flight training</button>
         <button type="button" class="menu-item" data-action="missions" data-analytics-cta="menu_missions" data-analytics-action="open_missions">Missions</button>
         <button type="button" class="menu-item" data-action="survival" data-analytics-cta="menu_survival" data-analytics-action="start_survival">Survival</button>
+        <button type="button" class="menu-item" data-action="races" data-analytics-cta="menu_races" data-analytics-action="open_races">Races</button>
+        <button type="button" class="menu-item" data-action="daily" data-analytics-cta="menu_daily_run" data-analytics-action="start_daily_run">Daily run <span data-daily-label></span></button>
         <button type="button" class="menu-item" data-action="codex" data-analytics-cta="menu_codex" data-analytics-action="open_codex">Codex</button>
         <button type="button" class="menu-item" data-action="settings" data-analytics-cta="menu_settings" data-analytics-action="open_settings">Settings</button>
       </nav>
@@ -178,6 +183,7 @@
     <div class="hangar-panel">
       <p class="eyebrow" data-hangar-eyebrow>Hangar</p>
       <h2 class="title" id="meteora-hangar">Loadout</h2>
+      <div data-hangar-sectors></div>
       <h3 class="section">Hull</h3>
       <div class="choices hulls" data-hangar-hulls></div>
       <h3 class="section">Guns</h3>
@@ -192,6 +198,7 @@
       <h3 class="ship-name" data-hangar-name></h3>
       <p class="blurb" data-hangar-blurb></p>
       <div class="stats" data-hangar-stats></div>
+      <div class="liveries" role="group" aria-label="Paint" data-hangar-liveries></div>
       <div class="advice" data-hangar-advice></div>
     </div>
     <div class="hangar-bar">
@@ -208,22 +215,41 @@
     <div class="panel wide sheet pause">
       <p class="eyebrow" data-pause-eyebrow>Holding position</p>
       <h2 class="title" id="meteora-pause">Paused</h2>
+      <p class="warn turn">Turn your phone on its side to fly.</p>
       <div class="tabs" role="tablist" data-pause-tabs>
         <button type="button" class="tab" role="tab" aria-selected="true" data-pane="mission" data-analytics-cta="pause_tab_mission" data-analytics-action="select_tab">Mission</button>
         <button type="button" class="tab" role="tab" aria-selected="false" data-pane="controls" data-analytics-cta="pause_tab_controls" data-analytics-action="select_tab">Controls</button>
         <button type="button" class="tab" role="tab" aria-selected="false" data-pane="settings" data-analytics-cta="pause_tab_settings" data-analytics-action="select_tab">Settings</button>
       </div>
       <div class="sheet-body">
-        <div data-pane-body="mission"><ul class="objectives" data-pause-objectives></ul><p class="fails" data-pause-fails hidden></p></div>
+        <div data-pane-body="mission"><ul class="objectives" data-pause-objectives></ul><p class="fails" data-pause-fails hidden></p><p class="build" data-pause-build hidden></p></div>
         <div data-pane-body="controls" hidden><div class="keys" data-keys role="group" aria-label="Controls"></div></div>
         <div data-pane-body="settings" hidden><div class="settings" data-settings-form></div></div>
       </div>
       <div class="go">
         <button class="launch" type="button" data-action="resume" data-analytics-cta="pause_resume" data-analytics-action="resume">Resume <span aria-hidden="true">↗</span></button>
+        <button class="ghost" type="button" data-action="photo" data-analytics-cta="pause_photo" data-analytics-action="open_photo_mode">Photo</button>
         <button class="ghost" type="button" data-action="restart" data-analytics-cta="pause_restart" data-analytics-action="restart">Restart</button>
         <button class="ghost" type="button" data-action="abort" data-analytics-cta="pause_abort" data-analytics-action="abort">Abort</button>
         <span class="hint"><kbd>Esc</kbd> resumes</span>
       </div>
+    </div>
+  </section>
+
+  <section class="screen photo" data-screen="photo" aria-label="Photo mode">
+    <div class="photo-bar">
+      <span class="hint">Drag to look round · scroll to move · Shift and scroll for the lens</span>
+      <button class="launch" type="button" data-action="savePhoto" data-analytics-cta="photo_save" data-analytics-action="save_photo">Save picture</button>
+      <button class="ghost" type="button" data-action="closePhoto" data-analytics-cta="photo_close" data-analytics-action="navigate_back">Back</button>
+    </div>
+  </section>
+
+  <section class="screen draft" data-screen="draft" role="dialog" aria-modal="true" aria-labelledby="meteora-draft">
+    <div class="draft-body">
+      <p class="eyebrow" data-draft-eyebrow></p>
+      <h2 class="title" id="meteora-draft">Choose one</h2>
+      <div class="cards three" data-draft-cards></div>
+      <p class="hint" data-draft-build></p>
     </div>
   </section>
 
@@ -244,6 +270,7 @@
           <div>
             <h3 class="section">Record</h3>
             <dl class="record" data-debrief-record></dl>
+            <p class="build" data-debrief-build hidden></p>
           </div>
         </div>
         <div class="awards" data-debrief-awards></div>
@@ -252,6 +279,7 @@
       <div class="go">
         <button class="launch" type="button" data-action="debriefNext" data-debrief-next data-analytics-cta="debrief_next" data-analytics-action="debrief_next">Continue <span aria-hidden="true">→</span></button>
         <button class="ghost" type="button" data-action="replay" data-analytics-cta="debrief_replay" data-analytics-action="replay">Replay</button>
+        <button class="ghost" type="button" data-action="share" data-debrief-share hidden data-analytics-cta="debrief_share" data-analytics-action="copy_result">Copy result</button>
         <button class="ghost" type="button" data-action="debriefHangar" data-analytics-cta="debrief_hangar" data-analytics-action="open_hangar">Change loadout</button>
         <button class="ghost" type="button" data-action="menu" data-analytics-cta="debrief_menu" data-analytics-action="open_menu">Menu</button>
       </div>

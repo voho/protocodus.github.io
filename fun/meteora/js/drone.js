@@ -93,6 +93,7 @@ export function stepTender(world, drone, dt) {
       T.restock = 1 / TENDER.restock;
       const bank = patient.banks.find(b => b.count < b.max);
       if (bank) bank.count++;
+      if (patient.flares) patient.flares.count = patient.flares.max;
     }
     const stocked = !patient.banks || patient.banks.every(b => b.count >= b.max);
     if (patient.hull >= goal - 1e-6 && stocked && T.t > 2) {

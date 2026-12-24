@@ -176,7 +176,10 @@ export const GRADE = {
      velocity, so a jump keeps whatever the takeoff earned and loses it again
      with the landing. */
   blurSpan: 10,
-  blurAmount: 0.007,
+  /* Down a third: at a hundred and forty kilometres an hour the old strength
+     smeared the whole forest either side into grey, and the forest going by
+     sharp is a better speed cue than the forest gone. */
+  blurAmount: 0.0045,
 };
 
 /* The only sky colour anything outside `weather.js` needs: the haze the
@@ -1000,6 +1003,41 @@ export const TERRAIN = {
     sweep: 0.45,
     taper: 0.3,
     mask: 4,
+    /* One slot in every block of `every` is built instead: a tall cut kicker,
+       straight and symmetrical, dressed by bigair.js so it is seen from the
+       gate above. It stands only where the run stays under a flight of
+       `clearAhead` metres; where it does not, the slot keeps its natural hit. */
+    kicker: {
+      every: 5,
+      halfWidth: 8,
+      rise: [2.7, 3.7],
+      lip: 0.5,
+      lee: 0.62,
+      crownSlope: 2.25,
+      clearAhead: [40, 75, 110],
+    },
+  },
+
+  /* A halfpipe: two walls of built snow either side of the racing line, from
+     one gate to the next. One slot in every block of `every` that has the
+     length and the width for it. The floor stays the piste it was; a wall is
+     an arc `angle` radians steep at the lip, a deck, and a back slope down to
+     the hill. The walls come up over `rampIn` and go down over `rampOut`. */
+  pipe: {
+    from: 3,
+    every: 7,
+    length: 90,         // the shortest worth building
+    margin: [16, 14],   // from the gate above, and to the one below
+    floor: 4.2,         // half-width that stays flat
+    height: 3.4,
+    angle: 1.08,
+    deck: 2.6,
+    back: 7,
+    rampIn: 24,
+    rampOut: 14,
+    edge: 13,           // this far off the line must still be the corridor
+    comeDown: 1.7,      // metres inside the lip a flight off a wall is aimed at
+    rising: 2.5,        // m/s off the wall before it counts as a launch
   },
 
   /* The mesh that carries all of it.
@@ -1695,6 +1733,19 @@ export const RIDER = {
   popMax: 6.4,
   // Keep the timing window forgiving, with a small premium on leg effort.
   // This never multiplies the momentum already supplied by the ramp.
+  /* Rails (rails.js). `railCatch` is wider than any board and that is the
+     point: the lens stands six metres back, and a rail that has to be hit to
+     the centimetre is a rail nobody lands on. `railDraw` is how far to the
+     side a falling rider is still eased over the top of one. */
+  railMinSpeed: 4,
+  railAlign: 0.80,     // cosine between the line of travel and the rail
+  railCatch: 1.15,     // metres either side of it
+  railDraw: 2.4,
+  railDrawRate: 5,
+  railMouth: 6,        // metres past the start where riding on from snow works
+  railFriction: 1.1,   // m/s², steel under a waxed base
+  railSpin: 6.2,       // rad/s the board can be turned at on it
+
   lipWindow: 0.16,
   lipBonus: 1.10,
   /* How much of a rider's own pop they are braced to land — see `land` in
@@ -1702,6 +1753,8 @@ export const RIDER = {
      `bracedMargin` metres a second. */
   bracedShare: 0.6,
   bracedMargin: 5,
+  // A built kicker is ridden at on purpose, at a landing that is staked out
+  kickerBraced: 7,
   // Air control. A 540 wants to fit inside a big ramp's hang time, so the
   // spin rate is set from it.
   spinRate: 7.5,
@@ -2038,6 +2091,42 @@ export const SCORE = {
      it for a fast line are now the same currency, which is the whole of
      the decision this rework exists to create. */
   flowTuckDrain: 0.085,
+  /* Outrunning an avalanche: the flat sum, and what letting it get within a
+     few metres adds to that. */
+  rival: 1500,           // for beating one to the arch
+  avalanche: 1400,
+  avalancheNerve: 1000,
+  avalancheNerveFrom: 40,   // metres
+  flowAvalanche: 0.25,
+  /* The yeti: every leap it misses, times how many that makes, and seeing it
+     off for good. */
+  yetiDodge: 250,
+  yeti: 1500,
+  flowYeti: 0.15,
+  /* A slide pays by the metre, by how it was held, and by what was brought to
+     it: spun onto it, spun on it. Riding a whole rail from its mouth to its
+     end is worth a quarter again over dropping onto the last of it. */
+  grindPerMetre: 9,
+  grindAcross: 1.35,
+  grindPress: 1.35,
+  grindFull: 1.25,
+  grindHalfTurn: 160,
+  // Every metre flown off a built kicker, on top of the trick
+  kickerPerMetre: 14,
+  /* A line through the powder off the piste: from the first metre in snow at
+     least `powderFrom` untracked until `powderGrace` seconds after the last,
+     above `powderSpeed`. Every metre is worth more than the one before it, up
+     to `powderMost`, and one under `powderShown` metres is only a wide turn. */
+  powderFrom: 0.62,
+  powderGrace: 0.7,
+  powderSpeed: 7,
+  powderShown: 40,
+  powderPerMetre: 3,
+  powderRise: 0.015,
+  powderMost: 7,
+  // Dropping back into a halfpipe, times how many walls in a row that makes
+  pipeWall: 130,
+  grindMinMetres: 5,
   // Below this a landing is just a landing: no banner, no combo, no points.
   minTrickScore: 60,
   nearMiss: 40,
@@ -2322,7 +2411,7 @@ export const SNOW = {
      and long-lived*, not of thousands of dots, and the ring is deliberately
      tight enough that a landing burst still recycles the oldest of them
      rather than being refused. */
-  sprayCount: 1300,
+  sprayCount: 2000,
   /* Smaller than it was, because the pixel got bigger. A point sprite is
      sized in metres and converted to buffer pixels, and the buffer is now a
      quarter of the width it was — but every one of those pixels is then blown

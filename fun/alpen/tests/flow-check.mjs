@@ -9,7 +9,7 @@ import {
 } from '../js/terrain.js';
 import { setWorldSeed } from '../js/noise.js';
 import {
-  comboFor, feedFlow, flowFromPoints, stepFlowMeter, scoreTrick, repeatShare,
+  comboFor, feedFlow, flowFromPoints, stepFlowMeter, scoreTrick, stepPowderLine, scorePowder, repeatShare,
   firstGrabShare, GRAB_DISCOVERY_BONUS,
 } from '../js/flow.js';
 
@@ -312,3 +312,35 @@ console.log('Flow checks passed: multiplier steps, hold and fade, tuck spend, cr
   assert.equal(firstGrabShare(discovered, s), 1.12, 'restart restores discoveries');
 }
 console.log('Grab discovery checks passed: eligibility, variety, repeat rules and reset.');
+
+/* A line through the powder: open while the board is in it, carried over a
+   short crossing and a flight, paid once when it ends, and lost in a fall. */
+{
+  const game = { powder: null };
+  const rider = { state: 'ride', grounded: true, speed: 20, distance: 0 };
+  const ride = (metres, powder) => {
+    let paid = 0;
+    for (let m = 0; m < metres; m++) {
+      rider.distance += 1;
+      paid += stepPowderLine(game, rider, powder, 1 / rider.speed);
+    }
+    return paid;
+  };
+  assert.equal(ride(60, 0.5), 0, 'the skied-in snow of the piste is not powder');
+  assert.equal(game.powder, null);
+  assert.equal(ride(100, 0.9), 0);
+  assert.equal(ride(8, 0.2), 0, 'a cat track across the line does not end it');
+  assert.equal(ride(50, 0.9), 0);
+  Object.assign(rider, { grounded: false, state: 'air' });
+  assert.equal(ride(40, 0.2), 0, 'nor does a flight');
+  Object.assign(rider, { grounded: true, state: 'ride' });
+  const paid = ride(30, 0.2);
+  assert.ok(paid > 150 && paid < 165, `one payment, for the metres in it: ${paid}`);
+  assert.equal(ride(20, 0.9) + ride(30, 0.2), 0, 'a wide turn off the piste is not a line');
+  ride(200, 0.9);
+  rider.state = 'fall';
+  assert.equal(ride(30, 0.2), 0, 'a fall loses it');
+  assert.equal(game.powder, null);
+  assert.ok(scorePowder(200) > 2 * scorePowder(100), 'one long line beats two short ones');
+  assert.ok(Math.abs(scorePowder(1000) - scorePowder(999) - SCORE.powderMost) < 1e-9);
+}

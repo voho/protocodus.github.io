@@ -36,6 +36,15 @@
   ]
  },
  {
+  "key": "0214d600",
+  "who": "mule",
+  "text": "Three at once! Every light on the ship just came on!",
+  "kind": "radio",
+  "missions": [
+   "m12"
+  ]
+ },
+ {
   "key": "0249682f",
   "who": "wren",
   "text": "Skiff 4 is down. I... God forgive us.",
@@ -96,6 +105,15 @@
   "kind": "radio",
   "missions": [
    "m03"
+  ]
+ },
+ {
+  "key": "07d5c904",
+  "who": "wren",
+  "text": "Torpedo inbound on the Amphora!",
+  "kind": "radio",
+  "missions": [
+   "chatter"
   ]
  },
  {
@@ -168,6 +186,24 @@
   "kind": "radio",
   "missions": [
    "m05"
+  ]
+ },
+ {
+  "key": "096f39b9",
+  "who": "varlaam",
+  "text": "Second impact, we can't take another!",
+  "kind": "radio",
+  "missions": [
+   "m04"
+  ]
+ },
+ {
+  "key": "097269cf",
+  "who": "narrator",
+  "text": "The Amphora came home with her cells full and her paint burnt off. The Perpetua can fold again. The Warden that came for her was drinking the same storm through a mast on its back, and Okonkwo has put its picture next to a drawing from our own stores. She has asked the Commander for an hour, and for the door to be shut.",
+  "kind": "story",
+  "missions": [
+   "m12"
   ]
  },
  {
@@ -285,6 +321,15 @@
   "kind": "brief",
   "missions": [
    "m10"
+  ]
+ },
+ {
+  "key": "12b4f6cc",
+  "who": "saint",
+  "text": "Torpedo on the Amphora! Somebody kill it!",
+  "kind": "radio",
+  "missions": [
+   "chatter"
   ]
  },
  {
@@ -684,6 +729,15 @@
   ]
  },
  {
+  "key": "2a8f14cc",
+  "who": "wren",
+  "text": "There's a torpedo heading for the Amphora!",
+  "kind": "radio",
+  "missions": [
+   "chatter"
+  ]
+ },
+ {
   "key": "2aa70db8",
   "who": "wren",
   "text": "Torpedo inbound on the Skiff 1!",
@@ -819,12 +873,30 @@
   ]
  },
  {
+  "key": "32d01391",
+  "who": "doukas",
+  "text": "That's 186 people, Lantern. Now get yourself out of there.",
+  "kind": "radio",
+  "missions": [
+   "m11"
+  ]
+ },
+ {
   "key": "344a1355",
   "who": "wren",
   "text": "I have your target, Lead. Going in.",
   "kind": "radio",
   "missions": [
    "chatter"
+  ]
+ },
+ {
+  "key": "3619cd66",
+  "who": "okonkwo",
+  "text": "The cloud gathers for five seconds before it strikes. Be inside when it does. I am nearly certain you will not feel it.",
+  "kind": "radio",
+  "missions": [
+   "m12"
   ]
  },
  {
@@ -969,6 +1041,15 @@
   "kind": "radio",
   "missions": [
    "m06"
+  ]
+ },
+ {
+  "key": "3e62737a",
+  "who": "doukas",
+  "text": "A charge jumps to the first thing it can reach. Pass close to a Harrow and it dies, and the charge is gone. Spend them only when you have to.",
+  "kind": "brief",
+  "missions": [
+   "m12"
   ]
  },
  {
@@ -1134,6 +1215,15 @@
   ]
  },
  {
+  "key": "48d61c45",
+  "who": "saint",
+  "text": "Talons! They can see you glowing from the other side of the cloud!",
+  "kind": "radio",
+  "missions": [
+   "m12"
+  ]
+ },
+ {
   "key": "48f3e6db",
   "who": "saint",
   "text": "Look at that wreck, Lantern. Under the red paint, that's rolled hull plate. Old gauge. Like the Perpetua's ribs.",
@@ -1239,6 +1329,15 @@
   "kind": "radio",
   "missions": [
    "chatter"
+  ]
+ },
+ {
+  "key": "51541439",
+  "who": "narrator",
+  "text": "The Perpetua made the rally point with one engine cold and her capacitors dry. Until they are full she cannot fold again, and the Harrow know where she is.",
+  "kind": "story",
+  "missions": [
+   "m12"
   ]
  },
  {
@@ -1383,6 +1482,7 @@
    "m08",
    "m09",
    "m10",
+   "m12",
    "m11",
    "training"
   ]
@@ -1430,6 +1530,15 @@
   "kind": "story",
   "missions": [
    "menu"
+  ]
+ },
+ {
+  "key": "60a939d1",
+  "who": "doukas",
+  "text": "The run here drained our capacitors, and without them the Perpetua cannot fold. The Kalavryta front has all the charge we need. It is lightning, so somebody has to go and get it.",
+  "kind": "brief",
+  "missions": [
+   "m12"
   ]
  },
  {
@@ -1619,6 +1728,15 @@
   "kind": "radio",
   "missions": [
    "m05"
+  ]
+ },
+ {
+  "key": "6f1800df",
+  "who": "mule",
+  "text": "Mule 3 is gone! Keep them off the rest of us!",
+  "kind": "radio",
+  "missions": [
+   "m02"
   ]
  },
  {
@@ -1910,6 +2028,15 @@
   ]
  },
  {
+  "key": "7fbe2cd9",
+  "who": "mule",
+  "text": "We have it. That one made my teeth ring.",
+  "kind": "radio",
+  "missions": [
+   "m12"
+  ]
+ },
+ {
   "key": "7ffc1f7c",
   "who": "saint",
   "text": "Nineteen days. If she's out there, she's cold.",
@@ -2060,6 +2187,15 @@
   "kind": "radio",
   "missions": [
    "chatter"
+  ]
+ },
+ {
+  "key": "86a25c22",
+  "who": "okonkwo",
+  "text": "It feeds on the storm. Your guns will not hold those shields down. Throw it a charge: it goes dark for six seconds. Then shoot.",
+  "kind": "radio",
+  "missions": [
+   "m12"
   ]
  },
  {
@@ -2315,6 +2451,15 @@
   ]
  },
  {
+  "key": "985e4d00",
+  "who": "saint",
+  "text": "Bomb run on the Amphora, shoot that thing down!",
+  "kind": "radio",
+  "missions": [
+   "chatter"
+  ]
+ },
+ {
   "key": "995a3463",
   "who": "saint",
   "text": "Hauler 1's core is cracked, scratch one!",
@@ -2477,12 +2622,30 @@
   ]
  },
  {
+  "key": "a050f66e",
+  "who": "saint",
+  "text": "Warden! It's got a mast on its back, and the cloud is going down it!",
+  "kind": "radio",
+  "missions": [
+   "m12"
+  ]
+ },
+ {
   "key": "a08a9d4c",
   "who": "wren",
   "text": "There's a torpedo heading for the Mule 7!",
   "kind": "radio",
   "missions": [
    "chatter"
+  ]
+ },
+ {
+  "key": "a0c9af95",
+  "who": "narrator",
+  "text": "The cells went with the Amphora, and the front keeps its lightning. The Perpetua waits at the rally point, dark, for somebody to find her.",
+  "kind": "story",
+  "missions": [
+   "m12"
   ]
  },
  {
@@ -2621,6 +2784,15 @@
   ]
  },
  {
+  "key": "a8e8482e",
+  "who": "doukas",
+  "text": "Well flown, Lantern. Come home, and touch the deck before you touch anyone.",
+  "kind": "radio",
+  "missions": [
+   "m12"
+  ]
+ },
+ {
   "key": "a90632c0",
   "who": "wren",
   "text": "Relay above the line, transmitting an escort request. We can cut that too, your call, Lead.",
@@ -2708,6 +2880,15 @@
   "kind": "radio",
   "missions": [
    "m07"
+  ]
+ },
+ {
+  "key": "af121b90",
+  "who": "doukas",
+  "text": "Okonkwo has wired your hull as a conductor. Where the cloud gathers, be there when it strikes. The rod holds three charges. Bring them to the Amphora and she takes them from you.",
+  "kind": "brief",
+  "missions": [
+   "m12"
   ]
  },
  {
@@ -2810,12 +2991,39 @@
   ]
  },
  {
+  "key": "b695588e",
+  "who": "saint",
+  "text": "Lantern, you're glowing. Is that good? Tell me that's good.",
+  "kind": "radio",
+  "missions": [
+   "m12"
+  ]
+ },
+ {
+  "key": "b89886ec",
+  "who": "mule",
+  "text": "Cells full. We are leaving before the sky changes its mind.",
+  "kind": "radio",
+  "missions": [
+   "m12"
+  ]
+ },
+ {
   "key": "b8c2c7a7",
   "who": "wren",
   "text": "Bombers inbound!",
   "kind": "radio",
   "missions": [
    "chatter"
+  ]
+ },
+ {
+  "key": "b8df99e8",
+  "who": "varlaam",
+  "text": "Impact! Decks four through nine are open to space,",
+  "kind": "radio",
+  "missions": [
+   "m04"
   ]
  },
  {
@@ -2915,6 +3123,15 @@
   "kind": "radio",
   "missions": [
    "chatter"
+  ]
+ },
+ {
+  "key": "bd3ff1af",
+  "who": "okonkwo",
+  "text": "It went to earth through the Harrow. Effective, but that one was ours.",
+  "kind": "radio",
+  "missions": [
+   "m12"
   ]
  },
  {
@@ -3032,6 +3249,15 @@
   "kind": "radio",
   "missions": [
    "m08"
+  ]
+ },
+ {
+  "key": "c62698fd",
+  "who": "doukas",
+  "text": "Lantern, Perpetua. The Amphora is on station. Bring her a storm.",
+  "kind": "radio",
+  "missions": [
+   "m12"
   ]
  },
  {
@@ -3296,6 +3522,15 @@
   ]
  },
  {
+  "key": "d9e80b1a",
+  "who": "mule",
+  "text": "Cells climbing. Keep them coming, Lantern.",
+  "kind": "radio",
+  "missions": [
+   "m12"
+  ]
+ },
+ {
   "key": "da3d788e",
   "who": "wren",
   "text": "Got him, got him!",
@@ -3356,6 +3591,15 @@
   "kind": "radio",
   "missions": [
    "chatter"
+  ]
+ },
+ {
+  "key": "deb86b5d",
+  "who": "okonkwo",
+  "text": "Skiff 6's gone over the horizon.",
+  "kind": "radio",
+  "missions": [
+   "m11"
   ]
  },
  {
@@ -3455,6 +3699,15 @@
   "kind": "radio",
   "missions": [
    "m04"
+  ]
+ },
+ {
+  "key": "e3d248e4",
+  "who": "wren",
+  "text": "Thorns, coming out of the cloud! They want the Amphora!",
+  "kind": "radio",
+  "missions": [
+   "m12"
   ]
  },
  {
@@ -3590,6 +3843,15 @@
   "kind": "radio",
   "missions": [
    "m07"
+  ]
+ },
+ {
+  "key": "ee53ef5c",
+  "who": "mule",
+  "text": "Charge aboard. Nobody touch the rail.",
+  "kind": "radio",
+  "missions": [
+   "m12"
   ]
  },
  {

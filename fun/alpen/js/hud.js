@@ -4,6 +4,7 @@
    There is no full-window bitmap repaint or blur over the moving playfield. */
 import { gradeAt } from './terrain.js';
 import { RIDER, SCORE } from './config.js';
+import { progressText } from './goals.js';
 
 export const HUD_WIDTH = 640;
 export const HUD_HEIGHT = 360;
@@ -27,6 +28,7 @@ const QUEUE_MAX = 4;
    rides the kicker line above them for this long instead of replacing them. */
 const FLASH_HOLD = 1.3;
 const HINT_SECONDS = 7;
+const GOAL_SECONDS = 3.2;   // a goal that moved is shown this long
 const AUDIO_UNLOCK_DELAY = 0.75;
 const GRAB_RELEASE_LEAD = 0.65;
 const fmt = new Intl.NumberFormat('en-US');
@@ -60,7 +62,9 @@ export function createHud(root) {
         <p class="event-name" data-hud="event-name"></p>
         <p class="event-points" data-hud="event-points" hidden></p>
       </div>
+      <div class="ride-alert" data-hud="alert" hidden><p><span>Avalanche</span> <strong data-hud="alert-gap"></strong></p><i class="meter"><i data-hud="alert-fill"></i></i></div>
       <div class="ride-charge" data-hud="charge" hidden><p data-hud="charge-label">Load the legs</p><i class="meter"><i data-hud="charge-fill"></i></i></div>
+      <div class="ride-goals" data-hud="goals" hidden></div>
       <div class="ride-guide" data-hud="guide" hidden></div>
       <p class="ride-hint" data-hud="hint"><span data-input-help="keyboard"><kbd>A</kbd> <kbd>D</kbd> carve <span>·</span> Hold <kbd>Space</kbd>, release to jump</span><span data-input-help="gamepad"><kbd>Left stick</kbd> carve <span>·</span> Hold <kbd>A</kbd>, release to jump</span></p>
       <p class="ride-tools"><span class="desktop-pause"><span data-input-help="keyboard"><kbd>Esc</kbd> pause</span><span data-input-help="gamepad"><kbd>Start</kbd> pause</span></span><span data-hud="muted" hidden>Sound off</span><span data-hud="audio-unlock" hidden>Tap or press a key for sound</span></p>
@@ -80,9 +84,10 @@ export function createHud(root) {
   const menuSpeed = curtain?.querySelector('[data-menu-speed]');
   let shownScore = 0;
   let bannerName = '', bannerPoints = '', bannerTone = '', bannerKicker = '';
-  let bannerTimer = 0, bannerShown = 0, hintTime = 0, drawIn = 0, sayIn = 0;
+  let warning = false, bannerTimer = 0, bannerShown = 0, hintTime = 0, drawIn = 0, sayIn = 0;
   let audioWait = 0;
   const queue = [];
+  let goalsTimer = 0;
   let flashText = '', flashTone = '', flashTimer = 0;
   let bestPassed = false;
   let lastMode = '';
@@ -242,20 +247,24 @@ export function createHud(root) {
     const slope = Math.round(Math.atan(gradeAt(rider.pos.z)) * 180 / Math.PI);
     text('weather', `${g.weather.phase} · ${g.weather.conditions} · ${slope}°`);
     const carryingBanner = bannerTimer > 0 && rider.state === 'air';
-    const inAir = !rider.grounded && (rider.airTime > 0.25 || carryingBanner);
+    const grind = rider.grind || null;
+    const inAir = !rider.grounded && !grind && (rider.airTime > 0.25 || carryingBanner);
     // main.js already publishes a name only after a press has carried a
     // qualifying rotation. Reuse that result; the HUD never judges it again.
     const inButter = g.mode === 'playing' && rider.state === 'ride'
       && rider.grounded && !!g.liveTrick;
+    const inPowder = g.mode === 'playing' && rider.grounded
+      && !!g.powder && g.powder.metres >= SCORE.powderShown;
     const showingBanner = bannerTimer > 0 && !carryingBanner;
     const flashing = flashTimer > 0;
-    hidden('event', !showingBanner && !inAir && !inButter && !flashing);
-    if (showingBanner || inAir || inButter || flashing) {
+    hidden('event', !showingBanner && !inAir && !inButter && !inPowder && !flashing && !grind);
+    if (showingBanner || inAir || inButter || inPowder || flashing || grind) {
       /* The read-outs share one band, in this order: a banner (what the
          last thing was worth, and — in the kicker — why: the multiplier and
          the factors that paid it, or what went wrong); the flight (air clock
          and live trick name, with any mid-air callout riding the kicker);
-         a live butter; and a lone callout with the snow under it. */
+         a live butter; a line through the powder; and a lone callout with the
+         snow under it. */
       let kicker;
       let name;
       let tone;
@@ -263,6 +272,10 @@ export function createHud(root) {
         kicker = bannerKicker || (bannerPoints ? 'Run score' : 'Freeride');
         name = bannerName;
         tone = bannerTone;
+      } else if (grind) {
+        kicker = flashing ? flashText : `${Math.round(grind.metres)} m`;
+        name = g.liveTrick;
+        tone = 'near';
       } else if (inAir) {
         const air = `${rider.airTime.toFixed(1)} s airtime`;
         // Use the rider's existing ballistic prediction: this is advice,
@@ -280,6 +293,10 @@ export function createHud(root) {
         kicker = 'Release grab to finish';
         name = g.liveTrick;
         tone = '';
+      } else if (inPowder) {
+        kicker = flashing ? flashText : `${Math.round(g.powder.metres)} m`;
+        name = 'POWDER LINE';
+        tone = 'near';
       } else {
         kicker = 'Freeride';
         name = flashText;
@@ -291,10 +308,20 @@ export function createHud(root) {
       hidden('event-points', !showingBanner || !bannerPoints);
       if (fields.event.dataset.tone !== tone) fields.event.dataset.tone = tone;
     }
+    const slide = g.avalanche;
+    const chased = slide?.phase === 'chasing';
+    hidden('alert', !chased);
+    if (chased) {
+      text('alert-gap', `${Math.round(slide.gap)} m behind you`);
+      meter('alert-fill', 1 - slide.gap / 72);
+      const near = String(slide.gap < 25);
+      if (fields.alert.dataset.near !== near) fields.alert.dataset.near = near;
+    }
     const offset = g.pisteOffset || 0;
     const showGuide = Math.abs(offset) > 0.9 || (g.weather.storm > 0.45 && Math.abs(offset) > 0.4);
     hidden('guide', !showGuide);
     if (showGuide) text('guide', offset > 0 ? '← Back to the piste' : 'Back to the piste →');
+    hidden('goals', goalsTimer <= 0);
     hidden('hint', hintTime >= HINT_SECONDS);
     if (g.mode === 'paused') {
       if (menuScore) menuScore.textContent = fmt.format(Math.round(g.score));
@@ -329,6 +356,7 @@ export function createHud(root) {
     }
     if (playing) {
       hintTime += dt;
+      goalsTimer -= dt;
       shownScore += (g.score - shownScore) * Math.min(1, dt * 8);
       if (Math.abs(g.score - shownScore) < 1) shownScore = g.score;
     }
@@ -402,6 +430,7 @@ export function createHud(root) {
     bannerTone = item.tone;
     bannerKicker = item.kicker;
     bannerTimer = item.hold;
+    warning = item.urgent;
     bannerShown = 0;
     drawIn = 0;
     if (callout) callout.textContent = item.say;
@@ -410,7 +439,10 @@ export function createHud(root) {
   /* `opts.kicker` is the small line above the name — the factors that paid
      a trick, or what went wrong with it — and `opts.hold` how long it stays
      up when nothing is waiting behind it. */
+  /* `urgent` is a warning: it goes up at once and keeps its time. `minor` is
+     only said when nothing else is being. */
   function banner(name, points, tone = '', opts = null) {
+    if (opts?.minor && bannerTimer > 0) return;
     const shownPoints = points ? `+${fmt.format(Math.round(points))}` : '';
     const kicker = opts?.kicker || '';
     const item = {
@@ -419,6 +451,7 @@ export function createHud(root) {
       tone,
       kicker,
       hold: opts?.hold || BANNER_HOLD,
+      urgent: !!opts?.urgent,
       say: [name, kicker, points ? `plus ${Math.round(points)}` : '']
         .filter(Boolean).join(', '),
     };
@@ -430,10 +463,10 @@ export function createHud(root) {
       if (callout) callout.textContent = item.say;
       return;
     }
-    if (bannerTimer > 0) {
+    if (bannerTimer > 0 && !item.urgent) {
       if (queue.length >= QUEUE_MAX) queue.shift();
       queue.push(item);
-      bannerTimer = Math.min(bannerTimer, Math.max(0, BANNER_MIN - bannerShown));
+      if (!warning) bannerTimer = Math.min(bannerTimer, Math.max(0, BANNER_MIN - bannerShown));
       return;
     }
     show(item);
@@ -452,6 +485,22 @@ export function createHud(root) {
     // A verdict already given its reading time can retire as before.
     if (bannerShown >= BANNER_MIN) bannerTimer = 0;
     flashTimer = 0;
+    drawIn = 0;
+  }
+
+  // Which goals to show, in the lower corner, and for how long
+  function showGoals(goals, list, seconds = GOAL_SECONDS) {
+    if (!list.length) return;
+    fields.goals.replaceChildren(...list.map((g) => {
+      const value = goals.progress(g);
+      const row = document.createElement('div');
+      row.innerHTML = '<p><span></span><span></span></p><i class="meter"><i></i></i>';
+      row.firstChild.firstChild.textContent = g.text;
+      row.firstChild.lastChild.textContent = progressText(g, value);
+      row.lastChild.firstChild.style.transform = `scaleX(${value / g.need})`;
+      return row;
+    }));
+    goalsTimer = seconds;
     drawIn = 0;
   }
 
@@ -484,5 +533,5 @@ export function createHud(root) {
     if (last) draw(last);
   }
 
-  return { update, banner, clearBanner, beginFlight, setMuted, setInputDevice, menu, resetScore, setSize, canvas };
+  return { update, banner, clearBanner, beginFlight, showGoals, setMuted, setInputDevice, menu, resetScore, setSize, canvas };
 }

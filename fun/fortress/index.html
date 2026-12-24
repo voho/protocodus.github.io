@@ -4,30 +4,30 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>Fortress — Fantasy Siege Physics Game | Protocodus</title>
-  <meta name="description" content="Launch a catapult across five fantasy realms. Shatter stone, splinter timber and topple orc fortresses for as little gold as possible.">
+  <meta name="description" content="March through 25 sieges in five fantasy realms. Shatter stone, splinter timber and topple orc fortresses for as little gold as possible.">
   <meta name="theme-color" content="#171a1b">
   <meta property="og:title" content="Fortress — Fantasy Siege Physics Game | Protocodus">
-  <meta property="og:description" content="Launch a catapult across five fantasy realms. Shatter stone, splinter timber and topple orc fortresses for as little gold as possible.">
+  <meta property="og:description" content="March through 25 sieges in five fantasy realms. Shatter stone, splinter timber and topple orc fortresses for as little gold as possible.">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Protocodus">
   <meta property="og:locale" content="en_US">
   <meta property="og:url" content="https://protocodus.cz/fun/fortress/">
-  <meta property="og:image" content="https://protocodus.cz/fun/fortress/fortress-card.webp?v=c35bcfc61e">
+  <meta property="og:image" content="https://protocodus.cz/fun/fortress/fortress-card.webp?v=1312ee864f">
   <meta property="og:image:width" content="880">
   <meta property="og:image:height" content="495">
-  <meta property="og:image:alt" content="A fireball arcs from a dwarf catapult toward an orc gatehouse of glass in a mountain valley.">
+  <meta property="og:image:alt" content="A bomb tears open a tower of an orc fortress while a shaman’s violet ward glows over the gate.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Fortress — Fantasy Siege Physics Game | Protocodus">
-  <meta name="twitter:description" content="Launch a catapult across five fantasy realms. Shatter stone, splinter timber and topple orc fortresses for as little gold as possible.">
-  <meta name="twitter:image" content="https://protocodus.cz/fun/fortress/fortress-card.webp?v=c35bcfc61e">
-  <meta name="twitter:image:alt" content="A fireball arcs from a dwarf catapult toward an orc gatehouse of glass in a mountain valley.">
+  <meta name="twitter:description" content="March through 25 sieges in five fantasy realms. Shatter stone, splinter timber and topple orc fortresses for as little gold as possible.">
+  <meta name="twitter:image" content="https://protocodus.cz/fun/fortress/fortress-card.webp?v=1312ee864f">
+  <meta name="twitter:image:alt" content="A bomb tears open a tower of an orc fortress while a shaman’s violet ward glows over the gate.">
   <link rel="canonical" href="https://protocodus.cz/fun/fortress/">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 36'%3E%3Cpath fill='%23794130' stroke='%23eac685' stroke-width='2' d='M2 3 16 1l14 2v16q0 9-14 16Q2 28 2 19Z'/%3E%3Cpath fill='%23f4d79a' d='M6 10h3v3h3v-3h2V7h4v3h2v3h3v-3h3v7h-2v8h-6v-4a2 2 0 0 0-4 0v4H8v-8H6z'/%3E%3C/svg%3E">
   <link rel="preload" href="./assets/cinzel-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="./assets/fortress-atlas.webp" as="image" type="image/webp">
   <link rel="stylesheet" href="./fortress.css">
   <script type="application/ld+json">
-    {"@context":"https://schema.org","@type":"VideoGame","name":"Fortress","url":"https://protocodus.cz/fun/fortress/","image":"https://protocodus.cz/fun/fortress/fortress-card.webp?v=c35bcfc61e","applicationCategory":"GameApplication","operatingSystem":"Web browser","playMode":"SinglePlayer","genre":["Simulation","Puzzle","Fantasy"],"author":{"@type":"Organization","name":"Protocodus"}}
+    {"@context":"https://schema.org","@type":"VideoGame","name":"Fortress","url":"https://protocodus.cz/fun/fortress/","image":"https://protocodus.cz/fun/fortress/fortress-card.webp?v=1312ee864f","applicationCategory":"GameApplication","operatingSystem":"Web browser","playMode":"SinglePlayer","genre":["Simulation","Puzzle","Fantasy"],"author":{"@type":"Organization","name":"Protocodus"}}
   </script>
   <script defer src="/assets/js/analytics.js"></script>
   <script type="module" src="./game.js"></script>
@@ -51,6 +51,12 @@
       <symbol id="icon-next" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
       <symbol id="icon-trophy" viewBox="0 0 24 24"><path d="M7 3h10v6a5 5 0 0 1-10 0zM7 5H3v2a5 5 0 0 0 5 5m9-7h4v2a5 5 0 0 1-5 5m-4 2v5m-5 2h10"/></symbol>
       <symbol id="icon-angle" viewBox="0 0 24 24"><path d="M3 19h18M3 19 17 5M11 19a8 8 0 0 0-2.5-5.8"/></symbol>
+      <symbol id="icon-star" viewBox="0 0 24 24"><path d="m12 2.6 2.9 6 6.6.9-4.8 4.6 1.2 6.6L12 17.5l-5.9 3.2 1.2-6.6L2.5 9.5l6.6-.9z" fill="currentColor" stroke-linejoin="round"/></symbol>
+      <symbol id="icon-seal" viewBox="0 0 24 24"><path d="M12 2.2 14.3 4l2.9-.3 1.1 2.7 2.7 1.1-.3 2.9 1.8 2.3-1.8 2.3.3 2.9-2.7 1.1-1.1 2.7-2.9-.3-2.3 1.8-2.3-1.8-2.9.3-1.1-2.7L3 17.9l.3-2.9-1.8-2.3 1.8-2.3L3 7.5l2.7-1.1 1.1-2.7 2.9.3Z" fill="currentColor" stroke="none"/><path d="m8 12.6 2.8 2.8 5.3-5.6" fill="none" stroke="#2a130e" stroke-width="2"/></symbol>
+      <symbol id="icon-coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="5.2"/><path d="M12 9.4v5.2"/></symbol>
+      <symbol id="icon-weight" viewBox="0 0 24 24"><path d="M8.8 8h6.4l3.4 11.5H5.4zM9.6 8a2.9 2.9 0 1 1 4.8 0"/></symbol>
+      <symbol id="icon-hammer" viewBox="0 0 24 24"><path d="m4 20 9-9m-2-5 5-3 5 5-3 5-3-1-3-3z"/></symbol>
+      <symbol id="icon-day" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4m8-4v4m-6 7 1.5 1.5L15 13"/></symbol>
       <symbol id="icon-power" viewBox="0 0 24 24"><path d="M4 18h2v3H4zm6-6h2v9h-2zm6-7h2v16h-2z" fill="currentColor" stroke="none"/></symbol>
     </defs>
   </svg>
@@ -72,11 +78,13 @@
           <a class="option" href="/fun/" data-analytics-cta="hud_back_games" data-analytics-action="exit_game"><svg class="icon" aria-hidden="true"><use href="#icon-next"/></svg>All games</a>
         </nav>
       </div>
+      <p class="march-title" id="march-title" hidden></p>
       <div class="setup">
         <label class="picker" for="fort-size"><span>Size</span><select id="fort-size" aria-label="Fortress size" data-analytics-ignore><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select></label>
         <label class="picker style-picker" for="fort-style"><span>Style</span><select id="fort-style" aria-label="Fortress style" data-analytics-ignore><option value="random">Random</option></select></label>
       </div>
       <div class="round-actions">
+        <button id="map-button" class="nav-button" aria-label="War map" title="War map" data-analytics-cta="hud_war_map" data-analytics-action="open_map"><svg class="icon" aria-hidden="true"><use href="#icon-flag"/></svg><span>War map</span></button>
         <button id="new-button" class="nav-button new-fort" aria-label="New fortress" title="New fortress" data-analytics-cta="hud_new_fortress" data-analytics-action="new_mission"><svg class="icon" aria-hidden="true"><use href="#icon-map"/></svg><span>New fortress</span></button>
         <button id="restart-button" class="nav-button" aria-label="Restart" title="Restart" data-analytics-cta="hud_restart" data-analytics-action="restart"><svg class="icon" aria-hidden="true"><use href="#icon-restart"/></svg><span>Restart</span></button>
       </div>
@@ -89,7 +97,7 @@
         <div class="stats" aria-label="Siege statistics">
         <div class="stat"><img class="stat-art" src="./assets/orc-portrait.webp" alt=""><div><span class="stat-label">Orcs left</span><strong id="orcs">—</strong></div></div>
         <div class="stat"><svg class="stat-art" viewBox="0 0 32 32" aria-hidden="true"><g fill="#87918c" stroke="#444d49" stroke-width="1.3"><path d="M4 10h5v4h4v-4h5v4h4v-4h5v16H4z"/><path d="M3 25h25v3H3z"/></g><path d="M5 17h21M5 21h21M11 17v4m9-4v4m-5 0v4" fill="none" stroke="#48524c"/><path d="M4 10h5m4 0h5m4 0h5M4 25h23" stroke="#c0c0a8"/></svg><div><span class="stat-label">Destruction</span><strong id="destruction">0%</strong></div></div>
-        <div class="stat" id="gold-stat"><svg class="stat-art" viewBox="0 0 32 32" aria-hidden="true"><g fill="#b98435" stroke="#644422" stroke-width="1.2"><path d="M14 9h14v15c0 4-14 4-14 0z"/><ellipse cx="21" cy="9" rx="7" ry="3" fill="#f3cf7a"/><path d="M3 18h14v8c0 4-14 4-14 0z"/><ellipse cx="10" cy="18" rx="7" ry="3" fill="#f3cf7a"/></g><g fill="none" stroke="#e6b859"><path d="M15 13q6 3 12 0m-12 4q6 3 12 0m-10 4q5 2 10 0M4 22q6 3 12 0m-12 3q6 3 12 0"/></g></svg><div><span class="stat-label">Gold spent</span><strong id="spent">0</strong></div></div>
+        <div class="stat" id="gold-stat"><svg class="stat-art" viewBox="0 0 32 32" aria-hidden="true"><g fill="#b98435" stroke="#644422" stroke-width="1.2"><path d="M14 9h14v15c0 4-14 4-14 0z"/><ellipse cx="21" cy="9" rx="7" ry="3" fill="#f3cf7a"/><path d="M3 18h14v8c0 4-14 4-14 0z"/><ellipse cx="10" cy="18" rx="7" ry="3" fill="#f3cf7a"/></g><g fill="none" stroke="#e6b859"><path d="M15 13q6 3 12 0m-12 4q6 3 12 0m-10 4q5 2 10 0M4 22q6 3 12 0m-12 3q6 3 12 0"/></g></svg><div><span class="stat-label" id="gold-label">Gold spent</span><strong id="spent">0</strong></div></div>
       </div>
       </div>
       <div class="console" id="siege-console" data-analytics-ignore>
@@ -110,10 +118,14 @@
         <svg class="icon" aria-hidden="true"><use href="#icon-trophy"/></svg><h2 id="victory-title"></h2>
         <div class="victory-score"><strong id="victory-cost"></strong><span id="victory-par"></span><span id="victory-best"></span></div>
         <div class="victory-actions"><button id="victory-new" type="button" data-analytics-cta="victory_new_fortress" data-analytics-action="new_mission">New fortress</button>
-          <button id="victory-retry" type="button" data-analytics-cta="victory_retry" data-analytics-action="restart">Try cheaper</button></div>
+          <button id="victory-retry" type="button" data-analytics-cta="victory_retry" data-analytics-action="restart">Try cheaper</button>
+          <button id="victory-replay" type="button" data-analytics-cta="victory_replay" data-analytics-action="replay">Watch again</button>
+          <button id="victory-share" type="button" data-analytics-cta="victory_share" data-analytics-action="share">Copy challenge</button></div>
         <button id="dismiss-victory" class="icon-button" aria-label="Dismiss victory report" data-analytics-ignore><svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg></button>
       </section>
     </section>
+  <section class="siege-banner" id="siege-banner" aria-hidden="true" hidden></section>
+  <button class="primary-button end-replay" id="end-replay" data-analytics-ignore hidden>End replay</button>
   </header>
   <main inert>
     <section class="battleframe" aria-label="Siege field">
@@ -130,6 +142,24 @@
     <button class="icon-button close-dialog" id="close-dialog" data-analytics-cta="hud_close" data-analytics-action="close_dialog" aria-label="Close dialog"><svg class="icon"><use href="#icon-close"/></svg></button>
     <div id="dialog-body"></div>
   </div></dialog>
+  <dialog id="war-map" aria-labelledby="map-title">
+    <header class="map-bar">
+      <img class="crest" src="./assets/crest.svg" alt=""><h2 id="map-title">The Iron March</h2>
+      <p class="map-stars"><svg class="icon" aria-hidden="true"><use href="#icon-star"/></svg><span id="stars-won"></span></p>
+      <nav aria-label="Other ways to play">
+        <button class="nav-button" id="workshop-button" aria-expanded="false" aria-controls="workshop" data-analytics-cta="campaign_workshop" data-analytics-action="open_workshop"><svg class="icon" aria-hidden="true"><use href="#icon-hammer"/></svg><span>Workshop</span></button>
+        <button class="nav-button" id="feats-button" aria-expanded="false" aria-controls="feats" data-analytics-cta="campaign_feats" data-analytics-action="open_feats"><svg class="icon" aria-hidden="true"><use href="#icon-trophy"/></svg><span>Feats</span></button>
+        <button class="nav-button" id="long-raid" data-analytics-cta="long_raid" data-analytics-action="start_game"><svg class="icon" aria-hidden="true"><use href="#icon-flag"/></svg><span>Long Raid</span></button>
+        <button class="nav-button" id="daily-siege" data-analytics-cta="daily_siege" data-analytics-action="start_game"><svg class="icon" aria-hidden="true"><use href="#icon-day"/></svg><span>Siege of the day</span></button>
+        <button class="nav-button" id="free-siege" data-analytics-cta="free_siege" data-analytics-action="start_game"><svg class="icon" aria-hidden="true"><use href="#icon-map"/></svg><span>Free siege</span></button>
+        <button class="icon-button" id="close-map" aria-label="Close the war map" data-analytics-ignore><svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg></button>
+      </nav>
+    </header>
+    <div class="map-field"><div class="realms" id="realms" data-analytics-ignore></div><section class="workshop" id="workshop" aria-label="Workshop" hidden></section><section class="workshop feats" id="feats" aria-label="Feats" hidden></section></div>
+    <section class="siege-brief" id="siege-brief" aria-label="Selected siege"></section>
+  </dialog>
+  <dialog id="result" aria-labelledby="result-title"><div class="dialog-inner" id="result-body"></div></dialog>
+  <div class="feat-toast" id="feat-toast" hidden></div>
   <audio id="soundtrack" preload="auto" hidden></audio>
   <div id="preflight" role="status">
     <img class="crest" src="./assets/crest.svg" alt="">

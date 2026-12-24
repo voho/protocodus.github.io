@@ -2,7 +2,7 @@
 
    The flame follows the ship's speed: a faint glow in the nozzle at a
    standstill, a long plume at cruise, and — once the ship is really moving
-   — tongues of fire licking off the end of it. Thrust on top of that makes
+   — sparks flying off the end of it. Thrust on top of that makes
    it flare while the ship is accelerating, and the afterburner turns it
    white-hot, stretches it by half again and lights a row of shock diamonds
    along the core.
@@ -145,20 +145,21 @@ export function createPlumes(glow) {
           glow.addFrom(o);
         }
 
-        // Tongues of fire at speed: flickering, wandering off the axis.
+        // Sparks thrown out of the end of the flame at speed, each on a course
+        // of its own.
         if (fireAmount > 0.01) {
           for (let k = 0; k < FIRE; k++) {
             const life = fract(time * (2.2 + hash(seed, k) * 1.5) + hash(k, seed));
-            const at = length * (0.35 + 0.75 * life);
-            const swing = r0 * (0.4 + 1.6 * life);
-            const a = hash(seed * 3 + k, Math.floor(time * 30)) * Math.PI * 2;
+            const at = length * (0.3 + 1.5 * life);
+            const swing = r0 * (0.3 + 1.1 * life);
+            const a = hash(seed * 3 + k, Math.floor(time * (2.2 + hash(seed, k) * 1.5) + hash(k, seed))) * Math.PI * 2;
             const ox = Math.cos(a) * swing, oy = Math.sin(a) * swing;
             mix3(col, style.fire, EMBER, 1 - life);
             const x = p.x + d.x * at + side.x * ox + up.x * oy, y = p.y + d.y * at + side.y * ox + up.y * oy, z = p.z + d.z * at + side.z * ox + up.z * oy;
             const o = sprite;
-            o[0] = x; o[1] = y; o[2] = z; o[3] = r0 * (0.6 + 1.0 * life); o[4] = col[0]; o[5] = col[1]; o[6] = col[2];
-            o[7] = fireAmount * 1.6 * (1 - life) * flick * axial * nearFade(x, y, z);
-            o[8] = 0; o[9] = 0; o[10] = 0; o[11] = 0;
+            o[0] = x; o[1] = y; o[2] = z; o[3] = r0 * 0.09; o[4] = col[0]; o[5] = col[1]; o[6] = col[2];
+            o[7] = fireAmount * 3.2 * (1 - life) * flick * axial * nearFade(x, y, z);
+            o[8] = d.x; o[9] = d.y; o[10] = d.z; o[11] = r0 * 1.8;
             glow.addFrom(o);
           }
         }

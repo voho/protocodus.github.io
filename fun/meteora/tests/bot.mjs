@@ -65,6 +65,16 @@ export function createBot(seed = 7) {
     if (objScan) return { kind: 'scan', target: objScan };
     const subScan = world.entities.flatMap(e => (e.alive ? e.subsystems.filter(s => s.scan && !s.scan.done && s.alive).map(s => [e, s]) : []))[0];
     if (subScan) return { kind: 'scan', target: subScan[0], sub: subScan[1] };
+    // A lightning rod: a charge goes to the Warden if there is one, or home;
+    // without one, to the strike it can still reach.
+    const rod = world.storm?.rod;
+    if (rod && rt.objectives.some(o => (o.id === 'charge' || o.id === 'warden') && o.state === 'active')) {
+      const drinker = active('warden') && world.larges.find(e => e.team === 1 && e.alive && !e.folding);
+      const run = pos => ({ kind: 'nav', nav: { pos, r: 60 } });
+      if (rod.charge) return run((drinker || world.byId.get(rod.bank)).ship.pos);
+      const s = world.storm.strikes.find(k => dist(k.pos, p.ship.pos) < k.left * 190 + 200);
+      if (s && (active('charge') || drinker)) return run(s.pos);
+    }
     // 2. Torpedoes in flight at something we protect (or at us).
     const torp = world.weapons.missiles.find(m => m.team === 1 && m.hp > 0 && dist(m.pos, p.ship.pos) < 2500);
     if (torp) return { kind: 'torpedo', missile: torp };

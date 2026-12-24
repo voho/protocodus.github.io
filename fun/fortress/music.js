@@ -3,7 +3,7 @@
 const tracks = ['fingers-of-grey', 'blood-on-the-rampart', 'before-the-iron-gate'];
 
 export function createMusic(player) {
-  let playlist = [];
+  const playlist = [];
   let index = 0;
   let activated = false;
   let enabled = false;
@@ -25,23 +25,33 @@ export function createMusic(player) {
     sync();
   });
 
+  let level = 1;
   return {
+    // A blast pushes the music down for a moment, and it swells back after.
+    duck(events, dt) {
+      const blast = Math.max(0, ...events.map((e) => (e.type === 'explosion' || e.type === 'lost' ? e.strength ?? 1 : 0)));
+      const next = blast ? Math.min(level, 1 - 0.6 * Math.min(1, blast)) : Math.min(1, level + dt * 0.5);
+      if (next === level) return;
+      level = next;
+      player.volume = level;
+    },
     prepare() {
       if (!preparing) {
-        preparing = Promise.all(
-          tracks.map(async (name) => {
+        preparing = (async () => {
+          // One at a time, so the first piece can start while the rest arrive.
+          for (const name of tracks) {
             try {
               const response = await fetch(new URL('./assets/music/' + name + '.mp3', import.meta.url));
-              if (!response.ok) return null;
-              return URL.createObjectURL(await response.blob());
+              if (!response.ok) continue;
+              playlist.push(URL.createObjectURL(await response.blob()));
+              if (playlist.length > 1) continue;
+              player.src = playlist[0];
+              sync();
             } catch {
-              return null;
+              // The siege goes on without this piece.
             }
-          }),
-        ).then((urls) => {
-          playlist = urls.filter(Boolean);
-          if (playlist.length) player.src = playlist[0];
-        });
+          }
+        })();
       }
       return preparing;
     },

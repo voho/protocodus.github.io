@@ -24,7 +24,7 @@ import { createFramePacer } from './frame-pacer.js';
 import { RENDER, RIDER, SCORE, PROPS, GRADE, HARD, SOFT } from './config.js';
 import {
   createTerrain, heightAt, nearestCenter, corridorHalfAt, beyondLipAt,
-  getTerrainMaterialAt, guideAt, chapterNameAt,
+  getTerrainMaterialAt, guideAt, chapterNameAt, pipeAt,
 } from './terrain.js';
 import { createProps } from './props.js';
 import { createCanopy } from './canopy.js';
@@ -36,9 +36,18 @@ import {
 } from './particles.js';
 import { createTrail } from './trail.js';
 import { createHuts } from './huts.js';
+import { createGoals, createGoalsPanel, BOARDS, KITS } from './goals.js';
+import { createAvalanche } from './avalanche.js';
+import { createYeti } from './yeti.js';
+import { createFireworks } from './fireworks.js';
+import { createBigAir } from './bigair.js';
+import { clockText, createRace, dayName, gapText, raceDay, today } from './race.js';
+import { createRivals } from './rivals.js';
+import { createPhotoMode } from './photo.js';
+import { createRails, RAIL_STEEL, RAIL_LOG } from './rails.js';
 import { createMountainLife } from './mountainLife.js';
 import {
-  Rider, trickName, butterName, butterHalfTurns, CLEAN, SKETCHY, BAIL,
+  Rider, trickName, grindName, butterName, butterHalfTurns, CLEAN, SKETCHY, BAIL,
 } from './rider.js';
 import { createRiderModel } from './riderModel.js';
 import { loadRiderModels } from './riderAssets.js';
@@ -47,10 +56,11 @@ import { createChaseCamera } from './camera.js';
 import { createRetro } from './retro.js';
 import { createShading } from './shading.js';
 import { createInput } from './input.js';
+import { createMusic } from './music.js';
 import { createAudio } from './audio.js';
 import { createHud } from './hud.js';
 import {
-  comboFor, feedFlow, flowFromPoints, stepFlowMeter, scoreTrick, repeatShare,
+  comboFor, feedFlow, flowFromPoints, stepFlowMeter, scoreTrick, scoreGrind, stepPowderLine, scorePowder, repeatShare,
   firstGrabShare, GRAB_DISCOVERY_BONUS,
 } from './flow.js';
 import {
@@ -108,7 +118,9 @@ const boot = {
 boot.step('engine');
 
 const seedParams = new URLSearchParams(window.location.search);
-const suppliedSeed = seedParams.get('seed');
+// A race is its date: the same mountain for everyone who opens it.
+const racing = raceDay(seedParams.get('race'));
+const suppliedSeed = racing ? `race-${racing}` : seedParams.get('seed');
 const runSeed = setWorldSeed(suppliedSeed || randomWorldSeed());
 const runCode = worldSeedCode(runSeed);
 
@@ -230,9 +242,11 @@ setPointSizeCap(renderer.getContext()
   .getParameter(renderer.getContext().ALIASED_POINT_SIZE_RANGE)[1]);
 const trail = createTrail(THREE, shading);
 const huts = createHuts(THREE, shading);
+const rails = createRails(THREE, shading);
+const bigAir = createBigAir(THREE, shading);
 
 scene.add(sky.group, sky.lights, terrain.mesh, props.group, wildlife.group,
-  huts.group, trail.mesh, snowfall.points, spray.points, streaks.lines);
+  huts.group, rails.group, bigAir.group, trail.mesh, snowfall.points, spray.points, streaks.lines);
 
 /* Who casts and who receives, decided here and by name.
 
@@ -311,6 +325,9 @@ const cameraSolids = [cameraPropSolids, huts.solids];
 const world = {
   height: heightAt,
   surfaceAt: getTerrainMaterialAt,
+  rails: rails.at,
+  kickerAt: bigAir.kickerAt,
+  pipeAt,
   /* Running out of momentum on the wall is a real failed commitment. Doing
      the same on a steep-looking patch inside the groomed piste is not: the
      board can wash out and recover downhill there without a hidden wipeout. */
@@ -433,6 +450,66 @@ const riderShadow = createRiderShadow(THREE, renderer, shading);
 
 const chase = createChaseCamera(THREE, camera);
 const audio = createAudio();
+const music = createMusic(audio);
+const avalanche = createAvalanche(THREE, shading, {
+  start() {
+    audio.avalancheCrack();
+    chase.kick(1.2);
+    input.rumble(0.5, 0.2, 420);
+    hud.banner('AVALANCHE', 0, 'bad', { kicker: 'Outrun it', hold: 1.8, urgent: true });
+  },
+  escaped(s) {
+    const nerve = Math.max(0, 1 - s.closest / SCORE.avalancheNerveFrom);
+    award((SCORE.avalanche + SCORE.avalancheNerve * nerve) * game.combo,
+      'OUTRAN THE AVALANCHE', 'near', { kicker: `Closest ${Math.round(s.closest)} m`, hold: 2.8 });
+    feedFlow(game, SCORE.flowAvalanche);
+    syncCombo();
+    audio.avalancheEscaped();
+    goal('escape');
+    if (s.closest < 15) goal('nerve');
+    input.rumble(0.4, 0.4, 300);
+  },
+  buried() {
+    rider.fall('avalanche', RIDER.hardImpact);
+  },
+});
+scene.add(avalanche.group);
+const yetiPan = (s) => Math.max(-1, Math.min(1, (s.x - rider.pos.x) / 12));
+const yeti = createYeti(THREE, shading, spray, {
+  start(s) {
+    audio.yetiRoar(1, yetiPan(s));
+    hud.banner('YETI!', 0, 'bad', { kicker: 'When it leaps, change your line or jump', hold: 2.4, urgent: true });
+    input.rumble(0.5, 0.2, 380);
+  },
+  step(s) { audio.yetiStep(yetiPan(s)); },
+  windup(s) { audio.yetiRoar(0.6, yetiPan(s)); },
+  leap() { audio.whoosh(0); },
+  miss(s) {
+    audio.yetiLand();
+    chase.kick(0.7);
+    award(SCORE.yetiDodge * s.leaps * game.combo, 'DODGED THE YETI', 'near');
+    feedFlow(game, SCORE.flowYeti);
+    syncCombo();
+  },
+  lost() {
+    audio.yetiLand();
+    chase.kick(0.7);
+    award(SCORE.yeti * game.combo, 'THE YETI GIVES UP', 'near', { hold: 2.8 });
+    feedFlow(game, SCORE.flowYeti);
+    syncCombo();
+    audio.avalancheEscaped();
+    goal('yeti');
+    input.rumble(0.4, 0.4, 300);
+  },
+  caught() {
+    audio.yetiRoar(1, 0);
+    rider.vel.y += 7;
+    rider.fall('yeti', RIDER.hardImpact);
+  },
+});
+scene.add(yeti.group);
+const fireworks = createFireworks(THREE, (pan) => audio.firework(pan));
+scene.add(fireworks.points);
 const mountainLife = createMountainLife(THREE, scene, shading, spray, audio);
 /* The modelled riders (see riderAssets.js). Both rigs are already drawing
    their procedural selves, so this is a swap and never a wait: the boot
@@ -442,6 +519,7 @@ const mountainLife = createMountainLife(THREE, scene, shading, spray, audio);
 const ridersReady = loadRiderModels().then((m) => {
   model.adopt(m.rider);
   mountainLife.adopt(m.npcs);
+  return m.rider;
 }).catch((err) => {
   console.warn('Alpen: keeping the procedural riders —', err);
 });
@@ -451,6 +529,144 @@ const touchMute = pad.querySelector('[data-action="mute"]');
 const controllerNotice = curtain.querySelector('[data-controller-disconnected]');
 const curtainPointers = new Map();
 let curtainRelease = null;
+
+let goalStore = null;
+try { goalStore = window.localStorage; } catch { /* storage can be refused outright */ }
+const goals = createGoals(goalStore);
+const goalsPanel = createGoalsPanel(curtain.querySelector('[data-goals]'), goals, (kit) => {
+  model.wear(kit);
+  pausedRendered = false;   // the paused frame is a still, and he is in it
+}, racing ? null : (board) => {
+  rider.ride(board);
+  model.ride(board);
+  pausedRendered = false;
+});
+model.wear(goals.kit);
+if (!racing) {
+  rider.ride(goals.board);
+  model.ride(goals.board);
+}
+
+/* Something a goal might be counting. */
+function goal(on, value = 1) {
+  if (game.mode !== 'playing') return;
+  const before = goals.count;
+  const finished = goals.report(on, value);
+  if (!finished) return;
+  for (const g of finished) hud.banner(g.text, 0, 'near', { kicker: 'Goal done' });
+  const kit = KITS.find((k) => k.after > before && k.after <= goals.count);
+  if (kit) hud.banner(`${kit.name} outfit`, 0, 'near', { kicker: 'Unlocked · wear it from the pause screen', hold: 3 });
+  const board = BOARDS.find((b) => b.after > before && b.after <= goals.count);
+  if (board && !race) hud.banner(`${board.name} board`, 0, 'near', { kicker: 'Unlocked · take it from the pause screen', hold: 3 });
+  audio.goal();
+  hud.showGoals(goals, goals.open());
+  goals.save();
+}
+
+const race = racing ? createRace(THREE, shading, goalStore, racing) : null;
+if (race) scene.add(race.group);
+const raceClock = document.createElement('p');
+raceClock.className = 'race-clock';
+raceClock.hidden = true;
+raceClock.append(document.createElement('strong'), document.createElement('span'));
+hudRoot.querySelector('.ride-ui').append(raceClock);
+
+function showRace() {
+  const { time, gap } = race.clock;
+  const [clock, behind] = raceClock.children;
+  raceClock.hidden = false;
+  clock.textContent = clockText(time);
+  behind.textContent = gap === null ? '' : gapText(gap);
+  behind.classList.toggle('ahead', gap < 0);
+}
+
+// Not in the daily race, which is against the clock
+const rivals = race ? null : createRivals(THREE, shading, world, spray, {
+  start({ slot, togo }) {
+    hud.banner(`Race ${slot.who.name}`, 0, 'near', { kicker: `First to the arch · ${Math.round(togo / 10) * 10} m`, hold: 2.4 });
+    audio.chime(4);
+  },
+  win({ slot, lead }) {
+    award(SCORE.rival * game.combo, `BEAT ${slot.who.name.toUpperCase()}`, 'near', { kicker: `By ${Math.round(lead)} m`, hold: 2.8 });
+    feedFlow(game, SCORE.flowAvalanche);
+    syncCombo();
+    audio.cheer(1);
+    goal('rival');
+  },
+  lose({ slot }) {
+    hud.banner(`${slot.who.name} was faster`, 0, 'warn', { kicker: 'Another one is waiting further down', hold: 2.4 });
+    audio.gateMiss();
+  },
+  off() {},
+});
+if (rivals) {
+  scene.add(rivals.group);
+  // Undefined when the files never came, and then the built figure rides
+  ridersReady.then((figure) => figure && rivals.adopt(figure));
+}
+
+function showRival() {
+  const racing = rivals.run.phase === 'racing';
+  raceClock.hidden = !racing;
+  if (!racing) return;
+  const { lead, togo, slot } = rivals.run;
+  const [clock, behind] = raceClock.children;
+  clock.textContent = `${Math.round(togo)} m`;
+  behind.textContent = `${Math.round(Math.abs(lead))} m ${lead >= 0 ? 'ahead of' : 'behind'} ${slot.who.name}`;
+  behind.classList.toggle('ahead', lead >= 0);
+}
+
+const raceTagline = curtain.querySelectorAll('.tagline');
+const raceLink = curtain.querySelector('[data-race]');
+const raceCopy = curtain.querySelector('[data-race-copy]');
+function showRaceMenu() {
+  for (const line of raceTagline) line.textContent = `Race of ${dayName(race.day)}. ${race.status()}`;
+  raceCopy.hidden = !race.clock.best;
+}
+if (race) {
+  showRaceMenu();
+  curtain.querySelector('.restart-run').textContent = 'Restart the race';
+  raceLink.textContent = 'Leave the race and ride freely';
+  raceLink.nextElementSibling.remove();
+  hudRoot.querySelector('.ride-eyebrow span').textContent = '/ Race';
+}
+raceLink.href = race ? './' : `./?race=${today()}`;
+raceLink.addEventListener('click', (e) => e.stopPropagation());
+raceLink.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.stopPropagation(); });
+raceCopy.addEventListener('click', async (e) => {
+  e.stopPropagation();
+  try {
+    await navigator.clipboard.writeText(race.share(new URL(`?race=${race.day}`, window.location.href).href));
+    raceCopy.textContent = 'Copied';
+  } catch { raceCopy.textContent = 'Copying was blocked'; }
+});
+raceCopy.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();
+});
+
+function onRace(event) {
+  if (event.type === 'split') {
+    if (event.gap !== null) {
+      hud.banner(gapText(event.gap), 0, event.gap < 0 ? 'near' : 'warn',
+        { kicker: `${event.metres} m · against your best`, hold: 1.6 });
+      if (event.gap < 0) audio.chime(3); else audio.gateMiss();
+    }
+    return;
+  }
+  hud.banner(clockText(event.time), 0, 'near',
+    { kicker: event.medal ? `Finish · ${event.medal}` : 'Finish', hold: 4 });
+  if (event.record && event.previous !== null) {
+    hud.banner(`${(event.previous - event.time).toFixed(2)} s faster`, 0, 'near', { kicker: 'Your best run' });
+  }
+  audio.cheer(1);
+  goal('race');
+  if (event.medal) goal('medal');
+  if (event.medal === 'Gold') goal('gold');
+  window.protocodusAnalytics?.track('game_end', {
+    game_name: 'alpen', game_mode: 'race', result: event.medal ? 'win' : 'complete',
+    duration_seconds: Math.round(event.time),
+  });
+}
 
 /* ==========================================================================
    Game state
@@ -474,6 +690,7 @@ const game = {
   rider,
   weather: weather.state,
   liveTrick: '',
+  avalanche: null,       // the slide's state while there is one
   gateRun: 0,
   flow: 0,
   flowHold: 0,           // seconds of riding before the surplus starts to fade
@@ -528,6 +745,7 @@ if (window.matchMedia('(hover: none)').matches || 'ontouchstart' in window) {
 
 const demo = { t: 0, turn: 0, stall: 0 };
 let sparkCarry = 0;   // fractional overdrive sparks owed — see the emit below
+let railCarry = 0;    // …and for what comes off a board on a rail
 let scrapeCarry = 0;  // fractional fall-scrape puffs owed — the same idea
 let chatterBuzz = 0;  // seconds until the next ice-chatter pulse on the pad
 let chapterCheck = 0; // seconds until the chapter is next looked up
@@ -594,7 +812,7 @@ let contextLost = false;
 
 function trackRunStart(action) {
   window.protocodusAnalytics?.track('game_start', {
-    game_name: 'alpen', game_mode: 'freeride', level: chapterNameAt(rider.pos.z), action,
+    game_name: 'alpen', game_mode: race ? 'race' : 'freeride', level: chapterNameAt(rider.pos.z), action,
   });
 }
 
@@ -636,6 +854,7 @@ function pause() {
   curtain.dataset.screen = 'paused';
   retro.fade(0.42);
   audio.quiet();
+  music.quiet();
   // The steering ramp and any half-spent tap go; the keys the player is
   // physically still holding stay, because they will still be held when the
   // run resumes and nothing will ever announce them again. See `input.calm`.
@@ -644,6 +863,9 @@ function pause() {
   // A key still held then begins charging again through the normal riding step.
   cancelJump();
   persistBest(true);
+  goals.save();
+  goalsPanel.refresh();
+  if (race) showRaceMenu();
 }
 
 let lastPassedGate = null;
@@ -674,6 +896,7 @@ function restart(fullReset = false) {
   game.combo = 1;
   game.gateRun = 0;
   game.liveTrick = '';
+  game.powder = null;
   // Another tab may have finished a better run. Keep this attempt's target
   // fixed while riding, then pick up the saved record at the next drop-in.
   game.best = Math.max(game.best, readBest() ?? 0);
@@ -697,16 +920,24 @@ function restart(fullReset = false) {
   // Where the run resumes is not news; only crossing into the next one is.
   game.chapter = chapterNameAt(rider.pos.z);
   chapterCheck = 0;
+  goalMetres = rider.distance;
   chase.reset();
   retro.clearCrash();
   spray.clear();
   trail.clear();
   wildlife.reset();
   huts.reset();
+  rails.reset();
+  bigAir.reset();
+  avalanche.reset(rider.pos.z);
+  yeti.reset(rider.pos.z);
+  race?.reset();
+  rivals?.reset(rider.pos.z);
   mountainLife.reset(rider.pos.z);
   model.reset();
   shading.reset();
   hud.resetScore();
+  hud.showGoals(goals, goals.open(), 7);
   /* The course below the checkpoint is unridden again. Without this the gates
      the rider had already reached — taken, or missed, which counts the same —
      stayed marked, so the replay scored nothing for them, their light on the
@@ -720,6 +951,7 @@ function restart(fullReset = false) {
 
 function newMountain() {
   const url = new URL(window.location.href);
+  url.searchParams.delete('race');
   url.searchParams.set('seed', worldSeedCode(randomWorldSeed()));
   window.location.assign(url);
 }
@@ -743,6 +975,10 @@ function onKey(e) {
   }
   if (e.code === 'KeyM') {
     showMuted(audio.toggleMute());
+    return;
+  }
+  if (e.code === 'KeyB') {
+    toggleMusic();
     return;
   }
   if (e.code === 'KeyN') {
@@ -798,9 +1034,10 @@ function restartRun() {
   // the pose and HUD. Starting immediately keeps audio ready without parking.
   input.calm();
   audio.quiet();
+  music.quiet();
   audio.start();
   showMuted(audio.muted);
-  restart();
+  restart(!!race);   // the clock starts at the top or not at all
   trackRunStart('restart');
   game.mode = 'playing';
   pausedRendered = false;
@@ -881,6 +1118,46 @@ touchMute?.addEventListener('click', (e) => {
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) pause();
 });
+const photo = createPhotoMode({
+  camera, stage: canvas, curtain, bar: document.querySelector('.photo-bar'), rider, heightAt,
+  onToggle(on) {
+    streaks.lines.visible = !on;
+    retro.setSpeed(on ? 0 : rider.speed);
+    retro.setFocus(0.5, 0.5);
+    if (game.mode === 'paused') retro.fade(on ? 1 : 0.42);
+  },
+  redraw() {
+    const s = sky.project(camera);
+    retro.setSun(s.x, s.y, s.visible, shading.uniforms.uSkyGlow.value);
+    pausedRendered = false;
+    pausedWorldReady = false;
+  },
+});
+curtain.querySelector('[data-photo]').addEventListener('click', (e) => {
+  e.stopPropagation();
+  photo.open();
+});
+curtain.querySelector('[data-photo]').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();
+});
+const musicButton = curtain.querySelector('[data-music]');
+function showMusic() {
+  musicButton.textContent = music.on ? 'Music on' : 'Music off';
+  musicButton.setAttribute('aria-pressed', String(music.on));
+}
+function toggleMusic() {
+  music.toggle();
+  showMusic();
+}
+showMusic();
+musicButton.addEventListener('click', (e) => {
+  e.stopPropagation();
+  toggleMusic();
+});
+musicButton.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();
+});
+
 // Focus going to another window releases every held key (input.js), so a run
 // left going after it is a run nobody is steering.
 window.addEventListener('blur', pause);
@@ -941,7 +1218,7 @@ function persistBest(force = false) {
   } catch { /* Keep the pending record for a later pause or save attempt. */ }
 }
 
-window.addEventListener('pagehide', () => persistBest(true));
+window.addEventListener('pagehide', () => { persistBest(true); goals.save(); });
 
 function award(points, name, tone, opts = null) {
   game.score += points;
@@ -977,6 +1254,18 @@ function earnMilestone(kind, points) {
   else game.pendingMilestones.push({ kind, points });
 }
 
+let goalMetres = 0;   // how much of `rider.distance` the goals have been told
+
+function reportLanding(s) {
+  if (s.halfTurns || s.flipTurns || s.grabTime > RIDER.grabHold[0]) goal('trick');
+  if (s.halfTurns) goal('spin', s.halfTurns * 180);
+  if (s.flipTurns) goal('flip');
+  if (s.flipTurns && s.halfTurns >= 2) goal('cork');
+  if (s.grabTime > RIDER.grabHold[0]) goal('grab');
+  if (s.flown) goal('flown', s.flown);
+  if (s.wall) goal('wall', s.wall);
+}
+
 function scoreLanding(s) {
   if (!s.judged || s.verdict === BAIL) return;
   // The same numbers the banner shows, so a landed 540 is always paid as a
@@ -984,6 +1273,7 @@ function scoreLanding(s) {
   // The sum itself, and the factors that shaped it, are `scoreTrick`'s.
   const trick = scoreTrick(s);
   const name = trickName(s, s.verdict);
+  if (s.verdict === CLEAN || trick.points >= SCORE.minTrickScore) reportLanding(s);
   if (!name || trick.points < SCORE.minTrickScore) {
     // A short attempt can cost speed without earning a named payout. Keep
     // its correction visible without awarding points or feeding flow.
@@ -1013,6 +1303,7 @@ function scoreLanding(s) {
     repeat < 1 ? `Repeat ×${repeat}` : '',
   ].filter(Boolean).join(' · ');
   award(pts, name, s.verdict === SKETCHY ? 'warn' : '', kicker ? { kicker } : null);
+  goal('grabKinds', game.discoveredGrabs.size);
   /* The trick is what fills the meter now, and it fills it by how good the
      trick was rather than by the fact that one happened. A tidy 180 nudges
      it; a switch cork 900 held to the snow is most of a bar. The multiplier
@@ -1030,6 +1321,8 @@ rider.on('land', (s) => {
   if (game.mode !== 'playing') return;
   scoreLanding(s);
   audio.land(s.impact);
+  if (s.flown > 0 && s.verdict !== BAIL) audio.cheer(Math.min(1, s.flown / 70));
+  if (s.wall > 0) audio.cheer(Math.min(0.9, 0.3 + 0.2 * s.wall));
   // `chase.land` applies the impact kick itself; a second kick here doubled
   // every landing's shake over what the camera authored.
   chase.land(s.impact);
@@ -1059,6 +1352,7 @@ rider.on('launch', (vy) => {
   }
   // The new flight owns the band. A buffered pop can arrive before the last
   // landing was readable, so carry unread results on its kicker instead.
+  if (game.mode === 'playing' && rider.kicker) audio.cheer(0.45);
   if (game.mode === 'playing') hud.beginFlight();
   else hud.clearBanner();
 });
@@ -1077,6 +1371,7 @@ rider.on('launch', (vy) => {
 rider.on('perfectPop', () => {
   if (game.mode !== 'playing') return;
   hud.banner('PERFECT POP', 0, 'near');
+  goal('pop');
   audio.perfectPop();
   input.rumble(0.35, 0.12, 90);
 });
@@ -1121,6 +1416,36 @@ rider.on('fall', (cause, into = 0, reason = '') => {
   // after recovery. Their points have already been banked.
   hud.clearBanner();
   hud.banner('WIPEOUT', 0, 'bad', reason ? { kicker: reason } : null);
+});
+
+rider.on('rail', (rail, fromAir) => {
+  if (game.mode !== 'playing') return;
+  audio.railOn(rail.kind, fromAir);
+  chase.kick(fromAir ? 0.5 : 0.25);
+  input.rumble(0.3, 0.35, 110);
+});
+
+rider.on('grind', (g) => {
+  if (game.mode !== 'playing') return;
+  audio.railOff(g.rail.kind);
+  const { points, factors } = scoreGrind(g);
+  if (!points) return;
+  goal('rail');
+  goal('railMetres', g.metres);
+  goal('across', g.across / g.time * g.metres);
+  if (g.full) goal('wholeRail');
+  if (g.halfTurns) goal('railSpin');
+  const name = grindName(g);
+  const repeat = repeatShare(game.recentTricks, name);
+  const kicker = [
+    `${Math.round(g.metres)} m`,
+    game.combo > 1 ? `×${game.combo}` : '',
+    ...factors,
+    repeat < 1 ? `Repeat ×${repeat}` : '',
+  ].filter(Boolean).join(' · ');
+  award(points * repeat * game.combo, name, 'near', { kicker });
+  feedFlow(game, flowFromPoints(points));
+  syncCombo();
 });
 
 rider.on('impact', (v) => {
@@ -1210,6 +1535,7 @@ function syncCombo() {
   if (want > game.combo) {
     game.combo = want;
     audio.combo(game.combo);
+    goal('combo', want);
   } else {
     game.combo = want;
   }
@@ -1250,7 +1576,7 @@ function stepFlow() {
 /* Near miss encounters with wildlife. */
 function nearMiss(kind, side = 0) {
   if (kind !== 'hare' && kind !== 'rabbit') return;
-  award(SCORE.nearMiss * game.combo, 'HARE DODGED', 'near');
+  award(SCORE.nearMiss * game.combo, 'HARE DODGED', 'near', { minor: true });
   audio.whoosh(side);
   input.rumble(0.2, 0.0, 80);
 }
@@ -1314,6 +1640,8 @@ function checkGates() {
     }
     game.gateRun = Math.min(SCORE.gateRunMax, game.gateRun + 1);
     const pts = SCORE.gate * game.gateRun * game.combo;
+    goal('gate');
+    goal('line', game.gateRun);
     award(pts, game.gateRun > 1 ? `GATE ×${game.gateRun}` : 'GATE', 'near');
     /* Taking the line is riding well, so it pays the meter — scaled by the
        run, because the fifth gate in a row is the one that was hard. It does
@@ -1674,6 +2002,7 @@ function liveTrickName() {
      have a name — which is the only feedback a butter gets while it is
      happening, and it is what tells a rider they have made the half turn
      before they let go of it. */
+  if (rider.grind) return rider.grind.name;
   if (rider.grounded) {
     if (rider.press > 0.35 && Math.abs(rider.pressSpin) >= RIDER.pressMinSpin) {
       return butterName(Math.abs(rider.pressSpin));
@@ -1707,6 +2036,29 @@ function updateWeatherAudio(w) {
   }
 }
 
+// The village church marks the turns of the day, four strokes at a time.
+const BELL_PHASES = ['DAWN', 'DAY', 'BLUE HOUR'];
+let lastPhase = '';
+function ringTheHour(phase) {
+  if (phase === lastPhase) return;
+  const first = !lastPhase;
+  lastPhase = phase;
+  if (!first && game.mode === 'playing' && BELL_PHASES.includes(phase)) audio.bell(4);
+}
+
+// Something of the mountain's own every so often, louder than nothing only
+// because the wind is not: at speed it is lost in it, as it should be.
+let nextVoice = 12;
+function mountainVoices(dt, w) {
+  nextVoice -= dt;
+  if (nextVoice > 0) return;
+  nextVoice = 14 + Math.random() * 20;
+  const pan = (Math.random() < 0.5 ? -1 : 1) * (0.3 + Math.random() * 0.5);
+  if (w.storm > 0.45) audio.creak(pan);
+  else if (w.night > 0.6) audio.owl(pan);
+  else if (w.night < 0.2) audio.chough(pan);
+}
+
 const onWildlifeNear = (x, z, kind) => {
   if (game.mode === 'playing' && (rider.state === 'ride' || rider.state === 'air')) {
     // Use the last drawn view: world X reverses the cue on a traverse, and
@@ -1719,6 +2071,7 @@ const onWildlifeNear = (x, z, kind) => {
 const onCocoa = () => {
   if (game.mode !== 'playing') return;
   award(SCORE.cocoa * game.combo, 'COCOA STOP', 'near');
+  goal('cocoa');
   // A stop at the hut is a rest, and it hands back a chunk of meter.
   feedFlow(game, 0.22);
   syncCombo();
@@ -1731,6 +2084,21 @@ let last = 0;
 let tickStep = 0;
 let cpuFrameMs = 0;
 const skipFrame = createFramePacer(RENDER.frameMs);
+
+/* The top of a big-air flight is held for a second: the whole world runs slow
+   while the rider hangs there, and is back to speed well before the landing
+   has to be judged. Not in a race, where a second is a second. */
+const HANG = { rate: 0.42, clear: 5, up: -3, down: -15 };
+const stillPreferred = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+let worldRate = 1;
+function hangTime(dt) {
+  const hanging = game.mode === 'playing' && !race && !stillPreferred?.matches
+    && rider.state === 'air' && rider.kicker
+    && rider.vel.y < HANG.up && rider.vel.y > HANG.down
+    && rider.pos.y - heightAt(rider.pos.x, rider.pos.z) > HANG.clear;
+  worldRate += ((hanging ? HANG.rate : 1) - worldRate) * (1 - Math.exp(-7 * dt));
+  return worldRate;
+}
 
 function frame(now) {
   requestAnimationFrame(frame);
@@ -1750,7 +2118,7 @@ function frame(now) {
   // governor, which has to tell a sustained 20 fps (act) from a one-off
   // stall (ignore), and cannot do either through the simulation clamp.
   const frameDt = (now - last) / 1000;
-  const dt = Math.min(0.05, frameDt);
+  const dt = Math.min(0.05, frameDt) * hangTime(Math.min(0.05, frameDt));
   last = now;
 
   // Controllers have no key events: menu actions remain available while the
@@ -1763,6 +2131,7 @@ function frame(now) {
     }
   }
   const running = game.mode !== 'paused';
+  if (running) photo.close();   // a controller can resume from behind the lens
   /* The resolution governor decides FIRST, so a scale step lands before any
      system converts metres to pixels for this frame. Run at the tail of the
      loop, a step's target resize arrived after the particle systems had
@@ -1854,12 +2223,19 @@ function frame(now) {
        envelope beside `triggerStorm`, which also ignores calls while a front
        is still on the mountain, so this line can stay a plain rate. */
     if (game.mode === 'playing') {
-      if (Math.random() < dt / 180) { // on average one call every 3 minutes
+      if (!race && Math.random() < dt / 180) { // on average one call every 3 minutes
         weather.triggerStorm();
       }
     }
+    const slide = avalanche.update(dt, rider, camera, game.mode === 'playing');
+    game.avalanche = slide;
+    weather.setPowder(slide.phase === 'falling' ? 0 : slide.threat * 0.85);
+    if (slide.threat > 0) chase.kick(Math.max(0, slide.threat * 0.8 - chase.shake));
+    audio.avalanche(slide.threat);
     const w = weather.update(dt);
     updateWeatherAudio(w);
+    ringTheHour(w.phase);
+    mountainVoices(dt, w);
     retro.setGrade(w, dt);
     // Falling snow is fresh snow: progressively softer, slower and easier to
     // wash out on. The endpoints stay arcade-readable rather than punitive.
@@ -1885,6 +2261,7 @@ function frame(now) {
       u.uFar.value = w.fogFar;
     }
     sky.update(viewPos, w, dt);
+    fireworks.update(dt, w, rider.pos, camera);
     // The demo rider is spared a knock-down, as it is spared every solid.
     mountainLife.update(dt, rider, w, game.mode === 'attract');
     // The terrain's horizon atlas evaluates this direction immediately; a
@@ -1944,11 +2321,29 @@ function frame(now) {
       // notice to the tumble, without a queue of places already passed.
       if (chapterCheck <= 0 && (rider.state === 'ride' || rider.state === 'air')) {
         chapterCheck = 0.5;
+        goal('metres', Math.max(0, rider.distance - goalMetres));
+        goalMetres = rider.distance;
+        goal('speed', game.topSpeedKmh);
+        goal('score', game.score);
         const chapter = chapterNameAt(rider.pos.z);
         if (chapter !== game.chapter) {
           game.chapter = chapter;
           hud.banner(chapter.toUpperCase(), 0, '', { kicker: 'Entering', hold: 2.4 });
         }
+      }
+
+      const powder = stepPowderLine(game, rider,
+        getTerrainMaterialAt(rider.pos.x, rider.pos.z).powder, dt);
+      if (powder) {
+        const points = scorePowder(powder);
+        goal('powder', powder);
+        award(points * game.combo, 'POWDER LINE', 'near', {
+          kicker: [`${Math.round(powder)} m`, game.combo > 1 ? `×${game.combo}` : '']
+            .filter(Boolean).join(' · '),
+        });
+        feedFlow(game, flowFromPoints(points));
+        syncCombo();
+        audio.chime(Math.min(8, 1 + Math.floor(powder / 60)));
       }
 
       const dist = Math.floor(-rider.pos.z);
@@ -1962,6 +2357,21 @@ function frame(now) {
     }
 
     huts.update(dt, rider, w, onCocoa);
+    rails.update(rider.pos.z, w.night);
+    bigAir.update(dt, rider, w.night, rider.state === 'air' && (!!rider.kicker || rider.wall));
+    if (race) {
+      if (game.mode === 'playing') {
+        const event = race.update(dt, rider, w.night);
+        if (event) onRace(event);
+        showRace();
+      } else race.place(rider, w.night);
+    } else {
+      const playing = game.mode === 'playing';
+      rivals.update(dt, rider, w, camera, playing && avalanche.state.phase === 'idle' && rider.state !== 'fall');
+      showRival();
+      yeti.update(dt, rider, w.night, playing && avalanche.state.phase === 'idle' && rivals.run.phase !== 'racing',
+        camera.aspect);
+    }
 
     const center = nearestCenter(rider.pos.x, rider.pos.z);
     const half = corridorHalfAt(rider.pos.z);
@@ -2065,6 +2475,19 @@ function frame(now) {
       scrapeCarry = 0;
     }
 
+    if (rider.grind) {
+      railCarry += dt * (rider.grind.rail.kind === RAIL_STEEL ? 95 : 55);
+      const chips = Math.min(4, Math.floor(railCarry));
+      railCarry = Math.min(1, railCarry - chips);
+      if (chips > 0) {
+        if (rider.grind.rail.kind === RAIL_LOG) {
+          spray.burst(rider.pos, -rider.vel.x * 0.12, -rider.vel.z * 0.12, chips, 0.3);
+        } else {
+          spray.sparks(rider.pos, -rider.vel.x * 0.05, -rider.vel.z * 0.05, chips);
+        }
+      }
+    }
+
     /* The max-flow crystal wake (see `sparks` in particles.js), budgeted
        against time rather than frames — a per-frame emit was twice as dense
        at 120 Hz as at 60, and rolled the whole spray pool over in seconds,
@@ -2094,9 +2517,15 @@ function frame(now) {
 
     const tumbleSlide = rider.state === 'fall' && !rider.airborne ? rider.speed : 0;
     const surfMat = getTerrainMaterialAt(rider.pos.x, rider.pos.z);
+    if (game.mode === 'playing') {
+      music.update(dt, {
+        flow: game.flow, speed: rider.speed, night: w.night, threat: avalanche.state.threat,
+        air: rider.state === 'air' && !rider.grind ? rider.airTime : 0,
+      });
+    }
     audio.ambience(rider.speed, rider.slide, rider.grounded, w.storm,
       rider.carveLoad, tumbleSlide, surfMat, rider.chatter,
-      rider.state === 'ride' ? rider.roll : 0);
+      rider.state === 'ride' ? rider.roll : 0, rider.grind);
     /* The icy edge's rattle, in the hands. A pulse every tenth of a second
        while it lasts rather than a rumble per frame: the pad's own motor
        smooths the train into a buzz, and a request every frame at 144 Hz
@@ -2166,6 +2595,7 @@ function frame(now) {
       pausedWorldReady = !running;
     }
     pausedRendered = !running && !retro.animating;
+    if (pausedRendered) photo.drawn();
   }
   cpuFrameMs = performance.now() - cpuStart;
 }
@@ -2330,7 +2760,7 @@ window.__alpen = {
   // the fall line, which is invisible going straight and 180° out in a carve.
   // Without a handle on it that can only be checked by eye, and it is exactly
   // the class of bug an eye slides over.
-  wildlife, audio, trail, huts, model,
+  wildlife, audio, trail, huts, rails, bigAir, avalanche, yeti, fireworks, rivals, model,
   /* And the handles needed to *drive* the game from here rather than only
      read it. `input` is the live control state, so a carve can be held from
      the console; the three particle systems are the parts of the picture

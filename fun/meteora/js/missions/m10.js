@@ -34,6 +34,7 @@ export default defineMission({
   field: FIELD, fieldSeed: 10010, seed: 1010, par: 480, env: 'edge',
   start: { pos: START, forward: dir(START, MERCY), speed: 60 },
   area: { centre: [0, 0, 0], radius: 7000 },
+  elites: ['gilt', 'lancer', 'wraith'],
   models: ['fighter', 'swift', 'anvil', 'interceptor', 'maul', 'talon', 'mite', 'warden', 'mother', 'anchor', 'colony', 'perpetua', 'halberd', 'torpedo', 'drone'],
   music: 'climax',
   // The fleet's last stand opens and closes on its own piece.
@@ -138,7 +139,7 @@ export default defineMission({
     yield m.wait(52);
     const south = at(MERCY, 150, 3200, -200);
     strike(m, 'maul', m.n(3), south, mercy, { sub: drive?.name });
-    wave(m, 'talon', m.n(3), add(south, [200, 200, 0]), { toward: mercy });
+    wave(m, 'talon', m.n(3), add(south, [200, 200, 0]), { toward: mercy, elite: 'wraith' });
     wave(m, 'mite', m.n(8), m.offscreen(m.player, 1500), { toward: m.player });
     m.say('wren', 'Bombers low, swarm high!');
 
@@ -189,7 +190,7 @@ export default defineMission({
 
     yield m.wait(30);
     strike(m, 'maul', m.n(2), at(MERCY, 250, 3100, 300), mercy, { sub: drive?.name });
-    wave(m, 'thorn', m.n(5), m.offscreen(mercy, 2600), { toward: mercy });
+    wave(m, 'thorn', m.n(5), m.offscreen(mercy, 2600), { toward: mercy, elite: 'gilt' });
     const w2 = corvette(at(MERCY, 70, 3400, -250), 'Warden II');
     m.say('halo', 'Second corvette, starboard! Ember, can you take it?');
     m.thread((function* () {
@@ -226,7 +227,7 @@ export default defineMission({
       if (m.timeLeft('spool') <= 32) return;
       wave(m, 'talon', m.n(4), at(MERCY, 300, 3000, 400), { toward: mercy });
       wave(m, 'thorn', m.n(6), at(MERCY, 200, 3200, -300), { toward: mercy });
-      wave(m, 'thorn', m.n(4), at(MERCY, 20, 3000, 200), { toward: m.player });
+      wave(m, 'thorn', m.n(4), at(MERCY, 20, 3000, 200), { toward: m.player, elite: 'lancer' });
       yield m.say('saint', 'That\'s everything they\'ve got. Hold on to something!');
     })(), 'rush');
     m.thread((function* () {

@@ -24,18 +24,29 @@ import { RENDER, SHAKE, STEP, FIELD, bigDeathSpan } from './config.js';
 import { NEUTRAL_CONTROLS } from './flight.js';
 import { advance, createWorld, drainEvents, resetWorld, spawn, startRun, IDLE } from './world.js';
 import { SURVIVAL } from './missions/survival.js';
+import { ELITES } from './elites.js';
+import { dailyRun } from './daily.js';
+import { SECTORS, inSector } from './sectors.js';
+import { hasEarned } from './liveries.js';
+import { takeUpgrade } from './upgrades.js';
 import { defineMission, results } from './mission.js';
 import {
-  ALL_UNLOCKED, MISSIONS, TRAINING, freshProgress, loadProgress, loadoutFor, missionById, missionLabel, nextMission, recordResult, saveProgress, unlockedFor,
+  ALL_UNLOCKED, MISSIONS, TRAINING, freshProgress, loadProgress, loadoutFor, missionById, missionLabel, nextMission, recordResult, recordRun, recordRace, saveProgress, unlockedFor,
 } from './campaign.js';
 import { HULLS, CLASSES } from './catalog.js';
 import { defaultLoadout, normalizeLoadout } from './loadout.js';
 import { hardpoints } from './hardpoints.js';
 import { createControlState, dropAll, keysOf, readInput, rebind } from './controls.js';
 import { createModelLibrary } from './models.js';
-import { createFieldRender } from './field-render.js';
+import { createAir, createFieldRender } from './field-render.js';
 import { createChaseCamera } from './camera.js';
 import { createInput } from './input.js';
+import { createTouch } from './touch.js';
+import { TOUCH_NAMES } from './keys.js';
+import { COURSES } from './races.js';
+import { ghostOf, raceClock, raceMedal, readGhost } from './race.js';
+import { createGates } from './gates.js';
+import { assist, shouldFire } from './assist.js';
 import { createScreens, loadSettings } from './screens.js';
 import { createSky } from './sky.js';
 import { createTargetView } from './target-view.js';
@@ -60,8 +71,15 @@ import { createChatter } from './chatter.js';
 import { canRenderHalfFloat, createBloom } from './bloom.js';
 import { createVoices } from './voices.js';
 import { createDust } from './dust.js';
+import { createTrails } from './trails.js';
+import { createWrecks } from './wrecks.js';
+import { createHaze } from './haze.js';
+import { createPilotFx } from './pilot-fx.js';
+import { VORTEX } from './vortex.js';
 import { createWarmup } from './warmup.js';
 import { createHangar } from './hangar.js';
+import { createPhoto } from './photo.js';
+import { createCockpit } from './cockpit.js';
 
 const params = new URLSearchParams(location.search);
 const DEBUG = params.has('debug');
@@ -87,14 +105,14 @@ let storage = null;
 try { storage = window.localStorage; } catch { /* nothing is kept */ }
 let progress = loadProgress(storage);
 
-let world, renderer, scene, camera, chase, fieldRender = null, library, sky, glow, smoke, fx, plumes, projectiles, hud, engineLight, input, resolution;
-let folds, shields, entities, bloom = null, fill, dust, warmup, hangar = null, hangarStage = null;
+let world, renderer, scene, camera, chase, fieldRender = null, library, sky, glow, smoke, fx, plumes, projectiles, hud, engineLight, input, touch, resolution;
+let folds, shields, pilotFx, gates, entities, wrecks, bloom = null, fill, dust, haze, trails, warmup, hangar = null, hangarStage = null, photo, cockpit;
 // The place's look (environments.js) and the lights it sets.
 let look = null, lookKey = null, sunLight, hemiLight, ambientLight, holeLight;
 let targetView = null;
-let mode = 'boot', flightSince = 0, paused = false, deadTimer = 0, wreck = null, lastKnock = -Infinity;
+let mode = 'boot', flightSince = 0, paused = false, drafting = false, deadTimer = 0, wreck = null, lastKnock = -Infinity;
 let currentMission = null, currentLoadout = null, outcomeAt = null, debriefShown = false, slowmo = 0, jumped = false;
-let hangarMission = null, hangarLoadout = null, survivalRun = false, prologueStep = 0;
+let hangarMission = null, hangarLoadout = null, survivalRun = false, daily = null, prologueStep = 0;
 // Bumped by every launch and every return to the menus: a launch still
 // loading when the player has gone elsewhere quietly gives up.
 let launchGen = 0;
@@ -108,7 +126,7 @@ const shake = createShake(5), amps = { fine: 0, rumble: 0, buffet: 0 };
 // Sound starts on the first click, as browsers require; the scripted flights stay silent.
 const audio = AUTOPILOT ? null : createAudio(settings.volume);
 const music = audio ? createMusic(audio, settings.music) : null;
-const beltTime = { value: 0 };
+const beltTime = { value: 0 }, air = createAir();
 const chatter = createChatter();
 const voices = createVoices({ volume: () => (AUTOPILOT ? 0 : settings.volume * (settings.voices ?? 0.9)), context: () => audio?.ctx });
 
@@ -132,12 +150,12 @@ const screens = createScreens(document, settings, {
   click: () => { audio?.start(); music?.start(); audio?.ui('click'); },
   hover: () => audio?.ui('hover'),
   retry: () => location.reload(),
-  settingsChanged: s => { audio?.setVolume(s.volume); music?.setVolume(s.music); rebind(controlState); hud?.setKeys(keysOf(s)); applyGraphics(); },
+  settingsChanged: s => { audio?.setVolume(s.volume); music?.setVolume(s.music); rebind(controlState); showKeys(); applyGraphics(); },
   screenBack: name => { if (name === 'start') toMenu(); },
   continue: () => openBriefing(nextMission(progress)),
   newCampaign: () => {
     screens.difficulties(progress.difficulty, key => {
-      const keep = { commendations: progress.commendations, survival: progress.survival };
+      const keep = { commendations: progress.commendations, survival: progress.survival, daily: progress.daily, sector: progress.sector, sectors: progress.sectors, race: progress.race, races: progress.races, livery: progress.livery };
       progress = { ...freshProgress(), ...keep, difficulty: key };
       saveProgress(storage, progress);
       prologueStep = 0;
@@ -156,21 +174,28 @@ const screens = createScreens(document, settings, {
   },
   prologueSkip: () => finishPrologue(),
   missions: () => { screens.missions(progress, m => openBriefing(m)); screens.show('campaign'); },
-  survival: () => openHangar(null),
+  survival: () => { daily = null; openHangar(null); },
+  races: () => { daily = null; openHangar(raceNow()); },
+  daily: () => { daily = dailyRun(); openHangar(null); },
   training: () => openBriefing(TRAINING),
   codex: () => { screens.codex(progress); screens.show('codex'); },
   settings: () => { screens.renderSettings(); screens.show('settings'); },
   stagePrev: () => readStage(screens.briefingStage(-1)),
   stageNext: () => readStage(screens.briefingStage(1)),
   hangar: () => openHangar(currentMission),
-  launchMission: () => launch(hangarMission ?? currentMission, hangarLoadout ?? loadoutFor(progress, currentMission)),
+  launchMission: () => { touch?.fill(); launch(hangarMission ?? currentMission, hangarLoadout ?? loadoutFor(progress, currentMission)); },
   useRecommended: () => { if (hangarMission) refreshHangar({ ...hangarMission.recommend }); },
-  resume: () => resume(),
+  resume: () => { touch?.fill(); resume(); },
+  takeUpgrade: button => choose(button.dataset.upgrade),
+  photo: () => { const v = entities.view(world.player.id)?.root; if (v) { photo.open(v.position); screens.show('photo', { remember: false }); } },
+  savePhoto: () => photo.save(),
+  closePhoto: () => closePhoto(),
   restart: () => launch(survivalRun ? null : currentMission, currentLoadout),
   abort: () => { paused = false; audio?.setPaused(false); toMenu(); },
   debriefNext: () => {
     const last = world.mission ? results(world) : null;
     if (survivalRun) { launch(null, currentLoadout); return; }
+    if (currentMission?.race) { launch(currentMission, currentLoadout); return; }
     if (last?.won && currentMission?.special) {
       // From a special operation back to the campaign, where it was.
       if (progress.won.length < MISSIONS.length) openBriefing(nextMission(progress));
@@ -190,6 +215,10 @@ const screens = createScreens(document, settings, {
     } else launch(currentMission, currentLoadout);
   },
   replay: () => launch(survivalRun ? null : currentMission, currentLoadout),
+  share: button => {
+    navigator.clipboard?.writeText(`${button.dataset.text}\n${location.origin}${location.pathname}`)
+      .then(() => { button.textContent = 'Copied'; }, () => { button.textContent = 'Could not copy'; });
+  },
   debriefHangar: () => openHangar(survivalRun ? null : currentMission),
   menu: () => toMenu(),
 });
@@ -210,9 +239,14 @@ function probeGL() {
   } catch { return null; }
 }
 
+// What the HUD calls each control: the player's keys, or the touch buttons.
+const showKeys = () => hud?.setKeys(controlState.usingTouch ? TOUCH_NAMES : keysOf(settings));
+
 const QUALITY_CAP = { sharp: 1.5, balanced: 1, fast: 0.75 };
 function applyGraphics() {
+  hud?.setSize(settings.hudSize ?? 1);
   if (bloom) renderer.setEffects(settings.bloom ? [bloom] : []);
+  if (sunLight) { sunLight.castShadow = settings.shadows !== false; fieldRender?.castShadows(sunLight.castShadow); }
   chase?.setFov(settings.fov ?? RENDER.fov);
   if (resolution && !BENCH) {
     resolution.setCap(QUALITY_CAP[settings.quality] ?? 1.5);
@@ -220,6 +254,7 @@ function applyGraphics() {
       renderer.setPixelRatio(resolution.ratio);
       renderer.setSize(window.innerWidth, window.innerHeight, false);
     }
+    if (haze) goLean(resolution.ratio);
   }
 }
 
@@ -250,6 +285,10 @@ async function boot() {
   camera = new THREE.PerspectiveCamera(RENDER.fov, 1, RENDER.near, RENDER.far);
   // The sun; its direction, colour and strength belong to the place.
   sunLight = new THREE.DirectionalLight(0xfff1e0, 5);
+  // It throws shadows in a box round the camera (`shadeSun`).
+  sunLight.castShadow = settings.shadows !== false;
+  sunLight.shadow.mapSize.set(RENDER.shadowSize, RENDER.shadowSize);
+  sunLight.shadow.bias = -0.0006; sunLight.shadow.normalBias = 0.35;
   scene.add(sunLight, sunLight.target);
   ambientLight = new THREE.AmbientLight(0x8090b0, 0.05);
   scene.add(ambientLight);
@@ -294,23 +333,37 @@ async function boot() {
   [smoke.mesh, fx.fireballs.lobes, glow.mesh, fx.fireballs.rings].forEach((mesh, k) => { mesh.renderOrder = (9 + k) * layer; });
   plumes = createPlumes(glow);
   dust = createDust(glow);
+  haze = createHaze(scene);
+  trails = createTrails(scene);
+  trails.mesh.renderOrder = 8 * layer;
+  haze.mesh.renderOrder = 6 * layer;
   lookEffects();
   projectiles = createProjectiles(glow);
+  pilotFx = createPilotFx(glow);
+  gates = createGates(scene, library);
   folds = createFolds(glow);
   shields = createShields(scene);
-  entities = createEntityRender(scene, library, glow, fx);
+  wrecks = createWrecks(scene, fx);
+  entities = createEntityRender(scene, library, glow, fx, wrecks);
   engineLight = new THREE.PointLight(0x9fb8ff, 0, 60, 2);
   scene.add(engineLight);
   chase = createChaseCamera(camera, hardpoints('fighter').cockpit);
   chase.setObstruction(cameraClearance);
   chase.setFov(settings.fov ?? RENDER.fov);
   hud = createHud(hudCanvas);
+  hud.setSize(settings.hudSize ?? 1);
   targetView = createTargetView(targetCanvas, library, { exposure: EXPOSURE, pause: nextPaint });
-  hud.setKeys(keysOf(settings));
-  // The hangar bay, behind the hangar screen. Its key light is the only one
-  // anywhere that casts a shadow, so the flight's shaders do not change.
+  showKeys();
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
+  // Shadows fade out toward the edge of the map: a big rock's would end in
+  // a straight cut across whatever it falls on.
+  THREE.ShaderChunk.shadowmap_pars_fragment = THREE.ShaderChunk.shadowmap_pars_fragment.replaceAll('mix( 1.0, shadow, shadowIntensity )',
+    'mix( 1.0, shadow, shadowIntensity * ( 1.0 - smoothstep( 0.32, 0.5, max( abs( shadowCoord.x - 0.5 ), abs( shadowCoord.y - 0.5 ) ) ) ) )');
+  cockpit = createCockpit();
+  scene.add(cockpit.root);
+  photo = createPhoto(camera, document.querySelector('[data-screen=photo]'));
+  // The hangar bay, behind the hangar screen.
   hangar = createHangar(renderer, library);
   hangarStage = document.querySelector('[data-hangar-stage]');
   hangarStage?.addEventListener('pointerdown', e => { hangarStage.setPointerCapture(e.pointerId); hangar.grab(); });
@@ -320,7 +373,16 @@ async function boot() {
   input = createInput(canvas, controlState, {
     isFlying: () => mode === 'flight' && world.state === 'flying' && !paused,
     onPause: () => pause(),
-    onResume: () => { if (paused) resume(); },
+    onResume: () => { if (photo.on) closePhoto(); else if (paused && !drafting) resume(); },
+  });
+  if (!AUTOPILOT) touch = createTouch(document, controlState, {
+    isFlying: () => mode === 'flight' && world.state === 'flying' && !paused,
+    onPause: () => pause(),
+    onChange: on => { hud.setTouch(on); screens.setTouch(on); showKeys(); },
+  });
+  window.addEventListener('keydown', e => {
+    const k = drafting ? ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code) : -1;
+    if (k >= 0 && world.draft?.options[k]) choose(world.draft.options[k]);
   });
   window.addEventListener('keydown', e => {
     if (e.code !== 'Escape' || e.repeat) return;
@@ -367,7 +429,7 @@ async function boot() {
   }
   screens.progress(1, 'Ready');
   screens.ready();
-  screens.menu(progress);
+  screens.menu(progress, dailyRun());
   voices.prepare('menu');
   mode = 'menu';
   // The rest of the fleet loads behind the menu; the bay gets ready for
@@ -404,7 +466,7 @@ function buildFieldRender() {
     fieldRender.group.traverse(o => { if (o.isMesh) o.geometry.dispose(); });
   }
   // Legacy bench: every rock switches to its far mesh at 2 km, as before.
-  fieldRender = createFieldRender(scene, world.field, library.rocks, beltTime, LEGACY ? { lod: world.field.cfg.types.map(() => [Infinity, Infinity]), lodCap: 2000 } : {});
+  fieldRender = createFieldRender(scene, world.field, library.rocks, beltTime, LEGACY ? { lod: world.field.cfg.types.map(() => [Infinity, Infinity]), lodCap: 2000 } : {}, air);
   fieldRender.field = world.field;
 }
 
@@ -423,7 +485,7 @@ function applyLook(key, well = null) {
   scene.environment = sky.environment;
   const L = next.light;
   scene.environmentIntensity = L.environment;
-  sunLight.position.copy(sky.sunDir).multiplyScalar(1000);
+  shadeSun();
   sunLight.color.set(L.sun.colour);
   sunLight.intensity = L.sun.intensity;
   hemiLight.color.set(L.hemi.sky);
@@ -445,7 +507,86 @@ function applyLook(key, well = null) {
 function lookEffects() {
   smoke?.setSun(sky.sunDir, 1.7 * look.light.sun.intensity / 5, 0.12 * look.light.hemi.intensity / 0.45);
   dust?.setLook(look.dust);
+  // The dust's own light: the sun on it and the sky round it.
+  const sun = sunLight.color, k = 0.011 * look.light.sun.intensity / 5, t = look.dust.tint;
+  const lit = [t[0] * sun.r * k, t[1] * sun.g * k, t[2] * sun.b * k];
+  haze?.setLook(lit.map(v => v * 1.5), look.dust.amount, sky.sunDir);
+  air.uAir.value.set(lit[0] * 1.6, lit[1] * 1.6, lit[2] * 1.6, 0.00022 * Math.min(1.5, look.dust.amount));
+  air.uAirSun.value.copy(sky.sunDir);
+  air.uRim.value.set(sun.r, sun.g, sun.b).multiplyScalar(0.055 * look.light.sun.intensity);
+  bloom?.lens.rays.set(sun.r, sun.g, sun.b).multiplyScalar(0.55);
 }
+
+/* Below full resolution the renderer is struggling: half the haze, and the
+   shadows drawn every other frame. */
+let lean = false, shadowTurn = false;
+function goLean(ratio) {
+  lean = ratio < 0.9;
+  haze.setLean(lean);
+  sunLight.shadow.autoUpdate = !lean;
+}
+
+/* The sun's shadows fall in a box round the camera, reaching further ahead
+   than behind, and moved in whole texels so that their edges do not crawl. */
+const shade = new THREE.Vector3(), shadeX = new THREE.Vector3(), shadeY = new THREE.Vector3();
+function shadeSun() {
+  shadowTurn = !shadowTurn;
+  if (lean && !shadowTurn) return;
+  sunLight.shadow.needsUpdate = lean;
+  const dir = sky.sunDir, S = sunLight.shadow, half = RENDER.shadowBox / 2;
+  if (S.camera.right !== half) {
+    Object.assign(S.camera, { left: -half, right: half, top: half, bottom: -half, near: 10, far: RENDER.shadowReach + 2 * half });
+    S.camera.updateProjectionMatrix();
+  }
+  camera.getWorldDirection(shade).multiplyScalar(half * 0.6).add(camera.position);
+  const texel = RENDER.shadowBox / RENDER.shadowSize;
+  shadeX.set(0, 1, 0).cross(dir).normalize(); shadeY.crossVectors(dir, shadeX);
+  shade.addScaledVector(shadeX, Math.round(shade.dot(shadeX) / texel) * texel - shade.dot(shadeX));
+  shade.addScaledVector(shadeY, Math.round(shade.dot(shadeY) / texel) * texel - shade.dot(shadeY));
+  sunLight.target.position.copy(shade);
+  sunLight.position.copy(shade).addScaledVector(dir, RENDER.shadowReach);
+  if (sunLight.castShadow) fieldRender?.shadows(shade, dir, half, RENDER.shadowReach, performance.now() / 1000);
+}
+
+/* What the lens shows of it all (bloom.js). */
+const shocks = [], onScreen = new THREE.Vector3();
+function setLens(dt, flight) {
+  const L = bloom.lens, p = world.player;
+  L.time += dt;
+  onScreen.copy(sky.sunDir).multiplyScalar(1000).add(camera.position).project(camera);
+  const ahead = sky.sunDir.dot(camera.getWorldDirection(tmpV)), off = Math.max(Math.abs(onScreen.x), Math.abs(onScreen.y));
+  L.sun.set(onScreen.x * 0.5 + 0.5, onScreen.y * 0.5 + 0.5, ahead > 0.1 ? Math.max(0, Math.min(1, (1.5 - off) / 0.5)) : 0);
+  const burn = flight && p.alive && p.ship.afterburner && !REDUCED_MOTION && !chase.inCutaway ? 0.45 + 0.55 * p.ship.burnRamp : 0;
+  L.burn += (burn - L.burn) * Math.min(1, dt * 5);
+  L.lamp = flight ? pilotFx.lamp : 0;
+  L.hurt += ((flight && p.alive ? Math.max(0, 1 - p.hull / p.maxHull / 0.3) : 0) - L.hurt) * Math.min(1, dt * 3);
+  for (let i = shocks.length - 1; i >= 0; i--) if ((shocks[i].age += dt) > shocks[i].life) shocks.splice(i, 1);
+  // An Undertow holds its lens for as long as it is open, before any shock.
+  const lenses = [...world.vortices, ...shocks.slice().reverse()];
+  for (let i = 0; i < 4; i++) {
+    const s = lenses[i], out = L.shocks[i];
+    out.w = 0;
+    if (!s) continue;
+    if (s.left !== undefined) {
+      const open = Math.min(1, (VORTEX.life - s.left) / 0.4, s.left / 0.15);
+      onScreen.set(...s.pos);
+      const r = 110 / onScreen.distanceTo(camera.position) / (2 * Math.tan(camera.fov * Math.PI / 360));
+      onScreen.applyMatrix4(camera.matrixWorldInverse);
+      if (onScreen.z > -5 || REDUCED_MOTION) continue;
+      onScreen.applyMatrix4(camera.projectionMatrix);
+      out.set(onScreen.x * 0.5 + 0.5, onScreen.y * 0.5 + 0.5, r, -Math.min(0.12, 0.6 * r) * open);
+      continue;
+    }
+    onScreen.set(s.pos[0] + s.vel[0] * s.age, s.pos[1] + s.vel[1] * s.age, s.pos[2] + s.vel[2] * s.age);
+    const d = onScreen.distanceTo(camera.position);
+    onScreen.applyMatrix4(camera.matrixWorldInverse);
+    if (onScreen.z > -5) continue;
+    onScreen.applyMatrix4(camera.projectionMatrix);
+    const k = s.age / s.life, r = s.size * (1 - (1 - k) ** 2.5) / d / (2 * Math.tan(camera.fov * Math.PI / 360));
+    out.set(onScreen.x * 0.5 + 0.5, onScreen.y * 0.5 + 0.5, r, Math.min(0.05, 0.35 * r) * (1 - k) ** 1.5);
+  }
+}
+const shock = (pos, vel, size, life) => { if (!REDUCED_MOTION && pos) { shocks.push({ pos: [...pos], vel: vel ? [...vel] : [0, 0, 0], size, life, age: 0 }); if (shocks.length > 4) shocks.shift(); } };
 
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
@@ -460,7 +601,8 @@ function resize() {
 let effectsRun = 0;
 function clearEffects() {
   effectsRun++;
-  fx.clear(); folds.clear(); shields.clear(); entities.clear(); plumes.reset(); hud.reset(); audio?.reset(); chatter.reset();
+  drafting = false; shocks.length = 0;
+  fx.clear(); wrecks.clear(); folds.clear(); shields.clear(); pilotFx.clear(); gates.clear(); trails.clear(); entities.clear(); plumes.reset(); hud.reset(); audio?.reset(); chatter.reset();
   critical.clear();
   wreck = null; lastKnock = -Infinity; deadTimer = 0; outcomeAt = null; debriefShown = false; slowmo = 0; jumped = false;
 }
@@ -477,7 +619,7 @@ function toMenu() {
   menuScene();
   survivalRun = false;
   screens.resetHistory();
-  screens.menu(progress);
+  screens.menu(progress, dailyRun());
   screens.show('start', { remember: false });
   music?.setSoundtrack(null);
   music?.setMood('menu', { force: true });
@@ -493,6 +635,7 @@ function menuScene() {
   paused = false;
   input?.release();
   document.body.classList.remove('flying');
+  world.livery = liveryNow();
   resetWorld(world, { mission: MENU_SCENE, loadout: menuLoadout(), difficulty: progress.difficulty });
   buildFieldRender();
   applyLook('sector7');
@@ -545,17 +688,36 @@ function openHangar(mission) {
   library.preload(models).then(() => targetView.prefetch(looksOf(models)));
   screens.show('hangar');
 }
+// The paint chosen for the player's fighter, or null for the Watch's own.
+const liveryNow = () => (progress.livery !== 'watch' && hasEarned(progress, progress.livery) ? progress.livery : null);
+// The sector Survival is flown in: the one last chosen.
+// The race course last chosen.
+const raceNow = () => COURSES[progress.race] ?? COURSES.ring;
+const sectorNow = () => (SECTORS[progress.sector] ? progress.sector : 'belt');
 function refreshHangar(loadout) {
   const unlocked = hangarMission ? unlockedFor(progress, hangarMission) : unlockedFor(progress, null);
+  const race = hangarMission?.race;
+  // Where to fly: a race course, or a Survival sector (the daily run has its own).
+  const places = race ? {
+    title: 'Course', now: hangarMission.id, onPick: key => { progress.race = key; saveProgress(storage, progress); openHangar(COURSES[key]); },
+    list: Object.values(COURSES).map(c => ({ key: c.id, name: c.title, text: c.text, note: progress.races[c.id] ? `${raceClock(progress.races[c.id].time)} · ${progress.races[c.id].medal}` : `Gold ${raceClock(c.race.gold)}` })),
+  } : hangarMission || daily ? null : {
+    title: 'Sector', now: sectorNow(), onPick: key => { progress.sector = key; saveProgress(storage, progress); refreshHangar(hangarLoadout); },
+    list: Object.entries(SECTORS).map(([key, s]) => ({ key, name: s.name, text: s.text, note: progress.sectors[key] ? `Reached wave ${progress.sectors[key]}` : 'Not flown yet' })),
+  };
   hangarLoadout = screens.hangar({
-    loadout, unlocked, mission: hangarMission, eyebrow: hangarMission ? null : 'Hangar · Survival', difficulty: progress.difficulty,
+    loadout, unlocked, mission: hangarMission, eyebrow: hangarMission ? null : `Hangar · ${daily ? `Daily run · ${daily.condition.name}` : 'Survival'}`, note: race ? hangarMission.text : hangarMission ? null : daily ? `${SECTORS[daily.sector].name}. ${daily.condition.text}` : SECTORS[sectorNow()].text, difficulty: progress.difficulty,
     onChange: L => refreshHangar(L),
+    places,
+    livery: liveryNow() ?? 'watch', progress,
+    onLivery: key => { progress.livery = key; saveProgress(storage, progress); refreshHangar(hangarLoadout); },
   });
   // The hull on the turntable.
   const model = CLASSES[hangarLoadout.hull].model;
   library.load(model);
-  hangar?.show(model);
-  if (world.player?.cls !== hangarLoadout.hull) {
+  hangar?.show(model, liveryNow());
+  if (world.player?.cls !== hangarLoadout.hull || world.livery !== liveryNow()) {
+    world.livery = liveryNow();
     resetWorld(world, { mission: MENU_SCENE, loadout: hangarLoadout, difficulty: progress.difficulty });
     entities.clear();
   }
@@ -578,14 +740,16 @@ async function launch(mission, loadout) {
   paused = false;
   voices.stop();
   audio?.setPaused(false);
-  const def = mission ?? SURVIVAL;
-  const title = mission ? mission.title : 'Survival';
+  // Survival's dice are thrown anew each run; the bench and the tests'
+  // autopilot fly the same one every time.
+  const def = mission ?? daily ?? (BENCH || AUTOPILOT ? SURVIVAL : inSector({ ...SURVIVAL, seed: Math.floor(Math.random() * 2 ** 31) }, sectorNow()));
+  const title = def.title;
   // The flight's music and voices come down the wire while the drive spools.
   music?.prepare(def.soundtrack ?? null);
   voices.prepare(def.id);
   voices.prepare('chatter');
   const tip = HINTS[Math.floor(Math.random() * HINTS.length)];
-  const where = mission ? `${missionLabel(mission)} · folding to ${mission.location}` : 'Belt sector 7';
+  const where = mission ? `${missionLabel(mission)} · folding to ${mission.location}` : def.location;
   screens.fold(title, where, 0, 'Spooling the drive', tip);
   screens.show('loading');
   const models = flightModels(mission, currentLoadout);
@@ -601,11 +765,14 @@ async function launch(mission, loadout) {
   await nextPaint();
   if (gen !== launchGen) return;
   await getReady(models);
+  const ghost = def.race ? await ghostFor(def) : null;
   if (gen !== launchGen) return;
   screens.fold(title, where, 0.97, 'Charting the belt');
   await nextPaint();
   if (gen !== launchGen) return;
-  resetWorld(world, { mission: def, loadout: currentLoadout, difficulty: BENCH ? 'veteran' : progress.difficulty });
+  world.livery = liveryNow();
+  resetWorld(world, { mission: def, loadout: currentLoadout, difficulty: BENCH ? 'veteran' : def.race ? 'pilot' : progress.difficulty });
+  if (world.race) world.race.ghost = ghost;
   buildFieldRender();
   clearEffects();
   const hp = hardpoints(CLASSES[currentLoadout.hull].model);
@@ -615,8 +782,8 @@ async function launch(mission, loadout) {
   // Arrive through a fold, under the mission's title.
   const pp = world.player;
   world.events.push({ type: 'foldIn', id: pp.id, pos: [...pp.ship.pos], q: [...pp.ship.q], radius: pp.radius, big: false, team: 0, dur: 1.1 });
-  hud.banner(mission ? (mission.training ? mission.title : `Mission ${mission.number} · ${mission.title}`) : 'Survival', mission ? `${mission.location} · ${mission.dateline ?? ''}` : 'How long can you last?', '#ffffff', 3.6);
-  if (!BENCH && !AUTOPILOT && roomForIntro()) chase.intro(4.6);
+  hud.banner(mission ? (mission.training || mission.race ? mission.title : `Mission ${mission.number} · ${mission.title}`) : daily ? `Daily run · ${daily.condition.name}` : 'Survival', mission ? [mission.location, mission.dateline].filter(Boolean).join(' · ') : daily ? daily.condition.text : `${def.location} · How long can you last?`, '#ffffff', def.race ? 2.2 : 3.6);
+  if (!BENCH && !AUTOPILOT && !def.race && roomForIntro()) chase.intro(4.6);
   mode = 'flight';
   flightSince = performance.now();
   trackMissionStart(def);
@@ -632,6 +799,15 @@ async function launch(mission, loadout) {
   setTimeout(() => fade(false), 60);
 }
 
+/* Who to race: the pilot's own best run, or Saint's while that is quicker. */
+const ghostKey = id => `meteora.ghost.${id}`;
+async function ghostFor(def) {
+  let own = null, saint = null;
+  try { own = readGhost(JSON.parse(storage?.getItem(ghostKey(def.id)) ?? 'null'), def.race); } catch { /* none kept */ }
+  try { saint = readGhost(await fetch(new URL(`../assets/ghosts/${def.id}.json`, import.meta.url)).then(r => r.json()), def.race); } catch { /* flown alone */ }
+  return own && !(saint?.time < own.time) ? { ...own, by: 'Your best' } : saint;
+}
+
 /* What a flight may show: the models its mission lists (Survival's
    Harrow), the hull flown, the Tender and torpedoes. */
 const flightModels = (mission, loadout) => [...((mission ?? SURVIVAL).models ?? ['interceptor', 'talon', 'mite']), CLASSES[loadout.hull].model, 'drone', 'torpedo'];
@@ -642,6 +818,8 @@ function looksOf(models) {
   for (const model of models) {
     looks.set(model, [model, null]);
     for (const c of Object.values(CLASSES)) if (c.model === model && c.tint) looks.set(`${model}+${c.tint}`, [model, c.tint]);
+    if (liveryNow() && model === CLASSES[currentLoadout?.hull]?.model) looks.set(`${model}+${liveryNow()}`, [model, liveryNow()]);
+    if (model === 'interceptor' || model === 'talon') for (const paint of survivalRun ? Object.keys(ELITES) : currentMission?.elites ?? []) looks.set(`${model}+${paint}`, [model, paint]);
   }
   library.rocks.forEach((_, k) => looks.set(`rock:${k}`, [`rock:${k}`, null]));
   return [...looks.values()];
@@ -656,7 +834,9 @@ async function getReady(models) {
     // Side by side: the two renderers share nothing, and each mostly waits
     // on its shaders.
     await Promise.all([
-      warmup.warm(scene, camera, list.map(([model, paint]) => entities.sample(model, paint)).filter(Boolean)),
+      warmup.warm(scene, camera, [...list.map(([model, paint]) => entities.sample(model, paint)),
+        // And a piece of each, for when it comes apart.
+        ...models.map(model => entities.sample(model)).filter(Boolean).map(root => wrecks.sample(root))].filter(Boolean)),
       targetView.warm(list),
     ]);
   } catch (error) {
@@ -702,6 +882,11 @@ function pause() {
   screens.show('pause', { remember: false });
 }
 
+function closePhoto() {
+  photo.close();
+  screens.show('pause', { remember: false });
+}
+
 function resume() {
   if (mode !== 'flight') return;
   paused = false;
@@ -712,6 +897,22 @@ function resume() {
   if (!AUTOPILOT) input.engage();
 }
 
+/* Between Survival's waves the fight stops until one of the three upgrades
+   is picked. */
+function openDraft() {
+  if (AUTOPILOT || debugPilot || mode !== 'flight' || world.state !== 'flying') return;
+  drafting = true; paused = true;
+  dropAll(controlState);
+  input.release();
+  screens.draft(world);
+  screens.show('draft', { remember: false });
+}
+function choose(id) {
+  if (!drafting || !takeUpgrade(world, id)) return;
+  drafting = false;
+  resume();
+}
+
 function showDebrief() {
   if (debriefShown) return;
   debriefShown = true;
@@ -719,20 +920,30 @@ function showDebrief() {
   document.body.classList.remove('flying');
   const res = results(world);
   let change = null;
-  if (!survivalRun && currentMission && !currentMission.training) change = recordResult(progress, res);
+  let race = null;
+  if (world.race?.done) {
+    const { time, top, ghost } = world.race, hull = currentLoadout.hull;
+    race = { id: currentMission.id, time, top, hull, medal: raceMedal(world.race, time), ghost, before: progress.races[currentMission.id]?.time ?? null };
+    change = recordRace(progress, res, race);
+    if (change.newBest) try { storage?.setItem(ghostKey(race.id), JSON.stringify(ghostOf(world.race, hull))); } catch { /* the time is kept without its ghost */ }
+  } else if (!survivalRun && currentMission && !currentMission.training && !currentMission.race) change = recordResult(progress, res);
+  if (survivalRun) change = recordRun(progress, { ...res, wave: world.wave, daily: !!daily, sector: daily?.sector ?? sectorNow() });
   let survival = null;
-  if (survivalRun) {
+  if (survivalRun && daily) {
+    const today = progress.daily?.day === daily.day ? progress.daily.score : 0;
+    survival = { title: `Daily run · ${daily.condition.name}`, wave: world.wave, score: world.score, best: Math.max(today, world.score), newBest: world.score > today, scope: 'today', day: daily.day };
+    if (survival.newBest) progress.daily = { day: daily.day, score: world.score, wave: world.wave };
+  } else if (survivalRun) {
     const hull = currentLoadout.hull;
     const best = Math.max(progress.survival[hull] ?? 0, world.score);
-    change = { newBest: false, unlocks: [], commendations: [] };
-    survival = { wave: world.wave, score: world.score, best, newBest: world.score > (progress.survival[hull] ?? 0), hull: CLASSES[hull].name };
+    survival = { wave: world.wave, score: world.score, best, newBest: world.score > (progress.survival[hull] ?? 0), scope: `the ${CLASSES[hull].name}` };
     progress.survival[hull] = best;
   }
   saveProgress(storage, progress);
   const i = MISSIONS.indexOf(currentMission);
-  const story = screens.debrief(res, survivalRun ? null : currentMission, change, progress, { hasNext: currentMission?.training || currentMission?.special || (i >= 0 && i + 1 < MISSIONS.length), survival, beyond: jumped });
+  const story = screens.debrief(res, survivalRun ? null : currentMission, change, progress, { hasNext: currentMission?.training || currentMission?.special || (i >= 0 && i + 1 < MISSIONS.length), survival, race, beyond: jumped, upgrades: world.player.upgrades });
   if (jumped) fade(false);
-  if (!survivalRun) voices.narrate('narrator', story);
+  if (!survivalRun && !currentMission.race) voices.narrate('narrator', story);
   screens.show('debrief', { remember: false });
   mode = 'debrief';
   music?.setMood(res.won ? 'victory' : 'defeat', { force: true });
@@ -860,6 +1071,8 @@ function say(message) {
 function jolt(pos, strength, reach) {
   if (!pos) return;
   const d = camera.position.distanceTo(tmpV.set(pos[0], pos[1], pos[2]));
+  const felt = strength / (1 + (d / reach) ** 2);
+  if (settings.rumble !== false) input?.rumble(felt * 0.6, 120 + 160 * Math.min(1, felt));
   kick(shake, strength * (REDUCED_MOTION ? 0.5 : 1) / (1 + (d / reach) ** 2));
 }
 
@@ -873,6 +1086,7 @@ function handleEvents(events) {
       fx.handle(e, pts);
       critical.delete(e.id);
     } else fx.handle(e);
+    pilotFx.handle(e);
     audio?.handle(e, world);
     if (mode === 'flight') { hud.handle(e, world); chatter.handle(e, world); }
     if (STAGED.has(e.type)) stage(e);
@@ -882,15 +1096,21 @@ function handleEvents(events) {
       case 'shipKilled':
         if (e.id === p?.id) wreck = { pos: e.pos, vel: e.vel, t: 0 };
         jolt(e.pos, e.big ? 3 : e.id === p?.id ? 2 : 1.1, e.big ? 900 : 90);
+        shock(e.pos, e.vel, e.big ? 1500 : 110, e.big ? 1.6 : 0.55);
+        // The last of a wave goes slowly.
+        if (survivalRun && !REDUCED_MOTION && e.team === 1 && p?.alive && !world.entities.some(x => x.team === 1 && x.alive)) slowmo = 0.9;
         break;
       case 'bigKill': if (!REDUCED_MOTION) slowmo = 1.4; break;
-      case 'missileExplode': case 'missileExpire': jolt(e.pos, e.torpedo ? 1.6 : 0.9, e.torpedo ? 120 : 60); break;
+      case 'vortexOpen': shock(e.pos, null, 200, 0.5); jolt(e.pos, 1.2, 300); break;
+      case 'vortexCollapse': shock(e.pos, null, 520, 0.9); jolt(e.pos, 2, 400); break;
+      case 'missileExplode': case 'missileExpire': shock(e.pos, e.vel, e.torpedo ? 260 : 70, e.torpedo ? 0.7 : 0.4); jolt(e.pos, e.torpedo ? 1.6 : 0.9, e.torpedo ? 120 : 60); break;
       case 'flak': jolt(e.pos, 0.5, 40); break;
       case 'rockBreak': if (!e.crumble) jolt(e.pos, 0.05 * e.radius, 30); break;
       case 'boltHit': if (e.targetId === p?.id) jolt(e.pos, e.shielded ? 0.15 : 0.35, 30); break;
       case 'shipHit': {
         const ent = world.byId.get(e.id);
         if (ent && e.shield && e.pos) shields.hit(ent, e.pos, shieldExtent(ent));
+        if (ent && e.hull && e.pos) entities.scar(ent, e.pos, e.dir, e.amount);
         break;
       }
       case 'shieldsCollapse': { const ent = world.byId.get(e.id); if (ent) shields.collapse(ent, shieldExtent(ent)); say(`${ent?.name ?? 'Target'}: shields down`); break; }
@@ -929,8 +1149,10 @@ function handleEvents(events) {
         fx.jumpFlash(e.pos, [0, 0, 0], 40, [1, 0.35, 0.2]);
         break;
       case 'turncoat': say('Skiff 4 has turned hostile'); break;
+      case 'draft': openDraft(); break;
+      case 'lanternLit': if (!REDUCED_MOTION) kick(shake, 0.5); break;
       case 'music': music?.setMood(e.mood); break;
-      case 'missionWon': hud.banner('MISSION COMPLETE', world.missionDef?.title ?? '', '#ffffff'); break;
+      case 'missionWon': hud.banner(world.race ? raceClock(world.race.time) : 'MISSION COMPLETE', world.race ? `${world.missionDef.title} · ${raceMedal(world.race, world.race.time)}` : world.missionDef?.title ?? '', '#ffffff'); break;
       case 'missionLost': hud.banner('MISSION FAILED', e.reason ?? '', '#ff8a80'); break;
       case 'collision':
         // A scrape reports every step it lasts; it is felt as one knock.
@@ -961,6 +1183,7 @@ function frame(now) {
     if (ratio !== renderer.getPixelRatio()) {
       renderer.setPixelRatio(ratio);
       renderer.setSize(window.innerWidth, window.innerHeight, false);
+      goLean(ratio);
     }
   }
   try {
@@ -974,7 +1197,7 @@ function frame(now) {
 }
 
 function missionAnalyticsMode(mission = currentMission) {
-  return survivalRun || !mission ? 'survival' : mission.training ? 'training' : mission.special ? 'special' : 'campaign';
+  return survivalRun || !mission ? 'survival' : mission.race ? 'race' : mission.training ? 'training' : mission.special ? 'special' : 'campaign';
 }
 function trackMissionStart(def = world.mission?.def) {
   if (!AUTOPILOT && def) window.protocodusAnalytics?.track('game_start', {
@@ -992,12 +1215,17 @@ function trackMissionEnd() {
 
 function tick(dt) {
   if (!AUTOPILOT) input.pollPad();
+  if (touch?.upright) pause();
   const flight = mode === 'flight';
   const flying = flight && world.state === 'flying' && !paused;
   document.body.classList.toggle('flying', flying);
+  touch?.update(world, flying);
   // Slow motion after a capital kill, easing back.
   if (slowmo > 0) { slowmo = Math.max(0, slowmo - dt); world.timeScale = 0.35 + 0.65 * (1 - Math.min(1, slowmo / 0.6) ** 2); }
   else world.timeScale = 1;
+  // The Lantern's slow time comes on in a breath and lets go over the last half second.
+  const lamp = world.player.lantern;
+  if (flight && lamp?.left > 0) world.timeScale = Math.min(world.timeScale, 1 - 0.42 * Math.min(1, (lamp.span - lamp.left) / 0.15, lamp.left / 0.3));
   // A cutaway slows the fight down while the fighter is out of view.
   if (chase.inCutaway) world.timeScale = Math.min(world.timeScale, 0.45);
   if (DEBUG) world.timeScale *= debugSpeed;
@@ -1006,6 +1234,11 @@ function tick(dt) {
   if (flying) {
     controls = AUTOPILOT ? autopilot(world.time) : DEBUG && debugPilot ? debugPilot(world, dt * world.timeScale) : readInput(controlState, dt);
     if (controls.cursor) controls.aimPoint = aimPointFor(controls.cursor);
+    if (controlState.usingTouch || controlState.usingPad) {
+      const aid = assist(world, controls.aimPoint);
+      controls.gunPoint = aid?.point;
+      if (controlState.usingTouch && settings.autofire !== false) controls.fire ||= shouldFire(world, aid);
+    }
     if (controls.toggleCamera) chase.toggle();
     // A fresh press half a second into a cutaway cuts back to the fighter.
     if (chase.inCutaway && chase.cutawayAge > 0.5 && controlState.anyPress) chase.skipCutaway();
@@ -1041,9 +1274,11 @@ function tick(dt) {
   const p = world.player;
   const step = paused ? 0 : dt;
   // Place everything first, then move the camera onto the player's pose.
-  entities.sync(world, alpha, step, camera, { hidePlayer: chase.mode === 'nose' && flying && !chase.inOutro && !chase.inCutaway });
+  const inCockpit = chase.mode === 'nose' && flight && world.state === 'flying' && !photo.on && !chase.inOutro && !chase.inCutaway;
+  entities.sync(world, alpha, step, camera, { hidePlayer: inCockpit });
   const playerObject = entities.view(p.id)?.root ?? null;
   const burning = flight && settings.vibration !== false && p.alive && p.ship.afterburner;
+  if (burning && settings.rumble !== false) input.rumble(0.12, 100);
   amps.rumble += ((burning ? SHAKE.rumble * (1.2 + 1.6 * p.ship.burnRamp) : 0) - amps.rumble) * Math.min(1, step * 6);
   const jolted = shake.impact > 1e-3 || amps.rumble > 1e-3 ? stepShake(shake, amps, step) : null;
   if (wreck && world.state === 'dead') {
@@ -1055,6 +1290,10 @@ function tick(dt) {
     chase.update(playerObject.position, playerObject.quaternion, p.ship.accelLocal, p.ship.afterburner ? 0.5 + 0.5 * p.ship.burnRamp : 0, dt, jolted, showcase || world.state === 'attract', orbit);
   }
 
+  if (photo.on && playerObject) photo.place(playerObject.position);
+  cockpit.root.visible = inCockpit && !!playerObject;
+  if (cockpit.root.visible) cockpit.update(world, playerObject, hardpoints(p.model).cockpit ?? [0, 1, -3], step);
+
   glow.begin();
   smoke.begin();
   camera.getWorldDirection(tmpV);
@@ -1064,6 +1303,7 @@ function tick(dt) {
   if (!LEGACY) glow.setCamera(camera.position.x, camera.position.y, camera.position.z, tmpV.x, tmpV.y, tmpV.z);
   smoke.setCamera(camera.position.x, camera.position.y, camera.position.z, tmpV.x, tmpV.y, tmpV.z);
   entities.effects(world, step);
+  wrecks.update(step * world.timeScale, world.field);
   dust.add(camera, p?.alive ? p.ship.vel : ZERO_VEL);
   if (p.alive && playerObject && playerObject.visible !== false) {
     const { power, boost } = plumes.add(p, playerObject, world.time, dt, camera);
@@ -1079,6 +1319,7 @@ function tick(dt) {
     const v = entities.view(e.id);
     if (v && v.root.visible) plumes.add(e, v.root, world.time, dt, camera);
   }
+  trails.update(world, id => entities.poseOf(id), camera, step * world.timeScale);
   // Ships going critical shed explosions until they go.
   criticalTimer -= step;
   if (critical.size && criticalTimer <= 0) {
@@ -1094,6 +1335,8 @@ function tick(dt) {
   }
   fieldRender.syncDynamic(world.field.dynamic);
   projectiles.add(world.weapons, alpha, dt, world, fx);
+  pilotFx.add(world, p.alive && playerObject ? playerObject.position : null, step);
+  gates.update(world, world.race?.ghost ? CLASSES[world.race.ghost.hull]?.model : null, step);
   folds.update(step);
   shields.update(step, id => entities.poseOf(id));
   const { flash } = fx.update(step, camera);
@@ -1105,6 +1348,8 @@ function tick(dt) {
   glow.end();
   smoke.end();
   fieldRender.update(camera, renderer.domElement.height);
+  shadeSun();
+  if (bloom) setLens(paused ? 0 : dt, flight);
   screens.animate(dt);
   const query = BENCH ? gpuBegin() : null;
   // The bloom's passes are renders of their own: count the frame as a whole.
@@ -1115,12 +1360,13 @@ function tick(dt) {
     hangar.update(dt, hangarStage?.getBoundingClientRect(), window.innerWidth, window.innerHeight);
     renderer.render(hangar.scene, hangar.camera);
   } else renderer.render(scene, camera);
+  photo.drawn(renderer.domElement);
   gpuEnd(query);
 
-  if (flight && (world.state === 'flying' || world.state === 'dead') && playerObject) {
+  if (flight && !drafting && !photo.on && (world.state === 'flying' || world.state === 'dead') && playerObject) {
     hud.draw(world, camera, {
       position: playerObject.position, quaternion: playerObject.quaternion,
-      cursor: lastControls.cursor, aimPoint: lastControls.aimPoint, cinematic: chase.cinematic, closing: chase.inOutro,
+      cursor: lastControls.cursor, aimPoint: lastControls.gunPoint ?? lastControls.aimPoint, cinematic: chase.cinematic, closing: chase.inOutro,
     }, paused ? 0 : dt);
   } else hud.clear();
   const rect = hud.targetViewRect;

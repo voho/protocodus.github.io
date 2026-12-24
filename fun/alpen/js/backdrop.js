@@ -292,6 +292,7 @@ const BACKDROP_FRAG = `
   uniform float uSeaTop;
   uniform vec2 uSeaDrift;
   uniform float uWhiteout;
+  uniform float uLights;
   uniform sampler2D uNoise;
   uniform sampler2D uRockDetail;
   uniform sampler2D uShape;
@@ -444,9 +445,43 @@ const BACKDROP_FRAG = `
        ten metres, and a hard threshold on it drew the snow line as a
        staircase. */
     float wob = (fast.r - 0.5) * 0.32 + (fine - 0.5) * 0.36;
+    /* CHUTES. The map alone gave the wooded slopes round clearings on an even
+       grey, like spots on a hide. Snow comes down a real one in lines: tracks
+       swept through the trees and a treeline drawn out into fingers. The
+       field is sixty metres across and five hundred down the fall. */
+    // They lean with the ground's own slow field, or they stand like a comb.
+    float lean = (slow.g - 0.5) * 0.22 + (slow.r - 0.5) * vReal.y / 3600.0;
+    vec2 chuteXY = vReal.xy / vec2(520.0, 4200.0) + vec2(0.13 + lean, 0.47);
+    vec2 chuteZY = vReal.zy / vec2(520.0, 4200.0) + vec2(0.59 + lean, 0.21);
+    vec2 chuteXYdx = dFdx(chuteXY), chuteXYdy = dFdy(chuteXY);
+    vec2 chuteZYdx = dFdx(chuteZY), chuteZYdy = dFdy(chuteZY);
+    float chuteSeen = smoothstep(1.5, 5.0, 0.125 / max(max(
+      max(length(chuteXYdx), length(chuteXYdy)),
+      max(length(chuteZYdx), length(chuteZYdy))), 1e-6))
+      * smoothstep(0.004, 0.05, 1.0 - n.y);
+    float chute = 0.0;
+    float fold = 0.0;
+    if (chuteSeen > 0.0 && cover.g > 0.02) {
+      vec2 lines = textureGrad(uNoise, chuteXY, chuteXYdx, chuteXYdy).rg * faceWeight.x
+        + textureGrad(uNoise, chuteZY, chuteZYdx, chuteZYdy).rg * faceWeight.y;
+      wob += (lines.r - 0.5) * 0.45 * chuteSeen;
+      /* One field has one spacing, and a whole valley side of it was a
+         barcode. A broader read decides which stretches slide at all and
+         how wide, so tracks come in twos and threes with forest between. */
+      vec2 broad = textureGrad(uNoise, chuteXY * 0.31 + 0.27,
+          chuteXYdx * 0.31, chuteXYdy * 0.31).rb * faceWeight.x
+        + textureGrad(uNoise, chuteZY * 0.31 + 0.27,
+          chuteZYdx * 0.31, chuteZYdy * 0.31).rb * faceWeight.y;
+      float often = 0.70 - (broad.x - 0.5) * 1.3 + (fast.r - 0.5) * 0.12;
+      chute = smoothstep(often - 0.09, often + 0.09, lines.g) * chuteSeen
+        * (0.55 + 0.45 * smoothstep(0.35, 0.65, broad.y));
+      fold = (lines.r - 0.5) * chuteSeen;
+    }
     float snow = smoothstep(0.18, 0.82, cover.r + wob + snowPocket);
     float forest = smoothstep(0.18, 0.82, cover.g - wob);
     float ice = smoothstep(0.25, 0.75, cover.b + wob * 0.5);
+    snow += forest * chute * 0.85;
+    forest *= 1.0 - chute * 0.85;
     float total = snow + forest + ice;
     if (total > 1.0) { snow /= total; forest /= total; ice /= total; }
     float rock = clamp(1.0 - snow - forest - ice, 0.0, 1.0);
@@ -479,7 +514,7 @@ const BACKDROP_FRAG = `
        distance where nothing finer survives. */
     vec3 forestColor = mix(needleTint, uSnow * vec3(0.50, 0.66, 0.92),
       (0.04 + 0.10 * (1.0 - crowns)) * mix(0.40, 1.45, standOpen))
-      * mix(0.62, 1.30, stand);
+      * mix(0.62, 1.30, stand) * (1.0 + 2.0 * fold);
     vec3 albedo = uSnow * snow + forestColor * forest + uIce * ice + rockColor * rock;
 
     // and the strata tilt the light on the rock
@@ -519,6 +554,7 @@ const BACKDROP_FRAG = `
        the noise field and drifting on the wind, lit like a snowfield from
        above: white where the sun is on it, blue in the hollows between the
        rolls. Anything of the range under that level is under the cloud. */
+    float covered = 0.0;
     if (uSea > 0.002) {
       vec2 sp = vReal.xz / 2600.0 + uSeaDrift;
       float roll = texture2D(uNoise, sp).r * 0.65 + texture2D(uNoise, sp * 3.1 + 0.37).g * 0.35;
@@ -533,7 +569,8 @@ const BACKDROP_FRAG = `
         float sunOn = max(0.0, dot(cn, uSunDir) + 0.25) / 1.25;
         vec3 cloudLight = uSkyFill * (0.75 + 0.25 * cn.y) + uKeyLight * sunOn * 1.15;
         vec3 cloud = vec3(0.95, 0.96, 0.98) * cloudLight * 0.3183099;
-        c = mix(c, cloud, under * uSea);
+        covered = under * uSea;
+        c = mix(c, cloud, covered);
       }
     }
 
@@ -546,6 +583,34 @@ const BACKDROP_FRAG = `
     float thick = exp(-max(0.0, vReal.y + 900.0) / 1800.0) * 0.75 + 0.25;
     float through = exp(-vDist * thick / uClarity);
     c = mix(air, c, through);
+
+#ifndef SKY_PROBE
+    /* Villages. After dark the valley floors have people in them: a window or
+       a street lamp to a plot, in clusters where the slow field is high and
+       the ground is low and gentle. A light is a point, so it is measured in
+       pixels, through the ground's own slant to the eye. Not in the sky probe,
+       whose few pixels would hand the fog a lamp the size of a hill. */
+    vec2 plot = vReal.xz / 75.0;
+    vec2 px = dFdx(plot), py = dFdy(plot);
+    if (uLights > 0.0) {
+      vec2 id = floor(plot);
+      vec2 where = (id + 0.5) * 75.0;
+      float town = smoothstep(0.56, 0.70, texture2D(uNoise, where / 9000.0 + 0.21).g)
+        * smoothstep(-260.0, -420.0, vReal.y) * smoothstep(0.80, 0.92, n.y);
+      vec2 h = detailOffset(id);
+      // Thick in the middle of a village, and thin where its lanes run out
+      float homes = texture2D(uNoise, where / 1300.0 + 0.63).r;
+      if (town * smoothstep(0.38, 0.72, homes) * 0.8 > h.x) {
+        vec2 d = fract(plot) - (0.15 + 0.7 * detailOffset(id + 57.0));
+        float det = px.x * py.y - px.y * py.x;
+        vec2 p = vec2(d.x * py.y - d.y * py.x, d.y * px.x - d.x * px.y)
+          / (abs(det) < 1e-7 ? 1e-7 : det);
+        vec3 lamp = mix(vec3(1.0, 0.56, 0.22), vec3(1.0, 0.86, 0.62), h.y);
+        c += lamp * (0.25 + 2.0 * h.y * h.y * h.y) * exp(-dot(p, p) * 0.9)
+          * uLights * sqrt(through) * (1.0 - covered);
+      }
+    }
+#endif
 
     /* The air in the valleys: denser low down, so the valley floors are
        hazed more than the slopes over them, and the range stands up out of
@@ -586,7 +651,7 @@ export function createBackdrop(THREE, { sunDir, noise, rockDetail }) {
     uRockCool: { value: new THREE.Color('#3d3f45') },
     uRockWarm: { value: new THREE.Color('#4f4844') },
     uIce: { value: new THREE.Color('#c9dbe8') },
-    uForest: { value: new THREE.Color('#121c1c') },
+    uForest: { value: new THREE.Color('#0f211b') },
     uHaze: { value: new THREE.Color('#d7e2ec') },
     uAir: { value: new THREE.Color('#c9d8ea') },
     uGlow: { value: new THREE.Color('#ffeccc') },
@@ -599,6 +664,7 @@ export function createBackdrop(THREE, { sunDir, noise, rockDetail }) {
     uSeaDrift: { value: new THREE.Vector2() },
     uShear: { value: 0 },
     uWhiteout: { value: 0 },
+    uLights: { value: 0 },
     uNoise: { value: noise },
     uRockDetail: rockDetail,
     uShape: { value: null },

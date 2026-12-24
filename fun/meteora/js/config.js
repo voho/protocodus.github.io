@@ -107,7 +107,7 @@ export const AUDIO = {
 export const RENDER = {
   far: 100000, near: 0.5, fov: 70, dprCap: 2,
   scaleMin: 0.6, scaleMax: 1, targetMs: 16.7,
-  shadowBox: 600, shadowSize: 2048, lights: 8,
+  shadowBox: 440, shadowReach: 1400, shadowSize: 2048, lights: 8,
   skyFace: 2048, brightStars: 2500,
 };
 

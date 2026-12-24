@@ -36,6 +36,7 @@ export function createView(field, panorama, source, hud) {
   let keepLeft = MIDFIELD, keepRight = MIDFIELD, inspecting = false;
   let dragStartCenter;
   let roofline = [];
+  let skyline = Infinity;
   let playBounds = { left: WORLD.minX, right: WORLD.maxX, top: GROUND - 335, bottom: GROUND };
   let manualDuringShot = false,
     readout = 0;
@@ -76,7 +77,7 @@ export function createView(field, panorama, source, hud) {
   }
 
   function highestInView(x, w) {
-    let top = WORLD.release.y - 58;
+    let top = Math.min(WORLD.release.y - 58, skyline);
     for (const roof of roofline) {
       // Taller neighboring bays come into view gradually when dragging sideways.
       const distance = Math.max(0, roof.left - x - w, x - roof.right);
@@ -422,26 +423,24 @@ export function createView(field, panorama, source, hud) {
       crewPan = { value: center, velocity: crewPan?.velocity ?? 0, target };
     },
     dragged: () => moved,
-    async prepareSkies(images) {
+    async prepareSky(image) {
       // The blurred, desaturated sky is shared by every phase and seed. Bake it
-      // during preflight so changing fortresses never filters a 4K image on the play thread.
+      // before its first fort opens, so play never filters a 4K image.
       const density = devicePixelRatio || 1;
       const pixelsWide = Math.min(3840, Math.max(innerWidth, screen.width) * density);
       const pixelsHigh = Math.min(2560, Math.max(innerHeight, screen.height) * density);
-      for (const image of images) {
-        const iw = image.naturalWidth;
-        const shelf = image.naturalHeight * GROUND_FRACTION;
-        const scale = Math.min(1, 2560 / iw, Math.max(pixelsWide / iw, pixelsHigh * 0.81 / shelf));
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.round(iw * scale);
-        canvas.height = Math.round(shelf * scale);
-        const c = canvas.getContext('2d', { alpha: false });
-        c.filter = 'saturate(.69) contrast(.88) blur(' + Math.min(2.4, pixelsWide / 1450).toFixed(2) + 'px)';
-        c.drawImage(image, 0, 0, iw, shelf, -1, -1, canvas.width + 2, canvas.height + 2);
-        // Snapshot flushes the deferred filters before controls become interactive.
-        const sky = typeof createImageBitmap === 'function' ? await createImageBitmap(canvas).catch(() => canvas) : canvas;
-        atmosphericSkies.set(image, sky);
-      }
+      const iw = image.naturalWidth;
+      const shelf = image.naturalHeight * GROUND_FRACTION;
+      const scale = Math.min(1, 2560 / iw, Math.max(pixelsWide / iw, pixelsHigh * 0.81 / shelf));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(iw * scale);
+      canvas.height = Math.round(shelf * scale);
+      const c = canvas.getContext('2d', { alpha: false });
+      c.filter = 'saturate(.69) contrast(.88) blur(' + Math.min(2.4, pixelsWide / 1450).toFixed(2) + 'px)';
+      c.drawImage(image, 0, 0, iw, shelf, -1, -1, canvas.width + 2, canvas.height + 2);
+      // Snapshot flushes the deferred filters before controls become interactive.
+      const sky = typeof createImageBitmap === 'function' ? await createImageBitmap(canvas).catch(() => canvas) : canvas;
+      atmosphericSkies.set(image, sky);
     },
     frame(phaseName, variant, image, sections) {
       if (source !== image) {
@@ -467,7 +466,8 @@ export function createView(field, panorama, source, hud) {
       });
       keepLeft = Math.min(...roofline.map((roof) => roof.left));
       keepRight = Math.max(...roofline.map((roof) => roof.right));
-      playBounds = { left: WORLD.minX, right: WORLD.maxX, top: Math.min(...roofline.map((roof) => roof.top)), bottom: GROUND };
+      skyline = sections[0].skyline ?? Infinity;
+      playBounds = { left: WORLD.minX, right: WORLD.maxX, top: Math.min(skyline, ...roofline.map((roof) => roof.top)), bottom: GROUND };
       crestRise = Math.max(335, GROUND - playBounds.top);
       zoom = 0;
       inspecting = false;
@@ -476,6 +476,11 @@ export function createView(field, panorama, source, hud) {
       center = MIDFIELD;
       geometryDirty = artDirty = true;
       update();
+    },
+    // Stand nearer the fort, and still step back for each shot.
+    closeUp(near) {
+      zoomTo(near ? 2 : 0);
+      manualDuringShot = false;
     },
     focusAt(x) {
       focusX = clamp(x, WORLD.minX, WORLD.maxX);

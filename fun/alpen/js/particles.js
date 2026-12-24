@@ -486,7 +486,9 @@ const VERT = `
       mix(uColor, uSunTint, 0.55),
       clamp(-aTint, 0.0, 1.0));
     c0 = mix(c0, mix(uSunTint, uSkyGlow, 0.35), min(scatter * 0.7, 0.7));
-    float litGain = 0.36 * min(uSunLevel, 1.3);
+    // Thrown snow is seen against snow of its own colour, so only a bright
+    // side and a shaded side can make the plume stand off the slope.
+    float litGain = mix(0.36, 0.95, uGlint) * min(uSunLevel, 1.3);
     float kG = glint * 0.85;
     float kL = lamp * 0.85;
     float fogMix = fogT * 0.8;
@@ -1378,10 +1380,13 @@ export function createSpray(THREE, shading) {
          here that is a judgement rather than an observation. It swells a long
          way, so a dozen of them are a plume rather than a dozen dots. */
       fine[i] = 0.55 + r1 * 0.30;
-      maxLife[i] = (0.44 + r0 * 0.40 + skid * 0.16) * (0.7 + drive * 0.5);
-      born[i] = 0.038 + r2 * 0.046 + drive * 0.028;
-      grow[i] = 0.70 + r3 * 0.85;
-      peak[i] = 0.30 + r4 * 0.24 + drive * 0.14;
+      maxLife[i] = (0.52 + r0 * 0.52 + skid * 0.22) * (0.7 + drive * 0.5);
+      // Cubed, so most of it stays grain and a few big soft puffs bind the
+      // grains into one sheet.
+      const puff = r2 * r2 * r2;
+      born[i] = 0.050 + r2 * 0.060 + drive * (0.050 + puff * 0.34);
+      grow[i] = 0.70 + r3 * 0.85 + puff * 1.1;
+      peak[i] = 0.42 + r4 * 0.26 + drive * 0.16 - puff * 0.34;
       streak[i] = 0.50 + skid * 0.30;
     } else {
       // The cutting sheet is granular snow: firmer than powder mist and much
@@ -1524,7 +1529,7 @@ export function createSpray(THREE, shading) {
        it, and the plume grows with the run rather than merely lengthening. */
     const drive = clamp01((speed - 6) / 15);
     const tails = poisson(
-      drive * (carve * 3.7 + skid * 2.3 + chatter * activity * 0.45) * thin, 9,
+      drive * (carve * 9.0 + skid * 8.0 + chatter * activity * 0.45) * thin, 16,
     );
 
     for (let k = 0; k < grains; k++) {
@@ -1637,7 +1642,7 @@ export function createSpray(THREE, shading) {
         // Fading in over the first breath of its life stops a burst arriving
         // as a wall of hard dots on the frame it was fired
         const rise = Math.min(1, age * 14);
-        alpha[i] = rise * t * t * peak[i];
+        alpha[i] = rise * t * t * (3 - 2 * t) * peak[i];
       }
       if (live === 0 && !snuffed) sleeping = true;
     }

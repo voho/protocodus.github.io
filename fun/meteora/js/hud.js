@@ -18,6 +18,7 @@
    secondary banks and the Tender (bottom right), and warnings (top
    centre). Hits, kills, streaks and score pop up where they happen. */
 
+import { ROD } from './storm.js';
 import * as THREE from 'three';
 import { GUNS, PRIMARIES, SECONDARIES } from './loadout.js';
 import { gimbal, leadPoint } from './weapons.js';
@@ -27,11 +28,15 @@ import { DEFAULT_KEYS } from './controls.js';
 import { subsystemWorld } from './compound.js';
 import { TENDER } from './drone.js';
 import { subsystemName } from './catalog.js';
+import { LANTERN } from './pilot-systems.js';
+import { SALVAGE } from './salvage.js';
+import { raceClock } from './race.js';
 
 const subName = sub => subsystemName(sub.kind);
 
 const RED = '#ff3b30', RED_DIM = 'rgba(255, 70, 60, 0.5)', GREEN = '#5dff8f', GREEN_DIM = 'rgba(93, 255, 143, 0.45)';
 const INK = 'rgba(225, 235, 248, 0.92)', MUTED = 'rgba(160, 178, 205, 0.75)', DIM = 'rgba(120, 136, 160, 0.6)';
+const LAMP = '#ffd27a', VOLT = '#a9b0ff';
 const CYAN = '#7fd8ff', AMBER = '#ffb347', YELLOW = '#ffe066';
 const FONT = '"Exo 2", "Space Grotesk", system-ui, sans-serif';
 const TITLE = 'Orbitron, "Exo 2", system-ui, sans-serif';
@@ -43,10 +48,10 @@ const distanceText = d => (d >= 1000 ? `${(d / 1000).toFixed(2)} km` : `${Math.r
 
 export function createHud(canvas) {
   const ctx = canvas.getContext('2d');
-  let w = 0, h = 0, dpr = 1, ui = 1, time = 0;
+  let w = 0, h = 0, dpr = 1, ui = 1, size = 1, time = 0, touch = false;
   const v = new THREE.Vector3(), forwardV = new THREE.Vector3(), inv = new THREE.Quaternion();
   const callouts = [], popups = [], marks = [], hurts = [];
-  let streak = null, banner = null, lastHull = null;
+  let streak = null, banner = null, lastHull = null, split = null;
   // The player's keys, for the few prompts that name one ({action} in a
   // hint, drawn as a key; the lock and Tender prompts).
   let keys = DEFAULT_KEYS;
@@ -58,8 +63,13 @@ export function createHud(canvas) {
     canvas.width = Math.round(cw * dpr); canvas.height = Math.round(ch * dpr);
     // The HUD is laid out in units that grow with the screen — 1.1 at
     // 1280 × 720, about 1.35 at 1440 × 900, up to 1.7 on a big display —
-    // so its text stays easy to read; w and h are in those units.
+    // so its text stays easy to read — times the pilot's setting; w and h are in those units.
     ui = Math.max(1.1, Math.min(1.7, Math.min(cw / 1066, ch / 666)));
+    // Larger only as far as the panels along the bottom still fit side by side.
+    ui = size < 1 ? ui * size : Math.max(ui, Math.min(ui * size, cw / 1060));
+    // Round the thumbs (`setTouch`) everything has its own place, and the
+    // touch buttons are laid out in the same units.
+    if (touch) { ui = Math.min(1.7, ch / 470, cw / 980); document.documentElement.style.setProperty('--u', `${ui}px`); }
     w = cw / ui; h = ch / ui;
   };
 
@@ -74,6 +84,16 @@ export function createHud(canvas) {
       on: !behind && Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1,
     };
   };
+  /* With touch controls the bottom corners belong to the thumbs: the radar
+     and the target share the middle, the ship's state goes to the top
+     right beside the pause button, and speed is on the throttle slider. */
+  const radarAt = () => {
+    const R = touch ? 58 : Math.min(88, Math.max(58, h * 0.09));
+    if (touch) return [R, w / 2 - 168, h - R - 24];
+    return w >= 1000 ? [R, 238 + R, h - R - 24] : [R, 16 + R, h - 170 - R - 18];
+  };
+  const targetAt = () => (touch ? [w / 2 - 98, 296] : [w / 2 - Math.min(340, w - 520) / 2, Math.min(340, w - 520)]);
+  const shipAt = () => (touch ? [w - 292, 28] : [w - 228, h - 150]);
   const pixelsFor = (camera, radius, depth) => radius / Math.max(depth, 1) * (h / 2) / Math.tan(camera.fov * Math.PI / 360);
 
   // Text widths, by font and text: the same few dozen strings are measured
@@ -221,7 +241,8 @@ export function createHud(canvas) {
         brackets(q.x, q.y, half, teamColour(e, true), 1, 0.3);
         if (depth < 6000) label(e.name, q.x, q.y - half - 9, 11, teamColour(e, true));
       } else if (e.team === 1) {
-        if (depth < 4500) brackets(q.x, q.y, 8, RED_DIM, 1.2, 0.5);
+        if (e.marked) { brackets(q.x, q.y, 12, AMBER, 1.6, 0.5); label('MARKED', q.x, q.y - 20, 11, AMBER, 700); }
+        else if (depth < 4500) brackets(q.x, q.y, 8, RED_DIM, 1.2, 0.5);
       } else if (e.team === 0) {
         if (depth < 2500) {
           ctx.strokeStyle = GREEN_DIM; ctx.lineWidth = 1;
@@ -231,6 +252,15 @@ export function createHud(canvas) {
       } else if (e.tags.has('objective') && depth < 3000) {
         brackets(q.x, q.y, 9, 'rgba(255,179,71,0.6)', 1.2, 0.5);
       }
+    }
+    // Salvage: a turned square in the pod's colour, named when it is near.
+    for (const s of world.salvage) {
+      const q = project(camera, s.pos[0], s.pos[1], s.pos[2]);
+      if (!q.on) continue;
+      const K = SALVAGE[s.kind], [r, g, b] = K.color, colour = `rgb(${r * 255 | 0}, ${g * 255 | 0}, ${b * 255 | 0})`;
+      ctx.strokeStyle = colour; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(q.x, q.y - 9); ctx.lineTo(q.x + 9, q.y); ctx.lineTo(q.x, q.y + 9); ctx.lineTo(q.x - 9, q.y); ctx.closePath(); ctx.stroke();
+      label(`${K.name} · ${distanceText(-q.view[2])}`, q.x, q.y + 20, 11, colour, 600);
     }
     // Hostile torpedoes: small flashing diamonds.
     for (const m of world.weapons.missiles) {
@@ -328,6 +358,8 @@ export function createHud(canvas) {
     const p = world.player.ship;
     const d = Math.hypot(n.pos[0] - p.pos[0], n.pos[1] - p.pos[1], n.pos[2] - p.pos[2]);
     const q = project(camera, n.pos[0], n.pos[1], n.pos[2]);
+    // A race's gate is its own marker until it is far off.
+    if (q.on && world.race && d < 1200) return;
     if (q.on) {
       ctx.strokeStyle = CYAN; ctx.lineWidth = 1.6;
       const s = 10 + 3 * Math.sin(time * 3);
@@ -386,9 +418,7 @@ export function createHud(canvas) {
   function radar(world, view) {
     // Beside the speed panel on a wide screen, above it on a narrow one:
     // never over the ship the chase camera is looking past.
-    const R = Math.min(88, Math.max(58, h * 0.09));
-    const wide = w >= 1000;
-    const cx = wide ? 238 + R : 16 + R, cy = wide ? h - R - 24 : h - 170 - R - 18;
+    const [R, cx, cy] = radarAt();
     ctx.fillStyle = 'rgba(6, 12, 20, 0.5)';
     ctx.beginPath(); ctx.arc(cx, cy, R + 4, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = 'rgba(127, 216, 255, 0.22)'; ctx.lineWidth = 1;
@@ -431,7 +461,7 @@ export function createHud(canvas) {
     };
     for (const e of world.entities) {
       if (!e.alive || e.folding || e === world.player || e.hidden) continue;
-      plot(e.ship.pos, teamColour(e), e.big ? 3.5 : 2, e.big, e === world.target);
+      plot(e.ship.pos, e.marked ? AMBER : teamColour(e), e.big ? 3.5 : 2, e.big, e === world.target);
     }
     for (const m of world.weapons.missiles) if (m.team === 1 && m.hp > 0 && time % 0.4 < 0.25) plot(m.pos, '#ff7a2a', 2.2);
     if (world.nav && !world.nav.hidden) plot(world.nav.pos, CYAN, 3, true);
@@ -449,8 +479,10 @@ export function createHud(canvas) {
     if (!rt) return 0;
     const all = rt.objectives.filter(o => o.state !== 'hidden');
     const news = rt.time < 12 || rt.time - objectivesNews < 8;
-    const list = news ? all : all.filter(o => o.state === 'active' && o.kind !== 'bonus');
-    const bonus = news ? 0 : all.filter(o => o.state === 'active' && o.kind === 'bonus').length;
+    const open = all.filter(o => o.state === 'active' && o.kind === 'bonus').length;
+    // One bonus takes the same line named as counted.
+    const bonus = news || open === 1 ? 0 : open;
+    const list = news ? all : all.filter(o => o.state === 'active' && (o.kind !== 'bonus' || !bonus));
     const timers = [...rt.timers.values()].filter(t => t.visible);
     const x = 22, y0 = 22;
     ctx.font = `500 12px ${FONT}`;
@@ -543,9 +575,11 @@ export function createHud(canvas) {
 
   function escorts(world) {
     const list = world.entities.filter(e => e.alive && e.team === 0 && e !== world.player && (e.tags.has('objective') || e.tags.has('convoy')) && !e.departed).slice(0, 7);
+    // There is room for two above the buttons: the two worst off.
+    if (touch) list.sort((a, b) => a.hull / a.maxHull - b.hull / b.maxHull).splice(2);
     if (!list.length) return;
-    const width = 210, x = w - width - 18;
-    let y = 22;
+    const width = 210, x = touch ? shipAt()[0] - 2 : w - width - 18;
+    let y = touch ? 194 : 22;
     panel(x - 8, y - 12, width + 16, 20 + list.length * 30);
     panels.push([x - 8, y - 12, x + width + 8, y + 8 + list.length * 30]);
     text('PROTECT', x, y + 2, 11, GREEN, 'left', 600);
@@ -579,7 +613,9 @@ export function createHud(canvas) {
       world.speedLock ? `SPEED LOCK ${ship.cruise.toFixed(0)} m/s` : `THROTTLE ${(ship.throttle * 100).toFixed(0)}%`);
     bar(x0, y0 + 82, 180, ship.boost / Math.max(1, ship.stats.boost.capacity), ship.boostLocked ? '#8a6040' : AMBER,
       'AFTERBURNER');
-    if (world.speedLock) text('MATCHING TARGET SPEED', x0, y0 + 104, 11, AMBER, 'left');
+    if (ship.drifting) text('DRIFTING', x0, y0 + 104, 11, AMBER, 'left', 600);
+    else if (p.skim.close > 0) text('SKIMMING · LANTERN CHARGING', x0, y0 + 104, 11, LAMP, 'left', 600);
+    else if (world.speedLock) text('MATCHING TARGET SPEED', x0, y0 + 104, 11, AMBER, 'left');
     else if (world.target) text(`${key('toggleSpeedLock')} · match speed`, x0, y0 + 104, 11, MUTED, 'left');
     const wing = world.entities.filter(e => e.alive && e.leaderId === p.id && e.brain);
     if (wing.length) {
@@ -605,7 +641,7 @@ export function createHud(canvas) {
 
   function shipPanel(world) {
     const p = world.player;
-    const x1 = w - 228, y0 = h - 150;
+    const [x1, y0] = shipAt();
     panel(x1 - 12, y0 - 18, 232, 168);
     // Shields by quadrant around a small ship.
     const cx = x1 + 34, cy = y0 + 36, R = 26;
@@ -638,6 +674,14 @@ export function createHud(canvas) {
       text(`${active ? '▶' : ' '} ${wpn.short.toUpperCase()}  ${b.count}/${b.max}`, bx, y, 12, active ? (b.count ? AMBER : RED) : MUTED, 'left', active ? 600 : 500);
       y += 16;
     });
+    text(`  FLARES  ${p.flares.count}/${p.flares.max}`, bx, y, 12, p.flares.count ? MUTED : RED, 'left');
+    // Where the reactor's spare power goes, under the shields.
+    ['guns', 'engines', 'shields'].forEach((to, i) => {
+      const on = p.power === to, x = cx - 30 + i * 21;
+      ctx.fillStyle = on ? AMBER : 'rgba(255,255,255,0.08)'; ctx.fillRect(x, y0 + 92, 18, 16);
+      text(to[0].toUpperCase(), x + 9, y0 + 100.5, 10, on ? '#10141c' : DIM, 'center', 700);
+    });
+    text(p.power === 'even' ? 'POWER' : `+${p.power.toUpperCase()}`, cx, y0 + 118, 9, p.power === 'even' ? DIM : AMBER, 'center', 600);
     // The Tender.
     const R2 = world.repair;
     const drone = R2.droneId != null ? world.byId.get(R2.droneId) : null;
@@ -661,15 +705,16 @@ export function createHud(canvas) {
   /* The Well: how far, how hard it pulls against what the engines can do,
      and — before it is too late — where nothing climbs back out. Above the
      speed panel. */
+  // Over the speed panel; on a narrow screen the radar is there, so over the
+  // ship panel instead; over the target with touch controls.
+  const wellAt = () => (touch ? [w / 2 - 86, h - 214] : w >= 1000 ? [28, h - 208] : [w - 228, h - 228]);
   function wellGauge(world) {
     const well = world.well;
     if (!well) return;
     const p = world.player, ship = p.ship;
     const r = well.distance(ship.pos), pull = well.accel(ship.pos, [0, 0, 0]);
     const thrust = ship.stats.accel.forward, burn = thrust + ship.stats.accel.boost;
-    // Over the speed panel; on a narrow screen the radar is there, so over
-    // the ship panel instead.
-    const x0 = w >= 1000 ? 28 : w - 228, y0 = w >= 1000 ? h - 208 : h - 228;
+    const [x0, y0] = wellAt();
     panel(x0 - 12, y0 - 18, 214, 62);
     panels.push([x0 - 12, y0 - 18, x0 + 202, y0 + 44]);
     const fall = pull >= burn, heavy = pull >= thrust, strong = pull >= thrust * 0.5;
@@ -696,9 +741,9 @@ export function createHud(canvas) {
      subsystem picked out on it. */
   let viewRect = null;
   function targetPanel(world, target, range) {
-    const W = Math.min(340, w - 520), H = 104;
+    const [x, W] = targetAt(), H = 104;
     if (!target || W < 250) return;
-    const x = w / 2 - W / 2, y = h - H - 12;
+    const y = h - H - 12;
     const colour = teamColour(target), dim = teamColour(target, true);
     panel(x, y, W, H);
     // The team's colour at the corners.
@@ -744,6 +789,62 @@ export function createHud(canvas) {
     }
   }
 
+  /* The Lantern's charge, over the target panel: a thin wick that fills,
+     flashes when it can be lit, and burns down while it is. */
+  function lanternGauge(world) {
+    const L = world.player.lantern, lit = L.left > 0, ready = L.charge >= LANTERN.full;
+    const W = 220, x = w / 2 - W / 2, y = h - 132;
+    if (!lit && L.charge < 1) return;
+    const f = lit ? L.left / L.span : L.charge / LANTERN.full;
+    ctx.fillStyle = 'rgba(6, 10, 18, 0.42)'; ctx.fillRect(x - 2, y - 2, W + 4, 8);
+    ctx.fillStyle = lit ? '#fff1cc' : ready ? LAMP : 'rgba(255, 210, 122, 0.55)';
+    // Lit, it burns in from both ends.
+    if (lit) ctx.fillRect(x + W * (1 - f) / 2, y, W * f, 4); else ctx.fillRect(x, y, W * f, 4);
+    if (lit) shadowed(() => text('LANTERN LIT', w / 2, y - 11, 12, LAMP, 'center', 700));
+    else if (ready && !touch) { if (time % 0.8 < 0.6) shadowed(() => text(`LANTERN READY · ${key('lantern')}`, w / 2, y - 11, 12, LAMP, 'center', 700)); }
+    else text('LANTERN', w / 2, y - 10, 9, DIM, 'center', 600);
+  }
+
+  /* A race: the clock, top centre, the time to beat under it, and after each
+     gate how far ahead of the ghost or behind it that was. */
+  function raceClockUp(world, camera, dt) {
+    const race = world.race, medal = race.time <= race.gold ? ['GOLD', race.gold, '#ffd27a'] : race.time <= race.silver ? ['SILVER', race.silver, '#c9d2de'] : ['FINISH', null, MUTED];
+    shadowed(() => {
+      text(raceClock(race.time), w / 2, 30, 28, INK, 'center', 700);
+      if (split && (split.left -= dt) > 0) {
+        const s = split.behind;
+        text(`${s < 0 ? '−' : '+'}${Math.abs(s).toFixed(2)}`, w / 2, 56, 17, s < 0 ? GREEN : RED, 'center', 700);
+      } else text(race.next === 0 ? 'The clock starts at the first gate' : medal[1] ? `${medal[0]} ${raceClock(medal[1])}` : medal[0], w / 2, 56, 12, race.next === 0 ? MUTED : medal[2], 'center', 600);
+    });
+    if (!race.ghostAt) return;
+    const q = project(camera, ...race.ghostAt), depth = -q.view[2];
+    if (q.on && depth > 60) label(race.ghost.by, q.x, q.y - 12 - pixelsFor(camera, 6, depth), 11, 'rgba(127, 216, 255, 0.8)', 600);
+  }
+
+  /* With a lightning rod: where the cloud is gathering, a ring that closes as
+     the strike comes, and how much the hull carries. */
+  function rodMarks(world, camera) {
+    const { rod, strikes } = world.storm, p = world.player.ship.pos;
+    for (const s of strikes) {
+      const d = Math.hypot(s.pos[0] - p[0], s.pos[1] - p[1], s.pos[2] - p[2]), q = project(camera, ...s.pos), inside = d < s.radius;
+      const colour = inside ? '#ffffff' : VOLT;
+      if (!q.on) { edgeArrow(q, VOLT, `${s.left.toFixed(0)} s`, 78); continue; }
+      const f = s.left / s.warn;
+      ctx.strokeStyle = colour; ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.arc(q.x, q.y, 20, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * f); ctx.stroke();
+      shadowed(() => label(inside ? 'HOLD HERE' : distanceText(d), q.x, q.y + 33, 12, colour, 600));
+    }
+    const [x, y] = touch ? [w / 2, 14] : [w / 2 - 156, h - 130];
+    for (let i = 0; i < ROD.max; i++) {
+      const on = i < rod.charge, cx = x + (i - (ROD.max - 1) / 2) * 22;
+      ctx.beginPath();
+      for (const [k, dx, dy] of [[0, 3, -9], [1, -5, 1], [1, 0, 1], [1, -3, 9], [1, 5, -1], [1, 0, -1]]) ctx[k ? 'lineTo' : 'moveTo'](cx + dx, y + dy);
+      ctx.closePath();
+      ctx.fillStyle = on ? VOLT : 'rgba(6, 10, 18, 0.42)'; ctx.fill();
+      if (!on) { ctx.strokeStyle = DIM; ctx.lineWidth = 1; ctx.stroke(); }
+    }
+  }
+
   function warnings(world) {
     const p = world.player, out = [];
     const hullF = p.hull / p.maxHull;
@@ -760,11 +861,14 @@ export function createHud(canvas) {
         if (t && t.team === 0) torps.set(t.name, (torps.get(t.name) ?? 0) + 1);
       }
     }
-    if (lockOnUs) out.push(['MISSILE INBOUND', RED, true]);
+    if (lockOnUs) out.push([`MISSILE INBOUND${p.flares.count ? ` · ${key('flares')} FLARES` : ''}`, RED, true]);
+    if (world.smalls.some(e => e.lance?.charge > 0 && e.brain.target === p)) out.push(['LANCER AIMING · BREAK', '#d79bff', true]);
+    if (world.storm && !world.storm.rod && world.storm.strikes.some(s => Math.hypot(s.pos[0] - p.ship.pos[0], s.pos[1] - p.ship.pos[1], s.pos[2] - p.ship.pos[2]) < s.radius * 1.4)) out.push(['CHARGE GATHERING · GET CLEAR', '#a9a4ff', true]);
     for (const [name, n] of torps) out.push([`TORPEDO${n > 1 ? `ES ×${n}` : ''} INBOUND → ${name.toUpperCase()}`, '#ff7a2a', true]);
     if (world.sentries.some(e => e.alive && e.alarmed && !e.folding)) out.push(['DETECTED', RED, false]);
     if (world.leaving) out.push(['LEAVING THE AREA OF OPERATIONS', AMBER, false]);
-    let y = 34;
+    // Below the score, where there is one.
+    let y = world.race ? 92 : world.missionDef.id === 'survival' ? 56 : 34;
     for (const [s, colour, blink] of out.slice(0, 4)) {
       if (blink && time % 0.7 > 0.5) { y += 22; continue; }
       shadowed(() => text(s, w / 2, y, 15, colour, 'center', 700));
@@ -810,6 +914,7 @@ export function createHud(canvas) {
       const a = Math.min(1, pu.age * 8) * Math.min(1, (1.6 - pu.age) * 2);
       ctx.globalAlpha = a;
       shadowed(() => {
+        if (pu.style) { label(pu.label.toUpperCase(), w / 2, h * 0.39, 14, LAMP, 700, true); return; }
         label(`+${pu.points}${pu.mult > 1 ? `  ×${pu.mult}` : ''}`, x, y - 28 - pu.age * 30, pu.big ? 22 : 16, pu.mult > 1 ? AMBER : '#ffffff', 700, true);
         if (pu.label) label(pu.label, x, y - 10 - pu.age * 30, 11, MUTED, 600);
       });
@@ -850,7 +955,7 @@ export function createHud(canvas) {
     const words = [];
     for (const piece of s.split(/(\{\w+\})/)) {
       const m = /^\{(\w+)\}$/.exec(piece);
-      if (m && (MOUSE[m[1]] || keys[m[1]])) { words.push({ text: MOUSE[m[1]] ?? key(m[1]), cap: true }); continue; }
+      if (m && (MOUSE[m[1]] || keys[m[1]])) { words.push({ text: keys[m[1]] ? key(m[1]) : MOUSE[m[1]], cap: true }); continue; }
       for (const t of piece.split(/(\s+)/)) if (t) words.push({ text: t, space: /^\s+$/.test(t) });
     }
     for (const word of words) {
@@ -906,13 +1011,17 @@ export function createHud(canvas) {
     ctx.globalAlpha = 1;
   }
 
-  function centreText(dt) {
+  function centreText(dt, plan) {
+    // A long callout reaches over the radio: then they all start below it.
+    ctx.font = `600 17px ${FONT}`;
+    const left = w / 2 - Math.max(0, ...callouts.map(c => measure(c.message))) / 2, last = plan.at(-1);
+    const top = last && left < last.x + last.width ? Math.max(h * 0.24, last.y + last.tall * 17 + 28) : h * 0.24;
     for (let i = callouts.length - 1; i >= 0; i--) {
       const c = callouts[i];
       c.age += dt;
       if (c.age > 3) { callouts.splice(i, 1); continue; }
       const a = Math.min(1, c.age * 4) * Math.min(1, (3 - c.age) * 2);
-      shadowed(() => text(c.message, w / 2, h * 0.24 + i * 26, 17, c.colour ? c.colour.replace('A', a) : `rgba(233, 237, 243, ${a})`, 'center', 600));
+      shadowed(() => text(c.message, w / 2, top + i * 26, 17, c.colour ? c.colour.replace('A', a) : `rgba(233, 237, 243, ${a})`, 'center', 600));
     }
     if (banner) {
       banner.age += dt;
@@ -938,7 +1047,7 @@ export function createHud(canvas) {
     },
     banner(title, sub, colour = INK, duration = Infinity) { banner = { title, sub, colour, age: 0, duration }; },
     clearBanner() { banner = null; },
-    reset() { callouts.length = 0; popups.length = 0; marks.length = 0; hurts.length = 0; streak = null; banner = null; lastHull = null; objectivesNews = 0; },
+    reset() { callouts.length = 0; popups.length = 0; marks.length = 0; hurts.length = 0; streak = null; banner = null; split = null; lastHull = null; objectivesNews = 0; },
     /* The simulation's events that the HUD shows. */
     handle(e, world) {
       switch (e.type) {
@@ -966,15 +1075,31 @@ export function createHud(canvas) {
         case 'repairCalled': this.callout(`Tender ${e.fold ? 'folding in' : `launching${e.from ? ` from ${e.from}` : ''}`} · slow below ${TENDER.dockSpeed} m/s to dock`, 'rgba(93, 255, 143, A)'); break;
         case 'tenderDone': if (e.patientId === world.player?.id) this.callout('Repairs complete', 'rgba(93, 255, 143, A)'); break;
         case 'shieldsLevelled': this.callout('Shields levelled'); break;
+        case 'style': popups.push({ points: e.points ?? 0, mult: 1, label: e.label, pos: null, age: 0, style: true }); break;
+        case 'decoys': if (e.id === world.player?.id) this.callout(e.fooled ? `Flares away · ${e.fooled} missile${e.fooled > 1 ? 's' : ''} fooled` : 'Flares away', 'rgba(255, 210, 122, A)'); break;
+        case 'power': this.callout(e.to === 'even' ? 'Power shared evenly' : `Power to ${e.to}`); break;
+        case 'gate': if (e.behind != null && e.i > 0) split = { behind: e.behind, left: 2.4 }; break;
+        case 'gateMissed': this.callout('Missed the gate · go round again', 'rgba(255, 179, 71, A)'); break;
+        case 'lanternReady': this.callout('The Lantern is ready', 'rgba(255, 210, 122, A)'); break;
+        case 'lanternDenied': this.callout(`Lantern at ${Math.floor(e.charge)}% · hits, kills and flying close charge it`); break;
+        case 'salvage': this.callout(`${SALVAGE[e.kind].name} · ${SALVAGE[e.kind].text.toLowerCase()}`, 'rgba(93, 255, 143, A)'); break;
+        case 'rodCharged': this.callout(e.n === ROD.max ? 'Charged ×3 · the rod is full' : `Charged ×${e.n}`, 'rgba(169, 176, 255, A)'); break;
+        case 'rodGrounded': this.callout('Charge thrown', 'rgba(169, 176, 255, A)'); break;
+        case 'rodBanked': this.callout(`${e.n === 1 ? 'Charge' : `${e.n} charges`} delivered`, 'rgba(93, 255, 143, A)'); break;
+        case 'secondWind': this.callout('Second wind · shields restored', 'rgba(127, 216, 255, A)'); break;
+        case 'upgrade': this.callout(`${e.name}${e.n > 1 ? ` · level ${e.n}` : ''} fitted`, 'rgba(255, 210, 122, A)'); break;
         case 'bankChange': this.callout(`${SECONDARIES[e.weapon]?.name ?? e.weapon} selected`); break;
-        case 'dryFire': this.callout(`${SECONDARIES[e.weapon]?.short ?? 'Bank'} empty${world.repair.charges > 0 ? ' · a Tender restocks' : ''}`); break;
+        case 'dryFire': this.callout(`${e.weapon === 'flares' ? 'Flares' : SECONDARIES[e.weapon]?.short ?? 'Bank'} empty${world.repair.charges > 0 ? ' · a Tender restocks' : ''}`); break;
         case 'wingOrder': this.callout(e.order === 'attack' ? `Wing: attacking ${e.target ?? 'your target'}` : e.order === 'form' ? 'Wing: forming up' : 'Wing: covering you', 'rgba(93, 255, 143, A)'); break;
       }
     },
     clear() { viewRect = null; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height); },
     // Where the target's picture goes this frame, in CSS pixels; null for none.
+    /* The pilot's own size for it all, on top of the screen's. */
+    setSize(k) { if (k !== size) { size = k; resize(); } },
     get targetViewRect() { return viewRect; },
     setKeys(k) { keys = k; },
+    setTouch(on) { touch = on; resize(); },
     draw(world, camera, view, dt) {
       if (!w) resize();
       time += dt;
@@ -997,13 +1122,14 @@ export function createHud(canvas) {
       viewRect = null;
       if (instruments) {
         // The fixed panels along the bottom, claimed before the arrows.
-        const R = Math.min(88, Math.max(58, h * 0.09)), wide = w >= 1000;
-        panels.push([16, h - 150, 230, h], [w - 240, h - 168, w - 8, h]);
-        panels.push(wide ? [234, h - 2 * R - 32, 242 + 2 * R + 8, h] : [12, h - 2 * R - 200, 2 * R + 24, h - 160]);
-        const count = wingRoster(world).length;
+        const [R, rx, ry] = radarAt(), [tx, tw] = targetAt(), [sx, sy] = shipAt();
+        panels.push([rx - R - 4, ry - R - 8, rx + R + 8, ry + R + 24], [sx - 12, sy - 18, sx + 220, sy + 150]);
+        // The thumbs' corners, or the speed panel.
+        panels.push(...(touch ? [[0, h - 290, 70, h], [w - 290, h - 200, w, h]] : [[16, h - 150, 230, h]]));
+        const count = touch ? 0 : wingRoster(world).length;
         if (count) { const top = wingTop(world, count); panels.push([16, top - 18, 230, top + 10 + count * 29]); }
-        if (world.well) panels.push(wide ? [16, h - 226, 230, h - 164] : [w - 240, h - 246, w - 26, h - 184]);
-        if (target && Math.min(340, w - 520) >= 250) panels.push([w / 2 - 170, h - 116, w / 2 + 170, h - 12]);
+        if (world.well) { const [x, y] = wellAt(); panels.push([x - 12, y - 18, x + 202, y + 44]); }
+        if (target && tw >= 250) panels.push([tx, h - 116, tx + tw, h - 12]);
       }
       // The directives (and under them the radio) first, so the arrows know
       // where they end.
@@ -1029,10 +1155,12 @@ export function createHud(canvas) {
         }
         feedback(world, camera, view, dt);
         radar(world, view);
-        flightPanel(world);
+        if (!touch) flightPanel(world);
         wellGauge(world);
         shipPanel(world);
         targetPanel(world, target, range);
+        lanternGauge(world);
+        if (world.storm?.rod) rodMarks(world, camera);
         warnings(world);
       }
       if (instruments) {
@@ -1041,6 +1169,7 @@ export function createHud(canvas) {
           text(`SCORE  ${world.score.toLocaleString('en')}`, w / 2 - 70, 26, 13, INK);
           text(`WAVE  ${world.wave}`, w / 2 + 70, 26, 13, INK);
         }
+        if (world.race) raceClockUp(world, camera, dt);
       }
       if (cine > 0) {
         const bar = Math.round(h * 0.1 * cine);
@@ -1049,7 +1178,7 @@ export function createHud(canvas) {
         ctx.fillRect(0, h - bar, w, bar);
       }
       radio(chatter);
-      centreText(dt);
+      centreText(dt, chatter);
     },
   };
 }

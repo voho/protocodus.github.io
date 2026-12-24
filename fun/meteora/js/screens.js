@@ -9,21 +9,24 @@
    Settings persist in localStorage under `meteora.settings`. Every access
    is wrapped: private browsing or a full quota just means the defaults. */
 
-import { KEY_GUIDE, PAD_GUIDE, capOf, capsFor } from './keys.js';
+import { KEY_GUIDE, PAD_GUIDE, capOf, capsFor, touchGuide } from './keys.js';
 import { ACTIONS, DEFAULT_KEYS, keysOf } from './controls.js';
 import { CLASSES, HULLS } from './catalog.js';
 import { PRIMARIES, PLAYER_SECONDARIES, REACTORS, SECONDARIES, assess, bankCount, matchesRecommendation, normalizeLoadout, ratings } from './loadout.js';
 import { DIFFICULTIES, DIFFICULTY_ORDER } from './difficulty.js';
+import { LIVERIES, hasEarned } from './liveries.js';
 import { MISSIONS, SPECIAL_OPS, TRAINING, COMMENDATIONS, RANKS, isAvailable, missionById, missionLabel, nextMission, rankOf } from './campaign.js';
 import { aftermath, difficultyTactics } from './operations.js';
 import { drawMap } from './briefing-map.js';
+import { UPGRADES } from './upgrades.js';
+import { raceClock } from './race.js';
 import { PROLOGUE, CODEX, HINTS, CASE_FILE } from './story.js';
 
 const KEY = 'meteora.settings';
 const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 export const DEFAULT_SETTINGS = Object.freeze({
-  volume: 0.8, music: 0.7, invertPitch: false, vibration: !reducedMotion, sensitivity: 1.6, steering: 'direct',
-  bloom: true, voices: 0.9, cutaways: true, fov: 70, quality: 'sharp',
+  volume: 0.8, music: 0.7, hudSize: 1, invertPitch: false, vibration: !reducedMotion, sensitivity: 1.6, steering: 'direct',
+  bloom: true, shadows: true, voices: 0.9, cutaways: true, fov: 70, quality: 'sharp',
 });
 
 export function loadSettings() {
@@ -63,16 +66,27 @@ function failsLine(node, mission) {
   node.hidden = !text;
   node.textContent = text ? `Mission fails if: ${text}` : '';
 }
+// What a Survival run has been fitted with, in one line.
+function buildLine(node, upgrades) {
+  const parts = Object.entries(upgrades ?? {}).map(([id, n]) => `${UPGRADES[id].name}${n > 1 ? ` ×${n}` : ''}`);
+  node.hidden = !parts.length;
+  node.textContent = parts.length ? `Fitted: ${parts.join(', ')}` : '';
+}
 const fmtTime = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 export const SHOT_DOWN = 'Lantern One\'s beacon went silent before the job was done. A Tender found the wreck, the crews cut you out of it, and the Watch wrote the mission off. Commander Doukas wants you back in the cockpit before the Harrow come again.';
+// What Saint makes of a race.
+const raceStory = (race, mission) => !race ? 'The Tender found you by the dent in the rock. The gates are still there.'
+  : race.medal === 'gold' ? 'Saint watched the clock stop, watched it a while longer, and asked who had taught you that.'
+    : race.medal === 'silver' ? `Quicker than Saint expected. Gold is ${(race.time - mission.race.gold).toFixed(2)} seconds away: brake less, turn sooner.`
+      : `Home, and in one piece. Silver is ${(race.time - mission.race.silver).toFixed(2)} seconds away: let the ship drift through the corners and keep the burner for the straights.`;
 const medal = (kind, big = false) => kind ? `<i class="medal ${kind}${big ? ' big' : ''}" aria-label="${kind} medal"></i>` : '';
 
 /* ---------- keys ---------- */
 
-function renderKeys(container, keys) {
+function renderKeys(container, keys, touch) {
   const doc = container.ownerDocument;
   container.textContent = '';
-  for (const group of [...KEY_GUIDE, PAD_GUIDE]) {
+  for (const group of touch ? touchGuide() : [...KEY_GUIDE, PAD_GUIDE]) {
     const list = el(doc, 'ul');
     for (const item of group.items) {
       const caps = el(doc, 'span', { class: 'caps' }, capsFor(item, keys).map(cap => el(doc, 'kbd', { class: cap.length > 1 ? 'wide' : '', text: cap })));
@@ -86,7 +100,8 @@ function renderKeys(container, keys) {
 
 export function createScreens(root, settings, handlers) {
   const doc = root;
-  const refreshKeys = () => { for (const container of root.querySelectorAll('[data-keys]')) renderKeys(container, keysOf(settings)); };
+  let touch = false;
+  const refreshKeys = () => { for (const container of root.querySelectorAll('[data-keys]')) renderKeys(container, keysOf(settings), touch); };
   refreshKeys();
   const screens = Object.fromEntries([...root.querySelectorAll('[data-screen]')].map(e => [e.dataset.screen, e]));
   const $ = sel => root.querySelector(sel);
@@ -146,12 +161,14 @@ export function createScreens(root, settings, handlers) {
           range('voices', 'Radio voices', 0, 1, 0.05, v => (v > 0 ? `${Math.round(v * 100)}%` : 'Off'))),
         group('Picture',
           range('fov', 'Field of view', 60, 100, 1, v => `${Math.round(v)}°`),
+          range('hudSize', 'HUD size', 0.8, 1.4, 0.05, v => `${Math.round(v * 100)}%`),
           choose('quality', 'Render quality', [
             ['sharp', 'Sharp', 'Up to 1.5× pixels, lowered when frames run late'],
             ['balanced', 'Balanced', 'Up to the screen\'s own pixels'],
             ['fast', 'Fast', 'Three quarters of the screen\'s pixels'],
           ], 'sharp'),
-          toggle('bloom', 'Bloom', 'Light bleeds around flames, bolts and fire', v => v !== false),
+          toggle('bloom', 'Lens effects', 'Glow, shafts of sunlight, shock waves and the blur of the afterburner', v => v !== false),
+          toggle('shadows', 'Shadows', 'Rocks and ships shade each other round you', v => v !== false),
           toggle('cutaways', 'Cutaways', 'The camera cuts to the big moments', v => v !== false)),
         group('Flight',
           range('sensitivity', 'Mouse sensitivity', 0.5, 3, 0.1, v => `${v.toFixed(1)}×`),
@@ -159,6 +176,8 @@ export function createScreens(root, settings, handlers) {
             ['direct', 'Direct', 'The ship follows the mouse'],
             ['stick', 'Stick', 'The cursor stays where you leave it'],
           ], 'direct'),
+          toggle('rumble', 'Gamepad rumble', 'The pad shakes with hits, blasts and the afterburner', v => v !== false),
+          toggle('autofire', 'Guns fire by themselves on a touch screen', 'While the crosshair is close to a target in range', v => v !== false),
           toggle('invertPitch', 'Invert up / down', 'Mouse up pitches the nose down')),
       );
       // Keys: click one, then press the key it should be. A key already in
@@ -212,6 +231,7 @@ export function createScreens(root, settings, handlers) {
 
   const api = {
     get current() { return current; },
+    setTouch(on) { touch = on; refreshKeys(); },
     show(name, { remember = true } = {}) {
       cancelRebind?.();
       if (remember && current && current !== name && name) back.push(current);
@@ -245,7 +265,9 @@ export function createScreens(root, settings, handlers) {
       box.querySelector('[data-error-text]').textContent = message;
     },
     /* ---------- the main menu ---------- */
-    menu(progress) {
+    menu(progress, daily) {
+      const today = progress.daily?.day === daily.day ? progress.daily : null;
+      $('[data-daily-label]').textContent = `· ${daily.condition.name}${today ? ` · best ${today.score.toLocaleString('en')}` : ''}`;
       const next = nextMission(progress);
       const started = progress.won.length > 0 || progress.seenPrologue;
       const cont = $('[data-continue]');
@@ -261,7 +283,7 @@ export function createScreens(root, settings, handlers) {
       const warn = $('[data-reset-warning]');
       const won = progress?.won?.length ?? 0;
       warn.hidden = !won;
-      if (won) warn.textContent = `Starting a new campaign resets your ${won} won mission${won > 1 ? 's' : ''}, medals, scores and rank. Commendations and Survival bests are kept.`;
+      if (won) warn.textContent = `Starting a new campaign resets your ${won} won mission${won > 1 ? 's' : ''}, medals, scores and rank. Commendations, Survival and daily run bests are kept.`;
       const box = $('[data-difficulties]');
       box.textContent = '';
       for (const key of DIFFICULTY_ORDER) {
@@ -394,7 +416,7 @@ export function createScreens(root, settings, handlers) {
       drawMap($('[data-brief-map]'), mapState.mission, mapState.focus, mapState.t, mapState.plan);
     },
     /* ---------- the hangar ---------- */
-    hangar({ loadout, unlocked, mission, onChange, eyebrow, difficulty = null }) {
+    hangar({ loadout, unlocked, mission, onChange, eyebrow, difficulty = null, note = null, places = null, livery = 'watch', progress = null, onLivery = null }) {
       const L = normalizeLoadout(loadout, unlocked);
       const rec = mission?.recommend ?? null;
       const match = matchesRecommendation(rec, L);
@@ -409,6 +431,14 @@ export function createScreens(root, settings, handlers) {
         b.addEventListener('click', onClick);
         return b;
       };
+      // Where to fly, when there is a choice: `places` { title, now, list, onPick }.
+      const where = $('[data-hangar-sectors]');
+      where.textContent = '';
+      if (places) {
+        const row = el(doc, 'div', { class: 'choices two' });
+        for (const p of places.list) row.append(choice(p.name, p.note, places.now === p.key, true, false, () => places.onPick(p.key), undefined, p.text));
+        where.append(el(doc, 'h3', { class: 'section', text: places.title }), row);
+      }
       const hulls = $('[data-hangar-hulls]');
       hulls.textContent = '';
       for (const h of HULLS) {
@@ -417,15 +447,14 @@ export function createScreens(root, settings, handlers) {
       }
       const prim = $('[data-hangar-primaries]');
       prim.textContent = '';
-      prim.classList.add('four');
       for (const [k, p] of Object.entries(PRIMARIES)) {
-        prim.append(choice(p.short, `${p.damage} × ${p.rate}/s`, L.primary === k, unlocked.primaries.includes(k), rec?.primary === k, () => onChange({ ...L, primary: k }), undefined, p.blurb));
+        prim.append(choice(p.short, `${p.pellets ? `${p.pellets} × ` : ''}${p.damage} × ${p.rate}/s`, L.primary === k, unlocked.primaries.includes(k), rec?.primary === k, () => onChange({ ...L, primary: k }), undefined, p.blurb));
       }
       const banks = $('[data-hangar-banks]');
       banks.textContent = '';
       CLASSES[L.hull].banks.forEach((bank, i) => {
         banks.append(el(doc, 'h3', { class: 'section', text: `Bank ${i + 1}${bank.heavy ? ' · heavy' : ''}` }));
-        const row = el(doc, 'div', { class: 'choices' });
+        const row = el(doc, 'div', { class: 'choices two' });
         for (const k of PLAYER_SECONDARIES) {
           const n = bankCount(bank, k);
           const s = SECONDARIES[k];
@@ -452,9 +481,21 @@ export function createScreens(root, settings, handlers) {
       for (const [k, name] of [['speed', 'Speed'], ['agility', 'Agility'], ['shields', 'Shields'], ['hull', 'Hull'], ['guns', 'Guns'], ['armourBite', 'Pierce'], ['ordnance', 'Ordnance'], ['stealth', 'Stealth']]) {
         stats.append(el(doc, 'div', { class: 'stat' }, el(doc, 'span', { text: name }), el(doc, 'div', { class: 'meter', html: `<i style="width:${Math.round(Math.max(0.04, Math.min(1, R[k])) * 100)}%"></i>` })));
       }
+      const paints = $('[data-hangar-liveries]');
+      paints.textContent = '';
+      for (const [k, l] of Object.entries(LIVERIES)) {
+        const open = hasEarned(progress, k), css = c => `rgb(${c.map(v => Math.round(v * 255)).join(' ')})`;
+        const why = open ? l.name : `${l.name}: earned with the commendation ${COMMENDATIONS.find(c => c.id === l.earned).name}`;
+        const b = el(doc, 'button', { type: 'button', class: `livery${livery === k ? ' selected' : ''}`, disabled: !open, title: why, 'aria-label': why, 'aria-pressed': String(livery === k), 'data-analytics-cta': `meteora_livery_${k}`, 'data-analytics-action': 'select_livery' });
+        b.style.setProperty('--body', css(l.body)); b.style.setProperty('--stripe', css(l.accent));
+        b.addEventListener('click', () => onLivery(k));
+        paints.append(b);
+      }
+      paints.append(el(doc, 'p', { text: `Paint: ${LIVERIES[livery].name}` }));
       // One word of advice: the worst problem, or that it is the recommendation.
       const advice = $('[data-hangar-advice]');
       advice.textContent = '';
+      if (note) advice.append(el(doc, 'p', { text: note }));
       const notes = mission ? assess(mission.needs, L, DIFFICULTIES[difficulty] ?? null) : [];
       const all = match.hull && match.primary && match.reactor && match.secondaries.every(Boolean);
       if (notes.length) advice.append(el(doc, 'p', { class: notes[0].level === 'tip' ? 'tip' : '', text: notes[0].text }));
@@ -476,6 +517,21 @@ export function createScreens(root, settings, handlers) {
         list.append(el(doc, 'li', { class: [o.kind === 'bonus' ? 'bonus' : '', o.state].join(' '), text: o.text + (o.count && o.state === 'active' ? ` (${o.count.n}/${o.count.of})` : '') }));
       }
       failsLine($('[data-pause-fails]'), world.missionDef);
+      buildLine($('[data-pause-build]'), world.player.upgrades);
+    },
+    /* ---------- Survival's upgrades ---------- */
+    draft(world) {
+      const { options, wave } = world.draft, have = world.player.upgrades ?? {};
+      $('[data-draft-eyebrow]').textContent = `Wave ${wave} cleared`;
+      const cards = $('[data-draft-cards]');
+      cards.textContent = '';
+      options.forEach((id, k) => {
+        const u = UPGRADES[id], n = have[id] ?? 0;
+        cards.append(el(doc, 'button', { class: `card ${u.tier > 1 ? 'rare' : ''}`, type: 'button', 'data-action': 'takeUpgrade', 'data-upgrade': id, 'data-analytics-cta': `survival_upgrade_${id}`, 'data-analytics-action': 'select_upgrade' },
+          el(doc, 'span', { class: 'kind', text: u.kind }), el(doc, 'strong', { text: u.name }), el(doc, 'span', { text: u.text }),
+          el(doc, 'span', { class: 'tag' }, el(doc, 'kbd', { text: String(k + 1) }), u.max > 1 ? ` Level ${n + 1} of ${u.max}` : ' One of a kind')));
+      });
+      buildLine($('[data-draft-build]'), have);
     },
     // The pause screen's tabs: the mission, the controls, the settings.
     pauseTab(name) {
@@ -484,20 +540,21 @@ export function createScreens(root, settings, handlers) {
       for (const p of screens.pause.querySelectorAll('[data-pane-body]')) p.hidden = p.dataset.paneBody !== name;
     },
     /* ---------- the debrief ---------- */
-    debrief(res, mission, change, progress, { hasNext, survival = null, beyond = false }) {
+    debrief(res, mission, change, progress, { hasNext, survival = null, race = null, beyond = false, upgrades = null }) {
       const box = screens.debrief.querySelector('.debrief');
       // After the last jump the belt is four light-years behind: no belt
       // behind the debrief either.
       screens.debrief.classList.toggle('beyond', beyond);
       box.classList.toggle('won', res.won || !!survival); box.classList.toggle('lost', !res.won && !survival);
-      $('[data-debrief-eyebrow]').textContent = mission ? `${missionLabel(mission)} · ${mission.location}` : 'Survival';
-      $('[data-debrief-title]').textContent = survival ? `Shot down in wave ${survival.wave}` : res.won ? 'Mission complete' : 'Mission failed';
+      $('[data-debrief-eyebrow]').textContent = mission ? `${missionLabel(mission)} · ${mission.location}` : survival?.title ?? 'Survival';
+      $('[data-debrief-title]').textContent = survival ? `Shot down in wave ${survival.wave}` : race ? raceClock(race.time) : mission?.race ? 'Out of the race' : res.won ? 'Mission complete' : 'Mission failed';
       $('[data-debrief-medal]').innerHTML = survival
-        ? `<div><strong>${survival.score.toLocaleString('en')} points</strong><br><span>${survival.newBest ? 'A new best for the ' : 'Best for the '}${survival.hull}: ${survival.best.toLocaleString('en')}</span></div>`
+        ? `<div><strong>${survival.score.toLocaleString('en')} points</strong><br><span>${survival.newBest ? 'A new best for ' : 'Best for '}${survival.scope}: ${survival.best.toLocaleString('en')}</span></div>`
+        : race ? `${medal(race.medal, true)}<div><strong>${race.medal.toUpperCase()}</strong><br><span>${change?.newBest ? (race.before ? `${(race.before - race.time).toFixed(2)} s off your best` : 'Your first time here') : `Your best: ${raceClock(race.before)}`}</span></div>`
         : res.won ? `${medal(res.medal, true)}<div><strong>${res.medal.toUpperCase()}</strong><br><span>${res.bonusDone} of ${res.bonusTotal} bonus objectives</span></div>` : res.reason ? `<div><span>${res.reason}</span></div>` : '';
       // Shot down is its own story: the mission's 'lost' text tells what the
       // Harrow did when the objectives failed, not what happened to you.
-      const story = !mission ? 'The waves never stop. How long can you last?'
+      const story = mission?.race ? raceStory(race, mission) : !mission ? 'The waves never stop. How long can you last?'
         : res.won ? mission.debrief.won
           : res.died ? (mission.debrief.died ?? SHOT_DOWN) : mission.debrief.lost;
       const personal = aftermath(res);
@@ -515,7 +572,7 @@ export function createScreens(root, settings, handlers) {
           el(doc, 'p', { text: c.objective ? `Fly it again and complete “${c.objective}” to find it.` : 'Fly it again to find it.' })));
       }
       ev.hidden = !ev.childElementCount;
-      screens.debrief.querySelector('.debrief-grid > div').hidden = !!survival;
+      screens.debrief.querySelector('.debrief-grid > div').hidden = !!survival || !!mission?.race;
       const obj = $('[data-debrief-objectives]');
       obj.textContent = '';
       for (const o of res.objectives) obj.append(el(doc, 'li', { class: [o.kind === 'bonus' ? 'bonus' : '', o.state].join(' '), text: o.text }));
@@ -523,20 +580,31 @@ export function createScreens(root, settings, handlers) {
       const rec = $('[data-debrief-record]');
       rec.innerHTML = '';
       const row = (k, v, cls = '') => rec.append(el(doc, 'dt', { text: k }), el(doc, 'dd', { class: cls, text: v }));
-      row('Time', fmtTime(res.time));
-      row('Kills', kills);
-      row('Accuracy', res.stats.shots ? `${Math.round(res.stats.accuracy * 100)}%` : '—');
+      row('Time', race ? raceClock(race.time) : fmtTime(res.time));
+      if (race) {
+        if (race.ghost) row(race.ghost.by, raceClock(race.ghost.time));
+        row('Gold', raceClock(mission.race.gold));
+        row('Silver', raceClock(mission.race.silver));
+        row('Top speed', `${Math.round(race.top)} m/s`);
+      }
+      if (!mission?.race) {
+        row('Kills', kills);
+        row('Accuracy', res.stats.shots ? `${Math.round(res.stats.accuracy * 100)}%` : '—');
+      }
       if (res.stats.bestStreak > 1) row('Best streak', String(res.stats.bestStreak));
       if (res.stats.torpedoesDowned) row('Torpedoes shot down', String(res.stats.torpedoesDowned));
       if (res.stats.commandKills) row('Wing command assists', String(res.stats.commandKills));
       for (const wingman of res.wing ?? []) row(wingman.name, `${wingman.alive ? 'Returned' : 'Lost'} · ${wingman.kills} kills`);
-      row('Score', res.score.toLocaleString('en'), 'total');
+      if (res.stats.styleKills) row('Style kills', String(res.stats.styleKills));
+      if (res.stats.grazes) row('Near misses', String(res.stats.grazes));
+      buildLine($('[data-debrief-build]'), upgrades);
+      if (!mission?.race) row('Score', res.score.toLocaleString('en'), 'total');
       const parts = [`combat ${res.combatScore.toLocaleString('en')}`];
       if (res.won) parts.push(`objectives ${res.objectiveScore.toLocaleString('en')}`, `time ${res.timeBonus.toLocaleString('en')}`);
-      if (res.won) rec.append(el(doc, 'dd', { class: 'parts', text: parts.join(' · ') }));
+      if (res.won && !race) rec.append(el(doc, 'dd', { class: 'parts', text: parts.join(' · ') }));
       const awards = $('[data-debrief-awards]');
       awards.textContent = '';
-      if (change?.newBest && res.won) awards.append(el(doc, 'div', { class: 'award', html: '<b>New best score</b><span>for this mission</span>' }));
+      if (change?.newBest && res.won) awards.append(el(doc, 'div', { class: 'award', html: race ? '<b>New best time</b><span>and a new ghost to race</span>' : '<b>New best score</b><span>for this mission</span>' }));
       for (const u of change?.unlocks ?? []) {
         const name = u.kind === 'Hull' ? CLASSES[u.key].name : u.kind === 'Gun' ? PRIMARIES[u.key].name : u.kind === 'Ordnance' ? SECONDARIES[u.key].name : `${REACTORS[u.key].name} reactor`;
         awards.append(el(doc, 'div', { class: 'award', html: `<b>New in service: ${name}</b><span>${u.kind}</span>` }));
@@ -548,9 +616,13 @@ export function createScreens(root, settings, handlers) {
       // After a loss the main button already retries; a second "Replay" would
       // do the same thing.
       const replay = $('[data-screen="debrief"] [data-action="replay"]');
-      if (replay) replay.hidden = !res.won && !survival;
+      if (replay) replay.hidden = !res.won || !!race;
+      const share = $('[data-debrief-share]');
+      share.hidden = !survival && !race; share.textContent = 'Copy result';
+      if (survival) share.dataset.text = `Meteora · ${survival.title ?? 'Survival'}${survival.day ? ` · ${survival.day}` : ''}\nWave ${survival.wave} · ${survival.score.toLocaleString('en')} points · ${res.stats.killCount} kills`;
+      if (race) share.dataset.text = `Meteora · ${mission.title}\n${raceClock(race.time)} · ${race.medal} · ${CLASSES[race.hull].name}`;
       const next = $('[data-debrief-next]');
-      next.innerHTML = survival ? 'Fly again <span aria-hidden="true">↻</span>'
+      next.innerHTML = survival || mission?.race ? 'Fly again <span aria-hidden="true">↻</span>'
         : res.won && mission?.training ? (progress.won.includes(MISSIONS[0].id) ? 'Back to the menu <span aria-hidden="true">→</span>' : 'Mission 1 <span aria-hidden="true">→</span>')
         : res.won && mission?.special ? (progress.won.length < MISSIONS.length ? 'Back to the campaign <span aria-hidden="true">→</span>' : 'Back to the menu <span aria-hidden="true">→</span>')
         : res.won ? (hasNext ? 'Next mission <span aria-hidden="true">→</span>' : 'Service record <span aria-hidden="true">→</span>') : 'Retry <span aria-hidden="true">↻</span>';
@@ -601,8 +673,8 @@ export function createScreens(root, settings, handlers) {
       } else if (tab === 'weapons') {
         const arm = (name, spec, blurb) => el(doc, 'div', { class: 'arm' }, el(doc, 'h4', { text: name }), el(doc, 'p', { class: 'spec', text: spec }), el(doc, 'p', { text: blurb }));
         const section = (title, cards) => { body.append(el(doc, 'h3', { class: 'section', text: title }), el(doc, 'div', { class: 'arms' }, cards)); };
-        section('Guns', Object.values(PRIMARIES).map(p => arm(p.name, `${p.damage} damage · ${p.rate}/s · ${p.speed} m/s`, p.blurb)));
-        section('Ordnance', PLAYER_SECONDARIES.map(k => SECONDARIES[k]).map(s => arm(s.name, `${s.damage}${s.salvo ? ` × ${s.salvo}` : ''} damage · lock ${s.lockTime} s`, s.blurb)));
+        section('Guns', Object.values(PRIMARIES).map(p => arm(p.name, `${p.pellets ? `${p.pellets} × ` : ''}${p.damage} damage · ${p.rate}/s · ${p.speed} m/s`, p.blurb)));
+        section('Ordnance', PLAYER_SECONDARIES.map(k => SECONDARIES[k]).map(s => arm(s.name, `${(s.collapse ?? s).damage}${s.salvo ? ` × ${s.salvo}` : ''} damage · lock ${s.lockTime} s`, s.blurb)));
         section('Reactors', Object.values(REACTORS).map(r => arm(r.name, r.type, r.blurb)));
         body.firstChild.style.marginTop = '0';
       } else if (tab === 'record') {

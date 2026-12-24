@@ -52,10 +52,11 @@
    has finished with them — so a spill at walking pace is over in a second
    and catching a trunk at 150 km/h throws you a long way down the hill. */
 
-import { RIDER } from './config.js';
-import { normalFrom } from './terrain.js';
+import { RIDER, TERRAIN } from './config.js';
+import { normalFrom, PIPE_LIP } from './terrain.js';
+import { railPoint } from './rails.js';
 
-
+const PIPE = TERRAIN.pipe;
 const TAU = Math.PI * 2;
 
 const wrapPi = (a) => {
@@ -180,6 +181,8 @@ const FALL_REASONS = {
   stall: 'STALLED OUT',
   hit: 'CAUGHT AN OBSTACLE',
   npc: 'COLLISION',
+  avalanche: 'BURIED BY THE AVALANCHE',
+  yeti: 'THROWN BY THE YETI',
   land: 'HARD LANDING',
 };
 
@@ -221,13 +224,24 @@ export function speedCeiling(flow, surf = GROOMED_FALLBACK) {
     + (RIDER.maxSpeed - RIDER.baseMaxSpeed) * clamp(flow || 0, 0, 1)) * share;
 }
 
+/* What a board changes: its hold and its top speed on anything firm, its top
+   speed and how much it ploughs in deep snow, its pop and how fast it turns
+   in the air. All one is the board every number in the config is tuned on. */
+const BOARD = { grip: 1, speed: 1, deep: 1, sink: 1, pop: 1, spin: 1 };
+
 export class Rider {
+  /* Stands on a board: any of the factors above, the rest left at one. */
+  ride(board) {
+    this.board = { ...BOARD, ...board };
+  }
+
   /* `world.height(x, z)` is the hill plus whatever kickers sit on it.
      `world.canStall(x, z)`, when supplied, distinguishes a committed wall
      climb from ordinary rideable piste. */
   constructor(THREE, world) {
     this.THREE = THREE;
     this.world = world;
+    this.board = BOARD;
 
     this.pos = new THREE.Vector3();
     this.vel = new THREE.Vector3();
@@ -250,11 +264,12 @@ export class Rider {
     // `stepAttitude`.
     this.airUp = new THREE.Vector3(0, 1, 0);
     this._landN = new THREE.Vector3(0, 1, 0);
+    this._rail = { x: 0, y: 0, z: 0, tx: 0, ty: 0, tz: -1, s: 0 };
     this._axis = new THREE.Vector3();
 
     this.events = {
       launch: [], land: [], fall: [], rise: [], impact: [],
-      pump: [], push: [], butter: [], perfectPop: [],
+      pump: [], push: [], butter: [], perfectPop: [], rail: [], grind: [],
     };
 
     this.reset(0);
@@ -345,6 +360,7 @@ export class Rider {
     this.pressSpin = 0;      // radians the board has come round on that end
     this.switchStance = false;
     this.stallTimer = 0;     // how long the board has been too slow for the pitch
+    this.restTime = 0;       // seconds spent standing still
     this.edge = 0;           // radians the board is rolled up onto its edge
     this.bend = 0;           // g of load the ground's own curvature is adding
     this._lastGrad = 0;      // last step's gradient along travel, for its rate
@@ -365,6 +381,11 @@ export class Rider {
     this.lipAhead = false;   // …or is one coming up in the next few tenths
     this.fallReason = '';    // what put the rider down, in words, for the HUD
     this.takeoffSpeed = 0;   // speed committed to the current trick
+    this.wall = false;       // this flight left the wall of a halfpipe
+    this.walls = 0;          // …and how many have, in this one
+    this.wallSlot = -1;
+    this.kicker = null;      // the built kicker this flight left, if any
+    this.launchAt = new this.THREE.Vector3();
     this.fallTimer = 0;
     this.fallElapsed = 0;
     this.airborne = false;   // during a tumble: flying, rather than sliding
@@ -375,6 +396,8 @@ export class Rider {
     if (z === 0 || this.summitY === undefined) {
       this.summitY = this.pos.y;
     }
+    this.grind = null;       // the slide in progress — see `catchRail`
+    this._railCool = 0;      // seconds before a rail just left can be caught
     this.landing = null;     // set for one frame after a landing
     /* …and the same summary kept until the next one, for the renderer. The
        physics runs in fixed steps and a frame can hold several of them, so
@@ -500,8 +523,13 @@ export class Rider {
     // `fallStep` promoted itself to 'rise' — the rider went back to normal
     // physics while the model still had them face-down.
     if (this.state === 'fall' || this.state === 'rise') return this.fallStep(dt);
-    if (this.grounded) this.groundStep(dt, input);
-    else this.airStep(dt, input);
+    if (this.grind) this.grindStep(dt, input);
+    else {
+      const y0 = this.pos.y;
+      if (this.grounded) this.groundStep(dt, input);
+      else this.airStep(dt, input);
+      if (this.world.rails) this.catchRail(y0, dt);
+    }
     this.springStep(dt);
   }
 
@@ -638,9 +666,15 @@ export class Rider {
        speed. Once a cycle has begun it is allowed to finish even if gravity
        or W carries the board past `pushStop`; braking, a jump request, strong
        steering or the lip itself aborts it immediately because none of those
-       is a moment in which a rear foot belongs loose beside the board. */
+       is a moment in which a rear foot belongs loose beside the board.
+       Strong steering stops counting after a second at rest: a rider who came
+       to a halt across the hill with the turn still held had nothing left to
+       turn with, and sat there for as long as they held it. */
+    this.restTime = enteringSpeed < 0.5 ? this.restTime + dt : 0;
     const canPush = !brakeActive && !input.jump
-      && Math.abs(input.turn || 0) < 0.72 && !this._contact.edgeAhead;
+      && (Math.abs(input.turn || 0) < 0.72 || this.restTime > 1
+        || (this.pushing && enteringSpeed < RIDER.pushStart))
+      && !this._contact.edgeAhead;
     if (!canPush) {
       this.pushing = false;
     } else if (!this.pushing && enteringSpeed < RIDER.pushStart) {
@@ -873,7 +907,8 @@ export class Rider {
     const ripple = 1 - RIDER.chatterGrip * this.chatter
       * (0.5 + 0.5 * Math.sin(this._chatterPhase * TAU));
     const surfaceGrip = RIDER.grip * (this.world.grip ?? 1) * matGrip * ripple
-      * (1 - RIDER.wallWash * this.offPiste);
+      * (1 - RIDER.wallWash * this.offPiste)
+      * (1 + (this.board.grip - 1) * (1 - surf.powder));
 
     /* THE CARVE.
 
@@ -1325,7 +1360,7 @@ export class Rider {
       const sinking = 1 - clamp(
         (speed - RIDER.powderFloat[0]) / (RIDER.powderFloat[1] - RIDER.powderFloat[0]), 0, 1,
       );
-      forwardLoss += RIDER.powderSink * deep * sinking * dt;
+      forwardLoss += RIDER.powderSink * this.board.sink * deep * sinking * dt;
     }
     const forwardSign = Math.sign(vFwd) || (this.switchStance ? -1 : 1);
     vFwd = forwardSign * Math.max(0, Math.abs(vFwd) - forwardLoss);
@@ -1346,7 +1381,7 @@ export class Rider {
        run, which at any speed worth having is indistinguishable from the
        piste; it ploughs properly now, and the corduroy is a touch slicker
        than neutral so the ribbon actually rewards being on it. */
-    const matDrag = surf.groomed * 0.88 + surf.powder * 2.30
+    const matDrag = surf.groomed * 0.88 + surf.powder * 2.30 * this.board.sink
       + surf.ice * 0.68 + surf.rock * 2.05;
     const dec = mu * (this.world.surfaceDrag ?? 1) * matDrag
       * RIDER.gravity * Math.max(0.2, n.y);
@@ -1363,7 +1398,7 @@ export class Rider {
     if (sp > 1e-4) vel.multiplyScalar(Math.max(0, sp - dec * dt) / sp);
     if (!this.tucking) {
       const over = Math.max(0, sp - RIDER.dragKnee);
-      const drag = RIDER.drag * (1 + over * 0.35);
+      const drag = RIDER.drag * (1 + over * 0.35) / (this.board.speed * this.board.speed);
       // Stable integration of dv/dt = -drag·v². Unlike the former Euler
       // factor, this cannot turn negative and erase all momentum in one frame
       // when W is released after an extreme-speed run.
@@ -1517,7 +1552,8 @@ export class Rider {
        Flow reads the edge's own slide without it (see flow.js): losing speed
        to deep snow is a cost, not a washed-out edge. */
     this.scrub = 0;
-    const ceiling = speedCeiling(this.flowDrive, surf);
+    const ceiling = speedCeiling(this.flowDrive, surf)
+      * (this.board.speed + (this.board.deep - this.board.speed) * surf.powder);
     const running = vel.length();
     if (running > ceiling) {
       const shed = (running - ceiling) * (1 - Math.exp(-RIDER.ceilingShed * dt));
@@ -1685,7 +1721,7 @@ export class Rider {
     if (!input.jump && (this.charging || this._jumpBuffer > 0)) {
       const held = this.charging ? this.charge : this._bufferCharge;
       this._jumpBuffer = 0;
-      pop = RIDER.popMin + (RIDER.popMax - RIDER.popMin) * held;
+      pop = (RIDER.popMin + (RIDER.popMax - RIDER.popMin) * held) * this.board.pop;
       if (this.lipReady) {
         pop *= RIDER.lipBonus;
         this.lipPop = true;
@@ -1902,6 +1938,9 @@ export class Rider {
     // Scoring and telemetry read the momentum the ramp received, not the
     // optional leg impulse added afterwards.
     this.takeoffSpeed = launchSpeed;
+    this.kicker = this.world.kickerAt ? this.world.kickerAt(this.pos.x, this.pos.z) : null;
+    this.launchAt.copy(this.pos);
+    this.wall = this.leaveWall(this.world.pipeAt?.(this.pos.x, this.pos.z));
     this.airTime = 0;
     this.spinAccum = 0;
     this.flipAccum = 0;
@@ -1934,6 +1973,35 @@ export class Rider {
        what for, which on the one trick that ends by accident is exactly the
        moment they most need telling. */
     this.releasePress();
+  }
+
+  /* Off the wall of a halfpipe.
+
+     A real wall finishes vertical, and that is why its riders come back down
+     into the pipe. A height field cannot finish vertical, so what is left of
+     the way across becomes height, and the flight is aimed to land just
+     inside the lip it left. True when that is what happened. */
+  leaveWall(wall) {
+    // Only off the upper part of a wall that is there
+    if (!wall || wall.share < 0.5
+      || wall.off < PIPE_LIP - 3.5 || wall.off > PIPE_LIP + 1) return false;
+    const { vel } = this;
+    const along = -vel.z;
+    const across = wall.side * (vel.x - wall.run * along);
+    // Height is what the hill itself is not doing
+    const fall = this.world.height(this.pos.x, this.pos.z)
+      - this.world.height(this.pos.x + wall.run, this.pos.z - 1);
+    const rise = vel.y + fall * along;
+    if (across <= 0 || rise < PIPE.rising) return false;
+    const up = Math.hypot(rise, across);
+    const g = RIDER.gravity;
+    const time = (up + Math.sqrt(up * up + 2 * g * PIPE.comeDown)) / g;
+    const back = Math.max(0, wall.off - PIPE_LIP + PIPE.comeDown) / time;
+    this.walls = wall.slot === this.wallSlot ? this.walls + 1 : 1;
+    this.wallSlot = wall.slot;
+    vel.y += up - rise;
+    vel.x = wall.run * along - wall.side * back;
+    return true;
   }
 
   /* The legs' push, added to the velocity.
@@ -1995,7 +2063,7 @@ export class Rider {
       this.charge = Math.min(1, this.charge + dt / RIDER.chargeTime);
     } else if (this.charging) {
       if (this._latePopAllowed && this.airTime <= RIDER.lipWindow) {
-        const pop = (RIDER.popMin + (RIDER.popMax - RIDER.popMin) * this.charge)
+        const pop = (RIDER.popMin + (RIDER.popMax - RIDER.popMin) * this.charge) * this.board.pop
           * RIDER.lipBonus;
         this.applyPop(this.normal, pop);
         this.airPop = pop;
@@ -2048,7 +2116,7 @@ export class Rider {
 
     // Spin. It winds up rather than snapping on, so a 180 and a 900 are
     // different amounts of commitment rather than different key presses.
-    const wantSpin = turn * RIDER.spinRate * (1 + this.grab * 0.14);
+    const wantSpin = turn * RIDER.spinRate * this.board.spin * (1 + this.grab * 0.14);
     const spinResponse = Math.abs(turn) < 0.05 ? RIDER.spinRamp * 2.2 : RIDER.spinRamp;
     this.spinVel = approach(this.spinVel, wantSpin, spinResponse, dt);
     this.yaw += this.spinVel * dt;
@@ -2189,6 +2257,189 @@ export class Rider {
     } else {
       this.extension = pos.y - gy;
     }
+  }
+
+  /* --- on a rail ----------------------------------------------------- */
+
+  /* Two ways on. Off the snow, by riding up the pile at its start; and out
+     of the air, anywhere along it, by coming down onto the top. A rider who
+     is close but not on it is drawn in while still above it, because a rail
+     is a hand's breadth wide and the lens is six metres back.
+
+     The board does not have to point along it: which way round it arrives is
+     the trick. What does matter is the line of travel, which has to run
+     roughly the way the rail does. */
+  catchRail(y0, dt) {
+    this._railCool = Math.max(0, this._railCool - dt);
+    if (this._railCool > 0 || (this.state !== 'ride' && this.state !== 'air')) return;
+    const { pos, vel } = this;
+    const flat = Math.hypot(vel.x, vel.z);
+    if (flat < RIDER.railMinSpeed) return;
+    const rails = this.world.rails(pos.z);
+    for (let i = 0; i < rails.length; i++) {
+      const rail = rails[i];
+      const p = railPoint(rail, pos.z, this._rail);
+      const off = pos.x - p.x;
+      const level = Math.hypot(p.tx, p.tz);
+      const along = (vel.x * p.tx + vel.z * p.tz) / (flat * level);
+      if (along < RIDER.railAlign) continue;
+      if (this.grounded) {
+        if (rail.z0 - pos.z > RIDER.railMouth || Math.abs(off) > RIDER.railCatch) continue;
+      } else {
+        const gap = pos.y - p.y;
+        const closing = vel.y - (p.ty / level) * flat * along;
+        if (closing < 0 && gap > 0 && gap < 4 && Math.abs(off) < RIDER.railDraw) {
+          pos.x -= off * (1 - Math.exp(-RIDER.railDrawRate * dt));
+        }
+        const before = y0 + (p.ty / level) * flat * along * dt;
+        // A hop over the pile of snow at the start is still a rider at its mouth
+        const under = rail.z0 - pos.z < RIDER.railMouth ? 0.9 : 0.45;
+        if (closing > 0.5 || gap > 0.1 || before - p.y < -under
+          || Math.abs(off) > RIDER.railCatch) continue;
+      }
+      this.mountRail(rail, p, off);
+      return;
+    }
+  }
+
+  mountRail(rail, p, off) {
+    const { pos, vel } = this;
+    const fromAir = !this.grounded;
+    if (fromAir && Math.abs(wrapPi(this.flip)) > RIDER.landPitchWindow) {
+      this.fall('land', Math.max(4, -vel.y), 'UPSIDE DOWN');
+      return;
+    }
+    if (!fromAir) this.releasePress();
+    this.grind = {
+      rail,
+      off,
+      lift: pos.y - p.y,
+      from: p.s,
+      metres: 0,
+      time: 0,
+      across: 0,           // seconds with the board sideways
+      pressed: 0,          // seconds up on one end of it
+      nose: false,         // …and whether that end was the leading one
+      spin: 0,
+      entryHalfTurns: fromAir ? Math.floor((Math.abs(this.spinAccum) + RIDER.landWindow) / Math.PI) : 0,
+      entryFlips: fromAir ? Math.floor((Math.abs(this.flipAccum) + RIDER.landPitchWindow) / TAU) : 0,
+      name: '',
+      full: false,
+    };
+    const speed = vel.x * p.tx + vel.y * p.ty + vel.z * p.tz;
+    vel.set(p.tx, p.ty, p.tz).multiplyScalar(Math.max(RIDER.railMinSpeed, speed));
+    this.state = 'air';
+    this.grounded = false;
+    this.flipGlide = wrapPi(this.flip + this.flipGlide);
+    this.flip = 0;
+    this.flipVel = 0;
+    this.airTime = 0;
+    this.spinAccum = 0;
+    this.flipAccum = 0;
+    this.grabbing = false;
+    this.grabTime = 0;
+    this.pushing = false;
+    this.lipReady = this.lipAhead = false;
+    this._latePopAllowed = false;
+    this._jumpBuffer = 0;
+    this.touchdownIn = 0;
+    this.compressionVel += fromAir ? 7 : 3;
+    this.emit('rail', rail, fromAir);
+  }
+
+  grindStep(dt, input) {
+    const { pos, vel, grind } = this;
+    const { rail } = grind;
+    let p = railPoint(rail, pos.z, this._rail);
+    let speed = vel.length();
+    speed += -RIDER.gravity * p.ty * dt;
+    speed -= (RIDER.railFriction + RIDER.drag * RIDER.airDrag * speed * speed) * dt;
+    speed = Math.max(RIDER.railMinSpeed, speed);
+    const z = pos.z + speed * p.tz * dt;
+    grind.metres += speed * dt;
+    grind.time += dt;
+
+    // Charging works as it does on snow; the release is the hop off
+    let pop = 0;
+    if (input.jump) {
+      this.charging = true;
+      this.charge = Math.min(1, this.charge + dt / RIDER.chargeTime);
+    } else if (this.charging) {
+      pop = (RIDER.popMin + (RIDER.popMax - RIDER.popMin) * this.charge) * this.board.pop;
+    }
+
+    p = railPoint(rail, z, p);
+    vel.set(p.tx, p.ty, p.tz).multiplyScalar(speed);
+    const level = Math.hypot(p.tx, p.tz);
+    const settle = Math.exp(-14 * dt);
+    grind.off *= settle;
+    grind.lift *= settle;
+    pos.set(p.x + (-p.tz / level) * grind.off, p.y + grind.lift, z + (p.tx / level) * grind.off);
+    this.normal.set(-p.tx * p.ty / level, level, -p.tz * p.ty / level);
+    this.airUp.copy(this.normal);
+    this._landN.copy(this.normal);
+
+    /* The board turns freely and comes to rest where a board does on a rail:
+       along it or square across it, whichever is nearer when A or D is let
+       go. */
+    const turn = input.turnIntent ?? input.turn;
+    const railYaw = Math.atan2(p.tx, -p.tz);
+    const rel = wrapPi(this.yaw - railYaw);
+    const before = this.yaw;
+    if (Math.abs(turn) > 0.05) {
+      this.spinVel = approach(this.spinVel, turn * RIDER.railSpin, 14, dt);
+      this.yaw += this.spinVel * dt;
+    } else {
+      this.spinVel = approach(this.spinVel, 0, 12, dt);
+      // …counting the swing it still has in it, so a tap is a quarter turn
+      const rest = Math.round((rel + this.spinVel * 0.12) / (Math.PI / 2)) * (Math.PI / 2);
+      this.yaw += this.spinVel * dt + (rest - rel) * (1 - Math.exp(-11 * dt));
+    }
+    grind.spin += this.yaw - before;
+    const across = Math.abs(Math.sin(this.yaw - railYaw)) > 0.7;
+    if (across) grind.across += dt;
+
+    const wantPress = !!input.trickGrab && !input.jump;
+    if (wantPress && this.press < 0.02) {
+      this.pressNose = !!input.tuck;
+      this.pressEnd = (input.tuck ? -1 : 1) * (Math.abs(rel) > Math.PI / 2 ? -1 : 1);
+    }
+    this.press = approach(this.press, wantPress ? 1 : 0,
+      wantPress ? RIDER.pressRate : RIDER.pressRelease, dt);
+    if (this.press > 0.5) {
+      grind.pressed += dt;
+      grind.nose = this.pressNose;
+    }
+    grind.name = grindStyle(this.press > 0.5, across, this.pressNose);
+
+    this.heading.set(Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    this.heading.addScaledVector(this.normal, -this.heading.dot(this.normal)).normalize();
+    this.right.copy(this.heading).cross(this.normal).normalize();
+    this.roll = approach(this.roll, turn * 0.12, 6, dt);
+    this.grab = approach(this.grab, 0, 11, dt);
+    this.brake = approach(this.brake, 0, RIDER.brakeRelease, dt);
+    this.tucking = false;
+    this.tuckAmount = 0;
+    this.slide = this.scrub = this.carveLoad = this.chatter = this.climbRate = 0;
+    this.offPiste = 0;
+    this.extension = 0;
+    this.bend = approach(this.bend, 0, 9, dt);
+
+    if (pop > 0 || z <= rail.z1 + 0.05) this.leaveRail(pop);
+  }
+
+  leaveRail(pop) {
+    const g = this.grind;
+    this.grind = null;
+    this._railCool = 0.35;
+    g.full = g.from < RIDER.railMouth + 1 && this.pos.z <= g.rail.z1 + 3;
+    g.halfTurns = Math.floor((Math.abs(g.spin) + RIDER.landWindow) / Math.PI);
+    this.press = 0;
+    const spinning = this.spinVel;
+    this._n.copy(this.normal);
+    this.takeOff(pop, this._n);
+    this.spinVel = spinning;
+    this.emit('grind', g);
   }
 
   /* Back along this step to where it first met the snow. Touchdown used to
@@ -2383,7 +2634,8 @@ export class Rider {
        perfect pops in twelve now land clean (every one taken under about
        26 m/s), the fast ones still land heavy, and one in twelve bails. */
     const heavyAt = Math.min(RIDER.hardImpact - RIDER.bracedMargin,
-      RIDER.softImpact * 1.9 + RIDER.bracedShare * this.airPop);
+      RIDER.softImpact * 1.9 + RIDER.bracedShare * this.airPop
+        + (this.kicker ? RIDER.kickerBraced : 0));
     if (impact > RIDER.hardImpact
       || (judged && flipErr > p * 1.6)) {
       verdict = BAIL;
@@ -2458,6 +2710,11 @@ export class Rider {
       judged,
       lipPop: this.lipPop,
       takeoffSpeed: this.takeoffSpeed,
+      // Metres over the snow off a built kicker
+      flown: this.kicker
+        ? Math.hypot(this.pos.x - this.launchAt.x, this.pos.z - this.launchAt.z) : 0,
+      // Which wall of this halfpipe it was, counted from one; 0 for none
+      wall: this.wall ? this.walls : 0,
       // How far the board came down from the travel it squares to, and from
       // the slope under it: the two ways a landing can be off.
       skid: spinErr,
@@ -2561,6 +2818,7 @@ export class Rider {
     this.lipReady = false;
     this.lipAhead = false;
     this.state = 'fall';
+    this.grind = null;
     this.grounded = false;
     this.airborne = true;
     this.fallElapsed = 0;
@@ -2763,7 +3021,7 @@ export class Rider {
     // the rider and lifts the camera's floor; a rollover stands them up and
     // goes light, which is the frame going quiet a moment before it lets go.
     const verticalG = Math.max(0, 1 + this.bend);
-    const load = this.grounded && this.state !== 'fall'
+    const load = (this.grounded || this.grind) && this.state !== 'fall'
       ? Math.hypot(verticalG, lateralG)
       : 0;
     this.gLoad = approach(this.gLoad, load, 9, dt);
@@ -2773,7 +3031,7 @@ export class Rider {
     if (this.brake > 0) target = Math.max(target, RIDER.brakeCompress * this.brake);
     if (this.charging) target = RIDER.compressMax * (0.35 + 0.65 * this.charge);
     if (this.state === 'fall') target = RIDER.compressMax;
-    if (!this.grounded && this.state !== 'fall') target = -0.12 * Math.min(1, this.airTime * 3);
+    if (!this.grounded && !this.grind && this.state !== 'fall') target = -0.12 * Math.min(1, this.airTime * 3);
 
     this.compressionVel += (target - this.compression) * w * w * dt;
     this.compressionVel *= Math.exp(-2 * RIDER.springDamp * w * dt);
@@ -2897,7 +3155,8 @@ export function trickName(s, verdict) {
   }
 
   if (!parts.length) {
-    if (s.airTime > 1.25) parts.push('BIG AIR');
+    if (s.wall && s.airTime > 0.7) parts.push('WALL AIR');
+    else if (s.airTime > 1.25 || s.flown > 25) parts.push('BIG AIR');
     else return null;
   }
   /* SWITCH is a prefix on the trick, not a trick of its own. It was pushed
@@ -2939,4 +3198,23 @@ export function butterHalfTurns(spin) {
    disagree — the standing rule for every other trick in this file. */
 export function butterName(spin) {
   return `BUTTER ${Math.max(1, butterHalfTurns(spin)) * 180}`;
+}
+
+/* What a slide is called while it is going on, and, from the share of it
+   spent each way, when it is over. */
+function grindStyle(pressing, across, nose) {
+  if (across) return pressing ? (nose ? 'NOSESLIDE' : 'TAILSLIDE') : 'BOARDSLIDE';
+  if (pressing) return nose ? 'NOSE PRESS' : 'TAIL PRESS';
+  return '50-50';
+}
+
+export function grindName(g) {
+  const across = g.across > g.time * 0.4;
+  const pressing = g.pressed > g.time * 0.4;
+  const parts = [];
+  if (g.entryFlips > 0) parts.push(g.entryFlips > 1 ? `${g.entryFlips}× FLIP ON` : 'FLIP ON');
+  if (g.entryHalfTurns > 0) parts.push(`${g.entryHalfTurns * 180} ON`);
+  parts.push(grindStyle(pressing, across, g.nose));
+  if (g.halfTurns > 1) parts.push(`${g.halfTurns * 180}`);
+  return parts.join(' ');
 }
