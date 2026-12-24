@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { crowns, pageSizes } from './crown-atlas.js';
-import { treeLodShader } from './trees.js';
-import { partLeaves, thinLeafLighting } from './lighting.js';
+import { stillDither, treeLodShader } from './trees.js';
+import { cutLeaves, thinLeafLighting } from './lighting.js';
 import { treeWind } from './wind.js';
 
 const count = crowns.length;
@@ -38,7 +38,7 @@ function atlasUV(shader, ctx, shadow = false) {
       float mirror=variant<${count}. && fract(dot(root,vec2(.313,.179)))>.5 ? -1.:1.;
       vec2 crownTexel=vec2(.5+mirror*(uv.x-.5),uv.y);
       vMapUv=rect.xy+crownTexel*abs(rect.zw);`);
-  treeLodShader(shader, shadow ? ctx.shadowEye : ctx.eye, true, `variant>=${count}.`);
+  treeLodShader(shader, shadow ? ctx.shadowEye : ctx.eye, true, `variant>=${count}.`, shadow ? stillDither : undefined);
 }
 
 function canopyMaterial(ctx, page, sunDirection) {
@@ -46,8 +46,8 @@ function canopyMaterial(ctx, page, sunDirection) {
     map: ctx.texture('flora/crowns-' + page, true),
     alphaTest: 0.34, alphaToCoverage: true, side: THREE.DoubleSide,
   });
-  const growthForms = page === 2;
-  const normals = ctx.texture(growthForms ? 'flora/crown-growth-normals' : 'flora/crown-normals', true);
+  mat.defines = { STAGE_CROWN: '' };
+  const normals = ctx.texture('flora/crown-normals', true);
   normals.colorSpace = THREE.NoColorSpace;
   mat.userData.range = 790;
   mat.userData.cellSize = 144;
@@ -64,8 +64,8 @@ function canopyMaterial(ctx, page, sunDirection) {
         vec2 right=vec2(front.y,-front.x);
         float width=length(instanceMatrix[0].xyz), height=length(instanceMatrix[1].xyz);
         float index=float(species);
-        vec2 tile=vec2(mod(index,5.),3.-floor(index/5.));
-        crownUV=vec4(crownTexel,${growthForms ? 'vMapUv' : '(tile+(vec2(2.)+crownTexel*188.)/192.)/vec2(5.,4.)'});
+        vec2 tile=vec2(mod(index,6.),3.-floor(index/6.));
+        crownUV=vec4(crownTexel,(tile+(vec2(2.)+crownTexel*188.)/192.)/vec2(6.,4.));
         crownType=vec2(rect.w<0. ? .62:1., rect.z<0. ? 1.:0.);
         crownFacing=vec3(front,mirror);
         vec2 shape=vec2(position.x*1.88,(position.y-.60)*1.66);
@@ -90,9 +90,9 @@ function canopyMaterial(ctx, page, sunDirection) {
         float sourceFill=1.02-.22*(crownUV.x-.5)+.25*(crownUV.y-.5);
         diffuseColor.rgb*=mix(1.,1.19/sourceFill,crownType.y);`);
     thinLeafLighting(shader, 0.68, 'crownType.x', 0.48);
-    partLeaves(shader);
+    cutLeaves(shader);
   };
-  mat.customProgramCacheKey = () => 'canopy-atlas-' + (growthForms ? 'growth' : 'original');
+  mat.customProgramCacheKey = () => 'canopy-atlas';
   const depth = new THREE.MeshDepthMaterial({
     depthPacking: THREE.RGBADepthPacking, map: mat.map, alphaTest: 0.36, side: THREE.DoubleSide,
   });

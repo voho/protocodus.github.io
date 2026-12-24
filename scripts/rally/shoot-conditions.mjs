@@ -43,7 +43,8 @@ async function shoot(id) {
       target: { x: state.x + across * 1.9, y: state.y + 1.3, z: state.z + along * 1.9 },
       fov: 50,
     });
-    view.draw(state, 0, false);
+    // Many slightly shifted frames make one clean print.
+    for (let i = 0; i < 16; i++) view.draw(state, 0, false);
     const print = (width, height, quality, ...crop) => {
       const paper = Object.assign(document.createElement('canvas'), { width, height });
       const ctx = paper.getContext('2d');

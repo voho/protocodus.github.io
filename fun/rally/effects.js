@@ -251,65 +251,7 @@ export function createStageEffects(scene, car) {
   leafMesh.frustumCulled = false;
   scene.add(leafMesh);
 
-  // 4. Shaded-forest volumetric headlight cones
-  const beamGeo = new THREE.BufferGeometry();
-  const bLen = 6.8,
-    bNear = 0.12,
-    bFar = 1.15;
-  const beamPos = new Float32Array([
-    -bNear, 0, 0,   bNear, 0, 0,   bFar, 0, -bLen,
-    -bNear, 0, 0,   bFar, 0, -bLen,  -bFar, 0, -bLen,
-    0, -bNear * 0.65, 0,  0, bNear * 0.65, 0,  0, bFar * 0.65, -bLen,
-    0, -bNear * 0.65, 0,  0, bFar * 0.65, -bLen,  0, -bFar * 0.65, -bLen,
-  ]);
-  const beamUv = new Float32Array([
-    0, 0,  1, 0,  1, 1,
-    0, 0,  1, 1,  0, 1,
-    0, 0,  1, 0,  1, 1,
-    0, 0,  1, 1,  0, 1,
-  ]);
-  beamGeo.setAttribute('position', new THREE.BufferAttribute(beamPos, 3));
-  beamGeo.setAttribute('uv', new THREE.BufferAttribute(beamUv, 2));
-  const beamMat = new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    side: THREE.DoubleSide,
-    uniforms: { uIntensity: { value: 0 } },
-    vertexShader: `
-      varying vec2 vUv;
-      void main() {
-        vUv = uv;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }`,
-    fragmentShader: `
-      uniform float uIntensity;
-      varying vec2 vUv;
-      void main() {
-        float across = clamp(abs(vUv.x - 0.5) * 2.0, 0.0, 1.0);
-        float along = clamp(vUv.y, 0.0, 1.0);
-        float base = 1.0 - across;
-        float alpha = base * base * smoothstep(0.0, 0.12, along) * (1.0 - smoothstep(0.15, 1.0, along)) * uIntensity;
-        if (alpha < 0.002) discard;
-        gl_FragColor = vec4(vec3(1.15, 0.96, 0.68) * alpha, alpha);
-      }`,
-  });
-  const beamPivot = new THREE.Group();
-  const beamX = car.width * 0.34;
-  const beamY = 0.61;
-  const beamZ = -car.length * 0.47;
-  for (const side of [-1, 1]) {
-    const cone = new THREE.Mesh(beamGeo, beamMat);
-    cone.position.set(side * beamX, beamY, beamZ);
-    cone.rotation.x = -0.04;
-    cone.frustumCulled = false;
-    cone.renderOrder = 3.2;
-    beamPivot.add(cone);
-  }
-  beamPivot.visible = false;
-  scene.add(beamPivot);
-
-  // 5. Rain and snow. The drops hang in a box that wraps around the camera, and each
+  // 4. Rain and snow. The drops hang in a box that wraps around the camera, and each
   // streak points the way the drop moves relative to it.
   const dropCount = 4200;
   const rainGeo = new THREE.InstancedBufferGeometry();
@@ -612,21 +554,10 @@ export function createStageEffects(scene, car) {
       rainMat.uniforms.uPixel.value = 1 / focalPixels;
       rainGeo.instanceCount = Math.round(dropCount * falling * (detail === 2 ? 0.35 : detail === 1 ? 0.65 : 1));
     }
-
-    // 4. Shaded-forest volumetric headlight cones
-    const shade = Math.max(0, 1 - (state.openness ?? 1) - 0.18) / 0.82;
-    beamPivot.visible = detail < 2;
-    if (beamPivot.visible) {
-      beamPivot.position.set(state.x, (state.supportY ?? state.y) + (state.bodyHeave || 0), state.z);
-      beamPivot.rotation.set(state.pitch || 0, -state.heading, state.roll || 0, 'YXZ');
-      beamPivot.updateMatrixWorld(true);
-      beamMat.uniforms.uIntensity.value = Math.min(0.16, 0.05 + shade * 0.14) * weather.beam.value;
-    }
   }
 
   function reset() {
     flamePivot.visible = false;
-    beamPivot.visible = false;
     for (const p of debris) p.life = 0;
     gravelBudgets.fill(0);
     leaves = 0;
@@ -642,9 +573,6 @@ export function createStageEffects(scene, car) {
       flamePivot.removeFromParent();
       flameGeo.dispose();
       flameMat.dispose();
-      beamPivot.removeFromParent();
-      beamGeo.dispose();
-      beamMat.dispose();
       debrisMesh.removeFromParent();
       debrisGeo.dispose();
       debrisMat.dispose();

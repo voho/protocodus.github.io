@@ -62,6 +62,16 @@ function helmet(b, x, y, z, color, band) {
     b.rod('metal', '#70777a', p, p.clone().add(v(s * 0.004, 0, 0)), 0.009, 10);
   }
 }
+// One flocked moulding from the windscreen to the knees.
+function dashboard(b, car, color) {
+  const [front] = car.cabin;
+  const profile = [[0.03, 0], [0.036, 0.1], [0.034, 0.2], [0.024, 0.252], [0.002, 0.276], [-0.045, 0.282], [-0.1, 0.284], [-0.15, 0.3], [-0.2, 0.29]];
+  const moulding = new THREE.CatmullRomCurve3(profile.map(([y, z]) => v(0, front[1] + y, front[0] + z)));
+  b.panel('flock', color, 14, 22, (u, t) => {
+    const x = 2 * u - 1;
+    return moulding.getPoint(t).add(v(x * (front[2] - 0.03), 0, 0.03 * x * x * t));
+  }, v(0, 0.6, 1));
+}
 // `driver` collects what the cockpit camera has to look past.
 export function* rallyInteriorSteps(car, shell, driver) {
   const [baseF, roofF, roofR, baseR] = car.cabin;
@@ -70,8 +80,7 @@ export function* rallyInteriorSteps(car, shell, driver) {
   const belt = car.id === 'audi' ? '#ac6742' : '#ab423a';
   let b = shell;
   b.box('trim', '#363a3a', v(0, 0.432, 0.04), [1.38, 0.072, 2.32]);
-  b.box('trim', '#383b3c', v(0, 0.774, baseF[0] + 0.151), [1.306, 0.23, 0.274], [-0.092, 0, 0]);
-  cushion(b, 'trim', '#32373a', 0, 0.85, baseF[0] + 0.16, 0.655, 0.071, 0.193);
+  dashboard(driver, car, '#3a3e40');
   b.box('trim', '#2d3234', v(0, 0.485, 0.0), [0.22, 0.1, 1.06]);
   b.rod('metal', '#828487', v(0.047, 0.521, -0.069), v(0.049, 0.67, -0.122), 0.011, 9);
   cushion(b, 'trim', '#282c2f', 0.049, 0.68, -0.122, 0.022, 0.022, 0.022);
@@ -133,8 +142,8 @@ export function* rallyInteriorSteps(car, shell, driver) {
   b.rod('metal', '#656666', hub.clone().add(v(0, 0, -0.012)), hub.clone().add(v(0, 0, 0.008)), 0.027, 16);
   b = shell;
   b.rod('trim', '#34383a', v(0, 1.267, roofF[0] + 0.008), v(0, 1.184, roofF[0] + 0.048), 0.008);
-  b.box('trim', '#34383b', v(0, 1.184, roofF[0] + 0.048), [0.199, 0.04, 0.029]);
-  b.box('lens', '#98a7a6', v(0, 1.184, roofF[0] + 0.065), [0.175, 0.027, 0.007]);
+  b.block('trim', '#26292b', v(0, 1.184, roofF[0] + 0.048), [0.212, 0.052, 0.03], 0.012);
+  b.block('mirror', '#ffffff', v(0, 1.184, roofF[0] + 0.062), [0.196, 0.038, 0.007], 0.003);
 }
 
 // A part that turns about `at`. Its vertices stay in body coordinates, where
@@ -196,10 +205,10 @@ const dialArea = { width: 0.29, height: 0.145 };
 function dialFace(redline) {
   const canvas = document.createElement('canvas');
   canvas.width = 768;
-  canvas.height = 384;
+  canvas.height = 512;
   const c = canvas.getContext('2d');
   c.fillStyle = '#0b0d0e';
-  c.fillRect(0, 0, 768, 384);
+  c.fillRect(0, 0, 768, 512);
   function dial(x, y, r, from, to, marks, labels, danger) {
     c.lineCap = 'butt';
     c.strokeStyle = '#3a4043';
@@ -235,9 +244,13 @@ function dialFace(redline) {
   c.font = '500 22px sans-serif';
   c.fillText('rpm × 1000', 210, 318);
   c.fillText('bar', 610, 196);
+  // Labels under the switches.
+  c.fillStyle = '#d8d9d2';
+  c.font = '600 30px sans-serif';
+  ['IGN', 'FUEL', 'FAN', 'LAMP', 'WIPE', 'HEAT'].forEach((label, i) => c.fillText(label, 64 + i * 128, 450));
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 4;
+  texture.anisotropy = 8;
   return texture;
 }
 const tach = { from: Math.PI * 0.75, to: Math.PI * 2.25, x: 210, y: 200, r: 142 };
@@ -252,36 +265,58 @@ export function makeDriversView(car, materials) {
   group.visible = false;
   const b = new Coachwork(materials, 'cockpit');
   const post = (station, s, inset = 0.02) => v(s * (station[2] - inset), station[1] - inset * 0.6, station[0] + 0.012);
-  const lining = '#565a59', dark = '#33383a';
+  const lining = '#303435', dark = '#1f2325';
   for (const s of [-1, 1]) {
-    b.rod('trim', lining, post(baseF, s), post(roofF, s), 0.027, 10);
-    b.rod('trim', lining, post(roofF, s), post(roofR, s), 0.026, 10);
-    b.rod('trim', lining, post(roofR, s), post(baseR, s), 0.03, 10);
-    b.rod('trim', dark, post(baseF, s), post(baseR, s), 0.024, 8);
+    b.rod('suede', lining, post(baseF, s), post(roofF, s), 0.027, 14);
+    b.rod('suede', lining, post(roofF, s), post(roofR, s), 0.026, 14);
+    b.rod('suede', lining, post(roofR, s), post(baseR, s), 0.03, 14);
+    b.rod('flock', dark, post(baseF, s), post(baseR, s), 0.024, 12);
     const middle = car.id === 'lancia' ? 0.497 : 0.65;
-    b.rod('trim', lining, post(baseF, s).lerp(post(baseR, s), middle), post(roofF, s).lerp(post(roofR, s), middle), 0.026, 10);
+    b.rod('suede', lining, post(baseF, s).lerp(post(baseR, s), middle), post(roofF, s).lerp(post(roofR, s), middle), 0.026, 14);
+    // Ties hold the padding on the pillar.
+    for (const t of [0.24, 0.5, 0.76]) {
+      const at = (d) => post(baseF, s).lerp(post(roofF, s), t + d);
+      b.rod('trim', '#101213', at(-0.004), at(0.004), 0.0285, 14);
+    }
+    // Door card: padding on top, a bare sheet below with its rivets, and a strap.
+    const sill = (u) => post(baseF, s, 0.035).lerp(post(baseR, s, 0.035), u);
+    const card = (from, to, bulge) => (u, t) => sill(u).add(v(-s * bulge * Math.sin(Math.PI * t), -from - (to - from) * t, 0));
+    b.panel('flock', dark, 8, 6, card(0, 0.1, 0.03), v(-s, 0.2, 0));
+    b.panel('metal', '#6d7274', 8, 6, card(0.1, 0.42, 0.012), v(-s, 0, 0));
+    for (let i = 0; i < 9; i++) {
+      const p = sill(0.06 + i * 0.07).add(v(-s * 0.004, -0.122, 0));
+      b.rod('metal', '#a8adad', p, p.clone().add(v(-s * 0.004, 0, 0)), 0.006, 10);
+    }
+    const strapAt = sill(0.42).add(v(-s * 0.02, -0.15, 0));
+    b.block('suede', '#a8312a', strapAt, [0.008, 0.03, 0.17], 0.0035);
   }
-  b.rod('trim', lining, post(roofF, -1), post(roofF, 1), 0.024, 10);
+  b.rod('suede', lining, post(roofF, -1), post(roofF, 1), 0.024, 14);
   b.panel(
-    'trim', '#74766f', 4, 4,
+    'flock', '#5d605c', 4, 4,
     (x, t) => post(roofF, -1).lerp(post(roofF, 1), x).lerp(post(roofR, -1).lerp(post(roofR, 1), x), t).add(v(0, 0.012, 0)),
     v(0, -1, 0),
   );
+  dashboard(b, car, '#1d2022');
   // Binnacle, switch panel and the co-driver's trip meter.
-  const seat = -0.323, face = v(seat, 0.915, baseF[0] + 0.302), tilt = -0.2;
-  b.box('trim', dark, face.clone().add(v(0, -0.005, -0.075)), [0.33, 0.17, 0.14], [tilt, 0, 0]);
-  b.box('trim', '#24282a', face.clone().add(v(0, 0.086, 0.005)), [0.35, 0.014, 0.2], [0.05, 0, 0]);
-  const panel = v(0.02, 0.86, baseF[0] + 0.3);
-  b.box('metal', '#666b6d', panel, [0.24, 0.13, 0.02], [tilt, 0, 0]);
-  for (let i = 0; i < 6; i++) {
-    const x = panel.x - 0.09 + 0.036 * i, y = panel.y + 0.032;
-    b.rod('metal', '#c9cdcc', v(x, y, panel.z + 0.006), v(x, y + (i % 3 ? 0.012 : -0.012), panel.z + 0.032), 0.0045, 8);
-    b.box('trim', ['#b5382b', '#33383a', '#33383a', '#c78b2c', '#33383a', '#3f7a4d'][i], v(x, y - 0.033, panel.z + 0.017), [0.022, 0.012, 0.006], [tilt, 0, 0]);
+  const seat = -0.323, face = v(seat, 0.915, baseF[0] + 0.322), tilt = -0.2;
+  b.block('flock', dark, face.clone().add(v(0, -0.005, -0.077)), [0.335, 0.176, 0.15], 0.022, [tilt, 0, 0]);
+  for (const s of [-1, 1]) b.block('flock', dark, face.clone().add(v(s * 0.163, 0.004, -0.002)), [0.018, 0.164, 0.07], 0.008, [tilt, 0, 0]);
+  b.block('flock', dark, face.clone().add(v(0, 0.085, -0.03)), [0.35, 0.024, 0.15], 0.011, [0.05, 0, 0]);
+  const panel = v(0.02, 0.845, baseF[0] + 0.305);
+  b.block('metal', '#5b6062', panel, [0.25, 0.14, 0.02], 0.007, [tilt, 0, 0]);
+  for (const x of [-1, 1]) for (const y of [-1, 1]) {
+    const p = panel.clone().add(v(x * 0.114, y * 0.059, 0.009 + y * 0.012));
+    b.rod('metal', '#b9bebd', p, p.clone().add(v(0, 0, 0.004)), 0.004, 10);
   }
-  b.rod('trim', '#c2331f', panel.clone().add(v(0.09, -0.035, 0)), panel.clone().add(v(0.09, -0.041, 0.034)), 0.015, 14);
-  const trip = v(0.33, 0.93, baseF[0] + 0.29);
-  b.box('trim', dark, trip, [0.2, 0.085, 0.07], [tilt, 0, 0]);
-  b.box('lens', '#7f8f86', trip.clone().add(v(0, 0.004, 0.034)), [0.165, 0.045, 0.006], [tilt, 0, 0]);
+  for (let i = 0; i < 6; i++) {
+    const x = panel.x - 0.095 + 0.038 * i, y = panel.y + 0.034, z = panel.z + 0.013;
+    b.rod('metal', '#8e9493', v(x, y, z - 0.004), v(x, y, z + 0.005), 0.008, 6);
+    b.rod('metal', '#d5d9d8', v(x, y, z), v(x, y + (i % 3 ? 0.01 : -0.01), z + 0.024), 0.0026, 10, 0.0042);
+    b.block('trim', ['#b5382b', '#33383a', '#33383a', '#c78b2c', '#33383a', '#3f7a4d'][i], v(x, y - 0.04, z - 0.002), [0.024, 0.015, 0.012], 0.004, [tilt, 0, 0]);
+  }
+  b.rod('trim', '#c2331f', panel.clone().add(v(0.09, -0.042, 0)), panel.clone().add(v(0.09, -0.048, 0.034)), 0.015, 18);
+  const trip = v(0.33, 0.915, baseF[0] + 0.27);
+  b.block('trim', dark, trip, [0.21, 0.095, 0.075], 0.014, [tilt, 0, 0]);
   b.finish(group);
 
   const hub = v(seat, 0.862, baseF[0] + 0.44), rim = 0.168, lean = -0.34;
@@ -293,33 +328,66 @@ export function makeDriversView(car, materials) {
   const ring = (from, to, color, thick) => {
     const steps = Math.ceil((to - from) * 14);
     for (let i = 0; i < steps; i++)
-      wheel.rod('trim', color, onRim(from + ((to - from) * i) / steps), onRim(from + ((to - from) * (i + 1.04)) / steps), thick, 10);
+      wheel.rod('suede', color, onRim(from + ((to - from) * i) / steps), onRim(from + ((to - from) * (i + 1.04)) / steps), thick, 10);
   };
-  ring(0.09, Math.PI * 2 - 0.09, '#2c2f30', 0.0155);
+  ring(0.09, Math.PI * 2 - 0.09, '#26292a', 0.0155);
   ring(-0.09, 0.09, '#d9a92e', 0.0162);
-  for (const angle of [-1.75, 1.75, Math.PI])
-    for (const s of [-1, 1]) wheel.rod('metal', '#575d5f', onRim(angle + s * 0.35, 0.035, 0.0), onRim(angle + s * 0.05, rim - 0.008), 0.0065, 8);
-  wheel.rod('metal', '#5d6365', onRim(0, 0, -0.03), onRim(0, 0, 0.004), 0.046, 24);
+  // Three flat black spokes, each with a row of holes.
+  for (const angle of [-1.75, 1.75, Math.PI]) {
+    const spoke = (u, t) => onRim(angle + (u - 0.5) * (0.62 - 0.46 * t) * (1 - 0.35 * Math.sin(Math.PI * t)), 0.034 + (rim - 0.044) * t, 0.004 - 0.012 * (1 - t));
+    wheel.panel('metal', '#2f3335', 6, 8, spoke, axis);
+    wheel.panel('metal', '#2f3335', 6, 8, spoke, axis.clone().negate());
+    for (let i = 0; i < 3; i++) {
+      const r = 0.066 + 0.029 * i, size = 0.0086 - 0.0012 * i, lift = 0.004 - 0.012 * (1 - (r - 0.034) / (rim - 0.044));
+      wheel.rod('metal', '#74797a', onRim(angle, r, lift - 0.001), onRim(angle, r, lift + 0.0012), size + 0.0016, 16);
+      wheel.rod('gap', '#08090a', onRim(angle, r, lift - 0.0015), onRim(angle, r, lift + 0.0017), size, 16);
+    }
+  }
+  wheel.rod('metal', '#3c4143', onRim(0, 0, -0.03), onRim(0, 0, 0.002), 0.046, 28);
+  for (let i = 0; i < 6; i++) wheel.rod('metal', '#b9bebd', onRim(i * 1.047 + 0.5, 0.037, 0.001), onRim(i * 1.047 + 0.5, 0.037, 0.005), 0.0042, 6);
   wheel.rod('trim', '#a83227', onRim(0, 0, 0.004), onRim(0, 0, 0.014), 0.027, 20);
   const wheelPivot = hinge(wheel, hub, group);
 
   const glove = '#3d4347', suit = car.id === 'subaru' ? '#3d5171' : car.id === 'lancia' ? '#52677b' : '#62615a';
+  const accent = car.id === 'subaru' ? '#b9a13a' : car.id === 'lancia' ? '#a3372f' : '#a86a35';
   const gloves = new Coachwork(materials, 'cockpit'), wrists = [], arms = [];
+  // A finger bone with round ends.
+  const bone = (color, a, b, thick) => {
+    gloves.rod('suede', color, a, b, thick, 12);
+    for (const p of [a, b]) cushion(gloves, 'suede', color, p.x, p.y, p.z, thick * 1.03, thick * 1.03, thick * 1.03);
+  };
   for (const s of [-1, 1]) {
     const hold = s * 1.3;
     const palm = onRim(hold, rim + 0.014, 0.014);
-    cushion(gloves, 'trim', glove, palm.x, palm.y, palm.z, 0.03, 0.046, 0.03, lean);
+    cushion(gloves, 'suede', glove, palm.x, palm.y, palm.z, 0.03, 0.046, 0.03, lean);
     for (let i = 0; i < 4; i++) {
-      const a = hold + s * (0.17 - i * 0.115);
-      gloves.rod('trim', i % 2 ? '#4c5357' : glove, onRim(a, rim + 0.02, 0.02), onRim(a, rim + 0.014, -0.02), 0.0115, 8);
-      gloves.rod('trim', glove, onRim(a, rim + 0.014, -0.02), onRim(a, rim - 0.018, -0.016), 0.0105, 8);
-      gloves.rod('trim', glove, onRim(a, rim + 0.02, 0.02), onRim(a, rim - 0.002, 0.024), 0.0115, 8);
+      const a = hold + s * (0.17 - i * 0.115), knuckle = onRim(a, rim + 0.02, 0.021);
+      bone(glove, knuckle, onRim(a, rim + 0.016, -0.018), 0.0112);
+      bone(glove, onRim(a, rim + 0.016, -0.018), onRim(a, rim - 0.018, -0.016), 0.0102);
+      bone(glove, knuckle, onRim(a, rim - 0.002, 0.024), 0.0112);
+      // Padding on the knuckles.
+      cushion(gloves, 'suede', '#23282b', ...onRim(a, rim + 0.024, 0.026), 0.0098, 0.0086, 0.0098, lean);
     }
-    gloves.rod('trim', glove, onRim(hold - s * 0.1, rim + 0.005, 0.024), onRim(hold - s * 0.36, rim - 0.004, 0.02), 0.012, 8, 0.0095);
+    bone(glove, onRim(hold - s * 0.1, rim + 0.005, 0.024), onRim(hold - s * 0.36, rim - 0.004, 0.02), 0.0115);
     const wrist = onRim(hold + s * 0.12, rim + 0.03, 0.045), elbow = v(seat + s * 0.27, 0.74, 0.02);
     const sleeve = new Coachwork(materials, 'cockpit'), at = (t) => wrist.clone().lerp(elbow, t);
-    sleeve.rod('trim', glove, at(-0.1), at(0.17), 0.031, 12, 0.037);
-    sleeve.rod('trim', suit, at(0.13), at(1.05), 0.041, 14, 0.055);
+    const run = elbow.clone().sub(wrist).normalize(), across = v(1, 0, 0).cross(run).normalize(), over = run.clone().cross(across);
+    // The cuff of the glove with its strap, then the sleeve, gathered at the
+    // wrist and creased towards the elbow.
+    const tube = (finish, color, from, to, steps, radius) => {
+      for (const half of [0, Math.PI])
+        sleeve.panel(finish, color, 14, steps, (u, t) => {
+          const a = half + u * Math.PI, r = radius(t, a);
+          return at(from + (to - from) * t).addScaledVector(across, Math.cos(a) * r).addScaledVector(over, Math.sin(a) * r);
+        }, across.clone().multiplyScalar(Math.cos(half + Math.PI / 2)).addScaledVector(over, Math.sin(half + Math.PI / 2)));
+    };
+    tube('suede', glove, -0.1, 0.18, 6, (t) => 0.031 + 0.007 * t);
+    tube('suede', accent, 0.06, 0.12, 2, () => 0.0365);
+    tube('cloth', suit, 0.14, 1.05, 60, (t, a) => {
+      const gather = 0.0032 * Math.exp(-t * 9) * Math.sin(t * 130), rim = 0.002 * THREE.MathUtils.smoothstep(t, 0, 0.02);
+      const crease = Math.sin(t * 21 + 1.5 * Math.sin(a * 2 + t * 5 + s) + a) * Math.sin(t * 9 + a * 1.5 - s);
+      return 0.0385 + rim + 0.016 * t + gather + 0.0042 * crease * (0.25 + t);
+    });
     wrists.push(wrist);
     arms.push({ pivot: hinge(sleeve, wrist, group), elbow, rest: elbow.clone().sub(wrist).normalize() });
   }
@@ -332,15 +400,28 @@ export function makeDriversView(car, materials) {
   const print = dialFace(redlineOf(car.id));
   const lit = (map, strength) => new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: 0xffffff, emissiveIntensity: strength, roughness: 0.6 });
   const faceMaterial = lit(print, 0.22);
-  dials.add(new THREE.Mesh(new THREE.PlaneGeometry(dialArea.width, dialArea.height), faceMaterial));
+  // The lower quarter of the print holds the labels of the switches.
+  const printed = (width, height, bottom, top) => {
+    const shape = new THREE.PlaneGeometry(width, height), { uv } = shape.attributes;
+    for (let i = 0; i < 4; i++) uv.setY(i, uv.getY(i) ? top : bottom);
+    return new THREE.Mesh(shape, faceMaterial);
+  };
+  dials.add(printed(dialArea.width, dialArea.height, 0.25, 1));
+  const labels = printed(0.228, 0.0127, 0.092, 0.148);
+  labels.position.copy(panel).add(v(0, 0.013, 0.0135));
+  labels.rotation.x = tilt;
+  group.add(labels);
   const needleMaterial = new THREE.MeshStandardMaterial({ color: 0xff4a1c, emissive: 0xff3a10, emissiveIntensity: 0.9 });
+  const bezelMaterial = new THREE.MeshStandardMaterial({ color: 0x9aa0a2, metalness: 0.85, roughness: 0.34 });
   const onFace = (x, y, z) => v((x / 768 - 0.5) * dialArea.width, (0.5 - y / 384) * dialArea.height, z);
   const needles = [tach, turbo].map(({ x, y, r }) => {
     const long = (r / 768) * dialArea.width, shape = new THREE.BoxGeometry(long * 1.15, 0.0032, 0.0015);
     shape.translate(long * 0.425, 0, 0);
     const needle = new THREE.Mesh(shape, needleMaterial);
     needle.position.copy(onFace(x, y, 0.004));
-    dials.add(needle);
+    const bezel = new THREE.Mesh(new THREE.TorusGeometry(((r + 32) / 768) * dialArea.width, 0.0026, 8, 48), bezelMaterial);
+    bezel.position.copy(onFace(x, y, 0.001));
+    dials.add(needle, bezel);
     return needle;
   });
   const digit = document.createElement('canvas');
@@ -351,6 +432,17 @@ export function makeDriversView(car, materials) {
   const gearPlate = new THREE.Mesh(new THREE.PlaneGeometry(0.036, 0.036), digitMaterial);
   gearPlate.position.copy(onFace(410, 158, 0.002));
   dials.add(gearPlate);
+  // The trip meter counts the kilometres of the stage.
+  const odometer = document.createElement('canvas');
+  odometer.width = 256;
+  odometer.height = 80;
+  const counter = odometer.getContext('2d'), tripMap = new THREE.CanvasTexture(odometer);
+  tripMap.colorSpace = THREE.SRGBColorSpace;
+  const tripMaterial = lit(tripMap, 0.7);
+  const tripFace = new THREE.Mesh(new THREE.PlaneGeometry(0.176, 0.055), tripMaterial);
+  tripFace.position.copy(trip).add(v(0, 0.0055, 0.0385));
+  tripFace.rotation.x = tilt;
+  group.add(tripFace);
   const shiftMaterial = new THREE.MeshStandardMaterial({ color: 0x401008, emissive: 0xff2a0a, emissiveIntensity: 0 });
   const shiftLight = new THREE.Mesh(new THREE.SphereGeometry(0.007, 12, 8), shiftMaterial);
   shiftLight.position.copy(onFace(410, 52, 0.003));
@@ -358,12 +450,12 @@ export function makeDriversView(car, materials) {
   group.add(dials);
 
   const turn = new THREE.Quaternion(), wrist = v(), pull = v();
-  let shownGear;
+  let shownGear, shownTrip;
   return {
     group,
     // Where the driver's eyes are, in body coordinates.
     eye: v(seat, 1.112, Math.min(-0.02, hub.z + 0.42)),
-    update({ steer, rpm, boost, gear }) {
+    update({ steer, rpm, boost, gear, distance }) {
       const angle = -steer * 6.5;
       wheelPivot.quaternion.setFromAxisAngle(axis, angle);
       // Past a comfortable reach the wheel slides through the gloves.
@@ -377,6 +469,20 @@ export function makeDriversView(car, materials) {
       needles[0].rotation.z = -(tach.from + (tach.to - tach.from) * Math.min(1, rpm / 9000));
       needles[1].rotation.z = -(turbo.from + (turbo.to - turbo.from) * 0.8 * boost);
       shiftMaterial.emissiveIntensity = rpm > redlineOf(car.id) * 0.92 ? 9 : 0;
+      const kilometres = (Math.max(0, distance) / 1000).toFixed(2);
+      if (kilometres !== shownTrip) {
+        shownTrip = kilometres;
+        counter.fillStyle = '#10150f';
+        counter.fillRect(0, 0, 256, 80);
+        counter.fillStyle = '#b9e08a';
+        counter.font = '700 60px monospace';
+        counter.textAlign = 'right';
+        counter.textBaseline = 'middle';
+        counter.fillText(kilometres, 186, 43);
+        counter.font = '600 26px sans-serif';
+        counter.fillText('km', 242, 53);
+        tripMap.needsUpdate = true;
+      }
       if (gear === shownGear) return;
       shownGear = gear;
       pen.fillStyle = '#0b0d0e';
@@ -388,9 +494,9 @@ export function makeDriversView(car, materials) {
       pen.fillText(gear < 0 ? 'R' : String(gear), 48, 52);
       digitMap.needsUpdate = true;
     },
-    textures: [print, digitMap],
+    textures: [print, digitMap, tripMap],
     dispose() {
-      for (const item of [faceMaterial, needleMaterial, digitMaterial, shiftMaterial, print, digitMap]) item.dispose();
+      for (const item of [bezelMaterial, faceMaterial, needleMaterial, digitMaterial, tripMaterial, shiftMaterial, print, digitMap, tripMap]) item.dispose();
     },
   };
 }

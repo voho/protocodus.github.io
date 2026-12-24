@@ -139,23 +139,21 @@ export function rearDetails(car, b, s) {
     'tail',
   );
   for (const sign of [-1, 1]) {
-    const seam = [];
-    for (let j = 0; j <= 15; j++) {
-      const t = j / 15,
-        y = mix(delta ? 0.519 : 0.49, delta ? 0.854 : 0.819, t);
-      const x =
-        sign *
-        mix(delta ? 0.565 : audi ? 0.339 : 0.369, delta ? 0.584 : audi ? 0.386 : 0.441, Math.pow(t, 0.6));
-      seam.push(skin(x, y, 0.004));
-    }
-    contour(b, 'trim', '#4d4d4b', seam, 0.004);
+    b.seam(
+      (t) =>
+        skin(
+          sign * mix(delta ? 0.565 : audi ? 0.339 : 0.369, delta ? 0.584 : audi ? 0.386 : 0.441, Math.pow(t, 0.6)),
+          mix(delta ? 0.519 : 0.49, delta ? 0.854 : 0.819, t),
+          0.0045,
+        ),
+      rear,
+      0.006,
+      15,
+    );
     const pt = skin(sign * 0.633, 0.349, 0.011);
     if (!delta) b.box('lens', '#9b3027', pt, [0.104, 0.019, 0.015], [0, sign * 0.16, 0]);
   }
-  const lowerSeam = [];
-  for (let j = 0; j <= 26; j++)
-    lowerSeam.push(skin(mix(-inner + 0.036, inner - 0.036, j / 26), delta ? 0.516 : 0.496, 0.004));
-  contour(b, 'trim', '#545451', lowerSeam, 0.0055);
+  b.seam((t) => skin(mix(-inner + 0.036, inner - 0.036, t), delta ? 0.516 : 0.496, 0.0045), rear, 0.007, 26);
   if (delta) {
     rect('trim', '#2d3030', -0.077, 0.077, 0.525, 0.558, 0.012, undefined, 0.008);
     const handle = skin(0, 0.546, 0.019);

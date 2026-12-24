@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ditherPhase as uPhase, skyLookup } from './world/daylight.js';
 
 const fullscreenVertex = `
 varying vec2 vUv;
@@ -9,9 +10,7 @@ void main() {
 
 const brightFragment = `
 uniform sampler2D tScene;
-uniform sampler2D tReflection;
 uniform sampler2D tDepth;
-uniform bool uReflect;
 uniform float uSunGain;
 uniform vec2 uTexel;
 uniform float uThreshold;
@@ -26,7 +25,6 @@ void main() {
     texture2D(tScene, vUv + uTexel).rgb
   ) * 0.25;
   c = max(c, vec3(0.0));
-  if (uReflect) c += texture2D(tReflection, vUv).rgb;
   float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
   float soft = clamp(luma - uThreshold + uKnee, 0.0, 2.0 * uKnee);
   soft = (soft * soft) / max(4.0 * uKnee, 0.0001);
@@ -118,6 +116,7 @@ const spiral = Array.from({ length: 8 }, (_, i) => {
 const obscuranceFragment = `
 uniform sampler2D tDepth;
 uniform mat4 uProjection;
+uniform float uPhase;
 varying vec2 vUv;
 const vec2 spiral[8] = vec2[8](${spiral});
 
@@ -140,7 +139,7 @@ void main() {
     gl_FragColor = vec4(1.0, 1.0, 0.0, 1.0);
     return;
   }
-  float turn = 6.2832 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  float turn = 6.2832 * fract(uPhase + 52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   vec2 reach = 0.5 * 0.85 * vec2(uProjection[0][0], uProjection[1][1]) / distance;
   mat2 rotate = mat2(cos(turn), sin(turn), -sin(turn), cos(turn));
   float sum = 0.0;
@@ -193,7 +192,9 @@ uniform mat4 uProjection;
 uniform mat3 uViewToWorld;
 uniform vec3 uCameraPosition;
 uniform float uSkyShade;
+uniform float uPhase;
 varying vec2 vUv;
+${skyLookup}
 
 float sceneDistance(vec2 uv) {
   return uProjection[3][2] / (texture2D(tDepth, uv).x * 2.0 - 1.0 + uProjection[2][2]);
@@ -211,7 +212,7 @@ void main() {
   vec3 world = uCameraPosition + uViewToWorld * p;
   // Standing water is a clean mirror. A damp film scatters, which shows as
   // grain here and softens when the half-size result is enlarged.
-  float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  float grain = fract(uPhase + 52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   float scatter = mix(0.02, 0.004, smoothstep(0.45, 0.95, mirror));
   vec3 up = vec3(sin(world.x * 3.1 + world.z * 1.7) * 0.006 + (grain - 0.5) * scatter, 1.0,
     cos(world.z * 2.6 - world.x * 1.3) * 0.006 + (fract(grain * 7.13) - 0.5) * scatter);
@@ -220,10 +221,10 @@ void main() {
   float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(-view, n), 0.0), 4.0);
 
   vec3 skyward = uViewToWorld * ray;
-  vec2 skyUv = vec2(atan(skyward.z, skyward.x) * 0.15915494 + 0.5, asin(clamp(skyward.y, -1.0, 1.0)) * 0.31830989 + 0.5);
-  vec3 colour = min(textureLod(tSky, skyUv, 0.0).rgb, vec3(12.0)) * uSkyShade;
+  vec3 colour = min(textureLod(tSky, skyUv(tSky, skyward), 0.0).rgb, vec3(12.0)) * uSkyShade;
 
-  float stride = 0.4, t = 0.0;
+  // Steps of a slightly different length every frame leave no bands behind.
+  float stride = 0.28 + 0.24 * grain, t = 0.0;
   for (int i = 0; i < 20; i++) {
     t += stride;
     vec3 q = p + ray * t;
@@ -251,19 +252,190 @@ void main() {
   gl_FragColor = vec4(colour * fresnel * mirror, 1.0);
 }`;
 
+// Sunlight and lamp light scattered by the air between the camera and the
+// scene. The march reads the shadow maps, so the light falls in shafts between
+// the trees. A few jittered steps are enough: the frames are averaged later.
+const airFragment = `
+precision highp sampler2DShadow;
+uniform sampler2D tDepth;
+uniform sampler2DShadow tNear;
+uniform sampler2DShadow tFar;
+uniform mat4 uNear;
+uniform mat4 uFar;
+uniform mat4 uProjection;
+uniform mat3 uViewToWorld;
+uniform vec3 uCameraPosition;
+uniform vec3 uSunDirection;
+uniform vec3 uSunColor;
+uniform vec3 uLampPosition;
+uniform vec3 uLampDirection;
+uniform vec3 uLampRight;
+uniform vec3 uLamps;
+uniform vec3 uLampColor;
+uniform float uPhase;
+varying vec2 vUv;
+const float STEPS = 10.0;
+
+float sunAt(vec3 near, vec3 far) {
+  vec3 edge = abs(near * 2.0 - 1.0);
+  if (max(edge.x, max(edge.y, edge.z)) < 0.97) return texture(tNear, near);
+  edge = abs(far * 2.0 - 1.0);
+  return max(edge.x, max(edge.y, edge.z)) < 0.97 ? texture(tFar, far) : 1.0;
+}
+
+void main() {
+  float z = uProjection[3][2] / (texture2D(tDepth, vUv).x * 2.0 - 1.0 + uProjection[2][2]);
+  vec3 toScene = vec3((vUv * 2.0 - 1.0) * z / vec2(uProjection[0][0], uProjection[1][1]), -z);
+  float reach = min(length(toScene), 110.0);
+  vec3 eye = normalize(toScene), ray = uViewToWorld * eye;
+  float jitter = fract(uPhase + 52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  vec3 near0 = (uNear * vec4(uCameraPosition, 1.0)).xyz, near1 = mat3(uNear) * ray;
+  vec3 far0 = (uFar * vec4(uCameraPosition, 1.0)).xyz, far1 = mat3(uFar) * ray;
+  float sun = 0.0, lamp = 0.0, before = 0.0;
+  for (float i = 0.0; i < STEPS; i++) {
+    // The steps lengthen with distance, where a shaft covers fewer pixels.
+    float x = (i + 1.0) / STEPS, end = reach * x * sqrt(x), t = mix(before, end, jitter), dt = end - before;
+    before = end;
+    sun += sunAt(near0 + near1 * t, far0 + far1 * t) * exp(-t * 0.016) * dt;
+    if (uLampColor.r > 0.0) {
+      vec3 fromLamp = eye * t - uLampPosition;
+      float ahead = dot(fromLamp, uLampDirection);
+      if (ahead > 0.05 && ahead < uLamps.y) {
+        float side = abs(abs(dot(fromLamp, uLampRight)) - (0.6 + 0.055 * ahead));
+        float up = dot(fromLamp, cross(uLampRight, uLampDirection));
+        float beam = (1.0 - smoothstep(0.05, 0.30 + 0.4 * uLamps.z, side / (ahead + 0.6)))
+          * (1.0 - smoothstep(0.02, 0.10 + 0.24 * uLamps.z, abs(up) / (ahead + 0.25)));
+        lamp += beam / (6.0 + dot(fromLamp, fromLamp) * 0.22) * dt;
+      }
+    }
+  }
+  // Haze scatters forwards, so the shafts are brightest towards the sun.
+  float mu = dot(ray, uSunDirection), g = 0.72;
+  float phase = 0.35 + 0.65 * (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * mu, 1.5);
+  gl_FragColor = vec4(uSunColor * phase * sun + uLampColor * lamp, 1.0);
+}`;
+
+// Puts together what the screen-space passes found, before the frames are
+// averaged, so that their grain averages out as well.
+const gatherFragment = `
+uniform sampler2D tScene;
+uniform sampler2D tObscurance;
+uniform sampler2D tReflection;
+uniform sampler2D tAir;
+uniform bool uReflect;
+uniform bool uAir;
+varying vec2 vUv;
+void main() {
+  vec3 colour = max(texture2D(tScene, vUv).rgb, vec3(0.0)) * mix(1.0, texture2D(tObscurance, vUv).r, 0.85);
+  if (uReflect) colour += texture2D(tReflection, vUv).rgb;
+  if (uAir) colour += texture2D(tAir, vUv).rgb;
+  gl_FragColor = vec4(colour, 1.0);
+}`;
+
+// Every frame is drawn a fraction of a pixel off the last one. This pass finds
+// where each point was in the picture so far and blends the new samples into
+// it, which smooths leaves and grass that no single frame can resolve. It also
+// lets the scene be drawn with fewer pixels than the picture has.
+const resolveFragment = `
+uniform sampler2D tScene;
+uniform sampler2D tDepth;
+uniform sampler2D tHistory;
+uniform mat4 uProjection;
+uniform mat4 uReproject;
+uniform mat4 uReprojectCar;
+uniform mat4 uToCar;
+uniform vec3 uCarMin;
+uniform vec3 uCarMax;
+uniform vec2 uSize;
+uniform vec2 uPicture;
+uniform vec2 uJitter;
+uniform float uStill;
+varying vec2 vUv;
+
+// Averages in a compressed range, or one bright sample outvotes the rest.
+vec3 squeeze(vec3 c) { return c / (1.0 + max(c.r, max(c.g, c.b))); }
+vec3 release(vec3 c) { return c / max(0.002, 1.0 - max(c.r, max(c.g, c.b))); }
+
+// Catmull-Rom in five taps: a plain bilinear history blurs a little each frame.
+vec3 history(vec2 uv) {
+  vec2 at = uv * uPicture, centre = floor(at - 0.5) + 0.5, f = at - centre;
+  vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+  vec2 w3 = f * f * (-0.5 + 0.5 * f), w2 = 1.0 - w0 - w1 - w3, w12 = w1 + w2;
+  vec2 a = (centre - 1.0) / uPicture, b = (centre + w2 / w12) / uPicture, c = (centre + 2.0) / uPicture;
+  vec4 sum = vec4(squeeze(texture2D(tHistory, b).rgb), 1.0) * (w12.x * w12.y);
+  sum += vec4(squeeze(texture2D(tHistory, vec2(b.x, a.y)).rgb), 1.0) * (w12.x * w0.y);
+  sum += vec4(squeeze(texture2D(tHistory, vec2(a.x, b.y)).rgb), 1.0) * (w0.x * w12.y);
+  sum += vec4(squeeze(texture2D(tHistory, vec2(c.x, b.y)).rgb), 1.0) * (w3.x * w12.y);
+  sum += vec4(squeeze(texture2D(tHistory, vec2(b.x, c.y)).rgb), 1.0) * (w12.x * w3.y);
+  return max(sum.rgb / sum.a, vec3(0.0));
+}
+
+void main() {
+  vec2 at = vUv * uSize + uJitter;
+  ivec2 centre = ivec2(floor(at)), last = ivec2(uSize) - 1;
+  vec3 sum = vec3(0.0), mean = vec3(0.0), square = vec3(0.0);
+  float total = 0.0, closest = 1.0, nearest = 9.0;
+  vec2 where = vUv;
+  for (int y = -1; y <= 1; y++) {
+    for (int x = -1; x <= 1; x++) {
+      ivec2 texel = clamp(centre + ivec2(x, y), ivec2(0), last);
+      vec3 c = squeeze(max(texelFetch(tScene, texel, 0).rgb, vec3(0.0)));
+      vec2 off = vec2(centre + ivec2(x, y)) + 0.5 - at;
+      float distance = dot(off, off), weight = exp(-2.4 * distance);
+      sum += c * weight;
+      total += weight;
+      mean += c;
+      square += c * c;
+      nearest = min(nearest, distance);
+      // The edge of the car moves with the car, not with the road behind it.
+      float depth = texelFetch(tDepth, texel, 0).r;
+      if (depth < closest) {
+        closest = depth;
+        where = (vec2(texel) + 0.5 - uJitter) / uSize;
+      }
+    }
+  }
+  vec3 now = sum / total;
+  if (uStill == 0.0) {
+    gl_FragColor = vec4(release(now), 1.0);
+    return;
+  }
+  float z = uProjection[3][2] / (closest * 2.0 - 1.0 + uProjection[2][2]);
+  vec4 p = vec4((where * 2.0 - 1.0) * z / vec2(uProjection[0][0], uProjection[1][1]), -z, 1.0);
+  vec3 local = (uToCar * p).xyz;
+  bool car = all(greaterThan(local, uCarMin)) && all(lessThan(local, uCarMax));
+  vec4 before = (car ? uReprojectCar : uReproject) * p;
+  vec2 uv = vUv + (before.xy / before.w * 0.5 + 0.5) - where;
+  if (before.w <= 0.0 || uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+    gl_FragColor = vec4(release(now), 1.0);
+    return;
+  }
+  vec3 old = history(uv);
+  float share;
+  if (uStill > 0.0) {
+    // Nothing moves: a plain average of all the frames is the best picture.
+    share = 1.0 / (1.0 + uStill);
+  } else {
+    // What the new frame could not contain is no longer there.
+    mean /= 9.0;
+    vec3 spread = sqrt(max(square / 9.0 - mean * mean, vec3(0.0))) * 1.25;
+    vec3 off = old - mean, ratio = abs(off) / max(spread, vec3(0.0004));
+    old = mean + off / max(1.0, max(ratio.r, max(ratio.g, ratio.b)));
+    float travel = length((uv - vUv) * uPicture);
+    share = mix(0.07, 0.16, smoothstep(2.0, 40.0, travel)) * mix(0.35, 1.0, exp(-2.4 * nearest));
+  }
+  gl_FragColor = vec4(release(mix(old, now, share)), 1.0);
+}`;
+
 const compositeFragment = `
 uniform sampler2D tScene;
 uniform bool uMinimal;
 uniform sampler2D tGlow;
-uniform bool uReflect;
-uniform sampler2D tObscurance;
-uniform sampler2D tReflection;
 uniform sampler2D tDepth;
 uniform mat4 uProjection;
 uniform mat4 uReproject;
 uniform vec4 uCar;
 uniform float uShutter;
-uniform float uObscurance;
 uniform float uTime;
 uniform vec2 uInvRes;
 uniform float uExposure;
@@ -393,10 +565,11 @@ void main() {
 
   if (blurred || caAmt > 0.0002) {
     if (blurred) {
-      float offset = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
+      // Samples two pixels apart need no noise to hide the gaps between them.
+      float taps = clamp(ceil(length(motion / uInvRes) * 0.5), 3.0, 12.0);
       vec3 acc = vec3(0.0);
-      for (int i = 0; i < 7; i++) acc += texture2D(tScene, vUv + motion * ((float(i) + offset) / 6.0 - 0.5)).rgb;
-      sceneCol = max(acc / 7.0, vec3(0.0));
+      for (float i = 0.5; i < taps; i++) acc += texture2D(tScene, vUv + motion * (i / taps - 0.5)).rgb;
+      sceneCol = max(acc / taps, vec3(0.0));
     } else {
       sceneCol = texture2D(tScene, vUv).rgb;
     }
@@ -432,8 +605,6 @@ void main() {
       sceneCol = mix(sceneCol, bent * (1.12 - 0.62 * edge * edge), drop.z);
     }
   }
-  if (uObscurance > 0.0) sceneCol *= mix(1.0, texture2D(tObscurance, vUv).r, uObscurance);
-  if (uReflect) sceneCol += texture2D(tReflection, vUv).rgb;
   vec3 hdr = sceneCol + texture2D(tGlow, vUv).rgb;
   vec3 mapped = acesFilmic(hdr * uExposure);
 
@@ -450,8 +621,8 @@ void main() {
   mapped *= max(vig, 0.62);
   // Fine film grain, strongest in the midtones. It also dithers the sky and
   // haze gradients, which otherwise band in an 8-bit frame.
-  float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 71.0 * fract(uTime), vec2(0.06711056, 0.00583715)))) - 0.5;
-  mapped += grain * (0.006 + 0.022 * luma * (1.0 - luma));
+  float grain = hash32(gl_FragCoord.xy + 71.0 * fract(uTime)).x - 0.5;
+  mapped += grain * (0.005 + 0.012 * luma * (1.0 - luma));
   gl_FragColor = vec4(mapped, 1.0);
   #include <colorspace_fragment>
 }`;
@@ -466,116 +637,101 @@ export function createPostProcess(renderer) {
   quadGeo.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
   quadGeo.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2));
 
-  const uReflect = { value: false };
   const uSunGain = { value: 0 };
-  const brightMat = new THREE.ShaderMaterial({
-    uniforms: {
-      tScene: { value: null },
-      tReflection: { value: null },
-      tDepth: { value: null },
-      uReflect,
-      uSunGain,
-      uTexel: { value: new THREE.Vector2() },
-      uThreshold: { value: 0.96 },
-      uKnee: { value: 0.48 },
-    },
-    vertexShader: fullscreenVertex,
-    fragmentShader: brightFragment,
-    depthTest: false,
-    depthWrite: false,
-  });
+  const uProjection = { value: new THREE.Matrix4() }, uReproject = { value: new THREE.Matrix4() };
+  const uViewToWorld = { value: new THREE.Matrix3() }, uCameraPosition = { value: new THREE.Vector3() };
+  const tScene = { value: null }, tDepth = { value: null }, tPicture = { value: null };
+  const materials = [];
+  function pass(fragmentShader, uniforms) {
+    const material = new THREE.ShaderMaterial({
+      uniforms, vertexShader: fullscreenVertex, fragmentShader, depthTest: false, depthWrite: false,
+    });
+    materials.push(material);
+    return material;
+  }
 
-  const blurMat = new THREE.ShaderMaterial({
-    uniforms: {
-      tInput: { value: null },
-      tBright: { value: null },
-      uTexelOffset: { value: new THREE.Vector2() },
-      uCombine: { value: false },
-      uSunGain,
-      uSunUV: { value: new THREE.Vector2() },
-      uSunRadius: { value: new THREE.Vector2() },
-      uSunOpenness: { value: 1.0 },
-      uAspect: { value: 16 / 9 },
-    },
-    vertexShader: fullscreenVertex,
-    fragmentShader: blurFragment,
-    depthTest: false,
-    depthWrite: false,
+  const obscuranceMat = pass(obscuranceFragment, { tDepth, uProjection, uPhase });
+  const obscuranceBlurMat = pass(obscuranceBlurFragment, { tInput: { value: null }, uTexel: { value: new THREE.Vector2() } });
+  const reflectionMat = pass(reflectionFragment, {
+    tScene, tDepth, tSky: { value: null }, uProjection, uViewToWorld, uCameraPosition, uSkyShade: { value: 1 }, uPhase,
   });
-
-  const obscuranceMat = new THREE.ShaderMaterial({
-    uniforms: {
-      tDepth: { value: null },
-      uProjection: { value: new THREE.Matrix4() },
-    },
-    vertexShader: fullscreenVertex,
-    fragmentShader: obscuranceFragment,
-    depthTest: false,
-    depthWrite: false,
+  const airMat = pass(airFragment, {
+    tDepth, uProjection, uViewToWorld, uCameraPosition, uPhase,
+    tNear: { value: null },
+    tFar: { value: null },
+    uNear: { value: null },
+    uFar: { value: null },
+    uSunDirection: { value: null },
+    uSunColor: { value: new THREE.Color() },
+    uLampPosition: { value: null },
+    uLampDirection: { value: null },
+    uLampRight: { value: null },
+    uLamps: { value: null },
+    uLampColor: { value: new THREE.Color() },
   });
-
-  const obscuranceBlurMat = new THREE.ShaderMaterial({
-    uniforms: {
-      tInput: { value: null },
-      uTexel: { value: new THREE.Vector2() },
-    },
-    vertexShader: fullscreenVertex,
-    fragmentShader: obscuranceBlurFragment,
-    depthTest: false,
-    depthWrite: false,
+  const gatherMat = pass(gatherFragment, {
+    tScene, tObscurance: { value: null }, tReflection: { value: null }, tAir: { value: null },
+    uReflect: { value: false }, uAir: { value: false },
   });
-
-  const reflectionMat = new THREE.ShaderMaterial({
-    uniforms: {
-      tScene: { value: null },
-      tDepth: { value: null },
-      tSky: { value: null },
-      uProjection: { value: new THREE.Matrix4() },
-      uViewToWorld: { value: new THREE.Matrix3() },
-      uCameraPosition: { value: new THREE.Vector3() },
-      uSkyShade: { value: 1 },
-    },
-    vertexShader: fullscreenVertex,
-    fragmentShader: reflectionFragment,
-    depthTest: false,
-    depthWrite: false,
+  const resolveMat = pass(resolveFragment, {
+    tScene: { value: null },
+    tDepth,
+    tHistory: { value: null },
+    uProjection,
+    uReproject,
+    uReprojectCar: { value: new THREE.Matrix4() },
+    uToCar: { value: new THREE.Matrix4() },
+    uCarMin: { value: new THREE.Vector3() },
+    uCarMax: { value: new THREE.Vector3() },
+    uSize: { value: new THREE.Vector2() },
+    uPicture: { value: new THREE.Vector2() },
+    uJitter: { value: new THREE.Vector2() },
+    uStill: { value: 0 },
   });
-
-  const compositeMat = new THREE.ShaderMaterial({
-    uniforms: {
-      tScene: { value: null },
-      uMinimal: { value: false },
-      tReflection: { value: null },
-      uReflect,
-      tGlow: { value: null },
-      tObscurance: { value: null },
-      tDepth: { value: null },
-      uProjection: { value: new THREE.Matrix4() },
-      uReproject: { value: new THREE.Matrix4() },
-      uCar: { value: new THREE.Vector4() },
-      uShutter: { value: 0 },
-      uObscurance: { value: 0 },
-      uTime: { value: 0 },
-      uInvRes: { value: new THREE.Vector2(1 / 1280, 1 / 720) },
-      uExposure: { value: 1.04 },
-      uImpact: { value: 0 },
-      uVignette: { value: 0.19 },
-      uAspect: { value: 16 / 9 },
-      uRain: { value: 0 },
-      uGlassLength: { value: 0 },
-      uGlassOrigin: { value: new THREE.Vector3() },
-      uGlassRight: { value: new THREE.Vector3() },
-      uGlassUp: { value: new THREE.Vector3() },
-      uGlassHalves: { value: new THREE.Vector2() },
-      uPivots: { value: new THREE.Vector4() },
-      uReach: { value: new THREE.Vector2() },
-      uSweep: { value: new THREE.Vector2() },
-      uFocus: { value: new THREE.Vector2() },
-    },
-    vertexShader: fullscreenVertex,
-    fragmentShader: compositeFragment,
-    depthTest: false,
-    depthWrite: false,
+  const brightMat = pass(brightFragment, {
+    tScene: tPicture,
+    tDepth,
+    uSunGain,
+    uTexel: { value: new THREE.Vector2() },
+    uThreshold: { value: 0.96 },
+    uKnee: { value: 0.48 },
+  });
+  const blurMat = pass(blurFragment, {
+    tInput: { value: null },
+    tBright: { value: null },
+    uTexelOffset: { value: new THREE.Vector2() },
+    uCombine: { value: false },
+    uSunGain,
+    uSunUV: { value: new THREE.Vector2() },
+    uSunRadius: { value: new THREE.Vector2() },
+    uSunOpenness: { value: 1.0 },
+    uAspect: { value: 16 / 9 },
+  });
+  const compositeMat = pass(compositeFragment, {
+    tScene: tPicture,
+    uMinimal: { value: false },
+    tGlow: { value: null },
+    tDepth,
+    uProjection,
+    uReproject,
+    uCar: { value: new THREE.Vector4() },
+    uShutter: { value: 0 },
+    uTime: { value: 0 },
+    uInvRes: { value: new THREE.Vector2(1 / 1280, 1 / 720) },
+    uExposure: { value: 1.04 },
+    uImpact: { value: 0 },
+    uVignette: { value: 0.19 },
+    uAspect: { value: 16 / 9 },
+    uRain: { value: 0 },
+    uGlassLength: { value: 0 },
+    uGlassOrigin: { value: new THREE.Vector3() },
+    uGlassRight: { value: new THREE.Vector3() },
+    uGlassUp: { value: new THREE.Vector3() },
+    uGlassHalves: { value: new THREE.Vector2() },
+    uPivots: { value: new THREE.Vector4() },
+    uReach: { value: new THREE.Vector2() },
+    uSweep: { value: new THREE.Vector2() },
+    uFocus: { value: new THREE.Vector2() },
   });
 
   const postScene = new THREE.Scene();
@@ -583,20 +739,19 @@ export function createPostProcess(renderer) {
   const quad = new THREE.Mesh(quadGeo, brightMat);
   quad.frustumCulled = false;
   postScene.add(quad);
+  function run(material, target) {
+    quad.material = material;
+    renderer.setRenderTarget(target);
+    renderer.render(postScene, postCamera);
+  }
 
-  let sceneTarget = null;
-  let brightTarget = null;
-  let blurTargetA = null;
-  let blurTargetB = null;
-  let obscuranceTarget = null;
-  let obscuranceBlurTarget = null;
-  let reflectionTarget = null;
-  let reflectionReady = false;
-  let curW = 0,
-    curH = 0;
+  let targets = null, size = '', warm = false;
+  // The picture so far and the one being made. They change places every frame.
+  let history = 0, frames = 0;
+  const jitter = new THREE.Vector2();
 
   function makeTarget(w, h, options = {}) {
-    return new THREE.WebGLRenderTarget(w, h, {
+    return new THREE.WebGLRenderTarget(Math.max(2, Math.floor(w)), Math.max(2, Math.floor(h)), {
       type: THREE.HalfFloatType,
       format: THREE.RGBAFormat,
       minFilter: THREE.LinearFilter,
@@ -608,45 +763,56 @@ export function createPostProcess(renderer) {
   }
 
   function releaseTargets() {
-    sceneTarget?.dispose();
-    brightTarget?.dispose();
-    blurTargetA?.dispose();
-    blurTargetB?.dispose();
-    obscuranceTarget?.dispose();
-    obscuranceBlurTarget?.dispose();
-    reflectionTarget?.dispose();
-    sceneTarget = brightTarget = blurTargetA = blurTargetB = obscuranceTarget = obscuranceBlurTarget = null;
-    reflectionTarget = null;
-    curW = curH = 0;
+    for (const target of Object.values(targets ?? {}).flat()) target.dispose();
+    targets = null;
+    size = '';
   }
 
-  function ensureSize(width, height, minimal = false) {
-    const w = Math.max(2, Math.floor(width));
-    const h = Math.max(2, Math.floor(height));
-    if (sceneTarget && w === curW && h === curH && minimal === !brightTarget) return sceneTarget;
+  // The scene is drawn at `w` by `h`, the picture made of it is `pw` by `ph`.
+  function ensureSize(w, h, minimal = false, pw = w, ph = h) {
+    const wanted = [w, h, minimal, pw, ph].join();
+    if (wanted === size) return targets.scene;
     releaseTargets();
-    curW = w;
-    curH = h;
+    size = wanted;
     // Keep scene programs in linear space at the lowest GPU setting too.
     // Switching every material to screen output requires recompiling them
     // all in the middle of a race, just when the device is struggling.
     if (minimal) {
-      sceneTarget = makeTarget(w, h, { depthBuffer: true });
-      return sceneTarget;
+      targets = { scene: makeTarget(w, h, { depthBuffer: true }) };
+      return targets.scene;
     }
-    const qw = Math.max(2, Math.floor(w / 4));
-    const qh = Math.max(2, Math.floor(h / 4));
-    sceneTarget = makeTarget(w, h, { samples: maxSamples, depthBuffer: true });
-    sceneTarget.depthTexture = new THREE.DepthTexture(w, h);
-    const hw = Math.max(2, Math.floor(w / 2));
-    const hh = Math.max(2, Math.floor(h / 2));
-    obscuranceTarget = makeTarget(hw, hh, { type: THREE.UnsignedByteType, format: THREE.RGFormat });
-    obscuranceBlurTarget = makeTarget(hw, hh, { type: THREE.UnsignedByteType, format: THREE.RedFormat });
-    reflectionTarget = makeTarget(hw, hh);
-    brightTarget = makeTarget(qw, qh);
-    blurTargetA = makeTarget(qw, qh);
-    blurTargetB = makeTarget(qw, qh);
-    return sceneTarget;
+    targets = {
+      scene: makeTarget(w, h, { samples: maxSamples, depthBuffer: true }),
+      obscurance: makeTarget(w / 2, h / 2, { type: THREE.UnsignedByteType, format: THREE.RGFormat }),
+      obscuranceBlur: makeTarget(w / 2, h / 2, { type: THREE.UnsignedByteType, format: THREE.RedFormat }),
+      reflection: makeTarget(w / 2, h / 2),
+      air: makeTarget(w / 2, h / 2),
+      gathered: makeTarget(w, h),
+      pictures: [makeTarget(pw, ph), makeTarget(pw, ph)],
+      bright: makeTarget(pw / 4, ph / 4),
+      blurA: makeTarget(pw / 4, ph / 4),
+      blurB: makeTarget(pw / 4, ph / 4),
+    };
+    const { width, height } = targets.scene;
+    targets.scene.depthTexture = new THREE.DepthTexture(width, height);
+    return targets.scene;
+  }
+
+  // Where in its pixel the next frame samples the scene (a Halton sequence).
+  const halton = (i, base) => {
+    let f = 1, r = 0;
+    for (; i > 0; i = Math.floor(i / base)) r += (f /= base) * (i % base);
+    return r;
+  };
+  function nextJitter() {
+    if (!targets?.pictures) {
+      uPhase.value = -1;
+      return jitter.set(0, 0);
+    }
+    const { scene, pictures } = targets, spread = Math.ceil(8 * (pictures[0].width / scene.width) ** 2);
+    frames++;
+    uPhase.value = (0.61803399 * frames) % 1;
+    return jitter.set(halton((frames % spread) + 1, 2) - 0.5, halton((frames % spread) + 1, 3) - 0.5);
   }
 
   const savedViewport = new THREE.Vector4();
@@ -660,10 +826,15 @@ export function createPostProcess(renderer) {
     impact,
     aspect,
     camera,
-    obscurance,
+    detailed,
+    air,
     sky,
     skyShade,
     reproject,
+    reprojectCar,
+    toCar,
+    carBox,
+    still,
     shutter,
     carView,
     time,
@@ -674,11 +845,11 @@ export function createPostProcess(renderer) {
     blur,
   }) {
     const cu = compositeMat.uniforms;
-    cu.tScene.value = sceneTarget.texture;
     cu.uExposure.value = exposure;
-    cu.uMinimal.value = !brightTarget;
-    if (!brightTarget) {
-      cu.tReflection.value = cu.tGlow.value = cu.tObscurance.value = cu.tDepth.value = null;
+    cu.uMinimal.value = !targets.pictures;
+    if (!targets.pictures) {
+      tPicture.value = targets.scene.texture;
+      cu.tGlow.value = tDepth.value = null;
       quad.material = compositeMat;
       renderer.render(postScene, postCamera);
       return;
@@ -688,40 +859,66 @@ export function createPostProcess(renderer) {
     const savedScissorTest = renderer.getScissorTest();
     renderer.setScissorTest(false);
 
-    uReflect.value = Boolean(sky);
-    const reflection = sky ? reflectionTarget.texture : null;
-    // Warm the reflection program on the full-detail grid, even when dry.
-    // The first wet corner then only switches the pass back on.
-    if (sky || (obscurance && !reflectionReady)) {
-      quad.material = reflectionMat;
-      const ru = reflectionMat.uniforms;
-      ru.tScene.value = sceneTarget.texture;
-      ru.tDepth.value = sceneTarget.depthTexture;
-      ru.tSky.value = sky;
-      ru.uProjection.value.copy(camera.projectionMatrix);
-      ru.uViewToWorld.value.setFromMatrix4(camera.matrixWorld);
-      ru.uCameraPosition.value.setFromMatrixPosition(camera.matrixWorld);
-      ru.uSkyShade.value = skyShade;
-      renderer.setRenderTarget(reflectionTarget);
-      renderer.render(postScene, postCamera);
-      reflectionReady = true;
+    const { scene } = targets;
+    tScene.value = scene.texture;
+    tDepth.value = scene.depthTexture;
+    uProjection.value.copy(camera.projectionMatrix);
+    uReproject.value.copy(reproject);
+    uViewToWorld.value.setFromMatrix4(camera.matrixWorld);
+    uCameraPosition.value.setFromMatrixPosition(camera.matrixWorld);
+
+    let source = scene;
+    if (detailed) {
+      // Warm the reflection program on the full-detail grid, even when dry.
+      // The first wet corner then only switches the pass back on.
+      if (sky || !warm) {
+        reflectionMat.uniforms.tSky.value = sky;
+        reflectionMat.uniforms.uSkyShade.value = skyShade;
+        run(reflectionMat, targets.reflection);
+        warm = true;
+      }
+      run(obscuranceMat, targets.obscurance);
+      obscuranceBlurMat.uniforms.tInput.value = targets.obscurance.texture;
+      obscuranceBlurMat.uniforms.uTexel.value.set(1 / targets.obscurance.width, 1 / targets.obscurance.height);
+      run(obscuranceBlurMat, targets.obscuranceBlur);
+      if (air) {
+        const au = airMat.uniforms;
+        for (const key in air) au[key].value = air[key];
+        run(airMat, targets.air);
+      }
+      const gu = gatherMat.uniforms;
+      gu.tObscurance.value = targets.obscuranceBlur.texture;
+      gu.uReflect.value = Boolean(sky);
+      gu.tReflection.value = sky ? targets.reflection.texture : null;
+      gu.uAir.value = Boolean(air);
+      gu.tAir.value = air ? targets.air.texture : null;
+      run(gatherMat, targets.gathered);
+      source = targets.gathered;
     }
+
+    const picture = targets.pictures[history ^= 1], ru = resolveMat.uniforms;
+    ru.tScene.value = source.texture;
+    ru.tHistory.value = targets.pictures[history ^ 1].texture;
+    ru.uReprojectCar.value.copy(reprojectCar);
+    ru.uToCar.value.copy(toCar);
+    ru.uCarMin.value.copy(carBox.min);
+    ru.uCarMax.value.copy(carBox.max);
+    ru.uSize.value.set(scene.width, scene.height);
+    ru.uPicture.value.set(picture.width, picture.height);
+    ru.uJitter.value.copy(jitter);
+    ru.uStill.value = still;
+    run(resolveMat, picture);
+    tPicture.value = picture.texture;
 
     // Fade while the solar disc crosses the frame edge instead of sampling
     // a clamped strip along the side of the image.
     const edge = Math.min(sunScreen.x, 1 - sunScreen.x, sunScreen.y, 1 - sunScreen.y);
     uSunGain.value = THREE.MathUtils.smoothstep(sunScreen.z, 0.15, 0.88) * THREE.MathUtils.smoothstep(edge, -0.035, 0.02) * glare;
-    quad.material = brightMat;
-    brightMat.uniforms.tScene.value = sceneTarget.texture;
-    brightMat.uniforms.tReflection.value = reflection;
-    brightMat.uniforms.tDepth.value = sceneTarget.depthTexture;
-    brightMat.uniforms.uTexel.value.set(1 / curW, 1 / curH);
-    renderer.setRenderTarget(brightTarget);
-    renderer.render(postScene, postCamera);
+    brightMat.uniforms.uTexel.value.set(1 / picture.width, 1 / picture.height);
+    run(brightMat, targets.bright);
 
     // Four diagonal samples on the projected disc. Each UV component is
     // half the angular radius (0.00465 rad) divided by sqrt(2).
-    quad.material = blurMat;
     const bu = blurMat.uniforms;
     const radius = 0.00164 / Math.max(0.15, sunScreen.z);
     const projection = camera.projectionMatrix.elements;
@@ -729,45 +926,22 @@ export function createPostProcess(renderer) {
     bu.uSunUV.value.set(sunScreen.x, sunScreen.y);
     bu.uSunOpenness.value = sunOpenness;
     bu.uAspect.value = aspect;
-    bu.tBright.value = brightTarget.texture;
-    bu.tInput.value = brightTarget.texture;
+    bu.tBright.value = targets.bright.texture;
+    bu.tInput.value = targets.bright.texture;
     bu.uCombine.value = false;
-    bu.uTexelOffset.value.set(1.5 / blurTargetA.width, 1.5 / blurTargetA.height);
-    renderer.setRenderTarget(blurTargetA);
-    renderer.render(postScene, postCamera);
+    bu.uTexelOffset.value.set(1.5 / targets.blurA.width, 1.5 / targets.blurA.height);
+    run(blurMat, targets.blurA);
 
-    bu.tInput.value = blurTargetA.texture;
+    bu.tInput.value = targets.blurA.texture;
     bu.uCombine.value = true;
-    bu.uTexelOffset.value.set(2.5 / blurTargetA.width, 2.5 / blurTargetA.height);
-    renderer.setRenderTarget(blurTargetB);
-    renderer.render(postScene, postCamera);
-
-    if (obscurance) {
-      quad.material = obscuranceMat;
-      obscuranceMat.uniforms.tDepth.value = sceneTarget.depthTexture;
-      obscuranceMat.uniforms.uProjection.value.copy(camera.projectionMatrix);
-      renderer.setRenderTarget(obscuranceTarget);
-      renderer.render(postScene, postCamera);
-
-      quad.material = obscuranceBlurMat;
-      obscuranceBlurMat.uniforms.tInput.value = obscuranceTarget.texture;
-      obscuranceBlurMat.uniforms.uTexel.value.set(1 / obscuranceTarget.width, 1 / obscuranceTarget.height);
-      renderer.setRenderTarget(obscuranceBlurTarget);
-      renderer.render(postScene, postCamera);
-    }
+    bu.uTexelOffset.value.set(2.5 / targets.blurA.width, 2.5 / targets.blurA.height);
+    run(blurMat, targets.blurB);
 
     // Final composite to default backbuffer with exact viewport/scissor
-    quad.material = compositeMat;
-    cu.tGlow.value = blurTargetB.texture;
-    cu.uInvRes.value.set(1 / curW, 1 / curH);
+    cu.tGlow.value = targets.blurB.texture;
+    cu.uInvRes.value.set(1 / picture.width, 1 / picture.height);
     cu.uImpact.value = impact;
     cu.uAspect.value = aspect;
-    cu.tObscurance.value = obscurance ? obscuranceBlurTarget.texture : null;
-    cu.uObscurance.value = obscurance ? 0.85 : 0;
-    cu.tReflection.value = reflection;
-    cu.tDepth.value = sceneTarget.depthTexture;
-    cu.uProjection.value.copy(camera.projectionMatrix);
-    cu.uReproject.value.copy(reproject);
     cu.uShutter.value = shutter;
     cu.uCar.value.copy(carView);
     // Keep the clock small: the drops need fractions of a second in 32 bits.
@@ -785,6 +959,7 @@ export function createPostProcess(renderer) {
       cu.uSweep.value.set(screen.sweep, screen.period);
     }
 
+    quad.material = compositeMat;
     renderer.setRenderTarget(null);
     renderer.setViewport(savedViewport);
     renderer.setScissor(savedScissor);
@@ -794,20 +969,16 @@ export function createPostProcess(renderer) {
 
   return {
     ensureSize,
+    nextJitter,
     renderComposite,
     invalidate() {
-      reflectionReady = false;
+      warm = false;
       releaseTargets();
     },
     dispose() {
       releaseTargets();
       quadGeo.dispose();
-      brightMat.dispose();
-      blurMat.dispose();
-      obscuranceMat.dispose();
-      obscuranceBlurMat.dispose();
-      reflectionMat.dispose();
-      compositeMat.dispose();
+      for (const material of materials) material.dispose();
     },
   };
 }

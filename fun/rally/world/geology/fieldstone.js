@@ -41,16 +41,60 @@ function unpack({ name, vertices, triangles }) {
   return geom;
 }
 
-// Freshly detached blocks keep the beds and grain of the parent cliff. The
-// scan still supplies the broken edge relief and the cavities of each wedge.
-function fracturedStone(c, scanned) {
+// Splits every triangle into four and rounds and roughens the new points, for
+// stones as large as a car. Points on both sides of a texture seam move alike.
+function refined(geom) {
+  const { position, normal, uv } = geom.attributes, corners = geom.index.array;
+  const pos = Array.from(position.array), nor = [], tex = [], index = [], middles = new Map();
+  for (let i = 0; i < position.count; i++) {
+    nor.push(normal.getX(i), normal.getY(i), normal.getZ(i));
+    tex.push(uv.getX(i), uv.getY(i));
+  }
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), na = new THREE.Vector3(), nb = new THREE.Vector3();
+  const middle = (i, j) => {
+    const key = i < j ? i * 65536 + j : j * 65536 + i;
+    if (!middles.has(key)) {
+      a.fromArray(pos, i * 3); b.fromArray(pos, j * 3);
+      na.fromArray(nor, i * 3); nb.fromArray(nor, j * 3);
+      const length = a.distanceTo(b), bulge = (b.sub(a).dot(na) - b.dot(nb)) / 8;
+      a.addScaledVector(b, 0.5);
+      na.add(nb).normalize();
+      const rough = hash(Math.round(a.x * 500), Math.round(a.y * 500), Math.round(a.z * 500)) - 0.5;
+      a.addScaledVector(na, 0.7 * bulge + 0.16 * length * rough);
+      middles.set(key, pos.length / 3);
+      pos.push(a.x, a.y, a.z);
+      nor.push(na.x, na.y, na.z);
+      tex.push((tex[i * 2] + tex[j * 2]) / 2, (tex[i * 2 + 1] + tex[j * 2 + 1]) / 2);
+    }
+    return middles.get(key);
+  };
+  for (let t = 0; t < corners.length; t += 3) {
+    const [i, j, k] = corners.subarray(t, t + 3), ij = middle(i, j), jk = middle(j, k), ki = middle(k, i);
+    index.push(i, ij, ki, ij, j, jk, ki, jk, k, ij, jk, ki);
+  }
+  const fine = new THREE.BufferGeometry();
+  fine.name = geom.name;
+  fine.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  fine.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  fine.setAttribute('uv', new THREE.Float32BufferAttribute(tex, 2));
+  fine.setIndex(index);
+  fine.computeBoundingSphere();
+  return fine;
+}
+
+// The scan of a small stone is stretched over blocks of several metres. Grain,
+// cracks and lichen at their true size keep those sharp up close. Freshly
+// detached blocks also keep the beds and colour of the parent cliff.
+function weatheredStone(c, scanned, fresh) {
   const material = scanned.clone();
-  material.color.setScalar(1);
-  const face = c.texture('geology/tower-face'),
-    layers = c.texture('geology/bedding');
+  const textures = {
+    stoneGrain: { value: c.texture('geology/moss-rock') },
+    stoneField: { value: c.texture('geology/terrain-variation') },
+    ...(fresh && { wallStone: { value: c.texture('geology/tower-face') }, wallBeds: { value: c.texture('geology/bedding') } }),
+  };
+  if (fresh) material.color.setScalar(1);
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.wallStone = { value: face };
-    shader.uniforms.wallBeds = { value: layers };
+    Object.assign(shader.uniforms, textures);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vBlock, vBlockUp;')
       .replace(
@@ -64,25 +108,53 @@ function fracturedStone(c, scanned) {
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform sampler2D wallStone, wallBeds; varying vec3 vBlock, vBlockUp;',
+        `#include <common>
+        uniform sampler2D stoneGrain, stoneField${fresh ? ', wallStone, wallBeds' : ''};
+        varying vec3 vBlock, vBlockUp;
+        float stoneHeight;`,
       )
       .replace(
         '#include <map_fragment>',
         `
         vec3 weight=abs(normalize(vBlockUp));
         weight*=weight;
+        vec3 scan=texture2D(map,vMapUv).rgb;
+        float grain=(texture2D(stoneGrain,vBlock.xy*.55).g*weight.z+texture2D(stoneGrain,vBlock.zy*.55+.32).g*weight.x
+                    +texture2D(stoneGrain,vBlock.xz*.55).g*weight.y)/.33;
+        stoneHeight=grain;
+        ${fresh ? `
         vec2 side=vec2((vBlock.x + .28*vBlock.z)*.23,(vBlock.y+.16*vBlock.z)*.225);
         vec2 back=vec2(vBlock.z*.22+.32,(vBlock.y+.16*vBlock.z)*.225);
         vec3 colour=texture2D(wallStone,side).rgb*weight.z
                     + texture2D(wallStone,back).rgb*weight.x
                     + texture2D(wallStone,vBlock.xz*.23).rgb*weight.y;
-        float fracture=dot(texture2D(map,vMapUv).rgb,vec3(.29,.58,.13));
+        float fracture=dot(scan,vec3(.29,.58,.13));
         vec3 beds=texture2D(wallBeds,vec2(vBlock.x+vBlock.z*.63,vBlock.y+.19*vBlock.x)/16.+.31).rgb;
         colour *= (0.68+0.62*smoothstep(.033,.33,fracture))*(1.-.31*beds.g*(1.-weight.y));
-        diffuseColor.rgb*=mix(colour,vec3(dot(colour,vec3(.27,.56,.17))),.32);
+        colour=mix(colour,vec3(dot(colour,vec3(.27,.56,.17))),.32)*(.6+.4*grain);` : `
+        vec3 colour=mix(scan,vec3(dot(scan,vec3(.3,.59,.11))),.5)*(.3+.7*grain);`}
+        // Lichen spreads in rings over the weathered top, moss in the damp below.
+        vec3 field=texture2D(stoneField,vBlock.xz*.11+vBlock.y*.07).rgb;
+        float spots=texture2D(stoneField,vBlock.xz*.9+vBlock.yy*.6).g;
+        float top=smoothstep(-.1,.7,normalize(vBlockUp).y);
+        colour=mix(colour,vec3(.27,.275,.225)*(.5+.5*grain),.75*top*smoothstep(.5,.62,spots*.6+field.r*.4));
+        diffuseColor.rgb*=colour;
       `,
+      )
+      // The grain also stands out of the surface.
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+        {
+          vec3 dx=dFdx(-vViewPosition), dy=dFdy(-vViewPosition);
+          vec3 r1=cross(dy,normal), r2=cross(normal,dx);
+          float det=dot(dx,r1);
+          float close=1.-smoothstep(18.,45.,vViewPosition.z);
+          normal=normalize(abs(det)*normal-sign(det)*.022*close*(dFdx(stoneHeight)*r1+dFdy(stoneHeight)*r2));
+        }`,
       );
   };
+  material.customProgramCacheKey = () => (fresh ? 'fresh-stone' : 'weathered-stone');
   return material;
 }
 
@@ -92,16 +164,17 @@ export function fieldstones(c) {
   const shapes = scans.map(unpack);
   const normal = c.texture('geology/fieldstone-normal', true);
   normal.colorSpace = THREE.NoColorSpace;
-  const material = new THREE.MeshStandardMaterial({
+  const scanned = new THREE.MeshStandardMaterial({
     map: c.texture('geology/fieldstone-faces', true),
     normalMap: normal,
     normalScale: new THREE.Vector2(0.78, 0.78),
     roughness: 0.97,
   });
   // The scans were taken in deep shade; these stones lie in open fields.
-  material.color.setScalar(1.8);
-  material.userData.range = 165;
-  material.userData.cellSize = 144;
+  scanned.color.setScalar(1.8);
+  scanned.userData.range = 165;
+  scanned.userData.cellSize = 144;
+  const weathered = weatheredStone(c, scanned, false), large = [];
   let fresh;
   const blockPalette = [0xdcd8ca, 0xe1ddd2, 0xe6d6c7, 0xd6d7cd, 0xcfccc5];
   const palette = [0xefdfc5, 0xd9d6c1, 0xd2c7ad, 0xf2e9d5, 0xcacdc0];
@@ -110,36 +183,35 @@ export function fieldstones(c) {
     const q = c.route.project(x, z);
     const radius = Math.max(sx, sz);
     if (q.offset < q.width / 2 + radius + 0.88) return;
-    // Sink the base to the lowest support along both axes so that a slab crossing a
-    // cut or ditch cannot hang horizontally in the air on its downhill side.
     const cs = Math.cos(angle),
       sn = Math.sin(angle);
     const dx = cs * sx * 0.56,
       dz = -sn * sx * 0.56;
     const vx = sn * sz * 0.56,
       vz = cs * sz * 0.56;
-    const ground = c.route.heightAt(x, z, q.distance);
-    const y = Math.min(
-      ground,
-      c.route.heightAt(x + dx, z + dz, q.distance),
-      c.route.heightAt(x - dx, z - dz, q.distance),
-      c.route.heightAt(x + vx, z + vz, q.distance),
-      c.route.heightAt(x - vx, z - vz, q.distance),
-    );
+    const height = (px, pz) => c.route.heightAt(px, pz, q.distance);
+    const ground = height(x, z);
+    const right = height(x + dx, z + dz), left = height(x - dx, z - dz);
+    const front = height(x + vx, z + vz), back = height(x - vx, z - vz);
+    // A large block settles into the slope of a cut or ditch. A small one is sunk
+    // to its lowest support, so that neither hangs in the air on the downhill side.
+    const settled = radius > 1.2;
+    const y = settled ? Math.min(ground, (right + left) / 2, (front + back) / 2) : Math.min(ground, right, left, front, back);
+    const lean = (rise, width) => (settled ? 0.85 * Math.atan(rise / (1.12 * width)) : 0);
     const tilt = (hash(seed, 9, 7) - 0.5) * 0.24;
     c.instance(
-      shapes[id],
-      freshFace ? (fresh ??= fracturedStone(c, material)) : material,
+      settled ? (large[id] ??= refined(shapes[id])) : shapes[id],
+      freshFace ? (fresh ??= weatheredStone(c, scanned, true)) : weathered,
       x,
-      y - sy * bury,
+      y - sy * (settled ? bury + 0.14 : bury),
       z,
       sx,
       sy,
       sz,
       angle,
       (freshFace ? blockPalette : palette)[Math.floor(hash(seed, 2, 18) * palette.length)],
-      tilt,
-      tilt * 0.47,
+      tilt - lean(front - back, sz),
+      tilt * 0.47 + lean(right - left, sx),
     );
     if (radius > 0.67 && q.offset < 27) c.route.obstacles.push({ x, z, radius: radius * 0.79 });
   }

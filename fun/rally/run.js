@@ -69,7 +69,7 @@ export function createTiming(route, start = 0) {
       if (next === gates.length) return;
       const gate = gates[next],
         d = state.distance;
-      if (d > gate + 10 || Math.abs(state.lateral) > route.sample(d).width / 2 + 2.5) return;
+      if (d > gate + 10 || Math.abs(state.lateral) > route.sample(d).width / 2 + 6) return;
       lastSafe = Math.max(lastSafe, Math.min(gate - 1, d));
       if (d >= gate) next++;
     },

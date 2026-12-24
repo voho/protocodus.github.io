@@ -66,7 +66,7 @@ if (!validEvent(event) || !carById(event.car)) event = startEvent();
 const painted = { ...read('liveries', {}) };
 let ghostChoice = read('ghost', 'target');
 let gearbox = read('gearbox', 'automatic');
-let braking = read('braking', matchMedia('(pointer: coarse)').matches ? 'aided' : 'driver');
+let help = read('help', matchMedia('(pointer: coarse)').matches || read('braking') === 'aided' ? 'full' : 'some');
 let { stage, reverse, condition, car } = choice;
 const rallyDone = () => event.times.length === LEGS.length;
 const legIndex = () => Math.min(event.times.length, LEGS.length - 1);
@@ -357,10 +357,10 @@ $('gearbox').addEventListener('change', (e) => {
   gearbox = e.target.value;
   save('gearbox', gearbox);
 });
-$('braking').value = braking;
-$('braking').addEventListener('change', (e) => {
-  braking = e.target.value;
-  save('braking', braking);
+$('help').value = help;
+$('help').addEventListener('change', (e) => {
+  help = e.target.value;
+  save('help', help);
 });
 // What there is to say about the car before the next leg.
 function carReport() {
@@ -756,7 +756,7 @@ const loadTips = [
   'Tip: Finish braking before crests. The road drops away fast behind them.',
   'Tip: Tap Handbrake (Space) on hairpins to rotate the nose cleanly around the apex.',
   'Tip: Press C to switch between the chase, cockpit, bonnet and bumper cameras · M mutes audio.',
-  'Tip: Too fast for the corners? Turn on help with braking under Controls.',
+  'Tip: Choose under Controls how much the car helps you to steer and brake.',
   'Tip: The finish report names your weakest sector. One button starts it on its own, with the ghost beside you.',
   'Tip: Watch the replay after the finish. Press P there to stop and take a picture.',
   'Tip: Water and ice lie where the springs cross the road in the woods. Cross them with the wheel straight.',
@@ -857,7 +857,7 @@ function start(practice = null) {
         // Damage slows the car in a rally. In a time trial it only shows.
         // Show the keys until the first finish.
         newcomer: !Object.keys(records).length,
-        getFit: () => ({ manual: gearbox === 'manual', aid: braking === 'aided', fragile: mode === 'rally', damage: mode === 'rally' ? damageBefore(event, session.leg) : null }),
+        getFit: () => ({ manual: gearbox === 'manual', help, fragile: mode === 'rally', damage: mode === 'rally' ? damageBefore(event, session.leg) : null }),
         getGhost: () => ghost,
         view: retainedView,
         sound,
@@ -947,7 +947,7 @@ document.addEventListener('click', (e) => {
   const kind = uiSounds.find(([, selector]) => e.target.closest(selector))?.[0];
   if (kind) sound.ui(kind);
 });
-for (const id of ['direction', 'ghost', 'level', 'gearbox', 'braking']) $(id).addEventListener('change', () => sound.ui('select'));
+for (const id of ['direction', 'ghost', 'level', 'gearbox', 'help']) $(id).addEventListener('change', () => sound.ui('select'));
 let hovered;
 document.addEventListener('pointerover', (e) => {
   if (e.pointerType !== 'mouse') return;
@@ -970,7 +970,7 @@ if (!navigator.connection?.saveData) {
     // The stage is about to ask for the same files itself.
     if (target.closest('#start')) return;
     for (const name of [
-      'flora/crowns-0', 'flora/crowns-1', 'flora/ground-plants', 'flora/branch-sprays', 'relief-ortho',
+      'flora/crowns-0', 'flora/crowns-1', 'flora/ground-plants', 'flora/branch-sprays', 'flora/grass-tufts', 'relief-ortho',
       'geology/tower-face', 'geology/fieldstone-normal', 'asphalt_02', 'forest_floor',
     ])
       fetch(`./world/${name}.webp`, { priority: 'low' }).then((response) => response.blob()).catch(() => {});

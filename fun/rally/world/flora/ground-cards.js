@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { partLeaves, thinLeafLighting } from './lighting.js';
+import { cutLeaves, thinLeafLighting } from './lighting.js';
 
 // One atlas and spatial batch cover herbs, flowers and small scrub. The yaw
 // of each instance identifies its tile; its silhouette faces the driver.
@@ -88,7 +88,7 @@ export function groundCards(ctx) {
       '#include <normal_fragment_begin>\nnormal*=faceDirection;',
     );
     thinLeafLighting(shader, 0.66);
-    partLeaves(shader);
+    cutLeaves(shader);
   };
   const tint = new THREE.Color();
   const grades = new Map();

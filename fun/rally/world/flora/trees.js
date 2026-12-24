@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ditherPhase } from '../daylight.js';
 
 const up = new THREE.Vector3(0, 1, 0);
 const east = new THREE.Vector3(1, 0, 0);
@@ -16,6 +17,29 @@ function finish(b) {
   g.computeVertexNormals();
   g.computeBoundingSphere();
   return g;
+}
+
+// Lights the crown as one volume. Every card faces away from the middle of the
+// crown, whichever way it is turned, and what is inside stands in the shade.
+function crown(wood, leaves) {
+  const box = new THREE.Box3().setFromBufferAttribute(leaves.attributes.position);
+  const middle = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+  middle.y -= size.y * 0.2;
+  const out = new THREE.Vector3(), card = new THREE.Vector3();
+  for (const part of [wood, leaves]) {
+    const { position, normal, color } = part.attributes;
+    for (let i = 0; i < position.count; i++) {
+      out.fromBufferAttribute(position, i).sub(middle).divide(size);
+      const shade = 0.42 + 0.66 * THREE.MathUtils.smoothstep(out.length(), 0.25, 0.95);
+      color.setXYZ(i, color.getX(i) * shade, color.getY(i) * shade, color.getZ(i) * shade);
+      if (part === wood) continue;
+      out.normalize();
+      card.fromBufferAttribute(normal, i);
+      out.addScaledVector(card, card.dot(out) < 0 ? -0.55 : 0.55).normalize();
+      normal.setXYZ(i, out.x, out.y, out.z);
+    }
+  }
+  return { wood, leaves };
 }
 
 export const speciesNames = ['oak', 'beech', 'pine', 'spruce'];
@@ -37,7 +61,7 @@ export function treePrototype(species, variation) {
   const barkTint = oak
     ? [1.08, 1.0, 0.85]
     : pine
-      ? [1.4, 1.06, 0.78]
+      ? [1.16, 1.04, 0.86]
       : spruce
         ? [0.96, 1.0, 0.86]
         : [1.3, 1.27, 1.18];
@@ -62,9 +86,11 @@ export function treePrototype(species, variation) {
           .addScaledVector(a, Math.cos(angle) * r)
           .addScaledVector(b, Math.sin(angle) * r);
         wood.p.push(v.x, v.y, v.z);
-        wood.uv.push((i / sides) * 1.5, dist * 9 + phase);
+        wood.uv.push((i / sides) * 2, dist * 10 + phase);
         const shade = 0.62 + 0.34 * THREE.MathUtils.smoothstep(point.y, 0, 0.38);
-        wood.c.push(barkTint[0] * shade, barkTint[1] * shade, barkTint[2] * shade);
+        // An old pine sheds its grey plates higher up and shows orange bark.
+        const bare = pine ? THREE.MathUtils.smoothstep(point.y, 0.16, 0.5) : 0;
+        wood.c.push(barkTint[0] * shade * (1 + 0.75 * bare), barkTint[1] * shade * (1 + 0.12 * bare), barkTint[2] * shade * (1 - 0.3 * bare));
         if (j && i) {
           const q = base + j * (sides + 1) + i;
           wood.i.push(q - sides - 2, q - sides - 1, q - 1, q - sides - 1, q, q - 1);
@@ -137,7 +163,7 @@ export function treePrototype(species, variation) {
         }
       }
     }
-    return { wood: finish(wood), leaves: finish(leaves) };
+    return crown(finish(wood), finish(leaves));
   }
   const trunkRadius = oak ? 0.033 : pine ? 0.022 : spruce ? 0.021 : 0.023;
   const leaderHeight = oak ? 0.77 : pine ? 0.89 : spruce ? 0.98 : 0.93,
@@ -172,19 +198,20 @@ export function treePrototype(species, variation) {
     return trunk[i].clone().lerp(trunk[i + 1], t * 9 - i);
   };
   if (spruce) {
-    for (let layer = 0; layer < 11; layer++) {
-      const t = layer / 11,
+    for (let layer = 0; layer < 13; layer++) {
+      const t = layer / 12,
         count = Math.round((asymmetric ? 6.3 : 8.4) - 3 * t);
       for (let j = 0; j < count; j++) {
         const a = phase + (j / count) * 6.283 + layer * 2.17 + rng() * 0.25;
         const base = fromTrunk((asymmetric ? 0.24 + 0.70 * t : 0.12 + 0.82 * t) + (rng() - 0.5) * 0.067);
-        const reach = 0.245 * (1 - 0.87 * t) * (0.82 + 0.32 * rng()) * (asymmetric ? 1 + .42 * Math.cos(a - phase) : 1),
+        const reach = 0.245 * (1 - 0.84 * t) * (0.82 + 0.32 * rng()) * (asymmetric ? 1 + .42 * Math.cos(a - phase) : 1),
           tip = base.clone().add(radial(a, reach, -0.006 + 0.038 * t));
         const mid = base.clone().lerp(tip, 0.58);
         mid.y -= reach * 0.19;
-        tube([base, mid, tip], [0.008 * (1 - 0.56 * t), 0.005 * (1 - 0.55 * t), 0.0014], 3);
-        for (let k = 0; k < 5; k++) {
-          const u = 0.22 + 0.69 * (k / 4),
+        tube([base, mid, tip], [0.004 * (1 - 0.56 * t), 0.0026 * (1 - 0.55 * t), 0.0009], 3);
+        const nodes = t > 0.6 ? 3 : 5;
+        for (let k = 0; k < nodes; k++) {
+          const u = 0.22 + 0.69 * (k / (nodes - 1)),
             node = base.clone().lerp(tip, u);
           for (const s of [-1, 1]) {
             spray(
@@ -226,7 +253,7 @@ export function treePrototype(species, variation) {
       const upturn = (oak ? 0.12 : pine ? 0.08 : 0.14) + 0.06 * rng();
       const elbow = joint.clone().add(radial(a + 0.23, reach * 0.39, upturn * 0.79));
       const arm = joint.clone().add(radial(a, reach, upturn));
-      const size = trunkRadius * (0.46 - 0.28 * t);
+      const size = trunkRadius * (0.36 - 0.22 * t);
       const shoulder = joint
         .clone()
         .lerp(elbow, 0.52)
@@ -237,26 +264,27 @@ export function treePrototype(species, variation) {
         .add(radial(a + 0.66, reach * 0.04, -0.013));
       tube([joint, shoulder, elbow, bend, arm], [size, size * 0.8, size * 0.61, size * 0.39, 0.0034], 5);
       for (let k = 0; k < (pine ? 4 : 5); k++) {
-        const u = 0.19 + k * 0.16,
+        const u = 0.02 + k * 0.2,
           sign = k % 2 === 0 ? 1 : -1;
         const shoot = elbow.clone().lerp(arm, u),
           b = a + sign * (0.55 + 0.66 * rng());
-        const stretch = (oak ? 0.13 : pine ? 0.1 : 0.115) * (0.8 + 0.45 * rng()) * (1 - 0.28 * t);
+        const stretch = (oak ? 0.105 : pine ? 0.085 : 0.095) * (0.8 + 0.45 * rng()) * (1 - 0.28 * t);
         const twig = shoot.clone().add(radial(b, stretch, 0.072 + rng() * 0.075));
         const kink = shoot
           .clone()
           .lerp(twig, 0.49)
           .add(radial(b + 0.75, 0.009, 0.004));
-        tube([shoot, kink, twig], [size * 0.43, 0.0042, 0.0014], 3);
-        const sprayCount = pine ? 7 : 6;
+        tube([shoot, kink, twig], [size * 0.4, 0.0026, 0.0009], 3);
+        // The last three leave from halfway, so that no bare rods show under the crown.
+        const sprayCount = 9;
         for (let m = 0; m < sprayCount; m++) {
           const angle = b + (m - (sprayCount - 1) * 0.5) * 0.68 + (rng() - 0.5) * 0.83;
-          const anchor = twig.clone().add(radial(angle, 0.009 + rng() * 0.027, (rng() - 0.5) * 0.036));
+          const anchor = (m < sprayCount - 3 ? twig : kink).clone().add(radial(angle, 0.009 + rng() * 0.027, (rng() - 0.5) * 0.036));
           const length = (pine ? 0.141 : oak ? 0.143 : 0.139) * (0.69 + rng() * 0.64) * (1 - 0.11 * t) * 1.12;
           spray(
             anchor,
             angle,
-            (pine ? 0.05 : 0.15) + rng() * (pine ? 0.86 : 1.27),
+            (pine ? -0.1 : -0.55) + rng() * (pine ? 1 : 1.9),
             length,
             length * (pine ? 0.90 : 0.82 + rng() * 0.49),
             (rng() - 0.5) * 2.95,
@@ -266,24 +294,23 @@ export function treePrototype(species, variation) {
       }
     }
     if (pine)
-      for (let j = 0; j < 8; j++) {
-        const base = fromTrunk(0.28 + j * 0.035),
+      for (let j = 0; j < 6; j++) {
+        const base = fromTrunk(0.28 + j * 0.05),
           a = phase + j * 2.4,
           mid = base.clone().add(radial(a, 0.047, 0.014)),
           tip = base.clone().add(radial(a + 0.15, 0.072 + 0.045 * rng(), -0.009 + 0.045 * rng()));
-        tube([base, mid, tip], [0.0084, 0.0047, 0.0015], 4);
+        tube([base, mid, tip], [0.0036, 0.0024, 0.0008], 4);
       }
   }
-  return { wood: finish(wood), leaves: finish(leaves) };
+  return crown(finish(wood), finish(leaves));
 }
 
 export function treeMaterials(texture) {
-  const norm = texture('flora/bark-normal');
+  const norm = texture('flora/furrowed-bark-normal');
   norm.colorSpace = THREE.NoColorSpace;
   const bark = new THREE.MeshStandardMaterial({
-    map: texture('flora/bark'),
+    map: texture('flora/furrowed-bark'),
     normalMap: norm,
-    normalScale: new THREE.Vector2(0.84, 0.84),
     roughness: 0.96,
     vertexColors: true,
     side: THREE.DoubleSide,
@@ -299,17 +326,23 @@ export function treeMaterials(texture) {
   return { bark, foliage };
 }
 
-// Complementary dither for the branch mesh and its baked silhouette. The
-// distant shadow pass uses only silhouettes (treeEye.w = 0).
-export function treeLodShader(shader, eye, distant, paired = 'true') {
+export const stillDither = { value: 0 };
+// Trades the branch mesh for its baked silhouette one clump of leaves at a time.
+// A plain dither over the whole crown shows as dots against a bright sky. The
+// silhouette comes first, so that the crown never opens in between. The
+// distant shadow pass uses only silhouettes (treeEye.w = 0). A shadow map is
+// redrawn now and then, so its dither must not depend on the frame.
+export function treeLodShader(shader, eye, distant, paired = 'true', phase = ditherPhase) {
   shader.uniforms.treeEye = { value: eye };
+  shader.uniforms.treePhase = phase;
   shader.vertexShader = shader.vertexShader
-    .replace('#include <common>', '#include <common>\nuniform vec4 treeEye; varying float vTreeLod;')
+    .replace('#include <common>', '#include <common>\nuniform vec4 treeEye; varying float vTreeLod; varying vec3 vTreeSpot;')
     .replace(
       '#include <begin_vertex>',
       `
     #include <begin_vertex>
     vec3 treeOrigin=(modelMatrix*instanceMatrix*vec4(0.,0.,0.,1.)).xyz;
+    vTreeSpot=position*13.;
     vTreeLod=${paired} ? smoothstep(treeEye.w - 14., treeEye.w, distance(treeEye.xyz,treeOrigin)) : 1.;`,
     );
   if (!distant) {
@@ -319,12 +352,14 @@ export function treeLodShader(shader, eye, distant, paired = 'true') {
     );
   }
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', '#include <common>\nvarying float vTreeLod;')
+    .replace('#include <common>', '#include <common>\nvarying float vTreeLod; varying vec3 vTreeSpot; uniform float treePhase;')
     .replace(
       '#include <alphatest_fragment>',
       `
     #include <alphatest_fragment>
-    float treeDither=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
-    if(${distant ? 'treeDither>=vTreeLod' : 'treeDither<vTreeLod'})discard;`,
+    float treeDither=fract(treePhase+52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+    vec3 clump=floor(vTreeSpot+.45*sin(vTreeSpot.yzx*1.7));
+    treeDither=mix(fract(sin(dot(clump,vec3(12.9898,78.233,37.719)))*43758.5453),treeDither,.06);
+    if(${distant ? 'treeDither>=vTreeLod*1.7' : 'treeDither<vTreeLod*1.7-.7'})discard;`,
     );
 }

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { partLeaves, thinLeafLighting } from './lighting.js';
+import { cutLeaves, thinLeafLighting } from './lighting.js';
 
 const up = new THREE.Vector3(0, 1, 0);
 const v = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -132,7 +132,7 @@ export function regrowthPlants(c) {
   foliage.userData.cellSize = 55;
   foliage.onBeforeCompile = (shader) => {
     thinLeafLighting(shader, 0.6, 'step(0.,vMapUv.x)');
-    partLeaves(shader);
+    cutLeaves(shader);
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <map_fragment>',
       `

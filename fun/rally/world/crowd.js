@@ -5,9 +5,9 @@ import * as THREE from 'three';
 import { makePaceNotes } from '../run.js';
 import { applyStageLighting, weather } from './daylight.js';
 
-const BODY = 0, LEFT = 1, RIGHT = 2, HEAD = 3, CAMERA = 4, FLAG = 5, UMBRELLA = 6;
+const BODY = 0, LEFT = 1, RIGHT = 2, HEAD = 3, CAMERA = 4, FLAG = 5, UMBRELLA = 6, WORN = 7;
 const JACKET = 0, TROUSERS = 1, SKIN = 2, HAIR = 3, SHOE = 4, WHITE = 5, RED = 6, BLUE = 7;
-const shoulder = [0.205, 1.42];
+const shoulder = [0.186, 1.41];
 
 function figure(far) {
   const positions = [], roles = [], indices = [];
@@ -46,17 +46,28 @@ function figure(far) {
     });
 
   for (const side of [-1, 1]) {
-    loft([[0.07, side * 0.1, -0.01, 0.052, 0.058], [0.3, side * 0.1, -0.015, 0.062, 0.07], [0.5, side * 0.095, 0.01, 0.064, 0.07], [0.92, side * 0.088, 0, 0.088, 0.105]], 7, BODY, TROUSERS);
-    loft([[0, side * 0.105, 0.045, 0.05, 0.13], [0.06, side * 0.105, 0.04, 0.052, 0.125], [0.11, side * 0.1, 0, 0.05, 0.07]], 7, BODY, SHOE);
-    const arm = side < 0 ? LEFT : RIGHT, x = side * shoulder[0], below = (y) => (y < 1.15 ? 1 : y < 1.17 ? 0.5 : 0);
-    loft([[0.9, x, 0, 0.038, 0.04], [1.13, x, 0, 0.047, 0.05], [1.16, x, 0, 0.05, 0.053], [1.4, x, 0, 0.058, 0.062], [1.46, x * 0.94, 0, 0.035, 0.045]], 6, arm, JACKET, below);
-    loft(ball(0.845, x, 0.01, 0.036, 0.065, 0.045), 6, arm, SKIN, below);
+    loft([[0.055, side * 0.104, -0.005, 0.068, 0.082], [0.12, side * 0.103, -0.01, 0.064, 0.077], [0.31, side * 0.101, -0.022, 0.069, 0.079], [0.47, side * 0.098, 0.006, 0.066, 0.073],
+      [0.53, side * 0.097, 0.012, 0.07, 0.077], [0.7, side * 0.093, 0.004, 0.083, 0.096], [0.88, side * 0.088, -0.005, 0.095, 0.118]], 10, BODY, TROUSERS);
+    loft([[0, side * 0.108, 0.042, 0.05, 0.133], [0.028, side * 0.108, 0.042, 0.053, 0.137], [0.06, side * 0.107, 0.034, 0.05, 0.12], [0.09, side * 0.104, 0.008, 0.048, 0.085], [0.14, side * 0.102, -0.015, 0.05, 0.056]], 9, BODY, SHOE);
+    const arm = side < 0 ? LEFT : RIGHT, x = side * shoulder[0], below = (y) => (y < 1.14 ? 1 : y < 1.18 ? 0.5 : 0);
+    loft([[0.905, x, 0.004, 0.04, 0.044], [0.93, x, 0.002, 0.046, 0.05], [1.05, x, 0, 0.05, 0.054], [1.12, x, 0, 0.055, 0.058], [1.16, x, 0, 0.056, 0.06], [1.2, x, 0, 0.055, 0.06], [1.33, x * 0.99, 0, 0.06, 0.068],
+      [1.39, x * 0.95, -0.002, 0.058, 0.068], [1.43, x * 0.86, -0.004, 0.049, 0.06], [1.455, x * 0.7, -0.006, 0.034, 0.045]], 9, arm, JACKET, below);
+    loft([[0.755, x * 0.99, 0.014, 0.008, 0.016], [0.785, x, 0.013, 0.015, 0.032], [0.82, x, 0.01, 0.018, 0.041], [0.86, x, 0.006, 0.02, 0.04], [0.91, x, 0.002, 0.022, 0.028]], 7, arm, SKIN, below);
+    loft([[0.8, x * 0.985, 0.056, 0.008, 0.009], [0.835, x * 0.985, 0.049, 0.011, 0.013], [0.87, x, 0.028, 0.012, 0.016]], 5, arm, SKIN, below);
+    loft(ball(1.658, side * 0.077, -0.004, 0.011, 0.03, 0.02), 6, HEAD, SKIN);
   }
-  loft([[0.83, 0, 0, 0.194, 0.138], [1.0, 0, 0, 0.178, 0.127], [1.2, 0, 0.005, 0.18, 0.125], [1.37, 0, 0, 0.2, 0.125], [1.46, 0, -0.005, 0.165, 0.095], [1.51, 0, -0.005, 0.07, 0.065]], 10, BODY, JACKET);
-  loft([[1.48, 0, 0, 0.05, 0.052], [1.57, 0, 0.005, 0.048, 0.05]], 7, HEAD, SKIN);
-  loft(ball(1.665, 0, 0.01, 0.076, 0.115, 0.094), 9, HEAD, SKIN);
-  loft(ball(1.662, 0, 0.104, 0.013, 0.024, 0.018), 5, HEAD, SKIN);
-  loft(ball(1.685, 0, -0.012, 0.086, 0.112, 0.1, -0.35, 1), 9, HEAD, HAIR);
+  loft([[0.79, 0, 0, 0.19, 0.146], [0.81, 0, 0, 0.196, 0.152], [0.9, 0, 0, 0.188, 0.144], [1.02, 0, 0.004, 0.177, 0.134], [1.14, 0, 0.008, 0.183, 0.138], [1.27, 0, 0.008, 0.192, 0.141], [1.36, 0, 0.002, 0.197, 0.13],
+    [1.41, 0, -0.004, 0.187, 0.114], [1.445, 0, -0.008, 0.156, 0.096], [1.472, 0, -0.01, 0.115, 0.084], [1.495, 0, -0.008, 0.084, 0.074], [1.545, 0, -0.004, 0.076, 0.073], [1.55, 0, -0.004, 0.06, 0.058]], 14, BODY, JACKET);
+  loft([[1.48, 0, -0.004, 0.052, 0.054], [1.59, 0, 0, 0.05, 0.054]], 8, HEAD, SKIN);
+  loft([[1.548, 0, 0.042, 0.022, 0.028], [1.562, 0, 0.034, 0.042, 0.052], [1.595, 0, 0.018, 0.06, 0.074], [1.635, 0, 0.01, 0.069, 0.086], [1.675, 0, 0.006, 0.073, 0.091], [1.715, 0, 0.002, 0.0735, 0.091], [1.752, 0, -0.004, 0.06, 0.076], [1.774, 0, -0.008, 0.03, 0.04]], 12, HEAD, SKIN);
+  loft([[1.628, 0, 0.094, 0.013, 0.01], [1.638, 0, 0.099, 0.0155, 0.018], [1.66, 0, 0.096, 0.01, 0.014], [1.69, 0, 0.09, 0.006, 0.008]], 6, HEAD, SKIN);
+  loft([[1.6, 0, -0.045, 0.05, 0.045], [1.64, 0, -0.03, 0.074, 0.074], [1.69, 0, -0.018, 0.0815, 0.087], [1.725, 0, -0.018, 0.0815, 0.088], [1.758, 0, -0.014, 0.071, 0.084], [1.784, 0, -0.014, 0.044, 0.056], [1.793, 0, -0.012, 0.015, 0.02]], 12, HEAD, HAIR);
+  // The peak of a cap, long hair, a hood on the back and a rucksack. Most
+  // people wear one or two of them.
+  loft([[1.712, 0, 0.1, 0.06, 0.062], [1.72, 0, 0.098, 0.064, 0.068], [1.728, 0, 0.09, 0.064, 0.064]], 9, WORN, HAIR, () => 1);
+  loft([[1.4, 0, -0.105, 0.062, 0.022], [1.47, 0, -0.092, 0.08, 0.04], [1.56, 0, -0.06, 0.084, 0.056], [1.66, 0, -0.03, 0.086, 0.078], [1.72, 0, -0.022, 0.082, 0.086]], 10, WORN, HAIR, () => 2);
+  loft([[1.36, 0, -0.142, 0.05, 0.02], [1.4, 0, -0.146, 0.1, 0.042], [1.45, 0, -0.128, 0.118, 0.058], [1.5, 0, -0.095, 0.104, 0.062], [1.53, 0, -0.07, 0.07, 0.045]], 10, WORN, JACKET, () => 3);
+  loft([[0.98, 0, -0.21, 0.1, 0.05], [1.0, 0, -0.215, 0.135, 0.078], [1.2, 0, -0.215, 0.14, 0.085], [1.38, 0, -0.2, 0.128, 0.07], [1.43, 0, -0.18, 0.08, 0.04]], 10, WORN, TROUSERS, () => 4);
   loft([[1.64, 0, 0.15, 0.065, 0.03], [1.72, 0, 0.15, 0.065, 0.03]], 4, CAMERA, SHOE);
   loft([[1.68, 0, 0.18, 0.035, 0.05], [1.681, 0, 0.18, 0.001, 0.05]], 6, CAMERA, SHOE);
   // The flag and the umbrella stand in the raised right hand.
@@ -92,7 +103,8 @@ function figure(far) {
 }
 
 // `look`: skin tone, pose (0 watching, 1 clapping, 2 arms up, 3 taking photos),
-// phase, and what is carried (1 a flag, 2 an umbrella when it rains).
+// phase, and what is carried (1 a flag, 2 an umbrella when it rains) plus a
+// quarter for a hat.
 const deform = `
   attribute vec3 role, jacket, trousers, hair;
   attribute vec4 look;
@@ -112,7 +124,7 @@ const deform = `
     float thrill = smoothstep(62., 16., away) * smoothstep(.04, .2, uCar.w);
     bool sheltering = look.w > 1.5 && uRain > .01;
     int part = int(role.x + .5);
-    float kind = look.y;
+    float kind = look.y, gaze = clamp(atan(ahead.x, ahead.z), -1.15, 1.15) * smoothstep(120., 60., away);
     if (part == 1 || part == 2) {
       float side = part == 1 ? -1. : 1.;
       float lift = -.12, spread = side * .09, elbow = -.25, inward = 0.;
@@ -126,8 +138,12 @@ const deform = `
       p = pivot + turnZ(turnX(p - pivot, lift), spread);
       n = turnZ(turnX(n, lift), spread);
       p.x -= side * inward * max(p.z, 0.);
+    } else if (part == 0 && p.y < .86) {
+      // Nobody stands with the feet together and level.
+      float leg = sign(p.x), drop = .86 - p.y;
+      p.x += leg * drop * .13 * fract(look.z * 3.7);
+      p.z += leg * drop * .22 * (fract(look.z * 5.3) - .5);
     } else if (part == 3) {
-      float gaze = clamp(atan(ahead.x, ahead.z), -1.15, 1.15) * smoothstep(120., 60., away);
       p.xz = turnY(p, gaze).xz;
       n = turnY(n, gaze);
     } else if (part == 4) {
@@ -141,6 +157,12 @@ const deform = `
         p.x += .07 * sin(beat * .5);
       }
     } else if (part == 6 && !sheltering) p = vec3(0., 1., 0.);
+    else if (part == 7) {
+      float who = fract(look.z * 7.31);
+      bool hat = fract(look.w) > .1, worn = role.z < 1.5 ? hat && who > .4 : role.z < 2.5 ? !hat && who < .4 : role.z < 3.5 ? who > .28 && who < .8 : who > .86;
+      if (!worn) p = vec3(0., 1.2, 0.);
+      else if (role.z < 2.5) { p.xz = turnY(p, gaze).xz; n = turnY(n, gaze); }
+    }
     // Shift the weight, bounce when the car comes, and step back from a wide one.
     p.x += .022 * sin(uTime * .9 + look.z * 20.) * p.y;
     p.y += thrill * step(1.5, kind) * step(kind, 2.5) * .07 * abs(sin(beat));
@@ -151,46 +173,74 @@ const deform = `
 
 // Faces, seams and prints are painted on by where a point sits on the body.
 const dress = `
+  vec3 at = vSpot;
+  int part = int(vWho.x + .5), dye = int(vWho.y + .5);
+  float who = fract(vWho.z * 7.31), cloth = 0.;
   {
-    vec3 at = vSpot;
-    int part = int(vWho.x + .5), dye = int(vWho.y + .5);
-    float who = fract(vWho.z * 7.31), front = step(0., at.z);
-    float soft = clamp(length(fwidth(at)) * 1.2, .0015, .05);
+    float front = step(0., at.z), soft = clamp(length(fwidth(at)) * 1.2, .0015, .05);
     #define BAND(v, middle, half_) (1. - smoothstep(half_ - soft * .5, half_ + soft * .5, abs(v - (middle))))
+    if (dye < 2) {
+      // Cloth bunches at the elbows, the waist, the knees and over the shoes.
+      vec3 fold = at * vec3(8., 24., 8.) + vec3(0., 13. * at.x * sin(who * 40.) + 9. * at.z, who * 50.);
+      float loose = part == 1 || part == 2 ? .45 + smoothstep(.16, .02, abs(at.y - 1.14))
+        : dye == 0 ? .35 + smoothstep(.3, .05, abs(at.y - .98)) : .3 + smoothstep(.16, .03, abs(at.y - .49)) + smoothstep(.2, .06, at.y);
+      float ridge = 1. - abs(2. * lump(fold) - 1.), crease = 1. - abs(2. * lump(fold * 2.3 + 7.) - 1.);
+      cloth = (ridge * ridge * .010 + crease * crease * .0035) * loose;
+      diffuseColor.rgb *= .84 + .3 * min(1., ridge * ridge * loose + .35);
+    }
     if (dye == 0) {
       bool steward = vDress.r > vDress.g * 8. && vDress.r > .35;
-      float folds = sin(at.y * 41. + sin(at.x * 17. + who * 9.) * 1.8) * sin(at.x * 13. + at.z * 9. + who * 20.);
-      diffuseColor.rgb *= 1. + .11 * folds;
       if (steward) {
         float tape = max(BAND(at.y, 1.04, .024), BAND(at.y, 1.24, .024));
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.62, .64, .6) * length(vDress), tape);
-      } else if (who < .3) {
+      } else if (who < .22) {
         diffuseColor.rgb = mix(diffuseColor.rgb, vDress.bgr * .8 + .12 * length(vDress), BAND(at.y, 1.27, .045));
-      } else if (who < .5) {
+      } else if (who < .42) {
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * .38, step(1.24, at.y));
+      } else if (who > .9) {
+        // Quilted jackets.
+        float quilt = abs(fract(at.y * 13.) - .5);
+        cloth += .012 * sqrt(1. - 4. * (.5 - quilt) * (.5 - quilt));
       }
       if (part == 0) {
-        diffuseColor.rgb *= 1. - .6 * BAND(at.x, 0., .006) * front;
-        diffuseColor.rgb *= 1. - .35 * max(BAND(at.y, .85, .02), step(1.455, at.y));
-        diffuseColor.rgb *= 1. - .45 * front * BAND(abs(at.x) - (at.y - 1.) * .3, .115, .005) * step(.93, at.y) * step(at.y, 1.06);
-      } else diffuseColor.rgb *= 1. - .4 * BAND(at.y, .915, .012);
+        float zip = BAND(at.x, 0., .006) * front, pocket = front * BAND(abs(at.x) - (at.y - 1.) * .3, .115, .005) * step(.93, at.y) * step(at.y, 1.06);
+        diffuseColor.rgb *= 1. - .55 * zip - .4 * pocket;
+        diffuseColor.rgb *= 1. - .3 * BAND(at.y, .825, .006);
+        cloth -= .006 * (zip + pocket + BAND(at.y, .825, .006));
+      } else diffuseColor.rgb *= 1. - .35 * BAND(at.y, .935, .008);
     } else if (dye == 1) {
-      diffuseColor.rgb *= 1. + .13 * sin(at.y * 47. + at.x * 23. + who * 12.) * smoothstep(.75, .25, abs(at.y - .5));
+      float seam = BAND(at.z, 0., .004);
+      diffuseColor.rgb *= 1. - .25 * seam;
+      // Worn paler over the thighs and the knees.
+      diffuseColor.rgb *= 1. + .3 * front * smoothstep(.35, .55, at.y) * smoothstep(.95, .6, at.y);
     } else if (dye == 2 && part == 3) {
       vec2 face = vec2(abs(at.x), at.y);
-      float ahead = smoothstep(.03, .06, at.z);
-      float eye = 1. - smoothstep(.75, 1.25, length((face - vec2(.031, 1.686)) / vec2(.0125, .0085)));
-      float brow = BAND(face.y, 1.708 - face.x * .06, .0045) * BAND(face.x, .031, .016);
-      float mouth = BAND(face.y, 1.619 + face.x * face.x * 5., .0042) * BAND(face.x, 0., .021);
-      float beard = step(.72, who) * smoothstep(1.648, 1.63, face.y) * (1. - .7 * mouth) * step(1.56, face.y);
-      diffuseColor.rgb *= 1. - .2 * smoothstep(1.6, 1.56, face.y);
-      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.3, .23, .2), beard * .8);
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.03, .022, .02), ahead * max(eye, brow * .75));
-      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.62, .3, .28), ahead * mouth);
-    } else if (dye == 3 && part == 3) {
-      // Bright heads wear knitted hats, with a turned-up brim.
-      diffuseColor.rgb *= .88 + .16 * sin(at.y * 420. * step(at.y, 1.68) + atan(at.x, at.z) * 46.);
-      diffuseColor.rgb *= mix(1., .72, BAND(at.y, 1.66, .016));
+      float ahead = smoothstep(.04, .07, at.z);
+      float socket = 1. - smoothstep(.4, 1.5, length((face - vec2(.031, 1.688)) / vec2(.02, .013)));
+      float eye = 1. - smoothstep(.6, 1.3, length((face - vec2(.031, 1.685)) / vec2(.0115, .0055)));
+      float brow = BAND(face.y, 1.706 - face.x * .08, .0045) * BAND(face.x, .031, .017);
+      float mouth = BAND(face.y, 1.613 + face.x * face.x * 4., .0045) * BAND(face.x, 0., .022);
+      float beard = step(.72, who) * smoothstep(1.645, 1.625, face.y) * (1. - .7 * mouth) * step(1.55, face.y);
+      float glasses = step(.42, who) * step(who, .6) * (1. - smoothstep(.85, 1.15, length((face - vec2(.032, 1.684)) / vec2(.024, .017)))) * step(.05, at.z);
+      vec3 blush = diffuseColor.rgb * vec3(1.03, .89, .87);
+      diffuseColor.rgb = mix(diffuseColor.rgb, blush, ahead * smoothstep(.03, .01, length(face - vec2(.042, 1.648))));
+      diffuseColor.rgb *= 1. - .3 * smoothstep(1.6, 1.55, face.y) - .22 * ahead * smoothstep(.02, .006, length(face - vec2(.006, 1.625)));
+      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.34, .27, .24), beard * .75);
+      diffuseColor.rgb *= 1. - ahead * socket * .38;
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.03, .022, .02), ahead * max(eye * .8, brow * .55));
+      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.72, .42, .4), ahead * mouth * .85);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.012), glasses);
+    } else if (dye == 3 && part != 6) {
+      float turn = atan(at.x, at.z), strand = lump(vec3(turn * 26., at.y * 14., who * 9.));
+      diffuseColor.rgb *= .72 + .5 * strand;
+      cloth = .003 * strand;
+      // A knitted hat with a turned-up brim, or a cap where the peak is worn.
+      if (vWho.w > .5 && part == 3) {
+        float edge = 1.715 - .035 * smoothstep(.02, -.07, at.z), brim = BAND(at.y, edge + .012, .012) * step(who, .4);
+        float knit = sin(turn * 58.) * step(who, .4);
+        diffuseColor.rgb = at.y < edge ? vec3(.045, .028, .018) * (.6 + strand) : vDress * (.92 + .1 * knit - .2 * brim);
+        cloth = .0012 * knit + .004 * brim;
+      }
     }
   }`;
 
@@ -206,18 +256,36 @@ function crowdMaterial(caps, uniforms) {
         vec3 posed = position;
         pose(posed, objectNormal);
         int dye = int(role.y + .5);
-        vDress = dye == 0 ? jacket : dye == 1 ? trousers : dye == 2 ? mix(vec3(.60, .40, .31), vec3(.26, .13, .08), look.x)
+        vDress = dye == 0 ? jacket : dye == 1 ? trousers : dye == 2 ? mix(vec3(.44, .265, .19), vec3(.20, .10, .062), look.x)
           : dye == 3 ? hair : dye == 4 ? vec3(.035) : dye == 5 ? vec3(.72) : dye == 6 ? vec3(.55, .03, .03) : vec3(.03, .09, .32);
         vSpot = position;
-        vWho = vec4(role.xy, look.z, look.y);
+        vWho = vec4(role.xy, look.z, step(.1, fract(look.w)));
         // Feet and shaded banks see less of the sky.
         vDress *= daylight * mix(.62, 1., smoothstep(0., 1.1, position.y));`)
       .replace('#include <begin_vertex>', 'vec3 transformed = posed;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\n#define STAGE_PEOPLE\nvarying vec3 vDress, vSpot; varying vec4 vWho;')
-      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = vDress;' + dress);
+      .replace('#include <common>', `#include <common>
+        #define STAGE_PEOPLE
+        varying vec3 vDress, vSpot;
+        varying vec4 vWho;
+        float grain(vec3 p) { p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+        float lump(vec3 p) {
+          vec3 i = floor(p), f = fract(p);
+          f = f * f * (3. - 2. * f);
+          vec2 o = vec2(1., 0.);
+          return mix(mix(mix(grain(i), grain(i + o.xyy), f.x), mix(grain(i + o.yxy), grain(i + o.xxy), f.x), f.y),
+            mix(mix(grain(i + o.yyx), grain(i + o.xyx), f.x), mix(grain(i + o.yxx), grain(i + o.xxx), f.x), f.y), f.z);
+        }`)
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = vDress;' + dress)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        {
+          vec3 dx = dFdx(-vViewPosition), dy = dFdy(-vViewPosition), across = cross(dy, normal), along = cross(normal, dx);
+          float det = dot(dx, across);
+          vec3 slope = (dFdx(cloth) * across + dFdy(cloth) * along) * sign(det) / max(1e-9, abs(det));
+          normal = normalize(normal - slope * smoothstep(34., 12., vViewPosition.z));
+        }`)
   };
-  material.customProgramCacheKey = () => 'rally-crowd-v2';
+  material.customProgramCacheKey = () => 'rally-crowd-v3';
   return material;
 }
 
@@ -229,13 +297,14 @@ function crowdDepth(uniforms) {
       .replace('#include <common>', '#include <common>\n' + deform)
       .replace('#include <begin_vertex>', 'vec3 transformed = position, unused = vec3(0.);\npose(transformed, unused);\nvDress = vSpot = vec3(0.);\nvWho = vec4(0.);');
   };
-  material.customProgramCacheKey = () => 'rally-crowd-depth-v2';
+  material.customProgramCacheKey = () => 'rally-crowd-depth-v3';
   return material;
 }
 
-const jackets = [0x8f2f2a, 0x2c4a75, 0xb98d35, 0x3c5c45, 0x23272e, 0xc9c5b8, 0x54415f, 0xa85a2e, 0x4a7078, 0x6a3a34, 0x4a4f3a, 0x93a5b2, 0x35373d, 0x66604f];
+const jackets = [0x8f2f2a, 0x2c4a75, 0xb98d35, 0x3c5c45, 0x23272e, 0xc9c5b8, 0x4b4552, 0xa85a2e, 0x4a676c, 0x6a3a34, 0x4a4f3a, 0x93a5b2, 0x35373d, 0x66604f];
 const lowers = [0x26324a, 0x1d1f24, 0x5a4a36, 0x3c4652, 0x6f6a5c, 0x2c3a2f];
-const hairs = [0x20150e, 0x3d2616, 0x6d4a26, 0xa58350, 0x15151a, 0xb8b4ac, 0xb3261e, 0x1f4e8c, 0xe8e4da];
+const hairs = [0x20150e, 0x3d2616, 0x6d4a26, 0x9a7a4c, 0x15151a, 0x8f8b84];
+const hats = [0x752c27, 0x2f4259, 0xb4afa4, 0x23262b, 0x4d5138, 0x96703a];
 const vest = 0xff5a0a;
 
 // Where to stand: [middle of the group, half-length, sides].
@@ -335,9 +404,10 @@ export function* gatherCrowd(c) {
       const carried = random(), mood = random();
       color.set(steward ? vest : pick(jackets)).toArray(data.jacket, i * 3);
       color.set(pick(lowers)).toArray(data.trousers, i * 3);
-      color.set(pick(hairs)).toArray(data.hair, i * 3);
+      const hat = random() < 0.42;
+      color.set(pick(hat ? hats : hairs)).toArray(data.hair, i * 3);
       const pose = steward ? 0 : mood < 0.24 ? 0 : mood < 0.5 ? 1 : mood < 0.8 ? 2 : 3;
-      data.look.set([random() ** 3, pose, random(), steward ? 0 : carried < 0.09 ? 1 : carried > 0.55 ? 2 : 0], i * 4);
+      data.look.set([random() ** 3, pose, random(), (steward ? 0 : carried < 0.09 ? 1 : carried > 0.55 ? 2 : 0) + (hat ? 0.25 : 0)], i * 4);
       data.daylight[i] = 0.5 + 0.5 * c.skylight.sample(a.x, a.z);
       if (pose > 0) flashes.push(a.x + Math.sin(facing) * 0.25, a.y + 1.6 * tall * child, a.z + Math.cos(facing) * 0.25, random());
     });

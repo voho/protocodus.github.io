@@ -1,6 +1,6 @@
 import { makeRouteMap } from './map.js';
 import { blendVehicle, createVehicle, stepVehicle, resetVehicle } from './physics.js';
-import { brakingAid } from './crew.js';
+import { driverHelp, turnWheel } from './controls.js';
 import { createTiming, noteWords, readNotes, stageTime } from './run.js';
 import { recordTrace, TRACE, traceStep } from './ghost.js';
 import { createRecorder, createReplay } from './replay.js';
@@ -104,7 +104,7 @@ export async function startRace({
   // How far a thumb on the steering buttons turns the wheel.
   let reach = 1;
   let keySteer = 0, shift = 0, shiftHeld = false;
-  let aid;
+  let help;
   // Metres flown since the car last touched the road.
   let flight = 0;
   let facts;
@@ -149,7 +149,7 @@ export async function startRace({
     timing = createTiming(route, practice?.lead);
     bestSplits = getBestSplits();
     ghost = getGhost();
-    aid = getFit().aid ? aid ?? brakingAid({ car, stage, route, condition }) : null;
+    help = driverHelp(getFit().help, { car, stage, route, condition });
     trace = [];
     record = createRecorder(getFit());
     Object.assign(state, createVehicle(car, stage, route, condition, record.fit));
@@ -430,12 +430,7 @@ export async function startRace({
     };
     const analog = pad?.axes[0] || 0;
     const digitalTarget = (Number(down('right')) - Number(down('left'))) * reach;
-    const speedFactor = clamp((Math.abs(state.speed) - 6) / 20, 0, 1);
-    const reversingOrCenter = digitalTarget === 0 || keySteer * digitalTarget < 0;
-    const rampRate = reversingOrCenter ? 14.0 : 8.5 - 3.3 * speedFactor;
-    if (dt > 0) keySteer += (digitalTarget - keySteer) * -Math.expm1(-rampRate * Math.min(dt, 0.1));
-    else keySteer = digitalTarget;
-    if (Math.abs(keySteer) < 0.002 && digitalTarget === 0) keySteer = 0;
+    keySteer = dt > 0 ? turnWheel(keySteer, digitalTarget, state.speed, dt) : digitalTarget;
     input.steer = clamp(
       keySteer +
         (Math.abs(analog) > 0.1 ? (analog - Math.sign(analog) * 0.1) / 0.9 : 0),
@@ -445,7 +440,7 @@ export async function startRace({
     input.throttle = Math.max(Number(down('throttle')), pad?.buttons[7]?.value || 0);
     input.brake = Math.max(Number(down('brake')), pad?.buttons[6]?.value || 0);
     input.handbrake = Number(down('handbrake') || !!pad?.buttons[0]?.pressed);
-    aid?.(state, input);
+    help?.(state, input);
     const change = Number(!!pad?.buttons[5]?.pressed) - Number(!!pad?.buttons[4]?.pressed);
     if (change && !shiftHeld) shift = change;
     shiftHeld = change !== 0;

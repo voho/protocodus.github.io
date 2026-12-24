@@ -72,7 +72,7 @@ export function rockMaterial(c) {
       vec2 country = vec2(vStone.x*.029+vStone.z*.037+vStone.y*.002,vStone.y*.008+vStone.z*.0025);
       vec3 stain = texture2D(stoneDeposit,country).rgb;
       float massive=smoothstep(.25,.76,formation.g*.45+stain.r*.34+vWeather.y*.18+formation.b*.16);
-      float beddingExposure=wall*(1.-.93*massive);
+      float beddingExposure=wall*(1.-.7*massive);
       float softBand = layer.g * beddingExposure;
       float iron = smoothstep(.49,.85,stain.r+.21*stain.b)*(.13+.87*layer.b)*wall;
       float crust = clamp(vWeather.y*(.36+1.53*smoothstep(.31,.71,stain.g+.12*stain.b))
@@ -88,18 +88,36 @@ export function rockMaterial(c) {
       float runoff=smoothstep(.38,.73,stain.g+.14*stain.r)*wall;
       face=mix(face,vec3(.46,.445,.415),.36*runoff);
       face *= vec3(1.12,1.12,1.10)*(1.+.11*weight.y);
-      face *= mix(vec3(1.),vec3(.31,.33,.36),crust*(1.-.47*runoff));
-      face *= mix(vec3(1.),vec3(1.16,.89,.75),smoothstep(.14,.77,iron));
+      face *= mix(vec3(1.),vec3(.31,.32,.33),crust*(1.-.47*runoff));
+      face *= mix(vec3(1.),vec3(1.1,.93,.8),smoothstep(.14,.77,iron));
+      // Black lichen runs down from the rim in long, uneven curtains.
+      float along3 = abs(surface.x) > abs(surface.z) ? vStone.z : vStone.x;
+      vec3 curtain = texture2D(stoneDeposit, vec2(along3*.13+vStone.y*.004, vStone.y*.011+.37)).rgb;
+      float patina = smoothstep(.44,.78,curtain.g*.62+vWeather.y*.42+.2*(matrixGrain-1.))*wall;
+      face *= mix(vec3(1.), vec3(.33,.335,.32), patina*.86);
+      // Beds part along thin open joints that come and go. Fewer, longer
+      // cracks cross them. The grain of the stone frays both.
+      float fray = .05*(matrixGrain-1.)+.10*(texture2D(stoneDeposit, vec2(along3, vStone.y)*.31).r-.5);
+      float bedLevel = level*.58+.3*sin(level*1.3+2.)+fray, bedId = floor(bedLevel);
+      float bedOpen = smoothstep(.40,.72,texture2D(stoneDeposit, vec2(along3*.047, bedId*.173)).g);
+      float parting = (1.-smoothstep(.004,.03*bedOpen+.005,abs(fract(bedLevel)-.04)))*bedOpen;
+      float jointLine = along3*.21+1.1*(texture2D(stoneDeposit, vec2(floor(along3*.21)*.31, vStone.y*.013)).r-.5)+fray*.4+.35*fract(sin(floor(bedId*.5)*17.3)*97.);
+      float jointOpen = smoothstep(.45,.75,texture2D(stoneDeposit, vec2(floor(jointLine)*.37, vStone.y*.031)).g);
+      float cracked = max(parting,(1.-smoothstep(.0,.014*jointOpen+.001,abs(fract(jointLine)-.5)))*jointOpen)*wall;
+      // The bed above a joint juts out a little and shades it.
+      float under = smoothstep(.22,.0,abs(fract(bedLevel)+.10-.04-step(.94,fract(bedLevel))))*bedOpen*wall;
+      face *= 1.-.22*under;
+      face *= 1.-.62*cracked;
       vec2 grainUV = vec2(vStone.x*.29 - vStone.z*.24, level*.35);
       vec3 pits = texture2D(erosionMap,grainUV+stain.rg*.05).rgb;
-      float eroded = smoothstep(.46,.77,stain.b+.20*vWeather.y)*wall;
+      float eroded = smoothstep(.56,.85,stain.b+.20*vWeather.y)*wall*.7;
       float socket=pits.g*eroded, lip=pits.b*eroded;
       face *= 1.-.49*socket+.15*lip;
       float seepage = smoothstep(.52, .88, layer.g) * smoothstep(.40, .82, stain.b) * beddingExposure;
       face *= 1.0 - 0.18 * seepage;
       vec3 moss = texture2D(rockMoss, vStone.xz*.27+vec2(level*.15,level*.23)).rgb;
       float shelf = smoothstep(-.08,.7,surface.y);
-      float damp = clamp(vWeather.x*(.44+1.1*stain.r)+shelf*stain.g*.17,0.,1.);
+      float damp = clamp(vWeather.x*(.62+1.2*stain.r)+shelf*stain.g*.3,0.,1.);
       float lichen = clamp((damp-.105)*1.38*(.69+.90*moss.g),0.,.74);
       face=mix(face,moss*vec3(.62,.65,.53),lichen);
       diffuseColor.rgb *= face;
@@ -127,7 +145,7 @@ export function rockMaterial(c) {
         detail += getTangentFrame(-vViewPosition,nonPerturbedNormal,roof)*vec3(ny.xy*.75,ny.z)*weight.y;
       }
       normal = normalize(detail);
-      float relief=(layer.r-.52)*.16*beddingExposure + (matrixGrain-1.)*.002*massive*wall - .034*socket + .010*lip;
+      float relief=(layer.r-.52)*.16*beddingExposure + (matrixGrain-1.)*.006*wall - .034*socket + .010*lip - .05*cracked + .05*smoothstep(0.,.5,fract(bedLevel))*bedOpen*wall;
       vec3 dx=dFdx(-vViewPosition), dy=dFdy(-vViewPosition);
       vec3 across=cross(dy,nonPerturbedNormal), along=cross(nonPerturbedNormal,dx);
       float det=dot(dx,across);
@@ -138,7 +156,7 @@ export function rockMaterial(c) {
       )
       .replace(
         '#include <aomap_fragment>',
-        '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= 1.-.46*socket-.34*softBand-.14*seepage;',
+        '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= (1.-.46*socket-.34*softBand-.14*seepage)*(1.-.6*cracked);',
       );
     if (advanced) {
       shader.fragmentShader = shader.fragmentShader.replace(
@@ -149,6 +167,6 @@ export function rockMaterial(c) {
       );
     }
   };
-  material.customProgramCacheKey = () => advanced ? 'bohemian-rock-adv' : 'bohemian-rock-base';
+  material.customProgramCacheKey = () => advanced ? 'bohemian-rock-adv-3' : 'bohemian-rock-base-3';
   return material;
 }

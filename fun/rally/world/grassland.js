@@ -4,52 +4,43 @@ import { MUSTARD, PLOUGHED, cropAt, groundWear, hash, noise, smooth } from './ge
 import { meadowAlbedo, meadowMoisture, woodrush } from './meadow.js';
 import { fieldMargins, grassSurfaceSteps } from './grass-surface.js';
 import { layFarmDrives } from './architecture/driveways.js';
-import { weather } from './daylight.js';
-import { thinLeafLighting } from './flora/lighting.js';
+import { stageAir, stageLight, stageUniforms, weather } from './daylight.js';
+import { cutLeaves } from './flora/lighting.js';
 import { woodlandHabitat } from './flora/habitat.js';
 import { pavementDistance } from '../road-surface.js';
 
 const chunkWidth = 24;
 const fieldWidth = 62;
 const farRange = 112;
-const density = 52; // blades per square metre in the foreground
-// Endpoints and midpoints of the blade retention curve in leafMaterial.
-// Always round up: the shader completes each fade before a prefix is dropped.
-const tiers = [
-  { fraction: 0.04, distance: 90 },
-  { fraction: 0.07, distance: 74 },
-  { fraction: 0.10, distance: 58 },
-  { fraction: 0.16, distance: 46 },
-  { fraction: 0.22, distance: 34 },
-  { fraction: 0.35, distance: 27 },
-  { fraction: 0.48, distance: 20 },
-  { fraction: 0.74, distance: 15 },
+// Tufts per square metre, each a card with a picture of some thirty blades.
+// They thin out with distance while the rest grow wider. Always round up:
+// the shader completes each fade before a prefix of the list is dropped.
+const tuftDensity = 24;
+const tuftTiers = [
+  { fraction: 0.13, distance: 90 },
+  { fraction: 0.17, distance: 72 },
+  { fraction: 0.21, distance: 55 },
+  { fraction: 0.28, distance: 42 },
+  { fraction: 0.36, distance: 30 },
+  { fraction: 0.49, distance: 23 },
+  { fraction: 0.61, distance: 16 },
+  { fraction: 0.82, distance: 12 },
   { fraction: 1, distance: 0 },
 ];
-// Close to the camera a dense low sward fills the ground between the tussocks.
-const turfDensity = 420;
-const turfTiers = [
-  { fraction: 0.2, distance: 24 },
-  { fraction: 0.32, distance: 18 },
-  { fraction: 0.55, distance: 12 },
-  { fraction: 0.8, distance: 7 },
-  { fraction: 1, distance: 0 },
-];
-const turfRange = 42;
+// Single modelled blades, only where one is wider than a pixel.
+const density = 52;
+const bladeRange = 14;
 const stride = 18;
 const farChunkWidth = 72;
 const farFieldWidth = 188;
 const farTuftRange = 275;
 
-// Every prefix of the distribution covers the complete square. Changing
-// level of detail removes stems throughout the field without exposing discs.
 function bladesPerCell(span) {
   const pos = [],
     normals = [],
     colors = [],
     roots = [],
     index = [];
-  const counts = [];
   const total = density * span * span;
   for (let i = 0; i < total; i++) {
     const random = (k) => hash(i, k, 825);
@@ -108,7 +99,6 @@ function bladesPerCell(span) {
         }
       }
     }
-    counts.push(index.length);
   }
   return {
     position: new THREE.Float32BufferAttribute(pos, 3),
@@ -116,110 +106,99 @@ function bladesPerCell(span) {
     color: new THREE.Float32BufferAttribute(colors, 3),
     bladeRoot: new THREE.Float32BufferAttribute(roots, 3),
     index: new THREE.Uint16BufferAttribute(index, 1),
-    limits: tiers.map((t) => counts[Math.max(0, Math.ceil(total * t.fraction) - 1)]),
-    // End index of each entire blade, including its optional seed head.
-    bladeEnds: counts,
+    limits: [index.length],
   };
 }
 
-function turfPerCell(span) {
+// Cards of painted grass. Every prefix of the list covers the complete square,
+// so a lower level of detail removes tufts throughout the field.
+function tuftsPerCell(span, count, short) {
   const pos = [],
     normals = [],
     colors = [],
+    uvs = [],
     roots = [],
     index = [];
-  const total = turfDensity * span * span;
-  for (let i = 0; i < total; i++) {
+  for (let i = 0; i < count; i++) {
     const random = (k) => hash(i, k, 1207);
-    const u = (0.5 + i * 0.754877666) % 1,
-      v = (0.5 + i * 0.569840296) % 1;
-    const angle = random(1) * Math.PI * 2,
-      ax = Math.cos(angle),
-      az = Math.sin(angle);
-    const height = 0.45 + random(2) * 0.75,
-      lean = 0.03 + random(3) * 0.11,
-      width = 0.006 + random(4) * 0.007;
-    const light = 0.86 + 0.42 * random(5),
-      pale = random(6) ** 2;
-    const vertex = (across, along, y, r, g, b) => {
-      pos.push(across * ax - along * az, y, across * az + along * ax);
-      normals.push(-az * 0.3 * y, 1, ax * 0.3 * y);
-      roots.push((u + random(7) * 0.03) % 1, (v + random(8) * 0.03) % 1, (i + 0.5) / total);
-      colors.push(r * light, g * light, b * light);
-    };
-    // Little daylight reaches the foot of a closed sward.
-    vertex(-width, 0, 0, 0.76, 0.78, 0.7);
-    vertex(width, 0, 0, 0.78, 0.8, 0.7);
-    vertex(0, lean, height, 1.22 + 0.38 * pale, 1.34 + 0.2 * pale, 1.12);
-    index.push(i * 3, i * 3 + 1, i * 3 + 2);
+    const u = (0.5 + i * 0.754877666 + random(7) * 0.1 / span) % 1,
+      v = (0.5 + i * 0.569840296 + random(8) * 0.1 / span) % 1;
+    const angle = random(1) * Math.PI * 2, lean = random(3) - 0.5;
+    // Two in five stand tall, the others fill the ground between them.
+    const turf = i % 5 < short ? 1 : 0, tile = Math.floor(random(4) * 4), mirror = random(5) < 0.5;
+    const tone = (turf ? 1.08 : 0.88) + 0.28 * random(6), warm = random(9) - 0.5;
+    for (const y of [0, 1])
+      for (const side of [0, 1]) {
+        pos.push(side - 0.5, y, lean);
+        normals.push(Math.cos(angle), Math.sin(angle), turf);
+        colors.push(tone * (1 + 0.16 * warm), tone, tone * (1 - 0.2 * warm));
+        uvs.push((tile + 0.01 + 0.98 * (mirror ? 1 - side : side)) / 4, (1 - turf + 0.012 + 0.98 * y) / 2);
+        roots.push(u, v, (i + 0.5) / count);
+      }
+    const base = i * 4;
+    index.push(base, base + 1, base + 2, base + 2, base + 1, base + 3);
   }
   return {
     position: new THREE.Float32BufferAttribute(pos, 3),
     normal: new THREE.Float32BufferAttribute(normals, 3),
     color: new THREE.Float32BufferAttribute(colors, 3),
+    uv: new THREE.Float32BufferAttribute(uvs, 2),
     bladeRoot: new THREE.Float32BufferAttribute(roots, 3),
     index: new THREE.Uint16BufferAttribute(index, 1),
-    limits: turfTiers.map((t) => Math.ceil(total * t.fraction) * 3),
+    limits: tuftTiers.map((t) => Math.ceil(count * t.fraction) * 6),
+    count,
   };
 }
 
-// Lightweight crossed-clump geometry for mid/far hillside & distant verge grass (~1.75 tri/m^2).
-function farTuftsPerCell(span) {
-  const pos = [],
-    normals = [],
-    colors = [],
-    roots = [],
-    index = [];
-  // Four separate leaves give a distant tussock gaps at its tip. The old
-  // pair of wide solid triangles was visible across the village hillsides.
-  const clumps = 7;
-  for (let i = 0; i < clumps; i++) {
-    const random = (k) => hash(i, k, 941);
-    const u = ((i + 0.5) * 0.754877666 + random(1) * 0.09) % 1;
-    const v = ((i + 0.5) * 0.569840296 + random(2) * 0.09) % 1;
-    const angle = random(3) * Math.PI * 2;
-    const height = 0.68 + random(4) ** 0.85 * 0.81;
-    const halfW = (0.029 + random(6) * 0.029) * (span * 0.25);
-    const pale = random(7),
-      golden = random(8) > 0.68,
-      light = 0.72 + 0.45 * random(11);
-    for (let blade = 0; blade < 4; blade++) {
-      const a = angle + blade * 2.4 + (random(12 + blade) - 0.5) * 0.55;
-      const ax = Math.cos(a),
-        az = Math.sin(a);
-      const lean = 0.09 + random(5 + blade) * 0.18;
-      const tip = height * (0.54 + random(19 + blade) * 0.65);
-      const base = pos.length / 3;
-      const pushVert = (across, along, y, r, g, b) => {
-        pos.push(across * ax - along * az, y, across * az + along * ax);
-        normals.push(-az * 0.36 * y, 1, ax * 0.36 * y);
-        roots.push(u, v, (i + 0.5) / clumps);
-        const l = 1 + (light - 1) * Math.min(y, 1);
-        colors.push(r * l, g * l, b * l);
-      };
-      pushVert(-halfW, 0, 0, 0.96, 0.96, 0.94);
-      pushVert(halfW, 0, 0, 0.97, 0.98, 0.94);
-      if (golden) pushVert(0, lean, tip * 1.14, 1.38 + 0.45 * pale, 1.16 + 0.14 * pale, 0.72);
-      else pushVert(0, lean, tip, 0.96 + 0.4 * pale, 1.07 + 0.18 * pale, 0.98);
-      index.push(base, base + 1, base + 2);
-    }
-  }
-  return {
-    position: new THREE.Float32BufferAttribute(pos, 3),
-    normal: new THREE.Float32BufferAttribute(normals, 3),
-    color: new THREE.Float32BufferAttribute(colors, 3),
-    bladeRoot: new THREE.Float32BufferAttribute(roots, 3),
-    index: new THREE.Uint16BufferAttribute(index, 1),
-  };
-}
-
-// Orientation is fixed at planting time. Reject an entire faded blade before
-// doing any lighting, wind animation or shadow and camera projection work.
-const patchShader = `
+// Grass is lit in the vertex shader: one tuft or blade takes its sun, shadow,
+// lamps and haze at its root, and a pixel only looks up its colour. Most blades
+// are thinner than a pixel, so lighting them per pixel would cost many times more
+// than all the ground below them. A blade that has faded out is dropped before
+// any of that work.
+const grassVertex = `
   attribute vec3 bladeRoot;
   attribute vec4 fieldCell, fieldBed, fieldGrowth, fieldColor;
   attribute vec2 fieldRotation;
   uniform float grassTime;
+  uniform vec4 uCarWake;
+  uniform sampler2D tReflections;
+  uniform float uEnvironment;
+  varying vec3 vLight, vAir, vViewPosition;
+  varying vec2 vMapUv;
+  #include <common>
+  #include <cube_uv_reflection_fragment>
+  #include <lights_pars_begin>
+  ${stageLight}
+  ${stageAir}
+  TRAMPLE
+  #if defined(USE_SHADOWMAP) && defined(SHADOWMAP_TYPE_PCF) && NUM_DIR_LIGHT_SHADOWS == 3
+    struct DirectionalLightShadow { float shadowIntensity; float shadowBias; float shadowNormalBias; float shadowRadius; vec2 shadowMapSize; };
+    uniform DirectionalLightShadow directionalLightShadows[3];
+    uniform highp sampler2DShadow directionalShadowMap[3];
+    uniform mat4 directionalShadowMatrix[3];
+    // One bilinear tap. The corners of a tuft blend between them.
+    float sunAt(vec3 spot) {
+      vec4 at = vec4(spot, 1.);
+      vec3 near = (directionalShadowMatrix[0] * at).xyz, edge = abs(near * 2. - 1.);
+      float sun = 1.;
+      if (max(edge.x, max(edge.y, edge.z)) < .95) {
+        sun = mix(1., texture(directionalShadowMap[0], near + vec3(0., 0., directionalLightShadows[0].shadowBias)), directionalLightShadows[0].shadowIntensity);
+      } else {
+        near = (directionalShadowMatrix[1] * at).xyz;
+        edge = abs(near * 2. - 1.);
+        float extent = max(edge.x, max(edge.y, edge.z));
+        if (extent < .99)
+          sun = mix(mix(1., texture(directionalShadowMap[1], near + vec3(0., 0., directionalLightShadows[1].shadowBias)), directionalLightShadows[1].shadowIntensity), 1., smoothstep(.78, .99, extent));
+      }
+      near = (directionalShadowMatrix[2] * at).xyz;
+      edge = abs(near * 2. - 1.);
+      if (directionalLightShadows[2].shadowIntensity > 0. && max(edge.x, max(edge.y, edge.z)) < .98)
+        sun *= mix(1., texture(directionalShadowMap[2], near), directionalLightShadows[2].shadowIntensity);
+      return sun;
+    }
+  #else
+    float sunAt(vec3 spot) { return mod(floor(fieldCell.w), 16.) / 15.; }
+  #endif
   // Gusts run over the fields in fronts, in step with the trees (flora/wind.js).
   float gustOver(vec2 at) {
     float swell=.5+.5*sin(dot(at,vec2(.048,.022))+grassTime*.89+.9*sin(at.y*.031));
@@ -229,147 +208,190 @@ const patchShader = `
   float interpolateTriangle(vec4 corners, vec2 uv) {
     return corners.x*(1.-max(uv.x,uv.y))+corners.w*min(uv.x,uv.y)
           +corners.y*max(0.,uv.x-uv.y)+corners.z*max(0.,uv.y-uv.x);
-  }`;
-const bladeBase = `
-  vec2 uv=fract(bladeRoot.xy+seed);
-  vec2 base=fieldCell.xy+uv*fieldCell.z;
-  float h=max(0.,interpolateTriangle(fieldGrowth,uv));
-  vec2 worldBase=base+modelMatrix[3].xz;
-  float distanceToEye=length(worldBase-cameraPosition.xz);`;
-const bladeFrame = `
-  if(h<0.002) {
-    gl_Position=vec4(2.,2.,2.,1.);
-    return;
   }
-  float y=interpolateTriangle(fieldBed,uv);
-  vec2 slope=uv.x>uv.y?vec2(fieldBed.y-fieldBed.x,fieldBed.w-fieldBed.y):
-                         vec2(fieldBed.w-fieldBed.z,fieldBed.z-fieldBed.x);
-  mat2 orientation=mat2(fieldRotation,vec2(-fieldRotation.y,fieldRotation.x));
-  vec2 leanNormal=orientation*normal.xz;
-  vec3 groundNormal=normalize(vec3(-slope.x,fieldCell.z,-slope.y));`;
+  // A leaf also passes light from behind on, as in flora/lighting.js.
+  vec3 throughLeaf(vec3 n, vec3 toLight, vec3 toEye) {
+    float incidence = dot(n, toLight), forward = max(0., -dot(toEye, toLight));
+    float rim = forward * forward * forward * .55;
+    return max(incidence, 0.) + .7 * (vec3(.94, 1.08, .68) * (max(-incidence, 0.) * (.56 + .44 * forward * forward) + .18 * (1. - abs(incidence)))
+      + vec3(1.06, 1.02, .70) * rim * (.45 + .55 * max(-incidence, .2)));
+  }
+  void main() {
+    // Translate the distribution on a torus independently in each square.
+    vec2 uv2 = fract(bladeRoot.xy + SEED);
+    vec2 base = fieldCell.xy + uv2 * fieldCell.z;
+    float h = max(0., interpolateTriangle(fieldGrowth, uv2));
+    vec2 worldBase = base + modelMatrix[3].xz;
+    float distanceToEye = length(worldBase - cameraPosition.xz);
+    GROWTH
+    float crushed = trampled(worldBase);
+    // Only the taller stems reach out of the snow.
+    h = max(0., h - .15 * uSnow) * (1. - .86 * crushed);
+    if (h < .004) {
+      gl_Position = vec4(2., 2., 2., 1.);
+      return;
+    }
+    float y = interpolateTriangle(fieldBed, uv2);
+    vec2 slope = (uv2.x > uv2.y ? vec2(fieldBed.y - fieldBed.x, fieldBed.w - fieldBed.y) : vec2(fieldBed.w - fieldBed.z, fieldBed.z - fieldBed.x)) / fieldCell.z;
+    vec3 groundNormal = normalize(vec3(-slope.x, 1., -slope.y));
+    mat2 turn = mat2(fieldRotation, vec2(-fieldRotation.y, fieldRotation.x));
+    float gust = gustOver(worldBase), rise = position.y;
+    vec2 shift = (vec2(.1, .04) * gust + vec2(.040, .012)) * h * rise * rise;
+    float drop = 0.;
+    vec2 fromCar = worldBase - uCarWake.xz;
+    float carDist = length(fromCar);
+    if (carDist < 4.5 && uCarWake.w > .03 && abs(y - uCarWake.y) < 3.) {
+      float push = (1. - smoothstep(.9, 4.5, carDist)) * uCarWake.w * h * rise;
+      shift += fromCar / max(carDist, .05) * .28 * push;
+      drop = .24 * push;
+    }
+    vec3 n;
+    SHAPE
+    vec3 world = vec3(base.x + shift.x, y - .014 + h * rise - drop, base.y + shift.y) + modelMatrix[3].xyz;
 
-// How many blades stand at each distance, and how tall.
-const bladeGrowth = `
-        float keep=mix(.48,1.,1.-smoothstep(10.,20.,distanceToEye))
-                   -.26*smoothstep(20.,34.,distanceToEye)
-                   -.12*smoothstep(34.,58.,distanceToEye)
-                   -.06*smoothstep(58.,90.,distanceToEye);
-        float emergence=1.-smoothstep(keep-.05,keep,bladeRoot.z);
-        h*=emergence*(1.-smoothstep(90.,110.,distanceToEye));`;
-const turfGrowth = `
-        float keep=1.05-.25*smoothstep(3.,7.,distanceToEye)
-                   -.25*smoothstep(7.,12.,distanceToEye)
-                   -.23*smoothstep(12.,18.,distanceToEye)
-                   -.12*smoothstep(18.,24.,distanceToEye);
-        h=min(h*1.7,.075+.085*fract(bladeRoot.z*37.7))*(1.-smoothstep(keep-.05,keep,bladeRoot.z))
-          *(1.-smoothstep(26.,40.,distanceToEye));`;
+    vec3 albedo = color * fieldColor.rgb * (1. + mix(.06, .24, smoothstep(.12, .5, h)) * clamp(gust, -1., 1.2) * rise) * (1. - .55 * crushed);
+    // Little light reaches the feet of a deep sward.
+    albedo *= 1. - (1. - rise) * .62 * smoothstep(.06, .5, h);
+    albedo = mix(albedo, vec3(dot(albedo, vec3(.3, .6, .1))), .3 * uWet) * (1. - .34 * uWet);
+    if (uSnow > 0.) {
+      float drift = snowNoise(world.xz * .55) * .6 + snowNoise(world.xz * 2.3 + world.y) * .4;
+      albedo = mix(albedo, mix(vec3(.70, .76, .85), vec3(.86, .88, .90), drift) * SNOWFILL, uSnow * smoothstep(.3, .62, n.y + (drift - .5) * .55));
+    }
+    vec3 offset = world - cameraPosition, toEye = -normalize(offset), sky = ambientLightColor;
+    #if NUM_HEMI_LIGHTS > 0
+      sky += mix(hemisphereLights[0].groundColor, hemisphereLights[0].skyColor, .5 + .5 * n.y);
+    #endif
+    sky += PI * uEnvironment * textureCubeUV(tReflections, n, 1.).rgb;
+    // Cool under the canopy, a little less so than the ground (car-occlusion.js).
+    sky *= mix(vec3(.60, .71, .80), vec3(1.05, 1., .98), floor(fieldCell.w / 16.) / 63.);
+    vec3 sun = vec3(0.);
+    #if NUM_DIR_LIGHTS > 0
+      // The other lights only cast shadows.
+      for (int i = 0; i < NUM_DIR_LIGHTS; i++) sun += directionalLights[i].color;
+      sun *= cloudSun(worldBase);
+      if (dot(sun, sun) > 0.) sun *= sunAt(vec3(world.x, world.y + .05, world.z)) * throughLeaf(n, uSunDir, toEye);
+    #endif
+    vec4 mvPosition = viewMatrix * vec4(world, 1.);
+    vec3 lampFrom, lamp = lampLight(mvPosition.xyz, lampFrom);
+    if (lamp.r > .001) sun += lamp * throughLeaf(normalize(mat3(viewMatrix) * n), lampFrom, normalize(-mvPosition.xyz));
+    vec4 air = airTowards(offset, world.y);
+    vLight = albedo * RECIPROCAL_PI * (sky + sun) * (1. - air.a);
+    vAir = air.rgb * air.a;
+    vViewPosition = -mvPosition.xyz;
+    gl_Position = projectionMatrix * mvPosition;
+  }`;
 
-function leafMaterial(wind, carWake, trample, advanced = false, turf = false) {
-  const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-  material.customProgramCacheKey = () => `grass ${advanced} ${turf}`;
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.grassTime = wind;
-    shader.uniforms.uCarWake = carWake;
-    shader.uniforms.uTrample = trample.uniform;
-    shader.uniforms.uSnowCover = weather.snow;
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        '#include <common>',
-        `#include <common>
-        ${patchShader}
-        uniform vec4 uCarWake;
-        uniform float uSnowCover;
-        ${trample.glsl}`,
-      )
-      .replace(
-        '#include <beginnormal_vertex>',
-        `#include <beginnormal_vertex>
-        // Translate the distribution on a torus independently in each square.
-        vec2 seed=vec2(fieldCell.w,fieldColor.w);
-        ${bladeBase}
-        ${turf ? turfGrowth : bladeGrowth}
-        float crushed=trampled(worldBase);
-        // Only the taller stems reach out of the snow.
-        h=max(0.,h-.15*uSnowCover)*(1.-.86*crushed);
-        ${bladeFrame}
-        float gust=gustOver(worldBase);
-        vec3 bladeNormal=normalize(groundNormal + vec3(leanNormal.x*2.1-gust*.12, .02, leanNormal.y*2.1-gust*.04));
-        // Short turf takes the light of the ground it covers.
-        objectNormal=normalize(mix(groundNormal,bladeNormal,smoothstep(.0,.64,position.y)*smoothstep(.04,.4,h)));`,
-      )
-      .replace('#include <color_vertex>', '#include <color_vertex>\nvColor.rgb*=fieldColor.rgb;')
-      .replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-        vColor.rgb*=(1.+mix(.06,.24,smoothstep(.12,.5,h))*clamp(gust,-1.,1.2)*min(1.,position.y))*(1.-.55*crushed);
-        float widen = 1.0 + ${turf ? 'smoothstep(5., 26., distanceToEye) * 2.2' : 'smoothstep(18., 112., distanceToEye) * 2.5'};
-        vec2 bend=orientation*(position.xz*widen)*clamp(h*3.1,.8,1.8);
-        vec2 wiggle=(vec2(.1,.04)*gust+vec2(.040,.012))*h*position.y*position.y;
-        float wakeDrop=0.;
-        ${advanced ? `
-        if (uCarWake.w > 0.03) {
-          vec2 fromCar = worldBase - uCarWake.xz;
-          float carDist = length(fromCar);
-          if (carDist < 4.5 && abs(y - uCarWake.y) < 3.0) {
-            float push = (1.0 - smoothstep(0.9, 4.5, carDist)) * uCarWake.w;
-            vec2 dir = fromCar / max(carDist, 0.05);
-            wiggle += dir * (0.28 * push * h * position.y);
-            wakeDrop = 0.24 * push * h * position.y;
-          }
-        }` : ''}
-        transformed=vec3(base.x+bend.x+wiggle.x,y-.014+h*position.y-wakeDrop,base.y+bend.y+wiggle.y);`,
-      );
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <normal_fragment_begin>',
-      '#include <normal_fragment_begin>\nnormal*=faceDirection;',
-    );
-    thinLeafLighting(shader, 0.71);
-  };
+// Poor ground carries fewer and slimmer tufts, not flatter ones.
+const rich = 'float rich = mix(.4, 1., smoothstep(.04, .17, h));';
+const poor = 'smoothstep(0., .02, h - .1 * fract(bladeRoot.z * 91.7))';
+// The distance at which each blade or tuft fades, from its rank in the list.
+const growth = {
+  blades: 'h *= 1. - smoothstep(8., 14., distanceToEye);',
+  tufts: `
+    float keep = 1. - .4 * smoothstep(8., 16., distanceToEye) - .25 * smoothstep(16., 30., distanceToEye)
+      - .15 * smoothstep(30., 55., distanceToEye) - .08 * smoothstep(55., 90., distanceToEye);
+    ${rich}
+    float turf = normal.z, wider = 1. + 1.2 * smoothstep(8., 70., distanceToEye);
+    h = ${poor} * mix(max(h * 1.12, .1), (.09 + .07 * fract(bladeRoot.z * 37.7)) * (.5 + .5 * wider), turf) * (1. - smoothstep(keep - .05, keep, bladeRoot.z)) * (1. - smoothstep(90., 110., distanceToEye));`,
+  far: `
+    // Fade in where the near tufts thin out, and all over the open hillsides.
+    ${rich}
+    float turf = 0.;
+    h = ${poor} * max(h * 1.25, .16) * smoothstep(mix(44., 10., fieldColor.w), mix(72., 20., fieldColor.w), distanceToEye) * (1. - smoothstep(230., 272., distanceToEye));
+    // Half of them are gone at 130 m, and the others wider.
+    h *= 1. - smoothstep(0., .1, bladeRoot.z - 1. + .5 * smoothstep(75., 125., distanceToEye));`,
+};
+const shape = {
+  blades: `
+    vec2 across = turn * position.xz * clamp(h * 3.1, .8, 1.8);
+    vec2 lean = turn * normal.xz;
+    vec3 bladeNormal = normalize(groundNormal + vec3(lean.x * 2.1 - gust * .12, .02, lean.y * 2.1 - gust * .04));
+    n = normalize(mix(groundNormal, bladeNormal, smoothstep(0., .64, rise) * smoothstep(.04, .4, h)));
+    shift += across;`,
+  // A card turns half way towards the eye, so it is never seen on edge and few
+  // of them cover the ground. Its corners follow the slope. The light falls on
+  // it as on a round tuft.
+  tufts: `
+    vec2 side = turn * normal.xy, eye = normalize(cameraPosition.xz - worldBase + vec2(1e-4));
+    vec2 wide = vec2(-eye.y, eye.x);
+    side = normalize(side + wide * (dot(side, wide) < 0. ? -.9 : .9));
+    float width = WIDTH;
+    vec2 across = side * position.x * width;
+    y += dot(slope, across);
+    vec2 back = vec2(-side.y, side.x);
+    shift += across + back * position.z * h * rise * .9;
+    // Seen from above it leans back, so that its picture stays in view.
+    shift -= eye * h * rise * clamp((cameraPosition.y - y) / max(distanceToEye, .5), 0., 1.) * mix(.45, 1.1, turf);
+    n = normalize(groundNormal * 1.3 + vec3(across.x / width * 1.5 + eye.x * .45 - gust * .1, .1, across.y / width * 1.5 + eye.y * .45));
+    vMapUv = uv;`,
+};
+
+const grassFragment = `
+  uniform sampler2D map;
+  varying vec3 vLight, vAir, vViewPosition;
+  varying vec2 vMapUv;
+  #include <common>
+  #include <alphatest_pars_fragment>
+  void main() {
+    vec4 diffuseColor = vec4(1.);
+    #ifdef TUFTS
+      diffuseColor = texture2D(map, vMapUv);
+      diffuseColor.rgb *= 2.;
+      #include <alphatest_fragment>
+    #endif
+    gl_FragColor = vec4(diffuseColor.rgb * vLight + vAir, 1.);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }`;
+
+function grassMaterial(ctx, kind) {
+  const cards = kind !== 'blades';
+  const material = new THREE.ShaderMaterial({
+    name: 'Grass ' + kind,
+    side: THREE.DoubleSide,
+    vertexColors: true,
+    lights: true,
+    alphaTest: cards ? 0.42 : 0,
+    defines: {
+      ...(cards && { TUFTS: '' }),
+      // The layout of the baked reflections, 768 x 1024.
+      ENVMAP_TYPE_CUBE_UV: '',
+      CUBEUV_TEXEL_WIDTH: 1 / 768,
+      CUBEUV_TEXEL_HEIGHT: 1 / 1024,
+      CUBEUV_MAX_MIP: '8.0',
+    },
+    uniforms: {
+      ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),
+      ...stageUniforms,
+      map: { value: cards ? ctx.texture('flora/grass-tufts', true) : null },
+      alphaTest: { value: 0.42 },
+      tReflections: weather.reflections,
+      uEnvironment: weather.environment,
+      grassTime: ctx.windTime,
+      uCarWake: ctx.carWake,
+      uTrample: ctx.trample.uniform,
+    },
+    vertexShader: grassVertex
+      .replace('TRAMPLE', ctx.trample.glsl)
+      // Neighbouring squares take their seed from the table. The far ones keep it for the hillsides.
+      .replace('SEED', kind === 'far' ? 'vec2(fieldCell.w, fract(fieldCell.w * 17.31))' : 'vec2(fieldCell.w, fieldColor.w)')
+      .replace('GROWTH', growth[kind])
+      .replace('SNOWFILL', cards ? '1.1' : '1.')
+      .replace('SHAPE', shape[cards ? 'tufts' : 'blades'])
+      .replace('WIDTH', kind === 'far' ? 'rich * min(.8 + 1.1 * h, h * 2.8) * (1. + .7 * smoothstep(70., 160., distanceToEye))' : 'rich * min(mix(.3 + .55 * h, .42, turf) * wider, h * 2.8)'),
+    fragmentShader: grassFragment,
+  });
+  if (cards) material.onBeforeCompile = cutLeaves;
   return material;
 }
 
-function farTuftMaterial(wind) {
-  const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.grassTime = wind;
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        '#include <common>',
-        `#include <common>
-        ${patchShader}`,
-      )
-      .replace(
-        '#include <beginnormal_vertex>',
-        `#include <beginnormal_vertex>
-        vec2 seed=vec2(fieldCell.w,fract(fieldCell.w*17.31));
-        ${bladeBase}
-        // Inside fieldWidth fade tufts in where near blades thin out; outside fieldWidth show on open hillsides.
-        float inFade=smoothstep(mix(44.,10.,fieldColor.w),mix(72.,20.,fieldColor.w),distanceToEye);
-        float outFade=1.-smoothstep(230.,272.,distanceToEye);
-        h*=(1.0+0.38*fieldColor.w)*inFade*outFade;
-        ${bladeFrame}
-        float gust=gustOver(worldBase);
-        vec3 bladeNormal=normalize(groundNormal + vec3(leanNormal.x*1.6-gust*.1, .08, leanNormal.y*1.6));
-        objectNormal=normalize(mix(groundNormal,bladeNormal,smoothstep(.0,.7,position.y)));`,
-      )
-      .replace('#include <color_vertex>', '#include <color_vertex>\nvColor.rgb*=fieldColor.rgb;')
-      .replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-        vColor.rgb*=(1.+mix(.06,.24,smoothstep(.12,.5,h))*clamp(gust,-1.,1.2)*min(1.,position.y));
-        float widen=1.0+smoothstep(35.,210.,distanceToEye)*1.15;
-        vec2 bend=orientation*(position.xz*widen)*clamp(h*2.2,0.65,2.2);
-        vec2 wiggle=vec2(.08,.032)*gust*h*position.y*position.y;
-        transformed=vec3(base.x+bend.x+wiggle.x,y-.025+h*position.y,base.y+bend.y+wiggle.y);`,
-      );
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <normal_fragment_begin>',
-      '#include <normal_fragment_begin>\nnormal*=faceDirection;',
-    );
-    thinLeafLighting(shader, 0.64);
-  };
-  return material;
-}
+// One draw per level of detail and size of square, filled again when the view moves.
+const layer = (shapes, levels, material) => ({
+  shapes,
+  levels,
+  material,
+  buckets: shapes.map((shape) => shape && levels.map(() => ({ meshes: [], count: 0 }))),
+});
 
 export function placeGrassland(ctx) {
   return finishSteps(placeGrasslandSteps(ctx));
@@ -381,12 +403,11 @@ export function* placeGrasslandSteps(ctx) {
     ground = yield* grassSurfaceSteps(ctx);
   yield* layFarmDrives(ctx, ground);
   ctx.drivingGround = ground;
-  const material = leafMaterial(ctx.windTime, ctx.carWake, ctx.trample, Boolean(ctx.caps?.advanced)),
-    turfMaterial = leafMaterial(ctx.windTime, ctx.carWake, ctx.trample, Boolean(ctx.caps?.advanced), true),
-    farMat = farTuftMaterial(ctx.windTime),
-    prototypes = [null, bladesPerCell(1), bladesPerCell(2)],
-    turfPrototypes = [null, turfPerCell(1), turfPerCell(2)],
-    farProto = farTuftsPerCell(4);
+  const material = grassMaterial(ctx, 'tufts'),
+    farMat = grassMaterial(ctx, 'far'),
+    blades = layer([null, bladesPerCell(1), bladesPerCell(2)], [{ distance: 0 }], grassMaterial(ctx, 'blades')),
+    tufts = layer([null, tuftsPerCell(1, tuftDensity, 3), tuftsPerCell(2, tuftDensity * 4, 3)], tuftTiers, material),
+    farProto = tuftsPerCell(4, 12, 1);
   const tint = new THREE.Color(),
     crop = {},
     rendered = [],
@@ -399,9 +420,11 @@ export function* placeGrasslandSteps(ctx) {
       rim = pavementDistance(x, z, p, route.length) - p.width * 0.5;
     const y = ground(x, z, p);
     const fence = margins.fenceDistance(x, z);
-    const clearance = Math.min(rim - 0.36 + 0.62 * smooth(0.46, 0.76, noise(x * 0.55, z * 0.55, 871)), margins.clearance(x, z));
+    const clearance = Math.min(rim - 0.3 + 0.66 * smooth(0.34, 0.68, noise(x * 0.55, z * 0.55, 871)), margins.clearance(x, z));
+    // Below the ground by as much as the sward rises on the other side, so it
+    // ends at the edge itself and not a stride before it.
     if (clearance <= 0 || p.offset > outerWidth + 3)
-      return { y, h: -0.42, shade: 0, wooded: 0, margin: rim, fence, offset: p.offset };
+      return { y, h: Math.max(-0.42, Math.min(0, clearance) * 0.3), shade: 0, wooded: 0, margin: rim, fence, offset: p.offset };
     const shade = ctx.shadeAt(x, z),
       moisture = meadowMoisture(x, z);
     const patch = noise(x * 0.087, z * 0.1, 533),
@@ -433,7 +456,7 @@ export function* placeGrasslandSteps(ctx) {
 
   function patchGeometry(shape, table) {
     const g = new THREE.InstancedBufferGeometry();
-    for (const attr of ['position', 'normal', 'color', 'bladeRoot']) g.setAttribute(attr, shape[attr]);
+    for (const attr of ['position', 'normal', 'color', 'uv', 'bladeRoot']) if (shape[attr]) g.setAttribute(attr, shape[attr]);
     g.setIndex(shape.index);
     g.instanceCount = table.length / stride;
     const data = new THREE.InstancedInterleavedBuffer(table, stride);
@@ -459,6 +482,10 @@ export function* placeGrasslandSteps(ctx) {
       const turn = table[at + 3] * Math.PI * 2;
       table[at + 16] = Math.cos(turn);
       table[at + 17] = Math.sin(turn);
+      // The seed is a fraction. Above it, in sixteenths, go the open sky over the
+      // square and, where there are no shadow maps, the sun that reaches it.
+      const x = cx + row[0] + row[2] / 2, z = cz + row[1] + row[2] / 2, { sample } = ctx.skylight;
+      table[at + 3] += Math.round(63 * sample(x, z)) * 16 + Math.round(15 * sample(x, z, 1));
       for (let k = 4; k < 8; k++) {
         low = Math.min(low, row[k]);
         high = Math.max(high, row[k] + Math.max(0, row[k + 4]) * 1.7);
@@ -537,9 +564,8 @@ export function* placeGrasslandSteps(ctx) {
     for (const span of [1, 2]) {
       const rows = groups[span];
       if (!rows.length) continue;
-      const shape = prototypes[span];
-      const mesh = makeInstancedGrassMesh(shape, rows, material, cx, cz, chunkWidth, 'Meadow grass', farRange);
-      rendered.push({ mesh, shape, span, x: cx + chunkWidth / 2, z: cz + chunkWidth / 2 });
+      const mesh = makeInstancedGrassMesh(tufts.shapes[span], rows, material, cx, cz, chunkWidth, 'Meadow grass', farRange);
+      rendered.push({ mesh, shape: tufts.shapes[span], span, x: cx + chunkWidth / 2, z: cz + chunkWidth / 2 });
     }
   }
 
@@ -635,14 +661,6 @@ export function* placeGrasslandSteps(ctx) {
   const _camFwd = new THREE.Vector3();
   const halfDiag = chunkWidth * 0.71;
   const farHalfDiag = farChunkWidth * 0.71;
-  const layer = (shapes, levels, mat) => ({
-    shapes,
-    levels,
-    material: mat,
-    buckets: shapes.map((shape) => shape && levels.map(() => ({ meshes: [], count: 0 }))),
-  });
-  const sward = layer(prototypes, tiers, material),
-    turf = layer(turfPrototypes, turfTiers, turfMaterial);
   const batches = [];
   const batchSize = 1024;
   const nearby = [];
@@ -661,7 +679,7 @@ export function* placeGrasslandSteps(ctx) {
     return mesh;
   }
 
-  function tierAt(distance, levels = tiers) {
+  function tierAt(distance, levels) {
     let i = 0;
     while (distance < levels[i].distance) i++;
     return i;
@@ -714,16 +732,13 @@ export function* placeGrasslandSteps(ctx) {
       let count;
       if (detail === 0) {
         // Keep the original per-chunk draw available for the visibility bake.
-        count = cell.shape.limits[tierAt(closest)];
+        count = cell.shape.limits[tierAt(closest, tuftTiers)];
         nearby.push(cell);
       } else {
-        // Prefixes are spatially distributed. As distance increases this
-        // removes individual blades across the field, preserving the sward.
-        const near = detail === 1 ? 0.31 : 0.055;
-        const range = detail === 1 ? 78 : 44;
-        const fraction = near * (1 - smooth(0, range, closest)) ** 2;
-        const end = Math.round(cell.shape.bladeEnds.length * fraction);
-        count = end > 0 ? cell.shape.bladeEnds[end - 1] : 0;
+        // Prefixes are spatially distributed, so this thins the whole field.
+        const near = detail === 1 ? 0.7 : 0.35;
+        const range = detail === 1 ? 90 : 55;
+        count = Math.round(cell.shape.count * near * (1 - smooth(0, range, closest)) ** 2) * 6;
       }
       cell.mesh.geometry.setDrawRange(0, count);
       cell.mesh.visible = count > 0;
@@ -743,6 +758,7 @@ export function* placeGrasslandSteps(ctx) {
       const inCone =
         distSq < (farHalfDiag + 10) ** 2 || (fwd + farHalfDiag > 0 && side * cosCone - fwd * sinCone <= farHalfDiag);
       cell.mesh.visible = distSq < maxFarRSq && inCone;
+      cell.mesh.geometry.setDrawRange(0, distSq > (130 + farHalfDiag) ** 2 ? farProto.count * 3 : Infinity);
     }
   }
 
@@ -752,7 +768,7 @@ export function* placeGrasslandSteps(ctx) {
   // buffers and upload only occupied rows when scenery visibility changes.
   updateGrass.batchVisible = (camera, detail = 0) => {
     if (detail) return;
-    for (const { buckets } of [sward, turf])
+    for (const { buckets } of [tufts, blades])
       for (const span of [1, 2]) for (const bucket of buckets[span]) bucket.count = 0;
     for (const { mesh, span } of nearby) {
       if (!mesh.visible) continue;
@@ -768,8 +784,8 @@ export function* placeGrasslandSteps(ctx) {
         if (forward < -margin - 2.5 || side * cosCone - forward * sinCone > margin + 2.5) continue;
         const closest = Math.max(0, Math.sqrt(dx * dx + dz * dz) - margin);
         if (closest >= 110) continue;
-        addToBatch(sward, span, closest, x, z, source, i);
-        if (closest < turfRange && !weather.snow.value) addToBatch(turf, span, closest, x, z, source, i);
+        addToBatch(tufts, span, closest, x, z, source, i);
+        if (closest < bladeRange) addToBatch(blades, span, closest, x, z, source, i);
       }
     }
     for (const mesh of batches) {

@@ -1,7 +1,7 @@
 // Turns an equirectangular Radiance .hdr sky into the two textures the rally stage loads:
 // node scripts/rally/bake-sky.mjs http://localhost:8000 sky.hdr dusk [exposure] [azimuth of the sun in degrees] [elevation]
 // Pass the elevation for a painted sky (paint-sky.mjs), whose light sits at the centre column.
-// Prints the direction of the sun to paste into fun/rally/world/daylight.js.
+// Prints the direction of the sun and the peak to paste into fun/rally/conditions.js.
 import { readFile, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 
@@ -71,8 +71,9 @@ try {
     const shift = Math.round((turn / (2 * Math.PI) + 0.5) * width - (painted === null ? sx / weight : width / 2));
     const direction = [Math.cos(elevation) * Math.cos(turn), Math.sin(elevation), Math.cos(elevation) * Math.sin(turn)];
 
-    // The textures hold radiance up to 24 as a logarithm in eight bits.
-    const limit = 24,
+    // The textures hold radiance as a logarithm in eight bits, up to the
+    // brightest light. A dull sky without a sun gets finer steps that way.
+    const limit = Math.min(24, Math.ceil(sky.reduce((a, b) => Math.max(a, b)) * 20) / 20),
       code = (v) => Math.round((Math.log1p(32 * Math.min(v, limit)) / Math.log1p(32 * limit)) * 255);
     const column = (x) => (((x - shift) % width) + width) % width;
     const webp = async (w, h, fill) => {
@@ -84,8 +85,10 @@ try {
       const blob = await canvas.convertToBlob({ type: 'image/webp', quality: 0.95 });
       return Array.from(new Uint8Array(await blob.arrayBuffer()));
     };
-    const radiance = await webp(width, height, (out) => {
-      for (let y = 0; y < height; y++)
+    // Nothing further than 11 degrees below the horizon is ever seen.
+    const rows = (width * 9) / 32;
+    const radiance = await webp(width, rows, (out) => {
+      for (let y = 0; y < rows; y++)
         for (let x = 0; x < width; x++) {
           const from = (y * width + column(x)) * 3,
             to = (y * width + x) * 4;
@@ -94,10 +97,11 @@ try {
         }
     });
 
-    // Reflections are filtered by roughness from a half-size sky, which gives
-    // the 256 pixel cube faces that the stage expects.
-    const w = width / 2,
-      h = height / 2,
+    // Reflections are filtered by roughness from a sky 1024 pixels wide, which
+    // gives the 256 pixel cube faces that the stage expects.
+    const w = 1024,
+      h = 512,
+      step = width / w,
       half = new Uint16Array(w * h * 4);
     for (let y = 0; y < h; y++)
       for (let x = 0; x < w; x++)
@@ -106,9 +110,9 @@ try {
           if (c < 3) {
             v = 0;
             // GL textures start with the bottom row.
-            for (const dy of [0, 1])
-              for (const dx of [0, 1])
-                v += Math.min(limit, sky[((height - 1 - (y * 2 + dy)) * width + column(x * 2 + dx)) * 3 + c]) / 4;
+            for (let dy = 0; dy < step; dy++)
+              for (let dx = 0; dx < step; dx++)
+                v += Math.min(limit, sky[((height - 1 - (y * step + dy)) * width + column(x * step + dx)) * 3 + c]) / step ** 2;
           }
           half[(y * w + x) * 4 + c] = THREE.DataUtils.toHalfFloat(v);
         }
@@ -124,12 +128,13 @@ try {
     const reflections = await webp(target.width, target.height, (out) => {
       for (let i = 0; i < out.length; i++) out[i] = i % 4 === 3 ? 255 : code(THREE.DataUtils.fromHalfFloat(atlas[i]));
     });
-    return { radiance, reflections, direction, elevation: (elevation * 180) / Math.PI, light, size: [width, height, target.width, target.height] };
+    return { radiance, reflections, direction, elevation: (elevation * 180) / Math.PI, light, limit, size: [width, rows, target.width, target.height] };
   }, { exposure: Number(exposure), azimuth: Number(azimuth), painted: painted === undefined ? null : Number(painted) });
   for (const part of ['radiance', 'reflections'])
     await writeFile(new URL(`../../fun/rally/world/${name}-${part}.webp`, import.meta.url), Uint8Array.from(baked[part]));
   console.log(`Sky ${baked.size.slice(0, 2).join('×')}, reflections ${baked.size.slice(2).join('×')}.`);
   console.log(`Sun ${baked.elevation.toFixed(1)}° above the horizon, direction ${baked.direction.map((v) => v.toFixed(3)).join(', ')}.`);
+  console.log(`Brightest light (skyPeak): ${baked.limit}.`);
   console.log(`Sunlight (linear red, green, blue): ${baked.light.map((v) => v.toFixed(3)).join(', ')}.`);
 } finally {
   await browser.close();

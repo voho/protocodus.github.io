@@ -13,6 +13,9 @@ const lightRight = new THREE.Vector3(sunDirection.z, 0, -sunDirection.x).normali
 const lightUp = new THREE.Vector3().crossVectors(sunDirection, lightRight);
 // Live values shared by the stage, car and particle shaders.
 export const weather = {
+  // The baked reflections light what the materials of three.js do not.
+  reflections: { value: null },
+  environment: { value: 0 },
   wet: { value: 0 },
   rain: { value: 0 },
   snow: { value: 0 },
@@ -23,11 +26,13 @@ export const weather = {
   haze: { value: new THREE.Vector3(0.00095, 0.0026, 0.94) },
   // Ambient light on unlit particles, and on the captured roadside probes.
   air: { value: new THREE.Color(1, 1, 1) },
-  beam: { value: 1 },
   windows: { value: 0 },
   // How much sun a passing cloud takes, and the time that moves the clouds.
   clouds: { value: new THREE.Vector2() },
 };
+// Moves the dither of every see-through surface from frame to frame, so that the
+// frames average to an even blend. Below zero while no frames are averaged.
+export const ditherPhase = { value: -1 };
 // Half-height of the two stage shadow maps and how far the car may move along
 // it before a redraw. A low sun stretches the same map over much more road.
 export const shadowReach = { near: 18, nearStep: 4, broad: 66, broadStep: 18 };
@@ -47,7 +52,6 @@ export function setDaylight(condition) {
   weather.lamps.value.fromArray(condition.lamps);
   weather.haze.value.fromArray(condition.haze);
   weather.air.value.setRGB(...condition.air);
-  weather.beam.value = condition.beam;
   weather.windows.value = condition.windows;
   weather.clouds.value.x = condition.clouds ?? 0;
   [fogSkyColor, fogSunColor, fogMistColor].forEach((color, i) => color.set(condition.hazeColors[i]));
@@ -105,11 +109,10 @@ function decodeOffThread(url, table, signal) {
   });
 }
 
-const radianceTable = new Uint16Array(256);
-for (let i = 0; i < radianceTable.length; i++)
-  radianceTable[i] = THREE.DataUtils.toHalfFloat(Math.expm1((i / 255) * Math.log1p(32 * 24)) / 32);
-
-async function loadSkyTexture(name, environment, signal) {
+async function loadSkyTexture(name, peak, environment, signal) {
+  const table = Uint16Array.from({ length: 256 }, (_, i) =>
+    THREE.DataUtils.toHalfFloat(Math.expm1((i / 255) * Math.log1p(32 * peak)) / 32),
+  );
   const url = new URL(name + '.webp', import.meta.url).href;
   let pixels;
   if (
@@ -118,12 +121,12 @@ async function loadSkyTexture(name, environment, signal) {
     typeof createImageBitmap !== 'undefined'
   ) {
     try {
-      pixels = await decodeOffThread(url, radianceTable, signal);
+      pixels = await decodeOffThread(url, table, signal);
     } catch {
       signal.throwIfAborted();
     }
   }
-  pixels ??= await decodeOnPage(url, radianceTable, signal);
+  pixels ??= await decodeOnPage(url, table, signal);
   signal.throwIfAborted();
   const texture = new THREE.DataTexture(
     pixels.half,
@@ -133,7 +136,8 @@ async function loadSkyTexture(name, environment, signal) {
     THREE.HalfFloatType,
   );
   texture.name = name;
-  texture.mapping = environment ? THREE.CubeUVReflectionMapping : THREE.EquirectangularReflectionMapping;
+  if (environment) texture.mapping = THREE.CubeUVReflectionMapping;
+  else texture.wrapS = THREE.RepeatWrapping;
   texture.colorSpace = THREE.LinearSRGBColorSpace;
   // The prefiltered GL atlas starts with the bottom cube row. Its packed
   // roughness levels replace both hardware mipmaps and a runtime PMREM pass.
@@ -144,12 +148,80 @@ async function loadSkyTexture(name, environment, signal) {
   return texture;
 }
 
-export async function loadSky(name, signal) {
+export async function loadSky({ id, skyPeak }, signal) {
   const [radiance, reflections] = await Promise.all([
-    loadSkyTexture(name + '-radiance', false, signal),
-    loadSkyTexture(name + '-reflections', true, signal),
+    loadSkyTexture(id + '-radiance', skyPeak, false, signal),
+    loadSkyTexture(id + '-reflections', skyPeak, true, signal),
   ]);
   return { radiance, reflections };
+}
+
+// The panorama reaches from the zenith to as far down as its height allows.
+export const skyLookup = `
+vec2 skyUv(sampler2D sky, vec3 direction) {
+  vec2 size = vec2(textureSize(sky, 0));
+  float down = 0.5 - asin(clamp(direction.y, -1., 1.)) * 0.31830989;
+  return vec2(atan(direction.z, direction.x) * 0.15915494 + 0.5, 1. - down * size.x / (2. * size.y));
+}`;
+
+// Drawn last of the solid scenery, so that only visible sky costs anything.
+export function skyDome() {
+  const dome = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.ShaderMaterial({
+    name: 'Sky',
+    side: THREE.BackSide,
+    depthWrite: false,
+    uniforms: { ...stageUniforms, tSky: { value: null }, uLight: { value: 1 }, uPhase: ditherPhase },
+    vertexShader: `varying vec3 vDirection;
+void main() {
+  vDirection = position;
+  gl_Position = (projectionMatrix * vec4(mat3(viewMatrix) * position, 1.)).xyww;
+}`,
+    // A spread of one texel, averaged over the frames, hides the steps of the
+    // eight bit file.
+    fragmentShader: `uniform sampler2D tSky;
+uniform float uLight, uPhase;
+varying vec3 vDirection;
+${skyLookup}
+${stageAir}
+void main() {
+  vec3 direction = normalize(vDirection);
+  vec2 noise = fract(uPhase * vec2(1., 7.) + 52.9829189 * fract(vec2(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)), dot(gl_FragCoord.xy, vec2(0.00583715, 0.06711056)))));
+  vec2 spot = skyUv(tSky, direction) + (uPhase < 0. ? vec2(0.) : noise - 0.5) / vec2(textureSize(tSky, 0));
+  vec3 light = textureLod(tSky, spot, 0.).rgb * uLight;
+  // The haze that swallows the distant hills also stands before the sky above
+  // them, some 40 m deep. It never dims the glow around the sun.
+  float veil = 1. - exp(-40. * uHaze.x / max(direction.y, .002));
+  gl_FragColor = vec4(mix(light, max(light, airTowards(direction * 2000., 14.).rgb), veil), 1.);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`,
+  }));
+  dome.name = 'Sky';
+  dome.frustumCulled = false;
+  dome.renderOrder = 1000;
+  dome.visible = false;
+  return dome;
+}
+
+// What the air between the camera and the scene scatters, for the light shafts
+// in postprocess.js.
+const scattered = {
+  uSunDirection: sunDirection,
+  uSunColor: new THREE.Color(),
+  uLampPosition: headlamp.position.value,
+  uLampDirection: headlamp.direction.value,
+  uLampRight: headlamp.right.value,
+  uLamps: weather.lamps.value,
+  uLampColor: new THREE.Color(),
+};
+export function airLight(condition, near, far) {
+  scattered.tNear = near.shadow.map.depthTexture;
+  scattered.tFar = far.shadow.map.depthTexture;
+  scattered.uNear = near.shadow.matrix;
+  scattered.uFar = far.shadow.matrix;
+  scattered.uSunColor.set(condition.sunColor).multiplyScalar(condition.sunPower * condition.shafts);
+  scattered.uLampColor.setRGB(1, 0.86, 0.65).multiplyScalar(condition.lamps[0] * condition.beam * 0.06);
+  return scattered;
 }
 
 // Quantize only the light-plane coordinates. Snapping on world X/Z still
@@ -283,6 +355,11 @@ function sunShadowLighting() {
       #endif
       float drift = snowNoise(spot.xz * .55) * .6 + snowNoise(spot.xz * 2.3 + spot.y) * .4;
       float lying = smoothstep(.3, .62, dot(normal, uSkyward) + (drift - .5) * .55);
+      #ifdef STAGE_CROWN
+        // The branches of a tree carry it in shelves, with bare ones under each.
+        float shelf = snowNoise(vec2(spot.x + spot.z * .7, spot.y * 2.6) * 1.1) * .6 + snowNoise(vec2(spot.z - spot.x * .6, spot.y * 1.8) * 2.7) * .4;
+        lying = .9 * smoothstep(.48, .7, shelf + .2 * dot(normal, uSkyward));
+      #endif
       vec3 snowColor = mix(vec3(.70, .76, .85), vec3(.86, .88, .90), drift);
       #ifdef STAGE_LANE
         // Studs pack the snow to grey ice in the wheel tracks and reach the tarmac here and there.
@@ -309,11 +386,7 @@ function sunShadowLighting() {
   #endif
   float cloudShade = 1.;
   #ifdef USE_FOG
-    if (uClouds.x > 0.) {
-      vec2 under = cameraPosition.xz + vAtmoData.xz + uClouds.y * vec2(5.5, 2.4);
-      float cover = snowNoise(under * .0068) * .72 + snowNoise(under * .023 + 7.) * .28;
-      cloudShade = 1. - uClouds.x * smoothstep(.54, .7, cover);
-    }
+    cloudShade = cloudSun(cameraPosition.xz + vAtmoData.xz);
   #endif
   ` + THREE.ShaderChunk.lights_fragment_begin.replace(
     /(directLight\.color \*= [^;]*getShadow\( directionalShadowMap\[ i \][^;]+;)(\s*#endif\s*)(RE_Direct\([^;]+;)/,
@@ -355,31 +428,45 @@ function sunShadowLighting() {
     #endif`,
   ) + `
   {
-    vec3 toLamp = uLampPosition - geometryPosition;
-    float ahead = dot(-toLamp, uLampDirection);
-    if (ahead > .05 && ahead < uLamps.y) {
-      // The pools overlap down the road. Evaluate one BRDF for the pair.
-      float x = dot(-toLamp, uLampRight);
-      float y = dot(-toLamp, cross(uLampRight, uLampDirection));
-      float side = abs(abs(x) - (.6 + .055 * ahead));
-      float beam = 1. - smoothstep(.10, .45 + .5 * uLamps.z, side / (ahead + 1.));
-      beam *= 1. - smoothstep(.035, .12 + .34 * uLamps.z, y / (ahead + .25));
-      beam *= smoothstep(.2, 2.8, ahead) * (1. - smoothstep(uLamps.y * .55, uLamps.y, ahead));
-      if (beam > .001) {
-        IncidentLight directLight;
-        directLight.direction = normalize(toLamp + uLampRight * (.58 * clamp(x * 2., -1., 1.)));
-        directLight.color = vec3(1., .86, .65) * beam * uLamps.x * (320. / (dot(toLamp, toLamp) / (1. + .035 * uLamps.z * ahead) + 10. + 80. * uLamps.z));
-        directLight.visible = true;
-        RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
-      }
-    }
+    IncidentLight directLight;
+    directLight.color = lampLight(geometryPosition, directLight.direction);
+    directLight.visible = directLight.color.r > .001;
+    if (directLight.visible)
+      RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
   }`;
 }
-const snowNoise = `
+// What the light does everywhere on the stage. The grass uses it per blade, in
+// its vertex shader, and everything else per pixel.
+export const stageLight = `
+uniform vec3 uLampPosition, uLampDirection, uLampRight, uLamps;
+uniform float uWet, uSnow;
+uniform vec2 uClouds;
 float snowHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float snowNoise(vec2 p) {
   vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
   return mix(mix(snowHash(i), snowHash(i + vec2(1., 0.)), f.x), mix(snowHash(i + vec2(0., 1.)), snowHash(i + 1.), f.x), f.y);
+}
+// The sun that passing clouds let through at a place on the map.
+float cloudSun(vec2 at) {
+  if (uClouds.x <= 0.) return 1.;
+  vec2 under = at + uClouds.y * vec2(5.5, 2.4);
+  return 1. - uClouds.x * smoothstep(.54, .7, snowNoise(under * .0068) * .72 + snowNoise(under * .023 + 7.) * .28);
+}
+// The headlamps at a point in view space, and the direction they shine from.
+// Their pools overlap down the road, so one light stands for the pair.
+vec3 lampLight(vec3 point, out vec3 from) {
+  vec3 toLamp = uLampPosition - point;
+  float ahead = dot(-toLamp, uLampDirection);
+  from = vec3(0., 0., 1.);
+  if (ahead <= .05 || ahead >= uLamps.y) return vec3(0.);
+  float x = dot(-toLamp, uLampRight);
+  float y = dot(-toLamp, cross(uLampRight, uLampDirection));
+  float side = abs(abs(x) - (.6 + .055 * ahead));
+  float beam = 1. - smoothstep(.10, .45 + .5 * uLamps.z, side / (ahead + 1.));
+  beam *= 1. - smoothstep(.035, .12 + .34 * uLamps.z, y / (ahead + .25));
+  beam *= smoothstep(.2, 2.8, ahead) * (1. - smoothstep(uLamps.y * .55, uLamps.y, ahead));
+  from = normalize(toLamp + uLampRight * (.58 * clamp(x * 2., -1., 1.)));
+  return vec3(1., .86, .65) * beam * uLamps.x * (320. / (dot(toLamp, toLamp) / (1. + .035 * uLamps.z * ahead) + 10. + 80. * uLamps.z));
 }`;
 const cascadeLighting = sunShadowLighting();
 
@@ -387,23 +474,41 @@ const fogSkyColor = new THREE.Color(0xa3b2c8);
 const fogSunColor = new THREE.Color(0xffc487);
 const fogMistColor = new THREE.Color(0xc6cdd6);
 
+// The colour of the air towards a point, and how much of the point it hides.
+export const stageAir = `
+uniform vec3 uSunDir, uFogSkyColor, uFogSunColor, uFogMistColor, uHaze;
+vec4 airTowards(vec3 offset, float height) {
+  float far = length(offset);
+  float lowHeight = 1.0 - smoothstep(4.0, 24.0, height);
+  float valleyMist = 1.0 - exp(-far * (uHaze.y * (0.19 + lowHeight)) * smoothstep(28.0, 250.0, far));
+  float sunDot = max(dot(offset / max(far, 0.001), uSunDir), 0.0);
+  float mie = pow(sunDot, 5.5) * 0.66 + pow(sunDot, 22.0) * 0.50;
+  vec3 horizonColor = mix(uFogSkyColor, uFogMistColor, lowHeight * 0.55);
+  return vec4(mix(horizonColor, uFogSunColor, clamp(mie, 0.0, 1.0)), clamp(1.0 - exp(-far * uHaze.x) + valleyMist * 0.50, 0.0, uHaze.z));
+}`;
 const atmoFogFragment = `
 #ifdef USE_FOG
   {
-    float atmoDist = length(vAtmoData.xyz);
-    vec3 atmoDir = vAtmoData.xyz / max(atmoDist, 0.001);
-    float worldY = vAtmoData.w;
-    float lowHeight = 1.0 - smoothstep(4.0, 24.0, worldY);
-    float valleyMist = 1.0 - exp(-atmoDist * (uHaze.y * (0.19 + lowHeight)) * smoothstep(28.0, 250.0, atmoDist));
-    float atmoFactor = clamp(1.0 - exp(-atmoDist * uHaze.x) + valleyMist * 0.50, 0.0, uHaze.z);
-    float sunDot = max(dot(atmoDir, uSunDir), 0.0);
-    float mie = pow(sunDot, 5.5) * 0.66 + pow(sunDot, 22.0) * 0.50;
-    vec3 horizonColor = mix(uFogSkyColor, uFogMistColor, lowHeight * 0.55);
-    vec3 scatterColor = mix(horizonColor, uFogSunColor, clamp(mie, 0.0, 1.0));
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, scatterColor, atmoFactor);
+    vec4 air = airTowards(vAtmoData.xyz, vAtmoData.w);
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, air.rgb, air.a);
   }
 #endif
 `;
+
+export const stageUniforms = {
+  uSunDir: { value: sunDirection },
+  uFogSkyColor: { value: fogSkyColor },
+  uFogSunColor: { value: fogSunColor },
+  uFogMistColor: { value: fogMistColor },
+  uHaze: weather.haze,
+  uLampPosition: headlamp.position,
+  uLampDirection: headlamp.direction,
+  uLampRight: headlamp.right,
+  uLamps: weather.lamps,
+  uWet: weather.wet,
+  uSnow: weather.snow,
+  uClouds: weather.clouds,
+};
 
 export function applyStageLighting(scene) {
   const materials = new Set();
@@ -426,21 +531,10 @@ export function applyStageLighting(scene) {
       originalKey = material.customProgramCacheKey();
     material.onBeforeCompile = function (shader, renderer) {
       compile.call(this, shader, renderer);
-      shader.uniforms.uSunDir = { value: sunDirection };
-      shader.uniforms.uFogSkyColor = { value: fogSkyColor };
-      shader.uniforms.uFogSunColor = { value: fogSunColor };
-      shader.uniforms.uFogMistColor = { value: fogMistColor };
-      shader.uniforms.uHaze = weather.haze;
+      Object.assign(shader.uniforms, stageUniforms);
       if (!material.isMeshBasicMaterial) {
-        shader.uniforms.uLampPosition = headlamp.position;
-        shader.uniforms.uLampDirection = headlamp.direction;
-        shader.uniforms.uLampRight = headlamp.right;
-        shader.uniforms.uLamps = weather.lamps;
-        shader.uniforms.uWet = weather.wet;
-        shader.uniforms.uSnow = weather.snow;
-        shader.uniforms.uClouds = weather.clouds;
         shader.fragmentShader = shader.fragmentShader
-          .replace('#include <common>', '#include <common>\nuniform vec3 uLampPosition, uLampDirection, uLampRight; uniform vec3 uLamps; uniform float uWet, uSnow; uniform vec2 uClouds;\n#define uSkyward viewMatrix[1].xyz\n' + snowNoise)
+          .replace('#include <common>', '#include <common>\n#define uSkyward viewMatrix[1].xyz\n' + stageLight)
           .replace('#include <shadowmap_pars_fragment>', '#include <shadowmap_pars_fragment>\n' + shadowFilter)
           .replace('#include <lights_fragment_begin>', cascadeLighting);
       }
@@ -458,13 +552,13 @@ export function applyStageLighting(scene) {
         shader.fragmentShader = shader.fragmentShader
           .replace(
             '#include <common>',
-            '#include <common>\nvarying vec4 vAtmoData;\nuniform vec3 uSunDir, uFogSkyColor, uFogSunColor, uFogMistColor, uHaze;',
+            '#include <common>\nvarying vec4 vAtmoData;' + stageAir,
           )
           .replace('#include <tonemapping_fragment>', atmoFogFragment + '\n#include <tonemapping_fragment>')
           .replace('#include <fog_fragment>', '');
       }
     };
-    material.customProgramCacheKey = () => originalKey + '/bohemian-sun-v7';
+    material.customProgramCacheKey = () => originalKey + '/bohemian-sun-v8';
     material.needsUpdate = true;
   }
 }

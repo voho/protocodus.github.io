@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { finishSteps } from './construction.js';
-import { speciesNames, treePrototype, treeMaterials, treeLodShader } from './flora/trees.js';
+import { speciesNames, treePrototype, treeMaterials, stillDither, treeLodShader } from './flora/trees.js';
 import { WHEAT, groundWear, hash, noise } from './geology/surface.js';
 import { dressFenceMarginsSteps, dressUnderstorySteps } from './flora/understory.js';
 import { crownDimensions } from './flora/impostors.js';
 import { canopyCards } from './flora/canopies.js';
 import { bendBranchMesh } from './flora/wind.js';
-import { partLeaves, thinLeafLighting } from './flora/lighting.js';
+import { cutLeaves, thinLeafLighting } from './flora/lighting.js';
 import { plantCragWoodland } from './flora/crag-woodland.js';
 import { groundCards } from './flora/ground-cards.js';
 import { dressWoodlandEdgeSteps } from './flora/woodland-edge.js';
@@ -50,6 +50,7 @@ export function* plantStageSteps(c) {
   const nearMaterials = treeMaterials(c.texture);
   const sunDirection =
     c.sunDirection ?? c.root.getObjectByProperty('isDirectionalLight', true).position.clone().normalize();
+  nearMaterials.foliage.defines = { STAGE_CROWN: '' };
   for (const mat of [nearMaterials.bark, nearMaterials.foliage]) {
     mat.userData.range = 62;
     mat.userData.branchMesh = true;
@@ -60,7 +61,9 @@ export function* plantStageSteps(c) {
       bendBranchMesh(shader, c.windTime);
       if (leaves) {
         thinLeafLighting(shader, 0.7, '(0.57+0.43*step(.5,vMapUv.y))');
-        partLeaves(shader);
+        cutLeaves(shader);
+        // The normals already point out of the crown on both sides of a leaf.
+        shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal *= faceDirection;');
       }
     };
     const depth = new THREE.MeshDepthMaterial({
@@ -70,7 +73,7 @@ export function* plantStageSteps(c) {
       side: THREE.DoubleSide,
     });
     depth.onBeforeCompile = (shader) => {
-      treeLodShader(shader, c.shadowEye, false);
+      treeLodShader(shader, c.shadowEye, false, 'true', stillDither);
       bendBranchMesh(shader, c.windTime);
     };
     mat.userData.treeDepth = depth;

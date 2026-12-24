@@ -31,11 +31,11 @@ export function sandstone(c) {
   const material = rockMaterial(c);
   const stones = fieldstones(c);
   const lithologies = [
-    [1.07, 1.06, 1.07],
-    [1.08, 0.91, 0.75],
-    [0.82, 0.89, 0.89],
-    [1.15, 1.025, 0.84],
-    [0.9, 0.89, 0.8],
+    [1.0, 0.96, 0.89],
+    [1.02, 0.89, 0.74],
+    [0.83, 0.86, 0.81],
+    [1.08, 0.98, 0.82],
+    [0.88, 0.86, 0.77],
   ];
   const debris = new THREE.DodecahedronGeometry(1, 0);
   const debrisMat = new THREE.MeshStandardMaterial({ map: c.texture('geology/tower-face'), roughness: 1 });
@@ -126,7 +126,7 @@ export function sandstone(c) {
           rings.push(t * H);
       }
       rings.sort((a, b) => a - b);
-      const n = 32,
+      const n = 48,
         offset = batch.pos.length / 3,
         perimeter = 4 * (w + l) * 0.94;
       const [topX, topZ] = transform(cx + leanX, cz + leanZ);
@@ -231,6 +231,18 @@ export function sandstone(c) {
             loss += 0.1 * Math.min(w, l) * splitFace;
             const channels = Math.sin(5 * a + direction + 0.17 * Math.sin(t * 5));
             loss += Math.max(0, channels) ** 4 * (0.13 + 0.15 * cheek) * smooth(0.27, 0.66, t);
+            // Hard beds stand out as ledges at the same height all around the
+            // rock and soft ones weather back. Between two seams the wall is one
+            // block, set a little in or out from its neighbours.
+            const level = base + h + seed;
+            const hard = noise(level * 0.62, seed * 0.13, 91), arc = a * perimeter * 0.16;
+            const ledges = smooth(0.4, 0.46, hard) + smooth(0.58, 0.63, hard);
+            const beds = level * 0.4 + 0.6 * noise(arc * 0.2, seed, 33), k = Math.floor(beds), within = beds - k;
+            const set = (j) => noise(arc * 0.5 + j * 3.7, j * 1.9, seed + 7) - 0.5;
+            const block = set(k - 1) + (set(k) - set(k - 1)) * smooth(0, 0.16, within);
+            const seamed = Math.exp(-(((within - 0.08) / 0.09) ** 2)) * noise(arc * 0.6, k * 2.3, seed + 3);
+            const chips = noise(arc * 1.7, (base + h) * 1.4, seed + 5) - 0.5;
+            loss += Math.min(1, Math.min(w, l) * 0.28) * (0.42 * (1 - ledges * 0.5) * (0.5 + 0.5 * noise(arc * 0.4, level * 0.3, 12)) + 0.62 * block + 0.36 * seamed + 0.22 * chips);
           }
           const scale = Math.max(0.46, foot - bevel + outline) + (bench ? 0.14 : 0.28) * blockAge;
           const xx = cx + u * Math.max(w * 0.27, w * scale - loss) + t * leanX;

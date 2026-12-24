@@ -57,6 +57,27 @@ export function buildGround(ctx) {
   return finishSteps(buildGroundSteps(ctx));
 }
 
+// Single stones lying on the ground, near enough to the camera to be seen as
+// such: `amount` of the squares of a grid hold one each. It shades the colour of
+// the ground and adds to the slope of its surface.
+const looseStones = `
+void scatterStones(vec2 m, float amount, float near, inout vec3 colour, inout vec2 slope) {
+  for (int k = 0; k < 2; k++) {
+    vec2 at = m * (k == 0 ? 6. : 12.7) + float(k) * 3.7, id = floor(at);
+    vec4 r = fract(sin(vec4(dot(id, vec2(127.1, 311.7)), dot(id, vec2(269.5, 183.3)), dot(id, vec2(419.2, 371.9)), dot(id, vec2(97.3, 157.1)))) * 43758.5453);
+    if (r.x >= amount) continue;
+    float c = cos(r.w * 40.), s = sin(r.w * 40.), size = .07 + .22 * r.w * r.w * r.w;
+    // Anywhere in the square that keeps the stone and its shade inside.
+    vec2 d = fract(at) - .5 - (r.yz * 2. - 1.) * (.5 - 1.4 * size);
+    vec2 e = vec2(c * d.x + s * d.y, (c * d.y - s * d.x) * (1.25 + .6 * r.y));
+    // Broken stone has corners.
+    float q = (max(abs(e.x), abs(e.y)) * .55 + dot(abs(e), vec2(.42))) / size, on = near * (1. - smoothstep(.85, 1., q));
+    vec3 stone = mix(mix(vec3(.15, .14, .125), vec3(.36, .335, .29), r.z), colour * 1.35, .55);
+    colour = mix(colour * (1. - .4 * near * (1. - smoothstep(.9, 1.6, q))), stone, on);
+    slope += d / size * on * .9;
+  }
+}`;
+
 export function* buildGroundSteps(ctx) {
   const { route, root, texture } = ctx;
   const advanced = Boolean(ctx.caps?.advanced);
@@ -104,13 +125,13 @@ export function* buildGroundSteps(ctx) {
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform float surfaceRange, uWindTime; uniform sampler2D soilReliefMap, woodsMap, orthoMap, sedimentMap, groundMixMap, lowMeadowMap, dryPastureMap, gravelMap, rockFloor; varying float vWear; varying vec4 vMeadow; varying float vMargin; varying float vPlinth; varying float vRockFoot; varying vec4 vLandData; varying float vSlope; varying vec3 vWorldPos;\nuniform vec4 uCarWake;\n' + ctx.trample.glsl,
+        '#include <common>\n' + looseStones + '\nuniform float surfaceRange, uWindTime; uniform sampler2D soilReliefMap, woodsMap, orthoMap, sedimentMap, groundMixMap, lowMeadowMap, dryPastureMap, gravelMap, rockFloor; varying float vWear; varying vec4 vMeadow; varying float vMargin; varying float vPlinth; varying float vRockFoot; varying vec4 vLandData; varying float vSlope; varying vec3 vWorldPos;\nuniform vec4 uCarWake;\n' + ctx.trample.glsl,
       )
       .replace(
         '#include <map_fragment>',
         `
       vec3 field=vec3(0.), field2=vec3(0.), fine=vec3(0.);
-      vec2 furrow=vec2(0.);
+      vec2 furrow=vec2(0.), stoneSlope=vec2(0.);
       float wooded=0., bare=0., duff=0., outcrop=0., drip=0., rockSkirt=0., swept=0., damp=0., moisture=0., soilCover=0.;
       float cloudDapple = 0.94 + 0.06 * sin(vWorldPos.x * 0.011 + vWorldPos.z * 0.008 + uWindTime * 0.14);
       if (vLandData.w >= 0.995) {
@@ -139,6 +160,9 @@ export function* buildGroundSteps(ctx) {
         vec3 grass=vMeadow.rgb*clamp(mix(vec3(1.),grain,.95),vec3(.32),vec3(2.18));
         float cloverWarm = smoothstep(.56,.86,field2.r*.65+field.r*.35)*(1.-wooded);
         grass *= mix(vec3(1.), vec3(1.12, 1.03, 0.80), cloverWarm * .45);
+        // The sward shades its own floor; far away the floor stands for the sward.
+        float floorShade=1.-smoothstep(18.,80.,vViewPosition.z);
+        grass*=mix(1.,.34+.42*grain.g,floorShade);
         duff=smoothstep(.29,.84,field.g*.62+field2.b*.22+fine.r*.26);
         vec3 litter=mix(leaves*mix(vec3(1.02,.93,.83),vec3(.82,.88,.81),field.r),
                         soil*vec3(.73,.65,.51),duff*.39);
@@ -194,10 +218,16 @@ export function* buildGroundSteps(ctx) {
             swept=1.-smoothstep(bankWidth-.23,bankWidth+.28,vMargin+(fine.r-.5)*.42);
             vec3 chips=texture2D(gravelMap,vMapUv*2.14+field.rg*.12).rgb;
             // Weeds and grass take the shoulder back in patches.
-            swept*=1.-.85*smoothstep(.5,.68,field2.g*.6+fine.r*.4)*smoothstep(-.25,.3,vMargin);
+            // They hold in tufts, with the bed still showing between them.
+            float tuft=texture2D(groundMixMap,vWorldPos.zx*.71).g+(grain.g-1.)*.5;
+            float taken=smoothstep(.45,.68,field2.g*.6+fine.r*.4)*smoothstep(-.3,.5,vMargin);
+            taken=smoothstep(0.,.14,taken*.75-1.+tuft);
+            swept*=1.-.9*taken;
             vec3 verge=mix(soil*1.15,chips*1.45,.42+.51*fine.g);
             verge=mix(verge,leaves*(.68+.32*field.r),wooded*wooded);
             covered=mix(covered,verge,swept);
+            float closeUp=(1.-smoothstep(12.,26.,vViewPosition.z))*(1.-.6*wooded);
+            if(closeUp*swept>.1) scatterStones(vWorldPos.xz,.45*swept,closeUp,covered,stoneSlope);
           }
         }
         soilCover=max(max(max(wooded*(.69+.28*duff),worn),outcrop),max(max(bare*.47,swept),max(drip,rockSkirt*.76)));
@@ -227,7 +257,7 @@ export function* buildGroundSteps(ctx) {
           }
           // Sub-centimetre scan relief should roughen the verge without
           // casting furrow-like highlights in grazing light.
-          vec2 slope=mix(swardSlope*.71,soilSlope*.54,soilCover)-vec2(-.342,-.94)*furrow.y*.5;
+          vec2 slope=mix(swardSlope*.71,soilSlope*.54,soilCover)-vec2(-.342,-.94)*furrow.y*.5+stoneSlope;
           normal=normalize(tbn*vec3(slope*proximity,1.));
         } else if (vViewPosition.z < 270. && vLandData.w < 0.995 && soilCover < 0.85) {
           float farMix = (1. - smoothstep(surfaceRange, 270., vViewPosition.z)) * (1. - soilCover);
@@ -584,6 +614,7 @@ export function* buildRoadSteps(ctx) {
         `#include <common>
 #define STAGE_LANE
 uniform float surfaceRange, uWindTime, mirror, uRain; uniform sampler2D wornMap,sandMap,litterMap,roadMixMap; varying vec4 vRoadData; varying float vWet; varying vec3 vRoadWorld;
+${looseStones}
         // Rings from single drops: one drop per cell, each on its own clock.
         vec2 rainRipple(vec2 p, float time) {
           vec2 cell=floor(p), slope=vec2(0.);
@@ -623,6 +654,9 @@ uniform float surfaceRange, uWindTime, mirror, uRain; uniform sampler2D wornMap,
         float bite=.38*smoothstep(.46,.78,ragged.g)+.30*smoothstep(.46,.72,broken.g)+.09*smoothstep(.35,.75,fine.g)+.35*(grain.g-.12)-.02;
         if(into<bite) discard;
         ${loose ? '' : 'pavement*=1.-.45*(1.-smoothstep(.0,.07,into-bite));'}
+        float closeUp=1.-smoothstep(12.,26.,vViewPosition.z);
+        vec2 stoneSlope=vec2(0.);
+        if(closeUp>0.) scatterStones(m,${loose ? '.05+.6*(1.-track)*(.35+.65*smoothstep(.36,.62,fine.r*.55+macro.r*.5))*(1.-crown)' : '.5*smoothstep(.5,1.,stone)'},closeUp,pavement,stoneSlope);
         // Rain runs along the wheel tracks and stands in the hollows.
         float water=max(vWet,uWet*(.62+.62*(macro.g-.3)+.22*track+.16*smoothstep(1.4,.2,into)));
         ${loose ? 'water=max(water*.8,hole*(.55*vWet+uWet*1.1));' : ''}
@@ -661,7 +695,9 @@ uniform float surfaceRange, uWindTime, mirror, uRain; uniform sampler2D wornMap,
       )
       .replace(
         '#include <normal_fragment_maps>',
-        `vec2 gritSlope=(roadRelief.rg*2.-1.)*(${loose ? '1.5-.7*track' : '2.80-.75*polished-1.10*repair'});
+        `vec2 gritSlope=(roadRelief.rg*2.-1.)*(${loose ? '1.5-.7*track' : '2.80-.75*polished-1.10*repair'})+stoneSlope;
+        ${loose ? `// The wheels have pressed two shallow ruts.
+        gritSlope.x-=.07*traffic*(abs(m.x-wander)-.86)/.097*sign(m.x-wander);` : ''}
         ${advanced ? `
         if (film > 0.05) {
           float _rWave = sin(vRoadWorld.x * 7.3 + vRoadWorld.z * 5.1 + uWindTime * 2.4) * 0.028 * film;

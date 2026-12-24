@@ -1,5 +1,5 @@
 // Run against a local static server, e.g. node scripts/rally/bake-crowns.mjs http://localhost:8000
-// The third canopy page contains the asymmetric growth form of each tall tree.
+// Draws every modelled tree from the side for its distant card. Run pack-canopies.py after it.
 import { writeFile, readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 
@@ -15,11 +15,11 @@ try {
     body: '<script type="importmap">{"imports":{"three":"/assets/vendor/three/three.module.min.js"}}</script>',
   }));
   await page.goto(address);
-  const { images, dimensions } = await page.evaluate(async () => {
+  const { images, normals, dimensions } = await page.evaluate(async () => {
     const T = await import('three');
     const { speciesNames, treePrototype, treeMaterials } = await import('./world/flora/trees.js');
+    const { crowns } = await import('./world/flora/crown-atlas.js');
     const renderer = new T.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
-    renderer.setSize(500, 500);
     const manager = new T.LoadingManager();
     const loaded = new Promise(resolve => { manager.onLoad = resolve; });
     const loader = new T.TextureLoader(manager);
@@ -29,33 +29,44 @@ try {
       if (!clamp) texture.wrapS = texture.wrapT = T.RepeatWrapping;
       return texture;
     });
+    // As in the game: the leaves face out of the crown on both sides.
+    materials.foliage.onBeforeCompile = shader => {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal *= faceDirection;');
+    };
+    materials.foliage.alphaToCoverage = false;
     await loaded;
     const scene = new T.Scene();
     scene.add(new T.HemisphereLight(0xfffcf4, 0x858a6f, 1.38));
     const sun = new T.DirectionalLight(0xfff4df, 1.25);
     sun.position.set(-3, 5, 4);
     scene.add(sun);
-    const pages = [1024, 512].map(size => {
-      const canvas = document.createElement('canvas');
-      canvas.width = canvas.height = size;
-      return canvas;
-    });
-    const dimensions = {};
-    for (const [index, species] of speciesNames.entries()) {
-      const geo = treePrototype(species, 2);
+    // The tiles of the scanned trees stay as they are.
+    const sheet = document.createElement('canvas'), kept = new Image();
+    kept.src = './world/flora/crown-normals.webp';
+    await kept.decode();
+    [sheet.width, sheet.height] = [kept.width, kept.height];
+    const tiles = sheet.getContext('2d');
+    tiles.drawImage(kept, 0, 0);
+    tiles.imageSmoothingQuality = 'high';
+    const dimensions = {}, images = {};
+    for (const species of [...speciesNames, 'hazel', 'willow']) for (let variant = 0; variant < (speciesNames.includes(species) ? 3 : 2); variant++) {
+      const name = species + '-' + variant, geo = treePrototype(species, variant);
       const tree = new T.Group();
       const wood = new T.Mesh(geo.wood, materials.bark);
       const leaves = new T.Mesh(geo.leaves, materials.foliage);
       tree.add(wood, leaves);
-      tree.rotation.y = [0.7, -0.8, 0.2, -0.7][index];
+      tree.rotation.y = [0.7, -0.8, 0.2, -0.7, 0.4, -0.3][[...speciesNames, 'hazel', 'willow'].indexOf(species)];
       scene.add(tree);
       const box = new T.Box3().setFromObject(tree, true);
       const width = 2.02 * Math.max(-box.min.x, box.max.x);
       const height = box.max.y * 1.01;
-      dimensions[species + '-2'] = [width, height].map(n => Number(n.toFixed(4)));
+      dimensions[name] = [width, height].map(n => Number(n.toFixed(4)));
+      // Drawn four times as large, so that the alpha tells how much of a pixel is covered.
+      const w = Math.round(640 * Math.min(1, width / height)), h = Math.round(640 * Math.min(1, height / width));
+      renderer.setSize(w * 4, h * 4);
       const camera = new T.OrthographicCamera(-width / 2, width / 2, height, 0, 0.01, 12);
       camera.position.z = 4;
-      for (const [pass, atlas] of pages.entries()) {
+      for (const pass of [0, 1]) {
         if (pass === 1) {
           // Encode a volume normal, with the actual visible sprays supplying
           // local detail. Diffuse, normal and alpha share the same projection.
@@ -78,9 +89,7 @@ try {
                 .replace('#include <opaque_fragment>', `
                   vec3 volume = normalize(vec3(crownPoint.x * 2. / crownSize.x,
                     (crownPoint.y / crownSize.y - .54) * 2., max(.23, crownPoint.z * 2. / crownSize.x)));
-                  vec3 leaf = normalize(sprayNormal);
-                  if (leaf.z < 0.) leaf = -leaf;
-                  gl_FragColor = vec4(.5 + .5 * normalize(volume + .23 * leaf), 1.);`);
+                  gl_FragColor = vec4(.5 + .5 * normalize(volume + .4 * normalize(sprayNormal)), 1.);`);
             };
             mesh.material = mat;
           }
@@ -88,15 +97,19 @@ try {
         renderer.outputColorSpace = pass ? T.LinearSRGBColorSpace : T.SRGBColorSpace;
         renderer.setClearColor(pass ? new T.Color(0.5, 0.5, 1) : 0, pass);
         renderer.render(scene, camera);
-        const scale = atlas.width / 1024;
-        const x = ((index % 2) * 512 + 6) * scale;
-        const y = (Math.floor(index / 2) * 512 + 6) * scale;
-        const ctx = atlas.getContext('2d');
-        if (pass && index === 0) {
-          ctx.fillStyle = '#8080ff';
-          ctx.fillRect(0, 0, atlas.width, atlas.height);
+        if (pass) {
+          const index = crowns.findIndex(([key]) => key === 'flora/' + name), x = (index % 6) * 192, y = Math.floor(index / 6) * 192;
+          tiles.fillStyle = '#8080ff';
+          tiles.fillRect(x, y, 192, 192);
+          tiles.drawImage(renderer.domElement, x + 2, y + 2, 188, 188);
+        } else {
+          const canvas = document.createElement('canvas');
+          [canvas.width, canvas.height] = [w, h];
+          const ctx = canvas.getContext('2d');
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(renderer.domElement, 0, 0, w, h);
+          images[name] = canvas.toDataURL('image/webp', 0.97).split(',')[1];
         }
-        ctx.drawImage(renderer.domElement, x, y, 500 * scale, 500 * scale);
       }
       for (const mesh of tree.children) {
         mesh.material.dispose();
@@ -104,11 +117,10 @@ try {
       }
       scene.remove(tree);
     }
-    return { dimensions, images: pages.map(canvas => canvas.toDataURL('image/webp', 0.97).split(',')[1]) };
+    return { dimensions, images, normals: sheet.toDataURL('image/webp', 0.95).split(',')[1] };
   });
-  for (const [i, name] of ['crowns-2.webp', 'crown-growth-normals.webp'].entries()) {
-    await writeFile(new URL(name, flora), Buffer.from(images[i], 'base64'));
-  }
+  for (const [name, image] of Object.entries(images)) await writeFile(new URL(name + '.webp', flora), Buffer.from(image, 'base64'));
+  await writeFile(new URL('crown-normals.webp', flora), Buffer.from(normals, 'base64'));
   const sizes = new URL('impostors.js', flora);
   let source = await readFile(sizes, 'utf8');
   for (const [name, dimensionsForTree] of Object.entries(dimensions)) {

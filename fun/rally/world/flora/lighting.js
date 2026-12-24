@@ -1,3 +1,5 @@
+import { ditherPhase } from '../daylight.js';
+
 // Thin foliage scatters some incident light through the leaf and around its
 // edges. Three has already attenuated directLight.color by the shadow map at
 // this point, so transmission also disappears when a trunk blocks the sun.
@@ -31,13 +33,26 @@ export function thinLeafLighting(shader, transmission, thickness = '1.', orienta
   );
 }
 
+// Which pixels a leaf covers. One that is thinner than a pixel covers a part of
+// it: while frames are averaged, each frame keeps or drops the pixel by chance in
+// that proportion, and the outline of a distant tree stays as fine as its needles.
 // Leaves right in front of the camera dissolve, and so do those between it and
 // the car, which drives in the middle of the picture about 6 m ahead.
-export function partLeaves(shader) {
-  shader.fragmentShader = shader.fragmentShader.replace(
+export function cutLeaves(shader) {
+  shader.uniforms.leafPhase = ditherPhase;
+  shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform float leafPhase;').replace(
     '#include <alphatest_fragment>',
-    `#include <alphatest_fragment>
+    `if (leafPhase >= 0.) {
+      vec2 texels = fwidth(vMapUv * vec2(textureSize(map, 0)));
+      float edge = (diffuseColor.a - .4) * max(1.8, 1.5 / max(texels.x, texels.y)) + .5;
+      // The place on the leaf sets each layer of a crown apart, or they would
+      // all open at the same pixels and let the sky through.
+      if (edge <= fract(leafPhase + dot(vMapUv, vec2(37., 91.)) + 52.9829189 * fract(dot(gl_FragCoord.yx, vec2(.06711056, .00583715))))) discard;
+      diffuseColor.a = 1.;
+    } else {
+      #include <alphatest_fragment>
+    }
     float clearing = mix(7., 3.5, smoothstep(.15, .5, length(vViewPosition.xy) / vViewPosition.z));
-    if (fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))) >= smoothstep(clearing * .6, clearing, length(vViewPosition))) discard;`,
+    if (fract(leafPhase + 52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) >= smoothstep(clearing * .6, clearing, length(vViewPosition))) discard;`,
   );
 }
