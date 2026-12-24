@@ -5,6 +5,8 @@ import { driveRoute, stageTime } from './run.js';
 import { makeRouteMap } from './map.js';
 import { measureDisplayCadence, nextPaint } from './loading.js';
 import { CONDITIONS, conditionById } from './conditions.js';
+import { createRng } from '../shared/rng.js';
+import { dailySeed } from '../shared/themes.js';
 import { createGhost, decodeTrace, encodeTrace } from './ghost.js';
 import {
   CREWS, LEGS, LEVELS, SERVICE_BEFORE, crewLegTime, damageBefore, medalFor, medalTimes, newEvent, repairCar, repairSeconds, skillFor, standings, validEvent,
@@ -50,7 +52,10 @@ const choice = {
   condition: conditionById(read('condition', 'dusk')),
   car: carById(read('car', 'lancia')) ?? CARS[0],
 };
-let mode = read('mode', 'trial') === 'rally' ? 'rally' : 'trial';
+const savedMode = read('mode', 'trial');
+let mode = ['daily', 'rally'].includes(savedMode) ? savedMode : 'trial';
+// The best run of the stage of the day, and how many days in a row have one.
+let today = dailySeed(), daily = { streak: 0, ...read('daily', {}) };
 let level = LEVELS.find((l) => l.id === read('level', 'national')) ?? LEVELS[1];
 const startEvent = () => newEvent(choice.car.id, level.id, Math.floor(Math.random() * 1e6));
 let event = read('event', null);
@@ -62,6 +67,7 @@ let { stage, reverse, condition, car } = choice;
 const rallyDone = () => event.times.length === LEGS.length;
 const legIndex = () => Math.min(event.times.length, LEGS.length - 1);
 function applySetup() {
+  today = dailySeed();
   if (mode === 'rally') {
     const leg = LEGS[legIndex()];
     if (!event.times.length) event.car = choice.car.id;
@@ -69,6 +75,13 @@ function applySetup() {
     reverse = leg.reverse;
     condition = conditionById(leg.condition);
     car = carById(event.car);
+  } else if (mode === 'daily') {
+    // Everybody gets the same car, road and weather on the same date.
+    const { next } = createRng(today), pick = (list) => list[Math.floor(next() * list.length)];
+    stage = pick(STAGES);
+    reverse = next() < 0.5;
+    condition = pick(CONDITIONS);
+    car = pick(CARS);
   } else ({ stage, reverse, condition, car } = choice);
   car = paint(car, painted[car.id]);
 }
@@ -198,7 +211,7 @@ function renderScene() {
   }).catch(() => {});
 }
 function renderStages() {
-  $('stages-shelf').hidden = mode === 'rally';
+  $('stages-shelf').hidden = mode !== 'trial';
   $('stage-choice').innerHTML = STAGES.map((s) => `<button class="weather-card" data-stage="${s.id}" aria-pressed="${s === stage}">
       <img src="${pictureOf(s, condition, '-small')}" width="480" height="270" alt="" loading="lazy">
       <span class="weather-copy"><small>${codeOf(s)}</small><strong>${s.name}</strong><span>${km(bases.get(s.id).length)} · ${s.surface}</span></span>
@@ -214,6 +227,7 @@ $('stage-choice').addEventListener('click', (e) => {
 });
 function renderWeather() {
   const rally = mode === 'rally';
+  $('weather-shelf').hidden = mode === 'daily';
   $('weather-title').textContent = rally ? 'Rally itinerary' : 'Conditions';
   $('weather-cards').innerHTML = (rally ? LEGS.map((leg) => conditionById(leg.condition)) : CONDITIONS)
     .map((c, i) => {
@@ -230,7 +244,7 @@ function renderWeather() {
 }
 $('weather-cards').addEventListener('click', (e) => {
   const b = e.target.closest('[data-condition]');
-  if (!b || mode === 'rally') return;
+  if (!b || mode !== 'trial') return;
   choice.condition = conditionById(b.dataset.condition);
   save('condition', choice.condition.id);
   renderStage();
@@ -247,14 +261,16 @@ function standingsTable(rows) {
 function renderMode() {
   const rally = mode === 'rally';
   for (const b of document.querySelectorAll('[data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
-  $('stage-code').textContent = rally ? `Leg ${legIndex() + 1} of ${LEGS.length}` : codeOf(stage);
-  $('direction').closest('label').hidden = rally;
+  const byDay = mode === 'daily';
+  $('stage-code').textContent = rally ? `Leg ${legIndex() + 1} of ${LEGS.length}`
+    : byDay ? `Stage of the day · ${condition.name}${currentStreak() ? ` · ${currentStreak()} day streak` : ''}` : codeOf(stage);
+  $('direction').closest('label').hidden = mode !== 'trial';
   $('level').closest('label').hidden = !rally || event.times.length > 0;
   $('level').value = level.id;
   $('ghost').value = ghostChoice;
   $('new-rally').hidden = !rally || !event.times.length || rallyDone();
   $('start-label').textContent = !rally ? 'Start stage' : rallyDone() ? 'New rally' : `Start leg ${legIndex() + 1}`;
-  $('change-car').hidden = rally && event.times.length > 0;
+  $('change-car').hidden = byDay || (rally && event.times.length > 0);
   $('standings-shelf').hidden = !rally;
   if (rally) {
     const rows = standings(event);
@@ -264,7 +280,7 @@ function renderMode() {
     $('standings').innerHTML = standingsTable(rows);
   }
   $('targets').hidden = rally;
-  const best = record(reverse);
+  const best = currentBest();
   $('targets').innerHTML = targets()
     .map((t) => `<li class="${best && best.time <= t.time ? 'won' : ''}">${medal(t.id)}<span>${t.name}</span><b>${stageTime(t.time)}</b></li>`)
     .join('');
@@ -353,7 +369,7 @@ function renderStage() {
   const wear = mode === 'rally' ? carReport() : null;
   $('repair').hidden = !wear?.cost;
   if (wear?.cost) $('repair').textContent = `Repair car (+${wear.cost} s)`;
-  const best = record(reverse);
+  const best = currentBest();
   $('hero-best-wrap').hidden = !best;
   if (best) $('hero-best').textContent = stageTime(best.time);
   outlines.get(stage.id)(reverse);
@@ -392,11 +408,10 @@ function medalPoints() {
   return points;
 }
 let showroom, opening;
-// The turntable runs only while the garage is open, and never beside a stage.
+// The turntable runs only while the garage is open.
 async function openShowroom() {
   const { createShowroom } = await (opening ??= import('./showroom.js'));
   if ($('garage-panel').hidden || $('hub').hidden || race || activeLoad) return;
-  releaseView();
   try {
     showroom ??= createShowroom(freshCanvas());
     const shown = paint(choice.car, painted[choice.car.id]);
@@ -479,6 +494,10 @@ function record(dir, id = condition.id, s = stage) {
   const r = records[keyFor(dir, id, s)];
   return r && Number.isFinite(r.time) && r.time > 0 && carById(r.car) ? r : null;
 }
+// The daily run has its own best. It counts for the stage records as well.
+const currentBest = () => (mode !== 'daily' ? record(reverse) : daily.date === today ? daily : null);
+const yesterday = () => dailySeed(new Date(Date.now() - 864e5));
+const currentStreak = () => (daily.date === today || daily.date === yesterday() ? daily.streak : 0);
 function renderRecords() {
   $('records-stage').innerHTML = STAGES.map((s) => `<button data-stage="${s.id}" aria-pressed="${s === choice.stage}">${s.name}</button>`).join('');
   $('records').innerHTML = CONDITIONS.map(
@@ -507,7 +526,7 @@ function pickGhost() {
       : times.sort((a, b) => a.time - b.time)[event.times.length ? 0 : 3];
     return { label: pick.crew.name, carId: pick.crew.car, time: pick.time };
   }
-  const best = record(reverse), saved = best && read('ghost.' + keyFor(reverse), null);
+  const best = currentBest(), saved = best && read('ghost.' + (mode === 'daily' ? 'daily' : keyFor(reverse)), null);
   if (ghostChoice === 'target') {
     const next = targets().filter((t) => !best || t.time < best.time).at(-1);
     if (next) return { label: next.name, carId: car.id, time: next.time };
@@ -539,12 +558,19 @@ async function prepareGhost(signal) {
 }
 
 function finish(time, splits, trace, damage) {
-  const old = record(reverse),
+  const old = currentBest(),
     best = !old || time < old.time;
-  if (best) {
-    records[keyFor(reverse)] = { time, car: car.id, splits };
+  const run = { time, car: car.id, splits }, ghostRun = { time, car: car.id, trace: encodeTrace(trace) };
+  if (mode === 'daily' && best) {
+    daily = { ...run, date: today, streak: old ? daily.streak : currentStreak() + 1 };
+    save('daily', daily);
+    save('ghost.daily', ghostRun);
+  }
+  const standing = record(reverse);
+  if (!standing || time < standing.time) {
+    records[keyFor(reverse)] = run;
     save('records', records);
-    save('ghost.' + keyFor(reverse), { time, car: car.id, trace: encodeTrace(trace) });
+    save('ghost.' + keyFor(reverse), ghostRun);
   }
   const summary = { best, previous: old?.time };
   if (mode === 'rally') {
@@ -559,7 +585,8 @@ function finish(time, splits, trace, damage) {
   } else {
     const list = targets(), won = medalFor(time, list), next = list.filter((t) => t.time < time).at(-1);
     summary.report = `<p class="medal-line">${won ? medal(won.id) + `<b>${won.name}</b>` : '<b>No medal yet</b>'}${
-      next ? `<span>${next.name} is ${(time - next.time).toFixed(1)} s away</span>` : '<span>Nobody is faster</span>'}</p>`;
+      next ? `<span>${next.name} is ${(time - next.time).toFixed(1)} s away</span>` : '<span>Nobody is faster</span>'}</p>`
+      + (mode === 'daily' ? `<p>${daily.streak > 1 ? `${daily.streak} days in a row.` : 'Come back tomorrow for a new stage.'}</p>` : '');
   }
   return summary;
 }
@@ -642,7 +669,7 @@ function showLoading() {
   $('load-direction').textContent = directionName();
   $('load-weather').textContent = condition.name;
   $('load-code').textContent = mode === 'rally' ? `Leg ${legIndex() + 1} of ${LEGS.length}` : codeOf(stage);
-  $('load-mode').textContent = mode === 'rally' ? 'Rally' : 'Time trial';
+  $('load-mode').textContent = { rally: 'Rally', daily: 'Stage of the day', trial: 'Time trial' }[mode];
   $('load-scene').src = pictureOf(stage, condition);
   $('load-km').textContent = km(route.length);
   makeRouteMap($('load-map'), base)(reverse);
@@ -696,7 +723,7 @@ function start() {
       onProgress(0.01, 'Timing the rival crew');
       let ghost = await prepareGhost(signal);
       // A personal best set on this run can be chased on the next one.
-      const outline = ghost ? carById(ghost.carId) : ghostChoice === 'best' && mode === 'trial' ? car : null;
+      const outline = ghost ? carById(ghost.carId) : ghostChoice === 'best' && mode !== 'rally' ? car : null;
       if (retainedView) {
         onProgress(0.55, 'Reusing stage scenery');
         await retainedView.configure(route, car, { signal, onProgress, condition, ghostCar: outline });
@@ -712,17 +739,17 @@ function start() {
         reverse,
         car,
         condition,
-        rally: mode === 'rally',
+        gameMode: mode === 'trial' ? 'time_trial' : mode,
         legLabel: mode === 'rally' ? `Leg ${session.leg + 1} / ${directionName()}` : codeOf(stage) + ' / ' + directionName(),
         // Damage slows the car in a rally. In a time trial it only shows.
         getFit: () => ({ manual: gearbox === 'manual', fragile: mode === 'rally', damage: mode === 'rally' ? damageBefore(event, session.leg) : null }),
         getGhost: () => ghost,
         view: retainedView,
         sound,
-        getBestSplits: () => record(reverse)?.splits,
+        getBestSplits: () => currentBest()?.splits,
         onFinish(...result) {
           const summary = finish(...result);
-          if (summary.best && mode === 'trial') prepareGhost(signal).then((next) => { ghost = next; }).catch(() => {});
+          if (summary.best && mode !== 'rally') prepareGhost(signal).then((next) => { ghost = next; }).catch(() => {});
           return summary;
         },
         onExit: exitRace,

@@ -29,7 +29,7 @@ export async function startRace({
   reverse,
   car,
   condition,
-  rally,
+  gameMode,
   legLabel,
   getFit,
   getGhost,
@@ -47,7 +47,7 @@ export async function startRace({
   const track = (kind, fields) =>
     window.protocodusAnalytics?.track(kind, {
       game_name: 'rally',
-      game_mode: rally ? 'rally' : 'time_trial',
+      game_mode: gameMode,
       level: stage.id + (reverse ? '_reverse' : '_forward') + (condition.id === 'dusk' ? '' : '_' + condition.id),
       ...fields,
     });

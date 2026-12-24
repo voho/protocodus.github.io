@@ -2862,3 +2862,6 @@ kbd {
   .showroom-copy { top: 14px; left: 16px; }
   .liveries button { gap: 9px; padding: 8px 9px; }
 }
+@media (max-width: 400px) {
+  .mode-switch button { gap: 6px; padding: 0 11px; }
+}

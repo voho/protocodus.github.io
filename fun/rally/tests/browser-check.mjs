@@ -96,6 +96,10 @@ async function checkHub(page) {
   assert.match(await page.locator('.stage-card').first().textContent(), /Ktová/);
   await page.locator('#stage-choice [data-stage="czech"]').click();
   assert.equal(await page.locator('.stage-card').count(), 4);
+  await page.locator('[data-mode="daily"]').click();
+  assert.match(await page.locator('#stage-code').textContent(), /Stage of the day/);
+  assert.ok(await page.locator('#stages-shelf').isHidden() && await page.locator('#weather-shelf').isHidden() && await page.locator('#direction').isHidden());
+  await page.locator('[data-mode="trial"]').click();
   assert.ok(parseFloat(await page.locator('#stage-length').textContent()) > 3);
   await page.locator('.controls-open').click();
   assert.match(await page.locator('#controls-dialog[open]').textContent(), /Handbrake/);
@@ -114,6 +118,8 @@ async function checkHub(page) {
   assert.deepEqual(await page.locator('#records time').allTextContents(), Array(12).fill('—'));
   await page.locator('.tabs [data-panel="garage"]').click();
   assert.equal(await page.locator('.garage-card').count(), 3);
+  await page.locator('.showroom.live canvas').waitFor({ timeout: 30000 });
+  assert.equal(await page.locator('[data-livery]:disabled').count(), 3, 'medals unlock the other liveries');
   await page.locator('[data-car="subaru"]').click();
   assert.equal(await page.locator('[data-car="subaru"]').getAttribute('aria-pressed'), 'true');
   await page.locator('#garage-panel .back-hub').click();
@@ -338,6 +344,11 @@ async function checkFinishRecords() {
   const rows = await page.locator('#records .record').allInnerTexts();
   assert.equal(rows.length, 6);
   assert.match(rows[0], /Forward[\s\S]*\d+:\d{2}\.\d{2}[\s\S]*Audi Sport quattro[\s\S]*Reverse[\s\S]*\d+:\d{2}\.\d{2}[\s\S]*Lancia Delta/i);
+  await page.locator('.tabs [data-panel="garage"]').click();
+  assert.equal(await page.locator('#livery-points').textContent(), '6 medal points');
+  const next = page.locator('[data-livery]:enabled').nth(1);
+  await next.click();
+  assert.equal(await next.getAttribute('aria-pressed'), 'true');
   await page.locator('.tabs [data-panel="stages"]').click();
   await page.locator('[data-mode="rally"]').click();
   assert.ok(await page.locator('#direction').isHidden());
