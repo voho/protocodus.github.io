@@ -117,6 +117,7 @@
         </div>
       </div>
       <div id="camera-toast" role="status" aria-live="polite" hidden></div>
+      <div id="replay-bar" class="replay-bar" hidden><span class="eyebrow">Replay</span><b id="replay-time"></b><span id="replay-speed"></span><button class="secondary" id="replay-camera"><svg aria-hidden="true"><use href="#i-camera"/></svg>Next camera</button><button class="secondary" id="replay-end">Close replay</button></div>
       <div id="countdown" aria-live="polite"></div>
       <div class="race-bottom">
         <div class="route-hud instrument">
@@ -174,7 +175,7 @@
         </div>
       </div>
     </section>
-    <div id="race-menu" class="race-overlay" hidden><div class="dialog-card"><span class="eyebrow"><span class="slash"></span><span id="menu-kicker">Time trial</span></span><h2 id="menu-title">Paused</h2><p id="menu-detail" role="status"></p><progress class="stage-progress" id="restore-progress" max="1" aria-label="Restoring graphics" hidden></progress><div id="finish-report" hidden></div><dl id="split-times" hidden></dl><div class="menu-buttons"><button class="primary" id="next-leg" hidden></button><button class="primary" id="resume">Resume stage</button><button class="secondary" id="restart">Restart stage</button><button class="secondary" id="recover">Recover car <small>+3 s</small></button><button class="secondary" id="menu-controls">Controls</button><button class="secondary" id="exit">Race hub</button></div></div></div>
+    <div id="race-menu" class="race-overlay" hidden><div class="dialog-card"><span class="eyebrow"><span class="slash"></span><span id="menu-kicker">Time trial</span></span><h2 id="menu-title">Paused</h2><p id="menu-detail" role="status"></p><progress class="stage-progress" id="restore-progress" max="1" aria-label="Restoring graphics" hidden></progress><div id="finish-report" hidden></div><dl id="split-times" hidden></dl><div class="menu-buttons"><button class="primary" id="next-leg" hidden></button><button class="primary" id="resume">Resume stage</button><button class="secondary" id="replay" hidden>Watch replay</button><button class="secondary" id="restart">Restart stage</button><button class="secondary" id="recover">Recover car <small>+3 s</small></button><button class="secondary" id="menu-controls">Controls</button><button class="secondary" id="exit">Race hub</button></div></div></div>
   </section>
   <dialog id="map-dialog" class="dialog-card map-dialog"><div class="dialog-heading"><div><span class="eyebrow">Stage briefing</span><h2>Route map</h2></div><button class="icon-button" id="map-close" aria-label="Close route map"><svg><use href="#i-close"/></svg></button></div><canvas id="briefing-chart" role="img"></canvas><p id="map-description"></p></dialog>
   <dialog id="sector-dialog" class="dialog-card sector-dialog"><div class="dialog-heading"><span class="eyebrow" id="sector-tag"></span><button class="icon-button" id="sector-close" aria-label="Close sector briefing"><svg><use href="#i-close"/></svg></button></div><h2 id="sector-name"></h2><p id="sector-meta"></p><i class="card-span" id="sector-span"></i><p id="sector-brief"></p><div class="sector-next"><button class="secondary" id="sector-prev">Previous</button><button class="secondary" id="sector-next">Next sector</button></div></dialog>

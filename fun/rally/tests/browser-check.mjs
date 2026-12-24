@@ -321,6 +321,11 @@ async function checkFinishRecords() {
       await page.locator('#race-menu').waitFor({ timeout: 60000 });
       assert.equal(await page.locator('#split-times .split-delta').count(), 4, 'race again compares every sector with the previous best');
     }
+    await page.locator('#replay').click();
+    assert.ok(await page.locator('#race-menu').isHidden() && await page.locator('#timer').isHidden());
+    await page.waitForFunction(() => /km/.test(document.querySelector('#replay-speed').textContent));
+    await page.locator('#replay-end').click();
+    assert.equal(await page.locator('#menu-title').textContent(), 'Stage complete');
     await page.locator('#exit').click();
   }
   await page.reload();

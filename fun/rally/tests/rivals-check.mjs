@@ -54,4 +54,33 @@ assert.ok(standings(event, stage.id).at(-1).you);
 const totals = LEVELS.map(({ id }) => standings({ ...event, level: id }, stage.id)[0].total);
 assert.ok(totals[0] > totals[1] && totals[1] > totals[2], 'each level is faster than the last');
 assert.ok(validEvent(event) && !validEvent(null) && !validEvent({ ...event, times: ['x'] }) && !validEvent({ ...event, level: 'none' }));
-console.log('Rally rivals checks passed: medals, crews, ghosts and standings.');
+// The replay repeats the run from its pedals, including a recovery.
+{
+  const { createVehicle, resetVehicle, stepVehicle } = await import('../physics.js');
+  const { createRecorder, createReplay } = await import('../replay.js');
+  const car = CARS[0], condition = conditionById('rain'), record = createRecorder();
+  const state = createVehicle(car, stage, base, condition), input = {};
+  for (let i = 0; i < 120 * 14; i++) {
+    if (i === 900) {
+      record.recover(60);
+      resetVehicle(state, base, 60, car.mass);
+    }
+    Object.assign(input, { steer: Math.sin(i / 70) * 0.4, throttle: i % 400 < 330 ? 0.8 : 0, brake: i % 400 > 350 ? 0.7 : 0, handbrake: i % 700 > 680 ? 1 : 0 });
+    record.step(input);
+    stepVehicle(state, input, 1 / 120, car, stage, base);
+  }
+  const replay = createReplay({ record, car, stage, route: base, condition });
+  let cuts = new Set(), moves = 0;
+  while (!replay.finished) {
+    const { shown, moved } = replay.advance(1 / 47);
+    const shot = replay.film.frame(shown, 1 / 47);
+    assert.ok([shot.eye, shot.target].every(({ x, y, z }) => Number.isFinite(x + y + z)) && shot.fov > 10 && shot.fov < 70);
+    assert.ok(shot.eye.y > base.heightAt(shot.eye.x, shot.eye.z, shown.distance) + 0.2, 'the camera stays above the ground');
+    cuts.add(shot);
+    moves += moved;
+  }
+  for (const key of ['x', 'z', 'heading', 'speed', 'rpm', 'distance']) assert.equal(replay.state[key], state[key], `replayed ${key}`);
+  assert.equal(moves, 1);
+  assert.ok(cuts.size > 1, 'the replay cuts between cameras');
+}
+console.log('Rally rivals checks passed: medals, crews, ghosts, replay and standings.');

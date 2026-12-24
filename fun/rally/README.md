@@ -41,6 +41,8 @@ The reverse run uses the same physical world. The directed route in `run.js` rev
 
 A ghost is a ten-per-second trace of a run (`ghost.js`). The next medal is driven by a simulated crew while the stage loads, and a personal best is stored in the browser. The HUD shows the live gap to it. The rally is five legs, each in its own condition and direction, against the crews at one of three levels. Its progress is saved after every leg.
 
+The replay (`replay.js`) feeds the recorded pedals back into the physics, so it repeats the run exactly. Its director places roadside cameras where the ground and the trunks leave the car in view, and cuts to moving shots in between.
+
 `run.js` grades each corner from 1 to 6 by its tightest radius, and notes whether it tightens, opens or runs long. The co-driver reads the notes from one recorded sprite. After a change to the road, rebuild it with `node scripts/rally/list-calls.mjs | python3 scripts/rally/build-codriver.py <kokoro.onnx> <af_heart.bin>`. The checks fail if a note has no recording.
 
 ## Driving systems

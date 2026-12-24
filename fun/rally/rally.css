@@ -2259,6 +2259,45 @@ kbd {
   from { opacity: 0.78; }
   to { opacity: 1; }
 }
+/* A letterboxed picture with one line of controls */
+.replaying > :not(.replay-bar) {
+  display: none !important;
+}
+.replaying::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: solid #000;
+  border-width: clamp(0px, 5vh, 54px) 0;
+}
+.replay-bar {
+  position: absolute;
+  left: var(--hud-left);
+  right: var(--hud-right);
+  bottom: max(calc(5vh + 14px), env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  pointer-events: auto;
+  font: var(--label);
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 6px #000;
+}
+.replay-bar .eyebrow::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #ff4d40;
+}
+#replay-speed {
+  margin-right: auto;
+}
+.replay-bar .secondary {
+  height: 40px;
+  background: rgba(16, 22, 21, 0.78);
+}
 #countdown {
   position: absolute;
   inset: 25% 0 auto;

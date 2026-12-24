@@ -2,6 +2,7 @@ import { makeRouteMap } from './map.js';
 import { blendVehicle, createVehicle, stepVehicle, resetVehicle } from './physics.js';
 import { createTiming, noteWords, readNotes, stageTime } from './run.js';
 import { recordTrace, TRACE, traceStep } from './ghost.js';
+import { createRecorder, createReplay } from './replay.js';
 import { activeFrameSeconds, measureDisplayCadence } from './loading.js';
 
 const $ = (id) => document.getElementById(id);
@@ -74,7 +75,7 @@ export async function startRace({
     previousGap = 0,
     mode,
     previousMode;
-  let bestSplits, ghost, trace;
+  let bestSplits, ghost, trace, record, replay;
   let restoring = Promise.resolve();
   let restoreController, finishSummary;
   let penaltyMessage = 0,
@@ -115,6 +116,8 @@ export async function startRace({
     bestSplits = getBestSplits();
     ghost = getGhost();
     trace = [];
+    record = createRecorder();
+    Object.assign(state, createVehicle(car, stage, route, condition));
     view.chase(null);
     $('hud-gap').hidden = true;
     splits.length = 0;
@@ -146,15 +149,7 @@ export async function startRace({
   function showMenu(done, summary) {
     $('restore-progress').hidden = true;
     clear();
-    if (done) {
-      sound.splitChime?.(true);
-      const spoken = sound.say(summary.best ? 'best' : 'done', { urgent: true });
-      setTimeout(() => {
-        if (mode === 'finished') sound.suspend().catch(() => {});
-      }, spoken ? 2400 : 450);
-    } else {
-      sound.suspend().catch(() => {});
-    }
+    if (!done) sound.suspend().catch(() => {});
     $('race-menu').hidden = false;
     $('race-menu').firstElementChild.dataset.best = String(!!(done && summary?.best));
     $('menu-kicker').textContent = legLabel + ' · ' + condition.name;
@@ -181,6 +176,7 @@ export async function startRace({
         .join('');
     }
     $('resume').hidden = done;
+    $('replay').hidden = !done;
     $('recover').hidden = done || previousMode === 'countdown';
     $('menu-controls').hidden = done;
     const next = done && summary.next;
@@ -209,6 +205,7 @@ export async function startRace({
     if (mode !== 'running') return;
     elapsed += 3;
     penaltyMessage = 1.8;
+    record.recover(timing.recoverDistance());
     resetVehicle(state, route, timing.recoverDistance(), car.mass);
     settle();
     view.snap();
@@ -248,7 +245,52 @@ export async function startRace({
     finishSummary = onFinish(elapsed, sectorDurations, Float32Array.from(trace));
     track('game_end', { result: 'win', duration_seconds: Math.round(elapsed) });
     renderHud();
+    sound.splitChime?.(true);
+    const spoken = sound.say(finishSummary.best ? 'best' : 'done', { urgent: true });
+    setTimeout(() => {
+      if (mode === 'finished') sound.suspend().catch(() => {});
+    }, spoken ? 2400 : 450);
     showMenu(true, finishSummary);
+  }
+  function startReplay() {
+    replay = createReplay({ record, car, stage, route, condition });
+    mode = 'replay';
+    clear();
+    view.reset();
+    $('race-menu').hidden = true;
+    $('race-hud').classList.add('replaying');
+    $('replay-bar').hidden = false;
+    $('replay-end').focus();
+    last = performance.now();
+    sound.resume().catch(() => {});
+  }
+  function endReplay() {
+    if (mode !== 'replay') return;
+    mode = 'finished';
+    replay = undefined;
+    view.film(null);
+    view.chase(null);
+    sound.suspend().catch(() => {});
+    $('race-hud').classList.remove('replaying');
+    $('replay-bar').hidden = true;
+    showMenu(true, finishSummary);
+  }
+  function drawReplay(delta, active) {
+    const { shown: seen, moved } = replay.advance(active);
+    if (moved) view.snap();
+    const pose = ghost?.at(replay.elapsed);
+    view.chase(pose && !pose.finished ? pose : null);
+    view.film(replay.film.frame(seen, active));
+    view.draw(seen, Math.min(delta, 0.15));
+    replay.state.openness = seen.openness;
+    sound.update(replay.state, replay.input, stage, route);
+    hudTimer -= delta;
+    if (hudTimer <= 0) {
+      hudTimer = 0.07;
+      $('replay-time').textContent = stageTime(replay.elapsed);
+      $('replay-speed').textContent = Math.round(Math.abs(seen.speed) * 3.6) + ' km/h';
+    }
+    if (replay.finished) endReplay();
   }
   function readInputs(dt) {
     const pads = navigator.getGamepads?.() || [];
@@ -258,7 +300,8 @@ export async function startRace({
     activePad = !!pad;
     gamepadIndex = pad?.index ?? -1;
     const start = !!pad?.buttons[9]?.pressed;
-    if (start && !startHeld) {
+    if (start && !startHeld && mode === 'replay') endReplay();
+    else if (start && !startHeld) {
       if (mode === 'paused') resume();
       else pause();
     }
@@ -351,6 +394,7 @@ export async function startRace({
     if (mode === 'paused' || mode === 'finished') return;
     const activeDelta = activeFrameSeconds(delta, previousGap);
     previousGap = delta;
+    if (mode === 'replay') return drawReplay(delta, activeDelta);
     if (mode === 'countdown') {
       countdown -= activeDelta;
       if (countdown <= 0) {
@@ -377,6 +421,7 @@ export async function startRace({
       while (accumulated >= fixed) {
         const before = state.recoveries;
         settle();
+        record.step(input);
         stepVehicle(state, input, fixed, car, stage, route);
         if (state.recoveries !== before) recover();
         timing.advance(state);
@@ -429,10 +474,12 @@ export async function startRace({
       e.preventDefault();
       if (!e.repeat) {
         if (mode === 'paused') resume();
+        else if (mode === 'replay') endReplay();
         else pause();
       }
       return;
     }
+    if (mode === 'replay' && e.code === 'KeyC') replay.film.next();
     if (mode !== 'running' && mode !== 'countdown') return;
     if (keys[e.code]) {
       e.preventDefault();
@@ -446,13 +493,19 @@ export async function startRace({
   on(window, 'keyup', (e) => {
     if (keys[e.code]) held.delete(e.code);
   });
+  on($('replay'), 'click', startReplay);
+  on($('replay-end'), 'click', endReplay);
+  on($('replay-camera'), 'click', () => replay.film.next());
   on(window, 'blur', pause);
   on(document, 'visibilitychange', () => {
-    if (document.hidden) pause();
+    if (!document.hidden) return;
+    endReplay();
+    pause();
   });
   on(canvas, 'webglcontextlost', (e) => {
     e.preventDefault();
     restoreController?.abort();
+    endReplay();
     pause();
     $('menu-title').textContent = 'Graphics interrupted';
     $('menu-detail').textContent = 'Waiting for the browser to restore graphics…';
@@ -497,8 +550,6 @@ export async function startRace({
   on($('pause'), 'click', pause);
   on($('resume'), 'click', resume);
   on($('restart'), 'click', () => {
-    resetVehicle(state, route, 0, car.mass);
-    state.recoveries = 0;
     view.reset();
     startCountdown();
   });
@@ -541,6 +592,7 @@ export async function startRace({
       cancelAnimationFrame(frame);
       clearTimeout(toastTimer);
       $('camera-toast').hidden = true;
+      endReplay();
       restoreController?.abort();
       events.abort();
       perfReadout?.remove();
