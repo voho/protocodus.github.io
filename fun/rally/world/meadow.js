@@ -10,10 +10,10 @@ export function meadowMoisture(x, z) {
 
 const hay = new THREE.Color(0xb19e70);
 const warmClover = new THREE.Color(0x8a8c55);
-const turf = new THREE.Color(0x657a4b);
-const damp = new THREE.Color(0x486638);
+const turf = new THREE.Color(0x78874f);
+const damp = new THREE.Color(0x5e7842);
 const regrowth = new THREE.Color(0x8c9c45);
-const sedge = new THREE.Color(0x3c5433);
+const sedge = new THREE.Color(0x4f673c);
 const sorrel = new THREE.Color(0x9c7748);
 const earth = new THREE.Color(0x76593f);
 
