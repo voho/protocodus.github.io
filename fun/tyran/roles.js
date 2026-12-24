@@ -1,10 +1,15 @@
 /* Specialist enemy roles layered on the existing hull classes. A role changes
  * behaviour, durability and rewards; the renderer marks it with overlays, so no
  * new hull artwork is needed and derived sprite caches stay bounded. */
-export const ROLES = Object.freeze(['midboss', 'captor', 'elite', 'shielded', 'splitter', 'miner', 'bomber', 'phantom', 'medic', 'mine', 'convoy', 'meteor', 'ace', 'tank', 'carrier']);
+export const ROLES = Object.freeze(['midboss', 'captor', 'elite', 'shielded', 'splitter', 'miner', 'bomber', 'phantom', 'medic', 'mine', 'convoy', 'meteor', 'ace', 'tank', 'carrier', 'reactor', 'deckgun']);
 // Drifting hazards: shot or dodged, never counted as a crowd that slows terrain.
 export const HAZARD_ROLES = new Set(['mine', 'meteor']);
 export const MINE_LIFETIME = 14;
+// A dreadnought's guns, as offsets from its reactor, bow first. The hull reaches
+// 450 units either way.
+export const DREADNOUGHT_GUNS = Object.freeze([[0, 312], [-78, 176], [78, 176], [-112, -36], [112, -36], [-84, -250], [84, -250]]);
+// Aircraft pass over these without a collision.
+export const LOW_ROLES = new Set(['tank', 'reactor', 'deckgun']);
 export const PHANTOM_CYCLE = 4.2, PHANTOM_VISIBLE = 2.4;
 
 /** Give a hull a recharging energy barrier sized from its current armor. */
@@ -45,13 +50,17 @@ export function applyRole(enemy, role, options = {}) {
       enemy.hp *= 1.7; enemy.maxHp = enemy.hp; enemy.dropTimer = 2.4; enemy.noFire = true; break;
     case 'tank':
       enemy.radius = 30; enemy.vx = 0; break;
+    case 'reactor':
+      enemy.hp *= 5; enemy.maxHp = enemy.hp; enemy.radius = 46; enemy.fire = 9; break;
+    case 'deckgun':
+      enemy.hp *= 1.5; enemy.maxHp = enemy.hp; enemy.radius = 27; enemy.mount = options.mount ?? 0; enemy.fire = 1 + enemy.mount * .35; break;
     default: break;
   }
   return enemy;
 }
 
-export const roleScoreScale = enemy => enemy.role === 'elite' || enemy.role === 'ace' ? 2 : enemy.role === 'medic' || enemy.role === 'carrier' ? 1.5 : enemy.role === 'mine' ? .3 : enemy.role === 'meteor' ? .4 : 1;
-export const roleCreditScale = enemy => enemy.role === 'convoy' ? 4 : enemy.role === 'ace' ? 3 : enemy.role === 'elite' ? 2 : enemy.role === 'mine' || enemy.role === 'meteor' ? .5 : 1;
+export const roleScoreScale = enemy => enemy.role === 'reactor' ? 8 : enemy.role === 'elite' || enemy.role === 'ace' ? 2 : enemy.role === 'medic' || enemy.role === 'carrier' ? 1.5 : enemy.role === 'mine' ? .3 : enemy.role === 'meteor' ? .4 : 1;
+export const roleCreditScale = enemy => enemy.role === 'reactor' ? 6 : enemy.role === 'convoy' ? 4 : enemy.role === 'ace' ? 3 : enemy.role === 'elite' ? 2 : enemy.role === 'mine' || enemy.role === 'meteor' ? .5 : 1;
 export const roleCollisionDamage = enemy => enemy.role === 'mine' ? 30 : enemy.role === 'meteor' ? 18 : 22;
 /** Hull classes a medic repairs: never bosses, hazards or other medics. */
 export const healable = enemy => !enemy.dead && !enemy.boss && !HAZARD_ROLES.has(enemy.role) && enemy.role !== 'medic' && enemy.hp > 0 && enemy.hp < enemy.maxHp;

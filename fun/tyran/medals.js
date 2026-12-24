@@ -10,6 +10,7 @@ export const MEDALS = Object.freeze([
   { id: 'marksman', icon: '⌖', name: 'Forty of forty', text: 'Fly a perfect challenge stage', count: 'perfects', goal: 1 },
   { id: 'aces', icon: '★', name: 'Ace of aces', text: 'Shoot down 10 aces', count: 'aces', goal: 10 },
   { id: 'armor', icon: '▣', name: 'Armor breaker', text: 'Destroy 25 tanks', count: 'tanks', goal: 25 },
+  { id: 'shipbreaker', icon: '⬢', name: 'Shipbreaker', text: 'Destroy 3 dreadnoughts', count: 'dreadnoughts', goal: 3 },
   { id: 'contractor', icon: '✎', name: 'Fine print', text: 'Clear 5 contracts', count: 'contracts', goal: 5 },
   { id: 'gauntlet', icon: '◈', name: 'Ten in a row', text: 'Finish the guardian gauntlet', count: 'gauntlets', goal: 1 },
   { id: 'regular', icon: '☀', name: 'Regular', text: 'Clear 7 daily flights', count: 'dailies', goal: 7 },
@@ -29,6 +30,7 @@ export function countEvent(record, event, s) {
     if (event.boss) add.guardians = 1;
     if (event.role === 'ace') add.aces = 1;
     if (event.role === 'tank') add.tanks = 1;
+    if (event.role === 'reactor') add.dreadnoughts = 1;
   } else if (event.type === 'challenge-result' && event.perfect) add.perfects = 1;
   else if (event.type === 'hangar') {
     add.sectors = 1;

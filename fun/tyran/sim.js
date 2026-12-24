@@ -4,7 +4,7 @@ import { normalizeDifficulty, difficultyProfile } from './difficulty.js';
 import { waveTactics, applyTactics, FORMATION_KINDS } from './tactics.js';
 import { createDirector, updateDirector, enemyGoal, isDormant, startChallenge, updateChallenge, tractorReach, startDive, DIVE_LOOP, ENCOUNTER_WAVE } from './waves.js';
 import { OBJECTIVES, objectiveMet, objectiveReward, sectorRank, RANK_BONUS } from './objectives.js';
-import { applyRole, roleScoreScale, roleCreditScale, roleCollisionDamage, healable, HAZARD_ROLES, MINE_LIFETIME, PHANTOM_CYCLE, PHANTOM_VISIBLE } from './roles.js';
+import { applyRole, roleScoreScale, roleCreditScale, roleCollisionDamage, healable, HAZARD_ROLES, LOW_ROLES, DREADNOUGHT_GUNS, MINE_LIFETIME, PHANTOM_CYCLE, PHANTOM_VISIBLE } from './roles.js';
 import { contractInfo, offerContracts } from './contracts.js';
 import { perkRank, normalizePerks, draftPerks } from './perks.js';
 import { scheduleStrikes, strikesFor, STRIKE_RADIUS } from './hazards.js';
@@ -37,6 +37,7 @@ export const BULLET_SPECTRUM = Object.freeze([
   '#ff718f', '#ff66dc', '#b07dff', '#6d9dff', '#ff5d78',
 ]);
 const MAX_HOSTILE_BULLETS = 78;
+const DREADNOUGHT_SPEED = 62;
 export const BONUS_DURATION = 10;
 export const RAPID_FIRE_MULTIPLIER = 1.65;
 export const SECONDARY_ENERGY_COST = 20;
@@ -334,7 +335,7 @@ export function applyStructureBlast(s, prop) {
   if (!prop.structural || (prop.footprint ?? prop.size ?? 0) < 55) return;
   const radius = prop.blastRadius || clamp((prop.size || 0) * 2.8, 120, 250);
   for (const fleet of [s.players, s.enemies]) for (const ship of fleet) {
-    if (ship.alive === false || ship.dead || ship.boss || ship.radius > 36) continue;
+    if (ship.alive === false || ship.dead || ship.boss || ship.radius > 36 || LOW_ROLES.has(ship.role)) continue;
     const dx = ship.x - prop.x, dy = ship.y - prop.y, distance = Math.hypot(dx, dy);
     if (distance >= radius) continue;
     // Coincident centers get a stable direction without consuming the game RNG.
@@ -1188,6 +1189,12 @@ function enemyFire(s, e) {
     dropBomb(s, e, target); e.fire = 2.1; return;
   } else if (e.role === 'tank') {
     lobFlak(s, e, target); e.fire = 2.6; return;
+  } else if (e.role === 'deckgun') {
+    for (const side of [-1, 1]) hostileShot(s, e, aimed, speed * 1.1, 5, { x: e.x + Math.cos(aimed + side) * 22, y: e.y + Math.sin(aimed + side) * 22 });
+    e.fire = 2.2; return;
+  } else if (e.role === 'reactor') {
+    for (let i = 0; i < 12; i++) hostileShot(s, e, aimed + (i + .5) * TAU / 12, speed * .8, 5);
+    e.fire = 3.4; return;
   } else if (e.role === 'ace') {
     // Tight aimed triple with two wide sentinels; quicker than any regular hull.
     for (let i = -1; i <= 1; i++) hostileShot(s, e, aimed + i * .11, speed * 1.15, 5);
@@ -1429,6 +1436,14 @@ export function killEnemy(s, e, cause = 'shot') {
   }
   if (e.role === 'splitter' && cause !== 'clear') splitEnemy(s, e);
   if (e.formation && formationLeader(e.formation.kind, e.formationIndex) && !s.bossDefeated) breakFormation(s, e.formation, e);
+  if (e.role === 'deckgun' && cause !== 'reactor') {
+    const reactor = s.enemies.find(other => other.role === 'reactor' && !other.dead);
+    if (reactor) reactor.hp = Math.max(1, reactor.hp - reactor.maxHp * .09);
+  } else if (e.role === 'reactor') {
+    for (const gun of s.enemies) if (gun.role === 'deckgun' && !gun.dead) killEnemy(s, gun, 'reactor');
+    s.pickups.push({ x: e.x - 40, y: e.y, age: 0, kind: 'power', value: 0 }, { x: e.x + 40, y: e.y, age: 0, kind: 'bomb', value: 0 },
+      { x: e.x, y: e.y + 40, age: 0, kind: 'credit', value: Math.round(400 * cycleScale(s.level, .3)) });
+  }
   if (e.role === 'carrier') s.pickups.push({ x: e.x, y: e.y, age: 0, kind: 'power', value: 0 });
   if (e.role === 'convoy') s.pickups.push({ x: e.x, y: e.y, age: 0, kind: 'credit', value: Math.round(110 * cycleScale(s.level, .3)) });
   if (e.role === 'ace') {
@@ -1790,6 +1805,13 @@ export function update(s, dt, input = [], environmentHit = null) {
     } else if (e.role === 'tank') {
       // Tanks drive on the terrain: its scroll carries them, at full speed even in Overdrive.
       e.vx = 0; e.vy = s.scrollSpeed + 16; e.y += e.vy * dt;
+    } else if (e.role === 'reactor') {
+      e.vx = Math.cos(e.age * .3) * 16; e.vy = DREADNOUGHT_SPEED; e.x += e.vx * hostileDt; e.y += e.vy * hostileDt;
+    } else if (e.role === 'deckgun') {
+      // The reactor comes first in the list, so its guns follow without lag.
+      const reactor = s.enemies.find(other => other.role === 'reactor' && !other.dead), [dx, dy] = DREADNOUGHT_GUNS[e.mount];
+      if (!reactor) { e.gone = true; continue; }
+      e.vx = reactor.vx; e.vy = reactor.vy; e.x = reactor.x + dx; e.y = reactor.y + dy;
     } else {
       let targetX, targetY = e.speed;
       if (e.boss) {
@@ -1843,7 +1865,7 @@ export function update(s, dt, input = [], environmentHit = null) {
         if (s.hostileCount > before) s.events.push({ type: 'volley', x: e.x, y: e.y, size: e.radius, boss: e.boss });
       }
     }
-    if (e.harmless || e.role === 'tank') continue;
+    if (e.harmless || LOW_ROLES.has(e.role)) continue;
     for (const p of s.players) if (p.alive && !(p.phase > 0) && distance(p, e) < p.radius + e.radius * .75) {
       hurtPlayer(s, p, (e.boss ? 55 : roleCollisionDamage(e)) * difficultyProfile(s.difficulty).damage, 'kinetic');
       // Light craft are destroyed by the collision; heavy hulls shrug it off.
@@ -1916,7 +1938,7 @@ export function update(s, dt, input = [], environmentHit = null) {
   for (const e of s.enemies) {
     const leaving = e.ai === 'leave' || e.ai === 'retreat';
     const outside = leaving && (e.x < -e.radius - 180 || e.x > s.width + e.radius + 180 || e.y > s.height + e.radius + 120 || e.y < -e.radius - 150);
-    if (!e.dead && !e.gone && !outside && e.y < s.height + 140) { s.enemies[retained++] = e; continue; }
+    if (!e.dead && !e.gone && !outside && e.y < s.height + (e.role === 'reactor' ? 500 : 140)) { s.enemies[retained++] = e; continue; }
     if (e.dead) continue;
     // Escapees break their squadron's bonus; a departing captor keeps its prize.
     if (e.squad) { const squad = s.squadrons.find(item => item.id === e.squad); if (squad) squad.broken = true; }

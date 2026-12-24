@@ -3,7 +3,7 @@ import { ENCOUNTER_KINDS, ENCOUNTER_BUDGET, ENCOUNTER_BRIEFS, ACE_NAMES, BUSY_WA
 import { FORMATION_KINDS, tacticalPlan, waveTactics } from '../tactics.js';
 import { sectorPlan, updateDirector, launchEncounter, ENCOUNTER_WAVE, isDormant, PATHS } from '../waves.js';
 import { createCampaign, beginLevel, update, spawnEnemy, spawnFormation, killEnemy, damageEnemy, missionScrollSpeed, FORMATIONS, freshSalt, MAX_BOMBS } from '../sim.js';
-import { ROLES, HAZARD_ROLES, applyRole, PHANTOM_CYCLE, PHANTOM_VISIBLE, MINE_LIFETIME, roleScoreScale } from '../roles.js';
+import { ROLES, HAZARD_ROLES, applyRole, DREADNOUGHT_GUNS, PHANTOM_CYCLE, PHANTOM_VISIBLE, MINE_LIFETIME, roleScoreScale } from '../roles.js';
 import { serializeRun, restoreRun } from '../save-game.js';
 import { ENEMY_TYPES } from '../ships.js';
 
@@ -277,6 +277,30 @@ check('a carrier launches diving pairs until its bays are empty, and none once d
   carrier.mineBudget = 10; killEnemy(state, carrier); fly(8); assert.equal(launched, 10);
 });
 
+check('a dreadnought keeps its guns aboard, weakens with each one lost and falls with its reactor', () => {
+  const launch = () => {
+    const state = createCampaign(6, null, 'easy', 1); state.width = 1200; state.director.hold = true; state.enemies = []; state.players[0].y = 880;
+    launchEncounter(state, spawnEnemy, { kind: 'dreadnought', size: 0, wave: 1 }, state.players[0]);
+    return { state, reactor: state.enemies[0], guns: state.enemies.slice(1), fly: seconds => { for (let i = 0; i < seconds * 60; i++) { state.players[0].hurt = 1; state.players[0].invulnerableTime = 9; update(state, 1 / 60, [{}]); } } };
+  };
+  const { state, reactor, guns, fly } = launch();
+  assert.equal(state.enemies.length, encounterShips('dreadnought'));
+  fly(6); assert(state.bullets.some(bullet => bullet.team < 0), 'its guns fire');
+  guns.forEach((gun, mount) => { assert(Math.abs(gun.x - reactor.x - DREADNOUGHT_GUNS[mount][0]) < 1e-6); assert(Math.abs(gun.y - reactor.y - DREADNOUGHT_GUNS[mount][1]) < 1e-6); });
+  const loaded = restoreRun(serializeRun(state)).state; assert.deepEqual(loaded.enemies.filter(enemy => enemy.role === 'deckgun').map(gun => gun.mount), guns.map(gun => gun.mount));
+  killEnemy(state, guns[0]); assert(Math.abs(reactor.hp / reactor.maxHp - .91) < 1e-6);
+  const shield = state.players[0].shield; state.players[0].x = reactor.x; state.players[0].y = reactor.y; fly(1 / 60); assert.equal(state.players[0].shield, shield, 'aircraft pass over it');
+  killEnemy(state, reactor); assert(guns.every(gun => gun.dead), 'the ship goes down with its reactor');
+  const passing = launch(); passing.fly(34); assert.equal(passing.state.enemies.length, 0, 'an unbroken ship leaves below');
+});
+
+check('three sectors of every circuit send a dreadnought well before the guardian', () => {
+  for (const level of [3, 6, 9, 13, 16, 19]) for (let salt = 0; salt < 40; salt++) {
+    const plan = sectorPlan(level, salt), entry = sectorEncounters(level, plan, salt).find(item => item.kind === 'dreadnought');
+    assert(entry && entry.wave < plan.length - 2, `sector ${level + 1}, salt ${salt}: ${JSON.stringify(entry)} of ${plan.length}`);
+  }
+});
+
 check('scheduled encounters launch inside the live budget across real sectors and survive a save', () => {
   const targets = [];
   const remaining = new Set(ENCOUNTER_KINDS);
@@ -332,7 +356,7 @@ check('scheduled encounters launch inside the live budget across real sectors an
     assert(state.stats.encounters <= schedule.length);
   });
   assert.deepEqual([...launched].sort(), [...ENCOUNTER_KINDS].sort(), 'every encounter kind launched');
-  for (const role of ['convoy', 'meteor', 'miner', 'mine', 'ace', 'phantom', 'bomber', 'medic', 'tank']) assert(roles.has(role), `${role} took part`);
+  for (const role of ['convoy', 'meteor', 'miner', 'mine', 'ace', 'phantom', 'bomber', 'medic', 'tank', 'reactor', 'deckgun']) assert(roles.has(role), `${role} took part`);
   assert.deepEqual([...cloakStates].sort(), [false, true]);
   assert(mines > 0 && bombs > 0 && peakAtLaunch <= ENCOUNTER_BUDGET);
 });

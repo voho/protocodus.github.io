@@ -15,6 +15,8 @@ import { OBJECTIVES, objectiveProgress, objectiveLabel, sectorRank, RANK_BONUS }
 import { Effects, STRIKE_COLORS, warmEffectsTextures, warmGpuEffectTextures } from './effects.js';
 import { CombatFeedback } from './combat-feedback.js';
 import { difficultyProfile, normalizeDifficulty } from './difficulty.js';
+import { dreadnoughtHull } from './dreadnought.js';
+import { DREADNOUGHT_GUNS, LOW_ROLES } from './roles.js';
 import { AudioEngine, preloadAudio } from './audio.js';
 import { readCampaign, writeCampaign } from './save-game.js';
 import { spriteCell, spritesReady, spriteStatus } from './sprite-assets.js';
@@ -261,7 +263,7 @@ function resumeCampaign() {
   }
   state.width = W; state.height = H; selected = environmentIndex(state.level);
   world.setWorld(state.level, run.seed); world.restoreDamage(run.damage, run.destroyed, run.sceneryVersion);
-  warmFleet(state.level); fx.reset(); feedback.reset(state); keys.clear(); clock = state.time;
+  warmFleet(state.level); fx.reset(); sinking = null; feedback.reset(state); keys.clear(); clock = state.time;
   $('announcement').hidden = true; $('boss-hud').hidden = true;
   if (run.scene === 'hangar') showHangar(0, true);
   else if (run.scene === 'end') showEnd(true, true);
@@ -415,6 +417,10 @@ function warmFleet(index) {
     if (gpu) warmGpuArt();
   });
   if (gpu && meteorWorld >= 0) world.queueWarm(`fleet:meteors:${index}`, () => warmGpuMeteors(index));
+  if (state?.director?.encounters?.some(entry => entry.kind === 'dreadnought')) world.queueWarm(`fleet:dreadnought:${index}`, () => {
+    const { canvas, shadow, core, shutter } = dreadnoughtHull(SHIP_PALETTES[index]);
+    if (gpu) for (const art of [canvas, shadow, core, shutter, tankTurret(SHIP_PALETTES[index].primary)]) gpu.prewarm(art);
+  });
 }
 
 function warmGpuSources() {
@@ -469,7 +475,7 @@ function launch(level = 0, checkpoint = null, persist = true, fromCheckpoint = f
   if (persist && !checkpoint) state.credits = MEDAL_CREDITS * earnedMedals(pilotRecord).length;
   state.width = W; state.height = H; beginLevel(state, level);
   if (fromCheckpoint && checkpoint?.checkpoint) resumeFromCheckpoint(state, checkpoint.checkpoint, checkpoint.director?.objectives);
-  world.setWorld(level, sectorSeed(level)); warmFleet(level); fx.reset(); feedback.reset(state); keys.clear(); previousScroll = 0; $('boss-hud').hidden = true;
+  world.setWorld(level, sectorSeed(level)); warmFleet(level); fx.reset(); sinking = null; feedback.reset(state); keys.clear(); previousScroll = 0; $('boss-hud').hidden = true;
   setScreen('playing');
   $('announcement').hidden = true;
   autosave(); refreshContinue();
@@ -479,7 +485,7 @@ function launch(level = 0, checkpoint = null, persist = true, fromCheckpoint = f
 
 function returnToMenu() {
   autosave(); recordBestScore(); savePilotRecord(); renderMedals();
-  state = null; activeCampaign = false; fx.reset(); feedback.reset(state); selectWorld(selected); setScreen('menu');
+  state = null; activeCampaign = false; fx.reset(); sinking = null; feedback.reset(state); selectWorld(selected); setScreen('menu');
   $('announcement').hidden = true; $('boss-hud').hidden = true; refreshContinue();
   $(campaign.run ? 'continue-button' : 'launch-button').focus({ preventScroll: true });
 }
@@ -650,7 +656,7 @@ function updateBonusOutro(dt) {
   audio.setTransitionGain(1 - opacity);
   if (progress < 1) return;
   // Paint a fully black, silent frame before revealing the upgrade screen.
-  bonusOutro.black = true; audio.pause(); fx.reset();
+  bonusOutro.black = true; audio.pause(); fx.reset(); sinking = null;
 }
 
 function showHangar(bonus, loading = false) {
@@ -853,7 +859,7 @@ function updateEndFade(dt) {
   const opacity = String(Number((1 - progress * progress * (3 - 2 * progress)).toFixed(4)));
   if (canvas.style.opacity !== opacity) setEndFade(opacity);
   if (progress < 1) return;
-  endFade.complete = true; fx.reset();
+  endFade.complete = true; fx.reset(); sinking = null;
   canvas.style.filter = ''; setEndFade('0');
   $('end-screen').hidden = false;
   $($('checkpoint-button').hidden ? 'retry-button' : 'checkpoint-button').focus({ preventScroll: true });
@@ -956,6 +962,11 @@ function processEvents() {
     const sound = e.type === 'pickup' && (e.bonus === 'power' || e.bonus === 'drone') ? e.bonus : e.type;
     const soundSize = e.type === 'shot' ? (state.players[e.player || 0]?.power || 0) : (e.size ?? e.wave);
     audio.effect(sound, soundSize, soundVariant(e), soundPan(e));
+    if (e.type === 'explosion' && e.role === 'reactor') {
+      sinking = { x: e.x, y: e.y, vy: e.vy, sink: .001 };
+      fx.sinkHull(e.x, e.y, DREADNOUGHT_GUNS);
+      announce('Capital ship down', 'Dreadnought destroyed', `+${number(e.value)} score`, 2.6);
+    }
     if (e.type === 'explosion' && !e.ground) {
       const blast = e.blast || 1;
       for (const prop of environmentHit(e.x, e.y, Math.min(250, e.size * 1.5 * blast), e.size * 2 * blast, state.scroll)) {
@@ -1183,6 +1194,45 @@ function drawTank(e, x, y, palette, pilot) {
   ctx.drawImage(tankTurret(palette?.primary || '#b07355'), -e.radius * .9, -e.radius * 1.5, e.radius * 1.8, e.radius * 2.4);
   if (e.hurt > 0) { ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = Math.min(.5, e.hurt / .07 * .3); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(0, 0, e.radius * .7, 0, Math.PI * 2); ctx.fill(); }
   ctx.restore();
+}
+// The hull is drawn from its reactor; once that is gone it sinks away burning.
+let sinking = null;
+function drawDreadnought(e, x, y, palette, pilot) {
+  const { canvas, shadow, core, shutter, width, height } = dreadnoughtHull(palette), fall = clamp((e.sink || 0) / 2.2, 0, 1), size = 1 - fall * .2;
+  ctx.save(); ctx.translate(x, y); ctx.scale(size, size); ctx.globalAlpha = .5 * (1 - fall);
+  ctx.drawImage(shadow, -width / 2 + 46 * (1 - fall), -height / 2 + 60 * (1 - fall), width, height);
+  ctx.globalAlpha = clamp((1 - fall) * 2.2, 0, 1); ctx.drawImage(canvas, -width / 2, -height / 2, width, height); ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'screen';
+  const flicker = fx.reduced ? 1 : .85 + .15 * Math.sin(clock * 31);
+  if (!fall) for (const engine of [-66, -22, 22, 66]) for (const [w, length, alpha, color] of [[26, 92, .3, '#ff7a3c'], [15, 60, .7, '#ffd08a']]) {
+    ctx.globalAlpha = alpha; ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(engine - w / 2, -444); ctx.lineTo(engine, -444 - length * flicker); ctx.lineTo(engine + w / 2, -444); ctx.closePath(); ctx.fill();
+  }
+  // The well glows hotter as the reactor fails.
+  const heat = fall ? 1 : 1 - e.hp / e.maxHp, pulse = fx.reduced ? 1 : .8 + .2 * Math.sin(clock * (4 + heat * 10));
+  const spin = fx.reduced ? 0 : clock * (.5 + heat * 2), glow = 96 * (1 + heat * .5) * pulse;
+  ctx.globalAlpha = 1 - fall; ctx.drawImage(core, -glow, -glow, glow * 2, glow * 2);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.save(); ctx.rotate(spin); ctx.drawImage(shutter, -48, -48, 96, 96); ctx.restore();
+  if (e.hurt > 0) { ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = Math.min(.6, e.hurt / .07 * .4); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(0, 0, 44, 0, Math.PI * 2); ctx.fill(); ctx.globalCompositeOperation = 'source-over'; }
+  const wreck = spriteCell('structureHeavy', 2);
+  DREADNOUGHT_GUNS.forEach(([dx, dy], mount) => {
+    const gun = !fall && state.enemies.find(other => other.role === 'deckgun' && other.mount === mount && !other.dead);
+    ctx.save(); ctx.translate(dx, dy); ctx.globalAlpha = clamp((1 - fall) * 2.2, 0, 1);
+    if (gun) {
+      ctx.rotate(pilot ? Math.atan2(pilot.x - x - dx, y + dy - pilot.y) : Math.PI); ctx.drawImage(tankTurret(palette.primary), -30, -50, 60, 80);
+      if (gun.hurt > 0) { ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = .45; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(0, 0, 25, 0, Math.PI * 2); ctx.fill(); }
+    } else if (wreck) { ctx.rotate(mount * 1.7); ctx.drawImage(wreck, -29, -28, 58, 56); }
+    ctx.restore();
+  });
+  ctx.restore();
+}
+function smoulderGuns(dt) {
+  const reactor = state.enemies.find(e => e.role === 'reactor' && !e.dead);
+  if (!reactor) return;
+  DREADNOUGHT_GUNS.forEach(([dx, dy], mount) => {
+    if (state.enemies.some(e => e.role === 'deckgun' && e.mount === mount && !e.dead)) return;
+    fx.smoulder({ x: reactor.x + dx, y: reactor.y + dy, radius: 24, hp: 45, maxHp: 100, seed: mount }, dt);
+  });
 }
 // One black silhouette per rock sprite, shared by every meteor that uses it.
 const meteorShadows = new WeakMap();
@@ -1506,6 +1556,8 @@ function drawFrame() {
       ctx.restore();
     }
     const lead = state.players.find(p => p.alive);
+    if (sinking) drawDreadnought(sinking, sinking.x, sinking.y, SHIP_PALETTES[index], null);
+    for (const e of state.enemies) if (e.role === 'reactor' && !e.dead) drawDreadnought(e, lerp(e.px, e.x), lerp(e.py, e.y), SHIP_PALETTES[index], lead);
     for (const e of state.enemies) if (e.role === 'tank' && !e.dead && e.y > -80) drawTank(e, lerp(e.px, e.x), lerp(e.py, e.y), SHIP_PALETTES[index], lead);
     drawEntryWarnings();
     for (const e of state.enemies) if (e.ai === 'captor' && (e.capState === 1 || e.capState === 2) && !e.dead) drawTractor(e);
@@ -1526,7 +1578,7 @@ function drawFrame() {
       if (y < -e.radius * 2 || y > H + e.radius * 2 || x < -e.radius * 2 || x > W + e.radius * 2) continue;
       if (e.role === 'meteor') { drawMeteor(e, x, y); continue; }
       if (e.role === 'mine') { drawMine(e, x, y); continue; }
-      if (e.role === 'tank') continue;
+      if (LOW_ROLES.has(e.role)) continue;
       drawShip(ctx, x, y, e.radius * (e.type < 2 ? 1.35 : 1), e.type, palette?.primary || WORLDS[index].enemyColor || '#b07355', clock, { hit: e.hurt / .07 * .3, phase: e.phase, world: index, quality, thrust: e.thrust, palette, motion: !fx.reduced, opacity: e.cloaked ? cloakOpacity(e) : 1 });
     }
     ctx.beginPath();
@@ -1654,7 +1706,9 @@ function frame(time) {
     }
     renderAlpha = scene === 'playing' ? clamp(accumulator / STEP, 0, 1) : 1;
     perf.updateMs += (performance.now() - started - perf.updateMs) * .05;
-    for (const e of state.enemies) if ((e.boss || e.role === 'midboss' || e.role === 'carrier') && !e.dead) fx.smoulder(e, dt);
+    for (const e of state.enemies) if ((e.boss || e.role === 'midboss' || e.role === 'carrier' || e.role === 'reactor') && !e.dead) fx.smoulder(e, dt);
+    smoulderGuns(dt);
+    if (sinking) { sinking.sink += dt; sinking.y += sinking.vy * dt; if (sinking.sink > 2.2) sinking = null; }
     fx.update(dt); feedback.update(dt);
     if (elapsed > .006) {
       fastestFrame = Math.min(fastestFrame, elapsed * 1000);
@@ -1897,7 +1951,7 @@ on('daily-button', launchDaily);
 on('checkpoint-button', () => launch(state.level, state, activeCampaign, true));
 on('next-button', () => {
   if (state?.status !== 'hangar') return;
-  beginLevel(state, nextSector(state.level)); selected = environmentIndex(state.level); world.setWorld(state.level, sectorSeed(state.level)); warmFleet(state.level); previousScroll = 0; fx.reset(); feedback.reset(state); setScreen('playing'); audio.start(); $('boss-hud').hidden = true;
+  beginLevel(state, nextSector(state.level)); selected = environmentIndex(state.level); world.setWorld(state.level, sectorSeed(state.level)); warmFleet(state.level); previousScroll = 0; fx.reset(); sinking = null; feedback.reset(state); setScreen('playing'); audio.start(); $('boss-hud').hidden = true;
   $('announcement').hidden = true; refreshHUD(); canvas.focus({ preventScroll: true });
   autosave();
 });

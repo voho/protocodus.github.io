@@ -13,7 +13,7 @@ const EFFECT_STATES = ['particles', ...CAPPED_STATES];
 export function explosionIntensity(event) {
   if (event.secondary || event.ground || event.type !== 'explosion') return 0;
   if (event.boss) return 1;
-  if (event.midboss) return .8;
+  if (event.midboss || event.role === 'reactor') return .8;
   if (event.player) return .65;
   return Math.max(0, Math.min(.72, ((event.size || 20) - 36) / 36));
 }
@@ -190,6 +190,13 @@ export class Effects {
       this.burst(x, y, size * 2, random(.6, 1), { smoke: 1, power: .9, vx: random(-14, 14), vy: -85 });
       this.particle(x, y, random(-90, 90), random(-170, -30), random(.2, .55), random(1.2, 2.6), '#ffbb6b', !this.fire && Math.random() < .5);
       if (fires > 2 && !this.reduced && Math.random() < .1) this.bolt(x, y, x + random(-.5, .5) * reach, y + random(-.4, .4) * reach, '#ffe9b8', 1.6, .12);
+    }
+  }
+  /** A dreadnought breaks up from its reactor outwards. */
+  sinkHull(x, y, mounts) {
+    for (let i = 0; i < 16; i++) {
+      const [dx, dy] = mounts[i % mounts.length];
+      this.delayed.push({ delay: .1 + i * .1, event: { type: 'explosion', x: x + dx * random(.2, 1), y: y + dy * random(.6, 1.25), size: random(34, 64), secondary: true } });
     }
   }
   emit(event) {

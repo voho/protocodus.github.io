@@ -2,7 +2,7 @@ import { environmentIndex, combatTier, cycleScale, campaignCycle } from './campa
 import { difficultyProfile } from './difficulty.js';
 import { tacticalPlan, waveTactics, applyTactics } from './tactics.js';
 import { sectorEncounters, encounterShips, ENCOUNTER_BUDGET, BUSY_WAVES, ACE_NAMES } from './encounters.js';
-import { applyRole, addBarrier } from './roles.js';
+import { applyRole, addBarrier, DREADNOUGHT_GUNS } from './roles.js';
 import { sectorObjectives } from './objectives.js';
 
 /* Tyran choreography: Galaga-style squadron flights, a breathing hive with
@@ -468,6 +468,10 @@ export function launchEncounter(s, spawn, encounter, pilot) {
   } else if (kind === 'carrier') {
     const carrier = applyRole(stationShip(s, spawn, 8, s.width * (.5 - mirror * .22), 170, wave, waveTactics(s.level, encounter.wave, s.salt || 0), { hold: 24, sway: 90 }), 'carrier');
     carrier.mineBudget = 10 + extra * 2;
+  } else if (kind === 'dreadnought') {
+    const x = s.width * (.5 + mirror * .1), y = -480, reactor = applyRole(spawn(s, 8, x, y), 'reactor');
+    const guns = DREADNOUGHT_GUNS.map(([dx, dy], mount) => applyRole(spawn(s, 4, x + dx, y + dy), 'deckgun', { mount }));
+    for (const part of [reactor, ...guns]) { part.wave = wave; part.ai = 'drift'; }
   } else if (kind === 'armor') {
     for (let i = 0; i < 3 + extra; i++) {
       const tank = applyRole(spawn(s, 4, s.width * (.5 + mirror * (.3 - (i * .27) % .6)), -70 - i * 85), 'tank');
@@ -486,6 +490,7 @@ function triggerEncounters(s, d, spawn, pilot) {
     if (encounter.done || d.wave < encounter.wave || d.clock < encounter.time) continue;
     // A deferred encounter rolls into a later wave, never a cruiser or captor wave.
     if (d.wave > encounter.wave && BUSY_WAVES.has(d.kind)) continue;
+    if (encounter.kind === 'dreadnought' && d.wave >= d.plan.length - 1) continue;
     if (live + encounterShips(encounter.kind, encounter.size) > ENCOUNTER_BUDGET) return;
     encounter.done = true;
     launchEncounter(s, spawn, encounter, pilot);
