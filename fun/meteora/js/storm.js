@@ -18,7 +18,7 @@ import { forward } from './flight.js';
 export const STORM = { every: [4, 9], warn: 2.2, radius: 190, hull: 10, ahead: 0.6, scatter: 260 };
 export const ROD = { every: [3.2, 4.6], warn: 5, radius: 260, ahead: [420, 900], scatter: 320, max: 3, reach: 170, reachLarge: 420, bank: 240, large: 800, gap: 0.5, stun: 6 };
 
-export const createStorm = def => ({ next: def.rod ? 3 : 6, strikes: [], rod: def.rod ? { charge: 0, wait: 0, bank: null, dark: null } : null });
+export const createStorm = ({ rod } = {}) => ({ next: rod ? 3 : 6, strikes: [], rod: rod ? { charge: 0, wait: 0, bank: null, dark: null } : null });
 
 const apart = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 

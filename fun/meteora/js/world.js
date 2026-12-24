@@ -548,7 +548,8 @@ function playerStep(world, input, dt) {
       for (let k = 0; k < 3; k++) from[k] += p.ship.pos[k];
       aim = sub(from, at, from);
     }
-    const G = p.gun.params, pellets = G.pellets ?? 1;
+    const drift = p.ship.drifting ? p.mods.drift : 0;
+    const G = drift ? { ...p.gun.params, damage: p.gun.params.damage * (1 + drift) } : p.gun.params, pellets = G.pellets ?? 1;
     const shoot = from => {
       let bolt;
       for (let k = 0; k < pellets; k++) {

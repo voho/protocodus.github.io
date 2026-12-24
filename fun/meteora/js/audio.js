@@ -267,6 +267,7 @@ export function createAudio(volume = 0.8) {
       case 'graze': play('graze', { pos: e.pos, gain: 0.8, ref: 14 }); break;
       case 'vortexOpen': play('undertow', { pos: e.pos, gain: 1.1, ref: 380 }); break;
       case 'vortexCollapse': play('bigExplosion', { pos: e.pos, gain: 0.9, rate: 1.35, ref: 300, echoed: 0.6 }); break;
+      case 'backdraft': play('bigExplosion', { pos: e.pos, gain: 0.55, rate: 1.7, ref: 120, echoed: 0.4 }); break;
       case 'stormGather': play('gather', { pos: e.pos, gain: 0.6, rate: STORM.warn / e.warn, ref: 220 }); break;
       case 'stormStrike': play('thunder', { pos: e.pos, gain: 1.1, ref: 420 }); break;
       case 'rodCharged': play('power', { gain: 0.6, rate: 0.9 + 0.2 * e.n, bus: cockpit }); break;

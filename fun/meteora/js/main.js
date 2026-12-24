@@ -1101,6 +1101,7 @@ function handleEvents(events) {
         if (survivalRun && !REDUCED_MOTION && e.team === 1 && p?.alive && !world.entities.some(x => x.team === 1 && x.alive)) slowmo = 0.9;
         break;
       case 'bigKill': if (!REDUCED_MOTION) slowmo = 1.4; break;
+      case 'backdraft': shock(e.pos, e.vel, e.radius, 0.6); jolt(e.pos, 0.7, 60); break;
       case 'vortexOpen': shock(e.pos, null, 200, 0.5); jolt(e.pos, 1.2, 300); break;
       case 'vortexCollapse': shock(e.pos, null, 520, 0.9); jolt(e.pos, 2, 400); break;
       case 'missileExplode': case 'missileExpire': shock(e.pos, e.vel, e.torpedo ? 260 : 70, e.torpedo ? 0.7 : 0.4); jolt(e.pos, e.torpedo ? 1.6 : 0.9, e.torpedo ? 120 : 60); break;
