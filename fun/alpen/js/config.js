@@ -2108,6 +2108,17 @@ export const SCORE = {
   grindHalfTurn: 160,
   // Every metre flown off a built kicker, on top of the trick
   kickerPerMetre: 14,
+  /* A line through the powder off the piste: from the first metre in snow at
+     least `powderFrom` untracked until `powderGrace` seconds after the last,
+     above `powderSpeed`. Every metre is worth more than the one before it, up
+     to `powderMost`, and one under `powderShown` metres is only a wide turn. */
+  powderFrom: 0.62,
+  powderGrace: 0.7,
+  powderSpeed: 7,
+  powderShown: 40,
+  powderPerMetre: 3,
+  powderRise: 0.015,
+  powderMost: 7,
   // Dropping back into a halfpipe, times how many walls in a row that makes
   pipeWall: 130,
   grindMinMetres: 5,

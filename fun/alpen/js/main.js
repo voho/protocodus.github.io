@@ -58,7 +58,7 @@ import { createMusic } from './music.js';
 import { createAudio } from './audio.js';
 import { createHud } from './hud.js';
 import {
-  comboFor, feedFlow, flowFromPoints, stepFlowMeter, scoreTrick, scoreGrind, repeatShare,
+  comboFor, feedFlow, flowFromPoints, stepFlowMeter, scoreTrick, scoreGrind, stepPowderLine, scorePowder, repeatShare,
   firstGrabShare, GRAB_DISCOVERY_BONUS,
 } from './flow.js';
 import {
@@ -848,6 +848,7 @@ function restart(fullReset = false) {
   game.combo = 1;
   game.gateRun = 0;
   game.liveTrick = '';
+  game.powder = null;
   // Another tab may have finished a better run. Keep this attempt's target
   // fixed while riding, then pick up the saved record at the next drop-in.
   game.best = Math.max(game.best, readBest() ?? 0);
@@ -2265,6 +2266,20 @@ function frame(now) {
           game.chapter = chapter;
           hud.banner(chapter.toUpperCase(), 0, '', { kicker: 'Entering', hold: 2.4 });
         }
+      }
+
+      const powder = stepPowderLine(game, rider,
+        getTerrainMaterialAt(rider.pos.x, rider.pos.z).powder, dt);
+      if (powder) {
+        const points = scorePowder(powder);
+        goal('powder', powder);
+        award(points * game.combo, 'POWDER LINE', 'near', {
+          kicker: [`${Math.round(powder)} m`, game.combo > 1 ? `×${game.combo}` : '']
+            .filter(Boolean).join(' · '),
+        });
+        feedFlow(game, flowFromPoints(points));
+        syncCombo();
+        audio.chime(Math.min(8, 1 + Math.floor(powder / 60)));
       }
 
       const dist = Math.floor(-rider.pos.z);

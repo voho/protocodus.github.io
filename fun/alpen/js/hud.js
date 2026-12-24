@@ -253,15 +253,18 @@ export function createHud(root) {
     // qualifying rotation. Reuse that result; the HUD never judges it again.
     const inButter = g.mode === 'playing' && rider.state === 'ride'
       && rider.grounded && !!g.liveTrick;
+    const inPowder = g.mode === 'playing' && rider.grounded
+      && !!g.powder && g.powder.metres >= SCORE.powderShown;
     const showingBanner = bannerTimer > 0 && !carryingBanner;
     const flashing = flashTimer > 0;
-    hidden('event', !showingBanner && !inAir && !inButter && !flashing && !grind);
-    if (showingBanner || inAir || inButter || flashing || grind) {
+    hidden('event', !showingBanner && !inAir && !inButter && !inPowder && !flashing && !grind);
+    if (showingBanner || inAir || inButter || inPowder || flashing || grind) {
       /* The read-outs share one band, in this order: a banner (what the
          last thing was worth, and — in the kicker — why: the multiplier and
          the factors that paid it, or what went wrong); the flight (air clock
          and live trick name, with any mid-air callout riding the kicker);
-         a live butter; and a lone callout with the snow under it. */
+         a live butter; a line through the powder; and a lone callout with the
+         snow under it. */
       let kicker;
       let name;
       let tone;
@@ -290,6 +293,10 @@ export function createHud(root) {
         kicker = 'Release grab to finish';
         name = g.liveTrick;
         tone = '';
+      } else if (inPowder) {
+        kicker = flashing ? flashText : `${Math.round(g.powder.metres)} m`;
+        name = 'POWDER LINE';
+        tone = 'near';
       } else {
         kicker = 'Freeride';
         name = flashText;

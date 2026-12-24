@@ -124,6 +124,40 @@ export function scoreGrind(g) {
   return { points, factors };
 }
 
+/* A line through the powder, kept on `game.powder` while it lasts. Returns
+   its metres on the frame it ends, and 0 on every other. A fall ends it for
+   nothing, and a flight in the middle of one is part of it. */
+export function stepPowderLine(game, rider, powder, dt) {
+  const down = rider.state === 'fall' || rider.state === 'rise';
+  const line = game.powder;
+  if (down) {
+    game.powder = null;
+    return 0;
+  }
+  const inIt = powder >= SCORE.powderFrom && rider.speed >= SCORE.powderSpeed;
+  if (!line) {
+    if (inIt && rider.grounded) game.powder = { from: rider.distance, metres: 0, out: 0 };
+    return 0;
+  }
+  if (inIt) {
+    line.metres = rider.distance - line.from;
+    line.out = 0;
+    return 0;
+  }
+  line.out += dt;
+  if (line.out < SCORE.powderGrace || !rider.grounded) return 0;
+  game.powder = null;
+  return line.metres >= SCORE.powderShown ? line.metres : 0;
+}
+
+export function scorePowder(metres) {
+  // Where the price of a metre stops rising
+  const top = (SCORE.powderMost - SCORE.powderPerMetre) / SCORE.powderRise;
+  const m = Math.min(metres, top);
+  return m * (SCORE.powderPerMetre + m * SCORE.powderRise / 2)
+    + (metres - m) * SCORE.powderMost;
+}
+
 /* DIMINISHING RETURNS on the identical trick.
 
    Nothing stopped a run from being one trick: find the move that pays best

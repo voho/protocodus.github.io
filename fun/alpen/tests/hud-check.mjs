@@ -533,7 +533,7 @@ function feedbackFixture(record = 0) {
   function hop(hz, terrain, buffered) {
     const run = feedbackFixture(1000), { rider, game, context } = run;
     Object.assign(game, { flow: 0, flowHold: 0, combo: 1 });
-    Object.assign(context, { STEP: 1 / 120, stepFlowMeter });
+    Object.assign(context, { STEP: 1 / 120, stepFlowMeter, stepPowderLine: () => 0, getTerrainMaterialAt });
     flightHandlers.runInContext(context);
     if (terrain) rider.world = { height: heightAt, surfaceAt: getTerrainMaterialAt,
       canStall: (x, z) => Math.abs(x - nearestCenter(x, z)) > corridorHalfAt(z),
@@ -748,7 +748,7 @@ function milestoneFixture() {
   Object.assign(game, { flow: 0, flowHold: 0, combo: 1, maxSpeedAnnounced: 0,
     maxDistanceAnnounced: 0, chapter: chapterNameAt(rider.pos.z) });
   const noop = () => {}, resettable = { reset: noop, clear: noop };
-  Object.assign(context, { world: rider.world, STEP: 1 / 120, stepFlowMeter,
+  Object.assign(context, { world: rider.world, STEP: 1 / 120, stepFlowMeter, stepPowderLine: () => 0, getTerrainMaterialAt,
     prev: rider.pos.clone(), dt: 1 / 60, chapterCheck: 0, lastPassedGate: null,
     guideAt, nearestCenter, corridorHalfAt, chapterNameAt, readBest: () => game.best,
     curtainPointers: new Map(), curtain: { dataset: {}, classList: { add: noop, remove: noop } },
