@@ -1,6 +1,7 @@
 // Rotate the stage into its endpoint-to-endpoint frame to keep winding courses
 // legible in a wide HUD panel. Start and finish always retain the same location.
-export function makeRouteMap(canvas, base) {
+// `ink` scales the pen for a map that is shown larger or smaller than its canvas.
+export function makeRouteMap(canvas, base, ink = 1) {
   const ctx = canvas.getContext('2d');
   const { width, height } = canvas;
   const first = base.points[0],
@@ -18,54 +19,55 @@ export function makeRouteMap(canvas, base) {
     maxX = Math.max(...xs),
     minY = Math.min(...ys),
     maxY = Math.max(...ys);
-  const scale = Math.min((width - 22) / Math.max(1, maxX - minX), (height - 18) / Math.max(1, maxY - minY));
+  const scale = Math.min((width - 22 * ink) / Math.max(1, maxX - minX), (height - 22 * ink) / Math.max(1, maxY - minY));
   function screen([x, y]) {
     return [(x - (minX + maxX) / 2) * scale + width / 2, (y - (minY + maxY) / 2) * scale + height / 2];
   }
-  const line = new Path2D();
-  pts.forEach((p, i) => {
-    const [x, y] = screen(p);
-    if (i === 0) line.moveTo(x, y);
-    else line.lineTo(x, y);
-  });
+  const trace = pts.map(screen);
+  function path(from, to) {
+    const line = new Path2D();
+    for (let i = from; i < to; i++) line.lineTo(...trace[i]);
+    return line;
+  }
+  const line = path(0, trace.length);
   const layouts = new Map();
   function layout(reverse) {
     const layer = document.createElement('canvas');
     layer.width = width;
     layer.height = height;
-    const ink = layer.getContext('2d');
-    ink.lineJoin = 'round';
-    ink.lineCap = 'round';
-    ink.strokeStyle = '#1b211ddd';
-    ink.lineWidth = 7;
-    ink.stroke(line);
-    ink.strokeStyle = '#efefe3';
-    ink.lineWidth = 3;
-    ink.stroke(line);
+    const pen = layer.getContext('2d');
+    pen.lineJoin = 'round';
+    pen.lineCap = 'round';
+    pen.strokeStyle = '#1b211ddd';
+    pen.lineWidth = 7 * ink;
+    pen.stroke(line);
+    pen.strokeStyle = '#efefe3';
+    pen.lineWidth = 3 * ink;
+    pen.stroke(line);
     for (const sector of base.sectors.slice(1)) {
       const p = base.sample(sector.start);
       const [x, y] = screen(project(p.x, p.z));
-      ink.beginPath();
-      ink.arc(x, y, 3.2, 0, Math.PI * 2);
-      ink.fillStyle = '#202925';
-      ink.fill();
-      ink.lineWidth = 1.7;
-      ink.stroke();
+      pen.beginPath();
+      pen.arc(x, y, 3.2 * ink, 0, Math.PI * 2);
+      pen.fillStyle = '#202925';
+      pen.fill();
+      pen.lineWidth = 1.7 * ink;
+      pen.stroke();
     }
     const [sx, sy] = screen(pts[reverse ? pts.length - 1 : 0]);
-    ink.beginPath();
-    ink.arc(sx, sy, 5, 0, Math.PI * 2);
-    ink.fillStyle = '#ff874e';
-    ink.fill();
-    ink.lineWidth = 2;
-    ink.strokeStyle = '#151c1a';
-    ink.stroke();
+    pen.beginPath();
+    pen.arc(sx, sy, 5 * ink, 0, Math.PI * 2);
+    pen.fillStyle = '#ff874e';
+    pen.fill();
+    pen.lineWidth = 2 * ink;
+    pen.strokeStyle = '#151c1a';
+    pen.stroke();
     const [fx, fy] = screen(pts[reverse ? 0 : pts.length - 1]);
-    ink.fillStyle = '#17211b';
-    ink.fillRect(fx - 6, fy - 6, 12, 12);
-    ink.fillStyle = '#faf6e5';
-    ink.fillRect(fx - 4, fy - 4, 4, 4);
-    ink.fillRect(fx, fy, 4, 4);
+    pen.fillStyle = '#17211b';
+    pen.fillRect(fx - 6 * ink, fy - 6 * ink, 12 * ink, 12 * ink);
+    pen.fillStyle = '#faf6e5';
+    pen.fillRect(fx - 4 * ink, fy - 4 * ink, 4 * ink, 4 * ink);
+    pen.fillRect(fx, fy, 4 * ink, 4 * ink);
     layouts.set(reverse, layer);
     return layer;
   }
@@ -73,35 +75,43 @@ export function makeRouteMap(canvas, base) {
     ctx.clearRect(0, 0, width, height);
     ctx.drawImage(layouts.get(reverse) ?? layout(reverse), 0, 0);
     if (!car) return;
+    // The road behind the car is filled in, so the tip of the colour is the car.
+    const [x, y] = screen(project(car.x, car.z));
+    const along = reverse ? base.length - car.distance : car.distance;
+    const next = base.points.findIndex((p) => p.distance > along), cut = next < 0 ? trace.length : next;
+    const driven = reverse ? path(cut, trace.length) : path(0, cut);
+    ctx.lineCap = ctx.lineJoin = 'round';
+    ctx.lineWidth = 4.5 * ink;
+    ctx.strokeStyle = '#ff6a33';
+    ctx.stroke(driven);
     if (ghost) {
       ctx.beginPath();
-      ctx.arc(...screen(project(ghost.x, ghost.z)), 6, 0, Math.PI * 2);
+      ctx.arc(...screen(project(ghost.x, ghost.z)), 6 * ink, 0, Math.PI * 2);
       ctx.fillStyle = '#8fd0f0';
       ctx.fill();
       ctx.strokeStyle = '#151c19';
-      ctx.lineWidth = 2.2;
+      ctx.lineWidth = 2.2 * ink;
       ctx.stroke();
     }
-    const [x, y] = screen(project(car.x, car.z));
     ctx.beginPath();
-    ctx.arc(x, y, 10, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(255, 134, 80, 0.22)';
+    ctx.arc(x, y, 13 * ink, 0, Math.PI * 2);
+    ctx.fillStyle = '#ff6a33';
     ctx.fill();
+    ctx.lineWidth = 2.5 * ink;
+    ctx.strokeStyle = '#fff';
+    ctx.stroke();
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(car.heading - angle);
+    ctx.scale(ink, ink);
     ctx.beginPath();
     ctx.moveTo(0, -9);
-    ctx.lineTo(6, 6);
-    ctx.lineTo(0, 3);
-    ctx.lineTo(-6, 6);
+    ctx.lineTo(6.5, 6);
+    ctx.lineTo(0, 2.5);
+    ctx.lineTo(-6.5, 6);
     ctx.closePath();
-    ctx.fillStyle = '#ffa578';
+    ctx.fillStyle = '#fff';
     ctx.fill();
-    ctx.strokeStyle = '#151c19';
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = 2.2;
-    ctx.stroke();
     ctx.restore();
   };
 }

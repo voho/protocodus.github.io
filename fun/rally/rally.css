@@ -2140,8 +2140,8 @@ kbd {
   white-space: nowrap;
 }
 .route-hud {
-  width: 160px;
-  padding: 7px 10px 9px;
+  width: 340px;
+  padding: 9px 12px 10px;
   color: #f9f7ec;
 }
 .route-hud canvas {
@@ -2620,7 +2620,7 @@ kbd {
       padding: 6px 11px;
     }
   .route-hud {
-      width: 116px;
+      width: 190px;
       padding: 5px 7px 7px;
     }
   #progress {
@@ -2782,11 +2782,11 @@ kbd {
       bottom: max(62px, calc(env(safe-area-inset-bottom) + 58px));
     }
   .route-hud {
-      width: 112px;
+      width: 206px;
       padding: 2px 7px 4px;
     }
   .route-hud canvas {
-      width: 90px;
+      width: 100%;
       height: auto;
     }
   .distance-readout,

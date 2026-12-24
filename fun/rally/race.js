@@ -75,7 +75,7 @@ export async function startRace({
   signal.throwIfAborted();
   const events = new AbortController();
   const on = (el, type, fn) => el.addEventListener(type, fn, { signal: events.signal });
-  const map = makeRouteMap($('race-map'), base);
+  const map = makeRouteMap($('race-map'), base, 2);
   const notes = readNotes(route);
   const pacePanel = $('pace-note'), paceCall = $('pace-call'), paceDistance = $('pace-distance');
   const paceSymbol = $('pace-symbol'), paceNext = $('pace-next');
