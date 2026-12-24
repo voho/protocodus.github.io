@@ -1328,12 +1328,17 @@ document.addEventListener('click', (event) => {
 planForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   if (busy) return;
-  const go = $('[data-plan-go]'), label = go.textContent, river = workshopSeed(planner.read(), randomSeed().slice(0, 3));
+  const go = $('[data-plan-go]'), label = go.textContent;
   // The proof can take a few seconds on a phone.
   go.disabled = true;
   go.textContent = 'Checking it can be crossed';
+  let river;
+  // Now and then nothing holds between two banks. Other banks do.
+  for (let tries = 0; tries < 3 && seed !== river; tries++) {
+    river = workshopSeed(planner.read(), randomSeed().slice(0, 3));
+    await load(difficulty, river, true);
+  }
   store('workshop', river);
-  await load(difficulty, river, true);
   go.disabled = false;
   go.textContent = label;
   workshop.close();
