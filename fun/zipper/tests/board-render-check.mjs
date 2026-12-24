@@ -23,6 +23,7 @@ const context = vm.createContext({
   THREE, console,
   slabGeometry: (w, d, h) => new THREE.BoxGeometry(w, h, d),
   digitPainter: () => () => {},
+  createHead: () => ({ group: new THREE.Group(), update() {}, dispose() {} }),
   labelSheet: () => {
     const material = new THREE.MeshBasicMaterial();
     return { material, mesh: (index, size) => new THREE.Mesh(new THREE.PlaneGeometry(size, size), material), dispose() { material.dispose(); } };

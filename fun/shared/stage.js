@@ -1,13 +1,17 @@
 /* A lit table for a small puzzle, seen at a gentle, fixed tilt: renderer,
-   camera, lights, reflections, backdrop, bloom, the weather of a theme
-   and the frame loop, shared by Zipper and Patcher. A board adds its own
+   camera, lights, reflections, the world round the table (scenery.js),
+   bloom, weather and the frame loop, shared by every puzzle. A board adds its own
    meshes to `scene` and asks the stage to frame them. */
 import * as THREE from 'three';
 import { createBloom, canRenderHalfFloat } from './bloom.js';
 import { createBursts } from './particles.js';
+import { createScenery } from './scenery.js';
+import { createBuddy } from './creatures.js';
 
 // The table stays aligned with the controls; only the camera leans back.
-const TILT = THREE.MathUtils.degToRad(12);
+const TILT = THREE.MathUtils.degToRad(20);
+// The board's tray stands on the ground of the world.
+const GROUND = -0.36;
 const CAMERA_UP = Math.cos(TILT), CAMERA_BACK = Math.sin(TILT);
 
 /* Weather moves analytically in the vertex shader. Its buffers are uploaded
@@ -15,29 +19,20 @@ const CAMERA_UP = Math.cos(TILT), CAMERA_BACK = Math.sin(TILT);
 const WEATHER_VERTEX = /* glsl */ `
 attribute vec3 color;
 attribute vec2 motion;
-uniform float uTime, uSize, uScale, uRise, uSway, uLow, uHigh, uExtent, uTwinkle, uBokeh;
-#ifdef QUIET_TABLE
-  uniform vec2 uBoard;
-#endif
+uniform float uTime, uSize, uScale, uRise, uSway, uLow, uHigh, uTwinkle;
+uniform vec2 uBoard;
 varying vec3 vColour;
 void main() {
   float phase = motion.x, pace = motion.y;
   vec3 p = position;
-  if (uBokeh > 0.5) {
-    p.x = mod(p.x + uExtent + uTime * uSway * cos(phase) + (sin(uTime * 0.2 + phase) - sin(phase)) * 0.5, uExtent * 2.0) - uExtent;
-    p.z = mod(p.z + uExtent + uTime * uSway * sin(phase), uExtent * 2.0) - uExtent;
-  } else {
-    p.y = uLow + mod(p.y - uLow + uTime * uRise * pace, uHigh - uLow);
-    p.x += (sin(uTime * 0.5 + phase) - sin(phase)) * uSway * 2.0;
-    p.z += (cos(uTime * 0.4 + phase * 1.7) - cos(phase * 1.7)) * uSway * 2.5;
-  }
+  p.y = uLow + mod(p.y - uLow + uTime * uRise * pace, uHigh - uLow);
+  p.x += (sin(uTime * 0.5 + phase) - sin(phase)) * uSway * 2.0;
+  p.z += (cos(uTime * 0.4 + phase * 1.7) - cos(phase * 1.7)) * uSway * 2.5;
   float bright = uTwinkle > 0.0 ? 0.3 + 0.7 * (0.5 + 0.5 * sin(uTime * uTwinkle * pace + phase)) : 1.0;
   vColour = color * bright;
-  #ifdef QUIET_TABLE
-    // Keep atmospheric detail around the table, clear of the clues.
-    float edge = max(abs(p.x) / uBoard.x, abs(p.z) / uBoard.y);
-    vColour *= smoothstep(0.96, 1.4, edge);
-  #endif
+  // Keep the weather round the table, clear of the clues.
+  float edge = max(abs(p.x) / uBoard.x, abs(p.z) / uBoard.y);
+  vColour *= smoothstep(0.96, 1.3, edge);
   vec4 viewPosition = modelViewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * viewPosition;
   gl_PointSize = uSize * uScale / max(1.0, -viewPosition.z);
@@ -69,125 +64,6 @@ void main() {
   float distance = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 0.4;
   float shade = 1.0 - smoothstep(-uSoft, uSoft * 1.8, distance);
   gl_FragColor = vec4(0.0, 0.0, 0.0, shade * shade * uOpacity);
-}`;
-
-const BACKDROP_VERTEX = /* glsl */ `
-varying vec2 vUv;
-void main() {
-  vUv = uv;
-  gl_Position = vec4(position.xy * 2.0, 1.0, 1.0);
-}`;
-
-/* A vertical gradient with a soft pool of light behind the board, two
-   slow drifting pools of colour that never stop, folding veils of colour
-   and swaying shafts of light (an aurora, at a crawl),
-   a pulse of light where the last move landed, faint scenery by the
-   theme's motif, and darker corners. It is drawn over the whole screen,
-   whatever the camera does. */
-const BACKDROP_FRAGMENT = /* glsl */ `
-uniform vec3 uTop, uBottom, uGlow, uBlobA, uBlobB, uPulseColour;
-uniform float uAspect, uTime, uPulse, uMotif;
-uniform vec2 uPulseAt;
-varying vec2 vUv;
-void main() {
-  vec2 p = (vUv - 0.5) * vec2(uAspect, 1.0);
-  vec3 colour = mix(uBottom, uTop, smoothstep(0.0, 1.0, vUv.y));
-  vec2 a = vec2(sin(uTime * 0.11) * 0.55, cos(uTime * 0.08) * 0.28 + 0.12);
-  vec2 b = vec2(cos(uTime * 0.07) * 0.6, sin(uTime * 0.09) * 0.3 - 0.08);
-  colour += uBlobA * exp(-dot(p - a, p - a) * 2.6);
-  colour += uBlobB * exp(-dot(p - b, p - b) * 2.2);
-  // Layered veils of the theme's two colours, folding over each other.
-  float t = uTime * 0.06;
-  vec2 w = p + vec2(sin(p.y * 1.7 + t) * 0.12, sin(p.x * 1.3 - t * 0.8) * 0.1);
-  float foldA = sin(w.x * 2.6 + w.y * 1.4 + sin(w.y * 2.9 - t * 1.3) * 0.9 + t);
-  float foldB = sin(-w.x * 1.8 + w.y * 3.1 + sin(w.x * 2.2 + t * 0.9) * 0.7 - t * 0.6);
-  float veil = smoothstep(0.1, 1.0, foldA) * 0.6 + smoothstep(0.3, 1.0, foldB) * 0.4;
-  colour += mix(uBlobA, uBlobB, 0.5 + 0.5 * foldB) * veil * 3.2;
-  // Slow shafts of light fan down from above the table and sway.
-  float rays = pow(0.5 + 0.5 * sin(atan(p.x, 1.3 - p.y) * 13.0 + sin(uTime * 0.05) * 1.6), 5.0)
-    * (0.5 + 0.5 * sin(atan(p.x, 1.3 - p.y) * 5.0 - uTime * 0.04));
-  colour += uGlow * rays * smoothstep(0.1, 1.0, vUv.y) * 0.9;
-  vec2 d = p - vec2(0.0, 0.06);
-  colour += uGlow * exp(-dot(d, d) * 4.0);
-  vec2 q = p - (uPulseAt - 0.5) * vec2(uAspect, 1.0);
-  colour += uPulseColour * uPulse * exp(-dot(q, q) * 5.0);
-  // Quiet, distinct scenery behind the table. Analytic shapes need no assets.
-  float pattern = 0.0;
-  if (uMotif < 0.5) {
-    float ribbon = sin(p.x * 4.0 + sin(p.y * 6.0 + uTime * 0.08) * 1.4);
-    pattern = pow(max(0.0, 1.0 - abs(p.y - ribbon * 0.18 - 0.15)), 14.0) * 0.18;
-  } else if (uMotif < 1.5) {
-    pattern = pow(0.5 + 0.5 * sin(length(p - vec2(0.4, -0.5)) * 28.0 - uTime * 0.13), 10.0) * 0.065;
-  } else if (uMotif < 2.5) {
-    vec2 grid = fract((p + vec2(uTime * 0.003, uTime * 0.006)) * 9.0) - 0.5;
-    pattern = exp(-dot(grid, grid) * 110.0) * 0.12;
-  } else if (uMotif < 3.5) {
-    pattern = pow(0.5 + 0.5 * sin(p.y * 32.0 + sin(p.x * 3.0) * 3.0), 6.0) * 0.08;
-  } else if (uMotif < 4.5) {
-    pattern = pow(0.5 + 0.5 * sin(p.y * 43.0 + sin(p.x * 7.0 + uTime * 0.07)), 12.0) * 0.07;
-  } else {
-    vec2 grid = fract(p * 14.0) - 0.5;
-    pattern = exp(-dot(grid, grid) * 180.0) * (0.06 + 0.04 * sin(uTime * 0.3 + floor(p.x * 14.0)));
-  }
-  colour += uGlow * pattern * 2.0;
-  colour *= 1.0 - 0.6 * smoothstep(0.4, 1.05, length(p));
-  gl_FragColor = vec4(colour, 1.0);
-}`;
-
-/* Patcher's quieter table: layered, slow light seen through smoke, water
-   or an aurora. Analytic contours share one existing backdrop draw; there
-   are no noise octaves, texture reads or additional rendering passes. */
-const ATELIER_BACKDROP_FRAGMENT = /* glsl */ `
-uniform vec3 uTop, uBottom, uGlow, uBlobA, uBlobB, uPulseColour;
-uniform float uAspect, uTime, uPulse, uMotif;
-uniform vec2 uPulseAt;
-varying vec2 vUv;
-void main() {
-  vec2 p = (vUv - 0.5) * vec2(uAspect, 1.0);
-  float t = uTime * 0.11;
-  vec2 q = p + vec2(sin(p.y * 2.1 + t) * 0.085, sin(p.x * 1.8 - t * 0.7) * 0.065);
-  vec3 colour = mix(uBottom, uTop, smoothstep(0.0, 1.0, vUv.y));
-  float flow = sin(q.x * 3.4 + q.y * 2.1 + sin(q.y * 3.8 - t) * 0.65 + t * 0.35);
-  float veil = smoothstep(-0.8, 0.85, flow);
-  colour += mix(uBlobA, uBlobB, veil) * (0.3 + 0.9 * veil);
-  // Slow shafts of light fan down from above the table and sway.
-  float rays = pow(0.5 + 0.5 * sin(atan(p.x, 1.3 - p.y) * 13.0 + sin(uTime * 0.05) * 1.6), 5.0)
-    * (0.5 + 0.5 * sin(atan(p.x, 1.3 - p.y) * 5.0 - uTime * 0.04));
-  colour += uGlow * rays * smoothstep(0.1, 1.0, vUv.y) * 0.5;
-  vec2 pool = q - vec2(-0.22, 0.12);
-  colour += uGlow * exp(-dot(pool, pool) * 1.8) * 0.45;
-
-  float pattern;
-  if (uMotif < 0.5) {
-    // Broad auroral folds.
-    float ribbon = (q.y + sin(q.x * 2.4 + t * 0.7) * 0.15 - 0.12) * 9.0;
-    pattern = exp(-ribbon * ribbon) * 0.45;
-  } else if (uMotif < 1.5) {
-    // Two crossing swells leave small, soft caustics.
-    float crest = sin(q.x * 5.0 + sin(q.y * 2.5 + t) * 0.8) + sin(q.y * 5.0 - t * 0.8);
-    pattern = smoothstep(1.15, 1.95, crest) * 0.55;
-  } else if (uMotif < 2.5) {
-    // Dappled light through an indistinct canopy.
-    float shaft = sin(q.x * 5.0 + q.y * 1.4 + sin(q.y * 2.0 - t) * 0.8);
-    pattern = smoothstep(0.2, 1.0, shaft) * (0.2 + 0.25 * vUv.y);
-  } else if (uMotif < 3.5) {
-    // Raking light over distant, oblique metal seams.
-    float seam = q.x * 0.8 + q.y * 2.0 + sin(q.x * 2.0 + t) * 0.035;
-    pattern = smoothstep(0.8, 1.0, sin(seam * 8.0)) * 0.3;
-  } else if (uMotif < 4.5) {
-    // Slow heat folds rather than bright lava stripes.
-    float heat = sin(q.x * 3.0 + q.y * 4.0 - t) + sin(q.x * 5.0 - q.y * 2.5 + t * 0.6) * 0.5;
-    pattern = smoothstep(0.7, 1.4, heat) * 0.5;
-  } else {
-    // A distant orbital arc dissolves into dust.
-    pattern = exp(-abs(length(q - vec2(-0.35, -0.6)) - 0.8) * 18.0) * 0.35;
-  }
-  float margin = smoothstep(0.15, 0.85, length(p * vec2(0.85, 1.0)));
-  colour += uGlow * pattern * margin * 1.5;
-  vec2 pulse = p - (uPulseAt - 0.5) * vec2(uAspect, 1.0);
-  colour += uPulseColour * uPulse * exp(-dot(pulse, pulse) * 4.0) * 0.35;
-  colour *= 1.0 - smoothstep(0.35, 1.25, length(p)) * 0.48;
-  gl_FragColor = vec4(colour, 1.0);
 }`;
 
 /* Reflections come from a small lit room rendered into a PMREM: a
@@ -240,8 +116,7 @@ function dotTexture() {
 }
 
 /* `null` when the browser has no WebGL 2; the page says so itself. */
-export function createStage(canvas, { theme, exposure = 1.1, ambience = 'classic' }) {
-  const atelier = ambience === 'atelier';
+export function createStage(canvas, { theme, exposure = 1.1 }) {
   let probe = null;
   try { probe = document.createElement('canvas').getContext('webgl2'); } catch { probe = null; }
   if (!probe) return null;
@@ -278,32 +153,6 @@ export function createStage(canvas, { theme, exposure = 1.1, ambience = 'classic
   camera.up.set(0, 0, -1);
   scene.add(camera);
 
-  const backdropMaterial = new THREE.ShaderMaterial({
-    vertexShader: BACKDROP_VERTEX, fragmentShader: atelier ? ATELIER_BACKDROP_FRAGMENT : BACKDROP_FRAGMENT,
-    uniforms: {
-      uTop: { value: new THREE.Color() },
-      uBottom: { value: new THREE.Color() },
-      uGlow: { value: new THREE.Color() },
-      uBlobA: { value: new THREE.Color() },
-      uBlobB: { value: new THREE.Color() },
-      uPulseColour: { value: new THREE.Color() },
-      uPulse: { value: 0 },
-      uPulseAt: { value: new THREE.Vector2(0.5, 0.5) },
-      uAspect: { value: 1 },
-      uTime: { value: 0 },
-      uMotif: { value: 0 },
-    },
-    depthWrite: false,
-  });
-  const backdropMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), backdropMaterial);
-  // Drawn on the far plane after the board, so the depth test spares this
-  // shader, the dearest on the table, every pixel the board covers. The
-  // weather and the shade under the board are transparent and still follow.
-  backdropMesh.renderOrder = 10;
-  backdropMesh.frustumCulled = false;
-  backdropMesh.position.z = -100;
-  camera.add(backdropMesh);
-
   scene.environmentIntensity = 0.6;
   const hemisphere = new THREE.HemisphereLight('#ffffff', '#000000', 0.5);
   scene.add(hemisphere);
@@ -332,12 +181,12 @@ export function createStage(canvas, { theme, exposure = 1.1, ambience = 'classic
   // board in `frame` and nudged away from the key light.
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({
     vertexShader: CONTACT_SHADOW_VERTEX, fragmentShader: CONTACT_SHADOW_FRAGMENT,
-    uniforms: { uHalf: { value: new THREE.Vector2(3, 3) }, uCentre: { value: new THREE.Vector2(0.25, -0.2) }, uSoft: { value: 0.9 }, uOpacity: { value: atelier ? 0.32 : 0.42 } },
+    uniforms: { uHalf: { value: new THREE.Vector2(3, 3) }, uCentre: { value: new THREE.Vector2(0.25, -0.2) }, uSoft: { value: 0.9 }, uOpacity: { value: 0.5 } },
     transparent: true, depthWrite: false, toneMapped: false,
   }));
   floor.rotation.x = -Math.PI / 2;
-  floor.position.y = atelier ? -0.7 : -1;
-  floor.renderOrder = -1;
+  floor.position.y = GROUND + 0.02;
+  floor.renderOrder = -1; // among the transparent things, which all follow the ground
   scene.add(floor);
 
   const bloom = hdr ? createBloom({ strength: 0.32, threshold: 1, knee: 0.5, spread: 1.15, levels: mobile ? 3 : 4, resolutionScale: 0.5 }) : null;
@@ -352,20 +201,21 @@ export function createStage(canvas, { theme, exposure = 1.1, ambience = 'classic
   const afterRender = [];
   let running = false, last = 0, time = 0, flash = 0;
   let pendingFrame = 0, pendingTimer = 0;
-  // A move lands: a pulse of light in the backdrop and a nudge of the camera.
+  // A move lands: a pulse of light on the ground and a nudge of the camera.
   let pulse = 0, punch = 0;
   /* Sleep between ambient frames instead of polling requestAnimationFrame.
      Input cancels that sleep immediately. Reduced motion sleeps completely
-     once a move settles. Active animation is capped at 60 draws per second. */
+     once a move settles. Active animation is capped at 60 draws per second,
+     the living scenery runs slower, and slower still when nobody plays. */
   let activeUntil = 0;
   let lastDraw = 0;
-  const idleGap = reduced ? Infinity : 1000 / (mobile ? 10 : 12);
+  const IDLE_GAP = 1000 / (mobile ? 20 : 24), DOZE_GAP = 1000 / 8, DOZE_AFTER = 45000;
   let nextDraw = 0;
   let slowFrames = 0, qualityCooldown = 0, previousActive = false;
-  // What a theme dresses: the pool of light it may breathe, its
-  // reflections and its weather.
-  const glowBase = new THREE.Color();
-  let breathe = 0;
+  // What a theme dresses: its world, the buddy, its reflections and its
+  // weather. One table unit is a third of the board's half width.
+  let scenery = null, buddy = null, unit = 1;
+  const pulseColour = new THREE.Color();
   let environment = null;
   const weather = [];
 
@@ -407,6 +257,13 @@ export function createStage(canvas, { theme, exposure = 1.1, ambience = 'classic
       if (fits(middle, limits)) far = middle; else near = middle;
     }
     rig.target.distance = far;
+    // The buddy takes the roomier side: right of the board, or behind it on a
+    // tall screen.
+    const beside = width / Math.max(1, bottomTop - topBar) > 1.3;
+    const scale = unit * (beside ? 1.3 : 0.95);
+    buddy.group.scale.setScalar(scale);
+    buddy.group.position.set(halfW + (beside ? 0.95 : -0.85) * unit, GROUND, beside ? halfD - 1.5 * unit : -halfD - 0.62 * unit);
+    buddy.group.rotation.y = beside ? -0.35 : 0;
   }
   function placeCamera() {
     // A punch dips the camera towards the table and lets it spring back.
@@ -423,9 +280,6 @@ export function createStage(canvas, { theme, exposure = 1.1, ambience = 'classic
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
-    const span = 2 * 100 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
-    backdropMesh.scale.set(span * camera.aspect * 1.02, span * 1.02, 1);
-    backdropMaterial.uniforms.uAspect.value = camera.aspect;
     // A camera at rest moves straight to the new height; one still on its
     // way down keeps descending.
     const before = rig.target.distance;
@@ -444,7 +298,7 @@ export function createStage(canvas, { theme, exposure = 1.1, ambience = 'classic
     else if (!reduced) pendingTimer = setTimeout(() => {
       pendingTimer = 0;
       if (running) pendingFrame = requestAnimationFrame(frame);
-    }, Math.max(0, idleGap - (now - lastDraw)));
+    }, Math.max(0, (now - activeUntil > DOZE_AFTER ? DOZE_GAP : IDLE_GAP) - (now - lastDraw)));
   }
   function frame(now) {
     pendingFrame = 0;
@@ -482,11 +336,11 @@ export function createStage(canvas, { theme, exposure = 1.1, ambience = 'classic
     flash = Math.max(0, flash - dt * 2.2);
     flashLight.intensity = flash * flash * 60;
     pulse = Math.max(0, pulse - dt * 1.8);
-    backdropMaterial.uniforms.uPulse.value = pulse * pulse;
-    const sceneryTime = reduced ? 0 : time;
-    backdropMaterial.uniforms.uTime.value = sceneryTime;
-    // A volcano's glow swells and fades; elsewhere the pool of light holds still.
-    backdropMaterial.uniforms.uGlow.value.copy(glowBase).multiplyScalar(1 + breathe * (0.5 + 0.5 * Math.sin(sceneryTime * 0.7)));
+    const sceneryTime = reduced ? 4 : time;
+    scenery.glow = pulse * pulse;
+    scenery.update(sceneryTime);
+    buddy.update(dt, time);
+    if (buddy.busy) { stage.invalidateShadows(); stage.wake(0.2); }
     // The rim light wanders between the two accents, so highlights never sit still.
     rim.color.copy(rimAccent).lerp(rimSecondary, 0.5 + 0.5 * Math.sin(sceneryTime * 0.23));
     for (const listener of listeners) listener(dt, time);
@@ -496,17 +350,16 @@ export function createStage(canvas, { theme, exposure = 1.1, ambience = 'classic
   }
 
   /* One upload per cloud; only time and projected size change per frame. */
-  function pointsCloud({ count = 80, colours = ['#ffffff'], size = 0.12, extent = 7, floor: low = -1, ceiling = 4, rise = 0, sway = 0.2, twinkle = 0, bokeh = false, opacity = 0.6 }) {
-    const n = Math.max(4, Math.round(count * (mobile ? 0.5 : 1) * (atelier ? 0.45 : 1)));
+  function pointsCloud({ count = 80, colours = ['#ffffff'], size = 0.12, extent = 7, floor: low = -1, ceiling = 4, rise = 0, sway = 0.2, twinkle = 0, opacity = 0.6 }) {
+    const n = Math.max(4, Math.round(count * (mobile ? 0.5 : 1)));
     const positions = new Float32Array(n * 3), coloursData = new Float32Array(n * 3);
     const motion = new Float32Array(n * 2);
-    const tint = new THREE.Color(), neutral = atelier ? new THREE.Color('#abb7ae') : null;
+    const tint = new THREE.Color();
     for (let i = 0; i < n; i++) {
       positions[i * 3] = (Math.random() * 2 - 1) * extent;
       positions[i * 3 + 1] = low + Math.random() * (ceiling - low);
       positions[i * 3 + 2] = (Math.random() * 2 - 1) * extent;
       tint.set(colours[i % colours.length]);
-      if (atelier) tint.lerp(neutral, 0.4);
       tint.toArray(coloursData, i * 3);
       motion[i * 2] = Math.random() * Math.PI * 2;
       motion[i * 2 + 1] = 0.6 + Math.random() * 0.8;
@@ -517,14 +370,13 @@ export function createStage(canvas, { theme, exposure = 1.1, ambience = 'classic
     geometry.setAttribute('motion', new THREE.BufferAttribute(motion, 2));
     const material = new THREE.ShaderMaterial({
       vertexShader: WEATHER_VERTEX, fragmentShader: WEATHER_FRAGMENT,
-      defines: atelier ? { QUIET_TABLE: 1 } : {},
       uniforms: {
-        uDot: { value: dot }, uTime: { value: 0 }, uSize: { value: size * (atelier ? 0.7 : 1) },
-        uScale: { value: 1 }, uOpacity: { value: opacity * (atelier ? 0.42 : 1) },
+        uDot: { value: dot }, uTime: { value: 0 }, uSize: { value: size },
+        uScale: { value: 1 }, uOpacity: { value: opacity },
         uBoard: { value: new THREE.Vector2(halfW, halfD) },
         uRise: { value: rise }, uSway: { value: sway },
-        uLow: { value: low }, uHigh: { value: ceiling }, uExtent: { value: extent },
-        uTwinkle: { value: twinkle }, uBokeh: { value: bokeh ? 1 : 0 },
+        uLow: { value: low }, uHigh: { value: ceiling },
+        uTwinkle: { value: twinkle },
       },
       transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
     });
@@ -534,7 +386,7 @@ export function createStage(canvas, { theme, exposure = 1.1, ambience = 'classic
     const stop = stage.onFrame((dt, t) => {
       material.uniforms.uTime.value = reduced ? 0 : t;
       material.uniforms.uScale.value = height * pixelRatio * 0.5 * rig.distance / 30;
-      if (atelier) material.uniforms.uBoard.value.set(halfW, halfD);
+      material.uniforms.uBoard.value.set(halfW, halfD);
     });
     return { dispose() { stop(); scene.remove(points); stage.afterRender(() => { geometry.dispose(); material.dispose(); }); } };
   }
@@ -560,13 +412,6 @@ export function createStage(canvas, { theme, exposure = 1.1, ambience = 'classic
     return { dispose() { stop(); scene.remove(bursts.mesh); stage.afterRender(() => { bursts.mesh.geometry.dispose(); bursts.mesh.material.dispose(); }); } };
   }
 
-  /* Soft discs below the board share the same shader as the weather. */
-  function bokeh(colours, extent = 11) {
-    const layers = [[2.4, 16, 0.05], [1.2, 20, 0.08]].map(([size, count, sway]) =>
-      pointsCloud({ colours, size, count, sway, extent, floor: -7, ceiling: -3, bokeh: true, opacity: 0.18 }));
-    return { dispose() { for (const layer of layers) layer.dispose(); } };
-  }
-
   const raycaster = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
   const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -581,8 +426,10 @@ export function createStage(canvas, { theme, exposure = 1.1, ambience = 'classic
        map cover it. */
     frame(w, d) {
       halfW = w; halfD = d;
-      const reach = Math.max(w, d) + 1.5;
+      const reach = Math.max(w, d) * 1.55;
       Object.assign(key.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach });
+      unit = Math.max(w, d) / 3;
+      scenery.group.scale.setScalar(unit);
       floor.material.uniforms.uHalf.value.set(w, d);
       floor.scale.set(2 * w + 6, 2 * d + 6, 1);
       key.shadow.camera.updateProjectionMatrix();
@@ -603,6 +450,16 @@ export function createStage(canvas, { theme, exposure = 1.1, ambience = 'classic
       const rect = canvas.getBoundingClientRect();
       corner.copy(point).project(camera);
       return { x: rect.left + (corner.x + 1) / 2 * rect.width, y: rect.top + (1 - corner.y) / 2 * rect.height };
+    },
+    /* How the buddy takes the last move: it looks where it landed, and may
+       cheer or frown. */
+    react(mood, point) {
+      if (reduced) return;
+      if (point) buddy.look(point.x, point.z);
+      if (mood === 'cheer') buddy.cheer();
+      else if (mood === 'party') buddy.cheer(6);
+      else if (mood === 'frown') buddy.frown();
+      stage.wake();
     },
     onFrame(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     /* Run `job` once the next frame is drawn. three frees a shader program
@@ -629,35 +486,34 @@ export function createStage(canvas, { theme, exposure = 1.1, ambience = 'classic
     material({ clearcoat = 1, clearcoatRoughness = 0.12, ...rest }) {
       return mobile ? new THREE.MeshStandardMaterial(rest) : new THREE.MeshPhysicalMaterial({ clearcoat, clearcoatRoughness, ...rest });
     },
-    /* Light blooms in the backdrop behind a point on the table. */
+    /* Light spreads over the ground from a point on the table. */
     pulse(point, colour, strength = 1) {
       if (reduced) return;
-      corner.copy(point).project(camera);
-      backdropMaterial.uniforms.uPulseAt.value.set((corner.x + 1) / 2, (corner.y + 1) / 2);
-      backdropMaterial.uniforms.uPulseColour.value.set(colour).multiplyScalar(0.35);
+      buddy.look(point.x, point.z);
+      scenery.pulse(point.x / unit, point.z / unit, pulseColour.set(colour));
       pulse = Math.max(pulse, Math.min(1.4, strength));
       stage.wake(1);
     },
-    /* Dress the table in a theme: its sky, its light, its reflections and
+    /* Dress the table in a theme: its world, its light, its reflections and
        its weather. The boards redress themselves. */
     setTheme(theme) {
-      const { backdrop, light } = theme;
-      const u = backdropMaterial.uniforms;
-      u.uTop.value.set(backdrop.top);
-      u.uBottom.value.set(backdrop.bottom);
-      u.uBlobA.value.set(backdrop.blobA).multiplyScalar(backdrop.blobStrength);
-      u.uBlobB.value.set(backdrop.blobB).multiplyScalar(backdrop.blobStrength);
-      u.uMotif.value = theme.motif;
-      glowBase.set(backdrop.glow).multiplyScalar(backdrop.glowStrength);
-      breathe = backdrop.breathe || 0;
-      if (atelier) {
-        u.uTop.value.set('#101c20').lerp(new THREE.Color(backdrop.top), 0.38);
-        u.uBottom.value.set('#060a0e').lerp(new THREE.Color(backdrop.bottom), 0.2);
-        u.uBlobA.value.set(backdrop.blobA).lerp(new THREE.Color('#7b8d8d'), 0.45).multiplyScalar(backdrop.blobStrength * 0.6);
-        u.uBlobB.value.set(backdrop.blobB).lerp(new THREE.Color('#7b8d8d'), 0.45).multiplyScalar(backdrop.blobStrength * 0.6);
-        glowBase.set(backdrop.glow).lerp(new THREE.Color('#8c9a98'), 0.65).multiplyScalar(backdrop.glowStrength * 0.45);
-        breathe *= 0.2;
+      const { light } = theme;
+      const former = scenery;
+      if (former) {
+        scene.remove(former.group);
+        stage.afterRender(() => former.dispose());
       }
+      scenery = createScenery(renderer, theme.world, { light: key.position, sparse: mobile, reduced });
+      scenery.group.position.y = GROUND;
+      scenery.group.scale.setScalar(unit);
+      scene.add(scenery.group);
+      const friend = buddy;
+      if (friend) {
+        scene.remove(friend.group);
+        stage.afterRender(() => friend.dispose());
+      }
+      buddy = createBuddy(theme.world, { reduced });
+      scene.add(buddy.group);
       hemisphere.color.set(light.sky);
       hemisphere.groundColor.set(light.ground);
       key.color.set(light.key);
@@ -669,12 +525,8 @@ export function createStage(canvas, { theme, exposure = 1.1, ambience = 'classic
       scene.environment = environment.texture;
       for (const item of weather) item.dispose();
       weather.length = 0;
-      weather.push(bokeh(theme.bokeh));
       for (const spec of theme.ambient) {
-        // Patcher's industrial light is a few drifting embers, keeping its
-        // atmosphere entirely in the same static-buffer weather shader.
-        if (atelier && spec.kind === 'sparks') weather.push(pointsCloud({ count: 24, colours: spec.colours, size: 0.12, rise: 0.16, sway: 0.12, twinkle: 0.9 }));
-        else weather.push(spec.kind === 'sparks' ? sparkShower(spec) : pointsCloud(spec));
+        weather.push(spec.kind === 'sparks' ? sparkShower(spec) : pointsCloud(spec));
       }
       stage.wake(1);
     },
@@ -703,8 +555,8 @@ export function createStage(canvas, { theme, exposure = 1.1, ambience = 'classic
   canvas.addEventListener('webglcontextlost', (event) => { event.preventDefault(); stage.stop(); });
   canvas.addEventListener('webglcontextrestored', () => { stage.invalidateShadows(); if (!document.hidden) stage.start(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) stage.stop(); else stage.start(); });
-  resize();
   stage.setTheme(theme);
+  resize();
   rig.distance = rig.target.distance * (reduced ? 1 : 1.6);
   placeCamera();
   return stage;

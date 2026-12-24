@@ -25,7 +25,7 @@ const context = vm.createContext({
     if (!cachedSlabs.has(key)) cachedSlabs.set(key, new THREE.BoxGeometry(w, h, d));
     return cachedSlabs.get(key);
   },
-  cluePainter: () => () => {},
+  cluePainter: () => () => {}, facePainter: () => () => {}, FACES: 5,
   labelSheet: () => {
     const material = new THREE.MeshBasicMaterial();
     return { material, mesh: (index, size) => new THREE.Mesh(new THREE.PlaneGeometry(size, size), material), dispose() { material.dispose(); } };
@@ -41,7 +41,7 @@ const board = context.createBoard(stage, puzzle, { accent: '#87d7be', fx });
 const group = scene.children[0];
 const tiles = group.getObjectByName('tiles');
 assert.equal(tiles.count, puzzle.size ** 2, 'every tile is batched into one draw call');
-assert.equal(materials, 3, 'plinth, edge and the entire tile grid need only three physical materials');
+assert.equal(materials, 2, 'the tray and the entire tile grid need only two physical materials');
 assert.ok([...cachedSlabs.values()].every((geometry) => !geometry.attributes.tileEmission), 'instance attributes never modify the shared slab cache');
 let disposedGeometry = 0, disposedMaterial = 0;
 tiles.geometry.addEventListener('dispose', () => { disposedGeometry++; });

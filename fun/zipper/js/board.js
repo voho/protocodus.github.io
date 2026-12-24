@@ -3,12 +3,15 @@
 import * as THREE from 'three';
 import { createTileBatch } from '../../shared/tiles.js';
 import { slabGeometry, digitPainter, labelSheet } from '../../shared/slab.js';
+import { createHead } from '../../shared/creatures.js';
 
 const CELL = 1;
 const TILE = 0.9, TILE_H = 0.16, TILE_R = 0.16;
 const LINE_Y = TILE_H + 0.16;
-const LINE_R = 0.14;
+// The creature: a body of beads on a thinner thread.
+const LINE_R = 0.165, BEAD_R = 0.23;
 const STEP_TIME = 0.085;
+const LINE_GLOW = 0.16;
 const easeOut = (t) => 1 - (1 - t) ** 3;
 const ease = (value, goal, dt, speed) => {
   const next = value + (goal - value) * (1 - Math.exp(-dt * speed));
@@ -27,15 +30,20 @@ export function createBoard(stage, puzzle, { accent, theme = {}, fx }) {
 
   const plinthSize = n * CELL + 0.5;
   const plinth = new THREE.Mesh(slabGeometry(plinthSize, plinthSize, 0.3, 0.26, 0.05),
-    stage.material({ color: theme.plinth || '#0b1220', roughness: 0.2, metalness: 0.3, clearcoatRoughness: 0.08 }));
+    stage.material({ color: theme.plinth || '#0b1220', roughness: 0.45, metalness: 0, clearcoat: 0.6, clearcoatRoughness: 0.2, envMapIntensity: 0.7 }));
   plinth.position.y = -0.3;
   plinth.castShadow = plinth.receiveShadow = true;
   group.add(plinth);
-  disposables.push(plinth.material);
+  // The tiles lie in a darker bed, so the tray reads as a frame.
+  const bed = new THREE.Mesh(slabGeometry(n * CELL + 0.08, n * CELL + 0.08, 0.03, 0.2, 0.01),
+    new THREE.MeshStandardMaterial({ color: new THREE.Color(theme.plinth || '#0b1220').multiplyScalar(0.28), roughness: 0.9 }));
+  bed.receiveShadow = true;
+  group.add(bed);
+  disposables.push(plinth.material, bed.material);
 
   const tileGeometry = slabGeometry(TILE, TILE, TILE_H, TILE_R, 0.035);
   const tileBatch = createTileBatch(stage, tileGeometry, N, {
-    roughness: 0.32, metalness: 0.05, clearcoatRoughness: 0.2,
+    roughness: 0.4, metalness: 0, clearcoat: 0.5, clearcoatRoughness: 0.2, envMapIntensity: 0.5,
   });
   const { tiles } = tileBatch;
   group.add(tileBatch.mesh);
@@ -43,14 +51,15 @@ export function createBoard(stage, puzzle, { accent, theme = {}, fx }) {
     // Each seeded world shades between two jewel tones, then lights up
     // with its candy palette beneath the line.
     const gradient = ((cell % n) + Math.floor(cell / n)) / Math.max(1, 2 * (n - 1));
-    const base = new THREE.Color(theme.tileA || '#164350').lerp(new THREE.Color(theme.tileB || '#392957'), gradient);
+    const base = new THREE.Color(theme.tileA || '#164350').lerp(new THREE.Color(theme.tileB || '#392957'), gradient)
+      .multiplyScalar(((cell % n) + Math.floor(cell / n)) % 2 ? 0.94 : 1.12); // a faint checkerboard helps counting
     // Covered tiles turn into the world's jewels, in diagonal bands.
     // The palette is pastel, for dark ink on Patcher's patches; a jewel wants
     // the same hue deep and saturated.
     const lit = accentColour.clone().lerp(new THREE.Color(theme.secondary || '#8f7cff'), gradient);
     if (theme.palette) {
       const hsl = new THREE.Color(theme.palette[((cell % n) + Math.floor(cell / n)) % theme.palette.length]).getHSL({});
-      lit.setHSL(hsl.h, Math.max(0.75, hsl.s), 0.34);
+      lit.setHSL(hsl.h, Math.max(0.8, hsl.s), 0.62);
     } else lit.multiplyScalar(0.35);
     const mesh = tiles[cell];
     mesh.material.color.copy(base);
@@ -100,11 +109,11 @@ export function createBoard(stage, puzzle, { accent, theme = {}, fx }) {
     disposables.push(material);
   }
 
-  const lineMaterial = stage.material({ color: accentColour, emissive: accentColour, emissiveIntensity: 0.85, roughness: 0.15, clearcoatRoughness: 0.05 });
+  const lineMaterial = stage.material({ color: '#ffffff', emissive: accentColour, emissiveIntensity: LINE_GLOW, roughness: 0.3, clearcoatRoughness: 0.08 });
   // Fixed instanced segments avoid allocating a new tube geometry on every
   // animation frame. Rounded joins keep the line smooth at the cell centres.
   const tubeGeometry = new THREE.CylinderGeometry(LINE_R, LINE_R, 1, 12);
-  const jointGeometry = new THREE.SphereGeometry(LINE_R, 16, 10);
+  const jointGeometry = new THREE.SphereGeometry(BEAD_R, 18, 12);
   const tube = new THREE.InstancedMesh(tubeGeometry, lineMaterial, N - 1);
   const joints = new THREE.InstancedMesh(jointGeometry, lineMaterial, N);
   for (const mesh of [tube, joints]) {
@@ -116,21 +125,26 @@ export function createBoard(stage, puzzle, { accent, theme = {}, fx }) {
   const lineDummy = new THREE.Object3D();
   const lineDirection = new THREE.Vector3();
   const up = new THREE.Vector3(0, 1, 0);
-  const tail = new THREE.Mesh(new THREE.SphereGeometry(LINE_R, 16, 10), lineMaterial);
-  tail.castShadow = true;
-  const headMaterial = new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: accentColour, emissiveIntensity: 2.2, roughness: 0.2 });
-  const head = new THREE.Mesh(new THREE.SphereGeometry(LINE_R * 1.45, 18, 12), headMaterial);
-  head.castShadow = true;
+  // Beads run from the accent to the second colour and back along the body.
+  const secondColour = new THREE.Color(theme.secondary || '#ffd166'), bead = new THREE.Color();
+  for (let i = 0; i < N; i++) {
+    bead.copy(accentColour).lerp(secondColour, 0.5 - 0.5 * Math.cos(i * 0.5));
+    joints.setColorAt(i, bead);
+    if (i < N - 1) tube.setColorAt(i, bead);
+  }
+  const crawler = createHead(theme.world || 'jungle');
+  const head = crawler.group;
+  // Which way it faces: up at the player until it sets off.
+  let heading = 0, wantHeading = 0;
   const lamp = new THREE.PointLight(accentColour, 3, 4.5, 1.6);
   lamp.position.y = 0.45;
   head.add(lamp);
+  head.scale.setScalar(1.18);
   const nextRing = new THREE.Mesh(new THREE.RingGeometry(0.35, 0.40, 32),
     new THREE.MeshBasicMaterial({ color: accentColour, side: THREE.DoubleSide }));
-  const headRing = new THREE.Mesh(new THREE.RingGeometry(0.315, 0.342, 32),
-    new THREE.MeshBasicMaterial({ color: '#ffffff', side: THREE.DoubleSide }));
-  for (const ring of [nextRing, headRing]) ring.rotation.x = -Math.PI / 2;
-  group.add(tube, joints, tail, head, nextRing, headRing);
-  disposables.push(lineMaterial, headMaterial, tubeGeometry, jointGeometry, tail.geometry, head.geometry, nextRing.geometry, nextRing.material, headRing.geometry, headRing.material);
+  nextRing.rotation.x = -Math.PI / 2;
+  group.add(tube, joints, head, nextRing);
+  disposables.push(lineMaterial, tubeGeometry, jointGeometry, crawler, nextRing.geometry, nextRing.material);
 
   tileBatch.flush();
   stage.invalidateShadows?.();
@@ -144,6 +158,8 @@ export function createBoard(stage, puzzle, { accent, theme = {}, fx }) {
   const points = [];
   let hovered = -1;
   let linePulse = 0;
+  // A number just eaten travels down the body as a bulge, in beads from the head.
+  let bulge = -1;
   let headShake = 0;
   let dirty = true;
   let hintCells = new Set();
@@ -184,18 +200,20 @@ export function createBoard(stage, puzzle, { accent, theme = {}, fx }) {
       last.lerpVectors(points[points.length - 2], last, Math.max(0.03, easeOut(shown.t)));
     }
     head.position.copy(points[points.length - 1]);
-    tail.position.copy(points[0]);
-    const atNumber = puzzle.numbers[cells[cells.length - 1]] && shown.t >= 1;
-    head.visible = !atNumber;
-    tail.visible = !puzzle.numbers[cells[0]];
-    headRing.position.set(head.position.x, TILE_H + 0.105, head.position.z);
-    headRing.visible = Boolean(atNumber);
+    if (points.length > 1) {
+      const from = points[points.length - 2];
+      wantHeading = Math.atan2(head.position.x - from.x, head.position.z - from.z);
+    } else wantHeading = 0;
+    // The number under the head is hidden rather than drawn over its face.
+    for (const [cell, puck] of pucks) puck.children[0].visible = cell !== cells[cells.length - 1];
     tube.count = Math.max(0, points.length - 1);
     joints.count = points.length > 1 ? points.length : 0;
     for (let i = 0; i < points.length; i++) {
       lineDummy.position.copy(points[i]);
       lineDummy.quaternion.identity();
-      lineDummy.scale.set(1, 1, 1);
+      // The body tapers to its tail and swells where the bulge is.
+      const fromHead = points.length - 1 - i;
+      lineDummy.scale.setScalar(Math.min(1, 0.72 + i * 0.1) * (bulge < 0 ? 1 : 1 + 0.45 * Math.exp(-((fromHead - bulge) ** 2) * 0.7)));
       lineDummy.updateMatrix();
       joints.setMatrixAt(i, lineDummy.matrix);
       if (!i) continue;
@@ -224,6 +242,11 @@ export function createBoard(stage, puzzle, { accent, theme = {}, fx }) {
       dirty = true;
     } else if (shown.t < 1) {
       shown.t = Math.min(1, shown.t + dt * rate);
+      dirty = true;
+    }
+    if (bulge >= 0) {
+      bulge += dt * 16;
+      if (bulge > shown.cells.length + 2) bulge = -1;
       dirty = true;
     }
     if (dirty) { rebuildLine(); dirty = false; stage.invalidateShadows?.(); stage.wake(0.3); }
@@ -272,7 +295,7 @@ export function createBoard(stage, puzzle, { accent, theme = {}, fx }) {
       if (wave > 0) emissive.lerp(rippleColour, Math.min(1, wave));
       // A solved board runs a rainbow along the line as the tiles hop.
       if (hop > 0 && data.hue >= 0) emissive.setHSL((data.hue + time * 0.15) % 1, 1, 0.6, THREE.SRGBColorSpace);
-      tile.material.emissiveIntensity = data.glow * 0.18 + data.press * 0.7 + hop * 0.7 + wave * 0.55
+      tile.material.emissiveIntensity = data.glow * 0.18 + data.press * 0.7 + hop * 0.5 + wave * 0.24
         + (hinted ? 0.5 + (stage.reduced ? 0 : Math.sin(time * 6) * 0.2) : 0);
       if (hinted) stage.wake(0.3);
       tile.material.color.lerpColors(data.base, data.lit, Math.min(1, data.glow * 2));
@@ -303,15 +326,19 @@ export function createBoard(stage, puzzle, { accent, theme = {}, fx }) {
       stage.invalidateShadows?.();
     }
     linePulse = Math.max(0, linePulse - dt * 1.2);
-    lineMaterial.emissiveIntensity = 0.85 + linePulse * 0.6;
+    lineMaterial.emissiveIntensity = LINE_GLOW + linePulse * 0.6;
     headShake = Math.max(0, headShake - dt * 5);
-    const beat = stage.reduced ? 1 : 1 + headShake * 0.3;
+    // Turn the short way round to the direction of travel.
+    const swing = Math.atan2(Math.sin(wantHeading - heading), Math.cos(wantHeading - heading));
+    if (Math.abs(swing) > 0.002) { heading += swing * (stage.reduced ? 1 : 1 - Math.exp(-dt * 18)); stage.wake(0.1); }
+    head.rotation.y = heading + (stage.reduced ? 0 : Math.sin(time * 40) * 0.35 * headShake);
+    crawler.update(stage.reduced ? 1 : time);
+    const beat = 1.18 * (stage.reduced ? 1 : 1 + headShake * 0.2);
     if (head.scale.x !== beat) {
       head.scale.set(beat, beat, beat);
-      if (head.visible) stage.invalidateShadows?.();
+      stage.invalidateShadows?.();
     }
-    headMaterial.emissiveIntensity = 2.2 + linePulse;
-    lamp.intensity = 2.6 + (stage.reduced ? 0 : Math.sin(time * 4) * 0.4) + linePulse * 4;
+    lamp.intensity = 1.6 + (stage.reduced ? 0 : Math.sin(time * 4) * 0.4) + linePulse * 4;
     tileBatch.flush();
     fx.confetti.update(dt);
     fx.sparks.update(dt);
@@ -346,10 +373,10 @@ export function createBoard(stage, puzzle, { accent, theme = {}, fx }) {
         tiles[head].userData.press = 1;
         const number = puzzle.numbers[head];
         // Every step sends a small ripple across the board; a number reached
-        // sends a bright one and lights the backdrop.
+        // sends a bright one and lights the ground.
         ripple(head, number ? '#ffffff' : accent, number ? 0.6 : 0.25);
         fx.sparks.burst({ origin: at(head), count: stage.reduced ? 0 : number ? 26 : 4, colours: ['#ffffff', accent, theme.wall || '#f6d155'], speed: [0.8, number ? 3 : 1.4], spread: 1.3, gravityPull: number ? 2 : -0.5, airDrag: 2, lifespan: [0.3, number ? 0.9 : 0.5], size: [0.06, 0.06], spinRate: 5 });
-        if (number) { stage.pulse(at(head), accent, 1); stage.kick(0.6); }
+        if (number) { bulge = stage.reduced ? -1 : 0; stage.pulse(at(head), accent, 1); stage.kick(0.6); }
       } else if (shrank) {
         ripple(head, '#ffffff', 0.2);
       }

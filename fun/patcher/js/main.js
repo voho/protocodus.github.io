@@ -23,7 +23,7 @@ const status = document.querySelector('[data-status]');
 // The theme is picked before the table is built; a later pick redresses it.
 let retheme = null;
 const themes = createThemeSwitch({ fallback: 'jungle', onChange: (theme) => retheme?.(theme) });
-const stage = createStage(canvas, { theme: themes.current, ambience: 'atelier' });
+const stage = createStage(canvas, { theme: themes.current });
 if (!stage) {
   loading.classList.add('failed');
   loading.querySelector('[data-loading-text]').textContent = 'Patcher needs WebGL 2, which this browser or device does not provide.';
@@ -114,6 +114,7 @@ async function boot() {
     board = createBoard(stage, puzzle, { accent: theme.accent, fx, theme });
     colours = new Map();
     for (const patch of patches) board.place(patch, colourFor(patch.clue), null, true);
+    if (solved) board.wakeAll();
     if (cursor >= 0) board.hover(cursor);
   }
 
@@ -122,6 +123,7 @@ async function boot() {
     const ms = shell.finish();
     sound.win();
     board.celebrate();
+    stage.react('party');
     stage.flash('#ffffff', 0.8);
     shell.pop(assisted ? 'Solved!' : 'Perfect!', { x: stage.width / 2, y: stage.height * 0.42 }, true);
     announce();
@@ -139,6 +141,7 @@ async function boot() {
       stage.flash(colourFor(patch.clue), 0.12);
       stage.kick(0.35 + Math.min(combo, 6) * 0.08);
       if (solved) return;
+      stage.react('cheer', board.centre(puzzle.clues[patch.clue].cell));
       const at = stage.project(board.centre(puzzle.clues[patch.clue].cell));
       if (combo >= 3) shell.pop(`Combo ×${combo}`, at, true);
       else shell.pop(`+${patch.w * patch.h}`, at);
@@ -245,7 +248,7 @@ async function boot() {
     const isClue = puzzle.clues.some((clue) => clue.cell === anchor);
     if (!moved && !isClue) shell.toast('Drag between opposite corners, or tap both corners.');
     else if (!moved && (reason === 'number' || reason === 'shape')) shell.toast('Choose the opposite corner to make a bigger patch.');
-    else { board.reject(rect); sound.buzz(); streak = 0; shell.toast(REASONS[reason]); }
+    else { board.reject(rect); sound.buzz(); stage.react('frown', board.centre(anchor)); streak = 0; shell.toast(REASONS[reason]); }
   }
   const release = (event) => {
     if (!drag || !board || event.pointerId !== drag.pointerId) return;

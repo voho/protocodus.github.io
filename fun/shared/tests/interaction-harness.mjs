@@ -35,7 +35,7 @@ export async function gameHarness(game, puzzle, logic, { failGenerations = 0 } =
     showHint: (cells, options) => state.highlights.push({ cells: structuredClone(cells), ...options }),
     show: (patch, options) => state.highlights.push({ patch: structuredClone(patch), ...options }),
     preview: (rect, valid) => state.previews.push({ rect: rect ? structuredClone(rect) : null, valid }),
-    hover() {}, bump() {}, flare() {}, reject() {}, celebrate() {}, dispose() {}, centre() {}, clearHint() {},
+    hover() {}, bump() {}, flare() {}, reject() {}, celebrate() {}, dispose() {}, centre() {}, clearHint() {}, wakeAll() {},
   };
   const context = vm.createContext({
     ...logic,
@@ -47,7 +47,7 @@ export async function gameHarness(game, puzzle, logic, { failGenerations = 0 } =
     randomSeed: () => 'retryseed',
     createThemeSwitch: () => ({ current: { label: 'Test', accent: '#87d7be', palette: ['#87d7be'] } }),
     createStage: () => ({
-      start() { state.starts++; }, flash() {}, kick() {}, setTheme() {}, width: 800, height: 600,
+      start() { state.starts++; }, flash() {}, kick() {}, react() {}, setTheme() {}, width: 800, height: 600,
       pick: (x, y) => ({ x: x / 100, z: y / 100 }), project() {},
     }),
     createBoard: () => board,

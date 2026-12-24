@@ -8,13 +8,35 @@
    covers the grid (a serpentine shaken by many "backbite" moves), then the
    numbers and walls are drawn from that path, and the solver is asked
    whether any other path fits. While one does, a number or a wall is added
-   where the two paths part, until only the intended path is left. */
+   where the two paths part, until only the intended path is left.
+
+   Adventure boards add twists: `holes` the line goes round, a `portal` of
+   two cells that lead into each other, and `arrows`, cells the line may
+   only leave one way. */
 import { createRng } from '../../shared/rng.js';
 
 export const DIFFICULTIES = {
   easy: { size: 5, numbers: [4, 5], maxNumbers: 7, decorWalls: [0, 0], maxWalls: 0, fixWithWalls: 0 },
   medium: { size: 6, numbers: [5, 6], maxNumbers: 9, decorWalls: [1, 3], maxWalls: 7, fixWithWalls: 0.6 },
   hard: { size: 7, numbers: [5, 7], maxNumbers: 10, decorWalls: [3, 6], maxWalls: 12, fixWithWalls: 0.8 },
+};
+
+/* The nine boards of each adventure world. A world brings one idea in and
+   the later ones mix them; a row grows from a warm-up to a finale. */
+const adventure = (rows) => rows.map(([size, numbers, extra = {}]) => ({
+  size, numbers: [numbers, numbers], maxNumbers: numbers + 4, decorWalls: [0, 0], maxWalls: 0, fixWithWalls: 0, ...extra,
+}));
+const walls = (count) => ({ decorWalls: [count, count], maxWalls: count + 6, fixWithWalls: 0.7 });
+const holes = (count) => ({ holes: count });
+const arrows = (count) => ({ arrows: count, maxArrows: count + 4 });
+const portal = { portal: true };
+export const LEVELS = {
+  jungle: adventure([[4, 4], [4, 3], [5, 6], [5, 5], [5, 5, holes(2)], [5, 4, holes(3)], [5, 4], [6, 7, holes(2)], [6, 6, holes(4)]]),
+  ocean: adventure([[4, 4, portal], [5, 6, portal], [5, 5, portal], [5, 5, holes(3)], [5, 4, { ...portal, ...holes(2) }], [6, 7, portal], [6, 6, portal], [6, 6, { ...portal, ...holes(3) }], [6, 5, { ...portal, ...holes(4) }]]),
+  arctic: adventure([[5, 5, arrows(2)], [5, 4, arrows(3)], [5, 4, { ...arrows(3), ...holes(2) }], [6, 6, arrows(3)], [6, 5, walls(3)], [6, 5, { ...arrows(3), ...walls(2) }], [6, 5, { ...arrows(4), ...holes(3) }], [6, 4, arrows(5)], [7, 7, { ...arrows(4), ...walls(3) }]]),
+  industrial: adventure([[5, 4, walls(3)], [6, 6, walls(4)], [6, 5, { ...walls(3), ...portal }], [6, 5, { ...walls(4), ...arrows(2) }], [6, 5, { ...walls(4), ...holes(3) }], [6, 4, { ...walls(5), ...portal }], [7, 7, walls(5)], [7, 6, { ...walls(5), ...arrows(3) }], [7, 6, { ...walls(6), ...portal }]]),
+  volcano: adventure([[6, 6, { ...holes(5) }], [6, 5, { ...holes(4), ...walls(3) }], [6, 5, { ...holes(4), ...portal }], [6, 5, { ...holes(4), ...arrows(3) }], [7, 7, holes(5)], [7, 7, { ...holes(5), ...portal }], [7, 6, { ...holes(4), ...walls(5) }], [7, 6, { ...holes(5), ...arrows(4) }], [7, 6, { ...holes(6), ...portal, ...walls(3) }]]),
+  moon: adventure([[6, 5, { ...portal, ...arrows(3) }], [7, 7, { ...portal, ...walls(3) }], [7, 7, { ...holes(6), ...arrows(4) }], [7, 6, { ...portal, ...holes(5) }], [7, 6, { ...walls(6), ...arrows(4) }], [7, 6, { ...portal, ...holes(4), ...arrows(3) }], [8, 9, { ...walls(6), ...holes(4) }], [8, 9, { ...portal, ...arrows(5) }], [8, 8, { ...portal, ...holes(5), ...walls(4), ...arrows(4) }]]),
 };
 
 export const edgeKey = (a, b) => (a < b ? a * 1024 + b : b * 1024 + a);
@@ -30,11 +52,31 @@ function gridNeighbours(n, cell) {
   return list;
 }
 
-/* Neighbours with the walls taken out, for every cell. */
-export function neighbourTable(n, walls) {
-  const blocked = new Set(walls.map(([a, b]) => edgeKey(a, b)));
-  return Array.from({ length: n * n }, (_, cell) =>
-    gridNeighbours(n, cell).filter((other) => !blocked.has(edgeKey(cell, other))));
+/* Neighbours with the walls and holes taken out and the portal joined up,
+   for every cell. */
+export function neighbourTable(n, walls, holes = [], portal = null) {
+  const blocked = new Set(walls.map(([a, b]) => edgeKey(a, b))), gone = new Set(holes);
+  return Array.from({ length: n * n }, (_, cell) => {
+    if (gone.has(cell)) return [];
+    const list = gridNeighbours(n, cell).filter((other) => !gone.has(other) && !blocked.has(edgeKey(cell, other)));
+    if (portal?.includes(cell)) list.push(otherEnd(portal, cell));
+    return list;
+  });
+}
+const otherEnd = (portal, cell) => (portal[0] === cell ? portal[1] : portal[0]);
+
+/* How many cells the line has to cover. */
+export const cellCount = (puzzle) => puzzle.size * puzzle.size - (puzzle.holes?.length || 0);
+
+/* Whether the line, at `head` after `previous`, may go to `cell` by the rules
+   of portals and arrows: a portal always leads to its other end, and an
+   arrow is only left the way it points. */
+function twistAllows({ portal, arrows }, previous, head, cell) {
+  if (portal && (portal[0] === head || portal[1] === head)) {
+    const other = otherEnd(portal, head);
+    if ((previous === other) === (cell === other)) return false;
+  }
+  return arrows?.[head] === undefined || arrows[head] === cell;
 }
 
 /* A random path through every cell. Starts from a serpentine and applies
@@ -63,13 +105,14 @@ function coveringPath(n, rng) {
    the search ran out of budget first, so nothing is known. */
 export function solve(puzzle, limit = 2, budget = 1.5e6) {
   const { size: n, numbers, waypoints } = puzzle;
-  const N = n * n;
-  const neighbours = puzzle.neighbours || neighbourTable(n, puzzle.walls);
+  const N = cellCount(puzzle);
+  const neighbours = puzzle.neighbours || neighbourTable(n, puzzle.walls, puzzle.holes, puzzle.portal);
+  const twisted = Boolean(puzzle.portal || puzzle.arrows);
   const endCell = waypoints[waypoints.length - 1];
-  const visited = new Uint8Array(N);
+  const visited = new Uint8Array(n * n);
   const path = new Int32Array(N);
-  const stack = new Int32Array(N);
-  const mark = new Int32Array(N);
+  const stack = new Int32Array(n * n);
+  const mark = new Int32Array(n * n);
   let stamp = 0;
   let nodes = 0;
   const solutions = [];
@@ -117,6 +160,7 @@ export function solve(puzzle, limit = 2, budget = 1.5e6) {
     for (let i = 0; i < list.length; i++) {
       const cell = list[i];
       if (visited[cell]) continue;
+      if (twisted && !twistAllows(puzzle, path[depth - 2], head, cell)) continue;
       const number = numbers[cell];
       if (number && number !== nextNumber) continue;
       if (cell === endCell && depth + 1 !== N) continue;
@@ -149,25 +193,26 @@ function spreadNumbers(length, count, rng) {
   return positions;
 }
 
-function build(difficulty, seed, n, path, positions, walls) {
+function build(difficulty, seed, n, path, positions, walls, twists = {}) {
   const numbers = new Array(n * n).fill(0);
   const waypoints = positions.map((p) => path[p]);
   waypoints.forEach((cell, i) => { numbers[cell] = i + 1; });
   return {
     difficulty, seed, size: n, numbers, waypoints,
     walls: walls.map(([a, b]) => [a, b]),
-    neighbours: neighbourTable(n, walls),
+    neighbours: neighbourTable(n, walls, twists.holes, twists.portal),
     solution: path.slice(),
+    ...twists, ...(twists.arrows && { arrows: { ...twists.arrows } }),
   };
 }
 
 /* Another path that fits: a number added so that it breaks the other path's
    order, or a wall across an edge only the other path uses. Returns the new
    puzzle, or null when the limits of the difficulty are reached. */
-function disambiguate(puzzle, other, spec, rng, positions, walls, path) {
+function disambiguate(puzzle, other, spec, rng, positions, walls, path, twists) {
   const n = puzzle.size;
-  const N = n * n;
-  const at = new Int32Array(N);
+  const N = path.length;
+  const at = new Int32Array(n * n);
   other.forEach((cell, i) => { at[cell] = i; });
   let divergence = 0;
   while (divergence < N && other[divergence] === path[divergence]) divergence++;
@@ -197,6 +242,7 @@ function disambiguate(puzzle, other, spec, rng, positions, walls, path) {
         const q = at[path[p]];
         // The other path must visit this cell outside its window between the two numbers.
         if (q > a && q < b) continue;
+        if (twists.portal?.includes(path[p]) || twists.arrows?.[path[p]] !== undefined) continue;
         candidates.push({ p, distance: Math.abs(p - divergence) });
       }
     }
@@ -208,36 +254,83 @@ function disambiguate(puzzle, other, spec, rng, positions, walls, path) {
     return true;
   };
 
+  // An arrow where the other path leaves a cell another way.
+  const arrowFix = () => {
+    if (!twists.arrows || Object.keys(twists.arrows).length >= spec.maxArrows) return false;
+    const candidates = [];
+    for (let i = 1; i < N - 1; i++) if (plain(twists, positions, path, i) && other[at[path[i]] + 1] !== path[i + 1]) candidates.push(i);
+    if (!candidates.length) return false;
+    const chosen = rng.pick(candidates);
+    twists.arrows[path[chosen]] = path[chosen + 1];
+    return true;
+  };
+
   const wallsFirst = rng.chance(spec.fixWithWalls);
-  const done = wallsFirst ? (wallFix() || numberFix()) : (numberFix() || wallFix());
+  const done = arrowFix() || (wallsFirst ? (wallFix() || numberFix()) : (numberFix() || wallFix()));
   if (!done) return null;
-  return build(puzzle.difficulty, puzzle.seed, n, path, positions, walls);
+  return build(puzzle.difficulty, puzzle.seed, n, path, positions, walls, twists);
+}
+
+/* Whether the cell at position `i` of the path has nothing on it yet. */
+const plain = (twists, positions, path, i) =>
+  !positions.includes(i) && !twists.portal?.includes(path[i]) && twists.arrows?.[path[i]] === undefined;
+
+/* Work the twists of `spec` into a covering path. Holes are its two ends,
+   cut off; a portal is a jump, made by turning round all that follows it.
+   Returns null when this path has no good place for one. */
+function twist(spec, path, rng) {
+  const n = spec.size, twists = {};
+  if (spec.holes) {
+    const front = rng.int(spec.holes + 1);
+    twists.holes = [...path.splice(0, front), ...path.splice(path.length - (spec.holes - front))];
+  }
+  if (spec.portal) {
+    const end = path[path.length - 1], spots = [];
+    for (let i = Math.floor(path.length * 0.25); i < path.length * 0.75; i++) {
+      if (Math.abs(path[i] % n - end % n) + Math.abs(Math.floor(path[i] / n) - Math.floor(end / n)) >= 3) spots.push(i);
+    }
+    if (!spots.length) return null;
+    const jump = rng.pick(spots);
+    path.push(...path.splice(jump + 1).reverse());
+    twists.portal = [path[jump], path[jump + 1]];
+  }
+  if (spec.arrows) twists.arrows = {};
+  return twists;
 }
 
 function attempt(difficulty, seed, spec, rng) {
   const n = spec.size;
-  const N = n * n;
   const path = coveringPath(n, rng);
+  const twists = twist(spec, path, rng);
+  if (!twists) return null;
+  const N = path.length;
   const positions = spreadNumbers(N, rng.range(spec.numbers[0], spec.numbers[1]), rng);
+  if (twists.portal && positions.some((p) => twists.portal.includes(path[p]))) return null;
+  if (twists.arrows) {
+    const free = [];
+    for (let i = 1; i < N - 1; i++) if (plain(twists, positions, path, i)) free.push(i);
+    for (const i of rng.shuffle(free).slice(0, spec.arrows)) twists.arrows[path[i]] = path[i + 1];
+  }
   const walls = [];
   const onPath = new Set();
   for (let i = 1; i < N; i++) onPath.add(edgeKey(path[i - 1], path[i]));
   const decor = rng.range(spec.decorWalls[0], spec.decorWalls[1]);
   if (decor) {
     const free = [];
-    for (let cell = 0; cell < N; cell++) {
-      for (const other of gridNeighbours(n, cell)) if (other > cell && !onPath.has(edgeKey(cell, other))) free.push([cell, other]);
+    for (let cell = 0; cell < n * n; cell++) {
+      if (twists.holes?.includes(cell)) continue;
+      for (const other of gridNeighbours(n, cell)) if (other > cell && !twists.holes?.includes(other) && !onPath.has(edgeKey(cell, other))) free.push([cell, other]);
     }
     rng.shuffle(free);
     walls.push(...free.slice(0, decor));
   }
-  let puzzle = build(difficulty, seed, n, path, positions, walls);
+  let puzzle = build(difficulty, seed, n, path, positions, walls, twists);
   for (let round = 0; round < 24; round++) {
     const { solutions, exhausted } = solve(puzzle, 2);
     if (exhausted) return null;
     if (solutions.length === 1) return puzzle;
     const other = solutions.find((s) => s.some((cell, i) => cell !== path[i]));
-    puzzle = disambiguate(puzzle, other, spec, rng, positions, walls, path);
+    puzzle = disambiguate(puzzle, other, spec, rng, positions, walls, path, twists);
     if (!puzzle) return null;
   }
   return null;
@@ -255,6 +348,16 @@ export function generate(difficulty, seed) {
   throw new Error(`Zipper: no puzzle for ${difficulty}/${seed}`);
 }
 
+/* Board `index` (0 to 8) of an adventure world: always the same one. */
+export function generateLevel(world, index) {
+  const rng = createRng(`zipper:adventure:${world}:${index}`);
+  for (let tries = 0; tries < 400; tries++) {
+    const puzzle = attempt(world, String(index + 1), LEVELS[world][index], rng);
+    if (puzzle) return puzzle;
+  }
+  throw new Error(`Zipper: no board for ${world} ${index + 1}`);
+}
+
 /* ---------- play ---------- */
 
 /* Whether the path may step from its head onto `cell`. */
@@ -262,6 +365,7 @@ export function canStep(puzzle, path, cell) {
   const head = path[path.length - 1];
   if (!puzzle.neighbours[head].includes(cell)) return false;
   if (path.includes(cell)) return false;
+  if (!twistAllows(puzzle, path[path.length - 2], head, cell)) return false;
   const number = puzzle.numbers[cell];
   if (number) {
     let seen = 0;
@@ -269,12 +373,12 @@ export function canStep(puzzle, path, cell) {
     if (number !== seen + 1) return false;
   }
   const last = puzzle.waypoints[puzzle.waypoints.length - 1];
-  if (cell === last && path.length + 1 !== puzzle.size * puzzle.size) return false;
+  if (cell === last && path.length + 1 !== cellCount(puzzle)) return false;
   return true;
 }
 
 export function isSolved(puzzle, path) {
-  const N = puzzle.size * puzzle.size;
+  const N = cellCount(puzzle);
   if (path.length !== N) return false;
   if (path[path.length - 1] !== puzzle.waypoints[puzzle.waypoints.length - 1]) return false;
   let expected = 1;
@@ -286,6 +390,14 @@ export function isSolved(puzzle, path) {
     }
   }
   return new Set(path).size === N;
+}
+
+/* The other end when the line has just walked into a portal, else -1. */
+export function through(puzzle, path) {
+  const head = path[path.length - 1];
+  if (!puzzle.portal?.includes(head)) return -1;
+  const other = otherEnd(puzzle.portal, head);
+  return path[path.length - 2] === other ? -1 : other;
 }
 
 /* The cells from `from` to `to` in a straight line, `from` excluded, or

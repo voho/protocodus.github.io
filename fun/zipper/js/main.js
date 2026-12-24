@@ -106,6 +106,7 @@ async function boot() {
     if (numberReached) {
       const reached = puzzle.numbers[head()] || path.filter((cell) => puzzle.numbers[cell]).length;
       sound.number(reached - 1);
+      if (!solved) stage.react('cheer', board.centre(head()));
       if (!solved) shell.pop(PRAISE[Math.min(reached - 2, PRAISE.length - 1)], stage.project(board.centre(head())));
     }
     pathSound = null;
@@ -119,6 +120,7 @@ async function boot() {
     const ms = shell.finish();
     sound.win();
     board.celebrate();
+    stage.react('party');
     stage.flash(themes.current.accent, 1);
     shell.pop(assisted ? 'Solved!' : 'Perfect!', { x: stage.width / 2, y: stage.height * 0.42 }, true);
     const finished = puzzle;
@@ -143,6 +145,7 @@ async function boot() {
       if (Math.abs(c - hc) + Math.abs(r - hr) === 1) {
         board.bump(head(), cell);
         sound.buzz();
+        stage.react('frown', board.centre(cell));
         const nextNumber = 1 + path.filter(square => puzzle.numbers[square]).length;
         if (!puzzle.neighbours[head()].includes(cell)) shell.setFeedback('A wall blocks this edge. Try another side.');
         else if (puzzle.numbers[cell] !== nextNumber) shell.setFeedback(`Reach number ${nextNumber} first.`);

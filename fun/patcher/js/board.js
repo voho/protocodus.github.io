@@ -2,7 +2,7 @@
    them, the ghost of the patch being drawn, and the hint outline. */
 import * as THREE from 'three';
 import { createTileBatch } from '../../shared/tiles.js';
-import { slabGeometry, cluePainter, labelSheet } from '../../shared/slab.js';
+import { slabGeometry, cluePainter, facePainter, FACES, labelSheet } from '../../shared/slab.js';
 
 const CELL = 1;
 const TILE = 0.88, TILE_H = 0.14, TILE_R = 0.15;
@@ -34,6 +34,39 @@ void main() {
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
+/* Patches are cloth: a print in a paler or deeper shade of their own colour
+   and a line of stitches along the hem. */
+const CLOTH = /* glsl */ `
+{
+  float top = smoothstep(0.6, 0.95, vClothUp);
+  vec2 c = vCloth * 3.0;
+  float ink = 0.0;
+  if (uPrint < 0.5) { vec2 g = fract(c * 0.8 + 0.5 * mod(floor(c.yy * 0.8), 2.0) * vec2(1.0, 0.0)) - 0.5; ink = 1.0 - smoothstep(0.17, 0.2, length(g)); }
+  else if (uPrint < 1.5) ink = smoothstep(0.46, 0.5, abs(fract((c.x + c.y) * 0.55) - 0.5) * 2.0);
+  else if (uPrint < 2.5) ink = 0.5 * (step(0.5, fract(c.x * 0.6)) + step(0.5, fract(c.y * 0.6)));
+  else if (uPrint < 3.5) ink = smoothstep(0.42, 0.5, abs(fract(c.y * 0.6 + abs(fract(c.x * 0.6) - 0.5) * 0.9) - 0.5) * 2.0);
+  else { vec2 g = fract(c * 0.7) - 0.5; float a = atan(g.y, g.x); ink = 1.0 - smoothstep(0.02, 0.05, length(g) - 0.19 - 0.09 * cos(a * 5.0)); }
+  diffuseColor.rgb *= mix(1.0, mix(0.9, 1.16, ink), top);
+  vec2 q = abs(vCloth) - uHalf + ${PATCH_R};
+  float hem = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - ${PATCH_R} + 0.115;
+  float along = q.x > q.y ? vCloth.y : vCloth.x;
+  float stitch = (1.0 - smoothstep(0.013, 0.022, abs(hem))) * smoothstep(0.36, 0.42, abs(fract(along * 4.5) - 0.5) * 2.0);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), stitch * top * 0.85);
+}`;
+function clothe(material, print, patch) {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uPrint = { value: print };
+    shader.uniforms.uHalf = { value: new THREE.Vector2(patch.w * CELL - PATCH_GAP, patch.h * CELL - PATCH_GAP).multiplyScalar(0.5) };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vCloth;\nvarying float vClothUp;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCloth = position.xz;\nvClothUp = normal.y;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uPrint;\nuniform vec2 uHalf;\nvarying vec2 vCloth;\nvarying float vClothUp;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\n' + CLOTH);
+  };
+  material.customProgramCacheKey = () => 'puzzle-cloth-v1';
+  return material;
+}
 const ease = (value, goal, dt, speed) => {
   const next = value + (goal - value) * (1 - Math.exp(-dt * speed));
   return Math.abs(next - goal) < 0.0001 ? goal : next;
@@ -54,17 +87,18 @@ export function createBoard(stage, puzzle, { accent, fx, theme = {} }) {
   // clues separate even on the dense phone board.
   const plinthSize = n * CELL + 0.64;
   const plinth = new THREE.Mesh(slabGeometry(plinthSize, plinthSize, 0.3, 0.26, 0.05),
-    stage.material({ color: theme.plinth || '#160d1c', roughness: 0.36, metalness: 0.16, clearcoat: 0.45, clearcoatRoughness: 0.24, envMapIntensity: 0.5 }));
+    stage.material({ color: theme.plinth || '#160d1c', roughness: 0.45, metalness: 0, clearcoat: 0.6, clearcoatRoughness: 0.2, envMapIntensity: 0.7 }));
   plinth.position.y = -0.3;
   plinth.castShadow = plinth.receiveShadow = true;
   group.add(plinth);
   disposables.push(plinth.material);
 
-  const edge = new THREE.Mesh(slabGeometry(plinthSize + 0.1, plinthSize + 0.1, 0.055, 0.3, 0.016),
-    stage.material({ color: accent, emissive: accent, emissiveIntensity: 0.1, roughness: 0.4, metalness: 0.08, clearcoat: 0.3, envMapIntensity: 0.45 }));
-  edge.position.y = -0.34;
-  group.add(edge);
-  disposables.push(edge.material);
+  // The tiles lie in a darker bed, so the tray reads as a frame.
+  const bed = new THREE.Mesh(slabGeometry(n * CELL + 0.1, n * CELL + 0.1, 0.03, 0.2, 0.01),
+    new THREE.MeshStandardMaterial({ color: new THREE.Color(theme.plinth || '#160d1c').multiplyScalar(0.28), roughness: 0.9 }));
+  bed.receiveShadow = true;
+  group.add(bed);
+  disposables.push(bed.material);
 
   const tileGeometry = slabGeometry(TILE, TILE, TILE_H, TILE_R, 0.035);
   const tileBatch = createTileBatch(stage, tileGeometry, N, {
@@ -79,12 +113,13 @@ export function createBoard(stage, puzzle, { accent, fx, theme = {} }) {
   // board. A denser board shows smaller keys and takes smaller squares.
   const sheetSize = Math.min(256, Math.round(1440 / n));
   const keyLabels = labelSheet(puzzle.clues.map((clue) => cluePainter(clue, theme.clue || '#f6e7b8')), { size: sheetSize, intensity: 1.08 });
-  const patchLabels = labelSheet(puzzle.clues.map((clue) => cluePainter(clue, '#1a1420')), { size: sheetSize });
+  const patchLabels = labelSheet([...puzzle.clues.map((clue) => cluePainter(clue, '#1a1420')), ...Array.from({ length: FACES }, (_, i) => facePainter(i))], { size: sheetSize });
   disposables.push(keyLabels, patchLabels);
   for (let cell = 0; cell < N; cell++) {
     // Satin keys retain their theme colour beneath soft studio reflections.
     const blend = ((cell % n) + Math.floor(cell / n)) / Math.max(1, 2 * (n - 1));
-    const base = new THREE.Color(theme.tileA || '#221a3b').lerp(new THREE.Color(theme.tileB || '#3d192b'), blend);
+    const base = new THREE.Color(theme.tileA || '#221a3b').lerp(new THREE.Color(theme.tileB || '#3d192b'), blend)
+      .multiplyScalar(((cell % n) + Math.floor(cell / n)) % 2 ? 0.94 : 1.12); // a faint checkerboard helps counting
     const mesh = tiles[cell];
     mesh.material.color.copy(base);
     mesh.material.emissive.copy(accentColour);
@@ -133,6 +168,16 @@ export function createBoard(stage, puzzle, { accent, fx, theme = {} }) {
   let hintUntil = -1;
   let hoveredPatch = null;
   let previewKey = null;
+  /* The patches wake up: a face in place of the clue. */
+  function smile(entry) {
+    if (entry.awake) return;
+    entry.awake = true;
+    const { patch, mesh } = entry;
+    mesh.children[0].visible = false;
+    const face = patchLabels.mesh(puzzle.clues.length + patch.clue % FACES, Math.min(1.35, Math.min(patch.w, patch.h) * 0.92));
+    face.position.y = PATCH_H + 0.002;
+    mesh.add(face);
+  }
   // A ripple: every tile rises and flashes in turn by its distance from a move.
   const rippleAt = new Float32Array(N).fill(-1);
   const rippleColour = new THREE.Color(accent);
@@ -170,7 +215,7 @@ export function createBoard(stage, puzzle, { accent, fx, theme = {} }) {
         else if (u > 0) wave = Math.sin(u * Math.PI) * rippleStrength;
       }
       tile.material.emissive.copy(wave > 0 ? rippleColour : accentColour);
-      tile.material.emissiveIntensity = data.glow + wave * 0.5;
+      tile.material.emissiveIntensity = data.glow + wave * 0.24;
       tile.position.y = stage.reduced ? 0 : data.lift - data.press * 0.06 + wave * 0.06;
       if (wave > 0) busy = true;
     }
@@ -213,7 +258,10 @@ export function createBoard(stage, puzzle, { accent, fx, theme = {} }) {
         if (entry.hopAt >= 0) {
           const v = (time - entry.hopAt) / 0.5;
           if (v >= 1) entry.hopAt = -1;
-          else if (v > 0 && !stage.reduced) hop = Math.sin(v * Math.PI);
+          else if (v > 0) {
+            if (entry.hue >= 0) smile(entry);
+            if (!stage.reduced) hop = Math.sin(v * Math.PI);
+          }
         }
         entry.lift = ease(entry.lift, bob, dt, 14);
         if (entry.lift !== bob) busy = true;
@@ -222,7 +270,7 @@ export function createBoard(stage, puzzle, { accent, fx, theme = {} }) {
         // A solved board runs a rainbow across the patches as they hop.
         if (hop > 0 && entry.hue >= 0) mesh.material.emissive.setHSL((entry.hue + time * 0.15) % 1, 1, 0.6, THREE.SRGBColorSpace);
         else mesh.material.emissive.set(entry.colour);
-        mesh.material.emissiveIntensity = 0.06 + hop * 0.7 + (isHovered ? 0.12 : 0);
+        mesh.material.emissiveIntensity = 0.06 + hop * 0.35 + (isHovered ? 0.12 : 0);
         entry.settled = u >= 1.2 && entry.hopAt < 0;
       }
       if (mesh.position.y !== wasY || mesh.scale.y !== wasScale) stage.invalidateShadows?.();
@@ -299,8 +347,7 @@ export function createBoard(stage, puzzle, { accent, fx, theme = {} }) {
        `settled` puts it straight down, as after a change of theme. */
     place(patch, colour, onLand, settled = false) {
       hintGhost.visible = false;
-      // Polished like a cut stone: a hard clear coat over the patch's colour.
-      const material = stage.material({ color: colour, roughness: 0.2, metalness: 0, emissive: colour, emissiveIntensity: 0.06, clearcoat: 1, clearcoatRoughness: 0.08, envMapIntensity: 0.85 });
+      const material = clothe(stage.material({ color: colour, roughness: 0.55, metalness: 0, emissive: colour, emissiveIntensity: 0.06, clearcoat: 0.35, clearcoatRoughness: 0.3, envMapIntensity: 0.6 }), patch.clue % 5, patch);
       const mesh = new THREE.Mesh(patchGeometry(patch.w, patch.h), material);
       const [x, z] = rectCentre(patch);
       mesh.position.set(x, TILE_H + (settled ? 0 : DROP_FROM), z);
@@ -347,6 +394,7 @@ export function createBoard(stage, puzzle, { accent, fx, theme = {} }) {
       stage.wake(5.2);
     },
     clearHint() { hintGhost.visible = false; },
+    wakeAll() { for (const entry of patches.values()) smile(entry); },
     celebrate() {
       const time = stage.time;
       const order = [...patches.values()].sort((a, b) => (a.patch.x + a.patch.y) - (b.patch.x + b.patch.y));

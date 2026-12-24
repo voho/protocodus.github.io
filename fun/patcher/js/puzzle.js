@@ -10,7 +10,11 @@
    exists, a clue that differs between the two is strengthened (a number
    added, or the clue cell moved) until only the intended one fits. A
    deduction pass grades what it takes to solve, so each difficulty plays
-   as it says. */
+   as it says.
+
+   Adventure boards add twists: `holes` no patch may cover, `fences` between
+   two cells that no patch may cross, and clues of `any` shape, which give
+   only a number or nothing at all. */
 import { createRng } from '../../shared/rng.js';
 
 /* `kinds`: how clues are written. full: shape and number; shape: the shape
@@ -23,6 +27,21 @@ export const DIFFICULTIES = {
   hard: { size: 9, maxArea: 10, singles: 0, kinds: { full: 0.35, shape: 0.65 }, level: [2, 3] },
 };
 
+/* The nine boards of each adventure world. A world brings one idea in and
+   the later ones mix them. `kinds` may add count (a number, any shape) and
+   blank (any patch at all). */
+const adventure = (rows) => rows.map(([size, maxArea, kinds, level, extra = {}]) => ({ size, maxArea, singles: 0, kinds, level, ...extra }));
+const told = { full: 1 }, mixed = { full: 0.6, shape: 0.4 }, sparse = { full: 0.35, shape: 0.65 };
+const counts = { full: 0.3, count: 0.7 }, riddles = { full: 0.2, count: 0.45, shape: 0.2, blank: 0.15 };
+export const LEVELS = {
+  jungle: adventure([[4, 4, told, [1, 1]], [4, 6, told, [1, 1]], [5, 6, told, [1, 1]], [5, 6, mixed, [1, 1]], [5, 6, mixed, [1, 2]], [5, 6, sparse, [1, 2]], [6, 6, told, [1, 1]], [6, 8, mixed, [1, 2]], [6, 8, sparse, [1, 2]]]),
+  ocean: adventure([[4, 4, told, [1, 1], { holes: 1 }], [5, 6, told, [1, 1], { holes: 2 }], [5, 6, mixed, [1, 2], { holes: 2 }], [5, 6, mixed, [1, 2], { holes: 3 }], [6, 6, mixed, [1, 1], { holes: 2 }], [6, 8, mixed, [1, 2], { holes: 3 }], [6, 8, sparse, [1, 2], { holes: 4 }], [7, 8, mixed, [1, 2], { holes: 3 }], [7, 8, sparse, [1, 2], { holes: 5 }]]),
+  arctic: adventure([[5, 6, told, [1, 1], { fences: 4 }], [5, 6, mixed, [1, 2], { fences: 4 }], [5, 6, sparse, [1, 2], { fences: 5 }], [6, 8, mixed, [1, 2], { fences: 5 }], [6, 8, sparse, [1, 2], { fences: 6 }], [6, 8, sparse, [1, 2], { fences: 4, holes: 2 }], [7, 8, mixed, [1, 2], { fences: 6 }], [7, 8, sparse, [1, 2], { fences: 7 }], [7, 8, sparse, [2, 3], { fences: 6, holes: 2 }]]),
+  industrial: adventure([[5, 6, counts, [1, 2]], [5, 6, counts, [1, 2]], [6, 6, counts, [1, 2]], [6, 8, counts, [1, 2]], [6, 8, counts, [1, 2], { fences: 5 }], [6, 8, counts, [1, 2], { holes: 3 }], [7, 8, counts, [1, 2]], [7, 8, counts, [1, 3], { fences: 5 }], [7, 9, counts, [1, 3], { holes: 3 }]]),
+  volcano: adventure([[6, 8, mixed, [1, 2], { holes: 4 }], [6, 8, counts, [1, 2], { holes: 4 }], [6, 8, riddles, [1, 3], { holes: 2 }], [7, 8, sparse, [1, 2], { holes: 4 }], [7, 8, counts, [1, 3], { holes: 5 }], [7, 8, riddles, [1, 3], { holes: 4 }], [7, 9, riddles, [1, 3], { holes: 3, fences: 4 }], [8, 9, mixed, [1, 2], { holes: 5 }], [8, 9, counts, [1, 3], { holes: 6 }]]),
+  moon: adventure([[7, 8, riddles, [1, 3], { fences: 5 }], [7, 8, sparse, [2, 3], { holes: 4, fences: 4 }], [7, 9, riddles, [1, 3], { holes: 5 }], [8, 9, sparse, [1, 3], { fences: 6 }], [8, 9, counts, [1, 3], { holes: 5, fences: 4 }], [8, 9, riddles, [1, 3], { holes: 4, fences: 5 }], [9, 10, sparse, [1, 3], { holes: 6 }], [9, 10, counts, [1, 3], { fences: 7 }], [9, 10, riddles, [1, 3], { holes: 6, fences: 5 }]]),
+};
+
 export const shapeOf = (w, h) => (w === h ? 'square' : w > h ? 'wide' : 'tall');
 
 /* Whether a w×h patch of this clue's shape and number is allowed. A single
@@ -30,14 +49,15 @@ export const shapeOf = (w, h) => (w === h ? 'square' : w > h ? 'wide' : 'tall');
 export function fitsClue(clue, w, h) {
   if (w * h === 1) return false;
   if (clue.number && clue.number !== w * h) return false;
-  return clue.shape === shapeOf(w, h);
+  return clue.shape === 'any' || clue.shape === shapeOf(w, h);
 }
 
 /* A random cutting of the grid into rectangles: the first free cell (in
    reading order) gets a patch whose size is drawn from what fits there.
    A single cell only appears when forced, and such a cutting is dropped. */
-function tiling(n, maxArea, rng) {
+function tiling(n, maxArea, rng, holes = []) {
   const grid = new Int16Array(n * n).fill(-1);
+  for (const cell of holes) grid[cell] = -2;
   const rects = [];
   const free = (x, y) => x < n && y < n && grid[y * n + x] === -1;
   const weight = (w, h) => {
@@ -69,12 +89,20 @@ function tiling(n, maxArea, rng) {
   return rects;
 }
 
+/* Whether a fence runs through the inside of a rectangle. */
+const fenced = (n, fences, rect) => fences.some(([a, b]) => holds(n, rect, a) && holds(n, rect, b));
+const holds = (n, rect, cell) => {
+  const x = cell % n, y = Math.floor(cell / n);
+  return x >= rect.x && x < rect.x + rect.w && y >= rect.y && y < rect.y + rect.h;
+};
+
 /* Every patch a clue could be, given the board alone. */
-function candidatesFor(n, clues, k) {
+function candidatesFor({ size: n, clues, holes = [], fences = [] }, k) {
   const clue = clues[k];
   const cx = clue.cell % n, cy = Math.floor(clue.cell / n);
   const clueAt = new Int8Array(n * n);
   clues.forEach((c, i) => { clueAt[c.cell] = i === k ? 0 : 1; });
+  for (const cell of holes) clueAt[cell] = 1;
   const list = [];
   for (let w = 1; w <= n; w++) {
     for (let h = 1; h <= n; h++) {
@@ -88,7 +116,7 @@ function candidatesFor(n, clues, k) {
             if (clueAt[cell]) { clean = false; break; }
             cells.push(cell);
           }
-          if (clean) list.push({ clue: k, x, y, w, h, cells });
+          if (clean && !fenced(n, fences, { x, y, w, h })) list.push({ clue: k, x, y, w, h, cells });
         }
       }
     }
@@ -97,7 +125,7 @@ function candidatesFor(n, clues, k) {
 }
 
 export function allCandidates(puzzle) {
-  return puzzle.clues.map((_, k) => candidatesFor(puzzle.size, puzzle.clues, k));
+  return puzzle.clues.map((_, k) => candidatesFor(puzzle, k));
 }
 
 /* Every way to finish the board from `placed` (patches already down, each
@@ -105,6 +133,7 @@ export function allCandidates(puzzle) {
 export function solve(puzzle, { limit = 2, placed = [], candidates = allCandidates(puzzle), budget = 2e5 } = {}) {
   const n = puzzle.size;
   const cover = new Int16Array(n * n).fill(-1);
+  for (const cell of puzzle.holes || []) cover[cell] = -2;
   const used = new Uint8Array(puzzle.clues.length);
   const chosen = new Array(puzzle.clues.length).fill(null);
   for (const patch of placed) {
@@ -162,6 +191,7 @@ export function solve(puzzle, { limit = 2, placed = [], candidates = allCandidat
 export function grade(puzzle, candidates = allCandidates(puzzle)) {
   const n = puzzle.size;
   const cover = new Int16Array(n * n).fill(-1);
+  for (const cell of puzzle.holes || []) cover[cell] = -2;
   const used = new Uint8Array(puzzle.clues.length);
   let placedCount = 0;
   let level = 1;
@@ -193,8 +223,8 @@ function clueFor(rect, kind, rng) {
   for (let j = 0; j < rect.h; j++) for (let i = 0; i < rect.w; i++) cells.push((rect.y + j) * rect.n + rect.x + i);
   return {
     cell: rng.pick(cells),
-    number: kind === 'full' ? rect.w * rect.h : null,
-    shape: shapeOf(rect.w, rect.h),
+    number: kind === 'full' || kind === 'count' ? rect.w * rect.h : null,
+    shape: kind === 'count' || kind === 'blank' ? 'any' : shapeOf(rect.w, rect.h),
   };
 }
 
@@ -214,6 +244,7 @@ function strengthen(puzzle, other, rng) {
   for (const { k, rect, alt } of differing) {
     const clue = puzzle.clues[k];
     if (!clue.number) { clue.number = rect.w * rect.h; return true; }
+    if (clue.shape === 'any' && shapeOf(alt.w, alt.h) !== shapeOf(rect.w, rect.h)) { clue.shape = shapeOf(rect.w, rect.h); return true; }
     // Same size and shape, another place: move the clue off the other patch.
     const inside = (p, cell) => { const x = cell % n, y = Math.floor(cell / n); return x >= p.x && x < p.x + p.w && y >= p.y && y < p.y + p.h; };
     const moves = [];
@@ -228,11 +259,23 @@ function strengthen(puzzle, other, rng) {
 
 function attempt(difficulty, seed, spec, rng) {
   const n = spec.size;
-  const rects = tiling(n, spec.maxArea, rng);
+  const cells = (count) => rng.shuffle(Array.from({ length: n * n }, (_, cell) => cell)).slice(0, count);
+  const twists = {};
+  if (spec.holes) twists.holes = cells(spec.holes);
+  const rects = tiling(n, spec.maxArea, rng, twists.holes);
   if (rects.filter((r) => r.w * r.h === 1).length > spec.singles) return null;
+  if (spec.fences) {
+    // Fences stand where two patches of the solution meet.
+    const owner = (cell) => rects.findIndex((rect) => holds(n, rect, cell));
+    const seams = [];
+    for (let cell = 0; cell < n * n; cell++) for (const other of [cell % n < n - 1 ? cell + 1 : -1, cell + n < n * n ? cell + n : -1]) {
+      if (other >= 0 && owner(cell) >= 0 && owner(other) >= 0 && owner(cell) !== owner(other)) seams.push([cell, other]);
+    }
+    twists.fences = rng.shuffle(seams).slice(0, spec.fences);
+  }
   const clues = rects.map((rect) => clueFor({ ...rect, n }, pickKind(spec.kinds, rng), rng));
   const puzzle = {
-    difficulty, seed, size: n, clues,
+    difficulty, seed, size: n, clues, ...twists,
     solution: rects.map((rect, k) => ({ clue: k, x: rect.x, y: rect.y, w: rect.w, h: rect.h })),
   };
   for (let round = 0; round < 40; round++) {
@@ -263,7 +306,20 @@ export function generate(difficulty, seed) {
   throw new Error(`Patcher: no puzzle for ${difficulty}/${seed}`);
 }
 
+/* Board `index` (0 to 8) of an adventure world: always the same one. */
+export function generateLevel(world, index) {
+  const rng = createRng(`patcher:adventure:${world}:${index}`);
+  for (let tries = 0; tries < 4000; tries++) {
+    const puzzle = attempt(world, String(index + 1), LEVELS[world][index], rng);
+    if (puzzle) return puzzle;
+  }
+  throw new Error(`Patcher: no board for ${world} ${index + 1}`);
+}
+
 /* ---------- play ---------- */
+
+/* How many cells the patches have to cover. */
+export const cellCount = (puzzle) => puzzle.size * puzzle.size - (puzzle.holes?.length || 0);
 
 /* The clues inside a rectangle. */
 export function cluesInside(puzzle, rect) {
@@ -285,17 +341,19 @@ export function rejectReason(puzzle, patches, rect) {
   if (inside.length === 0) return 'no-clue';
   if (inside.length > 1) return 'two-clues';
   for (const patch of patches) if (overlaps(patch, rect)) return 'overlap';
+  if (puzzle.holes?.some((cell) => holds(puzzle.size, rect, cell))) return 'hole';
+  if (puzzle.fences && fenced(puzzle.size, puzzle.fences, rect)) return 'fence';
   if (rect.w * rect.h === 1) return 'single';
   const clue = puzzle.clues[inside[0]];
   if (clue.number && clue.number !== rect.w * rect.h) return 'number';
-  if (clue.shape !== shapeOf(rect.w, rect.h)) return 'shape';
+  if (!fitsClue(clue, rect.w, rect.h)) return 'shape';
   return null;
 }
 
 export function isSolved(puzzle, patches) {
   let covered = 0;
   for (const patch of patches) covered += patch.w * patch.h;
-  return covered === puzzle.size * puzzle.size;
+  return covered === cellCount(puzzle);
 }
 
 /* Guidance for a hint: identify a patch to reconsider, or show the patch
