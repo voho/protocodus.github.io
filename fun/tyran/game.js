@@ -1657,7 +1657,7 @@ function drawFrame() {
     // The ground shader takes eight lights: blasts first, then passing volleys.
     gpu.ground.setLights(state ? [...fx.groundLights(W, H), ...volleyLights(state.bullets, night)] : []);
     // A lost ship takes its searchlight with it.
-    gpu.ground.setSky(night, warm, night ? lerp(pilot.px, pilot.x) : 0, night && pilot.alive ? lerp(pilot.py, pilot.y) + flightTravel(pilot) - 20 : -9999);
+    gpu.ground.setSky(night, warm, pilot ? lerp(pilot.px, pilot.x) : 0, pilot?.alive ? lerp(pilot.py, pilot.y) + flightTravel(pilot) - 20 : -9999);
   }
   world.gale = state ? windAt(state) : 0;
   world.draw(ctx, W, H, scroll, clock, quality, focusX, !fx.reduced);

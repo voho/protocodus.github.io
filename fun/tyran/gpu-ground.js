@@ -261,6 +261,18 @@ vec3 water(vec4 base){
  float depth=base.a;
  vec2 flow=uBiome==3?vec2(.012,.02):vec2(0.,.055);
  vec2 n=texture(uNoise,vWorld/310.+vec2(.031,.019)*uTime*.6+flow*uTime).xy+texture(uNoise,vWorld.yx/187.-vec2(.023,.037)*uTime*.6+flow.yx*uTime).xy-1.;
+ // The ship's downwash drags a wake across the surface, and blasts send rings through it.
+ vec2 trail=vScreen-uNight.xy;float back=trail.y-14.,crest=0.;
+ if(back>0.&&back<460.){
+  float arm=abs(trail.x)-8.-back*.22,fade=(1.-back/460.)*smoothstep(0.,30.,back);
+  crest=(exp(-arm*arm*.018)+.55*exp(-(arm+22.)*(arm+22.)*.02)+.4*exp(-trail.x*trail.x*.012)*(1.-smoothstep(60.,200.,back)))*sqrt(fade)*(.68+.32*sin(back*.13+arm*.09-uTime*13.));
+  n+=vec2(sign(trail.x)*crest,crest*.4)*1.3;
+ }
+ for(int i=0;i<${MAX_GROUND_LIGHTS};i++){
+  if(i>=uLightCount)break;
+  vec2 to=vScreen-uLightAt[i].xy;float d=length(to),reach=uLightAt[i].z*.9;
+  if(d<reach)n+=to/max(d,1.)*sin(d*.17-uTime*24.)*(1.-d/reach)*1.1;
+ }
  vec2 bend=vUV+n*uTexelUV*(3.+16.*depth);vec4 under=texture(uStrip,bend);
  vec3 color=under.a>.03?under.rgb:base.rgb;
  float ripple=texture(uNoise,vWorld/132.+n*.10+flow*uTime*1.6).z*texture(uNoise,vWorld/171.-n*.08+vec2(.02,.03)*uTime).z;
@@ -269,6 +281,7 @@ vec3 water(vec4 base){
  vec3 normal=normalize(vec3(n*1.35,1.));
  float glint=pow(max(dot(normal,normalize(vec3(-.36,-.44,1.))),0.),90.);
  color+=vec3(1.,.96,.86)*glint*(uBiome==7?.18:uBiome==8?.35:.55)*smoothstep(.14,.35,depth);
+ color+=vec3(.55,.80,.82)*crest*(.18+.7*texture(uNoise,vWorld/64.+n*.05).w)*.72*smoothstep(.12,.3,depth);
  if(uBiome==7){float band=texture(uNoise,vec2(vWorld.x/70.,vWorld.y/900.+n.y*.05)).z;color+=mix(vec3(.05,.55,.75),vec3(.75,.12,.6),step(.5,fract(vWorld.y/700.)))*band*band*.55;}
  if(uBiome==8)color+=vec3(.10,.95,.72)*ripple*.55;
  // Foam laps in and out along the bank.

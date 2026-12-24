@@ -1078,6 +1078,7 @@ export class WorldRenderer {
     if(type==='coral')return ['#46345e','#865892','#c48cb6','#eccbdc'].map(rgb);
     if(type==='ice')return ['#436575','#739ba9','#b3ced2','#e0eae4'].map(rgb);
     if(type==='crystal'&&this.index!==6)return [rgb(p.low),mixColor(rgb(p.mid),rgb('#738097'),.3),mixColor(rgb(p.high),rgb('#99a5b6'),.3),mixColor(rgb(p.high),rgb('#d1d7dc'),.5)];
+    if(this.index===3&&type==='rock')return ['#2f3034','#605f5b','#98938a','#d2ccbe'].map(rgb);
     // The island huts are thatched.
     if(this.index===3&&BUILDINGS.has(type))return ['#33251a','#7b5a35','#bd9455','#efd596'].map(rgb);
     const structure=STRUCTURE_SPRITES.includes(type),neutral=structure?.3:0;
