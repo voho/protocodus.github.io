@@ -43,8 +43,8 @@ export function witnessedKill(game, promotion, victim) {
     && Number.isFinite(victim.x) && Number.isFinite(victim.y) && game.visible[0][Math.floor(victim.y) * game.width + Math.floor(victim.x)]);
 }
 
-export const ARMOR_CLASSES = { infantry: 'Infantry', light: 'Light vehicles', heavy: 'Heavy armor', building: 'Structures' };
-const ARMOR_PROBES = { infantry: { kind: 'unit', type: 'rifle' }, light: { kind: 'unit', type: 'scout' }, heavy: { kind: 'unit', type: 'tank' }, building: { kind: 'building', type: 'core' } };
+export const ARMOR_CLASSES = { infantry: 'Infantry', light: 'Light vehicles', heavy: 'Heavy armor', building: 'Structures', air: 'Aircraft' };
+const ARMOR_PROBES = { infantry: { kind: 'unit', type: 'rifle' }, light: { kind: 'unit', type: 'scout' }, heavy: { kind: 'unit', type: 'tank' }, building: { kind: 'building', type: 'core' }, air: { kind: 'unit', type: 'gunship' } };
 // Base statistics for a production card, before research, rank or power. DPS is damage per interval.
 export function cardStats(type) {
   const unit = UNITS[type], d = unit ?? BUILDINGS[type];

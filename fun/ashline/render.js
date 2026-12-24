@@ -1,6 +1,6 @@
 import { paintWhenDue } from './loading.js';
-import { drawSprite, drawSpriteShadow, drawSpriteOverlay, drawBattlefieldSprite, drawBattlefieldShadow, releaseZoomCache, releaseSpriteOverlays, drawProp, drawPropShadow, terrainImages, assetsReady, unitSpriteAngle, UNIT_DIRECTIONS } from './assets.js';
-import { powerStats, UNITS, BUILDINGS as BUILDING_DEFS, unitRank, unitRange, buildingRole, unitRole } from './sim.js';
+import { drawRotors, drawSprite, drawSpriteShadow, drawSpriteOverlay, drawBattlefieldSprite, drawBattlefieldShadow, releaseZoomCache, releaseSpriteOverlays, drawProp, drawPropShadow, terrainImages, assetsReady, unitSpriteAngle, UNIT_DIRECTIONS } from './assets.js';
+import { powerStats, UNITS, BUILDINGS as BUILDING_DEFS, airborne, unitRank, unitRange, buildingRole, unitRole } from './sim.js';
 import { mapRoutes, mapLayout, PROFILE_RELIEF } from './terrain.js';
 import { environmentFor } from './environments.js';
 import { drawEnvironmentProp, drawEnvironmentPropShadow, releaseEnvironmentProps } from './environment-props.js';
@@ -1262,7 +1262,7 @@ export class Renderer {
     }
     const currentlySeen = new Set();
     for (const e of state.entities) {
-      if (e.kind !== 'unit' || isInfantry(e)) continue;
+      if (e.kind !== 'unit' || isInfantry(e) || airborne(e)) continue;
       const i = Math.floor(e.y) * state.width + Math.floor(e.x);
       if (visible && !visible[i]) continue;
       currentlySeen.add(e.id);
@@ -2095,10 +2095,12 @@ export class Renderer {
       if (prop.kind === 'tree') { if (explored && !explored[Math.floor(prop.y) * W + Math.floor(prop.x)]) continue; trees = true; }
       entities.push(prop);
     }
-    entities.sort((a, b) => (a.y + (a.kind === 'building' ? a.size : 0)) - (b.y + (b.kind === 'building' ? b.size : 0)));
+    // Aircraft pass over everything that stands on the ground.
+    const depth = e => e.y + (e.kind === 'building' ? e.size : airborne(e) ? state.height : 0);
+    entities.sort((a, b) => depth(a) - depth(b));
     // Canopies fade over visible units behind them; only drawable bodies are bucketed, by row.
     const unitRows = new Map();
-    if (trees) for (const u of live) if (u.kind === 'unit') {
+    if (trees) for (const u of live) if (u.kind === 'unit' && !airborne(u)) {
       const row = Math.floor(u.y);
       if (!unitRows.has(row)) unitRows.set(row, []);
       unitRows.get(row).push(u);
@@ -2177,7 +2179,7 @@ export class Renderer {
       const hit = remembered || (e.progress ?? 1) < 1 ? 0 : pulse(clock - hitAt, HIT_FLASH);
       if (hit > 0) { ensureAt(); ctx.globalAlpha = hit * (isBuilding ? .16 : .32); drawSpriteOverlay(ctx, visual, clock, '#fff2dc'); ctx.globalAlpha = 1; }
       if (!remembered && (e.progress ?? 1) >= 1) {
-        if (isBuilding || e.hp < e.maxHp * .4 || (!isInfantry(e) && ((e.moving ?? e.path?.length > 0) || e.harvestPhase === 'gather'))
+        if (isBuilding || airborne(e) || e.hp < e.maxHp * .4 || (!isInfantry(e) && ((e.moving ?? e.path?.length > 0) || e.harvestPhase === 'gather'))
             || e.abilityUntil > clock || (clock - (e.lastShot ?? -99)) < .14) {
           ensureAt();
           this.drawEntityActivity(ctx, visual, clock, powers[e.team].ratio);
@@ -2203,7 +2205,7 @@ export class Renderer {
       if (e.hp > 0 && (view.selected?.has(e.id) || e.hp < e.maxHp * .98) && (e.team === 0 || !remembered)) {
         ensureAt();
         const w = isBuilding ? Math.min(44, e.size * TILE - 4) : isInfantry(e) ? (entityRole(e) === 'rocket' ? 16 : 13) : 25;
-        const yy = isBuilding ? -e.size * TILE / 2 - 16 : -19;
+        const yy = isBuilding ? -e.size * TILE / 2 - 16 : airborne(e) ? -34 : -19;
         rect(ctx, -w / 2 - 1, yy - 1, w + 2, 5, '#0a1620ec');
         rect(ctx, -w / 2, yy, w * Math.max(0, e.hp / e.maxHp), 3, e.hp / e.maxHp < .3 ? '#e3855e' : TEAM[e.team].glow);
         if (e.queue?.length || e.research || e.upgrade) {
@@ -2518,7 +2520,14 @@ export class Renderer {
       const angle = unitSpriteAngle(e.angle);
       // Attached effects rotate with the chosen view; points are rotated here instead of the context.
       const cos = Math.cos(angle), sin = Math.sin(angle), alpha = ctx.globalAlpha;
-      if (moving && !isInfantry(e)) {
+      if (airborne(e)) {
+        drawRotors(ctx, e, time);
+        if (moving) for (const y of [-3.5, 3.5]) {
+          const back = UNITS[e.type].race === 'aiUnity' ? -14 : -19, flicker = .7 + Math.sin(time * 33 + e.id + y) * .3;
+          ctx.globalAlpha = alpha * .8; stamp(ctx, radialSprite(UNITS[e.type].race === 'aiUnity' ? COOLANT : FLAME), back * cos - y * sin, (back * sin + y * cos) * .88, 3.2 + flicker, 2.4 + flicker);
+        }
+        ctx.globalAlpha = alpha;
+      } else if (moving && !isInfantry(e)) {
         const walker = UNITS[e.type]?.race === 'aiUnity' && unitRole(e) !== 'scout';
         const dIdx = Math.round(((angle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) / (Math.PI / 4)) % UNIT_DIRECTIONS;
         const puff = dustSprite(dIdx);
@@ -2556,12 +2565,12 @@ export class Renderer {
       }
       const shot = pulse(time - (e.lastShot ?? -99), .14);
       if (shot > 0 && !['engineer', 'harvester'].includes(entityRole(e))) {
-        const reach = { rifle: 11, rocket: 15, scout: 16, tank: 24, artillery: 31, striker: 25 }[entityRole(e)] || 18;
+        const reach = { rifle: 11, rocket: 15, scout: 16, tank: 24, artillery: 31, striker: 25, gunship: 25 }[entityRole(e)] || 18;
         const unity = UNITS[e.type]?.race === 'aiUnity';
         // The muzzle sits on the ground-plane heading, foreshortened vertically like the sprite views.
         const at = (x, y) => [x * cos - y * sin, (x * sin + y * cos) * .88];
         ctx.globalAlpha = alpha * shot;
-        for (const y of entityRole(e) === 'striker' ? [-2, 2] : [0]) {
+        for (const y of ['striker', 'gunship'].includes(entityRole(e)) ? [-2, 2] : [0]) {
           polygon(ctx, [at(reach, y - 1.2), at(reach + 7 * shot, y), at(reach, y + 1.2)], unity ? '#e0eef0' : '#ffe2ac');
           const [gx, gy] = at(reach + 1, y), r = 4 + shot * 3;
           ctx.drawImage(glowSprite(unity ? '#b4d4db65' : '#ffc27e65'), gx - r, gy - r * .88, r * 2, r * 2 * .88);

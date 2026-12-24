@@ -8,7 +8,7 @@ import {ENVIRONMENTS} from './environments.js';
 import {newAI,aiState,thinkAI,teamPace} from './ai.js';
 import {missionDefinition,missionSettings,createMissionState,updateMission,settleMission,missionAllows,noteDelivery,noteTrained,missionDeployment,noteTagLost} from './mission.js';
 import {createField,updateField,relaySight,relayGround,creditKill,leaveWreck,RELAY_SIGHT} from './field.js';
-import {ABILITIES,abilitySpeed,abilityRange,abilityDamageTaken,endHeldAbility} from './abilities.js';
+import {ABILITIES,abilitySpeed,abilityRange,abilityDamage,abilityDamageTaken,endHeldAbility} from './abilities.js';
 export {MAP_SIZES,MAP_PROFILES,DEFAULT_MAP_SIZE,mapLayout};
 export const UNIT_CAP=2000;
 export const UNIT_CAP_PER_NEXUS=200,NEXUS_DEPLOY_RANGE=4;
@@ -34,6 +34,7 @@ export const UNITS = {
   engineer: {name:'Field engineer',cost:220,hp:290,size:.7,speed:2.8,range:0,damage:0,trainTime:11,buildTime:11,power:0,requires:[],producer:'factory',description:'Unarmed maintenance vehicle. Automatically repairs nearby vehicles and structures for credits; needs power.',sight:9,interval:1,armor:'light',repairRange:4,repairRate:18},
   constructor: {name:'Nexus construction vehicle',cost:1800,hp:650,size:.9,speed:2,range:0,damage:0,trainTime:30,buildTime:30,power:0,requires:[],producer:'factory',description:'Unarmed mobile base. Deploy within 4 tiles to build a new nexus, opening a remote base and adding 200 unit slots when complete. Deployment consumes this vehicle at no extra cost.',sight:10,interval:1,armor:'heavy'},
   striker: {name:'Pike striker',cost:260,hp:320,size:.7,speed:3.5,range:6,damage:27,trainTime:12,buildTime:12,power:0,requires:[],research:'advancedBallistics',producer:'factory',description:'Fast six-wheel assault vehicle with twin autocannons. Shreds infantry; weak against heavy armor.',sight:10,interval:.55,armor:'light'},
+  gunship: {name:'Kestrel gunship',cost:360,hp:260,size:.8,speed:3.9,range:6,damage:44,trainTime:18,buildTime:18,power:0,requires:['lab'],producer:'factory',description:'Aircraft. Crosses rock, craters and walls to strike armor, haulers and exposed bases. Tanks and siege guns cannot hit it; rockets, strikers and rocket towers can. Does not capture relays.',sight:11,interval:1,armor:'air'},
 };
 // Unit identity "constructor" must never resolve to an inherited object constructor.
 Object.setPrototypeOf(BUILDINGS,null);Object.setPrototypeOf(UNITS,null);
@@ -60,6 +61,7 @@ const UNITY_UNITS={
   harvester:{name:'Prism carrier',hp:540,speed:2.7,description:'Autonomous shard carrier with a rear mineral chamber. Same cargo capacity and extraction economy as organic haulers.'},
   engineer:{name:'Mender drone',hp:250,speed:3.1,repairRate:18,description:'Unarmed maintenance machine. Fast relocation; repairs nearby vehicles and structures for credits and power.'},
   constructor:{name:'Mainframe constructor',hp:600,speed:2.2,description:'Unarmed mobile mainframe. Deploy within 4 tiles to establish a remote base and add 200 unit slots when complete. Deployment consumes this machine at no extra cost.'},
+  gunship:{name:'Seraph gunship',cost:345,hp:230,speed:4.2,damage:42,interval:.96,description:'Four-ring aircraft with twin prism lances. Crosses any terrain to strike armor, haulers and exposed bases. Walkers and siege guns cannot hit it; Breach automata, runners and shard batteries can. Does not capture relays.'},
   striker:{name:'Talon runner',cost:245,hp:285,speed:3.85,damage:26,interval:.53,description:'Fast multi-legged hunter with paired anti-infantry pulse cannons. Vulnerable to heavy armor.'},
 };
 // Distinct identities share gameplay roles; faction ownership paint is independent of race.
@@ -78,6 +80,8 @@ export function teamRace(s,team){return s.teams[team]?.race||'organics';}
 export function raceBuilding(s,team,role){const key=buildingRole(role);return BUILDINGS[key]?.race==='both'?key:teamRace(s,team)==='aiUnity'?unityId(key):key;}
 export function raceUnit(s,team,role){return teamRace(s,team)==='aiUnity'?unityId(unitRole(role)):unitRole(role);}
 export const entityRole=value=>buildingRole(unitRole(value));
+export const airborne=e=>UNITS[e?.type]?.armor==='air';
+const grounded=e=>e.kind==='unit'&&!airborne(e);
 
 export const RESEARCH = {
   infantryWeapons:{name:'Pulse accelerators',branch:'Infantry',cost:220,time:30,requires:[],description:'Rifle and rocket infantry deal 18% more damage.'},
@@ -171,7 +175,7 @@ function indexEntity(s,e){
 }
 function beginSpatialStep(s){
   const pool=getSpatialBuffer(s);
-  pool.version=0;pool.owned=[{all:[],types:new Map()},{all:[],types:new Map()}];pool.nextIndex=0;pool.flock=createFlockSnapshot(s.entities);
+  pool.version=0;pool.owned=[{all:[],types:new Map()},{all:[],types:new Map()}];pool.nextIndex=0;pool.flock=createFlockSnapshot(s.entities,grounded);
   spatialStates.set(s,pool);
   const entities=s.entities;
   for(let i=0;i<entities.length;i++){const e=entities[i];if(e.hp>0)indexEntity(s,e);}
@@ -472,10 +476,10 @@ export function placementCheck(s,team,type){
   // strictly inside the widened footprint lies in a tile from x-1 to x+size.
   const unitInArea=(x,y)=>{
     const inArea=e=>e.x>x-.3&&e.x<x+d.size+.3&&e.y>y-.3&&e.y<y+d.size+.3;
-    if(!unitChecks++)return s.entities.some(e=>alive(e)&&e.kind==='unit'&&inArea(e));
+    if(!unitChecks++)return s.entities.some(e=>alive(e)&&grounded(e)&&inArea(e));
     if(!unitTiles){
       unitTiles=new Map();
-      for(const e of s.entities)if(alive(e)&&e.kind==='unit'){const key=bucketKey(Math.floor(e.x),Math.floor(e.y));if(!unitTiles.has(key))unitTiles.set(key,[]);unitTiles.get(key).push(e);}
+      for(const e of s.entities)if(alive(e)&&grounded(e)){const key=bucketKey(Math.floor(e.x),Math.floor(e.y));if(!unitTiles.has(key))unitTiles.set(key,[]);unitTiles.get(key).push(e);}
     }
     for(let yy=y-1;yy<=y+d.size;yy++)for(let xx=x-1;xx<=x+d.size;xx++){const tile=unitTiles.get(bucketKey(xx,yy));if(tile&&tile.some(inArea))return true;}
     return false;
@@ -520,7 +524,7 @@ export function deploymentStatus(s,team,unitId,x,y){
     const i=yy*s.width+xx;
     if(s.terrain[i]===4)return bad('Tree roots obstruct construction');if(s.terrain[i]===5)return bad('Crater ground cannot support construction');if(s.blocked[i])return bad('Ground is obstructed');if(s.minerals[i]>0)return bad('Shard field obstructs construction');if(relayGround(s,xx,yy))return bad('Relay ground must stay clear');
   }
-  if(s.entities.some(e=>e!==u&&alive(e)&&e.kind==='unit'&&e.x>x-.3&&e.x<x+d.size+.3&&e.y>y-.3&&e.y<y+d.size+.3))return bad('Unit in construction area');
+  if(s.entities.some(e=>e!==u&&alive(e)&&grounded(e)&&e.x>x-.3&&e.x<x+d.size+.3&&e.y>y-.3&&e.y<y+d.size+.3))return bad('Unit in construction area');
   return good();
 }
 export function deployNexus(s,team,unitId,x,y){
@@ -647,7 +651,7 @@ function movementDestinations(s,units,x,y,formation){
   const preserve=Number.isFinite(formation?.angle),angle=preserve?Math.atan2(Math.sin(formation.angle),Math.cos(formation.angle)):0;
   const singleFast=!preserve&&units.length===1,u0=units[0],team0=u0.team,ox0=u0.order?.x??x,oy0=u0.order?.y??y;
   let deferred=null;
-  for(const e of s.entities)if(alive(e)&&e.kind==='unit'&&(selected?!selected.has(e.id):e.id!==u0.id)){
+  for(const e of s.entities)if(alive(e)&&grounded(e)&&(selected?!selected.has(e.id):e.id!==u0.id)){
     const orderType=e.order.type,commanded=e.team===team0&&(orderType==='move'||orderType==='attackMove');
     if(!commanded&&!((orderType==='idle'||!e.moving)&&seen(s,team0,e)))continue;
     const px=commanded?e.order.x:e.x,py=commanded?e.order.y:e.y;
@@ -826,6 +830,13 @@ function advanceRoutes(s){
     units.forEach((u,i)=>{const route=routes[i],done=route.legs.shift();if(route.loop)route.legs.push(done);if(route.legs.length)u.route=route;});
   }
 }
+// Aircraft need no reachable ground: they hover in a loose spiral around the point, nearest places first by id.
+function parkAircraft(s,plans){
+  plans.sort((a,b)=>a.u.id-b.u.id).forEach((p,i)=>{
+    const r=1.05*Math.sqrt(i),a=i*2.399963;
+    p.x=clamp(p.x+Math.cos(a)*r,.5,s.width-.5);p.y=clamp(p.y+Math.sin(a)*r,.5,s.height-.5);
+  });
+}
 export function issueOrder(s,ids,order){
   const {width:W,height:H}=s;
   if(!order||!['move','attack','attackMove','attackmove','harvest','explore'].includes(order.type))return;
@@ -836,12 +847,16 @@ export function issueOrder(s,ids,order){
   const plans=units.map(u=>{
     let x=Number.isFinite(order.x)?clamp(order.x,.5,W-.5):u.x,y=Number.isFinite(order.y)?clamp(order.y,.5,H-.5):u.y;
     const target=getEntity(s,order.targetId);if(target&&seen(s,u.team,target)){const c=center(target);x=c.x;y=c.y;}
+    // Guns that cannot reach the target advance on it and fight whatever they can.
+    if(order.type==='attack'&&target&&UNITS[u.type].damage>0&&!canEngage(u,target))return{u,type:'attackMove',x,y,target:null};
     const type=entityRole(u)==='harvester'&&!['harvest','explore'].includes(order.type)?'move':order.type==='attackmove'?'attackMove':order.type;
     return{u,type,x,y,target:target&&seen(s,u.team,target)?target.id:null};
   });
   const groups=new Map();
   for(const p of plans)if(p.type==='move'||p.type==='attackMove'){const key=`${p.x},${p.y}`;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(p);}
-  for(const group of groups.values()){
+  for(const all of groups.values()){
+    const group=all.filter(p=>!airborne(p.u));
+    parkAircraft(s,all.filter(p=>airborne(p.u)));if(!group.length)continue;
     const preserve=Number.isFinite(order.formationAngle),formation=preserve?{angle:order.formationAngle,offsets:order.formationOffsets,facing:order.facing}:undefined;
     const goals=movementDestinations(s,group.map(p=>p.u),group[0].x,group[0].y,formation);
     const pace=preserve&&group.length>1?Math.min(...group.map(p=>unitSpeed(p.u))):undefined;
@@ -967,6 +982,7 @@ function clearStep(s,u,x,y){
   // A circle is convex, so constraining both ends also constrains every swept
   // point. This applies to travel, detours and contact corrections alike.
   if(!insideMovementLeash(u,x,y))return false;
+  if(airborne(u))return inside(s,x,y);
   // An empty expanded rectangle proves every swept footprint clear. The prefix
   // grid also makes long unobstructed routes cheap; occupied rectangles still use
   // exactly the same corner-safe segment checks below.
@@ -989,7 +1005,7 @@ function clearStep(s,u,x,y){
   }
   return true;
 }
-function unitSpacing(a,b,time){return(a.size+b.size)*.43*(a.team===b.team&&(a.passUntil>time&&a.passTargetId===b.id||b.passUntil>time&&b.passTargetId===a.id)?0:1);}
+function unitSpacing(a,b,time){return airborne(a)!==airborne(b)?0:(a.size+b.size)*.43*(a.team===b.team&&(a.passUntil>time&&a.passTargetId===b.id||b.passUntil>time&&b.passTargetId===a.id)?0:1);}
 const isCommanded=order=>order.type==='move'||order.type==='attackMove';
 // The leg a unit is committed to: its first planned point that is not a flock correction, else its next
 // point, its pullout, or its order.
@@ -1010,7 +1026,7 @@ function unitsNear(list,u,r,out=[]){
     const e=list[i];if(e===u)continue;
     // Position first: most of a bucket query lies outside the radius, and the position decides those cheaply.
     const dx=u.x-e.x,dy=u.y-e.y,q=dx*dx+dy*dy;
-    if((q<near||q<far&&Math.hypot(dx,dy)<r)&&e.kind==='unit'&&e.hp>0)out.push(e);
+    if((q<near||q<far&&Math.hypot(dx,dy)<r)&&grounded(e)&&e.hp>0)out.push(e);
   }
   return out;
 }
@@ -1040,7 +1056,7 @@ function trafficDetour(s,u,blocker,fx,fy){
     let occupied=false;
     for(let i=0;i<nearby.length;i++){
       const other=nearby[i];
-      if(other===u||other.kind!=='unit'||other.hp<=0)continue;
+      if(other===u||!grounded(other)||other.hp<=0)continue;
       const pad=(u.size+other.size)*.43+.03;
       if(other.x<minX-pad-1e-6||other.x>maxX+pad+1e-6||other.y<minY-pad-1e-6||other.y>maxY+pad+1e-6)continue;
       if(segmentDistance(u,detour,other)<Math.min(pad,distance(u,other)-.001)){occupied=true;break;}
@@ -1072,7 +1088,7 @@ function yieldParkedAlly(s,u,neighbors){
   return false;
 }
 
-function movementTurnRate(u){return UNITS[u.type].armor==='infantry'?7:['scout','striker'].includes(entityRole(u))?2.6:1.8;}
+function movementTurnRate(u){return UNITS[u.type].armor==='infantry'?7:['scout','striker','gunship'].includes(entityRole(u))?2.6:1.8;}
 function turnUnit(u,heading,dt,aiming=false){
   const infantry=UNITS[u.type].armor==='infantry';
   const delta=Math.atan2(Math.sin(heading-u.angle),Math.cos(heading-u.angle));
@@ -1086,7 +1102,22 @@ function turnUnit(u,heading,dt,aiming=false){
   u.angle=Math.atan2(Math.sin(u.angle),Math.cos(u.angle));
 }
 
+// Aircraft fly straight at their goal: no routes, rock, walls or ground traffic, only room between aircraft.
+function fly(s,u,tx,ty,dt,stop,movement){
+  const dx=tx-u.x,dy=ty-u.y,d=Math.hypot(dx,dy);u.path=[];
+  if(d<=stop+(stop<.2?0:.12)){u.moveSpeed=0;return true;}
+  const heading=Math.atan2(dy,dx);turnUnit(u,heading,dt);
+  const off=heading-u.angle,alignment=Math.max(0,Math.cos(off)),base=Math.min(unitSpeed(u),u.order.speedLimit??Infinity)*abilitySpeed(s,u);
+  // As on the ground, the last stretch is slow enough to turn onto the goal instead of circling it.
+  const approach=d*Math.min(3,movementTurnRate(u)*.7/Math.max(.3,Math.abs(Math.sin(off))));
+  u.moveSpeed=Math.min(Math.sqrt(Math.max(0,d-stop)*base*3),approach,base,(u.moveSpeed||0)+base*1.8*dt)*alignment;
+  const step=Math.min(d,u.moveSpeed*dt),fx=Math.cos(u.angle),fy=Math.sin(u.angle);
+  movement.set(u.id,{x:u.x,y:u.y,dx:fx,dy:fy,step,traffic:false});
+  u.x=clamp(u.x+fx*step,.5,s.width-.5);u.y=clamp(u.y+fy*step,.5,s.height-.5);return false;
+}
+
 function navigate(s,u,tx,ty,dt,stop=.2,movement){
+  if(airborne(u))return fly(s,u,tx,ty,dt,stop,movement);
   const precise=stop<.2;
   if(precise&&(!walkable(s,tx,ty,u.size*.43+.08)||s.regions[cell(s,tx,ty)]!==s.regions[cell(s,u.x,u.y)])){
     const goal=movementDestinations(s,[u],tx,ty).get(u.id);if(!goal)return false;
@@ -1327,13 +1358,13 @@ function harvest(s,u,dt,movement,power){
 }
 const crowdingGrids=new WeakMap();
 function explore(s,u,dt,movement){
-  const {width:W,height:H}=s,N=W*H,{blocked,regions}=s,explored=s.explored[u.team];
+  const {width:W,height:H}=s,N=W*H,{blocked,regions}=s,explored=s.explored[u.team],flies=airborne(u);
   const order=u.order;
   if(order.tile!==undefined&&order.navVersion===s.navVersion&&u.path.length&&s.time>=order.nextPlan){
     // Finish a clear straight leg instead of stopping whenever its goal enters vision.
     // Still notice a fully explored reachable region promptly, including shared scouting.
     order.nextPlan=s.time+1;const region=regions[cell(s,u.x,u.y)];
-    let unexplored=false;for(let i=0;i<N&&!unexplored;i++)unexplored=!explored[i]&&!blocked[i]&&regions[i]===region;
+    let unexplored=false;for(let i=0;i<N&&!unexplored;i++)unexplored=!explored[i]&&(flies||!blocked[i]&&regions[i]===region);
     if(!unexplored){stopUnits(s,[u.id]);event(s,`${UNITS[u.type].name}: reachable territory explored`,u.team,{kind:'explored',...subject(u)});return;}
   }
   if(order.tile===undefined||order.navVersion!==s.navVersion||explored[order.tile]&&s.time>=order.nextPlan){
@@ -1349,7 +1380,7 @@ function explore(s,u,dt,movement){
     // Every value is at least the travel distance, so rings stop once their inner edge
     // passes the best value; ties keep the lowest index, exactly like a row-major scan.
     scanRings(s,Math.floor(u.x),Math.floor(u.y),i=>{
-      if(explored[i]||blocked[i]||regions[i]!==region)return;
+      if(explored[i]||!flies&&(blocked[i]||regions[i]!==region))return;
       const x=i%W+.5,y=Math.floor(i/W)+.5;
       // Prefer continuing forward now that every heading change requires a stationary turn.
       const heading=Math.atan2(y-u.y,x-u.x),turn=Math.abs(Math.atan2(Math.sin(heading-u.angle),Math.cos(heading-u.angle)));
@@ -1367,7 +1398,7 @@ function explore(s,u,dt,movement){
 export function targetDistance(a,b){const ca=center(a),cb=center(b);return Math.max(0,distance(ca,cb)-(b.kind==='building'?b.size*.45:0));}
 function acquire(s,e,r,closest=false){
   const from=center(e),reach=r*r*(1+1e-5);
-  let best=null,score=Infinity;for(const enemy of nearbyEntities(s,from,r+1.5)){if(enemy.team===e.team||!alive(enemy))continue;
+  let best=null,score=Infinity;for(const enemy of nearbyEntities(s,from,r+1.5)){if(enemy.team===e.team||!alive(enemy)||!canEngage(e,enemy))continue;
     // A unit clearly beyond range is out before its visibility is looked up; buildings keep the exact path.
     if(enemy.kind!=='building'){const dx=from.x-enemy.x,dy=from.y-enemy.y;if(dx*dx+dy*dy>reach)continue;}
     if(!seen(s,e.team,enemy))continue;const d=targetDistance(e,enemy);if(d>r)continue;const threat=closest?0:enemy.kind==='building'?(BUILDINGS[enemy.type].damage?-1:1):entityRole(enemy)==='harvester'?.8:0;const value=d+threat;if(value<score||value===score&&enemy.id<best.id){score=value;best=enemy;}}
@@ -1375,7 +1406,7 @@ function acquire(s,e,r,closest=false){
 }
 
 function recordRetaliation(target,attacker){
-  if(effectiveUnitStance(target)!=='defend'||target.team===attacker.team)return;
+  if(effectiveUnitStance(target)!=='defend'||target.team===attacker.team||!canEngage(target,attacker))return;
   target.defendAnchor??={x:target.x,y:target.y};
   if(target.retaliationTargetId!==attacker.id){target.path=[];target.repath=0;clearTrafficOrder(target);}
   target.retaliationTargetId=attacker.id;delete target.defendReturning;
@@ -1416,14 +1447,16 @@ function idleMilitary(s,u,dt,movement){
     delete u.defendReturning;u.path=[];u.repath=0;
   }
 }
-const ARMOR_MULTIPLIERS={rifle:{infantry:1,light:.55,heavy:.23,building:.4},rocket:{infantry:.3,light:.9,heavy:1.8,building:.7},scout:{infantry:1.25,light:.65,heavy:.26,building:.4},striker:{infantry:1.5,light:.8,heavy:.22,building:.35},tank:{infantry:.5,light:1.1,heavy:1,building:1},artillery:{infantry:.9,light:1,heavy:.8,building:1.5},turret:{infantry:.75,light:1,heavy:1,building:.8},rocketTower:{infantry:.45,light:1,heavy:1.2,building:.8}};
+// A zero means the weapon cannot reach that target at all: tank and siege guns do not elevate at aircraft.
+const ARMOR_MULTIPLIERS={gunship:{infantry:.7,light:1.05,heavy:1.3,building:.8,air:.9},rifle:{infantry:1,light:.55,heavy:.23,building:.4,air:.8},rocket:{infantry:.3,light:.9,heavy:1.8,building:.7,air:1.5},scout:{infantry:1.25,light:.65,heavy:.26,building:.4,air:1.1},striker:{infantry:1.5,light:.8,heavy:.22,building:.35,air:1.2},tank:{infantry:.5,light:1.1,heavy:1,building:1,air:0},artillery:{infantry:.9,light:1,heavy:.8,building:1.5,air:0},turret:{infantry:.75,light:1,heavy:1,building:.8,air:.7},rocketTower:{infantry:.45,light:1,heavy:1.2,building:.8,air:1.5}};
 export function armorMultiplier(attacker,target){
   const armor=target.kind==='building'?'building':UNITS[target.type].armor;
   return ARMOR_MULTIPLIERS[entityRole(attacker)]?.[armor]??1;
 }
+export const canEngage=(attacker,target)=>armorMultiplier(attacker,target)>0;
 // Crater floors (terrain 5) give units cover from direct fire.
 export function terrainCover(s,e){
-  return e?.kind==='unit'&&e.hp>0&&inside(s,e.x,e.y)&&s.terrain[cell(s,e.x,e.y)]===5?.15:0;
+  return e?.kind==='unit'&&!airborne(e)&&e.hp>0&&inside(s,e.x,e.y)&&s.terrain[cell(s,e.x,e.y)]===5?.15:0;
 }
 export function hurt(s,target,amount,attacker){
   if(!alive(target))return;
@@ -1464,7 +1497,7 @@ function checkOutcome(s,team,role){
   if(['core','constructor'].includes(role)&&!own(s,team,'core').length&&!own(s,team,'constructor').length){s.status=team===0?'defeat':'victory';event(s,team===0?'All nexuses and construction vehicles lost. Operation failed.':'All hostile nexuses and construction vehicles destroyed. Sector secured.',0,{kind:s.status});}
 }
 function shoot(s,e,target){
-  const d=definition(e),a=center(e),b=center(target),damage=e.kind==='unit'?unitStats(e).damage:d.damage;e.aimAngle=Math.atan2(b.y-a.y,b.x-a.x);if(e.kind==='building')e.angle=e.aimAngle;e.cooldown=d.interval||1;e.lastShot=s.time;
+  const d=definition(e),a=center(e),b=center(target),damage=e.kind==='unit'?unitStats(e).damage*abilityDamage(s,e):d.damage;e.aimAngle=Math.atan2(b.y-a.y,b.x-a.x);if(e.kind==='building')e.angle=e.aimAngle;e.cooldown=d.interval||1;e.lastShot=s.time;
   // Dispatch, rather than delayed projectile impact, defines who fired on an
   // idle defender. A shot from before an explicit command cannot wake it later.
   recordRetaliation(target,e);
@@ -1475,15 +1508,17 @@ function shoot(s,e,target){
   }
   s.effects.push({type:entityRole(e)==='artillery'?'shell':'shot',weapon:entityRole(e),x:a.x,y:a.y,tx:b.x,ty:b.y,life:entityRole(e)==='artillery'?.35:.13,maxLife:entityRole(e)==='artillery'?.35:.13,team:e.team});
   hurt(s,target,damage*armorMultiplier(e,target),e);
-  if(entityRole(e)==='artillery')for(const other of nearbyEntities(s,b,1.6))if(other!==target&&other.team!==e.team&&alive(other)&&distance(center(other),b)<1.6)hurt(s,other,damage*.45*armorMultiplier(e,other),e);
+  if(entityRole(e)==='artillery')for(const other of nearbyEntities(s,b,1.6))if(other!==target&&other.team!==e.team&&alive(other)&&canEngage(e,other)&&distance(center(other),b)<1.6)hurt(s,other,damage*.45*armorMultiplier(e,other),e);
 }
 
 function rocketImpact(s,fx){
   const d=fx.weapon==='rocketTower'?BUILDINGS.rocketTower:UNITS.rocket,damage=fx.damage??d.damage;
   const attacker={id:fx.attackerId,type:fx.weapon,team:fx.team},impact={x:fx.tx,y:fx.ty};
   s.effects.push({type:'explosion',weapon:fx.weapon,x:impact.x,y:impact.y,life:.35,maxLife:.35,team:fx.team,size:fx.weapon==='rocketTower'?1.15:.65});
+  // A warhead bursts at its target's height, so splash stays among aircraft or on the ground.
+  const struck=getEntity(s,fx.targetId),high=struck&&airborne(struck);
   for(const target of nearbyEntities(s,impact,d.splash)){
-    if(!alive(target)||target.team===fx.team||distance(center(target),impact)>d.splash)continue;
+    if(!alive(target)||target.team===fx.team||struck&&airborne(target)!==high||distance(center(target),impact)>d.splash)continue;
     hurt(s,target,damage*(target.id===fx.targetId?1:d.splashDamage)*armorMultiplier(attacker,target),attacker);
   }
 }
@@ -1527,7 +1562,7 @@ function fireBarrage(s,u){
   s.effects.push({type:'shell',weapon:'artillery',x:from.x,y:from.y,tx:impact.x,ty:impact.y,life:.35,maxLife:.35,team:u.team});
   s.effects.push({type:'explosion',weapon:'artillery',x:impact.x,y:impact.y,life:.35,maxLife:.35,team:u.team,size:.8});
   for(const other of nearbyEntities(s,impact,a.splash+3)){
-    if(other.team===u.team||!alive(other))continue;
+    if(other.team===u.team||!alive(other)||!canEngage(u,other))continue;
     const d=other.kind==='building'?Math.hypot(Math.max(other.x-impact.x,impact.x-other.x-other.size,0),Math.max(other.y-impact.y,impact.y-other.y-other.size,0)):distance(other,impact);
     if(d<=a.splash)hurt(s,other,damage*(d<=a.direct?1:a.splashDamage)*armorMultiplier(u,other),u);
   }
@@ -1583,7 +1618,7 @@ function stepUnit(s,u,dt,movement,power){
   // A range ability extends both firing range and attack-move engagement distance.
   const bonus=abilityRange(s,u),range=d.range+bonus,sight=d.sight+bonus;
   let target=getEntity(s,order.type==='attack'?order.targetId:u.targetId);
-  if(target&&(target.team===u.team||!seen(s,u.team,target)))target=null;
+  if(target&&(target.team===u.team||!seen(s,u.team,target)||d.damage>0&&!canEngage(u,target)))target=null;
   if(target&&order.type!=='attack'&&targetDistance(u,target)>(order.type==='attackMove'?sight+1:range))target=null;
   if(!target&&d.damage>0)target=acquire(s,u,order.type==='attackMove'?sight:range);
   u.targetId=target?.id??null;
@@ -1593,7 +1628,7 @@ function stepUnit(s,u,dt,movement,power){
     if(order.type==='attack'||order.type==='attackMove'){
       // A committed target beyond a barrier must not leave an army walking into the wall forever.
       const dx=c.x-u.x,dy=c.y-u.y,length=Math.hypot(dx,dy),spatial=spatialStates.get(s);
-      const barrier=(!spatial||spatial.owned[1-u.team]?.types.get('wall')?.some(alive))?nearbyEntities(s,u,range+1.5).filter(e=>e.kind==='building'&&buildingRole(e)==='wall'&&e.team!==u.team&&alive(e)&&seen(s,u.team,e)&&targetDistance(u,e)<=range).filter(e=>{
+      const barrier=!airborne(u)&&(!spatial||spatial.owned[1-u.team]?.types.get('wall')?.some(alive))?nearbyEntities(s,u,range+1.5).filter(e=>e.kind==='building'&&buildingRole(e)==='wall'&&e.team!==u.team&&alive(e)&&seen(s,u.team,e)&&targetDistance(u,e)<=range).filter(e=>{
         const p=center(e),along=((p.x-u.x)*dx+(p.y-u.y)*dy)/Math.max(.01,length),across=Math.abs((p.x-u.x)*dy-(p.y-u.y)*dx)/Math.max(.01,length);
         return along>0&&along<length&&across<e.size*.72+.25;
       }).sort((a,b)=>targetDistance(u,a)-targetDistance(u,b)||a.id-b.id)[0]:null;
@@ -1715,13 +1750,15 @@ function separateUnits(s,dt,movement){
     const push=Math.min((min-d)*.9,dt*1.8),px=dx/d*push,py=dy/d*push;
     // Contact correction stays on the body axis; guards and combat aiming stay planted.
     const displace=(u,intent,amount)=>{
+      // Aircraft drift apart in any direction, hovering ones included.
+      if(airborne(u)){u.x=clamp(u.x+px*Math.sign(amount)*.5,.5,s.width-.5);u.y=clamp(u.y+py*Math.sign(amount)*.5,.5,s.height-.5);return;}
       if(!intent||intent.rotating)return;
       const fx=Math.cos(u.angle),fy=Math.sin(u.angle),progress=(u.x-intent.x)*fx+(u.y-intent.y)*fy;
       const along=Math.max(-Math.max(0,progress),(px*fx+py*fy)*amount);
       const x=u.x+fx*along,y=u.y+fy*along;
       if(clearStep(s,u,x,y)){u.x=x;u.y=y;}
     };
-    displace(a,intentA,-shareA);displace(b,intentB,1-shareA);
+    if(airborne(a)){displace(a,intentA,-1);displace(b,intentB,1);}else{displace(a,intentA,-shareA);displace(b,intentB,1-shareA);}
     const changed=relocate(i);relocate(j);
     if(changed){
       // Bodies still to visit; one already visited returns to the list when it comes back into range.

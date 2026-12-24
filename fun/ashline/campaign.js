@@ -490,6 +490,7 @@ export const ARCHIVE={
     {title:'Relays',text:`Survey masts older than either claim. Armed units beside one take it over; it then lights the ground, pays ${income} credits a second and carries command traffic. Rivals beside it freeze the capture, and an empty relay settles back to its holder.`},
     {title:'Command authority',text:'The bandwidth to call on orbit. It trickles in on its own, faster with each relay held, and rises with every enemy destroyed. Skirmishes only: the campaign runs on your own forces.'},
     {title:'Salvage',text:`A destroyed vehicle or structure leaves a quarter of its price in the wreck for a while. Any engineer within ${reach} tiles strips it for credits once nothing nearby needs repair, whoever owned it.`},
+    {title:'Aircraft',text:'Gunships cross rock, craters and walls. Tanks and siege guns cannot raise their barrels that far, so a column without launchers, strikers or rocket towers has no answer. Nobody holds a relay from the air.'},
     {title:'Day, night and weather',text:'Tephra turns in twelve minutes. Lamps, headlights and gunfire carry the night, and every environment has its own fronts. None of it changes sight or fire: the ground you see is the ground you hold.'},
   ],
   world:[
@@ -524,6 +525,7 @@ export const ARCHIVE={
     engineer:'Field engineers live on spare parts, welding rods and very little sleep.',
     constructor:'A Charter claim on tracks. While it rolls, the expedition has a future.',
     striker:'Pike crews take corners on four wheels out of six and call it routine.',
+    gunship:'Survey pilots flew the Ashline first. The guns came later, and so did the hazard pay.',
     unityRifle:'Printed in batches of twelve. Each batch remembers how the last one died.',
     unityRocket:'Heavy launch frames iterated from the survey network\'s charge drills.',
     unityScout:'Originally a mapping drone. It still logs every crater it passes.',
@@ -533,6 +535,7 @@ export const ARCHIVE={
     unityEngineer:'Repairs anything Unity owns, which by its own count is everything.',
     unityConstructor:'Unity files no claims. It simply extends itself.',
     unityStriker:'Multi-legged hunters tuned from the network\'s fastest survey sprinters.',
+    unityGunship:'Four lift rings and one idea: nothing on the ground is out of reach.',
     wall:'Poured from slag and ash aggregate. Both sides build them; neither admits to copying.',
     core:'Charter law in one building: while a nexus runs, the sector is yours.',
     reactor:'Shard-fired flux cores, hand-tuned and loud enough to hear through the ash.',

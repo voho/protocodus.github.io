@@ -18,6 +18,10 @@ The 18 production sheets total **1,300,664 bytes**, compared with **16,164,270 b
 
 Rebuild with `tools/prepare-unit-atlases.mjs`; see [README preparation instructions](../../README.md#rebuilding-unit-atlases). This optimization resamples existing source art deterministically; it does not generate or redraw any unit designs.
 
+### Gunships (2026-12-24)
+
+`directions/gunship.webp` and `directions/unityGunship.webp` are original work for this game, rendered from the procedural models in `tools/gunship-models.js` with `tools/render-gunships.mjs`. No third-party models, textures or images are used; Three.js (MIT) renders the sheets offline and is not shipped. The palette, seams and light follow the generated sheets above.
+
 ## Superseded prepared unit directions (2026-09-27)
 
 The previous runtime prepared 16 views, spaced 22.5° apart, from each existing unit pose and faction color. These were derived from the source atlases listed below; no new source art was generated for that version. Each view rotated the overhead roof before applying the shared .88 projection and down-screen side depth. This pipeline has been replaced by the separately generated eight-view atlases above.

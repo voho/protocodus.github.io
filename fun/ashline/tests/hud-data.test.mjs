@@ -75,7 +75,7 @@ test('card statistics derive DPS from damage per interval and counters from the 
       if (multiplier <= .5) assert(stats.weak.includes(armor), `${type} is weak against ${armor}`);
     }
   }
-  assert.deepEqual(cardStats('rocket').strong, ['heavy']); assert.deepEqual(cardStats('rocket').weak, ['infantry']);
+  assert.deepEqual(cardStats('rocket').strong, ['heavy', 'air']); assert.deepEqual(cardStats('rocket').weak, ['infantry']);
   assert.deepEqual(cardStats('artillery').strong, ['building']);
   assert.equal(cardStats('scout').armor, 'light'); assert.equal(cardStats('reactor').armor, 'building'); assert.equal(cardStats('reactor').speed, null);
   assert.equal(cardStats('missing'), null);

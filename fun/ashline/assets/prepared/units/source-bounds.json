@@ -655,6 +655,66 @@
       }
     ]
   ],
+  "gunship": [
+    [
+      {
+        "x": 10.780000000000001,
+        "y": 31.78,
+        "width": 395,
+        "height": 360,
+        "mainPixels": 65539
+      },
+      {
+        "x": 473.28,
+        "y": 43.78,
+        "width": 366,
+        "height": 314,
+        "mainPixels": 67924
+      },
+      {
+        "x": 887.78,
+        "y": 29.78,
+        "width": 443,
+        "height": 361,
+        "mainPixels": 67342
+      },
+      {
+        "x": 1378.28,
+        "y": 43.78,
+        "width": 366,
+        "height": 314,
+        "mainPixels": 67904
+      },
+      {
+        "x": 38.78,
+        "y": 474.28,
+        "width": 394,
+        "height": 360,
+        "mainPixels": 65719
+      },
+      {
+        "x": 491.28,
+        "y": 512.28,
+        "width": 366,
+        "height": 299,
+        "mainPixels": 63098
+      },
+      {
+        "x": 887.78,
+        "y": 530.28,
+        "width": 443,
+        "height": 294,
+        "mainPixels": 61143
+      },
+      {
+        "x": 1360.28,
+        "y": 512.28,
+        "width": 366,
+        "height": 299,
+        "mainPixels": 63122
+      }
+    ]
+  ],
   "unityRifle": [
     [
       {
@@ -1308,6 +1368,66 @@
         "width": 360,
         "height": 325,
         "mainPixels": 49748
+      }
+    ]
+  ],
+  "unityGunship": [
+    [
+      {
+        "x": 58.78,
+        "y": 65.78,
+        "width": 338,
+        "height": 304,
+        "mainPixels": 55734
+      },
+      {
+        "x": 461.28,
+        "y": 29.78,
+        "width": 408,
+        "height": 377,
+        "mainPixels": 55519
+      },
+      {
+        "x": 945.78,
+        "y": 66.78,
+        "width": 327,
+        "height": 315,
+        "mainPixels": 54048
+      },
+      {
+        "x": 1348.28,
+        "y": 29.78,
+        "width": 408,
+        "height": 377,
+        "mainPixels": 55523
+      },
+      {
+        "x": 47.78,
+        "y": 509.28,
+        "width": 337,
+        "height": 304,
+        "mainPixels": 56160
+      },
+      {
+        "x": 461.28,
+        "y": 472.28,
+        "width": 408,
+        "height": 377,
+        "mainPixels": 55470
+      },
+      {
+        "x": 945.78,
+        "y": 503.28,
+        "width": 327,
+        "height": 305,
+        "mainPixels": 54291
+      },
+      {
+        "x": 1348.28,
+        "y": 472.28,
+        "width": 408,
+        "height": 377,
+        "mainPixels": 55462
       }
     ]
   ]

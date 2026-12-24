@@ -66,7 +66,7 @@ test('renders are deterministic; variants and races sound different', () => {
     assert.deepEqual(renderKind(kind, 1), renderKind(kind, 1), `${kind} renders identically every time`);
     assert(similarity(renderKind(kind, 0), renderKind(kind, 1)) < .9, `${kind} variants differ`);
   }
-  for (const role of ['rifle', 'scout', 'striker', 'tank', 'artillery', 'rocket', 'rocketTower', 'turret']) {
+  for (const role of ['rifle', 'scout', 'striker', 'gunship', 'tank', 'artillery', 'rocket', 'rocketTower', 'turret']) {
     const organics = renderKind(`organics.${role}`), unity = renderKind(`aiUnity.${role}`);
     assert(Math.abs(similarity(organics, unity)) < .5, `Organics and Unity ${role} fire have distinct timbres`);
     assert.equal(RECIPES[`organics.${role}`].category, 'weapon');
@@ -154,6 +154,6 @@ test('the full bank renders within a background budget', () => {
   let samples = 0;
   for (const [kind, recipe] of Object.entries(RECIPES)) for (let variant = 0; variant < (recipe.variants || 1); variant++) samples += renderKind(kind, variant).length;
   const elapsed = performance.now() - started;
-  assert(samples / RATE < 132, `The effect bank stays compact (${(samples / RATE).toFixed(1)} s of audio)`);
+  assert(samples / RATE < 136, `The effect bank stays compact (${(samples / RATE).toFixed(1)} s of audio)`);
   assert(elapsed < 4000, `The effect bank renders in ${elapsed.toFixed(0)} ms`);
 });

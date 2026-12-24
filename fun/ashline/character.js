@@ -17,12 +17,13 @@ const CREW_NOUNS = {
   tank: ['Kettle', 'Anvil', 'Samovar', 'Tortoise', 'Ox', 'Bulldog', 'Bear', 'Hammer', 'Matron', 'Boiler'],
   artillery: ['Howler', 'Stovepipe', 'Longneck', 'Thunderer', 'Grandmother', 'Foghorn', 'Steeple', 'Crane', 'Belltower', 'Bellows'],
   striker: ['Pike', 'Lancer', 'Jackal', 'Ferret', 'Stoat', 'Weasel', 'Sparrowhawk', 'Rapier', 'Harrow', 'Dart'],
+  gunship: ['Kestrel', 'Buzzard', 'Hawkmoth', 'Dragonfly', 'Shrike', 'Kite', 'Petrel', 'Swallow', 'Albatross', 'Merlin'],
   engineer: ['Wrench', 'Spanner', 'Tinker', 'Ratchet', 'Solder', 'Bodger', 'Crowbar', 'Oilcan', 'Rivet', 'Mallet'],
   harvester: ['Mule', 'Bucket', 'Hopper', 'Barrow', 'Packhorse', 'Dray', 'Scoop', 'Shovel', 'Carthorse', 'Trough'],
   constructor: ['Claim', 'Charter', 'Beacon', 'Homestead', 'Ledger', 'Foothold', 'Hearth', 'Waypoint', 'Deed', 'Lodestone'],
 };
 // AI Unity numbers its machines by cohort and unit; the prefix follows the printed chassis family.
-const UNITY_CLASSES = { rifle: 'Cohort', rocket: 'Breach', scout: 'Veil', tank: 'Bastion', artillery: 'Arc', striker: 'Talon', engineer: 'Mender', harvester: 'Prism', constructor: 'Mainframe' };
+const UNITY_CLASSES = { rifle: 'Cohort', rocket: 'Breach', scout: 'Veil', tank: 'Bastion', artillery: 'Arc', striker: 'Talon', gunship: 'Seraph', engineer: 'Mender', harvester: 'Prism', constructor: 'Mainframe' };
 
 const gcd = (a, b) => b ? gcd(b, a % b) : a;
 // Each naming pool is walked as a seeded permutation of unit ids: offset + id × stride over the pool's

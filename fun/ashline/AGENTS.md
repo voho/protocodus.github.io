@@ -77,6 +77,7 @@ Reserve saturated color and strong highlights for meaningful signals. Faction ow
 | Field engineer | Compact tracked support chassis, offset cabin, substantial articulated maintenance boom; no weapon |
 | Nexus construction vehicle | Large unarmed tracked transport with a rounded cabin, folded communications dish, and packed base machinery; AI Unity uses an angular articulated carrier with a segmented array |
 | Pike striker | Fast elongated six-wheel hull, paired autocannon barrels and central weapon mount; lighter and narrower than the tank |
+| Kestrel gunship | Aircraft, always drawn above everything on the ground with a detached cast shadow: tapered glazed hull, two ducted rotors on stub wings, twin tail; AI Unity's Seraph is an octagonal core between four drive rings with twin prism lances. No tracks, dust or ground contact |
 
 Buildings also need recognizable functional silhouettes: nexus communications equipment, reactor cylinders, refinery conveyor/hopper, barracks garrison, foundry garage, standalone rail sentry, and a raised rocket tower with paired missile pods on a broad pedestal. Rocket towers occupy two tiles per side; their missile battery must remain distinct from the smaller rail sentry's single barrel. Defensive weapon assemblies rotate toward the acquired target while their grid-aligned foundations stay fixed. Use the simulation heading for the weapon, recoil and muzzle effects; keep side depth and ground shadows fixed in screen space. Remembered enemy weapons retain their observed heading.
 

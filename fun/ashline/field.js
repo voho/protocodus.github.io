@@ -3,7 +3,7 @@
 // scripted operations without it behave exactly as before.
 // Relay sites are public; ownership is not. `known` is what each side has seen for itself.
 // The import cycle with sim.js is safe: neither module reads the other's bindings while it evaluates.
-import {UNITS,BUILDINGS,alive,cell,center,distance,entityRole,event,hurt,addEntity,own,raceUnit,tally,teamRace,unitCapacity,walkable} from './sim.js';
+import {UNITS,BUILDINGS,airborne,alive,cell,center,distance,entityRole,event,hurt,addEntity,own,raceUnit,tally,teamRace,unitCapacity,walkable} from './sim.js';
 import {mapLayout} from './terrain.js';
 
 export const RELAY_RADIUS=4.5,RELAY_SIGHT=8,RELAY_INCOME=1.5,AUTHORITY_CAP=100;
@@ -76,6 +76,8 @@ export function creditKill(s,team,target){
 export function leaveWreck(s,target){
   const building=target.kind==='building',d=building?BUILDINGS[target.type]:UNITS[target.type];
   if(!s.field||!building&&d.armor==='infantry'||entityRole(target)==='wall')return;
+  // An aircraft shot down over rock leaves nothing an engineer could reach.
+  if(airborne(target)&&s.blocked[cell(s,target.x,target.y)])return;
   const value=Math.round(Math.min(SALVAGE_MAX,d.cost*SALVAGE_SHARE*(building?target.progress:1)));if(value<10)return;
   const {x,y}=center(target),wrecks=s.field.wrecks??=[];
   wrecks.push({x,y,value,left:value,until:s.time+SALVAGE_LIFE});if(wrecks.length>WRECK_LIMIT)wrecks.shift();
@@ -110,7 +112,7 @@ export function updateField(s,dt){
   if(f.wrecks)updateSalvage(s,f);
   if(!f.relays.length)return;
   const present=f.relays.map(()=>[0,0]);
-  for(const e of s.entities)if(armed(e)&&alive(e))for(let i=0;i<f.relays.length;i++){const r=f.relays[i];if(Math.abs(e.x-r.x)<=RELAY_RADIUS&&Math.abs(e.y-r.y)<=RELAY_RADIUS&&distance(e,r)<=RELAY_RADIUS)present[i][e.team]++;}
+  for(const e of s.entities)if(armed(e)&&alive(e)&&!airborne(e))for(let i=0;i<f.relays.length;i++){const r=f.relays[i];if(Math.abs(e.x-r.x)<=RELAY_RADIUS&&Math.abs(e.y-r.y)<=RELAY_RADIUS&&distance(e,r)<=RELAY_RADIUS)present[i][e.team]++;}
   f.relays.forEach((r,i)=>{
     const [home,rival]=present[i];
     if(!(home&&rival)){

@@ -8,7 +8,7 @@
 // Doctrines shape what it builds and where it strikes; difficulty sets how fast it thinks and which skills it uses.
 // The import cycle with sim.js is safe: neither module reads the other's bindings while it evaluates.
 import {BUILDINGS,UNITS,RESEARCH,BUILDING_UPGRADES,alive,seen,center,distance,cell,clamp,bucketKey,definition,entityRole,unitRole,buildingRole,targetDistance,armorMultiplier,
-  random,unitStats,unitRange,powerStats,raceBuilding,raceUnit,placementCheck,placeBuilding,trainUnit,issueOrder,stopUnits,setUnitStance,
+  random,unitStats,airborne,canEngage,unitRange,powerStats,raceBuilding,raceUnit,placementCheck,placeBuilding,trainUnit,issueOrder,stopUnits,setUnitStance,
   researchStatus,startResearch,buildingUpgradeStatus,startBuildingUpgrade,deploymentStatus,deployNexus,planWallLine,buildWallLine} from './sim.js';
 import {mapLayout,basePoint,hash} from './terrain.js';
 import {ABILITIES,abilityFor,useAbility} from './abilities.js';
@@ -24,27 +24,27 @@ import {SALVAGE_REACH,SUPPORT,callSupport,supportStatus,supportTarget} from './f
 export const DOCTRINES={
   balanced:{name:'Balanced',commander:'Warden Kestrel',callsign:'Watchfire',unity:{commander:'Arbiter WK-9',callsign:'Lattice'},
     description:'Grows a steady economy, holds a powered perimeter and raids with staged combined-arms waves.',
-    knobs:{mix:{rifle:.3,rocket:.16,scout:0,tank:.34,artillery:.1,striker:.1},raid:1,wave:1,towers:0,walls:1,outpostTowers:1,expand:1,bases:0,harass:2,raider:false,focus:0,towerAversion:8,storm:3,foundries:1,engineers:.08,scouts:1,labs:1,
+    knobs:{mix:{rifle:.28,rocket:.16,scout:0,tank:.32,artillery:.09,striker:.08,gunship:.07},raid:1,wave:1,towers:0,walls:1,outpostTowers:1,expand:1,bases:0,harass:2,raider:false,focus:0,towerAversion:8,storm:3,foundries:1,engineers:.08,scouts:1,labs:1,
       research:['gridEfficiency','vehicleWeapons','infantryWeapons','advancedBallistics','infantryArmor','mobility'],
       targets:{refinery:1,reactor:1,lab:1,capacitor:2,core:2,barracks:2,factory:2,turret:3,rocketTower:3,wall:6}}},
   ironclad:{name:'Ironclad',commander:'Marshal Orsa Vantreck',callsign:'Anvil',unity:{commander:'Bastion mind OR-4',callsign:'Keel'},
     description:'Masses armor and siege guns behind walled sentry lines, then breaks out late with heavy, infrequent pushes.',
-    knobs:{mix:{rifle:.16,rocket:.12,scout:0,tank:.5,artillery:.18,striker:.04},raid:1.7,wave:1,towers:2,walls:2,outpostTowers:2,expand:1.25,bases:-1,harass:0,raider:false,focus:3,towerAversion:4,storm:3,foundries:2,engineers:.12,scouts:1,labs:1,
+    knobs:{mix:{rifle:.16,rocket:.12,scout:0,tank:.48,artillery:.18,striker:.03,gunship:.03},raid:1.7,wave:1,towers:2,walls:2,outpostTowers:2,expand:1.25,bases:-1,harass:0,raider:false,focus:3,towerAversion:4,storm:3,foundries:2,engineers:.12,scouts:1,labs:1,
       research:['vehicleWeapons','gridEfficiency','mobility','advancedBallistics','infantryWeapons','infantryArmor'],
       targets:{core:1,factory:1,barracks:2,reactor:2,refinery:2,lab:3,capacitor:3,turret:3,rocketTower:3,wall:6}}},
   swarm:{name:'Swarm',commander:'Major Idris Kell',callsign:'Wasp',unity:{commander:'Swarm kernel IK-12',callsign:'Chorus'},
     description:'Floods the field with infantry, launcher teams, rovers and strikers, raids early and often, and hunts haulers on the shard runs.',
-    knobs:{mix:{rifle:.3,rocket:.26,scout:.08,tank:.1,artillery:0,striker:.26},raid:.6,wave:.75,towers:-1,walls:0,outpostTowers:0,expand:1,bases:0,harass:3,raider:true,focus:0,towerAversion:10,storm:2,foundries:1,engineers:0,scouts:2,labs:1,
+    knobs:{mix:{rifle:.28,rocket:.25,scout:.08,tank:.1,artillery:0,striker:.2,gunship:.09},raid:.6,wave:.75,towers:-1,walls:0,outpostTowers:0,expand:1,bases:0,harass:3,raider:true,focus:0,towerAversion:10,storm:2,foundries:1,engineers:0,scouts:2,labs:1,
       research:['gridEfficiency','advancedBallistics','infantryWeapons','infantryArmor','vehicleWeapons','mobility'],
       targets:{refinery:0,reactor:1,core:2,barracks:2,lab:2,capacitor:2,factory:3,turret:4,rocketTower:4,wall:6}}},
   prospector:{name:'Prospector',commander:'Quartermaster Juno Tal',callsign:'Lodestar',unity:{commander:'Survey core JT-3',callsign:'Assay'},
     description:'Claims remote shard fields early, fortifies each outpost, then turns a broad economy into a late heavy push.',
-    knobs:{mix:{rifle:.26,rocket:.18,scout:0,tank:.36,artillery:.1,striker:.1},raid:1.5,wave:1.6,towers:0,walls:1,outpostTowers:1,expand:.55,bases:2,harass:2,raider:false,focus:0,towerAversion:8,storm:3,foundries:1,engineers:.08,scouts:1,labs:2,
+    knobs:{mix:{rifle:.25,rocket:.17,scout:0,tank:.33,artillery:.09,striker:.08,gunship:.08},raid:1.5,wave:1.6,towers:0,walls:1,outpostTowers:1,expand:.55,bases:2,harass:2,raider:false,focus:0,towerAversion:8,storm:3,foundries:1,engineers:.08,scouts:1,labs:2,
       research:['gridEfficiency','vehicleWeapons','mobility','infantryWeapons','advancedBallistics','infantryArmor'],
       targets:{refinery:0,core:1,reactor:2,lab:2,capacitor:2,barracks:2,factory:2,turret:3,rocketTower:3,wall:6}}},
   siegebreaker:{name:'Siegebreaker',commander:'Major Rhee Ostrander',callsign:'Hammerfall',unity:{commander:'Ballistic node RO-7',callsign:'Parallax'},
     description:'Spots for long guns with rovers and flares, levels defenses from beyond their reach, then shells the reactors dark.',
-    knobs:{mix:{rifle:.24,rocket:.1,scout:.06,tank:.28,artillery:.32,striker:0},raid:1,wave:1,towers:0,walls:0,outpostTowers:1,expand:1,bases:0,harass:0,raider:false,focus:2,towerAversion:0,storm:8,foundries:1,engineers:.15,scouts:2,labs:1,
+    knobs:{mix:{rifle:.22,rocket:.1,scout:.06,tank:.27,artillery:.3,striker:0,gunship:.05},raid:1,wave:1,towers:0,walls:0,outpostTowers:1,expand:1,bases:0,harass:0,raider:false,focus:2,towerAversion:0,storm:8,foundries:1,engineers:.15,scouts:2,labs:1,
       research:['vehicleWeapons','gridEfficiency','advancedBallistics','mobility','infantryWeapons','infantryArmor'],
       targets:{turret:0,rocketTower:0,reactor:1,capacitor:1,core:2,factory:2,barracks:3,refinery:3,lab:3,wall:6}}},
 };
@@ -55,13 +55,13 @@ export const DOCTRINES={
 // in mirrored duels a commander with three beat one with two in 34 of 48 games (Commander), four beat two
 // in 40 of 48 (Veteran), and five did no better than four.
 const LEVELS={
-  easy:{think:3.5,firstRaid:300,cadence:150,waveMin:8,waveMax:8,armyCap:13,caps:{rifle:6,rocket:2,scout:1,tank:4,artillery:0,striker:0},bases:2,expandAt:240,expandEvery:240,towers:2,adapt:0,focus:0,abilities:false,lanchester:false,retreat:0,commit:1,rescout:0,lab:false,queue:1,producers:1,haulers:2},
+  easy:{think:3.5,firstRaid:300,cadence:150,waveMin:8,waveMax:8,armyCap:13,caps:{rifle:6,rocket:2,scout:1,tank:4,artillery:0,striker:0,gunship:0},bases:2,expandAt:240,expandEvery:240,towers:2,adapt:0,focus:0,abilities:false,lanchester:false,retreat:0,commit:1,rescout:0,lab:false,queue:1,producers:1,haulers:2},
   normal:{think:2,firstRaid:150,cadence:90,waveMin:7,waveMax:12,armyCap:48,bases:4,expandAt:180,expandEvery:150,towers:2,adapt:1,focus:0,abilities:true,lanchester:true,retreat:.6,commit:1.15,rescout:80,lab:true,queue:2,producers:3,haulers:7,crews:3},
   hard:{think:1.2,firstRaid:100,cadence:50,waveMin:5,waveMax:60,armyCap:160,bases:6,expandAt:120,expandEvery:150,towers:3,adapt:1.5,focus:3,abilities:true,lanchester:true,retreat:.8,commit:1.3,rescout:50,lab:true,queue:2,producers:4,haulers:10,crews:4},
 };
 // Difficulty names as the briefing shows them.
 export const LEVEL_NAMES={easy:'Cadet',normal:'Commander',hard:'Veteran'};
-const COMBAT=['rifle','rocket','scout','tank','artillery','striker'];
+const COMBAT=['rifle','rocket','scout','tank','artillery','striker','gunship'];
 // Below Veteran the opposition builds and trains slower; productionRate applies this pace on top of power.
 export const AI_PACE={easy:.55,normal:.75,hard:1};
 export function teamPace(s,team){return(s.aiTeams||[1]).includes(team)?AI_PACE[s.difficulty]:1;}
@@ -164,9 +164,9 @@ function survey(s,team,ai){
   // Composition comes only from recent sightings; concealed reinforcements cannot change a decision.
   v.intel=Object.values(ai.known).filter(m=>m.kind==='building'||s.time-m.seenAt<90);
   v.knownBuildings=v.intel.filter(m=>m.kind==='building');v.knownTowers=v.knownBuildings.filter(m=>BUILDINGS[m.type].damage);
-  let heavy=0,infantry=0;
-  for(const m of v.intel)if(m.kind==='unit'&&UNITS[m.type].damage){const d=UNITS[m.type];if(d.armor==='heavy')heavy+=d.cost;else if(d.armor==='infantry')infantry+=d.cost;}
-  v.seen={heavy,infantry};
+  let heavy=0,infantry=0,air=0;
+  for(const m of v.intel)if(m.kind==='unit'&&UNITS[m.type].damage){const d=UNITS[m.type];if(d.armor==='heavy')heavy+=d.cost;else if(d.armor==='infantry')infantry+=d.cost;else if(d.armor==='air')air+=d.cost;}
+  v.seen={heavy,infantry,air};
   return v;
 }
 
@@ -217,10 +217,11 @@ function aiBuild(s,team,v,role,near,preferred){
   if(!placeBuilding(s,team,type,spot.x,spot.y).ok)return null;
   const e=s.entities.at(-1);v.add(e);v.placed=true;return e;
 }
-// Rocket towers answer armor; rail sentries answer infantry and light vehicles. Alternate when unsure.
+// Rocket towers answer armor and aircraft; rail sentries answer infantry and light vehicles. Alternate when unsure.
 function towerType(v){
-  const turrets=v.role('turret').length,rockets=v.role('rocketTower').length,{heavy,infantry}=v.seen;
+  const turrets=v.role('turret').length,rockets=v.role('rocketTower').length,{heavy,infantry,air}=v.seen;
   if(!turrets)return'turret';
+  if(air>=600&&rockets<=turrets)return'rocketTower';
   // A starting escort says little about the army to come; the mix leans only once a real force was seen.
   if(heavy+infantry>=900){
     if(heavy>infantry*1.2)return'rocketTower';
@@ -420,8 +421,8 @@ function buildBase(s,team,ai,v,k,power,rally,held){
   const baseTowers=[...v.role('turret'),...v.role('rocketTower')].filter(e=>distance(center(e),core)<20).length;
   const producers=[...v.done('barracks'),...v.done('factory')],busy=producers.length&&producers.every(e=>e.queue.length>=k.queue);
   const backlog=role=>v.done(role).length>0&&v.done(role).every(e=>e.queue.length>=k.queue);
-  const armySize=v.army.length,vehicles=v.army.filter(u=>['tank','artillery','striker'].includes(entityRole(u))).length;
-  const vehicleGap=armySize>=8&&v.done('factory').length>0&&v.done('factory').every(e=>e.queue.length>=1)&&vehicles<(k.mix.tank+k.mix.artillery+k.mix.striker)*armySize*.75;
+  const armySize=v.army.length,vehicles=v.army.filter(u=>['tank','artillery','striker','gunship'].includes(entityRole(u))).length;
+  const vehicleGap=armySize>=8&&v.done('factory').length>0&&v.done('factory').every(e=>e.queue.length>=1)&&vehicles<(k.mix.tank+k.mix.artillery+k.mix.striker+k.mix.gunship)*armySize*.75;
   let want=null;
   const site=()=>{
     if(s.time<(ai.nextRefinery??(hard?150:220)))return null;
@@ -530,14 +531,14 @@ function produce(s,team,v,k,power,held){
   if(v.count('harvester')<Math.min(k.haulers,easy?2:1+k.crews*v.done('refinery').length))train('harvester',undefined,0);
   const depth=k.queue+(credits()-held>1200?1:0);
   const producers={barracks:v.done('barracks'),factory:power.gridRatio<.65?[]:v.done('factory')};
-  const free=role=>producers[['rifle','rocket','scout'].includes(role)?'barracks':'factory'].filter(e=>e.queue.length<depth&&(role!=='striker'||research.advancedBallistics&&e.upgrades?.advancedProduction))
+  const free=role=>role==='gunship'&&!v.done('lab').length?undefined:producers[['rifle','rocket','scout'].includes(role)?'barracks':'factory'].filter(e=>e.queue.length<depth&&(role!=='striker'||research.advancedBallistics&&e.upgrades?.advancedProduction))
     .sort((a,b)=>a.queue.length-b.queue.length||a.id-b.id)[0];
   const vehicles=v.units.filter(u=>armed(u)&&UNITS[u.type].armor!=='infantry').length;
   if(k.engineers&&vehicles>=6&&v.count('engineer')<Math.max(1,Math.floor(vehicles*k.engineers))&&free('tank'))train('engineer',free('tank'));
   if(!['rifle','tank'].some(role=>free(role)))return;
   // Shares cover only what can be built right now, so a missing foundry does not turn its share into rockets.
   // A foundry under construction keeps its roles' share, so the barracks do not spend it all on infantry.
-  const planned=role=>['rifle','rocket','scout'].includes(role)?v.role('barracks').length>0:role==='striker'?producers.factory.some(e=>research.advancedBallistics&&e.upgrades?.advancedProduction):v.role('factory').length>0;
+  const planned=role=>['rifle','rocket','scout'].includes(role)?v.role('barracks').length>0:role==='striker'?producers.factory.some(e=>research.advancedBallistics&&e.upgrades?.advancedProduction):role==='gunship'?producers.factory.length>0&&v.done('lab').length>0:v.role('factory').length>0;
   const shares=composition(s,team,v,k,planned);
   for(let n=0;n<8;n++){
     const army=COMBAT.reduce((sum,role)=>sum+v.count(role),0),scoutShort=v.count('scout')<k.scouts;
@@ -600,7 +601,7 @@ function defendAI(s,army,buildings,intruders,enemies,power,reserved){
     const candidates=army.filter(u=>u.hp/u.maxHp>.3&&!assigned.has(u.id)&&(distance(u,group.point)<26||u.order.type==='idle')).map(u=>({u,strength:aiCombatPower(u,targets),
       arrival:distance(u,group.point)/unitStats(u).speed-(ids.has(u.order.targetId)?2:0)})).sort((a,b)=>a.arrival-b.arrival||a.u.id-b.u.id);
     const defenders=[];let available=fixed;
-    for(const candidate of candidates){if(available>=hostile*1.25)break;defenders.push(candidate.u);available+=candidate.strength;assigned.add(candidate.u.id);}
+    for(const candidate of candidates){if(available>=hostile*1.25)break;if(!candidate.strength)continue;defenders.push(candidate.u);available+=candidate.strength;assigned.add(candidate.u.id);}
     const overwhelmed=available<hostile*.65;
     for(const u of defenders){
       if(overwhelmed){
@@ -608,7 +609,7 @@ function defendAI(s,army,buildings,intruders,enemies,power,reserved){
         const point=aiRetreatPoint(s,buildings,u,enemies);
         if(point&&(u.order.type!=='move'||distance(u.order,point)>2))issueOrder(s,[u.id],{type:'move',...point});
       }else if(u.order.type!=='attack'||!ids.has(u.order.targetId)){
-        const target=[...targets].sort((a,b)=>targetDistance(u,a)-targetDistance(u,b)||a.id-b.id)[0];
+        const target=targets.filter(e=>canEngage(u,e)).sort((a,b)=>targetDistance(u,a)-targetDistance(u,b)||a.id-b.id)[0];
         issueOrder(s,[u.id],{type:'attack',targetId:target.id,x:target.x,y:target.y});
       }
     }
@@ -691,7 +692,7 @@ function harassAI(s,team,ai,v,k,ctx,directive){
   if(squad&&!members.length){delete ai.harass;squad=null;ai.nextHarass=s.time+45;}
   if(!squad){
     if(s.time<Math.max(ai.nextHarass??0,k.firstRaid*.7))return;
-    const fast=v.army.filter(u=>['scout','striker'].includes(entityRole(u))&&!ctx.claimed.has(u.id)&&!ctx.waveIds.has(u.id)&&u.hp/u.maxHp>.7&&u.order.type==='idle'&&distance(u,ctx.rally)<14).sort(byId).slice(0,size);
+    const fast=v.army.filter(u=>['scout','striker','gunship'].includes(entityRole(u))&&!ctx.claimed.has(u.id)&&!ctx.waveIds.has(u.id)&&u.hp/u.maxHp>.7&&u.order.type==='idle'&&distance(u,ctx.rally)<14).sort(byId).slice(0,size);
     if(fast.length<Math.min(2,size))return;
     const target=harassTarget(s,ai,v,centroid(fast),0);
     if(!target){ai.nextHarass=s.time+30;return;}
@@ -777,7 +778,7 @@ function shellingResponse(s,team,ai,v,k,ctx){
   // A wave under fire turns on the bearing; otherwise nearby fast units form a short response.
   const near=new Set(nearby.map(u=>u.id)),wave=(ai.waves||[]).find(w=>w.ids.some(id=>near.has(id)));
   if(wave){wave.tx=spot.x;wave.ty=spot.y;delete wave.targetId;wave.state='advance';delete wave.rx;delete wave.ry;delete wave.need;return;}
-  const responders=nearby.filter(u=>!ctx.claimed.has(u.id)&&!ctx.waveIds.has(u.id)&&u.hp/u.maxHp>.5&&['tank','striker','scout'].includes(entityRole(u))).sort(byId).slice(0,8);
+  const responders=nearby.filter(u=>!ctx.claimed.has(u.id)&&!ctx.waveIds.has(u.id)&&u.hp/u.maxHp>.5&&['tank','striker','scout','gunship'].includes(entityRole(u))).sort(byId).slice(0,8);
   if(responders.length){
     (ai.waves??=[]).push({id:ai.waveId=(ai.waveId||0)+1,kind:'response',ids:responders.map(u=>u.id),tx:spot.x,ty:spot.y,state:'advance',since:s.time});
     for(const u of responders)ctx.waveIds.add(u.id);
@@ -894,11 +895,11 @@ function focusFire(s,v,k,members,near,ctx){
   const shooters=members.filter(u=>UNITS[u.type].damage>0).sort(byId),open=[];
   for(const u of shooters){
     const current=u.order.type==='attack'&&ranked.find(e=>e.id===u.order.targetId);
-    if(current&&(load.get(current.id)||0)<k.focus&&targetDistance(u,current)<=unitRange(s,u)+1)load.set(current.id,(load.get(current.id)||0)+1);else open.push(u);
+    if(current&&(load.get(current.id)||0)<k.focus&&canEngage(u,current)&&targetDistance(u,current)<=unitRange(s,u)+1)load.set(current.id,(load.get(current.id)||0)+1);else open.push(u);
   }
   const orders=new Map();
   for(const u of open){
-    const target=ranked.find(e=>(load.get(e.id)||0)<k.focus&&targetDistance(u,e)<=unitRange(s,u)+1);
+    const target=ranked.find(e=>(load.get(e.id)||0)<k.focus&&canEngage(u,e)&&targetDistance(u,e)<=unitRange(s,u)+1);
     if(!target)continue;
     load.set(target.id,(load.get(target.id)||0)+1);if(!orders.has(target.id))orders.set(target.id,[]);orders.get(target.id).push(u.id);
   }
@@ -940,11 +941,11 @@ function siegeWave(s,team,ai,v,k,ctx,wave,members,c){
 }
 
 // Abilities, used only on what the commander sees or remembers: overdrive and afterburner to close or to
-// escape, dig in while holding, long shot against armor just out of reach, barrage on remembered towers or
+// escape, strafing runs with a target in range, dig in while holding, long shot against armor just out of reach, barrage on remembered towers or
 // visible clusters, field patches for badly damaged vehicles and structures.
 function useAbilities(s,team,v,k,ctx){
   if(!k.abilities)return;
-  const groups={rifle:[],tank:[],striker:[],rocket:[]};
+  const groups={rifle:[],tank:[],striker:[],rocket:[],gunship:[]};
   for(const u of v.units){
     if(u.abilityReadyAt>s.time||u.barrage||!abilityFor(u))continue;
     const role=entityRole(u),range=unitRange(s,u);
@@ -954,6 +955,7 @@ function useAbilities(s,team,v,k,ctx){
       const escaping=u.hp/u.maxHp<=.3&&u.order.type==='move'&&v.threats.some(e=>targetDistance(e,u)<9);
       if(closing||escaping||ctx.chasing.has(u.id))groups[role].push(u.id);
     }else if(role==='rocket'){if(u.order.type!=='move'&&v.enemies.some(e=>(e.kind==='building'?entityRole(e)!=='wall':UNITS[e.type].armor==='heavy')&&targetDistance(u,e)>range&&targetDistance(u,e)<=range+ABILITIES.rocket.range))groups.rocket.push(u.id);}
+    else if(role==='gunship'){if(v.threats.some(e=>targetDistance(u,e)<=range))groups.gunship.push(u.id);}
     else if(role==='artillery'){const point=barragePoint(s,v,u);if(point)useAbility(s,team,[u.id],point);}
     else if(role==='engineer'){
       if(s.teams[team].credits>250&&[...v.units,...v.buildings].some(e=>e!==u&&e.progress>=1&&e.hp<e.maxHp*.55&&(e.kind==='building'||UNITS[e.type].armor!=='infantry')&&targetDistance(u,e)<=ABILITIES.engineer.reach))useAbility(s,team,[u.id]);
@@ -998,7 +1000,7 @@ function relayAI(s,team,ai,v,k,ctx,directive,pressed){
   ai.nextRelay=s.time+(k.level==='hard'?15:25);
   const open=relays.filter(r=>r.known[team]!==team&&!(rest[r.id]>s.time)&&!parties.some(p=>p.id===r.id)).sort((a,b)=>distance(a,ctx.rally)-distance(b,ctx.rally)||(a.id<b.id?-1:1))[0];
   if(!open)return;
-  const staged=v.army.filter(u=>!ctx.claimed.has(u.id)&&!ctx.waveIds.has(u.id)&&u.hp/u.maxHp>.6&&u.order.type==='idle'&&entityRole(u)!=='artillery'&&distance(u,ctx.rally)<14).sort((a,b)=>UNITS[b.type].speed-UNITS[a.type].speed||a.id-b.id).slice(0,size);
+  const staged=v.army.filter(u=>!ctx.claimed.has(u.id)&&!ctx.waveIds.has(u.id)&&u.hp/u.maxHp>.6&&u.order.type==='idle'&&entityRole(u)!=='artillery'&&!airborne(u)&&distance(u,ctx.rally)<14).sort((a,b)=>UNITS[b.type].speed-UNITS[a.type].speed||a.id-b.id).slice(0,size);
   if(staged.length<Math.min(size,3))return;
   parties.push({id:open.id,ids:staged.map(u=>u.id),since:s.time});
   for(const u of staged){ctx.claimed.add(u.id);ctx.reserved.add(u.id);}

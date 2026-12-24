@@ -89,7 +89,7 @@ try {
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     // Test actual prepared images and draw state, including portraits/production callers.
     const nativeDraw = ctx.drawImage;
-    const unitPixels = { rifle: 64, rocket: 80, scout: 96, tank: 112, artillery: 128, harvester: 112, engineer: 112, striker: 128, constructor: 128 };
+    const unitPixels = { rifle: 64, rocket: 80, scout: 96, tank: 112, artillery: 128, harvester: 112, engineer: 112, striker: 128, constructor: 128, gunship: 128 };
     const step = Math.PI * 2 / UNIT_DIRECTIONS;
     if (UNIT_DIRECTIONS !== 8) throw Error('Every unit needs eight independently illustrated facings');
     const stats = spriteStats();

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import {createGame,updateGame,MAP_SIZES,RESEARCH,UNITS,BUILDINGS,canPlace,placeBuilding,trainUnit,issueOrder,entityRole,rebuildNavigation,center,addEntity} from '../sim.js';
 import {DOCTRINES,LEVEL_NAMES,newAI,aiKnobs,aiCommander,doctrineOptions,randomDoctrine} from '../ai.js';
 
-const ROLES=['rifle','rocket','scout','tank','artillery','striker'];
+const ROLES=['rifle','rocket','scout','tank','artillery','striker','gunship'];
 
 test('every doctrine is complete, original and well formed',()=>{
   const ids=Object.keys(DOCTRINES);

@@ -9,10 +9,10 @@ const NEAR=RADIUS*RADIUS*(1-1e-5),FAR=RADIUS*RADIUS*(1+1e-5),FAR_GOAL=6*6*(1+1e-
 
 // Read one immutable neighborhood per simulation tick, independent of update order.
 // The grid is derived state; path legs and movement speed already survive save/load.
-export function createFlockSnapshot(entities){
+export function createFlockSnapshot(entities,member=e=>e.kind==='unit'){
   const buckets=new Map();
   for(const e of entities){
-    if(e.kind!=='unit'||e.hp<=0)continue;
+    if(!member(e)||e.hp<=0)continue;
     const type=e.order.type,commanded=type==='move'||type==='attackMove';
     const active=type!=='idle'&&!e.yieldReturn&&!e.repairActive&&(!e.targetId||e.moving)&&(commanded||e.moving||e.path.length>0);
     const goal=active?(commanded?e.order:e.pathGoal):null;

@@ -60,10 +60,10 @@ let barkUntil = 0, barkSequence = 0;
 let lastGroupPress = { group: null, at: 0 }, interceptAt = -Infinity, interceptCheckAt = 0, sliderPointer = false;
 const idleCursor = { units: 0, production: 0 };
 let idle = idleSummary(null), idleCheckedAt = -Infinity;
-// Console card keys: the free top-row letters, then the free home-row letters, in card order.
-const CARD_KEYS = ['t', 'y', 'u', 'i', 'o', 'g', 'j', 'k', 'l'];
+// Console card keys: the free top-row letters, then the free home-row letters, in card order. Zero takes the tenth.
+const CARD_KEYS = ['t', 'y', 'u', 'i', 'o', 'g', 'j', 'k', 'l', '0'];
 const buildTypes = ['reactor', 'refinery', 'barracks', 'factory', 'lab', 'capacitor', 'turret', 'rocketTower', 'wall'];
-const unitTypes = ['rifle', 'rocket', 'scout', 'tank', 'artillery', 'striker', 'engineer', 'harvester', 'constructor'];
+const unitTypes = ['rifle', 'rocket', 'scout', 'tank', 'artillery', 'striker', 'engineer', 'harvester', 'constructor', 'gunship'];
 const researchBranches = [
   { name: 'Infantry doctrine', ids: ['infantryWeapons', 'infantryArmor'] },
   { name: 'Armored warfare', ids: ['vehicleWeapons', 'mobility'] },
@@ -463,7 +463,9 @@ function tooltipRows(card) {
   if (stats.splash) figures.push(`${stats.splash}-tile splash`);
   rows.push(['stats', figures.join(' · ')]);
   if (stats.strong.length) rows.push(['good', `Strong against ${armorList(stats.strong)}`]);
-  if (stats.weak.length) rows.push(['bad', `Weak against ${armorList(stats.weak)}`]);
+  const weak = stats.weak.filter(armor => stats.multipliers[armor] > 0);
+  if (weak.length) rows.push(['bad', `Weak against ${armorList(weak)}`]);
+  if (stats.multipliers?.air === 0) rows.push(['bad', 'Cannot hit aircraft']);
   if (abilityFor(type)) { const ability = ABILITIES[unitRole(type)]; rows.push(['text', `${ability.names[UNITS[type].race] ?? ability.names.organics} (F): ${ability.description}`]); }
   if (card.dataset.reason) rows.push(['warn', card.dataset.reason]);
   if (key) rows.push(['key', activeTab === 'train' ? `Key ${key} · Shift recruits five` : `Key ${key} · Shift keeps placing`]);
@@ -1708,7 +1710,8 @@ document.addEventListener('keydown', event => {
   if (event.target.closest('button') && [' ', 'Enter'].includes(event.key)) return;
   if ($('menu').open) { if (event.key.toLowerCase() === 'p') { event.preventDefault(); resume(); } return; }
   if (game.status !== 'playing') return;
-  const key = event.key.toLowerCase();
+  // The digit row moves with Shift and with the keyboard layout, so zero is read by position.
+  const key = event.key.toLowerCase(), cardKey = event.code === 'Digit0' ? '0' : key;
   if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(key)) event.preventDefault();
   keys.add(key);
   if (event.repeat) return;
@@ -1748,7 +1751,7 @@ document.addEventListener('keydown', event => {
       updateHUD();
     }
   }
-  else if (CARD_KEYS.includes(key) && !event.ctrlKey && !event.metaKey && !event.altKey && !$('command-console').hidden) { event.preventDefault(); pressCard(CARD_KEYS.indexOf(key), event.shiftKey); }
+  else if (CARD_KEYS.includes(cardKey) && !event.ctrlKey && !event.metaKey && !event.altKey && !$('command-console').hidden) { event.preventDefault(); pressCard(CARD_KEYS.indexOf(cardKey), event.shiftKey); }
   else if (key === '+' || key === '=') zoom(1.15);
   else if (key === '-') zoom(1 / 1.15);
 });

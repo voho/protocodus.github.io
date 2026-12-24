@@ -358,6 +358,12 @@ R['organics.striker'] = weapon(.5, (o, r) => {
   for (let i = 0; i < 2; i++) { powder(o, r, i * .095, { crack: 2100, body: 650, low: 100, size: 1.35, grit: .14 }); clank(o, r, i * .095 + .06, { f: 900, gain: .07 }); }
   reflect(o, [[.1, .26, 850], [.2, .14, 650]]);
 });
+// Heavier than the striker's pair and further from the ground: slow twin cannon with the rotors' beat behind it.
+R['organics.gunship'] = weapon(.6, (o, r) => {
+  for (let i = 0; i < 3; i++) powder(o, r, i * .078, { crack: 1750, body: 520, low: 92, size: 1.45, grit: .16 });
+  for (let i = 0; i < 5; i++) noise(o, r, { at: i * .085, type: 'low', f: 260, to: 120, time: .06, decay: 34, gain: .16, color: .7 });
+  reflect(o, [[.13, .2, 700], [.27, .11, 500]]);
+}, { variants: 2 });
 R['organics.tank'] = weapon(1.1, (o, r) => {
   powder(o, r, 0, { crack: 1900, body: 560, low: 75, size: 2.2, grit: .18 });
   noise(o, r, { type: 'low', f: 380, to: 90, time: .2, q: .8, decay: 5, gain: .55, color: .6 });
@@ -426,6 +432,11 @@ R['aiUnity.striker'] = weapon(.48, (o, r) => {
   for (let i = 0; i < 2; i++) plasma(o, r, i * .085, { f: 1500, to: 850, thump: 85 });
   reflect(o, [[.09, .2, 1000], [.18, .1, 700]]);
 }, { drive: 1.4 });
+R['aiUnity.gunship'] = weapon(.55, (o, r) => {
+  charge(o, r, 0, { length: .05, f: 90, bend: 2.4, gain: .22 });
+  for (let i = 0; i < 2; i++) { plasma(o, r, .04 + i * .1, { f: 1900, to: 620, thump: 74 }); arc(o, r, .05 + i * .1, { f: 2600, length: .05, gain: .3 }); }
+  reflect(o, [[.12, .2, 1100], [.24, .1, 700]]);
+}, { variants: 2, drive: 1.4 });
 R['aiUnity.tank'] = weapon(1, (o, r) => {
   charge(o, r, 0, { length: .05, f: 45, bend: 2.1, gain: .3 });
   rail(o, r, .04, { ring: 1150, size: 1.9, thump: 70, snap: .35 });
@@ -844,7 +855,7 @@ export const SOUND_KINDS = Object.keys(R).filter(kind => !R[kind].loop);
 export const AMBIENT_KINDS = Object.keys(R).filter(kind => R[kind].loop);
 // Older call sites and role names resolve to a recipe; bare weapon roles take the Organics timbre.
 export const ALIASES = Object.assign(Object.create(null), { confirm: 'order', build: 'buildStart', combat: 'organics.rifle', explosion: 'death.vehicle' });
-for (const role of ['rifle', 'rocket', 'scout', 'tank', 'artillery', 'striker', 'turret', 'rocketTower']) ALIASES[role] = `organics.${role}`;
+for (const role of ['rifle', 'rocket', 'scout', 'tank', 'artillery', 'striker', 'gunship', 'turret', 'rocketTower']) ALIASES[role] = `organics.${role}`;
 
 export function renderKind(kind, variant = 0) {
   const recipe = R[kind];
@@ -898,7 +909,7 @@ export function renderImpulse(rate, seconds = 2.8) {
 // is used.
 export const VOICE_FAMILIES = ['human', 'vael', 'unity'];
 export const VOICE_CONTEXTS = ['select', 'move', 'attack', 'attackMove', 'harvest', 'ready', 'ability', 'annoyed', 'transmission'];
-export const VOICE_ROLES = ['rifle', 'rocket', 'scout', 'tank', 'artillery', 'striker', 'engineer', 'harvester', 'constructor'];
+export const VOICE_ROLES = ['rifle', 'rocket', 'scout', 'tank', 'artillery', 'striker', 'engineer', 'harvester', 'constructor', 'gunship'];
 export const voiceFamily = (race, role) => race === 'aiUnity' ? 'unity' : role === 'rocket' ? 'vael' : 'human';
 export const voiceKey = (family, role, context) => `voice.${family}.${role}.${context}`;
 export function parseVoiceKey(key) {
@@ -933,7 +944,7 @@ const CONTOURS = {
 // Crew pitch (Hz) and pace per role.
 const VOICES = {
   rifle: [140, 1], rocket: [82, .82], scout: [162, 1.18], tank: [112, .9], artillery: [120, .86],
-  striker: [150, 1.12], engineer: [132, 1], harvester: [104, .8], constructor: [118, .85],
+  striker: [150, 1.12], engineer: [132, 1], harvester: [104, .8], constructor: [118, .85], gunship: [156, 1.06],
 };
 
 // The formant core. segments: {at, end, av (voicing), ah (aspiration), f: [F1, F2, F3], stress}. Formants glide
@@ -1033,7 +1044,7 @@ function humanLine(rand, role, context, family) {
 // Machine registers: carrier pitch (Hz), formant scale, ring-modulation frequency (Hz), comb delay (ms).
 const MACHINES = {
   rifle: [88, .95, 61, 3.1], rocket: [70, .88, 47, 3.9], scout: [104, 1.06, 77, 2.6], tank: [56, .8, 37, 4.7], artillery: [64, .84, 43, 4.3],
-  striker: [96, 1, 69, 2.9], engineer: [92, 1.02, 57, 3.4], harvester: [60, .82, 41, 4.4], constructor: [50, .78, 33, 5.2],
+  striker: [96, 1, 69, 2.9], engineer: [92, 1.02, 57, 3.4], harvester: [60, .82, 41, 4.4], constructor: [50, .78, 33, 5.2], gunship: [110, 1.08, 83, 2.4],
 };
 const MACHINE_VOWELS = [[600, 1000, 2300], [420, 900, 2200], [520, 1500, 2400], [700, 1200, 2500], [360, 1700, 2400], [480, 1300, 2000]];
 // Digital artefacts: a dropped frame dips the line almost to silence; a repeated frame stutters.
