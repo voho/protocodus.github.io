@@ -24,10 +24,24 @@ const FOUNDRY={buildings:[...DEFENSES.buildings,'lab','factory'],units:[...DEFEN
 const EXPANSION={buildings:FOUNDRY.buildings,units:[...FOUNDRY.units,'constructor'],research:[...FOUNDRY.research,'gridEfficiency'],upgrades:['speed','efficiency']};
 const SIEGE={...EXPANSION,units:[...EXPANSION.units,'artillery']};
 
+// Spearhead's four holds, from the player's end of the main route to the rival's. Structures are [role, dx, dy] from the
+// middle of the hold; a sortie leaves every `every` seconds from `first` until the hold falls.
+const HOLDS=[
+  {id:'picket',label:'Picket',at:'lane:0.38',first:150,every:120,sortie:[['rifle',2,.3],['scout',1,.2]],
+    structures:[['reactor',2,0],['turret',-4,-4],['turret',-4,4]],garrison:[['rifle',4],['rocket',2]]},
+  {id:'crossing',label:'Crossing',at:'lane:0.56',first:240,every:130,sortie:[['rifle',2,.3],['rocket',1,.3],['tank',0,.25,3]],
+    structures:[['reactor',3,-3],['reactor',3,3],['turret',-5,-4],['turret',-5,4],['turret',-4,0],['rocketTower',0,-6]],garrison:[['rifle',6],['rocket',4],['tank',4]]},
+  {id:'foundry',label:'Foundry',at:'lane:0.76',first:330,every:140,sortie:[['tank',1,.3],['rocket',1,.3],['striker',0,.25,2]],
+    structures:[['factory',3,0],['reactor',3,-5],['reactor',3,5],['aegis',-1,0],['turret',-5,-5],['turret',-6,0],['turret',-5,5],['rocketTower',-1,-6],['rocketTower',-1,6]],garrison:[['rifle',8],['rocket',6],['tank',6],['striker',3],['artillery',2]]},
+  {id:'citadel',label:'Citadel',at:'end',first:420,every:150,sortie:[['tank',1,.35],['artillery',0,.25,2],['gunship',0,.25,2]],
+    structures:[['core',3,0],['reactor',4,-6],['reactor',4,6],['reactor',7,0],['aegis',-2,0],['turret',-6,-6],['turret',-7,-2],['turret',-7,2],['turret',-6,6],['rocketTower',-2,-6],['rocketTower',-2,6]],garrison:[['rifle',12],['rocket',8],['tank',10],['striker',5],['artillery',4]]},
+];
+
 export const SKIRMISH_MODES=[
   {id:'annihilation',name:'Annihilation',description:'Destroy every hostile nexus and construction vehicle. A side left without either loses its claim to the sector.'},
   {id:'relay',name:'Relay control',mission:'relay-control',description:'A lit relay sits at the centre of the sector. Hold it for five minutes in total, or void the rival claim. The rival contests it, and wins if it holds the relay first.'},
   {id:'lastLight',name:'Last Light',mission:'last-light',description:'No rival base, no relief. Endless waves arrive from the dark edges and grow each time. Score is seconds survived × kills ÷ 10.'},
+  {id:'spearhead',name:'Spearhead',mission:'spearhead',description:'No rival commander, but four fortified holds along the main route. Each sends sorties until it falls and pays you when it does. Break all four within forty minutes.'},
 ];
 
 // The campaign plays these operations in order; finishing one unlocks the next.
@@ -584,6 +598,35 @@ export const MISSIONS={
       {id:'waves',when:{time:30,every:40},do:[{spawn:{team:1,units:[['rifle',3,.6],['scout',1,.25,2],['rocket',1,.4,4],['tank',1,.3,7],['striker',1,.25,10],['artillery',1,.15,14]],at:'fogEdge',order:'attackBase',tag:'wave',cap:150,text:'Wave {wave} inbound.'}}]},
       {id:'supply',when:{time:120,every:120},do:[{credits:300}]},
     ],
+  },
+
+  spearhead:{
+    id:'spearhead',name:'Spearhead',
+    briefing:'Four fortified holds bar the main route, each stronger than the last. A standing hold keeps sending sorties; a broken one pays 500 credits. Break all four before the relief fleet lands at forty minutes.',
+    opening:'Spearhead: four holds bar the route. Break them in turn.',
+    victoryText:'The last hold is down. The route is open.',
+    aiTeams:[],start:['standard','none'],credits:[2000,0],
+    zones:HOLDS.map(({id,label,at})=>({id,label,at,r:9,public:true})),
+    objectives:[
+      ...HOLDS.map(({id,label})=>({id,type:'destroyTagged',tag:id,zone:id,label:`Break the ${label.toLowerCase()}`})),
+      {id:'losses',type:'limitLosses',units:80,secondary:true,label:'Lose no more than eighty units'},
+    ],
+    fail:[{type:'coreLost'},{type:'timeLimit',seconds:2400}],
+    triggers:[
+      {id:'route',when:{time:1},do:[say(VALE,'Four holds on one road, and the relief fleet lands in forty minutes. Every hold we leave standing sends its garrison at us, so do not sit still.')]},
+      {id:'grid',when:{time:12},do:[say(TESK,'All four holds feed from one grid. Break enough of their reactors and every gun down the road slows.')]},
+      ...HOLDS.map(({id,sortie,first,every})=>({id:`sortie-${id}`,when:{time:first,every,objectiveActive:id},do:[{spawn:{team:1,units:sortie,at:id,order:'attackBase',tag:'sortie',cap:140}}]})),
+      ...HOLDS.slice(0,-1).map(({id,label})=>({id:`broken-${id}`,when:{objectiveDone:id},do:[{credits:500},say(KADE,`The ${label.toLowerCase()} is ours, and so is what they kept in it. On to the next.`)]})),
+      {id:'late',when:{time:1800},do:[say(VALE,'Ten minutes until the relief fleet lands. Whatever still stands, hit it now.')]},
+    ],
+    setup(s,api){
+      const strength={easy:.7,normal:1,hard:1.4}[s.difficulty];
+      for(const {id,structures,garrison} of HOLDS){
+        api.clearArea(id,9);
+        for(const [role,dx,dy] of structures)api.spawn(1,role,1,{at:id,dx,dy},{tag:id});
+        for(const [role,count] of garrison)api.spawn(1,role,Math.round(count*strength),id,{stance:'defend'});
+      }
+    },
   },
 };
 

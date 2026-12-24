@@ -244,7 +244,7 @@ export function createCampaign({ launch, focus, transmit, replay }) {
     const select = $('skirmish-mode');
     if (select.options.length !== SKIRMISH_MODES.length + 1) select.replaceChildren(new Option('Random', 'random', true, true), ...SKIRMISH_MODES.map(mode => new Option(mode.name, mode.id)));
     const mode = SKIRMISH_MODES.find(entry => entry.id === select.value);
-    $('mode-description').textContent = mode ? `${mode.description}${mode.id === 'lastLight' && progress.lastLight.best ? ` Best score ${fmt(progress.lastLight.best)}.` : ''}` : 'The sector seed chooses Annihilation, Relay control or Last Light when you deploy.';
+    $('mode-description').textContent = mode ? `${mode.description}${mode.id === 'lastLight' && progress.lastLight.best ? ` Best score ${fmt(progress.lastLight.best)}.` : ''}` : 'The sector seed chooses one of the four modes when you deploy.';
   }
   $('skirmish-mode').addEventListener('change', renderModes);
 
