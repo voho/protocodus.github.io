@@ -1549,9 +1549,7 @@ assert.ok(meshes <= 24, 'resort draw-call budget');
   const realFetch = globalThis.fetch;
   globalThis.fetch = async () => ({ ok: true, arrayBuffer: async () => buffer });
   const scene = new THREE.Scene();
-  const shots = [];
-  const spray = { burst: (at, vx, vz, count, power) => shots.push({ at: { ...at }, vx, vz, count, power }) };
-  const modelled = mountainLife.createMountainLife(namespace, scene, { apply: (m) => m }, spray);
+  const modelled = mountainLife.createMountainLife(namespace, scene, { apply: (m) => m });
   globalThis.fetch = realFetch;
   const before = [];
   scene.traverse((o) => { if (o.isMesh) before.push(o); });
@@ -1662,15 +1660,23 @@ assert.ok(meshes <= 24, 'resort draw-call budget');
     guns.getMatrixAt(k, M);
     muzzles.push({ at: nozzle.clone().applyMatrix4(M), aim: aim.clone().transformDirection(M) });
   }
-  const plumes = shots.filter((s) => s.count === 8 && s.power === 3.5);
-  assert.ok(plumes.length > 5, 'the guns are making snow');
-  for (const s of plumes) {
-    const at = new THREE.Vector3(s.at.x, s.at.y, s.at.z);
+  const { createSnowmaking } = await import('../js/snowmaking.js');
+  const snowmaking = createSnowmaking(THREE, modelled.guns);
+  const w = { windX: 0, windZ: 0, night: 0, key: new THREE.Color(), haze: new THREE.Color(), mid: new THREE.Color() };
+  snowmaking.update(0, w, new THREE.Vector3(0, 1, 0), new THREE.PerspectiveCamera(), modelled.gunNozzle, modelled.gunAim);
+  const { aFrom, aAim } = snowmaking.mesh.geometry.attributes;
+  const at = new THREE.Vector3();
+  const along = new THREE.Vector3();
+  let blowing = 0;
+  for (let i = 0; i < aFrom.count; i++) {
+    at.fromBufferAttribute(aFrom, i);
+    if (at.y < -9e4) continue;                 // a gun that was not built
+    blowing++;
     const gun = muzzles.reduce((a, b) => (a.at.distanceTo(at) < b.at.distanceTo(at) ? a : b));
-    assert.ok(gun.at.distanceTo(at) < 0.01, 'the spray leaves the nozzle ring');
-    const along = (s.vx * gun.aim.x + s.vz * gun.aim.z) / (Math.hypot(s.vx, s.vz) * Math.hypot(gun.aim.x, gun.aim.z));
-    assert.ok(along > 0.95, 'the spray goes where the barrel points: ' + along);
+    assert.ok(gun.at.distanceTo(at) < 0.01, 'the plume leaves the nozzle ring');
+    assert.ok(along.fromBufferAttribute(aAim, i).dot(gun.aim) > 0.99, 'the plume goes where the barrel points');
   }
+  assert.ok(blowing > aFrom.count / 2, 'the guns are making snow');
 }
 
 /* The other riders. Everyone started uphill of the player, so the first

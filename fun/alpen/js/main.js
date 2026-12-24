@@ -41,6 +41,7 @@ import { createAvalanche } from './avalanche.js';
 import { createYeti } from './yeti.js';
 import { createIceTunnel } from './iceTunnel.js';
 import { createTorches } from './torches.js';
+import { createSnowmaking } from './snowmaking.js';
 import { bankAt, createGroomer } from './groomer.js';
 import { createFireworks } from './fireworks.js';
 import { createBigAir } from './bigair.js';
@@ -554,6 +555,9 @@ cameraSolids.push(groomer.solids);
 
 const torches = createTorches(THREE, shading, mountainLife.npcs.length);
 scene.add(torches.group);
+const snowmaking = createSnowmaking(THREE, mountainLife.guns);
+scene.add(snowmaking.mesh);
+foggedPoints.push(snowmaking.mesh);
 /* The modelled riders (see riderAssets.js). Both rigs are already drawing
    their procedural selves, so this is a swap and never a wait: the boot
    below gives it the same few seconds as the snow plates, so the title
@@ -2312,6 +2316,7 @@ function frame(now) {
     // The demo rider is spared a knock-down, as it is spared every solid.
     mountainLife.update(dt, rider, w, game.mode === 'attract');
     torches.update(dt, mountainLife.npcs, w);
+    snowmaking.update(dt, w, sky.sunDir, camera, mountainLife.gunNozzle, mountainLife.gunAim);
     groomer.update(dt, rider, w);
     // The terrain's horizon atlas evaluates this direction immediately; a
     // re-anchor only precalculates geometry and the direction-independent
