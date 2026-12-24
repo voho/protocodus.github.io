@@ -117,8 +117,8 @@ export function* buildGroundSteps(ctx) {
         field2=texture2D(groundMixMap,vec2(-vMapUv.y,vMapUv.x)*.068+.37).rgb;
         fine=texture2D(groundMixMap,vMapUv*.31+field.rg*.032).rgb;
         vec3 grassTexel=texture2D(map,vMapUv*1.43+field.rb*.065).rgb;
-        vec3 leaves=texture2D(woodsMap,vWorldPos.xz*.73).rgb;
-        vec3 soil=texture2D(sedimentMap,vec2(vMapUv.y,-vMapUv.x)*1.26).rgb;
+        vec3 leaves=texture2D(woodsMap,vWorldPos.xz*.73).rgb*1.3;
+        vec3 soil=texture2D(sedimentMap,vec2(vMapUv.y,-vMapUv.x)*1.26).rgb*vec3(1.6,1.5,1.4);
         wooded=clamp(vLandData.z*(.80+.36*field.g+.20*(fine.b-.50)),0.,.98);
         bare=smoothstep(.41,.88,.48*field.b+.26*fine.g+.18*field2.r+vSlope*.64);
         float swath=.5+.5*cos(vMapUv.x*.73+vMapUv.y*.23+field.b*.61+field2.g*.42);
@@ -147,7 +147,7 @@ export function* buildGroundSteps(ctx) {
         float fringe=smoothstep(.36,.78,vWear+(fine.r-.5)*.4+(field2.r-.5)*.4)*(1.-wooded);
         covered=mix(covered,covered*vec3(1.42,1.20,.72),fringe*.55);
         // The grit scan is far darker than dry earth; keep its grain only.
-        vec3 earth=soil/vec3(.085,.074,.057)*mix(vec3(.27,.20,.13),vec3(.13,.10,.075),damp);
+        vec3 earth=soil/vec3(.136,.111,.08)*mix(vec3(.27,.20,.13),vec3(.13,.10,.075),damp);
         covered=mix(covered,mix(earth,texture2D(gravelMap,vMapUv*1.9+field.rb*.1).rgb*.8,fine.b*fine.b*.5),worn);
         outcrop=smoothstep(.11,.32,vSlope)*smoothstep(.35,2.4,vMargin);
         // Project from the ground on shallow cuts, and from the two side
@@ -160,7 +160,8 @@ export function* buildGroundSteps(ctx) {
           vec3 bankGrain=textureGrad(sedimentMap,vWorldPos.zy*.37,dx.zy,dy.zy).rgb*weights.x
             + textureGrad(sedimentMap,vWorldPos.xz*.37,dx.xz,dy.xz).rgb*weights.y
             + textureGrad(sedimentMap,vWorldPos.xy*.37,dx.xy,dy.xy).rgb*weights.z;
-          vec3 exposed=mix(bankGrain*vec3(1.14,.94,.75),litter,wooded*.37);
+          // Cut banks show dry earth, paler than the damp scan.
+          vec3 exposed=mix(bankGrain*vec3(2.5,1.95,1.45),litter,wooded*.37);
           covered=mix(covered,exposed,outcrop*(.66+.26*field.b));
         }
         if (vViewPosition.z < 145.0) {

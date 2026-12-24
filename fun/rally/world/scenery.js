@@ -13,7 +13,7 @@ import { carOcclusion } from './car-occlusion.js';
 import { stageTextureLoader } from './stage-textures.js';
 import { placeCattle } from './cattle.js';
 import { gatherCrowd } from './crowd.js';
-import { loadSky, setDaylight, sunDirection } from './daylight.js';
+import { loadSky, setDaylight, sunDirection, weather } from './daylight.js';
 import { CONDITIONS } from '../conditions.js';
 import { unpackBlenderProps } from './blender-props.js';
 import { defaultShaderCaps } from './shader-caps.js';
@@ -715,6 +715,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
     update(camera, detail = 0) {
       ctx.eye.copy(camera.position).setW(detail === 2 ? 26 : detail === 1 ? 44 : 60);
       ctx.windTime.value = performance.now() * 0.001;
+      weather.clouds.value.y = ctx.windTime.value;
       const x = camera.position.x,
         z = camera.position.z;
       crowd.update(camera, detail);
