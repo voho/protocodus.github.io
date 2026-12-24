@@ -7,7 +7,7 @@
 
 import { heightAt, guideAt, corridorHalfAt } from './terrain.js';
 import { compose } from './geom.js';
-import { archGeometry, bannerTexture, kickersIn } from './bigair.js';
+import { archGeometry, bannerTexture, builtIn } from './bigair.js';
 
 export const RACE = {
   metres: 3000,
@@ -43,11 +43,11 @@ export const gapText = (seconds) => `${seconds < 0 ? '−' : '+'}${Math.abs(seco
 
 export const medalFor = (seconds) => RACE.medals.find(([, par]) => seconds <= par)?.[0] ?? null;
 
-/* The line is moved down the hill until no kicker flies over it. */
+/* The line is moved down the hill until no kicker flies over it
+   and it stands in no halfpipe. */
 export function finishZ() {
   let z = -RACE.metres;
-  const near = [];
-  while (kickersIn(z - 40, z + RACE.kickerClear, near).length) z -= 20;
+  while (builtIn(z - 40, z + RACE.kickerClear)) z -= 20;
   return z;
 }
 

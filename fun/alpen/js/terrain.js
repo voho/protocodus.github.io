@@ -653,6 +653,108 @@ const SIDE_HIT_CACHE = [0, 1, 2, 3].map(() => ({
   shape: 'drift', crownSlope: 2, normalization: 1, shoulder: 0, sweep: 0, taper: 0,
 }));
 
+/* The halfpipes, as config's `TERRAIN.pipe` describes them. Both ends hang on
+   gates, so the slot decides everything about one, and the longest stretch in a
+   block that will take a pipe is the block's. */
+const PIPE = TERRAIN.pipe;
+const PIPE_R = PIPE.height / (1 - Math.cos(PIPE.angle));
+/** Metres off the racing line to the lip, and to the foot of the back slope. */
+export const PIPE_LIP = PIPE.floor + PIPE_R * Math.sin(PIPE.angle);
+const PIPE_FOOT = PIPE_LIP + PIPE.deck + PIPE.back;
+const PIPE_CACHE = [0, 1].map(() => ({ seed: NaN, block: -1, k: -1, z0: 0, z1: 0 }));
+
+function isKickerSlot(k) {
+  const { every } = sideHits.kicker;
+  return k % every === Math.floor(hash2(Math.floor(k / every), sideHits.seed, 114) * every);
+}
+
+function pipeFits(k, z0, z1) {
+  // …and nobody flies into one off the slot above
+  if (k < PIPE.from || isKickerSlot(k) || isKickerSlot(k - 1)) return false;
+  for (let i = 0; i <= 8; i++) {
+    const z = z0 + (z1 - z0) * i / 8;
+    if (forkSplit(z) > 0) return false;
+    if (Math.abs(guideAt(z) - wanderAt(z)) + PIPE.edge > corridorHalfAt(z)) return false;
+  }
+  return true;
+}
+
+function pipeInBlock(block) {
+  const seed = getWorldSeed();
+  const e = PIPE_CACHE[block & 1];
+  if (e.block === block && e.seed === seed) return e;
+  e.block = block;
+  e.seed = seed;
+  e.k = -1;
+  let longest = PIPE.length;
+  for (let k = block * PIPE.every; k < (block + 1) * PIPE.every; k++) {
+    const z0 = gateSlotZ(k) - PIPE.margin[0];
+    const z1 = gateSlotZ(k + 1) + PIPE.margin[1];
+    if (z0 - z1 < longest || !pipeFits(k, z0, z1)) continue;
+    longest = z0 - z1;
+    e.k = k;
+    e.z0 = z0;
+    e.z1 = z1;
+  }
+  return e;
+}
+
+function isPipeSlot(k) {
+  return k >= PIPE.from && pipeInBlock(Math.floor(k / PIPE.every)).k === k;
+}
+
+/* How much of the pipe's walls stand at `z`, none to all. */
+let pipeSlot = -1;   // whose they are
+function pipeShareAt(z) {
+  // A pipe hangs below its gate, so its slot is this row's or the one above
+  const kz = Math.floor(-z / guide.every);
+  for (let k = kz; k >= kz - 1 && k >= PIPE.from; k--) {
+    if (!isPipeSlot(k)) continue;
+    const e = pipeInBlock(Math.floor(k / PIPE.every));
+    if (z >= e.z0 || z <= e.z1) continue;
+    pipeSlot = k;
+    return smooth01(Math.min(1, (e.z0 - z) / PIPE.rampIn))
+      * smooth01(Math.min(1, (z - e.z1) / PIPE.rampOut));
+  }
+  return 0;
+}
+
+/* The wall's height `u` metres off the line, for a whole pipe. */
+function pipeWall(u) {
+  if (u <= PIPE.floor) return 0;
+  if (u < PIPE_LIP) return PIPE_R - Math.sqrt(PIPE_R * PIPE_R - (u - PIPE.floor) ** 2);
+  const past = u - PIPE_LIP - PIPE.deck;
+  return past <= 0 ? PIPE.height : PIPE.height * (1 - smooth01(Math.min(1, past / PIPE.back)));
+}
+
+/* The halfpipe round (x, z), or null: how much of it stands there, how far off
+   the line that is and to which side, which way the line runs, and which pipe
+   it is. One record, reused. */
+const pipeHere = { share: 0, off: 0, side: 1, run: 0, slot: 0 };
+export function pipeAt(x, z) {
+  const share = pipeShareAt(z);
+  if (share <= 0) return null;
+  const across = x - guideAt(z);
+  pipeHere.share = share;
+  pipeHere.off = Math.abs(across);
+  pipeHere.side = across < 0 ? -1 : 1;
+  pipeHere.run = guideAt(z - 1) - guideAt(z);
+  pipeHere.slot = pipeSlot;
+  return pipeHere;
+}
+
+/* Every halfpipe any part of which lies inside [zLo, zHi). */
+export function pipesIn(zLo, zHi, out = []) {
+  out.length = 0;
+  const every = guide.every * PIPE.every;
+  const bLo = Math.max(0, Math.floor(-zHi / every) - 1);
+  for (let b = bLo; b <= Math.floor(-zLo / every); b++) {
+    const e = pipeInBlock(b);
+    if (e.k >= 0 && e.z1 < zHi && e.z0 >= zLo) out.push({ k: e.k, z0: e.z0, z1: e.z1 });
+  }
+  return out;
+}
+
 /* The built kicker in slot `k`, written over `e`, if this is its block's slot
    and the hill below has room to land. */
 function kickerIn(k, zc, line, first, e) {
@@ -703,7 +805,7 @@ function sideHitFor(k) {
   e.seed = seed;
   e.on = false;
   const S = sideHits;
-  if (k < S.from || S.chance < 0) return null;
+  if (k < S.from || S.chance < 0 || isPipeSlot(k)) return null;
   const zA = gateSlotZ(k);
   const zB = gateSlotZ(k + 1);
   const zc = zA + (zB - zA) * (S.between[0]
@@ -986,6 +1088,7 @@ function makeContext() {
     hitR: [1, 1],
     hitP: [0, 0],        // …and their height at this row, profile applied
     hitShoulder: [0, 0],
+    pipe: 0,             // how much of a halfpipe's walls stand on this row
     // What this stretch of mountain is made of: one multiplier per octave,
     // mixed from the three characters. See `TERRAIN.character`.
     mix: [1, 1, 1, 1, 1],
@@ -1206,6 +1309,7 @@ function rowContext(z, ctx) {
     ctx.hitShoulder[ctx.nHits] = hit.shoulder;
     ctx.nHits += 1;
   }
+  ctx.pipe = pipeShareAt(z);
   return ctx;
 }
 
@@ -1456,8 +1560,14 @@ function heightIn(ctx, x, coarseDetail = 1, fineDetail = coarseDetail,
   const ribbonF = 1.0 - smoothstep(guide.tol - 3.0, guide.tol + 6.0,
     Math.abs(x - ctx.guideX));
   const corridorF = 1.0 - smoothstep(ctx.half - 4.0, ctx.half + 10.0, d);
-  const offPisteFactor = (1.0 - corridorF)
+  let offPisteFactor = (1.0 - corridorF)
     + corridorF * (1.0 - ribbonF) * guide.rough;
+  // A halfpipe is cut, not skied in: smooth from deck to deck
+  const offLine = Math.abs(x - ctx.guideX);
+  if (ctx.pipe > 0) {
+    offPisteFactor *= 1 - ctx.pipe
+      * (1 - smoothstep(PIPE_LIP + PIPE.deck, PIPE_FOOT, offLine));
+  }
 
   // The centre ribbon is groomed flat. Avoid evaluating the roughness
   // octaves at all when their common multiplier is zero.
@@ -1518,7 +1628,8 @@ function heightIn(ctx, x, coarseDetail = 1, fineDetail = coarseDetail,
     }
   }
   const lane = (x - ctx.mid) / Math.max(1, ctx.half);
-  h += corridorF * (ctx.groomRoll + ctx.turnBank * ctx.half * lane);
+  // …and level, so both walls ask the same of a rider
+  h += corridorF * (ctx.groomRoll + ctx.turnBank * (1 - ctx.pipe) * ctx.half * lane);
 
   if (ctx.split > 0 && ctx.tilt !== 0) {
     /* The two ways sit at different heights, blended by inverse-square
@@ -1555,7 +1666,12 @@ function heightIn(ctx, x, coarseDetail = 1, fineDetail = coarseDetail,
        supposed to catch that binned its samples at `half - 6` and never looked
        at the last six metres. */
     h += corridor.crown;
-    const u = d / Math.max(1, ctx.half);
+    let u = d / Math.max(1, ctx.half);
+    // Under a halfpipe the dish is level, at the height it has on the line
+    if (ctx.pipe > 0) {
+      u += (Math.abs(ctx.guideX - branchCentre) / ctx.half - u) * ctx.pipe
+        * (1 - smoothstep(PIPE_LIP, PIPE.edge, offLine));
+    }
     /* A PARABOLA, AND IT WAS WORTH FINDING OUT WHY.
 
        The obvious complaint about u² is that its gradient vanishes in the
@@ -1708,6 +1824,8 @@ function heightIn(ctx, x, coarseDetail = 1, fineDetail = coarseDetail,
       }
     }
   }
+
+  if (ctx.pipe > 0 && offLine < PIPE_FOOT) h += ctx.pipe * pipeWall(offLine);
 
   h += torsIn(ctx, x, past, cell);
 

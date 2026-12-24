@@ -1,4 +1,4 @@
-/* Big air: everything that stands around a built kicker.
+/* Big air: everything that stands around a built kicker, and around a halfpipe.
 
    The kicker itself is ground, and terrain.js owns it (`kickerIn`). A lip a
    rider meets at a hundred and thirty kilometres an hour has to be seen three
@@ -13,16 +13,18 @@
 
 import { compose } from './geom.js';
 import { hash2, getWorldSeed } from './noise.js';
-import { heightAt, sideHitsIn } from './terrain.js';
-import { RENDER } from './config.js';
+import { heightAt, guideAt, sideHitsIn, pipesIn, PIPE_LIP } from './terrain.js';
+import { RENDER, TERRAIN } from './config.js';
 
-const LIVE = 3;             // kickers that can be in view at once
+const LIVE = 4;             // kickers and halfpipes that can be in view at once
 const PEOPLE = 26;          // round each
 const LOOKS = 4;
 const STEP = 90;            // metres of riding between rebuilds
 const BEHIND = 130;         // kept behind the rider: a landing looks back
 const ARCH = { up: 13, half: 8.6, height: 8.2, tube: 0.72 };
 const BOARDS = [30, 50, 70, 90];
+const MASTS = 8;            // the most one of them has: a halfpipe's
+const FLAGS = 24;
 const DYE = { step: 0.75, lift: 0.045 };
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -33,6 +35,11 @@ export function kickersIn(zLo, zHi, out = []) {
   for (const hit of sideHitsIn(zLo, zHi, hits)) if (hit.shape === 'kicker') out.push(hit);
   return out;
 }
+
+const near = [];
+/** Whether anything built, a kicker or a halfpipe, is in [zLo, zHi). */
+export const builtIn = (zLo, zHi) => kickersIn(zLo, zHi, near).length > 0
+  || pipesIn(zLo, zHi, near).length > 0;
 
 /* The arch: one inflated tube, squarer than a half circle, standing on the
    snow with its feet sunk in, plus the panel hung across the top of it. */
@@ -173,6 +180,8 @@ export function createBigAir(THREE, shading) {
     map: boardTexture(THREE), emissive: '#ffffff', emissiveIntensity: 0,
   }));
   numbers.emissiveMap = numbers.map;
+  const pipePrinted = printed.clone();
+  pipePrinted.map = pipePrinted.emissiveMap = bannerTexture(THREE, 'HALFPIPE');
   const dyeMat = shading.apply(new THREE.MeshLambertMaterial({
     color: '#1766c9', transparent: true, opacity: 0.72, depthWrite: false,
     polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
@@ -199,6 +208,7 @@ export function createBigAir(THREE, shading) {
   const arches = pool(archGeometry(THREE), inflated, LIVE, 'big-air-arch');
   const banner = new THREE.PlaneGeometry(10.4, 1.3, 20, 1);
   const banners = pool(banner, printed, LIVE, 'big-air-banner', false);
+  const pipeBanners = pool(banner, pipePrinted, LIVE, 'halfpipe-banner', false);
   const box = new THREE.BoxGeometry(1, 1, 1);
   const boards = BOARDS.map((metres, row) => {
     const g = new THREE.PlaneGeometry(2.2, 1.1);
@@ -218,11 +228,17 @@ export function createBigAir(THREE, shading) {
     { geo: box, color: '#566070', pos: [0, 9.0, 0], scale: [1.9, 0.12, 0.12] },
     { geo: box, color: '#2a2f37', pos: [-0.62, 9.0, 0.1], scale: [0.62, 0.5, 0.3] },
     { geo: box, color: '#2a2f37', pos: [0.62, 9.0, 0.1], scale: [0.62, 0.5, 0.3] },
-  ]), cloth, LIVE * 2, 'big-air-masts');
+  ]), cloth, LIVE * MASTS, 'big-air-masts');
   const lamps = pool(compose(THREE, [
     { geo: box, color: '#ffffff', pos: [-0.62, 9.0, 0.27], scale: [0.52, 0.4, 0.04] },
     { geo: box, color: '#ffffff', pos: [0.62, 9.0, 0.27], scale: [0.52, 0.4, 0.04] },
-  ]), lampMat, LIVE * 2, 'big-air-lamps', false);
+  ]), lampMat, LIVE * MASTS, 'big-air-lamps', false);
+  // Feather flags down the decks of a halfpipe
+  const flags = pool(compose(THREE, [
+    { geo: box, color: '#39414b', pos: [0, 1.3, 0], scale: [0.05, 3.2, 0.05] },
+    { geo: box, color: '#ff5a2b', pos: [0, 2.05, 0.27], scale: [0.02, 1.7, 0.5] },
+    { geo: box, color: '#fff3e2', pos: [0, 1.5, 0.27], scale: [0.026, 0.22, 0.5] },
+  ]), cloth, LIVE * FLAGS, 'halfpipe-flags');
   // Snow fence in front of the crowd
   const fence = pool(compose(THREE, [
     { geo: box, color: '#ff5a2b', pos: [0, 0.72, 0], scale: [2.02, 0.10, 0.03] },
@@ -254,6 +270,8 @@ export function createBigAir(THREE, shading) {
   });
 
   const live = [];
+  const pipes = [];
+  const topOf = (it) => it.z ?? it.z0;
   const people = [];
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
@@ -299,6 +317,10 @@ export function createBigAir(THREE, shading) {
     }
     // Rungs down the landing, one for every ten metres flown
     for (let d = 20; d <= 70; d += 10) strip(-w, w, d - 0.2, d + 0.2);
+    paint(mesh, pos, index);
+  }
+
+  function paint(mesh, pos, index) {
     mesh.geometry.dispose();
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -308,24 +330,56 @@ export function createBigAir(THREE, shading) {
     mesh.visible = true;
   }
 
-  /* Two lamps a mast, thrown across the ramp and down the first of the
-     landing. The falloff is painted on a sheet of the same snow. */
-  function layLight(mesh, hit) {
-    const W = 17;
-    const from = -hit.face - 8;
-    const to = hit.lee + 34;
-    const nx = 2 * W;
-    const nz = Math.round(to - from);
+  /* A line down each lip, and one up each wall every twenty metres: what a
+     rider in the pipe reads the lip and the speed by. */
+  function layPipeDye(mesh, pipe) {
+    const pos = [];
+    const index = [];
+    const line = (n, at) => {
+      for (let i = 0; i <= n; i++) {
+        for (const p of at(i / n)) pos.push(p[0], heightAt(p[0], p[1]) + DYE.lift, p[1]);
+        if (i < n) {
+          const a = pos.length / 3 - 2;
+          index.push(a, a + 1, a + 3, a, a + 3, a + 2);
+        }
+      }
+    };
+    const from = pipe.z0 - 6;
+    const length = from - pipe.z1 - 4;
+    for (const s of [-1, 1]) {
+      line(Math.round(length / DYE.step), (t) => {
+        const z = from - length * t;
+        const x = guideAt(z) + s * PIPE_LIP;
+        return s < 0 ? [[x - 0.45, z], [x - 0.1, z]] : [[x + 0.1, z], [x + 0.45, z]];
+      });
+      for (let d = 26; d < length - 12; d += 20) {
+        const z = from - d;
+        const x = guideAt(z);
+        const across = (t) => x + s * (PIPE_LIP - 5 + 5 * t);
+        line(14, (t) => (s < 0 ? [[across(t), z], [across(t), z - 0.35]]
+          : [[across(t), z - 0.35], [across(t), z]]));
+      }
+    }
+    paint(mesh, pos, index);
+  }
+
+  /* The lamps' light, thrown `half` metres either side of `middle(z)` from one
+     z down to another. The falloff is painted on a sheet of the same snow. */
+  function layLight(mesh, middle, half, zFrom, zTo) {
+    const length = zFrom - zTo;
+    const nx = 2 * half;
+    const nz = Math.round(length);
     const pos = new Float32Array((nx + 1) * (nz + 1) * 3);
     const col = new Float32Array(pos.length);
     const index = [];
     for (let j = 0, o = 0; j <= nz; j++) {
-      const s = from + (to - from) * j / nz;
-      const along = clamp01((s - from) / 12) * clamp01((to - s) / 26);
+      const s = length * j / nz;
+      const z = zFrom - s;
+      const x0 = middle(z);
+      const along = clamp01(s / 12) * clamp01((length - s) / 26);
       for (let i = 0; i <= nx; i++, o += 3) {
         const u = -1 + 2 * i / nx;
-        const x = hit.x + u * W;
-        const z = hit.z - s;
+        const x = x0 + u * half;
         pos[o] = x;
         pos[o + 1] = heightAt(x, z) + 0.09;
         pos[o + 2] = z;
@@ -345,6 +399,49 @@ export function createBigAir(THREE, shading) {
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     g.setIndex(index);
     mesh.geometry = g;
+  }
+
+  function placePipe(pipe, slot) {
+    const zArch = pipe.z0 + 2;
+    const mid = guideAt(zArch);
+    const y = Math.min(heightAt(mid - ARCH.half, zArch), heightAt(mid + ARCH.half, zArch));
+    put(arches, mid, y, zArch, 0);
+    put(pipeBanners, mid, y + ARCH.height - 2.05, zArch + 0.1, 0);
+    const from = pipe.z0 - TERRAIN.pipe.rampIn;
+    const length = from - pipe.z1 - TERRAIN.pipe.rampOut;
+    const deck = (s, z, off) => guideAt(z) + s * (PIPE_LIP + off);
+    const perSide = Math.min(FLAGS / 2, Math.floor(length / 11) + 1);
+    for (const s of [-1, 1]) {
+      for (let i = 0; i < perSide; i++) {
+        const z = from - length * i / (perSide - 1);
+        const x = deck(s, z, 1.9);
+        put(flags, x, heightAt(x, z), z, 0);
+      }
+      for (let i = 0; i < MASTS / 2; i++) {
+        const z = from - length * (i + 0.5) / (MASTS / 2);
+        const x = deck(s, z, 4.2);
+        put(masts, x, heightAt(x, z), z, -s * Math.PI / 2);
+        put(lamps, x, heightAt(x, z), z, -s * Math.PI / 2);
+      }
+    }
+    for (let i = 0; i < PEOPLE; i++) {
+      const h = (n) => hash2(pipe.k * 64 + i, 8317, n);
+      const s = i % 2 ? 1 : -1;
+      const z = from - length * (0.12 + 0.76 * (i + h(2)) / PEOPLE);
+      person(deck(s, z, 1.5 + h(1) * 1.1), z, s, slot, i, h);
+    }
+    layPipeDye(dye[slot], pipe);
+    layLight(floodlit[slot], guideAt, 16, pipe.z0, pipe.z1);
+  }
+
+  // Somebody watching, turned towards what is on the inner side of them
+  function person(x, z, out, slot, i, h) {
+    people.push({
+      x, z, y: heightAt(x, z) - 0.03, out, slot,
+      yaw: -out * (Math.PI / 2 - 0.35 + h(3) * 0.7),
+      phase: h(4) * 6.28, pace: 7 + h(5) * 4, size: 0.92 + h(6) * 0.14,
+      look: i % LOOKS, lean: 0, aside: 0,
+    });
   }
 
   function place(hit, slot) {
@@ -377,30 +474,25 @@ export function createBigAir(THREE, shading) {
       const h = (n) => hash2(hit.k * 64 + i, 8317, n);
       const x = hit.x + out * (edge + 0.7 + (i % 2) * 1.05 + h(1) * 0.7);
       const z = hit.z + 6.6 - (i / PEOPLE) * 23 + h(2) * 0.8;
-      people.push({
-        x, z, y: heightAt(x, z) - 0.03, out, slot,
-        yaw: -out * (Math.PI / 2 - 0.35 + h(3) * 0.7),
-        phase: h(4) * 6.28, pace: 7 + h(5) * 4, size: 0.92 + h(6) * 0.14,
-        look: i % LOOKS, lean: 0, aside: 0,
-      });
+      person(x, z, out, slot, i, h);
     }
     layDye(dye[slot], hit);
-    layLight(floodlit[slot], hit);
+    layLight(floodlit[slot], () => hit.x, 17, hit.z + hit.face + 8, hit.z - hit.lee - 34);
   }
 
-  const still = [arches, banners, posts, masts, lamps, fence, ...boards];
+  const still = [arches, banners, pipeBanners, posts, masts, lamps, flags, fence, ...boards];
 
   function rebuild(z) {
     builtAt = z;
     builtSeed = getWorldSeed();
     kickersIn(z - RENDER.fogFar - STEP, z + BEHIND, live);
+    pipesIn(z - RENDER.fogFar - STEP, z + BEHIND, pipes);
     // Nearest first, and no further than there are slots for
-    live.sort((a, b) => b.z - a.z);
-    live.length = Math.min(live.length, LIVE);
+    const both = [...live, ...pipes].sort((a, b) => topOf(b) - topOf(a)).slice(0, LIVE);
     for (const mesh of still) mesh.count = 0;
     for (const mesh of dye) mesh.visible = false;
     people.length = 0;
-    live.forEach(place);
+    both.forEach((it, slot) => (pipes.includes(it) ? placePipe : place)(it, slot));
     for (const mesh of still) {
       mesh.instanceMatrix.needsUpdate = true;
       mesh.visible = mesh.count > 0;
@@ -414,7 +506,7 @@ export function createBigAir(THREE, shading) {
     cheer = Math.max(cheer - dt * 0.3, excited ? 1 : 0);
     const lit = clamp01(night * 2.5);
     inflated.emissiveIntensity = lit * 0.55;
-    printed.emissiveIntensity = numbers.emissiveIntensity = lit * 0.7;
+    printed.emissiveIntensity = pipePrinted.emissiveIntensity = numbers.emissiveIntensity = lit * 0.7;
     lampMat.color.copy(lampWhite).multiplyScalar(0.25 + lit * 4.5);
 
     poolMat.opacity = lit * 0.5;

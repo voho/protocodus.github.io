@@ -112,6 +112,9 @@ const TREE_NEAR_RADIUS = 0.7;
 const TREE_LENS_RADIUS = 4.4;
 const TREE_PULL_RATE = 18;
 const TREE_RELEASE_RATE = 3.2;
+const PIPE_HOLD = 0.8;    // share of the bearing a halfpipe's own line takes
+const PIPE_INSIDE = 4.5;  // metres towards the middle of it, from either wall
+const PIPE_CENTRED = 4;   // …and none of that this close to the middle
 const RECOVERY_TURN_RATE = 2.5; // radians per second through flight, touchdown and recovery
 
 /* How much of the boom is clear along one bearing.
@@ -268,6 +271,7 @@ export function createChaseCamera(THREE, camera) {
     const motion = motionPreference?.matches ? 0 : 1;
     if (!motion) shake = punch = 0;
     const speed = rider.speed;
+    const pipe = world.pipeAt?.(rider.pos.x, rider.pos.z);
     /* HOW FAST, AS FAR AS THE FRAME IS CONCERNED — and it no longer stops at
        151 km/h.
 
@@ -337,6 +341,17 @@ export function createChaseCamera(THREE, camera) {
         const trust = bearingBlend + (1 - bearingBlend) * groundTrust;
         flat.multiplyScalar(1 / travel).lerp(tmp, 1 - trust).normalize();
       }
+      /* From one wall of a halfpipe to the other the travel swings through
+         sixty degrees and back every two seconds. The pipe itself is the
+         steadier bearing. */
+      if (pipe) {
+        const hold = pipe.share * PIPE_HOLD;
+        const l = Math.hypot(pipe.run, 1);
+        flat.multiplyScalar(1 - hold);
+        flat.x += hold * pipe.run / l;
+        flat.z -= hold / l;
+        flat.normalize();
+      }
       // A spinning or sideways board says less about its landing line.
       // This also prevents a butter's stance change from reversing the view.
       const across = travel < 1e-4 ? 1
@@ -378,6 +393,12 @@ export function createChaseCamera(THREE, camera) {
 
     want.copy(rider.pos).addScaledVector(dir, -back);
     want.y = rider.pos.y + up;
+    // …and from inside the pipe, so that the wall and what is flown above it
+    // are both in the picture and the people on the deck are not in the way
+    if (pipe) {
+      want.x -= pipe.side * pipe.share * PIPE_INSIDE
+        * clamp((pipe.off - PIPE_CENTRED) / PIPE_CENTRED, 0, 1);
+    }
 
     /* Never let the hill come between the camera and the rider — and never
        let it shove the camera up a wall to manage it either.
@@ -397,7 +418,8 @@ export function createChaseCamera(THREE, camera) {
        the rider the same size on screen; climbing turns them into a dot in
        the bottom of a bowl. */
     const ny = Math.max(0.25, rider.normal.y);
-    if (aboveSlope(world, rider, ny, want.x, want.z) > CLIMB) {
+    // The inside of a halfpipe always stands over the plane of its wall
+    if (!pipe && aboveSlope(world, rider, ny, want.x, want.z) > CLIMB) {
       /* Coarse walk to bracket the wall, then a short bisection to place
          its boundary continuously — the same refinement the tree sightline
          already earned. Using the coarse sample alone stepped the boom in

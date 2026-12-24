@@ -13,7 +13,7 @@ const start = source.indexOf('const blockedSpan = []');
 const end = source.indexOf('\n// Hoisted out of the frame loop', start);
 assert(start > 0 && end > start, 'locate the production camera obstacle queries');
 const makeWorld = new Function('HARD', 'props', 'huts', 'heightAt', 'getTerrainMaterialAt',
-  'nearestCenter', 'corridorHalfAt', 'beyondLipAt', 'rails', 'bigAir', source.slice(start, end) + ';return { world, blockedIn };');
+  'nearestCenter', 'corridorHalfAt', 'beyondLipAt', 'rails', 'bigAir', 'pipeAt', source.slice(start, end) + ';return { world, blockedIn };');
 const collisionStart = source.indexOf('const sweepHit = ');
 const collisionEnd = source.indexOf('\n/* ==========================================================================', collisionStart);
 assert(collisionStart > 0 && collisionEnd > collisionStart, 'locate production collision response');

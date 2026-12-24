@@ -18,7 +18,7 @@ import { compose } from './geom.js';
 import { hash2, getWorldSeed } from './noise.js';
 import { sharedTexture } from './textures.js';
 import {
-  heightAt, guideAt, gateSlotsIn, sideHitsIn, chapterTreesAt,
+  heightAt, guideAt, gateSlotsIn, sideHitsIn, pipesIn, chapterTreesAt,
 } from './terrain.js';
 import { RENDER, TERRAIN } from './config.js';
 
@@ -26,7 +26,7 @@ export const RAILS = {
   seed: 9203,
   from: 2,              // the first gate slot allowed one
   chance: 0.86,         // where the slot has no side hit
-  chanceBeside: 0.36,   // …and where it has one, on the other side of the line
+  chanceBeside: 0.5,    // …and where it has one, on the other side of the line
   span: [0.24, 0.80],   // share of the gate-to-gate gap a rail may use
   length: [28, 54],     // metres
   offset: [4.4, 5.6],   // metres off the racing line: still on the corduroy
@@ -72,6 +72,7 @@ function buildRail(k) {
   if (k < R.from) return null;
   const zA = gateZ(k);
   const zB = gateZ(k + 1);
+  if (pipesIn(zB, zA, hits).length) return null;
   sideHitsIn(zB, zA, hits);
   const hit = hits[0];
   if (hash2(k, R.seed, 121) > (hit ? R.chanceBeside : R.chance)) return null;

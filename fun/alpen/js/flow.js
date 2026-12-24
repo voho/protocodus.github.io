@@ -99,6 +99,10 @@ export function scoreTrick(s) {
     points += s.flown * SCORE.kickerPerMetre;
     factors.unshift(`${Math.round(s.flown)} m`);
   }
+  if (s.wall > 0) {
+    points += s.wall * SCORE.pipeWall;
+    factors.unshift(s.wall > 1 ? `Wall ${s.wall}` : 'Halfpipe');
+  }
   if (s.verdict === SKETCHY) points *= 0.5;
   return { points, factors };
 }

@@ -1018,6 +1018,28 @@ export const TERRAIN = {
     },
   },
 
+  /* A halfpipe: two walls of built snow either side of the racing line, from
+     one gate to the next. One slot in every block of `every` that has the
+     length and the width for it. The floor stays the piste it was; a wall is
+     an arc `angle` radians steep at the lip, a deck, and a back slope down to
+     the hill. The walls come up over `rampIn` and go down over `rampOut`. */
+  pipe: {
+    from: 3,
+    every: 7,
+    length: 90,         // the shortest worth building
+    margin: [16, 14],   // from the gate above, and to the one below
+    floor: 4.2,         // half-width that stays flat
+    height: 3.4,
+    angle: 1.08,
+    deck: 2.6,
+    back: 7,
+    rampIn: 24,
+    rampOut: 14,
+    edge: 13,           // this far off the line must still be the corridor
+    comeDown: 1.7,      // metres inside the lip a flight off a wall is aimed at
+    rising: 2.5,        // m/s off the wall before it counts as a launch
+  },
+
   /* The mesh that carries all of it.
 
      A uniform grid cannot win here. Fine enough to carve moguls out of, it
@@ -2086,6 +2108,8 @@ export const SCORE = {
   grindHalfTurn: 160,
   // Every metre flown off a built kicker, on top of the trick
   kickerPerMetre: 14,
+  // Dropping back into a halfpipe, times how many walls in a row that makes
+  pipeWall: 130,
   grindMinMetres: 5,
   // Below this a landing is just a landing: no banner, no combo, no points.
   minTrickScore: 60,

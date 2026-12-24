@@ -24,7 +24,7 @@ import { createFramePacer } from './frame-pacer.js';
 import { RENDER, RIDER, SCORE, PROPS, GRADE, HARD, SOFT } from './config.js';
 import {
   createTerrain, heightAt, nearestCenter, corridorHalfAt, beyondLipAt,
-  getTerrainMaterialAt, guideAt, chapterNameAt,
+  getTerrainMaterialAt, guideAt, chapterNameAt, pipeAt,
 } from './terrain.js';
 import { createProps } from './props.js';
 import { createCanopy } from './canopy.js';
@@ -325,6 +325,7 @@ const world = {
   surfaceAt: getTerrainMaterialAt,
   rails: rails.at,
   kickerAt: bigAir.kickerAt,
+  pipeAt,
   /* Running out of momentum on the wall is a real failed commitment. Doing
      the same on a steep-looking patch inside the groomed piste is not: the
      board can wash out and recover downhill there without a hidden wipeout. */
@@ -1212,6 +1213,7 @@ function reportLanding(s) {
   if (s.flipTurns && s.halfTurns >= 2) goal('cork');
   if (s.grabTime > RIDER.grabHold[0]) goal('grab');
   if (s.flown) goal('flown', s.flown);
+  if (s.wall) goal('wall', s.wall);
 }
 
 function scoreLanding(s) {
@@ -1270,6 +1272,7 @@ rider.on('land', (s) => {
   scoreLanding(s);
   audio.land(s.impact);
   if (s.flown > 0 && s.verdict !== BAIL) audio.cheer(Math.min(1, s.flown / 70));
+  if (s.wall > 0) audio.cheer(Math.min(0.9, 0.3 + 0.2 * s.wall));
   // `chase.land` applies the impact kick itself; a second kick here doubled
   // every landing's shake over what the camera authored.
   chase.land(s.impact);
@@ -2276,7 +2279,7 @@ function frame(now) {
 
     huts.update(dt, rider, w, onCocoa);
     rails.update(rider.pos.z, w.night);
-    bigAir.update(dt, rider, w.night, rider.state === 'air' && !!rider.kicker);
+    bigAir.update(dt, rider, w.night, rider.state === 'air' && (!!rider.kicker || rider.wall));
     if (race) {
       if (game.mode === 'playing') {
         const event = race.update(dt, rider, w.night);

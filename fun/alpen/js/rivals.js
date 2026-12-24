@@ -11,7 +11,7 @@
 
 import { Rider } from './rider.js';
 import { createRiderModel } from './riderModel.js';
-import { archGeometry, bannerTexture, kickersIn } from './bigair.js';
+import { archGeometry, bannerTexture, builtIn } from './bigair.js';
 import { corridorHalfAt, guideAt, heightAt } from './terrain.js';
 import { hash2 } from './noise.js';
 
@@ -36,11 +36,10 @@ export const PEOPLE = [
 ];
 
 /* Where the k-th one waits and where their arch stands, clear of anything a
-   kicker throws over the piste. */
+   kicker throws over the piste, and of the halfpipes. */
 export function rivalAt(k) {
   const clear = (z) => {
-    const near = [];
-    while (kickersIn(z - 40, z + 90, near).length) z -= 20;
+    while (builtIn(z - 40, z + 90)) z -= 20;
     return z;
   };
   const from = clear(-(RIVAL.first + k * RIVAL.every + hash2(k, 4111, 3) * RIVAL.jitter));

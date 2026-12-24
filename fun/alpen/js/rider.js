@@ -52,11 +52,11 @@
    has finished with them — so a spill at walking pace is over in a second
    and catching a trunk at 150 km/h throws you a long way down the hill. */
 
-import { RIDER } from './config.js';
-import { normalFrom } from './terrain.js';
+import { RIDER, TERRAIN } from './config.js';
+import { normalFrom, PIPE_LIP } from './terrain.js';
 import { railPoint } from './rails.js';
 
-
+const PIPE = TERRAIN.pipe;
 const TAU = Math.PI * 2;
 
 const wrapPi = (a) => {
@@ -369,6 +369,9 @@ export class Rider {
     this.lipAhead = false;   // …or is one coming up in the next few tenths
     this.fallReason = '';    // what put the rider down, in words, for the HUD
     this.takeoffSpeed = 0;   // speed committed to the current trick
+    this.wall = false;       // this flight left the wall of a halfpipe
+    this.walls = 0;          // …and how many have, in this one
+    this.wallSlot = -1;
     this.kicker = null;      // the built kicker this flight left, if any
     this.launchAt = new this.THREE.Vector3();
     this.fallTimer = 0;
@@ -1923,6 +1926,7 @@ export class Rider {
     this.takeoffSpeed = launchSpeed;
     this.kicker = this.world.kickerAt ? this.world.kickerAt(this.pos.x, this.pos.z) : null;
     this.launchAt.copy(this.pos);
+    this.wall = this.leaveWall(this.world.pipeAt?.(this.pos.x, this.pos.z));
     this.airTime = 0;
     this.spinAccum = 0;
     this.flipAccum = 0;
@@ -1955,6 +1959,35 @@ export class Rider {
        what for, which on the one trick that ends by accident is exactly the
        moment they most need telling. */
     this.releasePress();
+  }
+
+  /* Off the wall of a halfpipe.
+
+     A real wall finishes vertical, and that is why its riders come back down
+     into the pipe. A height field cannot finish vertical, so what is left of
+     the way across becomes height, and the flight is aimed to land just
+     inside the lip it left. True when that is what happened. */
+  leaveWall(wall) {
+    // Only off the upper part of a wall that is there
+    if (!wall || wall.share < 0.5
+      || wall.off < PIPE_LIP - 3.5 || wall.off > PIPE_LIP + 1) return false;
+    const { vel } = this;
+    const along = -vel.z;
+    const across = wall.side * (vel.x - wall.run * along);
+    // Height is what the hill itself is not doing
+    const fall = this.world.height(this.pos.x, this.pos.z)
+      - this.world.height(this.pos.x + wall.run, this.pos.z - 1);
+    const rise = vel.y + fall * along;
+    if (across <= 0 || rise < PIPE.rising) return false;
+    const up = Math.hypot(rise, across);
+    const g = RIDER.gravity;
+    const time = (up + Math.sqrt(up * up + 2 * g * PIPE.comeDown)) / g;
+    const back = Math.max(0, wall.off - PIPE_LIP + PIPE.comeDown) / time;
+    this.walls = wall.slot === this.wallSlot ? this.walls + 1 : 1;
+    this.wallSlot = wall.slot;
+    vel.y += up - rise;
+    vel.x = wall.run * along - wall.side * back;
+    return true;
   }
 
   /* The legs' push, added to the velocity.
@@ -2666,6 +2699,8 @@ export class Rider {
       // Metres over the snow off a built kicker
       flown: this.kicker
         ? Math.hypot(this.pos.x - this.launchAt.x, this.pos.z - this.launchAt.z) : 0,
+      // Which wall of this halfpipe it was, counted from one; 0 for none
+      wall: this.wall ? this.walls : 0,
       // How far the board came down from the travel it squares to, and from
       // the slope under it: the two ways a landing can be off.
       skid: spinErr,
@@ -3106,7 +3141,8 @@ export function trickName(s, verdict) {
   }
 
   if (!parts.length) {
-    if (s.airTime > 1.25 || s.flown > 25) parts.push('BIG AIR');
+    if (s.wall && s.airTime > 0.7) parts.push('WALL AIR');
+    else if (s.airTime > 1.25 || s.flown > 25) parts.push('BIG AIR');
     else return null;
   }
   /* SWITCH is a prefix on the trick, not a trick of its own. It was pushed
