@@ -71,9 +71,19 @@ export function drawPeople(ctx, view, people, mission, mood, time) {
   }
 }
 
-/* A sailing barge seen from the front, under the bridge in the marked channel. */
-export function drawBoat(ctx, view, mission, theme, time) {
-  const { x0, x1, y1 } = mission.clearance, s = view.scale;
+/* A tall ship waits upstream, comes through the open bridge and fades out
+   towards the player. `sail` runs from 0 to 1 on the way. */
+export function drawTallShip(ctx, view, mission, time, sail) {
+  const { x0, x1, top } = mission.lift.ship;
+  ctx.save();
+  ctx.globalAlpha *= Math.min(1, (1 - sail) * 5);
+  drawBoat(ctx, view, mission, time, { x0, x1, y1: top }, 0.84 + 0.42 * sail);
+  ctx.restore();
+}
+
+/* A sailing boat seen from the front. */
+export function drawBoat(ctx, view, mission, time, { x0, x1, y1 } = mission.clearance, size = 1) {
+  const s = view.scale * size;
   const half = Math.min(1.5, (x1 - x0) / 2 - 0.35), mast = y1 - 0.5 - mission.water;
   ctx.save();
   ctx.translate(view.sx((x0 + x1) / 2), view.sy(mission.water + Math.sin(time * 1.3) * 0.05));
@@ -87,7 +97,21 @@ export function drawBoat(ctx, view, mission, theme, time) {
   ctx.beginPath(); ctx.moveTo(-half, 0.9); ctx.lineTo(0, mast - 0.05); ctx.lineTo(half, 0.9); ctx.stroke();
   ctx.lineWidth = 0.05;
   const full = 0.12 * Math.sin(time * 0.8);
-  if (mast > 2) {
+  if (mast > 7) {
+    // Three square sails, smaller towards the top, and a pennant.
+    for (let i = 0; i < 3; i++) {
+      const low = 1.5 + i * (mast - 2.1) / 3, high = low + (mast - 2.1) / 3 - 0.3, wide = half * (1.05 - i * 0.2), narrow = wide * 0.84;
+      ctx.fillStyle = '#f1e3c4';
+      ctx.beginPath(); ctx.moveTo(-narrow, high); ctx.lineTo(narrow, high);
+      ctx.quadraticCurveTo(wide * (1.1 + full), (low + high) / 2, wide, low); ctx.quadraticCurveTo(0, low + 0.42 + full, -wide, low);
+      ctx.quadraticCurveTo(-wide * (1.1 + full), (low + high) / 2, -narrow, high); ctx.closePath(); ctx.fill(); ctx.stroke();
+      if (i < 2) { ctx.strokeStyle = '#c8553d'; ctx.lineWidth = 0.22; ctx.beginPath(); ctx.moveTo(-wide, (low + high) / 2); ctx.quadraticCurveTo(0, (low + high) / 2 - 0.12, wide, (low + high) / 2); ctx.stroke(); }
+      ctx.strokeStyle = '#33241c'; ctx.lineWidth = 0.12;
+      ctx.beginPath(); ctx.moveTo(-narrow - 0.12, high); ctx.lineTo(narrow + 0.12, high); ctx.stroke();
+      ctx.lineWidth = 0.05;
+    }
+    shape('#c8553d', [0, mast], [0.9 + full, mast - 0.16 + full], [0, mast - 0.36]);
+  } else if (mast > 2) {
     ctx.fillStyle = '#f1e3c4';
     ctx.beginPath(); ctx.moveTo(-half * 0.72, mast * 0.86); ctx.lineTo(half * 0.72, mast * 0.86);
     ctx.quadraticCurveTo(half * (0.98 + full), mast * 0.6, half * 0.8, 1.45); ctx.quadraticCurveTo(0, 1.7 + full, -half * 0.8, 1.45);

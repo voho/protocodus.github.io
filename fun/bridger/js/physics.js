@@ -23,7 +23,33 @@ export const MATERIALS = {
   steel: { name: 'Steel', cost: 25, kgPerM: 40, ea: 1.2e8, strength: 110e3, maxLength: 8.5 },
   cable: { name: 'Cable', cost: 12, kgPerM: 5, ea: 1.5e8, strength: 90e3, maxLength: 20.5, tensionOnly: true },
   stone: { name: 'Stone', cost: 16, kgPerM: 170, ea: 2e8, strength: 170e3, tension: 12e3, maxLength: 4.5 },
+  // A hydraulic piston grows by its reach while a drawbridge opens.
+  piston: { name: 'Piston', cost: 40, kgPerM: 45, ea: 1.2e8, strength: 130e3, maxLength: 6, reach: 0.38 },
 };
+
+/* A drawbridge opens, lets the ship through and closes before the vehicle
+   sets off: the seconds each part takes. */
+const LIFT = { start: 0.7, open: 2.8, sail: 2.4, close: 2.6, lock: 0.4 };
+const LIFT_TIME = Object.values(LIFT).reduce((a, b) => a + b);
+const ease = (t) => { const k = Math.max(0, Math.min(1, t)); return k * k * k * (k * (6 * k - 15) + 10); };
+function liftAt(time) {
+  const sailing = LIFT.start + LIFT.open, closing = sailing + LIFT.sail, locking = closing + LIFT.close;
+  return {
+    want: time < closing ? ease((time - LIFT.start) / LIFT.open) : 1 - ease((time - closing) / LIFT.close),
+    sail: Math.max(0, Math.min(1, (time - sailing) / LIFT.sail)),
+    lock: time < LIFT.start ? 1 : Math.max(0, Math.min(1, (time - locking) / LIFT.lock)),
+  };
+}
+/* Whether a segment passes through an upright box. */
+function crossesBox(a, b, { x0, x1, y0, y1 }) {
+  let enter = 0, leave = 1;
+  for (const [p, q, lo, hi] of [[a.x, b.x, x0, x1], [a.y, b.y, y0, y1]]) {
+    if (p === q) { if (p < lo || p > hi) return false; continue; }
+    const t0 = (lo - p) / (q - p), t1 = (hi - p) / (q - p);
+    enter = Math.max(enter, Math.min(t0, t1)); leave = Math.min(leave, Math.max(t0, t1));
+  }
+  return enter <= leave;
+}
 
 /* Axles carry the weight; offsets are metres behind the vehicle's nose. */
 export const VEHICLES = {
@@ -79,7 +105,7 @@ export const WHEEL = Object.fromEntries(Object.entries(SPRITE_AXLES).map(([kind,
 /* Spacing of the contact points along a body's outline (m). */
 const OUTLINE_STEP = 0.3;
 /* How close wreckage gets to a member's centre line before it touches. */
-const THICKNESS = { stone: 0.2, road: 0.06, wood: 0.1, steel: 0.1, cable: 0.04 };
+const THICKNESS = { stone: 0.2, road: 0.06, wood: 0.1, steel: 0.1, cable: 0.04, piston: 0.12 };
 /* The most a contact pushes in one substep (m): deep overlaps resolve over a
    few substeps instead of firing pieces off at hundreds of metres a second. */
 const PUSH = 0.02;
@@ -207,8 +233,11 @@ export function createSim(mission, members, vehicleId = mission.vehicle, { abort
   const anchorKeys = new Set(mission.anchors.map(key));
   const index = new Map();
   const nodes = [];
-  const nodeAt = (p) => {
-    const k = key(p);
+  // The ship has already passed when a load test repeats the crossing.
+  const lift = load === 1 ? mission.lift : null;
+  // The road parts at its split joint: each side gets a joint of its own.
+  const nodeAt = (p, other) => {
+    const k = lift && p[0] === lift.split && p[1] === 0 && other[0] > p[0] ? 'right half' : key(p);
     if (!index.has(k)) {
       index.set(k, nodes.length);
       nodes.push(makeNode(p[0] * CELL, p[1] * CELL, 4, anchorKeys.has(k)));
@@ -217,7 +246,7 @@ export function createSim(mission, members, vehicleId = mission.vehicle, { abort
   };
   const beams = members.map((m) => {
     const mat = MATERIALS[m.mat];
-    const a = nodeAt(m.a), b = nodeAt(m.b);
+    const a = nodeAt(m.a, m.b), b = nodeAt(m.b, m.a);
     const length = memberLength(m);
     nodes[a].mass += mat.kgPerM * length / 2;
     nodes[b].mass += mat.kgPerM * length / 2;
@@ -265,7 +294,10 @@ export function createSim(mission, members, vehicleId = mission.vehicle, { abort
   const contactGroups = [];
   let activeBeams = beams;
   const sim = { nodes, beams, car, time: 0, result: null, settled: false, brokeCount: 0, events: [] };
-  const settle = 1;
+  const settle = lift ? LIFT_TIME : 1;
+  const pistons = lift ? beams.filter((b) => b.mat === 'piston').map((beam) => ({ beam, rest: beam.rest = beam.length, out: 0 })) : [];
+  const halves = lift && [nodes[index.get(key([lift.split, 0]))], nodes[index.get('right half')]];
+  if (lift) sim.lift = { want: 0, sail: 0, lock: 1, gapX: 0, gapY: 0, stuck: false };
 
   function support(x, previousY) {
     if (x <= mission.left || x >= mission.right) return { y: mission.ground(x), beam: -1, t: 0 };
@@ -399,7 +431,8 @@ export function createSim(mission, members, vehicleId = mission.vehicle, { abort
     sim.events.length = 0;
     if (sim.result && sim.time > sim.resultAt + (sim.result === 'win' ? 3 : 8)) { sim.settled = true; return; }
     sim.time += STEP;
-    if (car.state === 'waiting' && sim.time >= settle) car.state = 'driving';
+    if (lift && !sim.result) moveLift();
+    if (car.state === 'waiting' && sim.time >= settle && !sim.result) car.state = 'driving';
     if (car.state === 'driving') {
       car.front += vehicle.speed * STEP;
       const supported = placeVehicle();
@@ -453,6 +486,7 @@ export function createSim(mission, members, vehicleId = mission.vehicle, { abort
         n.x += n.vx * h; n.y += n.vy * h;
       }
       const overloaded = projectMembers(activeBeams, nodes);
+      if (sim.lift?.lock && !sim.lift.stuck) lockHalves();
       for (const link of links) {
         const na = nodes[link.a], nb = nodes[link.b];
         const wa = 1 / na.mass, wb = 1 / nb.mass;
@@ -498,7 +532,7 @@ export function createSim(mission, members, vehicleId = mission.vehicle, { abort
         setWeights();
       }
     }
-    if (!sim.result && sim.time > 60) finish('timeout');
+    if (!sim.result && sim.time > 59 + settle) finish('timeout');
     if (car.bodies) {
       followBodies();
       if (!sim.waterEntry) {
@@ -509,6 +543,41 @@ export function createSim(mission, members, vehicleId = mission.vehicle, { abort
         }
       }
     }
+  }
+
+  function moveLift() {
+    const before = sim.lift, now = liftAt(sim.time);
+    Object.assign(sim.lift = { ...before }, now);
+    if (before.lock === 1 && now.lock === 0) sim.events.push('open');
+    if (before.sail === 0 && now.sail > 0) sim.events.push('sail');
+    if (before.sail < 1 && now.sail === 1) sim.events.push('close');
+    if (before.lock === 0 && now.lock > 0 && halves[0] && halves[1]) {
+      sim.lift.gapX = halves[1].x - halves[0].x; sim.lift.gapY = halves[1].y - halves[0].y;
+      sim.lift.stuck = Math.hypot(sim.lift.gapX, sim.lift.gapY) > 0.8;
+      sim.events.push('lock');
+    }
+    for (const p of pistons) {
+      if (p.beam.broken) continue;
+      const change = now.want - p.out, force = p.beam.smooth / p.beam.strength;
+      // A blocked piston stops pushing before it breaks itself.
+      if (change > 0 ? force < -0.55 : force > 0.55) continue;
+      p.out += Math.max(-STEP, Math.min(STEP, change));
+      p.beam.length = p.rest * (1 + MATERIALS.piston.reach * p.out);
+    }
+    if (now.sail > 0.35 && now.sail < 0.7) {
+      const { x0, x1, top } = lift.ship, box = { x0: x0 + 0.15, x1: x1 - 0.15, y0: mission.water, y1: top };
+      const hit = beams.findIndex((b) => !b.broken && !b.piece && crossesBox(nodes[b.a], nodes[b.b], box));
+      if (hit >= 0) { sim.hit = hit; sim.events.push('impact:0.6'); finish('ship'); }
+    }
+  }
+  /* Bring the two halves of the road together and hold them as one joint. */
+  function lockHalves() {
+    const [a, b] = halves;
+    if (!a || !b) return;
+    const { lock, gapX, gapY } = sim.lift, k = 1 / (a.invMass + b.invMass);
+    const dx = (b.x - a.x - gapX * (1 - lock)) * k, dy = (b.y - a.y - gapY * (1 - lock)) * k;
+    a.x += dx * a.invMass; a.y += dy * a.invMass;
+    b.x -= dx * b.invMass; b.y -= dy * b.invMass;
   }
 
   /* Push a node out of the ground along the slope's normal, with friction. */

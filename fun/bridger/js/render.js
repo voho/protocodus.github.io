@@ -6,7 +6,7 @@ import { DEPTH, LANE, beamWidth, jointRadius, stressColor, drawMember, drawFarSi
 import { drawBackdrop, drawAmbient, drawWeather, drawGround, drawWater } from './scenery.js';
 import { drawVehicle, drawVehicleShadow, drawLamps } from './vehicles.js';
 import { drawEffects } from './effects.js';
-import { drawBoat, drawPeople, gatherPeople } from './people.js';
+import { drawBoat, drawTallShip, drawPeople, gatherPeople } from './people.js';
 import { drawLightning, drawSnowfall, drawStorm } from './weather.js';
 import { makeView } from './camera.js';
 import { drawLaunch, drawVictoryLight, drawVictoryGlow, drawConfetti } from './celebration.js';
@@ -112,6 +112,29 @@ function clearanceMarker(ctx, view, zone, theme) {
   ctx.restore();
 }
 
+/* Where the road parts, the room the ship needs, and how far the bridge
+   opens with the pistons it has now. */
+function liftMarker(ctx, view, { lift, water, deck }, opening) {
+  const x = view.sx(lift.split * CELL), y = view.sy(deck), s = view.scale, { ship } = lift;
+  const dashed = (color, width, dash) => { ctx.setLineDash(dash); for (const [c, w] of [['rgba(20, 30, 36, 0.55)', width + 1.6], [color, width]]) { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.stroke(); } };
+  ctx.save();
+  ctx.lineCap = 'butt';
+  ctx.beginPath(); ctx.roundRect(view.sx(ship.x0), view.sy(ship.top), (ship.x1 - ship.x0) * s, (ship.top - water) * s, 8);
+  dashed(opening?.clear ? '#8ef0a5' : '#ffd469', 1.6, [7, 6]);
+  if (opening) {
+    ctx.beginPath();
+    for (const [ax, ay, bx, by] of opening.lines) { ctx.moveTo(view.sx(ax), view.sy(ay)); ctx.lineTo(view.sx(bx), view.sy(by)); }
+    dashed(opening.clear ? '#8ef0a5' : '#ff8a78', 2.6, [8, 4]);
+  }
+  ctx.setLineDash([]);
+  ctx.fillStyle = '#ffd469'; ctx.strokeStyle = OUTLINE; ctx.lineWidth = 1.6;
+  const r = Math.max(6, s * 0.34);
+  for (const side of [-1, 1]) {
+    ctx.beginPath(); ctx.arc(x + side * r * 0.22, y, r, side < 0 ? Math.PI / 2 : -Math.PI / 2, side < 0 ? Math.PI * 1.5 : Math.PI / 2); ctx.closePath(); ctx.fill(); ctx.stroke();
+  }
+  ctx.restore();
+}
+
 function anchors(ctx, view, mission) {
   const s = anchorHalfSize(view);
   for (const [gx, gy] of mission.anchors) {
@@ -182,7 +205,7 @@ function buildGeometry(state) {
     const ax = view.sx(m.a[0] * CELL), ay = view.sy(m.a[1] * CELL);
     const bx = view.sx(m.b[0] * CELL), by = view.sy(m.b[1] * CELL);
     const peak = state.peakOf?.(m);
-    lines.push({ ax, ay, bx, by, mat: m.mat, member: m, overlay: peak != null ? stressColor(peak) : null, old: isOld(mission, m) });
+    lines.push({ ax, ay, bx, by, mat: m.mat, member: m, base: 0, overlay: peak != null ? stressColor(peak) : null, old: isOld(mission, m) });
     points.set(`${m.a}`, [ax, ay]);
     points.set(`${m.b}`, [bx, by]);
   }
@@ -226,7 +249,7 @@ export function projectTestBridge(view, sim) {
     const a = projected[b.a], end = projected[b.b];
     const line = lines[count++] ??= {};
     line.ax = a[0]; line.ay = a[1]; line.bx = end[0]; line.by = end[1];
-    line.mat = b.mat; line.piece = b.piece; line.rest = b.length * view.scale;
+    line.mat = b.mat; line.piece = b.piece; line.rest = b.length * view.scale; line.base = (b.rest ?? 0) * view.scale;
     // Snapped pieces retain the paint of their original material.
     line.stress = b.piece ? null : b.usage;
     if (!nodes[b.a].fixed && !bridge.seen[b.a]) { bridge.seen[b.a] = 1; joints.push(a); }
@@ -395,11 +418,15 @@ function drawValley(ctx, labelCtx, state) {
   drawPeople(ctx, view, state.scenery.people ??= gatherPeople(mission), mission,
     result === 'win' ? 'cheer' : result ? 'gasp' : 'watch', calm);
   const boat = mission.clearance?.kind === 'channel';
+  // A load test starts after the ship has gone.
+  const sail = building ? 0 : state.sim?.lift?.sail ?? 1, ship = mission.lift && sail < 1;
+  if (ship && sail <= 0.5) drawTallShip(ctx, view, mission, calm, sail);
   paint(ctx, 'far');
-  if (boat) drawBoat(ctx, view, mission, theme, calm);
+  if (boat) drawBoat(ctx, view, mission, calm);
   vehicle(ctx);
   drawEffects(ctx, view, state.particles, true);
   paint(ctx, 'near');
+  if (ship && sail > 0.5) drawTallShip(ctx, view, mission, calm, sail);
   const glow = (target) => {
     if (state.celebration) drawVictoryGlow(target, view, mission, state.sim, state.celebration, state.reducedMotion);
   };
@@ -428,6 +455,8 @@ function drawValley(ctx, labelCtx, state) {
     ctx.stroke();
     ctx.restore();
   }
+
+  if (building && mission.lift) liftMarker(ctx, view, mission, state.opening);
 
   if (state.mark && !state.drag) {
     const x = view.sx(state.mark.x), y = view.sy(state.mark.y);

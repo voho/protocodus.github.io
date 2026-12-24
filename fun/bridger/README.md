@@ -8,7 +8,7 @@ on the drawing while you rebuild.
 
 ## The Journey
 
-A first visit starts at level 1 of the Journey: thirty-six rivers in six regions, reached
+A first visit starts at level 1 of the Journey: forty-two rivers in seven regions, reached
 through the map button (or `#journey-12`). Each region adds something: wood and
 triangles, steel and cable, stone arches and snow, wind, then earthquakes and a rocket.
 
@@ -20,6 +20,10 @@ triangles, steel and cable, stone arches and snow, wind, then earthquakes and a 
 - **Repair jobs.** In the last region part of a bridge already stands. Those mossy beams
   cost nothing while they stay where they are, even when a new beam cuts them in two.
   Moving one or changing its material means buying it (`isOld` in `js/mission.js`).
+- **Drawbridges.** In the last region a ship is taller than the road. The road parts at a
+  split joint, pistons grow by 38% to lift it (`moveLift` in `js/physics.js`), the ship passes,
+  the halves lock again and the traffic crosses. While you build, dashed lines show where
+  the open bridge will end up, green when the ship fits.
 - **Replay.** After a collapse, Replay runs the same crossing again from just before the
   first beam broke, slowly and close up, with that beam's strain beside it.
 - **River of the day.** Crossing it on days in a row builds a streak, shown on the map.

@@ -1,4 +1,4 @@
-/* The Journey: thirty-six rivers in six regions, each adding something new.
+/* The Journey: forty-two rivers in seven regions, each adding something new.
    Terrain comes from the level's seed; tools/bake-journey.mjs picks the seed
    and proves a cheap and a sturdy bridge for every level. */
 import { createRng } from '../../shared/rng.js';
@@ -7,6 +7,7 @@ import { createTerrain, buildCost, chooseClearance, roadDeck } from './mission.j
 import proofs from './journey-catalog.js';
 
 const W = ['wood'], WS = ['wood', 'steel'], WSC = ['wood', 'steel', 'cable'], ALL = ['wood', 'steel', 'cable', 'stone'];
+const WP = ['wood', 'piston'], WSP = ['wood', 'steel', 'piston'], WSCP = ['wood', 'steel', 'cable', 'piston'];
 
 export const REGIONS = [
   { name: 'Green Hills', note: 'Wood and triangles', levels: [
@@ -58,6 +59,15 @@ export const REGIONS = [
     { name: 'Frozen Works', theme: 'snow', vehicle: 'truck', span: 8, water: -6, feature: 'none', hazard: { kind: 'snow', load: 90 }, ruin: 'frame', materials: ALL, tip: 'Snow lies on the old frame too. Brace it before it folds.' },
     { name: 'Last Train Home', theme: 'city', vehicle: 'train', span: 10, water: -5.8, feature: 'island', hazard: { kind: 'quake', force: 5 }, ruin: 'ends', materials: ALL, tip: 'Old ends, a shaking middle and a full train. Tie them together.' },
   ] },
+  { name: 'Tall Ships', note: 'Bridges that open', levels: [
+    { name: 'Raise the Road', theme: 'canadian-forest', vehicle: 'car', span: 6, water: -6.6, bolts: 2, feature: 'none', lift: { split: 4, leaf: 'left' }, materials: WP, tip: 'The ship is taller than the road. Pistons grow while the bridge opens, so push the long half up from the lower bolt.',
+      guide: [{ a: [0, -2], b: [2, 0], mat: 'piston' }] },
+    { name: 'Two Leaves', theme: 'valley', vehicle: 'car', span: 8, water: -6.6, bolts: 2, feature: 'none', lift: { split: 4, leaf: 'both' }, materials: WP, tip: 'The road parts in the middle. Each half needs a piston and stiff triangles.' },
+    { name: 'Customs House', theme: 'city', vehicle: 'truck', span: 7, water: -6.8, bolts: 2, feature: 'none', lift: { split: 3, leaf: 'right' }, materials: WSP, tip: 'Once closed, a piston is also a strong post. Let it carry the truck.' },
+    { name: 'Trade Winds', theme: 'tropical-island', vehicle: 'bus', span: 6, water: -6.8, bolts: 2, feature: 'none', hazard: { kind: 'wind', force: 500 }, lift: { split: 3, leaf: 'both' }, materials: WSCP, tip: 'An open leaf catches the wind like a sail. Keep it small and stiff.' },
+    { name: 'Ice Harbour', theme: 'snow', vehicle: 'convoy', span: 7, water: -7, bolts: 2, feature: 'none', hazard: { kind: 'snow', load: 40 }, lift: { split: 4, leaf: 'right' }, materials: WSCP, tip: 'The pistons lift the snow as well. Leave out every beam that only rests.' },
+    { name: 'Grand Opening', theme: 'city', vehicle: 'train', span: 6, water: -7.2, bolts: 2, feature: 'none', lift: { split: 3, leaf: 'both' }, materials: WSCP, tip: 'One ship, one train, one bridge that serves them both.' },
+  ] },
 ];
 export const LEVELS = REGIONS.flatMap((region, r) => region.levels.map((level) => ({ ...level, region: r })))
   .map((level, i) => ({ ...level, index: i, seed: `journey-${i + 1}` }));
@@ -74,10 +84,16 @@ export function levelTerrain(level, attempt) {
     terrain.clearance = chooseClearance(terrain, level.clearance, rng);
     if (!terrain.clearance) return null;
   }
+  if (level.lift) {
+    // The ship passes over the opened half, or down the middle of two.
+    const { split, leaf } = level.lift, middle = split * CELL + { left: -1.8, both: 0, right: 1.8 }[leaf];
+    for (let x = middle - 1.6; x <= middle + 1.6; x += 0.2) if (terrain.ground(x) > terrain.water - 0.3) return null;
+    terrain.lift = { split, leaf, ship: { x0: middle - 1.7, x1: middle + 1.7, top: terrain.deck + 5 } };
+  }
   return { ...terrain, seed: level.seed, materials: level.materials, hazard: level.hazard ?? null, level };
 }
 
-const MATS = ['wood', 'steel', 'cable', 'stone'];
+const MATS = ['wood', 'steel', 'cable', 'stone', 'piston'];
 export const packDesign = (members) => members.filter((m) => m.mat !== 'road').flatMap((m) => [...m.a, ...m.b, MATS.indexOf(m.mat)]);
 export function unpackDesign(mission, packed) {
   const members = [...roadDeck(mission)];

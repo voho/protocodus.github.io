@@ -93,9 +93,25 @@ export async function checkJourney(browser, origin) {
     assert.ok(await page.evaluate((i) => bridger.sim.beams[i].broken, collapse), 'the replay breaks the same beam');
     await page.click('[data-action="test"]');
 
+    // A drawbridge opens for the ship and closes again before the car sets off.
+    await page.evaluate((hash) => { location.hash = hash; }, '#journey-37');
+    await page.waitForFunction(() => bridger.mission.seed === 'journey-37' && bridger.mission.lift);
+    assert.ok(await page.locator('[data-tool="piston"]').isVisible());
+    await page.click('[data-action="solution"]');
+    await page.waitForFunction(() => bridger.members.some((m) => m.mat === 'piston'));
+    await page.click('[data-action="test"]');
+    await page.waitForFunction(() => bridger.sim.lift.sail > 0.4, null, { timeout: 30000 });
+    assert.ok(await page.evaluate(() => Math.max(...bridger.sim.nodes.map((n) => n.y)) > 4), 'the road stands up while the ship passes');
+    await page.waitForFunction(() => bridger.sim.car.state === 'driving', null, { timeout: 30000 });
+    assert.ok(await page.evaluate(() => bridger.sim.lift.lock === 1 && !bridger.sim.lift.stuck), 'the road is whole again before the car sets off');
+    await page.click('[data-action="test"]');
+    await page.evaluate((hash) => { location.hash = hash; }, '#journey-6');
+    await page.waitForFunction(() => bridger.mission.seed === 'journey-6');
+    assert.equal(await page.locator('[data-tool="piston"]').isVisible(), false);
+
     await page.keyboard.press('j');
     const levels = page.locator('[data-level]');
-    assert.equal(await levels.count(), 36);
+    assert.equal(await levels.count(), 42);
     assert.equal(await page.locator('[data-level]:enabled').count(), 4, 'one cleared river leaves three more open');
     await page.locator('[data-level="1"]').click();
     await page.waitForFunction(() => bridger.mission.seed === 'journey-2');
@@ -120,7 +136,7 @@ export async function checkJourney(browser, origin) {
     await page.reload();
     await page.waitForSelector('body.ready');
     await page.keyboard.press('j');
-    assert.match(await page.locator('[data-map-total]').textContent(), /^1 of 108/, 'stars survive a reload');
+    assert.match(await page.locator('[data-map-total]').textContent(), /^1 of 126/, 'stars survive a reload');
     await page.click('[data-action="daily"]');
     await page.waitForFunction(() => /^v3-20\d{6}$/.test(bridger.mission.seed));
     assert.ok(await page.locator('.segmented').isVisible(), 'free rivers let the player choose a budget');

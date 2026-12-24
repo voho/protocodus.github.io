@@ -4,7 +4,7 @@
 import { createRng } from '../../shared/rng.js';
 import { drawSnowLoad } from './weather.js';
 
-export const WIDTH = { road: 0.5, wood: 0.32, steel: 0.32, cable: 0.09, stone: 0.62 };
+export const WIDTH = { road: 0.5, wood: 0.32, steel: 0.32, cable: 0.09, stone: 0.62, piston: 0.4 };
 export const beamWidth = (view, mat) => Math.max(mat === 'cable' ? 1.9 : 3, WIDTH[mat] * view.scale);
 export const jointRadius = (view) => Math.max(2.65, view.scale * 0.16);
 /* The far side of the bridge, in metres up and to the right of the near one. */
@@ -30,6 +30,7 @@ const PAINT = {
   steel: { edge: '#2f4247', body: ['#d5dfdd', '#6f878c', '#8da3a6'], line: '#44585e', shine: '#eef4f0' },
   cable: { edge: '#2f3c3a', body: ['#a9b5ae', '#79877f', '#5b6a64'], line: '#3c4a46', shine: '#d6dccd' },
   stone: { edge: '#4c463d', body: ['#d8cdb6', '#b3a78f', '#8c8170'], line: '#675d4f', shine: '#ece2cb' },
+  piston: { edge: '#4a3516', body: ['#ffd36b', '#e5a02c', '#a96c16'], line: '#7a4d10', shine: '#fff0c0' },
   road: { edge: '#393d3b', body: ['#c3bda8', '#99927f', '#77715f'], line: '#5f5b4e', shine: '#dcd6c2' },
 };
 const PALE = { edge: '#3a4540', body: ['#ffffff', '#f4f4f4', '#cfcfcf'], line: '#9a9a9a', shine: '#ffffff' };
@@ -80,7 +81,7 @@ function paintMember(c, mat, length, w, tone) {
     return;
   }
 
-  if (mat === 'steel') {
+  if (mat === 'steel' || mat === 'piston') {
     // A rolled I-section: bright flanges, a shaded web, stiffeners and rivets.
     const flange = Math.max(1.1, w * 0.2);
     c.fillStyle = tone.edge; box(-edge, -half - edge, length + 2 * edge, w + 2 * edge, w * 0.12); c.fill();
@@ -214,9 +215,29 @@ function memberSprite(mat, length, w, tint, back, scale, night, zoom, old) {
   return sprite;
 }
 
+/* A barrel fixed at the lower joint and a polished rod that slides out of it. */
+function drawPiston(ctx, view, line, d, back, night) {
+  const up = line.ay < line.by, [x, y, ex, ey] = up ? [line.bx, line.by, line.ax, line.ay] : [line.ax, line.ay, line.bx, line.by];
+  const w = beamWidth(view, 'piston'), barrel = (line.base || d) * 0.66, tone = PAINT.piston;
+  const box = (fill, x0, h, length, r) => { ctx.fillStyle = fill; ctx.beginPath(); ctx.roundRect(x0, -h / 2, length, h, r); ctx.fill(); };
+  const bar = (h, [top, middle, low]) => { const g = ctx.createLinearGradient(0, -h / 2, 0, h / 2); g.addColorStop(0, top); g.addColorStop(0.4, middle); g.addColorStop(1, low); return g; };
+  ctx.save();
+  ctx.translate(x, y); ctx.rotate(Math.atan2(ey - y, ex - x));
+  box('#2c3537', barrel - w, w * 0.5, d - barrel + w, w * 0.2);
+  box(bar(w * 0.36, ['#ffffff', '#b9c6ca', '#6d7d83']), barrel - w, w * 0.36, d - barrel + w, w * 0.15);
+  box(tone.edge, 0, w * 1.12, barrel, w * 0.3);
+  box(bar(w, tone.body), w * 0.06, w, barrel - w * 0.12, w * 0.25);
+  if (line.stress != null) { ctx.globalAlpha = 0.85; box(stressColor(line.stress), w * 0.9, w * 0.5, barrel - w * 1.8, w * 0.2); ctx.globalAlpha = 1; }
+  box(tone.line, barrel - w * 0.7, w * 1.24, w * 0.62, w * 0.16);
+  box(tone.line, w * 0.25, w * 1.2, w * 0.4, w * 0.16);
+  if (back || (night && line.stress == null)) { ctx.globalAlpha = 0.42; box('#1a2434', 0, w * 1.24, d, w * 0.2); }
+  ctx.restore();
+}
+
 export function drawMember(ctx, view, line, back = false, night = '') {
   const dx = line.bx - line.ax, dy = line.by - line.ay, d = Math.hypot(dx, dy);
   if (!d) return;
+  if (line.mat === 'piston' && !line.piece) { drawPiston(ctx, view, line, d, back, night); return; }
   const w = beamWidth(view, line.mat), rest = line.rest || d, pixels = view.pixels || 1;
   const sprite = memberSprite(line.mat, rest, w, line.stress ?? null, back, pixels, night, `${pixels}:${view.scale}`, line.old);
   ctx.save();

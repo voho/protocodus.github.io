@@ -7,7 +7,7 @@ import { availableParallelism } from 'node:os';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 
 const file = new URL('../js/journey-catalog.js', import.meta.url);
-const TOTAL = 36, SECONDS = Number(process.env.SECONDS ?? 40);
+const TOTAL = 42, SECONDS = Number(process.env.SECONDS ?? 40);
 
 if (isMainThread) {
   let old = [];
@@ -27,7 +27,7 @@ if (isMainThread) {
 } else {
   const { createRng } = await import('../../shared/rng.js');
   const { createSim, bridgeCost } = await import('../js/physics.js');
-  const { buildCost, design, strengthen, memberProblem, pairKey, startMembers } = await import('../js/mission.js');
+  const { buildCost, design, strengthen, memberProblem, pairKey, roadDeck, startMembers } = await import('../js/mission.js');
   const { LEVELS, levelTerrain, packDesign, SOLID } = await import('../js/journey.js');
 
   const drive = (mission, members) => {
@@ -65,6 +65,28 @@ if (isMainThread) {
     return best;
   };
 
+  /* A drawbridge: each half is a truss hinged on its bank. A half that opens
+     stands on a piston, the other one on braces from the lower bolt. */
+  const bascule = (mission, rng) => {
+    const { split, leaf } = mission.lift, n = mission.span, members = roadDeck(mission);
+    const strong = mission.materials.includes('steel') && rng.chance(0.5) ? 'steel' : 'wood';
+    const add = (a, b, mat = strong) => { const m = { a, b, mat }; if (!memberProblem(mission, members, m)) members.push(m); };
+    for (const [bank, dir, side] of [[0, 1, 'left'], [n, -1, 'right']]) {
+      const size = Math.abs(split - bank), at = (i, y = 0) => [bank + dir * i, y], foot = mission.anchors.find((a) => a[0] === bank && a[1] < 0);
+      for (const h of rng.pick([[-1], [1], [2], [-1, 1], [1, 1]])) {
+        const last = size - (rng.chance(0.4) ? 2 : 1);
+        for (let i = 1; i <= last; i++) {
+          add(i === 1 ? at(0) : at(i - 1, h), at(i, h)); add(at(i), at(i, h));
+          if (i > 1 && rng.chance(0.5)) add(at(i - 1), at(i, h)); else add(at(i - 1, h), at(i));
+        }
+        add(at(last, h), at(last + 1)); if (last + 1 < size) add(at(last, h), at(size));
+      }
+      if (leaf === side || leaf === 'both') add(foot, rng.pick([at(1), at(2), at(2), at(1, -1), at(1, 1), at(2, -1)]), 'piston');
+      else for (const p of [at(1), at(1, -1), at(2), at(2, -1)]) if (rng.chance(0.6)) add(foot, p);
+    }
+    return { members, kind: 'bascule' };
+  };
+
   /* What an earlier builder left of a proven bridge. */
   const ruinOf = (mission, members, kind) => members.filter((m) => {
     if (m.mat === 'road') return false;
@@ -90,8 +112,8 @@ if (isMainThread) {
       const mission = levelTerrain(level, attempt);
       if (!mission) continue;
       const rng = createRng(`${level.seed}:bake:${attempt}`), found = [];
-      for (let i = 0; i < 90 && Date.now() - started < SECONDS * 1000 * (attempt + 1); i++) {
-        const draft = design(mission, rng, i < 9 ? ['warren', 'bowstring', 'fan'][i % 3] : undefined);
+      for (let i = 0; i < (mission.lift ? 4000 : 90) && found.length < 60 && Date.now() - started < SECONDS * 1000 * (attempt + 1); i++) {
+        const draft = mission.lift ? bascule(mission, rng) : design(mission, rng, i < 9 ? ['warren', 'bowstring', 'fan'][i % 3] : undefined);
         const members = draft && strengthen(mission, draft.members);
         if (!members) continue;
         const peak = drive(mission, members);
@@ -105,8 +127,8 @@ if (isMainThread) {
       const low = bridgeCost(cheapest.members), first = bridgeCost(found[0].members);
       const thrift = Math.ceil(low * 1.08 / 10) * 10;
       let budget = Math.max(Math.ceil(low * (index < 6 ? 1.75 : index < 18 ? 1.6 : 1.5) / 10) * 10, Math.ceil(first * 1.05 / 10) * 10);
-      const sturdy = improve(mission, found.find((d) => d.peak <= 0.75) ?? found.reduce((a, b) => (b.peak < a.peak ? b : a)), rng, Date.now() + SECONDS * 300, (m, peak) => Math.max(peak, 0.55) * 4000 + bridgeCost(m) * 0.35);
-      if (sturdy.peak > SOLID - 0.04) continue;
+      const sturdy = improve(mission, found.find((d) => d.peak <= 0.75) ?? found.reduce((a, b) => (b.peak < a.peak ? b : a)), rng, Date.now() + SECONDS * (mission.lift ? 1200 : 300), (m, peak) => Math.max(peak, 0.55) * 4000 + bridgeCost(m) * 0.35);
+      if (sturdy.peak > SOLID - 0.04) { console.log(`${index + 1}: attempt ${attempt} found ${found.length}, cheapest ${low}, best strain ${sturdy.peak.toFixed(2)}`); continue; }
       if (level.ruin) {
         const job = repairJob(mission, level, index, attempt, sturdy, rng);
         if (!job) continue;

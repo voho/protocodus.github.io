@@ -37,7 +37,7 @@ const confirmDialog = $('[data-dialog="confirm"]');
 const undoButton = $('[data-action="undo"]');
 const testLabel = $('[data-test-label]');
 const DIFFICULTIES = ['easy', 'medium', 'hard'];
-const TOOLS = ['wood', 'steel', 'cable', 'stone', 'move', 'erase'];
+const TOOLS = ['wood', 'steel', 'cable', 'stone', 'move', 'erase', 'piston'];
 const money = (n) => `$${Math.round(n).toLocaleString('en-US')}`;
 const read = (name) => { try { return localStorage.getItem(`bridger-${name}`); } catch { return null; } };
 const store = (name, value) => { try { localStorage.setItem(`bridger-${name}`, value); } catch { /* private mode */ } };
@@ -55,8 +55,8 @@ let members = [], undoStack = [], redoStack = [], roadGaps = [], tool = 'wood', 
 let joints = [], sites = [];
 let mode = 'build', sim = null, simClock = 0, resultShown = false, drawnBroken = new Set();
 let celebration = null, vehicleGone = false;
-let peaks = new Map(), weak = null, weakAt = 0, replay = null, started = false, startedAt = 0;
-let recentSolutions = [], picture = null;
+let peaks = new Map(), weak = null, weakAt = 0, breakWord = 'Broke first', replay = null, started = false, startedAt = 0;
+let recentSolutions = [], picture = null, opening = null;
 let pointer = null, hover = null, drag = null, focus = null;
 const camera = createCamera(), effects = createEffects();
 let settleTimer = 0, pace = 1, slow = 0, shake = 0, bolt = null, lastBolt = 0;
@@ -130,12 +130,12 @@ async function load(nextDifficulty, nextSeed, pushRiver = false, design = '') {
     const hazardNote = $('[data-hazard-note]');
     hazardNote.hidden = !mission.hazard;
     hazardNote.textContent = mission.hazard ? HAZARD_NOTES[mission.hazard.kind](mission.hazard) : '';
-    for (const mat of ['wood', 'steel', 'cable', 'stone']) $(`[data-tool="${mat}"]`).hidden = !!mission.materials && !mission.materials.includes(mat);
+    for (const mat of ['wood', 'steel', 'cable', 'stone', 'piston']) $(`[data-tool="${mat}"]`).hidden = mission.materials ? !mission.materials.includes(mat) : mat === 'piston';
     if ($(`[data-tool="${tool}"]`).hidden) setTool('wood');
     const rule = mission.clearance;
     const note = $('[data-clearance-note]');
-    note.hidden = !rule;
-    note.textContent = !rule ? '' : rule.kind === 'channel'
+    note.hidden = !rule && !mission.lift;
+    note.textContent = !rule ? 'A tall ship has to pass first.' : rule.kind === 'channel'
       ? 'Keep the marked channel clear for boats.'
       : `Build no higher than ${rule.y0 - mission.deck} m above the road.`;
     if (!keepBridge) {
@@ -254,7 +254,8 @@ let guide = null;
 function updateGuide() {
   const steps = cleared(seed) ? null : mission.level?.guide;
   guide = steps?.find((g) => !members.some((m) => pairKey(m) === pairKey(g))) ?? null;
-  $('.go').classList.toggle('urge', !!steps && !guide);
+  $('.go').classList.toggle('urge', !!steps && !guide && !steps[0].mat);
+  $('[data-tool="piston"]').classList.toggle('urge', !!guide?.mat && tool !== guide.mat);
 }
 
 function showCost() {
@@ -306,7 +307,7 @@ const PROBLEMS = {
 };
 
 const HAZARD_NOTES = {
-  snow: ({ load }) => `Heavy snow adds ${load} kg to every metre.`,
+  snow: ({ load }) => `${load < 50 ? 'Light' : 'Heavy'} snow adds ${load} kg to every metre.`,
   wind: () => 'Strong gusts push and lift the bridge.',
   quake: () => 'Earthquakes shake the ground.',
 };
@@ -371,6 +372,7 @@ function reachTarget(drag, px, py) {
 /* ---------- building ---------- */
 
 function pieces(m, points) {
+  if (m.mat === 'piston') return [m];
   const inside = points.map((p) => ({ p, t: along(m, p) }))
     .filter(({ t }) => t > 1e-6 && t < 1 - 1e-6)
     .sort((a, b) => a.t - b.t);
@@ -420,6 +422,7 @@ function setTool(next, moveFocus = false) {
     b.tabIndex = selected ? 0 : -1;
     if (selected && moveFocus) b.focus();
   });
+  if (mission) updateGuide();
 }
 
 function erase(px, py, replaceLastEdit) {
@@ -628,7 +631,22 @@ function cancelDrag() {
 
 /* ---------- testing ---------- */
 
+/* Where the parts of a drawbridge end up when it opens, and whether the ship
+   gets past them. */
+function previewOpening() {
+  if (!members.some((m) => m.mat === 'piston')) return null;
+  const trial = createSim(mission, members), start = trial.nodes.map(({ x, y }) => [x, y]);
+  while (!trial.result && trial.lift.sail < 0.7) trial.step();
+  const moved = (i) => Math.hypot(trial.nodes[i].x - start[i]?.[0], trial.nodes[i].y - start[i]?.[1]) > 0.4;
+  return {
+    clear: !trial.result && !trial.brokeCount,
+    lines: trial.beams.filter((b) => !b.broken && !b.piece && (moved(b.a) || moved(b.b)))
+      .map((b) => [trial.nodes[b.a].x, trial.nodes[b.a].y, trial.nodes[b.b].x, trial.nodes[b.b].y]),
+  };
+}
+
 function prepareTest() {
+  opening = mission.lift ? previewOpening() : null;
   preparedSim = createSim(mission, members);
   parked = preparedSim.car;
   if (view) projectTestBridge(view, preparedSim);
@@ -675,10 +693,10 @@ function replayBreak() {
   const b = sim.beams[replay.beam], na = sim.nodes[b.a], nb = sim.nodes[b.b];
   if (!reducedMotion.matches) camera.aim({ k: Math.max(2.1, testFrame().k * 1.5), x: (na.x + nb.x) / 2, y: (na.y + nb.y) / 2 }, 5);
 }
-const weakMark = () => ({ x: (weak.a[0] + weak.b[0]) / 2 * CELL, y: (weak.a[1] + weak.b[1]) / 2 * CELL, text: 'Broke first' });
+const weakMark = () => ({ x: (weak.a[0] + weak.b[0]) / 2 * CELL, y: (weak.a[1] + weak.b[1]) / 2 * CELL, text: breakWord });
 function replayMark() {
   const b = sim.beams[replay.beam], na = sim.nodes[b.a], nb = sim.nodes[b.b];
-  return { x: (na.x + nb.x) / 2, y: (na.y + nb.y) / 2, text: b.broken ? 'Broke first' : `${Math.round(b.usage * 100)}% strain` };
+  return { x: (na.x + nb.x) / 2, y: (na.y + nb.y) / 2, text: b.broken || sim.hit === replay.beam ? breakWord : breakWord === 'Hit the ship' ? 'In the way' : `${Math.round(b.usage * 100)}% strain` };
 }
 
 /* The load test drives the same vehicle across with ever more weight on it,
@@ -766,6 +784,14 @@ function stepTest(dt) {
         sound.splash(mass, speed, pan);
         if (!reducedMotion.matches) effects.splash(x, mission.water, speed);
       }
+      if (event === 'open' || event === 'close') sound.hydraulics(2.6);
+      if (event === 'sail') sound.horn('ship');
+      if (event === 'lock') sound.thud(0.35);
+      if (sim.hit >= 0 && sim.result === 'ship' && !resultShown) {
+        weak = members[sim.hit]; weakAt = sim.time; breakWord = 'Hit the ship';
+        sound.thud(0.8);
+        if (!reducedMotion.matches) shake = 0.6;
+      }
       if (event === 'fall') { sound.engine(false); dramatize(); }
       if (event.startsWith('impact:') && sim.car.axles[0].y > mission.water) {
         const strength = Number(event.slice(7));
@@ -796,7 +822,7 @@ function stepTest(dt) {
     if (b.broken && !drawnBroken.has(i)) {
       drawnBroken.add(i);
       // A crash breaks whatever is near it, which says nothing about weak spots.
-      if (sim.result !== 'collision' && !weak && members[i]) { weak = members[i]; weakAt = sim.time; }
+      if (sim.result !== 'collision' && !weak && members[i]) { weak = members[i]; weakAt = sim.time; breakWord = 'Broke first'; }
       const na = sim.nodes[b.a], nb = sim.nodes[b.b];
       sound.snap(b.mat);
       if (!reducedMotion.matches) {
@@ -848,6 +874,7 @@ function testFrame() {
   const { base } = camera;
   let top = 3.6;
   for (const m of members) top = Math.max(top, m.a[1] * CELL, m.b[1] * CELL);
+  if (mission.lift && !ballast) top = Math.max(top, 7.5);
   const low = Math.max(mission.bed, mission.water - 2.6), narrow = base.width < 600;
   // The people watching stand in the first metres of the far bank.
   const x0 = mission.left - (narrow ? 3 : 6.5), x1 = mission.right + (narrow ? 4.6 : 6);
@@ -917,7 +944,9 @@ function finishTest(result) {
     document.body.classList.toggle('failed', !!weak);
     if (replay) return;
     setTimeout(() => {
-      if (sim === finishedSim) toast(result === 'collision' && built() && !weak
+      if (sim === finishedSim) toast(result === 'ship' ? 'The ship hit your bridge. Open it wider, or clear the beams in its way.'
+        : sim.lift?.stuck ? 'The two halves of the road did not meet again. Stiffen them with triangles.'
+        : result === 'collision' && built() && !weak
         ? `The ${name} hit an obstacle. Check for low beams or fallen pieces in its path.`
         : roadGaps.length ? 'The road has a gap. Drag along the dashed deck line to restore the missing road.'
         : !built() ? `The road can't hold the ${name} on its own. Draw beams from the red bolts to support it.`
@@ -992,7 +1021,7 @@ function paintFrame() {
     mission, view: shot.view, live: jolt ? joltShot(shot, jolt) : shot.live, screen: shot.screen, base: camera.base,
     time, theme, scenery, mode, members, roadGaps, sim, parked, particles: effects.list, focus,
     drag: drag?.move ? null : drag, grabbed: drag?.move ? drag : null, mirror, guide: drag ? null : guide,
-    celebration: celebration && (celebration.elapsed < effectLength || celebration.launch) ? celebration : null,
+    opening, celebration: celebration && (celebration.elapsed < effectLength || celebration.launch) ? celebration : null,
     vehicleGone, reducedMotion: reducedMotion.matches,
     hover: hover?.beam?.broken ? null : hover,
     mark: replay && sim ? replayMark() : mode === 'build' && members.includes(weak) ? weakMark() : null, touch: drag && pointer?.moved ? pointer.touch : null, bolt, peaks, peakOf: (m) => peaks.get(peakKey(m)),
@@ -1272,7 +1301,7 @@ document.addEventListener('keydown', (event) => {
     return;
   }
   if (event.repeat) return;
-  if (/^[1-6]$/.test(k)) setTool(TOOLS[Number(k) - 1], !!material);
+  if (/^[1-7]$/.test(k)) setTool(TOOLS[Number(k) - 1], !!material);
   else if (k === 'e') setTool('erase', !!material);
   else if (k === 'x') actions.mirror();
   else if (k === 'j') actions.map();

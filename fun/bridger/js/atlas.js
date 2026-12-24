@@ -12,7 +12,7 @@ export const starRow = (stars) => `<span class="star-row" aria-hidden="true">${s
 export const HAZARDS = { snow: 'Heavy snow', wind: 'Strong wind', quake: 'Earthquakes' };
 
 const stopHeight = (i) => [62, 42, 58, 36, 54, 40][i];
-const FACES = ['valley', 'desert', 'snow', 'tropical-island', 'city', 'forest'];
+const FACES = ['valley', 'desert', 'snow', 'tropical-island', 'city', 'forest', 'canadian-forest'];
 function paintRegion(canvas, theme) {
   const img = image(THEMES[theme].sky), ctx = canvas.getContext('2d');
   const { width, height } = canvas, k = Math.max(width / img.width, height / img.height);

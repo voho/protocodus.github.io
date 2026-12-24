@@ -492,6 +492,12 @@ export function createSound() {
       far.connect(side).connect(mix);
       animals[call]({ output: far, gain: 0.8 + Math.random() * 0.7 });
     },
+    /* Oil under pressure while the pistons move for `seconds`. */
+    hydraulics(seconds) {
+      noise({ duration: seconds, gain: 0.13, filter: 420, to: 640, type: 'bandpass', q: 1.6, attack: 0.5 });
+      tone({ type: 'sawtooth', freq: 62, to: 84, duration: seconds, gain: 0.05, attack: 0.6 });
+      noise({ duration: 0.5, gain: 0.1, filter: 3000, to: 900, type: 'bandpass', at: seconds - 0.2 });
+    },
     launch() {
       noise({ duration: 4.4, gain: 0.5, filter: 130, to: 420, at: 0, attack: 0.7 });
       noise({ duration: 3.8, gain: 0.09, filter: 900, to: 240, type: 'bandpass', q: 0.6, at: 0.5, attack: 0.5 });
@@ -532,7 +538,8 @@ export function createSound() {
         }
       } else if (id === 'bike') {
         for (const at of [0, 0.09, 0.18, 0.42, 0.51, 0.6]) for (const [freq, gain] of [[2093, 0.05], [3322, 0.03], [5030, 0.012]]) tone({ freq, duration: 0.42, gain, at, output: position });
-      } else if (id === 'truck' || id === 'rocket') chord(id === 'rocket' ? [139, 175, 208] : [185, 233], 0, 0.42, 0.13, 'sawtooth', 900);
+      } else if (id === 'ship') chord([98, 147, 196], 0, 1.1, 0.2, 'sawtooth', 520);
+      else if (id === 'truck' || id === 'rocket') chord(id === 'rocket' ? [139, 175, 208] : [185, 233], 0, 0.42, 0.13, 'sawtooth', 900);
       else for (const [at, duration] of id === 'bus' ? [[0, 0.34]] : [[0, 0.09], [0.17, 0.16]]) chord(id === 'bus' ? [294, 370] : [392, 494], at, duration, 0.1);
     },
     star(index) {

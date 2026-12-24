@@ -3,13 +3,13 @@
 // move tools only ever produce legal bridges.
 import assert from 'node:assert/strict';
 import { VEHICLES, MATERIALS, bridgeCost, createSim, key } from '../js/physics.js';
-import { buildCost, memberProblem, pairKey, startMembers } from '../js/mission.js';
+import { buildCost, memberProblem, pairKey, roadDeck, startMembers } from '../js/mission.js';
 import { LEVELS, REGIONS, levelMission, starsFor } from '../js/journey.js';
 import { wildMission } from '../js/wild.js';
 import { mirrorMember, moveJoint } from '../js/edit.js';
 
-assert.equal(LEVELS.length, 36);
-assert.equal(new Set(LEVELS.map((l) => l.name)).size, 36, 'every level has its own name');
+assert.equal(LEVELS.length, 42);
+assert.equal(new Set(LEVELS.map((l) => l.name)).size, 42, 'every level has its own name');
 for (const id of Object.keys(VEHICLES)) assert.ok(LEVELS.some((l) => l.vehicle === id), `${id} appears in the Journey`);
 for (const mat of ['wood', 'steel', 'cable', 'stone']) assert.ok(LEVELS.some((l) => l.materials.includes(mat)));
 
@@ -51,6 +51,13 @@ assert.equal(buildCost(repair, [{ ...beam, b: half }, { ...beam, a: half }]), 0)
 assert.ok(buildCost(repair, [{ ...beam, mat: 'steel' }]) > 0);
 assert.ok(buildCost(repair, [{ ...beam, b: [beam.b[0], beam.b[1] - 1] }]) > 0);
 
+// A drawbridge: closed supports block the ship, and its piston has no use elsewhere.
+const harbour = levelMission(36), blocked = createSim(harbour, roadDeck(harbour).concat(harbour.reference.filter((m) => m.mat !== 'road' && m.mat !== 'piston'), { a: [0, -2], b: [1, 0], mat: 'steel' }));
+blocked.run();
+assert.equal(blocked.result, 'ship', 'a bridge that stays shut stops the ship');
+assert.ok(harbour.pool.every((d) => d.members.some((m) => m.mat === 'piston')));
+assert.equal(memberProblem(levelMission(8), [], { a: [0, 0], b: [1, 1], mat: 'piston' }), 'material');
+
 // Mirroring twice gives the same member back.
 const mission = levelMission(1), truss = mission.pool[0].members;
 for (const m of truss) assert.equal(pairKey(mirrorMember(mission, mirrorMember(mission, m))), pairKey(m));
@@ -72,4 +79,4 @@ for (const from of joints.values()) {
 assert.ok(moves > 0, 'some joints can move');
 assert.equal(memberProblem({ ...mission, materials: ['wood'] }, [], { a: [0, 0], b: [1, 1], mat: 'steel' }), 'material');
 assert.ok(MATERIALS.stone.tension < MATERIALS.stone.strength, 'stone is weak in tension');
-console.log('Bridger Journey checks passed: 36 levels, each with proof for all three stars, and 80 wild rivers.');
+console.log('Bridger Journey checks passed: 42 levels, each with proof for all three stars, and 80 wild rivers.');

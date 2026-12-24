@@ -199,6 +199,7 @@ export function memberProblem(mission, members, m) {
   if (reserved) return reserved;
   if (!jointAllowed(mission, m.a) || !jointAllowed(mission, m.b)) return 'ground';
   if (m.mat !== 'road' && mission.materials && !mission.materials.includes(m.mat)) return 'material';
+  if (m.mat === 'piston' && !mission.lift) return 'material';
   if (memberLength(m) > MATERIALS[m.mat].maxLength + 1e-6) return 'long';
   if (isAnchor(mission, m.a) && isAnchor(mission, m.b)) return 'anchors';
   if (m.mat === 'road' && Math.abs(m.b[1] - m.a[1]) * 2 > Math.abs(m.b[0] - m.a[0])) return 'steep';
@@ -216,7 +217,7 @@ export function memberProblem(mission, members, m) {
 /* Put a socket at each metre along the dominant axis. A sloping member
    can take a brace between grid lines as well as at a grid intersection. */
 export function attachmentPoints(m) {
-  if (m.mat === 'road') return [];
+  if (m.mat === 'road' || m.mat === 'piston') return [];
   const dx = m.b[0] - m.a[0], dy = m.b[1] - m.a[1];
   const axis = Math.abs(dx) >= Math.abs(dy) ? 0 : 1;
   const a = m.a[axis], b = m.b[axis], points = [];
@@ -238,7 +239,7 @@ export const pairKey = (m) => {
 export const DESIGN_NAMES = {
   below: 'deck truss', above: 'through truss', both: 'deep truss', arch: 'arch',
   stayed: 'cable-stayed bridge', masonry: 'stone arch', beam: 'beam bridge on piers',
-  warren: 'Warren truss', bowstring: 'bowstring truss', fan: 'single-tower cable-stayed bridge',
+  bascule: 'drawbridge', warren: 'Warren truss', bowstring: 'bowstring truss', fan: 'single-tower cable-stayed bridge',
 };
 
 /* One of the classic bridge families with random proportions. Returns

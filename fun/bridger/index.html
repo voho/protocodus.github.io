@@ -6,10 +6,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Bridger — Bridge-Building Physics Game | Protocodus</title>
   <meta name="description"
-    content="Build bridges from wood, steel, cable and stone, then watch a car, train or rocket hauler cross in a real physics test. A Journey of 36 rivers with snow, storms and earthquakes, plus endless free ones.">
+    content="Build bridges from wood, steel, cable and stone, then watch a car, train or rocket hauler cross in a real physics test. A Journey of 42 rivers with drawbridges, snow, storms and earthquakes, plus endless free ones.">
   <meta name="theme-color" content="#0d0e12">
   <meta property="og:title" content="Bridger — Bridge-Building Physics Game | Protocodus">
-  <meta property="og:description" content="Build bridges from wood, steel, cable and stone, then test them with anything from a bicycle to a rocket. 36 Journey levels, endless free rivers and live stress colours on every beam.">
+  <meta property="og:description" content="Build bridges from wood, steel, cable and stone, then test them with anything from a bicycle to a rocket. 42 Journey levels, endless free rivers and live stress colours on every beam.">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Protocodus">
   <meta property="og:locale" content="en_US">
@@ -35,7 +35,7 @@
         "genre": ["Puzzle", "Simulation", "Family"],
         "url": "https://protocodus.cz/fun/bridger/",
         "image": "https://protocodus.cz/fun/bridger/bridger-card.webp?v=b3113c028a",
-        "description": "Build bridges from wood, steel, cable and stone, then watch a car, train or rocket hauler cross in a real physics test. A Journey of 36 rivers with snow, storms and earthquakes, plus endless free ones.",
+        "description": "Build bridges from wood, steel, cable and stone, then watch a car, train or rocket hauler cross in a real physics test. A Journey of 42 rivers with drawbridges, snow, storms and earthquakes, plus endless free ones.",
         "author": { "@type": "Organization", "name": "Protocodus", "url": "https://protocodus.cz/" },
         "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD", "availability": "https://schema.org/InStock" }
       },
@@ -54,7 +54,7 @@
 
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Bridger — Bridge-Building Physics Game | Protocodus">
-  <meta name="twitter:description" content="Build bridges from wood, steel, cable and stone, then test them with anything from a bicycle to a rocket. 36 Journey levels, endless free rivers and live stress colours on every beam.">
+  <meta name="twitter:description" content="Build bridges from wood, steel, cable and stone, then test them with anything from a bicycle to a rocket. 42 Journey levels, endless free rivers and live stress colours on every beam.">
   <meta name="twitter:image" content="https://protocodus.cz/fun/bridger/bridger-card.webp?v=b3113c028a">
   <meta name="twitter:image:alt" content="A truck hauls a rocket across a stone arch bridge in front of a city at night, with every beam coloured by stress.">
 </head>
@@ -106,6 +106,7 @@
         <button type="button" class="mat" role="radio" aria-checked="false" tabindex="-1" data-tool="steel" data-analytics-ignore><i class="swatch steel"></i><span>Steel</span><small data-price="steel"></small></button>
         <button type="button" class="mat" role="radio" aria-checked="false" tabindex="-1" data-tool="cable" data-analytics-ignore><i class="swatch cable"></i><span>Cable</span><small data-price="cable"></small></button>
         <button type="button" class="mat" role="radio" aria-checked="false" tabindex="-1" data-tool="stone" data-analytics-ignore><i class="swatch stone"></i><span>Stone</span><small data-price="stone"></small></button>
+        <button type="button" class="mat" role="radio" aria-checked="false" tabindex="-1" data-tool="piston" title="Grows while the bridge opens" data-analytics-ignore hidden><i class="swatch piston"></i><span>Piston</span><small data-price="piston"></small></button>
         <button type="button" class="mat" role="radio" aria-checked="false" tabindex="-1" data-tool="move" title="Drag a joint to a new place" data-analytics-ignore><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M3 12h18M9.5 5.5 12 3l2.5 2.5M9.5 18.5 12 21l2.5-2.5M5.5 9.5 3 12l2.5 2.5M18.5 9.5 21 12l-2.5 2.5"/></svg><span>Move</span></button>
         <button type="button" class="mat" role="radio" aria-checked="false" tabindex="-1" data-tool="erase" data-analytics-ignore><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 21-4.3-4.3a1 1 0 0 1 0-1.4l9.6-9.6a1 1 0 0 1 1.4 0l5.6 5.6a1 1 0 0 1 0 1.4L13 19"/><path d="M22 21H7M5 11l9 9"/></svg><span>Erase</span></button>
       </div>
@@ -132,7 +133,7 @@
   <dialog data-dialog="map" aria-labelledby="map-title">
     <div class="card map-card">
       <header class="map-head">
-        <div><p class="eyebrow">Journey</p><h2 id="map-title">Thirty-six rivers to cross</h2></div>
+        <div><p class="eyebrow">Journey</p><h2 id="map-title">Forty-two rivers to cross</h2></div>
         <p class="map-total" data-map-total></p>
         <button type="button" class="icon-btn" data-action="close-map" aria-label="Close the map" data-analytics-ignore><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
       </header>
@@ -164,7 +165,7 @@
         <figure><svg viewBox="0 0 120 60" aria-hidden="true"><path class="i-ground" d="M0 28Q8 31 18 30C20 36 18 40 23 44Q26 50 30 60H0ZM102 30Q111 28 120 29V60H90Q92 48 98 42Q102 37 102 30Z"/><path class="i-road" d="M18 30h84"/><path class="i-wood" d="M18 44 32 36 46 32h28l14 4 14 8M32 36v-6M46 32v-2M74 32v-2M88 36v-6"/></svg><figcaption>Arch<small>Push into low bolts on the cliffs.</small></figcaption></figure>
         <figure><svg viewBox="0 0 120 60" aria-hidden="true"><path class="i-ground" d="M0 28Q8 31 18 30C20 36 18 40 23 44Q26 50 30 60H0ZM102 30Q111 28 120 29V60H90Q92 48 98 42Q102 37 102 30Z"/><path class="i-road" d="M18 30h84"/><path class="i-steel" d="M18 30V6M4 30 18 6M102 30V6M116 30 102 6"/><path class="i-cable" d="M18 6 32 30M18 6 46 30M18 6 60 30M102 6 88 30M102 6 74 30"/></svg><figcaption>Cable-stayed<small>Tall masts hold the road on cables.</small></figcaption></figure>
       </div>
-      <details class="keys"><summary>For grown-ups</summary>Grid points are 2 m apart. Tap a support with another material to swap it. Double-click, double-tap or use Erase on any bridge piece to remove it. Erasing a joint removes every piece attached there. Undo restores the last edit. Redo reapplies it. Dashed amber lines mark missing road. Start or end a drag at a gold dot to connect to the middle of wood, steel or cable. Uprights and diagonal braces sit beside the lane. Leave room above the vehicle for horizontal beams. Joints must stay 1 m above the water and out of the rock. The road comes laid in 2 m pieces and counts toward the cost. Each material has a longest beam: wood 6 m, steel 8 m, cable 20 m, stone 4.5 m. Stone carries more than steel when squeezed and cracks when pulled. Mirror builds both halves at once. Move drags a joint together with everything attached to it. Scroll, pinch or press <kbd>+</kbd> and <kbd>−</kbd> to zoom, and drag an empty spot to look around. A member breaks when its force passes its strength; the colour shows that force as a share of the strength, and the last test's peak stays on the beams while you build. The physics is a position-based (XPBD) truss with self-weight, so bridges sag, sway and fall for real. Every river is generated from its seed and tested with a design the game built and drove across; Easy gives 50% more money than that design costs, Medium 25% and Hard 10%. Solution builds a fresh random design that has passed the same test within your budget. <kbd>Space</kbd> test · <kbd>1</kbd>–<kbd>6</kbd> tools · <kbd>E</kbd> erase · <kbd>X</kbd> mirror · <kbd>J</kbd> Journey map · <kbd>F</kbd> test speed · <kbd>R</kbd> replay a break · <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Z</kbd> undo (add Shift to redo) · <kbd>N</kbd> new river · <kbd>M</kbd> sound.</details>
+      <details class="keys"><summary>For grown-ups</summary>Grid points are 2 m apart. Tap a support with another material to swap it. Double-click, double-tap or use Erase on any bridge piece to remove it. Erasing a joint removes every piece attached there. Undo restores the last edit. Redo reapplies it. Dashed amber lines mark missing road. Start or end a drag at a gold dot to connect to the middle of wood, steel or cable. Uprights and diagonal braces sit beside the lane. Leave room above the vehicle for horizontal beams. Joints must stay 1 m above the water and out of the rock. The road comes laid in 2 m pieces and counts toward the cost. Each material has a longest beam: wood 6 m, steel 8 m, cable 20 m, stone 4.5 m, piston 6 m. Pistons grow by a third while a drawbridge opens, and the dashed lines show where it will end up. Stone carries more than steel when squeezed and cracks when pulled. Mirror builds both halves at once. Move drags a joint together with everything attached to it. Scroll, pinch or press <kbd>+</kbd> and <kbd>−</kbd> to zoom, and drag an empty spot to look around. A member breaks when its force passes its strength; the colour shows that force as a share of the strength, and the last test's peak stays on the beams while you build. The physics is a position-based (XPBD) truss with self-weight, so bridges sag, sway and fall for real. Every river is generated from its seed and tested with a design the game built and drove across; Easy gives 50% more money than that design costs, Medium 25% and Hard 10%. Solution builds a fresh random design that has passed the same test within your budget. <kbd>Space</kbd> test · <kbd>1</kbd>–<kbd>7</kbd> tools · <kbd>E</kbd> erase · <kbd>X</kbd> mirror · <kbd>J</kbd> Journey map · <kbd>F</kbd> test speed · <kbd>R</kbd> replay a break · <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Z</kbd> undo (add Shift to redo) · <kbd>N</kbd> new river · <kbd>M</kbd> sound.</details>
       <div class="card-actions">
         <button class="btn btn-primary" value="close" data-analytics-cta="help_close" data-analytics-action="close_help">Let's build</button>
       </div>
