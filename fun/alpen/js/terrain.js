@@ -4126,14 +4126,16 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
            the plates are eighteen-metre tiles that average to a flat tone by
            two hundred, so a whole mountainside arrived as one smooth brown
            dome. This is the relief between those two scales: ridged ribs
-           about twenty metres apart with shorter ones across them, stretched
-           down the height so they stand up the face. */
+           about twenty metres apart with shorter ones between them. The
+           flanks climb along x, so the ribs are long in x and wander in z:
+           cells as wide as they were long were a leopard's spots. */
         float n64CragH(vec3 p) {
-          vec2 q = vec2(p.x + p.y * 0.35, p.z - p.y * 0.35);
-          float a = 1.0 - abs(n64Noise(q * 0.045) * 2.0 - 1.0);
-          float b = 1.0 - abs(n64Noise(q * 0.12 + 9.1) * 2.0 - 1.0);
-          float c = n64Noise(vec2(p.x + p.z, p.y * 1.7) * 0.17 + 4.4);
-          return a * a * 0.55 + b * b * 0.30 + c * 0.15;
+          float bend = n64Noise(p.xz * 0.013 + 2.7) * 40.0 + n64Noise(p.xz * 0.045 + 6.2) * 9.0;
+          vec2 q = vec2(p.x * 0.42, p.z + bend);
+          float a = 1.0 - abs(n64Noise(q * 0.042) * 2.0 - 1.0);
+          float b = 1.0 - abs(n64Noise(q * vec2(0.10, 0.12) + 9.1) * 2.0 - 1.0);
+          float c = n64Noise(vec2(p.z + p.y, p.x * 0.7) * 0.16 + 4.4);
+          return a * a * 0.55 + b * b * 0.28 + c * 0.17;
         }
         /* THE DAY'S TRAFFIC. A piste is corduroy at eight in the morning and
            carved up by ten, and unbroken ribs from edge to edge combed the
@@ -4542,22 +4544,26 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
           float n64RockW = smoothstep(0.10, 0.90, n64RockRaw
             + ((n64RockLum - 0.44) * 2.4 + (n64Crag - 0.46) * 6.0)
               * n64RockRaw * (1.0 - n64RockRaw));
-          vec3 n64SnowBody = diffuseColor.rgb;
+          // PALETTE.deep in linear light. The vertex colour is no use here:
+          // out on the rock it is the rock's.
+          vec3 n64SnowBody = vec3(0.672, 0.760, 0.871);
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * n64RockTexel * 2.15, n64RockW * 0.82);
           // The gullies between the ribs see less sky.
           diffuseColor.rgb *= mix(1.0, 0.45 + 1.15 * n64Crag, n64RockW);
           diffuseColor.rgb *= 1.0 - n64RockInk * n64RockW
             * smoothstep(0.20, 0.72, 1.0 - n64StrataUp);
           /* Benches and ledges on a steep face hold snow, and hold it in the
-             seams first. The cover is the snow body this face started with
-             rather than a painted constant, so it keeps the snowpack's own
-             palette through every hour of the day. */
+             seams first. */
           float n64LedgeSnow = smoothstep(0.42, 0.76, n64StrataUp) * n64RockW
             * clamp(0.55 + 0.9 * (0.5 - n64RockLum) + 2.6 * (0.46 - n64Crag), 0.0, 1.0);
           if (n64LedgeSnow > 0.005) {
             diffuseColor.rgb = mix(diffuseColor.rgb, n64SnowBody * 1.04,
-              min(n64LedgeSnow * 0.72, 0.8));
+              min(n64LedgeSnow * 0.5, 0.6));
           }
+          // Couloirs: the deepest gullies are full of snow, steep or not.
+          diffuseColor.rgb = mix(diffuseColor.rgb, n64SnowBody,
+            smoothstep(0.43, 0.34, n64Crag + (n64RockLum - 0.44) * 0.45)
+              * n64RockW * 0.9);
         }`)
       // Terrain always uses its height-field normal. Skip Three's unused
       // flat-normal derivatives, which would otherwise run after the fog exit.

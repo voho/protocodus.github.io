@@ -444,9 +444,32 @@ const BACKDROP_FRAG = `
        ten metres, and a hard threshold on it drew the snow line as a
        staircase. */
     float wob = (fast.r - 0.5) * 0.32 + (fine - 0.5) * 0.36;
+    /* CHUTES. The map alone gave the wooded slopes round clearings on an even
+       grey, like spots on a hide. Snow comes down a real one in lines: tracks
+       swept through the trees and a treeline drawn out into fingers. The
+       field is sixty metres across and five hundred down the fall. */
+    vec2 chuteXY = vReal.xy / vec2(520.0, 4200.0) + vec2(0.13, 0.47);
+    vec2 chuteZY = vReal.zy / vec2(520.0, 4200.0) + vec2(0.59, 0.21);
+    vec2 chuteXYdx = dFdx(chuteXY), chuteXYdy = dFdy(chuteXY);
+    vec2 chuteZYdx = dFdx(chuteZY), chuteZYdy = dFdy(chuteZY);
+    float chuteSeen = smoothstep(1.5, 5.0, 0.125 / max(max(
+      max(length(chuteXYdx), length(chuteXYdy)),
+      max(length(chuteZYdx), length(chuteZYdy))), 1e-6))
+      * smoothstep(0.004, 0.05, 1.0 - n.y);
+    float chute = 0.0;
+    float fold = 0.0;
+    if (chuteSeen > 0.0 && cover.g > 0.02) {
+      vec2 lines = textureGrad(uNoise, chuteXY, chuteXYdx, chuteXYdy).rg * faceWeight.x
+        + textureGrad(uNoise, chuteZY, chuteZYdx, chuteZYdy).rg * faceWeight.y;
+      wob += (lines.r - 0.5) * 0.7 * chuteSeen;
+      chute = smoothstep(0.54, 0.67, lines.g) * chuteSeen;
+      fold = (lines.r - 0.5) * chuteSeen;
+    }
     float snow = smoothstep(0.18, 0.82, cover.r + wob + snowPocket);
     float forest = smoothstep(0.18, 0.82, cover.g - wob);
     float ice = smoothstep(0.25, 0.75, cover.b + wob * 0.5);
+    snow += forest * chute * 0.85;
+    forest *= 1.0 - chute * 0.85;
     float total = snow + forest + ice;
     if (total > 1.0) { snow /= total; forest /= total; ice /= total; }
     float rock = clamp(1.0 - snow - forest - ice, 0.0, 1.0);
@@ -479,7 +502,7 @@ const BACKDROP_FRAG = `
        distance where nothing finer survives. */
     vec3 forestColor = mix(needleTint, uSnow * vec3(0.50, 0.66, 0.92),
       (0.04 + 0.10 * (1.0 - crowns)) * mix(0.40, 1.45, standOpen))
-      * mix(0.62, 1.30, stand);
+      * mix(0.62, 1.30, stand) * (1.0 + 3.0 * fold);
     vec3 albedo = uSnow * snow + forestColor * forest + uIce * ice + rockColor * rock;
 
     // and the strata tilt the light on the rock
@@ -586,7 +609,7 @@ export function createBackdrop(THREE, { sunDir, noise, rockDetail }) {
     uRockCool: { value: new THREE.Color('#3d3f45') },
     uRockWarm: { value: new THREE.Color('#4f4844') },
     uIce: { value: new THREE.Color('#c9dbe8') },
-    uForest: { value: new THREE.Color('#121c1c') },
+    uForest: { value: new THREE.Color('#0f211b') },
     uHaze: { value: new THREE.Color('#d7e2ec') },
     uAir: { value: new THREE.Color('#c9d8ea') },
     uGlow: { value: new THREE.Color('#ffeccc') },
