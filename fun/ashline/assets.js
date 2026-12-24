@@ -460,6 +460,9 @@ export const assetsReady = loadingRequested.then(() => Promise.all([
       sprites[type] = [frame];
     }
   }),
+  load('aegis', image => {
+    for (const [index, type] of ['aegis', 'unityAegis'].entries()) sprites[type] = splitSheet(image, 2, 1, BUILDINGS[type] * 64 + 16, true, false, true, [index]);
+  }),
   load('props', image => {
     const frames = splitSheet(image, 3, 2, 160, false, false, false);
     props.rock = frames.slice(0, 3); props.ore = frames.slice(3);

@@ -62,7 +62,7 @@ const idleCursor = { units: 0, production: 0 };
 let idle = idleSummary(null), idleCheckedAt = -Infinity;
 // Console card keys: the free top-row letters, then the free home-row letters, in card order. Zero and nine take the rest.
 const CARD_KEYS = ['t', 'y', 'u', 'i', 'o', 'g', 'j', 'k', 'l', '0', '9'];
-const buildTypes = ['reactor', 'refinery', 'barracks', 'factory', 'lab', 'capacitor', 'turret', 'rocketTower', 'wall'];
+const buildTypes = ['reactor', 'refinery', 'barracks', 'factory', 'lab', 'capacitor', 'turret', 'rocketTower', 'wall', 'aegis'];
 const unitTypes = ['rifle', 'rocket', 'scout', 'tank', 'artillery', 'striker', 'engineer', 'harvester', 'constructor', 'gunship', 'capital'];
 const researchBranches = [
   { name: 'Infantry doctrine', ids: ['infantryWeapons', 'infantryArmor'] },
@@ -1008,6 +1008,7 @@ function buildingActivity(e, power) {
   else if (role === 'lab') activity.push('Idle · choose a research project');
   if (role === 'capacitor') activity.push(`${Math.round(e.reserve || 0)} stored · ${power.usingReserve && e.reserve > 0 ? 'Reserve available' : e.reserve >= d.reserveCapacity ? 'Fully charged' : power.supply > power.demand ? `Charging ${Math.round(capacitorCharge(e, power))}/s` : 'Waiting for spare power'}`);
   if (d.power > 0) activity.push(`+${d.power} power`);
+  if (d.shield) activity.push(power.ratio >= 1 ? `Shielding ${d.shield.radius} tiles · ${Math.round((1 - d.shield.taken) * 100)}% less damage` : 'Offline · needs power');
   if (d.damage) activity.push(power.ratio >= 1 ? `${Number((d.damage / d.interval).toFixed(1))} DPS · range ${d.range}` : 'Offline · needs power');
   if (e.processingAmount > 0) activity.push(`Processing ${Math.round(UNITS.harvester.capacity / 6 * power.ratio * power.productionMultiplier * (e.upgrades?.speed ? 1.25 : 1))} shards/s · ${Math.ceil(e.processingAmount)} remaining`);
   else if (role === 'refinery') activity.push('Awaiting deliveries');

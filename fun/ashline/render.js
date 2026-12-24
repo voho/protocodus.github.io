@@ -141,6 +141,8 @@ function glow(ctx, x, y, radius, color) {
 function stamp(ctx, sprite, x, y, rx, ry = rx) {
   ctx.drawImage(sprite, x - rx, y - ry, rx * 2, ry * 2);
 }
+// A projector field on the ground plane: almost clear inside, gathering into a bright edge.
+const SHIELD = [0, '#6fb6e800', .72, '#6fb6e808', .93, '#7cc0ee1c', .975, '#a8dcff5c', 1, '#a8dcff00'];
 // Explosion soot and fire keep their original colour stops.
 const SOOT = [0, '#373532b0', .55, '#42403b84', 1, '#42403b00'];
 const FIRE = [0, '#fff3c9', .22, '#ffd193', .55, '#f39840ca', 1, '#bd4c2400'];
@@ -399,6 +401,8 @@ function buildingActivity(ctx, e, time, power) {
     const fill = Math.max(0, Math.min(1, (e.reserve || 0) / 1200));
     rect(ctx, -6, s * .23, 12, 4, '#142027');
     for (let i = 0; i < 4; i++) rect(ctx, -5 + i * 2.8, s * .23 + 1, 1.8, 2, fill > i / 4 ? e.powerStatus === 'reserve' ? '#edb66f' : '#a7dcd1' : '#3d514f');
+  } else if (entityRole(e) === 'aegis') {
+    if (power >= 1) glow(ctx, 0, -s * .3, 13 + Math.sin(phase * 2.2) * 3, '#8fd0ff8c');
   } else if (entityRole(e) === 'rocketTower') {
     const ready = power >= 1, firing = pulse(time - (e.lastShot ?? -99), .35);
     for (const x of [-s * .28, s * .28]) {
@@ -468,6 +472,8 @@ function unityActivity(ctx, e, time, power) {
       line(ctx, x, -s * .26, x, s * .11, '#253740', 1.7);
       line(ctx, x, s * .11, x, s * (.11 - fill * .37), e.powerStatus === 'reserve' ? '#dcb17a' : '#aad5d8', 1);
     }
+  } else if (role === 'aegis') {
+    if (power >= 1) glow(ctx, 0, -s * .17, 13 + Math.sin(phase * 2.2) * 3, '#8fd0ff8c');
   } else if (role === 'turret' || role === 'rocketTower') {
     const ready = power >= 1, firing = pulse(time - (e.lastShot ?? -99), .22);
     for (const x of role === 'turret' ? [0] : [-s * .25, s * .25]) light(ctx, x, s * .22, ready ? t.light : '#6b5845');
@@ -2053,7 +2059,7 @@ export class Renderer {
     world();
     // Drawable bodies: friendly or currently visible, posed once per frame for every layer.
     const inView = e => e.x >= x0 - 4 && e.x <= x1 + 2 && e.y >= y0 - 4 && e.y <= y1 + 3;
-    const live = [], visibleUnits = [], rangeUnits = [], seenEnemyBuildings = [];
+    const live = [], visibleUnits = [], rangeUnits = [], seenEnemyBuildings = [], shields = [];
     const hasSelected = view.selected?.size > 0;
     const refreshBodies = state.time !== this.bodyTime || state !== this.bodyState;
     const bodies = refreshBodies ? [] : null;
@@ -2062,6 +2068,7 @@ export class Renderer {
       if (e.kind === 'building') {
         if (BUILDINGS[e.type]?.role === 'wall') knownWalls.set(wallKey(e), e);
         if (e.team === 1) seenEnemyBuildings.push(e);
+        if (BUILDING_DEFS[e.type]?.shield && e.progress >= 1 && powers[e.team].ratio >= 1) shields.push(e);
       }
       const p = e.kind === 'unit' && this.blending ? this.unitPose(e, visible) : e;
       // Off-screen orders still draw their visible route, but distant bodies do
@@ -2084,6 +2091,12 @@ export class Renderer {
       this.bodyTime = state.time; this.bodyState = state;
     }
     drawRelays(ctx, state, clock, visible, explored, sky, inView);
+    for (const e of shields) {
+      const reach = BUILDING_DEFS[e.type].shield.radius * TILE;
+      ctx.globalAlpha = .85 + Math.sin(clock * 1.7 + e.id) * .15;
+      stamp(ctx, radialSprite(SHIELD), (e.x + e.size / 2) * TILE, (e.y + e.size / 2) * TILE, reach / .985);
+    }
+    ctx.globalAlpha = 1;
     if (rangeUnits.length) {
       const fade = 1 / Math.sqrt(rangeUnits.length);
       ctx.lineWidth = 1 / scale;
@@ -2350,6 +2363,16 @@ export class Renderer {
       }
     }
     if (state.field) drawSalvage(ctx, state, clock, visibleUnits, seenAt, inView, sky);
+    if (shields.length) for (const e of live) {
+      const n = e.kind === 'building' ? e.size / 2 : 0, x = e.x + n, y = e.y + n, hit = pulse(clock - (e.lastHit ?? -99), .35);
+      if (hit <= 0 || !shields.some(p => p.team === e.team && Math.hypot(p.x + p.size / 2 - x, p.y + p.size / 2 - y) <= BUILDING_DEFS[p.type].shield.radius)) continue;
+      // Struck bodies flare inside a hexagonal cell of the field.
+      const r = (e.size || 1) * TILE * .62 + 4 + (1 - hit) * 5;
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) ctx.lineTo(x * TILE + Math.cos(i * Math.PI / 3) * r, y * TILE + Math.sin(i * Math.PI / 3) * r * .86);
+      ctx.closePath(); ctx.globalAlpha = hit;
+      ctx.fillStyle = '#7cc0ee24'; ctx.fill(); ctx.strokeStyle = '#c4e8ffc0'; ctx.lineWidth = 1; ctx.stroke(); ctx.globalAlpha = 1;
+    }
     this.drawParticles(ctx, clock, visible, x0, y0, x1, y1);
     const effects = this.landed.length ? (state.effects || []).concat(this.landed) : state.effects || [];
     const nearX0 = x0 - EFFECT_REACH, nearY0 = y0 - EFFECT_REACH, nearX1 = x1 + EFFECT_REACH, nearY1 = y1 + EFFECT_REACH;
@@ -2589,6 +2612,8 @@ export class Renderer {
       const size = SIZES[view.placement] || 2, x = Math.floor(view.hover.x), y = Math.floor(view.hover.y);
       const p = this.worldToScreen(x, y, view), color = view.placementValid ? '#b0e6e8' : '#ef967b';
       ctx.save(); ctx.translate(p.x + size * zoom / 2, p.y + size * zoom / 2); ctx.scale(scale, scale);
+      const field = BUILDING_DEFS[view.placement].shield;
+      if (field) stamp(ctx, radialSprite(SHIELD), 0, 0, field.radius * TILE / .985);
       ctx.globalAlpha = .6; building(ctx, { type: view.placement, team: 0, size, progress: 1 }, time); ctx.globalAlpha = 1;
       rect(ctx, -size * TILE / 2, -size * TILE / 2, size * TILE, size * TILE, view.placementValid ? '#8de1e827' : '#ff66583a');
       ctx.strokeStyle = color; ctx.lineWidth = 1 / scale; ctx.strokeRect(-size * TILE / 2, -size * TILE / 2, size * TILE, size * TILE);

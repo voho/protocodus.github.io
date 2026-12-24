@@ -652,6 +652,7 @@ export const ARCHIVE={
     capacitor:'Racks of charge cells that keep the lights on when a reactor falls.',
     turret:'A rail gun on a mast. Without power it is only the mast.',
     rocketTower:'Twin missile pods on a raised pedestal. The Vael call it the long arm.',
+    aegis:'Vael harmonics bent through Compact coils. Crews swear the air inside tastes of tin.',
     unityCore:'Each mainframe holds a full copy of Unity\'s will. Severing one silences only that copy.',
     unityReactor:'Spires link the mainframes into one mind. When one falls, its nodes go quiet.',
     unityRefinery:'A survey-era plant that now processes what Unity calls its own.',
@@ -661,5 +662,6 @@ export const ARCHIVE={
     unityCapacitor:'Banks surplus resonance for the moment a spire falls.',
     unityTurret:'A precise, patient gun that fires only while the spires feed it.',
     unityRocketTower:'Fires shard-tipped munitions refined from the very field it guards.',
+    unityAegis:'Four petals and a held note. Whatever strikes the field is returned to the ground as heat.',
   },
 };

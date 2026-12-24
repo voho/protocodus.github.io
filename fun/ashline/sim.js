@@ -23,6 +23,7 @@ export const BUILDINGS = {
   capacitor: {name:'Grid capacitor',cost:300,hp:850,size:2,buildTime:16,power:-5,requires:['reactor'],reserveCapacity:1200,description:'Stores 1,200 power-seconds from surplus generation. Bridges outages until its reserve empties.',sight:7},
   turret: {name:'Rail sentry',cost:300,hp:900,size:1,buildTime:15,power:-20,requires:['barracks'],description:'Powered anti-vehicle defense. Vulnerable to siege fire.',sight:11,range:8,damage:42,interval:1.1},
   rocketTower: {name:'Rocket tower',cost:480,hp:1100,size:2,buildTime:24,power:-35,requires:['barracks','reactor'],description:'Powered missile defense with explosive splash. Strong against clustered armor.',sight:11,range:9,damage:85,interval:2.6,splash:1.8,splashDamage:.45},
+  aegis: {name:'Aegis mast',cost:600,hp:900,size:2,buildTime:28,power:-45,requires:['lab'],shield:{radius:6,taken:.7},description:'Shield projector. While the grid is powered, your forces and structures within 6 tiles take 30% less damage. Fields do not stack.',sight:8},
 };
 export const UNITS = {
   rifle: {name:'Rifle squad',cost:80,hp:105,size:.45,speed:2.7,range:4.8,damage:15,trainTime:5,buildTime:5,power:0,requires:[],producer:'barracks',description:'Cheap infantry. Holds ground and screens armor; weak against vehicles.',sight:8,interval:.75,armor:'infantry'},
@@ -49,6 +50,7 @@ const UNITY_BUILDINGS={
   core:{name:'Unity mainframe',hp:3100,power:20},reactor:{name:'Resonance spire',hp:800,power:95,description:'Armored autonomous generator. Produces 95 power for industry and defenses.'},refinery:{name:'Prism assimilator',hp:1300,power:-28,description:'Includes one automatic Prism carrier. Efficient conversion of shard deliveries into credits.'},
   barracks:{name:'Cohort assembler',hp:1050,description:'Prints Needle cohorts, Breach automata and Veil skimmers.'},factory:{name:'Walker forge',hp:1550,power:-38,description:'Builds articulated combat walkers, Mender drones, and Mainframe constructors.'},lab:{name:'Logic archive',hp:1000,power:-24,description:'Develops permanent combat and infrastructure algorithms. One project per archive.'},
   capacitor:{name:'Charge nexus',hp:800},turret:{name:'Lance node',hp:820,damage:44,interval:1.15},rocketTower:{name:'Shard battery',hp:1000,damage:80,interval:2.45},
+  aegis:{name:'Mirror spire',hp:850,power:-43},
   wall:{name:'Interlock barrier',hp:600},
 };
 // Prices keep strength per credit, √(health × damage ÷ interval) ÷ cost, level with Organics: the durable,
@@ -101,7 +103,7 @@ export const RESEARCH = {
 };
 export const BUILDING_UPGRADES = {
   speed:{name:'Accelerated operations',cost:200,time:25,types:['barracks','factory','refinery','lab'],requires:['lab'],description:'This facility trains units, researches and processes minerals 25% faster.'},
-  efficiency:{name:'Efficient converters',cost:180,time:25,types:['refinery','barracks','factory','lab','capacitor','turret','rocketTower'],requires:['lab'],description:'This structure consumes 25% less electricity. Combines with grid research.'},
+  efficiency:{name:'Efficient converters',cost:180,time:25,types:['refinery','barracks','factory','lab','capacitor','turret','rocketTower','aegis'],requires:['lab'],description:'This structure consumes 25% less electricity. Combines with grid research.'},
   advancedProduction:{name:'Advanced assembly bay',cost:260,time:35,types:['factory'],requires:['lab'],description:'This foundry can build Pike strikers after Advanced ballistics research.'},
 };
 
@@ -1485,10 +1487,16 @@ export const canEngage=(attacker,target)=>armorMultiplier(attacker,target)>0;
 export function terrainCover(s,e){
   return e?.kind==='unit'&&!airborne(e)&&e.hp>0&&inside(s,e.x,e.y)&&s.terrain[cell(s,e.x,e.y)]===5?.15:0;
 }
+// Overlapping projector fields do not add up, and a brownout drops them all.
+export function shieldDamageTaken(s,target){
+  if(s.teams[target.team].powerStatus==='brownout')return 1;
+  const cover=own(s,target.team,'aegis').find(e=>e.progress>=1&&distance(center(e),center(target))<=definition(e).shield.radius);
+  return cover?definition(cover).shield.taken:1;
+}
 export function hurt(s,target,amount,attacker){
   if(!alive(target))return;
   if(!['artillery','rocket','rocketTower'].includes(entityRole(attacker)))amount*=1-terrainCover(s,target);
-  amount*=abilityDamageTaken(s,target);
+  amount*=abilityDamageTaken(s,target)*shieldDamageTaken(s,target);
   const dealt=Math.min(amount,target.hp);tally(s,attacker.team,'damageDealt',dealt);tally(s,target.team,'damageTaken',dealt);
   target.hp-=amount;target.lastHit=s.time;target.attackerId=attacker.id;
   // A throttled alert for forces that are not already fighting on the player's orders; the HUD turns it into a warning toast and minimap ping.

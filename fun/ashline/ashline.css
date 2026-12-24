@@ -547,3 +547,5 @@ button.queue-main:hover:not(:disabled) b{color:#f2c4aa}
 /* The top bar sheds its captions, then its clock, before the last buttons would leave the screen. */
 @media(max-width:1279px){.resource small{display:none}}
 @media(min-width:901px) and (max-width:979px){.mission-clock{display:none}.resources{gap:14px}.topbar{gap:9px}}
+/* Long descriptions push the queue down; a shrinking flex row would print over it. */
+#catalog-tip{flex-shrink:0}

@@ -26,27 +26,27 @@ export const DOCTRINES={
     description:'Grows a steady economy, holds a powered perimeter and raids with staged combined-arms waves.',
     knobs:{mix:{rifle:.28,rocket:.16,scout:0,tank:.32,artillery:.09,striker:.08,gunship:.07},capital:16,raid:1,wave:1,towers:0,walls:1,outpostTowers:1,expand:1,bases:0,harass:2,raider:false,focus:0,towerAversion:8,storm:3,foundries:1,engineers:.08,scouts:1,labs:1,
       research:['gridEfficiency','vehicleWeapons','infantryWeapons','advancedBallistics','infantryArmor','mobility'],
-      targets:{refinery:1,reactor:1,lab:1,capacitor:2,core:2,barracks:2,factory:2,turret:3,rocketTower:3,wall:6}}},
+      targets:{refinery:1,reactor:1,lab:1,capacitor:2,core:2,barracks:2,factory:2,aegis:2,turret:3,rocketTower:3,wall:6}}},
   ironclad:{name:'Ironclad',commander:'Marshal Orsa Vantreck',callsign:'Anvil',unity:{commander:'Bastion mind OR-4',callsign:'Keel'},
     description:'Masses armor and siege guns behind walled sentry lines, then breaks out late with heavy, infrequent pushes.',
     knobs:{mix:{rifle:.16,rocket:.12,scout:0,tank:.48,artillery:.18,striker:.03,gunship:.03},capital:14,raid:1.7,wave:1,towers:2,walls:2,outpostTowers:2,expand:1.25,bases:-1,harass:0,raider:false,focus:3,towerAversion:4,storm:3,foundries:2,engineers:.12,scouts:1,labs:1,
       research:['vehicleWeapons','gridEfficiency','mobility','advancedBallistics','infantryWeapons','infantryArmor'],
-      targets:{core:1,factory:1,barracks:2,reactor:2,refinery:2,lab:3,capacitor:3,turret:3,rocketTower:3,wall:6}}},
+      targets:{core:1,factory:1,barracks:2,reactor:2,refinery:2,lab:3,capacitor:3,aegis:2,turret:3,rocketTower:3,wall:6}}},
   swarm:{name:'Swarm',commander:'Major Idris Kell',callsign:'Wasp',unity:{commander:'Swarm kernel IK-12',callsign:'Chorus'},
     description:'Floods the field with infantry, launcher teams, rovers and strikers, raids early and often, and hunts haulers on the shard runs.',
     knobs:{mix:{rifle:.28,rocket:.25,scout:.08,tank:.1,artillery:0,striker:.2,gunship:.09},capital:0,raid:.6,wave:.75,towers:-1,walls:0,outpostTowers:0,expand:1,bases:0,harass:3,raider:true,focus:0,towerAversion:10,storm:2,foundries:1,engineers:0,scouts:2,labs:1,
       research:['gridEfficiency','advancedBallistics','infantryWeapons','infantryArmor','vehicleWeapons','mobility'],
-      targets:{refinery:0,reactor:1,core:2,barracks:2,lab:2,capacitor:2,factory:3,turret:4,rocketTower:4,wall:6}}},
+      targets:{refinery:0,reactor:1,core:2,barracks:2,lab:2,capacitor:2,factory:3,aegis:2,turret:4,rocketTower:4,wall:6}}},
   prospector:{name:'Prospector',commander:'Quartermaster Juno Tal',callsign:'Lodestar',unity:{commander:'Survey core JT-3',callsign:'Assay'},
     description:'Claims remote shard fields early, fortifies each outpost, then turns a broad economy into a late heavy push.',
     knobs:{mix:{rifle:.25,rocket:.17,scout:0,tank:.33,artillery:.09,striker:.08,gunship:.08},capital:24,raid:1.5,wave:1.6,towers:0,walls:1,outpostTowers:1,expand:.55,bases:2,harass:2,raider:false,focus:0,towerAversion:8,storm:3,foundries:1,engineers:.08,scouts:1,labs:2,
       research:['gridEfficiency','vehicleWeapons','mobility','infantryWeapons','advancedBallistics','infantryArmor'],
-      targets:{refinery:0,core:1,reactor:2,lab:2,capacitor:2,barracks:2,factory:2,turret:3,rocketTower:3,wall:6}}},
+      targets:{refinery:0,core:1,reactor:2,lab:2,capacitor:2,barracks:2,factory:2,aegis:2,turret:3,rocketTower:3,wall:6}}},
   siegebreaker:{name:'Siegebreaker',commander:'Major Rhee Ostrander',callsign:'Hammerfall',unity:{commander:'Ballistic node RO-7',callsign:'Parallax'},
     description:'Spots for long guns with rovers and flares, levels defenses from beyond their reach, then shells the reactors dark.',
     knobs:{mix:{rifle:.22,rocket:.1,scout:.06,tank:.27,artillery:.3,striker:0,gunship:.05},capital:20,raid:1,wave:1,towers:0,walls:0,outpostTowers:1,expand:1,bases:0,harass:0,raider:false,focus:2,towerAversion:0,storm:8,foundries:1,engineers:.15,scouts:2,labs:1,
       research:['vehicleWeapons','gridEfficiency','advancedBallistics','mobility','infantryWeapons','infantryArmor'],
-      targets:{turret:0,rocketTower:0,reactor:1,capacitor:1,core:2,factory:2,barracks:3,refinery:3,lab:3,wall:6}}},
+      targets:{turret:0,rocketTower:0,aegis:1,reactor:1,capacitor:1,core:2,factory:2,barracks:3,refinery:3,lab:3,wall:6}}},
 };
 // Difficulty is behaviour as well as pace. Cadet thinks slowly, attacks late with small fixed columns, never
 // retreats, adapts or uses abilities; Commander adapts and fights with abilities; Veteran adds focus fire,
@@ -454,6 +454,8 @@ function buildBase(s,team,ai,v,k,power,rally,held){
     // Spare credits behind a full production line buy another producer of that kind.
     else if(!easy&&credits-held>400&&backlog('factory')&&count('factory')<Math.min(k.producers-1,1+v.cores.length))want={role:'factory',optional:true};
     else if(!easy&&credits-held>(busy?300:1000)&&(backlog('barracks')||busy)&&count('barracks')<Math.min(k.producers,1+v.cores.length))want={role:'barracks',optional:true};
+    // One projector between the nexus and its sentries covers both.
+    else if(!easy&&v.done('lab').length&&!count('aegis')&&s.time>300&&credits-held>900&&power.supply-power.demand>=45)want={role:'aegis',optional:true,preferred:frontSpot(s,team,core,0,4)};
     else if(count('lab')<k.labs&&credits-held>1300&&Object.keys(RESEARCH).filter(id=>!s.teams[team].research?.[id]).length>=3)want={role:'lab',optional:true};
   }
   if(!want)return 0;

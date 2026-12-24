@@ -1,4 +1,4 @@
-// Three.js models of the aircraft, rendered to authored direction sheets by render-aircraft.mjs. The palette,
+// Three.js models of the aircraft and shield projectors, rendered to authored sheets by render-aircraft.mjs. The palette,
 // dark part seams, worn paint and light from the upper left follow the generated sheets of the other units.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -196,7 +196,50 @@ function archon() {
 export const MODELS = { gunship: organics, unityGunship: unity, capital: leviathan, unityCapital: archon };
 
 // Eight headings from east, an eighth of a turn apart, seen by one fixed camera.
-export function render(model, { cell, elevation, extent }) {
+// Structures stand on the same chamfered slab as the painted ones; +z is the front, facing the camera.
+function slab(r = 1) {
+  const s = new THREE.Shape(), k = r * .36; [[r - k, -r], [r, -r + k], [r, r - k], [r - k, r], [k - r, r], [-r, r - k], [-r, k - r], [k - r, -r]].forEach(([x, y], i) => i ? s.lineTo(x, y) : s.moveTo(x, y));
+  const e = new THREE.ExtrudeGeometry(s, { depth: .07, bevelEnabled: true, bevelThickness: .02, bevelSize: .02, bevelSegments: 2 }); e.rotateX(-Math.PI / 2);
+  return at(inked(e, std({ map: paint('#97968f', .5, 0), roughness: .8 })), 0, -.62, 0);
+}
+function hatch(g, z, mat) {
+  g.add(at(box(.46, .3, .2, .04, mat), 0, -.36, z)); g.add(at(box(.28, .2, .06, .02, M.black, .008), 0, -.41, z + .09)); g.add(at(box(.3, .03, .26, .01, M.dark, .008), 0, -.52, z + .2, .12));
+  for (const x of [-.185, .185]) g.add(at(box(.04, .07, .03, .01, M.amber, .008), x, -.34, z + .105));
+}
+function aegis() {
+  const g = new THREE.Group(); g.add(slab());
+  g.add(at(inked(new THREE.LatheGeometry([[0, -.5], [.8, -.5], [.84, -.4], [.8, -.22], [.62, -.12], [0, -.12]].map(p => new THREE.Vector2(...p)), 56), M.ivory), 0, 0, 0));
+  g.add(at(torus(.83, .035, M.blue, .01), 0, -.34, 0)); g.add(at(torus(.52, .05, M.dark), 0, -.1, 0));
+  for (let i = 0; i < 4; i++) {
+    // Charge flasks around the mast, piped into its foot.
+    const a = (i + .5) / 4 * Math.PI * 2, x = Math.cos(a) * .72, z = Math.sin(a) * .72;
+    g.add(at(cyl(.19, .2, .34, M.ivoryPlain), x, -.18, z)); g.add(at(ball(.19, M.ivoryPlain), x, 0, z)); g.add(at(cyl(.197, .197, .11, M.blue), x, -.1, z)); g.add(at(cyl(.05, .07, .08, M.dark), x, .2, z)); g.add(at(ball(.035, M.amber, .008), x, .26, z));
+    const pipe = barrel(.055, .055, .36, M.steel); g.add(at(pipe, x * .56, -.04, z * .56, 0, -a, 0));
+  }
+  g.add(at(cyl(.2, .3, .34, M.ivory), 0, .06, 0)); g.add(at(cyl(.31, .31, .07, M.blue), 0, -.06, 0)); g.add(at(cyl(.1, .15, .9, M.dark), 0, .5, 0));
+  // The projector: three cooled coils under a crown.
+  for (const [y, r, t] of [[.34, .34, .06], [.58, .28, .055], [.8, .21, .05]]) { g.add(at(torus(r, t, M.steel), 0, y, 0)); g.add(at(torus(r, t * .55, M.cyan, 0), 0, y + t * .62, 0)); for (let i = 0; i < 4; i++) g.add(at(barrel(.022, .022, r, M.brass, 12, .006), Math.cos(i * Math.PI / 2) * r / 2, y, Math.sin(i * Math.PI / 2) * r / 2, 0, -i * Math.PI / 2)); }
+  g.add(at(cyl(.09, .13, .1, M.ivoryPlain), 0, .96, 0)); g.add(at(ball(.115, M.cyan), 0, 1.06, 0));
+  hatch(g, .82, M.ivoryPlain); rivets(g, Array.from({ length: 12 }, (_, i) => { const a = i / 12 * Math.PI * 2 + .26; return [Math.cos(a) * .7, -.15, Math.sin(a) * .7]; }), .02);
+  return g;
+}
+function mirrorSpire() {
+  const g = new THREE.Group(); g.add(slab());
+  g.add(at(cyl(.78, .86, .3, M.ivory, 8), 0, -.36, 0, 0, Math.PI / 8)); g.add(at(cyl(.56, .68, .12, M.dark, 8), 0, -.16, 0, 0, Math.PI / 8)); g.add(at(cyl(.4, .5, .1, M.ivoryPlain, 8), 0, -.06, 0, 0, Math.PI / 8));
+  for (let i = 0; i < 4; i++) {
+    // Petal reflectors lean in over the emitter.
+    const petal = new THREE.Group(); petal.rotation.y = -(i + .5) / 4 * Math.PI * 2;
+    petal.add(at(box(.3, .2, .34, .05, M.blue), .74, -.22, 0)); petal.add(at(ball(.09, M.brass), .66, -.06, 0)); petal.add(at(box(.13, .62, .36, .05, M.ivory), .66, .22, 0, 0, 0, .1)); petal.add(at(box(.05, .42, .2, .02, M.blue, .01), .735, .24, 0, 0, 0, .1));
+    petal.add(at(box(.12, .36, .26, .045, M.ivoryPlain), .53, .62, 0, 0, 0, .52)); petal.add(at(box(.05, .26, .14, .02, M.cyan, .01), .475, .58, 0, 0, 0, .52)); petal.add(at(ball(.04, M.amber, .008), .88, -.12, 0)); g.add(petal);
+  }
+  g.add(at(cyl(.12, .2, .3, M.dark, 8), 0, .1, 0)); g.add(at(torus(.27, .045, M.steel), 0, .3, 0)); g.add(at(torus(.27, .024, M.cyan, 0), 0, .335, 0));
+  const core = inked(new THREE.OctahedronGeometry(.21), M.cyan); core.scale.y = 1.35; g.add(at(core, 0, .66, 0));
+  hatch(g, .84, M.ivoryPlain);
+  return g;
+}
+export const STRUCTURES = { aegis, unityAegis: mirrorSpire };
+
+export function render(model, { cell, elevation, extent, count = 8 }) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
   renderer.setSize(cell, cell, false); renderer.setClearColor(0, 0); renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.35;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -207,7 +250,7 @@ export function render(model, { cell, elevation, extent }) {
   const camera = new THREE.OrthographicCamera(-extent, extent, extent, -extent, .1, 20); camera.position.set(0, Math.sin(elevation) * 8, Math.cos(elevation) * 8); camera.lookAt(0, 0, 0);
   // The sky light walks a dome and the passes are averaged, which gives real contact shading between parts.
   const passes = 16, views = [], sum = document.createElement('canvas'); sum.width = sum.height = cell; const g = sum.getContext('2d', { willReadFrequently: true });
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < count; i++) {
     model.rotation.y = -i * Math.PI / 4; const total = new Float32Array(cell * cell * 4);
     for (let p = 0; p < passes; p++) {
       const y = .12 + .88 * (p + .5) / passes, a = p * 2.399963, r = Math.sqrt(1 - y * y); sky.position.set(Math.cos(a) * r * 5, y * 5, Math.sin(a) * r * 5);

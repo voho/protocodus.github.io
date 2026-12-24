@@ -22,6 +22,8 @@ Rebuild with `tools/prepare-unit-atlases.mjs`; see [README preparation instructi
 
 `directions/gunship.webp`, `directions/unityGunship.webp`, `directions/capital.webp` and `directions/unityCapital.webp` are original work for this game, rendered from the procedural models in `tools/aircraft-models.js` with `tools/render-aircraft.mjs`. No third-party models, textures or images are used; Three.js (MIT) renders the sheets offline and is not shipped. The palette, seams and light follow the generated sheets above.
 
+`aegis.webp` (Aegis mast, Mirror spire) is original work for this game, rendered from the same model file with `tools/render-aircraft.mjs aegis`.
+
 ## Superseded prepared unit directions (2026-09-27)
 
 The previous runtime prepared 16 views, spaced 22.5° apart, from each existing unit pose and faction color. These were derived from the source atlases listed below; no new source art was generated for that version. Each view rotated the overhead roof before applying the shared .88 projection and down-screen side depth. This pipeline has been replaced by the separately generated eight-view atlases above.

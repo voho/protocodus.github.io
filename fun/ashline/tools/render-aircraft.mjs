@@ -1,4 +1,5 @@
-// Renders tools/aircraft-models.js into the eight-view source sheets that prepare-unit-atlases.mjs bakes.
+// Renders tools/aircraft-models.js: aircraft into the eight-view source sheets that prepare-unit-atlases.mjs bakes, and
+// the shield projectors into their structure sheet.
 // Requires Playwright + Chrome, cwebp and three (npm i three in any folder; ASHLINE_THREE names its package folder).
 import { createServer } from 'node:http';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -27,8 +28,25 @@ try {
   const tab = await browser.newPage();
   await tab.goto(`http://127.0.0.1:${server.address().port}/`);
   const { UNIT_ROTORS } = await import('../assets.js');
-  // Name types to render only those; every aircraft otherwise.
-  for (const type of process.argv.length > 2 ? process.argv.slice(2) : Object.keys(UNIT_ROTORS)) {
+  // Both shield projectors share one sheet, on the magenta key the structure loader removes.
+  if (process.argv.length === 2 || process.argv.includes('aegis')) {
+    const png = await tab.evaluate(async () => {
+      const { STRUCTURES, render } = await import('./tools/aircraft-models.js');
+      const sheet = document.createElement('canvas'); sheet.width = 1024; sheet.height = 512;
+      const ctx = sheet.getContext('2d'); ctx.imageSmoothingQuality = 'high'; ctx.fillStyle = '#ff00ff'; ctx.fillRect(0, 0, 1024, 512);
+      for (const [i, model] of Object.values(STRUCTURES).entries()) {
+        const image = new Image(); [image.src] = render(model(), { cell: 1024, elevation: .92, extent: 1.75, count: 1 }); await image.decode();
+        ctx.drawImage(image, i * 512, 0, 512, 512);
+      }
+      return sheet.toDataURL('image/png').split(',')[1];
+    });
+    const file = join(temporary, 'aegis.png');
+    await writeFile(file, Buffer.from(png, 'base64'));
+    execFileSync(process.env.CWEBP || 'cwebp', ['-quiet', '-q', '95', '-m', '6', file, '-o', join(root, 'assets/generated/aegis.webp')]);
+    console.log('aegis');
+  }
+  // Name types to render only those; every aircraft and the projectors otherwise.
+  for (const type of process.argv.length > 2 ? process.argv.slice(2).filter(type => type !== 'aegis') : Object.keys(UNIT_ROTORS)) {
     const png = await tab.evaluate(async type => {
       const { UNIT_ROTORS } = await import('./assets.js'), { MODELS, render } = await import('./tools/aircraft-models.js');
       const views = render(MODELS[type](), { cell: 887, ...UNIT_ROTORS[type] });
