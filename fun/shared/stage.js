@@ -135,7 +135,11 @@ export function createStage(canvas, { theme, exposure = 1.1, onPoke }) {
     // until the tone mapping, and the bloom can let the brightest bleed.
     outputBufferType: hdr ? THREE.HalfFloatType : THREE.UnsignedByteType,
   });
-  let qualityRatio = Math.min(window.devicePixelRatio || 1, mobile ? 1.25 : 1.5);
+  // A device that proved too slow for the finest picture is not asked again
+  // while the tab is open: every switch of puzzle loads the page anew.
+  let known = Infinity;
+  try { known = Number(sessionStorage.getItem('puzzle-quality')) || Infinity; } catch { /* private mode */ }
+  let qualityRatio = Math.min(window.devicePixelRatio || 1, mobile ? 1.75 : 1.5, known);
   let pixelRatio = qualityRatio;
   const pixelBudget = mobile ? 1400000 : 2400000;
   renderer.setPixelRatio(pixelRatio);
@@ -321,7 +325,8 @@ export function createStage(canvas, { theme, exposure = 1.1, onPoke }) {
     if (active && previousActive && now > qualityCooldown) {
       slowFrames = frameGap > 28 ? slowFrames + 1 : Math.max(0, slowFrames - 2);
       if (slowFrames >= 75 && pixelRatio > 0.8) {
-        qualityRatio = pixelRatio = Math.max(0.8, pixelRatio - 0.25);
+        qualityRatio = pixelRatio = Math.max(0.8, pixelRatio * 0.78);
+        try { sessionStorage.setItem('puzzle-quality', String(qualityRatio)); } catch { /* private mode */ }
         renderer.setPixelRatio(pixelRatio);
         renderer.setSize(width, height, false);
         if (pixelRatio <= 1) renderer.setEffects([]);

@@ -196,19 +196,28 @@ export function createSound(storageKey) {
     });
   }
   function eighth(at) {
-    const bar = Math.floor(tick / 8) % 4, beat = tick % 8, chord = world.chords[bar], length = 30 / world.bpm;
+    // Three rounds of eight bars, then a bridge: the same chords backwards, the
+    // tune an octave up and hardly a drum.
+    const bridge = tick % 256 >= 192;
+    const bar = Math.floor(tick / 8) % 4, beat = tick % 8, chord = world.chords[bridge ? 3 - bar : bar], length = 30 / world.bpm;
     // The tune comes back three times out of four, so it can be hummed.
     if (tick % 64 === 0) melody = compose();
     const line = tick % 64 >= 32 && tick % 64 < 48 ? melody.slice().reverse() : melody;
     const step = line[tick % 16];
-    if (step !== null) strike(note(step), { gain: 0.12 + (beat % 4 ? 0 : 0.03), at, wet: 0.5, to: music, pan: (step - 4) * 0.09 });
+    if (step !== null) {
+      strike(note(step, bridge ? 1 : 0), { gain: (bridge ? 0.08 : 0.12) + (beat % 4 ? 0 : 0.03), at, wet: bridge ? 0.9 : 0.5, to: music, pan: (step - 4) * 0.09 });
+      // A second voice joins in once the board is well under way.
+      if (fullness > 0.6 && beat % 4 === 0 && step > 1) strike(note(step - 2), { gain: 0.07, at, wet: 0.5, to: music, pan: (4 - step) * 0.09 });
+    }
     if (beat === 0) {
       for (const semitone of chord) pad(frequency(world.root + semitone - 12), at, length * 8);
       strike(frequency(world.root + chord[0] - 12), { gain: 0.2, at, wet: 0.1, to: music });
     }
     // The fuller the board, the more goes on.
     if (fullness > 0.35 && beat % 2 === 1) strike(frequency(world.root + 12 + chord[(tick >> 1) % 3]), { gain: 0.045, at, wet: 0.6, to: music, pan: beat % 4 === 1 ? -0.5 : 0.5 });
-    if (world.beat) {
+    // The last bar of a round rolls into the next one.
+    if (tick % 64 >= 60) strike(frequency(world.root + chord[tick % 3]), { gain: 0.06 + 0.015 * (tick % 4), at, wet: 0.4, to: music });
+    if (world.beat && !(bridge && tick % 64 < 48)) {
       if (beat === 0 || beat === 5) slide({ from: 120, to: 48, duration: 0.18, gain: 0.2 * world.beat, at, out: music });
       if (beat % 2 === 0 || fullness > 0.6) hiss({ duration: 0.05, gain: (beat % 4 === 2 ? 0.05 : 0.022) * world.beat, filter: 6500, type: 'highpass', at, out: music });
     }
