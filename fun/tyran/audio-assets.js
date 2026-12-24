@@ -2,52 +2,52 @@
 // Byte counts identify the shipped effect files: a cached or HTTP-cached copy
 // of a different size is stale and is fetched again from the network.
 export const SAMPLE_BYTES = Object.freeze({
-  'laser-small-1': 20886, 'laser-small-2': 21604, 'laser-small-3': 22976, 'laser-small-4': 22976,
-  'laser-retro-1': 20808, 'laser-retro-2': 20816, 'laser-retro-3': 22516,
-  'laser-heavy-1': 48554, 'laser-heavy-2': 46346, 'laser-heavy-3': 43520,
-  'enemy-shot-1': 14524, 'enemy-shot-2': 15210, 'enemy-shot-3': 15660,
-  'enemy-shot-heavy-1': 17466, 'enemy-shot-heavy-2': 13172,
-  'explosion-1': 74264, 'explosion-2': 83834, 'explosion-3': 76590, 'explosion-4': 83834,
-  'explosion-large-1': 90996, 'explosion-large-2': 123522, 'explosion-large-3': 119760,
-  'boom-1': 132344, 'boom-2': 72572,
-  'debris-1': 92654,
-  'impact-1': 29822, 'impact-2': 29306, 'impact-3': 44144,
-  'shield-hit-1': 14014, 'shield-hit-2': 14504, 'shield-hit-3': 14050,
-  'deflect-1': 22868, 'deflect-2': 16590, 'deflect-3': 15788,
-  'shield-break-1': 21064, 'shield-break-2': 21588,
-  'glass-break-1': 33938, 'glass-break-2': 33880,
-  'weak-break-1': 35890, 'weak-break-2': 47608,
-  'shield-up-1': 70604,
-  'pickup-1': 29748, 'pickup-2': 26566, 'pickup-3': 28568,
-  'purchase-1': 28446, 'purchase-2': 25608,
-  'weapon-1': 23684, 'weapon-2': 29486,
-  'power-up-1': 46854, 'power-up-2': 58374,
-  'drone-1': 33106, 'drone-2': 26702,
-  'extra-life-1': 86414,
-  'power-down-1': 31362, 'power-down-2': 37528,
-  'rescue-1': 42834,
-  'bonus-1': 34242, 'bonus-2': 29518,
-  'ace-1': 84192,
-  'combo-1': 29692, 'combo-2': 30388,
-  'alarm-1': 132344,
-  'alert-1': 66194,
-  'hull-alarm-1': 9260,
-  'boss-open-1': 46666,
-  'boss-close-1': 45508,
-  'notify-1': 29114,
-  'challenge-1': 97064,
-  'objective-1': 47584,
-  'checkpoint-1': 43298,
-  'split-1': 31650,
-  'dive-1': 37152,
-  'tractor-charge-1': 97064,
-  'tractor-1': 71300,
-  'respawn-1': 21534,
-  'beam-charge-1': 79424,
-  'beam-1': 79424,
-  'graze-1': 1836,
+  'laser-small-1': 15167, 'laser-small-2': 18509, 'laser-small-3': 18979, 'laser-small-4': 16241,
+  'laser-retro-1': 21251, 'laser-retro-2': 19967, 'laser-retro-3': 24212,
+  'laser-heavy-1': 37185, 'laser-heavy-2': 35274, 'laser-heavy-3': 36721,
+  'enemy-shot-1': 16421, 'enemy-shot-2': 17594, 'enemy-shot-3': 16867,
+  'enemy-shot-heavy-1': 15773, 'enemy-shot-heavy-2': 18549,
+  'explosion-1': 35011, 'explosion-2': 39105, 'explosion-3': 34480, 'explosion-4': 34526,
+  'explosion-large-1': 33142, 'explosion-large-2': 51007, 'explosion-large-3': 52481,
+  'boom-1': 27458, 'boom-2': 18812,
+  'debris-1': 48469,
+  'impact-1': 19716, 'impact-2': 18298, 'impact-3': 24951,
+  'shield-hit-1': 11309, 'shield-hit-2': 12034, 'shield-hit-3': 11585,
+  'deflect-1': 13473, 'deflect-2': 12865, 'deflect-3': 12099,
+  'shield-break-1': 14860, 'shield-break-2': 15496,
+  'glass-break-1': 14598, 'glass-break-2': 14806,
+  'weak-break-1': 13952, 'weak-break-2': 15925,
+  'shield-up-1': 30342,
+  'pickup-1': 18400, 'pickup-2': 19098, 'pickup-3': 18365,
+  'purchase-1': 15908, 'purchase-2': 13600,
+  'weapon-1': 18106, 'weapon-2': 20213,
+  'power-up-1': 23520, 'power-up-2': 26029,
+  'drone-1': 18879, 'drone-2': 18869,
+  'extra-life-1': 37042,
+  'power-down-1': 21344, 'power-down-2': 24258,
+  'rescue-1': 22259,
+  'bonus-1': 21428, 'bonus-2': 20591,
+  'ace-1': 35809,
+  'combo-1': 16322, 'combo-2': 16458,
+  'alarm-1': 87813,
+  'alert-1': 44389,
+  'hull-alarm-1': 13295,
+  'boss-open-1': 41302,
+  'boss-close-1': 41336,
+  'notify-1': 13914,
+  'challenge-1': 39727,
+  'objective-1': 19827,
+  'checkpoint-1': 18261,
+  'split-1': 17642,
+  'dive-1': 19348,
+  'tractor-charge-1': 49026,
+  'tractor-1': 27615,
+  'respawn-1': 16334,
+  'beam-charge-1': 60317,
+  'beam-1': 47684,
+  'graze-1': 9509,
 });
-// Each cue group plays one of its numbered variants, sfx/<group>-<n>.wav.
+// Each cue group plays one of its numbered variants, sfx/<group>-<n>.flac.
 export const SAMPLE_GROUPS = {};
 for (const key of Object.keys(SAMPLE_BYTES)) (SAMPLE_GROUPS[key.replace(/-\d+$/, '')] ??= []).push(key);
 // Songs stream from the server while they play, so music starts within moments
@@ -63,13 +63,13 @@ export const SONGS = {
 export const songUrl = key => new URL(`./assets/audio/music/${SONGS[key].file}`, import.meta.url).href;
 // Bump when the shipped effects change shape; older caches are removed on open
 // (including complete songs that earlier versions stored there).
-export const AUDIO_CACHE = 'tyran-audio-v5';
+export const AUDIO_CACHE = 'tyran-audio-v6';
 // Launch waits at most this long for effects. Downloads still running keep
 // going and each effect is used as soon as it is ready.
 export const STARTUP_BUDGET = 15000;
 // Effects decode at their shipped rate; playback resamples once to the device.
 const SAMPLE_RATE = 44100;
-const effects = Object.keys(SAMPLE_BYTES).map(key => ({ key, path: `sfx/${key}.wav`, bytes: SAMPLE_BYTES[key] }));
+const effects = Object.keys(SAMPLE_BYTES).map(key => ({ key, path: `sfx/${key}.flac`, bytes: SAMPLE_BYTES[key] }));
 const progress = { ready: false, completed: 0, total: effects.length, loaded: 0, failed: 0 };
 // `progress` keeps counting after launch while late downloads settle.
 export const audioAssets = { samples: new Map(), ready: false, get progress() { return { ...progress }; } };

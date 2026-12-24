@@ -43,6 +43,12 @@ import { RIDER } from './config.js';
 
 const NOISE_SECONDS = 2;
 const ONE_SHOT_FADE = 0.025;
+/* Events over the wind. Measured through the whole graph, the continuous
+   voices at a hundred kilometres an hour sat ten decibels above a hard
+   landing, so the loudest thing that can happen to a rider was masked by
+   the air. */
+const EVENT_LEVEL = 2.6;
+const LEVEL = 0.75;
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
@@ -57,7 +63,11 @@ export function createAudio() {
   let edge = null;
   let wash = null;
   let scrape = null;
+  let grind = null;
+  let grindHum = null;
+  let roar = null;
   let snowPan = null;
+  let valley = null;
   let voices = [];
   const oneShots = new Set();
   let muted = false;
@@ -76,6 +86,7 @@ export function createAudio() {
   let ambienceAt = 0;
   let snowContact = null;
   let bodyContact = null;
+  let railContact = null;
 
   try {
     muted = localStorage.getItem('alpen.muted') === '1';
@@ -86,7 +97,7 @@ export function createAudio() {
     if (!AC) return false;
     ctx = new AC();
     master = ctx.createGain();
-    master.gain.value = muted ? 0 : 0.55;
+    master.gain.value = muted ? 0 : LEVEL;
     /* A hard landing sums the land mix, the stomp and six ambient voices —
        comfortably past unity into the destination, which clips digitally on
        every big hit. A gentle limiter on the way out lets the loud moments
@@ -134,6 +145,38 @@ export function createAudio() {
       } catch { snowPan = null; }
     }
 
+    /* THE FAR SIDE OF THE VALLEY. Every one-shot was bone dry, in a place a
+       kilometre wide with rock on both sides. A mountain does not answer
+       with a hall's smooth tail but with the sound again, late and dull,
+       off one face and then the other: two crossed delays do that for next
+       to nothing, where a convolver would cost a phone real work. The
+       continuous voices stay out of it, being the rider's own. */
+    if (ctx.createDelay && ctx.createStereoPanner) {
+      const send = ctx.createGain();
+      send.gain.value = 0.34;
+      const out = ctx.createGain();
+      out.gain.value = 1;
+      const faces = [[0.41, -0.75], [0.67, 0.75]].map(([late, side]) => {
+        const delay = ctx.createDelay(1);
+        delay.delayTime.value = late;
+        const dull = ctx.createBiquadFilter();
+        dull.type = 'lowpass';
+        dull.frequency.value = 1300;
+        dull.Q.value = 0.3;
+        const pan = ctx.createStereoPanner();
+        pan.pan.value = side;
+        send.connect(delay).connect(dull).connect(pan).connect(out);
+        return { delay, dull };
+      });
+      faces.forEach(({ dull }, i) => {
+        const back = ctx.createGain();
+        back.gain.value = 0.3;
+        dull.connect(back).connect(faces[1 - i].delay);
+      });
+      out.connect(master);
+      valley = { send, out };
+    }
+
     const loop = (buffer, type, freq, q, output = master) => {
       const src = ctx.createBufferSource();
       src.buffer = buffer;
@@ -158,7 +201,13 @@ export function createAudio() {
     // an edged snowboard. Keeping that scrape on its own voice lets it begin
     // only when the tumble has reached the ground and stop again on a bounce.
     scrape = loop(whiteBuf, 'bandpass', 1050, 0.95);
-    voices = [rush, whistle, rumble, edge, wash, scrape];
+    // A board on a rail: a narrow, high rasp for the steel or the grain, over
+    // a low resonance for the thing itself. Both silent anywhere else.
+    grind = loop(whiteBuf, 'bandpass', 3200, 5.5);
+    grindHum = loop(brownBuf, 'bandpass', 320, 7);
+    // The avalanche: all weight, and no edge to it until it is close.
+    roar = loop(brownBuf, 'lowpass', 90, 0.9);
+    voices = [rush, whistle, rumble, edge, wash, scrape, grind, grindHum, roar];
     return true;
   }
 
@@ -241,6 +290,9 @@ export function createAudio() {
     ambienceAt = -Infinity;
     snowContact = null;
     bodyContact = null;
+    // Whatever echo the pause froze in the delays runs out before they are
+    // heard again.
+    valley?.out.gain.setTargetAtTime(1, ctx.currentTime + 1.6, 0.2);
     /* Tested against anything-but-running rather than 'suspended': iOS
        reports the non-standard 'interrupted' after a phone call or Siri,
        and matching only 'suspended' left those sessions permanently silent
@@ -268,7 +320,7 @@ export function createAudio() {
      still makes a sensible noise: without it the edge simply never sings and
      everything else behaves exactly as before. */
   function ambience(speed, slide, grounded, storm, carveLoad = 0, tumbleSlide = 0, surf = null,
-    chatter = 0, lean = 0) {
+    chatter = 0, lean = 0, rail = null) {
     /* Not gated on `muted`: the master gain is already zero, so the voices
        are silent either way, and the gains have to keep tracking the run —
        frozen at their pre-mute values, unmuting at a standstill replayed a
@@ -277,13 +329,16 @@ export function createAudio() {
 
     const ms = performance.now();
     const bodyOn = tumbleSlide > 0;
+    const railOn = !!rail;
     // Board and body contacts must reach the ear even between the ordinary
     // 28 Hz control updates. A tumble can leave or reach the snow while the
     // board remains ungrounded, so each contact has its own history.
-    if (ms - ambienceAt < 35 && snowContact === grounded && bodyContact === bodyOn) return;
+    if (ms - ambienceAt < 35 && snowContact === grounded && bodyContact === bodyOn
+      && railContact === railOn) return;
     ambienceAt = ms;
     snowContact = grounded;
     bodyContact = bodyOn;
+    railContact = railOn;
 
     const t = now();
     const v = clamp01(speed / 42);
@@ -357,11 +412,32 @@ export function createAudio() {
     const rockScrape = rock * (v * 0.15) * contact;
     scrape.gain.gain.setTargetAtTime(bodyScrape + rockScrape, t, grounded || bodyOn ? 0.035 : release);
     scrape.filter.frequency.setTargetAtTime(720 + (drag + rock) * 1500, t, 0.07);
+
+    const wood = railOn && rail.rail.kind === 'log';
+    const steel = railOn && rail.rail.kind === 'steel';
+    grind.gain.gain.setTargetAtTime(railOn ? (wood ? 0.10 : steel ? 0.17 : 0.12) * (0.4 + v * 0.6) : 0, t, 0.03);
+    grindHum.gain.gain.setTargetAtTime(railOn ? (wood ? 0.75 : 0.5) * (0.4 + v * 0.6) : 0, t, 0.04);
+    if (railOn) {
+      grind.filter.frequency.setTargetAtTime(wood ? 1100 + v * 500 : steel ? 3000 + v * 1900 : 2100 + v * 900, t, 0.05);
+      grindHum.filter.frequency.setTargetAtTime(wood ? 150 : steel ? 430 + v * 160 : 240, t, 0.05);
+    }
+  }
+
+  let roarLevel = 0;
+  function avalanche(threat) {
+    if (!started || !ctx || parked || ctx.state !== 'running') return;
+    // Written when it moves: most of a run has no avalanche in it
+    if (Math.abs(threat - roarLevel) < 0.01 && (threat > 0) === (roarLevel > 0)) return;
+    roarLevel = threat;
+    const t = now();
+    roar.gain.gain.setTargetAtTime(threat * threat * 1.5, t, 0.18);
+    roar.filter.frequency.setTargetAtTime(75 + threat * threat * 520, t, 0.25);
   }
 
   /* --- one-shots ------------------------------------------------------- */
 
-  function trackShot(source, gain, start, duration, peak, attack = 0) {
+  function trackShot(source, gain, start, duration, peak, attack = 0, echo = true) {
+    if (valley && echo) gain.connect(valley.send);
     const shot = {
       source, gain, start, peak,
       retiring: false,
@@ -423,8 +499,18 @@ export function createAudio() {
      to get one: a run started from the pad has no user activation, its
      resume is refused, and the game goes on playing into the frozen clock
      until the next key or tap. */
-  function tone(freq, endFreq, dur, gain, type = 'sine', delay = 0) {
+  // Where a sound goes on its way out: straight, or by one ear first
+  function towards(pan) {
+    if (!pan || !ctx.createStereoPanner) return master;
+    const panner = ctx.createStereoPanner();
+    panner.pan.setValueAtTime(pan, now());
+    panner.connect(master);
+    return panner;
+  }
+
+  function tone(freq, endFreq, dur, level, type = 'sine', delay = 0, pan = 0) {
     if (!started || !ctx || parked || ctx.state !== 'running') return;
+    const gain = level * EVENT_LEVEL;
     const t = now() + delay;
     const o = ctx.createOscillator();
     const g = ctx.createGain();
@@ -434,14 +520,16 @@ export function createAudio() {
     g.gain.setValueAtTime(0, t);
     g.gain.linearRampToValueAtTime(gain, t + 0.012);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g).connect(master);
+    o.connect(g).connect(towards(pan));
     o.start(t);
     o.stop(t + dur + 0.05);
     trackShot(o, g, t, dur, gain, 0.012);
   }
 
-  function burst(dur, freq, gain, type = 'lowpass', sweepTo = null, delay = 0, buffer = null, pan = 0, attack = 0) {
+  function burst(dur, freq, level, type = 'lowpass', sweepTo = null, delay = 0, buffer = null, pan = 0, attack = 0,
+    echo = true) {
     if (!started || !ctx || parked || ctx.state !== 'running') return;
+    const gain = level * EVENT_LEVEL;
     const t = now() + delay;
     const src = ctx.createBufferSource();
     src.buffer = buffer || brownBuf;
@@ -465,19 +553,20 @@ export function createAudio() {
         src.connect(f).connect(g).connect(panner).connect(master);
         src.start(t, Math.random() * (NOISE_SECONDS * 0.5));
         src.stop(t + dur + 0.05);
-        trackShot(src, g, t, dur, gain, attack);
+        trackShot(src, g, t, dur, gain, attack, echo);
         return;
       } catch { /* fallback to standard routing */ }
     }
     src.connect(f).connect(g).connect(master);
     src.start(t, Math.random() * (NOISE_SECONDS * 0.5));
     src.stop(t + dur + 0.05);
-    trackShot(src, g, t, dur, gain, attack);
+    trackShot(src, g, t, dur, gain, attack, echo);
   }
 
   return {
     start,
     ambience,
+    avalanche,
     get muted() { return muted; },
     get running() { return started; },
     // Presentation only: the existing gesture retry still owns recovery.
@@ -487,6 +576,8 @@ export function createAudio() {
     // For the debug hatch, and for checking that a suspended context has
     // actually been brought back rather than assumed to be running
     get context() { return ctx; },
+    // Where the music joins the mix: ahead of the mute and the limiter
+    get output() { return master; },
 
     // Distant weather has a rounded arrival, never an impact crack. The
     // authored end bounds both the delay and the tail to one rumble, even
@@ -497,7 +588,8 @@ export function createAudio() {
       const t = now(), k = clamp01(strength);
       if (!(k > 0) || t < thunderUntil) return;
       const delay = 0.3, duration = 2;
-      burst(duration, 190, k * 0.09, 'lowpass', 60, delay, null, 0, 0.2);
+      // No echo: it is a far-off roll already.
+      burst(duration, 190, k * 0.06, 'lowpass', 60, delay, null, 0, 0.2, false);
       thunderUntil = t + delay + duration + 0.05;
     },
 
@@ -508,8 +600,8 @@ export function createAudio() {
       // every press of M. Twenty milliseconds is below perception as a fade
       // and above it as a pop.
       if (master) {
-        if (ctx) master.gain.setTargetAtTime(muted ? 0 : 0.55, ctx.currentTime, 0.02);
-        else master.gain.value = muted ? 0 : 0.55;
+        if (ctx) master.gain.setTargetAtTime(muted ? 0 : LEVEL, ctx.currentTime, 0.02);
+        else master.gain.value = muted ? 0 : LEVEL;
       }
       try { localStorage.setItem('alpen.muted', muted ? '1' : '0'); } catch { /* ignore */ }
       return muted;
@@ -544,8 +636,8 @@ export function createAudio() {
       const baseFreq = 523.25; // C5
       // Pitch goes up a major scale degree approximately (simplified as 1.1x per step)
       const freq = baseFreq * Math.pow(1.122, Math.min(streak - 1, 12));
-      tone(freq, freq * 0.95, 0.35, 0.25, 'sine');
-      tone(freq * 1.5, freq * 1.45, 0.25, 0.15, 'triangle', 0.05);
+      tone(freq, freq * 0.95, 0.35, 0.15, 'sine');
+      tone(freq * 1.5, freq * 1.45, 0.25, 0.09, 'triangle', 0.05);
     },
 
     // 100 KM/H Club: Ascending arpeggiated power fanfare
@@ -614,8 +706,8 @@ export function createAudio() {
     land(impact) {
       const k = clamp01(impact / RIDER.hardImpact);
       const soft = clamp01(impact / RIDER.softImpact);
-      burst(0.20 + k * 0.36, 700 + k * 1400, 0.08 + k * 0.26, 'lowpass', 170);
-      tone(115 + k * 95, 38, 0.13 + k * 0.17, 0.08 + k * 0.16);
+      burst(0.20 + k * 0.36, 700 + k * 1400, 0.10 + k * 0.36, 'lowpass', 170);
+      tone(115 + k * 95, 38, 0.13 + k * 0.17, 0.10 + k * 0.20);
       if (soft > 0.45) {
         tone(64, 26, 0.22 + k * 0.24, 0.05 + k * 0.15, 'sine', 0.01);
         burst(0.10 + k * 0.12, 3200, 0.03 + k * 0.09, 'highpass', null, 0.015, whiteBuf);
@@ -645,7 +737,7 @@ export function createAudio() {
 
       // Crust and powder at the contact point.
       burst(0.18 + k * 0.28, 1050 + k * 1250,
-        0.08 + weight * 0.22, 'lowpass', 170);
+        0.10 + weight * 0.34, 'lowpass', 170);
       burst(0.09 + k * 0.11, 2900 + k * 1700,
         0.025 + weight * 0.085, 'highpass', null, 0.008, whiteBuf);
 
@@ -699,7 +791,121 @@ export function createAudio() {
     // A near miss is a whoosh past the ear, and the only reward for taking
     // a line close enough to a tree to regret it
     whoosh(pan = 0) {
-      burst(0.22, 700, 0.16, 'bandpass', 2600, 0, null, pan);
+      burst(0.28, 700, 0.34, 'bandpass', 2600, 0, whiteBuf, pan, 0.06);
+    },
+
+    railOn(kind, fromAir) {
+      const hit = fromAir ? 1 : 0.55;
+      if (kind === 'log') {
+        tone(170, 92, 0.13, 0.20 * hit, 'triangle');
+        burst(0.09, 900, 0.16 * hit, 'bandpass', 420);
+      } else {
+        const f = kind === 'steel' ? 1240 : 720;
+        tone(f, f * 0.985, 0.34, 0.075 * hit, 'triangle');
+        tone(f * 1.51, f * 1.49, 0.22, 0.045 * hit, 'sine', 0.004);
+        burst(0.06, 3400, 0.13 * hit, 'bandpass', 2200, 0, whiteBuf);
+        tone(150, 70, 0.12, 0.13 * hit, 'sine');
+      }
+    },
+
+    railOff(kind) {
+      if (kind === 'log') burst(0.10, 700, 0.10, 'bandpass', 300);
+      else tone(kind === 'steel' ? 1560 : 900, kind === 'steel' ? 1530 : 880, 0.26, 0.05, 'triangle');
+    },
+
+    // The slab letting go: a dry report, then the weight starting to move
+    avalancheCrack() {
+      burst(0.10, 2600, 0.30, 'bandpass', 900, 0, whiteBuf);
+      tone(210, 48, 0.30, 0.26, 'triangle');
+      burst(0.7, 420, 0.28, 'lowpass', 90, 0.05);
+      burst(2.6, 150, 0.26, 'lowpass', 60, 0.35, null, 0, 0.6);
+    },
+
+    avalancheEscaped() {
+      for (const [f, at] of [[392, 0], [523.25, 0.09], [659.25, 0.18], [783.99, 0.27], [1046.5, 0.38]]) {
+        tone(f, f, 0.5, 0.15, 'triangle', at);
+        tone(f * 2, f * 2, 0.35, 0.04, 'sine', at + 0.01);
+      }
+    },
+
+    // Most of a kilometre off: a soft thump well after the flash, and crackle
+    firework(pan = 0) {
+      burst(0.8, 190, 0.17, 'lowpass', 60, 0.9, null, pan, 0.01);
+      for (let i = 0; i < 5; i++) {
+        burst(0.05, 2400 + i * 300, 0.022, 'bandpass', 1500, 1.25 + i * 0.09 + Math.random() * 0.06, whiteBuf, pan, 0, false);
+      }
+    },
+
+    // Two rough voices a fifth apart, sliding down, and the breath behind them
+    yetiRoar(level, pan = 0) {
+      for (const [f, at] of [[128, 0], [133, 0.02], [192, 0.05], [71, 0]]) {
+        tone(f * 1.25, f * 0.62, 0.55 + level * 0.65, 0.13 * level, 'sawtooth', at);
+      }
+      burst(0.5 + level * 0.7, 900, 0.34 * level, 'bandpass', 320, 0, null, pan, 0.07);
+      burst(0.4 + level * 0.6, 240, 0.30 * level, 'lowpass', 90, 0.04, null, pan, 0.05);
+    },
+
+    yetiStep(pan = 0) {
+      burst(0.13, 260, 0.20, 'lowpass', 70, 0, null, pan, 0, false);
+      burst(0.10, 1500, 0.07, 'bandpass', 700, 0.02, whiteBuf, pan, 0, false);
+    },
+
+    yetiLand() {
+      tone(92, 36, 0.32, 0.26, 'sine');
+      burst(0.45, 700, 0.30, 'lowpass', 120);
+      burst(0.55, 2600, 0.12, 'bandpass', 900, 0.03, whiteBuf);
+    },
+
+    // A small crowd, outdoors: breath through a few open vowels, and a bell
+    cheer(level) {
+      for (const [f, at] of [[620, 0], [900, 0.07], [1250, 0.13], [760, 0.3]]) {
+        burst(0.9 + level * 0.7, f * 1.5, 0.05 + 0.07 * level, 'bandpass', f, at);
+      }
+      for (let i = 0; i < 5; i++) {
+        tone(1830 + (i % 2) * 260, 1810, 0.10, 0.012 + 0.014 * level, 'triangle', 0.1 + i * 0.13);
+      }
+    },
+
+    goal() {
+      for (const [f, at] of [[587.33, 0], [739.99, 0.1], [880, 0.2], [1174.66, 0.32]]) {
+        tone(f, f, 0.6, 0.11, 'triangle', at);
+        tone(f * 3, f * 3, 0.25, 0.012, 'sine', at);
+      }
+    },
+
+    // The church down in the valley: a struck bell is a hum, a minor third
+    // and a few partials that die at their own rates, heard from far off.
+    bell(strokes) {
+      for (let i = 0; i < strokes; i++) {
+        const at = i * 1.7;
+        for (const [ratio, level, last] of [[0.5, 0.5, 3.4], [1, 0.7, 2.6], [1.19, 0.5, 2],
+          [1.5, 0.3, 1.5], [2, 0.45, 1.2], [2.67, 0.14, 0.6]]) {
+          tone(349.2 * ratio, 349.2 * ratio, last, 0.034 * level, 'sine', at);
+        }
+      }
+    },
+
+    // The mountain when nothing is happening: a pair of choughs by day, an
+    // owl at night, and in a wind a trunk that creaks. All of it far off.
+    chough(pan) {
+      for (const [at, f, level] of [[0, 3300, 0.034], [0.21, 3150, 0.028], [0.9, 3500, 0.014], [1.08, 3380, 0.012]]) {
+        tone(f, f * 0.62, 0.17, level, 'triangle', at, pan);
+        tone(f * 1.52, f * 0.94, 0.12, level * 0.3, 'sine', at, pan);
+      }
+    },
+
+    owl(pan) {
+      for (const [at, dur, level] of [[0, 0.75, 0.05], [2.1, 0.16, 0.022], [2.42, 0.14, 0.03], [2.66, 1.1, 0.055]]) {
+        tone(610, 560, dur, level, 'sine', at, pan);
+        tone(1220, 1120, dur * 0.7, level * 0.12, 'sine', at, pan);
+      }
+    },
+
+    creak(pan) {
+      for (let i = 0, at = 0; i < 11; i++) {
+        burst(0.035, 420 + i * 26, 0.05 + 0.03 * Math.sin(i * 0.3), 'bandpass', 300, at, null, pan, 0, false);
+        at += 0.045 + 0.05 * Math.abs(i - 5) / 5;
+      }
     },
 
     thud() {
@@ -713,9 +919,14 @@ export function createAudio() {
       // Long chimes and crash tails must finish before the context parks,
       // rather than freezing mid-note and returning after the menu closes.
       retireShots(t);
+      if (valley) {
+        valley.out.gain.cancelScheduledValues(t);
+        valley.out.gain.setTargetAtTime(0, t, 0.02);
+      }
       ambienceAt = -Infinity;
       snowContact = null;
       bodyContact = null;
+      roarLevel = 0;
       /* Then stop the whole machine. A paused game used to keep six sources
          looping into gains of zero — the audio thread doing full-time work to
          produce silence — for as long as the curtain was up or the tab was in

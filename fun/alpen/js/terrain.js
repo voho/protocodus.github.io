@@ -653,6 +653,150 @@ const SIDE_HIT_CACHE = [0, 1, 2, 3].map(() => ({
   shape: 'drift', crownSlope: 2, normalization: 1, shoulder: 0, sweep: 0, taper: 0,
 }));
 
+/* The halfpipes, as config's `TERRAIN.pipe` describes them. Both ends hang on
+   gates, so the slot decides everything about one, and the longest stretch in a
+   block that will take a pipe is the block's. */
+const PIPE = TERRAIN.pipe;
+const PIPE_R = PIPE.height / (1 - Math.cos(PIPE.angle));
+/** Metres off the racing line to the lip, and to the foot of the back slope. */
+export const PIPE_LIP = PIPE.floor + PIPE_R * Math.sin(PIPE.angle);
+const PIPE_FOOT = PIPE_LIP + PIPE.deck + PIPE.back;
+const PIPE_CACHE = [0, 1].map(() => ({ seed: NaN, block: -1, k: -1, z0: 0, z1: 0 }));
+
+function isKickerSlot(k) {
+  const { every } = sideHits.kicker;
+  return k % every === Math.floor(hash2(Math.floor(k / every), sideHits.seed, 114) * every);
+}
+
+function pipeFits(k, z0, z1) {
+  // …and nobody flies into one off the slot above
+  if (k < PIPE.from || isKickerSlot(k) || isKickerSlot(k - 1)) return false;
+  for (let i = 0; i <= 8; i++) {
+    const z = z0 + (z1 - z0) * i / 8;
+    if (forkSplit(z) > 0) return false;
+    if (Math.abs(guideAt(z) - wanderAt(z)) + PIPE.edge > corridorHalfAt(z)) return false;
+  }
+  return true;
+}
+
+function pipeInBlock(block) {
+  const seed = getWorldSeed();
+  const e = PIPE_CACHE[block & 1];
+  if (e.block === block && e.seed === seed) return e;
+  e.block = block;
+  e.seed = seed;
+  e.k = -1;
+  let longest = PIPE.length;
+  for (let k = block * PIPE.every; k < (block + 1) * PIPE.every; k++) {
+    const z0 = gateSlotZ(k) - PIPE.margin[0];
+    const z1 = gateSlotZ(k + 1) + PIPE.margin[1];
+    if (z0 - z1 < longest || !pipeFits(k, z0, z1)) continue;
+    longest = z0 - z1;
+    e.k = k;
+    e.z0 = z0;
+    e.z1 = z1;
+  }
+  return e;
+}
+
+function isPipeSlot(k) {
+  return k >= PIPE.from && pipeInBlock(Math.floor(k / PIPE.every)).k === k;
+}
+
+/* How much of the pipe's walls stand at `z`, none to all. */
+let pipeSlot = -1;   // whose they are
+function pipeShareAt(z) {
+  // A pipe hangs below its gate, so its slot is this row's or the one above
+  const kz = Math.floor(-z / guide.every);
+  for (let k = kz; k >= kz - 1 && k >= PIPE.from; k--) {
+    if (!isPipeSlot(k)) continue;
+    const e = pipeInBlock(Math.floor(k / PIPE.every));
+    if (z >= e.z0 || z <= e.z1) continue;
+    pipeSlot = k;
+    return smooth01(Math.min(1, (e.z0 - z) / PIPE.rampIn))
+      * smooth01(Math.min(1, (z - e.z1) / PIPE.rampOut));
+  }
+  return 0;
+}
+
+/* The wall's height `u` metres off the line, for a whole pipe. */
+function pipeWall(u) {
+  if (u <= PIPE.floor) return 0;
+  if (u < PIPE_LIP) return PIPE_R - Math.sqrt(PIPE_R * PIPE_R - (u - PIPE.floor) ** 2);
+  const past = u - PIPE_LIP - PIPE.deck;
+  return past <= 0 ? PIPE.height : PIPE.height * (1 - smooth01(Math.min(1, past / PIPE.back)));
+}
+
+/* The halfpipe round (x, z), or null: how much of it stands there, how far off
+   the line that is and to which side, which way the line runs, and which pipe
+   it is. One record, reused. */
+const pipeHere = { share: 0, off: 0, side: 1, run: 0, slot: 0 };
+export function pipeAt(x, z) {
+  const share = pipeShareAt(z);
+  if (share <= 0) return null;
+  const across = x - guideAt(z);
+  pipeHere.share = share;
+  pipeHere.off = Math.abs(across);
+  pipeHere.side = across < 0 ? -1 : 1;
+  pipeHere.run = guideAt(z - 1) - guideAt(z);
+  pipeHere.slot = pipeSlot;
+  return pipeHere;
+}
+
+/* Every halfpipe any part of which lies inside [zLo, zHi). */
+export function pipesIn(zLo, zHi, out = []) {
+  out.length = 0;
+  const every = guide.every * PIPE.every;
+  const bLo = Math.max(0, Math.floor(-zHi / every) - 1);
+  for (let b = bLo; b <= Math.floor(-zLo / every); b++) {
+    const e = pipeInBlock(b);
+    if (e.k >= 0 && e.z1 < zHi && e.z0 >= zLo) out.push({ k: e.k, z0: e.z0, z1: e.z1 });
+  }
+  return out;
+}
+
+/* The built kicker in slot `k`, written over `e`, if this is its block's slot
+   and the hill below has room to land. */
+function kickerIn(k, zc, line, first, e) {
+  const S = sideHits;
+  const K = S.kicker;
+  const block = Math.floor(k / K.every);
+  if (k % K.every !== Math.floor(hash2(block, S.seed, 114) * K.every)) return false;
+  const off = guide.tol + S.clear * K.halfWidth;
+  for (const side of [first, -first]) {
+    const x = line + side * off;
+    const over = (z) => Math.abs(x - nearestCenter(x, z)) - corridorHalfAt(z);
+    if (over(zc) + S.inside * K.halfWidth > 0) continue;
+    if (K.clearAhead.some((d) => over(zc - d) > -3)) continue;
+    const h = K.rise[0] + (K.rise[1] - K.rise[0]) * hash2(k, S.seed, 106);
+    shapeHit(e, h, K.lip, K.crownSlope, K.lee);
+    e.zc = zc;
+    e.x = x;
+    e.rx = K.halfWidth;
+    e.shape = 'kicker';
+    // Squared off: full height across the middle, falling away at the sides
+    e.shoulder = -0.9;
+    e.sweep = 0;
+    e.taper = 0;
+    e.side = side;
+    return true;
+  }
+  return false;
+}
+
+/* The lengths that keep a hit's steepest face at `lip` and its true maximum,
+   the rounded crown included, at `h`. */
+function shapeHit(e, h, lip, m, leeRatio) {
+  const r = m * leeRatio, t = r / (6 + 3 * r);
+  const peak = 2 * t * t * t - 3 * t * t + 1 + r * (t * t * t - 2 * t * t + t);
+  const maxDerivative = m >= 1.5 ? m : (3 - m) * (3 - m) / (3 * (2 - m));
+  e.h = h;
+  e.crownSlope = m;
+  e.normalization = 1 / peak;
+  e.face = maxDerivative * h * e.normalization / lip;
+  e.lee = e.face * leeRatio;
+}
+
 function sideHitFor(k) {
   const seed = getWorldSeed();
   const e = SIDE_HIT_CACHE[k & 3];
@@ -661,7 +805,7 @@ function sideHitFor(k) {
   e.seed = seed;
   e.on = false;
   const S = sideHits;
-  if (k < S.from || hash2(k, S.seed, 101) > S.chance) return null;
+  if (k < S.from || S.chance < 0 || isPipeSlot(k)) return null;
   const zA = gateSlotZ(k);
   const zB = gateSlotZ(k + 1);
   const zc = zA + (zB - zA) * (S.between[0]
@@ -682,6 +826,11 @@ function sideHitFor(k) {
   const lean = line - centre;
   const first = Math.abs(lean) > 2 ? -Math.sign(lean)
     : (hash2(k, S.seed, 105) < 0.5 ? -1 : 1);
+  if (kickerIn(k, zc, line, first, e)) {
+    e.on = true;
+    return e;
+  }
+  if (hash2(k, S.seed, 101) > S.chance) return null;
   let side = 0;
   let x = 0;
   let rx = 0;
@@ -703,19 +852,10 @@ function sideHitFor(k) {
   const range = S.crownSlope[kind];
   const m = range[0] + (range[1] - range[0]) * hash2(k, S.seed, 109);
   const leeRatio = S.lee[0] + (S.lee[1] - S.lee[0]) * hash2(k, S.seed, 110);
-  const r = m * leeRatio, t = r / (6 + 3 * r);
-  const peak = 2 * t * t * t - 3 * t * t + 1 + r * (t * t * t - 2 * t * t + t);
-  const normalization = 1 / peak;
-  const maxDerivative = m >= 1.5 ? m : (3 - m) * (3 - m) / (3 * (2 - m));
+  shapeHit(e, h, lip, m, leeRatio);
   e.zc = zc;
   e.x = x;
   e.rx = rx;
-  e.h = h;
-  e.crownSlope = m;
-  e.normalization = normalization;
-  // Bound the steepest face and its true maximum, including the rounded crown.
-  e.face = maxDerivative * h * normalization / lip;
-  e.lee = e.face * leeRatio;
   e.shape = SIDE_HIT_SHAPES[kind];
   e.shoulder = S.shoulder[0] + (S.shoulder[1] - S.shoulder[0]) * hash2(k, S.seed, 111);
   e.sweep = (hash2(k, S.seed, 112) * 2 - 1) * S.sweep;
@@ -948,6 +1088,7 @@ function makeContext() {
     hitR: [1, 1],
     hitP: [0, 0],        // …and their height at this row, profile applied
     hitShoulder: [0, 0],
+    pipe: 0,             // how much of a halfpipe's walls stand on this row
     // What this stretch of mountain is made of: one multiplier per octave,
     // mixed from the three characters. See `TERRAIN.character`.
     mix: [1, 1, 1, 1, 1],
@@ -1168,6 +1309,7 @@ function rowContext(z, ctx) {
     ctx.hitShoulder[ctx.nHits] = hit.shoulder;
     ctx.nHits += 1;
   }
+  ctx.pipe = pipeShareAt(z);
   return ctx;
 }
 
@@ -1418,8 +1560,14 @@ function heightIn(ctx, x, coarseDetail = 1, fineDetail = coarseDetail,
   const ribbonF = 1.0 - smoothstep(guide.tol - 3.0, guide.tol + 6.0,
     Math.abs(x - ctx.guideX));
   const corridorF = 1.0 - smoothstep(ctx.half - 4.0, ctx.half + 10.0, d);
-  const offPisteFactor = (1.0 - corridorF)
+  let offPisteFactor = (1.0 - corridorF)
     + corridorF * (1.0 - ribbonF) * guide.rough;
+  // A halfpipe is cut, not skied in: smooth from deck to deck
+  const offLine = Math.abs(x - ctx.guideX);
+  if (ctx.pipe > 0) {
+    offPisteFactor *= 1 - ctx.pipe
+      * (1 - smoothstep(PIPE_LIP + PIPE.deck, PIPE_FOOT, offLine));
+  }
 
   // The centre ribbon is groomed flat. Avoid evaluating the roughness
   // octaves at all when their common multiplier is zero.
@@ -1480,7 +1628,8 @@ function heightIn(ctx, x, coarseDetail = 1, fineDetail = coarseDetail,
     }
   }
   const lane = (x - ctx.mid) / Math.max(1, ctx.half);
-  h += corridorF * (ctx.groomRoll + ctx.turnBank * ctx.half * lane);
+  // …and level, so both walls ask the same of a rider
+  h += corridorF * (ctx.groomRoll + ctx.turnBank * (1 - ctx.pipe) * ctx.half * lane);
 
   if (ctx.split > 0 && ctx.tilt !== 0) {
     /* The two ways sit at different heights, blended by inverse-square
@@ -1517,7 +1666,12 @@ function heightIn(ctx, x, coarseDetail = 1, fineDetail = coarseDetail,
        supposed to catch that binned its samples at `half - 6` and never looked
        at the last six metres. */
     h += corridor.crown;
-    const u = d / Math.max(1, ctx.half);
+    let u = d / Math.max(1, ctx.half);
+    // Under a halfpipe the dish is level, at the height it has on the line
+    if (ctx.pipe > 0) {
+      u += (Math.abs(ctx.guideX - branchCentre) / ctx.half - u) * ctx.pipe
+        * (1 - smoothstep(PIPE_LIP, PIPE.edge, offLine));
+    }
     /* A PARABOLA, AND IT WAS WORTH FINDING OUT WHY.
 
        The obvious complaint about u² is that its gradient vanishes in the
@@ -1670,6 +1824,8 @@ function heightIn(ctx, x, coarseDetail = 1, fineDetail = coarseDetail,
       }
     }
   }
+
+  if (ctx.pipe > 0 && offLine < PIPE_FOOT) h += ctx.pipe * pipeWall(offLine);
 
   h += torsIn(ctx, x, past, cell);
 
@@ -4083,7 +4239,73 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
         uniform sampler2D uIceTex;
         uniform vec2 uSnowTile;
         uniform vec2 uSnowAlbedo;
-        uniform vec2 uSnowHeight;`)
+        uniform vec2 uSnowHeight;
+        /* CRAGS. The mesh out on the flanks has cells tens of metres wide and
+           the plates are eighteen-metre tiles that average to a flat tone by
+           two hundred, so a whole mountainside arrived as one smooth brown
+           dome. This is the relief between those two scales: ridged ribs
+           about twenty metres apart with shorter ones between them. The
+           flanks climb along x, so the ribs are long in x and wander in z:
+           cells as wide as they were long were a leopard's spots. */
+        // Height in metres of the wind's drifts: sharp-crested ridges lying
+        // aslant the fall line, each a few metres long, bent and broken.
+        float n64DriftH(vec2 p, float bend) {
+          vec2 q = vec2(p.x * 0.80 - p.y * 0.60, p.x * 0.60 + p.y * 0.80);
+          q.y += bend;
+          float a = 1.0 - abs(2.0 * n64Noise(vec2(q.x * 0.10, q.y * 0.34)) - 1.0);
+          float b = 1.0 - abs(2.0 * n64Noise(vec2(q.x * 0.26, q.y * 0.85) + 7.7) - 1.0);
+          return a * a * 0.42 + b * b * 0.10;
+        }
+        float n64CragH(vec3 p) {
+          float bend = n64Noise(p.xz * 0.013 + 2.7) * 40.0 + n64Noise(p.xz * 0.045 + 6.2) * 9.0;
+          vec2 q = vec2(p.x * 0.42, p.z + bend);
+          float a = 1.0 - abs(n64Noise(q * 0.042) * 2.0 - 1.0);
+          float b = 1.0 - abs(n64Noise(q * vec2(0.10, 0.12) + 9.1) * 2.0 - 1.0);
+          float c = n64Noise(vec2(p.z + p.y, p.x * 0.7) * 0.16 + 4.4);
+          return a * a * 0.55 + b * b * 0.28 + c * 0.17;
+        }
+        /* THE DAY'S TRAFFIC. A piste is corduroy at eight in the morning and
+           carved up by ten, and unbroken ribs from edge to edge combed the
+           whole frame into one stripe pattern. Five riders' lines wander down
+           the ribbon in the groomer's own frame, each a pair of grooves that
+           has flattened the ribs under it, and slow patches between them are
+           skidded smooth. x is how much of the corduroy is gone, yz the
+           grooves' lean in world X and Z.
+           p is metres across the ribbon and down it; foot is how many of
+           those metres across one pixel covers, and a groove lets go before
+           it is thinner than that. */
+        vec3 n64Skied(vec2 p, float foot) {
+          float seen = 1.0 - smoothstep(0.10, 0.34, foot);
+          float worn = smoothstep(0.50, 0.78,
+            n64Noise(vec2(p.x * 0.19 + 3.7, p.y * 0.045))) * 0.8;
+          vec3 skied = vec3(worn, 0.0, 0.0);
+          if (seen < 0.01) return skied;
+          for (int i = 0; i < 5; i++) {
+            float k = float(i);
+            // Carved lines come and go: a rider joins, stops, takes the lift.
+            float live = smoothstep(-0.15, 0.25,
+              sin(p.y * (0.0131 + 0.0017 * k) + k * 2.7) + 0.6 * sin(p.y * 0.0047 + k * 4.1));
+            if (live < 0.01) continue;
+            float swing = 1.1 + 0.55 * k;
+            float rate = 0.33 - 0.045 * k;
+            float bend = p.y * rate + k * 2.4;
+            float drift = p.y * 0.031 + k * 1.9;
+            float across = p.x - (k * 2.6 - 5.2) - sin(bend) * swing - sin(drift) * 1.6;
+            float slope = cos(bend) * swing * rate + cos(drift) * 0.05;
+            float d = across / sqrt(1.0 + slope * slope);
+            // Two edges a hip's width apart, the outside one cut deeper.
+            float side = d < 0.0 ? -1.0 : 1.0;
+            float g = (abs(d) - 0.19) / 0.085;
+            float cut = exp(-g * g) * live * seen
+              * (0.72 + 0.28 * side * sign(sin(bend)));
+            skied.x = max(skied.x, max(cut,
+              (1.0 - smoothstep(0.24, 0.46, abs(d))) * live * seen * 0.75));
+            float lean = -g * side * cut * 0.8;
+            skied.y += lean;
+            skied.z -= lean * slope;
+          }
+          return skied;
+        }`)
       .replace('#include <map_fragment>', `
         // Fogged fragments must still supply their neighbours' gradients.
         // Only coordinates and derivatives run here; texture reads, material
@@ -4167,6 +4389,16 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
            piste edge soft and agrees with the cover calculation exactly. */
         float n64FreshCover = smoothstep(0.10, 0.82, uSnowFresh);
         float n64GroomBlend = clamp(vGroomed * (1.0 - n64FreshCover * 0.55), 0.0, 1.0);
+        vec3 n64Traffic = vec3(0.0);
+        if (n64GroomBlend > 0.02 && vDist < 150.0) {
+          n64Traffic = n64Skied(vec2(vWorld.x - vGroomFrame.x, vWorld.z),
+              (abs(n64CordColorDx.y) + abs(n64CordColorDy.y)) * uSnowTile.y)
+            * vec3(1.0, vGroomed, vGroomed)
+            * (1.0 - n64FreshCover) * (1.0 - smoothstep(90.0, 150.0, vDist));
+          n64GroomBlend *= 1.0 - n64Traffic.x;
+          // Packed snow is a shade denser than the ribs it was made from.
+          diffuseColor.rgb *= 1.0 - n64Traffic.x * vGroomed * vec3(0.075, 0.055, 0.030);
+        }
         float n64GroomWeight = n64GroomBlend * uSnowReady.y;
         /* Until the groomed plate has decoded, powder remains the fallback on
            the piste. The reveal therefore cannot pass through a neutral,
@@ -4257,6 +4489,10 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
             * (vLocal * (${ICE_REPEAT.toFixed(1)} / uSnowTile.x));
           vec3 n64IceSample = 1.54 * texture2DGradEXT(uIceTex, n64IceUv,
             n64MacroDx * ${ICE_REPEAT.toFixed(1)}, n64MacroDy * ${ICE_REPEAT.toFixed(1)}).rgb;
+          // Two thirds of the photograph's colour goes: laid over a snow the
+          // palette already cools, all of it read as spilled dye.
+          n64IceSample = mix(vec3(dot(n64IceSample, vec3(0.2126, 0.7152, 0.0722))),
+            n64IceSample, 0.34);
           diffuseColor.rgb = mix(diffuseColor.rgb,
             diffuseColor.rgb * (0.52 + 1.05 * n64IceSample), n64IceW * 0.8);
         }
@@ -4314,7 +4550,14 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
         vec3 n64TriN = n64TriLen > 1e-12
           ? n64TriRaw / n64TriLen
           : vec3(0.0, 1.0, 0.0);
+        float n64Crag = 0.0;
+        vec2 n64CragLean = vec2(0.0);
         if (n64SnowMask < 0.998) {
+          n64Crag = n64CragH(vWorld);
+          // Three metres is well under the shortest rib and over the float's
+          // step at the bottom of the run.
+          n64CragLean = (n64Crag - vec2(n64CragH(vWorld + vec3(3.0, 0.0, 0.0)),
+            n64CragH(vWorld + vec3(0.0, 0.0, 3.0)))) * 4.5;
           float n64SlateW = mod(n64SlateC, 64.0);
           float n64IronW = mod(n64IronC, 64.0);
           float n64JointW = mod(n64JointC, 64.0);
@@ -4429,22 +4672,44 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
              (No back-ticks in here: this comment is inside a template literal.) */
           float n64RockLum = dot(n64RockTexel, vec3(0.30, 0.55, 0.15));
           float n64RockRaw = 1.0 - n64SnowMask;
+          /* GRIT. Between the ribs, twenty metres apart, and a plate whose
+             stones have averaged out by then there was nothing, and a face
+             of soft ribs alone looked poured. Two fields, eight metres and
+             three, long down the face, break every edge below. Each is gone
+             by two pixels to a cell. */
+          float n64GritFoot = length(n64WorldDx) + length(n64WorldDy);
+          vec2 n64GritAt = vec2(vWorld.z + vWorld.x * 0.35, vWorld.y * 0.42 - vWorld.x * 0.12);
+          float n64Grit = 0.0;
+          if (n64GritFoot < 3.6) {
+            n64Grit = (n64Noise(n64GritAt * 0.13) - 0.5) * (1.0 - smoothstep(1.8, 3.6, n64GritFoot))
+              + (n64Noise(n64GritAt * vec2(0.40, 0.34) + 3.7) - 0.5) * 0.8
+                * (1.0 - smoothstep(0.7, 1.4, n64GritFoot));
+          }
           float n64RockW = smoothstep(0.10, 0.90, n64RockRaw
-            + (n64RockLum - 0.44) * 2.4 * n64RockRaw * (1.0 - n64RockRaw));
-          vec3 n64SnowBody = diffuseColor.rgb;
+            + ((n64RockLum - 0.44) * 2.4 + (n64Crag - 0.46) * 6.0 + n64Grit * 5.0)
+              * n64RockRaw * (1.0 - n64RockRaw));
+          // PALETTE.deep in linear light. The vertex colour is no use out on
+          // the rock, where it is the rock's; at its foot it is still the
+          // apron's own, and has to be, or the join shows.
+          vec3 n64SnowBody = mix(diffuseColor.rgb, vec3(0.672, 0.760, 0.871),
+            smoothstep(0.35, 0.95, n64RockRaw));
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * n64RockTexel * 2.15, n64RockW * 0.82);
+          // The gullies between the ribs see less sky.
+          diffuseColor.rgb *= mix(1.0, (0.45 + 1.15 * n64Crag) * (1.0 + n64Grit * 1.1), n64RockW);
           diffuseColor.rgb *= 1.0 - n64RockInk * n64RockW
             * smoothstep(0.20, 0.72, 1.0 - n64StrataUp);
           /* Benches and ledges on a steep face hold snow, and hold it in the
-             seams first. The cover is the snow body this face started with
-             rather than a painted constant, so it keeps the snowpack's own
-             palette through every hour of the day. */
+             seams first. */
           float n64LedgeSnow = smoothstep(0.42, 0.76, n64StrataUp) * n64RockW
-            * clamp(0.55 + 0.9 * (0.5 - n64RockLum), 0.0, 1.0);
+            * clamp(0.55 + 0.9 * (0.5 - n64RockLum) + 2.6 * (0.46 - n64Crag) - 2.4 * n64Grit, 0.0, 1.0);
           if (n64LedgeSnow > 0.005) {
             diffuseColor.rgb = mix(diffuseColor.rgb, n64SnowBody * 1.04,
-              min(n64LedgeSnow * 0.72, 0.8));
+              min(n64LedgeSnow * 0.5, 0.6));
           }
+          // Couloirs: the deepest gullies are full of snow, steep or not.
+          diffuseColor.rgb = mix(diffuseColor.rgb, n64SnowBody,
+            smoothstep(0.42, 0.36, n64Crag + (n64RockLum - 0.44) * 0.45 + n64Grit * 0.42)
+              * n64RockW * 0.9);
         }`)
       // Terrain always uses its height-field normal. Skip Three's unused
       // flat-normal derivatives, which would otherwise run after the fog exit.
@@ -4470,8 +4735,8 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
           vec3 n64IronDir = normalize(vec3(0.14, 0.0, -0.18));
           vec3 n64RockLean = mix(n64SlateDir * n64SlateLean,
             n64IronDir * n64IronLean, clamp(vRockKind, 0.0, 1.0));
-          normal = normalize(normal + mat3(viewMatrix) * n64RockLean
-            * vRock * 0.18);
+          normal = normalize(normal + mat3(viewMatrix) * (n64RockLean * 0.18
+            + vec3(n64CragLean.x, 0.0, n64CragLean.y)) * vRock);
         }
         /* The plates' height, spent as light rather than geometry: its
            slope leans the smooth normal — powder sastrugi off-piste and
@@ -4510,8 +4775,9 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
           if (n64PowderDetail * n64SnowMask > 0.002) {
             vec2 n64PowderSlope = texture2DGradEXT(uSnowPowder, n64DetailUv,
               n64DetailDx, n64DetailDy).ba * 2.0 - 1.0;
-            n64SlopeX += n64PowderSlope.x * uSnowHeight.x * n64PowderDetail;
-            n64SlopeZ += n64PowderSlope.y * uSnowHeight.x * n64PowderDetail;
+            // Softened: at full height the plate read as carpet pile.
+            n64SlopeX += n64PowderSlope.x * uSnowHeight.x * 0.6 * n64PowderDetail;
+            n64SlopeZ += n64PowderSlope.y * uSnowHeight.x * 0.6 * n64PowderDetail;
             /* Crystal grain inside the riding space: the same slope plate
                at a third of the tile, so the nine-centimetre probe becomes
                a three-centimetre one. A whole-number multiple of the wrapped
@@ -4542,6 +4808,26 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
           }
           normal = normalize(normal + mat3(viewMatrix)
             * vec3(n64SlopeX, 0.0, n64SlopeZ) * n64SnowMask);
+        }
+        /* Wind drifts within reach of the board: low ridges two to four metres
+           apart, the scale between the plates' grain and the mesh, in
+           fields with smooth snow between. They are gone by where the far drift lines take over. */
+        float n64DriftLive = (1.0 - n64GroomBlend) * n64SnowMask
+          * (1.0 - smoothstep(55.0, 110.0, vDist));
+        if (n64DriftLive > 0.01) {
+          n64DriftLive *= smoothstep(0.22, 0.58, n64Noise(vWorld.xz * 0.045 + 3.1));
+          float n64DriftBend = n64Noise(vWorld.xz * 0.11 + 2.3) * 5.0;
+          float n64Drift = n64DriftH(vWorld.xz, n64DriftBend);
+          vec2 n64DriftSlope = (vec2(n64DriftH(vWorld.xz + vec2(0.2, 0.0), n64DriftBend),
+            n64DriftH(vWorld.xz + vec2(0.0, 0.2), n64DriftBend)) - n64Drift) / 0.2;
+          normal = normalize(normal - mat3(viewMatrix)
+            * vec3(n64DriftSlope.x, 0.0, n64DriftSlope.y) * n64DriftLive);
+          diffuseColor.rgb *= 1.0 + (n64Drift - 0.22) * 0.30 * n64DriftLive;
+        }
+        if (n64Traffic.x > 0.002) {
+          normal = normalize(normal + mat3(viewMatrix)
+            * vec3(n64Traffic.y, 0.0, n64Traffic.z + vGroomFrame.y * -n64Traffic.y)
+            * n64SnowMask);
         }
         /* THE SNOW BETWEEN THE PLATES AND THE CURTAIN.
 

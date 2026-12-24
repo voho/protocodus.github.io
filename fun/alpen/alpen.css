@@ -119,6 +119,22 @@ kbd {
 .ride-charge[data-lip='ahead'] p { color: var(--ice); opacity: 0.8; }
 .ride-charge[data-lip='ready'] p { color: var(--ice); }
 .ride-charge[data-lip='ready'] .meter > i { background: var(--ice); }
+.ride-alert { position: absolute; left: 50%; bottom: calc(var(--bottom) + 2em); width: min(24em, 60vw); transform: translateX(-50%); text-align: center; font-size: var(--ui-copy); animation: event-in 0.28s var(--ease) both; }
+.ride-alert p { margin-bottom: 8px; }
+.ride-alert span { color: #ffc0a6; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; }
+.ride-alert strong { font-weight: 600; }
+.ride-alert .meter { height: 4px; background: rgba(9, 22, 33, 0.55); }
+.ride-alert .meter > i { background: #ffc0a6; }
+.ride-alert[data-near='true'] span, .ride-alert[data-near='true'] strong { color: #ff8f66; }
+.ride-alert[data-near='true'] .meter > i { background: #ff6b3d; }
+.ride-goals { position: absolute; left: var(--left); bottom: calc(var(--bottom) + 5.4em); display: grid; gap: 9px; width: min(21em, 44vw); font-size: var(--ui-label); animation: event-in 0.28s var(--ease) both; }
+.ride-goals p { display: flex; justify-content: space-between; gap: 14px; }
+.ride-goals p > span + span { color: var(--muted); white-space: nowrap; }
+.ride-goals .meter { height: 2px; margin-top: 5px; }
+.race-clock { position: absolute; top: var(--top); left: 50%; transform: translateX(-50%); display: grid; justify-items: center; gap: 3px; font-variant-numeric: tabular-nums; }
+.race-clock strong { font-size: calc(var(--ui-label) * 2.2); font-weight: 600; }
+.race-clock span { font-size: var(--ui-copy); color: var(--accent); }
+.race-clock .ahead { color: #8fd0a8; }
 .ride-guide { position: absolute; right: var(--right); top: calc(var(--top) + 9.5em); font-size: var(--ui-copy); color: var(--accent); }
 .ride-hint { position: absolute; left: var(--left); bottom: calc(var(--bottom) + 2.2em); font-size: var(--ui-copy); color: var(--paper); }
 .ride-hint > span > span { margin: 0 9px; color: var(--muted); }
@@ -161,6 +177,19 @@ kbd {
    touch, which had no R key to press. */
 .restart-run { margin-top: 12px; padding: max(11px, 0.7em) max(21px, 1.35em); border: 1px solid var(--line); background: transparent; color: var(--paper); font-size: var(--ui-label); font-weight: 600; letter-spacing: 0.04em; cursor: pointer; transition: border-color 0.2s, color 0.2s; }
 .restart-run:hover, .restart-run:focus-visible { border-color: var(--accent); color: var(--accent); }
+.curtain.photo { background: none; cursor: grab; touch-action: none; }
+.curtain.photo:active { cursor: grabbing; }
+.curtain.photo > * { visibility: hidden; }
+.photo-bar { position: absolute; left: 50%; bottom: max(24px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px; width: max-content; max-width: 92vw; font-size: var(--ui-label); }
+.photo-bar p { flex-basis: 100%; text-align: center; text-shadow: 0 1px 5px rgba(5, 14, 23, 0.9); }
+.photo-bar button { min-height: 44px; padding: 0 1.35em; border: 1px solid var(--paper); background: rgba(7, 18, 29, 0.6); color: var(--paper); font-weight: 600; cursor: pointer; }
+.photo-bar button:first-of-type { background: var(--paper); color: var(--ink); }
+.photo-bar button:hover { background: var(--accent); border-color: var(--accent); color: var(--ink); }
+.race-copy { margin: 12px 0 0 10px; padding: max(11px, 0.7em) max(16px, 1em); border: 0; background: none; color: var(--paper); font-size: var(--ui-label); font-weight: 600; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+.race-copy:hover { color: var(--accent); }
+.race-today { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 14px; color: var(--muted); font-size: var(--ui-label); }
+.race-today a { color: var(--accent); font-weight: 600; text-underline-offset: 4px; }
+.race-today a:hover { color: var(--paper); }
 .go-hint { margin-top: 11px; color: var(--muted); font-size: var(--ui-label); letter-spacing: 0.04em; }
 .menu-notice { margin-top: 14px; color: var(--accent); font-size: var(--ui-copy); }
 .controller-menu-hint { line-height: 1.6; }
@@ -189,9 +218,34 @@ body:not([data-input-device='touch']) [data-input-help='touch'] { display: none;
 .run-stats p > span { display: block; color: var(--muted); font-size: var(--ui-label); text-transform: uppercase; letter-spacing: 0.12em; }
 .run-stats strong { display: block; margin-top: 6px; font-size: calc(var(--ui-label) * 2); font-weight: 500; white-space: nowrap; }
 .run-stats small { font-size: 0.55em; }
+.goals { max-width: 30em; margin-top: 27px; font-size: var(--ui-label); }
+.goals-head { display: flex; justify-content: space-between; color: var(--muted); text-transform: uppercase; letter-spacing: 0.12em; font-variant-numeric: tabular-nums; }
+.goals ul { display: grid; gap: 11px; margin-top: 12px; list-style: none; }
+.goals li { display: grid; grid-template-columns: 1fr auto; gap: 6px 16px; font-size: var(--ui-copy); }
+.goals li > span + span { color: var(--muted); font-size: var(--ui-label); font-variant-numeric: tabular-nums; }
+.goals li .meter { grid-column: 1 / -1; }
+.kits { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.kits button { position: relative; width: max(28px, 1.9em); height: max(28px, 1.9em); border: 2px solid transparent; border-radius: 50%; background: linear-gradient(135deg, var(--shell) 62%, var(--trim) 62%); background-clip: padding-box; outline-offset: 2px; cursor: pointer; }
+.kits button[aria-pressed='true'] { border-color: var(--paper); }
+.kits button:disabled { opacity: 0.28; cursor: default; }
+.boards { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+.boards:empty, .boards:empty + .board-says { display: none; }
+.boards button { min-height: 30px; padding: 4px 10px; border: 1px solid rgba(247, 245, 239, 0.35); border-radius: 15px; color: var(--paper); background: transparent; font: inherit; cursor: pointer; }
+.boards button[aria-pressed='true'] { color: #0d1b28; border-color: var(--paper); background: var(--paper); }
+.boards button:disabled { opacity: 0.35; cursor: default; }
+.board-says { margin-top: 8px; color: var(--muted); }
+/* Beside the menu where there is room, so neither scrolls */
+@media (min-width: 1000px) {
+  .goals { position: absolute; right: max(7vw, env(safe-area-inset-right)); bottom: calc(max(26px, env(safe-area-inset-bottom)) + 4em); width: 25em; margin: 0; padding: 1.5em 1.6em; background: rgba(7, 18, 29, 0.62); cursor: default; }
+}
+/* A first visit has a title, a button and three keys to read. */
+.curtain[data-screen='start'] .goals[data-started='false'] { display: none; }
 .curtain-footer { position: absolute; bottom: max(26px, env(safe-area-inset-bottom)); left: max(7vw, env(safe-area-inset-left)); right: max(7vw, env(safe-area-inset-right)); display: flex; justify-content: space-between; gap: 20px; color: var(--muted); font-size: var(--ui-label); line-height: 1.5; text-transform: uppercase; letter-spacing: 0.14em; }
 .curtain-footer b { font-weight: 500; color: var(--paper); }
 .curtain-footer .exit-link { display: inline-flex; align-items: center; gap: 0.4em; min-height: 24px; color: inherit; font-size: var(--ui-label); letter-spacing: 0.06em; text-underline-offset: 4px; }
+.music-toggle { min-height: 24px; border: 0; background: none; color: inherit; font-size: var(--ui-label); letter-spacing: 0.06em; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+.music-toggle[aria-pressed='false'] { color: var(--faint); }
+.music-toggle:hover { color: var(--accent); }
 .curtain-footer .exit-link:hover { color: var(--accent); }
 .curtain[data-screen='paused'] .start-only, .curtain[data-screen='start'] .pause-only { display: none; }
 .loading { margin-top: 32px; }
@@ -200,7 +254,7 @@ body:not([data-input-device='touch']) [data-input-help='touch'] { display: none;
 .loading-label { margin-top: 12px; color: var(--muted); font-size: var(--ui-label); letter-spacing: 0.08em; }
 .loading.failed .loading-label { color: var(--accent); }
 body:not(.loaded) .curtain[data-screen='start'] .go { display: none; }
-body.no-webgl .first-steps, body.no-webgl .touch-first, body.no-webgl .control-guide { display: none; }
+body.no-webgl .goals, body.no-webgl .first-steps, body.no-webgl .touch-first, body.no-webgl .control-guide { display: none; }
 
 /* Two thumb-sized clusters stay at the edges in either orientation. The
    empty middle belongs to the board; button spacing never grows with it. */
@@ -218,8 +272,10 @@ body.touch:has(.curtain.on) .pad { visibility: hidden; }
 .pad-tool[aria-pressed='true'] { color: var(--accent); border-color: var(--accent); }
 .pad-jump { color: var(--ink); background: rgba(246, 161, 109, 0.96); border-color: var(--accent); }
 .pad-left, .pad-right { font-size: 18px; }
-body.touch .ride-hint, body.touch .desktop-pause { display: none; }
-body.touch .restart-run, body.touch .control-guide summary, body.touch .curtain-footer .exit-link { min-height: 44px; }
+body.touch .ride-goals, body.touch .ride-hint, body.touch .desktop-pause { display: none; }
+body.touch .restart-run, body.touch .control-guide summary, body.touch .curtain-footer .exit-link, body.touch .music-toggle { min-height: 44px; }
+/* Pause and sound have the top middle, so the clock goes under the score. */
+body.touch .race-clock { top: calc(var(--top) + 11em); left: var(--left); transform: none; justify-items: start; }
 body.touch .ride-charge { bottom: calc(max(18px, env(safe-area-inset-bottom)) + 140px); width: 144px; }
 body.touch .ride-tools { bottom: calc(max(18px, env(safe-area-inset-bottom)) + 140px); }
 /* The sound hint shares this row with the 144px charge meter. */
@@ -299,6 +355,10 @@ body.touch .ride-tools [data-hud='audio-unlock'] { max-width: min(160px, calc(10
   .curtain-footer { left: 6vw; right: 6vw; bottom: max(13px, env(safe-area-inset-bottom)); font-size: 8px; }
   .run-stats { margin-top: 13px; }
   .run-stats strong { font-size: 18px; }
+  .goals { margin-top: 13px; }
+  .goals ul { gap: 7px; margin-top: 8px; }
+  .kits { margin-top: 10px; }
+  .boards { margin-top: 8px; }
   .ride-event { top: 102px; width: min(430px, 58vw); }
   .event-name { font-size: 15px; }
   .ride-guide { top: 112px; }

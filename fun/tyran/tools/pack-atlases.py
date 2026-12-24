@@ -8,7 +8,8 @@ never requests. Each grid cell is cropped exactly as the game used to crop it at
 every startup, the crops are packed tightly into assets/sprites/, and the
 rectangles are written to sprite-cells.js. The game then only copies rectangles.
 
-The atlases are lossless: every sprite is bit-identical to the old runtime crop.
+Hulls, scenery and materials are stored at quality 94 with lossless alpha; glows
+stay lossless.
 
 Requires Pillow and numpy.
 """
@@ -160,7 +161,11 @@ def main():
         crops = (connected_cells if connected else grid_cells)(name, pixels, columns, rows)
         sheet, rects, opaque = pack(crops)
         image = Image.fromarray(sheet).convert('RGB' if opaque else 'RGBA')
-        image.save(target / file_name(name), 'WEBP', lossless=True, quality=100, method=6, exact=True)
+        # Soft glows band when compressed; hulls and scenery look the same at under half the size.
+        if name in ('effects', 'projectiles'):
+            image.save(target / file_name(name), 'WEBP', lossless=True, quality=100, method=6, exact=True)
+        else:
+            image.save(target / file_name(name), 'WEBP', quality=94, alpha_quality=100, method=6, use_sharp_yuv=True)
         table[name] = rects
         print(f'{name}: {sheet.shape[1]}x{sheet.shape[0]}, {(target / file_name(name)).stat().st_size // 1024} KiB')
     lines = ',\n'.join(f'  {name}: {json.dumps(rects, separators=(",", ":"))}' for name, rects in table.items())

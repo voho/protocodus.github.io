@@ -1,7 +1,12 @@
-import { createCampaign, MAX_UPGRADE, shipStats, normalizeWeapon, FORMATIONS, SECONDARY_ENERGY_COST, SHIELD_FIRE_DELAY, PRIMARIES, normalizePrimary,
-  MAX_POWER, MAX_DRONES, MAX_BOMBS, MAX_LIVES, START_LIVES, START_BOMBS, FIRST_EXTRA_LIFE, nextLifeAfterScore, RESPAWN_DELAY, RESPAWN_GUARD, PICKUP_KINDS, sectorDuration, missionScrollSpeed, MAX_SCROLL_SPEED, STAT_KEYS } from './sim.js';
+import { createCampaign, MAX_UPGRADE, flightStats, normalizeWeapon, FORMATIONS, SECONDARY_ENERGY_COST, SHIELD_FIRE_DELAY, ownedGear, normalizeSecondary, normalizePrimary,
+  MAX_POWER, MAX_DRONES, MAX_BOMBS, MAX_LIVES, START_LIVES, START_BOMBS, FIRST_EXTRA_LIFE, nextLifeAfterScore, RESPAWN_DELAY, RESPAWN_GUARD, PICKUP_KINDS, sectorDuration, missionScrollSpeed, MAX_SCROLL_SPEED, STAT_KEYS, OVERDRIVE_FULL, DASH_TIME, DASH_PHASE, DASH_COOLDOWN } from './sim.js';
+import { normalizePerks, perkInfo } from './perks.js';
+import { contractInfo } from './contracts.js';
 import { createDirector, WAVE_KINDS, AI_MODES, PATHS } from './waves.js';
 import { normalizeDifficulty } from './difficulty.js';
+import { GATE_COUNT } from './gates.js';
+import { ESCORT_HULL } from './escort.js';
+import { GALE_TIME } from './hazards.js';
 import { ROLES } from './roles.js';
 import { ENCOUNTER_KINDS, sectorEncounters } from './encounters.js';
 import { OBJECTIVE_KINDS, sectorObjectives } from './objectives.js';
@@ -13,7 +18,7 @@ const VERSION = 2, SCENERY_VERSION = 3, MAX_BYTES = 4_000_000, MAX_SCENERY = 24_
 const POSITIVE_INFINITY = '@infinity', NEGATIVE_INFINITY = '@-infinity';
 // Retired projectiles already in flight keep their original appearance and
 // mechanics when resuming an older campaign; only future selections migrate.
-const projectileKinds = new Set(['pulse', 'plasma', 'scatter', 'lance', 'seeker', 'arc', 'hostile']);
+const projectileKinds = new Set(['pulse', 'plasma', 'scatter', 'lance', 'seeker', 'arc', 'gravity', 'hostile']);
 const object = value => value && typeof value === 'object' && !Array.isArray(value);
 const invalid = () => { throw new Error('Invalid campaign save'); };
 
@@ -89,7 +94,7 @@ const ENEMY_FIELDS = {
   diveWeave: ['num', 0, 400], diveHome: ['int', 0, 1], diveFired: ['int', 0, 8], returnToHive: ['bool'], leaveDx: ['num', -1, 1], leaveDy: ['num', -1, 1],
   stationX: ['num'], stationY: ['num'], hold: ['num', -1000, 1000], sway: ['num', 0, 2000],
   capState: ['int', 0, 3], capTimer: ['num', -1000, 1000], capBeams: ['int', 0, 16], capX: ['num'], capGrip: ['num', 0, 10], captive: ['int', 0, 1], captiveFire: ['num', -1000, 1000],
-  harmless: ['bool'], noFire: ['bool'], challenge: ['bool'], potshot: ['int', 0, 1], volley: ['int', 0, 8], gone: ['bool'], launch: ['num', -1000, 1000],
+  harmless: ['bool'], noFire: ['bool'], challenge: ['bool'], potshot: ['int', 0, 1], volley: ['int', 0, 8], gone: ['bool'], mount: ['int', 0, 6], form: ['int', 0, 2], launch: ['num', -1000, 1000], signature: ['num', -1000, 1000], signatureIndex: ['int', 0, 9], signatureWarned: ['bool'], lunge: ['num', -10, 10],
   tacticSpeed: ['num', .5, 2], tacticFire: ['num', .5, 2], hiveShape: ['enum', 0, 0, ['ranks', 'chevron', 'stagger', 'split', 'diamond', 'orbit']],
   // Specialist roles: barrier state, cloak timing, repair and minelaying
   // clocks, hazard drift and the identity of a named ace.
@@ -170,14 +175,26 @@ function restoreState(raw) {
   state.comboDamage = number(raw.comboDamage, 1, 1, 1.27); state.comboBlast = number(raw.comboBlast, 1, 1, 1.38);
   state.comboLabel = string(raw.comboLabel, '', 24);
   state.bossSpawned = bool(raw.bossSpawned); state.bossDefeated = bool(raw.bossDefeated);
-  state.owned = PRIMARIES.map(weapon => weapon.id).filter(id => id === 'pulse' || list(raw.owned, 8).includes(id));
+  state.owned = ownedGear(list(raw.owned, 12));
   state.primary = state.owned.includes(normalizePrimary(raw.primary)) ? normalizePrimary(raw.primary) : 'pulse';
+  state.frame = state.owned.includes(raw.frame) ? raw.frame : 'vanguard';
+  state.secondary = state.owned.includes(raw.secondary) ? normalizeSecondary(raw.secondary) : 'plasma';
+  state.perks = normalizePerks(raw.perks === undefined || object(raw.perks) ? raw.perks : invalid());
+  state.draft = list(raw.draft, 3).filter(perkInfo);
+  state.contract = contractInfo(raw.contract)?.id || null; state.offers = list(raw.offers, 3).filter(contractInfo);
   state.lives = integer(raw.lives, START_LIVES, 0, MAX_LIVES);
   state.livesBought = integer(raw.livesBought, 0, 0, 20);
   state.nextLife = integer(raw.nextLife, FIRST_EXTRA_LIFE, FIRST_EXTRA_LIFE, Number.MAX_SAFE_INTEGER);
   // Older saves never tracked milestones: start from the next one ahead of the score.
   if (raw.nextLife === undefined) state.nextLife = nextLifeAfterScore(state.score);
   state.respawn = number(raw.respawn, 0, -1, RESPAWN_DELAY);
+  state.gale = number(raw.gale, 0, 0, GALE_TIME);
+  state.gates = raw.gates === undefined || raw.gates === null ? null : object(raw.gates) ? {
+    list: list(raw.gates.list, GATE_COUNT).map(gate => object(gate) ? { x: number(gate.x), y: number(gate.y), py: number(gate.y), flown: bool(gate.flown) } : invalid()),
+    sent: integer(raw.gates.sent, 0, 0, GATE_COUNT), flown: integer(raw.gates.flown, 0, 0, GATE_COUNT), clock: number(raw.gates.clock, 0, -100, 10), phase: number(raw.gates.phase, 0, 0, 10) } : invalid();
+  state.escort = raw.escort === undefined || raw.escort === null ? null : object(raw.escort) ? {
+    x: number(raw.escort.x), y: number(raw.escort.y), px: number(raw.escort.x), py: number(raw.escort.y), originX: number(raw.escort.originX), hp: number(raw.escort.hp, 1, 1, ESCORT_HULL),
+    age: number(raw.escort.age, 0, 0, 60), raiders: integer(raw.escort.raiders, 0, 0, 20), clock: number(raw.escort.clock, 0, -10, 10), wave: integer(raw.escort.wave, -1, -100, 100) } : invalid();
   const rawStats = raw.stats === undefined ? {} : object(raw.stats) ? raw.stats : invalid();
   state.stats = Object.fromEntries(STAT_KEYS.map(key => [key, integer(rawStats[key], 0)]));
   if (raw.checkpoint === undefined || raw.checkpoint === null) state.checkpoint = null;
@@ -212,9 +229,10 @@ function restoreState(raw) {
     const result = { owner: integer(beam.owner, 0, 1), angle: number(beam.angle, 0, -10, 10), t: number(beam.t, 0, 0, 10), warn: number(beam.warn, 1, 0, 5), dx: number(beam.dx, 0, -500, 500), dy: number(beam.dy, 0, -500, 500) };
     if (beam.x !== undefined) { result.x = number(beam.x); result.y = number(beam.y); }
     if (beam.fired !== undefined) result.fired = bool(beam.fired);
+    optional(result, beam, { fire: ['num', 0, 5], spin: ['num', -4, 4] });
     return result;
   });
-  const stats = shipStats(state.upgrades);
+  const stats = flightStats({ upgrades: state.upgrades, frame: state.frame });
   if (raw.players.length !== raw.mode) invalid();
   state.players = raw.players.map((player, index) => {
     const result = { ...coordinates(player), ...fields(player, { mass: stats.mass, thrust: .9, radius: 17, fire: 0, hurt: 0, lastHit: -10 }, ['fire', 'hurt', 'lastHit']) };
@@ -240,6 +258,10 @@ function restoreState(raw) {
     result.bombs = integer(player.bombs, START_BOMBS, 0, MAX_BOMBS);
     result.guard = number(player.guard, 0, 0, RESPAWN_GUARD);
     result.bombHeld = bool(player.bombHeld);
+    result.charge = number(player.charge, 0, 0, OVERDRIVE_FULL); result.overdrive = number(player.overdrive, 0, 0, 20);
+    result.dash = number(player.dash, 0, 0, DASH_TIME); result.dashX = number(player.dashX, 0, -1, 1); result.dashY = number(player.dashY, 0, -1, 1);
+    result.dashWait = number(player.dashWait, 0, 0, DASH_COOLDOWN * 1.2); result.phase = number(player.phase, 0, 0, DASH_PHASE); result.defence = number(player.defence, 0, 0, 10); result.rack = number(player.rack, 0, 0, 10);
+    result.dashHeld = bool(player.dashHeld); result.overdriveHeld = bool(player.overdriveHeld); result.reserveUsed = bool(player.reserveUsed);
     // Drone spring velocity is kept when present; older records stay at rest.
     result.wing = list(player.wing, MAX_DRONES).map(drone => {
       const { x, y, px, py, vx, vy } = coordinates(drone);
@@ -319,7 +341,7 @@ function restoreState(raw) {
     }
     if (bullet.weaponColor !== undefined) result.weaponColor = color(bullet.weaponColor, '#9cfff0');
     // A loaded blast must stay within a bounded area of the scenery grid.
-    for (const [key, max] of Object.entries({ baseDamage: 1_000_000, pierce: 8, homing: 20, splash: 160, splashFactor: 2, chain: 8, chainRange: 400, chainFactor: 2, comboBlast: 1.38, variant: 5, sourceRadius: 256, fuse: 10 })) {
+    for (const [key, max] of Object.entries({ baseDamage: 1_000_000, pierce: 8, homing: 20, splash: 160, splashFactor: 2, chain: 8, chainRange: 400, chainFactor: 2, comboBlast: 1.38, variant: 5, pull: 300, absorbed: 25, sourceRadius: 256, fuse: 10 })) {
       if (bullet[key] !== undefined) result[key] = number(bullet[key], 0, 0, max);
     }
     if (bullet.hitIds !== undefined) result.hitIds = list(bullet.hitIds, 128).map(id => integer(id, 0, 1));

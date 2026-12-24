@@ -31,6 +31,7 @@ export const NEUTRAL_CONTROLS = Object.freeze({
   pitch: 0, yaw: 0, roll: 0, strafe: 0, lift: 0,
   throttleDelta: 0, throttleSet: null, throttleZero: false, boost: false, toggleFA: false,
   speedSet: null,   // m/s: hold this forward speed (speed lock); null = throttle
+  drift: false,     // coast on the momentum the ship has while the nose turns freely
 });
 
 export function createShip(stats, { pos, vel, q } = {}) {
@@ -44,7 +45,7 @@ export function createShip(stats, { pos, vel, q } = {}) {
     boost: stats.boost.capacity,
     boostIdle: 0,
     boostLocked: false,
-    fa: true,
+    fa: true, drifting: false,
     accelLocal: [0, 0, 0],
     alphaLocal: [0, 0, 0],
     afterburner: false,
@@ -56,6 +57,7 @@ export function createShip(stats, { pos, vel, q } = {}) {
 
 export const forward = (o, ship) => qRotate(o, ship.q, [0, 0, -1]);
 export const BURN_BUILD = 2.5;   // s for the afterburner to build to full
+const DRIFT_TURN = 1.25;
 
 /* Mouse flight: the stick that swings the nose toward a world direction.
    The command grows with the angle off the nose and saturates at full
@@ -118,7 +120,16 @@ export function stepShip(ship, c, dt) {
 
   const a = ship.accelLocal;
   const forwardMax = burning ? boostAccel : A.forward;
-  if (ship.fa) {
+  ship.drifting = !!c.drift;
+  if (ship.drifting) {
+    // Drift: flight assist lets go of the velocity and keeps the turning.
+    // The main engine idles, so the ship slides on along its old course
+    // with the nose (and the guns) free; the burner still kicks along the
+    // nose. Letting go hands the velocity back to flight assist.
+    a[0] = c.strafe * A.lateral;
+    a[1] = c.lift * A.lateral;
+    a[2] = burning ? -boostAccel : 0;
+  } else if (ship.fa) {
     const tau = Math.max(S.fa.tau, dt);
     const target = burning ? boostSpeed : speedSet ?? ship.throttle * S.fa.forwardSpeed;
     ship.cruise = target;
@@ -135,12 +146,14 @@ export function stepShip(ship, c, dt) {
   }
 
   raw[0] = c.pitch; raw[1] = -c.yaw; raw[2] = -c.roll;
+  // With the main engine idle the attitude thrusters have the reactor to themselves.
+  const swing = ship.drifting ? DRIFT_TURN : 1;
   for (let i = 0; i < 3; i++) {
     let alpha;
     if (ship.fa) {
       const tau = Math.max(S.fa.tauAngular, dt);
-      cmd[i] = raw[i] * S.rate[i];
-      alpha = clamp((cmd[i] - ship.w[i]) / tau, -S.angAccel[i], S.angAccel[i]);
+      cmd[i] = raw[i] * S.rate[i] * swing;
+      alpha = clamp((cmd[i] - ship.w[i]) / tau, -S.angAccel[i] * swing, S.angAccel[i] * swing);
     } else {
       alpha = clamp(raw[i], -1, 1) * S.angAccel[i];
     }

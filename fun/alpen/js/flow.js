@@ -95,8 +95,67 @@ export function scoreTrick(s) {
     points *= SCORE.lipBonus;
     factors.push('Lip');
   }
+  if (s.flown > 0) {
+    points += s.flown * SCORE.kickerPerMetre;
+    factors.unshift(`${Math.round(s.flown)} m`);
+  }
+  if (s.wall > 0) {
+    points += s.wall * SCORE.pipeWall;
+    factors.unshift(s.wall > 1 ? `Wall ${s.wall}` : 'Halfpipe');
+  }
   if (s.verdict === SKETCHY) points *= 0.5;
   return { points, factors };
+}
+
+/* What a slide is worth, before the multiplier — see `SCORE.grindPerMetre`.
+   Zero for a brush along the last few metres: that is a touch, not a trick. */
+export function scoreGrind(g) {
+  if (g.metres < SCORE.grindMinMetres) return { points: 0, factors: [] };
+  const factors = [];
+  let points = g.metres * SCORE.grindPerMetre;
+  if (g.across > g.time * 0.4) points *= SCORE.grindAcross;
+  if (g.pressed > g.time * 0.4) points *= SCORE.grindPress;
+  if (g.full) {
+    points *= SCORE.grindFull;
+    factors.push('Whole rail');
+  }
+  points += (g.entryHalfTurns + g.halfTurns) * SCORE.grindHalfTurn
+    + g.entryFlips * SCORE.perFlip;
+  return { points, factors };
+}
+
+/* A line through the powder, kept on `game.powder` while it lasts. Returns
+   its metres on the frame it ends, and 0 on every other. A fall ends it for
+   nothing, and a flight in the middle of one is part of it. */
+export function stepPowderLine(game, rider, powder, dt) {
+  const down = rider.state === 'fall' || rider.state === 'rise';
+  const line = game.powder;
+  if (down) {
+    game.powder = null;
+    return 0;
+  }
+  const inIt = powder >= SCORE.powderFrom && rider.speed >= SCORE.powderSpeed;
+  if (!line) {
+    if (inIt && rider.grounded) game.powder = { from: rider.distance, metres: 0, out: 0 };
+    return 0;
+  }
+  if (inIt) {
+    line.metres = rider.distance - line.from;
+    line.out = 0;
+    return 0;
+  }
+  line.out += dt;
+  if (line.out < SCORE.powderGrace || !rider.grounded) return 0;
+  game.powder = null;
+  return line.metres >= SCORE.powderShown ? line.metres : 0;
+}
+
+export function scorePowder(metres) {
+  // Where the price of a metre stops rising
+  const top = (SCORE.powderMost - SCORE.powderPerMetre) / SCORE.powderRise;
+  const m = Math.min(metres, top);
+  return m * (SCORE.powderPerMetre + m * SCORE.powderRise / 2)
+    + (metres - m) * SCORE.powderMost;
 }
 
 /* DIMINISHING RETURNS on the identical trick.

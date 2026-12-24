@@ -204,7 +204,7 @@ export const CLASSES = {
       fa: { ...ENEMY.fa, forwardSpeed: 230, boostSpeed: 340 }, rate: [2.2, 1.8, 3.4], angAccel: [9, 7, 12],
     },
     shield: 120, hull: 200, armor: 0.1, signature: 1, shieldRegen: 10, shieldDelay: 3, primary: 'harrowAce',
-    ace: true, score: 1500,
+    ace: true, score: 1500, decoys: 2, slides: true,
   },
   talon: {
     name: 'Talon', type: 'Harrow heavy fighter', faction: 'harrow', size: 'small', model: 'talon', role: 'fighter',
@@ -214,7 +214,7 @@ export const CLASSES = {
       rate: [1.6, 1.3, 2.4], angAccel: [7.5, 6, 10],
     }),
     shield: 70, hull: 170, armor: 0.2, signature: 1.3, shieldRegen: 8, shieldDelay: 4, primary: 'talon',
-    missiles: { weapon: 'barb', count: 4 }, score: 220,
+    missiles: { weapon: 'barb', count: 4 }, score: 220, decoys: 1, slides: true,
   },
   maul: {
     name: 'Maul', type: 'Harrow bomber', faction: 'harrow', size: 'small', model: 'maul', role: 'bomber',

@@ -71,7 +71,7 @@ const MENU_NAV_START = 0.55;
 const MENU_NAV_RELEASE = 0.25;
 const MENU_REPEAT_DELAY = 0.4;
 const MENU_REPEAT_INTERVAL = 0.13;
-const MENU_CODES = new Set(['Enter', 'NumpadEnter', 'Escape', 'KeyM', 'KeyN', 'KeyR', 'KeyT']);
+const MENU_CODES = new Set(['Enter', 'NumpadEnter', 'Escape', 'KeyM', 'KeyN', 'KeyR', 'KeyT', 'KeyB']);
 
 function analogHint(record, key, value) {
   const previous = record[key];

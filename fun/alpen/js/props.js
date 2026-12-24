@@ -738,7 +738,7 @@ const FLORA_LOOKS = {
   straw: ['#9c7646', 0.1], strawDark: ['#6c5232', 0.1], seed: ['#56412d', 0.3],
   stalk: ['#6e5640', 0.7], bract: ['#ddd6c2', 0.12], disc: ['#a8813f', 0.35],
   leaf: ['#2e4829', 0.4], leafRust: ['#7a4a2a', 0.4], twig: ['#5a4636', 1.0],
-  twigGreen: ['#4c7a2c', 0.15], juniper: ['#2b4434', 0.9], snowcap: ['#d6e3f4', 0],
+  twigGreen: ['#59552f', 0.15], juniper: ['#2b4434', 0.9], snowcap: ['#d6e3f4', 0],
   // stone owns most of itself: the flora grain reads as rock, and its tops hold snow
   stone: ['#7a7570', 0.8],
 };
@@ -3050,6 +3050,20 @@ export function createProps(THREE, shading) {
     if (vMapUv.x > ${SPRUCE_LAYOUT.bark.u1.toFixed(3)})
       diffuseColor.a *= smoothstep(0.006, 0.065,
         max(sampledDiffuseColor.r, max(sampledDiffuseColor.g, sampledDiffuseColor.b)));`;
+  /* …and what the eye sees of it, which the depth map's hard cut would draw
+     as stair-steps outlined in black. The keyed brightness is left as a ramp,
+     so that where it crosses the cutout can be spread over the one pixel it
+     crosses in; and a texel filtered against the background is still a
+     needle, so it is no darker than the dark ones are. */
+  const boughEdge = `
+    if (vMapUv.x > ${SPRUCE_LAYOUT.bark.u1.toFixed(3)}) {
+      float n64Key = max(sampledDiffuseColor.r, max(sampledDiffuseColor.g, sampledDiffuseColor.b));
+      diffuseColor.a *= min(1.0, n64Key / 0.06);
+      sampledDiffuseColor.rgb *= max(1.0, 0.045 / max(n64Key, 0.004));
+    }`;
+  const boughStep = `
+    diffuseColor.a = clamp((diffuseColor.a - alphaTest) / max(fwidth(diffuseColor.a), 0.02) + 0.5, 0.0, 1.0);
+    if (diffuseColor.a < 0.05) discard;`;
   const spruceMat = (atlas, opts = {}) => {
     const m = new THREE.MeshLambertMaterial({
       map: atlas,
@@ -3091,7 +3105,7 @@ export function createProps(THREE, shading) {
         vN64Sheen = 1.0 - clamp( surfaceOwn, 0.0, 1.0 );`);
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <map_fragment>', `#include <map_fragment>
-        ${opts.colored ? boughCoverage : ''}
+        ${opts.colored ? boughEdge : ''}
         float n64FrostTexel = ${frost
     ? 'smoothstep(1.06, 1.16, diffuseColor.b / max(diffuseColor.r, 0.02))'
     : '0.0'};`)
@@ -3100,8 +3114,8 @@ export function createProps(THREE, shading) {
         // Preserve the atlas's needle colour; the instance still supplies
         // canopy occlusion and a restrained variation in stand brightness.
         if (vN64Sheen < 0.5) {
-          float canopyLight = clamp(max(vColor.r, max(vColor.g, vColor.b)) * 5.5, 0.40, 1.15);
-          diffuseColor.rgb = sampledDiffuseColor.rgb * canopyLight;
+          float canopyLight = clamp(max(vColor.r, max(vColor.g, vColor.b)) * 5.5, 0.55, 1.2);
+          diffuseColor.rgb = sampledDiffuseColor.rgb * canopyLight * vec3(1.22, 1.52, 1.22);
         }` : ''}
         /* The sprig cells store needle luminance, not colour: the cast on
            the instance is the colour. Lift them back to needle brightness;
@@ -3113,11 +3127,17 @@ export function createProps(THREE, shading) {
         diffuseColor.rgb *= mix(1.0, ${opts.colored ? '1.0' : '1.85'}, n64Needle);
         {
           float n64NeedleUp = dot(normalize(vNormal), viewMatrix[1].xyz);
-          float n64Load = smoothstep(0.15, 0.75, n64NeedleUp) * uSnowFresh * n64Needle;
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.839, 0.890, 0.957), n64Load * 0.55);
+          float n64Load = smoothstep(0.15, 0.75, n64NeedleUp) * (0.22 + 0.78 * uSnowFresh) * n64Needle;
+          /* Rime sits on the needles, not in the gaps between them. Laid on
+             evenly it was a coat of flat grey paint, and the stone pines'
+             broad brushes wore it as blotches. */
+          float n64Tip = smoothstep(0.35, 1.0, dot(sampledDiffuseColor.rgb, vec3(4.0, 5.0, 4.0)));
+          diffuseColor.rgb = mix(diffuseColor.rgb * mix(1.0, 0.62 + 0.55 * n64Tip, n64Needle),
+            vec3(0.839, 0.890, 0.957), n64Load * 0.6 * n64Tip * n64Tip);
         }
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.839, 0.890, 0.957) * 1.15, n64FrostTexel);
         #include <alphamap_fragment>`)
+        .replace('#include <alphatest_fragment>', opts.colored ? boughStep : '#include <alphatest_fragment>')
         .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
         normal = normalize( vNormal );
         nonPerturbedNormal = normal;`)
@@ -3197,7 +3217,7 @@ export function createProps(THREE, shading) {
         #include <clipping_planes_fragment>`)
         .replace('#include <alphamap_fragment>', `
         {
-          float canopyLight = clamp(max(vColor.r, max(vColor.g, vColor.b)) * 5.5, 0.40, 1.15);
+          float canopyLight = clamp(max(vColor.r, max(vColor.g, vColor.b)) * 5.5, 0.55, 1.2) * 1.35;
           float snowTexel = smoothstep(0.55, 0.8, dot(sampledDiffuseColor.rgb, vec3(0.3333)));
           diffuseColor.rgb = sampledDiffuseColor.rgb * mix(canopyLight, 1.0, snowTexel);
         }

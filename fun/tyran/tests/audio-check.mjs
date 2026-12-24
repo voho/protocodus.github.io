@@ -82,7 +82,7 @@ try {
   assert.deepEqual(await page.evaluate(() => audioStatus), { ready: true, completed: EFFECTS, total: EFFECTS, loaded: EFFECTS, failed: 0 });
   assert.equal(await page.evaluate(() => audioProgress.at(-1).ready), true, 'Progress reports settled readiness');
   assert.equal(await page.evaluate(() => audioTest.context), null, 'Preloading creates no live playback context');
-  assert.equal(await page.evaluate(() => audioTest.samples.size), EFFECTS, 'All WAVs are already decoded before a user gesture');
+  assert.equal(await page.evaluate(() => audioTest.samples.size), EFFECTS, 'All effects are already decoded before a user gesture');
   assert.equal(await page.evaluate(() => [...audioTest.samples.values()].every(buffer => buffer.sampleRate === 44100)), true, 'Effects decode at their full 44.1 kHz rate');
   assert.deepEqual(await page.evaluate(() => ({ players: audioMediaAudit.players.length, plays: audioMediaAudit.plays, contexts: audioMediaAudit.contexts })),
     { players: 0, plays: 0, contexts: 0 }, 'Preflight neither creates a music player nor plays anything');
@@ -215,6 +215,9 @@ try {
   await page.unroute('**/assets/audio/music/4.mp3');
   await page.evaluate(() => { audioTest.pause(); audioTest.start(); audioTest.update(true, 0, 'boss'); });
   await page.waitForFunction(() => audioTest.musicPlaying && audioTest.songKey === 'boss');
+  // The flight song picks up where the guardian's track interrupted it.
+  await page.evaluate(() => { audioTest.songTimes.set('flight', 41); audioTest.update(true, 0, ''); });
+  await page.waitForFunction(() => audioTest.musicPlaying && audioTest.songKey === 'flight' && audioTest.music.currentTime >= 41);
   await page.evaluate(() => audioTest.pause());
   assert.deepEqual(effectRequests().length, EFFECTS, 'Flight, every mood, pause/resume and retries download no effect again');
   assert.equal(await page.evaluate(() => audioTest.music.paused), true, 'Pause/mute/menu never leave the stream playing');

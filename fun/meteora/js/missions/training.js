@@ -2,15 +2,16 @@
 
    Saint takes a new pilot through the basics, one at a time, each step
    waiting until it has been done: steer with the mouse through the nav
-   points, speed up, slow down, burn, roll, slide; let the scope pick a
+   points, speed up, slow down, burn, roll, slide, drift; let the scope pick a
    target and switch it; guns on one drone, a locked missile on another;
-   then five drones weaving about the range, all of them, to pass. Nothing
+   flares, the reactor's power and the Lantern; then five drones weaving about the range, all of them, to pass. Nothing
    here shoots back, and nothing flown here counts in the campaign. */
 
 import { defineMission } from '../mission.js';
 import { belt } from './belt.js';
 import { add, at, dir } from './kit.js';
 import { qRotate, qRotateInv } from '../vec.js';
+import { LANTERN, charge } from '../pilot-systems.js';
 
 const START = [0, 0, 0];
 const PERPETUA = [700, 180, 2600];
@@ -42,8 +43,9 @@ export default defineMission({
     routes: [{ path: [START, RANGE], kind: 'nav' }],
   },
   objectivesPreview: [
-    { text: 'Steer, speed up, slow down, burn, roll and slide' },
+    { text: 'Steer, speed up, slow down, burn, roll, slide and drift' },
     { text: 'Target, shoot and lock' },
+    { text: 'Drop flares, move the power, light the Lantern' },
     { text: 'Destroy five target drones' },
   ],
   debrief: {
@@ -127,6 +129,16 @@ export default defineMission({
     teach('{strafeLeft} and {strafeRight} slide the ship sideways without turning it. It dodges fire.');
     yield m.until(() => slid >= 0.8);
     done('slide');
+    // Drifting: the nose well off the course at speed.
+    step('drift', 'Drift: turn away from where you are going');
+    teach('Get up to speed, hold {drift} and turn. The ship keeps its course while the nose goes where you point it, so you can shoot at what is behind you.');
+    yield m.until(() => {
+      const v = speed();
+      if (!ship.drifting || v < 40) return false;
+      qRotateInv(local, ship.q, ship.vel);
+      return -local[2] / v < 0.7;
+    });
+    done('drift');
 
     // 5. Targets: the scope picks the nearest; T switches.
     yield m.say('saint', 'Enough sightseeing. Two drones coming up, dead ahead.');
@@ -161,7 +173,24 @@ export default defineMission({
     done('missile');
     yield m.say('saint', 'Fire and forget. Mostly forget.');
 
-    // 8. The test: five drones weaving about the range, laid out ahead.
+    // 8. The ship's own tricks.
+    step('flares', 'Drop flares');
+    teach('{flares} drops flares: every missile chasing you goes for them instead. You carry six, and a Tender restocks them.');
+    let dropped = false;
+    m.on('decoys', () => { dropped = true; });
+    yield m.until(() => dropped);
+    done('flares');
+    step('power', 'Send the reactor\'s power somewhere');
+    teach('{powerGuns} guns, {powerEngines} engines, {powerShields} shields: what you favour gets better and the rest gets worse. The same key again shares it out evenly.');
+    yield m.until(() => p.power !== 'even');
+    done('power');
+    charge(w, LANTERN.full / p.mods.charge);
+    step('lantern', 'Light the Lantern');
+    teach('Hits, kills and near misses charge the Lantern over your scope. This one is full: {lantern} lights it. Time slows, the guns run cold and fast, and the ship turns quicker.');
+    yield m.until(() => p.lantern.left > 0);
+    done('lantern');
+
+    // 9. The test: five drones weaving about the range, laid out ahead.
     yield m.say('saint', 'Last test. Five drones, and these ones move. Take them all.');
     const range = ahead(1500, 0, 60);
     m.nav('range', 'Range', range, { r: 300 });

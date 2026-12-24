@@ -13,6 +13,9 @@
    Secondaries fill banks measured in units — a Hornet takes one, a Swarm
    pod two, a Lance four, and Lances only fit a heavy bank.
 
+   A Hail shot is several `pellets` thrown with a `spread`; a Firefly mote
+   turns toward the target at `seek` rad/s.
+
    Reactors trade between shields, guns, the afterburner and signature —
    how far away the Harrow's Eyes notice the ship.
 
@@ -54,6 +57,18 @@ export const PRIMARIES = {
     heat: 15, cool: 30, lockAt: 100, releaseAt: 40, gimbal: 6 * deg,
     color: [1.0, 0.55, 0.2], length: 6, width: 1.3, radius: 0.45,
   }),
+  hail: bolt({
+    name: 'Hail scattergun', short: 'Hail', blurb: 'Seven pellets at a time in a widening cone. Brutal inside two hundred metres, gone after five hundred.',
+    rate: 2.8, speed: 1050, life: 0.5, damage: 7, pellets: 7, spread: 1.3 * deg, hullMul: 1.1, rockMul: 0.8, pierce: 0.1,
+    heat: 13, cool: 30, lockAt: 100, releaseAt: 40, gimbal: 9 * deg,
+    color: [1.0, 0.82, 0.35], length: 4, width: 0.6,
+  }),
+  firefly: bolt({
+    name: 'Firefly gun', short: 'Firefly', blurb: 'Slow motes that bend toward your target. Easy to land in a tangle, light on damage, useless against armour.',
+    rate: 8, speed: 640, life: 2.6, damage: 7, seek: 1.5, hullMul: 0.9, rockMul: 0.4, pierce: 0,
+    heat: 4, cool: 30, lockAt: 100, releaseAt: 40, gimbal: 12 * deg,
+    color: [0.75, 0.5, 1.0], length: 3.5, width: 1.1,
+  }),
 };
 
 /* Guns nobody chooses: the Harrow's, the turrets', the Anvil's tail gun. */
@@ -63,6 +78,7 @@ export const NPC_GUNS = {
   talon: bolt({ rate: 4, speed: 900, damage: 6.5, pierce: 0.15, color: [1.0, 0.22, 0.12], length: 9, width: 1.0, burst: [0.8, 1.3], pause: [0.8, 1.4] }),
   harrowAce: bolt({ rate: 7, speed: 950, damage: 5, pierce: 0.1, color: [1.0, 0.85, 0.7], length: 8, burst: [0.9, 1.5], pause: [0.5, 0.9] }),
   harrowHeavy: bolt({ rate: 3, speed: 800, damage: 5.5, pierce: 0.1, color: [1.0, 0.28, 0.08], length: 8, burst: [0.7, 1.1], pause: [0.9, 1.5] }),
+  lance: bolt({ rate: 1, speed: 2600, life: 1.4, damage: 26, pierce: 0.3, color: [0.85, 0.3, 1.0], length: 34, width: 1.5 }),
   wingPulse: bolt({ rate: 8, speed: 1100, damage: 8, pierce: 0.05, color: [0.45, 0.62, 1.0], length: 9, burst: [0.8, 1.6], pause: [0.5, 1.0] }),
   wingBreaker: bolt({ rate: 3, speed: 800, damage: 30, hullMul: 1.5, rockMul: 2.5, shieldMul: 0.55, pierce: 0.85, color: [1.0, 0.55, 0.2], length: 6, burst: [0.8, 1.4], pause: [0.6, 1.0] }),
   tailgun: bolt({ rate: 6, speed: 1300, life: 1.2, damage: 4, color: [0.8, 0.95, 1.0], length: 7, width: 0.55 }),
@@ -100,6 +116,13 @@ export const SECONDARIES = {
     accel: 70, maxSpeed: 260, maxLateral: 45, navGain: 3, life: 22, damage: 900, blast: 70, fuse: 0,
     radius: 1.2, hp: 30, pierce: 1, rockMul: 2, push: 2e6, torpedo: true,
   }),
+  undertow: ordnance({
+    name: 'Undertow charge', short: 'Undertow', units: 4, heavy: true,
+    blurb: 'A fold anchor\'s heart in a warhead. Drags every fighter near it into a knot for three seconds, then blows. Keep your distance.',
+    lockTime: 0.9, accel: 170, maxSpeed: 480, maxLateral: 220, life: 4, damage: 20, blast: 30, fuse: 30, pierce: 0.2, push: 1e5,
+    // What goes off when the fold lets go (vortex.js).
+    collapse: { damage: 190, blast: 170, push: 9e5, shieldMul: 1, hullMul: 1, rockMul: 2, pierce: 0.4 },
+  }),
   barb: ordnance({
     name: 'Barb missile', short: 'Barb', units: 1, harrow: true,
     lockTime: 1.2, accel: 180, maxSpeed: 560, maxLateral: 260, navGain: 3.5, life: 7, damage: 45, blast: 22, fuse: 10, pierce: 0.2,
@@ -112,7 +135,7 @@ export const SECONDARIES = {
     radius: 1.2, hitRadius: 2.5, hp: 30, pierce: 1, push: 1.2e6, torpedo: true, harrow: true,
   }),
 };
-export const PLAYER_SECONDARIES = ['hornet', 'swarm', 'lance'];
+export const PLAYER_SECONDARIES = ['hornet', 'swarm', 'lance', 'undertow'];
 
 export const REACTORS = {
   hearth: { name: 'Hearth', type: 'Standard', blurb: 'The reactor every Watch hull leaves the yard with.', shield: 1, regen: 1, cool: 1, boost: 1, signature: 1 },
@@ -184,8 +207,8 @@ export function buildStats(loadout, diff = null) {
 export function ratings(loadout) {
   const s = buildStats(loadout);
   const g = s.gun;
-  const dps = g.rate * g.damage;
-  const ord = s.banks.reduce((n, b) => n + b.count * (SECONDARIES[b.weapon].damage * (SECONDARIES[b.weapon].salvo ?? 1)), 0);
+  const dps = g.rate * g.damage * (g.pellets ?? 1);
+  const ord = s.banks.reduce((n, b) => n + b.count * ((SECONDARIES[b.weapon].collapse ?? SECONDARIES[b.weapon]).damage * (SECONDARIES[b.weapon].salvo ?? 1)), 0);
   return {
     speed: s.flight.fa.forwardSpeed / 260,
     agility: (s.flight.rate[0] + s.flight.rate[1]) / 4.6,
