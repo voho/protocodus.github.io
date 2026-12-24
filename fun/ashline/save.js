@@ -1,12 +1,13 @@
-import {BUILDINGS, UNITS, UNIT_CAP, RESEARCH, BUILDING_UPGRADES, RACES, MAP_SIZES, MAP_PROFILES, EVENT_KINDS, TEAM_STATS, buildingRole, unitRole, teamRace, raceBuilding, raceUnit, unitStats} from './sim.js';
+import {BUILDINGS, UNITS, UNIT_CAP, RESEARCH, BUILDING_UPGRADES, RACES, MAP_SIZES, MAP_PROFILES, EVENT_KINDS, TEAM_STATS, TIMELINE_LIMIT, ROUTE_LIMIT, buildingRole, unitRole, teamRace, raceBuilding, raceUnit, unitStats} from './sim.js';
 import {DOCTRINES} from './ai.js';
 import {ABILITIES, abilityFor} from './abilities.js';
 import {MISSIONS} from './campaign.js';
+import {CARGO, SUPPORT, SUPPORT_IDS, AUTHORITY_CAP, SALVAGE_LIFE} from './field.js';
 import {ENVIRONMENTS} from './environments.js';
 
 export const SAVE_KEY = 'ashline.save.v1';
 const VERSION = 1, MAX_BYTES = 16_000_000, MAX_EFFECTS = Math.max(4096, UNIT_CAP * 8);
-const FIELDS = ['width', 'height', 'seed', 'mapProfile', 'environment', 'layout', 'difficulty', 'rng', 'nextId', 'time', 'status', 'entities', 'teams', 'effects', 'events', 'navVersion', 'navBuilt', 'fogClock', 'ai', 'aiTeams', 'aiByTeam', 'alertAt', 'sites', 'mission', 'reveals'];
+const FIELDS = ['width', 'height', 'seed', 'mapProfile', 'environment', 'layout', 'difficulty', 'rng', 'nextId', 'time', 'status', 'entities', 'teams', 'effects', 'events', 'navVersion', 'navBuilt', 'fogClock', 'ai', 'aiTeams', 'aiByTeam', 'alertAt', 'sites', 'mission', 'reveals', 'field', 'timeline'];
 const GRIDS = {terrain: Uint8Array, minerals: Float32Array, mineralTypes: Uint8Array, blocked: Uint8Array, regions: Uint16Array};
 const fail = reason => { throw new Error(reason); };
 const valid = condition => { if (!condition) fail('Saved operation is damaged or incompatible.'); };
@@ -54,9 +55,10 @@ function validateGame(s) {
   valid(grid(s.terrain, 5) && grid(s.minerals, 1e6, false) && grid(s.mineralTypes, 3) && grid(s.blocked, 1) && grid(s.regions, cells));
   for (const key of ['visible', 'explored']) valid(Array.isArray(s[key]) && s[key].length === 2 && s[key].every(values => grid(values, 1)));
   valid(Array.isArray(s.teams) && s.teams.length === 2 && s.teams.every(t => object(t) && number(t.credits, 0) && integer(t.kills)));
+  if(s.timeline!==undefined)valid(object(s.timeline)&&integer(s.timeline.step,1,1e6)&&Array.isArray(s.timeline.samples)&&s.timeline.samples.length<=TIMELINE_LIMIT&&s.timeline.samples.every(row=>Array.isArray(row)&&row.length===4&&row.every(value=>number(value,0))));
   for(const team of s.teams){
     if(team.race!==undefined)valid(Object.hasOwn(RACES,team.race));
-    if(team.research!==undefined)valid(object(team.research)&&Object.entries(team.research).every(([id,value])=>Object.hasOwn(RESEARCH,id)&&value===true&&RESEARCH[id].requires.every(required=>team.research[required])));
+    if(team.research!==undefined)valid(object(team.research)&&Object.entries(team.research).every(([id,value])=>Object.hasOwn(RESEARCH,id)&&value===true&&RESEARCH[id].requires.every(required=>team.research[required]))&&Object.keys(team.research).filter(id=>RESEARCH[id].mastery).length<=1);
     if(team.powerStatus!==undefined)valid(['stable','reserve','brownout'].includes(team.powerStatus));
     if(team.stats!==undefined)valid(object(team.stats)&&Object.entries(team.stats).every(([key,value])=>TEAM_STATS.includes(key)&&number(value,0))&&(team.stats.unseenUnitKills??0)<=(team.stats.unitKills??0)&&(team.stats.unseenStructureKills??0)<=(team.stats.structureKills??0));
   }
@@ -94,6 +96,11 @@ function validateGame(s) {
     if (['move', 'attack', 'attackMove'].includes(e.order.type)) valid(point(e.order));
     for (const key of ['x', 'y']) if (e.order[key] !== undefined) valid(number(e.order[key], 0, key === 'x' ? width : height));
     for (const key of ['targetId', 'attackerId']) if (e[key] != null) valid(integer(e[key], 1, s.nextId - 1));
+    if (e.route !== undefined) {
+      const route = e.route;
+      valid(e.kind === 'unit' && object(route) && Array.isArray(route.legs) && integer(route.legs.length, 1, ROUTE_LIMIT) && (route.loop === undefined || route.loop === true && route.legs.length > 1));
+      for (const leg of route.legs) valid(point(leg) && ['move', 'attack', 'attackMove'].includes(leg.type) && (leg.targetId === undefined || integer(leg.targetId, 1, s.nextId - 1)));
+    }
     if (e.order.targetId != null) valid(integer(e.order.targetId, 1, s.nextId - 1));
     if (e.order.tile !== undefined) valid(integer(e.order.tile, 0, cells - 1) && point(e.order) && number(e.order.nextPlan, 0) && integer(e.order.navVersion));
     valid(Array.isArray(e.path) && e.path.length <= cells && e.path.every(p=>point(p)&&(p.flock===undefined||typeof p.flock==='boolean')&&(p.trafficId===undefined||integer(p.trafficId,1,s.nextId-1))));
@@ -172,6 +179,9 @@ function validateGame(s) {
       ['advance','regroup'].includes(w.state)&&moment(w.since)&&entityId(w.targetId)&&entityId(w.siege)&&(w.tries===undefined||integer(w.tries,0,1e6))&&
       (w.state==='regroup'?point({x:w.rx,y:w.ry})&&number(w.need,0):w.rx===undefined&&w.ry===undefined&&w.need===undefined)));
     if(ai.harass!==undefined){const h=ai.harass;valid(object(h)&&unitIds(h.ids,8)&&point({x:h.tx,y:h.ty})&&['hunt','return'].includes(h.state)&&moment(h.since)&&integer(h.legs,0,1e6)&&[h.preyAt,h.arrived].every(t=>t===undefined||moment(t)));}
+    if(ai.relays!==undefined)valid(Array.isArray(ai.relays)&&ai.relays.length<=8&&ai.relays.every(p=>object(p)&&s.field?.relays?.some(r=>r.id===p.id)&&unitIds(p.ids,8)&&moment(p.since)));
+    if(ai.relayRest!==undefined)valid(object(ai.relayRest)&&Object.keys(ai.relayRest).length<=16&&Object.values(ai.relayRest).every(at=>number(at,0)));
+    if(ai.nextRelay!==undefined)valid(number(ai.nextRelay,0));
     if(ai.intel!==undefined){
       const i=ai.intel;valid(object(i)&&integer(i.index,0,64)&&number(i.next,0)&&entityId(i.scoutId)&&(i.repair===undefined||i.repair===true)&&(i.explore===undefined||number(i.explore,0)));
       if(i.spot!==undefined)valid(point(i.spot)&&number(i.spot.until,0));
@@ -189,8 +199,8 @@ function validateGame(s) {
   }
   valid(Array.isArray(s.effects) && s.effects.length <= MAX_EFFECTS && s.effects.every(e => object(e) && ['explosion', 'shot', 'shell', 'rocket'].includes(e.type) && point(e) && number(e.life, 0, 10) && number(e.maxLife, .001, 10) && [0, 1].includes(e.team) && (e.type === 'explosion' ? number(e.size, 0, 10) : point({x: e.tx, y: e.ty}))));
   for (const effect of s.effects) if (effect.type === 'rocket') {
-    valid(['rocket', 'rocketTower'].includes(effect.weapon) && integer(effect.attackerId, 1, s.nextId - 1) && integer(effect.targetId, 1, s.nextId - 1) && number(effect.maxLife, .2, .65) && effect.life > 0 && effect.life <= effect.maxLife);
-    if (effect.damage !== undefined) valid(effect.weapon === 'rocketTower' ? effect.damage === BUILDINGS[raceBuilding(s,effect.team,'rocketTower')].damage : [0, 1, 2, 3].some(rank => [1,1.18].some(weapons=>[1,1.1].some(ballistics=>effect.damage === UNITS[raceUnit(s,effect.team,'rocket')].damage * (1 + .2 * rank)*weapons*ballistics))));
+    valid(['rocket', 'rocketTower', 'capital'].includes(effect.weapon) && integer(effect.attackerId, 1, s.nextId - 1) && integer(effect.targetId, 1, s.nextId - 1) && number(effect.maxLife, .2, .65) && effect.life > 0 && effect.life <= effect.maxLife);
+    if (effect.damage !== undefined) valid(effect.weapon === 'rocketTower' ? effect.damage === BUILDINGS[raceBuilding(s,effect.team,'rocketTower')].damage : [0, 1, 2, 3].some(rank => [1,1.18].some(weapons=>[1,1.1].some(ballistics=>effect.damage === UNITS[raceUnit(s,effect.team,effect.weapon)].damage * (1 + .2 * rank)*weapons*ballistics))));
   }
   valid(Array.isArray(s.events) && s.events.length <= 100_000 && s.events.every(e => object(e) && typeof e.text === 'string' && [0, 1].includes(e.team) && number(e.time, 0)));
   // Event details are optional; older saves carry only text, team and time.
@@ -206,6 +216,7 @@ function validateGame(s) {
     if(e.speaker!==undefined)valid(label(e.speaker,40));
     if(e.status!==undefined)valid(label(e.status,40));
     if(e.objective!==undefined)valid(label(e.objective,40));
+    if(e.support!==undefined)valid(SUPPORT_IDS.includes(e.support));
     if(e.ability!==undefined)valid(Object.values(ABILITIES).some(a=>a.id===e.ability));
     if(e.count!==undefined)valid(integer(e.count,1,UNIT_CAP*2));
   }
@@ -216,7 +227,23 @@ function validateGame(s) {
   }
   // Flares and other temporary reveals belong to one team and expire with simulation time.
   if(s.reveals!==undefined)valid(Array.isArray(s.reveals)&&s.reveals.length<=UNIT_CAP*2&&s.reveals.every(r=>object(r)&&[0,1].includes(r.team)&&point(r)&&number(r.r,.5,20)&&number(r.until,0,s.time+60)));
+  if(s.field!==undefined)validateField(s,s.field,point);
   if(s.mission!==undefined)validateMission(s,s.mission,point);
+}
+
+// Relays, command authority and support calls still in the air.
+function validateField(s,f,point){
+  const side=value=>value===null||value===0||value===1;
+  valid(object(f)&&Array.isArray(f.relays)&&f.relays.length<=16&&number(f.nextCheck,0,s.time+.25+1e-6));
+  const ids=new Set();
+  for(const r of f.relays){
+    valid(object(r)&&label(r.id,40)&&!ids.has(r.id)&&label(r.name,80)&&point(r)&&r.x<s.width&&r.y<s.height);ids.add(r.id);
+    valid(side(r.owner)&&side(r.side)&&(r.owner===null||r.side===r.owner)&&number(r.progress,0,1)&&Array.isArray(r.known)&&r.known.length===2&&r.known.every(side));
+  }
+  valid(Array.isArray(f.teams)&&f.teams.length===2&&f.teams.every(t=>object(t)&&number(t.authority,0,AUTHORITY_CAP)&&object(t.ready)&&Object.entries(t.ready).every(([id,at])=>SUPPORT_IDS.includes(id)&&number(at,0,s.time+SUPPORT[id].cooldown+1e-6))));
+  if(f.wrecks!==undefined)valid(Array.isArray(f.wrecks)&&f.wrecks.length>0&&f.wrecks.length<=80&&f.wrecks.every(w=>object(w)&&point(w)&&number(w.value,1,1000)&&number(w.left,0,w.value)&&w.left>0&&number(w.until,s.time-.5,s.time+SALVAGE_LIFE+1e-6)));
+  if(f.cargo!==undefined)valid(Array.isArray(f.cargo)&&f.cargo.length>0&&f.cargo.length<=16&&f.cargo.every(c=>object(c)&&point(c)&&c.x<s.width&&c.y<s.height&&Object.hasOwn(CARGO,c.kind)&&(c.opened===undefined||c.opened===true)&&Array.isArray(c.known)&&c.known.length===2&&c.known.every(value=>typeof value==='boolean')));
+  valid(Array.isArray(f.calls)&&f.calls.length<=64&&f.calls.every(c=>object(c)&&SUPPORT_IDS.includes(c.id)&&c.id!=='sweep'&&[0,1].includes(c.team)&&point(c)&&c.x<s.width&&c.y<s.height&&number(c.from,0,s.time)&&number(c.at,c.from,c.from+(SUPPORT[c.id].delay??SUPPORT[c.id].duration)+1e-6)));
 }
 
 // Mission progress is plain data tied to its definition: objectives, triggers and zones must match by id.

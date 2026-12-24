@@ -1,6 +1,9 @@
 import { makeRouteMap } from './map.js';
 import { blendVehicle, createVehicle, stepVehicle, resetVehicle } from './physics.js';
-import { createTiming, makePaceNotes, stageTime } from './run.js';
+import { brakingAid } from './crew.js';
+import { createTiming, noteWords, readNotes, stageTime } from './run.js';
+import { recordTrace, TRACE, traceStep } from './ghost.js';
+import { createRecorder, createReplay } from './replay.js';
 import { activeFrameSeconds, measureDisplayCadence } from './loading.js';
 
 const $ = (id) => document.getElementById(id);
@@ -15,15 +18,19 @@ const keys = {
   KeyD: 'right',
   Space: 'handbrake',
 };
+// Turn, rise and zoom of the picture camera.
+const photoKeys = {
+  ArrowLeft: [-0.06, 0, 1],
+  ArrowRight: [0.06, 0, 1],
+  ArrowUp: [0, 0.04, 1],
+  ArrowDown: [0, -0.04, 1],
+  Equal: [0, 0, 0.94],
+  Minus: [0, 0, 1.06],
+};
 const fixed = 1 / 120;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const track = (kind, stage, reverse, fields = {}) =>
-  window.protocodusAnalytics?.track(kind, {
-    game_name: 'rally',
-    game_mode: 'time_trial',
-    level: stage.id + (reverse ? '_reverse' : '_forward'),
-    ...fields,
-  });
+// A gap of a hundredth is still ahead or behind.
+const signed = (seconds) => (seconds < 0 ? '−' : '+') + Math.abs(seconds).toFixed(2);
 
 export async function startRace({
   stage,
@@ -31,17 +38,31 @@ export async function startRace({
   route,
   reverse,
   car,
+  condition,
+  gameMode,
+  legLabel,
+  getFit,
+  newcomer,
+  getGhost,
   view,
   sound,
   getBestSplits,
   onFinish,
   onExit,
+  onNext,
   onReady,
   signal,
   onProgress,
 }) {
   const canvas = $('road-view');
-  const state = createVehicle(car, stage, route);
+  const track = (kind, fields) =>
+    window.protocodusAnalytics?.track(kind, {
+      game_name: 'rally',
+      game_mode: gameMode,
+      level: stage.id + (reverse ? '_reverse' : '_forward') + (condition.id === 'dusk' ? '' : '_' + condition.id),
+      ...fields,
+    });
+  const state = createVehicle(car, stage, route, condition, getFit());
   // The view draws `shown`, a blend of the last two physics steps.
   const previous = {}, shown = {};
   const settle = () => blendVehicle(previous, state, state, 1);
@@ -53,9 +74,9 @@ export async function startRace({
   const events = new AbortController();
   const on = (el, type, fn) => el.addEventListener(type, fn, { signal: events.signal });
   const map = makeRouteMap($('race-map'), base);
-  const notes = makePaceNotes(route);
+  const notes = readNotes(route);
   const pacePanel = $('pace-note'), paceCall = $('pace-call'), paceDistance = $('pace-distance');
-  const paceSymbol = $('pace-symbol');
+  const paceSymbol = $('pace-symbol'), paceNext = $('pace-next');
   let timing,
     elapsed,
     countdown,
@@ -66,7 +87,9 @@ export async function startRace({
     previousGap = 0,
     mode,
     previousMode;
-  let bestSplits;
+  let bestSplits, ghost, trace, record, replay, photo, frozen;
+  let pace = 1;
+  const fingers = new Map();
   let restoring = Promise.resolve();
   let restoreController, finishSummary;
   let penaltyMessage = 0,
@@ -76,11 +99,14 @@ export async function startRace({
   const held = new Set(),
     touches = new Map(),
     input = { throttle: 0, brake: 0, steer: 0, handbrake: 0 };
-  let keySteer = 0;
-  const direction = reverse ? 'Reverse' : 'Forward';
+  let keySteer = 0, shift = 0, shiftHeld = false;
+  let aid;
+  // Metres flown since the car last touched the road.
+  let flight = 0;
+  let rumbled = 0;
   const splits = [];
   let splitDisplayUntil = 0;
-  let lastAlertNote = null;
+  let calledNotes = 0, offRoadFor = 0, lastImpact = 0, warned = false;
   let toastTimer = null;
   // Open the game with ?stats to see what the quality governor settled on.
   const perfReadout = new URLSearchParams(location.search).has('stats')
@@ -106,6 +132,14 @@ export async function startRace({
   function startCountdown() {
     timing = createTiming(route);
     bestSplits = getBestSplits();
+    ghost = getGhost();
+    aid = getFit().aid ? aid ?? brakingAid({ car, stage, route, condition }) : null;
+    trace = [];
+    record = createRecorder(getFit());
+    Object.assign(state, createVehicle(car, stage, route, condition, record.fit));
+    shift = flight = 0;
+    view.chase(null);
+    $('hud-gap').hidden = true;
     splits.length = 0;
     splitDisplayUntil = 0;
     settle();
@@ -115,7 +149,8 @@ export async function startRace({
     accumulated = 0;
     hudTimer = 0;
     penaltyMessage = 0;
-    lastAlertNote = null;
+    calledNotes = offRoadFor = lastImpact = 0;
+    warned = false;
     mode = 'countdown';
     measureDisplayCadence();
     last = performance.now();
@@ -123,29 +158,27 @@ export async function startRace({
     $('countdown').textContent = '3';
     $('countdown').dataset.step = '3';
     $('countdown').hidden = false;
-    $('hud-stage').textContent = 'SS 01 / ' + direction;
-    sound.resume().then(() => sound.countdownBeep?.(false)).catch(() => {});
+    $('hud-stage').textContent = legLabel;
+    sound.resume().then(() => {
+      sound.countdownBeep?.(false);
+      sound.say('ready');
+    }).catch(() => {});
     canvas.focus();
     renderHud();
   }
   function showMenu(done, summary) {
     $('restore-progress').hidden = true;
     clear();
-    if (done) {
-      sound.splitChime?.(true);
-      setTimeout(() => {
-        if (mode === 'finished') sound.suspend().catch(() => {});
-      }, 450);
-    } else {
-      sound.suspend().catch(() => {});
-    }
+    if (!done) sound.suspend().catch(() => {});
     $('race-menu').hidden = false;
     $('race-menu').firstElementChild.dataset.best = String(!!(done && summary?.best));
-    $('menu-kicker').textContent = stage.name + ' / ' + direction;
+    $('menu-kicker').textContent = legLabel + ' · ' + condition.name;
     $('menu-title').textContent = done ? 'Stage complete' : 'Stage paused';
     $('menu-detail').textContent = done
       ? stageTime(elapsed) + (summary.best ? ' · Personal best' : ' · Best ' + stageTime(summary.previous))
       : car.name + ' · ' + stageTime(elapsed);
+    $('finish-report').hidden = !done;
+    $('finish-report').innerHTML = done ? summary.report : '';
     $('split-times').hidden = !done;
     if (done) {
       const times = [...splits, elapsed];
@@ -163,10 +196,14 @@ export async function startRace({
         .join('');
     }
     $('resume').hidden = done;
+    $('replay').hidden = !done;
     $('recover').hidden = done || previousMode === 'countdown';
     $('menu-controls').hidden = done;
-    $('restart').textContent = done ? 'Race again' : 'Restart stage';
-    (done ? $('restart') : $('resume')).focus();
+    const next = done && summary.next;
+    $('next-leg').hidden = !next;
+    if (next) $('next-leg').textContent = next;
+    $('restart').textContent = done ? 'Drive again' : 'Restart stage';
+    (next ? $('next-leg') : done ? $('restart') : $('resume')).focus();
   }
   function pause() {
     if (mode !== 'running' && mode !== 'countdown') return;
@@ -188,19 +225,138 @@ export async function startRace({
     if (mode !== 'running') return;
     elapsed += 3;
     penaltyMessage = 1.8;
+    record.recover(timing.recoverDistance());
     resetVehicle(state, route, timing.recoverDistance(), car.mass);
     settle();
     view.snap();
     renderHud();
+    calledNotes = Math.max(0, notes.findIndex((note) => note.end > state.distance));
+    sound.say('recover', { urgent: true });
+  }
+  // Read the corners early enough to act on, then use the quiet stretches.
+  function codrive(dt) {
+    const speed = Math.max(8, Math.abs(state.speed)), note = notes[calledNotes];
+    const wrongWay = timing.wrongWay(state);
+    if (wrongWay && !warned) warned = sound.say('wrong', { urgent: true });
+    else if (!wrongWay) warned = false;
+    const away = note ? note.distance - state.distance : Infinity;
+    if (away < -12) calledNotes++;
+    else if (away < speed * (note?.link ? 5.2 : 4.2) + 12) {
+      if (sound.say(noteWords(note))) calledNotes++;
+      else if (away < speed * 1.6) {
+        sound.paceNoteCue(note.label);
+        calledNotes++;
+      }
+    } else if (!note && calledNotes === notes.length && state.distance > notes.at(-1).end) {
+      if (sound.say('last')) calledNotes++;
+    }
+    const free = away > speed * 6.5;
+    offRoadFor = state.offRoad > 0.6 && speed > 9 ? offRoadFor + dt : 0;
+    if (offRoadFor > 1.1 && free && sound.say('off')) offRoadFor = -6;
+    const impact = state.impact || 0;
+    if (impact > 0.45 && impact > lastImpact + 0.2) sound.say('crash');
+    lastImpact = impact;
   }
   function finish() {
     mode = 'finished';
     const times = [...splits, elapsed];
     const sectorDurations = route.sectors.map((_, i) => times[i] - (times[i - 1] ?? 0));
-    finishSummary = onFinish(elapsed, sectorDurations);
-    track('game_end', stage, reverse, { result: 'win', duration_seconds: Math.round(elapsed) });
+    recordTrace(trace, state);
+    finishSummary = onFinish(elapsed, sectorDurations, Float32Array.from(trace), { amount: state.damage, bend: state.bend, dents: state.dents });
+    track('game_end', { result: 'win', duration_seconds: Math.round(elapsed) });
     renderHud();
+    sound.splitChime?.(true);
+    const spoken = sound.say(finishSummary.best ? 'best' : 'done', { urgent: true });
+    setTimeout(() => {
+      if (mode === 'finished') sound.suspend().catch(() => {});
+    }, spoken ? 2400 : 450);
     showMenu(true, finishSummary);
+  }
+  function startReplay() {
+    replay = createReplay({ record, car, stage, route, condition });
+    mode = 'replay';
+    clear();
+    view.reset();
+    $('race-menu').hidden = true;
+    $('race-hud').classList.add('replaying');
+    $('replay-bar').hidden = false;
+    $('replay-end').focus();
+    last = performance.now();
+    sound.resume().catch(() => {});
+  }
+  function endReplay() {
+    if (mode !== 'replay') return;
+    if (photo) togglePhoto();
+    mode = 'finished';
+    replay = undefined;
+    view.film(null);
+    view.chase(null);
+    sound.suspend().catch(() => {});
+    $('race-hud').classList.remove('replaying');
+    $('replay-bar').hidden = true;
+    showMenu(true, finishSummary);
+  }
+  function drawReplay(delta, active) {
+    // The film slows down while the car is in the air.
+    pace += ((replay.state.air > 0.12 ? 0.35 : 1) - pace) * (1 - Math.exp(-active * 9));
+    const { shown: seen, moved } = replay.advance(photo ? 0 : active * pace);
+    if (moved) view.snap();
+    const pose = ghost?.at(replay.elapsed);
+    view.chase(pose && !pose.finished ? pose : null);
+    if (photo) {
+      frozen = seen;
+      view.film(photo.shot);
+      framePhoto();
+      view.draw(seen, 0, false);
+      return;
+    }
+    view.film(replay.film.frame(seen, active));
+    view.draw(seen, Math.min(delta, 0.15));
+    replay.state.openness = seen.openness;
+    sound.update(replay.state, replay.input, stage, route, view.hear(seen));
+    hudTimer -= delta;
+    if (hudTimer <= 0) {
+      hudTimer = 0.07;
+      $('replay-time').textContent = stageTime(replay.elapsed);
+      $('replay-speed').textContent = Math.round(Math.abs(seen.speed) * 3.6) + ' km/h';
+    }
+    if (replay.finished) endReplay();
+  }
+  // Stop the replay and walk around the car with the camera.
+  function togglePhoto() {
+    if (photo) photo = undefined;
+    else {
+      // A tall screen has to step back to fit the car in.
+      const reach = Math.max(6.2, 6.5 * canvas.clientHeight / canvas.clientWidth);
+      photo = { turn: 0.65, rise: 0.13, reach, shot: { still: true, eye: {}, target: {}, fov: 38, blur: 0 } };
+      replay.film.next();
+    }
+    fingers.clear();
+    (photo ? sound.suspend() : sound.resume()).catch(() => {});
+    $('race-hud').classList.toggle('photographing', Boolean(photo));
+    $('replay-photo').querySelector('span').textContent = photo ? 'Back to the replay' : 'Take a picture';
+    $('replay-camera').hidden = Boolean(photo);
+    $('photo-tools').hidden = !photo;
+  }
+  function framePhoto() {
+    const { eye, target } = photo.shot, angle = frozen.heading + photo.turn, y = frozen.supportY ?? frozen.y;
+    const out = Math.cos(photo.rise) * photo.reach;
+    Object.assign(target, { x: frozen.x, y: y + 0.62, z: frozen.z });
+    Object.assign(eye, { x: frozen.x + Math.sin(angle) * out, z: frozen.z - Math.cos(angle) * out });
+    eye.y = Math.max(target.y + Math.sin(photo.rise) * photo.reach, route.heightAt(eye.x, eye.z, frozen.distance) + 0.25);
+    photo.shot.blur = Number($('photo-blur').value) / 1000;
+  }
+  function movePhoto(turn, rise, zoom) {
+    photo.turn += turn;
+    photo.rise = clamp(photo.rise + rise, -0.12, 1.35);
+    photo.reach = clamp(photo.reach * zoom, 2.9, 24);
+  }
+  async function savePhoto() {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(await view.picture(frozen));
+    link.download = `rally-atlas-${stage.id}-${stageTime(replay.elapsed).replace(/[:.]/g, '-')}.jpg`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
   }
   function readInputs(dt) {
     const pads = navigator.getGamepads?.() || [];
@@ -210,7 +366,8 @@ export async function startRace({
     activePad = !!pad;
     gamepadIndex = pad?.index ?? -1;
     const start = !!pad?.buttons[9]?.pressed;
-    if (start && !startHeld) {
+    if (start && !startHeld && mode === 'replay') endReplay();
+    else if (start && !startHeld) {
       if (mode === 'paused') resume();
       else pause();
     }
@@ -237,8 +394,28 @@ export async function startRace({
     input.throttle = Math.max(Number(down('throttle')), pad?.buttons[7]?.value || 0);
     input.brake = Math.max(Number(down('brake')), pad?.buttons[6]?.value || 0);
     input.handbrake = Number(down('handbrake') || !!pad?.buttons[0]?.pressed);
+    aid?.(state, input);
+    const change = Number(!!pad?.buttons[5]?.pressed) - Number(!!pad?.buttons[4]?.pressed);
+    if (change && !shiftHeld) shift = change;
+    shiftHeld = change !== 0;
+  }
+  // The pad shakes with the road, the tyres and every knock. A phone only
+  // answers the knocks, because its motor cannot vary its strength.
+  function rumble(now) {
+    const knock = Math.max(state.impact || 0, (state.landingImpact || 0) * 0.8);
+    const pad = activePad && navigator.getGamepads()[gamepadIndex];
+    if (pad?.vibrationActuator?.playEffect && now - rumbled > 60) {
+      rumbled = now;
+      const buzz = state.air > 0.03 ? 0 : Math.min(1, Math.abs(state.speed) / 20) * (0.3 * state.offRoad + 0.35 * state.slip + 0.25 * state.bumpIntensity);
+      if (knock > 0.08 || buzz > 0.03)
+        pad.vibrationActuator.playEffect('dual-rumble', { duration: 80, strongMagnitude: Math.min(1, knock), weakMagnitude: Math.min(1, buzz + knock * 0.5) }).catch(() => {});
+    } else if (touches.size && knock > 0.3 && now - rumbled > 400) {
+      rumbled = now;
+      navigator.vibrate?.(Math.round(60 * knock));
+    }
   }
   function renderHud() {
+    $('key-hints').hidden = !newcomer || state.distance > 160;
     const km = (state.distance / 1000).toFixed(2);
     $('timer').textContent = stageTime(elapsed);
     $('hud-split').hidden = elapsed >= splitDisplayUntil;
@@ -246,6 +423,8 @@ export async function startRace({
     $('gear').textContent = state.gear < 0 ? 'R' : state.gear;
     const rpm = clamp(state.rpm / state.setup.redline, 0, 1);
     $('rpm-fill').style.transform = 'scaleX(' + rpm + ')';
+    $('damage-row').hidden = !state.fragile || state.damage < 0.01;
+    $('damage-fill').style.transform = 'scaleX(' + state.damage + ')';
     $('boost-fill').style.transform = 'scaleX(' + clamp(state.boost || 0, 0, 1) + ')';
     $('pedal-gas').style.transform = 'scaleY(' + clamp(input.throttle, 0, 1) + ')';
     $('pedal-brake').style.transform = 'scaleY(' + clamp(Math.max(input.brake, input.handbrake), 0, 1) + ')';
@@ -258,6 +437,7 @@ export async function startRace({
       route.sectors.find((s) => state.distance < s.end) || route.sectors.at(-1)
     ).name;
     const note = notes.find((n) => n.end >= state.distance + 1);
+    let next;
     let call = '', distance = '', turn = '', symbol = '', severity = '';
     if (penaltyMessage > 0) call = 'Recovery +3 s';
     else if (state.distance > timing.nextGate + 10) call = 'Missed gate · Recover car';
@@ -267,23 +447,28 @@ export async function startRace({
       severity = 'WrongWay';
     } else if (note && note.distance - state.distance < Math.max(55, Math.abs(state.speed) * 4.5)) {
       const meters = Math.max(0, Math.round((note.distance - state.distance) / 5) * 5);
-      turn = note.right ? 'right' : 'left';
-      symbol = '#bend-' + note.label;
-      severity = note.label;
-      call = note.label + ' ' + turn;
+      turn = note.jump ? '' : note.right ? 'right' : 'left';
+      symbol = '#bend-' + note.symbol;
+      severity = note.symbol;
+      call = note.jump ? 'Jump' : (note.grade ? `${turn} ${note.grade}` : `Hairpin ${turn}`) + (note.shape ? ' ' + note.shape : '');
+      next = notes[notes.indexOf(note) + 1];
       distance = meters > 5 ? ' ' + meters + ' m' : ' Now';
-      if (mode === 'running' && note !== lastAlertNote) {
-        lastAlertNote = note;
-        sound.paceNoteCue?.(note.label);
-      }
     } else if (route.length - state.distance < 90) call = 'Finish';
     if (paceCall.textContent !== call) paceCall.textContent = call;
     if (paceDistance.textContent !== distance) paceDistance.textContent = distance;
     if (pacePanel.dataset.turn !== turn) pacePanel.dataset.turn = turn;
     if (pacePanel.dataset.severity !== severity) pacePanel.dataset.severity = severity;
     if (symbol && paceSymbol.getAttribute('href') !== symbol) paceSymbol.setAttribute('href', symbol);
+    const follows = next && next.distance - note.end < 90 ? next.jump ? 'Jump' : (next.grade ? (next.right ? 'R' : 'L') + next.grade : 'H' + (next.right ? 'R' : 'L')) : '';
+    if (paceNext.textContent !== follows) paceNext.textContent = follows;
     pacePanel.hidden = !call;
-    map(reverse, state);
+    const gap = ghost && mode === 'running' && state.distance > 25 ? elapsed - ghost.timeAt(state.distance) : null;
+    $('hud-gap').hidden = gap === null;
+    if (gap !== null) {
+      $('hud-gap').textContent = `${ghost.label} ${signed(gap)}`;
+      $('hud-gap').dataset.delta = gap < 0 ? 'ahead' : 'behind';
+    }
+    map(reverse, state, ghost && mode === 'running' ? ghost.at(elapsed) : null);
     if (perfReadout) {
       const { fps, detail, scale, calls, triangles } = view.getStats();
       perfReadout.textContent = `${fps} fps · detail ${detail} · scale ${scale} · ${calls} calls · ${Math.round(triangles / 1000)}k tris`;
@@ -297,14 +482,16 @@ export async function startRace({
     if (mode === 'paused' || mode === 'finished') return;
     const activeDelta = activeFrameSeconds(delta, previousGap);
     previousGap = delta;
+    if (mode === 'replay') return drawReplay(delta, activeDelta);
     if (mode === 'countdown') {
       countdown -= activeDelta;
       if (countdown <= 0) {
         mode = 'running';
-        track('game_start', stage, reverse);
+        track('game_start');
         $('countdown').textContent = 'Go';
         $('countdown').dataset.step = 'Go';
         sound.countdownBeep?.(true);
+        sound.say('go', { urgent: true });
         accumulated = 0;
       } else {
         const remaining = String(Math.ceil(countdown));
@@ -322,10 +509,20 @@ export async function startRace({
       while (accumulated >= fixed) {
         const before = state.recoveries;
         settle();
+        input.shift = shift;
+        shift = 0;
+        record.step(input);
         stepVehicle(state, input, fixed, car, stage, route);
+        if (state.air > 0.03) flight += Math.abs(state.speed) * fixed;
+        else if (flight) {
+          if (flight > 7) showCameraToast(`Jump ${Math.round(flight)} m`);
+          flight = 0;
+        }
         if (state.recoveries !== before) recover();
         timing.advance(state);
         accumulated -= fixed;
+        // A recovery adds three seconds at once. The ghost waits them out.
+        while ((trace.length / TRACE.length) * traceStep <= elapsed - accumulated) recordTrace(trace, state);
         const sector = route.sectors[splits.length];
         if (splits.length < route.sectors.length - 1 && timing.recoverDistance() >= sector.end) {
           const split = Math.max(0, elapsed - accumulated);
@@ -339,6 +536,8 @@ export async function startRace({
           if (delta == null) delete $('hud-split').dataset.delta;
           else $('hud-split').dataset.delta = delta <= 0 ? 'ahead' : 'behind';
           sound.splitChime?.(false);
+          const gap = ghost ? split - ghost.timeAt(sector.end) : delta;
+          if (gap !== null && !(notes[calledNotes]?.distance - state.distance < 6.5 * state.speed)) sound.say(gap < 0 ? 'ahead' : 'behind');
         }
         if (timing.finished) {
           finish();
@@ -346,11 +545,17 @@ export async function startRace({
         }
       }
     }
-    if (mode !== 'finished') sound.update(state, input, stage, route);
+    if (mode === 'running') {
+      codrive(activeDelta);
+      rumble(now);
+    }
+    if (mode !== 'finished') sound.update(state, input, stage, route, view.hear(state));
     if (mode === 'countdown') {
       view.drawGrid(state);
       return;
     }
+    const pose = ghost?.at(elapsed);
+    view.chase(pose && !pose.finished ? pose : null);
     view.draw(blendVehicle(shown, previous, state, accumulated / fixed), Math.min(delta, 0.15));
     // The view measures how enclosed the road is. The reverb follows it.
     state.openness = shown.openness;
@@ -367,16 +572,26 @@ export async function startRace({
       e.preventDefault();
       if (!e.repeat) {
         if (mode === 'paused') resume();
+        else if (mode === 'replay') endReplay();
         else pause();
       }
       return;
     }
+    if (mode === 'replay' && photo) {
+      const move = photoKeys[e.code];
+      if (move && e.target !== $('photo-blur')) {
+        e.preventDefault();
+        movePhoto(...move);
+      }
+    } else if (mode === 'replay' && e.code === 'KeyC') replay.film.next();
+    if (mode === 'replay' && e.code === 'KeyP' && !e.repeat) togglePhoto();
     if (mode !== 'running' && mode !== 'countdown') return;
     if (keys[e.code]) {
       e.preventDefault();
       if (!e.repeat) sound.unlockOnInput();
       held.add(e.code);
     }
+    if (!e.repeat && (e.code === 'KeyE' || e.code === 'KeyQ')) shift = e.code === 'KeyE' ? 1 : -1;
     if (!e.repeat && e.code === 'KeyR') recover();
     if (!e.repeat && e.code === 'KeyC') showCameraToast(view.changeCamera());
     if (!e.repeat && e.code === 'KeyM') $('race-sound')?.click();
@@ -384,13 +599,38 @@ export async function startRace({
   on(window, 'keyup', (e) => {
     if (keys[e.code]) held.delete(e.code);
   });
+  on($('replay'), 'click', startReplay);
+  on($('replay-end'), 'click', endReplay);
+  on($('replay-camera'), 'click', () => replay.film.next());
+  on($('replay-photo'), 'click', togglePhoto);
+  on($('photo-save'), 'click', savePhoto);
+  // Drag to go around the car, pinch or scroll to come closer.
+  on(canvas, 'pointerdown', (e) => {
+    if (!photo) return;
+    canvas.setPointerCapture(e.pointerId);
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  });
+  on(canvas, 'pointermove', (e) => {
+    const finger = fingers.get(e.pointerId);
+    if (!finger || !photo) return;
+    const other = [...fingers.values()].find((f) => f !== finger);
+    const before = other && Math.hypot(finger.x - other.x, finger.y - other.y);
+    if (!other) movePhoto((finger.x - e.clientX) * 0.006, (e.clientY - finger.y) * 0.005, 1);
+    Object.assign(finger, { x: e.clientX, y: e.clientY });
+    if (other) movePhoto(0, 0, before / Math.max(1, Math.hypot(finger.x - other.x, finger.y - other.y)));
+  });
+  for (const type of ['pointerup', 'pointercancel']) on(canvas, type, (e) => fingers.delete(e.pointerId));
+  on(canvas, 'wheel', (e) => photo && movePhoto(0, 0, Math.exp(clamp(e.deltaY, -60, 60) * 0.002)));
   on(window, 'blur', pause);
   on(document, 'visibilitychange', () => {
-    if (document.hidden) pause();
+    if (!document.hidden) return;
+    endReplay();
+    pause();
   });
   on(canvas, 'webglcontextlost', (e) => {
     e.preventDefault();
     restoreController?.abort();
+    endReplay();
     pause();
     $('menu-title').textContent = 'Graphics interrupted';
     $('menu-detail').textContent = 'Waiting for the browser to restore graphics…';
@@ -417,7 +657,7 @@ export async function startRace({
     restoring = restoring.then(async () => {
       try {
         signal.throwIfAborted();
-        await view.configure(route, car, { signal, onProgress, preserveCamera: true });
+        await view.configure(route, car, { signal, onProgress });
         await view.startingGrid(state, { signal, onProgress });
         signal.throwIfAborted();
         for (const id of ['resume', 'restart', 'recover']) $(id).disabled = false;
@@ -435,8 +675,6 @@ export async function startRace({
   on($('pause'), 'click', pause);
   on($('resume'), 'click', resume);
   on($('restart'), 'click', () => {
-    resetVehicle(state, route, 0, car.mass);
-    state.recoveries = 0;
     view.reset();
     startCountdown();
   });
@@ -445,6 +683,7 @@ export async function startRace({
     recover();
   });
   on($('exit'), 'click', onExit);
+  on($('next-leg'), 'click', onNext);
   on($('view-camera'), 'click', () => {
     showCameraToast(view.changeCamera());
     canvas.focus();
@@ -478,6 +717,7 @@ export async function startRace({
       cancelAnimationFrame(frame);
       clearTimeout(toastTimer);
       $('camera-toast').hidden = true;
+      endReplay();
       restoreController?.abort();
       events.abort();
       perfReadout?.remove();

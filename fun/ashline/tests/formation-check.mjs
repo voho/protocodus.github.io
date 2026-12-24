@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {UNITS,unitRole,createGame,issueOrder,updateGame} from '../sim.js';
+import {UNITS,airborne,unitRole,createGame,issueOrder,updateGame} from '../sim.js';
 
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 function scene(seed='formation'){
@@ -30,7 +30,7 @@ function command(s,units,point,type='move'){
 
 // A mixed military/hauler flock gathers, and refreshed/reordered selection cannot reshuffle slots.
 function army(){
-  const{s,add}=scene(),types=Object.keys(UNITS),units=Array.from({length:60},(_,i)=>add(types[i%types.length],20.5+i%6*1.1,20.5+Math.floor(i/6)*1.1));
+  const{s,add}=scene(),types=Object.keys(UNITS).filter(type=>!airborne({type})),units=Array.from({length:60},(_,i)=>add(types[i%types.length],20.5+i%6*1.1,20.5+Math.floor(i/6)*1.1));
   const point={x:45.23,y:38.71};
   const goals=command(s,units,point);
   assert([...goals.values()].every(p=>distance(p,point)<Math.sqrt(units.length)+1),'An open-field army gathers into a compact flock around the click');

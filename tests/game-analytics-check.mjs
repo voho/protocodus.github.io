@@ -34,7 +34,7 @@ const ashline = await functions('fun/ashline/main.js', ['operationAnalyticsConte
   ...ash, CAMPAIGN, MISSIONS, SKIRMISH_MODES, matchReport,
   game: createGame('ANALYTICS-PRIVATE-SEED', 'hard', { width: 72, height: 56 }),
   analyticsStarted: false, analyticsStartTime: 0,
-  renderer: { snapshot: noop }, soundscape: { tick: noop }, showMenu: noop, playSound: noop,
+  renderer: { snapshot: noop }, soundscape: { tick: noop }, replay: { tick: noop }, showMenu: noop, playSound: noop,
   updateGame(game, dt) { if (game.status === 'playing') { game.time += dt; game.status = 'victory'; } },
 });
 for (const [id, expected] of [[undefined, 'skirmish'], [CAMPAIGN[0], 'campaign'], ['drill', 'training'], ['relay-control', 'relay'], ['last-light', 'survival']]) {
@@ -63,7 +63,7 @@ assert.equal('seed' in ash.events[0], false);
 const alpine = collector();
 const alpen = await functions('fun/alpen/js/main.js', ['trackRunStart', 'begin', 'restartRun'], {
   ...alpine, chapterNameAt, rider: { pos: { z: -200 } }, game: { mode: 'attract' },
-  input: { calm: noop }, audio: { start: noop, quiet: noop, muted: false }, showMuted: noop,
+  input: { calm: noop }, audio: { start: noop, quiet: noop, muted: false }, music: { quiet: noop }, race: null, rivals: null, showMuted: noop,
   bootReady: false, contextLost: false, runStarted: false,
   curtainPointers: new Set(), curtainClickReady: false, curtainClickDevice: null,
   controllerNotice: { hidden: false },

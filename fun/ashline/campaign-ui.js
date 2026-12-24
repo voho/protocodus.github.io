@@ -3,12 +3,14 @@
 // debrief with Next / Retry / Remix, local progress and career records, and the Field archive.
 // The briefing stays static DOM: nothing here creates game state, requests art or schedules frames.
 // Storage is optional; every read and write tolerates a blocked or full localStorage.
+import { replayGround, drawReplayFrame } from './replay.js';
 import { UNITS, BUILDINGS, RESEARCH, BUILDING_UPGRADES, MAP_PROFILES } from './sim.js';
 import { MISSIONS, CAMPAIGN, SKIRMISH_MODES, ARCHIVE } from './campaign.js';
-import { matchReport, survivingVeterans, addToCareer, readCareer, rivalName, rivalLabel, MEDALS } from './debrief.js';
+import { matchReport, matchTimeline, survivingVeterans, addToCareer, readCareer, today, dailySeed, recordDaily, readDaily, rivalName, rivalLabel, MEDALS } from './debrief.js';
+import { SUPPORT, RELAY_INCOME, SALVAGE_REACH } from './field.js';
 import { createObjectivesHud, menuObjective, clock } from './objectives-hud.js';
 
-export const PROGRESS_KEY = 'ashline.campaign.v1', CAREER_KEY = 'ashline.career.v1';
+export const PROGRESS_KEY = 'ashline.campaign.v1', CAREER_KEY = 'ashline.career.v1', DAILY_KEY = 'ashline.daily.v1';
 const LEVELS = ['easy', 'normal', 'hard'], LEVEL_NAMES = { easy: 'Cadet', normal: 'Commander', hard: 'Veteran' };
 const MEDAL_NAMES = { bronze: 'Bronze', silver: 'Silver', gold: 'Gold' };
 const CATEGORY_TABLES = { buildings: BUILDINGS, units: UNITS, research: RESEARCH, upgrades: BUILDING_UPGRADES };
@@ -101,12 +103,14 @@ const unitLine = d => `◈ ${fmt(d.cost)} · ${fmt(d.hp)} HP${d.damage ? ` · ${
 const buildingLine = d => `◈ ${fmt(d.cost)} · ${fmt(d.hp)} HP${d.damage ? ` · ${d.damage} damage · range ${d.range}` : ''}${d.power ? ` · ${d.power > 0 ? '+' : '−'}${Math.abs(d.power)} power` : ''}`;
 export function archiveEntries(section) {
   if (['world', 'factions', 'people'].includes(section)) return ARCHIVE[section].map(entry => ({ ...entry }));
+  if (section === 'command') return [...ARCHIVE.command(RELAY_INCOME, SALVAGE_REACH),
+    ...Object.values(SUPPORT).map(d => ({ title: `${d.names.organics} / ${d.names.aiUnity}`, kind: 'Support', meta: `${d.cost} authority · ${d.cooldown}s recharge`, text: d.description }))];
   const race = section === 'unity' ? 'aiUnity' : 'organics';
   const units = Object.entries(UNITS).filter(([, d]) => d.race === race).map(([type, d]) => ({ title: d.name, kind: 'Unit', meta: unitLine(d), text: d.description, flavor: ARCHIVE.flavor[type] }));
   const buildings = Object.entries(BUILDINGS).filter(([, d]) => d.race === race || d.race === 'both').map(([type, d]) => ({ title: d.name, kind: 'Structure', meta: buildingLine(d), text: d.description, flavor: ARCHIVE.flavor[type] }));
   return [...units, ...buildings];
 }
-const ARCHIVE_SECTIONS = [['world', 'Tephra'], ['factions', 'Claimants'], ['people', 'People'], ['organics', 'Organics'], ['unity', 'AI Unity']];
+const ARCHIVE_SECTIONS = [['world', 'Tephra'], ['factions', 'Claimants'], ['people', 'People'], ['command', 'Field command'], ['organics', 'Organics'], ['unity', 'AI Unity']];
 function installArchive() {
   const dialog = $('archive'), tabs = $('archive-tabs'), body = $('archive-body');
   const show = section => {
@@ -155,8 +159,8 @@ function medalBadge(medal, empty = '') {
   badge.textContent = medal ? MEDAL_NAMES[medal] : empty; return badge;
 }
 
-export function createCampaign({ launch, focus, transmit }) {
-  let progress = readProgress(load(PROGRESS_KEY)), career = readCareer(load(CAREER_KEY)), pending = null, current = null, previousBest = 0;
+export function createCampaign({ launch, focus, transmit, replay }) {
+  let progress = readProgress(load(PROGRESS_KEY)), career = readCareer(load(CAREER_KEY)), daily = readDaily(load(DAILY_KEY)), pending = null, current = null, previousBest = 0;
   const recorded = new WeakSet(), hud = createObjectivesHud({ focus, transmit });
   const save = () => store(PROGRESS_KEY, progress);
 
@@ -244,6 +248,20 @@ export function createCampaign({ launch, focus, transmit }) {
   }
   $('skirmish-mode').addEventListener('change', renderModes);
 
+  function renderDaily() {
+    const day = today(), played = daily.day === day, streak = daily.won >= day - 1 ? daily.streak : 0;
+    setText('daily-date', new Date(day * 86_400_000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' }));
+    setText('daily-status', [played ? `Best today ${fmt(daily.score)}, grade ${daily.grade}` : 'Not attempted yet', streak ? `${count(streak, 'day')} won in a row` : ''].filter(Boolean).join(' · '));
+  }
+  // The day's settings go through the setup form, so it shows what is being played.
+  $('daily-start').addEventListener('click', () => {
+    const fixed = { difficulty: 'normal', 'map-size': 'standard', 'skirmish-mode': 'annihilation' };
+    for (const id of ['player-race', 'enemy-race', 'difficulty', 'map-size', 'map-profile', 'environment', 'rival-doctrine', 'skirmish-mode']) {
+      $(id).value = fixed[id] ?? 'random'; $(id).dispatchEvent(new Event('change'));
+    }
+    $('seed').value = dailySeed(today()); launch();
+  });
+
   function startOperation(remix) {
     const id = $('campaign-start').dataset.mission;
     if (!isUnlocked(progress, id)) return;
@@ -298,6 +316,7 @@ export function createCampaign({ launch, focus, transmit }) {
     const report = matchReport(s);
     career = addToCareer(career, report, `${s.seed}|${s.mission?.id ?? 'skirmish'}|${s.status}|${s.time.toFixed(2)}|${s.nextId}`);
     store(CAREER_KEY, career);
+    daily = recordDaily(daily, s, report); store(DAILY_KEY, daily);
     if (s.mission) {
       previousBest = progress.lastLight.best;
       progress = recordResult(progress, s, report);
@@ -306,7 +325,70 @@ export function createCampaign({ launch, focus, transmit }) {
       if (report.status === 'victory' && next && CAMPAIGN.includes(s.mission.id)) progress.selected = next;
       save();
     }
-    renderList(); renderDetail(); renderCareer(); renderModes();
+    renderList(); renderDetail(); renderCareer(); renderModes(); renderDaily();
+  }
+
+  // One small line chart: both sides on a shared scale, with a crosshair that reads out the moment under it.
+  function lineChart(chart, times, rival) {
+    const svgNS = 'http://www.w3.org/2000/svg', W = 420, H = 96, end = times.at(-1);
+    const top = Math.max(...chart.you, ...chart.rival), figure = document.createElement('figure'); figure.className = 'debrief-chart';
+    const x = i => times[i] / end * W, y = value => H - 2 - value / top * (H - 10);
+    const node = (name, attributes, parent) => { const el = document.createElementNS(svgNS, name); for (const [key, value] of Object.entries(attributes)) el.setAttribute(key, value); parent.append(el); return el; };
+    const caption = document.createElement('figcaption'), title = document.createElement('b'), readout = document.createElement('span');
+    title.textContent = `${chart.label}, ${chart.unit}`; caption.append(title, readout);
+    const svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', `${chart.label} over the match. You peaked at ${fmt(Math.max(...chart.you))} ${chart.unit}, ${rival} at ${fmt(Math.max(...chart.rival))}.`);
+    for (const share of [0, .5, 1]) node('line', { class: 'grid', x1: 0, x2: W, y1: y(top * share), y2: y(top * share) }, svg);
+    for (const side of ['rival', 'you']) node('path', { class: side, d: chart[side].map((value, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(value).toFixed(1)}`).join('') }, svg);
+    const cross = node('line', { class: 'cross', y1: 0, y2: H }, svg);
+    const read = i => {
+      cross.style.display = i === null ? 'none' : ''; if (i !== null) { cross.setAttribute('x1', x(i)); cross.setAttribute('x2', x(i)); }
+      const you = document.createElement('i'), other = document.createElement('i'); you.className = 'you'; other.className = 'rival';
+      you.textContent = i === null ? 'You' : `You ${fmt(chart.you[i])}`; other.textContent = i === null ? rival : `${rival} ${fmt(chart.rival[i])}`;
+      readout.replaceChildren(...(i === null ? [] : [clock(times[i])]), you, other);
+    };
+    svg.addEventListener('pointermove', event => {
+      const box = svg.getBoundingClientRect(), at = (event.clientX - box.left) / box.width * end;
+      read(times.reduce((best, time, i) => Math.abs(time - at) < Math.abs(times[best] - at) ? i : best, 0));
+    });
+    svg.addEventListener('pointerleave', () => read(null)); read(null);
+    const scale = document.createElement('div'); scale.className = 'debrief-scale';
+    for (const text of ['0:00', `peak ${fmt(top)}`, clock(end)]) { const span = document.createElement('span'); span.textContent = text; scale.append(span); }
+    figure.append(caption, svg, scale);
+    return figure;
+  }
+
+  // The whole match on the bare map, played in about 20 seconds. It rests on the last frame until started.
+  function replayFigure({ state, frames }) {
+    const figure = document.createElement('figure'), caption = document.createElement('figcaption'), title = document.createElement('b'), readout = document.createElement('span');
+    figure.className = 'debrief-chart debrief-replay'; title.textContent = 'Battle replay'; caption.append(title, readout);
+    const canvas = document.createElement('canvas'), ground = replayGround(state), ctx = canvas.getContext('2d');
+    canvas.width = 840; canvas.height = Math.round(840 * state.height / state.width);
+    canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', 'Map of both sides over the match');
+    const controls = document.createElement('div'), button = document.createElement('button'), slider = document.createElement('input');
+    controls.className = 'replay-controls'; button.type = 'button'; button.id = 'replay-play';
+    slider.type = 'range'; slider.min = 0; slider.max = frames.length - 1; slider.step = 1; slider.setAttribute('aria-label', 'Replay time');
+    controls.append(button, slider); figure.append(caption, canvas, controls);
+    let at = frames.length - 1, playing = false, last = 0;
+    const rate = Math.max(8, frames.length / 20);
+    const show = () => { const index = Math.floor(at); drawReplayFrame(ctx, ground, frames, index); slider.value = index; slider.setAttribute('aria-valuetext', clock(frames[index].time)); readout.textContent = clock(frames[index].time); };
+    const label = () => { button.textContent = playing ? 'Pause' : 'Play'; button.setAttribute('aria-label', playing ? 'Pause the replay' : 'Play the replay'); };
+    const advance = now => {
+      // Leaving the debrief ends the playback with it.
+      if (!playing || !canvas.isConnected || !canvas.checkVisibility()) { playing = false; label(); return; }
+      // The first frame's timestamp can predate the click.
+      at = Math.min(frames.length - 1, at + Math.max(0, Math.min(.1, (now - last) / 1000)) * rate); last = now; show();
+      if (at >= frames.length - 1) { playing = false; label(); } else requestAnimationFrame(advance);
+    };
+    button.addEventListener('click', () => {
+      playing = !playing; label(); if (!playing) return;
+      if (at >= frames.length - 1) at = 0;
+      last = performance.now(); requestAnimationFrame(advance);
+    });
+    slider.addEventListener('input', () => { playing = false; label(); at = Number(slider.value); show(); });
+    label(); show();
+    return figure;
   }
 
   function debrief(s) {
@@ -330,10 +412,13 @@ export function createCampaign({ launch, focus, transmit }) {
       ['Credits mined', report.you.mined, report.rival?.mined], ['Credits spent', report.you.spent, report.rival?.spent],
       ['Research completed', report.you.researched, report.rival?.researched], ['Peak army', report.you.peakArmy, report.rival?.peakArmy],
       ['Units destroyed', report.you.unitKills, report.rival?.unitKills], ['Structures destroyed', report.you.structureKills, report.rival?.structureKills],
+      ...(s.field ? [['Relays secured', report.you.relays, report.rival?.relays], ['Wrecks salvaged', report.you.salvaged, report.rival?.salvaged]] : []),
     ] : [];
-    const parts = [head];
+    const parts = [], timeline = matchTimeline(s), film = replay.of(s), table = document.createElement('table');
+    if (film) parts.push(replayFigure(film));
+    if (timeline) parts.push(...timeline.charts.map(chart => lineChart(chart, timeline.times, rivalName(s))));
     if (rows.length) {
-      const table = document.createElement('table'); table.className = 'debrief-table';
+      table.className = 'debrief-table';
       const caption = document.createElement('caption'); caption.textContent = 'Operation record'; table.append(caption);
       const header = table.createTHead().insertRow();
       for (const text of ['', 'You', report.rival ? rivalName(s) : '']) { const th = document.createElement('th'); th.textContent = text; th.scope = 'col'; header.append(th); }
@@ -348,7 +433,6 @@ export function createCampaign({ launch, focus, transmit }) {
           rivalCell.style.setProperty('--bar', `${Math.round(((rival || 0) / total) * 100)}%`);
         }
       }
-      parts.push(table);
     } else {
       const note = document.createElement('p'); note.className = 'debrief-note'; note.textContent = `${clock(report.time)} in field · ${fmt(report.kills)} enemies destroyed · this operation predates field records.`;
       parts.push(note);
@@ -368,7 +452,9 @@ export function createCampaign({ launch, focus, transmit }) {
     const careerLine = document.createElement('p'); careerLine.className = 'debrief-career';
     careerLine.textContent = `Career · ${count(career.operations, 'operation')} · ${count(career.victories, 'victory', 'victories')} · ${count(career.kills, 'kill')} · best score ${fmt(career.bestScore)}${career.bestGrade ? ` · best grade ${career.bestGrade}` : ''}`;
     parts.push(careerLine);
-    box.replaceChildren(...parts);
+    // The charts and notes share a column, so a wide screen can set the record beside them.
+    const aside = document.createElement('div'); aside.append(...parts);
+    box.replaceChildren(head, aside, ...(rows.length ? [table] : []));
     box.setAttribute('aria-label', `Debrief: grade ${report.grade}, ${points.textContent}`);
   }
 
@@ -413,7 +499,7 @@ export function createCampaign({ launch, focus, transmit }) {
   }
 
   installArchive();
-  renderModes(); renderList(); renderDetail(); renderCareer();
+  renderModes(); renderList(); renderDetail(); renderCareer(); renderDaily();
   setTab(progress.tab);
   return {
     takeLaunch, skirmishMission, restore, menu,

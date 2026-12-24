@@ -1,6 +1,6 @@
 // Effects run in world coordinates. They consume physics events without changing trajectories or collisions.
 const TAU = Math.PI * 2;
-const MAX_PARTICLES = 300;
+const MAX_PARTICLES = 640;
 const FLAME_STEPS = 51;
 const FLAME_COLUMNS = 17;
 const FLAME_SWAY = 0.56;
@@ -99,15 +99,26 @@ function flameAtlas() {
   return canvas;
 }
 
+// Colors of burning gas from its cool rim to its core.
+const ramp = (stops) => (heat) => {
+  let i = 1;
+  while (i < stops.length - 1 && heat > stops[i][0]) i++;
+  const [from, a] = stops[i - 1], [to, b] = stops[i], t = clamp((heat - from) / (to - from), 0, 1);
+  return a.map((c, k) => c + (b[k] - c) * t);
+};
+const powderFire = ramp([[0, [62, 24, 20]], [0.2, [150, 40, 18]], [0.42, [238, 92, 20]], [0.62, [255, 160, 38]], [0.8, [255, 220, 104]], [1, [255, 250, 214]]]);
+const wildFire = ramp([[0, [176, 34, 14]], [0.3, [238, 84, 16]], [0.6, [255, 150, 32]], [0.84, [255, 212, 96]], [1, [255, 248, 200]]]);
+const magicFire = ramp([[0, [44, 16, 84]], [0.25, [104, 34, 178]], [0.5, [186, 70, 240]], [0.74, [232, 156, 255]], [1, [236, 252, 255]]]);
+
 // Domain-warped noise folds the bright flame front back through the cooler gas.
 // Baking a handful of independent plumes keeps these curls stable as the camera zooms.
 function plumeAtlas() {
-  const w = 112,
-    h = 144,
+  const w = 144,
+    h = 184,
     variants = 6;
   const canvas = document.createElement('canvas');
   canvas.width = w * variants;
-  canvas.height = h * 2;
+  canvas.height = h * 3;
   const ctx = canvas.getContext('2d');
   const raster = ctx.createImageData(canvas.width, canvas.height);
   const values = new Float32Array(64 * 64);
@@ -147,23 +158,55 @@ function plumeAtlas() {
         const shape = 1 - Math.hypot((side - bend) / width, (rise - 0.39) / 0.59);
         const edge = shape + (fold - 0.5) * 1.05;
         const alpha = clamp(edge * 4, 0, 1) * clamp(rise * 13, 0, 1) * clamp((1 - rise) * 12, 0, 1);
-        if (alpha <= 0) continue;
         const ridge = 1 - Math.abs(fold - 0.52) * 4.8;
         const heat = clamp(shape * 0.55 + (fold - 0.33) * 1.7 + ridge ** 3 * 0.23 - rise * 0.18, 0, 1);
+        // Powder and magic burst in rounded cauliflower heads, bright on each
+        // crown and dark in the creases between them.
+        const px = side * 2.3 + k * 11.7 + (noise(nx + 13, ny + 7) - 0.5) * 0.9;
+        const py = rise * 2.9 + k * 5.3 + (noise(nx - 4, ny + 18) - 0.5) * 0.9;
+        const head = (n) => Math.sqrt(Math.abs(2 * n - 1));
+        const crown = 0.55 * head(noise(px, py)) + 0.3 * head(noise(px * 2.3 + 5, py * 2.3)) + 0.15 * head(noise(px * 5.1, py * 5.1 + 9));
+        const ball = 1 - Math.hypot(side / 0.86, (rise - 0.42) / 0.5);
+        const billow = clamp((ball + (crown - 0.62) * 0.85) * 5, 0, 1) * clamp(rise * 13, 0, 1) * clamp((1 - rise) * 12, 0, 1);
+        const glowing = clamp(crown * 1.25 - 0.42 + ball * 0.42, 0, 1);
         const index = 4 * (y * canvas.width + k * w + x);
-        raster.data[index] = 243 + heat * 12;
-        raster.data[index + 1] = 79 + heat * 173;
-        raster.data[index + 2] = 20 + heat * heat * 169;
-        raster.data[index + 3] = 240 * alpha;
+        raster.data.set([...wildFire(heat), 240 * alpha], index);
         const powder = index + h * canvas.width * 4;
-        raster.data[powder] = 152 + Math.min(103, heat * 169);
-        raster.data[powder + 1] = 70 + heat * 184;
-        raster.data[powder + 2] = 41 + heat * heat * 192;
-        raster.data[powder + 3] = 240 * alpha;
+        raster.data.set([...powderFire(glowing), 246 * billow], powder);
+        const arcane = powder + h * canvas.width * 4;
+        raster.data.set([...magicFire(glowing), 240 * billow], arcane);
       }
   ctx.putImageData(raster, 0, 0);
-  return { canvas, w, h, variants };
+  // The same heads, cooled to soot. Lit from the upper left like the painted art.
+  function smoke([r, g, b]) {
+    const sheet = document.createElement('canvas');
+    sheet.width = canvas.width;
+    sheet.height = h;
+    const c = sheet.getContext('2d');
+    const cooled = c.createImageData(sheet.width, h);
+    for (let i = 0; i < cooled.data.length; i += 4) {
+      const alpha = raster.data[i + h * canvas.width * 4 + 3];
+      if (!alpha) continue;
+      const x = (i / 4) % sheet.width, y = Math.floor(i / 4 / sheet.width);
+      const heat = raster.data[i + h * canvas.width * 4 + 1] / 255;
+      const light = 0.5 + heat * 0.72 + 0.2 * (1 - (x % w) / w) - 0.22 * (y / h);
+      cooled.data[i] = r * light;
+      cooled.data[i + 1] = g * light;
+      cooled.data[i + 2] = b * light;
+      cooled.data[i + 3] = alpha * 0.86;
+    }
+    c.putImageData(cooled, 0, 0);
+    return sheet;
+  }
+  return { canvas, w, h, variants, smoke };
 }
+
+// The crews send these up when the fort is theirs: seconds after victory,
+// where each one opens, and its color. The sound of them keeps the same time.
+export const SALUTES = [
+  [0.1, 470, 60, '#ffd27a'], [0.55, 1020, 20, '#ff8f6b'], [1.05, 740, -40, '#9fe3ff'], [1.5, 330, 10, '#c9f28a'],
+  [1.85, 1190, 70, '#ffd27a'], [2.4, 600, 20, '#e3a6ff'], [2.75, 900, -30, '#ff8f6b'], [3.15, 740, 50, '#fff0b8'],
+];
 
 export function createEffects() {
   const flames = flameAtlas();
@@ -198,36 +241,19 @@ export function createEffects() {
     [0.55, '#f58a3aaa'],
     [1, '#ef551b00'],
   ]);
-  const dust = lightSprite(
-    [
-      [0, '#b8a48488'],
-      [0.63, '#aa96784d'],
-      [1, '#c8bc9f00'],
-    ],
-    true,
-  );
-  const smoke = lightSprite(
-    [
-      [0, '#58555d88'],
-      [0.64, '#72737955'],
-      [1, '#68696b00'],
-    ],
-    true,
-  );
+  // Dust and smoke hang in front of the shade map, so they carry their own dusk.
+  const dustTones = { day: [184, 164, 132], dawn: [178, 150, 130], dusk: [132, 110, 112], night: [62, 66, 84] };
+  const smokeTones = { day: [96, 93, 99], dawn: [92, 82, 90], dusk: [66, 56, 70], night: [34, 36, 48] };
+  const cloud = (tones, dense, thin) => Object.fromEntries(Object.entries(tones).map(([name, [r, g, b]]) =>
+    [name, lightSprite([[0, `rgba(${r},${g},${b},${dense})`], [0.63, `rgba(${r},${g},${b},${thin})`], [1, `rgba(${r},${g},${b},0)`]], true)]));
+  const dusts = cloud(dustTones, 0.55, 0.3), smokes = cloud(smokeTones, 0.55, 0.33);
   const powder = {
-    stone: dust,
+    stone: dusts.day,
     glass: lightSprite([[0, '#d0e7e19c'], [0.6, '#a9c7c05e'], [1, '#add6cf00']], true),
     wood: lightSprite([[0, '#b18b64b5'], [0.6, '#97775b66'], [1, '#aa8c6600']], true),
   };
-  const soot = lightSprite(
-    [
-      [0, '#494040a6'],
-      [0.48, '#68544ea6'],
-      [0.79, '#826f6166'],
-      [1, '#8e796800'],
-    ],
-    true,
-  );
+  const soots = Object.fromEntries(Object.entries({ day: [92, 80, 76], dawn: [90, 74, 78], dusk: [68, 53, 62], night: [36, 37, 48] })
+    .map(([name, tone]) => [name, plumes.smoke(tone)]));
   const char = lightSprite(
     [
       [0, '#261d1ada'],
@@ -236,13 +262,9 @@ export function createEffects() {
     ],
     true,
   );
-  const magic = lightSprite([
-    [0, '#efffcddb'],
-    [0.26, '#c1ecc782'],
-    [0.68, '#89bfc136'],
-    [1, '#9adbd000'],
-  ]);
   const violet = lightSprite([[0, '#f2dcff'], [0.14, '#c897ffdf'], [0.43, '#9453dd6b'], [1, '#623eaa00']]);
+  const rime = lightSprite([[0, '#ffffff'], [0.2, '#d2f3ffd9'], [0.55, '#86cbf06b'], [1, '#5aa6dc00']]);
+  const mist = lightSprite([[0, '#eaf9ff8c'], [0.6, '#c9e9f94d'], [1, '#b8def200']], true);
   const vortices = Array.from({ length: 4 }, () => ({ end: -1 }));
   let nextVortex = 0;
   const particles = Array.from({ length: MAX_PARTICLES }, () => ({}));
@@ -291,9 +313,13 @@ export function createEffects() {
     p.age = 0;
     p.roll = random() * TAU;
     p.spin = (random() - 0.5) * 8;
+    if (kind === 'soot') {
+      p.plume = Math.floor(random() * plumes.variants);
+      p.spin *= 0.09;
+    }
     if (kind === 'billow') {
       p.plume = Math.floor(random() * plumes.variants);
-      p.powder = false;
+      p.fuel = 0;
       p.roll = Math.atan2(vx, Math.max(13, -vy)) * 0.74 + (random() - 0.5) * 0.44;
       p.spin *= 0.18;
     }
@@ -320,6 +346,8 @@ export function createEffects() {
 
   function eruption(e, magical) {
     const arcane = e.material === 'magic-bomb';
+    // Which row of the plume atlas burns: wildfire, black powder or magic.
+    const fuel = magical ? 0 : arcane ? 2 : 1;
     const radius = clamp(e.radius ?? 95, 38, 260);
     const flash = flashes[nextFlash];
     nextFlash = (nextFlash + 1) % flashes.length;
@@ -328,6 +356,7 @@ export function createEffects() {
     flash.radius = radius;
     flash.magical = magical;
     flash.arcane = arcane;
+    flash.frost = false;
     flash.start = time;
     flash.end = time + (magical ? 0.68 : 0.55);
     kick(magical ? 1.6 : 2.2 + radius / 39, e.x);
@@ -357,13 +386,33 @@ export function createEffects() {
         y,
         dx * speed,
         dy * speed * 0.67 - 11,
-        (10 + random() * 17 + radial * 0.08) * (magical ? 1 : 1.12),
-        0.26 + random() * (magical ? 0.36 : 0.21),
+        (10 + random() * 17 + radial * 0.1) * (magical ? 1 : 1.12) * Math.max(1, radius / 125),
+        0.34 + random() * (magical ? 0.36 : 0.28),
       );
-      lobe.powder = !magical;
+      lobe.fuel = fuel;
     }
-    const core = particle('billow', e.x, e.y + 4, wind * 0.22, -17, radius * 0.23, magical ? 0.57 : 0.37);
-    core.powder = !magical;
+    if (!reduced) {
+      // The fireball is over in half a second. Its smoke climbs for a while after.
+      const column = Math.round(4 + radius / 24);
+      for (let i = 0; i < column; i++) {
+        const life = 1.5 + random() * 1.9;
+        particle('soot', e.x + (random() - 0.5) * radius * 0.42, e.y - random() * radius * 0.24,
+          (random() - 0.5) * 15, -20 - random() * 34, radius * (0.15 + random() * 0.14), life);
+      }
+      for (let i = 0; i < radius / 11; i++) {
+        const a = -Math.PI * random();
+        particle('ember', e.x, e.y, Math.cos(a) * radius * (0.3 + random() * 0.7), Math.sin(a) * radius * (0.35 + random() * 0.6),
+          1.3 + random() * 0.8, 0.8 + random() * 1.1, arcane ? '#e2c4ff' : random() < 0.5 ? '#ffd98a' : '#ff9a48');
+      }
+      if (nearGround) for (const side of [-1, 1]) for (let i = 0; i < 5; i++) {
+        const x = e.x + side * radius * (0.12 + i * 0.09);
+        particle('dust', x, surfaceY(x) - 3, side * radius * (0.75 + random() * 0.7), -5 - random() * 9,
+          radius * (0.1 + random() * 0.08), 0.8 + random() * 0.7);
+      }
+    }
+    const core = particle('billow', e.x, e.y + 4, wind * 0.22, -17, radius * 0.31, magical ? 0.57 : 0.37);
+    core.fuel = fuel;
+    if (!magical) particle('blaze', e.x, e.y, 0, 0, radius * 0.95, 0.17, arcane ? 'violet' : 'fire');
     if (magical && Math.abs(surface - e.y) <= 32) {
       const mark = scorchMarks[nextMark];
       nextMark = (nextMark + 1) % scorchMarks.length;
@@ -443,7 +492,23 @@ export function createEffects() {
     }
   }
 
+  let salute = Infinity;
+  function salutes(dt) {
+    const before = salute;
+    salute += dt;
+    for (const [at, x, y, color] of SALUTES) {
+      if (before > at || salute <= at) continue;
+      const count = reduced ? 10 : 60;
+      particle('halo', x, y, 0, 0, 170, 0.5);
+      for (let i = 0; i < count; i++) {
+        const a = i / count * TAU + random() * 0.12, speed = (i % 3 ? 330 : 190) * (0.88 + random() * 0.2);
+        particle('star', x, y, Math.cos(a) * speed, Math.sin(a) * speed, 2.5, 1.3 + random() * 0.8, i % 5 ? color : '#fffbe8');
+      }
+    }
+  }
+
   function burst(e) {
+    if (e.type === 'clear') { salute = 0; return; }
     const energy = clamp(e.strength ?? 0.6, 0.1, 1);
     const material = e.material in fragmentColors ? e.material : 'stone';
     if (e.type === 'implosion') {
@@ -472,6 +537,105 @@ export function createEffects() {
     }
     if (e.type === 'crater') {
       earthBurst(e);
+      return;
+    }
+    if (e.type === 'ward-hit' || e.type === 'ward-burn' || e.type === 'ward-raise') {
+      const count = reduced ? 3 : e.type === 'ward-burn' ? 16 : 7;
+      for (let i = 0; i < count; i++) {
+        const a = random() * TAU, speed = 26 + random() * 80;
+        particle(i % 2 ? 'twinkle' : 'spark', e.x, e.y, Math.cos(a) * speed, Math.sin(a) * speed, 1.5 + random() * 1.3,
+          0.35 + random() * 0.45, ['#f0dcff', '#c08bff', '#b7efff'][i % 3]);
+      }
+      return;
+    }
+    if (e.type === 'ward-break') {
+      // The dome comes apart all around its rim.
+      const count = reduced ? 8 : 46;
+      for (let i = 0; i < count; i++) {
+        const a = i / count * TAU + random() * 0.1, x = Math.cos(a), y = Math.sin(a);
+        particle(i % 3 ? 'glass' : 'twinkle', e.x + x * e.radius, e.y + y * e.radius, x * (30 + random() * 70), y * (30 + random() * 60) - 20,
+          1.8 + random() * 2.6, 0.5 + random() * 0.6, ['#dcbcff', '#a86dff', '#f4e6ff'][i % 3]);
+      }
+      kick(1.7, e.x);
+      return;
+    }
+    if (e.type === 'armor-break') {
+      kick(1.2, e.x);
+      for (let i = 0; i < (reduced ? 3 : 13); i++) {
+        const a = random() * TAU, speed = 50 + random() * 90;
+        particle(i % 3 ? 'spark' : 'wood', e.x, e.y - 3, Math.cos(a) * speed, Math.sin(a) * speed - 30, 1.7 + random() * 1.8,
+          0.4 + random() * 0.4, i % 3 ? fragmentColors.steel[i % 3] : '#93402f');
+      }
+      return;
+    }
+    if (e.type === 'ogre-hurt' || e.type === 'faint' && e.role === 'ogre') {
+      const slain = e.type === 'faint';
+      kick(slain ? 5 : 1.8, e.x);
+      for (let i = 0; i < (reduced ? 3 : slain ? 22 : 9); i++) {
+        const a = random() * TAU;
+        particle('spark', e.x, e.y - 8, Math.cos(a) * 120, Math.sin(a) * 110 - 30, 1.6, 0.35 + random() * 0.3, '#ffe9b0');
+      }
+      for (let i = 0; i < (slain ? 8 : 2); i++) particle('dust', e.x + (random() - 0.5) * 46, e.y + 24, (random() - 0.5) * 60, -14, 13, 0.9);
+      return;
+    }
+    if (e.type === 'loot') {
+      for (let i = 0; i < (reduced ? 6 : 30); i++) {
+        const a = -Math.PI * (0.1 + 0.8 * random()), speed = 45 + random() * 105;
+        particle(i % 5 ? 'coin' : 'wood', e.x, e.y, Math.cos(a) * speed, Math.sin(a) * speed, 2.1, 1 + random() * 0.8, i % 5 ? '#ffd45e' : '#8a4b25');
+      }
+      return;
+    }
+    if (e.type === 'balloon-pop') {
+      kick(1.4, e.x);
+      for (let i = 0; i < (reduced ? 6 : 26); i++) {
+        const a = random() * TAU, speed = 40 + random() * 110;
+        particle('wood', e.x, e.y, Math.cos(a) * speed, Math.sin(a) * speed - 20, 2.2 + random() * 2, 0.7 + random() * 0.6, i % 2 ? '#a5402f' : '#dcc08c');
+      }
+      for (let i = 0; i < 5; i++) particle('smoke', e.x, e.y, (random() - 0.5) * 70, -20 - random() * 30, 16, 0.8);
+      return;
+    }
+    if (e.type === 'scatter') {
+      for (let i = 0; i < (reduced ? 2 : 9); i++) {
+        const a = random() * TAU;
+        particle(i % 3 ? 'wood' : 'dust', e.x, e.y, Math.cos(a) * 60, Math.sin(a) * 60, i % 3 ? 1.6 : 9, 0.4 + random() * 0.3, '#c99a5e');
+      }
+      return;
+    }
+    if (e.type === 'frost') {
+      const flash = flashes[nextFlash];
+      nextFlash = (nextFlash + 1) % flashes.length;
+      Object.assign(flash, { x: e.x, y: e.y, radius: e.radius * 0.9, magical: false, arcane: false, frost: true, start: time, end: time + 0.7 });
+      kick(1.6, e.x);
+      for (let i = 0; i < (reduced ? 6 : 44); i++) {
+        const a = random() * TAU, speed = e.radius * (0.6 + random() * 1.3);
+        particle(i % 4 ? 'glass' : 'twinkle', e.x, e.y, Math.cos(a) * speed, Math.sin(a) * speed, 1.3 + random() * 2.2,
+          0.4 + random() * 0.6, ['#f4fdff', '#aee6ff', '#d3f4ff'][i % 3]);
+      }
+      for (let i = 0; i < (reduced ? 3 : 16); i++) {
+        const a = random() * TAU, reach = e.radius * random() * 0.7;
+        particle('rime', e.x + Math.cos(a) * reach, e.y + Math.sin(a) * reach, Math.cos(a) * 26, Math.sin(a) * 16 + 6,
+          e.radius * (0.2 + random() * 0.17), 1 + random() * 1.1);
+      }
+      return;
+    }
+    if (e.type === 'engine-hit' || e.type === 'engine-wreck') {
+      const wreck = e.type === 'engine-wreck';
+      kick(wreck ? 5.5 : 3.2, e.x);
+      for (let i = 0; i < (reduced ? 4 : wreck ? 34 : 15); i++) {
+        const a = -Math.PI * random(), speed = 50 + random() * (wreck ? 170 : 100);
+        particle(i % 4 ? 'wood' : 'dust', e.x + (random() - 0.5) * 60, e.y + (random() - 0.5) * 30, Math.cos(a) * speed, Math.sin(a) * speed,
+          i % 4 ? 1.8 + random() * 2.2 : 13, 0.6 + random() * 0.7, fragmentColors.wood[i % 3]);
+      }
+      return;
+    }
+    if (e.type === 'wall-fall') {
+      const count = reduced ? 1 : 4;
+      for (let i = 0; i < count; i++) {
+        const x = e.x + (random() - 0.5) * e.width * 0.8, y = e.y + (random() - 0.5) * e.height * 0.7;
+        particle('dust', x, y, (random() - 0.5) * 16, 6 + random() * 12, 9 + random() * 8, 0.6 + random() * 0.5);
+        if (!reduced) particle('stone', x, y, (random() - 0.5) * 46, -random() * 22, 1 + random() * 1.9,
+          0.5 + random() * 0.6, ['#5c5751', '#77705f', '#494645'][i % 3]);
+      }
       return;
     }
     if (e.type === 'stone-dust') {
@@ -515,7 +679,10 @@ export function createEffects() {
       return;
     }
     if (e.type === 'faint') {
-      particle('poof', e.x, e.y - 4, 0, -8, 16, 0.48);
+      if (e.frozen) for (let i = 0; i < (reduced ? 3 : 14); i++) {
+        const a = random() * TAU;
+        particle('glass', e.x, e.y, Math.cos(a) * 95, Math.sin(a) * 85 - 40, 1.6 + random() * 2, 0.5 + random() * 0.5, fragmentColors.glass[i % 3]);
+      }
       for (let i = 0; i < (reduced ? 2 : 8); i++) {
         const a = random() * TAU;
         particle(
@@ -661,6 +828,7 @@ export function createEffects() {
     powderBudget = reduced ? 10 : 42;
     for (const event of events) burst(event);
     if (!newFrame) return;
+    salutes(dt);
     const airDrag = Math.exp(-dt * 1.4);
     let kept = 0;
     for (let i = 0; i < particleCount; i++) {
@@ -674,7 +842,7 @@ export function createEffects() {
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.roll += p.spin * dt;
-      if (p.kind === 'stone' || p.kind === 'wood' || p.kind === 'glass' || p.kind === 'spark') {
+      if (p.kind === 'stone' || p.kind === 'wood' || p.kind === 'glass' || p.kind === 'spark' || p.kind === 'coin') {
         p.vy += dt * 165;
         if (p.kind === 'spark') p.vx += wind * dt * 0.7;
         const surface = surfaceY(p.x);
@@ -687,12 +855,17 @@ export function createEffects() {
       if (p.kind === 'dust' || p.kind === 'powder' || p.kind === 'smoke' || p.kind === 'soot') {
         p.vx = p.vx * airDrag + wind * 1.8 * (1 - airDrag);
         p.vy -= dt * (p.kind === 'soot' ? 12 : 4);
+      } else if (p.kind === 'star') {
+        const drag = Math.exp(-dt * 2.1);
+        p.vx *= drag;
+        p.vy = p.vy * drag + dt * 34;
       } else if (p.kind === 'ash') {
         p.vx = wind + (p.vx - wind) * airDrag;
         p.vy = Math.min(14, p.vy + dt * 20);
         p.y = Math.min(surfaceY(p.x), p.y);
       } else if (p.kind === 'billow' || p.kind === 'ember') {
         p.vx += wind * dt;
+        if (p.kind === 'ember') { p.vx *= airDrag; p.vy = p.vy * airDrag + dt * 34; }
         if (p.kind === 'billow') {
           p.vx *= airDrag;
           p.vy = p.vy * airDrag - dt * 20;
@@ -778,6 +951,40 @@ export function createEffects() {
     }
   }
 
+  // Everything that glows, for the shade map. Radii are wider than the painted
+  // halos: stone further off still catches some of the light.
+  const glows = [];
+  function lightSources(sim) {
+    let n = 0;
+    const add = (x, y, radius, power) => {
+      const entry = glows[n] || (glows[n] = {});
+      n++;
+      entry.x = x; entry.y = y; entry.radius = radius; entry.power = power;
+    };
+    for (let i = 0; i < lightCount; i++) {
+      const entry = lightPoints[i];
+      add(entry.x, entry.y, entry.radius * 2.5, 0.95 * entry.intensity);
+    }
+    for (const light of flashes) {
+      if (light.end < time) continue;
+      const age = (time - light.start) / (light.end - light.start);
+      add(light.x, light.y, light.radius * (1.9 + age), (reduced ? 0.6 : 1.25) * (1 - age) ** 1.6);
+    }
+    for (const shot of sim.projectiles) {
+      if (shot.flameRadius) add(shot.x, shot.y, 125, 0.95);
+      else if (sim.remoteBombs.has(shot)) add(shot.x, shot.y, 58, 0.75);
+    }
+    for (const pot of sim.firePots) add(pot.x, pot.y, 70, 0.8);
+    if (sim.balloon && sim.balloon.poppedAt === undefined) add(sim.balloon.x, sim.balloon.y - 26, 105, 0.8);
+    for (const { x, y } of sim.sappers) add(x, y - 38, 60, 0.75);
+    // The garrison carries enough light to stay in sight.
+    for (const guard of sim.guards) add(guard.x, guard.y, guard.ward?.up ? 95 : 46, guard.ward?.up ? 0.6 : 0.42);
+    // Each crew works by a lantern after dark.
+    for (const sling of Object.values(sim.level.catapults)) add(sling.x, sling.y + 24, 150, 0.68);
+    glows.length = n;
+    return glows;
+  }
+
   function lights(ctx, front) {
     ctx.save();
     ctx.globalCompositeOperation = 'screen';
@@ -796,13 +1003,13 @@ export function createEffects() {
       const flashOpacity = fade(age / 0.055) * (1 - age) ** (light.magical ? 1.5 : 2.8);
       const reach = light.radius * (0.94 + Math.sqrt(age) * 0.58);
       ctx.globalAlpha = flashOpacity * (0.48 + exposure * 0.35) * (front ? 0.77 : 1) * (reduced ? 0.44 : 1);
-      glow(ctx, light.arcane ? violet : firelight, light.x, light.y - age * 7, reach);
+      glow(ctx, light.frost ? rime : light.arcane ? violet : firelight, light.x, light.y - age * 7, reach);
       if (!front) {
         const ground = surfaceY(light.x);
         const land = clamp(1 - Math.abs(ground - light.y) / reach, 0, 1);
         if (land > 0.12) {
           ctx.globalAlpha *= land;
-          glow(ctx, light.arcane ? violet : hot, light.x, ground + 1, reach * 0.78, reach * 0.095);
+          glow(ctx, light.frost ? rime : light.arcane ? violet : hot, light.x, ground + 1, reach * 0.78, reach * 0.095);
         }
       }
     }
@@ -816,7 +1023,7 @@ export function createEffects() {
       if (!light.magical && !reduced) {
         const r = Math.max(0.1, light.radius * (0.07 + (1 - (1 - age) ** 3) * 0.92));
         ctx.globalAlpha = (1 - age) ** 2.4 * 0.7;
-        ctx.strokeStyle = light.arcane ? '#ddbcff' : '#ffedae';
+        ctx.strokeStyle = light.frost ? '#d8f5ff' : light.arcane ? '#ddbcff' : '#ffedae';
         ctx.lineWidth = 0.6 + (1 - age) * 1.75;
         ctx.beginPath();
         ctx.arc(light.x, light.y, r, 0, TAU);
@@ -831,7 +1038,7 @@ export function createEffects() {
       }
       if (age < 0.4) {
         ctx.globalAlpha = fade(age / 0.05) * (1 - age / 0.4) * (reduced ? 0.38 : 0.92);
-        glow(ctx, light.arcane ? violet : hot, light.x, light.y, light.radius * (light.magical ? 0.31 : 0.38));
+        glow(ctx, light.frost ? rime : light.arcane ? violet : hot, light.x, light.y, light.radius * (light.magical ? 0.31 : 0.38));
       }
     }
   }
@@ -1027,16 +1234,16 @@ export function createEffects() {
         }
       } else if (p.kind === 'billow') {
         const size = p.size * (0.62 + Math.sqrt(age) * 1.03);
-        const width = size * (p.powder ? 2.4 : 1.9);
-        const height = size * (p.powder ? 1.83 : 2.42);
-        ctx.globalAlpha = fade(age / 0.14) * fade((1 - age) / 0.59);
+        const width = size * (p.fuel ? 2.4 : 1.9);
+        const height = size * (p.fuel ? 1.83 : 2.42);
+        ctx.globalAlpha = fade(age / (p.fuel ? 0.06 : 0.14)) * fade((1 - age) / (p.fuel ? 0.4 : 0.59));
         ctx.save();
         ctx.translate(p.x, p.y);
         ctx.rotate(p.roll);
         ctx.drawImage(
           plumes.canvas,
           p.plume * plumes.w,
-          p.powder ? plumes.h : 0,
+          p.fuel * plumes.h,
           plumes.w,
           plumes.h,
           -width * 0.5,
@@ -1047,13 +1254,48 @@ export function createEffects() {
         ctx.restore();
       } else if (p.kind === 'soot') {
         const size = p.size * (0.5 + Math.sqrt(age) * 1.15);
-        ctx.globalAlpha = Math.min(age * 4, 1) * (1 - age) * 0.81;
-        glow(ctx, soot, p.x, p.y, size, size * 1.05);
-      } else if (p.kind === 'dust' || p.kind === 'powder' || p.kind === 'smoke' || p.kind === 'poof') {
-        const sprite = p.kind === 'powder' ? powder[p.color] : p.kind === 'dust' ? dust : p.kind === 'smoke' ? smoke : magic;
-        ctx.globalAlpha = fade(age / 0.16) * (1 - age) * (p.kind === 'poof' ? 1 : 0.64);
+        ctx.globalAlpha = Math.min(age * 5, 1) * (1 - age) ** 1.3 * 0.84;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.roll);
+        ctx.drawImage(soots[phase], p.plume * plumes.w, 0, plumes.w, plumes.h, -size * 1.15, -size * 1.3, size * 2.3, size * 2.6);
+        ctx.restore();
+      } else if (p.kind === 'dust' || p.kind === 'powder' || p.kind === 'smoke' || p.kind === 'rime') {
+        const sprite = p.kind === 'powder' ? (p.color === 'stone' ? dusts[phase] : powder[p.color]) : p.kind === 'dust' ? dusts[phase] : p.kind === 'smoke' ? smokes[phase] : mist;
+        ctx.globalAlpha = fade(age / 0.16) * (1 - age) * (p.kind === 'rime' ? 0.9 : 0.64);
         const size = p.size * (0.48 + Math.sqrt(age) * 1.05);
-        glow(ctx, sprite, p.x, p.y, size, size * (p.kind === 'poof' ? 1 : 0.86));
+        glow(ctx, sprite, p.x, p.y, size, size * 0.86);
+      } else if (p.kind === 'coin') {
+        // A spinning coin is a disc seen ever more or less edge-on.
+        ctx.fillStyle = p.color;
+        ctx.strokeStyle = '#8a5417';
+        ctx.lineWidth = 0.6;
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y, p.size * Math.max(0.2, Math.abs(Math.cos(p.roll + p.age * 14))), p.size, 0, 0, TAU);
+        ctx.fill();
+        ctx.stroke();
+      } else if (p.kind === 'blaze') {
+        // The first instant outshines everything around it.
+        const flare = reduced ? 0.4 : (1 - age) ** 1.5, sprite = p.color === 'violet' ? violet : firelight;
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = flare;
+        glow(ctx, sprite, p.x, p.y, p.size * (0.8 + age * 0.5));
+        glow(ctx, sprite, p.x, p.y, p.size * 0.45);
+        glow(ctx, sprite, p.x, p.y, p.size * 1.9, p.size * 0.1);
+        ctx.globalCompositeOperation = 'source-over';
+      } else if (p.kind === 'halo') {
+        ctx.globalAlpha = (1 - age) ** 2 * 0.8;
+        glow(ctx, firelight, p.x, p.y, p.size);
+      } else if (p.kind === 'star') {
+        // Trails burn long at first, and the last of them flicker.
+        ctx.globalAlpha = opacity * (age > 0.6 ? 0.55 + 0.45 * Math.sin(p.roll + time * 34) : 1);
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = p.size;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(p.x - p.vx * 0.12, p.y - p.vy * 0.12);
+        ctx.lineTo(p.x, p.y);
+        ctx.stroke();
       } else if (p.kind === 'spark' || p.kind === 'ember') {
         ctx.strokeStyle = p.color;
         ctx.lineWidth = Math.min(1.3, p.size * 0.55);
@@ -1103,6 +1345,7 @@ export function createEffects() {
     update,
     drawBehind,
     drawFront,
+    lightSources,
     getShake() {
       const age = time - shakeStart;
       const envelope = reduced ? 0 : shakePower * Math.exp(-age * 9);
@@ -1111,6 +1354,7 @@ export function createEffects() {
       return shake;
     },
     reset() {
+      salute = Infinity;
       particleStart = particleCount = 0;
       trails.clear();
       fires.length = torches.length = lightCount = 0;

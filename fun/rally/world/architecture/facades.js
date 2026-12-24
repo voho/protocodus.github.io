@@ -1,4 +1,5 @@
 import { roadsideEnvironment } from '../roadside-probes.js';
+import { weather } from '../daylight.js';
 
 // The four interiors were lit and rendered from their centres in Blender.
 // Intersect the sightline with the room walls first, then sample the panorama
@@ -6,6 +7,8 @@ import { roadsideEnvironment } from '../roadside-probes.js';
 export function cottageGlazing(material, reflections) {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.roadsideAtlas = { value: reflections };
+    shader.uniforms.uAir = weather.air;
+    shader.uniforms.uWindows = weather.windows;
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
@@ -20,7 +23,7 @@ export function cottageGlazing(material, reflections) {
         vPaneEye = vec3(dot(eye, cross(vec3(0., 1., 0.), front)), eye.y, dot(eye, front));`,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vPaneEye, vPaneProbe;')
+      .replace('#include <common>', '#include <common>\nuniform float uWindows; varying vec3 vPaneEye, vPaneProbe;')
       .replace('#include <envmap_physical_pars_fragment>', roadsideEnvironment('vPaneProbe'))
       .replace(
         '#include <map_fragment>',
@@ -49,7 +52,9 @@ export function cottageGlazing(material, reflections) {
         `
         float facing = clamp(dot(normal, normalize(vViewPosition)), 0., 1.);
         float transmission = .95 * (1. - pow(1.-facing, 5.));
-        outgoingLight += inside * transmission;
+        // After dark most of the rooms have a lamp on.
+        float lit = uWindows * step(.3, fract(roomIndex * .37 + floor(vPaneProbe.z * 9.) * .61));
+        outgoingLight += inside * transmission * mix(vec3(uAir), vec3(1., .62, .27) * uWindows, step(.01, lit));
         #include <opaque_fragment>`,
       );
   };

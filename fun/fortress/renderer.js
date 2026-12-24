@@ -1,9 +1,14 @@
-import { drawOrcPart, drawOrcBoot, crossbowTip, orcUnit, shootingPose } from './orc-art.js';
+import { drawOrcPart, drawOrcBoot, drawFigure, paintShield, paintCape, paintRegalia, crossbowTip, orcUnit, shootingPose } from './orc-art.js';
+import { createFoes, drawFrost } from './foes.js';
 import { drawRoof, prepareRoofArt } from './roofs.js';
 import { createEffects } from './effects.js';
+import { createInterior } from './interior.js';
+import { createTumblers } from './tumble.js';
+import { createLighting } from './lighting.js';
 import { createWeatherEffects } from './weather-effects.js';
 import { sprite, sampleSprite, spriteReady, prepareSprites, drawCatapultOutline, materialFace } from './sprites.js';
 import { paintTerrain } from './terrain.js';
+import { GROWTH_ROOM, finishOf, growOn, growOnRoof, growthOf, inlay, openToSky, tintedFace } from './realm-finish.js';
 
 // All scene art uses world pixels, including the moving bodies and their fracture pieces.
 const WIDTH = 1200;
@@ -135,7 +140,7 @@ function bomb(ctx, r, big, t = 0) {
 }
 
 const ammunition = new Map(
-  ['small-stone', 'big-stone', 'small-bomb', 'big-bomb', 'siege-bomb', 'magic-bomb'].map((id) => {
+  ['small-stone', 'big-stone', 'small-bomb', 'big-bomb', 'siege-bomb', 'magic-bomb', 'scatter-shot', 'frost-orb'].map((id) => {
     const image = new Image();
     image.src = new URL('./assets/ammo-' + id + '.webp', import.meta.url).href;
     return [id, image];
@@ -431,7 +436,7 @@ function paintStairs() {
   return image;
 }
 
-function drawMasonry(ctx, b) {
+function drawMasonry(ctx, b, tint) {
   const w = b.width,
     h = b.height,
     x = -w / 2,
@@ -439,17 +444,17 @@ function drawMasonry(ctx, b) {
   const pick = (n) => stones[(b.id * 11 + n * 3) % stones.length];
   if (b.detail === 'column') {
     const collar = h * 0.13, inset = w * 0.075;
-    materialFace(ctx, 'limestone', x + inset, y + collar, w - inset * 2, h - collar * 2);
+    tintedFace(ctx, 'limestone', tint, x + inset, y + collar, w - inset * 2, h - collar * 2);
     ctx.fillStyle = '#3a39364a';
     ctx.fillRect(x + w * 0.68, y + collar, w * 0.06, h - collar * 2);
     ctx.fillStyle = '#fff1c943';
     ctx.fillRect(x + w * 0.21, y + collar, w * 0.045, h - collar * 2);
-    materialFace(ctx, pick(1), x, y, w, collar + 0.25);
-    materialFace(ctx, pick(2), x, y + h - collar, w, collar);
+    tintedFace(ctx, pick(1), tint, x, y, w, collar + 0.25);
+    tintedFace(ctx, pick(2), tint, x, y + h - collar, w, collar);
     return;
   }
   if (b.detail === 'curtain' || b.detail === 'battlement' || b.detail === 'banner' || b.detail === 'watch') {
-    materialFace(ctx, pick(0), x, y, w, h);
+    tintedFace(ctx, pick(0), tint, x, y, w, h);
     return;
   }
   const courses = h > 25 ? 2 : 1;
@@ -460,7 +465,7 @@ function drawMasonry(ctx, b) {
     for (let i = 0; i < count; i++) {
       const pos = x + i * blockWidth;
       const py = y + row * rowHeight;
-      materialFace(ctx, pick(row + i), pos, py, blockWidth + 0.1, rowHeight + 0.12);
+      tintedFace(ctx, pick(row + i), tint, pos, py, blockWidth + 0.1, rowHeight + 0.12);
     }
   }
 }
@@ -607,7 +612,7 @@ function drawCharcoal(ctx, b, x, y, w, h) {
   } else ctx.drawImage(charcoal, sx, sy, COAL_W, COAL_H, x, y, w, h);
 }
 
-function drawBlock(ctx, b, time, wind, stamp) {
+function drawBlock(ctx, b, time, wind, stamp, finish) {
   const w = b.width,
     h = b.height;
   if (b.roofType) {
@@ -628,12 +633,12 @@ function drawBlock(ctx, b, time, wind, stamp) {
   }
   if (b.detail === 'banner') drawPennant(ctx, 0, -h / 2 + 1, time, b.id, wind);
   if (stamp && !b.bend && !b.burn) drawStamp(ctx, stamp);
-  else drawBlockFace(ctx, b);
+  else drawBlockFace(ctx, b, finish);
   if (b.damage > 0.18) scar(ctx, b);
   drawCharcoal(ctx, b, -w / 2, -h / 2, w, h);
 }
 
-function drawBlockFace(ctx, b) {
+function drawBlockFace(ctx, b, finish) {
   const w = b.width, h = b.height;
   drawBlockDepth(ctx, b);
   if (!spriteReady()) {
@@ -645,7 +650,7 @@ function drawBlockFace(ctx, b) {
       w,
       h,
     );
-  } else if (b.material === 'stone') drawMasonry(ctx, b);
+  } else if (b.material === 'stone') drawMasonry(ctx, b, finish.stone);
   else {
     const upright = h > w;
     ctx.save();
@@ -668,10 +673,12 @@ function drawBlockFace(ctx, b) {
       }
     } else {
       if (b.material === 'glass') ctx.globalAlpha = 0.89;
-      materialFace(ctx, b.material, -length / 2, -thickness / 2, length, thickness);
+      tintedFace(ctx, b.material, finish[b.material], -length / 2, -thickness / 2, length, thickness);
     }
     ctx.restore();
   }
+  inlay(ctx, b, finish);
+  if (b.growth) growOn(ctx, b);
 }
 
 // The cut ends and the shaded soffit behind each painted face move with the
@@ -722,7 +729,7 @@ function drawBlockDepth(ctx, b) {
 }
 
 const fragmentBase = { wood: '#b17949', steel: '#617a8c', glass: '#64bbc149', stone: '#a69f90' };
-function drawFragmentFace(ctx, b) {
+function drawFragmentFace(ctx, b, finish) {
   const points = b.vertices;
   if (!points?.length) return;
   let paths = piecePaths.get(b);
@@ -743,7 +750,7 @@ function drawFragmentFace(ctx, b) {
   ctx.clip(paths.shape);
   const w = b.width,
     h = b.height;
-  materialFace(ctx, b.material, -w * 0.6, -h * 0.6, w * 1.2, h * 1.2,
+  tintedFace(ctx, b.material, finish[b.material], -w * 0.6, -h * 0.6, w * 1.2, h * 1.2,
     0.2 + (b.id % 9) / 45, 0.14, 0.45, 0.69);
   ctx.strokeStyle = fractureRim[b.material];
   ctx.lineWidth = 0.8;
@@ -756,7 +763,7 @@ function drawFragmentFace(ctx, b) {
 
 // One immutable image per batch of pieces. Each frame has a transparent gutter
 // so filtering its edges at an angle cannot pull in a neighbor's material.
-function bakePieces(batch, density) {
+function bakePieces(batch, density, finish) {
   let x = 0, y = 0, rowHeight = 0, sheetWidth = 0;
   const frames = [];
   for (const { piece, stamp } of batch) {
@@ -771,6 +778,10 @@ function bakePieces(batch, density) {
         right = Math.max(right, p.x);
         bottom = Math.max(bottom, p.y);
       }
+    }
+    if (piece.growth) {
+      left -= GROWTH_ROOM.side; right += GROWTH_ROOM.side;
+      top -= GROWTH_ROOM.top; bottom = Math.max(bottom, top + GROWTH_ROOM.top + GROWTH_ROOM.bottom);
     }
     left = Math.floor(left * density) - 2;
     top = Math.floor(top * density) - 2;
@@ -801,8 +812,8 @@ function bakePieces(batch, density) {
   c.imageSmoothingQuality = 'high';
   for (const { piece, x, y, left, top } of frames) {
     c.setTransform(density, 0, 0, density, x - left * density, y - top * density);
-    if (piece.vertices) drawFragmentFace(c, piece);
-    else drawBlockFace(c, piece);
+    if (piece.vertices) drawFragmentFace(c, piece, finish);
+    else drawBlockFace(c, piece, finish);
   }
   const image = sheet.transferToImageBitmap?.() ?? sheet;
   for (const { stamp, x, y, w, h, left, top } of frames) {
@@ -814,7 +825,7 @@ function drawStamp(ctx, stamp) {
   ctx.drawImage(stamp.image, stamp.x, stamp.y, stamp.w, stamp.h, stamp.left, stamp.top, stamp.width, stamp.height);
 }
 
-function drawFragment(ctx, b, stamp) {
+function drawFragment(ctx, b, stamp, finish) {
   const dust = clamp(b.dustProgress || 0, 0, 1);
   if (dust) {
     ctx.save();
@@ -822,7 +833,7 @@ function drawFragment(ctx, b, stamp) {
     ctx.scale(1 - dust * .18, 1 - dust * .18);
   }
   if (stamp && !b.burn) drawStamp(ctx, stamp);
-  else drawFragmentFace(ctx, b);
+  else drawFragmentFace(ctx, b, finish);
   if (dust) ctx.restore();
 }
 
@@ -835,11 +846,42 @@ function drawTorch(ctx, b) {
   line(ctx, '#b9a684', 0.8, -2.3, -7, 2.1, -7);
 }
 
-function drawCatapult(ctx, ammo, time, recovery, ready, theme, reduced, contact, active, distant) {
+// A swallowtail in the crew's teal and gold, streaming with the wind.
+function drawCrewFlag(ctx, x, y, time, wind) {
+  const turn = wind < 0 ? -1 : 1, breeze = clamp(Math.abs(wind) / 24, 0, 1), long = 17 + 5 * breeze;
+  const wave = (u) => u * (4 * (1 - breeze) + Math.sin(time * (2.4 + 2.6 * breeze) - u * 5) * (0.8 + 1.5 * breeze));
+  const at = (u, v) => [x + turn * u * long, y + v + wave(u)];
+  const top = [0, 0.25, 0.5, 0.75, 1].flatMap((u) => at(u, 1.6 * u)), low = [1, 0.75, 0.5, 0.25, 0].flatMap((u) => at(u, 10 - 1.6 * u));
+  polygon(ctx, '#2f8f86', [...top, ...at(0.78, 5), ...low], '#123b3a', 0.9);
+  line(ctx, '#f0c45c', 1.3, ...[0.06, 0.3, 0.55, 0.76].flatMap((u) => at(u, 5)));
+}
+// Riveted iron over the legs of the frame.
+function drawPlates(ctx) {
+  for (const [x, y, turn, w, h] of [[89.2, 331, 0.44, 11.4, 12], [122.6, 331, -0.47, 11.4, 12]]) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(turn);
+    rect(ctx, '#211d20', -w / 2 - 0.5, -h / 2 - 0.5, w + 1, h + 1);
+    rect(ctx, '#5d5a62', -w / 2, -h / 2, w, h);
+    rect(ctx, '#8f8d94', -w / 2, -h / 2, w, 0.9);
+    rect(ctx, '#3f3b42', -w / 2, h / 2 - 1.3, w, 1.3);
+    line(ctx, '#d99a3c', 0.9, -w / 2 + 2.6, 2.6, 0, -2.6, w / 2 - 2.6, 2.6);
+    for (const rx of [-1, 1]) for (const ry of [-1, 1]) ellipse(ctx, '#e0a24a', rx * (w / 2 - 1.9), ry * (h / 2 - 1.9), 0.85, 0.85);
+    ctx.restore();
+  }
+}
+
+function drawCatapult(ctx, ammo, time, recovery, ready, theme, reduced, contact, active, distant, wrecked, cheering, gear, wind) {
   const recoil =
     !reduced && recovery < 0.54 ? Math.sin((Math.PI * recovery) / 0.54) * (1 - recovery / 0.54) * 2.7 : 0;
   ctx.save();
   ctx.translate(-recoil, 0);
+  if (wrecked) {
+    // One axle has gone. The frame settles on its hub.
+    ctx.translate(108, GROUND);
+    ctx.rotate(-0.13);
+    ctx.translate(-108, -GROUND + 7);
+  }
   ctx.drawImage(contact, 24, GROUND - 3, 168, 8);
   const baseX = 29,
     baseY = 293,
@@ -856,7 +898,7 @@ function drawCatapult(ctx, ammo, time, recovery, ready, theme, reduced, contact,
     recovery < 0.16
       ? -Math.sin(((recovery / 0.16) * Math.PI) / 2) * 1.15
       : -Math.pow((1 - recovery) / 0.84, 2) * 1.15;
-  const theta = rest + flick;
+  const theta = rest + flick + (wrecked ? 0.34 : 0);
   const armX = -armW * 0.307, armY = -armH * 0.378;
   if (active) {
     // Both rims sit behind both sprites, so the arm crossing the chassis
@@ -869,7 +911,17 @@ function drawCatapult(ctx, ammo, time, recovery, ready, theme, reduced, contact,
     drawCatapultOutline(ctx, 'arm', armX, armY, armW, armH, distant);
     ctx.restore();
   }
+  if (gear.frame && !wrecked) {
+    // Better frames fly the crew's colors from the rear of the deck.
+    line(ctx, '#4b3320', 2.2, 41, 352, 41, 299);
+    line(ctx, '#b98b52', 0.8, 40.6, 352, 40.6, 299);
+    ellipse(ctx, '#f0c45c', 41, 298, 1.9, 1.9);
+    for (let i = 0; i < Math.min(2, gear.frame); i++) drawCrewFlag(ctx, 41.6, 301 + i * 13, time + i, wind);
+  }
   sprite(ctx, 'chassis', baseX, baseY, baseW, baseH);
+  if (gear.frame) drawPlates(ctx);
+  for (let i = 0; i < Math.min(3, gear.powder); i++)
+    sprite(ctx, 'keg', [97, 107.5, 102.3][i], [340.2, 340.2, 328.6][i], 10.4, 14);
   const slingX = pivotX + cupX * Math.cos(theta) - cupY * Math.sin(theta);
   const slingY = pivotY + cupX * Math.sin(theta) + cupY * Math.cos(theta);
   line(ctx, '#594a34', 1.4, 165, 344, (165 + slingX) * 0.5 + 1, (344 + slingY) * 0.5 + 2, slingX, slingY + 2);
@@ -897,25 +949,72 @@ function drawCatapult(ctx, ammo, time, recovery, ready, theme, reduced, contact,
     drawAmmo(ctx, ammo, ammo === 'siege-bomb' ? 12 : ammo.startsWith('big') ? 9.2 : 7, time);
     ctx.restore();
   }
-  for (const [x, y, r] of [
-    [26, 385, 4],
-    [36, 384, 5],
-    [32, 379, 4],
-  ]) {
+  // The workshop's stones wear an iron band and pile up behind the plain ones.
+  const pile = [[26, 385, 4], [36, 384, 5], [32, 379, 4], [16, 384, 5.2], [22, 376.5, 4.8], [29, 370.5, 4.6]];
+  for (const [i, [x, y, r]] of pile.slice(0, 3 + Math.min(3, gear.stone)).entries()) {
     ctx.save();
     ctx.translate(x, y);
     drawAmmo(ctx, 'small-stone', r, time);
+    if (i > 2) {
+      ctx.rotate(i * 0.7);
+      line(ctx, '#211d20', 2.4, 0, -r * 0.9, r * 0.24, 0, 0, r * 0.9);
+      line(ctx, '#98a1a8', 1.3, 0, -r * 0.82, r * 0.24, 0, 0, r * 0.82);
+    }
     ctx.restore();
   }
   ctx.restore();
   const role = theme === 1 ? 'gnome' : theme === 4 ? 'elf' : 'dwarf';
+  const hop = cheering && !reduced ? Math.abs(Math.sin(time * 7)) * 7 : 0;
   const gesture = !reduced && (time + 0.7) % 5.2 < 0.95 ? '-idle' : '';
-  const pose = !reduced && recovery < 0.82 ? '-action' : gesture;
+  const pose = !reduced && recovery < 0.82 || hop > 2 ? '-action' : gesture;
   const height = role === 'elf' ? 33 : role === 'gnome' ? 29 : 30;
   const width = role === 'dwarf' ? 24 : 20.5;
   ctx.drawImage(contact, 198 - width * 0.65, GROUND - 1.7, width * 1.3, 4.7);
-  if (!sprite(ctx, role + pose, 198 - width * 0.5, GROUND - height, width, height))
-    sprite(ctx, role, 198 - width * 0.5, GROUND - height, width, height);
+  if (!sprite(ctx, role + pose, 198 - width * 0.5, GROUND - height - hop, width, height))
+    sprite(ctx, role, 198 - width * 0.5, GROUND - height - hop, width, height);
+}
+
+let strongbox;
+function drawStrongbox(ctx, b, time) {
+  if (!strongbox) {
+    strongbox = document.createElement('canvas');
+    strongbox.width = 156;
+    strongbox.height = 120;
+    const c = strongbox.getContext('2d');
+    c.scale(5, 5);
+    c.translate(15.6, 13.5);
+    c.lineJoin = 'round';
+    c.strokeStyle = '#1c130c';
+    c.lineWidth = 1.6;
+    const wood = c.createLinearGradient(0, -10, 0, 9);
+    wood.addColorStop(0, '#b26a35'); wood.addColorStop(0.45, '#8a4b25'); wood.addColorStop(1, '#5a2e19');
+    const gold = c.createLinearGradient(0, -10, 0, 9);
+    gold.addColorStop(0, '#ffe9a0'); gold.addColorStop(0.5, '#e3a93e'); gold.addColorStop(1, '#a06a20');
+    const lid = new Path2D('M-13 -2V-5Q-13 -10 -8 -10H8Q13 -10 13 -5V-2Z');
+    c.fillStyle = wood;
+    for (const paint of ['stroke', 'fill']) { c[paint](lid); c[paint](new Path2D('M-13 -2H13V9H-13Z')); }
+    c.fillStyle = '#00000038';
+    for (const y of [1.6, 5.2]) c.fillRect(-13, y, 26, 0.7);
+    c.fillStyle = '#ffe2a03d';
+    c.fillRect(-10, -9.2, 20, 1);
+    c.fillStyle = gold;
+    for (const x of [-10.5, 7.5]) c.fillRect(x, -9.6, 3, 18.6);
+    c.fillRect(-13, -2.8, 26, 1.8);
+    c.fillStyle = '#3a2412';
+    c.fillRect(-3.4, -4.1, 6.8, 7);
+    c.fillStyle = gold;
+    c.fillRect(-2.6, -3.3, 5.2, 5.4);
+    c.fillStyle = '#2b1a0c';
+    c.fillRect(-0.6, -1.4, 1.2, 2.4);
+  }
+  ctx.drawImage(strongbox, -15.6, -13.5, 31.2, 24);
+  // A glint every few seconds gives the gold away.
+  const glint = (time * 0.4 + b.id * 0.37) % 1;
+  if (glint > 0.16) return;
+  const size = Math.sin(glint / 0.16 * Math.PI) * 6;
+  ctx.fillStyle = '#fffbe0';
+  polygon(ctx, '#fffbe0', [7, -6 - size, 7 + size * 0.18, -6 - size * 0.18, 7 + size, -6, 7 + size * 0.18, -6 + size * 0.18,
+    7, -6 + size, 7 - size * 0.18, -6 + size * 0.18, 7 - size, -6, 7 - size * 0.18, -6 - size * 0.18]);
 }
 
 function prepareTrajectory(ctx, points, targetX) {
@@ -996,7 +1095,26 @@ function drawGuard(ctx, b, t, launchAge, reduced, screenScale, shotTime, keepCen
       : age < 0.15 ? 2 : age < 0.28 ? 1 : 0;
     pose = shootingPose(reduced ? 1 : frame, Math.atan2(Math.sin(aim), Math.abs(Math.cos(aim))));
   }
-  const unit = orcUnit(b.height, screenScale);
+  const unit = orcUnit(b.height, screenScale) * (b.role === 'warlord' ? 1.26 : 1);
+  if (b.role === 'shaman' || b.role === 'bomber') {
+    const casting = b.ward && (!b.ward.up || shotTime - b.ward.hitAt < 0.5 || shotTime - b.ward.raisedAt < 0.8 && b.ward.raisedAt >= 0);
+    const figure = b.role === 'shaman' ? (casting ? 'shaman-cast' : 'shaman')
+      : b.windupAt !== undefined ? 'bomber-windup' : shotTime - b.threwAt < 0.45 ? 'bomber-throw' : 'bomber';
+    const face = b.windupAt !== undefined || shotTime - b.threwAt < 0.45 ? (b.targetSide === 'left' ? -1 : 1) : watchingLeft ? -1 : 1;
+    ctx.save();
+    ctx.translate(0, foot);
+    ctx.scale(face, 1);
+    drawFigure(ctx, figure, unit, screenScale);
+    ctx.restore();
+    return;
+  }
+  if (b.role === 'warlord') {
+    ctx.save();
+    ctx.translate(0, foot);
+    ctx.scale(facing * unit, unit);
+    paintCape(ctx, reduced ? 0 : Math.sin(t * 1.7) * 6);
+    ctx.restore();
+  }
   if (b.rig && !b.rig.resting) {
     const c = Math.cos(b.angle), s = Math.sin(b.angle);
     for (let i = 0; i < b.rig.legs.length; i++) {
@@ -1007,7 +1125,7 @@ function drawGuard(ctx, b, t, launchAge, reduced, screenScale, shotTime, keepCen
       ctx.rotate(leg.angle - b.angle);
       ctx.translate(i ? -6.2 : 6.2, 5.5);
       ctx.scale(facing, 1);
-      drawOrcBoot(ctx, facing > 0 ? i : 1 - i, unit);
+      drawOrcBoot(ctx, facing > 0 ? i : 1 - i, unit, screenScale);
       ctx.restore();
     }
   }
@@ -1015,10 +1133,15 @@ function drawGuard(ctx, b, t, launchAge, reduced, screenScale, shotTime, keepCen
   ctx.translate(0, foot);
   ctx.scale(facing, 1);
   if (!b.rig || b.rig.resting) {
-    drawOrcBoot(ctx, 0, unit);
-    drawOrcBoot(ctx, 1, unit);
+    drawOrcBoot(ctx, 0, unit, screenScale);
+    drawOrcBoot(ctx, 1, unit, screenScale);
   }
-  drawOrcPart(ctx, pose, unit);
+  drawOrcPart(ctx, pose, unit, screenScale);
+  if (b.role === 'warlord' || (b.role === 'shield' && b.armor)) {
+    ctx.scale(unit, unit);
+    if (b.role === 'warlord') paintRegalia(ctx);
+    else paintShield(ctx);
+  }
   ctx.restore();
 }
 
@@ -1062,6 +1185,10 @@ export function createRenderer(canvas) {
   const ctx = canvas.getContext('2d');
   const effects = createEffects();
   const weather = createWeatherEffects(canvas.parentElement?.querySelector('#weather-sky'));
+  const interior = createInterior();
+  const lighting = createLighting();
+  const tumblers = createTumblers();
+  const foes = createFoes();
   charcoal ||= paintCharcoal();
   prepareRoofArt();
   const backdrop = document.getElementById('scenery');
@@ -1087,13 +1214,14 @@ export function createRenderer(canvas) {
         // Timbers and girders of equal dimensions share one face. Stone also
         // depends on its masonry courses, carved collar and seeded stone color.
         const variant = b.material === 'stone' ? b.detail + '/' + b.id % stones.length : '';
-        const key = b.material + '/' + b.width + '/' + b.height + '/' + variant;
+        const growth = state.sky.has(b) ? state.growth : undefined;
+        const key = b.material + '/' + b.width + '/' + b.height + '/' + variant + (growth ? '/' + b.id % 6 : '');
         stamp = blockStamps.get(key);
         if (!stamp) {
           stamp = {};
           blockStamps.set(key, stamp);
           const { id, material, detail, width, height } = b;
-          pending.push({ piece: { id, material, detail, width, height }, stamp });
+          pending.push({ piece: { id, material, detail, width, height, growth }, stamp });
         }
       } else {
         if (!b.vertices?.length) return;
@@ -1104,9 +1232,28 @@ export function createRenderer(canvas) {
     }
     return stamp.image ? stamp : undefined;
   }
+  function drawRoofGrowth(b) {
+    let art = state.roofGrowth.get(b);
+    const { top, bottom, side } = GROWTH_ROOM, w = b.width + 2 * side, h = b.height + top + bottom;
+    if (!art) {
+      art = document.createElement('canvas');
+      art.width = Math.ceil(w * stampDensity);
+      art.height = Math.ceil(h * stampDensity);
+      const c = art.getContext('2d');
+      c.scale(stampDensity, stampDensity);
+      c.translate(w / 2, top + b.height * 2 / 3);
+      growOnRoof(c, b, state.growth);
+      state.roofGrowth.set(b, art);
+    }
+    ctx.drawImage(art, -w / 2, -top - b.height * 2 / 3, w, h);
+  }
   function reset() {
     weather.reset();
+    interior.reset();
+    tumblers.reset();
+    foes.reset();
     state.stairFloors = null;
+    state.sky = null;
     stamps = new WeakMap();
     blockStamps.clear();
     pending.length = 0;
@@ -1138,7 +1285,7 @@ export function createRenderer(canvas) {
     const bounds = canvas.getBoundingClientRect();
     const cssW = bounds.width || WIDTH,
       cssH = bounds.height || HEIGHT;
-    const pixelRatio = Math.min(window.devicePixelRatio || 1, 3840 / cssW, 3840 / cssH);
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, 3840 / cssW, 3840 / cssH) * (options.sharpness ?? 1);
     const w = Math.max(1, Math.round(cssW * pixelRatio)),
       h = Math.max(1, Math.round(cssH * pixelRatio));
     if (canvas.width !== w || canvas.height !== h) {
@@ -1149,6 +1296,14 @@ export function createRenderer(canvas) {
     const dt = state.lastTime == null ? 0 : clamp(t - state.lastTime, 0, 0.05);
     state.lastTime = t;
     const phase = sim.level?.phase || 'day';
+    if (!state.sky) {
+      state.sky = new Set(openToSky(sim.bodies));
+      state.finish = finishOf(sim.themeIndex);
+      state.growth = growthOf(sim.themeIndex, sim.level?.weather);
+      state.roofGrowth = new WeakMap();
+      const { stone = 1, blast = 1, hull = 0 } = sim.boost ?? {};
+      state.gear = { stone: Math.ceil((stone - 1) * 6), powder: Math.ceil((blast - 1) * 12), frame: hull };
+    }
     prepareSprites(phase, w / view.width);
     const density = Math.min(6, Math.max(2, Math.ceil(w / view.width)));
     if (density > stampDensity || phase !== stampPhase) {
@@ -1163,9 +1318,12 @@ export function createRenderer(canvas) {
     if (pending.length) {
       const batch = pending.splice(-16).filter(({ piece }) =>
         !piece.vertices || ((!sim.entities || sim.entities.has(piece.id)) && !piece.burn));
-      bakePieces(batch, stampDensity);
+      bakePieces(batch, stampDensity, state.finish);
     }
-    const events = options.events || [];
+    const events = options.events ? options.events.slice() : [];
+    interior.update(sim, dt, events);
+    foes.updateCries(events, dt);
+    if (!reducedMotion) tumblers.update(events, dt, (x) => sim.terrainHeight(x));
     for (const event of events) {
       if (event.type !== 'launch') continue;
       state.launchTime = t;
@@ -1207,19 +1365,21 @@ export function createRenderer(canvas) {
     }
     drawGroundShadows(ctx, sim, bodies, state.contactShadow, view, state.terrain?.top ?? GROUND - 90);
     ambient(ctx, ambientTime, sim.themeIndex ?? sim.levelIndex);
+    interior.draw(ctx, view);
     effects.drawBehind(ctx);
     const age = t - state.launchTime;
     for (const side of launcherSides) {
       const sling = sim.level?.catapults?.[side];
       if (!sling || sling.x + 155 < view.x || sling.x - 155 > view.x + view.width) continue;
+      const wrecked = sim.engines[side].hull <= 0;
       const recovery = sim.recovery(side);
       ctx.save();
       ctx.translate(sling.x, sling.y);
       if (side === 'right') ctx.scale(-1, 1);
       // The cached chassis, arm and crew artwork share this local cup position.
       ctx.translate(-160, -326);
-      drawCatapult(ctx, ammo, ambientTime, recovery, recovery === 1,
-        sim.themeIndex ?? sim.levelIndex, reducedMotion, state.contactShadow, side === sim.side, cssW / view.width < 0.65);
+      drawCatapult(ctx, ammo, ambientTime, recovery, recovery === 1 && !wrecked,
+        sim.themeIndex ?? sim.levelIndex, reducedMotion, state.contactShadow, side === sim.side && !wrecked, cssW / view.width < 0.65, wrecked, sim.cleared, state.gear, side === 'left' ? wind : -wind);
       ctx.restore();
     }
     state.stairFloors ||= bodies.filter((b) => b.stairs);
@@ -1236,6 +1396,9 @@ export function createRenderer(canvas) {
     }
     // One transform per piece avoids pushing the entire canvas drawing state for each body.
     ctx.save();
+    foes.drawBalloon(ctx, sim, t, reducedMotion, cssW / view.width);
+    foes.drawOgre(ctx, sim, t, reducedMotion, cssW / view.width);
+    foes.drawSappers(ctx, sim, t, reducedMotion, cssW / view.width);
     const cameraX = shake.x - view.x,
       cameraY = shake.y - view.y;
     for (const b of bodies) {
@@ -1254,7 +1417,7 @@ export function createRenderer(canvas) {
 
       if (b.kind === 'orc' && b.body.speed < 0.6 && Math.abs(b.angle) < 0.4) {
         ctx.drawImage(state.contactShadow, -b.width * 0.76, b.rig ? 16.7 : b.height * 0.39, b.width * 1.7, b.height * 0.24);
-      } else if (b.kind === 'barrel' && b.body.speed < 0.4 && Math.abs(b.angle) < 0.4) {
+      } else if ((b.kind === 'barrel' || b.kind === 'strongbox') && b.body.speed < 0.4 && Math.abs(b.angle) < 0.4) {
         ctx.drawImage(
           state.contactShadow,
           -b.width * 0.62,
@@ -1267,13 +1430,22 @@ export function createRenderer(canvas) {
         sim.level.sections?.[0]?.center ?? WIDTH / 2);
       else if (b.kind === 'barrel')
         sprite(ctx, 'keg', -b.width * 0.53, -b.height * 0.69, b.width * 1.06, b.height * 1.19);
+      else if (b.kind === 'strongbox') drawStrongbox(ctx, b, reducedMotion ? 0 : ambientTime);
       else if (b.kind === 'torch') drawTorch(ctx, b);
       else if (b.kind === 'projectile' && !b.vertices) drawAmmo(ctx, b.material, b.radius || b.width / 2, ambientTime, true);
-      else if (b.kind === 'fragment' || b.detail === 'split-shot') drawFragment(ctx, b, pieceStamp(b));
-      else drawBlock(ctx, b, ambientTime, wind, pieceStamp(b));
+      else if (b.kind === 'fragment' || b.detail === 'split-shot') drawFragment(ctx, b, pieceStamp(b), state.finish);
+      else {
+        drawBlock(ctx, b, ambientTime, wind, pieceStamp(b), state.finish);
+        if (b.roofType && state.growth && !b.burn && state.sky.has(b)) drawRoofGrowth(b);
+      }
+      if (b.frozenUntil > sim.time) drawFrost(ctx, b, sim.time);
     }
     ctx.restore();
+    tumblers.draw(ctx, cssW / view.width);
+    lighting.draw(ctx, sim, view, effects.lightSources(sim));
     drawGuardBolts(ctx, sim, reducedMotion, cssW / view.width);
+    foes.drawPots(ctx, sim);
+    foes.drawWards(ctx, sim, t, reducedMotion);
     if (options.aiming !== false) {
       // A gust changes the upcoming arc even while the pointer stays still.
       const windFrame = sim.level?.gust ? Math.floor(sim.weatherTick / 6) : 0;
@@ -1287,6 +1459,13 @@ export function createRenderer(canvas) {
     }
     weather.drawAir(ctx, sim, bodies, view, t, reducedMotion, wind, cssW, true);
     effects.drawFront(ctx);
+    // Lettering keeps its size on the screen while the camera moves in and out.
+    const lettering = clamp(0.9 * view.width / cssW, 0.35, 2.2);
+    foes.drawEngines(ctx, sim, lettering);
+    foes.drawOgreHealth(ctx, sim, lettering);
+    foes.drawFlags(ctx, sim, ambientTime, wind);
+    foes.drawWarnings(ctx, sim, lettering);
+    foes.drawCries(ctx, view, lettering, reducedMotion);
     ctx.restore();
   }
   return { draw, reset, prepare };

@@ -1,10 +1,11 @@
 import * as THREE from 'three';
+import { weather } from './world/daylight.js';
 
 // Recycle a single batch of sunlit volumetric particles at all four contact patches.
 // Loose shoulders kick up tan dust, wet tarmac throws rooster-tail mist, and dry
-// slip/lockup emits pale tyre smoke.
+// slip/lockup emits pale tyre smoke. A broken radiator steams through the bonnet.
 export function makeTyreSpray(scene, car) {
-  const count = 220;
+  const count = 340;
   const particles = Array.from({ length: count }, () => ({
     age: 0,
     life: 0,
@@ -37,7 +38,7 @@ export function makeTyreSpray(scene, car) {
     transparent: true,
     depthWrite: false,
     vertexColors: true,
-    uniforms: { focalPixels: { value: 650 } },
+    uniforms: { focalPixels: { value: 650 }, uAir: weather.air },
     vertexShader: `
       attribute float diameter, density, spin;
       uniform float focalPixels;
@@ -48,10 +49,12 @@ export function makeTyreSpray(scene, car) {
         gl_Position = projectionMatrix * mv;
         gl_PointSize = clamp(diameter * focalPixels / max(0.1, -mv.z), 1.0, 240.0);
         tint = color;
-        alpha = density;
+        // The plume opens up around a camera that follows the car.
+        alpha = density * smoothstep(1.5, 9.0, -mv.z);
         vSpin = spin;
       }`,
     fragmentShader: `
+      uniform vec3 uAir;
       varying vec3 tint;
       varying float alpha, vSpin;
       void main() {
@@ -68,7 +71,7 @@ export function makeTyreSpray(scene, car) {
         float sunHemisphere = clamp(0.5 - p.y * 0.55 - p.x * 0.25, 0.0, 1.0);
         float rimGlow = smoothstep(0.25, 0.92, r) * (0.4 + 0.6 * sunHemisphere);
         vec3 lit = tint * mix(vec3(0.84, 0.87, 0.91), vec3(1.20, 1.14, 1.04), sunHemisphere) + tint * vec3(0.14, 0.11, 0.07) * rimGlow;
-        gl_FragColor = vec4(lit, edge * alpha);
+        gl_FragColor = vec4(lit * uAir, edge * alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -80,18 +83,23 @@ export function makeTyreSpray(scene, car) {
 
   const dustColor = new THREE.Color(0xc5a87a);
   const darkEarthColor = new THREE.Color(0x9d835c);
+  const roadDust = new THREE.Color(0xb9a68a);
   const mistColor = new THREE.Color(0xd7e3ec);
   const smokeColor = new THREE.Color(0xd2d4cf);
+  const snowColor = new THREE.Color(0xeef3fa);
+  const steamColor = new THREE.Color(0xe4e8ea);
   const wheelLocalZ = [car.frontZ, car.frontZ, car.frontZ + car.wheelbase, car.frontZ + car.wheelbase];
   const wheelSide = [-1, 1, -1, 1];
   const budgets = new Float32Array(4);
+  const noseZ = car.frontZ - 0.35;
+  let steam = 0;
   let head = 0;
 
-  function emitWheel(i, kind, wx, wy, wz, sn, cs, speed, intensity) {
+  function emit(i, kind, wx, wy, wz, sn, cs, speed, intensity) {
     const idx = head;
     head = (head + 1) % count;
     const p = particles[idx];
-    const side = wheelSide[i];
+    const side = wheelSide[i] ?? 0;
     const jitter = (Math.random() - 0.5) * 0.14;
     points[idx * 3] = wx + cs * jitter;
     points[idx * 3 + 1] = wy + 0.09;
@@ -101,7 +109,29 @@ export function makeTyreSpray(scene, car) {
     p.rotSpeed = (Math.random() - 0.5) * 2.2;
     spins[idx] = Math.random() * 6.283;
 
-    if (kind === 1) {
+    if (kind === 6) {
+      // Steam from under the bonnet
+      p.life = 0.9 + Math.random() * 0.9;
+      p.size = 0.16 + Math.random() * 0.12;
+      p.grow = 1.3;
+      p.vx = sn * speed * 0.8;
+      p.vz = -cs * speed * 0.8;
+      p.vy = 1.3 + Math.random() * 0.8;
+      p.drag = 0.7;
+      p.strength = 0.25 + intensity * 0.35;
+      steamColor.toArray(shades, idx * 3);
+    } else if (kind === 5) {
+      // Dry gravel dust. It rolls up behind the car and hangs over the road.
+      p.life = 1.3 + Math.random() * 1.5;
+      p.size = 0.3 + Math.random() * 0.25;
+      p.grow = 2.5;
+      p.vx = sn * speed * 0.24 + side * cs * (0.3 + Math.random() * 0.8);
+      p.vz = -cs * speed * 0.24 + side * sn * (0.3 + Math.random() * 0.8);
+      p.vy = 0.3 + Math.random() * 0.7 + intensity * 0.4;
+      p.drag = 1.0;
+      p.strength = 0.14 + Math.min(0.2, intensity * 0.24) + Math.min(0.1, speed * 0.004);
+      (Math.random() > 0.4 ? roadDust : dustColor).toArray(shades, idx * 3);
+    } else if (kind === 1) {
       // Loose earth & dry shoulder dust
       p.life = 0.74 + Math.random() * 0.70;
       p.size = 0.24 + Math.random() * 0.17;
@@ -123,6 +153,17 @@ export function makeTyreSpray(scene, car) {
       p.drag = 1.55;
       p.strength = 0.18 + Math.min(0.11, intensity * 0.11);
       mistColor.toArray(shades, idx * 3);
+    } else if (kind === 4) {
+      // Powder that hangs behind the car
+      p.life = 0.7 + Math.random() * 0.8;
+      p.size = 0.2 + Math.random() * 0.2;
+      p.grow = 1.5;
+      p.vx = sn * speed * 0.2 + side * cs * (0.4 + Math.random() * 0.6);
+      p.vz = -cs * speed * 0.2 + side * sn * (0.4 + Math.random() * 0.6);
+      p.vy = 0.35 + Math.random() * 0.6 + intensity * 0.5;
+      p.drag = 1.2;
+      p.strength = 0.16 + Math.min(0.26, intensity * 0.24);
+      snowColor.toArray(shades, idx * 3);
     } else {
       // Dry tarmac tyre smoke
       p.life = 0.60 + Math.random() * 0.55;
@@ -153,7 +194,17 @@ export function makeTyreSpray(scene, car) {
       let kind = 0;
       let rate = 0;
       let intensity = 0;
-      if (wOff > 0.12 || landing > 0.35) {
+      if (state.air > 0.03) {
+        // Nothing touches the ground.
+      } else if (weather.snow.value) {
+        kind = 4;
+        intensity = Math.max(wOff, wSlip, landing * 0.8);
+        rate = speed > 4 ? Math.min(40, speed * 0.7 + intensity * 18) : 0;
+      } else if (state.surface === 'gravel' && wOff < 0.5 && wWet < 0.14) {
+        kind = 5;
+        intensity = Math.max(wSlip, wLock * 0.8, landing * 0.8);
+        rate = speed > 4 ? Math.min(48, speed * 0.95 + intensity * 26) * (i >= 2 ? 1 : 0.35) : 0;
+      } else if (wOff > 0.12 || landing > 0.35) {
         kind = 1;
         intensity = Math.max(wOff, landing * 0.8);
         rate = speed > 3.5 ? Math.min(34, intensity * 14 + speed * 0.72) : landing > 0.4 ? 18 : 0;
@@ -174,8 +225,17 @@ export function makeTyreSpray(scene, car) {
         const wy = state.contactHeight?.[i] ?? state.y;
         while (budgets[i] >= 1) {
           budgets[i] -= 1;
-          emitWheel(i, kind, wx, wy, wz, sn, cs, state.speed || 0, intensity);
+          emit(i, kind, wx, wy, wz, sn, cs, state.speed || 0, intensity);
         }
+      }
+    }
+
+    if (state.damage > 0.4) {
+      steam += (6 + 26 * (state.damage - 0.4)) * dt;
+      for (; steam >= 1; steam--) {
+        const across = (Math.random() - 0.5) * 0.9;
+        emit(4, 6, state.x - sn * noseZ + cs * across, (state.supportY ?? state.y) + 0.72,
+          state.z + cs * noseZ + sn * across, sn, cs, state.speed || 0, state.damage);
       }
     }
 
@@ -207,6 +267,7 @@ export function makeTyreSpray(scene, car) {
   function reset() {
     for (const p of particles) p.life = 0;
     budgets.fill(0);
+    steam = 0;
     mesh.visible = false;
   }
   reset();

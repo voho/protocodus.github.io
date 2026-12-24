@@ -144,7 +144,7 @@ for (const [index, size] of DIFFICULTIES.entries()) {
     advance(castle, 720);
     assert.equal(castle.orcsRemaining, castle.orcsTotal, label + ' safely supports its guards');
     assert.equal(castle.stats.destruction, 0, label + ' stands without bombardment');
-    assert.equal(castle.stats.orcsTotal, castle.guards.size, label + ' counts every defender for victory');
+    assert.equal(castle.stats.orcsTotal, castle.guards.size + (castle.ogre ? 1 : 0), label + ' counts every defender for victory');
     const supports = [...castle.hills, ...blocks];
     for (const side of ['left', 'right']) {
       const outward = side === 'left' ? -1 : 1;
@@ -643,7 +643,7 @@ for (const burning of [false, true]) {
 }
 
 function openGroundShot(ammo) {
-  const sim = new FortressSimulation('small', 1),
+  const sim = new FortressSimulation('small', 1, 3),
     initial = sim.terrain;
   const pristine = JSON.stringify(initial);
   const distant = sim.hills.at(-2);

@@ -509,7 +509,7 @@ function feedbackFixture(record = 0) {
   const camera = new THREE.PerspectiveCamera(70, 16 / 9, .1, 2000);
   const context = vm.createContext({ rider, camera, game, RIDER, SCORE, comboFor, hud,
     CLEAN, SKETCHY, BAIL, trickName, butterName, TAU: Math.PI * 2,
-    scoreTrick, repeatShare, firstGrabShare, flowFromPoints, feedFlow, GRAB_DISCOVERY_BONUS,
+    goal() {}, scoreTrick, repeatShare, firstGrabShare, flowFromPoints, feedFlow, GRAB_DISCOVERY_BONUS,
     rearmProps: false, bestDirty: false, persistBest() {},
     audio: new Proxy({}, { get: (_, name) => (...args) => sounds.push({ name, args }) }),
     input: { rumble: (...args) => pulses.push(args) },
@@ -533,7 +533,7 @@ function feedbackFixture(record = 0) {
   function hop(hz, terrain, buffered) {
     const run = feedbackFixture(1000), { rider, game, context } = run;
     Object.assign(game, { flow: 0, flowHold: 0, combo: 1 });
-    Object.assign(context, { STEP: 1 / 120, stepFlowMeter });
+    Object.assign(context, { STEP: 1 / 120, stepFlowMeter, stepPowderLine: () => 0, getTerrainMaterialAt });
     flightHandlers.runInContext(context);
     if (terrain) rider.world = { height: heightAt, surfaceAt: getTerrainMaterialAt,
       canStall: (x, z) => Math.abs(x - nearestCenter(x, z)) > corridorHalfAt(z),
@@ -748,7 +748,7 @@ function milestoneFixture() {
   Object.assign(game, { flow: 0, flowHold: 0, combo: 1, maxSpeedAnnounced: 0,
     maxDistanceAnnounced: 0, chapter: chapterNameAt(rider.pos.z) });
   const noop = () => {}, resettable = { reset: noop, clear: noop };
-  Object.assign(context, { world: rider.world, STEP: 1 / 120, stepFlowMeter,
+  Object.assign(context, { world: rider.world, STEP: 1 / 120, stepFlowMeter, stepPowderLine: () => 0, getTerrainMaterialAt,
     prev: rider.pos.clone(), dt: 1 / 60, chapterCheck: 0, lastPassedGate: null,
     guideAt, nearestCenter, corridorHalfAt, chapterNameAt, readBest: () => game.best,
     curtainPointers: new Map(), curtain: { dataset: {}, classList: { add: noop, remove: noop } },
@@ -756,7 +756,7 @@ function milestoneFixture() {
     bootReady: true, contextLost: false, runStarted: true, controllerNotice: { hidden: true },
     showMuted: noop, trackRunStart: noop, hadStep: false,
     props: { ...resettable, gates: [], reopenGatesBelow: noop }, terrain: resettable,
-    trail: resettable, wildlife: resettable, huts: resettable, mountainLife: resettable,
+    trail: resettable, wildlife: resettable, huts: resettable, rails: resettable, bigAir: resettable, goal() {}, goals: { open: () => [], save() {} }, goalsPanel: { refresh() {} }, race: null, rivals: null, music: { quiet() {} }, goalMetres: 0, avalanche: resettable, yeti: resettable, mountainLife: resettable,
     model: resettable, shading: resettable,
   });
   context.input.calm = noop; context.chase.reset = noop; context.spray.clear = noop;
@@ -1134,7 +1134,7 @@ function recordFixture(storage, options = {}) {
     lastPassedGate: { x: 4, z: -153 }, hadStep: true, rearmProps: false, chapterCheck: 0,
     guideAt: () => 0, nearestCenter: () => 0, corridorHalfAt: () => 24, chapterNameAt: () => 'Piste',
     chase: resettable, spray: resettable, trail: resettable, wildlife: resettable,
-    huts: resettable, mountainLife: resettable, model: resettable, shading: resettable,
+    huts: resettable, rails: resettable, bigAir: resettable, goal() {}, goals: { open: () => [], save() {} }, goalsPanel: { refresh() {} }, race: null, rivals: null, music: { quiet() {} }, goalMetres: 0, avalanche: resettable, yeti: resettable, mountainLife: resettable, model: resettable, shading: resettable,
     props: { ...resettable, reopenGatesBelow: noop }, terrain: resettable,
   });
   recordHandlers.runInContext(context);
@@ -1304,6 +1304,17 @@ for (const saved of [null, '', 'not a score', 'NaN', 'Infinity', '-Infinity', '-
   assert.equal(game.score, banked);
   award(40, 'HARE DODGED', 'near'); hud.update(game, .1);
   assert.equal(f['event-name'].textContent, 'HARE DODGED', 'new earned feedback still works after recovery');
+  // A warning goes up over whatever is showing and keeps its time; small talk
+  // is only heard in silence, and a reward earned meanwhile waits its turn.
+  hud.banner('YETI!', 0, 'bad', { hold: 2, urgent: true });
+  hud.banner('HARE DODGED', 40, 'near', { minor: true });
+  hud.banner('GATE', 120);
+  hud.update(game, .1);
+  assert.equal(f['event-name'].textContent, 'YETI!');
+  for (let i = 0; i < 15; i++) hud.update(game, .1);
+  assert.equal(f['event-name'].textContent, 'YETI!', 'nothing cuts a warning short');
+  for (let i = 0; i < 6; i++) hud.update(game, .1);
+  assert.equal(f['event-name'].textContent, 'GATE', 'and the small talk was dropped');
 }
 {
   const { rider, game } = feedbackFixture();

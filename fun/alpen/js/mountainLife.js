@@ -35,7 +35,7 @@
    meshes of their own — see `NPC_POLE`. */
 
 import {
-  heightAt, nearestCenter, centersAt, rockBandAt,
+  heightAt, nearestCenter, centersAt, guideAt, pipeAt, rockBandAt,
 } from './terrain.js';
 import { compose } from './geom.js';
 import { RENDER } from './config.js';
@@ -1835,7 +1835,12 @@ export function createMountainLife(THREE, scene, shading, spray, audio) {
         else if (!npc.branch) {
           npc.branch = Math.abs(npc.x - npcCentres[0]) < Math.abs(npc.x - npcCentres[1]) ? -1 : 1;
         }
-        const targetX = (npc.branch > 0 ? npcCentres[1] : npcCentres[0]) + sTurn;
+        let targetX = (npc.branch > 0 ? npcCentres[1] : npcCentres[0]) + sTurn;
+        // Through a halfpipe they keep to its floor, and line up for it early
+        const g = guideAt(npc.z);
+        const pipe = pipeAt(g, npc.z) || pipeAt(g, npc.z - 40);
+        npc.floor = (npc.floor || 0) + ((pipe ? 1 : 0) - (npc.floor || 0)) * (1 - Math.exp(-1.6 * dt));
+        targetX += (g + edge * 2 - targetX) * npc.floor;
         npc.vx = (targetX - npc.x) * TURN_GAIN;
 
         // How far back onto their feet they are: 0 the frame the tumble

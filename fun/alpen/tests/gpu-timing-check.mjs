@@ -72,6 +72,7 @@ function fixture({ extension = true, shadowMs = 4, probeMs = 8 } = {}) {
     riderShadow: { update: () => work('rider', shadowMs) },
     sky: { shadowLevel: 1, renderProbe: () => work('probe', probeMs) },
     keyLight: () => light, running: true, pausedRendered: false, pausedWorldReady: false,
+    photo: { drawn() {} },
   });
   return { gpu, gl, retro, renderer, context, light,
     frame: () => submitFrame.runInContext(context),

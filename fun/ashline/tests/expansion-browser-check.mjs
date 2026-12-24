@@ -50,7 +50,7 @@ try{
   await page.keyboard.press('Space');await page.keyboard.press('e');await page.keyboard.press('q');assert.equal(await page.locator('#order-hint').isVisible(),true,'Q shows the order hint');assert.match(await page.locator('#order-hint-text').textContent(),/^attack move\b/i);await page.keyboard.press('Escape');assert.equal(await page.locator('#order-hint').isHidden(),true,'Escape clears the attack-move hint');
   const ids=await fixtures(page);
   await page.evaluate(id=>{ashline.view.selected=new Set([id]);},ids.factory);await ui(page);await page.locator('#upgrade-building').click();
-  assert.equal(await page.locator('#research-tab').getAttribute('aria-selected'),'true');assert.equal(await page.locator('.research-card').count(),6);
+  assert.equal(await page.locator('#research-tab').getAttribute('aria-selected'),'true');assert.equal(await page.locator('.research-card').count(),9);
   await page.locator('[data-upgrade=speed]').click();assert.equal(await page.evaluate(id=>ashline.state.entities.find(e=>e.id===id).upgrade.id,ids.factory),'speed');
   await advance(page,26);await ui(page);assert.match(await page.locator('[data-upgrade=speed]').innerText(),/INSTALLED/);
   await page.locator('[data-research=gridEfficiency]').click();await advance(page,31);await ui(page);

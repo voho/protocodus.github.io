@@ -1,6 +1,6 @@
 // Run with: node fun/patcher/tests/puzzle-check.mjs
 import assert from 'node:assert/strict';
-import { generate, solve, grade, isSolved, rejectReason, hint, fitsClue, shapeOf, DIFFICULTIES } from '../js/puzzle.js';
+import { generate, generateLevel, solve, grade, isSolved, rejectReason, hint, fitsClue, shapeOf, DIFFICULTIES, LEVELS, encodeOwn, decodeOwn, puzzleFromOwn } from '../js/puzzle.js';
 
 const seeds = ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel', 'india', 'juliet', 'kilo', 'lima'];
 const report = [];
@@ -57,6 +57,22 @@ for (const difficulty of Object.keys(DIFFICULTIES)) {
   report.push(`${difficulty}: ${spec.size}×${spec.size}, avg ${(total / seeds.length).toFixed(0)} ms (worst ${worst.toFixed(0)} ms), ` +
     `${(patches / seeds.length).toFixed(1)} patches, ${(100 * numbered / patches).toFixed(0)}% numbered, level ${(levels / seeds.length).toFixed(2)}`);
 }
+// Every adventure board has one cutting, and its twists hold in it.
+for (const [world, specs] of Object.entries(LEVELS)) {
+  let worst = 0;
+  for (const [index, spec] of specs.entries()) {
+    const started = performance.now(), puzzle = generateLevel(world, index), name = `${world} ${index + 1}`;
+    worst = Math.max(worst, performance.now() - started);
+    assert.equal(solve(puzzle, { limit: 3 }).solutions.length, 1, `${name}: exactly one cutting`);
+    for (const twist of ['holes', 'fences', 'bows']) assert.equal(puzzle[twist]?.length || 0, spec[twist] || 0, `${name}: ${twist}`);
+    puzzle.solution.forEach((patch, k) => assert.equal(rejectReason(puzzle, puzzle.solution.slice(0, k), patch), null, name));
+    if (puzzle.bows) assert.equal(solve({ ...puzzle, bows: [] }).solutions.length, 2, `${name}: the bows matter`);
+  }
+  report.push(`${world}: worst ${worst.toFixed(0)} ms`);
+}
+const tied = { size: 3, clues: [{ cell: 0, number: null, shape: 'any' }], bows: [[1, 2]] };
+assert.equal(rejectReason(tied, [], { x: 0, y: 0, w: 2, h: 1 }), 'bow', 'a patch takes both ends of a bow');
+assert.equal(rejectReason(tied, [], { x: 0, y: 0, w: 3, h: 1 }), null);
 // Rejections: a rectangle with no clue, two clues, an overlap, a wrong count or shape.
 const puzzle = generate('medium', 'alpha');
 const [first, second] = puzzle.solution;
@@ -90,4 +106,12 @@ const stripSolutions = [3, 2, 1].map((w) => [
 assert.deepEqual(solve(strips, { limit: 10 }), { solutions: stripSolutions, exhausted: false });
 assert.deepEqual(solve(strips, { placed: [stripSolutions[1][0]] }), { solutions: [stripSolutions[1]], exhausted: false });
 assert.deepEqual(solve(strips, { budget: 1 }), { solutions: [], exhausted: true });
+// A player's own patches come back from their code and are the only way to cut the board.
+const drawn = [{ x: 0, y: 0, w: 2, h: 2 }, { x: 2, y: 0, w: 4, h: 1 }, { x: 0, y: 2, w: 3, h: 3 }, { x: 4, y: 3, w: 1, h: 3 }];
+const own = encodeOwn('ocean', drawn);
+assert.deepEqual(decodeOwn(own), { world: 'ocean', rects: drawn });
+assert.deepEqual(solve(puzzleFromOwn(own)).solutions, [drawn.map((rect, clue) => ({ clue, ...rect }))]);
+assert.equal(puzzleFromOwn(own).holes.length, 36 - 20);
+for (const bad of ['', '9', '00', '000', '057', '007007']) assert.equal(decodeOwn(bad), null, `"${bad}" is no board`);
+
 console.log('Patcher checks passed: unique seeded cuttings, graded deduction, rejections, hints.\n' + report.join('\n'));

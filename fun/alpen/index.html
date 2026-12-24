@@ -131,8 +131,13 @@
       <div class="go">
         <button class="drop-in" type="button" data-analytics-cta="curtain_drop_in" data-analytics-action="start"><span class="start-only">Drop in</span><span class="pause-only">Keep riding</span><svg class="drop-in-arrow" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 19 19 5M5 5h14v14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
         <button class="restart-run pause-only" type="button" data-analytics-cta="curtain_restart_run" data-analytics-action="restart">Restart from the last gate</button>
+        <button class="race-copy pause-only" type="button" data-race-copy data-analytics-cta="curtain_race_copy" data-analytics-action="share" hidden>Copy my time</button>
+        <button class="race-copy pause-only" type="button" data-photo data-analytics-cta="curtain_photo" data-analytics-action="photo">Take a photo</button>
         <p class="go-hint"><span data-input-help="keyboard">Press Enter or click anywhere</span><span class="controller-menu-hint" data-input-help="gamepad">Stick / D-pad move · A select · B back<br>Start to ride</span><span data-input-help="touch">Tap anywhere to ride</span></p>
+        <p class="race-today"><a href="./" data-race data-analytics-cta="curtain_race" data-analytics-action="race">Race today's mountain</a><span class="start-only">3 km against the clock</span></p>
       </div>
+
+      <section class="goals" data-goals data-analytics-ignore data-started="false" aria-label="Goals"></section>
 
       <div class="first-steps start-only" data-input-help="keyboard" aria-label="The essentials">
         <p><kbd>A</kbd> <kbd>D</kbd><span>Carve</span></p>
@@ -150,6 +155,8 @@
         <summary>Controls &amp; tricks <span aria-hidden="true">+</span></summary>
         <div class="control-guide-content">
           <p class="guide-note">Clean riding holds a small multiplier. Tricks, butters and cocoa stops build it higher, and it fades when you stop. Falling costs most of it. The first clean landing of each grab type earns 12% extra points each run. Your first grab sets the type for that jump.</p>
+          <p class="guide-note">Ride onto a rail, a box or a log to slide it; tap a turn to go across, and jump to leave. Built kickers pay by the metre, and so does a line through the powder beside the piste. In a halfpipe, carve up a wall and jump at the lip: you drop back in, and each wall in a row pays more. When an avalanche breaks, tuck. When the yeti leaps, be somewhere else.</p>
+          <p class="guide-note">Today's race is the same 3 km for everyone until midnight UTC. Beat your best and it rides beside you as a ghost. Riding freely, somebody waits by the piste every couple of kilometres: pass them and it is a race to the next arch.</p>
           <dl class="keys" data-input-help="keyboard">
             <div><dt>A · D / ← · →</dt><dd>Carve on snow. Spin in the air.</dd></div>
             <div><dt>Space</dt><dd>Hold to load the legs, release to jump.</dd></div>
@@ -158,7 +165,8 @@
             <div><dt>Q</dt><dd>Grab in the air, tail press on snow. Release before landing.</dd></div>
             <div><dt>E</dt><dd>Backflip. Hold S for a frontflip.</dd></div>
             <div><dt>W / S, then Q</dt><dd>Hold W for a nose grab or press, S for a method grab.</dd></div>
-            <div><dt>Esc · R · N · M</dt><dd>Pause · restart · new mountain · sound.</dd></div>
+            <div><dt>Esc · R · N</dt><dd>Pause · restart · new mountain.</dd></div>
+            <div><dt>M · B</dt><dd>All sound · music only.</dd></div>
           </dl>
           <dl class="keys" data-input-help="gamepad">
             <div><dt>Left stick · D-pad</dt><dd>Carve on snow. Spin in the air.</dd></div>
@@ -180,7 +188,13 @@
         </div>
       </details>
     </div>
-    <div class="curtain-footer"><a class="exit-link" href="/fun/" data-analytics-cta="curtain_exit_games" data-analytics-action="exit_game"><span aria-hidden="true">←</span> Back to Fun</a><span>Mountain <b data-seed>—</b></span></div>
+    <div class="curtain-footer"><a class="exit-link" href="/fun/" data-analytics-cta="curtain_exit_games" data-analytics-action="exit_game"><span aria-hidden="true">←</span> Back to Fun</a><button type="button" class="music-toggle" data-music data-analytics-cta="curtain_music" data-analytics-action="sound" aria-pressed="true">Music on</button><span>Mountain <b data-seed>—</b></span></div>
+  </div>
+
+  <div class="photo-bar" hidden>
+    <p>Drag to look round, scroll or pinch to come closer</p>
+    <button type="button" data-photo-save data-analytics-cta="photo_save" data-analytics-action="photo">Save photo</button>
+    <button type="button" data-photo-done data-analytics-cta="photo_done" data-analytics-action="photo">Done</button>
   </div>
 
   <noscript>

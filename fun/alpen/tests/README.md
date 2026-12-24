@@ -13,6 +13,15 @@ node tests/controller-menu-check.mjs
 node tests/npc-collision-check.mjs
 node tests/flow-check.mjs
 node tests/side-hit-shape-check.mjs
+node tests/rail-check.mjs
+node tests/bigair-check.mjs
+node tests/pipe-check.mjs
+node tests/avalanche-check.mjs
+node tests/yeti-check.mjs
+node tests/goals-check.mjs
+node tests/race-check.mjs
+node tests/rivals-check.mjs
+node tests/music-check.mjs
 node tests/terrain-shadow-check.mjs
 node tests/terrain-worker-check.mjs
 node tests/models-check.mjs
@@ -30,6 +39,14 @@ node tests/audio-check.mjs
 These cover jump charge and timing, ballistic flight, trick landing assistance,
 input pulses, camera tracking, terrain continuity and determinism, shadow seams,
 model geometry budgets, shadow refresh timing, and adaptive rendering recovery.
+The rail check rides every rail on three mountains from its mouth, holding
+nothing, and pins the boardslide, the press, the hop off and what they pay.
+The big-air check does the same for the built kickers: each has room to land
+the whole flight, and a straight air never bails. The avalanche check rides
+the slide's rules at four speeds: a steady line escapes, a tuck gains metres
+and a stop is buried. The goals check covers their sums, unlocks and saves.
+The music check plays the band against a counting clock: more notes with more
+flow, none while muted or parked, and never one in the past.
 The pause-charge check runs the production pause and graphics-context recovery
 handlers with real input and physics. Releasing Jump during an interruption
 cannot spend an old charge or queued landing jump; a key held through resume
@@ -825,7 +842,7 @@ Sidewall arêtes and bulk gullies have stronger relief, with an earlier coarse-c
 
 The loaded distant model gains broad, vertically coherent crags, snow channels and bounded indirect-light occlusion in gullies. Two conditional samples of the existing noise map supply structure at resolvable scales, with pixel-footprint, forest, slope, whiteout and distance fades. The model, skyline, textures and draw counts stay unchanged.
 
-The browser detail profile compares baseline `ebb84e90` with current code at identical seed, time, camera and full art render scale. It captures both sidewalls and the far horn/massif, including native-resolution crops. Capture setup freezes test-only weather/cloud clocks and asserts all 24 model sectors/maps are loaded and fallback ranges hidden. The ordinary mobile/desktop profiles keep adaptive rendering enabled.
+The browser detail profile compares baseline `d20c3d72` with current code at identical seed, time, camera and full art render scale. It captures both sidewalls and the far horn/massif, including native-resolution crops. Capture setup freezes test-only weather/cloud clocks and asserts all 24 model sectors/maps are loaded and fallback ranges hidden. The ordinary mobile/desktop profiles keep adaptive rendering enabled.
 
 The actual-shader crag check verifies normal and final-color responses on fully snowy and bare mineral faces and exact bypass for forests, flat ground, unresolved patterns, whiteout and distant cutoff. Existing forest-pattern and shader-filtering checks run too. Paired artwork captures are visual evidence, not device frame-rate measurements.
 

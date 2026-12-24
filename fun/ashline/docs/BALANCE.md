@@ -12,6 +12,14 @@ These trials predate seeded base layouts, the Expanse and Wilds sizes and the re
 
 **Hauler crews, 2026-11-11.** Commanders kept two haulers per finished refinery (plus one), which left their fields half worked. Commander now keeps three and Veteran four (`crews` in `ai.js`); Cadet is unchanged. In mirrored Balanced duels on Standard maps (Rift, Basin and Highlands; both race orientations and both sides), a commander with three crews beat one with two in 34 of 48 Commander games, four beat two in 40 of 48 Veteran games, and five did no better than four (25–23). The doctrine trials on the calibration seeds (Standard Rift, 12 games each) moved as follows against the engine just before the change (`ba28764`), doctrine wins first: on Veteran Swarm 6–6 → 5–7, Ironclad 8–4 → 8–4, Prospector 8–4 → 6–6 and Siegebreaker 7–5 → 10–2; on Commander Swarm 3–9 → 2–10, Ironclad 11–1 → 10–2, Prospector 9–3 → 8–4 and Siegebreaker 10–2 → 11–1. A 12-game sample resolves about eight points per game, so only Siegebreaker's Veteran gain stands out, and it needs the fresh seeds before any retuning. The new engine hash is `d5265a636eb4c7b4396bcc39477d992b72792aeebf1698aaa03ad4bdab6d5b81`; the tables below and `balance-results.json` remain the record of the engine named above.
 
+**Gunships, 2026-12-24.** Every doctrine gave up a share of its ground mix for aircraft. On Standard maps at Veteran (seeds B1 to B9, both races and both sides, 36 games), Balanced with gunships beat Balanced with its former all-ground mix 21–15, with no draws. In mirrored duels where both commanders used the same mix (12 seeds, both orientations), Organics won 15 of 24 with gunships and 16 of 24 without, so aircraft did not move the race balance measurably; the samples are too small to say more. The tables below were recorded before aircraft existed.
+
+**Capital ships, 2026-12-24.** Over the same 36 games, a Balanced commander allowed to build a capital ship beat one that was not 19–17. One appeared in 15 of the games, between the 6th and 15th minute, so it is a late decision rather than a requirement.
+
+**Shield projectors, 2026-12-24.** Over 36 Veteran games, a Balanced commander allowed to build a projector and one that was not each won 18. One stood in 14 of the games, first between the 7th and 14th minute. It costs the credits of two rail sentries, and it changes who holds a base only where a fight stays inside its 6 tiles.
+
+**Masteries, 2026-12-24.** Over 36 Veteran games, a Balanced commander that finished its research with Reactive plating and one that stopped before it each won 18. The mastery was done in 22 of the games, between the 8th and 12th minute. Only Reactive plating was measured this way.
+
 These results describe a fixed commander policy and seed sample. They do not establish balance for human play. The engine before these changes (`d53d0e2c…`) played exactly the matches recorded for engine `64baa92b…` in the previous report: Organics won 25 of the 30 Standard race trials, and against Balanced on Veteran Swarm went 6–6, Ironclad 8–4, Prospector 7–5 and Siegebreaker 10–2. The same engine on Commander, measured for this report, gave Swarm 0–12, Ironclad 11–1, Prospector 9–3 and Siegebreaker 9–3.
 
 ## Method
@@ -222,6 +230,18 @@ Operations with a rival commander now set its doctrine in `campaign.js` (`aiProf
 - **Red Ledger → Swarm.** Dace Mor jumps claims for a living; Swarm's raids on the shard runs fit the claim-jumpers, and the probe won both games against it (it won only the macro game against Balanced). Prospector was tried first: the probe lost its rush game and, in the macro game, filed its three claims but had not delivered the red seam crystal when the 2,400-second limit ended it.
 - **Hold the Relay → Ironclad.** Unity's veteran cohorts wall in and garrison the relay from the first minute, then reinforce it with walkers. Contesting the relay early wins against either rival; waiting until 420 seconds loses either way, because the rival holds the relay for four minutes first.
 - **Severance → Prospector.** Unity runs the reach from outlying mainframes on the expansion shelves; a Survey core that keeps claiming fields fits the finale. The probe won both games, as against Balanced. Siegebreaker was tried first, on an intermediate engine whose Siegebreaker still held a wave for one crawler, and dropped: the probe lost both games against it (at 819 and 763 seconds).
+
+The two closing operations have no rival commander, only garrisons and scripted raids. The probe played both at every Opposition setting (2026-12-24):
+
+| Operation | Style | Cadet | Commander | Veteran |
+| --- | --- | --- | --- | --- |
+| The High Shelf | Rush (8 gunships) | won at 298 s | won at 297 s | won at 302 s |
+| The High Shelf | Macro (14 gunships) | won at 493 s | not finished in 2,400 s | won at 494 s |
+| Archon | Rush | won at 610 s | won at 582 s | won at 626 s |
+| Archon | Macro | won at 717 s | won at 720 s | lost at 713 s |
+
+- **The High Shelf.** On the unfinished game the probe never had 14 gunships at once, so it never attacked. It does not use crawlers against the shelves.
+- **Archon.** The probe calls its army home from 400 seconds and raises three rocket towers. Without that it lost all six games, so ignoring the warning is the way to lose this operation. The ship first launched from the yard itself, where an army already besieging the yard shot it down within ten seconds; it now comes from a map edge the player does not see.
 
 The briefing copy names the rivals' plans. A rival doctrine changes only how the commander plays: it is stored when an operation starts, so an operation saved before this change continues against Balanced.
 
@@ -525,7 +545,7 @@ The operation probe prints one JSON line per game; `--mission`, `--doctrine` (do
 node tests/operation-probe.mjs --mission red-ledger --doctrine balanced,operation --style rush,macro
 node tests/operation-probe.mjs --mission hold-the-relay --doctrine balanced,operation --style rush,macro
 node tests/operation-probe.mjs --mission severance --doctrine balanced,operation --style rush,macro
-node tests/operation-probe.mjs --mission the-fifth,long-guns --style rush,macro
+node tests/operation-probe.mjs --mission the-fifth,long-guns,high-shelf,archon --style rush,macro
 ```
 
 The [complete recorded results](balance-results.json) hold every race and doctrine match with configuration snapshots, composition, research and economy samples. `tests/balance-docs.test.mjs` checks that the `race-balance` commands above play the profiles recorded there.

@@ -69,9 +69,8 @@
    that happens to be clear, and the odds of that are what make it read as
    luck rather than as a feature. When one does land it takes about a minute
    to build, hold and go — which is most of a night, and all of the reason it
-   feels like it was already happening before you looked up. About a quarter
-   of nights get something; the rest are just nights, which is the point. An
-   aurora every night is a green sky, not an aurora.
+   feels like it was already happening before you looked up. Most clear
+   nights get something, and no two the same amount.
 
    The one liberty taken with the sun: at night it is the moon, and it is
    allowed to be far brighter than the real one, because a mountain you
@@ -96,7 +95,7 @@ const PHASES = [
   {
     at: 0.00, name: 'NIGHT',
     zenith: '#02060f', mid: '#08172f', horizon: '#16274a', haze: '#1a2a48',
-    key: '#a8c0e8', glow: '#6f8cc0', keyI: 0.76, hemiI: 0.55,
+    key: '#a8c0e8', glow: '#6f8cc0', keyI: 1.55, hemiI: 1.0,
     elevation: 0.46, star: 1, moon: 1,
   },
   /* The cold hour before the warm one. There is no orange anywhere in this
@@ -108,13 +107,13 @@ const PHASES = [
   {
     at: 0.09, name: 'FIRST LIGHT',
     zenith: '#0b1730', mid: '#294164', horizon: '#758aa2', haze: '#4d5e74',
-    key: '#9cb7d4', glow: '#829db9', keyI: 0.90, hemiI: 0.68,
+    key: '#9cb7d4', glow: '#829db9', keyI: 1.20, hemiI: 0.85,
     elevation: -0.03, star: 0.55, moon: 0.42,
   },
   {
     at: 0.17, name: 'DAWN',
     zenith: '#1a315f', mid: '#566f9f', horizon: '#dba280', haze: '#a9a0a0',
-    key: '#efb792', glow: '#e99968', keyI: 1.85, hemiI: 0.98,
+    key: '#ffb092', glow: '#ee9a6c', keyI: 2.7, hemiI: 1.05,
     elevation: 0.05, star: 0.16, moon: 0.10,
   },
   /* The three daylight moments carry the whole look. They keep the clear,
@@ -148,13 +147,13 @@ const PHASES = [
   {
     at: 0.66, name: 'GOLDEN HOUR',
     zenith: '#263b70', mid: '#6d8eba', horizon: '#e9c997', haze: '#cbbda8',
-    key: '#f2c492', glow: '#e3a061', keyI: 3.15, hemiI: 1.05,
+    key: '#ffbf90', glow: '#eda064', keyI: 4.0, hemiI: 1.12,
     elevation: 0.20, star: 0, moon: 0,
   },
   {
     at: 0.79, name: 'DUSK',
     zenith: '#20294d', mid: '#536080', horizon: '#ae857b', haze: '#747780',
-    key: '#d5a08b', glow: '#c67965', keyI: 1.42, hemiI: 0.92,
+    key: '#f0998c', glow: '#d67a6c', keyI: 2.3, hemiI: 1.02,
     elevation: 0.035, star: 0.30, moon: 0.24,
   },
   /* And the other side of it. The haze here is the darkest in the table and
@@ -164,14 +163,14 @@ const PHASES = [
   {
     at: 0.86, name: 'BLUE HOUR',
     zenith: '#121a38', mid: '#354465', horizon: '#817c8e', haze: '#505260',
-    key: '#a6adc1', glow: '#8e93a7', keyI: 0.93, hemiI: 0.72,
+    key: '#a6adc1', glow: '#8e93a7', keyI: 1.10, hemiI: 0.84,
     elevation: -0.045, star: 0.55, moon: 0.35,
   },
   {
     at: 0.95, name: 'NIGHTFALL',
     zenith: '#040a1c', mid: '#0e2043', horizon: '#223257', haze: '#1d2e4e',
-    key: '#9db5df', glow: '#6b88bd', keyI: 0.83, hemiI: 0.55,
-    elevation: 0.40, star: 0.9, moon: 0.95,
+    key: '#9db5df', glow: '#6b88bd', keyI: 1.45, hemiI: 0.95,
+    elevation: 0.40, star: 1, moon: 0.95,
   },
 ];
 
@@ -345,36 +344,22 @@ const MIST = {
    most of a night and all of the reason it feels like it was happening
    before you looked up.
 
-   `from` and `to` are where that noise is cut. They are not as high up its
-   range as they look — two fifths of the clock is over `from` and a
-   twenty-fifth over `to` — because the rarity is not meant to come from the
-   threshold. It comes from the two gates after it. `night` is how deep the
-   night has to be, and it is deep enough that dusk and dawn both fail it,
+   `from` and `to` are where that noise is cut: low, because a night is forty
+   seconds of a three-minute day and most runs see one or two of them. Cut
+   for one night in four, most riders never met the best sky in the game. The
+   rarity that is left comes from the two gates after it. `night` is how deep
+   the night has to be, and it is deep enough that dusk and dawn both fail it,
    which is right: an aurora in a sky that still has light in it is not
    something anyone has seen. And the storm gate is the same one the stars
    get, because cloud does not care how big the thing behind it is.
 
-   What those three multiply out to, measured over sixty hours of clock and
-   six hundred nights: a quarter of the nights have something on them, a
-   tenth have a display worth stopping for, the ones that fire last about
-   fifty seconds, and the rest are just nights. Which is the point. */
+   Clear nights mostly have one; under a front they are just nights. */
 const AURORA = {
   period: 150,
-  from: 0.60,
-  to: 0.82,
+  from: 0.42,
+  to: 0.66,
   night: [0.55, 0.92],
   say: 0.20,          // and how much of one is worth telling the HUD about
-  /* Where on that noise the run starts, chosen rather than found — exactly
-     as `START_TOD` is, and for exactly the same reason. It cannot change the
-     odds, which belong to the noise: sixty hours from here is the same one
-     night in four it was from zero. What it changes is the only part of the
-     sequence anyone ever sees. From an offset of nothing the first five
-     nights were blank and the first display was half an hour into the run,
-     which for most people is a feature that does not exist. From here the
-     first night has nothing on it, the second has all of one, and the third
-     and fourth have nothing again — which is the same rarity, met inside the
-     time somebody actually rides. */
-  offset: 1300,
 };
 
 /* The cloud deck overhead, in six numbers.
@@ -508,6 +493,10 @@ export function createWeather(THREE) {
      it is. */
   let dayClock = 0;
   let weatherClock = 0;
+  let airNear = 0;
+  let airFar = 0;
+  let powder = 0;
+  let wantPowder = 0;
   let fogSettled = false;   // see FOG_RATE: the first frame takes its target whole
   let frozen = null;   // target time of day, if the player has pinned one
   let pinnedTod = START_TOD;
@@ -680,9 +669,8 @@ export function createWeather(THREE) {
     state.mist = Math.min(1, ramp(damp, MIST.from, MIST.to) * cold
       * (0.75 + 0.55 * s) * (1 - ramp(s, 0.52, 0.90)));
 
-    const auroraClock = weatherClock + AURORA.offset;
-    const lit = noise2(auroraClock / AURORA.period, 3.5, 137) * 0.70
-      + noise2(auroraClock / (AURORA.period * 2.4), 8.5, 138) * 0.45;
+    const lit = noise2(weatherClock / AURORA.period, 3.5, 137) * 0.70
+      + noise2(weatherClock / (AURORA.period * 2.4), 8.5, 138) * 0.45;
     state.aurora = ramp(lit, AURORA.from, AURORA.to)
       * ramp(state.night, AURORA.night[0], AURORA.night[1])
       * (1 - s);
@@ -752,14 +740,18 @@ export function createWeather(THREE) {
     // Rate-limited rather than assigned: see `FOG_RATE`. The first frame
     // takes the target whole, so a fresh run opens on the sky it should.
     if (!fogSettled) {
-      state.fogNear = wantNear;
-      state.fogFar = wantFar;
+      airNear = wantNear;
+      airFar = wantFar;
       fogSettled = true;
     } else {
       const step = FOG_RATE * dt;
-      state.fogFar += clampAbs(wantFar - state.fogFar, step);
-      state.fogNear += clampAbs(wantNear - state.fogNear, step * 0.35);
+      airFar += clampAbs(wantFar - airFar, step);
+      airNear += clampAbs(wantNear - airNear, step * 0.35);
     }
+    // An avalanche's own air, over whatever the sky is doing (`setPowder`)
+    powder += (wantPowder - powder) * (1 - Math.exp(-2.2 * dt));
+    state.fogNear = lerp(airNear, Math.min(airNear, 6), powder);
+    state.fogFar = lerp(airFar, Math.min(airFar, 85), powder ** 0.45);
     /* Falling snow follows the dial the whole way down now. The old 0.12
        floor was the always-snowing rule wearing a different hat, and under
        a settled airmass it was the one thing left contradicting a blue
@@ -865,5 +857,8 @@ export function createWeather(THREE) {
   }
 
   update(0);
-  return { state, update, pin, release, triggerStorm };
+  // 0..1: how much powder something near the rider is throwing into the air
+  function setPowder(value) { wantPowder = value; }
+
+  return { state, update, pin, release, triggerStorm, setPowder };
 }

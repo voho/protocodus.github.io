@@ -172,6 +172,11 @@ async function checkControllerHelp(page, pad, mode, profile) {
   }
   // A fresh left-stick deflection and d-pad presses share native menu order.
   await pad.set([], [0, .8]); await pad.set();
+  // The race link, the photo button and the outfits sit between the buttons and the help.
+  for (let stops = 0; stops < 10
+    && await page.evaluate(() => !!document.activeElement.closest('.goals, .race-today, [data-photo]')); stops++) {
+    await pad.press(13);
+  }
   await checkControllerFocus(page, '.control-guide summary');
   await pad.set([0]);
   assert(await page.locator('.control-guide').evaluate(node => node.open), 'A opens native controller help');
@@ -478,8 +483,8 @@ async function fixedWeather(page) {
     patch('  function update(dt) {', '  function update(dt) {\n    if (testStorm !== undefined) dt = 0;');
     patch('    const s = state.storm;', '    state.storm = testStorm ?? state.storm;\n    const s = state.storm;');
     patch('    return state;', '    if (testStorm !== undefined) state.flash = 0;\n    return state;');
-    patch('return { state, update, pin, release, triggerStorm };',
-      'return { state, update, pin, release, triggerStorm, check(tod, storm) { weatherClock = 0; stormCalled = -1; state.cloudX = state.cloudZ = state.cirrusX = state.cirrusZ = 0; testStorm = storm; frozen = tod; pinnedTod = tod; fogSettled = false; return update(0); } };');
+    patch('return { state, update, pin, release, triggerStorm, setPowder };',
+      'return { state, update, pin, release, triggerStorm, setPowder, check(tod, storm) { weatherClock = 0; stormCalled = -1; state.cloudX = state.cloudZ = state.cirrusX = state.cirrusZ = 0; testStorm = storm; frozen = tod; pinnedTod = tod; fogSettled = false; return update(0); } };');
     await route.fulfill({ response, body });
   });
 }
@@ -639,6 +644,12 @@ try {
         await page.route(/\/fun\/alpen\/js\/(config|terrain|backdrop)\.js$/, async route => {
           const file = new URL(route.request().url()).pathname.split('/').pop();
           let body = baseline ? await readFile(process.env.ALPEN_DETAIL_BASE + '/' + file, 'utf8') : await (await route.fetch()).text();
+          // The baseline's hill is from before the halfpipes; the rest of the game asks after them.
+          if (baseline && file === 'terrain.js') {
+            body += '\nexport const PIPE_LIP = 0; export const pipesIn = (a, b, out = []) => { out.length = 0; return out; }; export const pipeAt = () => null;\n';
+          }
+          // …and no village lights in its valleys, whose switch the sky throws
+          if (baseline && file === 'backdrop.js') body = body.replace('uWhiteout: { value: 0 },', '$& uLights: { value: 0 },');
           if (file === 'config.js') {
             assert.equal(body.split('minScale: 0.55').length, 2, 'fixed art quality anchor');
             body = body.replace('minScale: 0.55', 'minScale: 1.0');
