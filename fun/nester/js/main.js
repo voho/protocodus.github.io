@@ -73,7 +73,7 @@ async function boot() {
     announce();
   }
 
-  function start(difficulty, seed, { level = null, kept = null, assisted: helped = false } = {}) {
+  function start(difficulty, seed, { level = null, world, kept = null, assisted: helped = false } = {}) {
     clearTimeout(winTimer);
     try {
       puzzle = level ? generateLevel(level.world, level.index) : generate(difficulty, seed);
@@ -87,7 +87,7 @@ async function boot() {
     releasePointer();
     board?.dispose();
     board = null;
-    themes.pin(level?.world);
+    themes.pin(world);
     sound.setWorld(themes.name);
     board = createBoard(stage, puzzle, { theme: themes.current, fx });
     stage.land(board.group, () => sound.land());
@@ -121,7 +121,7 @@ async function boot() {
     stage.flash('#ffffff', 0.8);
     shell.pop(assisted ? 'Solved!' : 'Perfect!', { x: stage.width / 2, y: stage.height * 0.42 }, true);
     const finished = puzzle;
-    winTimer = setTimeout(() => { if (puzzle === finished && solved) { shell.showWin({ ms, assisted }); announce(); } }, 1600);
+    winTimer = setTimeout(() => { if (puzzle === finished && solved) { shell.showWin({ ms, assisted }); announce(); } }, shell.pause);
   }
 
   /* A tap on a cell: an animal moves in, or out again. */

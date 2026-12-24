@@ -63,7 +63,7 @@ export async function gameHarness(game, puzzle, logic, { failGenerations = 0, st
       return {
         load: (difficulty, seed) => options.onNew(difficulty, seed),
         begin: () => state.begins++, finish: () => { state.finishes++; return 0; },
-        countHint: () => state.hints++, setSize() {}, once: () => false, isFirst: () => false, hat: () => 0, keep: (kept) => { state.kept = structuredClone(kept); }, toast: (text) => state.toasts.push(text),
+        countHint: () => state.hints++, setSize() {}, once: () => false, isFirst: () => false, pause: 1600, hat: () => 0, keep: (kept) => { state.kept = structuredClone(kept); }, toast: (text) => state.toasts.push(text),
         setProgress: (...args) => state.progress.push(args),
         setFeedback: (text) => state.feedback.push(text), clearFeedback: () => state.feedback.push(''),
         setUndoAvailable: (available) => { state.undoAvailable = available; },

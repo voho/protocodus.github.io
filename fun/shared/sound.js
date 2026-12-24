@@ -320,6 +320,8 @@ export function createSound(storageKey) {
       slide({ from: 150, to: 45, duration: 0.24, gain: 0.5 });
       hiss({ duration: 0.12, gain: 0.14, filter: 900, wet: 0.2 });
     },
+    /* The last seconds of a rush. */
+    tick: effect(() => strike(note(4), { gain: 0.12, wet: 0 })),
     pebble: effect(() => { slide({ type: 'triangle', from: 900 + Math.random() * 300, to: 500, duration: 0.05, gain: 0.14 }); }, 5),
     lift: effect(() => {
       hiss({ duration: 0.16, gain: 0.1, filter: 900, sweep: 2600, type: 'highpass' });

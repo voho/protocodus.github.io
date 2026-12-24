@@ -101,7 +101,7 @@ async function boot() {
     shell?.setUndoAvailable?.(!solved && undo.length > 0);
   }
 
-  function start(difficulty, seed, { level = null, kept = null, assisted: helped = false } = {}) {
+  function start(difficulty, seed, { level = null, world, kept = null, assisted: helped = false } = {}) {
     clearTimeout(winTimer);
     try {
       puzzle = level ? generateLevel(level.world, level.index) : generate(difficulty, seed);
@@ -115,7 +115,7 @@ async function boot() {
     cancelSelection();
     board?.dispose();
     board = null;
-    themes.pin(level?.world);
+    themes.pin(world);
     sound.setWorld(themes.name);
     const theme = themes.current;
     board = createBoard(stage, puzzle, { accent: theme.accent, fx, theme });
@@ -161,7 +161,7 @@ async function boot() {
     announce();
     const finished = puzzle;
     clearTimeout(winTimer);
-    winTimer = setTimeout(() => { if (puzzle === finished && solved) { shell.showWin({ ms, assisted }); announce(); } }, 1600);
+    winTimer = setTimeout(() => { if (puzzle === finished && solved) { shell.showWin({ ms, assisted }); announce(); } }, shell.pause);
   }
 
   function place(patch, record = true) {

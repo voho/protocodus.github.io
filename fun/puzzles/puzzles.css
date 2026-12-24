@@ -17,7 +17,7 @@
 
 .icon-btn, .back { width: 56px; height: 56px; min-width: 56px; min-height: 56px; padding: 0; justify-content: center; color: var(--paper); font-size: 1.6rem; font-weight: 700; }
 .icon-btn svg { width: 28px; height: 28px; }
-.icon-btn[aria-pressed="true"][data-action="daily"] { color: var(--accent); border-color: var(--accent); }
+.icon-btn[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
 .icon-btn .speaker, .icon-btn .mute { display: none; }
 [data-mode="effects"] .speaker, [data-mode="off"] .speaker { display: inline; }
 [data-mode="effects"] .notes, [data-mode="off"] .notes, [data-mode="off"] .waves { display: none; }
@@ -75,7 +75,7 @@
 
 .hud-brand { align-items: flex-start; }
 /* The big switcher and tools no longer fit one row on a tablet. */
-@media (max-width: 880px) and (min-height: 521px) {
+@media (max-width: 950px) and (min-height: 521px) {
   .hud-top { display: grid; grid-template-columns: 1fr auto; }
   .hud-tools { grid-column: 1 / -1; justify-content: flex-start; }
   .hud-tools .segmented { margin-right: auto; }
@@ -267,8 +267,16 @@ dialog[data-dialog="win"][open] .card { animation: card-in 420ms var(--ease) bot
 [data-action="new"] .onward, [data-action="new"].next .fresh { display: none; }
 [data-action="new"].next .onward { display: inline; }
 
+.rushing .timer { color: var(--accent); }
+.rushing .timer.low { color: #ff6b6b; }
+/* A rush counts boards where the link to one is. */
+.rushing .share-seed :is(.board-word, [aria-hidden]) { display: none; }
+/* Four round buttons beside the difficulty on a phone. */
+@media (max-width: 420px) { .stars span { padding: 0 6px; } }
+@media (max-width: 380px) { .hud-tools { gap: 3px; } .stars span { padding: 0 5px; } }
+
 /* The hand of the first board; the finger tip is its origin. */
-.hand { position: absolute; left: -30px; top: -9px; width: 68px; transform-origin: 30px 9px; filter: drop-shadow(0 5px 8px rgba(0, 0, 0, 0.45)); }
+.hand { opacity: 0; position: absolute; left: -30px; top: -9px; width: 68px; transform-origin: 30px 9px; filter: drop-shadow(0 5px 8px rgba(0, 0, 0, 0.45)); }
 .hand svg { display: block; fill: #fff; stroke: #26324a; stroke-width: 1.4; stroke-linejoin: round; }
 
 /* ---------- the adventure map ---------- */
@@ -331,3 +339,13 @@ dialog[data-dialog="win"][open] .card { animation: card-in 420ms var(--ease) bot
   .worlds { grid-template-columns: 1fr; }
   .world { padding-top: 140px; }
 }
+
+/* The smallest phones: the open puzzle also shows only its picture. */
+@media (max-width: 350px), (max-width: 820px) and (max-height: 520px) and (min-width: 540px) {
+  .game-switch a[aria-current="page"] { padding: 0 12px; }
+  .game-switch a[aria-current="page"] span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+@media (max-width: 370px) { .stars span { padding: 0 3px; } .stars svg { width: 13px; height: 13px; } }
+@media (max-width: 350px) { .segmented { padding: 1px; } .stars svg { width: 11px; height: 11px; } }
+/* A short phone held sideways picks its boards from the map. */
+@media (max-width: 700px) and (max-height: 520px) and (min-width: 540px) { .hud-tools .stars { display: none; } }

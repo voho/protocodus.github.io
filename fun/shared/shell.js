@@ -6,6 +6,7 @@ import { WORLDS, LEVELS_PER_WORLD, TO_OPEN_NEXT, createJourney } from './journey
 import { createMap } from './map.js';
 
 const DIFFICULTIES = ['easy', 'medium', 'hard'];
+const RUSH_MS = 180000, RUSH_EASY = 3;
 const HATS = ['a party hat', 'a top hat', 'the crown'];
 const HAND = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11.5v-7a1.6 1.6 0 0 1 3.2 0V10l5 .9a2.5 2.5 0 0 1 2 2.8l-.6 4.5a3.2 3.2 0 0 1-3.2 2.8h-3.9a3.2 3.2 0 0 1-2.5-1.2L4.9 15a1.6 1.6 0 0 1 2.4-2.1L9 14.5z"/></svg>';
 
@@ -13,6 +14,7 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo 
   const $ = (selector) => document.querySelector(selector);
   const radios = [...document.querySelectorAll('input[name="difficulty"]')];
   const timerOut = $('[data-timer]');
+  const shareButton = $('[data-action="share"]');
   const seedOut = $('[data-seed]');
   const toast = $('[data-toast]');
   const help = $('[data-dialog="help"]');
@@ -22,6 +24,7 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo 
   const undoButton = $('[data-action="undo"]');
   const feedback = $('[data-feedback]');
   const defaultFeedback = feedback?.textContent || '';
+  const rushButton = $('[data-action="rush"]');
   const dailyButton = $('[data-action="daily"]');
   const canvas = $('#stage');
   const pops = $('[data-pops]');
@@ -37,15 +40,26 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo 
   // `level` is { world, index } on an adventure board and null on a free one.
   let difficulty = 'easy', seed = null, level = null, startedAt = null, elapsed = 0;
   let ticking = false, hints = 0, toastTimer = 0;
+  // A rush: as many boards as three minutes hold. `used` is the time spent on
+  // earlier boards and on hints.
+  let rush = null, rushAgain = false;
   let analyticsStarted = false, analyticsFinished = false;
   const track = (event, parameters = {}) => window.protocodusAnalytics?.track(event, {
-    game_name: storageKey, ...(level ? { game_mode: 'adventure', level: `${level.world}-${level.index + 1}` } : { game_mode: seed === dailySeed() ? 'daily' : 'puzzle', difficulty }), ...parameters,
+    game_name: storageKey, ...(level ? { game_mode: 'adventure', level: `${level.world}-${level.index + 1}` } : { game_mode: rush ? 'rush' : seed === dailySeed() ? 'daily' : 'puzzle', difficulty }), ...parameters,
   });
   const format = (ms) => {
     const seconds = Math.floor(ms / 1000);
     return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
   };
   const now = () => elapsed + (startedAt === null ? 0 : performance.now() - startedAt);
+  const left = () => Math.max(0, RUSH_MS - rush.used - now());
+  const showClock = () => {
+    const text = format(rush ? left() + 999 : now());
+    if (timerOut.textContent === text) return;
+    timerOut.textContent = text;
+    if (rush && left() < 10000) sound.tick();
+    timerOut.classList.toggle('low', Boolean(rush) && left() < 10000);
+  };
   const pauseClock = () => {
     if (startedAt !== null) { elapsed += performance.now() - startedAt; startedAt = null; }
   };
@@ -55,8 +69,8 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo 
   // Four ticks a second keep the clock prompt; only a new second touches the page.
   setInterval(() => {
     if (startedAt === null) return;
-    const text = format(now());
-    if (timerOut.textContent !== text) timerOut.textContent = text;
+    showClock();
+    if (rush && !left()) endRush();
   }, 250);
   const parse = (hash) => {
     const free = /^#(easy|medium|hard)-([a-z0-9]{3,16})$/i.exec(hash);
@@ -65,50 +79,110 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo 
     return step && WORLDS.includes(step[1].toLowerCase()) ? { level: { world: step[1].toLowerCase(), index: step[2] - 1 } } : null;
   };
 
-  function load(nextDifficulty, nextSeed) {
+  function load(nextDifficulty, nextSeed, run = null) {
+    rush = run;
     difficulty = DIFFICULTIES.includes(nextDifficulty) ? nextDifficulty : 'medium';
     seed = nextSeed;
     level = null;
-    store('difficulty', difficulty);
-    open(`#${difficulty}-${seed}`, seed);
+    if (!rush) store('difficulty', difficulty);
+    open(`#${difficulty}-${seed}`, rush ? `${rush.score} solved` : seed);
   }
   function loadLevel(world, index) {
+    rush = null;
     level = { world, index };
     seed = String(index + 1);
     open(`#${world}-${index + 1}`, `${THEMES[world].label} ${index + 1}`);
   }
   function open(hash, name) {
     dropHand();
-    history.replaceState(null, '', hash);
-    store('last', hash);
+    // The boards of a rush leave no trace: the one before it is still the last.
+    if (!rush) { history.replaceState(null, '', hash); store('last', hash); }
     radios.forEach((radio) => { radio.checked = !level && radio.value === difficulty; });
     seedOut.textContent = name;
+    shareButton.disabled = Boolean(rush);
     // A board left unfinished comes back as it was.
     let kept = null;
     try { kept = JSON.parse(read('kept')); } catch { /* nothing sensible stored */ }
     if (kept?.hash !== hash) kept = null;
     startedAt = null; elapsed = kept?.elapsed || 0; ticking = false; hints = kept?.hints || 0;
     analyticsStarted = false; analyticsFinished = false;
-    timerOut.textContent = format(elapsed);
+    document.body.classList.toggle('rushing', Boolean(rush));
+    rushButton?.setAttribute('aria-pressed', String(Boolean(rush)));
+    showClock();
     hintButton.disabled = false;
     const badge = hintButton.querySelector('[data-hints]');
     if (badge) badge.textContent = hints ? String(hints) : '';
     if (undoButton) undoButton.disabled = true;
+    rushAgain = false;
     if (win.open) win.close();
     toast.classList.remove('on');
     if (feedback) feedback.textContent = defaultFeedback;
     dailyButton?.setAttribute('aria-pressed', String(!level && seed === dailySeed()));
     const newLabel = newButton.querySelector('span');
-    if (newLabel) newLabel.textContent = level ? 'Next' : 'New';
+    if (newLabel) newLabel.textContent = level ? 'Next' : rush ? 'Skip' : 'New';
     newButton.classList.toggle('next', Boolean(level));
-    newButton.setAttribute('aria-label', level ? 'Next board' : 'New puzzle');
-    onNew(difficulty, seed, { level, kept: kept?.state || null, assisted: hints > 0 });
+    newButton.setAttribute('aria-label', level ? 'Next board' : rush ? 'Skip this board' : 'New puzzle');
+    onNew(difficulty, seed, { level, world: level?.world || (rush && document.body.dataset.world), kept: kept?.state || null, assisted: hints > 0 });
+  }
+  function openWanted(wanted) {
+    if (wanted.level) loadLevel(wanted.level.world, wanted.level.index);
+    else load(wanted.difficulty, wanted.seed);
   }
   /* On to another board: the next of the adventure, or a fresh free one. */
   function advance() {
+    if (rush) { rushBoard(); return; }
     if (!level) { shell.fresh(); return; }
     const next = journey.next(level.world, level.index);
     loadLevel(next.world, next.index);
+  }
+
+  function startRush() {
+    rush = { used: 0, score: 0, running: false };
+    elapsed = 0; startedAt = null;
+    rushBoard();
+    showToast('Three minutes! Solve as many boards as you can. A hint costs 15 seconds.', 6000);
+  }
+  function rushBoard() {
+    pauseClock();
+    rush.used += elapsed;
+    load(rush.score < RUSH_EASY ? 'easy' : 'medium', randomSeed(), rush);
+    // The clock waits for the first move of the rush, not of every board.
+    if (rush.running) { ticking = true; resumeClock(); }
+  }
+  function endRush() {
+    pauseClock();
+    ticking = false;
+    const { score } = rush, best = Number(read('rush-best')) || 0;
+    if (score > best) store('rush-best', String(score));
+    track('game_end', { result: 'complete', score, duration_seconds: RUSH_MS / 1000 });
+    rush = null;
+    rushAgain = true;
+    if (score) sound.win();
+    document.body.classList.remove('rushing');
+    rushButton?.setAttribute('aria-pressed', 'false');
+    showResult({
+      eyebrow: 'Time is up', title: score ? `${score} board${score === 1 ? '' : 's'} in three minutes!` : 'So close!', big: String(score),
+      stars: score >= 8 ? 3 : score >= 4 ? 2 : score ? 1 : 0,
+      note: score > best ? (best ? `A new record, up from ${best}!` : 'Your first record. Can you beat it?') : best ? `Your record is ${best}.` : 'Your first board is waiting.',
+    });
+  }
+
+  /* The card at the end of a board or a rush. */
+  const solvedTitle = win.querySelector('h2').textContent;
+  function showResult({ eyebrow = 'Solved', title = solvedTitle, big, stars, note }) {
+    win.querySelector('.eyebrow').textContent = eyebrow;
+    win.querySelector('h2').textContent = title;
+    win.querySelector('[data-win-time]').textContent = big;
+    win.querySelector('[data-win-note]').textContent = note;
+    const rating = win.querySelector('[data-win-stars]');
+    rating.setAttribute('data-stars', String(stars));
+    rating.setAttribute('aria-label', `${stars} of 3 stars`);
+    win.querySelector('[data-action="next"] span').textContent = rushAgain ? 'Again' : 'Next';
+    win.querySelector('[data-action="harder"]').hidden = rushAgain || Boolean(level) || difficulty === 'hard';
+    win.querySelector('[data-action="win-map"]').hidden = !level && !rushAgain;
+    win.querySelector('[data-action="stay"]').hidden = rushAgain;
+    win.querySelector('.win-card').style.setProperty('--view', `url(/fun/puzzles/worlds/${document.body.dataset.world}.webp)`);
+    if (!win.open) win.showModal();
   }
 
   function showToast(text, ms = 2600) {
@@ -158,28 +232,35 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo 
     /* True the first time it is asked about `key`, ever. */
     once(key) { if (read(`met-${key}`)) return false; store(`met-${key}`, '1'); return true; },
     /* Keep an unfinished board; null forgets it. */
-    keep(state) { store('kept', state ? JSON.stringify({ hash: location.hash, elapsed: Math.round(now()), hints, state }) : ''); },
+    keep(state) { if (!rush && !rushAgain) store('kept', state ? JSON.stringify({ hash: location.hash, elapsed: Math.round(now()), hints, state }) : ''); },
     fresh: (nextDifficulty = difficulty) => load(nextDifficulty, randomSeed()),
+    /* How long to enjoy a solved board before the next thing happens. */
+    get pause() { return rush ? 700 : 1600; },
     begin() {
       dropHand();
-      if (!analyticsStarted) { analyticsStarted = true; track('game_start'); }
+      if (!analyticsStarted) { analyticsStarted = true; if (!rush?.running) track('game_start'); }
+      if (rush) rush.running = true;
       ticking = true; resumeClock();
     },
     finish() {
       pauseClock(); ticking = false;
-      if (analyticsStarted && !analyticsFinished) {
+      if (analyticsStarted && !analyticsFinished && !rush) {
         analyticsFinished = true;
         track('game_end', { result: 'win', duration_seconds: Math.round(elapsed / 1000), hints_used: hints });
       }
-      timerOut.textContent = format(elapsed);
+      showClock();
       hintButton.disabled = true;
       if (undoButton) undoButton.disabled = true;
       return elapsed;
     },
     restart() {
-      startedAt = null; elapsed = 0; ticking = false;
+      pauseClock();
+      if (rush) rush.used += elapsed;
+      elapsed = 0; ticking = false;
       analyticsStarted = false; analyticsFinished = false;
-      timerOut.textContent = '0:00'; hintButton.disabled = false;
+      showClock();
+      hintButton.disabled = false;
+      if (rush?.running) { ticking = true; resumeClock(); }
     },
     setProgress(done, total, detail = '') {
       if (progress) { progress.max = total; progress.value = done; progress.setAttribute('aria-valuetext', `${done} of ${total}. ${detail}`); }
@@ -189,7 +270,7 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo 
     setFeedback(text) { if (feedback && feedback.textContent !== text) feedback.textContent = text; },
     clearFeedback() { if (feedback && feedback.textContent !== defaultFeedback) feedback.textContent = defaultFeedback; },
     setUndoAvailable(available) { if (undoButton) undoButton.disabled = !available; },
-    countHint() { hints++; const badge = hintButton.querySelector('[data-hints]'); if (badge) badge.textContent = String(hints); },
+    countHint() { hints++; const badge = hintButton.querySelector('[data-hints]'); if (badge) badge.textContent = String(hints); if (rush) { rush.used += 15000; shell.begin(); } },
     toast: showToast,
     /* A word of praise or a score that pops up at `at` (page pixels) and
        floats away; `big` for the rarer, louder ones. */
@@ -203,40 +284,39 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo 
       setTimeout(() => word.remove(), 1200);
     },
     showWin({ ms, assisted }) {
+      if (rush) {
+        rush.score++;
+        rushBoard();
+        shell.pop(String(rush.score), { x: innerWidth / 2, y: innerHeight * 0.4 }, true);
+        return;
+      }
       // Three stars for an unaided solve, two with a hint or two, one beyond.
       const stars = !assisted ? 3 : hints <= 2 ? 2 : 1;
-      const note = win.querySelector('[data-win-note]');
-      win.querySelector('[data-win-time]').textContent = format(ms);
+      let note;
       const hinted = `${hints} hint${hints === 1 ? '' : 's'}`;
       if (level) {
         const { world, index } = level, before = journey.solved(world), hat = journey.hat(world), after = WORLDS[WORLDS.indexOf(world) + 1];
         journey.record(world, index, stars);
         const done = journey.solved(world), place = THEMES[world].label;
-        if (done > before && done === LEVELS_PER_WORLD) note.textContent = `${place} is complete!`;
-        else if (done > before && done === TO_OPEN_NEXT && after) note.textContent = `${THEMES[after].label} is open now!`;
-        else if (journey.hat(world) > hat) note.textContent = `Your buddy in ${place} has earned ${HATS[hat]}!`;
-        else note.textContent = assisted ? `${place} ${index + 1} with ${hinted}. Solve it without for three stars.` : `${place} ${index + 1} · ${journey.worldStars(world)} of ${LEVELS_PER_WORLD * 3} stars here.`;
+        if (done > before && done === LEVELS_PER_WORLD) note = `${place} is complete!`;
+        else if (done > before && done === TO_OPEN_NEXT && after) note = `${THEMES[after].label} is open now!`;
+        else if (journey.hat(world) > hat) note = `Your buddy in ${place} has earned ${HATS[hat]}!`;
+        else note = assisted ? `${place} ${index + 1} with ${hinted}. Solve it without for three stars.` : `${place} ${index + 1} · ${journey.worldStars(world)} of ${LEVELS_PER_WORLD * 3} stars here.`;
       } else {
         const bestKey = `best-${difficulty}`;
         const previous = Number(read(bestKey)) || 0;
         const record = !assisted && (!previous || ms < previous);
         if (record) store(bestKey, String(Math.round(ms)));
         const name = `${difficulty[0].toUpperCase()}${difficulty.slice(1)}`;
-        if (assisted) note.textContent = `${name} · ${hinted}. Best without hints: ${previous ? format(previous) : '—'}.`;
-        else if (record) note.textContent = `${name} · a new best time${previous ? `, down from ${format(previous)}` : ''}!`;
-        else note.textContent = `${name} · best ${format(previous)}.`;
+        if (assisted) note = `${name} · ${hinted}. Best without hints: ${previous ? format(previous) : '—'}.`;
+        else if (record) note = `${name} · a new best time${previous ? `, down from ${format(previous)}` : ''}!`;
+        else note = `${name} · best ${format(previous)}.`;
         if (seed === dailySeed()) {
           const run = countDaily();
-          note.textContent = `Daily puzzle complete${run > 1 ? `, ${run} days in a row` : ''}! ${note.textContent}`;
+          note = `Daily puzzle complete${run > 1 ? `, ${run} days in a row` : ''}! ${note}`;
         }
       }
-      const rating = win.querySelector('[data-win-stars]');
-      rating.setAttribute('data-stars', String(stars));
-      rating.setAttribute('aria-label', `${stars} of 3 stars`);
-      win.querySelector('[data-action="harder"]').hidden = Boolean(level) || difficulty === 'hard';
-      win.querySelector('[data-action="win-map"]').hidden = !level;
-      win.querySelector('.win-card').style.setProperty('--view', `url(/fun/puzzles/worlds/${document.body.dataset.world}.webp)`);
-      if (!win.open) win.showModal();
+      showResult({ big: format(ms), stars, note });
     },
   };
 
@@ -249,17 +329,25 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo 
   win.querySelector('[data-action="win-map"]').addEventListener('click', openMap);
   $('[data-dialog="map"]').addEventListener('close', () => { resumeClock(); focusBoard(); });
   dailyButton?.addEventListener('click', () => { load(difficulty, dailySeed()); focusBoard(); showToast('Today’s puzzle. A fresh challenge every day.'); });
+  rushButton?.addEventListener('click', () => { startRush(); focusBoard(); });
   $('[data-action="reset"]').addEventListener('click', () => { onReset(); focusBoard(); });
   hintButton.addEventListener('click', () => { onHint(); focusBoard(); });
   undoButton?.addEventListener('click', () => { onUndo?.(); focusBoard(); });
   const openHelp = () => { pauseClock(); help.showModal(); };
   $('[data-action="help"]').addEventListener('click', openHelp);
   help.addEventListener('close', () => { resumeClock(); focusBoard(); });
-  win.addEventListener('close', focusBoard);
-  win.querySelector('[data-action="next"]').addEventListener('click', () => { advance(); focusBoard(); });
+  win.addEventListener('close', () => {
+    // After a rush the board from before it returns.
+    if (rushAgain) {
+      if (DIFFICULTIES.includes(read('difficulty'))) difficulty = read('difficulty');
+      openWanted(parse(location.hash));
+    }
+    focusBoard();
+  });
+  win.querySelector('[data-action="next"]').addEventListener('click', () => { if (rushAgain) startRush(); else advance(); focusBoard(); });
   win.querySelector('[data-action="harder"]').addEventListener('click', () => { shell.fresh(DIFFICULTIES[Math.min(2, DIFFICULTIES.indexOf(difficulty) + 1)]); focusBoard(); });
   win.querySelector('[data-action="stay"]').addEventListener('click', () => win.close());
-  $('[data-action="share"]')?.addEventListener('click', async () => {
+  shareButton.addEventListener('click', async () => {
     try { await navigator.clipboard.writeText(location.href); showToast('Puzzle link copied.'); }
     catch { showToast('Copy the address to share this puzzle.'); }
   });
@@ -301,7 +389,6 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo 
     wanted = parse(read('last') || '') || { level: journey.next() };
     if (wanted.level && journey.stars(wanted.level.world, wanted.level.index)) wanted.level = journey.next(wanted.level.world, wanted.level.index);
   }
-  if (wanted.level) loadLevel(wanted.level.world, wanted.level.index);
-  else load(wanted.difficulty, wanted.seed);
+  openWanted(wanted);
   return shell;
 }
