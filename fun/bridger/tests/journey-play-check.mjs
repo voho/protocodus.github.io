@@ -106,6 +106,20 @@ export async function checkJourney(browser, origin) {
     const wild = await page.evaluate(() => bridger.mission.seed);
     await page.click('[data-action="new"]:visible');
     await page.waitForFunction((seed) => bridger.mission.seed.startsWith('v4-') && bridger.mission.seed !== seed, wild);
+    // Every control stays inside the window, with all six tools showing.
+    for (const hash of ['#journey-24', '#medium-v3-abc12']) {
+      await page.evaluate((value) => { location.hash = value; }, hash);
+      await page.waitForFunction((value) => value.endsWith(bridger.mission.seed), hash);
+      for (const [width, height] of [[320, 568], [390, 844], [667, 375], [721, 900], [768, 1024], [820, 1180], [844, 390], [1024, 768]]) {
+        await page.setViewportSize({ width, height });
+        await page.waitForFunction((w) => bridger.view.width === w, width);
+        const outside = await page.evaluate(() => [...document.querySelectorAll('.hud button, .hud .wordmark, .hud .budget')].filter((el) => {
+          const r = el.getBoundingClientRect();
+          return r.width && (r.left < -0.5 || r.right > innerWidth + 0.5 || r.top < -0.5 || r.bottom > innerHeight + 0.5);
+        }).map((el) => el.dataset.action ?? el.className));
+        assert.deepEqual(outside, [], `${width}×${height} ${hash}: every control is inside the window`);
+      }
+    }
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 }
