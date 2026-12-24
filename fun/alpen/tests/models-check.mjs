@@ -2823,5 +2823,7 @@ assert.ok(meshes <= 24, 'resort draw-call budget');
     [4096, 1024], 'the cover map');
   assert.deepEqual(webpSize(await readFile(new URL('assets/textures/backdrop/alps-faces.webp', base))),
     [1024, 1024], 'the relief of the faces');
+  assert.deepEqual(webpSize(await readFile(new URL('assets/textures/clouds/cumulus.webp', base))),
+    [1024, 1024], 'the heaped clouds');
 }
 console.log('All model geometry checks passed.');

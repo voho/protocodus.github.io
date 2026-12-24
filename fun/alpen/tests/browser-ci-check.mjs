@@ -650,6 +650,21 @@ try {
           }
           // …and no village lights in its valleys, whose switch the sky throws
           if (baseline && file === 'backdrop.js') body = body.replace('uWhiteout: { value: 0 },', '$& uLights: { value: 0 },');
+          // …nor the eroded relief, nor a panorama that turns with the lens
+          if (baseline && file === 'backdrop.js') {
+            for (const [from, to] of [
+              ['uWhiteout: { value: 0 },', '$& uFaces: { value: null }, uProbeWindow: { value: probeWindow },'],
+              ['{ sunDir, noise, rockDetail }', '{ sunDir, noise, rockDetail, probeWindow }'],
+              ['uniform float uRef;', '$& uniform vec4 uProbeWindow;'],
+              ['gl_Position = vec4(u * 2.0 - 1.0, v * 2.0 - 1.0,', `u -= uProbeWindow.x;
+                gl_Position = vec4((u - floor(u + 0.5)) * uProbeWindow.y * 2.0,
+                  (v - uProbeWindow.z) * uProbeWindow.w * 2.0 - 1.0,`],
+              ['    setSun,\n', '$&    aimProbe() {},\n'],
+            ]) {
+              assert.equal(body.split(from).length, 2, 'baseline backdrop anchor: ' + from);
+              body = body.replace(from, to);
+            }
+          }
           if (file === 'config.js') {
             assert.equal(body.split('minScale: 0.55').length, 2, 'fixed art quality anchor');
             body = body.replace('minScale: 0.55', 'minScale: 1.0');

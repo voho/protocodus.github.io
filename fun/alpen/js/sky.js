@@ -1687,7 +1687,7 @@ export function createSky(THREE) {
   probeScene.add(probeQuad);
   const probeCamera = new THREE.Camera();
   let probeFormatChecked = false;
-  /* Eight redraws a second, not one a frame. The probe is the whole sky and
+  /* Twelve redraws a second, not one a frame. The probe is the whole sky and
      range at a third of a megapixel of HDR plus two dozen draws, and nothing in it
      moves by a texel between frames: the hour and the cloud drift take
      minutes, and the dome the eye actually sees is still drawn every frame.
@@ -1695,7 +1695,7 @@ export function createSky(THREE) {
      has to follow those frame by frame — and so is a restored context, whose
      targets come back empty. Phones refresh at six; the same exceptions
      still force an immediate update. */
-  const PROBE_EVERY = 1 / (MOBILE_RENDER ? 6 : 8);
+  const PROBE_EVERY = 1 / (MOBILE_RENDER ? 6 : 12);
   let probeAge = Infinity;
   let probeForced = true;
   function refreshProbe() {
