@@ -84,14 +84,14 @@ export function* plantStageSteps(c) {
   }
   // Within reach of a car a bush gives way, a young tree snaps and a grown one stands.
   function tree(x, z, kind, h, widthScale, tint, p, summitY) {
-    const grown = () => grow(x, z, kind, h, widthScale, tint, p, summitY);
+    const grown = (snaps) => grow(x, z, kind, h, widthScale, tint, p, summitY, snaps);
     if (p.offset >= 15 || summitY !== undefined || pavementDistance(x, z, p, L) - p.width / 2 < 0.8) return grown();
     if (h > 2.6 && h < 4.8)
-      return c.knockable({ x, z, radius: 0.2, mass: 12 * h, holds: 1.2 * h, topples: true }, grown);
+      return c.knockable({ x, z, radius: 0.2, mass: 12 * h, holds: 1.2 * h, topples: true }, () => grown(true));
     grown();
     route.obstacles.push(h <= 2.6 ? { x, z, radius: h * 0.3, drag: 1.1 } : { x, z, radius: Math.max(0.2, h * 0.021) });
   }
-  function grow(x, z, kind, h, widthScale, tint, p, summitY) {
+  function grow(x, z, kind, h, widthScale, tint, p, summitY, snaps) {
     const y = summitY ?? route.heightAt(x, z, p.distance);
     const verge = pavementDistance(x, z, p, L) - p.width / 2;
     if (summitY === undefined && verge < 0.8) return;
@@ -107,6 +107,8 @@ export function* plantStageSteps(c) {
     else if (kind.startsWith('silver-fir') && (noise > 0.7 || p.offset < 27))
       species = noise > 0.59 ? 'pine' : 'spruce';
     else if (kind === 'ridge-pine' && noise > 0.27) species = 'pine';
+    // A tree that can fall needs a real trunk and branches, not only a painting.
+    else if (snaps) species = 'spruce';
     // Low skirts need clearance for cars. Use the same width for the near
     // branches, distant silhouette, shadow and baked ground shade.
     const lowCrown = species === 'spruce' || species === 'willow' || species === 'hazel' || !species;
@@ -123,7 +125,7 @@ export function* plantStageSteps(c) {
       const shape = w / (scale * protoWidth);
       const near =
         (p.offset < 34 || summitY !== undefined) &&
-        ((species !== 'hazel' && species !== 'willow') || noise > 0.44);
+        ((species !== 'hazel' && species !== 'willow') || noise > 0.44 || snaps);
       const groundY = y - 0.006 * h;
       if (near) {
         if (!crowns.has(name)) crowns.set(name, treePrototype(species, v));
