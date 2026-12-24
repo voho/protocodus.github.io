@@ -508,6 +508,10 @@ export function createWeather(THREE) {
      it is. */
   let dayClock = 0;
   let weatherClock = 0;
+  let airNear = 0;
+  let airFar = 0;
+  let powder = 0;
+  let wantPowder = 0;
   let fogSettled = false;   // see FOG_RATE: the first frame takes its target whole
   let frozen = null;   // target time of day, if the player has pinned one
   let pinnedTod = START_TOD;
@@ -752,14 +756,18 @@ export function createWeather(THREE) {
     // Rate-limited rather than assigned: see `FOG_RATE`. The first frame
     // takes the target whole, so a fresh run opens on the sky it should.
     if (!fogSettled) {
-      state.fogNear = wantNear;
-      state.fogFar = wantFar;
+      airNear = wantNear;
+      airFar = wantFar;
       fogSettled = true;
     } else {
       const step = FOG_RATE * dt;
-      state.fogFar += clampAbs(wantFar - state.fogFar, step);
-      state.fogNear += clampAbs(wantNear - state.fogNear, step * 0.35);
+      airFar += clampAbs(wantFar - airFar, step);
+      airNear += clampAbs(wantNear - airNear, step * 0.35);
     }
+    // An avalanche's own air, over whatever the sky is doing (`setPowder`)
+    powder += (wantPowder - powder) * (1 - Math.exp(-2.2 * dt));
+    state.fogNear = lerp(airNear, Math.min(airNear, 6), powder);
+    state.fogFar = lerp(airFar, Math.min(airFar, 85), powder ** 0.45);
     /* Falling snow follows the dial the whole way down now. The old 0.12
        floor was the always-snowing rule wearing a different hat, and under
        a settled airmass it was the one thing left contradicting a blue
@@ -865,5 +873,8 @@ export function createWeather(THREE) {
   }
 
   update(0);
-  return { state, update, pin, release, triggerStorm };
+  // 0..1: how much powder something near the rider is throwing into the air
+  function setPowder(value) { wantPowder = value; }
+
+  return { state, update, pin, release, triggerStorm, setPowder };
 }

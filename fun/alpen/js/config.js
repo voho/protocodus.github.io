@@ -2051,6 +2051,12 @@ export const SCORE = {
      it for a fast line are now the same currency, which is the whole of
      the decision this rework exists to create. */
   flowTuckDrain: 0.085,
+  /* Outrunning an avalanche: the flat sum, and what letting it get within a
+     few metres adds to that. */
+  avalanche: 1400,
+  avalancheNerve: 1000,
+  avalancheNerveFrom: 40,   // metres
+  flowAvalanche: 0.25,
   /* A slide pays by the metre, by how it was held, and by what was brought to
      it: spun onto it, spun on it. Riding a whole rail from its mouth to its
      end is worth a quarter again over dropping onto the last of it. */

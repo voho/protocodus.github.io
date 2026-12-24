@@ -119,6 +119,14 @@ kbd {
 .ride-charge[data-lip='ahead'] p { color: var(--ice); opacity: 0.8; }
 .ride-charge[data-lip='ready'] p { color: var(--ice); }
 .ride-charge[data-lip='ready'] .meter > i { background: var(--ice); }
+.ride-alert { position: absolute; left: 50%; bottom: calc(var(--bottom) + 2em); width: min(24em, 60vw); transform: translateX(-50%); text-align: center; font-size: var(--ui-copy); animation: event-in 0.28s var(--ease) both; }
+.ride-alert p { margin-bottom: 8px; }
+.ride-alert span { color: #ffc0a6; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; }
+.ride-alert strong { font-weight: 600; }
+.ride-alert .meter { height: 4px; background: rgba(9, 22, 33, 0.55); }
+.ride-alert .meter > i { background: #ffc0a6; }
+.ride-alert[data-near='true'] span, .ride-alert[data-near='true'] strong { color: #ff8f66; }
+.ride-alert[data-near='true'] .meter > i { background: #ff6b3d; }
 .ride-guide { position: absolute; right: var(--right); top: calc(var(--top) + 9.5em); font-size: var(--ui-copy); color: var(--accent); }
 .ride-hint { position: absolute; left: var(--left); bottom: calc(var(--bottom) + 2.2em); font-size: var(--ui-copy); color: var(--paper); }
 .ride-hint > span > span { margin: 0 9px; color: var(--muted); }

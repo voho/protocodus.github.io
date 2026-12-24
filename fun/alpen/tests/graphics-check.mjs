@@ -425,7 +425,7 @@ weatherSource = weatherSource.replace(/from\s+(['"])(\.\.?\/[^'"]+)\1/g,
   (_, quote, path) => `from ${quote}${new URL(path, weatherURL).href}${quote}`)
   .replace('  let dayClock = 0;', '  let testStorm;\n  let dayClock = 0;')
   .replace('    const s = state.storm;', '    state.storm = testStorm ?? state.storm;\n    const s = state.storm;')
-  .replace('return { state, update, pin, release, triggerStorm };', `return {
+  .replace('return { state, update, pin, release, triggerStorm, setPowder };', `return {
     check(tod, storm) { testStorm = storm; frozen = tod; pinnedTod = tod;
       fogSettled = false; return update(0); }
   };`);
@@ -720,7 +720,7 @@ for (let i = 0; i < 240; i++) retro.updateEffects(1 / 60, false);
       lastPassedGate: { x: 4, z: -153 }, hadStep: true, rearmProps: false, chapterCheck: 0,
       guideAt: () => 0, nearestCenter: () => 0, corridorHalfAt: () => 24, chapterNameAt: () => 'Piste',
       chase: { ...resettable, kick: noop }, spray: { ...resettable, burst: noop },
-      trail: resettable, wildlife: resettable, huts: resettable, rails: resettable, mountainLife: resettable,
+      trail: resettable, wildlife: resettable, huts: resettable, rails: resettable, avalanche: resettable, mountainLife: resettable,
       model: resettable, shading: resettable, terrain: resettable,
       props: { ...resettable, reopenGatesBelow: noop },
       hud: { resetScore: noop, clearBanner: noop, banner: noop },

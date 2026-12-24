@@ -59,6 +59,7 @@ export function createAudio() {
   let scrape = null;
   let grind = null;
   let grindHum = null;
+  let roar = null;
   let snowPan = null;
   let voices = [];
   const oneShots = new Set();
@@ -165,7 +166,9 @@ export function createAudio() {
     // a low resonance for the thing itself. Both silent anywhere else.
     grind = loop(whiteBuf, 'bandpass', 3200, 5.5);
     grindHum = loop(brownBuf, 'bandpass', 320, 7);
-    voices = [rush, whistle, rumble, edge, wash, scrape, grind, grindHum];
+    // The avalanche: all weight, and no edge to it until it is close.
+    roar = loop(brownBuf, 'lowpass', 90, 0.9);
+    voices = [rush, whistle, rumble, edge, wash, scrape, grind, grindHum, roar];
     return true;
   }
 
@@ -378,6 +381,17 @@ export function createAudio() {
     }
   }
 
+  let roarLevel = 0;
+  function avalanche(threat) {
+    if (!started || !ctx || parked || ctx.state !== 'running') return;
+    // Written when it moves: most of a run has no avalanche in it
+    if (Math.abs(threat - roarLevel) < 0.01 && (threat > 0) === (roarLevel > 0)) return;
+    roarLevel = threat;
+    const t = now();
+    roar.gain.gain.setTargetAtTime(threat * threat * 1.5, t, 0.18);
+    roar.filter.frequency.setTargetAtTime(75 + threat * threat * 520, t, 0.25);
+  }
+
   /* --- one-shots ------------------------------------------------------- */
 
   function trackShot(source, gain, start, duration, peak, attack = 0) {
@@ -497,6 +511,7 @@ export function createAudio() {
   return {
     start,
     ambience,
+    avalanche,
     get muted() { return muted; },
     get running() { return started; },
     // Presentation only: the existing gesture retry still owns recovery.
@@ -740,6 +755,21 @@ export function createAudio() {
       else tone(kind === 'steel' ? 1560 : 900, kind === 'steel' ? 1530 : 880, 0.26, 0.05, 'triangle');
     },
 
+    // The slab letting go: a dry report, then the weight starting to move
+    avalancheCrack() {
+      burst(0.10, 2600, 0.30, 'bandpass', 900, 0, whiteBuf);
+      tone(210, 48, 0.30, 0.26, 'triangle');
+      burst(0.7, 420, 0.28, 'lowpass', 90, 0.05);
+      burst(2.6, 150, 0.26, 'lowpass', 60, 0.35, null, 0, 0.6);
+    },
+
+    avalancheEscaped() {
+      for (const [f, at] of [[392, 0], [523.25, 0.09], [659.25, 0.18], [783.99, 0.27], [1046.5, 0.38]]) {
+        tone(f, f, 0.5, 0.15, 'triangle', at);
+        tone(f * 2, f * 2, 0.35, 0.04, 'sine', at + 0.01);
+      }
+    },
+
     thud() {
       burst(0.18, 500, 0.16, 'lowpass', 160);
     },
@@ -754,6 +784,7 @@ export function createAudio() {
       ambienceAt = -Infinity;
       snowContact = null;
       bodyContact = null;
+      roarLevel = 0;
       /* Then stop the whole machine. A paused game used to keep six sources
          looping into gains of zero — the audio thread doing full-time work to
          produce silence — for as long as the curtain was up or the tab was in

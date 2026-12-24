@@ -60,6 +60,7 @@ export function createHud(root) {
         <p class="event-name" data-hud="event-name"></p>
         <p class="event-points" data-hud="event-points" hidden></p>
       </div>
+      <div class="ride-alert" data-hud="alert" hidden><p><span>Avalanche</span> <strong data-hud="alert-gap"></strong></p><i class="meter"><i data-hud="alert-fill"></i></i></div>
       <div class="ride-charge" data-hud="charge" hidden><p data-hud="charge-label">Load the legs</p><i class="meter"><i data-hud="charge-fill"></i></i></div>
       <div class="ride-guide" data-hud="guide" hidden></div>
       <p class="ride-hint" data-hud="hint"><span data-input-help="keyboard"><kbd>A</kbd> <kbd>D</kbd> carve <span>·</span> Hold <kbd>Space</kbd>, release to jump</span><span data-input-help="gamepad"><kbd>Left stick</kbd> carve <span>·</span> Hold <kbd>A</kbd>, release to jump</span></p>
@@ -295,6 +296,15 @@ export function createHud(root) {
       text('event-points', showingBanner ? bannerPoints : '');
       hidden('event-points', !showingBanner || !bannerPoints);
       if (fields.event.dataset.tone !== tone) fields.event.dataset.tone = tone;
+    }
+    const slide = g.avalanche;
+    const chased = slide?.phase === 'chasing';
+    hidden('alert', !chased);
+    if (chased) {
+      text('alert-gap', `${Math.round(slide.gap)} m behind you`);
+      meter('alert-fill', 1 - slide.gap / 72);
+      const near = String(slide.gap < 25);
+      if (fields.alert.dataset.near !== near) fields.alert.dataset.near = near;
     }
     const offset = g.pisteOffset || 0;
     const showGuide = Math.abs(offset) > 0.9 || (g.weather.storm > 0.45 && Math.abs(offset) > 0.4);

@@ -36,6 +36,7 @@ import {
 } from './particles.js';
 import { createTrail } from './trail.js';
 import { createHuts } from './huts.js';
+import { createAvalanche } from './avalanche.js';
 import { createRails, RAIL_STEEL, RAIL_LOG } from './rails.js';
 import { createMountainLife } from './mountainLife.js';
 import {
@@ -436,6 +437,27 @@ const riderShadow = createRiderShadow(THREE, renderer, shading);
 
 const chase = createChaseCamera(THREE, camera);
 const audio = createAudio();
+const avalanche = createAvalanche(THREE, shading, {
+  start() {
+    audio.avalancheCrack();
+    chase.kick(1.2);
+    input.rumble(0.5, 0.2, 420);
+    hud.banner('AVALANCHE', 0, 'bad', { kicker: 'Outrun it', hold: 1.8 });
+  },
+  escaped(s) {
+    const nerve = Math.max(0, 1 - s.closest / SCORE.avalancheNerveFrom);
+    award((SCORE.avalanche + SCORE.avalancheNerve * nerve) * game.combo,
+      'OUTRAN THE AVALANCHE', 'near', { kicker: `Closest ${Math.round(s.closest)} m`, hold: 2.8 });
+    feedFlow(game, SCORE.flowAvalanche);
+    syncCombo();
+    audio.avalancheEscaped();
+    input.rumble(0.4, 0.4, 300);
+  },
+  buried() {
+    rider.fall('avalanche', RIDER.hardImpact);
+  },
+});
+scene.add(avalanche.group);
 const mountainLife = createMountainLife(THREE, scene, shading, spray, audio);
 /* The modelled riders (see riderAssets.js). Both rigs are already drawing
    their procedural selves, so this is a swap and never a wait: the boot
@@ -477,6 +499,7 @@ const game = {
   rider,
   weather: weather.state,
   liveTrick: '',
+  avalanche: null,       // the slide's state while there is one
   gateRun: 0,
   flow: 0,
   flowHold: 0,           // seconds of riding before the surplus starts to fade
@@ -708,6 +731,7 @@ function restart(fullReset = false) {
   wildlife.reset();
   huts.reset();
   rails.reset();
+  avalanche.reset(rider.pos.z);
   mountainLife.reset(rider.pos.z);
   model.reset();
   shading.reset();
@@ -1889,6 +1913,11 @@ function frame(now) {
         weather.triggerStorm();
       }
     }
+    const slide = avalanche.update(dt, rider, camera, game.mode === 'playing');
+    game.avalanche = slide;
+    weather.setPowder(slide.phase === 'falling' ? 0 : slide.threat * 0.85);
+    if (slide.threat > 0) chase.kick(Math.max(0, slide.threat * 0.8 - chase.shake));
+    audio.avalanche(slide.threat);
     const w = weather.update(dt);
     updateWeatherAudio(w);
     retro.setGrade(w, dt);
@@ -2375,7 +2404,7 @@ window.__alpen = {
   // the fall line, which is invisible going straight and 180° out in a carve.
   // Without a handle on it that can only be checked by eye, and it is exactly
   // the class of bug an eye slides over.
-  wildlife, audio, trail, huts, rails, model,
+  wildlife, audio, trail, huts, rails, avalanche, model,
   /* And the handles needed to *drive* the game from here rather than only
      read it. `input` is the live control state, so a carve can be held from
      the console; the three particle systems are the parts of the picture

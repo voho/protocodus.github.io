@@ -181,6 +181,7 @@ const FALL_REASONS = {
   stall: 'STALLED OUT',
   hit: 'CAUGHT AN OBSTACLE',
   npc: 'COLLISION',
+  avalanche: 'BURIED BY THE AVALANCHE',
   land: 'HARD LANDING',
 };
 
