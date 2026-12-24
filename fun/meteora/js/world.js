@@ -231,7 +231,7 @@ export function resetWorld(world, { mission = world.missionDef, loadout = world.
   world.scratch.aiCtx.field = world.field;
   world.scratch.weaponsCtx.field = world.field;
   // A black hole, for the mission that has one (well.js).
-  world.storm = def?.storm ? createStorm() : null;
+  world.storm = def?.storm ? createStorm(def.storm) : null;
   world.race = def?.race ? createRace(def.race) : null;
   world.well = def?.well ? createWell(def.well) : null;
   world.scratch.aiCtx.well = world.well;

@@ -52,11 +52,11 @@ export function createPilotFx(glow) {
   function storm(world, dt) {
     for (const s of world.storm.strikes) {
       // Gathers: sparks run in to a core that swells.
-      const k = 1 - s.left / STORM.warn, [x, y, z] = s.pos;
+      const k = 1 - s.left / s.warn, [x, y, z] = s.pos;
       glow.add(x, y, z, 30 + 120 * k, 0.45, 0.4, 1, 0.5 + 0.7 * k);
       glow.add(x, y, z, 5 + 14 * k, 0.8, 0.85, 1, 3 + 6 * k * Math.random());
       for (let i = 0; i < 14; i++) {
-        const a = i * 2.4, up = 1 - (2 * i + 1) / 14, flat = Math.sqrt(1 - up * up), r = STORM.radius * (1 - (k * 2.5 + i * 0.37) % 1);
+        const a = i * 2.4, up = 1 - (2 * i + 1) / 14, flat = Math.sqrt(1 - up * up), r = s.radius * (1 - (k * 2.5 + i * 0.37) % 1);
         const dx = Math.cos(a) * flat, dz = Math.sin(a) * flat;
         glow.add(x + dx * r, y + up * r, z + dz * r, 1, 0.7, 0.75, 1, 5, dx, up, dz, 18);
       }
@@ -66,10 +66,19 @@ export function createPilotFx(glow) {
       b.age += dt;
       if (b.age > 0.45) { bolts.splice(i, 1); continue; }
       // Struck twice, the second time fainter.
-      const k = b.age < 0.16 ? 1 - b.age / 0.2 : Math.max(0, 0.6 - (b.age - 0.16) / 0.48);
+      // Close by it is held back, so it does not blind.
+      const far = Math.hypot(...b.pos.map((c, i) => c - world.player.ship.pos[i]));
+      const k = (b.age < 0.16 ? 1 - b.age / 0.2 : Math.max(0, 0.6 - (b.age - 0.16) / 0.48)) * Math.min(1, 0.14 + far / 1100);
       lightning(b.from, b.pos, k, 5); lightning(b.pos, b.to, k, 5);
       for (const f of b.forks) lightning(b.pos, f, k, 1.8);
       glow.add(x, y, z, STORM.radius * 1.4, 0.45, 0.5, 1, 1.1 * k);
+    }
+    // What a rod carries crawls over the hull, thicker with every charge.
+    const p = world.player, n = p.alive ? world.storm.rod?.charge ?? 0 : 0;
+    if (n) {
+      const [x, y, z] = p.ship.pos, spot = () => { const a = Math.random() * Math.PI * 2, u = Math.random() * 2 - 1, f = Math.sqrt(1 - u * u) * 9; return [x + Math.cos(a) * f, y + u * 5, z + Math.sin(a) * f]; };
+      for (let i = 0; i < n; i++) lightning(spot(), spot(), 0.5, 0.16);
+      glow.add(x, y, z, 12 + 5 * n, 0.4, 0.5, 1, 0.16 * n);
     }
     sheet.left -= dt; sheet.next -= dt;
     if (sheet.next <= 0) {

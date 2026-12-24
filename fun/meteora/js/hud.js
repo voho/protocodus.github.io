@@ -18,7 +18,7 @@
    secondary banks and the Tender (bottom right), and warnings (top
    centre). Hits, kills, streaks and score pop up where they happen. */
 
-import { STORM } from './storm.js';
+import { ROD } from './storm.js';
 import * as THREE from 'three';
 import { GUNS, PRIMARIES, SECONDARIES } from './loadout.js';
 import { gimbal, leadPoint } from './weapons.js';
@@ -36,7 +36,7 @@ const subName = sub => subsystemName(sub.kind);
 
 const RED = '#ff3b30', RED_DIM = 'rgba(255, 70, 60, 0.5)', GREEN = '#5dff8f', GREEN_DIM = 'rgba(93, 255, 143, 0.45)';
 const INK = 'rgba(225, 235, 248, 0.92)', MUTED = 'rgba(160, 178, 205, 0.75)', DIM = 'rgba(120, 136, 160, 0.6)';
-const LAMP = '#ffd27a';
+const LAMP = '#ffd27a', VOLT = '#a9b0ff';
 const CYAN = '#7fd8ff', AMBER = '#ffb347', YELLOW = '#ffe066';
 const FONT = '"Exo 2", "Space Grotesk", system-ui, sans-serif';
 const TITLE = 'Orbitron, "Exo 2", system-ui, sans-serif';
@@ -819,6 +819,30 @@ export function createHud(canvas) {
     if (q.on && depth > 60) label(race.ghost.by, q.x, q.y - 12 - pixelsFor(camera, 6, depth), 11, 'rgba(127, 216, 255, 0.8)', 600);
   }
 
+  /* With a lightning rod: where the cloud is gathering, a ring that closes as
+     the strike comes, and how much the hull carries. */
+  function rodMarks(world, camera) {
+    const { rod, strikes } = world.storm, p = world.player.ship.pos;
+    for (const s of strikes) {
+      const d = Math.hypot(s.pos[0] - p[0], s.pos[1] - p[1], s.pos[2] - p[2]), q = project(camera, ...s.pos), inside = d < s.radius;
+      const colour = inside ? '#ffffff' : VOLT;
+      if (!q.on) { edgeArrow(q, VOLT, `${s.left.toFixed(0)} s`, 78); continue; }
+      const f = s.left / s.warn;
+      ctx.strokeStyle = colour; ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.arc(q.x, q.y, 20, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * f); ctx.stroke();
+      shadowed(() => label(inside ? 'HOLD HERE' : distanceText(d), q.x, q.y + 33, 12, colour, 600));
+    }
+    const x = w / 2 - 156, y = h - 130;
+    for (let i = 0; i < ROD.max; i++) {
+      const on = i < rod.charge, cx = x + (i - (ROD.max - 1) / 2) * 22;
+      ctx.beginPath();
+      for (const [k, dx, dy] of [[0, 3, -9], [1, -5, 1], [1, 0, 1], [1, -3, 9], [1, 5, -1], [1, 0, -1]]) ctx[k ? 'lineTo' : 'moveTo'](cx + dx, y + dy);
+      ctx.closePath();
+      ctx.fillStyle = on ? VOLT : 'rgba(6, 10, 18, 0.42)'; ctx.fill();
+      if (!on) { ctx.strokeStyle = DIM; ctx.lineWidth = 1; ctx.stroke(); }
+    }
+  }
+
   function warnings(world) {
     const p = world.player, out = [];
     const hullF = p.hull / p.maxHull;
@@ -837,7 +861,7 @@ export function createHud(canvas) {
     }
     if (lockOnUs) out.push([`MISSILE INBOUND${p.flares.count ? ` · ${key('flares')} FLARES` : ''}`, RED, true]);
     if (world.smalls.some(e => e.lance?.charge > 0 && e.brain.target === p)) out.push(['LANCER AIMING · BREAK', '#d79bff', true]);
-    if (world.storm?.strikes.some(s => Math.hypot(s.pos[0] - p.ship.pos[0], s.pos[1] - p.ship.pos[1], s.pos[2] - p.ship.pos[2]) < STORM.radius * 1.4)) out.push(['CHARGE GATHERING · GET CLEAR', '#a9a4ff', true]);
+    if (world.storm && !world.storm.rod && world.storm.strikes.some(s => Math.hypot(s.pos[0] - p.ship.pos[0], s.pos[1] - p.ship.pos[1], s.pos[2] - p.ship.pos[2]) < s.radius * 1.4)) out.push(['CHARGE GATHERING · GET CLEAR', '#a9a4ff', true]);
     for (const [name, n] of torps) out.push([`TORPEDO${n > 1 ? `ES ×${n}` : ''} INBOUND → ${name.toUpperCase()}`, '#ff7a2a', true]);
     if (world.sentries.some(e => e.alive && e.alarmed && !e.folding)) out.push(['DETECTED', RED, false]);
     if (world.leaving) out.push(['LEAVING THE AREA OF OPERATIONS', AMBER, false]);
@@ -1057,6 +1081,9 @@ export function createHud(canvas) {
         case 'lanternReady': this.callout('The Lantern is ready', 'rgba(255, 210, 122, A)'); break;
         case 'lanternDenied': this.callout(`Lantern at ${Math.floor(e.charge)}% · hits, kills and flying close charge it`); break;
         case 'salvage': this.callout(`${SALVAGE[e.kind].name} · ${SALVAGE[e.kind].text.toLowerCase()}`, 'rgba(93, 255, 143, A)'); break;
+        case 'rodCharged': this.callout(e.n === ROD.max ? 'Charged ×3 · the rod is full' : `Charged ×${e.n}`, 'rgba(169, 176, 255, A)'); break;
+        case 'rodGrounded': this.callout('Charge thrown', 'rgba(169, 176, 255, A)'); break;
+        case 'rodBanked': this.callout(`${e.n === 1 ? 'Charge' : `${e.n} charges`} delivered`, 'rgba(93, 255, 143, A)'); break;
         case 'secondWind': this.callout('Second wind · shields restored', 'rgba(127, 216, 255, A)'); break;
         case 'upgrade': this.callout(`${e.name}${e.n > 1 ? ` · level ${e.n}` : ''} fitted`, 'rgba(255, 210, 122, A)'); break;
         case 'bankChange': this.callout(`${SECONDARIES[e.weapon]?.name ?? e.weapon} selected`); break;
@@ -1131,6 +1158,7 @@ export function createHud(canvas) {
         shipPanel(world);
         targetPanel(world, target, range);
         lanternGauge(world);
+        if (world.storm?.rod) rodMarks(world, camera);
         warnings(world);
       }
       if (instruments) {

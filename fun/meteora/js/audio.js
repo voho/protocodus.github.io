@@ -30,6 +30,7 @@
 
 import * as THREE from 'three';
 import { AUDIO } from './config.js';
+import { STORM } from './storm.js';
 import { RATE, doppler, echoes, enginePitch, lockBeepInterval, loops, muffle, synthesizeBank } from './sounds.js';
 
 // The veil's cutoff: clear air, a ship coming apart, and the Lantern's slow time.
@@ -266,8 +267,10 @@ export function createAudio(volume = 0.8) {
       case 'graze': play('graze', { pos: e.pos, gain: 0.8, ref: 14 }); break;
       case 'vortexOpen': play('undertow', { pos: e.pos, gain: 1.1, ref: 380 }); break;
       case 'vortexCollapse': play('bigExplosion', { pos: e.pos, gain: 0.9, rate: 1.35, ref: 300, echoed: 0.6 }); break;
-      case 'stormGather': play('gather', { pos: e.pos, gain: 0.6, ref: 220 }); break;
+      case 'stormGather': play('gather', { pos: e.pos, gain: 0.6, rate: STORM.warn / e.warn, ref: 220 }); break;
       case 'stormStrike': play('thunder', { pos: e.pos, gain: 1.1, ref: 420 }); break;
+      case 'rodCharged': play('power', { gain: 0.6, rate: 0.9 + 0.2 * e.n, bus: cockpit }); break;
+      case 'rodBanked': play('upgrade', { gain: 0.55, bus: cockpit }); break;
       case 'arc': play('arc', { pos: e.to, gain: 0.7, ref: 70 }); break;
       case 'power': play('power', { gain: 0.45, rate: e.to === 'guns' ? 1.2 : e.to === 'engines' ? 1 : e.to === 'shields' ? 0.84 : 0.7, bus: cockpit }); break;
       case 'gate': play(e.last ? 'upgrade' : 'gate', { gain: e.last ? 0.7 : 0.6, rate: e.last ? 1 : 1 + 0.02 * e.i, bus: cockpit }); break;

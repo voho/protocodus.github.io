@@ -18,6 +18,7 @@ import m09 from './missions/m09.js';
 import m10 from './missions/m10.js';
 import training from './missions/training.js';
 import m11 from './missions/m11.js';
+import m12 from './missions/m12.js';
 import { DEFAULT_DIFFICULTY, DIFFICULTIES } from './difficulty.js';
 import { HULLS } from './catalog.js';
 import { PRIMARIES, PLAYER_SECONDARIES, REACTORS, defaultLoadout, normalizeLoadout } from './loadout.js';
@@ -31,7 +32,7 @@ export const MISSIONS = [m01, m02, m03, m04, m05, m06, m07, m08, m09, m10];
    The Well, between the foreman's death and the Narrows. They earn medals,
    commendations and evidence for the case file, but no unlocks, and the
    campaign does not wait for them. */
-export const SPECIAL_OPS = [m11];
+export const SPECIAL_OPS = [m12, m11];
 /* Flight training: flown from the menu, before or between missions; it
    counts for nothing in the campaign. */
 export const TRAINING = training;
@@ -118,6 +119,7 @@ export const COMMENDATIONS = [
   { id: 'gold', name: 'Gold Wing', text: 'Earn a gold medal.', test: r => r.medal === 'gold' },
   { id: 'ace-diff', name: 'Iron Nerve', text: 'Win any mission on Ace.', test: r => r.won && r.difficulty === 'ace' },
   { id: 'well', name: 'Lifeline', text: 'Bring every hulk out of the Well.', test: r => r.won && r.id === 'm11' && r.objectives.some(o => o.id === 'all' && o.state === 'done') },
+  { id: 'rod', name: 'Full of Sky', text: 'Deliver three charges at once in Lightning Rod.', test: r => r.won && !!r.flags?.trio },
   { id: 'mercy', name: 'Long Mercy', text: 'Finish the campaign.', test: r => r.won && r.id === 'm10' },
   { id: 'showman', name: 'Showman', text: 'Ten kills with style in one flight.', test: r => r.stats.styleKills >= 10 },
   { id: 'tenth', name: 'Tenth Wave', text: 'Reach the tenth wave of Survival.', test: r => r.wave >= 10 },

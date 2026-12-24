@@ -255,7 +255,7 @@ test('lightning strips whoever stays by the charge, Harrow or not, and nobody el
   const p = w.player, by = spawn(w, 'thorn', { team: 1, pos: [0, 0, -4000] }), clear = spawn(w, 'thorn', { team: 1, pos: [0, 1200, -4000] });
   w.storm.next = Infinity;
   for (const e of [by, clear]) e.brain = null;
-  w.storm.strikes.push({ pos: p.ship.pos.map((c, k) => c + (k === 0 ? 100 : 0)), left: 0.5 }, { pos: [0, 0, -3900], left: 0.5 });
+  w.storm.strikes.push({ pos: p.ship.pos.map((c, k) => c + (k === 0 ? 100 : 0)), left: 0.5, radius: 190 }, { pos: [0, 0, -3900], left: 0.5, radius: 190 });
   const hull = p.hull;
   fly(w, {}, 0.4);
   assert.equal(p.hull, hull);

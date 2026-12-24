@@ -185,6 +185,31 @@ test('the case file opens a mission at a time, its hidden clues only for those w
   for (const m of [...MISSIONS.slice(1), ...SPECIAL_OPS]) assert.ok(RECAPS[m.id]?.(() => true)?.length > 40, m.id);
   assert.notEqual(RECAPS.m09(() => true), RECAPS.m09(() => false));
 });
+test('Lightning Rod: a strike charges the ship and hurts nothing of the Watch; a charge is delivered, kills a Thorn or darkens a Warden', () => {
+  const fly = () => { const w = createWorld({ seed: 1, mission: missionById('m12'), loadout: missionById('m12').recommend, difficulty: 'pilot' }); startRun(w); return w; };
+  const until = (w, type, seconds = 2) => { for (let i = 0; i < 120 * seconds; i++) { stepWorld(w, IDLE, DT); const e = drainEvents(w).find(x => x.type === type); if (e) return e; } return null; };
+  const beside = (w, d) => w.player.ship.pos.map((c, i) => c + (i === 1 ? d : 0));
+  let w = fly(), p = w.player;
+  const hull = p.hull;
+  w.storm.strikes.push({ pos: [...p.ship.pos], left: 0.1, warn: 5, radius: 260 });
+  assert.equal(until(w, 'rodCharged')?.n, 1);
+  assert.equal(p.hull, hull);
+  assert.ok(w.mission.wing.every(e => e.hull === e.maxHull), 'the wing flies grounded');
+  p.ship.pos = beside({ player: w.byId.get(w.storm.rod.bank) }, 250);
+  w.storm.rod.charge = 3;
+  assert.equal(until(w, 'rodBanked')?.n, 3);
+  assert.deepEqual([w.storm.rod.charge, w.mission.m.done('trio')], [0, true]);
+  w = fly();
+  const thorn = w.mission.m.spawn('thorn', { team: 1, pos: beside(w, 120) });
+  w.storm.rod.charge = 2;
+  assert.equal(until(w, 'rodGrounded')?.id, thorn.id);
+  assert.deepEqual([thorn.alive, w.storm.rod.charge], [false, 1]);
+  const warden = w.mission.m.spawn('warden', { team: 1, pos: beside(w, 400) });
+  assert.equal(until(w, 'rodGrounded')?.id, warden.id);
+  assert.ok(warden.frozen && warden.shield < 1 && warden.alive);
+  for (let i = 0; i < 120 * 7; i++) stepWorld(w, IDLE, DT);
+  assert.equal(warden.frozen, false, 'it wakes again');
+});
 test('the campaign is ten missions; a special operation opens on its own, unlocks nothing and is not waited for', () => {
   assert.equal(MISSIONS.length, 10);
   assert.deepEqual(MISSIONS.map(m => m.number), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);

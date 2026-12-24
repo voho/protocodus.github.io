@@ -6,8 +6,9 @@ convoys, scout a sleeping enemy, break seeded asteroids, hold a station
 while it is evacuated, guard the old carrier through an eclipse, cut a
 line of haulers in open space, crack a capital ship's reactor in a fleet
 assault and, at the end, keep a colony ark alive through the last battle
-until it can jump. Between them, a special operation: pull survivors out
-of a convoy falling into a black hole. Flight training first, if you like.
+until it can jump. Between them, two special operations: carry
+lightning home on your own hull, and pull survivors out of a convoy falling
+into a black hole. Flight training first, if you like.
 [Play it](index.html) — no installation, no account.
 
 ## The story
@@ -165,6 +166,7 @@ print your keys.
 | 8 | Heart of the Mother | A fleet assault: bring down a Mother's shields past her corvettes, crack her reactor, get clear. |
 | 9 | The Narrows | Screen the last convoy out of Stefanos. Scan a suspicious manifest early to seal an infiltrator's launch doors and authorize fleet support. |
 | 10 | Long Mercy | The last battle: every ship the belt has left against everything the Vanguard sends, until the ark can jump. |
+| ✦ | Lightning Rod | *Special operation, open once Mission 6 is won.* Fly into the lightning, not away from it: catch up to three charges on your hull and bring them to the *Amphora*, or throw one at whatever comes close. |
 | ✦ | The Well | *Special operation, open once Mission 8 is won.* A convoy dropped on a black hole: match each falling hulk and latch a rescue beacon before it reaches the horizon — and do not go below your point of no return. |
 
 Special operations sit outside the ten: the campaign does not wait for
@@ -220,7 +222,7 @@ asteroid field: the mission's ships and objectives define the space.
 Each mission has primary objectives, bonus objectives (which raise the
 medal from bronze to silver to gold) and a score from kills, streaks,
 objectives, time and difficulty. Wins unlock the rest of the armoury in
-story order, and twenty-five commendations reward particular feats; the
+story order, and twenty-six commendations reward particular feats; the
 score adds up to a rank, from Cadet to Wing Commander. A wingmate killing
 a target you designated earns 40% of its base score as a command assist,
 without counting as a personal kill or extending your streak. Three such
@@ -321,7 +323,8 @@ tighter timers, more guns finished on the Mother, older seeds.
 - **Sectors** (`js/sectors.js`): Sector Seven; the storm front, where
   lightning gathers in plain sight and then strikes whoever is near it, on
   either side; the Deep, dark and full of rock; and the rim of the Well,
-  where everything falls.
+  where everything falls. In Lightning Rod the player is the conductor
+  (`js/storm.js`, the rod): a strike caught is a charge carried.
 - **The cockpit view** (C) sits you inside a canopy (`js/cockpit.js`): its
   lamps turn amber for a missile, red for a failing hull and gold for the
   Lantern, and the glass cracks as the hull goes.
@@ -456,8 +459,8 @@ it texture bakes; the previews want a GPU, so run it outside a sandbox):
 The simulation — flight, the belt, weapons, AI pilots, turrets, combat,
 detection, the Tender, missions and the campaign — imports nothing from
 three.js and runs in Node at a fixed 120 Hz. Missions are generator
-scripts (`js/missions/m01.js` … `m10.js`, the special operation `m11.js`
-and `training.js`) over a small mission API, so each one can be played
+scripts (`js/missions/m01.js` … `m10.js`, the special operations `m11.js`
+and `m12.js`, and `training.js`) over a small mission API, so each one can be played
 headless. Where each mission
 happens — sky, light and dust — is in `js/environments.js`; the case file
 and the "previously" lines are in `js/story.js`. Run the checks from `fun/meteora`:
