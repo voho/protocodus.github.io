@@ -29,22 +29,23 @@ export function createAtlas(root) {
       <canvas width="960" height="300" aria-hidden="true"></canvas>
       <header><h3>${region.name}</h3><p>${region.note}</p><span class="region-stars" data-region="${r}"></span></header>
       <svg class="route" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="${road}S98 50 104 50"/><path d="${road}S98 50 104 50"/></svg>
-      <ol>${levels.map((level, i) => `<li style="--x:${x(i)}%;--y:${stopHeight(i)}%"><button type="button" data-level="${level.index}" data-analytics-ignore><b>${level.index + 1}</b><span class="lock">${LOCK}</span><span data-stars></span></button><span class="stop-name">${level.name}</span></li>`).join('')}</ol>
+      <ol>${levels.map((level, i) => `<li style="--x:${x(i)}%;--y:${stopHeight(i)}%"><button type="button" data-level="${level.index}" data-analytics-ignore><b>${level.index + 1}</b><span class="lock">${LOCK}</span><span data-stars></span></button><span class="stop-name">${level.name}<small></small></span></li>`).join('')}</ol>
     </section>`;
   }).join('');
   root.querySelectorAll('canvas').forEach((canvas, i) => paintRegion(canvas, FACES[i]));
 
   return {
-    refresh(currentSeed) {
+    refresh(currentSeed, loadOf) {
       const next = nextLevel(LEVELS);
       for (const button of root.querySelectorAll('[data-level]')) {
-        const level = LEVELS[button.dataset.level], open = unlocked(LEVELS, level.index), { stars, best } = progressOf(level.seed);
+        const level = LEVELS[button.dataset.level], open = unlocked(LEVELS, level.index), { stars, best } = progressOf(level.seed), load = loadOf(level.seed);
         button.disabled = !open;
         button.classList.toggle('cleared', cleared(level.seed));
         button.classList.toggle('next', level === next);
         button.toggleAttribute('aria-current', level.seed === currentSeed);
         button.querySelector('[data-stars]').innerHTML = open ? starRow(stars) : '';
-        const facts = [VEHICLES[level.vehicle].name, `${spanMetres(level)} m`, level.hazard && HAZARDS[level.hazard.kind], best && `best $${best.toLocaleString('en-US')}`].filter(Boolean).join(', ');
+        const facts = [VEHICLES[level.vehicle].name, `${spanMetres(level)} m`, level.hazard && HAZARDS[level.hazard.kind], best && `best $${best.toLocaleString('en-US')}`, load && `carried ${load} times the weight`].filter(Boolean).join(', ');
+        button.nextElementSibling.querySelector('small').textContent = load ? `held ${load}×` : '';
         button.title = open ? `${level.name}: ${facts}` : 'Finish earlier rivers to open this one';
         button.setAttribute('aria-label', `Level ${level.index + 1}, ${level.name}. ${facts}. ${open ? `${starCount(level.seed)} of 3 stars` : 'Locked'}.`);
       }

@@ -8,7 +8,7 @@ import { createView, draw, stressColor, anchorHalfSize, jointRadius, beamWidth, 
 import { mirrorMember, mirrorPoint, moveJoint, designText, readDesign } from './edit.js';
 import { openSurvey, hasSurvey, newRiverSeed, dailySeed, levelOf } from './survey.js';
 import { LEVELS, REGIONS, SOLID, starsFor } from './journey.js';
-import { cleared, nextLevel, progressOf, recordResult } from './progress.js';
+import { cleared, dailyStreak, nextLevel, progressOf, recordDaily, recordResult } from './progress.js';
 import { drawPostcard, savePostcard, takePicture } from './postcard.js';
 import { createAtlas, starRow } from './atlas.js';
 import { createSound } from './sound.js';
@@ -778,6 +778,8 @@ function stepTest(dt) {
     }
   }
   sound.weather(!document.hidden && !sim.settled, sim.push);
+  // Animals keep quiet in a storm and once the bridge comes down.
+  if (sim.car.state === 'driving' && !sim.push && Math.random() < dt * 0.45) sound.wildlife(document.body.dataset.theme);
   if (sim.push?.wind && sim.push.gust > 0.75 && sim.time - lastBolt > 5) {
     lastBolt = sim.time;
     if (!reducedMotion.matches) bolt = { age: 0, seed: Math.floor(Math.random() * 200) };
@@ -897,6 +899,10 @@ function finishTest(result) {
       toast(`It works! But it costs ${money(cost)}, which is ${money(cost - mission.budget)} over budget. Try a cheaper shape.`, true, 5200);
       return;
     }
+    if (!mission.level) {
+      const days = seed === dailySeed() ? recordDaily(seed, yesterdaySeed()) : 0;
+      $('[data-win-eyebrow]').textContent = !days ? 'It made it' : `River of the day${days > 1 ? ` · ${days} days in a row` : ''}`;
+    }
     const { best } = progressOf(seed), own = !borrowed.has(members);
     if (mission.level) showStars(cost, own);
     track('game_end', { result: 'win', score: mission.budget - cost, duration_seconds: Math.round((performance.now() - startedAt) / 1000), hints_used: own ? 0 : 1 });
@@ -938,11 +944,14 @@ let sharpness = 2, lag = 0;
 function resize() {
   const ratio = Math.min(window.devicePixelRatio || 1, sharpness);
   const width = Math.round(innerWidth * ratio), height = Math.round(innerHeight * ratio);
-  if (canvas.width !== width) canvas.width = labelCanvas.width = width;
-  if (canvas.height !== height) canvas.height = labelCanvas.height = height;
+  if (canvas.width !== width) canvas.width = width;
+  if (canvas.height !== height) canvas.height = height;
+  // Words stay readable when the picture gets softer than the screen.
+  const letters = Math.max(ratio, Math.min(window.devicePixelRatio || 1, 1));
+  labelCanvas.width = Math.round(innerWidth * letters); labelCanvas.height = Math.round(innerHeight * letters);
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   ctx.imageSmoothingQuality = 'high';
-  labelCtx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  labelCtx.setTransform(letters, 0, 0, letters, 0, 0);
   if (!mission) return;
   const footer = $('.hud-bottom');
   const splitControls = getComputedStyle(footer).display === 'contents';
@@ -1003,7 +1012,10 @@ function frame(now) {
   frameId = null;
   const dt = Math.min(0.1, (now - last) / 1000);
   lag += (dt - lag) * 0.03;
-  if (lag > 0.03 && canvas.width > innerWidth * 1.01 && dt < 0.1) { sharpness = sharpness > 1.5 ? 1.5 : 1; lag = 0; resize(); }
+  if (lag > 0.03 && dt < 0.1) {
+    const softer = [1.5, 1, 0.75].find((ratio) => ratio < Math.min(window.devicePixelRatio || 1, sharpness));
+    if (softer) { sharpness = softer; lag = 0; resize(); }
+  }
   last = now;
   time += dt;
   const paused = help.open || confirmDialog.open || map.open;
@@ -1090,13 +1102,20 @@ function confirmThen(title, text, ok, run) {
   confirmDialog.showModal();
 }
 
+function yesterdaySeed() {
+  const day = new Date();
+  day.setDate(day.getDate() - 1);
+  return dailySeed(day);
+}
 function openMap() {
   cancelDrag();
+  const streak = dailyStreak(dailySeed(), yesterdaySeed());
+  $('[data-daily]').textContent = `River of the day${streak.done ? ' ✓' : ''}${streak.days > 1 ? ` · ${streak.days} days` : ''}`;
   if (win.open) win.close();
   sound.engine(false);
   sound.weather(false);
   atlas ??= createAtlas($('[data-regions]'));
-  $('[data-map-total]').textContent = `${atlas.refresh(seed)} of ${LEVELS.length * 3} stars`;
+  $('[data-map-total]').textContent = `${atlas.refresh(seed, (river) => read(`load-${river}`))} of ${LEVELS.length * 3} stars`;
   map.showModal();
   atlas.focus();
 }

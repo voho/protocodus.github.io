@@ -339,6 +339,7 @@ body:not(.journey) [data-journey-only], .journey [data-free-only] { display: non
 .region li .star-row svg { opacity: 0.75; fill: #101a26; }
 .region li .star-row .on svg { opacity: 1; fill: #ffc42e; }
 .stop-name { position: absolute; top: 31px; width: 116px; margin-left: -58px; font-size: 0.82rem; font-weight: 600; line-height: 1.15; text-align: center; }
+.stop-name small { display: block; color: #ffd469; font-size: 0.74rem; font-weight: 600; }
 @keyframes beckon { 50% { box-shadow: 0 4px 10px rgba(6, 12, 20, 0.4), 0 0 0 9px rgba(255, 196, 46, 0.32); } }
 .map-foot { display: flex; align-items: center; gap: 10px; padding: 12px 18px 14px 24px; border-top: 1px solid var(--line); }
 .map-foot p { flex: 1; font-size: 0.88rem; }

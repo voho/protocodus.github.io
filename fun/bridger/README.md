@@ -22,6 +22,7 @@ triangles, steel and cable, stone arches and snow, wind, then earthquakes and a 
   Moving one or changing its material means buying it (`isOld` in `js/mission.js`).
 - **Replay.** After a collapse, Replay runs the same crossing again from just before the
   first beam broke, slowly and close up, with that beam's strain beside it.
+- **River of the day.** Crossing it on days in a row builds a streak, shown on the map.
 - **Postcard.** The game takes a picture as the vehicle passes mid-river. The win card
   shows it, and a press saves it as a PNG (`js/postcard.js`).
 - **Break it.** After a win, the same vehicle crosses again with more and more weight on

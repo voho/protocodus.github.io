@@ -104,6 +104,52 @@ export function createSound() {
       freq: ratio * detune, duration: decay / (1 + i * 0.6), gain: gain * level, at,
     }));
   };
+  // Calls are a few gliding whistles or pulses, kept well under the engine.
+  const animals = {
+    songbird({ output, gain }) {
+      const key = 2300 + Math.random() * 1100, notes = 3 + Math.floor(Math.random() * 5);
+      for (let i = 0, at = 0; i < notes; i++, at += 0.09 + Math.random() * 0.09) {
+        const freq = key * [1, 1.125, 1.25, 1.5][Math.floor(Math.random() * 4)];
+        tone({ freq, to: freq * (Math.random() < 0.5 ? 1.22 : 0.82), duration: 0.09, attack: 0.018, gain: 0.03 * gain, at, output });
+      }
+    },
+    cuckoo({ output, gain }) {
+      for (const at of [0, 0.95]) for (const [freq, wait] of [[698, 0], [554, 0.3]]) tone({ freq, to: freq * 0.98, duration: 0.3, attack: 0.05, gain: 0.035 * gain, at: at + wait, output });
+    },
+    hawk({ output, gain }) {
+      tone({ type: 'triangle', freq: 2900, to: 1750, duration: 0.95, attack: 0.05, gain: 0.02 * gain, output });
+      noise({ filter: 2900, to: 1800, type: 'bandpass', q: 9, duration: 0.95, attack: 0.05, gain: 0.05 * gain, output });
+    },
+    raven({ output, gain }) {
+      for (const at of [0, 0.34, 0.68]) {
+        tone({ type: 'sawtooth', freq: 430, to: 330, duration: 0.22, attack: 0.03, gain: 0.03 * gain, at, output });
+        noise({ filter: 1300, type: 'bandpass', q: 3, duration: 0.2, attack: 0.03, gain: 0.12 * gain, at, output });
+      }
+    },
+    cricket({ output, gain }) {
+      for (let chirp = 0; chirp < 4; chirp++) for (let i = 0; i < 3; i++) tone({ freq: 4300, duration: 0.03, attack: 0.008, gain: 0.03 * gain, at: chirp * 0.36 + i * 0.045, output });
+    },
+    owl({ output, gain }) {
+      for (const [at, duration] of [[0, 0.22], [0.36, 0.16], [0.56, 0.6]]) tone({ freq: 370, to: 340, duration, attack: 0.06, gain: 0.05 * gain, at, output });
+    },
+    gull({ output, gain }) {
+      for (let i = 0; i < 4; i++) tone({ type: 'triangle', freq: 1500 - i * 40, to: 980, duration: 0.26, attack: 0.04, gain: 0.045 * gain, at: i * 0.3, output });
+    },
+    frog({ output, gain }) {
+      for (let i = 0; i < 7; i++) tone({ type: 'triangle', freq: 620, to: 780, duration: 0.05, attack: 0.012, gain: 0.03 * gain, at: i * 0.075, output });
+    },
+    cicada({ output, gain }) {
+      for (let i = 0; i < 26; i++) noise({ filter: 4600, type: 'bandpass', q: 6, duration: 0.04, attack: 0.012, gain: 0.14 * gain * Math.sin((i + 1) / 27 * Math.PI), at: i * 0.05, output });
+    },
+    bell({ output, gain }) {
+      for (const at of [0, 1.1]) for (const [ratio, level, duration] of [[1, 1, 2.2], [2.4, 0.5, 1.2], [3.9, 0.2, 0.6]]) tone({ freq: 392 * ratio, duration, gain: 0.03 * gain * level, at, output });
+    },
+  };
+  const WILDLIFE = {
+    mesa: ['hawk', 'cricket'], snow: ['raven'], night: ['cricket', 'owl', 'cricket'], forest: ['songbird', 'cuckoo'],
+    sandstone: ['hawk', 'songbird'], dunes: ['hawk', 'cicada'], city: ['bell', 'cricket'], desert: ['cicada', 'hawk'],
+    meadow: ['songbird', 'cuckoo'], 'tropical-island': ['gull'], jungle: ['frog', 'songbird', 'cicada'], 'canadian-forest': ['songbird', 'raven'],
+  };
   const WOOD = [[175, 0.8], [382, 0.5], [917, 0.32], [1570, 0.1]];
   const STONE = [[128, 0.9], [301, 0.55], [742, 0.3], [1190, 0.12]];
   const STEEL = [[233, 0.65], [536, 0.35], [859, 0.47], [872, 0.24], [2180, 0.22], [3270, 0.1]];
@@ -434,6 +480,17 @@ export function createSound() {
       air.wind.gain.gain.setTargetAtTime(0.02 + 0.34 * gust * gust, now, 0.18);
       air.wind.filter.frequency.setTargetAtTime(330 + 520 * gust, now, 0.22);
       air.quake.gain.gain.setTargetAtTime(1.5 * (push?.swell ?? 0), now, 0.08);
+    },
+    /* One call from whatever lives in this landscape. */
+    wildlife(theme) {
+      const c = enabled && ensure();
+      if (!c) return;
+      const calls = WILDLIFE[theme] ?? ['songbird'], call = calls[Math.floor(Math.random() * calls.length)];
+      const far = c.createBiquadFilter(), side = c.createStereoPanner();
+      far.frequency.value = 5200;
+      side.pan.value = Math.random() * 1.6 - 0.8;
+      far.connect(side).connect(mix);
+      animals[call]({ output: far, gain: 0.8 + Math.random() * 0.7 });
     },
     launch() {
       noise({ duration: 4.4, gain: 0.5, filter: 130, to: 420, at: 0, attack: 0.7 });

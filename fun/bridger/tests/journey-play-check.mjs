@@ -100,6 +100,13 @@ export async function checkJourney(browser, origin) {
     await page.locator('[data-level="1"]').click();
     await page.waitForFunction(() => bridger.mission.seed === 'journey-2');
 
+    assert.deepEqual(await page.evaluate(async () => {
+      const { recordDaily, dailyStreak } = await import('./js/progress.js');
+      const days = [recordDaily('d1', 'd0'), recordDaily('d1', 'd0'), recordDaily('d2', 'd1'), dailyStreak('d3', 'd2').days, dailyStreak('d9', 'd8').days, recordDaily('d9', 'd8')];
+      localStorage.removeItem('bridger-daily');
+      return days;
+    }), [1, 1, 2, 2, 0, 1], 'the river of the day counts days in a row');
+
     // Zooming keeps the pointer on the same spot and the whole river is one press away.
     const spot = await at(1, 1), wide = await page.evaluate(() => bridger.view.scale);
     await page.mouse.move(...spot);
