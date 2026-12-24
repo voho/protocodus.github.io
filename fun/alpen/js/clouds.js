@@ -84,8 +84,8 @@ const FRAG = `
     vec2 at = vUv * vec2(3.0, 6.0) + vec2(vSeed + uTime * 0.0012, vSeed * 3.7);
     float fray = texture2D(uFray, at).g * 0.6 + texture2D(uFray, at * 3.3 + 0.4).r * 0.4;
     // read a few mips down as well, so it thins out rather than being cut
-    float soft = mix(t.a, texture2D(uCumulus, vUv, 3.5).a, 0.65);
-    float a = smoothstep(fray * 0.85, fray * 0.85 + 0.55, soft) * vShow;
+    float soft = mix(t.a, texture2D(uCumulus, vUv, 3.5).a, 0.35);
+    float a = smoothstep(fray * 0.9 - 0.10, fray * 0.9 + 0.55, soft) * vShow;
     if (a < 0.01) discard;
     float open = (t.r + t.g + t.b) * 0.3333;
     float lit = dot(t.rgb, vShare) + max(vFront, 0.0) * (0.35 + 0.65 * open) * 0.8;

@@ -191,6 +191,17 @@ const VERT_VIEW = `
    It is written to keep every operand small enough that `mediump` is honest,
    because half the devices that will run this declare exactly that. */
 export const SKY_GLSL = `
+/* THE LIGHT ROUND THE SUN. Low down, its light comes through so much air that
+   a whole quarter of the sky is warm with it. High up there is little to
+   catch it: a small white blaze and a faint brightening round that. The wide
+   warm one, laid over the blue of a midday sky, only made grey of it. */
+vec3 n64Aureole(float lobe, float sunUp, vec3 glow) {
+  float low = pow(lobe, 7.0) * 0.85 + pow(lobe, 2.0) * 0.14;
+  float high = pow(lobe, 3.0) * 0.08 + pow(lobe, 14.0) * 0.26
+    + pow(lobe, 90.0) * 0.50 + pow(lobe, 700.0) * 1.1;
+  vec3 white = dot(glow, vec3(0.30, 0.55, 0.15)) * vec3(1.02, 1.0, 0.98);
+  return mix(glow * low, mix(glow, white, 0.75) * high, smoothstep(0.30, 0.46, sunUp));
+}
 float n64Hash(vec2 p) {
   // The field wraps at 64 cells, which is both a tiling that nobody will find
   // in a sky and the thing that keeps every operand below in single or double
@@ -358,7 +369,7 @@ vec3 n64SkyReflect(vec3 dir) {
     smoothstep(0.10, 0.52, up)
   );
   float lobe = max(0.0, dot(dir, uSunDir));
-  c += uSkyGlow * (pow(lobe, 7.0) * 0.85 + pow(lobe, 2.0) * 0.14)
+  c += n64Aureole(lobe, uSunDir.y, uSkyGlow)
     * uGlowStrength * (1.0 - smoothstep(0.1, 0.75, up) * 0.55);
   return c;
 }`;

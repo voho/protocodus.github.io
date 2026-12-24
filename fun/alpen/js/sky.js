@@ -881,7 +881,7 @@ const DOME_FRAG = `
     // One dot product of atmosphere: the sky is brighter and warmer near
     // whatever is lighting it, and the effect is strongest at the horizon
     float lobe = max(0.0, dot(dir, uSunDir));
-    c += uGlow * (pow(lobe, 7.0) * 0.85 + pow(lobe, 2.0) * 0.14)
+    c += n64Aureole(lobe, uSunDir.y, uGlow)
        * uGlowStrength * (1.0 - smoothstep(0.1, 0.75, up) * 0.55);
     /* High cirrus, above the deck.
 
