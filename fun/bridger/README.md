@@ -41,8 +41,9 @@ triangles, steel and cable, stone arches and snow, wind, then earthquakes and a 
 - **Hazards.** Snow adds weight to every member that is level enough to hold it. Wind
   pushes and lifts the bridge in gusts. An earthquake shakes everything in bursts.
 - **Free rivers.** The map also has a random river, with a choice of budget, a river of
-  the day that is the same for everyone, and wild rivers with any vehicle and any weather
-  ([`js/wild.js`](js/wild.js), proven by [this tool](tools/bake-wild.mjs)).
+  the day that is the same for everyone, and wild rivers with any vehicle, any weather
+  and now and then a drawbridge ([`js/wild.js`](js/wild.js), proven by
+  [this tool](tools/bake-wild.mjs)).
 
 [`js/journey.js`](js/journey.js) describes the levels.
 [The bake tool](tools/bake-journey.mjs) picks each river, searches for a cheap bridge

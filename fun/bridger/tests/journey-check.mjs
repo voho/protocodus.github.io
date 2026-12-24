@@ -36,14 +36,14 @@ for (const level of LEVELS) {
 const kinds = new Set();
 for (let i = 0; i < 80; i++) {
   const seed = `v4-check${i}`, wild = wildMission(['easy', 'medium', 'hard'][i % 3], seed);
-  kinds.add(wild.vehicle).add(wild.hazard?.kind ?? 'calm');
+  kinds.add(wild.vehicle).add(wild.hazard?.kind ?? 'calm').add(wild.lift ? 'drawbridge' : 'fixed');
   assert.ok(wild.pool.length > 0, `${seed}: has a hint`);
   for (const { kind, members } of wild.pool) {
     assert.ok(bridgeCost(members) <= wild.budget && legal(wild, members), `${seed}: ${kind} is allowed`);
     assert.ok(createSim(wild, members).run(), `${seed}: ${kind} works`);
   }
 }
-assert.ok(kinds.size >= 10, 'wild rivers mix vehicles and weather');
+assert.ok(kinds.size >= 12 && kinds.has('drawbridge'), 'wild rivers mix vehicles, weather and drawbridges');
 
 // Old beams on a repair job stay free in pieces, but not once moved or replaced.
 const repair = levelMission(30), beam = repair.old[0], half = [(beam.a[0] + beam.b[0]) / 2, (beam.a[1] + beam.b[1]) / 2];
