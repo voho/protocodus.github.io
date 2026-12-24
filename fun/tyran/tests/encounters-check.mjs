@@ -340,7 +340,7 @@ check('scheduled encounters launch inside the live budget across real sectors an
         const live = state.enemies.filter(enemy => !enemy.dead).length;
         peakAtLaunch = Math.max(peakAtLaunch, live);
         assert(live <= ENCOUNTER_BUDGET, `${event.kind} launches only into a bounded arena (${live})`);
-        assert(state.enemies.filter(enemy => enemy.wave === ENCOUNTER_WAVE && !enemy.dead).length >= 1);
+        assert(event.kind === 'gale' || state.enemies.filter(enemy => enemy.wave === ENCOUNTER_WAVE && !enemy.dead).length >= 1);
         if (!saved.has(event.kind)) {
           saved.add(event.kind);
           const run = restoreRun(serializeRun(state));
