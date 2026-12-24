@@ -16,7 +16,7 @@ import { CombatFeedback } from './combat-feedback.js';
 import { difficultyProfile, normalizeDifficulty } from './difficulty.js';
 import { AudioEngine, preloadAudio } from './audio.js';
 import { readCampaign, writeCampaign } from './save-game.js';
-import { spritesReady, spriteStatus } from './sprite-assets.js';
+import { spriteCell, spritesReady, spriteStatus } from './sprite-assets.js';
 import { drawProjectiles, warmProjectileTextures, warmGpuProjectileTextures } from './projectile-sprites.js';
 import { BONUS_KINDS, BONUS_PALETTE, pickupTexture } from './bonus-sprites.js';
 import { environmentIndex, campaignCycle, normalizeLevel } from './campaign.js';
@@ -1130,6 +1130,40 @@ function drawMine(e, x, y) {
   ctx.drawImage(mineTexture(), -size / 2, -size / 2, size, size); ctx.restore();
   if (lit) { ctx.save(); ctx.fillStyle = '#ff5d3a'; ctx.globalAlpha = .95; ctx.beginPath(); ctx.arc(x, y, 3.5, 0, Math.PI * 2); ctx.fill(); ctx.restore(); }
 }
+// Tanks use the crawler from the structure atlases, in its three states of
+// damage, under a turret painted in the fleet's colour.
+const TANK_CELL = 14, tankTurrets = new Map();
+function tankTurret(color) {
+  if (tankTurrets.has(color)) return tankTurrets.get(color);
+  const c = document.createElement('canvas'); c.width = 96; c.height = 128;
+  const g = c.getContext('2d'); g.translate(48, 80); g.lineJoin = 'round';
+  const steel = g.createLinearGradient(-12, 0, 12, 0); steel.addColorStop(0, '#11181b'); steel.addColorStop(.35, '#d5dde0'); steel.addColorStop(1, '#3a464a');
+  for (const x of [-9, 9]) {
+    g.fillStyle = steel; g.fillRect(x - 3.5, -72, 7, 56);
+    g.fillStyle = '#0c1113'; g.fillRect(x - 5, -76, 10, 9);
+  }
+  const plate = [[-15, -26], [15, -26], [27, -10], [27, 14], [14, 27], [-14, 27], [-27, 14], [-27, -10]];
+  const trace = scale => { g.beginPath(); plate.forEach(([x, y], i) => i ? g.lineTo(x * scale, y * scale) : g.moveTo(x * scale, y * scale)); g.closePath(); };
+  trace(1); g.fillStyle = color; g.fill();
+  const sheen = g.createLinearGradient(-24, -26, 22, 27); sheen.addColorStop(0, '#ffffff66'); sheen.addColorStop(.4, '#00000022'); sheen.addColorStop(1, '#000000a0');
+  g.fillStyle = sheen; g.fill(); g.strokeStyle = '#0a1012'; g.lineWidth = 3; g.stroke();
+  trace(.62); g.fillStyle = '#00000038'; g.fill(); g.strokeStyle = '#ffffff42'; g.lineWidth = 1.2; g.stroke();
+  g.fillStyle = '#11181b'; g.beginPath(); g.arc(-7, 6, 6.5, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#ffb36b'; g.beginPath(); g.arc(8, 4, 3, 0, Math.PI * 2); g.fill();
+  tankTurrets.set(color, c);
+  return c;
+}
+function drawTank(e, x, y, palette, pilot) {
+  const left = e.hp / e.maxHp, hull = spriteCell(left < .34 ? 'structureHeavy' : left < .67 ? 'structureLight' : 'structures', TANK_CELL);
+  const length = e.radius * 3.1, width = length * (hull ? hull.width / hull.height : .7);
+  ctx.save(); ctx.translate(x, y);
+  ctx.globalAlpha = .42; ctx.fillStyle = '#05080a'; ctx.fillRect(-width * .43 + 6, -length * .45 + 8, width * .86, length * .9); ctx.globalAlpha = 1;
+  if (hull) ctx.drawImage(hull, -width / 2, -length / 2, width, length);
+  ctx.rotate(pilot ? Math.atan2(pilot.x - x, y - pilot.y) : Math.PI);
+  ctx.drawImage(tankTurret(palette?.primary || '#b07355'), -e.radius * .9, -e.radius * 1.5, e.radius * 1.8, e.radius * 2.4);
+  if (e.hurt > 0) { ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = Math.min(.5, e.hurt / .07 * .3); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(0, 0, e.radius * .7, 0, Math.PI * 2); ctx.fill(); }
+  ctx.restore();
+}
 // One black silhouette per rock sprite, shared by every meteor that uses it.
 const meteorShadows = new WeakMap();
 function meteorShadow(sprite) {
@@ -1440,6 +1474,8 @@ function drawFrame() {
       }
       ctx.restore();
     }
+    const lead = state.players.find(p => p.alive);
+    for (const e of state.enemies) if (e.role === 'tank' && !e.dead && e.y > -80) drawTank(e, lerp(e.px, e.x), lerp(e.py, e.y), SHIP_PALETTES[index], lead);
     drawEntryWarnings();
     for (const e of state.enemies) if (e.ai === 'captor' && (e.capState === 1 || e.capState === 2) && !e.dead) drawTractor(e);
     drawStrikes(); drawBeams(); drawWells();
@@ -1459,6 +1495,7 @@ function drawFrame() {
       if (y < -e.radius * 2 || y > H + e.radius * 2 || x < -e.radius * 2 || x > W + e.radius * 2) continue;
       if (e.role === 'meteor') { drawMeteor(e, x, y); continue; }
       if (e.role === 'mine') { drawMine(e, x, y); continue; }
+      if (e.role === 'tank') continue;
       drawShip(ctx, x, y, e.radius * (e.type < 2 ? 1.35 : 1), e.type, palette?.primary || WORLDS[index].enemyColor || '#b07355', clock, { hit: e.hurt / .07 * .3, phase: e.phase, world: index, quality, thrust: e.thrust, palette, motion: !fx.reduced, opacity: e.cloaked ? cloakOpacity(e) : 1 });
     }
     ctx.beginPath();

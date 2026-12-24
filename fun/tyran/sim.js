@@ -750,6 +750,14 @@ function dropBomb(s, e, target) {
     radius: 9, team: -1, life: 7, color: '#ffb36b', kind: 'hostile', variant: 5, sourceRadius: e.radius, age: 0, fuse: 1.5 });
   s.hostileCount++;
 }
+/** Flak is lobbed at the pilot's position and bursts on arrival. */
+function lobFlak(s, e, target) {
+  if (s.hostileCount >= MAX_HOSTILE_BULLETS) return;
+  dropBomb(s, e, target);
+  const shell = s.bullets.at(-1), speed = 230 * difficultyProfile(s.difficulty).shotSpeed, reach = Math.max(1, distance(e, target));
+  shell.x = e.x; shell.y = e.y; shell.vx = (target.x - e.x) / reach * speed; shell.vy = (target.y - e.y) / reach * speed;
+  shell.fuse = clamp((reach - 40) / speed, .6, 2.4);
+}
 function burstBomb(s, bomb) {
   const origin = { x: bomb.x, y: bomb.y };
   for (let i = 0; i < 6; i++) hostileShot(s, BOMB_PROFILE, i * TAU / 6 + .3, 175, 4.5, origin);
@@ -1162,6 +1170,8 @@ function enemyFire(s, e) {
   const speed = 175 + combatTier(s.level) * 7 + e.type * 4;
   if (e.role === 'bomber') {
     dropBomb(s, e, target); e.fire = 2.1; return;
+  } else if (e.role === 'tank') {
+    lobFlak(s, e, target); e.fire = 2.6; return;
   } else if (e.role === 'ace') {
     // Tight aimed triple with two wide sentinels; quicker than any regular hull.
     for (let i = -1; i <= 1; i++) hostileShot(s, e, aimed + i * .11, speed * 1.15, 5);
@@ -1747,6 +1757,9 @@ export function update(s, dt, input = [], environmentHit = null) {
     if (e.ai && e.ai !== 'drift') {
       steerScripted(s, e, hostileDt, pilot);
       if (e.gone) continue;
+    } else if (e.role === 'tank') {
+      // Tanks drive on the terrain: its scroll carries them, at full speed even in Overdrive.
+      e.vx = 0; e.vy = s.scrollSpeed + 16; e.y += e.vy * dt;
     } else {
       let targetX, targetY = e.speed;
       if (e.boss) {
@@ -1800,7 +1813,7 @@ export function update(s, dt, input = [], environmentHit = null) {
         if (s.hostileCount > before) s.events.push({ type: 'volley', x: e.x, y: e.y, size: e.radius, boss: e.boss });
       }
     }
-    if (e.harmless) continue;
+    if (e.harmless || e.role === 'tank') continue;
     for (const p of s.players) if (p.alive && !(p.phase > 0) && distance(p, e) < p.radius + e.radius * .75) {
       hurtPlayer(s, p, (e.boss ? 55 : roleCollisionDamage(e)) * difficultyProfile(s.difficulty).damage, 'kinetic');
       // Light craft are destroyed by the collision; heavy hulls shrug it off.

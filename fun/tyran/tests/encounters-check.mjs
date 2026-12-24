@@ -254,6 +254,20 @@ check('aces, elites, convoys and bonus flights pay their rewards and count in th
 
 // Every encounter kind launches in real sectors under a scripted pilot that
 // clears each wave, and the live budget holds whenever one launches.
+check('tanks ride the terrain, burst flak near the pilot and never ram', () => {
+  const state = createCampaign(2, null, 'easy', 1); state.width = 1200; state.director.hold = true; state.enemies = [];
+  const tank = applyRole(spawnEnemy(state, 4, 600, 80), 'tank'); tank.ai = 'drift'; tank.fire = .1;
+  const pilot = state.players[0]; pilot.hurt = 0; let flak = 0;
+  for (let i = 0; i < 60; i++) {
+    const y = tank.y, scroll = state.scroll; update(state, 1 / 60, [{}]);
+    assert(Math.abs(tank.y - y - (state.scroll - scroll) - 16 / 60) < .2, 'the terrain carries the tank'); assert.equal(tank.x, 600);
+    flak += state.bullets.some(bullet => bullet.fuse !== undefined) ? 1 : 0;
+  }
+  assert(flak > 0);
+  const shield = pilot.shield; state.bullets = []; tank.fire = 99; tank.x = pilot.x; tank.y = pilot.y; update(state, 1 / 60, [{}]);
+  assert.equal(pilot.shield, shield, 'an aircraft passes over a tank');
+});
+
 check('scheduled encounters launch inside the live budget across real sectors and survive a save', () => {
   const targets = [];
   const remaining = new Set(ENCOUNTER_KINDS);
@@ -309,7 +323,7 @@ check('scheduled encounters launch inside the live budget across real sectors an
     assert(state.stats.encounters <= schedule.length);
   });
   assert.deepEqual([...launched].sort(), [...ENCOUNTER_KINDS].sort(), 'every encounter kind launched');
-  for (const role of ['convoy', 'meteor', 'miner', 'mine', 'ace', 'phantom', 'bomber', 'medic']) assert(roles.has(role), `${role} took part`);
+  for (const role of ['convoy', 'meteor', 'miner', 'mine', 'ace', 'phantom', 'bomber', 'medic', 'tank']) assert(roles.has(role), `${role} took part`);
   assert.deepEqual([...cloakStates].sort(), [false, true]);
   assert(mines > 0 && bombs > 0 && peakAtLaunch <= ENCOUNTER_BUDGET);
 });

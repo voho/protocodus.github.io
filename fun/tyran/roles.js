@@ -1,7 +1,7 @@
 /* Specialist enemy roles layered on the existing hull classes. A role changes
  * behaviour, durability and rewards; the renderer marks it with overlays, so no
  * new hull artwork is needed and derived sprite caches stay bounded. */
-export const ROLES = Object.freeze(['midboss', 'captor', 'elite', 'shielded', 'splitter', 'miner', 'bomber', 'phantom', 'medic', 'mine', 'convoy', 'meteor', 'ace']);
+export const ROLES = Object.freeze(['midboss', 'captor', 'elite', 'shielded', 'splitter', 'miner', 'bomber', 'phantom', 'medic', 'mine', 'convoy', 'meteor', 'ace', 'tank']);
 // Drifting hazards: shot or dodged, never counted as a crowd that slows terrain.
 export const HAZARD_ROLES = new Set(['mine', 'meteor']);
 export const MINE_LIFETIME = 14;
@@ -41,6 +41,8 @@ export function applyRole(enemy, role, options = {}) {
       enemy.driftX = options.driftX ?? 0; enemy.spinRate = options.spinRate ?? 1; enemy.variant = options.variant ?? 0; break;
     case 'convoy':
       enemy.hp *= .7; enemy.maxHp = enemy.hp; enemy.noFire = true; enemy.harmless = true; break;
+    case 'tank':
+      enemy.radius = 30; enemy.vx = 0; break;
     default: break;
   }
   return enemy;
