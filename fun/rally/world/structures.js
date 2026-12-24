@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { finishSteps } from './construction.js';
 import { sandstone } from './sandstone.js';
+import { castleSteps } from './castle.js';
+import { lookout } from './lookout.js';
 import { architecture } from './architecture/masonry.js';
 import { chateauSteps, church } from './architecture/buildings.js';
 import { propertySteps, roadName } from './architecture/properties.js';
@@ -215,11 +217,8 @@ function trailMarker(c, d, offset) {
         side * 0.57,
       );
   }
-  const labels = [
-    ['JANOVA VYHLÍDKA', '#af3833'],
-    ['HRUBÁ SKÁLA', '#338449'],
-    ['BUKOVINA', '#3679a2'],
-  ];
+  const [red, green, blue] = c.route.site.signs;
+  const labels = [[red, '#af3833'], [green, '#338449'], [blue, '#3679a2']];
   for (let i = 0; i < labels.length; i++) {
     const [name, tint] = labels[i],
       dir = i === 1 ? -1 : 1,
@@ -372,31 +371,7 @@ function* crags(c) {
   const R = c.route,
     L = R.length,
     rock = sandstone(c);
-  const formations = [
-    [0.055, 1, 73, 16, 10],
-    [0.11, 1, 48, 17, 12],
-    [0.19, -1, 31, 19, 13],
-    [0.225, 1, 21, 23, 9],
-    [0.246, -1, 23, 26, 9],
-    [0.271, 1, 19, 31, 12],
-    [0.29, -1, 22, 26, 12],
-    [0.308, 1, 30, 21, 13],
-    [0.338, -1, 20, 25, 10],
-    [0.355, 1, 24, 20, 9],
-    [0.392, 1, 26, 24, 12],
-    [0.428, -1, 34, 21, 14],
-    [0.475, 1, 55, 27, 13],
-    [0.538, 1, 40, 23, 16],
-    [0.597, -1, 69, 24, 18],
-    [0.616, 1, 46, 15, 12],
-    [0.685, -1, 43, 17, 10],
-    [0.788, 1, 54, 21, 12],
-    [0.813, -1, 51, 25, 10],
-    [0.849, -1, 44, 12, 11],
-    [0.887, 1, 45, 18, 10],
-    [0.958, -1, 61, 21, 12],
-  ];
-  for (const [t, side, offset, h, w] of formations) {
+  for (const [t, side, offset, h, w] of R.site.formations) {
     const p = c.at(L * t, side * offset),
       count = 3 + Math.floor(c.random() * 3);
     for (let k = 0; k < count; k++) {
@@ -417,6 +392,17 @@ function* crags(c) {
       });
     }
   }
+  yield;
+  if (R.site.rockTown) yield* rockTown(c, rock);
+  if (R.site.castle) yield* castleSteps(c, R.site.castle);
+  if (R.site.lookout) lookout(c, R.site.lookout);
+  yield;
+  yield* rock.finishSteps();
+}
+
+function* rockTown(c, rock) {
+  const R = c.route,
+    L = R.length;
   // The shoulder tightens into two jointed rock faces. Interrupt one side
   // of the cleft to frame the view out over the wooded valley.
   for (const side of [-1, 1])
@@ -510,8 +496,6 @@ function* crags(c) {
         );
     }
   }
-  yield;
-  yield* rock.finishSteps();
 }
 
 export function placeLandmarks(c) {
@@ -520,87 +504,47 @@ export function placeLandmarks(c) {
 
 export function* placeLandmarksSteps(c) {
   const { route } = c,
+    { site } = route,
     L = route.length,
     d = (t) => L * t;
   gates(c);
   yield;
   yield* crags(c);
   yield;
-  church(c, d(0.942), -27.8);
-  // Measured in metres from the timing lines. The first and last villages
-  // are made of irregular lots and farm yards on both sides of the lane.
-  const farms = [
-    [26, 13.8, 9.4, 6.7, 3.38, 1, -0.21],
-    [51, -14.3, 13, 7.4, 3.54, 3, 0.38],
-    [77, 18.7, 11, 7.8, 5.63, 4, 0.34],
-    [99, -21, 8.7, 6.65, 3.23, 2, -0.51],
-    [117, 13.7, 10.2, 6.9, 3.68, 5, 0.16],
-    [149, -19, 14, 7.8, 5.45, 6, -0.3],
-    [174, 24, 11.4, 7.4, 3.52, 7, 0.57],
-    [196, -15.6, 10.3, 7, 3.61, 8, 0.3],
-    [234, 20, 12.8, 8.5, 5.64, 10, -0.34],
-    [298, -24, 9.7, 7.5, 3.18, 9, 0.4],
-    [365, 29, 12.6, 7.6, 3.42, 12, -0.52],
-    [d(0.132), 28, 12.5, 8.5, 4.05, 4, 0.15],
-    [d(0.607), -27, 11, 7, 3.4, 5, -0.36],
-    [d(0.739), 37, 9.8, 6.6, 3.66, 8, 0.15],
-    [d(0.803), -27, 10.2, 7.3, 3.38, 10, -0.25],
-    [d(0.842), 22, 11.7, 7.2, 3.48, 5, 0.23],
-    [d(0.866), 18, 12.4, 7.4, 5.7, 7, -0.26],
-    [d(0.881), -19.2, 10.3, 7.7, 3.57, 9, 0.31],
-    [d(0.899), 16.7, 11.3, 7.4, 3.65, 11, -0.12],
-    [d(0.91), -17.7, 10, 6.4, 3.64, 4, 0.21],
-    [d(0.921), 18.4, 11.3, 7.25, 3.42, 2, 0.26],
-    [d(0.929), -17.7, 9.3, 6.3, 3.51, 13, -0.39],
-    [d(0.943), 18.2, 13.3, 7.7, 5.6, 12, 0.23],
-    [d(0.957), 25, 9.8, 7.2, 3.61, 10, -0.41],
-    [d(0.969), 15, 12.6, 7.7, 3.58, 9, 0.16],
-    [d(0.978), -16.7, 10.4, 6.4, 3.39, 5, 0.22],
-    [d(0.99), 17.3, 13.1, 8.1, 5.91, 7, -0.31],
-    [d(0.998), -18, 10.4, 7, 3.37, 8, 0.28],
-  ];
+  church(c, d(site.church[0]), site.church[1]);
+  const farms = [...site.village, ...site.farms.map(([t, ...lot]) => [d(t), ...lot])];
   for (const [index, lot] of farms.entries()) {
     yield 0.69 + (0.24 * index) / farms.length;
     yield* propertySteps(c, ...lot, farmDrive);
   }
   const timber = railTimber(c);
-  for (const [s, e, side] of [
-    [0.095, 0.122, 1],
-    [0.239, 0.264, -1],
-    [0.31, 0.345, -1],
-    [0.441, 0.458, -1],
-    [0.555, 0.584, 1],
-    [0.735, 0.751, 1],
-  ]) {
+  for (const [s, e, side] of site.rails) {
     yield;
     wall(c, d(s), d(e), side, 1.65, timber);
   }
-  wall(c, d(0.877), d(0.893), -1, 2.6);
+  const [from, to, side] = site.stoneWall;
+  wall(c, d(from), d(to), side, 2.6);
   villageFence(c, 12, 25, -8.6);
   villageFence(c, 66, 80, -9.0);
-  villageFence(c, d(0.932), d(0.936), 9.3);
+  villageFence(c, d(site.gardenFence[0]), d(site.gardenFence[1]), site.gardenFence[2]);
   yield;
   overheadLines(c, [31, 76, 117, 164], -1);
   yield;
-  overheadLines(c, [d(0.918), d(0.931), d(0.944), d(0.956)], 1);
+  overheadLines(c, site.powerLine.map(d), 1);
   yield;
   trailMarker(c, 18, 6.15);
-  yield;
-  trailMarker(c, d(0.439), -6.8);
-  yield;
-  trailMarker(c, d(0.956), -7.2);
-  yield;
-  roadName(c, d(0.874), 6.65, 0);
-  yield;
-  roadName(c, d(0.598), -7.1, 2);
+  for (const [t, offset] of site.signposts) {
+    yield;
+    trailMarker(c, d(t), offset);
+  }
+  for (const [t, offset, label] of site.roadNames) {
+    yield;
+    roadName(c, d(t), offset, label);
+  }
   yield;
   yield* architecture(c).finishSteps();
   if (c.geos.waysideShrine) {
-    for (const [t, side, off] of [
-      [0.068, 1, 4.4],
-      [0.445, -1, 5.2],
-      [0.855, 1, 4.6],
-    ]) {
+    for (const [t, side, off] of site.shrines) {
       const p = route.sample(d(t));
       const a = c.at(d(t), side * (p.width / 2 + off));
       if (!c.free(a.x, a.z, 1.2)) continue;
@@ -621,15 +565,7 @@ export function* placeLandmarksSteps(c) {
     }
   }
   if (c.geos.woodStack) {
-    for (const [t, side, extra] of [
-      [0.19, 1, 4.2],
-      [0.48, -1, 5.2],
-      [0.53, 1, 4.8],
-      [0.61, 1, 4.3],
-      [0.66, -1, 5.4],
-      [0.72, 1, 4.5],
-      [0.76, -1, 4.7],
-    ]) {
+    for (const [t, side, extra] of site.woodStacks) {
       const p = route.sample(d(t));
       const a = c.at(d(t), side * (p.width / 2 + extra));
       if (!c.free(a.x, a.z, 1.8)) continue;
@@ -701,7 +637,7 @@ export function* placeLandmarksSteps(c) {
       if (note.label === 'Hairpin' && c.geos.rallyTape) {
         for (let tIdx = 0; tIdx < 2; tIdx++) {
           const td = Math.min(L - 4, note.distance + 6 + tIdx * 5);
-          if (Math.abs(td - L * 0.678) < 135) continue;
+          if (Math.abs(td - route.brook.distance) < 135) continue;
           const road = route.sample(td);
           const off = side * (road.width * 0.5 + 3.0);
           const tp = c.at(td, off);
@@ -736,13 +672,7 @@ export function* placeLandmarksSteps(c) {
     }
   }
   if (c.geos.hayBale) {
-    for (const [fraction, side, offset] of [
-      [0.032, 1, 22],
-      [0.078, -1, 29],
-      [0.125, 1, 34],
-      [0.845, 1, 28],
-      [0.915, -1, 25],
-    ]) {
+    for (const [fraction, side, offset] of site.hayBales) {
       const center = d(fraction);
       const count = 2 + Math.floor(c.random() * 2);
       for (let k = 0; k < count; k++) {

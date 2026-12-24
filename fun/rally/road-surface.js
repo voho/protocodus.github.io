@@ -11,13 +11,7 @@ export function pavementDistance(x, z, p, length) {
   return Math.hypot(p.lateral, Math.max(0, Math.abs(along) - runoutLength));
 }
 
-const seeps = [
-  // Distance fraction, source side, half-length in metres, reach.
-  [0.241, 1, 34, 0.72], [0.282, -1, 40, 0.90], [0.331, 1, 32, 0.83],
-  [0.380, -1, 48, 0.94], [0.601, -1, 40, 0.64], [0.672, 1, 43, 1],
-];
-
-export function surveyPavement(points, spacing, length) {
+export function surveyPavement(points, spacing, length, seeps) {
   const heading = i => points[clamp(i, 0, points.length - 1)].heading;
   function curvature(i) {
     const angle = heading(i + 4) - heading(i - 4);

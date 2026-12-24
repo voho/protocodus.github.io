@@ -4,7 +4,7 @@ import { hash } from './surface.js';
 // blocks stop at the foot; small fragments travel farther down the bank.
 export function dressTalus(c, stones, center, rx, rz, turn, seed) {
   const near = c.route.project(center.x, center.z);
-  const t = near.distance / c.route.length;
+  const t = c.route.character(near.distance);
   if (t < 0.22 || t > 0.405 || near.offset > 49) return;
   const towardRoad = Math.atan2(near.z - center.z, near.x - center.x);
   const side = hash(seed, 1, 28) < 0.5 ? -1 : 1;

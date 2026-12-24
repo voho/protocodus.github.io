@@ -19,15 +19,13 @@ function contrast(a, b) {
 const names = Object.keys(THEMES);
 assert.ok(names.length >= 6, 'A puzzle offers several distinct themes');
 assert.equal(new Set(names.map((name) => THEMES[name].label)).size, names.length, 'Theme labels are unique');
-assert.equal(new Set(names.map((name) => `${THEMES[name].backdrop.top}:${THEMES[name].backdrop.bottom}`)).size, names.length, 'Themes need distinct backdrops');
+assert.equal(new Set(names.map((name) => THEMES[name].world)).size, names.length, 'Every theme has a world of its own');
 for (const name of names) {
   const theme = THEMES[name];
-  for (const key of ['accent', 'secondary', 'clue', 'plinth', 'tileA', 'tileB', 'wall']) {
+  for (const key of ['accent', 'secondary', 'clue', 'plinth', 'tileA', 'tileB', 'wall', 'dusk']) {
     assert.match(theme[key], /^#[\da-f]{6}$/i, `${name}: valid ${key} colour`);
   }
-  for (const key of ['top', 'bottom', 'glow', 'blobA', 'blobB']) assert.match(theme.backdrop[key], /^#[\da-f]{6}$/i, `${name}: valid backdrop ${key}`);
   for (const key of ['key', 'sky', 'ground']) assert.match(theme.light[key], /^#[\da-f]{6}$/i, `${name}: valid light ${key}`);
-  assert.ok(Number.isInteger(theme.motif) && theme.motif >= 0 && theme.motif <= 5, `${name}: motif names a backdrop pattern`);
   assert.ok(contrast(theme.clue, theme.tileA) >= 4.5, `${name}: clues remain readable on the first tile colour`);
   assert.ok(contrast(theme.clue, theme.tileB) >= 4.5, `${name}: clues remain readable on the second tile colour`);
   assert.ok(contrast('#0d0e12', theme.accent) >= 4.5, `${name}: the accent carries dark ink on buttons`);
@@ -36,7 +34,6 @@ for (const name of names) {
   for (const colour of theme.palette) {
     assert.ok(contrast(colour, '#1a1420') >= 4.5, `${name}: placed patches preserve dark clue contrast (${colour})`);
   }
-  assert.ok(theme.bokeh.length >= 3, `${name}: bokeh colours`);
   assert.ok(theme.ambient.length >= 1, `${name}: some weather`);
   for (const spec of theme.ambient) {
     if (spec.kind === 'sparks') assert.ok(spec.every[0] > 0 && spec.every[1] >= spec.every[0], `${name}: spark showers have an interval`);

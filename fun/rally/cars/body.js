@@ -96,7 +96,7 @@ function stroke(batch, finish, color, point, radius, steps = 8) {
     last = next;
   }
 }
-function* cabin(car, batch, s) {
+function* cabin(car, batch, s, driver) {
   const [baseF, roofF, roofR, baseR] = car.cabin;
   const vertex = (station, side) => v(side * station[2], station[1], station[0]);
   const rounded = (a, b, c, d, bow = 0) => {
@@ -285,11 +285,6 @@ function* cabin(car, batch, s) {
       batch.panel('decal', '#fff', 12, 2, inset(0.035, 0.797, 0.965, 0.946, 0.0025), outward, (u, t) =>
         uvFor('sunstrip', 1 - u, t),
       );
-      for (const start of [0.17, 0.59]) {
-        const wiper = (u, t) => wind(u, t).add(v(0, 0.004, -0.006));
-        batch.rod('metal', '#303338', wiper(start + 0.17, 0.045), wiper(start + 0.06, 0.145), 0.0065);
-        batch.rod('trim', rubber, wiper(start - 0.104, 0.157), wiper(start + 0.21, 0.136), 0.008);
-      }
     } else {
       for (let i = 1; i <= 9; i++) {
         const t = 0.12 + i * 0.072;
@@ -307,7 +302,7 @@ function* cabin(car, batch, s) {
   }
   yield;
   batch.scope = 'cabin';
-  yield* rallyInteriorSteps(car, batch);
+  yield* rallyInteriorSteps(car, batch, driver);
   batch.scope = 'exterior';
 }
 
@@ -377,12 +372,7 @@ function topDetails(car, batch, s) {
       0.003,
     );
   }
-  const strips =
-    car.id === 'lancia'
-      ? ['#25395a', '#5096bc', '#b93236']
-      : car.id === 'audi'
-        ? ['#3d4141', '#b8b0a0', '#c84a35']
-        : [];
+  const strips = car.id === 'subaru' ? [] : car.stripes;
   for (let i = 0; i < strips.length; i++) {
     const x = -0.59 + 0.063 * i;
     patch('paint', strips[i], x, x + 0.055, noseZ, tailZ, 0.004);
@@ -467,11 +457,7 @@ function topDetails(car, batch, s) {
   );
 }
 
-export function makeBody(car, batch, target) {
-  return finishSteps(makeBodySteps(car, batch, target));
-}
-
-export function* makeBodySteps(car, batch, target) {
+export function* makeBodySteps(car, batch, target, driver) {
   const s = bodyShape(car);
   for (const sign of [-1, 1]) {
     const zone = sign > 0 ? 'right' : 'left';
@@ -587,7 +573,7 @@ export function* makeBodySteps(car, batch, target) {
   yield;
   yield* fascia(car, batch, s, 1);
   yield;
-  yield* cabin(car, batch, s);
+  yield* cabin(car, batch, s, driver);
   yield;
   topDetails(car, batch, s);
   yield;

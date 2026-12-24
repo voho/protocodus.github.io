@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { weather } from './world/daylight.js';
 
 // Stage visual effects: HDR exhaust backfire flame, ballistic gravel/leaf/spark
 // debris, and sunlit floating atmospheric dust motes.
@@ -93,7 +94,7 @@ export function createStageEffects(scene, car) {
     transparent: true,
     depthWrite: false,
     vertexColors: true,
-    uniforms: { focalPixels: { value: 650 } },
+    uniforms: { focalPixels: { value: 650 }, uAir: weather.air },
     vertexShader: `
       attribute float size, alpha, kind;
       uniform float focalPixels;
@@ -108,6 +109,7 @@ export function createStageEffects(scene, car) {
         vKind = kind;
       }`,
     fragmentShader: `
+      uniform vec3 uAir;
       varying vec3 vColor;
       varying float vAlpha, vKind;
       void main() {
@@ -124,7 +126,7 @@ export function createStageEffects(scene, car) {
           float edge = abs(p.x * 0.85 + p.y * 0.45) + abs(p.y * 0.85 - p.x * 0.35);
           if (r > 0.92 || edge > 1.12) discard;
           float shade = clamp(0.72 + 0.35 * (-p.y), 0.5, 1.15);
-          gl_FragColor = vec4(vColor * shade, vAlpha);
+          gl_FragColor = vec4(vColor * shade * uAir, vAlpha);
         }
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -159,6 +161,7 @@ export function createStageEffects(scene, car) {
     uniforms: {
       uTime: { value: 0 },
       focalPixels: { value: 650 },
+      uAir: weather.air,
     },
     vertexShader: `
       attribute float seed;
@@ -179,6 +182,7 @@ export function createStageEffects(scene, car) {
         gl_PointSize = clamp(0.055 * focalPixels / max(0.2, dist), 1.5, 7.0);
       }`,
     fragmentShader: `
+      uniform vec3 uAir;
       varying float vFade;
       void main() {
         if (vFade < 0.01) discard;
@@ -186,7 +190,7 @@ export function createStageEffects(scene, car) {
         float r = dot(p, p);
         if (r >= 1.0) discard;
         float a = (1.0 - smoothstep(0.0, 1.0, r)) * 0.26 * vFade;
-        gl_FragColor = vec4(1.0, 0.92, 0.76, a);
+        gl_FragColor = vec4(vec3(1.0, 0.92, 0.76) * uAir, a);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -254,6 +258,74 @@ export function createStageEffects(scene, car) {
   beamPivot.visible = false;
   scene.add(beamPivot);
 
+  // 5. Rain and snow. The drops hang in a box that wraps around the camera, and each
+  // streak points the way the drop moves relative to it.
+  const dropCount = 4200;
+  const rainGeo = new THREE.InstancedBufferGeometry();
+  rainGeo.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3));
+  rainGeo.setIndex([0, 1, 2, 0, 2, 3]);
+  rainGeo.setAttribute(
+    'drop',
+    new THREE.InstancedBufferAttribute(Float32Array.from({ length: dropCount * 4 }, rng), 4),
+  );
+  rainGeo.instanceCount = dropCount;
+  const rainMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTime: moteMat.uniforms.uTime,
+      uAir: weather.air,
+      uInside: { value: 0 },
+      uTravel: { value: new THREE.Vector3() },
+      uPixel: { value: 0.001 },
+      uSnow: weather.snow,
+    },
+    vertexShader: `
+      attribute vec4 drop;
+      uniform vec3 uTravel;
+      uniform float uTime, uPixel, uSnow, uInside;
+      varying float vAlpha;
+      varying vec2 vShape;
+      void main() {
+        vec3 box = vec3(26.0, 15.0, 26.0);
+        vec3 fall = mix(vec3(1.1, -8.6 - 2.4 * drop.w, 0.5), vec3(0.9, -1.1 - 0.7 * drop.w, 0.4), uSnow);
+        vec3 sway = uSnow * 0.35 * vec3(sin(uTime * 1.3 + drop.w * 40.0), 0.0, cos(uTime * 1.1 + drop.w * 70.0));
+        vec3 p = mod(drop.xyz * box + fall * uTime + sway - cameraPosition, box) - box * 0.5 + cameraPosition;
+        vec4 head = viewMatrix * vec4(p, 1.0);
+        vec4 tail = viewMatrix * vec4(p - (fall - uTravel) * mix(0.021, 0.007, uSnow), 1.0);
+        vec2 across = normalize(vec2(head.y * tail.z - tail.y * head.z, tail.x * head.z - head.x * tail.z) + 1e-5);
+        vec4 mv = mix(head, tail, position.y);
+        float size = mix(0.0035, 0.008 + 0.012 * drop.w, uSnow);
+        float width = max(size, -mv.z * uPixel * 0.7);
+        mv.xy += across * position.x * width;
+        // A flake is as tall as it is wide, however slowly it passes.
+        mv.xy += vec2(across.y, -across.x) * (position.y * 2.0 - 1.0) * size * uSnow;
+        gl_Position = projectionMatrix * mv;
+        float reach = -head.z;
+        // None of it falls inside the car.
+        vAlpha = smoothstep(0.5 + uInside, 1.8 + uInside, reach) * (1.0 - smoothstep(8.0, 13.0, reach)) * min(1.0, size / width + 0.3);
+        vShape = position.xy;
+      }`,
+    fragmentShader: `
+      uniform vec3 uAir;
+      uniform float uSnow;
+      varying float vAlpha;
+      varying vec2 vShape;
+      void main() {
+        vec2 flake = vec2(vShape.x, vShape.y * 2.0 - 1.0);
+        float a = uSnow > 0.0 ? vAlpha * 0.85 * (1.0 - smoothstep(0.3, 1.0, dot(flake, flake))) : vAlpha * 0.42 * (1.0 - vShape.x * vShape.x) * smoothstep(0.0, 0.25, vShape.y) * (1.0 - vShape.y * 0.7);
+        gl_FragColor = vec4(uAir * vec3(1.02, 1.08, 1.16), a);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const rainMesh = new THREE.Mesh(rainGeo, rainMat);
+  rainMesh.frustumCulled = false;
+  rainMesh.renderOrder = 5;
+  rainMesh.visible = false;
+  scene.add(rainMesh);
+
   const wheelLocalZ = [car.frontZ, car.frontZ, car.frontZ + car.wheelbase, car.frontZ + car.wheelbase];
   const wheelSide = [-1, 1, -1, 1];
   const gravelBudgets = new Float32Array(4);
@@ -286,7 +358,7 @@ export function createStageEffects(scene, car) {
     dAlpha[idx] = 1;
   }
 
-  function update(state, dt, _camera, height, fov, detail = 0) {
+  function update(state, dt, _camera, height, fov, detail = 0, country = 0, seated = false) {
     time += dt;
     const speed = Math.abs(state.speed || 0);
     const sn = Math.sin(state.heading);
@@ -341,12 +413,13 @@ export function createStageEffects(scene, car) {
     }
 
     // 2. Gravel stones, dirt clods, and forest leaves
-    const inWoods = state.distance > 1650 && state.distance < 2850;
+    const inWoods = country > 0.5 && country < 0.8;
+    const loose = state.surface === 'gravel';
     for (let i = 0; i < 4; i++) {
       const wOff = state.wheelOff ? state.wheelOff[i] : i < 2 ? state.frontOff || 0 : state.rearOff || 0;
       const wSlip = state.wheelSlip ? state.wheelSlip[i] : state.slip || 0;
-      if ((wOff > 0.14 || wSlip > 0.45) && speed > 5) {
-        gravelBudgets[i] += Math.min(24, wOff * 16 + wSlip * 14) * dt;
+      if ((loose || wOff > 0.14 || wSlip > 0.45) && speed > 5 && !(state.air > 0.03)) {
+        gravelBudgets[i] += Math.min(24, wOff * 16 + wSlip * 14 + (loose ? speed * 0.12 : 0)) * dt;
       }
       if (gravelBudgets[i] >= 1) {
         const wx = state.x - sn * wheelLocalZ[i] + cs * (wheelSide[i] * halfTrack);
@@ -359,6 +432,10 @@ export function createStageEffects(scene, car) {
           const vx = sn * back + cs * out;
           const vz = -cs * back + sn * out;
           const vy = 1.6 + Math.random() * 2.4 + speed * 0.05;
+          if (weather.snow.value) {
+            spawnDebris(wx, wy + 0.06, wz, vx, vy, vz, wy + 0.02, 0.8, 0.84, 0.9, 0.05 + Math.random() * 0.07, 0.65, 0);
+            continue;
+          }
           const isLeaf = inWoods && Math.random() < 0.36;
           if (isLeaf) {
             spawnDebris(wx, wy + 0.08, wz, vx * 0.6, vy * 0.8, vz * 0.6, wy + 0.02, 0.52, 0.45, 0.18, 0.065, 0.85, 0);
@@ -436,10 +513,20 @@ export function createStageEffects(scene, car) {
     }
 
     // 3. Atmospheric pollen / dust motes
-    moteMesh.visible = detail < 2;
+    moteMesh.visible = detail < 2 && !weather.rain.value && !weather.snow.value;
+    moteMat.uniforms.uTime.value = time;
     if (moteMesh.visible) {
-      moteMat.uniforms.uTime.value = time;
       moteMat.uniforms.focalPixels.value = focalPixels;
+    }
+
+    const falling = weather.rain.value + 0.5 * weather.snow.value;
+    rainMesh.visible = falling > 0;
+    if (rainMesh.visible) {
+      const forward = state.speed || 0, side = state.sideSpeed || 0;
+      rainMat.uniforms.uTravel.value.set(sn * forward + cs * side, 0, -cs * forward + sn * side);
+      rainMat.uniforms.uInside.value = seated ? 1.2 : 0;
+      rainMat.uniforms.uPixel.value = 1 / focalPixels;
+      rainGeo.instanceCount = Math.round(dropCount * falling * (detail === 2 ? 0.35 : detail === 1 ? 0.65 : 1));
     }
 
     // 4. Shaded-forest volumetric headlight cones
@@ -449,7 +536,7 @@ export function createStageEffects(scene, car) {
       beamPivot.position.set(state.x, (state.supportY ?? state.y) + (state.bodyHeave || 0), state.z);
       beamPivot.rotation.set(state.pitch || 0, -state.heading, state.roll || 0, 'YXZ');
       beamPivot.updateMatrixWorld(true);
-      beamMat.uniforms.uIntensity.value = Math.min(0.16, 0.05 + shade * 0.14);
+      beamMat.uniforms.uIntensity.value = Math.min(0.16, 0.05 + shade * 0.14) * weather.beam.value;
     }
   }
 
@@ -479,6 +566,9 @@ export function createStageEffects(scene, car) {
       moteMesh.removeFromParent();
       moteGeo.dispose();
       moteMat.dispose();
+      rainMesh.removeFromParent();
+      rainGeo.dispose();
+      rainMat.dispose();
     },
   };
 }

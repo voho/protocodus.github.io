@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 
-export async function gameHarness(game, puzzle, logic, { failGenerations = 0 } = {}) {
+export async function gameHarness(game, puzzle, logic, { failGenerations = 0, start = {} } = {}) {
   const listeners = new Map();
   const windowListeners = new Map();
   const documentListeners = new Map();
@@ -12,7 +12,7 @@ export async function gameHarness(game, puzzle, logic, { failGenerations = 0 } =
   const status = { textContent: '' };
   const captures = new Set();
   const state = {
-    mutations: [], highlights: [], inputs: [], previews: [], progress: [], feedback: [],
+    mutations: [], shown: [], pulls: [], highlights: [], inputs: [], refused: [], kept: null, previews: [], progress: [], feedback: [],
     begins: 0, finishes: 0, wins: 0, hints: 0, toasts: [], undoAvailable: false, starts: 0, errors: [], ready: false,
   };
   const canvas = {
@@ -33,9 +33,15 @@ export async function gameHarness(game, puzzle, logic, { failGenerations = 0 } =
     place: (patch) => state.mutations.push(['place', structuredClone(patch)]),
     lift: (clue) => state.mutations.push(['lift', clue]),
     showHint: (cells, options) => state.highlights.push({ cells: structuredClone(cells), ...options }),
-    show: (patch, options) => state.highlights.push({ patch: structuredClone(patch), ...options }),
+    drag: (...pull) => state.pulls.push(structuredClone(pull)),
+    show(shown, second, pebbles) {
+      if (game === 'slider') { state.shown.push(structuredClone(shown)); return; }
+      if (pebbles) state.mutations.push(['show', structuredClone({ animals: shown, ruledOut: second, pebbles })]);
+      else state.highlights.push({ patch: structuredClone(shown), ...second });
+    },
+    refuse: (cell, by) => state.refused.push([cell, structuredClone(by)]),
     preview: (rect, valid) => state.previews.push({ rect: rect ? structuredClone(rect) : null, valid }),
-    hover() {}, bump() {}, flare() {}, reject() {}, celebrate() {}, dispose() {}, centre() {}, clearHint() {},
+    hover() {}, bump() {}, flare() {}, reject() {}, celebrate() {}, dispose() {}, centre() {}, clearHint() {}, wakeAll() {},
   };
   const context = vm.createContext({
     ...logic,
@@ -45,21 +51,21 @@ export async function gameHarness(game, puzzle, logic, { failGenerations = 0 } =
       return structuredClone(puzzle);
     },
     randomSeed: () => 'retryseed',
-    createThemeSwitch: () => ({ current: { label: 'Test', accent: '#87d7be', palette: ['#87d7be'] } }),
+    createThemeSwitch: () => ({ name: 'jungle', pin() {}, current: { label: 'Test', accent: '#87d7be', palette: ['#87d7be'] } }),
     createStage: () => ({
-      start() { state.starts++; }, flash() {}, kick() {}, setTheme() {}, width: 800, height: 600,
+      warm: () => Promise.resolve(), start() { state.starts++; }, flash() {}, kick() {}, react() {}, wear() {}, land() {}, setTheme() {}, width: 800, height: 600,
       pick: (x, y) => ({ x: x / 100, z: y / 100 }), project() {},
     }),
     createBoard: () => board,
-    createBursts: () => ({}),
+    createBursts: () => ({}), createWorkshop: () => ({}),
     createSound: () => new Proxy({}, { get: () => () => {} }),
     createShell(options) {
       state.actions = options;
-      options.onNew('easy', 'test');
+      options.onNew('easy', 'test', start);
       return {
         load: (difficulty, seed) => options.onNew(difficulty, seed),
         begin: () => state.begins++, finish: () => { state.finishes++; return 0; },
-        countHint: () => state.hints++, toast: (text) => state.toasts.push(text),
+        countHint: () => state.hints++, setSize() {}, once: () => false, isFirst: () => false, pause: 1600, hat: () => 0, keep: (kept) => { state.kept = structuredClone(kept); }, toast: (text) => state.toasts.push(text),
         setProgress: (...args) => state.progress.push(args),
         setFeedback: (text) => state.feedback.push(text), clearFeedback: () => state.feedback.push(''),
         setUndoAvailable: (available) => { state.undoAvailable = available; },
