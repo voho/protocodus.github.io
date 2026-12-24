@@ -630,19 +630,19 @@ const BANK = {
 /* What the belt sends back: a slap off the nearest rocks, then a scatter
    of later and duller ones dying away over two seconds. An impulse
    response, for a convolver. */
-export function echoes() {
-  const rng = makeRng(77), n = Math.round(RATE * 2.2), out = new Float32Array(n);
+export function echoes(rate = RATE) {
+  const rng = makeRng(77), n = Math.round(rate * 2.2), out = new Float32Array(n);
   const slaps = scatter(rng, 90, 0.05, 0.45, 2);
   for (const at of slaps) {
-    const from = Math.floor(at * RATE), k = Math.exp(-at / 0.5) * (rng.next() < 0.5 ? -1 : 1), length = Math.floor(RATE * (0.004 + 0.03 * at));
+    const from = Math.floor(at * rate), k = Math.exp(-at / 0.5) * (rng.next() < 0.5 ? -1 : 1), length = Math.floor(rate * (0.004 + 0.03 * at));
     for (let i = 0; i < length && from + i < n; i++) out[from + i] += k * (1 - i / length) * (rng.next() * 2 - 1);
   }
   // Duller the later: a one-pole lowpass that closes as it goes.
   let y = 0;
   for (let i = 0; i < n; i++) {
-    const t = i / RATE, a = 1 - Math.exp(-TAU * (400 + 5000 * Math.exp(-t / 0.35)) / RATE);
+    const t = i / rate, a = 1 - Math.exp(-TAU * (400 + 5000 * Math.exp(-t / 0.35)) / rate);
     y += (out[i] - y) * a;
-    out[i] = y * Math.min(1, (n - i) / (RATE * 0.2));
+    out[i] = y * Math.min(1, (n - i) / (rate * 0.2));
   }
   return out;
 }

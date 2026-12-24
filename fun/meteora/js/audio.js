@@ -115,7 +115,10 @@ export function createAudio(volume = 0.8) {
     // what is sent here is heard twice (`play`'s echo).
     echo = gain(1);
     const belt = ctx.createConvolver();
-    belt.buffer = toBuffer(echoes());
+    // A convolver takes only the context's own rate, whatever that is here.
+    const answer = echoes(ctx.sampleRate);
+    belt.buffer = ctx.createBuffer(1, answer.length, ctx.sampleRate);
+    belt.buffer.copyToChannel(answer, 0);
     echo.connect(belt).connect(gain(0.55)).connect(veil);
     loopBuffers = Object.fromEntries(Object.entries(loopData).map(([k, data]) => [k, toBuffer(data)]));
 

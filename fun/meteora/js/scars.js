@@ -25,7 +25,10 @@ export function addScars(material) {
   // `this` is the material being compiled: a copy brings its own marks.
   material.onBeforeCompile = function (shader, renderer) {
     before.call(this, shader, renderer);
-    Object.assign(shader.uniforms, this.scars ?? NONE);
+    // The pieces of a wreck (wrecks.js) are compiled with a cut in them;
+    // whole ships have no `discard` in their way.
+    const cut = this.cut;
+    Object.assign(shader.uniforms, this.scars ?? NONE, cut);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nuniform mat4 uToHull;\nvarying vec3 vHullPos;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHullPos = (uToHull * (modelMatrix * vec4(position, 1.0))).xyz;');
@@ -37,12 +40,29 @@ uniform vec4 uScarAt[${MARKS}];    // hull position, radius
 uniform vec4 uScarDir[${MARKS}];   // the shot's way in, heat
 uniform float uScarDepth;
 uniform float uScarWear;
+${cut ? 'uniform vec4 uCutA;\nuniform vec4 uCutB;\nuniform float uTear;\nuniform vec2 uTorn;   // how hot the edges are, how much is burnt away' : ''}
 float scarNoise(vec3 p) {
   vec3 a = sin(p + 1.7 * sin(p.yzx * 1.31 + 2.0));
   vec3 b = sin(p.zxy * 2.17 + 1.9 * sin(p * 1.73));
   return (dot(a, vec3(0.33)) * 0.6 + dot(b, vec3(0.33)) * 0.4) * 0.5 + 0.5;
 }`)
+      .replace('#include <clipping_planes_fragment>', cut ? `#include <clipping_planes_fragment>
+vec3 tearAt = vHullPos / uTear;
+float ragged = (scarNoise(tearAt * 2.1) - 0.5) * 1.3 + (scarNoise(tearAt * 7.3) - 0.5) * 0.35;
+float inside = min(dot(uCutA.xyz, vHullPos) - uCutA.w, dot(uCutB.xyz, vHullPos) - uCutB.w) / uTear + ragged;
+float left = scarNoise(tearAt * 1.3 + 7.0) * 0.7 + scarNoise(tearAt * 5.1) * 0.3 - (uTorn.y * 1.25 - 0.12);
+if (inside < 0.0 || (uTorn.y > 0.0 && left < 0.0)) discard;` : '#include <clipping_planes_fragment>')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+${cut ? `{
+  // Hot where it tore, and where it is burning away; inside, soot and glow.
+  float edge = exp(-inside * 3.2) * uTorn.x;
+  if (uTorn.y > 0.0) edge = max(edge, exp(-left * 22.0) * 0.9);
+  float inner = gl_FrontFacing ? 0.0 : 1.0;
+  diffuseColor.rgb *= mix(1.0 - 0.85 * exp(-inside * 1.1), 0.12, inner);
+  roughnessFactor = mix(roughnessFactor, 0.95, max(inner, exp(-inside)));
+  edge = max(edge, inner * 0.55 * uTorn.x);
+  totalEmissiveRadiance += vec3(1.0, 0.34 * edge + 0.05, 0.12 * edge * edge) * edge * edge * 9.0;
+}` : ''}
 if (uScars > 0) {
   float soot = 0.0, heat = 0.0;
   for (int i = 0; i < ${MARKS}; i++) {
@@ -66,7 +86,16 @@ if (uScars > 0) {
   totalEmissiveRadiance += vec3(1.0, 0.32 * heat + 0.06, 0.10 * heat * heat) * heat * heat * 7.0;
 }`);
   };
-  material.customProgramCacheKey = function () { return `${key.call(this)}|scars`; };
+  material.customProgramCacheKey = function () { return `${key.call(this)}|scars${this.cut ? '|cut' : ''}`; };
+}
+
+/* What a piece of a wreck is cut by: two half-spaces, kept where
+   normal · p > distance. `length` sets how coarse the tear is. */
+export function createCut(a, b, length) {
+  return {
+    uCutA: { value: new THREE.Vector4(...a) }, uCutB: { value: new THREE.Vector4(...b) },
+    uTear: { value: Math.max(1, length * 0.09) }, uTorn: { value: new THREE.Vector2(1, 0) }, uToHull: { value: new THREE.Matrix4() },
+  };
 }
 
 const at = new THREE.Vector3(), way = new THREE.Vector3(), turn = new THREE.Quaternion();

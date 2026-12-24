@@ -63,6 +63,7 @@ import { canRenderHalfFloat, createBloom } from './bloom.js';
 import { createVoices } from './voices.js';
 import { createDust } from './dust.js';
 import { createTrails } from './trails.js';
+import { createWrecks } from './wrecks.js';
 import { createHaze } from './haze.js';
 import { createPilotFx } from './pilot-fx.js';
 import { createWarmup } from './warmup.js';
@@ -93,7 +94,7 @@ try { storage = window.localStorage; } catch { /* nothing is kept */ }
 let progress = loadProgress(storage);
 
 let world, renderer, scene, camera, chase, fieldRender = null, library, sky, glow, smoke, fx, plumes, projectiles, hud, engineLight, input, resolution;
-let folds, shields, pilotFx, entities, bloom = null, fill, dust, haze, trails, warmup, hangar = null, hangarStage = null;
+let folds, shields, pilotFx, entities, wrecks, bloom = null, fill, dust, haze, trails, warmup, hangar = null, hangarStage = null;
 // The place's look (environments.js) and the lights it sets.
 let look = null, lookKey = null, sunLight, hemiLight, ambientLight, holeLight;
 let targetView = null;
@@ -315,7 +316,8 @@ async function boot() {
   pilotFx = createPilotFx(glow);
   folds = createFolds(glow);
   shields = createShields(scene);
-  entities = createEntityRender(scene, library, glow, fx);
+  wrecks = createWrecks(scene, fx);
+  entities = createEntityRender(scene, library, glow, fx, wrecks);
   engineLight = new THREE.PointLight(0x9fb8ff, 0, 60, 2);
   scene.add(engineLight);
   chase = createChaseCamera(camera, hardpoints('fighter').cockpit);
@@ -324,10 +326,13 @@ async function boot() {
   hud = createHud(hudCanvas);
   targetView = createTargetView(targetCanvas, library, { exposure: EXPOSURE, pause: nextPaint });
   hud.setKeys(keysOf(settings));
-  // The hangar bay, behind the hangar screen. Its key light is the only one
-  // anywhere that casts a shadow, so the flight's shaders do not change.
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
+  // Shadows fade out toward the edge of the map: a big rock's would end in
+  // a straight cut across whatever it falls on.
+  THREE.ShaderChunk.shadowmap_pars_fragment = THREE.ShaderChunk.shadowmap_pars_fragment.replaceAll('mix( 1.0, shadow, shadowIntensity )',
+    'mix( 1.0, shadow, shadowIntensity * ( 1.0 - smoothstep( 0.32, 0.5, max( abs( shadowCoord.x - 0.5 ), abs( shadowCoord.y - 0.5 ) ) ) ) )');
+  // The hangar bay, behind the hangar screen.
   hangar = createHangar(renderer, library);
   hangarStage = document.querySelector('[data-hangar-stage]');
   hangarStage?.addEventListener('pointerdown', e => { hangarStage.setPointerCapture(e.pointerId); hangar.grab(); });
@@ -537,7 +542,7 @@ let effectsRun = 0;
 function clearEffects() {
   effectsRun++;
   drafting = false; shocks.length = 0;
-  fx.clear(); folds.clear(); shields.clear(); pilotFx.clear(); trails.clear(); entities.clear(); plumes.reset(); hud.reset(); audio?.reset(); chatter.reset();
+  fx.clear(); wrecks.clear(); folds.clear(); shields.clear(); pilotFx.clear(); trails.clear(); entities.clear(); plumes.reset(); hud.reset(); audio?.reset(); chatter.reset();
   critical.clear();
   wreck = null; lastKnock = -Infinity; deadTimer = 0; outcomeAt = null; debriefShown = false; slowmo = 0; jumped = false;
 }
@@ -736,7 +741,9 @@ async function getReady(models) {
     // Side by side: the two renderers share nothing, and each mostly waits
     // on its shaders.
     await Promise.all([
-      warmup.warm(scene, camera, list.map(([model, paint]) => entities.sample(model, paint)).filter(Boolean)),
+      warmup.warm(scene, camera, [...list.map(([model, paint]) => entities.sample(model, paint)),
+        // And a piece of each, for when it comes apart.
+        ...models.map(model => entities.sample(model)).filter(Boolean).map(root => wrecks.sample(root))].filter(Boolean)),
       targetView.warm(list),
     ]);
   } catch (error) {
@@ -1173,6 +1180,7 @@ function tick(dt) {
   if (!LEGACY) glow.setCamera(camera.position.x, camera.position.y, camera.position.z, tmpV.x, tmpV.y, tmpV.z);
   smoke.setCamera(camera.position.x, camera.position.y, camera.position.z, tmpV.x, tmpV.y, tmpV.z);
   entities.effects(world, step);
+  wrecks.update(step * world.timeScale, world.field);
   dust.add(camera, p?.alive ? p.ship.vel : ZERO_VEL);
   if (p.alive && playerObject && playerObject.visible !== false) {
     const { power, boost } = plumes.add(p, playerObject, world.time, dt, camera);

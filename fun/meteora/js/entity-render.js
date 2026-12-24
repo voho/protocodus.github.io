@@ -44,7 +44,7 @@ export function place(object, ship, alpha) {
   object.quaternion.slerpQuaternions(tmpQ, tmpQ2, alpha);
 }
 
-export function createEntityRender(scene, library, glow, fx) {
+export function createEntityRender(scene, library, glow, fx, wrecks) {
   const views = new Map();
   let time = 0;
 
@@ -78,7 +78,7 @@ export function createEntityRender(scene, library, glow, fx) {
     scene.add(root);
     const hp = hardpoints(e.model);
     const view = {
-      id: e.id, root, model: e.model, nodes: inst?.nodes ?? {}, turrets: inst?.turrets ?? [], hp,
+      id: e.id, entity: e, root, model: e.model, nodes: inst?.nodes ?? {}, turrets: inst?.turrets ?? [], hp,
       placeholder: inst?.placeholder, lightsPhase: Math.random() * 10, smoke: 0, burning: [],
       // Fire points for a hurt hull: a few of its collision spheres, or its centre.
       firePoints: (e.colliders?.length ? e.colliders.filter((_, i) => i % Math.max(1, Math.floor(e.colliders.length / 6)) === 0).slice(0, 6) : [{ pos: [0, 0, 0], r: e.radius * 0.4 }]),
@@ -279,7 +279,12 @@ export function createEntityRender(scene, library, glow, fx) {
         v.scars?.step(dt, v.root);
         animate(v, e, world, dt, camera);
       }
-      for (const id of [...views.keys()]) if (!seen.has(id)) remove(id);
+      for (const [id, v] of views) {
+        if (seen.has(id)) continue;
+        // Killed, not gone: it comes apart where it died.
+        if (!v.entity.alive && !v.entity.departed && !v.entity.lost) wrecks.add(v, v.entity);
+        remove(id);
+      }
     },
     /* Lights, fires and smoke: after the camera has moved and the glow
        batch has been opened for the frame. */

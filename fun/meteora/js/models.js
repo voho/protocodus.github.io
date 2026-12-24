@@ -280,6 +280,7 @@ export function cloneMaterial(material) {
     c.onBeforeCompile = material.onBeforeCompile;
     c.customProgramCacheKey = material.customProgramCacheKey;
     c.scars = material.scars;
+    c.cut = material.cut;
   }
   return c;
 }
