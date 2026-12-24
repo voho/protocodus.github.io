@@ -11,6 +11,7 @@ import { ENEMY_TYPES } from '../ships.js';
 // Run with: node fun/tyran/tests/encounters-check.mjs
 // Replay variety: campaign salts, the six newer formations, specialist roles
 // and scheduled encounters, plus their save round trips.
+const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 let failures = 0;
 function check(name, fn) {
   try { fn(); console.log(`PASS ${name}`); }
@@ -293,6 +294,22 @@ check('a dreadnought keeps its guns aboard, weakens with each one lost and falls
   const shield = state.players[0].shield; state.players[0].x = reactor.x; state.players[0].y = reactor.y; fly(1 / 60); assert.equal(state.players[0].shield, shield, 'aircraft pass over it');
   killEnemy(state, reactor); assert(guns.every(gun => gun.dead), 'the ship goes down with its reactor');
   const passing = launch(); passing.fly(34); assert.equal(passing.state.enemies.length, 0, 'an unbroken ship leaves below');
+});
+
+check('later guardians raise shield pods at each phase, which circle, stop rounds and go with the guardian', () => {
+  const fight = level => {
+    const state = createCampaign(level, null, 'easy', 1); state.width = 1200; state.director.hold = true; state.enemies = []; state.players[0].y = 880;
+    const guardian = spawnEnemy(state, 9, 600, 155); guardian.fire = 0; guardian.hp = guardian.maxHp * .6;
+    const run = seconds => { for (let i = 0; i < seconds * 60; i++) { state.players[0].hurt = 1; state.players[0].invulnerableTime = 9; update(state, 1 / 60, [{}]); } };
+    run(1); return { state, guardian, run, pods: () => state.enemies.filter(enemy => enemy.role === 'pod' && !enemy.dead) };
+  };
+  assert.equal(fight(1).pods().length, 0, 'early guardians have none');
+  const { state, guardian, run, pods } = fight(6);
+  assert.equal(pods().length, 3); run(1);
+  for (const pod of pods()) assert(distance(pod, guardian) > guardian.radius * 1.5, 'pods circle outside the hull');
+  assert.equal(restoreRun(serializeRun(state)).state.enemies.filter(enemy => enemy.role === 'pod').length, 3);
+  killEnemy(state, pods()[0]); guardian.hp = guardian.maxHp * .2; guardian.fire = 0; run(.5); assert.equal(pods().length, 4, 'a new phase replaces them');
+  killEnemy(state, guardian); assert.equal(pods().length, 0);
 });
 
 check('a gale pushes the pilot and every shot downwind, then dies away', () => {

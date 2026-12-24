@@ -986,7 +986,7 @@ function processEvents() {
     if (e.type === 'strike-warning' && e.first) announce('Hazard', e.name, 'Leave the marked circles. Enemies inside them are hit too.', 2.2, true);
     if (e.type === 'overdrive-ready') announce('Overdrive', matchMedia('(any-pointer: coarse)').matches ? 'Overdrive ready' : 'Overdrive ready · press R', '', 1.8, true);
     if (e.type === 'reserve') announce('Emergency cell', 'Hull breach sealed', '30% hull restored. The cell is spent for this sector.', 1.8, true);
-    if (e.type === 'phase') announce('Reactor surge', 'Guardian enraged', 'New attack pattern detected.', 1.6, true);
+    if (e.type === 'phase') announce('Reactor surge', state.enemies.some(enemy => enemy.role === 'pod' && !enemy.dead && !enemy.gone) ? 'Shield pods raised' : 'Guardian enraged', 'New attack pattern detected.', 1.6, true);
     if (e.type === 'boss-open' && e.openCount === 1) announce('Window open', 'Core open · hit weak points', 'Aim for the glowing weak points before the armor seals.', 1.5, true);
     if (e.type === 'formation' && !state.director) announce('Tactical formation', e.label, `${e.count} contacts moving as one.`, 1.15, true);
     if (e.type === 'wave' && e.wave > 1 && WAVE_BRIEFS[e.kind]) announce(`Wave ${String(e.wave).padStart(2, '0')} / ${String(e.total).padStart(2, '0')}`, ...WAVE_BRIEFS[e.kind], 1.8, true);
@@ -1322,6 +1322,13 @@ function drawRoleMarker(e, x, y, palette) {
     ctx.save(); ctx.fillStyle = role === 'bomber' ? '#ff9a4b' : '#ffd35c'; ctx.globalAlpha = .9;
     for (let i = 0; i < count; i++) { ctx.beginPath(); ctx.arc(x + (i - (count - 1) / 2) * 7, y + r * 1.2 + 6, 2.5, 0, Math.PI * 2); ctx.fill(); }
     ctx.restore();
+  } else if (role === 'pod') {
+    const guardian = state.enemies.find(other => other.boss && !other.dead);
+    if (!guardian) return;
+    ctx.save(); ctx.globalCompositeOperation = 'screen'; ctx.strokeStyle = palette?.glow || '#8ad7ff'; ctx.lineWidth = 1.5;
+    ctx.globalAlpha = .28; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(lerp(guardian.px, guardian.x), lerp(guardian.py, guardian.y)); ctx.stroke();
+    ctx.globalAlpha = .75; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(x, y, r * 1.45, 0, Math.PI * 2); ctx.stroke();
+    ctx.globalAlpha = .12; ctx.fillStyle = ctx.strokeStyle; ctx.fill(); ctx.restore();
   } else if (role === 'carrier') {
     // Bay lights flash faster as the next pair is about to leave, and go out with the last one.
     if (!(e.mineBudget > 0) || (!fx.reduced && Math.floor(clock * (e.dropTimer < .8 ? 12 : 3)) % 2)) return;

@@ -757,6 +757,16 @@ function dropBomb(s, e, target) {
     radius: 9, team: -1, life: 7, color: '#ffb36b', kind: 'hostile', variant: 5, sourceRadius: e.radius, age: 0, fuse: 1.5 });
   s.hostileCount++;
 }
+// From the fifth sector on, a weakening guardian circles itself with hulls that
+// stop every round they meet. Piercing, homing and splash all get past them.
+function raisePods(s, guardian, count) {
+  if (combatTier(s.level) < 4) return;
+  for (const pod of s.enemies) if (pod.role === 'pod') pod.gone = true;
+  for (let i = 0; i < count; i++) {
+    const pod = applyRole(spawnEnemy(s, 1, guardian.x, guardian.y), 'pod', { mount: i });
+    pod.wave = guardian.wave; pod.seed = i / count * TAU;
+  }
+}
 /** Flak is lobbed at the pilot's position and bursts on arrival. */
 function lobFlak(s, e, target) {
   if (s.hostileCount >= MAX_HOSTILE_BULLETS) return;
@@ -1207,7 +1217,7 @@ function enemyFire(s, e) {
   }
   if (e.boss) {
     const phase = e.hp / e.maxHp < .3 ? 2 : e.hp / e.maxHp < .65 ? 1 : 0;
-    if (phase > e.phase) { e.phase = phase; s.events.push({ type: 'phase', x: e.x, y: e.y }); }
+    if (phase > e.phase) { e.phase = phase; raisePods(s, e, 2 + phase); s.events.push({ type: 'phase', x: e.x, y: e.y }); }
     const n = phase === 2 ? 10 : phase === 1 ? 8 : 6, style = guardianStyle(s.level);
     if (style === 'spiral') {
       // Two short fans on opposite arms; the arms turn between volleys.
@@ -1808,6 +1818,11 @@ export function update(s, dt, input = [], environmentHit = null) {
     } else if (e.role === 'tank') {
       // Tanks drive on the terrain: its scroll carries them, at full speed even in Overdrive.
       e.vx = 0; e.vy = s.scrollSpeed + 16; e.y += e.vy * dt;
+    } else if (e.role === 'pod') {
+      const guardian = s.enemies.find(other => other.boss && !other.dead);
+      if (!guardian) { e.gone = true; continue; }
+      const angle = e.seed + e.age * 1.15, reach = guardian.radius * 1.95 * Math.min(1, .3 + e.age);
+      e.x = guardian.x + Math.cos(angle) * reach; e.y = guardian.y + Math.sin(angle) * reach * .86; e.vx = e.x - e.px; e.vy = e.y - e.py;
     } else if (e.role === 'reactor') {
       e.vx = Math.cos(e.age * .3) * 16; e.vy = DREADNOUGHT_SPEED; e.x += e.vx * hostileDt; e.y += e.vy * hostileDt;
     } else if (e.role === 'deckgun') {
