@@ -34,7 +34,7 @@
       for (const link of downloads) {
         link.href = link.href.replace(/\/releases\/latest\/?$/, `/releases/latest/download/${os[0]}`);
         const label = link.firstChild;
-        if (label?.nodeType === 3) label.textContent = `Download for ${os[1]} `;
+        if (label?.nodeType === 3) label.textContent = `Download free for ${os[1]} `;
       }
     }
   }

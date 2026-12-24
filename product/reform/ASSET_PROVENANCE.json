@@ -62,39 +62,39 @@
   ]
  },
  "development_panels": {
-  "reviewed": "2026-12-16",
-  "build_version": "1.0.0f3",
-  "version_on_panel": "1.0.0f3",
+  "reviewed": "2026-12-24",
+  "build_version": "1.0.0f9",
+  "version_on_panel": "1.0.0f9",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "0675b16c910c7f5a556ddf25926da89c16d23825",
-  "note": "The 1.0.0f3 panels in dist/ on Rack origin/main (0675b16c9), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
+  "source_commit": "12772a52aec0b3208aeaac0474549cab89e08617",
+  "note": "The panels in dist/ on Rack origin/main (12772a52a), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
   "assets": [
    {
     "file": "reform-rack-front.webp",
-    "sha256": "2a29ba50c4335ac1b90617601ad4a936f845c42dda314df3eec91fe9eff79693",
+    "sha256": "2e45c5fd8ce52df2e161d8a7d4e3183ceab7f6ca99518f356769a274dabb050a",
     "source": "dist/Reform_Front.png",
-    "source_sha256": "e948751dbf984479893f43e3c062238c18ffc4295efe2790fa692328540402b2",
+    "source_sha256": "b58c9353cd611133c69ad78615578562369028d4521b25d100cb4f86725729fa",
     "pixels": [
      1508,
-     414
+     552
     ]
    },
    {
     "file": "reform-rack-rear.webp",
-    "sha256": "383ba95f6e9e6ca415e0c6bf43862313f91738d4bae79835da4a2960d683ada3",
+    "sha256": "0dd16a6d165f8134f3a988977dd7e7a079fc89981c322262012082c08ba0e038",
     "source": "dist/Reform_Back.png",
-    "source_sha256": "ff3651f40285840201169fa4942da71a16d1831e0b6eed1c35f71b8dd6ad8036",
+    "source_sha256": "2686e56bfbc6a17cc3aa0f5e1a78c7958805218efc5eabd7706b1e1964b5db35",
     "pixels": [
      1508,
-     414
+     552
     ]
    }
   ],
   "earlier": {
-   "build_version": "1.0.0f2",
-   "version_on_panel": "1.0.0f2",
-   "source_commit": "cf5f4fe49b0c99e64904158a26977a06181f6607"
+   "build_version": "1.0.0f3",
+   "version_on_panel": "1.0.0f3",
+   "source_commit": "0675b16c910c7f5a556ddf25926da89c16d23825"
   }
  },
  "cover": {
