@@ -345,19 +345,19 @@
   ]
  },
  "development_panels": {
-  "reviewed": "2026-12-18",
-  "build_version": "1.9.81f3",
-  "version_on_panel": "1.9.81f3",
+  "reviewed": "2026-12-24",
+  "build_version": "1.9.98f1",
+  "version_on_panel": "1.9.98f1",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "515a5674b036a1cf2a874bec0bab8c37e927444e",
-  "note": "The 1.9.81f3 panels in dist/ on Rack origin/main (515a5674b), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
+  "source_commit": "12772a52aec0b3208aeaac0474549cab89e08617",
+  "note": "The panels in dist/ on Rack origin/main (12772a52a), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
   "assets": [
    {
     "file": "acustra-rack-front.webp",
-    "sha256": "8457bd59d3a37a7eacef1a723eb62df2b95efb62e09b010c4bf6639b2716f03a",
+    "sha256": "6fa1d79ad547824e3b9d88d43bc3fb45e509e0ae5860ed9273bb4a1b8c0deac9",
     "source": "dist/Acustra_Front.png",
-    "source_sha256": "488e48ceffdc94894803834306ddf409a7baf16501e348ff0e8c7a6ccb9763d9",
+    "source_sha256": "8435663c80757875d82405ccc819f6aab6fa23b138a1a75695f609f508f821d2",
     "pixels": [
      1457,
      1200
@@ -365,9 +365,9 @@
    },
    {
     "file": "acustra-rack-rear.webp",
-    "sha256": "23b692fbe7b875db1190c2aa83cc89983193505607cc56a4082e1fa6c0e37097",
+    "sha256": "af99733eb2720f03189465aa455506e55aebc2143c5a3e826249f67c78d72c80",
     "source": "dist/Acustra_Back.png",
-    "source_sha256": "71a4ac5eccece9bfcefc5f57ce93f343ec0f3eefdf412fb2f363f8640a18c8b0",
+    "source_sha256": "9cb0f0bddc3d6c4945a26636f31864d9da70c604695709835722b00346a588de",
     "pixels": [
      1457,
      1200
@@ -375,8 +375,9 @@
    }
   ],
   "earlier": {
-   "version_on_panel": "1.9.77f1",
-   "source_commit": "0675b16c910c7f5a556ddf25926da89c16d23825"
+   "build_version": "1.9.81f3",
+   "version_on_panel": "1.9.81f3",
+   "source_commit": "515a5674b036a1cf2a874bec0bab8c37e927444e"
   }
  },
  "earlier_public_releases": [

@@ -2,39 +2,39 @@
  "product": "Trancera",
  "availability": "in_development",
  "development_panels": {
-  "reviewed": "2026-12-16",
-  "build_version": "1.0.0f1",
-  "version_on_panel": "1.0.0f1",
+  "reviewed": "2026-12-24",
+  "build_version": "1.1.0f7",
+  "version_on_panel": "1.1.0f7",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "0675b16c910c7f5a556ddf25926da89c16d23825",
-  "note": "The 1.0.0f1 panels in dist/ on Rack origin/main (0675b16c9), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
+  "source_commit": "12772a52aec0b3208aeaac0474549cab89e08617",
+  "note": "The panels in dist/ on Rack origin/main (12772a52a), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
   "assets": [
    {
     "file": "trancera-rack-front.webp",
-    "sha256": "ebd160b88c00d9ed774a83e23a4f1847d96f66376c9c6b46f89174e01d1aef7b",
+    "sha256": "d505ac8bd8147d6406e5fb6fb2a141ca5da6b0092052f3f00986b807c60e36c9",
     "source": "dist/Trancera_Front.png",
-    "source_sha256": "088410c297c90d6657fa83c09cd0f6de92fa23f987562f2ae990794f8c28ff7b",
+    "source_sha256": "4897a5151a4ba5b41958fda77877a85a80f70663fcd217d05e10f7910d84dcd3",
     "pixels": [
-     1457,
+     2186,
      1200
     ]
    },
    {
     "file": "trancera-rack-rear.webp",
-    "sha256": "d10989b4a2da16060b4fcd6df22157796347d26b993099ed61ca385da5745fe3",
+    "sha256": "72b0008cfcdd98d0aa9f23f47de9668b5359fe9fe4f1b9f45ad4e4ba92b47fb1",
     "source": "dist/Trancera_Back.png",
-    "source_sha256": "4088378c69be16f9f2623f6cd7ae8fd23e74e13eb6554d6795e8f2c3a0be152f",
+    "source_sha256": "cdc2853a5e5fef3851e4e30cd98606342f1964f862ceabfa0b9a6fe06da47f9b",
     "pixels": [
-     1457,
+     2186,
      1200
     ]
    }
   ],
   "earlier": {
-   "build_version": "0.9.9f2",
-   "version_on_panel": "0.9.9f2",
-   "source_commit": "1ff2a00316368aa4bb80f644df0e28c0a9876387"
+   "build_version": "1.0.0f1",
+   "version_on_panel": "1.0.0f1",
+   "source_commit": "0675b16c910c7f5a556ddf25926da89c16d23825"
   }
  },
  "cover": {
