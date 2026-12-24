@@ -2370,7 +2370,7 @@ export const SNOW = {
      and long-lived*, not of thousands of dots, and the ring is deliberately
      tight enough that a landing burst still recycles the oldest of them
      rather than being refused. */
-  sprayCount: 1300,
+  sprayCount: 2000,
   /* Smaller than it was, because the pixel got bigger. A point sprite is
      sized in metres and converted to buffer pixels, and the buffer is now a
      quarter of the width it was — but every one of those pixels is then blown
