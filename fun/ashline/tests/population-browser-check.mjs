@@ -39,7 +39,8 @@ try {
   // One completed nexus grants UNIT_CAP_PER_NEXUS slots; more nexuses raise it toward the UNIT_CAP ceiling.
   const cap=result.perNexus;assert(cap>0&&cap<result.cap);assert.deepEqual(result.caps,[cap,cap]);
   assert.deepEqual(result.counts,[cap,cap]);assert.equal(result.slots,cap,`Every member of a ${cap}-unit order has a personal destination`);
-  await page.waitForTimeout(200);assert.equal(await page.locator('#army').textContent(),`${cap} / ${cap}`);
+  // The HUD refreshes between frames, and a frame of 400 bodies can be slow on a software renderer.
+  await page.waitForFunction(text=>document.querySelector('#army').textContent===text,`${cap} / ${cap}`,{timeout:5000});
   const capacityTitle=await page.locator('.army-resource').getAttribute('title');
   assert(capacityTitle.startsWith(`${cap} deployed`)&&capacityTitle.includes(`${cap} slots`)&&capacityTitle.includes(`maximum ${result.cap}`),`Capacity tooltip explains per-nexus slots and the ceiling: ${capacityTitle}`);
   if(await page.locator('#command-console').isHidden())await page.locator('#command-toggle').click();await page.locator('#train-tab').click();

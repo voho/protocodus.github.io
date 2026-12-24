@@ -178,3 +178,9 @@ ASHLINE_PLAYWRIGHT=/path/to/playwright/index.mjs node tests/fog-save-browser-che
 ```
 
 `ASHLINE_URL` overrides the default `http://127.0.0.1:8000/fun/ashline/`. Unit body/shadow pixels were compared across 704 cases with identical hashes. Lava screenshots at minimum/maximum zoom and DPR 1/2 differed by at most 7/255 per color channel, with mean differences below 0.13/255 due to the changed resampling pass. Stationary recessed banks, simulation-time animation, pause, and fog behavior are covered separately.
+
+## Sky, aircraft and relays, 2026-12-24
+
+Simulation, 600 units, 120 measured ticks, three alternating runs against `533b644`: march 16.6 → 17.3 ms and battle 16.2 → 17.6 ms (median of medians). The first version cost about 15%, nearly all of it in asking every pair of neighbours whether either flies. The lookup is now a set, and only pairs close enough to touch are asked; the final digests did not change.
+
+Drawing the same battle at 1440 × 900 with software rendering, 25 frames each, median time including the pixels: atmosphere off 12 ms, clear day 20 ms, night 29 ms, full ashfall 34 ms. Script time is 2.3, 2.8, 4.5 and 5.2 ms; the rest is image compositing, which a GPU does far faster. The Atmosphere setting turns the whole layer off.
