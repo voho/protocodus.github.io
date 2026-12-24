@@ -32,7 +32,7 @@ const VOLATILE = { damage: 60, blast: 90, push: 4e5, shieldMul: 1, hullMul: 1, r
 export const SURVIVAL = defineMission({
   id: 'survival', title: 'Survival', location: 'Belt sector 7', field: FIELD, fieldSeed: 1234, seed: 1234,
   bestKey: 'meteora.best', rearm: 8, hints: false, music: 'combat',
-  models: ['interceptor', 'talon', 'mite', 'warden', 'fighter'],
+  models: ['interceptor', 'talon', 'mite', 'warden', 'fighter', 'shuttle'],
   // A kill scores its class's worth times the wave, half as much again for an elite.
   scoreKill: (e, world) => Math.round((e.def.score ?? 100) * Math.max(1, world.wave) * (e.elite ? 1.5 : 1) * (world.missionDef.condition?.score ?? 1)),
   *script(m) {
@@ -101,7 +101,7 @@ export const SURVIVAL = defineMission({
       yield m.until(() => {
         const cleared = !hostilesLeft();
         const verdict = open ? CONTRACTS[contract.key].check(m, contract, cleared) : null;
-        if (verdict) { open = false; m.removeTimer(contract.id); }
+        if (verdict) { open = false; m.removeTimer(contract.id); CONTRACTS[contract.key].close?.(m, contract); }
         if (verdict === 'done') { m.complete(contract.id); payContract(m, contract); } else if (verdict === 'failed') { m.fail(contract.id); if (contract.mark) contract.mark.marked = false; }
         return cleared;
       });

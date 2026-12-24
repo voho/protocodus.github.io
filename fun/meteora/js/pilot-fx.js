@@ -32,7 +32,7 @@ export function createPilotFx(glow) {
       glow.add((x + nx) / 2, (y + ny) / 2, (z + nz) / 2, 0.5 * wide, 0.9, 0.96, 1, 7 * k, dx / d, dy / d, dz / d, d);
       x = nx; y = ny; z = nz;
     }
-    glow.add(b[0], b[1], b[2], 14 * k, 0.4, 0.7, 1, 4 * k);
+    glow.add(b[0], b[1], b[2], 14 * k * Math.min(1, wide), 0.4, 0.7, 1, 4 * k);
   }
 
   // An open Undertow: streaks winding down into a bright throat.
@@ -76,9 +76,9 @@ export function createPilotFx(glow) {
     // What a rod carries crawls over the hull, thicker with every charge.
     const p = world.player, n = p.alive ? world.storm.rod?.charge ?? 0 : 0;
     if (n) {
-      const [x, y, z] = p.ship.pos, spot = () => { const a = Math.random() * Math.PI * 2, u = Math.random() * 2 - 1, f = Math.sqrt(1 - u * u) * 9; return [x + Math.cos(a) * f, y + u * 5, z + Math.sin(a) * f]; };
-      for (let i = 0; i < n; i++) lightning(spot(), spot(), 0.5, 0.16);
-      glow.add(x, y, z, 12 + 5 * n, 0.4, 0.5, 1, 0.16 * n);
+      const [x, y, z] = p.ship.pos, spot = () => { const a = Math.random() * Math.PI * 2, u = Math.random() * 2 - 1, f = Math.sqrt(1 - u * u) * 6; return [x + Math.cos(a) * f, y + u * 3, z + Math.sin(a) * f]; };
+      for (let i = 0; i < n; i++) lightning(spot(), spot(), 0.4, 0.07);
+      glow.add(x, y, z, 10 + 3 * n, 0.4, 0.5, 1, 0.1 * n);
     }
     sheet.left -= dt; sheet.next -= dt;
     if (sheet.next <= 0) {
@@ -130,6 +130,16 @@ export function createPilotFx(glow) {
         for (let i = 0; i < 3; i++) {
           const b = a + i * Math.PI * 2 / 3, bx = Math.cos(b), bz = Math.sin(b);
           glow.add(x + bx * 6, y + Math.sin(a * 0.7 + i) * 2, z + bz * 6, 0.5, c[0], c[1], c[2], 3.5 * k, -bz, 0, bx, 4);
+        }
+      }
+      // A cache: a gold lamp with rings running out from it, seen from afar.
+      if (world.nav?.beacon) {
+        const [x, y, z] = world.nav.pos, t = world.time;
+        glow.add(x, y, z, 26, 1, 0.68, 0.3, 1.1);
+        glow.add(x, y, z, 6, 1, 0.9, 0.65, 6 + 3 * Math.sin(t * 9));
+        for (let i = 0; i < 40; i++) {
+          const u = (t * 0.45 + (i % 2) / 2) % 1, a = i * Math.PI / 20 + t * 0.3, r = 12 + 95 * u, c = Math.cos(a), s = Math.sin(a), tilt = i % 2 ? 0.35 : -0.35;
+          glow.add(x + c * r, y + s * r * tilt, z + s * r, 1.1, 1, 0.75, 0.35, 4 * (1 - u), -s, c * tilt, c, 0.13 * r);
         }
       }
       for (let i = arcs.length - 1; i >= 0; i--) {

@@ -316,7 +316,8 @@ tighter timers, more guns finished on the Mother, older seeds.
   comes down it, so break when it stops moving. From the sixth wave on the
   Harrow grow faster than your upgrades do: every run ends.
 - **Contracts** (`js/contracts.js`) come with most waves: clear it in time,
-  without losing hull, with guns only, with style, or the marked ship first.
+  without losing hull, with guns only, with style, or the marked ship first; keep
+  a stray Skiff alive as it crosses, or reach a drifting cache in time.
   Keeping one pays points, lamp oil and salvage.
 - **Salvage** (`js/salvage.js`) is left by elites, aces and Wardens: hull
   plating, shield cells, ordnance or lamp oil. Fly close and it comes to you.

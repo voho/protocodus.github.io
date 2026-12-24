@@ -479,8 +479,10 @@ export function createHud(canvas) {
     if (!rt) return 0;
     const all = rt.objectives.filter(o => o.state !== 'hidden');
     const news = rt.time < 12 || rt.time - objectivesNews < 8;
-    const list = news ? all : all.filter(o => o.state === 'active' && o.kind !== 'bonus');
-    const bonus = news ? 0 : all.filter(o => o.state === 'active' && o.kind === 'bonus').length;
+    const open = all.filter(o => o.state === 'active' && o.kind === 'bonus').length;
+    // One bonus takes the same line named as counted.
+    const bonus = news || open === 1 ? 0 : open;
+    const list = news ? all : all.filter(o => o.state === 'active' && (o.kind !== 'bonus' || !bonus));
     const timers = [...rt.timers.values()].filter(t => t.visible);
     const x = 22, y0 = 22;
     ctx.font = `500 12px ${FONT}`;
@@ -832,7 +834,7 @@ export function createHud(canvas) {
       ctx.beginPath(); ctx.arc(q.x, q.y, 20, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * f); ctx.stroke();
       shadowed(() => label(inside ? 'HOLD HERE' : distanceText(d), q.x, q.y + 33, 12, colour, 600));
     }
-    const x = w / 2 - 156, y = h - 130;
+    const [x, y] = touch ? [w / 2, 14] : [w / 2 - 156, h - 130];
     for (let i = 0; i < ROD.max; i++) {
       const on = i < rod.charge, cx = x + (i - (ROD.max - 1) / 2) * 22;
       ctx.beginPath();

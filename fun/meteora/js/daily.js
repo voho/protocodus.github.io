@@ -17,13 +17,14 @@ export const CONDITIONS = [
   { id: 'wreckers', name: 'Wreckers\' moon', text: 'Every kill leaves salvage. Shields recharge at a third of the speed.', salvage: 1, fit: B => ({ ...B, regen: B.regen / 3 }) },
   { id: 'duel', name: 'Duelling weather', text: 'An ace leads every second wave. Kills are worth a quarter more.', aceEvery: 2, score: 1.25 },
   { id: 'knives', name: 'Long knives', text: 'Every elite is a Lancer, from the second wave. Watch for the line of light.', elitesFrom: 2, elite: 'lancer', score: 1.1 },
+  { id: 'thunder', name: 'Thunderhead', text: 'The storm has spread: lightning in every sector. It does not take sides. Kills are worth a tenth more.', storm: true, score: 1.1 },
   { id: 'hot', name: 'Hot reactors', text: 'Your ship and its guns are a fifth faster. Your hull is a third thinner.', fit: B => ({ ...B, gun: { ...B.gun, rate: B.gun.rate * 1.2 }, hull: B.hull * 0.67, flight: { ...B.flight, fa: { ...B.flight.fa, forwardSpeed: B.flight.fa.forwardSpeed * 1.2, boostSpeed: B.flight.fa.boostSpeed * 1.2 } } }) },
 ];
 
 export function dailyRun(date = new Date()) {
   const day = date.toISOString().slice(0, 10), n = Math.floor(date.getTime() / 864e5);
   const condition = CONDITIONS[n % CONDITIONS.length];
-  // Shifted by one each time round the conditions, so the two never settle into pairs.
-  const places = Object.keys(SECTORS), sector = places[(n + Math.floor(n / CONDITIONS.length)) % places.length];
-  return { ...inSector({ ...SURVIVAL, seed: (n * 2654435761) >>> 0, title: 'Daily run', condition, bestKey: 'meteora.daily' }, sector), day, sector };
+  // Nine conditions and four sectors share no factor, so every pair comes round.
+  const places = Object.keys(SECTORS), sector = places[n % places.length];
+  return { ...inSector({ ...SURVIVAL, seed: (n * 2654435761) >>> 0, title: 'Daily run', condition, bestKey: 'meteora.daily' }, sector), ...(condition.storm && { storm: true }), day, sector };
 }

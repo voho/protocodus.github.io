@@ -272,8 +272,8 @@ test('every sector flies its waves, and the day decides the daily one', () => {
     assert.ok(met >= 2, key);
     assert.ok(w.player.alive && w.player.ship.pos.every(Number.isFinite), key);
   }
-  const days = [...Array(32).keys()].map(i => dailyRun(new Date(864e5 * (20000 + i))));
-  assert.equal(new Set(days.map(d => `${d.sector} ${d.condition.id}`)).size, 32);
+  const days = [...Array(36).keys()].map(i => dailyRun(new Date(864e5 * (20000 + i))));
+  assert.equal(new Set(days.map(d => `${d.sector} ${d.condition.id}`)).size, 36);
 });
 test('a run keeps the furthest wave of its sector and earns its commendations once', () => {
   const p = freshProgress(), run1 = { wave: 8, sector: 'storm', daily: true, stats: { killCount: 0, kills: {}, bestStreak: 0, struck: 8 }, objectives: [] };
@@ -296,6 +296,24 @@ test('a contract kept pays in points and salvage, a broken one costs nothing', (
   };
   assert.deepEqual(outcome('mark'), ['done', true, 2]);
   assert.deepEqual(outcome('other'), ['failed', false, 0]);
+});
+test('a stray Skiff leaves by a clear lane and is paid for alive; a cache is there to be reached in time', () => {
+  const w = createWorld({ mission: inSector(SURVIVAL, 'belt') }); startRun(w);
+  const m = w.mission.m, ships = [spawn(w, 'thorn', { team: 1, pos: [0, 0, -9000] })];
+  ships[0].brain = null;
+  const stray = CONTRACTS.stray.open(m, { ships, wave: 4 });
+  assert.equal(CONTRACTS.stray.check(m, stray, false), null);
+  assert.ok(!w.field.sweepSphere(stray.skiff.ship.pos, stray.skiff.helm.path[0], 20));
+  assert.equal(ships[0].prefer, 'stray');
+  stray.skiff.alive = false;
+  assert.equal(CONTRACTS.stray.check(m, stray, false), 'failed');
+  const cache = CONTRACTS.cache.open(m, { wave: 4 });
+  assert.equal(w.nav, cache.nav);
+  assert.equal(CONTRACTS.cache.check(m, cache), null);
+  w.player.ship.pos = [...cache.nav.pos];
+  assert.equal(CONTRACTS.cache.check(m, cache), 'done');
+  CONTRACTS.cache.close(m, cache);
+  assert.deepEqual([w.nav, w.navs.length], [null, 0]);
 });
 test('an Undertow draws a loose wing together and then blows', () => {
   const w = open(), p = w.player;

@@ -1097,6 +1097,8 @@ function handleEvents(events) {
         if (e.id === p?.id) wreck = { pos: e.pos, vel: e.vel, t: 0 };
         jolt(e.pos, e.big ? 3 : e.id === p?.id ? 2 : 1.1, e.big ? 900 : 90);
         shock(e.pos, e.vel, e.big ? 1500 : 110, e.big ? 1.6 : 0.55);
+        // The last of a wave goes slowly.
+        if (survivalRun && !REDUCED_MOTION && e.team === 1 && p?.alive && !world.entities.some(x => x.team === 1 && x.alive)) slowmo = 0.9;
         break;
       case 'bigKill': if (!REDUCED_MOTION) slowmo = 1.4; break;
       case 'vortexOpen': shock(e.pos, null, 200, 0.5); jolt(e.pos, 1.2, 300); break;
