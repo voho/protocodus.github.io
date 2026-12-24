@@ -281,6 +281,20 @@ export function tally(s,team,key,amount=1){const stats=s.teams[team]?.stats;if(s
 // only when the operation ends, so no counter shown or acted on during play reports a death under fog.
 export function confirmedKills(s,team){const t=s.teams[team],stats=s.status==='playing'?t.stats:null;return t.kills-(stats?.unseenUnitKills||0)-(stats?.unseenStructureKills||0);}
 const armySize=(s,team)=>own(s,team).filter(militaryUnit).length;
+// The debrief's record of the match: both armies' worth and credits mined, sampled evenly from the start. A long
+// match keeps every second sample and doubles the step, so the record never outgrows a save.
+export const TIMELINE_LIMIT=120;
+function recordTimeline(s){
+  const line=s.timeline;
+  if(!line||s.time<line.samples.length*line.step)return;
+  line.samples.push(timelineSample(s));
+  if(line.samples.length>TIMELINE_LIMIT){line.samples=line.samples.filter((_,i)=>i%2===0);line.step*=2;}
+}
+export function timelineSample(s){
+  const worth=[0,0];
+  for(const e of s.entities)if(militaryUnit(e)&&alive(e))worth[e.team]+=UNITS[e.type].cost;
+  return[...worth,...s.teams.map(t=>Math.round(t.stats?.mined??0))];
+}
 export function getEntity(s,id){
   if(id===undefined||id===null)return undefined;
   const spatial=spatialStates.get(s);
@@ -416,6 +430,7 @@ export function createGame(seed='ASH-001',difficulty='normal',options={}){
   if(options.field)createField(s,options.field===true?{}:options.field);
   // Statistics start after the opening deployment: starting forces and haulers are not counted as trained.
   s.teams.forEach((team,index)=>{team.stats={...Object.fromEntries(TEAM_STATS.map(key=>[key,0])),peakArmy:armySize(s,index)};});
+  s.timeline={step:5,samples:[timelineSample(s)]};
   updateFog(s);event(s,operation?.opening??'Command online. Secure the shards. Destroy the hostile nexus.',0,{kind:'opening'});
   return s;
 }
@@ -1860,7 +1875,7 @@ function step(s,dt){
   for(let i=0;i<s.entities.length;i++)if(s.entities[i].hp<=0){hasDead=true;break;}
   if(hasDead)s.entities=s.entities.filter(alive);
   spatialStates.delete(s);
-  updateField(s,dt);
+  recordTimeline(s);updateField(s,dt);
   if(s.mission)updateMission(s);
   if(s.status==='playing')for(const team of s.aiTeams||[1])if(s.time>=aiState(s,team).nextThink)thinkAI(s,team);
 }

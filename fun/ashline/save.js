@@ -1,4 +1,4 @@
-import {BUILDINGS, UNITS, UNIT_CAP, RESEARCH, BUILDING_UPGRADES, RACES, MAP_SIZES, MAP_PROFILES, EVENT_KINDS, TEAM_STATS, ROUTE_LIMIT, buildingRole, unitRole, teamRace, raceBuilding, raceUnit, unitStats} from './sim.js';
+import {BUILDINGS, UNITS, UNIT_CAP, RESEARCH, BUILDING_UPGRADES, RACES, MAP_SIZES, MAP_PROFILES, EVENT_KINDS, TEAM_STATS, TIMELINE_LIMIT, ROUTE_LIMIT, buildingRole, unitRole, teamRace, raceBuilding, raceUnit, unitStats} from './sim.js';
 import {DOCTRINES} from './ai.js';
 import {ABILITIES, abilityFor} from './abilities.js';
 import {MISSIONS} from './campaign.js';
@@ -7,7 +7,7 @@ import {ENVIRONMENTS} from './environments.js';
 
 export const SAVE_KEY = 'ashline.save.v1';
 const VERSION = 1, MAX_BYTES = 16_000_000, MAX_EFFECTS = Math.max(4096, UNIT_CAP * 8);
-const FIELDS = ['width', 'height', 'seed', 'mapProfile', 'environment', 'layout', 'difficulty', 'rng', 'nextId', 'time', 'status', 'entities', 'teams', 'effects', 'events', 'navVersion', 'navBuilt', 'fogClock', 'ai', 'aiTeams', 'aiByTeam', 'alertAt', 'sites', 'mission', 'reveals', 'field'];
+const FIELDS = ['width', 'height', 'seed', 'mapProfile', 'environment', 'layout', 'difficulty', 'rng', 'nextId', 'time', 'status', 'entities', 'teams', 'effects', 'events', 'navVersion', 'navBuilt', 'fogClock', 'ai', 'aiTeams', 'aiByTeam', 'alertAt', 'sites', 'mission', 'reveals', 'field', 'timeline'];
 const GRIDS = {terrain: Uint8Array, minerals: Float32Array, mineralTypes: Uint8Array, blocked: Uint8Array, regions: Uint16Array};
 const fail = reason => { throw new Error(reason); };
 const valid = condition => { if (!condition) fail('Saved operation is damaged or incompatible.'); };
@@ -55,6 +55,7 @@ function validateGame(s) {
   valid(grid(s.terrain, 5) && grid(s.minerals, 1e6, false) && grid(s.mineralTypes, 3) && grid(s.blocked, 1) && grid(s.regions, cells));
   for (const key of ['visible', 'explored']) valid(Array.isArray(s[key]) && s[key].length === 2 && s[key].every(values => grid(values, 1)));
   valid(Array.isArray(s.teams) && s.teams.length === 2 && s.teams.every(t => object(t) && number(t.credits, 0) && integer(t.kills)));
+  if(s.timeline!==undefined)valid(object(s.timeline)&&integer(s.timeline.step,1,1e6)&&Array.isArray(s.timeline.samples)&&s.timeline.samples.length<=TIMELINE_LIMIT&&s.timeline.samples.every(row=>Array.isArray(row)&&row.length===4&&row.every(value=>number(value,0))));
   for(const team of s.teams){
     if(team.race!==undefined)valid(Object.hasOwn(RACES,team.race));
     if(team.research!==undefined)valid(object(team.research)&&Object.entries(team.research).every(([id,value])=>Object.hasOwn(RESEARCH,id)&&value===true&&RESEARCH[id].requires.every(required=>team.research[required])));

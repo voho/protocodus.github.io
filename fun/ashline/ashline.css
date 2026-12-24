@@ -345,6 +345,9 @@ button.queue-main:hover:not(:disabled) b{color:#f2c4aa}
 .campaign-launch select{display:block;width:100%;height:44px;margin-top:5px;background:#142329;border:1px solid #87ada42e;border-radius:3px;color:var(--text);font:13px var(--font);padding:0 8px}
 .campaign-launch .primary-button{width:100%;min-height:44px;padding:10px 14px}
 .campaign-launch .secondary-button{min-height:44px;padding:10px 12px;white-space:nowrap}
+.daily{display:flex;align-items:center;justify-content:space-between;gap:12px 18px;margin:0 0 20px;padding:13px 15px;border:1px solid var(--line);border-left:2px solid var(--amber);background:#8bb0b30a}
+.daily b{display:block;font:500 15px/1.4 var(--display)}.daily small{display:block;font-size:12px;line-height:1.5;color:var(--muted)}#daily-status{color:var(--amber)}
+.daily .secondary-button{flex:none;min-height:44px;padding:10px 15px;font-size:13px}
 .briefing-links{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;margin:0 0 18px}
 .briefing-links .secondary-button{min-height:44px;padding:10px 15px;font-size:13px}
 #career-line{font:11px/1.5 var(--mono);color:var(--muted)}
@@ -440,6 +443,16 @@ button.queue-main:hover:not(:disabled) b{color:#f2c4aa}
 .debrief-head small{font:11px var(--mono);color:var(--muted)}
 .debrief-meter{display:block;height:3px;margin-top:4px;background:#2b3e44;overflow:hidden}
 .debrief-meter>i{display:block;height:100%;background:linear-gradient(90deg,var(--accent),var(--amber))}
+.debrief-chart{margin:0 0 14px}#match-summary>div+.debrief-table{margin-top:14px}
+.debrief-chart figcaption{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 12px;font:10px/1.5 var(--mono);color:var(--muted);letter-spacing:.3px}
+.debrief-chart figcaption b{font-weight:400;color:var(--text)}
+.debrief-chart i{font-style:normal;margin-left:10px;color:var(--text)}.debrief-chart i:before{content:'';display:inline-block;width:10px;height:2px;margin-right:5px;vertical-align:middle;background:#5ba3e0}.debrief-chart i.rival:before{background:#d9605c}
+.debrief-chart svg{display:block;width:100%;height:96px;margin:4px 0 2px;cursor:crosshair;touch-action:pan-y}
+.debrief-chart line,.debrief-chart path{fill:none;vector-effect:non-scaling-stroke}
+.debrief-chart .grid{stroke:var(--line)}.debrief-chart .cross{stroke:#dbe4de80}
+.debrief-chart path{stroke-width:2;stroke-linejoin:round}.debrief-chart .you{stroke:#5ba3e0}.debrief-chart .rival{stroke:#d9605c}
+@media(min-width:960px){#menu:has(.debrief-chart){width:880px}#menu:has(.debrief-chart) #match-summary:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:34px;align-items:start}#match-summary>.debrief-head{grid-column:1/-1}#menu:has(.debrief-chart) .debrief-table{margin-top:0}#menu:has(.debrief-chart) .menu-buttons{flex-direction:row;flex-wrap:wrap}#menu:has(.debrief-chart) .menu-buttons>button{flex:1 1 200px}}
+.debrief-scale{display:flex;justify-content:space-between;font:10px var(--mono);color:var(--muted)}
 .debrief-table{width:100%;border-collapse:collapse;font:12px/1.4 var(--font);font-variant-numeric:tabular-nums}
 .debrief-table caption{text-align:left;font:10px var(--mono);color:var(--muted);letter-spacing:.5px;padding-bottom:4px}
 .debrief-table th,.debrief-table td{padding:4px 0;border-bottom:1px solid var(--line);text-align:right;font-weight:400}
