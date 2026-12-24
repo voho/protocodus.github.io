@@ -562,6 +562,7 @@ export function createSim(mission, members, vehicleId = mission.vehicle, { abort
       const i = nodes.push(rock.node) - 1;
       rock.group = { first: i, end: i + 1 };
       contactGroups.push(rock.group);
+      sim.events.push('rock-fall');
     }
     if (rock.state !== 'falling') return;
     const n = rock.node;

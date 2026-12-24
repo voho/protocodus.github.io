@@ -7,7 +7,7 @@ import { drawBackdrop, drawAmbient, drawWeather, drawGround, drawWater } from '.
 import { drawVehicle, drawVehicleShadow, drawLamps } from './vehicles.js';
 import { drawEffects } from './effects.js';
 import { drawBoat, drawTallShip, drawPeople, gatherPeople } from './people.js';
-import { drawLightning, drawSnowfall, drawStorm, drawBoulder, drawRockMarks } from './weather.js';
+import { drawLightning, drawSnowfall, drawStorm, drawFallingRock, drawRockMarks } from './weather.js';
 import { makeView } from './camera.js';
 import { drawLaunch, drawVictoryLight, drawVictoryGlow, drawConfetti } from './celebration.js';
 
@@ -458,7 +458,7 @@ function drawValley(ctx, labelCtx, state) {
 
   if (building && mission.lift) liftMarker(ctx, view, mission, state.opening);
   if (building && mission.hazard?.kind === 'rocks') drawRockMarks(ctx, view, mission, CELL, calm);
-  for (const rock of state.sim?.rocks ?? []) if (rock.state === 'falling') drawBoulder(ctx, view.sx(rock.x), view.sy(rock.y), ROCK.radius * view.scale, rock.y * 0.5);
+  for (const rock of state.sim?.rocks ?? []) if (rock.state === 'falling') drawFallingRock(ctx, view.sx(rock.x), view.sy(rock.y), ROCK.radius * view.scale, rock.node.vy, rock.y * 0.5);
 
   if (state.mark && !state.drag) {
     const x = view.sx(state.mark.x), y = view.sy(state.mark.y);

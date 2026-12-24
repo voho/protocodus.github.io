@@ -405,7 +405,6 @@ export function createSound() {
       source.connect(volume).connect(position).connect(mix);
       source.start();
     },
-    /* A wreck hitting the ground or the river bed. */
     /* A piece of wreckage dropping into the river. */
     plop() {
       if (!enabled || !context || context.currentTime - lastPlop < 0.09) return;
@@ -419,6 +418,12 @@ export function createSound() {
       noise({ duration: 0.18, gain: 0.4, filter: 1400, to: 260 });
       for (let i = 0; i < 6; i++) noise({ duration: 0.07, gain: 0.13 * (1 - i / 7), filter: 1900 - i * 190, to: 500, at: 0.12 + i * 0.075 + Math.random() * 0.04 });
     },
+    /* The whistle of a boulder on its way down. */
+    rockFall() {
+      tone({ freq: 1250, to: 480, duration: 1.35, gain: 0.035, attack: 0.5 });
+      noise({ duration: 1.35, gain: 0.05, filter: 2600, to: 900, q: 3, type: 'bandpass', attack: 0.7 });
+    },
+    /* A wreck hitting the ground or the river bed. */
     thud(strength = 1) {
       tone({ freq: 80, to: 40, duration: 0.35, gain: 0.3 * strength });
       noise({ duration: 0.25, gain: 0.25 * strength, filter: 900, to: 200 });

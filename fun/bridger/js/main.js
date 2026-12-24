@@ -834,6 +834,7 @@ function stepTest(dt) {
       if (event === 'open' || event === 'close') sound.hydraulics(2.6);
       if (event === 'sail') sound.horn('ship');
       if (event === 'lock') sound.thud(0.35);
+      if (event === 'rock-fall') sound.rockFall();
       if (event === 'rock') {
         sound.rock();
         if (!reducedMotion.matches) { effects.rock(sim.rockAt.x, sim.rockAt.y); shake = Math.max(shake, 0.35); }
