@@ -15,6 +15,8 @@ const VOICES = {
   musicBox: [[1, 1, 0.5], [3, 0.24, 0.25], [6.27, 0.2, 0.1], [9.1, 0.08, 0.05]],
   tankDrum: [[1, 1, 0.55], [2, 0.4, 0.34], [2.98, 0.2, 0.2], [4.1, 0.08, 0.1]],
   kalimba: [[1, 1, 0.36], [2.02, 0.2, 0.2], [5.4, 0.22, 0.05], [8.9, 0.1, 0.02]],
+  toyPiano: [[1, 1, 0.3], [2.98, 0.35, 0.14], [5.9, 0.22, 0.06], [8.2, 0.1, 0.03]],
+  vibes: [[1, 1, 0.6], [2, 0.12, 0.4], [3.98, 0.3, 0.2], [9.9, 0.05, 0.04]],
   star: [[1, 0.8, 0.8], [1.004, 0.6, 0.8], [2.003, 0.25, 0.6], [4.01, 0.08, 0.3]],
 };
 const BASE = 523.25;
@@ -29,6 +31,8 @@ const MUSIC = {
   industrial: { voice: 'tankDrum', root: 57, scale: MINOR, chords: [[0, 3, 7], [0, 3, 7], [-4, 0, 3], [-2, 2, 5]], bpm: 96, beat: 1, bed: ['lowpass', 150, 0.12, 0.19] },
   volcano: { voice: 'kalimba', root: 55, scale: MINOR, chords: [[0, 3, 7], [-4, 0, 3], [3, 7, 10], [-2, 2, 5]], bpm: 88, beat: 0.9, bed: ['lowpass', 210, 0.16, 0.13] },
   moon: { voice: 'star', root: 59, scale: MINOR, chords: [[0, 3, 7], [-4, 0, 3], [-2, 2, 5], [0, 3, 10]], bpm: 62, beat: 0, bed: ['bandpass', 320, 0.02, 0.05] },
+  candy: { voice: 'toyPiano', root: 64, scale: MAJOR, chords: [[0, 4, 7], [-5, -1, 2], [-3, 0, 4], [-7, -3, 0]], bpm: 112, beat: 0.7, bed: ['bandpass', 3400, 0.006, 0.17] },
+  spooky: { voice: 'vibes', root: 57, scale: [0, 2, 3, 7, 8], chords: [[0, 3, 7], [-4, 0, 3], [-7, -4, 0], [-5, -1, 2]], bpm: 92, beat: 0.6, bed: ['bandpass', 420, 0.05, 0.09] },
 };
 /* What a buddy says when it is poked: slides of [wave, from, to, seconds, gain, start]. */
 MUSIC.jungle.cry = [['triangle', 170, 290, 0.07, 0.4, 0], ['triangle', 160, 380, 0.13, 0.4, 0.1]];
@@ -37,6 +41,8 @@ MUSIC.arctic.cry = [['triangle', 700, 1150, 0.09, 0.22, 0], ['triangle', 1050, 6
 MUSIC.industrial.cry = [['square', 880, 880, 0.06, 0.07, 0], ['square', 1320, 1320, 0.06, 0.07, 0.08], ['square', 660, 990, 0.12, 0.07, 0.16]];
 MUSIC.volcano.cry = [['sawtooth', 120, 75, 0.26, 0.14, 0], ['triangle', 240, 420, 0.16, 0.3, 0.1]];
 MUSIC.moon.cry = [['sine', 500, 1250, 0.14, 0.24, 0], ['sine', 1250, 560, 0.24, 0.24, 0.14]];
+MUSIC.candy.cry = [['triangle', 620, 940, 0.1, 0.24, 0], ['triangle', 900, 700, 0.07, 0.22, 0.12], ['triangle', 760, 1180, 0.16, 0.24, 0.2]];
+MUSIC.spooky.cry = [['triangle', 520, 780, 0.12, 0.26, 0], ['triangle', 780, 430, 0.26, 0.26, 0.12]];
 const frequency = (midi) => 440 * 2 ** ((midi - 69) / 12);
 /* The music plays on for this long after the last move. */
 const PLAY_ON = 120;

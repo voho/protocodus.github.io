@@ -206,6 +206,51 @@ vec3 paint(vec2 p, float away) {
   dust += hex(130.0, 120.0, 255.0) * band(rim + 0.05, 0.12) * 0.7;
   return mix(dust, space, smoothstep(-0.02, 0.03, rim));
 }` },
+  candy: { shadow: 'vec3(0.62, 0.34, 0.52)', paint: /* glsl */ `
+vec3 paint(vec2 p, float away) {
+  vec4 a = n(p * 0.035), b = n(p * 0.2 + 0.4), c = n(p * 0.9);
+  // Icing in soft swirls of strawberry and cream.
+  float swirl = sin(length(p + vec2(4.0, -3.0)) * 1.5 + a.r * 9.0 + b.r * 1.5);
+  vec3 icing = mix(hex(240.0, 142.0, 190.0), hex(255.0, 214.0, 230.0), smoothstep(-0.5, 0.7, swirl));
+  icing *= 0.9 + 0.14 * c.g;
+  // Sugar sprinkles, each its own colour.
+  vec4 dot = n(p * 0.24 + 0.2);
+  vec3 sugar = 0.55 + 0.45 * cos(dot.a * 40.0 + vec3(0.0, 2.1, 4.2));
+  icing = mix(icing, sugar, (1.0 - smoothstep(0.1, 0.14, dot.b)) * step(0.35, dot.a));
+  // A brook of chocolate on the left, whipped cream along it.
+  float brook = min(abs(p.x + 6.4 + sin(p.y * 0.6 + 0.8) * 0.8 + (b.r - 0.5) * 0.4) - 0.6, length(p - vec2(-5.8, -4.4)) - 1.5);
+  icing = mix(icing, vec3(0.95, 0.9, 0.86), 1.0 - smoothstep(0.1, 0.34, brook + (c.r - 0.5) * 0.12));
+  float ripple = n(vec2(p.x * 0.12, p.y * 0.045 - uTime * 0.01)).r + n(vec2(p.x * 0.16 + 0.4, p.y * 0.06 - uTime * 0.016)).r;
+  vec3 chocolate = mix(hex(92.0, 44.0, 26.0), hex(150.0, 84.0, 50.0), 0.5 + 0.5 * sin(ripple * 22.0)) + vec3(0.25, 0.17, 0.12) * band(brook + 0.14, 0.07);
+  icing = mix(icing, chocolate, 1.0 - smoothstep(-0.05, 0.02, brook));
+  // The board lies on a wafer.
+  float wafer = 1.0 - smoothstep(0.62, 0.66, away);
+  vec2 cell = abs(fract((p + vec2(p.y, -p.x)) * 0.9) - 0.5);
+  vec3 crisp = mix(hex(196.0, 128.0, 66.0), hex(238.0, 184.0, 112.0), smoothstep(0.03, 0.1, min(cell.x, cell.y)));
+  icing *= 1.0 - 0.25 * band(away - 0.72, 0.16);
+  return mix(icing, crisp * (0.9 + 0.2 * c.g), wafer);
+}` },
+  spooky: { shadow: 'vec3(0.2, 0.16, 0.36)', paint: /* glsl */ `
+vec3 paint(vec2 p, float away) {
+  vec4 a = n(p * 0.04), b = n(p * 0.22 + 0.7), c = n(p * 0.9);
+  vec3 grass = mix(hex(46.0, 64.0, 92.0), hex(98.0, 122.0, 128.0), smoothstep(0.3, 0.72, a.r * 0.7 + b.g * 0.36));
+  grass *= 0.78 + 0.42 * c.g;
+  // Cobbles round the board and along a path that leaves to the left.
+  float path = min(away - 0.5, max(abs(p.y - 1.2 - sin(p.x * 0.7) * 0.5) - 0.75, p.x + 2.0)) + (b.g - 0.5) * 0.5;
+  vec4 stone = n(p * 0.2);
+  vec3 cobble = mix(hex(92.0, 84.0, 122.0), hex(160.0, 150.0, 186.0), stone.a) * (0.85 + 0.25 * c.g);
+  cobble = mix(cobble, hex(50.0, 44.0, 74.0), smoothstep(0.36, 0.56, stone.b));
+  vec3 colour = mix(grass, cobble, 1.0 - smoothstep(0.0, 0.1, path));
+  // A pond that glows by itself.
+  float pond = length((p - vec2(6.3, -3.6)) * vec2(0.8, 1.0)) - 1.5 + (b.r - 0.5) * 0.7;
+  float ripple = n(p * 0.3 + uTime * 0.012).g + n(p * 0.42 - uTime * 0.016).g;
+  vec3 brew = mix(hex(24.0, 120.0, 92.0), hex(120.0, 255.0, 170.0), smoothstep(-0.2, -1.4, pond) * 0.4 + smoothstep(0.8, 1.5, ripple) * 0.6);
+  colour += hex(60.0, 200.0, 130.0) * exp(-max(pond, 0.0) * 2.2) * 0.35;
+  colour = mix(colour, brew * 1.25, 1.0 - smoothstep(-0.04, 0.03, pond));
+  // Mist creeps over the grass.
+  float mist = smoothstep(0.42, 0.8, n(p * 0.03 + vec2(uTime * 0.004, 0.0)).r * 0.6 + n(p * 0.06 - vec2(uTime * 0.006, 0.1)).r * 0.5);
+  return mix(colour, hex(168.0, 160.0, 214.0), mist * 0.4 * smoothstep(0.6, 1.8, away));
+}` },
 };
 
 /* ---------- props ---------- */
@@ -446,6 +491,108 @@ const PROPS = {
     k.put('box', '#ff7ab8', [0.24, 0.62, 0], [0.44, 0.28, 0.02], [0, 0, 0], { sway: 0.06 });
     k.put('bead', '#fff3b0', [0.24, 0.76, 0], [0.09, 0.09, 0.03], [0, 0, 0], { sway: 0.06, glow: 0.4 });
   },
+  lollipop: (rng) => (k) => {
+    const [a, b] = rng.pick([['#ff5d8f', '#fff3f8'], ['#5fc8ff', '#fffbe0'], ['#ffb52e', '#ff6f91'], ['#9b7bff', '#ffe066']]);
+    k.put('tube', '#ffffff', [0, 0, 0], [0.045, 0.95, 0.045]);
+    // The sweet leans back so that its face is seen from above.
+    k.put('tube', a, [0, 1.0, 0.05], [0.42, 0.13, 0.42], [0.75, 0, 0], { shade: false });
+    for (const [r, thick] of [[0.4, 0.35], [0.27, 0.45], [0.14, 0.7]]) k.put('ring', b, [0, 1.095, 0.14], [r, thick, r], [0.75, 0, 0], { shade: false });
+    k.put('ball', b, [0, 1.1, 0.145], [0.06, 0.05, 0.06], [0, 0, 0], { shade: false });
+  },
+  cane: (rng) => (k) => {
+    const red = rng.pick(['#ff4f6d', '#3fbf8f', '#5f9bff']);
+    for (let i = 0; i < 7; i++) k.put('tube', i % 2 ? '#ffffff' : red, [0, i * 0.125, 0], [0.085, 0.13, 0.085], [0, 0, 0], { shade: false });
+    for (let i = 0; i <= 6; i++) {
+      const angle = i / 6 * Math.PI;
+      k.put('ball', i % 2 ? red : '#ffffff', [0.22 - Math.cos(angle) * 0.22, 0.9 + Math.sin(angle) * 0.24, 0], 0.098, [0, 0, 0], { shade: false });
+    }
+  },
+  gumdrop: (rng) => (k) => {
+    const colour = rng.pick(['#ff6f91', '#7ae582', '#ffd23f', '#6fc8ff', '#b48bff', '#ff9a4d']);
+    k.put('dome', colour, [0, 0, 0], [0.3, 0.38, 0.3], [0, 0, 0], { glow: 0.12 });
+    around(7, (angle, i) => k.put('bead', '#ffffff', [Math.cos(angle) * (0.25 - i % 2 * 0.07), 0.16 + i % 2 * 0.13, Math.sin(angle) * (0.25 - i % 2 * 0.07)], 0.026, [0, 0, 0], { shade: false }));
+  },
+  donut: (rng) => (k) => {
+    const glaze = rng.pick(['#ff8fc4', '#8a4a2c', '#fff6ea', '#8fdcff']);
+    k.put('ring', '#e0a45f', [0, 0.11, 0], [0.3, 0.55, 0.3]);
+    k.put('ring', glaze, [0, 0.15, 0], [0.3, 0.5, 0.3], [0, 0, 0], { shade: false });
+    around(9, (angle, i) => k.put('bead', ['#ffe066', '#7ae5ff', '#ff5d7a'][i % 3], [Math.cos(angle) * (0.27 + i % 2 * 0.07), 0.262, Math.sin(angle) * (0.27 + i % 2 * 0.07)], [0.022, 0.015, 0.04], [0, angle * 3, 0], { shade: false }));
+  },
+  cupcake: (rng) => (k) => {
+    const [cream, light] = rng.pick([['#ffb3d6', '#ffd6ea'], ['#b6ecff', '#e0f8ff'], ['#fff0c4', '#fffbea']]);
+    k.put('taper', rng.pick(['#5fc8d8', '#ff8f5a', '#a988f0']), [0, 0.34, 0], [0.3, 0.34, 0.3], [Math.PI, 0, 0]);
+    k.put('ball', cream, [0, 0.38, 0], [0.33, 0.15, 0.33], [0, 0, 0], { shade: false });
+    k.put('ball', light, [0, 0.52, 0], [0.24, 0.13, 0.24], [0, 0, 0], { shade: false });
+    k.put('ball', cream, [0, 0.64, 0], [0.14, 0.1, 0.14], [0, 0, 0], { shade: false });
+    k.put('ball', '#ff3f5f', [0, 0.77, 0], 0.085, [0, 0, 0], { shade: false });
+  },
+  floss: (rng) => (k) => { // a tree of candy floss
+    const [a, b] = rng.pick([['#ff9ed2', '#ffc4e4'], ['#9fdcff', '#c8eeff'], ['#d0b0ff', '#e6d4ff']]);
+    k.put('taper', '#fff3e0', [0, 0, 0], [0.09, 0.8, 0.09]);
+    k.put('ball', a, [0, 1.0, 0], [0.54, 0.46, 0.54], [0, 0, 0], { sway: 0.12 });
+    around(5, (angle, i) => k.put('ball', i % 2 ? a : b, [Math.cos(angle) * 0.36, 0.98 + rng.next() * 0.2, Math.sin(angle) * 0.36], 0.3 + rng.next() * 0.06, [0, 0, 0], { sway: 0.12 }));
+    k.put('ball', b, [0, 1.32, 0], [0.34, 0.28, 0.34], [0, 0, 0], { sway: 0.14 });
+  },
+  gingerbread: () => (k) => { // a house to nibble at
+    k.put('box', '#c47a3c', [0, 0, 0], [1.0, 0.6, 0.85]);
+    for (const s of [-1, 1]) {
+      k.put('box', '#ffffff', [s * 0.34, 0.5, 0], [0.92, 0.1, 1.06], [0, 0, -s * 0.72], { shade: false });
+      for (let i = 0; i < 6; i++) k.put('ball', ['#ff5d7a', '#7ae582', '#ffd23f', '#6fc8ff'][(i + (s > 0 ? 2 : 0)) % 4], [s * (0.24 + (i % 2) * 0.34), 0.88 - (i % 2) * 0.3, -0.36 + Math.floor(i / 2) * 0.36], [0.085, 0.07, 0.085], [0, 0, 0], { shade: false });
+    }
+    k.put('box', '#c47a3c', [0, 0.3, 0], [0.62, 0.46, 0.84], [0, 0, 0]);
+    k.put('box', '#7a3f22', [0, 0, 0.42], [0.26, 0.4, 0.04]);
+    k.put('ball', '#ffd23f', [0.07, 0.2, 0.45], 0.025, [0, 0, 0], { shade: false });
+    for (const s of [-1, 1]) { k.put('box', '#fff3b0', [s * 0.33, 0.22, 0.42], [0.18, 0.2, 0.03], [0, 0, 0], { glow: 0.5, shade: false }); k.put('tube', s > 0 ? '#ff4f6d' : '#ffffff', [s * 0.52, 0, 0.46], [0.05, 0.58, 0.05], [0, 0, 0], { shade: false }); }
+  },
+  pumpkin: (rng) => (k) => {
+    const size = 0.8 + rng.next() * 0.3, orange = rng.pick(['#ff8a24', '#ff9d3c', '#f27a1a']);
+    around(7, (angle, i) => k.put('ball', i % 2 ? orange : '#ffa850', [Math.cos(angle) * 0.13 * size, 0.2 * size, Math.sin(angle) * 0.13 * size], [0.18 * size, 0.2 * size, 0.18 * size]));
+    k.put('taper', '#5f8a3a', [0, 0.36 * size, 0], [0.045, 0.13, 0.045], [0.2, 0, 0.25], { shade: false });
+    // A grin with a light behind it, turned up to whoever looks down.
+    const glow = { glow: 1.5, shade: false };
+    for (const s of [-1, 1]) k.put('bead', '#ffe27a', [s * 0.1 * size, 0.28 * size, 0.25 * size], [0.045 * size, 0.05 * size, 0.04], [0, 0, 0], glow);
+    for (let i = -2; i <= 2; i++) k.put('bead', '#ffe27a', [i * 0.055 * size, (0.15 + i * i * 0.012) * size, (0.305 - i * i * 0.008) * size], [0.032 * size, 0.026 * size, 0.03], [0, 0, 0], glow);
+  },
+  grave: (rng) => (k) => {
+    const grey = rng.pick(['#9a94b8', '#8a86a8', '#aaa6c6']);
+    k.put('box', grey, [0, 0, 0], [0.46, 0.42, 0.16], [-0.12, 0, 0]);
+    k.put('tube', grey, [0, 0.42, -0.13], [0.23, 0.16, 0.23], [Math.PI / 2 - 0.12, 0, 0]);
+    k.put('box', '#6f6a90', [0, 0.27, 0.045], [0.26, 0.05, 0.03], [-0.12, 0, 0]);
+    k.put('box', '#6f6a90', [0, 0.38, 0.03], [0.05, 0.14, 0.03], [-0.12, 0, 0]);
+    k.put('bead', '#ff8fc4', [0.16, 0.05, 0.16], [0.07, 0.05, 0.07], [0, 0, 0], { shade: false });
+    k.put('bead', '#ffe08a', [0.16, 0.09, 0.17], 0.03, [0, 0, 0], { shade: false });
+  },
+  candle: (rng) => (k) => around(3, (angle, i) => {
+    const x = Math.cos(angle) * 0.13, z = Math.sin(angle) * 0.13, height = [0.46, 0.3, 0.2][i] * (0.9 + rng.next() * 0.2);
+    k.put('tube', '#f6ecd8', [x, 0, z], [0.085, height, 0.085], [0, 0, 0], { shade: false });
+    k.put('ball', '#ffb03a', [x, height + 0.07, z], [0.04, 0.085, 0.04], [0, 0, 0], { glow: 2, sway: 0.12, shade: false });
+  }),
+  gnarl: (rng) => (k) => { // a crooked tree with a few leaves left
+    const bark = rng.pick(['#5a4468', '#4c3d66']), turn = rng.next() * TAU;
+    for (let i = 0; i < 4; i++) k.put('taper', bark, [Math.sin(i * 1.4 + turn) * 0.09, i * 0.26, Math.cos(i * 1.4 + turn) * 0.09], [0.16 - i * 0.03, 0.34, 0.16 - i * 0.03], [Math.cos(i + turn) * 0.16, 0, Math.sin(i + turn) * 0.16]);
+    around(6, (angle, i) => {
+      const out = 0.42 + rng.next() * 0.16, high = 0.95 + (i % 2) * 0.22;
+      k.put('taper', bark, [0, 0.72 + (i % 2) * 0.16, 0], [0.05, out + 0.1, 0.05], [Math.sin(angle) * 1.05, 0, -Math.cos(angle) * 1.05]);
+      for (let j = 0; j < 2; j++) k.put('bead', ['#ff8a3c', '#ffb84d', '#c86bff'][(i + j) % 3], [Math.cos(angle) * out + (rng.next() - 0.5) * 0.2, high + rng.next() * 0.12, Math.sin(angle) * out + (rng.next() - 0.5) * 0.2], [0.09, 0.05, 0.09], [0, 0, 0], { sway: 0.3, shade: false });
+    });
+  },
+  toadstool: (rng) => (k) => around(3, (angle, i) => { // it shines in the dark
+    const x = Math.cos(angle) * 0.15, z = Math.sin(angle) * 0.15, size = [1, 0.7, 0.5][i], cap = i ? '#8dffd0' : '#6fe8ff';
+    k.put('taper', '#e8e4ff', [x, 0, z], [0.055 * size, 0.3 * size, 0.055 * size]);
+    k.put('dome', cap, [x, 0.26 * size, z], [0.19 * size, 0.16 * size, 0.19 * size], [0, 0, 0], { glow: 0.5 + rng.next() * 0.3, shade: false });
+  }),
+  haunted: () => (k) => { // a crooked house, somebody is in
+    const wall = '#6e5a94', roof = '#3d2f63', light = { glow: 1.1, shade: false };
+    k.put('box', wall, [0, 0, 0], [0.95, 0.7, 0.75]);
+    for (const s of [-1, 1]) for (let i = 0; i < 3; i++) k.put('box', i % 2 ? '#54408a' : roof, [s * (0.12 + i * 0.17), 0.98 - i * 0.14, 0], [0.24, 0.07, 0.98 - i * 0.04], [0, 0, -s * 0.7]);
+    k.put('box', wall, [0, 0.6, 0], [0.5, 0.36, 0.72]);
+    k.put('box', wall, [0.46, 0, 0.3], [0.38, 1.02, 0.38], [0, 0, -0.05]);
+    k.put('cone', roof, [0.51, 0.98, 0.3], [0.31, 0.62, 0.31], [-0.1, 0.4, -0.12]);
+    k.put('disc', '#ffd166', [0, 0.84, 0.37], 0.1, [Math.PI / 2, 0, 0], light);
+    k.put('box', '#2a2046', [-0.12, 0, 0.375], [0.22, 0.36, 0.03]);
+    for (const [x, y, z] of [[-0.34, 0.34, 0.385], [0.1, 0.36, 0.385], [0.47, 0.62, 0.495], [0.45, 0.22, 0.495]]) k.put('box', '#ffd166', [x, y, z], [0.14, 0.18, 0.02], [0, 0, 0], light);
+    k.put('ball', '#8dffb8', [0.6, 1.62, 0.25], 0.06, [0, 0, 0], light);
+  },
   planet: (rng, [a, b, ring]) => (k) => {
     k.put('ball', a, [0, 0, 0], 0.9, [0.3, 0, 0.4], { shade: false });
     for (const t of [-0.45, 0.1, 0.5]) k.put('hoop', b, [Math.sin(0.4) * -t * 0.9, t * 0.9 * Math.cos(0.4), 0], [0.9 * Math.sqrt(1 - t * t), 1.3, 0.9 * Math.sqrt(1 - t * t)], [0, 0, 0.4], { shade: false });
@@ -499,6 +646,30 @@ const CRITTERS = {
     for (const s of [-1, 1]) k.put(leaf(0.3, 0.1, 0.05), colour, [0, 0, 0.03], [0.32, 0.4, 0.34], [0, s * 1.75, 0], { flap: 0.6, glow: 0.8, shade: false });
     for (const x of [-0.05, 0, 0.05]) k.put(leaf(0.12, 0, 0), '#ffd05c', [x, 0, -0.1], [0.3, 0.3, 0.34], [0, Math.PI + x * 6, 0], { glow: 1.1, shade: false });
   },
+  gummy: (k, colour) => { // a gummy bear out for a walk
+    const jelly = { glow: 0.25, shade: false };
+    k.put('ball', colour, [0, 0.21, 0], [0.16, 0.19, 0.14], [0, 0, 0], jelly);
+    k.put('ball', colour, [0, 0.45, 0.02], 0.135, [0, 0, 0], jelly);
+    k.put('bead', '#ffffff', [0, 0.42, 0.13], [0.06, 0.045, 0.04], [0, 0, 0], { shade: false });
+    for (const s of [-1, 1]) {
+      k.put('bead', colour, [s * 0.1, 0.56, 0], 0.055, [0, 0, 0], jelly);
+      k.put('bead', colour, [s * 0.15, 0.27, 0.07], [0.055, 0.055, 0.09], [0, 0, 0], jelly);
+      k.put('bead', colour, [s * 0.09, 0.05, 0.06], [0.07, 0.055, 0.1], [0, 0, 0], jelly);
+      k.put('bead', '#2b1a2c', [s * 0.05, 0.495, 0.125], 0.022, [0, 0, 0], { shade: false });
+    }
+  },
+  ghost: (k) => {
+    const sheet = { glow: 0.45, shade: false };
+    k.put('ball', '#f4f2ff', [0, 0.1, 0], [0.19, 0.22, 0.18], [0, 0, 0], sheet);
+    k.put('tube', '#f4f2ff', [0, -0.16, 0], [0.19, 0.28, 0.18], [0, 0, 0], sheet);
+    around(6, (angle) => k.put('bead', '#f4f2ff', [Math.cos(angle) * 0.14, -0.17, Math.sin(angle) * 0.13], [0.065, 0.08, 0.065], [0, 0, 0], sheet));
+    for (const s of [-1, 1]) {
+      k.put('bead', '#2a2046', [s * 0.07, 0.17, 0.155], [0.035, 0.05, 0.03], [0, 0, 0], { shade: false });
+      k.put('bead', '#ff9ec4', [s * 0.12, 0.09, 0.14], [0.035, 0.022, 0.025], [0, 0, 0], { shade: false });
+      k.put('bead', '#f4f2ff', [s * 0.2, 0.0, 0.05], [0.07, 0.05, 0.05], [0, 0, 0], { ...sheet, flap: 0.3 });
+    }
+    k.put('bead', '#2a2046', [0, 0.08, 0.175], [0.026, 0.034, 0.02], [0, 0, 0], { shade: false });
+  },
   ufo: (k, colour) => {
     k.put('ball', '#c9d2f0', [0, 0, 0], [0.32, 0.08, 0.32], [0, 0, 0], { shade: false });
     k.put('dome', colour, [0, 0.03, 0], [0.16, 0.17, 0.16], [0, 0, 0], { glow: 0.5, shade: false });
@@ -540,14 +711,27 @@ const WORLDS = {
     set: [['rocket', 5.1, -1.8, 1.15, -0.3], ['base', -5.0, 0.9, 1.05, 0.4], ['planet', -9.4, -4.6, 1.5, 0, ['#ff9a5c', '#ffd09a', '#ffe3b0']], ['planet', 9.2, 3.6, 1.1, 0, ['#4fc3ff', '#8ff0c8', null]]],
     gang: { kind: 'ufo', colours: ['#7dffb0', '#ff8be0', '#6ff0ff'], count: 4, height: 1.9, size: 1.1, speed: 0.1, path: 'flutter' },
   },
+  candy: {
+    edge: ['gumdrop', 'donut', 'gumdrop', 'cupcake', 'cane'], far: ['floss', 'lollipop', 'cane', 'cupcake', 'floss', 'gumdrop', 'lollipop', 'donut'],
+    set: [['gingerbread', 5.6, -2.1, 1.25, -0.5]], wet: (x, z) => Math.abs(x + 6.4 + Math.sin(z * 0.6 + 0.8) * 0.8) < 1.1 || Math.hypot(x + 5.8, z + 4.4) < 1.95,
+    gang: { kind: 'gummy', colours: ['#ff5d7a', '#7ae582', '#ffc93c', '#6fc0ff'], count: 8, height: 0, size: 1.05, speed: 0.05, path: 'march' },
+  },
+  spooky: {
+    edge: ['pumpkin', 'candle', 'toadstool', 'pumpkin', 'stone'], far: ['gnarl', 'grave', 'pumpkin', 'gnarl', 'toadstool', 'grave', 'stone'], stone: ['#7d78a0', '#64608a'],
+    set: [['haunted', -5.5, -2.4, 1.35, 0.45]], wet: (x, z) => Math.hypot((x - 6.3) * 0.8, z + 3.6) < 2 || (x < -2 && Math.abs(z - 1.2 - Math.sin(x * 0.7) * 0.5) < 1.2),
+    gang: { kind: 'ghost', colours: ['#ffffff'], count: 6, height: 1.2, size: 1.25, speed: 0.09, path: 'flutter' },
+  },
 };
+
+/* These have a front, and it is turned to the player. */
+const FACING = ['pumpkin', 'grave', 'lollipop'];
 
 function furnish(kit, name, rng, sparse) {
   const world = WORLDS[name];
   // Room for the buddy, who stands on the right or behind the board.
   const taken = [[4.1, 1.2, 1.35], [2.2, -3.9, 0.75]];
   const stand = (kind, x, z, scale, turn, options) => {
-    const height = { palm: 1.6, tree: 1.4, pine: 1.3, ice: 1, spire: 1, cinder: 1, rocket: 1.5, snowman: 1.2, lamp: 1.1, crate: 0.8 }[kind] || 0.45;
+    const height = { palm: 1.6, tree: 1.4, pine: 1.3, ice: 1, spire: 1, cinder: 1, rocket: 1.5, snowman: 1.2, lamp: 1.1, crate: 0.8, floss: 1.3, lollipop: 1.2, cane: 1, gingerbread: 1, gnarl: 1.2, haunted: 1.3 }[kind] || 0.45;
     kit.stand(x, z, scale, turn, height, PROPS[kind](rng, options));
   };
   for (const [kind, x, z, scale, turn, options] of world.set) { stand(kind, x, z, scale, turn, options); taken.push([x, z, 1.15 * scale]); }
@@ -567,7 +751,8 @@ function furnish(kit, name, rng, sparse) {
       const scale = size[0] + rng.next() * (size[1] - size[0]);
       if (!settle(x, z, room * scale)) continue;
       const kind = kinds[next++ % kinds.length];
-      stand(kind, x, z, scale, rng.next() * TAU, kind === 'stone' ? world.stone : undefined);
+      const turn = rng.next() * TAU;
+      stand(kind, x, z, scale, FACING.includes(kind) ? (turn - Math.PI) * 0.25 : turn, kind === 'stone' ? world.stone : undefined);
     }
   };
   spread(world.far, sparse ? 220 : 420, 1.05, 7, 0.52, [0.8, 1.3]);
@@ -578,13 +763,14 @@ function furnish(kit, name, rng, sparse) {
 const OBSTACLES = {
   jungle: ['bush', 'mushroom', 'bush', 'stone'], ocean: ['coral', 'brain', 'anemone', 'coral'], arctic: ['ice', 'snowman', 'drift', 'ice'],
   industrial: ['cog', 'barrel', 'pylon', 'cog'], volcano: ['ember', 'spire', 'ember', 'stone'], moon: ['crystal', 'crystal', 'stone', 'crystal'],
+  candy: ['gumdrop', 'donut', 'cupcake', 'gumdrop'], spooky: ['pumpkin', 'candle', 'pumpkin', 'grave'],
 };
-const OBSTACLE_SIZE = { bush: 0.75, mushroom: 1.05, stone: 0.95, coral: 0.5, brain: 0.9, anemone: 0.85, ice: 0.62, snowman: 0.62, drift: 0.5, cog: 0.62, barrel: 0.62, pylon: 1.1, ember: 0.8, spire: 0.6, crystal: 0.72 };
+const OBSTACLE_SIZE = { bush: 0.75, mushroom: 1.05, stone: 0.95, coral: 0.5, brain: 0.9, anemone: 0.85, ice: 0.62, snowman: 0.62, drift: 0.5, cog: 0.62, barrel: 0.62, pylon: 1.1, gumdrop: 1.05, donut: 0.85, cupcake: 0.85, pumpkin: 0.95, candle: 1.05, grave: 0.9, ember: 0.8, spire: 0.6, crystal: 0.72 };
 export function obstacleGeometry(world, places) {
   const kit = createKit(), rng = createRng(`obstacles:${world}`);
   places.forEach(([x, z], i) => {
     const kinds = OBSTACLES[world], kind = kinds[i % kinds.length];
-    kit.stand(x, z, OBSTACLE_SIZE[kind], kind === 'snowman' ? 0 : rng.next() * TAU, 0.6, PROPS[kind](rng, kind === 'stone' ? WORLDS[world].stone : undefined));
+    kit.stand(x, z, OBSTACLE_SIZE[kind], kind === 'snowman' || FACING.includes(kind) ? 0 : rng.next() * TAU, 0.6, PROPS[kind](rng, kind === 'stone' ? WORLDS[world].stone : undefined));
   });
   return kit.geometry();
 }

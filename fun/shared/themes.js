@@ -73,6 +73,26 @@ export const THEMES = {
     // A still starfield far below the table, twinkling.
     ambient: [{ count: 240, colours: ['#ffffff', '#cfd8ff', '#fff0c8'], size: 0.1, extent: 16, floor: -10, ceiling: -5, rise: 0, sway: 0.015, twinkle: 1.2 }],
   },
+  candy: {
+    world: 'candy', label: 'Candy',
+    accent: '#ff9ed2', secondary: '#8fe8ff', clue: '#ffffff',
+    dusk: '#0b040a',
+    light: { key: '#fff1e2', sky: '#ffd0e6', ground: '#1a0a12' },
+    plinth: '#8a4a30', tileA: '#c2427f', tileB: '#8a4bb8', wall: '#fff3c4',
+    palette: ['#ff8fc4', '#8fe8ff', '#ffe066', '#a5f0a0', '#c9a2ff', '#ffb08a', '#ffffff', '#ff7a8a', '#9fb8ff', '#ffd1e8', '#7fe0c4', '#ffc94d'],
+    // Sugar, drifting down and glinting.
+    ambient: [{ count: 120, colours: ['#ffffff', '#ffd6ee', '#fff3b8', '#c8f4ff'], size: 0.12, extent: 9, floor: -2, ceiling: 5, rise: -0.14, sway: 0.4, twinkle: 1.6 }],
+  },
+  spooky: {
+    world: 'spooky', label: 'Spooky',
+    accent: '#8dffb8', secondary: '#ff9a3c', clue: '#ffffff',
+    dusk: '#040308',
+    light: { key: '#dcd8ff', sky: '#8f86c8', ground: '#0a0812' },
+    plinth: '#6a4a78', tileA: '#2b6468', tileB: '#4c3f86', wall: '#ffb04a',
+    palette: ['#ffa64d', '#8dffb8', '#c9a2ff', '#ffe08a', '#7fd6e8', '#ff8fa8', '#e8e4ff', '#a8e07a', '#ff7f50', '#9fa8ff', '#f3c4ff', '#d8c08a'],
+    // Little lights of nobody in particular.
+    ambient: [{ count: 70, colours: ['#9dffc4', '#ffc27a', '#c9b0ff'], size: 0.2, floor: 0.2, ceiling: 3.5, rise: 0.06, sway: 0.4, twinkle: 1.8 }],
+  },
 };
 
 /* Local calendar dates make the daily board change at the player's midnight. */
