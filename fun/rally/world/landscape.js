@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { finishSteps } from './construction.js';
 import { reliefUV } from './relief.js';
 import { fieldMargins } from './grass-surface.js';
-import { meadowAlbedo } from './meadow.js';
+import { PLOUGHED, cropAt, meadowAlbedo } from './meadow.js';
 import { woodlandHabitat } from './flora/habitat.js';
 import { groundWear, noise } from './geology/surface.js';
 import { placeRoadDebrisSteps } from './geology/debris.js';
@@ -36,7 +36,7 @@ function terrainLevels(cells) {
   });
 }
 
-const fieldColor = new THREE.Color();
+const fieldColor = new THREE.Color(), fieldCrop = {};
 function terrainColor(ctx, x, z, p, offset, land, colors, meadow) {
   const shade = ctx.shadeAt(x, z),
     t = ctx.route.character(p.distance);
@@ -45,9 +45,12 @@ function terrainColor(ctx, x, z, p, offset, land, colors, meadow) {
   const cover = Math.min(0.94, habitat.cover * 0.79 + shade * 0.23);
   const ortho = reliefUV(x, z);
   land.push(ortho.u, ortho.v, cover, THREE.MathUtils.smoothstep(offset, 135, 268));
-  meadowAlbedo(x, z, fieldColor);
+  const crop = cropAt(x, z, offset - p.width / 2, habitat.cover, fieldCrop);
+  meadowAlbedo(x, z, fieldColor, crop);
   meadow.push(fieldColor.r, fieldColor.g, fieldColor.b, habitat.wet);
   colors.push(1 - shade * 0.75, 1 - shade * 0.68, 1 - shade * 0.51);
+  // Tilled land is bare or closed, never patchy like a pasture. Wear above 1 draws furrows.
+  return THREE.MathUtils.lerp(groundWear(x, z), crop.kind === PLOUGHED ? 2 : 0, crop.weight);
 }
 
 export function buildGround(ctx) {
@@ -107,6 +110,7 @@ export function* buildGroundSteps(ctx) {
         '#include <map_fragment>',
         `
       vec3 field=vec3(0.), field2=vec3(0.), fine=vec3(0.);
+      vec2 furrow=vec2(0.);
       float wooded=0., bare=0., duff=0., outcrop=0., drip=0., rockSkirt=0., swept=0., damp=0., moisture=0., soilCover=0.;
       float cloudDapple = 0.94 + 0.06 * sin(vWorldPos.x * 0.011 + vWorldPos.z * 0.008 + uWindTime * 0.14);
       if (vLandData.w >= 0.995) {
@@ -141,6 +145,7 @@ export function* buildGroundSteps(ctx) {
         damp=smoothstep(.40,.78,vMeadow.w+(.5-field.b)*.20);
         litter*=mix(vec3(1.10,1.02,.93),vec3(.65,.77,.71),damp);
         vec3 covered=mix(mix(grass,soil*.93,bare*mix(.06,.66,wooded)),litter,wooded);
+        float tilled=clamp(vWear-1.,0.,1.);
         // Broken turf: the texture grain tears the edge of each patch.
         float worn=smoothstep(.6,.95,vWear+(fine.g-.5)*.5+(field2.r-.5)*.5)*(1.-wooded)*.86;
         // Grass yellows and thins in a ring before the soil shows through.
@@ -148,7 +153,12 @@ export function* buildGroundSteps(ctx) {
         covered=mix(covered,covered*vec3(1.42,1.20,.72),fringe*.55);
         // The grit scan is far darker than dry earth; keep its grain only.
         vec3 earth=soil/vec3(.136,.111,.08)*mix(vec3(.27,.20,.13),vec3(.13,.10,.075),damp);
-        covered=mix(covered,mix(earth,texture2D(gravelMap,vMapUv*1.9+field.rb*.1).rgb*.8,fine.b*fine.b*.5),worn);
+        covered=mix(covered,mix(earth,texture2D(gravelMap,vMapUv*1.9+field.rb*.1).rgb*.8,fine.b*fine.b*.5*(1.-tilled)),worn);
+        // Rows of turned earth along the plot; they blur out before they alias.
+        float row=dot(vWorldPos.xz,vec2(-.342,.94))*7.4+(field2.g-.5)*1.6;
+        tilled*=1.-smoothstep(.9,2.4,fwidth(row));
+        furrow=vec2(sin(row),cos(row))*tilled*worn;
+        covered*=1.+.42*furrow.x;
         outcrop=smoothstep(.11,.32,vSlope)*smoothstep(.35,2.4,vMargin);
         // Project from the ground on shallow cuts, and from the two side
         // planes on steep cuts so grain retains its scale around a bend.
@@ -215,7 +225,7 @@ export function* buildGroundSteps(ctx) {
           }
           // Sub-centimetre scan relief should roughen the verge without
           // casting furrow-like highlights in grazing light.
-          vec2 slope=mix(swardSlope*.71,soilSlope*.54,soilCover);
+          vec2 slope=mix(swardSlope*.71,soilSlope*.54,soilCover)-vec2(-.342,-.94)*furrow.y*.5;
           normal=normalize(tbn*vec3(slope*proximity,1.));
         } else if (vViewPosition.z < 270. && vLandData.w < 0.995 && soilCover < 0.85) {
           float farMix = (1. - smoothstep(surfaceRange, 270., vViewPosition.z)) * (1. - soilCover);
@@ -289,8 +299,8 @@ export function* buildGroundSteps(ctx) {
           ctx.skylight.terrain(x, y + recess, z);
           pos.push(x, y, z);
           uv.push(x / 5.3, z / 5.3);
-          terrainColor(ctx, x, z, p, p.offset, land, col, meadow);
-          margins.push(dist, yards.cottageDistance(x, z), yards.rockDistance(x, z), groundWear(x, z));
+          const wear = terrainColor(ctx, x, z, p, p.offset, land, col, meadow);
+          margins.push(dist, yards.cottageDistance(x, z), yards.rockDistance(x, z), wear);
         }
       }
       const levels = tileLevels.get(cells);

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { finishSteps } from './construction.js';
 import { groundWear, hash, noise, smooth } from './geology/surface.js';
-import { meadowAlbedo, meadowMoisture } from './meadow.js';
+import { MUSTARD, PLOUGHED, cropAt, meadowAlbedo, meadowMoisture } from './meadow.js';
 import { fieldMargins, grassSurfaceSteps } from './grass-surface.js';
 import { layFarmDrives } from './architecture/driveways.js';
 import { weather } from './daylight.js';
@@ -383,6 +383,7 @@ export function* placeGrasslandSteps(ctx) {
     turfPrototypes = [null, turfPerCell(1), turfPerCell(2)],
     farProto = farTuftsPerCell(4);
   const tint = new THREE.Color(),
+    crop = {},
     rendered = [],
     farRendered = [];
   const bounds = route.bounds;
@@ -395,7 +396,7 @@ export function* placeGrasslandSteps(ctx) {
     const fence = margins.fenceDistance(x, z);
     const clearance = Math.min(rim - 0.36, margins.clearance(x, z));
     if (clearance <= 0 || p.offset > outerWidth + 3)
-      return { y, h: -0.42, shade: 0, margin: rim, fence, offset: p.offset };
+      return { y, h: -0.42, shade: 0, wooded: 0, margin: rim, fence, offset: p.offset };
     const shade = ctx.shadeAt(x, z),
       moisture = meadowMoisture(x, z);
     const patch = noise(x * 0.087, z * 0.1, 533),
@@ -416,8 +417,13 @@ export function* placeGrasslandSteps(ctx) {
     // Tussocks stand over grazed turf, and broken ground carries none.
     h *= 0.62 + 0.8 * noise(x * 0.37, z * 0.33, 771);
     h *= 1 - smooth(0.6, 0.95, groundWear(x, z));
+    const crop = cropAt(x, z, rim, wooded);
+    if (crop.weight > 0) {
+      const stand = crop.kind === PLOUGHED ? 0 : (crop.kind === MUSTARD ? 0.62 : 0.52) + 0.14 * patch;
+      h = THREE.MathUtils.lerp(h, stand, crop.weight);
+    }
     h *= smooth(0, 0.42, clearance) * outerFeather;
-    return { y, h, shade, margin: rim, fence, offset: p.offset };
+    return { y, h, shade, wooded, margin: rim, fence, offset: p.offset };
   }
 
   function patchGeometry(shape, table) {
@@ -498,7 +504,8 @@ export function* placeGrasslandSteps(ctx) {
       }
       if (Math.max(a.h, b.h, c.h, d.h) <= 0.018) return;
       const shade = (a.shade + b.shade + c.shade + d.shade) * 0.25;
-      meadowAlbedo(x + span * 0.5, z + span * 0.5, tint).multiplyScalar(1 - shade * 0.15);
+      cropAt(x + span * 0.5, z + span * 0.5, (a.margin + d.margin) / 2, (a.wooded + d.wooded) / 2, crop);
+      meadowAlbedo(x + span * 0.5, z + span * 0.5, tint, crop).multiplyScalar(1 - shade * 0.15);
       groups[span].push([
         x - cx,
         z - cz,
@@ -551,7 +558,8 @@ export function* placeGrasslandSteps(ctx) {
         const shade = (a.shade + b.shade + c.shade + d.shade) * 0.25;
         const meanOff = (a.offset + b.offset + c.offset + d.offset) * 0.25;
         const hillFlag = smooth(fieldWidth - 14, fieldWidth - 2, meanOff);
-        meadowAlbedo(x + 2, z + 2, tint).multiplyScalar(1 - shade * 0.15);
+        cropAt(x + 2, z + 2, (a.margin + d.margin) / 2, (a.wooded + d.wooded) / 2, crop);
+        meadowAlbedo(x + 2, z + 2, tint, crop).multiplyScalar(1 - shade * 0.15);
         rows.push([
           x - cx,
           z - cz,

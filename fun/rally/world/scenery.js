@@ -211,6 +211,8 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
         metalness: 0.02,
       })
     : new THREE.MeshLambertMaterial({ map: rockFace, vertexColors: true });
+  // The scan is of a shaded wall; loose field stones lie in the sun.
+  stone.color.setScalar(1.9);
   const wood = caps.advanced
     ? new THREE.MeshStandardMaterial({
         map: planksMap,
