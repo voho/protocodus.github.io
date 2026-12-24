@@ -190,11 +190,14 @@ function drawFlank(ctx, car, mirrored) {
   label(ctx, car.make.toUpperCase(), bx, 208, car.id === 'lancia' ? 44 : 34, ink, 900, 'center', true);
   label(ctx, 'MOTORSPORT', bx, 228, car.id === 'lancia' ? 19 : 14, ink, 800, 'center');
 
-  const fx = mirrored ? 2048 - 512 : 512;
-  label(ctx, 'RALLY / TEAM', fx, 72, 18, ink, 800, 'center');
-  ctx.fillStyle = ink;
-  ctx.fillRect(fx - 55, 80, 110, 3);
-  label(ctx, 'COMPETITION', fx, 98, 13, ink, 600, 'center');
+  // The stripes of the Lancia leave no room for it.
+  if (car.id !== 'lancia') {
+    const fx = mirrored ? 2048 - 512 : 512;
+    label(ctx, 'RALLY / TEAM', fx, 72, 18, ink, 800, 'center');
+    ctx.fillStyle = ink;
+    ctx.fillRect(fx - 55, 80, 110, 3);
+    label(ctx, 'COMPETITION', fx, 98, 13, ink, 600, 'center');
+  }
 
   // The suppliers' stickers behind the front wheel and on the sill.
   const at = (x) => (mirrored ? 2048 - x : x);
@@ -363,16 +366,12 @@ export function* makeLiverySteps(car) {
         ctx.fillStyle = col;
         ctx.fillRect(0, 19 + i * 9, w, 9);
       }
-    if (car.id === 'audi') {
-      label(ctx, 'Audi', w * 0.08, h * 0.78, 42, '#e9e8dc', 700);
-      for (let i = 0; i < 4; i++) {
-        ctx.strokeStyle = '#d4d8d5';
-        ctx.lineWidth = 4;
-        ctx.beginPath();
-        ctx.ellipse(w * 0.5 + (i - 1.5) * 19, h * 0.74, 16, 13, 0, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-    } else if (car.id === 'subaru') label(ctx, 'S U B A R U', w * 0.5, h * 0.4, 40, '#dde6e8', 700, 'center');
+    // Between the edge of the lid and the well of the number plate.
+    if (car.id !== 'lancia') {
+      const y = h * (car.id === 'audi' ? 0.145 : 0.2);
+      label(ctx, car.id === 'audi' ? 'Audi' : 'S U B A R U', w * 0.03, y, 32, '#dde6e8', 700);
+      label(ctx, car.rearLabel, w * 0.97, y, 25, '#d9dcda', 760, 'right', true);
+    }
     if (car.id === 'lancia') {
       for (const [x, title] of [
         [w * 0.04, 'LANCIA'],
@@ -382,7 +381,7 @@ export function* makeLiverySteps(car) {
         ctx.fillRect(x, h * 0.78, w * 0.19, h * 0.16);
         label(ctx, title, x + w * 0.095, h * 0.903, 24, '#e9e8de', 700, 'center', true);
       }
-    } else label(ctx, car.rearLabel, w * 0.93, h * 0.83, 28, '#d9dcda', 760, 'right', true);
+    }
   });
   region('sidewall', (w, h) => {
     for (const [x, title] of [

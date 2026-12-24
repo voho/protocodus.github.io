@@ -339,7 +339,7 @@ const shadowFilter = `
 function sunShadowLighting() {
   // Water fills the pores of soil, bark and stone: they darken and turn glossy.
   return `
-  #ifndef STAGE_CAR
+  #if !defined(STAGE_CAR) && !defined(STAGE_WATER)
     #define SOAK(c) (mix(c, vec3(dot(c, vec3(.3, .6, .1))), .3 * uWet) * (1. - .34 * uWet))
     material.diffuseColor = SOAK(material.diffuseColor);
     #ifdef STANDARD

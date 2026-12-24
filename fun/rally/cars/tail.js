@@ -11,12 +11,27 @@ const smooth = (t) => {
 const rear = v(0, 0, 1),
   up = v(0, 1, 0);
 
+// The well of the number plate: the height of its middle, and half its size.
+const plateWell = {
+  subaru: [0.616, 0.301, 0.094],
+  lancia: [0.671, 0.318, 0.094],
+  audi: [0.654, 0.301, 0.094],
+};
+// Where a grid over the tail needs its lines to follow the edges of the well.
+export function tailGrid(car) {
+  const [centerY, wide, high] = plateWell[car.id], xs = new Set([0]), ys = new Set();
+  for (const k of [0, 0.2, 0.4, 0.6, 0.8, 1])
+    for (const s of [-1, 1]) {
+      xs.add(s * (wide - 0.053 * k));
+      ys.add(centerY + s * (high - 0.025 * k));
+    }
+  return [xs, ys];
+}
 export function tailPressing(car, x, y) {
   const delta = car.id === 'lancia',
     audi = car.id === 'audi';
-  const centerY = delta ? 0.671 : audi ? 0.654 : 0.616,
-    radiusX = delta ? 0.318 : 0.301;
-  const well = smooth((radiusX - Math.abs(x)) / 0.053) * smooth((0.094 - Math.abs(y - centerY)) / 0.025);
+  const [centerY, wide, high] = plateWell[car.id];
+  const well = smooth((wide - Math.abs(x)) / 0.053) * smooth((high - Math.abs(y - centerY)) / 0.025);
   const shoulder = smooth((y - 0.495) / 0.042) * smooth((0.865 - y) / 0.049);
   return (delta ? -0.078 : audi ? -0.051 : -0.064) * well + shoulder * 0.013 * (1 - (Math.abs(x) / 0.86) ** 2);
 }
@@ -29,9 +44,9 @@ export function rearDetails(car, b, s) {
   const delta = car.id === 'lancia',
     audi = car.id === 'audi',
     width = s.section(s.half)[0];
-  const cy = delta ? 0.671 : audi ? 0.654 : 0.616;
+  const cy = plateWell[car.id][0];
   const skin = (x, y, push = 0) => s.face(1, x, y, push);
-  function rect(mat, color, x0, x1, y0, y1, push = 0.004, zone, round = 0) {
+  function rect(mat, color, x0, x1, y0, y1, push = 0.004, zone, round = 0, fine = 1) {
     const p = (u, t) => {
       const bend = 1 - Math.pow(Math.sin(Math.PI * t), 0.32);
       const x = mix(x0 + round * bend, x1 - round * bend, u),
@@ -41,8 +56,8 @@ export function rearDetails(car, b, s) {
     b.panel(
       mat,
       color,
-      Math.max(4, Math.ceil((x1 - x0) / 0.027)),
-      Math.max(3, Math.ceil((y1 - y0) / 0.018)),
+      Math.max(4, Math.ceil(((x1 - x0) / 0.027) * fine)),
+      Math.max(3, Math.ceil(((y1 - y0) / 0.018) * fine)),
       p,
       rear,
       zone ? (u, t) => uvFor(zone, u, t) : undefined,
@@ -71,7 +86,7 @@ export function rearDetails(car, b, s) {
     b.box('lens', '#d1cdb3', lamp.clone().add(v(0, -0.005, 0.006)), [0.044, 0.009, 0.015]);
   }
 
-  if (audi) rect('trim', '#25292b', -0.727, 0.727, 0.551, 0.787, 0.003, undefined, 0.018);
+  if (audi) rect('trim', '#25292b', -0.727, 0.727, 0.551, 0.787, 0.005, undefined, 0.018, 2);
   const lower = delta ? 0.523 : audi ? 0.568 : 0.551,
     upper = delta ? 0.824 : audi ? 0.781 : 0.757;
   const inner = delta ? 0.588 : audi ? 0.351 : 0.358,
@@ -137,6 +152,8 @@ export function rearDetails(car, b, s) {
     delta ? 0.85 : 0.803,
     0.007,
     'tail',
+    0,
+    2,
   );
   for (const sign of [-1, 1]) {
     b.seam(

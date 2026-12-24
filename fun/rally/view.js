@@ -610,7 +610,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     const onward = route === base ? 1 : -1, along = onward > 0 ? s.distance : base.length - s.distance;
     helicopter?.update(s, dt, camera, along, onward, condition.rain || condition.lamps[2]);
     if (condition.id !== 'night') birds?.update(s, dt, along, onward);
-    const mirrors = Boolean(post && activeDetail === 0 && world.sky && (condition.wet > 0.2 || nearWater(camera.position)));
+    const mirrors = Boolean(post && activeDetail === 0 && world.sky && (condition.wet > 0.2 || (condition.snow && nearWater(camera.position))));
     world.mirror.value = mirrors ? 1 : 0;
     if (post) {
       camera.getWorldDirection(camFwd);
