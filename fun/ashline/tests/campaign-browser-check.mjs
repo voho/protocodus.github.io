@@ -42,7 +42,7 @@ try {
   await page.locator('#campaign-tab').click();
   assert(await page.locator('#campaign-panel').isVisible() && await page.locator('#skirmish-panel').isHidden());
   const list = await page.evaluate(() => [...document.querySelectorAll('.campaign-entry')].map(b => ({ id: b.dataset.mission, disabled: b.disabled })));
-  assert.equal(list.length, 10); assert.deepEqual(list.map(e => e.disabled), [false, true, true, true, true, true, true, true, true, true]);
+  assert.equal(list.length, 12); assert.deepEqual(list.map(e => e.disabled), [false, true, true, true, true, true, true, true, true, true, true, true]);
   assert.equal(await page.locator('#campaign-name').textContent(), 'Landfall');
   assert.match(await page.locator('#campaign-unlocks').textContent(), /Field barracks/);
   assert.equal(await page.locator('#campaign-par').textContent(), '05:00');
@@ -52,7 +52,7 @@ try {
   await page.locator('#archive-open').click();
   assert(await page.locator('#archive').evaluate(dialog => dialog.open));
   for (const section of ['factions', 'people', 'organics', 'unity']) { await page.locator(`#archive-tab-${section}`).click(); assert(await page.locator('.archive-entry').count() > 3); }
-  assert.equal(await page.locator('.archive-entry').count(), 19, 'Nine units and ten structures for AI Unity');
+  assert.equal(await page.locator('.archive-entry').count(), 22, 'Eleven units and eleven structures for AI Unity');
   await page.locator('#archive-close').click();
 
   // Landfall: loading line, then a paused pre-start briefing that waits for Begin operation.
@@ -120,6 +120,11 @@ try {
   assert.equal(debrief.stored.missions.landfall.wins, 1); assert.equal(debrief.stored.missions.landfall.medal, debrief.medal); assert.equal(debrief.stored.selected, 'hold-the-line');
   assert.equal(debrief.career.operations, 1); assert.equal(debrief.career.victories, 1);
   await page.screenshot({ path: `${output}/campaign-debrief.png` });
+  // The replay rests on the last moment, plays from the start and stops where the slider is dragged.
+  const slider = page.locator('.debrief-replay input'), end = await slider.inputValue();
+  assert.equal(end, await slider.getAttribute('max')); await page.locator('#replay-play').click();
+  await until(page, last => { const at = Number(document.querySelector('.debrief-replay input').value); return at > 0 && at < last; }, Number(end));
+  await slider.fill('3'); assert.equal(await page.locator('#replay-play').textContent(), 'Play'); assert.equal(await slider.inputValue(), '3');
 
   // Next operation: Hold the Line, played by a small commander that builds, trains and engages.
   await page.locator('#next-operation').click();
@@ -165,10 +170,10 @@ try {
   assert.equal(await page.evaluate(() => document.activeElement.id), 'campaign-start', 'Focus starts on the open tab\'s launch button, not the way out');
   const after = await page.evaluate(() => ({ entries: [...document.querySelectorAll('.campaign-entry')].map(b => ({ disabled: b.disabled, medal: b.querySelector('.medal').dataset.medal, pressed: b.getAttribute('aria-pressed') })),
     name: document.querySelector('#campaign-name').textContent, progress: document.querySelector('#campaign-progress').textContent, career: document.querySelector('#career-line').textContent }));
-  assert.deepEqual(after.entries.map(e => e.disabled), [false, false, false, true, true, true, true, true, true, true]);
+  assert.deepEqual(after.entries.map(e => e.disabled), [false, false, false, true, true, true, true, true, true, true, true, true]);
   // The remix launched last keeps Hold the Line selected; the unfinished remix records nothing.
   assert(after.entries.slice(0, 2).every(e => e.medal !== 'none')); assert.equal(after.entries[1].pressed, 'true'); assert.equal(after.name, 'Hold the Line');
-  assert.equal(after.progress, '2 / 10'); assert.match(after.career, /2 operations · 2 victories/);
+  assert.equal(after.progress, '2 / 12'); assert.match(after.career, /2 operations · 2 victories/);
   await page.screenshot({ path: `${output}/campaign-progress.png` });
 
   // Signal in the Ash: two speakers answer the same intrusion, and the tracker plays both lines in order.
@@ -320,7 +325,7 @@ try {
   await blocked.addInitScript(() => { Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('Storage is blocked', 'SecurityError'); } }); });
   await blocked.goto(url); await ready(blocked);
   await blocked.locator('#campaign-tab').click();
-  assert.deepEqual(await blocked.evaluate(() => [...document.querySelectorAll('.campaign-entry')].map(b => b.disabled)), [false, true, true, true, true, true, true, true, true, true]);
+  assert.deepEqual(await blocked.evaluate(() => [...document.querySelectorAll('.campaign-entry')].map(b => b.disabled)), [false, true, true, true, true, true, true, true, true, true, true, true]);
   await blocked.locator('#campaign-start').click(); await prestart(blocked);
   assert.equal(await blocked.evaluate(() => ashline.state.mission.id), 'landfall');
   await blocked.close();

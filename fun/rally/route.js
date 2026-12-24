@@ -1,6 +1,7 @@
 import { CatmullRomCurve3, MathUtils, Vector3 } from '../../assets/vendor/three/three.core.min.js';
 
 import { surveyPavement } from './road-surface.js';
+import { sites } from './sites.js';
 
 export const STAGES = [
   {
@@ -9,87 +10,34 @@ export const STAGES = [
     region: 'Bohemian Paradise',
     country: 'Czechia',
     surface: 'Broken tarmac',
+    ends: ['Valdštejn', 'Hrubá Skála'],
     description:
       'A narrow rally road links the meadow hamlets, sandstone towers and high forest of Bohemian Paradise.',
     seed: 9013,
   },
+  {
+    id: 'trosky',
+    name: 'Trosky Climb',
+    region: 'Bohemian Paradise',
+    country: 'Czechia',
+    surface: 'Gravel',
+    ends: ['Ktová', 'Troskovice'],
+    description:
+      'A loose gravel road climbs through the woods to the two towers of Trosky castle, then twists down the farm terraces below them.',
+    seed: 4127,
+  },
+  {
+    id: 'kozakov',
+    name: 'Kozákov Hill',
+    region: 'Bohemian Paradise',
+    country: 'Czechia',
+    surface: 'Tarmac',
+    ends: ['Karlovice', 'Radostná'],
+    description:
+      'A hill climb on tarmac: fast bends through meadows and beech woods, then four stacked hairpins up the open slope of Kozákov.',
+    seed: 7321,
+  },
 ];
-
-// Survey stations in local metres: right (bearing 220°), forward (130°),
-// height relative to the 350 m Baltic datum. The splines preserve the
-// individual radius and entry/exit asymmetry of each authored corner.
-const surveys = {
-  czech: [
-    // Valdštejn approach: a farm straight, climbing sweep and meadow S.
-    [-30, -40, 28],
-    [-27, 27, 29],
-    [-4, 91, 25],
-    [39, 143, 22],
-    [46, 205, 19],
-    [14, 248, 20],
-    [-31, 293, 24],
-    [-44, 351, 29],
-    [-14, 412, 35],
-    [48, 443, 38],
-    [103, 489, 36],
-    [106, 549, 33],
-    // Janova vyhlídka: uneven linked radii between sandstone walls.
-    [74, 602, 35],
-    [78, 655, 38],
-    [132, 709, 41],
-    [154, 758, 41],
-    [142, 801, 38],
-    [106, 841, 34],
-    [130, 884, 31],
-    [197, 907, 29],
-    [237, 961, 31],
-    [234, 1014, 34],
-    [186, 1040, 37],
-    [146, 1028, 38],
-    [121, 1046, 39],
-    [134, 1079, 38],
-    [195, 1123, 35],
-    [242, 1182, 32],
-    [251, 1265, 30],
-    // Bukovina ridge: fast crest, off-camber descent and two tight returns.
-    [280, 1332, 33],
-    [331, 1376, 37],
-    [348, 1444, 36],
-    [323, 1503, 32],
-    [271, 1540, 27],
-    [253, 1592, 22],
-    [278, 1641, 18],
-    [333, 1661, 16],
-    [364, 1695, 15],
-    [354, 1744, 13],
-    [312, 1768, 12],
-    [274, 1755, 12],
-    [250, 1774, 11],
-    [267, 1820, 9],
-    [323, 1860, 8],
-    [342, 1932, 9],
-    [311, 1995, 13],
-    [250, 2019, 16],
-    [204, 2063, 18],
-    [197, 2125, 19],
-    // Hrubá Skála: long valley sightline, cliff bend and château hamlet.
-    [226, 2190, 17],
-    [278, 2247, 14],
-    [291, 2310, 12],
-    [258, 2363, 10],
-    [201, 2389, 8],
-    [171, 2422, 9],
-    [186, 2462, 11],
-    [237, 2491, 13],
-    [269, 2544, 15],
-    [265, 2614, 16],
-    [244, 2662, 15],
-    [228, 2700, 15],
-    [238, 2744, 17],
-    [275, 2782, 18],
-    [291, 2836, 17],
-  ],
-};
 
 const { clamp, lerp: mix } = MathUtils;
 
@@ -113,6 +61,27 @@ function segmentTree(points, lo, hi) {
   return node;
 }
 
+// How far the ground on each side can take to fall from the road to the natural
+// slope. Between the legs of a hairpin both must meet it halfway, or a cliff
+// would run between them.
+export const openGround = 85;
+function measureRoom(points, step) {
+  for (const p of points) {
+    const right = { x: Math.cos(p.heading), z: Math.sin(p.heading) };
+    for (const q of points) {
+      const dx = q.x - p.x, dz = q.z - p.z, gap = Math.hypot(dx, dz);
+      if (gap > 2 * openGround || Math.abs(q.distance - p.distance) < gap * 1.8 + 1) continue;
+      const side = dx * right.x + dz * right.z > 0 ? 'roomRight' : 'roomLeft';
+      p[side] = Math.min(p[side], Math.max(4, gap / 2 - p.width / 2));
+    }
+  }
+  // Let the room open up gradually along the road.
+  for (const side of ['roomLeft', 'roomRight']) {
+    for (let i = 1; i < points.length; i++) points[i][side] = Math.min(points[i][side], points[i - 1][side] + step);
+    for (let i = points.length - 2; i >= 0; i--) points[i][side] = Math.min(points[i][side], points[i + 1][side] + step);
+  }
+}
+
 function boxDistance(x, z, node) {
   const dx = Math.max(0, node.minX - x, x - node.maxX);
   const dz = Math.max(0, node.minZ - z, z - node.maxZ);
@@ -120,15 +89,16 @@ function boxDistance(x, z, node) {
 }
 
 export function createRouteLayout(stage) {
+  const site = sites[stage.id];
   const curve = new CatmullRomCurve3(
-    surveys[stage.id].map(([x, north, y]) => new Vector3(x, y, -north)),
+    site.survey.map(([x, north, y]) => new Vector3(x, y, -north)),
   );
   curve.arcLengthDivisions = 8000;
   const length = curve.getLength();
   const segments = Math.ceil(length / 3.5);
   const step = length / segments;
-  const baseWidth = 6.15;
   const surface = stage.surface.toLowerCase();
+  const jumps = site.jumps.map(([station, height, reach]) => ({ distance: station * length, height, reach }));
   const points = [];
   const v = new Vector3(),
     dir = new Vector3();
@@ -138,18 +108,27 @@ export function createRouteLayout(stage) {
     curve.getPoint(parameter, v);
     curve.getTangent(parameter, dir);
     const distance = t * length;
+    let y = v.y, grade = dir.y / Math.hypot(dir.x, dir.z);
+    for (const jump of jumps) {
+      const phase = (distance - jump.distance) / jump.reach;
+      if (Math.abs(phase) >= 1) continue;
+      y += jump.height * (0.5 + 0.5 * Math.cos(Math.PI * phase));
+      grade -= jump.height * 0.5 * Math.PI / jump.reach * Math.sin(Math.PI * phase);
+    }
     points.push({
       x: v.x,
-      y: v.y,
+      y,
       z: v.z,
       distance,
       surface,
-      width: baseWidth + 0.44 * Math.sin(distance / 63) + 0.24 * Math.cos(distance / 33),
+      width: site.width + 0.44 * Math.sin(distance / 63) + 0.24 * Math.cos(distance / 33),
       heading: Math.atan2(dir.x, -dir.z),
-      grade: dir.y / Math.hypot(dir.x, dir.z),
+      grade,
     });
   }
-  surveyPavement(points, step, length);
+  surveyPavement(points, step, length, site.seeps);
+  for (const p of points) p.roomLeft = p.roomRight = openGround;
+  if (site.stacked) measureRoom(points, step);
   const bounds = segmentTree(points, 0, segments);
   // These segment terms are reused by every terrain vertex and by tyre contact.
   const turns = new Float64Array(segments);
@@ -181,6 +160,8 @@ export function createRouteLayout(stage) {
     out.drivingLine = mix(a.drivingLine, b.drivingLine, t);
     out.seep = mix(a.seep, b.seep, t);
     out.grade = mix(a.grade, b.grade, t);
+    out.roomLeft = mix(a.roomLeft, b.roomLeft, t);
+    out.roomRight = mix(a.roomRight, b.roomRight, t);
     out.surface = surface;
     return out;
   }
@@ -231,19 +212,19 @@ export function createRouteLayout(stage) {
     return out;
   }
   const project = (x, z, hint) => projectInto(x, z, hint, {});
-  // Each viewpoint looks into its sector's distinctive scenery: the farm
-  // joinery, sandstone cleft, brook crossing and château hamlet respectively.
-  const divisions = [
-    ['Valdštejn Meadows', 0, 0.052],
-    ['Janova vyhlídka', 0.227, 0.305],
-    ['Bukovina Woods', 0.487, 0.67],
-    ['Hrubá Skála', 0.735, 0.955],
-  ];
-  const sectors = divisions.map(([name, start, viewpoint], i) => ({
+  // The kind of country at a distance, on the scale described in sites.js.
+  function character(d) {
+    const t = d / length, marks = site.character;
+    let i = 1;
+    while (i < marks.length - 1 && t > marks[i][0]) i++;
+    const [t0, a] = marks[i - 1], [t1, b] = marks[i];
+    return a + ((t - t0) / (t1 - t0)) * (b - a);
+  }
+  const sectors = site.sectors.map(([name, start, viewpoint], i) => ({
     name,
     start: start * length,
-    end: (divisions[i + 1]?.[1] ?? 1) * length,
+    end: (site.sectors[i + 1]?.[1] ?? 1) * length,
     viewpoint: viewpoint * length,
   }));
-  return { length, points, sample, sampleInto, project, projectInto, sectors, bounds };
+  return { site, character, jumps, length, points, sample, sampleInto, project, projectInto, sectors, bounds };
 }

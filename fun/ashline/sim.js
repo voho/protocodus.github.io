@@ -7,7 +7,8 @@ import {MAP_SIZES,MAP_PROFILES,DEFAULT_MAP_SIZE,mapLayout,basePoint,hash,generat
 import {ENVIRONMENTS} from './environments.js';
 import {newAI,aiState,thinkAI,teamPace} from './ai.js';
 import {missionDefinition,missionSettings,createMissionState,updateMission,settleMission,missionAllows,noteDelivery,noteTrained,missionDeployment,noteTagLost} from './mission.js';
-import {ABILITIES,abilitySpeed,abilityRange,abilityDamageTaken,endHeldAbility} from './abilities.js';
+import {createField,updateField,relaySight,relayGround,creditKill,leaveWreck,RELAY_SIGHT} from './field.js';
+import {ABILITIES,abilitySpeed,abilityRange,abilityDamage,abilityDamageTaken,endHeldAbility} from './abilities.js';
 export {MAP_SIZES,MAP_PROFILES,DEFAULT_MAP_SIZE,mapLayout};
 export const UNIT_CAP=2000;
 export const UNIT_CAP_PER_NEXUS=200,NEXUS_DEPLOY_RANGE=4;
@@ -22,6 +23,7 @@ export const BUILDINGS = {
   capacitor: {name:'Grid capacitor',cost:300,hp:850,size:2,buildTime:16,power:-5,requires:['reactor'],reserveCapacity:1200,description:'Stores 1,200 power-seconds from surplus generation. Bridges outages until its reserve empties.',sight:7},
   turret: {name:'Rail sentry',cost:300,hp:900,size:1,buildTime:15,power:-20,requires:['barracks'],description:'Powered anti-vehicle defense. Vulnerable to siege fire.',sight:11,range:8,damage:42,interval:1.1},
   rocketTower: {name:'Rocket tower',cost:480,hp:1100,size:2,buildTime:24,power:-35,requires:['barracks','reactor'],description:'Powered missile defense with explosive splash. Strong against clustered armor.',sight:11,range:9,damage:85,interval:2.6,splash:1.8,splashDamage:.45},
+  aegis: {name:'Aegis mast',cost:600,hp:900,size:2,buildTime:28,power:-45,requires:['lab'],shield:{radius:6,taken:.7},description:'Shield projector. While the grid is powered, your forces and structures within 6 tiles take 30% less damage. Fields do not stack.',sight:8},
 };
 export const UNITS = {
   rifle: {name:'Rifle squad',cost:80,hp:105,size:.45,speed:2.7,range:4.8,damage:15,trainTime:5,buildTime:5,power:0,requires:[],producer:'barracks',description:'Cheap infantry. Holds ground and screens armor; weak against vehicles.',sight:8,interval:.75,armor:'infantry'},
@@ -33,6 +35,8 @@ export const UNITS = {
   engineer: {name:'Field engineer',cost:220,hp:290,size:.7,speed:2.8,range:0,damage:0,trainTime:11,buildTime:11,power:0,requires:[],producer:'factory',description:'Unarmed maintenance vehicle. Automatically repairs nearby vehicles and structures for credits; needs power.',sight:9,interval:1,armor:'light',repairRange:4,repairRate:18},
   constructor: {name:'Nexus construction vehicle',cost:1800,hp:650,size:.9,speed:2,range:0,damage:0,trainTime:30,buildTime:30,power:0,requires:[],producer:'factory',description:'Unarmed mobile base. Deploy within 4 tiles to build a new nexus, opening a remote base and adding 200 unit slots when complete. Deployment consumes this vehicle at no extra cost.',sight:10,interval:1,armor:'heavy'},
   striker: {name:'Pike striker',cost:260,hp:320,size:.7,speed:3.5,range:6,damage:27,trainTime:12,buildTime:12,power:0,requires:[],research:'advancedBallistics',producer:'factory',description:'Fast six-wheel assault vehicle with twin autocannons. Shreds infantry; weak against heavy armor.',sight:10,interval:.55,armor:'light'},
+  gunship: {name:'Kestrel gunship',cost:360,hp:260,size:.8,speed:3.9,range:6,damage:44,trainTime:18,buildTime:18,power:0,requires:['lab'],producer:'factory',description:'Aircraft. Crosses rock, craters and walls to strike armor, haulers and exposed bases. Tanks and siege guns cannot hit it; rockets, strikers and rocket towers can. Does not capture relays.',sight:11,interval:1,armor:'air'},
+  capital: {name:'Leviathan',cost:2200,hp:5200,size:2,speed:1.5,range:8,damage:170,splash:1.8,splashDamage:.5,broadside:{guns:4,damage:34},trainTime:75,buildTime:75,power:0,requires:['lab'],research:'advancedBallistics',limit:1,producer:'factory',description:'Capital airship, one per side. Heavy rockets with splash and a broadside on four more targets. Tanks and siege guns cannot hit it; massed rocket infantry and rocket towers can. Does not capture relays.',sight:12,interval:2.6,armor:'air'},
 };
 // Unit identity "constructor" must never resolve to an inherited object constructor.
 Object.setPrototypeOf(BUILDINGS,null);Object.setPrototypeOf(UNITS,null);
@@ -46,6 +50,7 @@ const UNITY_BUILDINGS={
   core:{name:'Unity mainframe',hp:3100,power:20},reactor:{name:'Resonance spire',hp:800,power:95,description:'Armored autonomous generator. Produces 95 power for industry and defenses.'},refinery:{name:'Prism assimilator',hp:1300,power:-28,description:'Includes one automatic Prism carrier. Efficient conversion of shard deliveries into credits.'},
   barracks:{name:'Cohort assembler',hp:1050,description:'Prints Needle cohorts, Breach automata and Veil skimmers.'},factory:{name:'Walker forge',hp:1550,power:-38,description:'Builds articulated combat walkers, Mender drones, and Mainframe constructors.'},lab:{name:'Logic archive',hp:1000,power:-24,description:'Develops permanent combat and infrastructure algorithms. One project per archive.'},
   capacitor:{name:'Charge nexus',hp:800},turret:{name:'Lance node',hp:820,damage:44,interval:1.15},rocketTower:{name:'Shard battery',hp:1000,damage:80,interval:2.45},
+  aegis:{name:'Mirror spire',hp:850,power:-43},
   wall:{name:'Interlock barrier',hp:600},
 };
 // Prices keep strength per credit, √(health × damage ÷ interval) ÷ cost, level with Organics: the durable,
@@ -59,6 +64,8 @@ const UNITY_UNITS={
   harvester:{name:'Prism carrier',hp:540,speed:2.7,description:'Autonomous shard carrier with a rear mineral chamber. Same cargo capacity and extraction economy as organic haulers.'},
   engineer:{name:'Mender drone',hp:250,speed:3.1,repairRate:18,description:'Unarmed maintenance machine. Fast relocation; repairs nearby vehicles and structures for credits and power.'},
   constructor:{name:'Mainframe constructor',hp:600,speed:2.2,description:'Unarmed mobile mainframe. Deploy within 4 tiles to establish a remote base and add 200 unit slots when complete. Deployment consumes this machine at no extra cost.'},
+  gunship:{name:'Seraph gunship',cost:345,hp:230,speed:4.2,damage:42,interval:.96,description:'Four-ring aircraft with twin prism lances. Crosses any terrain to strike armor, haulers and exposed bases. Walkers and siege guns cannot hit it; Breach automata, runners and shard batteries can. Does not capture relays.'},
+  capital:{name:'Archon',cost:2150,hp:4800,speed:1.65,damage:160,interval:2.5,broadside:{guns:4,damage:33},description:'Capital lift crown, one per side. Its spinal lance bursts among the target\'s neighbors while three turrets pick off four more. Walkers and siege guns cannot hit it; massed Breach automata and shard batteries can. Does not capture relays.'},
   striker:{name:'Talon runner',cost:245,hp:285,speed:3.85,damage:26,interval:.53,description:'Fast multi-legged hunter with paired anti-infantry pulse cannons. Vulnerable to heavy armor.'},
 };
 // Distinct identities share gameplay roles; faction ownership paint is independent of race.
@@ -77,6 +84,14 @@ export function teamRace(s,team){return s.teams[team]?.race||'organics';}
 export function raceBuilding(s,team,role){const key=buildingRole(role);return BUILDINGS[key]?.race==='both'?key:teamRace(s,team)==='aiUnity'?unityId(key):key;}
 export function raceUnit(s,team,role){return teamRace(s,team)==='aiUnity'?unityId(unitRole(role)):unitRole(role);}
 export const entityRole=value=>buildingRole(unitRole(value));
+// Every pair of close neighbours asks this each step, so it reads a set rather than the unit table.
+const AIRCRAFT=new Set(Object.keys(UNITS).filter(type=>UNITS[type].armor==='air'));
+export const airborne=e=>AIRCRAFT.has(e?.type);
+// How long a direct shot stays in the picture; its damage is done when it is fired.
+const SHOT_LIFE=.2;
+// How long a downed aircraft is drawn falling before it strikes the ground. Only the picture and sound read it.
+export const CRASH_TIME=1.1;
+const grounded=e=>e.kind==='unit'&&!airborne(e);
 
 export const RESEARCH = {
   infantryWeapons:{name:'Pulse accelerators',branch:'Infantry',cost:220,time:30,requires:[],description:'Rifle and rocket infantry deal 18% more damage.'},
@@ -85,10 +100,14 @@ export const RESEARCH = {
   mobility:{name:'Adaptive drivetrains',branch:'Vehicles',cost:350,time:40,requires:['vehicleWeapons'],description:'All vehicles, including haulers and engineers, move 15% faster.'},
   gridEfficiency:{name:'Efficient power routing',branch:'Infrastructure',cost:250,time:30,requires:[],description:'All structures consume 20% less electricity.'},
   advancedBallistics:{name:'Advanced ballistics',branch:'Infrastructure',cost:400,time:45,requires:['gridEfficiency'],description:'Unlocks the Pike striker. Rocket infantry and siege crawlers deal 10% more damage.'},
+  // Masteries end each branch. A side commits to one for the whole operation.
+  fieldMedicine:{name:'Field medicine',branch:'Infantry',mastery:true,cost:600,time:60,requires:['infantryArmor'],description:'Mastery. Infantry out of combat for 5 seconds recover 5% of their health each second.'},
+  reactivePlating:{name:'Reactive plating',branch:'Vehicles',mastery:true,cost:600,time:60,requires:['mobility'],description:'Mastery. Vehicles and aircraft take 12% less damage.'},
+  overchargedGrid:{name:'Overcharged grid',branch:'Infrastructure',mastery:true,cost:600,time:60,requires:['advancedBallistics'],description:'Mastery. Sentries and rocket towers fire 25% faster, and shield projectors stop 40% of damage.'},
 };
 export const BUILDING_UPGRADES = {
   speed:{name:'Accelerated operations',cost:200,time:25,types:['barracks','factory','refinery','lab'],requires:['lab'],description:'This facility trains units, researches and processes minerals 25% faster.'},
-  efficiency:{name:'Efficient converters',cost:180,time:25,types:['refinery','barracks','factory','lab','capacitor','turret','rocketTower'],requires:['lab'],description:'This structure consumes 25% less electricity. Combines with grid research.'},
+  efficiency:{name:'Efficient converters',cost:180,time:25,types:['refinery','barracks','factory','lab','capacitor','turret','rocketTower','aegis'],requires:['lab'],description:'This structure consumes 25% less electricity. Combines with grid research.'},
   advancedProduction:{name:'Advanced assembly bay',cost:260,time:35,types:['factory'],requires:['lab'],description:'This foundry can build Pike strikers after Advanced ballistics research.'},
 };
 
@@ -170,7 +189,7 @@ function indexEntity(s,e){
 }
 function beginSpatialStep(s){
   const pool=getSpatialBuffer(s);
-  pool.version=0;pool.owned=[{all:[],types:new Map()},{all:[],types:new Map()}];pool.nextIndex=0;pool.flock=createFlockSnapshot(s.entities);
+  pool.version=0;pool.owned=[{all:[],types:new Map()},{all:[],types:new Map()}];pool.nextIndex=0;pool.flock=createFlockSnapshot(s.entities,grounded);
   spatialStates.set(s,pool);
   const entities=s.entities;
   for(let i=0;i<entities.length;i++){const e=entities[i];if(e.hp>0)indexEntity(s,e);}
@@ -263,17 +282,31 @@ export function setUnitStance(s,ids,stance){
 export function random(s){let x=s.rng|0;x^=x<<13;x^=x>>>17;x^=x<<5;s.rng=x>>>0;return s.rng/4294967296;}
 // Event kinds are stable identifiers; text stays player-facing copy. x/y and entity details only ever
 // describe the event team's own entities (or static mission points), so a log entry cannot leak fog.
-export const EVENT_KINDS=['opening','power','researchStarted','researchComplete','upgradeStarted','upgradeComplete','placed','online','deployed','walls','sold','delivery','explored','underAttack','promotion','unitLost','structureLost','haulersLost','victory','defeat','ready','bayBlocked','objective','objectiveFailed','dialogue','wave','mission','ability','trainingCancelled'];
+export const EVENT_KINDS=['opening','power','researchStarted','researchComplete','upgradeStarted','upgradeComplete','placed','online','deployed','walls','sold','delivery','explored','underAttack','promotion','unitLost','structureLost','haulersLost','victory','defeat','ready','bayBlocked','objective','objectiveFailed','dialogue','wave','mission','ability','trainingCancelled','relay','relayLost','cargo','support','incoming','salvage'];
 export function event(s,text,team=0,extra){s.events.push({text,team,time:s.time,...extra});}
 const subject=e=>{const c=center(e);return{entityId:e.id,role:entityRole(e),x:c.x,y:c.y};};
 // Match statistics are optional (older saves lack them); only mission objectives and the interface read them.
 // The unseen kill counts are the part of the kill counts that the killing team did not see happen.
-export const TEAM_STATS=['trained','lost','built','structuresLost','unitKills','structureKills','mined','spent','damageDealt','damageTaken','peakArmy','researched','unseenUnitKills','unseenStructureKills'];
+export const TEAM_STATS=['trained','lost','built','structuresLost','unitKills','structureKills','mined','spent','damageDealt','damageTaken','peakArmy','researched','unseenUnitKills','unseenStructureKills','relays','salvaged'];
 export function tally(s,team,key,amount=1){const stats=s.teams[team]?.stats;if(stats)stats[key]=Math.max(0,(stats[key]??0)+amount);}
 // The kills a team has confirmed. A kill out of its sight (splash, a barrage on remembered ground) is confirmed
 // only when the operation ends, so no counter shown or acted on during play reports a death under fog.
 export function confirmedKills(s,team){const t=s.teams[team],stats=s.status==='playing'?t.stats:null;return t.kills-(stats?.unseenUnitKills||0)-(stats?.unseenStructureKills||0);}
 const armySize=(s,team)=>own(s,team).filter(militaryUnit).length;
+// The debrief's record of the match: both armies' worth and credits mined, sampled evenly from the start. A long
+// match keeps every second sample and doubles the step, so the record never outgrows a save.
+export const TIMELINE_LIMIT=120;
+function recordTimeline(s){
+  const line=s.timeline;
+  if(!line||s.time<line.samples.length*line.step)return;
+  line.samples.push(timelineSample(s));
+  if(line.samples.length>TIMELINE_LIMIT){line.samples=line.samples.filter((_,i)=>i%2===0);line.step*=2;}
+}
+export function timelineSample(s){
+  const worth=[0,0];
+  for(const e of s.entities)if(militaryUnit(e)&&alive(e))worth[e.team]+=UNITS[e.type].cost;
+  return[...worth,...s.teams.map(t=>Math.round(t.stats?.mined??0))];
+}
 export function getEntity(s,id){
   if(id===undefined||id===null)return undefined;
   const spatial=spatialStates.get(s);
@@ -323,6 +356,8 @@ export function researchStatus(s,team,id){
   if(s.status!=='playing')return result('Operation has ended');
   const missing=RESEARCH[id].requires.find(key=>!s.teams[team].research?.[key]);
   if(missing)return result(`Requires ${RESEARCH[missing].name}`);
+  const rival=RESEARCH[id].mastery&&Object.keys(RESEARCH).find(key=>RESEARCH[key].mastery&&key!==id&&(s.teams[team].research?.[key]||own(s,team,'lab').some(e=>e.research?.id===key)));
+  if(rival)return result(`Committed to ${RESEARCH[rival].name}`);
   const labs=own(s,team,'lab').filter(e=>e.progress>=1);
   if(!labs.length)return result(`Requires ${BUILDINGS[raceBuilding(s,team,'lab')].name}`);
   if(!labs.some(e=>!e.research))return result('Laboratory is busy');
@@ -406,8 +441,10 @@ export function createGame(seed='ASH-001',difficulty='normal',options={}){
   for(const e of s.entities)if(e.kind==='building')for(let y=e.y;y<e.y+e.size;y++)for(let x=e.x;x<e.x+e.size;x++){s.terrain[y*W+x]=0;s.minerals[y*W+x]=0;}
   if(operation)createMissionState(s,options.mission,options);
   rebuildNavigation(s);for(const e of [...s.entities])deliverRefineryHauler(s,e);
+  if(options.field)createField(s,options.field===true?{}:options.field);
   // Statistics start after the opening deployment: starting forces and haulers are not counted as trained.
   s.teams.forEach((team,index)=>{team.stats={...Object.fromEntries(TEAM_STATS.map(key=>[key,0])),peakArmy:armySize(s,index)};});
+  s.timeline={step:5,samples:[timelineSample(s)]};
   updateFog(s);event(s,operation?.opening??'Command online. Secure the shards. Destroy the hostile nexus.',0,{kind:'opening'});
   return s;
 }
@@ -440,7 +477,7 @@ export function rebuildNavigation(s){
   const sizes=s.regionSize=new Uint32Array(region+1);for(let i=0;i<N;i++)sizes[regions[i]]++;
   s.navBuilt=s.navVersion;rebuildClearance(s);
 }
-function walkable(s,x,y,r=.19){
+export function walkable(s,x,y,r=.19){
   const {width:W,height:H}=s;
   if(x<r||y<r||x>=W-r||y>=H-r)return false;
   const b=s.blocked,top=Math.floor(y-r)*W,bottom=Math.floor(y+r)*W,left=Math.floor(x-r),right=Math.floor(x+r);
@@ -470,10 +507,10 @@ export function placementCheck(s,team,type){
   // strictly inside the widened footprint lies in a tile from x-1 to x+size.
   const unitInArea=(x,y)=>{
     const inArea=e=>e.x>x-.3&&e.x<x+d.size+.3&&e.y>y-.3&&e.y<y+d.size+.3;
-    if(!unitChecks++)return s.entities.some(e=>alive(e)&&e.kind==='unit'&&inArea(e));
+    if(!unitChecks++)return s.entities.some(e=>alive(e)&&grounded(e)&&inArea(e));
     if(!unitTiles){
       unitTiles=new Map();
-      for(const e of s.entities)if(alive(e)&&e.kind==='unit'){const key=bucketKey(Math.floor(e.x),Math.floor(e.y));if(!unitTiles.has(key))unitTiles.set(key,[]);unitTiles.get(key).push(e);}
+      for(const e of s.entities)if(alive(e)&&grounded(e)){const key=bucketKey(Math.floor(e.x),Math.floor(e.y));if(!unitTiles.has(key))unitTiles.set(key,[]);unitTiles.get(key).push(e);}
     }
     for(let yy=y-1;yy<=y+d.size;yy++)for(let xx=x-1;xx<=x+d.size;xx++){const tile=unitTiles.get(bucketKey(xx,yy));if(tile&&tile.some(inArea))return true;}
     return false;
@@ -485,7 +522,7 @@ export function placementCheck(s,team,type){
     if(x<1||y<1||x+d.size>=W||y+d.size>=H)return bad('Outside construction zone');
     rebuildNavigation(s);
     for(let yy=y;yy<y+d.size;yy++)for(let xx=x;xx<x+d.size;xx++){
-      const i=yy*W+xx;if(!s.visible[team][i])return bad('Requires sensor coverage');if(s.terrain[i]===4)return bad('Tree roots obstruct construction');if(s.terrain[i]===5)return bad('Crater ground cannot support construction');if(s.blocked[i])return bad('Ground is obstructed');if(s.minerals[i]>0)return bad('Shard field obstructs construction');
+      const i=yy*W+xx;if(!s.visible[team][i])return bad('Requires sensor coverage');if(s.terrain[i]===4)return bad('Tree roots obstruct construction');if(s.terrain[i]===5)return bad('Crater ground cannot support construction');if(s.blocked[i])return bad('Ground is obstructed');if(s.minerals[i]>0)return bad('Shard field obstructs construction');if(relayGround(s,xx,yy))return bad('Relay ground must stay clear');
     }
     if(unitInArea(x,y))return bad('Unit in construction area');
     finished??=own(s,team).filter(e=>e.kind==='building'&&e.progress>=1);
@@ -516,9 +553,9 @@ export function deploymentStatus(s,team,unitId,x,y){
   for(let yy=y;yy<y+d.size;yy++)for(let xx=x;xx<x+d.size;xx++)if(!s.explored[team][yy*s.width+xx])return bad('Explore the deployment site first');
   for(let yy=y;yy<y+d.size;yy++)for(let xx=x;xx<x+d.size;xx++){
     const i=yy*s.width+xx;
-    if(s.terrain[i]===4)return bad('Tree roots obstruct construction');if(s.terrain[i]===5)return bad('Crater ground cannot support construction');if(s.blocked[i])return bad('Ground is obstructed');if(s.minerals[i]>0)return bad('Shard field obstructs construction');
+    if(s.terrain[i]===4)return bad('Tree roots obstruct construction');if(s.terrain[i]===5)return bad('Crater ground cannot support construction');if(s.blocked[i])return bad('Ground is obstructed');if(s.minerals[i]>0)return bad('Shard field obstructs construction');if(relayGround(s,xx,yy))return bad('Relay ground must stay clear');
   }
-  if(s.entities.some(e=>e!==u&&alive(e)&&e.kind==='unit'&&e.x>x-.3&&e.x<x+d.size+.3&&e.y>y-.3&&e.y<y+d.size+.3))return bad('Unit in construction area');
+  if(s.entities.some(e=>e!==u&&alive(e)&&grounded(e)&&e.x>x-.3&&e.x<x+d.size+.3&&e.y>y-.3&&e.y<y+d.size+.3))return bad('Unit in construction area');
   return good();
 }
 export function deployNexus(s,team,unitId,x,y){
@@ -600,6 +637,8 @@ export function sellBuilding(s,id,team=0){
   checkOutcome(s,team,entityRole(e));
   return{...good(),refund};
 }
+// Units of a type in the field and in training, for the types a side may field only so many of.
+export function serving(s,team,type){return own(s,team).reduce((n,e)=>n+(e.type===type)+(e.queue?.filter(q=>q.type===type).length??0),0);}
 export function trainUnit(s,team,type,producerId){
   const d=UNITS[type];if(s.status!=='playing')return bad('Operation has ended');if(!d||![0,1].includes(team))return bad('Unknown unit');
   if(d.race!==teamRace(s,team))return bad('Unit belongs to a different race');
@@ -609,6 +648,7 @@ export function trainUnit(s,team,type,producerId){
   if(!producers.length)return bad(producerId===undefined?`Requires ${BUILDINGS[d.producer].name}`:'Selected producer unavailable');
   if(d.requires.some(key=>!completed(s,team,key)))return bad('Technology unavailable');
   if(d.research&&!s.teams[team].research?.[d.research])return bad(`Requires ${RESEARCH[d.research].name}`);
+  if(d.limit&&serving(s,team,type)>=d.limit)return bad(`Only one ${d.name} at a time`);
   const remaining=e=>e.queue.reduce((seconds,q)=>seconds+UNITS[q.type].trainTime*(1-q.progress),0);
   if(unitRole(type)==='striker'&&!producers.some(e=>e.upgrades?.advancedProduction))return bad('Requires Advanced assembly bay at the foundry');
   const producer=producers.filter(e=>e.queue.length<6&&(unitRole(type)!=='striker'||e.upgrades?.advancedProduction)).sort((a,b)=>remaining(a)-remaining(b)||a.id-b.id)[0];
@@ -645,7 +685,7 @@ function movementDestinations(s,units,x,y,formation){
   const preserve=Number.isFinite(formation?.angle),angle=preserve?Math.atan2(Math.sin(formation.angle),Math.cos(formation.angle)):0;
   const singleFast=!preserve&&units.length===1,u0=units[0],team0=u0.team,ox0=u0.order?.x??x,oy0=u0.order?.y??y;
   let deferred=null;
-  for(const e of s.entities)if(alive(e)&&e.kind==='unit'&&(selected?!selected.has(e.id):e.id!==u0.id)){
+  for(const e of s.entities)if(alive(e)&&grounded(e)&&(selected?!selected.has(e.id):e.id!==u0.id)){
     const orderType=e.order.type,commanded=e.team===team0&&(orderType==='move'||orderType==='attackMove');
     if(!commanded&&!((orderType==='idle'||!e.moving)&&seen(s,team0,e)))continue;
     const px=commanded?e.order.x:e.x,py=commanded?e.order.y:e.y;
@@ -781,20 +821,77 @@ function movementDestinations(s,units,x,y,formation){
 function clearTrafficOrder(u){
   for(const key of ['trafficWait','passUntil','passTargetId','avoidUntil','trafficBlockedAt','crowdPlanAt','yieldReturn','yieldPoint','yieldFor','yieldWaiting','formationReady'])delete u[key];
 }
+// A route is the legs a unit still has to travel after its current order. A patrol loops: each leg returns to the end
+// of the list when it begins, so the last one is always the leg under way.
+export const ROUTE_LIMIT=16;
+const LEG_TYPES=['move','attack','attackMove'];
+function queueLeg(s,u,order){
+  const type=order.type==='attackmove'?'attackMove':order.type;
+  if(!LEG_TYPES.includes(u.order.type)||!LEG_TYPES.includes(type)||!Number.isFinite(order.x)||!Number.isFinite(order.y))return false;
+  u.route??={legs:[]};
+  const {legs,loop}=u.route,leg={type,x:clamp(order.x,.5,s.width-.5),y:clamp(order.y,.5,s.height-.5),...(type==='attack'&&order.targetId?{targetId:order.targetId}:{})};
+  if(legs.length<ROUTE_LIMIT)legs.splice(loop?-1:legs.length,0,leg);
+  return true;
+}
+// Attack-moves between the group's position and a point until ordered otherwise. Haulers do not patrol.
+export function patrolUnits(s,ids,{x,y,queue=false}){
+  const units=[...new Set(ids)].map(id=>getEntity(s,id)).filter(u=>u?.kind==='unit'&&entityRole(u)!=='harvester');
+  const patrolling=queue?units.filter(u=>u.route?.loop):[],starting=units.filter(u=>!patrolling.includes(u));
+  issueOrder(s,patrolling.map(u=>u.id),{type:'attackMove',x,y,queue:true});
+  if(!starting.length)return;
+  const leg=point=>({type:'attackMove',x:clamp(point.x,.5,s.width-.5),y:clamp(point.y,.5,s.height-.5)});
+  const mean=axis=>starting.reduce((sum,u)=>sum+u[axis],0)/starting.length,home={x:mean('x'),y:mean('y')};
+  issueOrder(s,starting.map(u=>u.id),leg({x,y}));
+  for(const u of starting)u.route={loop:true,legs:[leg(home),leg({x,y})]};
+}
+// Units that finished an order start their next leg. Groupmates about to park on the same leg go with them, so a
+// column turns together instead of assembling at every waypoint.
+function advanceRoutes(s){
+  let groups=null;
+  // An attacker whose target is seen to be gone does not walk to the wreck first.
+  const finished=u=>!LEG_TYPES.includes(u.order.type)||u.order.type==='attack'&&!getEntity(s,u.order.targetId)&&s.visible[u.team][cell(s,u.order.x,u.order.y)];
+  for(const u of s.entities)if(u.route&&finished(u)){
+    const leg=u.route.legs[0],key=`${u.team}:${leg.type}:${leg.x}:${leg.y}:${leg.targetId??''}`;
+    groups??=new Map();if(!groups.has(key))groups.set(key,{team:u.team,leg,units:[]});groups.get(key).units.push(u);
+  }
+  if(groups)for(const {team,leg,units} of groups.values()){
+    for(const u of s.entities){
+      const next=u.team===team&&u.route?.legs[0];
+      if(next&&next.type===leg.type&&next.x===leg.x&&next.y===leg.y&&next.targetId===leg.targetId&&u.order.type!=='attack'&&LEG_TYPES.includes(u.order.type)&&!u.targetId&&Math.hypot(u.x-u.order.x,u.y-u.order.y)<4)units.push(u);
+    }
+    const routes=units.map(u=>u.route);
+    issueOrder(s,units.map(u=>u.id),leg);
+    units.forEach((u,i)=>{const route=routes[i],done=route.legs.shift();if(route.loop)route.legs.push(done);if(route.legs.length)u.route=route;});
+  }
+}
+// Aircraft need no reachable ground: they hover in a loose spiral around the point, nearest places first by id.
+function parkAircraft(s,plans){
+  const spread=1.05*Math.max(1,...plans.map(p=>(p.u.size+.8)/1.6));
+  plans.sort((a,b)=>a.u.id-b.u.id).forEach((p,i)=>{
+    const r=spread*Math.sqrt(i),a=i*2.399963;
+    p.x=clamp(p.x+Math.cos(a)*r,.5,s.width-.5);p.y=clamp(p.y+Math.sin(a)*r,.5,s.height-.5);
+  });
+}
 export function issueOrder(s,ids,order){
   const {width:W,height:H}=s;
   if(!order||!['move','attack','attackMove','attackmove','harvest','explore'].includes(order.type))return;
   const selectedIds=[...new Set(ids)],lookup=selectedIds.length>32?new Map(s.entities.filter(alive).map(e=>[e.id,e])):null;
-  const units=selectedIds.map(id=>lookup?lookup.get(id):getEntity(s,id)).filter(e=>e?.kind==='unit');
+  const selected=selectedIds.map(id=>lookup?lookup.get(id):getEntity(s,id)).filter(e=>e?.kind==='unit');
+  const units=order.queue?selected.filter(u=>!queueLeg(s,u,order)):selected;
+  for(const u of units)delete u.route;
   const plans=units.map(u=>{
     let x=Number.isFinite(order.x)?clamp(order.x,.5,W-.5):u.x,y=Number.isFinite(order.y)?clamp(order.y,.5,H-.5):u.y;
     const target=getEntity(s,order.targetId);if(target&&seen(s,u.team,target)){const c=center(target);x=c.x;y=c.y;}
+    // Guns that cannot reach the target advance on it and fight whatever they can.
+    if(order.type==='attack'&&target&&UNITS[u.type].damage>0&&!canEngage(u,target))return{u,type:'attackMove',x,y,target:null};
     const type=entityRole(u)==='harvester'&&!['harvest','explore'].includes(order.type)?'move':order.type==='attackmove'?'attackMove':order.type;
     return{u,type,x,y,target:target&&seen(s,u.team,target)?target.id:null};
   });
   const groups=new Map();
   for(const p of plans)if(p.type==='move'||p.type==='attackMove'){const key=`${p.x},${p.y}`;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(p);}
-  for(const group of groups.values()){
+  for(const all of groups.values()){
+    const group=all.filter(p=>!airborne(p.u));
+    parkAircraft(s,all.filter(p=>airborne(p.u)));if(!group.length)continue;
     const preserve=Number.isFinite(order.formationAngle),formation=preserve?{angle:order.formationAngle,offsets:order.formationOffsets,facing:order.facing}:undefined;
     const goals=movementDestinations(s,group.map(p=>p.u),group[0].x,group[0].y,formation);
     const pace=preserve&&group.length>1?Math.min(...group.map(p=>unitSpeed(p.u))):undefined;
@@ -812,7 +909,7 @@ export function issueOrder(s,ids,order){
     if(entityRole(u)==='harvester'){u.unloadDepotId=null;if(u.cargo>=UNITS.harvester.capacity)u.harvestPhase='return';}
   });
 }
-export function stopUnits(s,ids){for(const id of ids){const u=getEntity(s,id);if(u?.kind==='unit'){u.order={type:entityRole(u)==='harvester'?'harvest':'idle'};u.targetId=null;u.path=[];u.repath=0;clearTrafficOrder(u);clearDefendState(u);if(entityRole(u)==='harvester')u.unloadDepotId=null;}}}
+export function stopUnits(s,ids){for(const id of ids){const u=getEntity(s,id);if(u?.kind==='unit'){delete u.route;u.order={type:entityRole(u)==='harvester'?'harvest':'idle'};u.targetId=null;u.path=[];u.repath=0;clearTrafficOrder(u);clearDefendState(u);if(entityRole(u)==='harvester')u.unloadDepotId=null;}}}
 
 // Lights every cell whose centre lies within r of c, for one team's current and explored fog.
 function lightDisc(s,v,explored,c,r){
@@ -835,6 +932,7 @@ function updateFog(s){
     const v=s.visible[team],explored=s.explored[team];v.fill(0);
     for(const e of own(s,team))lightDisc(s,v,explored,center(e),e.progress<1?4:definition(e).sight);
     if(s.reveals)for(const r of s.reveals)if(r.team===team)lightDisc(s,v,explored,r,r.r);
+    for(const r of relaySight(s,team))lightDisc(s,v,explored,r,RELAY_SIGHT);
   }
   for(const team of s.aiTeams||[1]){
     const ai=aiState(s,team);if(!ai)continue;
@@ -919,6 +1017,7 @@ function clearStep(s,u,x,y){
   // A circle is convex, so constraining both ends also constrains every swept
   // point. This applies to travel, detours and contact corrections alike.
   if(!insideMovementLeash(u,x,y))return false;
+  if(airborne(u))return inside(s,x,y);
   // An empty expanded rectangle proves every swept footprint clear. The prefix
   // grid also makes long unobstructed routes cheap; occupied rectangles still use
   // exactly the same corner-safe segment checks below.
@@ -962,7 +1061,7 @@ function unitsNear(list,u,r,out=[]){
     const e=list[i];if(e===u)continue;
     // Position first: most of a bucket query lies outside the radius, and the position decides those cheaply.
     const dx=u.x-e.x,dy=u.y-e.y,q=dx*dx+dy*dy;
-    if((q<near||q<far&&Math.hypot(dx,dy)<r)&&e.kind==='unit'&&e.hp>0)out.push(e);
+    if((q<near||q<far&&Math.hypot(dx,dy)<r)&&grounded(e)&&e.hp>0)out.push(e);
   }
   return out;
 }
@@ -992,7 +1091,7 @@ function trafficDetour(s,u,blocker,fx,fy){
     let occupied=false;
     for(let i=0;i<nearby.length;i++){
       const other=nearby[i];
-      if(other===u||other.kind!=='unit'||other.hp<=0)continue;
+      if(other===u||!grounded(other)||other.hp<=0)continue;
       const pad=(u.size+other.size)*.43+.03;
       if(other.x<minX-pad-1e-6||other.x>maxX+pad+1e-6||other.y<minY-pad-1e-6||other.y>maxY+pad+1e-6)continue;
       if(segmentDistance(u,detour,other)<Math.min(pad,distance(u,other)-.001)){occupied=true;break;}
@@ -1024,7 +1123,7 @@ function yieldParkedAlly(s,u,neighbors){
   return false;
 }
 
-function movementTurnRate(u){return UNITS[u.type].armor==='infantry'?7:['scout','striker'].includes(entityRole(u))?2.6:1.8;}
+function movementTurnRate(u){return UNITS[u.type].armor==='infantry'?7:['scout','striker','gunship'].includes(entityRole(u))?2.6:entityRole(u)==='capital'?.9:1.8;}
 function turnUnit(u,heading,dt,aiming=false){
   const infantry=UNITS[u.type].armor==='infantry';
   const delta=Math.atan2(Math.sin(heading-u.angle),Math.cos(heading-u.angle));
@@ -1038,7 +1137,22 @@ function turnUnit(u,heading,dt,aiming=false){
   u.angle=Math.atan2(Math.sin(u.angle),Math.cos(u.angle));
 }
 
+// Aircraft fly straight at their goal: no routes, rock, walls or ground traffic, only room between aircraft.
+function fly(s,u,tx,ty,dt,stop,movement){
+  const dx=tx-u.x,dy=ty-u.y,d=Math.hypot(dx,dy);u.path=[];
+  if(d<=stop+(stop<.2?0:.12)){u.moveSpeed=0;return true;}
+  const heading=Math.atan2(dy,dx);turnUnit(u,heading,dt);
+  const off=heading-u.angle,alignment=Math.max(0,Math.cos(off)),base=Math.min(unitSpeed(u),u.order.speedLimit??Infinity)*abilitySpeed(s,u);
+  // As on the ground, the last stretch is slow enough to turn onto the goal instead of circling it.
+  const approach=d*Math.min(3,movementTurnRate(u)*.7/Math.max(.3,Math.abs(Math.sin(off))));
+  u.moveSpeed=Math.min(Math.sqrt(Math.max(0,d-stop)*base*3),approach,base,(u.moveSpeed||0)+base*1.8*dt)*alignment;
+  const step=Math.min(d,u.moveSpeed*dt),fx=Math.cos(u.angle),fy=Math.sin(u.angle);
+  movement.set(u.id,{x:u.x,y:u.y,dx:fx,dy:fy,step,traffic:false});
+  u.x=clamp(u.x+fx*step,.5,s.width-.5);u.y=clamp(u.y+fy*step,.5,s.height-.5);return false;
+}
+
 function navigate(s,u,tx,ty,dt,stop=.2,movement){
+  if(airborne(u))return fly(s,u,tx,ty,dt,stop,movement);
   const precise=stop<.2;
   if(precise&&(!walkable(s,tx,ty,u.size*.43+.08)||s.regions[cell(s,tx,ty)]!==s.regions[cell(s,u.x,u.y)])){
     const goal=movementDestinations(s,[u],tx,ty).get(u.id);if(!goal)return false;
@@ -1279,13 +1393,13 @@ function harvest(s,u,dt,movement,power){
 }
 const crowdingGrids=new WeakMap();
 function explore(s,u,dt,movement){
-  const {width:W,height:H}=s,N=W*H,{blocked,regions}=s,explored=s.explored[u.team];
+  const {width:W,height:H}=s,N=W*H,{blocked,regions}=s,explored=s.explored[u.team],flies=airborne(u);
   const order=u.order;
   if(order.tile!==undefined&&order.navVersion===s.navVersion&&u.path.length&&s.time>=order.nextPlan){
     // Finish a clear straight leg instead of stopping whenever its goal enters vision.
     // Still notice a fully explored reachable region promptly, including shared scouting.
     order.nextPlan=s.time+1;const region=regions[cell(s,u.x,u.y)];
-    let unexplored=false;for(let i=0;i<N&&!unexplored;i++)unexplored=!explored[i]&&!blocked[i]&&regions[i]===region;
+    let unexplored=false;for(let i=0;i<N&&!unexplored;i++)unexplored=!explored[i]&&(flies||!blocked[i]&&regions[i]===region);
     if(!unexplored){stopUnits(s,[u.id]);event(s,`${UNITS[u.type].name}: reachable territory explored`,u.team,{kind:'explored',...subject(u)});return;}
   }
   if(order.tile===undefined||order.navVersion!==s.navVersion||explored[order.tile]&&s.time>=order.nextPlan){
@@ -1301,7 +1415,7 @@ function explore(s,u,dt,movement){
     // Every value is at least the travel distance, so rings stop once their inner edge
     // passes the best value; ties keep the lowest index, exactly like a row-major scan.
     scanRings(s,Math.floor(u.x),Math.floor(u.y),i=>{
-      if(explored[i]||blocked[i]||regions[i]!==region)return;
+      if(explored[i]||!flies&&(blocked[i]||regions[i]!==region))return;
       const x=i%W+.5,y=Math.floor(i/W)+.5;
       // Prefer continuing forward now that every heading change requires a stationary turn.
       const heading=Math.atan2(y-u.y,x-u.x),turn=Math.abs(Math.atan2(Math.sin(heading-u.angle),Math.cos(heading-u.angle)));
@@ -1319,7 +1433,7 @@ function explore(s,u,dt,movement){
 export function targetDistance(a,b){const ca=center(a),cb=center(b);return Math.max(0,distance(ca,cb)-(b.kind==='building'?b.size*.45:0));}
 function acquire(s,e,r,closest=false){
   const from=center(e),reach=r*r*(1+1e-5);
-  let best=null,score=Infinity;for(const enemy of nearbyEntities(s,from,r+1.5)){if(enemy.team===e.team||!alive(enemy))continue;
+  let best=null,score=Infinity;for(const enemy of nearbyEntities(s,from,r+1.5)){if(enemy.team===e.team||!alive(enemy)||!canEngage(e,enemy))continue;
     // A unit clearly beyond range is out before its visibility is looked up; buildings keep the exact path.
     if(enemy.kind!=='building'){const dx=from.x-enemy.x,dy=from.y-enemy.y;if(dx*dx+dy*dy>reach)continue;}
     if(!seen(s,e.team,enemy))continue;const d=targetDistance(e,enemy);if(d>r)continue;const threat=closest?0:enemy.kind==='building'?(BUILDINGS[enemy.type].damage?-1:1):entityRole(enemy)==='harvester'?.8:0;const value=d+threat;if(value<score||value===score&&enemy.id<best.id){score=value;best=enemy;}}
@@ -1327,7 +1441,7 @@ function acquire(s,e,r,closest=false){
 }
 
 function recordRetaliation(target,attacker){
-  if(effectiveUnitStance(target)!=='defend'||target.team===attacker.team)return;
+  if(effectiveUnitStance(target)!=='defend'||target.team===attacker.team||!canEngage(target,attacker))return;
   target.defendAnchor??={x:target.x,y:target.y};
   if(target.retaliationTargetId!==attacker.id){target.path=[];target.repath=0;clearTrafficOrder(target);}
   target.retaliationTargetId=attacker.id;delete target.defendReturning;
@@ -1368,19 +1482,28 @@ function idleMilitary(s,u,dt,movement){
     delete u.defendReturning;u.path=[];u.repath=0;
   }
 }
-const ARMOR_MULTIPLIERS={rifle:{infantry:1,light:.55,heavy:.23,building:.4},rocket:{infantry:.3,light:.9,heavy:1.8,building:.7},scout:{infantry:1.25,light:.65,heavy:.26,building:.4},striker:{infantry:1.5,light:.8,heavy:.22,building:.35},tank:{infantry:.5,light:1.1,heavy:1,building:1},artillery:{infantry:.9,light:1,heavy:.8,building:1.5},turret:{infantry:.75,light:1,heavy:1,building:.8},rocketTower:{infantry:.45,light:1,heavy:1.2,building:.8}};
+// A zero means the weapon cannot reach that target at all: tank and siege guns do not elevate at aircraft.
+const ARMOR_MULTIPLIERS={capital:{infantry:.8,light:1,heavy:1,building:.9,air:.7},gunship:{infantry:.7,light:1.05,heavy:1.3,building:.8,air:.9},rifle:{infantry:1,light:.55,heavy:.23,building:.4,air:.8},rocket:{infantry:.3,light:.9,heavy:1.8,building:.7,air:1.5},scout:{infantry:1.25,light:.65,heavy:.26,building:.4,air:1.1},striker:{infantry:1.5,light:.8,heavy:.22,building:.35,air:1.2},tank:{infantry:.5,light:1.1,heavy:1,building:1,air:0},artillery:{infantry:.9,light:1,heavy:.8,building:1.5,air:0},turret:{infantry:.75,light:1,heavy:1,building:.8,air:.7},rocketTower:{infantry:.45,light:1,heavy:1.2,building:.8,air:1.5}};
 export function armorMultiplier(attacker,target){
   const armor=target.kind==='building'?'building':UNITS[target.type].armor;
   return ARMOR_MULTIPLIERS[entityRole(attacker)]?.[armor]??1;
 }
+export const canEngage=(attacker,target)=>armorMultiplier(attacker,target)>0;
 // Crater floors (terrain 5) give units cover from direct fire.
 export function terrainCover(s,e){
-  return e?.kind==='unit'&&e.hp>0&&inside(s,e.x,e.y)&&s.terrain[cell(s,e.x,e.y)]===5?.15:0;
+  return e?.kind==='unit'&&!airborne(e)&&e.hp>0&&inside(s,e.x,e.y)&&s.terrain[cell(s,e.x,e.y)]===5?.15:0;
 }
-function hurt(s,target,amount,attacker){
+// Overlapping projector fields do not add up, and a brownout drops them all.
+export function shieldDamageTaken(s,target){
+  if(s.teams[target.team].powerStatus==='brownout')return 1;
+  const cover=own(s,target.team,'aegis').find(e=>e.progress>=1&&distance(center(e),center(target))<=definition(e).shield.radius);
+  return cover?definition(cover).shield.taken-(s.teams[target.team].research?.overchargedGrid?.1:0):1;
+}
+export function hurt(s,target,amount,attacker){
   if(!alive(target))return;
   if(!['artillery','rocket','rocketTower'].includes(entityRole(attacker)))amount*=1-terrainCover(s,target);
-  amount*=abilityDamageTaken(s,target);
+  amount*=abilityDamageTaken(s,target)*shieldDamageTaken(s,target);
+  if(target.kind==='unit'&&UNITS[target.type].armor!=='infantry'&&target.tech?.includes('reactivePlating'))amount*=.88;
   const dealt=Math.min(amount,target.hp);tally(s,attacker.team,'damageDealt',dealt);tally(s,target.team,'damageTaken',dealt);
   target.hp-=amount;target.lastHit=s.time;target.attackerId=attacker.id;
   // A throttled alert for forces that are not already fighting on the player's orders; the HUD turns it into a warning toast and minimap ping.
@@ -1388,7 +1511,7 @@ function hurt(s,target,amount,attacker){
   if(target.team===0&&!engaging&&s.time-(s.alertAt??-99)>8){s.alertAt=s.time;event(s,`${definition(target).name} under attack`,0,{kind:'underAttack',...subject(target)});}
   if(target.hp<=0){
     if(s.mission&&target.tag)noteTagLost(s,target);
-    s.teams[attacker.team].kills++;
+    s.teams[attacker.team].kills++;creditKill(s,attacker.team,target);leaveWreck(s,target);
     const structure=target.kind==='building',unseen=!seen(s,attacker.team,target);tally(s,attacker.team,structure?'structureKills':'unitKills');tally(s,target.team,structure?'structuresLost':'lost');
     if(unseen)tally(s,attacker.team,structure?'unseenStructureKills':'unseenUnitKills');
     // Walls count toward team kills, but a cheap unarmed barrier never earns a unit its rank.
@@ -1416,26 +1539,38 @@ function checkOutcome(s,team,role){
   if(['core','constructor'].includes(role)&&!own(s,team,'core').length&&!own(s,team,'constructor').length){s.status=team===0?'defeat':'victory';event(s,team===0?'All nexuses and construction vehicles lost. Operation failed.':'All hostile nexuses and construction vehicles destroyed. Sector secured.',0,{kind:s.status});}
 }
 function shoot(s,e,target){
-  const d=definition(e),a=center(e),b=center(target),damage=e.kind==='unit'?unitStats(e).damage:d.damage;e.aimAngle=Math.atan2(b.y-a.y,b.x-a.x);if(e.kind==='building')e.angle=e.aimAngle;e.cooldown=d.interval||1;e.lastShot=s.time;
+  const d=definition(e),a=center(e),b=center(target),damage=e.kind==='unit'?unitStats(e).damage*abilityDamage(s,e):d.damage;e.aimAngle=Math.atan2(b.y-a.y,b.x-a.x);if(e.kind==='building')e.angle=e.aimAngle;e.cooldown=d.interval||1;e.lastShot=s.time;
   // Dispatch, rather than delayed projectile impact, defines who fired on an
   // idle defender. A shot from before an explicit command cannot wake it later.
   recordRetaliation(target,e);
-  if(entityRole(e)==='rocket'||entityRole(e)==='rocketTower'){
+  if(d.broadside){
+    // The deck guns answer whoever else is in reach, nearest first.
+    const reach=unitRange(s,e),others=nearbyEntities(s,a,reach+2).filter(o=>o!==target&&o.team!==e.team&&alive(o)&&seen(s,e.team,o)&&canEngage(e,o)&&targetDistance(e,o)<=reach)
+      .sort((x,y)=>targetDistance(e,x)-targetDistance(e,y)||x.id-y.id).slice(0,d.broadside.guns);
+    for(const other of others){
+      const to=center(other);recordRetaliation(other,e);
+      s.effects.push({type:'shot',weapon:'striker',x:a.x,y:a.y,tx:to.x,ty:to.y,life:SHOT_LIFE,maxLife:SHOT_LIFE,team:e.team});
+      hurt(s,other,damage/d.damage*d.broadside.damage*armorMultiplier(e,other),e);
+    }
+  }
+  if(['rocket','rocketTower','capital'].includes(entityRole(e))){
     const flight=clamp(distance(a,b)/15,.2,.65);
     s.effects.push({type:'rocket',weapon:entityRole(e),attackerId:e.id,targetId:target.id,damage,x:a.x,y:a.y,tx:b.x,ty:b.y,life:flight,maxLife:flight,team:e.team});
     return;
   }
-  s.effects.push({type:entityRole(e)==='artillery'?'shell':'shot',weapon:entityRole(e),x:a.x,y:a.y,tx:b.x,ty:b.y,life:entityRole(e)==='artillery'?.35:.13,maxLife:entityRole(e)==='artillery'?.35:.13,team:e.team});
+  s.effects.push({type:entityRole(e)==='artillery'?'shell':'shot',weapon:entityRole(e),x:a.x,y:a.y,tx:b.x,ty:b.y,life:entityRole(e)==='artillery'?.35:SHOT_LIFE,maxLife:entityRole(e)==='artillery'?.35:SHOT_LIFE,team:e.team});
   hurt(s,target,damage*armorMultiplier(e,target),e);
-  if(entityRole(e)==='artillery')for(const other of nearbyEntities(s,b,1.6))if(other!==target&&other.team!==e.team&&alive(other)&&distance(center(other),b)<1.6)hurt(s,other,damage*.45*armorMultiplier(e,other),e);
+  if(entityRole(e)==='artillery')for(const other of nearbyEntities(s,b,1.6))if(other!==target&&other.team!==e.team&&alive(other)&&canEngage(e,other)&&distance(center(other),b)<1.6)hurt(s,other,damage*.45*armorMultiplier(e,other),e);
 }
 
 function rocketImpact(s,fx){
-  const d=fx.weapon==='rocketTower'?BUILDINGS.rocketTower:UNITS.rocket,damage=fx.damage??d.damage;
+  const d=BUILDINGS[fx.weapon]??UNITS[fx.weapon],damage=fx.damage??d.damage;
   const attacker={id:fx.attackerId,type:fx.weapon,team:fx.team},impact={x:fx.tx,y:fx.ty};
-  s.effects.push({type:'explosion',weapon:fx.weapon,x:impact.x,y:impact.y,life:.35,maxLife:.35,team:fx.team,size:fx.weapon==='rocketTower'?1.15:.65});
+  s.effects.push({type:'explosion',weapon:fx.weapon,x:impact.x,y:impact.y,life:.35,maxLife:.35,team:fx.team,size:{rocketTower:1.15,capital:1.7}[fx.weapon]??.65});
+  // A warhead bursts at its target's height, so splash stays among aircraft or on the ground.
+  const struck=getEntity(s,fx.targetId),high=struck&&airborne(struck);
   for(const target of nearbyEntities(s,impact,d.splash)){
-    if(!alive(target)||target.team===fx.team||distance(center(target),impact)>d.splash)continue;
+    if(!alive(target)||target.team===fx.team||struck&&airborne(target)!==high||distance(center(target),impact)>d.splash)continue;
     hurt(s,target,damage*(target.id===fx.targetId?1:d.splashDamage)*armorMultiplier(attacker,target),attacker);
   }
 }
@@ -1479,7 +1614,7 @@ function fireBarrage(s,u){
   s.effects.push({type:'shell',weapon:'artillery',x:from.x,y:from.y,tx:impact.x,ty:impact.y,life:.35,maxLife:.35,team:u.team});
   s.effects.push({type:'explosion',weapon:'artillery',x:impact.x,y:impact.y,life:.35,maxLife:.35,team:u.team,size:.8});
   for(const other of nearbyEntities(s,impact,a.splash+3)){
-    if(other.team===u.team||!alive(other))continue;
+    if(other.team===u.team||!alive(other)||!canEngage(u,other))continue;
     const d=other.kind==='building'?Math.hypot(Math.max(other.x-impact.x,impact.x-other.x-other.size,0),Math.max(other.y-impact.y,impact.y-other.y-other.size,0)):distance(other,impact);
     if(d<=a.splash)hurt(s,other,damage*(d<=a.direct?1:a.splashDamage)*armorMultiplier(u,other),u);
   }
@@ -1535,7 +1670,7 @@ function stepUnit(s,u,dt,movement,power){
   // A range ability extends both firing range and attack-move engagement distance.
   const bonus=abilityRange(s,u),range=d.range+bonus,sight=d.sight+bonus;
   let target=getEntity(s,order.type==='attack'?order.targetId:u.targetId);
-  if(target&&(target.team===u.team||!seen(s,u.team,target)))target=null;
+  if(target&&(target.team===u.team||!seen(s,u.team,target)||d.damage>0&&!canEngage(u,target)))target=null;
   if(target&&order.type!=='attack'&&targetDistance(u,target)>(order.type==='attackMove'?sight+1:range))target=null;
   if(!target&&d.damage>0)target=acquire(s,u,order.type==='attackMove'?sight:range);
   u.targetId=target?.id??null;
@@ -1545,7 +1680,7 @@ function stepUnit(s,u,dt,movement,power){
     if(order.type==='attack'||order.type==='attackMove'){
       // A committed target beyond a barrier must not leave an army walking into the wall forever.
       const dx=c.x-u.x,dy=c.y-u.y,length=Math.hypot(dx,dy),spatial=spatialStates.get(s);
-      const barrier=(!spatial||spatial.owned[1-u.team]?.types.get('wall')?.some(alive))?nearbyEntities(s,u,range+1.5).filter(e=>e.kind==='building'&&buildingRole(e)==='wall'&&e.team!==u.team&&alive(e)&&seen(s,u.team,e)&&targetDistance(u,e)<=range).filter(e=>{
+      const barrier=!airborne(u)&&(!spatial||spatial.owned[1-u.team]?.types.get('wall')?.some(alive))?nearbyEntities(s,u,range+1.5).filter(e=>e.kind==='building'&&buildingRole(e)==='wall'&&e.team!==u.team&&alive(e)&&seen(s,u.team,e)&&targetDistance(u,e)<=range).filter(e=>{
         const p=center(e),along=((p.x-u.x)*dx+(p.y-u.y)*dy)/Math.max(.01,length),across=Math.abs((p.x-u.x)*dy-(p.y-u.y)*dx)/Math.max(.01,length);
         return along>0&&along<length&&across<e.size*.72+.25;
       }).sort((a,b)=>targetDistance(u,a)-targetDistance(u,b)||a.id-b.id)[0]:null;
@@ -1659,21 +1794,25 @@ function separateUnits(s,dt,movement){
     // A pair farther apart than its widest possible spacing needs neither the spacing nor an exact distance.
     const widest=(a.size+b.size)*.43;
     if(dx*dx+dy*dy>widest*widest*(1+1e-5))continue;
+    // Aircraft only crowd each other: they pass over everything on the ground.
+    if(airborne(a)!==airborne(b))continue;
     const min=unitSpacing(a,b,s.time);
-    if(min>0&&dx*dx+dy*dy>min*min*(1+1e-5))continue;
+    if(dx*dx+dy*dy>min*min*(1+1e-5))continue;
     let d=Math.hypot(dx,dy);
     if(d>=min)continue;if(d<.001){dx=.01;dy=.004;d=Math.hypot(dx,dy);}
     const intentA=movement.get(a.id),intentB=movement.get(b.id),movingA=!!intentA&&!intentA.rotating,movingB=!!intentB&&!intentB.rotating,shareA=movingA===movingB?.5:movingA?1:0;
     const push=Math.min((min-d)*.9,dt*1.8),px=dx/d*push,py=dy/d*push;
     // Contact correction stays on the body axis; guards and combat aiming stay planted.
     const displace=(u,intent,amount)=>{
+      // Aircraft drift apart in any direction, hovering ones included.
+      if(airborne(u)){u.x=clamp(u.x+px*Math.sign(amount)*.5,.5,s.width-.5);u.y=clamp(u.y+py*Math.sign(amount)*.5,.5,s.height-.5);return;}
       if(!intent||intent.rotating)return;
       const fx=Math.cos(u.angle),fy=Math.sin(u.angle),progress=(u.x-intent.x)*fx+(u.y-intent.y)*fy;
       const along=Math.max(-Math.max(0,progress),(px*fx+py*fy)*amount);
       const x=u.x+fx*along,y=u.y+fy*along;
       if(clearStep(s,u,x,y)){u.x=x;u.y=y;}
     };
-    displace(a,intentA,-shareA);displace(b,intentB,1-shareA);
+    if(airborne(a)){displace(a,intentA,-1);displace(b,intentB,1);}else{displace(a,intentA,-shareA);displace(b,intentB,1-shareA);}
     const changed=relocate(i);relocate(j);
     if(changed){
       // Bodies still to visit; one already visited returns to the list when it comes back into range.
@@ -1730,7 +1869,7 @@ function step(s,dt){
       deliverRefineryHauler(s,e);
       const q=e.queue[0];if(q){q.progress=Math.min(1,q.progress+dt/UNITS[q.type].trainTime*pace);if(q.progress>=1){if(spawnAt(s,e,q.type))e.queue.shift();else if(Math.floor(s.time/10)!==Math.floor((s.time-dt)/10)&&own(s,e.team).filter(u=>u.kind==='unit').length<unitCapacity(s,e.team))event(s,`${BUILDINGS[e.type].name}: deployment bay blocked`,e.team,{kind:'bayBlocked',...subject(e)});}}
       if(BUILDINGS[e.type].damage){
-        e.cooldown=Math.max(0,e.cooldown-dt*rate);
+        e.cooldown=Math.max(0,e.cooldown-dt*rate*(s.teams[e.team].research?.overchargedGrid?1.25:1));
         const target=acquire(s,e,BUILDINGS[e.type].range);e.targetId=target?.id??null;
         if(target&&powers[e.team].ratio>=1){
           const a=center(e),b=center(target);
@@ -1747,10 +1886,12 @@ function step(s,dt){
   }
   separateUnits(s,dt,movement);
   finishFormationAssemblies(s);
+  advanceRoutes(s);
   // Damaged vehicles can fall back to their nexus for slow paid repairs.
   let repairCores=null;
   for(let i=0;i<s.entities.length;i++){
     const e=s.entities[i];
+    if(e.hp>0&&e.hp<e.maxHp&&e.kind==='unit'&&UNITS[e.type].armor==='infantry'&&e.tech?.includes('fieldMedicine')&&s.time-Math.max(e.lastHit??-99,e.lastShot??-99)>5)e.hp=Math.min(e.maxHp,e.hp+e.maxHp*.05*dt);
     if(e.hp<=0||e.kind!=='unit'||e.hp>=e.maxHp||!(s.time-(e.lastHit??-99)>8)||!(s.teams[e.team].credits>1))continue;
     repairCores??=[0,1].map(team=>own(s,team,'core').filter(core=>core.progress>=1));
     if(repairCores[e.team].some(core=>distance(e,center(core))<7)){const amount=Math.min(e.maxHp-e.hp,dt*5*powers[e.team].ratio,s.teams[e.team].credits*8);e.hp+=amount;s.teams[e.team].credits-=amount/8;tally(s,e.team,'spent',amount/8);}
@@ -1772,6 +1913,7 @@ function step(s,dt){
   for(let i=0;i<s.entities.length;i++)if(s.entities[i].hp<=0){hasDead=true;break;}
   if(hasDead)s.entities=s.entities.filter(alive);
   spatialStates.delete(s);
+  recordTimeline(s);updateField(s,dt);
   if(s.mission)updateMission(s);
   if(s.status==='playing')for(const team of s.aiTeams||[1])if(s.time>=aiState(s,team).nextThink)thinkAI(s,team);
 }

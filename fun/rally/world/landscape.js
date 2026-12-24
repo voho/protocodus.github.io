@@ -1,3 +1,4 @@
+import { weather } from './daylight.js';
 import { pavementDistance, pavementOffset, pavementMoisture, runoutLength } from '../road-surface.js';
 import { sampleRoadside, roadsideEnvironment } from './roadside-probes.js';
 import * as THREE from 'three';
@@ -38,7 +39,7 @@ function terrainLevels(cells) {
 const fieldColor = new THREE.Color();
 function terrainColor(ctx, x, z, p, offset, land, colors, meadow) {
   const shade = ctx.shadeAt(x, z),
-    t = p.distance / ctx.route.length;
+    t = ctx.route.character(p.distance);
   const lateral = (x - p.x) * Math.cos(p.heading) + (z - p.z) * Math.sin(p.heading);
   const habitat = woodlandHabitat(t, lateral, x, z, shade);
   const cover = Math.min(0.94, habitat.cover * 0.79 + shade * 0.23);
@@ -375,7 +376,7 @@ function* strip(ctx, material, start, end, cross, spacing, surface) {
       let y = p.y + pavementOffset(p, l);
       if (surface === 'lane') {
         if (!j) sampleRoadside(p.x, p.z, probe);
-        roadData.push(half, d / route.length, p.drivingLine, probe.x + probe.z);
+        roadData.push(half, route.character(d), p.drivingLine, probe.x + probe.z);
         roadCondition.push(pavementMoisture(p, l));
       } else if (Math.abs(l) > half && d >= 0 && d <= route.length) {
         y = route.heightAt(x, z, p.distance);
@@ -415,16 +416,123 @@ function* strip(ctx, material, start, end, cross, spacing, surface) {
   root.add(mesh);
 }
 
+// The course of the road, drawn in metres `m` across and along the lane. Both
+// kinds hand the same terms on to the water, roughness and relief below them.
+const tarmacCourse = `
+  vec3 grain=texture2D(map,baseUv).rgb;
+  vec3 coarse=texture2D(map,vec2(-baseUv.y,baseUv.x)*.69+.42).rgb;
+  vec3 pavement=mix(grain,coarse,.14+.42*macro.g);
+  // Each longitudinal cell can contain a slanted saw-cut or a weathered
+  // asphalt repair of a different width/length. Discard some entire cells.
+  float id=floor((m.y+9.)/18.);
+  vec4 job=texture2D(roadMixMap,vec2(id*.137+.38,id*.319+.41)).rgba;
+  vec2 centre=vec2((job.r-.5)*6.3,id*18.-9.+6.+job.b*5.);
+  vec2 local=m-centre;
+  local.x+=local.y*(job.g-.53)*.35;
+  vec2 shell=abs(local)-vec2(.48+1.19*job.b,1.0+3.35*job.r);
+  float edge=max(shell.x,shell.y)+(fine.g-.5)*.11;
+  float pixel=max(fwidth(m.x),fwidth(m.y));
+  float repair=(1.-smoothstep(-.019-pixel*.35,.027+pixel*.35,edge))*smoothstep(.59,.69,job.g);
+  vec3 overlay=coarse*mix(vec3(.49,.52,.55),vec3(.77,.78,.78),fine.b);
+  pavement=mix(pavement,overlay,repair*.85);
+  float joint=(1.-smoothstep(.012,.045,abs(edge)))*smoothstep(.57,.67,job.g);
+  pavement*=1.-joint*.43;
+  // Local fracture fans are masked into the course, so a scan's long
+  // crack cannot repeat uninterrupted as a road marking.
+  float age=smoothstep(.41,.72,macro.g*.6+fine.r*.27+job.r*.18);
+  float fissure=0.;
+  if(repair < .99 && age > .001){
+    vec2 damagedUv=vec2(m.x*.31+macro.r*.67+job.r,m.y*.29+macro.b*.38);
+    vec3 fractures=texture2D(wornMap,damagedUv).rgb;
+    fissure=(1.-smoothstep(.015,.065,dot(fractures,vec3(.27,.62,.11))));
+    pavement*=1.-fissure*age*(1.-repair)*.71;
+  }
+  float woodland=smoothstep(.14,.26,vRoadData.y)*(1.-smoothstep(.75,.89,vRoadData.y));
+  // Regular traffic polishes two pairs of paths. Rally tyres also cut
+  // across them near an apex, leaving a narrower, darker sweep.
+  float lane=abs(abs(m.x)-vRoadData.x*.48);
+  float traffic=exp(-pow((lane-.72)/.34,2.));
+  float rubber=exp(-pow((abs(m.x-vRoadData.z)-.75)/.25,2.));
+  float bend=smoothstep(.20,.94,abs(vRoadData.z));
+  float track=max(traffic*.73,rubber*bend);
+  pavement*=1.03-.16*traffic*(.36+.64*macro.r)-rubber*bend*(.12+.10*fine.b);
+  float into=vRoadData.x-abs(m.x);
+  float margin=.04+.23*macro.b+.25*fine.g+.21*woodland*macro.r;
+  // The edge of old tarmac is never a ruled line. Verge soil washes
+  // across it in long tongues and the lip crumbles away in bites.
+  vec3 ragged=texture2D(roadMixMap,vec2(m.y*.0093+.31,m.x*.021)).rgb;
+  margin+=smoothstep(.46,.78,ragged.g)*(.35+.75*fine.b)+smoothstep(.62,.8,fine.r)*.3
+    +.07*sin(m.y*1.9+ragged.r*14.);
+  float stone=1.-smoothstep(margin-.18,margin+.09,into+(grain.g-.12)*.26);
+  if(stone > .001){
+    vec3 grit=texture2D(sandMap,baseUv*2.7).rgb;
+    vec3 fall=texture2D(litterMap,vRoadWorld.xz*.73).rgb;
+    pavement=mix(pavement,mix(grit*.90,fall*.83,woodland*.90),stone*.90);
+  }
+  // Mineral aggregate breaks through the thin paint film. The same
+  // sun, cast shadows, repairs and fissures now apply across the stripe.
+  float centreSection=step(.21,vRoadData.y)*(1.-step(.72,vRoadData.y));
+  float sideSection=step(.18,vRoadData.y)*(1.-step(.69,vRoadData.y));
+  float stripeAA=max(fwidth(m.x)*.56,.002);
+  float longAA=max(fwidth(m.y)*.55,.009);
+  float phase=mod(m.y+26.,12.3);
+  float irregular=(fine.r-.5)*.024+(grain.r-.12)*.018;
+  float middle=(1.-smoothstep(.055-stripeAA,.055+stripeAA,abs(m.x+irregular)))*centreSection;
+  float side=(1.-smoothstep(.045-stripeAA,.045+stripeAA,abs(into-.34+irregular)))*sideSection;
+  float dCentre=abs(mod(phase-1.45+6.15,12.3)-6.15);
+  float dSide=abs(mod(phase-4.05+6.15,12.3)-6.15);
+  float mask=middle*(1.-smoothstep(1.45-longAA,1.45+longAA,dCentre))
+            +side*(1.-smoothstep(4.05-longAA,4.05+longAA,dSide));
+  vec3 aggregate=texture2D(map,vec2(m.x*.88,m.y*.90)+macro.br*.24).rgb;
+  float mineral=dot(aggregate,vec3(.27,.62,.11));
+  float wear=clamp(.62+(fine.g-.5)*.77+(macro.r-.5)*.42, .24,.94);
+  float flecks=smoothstep(.012,.091,mineral);
+  float paint=clamp(mask,0.,1.)*(1.-stone)*wear*(.35+.65*flecks)*(1.-repair*.93)*(1.-fissure*age*.89);
+  pavement=mix(pavement,vec3(.56,.54,.445)*(.69+mineral*.9),paint);`;
+
+// Traffic packs two pale tracks and throws the loose stone to the crown and
+// the verges. Grass survives on the crown where nobody cuts the bend.
+const gravelCourse = `
+  vec3 grain=texture2D(map,baseUv*2.3).rgb;
+  vec3 coarse=texture2D(map,vec2(-baseUv.y,baseUv.x)*1.4+.42).rgb;
+  float bend=smoothstep(.20,.94,abs(vRoadData.z));
+  float wander=(macro.g-.5)*.7+.16*sin(m.y*.11);
+  float traffic=exp(-pow((abs(m.x-wander)-.86)/.44,2.));
+  float rubber=exp(-pow((abs(m.x-vRoadData.z*1.15)-.75)/.42,2.));
+  float track=clamp(max(traffic*(1.-.45*bend),rubber*bend)*(.72+.6*macro.r),0.,1.);
+  float woodland=smoothstep(.14,.26,vRoadData.y)*(1.-smoothstep(.75,.89,vRoadData.y));
+  float into=vRoadData.x-abs(m.x);
+  vec3 stones=mix(grain,coarse,smoothstep(.35,.65,fine.g));
+  float pebble=dot(stones,vec3(.3,.58,.12));
+  vec3 dust=mix(vec3(.42,.345,.245),vec3(.25,.21,.16),woodland*.8)*(.82+.36*macro.b);
+  vec3 pavement=mix(stones*vec3(1.28,1.15,.97)*(.62+2.4*pebble),dust*(.84+1.1*pebble),.22+.66*track)*(.89+.31*track);
+  // Stone swept off the tracks lies in long windrows.
+  float windrow=(1.-track)*smoothstep(.42,.7,fine.r*.55+macro.r*.5);
+  pavement*=1.+windrow*.5*(pebble-.10)*9.;
+  float hole=smoothstep(.66,.79,texture2D(roadMixMap,m*vec2(.17,.11)+.23).g+.10*track-.06);
+  pavement*=1.-.34*hole;
+  float crown=(1.-smoothstep(.12,.42,abs(m.x-wander)+(fine.b-.5)*.5))*(1.-bend)*smoothstep(.47,.62,macro.g+.12*fine.r);
+  vec3 fall=texture2D(litterMap,vRoadWorld.xz*.73).rgb;
+  vec3 tuft=mix(vec3(.105,.125,.040),fall*.8,woodland*.6)*(.55+1.1*fine.b);
+  vec3 ragged=texture2D(roadMixMap,vec2(m.y*.0093+.31,m.x*.021)).rgb;
+  float margin=.16+.42*macro.b+smoothstep(.42,.78,ragged.g)*(.35+.75*fine.b)+.08*sin(m.y*1.9+ragged.r*14.);
+  float stone=1.-smoothstep(margin-.25,margin+.12,into+(grain.g-.12)*.5);
+  vec3 grit=texture2D(sandMap,baseUv*2.7).rgb;
+  pavement=mix(pavement,tuft,crown*.75);
+  pavement=mix(pavement,mix(grit*1.15,fall*.83,woodland*.90),stone*.6);
+  float repair=0.,joint=0.,fissure=0.,age=0.;`;
+
 export function buildRoad(ctx) {
   return finishSteps(buildRoadSteps(ctx));
 }
 
 export function* buildRoadSteps(ctx) {
   const { route, texture } = ctx;
-  const normal = texture('geology/asphalt-relief');
+  const loose = ctx.stage.surface === 'Gravel';
+  const normal = texture(loose ? 'geology/soil-relief' : 'geology/asphalt-relief');
   normal.colorSpace = THREE.NoColorSpace;
   const road = new THREE.MeshStandardMaterial({
-    map: texture('geology/road-base'),
+    map: texture(loose ? 'gravel_road' : 'geology/road-base'),
     normalMap: normal,
     roughness: 0.92,
     metalness: 0,
@@ -435,7 +543,7 @@ export function* buildRoadSteps(ctx) {
   macro.colorSpace = THREE.NoColorSpace;
   const dirt = texture('geology/sand-grit'),
     leaves = texture('forest_floor');
-  const cracked = texture('asphalt_02');
+  const cracked = loose ? null : texture('asphalt_02');
   const advanced = Boolean(ctx.caps?.advanced);
   road.onBeforeCompile = (shader) => {
     shader.uniforms.surfaceRange = ctx.surfaceReliefRange;
@@ -445,6 +553,8 @@ export function* buildRoadSteps(ctx) {
     shader.uniforms.litterMap = { value: leaves };
     shader.uniforms.roadMixMap = { value: macro };
     shader.uniforms.roadsideAtlas = { value: ctx.roadsideReflections };
+    shader.uniforms.uAir = weather.air;
+    shader.uniforms.uRain = weather.rain;
     shader.uniforms.mirror = ctx.mirror;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 roadData; attribute float roadCondition; varying vec4 vRoadData; varying float vWet; varying vec3 vRoadWorld;')
@@ -452,10 +562,25 @@ export function* buildRoadSteps(ctx) {
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform float surfaceRange, uWindTime, mirror; uniform sampler2D wornMap,sandMap,litterMap,roadMixMap; varying vec4 vRoadData; varying float vWet; varying vec3 vRoadWorld;',
+        `#include <common>
+#define STAGE_LANE
+uniform float surfaceRange, uWindTime, mirror, uRain; uniform sampler2D wornMap,sandMap,litterMap,roadMixMap; varying vec4 vRoadData; varying float vWet; varying vec3 vRoadWorld;
+        // Rings from single drops: one drop per cell, each on its own clock.
+        vec2 rainRipple(vec2 p, float time) {
+          vec2 cell=floor(p), slope=vec2(0.);
+          for(int k=0;k<2;k++){
+            vec2 id=cell+float(k)*vec2(37.,17.);
+            vec3 r=fract(sin(vec3(dot(id,vec2(127.1,311.7)),dot(id,vec2(269.5,183.3)),dot(id,vec2(419.2,371.9))))*43758.5453);
+            float age=fract(time*(.9+r.z*.5)+r.x*7.);
+            vec2 d=p-cell-.3-.4*r.xy; float l=length(d), ring=l-age*.55;
+            slope+=d/max(l,.02)*sin(ring*42.)*exp(-ring*ring*260.)*(1.-age)*(1.-age);
+            p=p*1.37+.5; cell=floor(p);
+          }
+          return slope;
+        }`,
       )
       .replace('#include <envmap_physical_pars_fragment>', roadsideEnvironment(
-        'vec3(floor(vRoadData.w),min(floor(vRoadData.w)+1.,15.),fract(vRoadData.w))', 'vWet > .035',
+        'vec3(floor(vRoadData.w),min(floor(vRoadData.w)+1.,15.),fract(vRoadData.w))', 'vWet > .035 || uWet > .1',
       ))
       .replace(
         '#include <map_fragment>',
@@ -473,87 +598,21 @@ export function* buildRoadSteps(ctx) {
           float _h1 = texture2D(normalMap, _uv1).b - 0.5;
           baseUv = baseUv + _vRay.xy * ((_h0 + _h1) * 0.5 * _pAmt);
         }` : ''}
-        vec3 grain=texture2D(map,baseUv).rgb;
-        vec3 coarse=texture2D(map,vec2(-baseUv.y,baseUv.x)*.69+.42).rgb;
-        vec3 pavement=mix(grain,coarse,.14+.42*macro.g);
-        // Each longitudinal cell can contain a slanted saw-cut or a weathered
-        // asphalt repair of a different width/length. Discard some entire cells.
-        float id=floor((m.y+9.)/18.);
-        vec4 job=texture2D(roadMixMap,vec2(id*.137+.38,id*.319+.41)).rgba;
-        vec2 centre=vec2((job.r-.5)*6.3,id*18.-9.+6.+job.b*5.);
-        vec2 local=m-centre;
-        local.x+=local.y*(job.g-.53)*.35;
-        vec2 shell=abs(local)-vec2(.48+1.19*job.b,1.0+3.35*job.r);
-        float edge=max(shell.x,shell.y)+(fine.g-.5)*.11;
-        float pixel=max(fwidth(m.x),fwidth(m.y));
-        float repair=(1.-smoothstep(-.019-pixel*.35,.027+pixel*.35,edge))*smoothstep(.59,.69,job.g);
-        vec3 overlay=coarse*mix(vec3(.49,.52,.55),vec3(.77,.78,.78),fine.b);
-        pavement=mix(pavement,overlay,repair*.85);
-        float joint=(1.-smoothstep(.012,.045,abs(edge)))*smoothstep(.57,.67,job.g);
-        pavement*=1.-joint*.43;
-        // Local fracture fans are masked into the course, so a scan's long
-        // crack cannot repeat uninterrupted as a road marking.
-        float age=smoothstep(.41,.72,macro.g*.6+fine.r*.27+job.r*.18);
-        float fissure=0.;
-        if(repair < .99 && age > .001){
-          vec2 damagedUv=vec2(m.x*.31+macro.r*.67+job.r,m.y*.29+macro.b*.38);
-          vec3 fractures=texture2D(wornMap,damagedUv).rgb;
-          fissure=(1.-smoothstep(.015,.065,dot(fractures,vec3(.27,.62,.11))));
-          pavement*=1.-fissure*age*(1.-repair)*.71;
-        }
-        float woodland=smoothstep(.14,.26,vRoadData.y)*(1.-smoothstep(.75,.89,vRoadData.y));
-        // Regular traffic polishes two pairs of paths. Rally tyres also cut
-        // across them near an apex, leaving a narrower, darker sweep.
-        float lane=abs(abs(m.x)-vRoadData.x*.48);
-        float traffic=exp(-pow((lane-.72)/.34,2.));
-        float rubber=exp(-pow((abs(m.x-vRoadData.z)-.75)/.25,2.));
-        float bend=smoothstep(.20,.94,abs(vRoadData.z));
-        float track=max(traffic*.73,rubber*bend);
-        pavement*=1.03-.16*traffic*(.36+.64*macro.r)-rubber*bend*(.12+.10*fine.b);
-        float into=vRoadData.x-abs(m.x);
-        float margin=.04+.23*macro.b+.25*fine.g+.21*woodland*macro.r;
-        // The edge of old tarmac is never a ruled line. Verge soil washes
-        // across it in long tongues and the lip crumbles away in bites.
-        vec3 ragged=texture2D(roadMixMap,vec2(m.y*.0093+.31,m.x*.021)).rgb;
-        margin+=smoothstep(.46,.78,ragged.g)*(.35+.75*fine.b)+smoothstep(.62,.8,fine.r)*.3
-          +.07*sin(m.y*1.9+ragged.r*14.);
-        float stone=1.-smoothstep(margin-.18,margin+.09,into+(grain.g-.12)*.26);
-        if(stone > .001){
-          vec3 grit=texture2D(sandMap,baseUv*2.7).rgb;
-          vec3 fall=texture2D(litterMap,vRoadWorld.xz*.73).rgb;
-          pavement=mix(pavement,mix(grit*.90,fall*.83,woodland*.90),stone*.90);
-        }
-        // Mineral aggregate breaks through the thin paint film. The same
-        // sun, cast shadows, repairs and fissures now apply across the stripe.
-        float centreSection=step(.21,vRoadData.y)*(1.-step(.72,vRoadData.y));
-        float sideSection=step(.18,vRoadData.y)*(1.-step(.69,vRoadData.y));
-        float stripeAA=max(fwidth(m.x)*.56,.002);
-        float longAA=max(fwidth(m.y)*.55,.009);
-        float phase=mod(m.y+26.,12.3);
-        float irregular=(fine.r-.5)*.024+(grain.r-.12)*.018;
-        float middle=(1.-smoothstep(.055-stripeAA,.055+stripeAA,abs(m.x+irregular)))*centreSection;
-        float side=(1.-smoothstep(.045-stripeAA,.045+stripeAA,abs(into-.34+irregular)))*sideSection;
-        float dCentre=abs(mod(phase-1.45+6.15,12.3)-6.15);
-        float dSide=abs(mod(phase-4.05+6.15,12.3)-6.15);
-        float mask=middle*(1.-smoothstep(1.45-longAA,1.45+longAA,dCentre))
-                  +side*(1.-smoothstep(4.05-longAA,4.05+longAA,dSide));
-        vec3 aggregate=texture2D(map,vec2(m.x*.88,m.y*.90)+macro.br*.24).rgb;
-        float mineral=dot(aggregate,vec3(.27,.62,.11));
-        float wear=clamp(.62+(fine.g-.5)*.77+(macro.r-.5)*.42, .24,.94);
-        float flecks=smoothstep(.012,.091,mineral);
-        float paint=clamp(mask,0.,1.)*(1.-stone)*wear*(.35+.65*flecks)*(1.-repair*.93)*(1.-fissure*age*.89);
-        pavement=mix(pavement,vec3(.56,.54,.445)*(.69+mineral*.9),paint);
-        float damp=smoothstep(.035,.57,vWet*(.78+.56*macro.g)+(fine.g-.52)*.40);
-        damp*=smoothstep(.01,.18,vWet);
-        float film=smoothstep(.41,.80,vWet+(macro.g-.5)*.49+(fine.r-.50)*.38)
+        ${loose ? gravelCourse : tarmacCourse}
+        // Rain runs along the wheel tracks and stands in the hollows.
+        float water=max(vWet,uWet*(.62+.62*(macro.g-.3)+.22*track+.16*smoothstep(1.4,.2,into)));
+        ${loose ? 'water=max(water*.8,hole*(.55*vWet+uWet*1.1));' : ''}
+        float damp=smoothstep(.035,.57,water*(.78+.56*macro.g)+(fine.g-.52)*.40);
+        damp*=smoothstep(.01,.18,water);
+        float film=smoothstep(.41,.80,water+(macro.g-.5)*.49+(fine.r-.50)*.38)
                   *(.60+.40*(1.-track));
         pavement*=1.-.39*damp-.12*film;
         diffuseColor.rgb*=pavement;
         // Aggregate normals and roughness come from the same registered scan.
-        vec3 roadRelief=texture2D(normalMap,baseUv).rgb;
+        vec3 roadRelief=texture2D(normalMap,baseUv${loose ? '*2.3' : ''}).rgb;
         float polished=track*(.38+.62*macro.r)*(1.-stone);
-        float roughRoad=clamp(.60+.37*roadRelief.b*roadRelief.b-.16*polished-.085*repair
-          +.09*stone+.06*joint+.04*fissure*age,.60,.99);
+        float roughRoad=${loose ? '.97-.09*polished' : `clamp(.60+.37*roadRelief.b*roadRelief.b-.16*polished-.085*repair
+          +.09*stone+.06*joint+.04*fissure*age,.60,.99)`};
         roughRoad=mix(roughRoad,.68,joint*.40);
         roughRoad=mix(roughRoad,.46,damp*.74);
         roughRoad=mix(roughRoad,.09+.09*fine.b,film*.92);
@@ -578,11 +637,12 @@ export function* buildRoadSteps(ctx) {
       )
       .replace(
         '#include <normal_fragment_maps>',
-        `vec2 gritSlope=(roadRelief.rg*2.-1.)*(2.80-.75*polished-1.10*repair);
+        `vec2 gritSlope=(roadRelief.rg*2.-1.)*(${loose ? '1.5-.7*track' : '2.80-.75*polished-1.10*repair'});
         ${advanced ? `
         if (film > 0.05) {
           float _rWave = sin(vRoadWorld.x * 7.3 + vRoadWorld.z * 5.1 + uWindTime * 2.4) * 0.028 * film;
           gritSlope += vec2(_rWave, cos(vRoadWorld.z * 8.1 - uWindTime * 2.0) * 0.025 * film);
+          if (uRain > 0. && vViewPosition.z < 26.) gritSlope += rainRipple(vRoadWorld.xz * 4.6, uWindTime) * film * .8 * (1. - vViewPosition.z / 26.);
         }` : ''}
         float proximity=1.-smoothstep(surfaceRange*.55,surfaceRange*1.4,vViewPosition.z);
         normal=normalize(tbn*vec3(gritSlope*proximity*(1.-.70*film),1.));`,

@@ -28,7 +28,7 @@ const choose = (random, list) => list[Math.floor(random() * list.length)];
 function forestSpecies(c, p, x, z) {
   const rng = c.random,
     r = rng(),
-    fraction = p.distance / c.route.length;
+    fraction = c.route.character(p.distance);
   const rockyZone = fraction > 0.20 && fraction < 0.38;
   const wetBrook = fraction > 0.63 && fraction < 0.72;
   if (wetBrook && r < 0.35) return 'broadleaf0';
@@ -166,7 +166,7 @@ export function* plantStageSteps(c) {
       route.obstacles.push({ x, z, radius: Math.max(0.2, h * 0.021) });
   }
   function clearing(p) {
-    const t = p.distance / L,
+    const t = route.character(p.distance),
       l = p.lateral,
       offset = p.offset;
     return (
@@ -193,7 +193,7 @@ export function* plantStageSteps(c) {
         z = zz + (random() - 0.5) * cell * 0.96,
         p = route.project(x, z);
       const dist = p.offset,
-        fraction = p.distance / L;
+        fraction = route.character(p.distance);
       if (dist < Math.max(p.width / 2 + 3.1, 7) || dist > 220 || !c.free(x, z, 2.5)) continue;
       if (c.chateau && Math.hypot(x - c.chateau.x, z - c.chateau.z) < 48) continue;
       const openClearing = clearing(p);
@@ -331,7 +331,7 @@ export function* plantStageSteps(c) {
   }
   yield 0.22;
   yield* dressUnderstorySteps(c, card, tree);
-  for (let d = L * 0.493; d < L * 0.727; d += 10 + random() * 8) {
+  for (const [from, to] of route.site.thickets) for (let d = L * from; d < L * to; d += 10 + random() * 8) {
     const side = random() < 0.5 ? -1 : 1;
     for (let j = 0; j < 6; j++) {
       const p = c.at(d + random() * 14, side * (7.8 + random() * 28)),

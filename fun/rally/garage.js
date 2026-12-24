@@ -1,5 +1,5 @@
 // Homologation specifications. All chassis dimensions are in metres.
-export const CARS = [
+const SPECIFICATIONS = [
   {
     id: 'subaru',
     make: 'Subaru',
@@ -12,7 +12,13 @@ export const CARS = [
     width: 1.77,
     height: 1.39,
     wheelbase: 2.52,
-    color: '#1450a9',
+    // `points` is what the medals have to add up to before a livery is unlocked.
+    liveries: [
+      { id: 'works', name: 'Works blue', color: '#1450a9', stripes: ['#efef37', '#d7c322', '#1e6aca'], ink: '#f6f7f3', sunstrip: '#123880', points: 0 },
+      { id: 'alpine', name: 'Alpine white', color: '#e7e6de', stripes: ['#1b4f9c', '#6fa9d8', '#d23a34'], ink: '#1d2833', sunstrip: '#1b4f9c', points: 4 },
+      { id: 'ember', name: 'Ember red', color: '#a51f1b', stripes: ['#f4efe2', '#e8b23a', '#5c1210'], ink: '#f8f3e8', sunstrip: '#4e100e', points: 10 },
+      { id: 'midnight', name: 'Midnight gold', color: '#14181d', stripes: ['#d3a445', '#8f6c28', '#2c333a'], ink: '#e8c675', sunstrip: '#0c0f12', points: 20 },
+    ],
     number: '05',
     country: 'J',
     plate: '22 B  598',
@@ -34,7 +40,12 @@ export const CARS = [
     width: 1.77,
     height: 1.365,
     wheelbase: 2.48,
-    color: '#e6e4d7',
+    liveries: [
+      { id: 'works', name: 'Corse white', color: '#e6e4d7', stripes: ['#102f5f', '#2e9acd', '#d93238'], ink: '#222d33', sunstrip: '#233851', points: 0 },
+      { id: 'rosso', name: 'Rosso', color: '#a3161a', stripes: ['#f3eee0', '#d8c39a', '#f3eee0'], ink: '#f8f3e8', sunstrip: '#5a0c0f', points: 4 },
+      { id: 'pine', name: 'Pine green', color: '#17402f', stripes: ['#e2c26a', '#f1ead6', '#b3862e'], ink: '#f1ead6', sunstrip: '#0c241b', points: 10 },
+      { id: 'azure', name: 'Azure', color: '#2f86b8', stripes: ['#f3eee0', '#f08a2c', '#143a55'], ink: '#f8f6ee', sunstrip: '#143a55', points: 20 },
+    ],
     number: '04',
     country: 'I',
     plate: 'TO  4192',
@@ -56,7 +67,12 @@ export const CARS = [
     width: 1.79,
     height: 1.345,
     wheelbase: 2.204,
-    color: '#e4e2d6',
+    liveries: [
+      { id: 'works', name: 'Rallye white', color: '#e4e2d6', stripes: ['#2c3034', '#b8ac99', '#d4432e'], ink: '#222d33', sunstrip: '#c92d23', points: 0 },
+      { id: 'signal', name: 'Signal yellow', color: '#dfa80f', stripes: ['#1d2023', '#f4efe2', '#b3281f'], ink: '#1d2023', sunstrip: '#1d2023', points: 4 },
+      { id: 'tornado', name: 'Tornado red', color: '#9f1d1c', stripes: ['#f4efe2', '#c9c2b2', '#2a2d30'], ink: '#f8f3e8', sunstrip: '#2a2d30', points: 10 },
+      { id: 'graphite', name: 'Graphite', color: '#2d3236', stripes: ['#e2582c', '#c9ccc8', '#e2582c'], ink: '#eef0ec', sunstrip: '#15181a', points: 20 },
+    ],
     number: '06',
     country: 'D',
     plate: 'IN Q  684',
@@ -67,3 +83,10 @@ export const CARS = [
     track: 1.5,
   },
 ];
+
+// A car as it is painted: the livery's colours laid over the specification.
+export function paint(car, liveryId) {
+  const { color, stripes, ink, sunstrip, id } = car.liveries.find((l) => l.id === liveryId) ?? car.liveries[0];
+  return { ...car, color, stripes, ink, sunstrip, livery: id };
+}
+export const CARS = SPECIFICATIONS.map((car) => paint(car));

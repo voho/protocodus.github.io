@@ -133,7 +133,7 @@ export function* dressUnderstorySteps(c, card, tree) {
   // deeper bracken colonies in the shade below the ridge.
   for (let d = 3; d < L; d += 2.2 + r() * 4.8) {
     yield;
-    const t = d / L,
+    const t = route.character(d),
       meadow = t < 0.214 || t > 0.738,
       stream = t > 0.659 && t < 0.699;
     const side = r() < 0.5 ? -1 : 1;

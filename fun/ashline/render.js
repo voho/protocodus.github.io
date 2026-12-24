@@ -1,6 +1,6 @@
 import { paintWhenDue } from './loading.js';
-import { drawSprite, drawSpriteShadow, drawSpriteOverlay, drawBattlefieldSprite, drawBattlefieldShadow, releaseZoomCache, releaseSpriteOverlays, drawProp, drawPropShadow, terrainImages, assetsReady, unitSpriteAngle, UNIT_DIRECTIONS } from './assets.js';
-import { powerStats, UNITS, BUILDINGS as BUILDING_DEFS, unitRank, unitRange, buildingRole, unitRole } from './sim.js';
+import { drawRotors, drawSprite, drawSpriteShadow, drawSpriteOverlay, drawBattlefieldSprite, drawBattlefieldShadow, releaseZoomCache, releaseSpriteOverlays, drawProp, drawPropShadow, terrainImages, assetsReady, unitSpriteAngle, UNIT_DIRECTIONS } from './assets.js';
+import { powerStats, UNITS, BUILDINGS as BUILDING_DEFS, airborne, CRASH_TIME, unitRank, unitRange, buildingRole, unitRole } from './sim.js';
 import { mapRoutes, mapLayout, PROFILE_RELIEF } from './terrain.js';
 import { environmentFor } from './environments.js';
 import { drawEnvironmentProp, drawEnvironmentPropShadow, releaseEnvironmentProps } from './environment-props.js';
@@ -8,6 +8,8 @@ import { ABILITIES } from './abilities.js';
 import { missionDefinition } from './mission.js';
 import { witnessedKill } from './hud-data.js';
 import { defenseMuzzle } from './defense-sprites.js';
+import { drawRelays, drawCargo, drawSalvage, drawSupport, drawLance, drawRelayMarks, drawCallMarks } from './field-view.js';
+import { Atmosphere } from './atmosphere.js';
 
 const TILE = 32;
 const TEAM = [
@@ -35,6 +37,10 @@ function coherentBasalt(state, i, x, y) {
   if (y < state.height - 1 && state.terrain[i + state.width] === 2) n++;
   return n >= 2;
 }
+
+// Light colours for the atmosphere pass: warm lamps for Organics, cool ones for AI Unity.
+const LIGHT = { lamp: [255, 206, 140], sensor: [168, 222, 236], muzzle: [255, 196, 122], pulse: [150, 224, 240], fire: [255, 158, 82], flare: [255, 238, 200], alarm: [255, 120, 70] };
+const ORE_LIGHT = [null, [88, 214, 184], [96, 158, 255], [255, 104, 140]];
 
 function polygon(ctx, points, fill, stroke) {
   ctx.beginPath();
@@ -135,6 +141,8 @@ function glow(ctx, x, y, radius, color) {
 function stamp(ctx, sprite, x, y, rx, ry = rx) {
   ctx.drawImage(sprite, x - rx, y - ry, rx * 2, ry * 2);
 }
+// A projector field on the ground plane: almost clear inside, gathering into a bright edge.
+const SHIELD = [0, '#6fb6e800', .72, '#6fb6e808', .93, '#7cc0ee1c', .975, '#a8dcff5c', 1, '#a8dcff00'];
 // Explosion soot and fire keep their original colour stops.
 const SOOT = [0, '#373532b0', .55, '#42403b84', 1, '#42403b00'];
 const FIRE = [0, '#fff3c9', .22, '#ffd193', .55, '#f39840ca', 1, '#bd4c2400'];
@@ -204,17 +212,19 @@ function sameBytes(a, b) {
 // The visible pose and animation clock between two 50 ms ticks; age < 0 means "not yet".
 const pulse = (age, length) => age < 0 ? 0 : Math.max(0, 1 - age / length);
 const shortestArc = angle => Math.atan2(Math.sin(angle), Math.cos(angle));
+// How each direct-fire weapon reads. Organics fire tracers in bursts of `rounds`; AI Unity fires a held beam. `barrel` is
+// the world-pixel distance from the body's centre to the muzzle, and a cannon leaves gun smoke and kicks up dirt.
+const GUNS = {
+  rifle: { barrel: 9, rounds: 3, width: .9, flash: .8 }, scout: { barrel: 11, rounds: 4, width: .9, flash: .9 },
+  striker: { barrel: 17, rounds: 4, width: 1.1, flash: 1.1 }, gunship: { barrel: 15, rounds: 5, width: 1.1, flash: 1.1 },
+  tank: { barrel: 23, rounds: 1, width: 1.7, flash: 1.6, cannon: true }, turret: { barrel: 0, rounds: 1, width: 1.5, flash: 1.4, cannon: true },
+};
 const SHELL_FLIGHT = .35, GRAVITY = 260, PARTICLE_LIMIT = 900, HIT_FLASH = .11;
 // Tiles a particle or effect may draw beyond its anchor or flight path: a size-3 collapse's debris and sparks
 // land within four tiles, and so does the field patch ring. Anything farther outside the view draws nothing.
 const EFFECT_REACH = 4;
 const SHAKE_LENGTH = .55, SHAKE_LIMIT = 4;
 const WRECK = '#0d0f10';
-const ASH_LAYERS = [
-  { share: .5, depth: .45, parallax: .92, fall: 7, size: .9, alpha: .16 },
-  { share: .32, depth: .75, parallax: 1, fall: 12, size: 1.3, alpha: .22 },
-  { share: .18, depth: 1, parallax: 1.1, fall: 19, size: 1.9, alpha: .28 },
-];
 // One blast in world pixels; age runs 0..1. A ground-light flash and a thin shockwave ring lead the
 // fireball, soot and sparks; every soft shape is a cached sprite rather than a per-call gradient.
 function explosion(ctx, x, y, size, age, alpha, seedX, seedY) {
@@ -391,6 +401,8 @@ function buildingActivity(ctx, e, time, power) {
     const fill = Math.max(0, Math.min(1, (e.reserve || 0) / 1200));
     rect(ctx, -6, s * .23, 12, 4, '#142027');
     for (let i = 0; i < 4; i++) rect(ctx, -5 + i * 2.8, s * .23 + 1, 1.8, 2, fill > i / 4 ? e.powerStatus === 'reserve' ? '#edb66f' : '#a7dcd1' : '#3d514f');
+  } else if (entityRole(e) === 'aegis') {
+    if (power >= 1) glow(ctx, 0, -s * .3, 13 + Math.sin(phase * 2.2) * 3, '#8fd0ff8c');
   } else if (entityRole(e) === 'rocketTower') {
     const ready = power >= 1, firing = pulse(time - (e.lastShot ?? -99), .35);
     for (const x of [-s * .28, s * .28]) {
@@ -460,6 +472,8 @@ function unityActivity(ctx, e, time, power) {
       line(ctx, x, -s * .26, x, s * .11, '#253740', 1.7);
       line(ctx, x, s * .11, x, s * (.11 - fill * .37), e.powerStatus === 'reserve' ? '#dcb17a' : '#aad5d8', 1);
     }
+  } else if (role === 'aegis') {
+    if (power >= 1) glow(ctx, 0, -s * .17, 13 + Math.sin(phase * 2.2) * 3, '#8fd0ff8c');
   } else if (role === 'turret' || role === 'rocketTower') {
     const ready = power >= 1, firing = pulse(time - (e.lastShot ?? -99), .22);
     for (const x of role === 'turret' ? [0] : [-s * .25, s * .25]) light(ctx, x, s * .22, ready ? t.light : '#6b5845');
@@ -494,7 +508,7 @@ function productionBay(ctx, e) {
     const center = (top + bottom) / 2;
     const infantry = UNITS[job.type].armor === 'infantry';
     const unit = { type: job.type, team: e.team, angle: infantry ? Math.PI / 2 : 0, cargo: 0, moving: infantry, id: e.id };
-    const scale = infantry ? .72 : small ? .70 : .85;
+    const scale = infantry ? .72 : UNITS[unit.type].size > 1 ? .4 : small ? .70 : .85;
     const poseTime = progress * UNITS[job.type].trainTime;
     ctx.save(); ctx.beginPath(); ctx.rect(-w / 2 + 2, top + 2, w - 4, bottom - top - 3); ctx.clip();
     ctx.translate(0, center); ctx.scale(scale, scale);
@@ -735,7 +749,7 @@ export function drawIcon(canvas, type, team = 0, state = {}) {
   rect(ctx, 0, 0, w, h, grad);
   ctx.translate(w / 2, h * .6);
   const size = SIZES[type] || 1;
-  const scale = BUILDINGS.has(type) ? Math.min(w / (size * 40 + 8), h / (size * 38 + 15)) : Math.min(w / 50, h / 43);
+  const scale = BUILDINGS.has(type) ? Math.min(w / (size * 40 + 8), h / (size * 38 + 15)) : UNITS[type]?.size > 1 ? Math.min(w / 140, h / 120) : Math.min(w / 50, h / 43);
   ctx.scale(scale, scale);
   const entity = { ...state, type, team, size, progress: state.progress ?? 1, angle: -.35, cargo: state.cargo ?? 0 };
   if (BUILDINGS.has(type)) building(ctx, entity);
@@ -753,6 +767,7 @@ export class Renderer {
     this.decals = document.createElement('canvas');
     this.rememberedBuildings = new Map();
     this.rankBadges = new Map();
+    this.atmosphere = new Atmosphere();
     this.lastMinimap = -Infinity;
     this.resetFrameState();
     // The tactical map can change size without a window resize (layout breakpoints, collapsed panels).
@@ -855,6 +870,26 @@ export class Renderer {
   }
   drawIcon(canvas, type, team = 0) { drawIcon(canvas, type, team); }
 
+  // Queued legs and patrol loops of the selection. Groupmates share a route, whatever leg each is on, so it draws once.
+  drawRoutes(units, view) {
+    const ctx = this.ctx, routes = new Map();
+    for (const e of units) if (e.team === 0 && e.route && view.selected.has(e.id)) {
+      const key = e.route.legs.map(leg => `${leg.x},${leg.y}`).sort().join(' ');
+      if (!routes.has(key)) routes.set(key, e);
+    }
+    for (const { order, route: { legs, loop } } of routes.values()) {
+      const points = [loop ? legs.at(-1) : order, ...legs].map(leg => ({ ...this.worldToScreen(leg.x, leg.y, view), color: leg.type === 'move' ? '#a8dcd9' : leg.type === 'attack' ? '#e39881' : '#e2b67e' }));
+      ctx.setLineDash([2, 5]);
+      for (let i = 1; i < points.length; i++) line(ctx, points[i - 1].x, points[i - 1].y, points[i].x, points[i].y, points[i].color + '90', 1.1);
+      ctx.setLineDash([]);
+      ctx.font = 'bold 9px monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      points.slice(1).forEach((p, i) => {
+        ellipse(ctx, p.x, p.y, 7, 7, '#0d1820d8', p.color, 1);
+        ctx.fillStyle = p.color; ctx.fillText(loop ? '⇄' : String(i + 2), p.x, p.y + .5);
+      });
+    }
+  }
+
   releaseTerrain() {
     // Clearing a canvas releases its backing store immediately, including GPU
     // surfaces; dropping JS references alone can retain them until a later GC.
@@ -870,7 +905,7 @@ export class Renderer {
     this.rememberedBuildings.clear(); this.unitPositions?.clear();
     this.seenEffects = new WeakSet(); this.lastMinimap = -Infinity;
     this.resetFrameState();
-    releaseRenderSprites(); releaseSpriteOverlays(); releaseEnvironmentProps(); releaseZoomCache();
+    releaseRenderSprites(); this.atmosphere.release(); releaseSpriteOverlays(); releaseEnvironmentProps(); releaseZoomCache();
   }
 
   createTerrain(state) {
@@ -922,10 +957,11 @@ export class Renderer {
     const base = document.createElement('canvas'); base.width = state.width * 4; base.height = state.height * 4;
     this.fogNoise = new Uint8Array(base.width * base.height);
     const baseCtx = base.getContext('2d'), colors = baseCtx.createImageData(base.width, base.height);
-    const broadNoise = latticeNoise(), detailNoise = latticeNoise(), rustNoise = latticeNoise();
+    const broadNoise = latticeNoise(), detailNoise = latticeNoise(), rustNoise = latticeNoise(), coverNoise = latticeNoise(), edgeNoise = latticeNoise(), cover = environment.cover, coverRow = new Float32Array(base.width);
     const warm = PROFILE_RELIEF[state.mapProfile]?.tint ?? 0;
     for (let y = 0; y < base.height; y++) {
       if (y % 8 === 0) yield { value: .15 * y / base.height, label: `Laying ${environment.name.toLowerCase()}` };
+      let upper = 0; // Cover depth one texel up and to the left.
       for (let x = 0; x < base.width; x++) {
       const broad = broadNoise(x / 43, y / 43, seed);
       const detail = detailNoise(x / 13, y / 13, seed + 9);
@@ -935,6 +971,17 @@ export class Renderer {
       colors.data[i + 1] = environment.ground[1] + c + rusty * environment.deposit[1] + warm * .4;
       colors.data[i + 2] = environment.ground[2] + c + rusty * environment.deposit[2] - warm * .6;
       colors.data[i + 3] = terrainImages.ground ? environmentId === 'ash' ? 97 : 144 : 255;
+      if (cover) {
+        // Turned off the tile axes, so the noise lattice never shows as square drifts.
+        const u = (x * .8 + y * .6) / cover.scale, v = (y * .8 - x * .6) / cover.scale;
+        const drift = coverNoise(u, v, seed + 31) * .5 + broad * .22 + edgeNoise(u * 3.1, v * 3.1, seed + 37) * .28;
+        const depth = Math.max(0, Math.min(1, (drift - cover.from) / cover.spread)), amount = depth * cover.amount;
+        // The rim facing the upper-left light brightens; the far rim falls into shade.
+        const rim = (depth - upper) * cover.relief;
+        upper = coverRow[x]; coverRow[x] = depth;
+        for (let k = 0; k < 3; k++) colors.data[i + k] += (cover.color[k] + detail * 18 - colors.data[i + k]) * amount + rim;
+        colors.data[i + 3] += (225 - colors.data[i + 3]) * Math.max(amount, upper * cover.amount);
+      }
       this.fogNoise[y * base.width + x] = broad * 6 + detail * 5;
     }
     }
@@ -1081,6 +1128,10 @@ export class Renderer {
       }
     }
     }
+    // Daylight on the finished ground: soft light lifts the sunlit plates and grain while hollows stay dark.
+    ctx.globalCompositeOperation = 'soft-light'; ctx.globalAlpha = .5;
+    rect(ctx, 0, 0, width, height, '#e9dcc4');
+    ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
     // The noise bake is only needed for the colours above; release its store now.
     base.width = base.height = 0;
     gritAtlas.width = gritAtlas.height = 0;
@@ -1110,7 +1161,8 @@ export class Renderer {
       for (const [x, y, w] of reach.get(mask)) target.rect(x * unit, y * unit, w * unit, BLOCK * unit);
       target.clip();
     };
-    // Tile test -> soft, organic alpha mask (blur, then threshold).
+    const edgeNoise = latticeNoise();
+    // Tile test -> soft, organic alpha mask: blur, then a threshold that wanders with the noise.
     const tileMask = (test, blur = 4) => {
       const raw = scratch(), r = raw.getContext('2d'), on = new Uint8Array(bw * bh);
       for (let y = 0; y < state.height; y++) for (let x = 0; x < state.width; x++) if (test(y * state.width + x, x, y)) {
@@ -1128,7 +1180,12 @@ export class Renderer {
       s.filter = `blur(${blur}px)`; s.drawImage(raw, 0, 0); s.filter = 'none'; release(raw);
       for (const [x, y, w] of runs) {
         const px = s.getImageData(x * 8, y * 8, Math.min(mw - x * 8, w * 8), Math.min(mh - y * 8, BLOCK * 8));
-        for (let i = 3; i < px.data.length; i += 4) px.data[i] = px.data[i] >= 128 ? 255 : 0;
+        for (let i = 3, p = 0; i < px.data.length; i += 4, p++) {
+          const a = px.data[i];
+          if (a === 0 || a === 255) continue;
+          const limit = 128 + (edgeNoise((x * 8 + p % px.width) / 9, (y * 8 + (p / px.width | 0)) / 9, seed + 83) - .5) * 90;
+          px.data[i] = (a - limit) * 5 + 128;
+        }
         s.putImageData(px, x * 8, y * 8);
       }
       reach.set(soft, runs); return soft;
@@ -1177,8 +1234,9 @@ export class Renderer {
     release(basaltMask);
     yield { value: .28, label: 'Carving crater floors' };
     if (state.terrain.includes(5)) {
-      const craterMask = tileMask(i => state.terrain[i] === 5, 5);
-      stamp(craterMask, '#928574', 0, 0, .24, 10);
+      const craterMask = tileMask(i => state.terrain[i] === 5, 9);
+      const [gr, gg, gb] = environment.ground, lit = lift => `rgb(${gr + lift},${gg + lift - 4},${gb + lift - 10})`;
+      stamp(craterMask, lit(92), 0, 0, .24, 10);
       const bowlNoise = latticeNoise(), foldNoise = latticeNoise();
       yield* plate(craterMask, (x, y, data, at) => {
         const n = bowlNoise(x / 21, y / 21, seed + 95), fold = foldNoise(x / 8, y / 8, seed + 97);
@@ -1192,7 +1250,7 @@ export class Renderer {
         reach.set(edge, reach.get(craterMask)); return edge;
       };
       // The sunken near wall faces the upper-left light; the opposite inner wall stays in shadow.
-      for (const [dx, dy, color, alpha, blur] of [[7, 9, '#182228', .43, 3], [-6, -8, '#a3957d', .38, 2], [-2, -3, '#b6aa91', .26, 0]]) {
+      for (const [dx, dy, color, alpha, blur] of [[7, 9, '#182228', .43, 3], [-6, -8, lit(104), .38, 2], [-2, -3, lit(126), .26, 0]]) {
         const edge = innerEdge(dx, dy); stamp(edge, color, 0, 0, alpha, blur); release(edge);
       }
       release(craterMask);
@@ -1236,7 +1294,7 @@ export class Renderer {
     }
     const currentlySeen = new Set();
     for (const e of state.entities) {
-      if (e.kind !== 'unit' || isInfantry(e)) continue;
+      if (e.kind !== 'unit' || isInfantry(e) || airborne(e)) continue;
       const i = Math.floor(e.y) * state.width + Math.floor(e.x);
       if (visible && !visible[i]) continue;
       currentlySeen.add(e.id);
@@ -1279,6 +1337,12 @@ export class Renderer {
         this.addShake(land, fx.tx, fx.ty, .45);
         continue;
       }
+      if (fx.type === 'shot') {
+        if (!GUNS[fx.weapon]?.cannon || this.seenShells.has(fx)) continue;
+        this.seenShells.add(fx);
+        this.cannonFire(state, fx, visible);
+        continue;
+      }
       if (fx.type !== 'explosion' || this.seenEffects.has(fx)) continue;
       const i = Math.floor(fx.y) * state.width + Math.floor(fx.x);
       if (visible && !visible[i]) continue;
@@ -1302,8 +1366,9 @@ export class Renderer {
         this.held.add(fx);
         this.addParticle({ kind: 'blast', born: land, life: fx.maxLife || .6, x: fx.x * TILE, y: fx.y * TILE - 3, size: fx.size || 1, sx: fx.x, sy: fx.y });
         if (body) this.dying.push({ body, until: land });
-        this.pendingRuins.push({ born: land, fx, body, gated: false });
-      } else this.ruin(ctx, fx, body);
+        this.pendingRuins.push({ born: land + (airborne(body) ? CRASH_TIME : 0), fx, body, gated: false });
+      } else if (airborne(body)) this.pendingRuins.push({ born: land + CRASH_TIME, fx, body, gated: false });
+      else this.ruin(ctx, fx, body);
     }
     if (this.pendingRuins.length) {
       let keep = 0;
@@ -1382,6 +1447,22 @@ export class Renderer {
     this.landed.length = keep;
   }
 
+  // Gun smoke at a cannon's muzzle and earth thrown up where its round lands, each only where the player sees.
+  cannonFire(state, fx, visible) {
+    const angle = Math.atan2(fx.ty - fx.y, fx.tx - fx.x), cell = (x, y) => Math.floor(y) * state.width + Math.floor(x);
+    const barrel = GUNS[fx.weapon].barrel || 16, muzzle = cell(fx.x, fx.y), target = cell(fx.tx, fx.ty);
+    const beam = state.teams[fx.team]?.race === 'aiUnity';
+    if (!beam && (!visible || visible[muzzle])) this.addParticle({ kind: 'gunsmoke', born: state.time, life: .7, x: fx.x * TILE + Math.cos(angle) * barrel, y: fx.y * TILE + Math.sin(angle) * barrel - 3, angle, gate: muzzle });
+    if (!visible || visible[target]) {
+      const x = fx.tx * TILE, y = fx.ty * TILE;
+      for (let j = 0; j < 5; j++) {
+        const a = angle + Math.PI + (noise(j, fx.tx * 31, this.seed) - .5) * 2.4, speed = 18 + noise(fx.ty * 17, j, this.seed) * 34, vz = 40 + noise(j, fx.x * 13, this.seed) * 55;
+        this.addParticle({ kind: 'debris', born: state.time + .06, life: 2 * vz / GRAVITY + .3, x, y, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed * .62, vz, size: .9 + noise(j, 5, this.seed), color: beam ? '#a9dbe6' : j % 2 ? '#5a5348' : '#ffcf8a', gate: target });
+      }
+      if (!beam) this.addParticle({ kind: 'dust', born: state.time + .06, life: .6, x, y, gate: target });
+    }
+  }
+
   scorch(ctx, fx) {
     const x = fx.x * TILE, y = fx.y * TILE, radius = 19 * Math.sqrt(fx.size || 1);
     stamp(ctx, radialSprite(SCORCH), x, y, radius, radius * .75);
@@ -1411,9 +1492,24 @@ export class Renderer {
     }
     const role = body && entityRole(body), structure = body?.kind === 'building' && role !== 'wall';
     const vehicle = body?.kind === 'unit' && !isInfantry(body), x = fx.x * TILE, y = fx.y * TILE;
+    // A gunship is hit in the air, spins down trailing smoke and only burns where it strikes the ground.
+    const fall = airborne(body) ? CRASH_TIME : 0;
+    if (fall) {
+      const large = body.size > 1;
+      const ghost = { type: body.type, team: body.team, kind: 'unit', hp: 1, id: body.id };
+      this.addParticle({ kind: 'crash', born, life: fall, x, y, ghost, angle: body.angle, spin: seed < .5 ? -1 : 1 });
+      this.addParticle({ kind: 'blast', born: born + fall, life: large ? .9 : .6, x, y, size: large ? 3.2 : 1.1, sx: fx.x, sy: fx.y });
+      this.addShake(born + fall, fx.x, fx.y, large ? 5 : 1.2);
+      // A capital ship tears itself apart on the way down.
+      if (large) for (let j = 0; j < 9; j++) {
+        const bx = x + (noise(j, 21, seed) - .5) * 110, by = y + (noise(j, 22, seed) - .5) * 70;
+        this.addParticle({ kind: 'blast', born: born + j * .13, life: .45, x: bx, y: by, size: .6 + noise(j, 23, seed) * .8, sx: bx + j, sy: by - j });
+        this.addParticle({ kind: 'burn', born: born + fall + noise(j, 24, seed) * .5, life: 14 + noise(j, 25, seed) * 10, x: bx, y: by, size: .9 + noise(j, 26, seed) * .5, seed: noise(j, 27, seed), gate: Math.floor(fx.y) * state.width + Math.floor(fx.x) });
+      }
+    }
     // A structure lost during construction collapses in proportion to what was built.
     const built = structure ? Math.max(0, Math.min(1, body.progress ?? 1)) : 1;
-    this.addShake(born, fx.x, fx.y, fx.weapon ? fx.weapon === 'artillery' ? .9 : fx.weapon === 'rocketTower' ? .5 : .25
+    this.addShake(born, fx.x, fx.y, fx.weapon ? fx.weapon === 'strike' ? 5 : fx.weapon === 'artillery' ? .9 : fx.weapon === 'rocketTower' ? .5 : fx.weapon === 'capital' ? 1.1 : .25
       : structure ? (1.8 + body.size * .8) * (.4 + built * .6) : vehicle ? 1.2 : body ? .6 : .8 * Math.sqrt(size));
     const debris = Math.min(18, Math.round((body ? structure ? (9 + size * 3) * (.3 + built * .7) : vehicle ? 8 : 4 : 3) * (fx.weapon ? .8 : 1)));
     for (let j = 0; j < debris; j++) {
@@ -1422,6 +1518,12 @@ export class Renderer {
       this.addParticle({ kind: 'debris', born, life: 2 * vz / GRAVITY + .45, x, y: y + 2, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed * .62, vz,
         size: (structure || vehicle ? 1.6 : 1.1) + noise(j, 9, this.seed) * 1.6,
         color: body ? j % 3 ? '#2b2c2c' : body.team === 1 ? '#8f3b40' : '#9aa3a2' : j % 2 ? '#4c463d' : '#2d2b28' });
+    }
+    const fires = structure ? Math.round(body.size * built) : vehicle ? 1 : 0, gate = Math.floor(fx.y) * state.width + Math.floor(fx.x);
+    for (let j = 0; j < fires; j++) {
+      const spread = structure ? body.size * TILE * .55 : 0;
+      this.addParticle({ kind: 'burn', born: born + fall + .12 + j * .2, life: (structure ? 20 : 11) + noise(j, 11, seed) * 7, x: x + (noise(j, 12, seed) - .5) * spread, y: y + (noise(j, 13, seed) - .5) * spread + 3,
+        size: structure ? 1.25 : .9, seed: noise(j, 14, seed), gate });
     }
     if (!structure) return body;
     const half = body.size * TILE / 2, bursts = Math.round((2 + body.size) * built);
@@ -1489,7 +1591,7 @@ export class Renderer {
     ctx.filter = 'grayscale(1) brightness(.48) contrast(1.15)'; drawSprite(ctx, ghost, 0); ctx.filter = 'none';
     ctx.setTransform(matrix); ctx.globalAlpha = 1;
     if (built < 1) ctx.restore();
-    const pad = building ? body.size * TILE * .8 : 44;
+    const pad = building ? body.size * TILE * .8 : body.size > 1 ? 84 : 44;
     this.markDecalDirty(x - pad, y - pad, x + pad, y + pad);
   }
 
@@ -1512,6 +1614,8 @@ export class Renderer {
         this.addParticle({ kind: 'patch', born: event.time, life: 1, x: event.x * TILE, y: event.y * TILE, r: (ABILITIES.engineer.reach || 4) * TILE });
       } else if (event.kind === 'promotion' && (!visible || witnessedKill(state, event, events[i + 1]))) {
         this.addParticle({ kind: 'promote', born: event.time, life: 1.3, x: event.x * TILE, y: event.y * TILE, rank: event.rank || 1 });
+      } else if (event.kind === 'salvage' && event.team === 0) {
+        this.addParticle({ kind: 'credit', born: event.time, life: 1.8, x: event.x * TILE, y: event.y * TILE, text: `+${event.amount}` });
       }
     }
     this.eventCount = events.length; this.lastEvent = events.at(-1) ?? null;
@@ -1536,10 +1640,40 @@ export class Renderer {
         rect(ctx, gx, gy - z - p.size * .8, p.size, p.size * .8, p.color);
       } else if (p.kind === 'blast') {
         explosion(ctx, p.x, p.y, p.size, k, 1 - k, p.sx, p.sy);
+        this.atmosphere.add(p.x, p.y, 110 * Math.sqrt(p.size), LIGHT.fire, .95 * (1 - k) ** 2, false);
+      } else if (p.kind === 'crash') {
+        const large = p.ghost.size > 1, drop = k * k, sink = large ? 17 : 9, puffs = large ? 2.6 : 1, matrix = ctx.getTransform(), scale = 1 - drop * .14;
+        p.ghost.angle = p.angle + p.spin * (large ? drop * .8 : k * 2 + drop * 7);
+        ctx.globalAlpha = .5 + drop * .3;
+        ctx.translate(p.x - drop * sink, p.y - drop * sink); drawSpriteShadow(ctx, p.ghost, clock);
+        ctx.setTransform(matrix); ctx.globalAlpha = 1;
+        ctx.translate(p.x, p.y + drop * 8); ctx.scale(scale, scale); drawSprite(ctx, p.ghost, clock); drawRotors(ctx, p.ghost, clock);
+        ctx.setTransform(matrix);
+        for (let j = 0; j < 9; j++) {
+          const t = (clock * 1.7 + j / 9) % 1, r = (5 + t * 13) * puffs;
+          ctx.globalAlpha = Math.sin(t * Math.PI) * .75 * Math.min(1, age * 5);
+          stamp(ctx, radialSprite(DARK_SMOKE), p.x + t * t * 18 + Math.sin(clock * 5 + j * 2) * 3, p.y + drop * 8 - 4 - t * 44, r, r);
+        }
+        for (let j = 0; j < 4; j++) {
+          const t = (clock * 2.4 + j / 4) % 1;
+          ctx.globalAlpha = (1 - t) * .95;
+          stamp(ctx, radialSprite(FLAME), p.x + Math.sin(clock * 11 + j * 2) * 5, p.y + drop * 8 - 3 - t * 15, 6 * puffs * (1 - t * .4), 9 * puffs * (1 - t * .3));
+        }
+        this.atmosphere.add(p.x, p.y, 80, LIGHT.fire, .55 + Math.sin(clock * 21) * .12, false);
       } else if (p.kind === 'smoke') {
         const drift = Math.sin(clock * .4 + p.seed * 6) * 4 + age * 7, r = p.size * (.6 + k * .9);
         ctx.globalAlpha = Math.sin(k * Math.PI) * .8;
         stamp(ctx, radialSprite(COLUMN), p.x + drift, p.y - age * 26, r, r);
+      } else if (p.kind === 'gunsmoke') {
+        const puff = radialSprite(STEAM);
+        for (let j = 0; j < 4; j++) {
+          const d = (4 + j * 5) * (1 - (1 - k) ** 2), r = 2.5 + k * (7 - j);
+          ctx.globalAlpha = (1 - k) * (.42 - j * .07);
+          stamp(ctx, puff, p.x + Math.cos(p.angle) * d + k * 3, p.y + Math.sin(p.angle) * d - k * 6, r, r * .85);
+        }
+      } else if (p.kind === 'dust') {
+        ctx.globalAlpha = (1 - k) * .5;
+        for (let j = -1; j < 2; j++) stamp(ctx, radialSprite(TRAIL), p.x + j * (3 + k * 7), p.y + 2 - k * (9 - Math.abs(j) * 4), 3 + k * 7, 2.4 + k * 5);
       } else if (p.kind === 'impact') {
         const r = 4 + k * 14;
         ctx.globalAlpha = (1 - k) * .55;
@@ -1557,6 +1691,25 @@ export class Renderer {
           ctx.globalAlpha = Math.sin(Math.min(1, k * 1.4) * Math.PI) * .9;
           rect(ctx, x - s, y - .5, s * 2, 1, '#ffe3a8'); rect(ctx, x - .5, y - s, 1, s * 2, '#ffe3a8');
         }
+      } else if (p.kind === 'burn') {
+        // A wreck burns down over its life: licking flames, a leaning smoke trail and the light they throw.
+        const heat = Math.min(1, age * 2) * (1 - k) ** .7, alpha = ctx.globalAlpha;
+        for (let j = 0; j < 6; j++) {
+          const t = (clock * .3 + j / 6 + p.seed) % 1, r = (5 + t * 15) * p.size;
+          ctx.globalAlpha = Math.sin(t * Math.PI) * (.25 + heat * .6);
+          stamp(ctx, radialSprite(DARK_SMOKE), p.x + t * t * 22 + Math.sin(clock + j * 2) * 2, p.y - 6 - t * 46 * p.size, r, r);
+        }
+        for (let j = 0; j < 8; j++) {
+          const t = (clock * 1.5 + j / 8 + p.seed) % 1, side = (noise(j, 3, p.seed * 90) - .5) * 17 * p.size;
+          ctx.globalAlpha = (1 - t) * .95 * heat;
+          stamp(ctx, radialSprite(FLAME), p.x + side + Math.sin(clock * 9 + j) * .9, p.y - t * 15 * p.size, 4.4 * p.size * (1 - t * .45), 7 * p.size * (1 - t * .35) * (.5 + heat * .5));
+        }
+        ctx.globalAlpha = alpha;
+        if (heat > .05) this.atmosphere.add(p.x, p.y - 4, 74 * p.size, LIGHT.fire, heat * (.5 + Math.sin(clock * 17 + p.seed * 30) * .12), false);
+      } else if (p.kind === 'credit') {
+        ctx.globalAlpha = Math.min(1, (1 - k) * 2.5);
+        ctx.font = 'bold 11px monospace'; ctx.textAlign = 'center'; ctx.fillStyle = '#0d1820';
+        ctx.fillText(p.text, p.x + .8, p.y - 14 - k * 20 + .8); ctx.fillStyle = '#ffd591'; ctx.fillText(p.text, p.x, p.y - 14 - k * 20);
       } else if (p.kind === 'promote') {
         // Gold chevrons rise once over a promoted unit the player can see.
         const y = p.y - 18 - k * 14;
@@ -1569,33 +1722,38 @@ export class Renderer {
     ctx.globalAlpha = 1;
   }
 
-  // Screen-space ash-fall in three sparse layers. Gusts integrate analytically, so every mote is a pure
-  // function of the drawn clock and camera and paused frames hold still. Ash only moves
-  // over ground in current vision: remembered and unexplored areas show no live motion. Ash is nothing but
-  // drift and parallax, so prefers-reduced-motion leaves it out.
-  drawAsh(ctx, view, clock, state, visible, left, top) {
-    const w = this.width + 40, h = this.height + 40, count = Math.round(Math.min(110, this.width * this.height / 13000));
-    if (count <= 0 || this.reducedMotion?.matches) return;
-    const gust = 12 * clock - 9 * Math.cos(clock * .21) / .21 - 5 * Math.cos(clock * .53 + 1.7) / .53;
-    const panX = view.x * view.zoom, panY = view.y * view.zoom;
-    let first = 0;
-    for (const layer of ASH_LAYERS) {
-      const n = Math.round(count * layer.share);
-      ctx.beginPath();
-      for (let i = 0; i < n; i++) {
-        const seed = first + i, phase = noise(seed, 7, 23) * 6.283;
-        const x = ((noise(seed, 3, 17) * w + gust * layer.depth - panX * layer.parallax + Math.sin(clock * .9 + phase) * 6) % w + w) % w - 20;
-        const y = ((noise(seed, 5, 19) * h + clock * layer.fall - panY * layer.parallax) % h + h) % h - 20;
-        if (visible) {
-          const cx = Math.floor((x - left) / view.zoom), cy = Math.floor((y - top) / view.zoom);
-          if (cx < 0 || cy < 0 || cx >= state.width || cy >= state.height || !visible[cy * state.width + cx]) continue;
-        }
-        ctx.rect(x, y, layer.size, layer.size * .6);
+  // Lamps and headlights of everything drawn this frame. Remembered structures are not live, so they stay dark.
+  lightBodies(live, powers, time, clock) {
+    const sky = this.atmosphere;
+    for (const e of live) {
+      if (!(e.hp > 0)) continue;
+      const unity = UNITS[e.type]?.race === 'aiUnity' || BUILDING_DEFS[e.type]?.race === 'aiUnity', color = unity ? LIGHT.sensor : LIGHT.lamp;
+      if (e.kind === 'building') {
+        const role = entityRole(e), x = (e.x + e.size / 2) * TILE, y = (e.y + e.size / 2) * TILE;
+        if (e.hp < e.maxHp * .35) sky.add(x, y, e.size * TILE * 1.1, LIGHT.fire, .5 + Math.sin(clock * 17 + e.id) * .12, false);
+        if (e.progress < 1 || role === 'wall') continue;
+        // Brownouts dim the base along with its machinery.
+        const power = powers[e.team].ratio, supply = power < 1 ? .25 + power * .3 + (Math.sin(clock * 23 + e.id) > .4 ? .12 : 0) : 1;
+        sky.add(x, y + e.size * TILE * .28, e.size * TILE * (role === 'core' ? 1.7 : 1.25) + 18, color, .7 * supply);
+      } else if (e.kind === 'unit') {
+        const x = e.x * TILE, y = e.y * TILE, infantry = isInfantry(e);
+        sky.add(x, y, infantry ? 34 : 50, color, infantry ? .34 : .4);
+        if (!infantry) sky.beam(x + Math.cos(e.angle) * 10, y + Math.sin(e.angle) * 8, 118, e.angle, color, .62);
+        if (!infantry && e.hp < e.maxHp * .25) sky.add(x, y - 6, 60, LIGHT.fire, .5 + Math.sin(clock * 19 + e.id) * .15, false);
       }
-      first += n;
-      ctx.globalAlpha = layer.alpha; ctx.fillStyle = '#dccfb8'; ctx.fill();
     }
-    ctx.globalAlpha = 1;
+  }
+
+  // Weather moves only over ground in current vision: remembered and unexplored areas show no live motion. It is
+  // nothing but drift and parallax, so prefers-reduced-motion leaves it out.
+  drawWeather(ctx, view, clock, state, visible, left, top) {
+    if (this.reducedMotion?.matches) return;
+    const seen = (x, y) => {
+      if (!visible) return true;
+      const cx = Math.floor((x - left) / view.zoom), cy = Math.floor((y - top) / view.zoom);
+      return cx >= 0 && cy >= 0 && cx < state.width && cy < state.height && !!visible[cy * state.width + cx];
+    };
+    this.atmosphere.weather(ctx, this.width, this.height, view, clock, state.environment || 'ash', seen);
   }
 
   // Objectives: zone rings with pulsing beacons for active goals. A zone is a deliberate static reveal only
@@ -1751,11 +1909,12 @@ export class Renderer {
       this.decalDirty = null; this.decalFullDirty = false;
     } else if (this.decalDirty) {
       // Patch only the newly stamped decal bounds inside the cached ground surface.
-      const dirty = this.decalDirty, pad = 4 / scale;
-      const cx0 = Math.max(-M, this.groundLeft + Math.max(0, dirty.x0 - pad) * scale);
-      const cy0 = Math.max(-M, this.groundTop + Math.max(0, dirty.y0 - pad) * scale);
-      const cx1 = Math.min(this.width + M, this.groundLeft + Math.min(W * TILE, dirty.x1 + pad) * scale);
-      const cy1 = Math.min(this.height + M, this.groundTop + Math.min(H * TILE, dirty.y1 + pad) * scale);
+      // The patch covers whole device pixels: a blended clip edge would leave a dark hairline around every stamp.
+      const dirty = this.decalDirty, pad = 4 / scale, down = v => Math.floor(v * dpr) / dpr, up = v => Math.ceil(v * dpr) / dpr;
+      const cx0 = Math.max(-M, down(this.groundLeft + Math.max(0, dirty.x0 - pad) * scale));
+      const cy0 = Math.max(-M, down(this.groundTop + Math.max(0, dirty.y0 - pad) * scale));
+      const cx1 = Math.min(this.width + M, up(this.groundLeft + Math.min(W * TILE, dirty.x1 + pad) * scale));
+      const cy1 = Math.min(this.height + M, up(this.groundTop + Math.min(H * TILE, dirty.y1 + pad) * scale));
       if (cx1 > cx0 && cy1 > cy0) {
         const g = ground.getContext('2d', { alpha: false });
         g.setTransform(dpr, 0, 0, dpr, M * dpr, M * dpr);
@@ -1875,7 +2034,9 @@ export class Renderer {
       this.powers = [powerStats(state, 0), powerStats(state, 1)];
       this.powerState = state; this.powerTime = time;
     }
-    const powers = this.powers;
+    const powers = this.powers, sky = this.atmosphere;
+    sky.enabled = view.atmosphere !== false;
+    sky.begin(state, clock, this.reducedMotion?.matches);
     this.readEvents(state, visible);
     this.updateShake(view, clock);
     const left = this.width / 2 - view.x * zoom + this.shakeX, top = this.height / 2 - view.y * zoom + this.shakeY;
@@ -1898,7 +2059,7 @@ export class Renderer {
     world();
     // Drawable bodies: friendly or currently visible, posed once per frame for every layer.
     const inView = e => e.x >= x0 - 4 && e.x <= x1 + 2 && e.y >= y0 - 4 && e.y <= y1 + 3;
-    const live = [], visibleUnits = [], rangeUnits = [], seenEnemyBuildings = [];
+    const live = [], visibleUnits = [], rangeUnits = [], seenEnemyBuildings = [], shields = [];
     const hasSelected = view.selected?.size > 0;
     const refreshBodies = state.time !== this.bodyTime || state !== this.bodyState;
     const bodies = refreshBodies ? [] : null;
@@ -1907,6 +2068,7 @@ export class Renderer {
       if (e.kind === 'building') {
         if (BUILDINGS[e.type]?.role === 'wall') knownWalls.set(wallKey(e), e);
         if (e.team === 1) seenEnemyBuildings.push(e);
+        if (BUILDING_DEFS[e.type]?.shield && e.progress >= 1 && powers[e.team].ratio >= 1) shields.push(e);
       }
       const p = e.kind === 'unit' && this.blending ? this.unitPose(e, visible) : e;
       // Off-screen orders still draw their visible route, but distant bodies do
@@ -1928,6 +2090,14 @@ export class Renderer {
       this.bodies = bodies;
       this.bodyTime = state.time; this.bodyState = state;
     }
+    drawRelays(ctx, state, clock, visible, explored, sky, inView);
+    drawCargo(ctx, state, clock, visible, sky, inView);
+    for (const e of shields) {
+      const reach = BUILDING_DEFS[e.type].shield.radius * TILE;
+      ctx.globalAlpha = .85 + Math.sin(clock * 1.7 + e.id) * .15;
+      stamp(ctx, radialSprite(SHIELD), (e.x + e.size / 2) * TILE, (e.y + e.size / 2) * TILE, reach / .985);
+    }
+    ctx.globalAlpha = 1;
     if (rangeUnits.length) {
       const fade = 1 / Math.sqrt(rangeUnits.length);
       ctx.lineWidth = 1 / scale;
@@ -1998,6 +2168,7 @@ export class Renderer {
           crystal(ctx, cx - 9 + noise(x + j * 8, y) * 19, cy - 6 + noise(x, y + j * 7) * 16, .5 + richness * .42, j + n * 100);
         }
       }
+      if (visible?.[i]) sky.add(cx, cy - 6, 34 + richness * 22, ORE_LIGHT[mineralType], .2 + richness * .16);
       if (visible?.[i] && Math.sin(time * 1.5 + n * 10) > .88) {
         light(ctx, cx + n * 8, cy - 9, mineralType === 3 ? '#ffd3e0' : mineralType === 2 ? '#d6edff' : '#c4fff0');
       }
@@ -2010,6 +2181,7 @@ export class Renderer {
       if (remaining <= 0 || age < 0) continue;
       const x = reveal.x * TILE, y = reveal.y * TILE, flicker = .82 + Math.sin(clock * 19) * .1 + Math.sin(clock * 31) * .08;
       const strength = Math.min(1, age / .4) * Math.min(1, remaining / 2) * flicker, height = 34 * (1 - age / total) + 6;
+      sky.add(x, y, reveal.r * TILE * 1.05, LIGHT.flare, .8 * strength);
       ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = .2 * strength;
       glow(ctx, x, y, reveal.r * TILE * .45, '#fff1c8ff');
       ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = strength;
@@ -2031,10 +2203,12 @@ export class Renderer {
       if (prop.kind === 'tree') { if (explored && !explored[Math.floor(prop.y) * W + Math.floor(prop.x)]) continue; trees = true; }
       entities.push(prop);
     }
-    entities.sort((a, b) => (a.y + (a.kind === 'building' ? a.size : 0)) - (b.y + (b.kind === 'building' ? b.size : 0)));
+    // Aircraft pass over everything that stands on the ground.
+    const depth = e => e.y + (e.kind === 'building' ? e.size : airborne(e) ? state.height : 0);
+    entities.sort((a, b) => depth(a) - depth(b));
     // Canopies fade over visible units behind them; only drawable bodies are bucketed, by row.
     const unitRows = new Map();
-    if (trees) for (const u of live) if (u.kind === 'unit') {
+    if (trees) for (const u of live) if (u.kind === 'unit' && !airborne(u)) {
       const row = Math.floor(u.y);
       if (!unitRows.has(row)) unitRows.set(row, []);
       unitRows.get(row).push(u);
@@ -2062,7 +2236,7 @@ export class Renderer {
       if (e.hp > 0 && view.selected?.has(e.id)) {
         ensureAt();
         // Ground ring sized to the body so the sprite never hides it; width stays ~1 screen pixel at any zoom.
-        const r = isBuilding ? e.size * TILE / 2 + 2 : { rifle: 9, rocket: 11, scout: 18, artillery: 26 }[entityRole(e)] ?? 22;
+        const r = isBuilding ? e.size * TILE / 2 + 2 : { rifle: 9, rocket: 11, scout: 18, artillery: 26, capital: 62 }[entityRole(e)] ?? 22;
         ctx.strokeStyle = '#b4e2e6'; ctx.lineWidth = 1.2 / scale;
         if (isBuilding) {
           const d = r * .27;
@@ -2113,7 +2287,7 @@ export class Renderer {
       const hit = remembered || (e.progress ?? 1) < 1 ? 0 : pulse(clock - hitAt, HIT_FLASH);
       if (hit > 0) { ensureAt(); ctx.globalAlpha = hit * (isBuilding ? .16 : .32); drawSpriteOverlay(ctx, visual, clock, '#fff2dc'); ctx.globalAlpha = 1; }
       if (!remembered && (e.progress ?? 1) >= 1) {
-        if (isBuilding || e.hp < e.maxHp * .4 || (!isInfantry(e) && ((e.moving ?? e.path?.length > 0) || e.harvestPhase === 'gather'))
+        if (isBuilding || airborne(e) || e.hp < e.maxHp * .4 || (!isInfantry(e) && ((e.moving ?? e.path?.length > 0) || e.harvestPhase === 'gather'))
             || e.abilityUntil > clock || (clock - (e.lastShot ?? -99)) < .14) {
           ensureAt();
           this.drawEntityActivity(ctx, visual, clock, powers[e.team].ratio);
@@ -2138,8 +2312,8 @@ export class Renderer {
       }
       if (e.hp > 0 && (view.selected?.has(e.id) || e.hp < e.maxHp * .98) && (e.team === 0 || !remembered)) {
         ensureAt();
-        const w = isBuilding ? Math.min(44, e.size * TILE - 4) : isInfantry(e) ? (entityRole(e) === 'rocket' ? 16 : 13) : 25;
-        const yy = isBuilding ? -e.size * TILE / 2 - 16 : -19;
+        const w = isBuilding ? Math.min(44, e.size * TILE - 4) : isInfantry(e) ? (entityRole(e) === 'rocket' ? 16 : 13) : e.size > 1 ? 80 : 25;
+        const yy = isBuilding ? -e.size * TILE / 2 - 16 : airborne(e) ? e.size > 1 ? -70 : -34 : -19;
         rect(ctx, -w / 2 - 1, yy - 1, w + 2, 5, '#0a1620ec');
         rect(ctx, -w / 2, yy, w * Math.max(0, e.hp / e.maxHp), 3, e.hp / e.maxHp < .3 ? '#e3855e' : TEAM[e.team].glow);
         if (e.queue?.length || e.research || e.upgrade) {
@@ -2189,6 +2363,17 @@ export class Renderer {
           tx * TILE + Math.cos(angle) * r, ty * TILE - 3 + Math.sin(angle) * r, '#ffdda888', .7);
       }
     }
+    if (state.field) drawSalvage(ctx, state, clock, visibleUnits, seenAt, inView, sky);
+    if (shields.length) for (const e of live) {
+      const n = e.kind === 'building' ? e.size / 2 : 0, x = e.x + n, y = e.y + n, hit = pulse(clock - (e.lastHit ?? -99), .35);
+      if (hit <= 0 || !shields.some(p => p.team === e.team && Math.hypot(p.x + p.size / 2 - x, p.y + p.size / 2 - y) <= BUILDING_DEFS[p.type].shield.radius)) continue;
+      // Struck bodies flare inside a hexagonal cell of the field.
+      const r = (e.size || 1) * TILE * .62 + 4 + (1 - hit) * 5;
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) ctx.lineTo(x * TILE + Math.cos(i * Math.PI / 3) * r, y * TILE + Math.sin(i * Math.PI / 3) * r * .86);
+      ctx.closePath(); ctx.globalAlpha = hit;
+      ctx.fillStyle = '#7cc0ee24'; ctx.fill(); ctx.strokeStyle = '#c4e8ffc0'; ctx.lineWidth = 1; ctx.stroke(); ctx.globalAlpha = 1;
+    }
     this.drawParticles(ctx, clock, visible, x0, y0, x1, y1);
     const effects = this.landed.length ? (state.effects || []).concat(this.landed) : state.effects || [];
     const nearX0 = x0 - EFFECT_REACH, nearY0 = y0 - EFFECT_REACH, nearX1 = x1 + EFFECT_REACH, nearY1 = y1 + EFFECT_REACH;
@@ -2201,7 +2386,7 @@ export class Renderer {
       // The effect stores its original aim vector, so its muzzle stays at the fired bearing
       // even if the battery acquires another target or disappears behind fog afterwards.
       const defense = (fx.type === 'shot' && fx.weapon === 'turret') || (rocket && fx.weapon === 'rocketTower');
-      const launchHeight = defense ? (fx.weapon === 'rocketTower' ? 11 : 7) : 3;
+      const launchHeight = defense ? (fx.weapon === 'rocketTower' ? 11 : 7) : fx.weapon === 'capital' ? 14 : 3;
       const muzzle = defense ? defenseMuzzle({ type: fx.weapon, angle: Math.atan2(fx.ty - fx.y, fx.tx - fx.x) }) : { x: 0, y: -3 };
       const launchX = fx.x + muzzle.x / TILE, launchY = fx.y + (muzzle.y + launchHeight) / TILE;
       const px = flying ? launchX + (fx.tx - launchX) * age : fx.x;
@@ -2212,20 +2397,38 @@ export class Renderer {
       const x = launchX * TILE, y = launchY * TILE - launchHeight;
       const unity = state.teams[fx.team]?.race === 'aiUnity';
       if (fx.type === 'shot') {
-        const dx = (fx.tx - launchX) * TILE, dy = (fx.ty - launchY) * TILE + launchHeight - 3;
-        const head = Math.min(1, age * 2.2), tail = Math.max(0, head - .2);
+        const gun = GUNS[fx.weapon] ?? GUNS.rifle, tx = fx.tx * TILE, ty = fx.ty * TILE - 3;
+        const span = Math.hypot(tx - x, ty - y) || 1, reach = Math.min(gun.barrel, span * .5) / span;
+        const mx = x + (tx - x) * reach, my = y + (ty - y) * reach, dx = tx - mx, dy = ty - my;
+        const seenAlong = f => seenAt(launchX + (fx.tx - launchX) * f, launchY + (fx.ty - launchY) * f);
         ctx.globalAlpha = alpha;
-        if (seenAt(launchX + (fx.tx - launchX) * tail, launchY + (fx.ty - launchY) * tail) && seenAt(launchX + (fx.tx - launchX) * head, launchY + (fx.ty - launchY) * head)) {
-          line(ctx, x + dx * tail, y + dy * tail, x + dx * head, y + dy * head, unity ? '#7fd3e396' : '#f3d8a996', 2.8);
-          line(ctx, x + dx * tail, y + dy * tail, x + dx * head, y + dy * head, unity ? '#e8fbff' : '#fff6de', 1);
+        if (unity) {
+          // The beam is lit in short lengths, so none of it shows over ground the player cannot see.
+          const width = gun.width * (1 - age * .6), steps = Math.max(1, Math.ceil(span / TILE));
+          ctx.beginPath();
+          for (let j = 0; j < steps; j++) if (seenAlong(j / steps) && seenAlong((j + 1) / steps)) {
+            ctx.moveTo(mx + dx * j / steps, my + dy * j / steps); ctx.lineTo(mx + dx * (j + 1) / steps, my + dy * (j + 1) / steps);
+          }
+          ctx.strokeStyle = '#58c6e02e'; ctx.lineWidth = width * 4.6; ctx.stroke();
+          ctx.strokeStyle = '#7fd3e398'; ctx.lineWidth = width * 2; ctx.stroke();
+          ctx.strokeStyle = '#f1fdff'; ctx.lineWidth = width * .8; ctx.stroke();
+        } else for (let j = 0; j < gun.rounds; j++) {
+          const head = Math.min(1, age * 2.2 - j * .17), tail = Math.max(0, head - (gun.cannon ? .3 : .13));
+          if (head <= 0 || !seenAlong(tail) || !seenAlong(head)) continue;
+          line(ctx, mx + dx * tail, my + dy * tail, mx + dx * head, my + dy * head, '#f0b46a90', gun.width * 2.8);
+          line(ctx, mx + dx * tail, my + dy * tail, mx + dx * head, my + dy * head, '#fff6de', gun.width);
         }
         if (age < .55) {
           if (seenAt(launchX, launchY)) {
-            glow(ctx, x, y, 13 * alpha, unity ? '#8fe0ee99' : '#ffc07099');
-            ellipse(ctx, x, y, 3.8 * alpha, 2.7 * alpha, unity ? '#e8fbff' : '#fff5dd');
+            sky.add(mx, my, 58 * Math.sqrt(gun.flash), unity ? LIGHT.pulse : LIGHT.muzzle, .55 * alpha, false);
+            glow(ctx, mx, my, 13 * alpha * gun.flash, unity ? '#8fe0ee99' : '#ffc07099');
+            // A tongue of flame along the bore, or the emitter's flare.
+            const cos = dx / span, sin = dy / span, tongue = unity ? 0 : 4.5 * gun.flash * alpha;
+            for (let j = 0; j < (unity ? 1 : 3); j++) ellipse(ctx, mx + cos * tongue * j, my + sin * tongue * j, (3 - j * .8) * gun.flash * alpha, (2.2 - j * .55) * gun.flash * alpha, unity ? '#e8fbff' : j ? '#ffd58c' : '#fff5dd');
           }
         } else if (seenAt(fx.tx, fx.ty)) {
           const impact = (age - .55) / .45, ix = fx.tx * TILE, iy = fx.ty * TILE - 3;
+          sky.add(ix, iy, 30, unity ? LIGHT.pulse : LIGHT.muzzle, .35 * alpha, false);
           glow(ctx, ix, iy, 8, unity ? '#7fd3e370' : '#ffab4a70');
           ctx.globalAlpha = (1 - impact) * .55; ctx.strokeStyle = unity ? '#b7eef7' : '#ffe4b6'; ctx.lineWidth = .75;
           ctx.beginPath(); ctx.ellipse(ix, iy + 1, 2.5 + impact * 6.5, 1.5 + impact * 4, 0, 0, Math.PI * 2); ctx.stroke();
@@ -2251,8 +2454,9 @@ export class Renderer {
           ctx.globalAlpha = (1 - j / 8) * .32;
           stamp(ctx, puff, tx * TILE, ty * TILE - launchHeight * (1 - p) - 3 * p - Math.sin(p * Math.PI) * lift, 2.2 + j * .45, 1.5 + j * .4);
         }
+        sky.add(sx, sy + 8, 62, LIGHT.fire, .5, false);
         ctx.globalAlpha = 1;
-        const angle = Math.atan2(dy + launchHeight - 3 - Math.cos(age * Math.PI) * Math.PI * lift, dx), cos = Math.cos(angle) * a, sin = Math.sin(angle) * a;
+        const angle = Math.atan2(dy + launchHeight - 3 - Math.cos(age * Math.PI) * Math.PI * lift, dx), grow = a * (fx.weapon === 'capital' ? 1.9 : 1), cos = Math.cos(angle) * grow, sin = Math.sin(angle) * grow;
         ctx.setTransform(cos, sin, -sin, cos, ox + a * sx, oy + a * sy);
         polygon(ctx, [[-3, -1.6], [4, -1.6], [7.4, 0], [4, 1.6], [-3, 1.6]], '#ece5ce', '#667271');
         polygon(ctx, [[-2, -1.1], [-8.5 - Math.sin(age * 80) * 2.2, 0], [-2, 1.1]], '#f7b76a');
@@ -2275,6 +2479,7 @@ export class Renderer {
           ctx.globalAlpha = 1;
         }
         if (seenAt(px, py)) {
+          sky.add(sx, sy, 46, LIGHT.fire, .35, false);
           ellipse(ctx, sx + 3, sy + 4, 4, 2, '#10192355');
           line(ctx, sx - (fx.tx - fx.x) * 2, sy - lift - (fx.ty - fx.y) * 2, sx, sy - lift, '#f9c07c66', 3);
           line(ctx, sx - (fx.tx - fx.x), sy - lift - (fx.ty - fx.y), sx, sy - lift, '#fff0c9', 1.2);
@@ -2283,20 +2488,25 @@ export class Renderer {
         }
       } else if (fx.type === 'explosion') {
         explosion(ctx, x, y, fx.size || 1, age, alpha, fx.x, fx.y);
+        if (fx.weapon === 'strike') drawLance(ctx, fx, age * maxLife, sky, unity);
+        sky.add(x, y, 110 * Math.sqrt(fx.size || 1), LIGHT.fire, .95 * alpha * alpha, false);
       }
       ctx.globalAlpha = 1;
     }
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); ctx.globalAlpha = 1;
+    this.lightBodies(live, powers, time, clock);
+    sky.composite(ctx, this.width, this.height, this.dpr, left, top, zoom, clock);
     if (visible && explored) {
       ctx.imageSmoothingEnabled = true;
       this.drawFog(ctx, left, top, zoom, W, state.height, visible);
     }
-    this.drawAsh(ctx, view, clock, state, visible, left, top);
+    this.drawWeather(ctx, view, clock, state, visible, left, top);
     // Screen-space overlays stay crisp at every camera zoom.
     this.drawMissionMarkers(state, view, clock);
     this.drawSiteLabels(state, view, explored);
     for (const e of live) if (e.kind === 'unit' && e.hp > 0) this.drawUnitRank(e, view);
     this.drawAbilityMarkers(state, view, clock, visibleUnits);
+    if (state.field) drawSupport(ctx, state, { zoom, width: this.width, height: this.height }, clock, (x, y) => this.worldToScreen(x, y, view));
     for (const e of visibleUnits) {
       if (e.team !== 0 || !view.selected?.has(e.id) || !['move', 'attackMove'].includes(e.order?.type)) continue;
       const goal = e.order, gx = goal.x, gy = goal.y;
@@ -2325,6 +2535,7 @@ export class Renderer {
       }
       rect(ctx, point.x - .7, point.y - .7, 1.4, 1.4, color);
     }
+    if (view.selected?.size) this.drawRoutes(visibleUnits, view);
     if (view.formationPreview) {
       const preview = view.formationPreview, anchor = this.worldToScreen(preview.x, preview.y, view), color = '#b4e2e6';
       let obstructed = false;
@@ -2402,6 +2613,8 @@ export class Renderer {
       const size = SIZES[view.placement] || 2, x = Math.floor(view.hover.x), y = Math.floor(view.hover.y);
       const p = this.worldToScreen(x, y, view), color = view.placementValid ? '#b0e6e8' : '#ef967b';
       ctx.save(); ctx.translate(p.x + size * zoom / 2, p.y + size * zoom / 2); ctx.scale(scale, scale);
+      const field = BUILDING_DEFS[view.placement].shield;
+      if (field) stamp(ctx, radialSprite(SHIELD), 0, 0, field.radius * TILE / .985);
       ctx.globalAlpha = .6; building(ctx, { type: view.placement, team: 0, size, progress: 1 }, time); ctx.globalAlpha = 1;
       rect(ctx, -size * TILE / 2, -size * TILE / 2, size * TILE, size * TILE, view.placementValid ? '#8de1e827' : '#ff66583a');
       ctx.strokeStyle = color; ctx.lineWidth = 1 / scale; ctx.strokeRect(-size * TILE / 2, -size * TILE / 2, size * TILE, size * TILE);
@@ -2443,7 +2656,21 @@ export class Renderer {
       const angle = unitSpriteAngle(e.angle);
       // Attached effects rotate with the chosen view; points are rotated here instead of the context.
       const cos = Math.cos(angle), sin = Math.sin(angle), alpha = ctx.globalAlpha;
-      if (moving && !isInfantry(e)) {
+      if (airborne(e)) {
+        drawRotors(ctx, e, time);
+        const unity = UNITS[e.type].race === 'aiUnity', large = e.size > 1, back = large ? unity ? -44 : -64 : unity ? -14 : -19, core = large ? 6 : 3.2;
+        if (moving) for (const y of large ? [-10, 0, 10] : [-3.5, 3.5]) {
+          const flicker = .7 + Math.sin(time * 33 + e.id + y) * .3;
+          ctx.globalAlpha = alpha * .8; stamp(ctx, radialSprite(unity ? COOLANT : FLAME), back * cos - y * sin, (back * sin + y * cos) * .88, core + flicker, core * .75 + flicker);
+        }
+        if (e.abilityUntil > time && ABILITIES[unitRole(e)]?.damageTaken) {
+          // Closed shutters or a phase shell: a taut shimmer around the hull while it lasts.
+          ctx.globalAlpha = alpha * (.5 + Math.sin(time * 7) * .15); ctx.strokeStyle = unity ? '#8fe6ff' : '#ffd79a'; ctx.lineWidth = 1.6;
+          ctx.beginPath(); ctx.ellipse(0, 0, 70, 60, 0, 0, Math.PI * 2); ctx.stroke();
+          ctx.globalAlpha = alpha * .16; ctx.fillStyle = ctx.strokeStyle; ctx.fill();
+        }
+        ctx.globalAlpha = alpha;
+      } else if (moving && !isInfantry(e)) {
         const walker = UNITS[e.type]?.race === 'aiUnity' && unitRole(e) !== 'scout';
         const dIdx = Math.round(((angle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) / (Math.PI / 4)) % UNIT_DIRECTIONS;
         const puff = dustSprite(dIdx);
@@ -2481,12 +2708,12 @@ export class Renderer {
       }
       const shot = pulse(time - (e.lastShot ?? -99), .14);
       if (shot > 0 && !['engineer', 'harvester'].includes(entityRole(e))) {
-        const reach = { rifle: 11, rocket: 15, scout: 16, tank: 24, artillery: 31, striker: 25 }[entityRole(e)] || 18;
+        const reach = { rifle: 11, rocket: 15, scout: 16, tank: 24, artillery: 31, striker: 25, gunship: 25, capital: 62 }[entityRole(e)] || 18;
         const unity = UNITS[e.type]?.race === 'aiUnity';
         // The muzzle sits on the ground-plane heading, foreshortened vertically like the sprite views.
         const at = (x, y) => [x * cos - y * sin, (x * sin + y * cos) * .88];
         ctx.globalAlpha = alpha * shot;
-        for (const y of entityRole(e) === 'striker' ? [-2, 2] : [0]) {
+        for (const y of ['striker', 'gunship', 'capital'].includes(entityRole(e)) ? [-2, 2] : [0]) {
           polygon(ctx, [at(reach, y - 1.2), at(reach + 7 * shot, y), at(reach, y + 1.2)], unity ? '#e0eef0' : '#ffe2ac');
           const [gx, gy] = at(reach + 1, y), r = 4 + shot * 3;
           ctx.drawImage(glowSprite(unity ? '#b4d4db65' : '#ffc27e65'), gx - r, gy - r * .88, r * 2, r * 2 * .88);
@@ -2529,7 +2756,7 @@ export class Renderer {
   drawUnitRank(entity, view) {
     const ctx = this.ctx, px = (entity.x - view.x) * view.zoom + this.width / 2 + this.shakeX, py = (entity.y - view.y) * view.zoom + this.height / 2 + this.shakeY;
     if (px < 0 || px > this.width || py < 0 || py > this.height) return;
-    const radius = entityRole(entity) === 'artillery' ? 30 : isInfantry(entity) ? 16 : 25;
+    const radius = entityRole(entity) === 'artillery' ? 30 : isInfantry(entity) ? 16 : entity.size > 1 ? 62 : 25;
     const y = Math.round(py + Math.max(11, radius * view.zoom / TILE) + 3), x = Math.round(px);
     const rank = unitRank(entity), team = entity.team === 1 ? 1 : 0;
     const group = team === 0 && entity.controlGroup >= 1 && entity.controlGroup <= 5 ? entity.controlGroup : 0;
@@ -2609,6 +2836,7 @@ export class Renderer {
     };
     for (const e of state.entities) if (e.hp > 0 && (e.team === 0 || entityVisible(e))) drawDot(e);
     for (const e of this.rememberedBuildings.values()) if (!entityVisible(e)) { ctx.globalAlpha = .4; drawDot(e); ctx.globalAlpha = 1; }
+    taken.push(...drawRelayMarks(ctx, state, s, ox, oy));
     // Named sites once explored, and the mission zones the player may see. Sites are rings because squares
     // and diamonds mean friendly and hostile.
     const sites = (state.sites || []).filter(site => Number.isFinite(site.x) && Number.isFinite(site.y)
@@ -2649,6 +2877,7 @@ export class Renderer {
       ctx.strokeStyle = '#e29677'; ctx.lineWidth = 1.5;
       ctx.strokeRect(ox + (e.x + n) * s - pulse, oy + (e.y + n) * s - pulse, pulse * 2, pulse * 2);
     }
+    drawCallMarks(ctx, state, s, ox, oy);
     // Active objective beacons pulse on the tactical map as well.
     for (const [zone, goal] of this.missionZones(state) || []) if (goal === 'active') {
       const k = time * .45 % 1, x = ox + zone.x * s, y = oy + zone.y * s;

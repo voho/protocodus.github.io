@@ -59,9 +59,9 @@ try {
   await Promise.all(responses);
   assert(!requests.some(path => path.includes('/assets/generated/directions/') || path.endsWith('/source-bounds.json')), 'Production never requests authoring atlases or build-only source metadata');
   assert.equal(responseBytes.size, report.rows.length, 'Each unit uses one compact atlas request');
-  assert.equal(report.rows.length, 18);
-  assert.equal(report.frames, 176, 'All eight directions and infantry walking poses use baked frames');
-  assert(report.decodedPixels < 2_000_000, `Prepared unit atlases stay below two million decoded pixels (${report.decodedPixels})`);
+  assert.equal(report.rows.length, 22);
+  assert.equal(report.frames, 208, 'All eight directions and infantry walking poses use baked frames');
+  assert(report.decodedPixels < 3_500_000, `Prepared unit atlases stay below 3.5 million decoded pixels (${report.decodedPixels})`);
   assert(Math.abs(report.nativeZoom[0] - 53.88757789327171) < 1e-9, 'Baking preserves the established maximum battlefield zoom');
   assert.equal(report.nativeZoom[1] * 2, report.nativeZoom[0], 'DPR 2 preserves the physical-pixel ceiling');
   const preparedBytes = [...responseBytes.values()].reduce((sum, bytes) => sum + bytes, 0);

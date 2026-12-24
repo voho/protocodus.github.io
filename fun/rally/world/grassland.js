@@ -326,7 +326,7 @@ export function* placeGrasslandSteps(ctx) {
       moisture = meadowMoisture(x, z);
     const patch = noise(x * 0.087, z * 0.1, 533),
       sway = noise(x * 0.027 + z * 0.01, z * 0.045, 37);
-    const wooded = woodlandHabitat(p.distance / route.length, p.lateral, x, z, shade).cover;
+    const wooded = woodlandHabitat(route.character(p.distance), p.lateral, x, z, shade).cover;
     const vergeWidth = 1.65 + 1.12 * noise(p.distance * 0.046, Math.sign(p.lateral) * 5, 216);
     const mown = smooth(vergeWidth - 0.6, vergeWidth + 1.35, rim);
     const short = 0.045 + 0.047 * patch;

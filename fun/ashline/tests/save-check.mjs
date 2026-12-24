@@ -365,9 +365,10 @@ const recorded = JSON.parse(before), unrecorded = structuredClone(recorded);
 assert(recorded.game.events.length && recorded.game.events.every(e => EVENT_KINDS.includes(e.kind)), 'Saved events keep their kinds');
 assert(recorded.game.teams.every(t => Object.keys(t.stats).length === TEAM_STATS.length), 'Saved teams keep their statistics');
 for (const team of unrecorded.game.teams) delete team.stats;
+delete unrecorded.game.timeline;
 unrecorded.game.events = unrecorded.game.events.map(({text, team, time}) => ({text, team, time}));
 const recordedMatch = decodeGame(before).game, unrecordedMatch = decodeGame(JSON.stringify(unrecorded)).game;
-const behaviour = match => { const state = stateJSON(match); state.teams.forEach(t => { delete t.stats; }); state.events = state.events.map(({text, team, time}) => ({text, team, time})); return state; };
+const behaviour = match => { const state = stateJSON(match); state.teams.forEach(t => { delete t.stats; }); delete state.timeline; state.events = state.events.map(({text, team, time}) => ({text, team, time})); return state; };
 for (let i = 0; i < 4; i++) {
   advance(recordedMatch, 5); advance(unrecordedMatch, 5);
   assert.deepEqual(behaviour(unrecordedMatch), behaviour(recordedMatch), 'Older saves without typed events or statistics continue identically');

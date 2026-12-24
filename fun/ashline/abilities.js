@@ -15,6 +15,10 @@ export const ABILITIES={
     description:'Moves 40% faster for 6 seconds.'},
   striker:{id:'afterburner',names:{organics:'Afterburner',aiUnity:'Sprint'},target:'self',duration:4,cooldown:30,speed:1.6,
     description:'Moves 60% faster for 4 seconds.'},
+  gunship:{id:'strafe',names:{organics:'Strafing run',aiUnity:'Focused lances'},target:'self',duration:6,cooldown:35,damage:1.5,
+    description:'Deals 50% more damage for 6 seconds.'},
+  capital:{id:'bulwark',names:{organics:'Blast shutters',aiUnity:'Phase shell'},target:'self',duration:8,cooldown:45,damageTaken:.5,
+    description:'Takes half damage for 8 seconds, on the move or not.'},
   artillery:{id:'barrage',names:{organics:'Barrage',aiUnity:'Arc barrage'},target:'ground',reachBonus:2,shots:4,interval:.7,damage:.7,scatter:1.2,direct:.75,splash:1.6,splashDamage:.45,cooldown:45,
     description:'Fires four scattered shells at explored ground within firing range plus 2 tiles, 0.7 seconds apart. Each deals 70% damage with splash.'},
   engineer:{id:'fieldPatch',names:{organics:'Field patch',aiUnity:'Nano-patch'},target:'self',reach:4,heal:.25,cooldown:30,
@@ -36,8 +40,10 @@ export function abilityStatus(s,e){
 // Hooks for sim.js. A unit without an active ability returns the identity factor.
 export function abilitySpeed(s,u){return u.abilityUntil>s.time?ABILITIES[unitRole(u)]?.speed??1:1;}
 export function abilityRange(s,u){return u.abilityUntil>s.time?ABILITIES[unitRole(u)]?.range??0:0;}
+// A barrage's own damage share belongs to its shells, not to direct fire.
+export function abilityDamage(s,u){return u.abilityUntil>s.time?ABILITIES[unitRole(u)]?.damage??1:1;}
 // Dig in protects only a body that is actually holding still this tick.
-export function abilityDamageTaken(s,e){return e.abilityUntil>s.time&&!e.moving?ABILITIES[unitRole(e)]?.damageTaken??1:1;}
+export function abilityDamageTaken(s,e){if(!(e.abilityUntil>s.time))return 1;const a=ABILITIES[unitRole(e)];return a?.damageTaken&&!(a.holdsPosition&&e.moving)?a.damageTaken:1;}
 export function endHeldAbility(u){if(u.abilityUntil!==undefined&&ABILITIES[unitRole(u)]?.holdsPosition)delete u.abilityUntil;}
 
 function patchTarget(s,u,a){
