@@ -2170,9 +2170,17 @@ const ANCHOR_STRIDE = TERRAIN.spacing * 8;
    the rider's feet. So a row keeps only the columns as far apart as the rows
    are there: nothing the lattice can show is lost, since a landform is
    filtered by the longer side of its cell. Two rows that keep different
-   columns are zipped together, vertex by vertex, with no gap between. */
+   columns are zipped together, vertex by vertex, with no gap between.
+
+   The finest rows run on for longer than they can be seen, so from forty
+   metres out every other one of those goes as well. The wide rows past them
+   are the ridgelines' own, and every one of them stays. */
 function groundTriangles() {
   const triangles = [];
+  const keptRows = [];
+  for (let r = 0; r < vertsZ; r++) {
+    if (zs[r] > -40 || zStrides[r] > 3 || zs[r] % (zStrides[r] * 2) === 0) keptRows.push(r);
+  }
   const keptColumns = (r) => {
     const width = Math.min(zStrides[r], ANCHOR_STRIDE);
     const kept = [];
@@ -2182,12 +2190,13 @@ function groundTriangles() {
     return kept;
   };
   let near = keptColumns(0);
-  for (let r = 0; r + 1 < vertsZ; r++) {
+  for (let k = 0; k + 1 < keptRows.length; k++) {
     // Columns run left to right and rows run from behind the rider to in
     // front of them, so this is the winding that faces up
-    const far = keptColumns(r + 1);
+    const r = keptRows[k];
+    const far = keptColumns(keptRows[k + 1]);
     const a = r * vertsX;
-    const b = a + vertsX;
+    const b = keptRows[k + 1] * vertsX;
     let i = 0;
     let j = 0;
     while (i + 1 < near.length || j + 1 < far.length) {
@@ -4048,7 +4057,7 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
     texture.minFilter = THREE.LinearMipmapLinearFilter;
     texture.magFilter = THREE.LinearFilter;
     texture.colorSpace = THREE.NoColorSpace;
-    texture.anisotropy = Math.min(2, maxAnisotropy);
+    texture.anisotropy = Math.min(4, maxAnisotropy);
     texture.generateMipmaps = true;
     return texture;
   };
@@ -4091,6 +4100,8 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
   const colourSurface = (texture) => {
     prepareSurface(texture);
     texture.colorSpace = THREE.SRGBColorSpace;
+    // The cliffs face the rider, and they are six reads already
+    texture.anisotropy = Math.min(2, maxAnisotropy);
     return texture;
   };
   const loadRock = (name, target) => new Promise((settle) => {
@@ -4253,8 +4264,8 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
         void n64Foreshorten(inout vec2 dx, inout vec2 dy) {
           float across = max(dot(dx, dx), 1e-14);
           float away = max(dot(dy, dy), 1e-14);
-          dx *= min(1.0, 1.5 * sqrt(away / across));
-          dy *= min(1.0, 1.5 * sqrt(across / away));
+          dx *= min(1.0, 1.6 * sqrt(away / across));
+          dy *= min(1.0, 1.6 * sqrt(across / away));
         }
         // Value noise and its two slopes, for the price of the one
         vec3 n64Swell(vec2 p) {
@@ -4683,33 +4694,36 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
           n64TriW *= n64TriW;
           n64TriW *= n64TriW;
           n64TriW /= max(n64TriW.x + n64TriW.y + n64TriW.z, 1e-4);
+          // A projection worth less than a twentieth is a read nobody sees
+          n64TriW = max(n64TriW - 0.05, 0.0);
+          n64TriW /= n64TriW.x + n64TriW.y + n64TriW.z;
           float n64RockKind = clamp(vRockKind, 0.0, 1.0);
           vec3 n64RockSample = vec3(0.0);
           if (n64RockKind < 0.998) {
-            if (n64TriW.x > 0.002) {
+            if (n64TriW.x > 0.0) {
               n64RockSample += texture2DGradEXT(uRockTex, vWorld.zy * 0.055,
                 n64WorldDx.zy * 0.055, n64WorldDy.zy * 0.055).rgb * n64TriW.x;
             }
-            if (n64TriW.y > 0.002) {
+            if (n64TriW.y > 0.0) {
               n64RockSample += texture2DGradEXT(uRockTex, vWorld.xz * 0.055,
                 n64WorldDx.xz * 0.055, n64WorldDy.xz * 0.055).rgb * n64TriW.y;
             }
-            if (n64TriW.z > 0.002) {
+            if (n64TriW.z > 0.0) {
               n64RockSample += texture2DGradEXT(uRockTex, vWorld.xy * 0.055,
                 n64WorldDx.xy * 0.055, n64WorldDy.xy * 0.055).rgb * n64TriW.z;
             }
           }
           vec3 n64GraniteSample = vec3(0.0);
           if (n64RockKind > 0.002) {
-            if (n64TriW.x > 0.002) {
+            if (n64TriW.x > 0.0) {
               n64GraniteSample += texture2DGradEXT(uSandstoneTex, vWorld.zy * 0.04,
                 n64WorldDx.zy * 0.04, n64WorldDy.zy * 0.04).rgb * n64TriW.x;
             }
-            if (n64TriW.y > 0.002) {
+            if (n64TriW.y > 0.0) {
               n64GraniteSample += texture2DGradEXT(uSandstoneTex, vWorld.xz * 0.04,
                 n64WorldDx.xz * 0.04, n64WorldDy.xz * 0.04).rgb * n64TriW.y;
             }
-            if (n64TriW.z > 0.002) {
+            if (n64TriW.z > 0.0) {
               n64GraniteSample += texture2DGradEXT(uSandstoneTex, vWorld.xy * 0.04,
                 n64WorldDx.xy * 0.04, n64WorldDy.xy * 0.04).rgb * n64TriW.z;
             }

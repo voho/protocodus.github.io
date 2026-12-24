@@ -306,6 +306,8 @@ const BACKDROP_FRAG = `
   varying highp vec3 vReal;
   varying highp vec3 vDir;
   varying highp float vDist;
+  // rock-granite.jpg averaged, in the linear light it is read in
+  const vec3 ROCK_MEAN = vec3(0.131, 0.130, 0.123);
   vec2 detailOffset(vec2 cell) {
     vec3 p = fract(vec3(cell.xyx) * vec3(0.1031, 0.1030, 0.0973));
     p += dot(p, p.yzx + 33.33);
@@ -397,14 +399,32 @@ const BACKDROP_FRAG = `
       if (fastSeen > 0.0) {
         fast = mix(vec3(0.5), landNoise(fastUv, fastDx, fastDy), mid * fastSeen);
       }
-      vec3 an = abs(n) + 0.001;
-      strata = ((textureGrad(uRockDetail, q.zy, qDx.zy, qDy.zy).rgb
-          + textureGrad(uRockDetail, r.zy + 0.31, rDx.zy, rDy.zy).rgb) * an.x
-        + (textureGrad(uRockDetail, q.xz, qDx.xz, qDy.xz).rgb
-          + textureGrad(uRockDetail, r.xz + 0.53, rDx.xz, rDy.xz).rgb) * an.y
-        + (textureGrad(uRockDetail, q.xy, qDx.xy, qDy.xy).rgb
-          + textureGrad(uRockDetail, r.xy + 0.17, rDx.xy, rDy.xy).rgb) * an.z)
-        / (2.0 * (an.x + an.y + an.z));
+      // A projection the face is nearly edge on to is left out, not blended in
+      vec3 an = max(abs(n) - 0.2, 0.0);
+      an /= an.x + an.y + an.z;
+      // The smaller scale is its own average once its tile is a dozen pixels
+      float closeSeen = 1.0 - smoothstep(0.08, 0.16, max(length(rDx), length(rDy)));
+      vec3 broad = vec3(0.0);
+      vec3 close = vec3(0.0);
+      if (an.x > 0.0) {
+        broad += textureGrad(uRockDetail, q.zy, qDx.zy, qDy.zy).rgb * an.x;
+        if (closeSeen > 0.0) {
+          close += textureGrad(uRockDetail, r.zy + 0.31, rDx.zy, rDy.zy).rgb * an.x;
+        }
+      }
+      if (an.y > 0.0) {
+        broad += textureGrad(uRockDetail, q.xz, qDx.xz, qDy.xz).rgb * an.y;
+        if (closeSeen > 0.0) {
+          close += textureGrad(uRockDetail, r.xz + 0.53, rDx.xz, rDy.xz).rgb * an.y;
+        }
+      }
+      if (an.z > 0.0) {
+        broad += textureGrad(uRockDetail, q.xy, qDx.xy, qDy.xy).rgb * an.z;
+        if (closeSeen > 0.0) {
+          close += textureGrad(uRockDetail, r.xy + 0.17, rDx.xy, rDy.xy).rgb * an.z;
+        }
+      }
+      strata = 0.5 * (broad + mix(ROCK_MEAN, close, closeSeen));
       strata = mix(vec3(0.42), strata, mid);
     }
     float grain = dot(strata, vec3(0.2126, 0.7152, 0.0722));

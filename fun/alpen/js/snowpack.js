@@ -112,7 +112,7 @@ const STAND = `
     gl_FragColor = 0.5 + (h - 0.5) * 0.6 + (h - textureLod(uFrom, vUv, 4.0)) * 1.2;
   }`;
 
-export function createSnowpack(THREE, anisotropy = 1) {
+export function createSnowpack(THREE) {
   const flat = (v) => {
     const t = new THREE.DataTexture(new Uint8Array([v, v, v, v]), 1, 1, THREE.RGBAFormat);
     t.needsUpdate = true;
@@ -133,7 +133,6 @@ export function createSnowpack(THREE, anisotropy = 1) {
     wrapT: THREE.RepeatWrapping,
     minFilter: THREE.LinearMipmapLinearFilter,
     generateMipmaps: true,
-    anisotropy,
   });
   const pass = (fragmentShader, u) => new THREE.ShaderMaterial({
     vertexShader: VERT, fragmentShader, uniforms: u, depthTest: false, depthWrite: false, toneMapped: false,
