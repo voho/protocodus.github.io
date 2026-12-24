@@ -678,7 +678,7 @@ function showHangar(bonus, loading = false) {
   $('hangar-title').textContent = 'Hangar';
   $('hangar-subtitle').textContent = `${sectorLabel(state.level)} cleared · ${environment(state.level).name}${bonus ? ` · +${number(bonus)} credits` : ''}${environmentIndex(state.level) === 9 ? ' · New cycle awaits' : ''}`;
   if (state.blitz) setText($('hangar-subtitle'), `${sectorLabel(state.level)} cleared · Upgraded: ${UPGRADES[state.level % UPGRADES.length].name}`);
-  for (const part of ['.hangar-balance', '#hangar-shop', '#hangar-debrief', '#hangar-loadout']) document.querySelector(part).hidden = state.blitz;
+  for (const part of ['.hangar-balance', '#hangar-shop', '#hangar-debrief', '#hangar-loadout']) document.querySelector(part).hidden = !!state.blitz;
   renderFinale();
   renderReport();
   setActionLabel($('next-button'), `Launch sector ${String(next + 1).padStart(2, '0')} — ${environment(next).name}`);
@@ -843,7 +843,7 @@ function refreshDaily() {
   setText($('daily-route'), `${environment(flight.level).name} · ${contractInfo(flight.contract).name}${record?.day === flight.daily ? ` · Best ${number(record.best)}` : ''}`);
 }
 
-const blitzKey = () => `tyran-blitz-${state?.difficulty || selectedDifficulty}`;
+const blitzKey = () => `tyran-blitz-${state?.blitz || selectedDifficulty}`;
 function blitzBest() {
   try { return JSON.parse(localStorage.getItem(blitzKey())); } catch { return null; }
 }
@@ -891,7 +891,7 @@ function showEnd(won, loading = false) {
     const run = { sector: state.level + 1, score: state.score }, previous = blitzBest(), best = betterBlitz(previous, run), farther = best === run;
     if (farther) try { localStorage.setItem(blitzKey(), JSON.stringify(run)); } catch { /* optional */ }
     $('end-title').textContent = `You reached sector ${run.sector}`;
-    $('end-description').textContent = `${number(state.totalKills)} ships destroyed on ${difficultyProfile(state.difficulty).label}. The next run draws another ship and other guns.`;
+    $('end-description').textContent = `${number(state.totalKills)} ships destroyed, from ${difficultyProfile(state.blitz).label} up. The next run draws another ship and other guns.`;
     $('end-best').hidden = false; $('end-best').classList.toggle('record', farther);
     $('end-best').textContent = farther ? 'Your best run!' : `Best: sector ${best.sector} · ${number(best.score)}`;
   }

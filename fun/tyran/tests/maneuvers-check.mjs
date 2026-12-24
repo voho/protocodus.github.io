@@ -171,7 +171,7 @@ check('a blitz flies three waves a sector on one ship and meets every fifth guar
     }
     assert.equal(s.status, 'hangar', `sector ${level + 1}`); assert.equal(waves, BLITZ_WAVES); assert.equal(guardians, Number(level === 4)); assert(!s.checkpoint && !s.challenge);
     assert.equal(s.draft.length, 3); assert.equal(s.offers.length, 0); assert.equal(Object.values(s.upgrades).reduce((sum, rank) => sum + rank, 0), level + 1);
-    choosePerk(s, s.draft[0]); beginLevel(s, level + 1);
+    choosePerk(s, s.draft[0]); beginLevel(s, level + 1); assert.equal(s.difficulty, level + 1 < 5 ? 'medium' : 'hard');
   }
   s.players[0].alive = false; update(s, STEP, [{}]); assert.equal(s.status, 'defeat');
   const best = { sector: 4, score: 900 }; assert.equal(betterBlitz(best, { sector: 3, score: 9999 }), best); assert.equal(betterBlitz(null, best), best); assert.equal(betterBlitz(best, { sector: 4, score: 901 }).score, 901);

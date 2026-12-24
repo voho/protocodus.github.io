@@ -1,6 +1,6 @@
 import { normalizeLevel, combatTier, cycleScale, campaignCycle, environmentIndex } from './campaign.js';
 import { ENEMY_TYPES } from './ships.js';
-import { normalizeDifficulty, difficultyProfile } from './difficulty.js';
+import { DIFFICULTIES, normalizeDifficulty, difficultyProfile } from './difficulty.js';
 import { waveTactics, applyTactics, FORMATION_KINDS } from './tactics.js';
 import { createDirector, updateDirector, enemyGoal, isDormant, startChallenge, updateChallenge, tractorReach, startDive, DIVE_LOOP, ENCOUNTER_WAVE } from './waves.js';
 import { OBJECTIVES, objectiveMet, objectiveReward, sectorRank, RANK_BONUS } from './objectives.js';
@@ -388,6 +388,8 @@ export const GAUNTLET = Object.freeze({ gauntlet: { time: 0 }, time: 0, credits:
 export const GAUNTLET_GUARDIANS = 10;
 // A blitz flies the last three waves of each sector and meets every fifth guardian.
 export const BLITZ_WAVES = 3, BLITZ_GUARDIAN = 5;
+// Every sector hits harder than the last, and each guardian raises the difficulty by one level.
+const BLITZ_RAMP = .1;
 const blitzGuardian = level => (level + 1) % BLITZ_GUARDIAN === 0;
 
 export function createCampaign(level = 0, checkpoint = null, difficulty = 'easy', salt = 0) {
@@ -402,7 +404,7 @@ export function createCampaign(level = 0, checkpoint = null, difficulty = 'easy'
     weapon: 'pulse', formations: [], nextEnemyId: 1, nextFormationId: 1, formationTimer: 11,
     bossSpawned: false, bossDefeated: false, bossDeathTime: 0, spawnTimer: 1, showcase: 0,
     primary: 'pulse', secondary: 'plasma', frame: 'vanguard', owned: ['pulse'], lives: START_LIVES, livesBought: 0, nextLife: FIRST_EXTRA_LIFE, perks: {}, draft: [], contract: null, offers: [],
-    daily: checkpoint?.daily || null, blitz: !!checkpoint?.blitz,
+    daily: checkpoint?.daily || null, blitz: checkpoint?.blitz ? normalizeDifficulty(difficulty) : null,
     gauntlet: checkpoint?.gauntlet ? { time: checkpoint.gauntlet.time + checkpoint.time } : null,
   };
   let carry = { power: 0, drones: 0, bombs: START_BOMBS };
@@ -446,6 +448,8 @@ export function beginLevel(s, level) {
   s.director = createDirector(s.level, s.salt); s.hive = { age: 0 }; s.squadrons = []; s.nextSquadId = 1;
   if (s.gauntlet) Object.assign(s.director, { wave: s.director.plan.length - 1, encounters: [], objectives: [] });
   if (s.blitz) {
+    const start = DIFFICULTIES.findIndex(profile => profile.id === s.blitz);
+    s.difficulty = DIFFICULTIES[Math.min(DIFFICULTIES.length - 1, start + Math.floor(s.level / BLITZ_GUARDIAN))].id;
     const last = s.director.plan.length - 1, first = last - BLITZ_WAVES;
     Object.assign(s.director, { wave: first, objectives: [], encounters: s.director.encounters.slice(-1).map(encounter => ({ ...encounter, wave: first + 1 })) });
   }
@@ -1334,6 +1338,7 @@ function collapseShield(s, p) {
 /** `from` is whatever struck, so the shield can flare on that side. */
 export function hurtPlayer(s, p, damage, kind = 'energy', from = null) {
   if (!p.alive || p.hurt > 0 || p.invulnerableTime > 0 || p.guard > 0 || p.phase > 0) return;
+  if (s.blitz) damage *= 1 + s.level * BLITZ_RAMP;
   const bleed = kind === 'kinetic' ? damage * KINETIC_BLEED : 0, shielded = p.shield > 0;
   const absorbed = Math.min(p.shield, damage - bleed), hull = damage - absorbed;
   p.shield -= absorbed;
