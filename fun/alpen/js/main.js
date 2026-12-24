@@ -39,6 +39,7 @@ import { createHuts } from './huts.js';
 import { createGoals, createGoalsPanel, KITS } from './goals.js';
 import { createAvalanche } from './avalanche.js';
 import { createYeti } from './yeti.js';
+import { createFireworks } from './fireworks.js';
 import { createBigAir } from './bigair.js';
 import { clockText, createRace, dayName, gapText, raceDay, today } from './race.js';
 import { createRivals } from './rivals.js';
@@ -507,6 +508,8 @@ const yeti = createYeti(THREE, shading, spray, {
   },
 });
 scene.add(yeti.group);
+const fireworks = createFireworks(THREE, (pan) => audio.firework(pan));
+scene.add(fireworks.points);
 const mountainLife = createMountainLife(THREE, scene, shading, spray, audio);
 /* The modelled riders (see riderAssets.js). Both rigs are already drawing
    their procedural selves, so this is a swap and never a wait: the boot
@@ -2234,6 +2237,7 @@ function frame(now) {
       u.uFar.value = w.fogFar;
     }
     sky.update(viewPos, w, dt);
+    fireworks.update(dt, w, rider.pos, camera);
     // The demo rider is spared a knock-down, as it is spared every solid.
     mountainLife.update(dt, rider, w, game.mode === 'attract');
     // The terrain's horizon atlas evaluates this direction immediately; a
@@ -2732,7 +2736,7 @@ window.__alpen = {
   // the fall line, which is invisible going straight and 180° out in a carve.
   // Without a handle on it that can only be checked by eye, and it is exactly
   // the class of bug an eye slides over.
-  wildlife, audio, trail, huts, rails, bigAir, avalanche, yeti, rivals, model,
+  wildlife, audio, trail, huts, rails, bigAir, avalanche, yeti, fireworks, rivals, model,
   /* And the handles needed to *drive* the game from here rather than only
      read it. `input` is the live control state, so a carve can be held from
      the console; the three particle systems are the parts of the picture

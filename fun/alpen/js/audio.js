@@ -819,6 +819,14 @@ export function createAudio() {
       }
     },
 
+    // Most of a kilometre off: a soft thump well after the flash, and crackle
+    firework(pan = 0) {
+      burst(0.8, 190, 0.17, 'lowpass', 60, 0.9, null, pan, 0.01);
+      for (let i = 0; i < 5; i++) {
+        burst(0.05, 2400 + i * 300, 0.022, 'bandpass', 1500, 1.25 + i * 0.09 + Math.random() * 0.06, whiteBuf, pan, 0, false);
+      }
+    },
+
     // Two rough voices a fifth apart, sliding down, and the breath behind them
     yetiRoar(level, pan = 0) {
       for (const [f, at] of [[128, 0], [133, 0.02], [192, 0.05], [71, 0]]) {
