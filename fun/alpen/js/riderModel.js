@@ -1964,6 +1964,7 @@ export function createRiderModel(THREE, shading) {
   boardGraphicTex.colorSpace = THREE.SRGBColorSpace;
   boardGraphicTex.anisotropy = 8;
 
+  const deckUniform = { value: new THREE.Vector4(1, 1, 1, 0) };
   const boardMat = (() => {
     const m = new THREE.MeshLambertMaterial({
       vertexColors: true,
@@ -1972,6 +1973,7 @@ export function createRiderModel(THREE, shading) {
     });
     m.onBeforeCompile = (shader) => {
       shader.uniforms.uBend = flexUniform;
+      shader.uniforms.uDeck = deckUniform;
       shader.uniforms.uLampGlow = lampUniform;
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>
@@ -2004,11 +2006,15 @@ export function createRiderModel(THREE, shading) {
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>
           uniform float uLampGlow;
+          uniform vec4 uDeck;
           varying float vDeckUp;`)
         .replace('#include <map_fragment>', `
           #ifdef USE_MAP
           {
             vec4 n64Sheet = texture2D( map, vMapUv );
+            // Another board is the same print in another ink
+            n64Sheet.rgb = mix(n64Sheet.rgb, uDeck.rgb * (0.12
+              + 1.9 * dot(n64Sheet.rgb, vec3(0.2126, 0.7152, 0.0722))), uDeck.a);
             float n64Deck = step(2.9, vColor.r + vColor.g + vColor.b);
             vec3 n64Face = mix(vec3(0.009, 0.009, 0.011), n64Sheet.rgb,
               smoothstep(0.30, 0.70, vDeckUp));
@@ -3965,6 +3971,11 @@ export function createRiderModel(THREE, shading) {
     });
   }
 
+  function ride({ deck }) {
+    const ink = new THREE.Color(deck || '#ffffff');
+    deckUniform.value.set(ink.r, ink.g, ink.b, deck ? 1 : 0);
+  }
+
   function reset() {
     seen = false;
     resetLandingFrame();
@@ -3992,6 +4003,7 @@ export function createRiderModel(THREE, shading) {
     reset,
     adopt,
     wear,
+    ride,
     get modelled() { return modelled; },
     rearBoot,
     headlamp,

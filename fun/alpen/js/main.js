@@ -36,7 +36,7 @@ import {
 } from './particles.js';
 import { createTrail } from './trail.js';
 import { createHuts } from './huts.js';
-import { createGoals, createGoalsPanel, KITS } from './goals.js';
+import { createGoals, createGoalsPanel, BOARDS, KITS } from './goals.js';
 import { createAvalanche } from './avalanche.js';
 import { createYeti } from './yeti.js';
 import { createFireworks } from './fireworks.js';
@@ -536,8 +536,16 @@ const goals = createGoals(goalStore);
 const goalsPanel = createGoalsPanel(curtain.querySelector('[data-goals]'), goals, (kit) => {
   model.wear(kit);
   pausedRendered = false;   // the paused frame is a still, and he is in it
+}, racing ? null : (board) => {
+  rider.ride(board);
+  model.ride(board);
+  pausedRendered = false;
 });
 model.wear(goals.kit);
+if (!racing) {
+  rider.ride(goals.board);
+  model.ride(goals.board);
+}
 
 /* Something a goal might be counting. */
 function goal(on, value = 1) {
@@ -548,6 +556,8 @@ function goal(on, value = 1) {
   for (const g of finished) hud.banner(g.text, 0, 'near', { kicker: 'Goal done' });
   const kit = KITS.find((k) => k.after > before && k.after <= goals.count);
   if (kit) hud.banner(`${kit.name} outfit`, 0, 'near', { kicker: 'Unlocked · wear it from the pause screen', hold: 3 });
+  const board = BOARDS.find((b) => b.after > before && b.after <= goals.count);
+  if (board && !race) hud.banner(`${board.name} board`, 0, 'near', { kicker: 'Unlocked · take it from the pause screen', hold: 3 });
   audio.goal();
   hud.showGoals(goals, goals.open());
   goals.save();

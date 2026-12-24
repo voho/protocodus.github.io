@@ -224,13 +224,24 @@ export function speedCeiling(flow, surf = GROOMED_FALLBACK) {
     + (RIDER.maxSpeed - RIDER.baseMaxSpeed) * clamp(flow || 0, 0, 1)) * share;
 }
 
+/* What a board changes: its hold and its top speed on anything firm, its top
+   speed and how much it ploughs in deep snow, its pop and how fast it turns
+   in the air. All one is the board every number in the config is tuned on. */
+const BOARD = { grip: 1, speed: 1, deep: 1, sink: 1, pop: 1, spin: 1 };
+
 export class Rider {
+  /* Stands on a board: any of the factors above, the rest left at one. */
+  ride(board) {
+    this.board = { ...BOARD, ...board };
+  }
+
   /* `world.height(x, z)` is the hill plus whatever kickers sit on it.
      `world.canStall(x, z)`, when supplied, distinguishes a committed wall
      climb from ordinary rideable piste. */
   constructor(THREE, world) {
     this.THREE = THREE;
     this.world = world;
+    this.board = BOARD;
 
     this.pos = new THREE.Vector3();
     this.vel = new THREE.Vector3();
@@ -896,7 +907,8 @@ export class Rider {
     const ripple = 1 - RIDER.chatterGrip * this.chatter
       * (0.5 + 0.5 * Math.sin(this._chatterPhase * TAU));
     const surfaceGrip = RIDER.grip * (this.world.grip ?? 1) * matGrip * ripple
-      * (1 - RIDER.wallWash * this.offPiste);
+      * (1 - RIDER.wallWash * this.offPiste)
+      * (1 + (this.board.grip - 1) * (1 - surf.powder));
 
     /* THE CARVE.
 
@@ -1348,7 +1360,7 @@ export class Rider {
       const sinking = 1 - clamp(
         (speed - RIDER.powderFloat[0]) / (RIDER.powderFloat[1] - RIDER.powderFloat[0]), 0, 1,
       );
-      forwardLoss += RIDER.powderSink * deep * sinking * dt;
+      forwardLoss += RIDER.powderSink * this.board.sink * deep * sinking * dt;
     }
     const forwardSign = Math.sign(vFwd) || (this.switchStance ? -1 : 1);
     vFwd = forwardSign * Math.max(0, Math.abs(vFwd) - forwardLoss);
@@ -1369,7 +1381,7 @@ export class Rider {
        run, which at any speed worth having is indistinguishable from the
        piste; it ploughs properly now, and the corduroy is a touch slicker
        than neutral so the ribbon actually rewards being on it. */
-    const matDrag = surf.groomed * 0.88 + surf.powder * 2.30
+    const matDrag = surf.groomed * 0.88 + surf.powder * 2.30 * this.board.sink
       + surf.ice * 0.68 + surf.rock * 2.05;
     const dec = mu * (this.world.surfaceDrag ?? 1) * matDrag
       * RIDER.gravity * Math.max(0.2, n.y);
@@ -1386,7 +1398,7 @@ export class Rider {
     if (sp > 1e-4) vel.multiplyScalar(Math.max(0, sp - dec * dt) / sp);
     if (!this.tucking) {
       const over = Math.max(0, sp - RIDER.dragKnee);
-      const drag = RIDER.drag * (1 + over * 0.35);
+      const drag = RIDER.drag * (1 + over * 0.35) / (this.board.speed * this.board.speed);
       // Stable integration of dv/dt = -drag·v². Unlike the former Euler
       // factor, this cannot turn negative and erase all momentum in one frame
       // when W is released after an extreme-speed run.
@@ -1540,7 +1552,8 @@ export class Rider {
        Flow reads the edge's own slide without it (see flow.js): losing speed
        to deep snow is a cost, not a washed-out edge. */
     this.scrub = 0;
-    const ceiling = speedCeiling(this.flowDrive, surf);
+    const ceiling = speedCeiling(this.flowDrive, surf)
+      * (this.board.speed + (this.board.deep - this.board.speed) * surf.powder);
     const running = vel.length();
     if (running > ceiling) {
       const shed = (running - ceiling) * (1 - Math.exp(-RIDER.ceilingShed * dt));
@@ -1708,7 +1721,7 @@ export class Rider {
     if (!input.jump && (this.charging || this._jumpBuffer > 0)) {
       const held = this.charging ? this.charge : this._bufferCharge;
       this._jumpBuffer = 0;
-      pop = RIDER.popMin + (RIDER.popMax - RIDER.popMin) * held;
+      pop = (RIDER.popMin + (RIDER.popMax - RIDER.popMin) * held) * this.board.pop;
       if (this.lipReady) {
         pop *= RIDER.lipBonus;
         this.lipPop = true;
@@ -2050,7 +2063,7 @@ export class Rider {
       this.charge = Math.min(1, this.charge + dt / RIDER.chargeTime);
     } else if (this.charging) {
       if (this._latePopAllowed && this.airTime <= RIDER.lipWindow) {
-        const pop = (RIDER.popMin + (RIDER.popMax - RIDER.popMin) * this.charge)
+        const pop = (RIDER.popMin + (RIDER.popMax - RIDER.popMin) * this.charge) * this.board.pop
           * RIDER.lipBonus;
         this.applyPop(this.normal, pop);
         this.airPop = pop;
@@ -2103,7 +2116,7 @@ export class Rider {
 
     // Spin. It winds up rather than snapping on, so a 180 and a 900 are
     // different amounts of commitment rather than different key presses.
-    const wantSpin = turn * RIDER.spinRate * (1 + this.grab * 0.14);
+    const wantSpin = turn * RIDER.spinRate * this.board.spin * (1 + this.grab * 0.14);
     const spinResponse = Math.abs(turn) < 0.05 ? RIDER.spinRamp * 2.2 : RIDER.spinRamp;
     this.spinVel = approach(this.spinVel, wantSpin, spinResponse, dt);
     this.yaw += this.spinVel * dt;
@@ -2352,7 +2365,7 @@ export class Rider {
       this.charging = true;
       this.charge = Math.min(1, this.charge + dt / RIDER.chargeTime);
     } else if (this.charging) {
-      pop = RIDER.popMin + (RIDER.popMax - RIDER.popMin) * this.charge;
+      pop = (RIDER.popMin + (RIDER.popMax - RIDER.popMin) * this.charge) * this.board.pop;
     }
 
     p = railPoint(rail, z, p);

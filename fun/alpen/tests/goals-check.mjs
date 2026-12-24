@@ -1,12 +1,13 @@
 /* The goals' rules and their save, without a page. */
 import assert from 'node:assert/strict';
-import { createGoals, progressText, GOALS, KITS, OPEN } from '../js/goals.js';
+import { createGoals, progressText, GOALS, KITS, BOARDS, OPEN } from '../js/goals.js';
 
 const memory = () => {
   const map = new Map();
   return { getItem: (k) => map.get(k) ?? null, setItem: (k, v) => map.set(k, v), map };
 };
 assert.equal(new Set(GOALS.map((g) => g.id)).size, GOALS.length);
+assert.ok(BOARDS.every((b, i) => b.after <= GOALS.length && (!i || b.after > BOARDS[i - 1].after)));
 assert.ok(KITS.every((k, i) => k.after <= GOALS.length && (!i || k.after > KITS[i - 1].after)));
 
 const store = memory();
@@ -31,6 +32,12 @@ while (!goals.open().includes(line)) {
 goals.report('line', 3);
 goals.report('line', 1);
 assert.equal(goals.progress(line), 3);
+
+// So do boards, and the choice is saved
+assert.equal(goals.board.id, BOARDS[0].id);
+assert.equal(goals.ride(BOARDS.at(-1).id), goals.count >= BOARDS.at(-1).after);
+assert.equal(goals.ride(BOARDS[1].id), true);
+assert.equal(createGoals(store).board.id, BOARDS[1].id);
 
 // Kits open with the count, and a locked one cannot be worn
 assert.equal(goals.wear(KITS.at(-1).id), false);

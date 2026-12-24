@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import * as THREE from '../../../assets/vendor/three/three.module.min.js';
 import { Rider, trickName, speedCeiling, CLEAN, SKETCHY, BAIL } from '../js/rider.js';
 import { RIDER } from '../js/config.js';
+import { BOARDS } from '../js/goals.js';
 import { createInput } from '../js/input.js';
 import { createChaseCamera } from '../js/camera.js';
 import { heightAt, guideAt, getTerrainMaterialAt, nearestCenter, corridorHalfAt, beyondLipAt } from '../js/terrain.js';
@@ -1299,3 +1300,48 @@ assert.ok(camera.position.y >= flat.height(camera.position.x, camera.position.z)
 }
 
 console.log('Riding checks passed: charged/late/buffered pops, production takeoff feedback, directional jump height, ballistic air, air drag, hill-paid tuck, pop direction, flight attitude, landing skid, trick stance, surface ceiling, lip cues, landing reasons, upright wipeout recovery, snow types, landing assist, input taps/pads, release intent, controller menus, analog triggers and vibration, camera framing at speed, and live motion comfort.');
+
+/* Every board keeps the promise printed under it: the same slope, the same
+   hands, and only the board different. */
+{
+  const slope = (surf) => ({ height: (x, z) => z * 0.34, canStall: () => false, surfaceAt: () => surf });
+  const PISTE = { rock: 0, groomed: 1, ice: 0, powder: 0 };
+  const DEEP = { rock: 0, groomed: 0, ice: 0, powder: 1 };
+  const on = (id, surf) => {
+    const r = rider(slope(surf));
+    r.ride(BOARDS.find((b) => b.id === id));
+    r.reset(0, 0);
+    return r;
+  };
+  const flatOut = (id, surf) => {
+    const r = on(id, surf);
+    for (let i = 0; i < 40 / dt; i++) r.step(dt, neutral);
+    return r.speed;
+  };
+  const leap = (id) => {
+    const r = on(id, PISTE);
+    for (let i = 0; i < 90; i++) r.step(dt, { ...neutral, jump: true });
+    const before = r.vel.y;
+    r.step(dt, neutral);
+    const pop = r.vel.y - before;
+    for (let i = 0; i < 60; i++) r.step(dt, { ...neutral, turn: 1, turnIntent: 1 });
+    return { pop, spin: Math.abs(r.spinAccum) };
+  };
+  // How far across the hill a held edge has carried after a second and a half
+  const carve = (id) => {
+    const r = on(id, PISTE);
+    for (let i = 0; i < 5 / dt; i++) r.step(dt, neutral);
+    for (let i = 0; i < 1.5 / dt; i++) r.step(dt, { ...neutral, turn: 1, turnIntent: 1 });
+    return Math.abs(r.pos.x);
+  };
+  const numbers = Object.fromEntries(BOARDS.map(({ id }) => [id, {
+    piste: flatOut(id, PISTE), deep: flatOut(id, DEEP), ...leap(id), across: carve(id),
+  }]));
+  const { all, carver, powder, park } = numbers;
+  assert.ok(carver.piste > all.piste * 1.02 && carver.across > all.across * 1.04, 'the carver runs and bites on the piste');
+  assert.ok(carver.deep < all.deep * 0.96, 'and bogs down in powder');
+  assert.ok(powder.deep > all.deep * 1.15 && powder.across < all.across * 0.97, 'the powder board floats, and is loose on the piste');
+  assert.ok(park.pop > all.pop * 1.1 && park.spin > all.spin * 1.15 && park.piste < all.piste, 'the park board pops and spins, and is slower');
+assert.deepEqual(on('all', PISTE).board.sink + on('all', PISTE).board.grip, 2);
+  console.log('Boards: ' + JSON.stringify(numbers, (k, v) => (typeof v === 'number' ? +v.toFixed(1) : v)));
+}

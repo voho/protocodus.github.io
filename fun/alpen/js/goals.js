@@ -74,6 +74,19 @@ export const KITS = [
     shell: '#b8791a', shellDark: '#855408', trim: '#ffffff', trouser: '#1c1f26' },
 ];
 
+/* What the rider stands on. Each trades one thing for another, as factors on
+   the rider's own numbers (see BOARD in rider.js); `deck` tints the
+   top-sheet. The daily race is ridden on the first by everybody. */
+export const BOARDS = [
+  { id: 'all', name: 'All-round', after: 0, says: 'At home everywhere' },
+  { id: 'carver', name: 'Carver', after: 2, says: 'Bites harder and runs faster on the piste; bogs down in powder',
+    deck: '#e8332a', grip: 1.16, speed: 1.06, deep: 0.92, sink: 1.35, spin: 0.86 },
+  { id: 'powder', name: 'Powder', after: 5, says: 'Floats through deep snow; looser on the piste',
+    deck: '#2f7de0', grip: 0.90, deep: 1.22, sink: 0.45, spin: 0.94 },
+  { id: 'park', name: 'Park', after: 8, says: 'Jumps higher and spins faster; slower flat out',
+    deck: '#8bd02c', speed: 0.94, pop: 1.13, spin: 1.2 },
+];
+
 const byId = new Map(GOALS.map((g) => [g.id, g]));
 
 /* The rules and the save, with nothing drawn. `storage` is localStorage, or
@@ -82,6 +95,7 @@ export function createGoals(storage = null) {
   const done = new Set();
   const progress = {};
   let kit = KITS[0].id;
+  let board = BOARDS[0].id;
   let dirty = false;
 
   try {
@@ -91,6 +105,7 @@ export function createGoals(storage = null) {
       if (byId.has(id) && Number.isFinite(v) && v > 0) progress[id] = v;
     }
     if (KITS.some((k) => k.id === saved?.kit && k.after <= done.size)) kit = saved.kit;
+    if (BOARDS.some((b) => b.id === saved?.board && b.after <= done.size)) board = saved.board;
   } catch { /* an unreadable save is an empty one */ }
 
   const open = () => GOALS.filter((g) => !done.has(g.id)).slice(0, OPEN);
@@ -116,7 +131,7 @@ export function createGoals(storage = null) {
   function save() {
     if (!dirty || !storage) return;
     try {
-      storage.setItem(KEY, JSON.stringify({ done: [...done], progress, kit }));
+      storage.setItem(KEY, JSON.stringify({ done: [...done], progress, kit, board }));
       dirty = false;
     } catch { /* kept for the next attempt */ }
   }
@@ -130,11 +145,21 @@ export function createGoals(storage = null) {
     return true;
   }
 
+  function ride(id) {
+    const next = BOARDS.find((b) => b.id === id);
+    if (!next || next.after > done.size) return false;
+    board = id;
+    dirty = true;
+    save();
+    return true;
+  }
+
   return {
-    open, report, save, wear,
+    open, report, save, wear, ride,
     progress: (g) => progress[g.id] || 0,
     get count() { return done.size; },
     get kit() { return KITS.find((k) => k.id === kit); },
+    get board() { return BOARDS.find((b) => b.id === board); },
     unlocked: () => KITS.filter((k) => k.after <= done.size),
   };
 }
@@ -148,12 +173,15 @@ export function progressText(g, value) {
   return `${fmt.format(Math.floor(value))} / ${fmt.format(g.need)}${g.unit ? ` ${g.unit}` : ''}`;
 }
 
-/* The list on the title and pause screens, and the kits under it. */
-export function createGoalsPanel(root, goals, onWear) {
+/* The list on the title and pause screens, with the kits and the boards under
+   it. No `onRide`, no choice of board. */
+export function createGoalsPanel(root, goals, onWear, onRide) {
   root.innerHTML = `
     <p class="goals-head"><span>Goals</span><span data-goals-count></span></p>
     <ul data-goals-list></ul>
-    <div class="kits" role="group" aria-label="Outfit" data-kits></div>`;
+    <div class="kits" role="group" aria-label="Outfit" data-kits></div>
+    <div class="boards" role="group" aria-label="Board" data-boards></div>
+    <p class="board-says" data-board-says></p>`;
   const count = root.querySelector('[data-goals-count]');
   const list = root.querySelector('[data-goals-list]');
   const kits = root.querySelector('[data-kits]');
@@ -165,6 +193,16 @@ export function createGoalsPanel(root, goals, onWear) {
     b.style.setProperty('--trim', k.trim || '#00d4ff');
     b.addEventListener('click', () => { if (goals.wear(k.id)) { onWear(goals.kit); refresh(); } });
     kits.append(b);
+  }
+  const boards = root.querySelector('[data-boards]');
+  const says = root.querySelector('[data-board-says]');
+  for (const { id, name } of onRide ? BOARDS : []) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.dataset.board = id;
+    b.textContent = name;
+    b.addEventListener('click', () => { if (goals.ride(id)) { onRide(goals.board); refresh(); } });
+    boards.append(b);
   }
   // The curtain starts the ride on any click or key that reaches it
   root.addEventListener('click', (e) => { if (e.target.closest('button')) e.stopPropagation(); });
@@ -202,6 +240,15 @@ export function createGoalsPanel(root, goals, onWear) {
       b.title = locked ? `${k.name}: finish ${k.after} goals` : k.name;
       b.setAttribute('aria-label', b.title);
     }
+    for (const b of boards.children) {
+      const board = BOARDS.find((x) => x.id === b.dataset.board);
+      const locked = board.after > goals.count;
+      b.disabled = locked;
+      b.setAttribute('aria-pressed', String(board.id === goals.board.id));
+      b.title = locked ? `${board.name} board: finish ${board.after} goals` : board.says;
+      b.setAttribute('aria-label', locked ? b.title : `${board.name} board: ${board.says}`);
+    }
+    if (onRide) says.textContent = goals.board.says;
     root.dataset.started = String(goals.count > 0);
   }
   refresh();

@@ -228,6 +228,12 @@ body:not([data-input-device='touch']) [data-input-help='touch'] { display: none;
 .kits button { position: relative; width: max(28px, 1.9em); height: max(28px, 1.9em); border: 2px solid transparent; border-radius: 50%; background: linear-gradient(135deg, var(--shell) 62%, var(--trim) 62%); background-clip: padding-box; outline-offset: 2px; cursor: pointer; }
 .kits button[aria-pressed='true'] { border-color: var(--paper); }
 .kits button:disabled { opacity: 0.28; cursor: default; }
+.boards { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+.boards:empty, .boards:empty + .board-says { display: none; }
+.boards button { min-height: 30px; padding: 4px 10px; border: 1px solid rgba(247, 245, 239, 0.35); border-radius: 15px; color: var(--paper); background: transparent; font: inherit; cursor: pointer; }
+.boards button[aria-pressed='true'] { color: #0d1b28; border-color: var(--paper); background: var(--paper); }
+.boards button:disabled { opacity: 0.35; cursor: default; }
+.board-says { margin-top: 8px; color: var(--muted); }
 /* Beside the menu where there is room, so neither scrolls */
 @media (min-width: 1000px) {
   .goals { position: absolute; right: max(7vw, env(safe-area-inset-right)); bottom: calc(max(26px, env(safe-area-inset-bottom)) + 4em); width: 25em; margin: 0; padding: 1.5em 1.6em; background: rgba(7, 18, 29, 0.62); cursor: default; }
@@ -352,6 +358,7 @@ body.touch .ride-tools [data-hud='audio-unlock'] { max-width: min(160px, calc(10
   .goals { margin-top: 13px; }
   .goals ul { gap: 7px; margin-top: 8px; }
   .kits { margin-top: 10px; }
+  .boards { margin-top: 8px; }
   .ride-event { top: 102px; width: min(430px, 58vw); }
   .event-name { font-size: 15px; }
   .ride-guide { top: 112px; }
