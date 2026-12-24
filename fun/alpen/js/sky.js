@@ -341,6 +341,38 @@ const SHADOW_EDGE_FADE = 32;
    metres inside the near edge, well clear of its fade. */
 const SHADOW_LEAD = SHADOW_REACH * 0.5;
 
+/* Three's five taps, turned by a per-pixel pattern, drew every soft edge as a
+   halftone: by the board a pixel is half a centimetre, so the penumbra is
+   seventy of them across and the dots showed in each sunlit gap under the
+   trees. This is a tent over the same five texels, nine bilinear taps placed
+   and weighted so that they cover it exactly (Castaño, "Shadow Mapping
+   Summary"), which has nothing left to dither. A chunk that has changed keeps
+   its own taps. */
+function smoothTaps(source) {
+  return source.replace(/float radius = shadowRadius[\s\S]*?\) \* 0\.2;/, `
+				vec2 at = shadowCoord.xy * shadowMapSize;
+				vec2 base = floor( at + 0.5 );
+				vec2 f = at + 0.5 - base;
+				base = ( base - 0.5 ) * texelSize;
+				vec2 w0 = 4.0 - 3.0 * f;
+				vec2 w2 = 1.0 + 3.0 * f;
+				vec2 p0 = base + ( ( 3.0 - 2.0 * f ) / w0 - 2.0 ) * texelSize;
+				vec2 p1 = base + ( ( 3.0 + f ) / 7.0 ) * texelSize;
+				vec2 p2 = base + ( f / w2 + 2.0 ) * texelSize;
+				float z = shadowCoord.z;
+				shadow = (
+					w0.y * ( w0.x * texture( shadowMap, vec3( p0.x, p0.y, z ) )
+						+ 7.0 * texture( shadowMap, vec3( p1.x, p0.y, z ) )
+						+ w2.x * texture( shadowMap, vec3( p2.x, p0.y, z ) ) ) +
+					7.0 * ( w0.x * texture( shadowMap, vec3( p0.x, p1.y, z ) )
+						+ 7.0 * texture( shadowMap, vec3( p1.x, p1.y, z ) )
+						+ w2.x * texture( shadowMap, vec3( p2.x, p1.y, z ) ) ) +
+					w2.y * ( w0.x * texture( shadowMap, vec3( p0.x, p2.y, z ) )
+						+ 7.0 * texture( shadowMap, vec3( p1.x, p2.y, z ) )
+						+ w2.x * texture( shadowMap, vec3( p2.x, p2.y, z ) ) )
+				) / 144.0;`);
+}
+
 /* Three's mapped-light helper deliberately returns fully lit the instant a
    receiver leaves the orthographic projection. DirectionalLightShadow has no
    public per-receiver fade, so install the fade at the one shared point that
@@ -377,8 +409,8 @@ function installShadowCoverageFade(THREE) {
     `\t\t\tfloat alpenShadowCoverage = smoothstep( 0.0, ${edgeUv}, alpenShadowEdge );`,
     '\t\t\treturn mix( 1.0, shadow, shadowIntensity * alpenShadowCoverage );',
   ].join('\n');
-  chunks.shadowmap_pars_fragment = mappedLights.replaceAll(shadowReturn, fadedReturn)
-    + pointLights;
+  chunks.shadowmap_pars_fragment = smoothTaps(mappedLights)
+    .replaceAll(shadowReturn, fadedReturn) + pointLights;
 }
 
 /* How far under the rider the curtain's apex hangs. It has to clear the
@@ -2596,7 +2628,8 @@ export function createSky(THREE) {
      texel a large radius starts eating the shadows of thin things like
      branches and slalom poles entirely. Counted in texels for the same reason
      as the bias, so the denser map buys a tighter penumbra rather than the
-     same blur drawn at higher cost. */
+     same blur drawn at higher cost. `smoothTaps` has the same reach built in
+     and does not read it; this is for the taps it falls back to. */
   key.shadow.radius = SHADOW_RADIUS_TEXELS;
   lights.add(key, key.target);
   const hemi = new THREE.HemisphereLight('#74a3de', '#dfe8f4', 1.35);
