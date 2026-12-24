@@ -1,10 +1,11 @@
 // Turns an equirectangular Radiance .hdr sky into the two textures the rally stage loads:
-// node scripts/rally/bake-sky.mjs http://localhost:8000 sky.hdr dusk [exposure] [azimuth of the sun in degrees]
+// node scripts/rally/bake-sky.mjs http://localhost:8000 sky.hdr dusk [exposure] [azimuth of the sun in degrees] [elevation]
+// Pass the elevation for a painted sky (paint-sky.mjs), whose light sits at the centre column.
 // Prints the direction of the sun to paste into fun/rally/world/daylight.js.
 import { readFile, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 
-const [origin, source, name, exposure = '1', azimuth = '-159'] = process.argv.slice(2);
+const [origin, source, name, exposure = '1', azimuth = '-159', painted] = process.argv.slice(2);
 if (!origin || !source || !name) throw new Error('Pass the address of the local site, the .hdr file and a name.');
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 try {
@@ -13,7 +14,7 @@ try {
   const hdr = await readFile(source);
   await page.route('**/sky.hdr', (route) => route.fulfill({ body: hdr, contentType: 'application/octet-stream' }));
   await page.goto(new URL('/fun/rally/', origin).href);
-  const baked = await page.evaluate(async ({ exposure, azimuth }) => {
+  const baked = await page.evaluate(async ({ exposure, azimuth, painted }) => {
     const THREE = await import('three');
     const bytes = new Uint8Array(await (await fetch('/sky.hdr')).arrayBuffer());
 
@@ -64,10 +65,10 @@ try {
         const solid = Math.cos((0.5 - (y + 0.5) / height) * Math.PI) * (Math.PI / height) ** 2 * 2;
         for (let c = 0; c < 3; c++) light[c] += sky[i + c] * solid;
       }
-    const elevation = (0.5 - (sy / weight + 0.5) / height) * Math.PI;
+    const elevation = painted === null ? (0.5 - (sy / weight + 0.5) / height) * Math.PI : (painted * Math.PI) / 180;
     const turn = (azimuth * Math.PI) / 180;
     // Three reads the panorama with u = atan2(z, x) / 2π + 0.5.
-    const shift = Math.round((turn / (2 * Math.PI) + 0.5) * width - sx / weight);
+    const shift = Math.round((turn / (2 * Math.PI) + 0.5) * width - (painted === null ? sx / weight : width / 2));
     const direction = [Math.cos(elevation) * Math.cos(turn), Math.sin(elevation), Math.cos(elevation) * Math.sin(turn)];
 
     // The textures hold radiance up to 24 as a logarithm in eight bits.
@@ -124,7 +125,7 @@ try {
       for (let i = 0; i < out.length; i++) out[i] = i % 4 === 3 ? 255 : code(THREE.DataUtils.fromHalfFloat(atlas[i]));
     });
     return { radiance, reflections, direction, elevation: (elevation * 180) / Math.PI, light, size: [width, height, target.width, target.height] };
-  }, { exposure: Number(exposure), azimuth: Number(azimuth) });
+  }, { exposure: Number(exposure), azimuth: Number(azimuth), painted: painted === undefined ? null : Number(painted) });
   for (const part of ['radiance', 'reflections'])
     await writeFile(new URL(`../../fun/rally/world/${name}-${part}.webp`, import.meta.url), Uint8Array.from(baked[part]));
   console.log(`Sky ${baked.size.slice(0, 2).join('×')}, reflections ${baked.size.slice(2).join('×')}.`);

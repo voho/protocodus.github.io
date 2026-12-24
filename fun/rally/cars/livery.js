@@ -21,11 +21,6 @@ export function uvFor(zone, u, t) {
   const [x, y, w, h] = layout[zone];
   return [(x + 1 + u * (w - 2)) / 2048, 1 - (y + 1 + (1 - t) * (h - 2)) / 1024];
 }
-const colors = {
-  subaru: ['#efef37', '#d7c322', '#1e6aca'],
-  lancia: ['#102f5f', '#2e9acd', '#d93238'],
-  audi: ['#2c3034', '#b8ac99', '#d4432e'],
-};
 function polygon(ctx, color, points) {
   ctx.fillStyle = color;
   ctx.beginPath();
@@ -60,7 +55,7 @@ function roadDust(ctx, w, h, intensity) {
   }
 }
 function drawFlank(ctx, car, mirrored) {
-  const [dark, mid, accent] = colors[car.id];
+  const [dark, mid, accent] = car.stripes;
   ctx.fillStyle = car.color;
   ctx.fillRect(0, 0, 2048, 300);
   ctx.save();
@@ -150,7 +145,7 @@ function drawFlank(ctx, car, mirrored) {
   ctx.restore();
 
   const px = mirrored ? 2048 - 965 : 965;
-  const ink = car.id === 'subaru' ? '#f6f7f3' : '#222d33';
+  const { ink } = car;
   ctx.fillStyle = '#e4e0cf';
   ctx.fillRect(px - 123, 30, 246, 158);
   ctx.fillStyle = '#f6f4e9';
@@ -236,7 +231,7 @@ export function* makeLiverySteps(car) {
     roadDust(ctx, w, h, 0.28);
   });
   region('sunstrip', (w, h) => {
-    ctx.fillStyle = car.id === 'lancia' ? '#233851' : car.id === 'audi' ? '#c92d23' : '#123880';
+    ctx.fillStyle = car.sunstrip;
     ctx.fillRect(0, 0, w, h);
     label(ctx, car.make.toUpperCase() + '  •  RALLY TEAM', w / 2, h * 0.75, 48, '#f2f3ed', 800, 'center', true);
   });
@@ -270,8 +265,8 @@ export function* makeLiverySteps(car) {
     }
   });
   region('roof', (w, h) => {
-    const [a, b, c] = colors[car.id],
-      ink = car.id === 'subaru' ? '#f1e54c' : '#19242e';
+    const [a, b, c] = car.stripes,
+      ink = car.stripes[0];
     if (car.id === 'lancia') {
       for (const [i, col] of [a, b, c, a].entries()) {
         const x = 94 + i * 19;
@@ -309,14 +304,14 @@ export function* makeLiverySteps(car) {
       w * 0.5,
       h * 0.84,
       Math.round(h * 0.9),
-      car.id === 'lancia' ? '#1c2a3b' : '#edf0e5',
+      car.id === 'audi' ? '#edf0e5' : car.ink,
       900,
       'center',
       true,
     );
   });
   region('tail', (w, h) => {
-    const [a, b, c] = colors[car.id];
+    const [a, b, c] = car.stripes;
     if (car.id === 'lancia')
       for (const [i, col] of [a, b, c, a].entries()) {
         ctx.fillStyle = col;

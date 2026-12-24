@@ -38,6 +38,9 @@ export class Coachwork {
       const access =
         this.scope === 'cabin'
           ? THREE.MathUtils.clamp(0.35 + 0.38 * (y - 0.43) + 0.17 * x, 0.34, 0.77)
+          : this.scope === 'cockpit'
+            // The eye adapts to the shade in the car, so its trim is drawn brighter than it is.
+            ? THREE.MathUtils.clamp(1.7 + 1.4 * (y - 0.9) + Math.max(up, 0) * 0.7, 1.2, 2.5)
           : this.scope === 'wheel'
             ? THREE.MathUtils.clamp(0.62 + position.getX(i) * 2.42, 0.46, 0.96)
             : THREE.MathUtils.clamp(0.82 + Math.max(0, y - 0.25) * 0.28 + Math.min(up, 0) * 0.13, 0.56, 1);

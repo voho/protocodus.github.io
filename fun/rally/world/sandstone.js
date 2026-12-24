@@ -338,7 +338,7 @@ export function sandstone(c) {
     if (!bench) {
       dressTalus(c, stones, { x, z }, rx, rz, angle, seed);
       const q = c.route.project(x, z);
-      const t = q.distance / c.route.length;
+      const t = c.route.character(q.distance);
       if (t > 0.22 && t < 0.41 && q.offset < 43) shelves.feet.push({ x, z, rx, rz, angle, seed });
     }
     if (obstacle) c.route.obstacles.push({ x, z, radius: Math.max(rx, rz) * 1.1 });
