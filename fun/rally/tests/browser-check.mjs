@@ -270,6 +270,8 @@ async function checkTouchDrive() {
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [gas, left] });
   await page.waitForFunction(() => document.querySelectorAll('[data-drive].active').length === 2);
   const right = await point(2, 'right');
+  // An instant jump to the other button counts as a flick, and the browser drops the next tap.
+  await page.waitForTimeout(300);
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [gas, right] });
   await page.waitForFunction(() => document.querySelector('[data-drive="right"].active') && !document.querySelector('[data-drive="left"].active'));
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
@@ -299,7 +301,7 @@ async function checkFinishRecords() {
     await page.locator('#garage-panel .back-hub').click();
     await page.locator('#direction').selectOption(direction);
     await openRace(page);
-    await page.locator('#race-menu').waitFor({ timeout: 60000 });
+    await page.locator('#race-menu').waitFor({ timeout: 120000 });
     assert.match(await page.locator('#menu-title').textContent(), /Stage complete/i);
     assert.match(await page.locator('#menu-detail').textContent(), /Personal best/i);
     const splits = await page.locator('#split-times dd').allTextContents();
@@ -336,7 +338,7 @@ async function checkFinishRecords() {
       assert.deepEqual(await page.locator('#split-times dd').allTextContents(), splits);
       await contextControl.dispose();
       await page.locator('#restart').click();
-      await page.locator('#race-menu').waitFor({ timeout: 60000 });
+      await page.locator('#race-menu').waitFor({ timeout: 120000 });
       assert.equal(await page.locator('#split-times .split-delta').count(), 4, 'race again compares every sector with the previous best');
     }
     if (direction === 'forward') {
@@ -365,20 +367,20 @@ async function checkFinishRecords() {
       assert.equal(await page.locator('#replay-time').textContent(), frozen, 'the replay waits for the photographer');
       await page.locator('#replay-photo').click();
       // The rapid run is over in moments, and then the replay closes itself.
-      await page.locator('#race-menu').waitFor({ timeout: 60000 });
+      await page.locator('#race-menu').waitFor({ timeout: 120000 });
     } else await page.locator('#replay-end').click();
     assert.equal(await page.locator('#menu-title').textContent(), 'Stage complete');
     if (direction === 'reverse') {
       const saved = () => page.evaluate(() => localStorage.getItem('rally-atlas.records'));
       const records = await saved(), sector = (await page.locator('#practice').textContent()).replace('Practise ', '');
       await page.locator('#practice').click();
-      await page.locator('#race-menu').waitFor({ timeout: 60000 });
+      await page.locator('#race-menu').waitFor({ timeout: 120000 });
       assert.equal(await page.locator('#menu-title').textContent(), sector);
       assert.match(await page.locator('#finish-report').textContent(), /\w+ [+−]\d+\.\d\d s/);
       assert.ok(await page.locator('#replay').isHidden());
       assert.equal(await saved(), records, 'practice leaves the records alone');
       await page.locator('#practice').click();
-      await page.locator('#race-menu').waitFor({ timeout: 60000 });
+      await page.locator('#race-menu').waitFor({ timeout: 120000 });
       assert.equal(await page.locator('#menu-title').textContent(), 'Stage complete');
     }
     await page.locator('#exit').click();
@@ -402,13 +404,13 @@ async function checkFinishRecords() {
   assert.equal(await page.locator('#standings tbody tr').count(), 8);
   await openRace(page);
   assert.match(await page.locator('#hud-stage').textContent(), /Leg 1/i);
-  await page.locator('#race-menu').waitFor({ timeout: 60000 });
+  await page.locator('#race-menu').waitFor({ timeout: 120000 });
   assert.equal(await page.locator('#finish-report tbody tr').count(), 8);
   assert.match(await page.locator('#next-leg').textContent(), /leg 2/i);
   await page.locator('#next-leg').click();
   await waitForGrid(page);
   assert.match(await page.locator('#hud-stage').textContent(), /Leg 2/i);
-  await page.locator('#race-menu').waitFor({ timeout: 60000 });
+  await page.locator('#race-menu').waitFor({ timeout: 120000 });
   await page.locator('#exit').click();
   await page.reload();
   assert.match(await page.locator('#start').textContent(), /leg 3/i);

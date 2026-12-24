@@ -381,6 +381,8 @@ export async function startRace({
       const reach = Math.max(6.2, 6.5 * canvas.clientHeight / canvas.clientWidth);
       photo = { turn: 0.65, rise: 0.13, reach, shot: { still: true, eye: {}, target: {}, fov: 38, blur: 0 } };
       replay.film.next();
+      // Frame it now: the save button may be faster than the next free frame.
+      drawReplay(0, 0);
     }
     fingers.clear();
     (photo ? sound.suspend() : sound.resume()).catch(() => {});
@@ -522,6 +524,7 @@ export async function startRace({
   }
   function loop(now) {
     frame = requestAnimationFrame(loop);
+    if (view.busy()) return;
     const delta = Math.max(0, (now - last) / 1000);
     last = now;
     readInputs(delta);
