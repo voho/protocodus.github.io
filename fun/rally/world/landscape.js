@@ -77,6 +77,8 @@ export function* buildGroundSteps(ctx) {
     aerial = texture('relief-ortho', true);
   ground.onBeforeCompile = (shader) => {
     shader.uniforms.surfaceRange = ctx.surfaceReliefRange;
+    shader.uniforms.uCarWake = ctx.carWake;
+    shader.uniforms.uTrample = ctx.trample.uniform;
     shader.uniforms.uWindTime = ctx.windTime;
     shader.uniforms.soilReliefMap = { value: soilRelief };
     shader.uniforms.woodsMap = { value: woods };
@@ -99,7 +101,7 @@ export function* buildGroundSteps(ctx) {
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform float surfaceRange, uWindTime; uniform sampler2D soilReliefMap, woodsMap, orthoMap, sedimentMap, groundMixMap, lowMeadowMap, dryPastureMap, gravelMap, rockFloor; varying float vWear; varying vec4 vMeadow; varying float vMargin; varying float vPlinth; varying float vRockFoot; varying vec4 vLandData; varying float vSlope; varying vec3 vWorldPos;',
+        '#include <common>\nuniform float surfaceRange, uWindTime; uniform sampler2D soilReliefMap, woodsMap, orthoMap, sedimentMap, groundMixMap, lowMeadowMap, dryPastureMap, gravelMap, rockFloor; varying float vWear; varying vec4 vMeadow; varying float vMargin; varying float vPlinth; varying float vRockFoot; varying vec4 vLandData; varying float vSlope; varying vec3 vWorldPos;\nuniform vec4 uCarWake;\n' + ctx.trample.glsl,
       )
       .replace(
         '#include <map_fragment>',
@@ -187,6 +189,8 @@ export function* buildGroundSteps(ctx) {
         }
         soilCover=max(max(max(wooded*(.69+.28*duff),worn),outcrop),max(max(bare*.47,swept),max(drip,rockSkirt*.76)));
         vec3 distant=vLandData.w > 0.001 ? texture2D(orthoMap, vLandData.xy).rgb * (0.90 + 0.20 * fine.g) : covered;
+        // Wheels bruise the turf and press soil up between the blades.
+        covered=mix(covered,covered*vec3(.52,.44,.36),trampled(vWorldPos.xz));
         diffuseColor.rgb*=mix(covered,distant,vLandData.w) * cloudDapple;
       }`,
       )

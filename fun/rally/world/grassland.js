@@ -257,18 +257,20 @@ const turfGrowth = `
         h=min(h*1.7,.075+.085*fract(bladeRoot.z*37.7))*(1.-smoothstep(keep-.05,keep,bladeRoot.z))
           *(1.-smoothstep(26.,40.,distanceToEye));`;
 
-function leafMaterial(wind, carWake, advanced = false, turf = false) {
+function leafMaterial(wind, carWake, trample, advanced = false, turf = false) {
   const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   material.customProgramCacheKey = () => `grass ${advanced} ${turf}`;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.grassTime = wind;
     shader.uniforms.uCarWake = carWake;
+    shader.uniforms.uTrample = trample.uniform;
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
         `#include <common>
         ${patchShader}
-        uniform vec4 uCarWake;`,
+        uniform vec4 uCarWake;
+        ${trample.glsl}`,
       )
       .replace(
         '#include <beginnormal_vertex>',
@@ -277,6 +279,8 @@ function leafMaterial(wind, carWake, advanced = false, turf = false) {
         vec2 seed=vec2(fieldCell.w,fieldColor.w);
         ${bladeBase}
         ${turf ? turfGrowth : bladeGrowth}
+        float crushed=trampled(worldBase);
+        h*=1.-.86*crushed;
         ${bladeFrame}
         float gust=sin(worldBase.x*.14+worldBase.y*.063+grassTime*1.56)
              +.36*sin(worldBase.y*.22-worldBase.x*.037+grassTime*2.14);
@@ -288,7 +292,7 @@ function leafMaterial(wind, carWake, advanced = false, turf = false) {
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
-        vColor.rgb*=(0.94+0.14*smoothstep(-0.7,1.0,gust)*min(1.,position.y));
+        vColor.rgb*=(0.94+0.14*smoothstep(-0.7,1.0,gust)*min(1.,position.y))*(1.-.55*crushed);
         float widen = 1.0 + ${turf ? 'smoothstep(5., 26., distanceToEye) * 2.2' : 'smoothstep(18., 112., distanceToEye) * 2.5'};
         vec2 bend=orientation*(position.xz*widen)*clamp(h*3.1,.8,1.8);
         vec2 wiggle=(vec2(.062,.025)*gust+vec2(.040,.012))*h*position.y*position.y;
@@ -368,8 +372,8 @@ export function* placeGrasslandSteps(ctx) {
     ground = yield* grassSurfaceSteps(ctx);
   yield* layFarmDrives(ctx, ground);
   ctx.drivingGround = ground;
-  const material = leafMaterial(ctx.windTime, ctx.carWake, Boolean(ctx.caps?.advanced)),
-    turfMaterial = leafMaterial(ctx.windTime, ctx.carWake, Boolean(ctx.caps?.advanced), true),
+  const material = leafMaterial(ctx.windTime, ctx.carWake, ctx.trample, Boolean(ctx.caps?.advanced)),
+    turfMaterial = leafMaterial(ctx.windTime, ctx.carWake, ctx.trample, Boolean(ctx.caps?.advanced), true),
     farMat = farTuftMaterial(ctx.windTime),
     prototypes = [null, bladesPerCell(1), bladesPerCell(2)],
     turfPrototypes = [null, turfPerCell(1), turfPerCell(2)],

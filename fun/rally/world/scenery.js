@@ -3,6 +3,7 @@ import { buildCzechReliefSteps } from './relief.js';
 import { buildGroundSteps, buildRoadSteps } from './landscape.js';
 import { placeGrasslandSteps } from './grassland.js';
 import { createKnocked } from './knocked.js';
+import { trampledGrass } from './trample.js';
 import { placeBrookSteps } from './brook.js';
 import { placeLandmarksSteps } from './structures.js';
 import { plantStageSteps } from './vegetation.js';
@@ -132,6 +133,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
     windTime: { value: 0 },
     mirror: { value: 0 },
     carWake: { value: new THREE.Vector4(0, -1000, 0, 0) },
+    trample: trampledGrass(),
     sun,
     sunDirection,
   };
@@ -670,6 +672,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
     updateCarWake(state) {
       const s = Math.min(1, Math.hypot(state?.speed || 0, state?.sideSpeed || 0) / 38);
       ctx.carWake.value.set(state?.x || 0, state?.y ?? -1000, state?.z || 0, s);
+      if (state) ctx.trample.update(state);
     },
     get crowdHeard() { return crowd.heard; },
     get roadsideReflections() { return ctx.roadsideReflections; },
@@ -797,6 +800,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
     dispose() {
       if (disposed) return;
       disposed = true;
+      ctx.trample.dispose();
       if (route.contactAt === ctx.drivingGround) delete route.contactAt;
       loader.abort();
       skyLoading.abort();
