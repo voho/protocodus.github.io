@@ -5,6 +5,8 @@
    Each instrument is worked out once, as a short recording, and a note is
    that recording played faster or slower. The context opens on the first
    gesture, as browsers require, and sleeps while the page is hidden. */
+import { fallAt } from './themes.js';
+
 const STORAGE_KEY = 'puzzle-sound';
 const MODES = ['all', 'effects', 'off'];
 
@@ -46,6 +48,8 @@ MUSIC.spooky.cry = [['triangle', 520, 780, 0.12, 0.26, 0], ['triangle', 780, 430
 const frequency = (midi) => 440 * 2 ** ((midi - 69) / 12);
 /* The music slows down towards the evening and the night, and is brisk on a golden board. */
 const CALM = [1, 0.93, 0.84, 1.08];
+/* Rain on leaves and roofs takes the place of a world's own murmur. */
+const RAIN_BED = ['bandpass', 2400, 0.05, 0.13];
 /* The music plays on for this long after the last move. */
 const PLAY_ON = 120;
 
@@ -55,7 +59,7 @@ export function createSound(storageKey) {
     const saved = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(`${storageKey}-sound`);
     if (MODES.includes(saved)) mode = saved;
   } catch { /* private mode */ }
-  let world = MUSIC.jungle, calm = 1;
+  let world = MUSIC.jungle, calm = 1, raining = false;
   let context = null, effects = null, music = null, echo = null, bed = null;
   let noiseBuffer = null, padBuffer = null;
   const recordings = new Map();
@@ -241,7 +245,7 @@ export function createSound(storageKey) {
   }
   function layBed() {
     bed?.stop();
-    const [type, pitch, loudness, pace] = world.bed;
+    const [type, pitch, loudness, pace] = raining ? RAIN_BED : world.bed;
     const source = context.createBufferSource(), filter = context.createBiquadFilter(), level = context.createGain();
     const swell = context.createOscillator(), depth = context.createGain();
     source.buffer = noiseBuffer;
@@ -311,10 +315,13 @@ export function createSound(storageKey) {
     },
     unlock() { if (mode !== 'off' && ensure()) startMusic(); },
     setWorld(name, hour = 0) {
+      const before = world, wasRaining = raining;
       calm = CALM[hour];
-      if (world === MUSIC[name]) return;
       world = MUSIC[name];
-      if (timer) { layBed(); tick = 0; }
+      raining = fallAt(name, hour)?.kind === 'rain';
+      if (!timer) return;
+      if (world !== before || raining !== wasRaining) layBed();
+      if (world !== before) tick = 0;
     },
     /* How full the board is, 0 to 1. */
     setFullness(value) { fullness = value; },

@@ -1,6 +1,6 @@
 // Run with: node fun/shared/tests/theme-check.mjs
 import assert from 'node:assert/strict';
-import { THEMES, dailySeed } from '../themes.js';
+import { THEMES, dailySeed, fallAt } from '../themes.js';
 import { generate as zipper } from '../../zipper/js/puzzle.js';
 import { generate as patcher } from '../../patcher/js/puzzle.js';
 
@@ -41,6 +41,9 @@ for (const name of names) {
   }
 }
 
+assert.equal(fallAt('jungle', 1).kind, 'rain');
+assert.equal(fallAt('jungle', 0), undefined, 'mornings are dry');
+assert.equal(fallAt('ocean', 1), undefined, 'it does not rain under water');
 const today = dailySeed(new Date(2026, 9, 24, 23, 59));
 assert.equal(today, 'day20261024', 'Daily seeds use the local calendar date');
 assert.equal(dailySeed(new Date(2026, 9, 25, 0, 0)), 'day20261025', 'Daily seed changes at local midnight');

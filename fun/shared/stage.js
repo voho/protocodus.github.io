@@ -6,6 +6,8 @@ import * as THREE from 'three';
 import { createBloom, canRenderHalfFloat } from './bloom.js';
 import { createBursts } from './particles.js';
 import { createScenery } from './scenery.js';
+import { createFall } from './weather.js';
+import { fallAt } from './themes.js';
 import { createBuddy } from './creatures.js';
 
 // The table stays aligned with the controls; only the camera leans back.
@@ -438,6 +440,13 @@ export function createStage(canvas, { theme, exposure = 1.1, onPoke }) {
     return { dispose() { stop(); scene.remove(bursts.mesh); stage.afterRender(() => { bursts.mesh.geometry.dispose(); bursts.mesh.material.dispose(); }); } };
   }
 
+  /* Rain or shooting stars; a player who asked for less motion gets none. */
+  function fall(spec) {
+    const falling = createFall(scene, spec, { ground: GROUND + 0.05, sparse: mobile });
+    const stop = stage.onFrame((dt, t) => falling.update(t, unit, halfW, halfD));
+    return { dispose() { stop(); falling.remove(); stage.afterRender(falling.dispose); } };
+  }
+
   /* Fireworks round the board, for a board solved at night and a golden one. */
   const rockets = [];
   let sky = null;
@@ -612,6 +621,8 @@ export function createStage(canvas, { theme, exposure = 1.1, onPoke }) {
       for (const spec of [...theme.ambient, ...(theme.hour === 2 ? [FIREFLIES] : theme.hour === 3 ? [GLITTER] : [])]) {
         weather.push(spec.kind === 'sparks' ? sparkShower(spec) : pointsCloud(spec));
       }
+      const falling = !reduced && fallAt(theme.world, theme.hour);
+      if (falling) weather.push(fall(falling));
       stage.wake(1);
     },
     /* Compile the shaders in the background, while the page still shows that
