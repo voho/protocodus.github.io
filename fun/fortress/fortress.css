@@ -390,6 +390,9 @@ body:has(.end-replay:not([hidden])) #aim-hint { visibility: hidden; }
 .pips i { width: .55rem; height: .55rem; rotate: 45deg; background: #474636; border: 1px solid #7d7252; }
 .pips .won { background: #ffd166; }
 #result { width: min(29rem,calc(100% - 1.6rem)); text-align: center; }
+/* The report opens in the middle of a battle. A shot already on its way to the field must not press a button. */
+#result[open] .dialog-inner { animation: report-shield .7s step-end !important; }
+@keyframes report-shield { from { pointer-events: none; } }
 #result h2 { margin: .3rem 0 .7rem; font-size: 1.7rem; }
 #result[data-outcome="lost"] { border-color: #a4604a; }
 .result-cost b { font: 700 1.25rem var(--mono); color: #ffe3a1; }

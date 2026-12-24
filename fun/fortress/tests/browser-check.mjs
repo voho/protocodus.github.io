@@ -627,7 +627,11 @@ async function checkCampaign(browser, errors) {
 
 // Fire at where each orc stood until the siege is won or lost.
 async function playOut(page, aims) {
+  const report = page.locator('#result[open]');
   for (let shot = 0; shot < 30; shot++) {
+    if (await report.isVisible()) return;
+    // The last of the gold may only pay for a small stone.
+    if (await page.locator('.ammo[aria-pressed="true"][data-dear]').count()) await page.keyboard.press('1');
     const point = await page.locator('#battlefield').evaluate((canvas, { x, y }) => {
       const pixel = new DOMPoint(x, y).matrixTransform(canvas.getContext('2d').getTransform());
       const rect = canvas.getBoundingClientRect();
@@ -635,10 +639,9 @@ async function playOut(page, aims) {
     }, aims[shot % aims.length]);
     await page.mouse.move(...point);
     await page.mouse.click(...point);
-    if (await page.locator('#result[open]').isVisible()) break;
     await page.waitForTimeout(700);
   }
-  await page.locator('#result[open]').waitFor({ timeout: 25000 });
+  await report.waitFor({ timeout: 25000 });
 }
 
 async function checkRaid(page, map, settled) {
