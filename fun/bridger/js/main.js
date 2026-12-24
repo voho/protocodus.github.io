@@ -4,7 +4,7 @@
 import { randomSeed, hashSeed } from '../../shared/rng.js';
 import { CELL, MATERIALS, VEHICLES, STEP, createSim, memberLength, key } from './physics.js';
 import { memberProblem, pairKey, isAnchor, jointAllowed, attachmentPoints, along, onMember, roadDeck, startMembers, isOld, buildCost, DESIGN_NAMES } from './mission.js';
-import { createView, draw, stressColor, anchorHalfSize, jointRadius, beamWidth, projectTestBridge } from './render.js';
+import { createView, draw, prepareView, stressColor, anchorHalfSize, jointRadius, beamWidth, projectTestBridge } from './render.js';
 import { mirrorMember, mirrorPoint, moveJoint, designText, readDesign } from './edit.js';
 import { openSurvey, hasSurvey, newRiverSeed, dailySeed, levelOf, reshape } from './survey.js';
 import { isWorkshop, workshopSeed } from './workshop.js';
@@ -1118,7 +1118,7 @@ function paintFrame() {
   view = shot.screen;
   const jolt = shake > 0.01 ? { x: Math.sin(time * 71) * shake * 7, y: Math.cos(time * 57) * shake * 6 } : null;
   draw(ctx, labelCtx, {
-    mission, view: shot.view, live: jolt ? joltShot(shot, jolt) : shot.live, screen: shot.screen, base: camera.base,
+    mission, view: shot.view, moving: !!shot.live, live: jolt ? joltShot(shot, jolt) : shot.live, screen: shot.screen, base: camera.base,
     time, theme, scenery, mode, members, roadGaps, sim, parked, particles: effects.list, focus,
     drag: drag?.move ? null : drag, grabbed: drag?.move ? drag : cursor && mode === 'build' ? { at: cursor } : null, mirror, guide: drag ? null : guide,
     opening, celebration: celebration && (celebration.elapsed < effectLength || celebration.launch) ? celebration : null,
@@ -1126,15 +1126,17 @@ function paintFrame() {
     hover: hover?.beam?.broken ? null : hover,
     mark: replay && sim ? replayMark() : mode === 'build' && !hint && members.includes(weak) ? weakMark() : null, touch: drag && pointer?.moved ? pointer.touch : null, bolt, peaks, peakOf: (m) => peaks.get(peakKey(m)),
   });
+  if (camera.coming) prepareView(ctx, camera.base, camera.coming, { mission, scenery, theme });
   if (!picture && !ballast && sim?.car.state === 'driving' && midway(sim.car)) picture = takePicture(canvas, view, mission);
 }
 
 const midway = ({ axles }) => axles[0].x + axles.at(-1).x > mission.left + mission.right;
 
-// Scale up by a hair while shaking, so no edge of the painting shows.
+// Scale up by a hair while shaking, so no edge of the painting shows. The
+// margin follows the shake, or the picture would jump as it starts and ends.
 function joltShot({ live, view: painted }, { x, y }) {
-  const a = (live?.a ?? 1) * 1.02;
-  return { a, x: (live?.x ?? 0) + x - painted.width * 0.01, y: (live?.y ?? 0) + y - painted.height * 0.01 };
+  const more = 1 + 16 * shake / Math.min(painted.width, painted.height), { a, x: lx, y: ly } = live ?? { a: 1, x: 0, y: 0 };
+  return { a: a * more, x: lx * more + x - painted.width * (more - 1) / 2, y: ly * more + y - painted.height * (more - 1) / 2 };
 }
 
 function frame(now) {

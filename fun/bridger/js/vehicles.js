@@ -1,5 +1,5 @@
 /* Vehicles: painted bodies over wheels that each turn on their own, a
-   cyclist drawn from lines, and the lamps they light after dark. */
+   cyclist on a drawn bicycle, and the lamps they light after dark. */
 import { BODIES, SPRITE_AXLES, BODY_COUPLERS } from './physics.js';
 import { image, ready } from './art.js';
 
@@ -42,47 +42,50 @@ function drawTrainCouplings(ctx, view, car) {
 /* The rider's pedals follow the rear wheel. Units are the 100 px/m of the
    bicycle's entry in SPRITE_AXLES, with the rear tyre on the road at 0,0. */
 function drawCyclist(ctx, axles) {
-  const r = 33, base = 110;
+  const r = 33, base = 110, rider = image('cyclist');
   const wheel = (x, angle) => {
-    ctx.strokeStyle = '#23272d'; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(x, -r, r - 2.5, 0, 7); ctx.stroke();
-    ctx.strokeStyle = '#c9cfcb'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(x, -r, r - 6, 0, 7);
-    for (let i = 0; i < 6; i++) {
-      const a = angle + i * Math.PI / 6;
-      ctx.moveTo(x - Math.cos(a) * (r - 6), -r - Math.sin(a) * (r - 6)); ctx.lineTo(x + Math.cos(a) * (r - 6), -r + Math.sin(a) * (r - 6));
+    ctx.strokeStyle = '#1f2226'; ctx.lineWidth = 3.4; ctx.beginPath(); ctx.arc(x, -r, r - 1.7, 0, 7); ctx.stroke();
+    ctx.strokeStyle = '#aeb5b6'; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.arc(x, -r, r - 4, 0, 7); ctx.stroke();
+    ctx.strokeStyle = 'rgba(214, 220, 220, 0.75)'; ctx.lineWidth = 0.6; ctx.beginPath();
+    for (let i = 0; i < 9; i++) {
+      const a = angle + i * Math.PI / 9, dx = Math.cos(a) * (r - 4), dy = Math.sin(a) * (r - 4);
+      ctx.moveTo(x - dx, -r - dy); ctx.lineTo(x + dx, -r + dy);
     }
     ctx.stroke();
+    ctx.fillStyle = '#4b5054'; ctx.beginPath(); ctx.arc(x, -r, 3, 0, 7); ctx.fill();
   };
-  const limb = (color, width, ...points) => {
-    ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = ctx.lineJoin = 'round';
-    ctx.beginPath(); points.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke();
+  // A tube is dark along its edge and catches the light along its top.
+  const tube = (color, width, ...points) => {
+    ctx.lineCap = ctx.lineJoin = 'round';
+    for (const [style, w, up] of [['#1d1a20', width + 1, 0], [color, width, 0], ['rgba(255, 255, 255, 0.35)', width * 0.3, width * 0.22]]) {
+      ctx.strokeStyle = style; ctx.lineWidth = w;
+      ctx.beginPath(); points.forEach(([x, y], i) => (i ? ctx.lineTo(x, y - up) : ctx.moveTo(x, y - up))); ctx.stroke();
+    }
   };
-  const turn = axles[1].angle * 0.55, crank = [48, -28], hip = [30, -96], pedal = (a) => [crank[0] + Math.cos(a) * 15, crank[1] + Math.sin(a) * 15];
-  const knee = ([x, y]) => {
-    const dx = x - hip[0], dy = y - hip[1], d = Math.hypot(dx, dy), h = Math.sqrt(Math.max(0, 42 ** 2 - d * d / 4));
-    return [hip[0] + dx / 2 + dy / d * h, hip[1] + dy / 2 - dx / d * h];
+  // The legs turn slower than the wheels. The sheet holds the far half of the
+  // rider and then the near half, 24 crank angles each, at 100 px per metre.
+  const TURN = Math.PI * 2, turn = axles[1].angle * 0.55, at = ((turn / TURN % 1 + 1) % 1) * 24, crank = [48, -28];
+  const half = (near) => {
+    if (!ready(rider)) return;
+    const w = rider.width / 12, h = rider.height / 4, frame = Math.round(at) % 24;
+    ctx.drawImage(rider, frame % 12 * w, (Math.floor(frame / 12) + near * 2) * h, w, h, 11, -182, w, h);
   };
-  const leg = (a, trouser, shoe) => { const p = pedal(a), k = knee(p); limb(trouser, 11, hip, k, p); limb(shoe, 8, [p[0] - 5, p[1] + 1], [p[0] + 9, p[1] + 1]); };
-  leg(turn + Math.PI, '#27465a', '#6b3224');
+  const pedal = (a) => {
+    const x = crank[0] + Math.cos(a) * 15, y = crank[1] + Math.sin(a) * 15;
+    tube('#8d9395', 2.4, crank, [x, y]); tube('#2a2c30', 2.6, [x - 5, y + 1], [x + 5, y + 1]);
+  };
+  pedal(turn + Math.PI);
+  half(0);
   wheel(0, axles[1].angle); wheel(base, axles[0].angle);
-  limb('#a83a2b', 4.5, [0, -r], crank, [32, -80], [0, -r]);
-  limb('#d2553c', 5, crank, [92, -74], [32, -76]);
-  limb('#d2553c', 5, [base, -r], [96, -62], [90, -88]);
-  limb('#3a3432', 4, [84, -92], [97, -90], [101, -84]);
-  limb('#3a3432', 7, [20, -86], [38, -85]);
-  leg(turn, '#35607a', '#8d4430');
-  limb('#e3a93f', 23, [32, -103], [50, -134]);
-  limb('#f3c768', 7, [28, -108], [44, -138]);
-  limb('#e3a93f', 9, [53, -136], [72, -112], [93, -93]);
-  limb('#e8b48c', 7, [90, -95], [96, -91]);
-  limb('#e8b48c', 8, [55, -146], [58, -152]);
-  ctx.fillStyle = '#efbf96'; ctx.beginPath(); ctx.ellipse(64, -161, 12, 13, 0.1, 0, 7); ctx.fill();
-  ctx.fillStyle = '#3a2b27'; ctx.beginPath(); ctx.arc(70, -162, 1.9, 0, 7); ctx.fill();
-  ctx.fillStyle = '#d2553c'; ctx.beginPath(); ctx.ellipse(62, -166, 16, 13, -0.06, Math.PI, 0); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = '#f6e3bb'; ctx.fillRect(50, -173, 23, 3);
-  // A scarf in the slipstream.
-  const wave = Math.sin(axles[0].angle * 0.7) * 5;
-  limb('#3c8f9c', 6, [55, -146], [38, -147 + wave], [22, -142 - wave]);
-  ctx.fillStyle = '#fff3c4'; ctx.beginPath(); ctx.arc(103, -88, 4.5, 0, 7); ctx.fill();
+  tube('#234f63', 2.6, [32, -76], [0, -r], crank);
+  tube('#2d6b86', 3.6, [31, -82], crank, [92, -72], [33, -74]);
+  tube('#2d6b86', 3.2, [base, -r], [97, -60], [89, -88]);
+  tube('#33363b', 2.6, [89, -88], [92, -95], [84, -97]);
+  tube('#2a2427', 5, [22, -87], [38, -86]);
+  ctx.strokeStyle = '#6d7375'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.arc(...crank, 7.5, 0, 7); ctx.stroke();
+  pedal(turn);
+  half(1);
+  ctx.fillStyle = '#fff3c4'; ctx.beginPath(); ctx.arc(101, -84, 3.4, 0, 7); ctx.fill();
 }
 
 export function drawVehicle(ctx, view, car, night = false) {

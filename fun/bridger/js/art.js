@@ -2,7 +2,8 @@
 // world reuse its pixels without relying on the browser's decoded-image cache.
 const images = new Map();
 const loading = new Map();
-const vehicleLayers = ['car', 'car-blue', 'car-yellow', 'bus', 'rocket', 'truck', 'loco', 'wagon', 'wheel-road', 'wheel-rail'];
+const people = ['foreman', 'engineer', 'boy', 'girl', 'neighbour', 'teacher', 'grandpa', 'driver'].map(name => `person-${name}`);
+const vehicleLayers = ['car', 'car-blue', 'car-yellow', 'bus', 'rocket', 'truck', 'loco', 'wagon', 'wheel-road', 'wheel-rail', 'cyclist'];
 
 export const image = name => images.get(name);
 export const ready = img => Boolean(img?.width);
@@ -38,7 +39,7 @@ async function load(name) {
 
 /* `progress` hears the share of finished files, from 0 to 1. */
 export function preloadArt(themes, progress) {
-  const names = new Set([...vehicleLayers, ...themes.flatMap(theme => [theme.sky, theme.rock])]);
+  const names = new Set([...vehicleLayers, ...people, ...themes.flatMap(theme => [theme.sky, theme.rock])]);
   let done = 0;
   return Promise.all([...names].map(async name => {
     if (!images.has(name)) {
