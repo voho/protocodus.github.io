@@ -7,6 +7,7 @@ import { createCampaign, beginLevel, update, buyUpgrade, upgradeCost, UPGRADES, 
 import { PERKS, perkInfo, perkRank } from './perks.js';
 import { contractInfo, signContract } from './contracts.js';
 import { FRAMES } from './frames.js';
+import { MEDALS, MEDAL_CREDITS, readRecord, earnedMedals, countEvent } from './medals.js';
 import { SIGNATURE_WARNING } from './guardians.js';
 import { STRIKE_WARNING, STRIKE_RADIUS } from './hazards.js';
 import { isDormant, createDirector, checkpointWave } from './waves.js';
@@ -465,6 +466,7 @@ function launch(level = 0, checkpoint = null, persist = true, fromCheckpoint = f
   selected = environmentIndex(level);
   state = createCampaign(level, checkpoint, selectedDifficulty, checkpoint ? 0 : freshSalt());
   state.startLevel = checkpoint?.startLevel ?? level;
+  if (persist && !checkpoint) state.credits = MEDAL_CREDITS * earnedMedals(pilotRecord).length;
   state.width = W; state.height = H; beginLevel(state, level);
   if (fromCheckpoint && checkpoint?.checkpoint) resumeFromCheckpoint(state, checkpoint.checkpoint, checkpoint.director?.objectives);
   world.setWorld(level, sectorSeed(level)); warmFleet(level); fx.reset(); feedback.reset(state); keys.clear(); previousScroll = 0; $('boss-hud').hidden = true;
@@ -476,7 +478,7 @@ function launch(level = 0, checkpoint = null, persist = true, fromCheckpoint = f
 }
 
 function returnToMenu() {
-  autosave(); recordBestScore();
+  autosave(); recordBestScore(); savePilotRecord(); renderMedals();
   state = null; activeCampaign = false; fx.reset(); feedback.reset(state); selectWorld(selected); setScreen('menu');
   $('announcement').hidden = true; $('boss-hud').hidden = true; refreshContinue();
   $(campaign.run ? 'continue-button' : 'launch-button').focus({ preventScroll: true });
@@ -928,11 +930,28 @@ function soundVariant(e) {
   if (e.type === 'strike') return e.kind;
   return e.weapon || e.label;
 }
+// Campaign, practice, gauntlet and daily flights all count towards the record.
+let pilotRecord = readRecord((() => { try { return JSON.parse(localStorage.getItem('tyran-record')); } catch { return null; } })());
+function savePilotRecord() { try { localStorage.setItem('tyran-record', JSON.stringify(pilotRecord)); } catch { /* optional */ } }
+function countMedals(event) {
+  const earned = countEvent(pilotRecord, event, state);
+  for (const medal of earned) announce('Medal earned', medal.name, `${medal.text}. New campaigns start with $${MEDAL_CREDITS} more.`, 3, true);
+  if (earned.length) audio.effect('objective');
+  if (earned.length || event.type === 'hangar' || event.type === 'victory') savePilotRecord();
+}
+function renderMedals() {
+  setText($('medal-count'), `${earnedMedals(pilotRecord).length} / ${MEDALS.length}`);
+  $('medal-list').innerHTML = MEDALS.map(({ icon, name, text, count, goal }) => {
+    const reached = Math.min(goal, pilotRecord[count]), done = reached >= goal;
+    return `<li class="medal" data-earned="${done}"><span class="medal-icon" aria-hidden="true">${icon}</span><strong>${name}</strong><span>${text}</span>${goal > 1 ? `<span class="medal-bar" aria-hidden="true"><i style="--bar:${100 * reached / goal}%"></i></span><small>${number(reached)} / ${number(goal)}</small>` : `<small>${done ? 'Earned' : 'Not yet'}</small>`}</li>`;
+  }).join('');
+}
 function processEvents() {
   const events = state.events.length ? state.events.splice(0) : state.events;
   let checkpoint = null;
   for (const e of events) {
     if (e.type === 'checkpoint') checkpoint = e;
+    countMedals(e);
     fx.emit(e);
     const sound = e.type === 'pickup' && (e.bonus === 'power' || e.bonus === 'drone') ? e.bonus : e.type;
     const soundSize = e.type === 'shot' ? (state.players[e.player || 0]?.power || 0) : (e.size ?? e.wave);
@@ -1929,11 +1948,15 @@ on('touch-assist-toggle', toggleTouchAssist);
 on('pause-touch-assist-toggle', toggleTouchAssist);
 on('fullscreen-toggle', async () => { try { if (document.fullscreenElement) await document.exitFullscreen(); else await document.documentElement.requestFullscreen(); } catch { $('fullscreen-toggle').title = 'Fullscreen is unavailable in this browser'; } });
 function closeHelp() { $('help-screen').hidden = true; requestFrame(); if (helpPaused && scene === 'pause') pause(); else helpFocus?.focus({ preventScroll: true }); helpPaused = false; }
-on('help-button', () => {
+function openManual(section = null) {
+  renderMedals();
   helpFocus = document.activeElement; helpPaused = scene === 'playing'; if (helpPaused) pause();
   // Arrows/WASD scroll the manual; Enter/Space or Escape return to the menu.
   $('help-screen').hidden = false; $('help-screen').scrollTop = 0; $('help-screen').focus();
-}); on('help-close', closeHelp);
+  section?.scrollIntoView();
+}
+on('help-button', () => openManual()); on('medals-button', () => openManual($('manual-medals'))); on('help-close', closeHelp);
+renderMedals();
 
 $('world-list').innerHTML = WORLDS.map((w, i) => `<button class="world-card ${i === 0 ? 'active' : ''}" data-world="${i}" data-analytics-cta="tyran_sector_${w.id}" data-analytics-action="select_sector" aria-pressed="${i === 0}" aria-label="Preview sector ${i + 1}: ${w.name}" style="--world-color:${w.color || w.accent}"><span class="world-number">${String(i + 1).padStart(2, '0')}</span><span class="world-name">${w.name}</span><span class="world-type">${w.subtitle || w.id}</span><span class="world-orbit" aria-hidden="true"></span></button>`).join('');
   $('world-list').addEventListener('click', event => { const button = event.target.closest('button[data-world]'); if (button) { document.body.dataset.preview = 'true'; selectWorld(Number(button.dataset.world)); } });

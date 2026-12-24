@@ -42,6 +42,7 @@
   <link rel="modulepreload" href="./guardians.js">
   <link rel="modulepreload" href="./daily.js">
   <link rel="modulepreload" href="./frames.js">
+  <link rel="modulepreload" href="./medals.js">
   <link rel="modulepreload" href="./hints.js">
   <link rel="modulepreload" href="./interface-navigation.js">
   <link rel="modulepreload" href="./objective-tracker.js">
@@ -186,6 +187,7 @@
     <header class="menu-corner menu-corner-top">
       <a class="back-link" href="/fun/" data-analytics-cta="menu_exit_games" data-analytics-action="exit_game"><span aria-hidden="true">←</span> All games</a>
       <div class="menu-utilities">
+        <button class="utility-button" id="medals-button" type="button" data-analytics-cta="menu_medals" data-analytics-action="help" aria-label="Medals" title="Medals"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M8 3h8l-2 6h-4L8 3Z"/><circle cx="12" cy="15" r="6"/><path d="m12 12 1 2 2 .3-1.5 1.4.4 2.1-1.9-1-1.9 1 .4-2.1L9 14.3l2-.3 1-2Z"/></svg><span>Medals</span> <b id="medal-count">0 / 12</b></button>
         <button class="utility-button" id="sound-toggle" type="button" data-analytics-cta="menu_sound_toggle" data-analytics-action="sound" aria-label="Toggle sound" aria-pressed="true" title="Toggle sound"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m11 5-5 4H3v6h3l5 4V5Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span id="sound-label">Sound on</span></button>
         <button class="utility-button icon-only" id="fullscreen-toggle" type="button" data-analytics-cta="menu_fullscreen_toggle" data-analytics-action="fullscreen" aria-label="Toggle fullscreen" title="Toggle fullscreen"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       </div>
@@ -347,6 +349,11 @@
         <p><strong>Contracts.</strong> The shop offers three handicaps for the next sector, such as faster enemy fire or half your hull. Sign one, or none. It pays extra credits when you clear the sector, and a retry keeps it.</p>
         <p><strong>Hangar.</strong> Buy weapons, drones, nova charges, reserve ships and permanent upgrades. Fire rate and Fire power each offer six 2% steps. After ten worlds, keep your equipment and enter a harder cycle with greater rewards.</p>
         <p><strong>Saves.</strong> Campaigns autosave in this browser. Practice keeps your campaign save intact.</p>
+      </section>
+      <section class="manual-section" id="manual-medals" aria-labelledby="manual-medals-title">
+        <h3 id="manual-medals-title">Medals</h3>
+        <p>Every flight counts, practice included. Each medal adds $50 to every new campaign.</p>
+        <ul class="medal-list" id="medal-list"></ul>
       </section>
     </article>
   </section>

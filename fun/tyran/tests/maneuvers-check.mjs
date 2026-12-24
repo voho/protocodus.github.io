@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createCampaign, update, spawnEnemy, killEnemy, hurtPlayer, choosePerk, beginLevel, buyGear, sectorClearBonus, GAUNTLET, GAUNTLET_GUARDIANS, primaryStats, dashCooldown, overdriveTime, PRIMARIES, MAX_POWER, PLAYER_SPEED, DASH_TIME, OVERDRIVE_FULL, OVERDRIVE_SLOW } from '../sim.js';
 import { dailyFlight, recordDaily } from '../daily.js';
+import { readRecord, countEvent, earnedMedals } from '../medals.js';
 import { nextHint } from '../hints.js';
 import { signContract } from '../contracts.js';
 import { PERKS, draftPerks, normalizePerks } from '../perks.js';
@@ -183,6 +184,15 @@ check('secondary guns are bought once, equipped and kept', () => {
   const saved = JSON.parse(serializeRun(s, {})), restored = restoreRun(JSON.stringify(saved)).state;
   assert.equal(restored.secondary, 'gravity'); assert.equal(restored.bullets.find(b => b.pull)?.absorbed, 0, 'a well in flight survives');
   saved.state.secondary = 'beam'; assert.equal(restoreRun(JSON.stringify(saved)).state.secondary, 'plasma', 'an unowned gun is not granted');
+});
+check('medals count kills, clears and contracts once', () => {
+  const record = readRecord({ kills: 999, aces: -4, tanks: 'x' }), s = { level: 9 };
+  assert.equal(record.aces, 0); assert.equal(record.tanks, 0);
+  const kill = { type: 'explosion', shipType: 1, cause: 'shot' };
+  assert.deepEqual(countEvent(record, { ...kill, cause: 'clear' }, s), []);
+  assert.deepEqual(countEvent(record, kill, s).map(medal => medal.id), ['hunter']); assert.deepEqual(countEvent(record, kill, s), []);
+  assert.deepEqual(countEvent(record, { type: 'hangar', rank: 'S', contract: 'storm' }, s).map(medal => medal.id), ['wings', 'horizon']);
+  assert.equal(record.contracts, 1); assert.equal(record.sRanks, 1); assert.equal(earnedMedals(record).length, 3);
 });
 check('ships are bought once and trade hull, speed and dashes', () => {
   const s = createCampaign(0); const start = { hull: s.players[0].maxHull, dash: dashCooldown(s) };

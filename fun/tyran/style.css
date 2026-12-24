@@ -514,3 +514,14 @@ body[data-scene=end] #end-screen{backdrop-filter:none}
 #ship-list .weapon-readout{grid-template-columns:repeat(3,auto)}
 #ship-list .weapon-bars{align-content:start}
 @media(min-width:761px){#ship-list{grid-template-columns:repeat(3,minmax(0,1fr))}}
+/* Medals: a grid at the end of the flight manual. */
+#manual-medals{scroll-margin-top:72px}
+#medals-button b{font-weight:600;color:var(--orange)}
+.medal-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;margin:22px 0 0;padding:0;list-style:none}
+.medal{display:grid;grid-template-columns:44px 1fr;column-gap:12px;align-content:start;padding:14px;border:1px solid #c8dcc41f;background:#b4d7b206;font-size:14px;line-height:1.45;color:#8fa596}
+.medal strong{font-size:16px;color:#aebfb2}.medal>:not(.medal-icon){grid-column:2}
+.medal-icon{grid-row:1/span 4;width:44px;height:44px;display:grid;place-items:center;border:1px solid #c8dcc42e;border-radius:50%;font-size:19px;color:#5f7468}
+.medal[data-earned=true]{border-color:#ffd37a55;background:#ffd37a0b}.medal[data-earned=true] strong{color:#f6ecd2}
+.medal[data-earned=true] .medal-icon{border-color:#ffd37a;color:#1a1206;background:radial-gradient(circle at 34% 28%,#fff3cd,#ffd37a 45%,#a8701f);box-shadow:0 0 18px #ffd37a3d}
+.medal-bar{height:3px;margin-top:8px;background:#c8dcc41f}.medal-bar i{display:block;height:100%;width:var(--bar);background:#ffd37a}
+.medal small{margin-top:4px;font-size:12px}

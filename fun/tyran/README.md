@@ -64,6 +64,8 @@ All successful primary, plasma and nova volleys divert reactor power from shield
 
 **Contracts.** The shop offers three of six handicaps for the next sector: twice the strikes, tougher hulls, faster rounds, half a hull, no Nova charges or no shield recharge. Signing one is optional. It pays 60% to 120% of the sector clear bonus on top when the sector is cleared, and a retry keeps it.
 
+**Medals** (`medals.js`). Twelve medals read from one lifetime record of kills, guardians, sector clears, ranks and special flights, kept in `tyran-record`. Every flight counts, and each medal adds 50 credits to the start of every new campaign. The menu's Medals button opens the list at the end of the flight manual.
+
 **Tips.** During the first sector of a first campaign, four short notices explain fire, dash, the secondary gun and Nova at the moment each one helps. A control the pilot already uses gets no notice, and each notice shows once per browser (`tyran-hints`).
 
 **Shields against weapons.** Each weapon class meets an enemy barrier differently: Pulse (and drones) strips it at 1.5×, Plasma overloads it at 1.25×, Scatter pellets glance off at 0.65× and Lance needles push 40% of every hit straight through to the hull. Overflow past a breaking barrier returns to raw hull damage; novas and chains stay neutral. Barrier hits show a bright flare for strong fire, dull sparks for resisted fire and a hot exit spark for piercing needles; a breaking barrier shatters. The pilot's shield stops energy rounds and beams completely, but kinetic impacts (rams, meteors, mines and bombs) push 30% of their damage through it. When a hit collapses the shield, it vents a pulse that clears hostile rounds within 140 units and then reboots 0.5 seconds later than after an ordinary hit; the HUD and a chime report it coming back online. A hostile round that skims within 22 units of the hull without striking it grazes the ship for 3 fire energy and a little score (once per round, never under a launch shield or invulnerability); the flight report counts grazes and quick successions tick upward in pitch.
@@ -162,6 +164,7 @@ The city sector trims its blocks with neon and runs two-way traffic along every 
 | `perks.js` | Campaign modifications: catalogue, ranks and the salted three-way offer |
 | `guardians.js` | The ten guardians' signature attacks and their warning time |
 | `hazards.js` | Environmental strikes: which environments have them, their schedule and warning time |
+| `medals.js` | Lifetime record and the medals read from it |
 | `frames.js` | The three pilot ships: cost, multipliers and artwork |
 | `contracts.js` | Optional handicaps for the next sector: catalogue, pay and the salted three-way offer |
 | `daily.js` | The daily flight: loadout from the UTC date, best score and streak |

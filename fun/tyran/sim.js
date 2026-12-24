@@ -1397,7 +1397,7 @@ export function killEnemy(s, e, cause = 'shot') {
     if (e.role === 'convoy') s.stats.convoys = (s.stats.convoys || 0) + 1;
     if (HAZARD_ROLES.has(e.role) && cause !== 'ram') s.stats.hazards = (s.stats.hazards || 0) + 1;
   }
-  s.events.push({ type: 'explosion', x: e.x, y: e.y, size: e.radius * 1.3 * s.comboBlast, boss: e.boss, value: reward * multiplier, shipType: e.type, blast: s.comboBlast, dive: diving, midboss: e.role === 'midboss', cause,
+  s.events.push({ type: 'explosion', x: e.x, y: e.y, size: e.radius * 1.3 * s.comboBlast, boss: e.boss, value: reward * multiplier, shipType: e.type, blast: s.comboBlast, dive: diving, midboss: e.role === 'midboss', role: e.role, cause,
     vx: (e.vx || 0) + (e.blastVx || 0), vy: (e.vy || 0) + (e.blastVy || 0) });
   if (chain >= 2) s.events.push({ type: 'combo', x: e.x, y: e.y, combo: chain, label: s.comboLabel, damageBoost: s.comboDamage, blastBoost: s.comboBlast, time: s.comboTime });
   if (e.challenge && s.challenge) s.challenge.hits++;
@@ -1505,9 +1505,10 @@ function finishSector(s) {
   if (s.gauntlet) s.gauntlet.time += s.time;
   if (s.daily || (s.gauntlet && s.level + 1 >= GAUNTLET_GUARDIANS)) { s.status = 'victory'; s.events.push({ type: 'victory' }); return; }
   const contractPay = Math.round(bonus * (contractInfo(s.contract)?.pay || 0));
+  const contract = s.contract;
   s.credits += contractPay; s.contract = null;
   s.status = 'hangar'; s.draft = draftPerks(s); s.offers = s.gauntlet ? [] : offerContracts(s);
-  s.events.push({ type: s.status, bonus: bonus + rankBonus + contractPay, rank: rank.grade, rankBonus });
+  s.events.push({ type: s.status, bonus: bonus + rankBonus + contractPay, rank: rank.grade, rankBonus, contract });
 }
 
 /** Restart a lost flight at its checkpoint; objectives already paid stay paid. */

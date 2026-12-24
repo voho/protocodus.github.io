@@ -90,7 +90,7 @@ try {
   await page.locator('#launch-button').click();
   saved = await record(page);
   assert.equal(saved.state.level, 0); assert.equal(saved.state.mode, 1);
-  assert.equal(saved.state.score, 0); assert.equal(saved.state.credits, 0, 'New campaign replaces prior progress');
+  assert.equal(saved.state.score, 0); assert.equal(saved.state.credits, 50, 'New campaign replaces prior progress and pays for the one medal earned');
 
   // Reach a busy single-player flight through the real simulation, then leave to the
   // menu. The automatic checkpoint must include scenery and shared formations.
@@ -177,7 +177,7 @@ try {
   await page.locator('#menu-button').click();
   assert.equal((await record(page)).state.credits, 3456, 'The next checkpoint recovers when storage is available');
   await page.locator('#launch-button').click();
-  assert.equal((await record(page)).state.credits, 0, 'Starting fresh replaces the single saved campaign');
+  assert.equal((await record(page)).state.credits, 50, 'Starting fresh replaces the single saved campaign');
 
   // Use the genuine boss-death event to enter the shop; purchases and loadout
   // selection persist immediately, without any explicit save action.
