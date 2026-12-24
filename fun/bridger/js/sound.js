@@ -4,7 +4,7 @@ import { BURST_AT } from './celebration.js';
 export function createSound() {
   const key = 'bridger-sound';
   let context = null, mix = null, master = null, noiseBuffer = null, engine = null, air = null;
-  let splashBuffer = null, preparation = null;
+  let splashBuffer = null, preparation = null, lastPlop = 0;
   const lastBreak = new Map();
   let enabled = true;
   let deviceUnavailable = false;
@@ -404,6 +404,24 @@ export function createSound() {
       position.pan.value = pan;
       source.connect(volume).connect(position).connect(mix);
       source.start();
+    },
+    /* A piece of wreckage dropping into the river. */
+    plop() {
+      if (!enabled || !context || context.currentTime - lastPlop < 0.09) return;
+      lastPlop = context.currentTime;
+      noise({ duration: 0.16, gain: 0.18, filter: 1500, to: 420, attack: 0.01 });
+      tone({ freq: 210 + Math.random() * 120, to: 520, duration: 0.09, gain: 0.09, at: 0.05 });
+    },
+    /* A boulder: the blow, then its pieces rattling away. */
+    rock() {
+      tone({ freq: 95, to: 34, duration: 0.5, gain: 0.4 });
+      noise({ duration: 0.18, gain: 0.4, filter: 1400, to: 260 });
+      for (let i = 0; i < 6; i++) noise({ duration: 0.07, gain: 0.13 * (1 - i / 7), filter: 1900 - i * 190, to: 500, at: 0.12 + i * 0.075 + Math.random() * 0.04 });
+    },
+    /* The whistle of a boulder on its way down. */
+    rockFall() {
+      tone({ freq: 1250, to: 480, duration: 1.35, gain: 0.07, attack: 0.5 });
+      noise({ duration: 1.35, gain: 0.1, filter: 2600, to: 900, q: 3, type: 'bandpass', attack: 0.7 });
     },
     /* A wreck hitting the ground or the river bed. */
     thud(strength = 1) {

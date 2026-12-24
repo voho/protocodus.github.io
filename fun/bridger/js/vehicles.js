@@ -166,11 +166,13 @@ export function drawLamps(ctx, view, car) {
     if (lamp) {
       const [x, y] = bodyPoint(car, i, lamp), px = view.sx(x), py = view.sy(y), reach = s * (kind === 'loco' ? 9 : kind === 'bike' ? 4 : 7);
       ctx.save(); ctx.translate(px, py); ctx.rotate(angle + 0.05);
-      const beam = ctx.createRadialGradient(0, 0, 0, 0, 0, reach);
-      beam.addColorStop(0, 'rgba(255, 232, 170, 0.62)'); beam.addColorStop(0.3, 'rgba(255, 220, 150, 0.22)'); beam.addColorStop(1, 'rgba(255, 210, 140, 0)');
+      const beam = ctx.createRadialGradient(0, 0, 0, 0, 0, reach), halo = ctx.createRadialGradient(0, 0, 0, 0, 0, s * 0.8);
+      beam.addColorStop(0, 'rgba(255, 232, 170, 0.2)'); beam.addColorStop(0.3, 'rgba(255, 220, 150, 0.09)'); beam.addColorStop(1, 'rgba(255, 210, 140, 0)');
+      halo.addColorStop(0, 'rgba(255, 244, 205, 0.85)'); halo.addColorStop(0.18, 'rgba(255, 228, 160, 0.4)'); halo.addColorStop(1, 'rgba(255, 214, 140, 0)');
+      // Nested cones, so that the edge of the light is soft.
       ctx.fillStyle = beam;
-      ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, reach, -0.16, 0.2); ctx.closePath(); ctx.fill();
-      ctx.beginPath(); ctx.arc(0, 0, s * 0.42, 0, 7); ctx.fill();
+      for (const width of [0.25, 0.5, 0.75, 1]) { ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, reach, -0.18 * width, 0.22 * width); ctx.closePath(); ctx.fill(); }
+      ctx.fillStyle = halo; ctx.fillRect(-s * 0.8, -s * 0.8, s * 1.6, s * 1.6);
       ctx.restore();
     }
     if (tail) {

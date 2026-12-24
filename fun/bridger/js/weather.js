@@ -1,4 +1,4 @@
-/* What a hazard looks like: snow lying on the bridge, wind-driven rain and
+/* What a hazard looks like: falling boulders, snow lying on the bridge, wind-driven rain and
    leaves, and a sky that darkens with a storm. */
 const R = Array.from({ length: 256 }, (_, i) => { const x = Math.sin(i * 91.7 + 47.3) * 24634.6345; return x - Math.floor(x); });
 
@@ -101,4 +101,47 @@ export function drawSnowfall(ctx, width, height, load, time) {
     ctx.fill();
   }
   ctx.globalAlpha = 1;
+}
+
+/* A boulder seen from the front, `r` pixels in radius. */
+const FACETS = [[-0.98, -0.12], [-0.72, -0.74], [-0.1, -1], [0.62, -0.82], [1, -0.2], [0.86, 0.5], [0.3, 0.96], [-0.44, 0.92], [-0.9, 0.42]];
+function drawBoulder(ctx, x, y, r, angle = 0) {
+  const face = (color, ...points) => { ctx.fillStyle = color; ctx.beginPath(); points.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py))); ctx.closePath(); ctx.fill(); };
+  ctx.save();
+  ctx.translate(x, y); ctx.rotate(angle); ctx.scale(r, r);
+  face('#7d756c', ...FACETS);
+  ctx.lineWidth = 0.14; ctx.lineJoin = 'round'; ctx.strokeStyle = '#2b2623'; ctx.stroke();
+  face('#a79d90', FACETS[0], FACETS[1], FACETS[2], [-0.05, -0.35], [-0.5, 0.1]);
+  face('#918779', FACETS[2], FACETS[3], [0.42, -0.2], [-0.05, -0.35]);
+  face('#5f5852', FACETS[5], FACETS[6], FACETS[7], [-0.1, 0.42], [0.5, 0.2]);
+  ctx.restore();
+}
+
+/* Streaks behind it grow with its speed. */
+export function drawFallingRock(ctx, x, y, r, vy, angle) {
+  const length = Math.max(0, -vy) * r * 0.55;
+  if (length > r) {
+    ctx.save(); ctx.lineCap = 'round'; ctx.lineWidth = r * 0.16;
+    for (const [side, share] of [[-0.75, 0.6], [-0.25, 1], [0.3, 0.8], [0.8, 0.5]]) {
+      const from = y - r * 0.7, to = from - length * share, fade = ctx.createLinearGradient(0, from, 0, to);
+      fade.addColorStop(0, 'rgba(255, 246, 226, 0.6)'); fade.addColorStop(1, 'rgba(255, 246, 226, 0)');
+      ctx.strokeStyle = fade; ctx.beginPath(); ctx.moveTo(x + side * r, from); ctx.lineTo(x + side * r, to); ctx.stroke();
+    }
+    ctx.restore();
+  }
+  drawBoulder(ctx, x, y, r, angle);
+}
+
+/* Where boulders will come down, while the bridge is being built. */
+export function drawRockMarks(ctx, view, { hazard, deck, bounds }, cell, time) {
+  const top = Math.max(view.sy(bounds.maxY * cell + 0.8), view.height * 0.2), r = Math.max(9, view.scale * 0.55);
+  ctx.save();
+  for (const gx of hazard.at) {
+    const x = view.sx(gx * cell), end = view.sy(deck) - 8;
+    ctx.setLineDash([3, 8]); ctx.lineDashOffset = -time * 14; ctx.lineCap = 'round';
+    for (const [color, width] of [['rgba(20, 30, 36, 0.5)', 5], ['#ffd469', 2.6]]) { ctx.strokeStyle = color; ctx.lineWidth = width; ctx.beginPath(); ctx.moveTo(x, top + r); ctx.lineTo(x, end); ctx.stroke(); }
+    ctx.setLineDash([]);
+    drawBoulder(ctx, x, top, r, gx);
+  }
+  ctx.restore();
 }

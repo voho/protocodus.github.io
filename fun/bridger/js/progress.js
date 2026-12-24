@@ -30,6 +30,7 @@ export function recordDaily(today, yesterday) {
 
 export const starCount = (seed) => progressOf(seed).stars.filter(Boolean).length;
 export const cleared = (seed) => starCount(seed) > 0;
-/* Two levels past the last cleared ones stay open, so nobody gets stuck. */
-export const unlocked = (levels, index) => index < levels.filter((l) => cleared(l.seed)).length + 3;
+/* Two levels past the last cleared ones stay open, so nobody gets stuck.
+   A link can lead further, and a river crossed that way stays open too. */
+export const unlocked = (levels, index) => cleared(levels[index].seed) || index < levels.filter((l) => cleared(l.seed)).length + 3;
 export const nextLevel = (levels) => levels.find((l, i) => !cleared(l.seed) && unlocked(levels, i)) ?? levels.at(-1);

@@ -11,6 +11,7 @@ import { isWorkshop, workshopSeed } from './workshop.js';
 import { createPlanner } from './planner.js';
 import { LEVELS, REGIONS, SOLID, starsFor } from './journey.js';
 import { cleared, dailyStreak, nextLevel, progressOf, recordDaily, recordResult } from './progress.js';
+import { award, medal } from './badges.js';
 import { advice, nextBeam, stands } from './coach.js';
 import { drawPostcard, savePostcard, takePicture } from './postcard.js';
 import { createAtlas, starRow } from './atlas.js';
@@ -61,7 +62,7 @@ let mode = 'build', sim = null, simClock = 0, resultShown = false, drawnBroken =
 let celebration = null, vehicleGone = false;
 let peaks = new Map(), weak = null, weakAt = 0, weakPulled = false, breakWord = 'Broke first', replay = null, started = false, startedAt = 0;
 let recentSolutions = [], picture = null, opening = null;
-let pointer = null, hover = null, drag = null, focus = null;
+let pointer = null, hover = null, drag = null, focus = null, cursor = null;
 const camera = createCamera(), effects = createEffects();
 let settleTimer = 0, pace = 1, slow = 0, shake = 0, bolt = null, lastBolt = 0;
 let atlas = null, planner = null;
@@ -116,6 +117,7 @@ async function load(nextDifficulty, nextSeed, pushRiver = false, design = '') {
     difficulty = current.difficulty;
     seed = nextSeed;
     recentSolutions = [];
+    cursor = null;
     hint = hintDesigns = null;
     store('difficulty', difficulty);
     const { level } = mission;
@@ -157,6 +159,7 @@ async function load(nextDifficulty, nextSeed, pushRiver = false, design = '') {
         if (m.mat === 'road' && !roads.has(pairKey(m))) continue;
         if (!memberProblem(mission, members, m)) members.push(m);
       }
+      if (saved?.borrowed) borrowed.add(members);
       undoStack = [];
       redoStack = [];
       peaks = new Map();
@@ -224,6 +227,7 @@ function explain() {
   const offers = (mat) => !$(`[data-tool="${mat}"]`).hidden;
   if (weak && breakWord === 'Hit the ship') coach('Why it failed', 'The ship needs more room. The closer a piston pushes to the bank, the further it lifts the road.');
   else if (!built()) coach('Why it failed', 'The road cannot carry this much alone. Draw beams from the red bolts to support it.');
+  else if (weak && breakWord === 'Broke first' && sim?.rocks.length && weakAt < sim.start) coach('Why it failed', 'A rock broke this beam. Use steel under the marks, or join more beams there to share the blow.');
   else if (weak && breakWord === 'Broke first') coach('Why it failed', advice(weak.mat, weakPulled, offers));
   else coach('Why it failed', 'Something stood in the way. Keep level beams at least 4 m above the road.');
 }
@@ -276,7 +280,7 @@ function updateBudget() {
   undoButton.disabled = undoStack.length === 0;
   $('[data-action="redo"]').disabled = redoStack.length === 0;
   $('[data-action="clear"]').disabled = !built();
-  store(`bridge-${seed}`, JSON.stringify({ members: members.map(({ a, b, mat }) => ({ a, b, mat })) }));
+  store(`bridge-${seed}`, JSON.stringify({ borrowed: borrowed.has(members), members: members.map(({ a, b, mat }) => ({ a, b, mat })) }));
 }
 
 /* The first level shows where its two beams go, then points at Go! */
@@ -289,7 +293,7 @@ function updateGuide() {
   }
   guide = hint ?? steps?.find((g) => !members.some((m) => pairKey(m) === pairKey(g))) ?? null;
   $('.go').classList.toggle('urge', !!steps && !guide && !steps[0].mat);
-  $('[data-tool="piston"]').classList.toggle('urge', !!guide?.mat === 'piston' && tool !== 'piston');
+  $('[data-tool="piston"]').classList.toggle('urge', guide?.mat === 'piston' && tool !== 'piston');
 }
 
 function showCost() {
@@ -307,8 +311,8 @@ function showCost() {
 
 // Bridges that came from a solution or a link, and whatever is built from them.
 const borrowed = new WeakSet();
-function commit(next) {
-  if (borrowed.has(members)) borrowed.add(next);
+function commit(next, lent = borrowed.has(members)) {
+  if (lent) borrowed.add(next);
   redoStack.length = 0;
   undoStack.push(members);
   if (undoStack.length > 200) undoStack.shift();
@@ -344,6 +348,7 @@ const HAZARD_NOTES = {
   snow: ({ load }) => `${load < 50 ? 'Light' : 'Heavy'} snow adds ${load} kg to every metre.`,
   wind: () => 'Strong gusts push and lift the bridge.',
   quake: () => 'Earthquakes shake the ground.',
+  rocks: ({ at, mass }) => `${at.length === 1 ? 'A rock' : `${['Two', 'Three', 'Four'][at.length - 2]} rocks`} of ${mass} kg will fall first.`,
 };
 
 /* ---------- geometry for the pointer ---------- */
@@ -537,7 +542,7 @@ function onDown(event) {
   lastTap = null;
   hover = null;
   brief.hidden = true;
-  canvas.setPointerCapture?.(event.pointerId);
+  if (event.pointerType !== 'keys') canvas.setPointerCapture?.(event.pointerId);
   pointer = { id: event.pointerId, x, y, moved: false, previous };
   if (tool === 'erase') return;
   if (tool === 'move') { grabJoint(x, y); return; }
@@ -595,6 +600,7 @@ function updateDrag(px, py) {
 
 function onMove(event) {
   if (trackFinger(event)) return;
+  if (event.pointerType !== 'keys' && cursor) { cancelDrag(); cursor = null; }
   if (!mission || !event.isPrimary || (pointer && pointer.id !== event.pointerId)) return;
   requestFrame();
   const px = event.offsetX, py = event.offsetY;
@@ -661,6 +667,23 @@ function onUp(event) {
     }
   }
   drag = null; focus = null; pointer = null;
+}
+
+/* The keyboard moves a cursor over the grid. Enter picks a beam up there and
+   puts it down, as a pointer would. */
+const ARROWS = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, 1], arrowdown: [0, -1] };
+const keyPointer = () => ({ type: 'keys', pointerType: 'keys', pointerId: -1, isPrimary: true, button: 0, offsetX: view.sx(cursor[0] * CELL), offsetY: view.sy(cursor[1] * CELL) });
+function moveCursor([dx, dy]) {
+  const { minX, maxX, minY, maxY } = mission.bounds;
+  cursor = cursor ? [Math.max(minX, Math.min(maxX, cursor[0] + dx)), Math.max(minY, Math.min(maxY, cursor[1] + dy))] : [0, 0];
+  canvas.focus();
+  onMove(keyPointer());
+}
+function pressCursor() {
+  const held = pointer;
+  if (!held) onDown(keyPointer());
+  if (held || !drag) onUp(keyPointer());
+  requestFrame();
 }
 
 function cancelDrag() {
@@ -740,8 +763,9 @@ function replayMark() {
 }
 
 /* The load test drives the same vehicle across with ever more weight on it,
-   until the bridge gives way. */
-const loadStep = (x) => Math.round(Math.max(x + 0.25, x * 1.15) * 4) / 4;
+   until the bridge gives way. A crossing with little strain shows that much
+   more weight is safe, so the next one can skip ahead. */
+const loadStep = (x, strain) => Math.max(Math.round(Math.max(x + 0.25, x * 1.15) * 4) / 4, Math.min(20, Math.floor(0.95 * x / strain * 4) / 4));
 let ballast = 0, held = 1, loadBest = 1;
 function breakIt() {
   // Skip the loads that this crossing already shows to be easy.
@@ -765,7 +789,7 @@ function finishLoad(result) {
   if (result === 'win' && !sim.brokeCount && ballast < 20) {
     held = ballast;
     sound.star(Math.min(2, Math.floor(held / 2)));
-    setTimeout(() => { if (sim === finished) drive(loadStep(held)); }, 500);
+    setTimeout(() => { if (sim === finished) drive(loadStep(held, sim.peakUsage())); }, 500);
     return;
   }
   if (result === 'win') held = ballast;
@@ -778,6 +802,7 @@ function finishLoad(result) {
     $('[data-load-tonnes]').textContent = `${tonnes < 10 ? tonnes.toFixed(1) : Math.round(tonnes)} tonnes`;
     $('[data-load-note]').textContent = borrowed.has(members) ? 'Now see how much a bridge of your own can carry.'
       : record ? 'Your record on this river. The red beams gave way first.' : `Your record on this river is ${loadBest}×.`;
+    showBadges($('[data-load-badges]'), { peak: 1, load: held });
     loadCard.showModal();
   }, 2600);
 }
@@ -829,6 +854,15 @@ function stepTest(dt) {
       if (event === 'open' || event === 'close') sound.hydraulics(2.6);
       if (event === 'sail') sound.horn('ship');
       if (event === 'lock') sound.thud(0.35);
+      if (event === 'rock-fall') sound.rockFall();
+      if (event === 'rock') {
+        sound.rock();
+        if (!reducedMotion.matches) { effects.rock(sim.rockAt.x, sim.rockAt.y); shake = Math.max(shake, 0.35); }
+      }
+      if (event === 'rock-splash') {
+        sound.splash(mission.hazard.mass, 9, 0);
+        if (!reducedMotion.matches) effects.splash(sim.rockAt.x, mission.water, 3);
+      }
       if (sim.hit >= 0 && !resultShown && !weak && members[sim.hit] && members[sim.hit].mat !== 'road') {
         weak = members[sim.hit]; weakAt = sim.time; breakWord = 'In the way';
       }
@@ -876,6 +910,15 @@ function stepTest(dt) {
       }
     }
   });
+  if (sim.brokeCount) for (const n of sim.nodes) {
+    if (n.wet || n.body || n.rock || n.y > mission.water) continue;
+    n.wet = true;
+    if (n.vy < -2) { sound.plop(); if (!reducedMotion.matches) effects.dip(n.x, mission.water, -n.vy); }
+  }
+  if (sim.waterEntry && !reducedMotion.matches && Math.random() < dt * 26 * Math.exp(-(sim.time - sim.waterEntry.time) / 3)) {
+    const { first, rest } = sim.car.bodies[Math.floor(Math.random() * sim.car.bodies.length)], n = sim.nodes[first + Math.floor(Math.random() * rest.length)];
+    if (n.y < mission.water - 0.3) effects.bubble(n.x, n.y, mission.water);
+  }
   showStrain();
   if (sim.car.state !== 'crossed') {
     sound.engine(sim.car.state === 'driving' && !document.hidden, sim.car, vehiclePan());
@@ -977,6 +1020,10 @@ function finishTest(result) {
     }
     const { best } = progressOf(seed), own = !borrowed.has(members);
     if (mission.level) showStars(cost, own);
+    if (own && !(bestBridge()?.cost <= cost)) store(`best-${seed}`, JSON.stringify({ cost, design: designText(members) }));
+    showBadges($('[data-win-badges]'), {
+      peak: sim.peakUsage(), days: dailyStreak(dailySeed(), yesterdaySeed()).days, met: [mission.vehicle, ...(mission.hazard ? [mission.hazard.kind] : [])],
+    });
     track('game_end', { result: 'win', score: mission.budget - cost, duration_seconds: Math.round((performance.now() - startedAt) / 1000), hints_used: own ? 0 : 1 });
     $('[data-win-cost]').textContent = money(cost);
     const saved = mission.budget - cost;
@@ -995,12 +1042,20 @@ function finishTest(result) {
         ? `The ${name} hit an obstacle. Check for low beams or fallen pieces in its path.`
         : roadGaps.length ? 'The road has a gap. Drag along the dashed deck line to restore the missing road.'
         : !built() ? `The road can't hold the ${name} on its own. Draw beams from the red bolts to support it.`
-        : 'The bridge gave way. Press Replay to watch the first beam break slowly, or Fix it to brace it with triangles.', true, 4600);
+        : 'The bridge gave way. Replay shows the first break slowly.', true, 4600);
     }, 900);
   }
 }
 
 const STAR_TEXT = () => ['On budget', `Under ${money(mission.thrift + 1)}`, `Strain up to ${SOLID * 100}%`];
+/* The cheapest bridge of the player's own that carried the vehicle here. */
+function bestBridge() { try { return JSON.parse(read(`best-${seed}`)); } catch { return null; } }
+
+function showBadges(list, facts) {
+  const fresh = borrowed.has(members) ? [] : award({ mission, members, cost: buildCost(mission, members), own: isWorkshop(seed), ...facts });
+  list.innerHTML = fresh.map((badge) => `<li>${medal(badge)}<div><small>New badge</small><b>${badge.name}</b></div></li>`).join('');
+}
+
 function showStars(cost, own) {
   // A borrowed design opens the next river; the other stars are for your own.
   const stars = starsFor(mission, members, sim).map((s, i) => s && (own || !i));
@@ -1065,7 +1120,7 @@ function paintFrame() {
   draw(ctx, labelCtx, {
     mission, view: shot.view, live: jolt ? joltShot(shot, jolt) : shot.live, screen: shot.screen, base: camera.base,
     time, theme, scenery, mode, members, roadGaps, sim, parked, particles: effects.list, focus,
-    drag: drag?.move ? null : drag, grabbed: drag?.move ? drag : null, mirror, guide: drag ? null : guide,
+    drag: drag?.move ? null : drag, grabbed: drag?.move ? drag : cursor && mode === 'build' ? { at: cursor } : null, mirror, guide: drag ? null : guide,
     opening, celebration: celebration && (celebration.elapsed < effectLength || celebration.launch) ? celebration : null,
     vehicleGone, reducedMotion: reducedMotion.matches,
     hover: hover?.beam?.broken ? null : hover,
@@ -1137,21 +1192,23 @@ function showSolution() {
   const { members: solution, kind } = survey.solution(recentSolutions);
   recentSolutions = [...recentSolutions.slice(-7), solution];
   peaks = new Map();
-  commit(solution);
-  borrowed.add(members);
+  commit(solution, true);
   sound.place('steel');
   toast(`Here is ${/^[aeiou]/.test(DESIGN_NAMES[kind]) ? 'an' : 'a'} ${DESIGN_NAMES[kind]} that works, for ${money(buildCost(mission, solution))}. Press Go! to watch it.`, false, 4200);
 }
 
+function membersOf(design) {
+  const next = roadDeck(mission);
+  for (const m of readDesign(design)) if (!memberProblem(mission, next, m)) next.push(m);
+  return next;
+}
 /* Somebody else's bridge, from a link. Undo and the next visit bring back your own. */
 function showShared(design) {
-  const next = roadDeck(mission), own = read(`bridge-${seed}`);
-  for (const m of readDesign(design)) if (!memberProblem(mission, next, m)) next.push(m);
+  const next = membersOf(design), own = read(`bridge-${seed}`);
   if (next.length === mission.span) return;
   peaks = new Map();
-  commit(next);
+  commit(next, true);
   if (own) store(`bridge-${seed}`, own);
-  borrowed.add(members);
   toast('Somebody built this bridge for you. Press Go! to watch it.', false, 5200);
 }
 
@@ -1162,15 +1219,20 @@ const built = () => {
   const start = new Set(startMembers(mission).map(peakKey));
   return members.length !== start.size || members.some((m) => !start.has(peakKey(m)));
 };
-function confirmThen(title, text, ok, run) {
+function confirmThen(title, text, ok, run, other) {
   cancelDrag();
-  if (!built()) { run(); return; }
+  if (!built() && !other) { run(); return; }
+  $('[data-confirm-other]').hidden = !other;
+  $('[data-confirm-other]').textContent = other?.label ?? '';
   $('[data-confirm-title]').textContent = title;
   $('[data-confirm-text]').textContent = text;
   $('[data-confirm-ok]').textContent = ok;
   const current = survey;
   confirmDialog.returnValue = '';
-  confirmDialog.onclose = () => { if (confirmDialog.returnValue === 'ok' && current === survey && !busy) run(); };
+  confirmDialog.onclose = () => {
+    const go = { ok: run, other: other?.run }[confirmDialog.returnValue];
+    if (current === survey && !busy) go?.();
+  };
   sound.engine(false);
   sound.weather(false);
   confirmDialog.showModal();
@@ -1213,9 +1275,13 @@ const actions = {
     members = redoStack.pop(); updateBudget(); sound.place('wood');
   },
   clear: () => confirmThen('Clear the bridge?', mission.old ? 'This removes your repairs and leaves the old bridge as you found it.' : 'This removes your supports and restores the full road.', 'Clear', () => {
-    commit(startMembers(mission)); peaks = new Map(); borrowed.delete(members); sound.erase();
+    commit(startMembers(mission), false); peaks = new Map(); sound.erase();
   }),
-  solution: () => confirmThen('Show a solution?', 'It replaces the bridge you built. Undo brings yours back.', 'Show solution', showSolution),
+  solution: () => {
+    const mine = bestBridge(), offer = mine && designText(members) !== mine.design;
+    confirmThen('Show a solution?', offer ? 'Or go back to the cheapest bridge of your own that worked here. Undo brings the present one back.' : 'It replaces the bridge you built. Undo brings yours back.', 'Show solution', showSolution,
+      offer && { label: `My best, ${money(mine.cost)}`, run: () => { peaks = new Map(); commit(membersOf(mine.design), false); sound.place('steel'); } });
+  },
   new: () => confirmThen('Start a new river?', 'Your bridge here stays saved, but you leave this river. Its link takes you back.', 'New river', newMission),
   next: () => {
     win.close();
@@ -1287,12 +1353,17 @@ document.addEventListener('click', (event) => {
 planForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   if (busy) return;
-  const go = $('[data-plan-go]'), label = go.textContent, river = workshopSeed(planner.read(), randomSeed().slice(0, 3));
+  const go = $('[data-plan-go]'), label = go.textContent;
   // The proof can take a few seconds on a phone.
   go.disabled = true;
   go.textContent = 'Checking it can be crossed';
+  let river;
+  // Now and then nothing holds between two banks. Other banks do.
+  for (let tries = 0; tries < 3 && seed !== river; tries++) {
+    river = workshopSeed(planner.read(), randomSeed().slice(0, 3));
+    await load(difficulty, river, true);
+  }
   store('workshop', river);
-  await load(difficulty, river, true);
   go.disabled = false;
   go.textContent = label;
   workshop.close();
@@ -1361,6 +1432,12 @@ document.addEventListener('keydown', (event) => {
     setTool(offered[(offered.indexOf(material.dataset.tool) + step + offered.length) % offered.length], true);
     return;
   }
+  if (mode === 'build' && ARROWS[k]) { event.preventDefault(); moveCursor(ARROWS[k]); return; }
+  if (k === 'enter' && mode === 'build' && cursor && event.target === canvas) {
+    event.preventDefault();
+    if (!event.repeat) pressCursor();
+    return;
+  }
   if (k === ' ' || k === 'enter') {
     if (event.repeat) { event.preventDefault(); return; }
     if (event.target.closest?.('button, a[href], summary')) return;
@@ -1379,7 +1456,7 @@ document.addEventListener('keydown', (event) => {
   else if (mode === 'build' && (k === '+' || k === '=' || k === '-')) { camera.zoomAt(k === '-' ? 0.8 : 1.25, innerWidth / 2, view.sy(0)); afterGesture(); }
   else if (mode === 'build' && k === '0') actions.fit();
   else if (k === 'm') actions.sound();
-  else if (k === 'escape') cancelDrag();
+  else if (k === 'escape') { cancelDrag(); cursor = null; }
 });
 help.addEventListener('click', () => sound.unlock(), { once: true });
 help.addEventListener('close', () => store('seen-help', '1'));

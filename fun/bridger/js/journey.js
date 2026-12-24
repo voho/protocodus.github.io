@@ -1,4 +1,4 @@
-/* The Journey: forty-two rivers in seven regions, each adding something new.
+/* The Journey: forty-eight rivers in eight regions, each adding something new.
    Terrain comes from the level's seed; tools/bake-journey.mjs picks the seed
    and proves a cheap and a sturdy bridge for every level. */
 import { createRng } from '../../shared/rng.js';
@@ -67,6 +67,14 @@ export const REGIONS = [
     { name: 'Trade Winds', theme: 'tropical-island', vehicle: 'bus', span: 6, water: -6.8, bolts: 2, feature: 'none', hazard: { kind: 'wind', force: 500 }, lift: { split: 3, leaf: 'both' }, materials: WSCP, tip: 'An open leaf catches the wind like a sail. Keep it small and stiff.' },
     { name: 'Ice Harbour', theme: 'snow', vehicle: 'convoy', span: 7, water: -7, bolts: 2, feature: 'none', hazard: { kind: 'snow', load: 40 }, lift: { split: 4, leaf: 'right' }, materials: WSCP, tip: 'The pistons lift the snow as well. Leave out every beam that only rests.' },
     { name: 'Grand Opening', theme: 'city', vehicle: 'train', span: 6, water: -7.2, bolts: 2, feature: 'none', lift: { split: 3, leaf: 'both' }, materials: WSCP, tip: 'One ship, one train, one bridge that serves them both.' },
+  ] },
+  { name: 'Thunder Pass', note: 'Rocks from above', levels: [
+    { name: 'Loose Stones', theme: 'mesa', vehicle: 'car', span: 6, water: -5.6, bolts: 2, feature: 'none', hazard: { kind: 'rocks', mass: 150, at: [3] }, materials: W, tip: 'A rock falls where the dashed line points, then the car comes. Join several beams at that spot.' },
+    { name: 'Rockfall Road', theme: 'valley', vehicle: 'truck', span: 7, water: -5.8, feature: 'none', hazard: { kind: 'rocks', mass: 250, at: [2, 5] }, materials: WS, tip: 'Steel takes a blow better than wood. Spend it under the marks.' },
+    { name: 'Goat Track', theme: 'snow', vehicle: 'bike', span: 8, water: -3.4, bolts: 3, feature: 'none', hazard: { kind: 'rocks', mass: 220, at: [2, 4, 6] }, materials: WSC, tip: 'The rider weighs nothing. The rocks weigh more than enough.' },
+    { name: 'Quarry Line', theme: 'sandstone', vehicle: 'train', span: 8, water: -6.2, feature: 'none', hazard: { kind: 'rocks', mass: 350, at: [3, 5] }, materials: ALL, tip: 'Rocks first, then a train over the same beams.' },
+    { name: 'Boulder Island', theme: 'jungle', vehicle: 'bus', span: 11, water: -5.6, feature: 'island', hazard: { kind: 'rocks', mass: 300, at: [2, 5, 9] }, materials: ALL, tip: 'A beam from the island straight up to a mark sends the blow into the ground.' },
+    { name: 'The Last Pass', theme: 'dunes', vehicle: 'convoy', span: 11, water: -6, feature: 'pier', hazard: { kind: 'rocks', mass: 400, at: [2, 4, 7, 9] }, materials: ALL, tip: 'Four rocks, three cars and one bridge to bring them home.' },
   ] },
 ];
 export const LEVELS = REGIONS.flatMap((region, r) => region.levels.map((level) => ({ ...level, region: r })))

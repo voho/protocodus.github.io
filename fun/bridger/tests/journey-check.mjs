@@ -5,12 +5,14 @@ import assert from 'node:assert/strict';
 import { VEHICLES, MATERIALS, bridgeCost, createSim, key } from '../js/physics.js';
 import { buildCost, memberProblem, pairKey, roadDeck, startMembers } from '../js/mission.js';
 import { LEVELS, REGIONS, levelMission, starsFor } from '../js/journey.js';
+import { award, badgeState } from '../js/badges.js';
+import { recordResult, unlocked } from '../js/progress.js';
 import { wildMission } from '../js/wild.js';
 import { CHOICES, fits, isWorkshop, parseWorkshop, prepareWorkshop, spanLimits, workshopMission, workshopSeed } from '../js/workshop.js';
 import { mirrorMember, moveJoint } from '../js/edit.js';
 
-assert.equal(LEVELS.length, 42);
-assert.equal(new Set(LEVELS.map((l) => l.name)).size, 42, 'every level has its own name');
+assert.equal(LEVELS.length, 48);
+assert.equal(new Set(LEVELS.map((l) => l.name)).size, 48, 'every level has its own name');
 for (const id of Object.keys(VEHICLES)) assert.ok(LEVELS.some((l) => l.vehicle === id), `${id} appears in the Journey`);
 for (const mat of ['wood', 'steel', 'cable', 'stone']) assert.ok(LEVELS.some((l) => l.materials.includes(mat)));
 
@@ -80,8 +82,38 @@ for (const from of joints.values()) {
 assert.ok(moves > 0, 'some joints can move');
 assert.equal(memberProblem({ ...mission, materials: ['wood'] }, [], { a: [0, 0], b: [1, 1], mat: 'steel' }), 'material');
 assert.ok(MATERIALS.stone.tension < MATERIALS.stone.strength, 'stone is weak in tension');
+// Boulders: they fall before the traffic, burst on what they hit, and a load
+// test on the bridge that survived does not repeat them.
+{
+  const mission = levelMission(42), { members } = mission.pool[0], sim = createSim(mission, members);
+  let bursts = 0;
+  while (!sim.result) { sim.step(); bursts += sim.events.filter((e) => e === 'rock').length; if (sim.car.state === 'waiting') assert.ok(sim.time <= sim.start + 0.1); }
+  assert.deepEqual([sim.result, bursts, sim.rocks[0].state], ['win', 1, 'burst']);
+  const calm = createSim({ ...mission, hazard: null }, members);
+  calm.run();
+  assert.ok(sim.peakUsage() > calm.peakUsage(), 'the blow is felt');
+  assert.equal(createSim(mission, members, mission.vehicle, { load: 2 }).rocks.length, 0);
+  assert.notEqual(createSim({ ...mission, hazard: { ...mission.hazard, mass: 2000 } }, members).run(), true, 'a huge rock wrecks it');
+}
+
+// Badges: every goal can be met by a bridge that is known to work.
+const reached = new Set();
+for (const level of LEVELS) {
+  const mission = levelMission(level.index);
+  for (const { members } of mission.pool) {
+    const sim = createSim(mission, members);
+    sim.run();
+    for (const { id } of award({ mission, members, cost: bridgeCost(members), peak: sim.peakUsage(), own: false, met: [mission.vehicle, ...(mission.hazard ? [mission.hazard.kind] : [])] })) reached.add(id);
+  }
+}
+assert.deepEqual([...reached].sort(), ['arch', 'calm', 'drivers', 'few', 'strings', 'thrift', 'trees', 'weather']);
+const extra = { mission: levelMission(0), members: [], cost: Infinity, peak: 1 };
+assert.deepEqual(award({ ...extra, days: 2 }), []);
+assert.deepEqual([award({ ...extra, days: 3 }), award({ ...extra, own: true }), award({ ...extra, load: 5 }), award({ ...extra, load: 9 })].map((l) => l.map((b) => b.id)), [['streak'], ['maker'], ['strong'], []]);
+assert.equal(badgeState().filter((b) => b.earned).length, 11);
+
 for (const [i, vehicle] of CHOICES.vehicle.entries()) {
-  const middle = CHOICES.middle[i % 4], weather = [CHOICES.weather[(i + 1) % 4], 'calm'].find((w) => fits({ vehicle, middle, weather: w }));
+  const middle = CHOICES.middle[i % 4], weather = [CHOICES.weather[(i + 1) % CHOICES.weather.length], 'calm'].find((w) => fits({ vehicle, middle, weather: w }));
   const river = { vehicle, middle, weather, span: spanLimits({ vehicle, middle })[1], theme: i }, seed = workshopSeed(river, 'abc');
   assert.ok(isWorkshop(seed));
   assert.deepEqual(parseWorkshop(seed), river, `${seed}: the link holds the choices`);
@@ -91,4 +123,9 @@ for (const [i, vehicle] of CHOICES.vehicle.entries()) {
 }
 for (const seed of ['v5-z60000abc', 'v5-660300abc', 'v5-1z0000abc', 'v5-1']) assert.equal(parseWorkshop(seed), null, `${seed} is no river`);
 
-console.log('Bridger Journey checks passed: 42 levels, each with proof for all three stars, and 80 wild rivers.');
+// A link can lead past the open levels. A river crossed that way stays open.
+assert.ok(!unlocked(LEVELS, 40));
+recordResult(LEVELS[40].seed, [true, false, false], null);
+assert.ok(unlocked(LEVELS, 40) && !unlocked(LEVELS, 39));
+
+console.log('Bridger Journey checks passed: 48 levels, each with proof for all three stars, and 80 wild rivers.');
