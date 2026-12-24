@@ -19,6 +19,9 @@ const sedge = new THREE.Color(0x4f6243);
 const sorrel = new THREE.Color(0x9a8862);
 const earth = new THREE.Color(0x76593f);
 
+// Grass under trees never dries to straw: it stays a dull, dark green.
+export const woodrush = new THREE.Color(0x4a5530);
+
 const crops = { [WHEAT]: new THREE.Color(0xc6b182), [MUSTARD]: new THREE.Color(0xaba250), [PLOUGHED]: new THREE.Color(0x6f523a) };
 
 // Linear diffuse albedo shared by the terrain material and the base of every

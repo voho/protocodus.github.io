@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { finishSteps } from './construction.js';
 import { MUSTARD, PLOUGHED, cropAt, groundWear, hash, noise, smooth } from './geology/surface.js';
-import { meadowAlbedo, meadowMoisture } from './meadow.js';
+import { meadowAlbedo, meadowMoisture, woodrush } from './meadow.js';
 import { fieldMargins, grassSurfaceSteps } from './grass-surface.js';
 import { layFarmDrives } from './architecture/driveways.js';
 import { weather } from './daylight.js';
@@ -510,7 +510,9 @@ export function* placeGrasslandSteps(ctx) {
       if (Math.max(a.h, b.h, c.h, d.h) <= 0.018) return;
       const shade = (a.shade + b.shade + c.shade + d.shade) * 0.25;
       cropAt(x + span * 0.5, z + span * 0.5, (a.margin + d.margin) / 2, (a.wooded + d.wooded) / 2, crop);
-      meadowAlbedo(x + span * 0.5, z + span * 0.5, tint, crop).multiplyScalar(1 - shade * 0.15);
+      meadowAlbedo(x + span * 0.5, z + span * 0.5, tint, crop)
+        .lerp(woodrush, (a.wooded + b.wooded + c.wooded + d.wooded) * 0.21)
+        .multiplyScalar(1 - shade * 0.15);
       groups[span].push([
         x - cx,
         z - cz,
@@ -564,7 +566,9 @@ export function* placeGrasslandSteps(ctx) {
         const meanOff = (a.offset + b.offset + c.offset + d.offset) * 0.25;
         const hillFlag = smooth(fieldWidth - 14, fieldWidth - 2, meanOff);
         cropAt(x + 2, z + 2, (a.margin + d.margin) / 2, (a.wooded + d.wooded) / 2, crop);
-        meadowAlbedo(x + 2, z + 2, tint, crop).multiplyScalar(1 - shade * 0.15);
+        meadowAlbedo(x + 2, z + 2, tint, crop)
+          .lerp(woodrush, (a.wooded + b.wooded + c.wooded + d.wooded) * 0.21)
+          .multiplyScalar(1 - shade * 0.15);
         rows.push([
           x - cx,
           z - cz,
