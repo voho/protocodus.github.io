@@ -235,7 +235,8 @@ shadow, the launch door open on the stars behind it, and the camera shows
 it off, the whole ship from above — three-quarter from the front, the
 profile, the engines, high over the back, the other side — each shot held
 and eased into the next. Drag to look round it yourself, scroll to come
-closer; left alone, the tour picks up again. Out of flight only the music and the buttons are
+closer; left alone, the tour picks up again. The paint is yours to choose:
+seven liveries (`js/liveries.js`) are earned with commendations. Out of flight only the music and the buttons are
 heard. The bay is a model of its own (`assets/models/hangar.glb`), a
 scene of its own with its own lights (`js/hangar.js`).
 
@@ -293,6 +294,9 @@ tighter timers, more guns finished on the Mother, older seeds.
   lightning gathers in plain sight and then strikes whoever is near it, on
   either side; the Deep, dark and full of rock; and the rim of the Well,
   where everything falls.
+- **The cockpit view** (C) sits you inside a canopy (`js/cockpit.js`): its
+  lamps turn amber for a missile, red for a failing hull and gold for the
+  Lantern, and the glass cracks as the hull goes.
 - **Photo mode** is on the pause screen: drag to look round the fighter,
   scroll to move, Shift and scroll for the lens, and save the picture.
 - **Wing orders:** Saint and Wren attack your target (1), cover you (2) or

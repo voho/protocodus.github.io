@@ -151,7 +151,7 @@ export function spawn(world, cls, o = {}) {
 /* The player's ship, from a loadout. */
 export function spawnPlayer(world, loadout, pos = [0, 0, 0], q = [0, 0, 0, 1], o = {}) {
   const s = buildStats(loadout, world.diff);
-  const e = spawn(world, s.loadout.hull, { ...o, team: 0, role: 'player', name: o.name ?? 'Lantern One', pos, q, flight: s.flight, primary: s.loadout.primary });
+  const e = spawn(world, s.loadout.hull, { ...o, team: 0, role: 'player', name: o.name ?? 'Lantern One', pos, q, tint: world.livery, flight: s.flight, primary: s.loadout.primary });
   e.maxShield = 0;
   initShields(e, s.shield);
   e.hull = e.maxHull = s.hull;
@@ -191,6 +191,8 @@ export function createWorld({ seed = 1234, storage = null, fieldCfg = FIELD, mis
     lock: null, nextId: 1, leaving: false, speedLock: false,
     diffKey, diff: difficulty(diffKey),
     missionDef: mission ?? survivalDef, loadout: loadout ?? defaultLoadout('kestrel'), mission: null,
+    // The player's paint (liveries.js), or null for the hull's own.
+    livery: null,
     stats: null, streak: null, repair: null, shieldCooldown: 0, playerSignature: 1,
   };
   world.foldOut = e => foldOut(world, e);

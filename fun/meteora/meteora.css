@@ -403,6 +403,12 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .stat { display: grid; grid-template-columns: 76px 1fr; gap: 10px; align-items: center; font-size: 11px; color: var(--muted); letter-spacing: 0.12em; text-transform: uppercase; }
 .stat .meter { height: 5px; }
 .stat .meter i { transition: width 0.3s ease; }
+.liveries { display: grid; grid-template-columns: repeat(8, minmax(0, 26px)); gap: 7px; margin-top: 18px; }
+.livery { aspect-ratio: 1; min-width: 0; padding: 0; border-radius: 50%; border: 2px solid rgba(6, 9, 15, 0.9); outline: 1px solid var(--line); background: linear-gradient(120deg, var(--body) 58%, var(--stripe) 58%); }
+.livery:hover:not(:disabled), .livery:focus-visible { outline-color: rgba(200, 220, 255, 0.6); }
+.livery.selected { outline: 2px solid var(--accent); }
+.livery:disabled { opacity: 0.28; cursor: not-allowed; }
+.liveries p { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 13px; }
 .advice { display: grid; gap: 8px; margin-top: 18px; }
 .advice:empty { display: none; }
 .advice p { margin: 0; padding: 9px 12px; font-size: 14px; line-height: 1.45; border-left: 2px solid var(--accent); background: rgba(255, 138, 61, 0.08); border-radius: 0 6px 6px 0; }

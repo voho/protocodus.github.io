@@ -14,6 +14,7 @@ import { ACTIONS, DEFAULT_KEYS, keysOf } from './controls.js';
 import { CLASSES, HULLS } from './catalog.js';
 import { PRIMARIES, PLAYER_SECONDARIES, REACTORS, SECONDARIES, assess, bankCount, matchesRecommendation, normalizeLoadout, ratings } from './loadout.js';
 import { DIFFICULTIES, DIFFICULTY_ORDER } from './difficulty.js';
+import { LIVERIES, hasEarned } from './liveries.js';
 import { MISSIONS, SPECIAL_OPS, TRAINING, COMMENDATIONS, RANKS, isAvailable, missionById, missionLabel, nextMission, rankOf } from './campaign.js';
 import { aftermath, difficultyTactics } from './operations.js';
 import { drawMap } from './briefing-map.js';
@@ -404,7 +405,7 @@ export function createScreens(root, settings, handlers) {
       drawMap($('[data-brief-map]'), mapState.mission, mapState.focus, mapState.t, mapState.plan);
     },
     /* ---------- the hangar ---------- */
-    hangar({ loadout, unlocked, mission, onChange, eyebrow, difficulty = null, note = null, sectors = null, sector = null, reached = {}, onSector = null }) {
+    hangar({ loadout, unlocked, mission, onChange, eyebrow, difficulty = null, note = null, sectors = null, sector = null, reached = {}, onSector = null, livery = 'watch', progress = null, onLivery = null }) {
       const L = normalizeLoadout(loadout, unlocked);
       const rec = mission?.recommend ?? null;
       const match = matchesRecommendation(rec, L);
@@ -468,6 +469,17 @@ export function createScreens(root, settings, handlers) {
       for (const [k, name] of [['speed', 'Speed'], ['agility', 'Agility'], ['shields', 'Shields'], ['hull', 'Hull'], ['guns', 'Guns'], ['armourBite', 'Pierce'], ['ordnance', 'Ordnance'], ['stealth', 'Stealth']]) {
         stats.append(el(doc, 'div', { class: 'stat' }, el(doc, 'span', { text: name }), el(doc, 'div', { class: 'meter', html: `<i style="width:${Math.round(Math.max(0.04, Math.min(1, R[k])) * 100)}%"></i>` })));
       }
+      const paints = $('[data-hangar-liveries]');
+      paints.textContent = '';
+      for (const [k, l] of Object.entries(LIVERIES)) {
+        const open = hasEarned(progress, k), css = c => `rgb(${c.map(v => Math.round(v * 255)).join(' ')})`;
+        const why = open ? l.name : `${l.name}: earned with the commendation ${COMMENDATIONS.find(c => c.id === l.earned).name}`;
+        const b = el(doc, 'button', { type: 'button', class: `livery${livery === k ? ' selected' : ''}`, disabled: !open, title: why, 'aria-label': why, 'aria-pressed': String(livery === k), 'data-analytics-cta': `meteora_livery_${k}`, 'data-analytics-action': 'select_livery' });
+        b.style.setProperty('--body', css(l.body)); b.style.setProperty('--stripe', css(l.accent));
+        b.addEventListener('click', () => onLivery(k));
+        paints.append(b);
+      }
+      paints.append(el(doc, 'p', { text: `Paint: ${LIVERIES[livery].name}` }));
       // One word of advice: the worst problem, or that it is the recommendation.
       const advice = $('[data-hangar-advice]');
       advice.textContent = '';

@@ -14,6 +14,8 @@
    it fades out wherever its texels shrink below a pixel, so it never
    shimmers. */
 
+import { LIVERIES } from './liveries.js';
+import { repaint } from './repaint.js';
 import * as THREE from 'three';
 import { GLTFLoader } from '../assets/vendor/GLTFLoader.js';
 import { hardpoints } from './hardpoints.js';
@@ -296,6 +298,14 @@ const PAINTS = {
   lancer: { color: [0.36, 0.1, 0.5], roughness: 0.35 },
 };
 export function tint(root, kind) {
+  if (LIVERIES[kind]) {
+    root.traverse(o => {
+      if (!o.isMesh || !o.material.map) return;
+      o.material = cloneMaterial(o.material);
+      o.material.map = repaint(o.material.map, kind);
+    });
+    return;
+  }
   const paint = PAINTS[kind];
   const colour = paint ? new THREE.Color(...paint.color) : kind === 'dark' ? new THREE.Color(0.35, 0.33, 0.32) : null;
   if (!colour) return;
