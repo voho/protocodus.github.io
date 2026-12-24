@@ -40,6 +40,7 @@ import { createGoals, createGoalsPanel, KITS } from './goals.js';
 import { createAvalanche } from './avalanche.js';
 import { createBigAir } from './bigair.js';
 import { clockText, createRace, dayName, gapText, raceDay, today } from './race.js';
+import { createPhotoMode } from './photo.js';
 import { createRails, RAIL_STEEL, RAIL_LOG } from './rails.js';
 import { createMountainLife } from './mountainLife.js';
 import {
@@ -1027,6 +1028,28 @@ touchMute?.addEventListener('click', (e) => {
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) pause();
 });
+const photo = createPhotoMode({
+  camera, stage: canvas, curtain, bar: document.querySelector('.photo-bar'), rider, heightAt,
+  onToggle(on) {
+    streaks.lines.visible = !on;
+    retro.setSpeed(on ? 0 : rider.speed);
+    retro.setFocus(0.5, 0.5);
+    if (game.mode === 'paused') retro.fade(on ? 1 : 0.42);
+  },
+  redraw() {
+    const s = sky.project(camera);
+    retro.setSun(s.x, s.y, s.visible, shading.uniforms.uSkyGlow.value);
+    pausedRendered = false;
+    pausedWorldReady = false;
+  },
+});
+curtain.querySelector('[data-photo]').addEventListener('click', (e) => {
+  e.stopPropagation();
+  photo.open();
+});
+curtain.querySelector('[data-photo]').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();
+});
 const musicButton = curtain.querySelector('[data-music]');
 function showMusic() {
   musicButton.textContent = music.on ? 'Music on' : 'Music off';
@@ -1947,6 +1970,21 @@ let tickStep = 0;
 let cpuFrameMs = 0;
 const skipFrame = createFramePacer(RENDER.frameMs);
 
+/* The top of a big-air flight is held for a second: the whole world runs slow
+   while the rider hangs there, and is back to speed well before the landing
+   has to be judged. Not in a race, where a second is a second. */
+const HANG = { rate: 0.42, clear: 5, up: -3, down: -15 };
+const stillPreferred = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+let worldRate = 1;
+function hangTime(dt) {
+  const hanging = game.mode === 'playing' && !race && !stillPreferred?.matches
+    && rider.state === 'air' && rider.kicker
+    && rider.vel.y < HANG.up && rider.vel.y > HANG.down
+    && rider.pos.y - heightAt(rider.pos.x, rider.pos.z) > HANG.clear;
+  worldRate += ((hanging ? HANG.rate : 1) - worldRate) * (1 - Math.exp(-7 * dt));
+  return worldRate;
+}
+
 function frame(now) {
   requestAnimationFrame(frame);
   // A pending resize clears the canvas, so its frame is always drawn.
@@ -1965,7 +2003,7 @@ function frame(now) {
   // governor, which has to tell a sustained 20 fps (act) from a one-off
   // stall (ignore), and cannot do either through the simulation clamp.
   const frameDt = (now - last) / 1000;
-  const dt = Math.min(0.05, frameDt);
+  const dt = Math.min(0.05, frameDt) * hangTime(Math.min(0.05, frameDt));
   last = now;
 
   // Controllers have no key events: menu actions remain available while the
@@ -1978,6 +2016,7 @@ function frame(now) {
     }
   }
   const running = game.mode !== 'paused';
+  if (running) photo.close();   // a controller can resume from behind the lens
   /* The resolution governor decides FIRST, so a scale step lands before any
      system converts metres to pixels for this frame. Run at the tail of the
      loop, a step's target resize arrived after the particle systems had
@@ -2418,6 +2457,7 @@ function frame(now) {
       pausedWorldReady = !running;
     }
     pausedRendered = !running && !retro.animating;
+    if (pausedRendered) photo.drawn();
   }
   cpuFrameMs = performance.now() - cpuStart;
 }

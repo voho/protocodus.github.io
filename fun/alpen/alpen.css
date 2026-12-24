@@ -177,6 +177,14 @@ kbd {
    touch, which had no R key to press. */
 .restart-run { margin-top: 12px; padding: max(11px, 0.7em) max(21px, 1.35em); border: 1px solid var(--line); background: transparent; color: var(--paper); font-size: var(--ui-label); font-weight: 600; letter-spacing: 0.04em; cursor: pointer; transition: border-color 0.2s, color 0.2s; }
 .restart-run:hover, .restart-run:focus-visible { border-color: var(--accent); color: var(--accent); }
+.curtain.photo { background: none; cursor: grab; touch-action: none; }
+.curtain.photo:active { cursor: grabbing; }
+.curtain.photo > * { visibility: hidden; }
+.photo-bar { position: absolute; left: 50%; bottom: max(24px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px; width: max-content; max-width: 92vw; font-size: var(--ui-label); }
+.photo-bar p { flex-basis: 100%; text-align: center; text-shadow: 0 1px 5px rgba(5, 14, 23, 0.9); }
+.photo-bar button { min-height: 44px; padding: 0 1.35em; border: 1px solid var(--paper); background: rgba(7, 18, 29, 0.6); color: var(--paper); font-weight: 600; cursor: pointer; }
+.photo-bar button:first-of-type { background: var(--paper); color: var(--ink); }
+.photo-bar button:hover { background: var(--accent); border-color: var(--accent); color: var(--ink); }
 .race-copy { margin: 12px 0 0 10px; padding: max(11px, 0.7em) max(16px, 1em); border: 0; background: none; color: var(--paper); font-size: var(--ui-label); font-weight: 600; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
 .race-copy:hover { color: var(--accent); }
 .race-today { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 14px; color: var(--muted); font-size: var(--ui-label); }

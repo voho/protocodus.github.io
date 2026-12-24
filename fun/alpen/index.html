@@ -132,6 +132,7 @@
         <button class="drop-in" type="button" data-analytics-cta="curtain_drop_in" data-analytics-action="start"><span class="start-only">Drop in</span><span class="pause-only">Keep riding</span><svg class="drop-in-arrow" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 19 19 5M5 5h14v14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
         <button class="restart-run pause-only" type="button" data-analytics-cta="curtain_restart_run" data-analytics-action="restart">Restart from the last gate</button>
         <button class="race-copy pause-only" type="button" data-race-copy data-analytics-cta="curtain_race_copy" data-analytics-action="share" hidden>Copy my time</button>
+        <button class="race-copy pause-only" type="button" data-photo data-analytics-cta="curtain_photo" data-analytics-action="photo">Take a photo</button>
         <p class="go-hint"><span data-input-help="keyboard">Press Enter or click anywhere</span><span class="controller-menu-hint" data-input-help="gamepad">Stick / D-pad move · A select · B back<br>Start to ride</span><span data-input-help="touch">Tap anywhere to ride</span></p>
         <p class="race-today"><a href="./" data-race data-analytics-cta="curtain_race" data-analytics-action="race">Race today's mountain</a><span class="start-only">3 km against the clock</span></p>
       </div>
@@ -188,6 +189,12 @@
       </details>
     </div>
     <div class="curtain-footer"><a class="exit-link" href="/fun/" data-analytics-cta="curtain_exit_games" data-analytics-action="exit_game"><span aria-hidden="true">←</span> Back to Fun</a><button type="button" class="music-toggle" data-music data-analytics-cta="curtain_music" data-analytics-action="sound" aria-pressed="true">Music on</button><span>Mountain <b data-seed>—</b></span></div>
+  </div>
+
+  <div class="photo-bar" hidden>
+    <p>Drag to look round, scroll or pinch to come closer</p>
+    <button type="button" data-photo-save data-analytics-cta="photo_save" data-analytics-action="photo">Save photo</button>
+    <button type="button" data-photo-done data-analytics-cta="photo_done" data-analytics-action="photo">Done</button>
   </div>
 
   <noscript>
