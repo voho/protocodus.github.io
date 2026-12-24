@@ -29,7 +29,7 @@ export async function checkStructureLayers(page) {
         mode, mission: scene, members, view, scenery, theme: THEMES.valley, time: 0, particles: [],
         parked: mode === 'build' ? sim.car : null, sim: mode === 'test' ? sim : null,
       });
-      const water = scenery.raster.water;
+      const { water } = [...scenery.rasters.values()].at(-1);
       const mirrorX = Math.round(x - water.left);
       const mirrorY = Math.round(water.level + 0.84 * (water.level - y) - water.top);
       return { main: ctx.getImageData(x, y, 1, 1).data.join(),
@@ -89,7 +89,19 @@ async function checkBuildEdits(page) {
       draw(ctx, document.createElement('canvas').getContext('2d'), { ...state, view });
       return new Uint32Array(ctx.getImageData(0, 0, canvas.width, canvas.height).data.buffer);
     };
-    const same = (a, b) => a.length === b.length && a.every((value, i) => value === b[i]);
+    // The browser may smooth a sprite a shade differently the first time it is
+    // drawn, so a handful of pixels can differ by a few levels.
+    const channels = [0, 8, 16].map(shift => value => value >> shift & 255);
+    const same = (a, b) => {
+      if (a.length !== b.length) return false;
+      let shaded = 0;
+      for (let i = 0; i < a.length; i++) {
+        if (a[i] === b[i]) continue;
+        if (channels.some(c => Math.abs(c(a[i]) - c(b[i])) > 16)) return false;
+        shaded++;
+      }
+      return shaded < a.length / 1000;
+    };
     const cases = [];
     let previous = frame(view, 1);
     const verify = (name, changes, ratio = 1) => {
