@@ -214,7 +214,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     }
     route = nextRoute;
     car = nextCar;
-    const changed = carId !== car.id;
+    const changed = carId !== car.id + car.livery;
     if (changed) {
       onProgress?.(0.57, 'Preparing ' + car.make);
       await nextPaint(signal);
@@ -283,7 +283,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     spray = makeTyreSpray(scene, car);
     effects = createStageEffects(scene, car);
     await waitForAssets(model.ready, signal);
-    carId = car.id;
+    carId = car.id + car.livery;
     applyStageLighting(model.group);
   }
 

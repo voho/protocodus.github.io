@@ -372,12 +372,7 @@ function topDetails(car, batch, s) {
       0.003,
     );
   }
-  const strips =
-    car.id === 'lancia'
-      ? ['#25395a', '#5096bc', '#b93236']
-      : car.id === 'audi'
-        ? ['#3d4141', '#b8b0a0', '#c84a35']
-        : [];
+  const strips = car.id === 'subaru' ? [] : car.stripes;
   for (let i = 0; i < strips.length; i++) {
     const x = -0.59 + 0.063 * i;
     patch('paint', strips[i], x, x + 0.055, noseZ, tailZ, 0.004);

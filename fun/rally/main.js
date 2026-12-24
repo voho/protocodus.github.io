@@ -1,5 +1,5 @@
 import { STAGES, createRouteLayout } from './route.js';
-import { CARS } from './garage.js';
+import { CARS, paint } from './garage.js';
 import { createAudio } from './audio.js';
 import { driveRoute, stageTime } from './run.js';
 import { makeRouteMap } from './map.js';
@@ -55,6 +55,7 @@ let level = LEVELS.find((l) => l.id === read('level', 'national')) ?? LEVELS[1];
 const startEvent = () => newEvent(choice.car.id, level.id, Math.floor(Math.random() * 1e6));
 let event = read('event', null);
 if (!validEvent(event) || !carById(event.car)) event = startEvent();
+const painted = { ...read('liveries', {}) };
 let ghostChoice = read('ghost', 'target');
 let gearbox = read('gearbox', 'automatic');
 let { stage, reverse, condition, car } = choice;
@@ -69,6 +70,7 @@ function applySetup() {
     condition = conditionById(leg.condition);
     car = carById(event.car);
   } else ({ stage, reverse, condition, car } = choice);
+  car = paint(car, painted[car.id]);
 }
 applySetup();
 let muted = read('muted', false) === true;
@@ -169,6 +171,10 @@ function panel(name) {
     else b.removeAttribute('aria-current');
   });
   if (name === 'records') renderRecords();
+  if (name === 'garage') {
+    renderShowroom();
+    openShowroom();
+  } else closeShowroom();
   window.scrollTo(0, 0);
 }
 document
@@ -376,7 +382,65 @@ $('sector-prev').onclick = () => showSector((sectorIndex + route.sectors.length 
 $('sector-next').onclick = () => showSector((sectorIndex + 1) % route.sectors.length);
 $('sector-close').onclick = () => $('sector-dialog').close();
 
+// Bronze, silver and gold are worth one, two and three points towards the liveries.
+function medalPoints() {
+  let points = 0;
+  for (const s of STAGES) for (const dir of [false, true]) for (const { id } of CONDITIONS) {
+    const r = record(dir, id, s), won = r && medalFor(r.time, medalTimes(s.id, dir, id, r.car));
+    if (won) points += { gold: 3, silver: 2, bronze: 1 }[won.id];
+  }
+  return points;
+}
+let showroom, opening;
+// The turntable runs only while the garage is open, and never beside a stage.
+async function openShowroom() {
+  const { createShowroom } = await (opening ??= import('./showroom.js'));
+  if ($('garage-panel').hidden || $('hub').hidden || race || activeLoad) return;
+  releaseView();
+  try {
+    showroom ??= createShowroom(freshCanvas());
+    const shown = paint(choice.car, painted[choice.car.id]);
+    await showroom.show(shown);
+    $('showroom').classList.add('live');
+  } catch (error) {
+    // Without WebGL the garage keeps its picture of the car.
+    if (error?.name !== 'AbortError') closeShowroom();
+  }
+}
+// A canvas keeps its lost context, so every visit gets a new one.
+function freshCanvas() {
+  const canvas = Object.assign(document.createElement('canvas'), { ariaLabel: 'The car on a turntable. Drag to turn it.' });
+  $('turntable').replaceChildren(canvas);
+  return canvas;
+}
+function closeShowroom() {
+  showroom?.dispose();
+  showroom = undefined;
+  $('showroom').classList.remove('live');
+}
+function renderShowroom() {
+  const { car: chosen } = choice, points = medalPoints(), now = paint(chosen, painted[chosen.id]).livery;
+  $('showroom-name').textContent = chosen.name;
+  $('showroom-still').src = `./cars/${chosen.id}.webp`;
+  $('livery-points').textContent = `${points} medal point${points === 1 ? '' : 's'}`;
+  $('liveries').innerHTML = chosen.liveries.map((l) => {
+    const open = points >= l.points;
+    return `<button data-livery="${l.id}" aria-pressed="${l.id === now}" ${open ? '' : 'disabled'} style="--paint:${l.color};--a:${l.stripes[0]};--b:${l.stripes[1]};--c:${l.stripes[2]}"><i></i><span>${l.name}<small>${open ? (l.id === now ? 'On the car' : 'Unlocked') : `${l.points} points`}</small></span></button>`;
+  }).join('');
+}
+$('liveries').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-livery]');
+  if (!b) return;
+  painted[choice.car.id] = b.dataset.livery;
+  save('liveries', painted);
+  renderStage();
+  renderShowroom();
+  $('liveries').querySelector('[aria-pressed="true"]').focus();
+  openShowroom();
+});
+
 function renderGarage() {
+  renderShowroom();
   $('car-name').textContent = car.name;
   $('car-thumb').src = `./cars/${car.id}.webp`;
   $('car-meta').textContent = `#${car.number} · ${car.powerKW} kW · ${car.mass} kg`;
@@ -406,6 +470,7 @@ $('garage-cards').addEventListener('click', (e) => {
   save('car', choice.car.id);
   renderStage();
   renderGarage();
+  openShowroom();
   $('garage-cards')
     .querySelector('[data-car="' + choice.car.id + '"]')
     .focus();
@@ -596,6 +661,7 @@ function showLoading() {
 
 function start() {
   if (activeLoad || race) return;
+  closeShowroom();
   clearTimeout(releaseTimer);
   const controller = new AbortController(),
     signal = controller.signal;
@@ -733,7 +799,7 @@ measureDisplayCadence();
 const uiSounds = [
   ['confirm', '#start, #load-retry'],
   ['back', '.back-hub, #load-exit, #map-close, #sector-close, #controls-close'],
-  ['select', '[data-mode], [data-stage], [data-condition], #new-rally, [data-panel], [data-car], [data-sector], #route-briefing, .controls-open, #sector-prev, #sector-next'],
+  ['select', '[data-mode], [data-stage], [data-condition], #new-rally, [data-panel], [data-livery], [data-car], [data-sector], #route-briefing, .controls-open, #sector-prev, #sector-next'],
 ];
 document.addEventListener('click', (e) => {
   const kind = uiSounds.find(([, selector]) => e.target.closest(selector))?.[0];

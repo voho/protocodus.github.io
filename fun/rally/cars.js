@@ -79,6 +79,7 @@ const bodyProfiles = {
   },
 };
 
+export { reflectionSky };
 export const CARS = garage.map((car) => ({ ...car, ...bodyProfiles[car.id] }));
 
 export function buildCar(car, options) {
