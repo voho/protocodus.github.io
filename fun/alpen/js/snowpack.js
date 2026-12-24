@@ -189,7 +189,7 @@ export function createSnowpack(THREE, anisotropy = 1) {
       uFrom: { value: null }, uRelief: { value: null }, uNear: { value: null }, uTexel: { value: 0 }, uWide: { value: 0 },
     });
     /* One relighting, in pieces of about the same size, a piece a frame. The
-       tiles on the mountain change only when the last strip of each lands. */
+       mips are the last strip's work, as they are of the whole. */
     const exposed = (k, strip, strips) => {
       const u = expose.uniforms;
       u.uFrom.value = k.raw.texture;
@@ -199,19 +199,19 @@ export function createSnowpack(THREE, anisotropy = 1) {
       u.uReach.value = Math.min(k.size / 5, 0.7 * Math.max(k.rise.x, k.rise.w) * Math.hypot(litBy.x, litBy.z) / litBy.y);
       draw(expose, k.bare, strip, strips);
     };
-    const scattered = (k) => {
+    const scattered = (k, strip, strips) => {
       const u = scatter.uniforms;
       u.uFrom.value = k.bare.texture;
       u.uRelief.value = k.raw.texture;
       u.uNear.value = k.near;
       u.uTexel.value = 1 / k.size;
       u.uWide.value = k === wide ? 1 : 0;
-      draw(scatter, k.lit);
+      draw(scatter, k.lit, strip, strips);
     };
+    const strips = (work, k, n) => Array.from({ length: n }, (_, i) => () => work(k, i, n));
     made = [
-      () => exposed(fine, 0, 1), () => scattered(fine),
-      () => exposed(wide, 0, 4), () => exposed(wide, 1, 4), () => exposed(wide, 2, 4), () => exposed(wide, 3, 4),
-      () => scattered(wide),
+      ...strips(exposed, fine, 2), ...strips(scattered, fine, 2),
+      ...strips(exposed, wide, 8), ...strips(scattered, wide, 4),
     ];
     for (const work of made) work();
     uniforms.uPackLit.value = fine.lit.texture;
@@ -245,6 +245,7 @@ export function createSnowpack(THREE, anisotropy = 1) {
     const draw = (material, to, strip = 0, strips = 1) => {
       quad.material = material;
       to.scissorTest = strips > 1;
+      to.texture.generateMipmaps = strip === strips - 1;
       to.scissor.set(0, strip * to.height / strips, to.width, to.height / strips);
       renderer.setRenderTarget(to);
       renderer.render(scene, camera);

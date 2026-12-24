@@ -4455,8 +4455,13 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
             * mix(1.0, dot(n64Kind, n64LitFar) * ${SNOW_TILES.range.toFixed(1)}, 0.55 - n64Kind.y * 0.35)
             * n64Wide.x * ${SNOW_TILES.range.toFixed(1)};
           float n64High = dot(n64Kind, n64Stand) - 0.5;
+          /* Inside a storm the light comes from everywhere, off the snow and
+             back again: no lit side to a lump, and a floor nearly as pale as
+             the air over it. */
+          n64PackLit = mix(n64PackLit, 1.4, uPackMood.w * 0.9);
           // The sky is brighter towards the sun, so even in the shade it models
-          n64PackSky = (1.0 + n64High * 0.55 + (n64Wide.y - 0.5) * 0.45) * mix(1.0, min(n64PackLit, 1.6), 0.34);
+          n64PackSky = (1.0 + (n64High * 0.55 + (n64Wide.y - 0.5) * 0.45) * (1.0 - uPackMood.w * 0.6))
+            * mix(1.0, min(n64PackLit, 1.6), 0.34 + uPackMood.w * 0.5);
 
           /* Slab is packed grey-white; clear ice has no white in it, only the
              blue of its own depth, with old air frozen into it in sheets a
@@ -5449,6 +5454,7 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
     const warm = smoothstep(11, 13.5, hour) * (1 - smoothstep(16, 18, hour));
     m.y = 1 - smoothstep(9.5, 12.5, hour) * (1 - smoothstep(16.5, 18.5, hour));
     m.z = warm * (1 - w.storm);
+    m.w = smoothstep(0.3, 0.9, w.storm);
     snowpack.relight(renderer, shading.uniforms.uSunDir.value);
   }
 
