@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createCampaign, update, spawnEnemy, killEnemy, hurtPlayer, choosePerk, beginLevel, buyGear, sectorClearBonus, GAUNTLET, GAUNTLET_GUARDIANS, primaryStats, dashCooldown, overdriveTime, PRIMARIES, MAX_POWER, PLAYER_SPEED, DASH_TIME, OVERDRIVE_FULL, OVERDRIVE_SLOW } from '../sim.js';
 import { dailyFlight, recordDaily } from '../daily.js';
 import { readRecord, countEvent, earnedMedals } from '../medals.js';
-import { nightSector } from '../campaign.js';
+import { sectorSky, skyLight } from '../campaign.js';
 import { volleyLights } from '../projectile-sprites.js';
 import { nextHint } from '../hints.js';
 import { signContract } from '../contracts.js';
@@ -197,13 +197,19 @@ check('secondary guns are bought once, equipped and kept', () => {
   assert.equal(restored.secondary, 'gravity'); assert.equal(restored.bullets.find(b => b.pull)?.absorbed, 0, 'a well in flight survives');
   saved.state.secondary = 'beam'; assert.equal(restoreRun(JSON.stringify(saved)).state.secondary, 'plasma', 'an unowned gun is not granted');
 });
-check('night falls on some sectors, never on the first or in space, and a save keeps it', () => {
-  let nights = 0;
-  for (let salt = 0; salt < 200; salt++) for (let level = 0; level < 10; level++) {
-    if (!nightSector(level, salt)) continue;
-    nights++; assert(level > 0 && level !== 4 && level !== 9); assert(nightSector(level, salt));
+check('the sky follows the salt, stays bright over the first sector and in space, and moves smoothly', () => {
+  const skies = { day: 0, night: 0, dusk: 0, dawn: 0 };
+  for (let salt = 0; salt < 200; salt++) for (let level = 0; level < 20; level++) {
+    const sky = sectorSky(level, salt); skies[sky]++;
+    if (!level || level % 10 === 4 || level % 10 === 9) assert.equal(sky, 'day');
   }
-  assert(nights > 200 * 7 * .22 && nights < 200 * 7 * .45, `${nights} nights`);
+  for (const sky of ['night', 'dusk', 'dawn']) assert(skies[sky] > 250, JSON.stringify(skies));
+  for (const sky of Object.keys(skies)) for (let time = 0, last = skyLight(sky, 0, 200); time < 320; time++) {
+    const light = skyLight(sky, time, 200);
+    for (const key of ['night', 'warm']) { assert(light[key] >= 0 && light[key] <= 1, `${sky} ${key} ${light[key]}`); assert(Math.abs(light[key] - last[key]) < .25); }
+    last = light;
+  }
+  assert.equal(skyLight('dawn', 0, 200).night, 1); assert.equal(skyLight('dawn', 200, 200).night, 0); assert(skyLight('dusk', 210, 200).night > .8);
 });
 check('volleys light the ground once each, only for the pilot, and brighter at night', () => {
   const round = (x, y, team = 0) => ({ team, kind: 'pulse', x, y, color: '#80ffff' });

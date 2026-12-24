@@ -22,7 +22,7 @@ import { readCampaign, writeCampaign } from './save-game.js';
 import { spriteCell, spritesReady, spriteStatus } from './sprite-assets.js';
 import { drawProjectiles, drawTracers, volleyLights, warmProjectileTextures, warmGpuProjectileTextures } from './projectile-sprites.js';
 import { BONUS_KINDS, BONUS_PALETTE, pickupTexture } from './bonus-sprites.js';
-import { environmentIndex, campaignCycle, nightSector, normalizeLevel } from './campaign.js';
+import { environmentIndex, campaignCycle, sectorSky, skyLight, normalizeLevel } from './campaign.js';
 import { ENCOUNTER_BRIEFS, ACE_NAMES, encounterSummary } from './encounters.js';
 import { warmShopArt, shopArtMarkup } from './shop-art.js';
 import { directionForKey, interfaceControls, focusInterfaceControl, moveInterfaceFocus } from './interface-navigation.js';
@@ -711,7 +711,7 @@ function renderDebrief() {
   }
   const next = nextSector(state.level), { objectives: goals, encounters } = createDirector(next, state.salt);
   // A pilot can shop for what the scouts have seen.
-  const seen = [nightSector(next, state.salt) && 'Night', ...['dreadnought', 'gale', 'carrier'].map(kind => encounters.some(entry => entry.kind === kind) && ENCOUNTER_BRIEFS[kind].label)].filter(Boolean);
+  const seen = [{ night: 'Night', dusk: 'Dusk', dawn: 'Dawn' }[sectorSky(next, state.salt)], ...['dreadnought', 'gale', 'carrier'].map(kind => encounters.some(entry => entry.kind === kind) && ENCOUNTER_BRIEFS[kind].label)].filter(Boolean);
   if (!state.gauntlet) cells.push(`<div><dt>Next sector goals</dt><dd>${String(next + 1).padStart(2, '0')}<small>${goals.map(objectiveLabel).join(' · ')}</small>${seen.length ? `<small>Scouts report: ${seen.join(', ').toLowerCase()}</small>` : ''}</dd></div>`);
   $('hangar-debrief').innerHTML = cells.join('');
 }
@@ -1553,11 +1553,11 @@ function drawFrame() {
   for (const pilot of state?.players || []) if (pilot.alive) { focusX += lerp(pilot.px, pilot.x); focusPilots++; }
   focusX = focusPilots ? focusX / focusPilots : W * .66;
   if (ctx === gpu && gpu.ground) {
-    const pilot = state?.players[0], night = pilot && nightSector(state.level, state.salt) ? clamp((state.time - 4) / 16, 0, 1) : 0;
+    const pilot = state?.players[0], { night, warm } = skyLight(pilot ? sectorSky(state.level, state.salt) : 'day', state?.time, state?.duration);
     // The ground shader takes eight lights: blasts first, then passing volleys.
     gpu.ground.setLights(state ? [...fx.groundLights(W, H), ...volleyLights(state.bullets, night)] : []);
     // A lost ship takes its searchlight with it.
-    gpu.ground.setNight(night, night ? lerp(pilot.px, pilot.x) : 0, night && pilot.alive ? lerp(pilot.py, pilot.y) + flightTravel(pilot) - 20 : -9999);
+    gpu.ground.setSky(night, warm, night ? lerp(pilot.px, pilot.x) : 0, night && pilot.alive ? lerp(pilot.py, pilot.y) + flightTravel(pilot) - 20 : -9999);
   }
   world.gale = state ? windAt(state) : 0;
   world.draw(ctx, W, H, scroll, clock, quality, focusX, !fx.reduced);

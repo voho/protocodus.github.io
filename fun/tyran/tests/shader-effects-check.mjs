@@ -52,8 +52,8 @@ try {
   const views = [];
   for (const night of [false, true]) {
     await page.evaluate(async night => {
-      const { nightSector } = await import('./campaign.js'); tyran.launch(1, null, false); const s = tyran.state;
-      s.salt = 0; while (nightSector(1, s.salt) !== night) s.salt++;
+      const { sectorSky } = await import('./campaign.js'); tyran.launch(1, null, false); const s = tyran.state;
+      s.salt = 0; while (sectorSky(1, s.salt) !== (night ? 'night' : 'day')) s.salt++;
       s.director.hold = true; s.enemies = []; s.time = 30; frame(6);
     }, night);
     views.push(await picture(page));

@@ -224,7 +224,7 @@ const DISPLAY_FRAGMENT = `#version 300 es
 precision highp float;precision highp int;
 uniform sampler2D uStrip;uniform sampler2D uNoise;uniform sampler2D uSky;
 uniform int uBiome;uniform float uTime;uniform vec2 uTexelUV;uniform float uScroll;
-uniform vec3 uAccent;uniform vec3 uWater;uniform vec2 uStreet;uniform vec3 uNight;
+uniform vec3 uAccent;uniform vec3 uWater;uniform vec2 uStreet;uniform vec3 uNight;uniform float uWarm;
 uniform int uLightCount;uniform vec4 uLightAt[${MAX_GROUND_LIGHTS}];uniform vec3 uLightColor[${MAX_GROUND_LIGHTS}];
 in vec2 vUV;in vec2 vWorld;in vec2 vScreen;
 out vec4 outputColor;
@@ -292,6 +292,8 @@ void main(){
   else color=mix(base.rgb,water(base),smoothstep(.02,.12,base.a));
  }
  if(uBiome==7)color+=traffic();
+ // A low sun gilds what faces it and leaves the shade blue.
+ if(uWarm>0.){float sun=dot(color,vec3(.3,.6,.1));vec3 gild=uBiome==1?vec3(1.20,.90,.86):uBiome==2||uBiome==5?vec3(1.12,.80,.74):vec3(1.42,.98,.60);color*=mix(vec3(1.),mix(vec3(.60,.56,.88),gild,smoothstep(.06,.42,sun)),uWarm*(1.-uNight.z*.6));}
  if(uNight.z>0.){
   // Moonlight, except on what glows by itself. The searchlight opens ahead of the ship.
   float hue=max(color.r,max(color.g,color.b))-min(color.r,min(color.g,color.b));
@@ -408,7 +410,7 @@ function seamlessMaterial(source) {
 export class GpuGround {
   constructor(gpu) {
     this.gpu = gpu; this.lights = []; this.generation = -1; this.materialKey = ''; this.bakes = 0;
-    this.night = [0, 0, 0];
+    this.night = [0, 0, 0]; this.warm = 0;
     this.lightAt = new Float32Array(MAX_GROUND_LIGHTS * 4); this.lightColor = new Float32Array(MAX_GROUND_LIGHTS * 3);
   }
   /** Programs and shared textures, rebuilt after a restored context. */
@@ -502,8 +504,8 @@ export class GpuGround {
   }
   /** Screen-space lights for the next frame: { x, y, radius, color: [r,g,b] }, already scaled by intensity. */
   setLights(lights) { this.lights = lights; }
-  /** How far night has fallen, 0 to 1, and where the pilot's searchlight starts. */
-  setNight(amount, x = 0, y = 0) { this.night[0] = x; this.night[1] = y; this.night[2] = amount; }
+  /** How dark and how sunset-warm the sky is, 0 to 1, and where the pilot's searchlight starts. */
+  setSky(night, warm, x = 0, y = 0) { this.night[0] = x; this.night[1] = y; this.night[2] = night; this.warm = warm; }
   /** Draw strips: entries are { strip, y } with y the strip's top in arena units. */
   draw(strips, { x, left, width, stripHeight, viewWidth, viewHeight, time, scroll, shiftX, shiftY, accent, scale }) {
     if (!strips.length) return;
@@ -518,7 +520,7 @@ export class GpuGround {
       gl.disable(gl.BLEND); gl.useProgram(program.program);
       gl.uniform2f(at.uSize, viewWidth, viewHeight); gl.uniform1i(at.uBiome, this.biome); gl.uniform1f(at.uTime, time % 3600); gl.uniform1f(at.uScroll, scroll);
       gl.uniform3fv(at.uAccent, hex(accent)); gl.uniform1i(at.uLightCount, count); gl.uniform2fv(at.uStreet, this.street);
-      gl.uniform3f(at.uNight, this.night[0] + shiftX, this.night[1] + shiftY, this.night[2]);
+      gl.uniform1f(at.uWarm, this.warm); gl.uniform3f(at.uNight, this.night[0] + shiftX, this.night[1] + shiftY, this.night[2]);
       if (count) { gl.uniform4fv(at.uLightAt, this.lightAt); gl.uniform3fv(at.uLightColor, this.lightColor); }
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.noise); gl.uniform1i(at.uNoise, 1);
       gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, this.sky); gl.uniform1i(at.uSky, 2);
