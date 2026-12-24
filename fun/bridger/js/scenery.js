@@ -5,7 +5,7 @@ import { createRng } from '../../shared/rng.js';
 import { image, ready } from './art.js';
 import { mix, rgba } from './flora.js';
 import { drawStormVeil } from './weather.js';
-import { paintBanks, waterfallAt, drawWaterfall, drawRiverLife, settleRiver } from './terrain.js';
+import { paintFarBank, paintNearBank, waterfallAt, drawWaterfall, drawRiverLife, settleRiver } from './terrain.js';
 
 const ROCK_TILE = 7; // metres of bank one rock texture tile covers
 
@@ -583,16 +583,36 @@ function bankPaths(view, mission, scenery) {
 
 /* The painted banks of a view, made on first use. */
 export function banksFor(ctx, view, mission, scenery, theme) {
+  while (paintBank(ctx, view, mission, scenery, theme));
+  return rasterCache(ctx, view, scenery, theme).banks;
+}
+
+/* Paints one missing bank and returns its canvas, or null when both are there. */
+function paintBank(ctx, view, mission, scenery, theme) {
   const cache = rasterCache(ctx, view, scenery, theme);
   const textured = ready(image(theme.rock));
-  if (!cache.banks || cache.textured !== textured) {
-    cache.banks = paintBanks({
-      makeLayer, cache, mission, scenery, theme, railway: mission.vehicle === 'train',
-      paths: bankPaths(view, mission, scenery), rock: (c, size) => rockFill(c, view, theme, size),
-    });
-    cache.textured = textured;
-  }
-  return cache.banks;
+  if (cache.textured !== textured) { cache.banks = {}; cache.textured = textured; }
+  const missing = !cache.banks.back ? 'back' : !cache.banks.front ? 'front' : null;
+  if (!missing) return null;
+  cache.banks[missing] = (missing === 'back' ? paintFarBank : paintNearBank)({
+    makeLayer, cache, mission, scenery, theme, railway: mission.vehicle === 'train',
+    paths: bankPaths(view, mission, scenery), rock: (c, size) => rockFill(c, view, theme, size),
+  });
+  return cache.banks[missing].canvas;
+}
+
+/* Paints the next missing piece of a framing the camera is on its way to, so
+   that no single frame has to paint all of it on arrival. Returns the canvas
+   it painted, or null once nothing is missing. */
+export function prepareGround(ctx, view, mission, scenery, theme) {
+  const bank = paintBank(ctx, view, mission, scenery, theme);
+  if (bank) return bank;
+  const cache = rasterCache(ctx, view, scenery, theme), sky = image(theme.sky);
+  if (cache.water) return null;
+  cache.water = waterPaint(ctx, view, mission, theme, bankPaths(view, mission, scenery));
+  if (ready(sky)) paintWaterLandscape(cache.water, view, scenery, theme, sky, cache.ratio);
+  cache.water.landscaped = ready(sky);
+  return cache.water.landscape;
 }
 
 export function drawGround(ctx, view, mission, scenery, theme, time) {
@@ -686,7 +706,7 @@ export function drawWater(ctx, view, mission, scenery, theme, time, reflect, dra
   const water = cache.water ??= waterPaint(ctx, view, mission, theme, paths);
   const sky = image(theme.sky);
   const painted = ready(sky);
-  if (painted && !water.painted) paintWaterLandscape(water, view, scenery, theme, sky, cache.ratio);
+  if (painted && !water.painted && !water.landscaped) paintWaterLandscape(water, view, scenery, theme, sky, cache.ratio);
   const key = reflect ? drawing : scenery;
   if (key === undefined || key !== water.drawing || painted !== water.painted) {
     paintReflection(water, reflect);

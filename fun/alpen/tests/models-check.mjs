@@ -2730,7 +2730,9 @@ assert.ok(meshes <= 24, 'resort draw-call budget');
       for (const seed of ['1EE9566', '0ABC123', 'alpen01', '0000042', 'zermatt', '7']) {
         setWorldSeed(seed);
         const sunDir = new THREE.Vector3(0.61, 0.33, -0.72).normalize();
-        const view = bd.createBackdrop(THREE, { sunDir, noise: null, rockDetail: null });
+        const view = bd.createBackdrop(THREE, {
+          sunDir, noise: null, rockDetail: null, probeWindow: new THREE.Vector4(0.75, 360 / 170, 65 / 180, 180 / 65),
+        });
         view.adopt(nodes);
         view.group.updateMatrixWorld(true);
         const m = view.group.matrixWorld;
@@ -2767,22 +2769,33 @@ assert.ok(meshes <= 24, 'resort draw-call budget');
         const axis = view.uniforms.uLateralAxis.value;
         const east = new THREE.Vector3(axis.x, 0, axis.y).transformDirection(m);
         assert.ok(east.distanceTo(new THREE.Vector3(1, 0, 0)) < 1e-6, seed + ': the piste wanders along the world x');
-        // The fog's panorama, as the probe's vertex shader places it: what a
-        // turned sector unwraps past either edge has to land at the other.
-        const want = new Uint8Array(360);
-        const have = new Uint8Array(360);
-        for (const mesh of view.probeGroup.children) {
-          const p = mesh.geometry.attributes.position.array;
-          const ref = mesh.material.uniforms.uRef.value;
-          for (let i = 0; i < p.length; i += 3) {
-            v.set(p[i], p[i + 1], p[i + 2]).applyMatrix4(m);
-            const raw = Math.atan2(v.z, -v.x) / (Math.PI * 2);
-            want[Math.min(359, Math.floor((raw - Math.floor(raw)) * 360))] = 1;
-            const u = raw - Math.floor(raw - ref + 0.5);
-            if (u >= 0 && u < 1) have[Math.floor(u * 360)] = 1;
+        // The fog's panorama, as the probe's vertex shader places it: whichever
+        // way the lens faces, its window has every bearing in it that the
+        // range covers, and nothing smeared across from the join behind.
+        for (const heading of [0.75, 0.02, 0.25, 0.5, 0.98]) {
+          view.aimProbe(heading);
+          const want = new Uint8Array(170);
+          const have = new Uint8Array(170);
+          for (const mesh of view.probeGroup.children) {
+            const p = mesh.geometry.attributes.position.array;
+            const ref = mesh.material.uniforms.uRef.value;
+            let low = Infinity;
+            let high = -Infinity;
+            for (let i = 0; i < p.length; i += 3) {
+              v.set(p[i], p[i + 1], p[i + 2]).applyMatrix4(m);
+              const raw = Math.atan2(v.z, -v.x) / (Math.PI * 2) - heading;
+              const bin = (u) => Math.floor(u * 360 + 85);
+              const real = bin(raw - Math.round(raw));
+              if (real >= 0 && real < 170) want[real] = 1;
+              const u = raw - Math.floor(raw - ref + 0.5);
+              low = Math.min(low, u);
+              high = Math.max(high, u);
+              if (mesh.visible && bin(u) >= 0 && bin(u) < 170) have[bin(u)] = 1;
+            }
+            assert.ok(high - low < 0.06, seed + ': no sector is torn across the window');
           }
+          assert.deepEqual(have, want, seed + `: the probe's window is full facing ${heading}`);
         }
-        assert.deepEqual(have, want, seed + ': the probe draws the whole ring');
       }
     } finally {
       setWorldSeed(old);
@@ -2808,5 +2821,9 @@ assert.ok(meshes <= 24, 'resort draw-call budget');
     [4096, 1024], 'the shape map');
   assert.deepEqual(webpSize(await readFile(new URL('assets/textures/backdrop/alps-cover.webp', base))),
     [4096, 1024], 'the cover map');
+  assert.deepEqual(webpSize(await readFile(new URL('assets/textures/backdrop/alps-faces.webp', base))),
+    [1024, 1024], 'the relief of the faces');
+  assert.deepEqual(webpSize(await readFile(new URL('assets/textures/clouds/cumulus.webp', base))),
+    [1024, 1024], 'the heaped clouds');
 }
 console.log('All model geometry checks passed.');

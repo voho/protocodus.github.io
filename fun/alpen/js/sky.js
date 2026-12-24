@@ -272,6 +272,7 @@ import { heightAt, nearestCenter } from './terrain.js';
 import { TERRAIN, RENDER, MOBILE_RENDER } from './config.js';
 import { SKY_GLSL } from './shading.js';
 import { createBackdrop } from './backdrop.js';
+import { createClouds } from './clouds.js';
 
 const RADIUS = 2900;
 const CONE_R = RADIUS * 0.95;
@@ -824,6 +825,7 @@ const DOME_FRAG = `
   uniform sampler2D uCloudTex;
   uniform float uCirrus;
 #ifdef SKY_PROBE
+  uniform vec4 uProbeWindow;
   varying highp vec2 vProbeUv;
   highp vec3 vDir;
 #else
@@ -837,8 +839,8 @@ const DOME_FRAG = `
     // The direction this texel stands for, laid out exactly as the dome
     // sphere lays out its own u — see SphereGeometry — and as n64Sky in
     // shading.js reads it back.
-    float probeElev = (vProbeUv.y - 0.5) * 3.14159265;
-    float probeAz = vProbeUv.x * 6.28318531;
+    float probeElev = (vProbeUv.y / uProbeWindow.w + uProbeWindow.z - 0.5) * 3.14159265;
+    float probeAz = ((vProbeUv.x - 0.5) / uProbeWindow.y + uProbeWindow.x) * 6.28318531;
     vDir = vec3(-cos(probeAz) * cos(probeElev), sin(probeElev),
       sin(probeAz) * cos(probeElev));
 #endif
@@ -858,7 +860,10 @@ const DOME_FRAG = `
     float probeSky = smoothstep(0.0, 0.10, up);
     vec3 bottom = mix(uHaze, uHorizon, probeSky);
 #else
-    vec3 bottom = uHorizon;
+    /* Below eye level there is only the gap between the last of the ground
+       and the range's foot, and both of those are in the haze. Left as the
+       horizon it was a yellow slot in the valley at the golden hour. */
+    vec3 bottom = mix(uHaze, uHorizon, smoothstep(-0.03, 0.0, up));
 #endif
     /* The two stops are pulled a long way down the dome.
 
@@ -1643,20 +1648,26 @@ export function createSky(THREE) {
      Cirrus, deck, glow, peaks: a fogged ridge goes into the colour of what
      is behind it. Below the skyline the dome keeps the curtain's haze — see
      the probe's branch in DOME_FRAG. */
-  /* At a degree and a half to the texel this was fine for a sky, which
-     has nothing sharp in it below the clouds; with the modelled range drawn
-     in, the far edge of the ground dissolved into a thirty-pixel blur of
-     it — soft grey hills in front of crisp mountains. A third of a degree
-     is a few pixels on a desktop panel, so the fade lands on the range
-     itself. On a phone the closer haze and smaller frame allow a coarser
-     panorama, saving sixteen times the off-screen pixels. */
-  const PROBE_W = MOBILE_RENDER ? 256 : 1024;
-  const PROBE_H = MOBILE_RENDER ? 128 : 512;
+  /* THE PANORAMA HOLDS WHAT THE LENS CAN SEE. It used to be the whole
+     sphere, a third of a degree to the texel, of which any frame could read
+     a quarter; so the far edge of the ground dissolved into a blurred copy
+     of the mountains standing crisp behind it, with their snow in squares.
+     Fewer texels now cover 170 degrees round the lens's heading and 65 up
+     and down, which is a fifth of a degree, or three pixels. The
+     window is wider than any lens here by twenty degrees a side, and it is
+     drawn again at once when the heading has used half of that. Past its
+     edge the outermost texel serves, and there it is plain sky or haze.
+     x is the heading in turns, y one over the width in turns, z the lowest
+     elevation in half turns from the nadir, w one over the height. */
+  const probeWindow = new THREE.Vector4(0.75, 360 / 170, (90 - 25) / 180, 180 / 65);
+  const probeAim = new THREE.Vector3();
+  const PROBE_W = MOBILE_RENDER ? 512 : 896;
+  const PROBE_H = MOBILE_RENDER ? 256 : 384;
   const probe = new THREE.WebGLRenderTarget(PROBE_W, PROBE_H, {
     type: THREE.HalfFloatType,
     minFilter: THREE.LinearFilter,
     magFilter: THREE.LinearFilter,
-    wrapS: THREE.RepeatWrapping,
+    wrapS: THREE.ClampToEdgeWrapping,
     wrapT: THREE.ClampToEdgeWrapping,
     generateMipmaps: false,
     // the range's own ridges in front of each other
@@ -1665,7 +1676,7 @@ export function createSky(THREE) {
     colorSpace: THREE.LinearSRGBColorSpace,
   });
   const probeMat = new THREE.ShaderMaterial({
-    uniforms: domeMat.uniforms,
+    uniforms: { ...domeMat.uniforms, uProbeWindow: { value: probeWindow } },
     defines: { SKY_PROBE: '' },
     vertexShader: PROBE_VERT,
     fragmentShader: DOME_FRAG,
@@ -1679,13 +1690,13 @@ export function createSky(THREE) {
   probeScene.add(probeQuad);
   const probeCamera = new THREE.Camera();
   let probeFormatChecked = false;
-  /* Twenty redraws a second, not one a frame. The probe is the whole sky and
-     range at half a megapixel of HDR plus two dozen draws, and nothing in it
+  /* Twelve redraws a second, not one a frame. The probe is the whole sky and
+     range at a third of a megapixel of HDR plus two dozen draws, and nothing in it
      moves by a texel between frames: the hour and the cloud drift take
      minutes, and the dome the eye actually sees is still drawn every frame.
      A lightning strike and the range's arrival are the exceptions — the fog
      has to follow those frame by frame — and so is a restored context, whose
-     targets come back empty. Phones refresh at ten Hz; the same exceptions
+     targets come back empty. Phones refresh at six; the same exceptions
      still force an immediate update. */
   const PROBE_EVERY = 1 / (MOBILE_RENDER ? 6 : 12);
   let probeAge = Infinity;
@@ -1693,8 +1704,20 @@ export function createSky(THREE) {
   function refreshProbe() {
     probeForced = true;
   }
-  function renderProbe(renderer) {
-    if (probeAge < PROBE_EVERY && !probeForced) return;
+  function renderProbe(renderer, camera) {
+    let heading = probeWindow.x;
+    if (camera) {
+      camera.getWorldDirection(probeAim);
+      // Looking straight up or down has no heading; keep the last one.
+      if (Math.hypot(probeAim.x, probeAim.z) > 0.05) {
+        heading = Math.atan2(probeAim.z, -probeAim.x) / (Math.PI * 2);
+      }
+    }
+    const strayed = heading - probeWindow.x;
+    if (probeAge < PROBE_EVERY && !probeForced
+      && Math.abs(strayed - Math.round(strayed)) < 10 / 360) return;
+    probeWindow.x = heading;
+    backdrop.aimProbe(heading);
     probeAge = 0;
     probeForced = false;
     // Bytes where float targets cannot be drawn to, as the frame's own
@@ -2504,6 +2527,11 @@ export function createSky(THREE) {
     return mesh;
   }
 
+  const clouds = createClouds(THREE, { sunDir, fray: cloudTex });
+  // In front of the sun and the stars, behind every ridge
+  clouds.mesh.renderOrder = -16;
+  group.add(clouds.mesh);
+
   /* The two far ribbons remain as a no-asset/night fallback behind the relief
      shell. Their former near pair is deliberately omitted: actual radial
      geometry now owns that distance, and transparent skirts over it would
@@ -2517,7 +2545,9 @@ export function createSky(THREE) {
   /* And the range itself, as modelled — see backdrop.js. It joins the frame
      and the probe the moment its file is read; the shell and the ribbons
      above stand down as it does (see `backdropShown` in `update`). */
-  const backdrop = createBackdrop(THREE, { sunDir, noise: fieldTex, rockDetail });
+  const backdrop = createBackdrop(THREE, {
+    sunDir, noise: fieldTex, rockDetail, probeWindow,
+  });
   group.add(backdrop.group);
   probeScene.add(backdrop.probeGroup);
   const backdropReady = backdrop.load().then((ok) => {
@@ -3251,7 +3281,11 @@ export function createSky(THREE) {
     // when cloud removes the direct beam.
     const dayFill = 1 - (w.night || 0);
     const nightBounce = (w.night || 0) * (0.055 + 0.17 * smooth01(w.storm));
-    fill.copy(atmosphere.mid).lerp(WHITE, 0.5 * dayFill + nightBounce);
+    /* With the sun low there is little sunlit snow left to bounce white, and
+       the shade is the sky's own blue. Whitened as much as at noon it met
+       the amber key halfway, and the whole piste went the colour of sand. */
+    const lowSun = 1 - ramp(w.elevation, 0.12, 0.36);
+    fill.copy(atmosphere.mid).lerp(WHITE, 0.5 * dayFill * (1 - 0.55 * lowSun) + nightBounce);
     hemi.color.copy(fill);
     // On the night a display lands, the sky is the brightest lamp out and it
     // is green — so the fill takes a breath of the curtain's own colour and
@@ -3260,11 +3294,19 @@ export function createSky(THREE) {
     if (w.aurora > 0.004) {
       hemi.color.lerp(auroraMat.uniforms.uLow.value, w.aurora * 0.15 * nightTransmission);
     }
-    fill.copy(atmosphere.haze).lerp(WHITE, 0.35 * dayFill + nightBounce * 0.4);
+    fill.copy(atmosphere.haze).lerp(atmosphere.mid, 0.5 * lowSun)
+      .lerp(WHITE, 0.35 * dayFill + nightBounce * 0.4);
     hemi.groundColor.copy(fill);
     // And the strike, added rather than scaled: a flash lights the clouds
     // from inside, so it arrives through the fill and not through the key.
     hemi.intensity = w.hemiI + flash * 2.2;
+    /* A settled high keeps a few of them and an unsettled airmass many; the
+       deck the front brings swallows them all. */
+    clouds.update(time, (0.42 + 0.5 * clamp01(w.airmass ?? 1))
+      * (1 - ramp(w.storm, 0.16, 0.42)) * (1 - ramp(w.cloud, 0.35, 0.8))
+      // By starlight they are only holes in the stars
+      * (1 - 0.75 * ramp(w.night || 0, 0.3, 0.9)),
+    { key, hemi, haze: atmosphere.haze, horizon: atmosphere.horizon, glow: atmosphere.glow });
     // The massif is lit by exactly this rig — see RELIEF_FRAG.
     relief.mat.uniforms.uKeyLight.value.copy(key.color).multiplyScalar(key.intensity);
     relief.mat.uniforms.uSkyFill.value.copy(hemi.color).multiplyScalar(hemi.intensity);
@@ -3375,7 +3417,7 @@ export function createSky(THREE) {
      One number, owned in one place, read by both. */
   return {
     group, lights, sunDir, sun, update, project, renderProbe, refreshProbe,
-    probe: probe.texture, backdropReady, snapBackdrop,
+    probe: probe.texture, probeWindow, faces: backdrop.uniforms.uFaces, backdropReady, snapBackdrop,
     get shadowLevel() { return key.shadow.intensity; },
   };
 }

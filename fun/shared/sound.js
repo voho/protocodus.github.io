@@ -22,6 +22,8 @@ const VOICES = {
   star: [[1, 0.8, 0.8], [1.004, 0.6, 0.8], [2.003, 0.25, 0.6], [4.01, 0.08, 0.3]],
 };
 const BASE = 523.25;
+/* The rate of the recordings, which are made before there is a context to ask. */
+const RATE = 44100;
 const MAJOR = [0, 2, 4, 7, 9], MINOR = [0, 3, 5, 7, 10];
 /* `root` is a MIDI note, `chords` are semitones from it, one a bar.
    `beat` is how much of the soft drum there is, `bed` the noise of the
@@ -64,9 +66,17 @@ export function createSound(storageKey) {
   let noiseBuffer = null, padBuffer = null;
   const recordings = new Map();
 
+  /* Recordings are made one by one in quiet moments, so that neither the
+     first touch nor a new world waits for them. */
+  const jobs = [];
+  const rest = (run) => (window.requestIdleCallback ? requestIdleCallback(run, { timeout: 600 }) : setTimeout(run, 40));
+  function work() { jobs.shift()(); if (jobs.length) rest(work); }
+  function later(...more) { if (!jobs.length) rest(work); jobs.push(...more); }
+  function learn(voice) { if (!recordings.has(voice)) recordings.set(voice, record(VOICES[voice])); return recordings.get(voice); }
+
   function record(partials) {
-    const rate = context.sampleRate, seconds = Math.min(3, partials[0][2] * 5);
-    const buffer = context.createBuffer(1, Math.ceil(rate * seconds), rate), data = buffer.getChannelData(0);
+    const seconds = Math.min(3, partials[0][2] * 5), rate = RATE;
+    const buffer = new AudioBuffer({ length: Math.ceil(rate * seconds), sampleRate: rate }), data = buffer.getChannelData(0);
     for (const [ratio, loudness, fade] of partials) {
       const turn = 2 * Math.PI * BASE * ratio / rate, decay = Math.exp(-1 / (fade * rate));
       if (turn > Math.PI) continue;
@@ -82,29 +92,30 @@ export function createSound(storageKey) {
   /* Four seconds of a soft choir that loop without a seam: every partial
      fits a whole number of times. */
   function recordPad() {
-    const rate = context.sampleRate, length = rate * 4, buffer = context.createBuffer(2, length, rate);
+    const length = RATE * 4, buffer = new AudioBuffer({ numberOfChannels: 2, length, sampleRate: RATE });
     for (let channel = 0; channel < 2; channel++) {
       const data = buffer.getChannelData(channel);
-      [[1, 0.5], [2, 0.26], [3, 0.12], [4, 0.06], [5, 0.03]].forEach(([harmonic, loudness], k) => {
+      [[1, 0.5], [2, 0.26], [3, 0.12], [4, 0.06], [5, 0.03]].forEach(([harmonic, loudness], k) => later(() => {
         for (const drift of [-1, 1]) {
           const cycles = 523 * harmonic + drift * (1 + k) * (channel ? 1 : 2), turn = 2 * Math.PI * cycles / length;
           const a = 2 * Math.cos(turn);
           let before = Math.sin(k + drift), now = Math.sin(k + drift + turn);
           for (let i = 0; i < length; i++) { data[i] += before * loudness * 0.4; const next = a * now - before; before = now; now = next; }
         }
-      });
+      }));
     }
-    return buffer;
+    later(() => { padBuffer = buffer; if (context && mode !== 'off') startMusic(); });
   }
   const PAD_BASE = 523 / 4;
   function recordNoise() {
-    const buffer = context.createBuffer(1, context.sampleRate * 2, context.sampleRate), data = buffer.getChannelData(0);
+    const buffer = new AudioBuffer({ length: RATE * 2, sampleRate: RATE }), data = buffer.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
     return buffer;
   }
-  function recordRoom() {
+  function recordRoom(room) {
+    // An echo has to be of the context's own rate.
     const rate = context.sampleRate, buffer = context.createBuffer(2, rate * 1.6, rate);
-    for (let channel = 0; channel < 2; channel++) {
+    for (const channel of [0, 1]) later(() => {
       const data = buffer.getChannelData(channel);
       let soft = 0;
       for (let i = 0; i < data.length; i++) {
@@ -113,8 +124,8 @@ export function createSound(storageKey) {
         soft += (Math.random() * 2 - 1 - soft) * (0.7 - 0.55 * u);
         data[i] = soft * (1 - u) ** 3;
       }
-    }
-    return buffer;
+    });
+    later(() => { room.buffer = buffer; });
   }
 
   function ensure() {
@@ -132,10 +143,8 @@ export function createSound(storageKey) {
       const room = context.createConvolver();
       room.connect(bus(0.5, limiter));
       echo = bus(1, room);
-      noiseBuffer = recordNoise();
-      // The first move must not wait for the echo and the choir.
-      setTimeout(() => { room.buffer = recordRoom(); }, 60);
-      setTimeout(() => { padBuffer = recordPad(); if (mode !== 'off') startMusic(); }, 160);
+      noiseBuffer ||= recordNoise();
+      recordRoom(room);
     }
     // Suspended, or interrupted by a phone call on iOS.
     if (context.state !== 'running' && !document.hidden) context.resume().catch(() => {});
@@ -151,9 +160,8 @@ export function createSound(storageKey) {
     if (wet) { const share = context.createGain(); share.gain.value = wet; out.connect(share).connect(echo); }
   }
   function strike(freq, { gain = 0.3, at = 0, wet = 0.25, to = effects, pan = 0, voice = world.voice } = {}) {
-    if (!recordings.has(voice)) recordings.set(voice, record(VOICES[voice]));
     const source = context.createBufferSource(), level = context.createGain();
-    source.buffer = recordings.get(voice);
+    source.buffer = learn(voice);
     source.playbackRate.value = freq / BASE;
     level.gain.value = gain;
     send(source, level, wet, to, pan);
@@ -304,6 +312,9 @@ export function createSound(storageKey) {
     if (pattern && mode !== 'off') tap(typeof pattern === 'function' ? pattern(...values) : pattern);
   };
 
+  later(() => { noiseBuffer ||= recordNoise(); });
+  recordPad();
+
   return {
     /* 'all' with music, 'effects' without it, or 'off'. */
     get mode() { return mode; },
@@ -318,6 +329,7 @@ export function createSound(storageKey) {
       const before = world, wasRaining = raining;
       calm = CALM[hour];
       world = MUSIC[name];
+      later(() => learn(MUSIC[name].voice));
       raining = fallAt(name, hour)?.kind === 'rain';
       if (!timer) return;
       if (world !== before || raining !== wasRaining) layBed();

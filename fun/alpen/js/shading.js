@@ -323,6 +323,7 @@ uniform sampler2D uCanopyMap;
 uniform vec4 uCanopyWin;
 uniform vec2 uStreamEdge;
 uniform sampler2D uSkyProbe;
+uniform vec4 uProbeWindow;
 
 ${SKY_GLSL}
 ${FOG_CURVE_GLSL}
@@ -333,8 +334,11 @@ ${FOG_CURVE_GLSL}
    viewer nor the fog's non-uniform branches can upset a derivative; the
    repeat wrap closes the ring under the bilinear filter. */
 vec3 n64Sky(vec3 dir) {
-  vec2 uv = vec2(atan(dir.z, -dir.x) * 0.15915494,
-    asin(clamp(dir.y, -1.0, 1.0)) * 0.31830989 + 0.5);
+  // the part of that panorama the probe holds just now: see sky.js
+  float turn = atan(dir.z, -dir.x) * 0.15915494 - uProbeWindow.x;
+  float rise = asin(clamp(dir.y, -1.0, 1.0)) * 0.31830989 + 0.5;
+  vec2 uv = vec2((turn - floor(turn + 0.5)) * uProbeWindow.y + 0.5,
+    (rise - uProbeWindow.z) * uProbeWindow.w);
   return texture2DLodEXT(uSkyProbe, uv, 0.0).rgb;
 }
 
@@ -1268,6 +1272,7 @@ export function createShading(THREE) {
     uCloud: { value: 0 },
     // The dome as drawn, which `n64Sky` reads; main.js hands over sky.js's.
     uSkyProbe: { value: null },
+    uProbeWindow: { value: new THREE.Vector4(0.5, 1, 0, 1) },
     uCloudShadowMap: { value: createCloudShadowTexture(THREE) },
     uCloudShadowOffset: { value: new THREE.Vector2() },
     /* The mountain's own shadow — see `FRAG_SHADE`. `terrain.js` owns one

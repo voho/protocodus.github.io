@@ -78,6 +78,13 @@
 .card-actions .btn { min-height: 56px; padding: 0 22px; font-size: 1.05rem; font-weight: 600; }
 
 .hud-brand { align-items: flex-start; }
+/* A message stands clear of the tall buttons, and the buttons right under the board. */
+.toast { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 94px); text-wrap: balance; }
+@media (min-width: 1011px) and (min-height: 521px) {
+  .hud-bottom { display: grid; grid-template-columns: 1fr auto 1fr; }
+  .status { justify-self: start; }
+  .progress-area { justify-self: end; }
+}
 /* The big switcher and tools no longer fit one row on a tablet. */
 @media (max-width: 1010px) and (min-height: 521px) {
   .hud-top { display: grid; grid-template-columns: 1fr auto; }
@@ -128,6 +135,7 @@
   .stars svg { width: 22px; height: 22px; }
   .toolbar .tool { width: 88px; min-height: 80px; font-size: 0.9rem; border-radius: 22px; }
   .toolbar .tool svg { width: 36px; height: 36px; }
+  .toast { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 106px); }
   .timer { font-size: 2.4rem; }
   .progress-area { width: 320px; }
 }
@@ -144,7 +152,7 @@ dialog[data-dialog="help"] .card-actions .btn { flex: 1; }
 .guide { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-top: 18px; }
 .guide figure { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 8px 10px; border: 1px solid var(--line); border-radius: 18px; background: rgba(255, 255, 255, 0.04); }
 .guide svg { width: 100%; max-width: 132px; aspect-ratio: 1; overflow: visible; }
-.guide figcaption { color: var(--paper); font-size: 1rem; font-weight: 600; line-height: 1.2; text-align: center; }
+.guide figcaption { color: var(--paper); font-size: 1rem; font-weight: 600; line-height: 1.2; text-align: center; text-wrap: balance; }
 .g-cell { fill: rgba(255, 255, 255, 0.1); }
 .g-cell.lit { fill: color-mix(in srgb, var(--accent) 22%, transparent); }
 .g-line { fill: none; stroke: var(--accent); stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
@@ -387,7 +395,10 @@ dialog[data-dialog="win"][open] .card { animation: card-in 420ms var(--ease) bot
 
 /* The smallest phones: the open puzzle also shows only its picture. */
 @media (max-width: 460px) {
+  .hud-brand { grid-column: 1 / -1; }
+  .wordmark { flex: 1; }
   .game-switch { gap: 4px; }
+  .game-switch a { flex: 1; justify-content: center; }
   .game-switch a, .game-switch a:not([aria-current="page"]) { padding: 0 9px; }
   .game-switch a[aria-current="page"] span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
@@ -420,6 +431,9 @@ dialog[data-dialog="win"][open] .card { animation: card-in 420ms var(--ease) bot
 .loading { flex-direction: column; gap: 22px; background: radial-gradient(circle, color-mix(in srgb, var(--accent) 16%, #0a0f16), #070a0e 60vmax); }
 .loading i { width: 168px; height: 168px; border-width: 5px; background: var(--view, none) center 15% / 150% auto no-repeat #12161e; animation: hop 900ms var(--ease) infinite alternate; }
 .loading p { font-size: 1.05rem; }
+/* Gone before the circle opens through them. */
+.loading > * { transition: opacity 160ms ease; }
+body.ready:not(.travelling) .loading:not(.failed) > * { opacity: 0; }
 .travelling .loading i { border-color: var(--accent); }
 .travelling .loading p { color: var(--paper); font-size: 2.6rem; font-weight: 600; letter-spacing: -0.03em; line-height: 1; }
 @keyframes hop { from { transform: translateY(5px) scale(1.02, 0.98); } to { transform: translateY(-7px); } }

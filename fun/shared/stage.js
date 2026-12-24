@@ -19,6 +19,8 @@ const SUN = ['#ffffff', '#ffc9a0', '#b9c4f5', '#ffe2a0'].map((colour) => new THR
 const GLITTER = { count: 90, colours: ['#ffd54a', '#fff3b0', '#ffb52e'], size: 0.17, floor: 0.3, ceiling: 4, rise: 0.12, sway: 0.5, twinkle: 3.2 };
 const FIREFLIES = { count: 50, colours: ['#fff0a0', '#d8ff8a'], size: 0.2, floor: 0.3, ceiling: 3, rise: 0.03, sway: 0.4, twinkle: 2.2 };
 /* A new board falls from this high (in table units) for this many seconds. */
+// Windows that hide the table. The win card lets the fireworks show.
+const COVERING = 'dialog[open]:not([data-dialog="win"])';
 const LAND_FROM = 3, LAND_FALL = 0.36;
 const CAMERA_UP = Math.cos(TILT), CAMERA_BACK = Math.sin(TILT);
 
@@ -218,14 +220,16 @@ export function createStage(canvas, { theme, exposure = 1.1, onPoke }) {
   let pendingFrame = 0, pendingTimer = 0;
   // A move lands: a pulse of light on the ground and a nudge of the camera.
   let pulse = 0, punch = 0;
-  /* Sleep between ambient frames instead of polling requestAnimationFrame.
-     Input cancels that sleep immediately. Reduced motion sleeps completely
-     once a move settles. Active animation is capped at 60 draws per second,
-     the living scenery runs slower, and slower still when nobody plays. */
+  /* Frames are drawn on every so many ticks of the screen, so that their
+     pace is always even: about 60 a second while something happens and 30
+     for the living scenery. Only a table nobody has touched for a while
+     sleeps on a timer in between. Reduced motion sleeps completely once a
+     move settles, and nothing is drawn behind an open window. */
   let activeUntil = 0;
-  let lastDraw = 0;
-  const IDLE_GAP = 1000 / (mobile ? 20 : 24), DOZE_GAP = 1000 / 8, DOZE_AFTER = 45000;
-  let nextDraw = 0;
+  const DOZE_GAP = 1000 / 12, DOZE_AFTER = 90000;
+  let tick = 1000 / 60, ticked = 0, waited = 0;
+  let wiped = false;
+  const size = new THREE.Vector2();
   let slowFrames = 0, qualityCooldown = 0, previousActive = false;
   // What a theme dresses: its world, the buddy, its reflections and its
   // weather. One table unit is a third of the board's half width.
@@ -295,16 +299,24 @@ export function createStage(canvas, { theme, exposure = 1.1, onPoke }) {
     width = canvas.clientWidth || window.innerWidth;
     height = canvas.clientHeight || window.innerHeight;
     pixelRatio = Math.min(qualityRatio, Math.sqrt(pixelBudget / (width * height)));
-    renderer.setPixelRatio(pixelRatio);
-    renderer.setSize(width, height, false);
+    // Setting the size wipes the picture, even when it stays the same.
+    const drawn = renderer.getSize(size);
+    if (drawn.x !== width || drawn.y !== height || renderer.getPixelRatio() !== pixelRatio) {
+      renderer.setPixelRatio(pixelRatio);
+      renderer.setSize(width, height, false);
+      wiped = true;
+    }
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
-    // A camera at rest moves straight to the new height; one still on its
-    // way down keeps descending.
+    // In a window of a new size a camera at rest moves straight to the new
+    // height. It glides there when only a panel has grown.
     const before = rig.target.distance;
     refit();
-    if (Math.abs(rig.distance - before) < 0.05) rig.distance = rig.target.distance;
+    if (wiped && Math.abs(rig.distance - before) < 0.05) rig.distance = rig.target.distance;
     placeCamera();
+    // Drawn anew at once, or the page would show an empty table for a moment.
+    if (wiped && running) renderer.render(scene, camera);
+    wiped = false;
   }
 
   function isActive(now) {
@@ -313,19 +325,23 @@ export function createStage(canvas, { theme, exposure = 1.1, onPoke }) {
   function schedule() {
     if (!running || pendingFrame || pendingTimer) return;
     const now = performance.now();
-    if (isActive(now)) pendingFrame = requestAnimationFrame(frame);
-    else if (!reduced) pendingTimer = setTimeout(() => {
+    if (!isActive(now) && (reduced || document.querySelector(COVERING))) return;
+    if (now - activeUntil < DOZE_AFTER) pendingFrame = requestAnimationFrame(frame);
+    else pendingTimer = setTimeout(() => {
       pendingTimer = 0;
       if (running) pendingFrame = requestAnimationFrame(frame);
-    }, Math.max(0, (now - activeUntil > DOZE_AFTER ? DOZE_GAP : IDLE_GAP) - (now - lastDraw)));
+    }, DOZE_GAP);
   }
   function frame(now) {
     pendingFrame = 0;
     if (!running) return;
     const settled = Math.abs(rig.target.distance - rig.distance) < 0.003;
     const active = isActive(now);
-    if (active && now + 0.5 < nextDraw) { schedule(); return; }
-    nextDraw = active ? Math.max(now - 1000 / 60, nextDraw) + 1000 / 60 : now;
+    // Screens tick 60 to 144 times a second. Long gaps are pauses, not ticks.
+    if (now - ticked < 25) tick += (now - ticked - tick) * 0.05;
+    ticked = now;
+    if (now - activeUntil < DOZE_AFTER && ++waited < Math.floor((active ? 17.5 : 35) / tick)) { schedule(); return; }
+    waited = 0;
     // Exponential easing is stable for any step, so a slow device keeps the
     // same pace in real time rather than slowing every motion down.
     const frameGap = now - last;
@@ -346,7 +362,6 @@ export function createStage(canvas, { theme, exposure = 1.1, onPoke }) {
     previousActive = active;
     const dt = Math.min(active ? 0.1 : 0.25, Math.max(0, frameGap / 1000));
     last = now;
-    lastDraw = now;
     time += dt;
     if (!settled || punch > 0) {
       rig.distance += (rig.target.distance - rig.distance) * (1 - Math.exp(-dt * 5));
@@ -644,7 +659,6 @@ export function createStage(canvas, { theme, exposure = 1.1, onPoke }) {
       if (running || document.hidden) return;
       running = true;
       last = performance.now();
-      nextDraw = last;
       previousActive = false; slowFrames = 0;
       stage.wake(1);
     },
@@ -672,6 +686,8 @@ export function createStage(canvas, { theme, exposure = 1.1, onPoke }) {
   canvas.addEventListener('webglcontextlost', (event) => { event.preventDefault(); stage.stop(); });
   // The baked shadows and reflections were drawn, not uploaded: draw them again.
   canvas.addEventListener('webglcontextrestored', () => { stage.setTheme(dressed); if (!document.hidden) stage.start(); });
+  // `close` does not bubble.
+  document.addEventListener('close', () => stage.wake(), true);
   document.addEventListener('visibilitychange', () => { if (document.hidden) stage.stop(); else stage.start(); });
   stage.setTheme(theme);
   resize();

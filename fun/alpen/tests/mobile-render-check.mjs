@@ -53,6 +53,17 @@ async function snapshot(device) {
     getRenderTarget: () => null, clear() {}, render() { submissions++; },
   };
   const retro = createRetro(THREE, renderer);
+  // A program is keyed by where it writes, so the boot has to warm the
+  // world's against the target the world is drawn into, not the canvas.
+  let target = null, warmedInto = null;
+  retro.setSize(390, 844);
+  const { setRenderTarget } = renderer;
+  renderer.setRenderTarget = (to) => { target = to; };
+  renderer.compile = () => { warmedInto = target; };
+  retro.compile({}, {});
+  assert.equal(warmedInto?.isRenderTarget, true, 'shaders are warmed for the off-screen world');
+  assert.equal(target, null, 'and the canvas is handed back');
+  renderer.setRenderTarget = setRenderTarget;
   const portrait = retro.setSize(390, 844);
   const landscape = retro.setSize(844, 390);
   const large = retro.setSize(1440, 900);
@@ -145,8 +156,8 @@ if (process.argv[2]) {
   assert.equal(desktop.samples, 4);
   assert.deepEqual(mobile.shadowMap, [1024, 1024]);
   assert.deepEqual(desktop.shadowMap, [4096, 4096]);
-  assert.deepEqual(mobile.skyProbe, [256, 128]);
-  assert.deepEqual(desktop.skyProbe, [1024, 512]);
+  assert.deepEqual(mobile.skyProbe, [512, 256]);
+  assert.deepEqual(desktop.skyProbe, [896, 384]);
   assert.ok(mobile.regularProbes <= desktop.regularProbes * 0.6);
   console.log(`Mobile rendering checks passed: terrain ${desktop.vertices} → ${mobile.vertices} vertices, `
     + `${desktop.triangles} → ${mobile.triangles} triangles; scenery ${desktop.bands} → ${mobile.bands} bands; `

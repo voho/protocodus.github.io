@@ -78,7 +78,7 @@ let landscapes;
 let ready = false;
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const overlay = $('overlay'), warMap = $('war-map'), result = $('result');
-const covered = () => overlay.open || warMap.open || result.open;
+const covered = () => overlay.open || warMap.open || result.open || nextFort?.requested;
 // Set while the last siege plays again.
 let replay = null;
 const angles = $('angle');
@@ -445,7 +445,6 @@ function enterFortress(world, recording) {
   selectAmmo(0);
   syncHud();
   $('end-replay').hidden = !replay;
-  for (const dialog of [overlay, warMap, result]) if (dialog.open) dialog.close();
   const hash = '#' + fortressKey('/');
   if (hash !== location.hash) history.replaceState(null, '', hash);
   main.removeAttribute('aria-busy');
@@ -467,24 +466,26 @@ function showBanner({ kicker, title, text, oath, foe, shots }) {
 
 function prepareNextFort() {
   const job = nextFort;
-  if (!job || job.world || idleTicket || document.hidden) return;
-  if (!job.requested && battleInProgress()) return;
+  if (!job || job.world || idleTicket || document.hidden || battleInProgress()) return;
   idleTicket = idle((deadline) => {
     idleTicket = 0;
-    if (nextFort !== job || document.hidden || (!job.requested && battleInProgress())) return;
-    const budget = deadline.didTimeout && job.requested ? 4 : deadline.timeRemaining() - 1;
-    if (budget < 1) return;
-    const end = performance.now() + Math.min(budget, job.requested ? 5 : 2.5);
-    do {
-      const step = job.steps.next();
-      if (step.done) {
-        job.steps = null;
-        job.world = step.value;
-        if (job.requested) openFort(job);
-        return;
-      }
-    } while (performance.now() < end);
-  }, { timeout: job.requested ? 8 : 100 });
+    if (nextFort !== job || document.hidden || battleInProgress()) return;
+    const budget = deadline.timeRemaining() - 1;
+    if (budget >= 1) raise(job, Math.min(budget, 2.5));
+  }, { timeout: 100 });
+}
+
+// Works on a fort for some milliseconds.
+function raise(job, budget) {
+  const end = performance.now() + budget;
+  do {
+    const step = job.steps.next();
+    if (step.done) {
+      job.steps = null;
+      job.world = step.value;
+      return;
+    }
+  } while (performance.now() < end);
 }
 
 function battleInProgress() {
@@ -505,8 +506,8 @@ function requestFortress({ size, seed, version = LAYOUT_VERSION, style = 'random
   nextFort.recording = recording;
   nextFort.fromHash = location.hash;
   main.setAttribute('aria-busy', 'true');
+  for (const dialog of [overlay, warMap, result]) if (dialog.open) dialog.close();
   if (nextFort.world) openFort(nextFort);
-  else prepareNextFort();
 }
 function newFortress(size, style = $('fort-style').value) {
   store('size', size);
@@ -644,28 +645,43 @@ function showHelp() {
     setGameMenu(false);
     gameToggle.focus();
   }
-  $('dialog-body').innerHTML =
-    '<div class="modal-kicker">' + icon('help') + 'Field guide</div><h2 id="dialog-title">How to play</h2>' +
-    '<p>Defeat every orc for the least gold. Your score locks when the last orc falls. The Iron March is a campaign of 25 sieges: win stars by spending little, and trade them for upgrades in the workshop. Each siege also has an oath, an extra goal that earns a seal on the map. The Long Raid is one chest against fort after fort: gold and damage carry over, and every win brings a boon.</p>' +
-    '<ol><li><b>Choose a shot.</b> Each crew can fire again after 0.2 seconds with any ammunition. ' +
-    'Bombs dig craters. Fireballs ignite timber and powder. Siege and Magic bombs stay armed after landing. ' +
-    'The firing crew stays selected until the charge goes off. Click either half of the field or press Space to activate it. ' +
-    'A Siege bomb blasts outward. The 110-gold Magic bomb pulls pieces inward, then erupts with 20% more reach and force than the Siege bomb. ' +
-    'Watch for the defenders drawing their crossbows. A bolt can knock a stone off course, split it, or set off an explosive charge early.</li>' +
-    '<li><b>Know the garrison.</b> ' + Object.values(FOES).map(({ name, tip }) => '<b>' + name + '.</b> ' + tip).join(' ') + '</li>' +
-    '<li><b>Point to aim. Click to fire.</b> The left half of the field aims the left catapult. The right half aims the right. ' +
-    'Point at a reachable target to send the dotted arc through it. The outlined crew will fire. The two crews reload independently. On touchscreens, a tap aims and fires. ' +
-    'Use A or D to choose a crew, ← and → for power, ↑ and ↓ for angle, and Space to fire. ' +
-    'The number-row keys select ammunition (1–9 or +ěščřžýáí on a Czech keyboard). Zoom and drag to inspect the keep. On touchscreens, pinch to zoom.</li>' +
-    '<li><b>Look for gold.</b> A strongbox hidden in the rooms gives back 20 gold when it breaks. ' +
-    'With half of the fort broken, the last few orcs soon hang out a white flag, unless a Warlord still stands.</li>' +
-    '<li><b>Use the terrain and weather.</b> A grazing stone skips off steel and loses speed against timber. ' +
-    'Glass shatters around the strike, fallen stone can break again, and overloaded steel bends. ' +
-    'Burning timber weakens and can ignite powder barrels. A fallen torch goes out. ' +
-    'Rain puts out exposed fires. A roof can shelter burning timber. Check the wind before a high shot. ' +
-    'Strong gusts can push a cracked support over. ' +
-    (sim.level.materialProfile ? 'Beams hold best where they meet posts squarely. Breaking or burning the post frees the beam.' : '') + '</li></ol>' +
-    '<button class="primary-button" data-dismiss>Back to the siege</button>';
+  const lesson = (image, name, text) => `<li><img src="${image}" alt=""><span><b>${name}</b>${text}</span></li>`;
+  $('dialog-body').innerHTML = `
+    <div class="modal-kicker">${icon('help')}Field guide</div><h2 id="dialog-title">How to play</h2>
+    <p>Defeat every orc for the least gold. Your score locks when the last orc falls.</p>
+    <h3>Aim and fire</h3>
+    <ul class="rules">
+      <li>Point at a target to send the dotted arc through it, then click to fire. On a touchscreen, one tap does both.</li>
+      <li>The left half of the field aims the left catapult, the right half the right one. Each crew reloads on its own.</li>
+      <li>Zoom and drag to inspect the keep. On a touchscreen, pinch to zoom.</li>
+    </ul>
+    <dl class="keys">
+      <div><dt><kbd>A</kbd> <kbd>D</kbd></dt><dd>Choose a crew</dd></div>
+      <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Power</dd></div>
+      <div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Angle</dd></div>
+      <div><dt><kbd>Space</kbd></dt><dd>Fire, or set off a bomb</dd></div>
+      <div><dt><kbd>1</kbd> to <kbd>9</kbd></dt><dd>Choose a shot</dd></div>
+    </dl>
+    <h3>The shots</h3>
+    <ul class="lessons">${AMMO.map(({ id, name, cost }, i) => lesson(`./assets/ammo-${id}.webp`, `${name} <em>${cost} gold</em>`, descriptions[i])).join('')}</ul>
+    <h3>The garrison</h3>
+    <ul class="lessons">${Object.entries(FOES).map(([role, { name, tip }]) => lesson(map.portrait(role), name, tip)).join('')}</ul>
+    <h3>Good to know</h3>
+    <ul class="rules">
+      <li>Guards with crossbows shoot back. A bolt can knock a stone off course, split it, or set off a charge early.</li>
+      <li>A strongbox hidden in the rooms gives back 20 gold when it breaks.</li>
+      <li>With half of the fort broken, the last few orcs soon hang out a white flag, unless a Warlord still stands.</li>
+      <li>Burning timber weakens and can ignite powder barrels. Rain puts out exposed fires, but a roof shelters them.</li>
+      <li>A grazing stone skips off steel and loses speed against timber. Glass shatters around the strike, and overloaded steel bends.</li>
+      <li>Check the wind before a high shot. Strong gusts can push a cracked support over.</li>
+      ${sim.level.materialProfile ? '<li>Beams hold best where they meet posts squarely. Breaking or burning the post frees the beam.</li>' : ''}
+    </ul>
+    <h3>Ways to play</h3>
+    <ul class="rules">
+      <li><b>The Iron March</b> is a campaign of 25 sieges. Spend little to win stars, and trade them for upgrades in the workshop. Each siege also has an oath, an extra goal that earns a seal on the map.</li>
+      <li><b>The Long Raid</b> is one chest against fort after fort. Gold and damage carry over, and every win brings a boon.</li>
+    </ul>
+    <button class="primary-button" data-dismiss>Back to the siege</button>`;
   overlay.showModal();
   syncMusicPause();
   overlay.querySelector('[data-dismiss]').addEventListener('click', () => overlay.close());
@@ -856,13 +872,23 @@ function buzz(events) {
 }
 
 function tick(now) {
-  const dt = previousFrame === null ? 0 : Math.min(0.1, (now - previousFrame) / 1000);
+  // First, so that one failed frame can never stop the game for good.
+  requestAnimationFrame(tick);
+  const elapsed = previousFrame === null ? 0 : (now - previousFrame) / 1000, dt = Math.min(0.1, elapsed);
   previousFrame = now;
+  if (nextFort?.requested) {
+    // Whoever waits for a fort has left the last battle, so the walls get the whole frame.
+    if (!nextFort.world) {
+      raise(nextFort, 24);
+      if (nextFort.world) openFort(nextFort);
+    }
+    return;
+  }
   // The battle goes on behind the report of a siege.
   if (!document.hidden && !overlay.open && !warMap.open) {
     const step = advanceSim(now < slowUntil ? dt * 0.22 : dt * (replay?.pace ?? 1), dt);
     clock += step;
-    pace.measure(dt);
+    pace.measure(elapsed);
     if (sim.level.gust) updateWind(sim.wind);
     const events = sim.drainEvents();
     if (events.some(({ type }) => type === 'engine-wreck') || field.dataset.side !== sim.side) showCrew();
@@ -891,7 +917,6 @@ function tick(now) {
     }
   }
   prepareNextFort();
-  requestAnimationFrame(tick);
 }
 document.addEventListener('visibilitychange', () => {
   previousFrame = null;

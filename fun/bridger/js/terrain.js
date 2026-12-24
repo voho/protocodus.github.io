@@ -7,6 +7,11 @@ import { DEPTH } from './structure.js';
 
 const TAU = Math.PI * 2;
 
+/* Random numbers for one spot of the valley. The painted range changes with
+   every camera framing, so a stone or a plant must not depend on how many
+   others were painted before it. */
+const spots = (seed) => (...place) => createRng(`${seed}:${place.join(':')}`);
+
 /* Rock, soil and mineral seams. Sample at fixed metre intervals so the same
    seams survive a change of camera. */
 function paintGeology(ctx, view, mission, phase, theme, ground) {
@@ -114,16 +119,17 @@ function fossil(ctx, rng, x, y, r, theme, kind) {
 
 /* Grass blades, drifted sand or snow over the parts of a bank that things can
    settle on, a little ragged where it hangs over the edge. */
-function paintCap(ctx, view, theme, profile, x0, x1, rng, strength = 1) {
+function paintCap(ctx, view, theme, profile, x0, x1, at, strength = 1) {
   const s = view.scale, { cap, capStyle } = theme.flora;
   ctx.lineCap = 'round';
-  const step = Math.max(0.05, 1.6 / s);
   for (let pass = 0; pass < 3; pass++) {
     ctx.strokeStyle = cap[pass];
     ctx.lineWidth = Math.max(1, s * (capStyle === 'grass' ? 0.055 : 0.13));
     ctx.beginPath();
-    for (let x = x0; x < x1; x += step) {
-      const y = profile(x), slope = (profile(x + 0.12) - profile(x - 0.12)) / 0.24;
+    let rng, metre = null;
+    for (let i = Math.ceil(x0 * 20); i < x1 * 20; i++) {
+      if (Math.floor(i / 20) !== metre) { metre = Math.floor(i / 20); rng = at('blade', pass, metre); }
+      const x = i / 20, y = profile(x), slope = (profile(x + 0.12) - profile(x - 0.12)) / 0.24;
       const flat = 1.25 - Math.abs(slope) * 0.75;
       if (flat <= 0 || rng.next() > flat + 0.2) continue;
       const px = view.sx(x), py = view.sy(y);
@@ -149,7 +155,8 @@ function roadBand(ctx, view, mission, theme, x0, x1, railway) {
     if (near.length < 2) continue;
     const line = (at, lift = 0) => {
       ctx.beginPath();
-      for (const [x, y] of near) ctx.lineTo(x + dx * at, y - dy * at - lift);
+      // Start at the river, so that the dashes stay put in every framing.
+      for (const [x, y] of to === mission.left ? near.toReversed() : near) ctx.lineTo(x + dx * at, y - dy * at - lift);
     };
     ctx.lineJoin = 'round'; ctx.lineCap = 'butt';
     ctx.beginPath();
@@ -176,39 +183,35 @@ function roadBand(ctx, view, mission, theme, x0, x1, railway) {
 
 /* Plants along the far edge of the road. Tall ones stay off the building
    area, where they would hide a tower or its grid points. */
-function paintPlants(ctx, view, mission, theme, x0, x1, rng, ratio) {
+function paintPlants(ctx, view, mission, theme, x0, x1, at, ratio) {
   const { flora, night } = theme, s = view.scale;
-  const put = (kind, x, metres, sink = 0) => {
+  const put = (rng, kind, x, metres) => {
     const sprite = plant(kind, metres * s * ratio, rng.int(4), flora, night);
     const w = sprite.width / ratio, h = sprite.height / ratio;
-    ctx.drawImage(sprite, view.sx(x) - w / 2 + DEPTH.x * s, view.sy(mission.ground(x) + DEPTH.y - 0.1 - sink) - h, w, h);
+    ctx.drawImage(sprite, view.sx(x) - w / 2 + DEPTH.x * s, view.sy(mission.ground(x) + DEPTH.y - 0.1) - h, w, h);
   };
-  const spots = [];
-  for (let x = Math.floor(x0); x < x1; x += 0.55 + rng.next() * 0.85) {
-    const outside = Math.max(mission.left - x, x - mission.right);
+  for (let i = x0; i < x1; i++) {
+    const rng = at('plant', i), x = i + 0.2 + rng.next() * 0.6, outside = Math.max(mission.left - x, x - mission.right), roll = rng.next();
     if (outside < 0.7) continue;
-    spots.push([x, outside]);
+    if (outside > 9.5 && roll < 0.36) put(rng, rng.pick(flora.tall), x, (flora.height || 5) * (0.7 + rng.next() * 0.42));
+    else if (roll < 0.8) put(rng, rng.pick(flora.low), x, 0.7 + rng.next() * (outside > 5 ? 1 : 0.5));
   }
-  for (const [x, outside] of spots) {
-    const roll = rng.next();
-    if (outside > 9.5 && roll < 0.36) put(rng.pick(flora.tall), x, (flora.height || 5) * (0.7 + rng.next() * 0.42));
-    else if (roll < 0.8) put(rng.pick(flora.low), x, 0.7 + rng.next() * (outside > 5 ? 1 : 0.5));
-  }
-  if (flora.lamps) for (let x = mission.left - 3; x > x0; x -= 7) put('lamp', x, 4.2);
-  if (flora.lamps) for (let x = mission.right + 2.4; x < x1; x += 7) put('lamp', x, 4.2);
+  if (flora.lamps) for (let x = mission.left - 3; x > x0; x -= 7) put(at('lamp'), 'lamp', x, 4.2);
+  if (flora.lamps) for (let x = mission.right + 2.4; x < x1; x += 7) put(at('lamp'), 'lamp', x, 4.2);
 }
 
-export function paintBanks({ makeLayer, cache, rock, paths, mission, scenery, theme, railway }) {
-  const { view, ratio } = cache, s = view.scale;
-  const { far, farRim, exposed, ground, rim } = paths;
-  const rng = createRng(`${mission.seed}:banks`);
-  const x0 = Math.min(mission.left, view.wx(-8)), x1 = Math.max(mission.right, view.wx(view.width + 8));
+// Whole metres, with room for a tree that stands just outside the window.
+const paintedRange = (view, mission) => [Math.floor(Math.min(mission.left, view.wx(0))) - 3, Math.ceil(Math.max(mission.right, view.wx(view.width))) + 3];
 
+export function paintFarBank({ makeLayer, cache, rock, paths, mission, scenery, theme }) {
+  const { view, ratio } = cache, s = view.scale, { far, farRim, exposed } = paths;
+  const at = spots(`${mission.seed}:banks`), [x0, x1] = paintedRange(view, mission);
   const back = makeLayer(cache, paths.topFar - s * 2.6, paths.bottomNear + 4);
   {
     const c = back.ctx;
     // Distant shrubs on the far rim, hazed towards the sky.
-    for (let x = x0; x < x1; x += 0.8 + rng.next() * 1.6) {
+    for (let i = Math.floor(x0 / 1.6); i < x1 / 1.6; i++) {
+      const rng = at('shrub', i), x = (i + 0.2 + rng.next() * 0.6) * 1.6;
       const sprite = plant(rng.pick(theme.flora.low), (0.7 + rng.next() * 0.8) * s * ratio, rng.int(4), theme.flora, theme.night);
       const w = sprite.width / ratio, h = sprite.height / ratio;
       c.globalAlpha = 0.8;
@@ -221,6 +224,7 @@ export function paintBanks({ makeLayer, cache, rock, paths, mission, scenery, th
     const shade = c.createLinearGradient(0, view.sy(0.4), 0, view.sy(Math.min(-3, mission.water)));
     shade.addColorStop(0, rgba(theme.depth, 0.26)); shade.addColorStop(0.45, rgba(theme.depth, 0.52)); shade.addColorStop(1, rgba(theme.depth, 0.72));
     c.fillStyle = shade; c.fill(far);
+    const rng = at('faces');
     // Broken vertical faces catch a little light across the gorge.
     for (let x = mission.left - 1; x < mission.right + 1; x += 0.35 + rng.next() * 0.7) {
       const top = scenery.farBank(x) - 0.5 - rng.next() * 2.2, length = 0.6 + rng.next() * 2.4;
@@ -229,15 +233,20 @@ export function paintBanks({ makeLayer, cache, rock, paths, mission, scenery, th
       c.beginPath(); c.moveTo(px, py); c.lineTo(px + s * (0.15 + rng.next() * 0.35), py + s * 0.12);
       c.lineTo(px + s * (rng.next() * 0.3), py + s * length); c.lineTo(px - s * 0.1, py + s * length * 0.6); c.closePath(); c.fill();
     }
-    paintCap(c, view, theme, scenery.farBank, x0, x1, rng, 0.85);
+    paintCap(c, view, theme, scenery.farBank, x0, x1, at, 0.85);
     c.strokeStyle = rgba(theme.depth, 0.22); c.lineWidth = 1; c.stroke(farRim);
     c.restore();
   }
+  return back;
+}
 
+export function paintNearBank({ makeLayer, cache, rock, paths, mission, scenery, theme, railway }) {
+  const { view, ratio } = cache, s = view.scale, { ground, rim } = paths;
+  const at = spots(`${mission.seed}:banks`), [x0, x1] = paintedRange(view, mission);
   const tall = theme.flora.lamps ? 5 : (theme.flora.height || 5) * 1.25 + 0.6;
   const front = makeLayer(cache, paths.topNear - s * tall, view.height);
   const ctx = front.ctx;
-  paintPlants(ctx, view, mission, theme, x0, x1, rng, ratio);
+  paintPlants(ctx, view, mission, theme, x0, x1, at, ratio);
   roadBand(ctx, view, mission, theme, x0, x1, railway);
 
   ctx.save();
@@ -248,14 +257,14 @@ export function paintBanks({ makeLayer, cache, rock, paths, mission, scenery, th
   // Stones are spaced on a jittered grid so none of them overlap.
   const low = view.wy(view.height);
   for (let gx = Math.floor(x0 / 1.7); gx <= x1 / 1.7; gx++) for (let gy = 1; gy < -low / 1.35; gy++) {
-    const x = (gx + 0.2 + rng.next() * 0.6) * 1.7, y = -(gy + rng.next() * 0.5) * 1.35, keep = rng.next(), size = rng.next();
+    const rng = at('stone', gx, gy), x = (gx + 0.2 + rng.next() * 0.6) * 1.7, y = -(gy + rng.next() * 0.5) * 1.35, keep = rng.next(), size = rng.next();
     if (keep > 0.4 || y > mission.ground(x) - 0.65) continue;
     pebble(ctx, rng, view.sx(x), view.sy(y), s * (0.13 + 0.3 * size * size), theme);
   }
-  const finds = rng.shuffle(['ammonite', 'bone', 'fish', 'crystal', 'ammonite', 'crystal']);
+  const rng = at('finds'), finds = rng.shuffle(['ammonite', 'bone', 'fish', 'crystal', 'ammonite', 'crystal']);
   for (let i = 0; i < 4; i++) {
     const side = i % 2 ? 1 : -1, reach = 2.4 + rng.next() * 9;
-    const x = side < 0 ? mission.left - reach : mission.right + reach, y = -1.9 - rng.next() * Math.max(1, -low - 4.5);
+    const x = side < 0 ? mission.left - reach : mission.right + reach, y = -1.9 - rng.next() * Math.max(1, -mission.bed - 2.5);
     fossil(ctx, rng, view.sx(x), view.sy(y), s * (0.42 + rng.next() * 0.2), theme, finds[i]);
   }
   // Soft shade under the turf and along the cliff turns the cut face round.
@@ -271,10 +280,10 @@ export function paintBanks({ makeLayer, cache, rock, paths, mission, scenery, th
   // Turf only grows above the waterline; the road has its own kerb.
   const dry = (from, to, profile) => {
     let start = null;
-    for (let x = from; x <= to; x += 0.1) {
-      const open = mission.ground(x) > mission.water + 0.18;
+    for (let i = Math.ceil(from * 10); i <= to * 10; i++) {
+      const x = i / 10, open = mission.ground(x) > mission.water + 0.18;
       if (open && start === null) start = x;
-      if ((!open || x + 0.1 > to) && start !== null) { paintCap(ctx, view, theme, profile, start, x, rng); start = null; }
+      if ((!open || i + 1 > to * 10) && start !== null) { paintCap(ctx, view, theme, profile, start, x, at); start = null; }
     }
   };
   dry(mission.left + 0.08, mission.right - 0.08, mission.ground);
@@ -282,16 +291,17 @@ export function paintBanks({ makeLayer, cache, rock, paths, mission, scenery, th
   dry(x0, mission.left, verge); dry(mission.right, x1, verge);
 
   // Small plants on the near verge and on ledges inside the gorge.
-  const tuft = (x, metres, drop) => {
+  const tuft = (rng, x, metres, drop) => {
     const sprite = plant(theme.flora.tuft, metres * s * ratio, rng.int(6), theme.flora, theme.night);
     const w = sprite.width / ratio, h = sprite.height / ratio;
     ctx.drawImage(sprite, view.sx(x) - w / 2, view.sy(mission.ground(x) - drop) - h, w, h);
   };
-  for (let x = x0; x < x1; x += 0.7 + rng.next() * 2.6) {
-    if (x < mission.left - 0.5 || x > mission.right + 0.5) tuft(x, 0.34 + rng.next() * 0.26, 0.26);
-    else if (mission.ground(x) > mission.water + 0.3 && Math.abs(mission.ground(x + 0.15) - mission.ground(x - 0.15)) < 0.32) tuft(x, 0.3 + rng.next() * 0.3, 0.06);
+  for (let i = Math.floor(x0 / 2); i < x1 / 2; i++) {
+    const rng = at('tuft', i), x = (i + 0.1 + rng.next() * 0.8) * 2;
+    if (x < mission.left - 0.5 || x > mission.right + 0.5) tuft(rng, x, 0.34 + rng.next() * 0.26, 0.26);
+    else if (mission.ground(x) > mission.water + 0.3 && Math.abs(mission.ground(x + 0.15) - mission.ground(x - 0.15)) < 0.32) tuft(rng, x, 0.3 + rng.next() * 0.3, 0.06);
   }
-  return { back, front, rng };
+  return front;
 }
 
 /* Some rivers have a stream falling down the far wall. */

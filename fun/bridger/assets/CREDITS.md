@@ -52,3 +52,33 @@ The game card shows a frame from the Journey level Rocket Road.
 adjusts the playback rate and level to the vehicle and its entry into the water.
 [Original recording](https://freesound.org/people/Fission9/sounds/583348/) ·
 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
+
+## People
+
+The `person-*.webp` sheets and the rider in `cyclist.webp` were rendered for the
+game from the [Microsoft Rocketbox avatar library](https://github.com/microsoft/Microsoft-Rocketbox)
+and its motion-captured animations, with the raised arms, the hands on the head
+and the pedalling posed on the same skeletons. Each person's sheet has 13 frames
+to a row at 100 px per metre: 14 watching, 24 cheering and 13 shocked. The
+cyclist's has 24 crank angles of the half behind the bicycle frame, then 24 of
+the half in front of it. The bicycle is drawn in code.
+
+Rocketbox is Copyright (c) 2020 Microsoft, under the MIT License:
+
+> Permission is hereby granted, free of charge, to any person obtaining a copy
+> of this software and associated documentation files (the "Software"), to deal
+> in the Software without restriction, including without limitation the rights
+> to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+> copies of the Software, and to permit persons to whom the Software is
+> furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all
+> copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+> IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+> FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+> AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+> LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+> SOFTWARE.

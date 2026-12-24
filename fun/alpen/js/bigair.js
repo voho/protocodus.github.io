@@ -11,7 +11,7 @@
    crowd stand outside it, and anybody a rider does aim at hops out of the
    way. */
 
-import { compose } from './geom.js';
+import { compose, unbuilt } from './geom.js';
 import { hash2, getWorldSeed } from './noise.js';
 import { heightAt, guideAt, sideHitsIn, pipesIn, PIPE_LIP } from './terrain.js';
 import { RENDER, TERRAIN } from './config.js';
@@ -281,7 +281,7 @@ export function createBigAir(THREE, shading) {
 
   // The dye lies on the snow it was sprayed on, so it is built from it
   const dye = Array.from({ length: LIVE }, () => {
-    const mesh = new THREE.Mesh(new THREE.BufferGeometry(), dyeMat);
+    const mesh = new THREE.Mesh(unbuilt(THREE, { normal: 3 }), dyeMat);
     mesh.name = 'big-air-dye';
     mesh.receiveShadow = true;
     mesh.renderOrder = 1;
@@ -291,7 +291,7 @@ export function createBigAir(THREE, shading) {
   });
 
   const floodlit = Array.from({ length: LIVE }, () => {
-    const mesh = new THREE.Mesh(new THREE.BufferGeometry(), poolMat);
+    const mesh = new THREE.Mesh(unbuilt(THREE, { color: 3 }), poolMat);
     mesh.name = 'big-air-floodlight';
     mesh.renderOrder = 2;
     group.add(mesh);
@@ -356,12 +356,11 @@ export function createBigAir(THREE, shading) {
     g.setIndex(index);
     g.computeVertexNormals();
     mesh.geometry = g;
-    mesh.visible = true;
   }
 
   /* A line down each lip, and one up each wall every twenty metres: what a
      rider in the pipe reads the lip and the speed by. */
-  function layPipeDye(mesh, pipe) {
+  function* layPipeDye(mesh, pipe) {
     const pos = [];
     const index = [];
     const line = (n, at) => {
@@ -381,7 +380,9 @@ export function createBigAir(THREE, shading) {
         const x = guideAt(z) + s * PIPE_LIP;
         return s < 0 ? [[x - 0.45, z], [x - 0.1, z]] : [[x + 0.1, z], [x + 0.45, z]];
       });
+      yield;
       for (let d = 26; d < length - 12; d += 20) {
+        if (d % 60 === 26) yield;
         const z = from - d;
         const x = guideAt(z);
         const across = (t) => x + s * (PIPE_LIP - 5 + 5 * t);
@@ -396,7 +397,7 @@ export function createBigAir(THREE, shading) {
      `middle(z)`. Each lamp makes a pool that fades over `reach` metres and
      with the slant of the snow under it, so a lit wall is still a wall; one
      even, yellow sheet turned a halfpipe into a sand dune. */
-  function layLight(mesh, middle, half, zFrom, zTo, bulbs, reach) {
+  function* layLight(mesh, middle, half, zFrom, zTo, bulbs, reach) {
     const length = zFrom - zTo;
     const nx = 2 * half;
     const nz = Math.round(length);
@@ -405,6 +406,7 @@ export function createBigAir(THREE, shading) {
     const index = [];
     const row = (nx + 1) * 3;
     for (let j = 0, o = 0; j <= nz; j++) {
+      if (j % 12 === 11) yield;
       const z = zFrom - length * j / nz;
       const x0 = middle(z);
       for (let i = 0; i <= nx; i++, o += 3) {
@@ -419,6 +421,7 @@ export function createBigAir(THREE, shading) {
       }
     }
     for (let j = 0, o = 0; j <= nz; j++) {
+      if (j % 24 === 0) yield;
       const s = length * j / nz;
       const along = clamp01(s / 12) * clamp01((length - s) / 26);
       for (let i = 0; i <= nx; i++, o += 3) {
@@ -484,8 +487,10 @@ export function createBigAir(THREE, shading) {
       const z = from - length * (0.12 + 0.76 * (i + h(2)) / PEOPLE);
       person(deck(s, z, 1.5 + h(1) * 1.1), z, s, slot, i, h);
     }
-    layPipeDye(dye[slot], pipe);
-    layLight(floodlit[slot], guideAt, 16, pipe.z0, pipe.z1, bulbs, 7);
+    lay(slot, pipe, function* () {
+      yield* layPipeDye(dye[slot], pipe);
+      yield* layLight(floodlit[slot], guideAt, 16, pipe.z0, pipe.z1, bulbs, 7);
+    });
   }
 
   // Somebody watching, turned towards what is on the inner side of them
@@ -532,9 +537,35 @@ export function createBigAir(THREE, shading) {
       const z = hit.z + 6.6 - (i / PEOPLE) * 23 + h(2) * 0.8;
       person(x, z, out, slot, i, h);
     }
-    layDye(dye[slot], hit);
-    layLight(floodlit[slot], () => hit.x, 17, hit.z + hit.face + 8, hit.z - hit.lee - 34,
-      bulbs, 26);
+    lay(slot, hit, function* () {
+      layDye(dye[slot], hit);
+      yield* layLight(floodlit[slot], () => hit.x, 17, hit.z + hit.face + 8, hit.z - hit.lee - 34,
+        bulbs, 26);
+    });
+  }
+
+  /* The dye and the lamplight are sheets of thousands of height samples, and a
+     feature is three hundred metres off when it first comes up. So each is
+     laid once, a few rows a frame, and kept for as long as its feature is in
+     range: laying all of them again at every rebuild was the longest frame of
+     the ride. */
+  const laid = Array.from({ length: LIVE }, () => ({ id: '', work: null, z: 0 }));
+  const idOf = (it) => `${getWorldSeed()}:${it.z0 === undefined ? 'air' : 'pipe'}:${it.k}`;
+  function lay(slot, it, sheets) {
+    const at = laid[slot];
+    if (at.id === idOf(it)) return;
+    at.id = idOf(it);
+    at.z = topOf(it);
+    at.work = sheets();
+  }
+  function layMore(z) {
+    for (const at of laid) {
+      if (!at.work) continue;
+      // Dropped beside it by a restart, it has to be there now
+      const soon = z - at.z < 250;
+      do if (at.work.next().done) at.work = null; while (at.work && soon);
+      if (!soon) return;
+    }
   }
 
   const still = [arches, banners, pipeBanners, posts, masts, lamps, flags, fence, ...boards];
@@ -547,9 +578,13 @@ export function createBigAir(THREE, shading) {
     // Nearest first, and no further than there are slots for
     const both = [...live, ...pipes].sort((a, b) => topOf(b) - topOf(a)).slice(0, LIVE);
     for (const mesh of still) mesh.count = 0;
-    for (const mesh of dye) mesh.visible = false;
     people.length = 0;
-    both.forEach((it, slot) => (pipes.includes(it) ? placePipe : place)(it, slot));
+    const ids = both.map(idOf);
+    for (const at of laid) if (!ids.includes(at.id)) { at.id = ''; at.work = null; }
+    both.forEach((it, i) => {
+      const own = laid.findIndex((at) => at.id === ids[i]);
+      (pipes.includes(it) ? placePipe : place)(it, own < 0 ? laid.findIndex((at) => !at.id) : own);
+    });
     for (const mesh of still) {
       mesh.instanceMatrix.needsUpdate = true;
       mesh.visible = mesh.count > 0;
@@ -567,7 +602,11 @@ export function createBigAir(THREE, shading) {
     lampMat.color.copy(lampWhite).multiplyScalar(0.25 + lit * 4.5);
 
     poolMat.opacity = lit * 0.5;
-    for (let i = 0; i < LIVE; i++) floodlit[i].visible = lit > 0.01 && dye[i].visible;
+    layMore(p.z);
+    for (let i = 0; i < LIVE; i++) {
+      dye[i].visible = !!laid[i].id && !laid[i].work;
+      floodlit[i].visible = lit > 0.01 && dye[i].visible;
+    }
 
     for (const mesh of crowd) mesh.count = 0;
     flashes.count = 0;

@@ -41,6 +41,20 @@ export async function checkTerrainPaint(page) {
     }
     return results;
   });
+  const steady = await page.evaluate(async () => {
+    const { THEMES, buildScenery, banksFor } = await import('./js/scenery.js');
+    const mission = bridger.mission, scenery = buildScenery(mission), scale = 20;
+    const soil = (width, ox) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = width; canvas.height = 260;
+      const view = { width, height: 260, scale, sx: x => ox + x * scale, wx: x => (x - ox) / scale, sy: y => 70 - y * scale, wy: py => (70 - py) / scale };
+      const { front } = banksFor(canvas.getContext('2d'), view, mission, scenery, THEMES.meadow);
+      return front.ctx.getImageData(view.sx(mission.left - 7), 90 - front.y, 120, 120).data;
+    };
+    const near = soil(600, 200), wide = soil(1000, 500);
+    return near.reduce((most, v, i) => Math.max(most, Math.abs(v - wide[i])), 0);
+  });
+  assert.ok(steady <= 8, `stones and fossils stay in place when the camera shows more of the valley (${steady})`);
   const difference = (a, b) => a.reduce((sum, v, i) => sum + Math.abs(v - b[i]), 0);
   for (const { id, colors, tall, altered, cached } of results) {
     assert.ok(cached, `${id}: moving scenery reuses the painted rock layers`);

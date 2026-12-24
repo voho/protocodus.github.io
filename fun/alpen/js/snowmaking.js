@@ -50,8 +50,9 @@ export function createSnowmaking(THREE, guns) {
         vec4 mv = viewMatrix * vec4(at, 1.0);
         float d = length(mv.xyz);
         float size = 0.6 + 4.6 * pow(age, 0.7);
-        // Let go before it can fill the lens
-        vAlpha = smoothstep(0.0, 0.012, age) * pow(1.0 - age, 1.2) * (1.0 + 0.6 * exp(-age * 9.0)) * smoothstep(4.0, 15.0, d);
+        // Let go before it can fill the lens: by the view it takes up, not by
+        // the metre, or the big old puffs stand over the run as cotton balls
+        vAlpha = smoothstep(0.0, 0.012, age) * pow(1.0 - age, 1.2) * (1.0 + 0.6 * exp(-age * 9.0)) * smoothstep(2.2, 6.0, d / size);
         vFog = smoothstep(uNear, uFar, d);
         vAge = age;
         vGlow = pow(max(dot(normalize(at - cameraPosition), uSun), 0.0), 7.0);

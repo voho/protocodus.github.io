@@ -776,7 +776,6 @@ function drawFragmentFace(ctx, b, finish) {
     }
     ctx.restore();
   }
-  // The clip hides the outer half of each stroke.
   ctx.lineCap = 'butt';
   if (b.material !== 'glass') {
     ctx.lineWidth = 3.2;
@@ -784,9 +783,6 @@ function drawFragmentFace(ctx, b, finish) {
     ctx.stroke(paths.lit);
     ctx.strokeStyle = '#120c1459';
     ctx.stroke(paths.shaded);
-    ctx.lineWidth = 1.2;
-    ctx.strokeStyle = '#120c1480';
-    ctx.stroke(paths.shape);
   }
   ctx.strokeStyle = fractureRim[b.material];
   ctx.lineWidth = 0.8;
@@ -794,6 +790,12 @@ function drawFragmentFace(ctx, b, finish) {
   // The center of mass of a splinter can sit off-center in its bounding box.
   drawCharcoal(ctx, b, -w * 0.72, -h * 0.72, w * 1.44, h * 1.44);
   ctx.restore();
+  if (b.material === 'glass') return;
+  // Outside the clip, which would leave saw teeth along a slanted edge.
+  ctx.strokeStyle = '#2a2126';
+  ctx.lineWidth = 0.7;
+  ctx.lineJoin = 'round';
+  ctx.stroke(paths.shape);
 }
 
 // One immutable image per batch of pieces. Each frame has a transparent gutter

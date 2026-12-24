@@ -108,20 +108,23 @@ vec3 paint(vec2 p, float away) {
   wet += vec3(0.55) * smoothstep(1.18, 1.32, ripple) + vec3(0.3) * band(brook + 0.05, 0.05);
   return mix(colour, wet, water);
 }` },
-  ocean: { shadow: 'vec3(0.16, 0.36, 0.52)', paint: /* glsl */ `
+  // Orange light turns water olive and snow into sand, so these two have an evening of their own.
+  ocean: { evening: [1.12, 0.74, 0.92], shadow: 'vec3(0.16, 0.36, 0.52)', paint: /* glsl */ `
 vec3 paint(vec2 p, float away) {
   vec4 a = n(p * 0.04), b = n(p * 0.3);
   vec3 sand = mix(hex(236.0, 204.0, 140.0), hex(255.0, 234.0, 184.0), b.g);
   sand *= 0.9 + 0.1 * sin(p.y * 9.0 + sin(p.x * 1.7 + a.r * 9.0) * 2.2);
   float deep = smoothstep(0.1, 3.6, away + (a.r - 0.5) * 4.0);
-  vec3 colour = sand * mix(vec3(0.42, 0.86, 0.9), vec3(0.01, 0.24, 0.5), deep);
-  // Light bent by the waves overhead: two drifting nets of cell borders.
-  float t = uTime * 0.014;
-  float net = n(p * 0.075 + vec2(t, t * 0.6) + (b.r - 0.5) * 0.02).b + n(p * 0.09 + vec2(-t * 0.8, t) + 0.37).b;
-  colour += vec3(0.42, 0.72, 0.66) * smoothstep(1.1, 1.65, net) * (0.75 - 0.5 * deep);
+  vec3 colour = sand * mix(vec3(0.1, 0.62, 1.25), vec3(0.01, 0.24, 0.62), deep);
+  // Light bent by the waves overhead: bright threads where two drifting
+  // noises meet, so the net keeps changing its shape.
+  float t = uTime * 0.012;
+  float wave = n(p * 0.085 + vec2(t, t * 0.6)).r - n(p * 0.07 + vec2(-t * 0.8, t) + 0.37).r + (b.g - 0.5) * 0.12;
+  float swell = n(p * 0.05 + vec2(t, 0.0)).g;
+  colour += vec3(0.2, 0.5, 0.5) * (0.35 * band(wave, 0.16) + 0.5 * band(wave, 0.045) * swell * 1.6) * (0.9 - 0.6 * deep);
   return colour;
 }` },
-  arctic: { shadow: 'vec3(0.42, 0.56, 0.86)', paint: /* glsl */ `
+  arctic: { evening: [1.1, 0.76, 0.84], shadow: 'vec3(0.42, 0.56, 0.86)', paint: /* glsl */ `
 vec3 paint(vec2 p, float away) {
   vec4 a = n(p * 0.04 + 0.2), b = n(p * 0.24), c = n(p * 1.3);
   vec3 snow = mix(hex(176.0, 208.0, 240.0), hex(246.0, 251.0, 255.0), smoothstep(0.25, 0.7, a.r * 0.6 + b.g * 0.4));
@@ -893,7 +896,8 @@ const FRIGHT = 1.6;
 
 /* Build one world. `group` belongs on the table with y = 0 at the ground. */
 export function createScenery(renderer, name, { light, hour = 0, sparse = false, reduced = false }) {
-  const world = WORLDS[name], ground = PAINTS[name], { mood, lamps } = HOURS[hour];
+  const world = WORLDS[name], ground = PAINTS[name], { lamps } = HOURS[hour];
+  const mood = (hour === 1 && ground.evening) || HOURS[hour].mood;
   // Every hour is another place in the same world.
   const rng = createRng(hour ? `world:${name}:${hour}` : `world:${name}`);
   const group = new THREE.Group();

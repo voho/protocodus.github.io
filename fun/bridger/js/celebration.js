@@ -137,7 +137,7 @@ export function drawVictoryGlow(ctx, view, mission, sim, celebration, still) {
     const inward = 1 - Math.abs(i / 12 - 1);
     const wave = pulse(t, 0.06 + inward * (BURST_AT - 0.06), 0.2);
     const flash = pulse(t, BURST_AT + 0.20, 0.47);
-    const afterglow = Math.max(0, 1 - t / 1.9) * 0.52;
+    const afterglow = Math.max(0, 1 - t / 1.9) * Math.min(1, t * 6) * 0.52;
     const strength = still ? 0.72 : Math.min(1, 0.9 * wave + flash + afterglow);
     light.addColorStop(i / 24, `rgba(255,${Math.round(185 + strength * 65)},${Math.round(80 + strength * 134)},${strength})`);
   }

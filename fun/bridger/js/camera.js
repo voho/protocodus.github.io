@@ -14,7 +14,7 @@ export function makeView(scale, ox, oy, width, height) {
 export const MAX_ZOOM = 3.2;
 
 export function createCamera() {
-  let base = null, resting = null, target = null, live = null, speed = 6, still = true;
+  let base = null, resting = null, target = null, coming = null, live = null, speed = 6, still = true;
 
   const wide = () => ({ k: 1, x: base.wx(base.width / 2), y: base.wy(base.height / 2) });
   /* Never show anything outside the painted valley. */
@@ -33,22 +33,26 @@ export function createCamera() {
     return makeView(scale, base.width / 2 - x * scale, base.height / 2 + y * scale, base.width, base.height);
   }
   const same = (a, b) => a.k === b.k && a.x === b.x && a.y === b.y;
-  function settle() { live = target; resting = viewOf(target); still = true; }
+  function settle() { live = target; resting = coming ?? viewOf(target); coming = null; still = true; }
 
   return {
     get base() { return base; },
     get zoom() { return target.k; },
     get moving() { return !still; },
+    /* The framing that a glide will end in. */
+    get coming() { return still || !speed ? null : coming; },
     get frame() { return target; },
     /* A new window or river. The framing is kept when it is the same river. */
     reset(view, keep) {
-      base = view;
+      base = view; coming = null;
       target = keep && target ? clamp(target) : wide();
       settle();
     },
     /* Ease towards a framing; `rate` 0 jumps there. */
     aim(frame, rate = 6) {
-      target = clamp(frame); speed = rate;
+      const next = clamp(frame);
+      if (!coming || !same(next, target)) coming = viewOf(next);
+      target = next; speed = rate;
       if (!rate) { live = target; still = false; }
       else still = same(live, target);
     },
@@ -71,7 +75,7 @@ export function createCamera() {
       // Zoom in ratios, so moving in and out look equally fast.
       live = { k: live.k * (target.k / live.k) ** t, x: mix(live.x, target.x), y: mix(live.y, target.y) };
       const pixels = Math.hypot(live.x - target.x, live.y - target.y) * base.scale * target.k;
-      if (pixels < 0.4 && Math.abs(live.k / target.k - 1) < 0.0008) settle();
+      if (pixels < 0.2 && Math.abs(live.k / target.k - 1) < 0.0003) settle();
     },
     /* The painting to use now, and how to move it onto the screen. */
     shot() {

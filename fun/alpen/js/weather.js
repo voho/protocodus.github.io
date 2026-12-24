@@ -113,7 +113,7 @@ const PHASES = [
   {
     at: 0.17, name: 'DAWN',
     zenith: '#1a315f', mid: '#566f9f', horizon: '#dba280', haze: '#a9a0a0',
-    key: '#ffb092', glow: '#ee9a6c', keyI: 2.7, hemiI: 1.05,
+    key: '#ffb098', glow: '#ee9a6c', keyI: 3.5, hemiI: 1.12,
     elevation: 0.05, star: 0.16, moon: 0.10,
   },
   /* The three daylight moments carry the whole look. They keep the clear,
@@ -146,14 +146,14 @@ const PHASES = [
   },
   {
     at: 0.66, name: 'GOLDEN HOUR',
-    zenith: '#263b70', mid: '#6d8eba', horizon: '#e9c997', haze: '#cbbda8',
-    key: '#ffbf90', glow: '#eda064', keyI: 4.0, hemiI: 1.12,
+    zenith: '#263b70', mid: '#6d8eba', horizon: '#e9c997', haze: '#d0b9ae',
+    key: '#ffc29a', glow: '#eda064', keyI: 5.0, hemiI: 1.20,
     elevation: 0.20, star: 0, moon: 0,
   },
   {
     at: 0.79, name: 'DUSK',
-    zenith: '#20294d', mid: '#536080', horizon: '#ae857b', haze: '#747780',
-    key: '#f0998c', glow: '#d67a6c', keyI: 2.3, hemiI: 1.02,
+    zenith: '#20294d', mid: '#4b5d8c', horizon: '#ae857b', haze: '#747780',
+    key: '#ffaea0', glow: '#d67a6c', keyI: 3.0, hemiI: 1.12,
     elevation: 0.035, star: 0.30, moon: 0.24,
   },
   /* And the other side of it. The haze here is the darkest in the table and
