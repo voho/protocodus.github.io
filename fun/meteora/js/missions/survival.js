@@ -1,54 +1,110 @@
-/* Meteora — Survival: the original endless waves, as a mission.
+/* Meteora — Survival: endless waves, flown as a run.
 
-   Waves of three, then one more each wave up to ten, folding in from
-   somewhere the player is not looking. From the third wave the Harrow mix
-   in their other craft: a pack of Mites every third wave, Talons from the
-   fifth, and an ace at the head of every fifth. A kill scores 100 × the wave; secondaries rearm one round every
-   eight seconds; the best score is kept per hull. */
+   Waves fold in from somewhere the player is not looking, two and one more
+   each wave up to ten. From the third they are mixed: a pack of Mites every
+   third wave, Talons from the fifth, an ace at the head of every fifth, a
+   Warden corvette with its escort every tenth. From the sixth some of the
+   Harrow are elites (ELITES below), and from the ninth all of them get
+   tougher by the wave.
+
+   When a wave is down the pilot picks one of three upgrades (upgrades.js)
+   and flies on with it: the run is the ship they end up with. A kill scores
+   its class's worth times the wave; secondaries rearm one round every eight
+   seconds; the best score is kept per hull. */
 
 import { FIELD, COMBAT } from '../config.js';
 import { defineMission } from '../mission.js';
 import { spawnPoints, waveSize } from '../combat.js';
 import { setDefaultMission } from '../world.js';
+import { drawUpgrades, takeUpgrade } from '../upgrades.js';
+import { FLARES } from '../pilot-systems.js';
 import { forward } from '../flight.js';
 import { normalize, sub } from '../vec.js';
+
+/* A paint, and what it warns of. */
+export const ELITES = {
+  gilt: { name: 'Gilded', text: 'heavy shields', fit(e) { e.maxShield = Math.max(60, e.maxShield * 3); e.quad = [0, 0, 0, 0].fill(e.maxShield / 4); e.shield = e.maxShield; } },
+  cinder: { name: 'Cinder', text: 'goes up like a warhead', fit(e) { e.volatile = true; } },
+  wraith: {
+    name: 'Wraith', text: 'half again as fast', fit(e) {
+      const S = e.ship.stats, k = 1.45;
+      e.ship.stats = {
+        ...S, rate: S.rate.map(v => v * 1.2), angAccel: S.angAccel.map(v => v * 1.2),
+        accel: { ...S.accel, forward: S.accel.forward * k, lateral: S.accel.lateral * k }, fa: { ...S.fa, forwardSpeed: S.fa.forwardSpeed * k, boostSpeed: S.fa.boostSpeed * k },
+      };
+    },
+  },
+};
+const ELITE_KEYS = Object.keys(ELITES);
+const VOLATILE = { damage: 60, blast: 90, push: 4e5, shieldMul: 1, hullMul: 1, rockMul: 1, pierce: 0.2, friendlyBlast: true };
 
 export const SURVIVAL = defineMission({
   id: 'survival', title: 'Survival', location: 'Belt sector 7', field: FIELD, fieldSeed: 1234, seed: 1234,
   bestKey: 'meteora.best', rearm: 8, hints: false, music: 'combat',
-  // A kill scores its class's worth times the wave.
-  scoreKill: (e, world) => (e.def.score ?? 100) * Math.max(1, world.wave),
+  models: ['interceptor', 'talon', 'mite', 'warden', 'fighter'],
+  // A kill scores its class's worth times the wave, half as much again for an elite.
+  scoreKill: (e, world) => Math.round((e.def.score ?? 100) * Math.max(1, world.wave) * (e.elite ? 1.5 : 1)),
   *script(m) {
-    const w = m.world;
+    const w = m.world, p = w.player;
     const hostilesLeft = () => w.entities.some(e => e.team === 1 && e.alive);
+    m.on('shipKilled', ev => {
+      const e = w.byId.get(ev.id);
+      if (!e?.volatile) return;
+      w.events.push({ type: 'missileExplode', pos: [...ev.pos], targetId: null, team: 1, vel: [...ev.vel], weapon: 'volatile', torpedo: true });
+      w.blast(VOLATILE, ev.pos, e.id);
+    });
+    m.on('shipHit', ev => {
+      if (ev.id !== p.id || !p.mods.secondWind || p.windSpent === w.wave || !p.alive || p.hull >= p.maxHull * 0.25) return;
+      p.windSpent = w.wave;
+      p.quad.fill(p.maxShield / 4); p.shield = p.maxShield;
+      w.events.push({ type: 'secondWind' });
+    });
     for (;;) {
       w.wave++;
-      const p = w.player;
-      const n = waveSize(w.wave);
+      const n = waveSize(w.wave), tenth = w.wave % 10 === 0;
       const points = spawnPoints(w.rng, p.ship.pos, forward([0, 0, 0], p.ship), n);
-      for (const pos of points) {
-        const cls = w.wave >= 5 && w.rng.next() < 0.22 ? 'talon' : 'thorn';
-        m.spawn(cls, { team: 1, pos, forward: normalize([0, 0, 0], sub([0, 0, 0], p.ship.pos, pos)), throttle: 0.8, tags: ['wave'] });
-      }
-      if (w.wave >= 3 && w.wave % 3 === 0) {
-        const at = points[0];
-        for (let k = 0; k < 6; k++) {
-          const pos = at.map((c, i) => c + w.rng.range(-80, 80) + (i === 1 ? 40 : 0));
-          m.spawn('mite', { team: 1, pos, forward: normalize([0, 0, 0], sub([0, 0, 0], p.ship.pos, pos)), throttle: 1, tags: ['wave'] });
-        }
+      const toward = pos => normalize([0, 0, 0], sub([0, 0, 0], p.ship.pos, pos));
+      const tough = 1 + 0.07 * Math.max(0, w.wave - 8);
+      let elites = 0;
+      const enter = (cls, pos, o = {}) => {
+        const elite = !o.name && cls !== 'mite' && cls !== 'warden' && w.wave >= 6 && w.rng.next() < Math.min(0.5, 0.06 * (w.wave - 4)) ? w.rng.pick(ELITE_KEYS) : null;
+        const e = m.spawn(cls, {
+          team: 1, pos, forward: toward(pos), throttle: 0.8, tags: ['wave'], hullScale: tough,
+          ...(elite ? { tint: elite, name: `${ELITES[elite].name} ${cls === 'talon' ? 'Talon' : 'Thorn'}` } : {}), ...o,
+        });
+        if (elite) { e.elite = elite; ELITES[elite].fit(e); elites++; }
+        return e;
+      };
+      // A Warden wave brings the corvette and half the fighters.
+      const fighters = tenth ? points.slice(0, Math.ceil(n / 2)) : points;
+      for (const pos of fighters) enter(w.wave >= 5 && w.rng.next() < 0.22 ? 'talon' : 'thorn', pos);
+      const swarm = w.wave >= 3 && w.wave % 3 === 0;
+      if (swarm) {
+        for (let k = 0; k < 6; k++) enter('mite', points[0].map((c, i) => c + w.rng.range(-80, 80) + (i === 1 ? 40 : 0)), { throttle: 1 });
       }
       // Every fifth wave is led by an ace: a bone-white Thorn that out-turns
       // the rest, takes four times the killing and is worth fifteen of them.
-      const ace = w.wave % 5 === 0;
-      if (ace) {
-        const pos = points[points.length - 1].map((c, i) => c + (i === 1 ? 120 : 0));
-        m.spawn('ninth', { team: 1, pos, forward: normalize([0, 0, 0], sub([0, 0, 0], p.ship.pos, pos)), throttle: 0.8, name: 'Harrow ace', tags: ['wave'] });
+      const ace = w.wave % 5 === 0 && !tenth;
+      if (ace) enter('ninth', points[points.length - 1].map((c, i) => c + (i === 1 ? 120 : 0)), { name: 'Harrow ace' });
+      if (tenth) {
+        const at = p.ship.pos.map((c, i) => c + (points[0][i] - c) * 0.8);
+        enter('warden', at, { fold: true, hullScale: 0.6 + 0.02 * w.wave, shieldScale: 0.6, helm: { path: [at, [...p.ship.pos]], speed: 55, then: 'hold' }, name: 'Warden' });
       }
-      const swarm = w.wave >= 3 && w.wave % 3 === 0;
-      const kind = ace && swarm ? 'an ace and a Mite swarm' : ace ? 'led by an ace' : swarm ? 'Mite swarm' : null;
+      const kinds = [tenth && 'a Warden', ace && 'an ace', swarm && 'a Mite swarm', elites && `${elites} elite${elites > 1 ? 's' : ''}`].filter(Boolean);
+      const kind = kinds.length ? (kinds.length === 1 && ace ? 'led by an ace' : kinds.length === 1 && swarm ? 'Mite swarm' : kinds.join(', ')) : null;
       w.events.push({ type: 'wave', n: w.wave, count: w.entities.filter(e => e.team === 1 && e.alive).length, kind });
       yield m.until(() => !hostilesLeft());
-      yield m.wait(COMBAT.wave.delay);
+      // Down: mend, restock the flares, and choose.
+      if (p.mods.mend) p.hull = Math.min(p.maxHull, p.hull + p.maxHull * p.mods.mend);
+      p.flares.count = Math.min(p.flares.max, p.flares.count + Math.ceil(FLARES.capacity / 3));
+      yield m.wait(1.6);
+      w.draft = { options: drawUpgrades(w), wave: w.wave };
+      if (w.draft.options.length) w.events.push({ type: 'draft', options: w.draft.options, wave: w.wave });
+      yield m.wait(COMBAT.wave.delay - 1.6);
+      // The game holds the fight until the pilot has chosen (main.js); with
+      // nobody at the screen the first card is taken.
+      if (w.draft?.options.length) takeUpgrade(w, w.draft.options[0]);
+      w.draft = null;
     }
   },
 });

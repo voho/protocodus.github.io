@@ -281,16 +281,24 @@ export function cloneMaterial(material) {
   return c;
 }
 
-/* Bone-white paint for the Ninth Hand, and other per-entity tints: the
-   materials are cloned so the template is untouched. */
+/* Bone-white paint for the Ninth Hand, the elites' paints of Survival, and
+   other per-entity tints: the materials are cloned so the template is
+   untouched. */
+const PAINTS = {
+  bone: { color: [0.86, 0.84, 0.78], roughness: 0.45 },
+  gilt: { color: [0.85, 0.52, 0.14], roughness: 0.28 },
+  cinder: { color: [0.75, 0.13, 0.03], roughness: 0.55 },
+  wraith: { color: [0.22, 0.42, 0.62], roughness: 0.3 },
+};
 export function tint(root, kind) {
-  const colour = kind === 'bone' ? new THREE.Color(0.86, 0.84, 0.78) : kind === 'dark' ? new THREE.Color(0.35, 0.33, 0.32) : null;
+  const paint = PAINTS[kind];
+  const colour = paint ? new THREE.Color(...paint.color) : kind === 'dark' ? new THREE.Color(0.35, 0.33, 0.32) : null;
   if (!colour) return;
   root.traverse(o => {
     if (!o.isMesh) return;
     o.material = (Array.isArray(o.material) ? o.material : [o.material]).map(m => {
       const c = cloneMaterial(m);
-      if (kind === 'bone') { c.color = colour.clone(); c.map = null; c.roughness = 0.45; }
+      if (paint) { c.color = colour.clone(); c.map = null; c.roughness = paint.roughness; }
       else c.color = c.color.clone().multiply(colour);
       return c;
     });

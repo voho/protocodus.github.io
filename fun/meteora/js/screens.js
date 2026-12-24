@@ -17,6 +17,7 @@ import { DIFFICULTIES, DIFFICULTY_ORDER } from './difficulty.js';
 import { MISSIONS, SPECIAL_OPS, TRAINING, COMMENDATIONS, RANKS, isAvailable, missionById, missionLabel, nextMission, rankOf } from './campaign.js';
 import { aftermath, difficultyTactics } from './operations.js';
 import { drawMap } from './briefing-map.js';
+import { UPGRADES } from './upgrades.js';
 import { PROLOGUE, CODEX, HINTS, CASE_FILE } from './story.js';
 
 const KEY = 'meteora.settings';
@@ -62,6 +63,12 @@ function failsLine(node, mission) {
   const text = mission?.operation?.fails;
   node.hidden = !text;
   node.textContent = text ? `Mission fails if: ${text}` : '';
+}
+// What a Survival run has been fitted with, in one line.
+function buildLine(node, upgrades) {
+  const parts = Object.entries(upgrades ?? {}).map(([id, n]) => `${UPGRADES[id].name}${n > 1 ? ` ×${n}` : ''}`);
+  node.hidden = !parts.length;
+  node.textContent = parts.length ? `Fitted: ${parts.join(', ')}` : '';
 }
 const fmtTime = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 export const SHOT_DOWN = 'Lantern One\'s beacon went silent before the job was done. A Tender found the wreck, the crews cut you out of it, and the Watch wrote the mission off. Commander Doukas wants you back in the cockpit before the Harrow come again.';
@@ -476,6 +483,21 @@ export function createScreens(root, settings, handlers) {
         list.append(el(doc, 'li', { class: [o.kind === 'bonus' ? 'bonus' : '', o.state].join(' '), text: o.text + (o.count && o.state === 'active' ? ` (${o.count.n}/${o.count.of})` : '') }));
       }
       failsLine($('[data-pause-fails]'), world.missionDef);
+      buildLine($('[data-pause-build]'), world.player.upgrades);
+    },
+    /* ---------- Survival's upgrades ---------- */
+    draft(world) {
+      const { options, wave } = world.draft, have = world.player.upgrades ?? {};
+      $('[data-draft-eyebrow]').textContent = `Wave ${wave} cleared`;
+      const cards = $('[data-draft-cards]');
+      cards.textContent = '';
+      options.forEach((id, k) => {
+        const u = UPGRADES[id], n = have[id] ?? 0;
+        cards.append(el(doc, 'button', { class: `card ${u.tier > 1 ? 'rare' : ''}`, type: 'button', 'data-action': 'takeUpgrade', 'data-upgrade': id, 'data-analytics-cta': `survival_upgrade_${id}`, 'data-analytics-action': 'select_upgrade' },
+          el(doc, 'span', { class: 'kind', text: u.kind }), el(doc, 'strong', { text: u.name }), el(doc, 'span', { text: u.text }),
+          el(doc, 'span', { class: 'tag' }, el(doc, 'kbd', { text: String(k + 1) }), u.max > 1 ? ` Level ${n + 1} of ${u.max}` : ' One of a kind')));
+      });
+      buildLine($('[data-draft-build]'), have);
     },
     // The pause screen's tabs: the mission, the controls, the settings.
     pauseTab(name) {
@@ -484,7 +506,7 @@ export function createScreens(root, settings, handlers) {
       for (const p of screens.pause.querySelectorAll('[data-pane-body]')) p.hidden = p.dataset.paneBody !== name;
     },
     /* ---------- the debrief ---------- */
-    debrief(res, mission, change, progress, { hasNext, survival = null, beyond = false }) {
+    debrief(res, mission, change, progress, { hasNext, survival = null, beyond = false, upgrades = null }) {
       const box = screens.debrief.querySelector('.debrief');
       // After the last jump the belt is four light-years behind: no belt
       // behind the debrief either.
@@ -530,6 +552,9 @@ export function createScreens(root, settings, handlers) {
       if (res.stats.torpedoesDowned) row('Torpedoes shot down', String(res.stats.torpedoesDowned));
       if (res.stats.commandKills) row('Wing command assists', String(res.stats.commandKills));
       for (const wingman of res.wing ?? []) row(wingman.name, `${wingman.alive ? 'Returned' : 'Lost'} · ${wingman.kills} kills`);
+      if (res.stats.styleKills) row('Style kills', String(res.stats.styleKills));
+      if (res.stats.grazes) row('Near misses', String(res.stats.grazes));
+      buildLine($('[data-debrief-build]'), upgrades);
       row('Score', res.score.toLocaleString('en'), 'total');
       const parts = [`combat ${res.combatScore.toLocaleString('en')}`];
       if (res.won) parts.push(`objectives ${res.objectiveScore.toLocaleString('en')}`, `time ${res.timeBonus.toLocaleString('en')}`);

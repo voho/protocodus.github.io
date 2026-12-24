@@ -245,6 +245,19 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .card:hover, .card:focus-visible { border-color: rgba(255, 138, 61, 0.7); background: rgba(255, 138, 61, 0.07); transform: translateY(-2px); outline: none; }
 .card.selected { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: rgba(255, 138, 61, 0.08); }
 .card.armed { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.cards.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.draft-body { width: min(900px, 100%); text-align: center; }
+.draft .card { padding: 22px 20px 18px; min-height: 210px; background: var(--glass-deep); backdrop-filter: blur(12px); }
+.draft .card strong { font-size: 22px; }
+.draft .card span:not(.kind, .tag) { color: var(--ink); font-size: 16px; }
+.draft .card .kind { color: #7fd8ff; font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; }
+.draft .card.rare { border-color: rgba(255, 210, 122, 0.55); }
+.draft .card.rare .kind { color: #ffd27a; }
+.draft.on .card { animation: deal 0.32s cubic-bezier(0.2, 0.8, 0.3, 1) backwards; }
+.draft.on .card:nth-child(2) { animation-delay: 0.06s; }
+.draft.on .card:nth-child(3) { animation-delay: 0.12s; }
+@keyframes deal { from { opacity: 0; transform: translateY(26px); } }
+.build { margin: 12px 0 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
 .card .confirm { color: var(--accent); font-weight: 600; font-size: 13px; }
 
 /* ---------- the prologue and the fold ---------- */
@@ -527,7 +540,8 @@ kbd.wide { min-width: 38px; }
 @media (max-width: 640px) {
   .screen { padding: 16px; }
   .panel { padding: 24px 18px 20px; }
-  .cards.four, .mission-extra, .arms { grid-template-columns: 1fr; }
+  .cards.four, .cards.three, .mission-extra, .arms { grid-template-columns: 1fr; }
+  .draft .card { min-height: 0; }
   .mission-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .keys { grid-template-columns: 1fr; }
   .menu { margin-left: 0; }
@@ -536,5 +550,5 @@ kbd.wide { min-width: 38px; }
 
 @media (prefers-reduced-motion: reduce) {
   .screen, .screen.on, .launch, .ghost, .loading-fill, .menu-item, .card, .fade { transition: none; }
-  .story-text.fresh, .award, .evidence .clue { animation: none; }
+  .story-text.fresh, .award, .evidence .clue, .draft.on .card { animation: none; }
 }

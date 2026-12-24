@@ -1,0 +1,129 @@
+// Run with: node tests/pilot-systems-check.mjs
+// The pilot's own systems: drift, power routing, flares, the Lantern, and
+// the upgrades a Survival run is built from.
+import { test, run, assert, near } from './harness.mjs';
+import { createWorld, startRun, stepWorld, spawn, drainEvents, IDLE } from '../js/world.js';
+import { FLARES, LANTERN, POWER, charge } from '../js/pilot-systems.js';
+import { UPGRADES, drawUpgrades, takeUpgrade } from '../js/upgrades.js';
+import { launchMissile } from '../js/weapons.js';
+import { SECONDARIES } from '../js/loadout.js';
+import { applyDamage } from '../js/combat.js';
+import { forward } from '../js/flight.js';
+import { defineMission } from '../js/mission.js';
+import { SURVIVAL } from '../js/missions/survival.js';
+import { STEP } from '../js/config.js';
+
+const empty = () => defineMission({ id: 'range', title: 'Range', field: { ...SURVIVAL.field, types: SURVIVAL.field.types.map(t => ({ ...t, count: 0 })), landmarks: { ...SURVIVAL.field.landmarks, count: 0 } }, fieldSeed: 3, seed: 3 });
+const open = () => { const w = createWorld({ mission: empty(), difficulty: 'pilot' }); startRun(w); return w; };
+const fly = (w, input, seconds) => { for (let i = 0; i < seconds / STEP; i++) stepWorld(w, { ...IDLE, ...input }, STEP); };
+const once = (w, input) => stepWorld(w, { ...IDLE, ...input }, STEP);
+
+test('drift keeps the course while the nose comes round, and letting go straightens it out', () => {
+  const w = open(), s = w.player.ship;
+  fly(w, { throttleSet: 1 }, 6);
+  const before = [...s.vel], speed = Math.hypot(...before);
+  fly(w, { throttleSet: 1, drift: true, yaw: 1 }, 1);
+  s.vel.forEach((v, k) => near(v, before[k], 1e-6, 'the velocity is untouched'));
+  const along = () => { const f = forward([0, 0, 0], s); return (f[0] * s.vel[0] + f[1] * s.vel[1] + f[2] * s.vel[2]) / Math.hypot(...s.vel); };
+  assert.ok(along() < 0.5, `the nose is off the course: ${along()}`);
+  fly(w, { throttleSet: 1 }, 12);
+  assert.ok(along() > 0.99 && Math.hypot(...s.vel) > speed * 0.95, 'flight assist takes over again');
+});
+test('power: each bias gives and takes, and the same key again shares it evenly', () => {
+  const w = open(), p = w.player;
+  const at = () => ({ rate: p.gun.params.rate, speed: p.ship.stats.fa.forwardSpeed, regen: p.shieldRegen });
+  const even = at();
+  once(w, { powerGuns: true }); assert.ok(at().rate > even.rate && at().regen < even.regen);
+  once(w, { powerEngines: true }); assert.ok(at().speed > even.speed && at().regen < even.regen);
+  once(w, { powerShields: true }); assert.ok(at().regen > even.regen && at().rate < even.rate);
+  once(w, { powerShields: true }); assert.deepEqual(at(), even); assert.equal(p.power, 'even');
+  for (const P of Object.values(POWER)) if (P.name !== 'Even') assert.ok(Object.values(P).some(v => v < 1), `${P.name} costs something`);
+});
+test('flares: a homing missile turns for them and misses; without them it hits', () => {
+  const shot = flares => {
+    const w = open(), p = w.player;
+    fly(w, { throttleSet: 1 }, 3);
+    const foe = spawn(w, 'talon', { team: 1, pos: p.ship.pos.map((c, k) => c + (k === 2 ? 900 : 0)), vel: [...p.ship.vel] });
+    foe.frozen = true;
+    launchMissile(w.weapons, foe, [0, 0, -10], p.id, SECONDARIES.barb);
+    fly(w, { throttleSet: 1 }, 1);
+    if (flares) once(w, { flares: true });
+    fly(w, { throttleSet: 1 }, 6);
+    return w;
+  };
+  const hit = shot(false), saved = shot(true);
+  assert.ok(hit.stats.damageTaken > 10, `without: ${hit.stats.damageTaken}`);
+  assert.equal(saved.stats.damageTaken, 0);
+  assert.equal(saved.player.flares.count, FLARES.capacity - 1);
+  assert.equal(saved.flares.length, 0, 'burnt out');
+});
+test('flares do nothing to a torpedo', () => {
+  const w = open(), p = w.player;
+  const foe = spawn(w, 'maul', { team: 1, pos: [0, 0, 900] }); foe.frozen = true;
+  const m = launchMissile(w.weapons, foe, [0, 0, -10], p.id, SECONDARIES.spike);
+  once(w, { flares: true });
+  assert.equal(m.targetId, p.id);
+});
+test('the Lantern: not before it is charged; lit, it burns out and gives everything back', () => {
+  const w = open(), p = w.player;
+  once(w, { lantern: true }); assert.equal(p.lantern.left, 0);
+  charge(w, 1000); assert.equal(p.lantern.charge, LANTERN.full);
+  const before = { rate: p.gun.params.rate, heat: p.gun.params.heat };
+  once(w, { lantern: true });
+  assert.ok(p.lantern.left > 0 && p.gun.params.rate > before.rate && p.gun.params.heat === 0);
+  charge(w, 50); assert.equal(p.lantern.charge, 0, 'no charging while it burns');
+  fly(w, {}, LANTERN.span + 0.1);
+  assert.equal(p.lantern.left, 0);
+  assert.deepEqual({ rate: p.gun.params.rate, heat: p.gun.params.heat }, before);
+});
+test('a bolt that passes close by charges the Lantern once', () => {
+  const w = open(), p = w.player;
+  const foe = spawn(w, 'thorn', { team: 1, pos: [15, 0, -400] }); foe.frozen = true;
+  w.weapons.bolts.push({ id: 1, team: 1, ownerId: foe.id, pos: [15, 0, -200], prev: [15, 0, -200], vel: [0, 0, 850], life: 2, damage: 5, radius: 0.3, w: {}, travelled: 0, fuse: Infinity });
+  fly(w, {}, 0.6);
+  assert.equal(w.stats.grazes, 1);
+  near(p.lantern.charge, LANTERN.graze, 1e-9);
+});
+test('every upgrade applies up to its limit, leaves finite numbers and changes something', () => {
+  for (const [id, u] of Object.entries(UPGRADES)) {
+    const w = createWorld({ seed: 1234, difficulty: 'pilot' }); startRun(w);
+    const p = w.player;
+    for (let n = 1; n <= u.max; n++) {
+      const was = JSON.stringify([p.mods, w.repair.charges, w.entities.length]);
+      w.draft = { options: [id], wave: 1 };
+      assert.ok(takeUpgrade(w, id), id);
+      assert.notEqual(JSON.stringify([p.mods, w.repair.charges, w.entities.length]), was, `${id} ${n}`);
+    }
+    for (const v of [p.gun.params.rate, p.gun.params.damage, p.gun.params.cool, p.shieldRegen, p.maxShield, p.maxHull, p.hull, ...p.ship.stats.rate, p.ship.stats.fa.boostSpeed]) assert.ok(Number.isFinite(v) && v > 0, `${id}: ${v}`);
+    fly(w, { fire: true, missile: true }, 1);
+    assert.ok(!drawUpgrades(w, 99).includes(id), `${id} is not offered past its limit`);
+  }
+});
+test('a draft offers three different cards, and only a card on offer can be taken', () => {
+  const w = createWorld({ seed: 5, difficulty: 'pilot' }); startRun(w); w.wave = 6;
+  for (let k = 0; k < 50; k++) assert.equal(new Set(drawUpgrades(w)).size, 3);
+  w.draft = { options: ['barrels'], wave: 1 };
+  assert.equal(takeUpgrade(w, 'charges'), false);
+  assert.equal(takeUpgrade(w, 'barrels'), true);
+  assert.equal(takeUpgrade(w, 'barrels'), false, 'once');
+});
+test('a run plays on through drafts, elites and a Warden without breaking', () => {
+  const w = createWorld({ seed: 1234, difficulty: 'pilot' }); startRun(w);
+  let drafts = 0, elites = 0, wardens = 0;
+  const seen = new Set();
+  for (let i = 0; i < 120 * 900 && w.wave < 12; i++) {
+    stepWorld(w, IDLE, STEP);
+    w.player.hull = w.player.maxHull;
+    if (i % 60) continue;
+    for (const e of drainEvents(w)) if (e.type === 'draft') drafts++;
+    for (const e of w.entities) {
+      if (e.team !== 1 || !e.alive) continue;
+      if (!seen.has(e.id)) { seen.add(e.id); if (e.elite) elites++; if (e.cls === 'warden') wardens++; }
+      if (!e.folding) applyDamage(e, 1e6, w.events, null, null, { sourceId: w.player.id, sourceTeam: 0 });
+    }
+  }
+  assert.equal(w.wave, 12);
+  assert.equal(drafts, 11); assert.ok(elites > 2, `${elites} elites`); assert.equal(wardens, 1);
+  assert.equal(Object.values(w.player.upgrades).reduce((a, b) => a + b, 0), 11);
+});
+await run();

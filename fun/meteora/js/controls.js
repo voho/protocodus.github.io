@@ -21,6 +21,8 @@
      V       next subsystem              Z       match the target's speed
      G       switch secondary bank       X       level the shields
      R       call a Tender               1 2 3   wing: attack / cover / form up
+     L Shift drift (hold)                H       flares
+     4       light the Lantern           5 6 7   power to guns / engines / shields
      C       chase or cockpit view       Esc     pause (handled in input.js)
 
    Roll ramps: a tap asks for about a third of the roll rate and a key held
@@ -31,9 +33,12 @@
    points, and back in the middle when let go), the right stick rolls and
    sets the throttle, the triggers fire the guns and the secondary, A burns
    the afterburner, B matches speed, X and Y pick the next hostile and the
-   nearest torpedo, the bumpers switch bank and subsystem, the stick clicks
-   level the shields and call a Tender, the d-pad gives the wing its orders
-   and picks the next nav point, View switches the camera and Menu pauses.
+   nearest torpedo, RB drops flares, the stick clicks level the shields and
+   call a Tender, the d-pad gives the wing its orders and switches the bank,
+   View switches the camera and Menu pauses. LB drifts while it is held and
+   gives the other buttons a second meaning (PAD_SHIFTED): with RB it lights
+   the Lantern, with X and Y it picks the next subsystem and nav point, with
+   the d-pad it sends the reactor's power somewhere.
    Mouse and keyboard keep working beside it.
 
    Every key is bound to an action (`DEFAULT_KEYS`, overridden by the
@@ -52,11 +57,13 @@ export const ACTIONS = [
   ['aimLeft', 'Aim left'], ['aimRight', 'Aim right'], ['aimUp', 'Aim up'], ['aimDown', 'Aim down'],
   ['guns', 'Fire guns'], ['ordnance', 'Fire secondary'],
   ['faster', 'Speed up'], ['slower', 'Slow down'], ['strafeLeft', 'Strafe left'], ['strafeRight', 'Strafe right'],
-  ['rollLeft', 'Roll left'], ['rollRight', 'Roll right'], ['boost', 'Afterburner'],
+  ['rollLeft', 'Roll left'], ['rollRight', 'Roll right'], ['boost', 'Afterburner'], ['drift', 'Drift'],
   ['toggleSpeedLock', 'Match speed'], ['toggleCamera', 'Camera view'],
   ['cycleTarget', 'Next hostile'], ['cycleFriendly', 'Next friendly'], ['targetTorpedo', 'Nearest torpedo'],
   ['cycleSub', 'Next subsystem'], ['cycleNav', 'Next nav point'], ['cycleBank', 'Switch bank'],
   ['equalize', 'Level shields'], ['repair', 'Call a Tender'],
+  ['flares', 'Flares'], ['lantern', 'Light the Lantern'],
+  ['powerGuns', 'Power to guns'], ['powerEngines', 'Power to engines'], ['powerShields', 'Power to shields'],
   ['wingAttack', 'Wing: attack'], ['wingCover', 'Wing: cover'], ['wingForm', 'Wing: form up'],
 ];
 export const DEFAULT_KEYS = Object.freeze({
@@ -65,9 +72,10 @@ export const DEFAULT_KEYS = Object.freeze({
   toggleSpeedLock: 'KeyZ', toggleCamera: 'KeyC', cycleTarget: 'KeyT', cycleFriendly: 'KeyY', targetTorpedo: 'KeyB',
   cycleSub: 'KeyV', cycleNav: 'KeyN', cycleBank: 'KeyG', equalize: 'KeyX', repair: 'KeyR',
   wingAttack: 'Digit1', wingCover: 'Digit2', wingForm: 'Digit3',
+  drift: 'ShiftLeft', flares: 'KeyH', lantern: 'Digit4', powerGuns: 'Digit5', powerEngines: 'Digit6', powerShields: 'Digit7',
 });
 // Held for as long as the key is down; the rest act once per press.
-const HELD = new Set(['aimLeft', 'aimRight', 'aimUp', 'aimDown', 'guns', 'faster', 'slower', 'strafeLeft', 'strafeRight', 'rollLeft', 'rollRight', 'boost']);
+const HELD = new Set(['aimLeft', 'aimRight', 'aimUp', 'aimDown', 'guns', 'faster', 'slower', 'strafeLeft', 'strafeRight', 'rollLeft', 'rollRight', 'boost', 'drift']);
 export const ONCE = ACTIONS.map(([a]) => a).filter(a => !HELD.has(a) && a !== 'ordnance');
 /* The player's keys: the defaults with their own choices on top. */
 export function keysOf(settings) {
@@ -86,10 +94,12 @@ const clamp1 = x => Math.max(-1, Math.min(1, x));
 
 // Gamepad buttons (standard mapping) that act like a key press.
 export const PAD_ONCE = {
-  1: 'toggleSpeedLock', 2: 'cycleTarget', 3: 'targetTorpedo', 4: 'cycleBank', 5: 'cycleSub', 8: 'toggleCamera',
-  10: 'equalize', 11: 'repair', 12: 'wingAttack', 15: 'wingCover', 13: 'wingForm', 14: 'cycleNav',
+  1: 'toggleSpeedLock', 2: 'cycleTarget', 3: 'targetTorpedo', 5: 'flares', 8: 'toggleCamera',
+  10: 'equalize', 11: 'repair', 12: 'wingAttack', 15: 'wingCover', 13: 'wingForm', 14: 'cycleBank',
 };
-export const PAD = { BOOST: 0, LT: 6, RT: 7, MENU: 9 };
+// The same buttons with LB held.
+export const PAD_SHIFTED = { 2: 'cycleSub', 3: 'cycleNav', 5: 'lantern', 12: 'powerGuns', 15: 'powerEngines', 13: 'powerShields' };
+export const PAD = { BOOST: 0, DRIFT: 4, LT: 6, RT: 7, MENU: 9 };
 const DEAD = 0.15;
 // Outside the dead zone, a gentle curve: fine aim near the middle, all of
 // it at the rim.
@@ -100,7 +110,7 @@ export function createControlState(settings) {
     // anyPress: some key, button or click went down since the last frame.
     settings, held: new Set(), pressed: new Set(), byCode: new Map(), anyPress: false,
     mouse: { left: false, right: false }, cursor: [0, 0], keyboardAiming: false, rollHeld: 0, moved: 0,
-    pad: { roll: 0, throttle: 0, fire: false, boost: false, aiming: false, prev: [] },
+    pad: { roll: 0, throttle: 0, fire: false, boost: false, drift: false, aiming: false, prev: [] },
   };
   rebind(state);
   return state;
@@ -130,7 +140,8 @@ export function readPad(state, pad) {
   P.fire = value(PAD.RT) > 0.3;
   if (value(PAD.LT) > 0.3 && !P.prev[PAD.LT]) state.pressed.add('missile');
   P.boost = down(PAD.BOOST);
-  for (const [i, action] of Object.entries(PAD_ONCE)) if (edge(Number(i))) state.pressed.add(action);
+  P.drift = down(PAD.DRIFT);
+  for (const [i, action] of Object.entries(P.drift ? { ...PAD_ONCE, ...PAD_SHIFTED } : PAD_ONCE)) if (edge(Number(i))) state.pressed.add(action);
   const pause = edge(PAD.MENU);
   if (pad.buttons.some((b, i) => edge(i))) state.anyPress = true;
   P.prev = pad.buttons.map((b, i) => (i === PAD.LT || i === PAD.RT ? (b.value ?? 0) > 0.3 : !!b.pressed));
@@ -154,7 +165,7 @@ export function mouseDown(state, button) {
   state.anyPress = true;
   if (button === 0) state.mouse.left = true;
   if (button === 2) { if (!state.mouse.right) state.pressed.add('missile'); state.mouse.right = true; }
-  if (button === 1) state.pressed.add('cycleBank');
+  if (button === 1) state.pressed.add('lantern');
 }
 export function mouseUp(state, button) {
   if (button === 0) state.mouse.left = false;
@@ -176,7 +187,7 @@ export function moveCursor(state, dx, dy) {
 
 export function releasePad(state) {
   if (state.pad.aiming) setCursor(state, 0, 0);
-  Object.assign(state.pad, { roll: 0, throttle: 0, fire: false, boost: false, aiming: false, prev: [] });
+  Object.assign(state.pad, { roll: 0, throttle: 0, fire: false, boost: false, drift: false, aiming: false, prev: [] });
 }
 
 export function dropAll(state) {
@@ -186,7 +197,7 @@ export function dropAll(state) {
   state.mouse.right = false;
   state.cursor[0] = 0; state.cursor[1] = 0;
   state.rollHeld = 0; state.keyboardAiming = false;
-  Object.assign(state.pad, { roll: 0, throttle: 0, fire: false, boost: false, aiming: false });
+  Object.assign(state.pad, { roll: 0, throttle: 0, fire: false, boost: false, drift: false, aiming: false });
 }
 
 const axis = (state, plus, minus) => (state.held.has(plus) ? 1 : 0) - (state.held.has(minus) ? 1 : 0);
@@ -222,6 +233,7 @@ export function readInput(state, dt) {
     throttleDelta: clamp1(axis(state, 'faster', 'slower') + state.pad.throttle),
     throttleSet: null, throttleZero: false, toggleFA: false,
     boost: state.held.has('boost') || state.pad.boost,
+    drift: state.held.has('drift') || state.pad.drift,
     fire: state.held.has('guns') || state.mouse.left || state.pad.fire,
     missile: take('missile'),
   };

@@ -246,7 +246,7 @@ const opts = (src, w, sub = null) => ({ weapon: w, sourceTeam: src.team, sourceI
 /* A blast: damage and push falling off with distance, to ships (from their
    centre, or a large ship's nearest surface), torpedoes and rocks. `hitId`
    already took the direct hit and is skipped. */
-function blast(ctx, src, p, point, hitId) {
+export function blast(ctx, src, p, point, hitId) {
   for (const e of ctx.entities) {
     if (!e.alive || e.folding || e.id === hitId) continue;
     if (e.team === src.team && !p.friendlyBlast) continue;
@@ -414,6 +414,8 @@ export function stepWeapons(weapons, ctx, dt) {
       if (!target) m.targetId = null;
       else if (m.subName) tsub = target.subsystems?.find(s => s.name === m.subName && s.alive) ?? null;
     }
+    // Fooled by a flare: it homes on that until the flare burns out.
+    if (m.decoy) { if (m.decoy.alive) target = m.decoy; else m.decoy = null; }
     sub(rel, m.vel, m.frameVel);
     m.motor = m.age > p.ignition;
     if (m.motor && len(rel) < p.maxSpeed) addScaled(m.vel, m.vel, m.heading, p.accel * dt);
@@ -434,6 +436,14 @@ export function stepWeapons(weapons, ctx, dt) {
         if (!hostile(e, m.team)) continue;
         const c = closest(m.prev, m.pos, e.ship.pos);
         if (c.d <= p.fuse && (!fused || c.t < fused.t)) fused = { e, t: c.t };
+      }
+    }
+    if (m.decoy && !fused) {
+      const c = closest(m.prev, m.pos, m.decoy.ship.pos);
+      if (c.d <= p.fuse) {
+        explode(ctx, m, m.pos, 'missileExplode', m.vel);
+        weapons.missiles.splice(i, 1);
+        continue;
       }
     }
     let impact = null;

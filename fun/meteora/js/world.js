@@ -27,7 +27,7 @@ import { hardpoints } from './hardpoints.js';
 import { createField } from './field.js';
 import { NEUTRAL_CONTROLS, aimCommands, createShip, forward, selectRcsPorts, stepShip } from './flight.js';
 import {
-  createGun, createLock, createWeapons, fireBolt, launchMissile, leadPoint, stepWeapons, triggerGun, updateLock,
+  blast, createGun, createLock, createWeapons, fireBolt, launchMissile, leadPoint, stepWeapons, triggerGun, updateLock,
 } from './weapons.js';
 import { createBrain, pickTarget, thinkPilot } from './ai.js';
 import {
@@ -41,6 +41,7 @@ import { stepSentries } from './detection.js';
 import { subsystemWorld, toWorld } from './compound.js';
 import { makeRng } from './rng.js';
 import { createWell } from './well.js';
+import { LANTERN, charge, fitSystems, retune, stepFlares, stepSystems, styleOf } from './pilot-systems.js';
 import { clamp, dot, hypot3, len, normalize, qLookRotation, qRotate, sub } from './vec.js';
 
 export const IDLE = Object.freeze({ ...NEUTRAL_CONTROLS, fire: false, missile: false, cycleTarget: false });
@@ -157,6 +158,7 @@ export function spawnPlayer(world, loadout, pos = [0, 0, 0], q = [0, 0, 0, 1], o
   e.signature = s.signature;
   e.silent = s.silent;
   e.gun = createGun(s.gun);
+  fitSystems(e, s);
   e.banks = s.banks.map(b => ({ ...b }));
   e.loadout = s.loadout;
   e.tailgun = s.rearTurret ? { w: GUNS[s.rearTurret], cool: 0, target: null, think: 0 } : null;
@@ -179,7 +181,7 @@ export function createWorld({ seed = 1234, storage = null, fieldCfg = FIELD, mis
   const world = {
     seed, storage, fieldCfg, field: null, events: [],
     time: 0, accumulator: 0, timeScale: 1,
-    weapons: null, rng: null,
+    weapons: null, flares: [], rng: null,
     entities: [], byId: new Map(), active: [], smalls: [], larges: [], sentries: [],
     player: null, target: null, targetSub: null, nav: null, navs: [],
     score: 0, wave: 0, kills: 0, best: 0, state: 'attract',
@@ -190,6 +192,8 @@ export function createWorld({ seed = 1234, storage = null, fieldCfg = FIELD, mis
   };
   world.foldOut = e => foldOut(world, e);
   world.damage = (target, amount, point, dir, o = {}) => damageEntity(world, target, amount, point, dir, o);
+  // An explosion on the player's account at `point`, sparing entity `hitId`.
+  world.blast = (warhead, point, hitId) => blast(world.scratch.weaponsCtx, { team: 0, ownerId: world.player.id }, warhead, point, hitId);
   world.damageRock = (ref, amount, point) => {
     const out = [];
     world.field.damageRock(ref, amount, point, [0, 0, 0], out);
@@ -222,6 +226,8 @@ export function resetWorld(world, { mission = world.missionDef, loadout = world.
   world.well = def?.well ? createWell(def.well) : null;
   world.scratch.aiCtx.well = world.well;
   world.weapons = createWeapons();
+  world.flares.length = 0;
+  world.draft = null;
   world.entities.length = 0; world.byId.clear(); world.active.length = 0; world.smalls.length = 0; world.larges.length = 0;
   world.sentries.length = 0;
   world.events.length = 0;
@@ -233,7 +239,7 @@ export function resetWorld(world, { mission = world.missionDef, loadout = world.
   world.speedLock = false; world.leaving = false;
   world.stats = {
     shots: 0, hits: 0, kills: {}, killCount: 0, damageTaken: 0, hullTaken: 0, torpedoesDowned: 0, subsystems: 0,
-    rocks: 0, missilesFired: 0, saves: 0, bestStreak: 0, repairs: 0, detected: 0, commandKills: 0,
+    rocks: 0, missilesFired: 0, saves: 0, bestStreak: 0, repairs: 0, detected: 0, commandKills: 0, grazes: 0, styleKills: 0,
   };
   world.streak = { count: 0, last: -99, mult: 1 };
   world.repair = { charges: world.diff.repairDrones, droneId: null };
@@ -250,6 +256,9 @@ export function startRun(world) {
   world.state = 'flying';
   world.mission?.start?.();
 }
+
+/* An upgrade (upgrades.js) changed the player's numbers. */
+export const refit = world => retune(world.player);
 
 export function drainEvents(world) {
   // The mission sees every event before the frame takes them away.
@@ -505,6 +514,7 @@ function playerStep(world, input, dt) {
     if (input.wingCover) wingOrder(world, 'cover');
     if (input.wingForm) wingOrder(world, 'form');
   }
+  if (flying) stepSystems(world, input, dt);
   world.shieldCooldown = Math.max(0, world.shieldCooldown - dt);
   stepShip(p.ship, controls, dt);
   if (p.ship.afterburner) p.lastBoost = world.time;
@@ -528,6 +538,10 @@ function playerStep(world, input, dt) {
     const bolt = fireBolt(world.weapons, p, muzzle.pos, p.gun.params, aim);
     p.lastFired = world.time;
     world.stats.shots++;
+    // Twin cast (a Survival upgrade): now and then the other barrel fires too.
+    if (p.mods.twin && world.stats.shots % Math.max(1, 5 - p.mods.twin) === 0) {
+      fireBolt(world.weapons, p, muzzles[(p.gun.muzzle + 1) % muzzles.length].pos, p.gun.params, aim);
+    }
     ev.push({ type: 'fire', team: 0, shipId: p.id, muzzle: p.gun.muzzle, pos: [...bolt.pos], vel: [...bolt.vel], weapon: p.loadout.primary, player: true });
   }
   if (input.missile && bank) {
@@ -535,16 +549,18 @@ function playerStep(world, input, dt) {
       bank.count--;
       const locked = world.lock.locked && world.lock.valid && world.lock.targetId === lockable?.id;
       const launchers = hardpoints(p.model).launchers;
-      const salvo = sw.salvo ?? 1;
+      const salvo = (sw.salvo ?? 1) + (sw.torpedo ? 0 : p.mods.salvo);
+      const spread = sw.spread ?? 4 * Math.PI / 180;
+      const warhead = p.mods.blast === 1 && p.mods.missileDamage === 1 ? sw : { ...sw, blast: sw.blast * p.mods.blast, damage: sw.damage * p.mods.missileDamage };
       for (let k = 0; k < salvo; k++) {
         const launcher = launchers[(world.stats.missilesFired + k) % Math.max(1, launchers.length)]?.pos ?? [0, -1.4, -1.5];
         let dir = null;
         if (salvo > 1) {
           const fwd = forward([0, 0, 0], p.ship), right = qRotate([0, 0, 0], p.ship.q, [1, 0, 0]), up = qRotate([0, 0, 0], p.ship.q, [0, 1, 0]);
           const a = (k / salvo) * Math.PI * 2;
-          dir = fwd.map((f, i) => f + (right[i] * Math.cos(a) + up[i] * Math.sin(a)) * Math.tan(sw.spread));
+          dir = fwd.map((f, i) => f + (right[i] * Math.cos(a) + up[i] * Math.sin(a)) * Math.tan(spread));
         }
-        launchMissile(world.weapons, p, launcher, locked ? world.lock.targetId : null, sw, { subName: locked ? world.lock.subName : null, dir });
+        launchMissile(world.weapons, p, launcher, locked ? world.lock.targetId : null, warhead, { subName: locked ? world.lock.subName : null, dir });
       }
       world.stats.missilesFired += salvo;
       p.lastFired = world.time;
@@ -556,7 +572,7 @@ function playerStep(world, input, dt) {
   // Survival keeps the old slow rearm; the campaign rearms only from a Tender.
   if (world.mission?.rearm) {
     p.missileTimer = (p.missileTimer ?? 0) + dt;
-    if (p.missileTimer >= world.mission.rearm) {
+    if (p.missileTimer >= world.mission.rearm * p.mods.rearm) {
       p.missileTimer = 0;
       const b = p.banks.find(x => x.count < x.max);
       if (b) b.count++;
@@ -778,6 +794,21 @@ function stepScan(world, dt) {
   }
 }
 
+/* What the player's Survival upgrades do with a kill. */
+function onKill(world, e) {
+  const p = world.player, M = p.mods;
+  if (M.leech) p.hull = Math.min(p.maxHull, p.hull + M.leech);
+  if (!M.arc) return;
+  // The dying reactor's charge jumps to the nearest of the others.
+  const near = world.smalls.filter(x => x !== e && x.team === 1 && targetable(x))
+    .map(x => ({ x, d: hypot3(x.ship.pos[0] - e.ship.pos[0], x.ship.pos[1] - e.ship.pos[1], x.ship.pos[2] - e.ship.pos[2]) }))
+    .filter(n => n.d < 320).sort((a, b) => a.d - b.d).slice(0, M.arc);
+  for (const { x } of near) {
+    world.events.push({ type: 'arc', from: [...e.ship.pos], to: [...x.ship.pos], id: x.id });
+    damageEntity(world, x, 45, [...x.ship.pos], null, { sourceId: p.id, sourceTeam: 0 });
+  }
+}
+
 function report(world) {
   const p = world.player;
   for (const e of world.entities) {
@@ -801,6 +832,15 @@ function report(world) {
         world.stats.killCount++;
         const points = world.mission?.scoreKill ? world.mission.scoreKill(e) : (e.def.score ?? 100);
         award(world, points, e.ship.pos, e.name, { streak: true });
+        const style = styleOf(p, e);
+        if (style) {
+          world.stats.styleKills++;
+          award(world, points * style.share, e.ship.pos, style.label);
+          world.events.push({ type: 'style', label: style.label });
+          charge(world, 8);
+        }
+        charge(world, clamp((e.def.score ?? 100) * LANTERN.killScale, LANTERN.killMin, LANTERN.killMax));
+        onKill(world, e);
         if (e.big) world.events.push({ type: 'bigKill', id: e.id, pos: [...e.ship.pos], radius: e.radius });
       } else if (e.lastHitBy != null) {
         const killer = world.byId.get(e.lastHitBy);
@@ -820,13 +860,15 @@ function credits(world, events, from) {
   for (let i = from; i < events.length; i++) {
     const ev = events[i];
     if (ev.type === 'rockBreak' && ev.team === 0 && !ev.crumble) { world.score += scoreRock(ev.rockType); world.stats.rocks++; }
-    if (ev.type === 'boltHit' && ev.ownerId === p?.id && ev.kind === 'ship') world.stats.hits++;
+    if (ev.type === 'boltHit' && ev.ownerId === p?.id && ev.kind === 'ship') { world.stats.hits++; charge(world, LANTERN.hit); }
     if (ev.type === 'subsystemDestroyed' && ev.byId === p?.id && ev.team === 1) {
       world.stats.subsystems++;
+      charge(world, LANTERN.subsystem);
       award(world, 300, ev.pos, `${subsystemName(ev.kind)} destroyed`);
     }
     if (ev.type === 'missileDestroyed' && ev.team === 1) {
       world.stats.torpedoesDowned++;
+      charge(world, LANTERN.torpedo);
       award(world, 75, ev.pos, 'Torpedo down');
     }
   }
@@ -871,6 +913,7 @@ export function stepWorld(world, input, dt) {
 
   const before = ev.length;
   stepWeapons(world.weapons, world.scratch.weaponsCtx, dt);
+  if (world.flares.length) stepFlares(world, dt);
   field.step(dt, ev);
   for (const rock of field.dynamic) for (const L of world.larges) resolveRockLarge(rock, L);
 
@@ -936,7 +979,7 @@ export function stepWorld(world, input, dt) {
 /* Feed real time in; run at most MAX_STEPS fixed steps and drop the rest.
    One-shot inputs (a key press, a click) belong to the first step only. */
 const ONE_SHOTS = ['toggleFA', 'missile', 'cycleTarget', 'cycleFriendly', 'targetTorpedo', 'cycleNav', 'cycleSub',
-  'toggleSpeedLock', 'cycleBank', 'equalize', 'repair', 'wingAttack', 'wingCover', 'wingForm', 'toggleCamera'];
+  'toggleSpeedLock', 'cycleBank', 'equalize', 'repair', 'wingAttack', 'wingCover', 'wingForm', 'toggleCamera', 'flares', 'lantern', 'powerGuns', 'powerEngines', 'powerShields'];
 export function advance(world, input, frameDt) {
   world.accumulator += frameDt * world.timeScale;
   let steps = 0;

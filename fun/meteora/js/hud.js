@@ -27,11 +27,13 @@ import { DEFAULT_KEYS } from './controls.js';
 import { subsystemWorld } from './compound.js';
 import { TENDER } from './drone.js';
 import { subsystemName } from './catalog.js';
+import { LANTERN } from './pilot-systems.js';
 
 const subName = sub => subsystemName(sub.kind);
 
 const RED = '#ff3b30', RED_DIM = 'rgba(255, 70, 60, 0.5)', GREEN = '#5dff8f', GREEN_DIM = 'rgba(93, 255, 143, 0.45)';
 const INK = 'rgba(225, 235, 248, 0.92)', MUTED = 'rgba(160, 178, 205, 0.75)', DIM = 'rgba(120, 136, 160, 0.6)';
+const LAMP = '#ffd27a';
 const CYAN = '#7fd8ff', AMBER = '#ffb347', YELLOW = '#ffe066';
 const FONT = '"Exo 2", "Space Grotesk", system-ui, sans-serif';
 const TITLE = 'Orbitron, "Exo 2", system-ui, sans-serif';
@@ -579,7 +581,8 @@ export function createHud(canvas) {
       world.speedLock ? `SPEED LOCK ${ship.cruise.toFixed(0)} m/s` : `THROTTLE ${(ship.throttle * 100).toFixed(0)}%`);
     bar(x0, y0 + 82, 180, ship.boost / Math.max(1, ship.stats.boost.capacity), ship.boostLocked ? '#8a6040' : AMBER,
       'AFTERBURNER');
-    if (world.speedLock) text('MATCHING TARGET SPEED', x0, y0 + 104, 11, AMBER, 'left');
+    if (ship.drifting) text('DRIFTING', x0, y0 + 104, 11, AMBER, 'left', 600);
+    else if (world.speedLock) text('MATCHING TARGET SPEED', x0, y0 + 104, 11, AMBER, 'left');
     else if (world.target) text(`${key('toggleSpeedLock')} · match speed`, x0, y0 + 104, 11, MUTED, 'left');
     const wing = world.entities.filter(e => e.alive && e.leaderId === p.id && e.brain);
     if (wing.length) {
@@ -638,6 +641,14 @@ export function createHud(canvas) {
       text(`${active ? '▶' : ' '} ${wpn.short.toUpperCase()}  ${b.count}/${b.max}`, bx, y, 12, active ? (b.count ? AMBER : RED) : MUTED, 'left', active ? 600 : 500);
       y += 16;
     });
+    text(`  FLARES  ${p.flares.count}/${p.flares.max}`, bx, y, 12, p.flares.count ? MUTED : RED, 'left');
+    // Where the reactor's spare power goes, under the shields.
+    ['guns', 'engines', 'shields'].forEach((to, i) => {
+      const on = p.power === to, x = cx - 30 + i * 21;
+      ctx.fillStyle = on ? AMBER : 'rgba(255,255,255,0.08)'; ctx.fillRect(x, y0 + 92, 18, 16);
+      text(to[0].toUpperCase(), x + 9, y0 + 100.5, 10, on ? '#10141c' : DIM, 'center', 700);
+    });
+    text(p.power === 'even' ? 'POWER' : `+${p.power.toUpperCase()}`, cx, y0 + 118, 9, p.power === 'even' ? DIM : AMBER, 'center', 600);
     // The Tender.
     const R2 = world.repair;
     const drone = R2.droneId != null ? world.byId.get(R2.droneId) : null;
@@ -744,6 +755,22 @@ export function createHud(canvas) {
     }
   }
 
+  /* The Lantern's charge, over the target panel: a thin wick that fills,
+     flashes when it can be lit, and burns down while it is. */
+  function lanternGauge(world) {
+    const L = world.player.lantern, lit = L.left > 0, ready = L.charge >= LANTERN.full;
+    const W = 220, x = w / 2 - W / 2, y = h - 132;
+    if (!lit && L.charge < 1) return;
+    const f = lit ? L.left / L.span : L.charge / LANTERN.full;
+    ctx.fillStyle = 'rgba(6, 10, 18, 0.42)'; ctx.fillRect(x - 2, y - 2, W + 4, 8);
+    ctx.fillStyle = lit ? '#fff1cc' : ready ? LAMP : 'rgba(255, 210, 122, 0.55)';
+    // Lit, it burns in from both ends.
+    if (lit) ctx.fillRect(x + W * (1 - f) / 2, y, W * f, 4); else ctx.fillRect(x, y, W * f, 4);
+    if (lit) shadowed(() => text('LANTERN LIT', w / 2, y - 11, 12, LAMP, 'center', 700));
+    else if (ready) { if (time % 0.8 < 0.6) shadowed(() => text(`LANTERN READY · ${key('lantern')}`, w / 2, y - 11, 12, LAMP, 'center', 700)); }
+    else text('LANTERN', w / 2, y - 10, 9, DIM, 'center', 600);
+  }
+
   function warnings(world) {
     const p = world.player, out = [];
     const hullF = p.hull / p.maxHull;
@@ -760,7 +787,7 @@ export function createHud(canvas) {
         if (t && t.team === 0) torps.set(t.name, (torps.get(t.name) ?? 0) + 1);
       }
     }
-    if (lockOnUs) out.push(['MISSILE INBOUND', RED, true]);
+    if (lockOnUs) out.push([`MISSILE INBOUND${p.flares.count ? ` · ${key('flares')} FLARES` : ''}`, RED, true]);
     for (const [name, n] of torps) out.push([`TORPEDO${n > 1 ? `ES ×${n}` : ''} INBOUND → ${name.toUpperCase()}`, '#ff7a2a', true]);
     if (world.sentries.some(e => e.alive && e.alarmed && !e.folding)) out.push(['DETECTED', RED, false]);
     if (world.leaving) out.push(['LEAVING THE AREA OF OPERATIONS', AMBER, false]);
@@ -810,6 +837,7 @@ export function createHud(canvas) {
       const a = Math.min(1, pu.age * 8) * Math.min(1, (1.6 - pu.age) * 2);
       ctx.globalAlpha = a;
       shadowed(() => {
+        if (pu.style) { label(pu.label.toUpperCase(), w / 2, h * 0.39, 14, LAMP, 700, true); return; }
         label(`+${pu.points}${pu.mult > 1 ? `  ×${pu.mult}` : ''}`, x, y - 28 - pu.age * 30, pu.big ? 22 : 16, pu.mult > 1 ? AMBER : '#ffffff', 700, true);
         if (pu.label) label(pu.label, x, y - 10 - pu.age * 30, 11, MUTED, 600);
       });
@@ -966,8 +994,15 @@ export function createHud(canvas) {
         case 'repairCalled': this.callout(`Tender ${e.fold ? 'folding in' : `launching${e.from ? ` from ${e.from}` : ''}`} · slow below ${TENDER.dockSpeed} m/s to dock`, 'rgba(93, 255, 143, A)'); break;
         case 'tenderDone': if (e.patientId === world.player?.id) this.callout('Repairs complete', 'rgba(93, 255, 143, A)'); break;
         case 'shieldsLevelled': this.callout('Shields levelled'); break;
+        case 'style': popups.push({ points: e.points ?? 0, mult: 1, label: e.label, pos: null, age: 0, style: true }); break;
+        case 'decoys': this.callout(e.fooled ? `Flares away · ${e.fooled} missile${e.fooled > 1 ? 's' : ''} fooled` : 'Flares away', 'rgba(255, 210, 122, A)'); break;
+        case 'power': this.callout(e.to === 'even' ? 'Power shared evenly' : `Power to ${e.to}`); break;
+        case 'lanternReady': this.callout('The Lantern is ready', 'rgba(255, 210, 122, A)'); break;
+        case 'lanternDenied': this.callout(`Lantern at ${Math.floor(e.charge)}% · hits, kills and near misses charge it`); break;
+        case 'secondWind': this.callout('Second wind · shields restored', 'rgba(127, 216, 255, A)'); break;
+        case 'upgrade': this.callout(`${e.name}${e.n > 1 ? ` · level ${e.n}` : ''} fitted`, 'rgba(255, 210, 122, A)'); break;
         case 'bankChange': this.callout(`${SECONDARIES[e.weapon]?.name ?? e.weapon} selected`); break;
-        case 'dryFire': this.callout(`${SECONDARIES[e.weapon]?.short ?? 'Bank'} empty${world.repair.charges > 0 ? ' · a Tender restocks' : ''}`); break;
+        case 'dryFire': this.callout(`${e.weapon === 'flares' ? 'Flares' : SECONDARIES[e.weapon]?.short ?? 'Bank'} empty${world.repair.charges > 0 ? ' · a Tender restocks' : ''}`); break;
         case 'wingOrder': this.callout(e.order === 'attack' ? `Wing: attacking ${e.target ?? 'your target'}` : e.order === 'form' ? 'Wing: forming up' : 'Wing: covering you', 'rgba(93, 255, 143, A)'); break;
       }
     },
@@ -1033,6 +1068,7 @@ export function createHud(canvas) {
         wellGauge(world);
         shipPanel(world);
         targetPanel(world, target, range);
+        lanternGauge(world);
         warnings(world);
       }
       if (instruments) {

@@ -32,6 +32,8 @@ import * as THREE from 'three';
 import { AUDIO } from './config.js';
 import { RATE, doppler, enginePitch, lockBeepInterval, loops, muffle, synthesizeBank } from './sounds.js';
 
+// The veil's cutoff: clear air, a ship coming apart, and the Lantern's slow time.
+const OPEN = 20000, FAILING = 3200, SLOWED = 1100;
 const SFX = 0.62, ENGINES = 0.45, DUCK = 0.45;
 
 export function createAudio(volume = 0.8) {
@@ -45,7 +47,7 @@ export function createAudio(volume = 0.8) {
   setTimeout(slice, 0);
   const loopData = loops();
 
-  let ctx = null, master = null, hush = null, sfx = null, cockpit = null, engineBus = null;
+  let ctx = null, master = null, hush = null, veil = null, sfx = null, cockpit = null, engineBus = null;
   let loopBuffers = null, engine = null, burner = null, lock = null;
   let level = volume, paused = false, wanted = false;
   const buffers = {}, ships = new Map(), missiles = new Map();
@@ -101,7 +103,11 @@ export function createAudio(volume = 0.8) {
     // The mix: the music carries the scene, the engines sit under the
     // fight and the fight under the radio.
     sfx = gain(SFX); cockpit = gain(0.75); engineBus = gain(ENGINES);
-    for (const bus of [sfx, cockpit, engineBus]) bus.connect(master);
+    // The world outside is heard through the veil, which closes while the
+    // Lantern burns or the hull is failing; the cockpit's own tones never are.
+    veil = filter('lowpass', OPEN, 0.8);
+    sfx.connect(veil); engineBus.connect(veil); veil.connect(master);
+    cockpit.connect(master);
     loopBuffers = Object.fromEntries(Object.entries(loopData).map(([k, data]) => [k, toBuffer(data)]));
 
     engine = { out: gain(0), tone: filter('lowpass', 300, 0.9), a: osc('sawtooth', 40), b: osc('sawtooth', 40), c: osc('sine', 40) };
@@ -152,7 +158,7 @@ export function createAudio(volume = 0.8) {
     }
     const src = ctx.createBufferSource(), amp = gain(g), nodes = [src, amp];
     src.buffer = buffer;
-    src.playbackRate.value = rate * bend * (0.97 + 0.06 * Math.random());
+    src.playbackRate.value = rate * bend * (bus === sfx ? 0.4 + 0.6 * slow : 1) * (0.97 + 0.06 * Math.random());
     src.connect(amp);
     if (pos) {
       // Far sounds go through the cheaper panner: no ear can place a
@@ -235,6 +241,17 @@ export function createAudio(volume = 0.8) {
       case 'hatch': play('rockBreak', { pos: e.pos, gain: 1, rate: 0.6, ref: 120 }); break;
       case 'impact': play('bigExplosion', { pos: e.pos, gain: 1.2, rate: 1.3, ref: 400 }); break;
       case 'jump': play('jump', { gain: 1 }); break;
+      case 'decoys': play('flares', { gain: 0.75 }); break;
+      case 'graze': play('graze', { pos: e.pos, gain: 0.8, ref: 14 }); break;
+      case 'arc': play('arc', { pos: e.to, gain: 0.7, ref: 70 }); break;
+      case 'power': play('power', { gain: 0.45, rate: e.to === 'guns' ? 1.2 : e.to === 'engines' ? 1 : e.to === 'shields' ? 0.84 : 0.7, bus: cockpit }); break;
+      case 'lanternReady': play('lanternReady', { gain: 0.45, bus: cockpit }); break;
+      case 'lanternDenied': play('uiClick', { gain: 0.4, rate: 0.6, bus: cockpit }); break;
+      case 'lanternLit': play('lanternLit', { gain: 0.95, bus: cockpit }); break;
+      case 'lanternOut': play('lanternOut', { gain: 0.55, bus: cockpit }); break;
+      case 'style': play('streak', { gain: 0.3, rate: 1.2, bus: cockpit }); break;
+      case 'upgrade': play('upgrade', { gain: 0.5, bus: cockpit }); break;
+      case 'secondWind': play('lanternLit', { gain: 0.8, rate: 1.4, bus: cockpit }); break;
       case 'shieldsCollapse': if (e.id === p?.id) play('shieldsDown', { gain: 0.6, bus: cockpit }); break;
     }
   }
@@ -285,10 +302,19 @@ export function createAudio(volume = 0.8) {
     glide(L.upX, up.x, now, 0.015); glide(L.upY, up.y, now, 0.015); glide(L.upZ, up.z, now, 0.015);
   }
 
+  // Slow time lowers every sound in the world as it dulls it.
+  let slow = 1;
+  function driveVeil(world, now) {
+    const p = world.player, flying = world.state === 'flying' && p.alive;
+    slow = flying ? world.timeScale ?? 1 : 1;
+    const f = !flying ? OPEN : p.lantern?.left > 0 ? SLOWED : p.hull < 0.25 * p.maxHull ? FAILING : OPEN;
+    glide(veil.frequency, f, now, 0.12);
+  }
+
   function driveEngine(p, flying, now) {
     const s = p.ship, on = flying && p.alive;
     const speed = Math.hypot(s.vel[0], s.vel[1], s.vel[2]), thrust = Math.min(1, s.thrust);
-    const f = enginePitch(speed);
+    const f = enginePitch(speed) * (0.4 + 0.6 * slow);
     glide(engine.a.frequency, f, now, 0.08); glide(engine.b.frequency, 2 * f, now, 0.08); glide(engine.c.frequency, f, now, 0.08);
     glide(engine.tone.frequency, f * (5 + 9 * thrust), now, 0.1);
     glide(engine.rumbleF.frequency, 70 + 260 * thrust, now, 0.1);
@@ -435,6 +461,7 @@ export function createAudio(volume = 0.8) {
     driveEngine(world.player, world.state === 'flying', now);
     cues(world, now);
     driveLock(world, now);
+    driveVeil(world, now);
     pick -= dt;
     if (pick <= 0) {
       pick = 0.25;

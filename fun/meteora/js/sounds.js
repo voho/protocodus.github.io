@@ -448,6 +448,79 @@ function jump(rng) {
   });
 }
 
+/* ---------- the pilot's systems ---------- */
+
+// Decoys: a stutter of six pops, each trailing the hiss of burning metal.
+function flares(rng) {
+  const popF = svf(), fizzF = svf();
+  const pops = Array.from({ length: 6 }, (_, k) => 0.004 + k * 0.055);
+  return render(1.3, t => {
+    const n = rng.next() * 2 - 1;
+    let pop = 0, thump = 0;
+    for (const at of pops) if (t >= at && t < at + 0.12) {
+      const u = t - at;
+      pop += Math.exp(-u / 0.006);
+      thump += Math.sin(TAU * (90 + 120 * Math.exp(-u / 0.01)) * u) * Math.exp(-u / 0.025);
+    }
+    const fizz = fizzF(n, 3200 + 1800 * Math.exp(-t / 0.4), 0.8, 1) * rise(t, 0.05) * Math.exp(-t / 0.3);
+    return Math.tanh((popF(n, 1700, 0.9, 1) * pop * 1.6 + thump * 0.8 + fizz * 0.7) * 1.2);
+  });
+}
+// A round going by close: a slap of air that falls in pitch as it passes.
+function graze(rng) {
+  const f = svf(), g = svf();
+  const pitch = rng.range(0.85, 1.2);
+  return render(0.32, t => {
+    const n = rng.next() * 2 - 1, u = (t - 0.07) / 0.05;
+    const near = 1 / (1 + u * u);
+    const bend = 1 - 0.5 / (1 + Math.exp(-(t - 0.07) / 0.02));
+    return Math.tanh((f(n, 4200 * bend * pitch, 3, 1) * 1.6 + g(n, 900 * bend * pitch, 2, 1)) * near * rise(t, 0.004) * Math.min(1, (0.32 - t) / 0.12) * 2);
+  });
+}
+// Lightning between hulls: a hard snap and a ragged mains buzz after it.
+function arc(rng) {
+  const snapF = svf(), buzzF = svf();
+  const spit = clicks(rng, scatter(rng, 46, 0.003, 0.08, 0.3), 0.001, t => Math.exp(-t / 0.12));
+  return render(0.42, t => {
+    const buzz = Math.sign(Math.sin(TAU * 118 * t)) * (0.5 + 0.5 * Math.sin(TAU * 31 * t)) * Math.exp(-t / 0.09) * rise(t, 0.002);
+    return Math.tanh((snapF(rng.next() * 2 - 1, 2600, 0.7, 2) * Math.exp(-t / 0.008) * 1.5 + buzzF(buzz, 1900, 1.1, 1) * 1.1 + snapF(spit(t), 3000, 0.8, 1) * 1.6) * 1.2) * Math.min(1, (0.42 - t) / 0.12);
+  });
+}
+/* The Lantern opens: air drawn in, a struck fifth that keeps ringing, and
+   a sub-bass drop as time gives way. Going out, the same fifth falls. */
+function lanternLit(rng) {
+  const airF = svf();
+  let sub = 0;
+  return render(2.6, t => {
+    const n = rng.next() * 2 - 1, u = Math.max(0, t - 0.22);
+    sub += TAU * (30 + 70 * Math.exp(-u / 0.12)) / RATE;
+    const air = airF(n, 400 + 7000 * Math.min(1, t / 0.22), 1.1, 1) * (t < 0.22 ? (t / 0.22) ** 2 : Math.exp(-u / 0.12)) * 1.3;
+    const bell = t < 0.22 ? 0 : (modes(u, 294, [1, 1.5, 2, 3.01, 4.2], [0.9, 0.8, 0.55, 0.35, 0.2], [0.6, 0.5, 0.35, 0.25, 0.15])) * rise(u, 0.004);
+    const drop = t < 0.22 ? 0 : Math.sin(sub) * Math.exp(-u / 0.5) * rise(u, 0.006) * 1.2;
+    return Math.tanh((air + bell * 0.7 + drop) * 1.1);
+  });
+}
+function lanternOut(rng) {
+  const airF = svf();
+  let a = 0;
+  return render(1.1, t => {
+    a += TAU * (440 * Math.pow(2, -t * 1.6)) / RATE;
+    const tail = rise(t, 0.02) * Math.exp(-t / 0.26);
+    return Math.tanh((Math.sin(a) * 0.7 + Math.sin(a * 1.5) * 0.4 + airF(rng.next() * 2 - 1, 3500 - 2600 * Math.min(1, t / 0.6), 1.2, 1) * 0.8) * tail);
+  });
+}
+const lanternReady = chime([587, 880, 1175]);
+const upgrade = chime([523, 659, 784, 1047]);
+// Power moves over: a relay's clack, and a tone that settles into place.
+function power(rng) {
+  const f = svf();
+  let a = 0;
+  return render(0.26, t => {
+    a += TAU * (520 + 240 * (1 - Math.exp(-t / 0.05))) / RATE;
+    return Math.tanh(f(rng.next() * 2 - 1, 2100, 1.2, 1) * Math.exp(-t / 0.006) * 1.6 + Math.sin(a) * rise(t, 0.01) * Math.exp(-t / 0.05) * 0.7);
+  });
+}
+
 /* Name → variants. Short, much-repeated sounds get several takes so a
    held trigger does not sound like a loop; long ones get one or two. */
 const BANK = {
@@ -490,6 +563,14 @@ const BANK = {
   missionWon: [1, missionWon],
   missionLost: [1, missionLost],
   jump: [1, jump],
+  flares: [1, flares],
+  graze: [3, graze],
+  arc: [2, arc],
+  lanternLit: [1, lanternLit],
+  lanternOut: [1, lanternOut],
+  lanternReady: [1, lanternReady],
+  power: [1, power],
+  upgrade: [1, upgrade],
 };
 export const SOUND_NAMES = Object.keys(BANK);
 

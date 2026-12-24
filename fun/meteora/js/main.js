@@ -23,7 +23,8 @@ import * as THREE from 'three';
 import { RENDER, SHAKE, STEP, FIELD, bigDeathSpan } from './config.js';
 import { NEUTRAL_CONTROLS } from './flight.js';
 import { advance, createWorld, drainEvents, resetWorld, spawn, startRun, IDLE } from './world.js';
-import { SURVIVAL } from './missions/survival.js';
+import { SURVIVAL, ELITES } from './missions/survival.js';
+import { takeUpgrade } from './upgrades.js';
 import { defineMission, results } from './mission.js';
 import {
   ALL_UNLOCKED, MISSIONS, TRAINING, freshProgress, loadProgress, loadoutFor, missionById, missionLabel, nextMission, recordResult, saveProgress, unlockedFor,
@@ -60,6 +61,7 @@ import { createChatter } from './chatter.js';
 import { canRenderHalfFloat, createBloom } from './bloom.js';
 import { createVoices } from './voices.js';
 import { createDust } from './dust.js';
+import { createPilotFx } from './pilot-fx.js';
 import { createWarmup } from './warmup.js';
 import { createHangar } from './hangar.js';
 
@@ -88,11 +90,11 @@ try { storage = window.localStorage; } catch { /* nothing is kept */ }
 let progress = loadProgress(storage);
 
 let world, renderer, scene, camera, chase, fieldRender = null, library, sky, glow, smoke, fx, plumes, projectiles, hud, engineLight, input, resolution;
-let folds, shields, entities, bloom = null, fill, dust, warmup, hangar = null, hangarStage = null;
+let folds, shields, pilotFx, entities, bloom = null, fill, dust, warmup, hangar = null, hangarStage = null;
 // The place's look (environments.js) and the lights it sets.
 let look = null, lookKey = null, sunLight, hemiLight, ambientLight, holeLight;
 let targetView = null;
-let mode = 'boot', flightSince = 0, paused = false, deadTimer = 0, wreck = null, lastKnock = -Infinity;
+let mode = 'boot', flightSince = 0, paused = false, drafting = false, deadTimer = 0, wreck = null, lastKnock = -Infinity;
 let currentMission = null, currentLoadout = null, outcomeAt = null, debriefShown = false, slowmo = 0, jumped = false;
 let hangarMission = null, hangarLoadout = null, survivalRun = false, prologueStep = 0;
 // Bumped by every launch and every return to the menus: a launch still
@@ -166,6 +168,7 @@ const screens = createScreens(document, settings, {
   launchMission: () => launch(hangarMission ?? currentMission, hangarLoadout ?? loadoutFor(progress, currentMission)),
   useRecommended: () => { if (hangarMission) refreshHangar({ ...hangarMission.recommend }); },
   resume: () => resume(),
+  takeUpgrade: button => choose(button.dataset.upgrade),
   restart: () => launch(survivalRun ? null : currentMission, currentLoadout),
   abort: () => { paused = false; audio?.setPaused(false); toMenu(); },
   debriefNext: () => {
@@ -296,6 +299,7 @@ async function boot() {
   dust = createDust(glow);
   lookEffects();
   projectiles = createProjectiles(glow);
+  pilotFx = createPilotFx(glow);
   folds = createFolds(glow);
   shields = createShields(scene);
   entities = createEntityRender(scene, library, glow, fx);
@@ -320,7 +324,11 @@ async function boot() {
   input = createInput(canvas, controlState, {
     isFlying: () => mode === 'flight' && world.state === 'flying' && !paused,
     onPause: () => pause(),
-    onResume: () => { if (paused) resume(); },
+    onResume: () => { if (paused && !drafting) resume(); },
+  });
+  window.addEventListener('keydown', e => {
+    const k = drafting ? ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code) : -1;
+    if (k >= 0 && world.draft?.options[k]) choose(world.draft.options[k]);
   });
   window.addEventListener('keydown', e => {
     if (e.code !== 'Escape' || e.repeat) return;
@@ -460,7 +468,8 @@ function resize() {
 let effectsRun = 0;
 function clearEffects() {
   effectsRun++;
-  fx.clear(); folds.clear(); shields.clear(); entities.clear(); plumes.reset(); hud.reset(); audio?.reset(); chatter.reset();
+  drafting = false;
+  fx.clear(); folds.clear(); shields.clear(); pilotFx.clear(); entities.clear(); plumes.reset(); hud.reset(); audio?.reset(); chatter.reset();
   critical.clear();
   wreck = null; lastKnock = -Infinity; deadTimer = 0; outcomeAt = null; debriefShown = false; slowmo = 0; jumped = false;
 }
@@ -642,6 +651,7 @@ function looksOf(models) {
   for (const model of models) {
     looks.set(model, [model, null]);
     for (const c of Object.values(CLASSES)) if (c.model === model && c.tint) looks.set(`${model}+${c.tint}`, [model, c.tint]);
+    if (survivalRun && (model === 'interceptor' || model === 'talon')) for (const paint of Object.keys(ELITES)) looks.set(`${model}+${paint}`, [model, paint]);
   }
   library.rocks.forEach((_, k) => looks.set(`rock:${k}`, [`rock:${k}`, null]));
   return [...looks.values()];
@@ -712,6 +722,22 @@ function resume() {
   if (!AUTOPILOT) input.engage();
 }
 
+/* Between Survival's waves the fight stops until one of the three upgrades
+   is picked. */
+function openDraft() {
+  if (AUTOPILOT || debugPilot || mode !== 'flight' || world.state !== 'flying') return;
+  drafting = true; paused = true;
+  dropAll(controlState);
+  input.release();
+  screens.draft(world);
+  screens.show('draft', { remember: false });
+}
+function choose(id) {
+  if (!drafting || !takeUpgrade(world, id)) return;
+  drafting = false;
+  resume();
+}
+
 function showDebrief() {
   if (debriefShown) return;
   debriefShown = true;
@@ -730,7 +756,7 @@ function showDebrief() {
   }
   saveProgress(storage, progress);
   const i = MISSIONS.indexOf(currentMission);
-  const story = screens.debrief(res, survivalRun ? null : currentMission, change, progress, { hasNext: currentMission?.training || currentMission?.special || (i >= 0 && i + 1 < MISSIONS.length), survival, beyond: jumped });
+  const story = screens.debrief(res, survivalRun ? null : currentMission, change, progress, { hasNext: currentMission?.training || currentMission?.special || (i >= 0 && i + 1 < MISSIONS.length), survival, beyond: jumped, upgrades: world.player.upgrades });
   if (jumped) fade(false);
   if (!survivalRun) voices.narrate('narrator', story);
   screens.show('debrief', { remember: false });
@@ -873,6 +899,7 @@ function handleEvents(events) {
       fx.handle(e, pts);
       critical.delete(e.id);
     } else fx.handle(e);
+    pilotFx.handle(e);
     audio?.handle(e, world);
     if (mode === 'flight') { hud.handle(e, world); chatter.handle(e, world); }
     if (STAGED.has(e.type)) stage(e);
@@ -929,6 +956,8 @@ function handleEvents(events) {
         fx.jumpFlash(e.pos, [0, 0, 0], 40, [1, 0.35, 0.2]);
         break;
       case 'turncoat': say('Skiff 4 has turned hostile'); break;
+      case 'draft': openDraft(); break;
+      case 'lanternLit': if (!REDUCED_MOTION) kick(shake, 0.5); break;
       case 'music': music?.setMood(e.mood); break;
       case 'missionWon': hud.banner('MISSION COMPLETE', world.missionDef?.title ?? '', '#ffffff'); break;
       case 'missionLost': hud.banner('MISSION FAILED', e.reason ?? '', '#ff8a80'); break;
@@ -998,6 +1027,9 @@ function tick(dt) {
   // Slow motion after a capital kill, easing back.
   if (slowmo > 0) { slowmo = Math.max(0, slowmo - dt); world.timeScale = 0.35 + 0.65 * (1 - Math.min(1, slowmo / 0.6) ** 2); }
   else world.timeScale = 1;
+  // The Lantern's slow time comes on in a breath and lets go over the last half second.
+  const lamp = world.player.lantern;
+  if (flight && lamp?.left > 0) world.timeScale = Math.min(world.timeScale, 1 - 0.42 * Math.min(1, (lamp.span - lamp.left) / 0.15, lamp.left / 0.3));
   // A cutaway slows the fight down while the fighter is out of view.
   if (chase.inCutaway) world.timeScale = Math.min(world.timeScale, 0.45);
   if (DEBUG) world.timeScale *= debugSpeed;
@@ -1094,6 +1126,7 @@ function tick(dt) {
   }
   fieldRender.syncDynamic(world.field.dynamic);
   projectiles.add(world.weapons, alpha, dt, world, fx);
+  pilotFx.add(world, p.alive && playerObject ? playerObject.position : null, step);
   folds.update(step);
   shields.update(step, id => entities.poseOf(id));
   const { flash } = fx.update(step, camera);
@@ -1117,7 +1150,7 @@ function tick(dt) {
   } else renderer.render(scene, camera);
   gpuEnd(query);
 
-  if (flight && (world.state === 'flying' || world.state === 'dead') && playerObject) {
+  if (flight && !drafting && (world.state === 'flying' || world.state === 'dead') && playerObject) {
     hud.draw(world, camera, {
       position: playerObject.position, quaternion: playerObject.quaternion,
       cursor: lastControls.cursor, aimPoint: lastControls.aimPoint, cinematic: chase.cinematic, closing: chase.inOutro,

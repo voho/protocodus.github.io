@@ -214,7 +214,7 @@
         <button type="button" class="tab" role="tab" aria-selected="false" data-pane="settings" data-analytics-cta="pause_tab_settings" data-analytics-action="select_tab">Settings</button>
       </div>
       <div class="sheet-body">
-        <div data-pane-body="mission"><ul class="objectives" data-pause-objectives></ul><p class="fails" data-pause-fails hidden></p></div>
+        <div data-pane-body="mission"><ul class="objectives" data-pause-objectives></ul><p class="fails" data-pause-fails hidden></p><p class="build" data-pause-build hidden></p></div>
         <div data-pane-body="controls" hidden><div class="keys" data-keys role="group" aria-label="Controls"></div></div>
         <div data-pane-body="settings" hidden><div class="settings" data-settings-form></div></div>
       </div>
@@ -224,6 +224,15 @@
         <button class="ghost" type="button" data-action="abort" data-analytics-cta="pause_abort" data-analytics-action="abort">Abort</button>
         <span class="hint"><kbd>Esc</kbd> resumes</span>
       </div>
+    </div>
+  </section>
+
+  <section class="screen draft" data-screen="draft" role="dialog" aria-modal="true" aria-labelledby="meteora-draft">
+    <div class="draft-body">
+      <p class="eyebrow" data-draft-eyebrow></p>
+      <h2 class="title" id="meteora-draft">Choose one</h2>
+      <div class="cards three" data-draft-cards></div>
+      <p class="hint" data-draft-build></p>
     </div>
   </section>
 
@@ -244,6 +253,7 @@
           <div>
             <h3 class="section">Record</h3>
             <dl class="record" data-debrief-record></dl>
+            <p class="build" data-debrief-build hidden></p>
           </div>
         </div>
         <div class="awards" data-debrief-awards></div>
