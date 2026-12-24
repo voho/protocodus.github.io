@@ -98,7 +98,7 @@ export function createSnowmaking(THREE, guns) {
     uniforms.uWind.value.set(w.windX, w.windZ);
     uniforms.uSun.value.copy(sunDir);
     uniforms.uSunView.value.copy(sunDir).transformDirection(camera.matrixWorldInverse);
-    uniforms.uKey.value.copy(w.key);
+    uniforms.uKey.value.copy(w.key).multiplyScalar(1 - w.storm * 0.75);
     uniforms.uShade.value.copy(w.haze).lerp(w.mid, 0.25);
     uniforms.uLamp.value = w.night * 0.8;
     let i = 0;
