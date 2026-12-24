@@ -99,11 +99,22 @@ function flameAtlas() {
   return canvas;
 }
 
+// Colors of burning gas from its cool rim to its core.
+const ramp = (stops) => (heat) => {
+  let i = 1;
+  while (i < stops.length - 1 && heat > stops[i][0]) i++;
+  const [from, a] = stops[i - 1], [to, b] = stops[i], t = clamp((heat - from) / (to - from), 0, 1);
+  return a.map((c, k) => c + (b[k] - c) * t);
+};
+const powderFire = ramp([[0, [62, 24, 20]], [0.2, [150, 40, 18]], [0.42, [238, 92, 20]], [0.62, [255, 160, 38]], [0.8, [255, 220, 104]], [1, [255, 250, 214]]]);
+const wildFire = ramp([[0, [176, 34, 14]], [0.3, [238, 84, 16]], [0.6, [255, 150, 32]], [0.84, [255, 212, 96]], [1, [255, 248, 200]]]);
+const magicFire = ramp([[0, [44, 16, 84]], [0.25, [104, 34, 178]], [0.5, [186, 70, 240]], [0.74, [232, 156, 255]], [1, [236, 252, 255]]]);
+
 // Domain-warped noise folds the bright flame front back through the cooler gas.
 // Baking a handful of independent plumes keeps these curls stable as the camera zooms.
 function plumeAtlas() {
-  const w = 112,
-    h = 144,
+  const w = 144,
+    h = 184,
     variants = 6;
   const canvas = document.createElement('canvas');
   canvas.width = w * variants;
@@ -147,27 +158,26 @@ function plumeAtlas() {
         const shape = 1 - Math.hypot((side - bend) / width, (rise - 0.39) / 0.59);
         const edge = shape + (fold - 0.5) * 1.05;
         const alpha = clamp(edge * 4, 0, 1) * clamp(rise * 13, 0, 1) * clamp((1 - rise) * 12, 0, 1);
-        if (alpha <= 0) continue;
         const ridge = 1 - Math.abs(fold - 0.52) * 4.8;
         const heat = clamp(shape * 0.55 + (fold - 0.33) * 1.7 + ridge ** 3 * 0.23 - rise * 0.18, 0, 1);
+        // Powder and magic burst in rounded cauliflower heads, bright on each
+        // crown and dark in the creases between them.
+        const px = side * 2.3 + k * 11.7 + (noise(nx + 13, ny + 7) - 0.5) * 0.9;
+        const py = rise * 2.9 + k * 5.3 + (noise(nx - 4, ny + 18) - 0.5) * 0.9;
+        const head = (n) => Math.sqrt(Math.abs(2 * n - 1));
+        const crown = 0.55 * head(noise(px, py)) + 0.3 * head(noise(px * 2.3 + 5, py * 2.3)) + 0.15 * head(noise(px * 5.1, py * 5.1 + 9));
+        const ball = 1 - Math.hypot(side / 0.86, (rise - 0.42) / 0.5);
+        const billow = clamp((ball + (crown - 0.62) * 0.85) * 5, 0, 1) * clamp(rise * 13, 0, 1) * clamp((1 - rise) * 12, 0, 1);
+        const glowing = clamp(crown * 1.25 - 0.42 + ball * 0.42, 0, 1);
         const index = 4 * (y * canvas.width + k * w + x);
-        raster.data[index] = 243 + heat * 12;
-        raster.data[index + 1] = 79 + heat * 173;
-        raster.data[index + 2] = 20 + heat * heat * 169;
-        raster.data[index + 3] = 240 * alpha;
+        raster.data.set([...wildFire(heat), 240 * alpha], index);
         const powder = index + h * canvas.width * 4;
-        raster.data[powder] = 152 + Math.min(103, heat * 169);
-        raster.data[powder + 1] = 70 + heat * 184;
-        raster.data[powder + 2] = 41 + heat * heat * 192;
-        raster.data[powder + 3] = 240 * alpha;
+        raster.data.set([...powderFire(glowing), 246 * billow], powder);
         const arcane = powder + h * canvas.width * 4;
-        raster.data[arcane] = 88 + heat * 158;
-        raster.data[arcane + 1] = 34 + heat * heat * 196;
-        raster.data[arcane + 2] = 168 + heat * 87;
-        raster.data[arcane + 3] = 236 * alpha;
+        raster.data.set([...magicFire(glowing), 240 * billow], arcane);
       }
   ctx.putImageData(raster, 0, 0);
-  // The same folds, cooled to soot. Lit from the upper left like the painted art.
+  // The same heads, cooled to soot. Lit from the upper left like the painted art.
   function smoke([r, g, b]) {
     const sheet = document.createElement('canvas');
     sheet.width = canvas.width;
@@ -175,11 +185,11 @@ function plumeAtlas() {
     const c = sheet.getContext('2d');
     const cooled = c.createImageData(sheet.width, h);
     for (let i = 0; i < cooled.data.length; i += 4) {
-      const alpha = raster.data[i + 3];
+      const alpha = raster.data[i + h * canvas.width * 4 + 3];
       if (!alpha) continue;
       const x = (i / 4) % sheet.width, y = Math.floor(i / 4 / sheet.width);
-      const heat = (raster.data[i + 1] - 79) / 173;
-      const light = 0.62 + heat * 0.62 + 0.2 * (1 - (x % w) / w) - 0.22 * (y / h);
+      const heat = raster.data[i + h * canvas.width * 4 + 1] / 255;
+      const light = 0.5 + heat * 0.72 + 0.2 * (1 - (x % w) / w) - 0.22 * (y / h);
       cooled.data[i] = r * light;
       cooled.data[i + 1] = g * light;
       cooled.data[i + 2] = b * light;
@@ -402,6 +412,7 @@ export function createEffects() {
     }
     const core = particle('billow', e.x, e.y + 4, wind * 0.22, -17, radius * 0.31, magical ? 0.57 : 0.37);
     core.fuel = fuel;
+    if (!magical) particle('blaze', e.x, e.y, 0, 0, radius * 0.95, 0.17, arcane ? 'violet' : 'fire');
     if (magical && Math.abs(surface - e.y) <= 32) {
       const mark = scorchMarks[nextMark];
       nextMark = (nextMark + 1) % scorchMarks.length;
@@ -1205,7 +1216,7 @@ export function createEffects() {
         const size = p.size * (0.62 + Math.sqrt(age) * 1.03);
         const width = size * (p.fuel ? 2.4 : 1.9);
         const height = size * (p.fuel ? 1.83 : 2.42);
-        ctx.globalAlpha = fade(age / 0.14) * fade((1 - age) / 0.59);
+        ctx.globalAlpha = fade(age / (p.fuel ? 0.06 : 0.14)) * fade((1 - age) / (p.fuel ? 0.4 : 0.59));
         ctx.save();
         ctx.translate(p.x, p.y);
         ctx.rotate(p.roll);
@@ -1243,6 +1254,15 @@ export function createEffects() {
         ctx.ellipse(p.x, p.y, p.size * Math.max(0.2, Math.abs(Math.cos(p.roll + p.age * 14))), p.size, 0, 0, TAU);
         ctx.fill();
         ctx.stroke();
+      } else if (p.kind === 'blaze') {
+        // The first instant outshines everything around it.
+        const flare = reduced ? 0.4 : (1 - age) ** 1.5, sprite = p.color === 'violet' ? violet : firelight;
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = flare;
+        glow(ctx, sprite, p.x, p.y, p.size * (0.8 + age * 0.5));
+        glow(ctx, sprite, p.x, p.y, p.size * 0.45);
+        glow(ctx, sprite, p.x, p.y, p.size * 1.9, p.size * 0.1);
+        ctx.globalCompositeOperation = 'source-over';
       } else if (p.kind === 'halo') {
         ctx.globalAlpha = (1 - age) ** 2 * 0.8;
         glow(ctx, firelight, p.x, p.y, p.size);
