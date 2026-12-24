@@ -19,6 +19,12 @@ const cues = {
   glass: [0.85, 0.12, 0],
   steel: [0.92, 0.13, 0],
   burnout: [0.56, 0.14, 0],
+  'far-songbird': [1.5, 2, 0],
+  'far-owl': [1.9, 2, 0],
+  'far-frogs': [1.5, 2, 0],
+  'far-anvil': [2.1, 2, 0],
+  'far-ice': [1.9, 2, 0],
+  'far-bell': [3.4, 2, 0],
   'stone-dust': [0.46, 0.14, 0],
   explosion: [1.18, 0.095, 3],
   barrel: [1.1, 0.095, 3],
@@ -56,7 +62,9 @@ const cues = {
   clear: [1.3, 0.9, 4],
 };
 // Cries sound wrong when every orc repeats the same one.
-const variants = { stone: 3, wood: 3, glass: 3, steel: 3, faint: 5, 'orc-shout': 3 };
+const variants = { 'far-songbird': 3, 'far-frogs': 2, 'far-anvil': 2, stone: 3, wood: 3, glass: 3, steel: 3, faint: 5, 'orc-shout': 3 };
+// What can be heard beyond each realm's fort, in theme order.
+const farCalls = ['far-songbird', 'far-frogs', 'far-anvil', 'far-ice', 'far-bell'];
 const materials = new Set(['stone', 'wood', 'glass', 'steel']);
 const fanfares = new Set(['clear', 'feat', 'lost', 'orc-laugh']);
 const variation = (amount) => 1 + (Math.random() * 2 - 1) * amount;
@@ -194,6 +202,52 @@ function synthesize(sound) {
       grit(0.24, 1.9, 0.65, 22, 185, 0.17, 65);
       ring(0.12, 1.5, 0.21, 69, 35, 0.15);
       break;
+    // Far calls are quiet and dull, because the air takes the edge off a distant sound.
+    case 'far-songbird': {
+      const home = 2300 * variation(0.14);
+      for (let at = 0.02; at < 1.2; at += 0.1 + Math.random() * 0.16) {
+        const hz = home * variation(0.2);
+        ring(at, 0.09 + Math.random() * 0.07, 0.2, hz, hz * (Math.random() < 0.5 ? 1.24 : 0.82), 0.016);
+      }
+      break;
+    }
+    case 'far-owl':
+      for (const [at, seconds, level] of [[0.02, 0.3, 0.12], [0.62, 0.16, 0.08], [0.84, 0.95, 0.15]]) {
+        ring(at, seconds, level, 372, 338, 0.05);
+        ring(at, seconds, level * 0.16, 744, 676, 0.06);
+      }
+      break;
+    case 'far-frogs':
+      for (let frog = 0; frog < 3; frog++) {
+        const hz = 250 * variation(0.3);
+        let at = Math.random() * 0.7;
+        for (let i = 0; i < 9; i++) {
+          ring(at, 0.045, 0.13, hz * 1.12, hz, 0.005);
+          ring(at, 0.03, 0.065, hz * 4.6, hz * 4.2, 0.005);
+          at += 0.052;
+        }
+      }
+      break;
+    case 'far-anvil': {
+      const hz = 910 * variation(0.08);
+      for (const [at, level] of [[0.01, 0.11], [0.52, 0.09], [0.7, 0.045], [1.05, 0.12]]) {
+        ring(at, 0.75, level, hz);
+        ring(at, 0.42, level * 0.5, hz * 2.76);
+        grit(at, 0.03, level * 0.7, 300, 1900);
+      }
+      break;
+    }
+    case 'far-ice':
+      // A frozen lake sings downwards as a crack runs across it.
+      ring(0.03, 0.85, 0.12, 1250, 170, 0.004);
+      ring(0.2, 1.2, 0.08, 760, 118, 0.01);
+      ring(0.62, 0.9, 0.05, 1480, 230, 0.004);
+      grit(0.02, 0.5, 0.05, 300, 1500, 0.002, 400);
+      break;
+    case 'far-bell':
+      for (const [ratio, level, seconds] of [[0.5, 0.07, 3.3], [1, 0.11, 2.8], [1.19, 0.06, 2.2], [1.5, 0.04, 1.8], [2, 0.05, 1.4], [2.67, 0.025, 0.8]])
+        ring(0.01, seconds, level, 262 * ratio, 262 * ratio, 0.008);
+      break;
     case 'guard-shot':
       cord(0, 342, 0.76, 0.22);
       cord(0.005, 512, 0.24, 0.12);
@@ -203,9 +257,9 @@ function synthesize(sound) {
     case 'launch':
       grit(0, 0.09, 0.57, 540, 3100);
       ring(0.014, 0.22, 0.46, 172, 79);
-      cord(0.025, 114, 0.9, 0.32);
+      cord(0.025, 114, 1.15, 0.32);
       cord(0.034, 226, 0.39, 0.16);
-      grit(0.043, 0.46, 1.18, 200, 3650, 0.058, 560);
+      grit(0.043, 0.46, 1.5, 200, 3650, 0.058, 560);
       ring(0.145, 0.25, 0.24, 103, 62);
       grit(0.144, 0.074, 0.49, 260, 1720);
       break;
@@ -306,10 +360,10 @@ function synthesize(sound) {
     case 'explosion':
     case 'barrel':
     case 'magic-release':
-      ring(0.004, 0.63, 0.91, sound === 'barrel' ? 144 : 122, 34);
+      ring(0.004, 0.63, 1.3, sound === 'barrel' ? 144 : 122, 34);
       ring(0.039, 0.59, 0.26, 96, 48, 0.013);
       grit(0, 0.105, 1.28, 890, 7800, 0.001, 2200);
-      grit(0.01, 0.96, 1.79, 28, 1850, 0.018, 220);
+      grit(0.01, 0.96, 3, 28, 1850, 0.018, 220);
       grit(0.095, 0.57, 0.59, 95, 1420, 0.037, 440);
       if (sound === 'barrel') {
         cord(0.058, 192, 0.34, 0.21);
@@ -363,7 +417,7 @@ function synthesize(sound) {
     case 'faint': {
       // A cry that drops away as he does.
       const pitch = 150 * variation(0.28);
-      growl(0, 0.34 + 0.5 * Math.random(), 1.5, pitch * 1.5, pitch * 0.62, [790, 1350], [420, 900], 0.3);
+      growl(0, 0.34 + 0.5 * Math.random(), 0.5, pitch * 1.5, pitch * 0.62, [790, 1350], [420, 900], 0.3);
       break;
     }
     case 'orc-shout': {
@@ -398,7 +452,7 @@ function synthesize(sound) {
       ring(0.02, 0.6, 0.5, 120, 42);
       break;
     case 'pot-windup':
-      growl(0, 0.3, 1.1, 92, 118, [430, 900], [520, 980]);
+      growl(0, 0.3, 0.5, 92, 118, [430, 900], [520, 980]);
       grit(0.05, 0.86, 0.36, 2300, 8200, 0.18, 9000);
       break;
     case 'ogre-roar':
@@ -426,7 +480,7 @@ function synthesize(sound) {
       grit(0, 1.4, 0.5, 3200, 9500, 0.05);
       break;
     case 'pot-throw':
-      growl(0, 0.24, 1.6, 135, 96, [690, 1200], [470, 940]);
+      growl(0, 0.24, 0.72, 135, 96, [690, 1200], [470, 940]);
       grit(0.06, 0.45, 0.8, 260, 2600, 0.09, 700);
       break;
     case 'engine-hit':
@@ -757,6 +811,21 @@ export function createAudio() {
     return orc && { type: 'orc-shout', x: orc.x, strength: 0.1 };
   }
 
+  // Something beyond the fort calls now and then, so a quiet valley sounds alive.
+  let nextCall = 0;
+  function farCall(sim, now) {
+    if (now < nextCall) return;
+    const waiting = nextCall > 0;
+    nextCall = now + 7 + Math.random() * 11;
+    if (!waiting) return;
+    const { phase, weather } = sim.level;
+    const type = phase === 'night' && sim.themeIndex !== 1 && Math.random() < 0.6 ? 'far-owl' : farCalls[sim.themeIndex];
+    const sheltering = weather === 'rain' || weather === 'storm';
+    if (sheltering && (type === 'far-owl' || type === 'far-songbird')) return;
+    if (type === 'far-songbird' && phase === 'night') return;
+    return { type, screenX: Math.random(), strength: 0.2 + Math.random() * 0.3 };
+  }
+
   let nextFireCheck = 0, saluteAt = -Infinity, saluteHeard = 0;
   function play(events, sim, view, clock = sim?.time ?? 0) {
     if (!enabled || !context || context.state === 'closed' || context.state === 'interrupted') return;
@@ -776,11 +845,12 @@ export function createAudio() {
       if (pieces) crackle = { type: 'crackle', x: sumX / pieces, strength: Math.min(0.75, 0.08 + pieces * 0.1) };
     }
     const shout = sim?.level && banter(sim, now);
+    const call = sim?.level && farCall(sim, now);
     if (clock < saluteHeard) saluteAt = -Infinity;
     if (events?.some((e) => e.type === 'clear')) saluteAt = clock;
     const salute = SALUTES.find(([at]) => clock - saluteAt >= at && saluteHeard < saluteAt + at);
     saluteHeard = clock;
-    if (!events?.length && !crackle && !thunder && !shout && !salute) return;
+    if (!events?.length && !crackle && !thunder && !shout && !call && !salute) return;
     const selected = new Map();
     const left = view?.x ?? 0;
     const width = view?.width ?? 1200;
@@ -816,6 +886,7 @@ export function createAudio() {
     if (crackle) consider(crackle);
     if (thunder) consider(thunder);
     if (shout) consider(shout);
+    if (call) consider(call);
     if (salute) consider({ type: 'firework', x: salute[1], strength: 0.42 });
     for (const event of events ?? []) consider(event);
     const ordered = [...selected].sort(([, a], [, b]) => cues[b.sound][2] - cues[a.sound][2] || b.gain - a.gain);
