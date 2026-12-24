@@ -266,8 +266,8 @@ terrainSource = terrainSource.replace(/from\s+(['"])(\.\.?\/[^'"]+)\1/g,
     checkTiles(ax, az) {
       setTileOrigins(ax, az);
       return {
-        macro: tilePowderMacro.value.toArray(), detail: tilePowderDetail.value.toArray(),
-        ice: tileIce.value.toArray(), groomZ: tileGroomZ.value, tile: snowTile.value.toArray(),
+        fine: tileFine.value.toArray(), wide: tileWide.value.toArray(),
+        groomZ: tileGroomZ.value, tile: snowTile.value.toArray(), metres: SNOW_TILES,
       };
     },
     checkReuse: () => [lattice.reusedHeights, lattice.reusedSurfaces],
@@ -304,27 +304,24 @@ assert.equal(streamed.mesh.material.bumpMap, null,
 /* EVERY TILED READ STAYS WELDED THROUGH A RE-ANCHOR. The anchor's share of
    each tiling arrives wrapped into its own tile, which throws away whole
    tiles — so a coordinate built from one may only ever be scaled by a whole
-   number. The glacier plate was read at 2.2 times the macro uv and jumped by
-   a fifth of its tile on most re-anchors; its own origin cures it. */
+   number. A glacier plate was once read at 2.2 times the macro uv and jumped
+   by a fifth of its tile on most re-anchors. */
 for (const [, uv, factor] of terrainMain.matchAll(
-  /\b(powderUv|n64DetailUv|groomedUv|n64CordColorUv|n64IceUv)\s*\*\s*([0-9.]+)/g)) {
+  /\b(n64FineUv|n64WideUv|n64LaneUv|n64CordColorUv)\s*\*\s*([0-9.]+)/g)) {
   assert.equal(Number(factor) % 1, 0, `${uv} scaled by ${factor} slides on every re-anchor`);
 }
 {
-  // The shader's own arithmetic, column-major mat2 and all, written out here
-  // rather than borrowed from terrain.js: a check sharing the code it tests
-  // shares its mistakes.
-  const plate = (x, z) => [0.9563 * x + 0.2924 * z, -0.2924 * x + 0.9563 * z];
+  // The shader's own arithmetic, written out here rather than borrowed from
+  // terrain.js: a check sharing the code it tests shares its mistakes.
   const frac = (v) => v - Math.floor(v);
   const welded = (a, b) => Math.min(frac(a - b), 1 - frac(a - b)) < 1e-6;
   const uvs = (ax, az, wx, wz) => {
     const t = streamed.checkTiles(ax, az);
     const [lx, lz] = [wx - ax, wz - az];
-    const [px, pz] = plate(lx, lz);
+    const { fine, wide } = t.metres;
     return [
-      t.macro[0] + px / t.tile[0], t.macro[1] + pz / t.tile[0],
-      t.detail[0] + px / t.tile[1], t.detail[1] + pz / t.tile[1],
-      t.ice[0] + px * 2.2 / t.tile[0], t.ice[1] + pz * 2.2 / t.tile[0],
+      t.fine[0] + lx / fine.metres, t.fine[1] + lz / fine.metres,
+      t.wide[0] + lx / wide.metres, t.wide[1] + lz / wide.metres,
       (lz + t.groomZ) / t.tile[0], (lz + t.groomZ) / t.tile[1],
     ];
   };

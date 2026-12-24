@@ -411,9 +411,10 @@ guard. It covers ground and raised receivers, sun angles, clouds and fragment
 quads across the fade cutoff. Three horizon/height reads are skipped once the
 fade reaches zero, while distant cloud shade remains active.
 `await (await import('./tests/glint-seam-browser-check.mjs')).runGlintSeamCheck()`
-executes the production snow-crystal coordinates and coverage on real derivative
+executes the production snow-crystal coordinates and cell size on real derivative
 quads. Crystals crossing the 64 m wrapping seam match an interior patch at the
-start, 26 km and 1,000 km down a run, while undersampled crystals still fade.
+start, 26 km and 1,000 km down a run, and their cells double as often as the
+pixel footprint does.
 `await (await import('./tests/post-depth-browser-check.mjs')).runPostDepthCheck()`
 checks the world target's unused depth resolve in WebGL. With MSAA enabled it
 removes one full-size depth blit while preserving every output pixel, including

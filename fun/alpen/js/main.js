@@ -2647,6 +2647,7 @@ function frame(now) {
         // Where the rider is drawn, which between steps is not where they are.
         riderShadow.update(scene, model.root, camera, sky.shadowLevel, sky.lights);
         sky.renderProbe(renderer, camera);
+        terrain.relight(renderer, weather.state, running ? dt : 0);
         retro.render(scene, camera);
         complete = true;
       } finally {
@@ -3003,6 +3004,7 @@ afterPaint(async () => {
     retro.compile(scene, camera);
     uploadTextures(scene);
     sky.renderProbe(renderer, camera);
+    terrain.relight(renderer, weather.state);
     // A faint sun on screen, so the shafts' pass is compiled and its target
     // allocated now rather than the first time the sun comes into view; the
     // first frame sets the real one.

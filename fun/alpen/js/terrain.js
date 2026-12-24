@@ -7,6 +7,7 @@
 import { snoise2, snoise2Smooth, noise2, hash2, getWorldSeed } from './noise.js';
 import { TERRAIN, RENDER } from './config.js';
 import { buildShadowRegion, buildShadowTiles } from './shadow-cache.js';
+import { createSnowpack, SNOW_TILES } from './snowpack.js';
 
 /* THE SNOWPACK — what the ground is made of, as against how it is lit.
 
@@ -3899,14 +3900,14 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
     Math.hypot(TERRAIN.side, Math.max(TERRAIN.ahead, TERRAIN.behind)),
   );
 
-  /* The generated snow plates, packed as data rather than as baked light.
+  /* The generated corduroy plate, packed as data rather than as baked light.
 
      R is albedo variation centred at one half and G is height centred at one
      half. B and A are the height's own slope, baked offline along the two
      world axes the shader used to difference it along (`GENERATED.md`), so
      the relief is one fetch and its mip chain is a correctly filtered mean
      slope rather than a noisy difference of filtered heights. The terrain
-     has no UVs by design, so they are sampled from stable world XZ below. A
+     has no UVs by design, so it is sampled from stable world XZ below. A
      shared neutral one-pixel texture — half grey in every channel, which is
      a flat plate with zero slope — keeps the material identical to the
      procedural fallback while a WebP is loading, or forever if an asset
@@ -3929,22 +3930,23 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
     t.needsUpdate = true;
     return t;
   };
-  const powderSurface = { value: neutralSurface };
   const groomedSurface = { value: neutralSurface };
   const rockSurface = { value: plateMean(67, 71, 76) };        // rock-slate.jpg
   const sandstoneSurface = { value: plateMean(89, 89, 86) };   // rock-granite.jpg
-  const iceSurface = { value: plateMean(136, 181, 200) };      // ice-glacier.jpg
   // The far range's eroded relief, lent by the sky once it has loaded. Level
   // until then: half grey is no slope and nothing standing out.
   const facesSurface = { value: plateMean(128, 128, 128) };
-  const snowReady = { value: new THREE.Vector2() };
-  const snowReadyTarget = new THREE.Vector2();
+  const snowReady = { value: 0 };
+  let snowReadyTarget = 0;
 
-  const snowTile = { value: new THREE.Vector2(24.0, 4.0) };
-  const snowAlbedo = { value: new THREE.Vector2(0.034, 0.030) };
-  // The plates' relief, powder then corduroy. At 0.85 the powder plate drew
-  // terry cloth around the board under a low sun; 0.6 keeps the sastrugi.
-  const snowHeight = { value: new THREE.Vector2(0.6, 0.72) };
+  // The two sizes of tile the corduroy is folded in: its passes and its ribs.
+  const snowTile = { value: new THREE.Vector2(SNOW_TILES.wide.metres, 4.0) };
+  // The corduroy plate's relief.
+  const snowHeight = { value: 0.72 };
+  /* What has happened to the snow lately: new snow lying on it (1 in a storm,
+     and settling for a few minutes after), glaze (what the sun melted, frozen
+     again overnight), thaw (the wet, coarse snow of a warm afternoon). */
+  const packMood = { value: new THREE.Vector4(0, 0, 0, 0) };
 
   /* WHERE THE TEXTURE COORDINATES COUNT FROM, and why they cannot count from
      the top of the mountain.
@@ -3968,41 +3970,12 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
      macro tile, and the macro tile is a whole number of detail tiles, every
      pattern on the ground is bit-identical across a move: nothing slides, and
      the arithmetic never sees the big number at all. */
-  const tilePowderMacro = { value: new THREE.Vector2() };
-  const tilePowderDetail = { value: new THREE.Vector2() };
-  const tileIce = { value: new THREE.Vector2() };
+  const tileFine = { value: new THREE.Vector2() };
+  const tileWide = { value: new THREE.Vector2() };
   const tileGroomZ = { value: 0 };
   // How much of the old surface is still showing: 1 at a commit, 0 once the
   // geomorph has played out. See morphDY.
   const morphK = { value: 0 };
-  /* The glacier plate repeats 2.2 times per macro tile, which keeps its
-     crazing out of step with the powder's. That is a FRACTION of a tile, so
-     it cannot ride the macro origin: the wrap there throws away whole macro
-     tiles, and 2.2 of a whole tile is not whole — the ice jumped by a fifth
-     of its own tile on every re-anchor that carried the macro origin over
-     an integer, which is most of the near-field pops a parked lens records.
-     It gets its own origin, wrapped at its own scale. */
-  const ICE_REPEAT = 2.2;
-  /* The plates' own rotation, written the way the shader actually applies it.
-
-     GLSL's mat2 is column major, so `mat2(0.9563, -0.2924, 0.2924, 0.9563)`
-     multiplies a vector by the rows (0.9563, 0.2924) and (-0.2924, 0.9563).
-     The first version of this rotated the anchor by the transpose — the
-     inverse turn — which cancels nothing, and the powder plates stepped
-     sideways by 0.15 of a macro tile and 0.88 of a detail tile on every
-     six-metre re-anchor. It survived a five-thousand-case invariance test
-     because that test rotated both sides with this same function: a check that
-     shares the mistake it is looking for cannot fail. The test that catches it
-     is at the bottom of this file's verification — render one patch of ground
-     under two anchors and compare the pixels.
-
-     The corduroy needs none of this: a groomer drives in straight lines. */
-  const rotatePlate = (x, z, out) => out.set(
-    x * 0.9563 + z * 0.2924,
-    -x * 0.2924 + z * 0.9563,
-  );
-  const plateScratch = new THREE.Vector2();
-
   /* Work out where each tiling counts from, given where the mesh is anchored.
 
      All of it is done in doubles, which hold a coordinate this size to a
@@ -4011,32 +3984,21 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
      entire point. What reaches the shader is a fraction, and what the shader
      adds to it never exceeds the grid's own nine hundred metres.
 
-     Nothing slides when the anchor moves, and that is a stronger claim than it
-     sounds. The corduroy folds in a plain z, so any anchor works. The powder
-     plates are rotated seventeen degrees, so a whole tile along the world axis
-     is a *fraction* of one along theirs — shifting their z would step the
-     pattern sideways every six metres of travel. Rotating the anchor first and
-     wrapping afterwards is exact for the same reason the rotation is linear. */
+     Nothing slides when the anchor moves, as long as the shader only ever
+     scales one of these coordinates by a whole number: a whole tile thrown
+     away has to stay a whole tile. The check is in terrain-shadow-check.mjs. */
   function setTileOrigins(ax, az) {
-    const macro = snowTile.value.x;
-    const detail = snowTile.value.y;
-    const wrap = (v) => v - Math.floor(v);
-    rotatePlate(ax, az, plateScratch);
-    tilePowderMacro.value.set(
-      wrap(plateScratch.x / macro), wrap(plateScratch.y / macro),
-    );
-    tilePowderDetail.value.set(
-      wrap(plateScratch.x / detail), wrap(plateScratch.y / detail),
-    );
-    tileIce.value.set(
-      wrap(plateScratch.x * ICE_REPEAT / macro), wrap(plateScratch.y * ICE_REPEAT / macro),
-    );
-    /* One scalar for all three corduroy reads: the macro tile is a whole
-       number of detail tiles, so a z wrapped into the macro one is wrapped
-       into the detail one as well. */
-    tileGroomZ.value = az - Math.floor(az / macro) * macro;
+    const wrap = (v, tile) => v / tile - Math.floor(v / tile);
+    const { fine, wide } = SNOW_TILES;
+    tileFine.value.set(wrap(ax, fine.metres), wrap(az, fine.metres));
+    tileWide.value.set(wrap(ax, wide.metres), wrap(az, wide.metres));
+    /* One scalar for the ribs and the skied piste: the piste's tile is a
+       whole number of the ribs', so a z wrapped into the one is wrapped into
+       the other as well. */
+    tileGroomZ.value = wrap(az, snowTile.value.x) * snowTile.value.x;
   }
 
+  const snowpack = createSnowpack(THREE, Math.min(2, maxAnisotropy));
   const prepareSurface = (texture) => {
     texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
     texture.minFilter = THREE.LinearMipmapLinearFilter;
@@ -4068,9 +4030,9 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
   });
   /* THE PHOTOGRAPHS ARE COLOUR, AND COLOUR ARRIVES ENCODED.
 
-     The snow plates are data — heights and baked slopes in their channels —
-     and `prepareSurface` rightly tags them as having no colour space. The
-     rock and glacier plates went through the same door, and they are not
+     The corduroy plate is data — height and baked slopes in its channels —
+     and `prepareSurface` rightly tags it as having no colour space. The
+     rock plates went through the same door, and they are not
      data: they are photographs, stored with the sRGB transfer curve like
      every photograph. Read as linear, a crevice stored at 0.14 was used as
      0.14 instead of the 0.018 of light it actually is — dark fissures came
@@ -4099,19 +4061,13 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
     );
   });
   const surfacesReady = Promise.all([
-    loadSurface('powder-surface.webp', (t) => {
-      powderSurface.value = t;
-      snowReadyTarget.x = 1;
-    }),
+    snowpack.ready,
     loadSurface('groomed-surface.webp', (t) => {
       groomedSurface.value = t;
-      snowReadyTarget.y = 1;
+      snowReadyTarget = 1;
     }),
     loadRock('rock-slate.jpg', rockSurface),
     loadRock('rock-granite.jpg', sandstoneSurface),
-    // The glacier plate, finally earning its place on disk: blue compressed
-    // hard-pack for the chapters whose ground is ice rather than snow.
-    loadSurface('ice-glacier.jpg', (t) => { iceSurface.value = colourSurface(t); }),
   ]);
 
   /* Surface detail, in the fragment shader rather than in the mesh.
@@ -4119,12 +4075,10 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
      A snowfield at these cell sizes is geometrically smooth and visually
      blank, and a blank ground is the one thing that will not sell speed: the
      eye reads velocity from texture passing underneath, and there was none.
-     Both plates are sampled in stable world coordinates so they remain welded
-     to the ground. Four positive mip levels remove crystal-, rib- and texel-
-     scale structure from albedo; the near-field height reads use a much lower
-     bias, then explicit derivative and distance gates remove corduroy before
-     it can collapse into moire. Geometry, tracks, spray and the broad snow
-     sheen carry the speed cues after that point. */
+     So the snow and the ribs in it are read in stable world coordinates,
+     welded to the ground, and explicit derivative and distance gates remove
+     the corduroy before it can collapse into moire. Geometry, tracks, spray
+     and the broad snow sheen carry the speed cues after that point. */
   /* The graded grid has cells tens of metres wide at the fog curtain. A flat
      normal per triangle exposes that shipping topology as a row of enormous
      light and dark wedges. The colour shader therefore uses the continuous
@@ -4133,22 +4087,21 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
      the built-in `normal` attribute would also move every terrain shadow
      lookup by the sun light's receiver normalBias. */
   const material = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+  material.defines = { ...material.defines, N64_SNOWPACK: 1 };
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
-      uSnowPowder: powderSurface,
+      ...snowpack.uniforms,
+      uPackMood: packMood,
       uSnowGroomed: groomedSurface,
       uRockTex: rockSurface,
       uSandstoneTex: sandstoneSurface,
-      uIceTex: iceSurface,
       uFaces: facesSurface,
       uSnowReady: snowReady,
       uSnowTile: snowTile,
-      uTilePowderMacro: tilePowderMacro,
-      uTilePowderDetail: tilePowderDetail,
-      uTileIce: tileIce,
+      uTileFine: tileFine,
+      uTileWide: tileWide,
       uTerrainMorphK: morphK,
       uTileGroomZ: tileGroomZ,
-      uSnowAlbedo: snowAlbedo,
       uSnowHeight: snowHeight,
     });
     shader.vertexShader = shader.vertexShader
@@ -4221,9 +4174,8 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
            and patch noise are read at world scale on purpose. */
         varying vec2 vLocal;
         varying float vLocalY;
-        uniform vec2 uTilePowderMacro;
-        uniform vec2 uTilePowderDetail;
-        uniform vec2 uTileIce;
+        uniform vec2 uTileFine;
+        uniform vec2 uTileWide;
         uniform float uTileGroomZ;
         varying vec3 vSmoothNormal;
         varying float vDist;
@@ -4231,24 +4183,57 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
         varying float vRock;
         varying float vRockKind;
         varying vec2 vGroomFrame;
-        uniform sampler2D uSnowPowder;
+        uniform sampler2D uPackLit;
+        uniform sampler2D uPackStand;
+        uniform sampler2D uPackWide;
+        uniform vec4 uPackMood;
         uniform sampler2D uSnowGroomed;
         uniform sampler2D uRockTex;
         uniform sampler2D uSandstoneTex;
-        uniform vec2 uSnowReady;
-        uniform sampler2D uIceTex;
+        uniform float uSnowReady;
         uniform sampler2D uFaces;
         uniform vec2 uSnowTile;
-        uniform vec2 uSnowAlbedo;
-        uniform vec2 uSnowHeight;
-        // Height in metres of the wind's drifts: sharp-crested ridges lying
-        // aslant the fall line, each a few metres long, bent and broken.
-        float n64DriftH(vec2 p, float bend) {
-          vec2 q = vec2(p.x * 0.80 - p.y * 0.60, p.x * 0.60 + p.y * 0.80);
-          q.y += bend;
-          float a = 1.0 - abs(2.0 * n64Noise(vec2(q.x * 0.10, q.y * 0.34)) - 1.0);
-          float b = 1.0 - abs(2.0 * n64Noise(vec2(q.x * 0.26, q.y * 0.85) + 7.7) - 1.0);
-          return a * a * 0.42 + b * b * 0.10;
+        uniform float uSnowHeight;
+        /* Ground seen along itself: a pixel covers eight times as much of it
+           away from the eye as across. Filtering all of that properly is
+           eight reads for every one here, and the snow makes eight. So the
+           long side is cut to four times the short one, the sampler takes two
+           reads along it, and the little it skips is in the direction the
+           ground streams past in. */
+        void n64Foreshorten(inout vec2 dx, inout vec2 dy) {
+          float across = max(dot(dx, dx), 1e-14);
+          float away = max(dot(dy, dy), 1e-14);
+          dx *= min(1.0, 4.0 * sqrt(away / across));
+          dy *= min(1.0, 4.0 * sqrt(across / away));
+        }
+        // Value noise and its two slopes, for the price of the one
+        vec3 n64Swell(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = p - i;
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          vec2 du = 6.0 * f * (1.0 - f);
+          float a = n64Hash(i);
+          float b = n64Hash(i + vec2(1.0, 0.0)) - a;
+          float c = n64Hash(i + vec2(0.0, 1.0)) - a;
+          float d = n64Hash(i + 1.0) - a - b - c;
+          return vec3(a + b * u.x + c * u.y + d * u.x * u.y,
+            du * (vec2(b, c) + d * u.yx));
+        }
+        /* The wind's drifts, metres long and lying aslant the fall line, each
+           a pillow with a softened crest: x is the height in metres, yz its
+           slopes in world X and Z. */
+        vec3 n64Drifts(vec2 p, float bend) {
+          vec2 q = vec2(p.x * 0.80 - p.y * 0.60, p.x * 0.60 + p.y * 0.80 + bend);
+          vec3 drift = vec3(0.0);
+          for (int i = 0; i < 2; i++) {
+            vec2 rate = i == 0 ? vec2(0.10, 0.34) : vec2(0.26, 0.85);
+            vec3 n = n64Swell(q * rate + (i == 0 ? 0.0 : 7.7));
+            float across = 2.0 * n.x - 1.0;
+            float crest = sqrt(across * across + 0.025);
+            float tall = i == 0 ? 0.46 : 0.12;
+            drift += tall * (1.0 - crest) * vec3(1.0 - crest, -4.0 * across / crest * n.yz * rate);
+          }
+          return vec3(drift.x, drift.y * 0.80 + drift.z * 0.60, drift.z * 0.80 - drift.y * 0.60);
         }
         /* THE DAY'S TRAFFIC. A piste is corduroy at eight in the morning and
            carved up by ten, and unbroken ribs from edge to edge combed the
@@ -4296,14 +4281,19 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
         // Fogged fragments must still supply their neighbours' gradients.
         // Only coordinates and derivatives run here; texture reads, material
         // detail and lighting stay below the fully fogged early exit.
-        vec2 powderUv = uTilePowderMacro + mat2(0.9563, -0.2924, 0.2924, 0.9563)
-          * (vLocal / uSnowTile.x);
-        vec2 groomedUv = vec2(vLocal.y + uTileGroomZ, vWorld.x - vGroomFrame.x)
-          / uSnowTile.x;
-        vec2 n64MacroDx = dFdx(powderUv);
-        vec2 n64MacroDy = dFdy(powderUv);
-        vec2 n64GroomMacroDx = dFdx(groomedUv);
-        vec2 n64GroomMacroDy = dFdy(groomedUv);
+        vec2 n64FineUv = uTileFine + vLocal / ${SNOW_TILES.fine.metres.toFixed(1)};
+        vec2 n64FineDx = dFdx(n64FineUv);
+        vec2 n64FineDy = dFdy(n64FineUv);
+        vec2 n64WideUv = uTileWide + vLocal / ${SNOW_TILES.wide.metres.toFixed(1)};
+        vec2 n64WideDx = dFdx(n64WideUv);
+        vec2 n64WideDy = dFdy(n64WideUv);
+        // The piste's own copy follows the ribbon as it winds
+        vec2 n64LaneUv = vec2(vWorld.x - vGroomFrame.x, vLocal.y + uTileGroomZ) / uSnowTile.x;
+        vec2 n64LaneDx = dFdx(n64LaneUv);
+        vec2 n64LaneDy = dFdy(n64LaneUv);
+        n64Foreshorten(n64FineDx, n64FineDy);
+        n64Foreshorten(n64WideDx, n64WideDy);
+        n64Foreshorten(n64LaneDx, n64LaneDy);
         vec2 n64CordColorUv = vec2(vLocal.y + uTileGroomZ, vWorld.x - vGroomFrame.x)
           / uSnowTile.y;
         vec2 n64CordColorDx = dFdx(n64CordColorUv);
@@ -4320,11 +4310,7 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
         vec3 n64WorldDx = dFdx(vec3(vLocal.x, vLocalY, vLocal.y));
         vec3 n64WorldDy = dFdy(vec3(vLocal.x, vLocalY, vLocal.y));
         vec3 n64TriRaw = cross(n64WorldDx, n64WorldDy);
-        vec2 n64DetailUv = uTilePowderDetail + mat2(0.9563, -0.2924, 0.2924, 0.9563)
-          * (vLocal / uSnowTile.y);
         vec2 n64GroomDetailUv = n64CordColorUv;
-        vec2 n64DetailDx = dFdx(n64DetailUv);
-        vec2 n64DetailDy = dFdy(n64DetailUv);
         vec2 n64GroomDetailDx = n64CordColorDx;
         vec2 n64GroomDetailDy = n64CordColorDy;
         /* The far drift lines meander. Dead straight across a whole slope
@@ -4371,9 +4357,9 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
         /* Machine corduroy is a surface state, not a second ground material.
            A storm lays powder over it continuously, so the same weather dial
            that roughens the shared snow response also reveals the powder
-           plate here. The broad vertex mask keeps the transition at the
+           here. The broad vertex mask keeps the transition at the
            piste edge soft and agrees with the cover calculation exactly. */
-        float n64FreshCover = smoothstep(0.10, 0.82, uSnowFresh);
+        float n64FreshCover = smoothstep(0.10, 0.82, uPackMood.x);
         float n64GroomBlend = clamp(vGroomed * (1.0 - n64FreshCover * 0.55), 0.0, 1.0);
         vec3 n64Traffic = vec3(0.0);
         if (n64GroomBlend > 0.02 && vDist < 150.0) {
@@ -4385,106 +4371,122 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
           // Packed snow is a shade denser than the ribs it was made from.
           diffuseColor.rgb *= 1.0 - n64Traffic.x * vGroomed * vec3(0.075, 0.055, 0.030);
         }
-        float n64GroomWeight = n64GroomBlend * uSnowReady.y;
-        /* Until the groomed plate has decoded, powder remains the fallback on
-           the piste. The reveal therefore cannot pass through a neutral,
-           textureless patch if the two WebPs finish on different frames. */
-        float n64PowderWeight = (1.0 - n64GroomWeight) * uSnowReady.x;
-        /* The plate's rotation is why this one cannot simply take a shifted
-           z: a whole number of tiles along the world axis is a fraction of one
-           along the rotated axis, so the pattern would step sideways every
-           time the origin moved. The rotation is linear, so the anchor's share
-           is rotated on the CPU instead and wrapped into the tile there. */
-        /* The groomer travelled down the fall line. U advances downhill; V
-           is measured from the precomputed local phase origin, so equal-V
-           ribs bend with the piste and choose their own separated fork. */
-        /* The screen footprint, taken as gradients rather than as a width,
-           because the fetch below needs the same two vectors and this is the
-           only place in the shader where they can honestly be measured.
+        /* WHAT HAS HAPPENED TO THE SNOW HERE.
 
-           Derivatives are only defined in *uniform* control flow: a quad
-           whose fragments disagree about a branch has no obligation to give
-           the ones inside it a meaningful rate of change. Both fetches below
-           now sit behind a distance-and-material fade, which is exactly the
-           kind of condition that splits a quad along a fade boundary — so
-           the gradients are measured before the fog exit, while every
-           neighbour is still present, and handed to the fetch explicitly. A width is |ddx| plus
-           |ddy| by definition, so the footprint is unchanged.
+           No two metres of a mountain have had the same winter. The wind has
+           scoured what faced it down to slab and dropped it in the lee; the
+           sun has melted the slopes it looks at and the night has frozen them
+           to a glaze; edges have polished the steep of the piste and swept
+           what they cut off into heaps. All of it is one number, how hard the
+           surface is, from powder through slab to ice, and a second for how
+           broken up it is, and what the four kinds of snow look like is lit
+           elsewhere (snowpack.js). The seams between them follow the relief,
+           because that is where a slab breaks through and powder settles.
            (No back-ticks in here: this comment is inside a template literal.) */
-        float n64PowderMacroFoot = max(
-          abs(n64MacroDx.x) + abs(n64MacroDy.x),
-          abs(n64MacroDx.y) + abs(n64MacroDy.y)) * 32.0;
-        float n64GroomMacroFoot = max(
-          abs(n64GroomMacroDx.x) + abs(n64GroomMacroDy.x),
-          abs(n64GroomMacroDx.y) + abs(n64GroomMacroDy.y)) * 32.0;
-        float n64PowderMacro = n64PowderWeight
-          * (1.0 - smoothstep(0.35, 0.80, n64PowderMacroFoot));
-        float n64GroomMacro = n64GroomWeight
-          * (1.0 - smoothstep(0.35, 0.80, n64GroomMacroFoot));
-        float n64SurfaceFade = (1.0 - smoothstep(80.0, 180.0, vDist))
-          * n64SnowMask;
-        // The fetch is inside its own fade rather than beside it. Past a
-        // hundred and eighty metres — and on every rock face at any range —
-        // the read was being multiplied by zero, and a texture fetch costs
-        // the same whatever it is multiplied by. Distance is monotonic and
-        // the snow/rock split is a broad vertex field, so the branch is
-        // coherent across a warp instead of splitting one.
-        if (n64SurfaceFade * max(n64PowderMacro, n64GroomMacro) > 0.002) {
-          /* Only the plate's macro structure, four mip levels up. A LOD bias
-             of B is a scale of 2^B on the gradients, so this is the old
-             plus-four bias exactly, with the derivative taken somewhere it
-             is actually defined. */
-          float n64AlbedoDelta = 0.0;
-          /* Clear piste and settled powder each read one plate. The softened
-             piste edge and partially buried storm transition intentionally
-             pay for both so neither boundary becomes a material cut. */
-          if (n64PowderMacro > 0.002) {
-            vec4 n64PowderSample = texture2DGradEXT(uSnowPowder, powderUv,
-              n64MacroDx * 16.0, n64MacroDy * 16.0);
-            n64AlbedoDelta += (n64PowderSample.r - 0.5) * 2.0
-              * uSnowAlbedo.x * n64PowderMacro;
+        float n64PackLit = 1.0;
+        float n64PackSky = 1.0;
+        float n64PackGloss = clamp(vN64Ice, 0.0, 1.0) * 0.6;
+        float n64PackWorn = 0.0;
+        float n64PackHoar = 0.0;
+        vec2 n64PackTilt = vec2(0.0);
+        vec4 n64Kind = vec4(0.0, 1.0, 0.0, 0.0);
+        if (n64SnowMask > 0.004) {
+          vec3 n64PackN = normalize(vSmoothNormal) * mat3(viewMatrix);
+          float n64Slow = n64Noise(vWorld.xz * vec2(0.021, 0.013) + 5.1);
+          float n64Mid = n64Noise(vWorld.xz * vec2(0.13, 0.075) + n64Slow * 5.0 + 1.7);
+
+          // Lit now, and how it stands: the wind's surface, and the skiers'.
+          vec2 n64Open = vec2(${(1 / SNOW_TILES.range).toFixed(4)}, 0.5);
+          if (vGroomed < 0.996) {
+            /* Twenty metres, repeated up a whole valley side, is a pattern.
+               Two readings of it lie side by side in patches, neither with
+               the other's neighbours, and only their seams pay for both. */
+            float n64Patch = smoothstep(0.44, 0.56, n64Slow * 0.6 + n64Mid * 0.4);
+            if (n64Patch < 0.996) n64Open = texture2DGradEXT(uPackWide, n64WideUv, n64WideDx, n64WideDy).rb;
+            if (n64Patch > 0.004) n64Open = mix(n64Open,
+              texture2DGradEXT(uPackWide, n64WideUv + vec2(0.37, 0.61), n64WideDx, n64WideDy).rb, n64Patch);
           }
-          if (n64GroomMacro > 0.002) {
-            vec4 n64GroomSample = texture2DGradEXT(uSnowGroomed, groomedUv,
-              n64GroomMacroDx * 16.0, n64GroomMacroDy * 16.0);
-            n64AlbedoDelta += (n64GroomSample.r - 0.5) * 2.0
-              * uSnowAlbedo.y * n64GroomMacro;
+          vec2 n64Lane = vec2(${(1 / SNOW_TILES.range).toFixed(4)}, 0.5);
+          if (vGroomed > 0.004) {
+            n64Lane = texture2DGradEXT(uPackWide, n64LaneUv, n64LaneDx, n64LaneDy).ga;
           }
-          diffuseColor.rgb *= 1.0 + n64AlbedoDelta * n64SurfaceFade;
+          float n64Calm = 1.0 - n64FreshCover * 0.75;
+          n64Lane = mix(vec2(${(1 / SNOW_TILES.range).toFixed(4)}, 0.5), n64Lane, n64Calm);
+          vec2 n64Wide = mix(n64Open, n64Lane, vGroomed);
+
+          // By a hundred metres a pixel holds the whole small tile, and it
+          // reads as its own average: no need to ask.
+          bool n64Close = vDist < 100.0;
+          vec4 n64Stand = n64Close ? texture2DGradEXT(uPackStand, n64FineUv, n64FineDx, n64FineDy) : vec4(0.5);
+          float n64Sunny = max(0.0, dot(n64PackN, vec3(0.75, 0.57, -0.33)));
+          float n64Hard = 0.30 + (n64Slow - 0.5) * 0.75 + (n64Mid - 0.5) * 0.55
+            + (n64Open.y - 0.5) * 0.9 * (1.0 - vGroomed)
+            - n64PackN.x * 0.55 * (1.0 - vGroomed) + vGroomed * 0.14
+            + clamp(vN64Ice - 0.25, 0.0, 1.0) * 0.62
+            + uPackMood.y * (n64Sunny * 0.62 - 0.22)
+            - n64FreshCover * 0.55;
+          float n64Scraped = vGroomed * smoothstep(0.485, 0.40, n64Lane.y);
+          n64Hard += n64Scraped * 0.20;
+          float n64Broken = max(vGroomed * smoothstep(0.525, 0.60, n64Lane.y + (n64Stand.w - 0.5) * 0.12),
+            smoothstep(0.52, 0.72, uPackMood.z * (0.55 + n64Sunny * 0.5) + (n64Mid - 0.5) * 0.7
+              + (n64Stand.w - 0.5) * 0.2)) * n64Calm;
+
+          float n64Slab = smoothstep(0.32, 0.50, n64Hard + (n64Stand.y - n64Stand.x) * 0.22);
+          float n64Glazed = smoothstep(0.66, 0.84, n64Hard + (0.5 - n64Stand.y) * 0.30);
+          n64Kind = vec4(1.0 - n64Slab, n64Slab * (1.0 - n64Glazed), n64Slab * n64Glazed, 0.0)
+            * (1.0 - n64Broken) + vec4(0.0, 0.0, 0.0, n64Broken);
+          // Skis take the ribs off, and so does the ice under them.
+          n64PackWorn = vGroomed * max(smoothstep(0.012, 0.06, abs(n64Lane.y - 0.5)), n64Kind.z * 0.8) * n64Calm;
+
+          /* The same snow a little over three times the size as well: lumps are
+             made of lumps, and it hides where the small tile begins again. */
+          vec4 n64LitNear = n64Close ? texture2DGradEXT(uPackLit, n64FineUv, n64FineDx, n64FineDy)
+            : vec4(${(1 / SNOW_TILES.range).toFixed(4)});
+          vec4 n64LitFar = texture2DGradEXT(uPackLit, n64WideUv * 4.0, n64WideDx * 4.0, n64WideDy * 4.0);
+          n64PackLit = dot(n64Kind, n64LitNear) * ${SNOW_TILES.range.toFixed(1)}
+            * mix(1.0, dot(n64Kind, n64LitFar) * ${SNOW_TILES.range.toFixed(1)}, 0.55 - n64Kind.y * 0.35)
+            * n64Wide.x * ${SNOW_TILES.range.toFixed(1)};
+          float n64High = dot(n64Kind, n64Stand) - 0.5;
+          // The sky is brighter towards the sun, so even in the shade it models
+          n64PackSky = (1.0 + n64High * 0.55 + (n64Wide.y - 0.5) * 0.45) * mix(1.0, min(n64PackLit, 1.6), 0.34);
+
+          /* Slab is packed grey-white; clear ice has no white in it, only the
+             blue of its own depth, with old air frozen into it in sheets a
+             hand down: read where the eye's ray gets to, they lie under the
+             surface and slide against it. */
+          vec3 n64Tone = n64Kind.x * vec3(1.015, 1.01, 1.0) + n64Kind.y * vec3(0.955, 0.965, 0.975)
+            + n64Kind.w * vec3(0.965, 0.97, 0.98);
+          if (n64Kind.z > 0.004) {
+            vec3 n64Down = normalize(vN64View * mat3(viewMatrix));
+            vec2 n64Under = n64Down.xz / max(0.35, -n64Down.y) * 0.075;
+            float n64Air = texture2DGradEXT(uPackStand, n64WideUv * 4.0 + n64Under, n64WideDx * 4.0, n64WideDy * 4.0).x;
+            n64Tone += n64Kind.z * mix(vec3(0.70, 0.83, 0.90), vec3(0.90, 0.945, 0.97),
+              smoothstep(0.30, 0.74, n64Air + (n64Mid - 0.5) * 0.5));
+          }
+          /* What shines is never flat: the ripples and scratches of the ice
+             and the lie of the slab each turn their own bit of sky and sun to
+             the eye. Two neighbours a centimetre off give the slope. */
+          float n64Shine = n64Kind.z + n64Kind.y * 0.4 + n64Kind.w * 0.4;
+          if (n64Shine > 0.05 && vDist < 70.0) {
+            vec4 n64Slick = n64Kind * vec4(0.0, 0.7, 1.0, 0.8);
+            n64PackTilt = (vec2(
+              dot(n64Slick, texture2DGradEXT(uPackStand, n64FineUv + vec2(${(4 / SNOW_TILES.fine.size).toFixed(6)}, 0.0), n64FineDx, n64FineDy)),
+              dot(n64Slick, texture2DGradEXT(uPackStand, n64FineUv + vec2(0.0, ${(4 / SNOW_TILES.fine.size).toFixed(6)}), n64FineDx, n64FineDy)))
+              - dot(n64Slick, n64Stand)) * 1.1 * (1.0 - smoothstep(35.0, 70.0, vDist));
+          }
+          // Old snow is not one white: dust, needles, last week's warm wind.
+          n64Tone *= 1.0 - (1.0 - n64FreshCover) * vec3(0.03, 0.045, 0.07) * smoothstep(0.45, 0.8, n64Mid * 0.5 + n64Slow * 0.5);
+          diffuseColor.rgb *= mix(vec3(1.0), n64Tone, n64SnowMask);
+          n64PackGloss = dot(n64Kind, vec4(0.04, 0.46, 1.0, 0.26 + uPackMood.z * 0.4))
+            * clamp(1.0 - abs(n64High) * 1.4, 0.0, 1.0);
+          n64PackHoar = n64Kind.x + n64Kind.y * 0.35 + n64Kind.w * 0.5;
+          n64PackLit = mix(1.0, n64PackLit, n64SnowMask);
+          n64PackSky = mix(1.0, n64PackSky, n64SnowMask);
         }
-        /* Glacier hardpack. The surface's own reflect channel already says
-           where the pack has gone to ice — the sheen reads it — so the blue
-           glacier plate arrives on exactly that ground and nowhere else.
-           Reusing the powder plate's world-stable uv (rescaled) keeps it
-           welded to the mountain without a second set of origin uniforms. */
-        float n64IceW = smoothstep(0.58, 0.90, vN64Ice)
-          * n64SnowMask * n64SurfaceFade;
-        if (n64IceW > 0.004) {
-          /* Explicit gradients, for exactly the reason spelled out above the
-             macro fetches: this branch is a material-and-distance fade, which
-             is precisely the condition that splits a quad, and a plain
-             texture2D inside non-uniform control flow has no defined
-             derivative. Taken implicitly it picked an unstable mip and the
-             far flanks shimmered. The uv is the powder plate's own, scaled,
-             so its gradients are that plate's gradients scaled to match. */
-          /* Decoded to linear on fetch now (see colourSurface); 1.54
-             returns the plate's mean luminance to the encoded mean the
-             tint below was tuned on, and leaves it the bluer, deeper
-             colour the photograph actually is. */
-          vec2 n64IceUv = uTileIce + mat2(0.9563, -0.2924, 0.2924, 0.9563)
-            * (vLocal * (${ICE_REPEAT.toFixed(1)} / uSnowTile.x));
-          vec3 n64IceSample = 1.54 * texture2DGradEXT(uIceTex, n64IceUv,
-            n64MacroDx * ${ICE_REPEAT.toFixed(1)}, n64MacroDy * ${ICE_REPEAT.toFixed(1)}).rgb;
-          // Two thirds of the photograph's colour goes: laid over a snow the
-          // palette already cools, all of it read as spilled dye.
-          n64IceSample = mix(vec3(dot(n64IceSample, vec3(0.2126, 0.7152, 0.0722))),
-            n64IceSample, 0.34);
-          diffuseColor.rgb = mix(diffuseColor.rgb,
-            diffuseColor.rgb * (0.52 + 1.05 * n64IceSample), n64IceW * 0.8);
-        }
-        /* The deliberately blurred macro pass above preserves large snow
-           tone but erases the groomer's finest ribs. Restore just a trace of
-           their height as value in the immediate riding space, then dissolve
+        n64GroomBlend *= 1.0 - n64PackWorn * 0.85;
+        float n64GroomWeight = n64GroomBlend * uSnowReady;
+        /* A trace of the ribs'
+           height as value in the immediate riding space, then dissolve
            it before the stripe period approaches a pixel. This keeps the
            piste readable beside the board without exporting moire into the
            landscape or the retro resolution pass. */
@@ -4524,8 +4526,7 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
            both immune to every shading switch, because none of them turned
            this branch off.
 
-           The same rule is the note above the ice plate's explicit-gradient
-           fetch, and every other derivative in this shader already sits at
+           The same rule is behind every explicit-gradient fetch in here, and every other derivative in this shader already sits at
            this level. This was the one that got away.
 
            Guarded rather than normalized outright: at a silhouette, or where
@@ -4559,6 +4560,7 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
             + (texture2DGradEXT(uFaces, n64FaceUv * 3.7 + 0.19, n64FaceDx * 3.7, n64FaceDy * 3.7).rgb - 0.5) * 0.7;
         }
         float n64Crag = 0.46 + n64Face.z * 0.75;
+        float n64RockW = 0.0;
         // Snow lies thinner on the ribs and keeps the gullies' blue.
         diffuseColor.rgb *= 1.0 + n64Face.z * 0.22 * n64Wall * n64SnowMask;
         if (n64SnowMask < 0.998) {
@@ -4689,7 +4691,7 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
               + (n64Noise(n64GritAt * vec2(0.40, 0.34) + 3.7) - 0.5) * 0.8
                 * (1.0 - smoothstep(0.7, 1.4, n64GritFoot));
           }
-          float n64RockW = smoothstep(0.10, 0.90, n64RockRaw
+          n64RockW = smoothstep(0.10, 0.90, n64RockRaw
             + ((n64RockLum - 0.44) * 2.4 + (n64Crag - 0.46) * 6.0 + n64Grit * 5.0)
               * n64RockRaw * (1.0 - n64RockRaw));
           // PALETTE.deep in linear light. The vertex colour is no use out on
@@ -4727,10 +4729,11 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
            degrees, so they catch and lose the moving sun instead of reading as
            stripes painted on a smooth wall. Slate leans across its thin beds;
            iron follows the broader shelf dip. Their derivative gates are the
-           ones already measured above, and the entire response disappears on
-           snow through the explicit material channel. */
+           ones already measured above, and it is the stone that is drawn that
+           leans, not the ground that has some: by the vertex field, the snow
+           on a mixed slope was ruled with level bands eight metres apart. */
         // Gone at four pixels a period, like the beds they lean (see there).
-        if (vRock > 0.002) {
+        if (n64RockW > 0.002) {
           float n64SlateLean = cos(mod(n64SlateC, 64.0) * 1.276272)
             * (1.0 - smoothstep(0.62, 1.23, n64SlateFoot));
           float n64IronLean = cos(mod(n64IronC, 64.0) * 0.785398)
@@ -4739,8 +4742,7 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
           vec3 n64IronDir = normalize(vec3(0.14, 0.0, -0.18));
           vec3 n64RockLean = mix(n64SlateDir * n64SlateLean,
             n64IronDir * n64IronLean, clamp(vRockKind, 0.0, 1.0));
-          normal = normalize(normal + mat3(viewMatrix) * (n64RockLean * 0.18
-            ) * vRock);
+          normal = normalize(normal + mat3(viewMatrix) * (n64RockLean * 0.18) * n64RockW);
         }
         if (n64Wall > 0.004) {
           vec2 n64Out = n64WallN.xz / max(length(n64WallN.xz), 1e-3);
@@ -4748,14 +4750,12 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
             * (vec3(n64Out.x, 0.0, n64Out.y) * n64Face.y * 0.6 - vec3(0.0, 0.0, n64Face.x * 1.3))
             * n64Wall * mix(0.55, 1.0, vRock));
         }
-        /* The plates' height, spent as light rather than geometry: its
-           slope leans the smooth normal — powder sastrugi off-piste and
-           machine ribs on it, at a scale the 75 cm mesh cannot carry. */
-        /* THE SLOPES ARE BAKED. The plates' B and A channels carry the two
+        /* The ribs' height, spent as light rather than geometry: its slope
+           leans the smooth normal, at a scale the 75 cm mesh cannot carry.
+           THE SLOPES ARE BAKED. The plate's B and A channels carry the two
            finite differences this block used to take with three fetches: the
-           same 9 cm powder probe and 1.8 cm corduroy probe, along the same
-           world axes, so the lean is the lean it was. One fetch per plate
-           now — and because a mip level of a slope map is the mean slope
+           same 1.8 cm probe, along the same world axes, so the lean is the
+           lean it was. One fetch now — and because a mip level of a slope map is the mean slope
            over its footprint, the relief anti-aliases itself with distance
            instead of needing to be cut off at a range. The old forward
            difference of a mip-filtered height turned to noise once a pixel
@@ -4767,72 +4767,32 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
            nothing, and the corduroy's own rib footprint, because a regular
            carrier still owes the screen a Nyquist margin.
            (No back-ticks in here: this comment is inside a template literal.) */
-        float n64DetailFoot = max(
-          abs(n64DetailDx.x) + abs(n64DetailDy.x),
-          abs(n64DetailDx.y) + abs(n64DetailDy.y));
-        float n64PowderResolve = 1.0 - smoothstep(0.035, 0.075, n64DetailFoot);
         float n64CordFoot = abs(n64GroomDetailDx.y) + abs(n64GroomDetailDy.y);
         float n64GroomResolve = 1.0
           - smoothstep(0.55, 1.25, n64CordFoot / 0.021);
-        float n64PowderDetail = n64PowderWeight * n64PowderResolve
-          * (1.0 - smoothstep(150.0, 260.0, vDist));
         float n64GroomDetail = n64GroomWeight * n64GroomResolve
           * (1.0 - smoothstep(90.0, 150.0, vDist));
-        float n64DetailLive = max(n64PowderDetail, n64GroomDetail) * n64SnowMask;
-        if (n64DetailLive > 0.002) {
-          float n64SlopeX = 0.0;
-          float n64SlopeZ = 0.0;
-          if (n64PowderDetail * n64SnowMask > 0.002) {
-            vec2 n64PowderSlope = texture2DGradEXT(uSnowPowder, n64DetailUv,
-              n64DetailDx, n64DetailDy).ba * 2.0 - 1.0;
-            // Softened: at full height the plate read as carpet pile.
-            n64SlopeX += n64PowderSlope.x * uSnowHeight.x * 0.6 * n64PowderDetail;
-            n64SlopeZ += n64PowderSlope.y * uSnowHeight.x * 0.6 * n64PowderDetail;
-            /* Crystal grain inside the riding space: the same slope plate
-               at a third of the tile, so the nine-centimetre probe becomes
-               a three-centimetre one. A whole-number multiple of the wrapped
-               uv stays welded through a re-anchor for the same reason the
-               macro and detail tiles do — see the tile origins. At half the
-               plate's strength it was carpet pile at the board's own range;
-               a fifth leaves the crystals and loses the pile. */
-            float n64GrainLive = n64PowderDetail
-              * (1.0 - smoothstep(14.0, 34.0, vDist));
-            if (n64GrainLive > 0.002) {
-              vec2 n64GrainSlope = texture2DGradEXT(uSnowPowder,
-                n64DetailUv * 3.0 + vec2(0.37, 0.61),
-                n64DetailDx * 3.0, n64DetailDy * 3.0).ba * 2.0 - 1.0;
-              n64SlopeX += n64GrainSlope.x * uSnowHeight.x * 0.2 * n64GrainLive;
-              n64SlopeZ += n64GrainSlope.y * uSnowHeight.x * 0.2 * n64GrainLive;
-            }
-          }
-          if (n64GroomDetail * n64SnowMask > 0.002) {
+        if (n64GroomDetail * n64SnowMask > 0.002) {
             /* B is the difference along +V, which is world X; A is along +U,
                which is world Z. The route tangent the vertex carries bends
                the second one with the ribs, exactly as the offset fetch it
                replaces did. */
             vec2 n64GroomSlope = texture2DGradEXT(uSnowGroomed, n64GroomDetailUv,
               n64GroomDetailDx, n64GroomDetailDy).ba * 2.0 - 1.0;
-            n64SlopeX += n64GroomSlope.x * uSnowHeight.y * n64GroomDetail;
-            n64SlopeZ += (n64GroomSlope.y - vGroomFrame.y * n64GroomSlope.x)
-              * uSnowHeight.y * n64GroomDetail;
-          }
-          normal = normalize(normal + mat3(viewMatrix)
-            * vec3(n64SlopeX, 0.0, n64SlopeZ) * n64SnowMask);
+            normal = normalize(normal + mat3(viewMatrix) * (n64SnowMask * uSnowHeight * n64GroomDetail
+              * vec3(n64GroomSlope.x, 0.0, n64GroomSlope.y - vGroomFrame.y * n64GroomSlope.x)));
         }
-        /* Wind drifts within reach of the board: low ridges two to four metres
-           apart, the scale between the plates' grain and the mesh, in
-           fields with smooth snow between. They are gone by where the far drift lines take over. */
-        float n64DriftLive = (1.0 - n64GroomBlend) * n64SnowMask
+        /* The drifts' own shape, within reach of the board; past that the far
+           drift lines below take over. On the piste the machine has been
+           over them, and only what has fallen since lies in any. */
+        float n64DriftLive = mix(1.0, 0.10 + 0.45 * n64FreshCover, vGroomed) * n64SnowMask
           * (1.0 - smoothstep(55.0, 110.0, vDist));
         if (n64DriftLive > 0.01) {
-          n64DriftLive *= smoothstep(0.22, 0.58, n64Noise(vWorld.xz * 0.045 + 3.1));
-          float n64DriftBend = n64Noise(vWorld.xz * 0.11 + 2.3) * 5.0;
-          float n64Drift = n64DriftH(vWorld.xz, n64DriftBend);
-          vec2 n64DriftSlope = (vec2(n64DriftH(vWorld.xz + vec2(0.2, 0.0), n64DriftBend),
-            n64DriftH(vWorld.xz + vec2(0.0, 0.2), n64DriftBend)) - n64Drift) / 0.2;
+          n64DriftLive *= smoothstep(0.18, 0.62, n64Noise(vWorld.xz * 0.045 + 3.1));
+          vec3 n64Drift = n64Drifts(vWorld.xz, n64Noise(vWorld.xz * 0.11 + 2.3) * 5.0);
           normal = normalize(normal - mat3(viewMatrix)
-            * vec3(n64DriftSlope.x, 0.0, n64DriftSlope.y) * n64DriftLive);
-          diffuseColor.rgb *= 1.0 + (n64Drift - 0.22) * 0.30 * n64DriftLive;
+            * vec3(n64Drift.y, 0.0, n64Drift.z) * n64DriftLive);
+          n64PackSky *= 1.0 + (n64Drift.x - 0.20) * 0.45 * n64DriftLive;
         }
         if (n64Traffic.x > 0.002) {
           normal = normalize(normal + mat3(viewMatrix)
@@ -4981,14 +4941,6 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
      it deletes the entire second code path — one march, one consumer, one
      way for the mountain and everything standing on it to be shaded. */
   shading.apply(material, { sheen: 1, canopy: true, hutLight: true });
-  material.userData.snowSurfaces = {
-    powder: powderSurface,
-    groomed: groomedSurface,
-    ready: snowReady,
-    tile: snowTile,
-    albedo: snowAlbedo,
-    height: snowHeight,
-  };
   const mesh = new THREE.Mesh(geometry, material);
   mesh.frustumCulled = false;
   /* After everything that stands on it, and before the far range (0.5). Its
@@ -5412,8 +5364,7 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
       morphK.value = morphPhase === 1 ? e : 1 - e;
     }
     const surfaceReveal = 1 - Math.exp(-3.2 * dt);
-    snowReady.value.x += (snowReadyTarget.x - snowReady.value.x) * surfaceReveal;
-    snowReady.value.y += (snowReadyTarget.y - snowReady.value.y) * surfaceReveal;
+    snowReady.value += (snowReadyTarget - snowReady.value) * surfaceReveal;
     updateShadowCache(x, z);
     // Failure fallback is itself a lighting transition, never a state cut.
     const shadeHealthTarget = shadeWorkerHealthy ? 1 : 0;
@@ -5469,8 +5420,21 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
   }
 
   function snapSnowReady() {
-    if (snowReadyTarget.x === 1) snowReady.value.x = 1;
-    if (snowReadyTarget.y === 1) snowReady.value.y = 1;
+    if (snowReadyTarget === 1) snowReady.value = 1;
+  }
+
+  /* The snow's own light and its recent past, before the frame that shows
+     them. New snow comes with a storm and takes a few minutes to settle into
+     what lies there; the sun's melt freezes overnight and is a glaze until the
+     middle of the morning, and the afternoon is warm enough to turn it coarse. */
+  function relight(renderer, w, dt = 0) {
+    const m = packMood.value;
+    m.x = Math.max(w.storm, m.x * Math.exp(-dt / 140));
+    const hour = w.tod * 24;
+    const warm = smoothstep(11, 13.5, hour) * (1 - smoothstep(16, 18, hour));
+    m.y = 1 - smoothstep(9.5, 12.5, hour) * (1 - smoothstep(16.5, 18.5, hour));
+    m.z = warm * (1 - w.storm);
+    snowpack.relight(renderer, shading.uniforms.uSunDir.value);
   }
 
   function reset(x, z) {
@@ -5553,11 +5517,13 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
     // other. The loading read-out is its only consumer; nothing in the game
     // waits on it, because nothing in the game has to.
     surfacesReady,
+    relight,
     lendFaces: (texture) => { facesSurface.value = texture; },
     vertexCount: count,
     probe,
     debug: () => ({
       anchorX, anchorY, anchorZ, morphing: morphT < 1, morph: +morphK.value.toFixed(3), morphPhase, anchorMul,
+      snow: packMood.value,
       reusedHeights: lattice.reusedHeights,
       reusedSurfaces: lattice.reusedSurfaces,
       chapter: chapterNameAt(anchorZ),
