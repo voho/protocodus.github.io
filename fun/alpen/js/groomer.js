@@ -121,6 +121,41 @@ function machine(THREE) {
   return g;
 }
 
+// Snow a blade has turned over: lumps of every size, tiling, bright on top
+function ploughedSnow(THREE) {
+  const n = 128;
+  const data = new Uint8Array(n * n * 4);
+  for (let y = 0, o = 0; y < n; y++) {
+    for (let x = 0; x < n; x++, o += 4) {
+      let h = 0;
+      for (const [cells, weight] of [[6, 0.45], [14, 0.33], [32, 0.22]]) {
+        const u = x / n * cells;
+        const v = y / n * cells;
+        const at = (i, j) => hash2((Math.floor(u) + i) % cells, (Math.floor(v) + j) % cells, 6200 + cells);
+        const s = u % 1;
+        const t = v % 1;
+        const fs = s * s * (3 - 2 * s);
+        const ft = t * t * (3 - 2 * t);
+        const low = at(0, 0) + (at(1, 0) - at(0, 0)) * fs;
+        const high = at(0, 1) + (at(1, 1) - at(0, 1)) * fs;
+        h += weight * (low + (high - low) * ft);
+      }
+      data.fill(226 + 29 * h, o, o + 3);
+      data[o + 3] = 255;
+    }
+  }
+  const texture = new THREE.DataTexture(data, n, n);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(4, 5);
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.anisotropy = 4;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+
 export function createGroomer(THREE, shading, on) {
   const group = new THREE.Group();
   group.name = 'groomer';
@@ -187,11 +222,14 @@ export function createGroomer(THREE, shading, on) {
     for (let i = 0; i <= ACROSS; i++, o += 3) {
       // Dyed along both edges, as every made jump on the hill is
       const dyed = j > 1 && (i === 3 || i === ACROSS - 3);
-      paint.set(dyed ? [0.10, 0.36, 0.78] : [0.93, 0.96, 1], o);
+      paint.set(dyed ? [0.10, 0.36, 0.78] : [0.88, 0.97, 1.06], o);
     }
   }
   heap.setAttribute('color', new THREE.BufferAttribute(paint, 3));
-  const mound = new THREE.Mesh(heap, shading.apply(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })));
+  const lumps = ploughedSnow(THREE);
+  const mound = new THREE.Mesh(heap, shading.apply(new THREE.MeshLambertMaterial({
+    vertexColors: true, side: THREE.DoubleSide, map: lumps, bumpMap: lumps, bumpScale: 1.6,
+  })));
   mound.name = 'groomer-bank';
   mound.receiveShadow = true;
   mound.frustumCulled = false;

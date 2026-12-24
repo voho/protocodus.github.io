@@ -1670,13 +1670,13 @@ assert.ok(meshes <= 24, 'resort draw-call budget');
   let blowing = 0;
   for (let i = 0; i < aFrom.count; i++) {
     at.fromBufferAttribute(aFrom, i);
-    if (at.y < -9e4) continue;                 // a gun that was not built
+    if (at.y < -9e4) continue;                 // a gun that is off
     blowing++;
     const gun = muzzles.reduce((a, b) => (a.at.distanceTo(at) < b.at.distanceTo(at) ? a : b));
     assert.ok(gun.at.distanceTo(at) < 0.01, 'the plume leaves the nozzle ring');
     assert.ok(along.fromBufferAttribute(aAim, i).dot(gun.aim) > 0.99, 'the plume goes where the barrel points');
   }
-  assert.ok(blowing > aFrom.count / 2, 'the guns are making snow');
+  assert.ok(blowing > aFrom.count / 4, 'the guns are making snow');
 }
 
 /* The other riders. Everyone started uphill of the player, so the first

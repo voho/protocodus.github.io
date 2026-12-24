@@ -2,7 +2,10 @@
    swelling as it slows and settling on it. One instanced draw for the whole
    hill, moved entirely in the vertex shader. */
 
+import { hash2 } from './noise.js';
+
 const PUFFS = 16;          // in one gun's plume
+const IDLE = 0.35;         // the share of guns standing switched off
 
 export function createSnowmaking(THREE, guns) {
   const count = guns.length * PUFFS;
@@ -105,8 +108,8 @@ export function createSnowmaking(THREE, guns) {
     for (const gun of guns) {
       const c = Math.cos(gun.yaw);
       const s = Math.sin(gun.yaw);
-      // A gun that was not built stands far under the snow
-      const y = gun.hidden ? -1e5 : gun.y + nozzle.y;
+      // One that is off, or was never built, blows far under the snow
+      const y = gun.hidden || hash2(Math.round(gun.z), 7411, 2) < IDLE ? -1e5 : gun.y + nozzle.y;
       for (let k = 0; k < PUFFS; k++, i++) {
         from.setXYZ(i, gun.x + nozzle.x * c + nozzle.z * s, y, gun.z + nozzle.z * c - nozzle.x * s);
         aim.setXYZ(i, barrel.x * c + barrel.z * s, barrel.y, barrel.z * c - barrel.x * s);
