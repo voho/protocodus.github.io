@@ -97,22 +97,27 @@ const PAINT = {
     }
     const cx = x + lean, cy = top;
     c.lineCap = 'round';
-    for (let pass = 0; pass < 2; pass++) for (let i = 0; i < 7; i++) {
-      const a = -Math.PI * (0.02 + 0.96 * (i + 0.5 * pass) / 6.5), len = h * (0.31 + rng.next() * 0.08);
-      const tipX = Math.cos(a) * len * 1.1, tipY = Math.sin(a) * len * 0.62 + len * 0.42;
-      const bendX = Math.cos(a) * len * 0.62, bendY = Math.sin(a) * len * 0.82 - len * 0.12;
-      const tone = Math.min(p.leaf.length - 1, pass * 2 + (Math.cos(a) < 0 ? 1 : 0));
-      for (let j = 2; j < 20; j++) {
-        const t = j / 20, q = 1 - t;
-        const px = cx + 2 * q * t * bendX + t * t * tipX, py = cy + 2 * q * t * bendY + t * t * tipY;
-        const s = len * 0.24 * Math.sin(Math.PI * Math.min(1, t * 0.86 + 0.13));
-        c.strokeStyle = p.leaf[Math.min(p.leaf.length - 1, tone + (j % 3 === 0 ? 1 : 0))];
-        c.lineWidth = Math.max(0.7, h * 0.0095);
-        for (const side of [-1, 1]) {
+    // Dark fronds hang behind, light ones arch in front. Gaps between them keep each one readable.
+    const fronds = [[-0.1, 0], [1.1, 0], [0.28, 0], [0.72, 0], [0.02, 1], [0.98, 1], [0.5, 1], [0.16, 2], [0.84, 2], [0.36, 2], [0.64, 2]];
+    for (const [turn, tone] of fronds) {
+      const a = -Math.PI * (turn + (rng.next() - 0.5) * 0.05), len = h * (0.4 + rng.next() * 0.06), side = Math.cos(a) < 0 ? -1 : 1;
+      const tipX = Math.cos(a) * len, tipY = Math.sin(a) * len * 0.42 + len * 0.3;
+      const bendX = Math.cos(a) * len * 0.55, bendY = Math.sin(a) * len * 0.75 - len * 0.16;
+      const at = (t) => [cx + 2 * (1 - t) * t * bendX + t * t * tipX, cy + 2 * (1 - t) * t * bendY + t * t * tipY];
+      const shade = (n) => p.leaf[Math.min(p.leaf.length - 1, n)];
+      for (let j = 1; j <= 24; j++) {
+        const t = j / 24, [px, py] = at(t), [qx, qy] = at(t - 0.04), way = Math.atan2(py - qy, px - qx);
+        const s = len * 0.2 * Math.sin(Math.PI * Math.min(1, t * 0.82 + 0.16));
+        c.lineWidth = Math.max(0.7, h * 0.0085);
+        for (const [open, reach, n] of [[-0.55, 0.62, tone + 1], [0.75, 1, tone]]) {
+          c.strokeStyle = shade(n + (j % 4 === 0 ? 1 : 0));
+          const out = way + side * open;
           c.beginPath(); c.moveTo(px, py);
-          c.lineTo(px + Math.sign(Math.cos(a)) * s * 0.45 + side * s * 0.2 * Math.sin(a), py + s * (side > 0 ? 0.85 : 0.35)); c.stroke();
+          c.quadraticCurveTo(px + Math.cos(out) * s * reach * 0.6, py + Math.sin(out) * s * reach * 0.6, px + Math.cos(out) * s * reach, py + Math.sin(out) * s * reach + s * 0.25); c.stroke();
         }
       }
+      c.strokeStyle = shade(tone + 1); c.lineWidth = Math.max(0.8, h * 0.008);
+      c.beginPath(); c.moveTo(cx, cy); c.quadraticCurveTo(cx + bendX, cy + bendY, cx + tipX, cy + tipY); c.stroke();
     }
     c.fillStyle = '#6b4526';
     for (const [dx, dy] of [[-0.016, 0.014], [0.018, 0.018], [0.002, 0.03]]) dab(c, cx + dx * h, cy + dy * h, h * 0.017, h * 0.018);

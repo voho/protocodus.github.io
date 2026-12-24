@@ -10,8 +10,19 @@ const puffs = new Map();
 export function puff(kind) {
   if (puffs.has(kind)) return puffs.get(kind);
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 64;
+  canvas.width = canvas.height = kind === 'steam' ? 128 : 64;
   const c = canvas.getContext('2d'), rgb = [1, 3, 5].map((i) => parseInt(PUFFS[kind].slice(i, i + 2), 16)).join();
+  if (kind === 'steam') {
+    // Billows with a shaded underside. The feathered rims let puffs join up.
+    const lobes = [[44, 74, 30], [86, 72, 28], [64, 84, 28], [40, 52, 24], [88, 50, 23], [64, 42, 30], [64, 62, 32]];
+    for (const [color, dx, dy, k] of [['176, 184, 194', 0, 4, 1.08], ['224, 227, 230', -1, 0, 0.98], ['255, 254, 250', -5, -7, 0.7]]) for (const [x, y, r] of lobes) {
+      const g = c.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, r * k);
+      g.addColorStop(0, `rgba(${color}, 0.85)`); g.addColorStop(0.62, `rgba(${color}, 0.6)`); g.addColorStop(1, `rgba(${color}, 0)`);
+      c.fillStyle = g; c.fillRect(0, 0, 128, 128);
+    }
+    puffs.set(kind, canvas);
+    return canvas;
+  }
   // A few overlapping lobes read as a cloud rather than a ball.
   for (const [x, y, r] of [[26, 34, 22], [40, 30, 20], [32, 24, 18], [36, 40, 18], [22, 26, 14]]) {
     const g = c.createRadialGradient(x - r * 0.2, y - r * 0.25, 0, x, y, r);
@@ -96,7 +107,7 @@ export function createEffects() {
         const [x, y] = bodyPoint(car, i, exhaust);
         if (kind === 'loco') for (let n = 0; n < 5; n++) add({
           type: 'puff', kind: n % 4 === 3 ? 'smoke' : 'steam', x: x + rand(-0.08, 0.08), y: y + n * 0.1, vx: speed * 0.55 + rand(-0.4, 0.4), vy: rand(2.2, 3.4),
-          size: rand(0.26, 0.4), grow: 0.75, life: rand(1.7, 2.9), drag: 1.1, alpha: 0.8, angle: rand(0, 6), spin: rand(-0.5, 0.5),
+          size: rand(0.26, 0.4), grow: 0.75, life: rand(1.7, 2.9), drag: 1.1, alpha: 0.8, angle: rand(-0.5, 0.5), spin: rand(-0.2, 0.2),
         });
         else add({
           type: 'puff', kind: 'smoke', x, y, vx: kind === 'car' || kind === 'bus' ? -0.7 : speed * 0.35, vy: kind === 'car' || kind === 'bus' ? 0.3 : 1.5,
