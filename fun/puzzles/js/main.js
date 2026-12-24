@@ -1,10 +1,11 @@
-/* Puzzle Box — picks Zipper, Patcher or Nester, strips the other games' words from
+/* Puzzle Box — picks Zipper, Patcher, Nester or Slider, strips the other games' words from
    the shared chrome and starts the picked one. Switching reloads the page
    (?game=…): each game wires the same HUD for the life of the page. */
 const GAMES = {
   zipper: { label: 'Zipper board. Arrow keys draw the line, Backspace takes it back.' },
   patcher: { label: 'Patcher board. Arrow keys move, Enter starts and places a patch, X lifts one.' },
   nester: { label: 'Nester board. Arrow keys move, Enter moves an animal in or out, X lays a pebble.' },
+  slider: { label: 'Slider board. Arrow keys pick a piece, Enter takes hold of it, arrow keys slide it.' },
 };
 const read = () => { try { return localStorage.getItem('puzzles-game'); } catch { return null; } };
 const store = (value) => { try { localStorage.setItem('puzzles-game', value); } catch { /* private mode */ } };

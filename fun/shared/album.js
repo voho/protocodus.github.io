@@ -1,10 +1,10 @@
-/* The sticker album, shared by the three puzzles. Most stickers are read off
+/* The sticker album, shared by the puzzles. Most stickers are read off
    what the puzzles already keep; only what leaves no other trace is noted
    when it happens. A sticker once earned stays. */
 import { WORLDS, LEVELS_PER_WORLD, createJourney } from './journey.js';
 import { THEMES } from './themes.js';
 
-const KEY = 'puzzle-stickers', GAMES = ['zipper', 'patcher', 'nester'];
+const KEY = 'puzzle-stickers', GAMES = ['zipper', 'patcher', 'nester', 'slider'];
 const NAMES = {
   jungle: ['Butterfly', 'Mushroom', 'Palm tree', 'Frog'],
   ocean: ['Fish', 'Coral', 'Treasure chest', 'Octopus'],
@@ -27,7 +27,7 @@ export const STICKERS = [
     ];
   }),
   { id: 'daily', name: 'Flower', how: 'Solve a daily puzzle', test: (all) => all.some(({ run }) => run >= 1) },
-  { id: 'all-three', name: 'Party hat', how: 'Solve a board in all three puzzles', test: (all) => all.every(({ journey }) => WORLDS.some((world) => journey.solved(world))) },
+  { id: 'all-three', name: 'Party hat', how: 'Solve a board in three puzzles', test: (all) => all.filter(({ journey }) => WORLDS.some((world) => journey.solved(world))).length >= 3 },
   { id: 'streak', name: 'Top hat', how: 'Solve the daily puzzle 3 days in a row', test: (all) => all.some(({ run }) => run >= 3) },
   { id: 'hard', name: 'Crown', how: 'Solve a three-star free board without a hint', test: (all) => all.some(({ hard }) => hard) },
   { id: 'rush-5', name: 'Ringed planet', how: 'Solve 5 boards in one rush', test: (all) => all.some(({ rush }) => rush >= 5) },

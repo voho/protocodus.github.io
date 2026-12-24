@@ -319,6 +319,13 @@ export function createSound(storageKey) {
       slide({ from: 220, to: 1100, duration: 0.34, gain: 0.09, wet: 0.6 });
       [4, 6, 8].forEach((step, i) => strike(note(step), { gain: 0.16, at: 0.2 + i * 0.06, wet: 0.8 }));
     }, [8, 30, 16]),
+    /* Something slides along the floor and clicks into place, higher the
+       nearer the way out is, 0 to 1. */
+    slide: effect((along = 0) => {
+      hiss({ duration: 0.16, gain: 0.14, filter: 500, sweep: 1300 });
+      slide({ from: 190, to: 110, duration: 0.09, gain: 0.3, at: 0.13 });
+      strike(note(Math.round(along * 7)), { gain: 0.24, at: 0.14, wet: 0.3 });
+    }, 9),
     /* A patch or an animal lands: a thump, and a chime that climbs with
        every one of an unbroken streak. */
     place: effect((streak = 1) => {

@@ -12,7 +12,7 @@ export async function gameHarness(game, puzzle, logic, { failGenerations = 0, st
   const status = { textContent: '' };
   const captures = new Set();
   const state = {
-    mutations: [], highlights: [], inputs: [], refused: [], kept: null, previews: [], progress: [], feedback: [],
+    mutations: [], shown: [], pulls: [], highlights: [], inputs: [], refused: [], kept: null, previews: [], progress: [], feedback: [],
     begins: 0, finishes: 0, wins: 0, hints: 0, toasts: [], undoAvailable: false, starts: 0, errors: [], ready: false,
   };
   const canvas = {
@@ -33,7 +33,9 @@ export async function gameHarness(game, puzzle, logic, { failGenerations = 0, st
     place: (patch) => state.mutations.push(['place', structuredClone(patch)]),
     lift: (clue) => state.mutations.push(['lift', clue]),
     showHint: (cells, options) => state.highlights.push({ cells: structuredClone(cells), ...options }),
+    drag: (...pull) => state.pulls.push(structuredClone(pull)),
     show(shown, second, pebbles) {
+      if (game === 'slider') { state.shown.push(structuredClone(shown)); return; }
       if (pebbles) state.mutations.push(['show', structuredClone({ animals: shown, ruledOut: second, pebbles })]);
       else state.highlights.push({ patch: structuredClone(shown), ...second });
     },

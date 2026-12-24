@@ -5,9 +5,10 @@ import { THEMES } from '../themes.js';
 import * as zipper from '../../zipper/js/puzzle.js';
 import * as patcher from '../../patcher/js/puzzle.js';
 import * as nester from '../../nester/js/puzzle.js';
+import * as slider from '../../slider/js/puzzle.js';
 
 for (const world of WORLDS) assert.ok(THEMES[world], `${world} has a look`);
-for (const { LEVELS } of [zipper, patcher, nester]) for (const world of WORLDS) assert.equal(LEVELS[world].length, LEVELS_PER_WORLD);
+for (const { LEVELS } of [zipper, patcher, nester, slider]) for (const world of WORLDS) assert.equal(LEVELS[world].length, LEVELS_PER_WORLD);
 
 const kept = new Map(), storage = { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) };
 const journey = createJourney('test', storage);

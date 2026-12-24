@@ -2,7 +2,7 @@
 // Install Playwright and its browsers outside this repository, then run:
 // PLAYWRIGHT_MODULE=/absolute/path/to/node_modules/playwright node fun/shared/tests/browser-check.mjs
 // Optional: BASE_URL, BROWSERS=chromium,firefox,webkit, QA_SCREENSHOT_DIR, and
-// SURFACES=desktop,phone,tablet,landscape or GAMES=zipper,patcher,nester to run a part.
+// SURFACES=desktop,phone,tablet,landscape or GAMES=zipper,patcher,nester,slider to run a part.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { mkdir } from 'node:fs/promises';
@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { generate as zipper } from '../../zipper/js/puzzle.js';
 import { generate as patcher } from '../../patcher/js/puzzle.js';
 import { generate as nester } from '../../nester/js/puzzle.js';
+import { generate as slider, route, slides, cellsOf } from '../../slider/js/puzzle.js';
 
 const require = createRequire(import.meta.url);
 const playwright = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -23,8 +24,10 @@ const surfaces = [
   { name: 'tablet', viewport: { width: 820, height: 1180 }, touch: true, solve: false },
   { name: 'landscape', viewport: { width: 844, height: 390 }, touch: true, solve: false },
 ].filter(({ name }) => !process.env.SURFACES || process.env.SURFACES.split(',').includes(name));
-const games = (process.env.GAMES || 'zipper,patcher,nester').split(',');
-const boards = { zipper, patcher, nester }, HARD_SIZE = { zipper: 7, patcher: 9, nester: 8 };
+const games = (process.env.GAMES || 'zipper,patcher,nester,slider').split(',');
+const boards = { zipper, patcher, nester, slider }, HARD_SIZE = { zipper: 7, patcher: 9, nester: 8, slider: 6 };
+// What the progress bar counts up to on a board of `size`.
+const progressMax = (game, size) => game === 'nester' ? size : game === 'slider' ? size - 2 : size * size;
 const report = [];
 const failures = [];
 
@@ -120,6 +123,25 @@ async function playNester(page, puzzle, touch) {
   await expectProgress(page, puzzle.size);
 }
 
+async function playSlider(page, puzzle, touch) {
+  let position = puzzle.start;
+  for (const { piece, position: next } of route(puzzle, position)) {
+    const from = position[piece], to = next[piece];
+    const start = await cellPoint(page, from), end = await cellPoint(page, to);
+    const cells = cellsOf(puzzle, puzzle.pieces[piece], position[piece]);
+    // A finger taps the end of a piece that goes as far as it can.
+    if (touch && slides(puzzle, position, piece).some(({ step, far }) => step * far === to - from)) await tapCell(page, to > from ? cells.at(-1) : from);
+    else {
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      await page.mouse.move(end.x, end.y, { steps: 4 });
+      await page.mouse.up();
+    }
+    position = next;
+    await expectProgress(page, position[0] % puzzle.size);
+  }
+}
+
 for (const name of engines) {
   const browserType = playwright[name];
   assert.ok(browserType, `unknown browser engine: ${name}`);
@@ -151,23 +173,24 @@ for (const name of engines) {
           const coarse = await page.evaluate(() => matchMedia('(any-pointer: coarse)').matches);
           if (surface.touch) assert.ok(coarse, 'touch emulation must exercise the coarse-pointer renderer');
           assert.doesNotMatch(await page.locator('[data-world-name]').textContent(), /Loading|^$/i, 'the world name loads');
-          assert.equal((await progress(page)).max, game === 'nester' ? 5 : 25);
+          assert.equal((await progress(page)).max, progressMax(game, 5));
           const bootMs = Math.round(performance.now() - started);
           await checkBounds(page, 5);
           if (surface.solve) {
             const puzzle = boards[game]('easy', 'alpha');
             if (game === 'zipper') await playZipper(page, puzzle, surface.touch);
             else if (game === 'patcher') await playPatcher(page, puzzle, surface.touch);
-            else await playNester(page, puzzle, surface.touch);
+            else if (game === 'nester') await playNester(page, puzzle, surface.touch);
+            else await playSlider(page, puzzle, surface.touch);
             await page.locator('[data-dialog="win"][open]').waitFor();
             assert.equal(await page.locator('[data-status]').textContent(), 'Solved.');
             await page.locator('[data-action="stay"]').click();
             await page.locator('[data-action="reset"]').click();
-            await expectProgress(page, game === 'zipper' ? 1 : 0);
+            await expectProgress(page, game === 'zipper' ? 1 : game === 'slider' ? boards.slider('easy', 'alpha').start[0] % 5 : 0);
           }
           await page.evaluate(() => { location.hash = '#hard-alpha'; });
           const hardSize = HARD_SIZE[game];
-          await page.waitForFunction((total) => document.querySelector('[data-progress]').max === total, game === 'nester' ? hardSize : hardSize * hardSize);
+          await page.waitForFunction((total) => document.querySelector('[data-progress]').max === total, progressMax(game, hardSize));
           await checkBounds(page, hardSize);
           // The map opens the first adventure board, and a reload comes back to it.
           await page.locator('[data-action="map"]').click();

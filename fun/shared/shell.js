@@ -312,7 +312,7 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo 
       pops.append(word);
       setTimeout(() => word.remove(), 1200);
     },
-    showWin({ ms, assisted }) {
+    showWin({ ms, assisted, note: extra = '' }) {
       if (rush) {
         rush.score++;
         rushBoard();
@@ -345,7 +345,7 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo 
           note = `Daily puzzle complete${run > 1 ? `, ${run} days in a row` : ''}! ${note}`;
         }
       }
-      showResult({ big: format(ms), stars, note });
+      showResult({ big: format(ms), stars, note: extra ? `${extra} ${note}` : note });
     },
   };
 

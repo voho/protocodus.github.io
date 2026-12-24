@@ -20,6 +20,9 @@ node fun/shared/tests/album-check.mjs
 node fun/nester/tests/puzzle-check.mjs
 node fun/nester/tests/interaction-check.mjs
 node fun/nester/tests/board-render-check.mjs
+node fun/slider/tests/puzzle-check.mjs
+node fun/slider/tests/interaction-check.mjs
+node fun/slider/tests/board-render-check.mjs
 ```
 
 The checks cover seeded solvability and uniqueness, difficulty grading, fixed
@@ -38,7 +41,7 @@ checks do not claim hardware-specific frame rates or CPU percentages. Clue
 layout checks cover horizontal spacing for tall clues, vertical spacing for
 wide/square clues and safe margins against normal,
 wide, tall and legacy font metrics, plus actual icon ink contrast across
-all six theme palettes. `/fun/shared/tests/clue-sampler.html` previews the
+all eight theme palettes. `/fun/shared/tests/clue-sampler.html` previews the
 clues on small phone keys, desktop keys and enlarged patches.
 
 ## Browser checks
@@ -73,7 +76,7 @@ environment variables:
   `SURFACES=phone GAMES=nester`. Parts can run at the same time.
 - `QA_SCREENSHOT_DIR`: save a screenshot of every surface after its checks.
 
-The suite checks all three games in desktop (1280×800), phone (390×844), tablet
+The suite checks all four games in desktop (1280×800), phone (390×844), tablet
 (820×1180), and landscape phone (844×390) viewports. Desktop and phone cases solve
 and reset an easy puzzle through keyboard/mouse or touchscreen inputs. Patcher's
 mouse case deliberately overshoots then shrinks each rectangle. All cases check
