@@ -293,6 +293,7 @@ const PAINTS = {
   gilt: { color: [0.85, 0.52, 0.14], roughness: 0.28 },
   cinder: { color: [0.75, 0.13, 0.03], roughness: 0.55 },
   wraith: { color: [0.22, 0.42, 0.62], roughness: 0.3 },
+  lancer: { color: [0.36, 0.1, 0.5], roughness: 0.35 },
 };
 export function tint(root, kind) {
   const paint = PAINTS[kind];

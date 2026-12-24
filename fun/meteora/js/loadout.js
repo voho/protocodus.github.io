@@ -78,6 +78,7 @@ export const NPC_GUNS = {
   talon: bolt({ rate: 4, speed: 900, damage: 6.5, pierce: 0.15, color: [1.0, 0.22, 0.12], length: 9, width: 1.0, burst: [0.8, 1.3], pause: [0.8, 1.4] }),
   harrowAce: bolt({ rate: 7, speed: 950, damage: 5, pierce: 0.1, color: [1.0, 0.85, 0.7], length: 8, burst: [0.9, 1.5], pause: [0.5, 0.9] }),
   harrowHeavy: bolt({ rate: 3, speed: 800, damage: 5.5, pierce: 0.1, color: [1.0, 0.28, 0.08], length: 8, burst: [0.7, 1.1], pause: [0.9, 1.5] }),
+  lance: bolt({ rate: 1, speed: 2600, life: 1.4, damage: 26, pierce: 0.3, color: [0.85, 0.3, 1.0], length: 34, width: 1.5 }),
   wingPulse: bolt({ rate: 8, speed: 1100, damage: 8, pierce: 0.05, color: [0.45, 0.62, 1.0], length: 9, burst: [0.8, 1.6], pause: [0.5, 1.0] }),
   wingBreaker: bolt({ rate: 3, speed: 800, damage: 30, hullMul: 1.5, rockMul: 2.5, shieldMul: 0.55, pierce: 0.85, color: [1.0, 0.55, 0.2], length: 6, burst: [0.8, 1.4], pause: [0.6, 1.0] }),
   tailgun: bolt({ rate: 6, speed: 1300, life: 1.2, damage: 4, color: [0.8, 0.95, 1.0], length: 7, width: 0.55 }),

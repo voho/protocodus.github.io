@@ -16,6 +16,7 @@ export const CONDITIONS = [
   { id: 'lamplight', name: 'By lamplight', text: 'Every kill feeds the Lantern three times over.', oil: 2 },
   { id: 'wreckers', name: 'Wreckers\' moon', text: 'Every kill leaves salvage. Shields recharge at a third of the speed.', salvage: 1, fit: B => ({ ...B, regen: B.regen / 3 }) },
   { id: 'duel', name: 'Duelling weather', text: 'An ace leads every second wave. Kills are worth a quarter more.', aceEvery: 2, score: 1.25 },
+  { id: 'knives', name: 'Long knives', text: 'Every elite is a Lancer, from the second wave. Watch for the line of light.', elitesFrom: 2, elite: 'lancer', score: 1.1 },
   { id: 'hot', name: 'Hot reactors', text: 'Your ship and its guns are a fifth faster. Your hull is a third thinner.', fit: B => ({ ...B, gun: { ...B.gun, rate: B.gun.rate * 1.2 }, hull: B.hull * 0.67, flight: { ...B.flight, fa: { ...B.flight.fa, forwardSpeed: B.flight.fa.forwardSpeed * 1.2, boostSpeed: B.flight.fa.boostSpeed * 1.2 } } }) },
 ];
 

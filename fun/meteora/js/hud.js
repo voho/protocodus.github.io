@@ -799,6 +799,7 @@ export function createHud(canvas) {
       }
     }
     if (lockOnUs) out.push([`MISSILE INBOUND${p.flares.count ? ` · ${key('flares')} FLARES` : ''}`, RED, true]);
+    if (world.smalls.some(e => e.lance?.charge > 0 && e.brain.target === p)) out.push(['LANCER AIMING · BREAK', '#d79bff', true]);
     for (const [name, n] of torps) out.push([`TORPEDO${n > 1 ? `ES ×${n}` : ''} INBOUND → ${name.toUpperCase()}`, '#ff7a2a', true]);
     if (world.sentries.some(e => e.alive && e.alarmed && !e.folding)) out.push(['DETECTED', RED, false]);
     if (world.leaving) out.push(['LEAVING THE AREA OF OPERATIONS', AMBER, false]);
@@ -1006,7 +1007,7 @@ export function createHud(canvas) {
         case 'tenderDone': if (e.patientId === world.player?.id) this.callout('Repairs complete', 'rgba(93, 255, 143, A)'); break;
         case 'shieldsLevelled': this.callout('Shields levelled'); break;
         case 'style': popups.push({ points: e.points ?? 0, mult: 1, label: e.label, pos: null, age: 0, style: true }); break;
-        case 'decoys': this.callout(e.fooled ? `Flares away · ${e.fooled} missile${e.fooled > 1 ? 's' : ''} fooled` : 'Flares away', 'rgba(255, 210, 122, A)'); break;
+        case 'decoys': if (e.id === world.player?.id) this.callout(e.fooled ? `Flares away · ${e.fooled} missile${e.fooled > 1 ? 's' : ''} fooled` : 'Flares away', 'rgba(255, 210, 122, A)'); break;
         case 'power': this.callout(e.to === 'even' ? 'Power shared evenly' : `Power to ${e.to}`); break;
         case 'lanternReady': this.callout('The Lantern is ready', 'rgba(255, 210, 122, A)'); break;
         case 'lanternDenied': this.callout(`Lantern at ${Math.floor(e.charge)}% · hits, kills and flying close charge it`); break;

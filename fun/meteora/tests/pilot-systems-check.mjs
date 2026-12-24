@@ -10,7 +10,8 @@ import { SECONDARIES } from '../js/loadout.js';
 import { applyDamage } from '../js/combat.js';
 import { forward } from '../js/flight.js';
 import { defineMission } from '../js/mission.js';
-import { SURVIVAL } from '../js/missions/survival.js';
+import { ELITES, SURVIVAL } from '../js/missions/survival.js';
+import { LANCE } from '../js/lancer.js';
 import { STEP } from '../js/config.js';
 import { LIFE, SALVAGE, dropSalvage } from '../js/salvage.js';
 import { CONDITIONS, dailyRun } from '../js/daily.js';
@@ -194,5 +195,36 @@ test('skimming: flying fast along a big rock charges the Lantern; slowly, or fur
   };
   assert.ok(pass(10, 220) > 0.3);
   assert.equal(pass(10, 60), 0);
+});
+test('a Lancer hits what holds its course and misses what breaks once the line holds still', () => {
+  const duel = dodge => {
+    const w = open(), p = w.player, s = p.ship;
+    fly(w, { throttleSet: 1 }, 10);
+    const f = forward([0, 0, 0], s);
+    const foe = spawn(w, 'thorn', { team: 1, pos: s.pos.map((c, k) => c + f[k] * 2200 + (k === 1 ? 300 : 0)), forward: f.map(v => -v) });
+    ELITES.lancer.fit(foe, w.rng);
+    let holding = false, shots = 0;
+    for (let i = 0; i < 9 / STEP && shots === 0; i++) {
+      holding = foe.lance.charge > 0 && foe.lance.charge < LANCE.hold;
+      stepWorld(w, { ...IDLE, throttleSet: 1, strafe: dodge && holding ? 1 : 0, boost: dodge && holding }, STEP);
+      shots += drainEvents(w).filter(e => e.type === 'fire' && e.shipId === foe.id).length;
+    }
+    fly(w, { throttleSet: 1, strafe: dodge ? 1 : 0, boost: dodge }, 1);
+    return { shots, hurt: w.stats.damageTaken };
+  };
+  const still = duel(false), away = duel(true);
+  assert.equal(still.shots, 1); assert.ok(still.hurt > 5, `holding course: ${still.hurt}`);
+  assert.equal(away.shots, 1); assert.equal(away.hurt, 0);
+});
+test('a Talon drops flares against the player\'s missile on Veteran and not on Pilot', () => {
+  const used = difficulty => {
+    const w = createWorld({ mission: empty(), difficulty }); startRun(w);
+    const s = w.player.ship, f = forward([0, 0, 0], s);
+    const foe = spawn(w, 'talon', { team: 1, pos: s.pos.map((c, k) => c + f[k] * 900), forward: f });
+    launchMissile(w.weapons, w.player, [0, 0, -10], foe.id, SECONDARIES.hornet);
+    fly(w, {}, 4);
+    return 1 - foe.decoys;
+  };
+  assert.deepEqual([used('veteran'), used('pilot')], [1, 0]);
 });
 run();

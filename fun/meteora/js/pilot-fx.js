@@ -5,6 +5,7 @@
 
 import { FLARES } from './pilot-systems.js';
 import { LIFE, SALVAGE } from './salvage.js';
+import { LANCE } from './lancer.js';
 
 const ARC_LIFE = 0.28, JOINTS = 9;
 
@@ -41,6 +42,19 @@ export function createPilotFx(glow) {
         const k = 1 - f.age / FLARES.life, [x, y, z] = f.ship.pos, flick = 0.75 + 0.5 * Math.random();
         glow.add(x, y, z, 9 * (0.4 + 0.6 * k), 1, 0.55, 0.22, 1.6 * k * flick);
         glow.add(x, y, z, 2.4, 1, 0.9, 0.7, 9 * Math.sqrt(k) * flick);
+      }
+      // A Lancer's line: thin while it follows, bright once it holds.
+      for (const e of world.smalls) {
+        const L = e.lance;
+        if (!L || L.charge <= 0) continue;
+        const [x, y, z] = e.ship.pos, [dx, dy, dz] = L.aim, len = L.reach + 400, held = L.charge < LANCE.hold;
+        const k = held ? 1 : 0.25 + 0.35 * (1 - L.charge / LANCE.charge);
+        // In pieces, so the near end is sorted and faded where it is.
+        for (let i = 0; i < 8; i++) {
+          const at = (i + 0.5) / 8 * len;
+          glow.add(x + dx * at, y + dy * at, z + dz * at, held ? 0.5 : 0.28, 0.8, 0.25, 1, 2.6 * k, dx, dy, dz, len / 8);
+        }
+        glow.add(x + dx * 9, y + dy * 9, z + dz * 9, 3 + 9 * (1 - L.charge / LANCE.charge), 0.85, 0.4, 1, 4 * k);
       }
       for (const s of world.salvage) {
         const c = SALVAGE[s.kind].color, [x, y, z] = s.pos;

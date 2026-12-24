@@ -116,21 +116,27 @@ function dropFlares(world) {
   if (F.cool > 0) return;
   if (F.count <= 0) { world.events.push({ type: 'dryFire', weapon: 'flares' }); return; }
   F.count--; F.cool = FLARES.cooldown;
+  const fooled = popFlares(world, p);
+  if (fooled) charge(world, 6 * fooled);
+}
+
+/* Any ship's flares: how many missiles fell for them. */
+export function popFlares(world, e) {
   const decoys = [];
   for (let k = 0; k < FLARES.burst; k++) {
     const a = k / FLARES.burst * Math.PI * 2;
-    const out = qRotate([0, 0, 0], p.ship.q, [Math.cos(a) * 45, Math.sin(a) * 45, 35 + world.rng.range(0, 25)]);
-    decoys.push({ alive: true, team: 0, age: 0, ship: { pos: [...p.ship.pos], vel: p.ship.vel.map((v, i) => v * 0.6 + out[i]) } });
+    const out = qRotate([0, 0, 0], e.ship.q, [Math.cos(a) * 45, Math.sin(a) * 45, 35 + world.rng.range(0, 25)]);
+    decoys.push({ alive: true, team: e.team, age: 0, ship: { pos: [...e.ship.pos], vel: e.ship.vel.map((v, i) => v * 0.6 + out[i]) } });
   }
   world.flares.push(...decoys);
   let fooled = 0;
   for (const m of world.weapons.missiles) {
-    if (m.targetId !== p.id || m.p.torpedo) continue;
-    if (Math.hypot(m.pos[0] - p.ship.pos[0], m.pos[1] - p.ship.pos[1], m.pos[2] - p.ship.pos[2]) > FLARES.reach) continue;
+    if (m.targetId !== e.id || m.p.torpedo) continue;
+    if (Math.hypot(m.pos[0] - e.ship.pos[0], m.pos[1] - e.ship.pos[1], m.pos[2] - e.ship.pos[2]) > FLARES.reach) continue;
     m.targetId = null; m.decoy = decoys[fooled++ % decoys.length];
   }
-  world.events.push({ type: 'decoys', pos: [...p.ship.pos], fooled });
-  if (fooled) charge(world, 6 * fooled);
+  world.events.push({ type: 'decoys', id: e.id, pos: [...e.ship.pos], fooled });
+  return fooled;
 }
 
 /* A hostile bolt that passes close by and misses, once per bolt. */

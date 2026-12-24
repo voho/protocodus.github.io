@@ -41,8 +41,9 @@ import { stepSentries } from './detection.js';
 import { subsystemWorld, toWorld } from './compound.js';
 import { makeRng } from './rng.js';
 import { createWell } from './well.js';
-import { LANTERN, charge, fitSystems, retune, stepFlares, stepSystems, styleOf } from './pilot-systems.js';
+import { LANTERN, charge, fitSystems, popFlares, retune, stepFlares, stepSystems, styleOf } from './pilot-systems.js';
 import { stepSalvage } from './salvage.js';
+import { stepLance } from './lancer.js';
 import { clamp, dot, hypot3, len, normalize, qLookRotation, qRotate, sub } from './vec.js';
 
 export const IDLE = Object.freeze({ ...NEUTRAL_CONTROLS, fire: false, missile: false, cycleTarget: false });
@@ -99,7 +100,7 @@ export function spawn(world, cls, o = {}) {
     protectId: o.protect?.id ?? null, prefer: o.prefer ?? null, playerBias: o.playerBias ?? (team === 1 ? world.diff.playerBias ?? 180 : 0),
     home: o.home ?? null, helm: null, tender: null, scan: null, launcher: null, hatch: null,
     detectRange: def.detectRange ?? null, attention: 0, alarmed: false,
-    kills: 0,
+    kills: 0, decoys: def.decoys ?? 0, lance: null,
   };
   if (def.shield > 0) initShields(e, def.shield * (o.shieldScale ?? 1) * (friendly ? world.diff.friendlyHull : 1));
   // Subsystems, turrets and beams from the model's anchors.
@@ -670,8 +671,16 @@ function aiStep(world, e, dt) {
     }
   }
   if (brain.targetSub && !brain.targetSub.alive) brain.targetSub = brain.target?.alive && e.orders?.sub ? strikeSub(brain.target, e.orders.sub) : null;
+  ctx.tactics = e.team === 1 ? ({ recruit: 0, pilot: 0.35, veteran: 0.7, ace: 1 }[world.diffKey] ?? 0.7) : 0.5;
   let missileInbound = false;
-  for (const m of world.weapons.missiles) if (m.targetId === e.id) { missileInbound = true; break; }
+  for (const m of world.weapons.missiles) {
+    if (m.targetId !== e.id) continue;
+    missileInbound = true;
+    // The better Harrow pilots carry flares, and drop them late.
+    if (e.team === 1 && e.decoys > 0 && ctx.tactics >= 0.7 && !m.p.torpedo
+      && hypot3(m.pos[0] - e.ship.pos[0], m.pos[1] - e.ship.pos[1], m.pos[2] - e.ship.pos[2]) < 260) { e.decoys--; popFlares(world, e); }
+    break;
+  }
   threat.locked = world.lock.locked && world.lock.targetId === e.id;
   threat.missileInbound = missileInbound;
   ctx.target = brain.target;
@@ -681,11 +690,11 @@ function aiStep(world, e, dt) {
   ctx.home = e.home;
   ctx.aimError = e.team === 1 ? world.diff.enemyAim * (e.def.ace ? 0.5 : 1) : 0.8;
   ctx.thinkScale = e.team === 1 ? world.diff.aiThink : 1;
-  ctx.tactics = e.team === 1 ? ({ recruit: 0, pilot: 0.35, veteran: 0.7, ace: 1 }[world.diffKey] ?? 0.7) : 0.5;
   ctx.frozen = e.frozen;
   const c = e.disabled ? NEUTRAL_CONTROLS : thinkPilot(brain, e, ctx, dt);
   stepShip(e.ship, c, dt);
   if (e.disabled || e.frozen) return;
+  if (e.lance && world.state !== 'attract') stepLance(world, e, dt);
   const rateScale = e.team === 1 ? world.diff.enemyFireRate : 1;
   if (e.gun && triggerGun(e.gun, c.fire && world.state !== 'attract', dt, rateScale)) {
     const muzzles = hardpoints(e.model).muzzles;

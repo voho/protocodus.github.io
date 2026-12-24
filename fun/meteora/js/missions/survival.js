@@ -4,8 +4,8 @@
    each wave up to ten. From the third they are mixed: a pack of Mites every
    third wave, Talons from the fifth, an ace at the head of every fifth, a
    Warden corvette with its escort every tenth. From the sixth some of the
-   Harrow are elites (ELITES below), and from the ninth all of them get
-   tougher by the wave.
+   Harrow are elites (ELITES below), and from there on all of them get
+   tougher and hit harder by the wave.
 
    Elites, aces and Wardens leave salvage (salvage.js), and so does the odd
    other wreck: fly through it. When a wave is down the pilot picks one of three upgrades (upgrades.js)
@@ -19,6 +19,7 @@ import { spawnPoints, waveSize } from '../combat.js';
 import { refit, setDefaultMission } from '../world.js';
 import { drawUpgrades, takeUpgrade } from '../upgrades.js';
 import { FLARES, charge } from '../pilot-systems.js';
+import { createLance } from '../lancer.js';
 import { dropSalvage } from '../salvage.js';
 import { forward } from '../flight.js';
 import { normalize, sub } from '../vec.js';
@@ -26,6 +27,7 @@ import { normalize, sub } from '../vec.js';
 /* A paint, and what it warns of. */
 export const ELITES = {
   gilt: { name: 'Gilded', text: 'heavy shields', fit(e) { e.maxShield = Math.max(60, e.maxShield * 3); e.quad = [0, 0, 0, 0].fill(e.maxShield / 4); e.shield = e.maxShield; } },
+  lancer: { name: 'Lancer', text: 'shoots from two kilometres', fit(e, rng) { e.lance = createLance(rng); e.gun = null; e.missiles = 0; } },
   cinder: { name: 'Cinder', text: 'goes up like a warhead', fit(e) { e.volatile = true; } },
   wraith: {
     name: 'Wraith', text: 'half again as fast', fit(e) {
@@ -49,7 +51,7 @@ export const SURVIVAL = defineMission({
   *script(m) {
     const w = m.world, p = w.player;
     // The daily run's condition (daily.js) bends some of the rules.
-    const { elitesFrom = 6, swarmEvery = 3, aceEvery = 5, salvage = 0.16, oil = 0, fit = null } = w.missionDef.condition ?? {};
+    const { elitesFrom = 6, swarmEvery = 3, aceEvery = 5, salvage = 0.16, oil = 0, elite: only = null, fit = null } = w.missionDef.condition ?? {};
     if (fit) { p.base = fit(p.base); refit(w); p.shield = Math.min(p.shield, p.maxShield); }
     const hostilesLeft = () => w.entities.some(e => e.team === 1 && e.alive);
     m.on('shipKilled', ev => {
@@ -72,15 +74,17 @@ export const SURVIVAL = defineMission({
       const n = waveSize(w.wave), tenth = w.wave % 10 === 0;
       const points = spawnPoints(w.rng, p.ship.pos, forward([0, 0, 0], p.ship), n);
       const toward = pos => normalize([0, 0, 0], sub([0, 0, 0], p.ship.pos, pos));
-      const tough = 1 + 0.07 * Math.max(0, w.wave - 8);
+      // Compounding, because the player's upgrades compound too: a run has to end.
+      const tough = 1.1 ** Math.max(0, w.wave - 6), sharp = 1.12 ** Math.max(0, w.wave - 5);
       let elites = 0;
       const enter = (cls, pos, o = {}) => {
-        const elite = !o.name && cls !== 'mite' && cls !== 'warden' && w.wave >= elitesFrom && w.rng.next() < Math.min(0.5, 0.06 * (w.wave - elitesFrom + 2)) ? w.rng.pick(ELITE_KEYS) : null;
+        const elite = !o.name && cls !== 'mite' && cls !== 'warden' && w.wave >= elitesFrom && w.rng.next() < Math.min(0.5, 0.06 * (w.wave - elitesFrom + 2)) ? only ?? w.rng.pick(ELITE_KEYS) : null;
         const e = m.spawn(cls, {
           team: 1, pos, forward: toward(pos), throttle: 0.8, tags: ['wave'], hullScale: tough,
           ...(elite ? { tint: elite, name: `${ELITES[elite].name} ${cls === 'talon' ? 'Talon' : 'Thorn'}` } : {}), ...o,
         });
-        if (elite) { e.elite = elite; ELITES[elite].fit(e); elites++; }
+        if (e.gun && sharp > 1) e.gun.params = { ...e.gun.params, damage: e.gun.params.damage * sharp };
+        if (elite) { e.elite = elite; ELITES[elite].fit(e, w.rng); elites++; }
         return e;
       };
       // A Warden wave brings the corvette and half the fighters.

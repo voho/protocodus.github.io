@@ -204,6 +204,7 @@ export function createAudio(volume = 0.8) {
       case 'fire':
         if (e.turret) { play(e.weapon === 'tailgun' ? 'cannon' : 'turret', { pos: e.pos, vel: e.vel, gain: e.weapon === 'tailgun' ? 0.22 : 0.5, rate: e.weapon === 'tailgun' ? 1.25 : 1, ref: e.weapon === 'tailgun' ? 20 : 60 }); break; }
         if (e.team === 0 && e.player) play(PLAYER_GUNS[e.weapon] ?? 'cannon', { pos: e.pos, gain: 0.3, rate: GUN_PITCH[e.weapon] ?? 1, ref: 20 });
+        else if (e.weapon === 'lance') play('driver', { pos: e.pos, vel: velocityOf(world, e.shipId), gain: 1, rate: 0.8, ref: 300, echoed: 0.4 });
         else play(e.team === 0 ? 'cannon' : 'enemyCannon', { pos: e.pos, vel: velocityOf(world, e.shipId), gain: e.team === 0 ? 0.32 : 0.5, ref: 40 });
         break;
       case 'missileLaunch':
@@ -260,7 +261,8 @@ export function createAudio(volume = 0.8) {
       case 'hatch': play('rockBreak', { pos: e.pos, gain: 1, rate: 0.6, ref: 120 }); break;
       case 'impact': play('bigExplosion', { pos: e.pos, gain: 1.2, rate: 1.3, ref: 400 }); break;
       case 'jump': play('jump', { gain: 1 }); break;
-      case 'decoys': play('flares', { gain: 0.75 }); break;
+      case 'decoys': play('flares', e.id === p?.id ? { gain: 0.75 } : { pos: e.pos, gain: 0.8, ref: 90 }); break;
+      case 'lanceCharge': play('beamCharge', { pos: e.pos, gain: e.targetId === p?.id ? 0.9 : 0.5, rate: 2.2, ref: 500 }); break;
       case 'graze': play('graze', { pos: e.pos, gain: 0.8, ref: 14 }); break;
       case 'arc': play('arc', { pos: e.to, gain: 0.7, ref: 70 }); break;
       case 'power': play('power', { gain: 0.45, rate: e.to === 'guns' ? 1.2 : e.to === 'engines' ? 1 : e.to === 'shields' ? 0.84 : 0.7, bus: cockpit }); break;
