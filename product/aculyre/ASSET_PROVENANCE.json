@@ -188,19 +188,19 @@
   "style": "realistic: generated wood, instrument and corner layers recorded in Examples/Aculyre/Design/Shop/realistic/layers.json"
  },
  "development_panels": {
-  "reviewed": "2026-12-18",
-  "build_version": "1.0.0f3",
-  "version_on_panel": "1.0.0f3",
+  "reviewed": "2026-12-24",
+  "build_version": "1.0.6f1",
+  "version_on_panel": "1.0.6f1",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "515a5674b036a1cf2a874bec0bab8c37e927444e",
-  "note": "The 1.0.0f3 panels in dist/ on Rack origin/main (515a5674b), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
+  "source_commit": "12772a52aec0b3208aeaac0474549cab89e08617",
+  "note": "The panels in dist/ on Rack origin/main (12772a52a), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
   "assets": [
    {
     "file": "aculyre-rack-front.webp",
-    "sha256": "a0a67e4be336b04c1eef0059ffb1b7775c1017abddd4ee01029c4c091ccf81ba",
+    "sha256": "04c06978b19839494fdd8dfd57399dfe0768a5accb7624ededd002a5080117d0",
     "source": "dist/Aculyre_Front.png",
-    "source_sha256": "4c49ea17f5ca5c5501184fc3a2b271bde984c9b1c0e76b4f0d53b880d7101f01",
+    "source_sha256": "bf65a6ef9f0fc82ada90253955c1c9f3ef0edddcb7c033a7953baa92788e311b",
     "pixels": [
      1508,
      966
@@ -208,9 +208,9 @@
    },
    {
     "file": "aculyre-rack-rear.webp",
-    "sha256": "0966e7f252222a7d86b75ac34249cb4dd4cfc9191ba50db081c7ef60daa60e9c",
+    "sha256": "003ca588a3427fbed1d1b1b89f62e10d8238bad73f4393b86cb42cebd6196551",
     "source": "dist/Aculyre_Back.png",
-    "source_sha256": "6798d83de2136c90397c530536e1d74cdaa3efe1994a54d7afa76139fa573f52",
+    "source_sha256": "dac8f6860694b5e5bf1d8715084aaa932766fac6eda5102d3193fba245b7f558",
     "pixels": [
      1508,
      966
@@ -218,8 +218,9 @@
    }
   ],
   "earlier": {
-   "version_on_panel": "0.13.23f1",
-   "source_commit": "0675b16c910c7f5a556ddf25926da89c16d23825"
+   "build_version": "1.0.0f3",
+   "version_on_panel": "1.0.0f3",
+   "source_commit": "515a5674b036a1cf2a874bec0bab8c37e927444e"
   }
  },
  "earlier_publication_check": {

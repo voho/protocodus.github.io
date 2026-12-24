@@ -2,19 +2,19 @@
   "product": "Fluxor",
   "availability": "in_development",
   "development_panels": {
-    "reviewed": "2026-12-23",
-    "build_version": "1.1.1f1",
-    "version_on_panel": "1.1.1f1",
+    "reviewed": "2026-12-24",
+    "build_version": "1.5.3f1",
+    "version_on_panel": "1.5.3f1",
     "source_repository": "protocodus/reason-rack-extensions",
     "source_branch": "main",
-    "source_commit": "e8ea3201f6da31b9ab74d69240d49d13f12347d0",
-    "note": "Panel renders from the SDK 5 release candidate at two pixels per logical unit. The front shows the 2× factory setting in Init Rattle Orbit with representative meter and display readings. Both images use cwebp 1.6.0 at quality 92 and method 6.",
+    "source_commit": "12772a52aec0b3208aeaac0474549cab89e08617",
+    "note": "The panels in dist/ on Rack origin/main (12772a52a), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
     "assets": [
       {
         "file": "fluxor-rack-front.webp",
-        "sha256": "4a0bab9e7629842e582c33176256186a656018987245cc9b1333965e74d72e9c",
+        "sha256": "1dc6cac59e6fed308e0d10a56298ad01915b04f4be91a9d2a98a271ddd74604c",
         "source": "dist/Fluxor_Front.png",
-        "source_sha256": "c0604c37385fc388c079c022f75da30cb2eb25ae3440b8dff0952166cf84d96f",
+        "source_sha256": "5a432f1e9249179bac8dd2e871979059671aabb591391b8bd3724f9bcd3b1b62",
         "pixels": [
           1508,
           690
@@ -22,32 +22,36 @@
       },
       {
         "file": "fluxor-rack-rear.webp",
-        "sha256": "ee565cd0b539141e02119cd2773274826e053a17e0bb05c7eb2464a11339e9b6",
+        "sha256": "6ea8389a9d63a2bfe70622105d761d29eeec562f62607a23f25f5275a7493880",
         "source": "dist/Fluxor_Back.png",
-        "source_sha256": "511f79c56d05280d9152769819cc8e70d34436b7431fe9c75f72629b7b5680bf",
+        "source_sha256": "e766f176e4d2c78ab608f3cbd5269c55a5babb184f690730e3c4bbc0b53b07d2",
         "pixels": [
           1508,
           690
         ]
       }
-    ]
+    ],
+    "earlier": {
+      "build_version": "1.1.1f1",
+      "version_on_panel": "1.1.1f1",
+      "source_commit": "e8ea3201f6da31b9ab74d69240d49d13f12347d0"
+    }
   },
   "cover": {
     "file": "Fluxor_Thumbnail_800.png",
-    "sha256": "75c3e6878619c7fdee3b943bc9b62a1db7eb26807225534f4b7dad4b9b25bac3",
+    "sha256": "6ef5c534dd90a3b6058b59fec7d55c3057cccf5be8f604d6eef4062951be315b",
     "source": "dist/Fluxor_Thumbnail_800.png",
-    "source_sha256": "75c3e6878619c7fdee3b943bc9b62a1db7eb26807225534f4b7dad4b9b25bac3",
+    "source_sha256": "6ef5c534dd90a3b6058b59fec7d55c3057cccf5be8f604d6eef4062951be315b",
     "pixels": [
       800,
       800
     ],
-    "source_commit": "e8ea3201f6da31b9ab74d69240d49d13f12347d0",
+    "source_commit": "12772a52aec0b3208aeaac0474549cab89e08617",
     "note": "The development cover copied unchanged from Rack main."
   },
   "feature_sources": [
     "Examples/Fluxor/README.md",
     "Examples/Fluxor/CHANGELOG.md",
-    "Examples/Fluxor/Docs/validation/1.1.1f1.md",
     "dist/Fluxor-SHOP.md"
   ]
 }

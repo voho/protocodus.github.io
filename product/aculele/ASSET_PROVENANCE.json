@@ -160,28 +160,39 @@
   "style": "realistic: generated wood, instrument and corner layers recorded in Examples/Aculele/Design/Shop/realistic/layers.json"
  },
  "development_panels": {
-  "reviewed": "2026-12-18",
-  "build_version": "1.0.0f2",
-  "version_on_panel": "1.0.0f2",
+  "reviewed": "2026-12-24",
+  "build_version": "1.0.5f1",
+  "version_on_panel": "1.0.5f1",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "515a5674b036a1cf2a874bec0bab8c37e927444e",
-  "note": "The 1.0.0f2 panels in dist/ on Rack origin/main (515a5674b), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
+  "source_commit": "12772a52aec0b3208aeaac0474549cab89e08617",
+  "note": "The panels in dist/ on Rack origin/main (12772a52a), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
   "assets": [
    {
-    "file": "aculele-rack-rear.webp",
-    "sha256": "ff013cce61c67e8aecdea8fd15993644f3683c47703492ac374b0a0f610b97a6",
-    "source": "dist/Aculele_Back.png",
-    "source_sha256": "e077446a484d5f9567ca42fa51436cab4ccd62f1c452a1ec20d1dedd9b5135b3",
+    "file": "aculele-rack-front.webp",
+    "sha256": "bce9a77ac2dad8b6f273a88258f8c91a11b1f86bcce15801c8a744f129fdde31",
+    "source": "dist/Aculele_Front.png",
+    "source_sha256": "240f25a9d773e68d14283606b50b522dbfcfc5de293e41440441892a7c538546",
     "pixels": [
-     754,
-     621
+     1508,
+     1242
+    ]
+   },
+   {
+    "file": "aculele-rack-rear.webp",
+    "sha256": "c1d3fde4ed367e953099313c3f26d91f2c1fc63eadd6bb5eedcb1f17f5734fc2",
+    "source": "dist/Aculele_Back.png",
+    "source_sha256": "fc1e24fdc8eeeb352851e433425c75d84e59d2c06a465e885383c9285044def8",
+    "pixels": [
+     1508,
+     1242
     ]
    }
   ],
   "earlier": {
-   "version_on_panel": "0.4.76f1",
-   "source_commit": "0675b16c910c7f5a556ddf25926da89c16d23825"
+   "build_version": "1.0.0f2",
+   "version_on_panel": "1.0.0f2",
+   "source_commit": "515a5674b036a1cf2a874bec0bab8c37e927444e"
   }
  },
  "earlier_publication_check": {
