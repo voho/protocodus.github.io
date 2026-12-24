@@ -7,22 +7,23 @@ import { encounterSeed } from './encounters.js';
 export const STRIKE_WARNING = 1.5;
 export const STRIKE_RADIUS = 88;
 const STRIKES = Object.freeze({
-  3: { kind: 'lightning', name: 'Tropical storm' }, 5: { kind: 'eruption', name: 'Gas eruptions' },
+  3: { kind: 'lightning', name: 'Lightning storm' }, 5: { kind: 'eruption', name: 'Gas eruptions' },
   6: { kind: 'eruption', name: 'Magma eruptions' }, 7: { kind: 'lightning', name: 'Grid discharge' },
   8: { kind: 'rift', name: 'Spore rifts' }, 9: { kind: 'rift', name: 'Void rifts' },
 });
 const INTERVAL = 9, SPACING = STRIKE_RADIUS * 2.4;
 
-export const strikesFor = level => STRIKES[environmentIndex(level)] || null;
+/** The sector's own hazard; a storm contract brings lightning where there is none. */
+export const strikesFor = (level, contract) => STRIKES[environmentIndex(level)] || (contract === 'storm' ? STRIKES[3] : null);
 
 /** Advance the strike clock; returns the circles of a new volley, or null. */
 export function scheduleStrikes(s, dt, pilot) {
-  const strike = strikesFor(s.level);
+  const strike = strikesFor(s.level, s.contract);
   // Only authored waves: rests, guardians, challenges and heavy scripted actors stay clear.
   if (!strike || !pilot || s.bossSpawned || !s.director || s.director.hold || s.director.state !== 'wave' || ['captor', 'midboss'].includes(s.director.kind)) return null;
   s.strikeClock = (s.strikeClock ?? 5) - dt;
   if (s.strikeClock > 0) return null;
-  s.strikeClock = INTERVAL;
+  s.strikeClock = s.contract === 'storm' ? INTERVAL / 2 : INTERVAL;
   const volley = s.strikeCount = (s.strikeCount || 0) + 1, seed = encounterSeed(s.level, s.salt, 1000 + volley);
   // One circle under the pilot, the others beside it with room to pass between.
   const turn = (seed % 628) / 100, circles = [{ x: pilot.x, y: pilot.y }];

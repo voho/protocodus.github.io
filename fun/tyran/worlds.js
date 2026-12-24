@@ -900,7 +900,7 @@ export class WorldRenderer {
     c.restore();
     if(this.ground){
       const m=c.getTransform(),unit=m.a||1;
-      this.ground.draw(strips,{x:view.x-MARGIN,width:this.mapWidth+MARGIN*2,stripHeight:TILE,viewWidth:c.canvas.width/unit,viewHeight:c.canvas.height/unit,
+      this.ground.draw(strips,{x:view.x-MARGIN,left:-MARGIN,width:this.mapWidth+MARGIN*2,stripHeight:TILE,viewWidth:c.canvas.width/unit,viewHeight:c.canvas.height/unit,
         shiftX:m.e/unit,shiftY:m.f/unit,time:motion?time:0,scroll,accent:this.world.accent,scale:this.detailScale});
     }
     // Altitude shadows now shade the complete ground, including tree canopies

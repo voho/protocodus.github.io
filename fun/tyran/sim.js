@@ -5,6 +5,7 @@ import { waveTactics, applyTactics, FORMATION_KINDS } from './tactics.js';
 import { createDirector, updateDirector, enemyGoal, isDormant, startChallenge, updateChallenge, tractorReach, startDive, DIVE_LOOP, ENCOUNTER_WAVE } from './waves.js';
 import { OBJECTIVES, objectiveMet, objectiveReward, sectorRank, RANK_BONUS } from './objectives.js';
 import { applyRole, roleScoreScale, roleCreditScale, roleCollisionDamage, healable, HAZARD_ROLES, MINE_LIFETIME, PHANTOM_CYCLE, PHANTOM_VISIBLE } from './roles.js';
+import { contractInfo, offerContracts } from './contracts.js';
 import { perkRank, normalizePerks, draftPerks } from './perks.js';
 import { scheduleStrikes, strikesFor, STRIKE_RADIUS } from './hazards.js';
 import { SIGNATURES, advanceSignature } from './guardians.js';
@@ -152,6 +153,14 @@ export const upgradeCost = (s, id) => Math.round(UPGRADES.find(u => u.id === id)
 export const shipStats = u => ({ hull: 120 + u.hull * 45, shield: 85 + u.shield * 38, recharge: 10 + u.recharge * 5, delay: Math.max(.8, 3.2 - u.recharge * .35), damage: 13 + u.weapon * 6,
   energy: 100, energyRecharge: 18 + u.recharge * 3, energyDelay: Math.max(.4, 1 - u.recharge * .1),
   mass: 1 + u.hull * .055 + u.weapon * .018 + u.shield * .014 + u.recharge * .008 });
+
+/** Ship systems for this sector, after its contract. */
+export function flightStats(s) {
+  const stats = shipStats(s.upgrades);
+  if (s.contract === 'glass') stats.hull *= .5;
+  if (s.contract === 'drained') stats.recharge = 0;
+  return stats;
+}
 
 // Support equipment sold in the shop between sectors.
 export const SUPPLIES = [
@@ -381,7 +390,7 @@ export function createCampaign(level = 0, checkpoint = null, difficulty = 'easy'
     events: [], kills: 0, destroyed: 0, totalKills: 0, combo: 0, comboTime: 0, comboDamage: 1, comboBlast: 1, comboLabel: '',
     weapon: 'pulse', formations: [], nextEnemyId: 1, nextFormationId: 1, formationTimer: 11,
     bossSpawned: false, bossDefeated: false, bossDeathTime: 0, spawnTimer: 1, showcase: 0,
-    primary: 'pulse', secondary: 'plasma', owned: ['pulse'], lives: START_LIVES, livesBought: 0, nextLife: FIRST_EXTRA_LIFE, perks: {}, draft: [],
+    primary: 'pulse', secondary: 'plasma', owned: ['pulse'], lives: START_LIVES, livesBought: 0, nextLife: FIRST_EXTRA_LIFE, perks: {}, draft: [], contract: null, offers: [],
     gauntlet: checkpoint?.gauntlet ? { time: checkpoint.gauntlet.time + checkpoint.time } : null,
   };
   let carry = { power: 0, drones: 0, bombs: START_BOMBS };
@@ -395,6 +404,7 @@ export function createCampaign(level = 0, checkpoint = null, difficulty = 'easy'
     state.primary = state.owned.includes(checkpoint.primary) ? checkpoint.primary : 'pulse';
     state.secondary = state.owned.includes(checkpoint.secondary) ? checkpoint.secondary : 'plasma';
     state.perks = normalizePerks(checkpoint.perks);
+    state.contract = contractInfo(checkpoint.contract)?.id || null;
     state.livesBought = clamp(Math.floor(Number(checkpoint.livesBought) || 0), 0, 20);
     state.nextLife = nextLifeAfterScore(state.score, checkpoint.nextLife);
     // A retry continues with at least the starting reserve and nova stock.
@@ -421,11 +431,11 @@ export function beginLevel(s, level) {
   s.salt = Number.isFinite(s.salt) ? s.salt >>> 0 : 0;
   s.director = createDirector(s.level, s.salt); s.hive = { age: 0 }; s.squadrons = []; s.nextSquadId = 1;
   if (s.gauntlet) Object.assign(s.director, { wave: s.director.plan.length - 1, encounters: [], objectives: [] });
-  s.challenge = null; s.beams = []; s.strikes = []; s.strikeClock = 5; s.strikeCount = 0; s.respawn = 0; s.stats = newStats(); s.checkpoint = null; s.perks = s.perks || {}; s.draft = [];
+  s.challenge = null; s.beams = []; s.strikes = []; s.strikeClock = 5; s.strikeCount = 0; s.respawn = 0; s.stats = newStats(); s.checkpoint = null; s.perks = s.perks || {}; s.draft = []; s.offers = [];
   s.primary = normalizePrimary(s.primary); s.secondary = normalizeSecondary(s.secondary); s.owned = s.owned?.length ? s.owned : ['pulse'];
   s.lives = clamp(Number.isFinite(s.lives) ? s.lives : START_LIVES, 0, MAX_LIVES);
   s.nextLife = s.nextLife || FIRST_EXTRA_LIFE; s.livesBought = s.livesBought || 0;
-  const stats = shipStats(s.upgrades);
+  const stats = flightStats(s);
   const x = s.width * .5, y = s.height * .68;
   const drones = clamp(Math.floor(previous.drones || 0), 0, MAX_DRONES);
   s.players = [{ id: 0, weapon, x, y, px: x, py: y, vx: 0, vy: 0, blastVx: 0, blastVy: 0, mass: stats.mass, thrust: .9, radius: 17, hull: stats.hull, shield: stats.shield, maxHull: stats.hull, maxShield: stats.shield, fire: 0, fireEnergy: stats.energy, fireEnergyDelay: 0, fireEnergyLocked: false, shieldFireDelay: 0, hurt: 0, lastHit: -10, alive: true, rapidFireTime: 0, invulnerableTime: 0,
@@ -478,7 +488,7 @@ export function spawnEnemy(s, type, x, y = -100) {
   // Guardians grow each sector without turning the late campaign into a
   // damage sponge; the open-core rhythm supplies the challenge instead.
   // Guardians carry extra armor because power cores and drones multiply player fire.
-  const hp = spec.hp * (1 + combatTier(s.level) * (boss ? .08 : .24)) * (boss ? 1.8 : 1) * cycleScale(s.level, .22) * difficultyProfile(s.difficulty).health;
+  const hp = spec.hp * (1 + combatTier(s.level) * (boss ? .08 : .24)) * (boss ? 1.8 : 1) * cycleScale(s.level, .22) * difficultyProfile(s.difficulty).health * (s.contract === 'veterans' ? 1.35 : 1);
   const e = { id: s.nextEnemyId++, type, x: x ?? rand(100, s.width - 100), y, originX: x ?? s.width / 2, vx: 0, vy: boss ? 0 : spec.speed,
     blastVx: 0, blastVy: 0, mass: .55 + (spec.radius / 18) ** 1.4 * .5, thrust: boss ? 1.05 : .85,
     hp, maxHp: hp, radius: spec.radius, speed: spec.speed, age: 0, fire: boss ? 2 : rand(.8, 2.4), phase: 0, hurt: 0, seed: rand(0, 10), dead: false, boss, warning: 0,
@@ -712,7 +722,7 @@ function collapseWell(s, b, environmentHit) {
 function hostileShot(s, e, angle, speed = 220, radius = 5, origin = null) {
   if (s.hostileCount >= MAX_HOSTILE_BULLETS) return;
   const difficulty = difficultyProfile(s.difficulty);
-  speed *= difficulty.shotSpeed;
+  speed *= difficulty.shotSpeed * (s.contract === 'barrage' ? 1.25 : 1);
   const sizeRatio = clamp(e.radius / 110, .08, 1);
   const bulletRadius = clamp((Number(radius) || 5) * (.42 + sizeRatio * .72), 2.2, e.boss ? 8.4 : 6.4);
   // Later sectors hit harder so upgraded hulls still respect incoming fire.
@@ -1270,7 +1280,7 @@ export function hurtPlayer(s, p, damage, kind = 'energy') {
 }
 
 function respawn(s, p) {
-  const stats = shipStats(s.upgrades), x = s.width * .5, y = s.height * .8;
+  const stats = flightStats(s), x = s.width * .5, y = s.height * .8;
   s.lives--;
   Object.assign(p, { alive: true, hull: stats.hull, shield: stats.shield, maxHull: stats.hull, maxShield: stats.shield, x, y, px: x, py: y, vx: 0, vy: 0, blastVx: 0, blastVy: 0,
     hurt: 0, guard: RESPAWN_GUARD, fire: .2, fireEnergy: stats.energy, fireEnergyDelay: 0, fireEnergyLocked: false, shieldFireDelay: 0, bombs: Math.max(p.bombs || 0, 2), lastHit: s.time });
@@ -1480,8 +1490,10 @@ function finishSector(s) {
   s.credits += bonus + rankBonus; s.score += Math.round(2500 * (combatTier(s.level) + 1) * rewardScale);
   if (s.gauntlet) s.gauntlet.time += s.time;
   if (s.gauntlet && s.level + 1 >= GAUNTLET_GUARDIANS) { s.status = 'victory'; s.events.push({ type: 'victory' }); return; }
-  s.status = 'hangar'; s.draft = draftPerks(s);
-  s.events.push({ type: s.status, bonus: bonus + rankBonus, rank: rank.grade, rankBonus });
+  const contractPay = Math.round(bonus * (contractInfo(s.contract)?.pay || 0));
+  s.credits += contractPay; s.contract = null;
+  s.status = 'hangar'; s.draft = draftPerks(s); s.offers = s.gauntlet ? [] : offerContracts(s);
+  s.events.push({ type: s.status, bonus: bonus + rankBonus + contractPay, rank: rank.grade, rankBonus });
 }
 
 /** Restart a lost flight at its checkpoint; objectives already paid stay paid. */
@@ -1595,7 +1607,7 @@ function updateStrikes(s, dt, pilot) {
   const volley = scheduleStrikes(s, dt, pilot);
   if (volley) {
     s.strikes.push(...volley);
-    s.events.push({ type: 'strike-warning', kind: volley[0].kind, name: strikesFor(s.level).name, first: s.strikeCount === 1, x: volley[0].x, y: volley[0].y });
+    s.events.push({ type: 'strike-warning', kind: volley[0].kind, name: strikesFor(s.level, s.contract).name, first: s.strikeCount === 1, x: volley[0].x, y: volley[0].y });
   }
   if (!s.strikes?.length) return;
   for (const strike of s.strikes) {
@@ -1622,7 +1634,7 @@ export function update(s, dt, input = [], environmentHit = null) {
     s.comboTime -= dt;
     if (s.comboTime <= 0) resetCombo(s, true);
   }
-  const stats = shipStats(s.upgrades);
+  const stats = flightStats(s);
   for (const p of s.players) {
     p.px = p.x; p.py = p.y;
     p.hurt = Math.max(0, p.hurt - dt);
@@ -1649,7 +1661,7 @@ export function update(s, dt, input = [], environmentHit = null) {
     p.fireEnergy = Math.min(stats.energy, p.fireEnergy + stats.energyRecharge * rechargeTime);
     if (p.fireEnergyLocked && p.fireEnergy >= SECONDARY_RESTART_ENERGY) p.fireEnergyLocked = false;
     // Nova charges trigger on a fresh press only.
-    if (controls.bomb && !p.bombHeld && p.bombs > 0) detonateNova(s, p);
+    if (controls.bomb && !p.bombHeld && p.bombs > 0 && s.contract !== 'silent') detonateNova(s, p);
     if (p.bombHeld !== undefined || controls.bomb) p.bombHeld = !!controls.bomb;
     const fireWasCooling = p.fire > 0, secondaryCost = secondaryById.get(s.secondary).energyCost;
     if (p.beam) p.beam = Math.max(0, p.beam - dt);

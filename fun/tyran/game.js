@@ -5,6 +5,7 @@ import { createCampaign, beginLevel, update, buyUpgrade, upgradeCost, UPGRADES, 
   PRIMARIES, SECONDARIES, SUPPLIES, buyWeapon, buySupply, supplyCost, supplyStock, primaryStats, firingInterval, MAX_POWER, SHIELD_FIRING_RECHARGE, SHIELD_REST_RECHARGE, freshSalt,
   resumeFromCheckpoint, sectorClearBonus, choosePerk, dashCooldown, overdriveTime, OVERDRIVE_FULL, GAUNTLET } from './sim.js';
 import { PERKS, perkInfo, perkRank } from './perks.js';
+import { contractInfo, signContract } from './contracts.js';
 import { SIGNATURE_WARNING } from './guardians.js';
 import { STRIKE_WARNING, STRIKE_RADIUS } from './hazards.js';
 import { isDormant, createDirector, checkpointWave } from './waves.js';
@@ -460,8 +461,9 @@ function returnToMenu() {
 // Objectives with live progress for the pause screen.
 function renderObjectives() {
   const objectives = state?.director?.objectives || [];
-  $('pause-objectives').hidden = !objectives.length;
-  $('pause-objectives').innerHTML = objectives.map(objective => {
+  const contract = contractInfo(state?.contract);
+  $('pause-objectives').hidden = !objectives.length && !contract;
+  $('pause-objectives').innerHTML = (contract ? `<li><b aria-hidden="true">${contract.icon}</b><p><strong>Contract: ${contract.name}</strong> · ${contract.text}</p></li>` : '') + objectives.map(objective => {
     const final = OBJECTIVES[objective.kind].final, progress = objectiveProgress(state, objective);
     const status = objective.done ? 'Done' : final ? (objective.kind === 'precision' ? `${progress}%` : progress ? 'On track' : 'Missed') : `${Math.min(progress, objective.target)} / ${objective.target}`;
     return `<li class="${objective.done ? 'met' : ''}"><b aria-hidden="true">${objective.done ? '✓' : '○'}</b><p><strong>${OBJECTIVES[objective.kind].title}</strong> · ${objectiveLabel(objective)}</p><span>${status}</span></li>`;
@@ -534,7 +536,7 @@ function refreshHUD() {
   const pips = $('p1-power').children, power = pilot.power || 0;
   for (let i = 0; i < pips.length; i++) { pips[i].classList.toggle('on', i <= power); pips[i].classList.toggle('max', power >= MAX_POWER); }
   setAttribute($('p1-power'), 'aria-label', `${profile.name} · Power ${power + 1} of ${MAX_POWER + 1}`);
-  for (const [id, value] of [['p1-bombs', pilot.bombs || 0], ['p1-drones', pilot.drones || 0], ['p1-lives', state.lives || 0]]) {
+  for (const [id, value] of [['p1-bombs', state.contract === 'silent' ? '–' : pilot.bombs || 0], ['p1-drones', pilot.drones || 0], ['p1-lives', state.lives || 0]]) {
     const text = String(value), el = $(id);
     if (el.textContent !== text) { if (el.textContent) flash(el.parentElement); el.textContent = text; }
   }
@@ -692,7 +694,7 @@ function renderUpgrades() {
       : `${stats[u.id]} → ${upgraded[u.id]} ${u.id}`;
     return `<button class="upgrade-card" data-upgrade="${u.id}" data-analytics-cta="tyran_upgrade_${u.id}" data-analytics-action="buy_upgrade" ${maxed || state.credits < cost ? 'disabled' : ''}>${shopArtMarkup(`upgrade:${u.id}`)}<span class="upgrade-level">Mk ${String(level + 1).padStart(2, '0')} / ${String(MAX_UPGRADE + 1).padStart(2, '0')}</span><span class="upgrade-name">${u.name}</span><span class="upgrade-description">${u.subtitle}</span><span class="upgrade-preview">${maxed ? 'Maximum level' : preview}</span><span class="upgrade-pips" aria-hidden="true">${Array.from({ length: MAX_UPGRADE }, (_, i) => `<i class="${i < level ? 'filled' : ''}"></i>`).join('')}</span><span class="upgrade-cost">${maxed ? 'Fully upgraded' : `${number(cost)} credits <span aria-hidden="true">+</span>`}</span></button>`;
   }).join('');
-  renderWeapons(); renderSupplies(); renderPerks();
+  renderWeapons(); renderSupplies(); renderPerks(); renderContracts();
 }
 
 // One free modification per cleared sector, then the list of what is fitted.
@@ -707,6 +709,15 @@ function renderPerks() {
   setHidden($('perk-list'), !draft.length);
   $('perk-fitted').innerHTML = fitted.map(perk => `<li title="${perk.text}"><b aria-hidden="true">${perk.icon}</b> ${perk.name}${perk.max > 1 ? ` <small>${perkRank(state, perk.id)}</small>` : ''}</li>`).join('');
   setHidden($('perk-fitted'), !fitted.length);
+}
+
+function renderContracts() {
+  const offers = state.offers || [], bonus = sectorClearBonus(nextSector(state.level));
+  setHidden($('contract-rule'), !offers.length); setHidden($('contract-list'), !offers.length);
+  $('contract-list').innerHTML = offers.map(id => {
+    const contract = contractInfo(id), signed = state.contract === id;
+    return `<button type="button" class="upgrade-card perk-card" data-contract="${id}" data-analytics-cta="tyran_contract_${id}" data-analytics-action="sign_contract" aria-pressed="${signed}"><span class="perk-icon" aria-hidden="true">${contract.icon}</span><span class="upgrade-level">${signed ? 'Signed' : 'Pays'} +${number(Math.round(bonus * contract.pay))} credits</span><span class="upgrade-name">${contract.name}</span><span class="upgrade-description">${contract.text}</span></button>`;
+  }).join('');
 }
 
 function renderSupplies() {
@@ -1779,6 +1790,10 @@ $('perk-list').addEventListener('click', event => {
   const button = event.target.closest('[data-perk]'); if (!button || !state) return;
   if (choosePerk(state, button.dataset.perk)) { audio.effect('power'); refreshPurchasedControl(button); }
 });
+$('contract-list').addEventListener('click', event => {
+  const button = event.target.closest('[data-contract]'); if (!button || !state) return;
+  if (signContract(state, button.dataset.contract)) { audio.effect('weapon'); refreshPurchasedControl(button); }
+});
 $('supply-list').addEventListener('click', event => {
   const button = event.target.closest('[data-supply]'); if (!button || !state) return;
   if (buySupply(state, button.dataset.supply)) { audio.effect('upgrade'); refreshPurchasedControl(button); }
@@ -1789,7 +1804,7 @@ $('upgrade-list').addEventListener('click', event => {
 });
 function refreshPurchasedControl(button) {
   const container = $('hangar-screen'), index = interfaceControls(container).indexOf(button);
-  const kind = ['gun', 'supply', 'upgrade'].find(key => button.dataset[key]);
+  const kind = ['gun', 'supply', 'upgrade', 'contract'].find(key => button.dataset[key]);
   const selector = `[data-${kind}="${button.dataset[kind]}"]`;
   renderUpgrades(); autosave();
   const controls = interfaceControls(container), replacement = container.querySelector(selector);

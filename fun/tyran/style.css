@@ -495,7 +495,7 @@ body[data-scene=end] #end-screen{backdrop-filter:none}
   .pause-settings .touch-assist-toggle{min-height:44px}
 }
 .perk-list{grid-template-columns:repeat(3,minmax(0,1fr))}
-.perk-list .perk-card{display:block;padding:16px 14px;border-color:#ffd35c4d;background:#ffd35c0d}
+.perk-list .perk-card{display:flex;flex-direction:column;align-items:center;padding:16px 14px;border-color:#ffd35c4d;background:#ffd35c0d}
 .perk-card:hover{border-color:#ffd35ca6;background:#ffd35c1c}
 .perk-icon{display:block;margin-bottom:8px;font-size:24px;line-height:28px;color:#ffd98a}
 .perk-card .upgrade-level,.perk-card .upgrade-name,.perk-card .upgrade-description{display:block}
@@ -504,4 +504,8 @@ body[data-scene=end] #end-screen{backdrop-filter:none}
 .perk-fitted[hidden]{display:none}
 .perk-fitted li{padding:4px 9px;border:1px solid #ffd35c33;font-size:13px;color:#dfe8d3}
 .perk-fitted b{color:#ffd98a;font-weight:500}.perk-fitted small{color:#9db0a2}
+.contract-list .perk-card{border-color:#ff9e7d4d;background:#ff9e7d0d}
+.contract-list .perk-card:hover{border-color:#ff9e7da6;background:#ff9e7d1c}
+.contract-list .perk-card[aria-pressed=true]{border-color:#ff9e7d;background:#ff9e7d2e;box-shadow:inset 0 0 0 1px #ff9e7d}
+.contract-list .perk-icon{color:#ffb79c}
 @media(max-width:760px){.perk-list{grid-template-columns:1fr}}

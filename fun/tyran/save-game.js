@@ -1,6 +1,7 @@
 import { createCampaign, MAX_UPGRADE, shipStats, normalizeWeapon, FORMATIONS, SECONDARY_ENERGY_COST, SHIELD_FIRE_DELAY, ownedWeapons, normalizeSecondary, normalizePrimary,
   MAX_POWER, MAX_DRONES, MAX_BOMBS, MAX_LIVES, START_LIVES, START_BOMBS, FIRST_EXTRA_LIFE, nextLifeAfterScore, RESPAWN_DELAY, RESPAWN_GUARD, PICKUP_KINDS, sectorDuration, missionScrollSpeed, MAX_SCROLL_SPEED, STAT_KEYS, OVERDRIVE_FULL, DASH_TIME, DASH_PHASE, DASH_COOLDOWN } from './sim.js';
 import { normalizePerks, perkInfo } from './perks.js';
+import { contractInfo } from './contracts.js';
 import { createDirector, WAVE_KINDS, AI_MODES, PATHS } from './waves.js';
 import { normalizeDifficulty } from './difficulty.js';
 import { ROLES } from './roles.js';
@@ -176,6 +177,7 @@ function restoreState(raw) {
   state.secondary = state.owned.includes(raw.secondary) ? normalizeSecondary(raw.secondary) : 'plasma';
   state.perks = normalizePerks(raw.perks === undefined || object(raw.perks) ? raw.perks : invalid());
   state.draft = list(raw.draft, 3).filter(perkInfo);
+  state.contract = contractInfo(raw.contract)?.id || null; state.offers = list(raw.offers, 3).filter(contractInfo);
   state.lives = integer(raw.lives, START_LIVES, 0, MAX_LIVES);
   state.livesBought = integer(raw.livesBought, 0, 0, 20);
   state.nextLife = integer(raw.nextLife, FIRST_EXTRA_LIFE, FIRST_EXTRA_LIFE, Number.MAX_SAFE_INTEGER);

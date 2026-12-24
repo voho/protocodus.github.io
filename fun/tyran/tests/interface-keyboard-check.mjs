@@ -19,7 +19,7 @@ await page.addInitScript(() => {
     for (const callback of callbacks) callback(time);
   };
   window.__keyboardAdvance = count => { for (let i = 0; i < count; i++) __keyboardFrame(); };
-  window.__focusKey = el => el?.id || ['gun', 'supply', 'upgrade', 'perk'].map(key => el?.dataset?.[key] ? `${key}:${el.dataset[key]}` : '').find(Boolean) || '';
+  window.__focusKey = el => el?.id || ['gun', 'supply', 'upgrade', 'perk', 'contract'].map(key => el?.dataset?.[key] ? `${key}:${el.dataset[key]}` : '').find(Boolean) || '';
 });
 const active = () => page.evaluate(() => __focusKey(document.activeElement));
 const scene = () => page.evaluate(() => tyran.scene);

@@ -8,6 +8,7 @@
  *
  * Canvas 2D and software renderers keep the tile-based strips in worlds.js.
  */
+import { unit } from './tile-map.js';
 import { spriteCell, spriteRevision } from './sprite-assets.js';
 
 export const MAX_GROUND_LIGHTS = 8;
@@ -141,8 +142,8 @@ vec3 material(int layer,vec2 world){
 void main(){
  vec2 world=uOrigin+vec2(gl_FragCoord.x,uRows-gl_FragCoord.y)*uTexel,p=world/100.;
  bool built=uBiome==7||uBiome==9,space=uBiome==4||uBiome==9;
- vec2 f=field(world);float h=f.r,e=f.g,step=2.;
- vec2 slope=vec2(field(world+vec2(step,0.)).g-field(world-vec2(step,0.)).g,field(world+vec2(0.,step)).g-field(world-vec2(0.,step)).g)/(2.*step);
+ vec2 f=field(world);float h=f.r,e=f.g,reach=2.;
+ vec2 slope=vec2(field(world+vec2(reach,0.)).g-field(world-vec2(reach,0.)).g,field(world+vec2(0.,reach)).g-field(world-vec2(0.,reach)).g)/(2.*reach);
  // Most ground shows one or two materials; skip the ones that cannot reach here.
  vec3 m0=h<.33?material(0,world):vec3(0.),m1=h<.56?material(1,world):vec3(0.);
  vec3 m2=h>.32&&h<.80?material(2,world):m1,m3=h>.56?material(3,world):m2;
@@ -192,6 +193,21 @@ void main(){
   water*=mix(.6,1.,shade);
   color=mix(water,color,w1);mask=(1.-w1)*(.12+.88*depth);
  }
+ if(uBiome==7){
+  // Neon tubes trim the edges of some city blocks and light the paving beside them.
+  vec2 s=vec2(unit(uSeed,0,0)*6.,unit(uSeed,1,0)*8.);ivec2 block=ivec2(floor((p+s-vec2(3.,4.))/vec2(6.,8.)));
+  float pick=unit(uSeed^0x5e01u,block.x,block.y),off=abs(h-.63);
+  vec3 tube=pick<.32?vec3(.05,.85,1.):pick<.6?vec3(1.,.14,.72):vec3(1.,.55,.12);
+  color+=tube*(exp(-off*off*30000.)*.8+exp(-off*20.)*.3)*step(pick,.78);
+  // Painted lane marks down every street.
+  vec2 road=vec2(abs(mod(p.x+s.x,6.)-3.),abs(mod(p.y+s.y,8.)-4.));
+  float marks=max(step(road.x,.014)*step(.5,fract(p.y*1.6)),step(road.y,.014)*step(.5,fract(p.x*1.6)));
+  color+=vec3(.55,.62,.75)*marks*(1.-mask)*step(.5,road.x+road.y);
+ }else if(uBiome==9){
+  // Something burns under the plating: cracks glow through it.
+  float crack=abs(fbm(uSeed^0x6b0du,p*.9)),heat=smoothstep(.02,.2,fbm(uSeed^0x1f77u,p*.33)+.1);
+  color+=(vec3(.72,.05,.14)*exp(-crack*crack*52000.)+vec3(.5,.03,.12)*exp(-crack*30.)*.36)*heat*(1.-mask);
+ }
  float grain=unit(0x77u,int(gl_FragCoord.x),int(floor(world.y/uTexel)))-.5;
  outputColor=vec4(max(color*(1.+grain*.05),0.),mask);
 }`;
@@ -208,7 +224,7 @@ const DISPLAY_FRAGMENT = `#version 300 es
 precision highp float;precision highp int;
 uniform sampler2D uStrip;uniform sampler2D uNoise;uniform sampler2D uSky;
 uniform int uBiome;uniform float uTime;uniform vec2 uTexelUV;uniform float uScroll;
-uniform vec3 uAccent;uniform vec3 uWater;
+uniform vec3 uAccent;uniform vec3 uWater;uniform vec2 uStreet;
 uniform int uLightCount;uniform vec4 uLightAt[${MAX_GROUND_LIGHTS}];uniform vec3 uLightColor[${MAX_GROUND_LIGHTS}];
 in vec2 vUV;in vec2 vWorld;in vec2 vScreen;
 out vec4 outputColor;
@@ -251,6 +267,22 @@ vec3 space(){
  color+=vec3(.80,.88,1.)*bright*(1.1+.5*sin(uTime*2.+far.x))+vec3(1.,.9,.8)*star*.6;
  return color;
 }
+// One stream of hovering traffic: "across" is the distance from its lane, "along" the way it flies.
+vec3 stream(float across,float along,float id,vec3 tone){
+ float cell=floor(along/130.),pick=fract(sin(cell*127.1+id*311.7)*43758.5453);
+ if(pick<.42)return vec3(0.);
+ float d=along-(cell+.5+(pick-.7)*.5)*130.;
+ float tail=smoothstep(-34.,2.,d)*step(d,3.);
+ return tone*(tail*tail*exp(-across*across*.4)*.5+exp(-(across*across+d*d)*.014)*.3+exp(-(across*across+d*d)*.6)*.7);
+}
+vec3 traffic(){
+ vec2 p=vWorld+uStreet*100.;vec3 light=vec3(0.);
+ float x=mod(p.x,600.)-300.,y=mod(p.y,800.)-400.,avenue=floor(p.x/600.),street=floor(p.y/800.);
+ vec3 head=vec3(.75,.92,1.),rear=vec3(1.,.42,.1);
+ if(abs(x)<34.&&mod(avenue,3.)>.5)light+=stream(x-13.,p.y-uTime*150.,avenue,rear)+stream(x+13.,-p.y-uTime*170.,avenue+.4,head);
+ if(abs(y)<34.)light+=stream(y-13.,p.x-uTime*160.,street+.7,head)+stream(y+13.,-p.x-uTime*140.,street+.2,rear);
+ return light;
+}
 void main(){
  vec4 base=texture(uStrip,vUV);vec3 color=base.rgb;
  bool open=uBiome==4||uBiome==9;
@@ -259,6 +291,7 @@ void main(){
   else if(uBiome==6)color=mix(base.rgb,lava(base),smoothstep(.02,.3,base.a));
   else color=mix(base.rgb,water(base),smoothstep(.02,.12,base.a));
  }
+ if(uBiome==7)color+=traffic();
  if(uLightCount>0){
   // The baked picture doubles as a height hint, so relief facing a blast
   // catches its light.
@@ -392,6 +425,7 @@ export class GpuGround {
   setBiome(index, palette, colors, hash) {
     this.prepare();
     this.seed = (hash ^ Math.imul(index + 1, 0x632be5ab)) >>> 0; this.biome = index;
+    this.street = [unit(this.seed, 0, 0) * 6, unit(this.seed, 1, 0) * 8];
     const key = `${index}:${spriteRevision}`;
     if (key === this.materialKey) return;
     this.materialKey = key;
@@ -457,7 +491,7 @@ export class GpuGround {
   /** Screen-space lights for the next frame: { x, y, radius, color: [r,g,b] }, already scaled by intensity. */
   setLights(lights) { this.lights = lights; }
   /** Draw strips: entries are { strip, y } with y the strip's top in arena units. */
-  draw(strips, { x, width, stripHeight, viewWidth, viewHeight, time, scroll, shiftX, shiftY, accent, scale }) {
+  draw(strips, { x, left, width, stripHeight, viewWidth, viewHeight, time, scroll, shiftX, shiftY, accent, scale }) {
     if (!strips.length) return;
     const gpu = this.gpu, gl = gpu.gl, program = this.displayProgram, at = program.at;
     const count = Math.min(MAX_GROUND_LIGHTS, this.lights.length);
@@ -469,7 +503,7 @@ export class GpuGround {
     gpu.external(() => {
       gl.disable(gl.BLEND); gl.useProgram(program.program);
       gl.uniform2f(at.uSize, viewWidth, viewHeight); gl.uniform1i(at.uBiome, this.biome); gl.uniform1f(at.uTime, time % 3600); gl.uniform1f(at.uScroll, scroll);
-      gl.uniform3fv(at.uAccent, hex(accent)); gl.uniform1i(at.uLightCount, count);
+      gl.uniform3fv(at.uAccent, hex(accent)); gl.uniform1i(at.uLightCount, count); gl.uniform2fv(at.uStreet, this.street);
       if (count) { gl.uniform4fv(at.uLightAt, this.lightAt); gl.uniform3fv(at.uLightColor, this.lightColor); }
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.noise); gl.uniform1i(at.uNoise, 1);
       gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, this.sky); gl.uniform1i(at.uSky, 2);
@@ -478,7 +512,7 @@ export class GpuGround {
         gl.bindTexture(gl.TEXTURE_2D, strip.texture);
         gl.uniform2f(at.uTexelUV, scale / strip.width, scale / strip.height);
         gl.uniform4f(at.uRect, x + shiftX, y + shiftY, width, stripHeight + .5); gl.uniform4f(at.uSource, 0, 1, 1, -.5 / stripHeight);
-        gl.uniform4f(at.uWorldRect, 0, row * stripHeight, width, stripHeight + .5);
+        gl.uniform4f(at.uWorldRect, left, row * stripHeight, width, stripHeight + .5);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       }
     });

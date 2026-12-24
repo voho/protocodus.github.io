@@ -56,6 +56,7 @@
   <link rel="modulepreload" href="./structure-effects.js">
   <link rel="modulepreload" href="./tactics.js">
   <link rel="modulepreload" href="./terrain-sprites.js">
+  <link rel="modulepreload" href="./contracts.js">
   <link rel="modulepreload" href="./tile-map.js">
   <link rel="modulepreload" href="./touch-input.js">
   <link rel="modulepreload" href="./waves.js">
@@ -267,6 +268,8 @@
       <div id="supply-list" class="upgrade-list supply-list" aria-label="Support equipment"></div>
       <div class="hangar-rule"><span>Upgrades</span><span>Permanent this campaign</span></div>
       <div id="upgrade-list" class="upgrade-list"></div>
+      <div class="hangar-rule" id="contract-rule"><span>Contract for the next sector</span><span>Optional · paid when you clear it</span></div>
+      <div id="contract-list" class="upgrade-list perk-list contract-list" aria-label="Contracts for the next sector"></div>
       <div class="hangar-bottom"><p>Hull, shield and energy refill at launch. Equipment carries over.</p><button type="button" class="primary-button" id="next-button" data-analytics-cta="hangar_next_sector" data-analytics-action="next_sector">Next sector <span aria-hidden="true">→</span></button></div>
       <div class="hangar-save-bar">
         <p class="save-status" id="hangar-save-status" role="status">Purchases autosaved.</p>
@@ -333,6 +336,7 @@
         <p><strong>Checkpoints and ships.</strong> A mid-sector checkpoint allows a retry after defeat. Reserve ships keep you flying, at the cost of two power levels and a drone. Score milestones award extra ships.</p>
         <p><strong>Supplies.</strong> Destroy green-marked buildings for repairs, credits or bonuses. Trees, rocks and vegetation stay intact.</p>
         <p><strong>Field modifications.</strong> Every cleared sector offers three; take one, free. They last for the whole campaign and most can be fitted up to three times.</p>
+        <p><strong>Contracts.</strong> The shop offers three handicaps for the next sector, such as faster enemy fire or half your hull. Sign one, or none. It pays extra credits when you clear the sector, and a retry keeps it.</p>
         <p><strong>Hangar.</strong> Buy weapons, drones, nova charges, reserve ships and permanent upgrades. Fire rate and Fire power each offer six 2% steps. After ten worlds, keep your equipment and enter a harder cycle with greater rewards.</p>
         <p><strong>Saves.</strong> Campaigns autosave in this browser. Practice keeps your campaign save intact.</p>
       </section>

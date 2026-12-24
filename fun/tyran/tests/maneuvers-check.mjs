@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { createCampaign, update, spawnEnemy, killEnemy, hurtPlayer, choosePerk, beginLevel, buyWeapon, GAUNTLET, GAUNTLET_GUARDIANS, primaryStats, dashCooldown, overdriveTime, PRIMARIES, MAX_POWER, PLAYER_SPEED, DASH_TIME, OVERDRIVE_FULL, OVERDRIVE_SLOW } from '../sim.js';
+import { createCampaign, update, spawnEnemy, killEnemy, hurtPlayer, choosePerk, beginLevel, buyWeapon, sectorClearBonus, GAUNTLET, GAUNTLET_GUARDIANS, primaryStats, dashCooldown, overdriveTime, PRIMARIES, MAX_POWER, PLAYER_SPEED, DASH_TIME, OVERDRIVE_FULL, OVERDRIVE_SLOW } from '../sim.js';
+import { signContract } from '../contracts.js';
 import { PERKS, draftPerks, normalizePerks } from '../perks.js';
 import { SIGNATURES } from '../guardians.js';
 import { scheduleStrikes, strikesFor, STRIKE_WARNING, STRIKE_RADIUS } from '../hazards.js';
@@ -174,6 +175,27 @@ check('secondary guns are bought once, equipped and kept', () => {
   const saved = JSON.parse(serializeRun(s, {})), restored = restoreRun(JSON.stringify(saved)).state;
   assert.equal(restored.secondary, 'gravity'); assert.equal(restored.bullets.find(b => b.pull)?.absorbed, 0, 'a well in flight survives');
   saved.state.secondary = 'beam'; assert.equal(restoreRun(JSON.stringify(saved)).state.secondary, 'plasma', 'an unowned gun is not granted');
+});
+check('contracts bite in the next sector only and pay on the clear', () => {
+  const finish = contract => {
+    const s = createCampaign(1); s.contract = contract; const credits = s.credits;
+    s.director.hold = true; s.bossSpawned = true; killEnemy(s, spawnEnemy(s, 9, s.width / 2, 200)); const paid = s.credits;
+    for (let i = 0; i < 60 * 6 && s.status === 'playing'; i++) { s.players[0].hurt = 1; if (s.challenge) s.challenge.done = true; update(s, STEP, [{}]); }
+    assert.equal(s.status, 'hangar'); return { s, earned: s.credits - paid, credits };
+  };
+  const plain = finish(null), signed = finish('drained'), s = signed.s;
+  assert.equal(signed.earned - plain.earned, Math.round(sectorClearBonus(1) * 1.2)); assert.equal(s.contract, null, 'a paid contract is over');
+  assert.equal(new Set(s.offers).size, 3); assert(!signContract(s, 'nonsense'));
+  s.offers = ['glass', 'silent', 'veterans']; assert(signContract(s, 'glass')); assert(signContract(s, 'glass')); assert.equal(s.contract, null, 'choosing it again tears it up');
+  const saved = restoreRun(serializeRun(s, {})).state; assert.deepEqual(saved.offers, s.offers);
+  const hull = beginLevel(s, 2).players[0].maxHull; assert.equal(s.offers.length, 0);
+  const fly = id => { const state = createCampaign(2); state.contract = id; return beginLevel(state, 2); };
+  assert.equal(fly('glass').players[0].maxHull, hull / 2);
+  assert.equal(spawnEnemy(fly('veterans'), 1, 300, 200).maxHp.toFixed(3), (spawnEnemy(fly(null), 1, 300, 200).maxHp * 1.35).toFixed(3));
+  const silent = fly('silent'); silent.director = null; run(silent, STEP, { bomb: true }); assert(!silent.events.some(e => e.type === 'nova'));
+  const dry = fly('drained'); dry.director = null; dry.players[0].shield = 10; run(dry, 8); assert.equal(dry.players[0].shield, 10);
+  assert.equal(strikesFor(1), null); assert.equal(strikesFor(1, 'storm').kind, 'lightning');
+  assert.equal(createCampaign(2, fly('glass')).contract, 'glass', 'a retry keeps the contract');
 });
 check('the new flight state survives a save', () => {
   const s = createCampaign(2), p = s.players[0];
