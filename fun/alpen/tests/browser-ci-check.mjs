@@ -478,8 +478,8 @@ async function fixedWeather(page) {
     patch('  function update(dt) {', '  function update(dt) {\n    if (testStorm !== undefined) dt = 0;');
     patch('    const s = state.storm;', '    state.storm = testStorm ?? state.storm;\n    const s = state.storm;');
     patch('    return state;', '    if (testStorm !== undefined) state.flash = 0;\n    return state;');
-    patch('return { state, update, pin, release, triggerStorm };',
-      'return { state, update, pin, release, triggerStorm, check(tod, storm) { weatherClock = 0; stormCalled = -1; state.cloudX = state.cloudZ = state.cirrusX = state.cirrusZ = 0; testStorm = storm; frozen = tod; pinnedTod = tod; fogSettled = false; return update(0); } };');
+    patch('return { state, update, pin, release, triggerStorm, setPowder };',
+      'return { state, update, pin, release, triggerStorm, setPowder, check(tod, storm) { weatherClock = 0; stormCalled = -1; state.cloudX = state.cloudZ = state.cirrusX = state.cirrusZ = 0; testStorm = storm; frozen = tod; pinnedTod = tod; fogSettled = false; return update(0); } };');
     await route.fulfill({ response, body });
   });
 }

@@ -62,7 +62,7 @@ assert.equal(perfectPops, 1);
     const calls = [], jumps = [], pulses = [], launches = [];
     let perfect = 0;
     listeners.runInNewContext({
-      rider: r, game: { mode },
+      rider: r, game: { mode }, goal() {},
       audio: {
         jump(power) { jumps.push(power); calls.push('jump'); },
         perfectPop() { perfect++; calls.push('perfect'); },
