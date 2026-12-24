@@ -140,12 +140,30 @@
       </header>
       <div class="regions" data-regions></div>
       <footer class="map-foot">
-        <p><b>Free rivers</b> <span>You choose the budget. A wild river can bring any vehicle, any weather or a tall ship.</span></p>
+        <p><b>Free rivers</b> <span>You choose the budget.</span></p>
         <button type="button" class="btn btn-ghost" data-action="daily" data-daily data-analytics-cta="map_daily" data-analytics-action="daily">River of the day</button>
         <button type="button" class="btn btn-ghost" data-action="free" data-analytics-cta="map_free" data-analytics-action="new">Random river</button>
-        <button type="button" class="btn btn-ghost" data-action="wild" data-analytics-cta="map_wild" data-analytics-action="new">Wild river</button>
+        <button type="button" class="btn btn-ghost" data-action="wild" title="Any vehicle, any weather, sometimes a tall ship" data-analytics-cta="map_wild" data-analytics-action="new">Wild river</button>
+        <button type="button" class="btn btn-ghost" data-action="plan" data-analytics-cta="map_workshop" data-analytics-action="open_workshop">Make your own</button>
       </footer>
     </div>
+  </dialog>
+
+  <dialog data-dialog="plan" aria-labelledby="plan-title">
+    <form class="card plan" data-plan>
+      <button type="button" class="brief-close" data-action="close-plan" aria-label="Close the workshop" data-analytics-ignore><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+      <p class="eyebrow">Workshop</p>
+      <h2 id="plan-title">Make your own river</h2>
+      <fieldset><legend>Who crosses</legend><div class="chips" data-choice="vehicle"></div></fieldset>
+      <fieldset><legend><label for="plan-span">How wide</label> <output data-width for="plan-span"></output></legend><input id="plan-span" type="range" name="span" step="1" data-analytics-ignore></fieldset>
+      <fieldset><legend>In the water</legend><div class="chips" data-choice="middle"></div></fieldset>
+      <fieldset><legend>Weather</legend><div class="chips" data-choice="weather"></div></fieldset>
+      <fieldset><legend>Place</legend><div class="chips worlds" data-choice="theme"></div></fieldset>
+      <div class="card-actions">
+        <button type="submit" class="btn btn-primary" data-plan-go data-analytics-cta="workshop_make" data-analytics-action="new">Make this river</button>
+        <button type="button" class="btn btn-ghost" data-action="surprise" data-analytics-cta="workshop_surprise" data-analytics-action="surprise">Surprise me</button>
+      </div>
+    </form>
   </dialog>
 
   <dialog data-dialog="help" aria-labelledby="help-title">

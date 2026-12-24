@@ -251,8 +251,8 @@ body[data-theme="dunes"] { background: #0f1a3d; }
 body[data-theme="city"] { background: #0c1530; }
 body[data-theme="forest"] { --accent: #3f7fa8; background: #a9c0d6; }
 body[data-theme="sandstone"] { --accent: #7d5f9e; background: #b9c4d8; }
-body[data-theme="forest"] .btn-primary, body[data-theme="forest"] .segmented input:checked + span,
-body[data-theme="sandstone"] .btn-primary, body[data-theme="sandstone"] .segmented input:checked + span { color: #fff; }
+body[data-theme="forest"] .btn-primary, body[data-theme="forest"] .segmented input:checked + span, body[data-theme="forest"] .chips input:checked + span,
+body[data-theme="sandstone"] .btn-primary, body[data-theme="sandstone"] .segmented input:checked + span, body[data-theme="sandstone"] .chips input:checked + span { color: #fff; }
 body[data-ui="light"] {
   --accent-text: #8f5a00;
   --paper: #1d2530;
@@ -269,10 +269,10 @@ body[data-ui="light"] .meter { background: rgba(29, 37, 48, 0.12); }
 body[data-ui="light"] .card { background: linear-gradient(165deg, #ffffff, #f1f4f7); color: var(--paper); }
 body[data-ui="light"] dialog::backdrop { background: rgba(200, 215, 230, 0.45); }
 body[data-theme="snow"] { --accent: #2f8fd8; --accent-text: #2f8fd8; background: #a9d0f5; }
-body[data-theme="snow"] .btn-primary, body[data-theme="snow"] .segmented input:checked + span { color: #fff; }
+body[data-theme="snow"] .btn-primary, body[data-theme="snow"] .segmented input:checked + span, body[data-theme="snow"] .chips input:checked + span { color: #fff; }
 body[data-theme="snow"] .mat[aria-checked="true"] { background: rgba(47, 143, 216, 0.14); }
 body[data-theme="valley"] { --accent: #4b62c4; --accent-text: #4b62c4; background: #a9b6d2; }
-body[data-theme="valley"] .btn-primary, body[data-theme="valley"] .segmented input:checked + span { color: #fff; }
+body[data-theme="valley"] .btn-primary, body[data-theme="valley"] .segmented input:checked + span, body[data-theme="valley"] .chips input:checked + span { color: #fff; }
 body[data-theme="valley"] .mat[aria-checked="true"] { background: rgba(75, 98, 196, 0.14); }
 body[data-ui="light"] .loading { background: #e7f0f6; }
 
@@ -346,6 +346,27 @@ body:not(.journey) [data-journey-only], .journey [data-free-only] { display: non
 .map-foot { display: flex; align-items: center; gap: 10px; padding: 12px 18px 14px 24px; border-top: 1px solid var(--line); }
 .map-foot p { flex: 1; font-size: 0.88rem; }
 .map-foot b { color: var(--paper); font-weight: 600; }
+
+.plan { position: relative; width: min(94vw, 620px); padding-bottom: 0; }
+.plan .card-actions { position: sticky; bottom: 0; margin: 18px -26px 0; padding: 12px 26px 18px; background: #11151b; }
+body[data-ui="light"] .plan .card-actions { background: #f2f5f8; }
+body[data-ui="light"] .plan input[type="range"] { color-scheme: light; }
+.plan fieldset { min-width: 0; margin: 14px 0 0; padding: 0; border: 0; }
+.plan legend { margin-bottom: 7px; padding: 0; color: var(--paper); font-size: 0.92rem; font-weight: 600; }
+.plan output { color: var(--muted); font-weight: 500; }
+.plan input[type="range"] { width: 100%; height: 28px; margin: 0; accent-color: var(--accent); }
+.chips { display: flex; flex-wrap: wrap; gap: 7px; }
+.chips label { position: relative; }
+.chips input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.chips span { display: grid; place-items: center; min-height: 40px; padding: 0 14px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line); color: var(--paper); font-size: 0.92rem; }
+.chips input:checked + span { background: var(--accent); box-shadow: none; color: var(--ink); font-weight: 600; }
+.chips input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.chips input:disabled { cursor: default; }
+.chips input:disabled + span { opacity: 0.35; }
+.worlds { display: grid; grid-template-columns: repeat(auto-fill, minmax(68px, 1fr)); }
+.worlds span { min-height: 0; padding: 0; overflow: hidden; border-radius: 10px; }
+.worlds canvas { display: block; width: 100%; height: auto; }
+.worlds input:checked + span { background: none; outline: 3px solid var(--accent); outline-offset: 2px; }
 
 .postcard { position: relative; display: block; width: min(100%, 400px); margin: 0 auto 20px; padding: 0; border: 0; background: none; cursor: pointer; rotate: -1.5deg; transition: rotate 200ms var(--ease), scale 200ms var(--ease); }
 .postcard:hover, .postcard:focus-visible { rotate: 0deg; scale: 1.02; }

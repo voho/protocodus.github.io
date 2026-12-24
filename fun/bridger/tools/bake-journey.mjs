@@ -27,9 +27,8 @@ if (isMainThread) {
 } else {
   const { createRng } = await import('../../shared/rng.js');
   const { createSim, bridgeCost } = await import('../js/physics.js');
-  const { buildCost, design, strengthen, memberProblem, pairKey, startMembers } = await import('../js/mission.js');
+  const { bascule, buildCost, design, strengthen, memberProblem, pairKey, startMembers } = await import('../js/mission.js');
   const { LEVELS, levelTerrain, packDesign, SOLID } = await import('../js/journey.js');
-  const { bascule } = await import('./bascule.mjs');
 
   const drive = (mission, members) => {
     const sim = createSim(mission, members, mission.vehicle, { abortOnBreak: true });

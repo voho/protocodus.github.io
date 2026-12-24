@@ -6,6 +6,7 @@ import { VEHICLES, MATERIALS, bridgeCost, createSim, key } from '../js/physics.j
 import { buildCost, memberProblem, pairKey, roadDeck, startMembers } from '../js/mission.js';
 import { LEVELS, REGIONS, levelMission, starsFor } from '../js/journey.js';
 import { wildMission } from '../js/wild.js';
+import { CHOICES, fits, isWorkshop, parseWorkshop, prepareWorkshop, spanLimits, workshopMission, workshopSeed } from '../js/workshop.js';
 import { mirrorMember, moveJoint } from '../js/edit.js';
 
 assert.equal(LEVELS.length, 42);
@@ -79,4 +80,15 @@ for (const from of joints.values()) {
 assert.ok(moves > 0, 'some joints can move');
 assert.equal(memberProblem({ ...mission, materials: ['wood'] }, [], { a: [0, 0], b: [1, 1], mat: 'steel' }), 'material');
 assert.ok(MATERIALS.stone.tension < MATERIALS.stone.strength, 'stone is weak in tension');
+for (const [i, vehicle] of CHOICES.vehicle.entries()) {
+  const middle = CHOICES.middle[i % 4], weather = [CHOICES.weather[(i + 1) % 4], 'calm'].find((w) => fits({ vehicle, middle, weather: w }));
+  const river = { vehicle, middle, weather, span: spanLimits({ vehicle, middle })[1], theme: i }, seed = workshopSeed(river, 'abc');
+  assert.ok(isWorkshop(seed));
+  assert.deepEqual(parseWorkshop(seed), river, `${seed}: the link holds the choices`);
+  const own = workshopMission(prepareWorkshop(seed), 'hard');
+  assert.equal(own.lift != null, middle === 'ship');
+  assert.ok(own.pool.length > 0 && own.pool.every(({ members }) => legal(own, members) && createSim(own, members).run()), `${seed}: every hint works`);
+}
+for (const seed of ['v5-z60000abc', 'v5-660300abc', 'v5-1z0000abc', 'v5-1']) assert.equal(parseWorkshop(seed), null, `${seed} is no river`);
+
 console.log('Bridger Journey checks passed: 42 levels, each with proof for all three stars, and 80 wild rivers.');

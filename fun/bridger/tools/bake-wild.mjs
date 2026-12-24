@@ -6,11 +6,10 @@ import { availableParallelism } from 'node:os';
 import { Worker, isMainThread, parentPort } from 'node:worker_threads';
 import { createRng } from '../../shared/rng.js';
 import { bridgeCost, createSim } from '../js/physics.js';
-import { design, strengthen } from '../js/mission.js';
+import { bascule, design, strengthen } from '../js/mission.js';
 import { levelTerrain, packDesign, unpackDesign } from '../js/journey.js';
 import { DRAWBRIDGES, wildLevel } from '../js/wild.js';
 import old from '../js/wild-catalog.js';
-import { bascule } from './bascule.mjs';
 
 const SLOTS = DRAWBRIDGES + 48, KEPT = 6;
 

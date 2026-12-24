@@ -164,6 +164,18 @@ export async function checkJourney(browser, origin) {
     const wild = await page.evaluate(() => bridger.mission.seed);
     await page.click('[data-action="new"]:visible');
     await page.waitForFunction((seed) => bridger.mission.seed.startsWith('v4-') && bridger.mission.seed !== seed, wild);
+    // The workshop makes the river that was asked for, and its link brings it back.
+    await page.keyboard.press('j');
+    await page.click('[data-action="plan"]');
+    for (const [name, value] of [['vehicle', 'truck'], ['middle', 'island'], ['weather', 'snow'], ['theme', '7']]) await page.check(`[data-plan] input[name="${name}"][value="${value}"]`, { force: true });
+    await page.click('[data-plan-go]');
+    await page.waitForFunction(() => bridger.mission.seed.startsWith('v5-') && !document.querySelector('dialog[open]'));
+    const own = () => page.evaluate(() => [bridger.mission.vehicle, bridger.mission.feature?.kind, bridger.mission.hazard?.kind, document.body.dataset.theme, bridger.mission.budget]);
+    const made = await own();
+    assert.deepEqual(made.slice(0, 4), ['truck', 'island', 'snow', 'city']);
+    await page.reload();
+    await page.waitForSelector('body.ready');
+    assert.deepEqual(await own(), made);
     // Every control stays inside the window, with all six tools showing.
     for (const hash of ['#journey-24', '#medium-v3-abc12']) {
       await page.evaluate((value) => { location.hash = value; }, hash);

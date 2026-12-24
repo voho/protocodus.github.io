@@ -6,7 +6,9 @@ import { CELL, MATERIALS, VEHICLES, STEP, createSim, memberLength, key } from '.
 import { memberProblem, pairKey, isAnchor, jointAllowed, attachmentPoints, along, onMember, roadDeck, startMembers, isOld, buildCost, DESIGN_NAMES } from './mission.js';
 import { createView, draw, stressColor, anchorHalfSize, jointRadius, beamWidth, projectTestBridge } from './render.js';
 import { mirrorMember, mirrorPoint, moveJoint, designText, readDesign } from './edit.js';
-import { openSurvey, hasSurvey, newRiverSeed, dailySeed, levelOf } from './survey.js';
+import { openSurvey, hasSurvey, newRiverSeed, dailySeed, levelOf, reshape } from './survey.js';
+import { isWorkshop, workshopSeed } from './workshop.js';
+import { createPlanner } from './planner.js';
 import { LEVELS, REGIONS, SOLID, starsFor } from './journey.js';
 import { cleared, dailyStreak, nextLevel, progressOf, recordDaily, recordResult } from './progress.js';
 import { advice, nextBeam, stands } from './coach.js';
@@ -32,6 +34,7 @@ const status = $('[data-status]');
 const help = $('[data-dialog="help"]');
 const win = $('[data-dialog="win"]');
 const map = $('[data-dialog="map"]');
+const workshop = $('[data-dialog="plan"]'), planForm = $('[data-plan]');
 const brief = $('[data-brief]');
 const loadCard = $('[data-dialog="load"]');
 const confirmDialog = $('[data-dialog="confirm"]');
@@ -61,7 +64,7 @@ let recentSolutions = [], picture = null, opening = null;
 let pointer = null, hover = null, drag = null, focus = null;
 const camera = createCamera(), effects = createEffects();
 let settleTimer = 0, pace = 1, slow = 0, shake = 0, bolt = null, lastBolt = 0;
-let atlas = null;
+let atlas = null, planner = null;
 let toastTimer = 0, last = performance.now(), time = 0, frameId = null;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -86,7 +89,7 @@ function prepareAssets() {
 function fromHash() {
   const [river, design] = location.hash.slice(1).toLowerCase().split('~'), level = levelOf(river);
   if (level) return { difficulty: read('difficulty') || 'medium', seed: level.seed, design };
-  const match = /^(easy|medium|hard)-((?:v[234]-)?[a-z0-9]{3,16})$/.exec(river);
+  const match = /^(easy|medium|hard)-((?:v[2345]-)?[a-z0-9]{3,16})$/.exec(river);
   return match ? { difficulty: match[1], seed: match[2], design } : null;
 }
 
@@ -159,7 +162,7 @@ async function load(nextDifficulty, nextSeed, pushRiver = false, design = '') {
       peaks = new Map();
       started = false;
     }
-    const themeId = themeOverride || level?.theme || THEME_IDS[hashSeed(`${seed}:world`) % THEME_IDS.length];
+    const themeId = themeOverride || level?.theme || THEME_IDS[mission.theme] || THEME_IDS[hashSeed(`${seed}:world`) % THEME_IDS.length];
     theme = THEMES[themeId];
     document.body.dataset.theme = themeId;
     document.body.dataset.ui = theme.ui;
@@ -1126,7 +1129,7 @@ function frame(now) {
 /* ---------- controls ---------- */
 
 function newMission() {
-  load(difficulty, newRiverSeed(seed.startsWith('v4-')), true);
+  load(difficulty, isWorkshop(seed) ? reshape(seed) : newRiverSeed(seed.startsWith('v4-')), true);
 }
 
 function showSolution() {
@@ -1225,6 +1228,13 @@ const actions = {
   'close-map': () => map.close(),
   free: () => load(difficulty, newRiverSeed(), true),
   wild: () => load(difficulty, newRiverSeed(true), true),
+  plan: () => {
+    planner ??= createPlanner(planForm, read('workshop'));
+    map.close();
+    workshop.showModal();
+  },
+  'close-plan': () => workshop.close(),
+  surprise: () => planner.surprise(),
   daily: () => load(difficulty, dailySeed(), true),
   brief: () => { brief.hidden = true; },
   hint: () => showHint(),
@@ -1273,6 +1283,20 @@ document.addEventListener('click', (event) => {
     if (next === seed) map.close(); else load(difficulty, next, true);
   } else if (button.dataset.tool) setTool(button.dataset.tool);
   else actions[button.dataset.action]?.(button);
+});
+planForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (busy) return;
+  const go = $('[data-plan-go]'), label = go.textContent, river = workshopSeed(planner.read(), randomSeed().slice(0, 3));
+  // The proof can take a few seconds on a phone.
+  go.disabled = true;
+  go.textContent = 'Checking it can be crossed';
+  store('workshop', river);
+  await load(difficulty, river, true);
+  go.disabled = false;
+  go.textContent = label;
+  workshop.close();
+  if (seed === river) toast('Your river is ready. Press its name to copy a link for a friend.', false, 5200);
 });
 document.querySelectorAll('input[name="difficulty"]').forEach((radio) => radio.addEventListener('change', () => {
   // Same river, a different budget.
@@ -1360,7 +1384,7 @@ document.addEventListener('keydown', (event) => {
 help.addEventListener('click', () => sound.unlock(), { once: true });
 help.addEventListener('close', () => store('seen-help', '1'));
 loadCard.addEventListener('close', stopTest);
-for (const dialog of [help, confirmDialog, map]) dialog.addEventListener('close', () => {
+for (const dialog of [help, confirmDialog, map, workshop]) dialog.addEventListener('close', () => {
   last = performance.now();
   requestFrame();
 });
