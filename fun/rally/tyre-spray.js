@@ -84,6 +84,7 @@ export function makeTyreSpray(scene, car) {
   const darkEarthColor = new THREE.Color(0x9d835c);
   const mistColor = new THREE.Color(0xd7e3ec);
   const smokeColor = new THREE.Color(0xd2d4cf);
+  const snowColor = new THREE.Color(0xeef3fa);
   const wheelLocalZ = [car.frontZ, car.frontZ, car.frontZ + car.wheelbase, car.frontZ + car.wheelbase];
   const wheelSide = [-1, 1, -1, 1];
   const budgets = new Float32Array(4);
@@ -125,6 +126,17 @@ export function makeTyreSpray(scene, car) {
       p.drag = 1.55;
       p.strength = 0.18 + Math.min(0.11, intensity * 0.11);
       mistColor.toArray(shades, idx * 3);
+    } else if (kind === 4) {
+      // Powder that hangs behind the car
+      p.life = 0.7 + Math.random() * 0.8;
+      p.size = 0.2 + Math.random() * 0.2;
+      p.grow = 1.5;
+      p.vx = sn * speed * 0.2 + side * cs * (0.4 + Math.random() * 0.6);
+      p.vz = -cs * speed * 0.2 + side * sn * (0.4 + Math.random() * 0.6);
+      p.vy = 0.35 + Math.random() * 0.6 + intensity * 0.5;
+      p.drag = 1.2;
+      p.strength = 0.16 + Math.min(0.26, intensity * 0.24);
+      snowColor.toArray(shades, idx * 3);
     } else {
       // Dry tarmac tyre smoke
       p.life = 0.60 + Math.random() * 0.55;
@@ -155,7 +167,11 @@ export function makeTyreSpray(scene, car) {
       let kind = 0;
       let rate = 0;
       let intensity = 0;
-      if (wOff > 0.12 || landing > 0.35) {
+      if (weather.snow.value) {
+        kind = 4;
+        intensity = Math.max(wOff, wSlip, landing * 0.8);
+        rate = speed > 4 ? Math.min(40, speed * 0.7 + intensity * 18) : 0;
+      } else if (wOff > 0.12 || landing > 0.35) {
         kind = 1;
         intensity = Math.max(wOff, landing * 0.8);
         rate = speed > 3.5 ? Math.min(34, intensity * 14 + speed * 0.72) : landing > 0.4 ? 18 : 0;

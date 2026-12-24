@@ -76,7 +76,7 @@ export function crewInput(state, car, line, pace, out) {
 export function paceFor(skill, condition, car) {
   // The shortest car snaps round first, so its crew keeps more in hand.
   if (car.wheelbase < 2.4) skill *= 0.95;
-  const grip = condition.grip * (1 - 0.27 * condition.wet);
+  const grip = condition.grip * (1 - 0.27 * condition.wet) * (condition.snow ? 0.6 : 1);
   const sight = condition.id === 'night' ? 0.96 : condition.id === 'mist' ? 0.97 : 1;
   return { corner: 10.1 * grip * skill * sight, brake: 8.6 * grip * skill * sight, top: 60 * sight };
 }

@@ -1045,7 +1045,7 @@ export function createAudio() {
       const surface = state.surface || stage?.surface?.toLowerCase() || 'asphalt';
       const offRoad = clamp(finite(state.offRoad), 0, 1);
       const wetness = clamp(finite(state.wetness), 0, 1);
-      const grit = Math.max(offRoad, surface === 'gravel' ? 0.95 : surface === 'broken tarmac' ? 0.38 : 0.10);
+      const grit = Math.max(offRoad, surface === 'gravel' ? 0.95 : surface === 'snow' ? 0.5 : surface === 'broken tarmac' ? 0.38 : 0.10);
       const boost = clamp(finite(state.boost, (rpm - 1900) / 3700), 0, 1);
       const rolling = Math.min(1, speed / 28);
       const slip = clamp(finite(state.slip), 0, 1);

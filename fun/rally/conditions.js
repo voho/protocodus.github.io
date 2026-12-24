@@ -24,6 +24,7 @@ export const CONDITIONS = [
     windows: 0,
     glare: 1,
     rain: 0,
+    snow: 0,
   },
   {
     id: 'day',
@@ -47,6 +48,7 @@ export const CONDITIONS = [
     windows: 0,
     glare: 0.45,
     rain: 0,
+    snow: 0,
   },
   {
     id: 'mist',
@@ -70,6 +72,7 @@ export const CONDITIONS = [
     windows: 0.5,
     glare: 0.75,
     rain: 0,
+    snow: 0,
   },
   {
     id: 'rain',
@@ -93,6 +96,7 @@ export const CONDITIONS = [
     windows: 1,
     glare: 0,
     rain: 1,
+    snow: 0,
   },
   {
     id: 'night',
@@ -116,6 +120,31 @@ export const CONDITIONS = [
     windows: 5,
     glare: 0.12,
     rain: 0,
+    snow: 0,
+  },
+  {
+    id: 'snow',
+    name: 'First snow',
+    note: 'Packed snow, studded tyres and ice where water runs over the road. Brake early.',
+    wet: 0,
+    grip: 1,
+    sun: [0.733, 0.292, -0.615],
+    sunColor: 0xffe2c0,
+    sunPower: 4.2,
+    shadow: 0.95,
+    hemisphere: [0xb9cdf0, 0xb8c0cc, 1.05],
+    sky: 0.95,
+    environment: 0.6,
+    exposure: 0.94,
+    haze: [0.0016, 0.0045, 0.95],
+    hazeColors: [0xb4c3d6, 0xffe7cc, 0xccd6e0],
+    air: [1.15, 1.2, 1.28],
+    lamps: [0.6, 80, 0],
+    beam: 0.7,
+    windows: 0.8,
+    glare: 0.6,
+    rain: 0,
+    snow: 1,
   },
 ];
 

@@ -15,6 +15,9 @@ export const PACE = {
   'czech.forward.rain.audi': [265.92, 244.9, 228.46, 215.2, 204.44, 195.65],
   'czech.forward.rain.lancia': [260.97, 240.6, 224.7, 212.21, 202.08, 194.08],
   'czech.forward.rain.subaru': [259.25, 238.72, 222.51, 209.49, 198.91, 190.39],
+  'czech.forward.snow.audi': [296.32, 273.21, 255.1, 240.42, 228.37, 218.53],
+  'czech.forward.snow.lancia': [290.36, 267.98, 250.36, 236.2, 224.79, 215.6],
+  'czech.forward.snow.subaru': [288.64, 266.48, 248.84, 234.31, 222.51, 212.77],
   'czech.reverse.day.audi': [229.78, 211.85, 198.36, 187.53, 178.78, 172.61],
   'czech.reverse.day.lancia': [225.91, 208.85, 195.97, 186.46, 178.52, 173.19],
   'czech.reverse.day.subaru': [223.89, 206.15, 192.56, 182.28, 174.28, 168.26],
@@ -30,4 +33,7 @@ export const PACE = {
   'czech.reverse.rain.audi': [265.31, 244.31, 227.82, 214.6, 203.87, 195.32],
   'czech.reverse.rain.lancia': [260.22, 239.92, 224.17, 211.61, 201.53, 193.23],
   'czech.reverse.rain.subaru': [258.36, 237.98, 221.97, 208.95, 198.25, 189.47],
+  'czech.reverse.snow.audi': [295.67, 272.69, 254.41, 239.85, 227.75, 217.87],
+  'czech.reverse.snow.lancia': [289.87, 267.33, 249.67, 235.6, 224.28, 215.02],
+  'czech.reverse.snow.subaru': [288.04, 265.56, 247.97, 233.57, 221.89, 212.22],
 };

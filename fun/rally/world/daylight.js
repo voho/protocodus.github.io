@@ -15,6 +15,7 @@ const lightUp = new THREE.Vector3().crossVectors(sunDirection, lightRight);
 export const weather = {
   wet: { value: 0 },
   rain: { value: 0 },
+  snow: { value: 0 },
   // Strength of the lamps, the distance in metres where they give out, and
   // how much of the wide rally lamp pod is lit.
   lamps: { value: new THREE.Vector3(1, 80, 0) },
@@ -40,6 +41,7 @@ export function setDaylight(condition) {
   shadowReach.broadStep = 18 + 20 * steep;
   weather.wet.value = condition.wet;
   weather.rain.value = condition.rain;
+  weather.snow.value = condition.snow;
   weather.lamps.value.fromArray(condition.lamps);
   weather.haze.value.fromArray(condition.haze);
   weather.air.value.setRGB(...condition.air);
@@ -269,6 +271,38 @@ function sunShadowLighting() {
       material.diffuseContribution = SOAK(material.diffuseContribution);
       material.roughness = mix(material.roughness, max(.4, material.roughness * .72), uWet * .8);
     #endif
+    if (uSnow > 0.) {
+      // Snow lies where a surface faces the sky, and thins out in patches.
+      #ifdef USE_FOG
+        vec3 spot = cameraPosition + vAtmoData.xyz;
+      #else
+        vec3 spot = vec3(0.);
+      #endif
+      float drift = snowNoise(spot.xz * .55) * .6 + snowNoise(spot.xz * 2.3 + spot.y) * .4;
+      float lying = smoothstep(.3, .62, dot(normal, uSkyward) + (drift - .5) * .55);
+      vec3 snowColor = mix(vec3(.70, .76, .85), vec3(.86, .88, .90), drift);
+      #ifdef STAGE_LANE
+        // Studs pack the snow to grey ice in the wheel tracks and reach the tarmac here and there.
+        float packed = smoothstep(.12, .75, track + (fine.g - .5) * .5) * smoothstep(0., .7, into);
+        lying = 1. - packed * (.30 + .52 * smoothstep(.42, .75, macro.g * .6 + fine.r * .4));
+        snowColor = mix(snowColor, vec3(.50, .56, .64), packed * .75);
+        float ice = smoothstep(.2, .6, vWet);
+        lying *= 1. - .8 * ice;
+      #endif
+      // The leaves that are still up have turned; the darker conifers stay green.
+      vec3 leaf = material.diffuseColor;
+      float shine = dot(leaf, vec3(.3, .6, .1));
+      float turned = .7 * smoothstep(1.04, 1.35, leaf.g / max(leaf.r, .001)) * smoothstep(.03, .09, shine);
+      #ifdef STAGE_PEOPLE
+        turned = 0.;
+      #endif
+      #define FROST(c) mix(mix(c, dot(c, vec3(.3, .6, .1)) * vec3(1.5, .86, .4), turned), snowColor, lying * uSnow)
+      material.diffuseColor = FROST(material.diffuseColor);
+      #ifdef STANDARD
+        material.diffuseContribution = FROST(material.diffuseContribution);
+        material.roughness = mix(material.roughness, .82, lying * uSnow);
+      #endif
+    }
   #endif
   ` + THREE.ShaderChunk.lights_fragment_begin.replace(
     /(directLight\.color \*= [^;]*getShadow\( directionalShadowMap\[ i \][^;]+;)(\s*#endif\s*)(RE_Direct\([^;]+;)/,
@@ -329,6 +363,12 @@ function sunShadowLighting() {
     }
   }`;
 }
+const snowNoise = `
+float snowHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float snowNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+  return mix(mix(snowHash(i), snowHash(i + vec2(1., 0.)), f.x), mix(snowHash(i + vec2(0., 1.)), snowHash(i + 1.), f.x), f.y);
+}`;
 const cascadeLighting = sunShadowLighting();
 
 const fogSkyColor = new THREE.Color(0xa3b2c8);
@@ -385,8 +425,9 @@ export function applyStageLighting(scene) {
         shader.uniforms.uLampRight = headlamp.right;
         shader.uniforms.uLamps = weather.lamps;
         shader.uniforms.uWet = weather.wet;
+        shader.uniforms.uSnow = weather.snow;
         shader.fragmentShader = shader.fragmentShader
-          .replace('#include <common>', '#include <common>\nuniform vec3 uLampPosition, uLampDirection, uLampRight; uniform vec3 uLamps; uniform float uWet;\n#define uSkyward viewMatrix[1].xyz')
+          .replace('#include <common>', '#include <common>\nuniform vec3 uLampPosition, uLampDirection, uLampRight; uniform vec3 uLamps; uniform float uWet, uSnow;\n#define uSkyward viewMatrix[1].xyz\n' + snowNoise)
           .replace('#include <shadowmap_pars_fragment>', '#include <shadowmap_pars_fragment>\n' + shadowFilter)
           .replace('#include <lights_fragment_begin>', cascadeLighting);
       }

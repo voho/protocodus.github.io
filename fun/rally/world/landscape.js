@@ -456,6 +456,7 @@ export function* buildRoadSteps(ctx) {
       .replace(
         '#include <common>',
         `#include <common>
+#define STAGE_LANE
 uniform float surfaceRange, uWindTime, mirror, uRain; uniform sampler2D wornMap,sandMap,litterMap,roadMixMap; varying vec4 vRoadData; varying float vWet; varying vec3 vRoadWorld;
         // Rings from single drops: one drop per cell, each on its own clock.
         vec2 rainRipple(vec2 p, float time) {

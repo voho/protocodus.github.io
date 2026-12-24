@@ -240,7 +240,7 @@ function renderStage() {
   $('direction').value = reverse ? 'reverse' : 'forward';
   $('hero-location').textContent = stage.region + ', ' + stage.country;
   $('stage-length').textContent = km(route.length);
-  $('stage-surface').textContent = stage.surface;
+  $('stage-surface').textContent = condition.snow ? 'Packed snow' : stage.surface;
   const ascent = route.points.reduce((m, p, i, pts) => m + (i ? Math.max(0, p.y - pts[i - 1].y) : 0), 0);
   $('stage-ascent').textContent = Math.round(ascent) + ' m';
   $('stage-cards').innerHTML = route.sectors

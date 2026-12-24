@@ -106,7 +106,7 @@ async function checkHub(page) {
   assert.match(await page.locator('#sector-meta').textContent(), /Sandstone corridor/);
   await page.locator('#sector-close').click();
   await page.locator('.tabs [data-panel="records"]').click();
-  assert.deepEqual(await page.locator('#records time').allTextContents(), Array(10).fill('—'));
+  assert.deepEqual(await page.locator('#records time').allTextContents(), Array(12).fill('—'));
   await page.locator('.tabs [data-panel="garage"]').click();
   assert.equal(await page.locator('.garage-card').count(), 3);
   await page.locator('[data-car="subaru"]').click();
@@ -331,7 +331,7 @@ async function checkFinishRecords() {
   await page.reload();
   await page.locator('.tabs [data-panel="records"]').click();
   const rows = await page.locator('#records .record').allInnerTexts();
-  assert.equal(rows.length, 5);
+  assert.equal(rows.length, 6);
   assert.match(rows[0], /Forward[\s\S]*\d+:\d{2}\.\d{2}[\s\S]*Audi Sport quattro[\s\S]*Reverse[\s\S]*\d+:\d{2}\.\d{2}[\s\S]*Lancia Delta/i);
   await page.locator('.tabs [data-panel="stages"]').click();
   await page.locator('[data-mode="rally"]').click();

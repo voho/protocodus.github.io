@@ -889,13 +889,13 @@ svg:not(.symbols) {
 }
 .weather-cards {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
 }
 .weather-card {
   position: relative;
   isolation: isolate;
-  aspect-ratio: 4/3;
+  aspect-ratio: 2/1;
   padding: 0;
   overflow: hidden;
   text-align: left;
@@ -1617,9 +1617,6 @@ kbd {
   .stage-cards {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .weather-cards {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
   .stage-card {
     min-height: 190px;
   }
@@ -1776,6 +1773,9 @@ kbd {
   .weather-cards {
     grid-template-columns: 1fr 1fr;
     gap: 8px;
+  }
+  .weather-card {
+    aspect-ratio: 4/3;
   }
   .weather-card:not(:disabled) .weather-copy span {
     display: none;

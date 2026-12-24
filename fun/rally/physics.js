@@ -59,6 +59,8 @@ function surfaceRoughnessSignal(x, z) {
 const SURFACES = {
   asphalt: { grip: 1.18, stiffness: 9.4, rolling: 0.013, roughness: 0.005, peakSlip: 0.16, slideFalloff: 0.12, wetPenalty: 0.16 },
   gravel: { grip: 0.86, stiffness: 6.3, rolling: 0.028, roughness: 0.024, peakSlip: 0.26, slideFalloff: 0.05, wetPenalty: 0.07 },
+  // Packed snow on studs. Water that runs over the road has frozen, hence the high penalty.
+  snow: { grip: 0.72, stiffness: 5.6, rolling: 0.024, roughness: 0.013, peakSlip: 0.27, slideFalloff: 0.03, wetPenalty: 0.3 },
   'broken tarmac': { grip: 1.03, stiffness: 7.9, rolling: 0.019, roughness: 0.016, peakSlip: 0.20, slideFalloff: 0.08, wetPenalty: 0.12 }
 };
 
@@ -69,7 +71,8 @@ export function createVehicle(car, stage, route, condition) {
     setup,
     // Rain wets the whole road, on top of the springs along the stage.
     stageWet: condition?.wet ?? 0, stageGrip: condition?.grip ?? 1,
-    defaultSurface: stage.surface?.toLowerCase() || 'asphalt',
+    snow: condition?.snow ?? 0,
+    defaultSurface: condition?.snow ? 'snow' : stage.surface?.toLowerCase() || 'asphalt',
     track: car.track || 1.5, frontAxle: -(car.frontZ ?? -((car.wheelbase || 2.52) * .5)),
     wheelbase: car.wheelbase || setup.wheelbase || 2.52,
     length: car.length || 4.2, width: car.width || 1.77,
@@ -112,7 +115,7 @@ export function resetVehicle(state, route, distance = 0, mass = 1250) {
     engineLoad: 0, boost: 0, braking: 0, brakeHeat: 0, tyreTemp: 0.25, backfire: 0, turboBlowoff: 0,
     bumpIntensity: 0, landingImpact: 0, driftAngle: 0, lateralG: 0, longitudinalG: 0,
     prevLoad: 0, prevBoost: 0, prevGear: 1,
-    surface: road.surface || state.defaultSurface
+    surface: state.snow ? 'snow' : road.surface || state.defaultSurface
   });
   followTerrain(state, route, road, 0, mass);
   return state;
@@ -489,7 +492,7 @@ function integrate(state, input, dt, car, route) {
   const steerInput = clamp(input.steer || 0, -1, 1);
   const speed = state.speed, side = state.sideSpeed, absSpeed = Math.abs(speed);
   const road = route.sampleInto ? route.sampleInto(state.distance, _roadScratch) : route.sample(state.distance);
-  const surfaceName = road.surface || state.defaultSurface;
+  const surfaceName = state.snow ? 'snow' : road.surface || state.defaultSurface;
   const surface = SURFACES[surfaceName] || SURFACES.asphalt;
   const yawToRoad = state.heading - road.heading;
   const axleAcross = Math.sin(yawToRoad), rightAcross = Math.cos(yawToRoad) * state.track * .5;
@@ -514,7 +517,8 @@ function integrate(state, input, dt, car, route) {
   const dryGrip = surface.grip * state.stageGrip * (0.985 + 0.045 * state.tyreTemp);
   // Only the tyres on standing water suffer the additional high-speed loss.
   const hydro = clamp((absSpeed - 12) / 28, 0, 1) ** 2;
-  const frontVerge = .73 * (1 - .17 * state.stageWet), rearVerge = .74 * (1 - .17 * state.stageWet);
+  const vergeGrip = (1 - .17 * state.stageWet) * (1 - .3 * state.snow);
+  const frontVerge = .73 * vergeGrip, rearVerge = .74 * vergeGrip;
   const wetLoss = dryGrip * (surface.wetPenalty + hydro * .16);
   const setup = state.setup;
   const mass = car.mass || 1250;

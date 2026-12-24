@@ -165,7 +165,7 @@ function crowdMaterial(caps, uniforms) {
         vDress *= daylight * mix(.62, 1., smoothstep(0., 1.1, position.y));`)
       .replace('#include <begin_vertex>', 'vec3 transformed = posed;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vDress;')
+      .replace('#include <common>', '#include <common>\n#define STAGE_PEOPLE\nvarying vec3 vDress;')
       .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = vDress;');
   };
   material.customProgramCacheKey = () => 'rally-crowd-v1';

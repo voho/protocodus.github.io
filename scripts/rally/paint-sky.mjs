@@ -1,5 +1,5 @@
 // Paints an equirectangular sky for a stage condition and writes it as Radiance .hdr:
-// node scripts/rally/paint-sky.mjs <day|rain|mist|night> <out.hdr>
+// node scripts/rally/paint-sky.mjs <day|rain|mist|night|snow> <out.hdr>
 // Then bake-sky.mjs turns the .hdr into the textures that the stage loads.
 // Single scattering through a spherical atmosphere, with a cloud slab marched
 // towards the light. The sun or moon sits at azimuth 0 so that bake-sky can turn it.
@@ -13,6 +13,7 @@ const SKIES = {
   day: { elevation: 44, light: [20, 19.4, 18.6], cover: 0.47, density: 1.5, base: 1.5, top: 3.1, scale: 0.46, haze: 1, gain: 1, detail: 0.36, fade: 0.032 },
   rain: { elevation: 52, light: [11, 11.4, 12.2], cover: 0.97, density: 0.42, base: 1.0, top: 2.4, scale: 0.40, haze: 5, gain: 1, detail: 0.55, fade: 0.05 },
   mist: { elevation: 15, light: [20, 18.2, 16.4], cover: 0.36, density: 0.5, base: 4.4, top: 5.0, scale: 0.17, haze: 7, gain: 1, detail: 0.5, fade: 0.035, veil: 1 },
+  snow: { elevation: 17, light: [20, 18.6, 17.4], cover: 0.6, density: 0.8, base: 1.9, top: 2.8, scale: 0.34, haze: 2.4, gain: 1, detail: 0.45, fade: 0.045, veil: 0.4 },
   night: { elevation: 21, light: [0.42, 0.5, 0.66], cover: 0.40, density: 0.75, base: 2.6, top: 3.6, scale: 0.30, haze: 0.8, gain: 1, detail: 0.42, fade: 0.03, stars: 1 },
 };
 const [name, out] = process.argv.slice(2);

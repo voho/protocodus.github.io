@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { pavementMoisture } from './road-surface.js';
+import { weather } from './world/daylight.js';
 
 // Keep all four tyre traces in a bounded ring batch: tarmac rubber skids,
 // wet cleared tyre tracks, and earthy off-road ruts.
@@ -21,6 +22,7 @@ export function tyreMarks(scene, car) {
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
+    uniforms: { uSnow: weather.snow },
     vertexShader: `
       attribute vec4 tread;
       varying vec4 rubber;
@@ -29,6 +31,7 @@ export function tyreMarks(scene, car) {
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }`,
     fragmentShader: `
+      uniform float uSnow;
       varying vec4 rubber;
       void main() {
         float edge = 1.0 - smoothstep(0.30, 0.51, abs(rubber.x - 0.5));
@@ -45,6 +48,8 @@ export function tyreMarks(scene, car) {
           : rubber.w < 1.5
             ? (0.62 + 0.38 * (0.5 + 0.5 * cos(rubber.y * 16.0)))
             : 0.88;
+        // Tyres press the snow into shaded, bluish ruts.
+        col = mix(col, vec3(0.30, 0.36, 0.46), uSnow);
         gl_FragColor = vec4(col, edge * pattern * scuff * rubber.z);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -101,7 +106,8 @@ export function tyreMarks(scene, car) {
       const wLock = s.wheelLock ? s.wheelLock[i] : 0;
 
       const offRoad = wOff >= 0.4;
-      const active = offRoad
+      const snowy = weather.snow.value > 0;
+      const active = offRoad || snowy
         ? absSpeed > 3
         : wSlip > 0.20 || wLock > 0.45 || (wWet > 0.25 && absSpeed > 7);
 
@@ -123,7 +129,10 @@ export function tyreMarks(scene, car) {
 
       let kind = 0;
       let strength = 0;
-      if (offRoad || paved < 0.35) {
+      if (snowy) {
+        kind = 1.0;
+        strength = THREE.MathUtils.smoothstep(absSpeed, 2.5, 10) * (0.34 + 0.4 * Math.max(wSlip, wOff, wLock));
+      } else if (offRoad || paved < 0.35) {
         kind = 1.0;
         strength = THREE.MathUtils.smoothstep(absSpeed, 2.5, 10) * (0.28 + 0.36 * Math.max(wSlip, wOff));
       } else if (wet > 0.25 && wSlip <= 0.28 && wLock < 0.4) {

@@ -5,6 +5,7 @@ import { makeLiverySteps } from './cars/livery.js';
 import { makeBodySteps } from './cars/body.js';
 import { makeWheelSteps } from './cars/wheels.js';
 import { carFinishes } from './cars/finishes.js';
+import { makeLampPod } from './cars/lamp-pod.js';
 import { makeSuspension } from './cars/suspension.js';
 import { finishSteps, runSteps } from './world/construction.js';
 
@@ -105,7 +106,7 @@ function* buildCarSteps(car, { studio = false, stageReflections } = {}) {
   // Observe early fetch failures while the caller is still awaiting the mesh.
   // The original promise still rejects for callers awaiting model.ready.
   ready.catch(() => {});
-  let suspension, complete = false;
+  let suspension, lamps, complete = false;
   function update({
     steer = 0,
     wheelSpin = 0,
@@ -123,8 +124,10 @@ function* buildCarSteps(car, { studio = false, stageReflections } = {}) {
     wheelTravel,
     groundAt,
     distance,
+    lampPod = false,
   } = {}) {
     probes?.update(group.position);
+    lamps.pod.visible = lampPod;
     skylight.value.set(sky, sunlight);
     suspension.update(steer, wheelSpin, pitch, roll, heave, wheelTravel, groundAt, distance, rearWheelSpin, wheelSpinAngles);
     const brakeLevel = THREE.MathUtils.clamp(Number(brake) || 0, 0, 1);
@@ -135,6 +138,7 @@ function* buildCarSteps(car, { studio = false, stageReflections } = {}) {
   }
   function dispose() {
     suspension?.dispose();
+    lamps?.glass.dispose();
     const geometries = new Set();
     group.traverse((object) => {
       if (object.geometry) geometries.add(object.geometry);
@@ -149,6 +153,8 @@ function* buildCarSteps(car, { studio = false, stageReflections } = {}) {
   try {
     yield;
     yield* makeBodySteps(car, new Coachwork(materials), body);
+    lamps = makeLampPod(car, materials);
+    body.add(lamps.pod);
     const wheels = yield* makeWheelSteps(car, materials, group);
     yield;
     suspension = makeSuspension(car, wheels, materials, body, group);

@@ -468,6 +468,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       groundAt: s.offRoad > 0.01 || Math.abs(s.groundRoll) > 0.11
         ? route.contactAt : undefined,
       distance: s.distance,
+      lampPod: condition.lamps[2] > 0,
     });
     model.group.updateMatrixWorld();
     const openness = .68 * sky + .32 * model.roadsideOpenness;

@@ -258,7 +258,7 @@ export function createStageEffects(scene, car) {
   beamPivot.visible = false;
   scene.add(beamPivot);
 
-  // 5. Rain. The drops hang in a box that wraps around the camera, and each
+  // 5. Rain and snow. The drops hang in a box that wraps around the camera, and each
   // streak points the way the drop moves relative to it.
   const dropCount = 4200;
   const rainGeo = new THREE.InstancedBufferGeometry();
@@ -278,34 +278,41 @@ export function createStageEffects(scene, car) {
       uAir: weather.air,
       uTravel: { value: new THREE.Vector3() },
       uPixel: { value: 0.001 },
+      uSnow: weather.snow,
     },
     vertexShader: `
       attribute vec4 drop;
       uniform vec3 uTravel;
-      uniform float uTime, uPixel;
+      uniform float uTime, uPixel, uSnow;
       varying float vAlpha;
       varying vec2 vShape;
       void main() {
         vec3 box = vec3(26.0, 15.0, 26.0);
-        vec3 fall = vec3(1.1, -8.6 - 2.4 * drop.w, 0.5);
-        vec3 p = mod(drop.xyz * box + fall * uTime - cameraPosition, box) - box * 0.5 + cameraPosition;
+        vec3 fall = mix(vec3(1.1, -8.6 - 2.4 * drop.w, 0.5), vec3(0.9, -1.1 - 0.7 * drop.w, 0.4), uSnow);
+        vec3 sway = uSnow * 0.35 * vec3(sin(uTime * 1.3 + drop.w * 40.0), 0.0, cos(uTime * 1.1 + drop.w * 70.0));
+        vec3 p = mod(drop.xyz * box + fall * uTime + sway - cameraPosition, box) - box * 0.5 + cameraPosition;
         vec4 head = viewMatrix * vec4(p, 1.0);
-        vec4 tail = viewMatrix * vec4(p - (fall - uTravel) * 0.021, 1.0);
+        vec4 tail = viewMatrix * vec4(p - (fall - uTravel) * mix(0.021, 0.007, uSnow), 1.0);
         vec2 across = normalize(vec2(head.y * tail.z - tail.y * head.z, tail.x * head.z - head.x * tail.z) + 1e-5);
         vec4 mv = mix(head, tail, position.y);
-        float width = max(0.0035, -mv.z * uPixel * 0.7);
+        float size = mix(0.0035, 0.008 + 0.012 * drop.w, uSnow);
+        float width = max(size, -mv.z * uPixel * 0.7);
         mv.xy += across * position.x * width;
+        // A flake is as tall as it is wide, however slowly it passes.
+        mv.xy += vec2(across.y, -across.x) * (position.y * 2.0 - 1.0) * size * uSnow;
         gl_Position = projectionMatrix * mv;
         float reach = -head.z;
-        vAlpha = smoothstep(0.5, 1.8, reach) * (1.0 - smoothstep(8.0, 13.0, reach)) * min(1.0, 0.0035 / width + 0.3);
+        vAlpha = smoothstep(0.5, 1.8, reach) * (1.0 - smoothstep(8.0, 13.0, reach)) * min(1.0, size / width + 0.3);
         vShape = position.xy;
       }`,
     fragmentShader: `
       uniform vec3 uAir;
+      uniform float uSnow;
       varying float vAlpha;
       varying vec2 vShape;
       void main() {
-        float a = vAlpha * 0.42 * (1.0 - vShape.x * vShape.x) * smoothstep(0.0, 0.25, vShape.y) * (1.0 - vShape.y * 0.7);
+        vec2 flake = vec2(vShape.x, vShape.y * 2.0 - 1.0);
+        float a = uSnow > 0.0 ? vAlpha * 0.85 * (1.0 - smoothstep(0.3, 1.0, dot(flake, flake))) : vAlpha * 0.42 * (1.0 - vShape.x * vShape.x) * smoothstep(0.0, 0.25, vShape.y) * (1.0 - vShape.y * 0.7);
         gl_FragColor = vec4(uAir * vec3(1.02, 1.08, 1.16), a);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -422,6 +429,10 @@ export function createStageEffects(scene, car) {
           const vx = sn * back + cs * out;
           const vz = -cs * back + sn * out;
           const vy = 1.6 + Math.random() * 2.4 + speed * 0.05;
+          if (weather.snow.value) {
+            spawnDebris(wx, wy + 0.06, wz, vx, vy, vz, wy + 0.02, 0.8, 0.84, 0.9, 0.05 + Math.random() * 0.07, 0.65, 0);
+            continue;
+          }
           const isLeaf = inWoods && Math.random() < 0.36;
           if (isLeaf) {
             spawnDebris(wx, wy + 0.08, wz, vx * 0.6, vy * 0.8, vz * 0.6, wy + 0.02, 0.52, 0.45, 0.18, 0.065, 0.85, 0);
@@ -499,18 +510,19 @@ export function createStageEffects(scene, car) {
     }
 
     // 3. Atmospheric pollen / dust motes
-    moteMesh.visible = detail < 2 && !weather.rain.value;
+    moteMesh.visible = detail < 2 && !weather.rain.value && !weather.snow.value;
     moteMat.uniforms.uTime.value = time;
     if (moteMesh.visible) {
       moteMat.uniforms.focalPixels.value = focalPixels;
     }
 
-    rainMesh.visible = weather.rain.value > 0;
+    const falling = weather.rain.value + 0.5 * weather.snow.value;
+    rainMesh.visible = falling > 0;
     if (rainMesh.visible) {
       const forward = state.speed || 0, side = state.sideSpeed || 0;
       rainMat.uniforms.uTravel.value.set(sn * forward + cs * side, 0, -cs * forward + sn * side);
       rainMat.uniforms.uPixel.value = 1 / focalPixels;
-      rainGeo.instanceCount = Math.round(dropCount * weather.rain.value * (detail === 2 ? 0.35 : detail === 1 ? 0.65 : 1));
+      rainGeo.instanceCount = Math.round(dropCount * falling * (detail === 2 ? 0.35 : detail === 1 ? 0.65 : 1));
     }
 
     // 4. Shaded-forest volumetric headlight cones

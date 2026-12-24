@@ -17,8 +17,10 @@ for (const reverse of [false, true]) for (const { id } of CONDITIONS) for (const
 }
 assert.ok(paceTime(stage.id, false, 'rain', 'lancia', 0.7) > paceTime(stage.id, false, 'day', 'lancia', 0.7) + 5, 'rain costs time');
 
+assert.ok(paceTime(stage.id, false, 'snow', 'lancia', 0.7) > paceTime(stage.id, false, 'rain', 'lancia', 0.7) + 5, 'snow costs more than rain');
+
 // A change to the physics or the road needs a new pace table.
-for (const [id, reverse, carId] of [['dusk', false, 'lancia'], ['rain', true, 'subaru']]) {
+for (const [id, reverse, carId] of [['dusk', false, 'lancia'], ['rain', true, 'subaru'], ['snow', false, 'audi']]) {
   const target = medalTimes(stage.id, reverse, id, carId)[1].time;
   const car = CARS.find(c => c.id === carId), route = driveRoute(base, reverse);
   const run = driveCrew({ car, stage, route, condition: conditionById(id), skill: skillFor(stage.id, reverse, id, carId, target) });

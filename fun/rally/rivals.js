@@ -1,4 +1,4 @@
-// Target times, rival crews and the five-leg rally. Every time comes from
+// Target times, rival crews and the rally. Every time comes from
 // pace-table.js, where the rivals drove the stage in the game's own physics.
 import { PACE } from './pace-table.js';
 import { SKILLS } from './skills.js';
@@ -9,15 +9,15 @@ export const MEDALS = [
   { id: 'bronze', name: 'Bronze', skill: 0.5 },
 ];
 
-// Fictional crews. `wet`, `dark` and `fog` shift a crew's pace in those legs.
+// Fictional crews. `wet`, `dark`, `fog` and `ice` shift a crew's pace in those legs.
 export const CREWS = [
-  { name: 'A. Lehtonen', country: 'FIN', car: 'subaru', skill: 0.8, wet: 0, dark: 0.01, fog: 0.01 },
-  { name: 'M. Fiorelli', country: 'ITA', car: 'lancia', skill: 0.79, wet: -0.05, dark: 0, fog: 0 },
-  { name: 'P. Vlčková', country: 'CZE', car: 'audi', skill: 0.76, wet: 0.02, dark: 0.01, fog: 0.03 },
-  { name: 'O. Pryce', country: 'GBR', car: 'subaru', skill: 0.72, wet: 0.08, dark: 0, fog: 0.02 },
-  { name: 'I. Brandt', country: 'GER', car: 'audi', skill: 0.69, wet: 0, dark: 0.04, fog: -0.02 },
-  { name: 'L. Dubois', country: 'FRA', car: 'lancia', skill: 0.65, wet: -0.03, dark: 0.02, fog: 0 },
-  { name: 'K. Morita', country: 'JPN', car: 'subaru', skill: 0.6, wet: 0.03, dark: -0.02, fog: 0 },
+  { name: 'A. Lehtonen', country: 'FIN', car: 'subaru', skill: 0.8, wet: 0, dark: 0.01, fog: 0.01, ice: 0.02 },
+  { name: 'M. Fiorelli', country: 'ITA', car: 'lancia', skill: 0.79, wet: -0.05, dark: 0, fog: 0, ice: -0.04 },
+  { name: 'P. Vlčková', country: 'CZE', car: 'audi', skill: 0.76, wet: 0.02, dark: 0.01, fog: 0.03, ice: 0.02 },
+  { name: 'O. Pryce', country: 'GBR', car: 'subaru', skill: 0.72, wet: 0.08, dark: 0, fog: 0.02, ice: -0.02 },
+  { name: 'I. Brandt', country: 'GER', car: 'audi', skill: 0.69, wet: 0, dark: 0.04, fog: -0.02, ice: 0.01 },
+  { name: 'L. Dubois', country: 'FRA', car: 'lancia', skill: 0.65, wet: -0.03, dark: 0.02, fog: 0, ice: 0 },
+  { name: 'K. Morita', country: 'JPN', car: 'subaru', skill: 0.6, wet: 0.03, dark: -0.02, fog: 0, ice: 0.02 },
 ];
 
 export const LEVELS = [
@@ -32,6 +32,7 @@ export const LEGS = [
   { condition: 'dusk', reverse: false },
   { condition: 'rain', reverse: true },
   { condition: 'night', reverse: false },
+  { condition: 'snow', reverse: true },
 ];
 
 export function paceTime(stageId, reverse, conditionId, carId, skill) {
@@ -67,7 +68,7 @@ function form(seed, crew, leg) {
 
 export function crewLegTime(event, stageId, crewIndex, legIndex) {
   const crew = CREWS[crewIndex], leg = LEGS[legIndex];
-  const special = { rain: crew.wet, night: crew.dark, mist: crew.fog }[leg.condition] ?? 0;
+  const special = { rain: crew.wet, night: crew.dark, mist: crew.fog, snow: crew.ice }[leg.condition] ?? 0;
   const shift = LEVELS.find((level) => level.id === event.level).shift;
   const skill = Math.min(0.82, crew.skill + special + shift + 0.05 * form(event.seed, crewIndex, legIndex));
   const time = paceTime(stageId, leg.reverse, leg.condition, crew.car, skill);
