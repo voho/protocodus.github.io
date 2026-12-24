@@ -7,6 +7,7 @@ import { uploadStageTexture } from './world/stage-textures.js';
 import { tyreMarks } from './tyre-marks.js';
 import { makeTyreSpray } from './tyre-spray.js';
 import { createStageEffects } from './effects.js';
+import { makeGhostCar } from './ghost-car.js';
 import { applyStageLighting, carShadow, distantShadow, headlamp, outsideShadowCache, positionShadow, shadowReach, sunDirection, weather } from './world/daylight.js';
 import { CONDITIONS } from './conditions.js';
 import { createPostProcess } from './postprocess.js';
@@ -35,6 +36,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
   const scene = new THREE.Scene(),
     camera = new THREE.PerspectiveCamera(58, 1, 0.12, 5500);
   let world, model, marks, spray, effects, sun, broadSun, carSun;
+  let ghost, ghostCar, ghostPose, shot;
   const shadowCenter = new THREE.Vector3();
 
   const fullShadowSize = matchMedia('(pointer: coarse)').matches ? 1024 : 1536;
@@ -85,6 +87,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     disposed = true;
     canvas.removeEventListener('webglcontextlost', discardContextAllocations);
     releaseCar();
+    ghost?.dispose();
     post?.dispose();
     world?.dispose();
     sun?.shadow.dispose();
@@ -195,7 +198,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
   const lastSceneStats = { calls: 0, triangles: 0 };
 
   let worldWarm = false, sectorsWarm = false;
-  async function configure(nextRoute, nextCar, { signal, onProgress, preserveCamera = false, condition: nextCondition = condition } = {}) {
+  async function configure(nextRoute, nextCar, { signal, onProgress, preserveCamera = false, condition: nextCondition = condition, ghostCar: nextGhost = ghostCar } = {}) {
     signal?.throwIfAborted();
     if (nextCondition !== condition) {
       onProgress?.(0.56, 'Changing the weather');
@@ -218,6 +221,14 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       spray.reset();
       effects?.reset();
     }
+    const newGhost = nextGhost !== ghostCar;
+    if (newGhost) {
+      ghost?.dispose();
+      ghost = ghostCar = undefined;
+      if (nextGhost) ghost = await makeGhostCar(scene, nextGhost, signal);
+      ghostCar = nextGhost;
+    }
+    ghostPose = null;
     if (!worldWarm) {
       // Upload the locally decoded assets before the driver takes control.
       const textures = [...world.textures];
@@ -233,13 +244,13 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
         }
       }
     }
-    if (changed || !worldWarm) {
+    if (changed || newGhost || !worldWarm) {
       onProgress?.(0.75, 'Compiling lighting');
       await nextPaint(signal);
       renderer.toneMapping = post ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
       if (post) renderer.setRenderTarget(post.ensureSize(48, 27, detail === 2));
       try {
-        await warmPrograms(worldWarm ? model.group : scene, signal, onProgress);
+        await warmPrograms(worldWarm && !newGhost ? model.group : scene, signal, onProgress);
       } finally {
         if (post) renderer.setRenderTarget(null);
       }
@@ -498,7 +509,11 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       const bodyPitch = (s.groundPitch || 0) * 0.45 + (s.pitch || 0) * 0.55;
       target.set(s.x + fx * (noseFwd + 25), eye.y + Math.sin(bodyPitch) * 25 - 0.12, s.z + fz * (noseFwd + 25));
     }
-    if (snapped || mode !== 0) {
+    if (shot) {
+      eye.copy(shot.eye);
+      target.copy(shot.target);
+    }
+    if (snapped || mode !== 0 || shot) {
       camera.position.copy(eye);
       look.copy(target);
     } else {
@@ -510,7 +525,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     const baseFov = mode === 0 ? 58 : mode === 1 ? 62 : 66;
     const addFov = mode === 0 ? 9.0 : mode === 1 ? 7.5 : 8.0;
     const targetFov = baseFov + speedFovT * addFov + Math.max(0, s.longitudinalG || 0) * (mode === 0 ? 1.5 : 1.0);
-    const nextFov = snapped || dt <= 0 ? targetFov : camera.fov + (targetFov - camera.fov) * (1 - Math.exp(-dt * 6));
+    const nextFov = shot ? shot.fov : snapped || dt <= 0 ? targetFov : camera.fov + (targetFov - camera.fov) * (1 - Math.exp(-dt * 6));
     if (Math.abs(camera.fov - nextFov) > 0.02) {
       camera.fov = nextFov;
       camera.updateProjectionMatrix();
@@ -531,6 +546,10 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       .transformDirection(camera.matrixWorldInverse);
     world.updateCarWake?.(s);
     world.update(camera, activeDetail);
+    if (ghost) {
+      if (ghostPose) ghost.place(ghostPose, s);
+      else ghost.group.visible = false;
+    }
     if (carSun && activeDetail === 0) {
       positionShadow(carSun, shadowCenter.set(s.x, s.y, s.z), 12);
       carSun.shadow.needsUpdate = true;
@@ -721,6 +740,16 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       spray.reset();
       effects?.reset();
       snapped = true;
+    },
+    // The recorded car to draw ahead or behind, or null for an empty road.
+    chase(pose) {
+      ghostPose = pose;
+    },
+    // Film from a fixed place: `eye` and `target` vectors and a field of view.
+    // A new shot is a cut. Pass null to give the camera back to the driver.
+    film(next) {
+      if (next !== shot) snapped = true;
+      shot = next;
     },
     changeCamera() {
       mode = (mode + 1) % 3;

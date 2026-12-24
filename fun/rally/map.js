@@ -69,10 +69,19 @@ export function makeRouteMap(canvas, base) {
     layouts.set(reverse, layer);
     return layer;
   }
-  return (reverse, car) => {
+  return (reverse, car, ghost) => {
     ctx.clearRect(0, 0, width, height);
     ctx.drawImage(layouts.get(reverse) ?? layout(reverse), 0, 0);
     if (!car) return;
+    if (ghost) {
+      ctx.beginPath();
+      ctx.arc(...screen(project(ghost.x, ghost.z)), 6, 0, Math.PI * 2);
+      ctx.fillStyle = '#8fd0f0';
+      ctx.fill();
+      ctx.strokeStyle = '#151c19';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+    }
     const [x, y] = screen(project(car.x, car.z));
     ctx.beginPath();
     ctx.arc(x, y, 10, 0, Math.PI * 2);

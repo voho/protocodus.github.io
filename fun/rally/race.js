@@ -1,6 +1,7 @@
 import { makeRouteMap } from './map.js';
 import { blendVehicle, createVehicle, stepVehicle, resetVehicle } from './physics.js';
 import { createTiming, makePaceNotes, stageTime } from './run.js';
+import { recordTrace, TRACE, traceStep } from './ghost.js';
 import { activeFrameSeconds, measureDisplayCadence } from './loading.js';
 
 const $ = (id) => document.getElementById(id);
@@ -17,13 +18,8 @@ const keys = {
 };
 const fixed = 1 / 120;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const track = (kind, stage, reverse, fields = {}) =>
-  window.protocodusAnalytics?.track(kind, {
-    game_name: 'rally',
-    game_mode: 'time_trial',
-    level: stage.id + (reverse ? '_reverse' : '_forward'),
-    ...fields,
-  });
+// A gap of a hundredth is still ahead or behind.
+const signed = (seconds) => (seconds < 0 ? '−' : '+') + Math.abs(seconds).toFixed(2);
 
 export async function startRace({
   stage,
@@ -31,17 +27,29 @@ export async function startRace({
   route,
   reverse,
   car,
+  condition,
+  rally,
+  legLabel,
+  getGhost,
   view,
   sound,
   getBestSplits,
   onFinish,
   onExit,
+  onNext,
   onReady,
   signal,
   onProgress,
 }) {
   const canvas = $('road-view');
-  const state = createVehicle(car, stage, route);
+  const track = (kind, fields) =>
+    window.protocodusAnalytics?.track(kind, {
+      game_name: 'rally',
+      game_mode: rally ? 'rally' : 'time_trial',
+      level: stage.id + (reverse ? '_reverse' : '_forward') + (condition.id === 'dusk' ? '' : '_' + condition.id),
+      ...fields,
+    });
+  const state = createVehicle(car, stage, route, condition);
   // The view draws `shown`, a blend of the last two physics steps.
   const previous = {}, shown = {};
   const settle = () => blendVehicle(previous, state, state, 1);
@@ -66,7 +74,7 @@ export async function startRace({
     previousGap = 0,
     mode,
     previousMode;
-  let bestSplits;
+  let bestSplits, ghost, trace;
   let restoring = Promise.resolve();
   let restoreController, finishSummary;
   let penaltyMessage = 0,
@@ -77,7 +85,6 @@ export async function startRace({
     touches = new Map(),
     input = { throttle: 0, brake: 0, steer: 0, handbrake: 0 };
   let keySteer = 0;
-  const direction = reverse ? 'Reverse' : 'Forward';
   const splits = [];
   let splitDisplayUntil = 0;
   let lastAlertNote = null;
@@ -106,6 +113,10 @@ export async function startRace({
   function startCountdown() {
     timing = createTiming(route);
     bestSplits = getBestSplits();
+    ghost = getGhost();
+    trace = [];
+    view.chase(null);
+    $('hud-gap').hidden = true;
     splits.length = 0;
     splitDisplayUntil = 0;
     settle();
@@ -123,7 +134,7 @@ export async function startRace({
     $('countdown').textContent = '3';
     $('countdown').dataset.step = '3';
     $('countdown').hidden = false;
-    $('hud-stage').textContent = 'SS 01 / ' + direction;
+    $('hud-stage').textContent = legLabel;
     sound.resume().then(() => sound.countdownBeep?.(false)).catch(() => {});
     canvas.focus();
     renderHud();
@@ -141,11 +152,13 @@ export async function startRace({
     }
     $('race-menu').hidden = false;
     $('race-menu').firstElementChild.dataset.best = String(!!(done && summary?.best));
-    $('menu-kicker').textContent = stage.name + ' / ' + direction;
+    $('menu-kicker').textContent = legLabel + ' · ' + condition.name;
     $('menu-title').textContent = done ? 'Stage complete' : 'Stage paused';
     $('menu-detail').textContent = done
       ? stageTime(elapsed) + (summary.best ? ' · Personal best' : ' · Best ' + stageTime(summary.previous))
       : car.name + ' · ' + stageTime(elapsed);
+    $('finish-report').hidden = !done;
+    $('finish-report').innerHTML = done ? summary.report : '';
     $('split-times').hidden = !done;
     if (done) {
       const times = [...splits, elapsed];
@@ -165,8 +178,11 @@ export async function startRace({
     $('resume').hidden = done;
     $('recover').hidden = done || previousMode === 'countdown';
     $('menu-controls').hidden = done;
-    $('restart').textContent = done ? 'Race again' : 'Restart stage';
-    (done ? $('restart') : $('resume')).focus();
+    const next = done && summary.next;
+    $('next-leg').hidden = !next;
+    if (next) $('next-leg').textContent = next;
+    $('restart').textContent = done ? 'Drive again' : 'Restart stage';
+    (next ? $('next-leg') : done ? $('restart') : $('resume')).focus();
   }
   function pause() {
     if (mode !== 'running' && mode !== 'countdown') return;
@@ -197,8 +213,9 @@ export async function startRace({
     mode = 'finished';
     const times = [...splits, elapsed];
     const sectorDurations = route.sectors.map((_, i) => times[i] - (times[i - 1] ?? 0));
-    finishSummary = onFinish(elapsed, sectorDurations);
-    track('game_end', stage, reverse, { result: 'win', duration_seconds: Math.round(elapsed) });
+    recordTrace(trace, state);
+    finishSummary = onFinish(elapsed, sectorDurations, Float32Array.from(trace));
+    track('game_end', { result: 'win', duration_seconds: Math.round(elapsed) });
     renderHud();
     showMenu(true, finishSummary);
   }
@@ -283,7 +300,13 @@ export async function startRace({
     if (pacePanel.dataset.severity !== severity) pacePanel.dataset.severity = severity;
     if (symbol && paceSymbol.getAttribute('href') !== symbol) paceSymbol.setAttribute('href', symbol);
     pacePanel.hidden = !call;
-    map(reverse, state);
+    const gap = ghost && mode === 'running' && state.distance > 25 ? elapsed - ghost.timeAt(state.distance) : null;
+    $('hud-gap').hidden = gap === null;
+    if (gap !== null) {
+      $('hud-gap').textContent = `${ghost.label} ${signed(gap)}`;
+      $('hud-gap').dataset.delta = gap < 0 ? 'ahead' : 'behind';
+    }
+    map(reverse, state, ghost && mode === 'running' ? ghost.at(elapsed) : null);
     if (perfReadout) {
       const { fps, detail, scale, calls, triangles } = view.getStats();
       perfReadout.textContent = `${fps} fps · detail ${detail} · scale ${scale} · ${calls} calls · ${Math.round(triangles / 1000)}k tris`;
@@ -301,7 +324,7 @@ export async function startRace({
       countdown -= activeDelta;
       if (countdown <= 0) {
         mode = 'running';
-        track('game_start', stage, reverse);
+        track('game_start');
         $('countdown').textContent = 'Go';
         $('countdown').dataset.step = 'Go';
         sound.countdownBeep?.(true);
@@ -326,6 +349,8 @@ export async function startRace({
         if (state.recoveries !== before) recover();
         timing.advance(state);
         accumulated -= fixed;
+        // A recovery adds three seconds at once. The ghost waits them out.
+        while ((trace.length / TRACE.length) * traceStep <= elapsed - accumulated) recordTrace(trace, state);
         const sector = route.sectors[splits.length];
         if (splits.length < route.sectors.length - 1 && timing.recoverDistance() >= sector.end) {
           const split = Math.max(0, elapsed - accumulated);
@@ -351,6 +376,8 @@ export async function startRace({
       view.drawGrid(state);
       return;
     }
+    const pose = ghost?.at(elapsed);
+    view.chase(pose && !pose.finished ? pose : null);
     view.draw(blendVehicle(shown, previous, state, accumulated / fixed), Math.min(delta, 0.15));
     // The view measures how enclosed the road is. The reverb follows it.
     state.openness = shown.openness;
@@ -445,6 +472,7 @@ export async function startRace({
     recover();
   });
   on($('exit'), 'click', onExit);
+  on($('next-leg'), 'click', onNext);
   on($('view-camera'), 'click', () => {
     showCameraToast(view.changeCamera());
     canvas.focus();

@@ -1,0 +1,59 @@
+// Prints the hub's picture of each condition from the playable stage.
+// Run against a local static server, e.g. node scripts/rally/shoot-conditions.mjs http://localhost:8000 [id ...]
+import { writeFile } from 'node:fs/promises';
+import { chromium } from 'playwright';
+import { CONDITIONS } from '../../fun/rally/conditions.js';
+
+const [origin, ...ids] = process.argv.slice(2);
+if (!origin) throw new Error('Pass the address of the local site.');
+const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+async function shoot(id) {
+  const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+  // A software renderer would otherwise be given the reduced scene.
+  await page.addInitScript(() => {
+    const getParameter = WebGL2RenderingContext.prototype.getParameter;
+    WebGL2RenderingContext.prototype.getParameter = function (name) {
+      return name === 0x9246 ? 'Stage photographer' : getParameter.call(this, name);
+    };
+  });
+  await page.goto(new URL('/fun/rally/', origin).href);
+  const pictures = await page.evaluate(async (id) => {
+    const [{ createView }, { prepareDrivingRoute, STAGES }, { createRouteLayout }, { CARS }, { createVehicle, resetVehicle }, { conditionById }] =
+      await Promise.all(
+        ['view', 'stages', 'route', 'garage', 'physics', 'conditions'].map(
+          (module) => import(new URL(`./${module}.js`, location.href).href),
+        ),
+      );
+    const stage = STAGES[0], car = CARS[1], condition = conditionById(id);
+    const route = prepareDrivingRoute(createRouteLayout(stage));
+    document.getElementById('hub').hidden = true;
+    document.getElementById('race').hidden = false;
+    const canvas = document.getElementById('road-view');
+    const view = await createView(canvas, stage, route, route, car, { condition });
+    const state = createVehicle(car, stage, route, condition);
+    await view.startingGrid(state);
+    resetVehicle(state, route, 1650, car.mass);
+    Object.assign(state, { speed: 22, steer: 0.12, roll: -0.02 });
+    const p = route.sample(state.distance + 9), across = Math.cos(p.heading), along = Math.sin(p.heading);
+    const x = p.x + across * 3.4, z = p.z + along * 3.4;
+    view.film({
+      eye: { x, y: route.heightAt(x, z, p.distance) + 1, z },
+      target: { x: state.x + across * 1.9, y: state.y + 1.3, z: state.z + along * 1.9 },
+      fov: 50,
+    });
+    view.draw(state, 0, false);
+    const print = (width, height, quality, ...crop) => {
+      const paper = Object.assign(document.createElement('canvas'), { width, height });
+      const ctx = paper.getContext('2d');
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(canvas, ...crop, 0, 0, width, height);
+      return paper.toDataURL('image/webp', quality).split(',')[1];
+    };
+    return { '': print(1920, 1080, 0.74, 0, 0, 1920, 1080), '-small': print(480, 270, 0.78, 660, 340, 1120, 630) };
+  }, id);
+  for (const [suffix, data] of Object.entries(pictures))
+    await writeFile(new URL(`../../fun/rally/art/${id}${suffix}.webp`, import.meta.url), Buffer.from(data, 'base64'));
+  await page.close();
+}
+await Promise.all((ids.length ? ids : CONDITIONS.map((c) => c.id)).map(shoot));
+await browser.close();

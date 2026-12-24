@@ -42,6 +42,7 @@
     <symbol id="i-surface" viewBox="0 0 24 24"><path d="m4 20 5-16m11 16L15 4m-3 1v3m0 4v2m0 4v2"/></symbol>
     <symbol id="i-ascent" viewBox="0 0 24 24"><path d="m2 19 8-14 4 7 2-3 6 10zM7 10l3 1 2-2"/></symbol>
     <symbol id="i-direction" viewBox="0 0 24 24"><path d="M4 7h15m-4-4 4 4-4 4M20 17H5m4-4-4 4 4 4"/></symbol>
+    <symbol id="i-ghost" viewBox="0 0 24 24"><path d="M5 21V11a7 7 0 0 1 14 0v10l-2.4-2-2.3 2-2.3-2-2.3 2-2.3-2zM9.5 11h.1m4.9 0h.1"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4 10-10"/></symbol>
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
     <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
@@ -67,9 +68,11 @@
     </div></header>
     <main class="hub-inner">
       <section id="stages-panel" aria-label="Race hub">
+        <div id="hero-scene" class="hero-scene" aria-hidden="true"></div>
+        <div class="mode-switch" role="group" aria-label="Game mode"><button data-mode="trial"><svg><use href="#i-clock"/></svg>Time trial</button><button data-mode="rally"><svg><use href="#i-flag"/></svg>Rally</button></div>
         <article id="stage-hero" class="hero">
           <div class="hero-copy">
-            <div class="eyebrow"><span class="slash"></span>Time trial<span class="hair"></span><span id="stage-code">SS 01</span></div>
+            <div class="eyebrow"><span class="slash"></span><span id="stage-code">SS 01</span></div>
             <h1 id="hero-title"><span>Bohemian</span><br><span>Pass</span></h1>
             <div class="location"><i class="flag czech" id="hero-flag"></i><span id="hero-location">Bohemian Paradise, Czechia</span></div>
             <dl class="metrics">
@@ -78,16 +81,22 @@
               <div><dt>Ascent</dt><dd id="stage-ascent">—</dd></div>
               <div id="hero-best-wrap" hidden><dt>Best time</dt><dd id="hero-best">—</dd></div>
             </dl>
-            <div class="hero-actions"><button class="primary" id="start">Start stage <svg><use href="#i-arrow"/></svg></button>
-              <label class="direction-select"><svg><use href="#i-direction"/></svg><select id="direction" aria-label="Stage direction"><option value="forward">Forward</option><option value="reverse">Reverse</option></select><svg class="caret"><use href="#i-down"/></svg></label></div>
+            <ul class="targets" id="targets" aria-label="Target times"></ul>
+            <div class="hero-actions"><button class="primary" id="start"><span id="start-label">Start stage</span> <svg><use href="#i-arrow"/></svg></button>
+              <label class="direction-select"><svg><use href="#i-direction"/></svg><select id="direction" aria-label="Stage direction"><option value="forward">Forward</option><option value="reverse">Reverse</option></select><svg class="caret"><use href="#i-down"/></svg></label>
+              <label class="direction-select"><svg><use href="#i-flag"/></svg><select id="level" aria-label="Rally level"><option value="club">Club</option><option value="national">National</option><option value="works">Works</option></select><svg class="caret"><use href="#i-down"/></svg></label>
+              <label class="direction-select"><svg><use href="#i-ghost"/></svg><select id="ghost" aria-label="Ghost car"><option value="target">Ghost: next target</option><option value="best">Ghost: my best</option><option value="off">Ghost: off</option></select><svg class="caret"><use href="#i-down"/></svg></label>
+              <button class="secondary" id="new-rally" hidden>Restart rally</button></div>
           </div>
           <button class="hero-map" id="route-briefing" aria-label="Open topographic route map"><canvas id="outline" width="800" height="300"></canvas><span>Route map <svg><use href="#i-arrow"/></svg></span></button>
         </article>
-        <div class="car-strip"><img id="car-thumb" class="car-thumb" src="./cars/lancia.webp" width="76" height="41" alt=""><span class="strip-label"><svg><use href="#i-car"/></svg>Current car</span><strong id="car-name">Lancia Delta HF Integrale Evoluzione</strong><span id="car-meta" class="car-meta"></span><button class="text-button" data-panel="garage">Change car <svg><use href="#i-arrow"/></svg></button></div>
+        <section class="stage-shelf"><div class="section-heading"><h2 id="weather-title">Conditions</h2></div><div class="weather-cards" id="weather-cards"></div></section>
+        <section class="stage-shelf" id="standings-shelf" hidden><div class="section-heading"><h2 id="standings-title">Classification</h2><span class="section-count" id="standings-count"></span></div><div id="standings"></div></section>
+        <div class="car-strip"><img id="car-thumb" class="car-thumb" src="./cars/lancia.webp" width="76" height="41" alt=""><span class="strip-label"><svg><use href="#i-car"/></svg>Current car</span><strong id="car-name">Lancia Delta HF Integrale Evoluzione</strong><span id="car-meta" class="car-meta"></span><button class="text-button" id="change-car" data-panel="garage">Change car <svg><use href="#i-arrow"/></svg></button></div>
         <section class="stage-shelf"><div class="section-heading"><h2>Stage sectors</h2><span class="section-count">04 sectors</span></div><div class="stage-cards" id="stage-cards"></div></section>
       </section>
       <section id="garage-panel" hidden><div class="page-heading"><span class="eyebrow"><span class="slash"></span>Vehicle selection</span><h1>Garage</h1></div><div id="garage-cards" class="garage-cards"></div><button class="primary back-hub" data-panel="stages">Return to race hub <svg><use href="#i-arrow"/></svg></button></section>
-      <section id="records-panel" hidden><div class="page-heading"><span class="eyebrow"><span class="slash"></span>Time trial</span><h1>Stage records</h1><p>Your fastest finish in each direction, saved on this device.</p></div><div id="records"></div><button class="primary back-hub" data-panel="stages">Return to race hub <svg><use href="#i-arrow"/></svg></button></section>
+      <section id="records-panel" hidden><div class="page-heading"><span class="eyebrow"><span class="slash"></span>Time trial</span><h1>Stage records</h1><p>Your fastest finish in each direction and condition, saved on this device.</p></div><div id="records"></div><button class="primary back-hub" data-panel="stages">Return to race hub <svg><use href="#i-arrow"/></svg></button></section>
       <footer class="credits"><a href="/fun/">Protocodus games</a><a href="./world/asset-credits.txt">Environment credits</a><a href="./world/relief-credits.txt">Terrain and orthophotography © ČÚZK</a></footer>
     </main>
   </div>
@@ -98,7 +107,7 @@
         <div class="timing instrument">
           <span id="hud-stage" class="eyebrow"></span>
           <strong id="timer" role="timer" aria-label="Stage time">0:00.00</strong>
-          <span id="sector"></span><span id="hud-split" hidden></span>
+          <span id="hud-gap" hidden></span><span id="sector"></span><span id="hud-split" hidden></span>
         </div>
         <div id="pace-note" role="group" aria-label="Co-driver pace note" hidden><svg aria-hidden="true"><use id="pace-symbol"/></svg><span id="pace-call"></span><span id="pace-distance"></span></div>
         <div class="race-tools">
@@ -137,6 +146,7 @@
       </div>
     </div>
     <section id="loading" class="race-overlay start-screen" aria-labelledby="load-stage" hidden>
+      <img id="load-scene" class="load-scene" alt="">
       <div class="load-shell">
         <header class="load-head">
           <span class="wordmark"><img src="./art/mark.svg" width="32" height="30" alt=""><span>RALLY<span class="word-accent">ATLAS</span></span></span>
@@ -144,12 +154,13 @@
         </header>
         <div class="load-content">
           <div class="load-info">
-            <div class="eyebrow"><span class="slash"></span>SS 01 <span class="hair"></span> Time trial</div>
+            <div class="eyebrow"><span class="slash"></span><span id="load-code">SS 01</span> <span class="hair"></span> <span id="load-mode">Time trial</span></div>
             <h2 id="load-stage">Bohemian Pass</h2>
             <p id="load-ends">Valdštejn → Hrubá Skála</p>
             <dl class="load-selection">
               <div><dt>Car</dt><dd id="load-car">Lancia Delta HF Integrale Evoluzione</dd></div>
               <div><dt>Direction</dt><dd id="load-direction">Forward</dd></div>
+              <div><dt>Conditions</dt><dd id="load-weather">Golden hour</dd></div>
             </dl>
           </div>
           <div class="load-route"><canvas id="load-map" width="800" height="300" aria-hidden="true"></canvas><span id="load-km">3.78 km</span></div>
@@ -163,7 +174,7 @@
         </div>
       </div>
     </section>
-    <div id="race-menu" class="race-overlay" hidden><div class="dialog-card"><span class="eyebrow"><span class="slash"></span><span id="menu-kicker">Time trial</span></span><h2 id="menu-title">Paused</h2><p id="menu-detail" role="status"></p><progress class="stage-progress" id="restore-progress" max="1" aria-label="Restoring graphics" hidden></progress><dl id="split-times" hidden></dl><div class="menu-buttons"><button class="primary" id="resume">Resume stage</button><button class="secondary" id="restart">Restart stage</button><button class="secondary" id="recover">Recover car <small>+3 s</small></button><button class="secondary" id="menu-controls">Controls</button><button class="secondary" id="exit">Race hub</button></div></div></div>
+    <div id="race-menu" class="race-overlay" hidden><div class="dialog-card"><span class="eyebrow"><span class="slash"></span><span id="menu-kicker">Time trial</span></span><h2 id="menu-title">Paused</h2><p id="menu-detail" role="status"></p><progress class="stage-progress" id="restore-progress" max="1" aria-label="Restoring graphics" hidden></progress><div id="finish-report" hidden></div><dl id="split-times" hidden></dl><div class="menu-buttons"><button class="primary" id="next-leg" hidden></button><button class="primary" id="resume">Resume stage</button><button class="secondary" id="restart">Restart stage</button><button class="secondary" id="recover">Recover car <small>+3 s</small></button><button class="secondary" id="menu-controls">Controls</button><button class="secondary" id="exit">Race hub</button></div></div></div>
   </section>
   <dialog id="map-dialog" class="dialog-card map-dialog"><div class="dialog-heading"><div><span class="eyebrow">Stage briefing</span><h2>Route map</h2></div><button class="icon-button" id="map-close" aria-label="Close route map"><svg><use href="#i-close"/></svg></button></div><canvas id="briefing-chart" role="img"></canvas><p id="map-description"></p></dialog>
   <dialog id="sector-dialog" class="dialog-card sector-dialog"><div class="dialog-heading"><span class="eyebrow" id="sector-tag"></span><button class="icon-button" id="sector-close" aria-label="Close sector briefing"><svg><use href="#i-close"/></svg></button></div><h2 id="sector-name"></h2><p id="sector-meta"></p><i class="card-span" id="sector-span"></i><p id="sector-brief"></p><div class="sector-next"><button class="secondary" id="sector-prev">Previous</button><button class="secondary" id="sector-next">Next sector</button></div></dialog>

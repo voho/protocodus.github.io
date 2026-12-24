@@ -4,6 +4,9 @@ import { createAudio } from './audio.js';
 import { driveRoute, stageTime } from './run.js';
 import { makeRouteMap } from './map.js';
 import { measureDisplayCadence, nextPaint } from './loading.js';
+import { CONDITIONS, conditionById } from './conditions.js';
+import { createGhost, decodeTrace, encodeTrace } from './ghost.js';
+import { CREWS, LEGS, LEVELS, crewLegTime, medalFor, medalTimes, newEvent, skillFor, standings, validEvent } from './rivals.js';
 
 const $ = (id) => document.getElementById(id);
 const icon = (id) => `<svg aria-hidden="true"><use href="#i-${id}"/></svg>`;
@@ -36,9 +39,32 @@ new ResizeObserver(() => redrawBriefing?.()).observe($('briefing-chart'));
 
 const stage = STAGES.find((s) => s.id === 'czech');
 let base = createRouteLayout(stage);
-let reverse = read('reverse', false) === true;
-const preferredCar = read('car', 'lancia');
-let car = CARS.find((c) => c.id === preferredCar) ?? CARS[0];
+const carById = (id) => CARS.find((c) => c.id === id);
+// What the driver picked for time trials. A rally sets its own direction and weather.
+const choice = {
+  reverse: read('reverse', false) === true,
+  condition: conditionById(read('condition', 'dusk')),
+  car: carById(read('car', 'lancia')) ?? CARS[0],
+};
+let mode = read('mode', 'trial') === 'rally' ? 'rally' : 'trial';
+let level = LEVELS.find((l) => l.id === read('level', 'national')) ?? LEVELS[1];
+const startEvent = () => newEvent(choice.car.id, level.id, Math.floor(Math.random() * 1e6));
+let event = read('event', null);
+if (!validEvent(event) || !carById(event.car)) event = startEvent();
+let ghostChoice = read('ghost', 'target');
+let { reverse, condition, car } = choice;
+const rallyDone = () => event.times.length === LEGS.length;
+const legIndex = () => Math.min(event.times.length, LEGS.length - 1);
+function applySetup() {
+  if (mode === 'rally') {
+    const leg = LEGS[legIndex()];
+    if (!event.times.length) event.car = choice.car.id;
+    reverse = leg.reverse;
+    condition = conditionById(leg.condition);
+    car = carById(event.car);
+  } else ({ reverse, condition, car } = choice);
+}
+applySetup();
 let muted = read('muted', false) === true;
 let records = read('records', {});
 if (!records || typeof records !== 'object' || Array.isArray(records)) records = {};
@@ -81,11 +107,18 @@ let route,
   activeLoad,
   releaseTimer;
 let previousLoad = Promise.resolve();
+// The leg on the road. The hub moves on as soon as it has a time.
+const session = { leg: 0 };
 const startingMap = makeRouteMap($('load-map'), base);
 const km = (m) => (m / 1000).toFixed(2) + ' km';
 const pad = (x) => String(x).padStart(2, '0');
 const directionName = () => (reverse ? 'Reverse' : 'Forward');
-const keyFor = (dir) => stage.id + '.' + (dir ? 'reverse' : 'forward');
+// Records from before the weather arrived were all set in the golden hour.
+const keyFor = (dir, id = condition.id) =>
+  stage.id + '.' + (dir ? 'reverse' : 'forward') + (id === 'dusk' ? '' : '.' + id);
+const targets = () => medalTimes(stage.id, reverse, condition.id, car.id);
+const medal = (id) => `<i class="medal ${id}"></i>`;
+const signed = (seconds) => (seconds < 0 ? '−' : '+') + Math.abs(seconds).toFixed(1);
 const canonicalSector = (i) => (reverse ? route.sectors.length - 1 - i : i);
 // Where a sector sits along the stage, as 0-1 fractions for the card's span bar.
 const spanStyle = (s) => `--from:${s.start / route.length};--to:${s.end / route.length}`;
@@ -103,7 +136,106 @@ document
   .querySelectorAll('[data-panel]')
   .forEach((b) => b.addEventListener('click', () => panel(b.dataset.panel)));
 
+let shownScene;
+function renderScene() {
+  if (shownScene === condition.id) return;
+  shownScene = condition.id;
+  const picture = new Image();
+  picture.alt = '';
+  picture.src = `./art/${condition.id}.webp`;
+  picture.dataset.scene = shownScene;
+  // Fade the new picture in over the last one.
+  picture.decode().then(() => {
+    const last = $('hero-scene').lastElementChild;
+    if (shownScene === picture.dataset.scene) $('hero-scene').replaceChildren(...(last ? [last, picture] : [picture]));
+  }).catch(() => {});
+}
+function renderWeather() {
+  const rally = mode === 'rally';
+  $('weather-title').textContent = rally ? 'Rally itinerary' : 'Conditions';
+  $('weather-cards').innerHTML = (rally ? LEGS.map((leg) => conditionById(leg.condition)) : CONDITIONS)
+    .map((c, i) => {
+      const driven = event.times[i];
+      const note = !rally ? c.note : driven ? stageTime(driven) : LEGS[i].reverse ? 'Reverse' : 'Forward';
+      const selected = rally ? i === legIndex() && !rallyDone() : c === condition;
+      return `<button class="weather-card" data-condition="${c.id}" aria-pressed="${selected}" ${rally ? 'disabled' : ''}>
+        <img src="./art/${c.id}-small.webp" width="480" height="270" alt="" loading="lazy">
+        <span class="weather-copy">${rally ? `<small>Leg ${i + 1}</small>` : ''}<strong>${c.name}</strong><span>${note}</span></span>
+        ${driven && rally ? icon('check') : ''}
+      </button>`;
+    })
+    .join('');
+}
+$('weather-cards').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-condition]');
+  if (!b || mode === 'rally') return;
+  choice.condition = conditionById(b.dataset.condition);
+  save('condition', choice.condition.id);
+  renderStage();
+  $('weather-cards').querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
+});
+function standingsTable(rows) {
+  return `<table class="standings"><thead><tr><th>Pos</th><th>Crew</th><th>Car</th><th>Time</th><th>Gap</th></tr></thead><tbody>${rows
+    .map(
+      (row) => `<tr${row.you ? ' class="you"' : ''}><td>${row.place}</td><td>${row.name}${row.country ? ` <small>${row.country}</small>` : ''}</td>
+        <td>${carById(row.car).make}</td><td>${row.legs ? stageTime(row.total) : '—'}</td><td>${row.gap ? signed(row.gap) : '—'}</td></tr>`,
+    )
+    .join('')}</tbody></table>`;
+}
+function renderMode() {
+  const rally = mode === 'rally';
+  for (const b of document.querySelectorAll('[data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
+  $('stage-code').textContent = rally ? `Leg ${legIndex() + 1} of ${LEGS.length}` : 'SS 01';
+  $('direction').closest('label').hidden = rally;
+  $('level').closest('label').hidden = !rally || event.times.length > 0;
+  $('level').value = level.id;
+  $('ghost').value = ghostChoice;
+  $('new-rally').hidden = !rally || !event.times.length || rallyDone();
+  $('start-label').textContent = !rally ? 'Start stage' : rallyDone() ? 'New rally' : `Start leg ${legIndex() + 1}`;
+  $('change-car').hidden = rally && event.times.length > 0;
+  $('standings-shelf').hidden = !rally;
+  if (rally) {
+    const rows = standings(event, stage.id);
+    const place = rows.find((row) => row.you).place;
+    $('standings-title').textContent = rallyDone() ? (place === 1 ? 'You won the rally' : `You finished in place ${place}`) : 'Classification';
+    $('standings-count').textContent = rallyDone() ? 'Final' : event.times.length ? `After leg ${event.times.length}` : 'Entry list';
+    $('standings').innerHTML = standingsTable(rows);
+  }
+  $('targets').hidden = rally;
+  const best = record(reverse);
+  $('targets').innerHTML = targets()
+    .map((t) => `<li class="${best && best.time <= t.time ? 'won' : ''}">${medal(t.id)}<span>${t.name}</span><b>${stageTime(t.time)}</b></li>`)
+    .join('');
+}
+for (const b of document.querySelectorAll('[data-mode]'))
+  b.onclick = () => {
+    mode = b.dataset.mode;
+    save('mode', mode);
+    renderStage();
+    renderGarage();
+  };
+$('level').addEventListener('change', (e) => {
+  level = LEVELS.find((l) => l.id === e.target.value);
+  save('level', level.id);
+  event = startEvent();
+  renderStage();
+});
+$('ghost').addEventListener('change', (e) => {
+  ghostChoice = e.target.value;
+  save('ghost', ghostChoice);
+});
+$('new-rally').onclick = () => {
+  event = startEvent();
+  save('event', event);
+  renderStage();
+  renderGarage();
+};
+
 function renderStage() {
+  applySetup();
+  renderScene();
+  renderWeather();
+  renderMode();
   route = driveRoute(base, reverse);
   $('direction').value = reverse ? 'reverse' : 'forward';
   $('hero-location').textContent = stage.region + ', ' + stage.country;
@@ -128,8 +260,8 @@ function renderStage() {
   outline(reverse);
 }
 $('direction').addEventListener('change', (e) => {
-  reverse = e.target.value === 'reverse';
-  save('reverse', reverse);
+  choice.reverse = e.target.value === 'reverse';
+  save('reverse', choice.reverse);
   renderStage();
 });
 function showSector(i) {
@@ -160,7 +292,7 @@ function renderGarage() {
       const bar = (label, fraction) =>
         `<div><span>${label}</span><i><b style="--v:${Math.min(1, fraction).toFixed(2)}"></b></i></div>`;
       return `
-    <button class="garage-card" data-car="${v.id}" aria-pressed="${v === car}">
+    <button class="garage-card" data-car="${v.id}" aria-pressed="${v === choice.car}">
       <div class="garage-top"><span class="car-year">${v.make} / ${v.year}</span><span class="car-number">#${v.number}</span></div>
       <img src="./cars/${v.id}.webp" alt="${v.name} front three-quarter view">
       <strong>${v.name.slice(v.make.length + 1)}</strong>
@@ -169,7 +301,7 @@ function renderGarage() {
       <div class="car-stats" aria-hidden="true">
         ${bar('Power', v.powerKW / 235)}${bar('Agility', (2.75 - v.wheelbase) / 0.75)}${bar('Punch', v.powerKW / v.mass / 0.19)}
       </div>
-      <span class="car-select">${v === car ? icon('check') + 'Selected' : 'Select car'}</span>
+      <span class="car-select">${v === choice.car ? icon('check') + 'Selected' : 'Select car'}</span>
     </button>`;
     },
   ).join('');
@@ -177,37 +309,99 @@ function renderGarage() {
 $('garage-cards').addEventListener('click', (e) => {
   const b = e.target.closest('[data-car]');
   if (!b) return;
-  car = CARS.find((v) => v.id === b.dataset.car);
-  save('car', car.id);
+  choice.car = carById(b.dataset.car);
+  save('car', choice.car.id);
+  renderStage();
   renderGarage();
   $('garage-cards')
-    .querySelector('[data-car="' + car.id + '"]')
+    .querySelector('[data-car="' + choice.car.id + '"]')
     .focus();
 });
-function record(dir) {
-  const r = records[keyFor(dir)];
-  return r && Number.isFinite(r.time) && r.time > 0 && CARS.some((c) => c.id === r.car) ? r : null;
+function record(dir, id = condition.id) {
+  const r = records[keyFor(dir, id)];
+  return r && Number.isFinite(r.time) && r.time > 0 && carById(r.car) ? r : null;
 }
 function renderRecords() {
-  $('records').innerHTML = [false, true]
-    .map((dir) => {
-      const r = record(dir);
-      const vehicle = r ? CARS.find((c) => c.id === r.car).name : 'Awaiting first finish';
-      return `<article class="record"><div>
-        <strong>${stage.name} · ${dir ? 'Reverse' : 'Forward'}</strong>
-        <span>${vehicle}</span></div><time>${r ? stageTime(r.time) : '—'}</time>
-      </article>`;
-    })
-    .join('');
+  $('records').innerHTML = CONDITIONS.map(
+    (c) => `<article class="record"><img src="./art/${c.id}-small.webp" width="480" height="270" alt="" loading="lazy"><strong>${c.name}</strong>${[false, true]
+      .map((dir) => {
+        const r = record(dir, c.id);
+        const won = r && medalFor(r.time, medalTimes(stage.id, dir, c.id, r.car));
+        return `<div><span>${dir ? 'Reverse' : 'Forward'}</span><time>${won ? medal(won.id) : ''}${r ? stageTime(r.time) : '—'}</time>
+          <small>${r ? carById(r.car).name : 'No finish yet'}</small></div>`;
+      })
+      .join('')}</article>`,
+  ).join('');
 }
-function finish(time, splits) {
+
+// The run to chase: a saved best, a simulated crew on medal pace, or in a
+// rally the crew one place ahead.
+function pickGhost() {
+  if (ghostChoice === 'off') return null;
+  if (mode === 'rally') {
+    const you = standings(event, stage.id).find((row) => row.you).place;
+    const times = CREWS.map((crew, i) => ({ crew, time: crewLegTime(event, stage.id, i, legIndex()) }));
+    const ahead = standings(event, stage.id)[Math.max(0, you - 2)];
+    // Before the first leg nobody is ahead: chase the middle of the field.
+    const pick = event.times.length && !ahead.you
+      ? times.find(({ crew }) => crew.name === ahead.name)
+      : times.sort((a, b) => a.time - b.time)[event.times.length ? 0 : 3];
+    return { label: pick.crew.name, carId: pick.crew.car, time: pick.time };
+  }
+  const best = record(reverse), saved = best && read('ghost.' + keyFor(reverse), null);
+  if (ghostChoice === 'target') {
+    const next = targets().filter((t) => !best || t.time < best.time).at(-1);
+    if (next) return { label: next.name, carId: car.id, time: next.time };
+  }
+  return saved?.time === best?.time && carById(saved?.car) ? { label: 'Best', carId: saved.car, time: saved.time, trace: saved.trace } : null;
+}
+// Drive the ghost's run while the stage loads.
+async function prepareGhost(signal) {
+  const pick = pickGhost();
+  if (!pick) return null;
+  if (pick.trace) {
+    try {
+      return createGhost({ ...pick, trace: decodeTrace(pick.trace) });
+    } catch {
+      return null;
+    }
+  }
+  const { driveCrew } = await import('./crew.js');
+  const run = driveCrew({
+    car: carById(pick.carId), stage, route, condition, skill: skillFor(stage.id, reverse, condition.id, pick.carId, pick.time),
+  });
+  let step, slice = performance.now();
+  while (!(step = run.next()).done) {
+    if (performance.now() - slice < 8) continue;
+    await nextPaint(signal);
+    slice = performance.now();
+  }
+  return createGhost({ ...pick, trace: step.value.trace });
+}
+
+function finish(time, splits, trace) {
   const old = record(reverse),
     best = !old || time < old.time;
   if (best) {
     records[keyFor(reverse)] = { time, car: car.id, splits };
     save('records', records);
+    save('ghost.' + keyFor(reverse), { time, car: car.id, trace: encodeTrace(trace) });
   }
-  return { best, previous: old?.time };
+  const summary = { best, previous: old?.time };
+  if (mode === 'rally') {
+    // Driving a leg again replaces its time.
+    const leg = session.leg;
+    event.times = [...event.times.slice(0, leg), Math.round(time * 100) / 100];
+    save('event', event);
+    const rows = standings(event, stage.id);
+    summary.report = standingsTable(rows);
+    summary.next = rallyDone() ? 'Final classification' : `Start leg ${leg + 2}`;
+  } else {
+    const list = targets(), won = medalFor(time, list), next = list.filter((t) => t.time < time).at(-1);
+    summary.report = `<p class="medal-line">${won ? medal(won.id) + `<b>${won.name}</b>` : '<b>No medal yet</b>'}${
+      next ? `<span>${next.name} is ${(time - next.time).toFixed(1)} s away</span>` : '<span>Nobody is faster</span>'}</p>`;
+  }
+  return summary;
 }
 function setSound() {
   sound.setMuted(muted);
@@ -285,6 +479,10 @@ function showLoading() {
   $('load-ends').textContent = reverse ? 'Hrubá Skála → Valdštejn' : 'Valdštejn → Hrubá Skála';
   $('load-car').textContent = car.name;
   $('load-direction').textContent = directionName();
+  $('load-weather').textContent = condition.name;
+  $('load-code').textContent = mode === 'rally' ? `Leg ${legIndex() + 1} of ${LEGS.length}` : 'SS 01';
+  $('load-mode').textContent = mode === 'rally' ? 'Rally' : 'Time trial';
+  $('load-scene').src = `./art/${condition.id}.webp`;
   $('load-km').textContent = km(route.length);
   startingMap(reverse);
   $('loading').setAttribute('aria-labelledby', quick ? 'load-title' : 'load-stage');
@@ -317,6 +515,7 @@ function start() {
     if ($('load-percent').textContent !== percent) $('load-percent').textContent = percent;
     if ($('load-phase').textContent !== phase) $('load-phase').textContent = phase;
   }
+  session.leg = legIndex();
   previousLoad = (async () => {
     try {
       // A cancelled load may still own a compiler request. Serialize access
@@ -331,24 +530,41 @@ function start() {
         base = prepareDrivingRoute(base);
         route = driveRoute(base, reverse);
       }
+      onProgress(0.01, 'Timing the rival crew');
+      let ghost = await prepareGhost(signal);
+      // A personal best set on this run can be chased on the next one.
+      const outline = ghost ? carById(ghost.carId) : ghostChoice === 'best' && mode === 'trial' ? car : null;
       if (retainedView) {
         onProgress(0.55, 'Reusing stage scenery');
-        await retainedView.configure(route, car, { signal, onProgress });
+        await retainedView.configure(route, car, { signal, onProgress, condition, ghostCar: outline });
       } else {
-        retainedView = await createView($('road-view'), stage, base, route, car, { signal, onProgress });
+        retainedView = await createView($('road-view'), stage, base, route, car, { signal, onProgress, condition, ghostCar: outline });
       }
       signal.throwIfAborted();
-      const session = await startRace({
+      const drive = await startRace({
         stage,
         base,
         route,
         reverse,
         car,
+        condition,
+        rally: mode === 'rally',
+        legLabel: mode === 'rally' ? `Leg ${session.leg + 1} / ${directionName()}` : 'SS 01 / ' + directionName(),
+        getGhost: () => ghost,
         view: retainedView,
         sound,
         getBestSplits: () => record(reverse)?.splits,
-        onFinish: finish,
+        onFinish(...result) {
+          const summary = finish(...result);
+          if (summary.best && mode === 'trial') prepareGhost(signal).then((next) => { ghost = next; }).catch(() => {});
+          return summary;
+        },
         onExit: exitRace,
+        onNext() {
+          exitRace();
+          if (!rallyDone()) start();
+          else $('standings-shelf').scrollIntoView();
+        },
         onReady() {
           if (signal.aborted) return;
           $('hub').hidden = true;
@@ -362,10 +578,10 @@ function start() {
         onProgress,
       });
       if (signal.aborted) {
-        session.dispose();
+        drive.dispose();
         signal.throwIfAborted();
       }
-      race = session;
+      race = drive;
     } catch (error) {
       releaseView();
       if (activeLoad !== controller) return;
@@ -384,7 +600,11 @@ function start() {
     }
   })();
 }
-$('start').onclick = $('load-retry').onclick = start;
+$('start').onclick = () => {
+  if (mode === 'rally' && rallyDone()) $('new-rally').click();
+  else start();
+};
+$('load-retry').onclick = start;
 $('load-exit').onclick = exitRace;
 window.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && !$('loading').hidden && !$('race').hidden) {
@@ -413,13 +633,13 @@ measureDisplayCadence();
 const uiSounds = [
   ['confirm', '#start, #load-retry'],
   ['back', '.back-hub, #load-exit, #map-close, #sector-close, #controls-close'],
-  ['select', '[data-panel], [data-car], [data-sector], #route-briefing, .controls-open, #sector-prev, #sector-next'],
+  ['select', '[data-mode], [data-condition], #new-rally, [data-panel], [data-car], [data-sector], #route-briefing, .controls-open, #sector-prev, #sector-next'],
 ];
 document.addEventListener('click', (e) => {
   const kind = uiSounds.find(([, selector]) => e.target.closest(selector))?.[0];
   if (kind) sound.ui(kind);
 });
-$('direction').addEventListener('change', () => sound.ui('select'));
+for (const id of ['direction', 'ghost', 'level']) $(id).addEventListener('change', () => sound.ui('select'));
 let hovered;
 document.addEventListener('pointerover', (e) => {
   if (e.pointerType !== 'mouse') return;

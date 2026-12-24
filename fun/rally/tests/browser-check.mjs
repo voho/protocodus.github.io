@@ -106,7 +106,7 @@ async function checkHub(page) {
   assert.match(await page.locator('#sector-meta').textContent(), /Sandstone corridor/);
   await page.locator('#sector-close').click();
   await page.locator('.tabs [data-panel="records"]').click();
-  assert.deepEqual(await page.locator('#records time').allTextContents(), ['—', '—']);
+  assert.deepEqual(await page.locator('#records time').allTextContents(), Array(10).fill('—'));
   await page.locator('.tabs [data-panel="garage"]').click();
   assert.equal(await page.locator('.garage-card').count(), 3);
   await page.locator('[data-car="subaru"]').click();
@@ -124,6 +124,11 @@ async function checkHub(page) {
   assert.match(await page.locator('#car-name').textContent(), /Subaru/i);
   assert.equal(await page.locator('#sound').getAttribute('aria-label'), 'Unmute audio');
   await page.locator('#direction').selectOption('forward');
+  const gold = await page.locator('#targets li').first().textContent();
+  await page.locator('[data-condition="rain"]').click();
+  assert.equal(await page.locator('[data-condition="rain"]').getAttribute('aria-pressed'), 'true');
+  assert.notEqual(await page.locator('#targets li').first().textContent(), gold, 'a wet road has slower target times');
+  await page.locator('[data-condition="dusk"]').click();
 }
 
 async function checkInterruptedStart(page) {
@@ -321,10 +326,24 @@ async function checkFinishRecords() {
   await page.reload();
   await page.locator('.tabs [data-panel="records"]').click();
   const rows = await page.locator('#records .record').allInnerTexts();
-  assert.equal(rows.length, 2);
-  assert.match(rows[0], /Forward[\s\S]*Audi Sport quattro/i);
-  assert.match(rows[1], /Reverse[\s\S]*Lancia Delta/i);
-  for (const row of rows) assert.match(row, /\b\d+:\d{2}\.\d{2}\b/);
+  assert.equal(rows.length, 5);
+  assert.match(rows[0], /Forward[\s\S]*\d+:\d{2}\.\d{2}[\s\S]*Audi Sport quattro[\s\S]*Reverse[\s\S]*\d+:\d{2}\.\d{2}[\s\S]*Lancia Delta/i);
+  await page.locator('.tabs [data-panel="stages"]').click();
+  await page.locator('[data-mode="rally"]').click();
+  assert.ok(await page.locator('#direction').isHidden());
+  assert.equal(await page.locator('#standings tbody tr').count(), 8);
+  await openRace(page);
+  assert.match(await page.locator('#hud-stage').textContent(), /Leg 1/i);
+  await page.locator('#race-menu').waitFor({ timeout: 60000 });
+  assert.equal(await page.locator('#finish-report tbody tr').count(), 8);
+  assert.match(await page.locator('#next-leg').textContent(), /leg 2/i);
+  await page.locator('#next-leg').click();
+  await waitForGrid(page);
+  assert.match(await page.locator('#hud-stage').textContent(), /Leg 2/i);
+  await page.locator('#race-menu').waitFor({ timeout: 60000 });
+  await page.locator('#exit').click();
+  await page.reload();
+  assert.match(await page.locator('#start').textContent(), /leg 3/i);
   await page.context().close();
 }
 

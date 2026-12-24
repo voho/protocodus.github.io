@@ -263,9 +263,10 @@ function sunShadowLighting() {
   // Water fills the pores of soil, bark and stone: they darken and turn glossy.
   return `
   #ifndef STAGE_CAR
-    material.diffuseColor *= 1. - .34 * uWet;
+    #define SOAK(c) (mix(c, vec3(dot(c, vec3(.3, .6, .1))), .3 * uWet) * (1. - .34 * uWet))
+    material.diffuseColor = SOAK(material.diffuseColor);
     #ifdef STANDARD
-      material.diffuseContribution *= 1. - .34 * uWet;
+      material.diffuseContribution = SOAK(material.diffuseContribution);
       material.roughness = mix(material.roughness, max(.4, material.roughness * .72), uWet * .8);
     #endif
   #endif
