@@ -445,8 +445,9 @@ For the mountain rendering optimization, run
 `await (await import('./tests/backdrop-performance-browser-check.mjs')).runBackdropPerformanceCheck()`.
 It compares the full lit image with the original texture-reading path at
 near and far distances, across fade cutoffs, on steep cliffs and at the
-panorama seam. The reference applies the same distance and pixel fades,
-unconditionally. Texture reads are skipped only after their fade reaches zero;
+panorama seam. The reference applies the same distance and pixel fades and
+the same projection weights, unconditionally. Texture reads are skipped only
+after their fade or weight reaches zero;
 the check allows at most one byte of GPU rounding difference.
 `await (await import('./tests/forest-clip-browser-check.mjs')).runForestClipCheck()`
 compares the real tree models and distant images before and after vertex
