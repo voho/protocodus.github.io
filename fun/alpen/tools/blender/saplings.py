@@ -23,8 +23,8 @@ ones:
   * a young tree is broad for its height: a spruce of two metres is a cone
     as wide as it is tall at its foot, a young fir in the shade of the
     stand wider still, a stone pine a dense narrow column;
-  * the cards are sprigs at about life size, not boughs: forty centimetres
-    of shoot photographed and drawn at forty centimetres;
+  * the cards are the forest's metre of bough drawn at about half its size:
+    a young tree's branch is a small one, with fewer needles, not finer ones;
   * and each has a young tree's history (`Youth`, the sapling's version of
     the `Growth` the full-grown forest carries): the side its light comes
     from, good and bad years in its whorl spacing, the odd branch broken,
@@ -62,8 +62,9 @@ from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from riders import B, collection, clear_collection  # noqa: E402
+from sprigs import bleed, cycles  # noqa: E402
 from trees import (  # noqa: E402
-    Tree, cell, ASPECT, BARK, SNOW, bend_path, point_on, occlusion, impostor_material, _dilate,
+    Tree, cell, ASPECT, BARK, SNOW, bend_path, point_on, occlusion, impostor_material, LYING, SIDE,
 )
 
 TAU = math.tau
@@ -144,7 +145,13 @@ def leader(t, at, y0, H, species, rnd, n=3, size=0.32):
         L = size * (1.0 - 0.18 * k)
         base = at(H - L * 0.98 - 0.02 * k)
         d = (UP + o * (0.12 + 0.1 * k)).normalized()
-        t.card(base, d, o.cross(UP), L * ASPECT * 0.8, L, cell(species, k % 2), out=o + UP)
+        t.card(base, d, o.cross(UP), L * ASPECT * 0.45, L, foliage(species, rnd), out=o + UP)
+
+
+def foliage(species, rnd):
+    """Either of a species' pictures, except that a spruce's second is the
+    comb its boughs hang, which belongs under a branch and nowhere else."""
+    return cell(species, LYING if species == 'spruce' else rnd.choice((LYING, SIDE)), rnd)
 
 
 def sprig(L, rnd, k=1.0):
@@ -157,7 +164,7 @@ def roll(face, tan, a):
 
 
 def dress(t, species, root, path, out, L, rnd, loaded, flat=False, sides=2, curtain=False):
-    """Clothe one branch in sprigs at about life size.
+    """Clothe one branch in foliage.
 
     A sprig card held level is a line from the side, and the side is where
     a sapling is photographed from and seen from, so nothing here is level:
@@ -174,12 +181,12 @@ def dress(t, species, root, path, out, L, rnd, loaded, flat=False, sides=2, curt
     s = min(L * 1.02, sprig(L, rnd, 0.98))
     w = 1.12 if flat else 1.0
     t.card(root, along, roll(face, tan, rnd.uniform(-0.35, 0.35)), s * ASPECT * w, s,
-           cell(species, rnd.randrange(2)), fold=0.18 if flat else 0.4, out=out + UP * 0.7,
+           foliage(species, rnd), fold=0.18 if flat else 0.4, out=out + UP * 0.7,
            snow=rnd.random() < loaded)
     if not flat:
         a = rnd.choice((-1, 1)) * rnd.uniform(0.7, 1.25)
         t.card(root + along * L * 0.08, along, roll(face, tan, a), s * ASPECT * 0.8, s * 0.9,
-               cell(species, rnd.randrange(2)), out=out)
+               foliage(species, rnd), out=out)
     for c in range(sides):
         sgn = 1 if (c % 2) else -1
         p, _ = point_on(path, min(0.85, 0.3 + 0.5 * c / max(1, sides - 1) + rnd.uniform(-0.06, 0.06)))
@@ -189,13 +196,13 @@ def dress(t, species, root, path, out, L, rnd, loaded, flat=False, sides=2, curt
             tilt = UP + tan * sgn * rnd.uniform(0.15, 0.6) + out * rnd.uniform(0.05, 0.45)
         else:
             tilt = roll(UP, tan * sgn, rnd.uniform(-0.2, 1.2))
-        t.card(p - sd * ss * 0.08, sd, tilt, ss * ASPECT, ss, cell(species, rnd.randrange(2)),
+        t.card(p - sd * ss * 0.08, sd, tilt, ss * ASPECT, ss, foliage(species, rnd),
                out=out + UP * 0.6, snow=rnd.random() < loaded * 0.7)
     if curtain:
         p, _ = point_on(path, rnd.uniform(0.45, 0.7))
         ss = min(L * 0.7, sprig(L, rnd, 0.5))
         t.card(p + UP * 0.02, (-UP + out * rnd.uniform(0.3, 0.6)).normalized(),
-               out + tan * rnd.uniform(-0.4, 0.4), ss * ASPECT * 0.9, ss, cell(species, rnd.randrange(2)),
+               out + tan * rnd.uniform(-0.4, 0.4), ss * ASPECT * 0.9, ss, cell(species, SIDE, rnd),
                out=out)
 
 
@@ -271,7 +278,7 @@ def young_spruce(seed, H, browsed=False):
                 yy = y + rnd.uniform(0.04, 0.1)
                 t.card(at(yy), (o + UP * rnd.uniform(0.0, 0.4)).normalized(),
                        roll(UP, o.cross(UP), rnd.uniform(-1.2, 1.2)), L * ASPECT, L,
-                       cell('spruce', rnd.randrange(2)), out=o)
+                       foliage('spruce', rnd), out=o)
     if browsed:
         for stem, h in tops:
             for k in range(3):
@@ -279,7 +286,7 @@ def young_spruce(seed, H, browsed=False):
                 o = Vector((math.cos(a), 0, math.sin(a)))
                 L = 0.24 - 0.04 * k
                 t.card(stem(h - L * 0.95), (UP + o * 0.25).normalized(), o.cross(UP),
-                       L * ASPECT * 0.8, L, cell('spruce', k % 2), out=o + UP)
+                       L * ASPECT * 0.8, L, foliage('spruce', rnd), out=o + UP)
     else:
         leader(t, at, top, H, 'spruce', rnd, n=4, size=0.34)
     return t
@@ -323,7 +330,7 @@ def young_fir(seed, H):
             ss = min(L * 0.6, sprig(L, rnd, 0.45))
             t.card(tip - (tip - root).normalized() * ss * 0.3 + UP * 0.03,
                    (-UP * rnd.uniform(0.4, 0.8) + out).normalized(), out + UP.cross(out) * rnd.uniform(-0.3, 0.3),
-                   ss * ASPECT, ss, cell('fir', rnd.randrange(2)), out=out)
+                   ss * ASPECT, ss, foliage('fir', rnd), out=out)
     leader(t, at, top, H, 'fir', rnd, n=3, size=0.3)
     return t
 
@@ -383,13 +390,13 @@ def young_pine(seed, H, stems=1):
                     spread = out * (0.5 + 0.5 * math.cos(a2)) + tan * math.sin(a2) * 0.9
                     d = (UP * 1.1 + spread * 0.5 + dd * 0.3).normalized()
                     t.card(tip - d * bs * 0.5 + spread * 0.03, d, out + tan * math.sin(a2) * 0.7,
-                           bs * ASPECT, bs, cell('pine', rnd.randrange(2)), out=out + UP * 0.4,
+                           bs * ASPECT, bs, foliage('pine', rnd), out=out + UP * 0.4,
                            snow=rnd.random() < loaded * 0.5)
                 for c in (0.35, 0.65):
                     mid, _ = point_on(path, c)
                     t.card(mid - UP * bs * 0.3, (UP + out * 0.45 + tan * rnd.uniform(-0.4, 0.4)).normalized(),
                            out + tan * rnd.uniform(-0.6, 0.6), bs * ASPECT * 0.9, bs * 0.85,
-                           cell('pine', rnd.randrange(2)), out=out + UP * 0.4)
+                           foliage('pine', rnd), out=out + UP * 0.4)
         leader(t, at, top, Hs, 'pine', rnd, n=4, size=0.3)
     return t
 
@@ -522,14 +529,10 @@ def bake_atlas(obs, sprig_atlas, out_path, tmp_dir):
     cam = bpy.data.objects.new('sapling_cam', cam_data)
     scene.collection.objects.link(cam)
     scene.camera = cam
-    scene.render.engine = 'CYCLES'
-    scene.cycles.device = 'CPU'
-    scene.cycles.samples = 48
-    scene.cycles.use_denoising = False
+    cycles(48)
     scene.cycles.max_bounces = 1
     scene.cycles.transparent_max_bounces = 96
     scene.cycles.filter_width = 1.2
-    scene.view_settings.view_transform = 'Standard'
     scene.view_settings.look = 'None'
     scene.render.film_transparent = True
     scene.render.image_settings.file_format = 'PNG'
@@ -569,7 +572,7 @@ def bake_atlas(obs, sprig_atlas, out_path, tmp_dir):
             ob.data.materials.append(m)
     for o in obs:
         o.hide_render = False
-    atlas = _dilate(atlas, steps=10)
+    atlas = bleed(atlas, steps=10)
     img = bpy.data.images.new('sapling-impostors', W, Hpx, alpha=True)
     img.pixels.foreach_set(atlas.ravel())
     img.file_format = 'WEBP'

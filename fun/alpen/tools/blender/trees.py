@@ -18,7 +18,8 @@ THE FOUR, and what makes each one itself at a glance:
     narrow — a spire, so the snow slides off — with a straight leader, the
     main branches level or a little dropped and turned up at the tips, and
     the second-order shoots hanging from them in curtains. The curtains are
-    the whole read: cards hang off the boughs, not along them.
+    the whole read: one hangs under every bough along its length, one across
+    its end.
   * Silver fir (Abies alba). Broader and more regular: branches in level
     tiers with flat sprays spread horizontally, and an old tree's top
     flattens into a "stork's nest" where the leader gave up.
@@ -35,7 +36,6 @@ at the origin with its height normalised the way `props.js` expects.
 """
 
 import bpy
-import bmesh
 import math
 import os
 import random
@@ -46,7 +46,8 @@ from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from riders import B, Part, loft, realise, collection, clear_collection, tris  # noqa: E402
+import sprigs  # noqa: E402
+from riders import B, collection, clear_collection  # noqa: E402
 
 TAU = math.tau
 
@@ -71,8 +72,39 @@ class Tree:
         self.out.append(tuple(out))
         return len(self.p) - 1
 
+    def quad(self, corners, cell, out, snow=False):
+        """A picture on four corners: stem-left, stem-right, tip-right,
+        tip-left."""
+        u0, v0, u1, v1 = cell
+        if snow:
+            v0, v1 = v0 - FROST_DROP, v1 - FROST_DROP
+        a, b, c, d = (self._v(p, uv, 2 if snow else 1, out)
+                      for p, uv in zip(corners, ((u0, v0), (u1, v0), (u1, v1), (u0, v1))))
+        self.tri += [(a, b, c), (a, c, d)]
+
+    def limb(self, path, tan, width, cell, out, droop, snow=False):
+        """A bough laid along `path`, its two sides hanging `droop` radians
+        off its axis like a roof off its ridge: under snow, the weight of it
+        is what a bough's shape is, and it gives a tree seen from the side
+        something to see. Four triangles a step."""
+        u0, v0, u1, v1 = cell
+        if snow:
+            v0, v1 = v0 - FROST_DROP, v1 - FROST_DROP
+        kind = 2 if snow else 1
+        side = tan * (width / 2 * math.cos(droop))
+        fall = Vector((0, -width / 2 * math.sin(droop), 0))
+        rows = []
+        for i, p in enumerate(path):
+            v = v0 + (v1 - v0) * i / (len(path) - 1)
+            rows.append((self._v(p + side + fall, (u0, v), kind, out + tan * 0.4),
+                         self._v(p, ((u0 + u1) / 2, v), kind, out + Vector((0, 0.3, 0))),
+                         self._v(p - side + fall, (u1, v), kind, out - tan * 0.4)))
+        for lo, hi in zip(rows, rows[1:]):
+            for k in (0, 1):
+                self.tri += [(lo[k], lo[k + 1], hi[k + 1]), (lo[k], hi[k + 1], hi[k])]
+
     def card(self, root, along, face, width, length, cell, fold=0.0, out=None, snow=False):
-        """A sprig card: its stem at `root`, growing `length` along `along`,
+        """A foliage card: its stem at `root`, growing `length` along `along`,
         `width` across, facing `face`. `fold` creases it down its spine into
         a shallow V so a crown has thickness from the side. Its UVs are the
         cell's rectangle, stem at the low v."""
@@ -188,11 +220,20 @@ BARK = {   # u0, u1, v0, v1
 PAD = 2 / ATLAS_PX
 
 
-def cell(species, row):
+# A species' two pictures (see `sprigs.py`): the bough lying, from above, and
+# the one for cards that stand or hang.
+LYING, SIDE = 0, 1
+
+
+def cell(species, row, rnd=None):
+    """A picture's rectangle — the other way round half the time, given a
+    `rnd`, so two pictures are four."""
     u0 = BARK_COLUMN + COLUMNS[species] * CELL_W
     v1 = 1.0 - row * 0.25
-    return (u0 + PAD, v1 - 0.25 + PAD, u0 + CELL_W - PAD, v1 - PAD)
-
+    a, b = u0 + PAD, u0 + CELL_W - PAD
+    if rnd and rnd.random() < 0.5:
+        a, b = b, a
+    return (a, v1 - 0.25 + PAD, b, v1 - PAD)
 
 ASPECT = CELL_W / 0.25   # a card's width over its length, as drawn
 
@@ -312,38 +353,37 @@ def dead_branch(t, path, r, bark):
 
 
 def spray(L, k, lo, hi, rnd):
-    """How long a card is: a share of the branch it dresses, within bounds.
-    A card is a photograph of a forty-centimetre sprig standing in for a
-    whole spray of the tree, so it is drawn several times life size."""
+    """How long a card is: a share of the branch it dresses, within bounds."""
     return max(lo, min(hi, k * L)) * rnd.uniform(0.88, 1.14)
 
 
-def skirt(t, root, along, tan, length, cl, out, snow=False, width=1.0):
-    """A card laid along a bough with its width round the crown — the
-    surface of a cone, not a shelf. From the side, where a rider sees a
-    forest from, a shelf is a line and a skirt is a bough."""
-    along = Vector(along).normalized()
-    face = along.cross(tan)
-    if face.y < 0:
-        face = -face
-    t.card(root, along, face, length * ASPECT * width, length, cl, out=out, snow=snow)
+def bough(t, root, out, tan, slope, tip, L, species, rnd, look, snow_odds, droop, width=0.95):
+    """A whole bough: `slope` is how steeply it leaves the trunk, `tip` how
+    steeply it ends. The picture is of a metre of branch, so a short bough
+    wears it once, bent in the middle, and a long one twice, end over end —
+    stretched over four metres its needles would be fingers. Returns its
+    axis as three points."""
+    def step(p, angle, length):
+        return p + (out * math.cos(angle) - Vector((0, 1, 0)) * math.sin(angle)) * length
+    mid = step(root, slope, L * 0.5)
+    end = step(mid, tip, L * 0.5)
+    if L <= 1.9:
+        t.limb([root, end] if L < 1.0 else [root, mid, end], tan, L * ASPECT * width, cell(species, LYING, rnd), look, droop,
+               snow=rnd.random() < snow_odds)
+    else:
+        size = L * 0.6
+        t.limb([root, step(root, slope, size)], tan, size * ASPECT * width * 1.15, cell(species, LYING, rnd), look,
+               droop, snow=rnd.random() < snow_odds)
+        t.limb([step(mid, slope, -L * 0.1) + Vector((0, 0.07, 0)), end + Vector((0, 0.07, 0))], tan,
+               size * ASPECT * width, cell(species, LYING, rnd), look, droop, snow=rnd.random() < snow_odds)
+    return root, mid, end
 
 
-def bough(t, root, out, slope, L, tan, species, rnd, look, snow_odds, width=1.0):
-    """A whole bough as skirts: one if it is short, two overlapping halves if
-    it is long. A forty-centimetre sprig photographed onto a four-metre card
-    is a fern frond from anywhere near it; split in two it is foliage."""
-    along = out * math.cos(slope) - Vector((0, 1, 0)) * math.sin(slope)
-    if L <= 2.0:
-        skirt(t, root, along, tan, L * 1.1, cell(species, rnd.randrange(2)), look,
-              snow=rnd.random() < snow_odds, width=width)
-        return along
-    skirt(t, root, along, tan, L * 0.62, cell(species, rnd.randrange(2)), look,
-          snow=rnd.random() < snow_odds, width=width)
-    outer = out * math.cos(slope * 0.85) - Vector((0, 1, 0)) * math.sin(slope * 0.85)
-    skirt(t, root + along * L * 0.45 + Vector((0, 0.08, 0)), outer, tan, L * 0.66,
-          cell(species, rnd.randrange(2)), look, snow=rnd.random() < snow_odds, width=width)
-    return along
+def curtain(t, a, b, drop, out, rnd, snow_odds):
+    """The comb of shoots hanging from a length of spruce bough, `a` to `b`."""
+    down = Vector((0, -drop, 0)) + out * drop * rnd.uniform(-0.1, 0.25)
+    lift = Vector((0, drop * 0.10, 0))
+    t.quad((a + lift, b + lift, b + down, a + down), cell('spruce', SIDE, rnd), out, snow=rnd.random() < snow_odds)
 
 
 def spire(t, at, y, species, n, size, rnd, lean=None):
@@ -355,8 +395,19 @@ def spire(t, at, y, species, n, size, rnd, lean=None):
         a = k * 2.4 + rnd.random() * 0.6
         o = Vector((math.cos(a), 0, math.sin(a)))
         d = (up + o * 0.22 + (lean or Vector())).normalized()
-        t.card(at(y + k * 0.35 * size), d, o.cross(up), 0.85 * size * ASPECT, (1.1 - 0.15 * k) * size,
-               cell(species, k % 2), out=o)
+        t.card(at(y + k * 0.35 * size), d, o.cross(up), 0.62 * size * ASPECT, (1.1 - 0.15 * k) * size,
+               cell(species, SIDE if species == 'pine' else LYING, rnd), out=o, snow=k == 1 and species != 'larch')
+
+
+def young_whorls(t, stem, species, rnd):
+    """The short boughs a replacement leader has put out since it took over."""
+    up = Vector((0, 1, 0))
+    for k in range(9):
+        a = k * 2.4 + rnd.random() * 0.5
+        o = Vector((math.cos(a), 0, math.sin(a)))
+        f = 0.25 + 0.7 * k / 8
+        bough(t, point_on(stem, f)[0], o, up.cross(o), 0.1 - 0.3 * f, 0.0, (1.0 - 0.5 * f) * 0.99, species, rnd,
+              o + up * 0.6, 0.8, droop=0.4)
 
 
 def crown_top(t, at, H, top_kind, species, r0, rnd):
@@ -379,9 +430,10 @@ def crown_top(t, at, H, top_kind, species, r0, rnd):
         a = rnd.random() * TAU
         o = Vector((math.cos(a), 0, math.sin(a)))
         p0 = at(H * 0.76)
-        stem = [p0, p0 + (o * 0.35 + up).normalized() * H * 0.09, p0 + o * H * 0.05 + up * H * 0.17]
+        stem = [p0, p0 + (o * 0.35 + up).normalized() * H * 0.08, p0 + o * H * 0.04 + up * H * 0.14]
         t.tube(stem, [r0 * 0.22 + 0.02, r0 * 0.14 + 0.012, 0.012], 5, BARK[species])
-        spire(t, lambda y, b=stem[-1]: b + up * (y - H * 0.86), H * 0.86, species, 3, 0.75, rnd, lean=o * 0.25)
+        young_whorls(t, stem, species, rnd)
+        spire(t, lambda y, b=stem[-1]: b + up * (y - H * 0.86 - 0.6), H * 0.86, species, 3, 0.75, rnd, lean=o * 0.25)
     elif top_kind == 'broken':
         # the old top snapped at the stem's end; a side branch has turned up
         a = rnd.random() * TAU
@@ -389,7 +441,8 @@ def crown_top(t, at, H, top_kind, species, r0, rnd):
         p0 = at(H * 0.84)
         stem = [p0, p0 + o * H * 0.05 + up * H * 0.03, p0 + o * H * 0.07 + up * H * 0.11]
         t.tube(stem, [r0 * 0.16 + 0.02, r0 * 0.1 + 0.012, 0.01], 5, BARK[species])
-        spire(t, lambda y, b=stem[-1]: b + up * (y - H * 0.86), H * 0.86, species, 3, 0.8, rnd, lean=o * 0.35)
+        young_whorls(t, stem, species, rnd)
+        spire(t, lambda y, b=stem[-1]: b + up * (y - H * 0.86 - 0.6), H * 0.86, species, 3, 0.8, rnd, lean=o * 0.35)
 
 
 def norway_spruce(seed, H=17.0, top_kind='leader', growth=None):
@@ -404,10 +457,10 @@ def norway_spruce(seed, H=17.0, top_kind='leader', growth=None):
     trunk(t, at, pts, ys, H, r0, BARK['spruce'])
     base = H * rnd.uniform(0.05, 0.12)
     reach = H * rnd.uniform(0.15, 0.175)
-    green_top = H * (0.84 if top_kind in ('dead', 'broken') else 0.94)
+    green_top = H * (0.84 if top_kind in ('dead', 'broken') else 0.96)
     up = Vector((0, 1, 0))
-    for y in g.heights(20, base, green_top, 0.92):
-        f = (y - base) / (H * 0.94 - base)
+    for y in g.heights(18, base, green_top, 0.92):
+        f = (y - base) / (H * 0.97 - base)
         R = reach * (1 - f) ** 0.92 + 0.45
         k = 4 if f > 0.6 else 5
         phase = rnd.random() * TAU
@@ -428,21 +481,20 @@ def norway_spruce(seed, H=17.0, top_kind='leader', growth=None):
                 t.tube(path[:2], [r0 * 0.14 + 0.015, 0.015], 3, BARK['spruce'])
             tan = up.cross(out).normalized()
             loaded = SNOW['spruce'] * (0.7 + 0.3 * f)
-            # the bough itself, a skirt from the trunk sloping down the way a
-            # snow-loaded subalpine bough does — steeper low in the crown
-            slope = 0.32 + 0.38 * (1 - f) + rnd.uniform(-0.12, 0.12)
-            root = at(y) + out * 0.15
-            along = bough(t, root, out, slope, L, tan, 'spruce', rnd, out + up * 0.6, loaded)
-            # the curtains of shoots hanging off it, facing out of the crown:
-            # they are the crown's surface from the side
-            if f < 0.9:
-                for c in range(1 if L < 1.6 else 2):
-                    p = root + along * L * (0.55 + 0.4 * c)
-                    hang = (-up + out * rnd.uniform(0.15, 0.45)).normalized()
-                    face = out + tan * rnd.uniform(-0.45, 0.45)
-                    size = spray(L, 0.6, 1.1, 2.2, rnd)
-                    t.card(p + up * 0.2, hang, face, size * 0.85 * ASPECT, size,
-                           cell('spruce', rnd.randrange(2)), out=out)
+            # sloping down off the trunk the way a snow-loaded subalpine bough
+            # does — steeper low in the crown — and levelling out at its end;
+            # the young ones at the top still reach up
+            slope = 0.42 * (1 - f) - 0.30 * f ** 3 + 0.16 + rnd.uniform(-0.12, 0.12)
+            root, mid, end = bough(t, at(y) + out * 0.08, out, tan, slope, slope - 0.22 + 0.3 * f, L, 'spruce', rnd,
+                                   out + up * 0.6, loaded, droop=rnd.uniform(0.35, 0.6))
+            # the curtains hanging from it, along it and across its end: they
+            # are the crown's surface from the side
+            if f < 0.93:
+                drop = spray(L, 0.42, 0.45, 1.25, rnd)
+                curtain(t, root.lerp(mid, 0.25), end - (end - mid) * 0.1, drop, out, rnd, 0.6)
+                across = tan + out * rnd.uniform(-0.5, 0.5)
+                rim = mid.lerp(end, rnd.uniform(0.35, 0.75))
+                curtain(t, rim - across * L * 0.27, rim + across * L * 0.27, drop * 0.95, out, rnd, 0.6)
     crown_top(t, at, H, top_kind, 'spruce', r0, rnd)
     return t
 
@@ -461,7 +513,7 @@ def silver_fir(seed, H=19.0, nest=False, growth=None):
     reach = H * rnd.uniform(0.2, 0.23)
     up = Vector((0, 1, 0))
     span = H * top * 0.97 - base
-    for y in g.heights(16, base, H * top * 0.97):
+    for y in g.heights(17, base, H * top * 0.97):
         f = (y - base) / span
         if nest:
             R = reach * min(1.0, (1 - f) ** 0.55 * 1.05) + 0.6
@@ -485,29 +537,19 @@ def silver_fir(seed, H=19.0, nest=False, growth=None):
                 t.tube(path[:2], [r0 * 0.14 + 0.015, 0.015], 3, BARK['fir'])
             tan = up.cross(out).normalized()
             loaded = SNOW['fir'] * (0.7 + 0.3 * f)
-            root = at(y) + out * 0.15
-            # a near-level skirt for the tier, sloping a little at its rim
-            slope = 0.14 + 0.12 * (1 - f) + rnd.uniform(-0.05, 0.05)
-            along = bough(t, root, out, slope, L, tan, 'fir', rnd, out + up * 0.8, loaded)
-            if L > 1.6:
-                skirt(t, root + along * L * 0.3 + up * 0.18, out * math.cos(slope * 1.8) - up * math.sin(slope * 1.8),
-                      tan, min(L * 0.6, 2.0), cell('fir', rnd.randrange(2)), out + up * 0.8,
-                      snow=rnd.random() < loaded, width=0.95)
-            # the tier's drooping rim, facing out
-            size = spray(L, 0.45, 1.0, 2.2, rnd)
-            t.card(root + along * L * 0.85 + up * 0.15, (-up + out * 0.5).normalized(),
-                   out + tan * rnd.uniform(-0.4, 0.4), size * ASPECT, size,
-                   cell('fir', rnd.randrange(2)), out=out)
-            # and flat sprays spread off it in a fishbone, tilted so a tier
-            # has thickness from the side
-            s = spray(L, 0.5, 1.1, 2.6, rnd)
-            for c, sgn in ((0.55, -1), (0.8, 1)):
-                p, dd = point_on(path, c)
-                sd = (dd + tan * sgn * 0.8).normalized()
-                tilt = up + out * rnd.uniform(0.2, 0.55) + tan * sgn * rnd.uniform(0.0, 0.3)
-                t.card(p - sd * s * 0.3, sd - up * 0.08, tilt, s * ASPECT, s,
-                       cell('fir', rnd.randrange(2)), out=out + up * 0.8,
-                       snow=rnd.random() < loaded)
+            # a near-level plate for the tier, sloping a little at its rim
+            slope = 0.10 + 0.14 * (1 - f) + rnd.uniform(-0.06, 0.06)
+            root, mid, end = bough(t, at(y) + out * 0.08, out, tan, slope, slope + rnd.uniform(0.02, 0.22), L, 'fir', rnd,
+                                   out + up * 0.8, loaded, droop=rnd.uniform(0.18, 0.38), width=1.05)
+            # sprays off either side of it, tilted, which give a tier its
+            # thickness from the side
+            s = spray(L, 0.46, 0.8, 1.8, rnd)
+            for c, sgn in ((0.35, -1), (0.6, 1), (0.85, rnd.choice((-1, 1)))):
+                p = root.lerp(end, c)
+                sd = (out + tan * sgn * rnd.uniform(0.5, 1.0) - up * rnd.uniform(0.15, 0.55)).normalized()
+                tilt = up + out * rnd.uniform(0.1, 0.4) + tan * sgn * rnd.uniform(0.1, 0.5)
+                t.card(p - sd * s * 0.25, sd, tilt, s * ASPECT, s, cell('fir', SIDE, rnd), out=out + up * 0.8,
+                       snow=rnd.random() < loaded * 0.8)
     if not nest:
         spire(t, at, H * 0.88, 'fir', 3, 0.9, rnd)
     return t
@@ -570,31 +612,31 @@ def stone_pine(seed, H=11.0, leaders=1, flag=0.0, growth=None):
                 t.tube(path[:2], [r0 * 0.2 + 0.02, 0.03], 3, BARK['pine'])
             tan = up.cross(out).normalized()
             loaded = SNOW['pine'] * (0.7 + 0.3 * f)
-            # the branch's own mass of brushes: a skirt climbing along it
-            root = stem(y) + out * 0.15
+            # the branch's own mass of brushes, climbing along it
+            root = stem(y) + out * 0.10
             tip, dd = point_on(path, 1.0)
-            skirt(t, root, tip - root, tan, (tip - root).length * 1.05, cell('pine', rnd.randrange(2)),
-                  out + up * 0.5, snow=rnd.random() < loaded)
+            span = (tip - root).length
+            t.limb([root, tip], tan, span * ASPECT * 1.1, cell('pine', LYING, rnd), out + up * 0.5,
+                   rnd.uniform(0.1, 0.35), snow=rnd.random() < loaded)
             # and the upturned brushes at its end, small and many: a stone
             # pine's crown is a dense mass of them, not a few big fans
-            s = spray(L, 0.42, 0.9, 1.7, rnd)
+            s = spray(L, 0.46, 0.85, 1.5, rnd)
             for c in range(3):
                 a2 = c / 3 * TAU + rnd.random()
                 spread = out * (0.5 + 0.5 * math.cos(a2)) + tan * math.sin(a2) * 0.9
                 d = (up * 0.9 + spread * 0.7 + dd * 0.3).normalized()
                 face = out + tan * math.sin(a2) * 0.6
-                t.card(tip - d * s * 0.5 + spread * 0.15, d, face, s * ASPECT, s,
-                       cell('pine', rnd.randrange(2)), out=out + up * 0.4,
-                       snow=rnd.random() < loaded)
-            mid, _ = point_on(path, 0.55)
-            t.card(mid - up * s * 0.3, (up + out * 0.6).normalized(), out + tan * rnd.uniform(-0.4, 0.4),
-                   s * ASPECT, s, cell('pine', rnd.randrange(2)), out=out + up * 0.4)
+                t.card(tip - d * s * 0.5 + spread * 0.15, d, face, s * ASPECT, s, cell('pine', SIDE, rnd),
+                       out=out + up * 0.4, snow=rnd.random() < loaded)
+            mid, _ = point_on(path, 0.5)
+            t.card(mid - up * s * 0.3, (up + out * 0.6).normalized(), out + tan * rnd.uniform(-0.6, 0.6),
+                   s * ASPECT, s, cell('pine', SIDE, rnd), out=out + up * 0.4, snow=rnd.random() < loaded * 0.5)
     for k in range(5):
         stem = stems[k % len(stems)]
         a = k / 5 * TAU + rnd.random()
         o = Vector((math.cos(a), 0, math.sin(a)))
         t.card(stem(H * rnd.uniform(0.8, 0.9)) + o * 0.3, (up + o * 0.5).normalized(), o + o.cross(up) * 0.3,
-               1.1 * ASPECT, 1.3, cell('pine', k % 2), out=o + up)
+               1.3 * ASPECT, 1.3, cell('pine', SIDE, rnd), out=o + up, snow=k % 2 == 0)
     return t
 
 
@@ -613,7 +655,7 @@ def european_larch(seed, H=18.0, growth=None):
     up = Vector((0, 1, 0))
     base = H * rnd.uniform(0.15, 0.28)
     reach = H * rnd.uniform(0.17, 0.2)
-    for y in g.heights(13, base, H * 0.96):
+    for y in g.heights(12, base, H * 0.96):
         f = (y - base) / (H * 0.96 - base)
         R = reach * (1 - f) ** 0.85 + 0.4
         k = 4 if f > 0.6 else 5
@@ -630,18 +672,17 @@ def european_larch(seed, H=18.0, growth=None):
             if g.bare(f):
                 continue
             tan = up.cross(out).normalized()
-            root = at(y) + out * 0.15
-            # the fine grey haze a bare larch is from any distance: a skirt of
-            # twigs along every branch, and long ones hanging from it
+            # the fine grey haze a bare larch is from any distance: twigs along
+            # every branch, and long ones hanging from it
             slope = 0.3 + 0.25 * (1 - f) + rnd.uniform(-0.1, 0.1)
-            along = bough(t, root, out, slope, L, tan, 'larch', rnd, out + up * 0.5,
-                          SNOW['larch'] * (0.7 + 0.3 * f))
-            s = spray(L, 0.7, 1.3, 2.4, rnd)
+            odds = SNOW['larch'] * (0.7 + 0.3 * f)
+            bough(t, at(y) + out * 0.08, out, tan, slope, slope - 0.1, L, 'larch', rnd, out + up * 0.5, odds, droop=0.3)
+            s = spray(L, 0.6, 1.1, 1.9, rnd)
             for c in range(2 if L > 1.5 else 1):
                 p, dd = point_on(path, 0.45 + 0.45 * c)
                 hang = (-up + out * rnd.uniform(0.2, 0.5)).normalized()
                 t.card(p + up * 0.1, hang, out + tan * rnd.uniform(-0.5, 0.5), s * ASPECT, s,
-                       cell('larch', rnd.randrange(2)), out=out)
+                       cell('larch', SIDE, rnd), out=out, snow=rnd.random() < odds)
     return t
 
 
@@ -703,8 +744,7 @@ def _hemisphere(n=18):
 def occlusion(t, H):
     """How much of the sky each corner sees past the rest of the tree: rays
     cast out of the crown through its own cards and trunk. A card is a
-    sprig with daylight through half of it, so a hit counts for a little
-    over half; the result is folded with a gentle darkening towards the
+    bough with some daylight through it, so a hit counts for most of one; the result is folded with a gentle darkening towards the
     foot, where a forest floor is under more tree than any one tree."""
     bvh = BVHTree.FromPolygons([Vector(p) for p in t.p], t.tri, epsilon=0.0)
     dirs = _hemisphere()
@@ -721,8 +761,8 @@ def occlusion(t, H):
             if bvh.ray_cast(p + d * 0.05, d, reach)[0] is not None:
                 hit += 1
         occ = hit / len(dirs)
-        val = (1.0 - 0.62 * occ) * (0.84 + 0.16 * min(1.0, max(0.0, p.y / H)))
-        ao.append(max(0.42, min(1.0, val)))
+        val = (1.0 - 0.72 * occ) * (0.84 + 0.16 * min(1.0, max(0.0, p.y / H)))
+        ao.append(max(0.37, min(1.0, val)))
     return ao
 
 
@@ -803,7 +843,7 @@ IMPOSTOR_ASPECT = 0.5            # a cell's width over its height
 
 
 def impostor_material(atlas_path):
-    """Albedo only — the atlas, keyed the way the game keys it, times the
+    """Albedo only — the atlas, cut out where the game cuts it, times the
     baked occlusion — so the game can light the card itself."""
     m = bpy.data.materials.get('impostorBake') or bpy.data.materials.new('impostorBake')
     if hasattr(m, 'use_nodes'):
@@ -815,6 +855,7 @@ def impostor_material(atlas_path):
     tex = nt.nodes.new('ShaderNodeTexImage')
     img = bpy.data.images.load(atlas_path, check_existing=True)
     img.reload()
+    img.alpha_mode = 'CHANNEL_PACKED'
     tex.image = img
     tex.interpolation = 'Linear'
     attr = nt.nodes.new('ShaderNodeAttribute')
@@ -827,62 +868,17 @@ def impostor_material(atlas_path):
     nt.links.new(attr.outputs['Fac'], mul.inputs[7])
     emit = nt.nodes.new('ShaderNodeEmission')
     nt.links.new(mul.outputs[2], emit.inputs['Color'])
-    # coverage: the bark strip is solid, everything else keyed off black
-    sep = nt.nodes.new('ShaderNodeSeparateColor')
-    nt.links.new(tex.outputs['Color'], sep.inputs[0])
-    mx1 = nt.nodes.new('ShaderNodeMath')
-    mx1.operation = 'MAXIMUM'
-    nt.links.new(sep.outputs[0], mx1.inputs[0])
-    nt.links.new(sep.outputs[1], mx1.inputs[1])
-    mx2 = nt.nodes.new('ShaderNodeMath')
-    mx2.operation = 'MAXIMUM'
-    nt.links.new(mx1.outputs[0], mx2.inputs[0])
-    nt.links.new(sep.outputs[2], mx2.inputs[1])
-    key = nt.nodes.new('ShaderNodeMath')
-    key.operation = 'GREATER_THAN'
-    key.inputs[1].default_value = 0.035
-    nt.links.new(mx2.outputs[0], key.inputs[0])
-    uvn = nt.nodes.new('ShaderNodeUVMap')
-    sepuv = nt.nodes.new('ShaderNodeSeparateXYZ')
-    nt.links.new(uvn.outputs[0], sepuv.inputs[0])
-    bark = nt.nodes.new('ShaderNodeMath')
-    bark.operation = 'LESS_THAN'
-    bark.inputs[1].default_value = 0.116
-    nt.links.new(sepuv.outputs[0], bark.inputs[0])
     cover = nt.nodes.new('ShaderNodeMath')
-    cover.operation = 'MAXIMUM'
-    nt.links.new(key.outputs[0], cover.inputs[0])
-    nt.links.new(bark.outputs[0], cover.inputs[1])
+    cover.operation = 'GREATER_THAN'
+    cover.inputs[1].default_value = 0.4
+    nt.links.new(tex.outputs['Alpha'], cover.inputs[0])
     clear = nt.nodes.new('ShaderNodeBsdfTransparent')
     mix = nt.nodes.new('ShaderNodeMixShader')
     nt.links.new(cover.outputs[0], mix.inputs[0])
     nt.links.new(clear.outputs[0], mix.inputs[1])
     nt.links.new(emit.outputs[0], mix.inputs[2])
     nt.links.new(mix.outputs[0], out.inputs[0])
-    if hasattr(m, 'surface_render_method'):
-        m.surface_render_method = 'DITHERED'
     return m
-
-
-def _dilate(px, steps=12):
-    """Bleed colour into the transparent gutter so a mipmapped card does not
-    grow a dark rim: each step fills empty texels with the mean of their
-    filled neighbours, alpha untouched."""
-    rgb = px[..., :3].copy()
-    filled = px[..., 3] > 0.02
-    for _ in range(steps):
-        acc = np.zeros_like(rgb)
-        cnt = np.zeros(filled.shape, dtype=np.float32)
-        for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-            m = np.roll(filled, (dy, dx), axis=(0, 1))
-            acc += np.roll(rgb, (dy, dx), axis=(0, 1)) * m[..., None]
-            cnt += m
-        grow = (~filled) & (cnt > 0)
-        rgb[grow] = acc[grow] / cnt[grow][:, None]
-        filled = filled | grow
-    out = px.copy()
-    out[..., :3] = rgb
-    return out
 
 
 def bake_impostors(trees, atlas_path, out_path, tmp_dir):
@@ -904,8 +900,7 @@ def bake_impostors(trees, atlas_path, out_path, tmp_dir):
     cam = bpy.data.objects.new('impostor_cam', cam_data)
     bpy.context.scene.collection.objects.link(cam)
     scene.camera = cam
-    scene.render.engine = 'BLENDER_EEVEE'
-    scene.view_settings.view_transform = 'Standard'
+    sprigs.cycles(24)
     scene.render.film_transparent = True
     scene.render.image_settings.file_format = 'PNG'
     scene.render.image_settings.color_mode = 'RGBA'
@@ -938,7 +933,7 @@ def bake_impostors(trees, atlas_path, out_path, tmp_dir):
             px = np.array(img.pixels[:], dtype=np.float32).reshape(ch, cw, 4)
             bpy.data.images.remove(img)
             y0 = (IMPOSTOR_VIEWS - 1 - row) * ch      # row 0 at the top
-            atlas[y0:y0 + ch, col * cw:(col + 1) * cw] = _dilate(px)
+            atlas[y0:y0 + ch, col * cw:(col + 1) * cw] = sprigs.bleed(px)
         ob.data.materials.clear()
         for m in old:
             ob.data.materials.append(m)
@@ -956,7 +951,6 @@ def bake_impostors(trees, atlas_path, out_path, tmp_dir):
 
 if __name__ == '__main__' and '--' in sys.argv:
     args = sys.argv[sys.argv.index('--') + 1:]
-    import sprigs
     assets = args[args.index('--out') + 1] if '--out' in args else None
     # A factory-startup session opens on the default cube, camera and lamp,
     # and the cube stands exactly where every sprig is photographed from
