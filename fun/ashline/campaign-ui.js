@@ -3,6 +3,7 @@
 // debrief with Next / Retry / Remix, local progress and career records, and the Field archive.
 // The briefing stays static DOM: nothing here creates game state, requests art or schedules frames.
 // Storage is optional; every read and write tolerates a blocked or full localStorage.
+import { replayGround, drawReplayFrame } from './replay.js';
 import { UNITS, BUILDINGS, RESEARCH, BUILDING_UPGRADES, MAP_PROFILES } from './sim.js';
 import { MISSIONS, CAMPAIGN, SKIRMISH_MODES, ARCHIVE } from './campaign.js';
 import { matchReport, matchTimeline, survivingVeterans, addToCareer, readCareer, today, dailySeed, recordDaily, readDaily, rivalName, rivalLabel, MEDALS } from './debrief.js';
@@ -158,7 +159,7 @@ function medalBadge(medal, empty = '') {
   badge.textContent = medal ? MEDAL_NAMES[medal] : empty; return badge;
 }
 
-export function createCampaign({ launch, focus, transmit }) {
+export function createCampaign({ launch, focus, transmit, replay }) {
   let progress = readProgress(load(PROGRESS_KEY)), career = readCareer(load(CAREER_KEY)), daily = readDaily(load(DAILY_KEY)), pending = null, current = null, previousBest = 0;
   const recorded = new WeakSet(), hud = createObjectivesHud({ focus, transmit });
   const save = () => store(PROGRESS_KEY, progress);
@@ -358,6 +359,38 @@ export function createCampaign({ launch, focus, transmit }) {
     return figure;
   }
 
+  // The whole match on the bare map, played in about 20 seconds. It rests on the last frame until started.
+  function replayFigure({ state, frames }) {
+    const figure = document.createElement('figure'), caption = document.createElement('figcaption'), title = document.createElement('b'), readout = document.createElement('span');
+    figure.className = 'debrief-chart debrief-replay'; title.textContent = 'Battle replay'; caption.append(title, readout);
+    const canvas = document.createElement('canvas'), ground = replayGround(state), ctx = canvas.getContext('2d');
+    canvas.width = 840; canvas.height = Math.round(840 * state.height / state.width);
+    canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', 'Map of both sides over the match');
+    const controls = document.createElement('div'), button = document.createElement('button'), slider = document.createElement('input');
+    controls.className = 'replay-controls'; button.type = 'button'; button.id = 'replay-play';
+    slider.type = 'range'; slider.min = 0; slider.max = frames.length - 1; slider.step = 1; slider.setAttribute('aria-label', 'Replay time');
+    controls.append(button, slider); figure.append(caption, canvas, controls);
+    let at = frames.length - 1, playing = false, last = 0;
+    const rate = Math.max(8, frames.length / 20);
+    const show = () => { const index = Math.floor(at); drawReplayFrame(ctx, ground, frames, index); slider.value = index; slider.setAttribute('aria-valuetext', clock(frames[index].time)); readout.textContent = clock(frames[index].time); };
+    const label = () => { button.textContent = playing ? 'Pause' : 'Play'; button.setAttribute('aria-label', playing ? 'Pause the replay' : 'Play the replay'); };
+    const advance = now => {
+      // Leaving the debrief ends the playback with it.
+      if (!playing || !canvas.isConnected || !canvas.checkVisibility()) { playing = false; label(); return; }
+      // The first frame's timestamp can predate the click.
+      at = Math.min(frames.length - 1, at + Math.max(0, Math.min(.1, (now - last) / 1000)) * rate); last = now; show();
+      if (at >= frames.length - 1) { playing = false; label(); } else requestAnimationFrame(advance);
+    };
+    button.addEventListener('click', () => {
+      playing = !playing; label(); if (!playing) return;
+      if (at >= frames.length - 1) at = 0;
+      last = performance.now(); requestAnimationFrame(advance);
+    });
+    slider.addEventListener('input', () => { playing = false; label(); at = Number(slider.value); show(); });
+    label(); show();
+    return figure;
+  }
+
   function debrief(s) {
     const report = matchReport(s), box = $('match-summary'), def = s.mission ? MISSIONS[s.mission.id] : null;
     const head = document.createElement('div'); head.className = 'debrief-head';
@@ -381,7 +414,8 @@ export function createCampaign({ launch, focus, transmit }) {
       ['Units destroyed', report.you.unitKills, report.rival?.unitKills], ['Structures destroyed', report.you.structureKills, report.rival?.structureKills],
       ...(s.field ? [['Relays secured', report.you.relays, report.rival?.relays], ['Wrecks salvaged', report.you.salvaged, report.rival?.salvaged]] : []),
     ] : [];
-    const parts = [], timeline = matchTimeline(s), table = document.createElement('table');
+    const parts = [], timeline = matchTimeline(s), film = replay.of(s), table = document.createElement('table');
+    if (film) parts.push(replayFigure(film));
     if (timeline) parts.push(...timeline.charts.map(chart => lineChart(chart, timeline.times, rivalName(s))));
     if (rows.length) {
       table.className = 'debrief-table';

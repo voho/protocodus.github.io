@@ -120,6 +120,11 @@ try {
   assert.equal(debrief.stored.missions.landfall.wins, 1); assert.equal(debrief.stored.missions.landfall.medal, debrief.medal); assert.equal(debrief.stored.selected, 'hold-the-line');
   assert.equal(debrief.career.operations, 1); assert.equal(debrief.career.victories, 1);
   await page.screenshot({ path: `${output}/campaign-debrief.png` });
+  // The replay rests on the last moment, plays from the start and stops where the slider is dragged.
+  const slider = page.locator('.debrief-replay input'), end = await slider.inputValue();
+  assert.equal(end, await slider.getAttribute('max')); await page.locator('#replay-play').click();
+  await until(page, last => { const at = Number(document.querySelector('.debrief-replay input').value); return at > 0 && at < last; }, Number(end));
+  await slider.fill('3'); assert.equal(await page.locator('#replay-play').textContent(), 'Play'); assert.equal(await slider.inputValue(), '3');
 
   // Next operation: Hold the Line, played by a small commander that builds, trains and engages.
   await page.locator('#next-operation').click();

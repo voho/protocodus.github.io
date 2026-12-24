@@ -100,6 +100,10 @@ export const RESEARCH = {
   mobility:{name:'Adaptive drivetrains',branch:'Vehicles',cost:350,time:40,requires:['vehicleWeapons'],description:'All vehicles, including haulers and engineers, move 15% faster.'},
   gridEfficiency:{name:'Efficient power routing',branch:'Infrastructure',cost:250,time:30,requires:[],description:'All structures consume 20% less electricity.'},
   advancedBallistics:{name:'Advanced ballistics',branch:'Infrastructure',cost:400,time:45,requires:['gridEfficiency'],description:'Unlocks the Pike striker. Rocket infantry and siege crawlers deal 10% more damage.'},
+  // Masteries end each branch. A side commits to one for the whole operation.
+  fieldMedicine:{name:'Field medicine',branch:'Infantry',mastery:true,cost:600,time:60,requires:['infantryArmor'],description:'Mastery. Infantry out of combat for 5 seconds recover 5% of their health each second.'},
+  reactivePlating:{name:'Reactive plating',branch:'Vehicles',mastery:true,cost:600,time:60,requires:['mobility'],description:'Mastery. Vehicles and aircraft take 12% less damage.'},
+  overchargedGrid:{name:'Overcharged grid',branch:'Infrastructure',mastery:true,cost:600,time:60,requires:['advancedBallistics'],description:'Mastery. Sentries and rocket towers fire 25% faster, and shield projectors stop 40% of damage.'},
 };
 export const BUILDING_UPGRADES = {
   speed:{name:'Accelerated operations',cost:200,time:25,types:['barracks','factory','refinery','lab'],requires:['lab'],description:'This facility trains units, researches and processes minerals 25% faster.'},
@@ -352,6 +356,8 @@ export function researchStatus(s,team,id){
   if(s.status!=='playing')return result('Operation has ended');
   const missing=RESEARCH[id].requires.find(key=>!s.teams[team].research?.[key]);
   if(missing)return result(`Requires ${RESEARCH[missing].name}`);
+  const rival=RESEARCH[id].mastery&&Object.keys(RESEARCH).find(key=>RESEARCH[key].mastery&&key!==id&&(s.teams[team].research?.[key]||own(s,team,'lab').some(e=>e.research?.id===key)));
+  if(rival)return result(`Committed to ${RESEARCH[rival].name}`);
   const labs=own(s,team,'lab').filter(e=>e.progress>=1);
   if(!labs.length)return result(`Requires ${BUILDINGS[raceBuilding(s,team,'lab')].name}`);
   if(!labs.some(e=>!e.research))return result('Laboratory is busy');
@@ -1491,12 +1497,13 @@ export function terrainCover(s,e){
 export function shieldDamageTaken(s,target){
   if(s.teams[target.team].powerStatus==='brownout')return 1;
   const cover=own(s,target.team,'aegis').find(e=>e.progress>=1&&distance(center(e),center(target))<=definition(e).shield.radius);
-  return cover?definition(cover).shield.taken:1;
+  return cover?definition(cover).shield.taken-(s.teams[target.team].research?.overchargedGrid?.1:0):1;
 }
 export function hurt(s,target,amount,attacker){
   if(!alive(target))return;
   if(!['artillery','rocket','rocketTower'].includes(entityRole(attacker)))amount*=1-terrainCover(s,target);
   amount*=abilityDamageTaken(s,target)*shieldDamageTaken(s,target);
+  if(target.kind==='unit'&&UNITS[target.type].armor!=='infantry'&&target.tech?.includes('reactivePlating'))amount*=.88;
   const dealt=Math.min(amount,target.hp);tally(s,attacker.team,'damageDealt',dealt);tally(s,target.team,'damageTaken',dealt);
   target.hp-=amount;target.lastHit=s.time;target.attackerId=attacker.id;
   // A throttled alert for forces that are not already fighting on the player's orders; the HUD turns it into a warning toast and minimap ping.
@@ -1862,7 +1869,7 @@ function step(s,dt){
       deliverRefineryHauler(s,e);
       const q=e.queue[0];if(q){q.progress=Math.min(1,q.progress+dt/UNITS[q.type].trainTime*pace);if(q.progress>=1){if(spawnAt(s,e,q.type))e.queue.shift();else if(Math.floor(s.time/10)!==Math.floor((s.time-dt)/10)&&own(s,e.team).filter(u=>u.kind==='unit').length<unitCapacity(s,e.team))event(s,`${BUILDINGS[e.type].name}: deployment bay blocked`,e.team,{kind:'bayBlocked',...subject(e)});}}
       if(BUILDINGS[e.type].damage){
-        e.cooldown=Math.max(0,e.cooldown-dt*rate);
+        e.cooldown=Math.max(0,e.cooldown-dt*rate*(s.teams[e.team].research?.overchargedGrid?1.25:1));
         const target=acquire(s,e,BUILDINGS[e.type].range);e.targetId=target?.id??null;
         if(target&&powers[e.team].ratio>=1){
           const a=center(e),b=center(target);
@@ -1884,6 +1891,7 @@ function step(s,dt){
   let repairCores=null;
   for(let i=0;i<s.entities.length;i++){
     const e=s.entities[i];
+    if(e.hp>0&&e.hp<e.maxHp&&e.kind==='unit'&&UNITS[e.type].armor==='infantry'&&e.tech?.includes('fieldMedicine')&&s.time-Math.max(e.lastHit??-99,e.lastShot??-99)>5)e.hp=Math.min(e.maxHp,e.hp+e.maxHp*.05*dt);
     if(e.hp<=0||e.kind!=='unit'||e.hp>=e.maxHp||!(s.time-(e.lastHit??-99)>8)||!(s.teams[e.team].credits>1))continue;
     repairCores??=[0,1].map(team=>own(s,team,'core').filter(core=>core.progress>=1));
     if(repairCores[e.team].some(core=>distance(e,center(core))<7)){const amount=Math.min(e.maxHp-e.hp,dt*5*powers[e.team].ratio,s.teams[e.team].credits*8);e.hp+=amount;s.teams[e.team].credits-=amount/8;tally(s,e.team,'spent',amount/8);}

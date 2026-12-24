@@ -109,6 +109,8 @@ test('idle summary lists only the player’s waiting forces and production', () 
   s.teams[0].credits = 0;
   assert.equal(idleSummary(s).labs.length, 1, 'Research that only waits for credits still counts as idle');
   s.teams[0].research = {infantryWeapons: true, infantryArmor: true, vehicleWeapons: true, mobility: true, gridEfficiency: true, advancedBallistics: true};
+  assert.equal(idleSummary(s).labs.length, 1, 'A mastery is still to be chosen');
+  s.teams[0].research.reactivePlating = true;
   assert.equal(idleSummary(s).labs.length, 0, 'A laboratory with nothing left to research is not idle');
   assert.deepEqual(idleSummary(null), Object.fromEntries(IDLE_GROUPS.map(group => [group, []])));
   assert(unitRole(far) === 'rifle' && raceBuilding(s, 0, 'lab'));

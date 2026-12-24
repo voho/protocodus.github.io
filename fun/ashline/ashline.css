@@ -549,3 +549,6 @@ button.queue-main:hover:not(:disabled) b{color:#f2c4aa}
 @media(min-width:901px) and (max-width:979px){.mission-clock{display:none}.resources{gap:14px}.topbar{gap:9px}}
 /* Long descriptions push the queue down; a shrinking flex row would print over it. */
 #catalog-tip{flex-shrink:0}
+/* Debrief replay. */
+.debrief-replay canvas{display:block;width:100%;margin:5px 0 6px;border:1px solid var(--line)}
+.replay-controls{display:flex;gap:10px;align-items:center}.replay-controls button{min-width:64px;min-height:32px;padding:4px 10px;border:1px solid var(--line);background:#7caaaa12;color:var(--text);font:11px var(--mono)}.replay-controls input{flex:1;min-width:0;accent-color:var(--accent)}

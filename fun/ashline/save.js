@@ -58,7 +58,7 @@ function validateGame(s) {
   if(s.timeline!==undefined)valid(object(s.timeline)&&integer(s.timeline.step,1,1e6)&&Array.isArray(s.timeline.samples)&&s.timeline.samples.length<=TIMELINE_LIMIT&&s.timeline.samples.every(row=>Array.isArray(row)&&row.length===4&&row.every(value=>number(value,0))));
   for(const team of s.teams){
     if(team.race!==undefined)valid(Object.hasOwn(RACES,team.race));
-    if(team.research!==undefined)valid(object(team.research)&&Object.entries(team.research).every(([id,value])=>Object.hasOwn(RESEARCH,id)&&value===true&&RESEARCH[id].requires.every(required=>team.research[required])));
+    if(team.research!==undefined)valid(object(team.research)&&Object.entries(team.research).every(([id,value])=>Object.hasOwn(RESEARCH,id)&&value===true&&RESEARCH[id].requires.every(required=>team.research[required]))&&Object.keys(team.research).filter(id=>RESEARCH[id].mastery).length<=1);
     if(team.powerStatus!==undefined)valid(['stable','reserve','brownout'].includes(team.powerStatus));
     if(team.stats!==undefined)valid(object(team.stats)&&Object.entries(team.stats).every(([key,value])=>TEAM_STATS.includes(key)&&number(value,0))&&(team.stats.unseenUnitKills??0)<=(team.stats.unitKills??0)&&(team.stats.unseenStructureKills??0)<=(team.stats.structureKills??0));
   }

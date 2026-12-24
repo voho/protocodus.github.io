@@ -18,6 +18,8 @@ These trials predate seeded base layouts, the Expanse and Wilds sizes and the re
 
 **Shield projectors, 2026-12-24.** Over 36 Veteran games, a Balanced commander allowed to build a projector and one that was not each won 18. One stood in 14 of the games, first between the 7th and 14th minute. It costs the credits of two rail sentries, and it changes who holds a base only where a fight stays inside its 6 tiles.
 
+**Masteries, 2026-12-24.** Over 36 Veteran games, a Balanced commander that finished its research with Reactive plating and one that stopped before it each won 18. The mastery was done in 22 of the games, between the 8th and 12th minute. Only Reactive plating was measured this way.
+
 These results describe a fixed commander policy and seed sample. They do not establish balance for human play. The engine before these changes (`d53d0e2c…`) played exactly the matches recorded for engine `64baa92b…` in the previous report: Organics won 25 of the 30 Standard race trials, and against Balanced on Veteran Swarm went 6–6, Ironclad 8–4, Prospector 7–5 and Siegebreaker 10–2. The same engine on Commander, measured for this report, gave Swarm 0–12, Ironclad 11–1, Prospector 9–3 and Siegebreaker 9–3.
 
 ## Method

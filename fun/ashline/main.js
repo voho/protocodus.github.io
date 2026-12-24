@@ -20,6 +20,7 @@ import { ENVIRONMENTS } from './environments.js';
 import { resolveSkirmish } from './skirmish-setup.js';
 import { CAMPAIGN, MISSIONS, SKIRMISH_MODES } from './campaign.js';
 import { matchReport } from './debrief.js';
+import { createReplay } from './replay.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('world'), tacticalMap = document.querySelector('.tactical-map');
@@ -40,11 +41,11 @@ let preferredZoomIndex = compactScreen.matches ? 1 : 2;
 const cameraLevels = () => zoomLevels(spriteNativeZoom(renderer.dpr));
 const audio = createAudio();
 audio.setPaused(true);
-const soundscape = createSoundscape(audio);
+const soundscape = createSoundscape(audio), replay = createReplay();
 // Campaign, skirmish modes, objectives and debrief (campaign-ui.js); it launches through prepareOperation
 // and centres the camera on an objective's zone. A transmission is voiced, and read to screen readers, as it
 // comes on screen.
-const campaign = createCampaign({ launch: () => prepareOperation(), focus: (x, y) => centerOn({ x, y }), transmit: line => { soundscape.transmission(line); announce(`${line.speaker}: ${line.text}`); } });
+const campaign = createCampaign({ launch: () => prepareOperation(), focus: (x, y) => centerOn({ x, y }), replay, transmit: line => { soundscape.transmission(line); announce(`${line.speaker}: ${line.text}`); } });
 const keys = new Set();
 // Message log, alert history and unit comms are interface state only; none of it enters the save.
 const toasts = [], alerts = [], announcements = new Map();
@@ -65,9 +66,9 @@ const CARD_KEYS = ['t', 'y', 'u', 'i', 'o', 'g', 'j', 'k', 'l', '0', '9'];
 const buildTypes = ['reactor', 'refinery', 'barracks', 'factory', 'lab', 'capacitor', 'turret', 'rocketTower', 'wall', 'aegis'];
 const unitTypes = ['rifle', 'rocket', 'scout', 'tank', 'artillery', 'striker', 'engineer', 'harvester', 'constructor', 'gunship', 'capital'];
 const researchBranches = [
-  { name: 'Infantry doctrine', ids: ['infantryWeapons', 'infantryArmor'] },
-  { name: 'Armored warfare', ids: ['vehicleWeapons', 'mobility'] },
-  { name: 'Grid & systems', ids: ['gridEfficiency', 'advancedBallistics'] },
+  { name: 'Infantry doctrine', ids: ['infantryWeapons', 'infantryArmor', 'fieldMedicine'] },
+  { name: 'Armored warfare', ids: ['vehicleWeapons', 'mobility', 'reactivePlating'] },
+  { name: 'Grid & systems', ids: ['gridEfficiency', 'advancedBallistics', 'overchargedGrid'] },
 ];
 const fmt = value => Math.floor(value).toLocaleString('en-US');
 const minutes = time => `${Math.floor(time / 60).toString().padStart(2, '0')}:${Math.floor(time % 60).toString().padStart(2, '0')}`;
@@ -497,7 +498,7 @@ $('catalog').addEventListener('pointerout', event => { if (tooltipCard && !toolt
 
 function createResearchCatalog() {
   $('catalog').replaceChildren();
-  $('catalog-tip').textContent = 'Each branch unlocks its next project. Upgrades apply to existing and future forces. Click an active project to cancel it for a full refund.';
+  $('catalog-tip').textContent = 'Each branch unlocks its next project and ends in a mastery; you can commit to only one mastery. Upgrades apply to existing and future forces. Click an active project to cancel it for a full refund.';
   let index = 0;
   for (const branch of researchBranches) {
     const section = document.createElement('section'); section.className = 'research-branch';
@@ -534,7 +535,7 @@ function createResearchCatalog() {
 function updateResearchCatalog() {
   const labs = game.entities.filter(e => e.team === 0 && buildingRole(e) === 'lab' && e.hp > 0 && e.progress >= 1);
   const complete = Object.keys(RESEARCH).filter(id => game.teams[0].research?.[id]).length;
-  $('production-target').textContent = `${complete} / ${Object.keys(RESEARCH).length} upgrades · ${labs.length ? `${labs.length} lab${labs.length === 1 ? '' : 's'} online` : `Build ${BUILDINGS[raceBuilding(game, 0, 'lab')].name}`}`;
+  $('production-target').textContent = `${complete} / ${Object.keys(RESEARCH).filter(id => !RESEARCH[id].mastery).length + 1} upgrades · ${labs.length ? `${labs.length} lab${labs.length === 1 ? '' : 's'} online` : `Build ${BUILDINGS[raceBuilding(game, 0, 'lab')].name}`}`;
   for (const button of $('catalog').querySelectorAll('[data-research]')) {
     const id = button.dataset.research, def = RESEARCH[id], status = researchStatus(game, 0, id);
     const lab = labs.find(e => e.research?.id === id), progress = lab?.research?.progress || 0;
@@ -1008,7 +1009,7 @@ function buildingActivity(e, power) {
   else if (role === 'lab') activity.push('Idle · choose a research project');
   if (role === 'capacitor') activity.push(`${Math.round(e.reserve || 0)} stored · ${power.usingReserve && e.reserve > 0 ? 'Reserve available' : e.reserve >= d.reserveCapacity ? 'Fully charged' : power.supply > power.demand ? `Charging ${Math.round(capacitorCharge(e, power))}/s` : 'Waiting for spare power'}`);
   if (d.power > 0) activity.push(`+${d.power} power`);
-  if (d.shield) activity.push(power.ratio >= 1 ? `Shielding ${d.shield.radius} tiles · ${Math.round((1 - d.shield.taken) * 100)}% less damage` : 'Offline · needs power');
+  if (d.shield) activity.push(power.ratio >= 1 ? `Shielding ${d.shield.radius} tiles · ${game.teams[0].research?.overchargedGrid ? 40 : 30}% less damage` : 'Offline · needs power');
   if (d.damage) activity.push(power.ratio >= 1 ? `${Number((d.damage / d.interval).toFixed(1))} DPS · range ${d.range}` : 'Offline · needs power');
   if (e.processingAmount > 0) activity.push(`Processing ${Math.round(UNITS.harvester.capacity / 6 * power.ratio * power.productionMultiplier * (e.upgrades?.speed ? 1.25 : 1))} shards/s · ${Math.ceil(e.processingAmount)} remaining`);
   else if (role === 'refinery') activity.push('Awaiting deliveries');
@@ -1909,7 +1910,7 @@ function stopFrames() { if (frameRequest) cancelAnimationFrame(frameRequest); fr
 
 function simulateFrameStep(dt) {
   renderer.snapshot(game); // Frames until the next tick blend from these poses.
-  updateGame(game, dt); soundscape.tick(game);
+  updateGame(game, dt); soundscape.tick(game); replay.tick(game);
   if (game.status === 'playing') return true;
   if (analyticsStarted) {
     analyticsStarted = false;
