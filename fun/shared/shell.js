@@ -291,9 +291,9 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo 
       hintButton.disabled = false;
       if (rush?.running) { ticking = true; resumeClock(); }
     },
-    setProgress(done, total, detail = '') {
+    setProgress(done, total, detail = '', score = `${done} / ${total}`) {
       if (progress) { progress.max = total; progress.value = done; progress.setAttribute('aria-valuetext', `${done} of ${total}. ${detail}`); }
-      if (progressCount) progressCount.textContent = `${done} / ${total}`;
+      if (progressCount) progressCount.textContent = score;
       if (progressDetail) progressDetail.textContent = detail;
     },
     setFeedback(text) { if (feedback && feedback.textContent !== text) feedback.textContent = text; },

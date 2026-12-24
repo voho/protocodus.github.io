@@ -59,9 +59,12 @@ export function createBoard(stage, puzzle, { theme, fx }) {
   gate.position.set(n / 2 + 0.16, 0, exitZ);
 
   const pairOf = (i) => puzzle.tied?.findIndex((pair) => pair.includes(i)) ?? -1;
+  const hsl = {};
   const pieces = puzzle.pieces.map((piece, i) => {
     // The palette is pale, for patches with dark ink on them; toys are bolder.
     const colour = new THREE.Color(theme.palette[(pairOf(i) < 0 ? i : puzzle.tied[pairOf(i)][0]) % theme.palette.length]).offsetHSL(0, 0.1, -0.13);
+    // White would vanish among snow and marshmallows.
+    if (colour.getHSL(hsl).s < 0.15 && hsl.l > 0.5) colour.setHSL(0.6, 0.25, 0.32);
     const mesh = add(i === 0 ? cartPiece() : piece.way === 'any' ? cratePiece(colour) : barPiece(theme.world, piece.length, colour));
     mesh.name = 'piece';
     // Turned pieces show their front to the player.
@@ -77,7 +80,7 @@ export function createBoard(stage, puzzle, { theme, fx }) {
   // A rope between two pieces that move as one.
   const ropes = (puzzle.tied || []).map(([a, b]) => {
     const mesh = add(new THREE.BoxGeometry(1, 0.05, 0.07));
-    mesh.material = new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#ffffff', emissiveIntensity: 0.25, roughness: 0.6 });
+    mesh.material = new THREE.MeshStandardMaterial({ color: '#d9a05a', emissive: '#d9a05a', emissiveIntensity: 0.25, roughness: 0.8 });
     disposables.push(mesh.material);
     return { a: pieces[a], b: pieces[b], mesh };
   });

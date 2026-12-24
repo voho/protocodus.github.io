@@ -74,7 +74,7 @@ async function boot() {
     sound.setFullness(column / (n - 2));
     shell?.setSize?.(n);
     shell?.keep?.(!solved && undo.length ? { position, undo } : null);
-    shell?.setProgress?.(column, n - 2, solved ? `Out in ${count(undo.length)}` : undo.length ? `${count(undo.length)} so far` : `Can be done in ${count(puzzle.best)}`);
+    shell?.setProgress?.(column, n - 2, solved ? `Out in ${count(undo.length)}` : `Best: ${count(puzzle.best)}`, undo.length);
     shell?.setUndoAvailable?.(!solved && undo.length > 0);
   }
 

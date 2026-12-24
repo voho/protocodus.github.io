@@ -228,7 +228,7 @@ export function createStage(canvas, { theme, exposure = 1.1, onPoke }) {
   const corner = new THREE.Vector3(), poked = new THREE.Vector3();
   function fits(distance, limits) {
     fitCamera.fov = camera.fov; fitCamera.aspect = camera.aspect; fitCamera.near = camera.near; fitCamera.far = camera.far;
-    if (camera.view?.enabled) fitCamera.setViewOffset(width, height, 0, camera.view.offsetY, width, height);
+    if (camera.view?.enabled) fitCamera.setViewOffset(width, height, camera.view.offsetX, camera.view.offsetY, width, height);
     else fitCamera.updateProjectionMatrix();
     fitCamera.up.copy(camera.up);
     fitCamera.position.set(rig.center.x, rig.center.y + distance * CAMERA_UP, rig.center.z + distance * CAMERA_BACK);
@@ -236,7 +236,7 @@ export function createStage(canvas, { theme, exposure = 1.1, onPoke }) {
     fitCamera.updateMatrixWorld();
     for (const x of [-halfW, halfW]) for (const z of [-halfD, halfD]) for (const y of [-0.4, 0.9]) {
       corner.set(x, y, z).project(fitCamera);
-      if (Math.abs(corner.x) > limits.x || corner.y > limits.top || corner.y < -limits.bottom) return false;
+      if (corner.x < limits.left || corner.x > limits.right || corner.y > limits.top || corner.y < -limits.bottom) return false;
     }
     return true;
   }
@@ -247,13 +247,16 @@ export function createStage(canvas, { theme, exposure = 1.1, onPoke }) {
     // A panel that is missing or hidden has no size; the board then takes
     // the whole window rather than squeezing against its edge.
     const panel = (selector) => { const rect = document.querySelector(selector)?.getBoundingClientRect(); return rect?.height > 0 ? rect : null; };
-    const topBar = panel('.hud-top')?.bottom ?? 0;
-    const bottomTop = panel('.hud-bottom')?.top ?? height;
+    const before = panel('.hud-top'), after = panel('.hud-bottom');
+    // On a phone held sideways the controls stand left and right of the board.
+    const side = Boolean(before && after && before.right < after.left);
+    const topBar = side ? 0 : before?.bottom ?? 0, bottomTop = side ? height : after?.top ?? height;
+    const leftEnd = side ? before.right : 0, rightStart = side ? after.left : width;
     // Shift the optical centre into the free space between the controls.
     // A centered frustum wastes much of a phone's asymmetric play area.
-    const centreY = (topBar + bottomTop) / 2;
-    camera.setViewOffset(width, height, 0, height / 2 - centreY, width, height);
-    const limits = { x: 0.92, top: 1 - 2 * (topBar + pad) / height, bottom: 2 * (bottomTop - pad) / height - 1 };
+    const centreX = (leftEnd + rightStart) / 2, centreY = (topBar + bottomTop) / 2, margin = 0.08 * (rightStart - leftEnd) / 2;
+    camera.setViewOffset(width, height, width / 2 - centreX, height / 2 - centreY, width, height);
+    const limits = { left: 2 * (leftEnd + margin) / width - 1, right: 2 * (rightStart - margin) / width - 1, top: 1 - 2 * (topBar + pad) / height, bottom: 2 * (bottomTop - pad) / height - 1 };
     let near = 2, far = 150;
     for (let i = 0; i < 26; i++) {
       const middle = (near + far) / 2;
@@ -262,7 +265,7 @@ export function createStage(canvas, { theme, exposure = 1.1, onPoke }) {
     rig.target.distance = far;
     // The buddy takes the roomier side: right of the board, or behind it on a
     // tall screen.
-    const beside = width / Math.max(1, bottomTop - topBar) > 1.3;
+    const beside = (rightStart - leftEnd) / Math.max(1, bottomTop - topBar) > 1.3;
     const scale = unit * (beside ? 1.3 : 0.95);
     buddy.group.scale.setScalar(scale);
     buddy.group.position.set(halfW + (beside ? 0.95 : -0.85) * unit, GROUND, beside ? halfD - 1.5 * unit : -halfD - 0.62 * unit);

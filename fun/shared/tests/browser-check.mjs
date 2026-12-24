@@ -56,12 +56,14 @@ async function checkBounds(page, size) {
       const rect = node.getBoundingClientRect();
       return { label: node.getAttribute('aria-label') || node.textContent.trim(), left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
     });
-    return { cells, top: top.bottom, bottom: bottom.top, controls, width: innerWidth, height: innerHeight, scrollWidth: document.documentElement.scrollWidth };
+    // Held sideways, the controls stand left and right of the board.
+    const side = top.right < bottom.left;
+    return { cells, top: side ? 0 : top.bottom, bottom: side ? innerHeight : bottom.top, left: side ? top.right : 0, right: side ? bottom.left : innerWidth, controls, width: innerWidth, height: innerHeight, scrollWidth: document.documentElement.scrollWidth };
   }, size);
   assert.ok(bounds.scrollWidth <= bounds.width + 1, 'the page must not overflow horizontally');
   for (const cell of bounds.cells) {
     assert.ok(Number.isFinite(cell.x) && Number.isFinite(cell.y), 'projected cells must stay finite');
-    assert.ok(cell.x >= 0 && cell.x <= bounds.width, 'every cell remains horizontally visible');
+    assert.ok(cell.x >= bounds.left && cell.x <= bounds.right, 'every cell remains horizontally visible');
     assert.ok(cell.y > bounds.top && cell.y < bounds.bottom, `cells stay between the controls (${cell.y}, ${bounds.top}–${bounds.bottom})`);
   }
   for (const control of bounds.controls) {
