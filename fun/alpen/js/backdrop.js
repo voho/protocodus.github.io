@@ -448,8 +448,10 @@ const BACKDROP_FRAG = `
        grey, like spots on a hide. Snow comes down a real one in lines: tracks
        swept through the trees and a treeline drawn out into fingers. The
        field is sixty metres across and five hundred down the fall. */
-    vec2 chuteXY = vReal.xy / vec2(520.0, 4200.0) + vec2(0.13, 0.47);
-    vec2 chuteZY = vReal.zy / vec2(520.0, 4200.0) + vec2(0.59, 0.21);
+    // They lean with the ground's own slow field, or they stand like a comb.
+    float lean = (slow.g - 0.5) * 0.22 + (slow.r - 0.5) * vReal.y / 3600.0;
+    vec2 chuteXY = vReal.xy / vec2(520.0, 4200.0) + vec2(0.13 + lean, 0.47);
+    vec2 chuteZY = vReal.zy / vec2(520.0, 4200.0) + vec2(0.59 + lean, 0.21);
     vec2 chuteXYdx = dFdx(chuteXY), chuteXYdy = dFdy(chuteXY);
     vec2 chuteZYdx = dFdx(chuteZY), chuteZYdy = dFdy(chuteZY);
     float chuteSeen = smoothstep(1.5, 5.0, 0.125 / max(max(
@@ -462,7 +464,8 @@ const BACKDROP_FRAG = `
       vec2 lines = textureGrad(uNoise, chuteXY, chuteXYdx, chuteXYdy).rg * faceWeight.x
         + textureGrad(uNoise, chuteZY, chuteZYdx, chuteZYdy).rg * faceWeight.y;
       wob += (lines.r - 0.5) * 0.7 * chuteSeen;
-      chute = smoothstep(0.54, 0.67, lines.g) * chuteSeen;
+      float often = 0.60 + (slow.b - 0.5) * 0.7;
+      chute = smoothstep(often - 0.06, often + 0.07, lines.g) * chuteSeen;
       fold = (lines.r - 0.5) * chuteSeen;
     }
     float snow = smoothstep(0.18, 0.82, cover.r + wob + snowPocket);
