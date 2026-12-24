@@ -495,7 +495,7 @@ function productionBay(ctx, e) {
     const center = (top + bottom) / 2;
     const infantry = UNITS[job.type].armor === 'infantry';
     const unit = { type: job.type, team: e.team, angle: infantry ? Math.PI / 2 : 0, cargo: 0, moving: infantry, id: e.id };
-    const scale = infantry ? .72 : small ? .70 : .85;
+    const scale = infantry ? .72 : UNITS[unit.type].size > 1 ? .4 : small ? .70 : .85;
     const poseTime = progress * UNITS[job.type].trainTime;
     ctx.save(); ctx.beginPath(); ctx.rect(-w / 2 + 2, top + 2, w - 4, bottom - top - 3); ctx.clip();
     ctx.translate(0, center); ctx.scale(scale, scale);
@@ -736,7 +736,7 @@ export function drawIcon(canvas, type, team = 0, state = {}) {
   rect(ctx, 0, 0, w, h, grad);
   ctx.translate(w / 2, h * .6);
   const size = SIZES[type] || 1;
-  const scale = BUILDINGS.has(type) ? Math.min(w / (size * 40 + 8), h / (size * 38 + 15)) : Math.min(w / 50, h / 43);
+  const scale = BUILDINGS.has(type) ? Math.min(w / (size * 40 + 8), h / (size * 38 + 15)) : UNITS[type]?.size > 1 ? Math.min(w / 140, h / 120) : Math.min(w / 50, h / 43);
   ctx.scale(scale, scale);
   const entity = { ...state, type, team, size, progress: state.progress ?? 1, angle: -.35, cargo: state.cargo ?? 0 };
   if (BUILDINGS.has(type)) building(ctx, entity);
@@ -1441,14 +1441,21 @@ export class Renderer {
     // A gunship is hit in the air, spins down trailing smoke and only burns where it strikes the ground.
     const fall = airborne(body) ? CRASH_TIME : 0;
     if (fall) {
+      const large = body.size > 1;
       const ghost = { type: body.type, team: body.team, kind: 'unit', hp: 1, id: body.id };
       this.addParticle({ kind: 'crash', born, life: fall, x, y, ghost, angle: body.angle, spin: seed < .5 ? -1 : 1 });
-      this.addParticle({ kind: 'blast', born: born + fall, life: .6, x, y, size: 1.1, sx: fx.x, sy: fx.y });
-      this.addShake(born + fall, fx.x, fx.y, 1.2);
+      this.addParticle({ kind: 'blast', born: born + fall, life: large ? .9 : .6, x, y, size: large ? 3.2 : 1.1, sx: fx.x, sy: fx.y });
+      this.addShake(born + fall, fx.x, fx.y, large ? 5 : 1.2);
+      // A capital ship tears itself apart on the way down.
+      if (large) for (let j = 0; j < 9; j++) {
+        const bx = x + (noise(j, 21, seed) - .5) * 110, by = y + (noise(j, 22, seed) - .5) * 70;
+        this.addParticle({ kind: 'blast', born: born + j * .13, life: .45, x: bx, y: by, size: .6 + noise(j, 23, seed) * .8, sx: bx + j, sy: by - j });
+        this.addParticle({ kind: 'burn', born: born + fall + noise(j, 24, seed) * .5, life: 14 + noise(j, 25, seed) * 10, x: bx, y: by, size: .9 + noise(j, 26, seed) * .5, seed: noise(j, 27, seed), gate: Math.floor(fx.y) * state.width + Math.floor(fx.x) });
+      }
     }
     // A structure lost during construction collapses in proportion to what was built.
     const built = structure ? Math.max(0, Math.min(1, body.progress ?? 1)) : 1;
-    this.addShake(born, fx.x, fx.y, fx.weapon ? fx.weapon === 'strike' ? 5 : fx.weapon === 'artillery' ? .9 : fx.weapon === 'rocketTower' ? .5 : .25
+    this.addShake(born, fx.x, fx.y, fx.weapon ? fx.weapon === 'strike' ? 5 : fx.weapon === 'artillery' ? .9 : fx.weapon === 'rocketTower' ? .5 : fx.weapon === 'capital' ? 1.1 : .25
       : structure ? (1.8 + body.size * .8) * (.4 + built * .6) : vehicle ? 1.2 : body ? .6 : .8 * Math.sqrt(size));
     const debris = Math.min(18, Math.round((body ? structure ? (9 + size * 3) * (.3 + built * .7) : vehicle ? 8 : 4 : 3) * (fx.weapon ? .8 : 1)));
     for (let j = 0; j < debris; j++) {
@@ -1530,7 +1537,7 @@ export class Renderer {
     ctx.filter = 'grayscale(1) brightness(.48) contrast(1.15)'; drawSprite(ctx, ghost, 0); ctx.filter = 'none';
     ctx.setTransform(matrix); ctx.globalAlpha = 1;
     if (built < 1) ctx.restore();
-    const pad = building ? body.size * TILE * .8 : 44;
+    const pad = building ? body.size * TILE * .8 : body.size > 1 ? 84 : 44;
     this.markDecalDirty(x - pad, y - pad, x + pad, y + pad);
   }
 
@@ -1581,22 +1588,22 @@ export class Renderer {
         explosion(ctx, p.x, p.y, p.size, k, 1 - k, p.sx, p.sy);
         this.atmosphere.add(p.x, p.y, 110 * Math.sqrt(p.size), LIGHT.fire, .95 * (1 - k) ** 2, false);
       } else if (p.kind === 'crash') {
-        const drop = k * k, matrix = ctx.getTransform(), scale = 1 - drop * .14;
-        p.ghost.angle = p.angle + p.spin * (k * 2 + drop * 7);
+        const large = p.ghost.size > 1, drop = k * k, sink = large ? 17 : 9, puffs = large ? 2.6 : 1, matrix = ctx.getTransform(), scale = 1 - drop * .14;
+        p.ghost.angle = p.angle + p.spin * (large ? drop * .8 : k * 2 + drop * 7);
         ctx.globalAlpha = .5 + drop * .3;
-        ctx.translate(p.x - drop * 9, p.y - drop * 9); drawSpriteShadow(ctx, p.ghost, clock);
+        ctx.translate(p.x - drop * sink, p.y - drop * sink); drawSpriteShadow(ctx, p.ghost, clock);
         ctx.setTransform(matrix); ctx.globalAlpha = 1;
         ctx.translate(p.x, p.y + drop * 8); ctx.scale(scale, scale); drawSprite(ctx, p.ghost, clock); drawRotors(ctx, p.ghost, clock);
         ctx.setTransform(matrix);
         for (let j = 0; j < 9; j++) {
-          const t = (clock * 1.7 + j / 9) % 1, r = 5 + t * 13;
+          const t = (clock * 1.7 + j / 9) % 1, r = (5 + t * 13) * puffs;
           ctx.globalAlpha = Math.sin(t * Math.PI) * .75 * Math.min(1, age * 5);
           stamp(ctx, radialSprite(DARK_SMOKE), p.x + t * t * 18 + Math.sin(clock * 5 + j * 2) * 3, p.y + drop * 8 - 4 - t * 44, r, r);
         }
         for (let j = 0; j < 4; j++) {
           const t = (clock * 2.4 + j / 4) % 1;
           ctx.globalAlpha = (1 - t) * .95;
-          stamp(ctx, radialSprite(FLAME), p.x + Math.sin(clock * 11 + j * 2) * 5, p.y + drop * 8 - 3 - t * 15, 6 * (1 - t * .4), 9 * (1 - t * .3));
+          stamp(ctx, radialSprite(FLAME), p.x + Math.sin(clock * 11 + j * 2) * 5, p.y + drop * 8 - 3 - t * 15, 6 * puffs * (1 - t * .4), 9 * puffs * (1 - t * .3));
         }
         this.atmosphere.add(p.x, p.y, 80, LIGHT.fire, .55 + Math.sin(clock * 21) * .12, false);
       } else if (p.kind === 'smoke') {
@@ -2156,7 +2163,7 @@ export class Renderer {
       if (e.hp > 0 && view.selected?.has(e.id)) {
         ensureAt();
         // Ground ring sized to the body so the sprite never hides it; width stays ~1 screen pixel at any zoom.
-        const r = isBuilding ? e.size * TILE / 2 + 2 : { rifle: 9, rocket: 11, scout: 18, artillery: 26 }[entityRole(e)] ?? 22;
+        const r = isBuilding ? e.size * TILE / 2 + 2 : { rifle: 9, rocket: 11, scout: 18, artillery: 26, capital: 62 }[entityRole(e)] ?? 22;
         ctx.strokeStyle = '#b4e2e6'; ctx.lineWidth = 1.2 / scale;
         if (isBuilding) {
           const d = r * .27;
@@ -2232,8 +2239,8 @@ export class Renderer {
       }
       if (e.hp > 0 && (view.selected?.has(e.id) || e.hp < e.maxHp * .98) && (e.team === 0 || !remembered)) {
         ensureAt();
-        const w = isBuilding ? Math.min(44, e.size * TILE - 4) : isInfantry(e) ? (entityRole(e) === 'rocket' ? 16 : 13) : 25;
-        const yy = isBuilding ? -e.size * TILE / 2 - 16 : airborne(e) ? -34 : -19;
+        const w = isBuilding ? Math.min(44, e.size * TILE - 4) : isInfantry(e) ? (entityRole(e) === 'rocket' ? 16 : 13) : e.size > 1 ? 80 : 25;
+        const yy = isBuilding ? -e.size * TILE / 2 - 16 : airborne(e) ? e.size > 1 ? -70 : -34 : -19;
         rect(ctx, -w / 2 - 1, yy - 1, w + 2, 5, '#0a1620ec');
         rect(ctx, -w / 2, yy, w * Math.max(0, e.hp / e.maxHp), 3, e.hp / e.maxHp < .3 ? '#e3855e' : TEAM[e.team].glow);
         if (e.queue?.length || e.research || e.upgrade) {
@@ -2296,7 +2303,7 @@ export class Renderer {
       // The effect stores its original aim vector, so its muzzle stays at the fired bearing
       // even if the battery acquires another target or disappears behind fog afterwards.
       const defense = (fx.type === 'shot' && fx.weapon === 'turret') || (rocket && fx.weapon === 'rocketTower');
-      const launchHeight = defense ? (fx.weapon === 'rocketTower' ? 11 : 7) : 3;
+      const launchHeight = defense ? (fx.weapon === 'rocketTower' ? 11 : 7) : fx.weapon === 'capital' ? 14 : 3;
       const muzzle = defense ? defenseMuzzle({ type: fx.weapon, angle: Math.atan2(fx.ty - fx.y, fx.tx - fx.x) }) : { x: 0, y: -3 };
       const launchX = fx.x + muzzle.x / TILE, launchY = fx.y + (muzzle.y + launchHeight) / TILE;
       const px = flying ? launchX + (fx.tx - launchX) * age : fx.x;
@@ -2350,7 +2357,7 @@ export class Renderer {
         }
         sky.add(sx, sy + 8, 62, LIGHT.fire, .5, false);
         ctx.globalAlpha = 1;
-        const angle = Math.atan2(dy + launchHeight - 3 - Math.cos(age * Math.PI) * Math.PI * lift, dx), cos = Math.cos(angle) * a, sin = Math.sin(angle) * a;
+        const angle = Math.atan2(dy + launchHeight - 3 - Math.cos(age * Math.PI) * Math.PI * lift, dx), grow = a * (fx.weapon === 'capital' ? 1.9 : 1), cos = Math.cos(angle) * grow, sin = Math.sin(angle) * grow;
         ctx.setTransform(cos, sin, -sin, cos, ox + a * sx, oy + a * sy);
         polygon(ctx, [[-3, -1.6], [4, -1.6], [7.4, 0], [4, 1.6], [-3, 1.6]], '#ece5ce', '#667271');
         polygon(ctx, [[-2, -1.1], [-8.5 - Math.sin(age * 80) * 2.2, 0], [-2, 1.1]], '#f7b76a');
@@ -2550,9 +2557,16 @@ export class Renderer {
       const cos = Math.cos(angle), sin = Math.sin(angle), alpha = ctx.globalAlpha;
       if (airborne(e)) {
         drawRotors(ctx, e, time);
-        if (moving) for (const y of [-3.5, 3.5]) {
-          const back = UNITS[e.type].race === 'aiUnity' ? -14 : -19, flicker = .7 + Math.sin(time * 33 + e.id + y) * .3;
-          ctx.globalAlpha = alpha * .8; stamp(ctx, radialSprite(UNITS[e.type].race === 'aiUnity' ? COOLANT : FLAME), back * cos - y * sin, (back * sin + y * cos) * .88, 3.2 + flicker, 2.4 + flicker);
+        const unity = UNITS[e.type].race === 'aiUnity', large = e.size > 1, back = large ? unity ? -44 : -64 : unity ? -14 : -19, core = large ? 6 : 3.2;
+        if (moving) for (const y of large ? [-10, 0, 10] : [-3.5, 3.5]) {
+          const flicker = .7 + Math.sin(time * 33 + e.id + y) * .3;
+          ctx.globalAlpha = alpha * .8; stamp(ctx, radialSprite(unity ? COOLANT : FLAME), back * cos - y * sin, (back * sin + y * cos) * .88, core + flicker, core * .75 + flicker);
+        }
+        if (e.abilityUntil > time && ABILITIES[unitRole(e)]?.damageTaken) {
+          // Closed shutters or a phase shell: a taut shimmer around the hull while it lasts.
+          ctx.globalAlpha = alpha * (.5 + Math.sin(time * 7) * .15); ctx.strokeStyle = unity ? '#8fe6ff' : '#ffd79a'; ctx.lineWidth = 1.6;
+          ctx.beginPath(); ctx.ellipse(0, 0, 70, 60, 0, 0, Math.PI * 2); ctx.stroke();
+          ctx.globalAlpha = alpha * .16; ctx.fillStyle = ctx.strokeStyle; ctx.fill();
         }
         ctx.globalAlpha = alpha;
       } else if (moving && !isInfantry(e)) {
@@ -2593,12 +2607,12 @@ export class Renderer {
       }
       const shot = pulse(time - (e.lastShot ?? -99), .14);
       if (shot > 0 && !['engineer', 'harvester'].includes(entityRole(e))) {
-        const reach = { rifle: 11, rocket: 15, scout: 16, tank: 24, artillery: 31, striker: 25, gunship: 25 }[entityRole(e)] || 18;
+        const reach = { rifle: 11, rocket: 15, scout: 16, tank: 24, artillery: 31, striker: 25, gunship: 25, capital: 62 }[entityRole(e)] || 18;
         const unity = UNITS[e.type]?.race === 'aiUnity';
         // The muzzle sits on the ground-plane heading, foreshortened vertically like the sprite views.
         const at = (x, y) => [x * cos - y * sin, (x * sin + y * cos) * .88];
         ctx.globalAlpha = alpha * shot;
-        for (const y of ['striker', 'gunship'].includes(entityRole(e)) ? [-2, 2] : [0]) {
+        for (const y of ['striker', 'gunship', 'capital'].includes(entityRole(e)) ? [-2, 2] : [0]) {
           polygon(ctx, [at(reach, y - 1.2), at(reach + 7 * shot, y), at(reach, y + 1.2)], unity ? '#e0eef0' : '#ffe2ac');
           const [gx, gy] = at(reach + 1, y), r = 4 + shot * 3;
           ctx.drawImage(glowSprite(unity ? '#b4d4db65' : '#ffc27e65'), gx - r, gy - r * .88, r * 2, r * 2 * .88);
@@ -2641,7 +2655,7 @@ export class Renderer {
   drawUnitRank(entity, view) {
     const ctx = this.ctx, px = (entity.x - view.x) * view.zoom + this.width / 2 + this.shakeX, py = (entity.y - view.y) * view.zoom + this.height / 2 + this.shakeY;
     if (px < 0 || px > this.width || py < 0 || py > this.height) return;
-    const radius = entityRole(entity) === 'artillery' ? 30 : isInfantry(entity) ? 16 : 25;
+    const radius = entityRole(entity) === 'artillery' ? 30 : isInfantry(entity) ? 16 : entity.size > 1 ? 62 : 25;
     const y = Math.round(py + Math.max(11, radius * view.zoom / TILE) + 3), x = Math.round(px);
     const rank = unitRank(entity), team = entity.team === 1 ? 1 : 0;
     const group = team === 0 && entity.controlGroup >= 1 && entity.controlGroup <= 5 ? entity.controlGroup : 0;

@@ -14,6 +14,8 @@ These trials predate seeded base layouts, the Expanse and Wilds sizes and the re
 
 **Gunships, 2026-12-24.** Every doctrine gave up a share of its ground mix for aircraft. On Standard maps at Veteran (seeds B1 to B9, both races and both sides, 36 games), Balanced with gunships beat Balanced with its former all-ground mix 21–15, with no draws. In mirrored duels where both commanders used the same mix (12 seeds, both orientations), Organics won 15 of 24 with gunships and 16 of 24 without, so aircraft did not move the race balance measurably; the samples are too small to say more. The tables below were recorded before aircraft existed.
 
+**Capital ships, 2026-12-24.** Over the same 36 games, a Balanced commander allowed to build a capital ship beat one that was not 19–17. One appeared in 15 of the games, between the 6th and 15th minute, so it is a late decision rather than a requirement.
+
 These results describe a fixed commander policy and seed sample. They do not establish balance for human play. The engine before these changes (`d53d0e2c…`) played exactly the matches recorded for engine `64baa92b…` in the previous report: Organics won 25 of the 30 Standard race trials, and against Balanced on Veteran Swarm went 6–6, Ironclad 8–4, Prospector 7–5 and Siegebreaker 10–2. The same engine on Commander, measured for this report, gave Swarm 0–12, Ironclad 11–1, Prospector 9–3 and Siegebreaker 9–3.
 
 ## Method

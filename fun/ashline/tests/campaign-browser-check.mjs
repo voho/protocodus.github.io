@@ -52,7 +52,7 @@ try {
   await page.locator('#archive-open').click();
   assert(await page.locator('#archive').evaluate(dialog => dialog.open));
   for (const section of ['factions', 'people', 'organics', 'unity']) { await page.locator(`#archive-tab-${section}`).click(); assert(await page.locator('.archive-entry').count() > 3); }
-  assert.equal(await page.locator('.archive-entry').count(), 20, 'Ten units and ten structures for AI Unity');
+  assert.equal(await page.locator('.archive-entry').count(), 21, 'Eleven units and ten structures for AI Unity');
   await page.locator('#archive-close').click();
 
   // Landfall: loading line, then a paused pre-start briefing that waits for Begin operation.

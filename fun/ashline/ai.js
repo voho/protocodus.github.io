@@ -24,27 +24,27 @@ import {SALVAGE_REACH,SUPPORT,callSupport,supportStatus,supportTarget} from './f
 export const DOCTRINES={
   balanced:{name:'Balanced',commander:'Warden Kestrel',callsign:'Watchfire',unity:{commander:'Arbiter WK-9',callsign:'Lattice'},
     description:'Grows a steady economy, holds a powered perimeter and raids with staged combined-arms waves.',
-    knobs:{mix:{rifle:.28,rocket:.16,scout:0,tank:.32,artillery:.09,striker:.08,gunship:.07},raid:1,wave:1,towers:0,walls:1,outpostTowers:1,expand:1,bases:0,harass:2,raider:false,focus:0,towerAversion:8,storm:3,foundries:1,engineers:.08,scouts:1,labs:1,
+    knobs:{mix:{rifle:.28,rocket:.16,scout:0,tank:.32,artillery:.09,striker:.08,gunship:.07},capital:16,raid:1,wave:1,towers:0,walls:1,outpostTowers:1,expand:1,bases:0,harass:2,raider:false,focus:0,towerAversion:8,storm:3,foundries:1,engineers:.08,scouts:1,labs:1,
       research:['gridEfficiency','vehicleWeapons','infantryWeapons','advancedBallistics','infantryArmor','mobility'],
       targets:{refinery:1,reactor:1,lab:1,capacitor:2,core:2,barracks:2,factory:2,turret:3,rocketTower:3,wall:6}}},
   ironclad:{name:'Ironclad',commander:'Marshal Orsa Vantreck',callsign:'Anvil',unity:{commander:'Bastion mind OR-4',callsign:'Keel'},
     description:'Masses armor and siege guns behind walled sentry lines, then breaks out late with heavy, infrequent pushes.',
-    knobs:{mix:{rifle:.16,rocket:.12,scout:0,tank:.48,artillery:.18,striker:.03,gunship:.03},raid:1.7,wave:1,towers:2,walls:2,outpostTowers:2,expand:1.25,bases:-1,harass:0,raider:false,focus:3,towerAversion:4,storm:3,foundries:2,engineers:.12,scouts:1,labs:1,
+    knobs:{mix:{rifle:.16,rocket:.12,scout:0,tank:.48,artillery:.18,striker:.03,gunship:.03},capital:14,raid:1.7,wave:1,towers:2,walls:2,outpostTowers:2,expand:1.25,bases:-1,harass:0,raider:false,focus:3,towerAversion:4,storm:3,foundries:2,engineers:.12,scouts:1,labs:1,
       research:['vehicleWeapons','gridEfficiency','mobility','advancedBallistics','infantryWeapons','infantryArmor'],
       targets:{core:1,factory:1,barracks:2,reactor:2,refinery:2,lab:3,capacitor:3,turret:3,rocketTower:3,wall:6}}},
   swarm:{name:'Swarm',commander:'Major Idris Kell',callsign:'Wasp',unity:{commander:'Swarm kernel IK-12',callsign:'Chorus'},
     description:'Floods the field with infantry, launcher teams, rovers and strikers, raids early and often, and hunts haulers on the shard runs.',
-    knobs:{mix:{rifle:.28,rocket:.25,scout:.08,tank:.1,artillery:0,striker:.2,gunship:.09},raid:.6,wave:.75,towers:-1,walls:0,outpostTowers:0,expand:1,bases:0,harass:3,raider:true,focus:0,towerAversion:10,storm:2,foundries:1,engineers:0,scouts:2,labs:1,
+    knobs:{mix:{rifle:.28,rocket:.25,scout:.08,tank:.1,artillery:0,striker:.2,gunship:.09},capital:0,raid:.6,wave:.75,towers:-1,walls:0,outpostTowers:0,expand:1,bases:0,harass:3,raider:true,focus:0,towerAversion:10,storm:2,foundries:1,engineers:0,scouts:2,labs:1,
       research:['gridEfficiency','advancedBallistics','infantryWeapons','infantryArmor','vehicleWeapons','mobility'],
       targets:{refinery:0,reactor:1,core:2,barracks:2,lab:2,capacitor:2,factory:3,turret:4,rocketTower:4,wall:6}}},
   prospector:{name:'Prospector',commander:'Quartermaster Juno Tal',callsign:'Lodestar',unity:{commander:'Survey core JT-3',callsign:'Assay'},
     description:'Claims remote shard fields early, fortifies each outpost, then turns a broad economy into a late heavy push.',
-    knobs:{mix:{rifle:.25,rocket:.17,scout:0,tank:.33,artillery:.09,striker:.08,gunship:.08},raid:1.5,wave:1.6,towers:0,walls:1,outpostTowers:1,expand:.55,bases:2,harass:2,raider:false,focus:0,towerAversion:8,storm:3,foundries:1,engineers:.08,scouts:1,labs:2,
+    knobs:{mix:{rifle:.25,rocket:.17,scout:0,tank:.33,artillery:.09,striker:.08,gunship:.08},capital:24,raid:1.5,wave:1.6,towers:0,walls:1,outpostTowers:1,expand:.55,bases:2,harass:2,raider:false,focus:0,towerAversion:8,storm:3,foundries:1,engineers:.08,scouts:1,labs:2,
       research:['gridEfficiency','vehicleWeapons','mobility','infantryWeapons','advancedBallistics','infantryArmor'],
       targets:{refinery:0,core:1,reactor:2,lab:2,capacitor:2,barracks:2,factory:2,turret:3,rocketTower:3,wall:6}}},
   siegebreaker:{name:'Siegebreaker',commander:'Major Rhee Ostrander',callsign:'Hammerfall',unity:{commander:'Ballistic node RO-7',callsign:'Parallax'},
     description:'Spots for long guns with rovers and flares, levels defenses from beyond their reach, then shells the reactors dark.',
-    knobs:{mix:{rifle:.22,rocket:.1,scout:.06,tank:.27,artillery:.3,striker:0,gunship:.05},raid:1,wave:1,towers:0,walls:0,outpostTowers:1,expand:1,bases:0,harass:0,raider:false,focus:2,towerAversion:0,storm:8,foundries:1,engineers:.15,scouts:2,labs:1,
+    knobs:{mix:{rifle:.22,rocket:.1,scout:.06,tank:.27,artillery:.3,striker:0,gunship:.05},capital:20,raid:1,wave:1,towers:0,walls:0,outpostTowers:1,expand:1,bases:0,harass:0,raider:false,focus:2,towerAversion:0,storm:8,foundries:1,engineers:.15,scouts:2,labs:1,
       research:['vehicleWeapons','gridEfficiency','advancedBallistics','mobility','infantryWeapons','infantryArmor'],
       targets:{turret:0,rocketTower:0,reactor:1,capacitor:1,core:2,factory:2,barracks:3,refinery:3,lab:3,wall:6}}},
 };
@@ -102,7 +102,7 @@ export function aiKnobs(s,ai){
   return{...level,level:s.difficulty,mix:d.mix,research:d.research,targets:d.targets,towerAversion:d.towerAversion,storm:d.storm,foundries:easy?1:d.foundries,firstRaid:level.firstRaid*d.raid,cadence:level.cadence*d.raid,
     waveMin:easy?Math.min(level.waveMax,wave):wave,waveMax:easy?level.waveMax:Math.max(level.waveMax,wave),towers:Math.max(1,level.towers+d.towers),
     walls:!easy&&d.walls>=(hard?1:2),outpostTowers:easy?0:d.outpostTowers,bases:Math.max(1,level.bases+(easy?0:d.bases)),expandAt:level.expandAt*d.expand,
-    expandEvery:level.expandEvery*d.expand,harass:easy||!(hard||d.raider)?0:d.harass,focus:easy?0:Math.max(level.focus,d.focus),engineers:easy?0:d.engineers,
+    expandEvery:level.expandEvery*d.expand,harass:easy||!(hard||d.raider)?0:d.harass,focus:easy?0:Math.max(level.focus,d.focus),engineers:easy?0:d.engineers,capital:easy?0:d.capital,
     scouts:easy?1:d.scouts,labs:easy?0:d.labs,siege:!easy};
 }
 
@@ -517,6 +517,14 @@ function composition(s,team,v,k,available){
   }
   const sum=COMBAT.reduce((n,role)=>n+shares[role],0)||1;for(const role of COMBAT)shares[role]/=sum;
   return shares;
+}
+// A commander orders its capital ship once an army stands to escort it (`capital` is that army's size; Swarm never
+// builds one), and holds back the price while its army outnumbers what it sees. Returns the credits to hold.
+function capitalAI(s,team,v,k,held,pressed){
+  if(!k.capital||v.army.length<k.capital||!s.teams[team].research?.advancedBallistics||!v.done('lab').length||!v.done('factory').length||v.count('capital'))return 0;
+  const type=raceUnit(s,team,'capital'),{cost}=UNITS[type];
+  if(s.teams[team].credits-held>=cost&&trainUnit(s,team,type).ok){v.queued.capital=1;return 0;}
+  return pressed||v.threats.length*2>=v.army.length?0:cost;
 }
 // Every producer keeps working from the credits above the hold. The role furthest below its share goes
 // next wherever a producer has room; when that unit is unaffordable, or only roles at their share have room,
@@ -945,7 +953,7 @@ function siegeWave(s,team,ai,v,k,ctx,wave,members,c){
 // visible clusters, field patches for badly damaged vehicles and structures.
 function useAbilities(s,team,v,k,ctx){
   if(!k.abilities)return;
-  const groups={rifle:[],tank:[],striker:[],rocket:[],gunship:[]};
+  const groups={rifle:[],tank:[],striker:[],rocket:[],gunship:[],capital:[]};
   for(const u of v.units){
     if(u.abilityReadyAt>s.time||u.barrage||!abilityFor(u))continue;
     const role=entityRole(u),range=unitRange(s,u);
@@ -956,6 +964,7 @@ function useAbilities(s,team,v,k,ctx){
       if(closing||escaping||ctx.chasing.has(u.id))groups[role].push(u.id);
     }else if(role==='rocket'){if(u.order.type!=='move'&&v.enemies.some(e=>(e.kind==='building'?entityRole(e)!=='wall':UNITS[e.type].armor==='heavy')&&targetDistance(u,e)>range&&targetDistance(u,e)<=range+ABILITIES.rocket.range))groups.rocket.push(u.id);}
     else if(role==='gunship'){if(v.threats.some(e=>targetDistance(u,e)<=range))groups.gunship.push(u.id);}
+    else if(role==='capital'){if(u.hp/u.maxHp<.7&&s.time-(u.lastHit??-99)<2)groups.capital.push(u.id);}
     else if(role==='artillery'){const point=barragePoint(s,v,u);if(point)useAbility(s,team,[u.id],point);}
     else if(role==='engineer'){
       if(s.teams[team].credits>250&&[...v.units,...v.buildings].some(e=>e!==u&&e.progress>=1&&e.hp<e.maxHp*.55&&(e.kind==='building'||UNITS[e.type].armor!=='infantry')&&targetDistance(u,e)<=ABILITIES.engineer.reach))useAbility(s,team,[u.id]);
@@ -1069,7 +1078,7 @@ export function thinkAI(s,team=1){
     // force last seen in the field, unless the treasury already covers both.
     const ours=v.army.reduce((sum,u)=>sum+aiCombatPower(u),0),seenForce=v.intel.reduce((sum,m)=>sum+(m.kind==='unit'?memoryPower(m):0),0);
     const pressed=(intruders.length>0||v.army.length<k.waveMin||ours<seenForce*.8)&&s.teams[team].credits<UNITS[raceUnit(s,team,'constructor')].cost+800;
-    const plan=expandAI(s,team,ai,v,k,directive,pressed),held=plan.held;
+    const plan=expandAI(s,team,ai,v,k,directive,pressed),held=plan.held+(plan.saving?0:capitalAI(s,team,v,k,plan.held,pressed));
     const waiting=buildBase(s,team,ai,v,k,power,ctx.rally,held);
     for(const b of v.buildings)if(b.progress>=1&&b.hp<b.maxHp*.7&&s.teams[team].credits>150)b.repairing=true;
     const tech=researchAI(s,team,v,k,power,held+waiting,pressed);

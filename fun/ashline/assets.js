@@ -11,15 +11,17 @@ let preparation = Promise.resolve();
 export const terrainImages = { ground: null, detail: null };
 
 const BUILDINGS = Object.assign(Object.create(null), Object.fromEntries(Object.entries(BUILDING_DEFS).map(([type, d]) => [type, d.size])));
-const UNIT_SIZES = { tank: 44, scout: 36, artillery: 56, harvester: 45, rifle: 26, rocket: 32, engineer: 46, striker: 48, constructor: 56, gunship: 58 };
-const UNIT_PIXELS = { rifle: 64, rocket: 80, scout: 96, tank: 112, artillery: 128, harvester: 112, engineer: 112, striker: 128, constructor: 128, gunship: 128 };
-const UNIT_SHADOW_HEIGHT = { tank: 3, scout: 2, artillery: 3, harvester: 4, rifle: 1.5, rocket: 1.5, engineer: 3, striker: 2, constructor: 4, gunship: 13 };
+const UNIT_SIZES = { tank: 44, scout: 36, artillery: 56, harvester: 45, rifle: 26, rocket: 32, engineer: 46, striker: 48, constructor: 56, gunship: 58, capital: 146 };
+const UNIT_PIXELS = { rifle: 64, rocket: 80, scout: 96, tank: 112, artillery: 128, harvester: 112, engineer: 112, striker: 128, constructor: 128, gunship: 128, capital: 288 };
+const UNIT_SHADOW_HEIGHT = { tank: 3, scout: 2, artillery: 3, harvester: 4, rifle: 1.5, rocket: 1.5, engineer: 3, striker: 2, constructor: 4, gunship: 13, capital: 24 };
 // The gunship models' camera and rotors: x forward, height and z to the right of the hull, in model units. The
 // sheets are rendered from the same numbers, so the turning blades drawn over them sit in their ducts.
 export const UNIT_ROTORS = {
   __proto__: null,
   gunship: { extent: 1.36, elevation: .92, radius: .29, ducts: [[.02, .15, .92], [.02, .15, -.92]] },
   unityGunship: { extent: 1.45, elevation: 1.15, radius: .18, ducts: [[.68, .1, .74], [.68, .1, -.74], [-.68, .1, .74], [-.68, .1, -.74]] },
+  capital: { extent: 1.78, elevation: .95, radius: .315, ducts: [[.66, .14, 1.06], [.66, .14, -1.06], [-.78, .14, 1.06], [-.78, .14, -1.06]] },
+  unityCapital: { extent: 1.78, elevation: 1.1, radius: .2, ducts: [0, 1, 2, 3, 4, 5].map(i => [Math.cos((i + .5) * Math.PI / 3) * 1.3, .11, Math.sin((i + .5) * Math.PI / 3) * 1.3]) },
 };
 export const UNIT_DIRECTIONS = 8;
 const UNIT_ANGLE_STEP = Math.PI * 2 / UNIT_DIRECTIONS;
@@ -493,9 +495,9 @@ function prepareUnitShadow(frame, type) {
   // The generated views already contain their side walls and camera projection.
   // Shadow offset is screen-fixed; no heading rotation or extra extrusion is applied.
   // An aircraft touches nothing: only its cast shadow lies on the ground, well clear of the hull.
-  ctx.globalAlpha = role === 'gunship' ? 0 : .22;
+  ctx.globalAlpha = airborne({ type }) ? 0 : .22;
   ctx.drawImage(frame.contact, padding + density, padding + density * 2);
-  ctx.globalAlpha = role === 'gunship' ? .5 : .32;
+  ctx.globalAlpha = airborne({ type }) ? .5 : .32;
   ctx.drawImage(frame.shadow, padding + offset * density, padding + offset * density * 1.5);
   return { image: work, x: -work.width / 2, y: -work.height / 2, bytes: work.width * work.height * 4 };
 }

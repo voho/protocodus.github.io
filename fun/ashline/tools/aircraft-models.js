@@ -1,4 +1,4 @@
-// Three.js models of the two gunships, rendered to authored direction sheets by render-gunships.mjs. The palette,
+// Three.js models of the aircraft, rendered to authored direction sheets by render-aircraft.mjs. The palette,
 // dark part seams, worn paint and light from the upper left follow the generated sheets of the other units.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -129,7 +129,71 @@ function unity() {
   return g;
 }
 
-export const MODELS = { gunship: organics, unityGunship: unity };
+// A twin-gun deck turret facing the bow.
+function turret(size, muzzle) {
+  const g = new THREE.Group();
+  g.add(at(cyl(.2 * size, .23 * size, .07 * size, M.dark), 0, 0, 0)); g.add(at(box(.34 * size, .15 * size, .32 * size, .05 * size, M.ivoryPlain), .02 * size, .1 * size, 0)); g.add(at(box(.13 * size, .03 * size, .2 * size, .01, M.blue, .008), -.06 * size, .185 * size, 0));
+  for (const z of [-.075, .075]) { g.add(at(barrel(.035 * size, .042 * size, .42 * size, M.dark, 16), .36 * size, .11 * size, z * size)); g.add(at(barrel(.05 * size, .05 * size, .07 * size, M.steel, 16, .008), .55 * size, .11 * size, z * size)); if (muzzle) g.add(at(barrel(.03 * size, .03 * size, .02, muzzle, 12, 0), .6 * size, .11 * size, z * size)); }
+  return g;
+}
+
+// The Leviathan: a riveted flying ironclad on four ducted fans.
+function leviathan() {
+  const g = new THREE.Group();
+  g.add(loft([[-1.42, .2, .14, .05], [-1.2, .36, .25, .02], [-.6, .47, .31, 0], [.3, .47, .31, 0], [.95, .36, .26, -.02], [1.38, .17, .15, -.05], [1.56, .04, .05, -.07]], M.ivory, 3.4));
+  g.add(at(loft([[-1.3, .1, .06, 0], [-.7, .3, .1, 0], [.4, .3, .1, 0], [1, .12, .05, 0]], M.dark, 3), 0, -.27, 0));
+  // Armoured spine in faction blue with its gun deck.
+  g.add(at(box(1.72, .12, .5, .05, M.blue), -.1, .3, 0)); g.add(at(box(1.5, .06, .34, .02, M.ivoryPlain), -.1, .37, 0));
+  g.add(at(turret(1.12), .62, .4, 0)); g.add(at(turret(1), -.02, .43, 0)); const aft = at(turret(.9), -.92, .39, 0); g.add(aft);
+  // Bridge between the turrets: glazed front, mast and lamps.
+  g.add(at(box(.36, .26, .34, .05, M.ivoryPlain), -.47, .5, 0)); g.add(at(box(.03, .08, .28, .01, M.glass, .008), -.285, .55, 0)); for (const z of [-.172, .172]) g.add(at(box(.24, .07, .02, .008, M.glass, .008), -.46, .55, z));
+  g.add(at(box(.2, .04, .4, .015, M.blue), -.5, .65, 0)); g.add(at(cyl(.014, .02, .32, M.steel, 10, .006), -.58, .8, .08)); g.add(at(ball(.03, M.amber, .008), -.58, .97, .08)); g.add(at(torus(.075, .014, M.brass, .006), -.44, .7, -.07));
+  // Funnels and stern engines.
+  for (const z of [-.13, .13]) { g.add(at(cyl(.075, .095, .24, M.dark), -1.2, .37, z)); g.add(at(torus(.078, .018, M.brass, .006), -1.2, .49, z)); }
+  for (const z of [-.24, 0, .24]) { g.add(at(barrel(.1, .12, .26, M.dark), -1.44, .04, z)); g.add(at(barrel(.07, .07, .04, M.amber, 20, 0), -1.565, .04, z)); }
+  for (const z of [-1, 1]) {
+    g.add(at(box(.46, .26, .035, .015, M.blue), -1.36, .24, z * .3, 0, 0, .12));
+    for (const x of [-.78, .66]) {
+      g.add(at(box(.42, .11, .42, .04, M.ivory), x, .02, z * .56)); g.add(at(box(.14, .15, .36, .03, M.dark), x, .01, z * .58));
+      g.add(at(fan(.37, .22, 6), x, .05, z * 1.06)); g.add(at(ball(.034, M.amber, .008), x, .14, z * 1.46));
+    }
+    // Broadside sponsons along the waist.
+    for (const x of [-.28, 0, .26]) { g.add(at(box(.17, .13, .14, .03, M.ivoryPlain), x, .04, z * .5)); g.add(at(cyl(.05, .05, .05, M.dark, 16, .008), x, .12, z * .53)); g.add(at(barrel(.024, .028, .24, M.dark, 12, .01), x + .1, .06, z * .6, 0, -z * .75)); }
+    rivets(g, [[1.05, .17, z * .2], [.9, .2, z * .25], [-1.08, .22, z * .27], [.4, .34, z * .28], [.1, .34, z * .28], [-.3, .34, z * .28], [-.7, .34, z * .28]], .018);
+    g.add(at(ball(.036, M.amber, .008), 1.2, .02, z * .24));
+  }
+  // Ram bow with a pair of searchlights.
+  g.add(at(box(.3, .1, .26, .04, M.blue), 1.2, .13, 0, 0, 0, -.2)); for (const z of [-.08, .08]) { g.add(at(barrel(.04, .04, .06, M.steel, 14, .008), 1.42, .07, z)); g.add(at(barrel(.03, .03, .02, M.amber, 14, 0), 1.46, .07, z)); }
+  vent(g, -.82, .345, .19, .3, .1); vent(g, -.82, .345, -.19, .3, .1);
+  return g;
+}
+
+// The Archon: a crown of six lift emitters around one prism, with three lance turrets and a spinal lance.
+function archon() {
+  const g = new THREE.Group(), slab = (points, h, mat, bevel = .04) => { const s = new THREE.Shape(); points.forEach(([x, y], i) => i ? s.lineTo(x, y) : s.moveTo(x, y)); const e = new THREE.ExtrudeGeometry(s, { depth: h, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 3 }); e.rotateX(-Math.PI / 2); return inked(e, mat); };
+  const hex = (r, sx = 1) => Array.from({ length: 6 }, (_, i) => { const a = i / 6 * Math.PI * 2; return [Math.cos(a) * r * sx, Math.sin(a) * r]; });
+  g.add(at(slab(hex(.74, 1.12), .12, M.dark), 0, -.16, 0)); g.add(at(slab(hex(.72, 1.12), .13, M.ivoryPlain, .05), 0, .0, 0)); g.add(at(slab(hex(.5, 1.12), .07, M.blue, .03), 0, .18, 0)); g.add(at(slab(hex(.38, 1.12), .06, M.ivoryPlain, .025), 0, .27, 0));
+  // The prism in its cradle.
+  const prism = new THREE.OctahedronGeometry(.2, 0); prism.scale(1, 1.35, 1); g.add(at(torus(.25, .035, M.brass, .008), 0, .36, 0)); g.add(at(inked(prism, M.cyan, .012), 0, .52, 0, 0, .4));
+  for (let i = 0; i < 3; i++) { const a = i / 3 * Math.PI * 2 + Math.PI / 3; g.add(at(box(.05, .3, .07, .015, M.dark), Math.cos(a) * .27, .44, Math.sin(a) * .27, 0, -a, .25)); }
+  for (let i = 0; i < 6; i++) {
+    const a = (i + .5) / 6 * Math.PI * 2, arm = new THREE.Group(); arm.rotation.y = -a;
+    arm.add(at(box(.5, .14, .2, .04, M.dark), .86, .02, 0)); arm.add(at(box(.36, .07, .27, .03, M.ivoryPlain), .86, .11, 0)); arm.add(at(box(.1, .09, .29, .02, M.blue), .98, .11, 0)); arm.add(at(ball(.09, M.brass), .68, .07, 0));
+    const pod = at(new THREE.Group(), 1.3, .03, 0);
+    const ring = new THREE.LatheGeometry([[.2, -.11], [.28, -.1], [.34, -.03], [.34, .06], [.28, .12], [.21, .11], [.19, .02], [.2, -.11]].map(p => new THREE.Vector2(...p)), 6); pod.add(inked(ring, M.ivoryPlain));
+    pod.add(at(cyl(.2, .2, .03, M.black, 32, 0), 0, -.05, 0)); pod.add(at(torus(.145, .026, M.cyan, 0), 0, 0, 0)); pod.add(at(cyl(.07, .1, .12, M.dark), 0, .01, 0)); pod.add(at(ball(.055, M.cyan, .008), 0, .08, 0)); pod.add(at(ball(.03, M.amber, .006), .35, .05, 0));
+    arm.add(pod); g.add(arm);
+    rivets(g, [[Math.cos(a) * .58, .19, Math.sin(a) * .58]], .02, M.dark);
+  }
+  // Spinal lance through the bow, flanked by lance turrets.
+  g.add(at(box(.62, .17, .26, .05, M.ivoryPlain), .92, .12, 0)); for (let i = 0; i < 5; i++) g.add(at(box(.035, .025, .16, .008, M.black, 0), .72 + i * .08, .215, 0));
+  g.add(at(barrel(.1, .1, .16, M.blue), 1.26, .12, 0)); g.add(at(barrel(.055, .07, .36, M.dark), 1.46, .12, 0)); g.add(at(barrel(.08, .08, .06, M.steel, 20, .008), 1.42, .12, 0)); g.add(at(barrel(.042, .042, .03, M.cyan, 16, 0), 1.65, .12, 0));
+  for (const z of [-1, 1]) g.add(at(turret(.78, M.cyan), .28, .27, z * .42)); g.add(at(turret(.78, M.cyan), -.52, .27, 0));
+  for (const z of [-.2, 0, .2]) { g.add(at(barrel(.095, .085, .24, M.dark), -.92, .06, z)); g.add(at(barrel(.065, .065, .04, M.amber, 20, 0), -1.05, .06, z)); }
+  return g;
+}
+
+export const MODELS = { gunship: organics, unityGunship: unity, capital: leviathan, unityCapital: archon };
 
 // Eight headings from east, an eighth of a turn apart, seen by one fixed camera.
 export function render(model, { cell, elevation, extent }) {
@@ -138,7 +202,7 @@ export function render(model, { cell, elevation, extent }) {
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene(); scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), .04).texture; scene.environmentIntensity = .2;
   const light = (color, power) => { const l = new THREE.DirectionalLight(color, power); l.castShadow = true; l.shadow.mapSize.set(1024, 1024); l.shadow.radius = 4; l.shadow.bias = -.0008; l.shadow.normalBias = .015;
-    Object.assign(l.shadow.camera, { left: -2, right: 2, top: 2, bottom: -2 }); scene.add(l); return l; };
+    Object.assign(l.shadow.camera, { left: -2.2, right: 2.2, top: 2.2, bottom: -2.2 }); scene.add(l); return l; };
   const sun = light('#ffedcb', 2.1), sky = light('#dfe8ff', 1.5); sun.position.set(-2.4, 3.6, .9); scene.add(model);
   const camera = new THREE.OrthographicCamera(-extent, extent, extent, -extent, .1, 20); camera.position.set(0, Math.sin(elevation) * 8, Math.cos(elevation) * 8); camera.lookAt(0, 0, 0);
   // The sky light walks a dome and the passes are averaged, which gives real contact shading between parts.

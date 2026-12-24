@@ -1,4 +1,4 @@
-import { BUILDINGS, UNITS, UNIT_CAP, UNIT_CAP_PER_NEXUS, unitCapacity, deploymentStatus, deployNexus, RESEARCH, BUILDING_UPGRADES, MAP_SIZES, MAP_PROFILES, RACES, buildingRole, unitRole, teamRace, raceBuilding, raceUnit, planWallLine, buildWallLine, terrainCover, researchStatus, startResearch, cancelResearch, buildingUpgradeStatus, startBuildingUpgrade, updateGame, placeBuilding, canPlace, trainUnit, cancelTraining, setRallyPoint, issueOrder, patrolUnits, stopUnits, setUnitStance, effectiveUnitStance, powerStats, productionRate, getEntity, unitRank, unitStats, toggleRepair, sellBuilding, salvageValue } from './sim.js';
+import { BUILDINGS, UNITS, UNIT_CAP, UNIT_CAP_PER_NEXUS, unitCapacity, deploymentStatus, deployNexus, RESEARCH, BUILDING_UPGRADES, MAP_SIZES, MAP_PROFILES, RACES, buildingRole, unitRole, teamRace, raceBuilding, raceUnit, planWallLine, buildWallLine, terrainCover, researchStatus, startResearch, cancelResearch, buildingUpgradeStatus, startBuildingUpgrade, updateGame, placeBuilding, canPlace, trainUnit, cancelTraining, setRallyPoint, issueOrder, patrolUnits, stopUnits, setUnitStance, effectiveUnitStance, powerStats, productionRate, getEntity, unitRank, unitStats, toggleRepair, sellBuilding, salvageValue, serving } from './sim.js';
 import { skyLabel } from './atmosphere.js';
 import { SUPPORT, SUPPORT_IDS, AUTHORITY_CAP, authorityRate, callSupport, relaysHeld, salvageTarget, supportStatus, supportTarget } from './field.js';
 import { ABILITIES, abilityFor, abilityStatus, useAbility } from './abilities.js';
@@ -60,10 +60,10 @@ let barkUntil = 0, barkSequence = 0;
 let lastGroupPress = { group: null, at: 0 }, interceptAt = -Infinity, interceptCheckAt = 0, sliderPointer = false;
 const idleCursor = { units: 0, production: 0 };
 let idle = idleSummary(null), idleCheckedAt = -Infinity;
-// Console card keys: the free top-row letters, then the free home-row letters, in card order. Zero takes the tenth.
-const CARD_KEYS = ['t', 'y', 'u', 'i', 'o', 'g', 'j', 'k', 'l', '0'];
+// Console card keys: the free top-row letters, then the free home-row letters, in card order. Zero and nine take the rest.
+const CARD_KEYS = ['t', 'y', 'u', 'i', 'o', 'g', 'j', 'k', 'l', '0', '9'];
 const buildTypes = ['reactor', 'refinery', 'barracks', 'factory', 'lab', 'capacitor', 'turret', 'rocketTower', 'wall'];
-const unitTypes = ['rifle', 'rocket', 'scout', 'tank', 'artillery', 'striker', 'engineer', 'harvester', 'constructor', 'gunship'];
+const unitTypes = ['rifle', 'rocket', 'scout', 'tank', 'artillery', 'striker', 'engineer', 'harvester', 'constructor', 'gunship', 'capital'];
 const researchBranches = [
   { name: 'Infantry doctrine', ids: ['infantryWeapons', 'infantryArmor'] },
   { name: 'Armored warfare', ids: ['vehicleWeapons', 'mobility'] },
@@ -399,6 +399,7 @@ function updateCatalog(selected = selectedProducers()) {
     if (activeTab === 'train' && def.research && !game.teams[0].research?.[def.research]) reason ||= `Research ${RESEARCH[def.research]?.name || def.research}`;
     const producer = activeTab === 'train' ? chosenProducer(type, selected) : null;
     if (activeTab === 'train' && unitRole(type) === 'striker' && !(producer ? producer.upgrades?.advancedProduction : own.some(e => buildingRole(e) === 'factory' && e.upgrades?.advancedProduction))) reason ||= 'Requires Advanced assembly bay';
+    if (activeTab === 'train' && def.limit && serving(game, 0, type) >= def.limit) reason ||= `Only one ${def.name} at a time`;
     const eligibleProducers = activeTab === 'train' ? own.filter(e => e.type === def.producer && (unitRole(type) !== 'striker' || e.upgrades?.advancedProduction)) : [];
     if (producer?.progress < 1) reason ||= 'Selected producer is under construction';
     if (activeTab === 'train' && (producer ? (producer.queue || []).length >= 6 : eligibleProducers.every(e => (e.queue || []).length >= 6))) reason ||= 'Production queues full';
@@ -703,17 +704,19 @@ function entityAt(point) {
   // Units get pointer priority when standing in front of a structure. Position is tested before
   // visibility so the hover readout does not scan every footprint on each refresh; units are hit
   // where they are drawn, which can trail the simulation by part of a tick.
-  let building = null;
+  let building = null, ship = null;
   for (const e of game.entities) {
     if (e.hp <= 0) continue;
     if (e.kind === 'unit') {
       if (Math.abs(e.x - point.x) > 2 || Math.abs(e.y - point.y) > 2) continue;
       const p = renderer.poseOf(e), dx = p.x - point.x, dy = p.y - point.y;
-      if (dx * dx + dy * dy < .3025 && isVisible(e)) return e;
+      const near = dx * dx + dy * dy;
+      // A capital ship covers whatever fights beneath it, so smaller units under the pointer come first.
+      if (e.size > 1) { if (near < 1.8 && isVisible(e)) ship = e; } else if (near < .3025 && isVisible(e)) return e;
     }
     else if (!building && point.x >= e.x && point.y >= e.y && point.x <= e.x + e.size && point.y <= e.y + e.size && isVisible(e)) building = e;
   }
-  return building;
+  return ship ?? building;
 }
 
 function selectAt(point, additive = false, touch = false) {
@@ -1710,8 +1713,8 @@ document.addEventListener('keydown', event => {
   if (event.target.closest('button') && [' ', 'Enter'].includes(event.key)) return;
   if ($('menu').open) { if (event.key.toLowerCase() === 'p') { event.preventDefault(); resume(); } return; }
   if (game.status !== 'playing') return;
-  // The digit row moves with Shift and with the keyboard layout, so zero is read by position.
-  const key = event.key.toLowerCase(), cardKey = event.code === 'Digit0' ? '0' : key;
+  // The digit row moves with Shift and with the keyboard layout, so zero and nine are read by position.
+  const key = event.key.toLowerCase(), cardKey = /^Digit[09]$/.test(event.code) ? event.code.at(-1) : key;
   if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(key)) event.preventDefault();
   keys.add(key);
   if (event.repeat) return;

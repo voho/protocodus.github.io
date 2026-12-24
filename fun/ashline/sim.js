@@ -35,6 +35,7 @@ export const UNITS = {
   constructor: {name:'Nexus construction vehicle',cost:1800,hp:650,size:.9,speed:2,range:0,damage:0,trainTime:30,buildTime:30,power:0,requires:[],producer:'factory',description:'Unarmed mobile base. Deploy within 4 tiles to build a new nexus, opening a remote base and adding 200 unit slots when complete. Deployment consumes this vehicle at no extra cost.',sight:10,interval:1,armor:'heavy'},
   striker: {name:'Pike striker',cost:260,hp:320,size:.7,speed:3.5,range:6,damage:27,trainTime:12,buildTime:12,power:0,requires:[],research:'advancedBallistics',producer:'factory',description:'Fast six-wheel assault vehicle with twin autocannons. Shreds infantry; weak against heavy armor.',sight:10,interval:.55,armor:'light'},
   gunship: {name:'Kestrel gunship',cost:360,hp:260,size:.8,speed:3.9,range:6,damage:44,trainTime:18,buildTime:18,power:0,requires:['lab'],producer:'factory',description:'Aircraft. Crosses rock, craters and walls to strike armor, haulers and exposed bases. Tanks and siege guns cannot hit it; rockets, strikers and rocket towers can. Does not capture relays.',sight:11,interval:1,armor:'air'},
+  capital: {name:'Leviathan',cost:2200,hp:5200,size:2,speed:1.5,range:8,damage:170,splash:1.8,splashDamage:.5,broadside:{guns:4,damage:34},trainTime:75,buildTime:75,power:0,requires:['lab'],research:'advancedBallistics',limit:1,producer:'factory',description:'Capital airship, one per side. Heavy rockets with splash and a broadside on four more targets. Tanks and siege guns cannot hit it; massed rocket infantry and rocket towers can. Does not capture relays.',sight:12,interval:2.6,armor:'air'},
 };
 // Unit identity "constructor" must never resolve to an inherited object constructor.
 Object.setPrototypeOf(BUILDINGS,null);Object.setPrototypeOf(UNITS,null);
@@ -62,6 +63,7 @@ const UNITY_UNITS={
   engineer:{name:'Mender drone',hp:250,speed:3.1,repairRate:18,description:'Unarmed maintenance machine. Fast relocation; repairs nearby vehicles and structures for credits and power.'},
   constructor:{name:'Mainframe constructor',hp:600,speed:2.2,description:'Unarmed mobile mainframe. Deploy within 4 tiles to establish a remote base and add 200 unit slots when complete. Deployment consumes this machine at no extra cost.'},
   gunship:{name:'Seraph gunship',cost:345,hp:230,speed:4.2,damage:42,interval:.96,description:'Four-ring aircraft with twin prism lances. Crosses any terrain to strike armor, haulers and exposed bases. Walkers and siege guns cannot hit it; Breach automata, runners and shard batteries can. Does not capture relays.'},
+  capital:{name:'Archon',cost:2150,hp:4800,speed:1.65,damage:160,interval:2.5,broadside:{guns:4,damage:33},description:'Capital lift crown, one per side. Its spinal lance bursts among the target\'s neighbors while three turrets pick off four more. Walkers and siege guns cannot hit it; massed Breach automata and shard batteries can. Does not capture relays.'},
   striker:{name:'Talon runner',cost:245,hp:285,speed:3.85,damage:26,interval:.53,description:'Fast multi-legged hunter with paired anti-infantry pulse cannons. Vulnerable to heavy armor.'},
 };
 // Distinct identities share gameplay roles; faction ownership paint is independent of race.
@@ -623,6 +625,8 @@ export function sellBuilding(s,id,team=0){
   checkOutcome(s,team,entityRole(e));
   return{...good(),refund};
 }
+// Units of a type in the field and in training, for the types a side may field only so many of.
+export function serving(s,team,type){return own(s,team).reduce((n,e)=>n+(e.type===type)+(e.queue?.filter(q=>q.type===type).length??0),0);}
 export function trainUnit(s,team,type,producerId){
   const d=UNITS[type];if(s.status!=='playing')return bad('Operation has ended');if(!d||![0,1].includes(team))return bad('Unknown unit');
   if(d.race!==teamRace(s,team))return bad('Unit belongs to a different race');
@@ -632,6 +636,7 @@ export function trainUnit(s,team,type,producerId){
   if(!producers.length)return bad(producerId===undefined?`Requires ${BUILDINGS[d.producer].name}`:'Selected producer unavailable');
   if(d.requires.some(key=>!completed(s,team,key)))return bad('Technology unavailable');
   if(d.research&&!s.teams[team].research?.[d.research])return bad(`Requires ${RESEARCH[d.research].name}`);
+  if(d.limit&&serving(s,team,type)>=d.limit)return bad(`Only one ${d.name} at a time`);
   const remaining=e=>e.queue.reduce((seconds,q)=>seconds+UNITS[q.type].trainTime*(1-q.progress),0);
   if(unitRole(type)==='striker'&&!producers.some(e=>e.upgrades?.advancedProduction))return bad('Requires Advanced assembly bay at the foundry');
   const producer=producers.filter(e=>e.queue.length<6&&(unitRole(type)!=='striker'||e.upgrades?.advancedProduction)).sort((a,b)=>remaining(a)-remaining(b)||a.id-b.id)[0];
@@ -849,8 +854,9 @@ function advanceRoutes(s){
 }
 // Aircraft need no reachable ground: they hover in a loose spiral around the point, nearest places first by id.
 function parkAircraft(s,plans){
+  const spread=1.05*Math.max(1,...plans.map(p=>(p.u.size+.8)/1.6));
   plans.sort((a,b)=>a.u.id-b.u.id).forEach((p,i)=>{
-    const r=1.05*Math.sqrt(i),a=i*2.399963;
+    const r=spread*Math.sqrt(i),a=i*2.399963;
     p.x=clamp(p.x+Math.cos(a)*r,.5,s.width-.5);p.y=clamp(p.y+Math.sin(a)*r,.5,s.height-.5);
   });
 }
@@ -1105,7 +1111,7 @@ function yieldParkedAlly(s,u,neighbors){
   return false;
 }
 
-function movementTurnRate(u){return UNITS[u.type].armor==='infantry'?7:['scout','striker','gunship'].includes(entityRole(u))?2.6:1.8;}
+function movementTurnRate(u){return UNITS[u.type].armor==='infantry'?7:['scout','striker','gunship'].includes(entityRole(u))?2.6:entityRole(u)==='capital'?.9:1.8;}
 function turnUnit(u,heading,dt,aiming=false){
   const infantry=UNITS[u.type].armor==='infantry';
   const delta=Math.atan2(Math.sin(heading-u.angle),Math.cos(heading-u.angle));
@@ -1465,7 +1471,7 @@ function idleMilitary(s,u,dt,movement){
   }
 }
 // A zero means the weapon cannot reach that target at all: tank and siege guns do not elevate at aircraft.
-const ARMOR_MULTIPLIERS={gunship:{infantry:.7,light:1.05,heavy:1.3,building:.8,air:.9},rifle:{infantry:1,light:.55,heavy:.23,building:.4,air:.8},rocket:{infantry:.3,light:.9,heavy:1.8,building:.7,air:1.5},scout:{infantry:1.25,light:.65,heavy:.26,building:.4,air:1.1},striker:{infantry:1.5,light:.8,heavy:.22,building:.35,air:1.2},tank:{infantry:.5,light:1.1,heavy:1,building:1,air:0},artillery:{infantry:.9,light:1,heavy:.8,building:1.5,air:0},turret:{infantry:.75,light:1,heavy:1,building:.8,air:.7},rocketTower:{infantry:.45,light:1,heavy:1.2,building:.8,air:1.5}};
+const ARMOR_MULTIPLIERS={capital:{infantry:.8,light:1,heavy:1,building:.9,air:.7},gunship:{infantry:.7,light:1.05,heavy:1.3,building:.8,air:.9},rifle:{infantry:1,light:.55,heavy:.23,building:.4,air:.8},rocket:{infantry:.3,light:.9,heavy:1.8,building:.7,air:1.5},scout:{infantry:1.25,light:.65,heavy:.26,building:.4,air:1.1},striker:{infantry:1.5,light:.8,heavy:.22,building:.35,air:1.2},tank:{infantry:.5,light:1.1,heavy:1,building:1,air:0},artillery:{infantry:.9,light:1,heavy:.8,building:1.5,air:0},turret:{infantry:.75,light:1,heavy:1,building:.8,air:.7},rocketTower:{infantry:.45,light:1,heavy:1.2,building:.8,air:1.5}};
 export function armorMultiplier(attacker,target){
   const armor=target.kind==='building'?'building':UNITS[target.type].armor;
   return ARMOR_MULTIPLIERS[entityRole(attacker)]?.[armor]??1;
@@ -1518,7 +1524,17 @@ function shoot(s,e,target){
   // Dispatch, rather than delayed projectile impact, defines who fired on an
   // idle defender. A shot from before an explicit command cannot wake it later.
   recordRetaliation(target,e);
-  if(entityRole(e)==='rocket'||entityRole(e)==='rocketTower'){
+  if(d.broadside){
+    // The deck guns answer whoever else is in reach, nearest first.
+    const reach=unitRange(s,e),others=nearbyEntities(s,a,reach+2).filter(o=>o!==target&&o.team!==e.team&&alive(o)&&seen(s,e.team,o)&&canEngage(e,o)&&targetDistance(e,o)<=reach)
+      .sort((x,y)=>targetDistance(e,x)-targetDistance(e,y)||x.id-y.id).slice(0,d.broadside.guns);
+    for(const other of others){
+      const to=center(other);recordRetaliation(other,e);
+      s.effects.push({type:'shot',weapon:'striker',x:a.x,y:a.y,tx:to.x,ty:to.y,life:.13,maxLife:.13,team:e.team});
+      hurt(s,other,damage/d.damage*d.broadside.damage*armorMultiplier(e,other),e);
+    }
+  }
+  if(['rocket','rocketTower','capital'].includes(entityRole(e))){
     const flight=clamp(distance(a,b)/15,.2,.65);
     s.effects.push({type:'rocket',weapon:entityRole(e),attackerId:e.id,targetId:target.id,damage,x:a.x,y:a.y,tx:b.x,ty:b.y,life:flight,maxLife:flight,team:e.team});
     return;
@@ -1529,9 +1545,9 @@ function shoot(s,e,target){
 }
 
 function rocketImpact(s,fx){
-  const d=fx.weapon==='rocketTower'?BUILDINGS.rocketTower:UNITS.rocket,damage=fx.damage??d.damage;
+  const d=BUILDINGS[fx.weapon]??UNITS[fx.weapon],damage=fx.damage??d.damage;
   const attacker={id:fx.attackerId,type:fx.weapon,team:fx.team},impact={x:fx.tx,y:fx.ty};
-  s.effects.push({type:'explosion',weapon:fx.weapon,x:impact.x,y:impact.y,life:.35,maxLife:.35,team:fx.team,size:fx.weapon==='rocketTower'?1.15:.65});
+  s.effects.push({type:'explosion',weapon:fx.weapon,x:impact.x,y:impact.y,life:.35,maxLife:.35,team:fx.team,size:{rocketTower:1.15,capital:1.7}[fx.weapon]??.65});
   // A warhead bursts at its target's height, so splash stays among aircraft or on the ground.
   const struck=getEntity(s,fx.targetId),high=struck&&airborne(struck);
   for(const target of nearbyEntities(s,impact,d.splash)){

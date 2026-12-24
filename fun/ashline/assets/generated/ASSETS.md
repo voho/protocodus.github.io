@@ -18,9 +18,9 @@ The 18 production sheets total **1,300,664 bytes**, compared with **16,164,270 b
 
 Rebuild with `tools/prepare-unit-atlases.mjs`; see [README preparation instructions](../../README.md#rebuilding-unit-atlases). This optimization resamples existing source art deterministically; it does not generate or redraw any unit designs.
 
-### Gunships (2026-12-24)
+### Aircraft (2026-12-24)
 
-`directions/gunship.webp` and `directions/unityGunship.webp` are original work for this game, rendered from the procedural models in `tools/gunship-models.js` with `tools/render-gunships.mjs`. No third-party models, textures or images are used; Three.js (MIT) renders the sheets offline and is not shipped. The palette, seams and light follow the generated sheets above.
+`directions/gunship.webp`, `directions/unityGunship.webp`, `directions/capital.webp` and `directions/unityCapital.webp` are original work for this game, rendered from the procedural models in `tools/aircraft-models.js` with `tools/render-aircraft.mjs`. No third-party models, textures or images are used; Three.js (MIT) renders the sheets offline and is not shipped. The palette, seams and light follow the generated sheets above.
 
 ## Superseded prepared unit directions (2026-09-27)
 

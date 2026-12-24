@@ -25,7 +25,7 @@ const POWER = { brownout: 'alert.powerDown', reserve: 'alert.reserve', stable: '
 // Interface chimes that many buildings or units can trigger at once (wall lines, mass production).
 const CENTRED_GAP = { buildComplete: .8, unitReady: .6, 'alert.explored': 2 };
 const INTENSITY = { weapon: .035, impact: .06, 'death.infantry': .05, 'death.robot': .05, 'death.vehicle': .1, 'death.small': .1, 'death.building': .22, 'alert.underAttack': .25 };
-const HEAVY = new Set(['tank', 'artillery', 'rocketTower', 'turret']);
+const HEAVY = new Set(['tank', 'artillery', 'rocketTower', 'turret', 'capital']);
 const INFANTRY = new Set(['rifle', 'rocket']);
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
@@ -142,7 +142,7 @@ export function createSoundscape(audio, { clock = () => performance.now() / 1000
     }
     if (type !== 'explosion' || effect.weapon === 'artillery' || !visible(effect.x, effect.y)) return;
     const until = game.time + Math.max(.05, effect.life ?? .6);
-    if (effect.weapon === 'rocket' || effect.weapon === 'rocketTower') { timed.push({ fx: effect, until, name: effect.weapon === 'rocketTower' ? 'impact.rocketHeavy' : 'impact.rocket', x: effect.x, y: effect.y }); return; }
+    if (['rocket', 'rocketTower', 'capital'].includes(effect.weapon)) { timed.push({ fx: effect, until, name: effect.weapon === 'rocket' ? 'impact.rocket' : 'impact.rocketHeavy', x: effect.x, y: effect.y }); return; }
     if (effect.weapon === 'strike' || effect.weapon === 'drop') { timed.push({ fx: effect, until, name: effect.weapon === 'strike' ? 'impact.lance' : 'impact.pod', x: effect.x, y: effect.y }); return; }
     // A death: the loss event from the same step names what was destroyed.
     const death = deaths.get(`${effect.x},${effect.y}`), race = teamRace(game, effect.team);
@@ -152,7 +152,7 @@ export function createSoundscape(audio, { clock = () => performance.now() / 1000
     else name = 'death.vehicle';
     timed.push({ fx: effect, until, name, x: effect.x, y: effect.y });
     // A gunship is hit in the air and heard again when it strikes the ground.
-    if (death?.role === 'gunship') timed.push({ at: game.time + CRASH_TIME, name: 'impact.shell', x: effect.x, y: effect.y });
+    if (['gunship', 'capital'].includes(death?.role)) timed.push({ at: game.time + CRASH_TIME, name: 'impact.shell', x: effect.x, y: effect.y });
   }
   // A unit line. It counts as said even when muted or not yet rendered, so the comms text that repeats
   // it never depends on the audio.
