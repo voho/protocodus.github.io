@@ -1923,6 +1923,9 @@ function frame(time) {
     perf.updateMs += (performance.now() - started - perf.updateMs) * .05;
     for (const e of state.enemies) if ((e.boss || e.role === 'midboss' || e.role === 'carrier' || e.role === 'reactor') && !e.dead) fx.smoulder(e, dt);
     smoulderGuns(dt);
+    const pilot = state.players[0], transport = state.escort;
+    if (pilot.alive) fx.smoulder({ x: pilot.x, y: pilot.y + 8, radius: 24, hp: pilot.hull, maxHp: pilot.maxHull }, dt * .6, 1);
+    if (transport) fx.smoulder({ x: transport.x, y: transport.y, radius: 46, hp: transport.hp, maxHp: ESCORT_HULL }, dt, 1);
     const leaving = departure();
     if (leaving && !departing) audio.effect('dash');
     departing = leaving > 0;
