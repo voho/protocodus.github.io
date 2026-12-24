@@ -82,7 +82,9 @@ export function teamRace(s,team){return s.teams[team]?.race||'organics';}
 export function raceBuilding(s,team,role){const key=buildingRole(role);return BUILDINGS[key]?.race==='both'?key:teamRace(s,team)==='aiUnity'?unityId(key):key;}
 export function raceUnit(s,team,role){return teamRace(s,team)==='aiUnity'?unityId(unitRole(role)):unitRole(role);}
 export const entityRole=value=>buildingRole(unitRole(value));
-export const airborne=e=>UNITS[e?.type]?.armor==='air';
+// Every pair of close neighbours asks this each step, so it reads a set rather than the unit table.
+const AIRCRAFT=new Set(Object.keys(UNITS).filter(type=>UNITS[type].armor==='air'));
+export const airborne=e=>AIRCRAFT.has(e?.type);
 // How long a downed aircraft is drawn falling before it strikes the ground. Only the picture and sound read it.
 export const CRASH_TIME=1.1;
 const grounded=e=>e.kind==='unit'&&!airborne(e);
@@ -1028,7 +1030,7 @@ function clearStep(s,u,x,y){
   }
   return true;
 }
-function unitSpacing(a,b,time){return airborne(a)!==airborne(b)?0:(a.size+b.size)*.43*(a.team===b.team&&(a.passUntil>time&&a.passTargetId===b.id||b.passUntil>time&&b.passTargetId===a.id)?0:1);}
+function unitSpacing(a,b,time){return(a.size+b.size)*.43*(a.team===b.team&&(a.passUntil>time&&a.passTargetId===b.id||b.passUntil>time&&b.passTargetId===a.id)?0:1);}
 const isCommanded=order=>order.type==='move'||order.type==='attackMove';
 // The leg a unit is committed to: its first planned point that is not a flock correction, else its next
 // point, its pullout, or its order.
@@ -1775,8 +1777,10 @@ function separateUnits(s,dt,movement){
     // A pair farther apart than its widest possible spacing needs neither the spacing nor an exact distance.
     const widest=(a.size+b.size)*.43;
     if(dx*dx+dy*dy>widest*widest*(1+1e-5))continue;
+    // Aircraft only crowd each other: they pass over everything on the ground.
+    if(airborne(a)!==airborne(b))continue;
     const min=unitSpacing(a,b,s.time);
-    if(min>0&&dx*dx+dy*dy>min*min*(1+1e-5))continue;
+    if(dx*dx+dy*dy>min*min*(1+1e-5))continue;
     let d=Math.hypot(dx,dy);
     if(d>=min)continue;if(d<.001){dx=.01;dy=.004;d=Math.hypot(dx,dy);}
     const intentA=movement.get(a.id),intentB=movement.get(b.id),movingA=!!intentA&&!intentA.rotating,movingB=!!intentB&&!intentB.rotating,shareA=movingA===movingB?.5:movingA?1:0;
