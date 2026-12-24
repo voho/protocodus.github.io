@@ -744,8 +744,9 @@ function replayMark() {
 }
 
 /* The load test drives the same vehicle across with ever more weight on it,
-   until the bridge gives way. */
-const loadStep = (x) => Math.round(Math.max(x + 0.25, x * 1.15) * 4) / 4;
+   until the bridge gives way. A crossing with little strain shows that much
+   more weight is safe, so the next one can skip ahead. */
+const loadStep = (x, strain) => Math.max(Math.round(Math.max(x + 0.25, x * 1.15) * 4) / 4, Math.min(20, Math.floor(0.95 * x / strain * 4) / 4));
 let ballast = 0, held = 1, loadBest = 1;
 function breakIt() {
   // Skip the loads that this crossing already shows to be easy.
@@ -769,7 +770,7 @@ function finishLoad(result) {
   if (result === 'win' && !sim.brokeCount && ballast < 20) {
     held = ballast;
     sound.star(Math.min(2, Math.floor(held / 2)));
-    setTimeout(() => { if (sim === finished) drive(loadStep(held)); }, 500);
+    setTimeout(() => { if (sim === finished) drive(loadStep(held, sim.peakUsage())); }, 500);
     return;
   }
   if (result === 'win') held = ballast;

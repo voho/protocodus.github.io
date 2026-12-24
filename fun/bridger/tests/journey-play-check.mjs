@@ -154,6 +154,7 @@ export async function checkJourney(browser, origin) {
     // A solution stays a borrowed one after a reload. The player's own best bridge is on offer.
     const cross = async () => {
       await page.click('[data-action="test"]');
+      if (await page.locator('[data-speed]').textContent() === '1×') await page.click('[data-action="speed"]');
       await page.waitForFunction(() => document.querySelector('[data-dialog="win"]').open, null, { timeout: 60000 });
       const note = await page.locator('[data-win-note]').textContent();
       await page.click('[data-action="improve"]');
