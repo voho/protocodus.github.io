@@ -165,6 +165,7 @@ check('the gauntlet goes from guardian to guardian on one clock', () => {
     for (let i = 0; i < 60 * 8 && !s.bossSpawned; i++) { s.players[0].hurt = 1; update(s, STEP, [{}]); }
     assert(s.bossSpawned, `guardian ${level + 1} arrives without waves`); assert.equal(s.enemies.length, 1);
     killEnemy(s, s.enemies[0]);
+    if (s.enemies[0]?.form) killEnemy(s, s.enemies[0]); // The last one has a second form.
     for (let i = 0; i < 60 * 5 && s.status === 'playing'; i++) { s.players[0].hurt = 1; update(s, STEP, [{}]); }
     clock += s.time; assert(!s.challenge, 'no challenge stages');
     if (level + 1 < GAUNTLET_GUARDIANS) { assert.equal(s.status, 'hangar'); beginLevel(s, level + 1); }

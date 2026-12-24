@@ -1,6 +1,6 @@
 import { createGpuCanvas } from './gpu-canvas.js';
 import { WORLDS, PARALLAX_LAYERS, WorldRenderer } from './worlds.js';
-import { ENEMY_TYPES, SHIP_PALETTES, drawShip, paintPreview, warmShipSprites, warmGpuShipSprites } from './ships.js';
+import { ENEMY_TYPES, SHIP_PALETTES, drawShip, paintPreview, warmShipSprites, warmGpuShipSprites, warmShip } from './ships.js';
 import { createCampaign, beginLevel, update, buyUpgrade, upgradeCost, UPGRADES, WEAPONS, BULLET_SPECTRUM, MAX_UPGRADE, clamp, selectWeapon, shipStats, flightStats, weaponStats, bossWeakPointPosition, applyGroundReward,
   PRIMARIES, SECONDARIES, SUPPLIES, buyGear, buySupply, supplyCost, supplyStock, primaryStats, firingInterval, MAX_POWER, SHIELD_FIRING_RECHARGE, SHIELD_REST_RECHARGE, freshSalt,
   resumeFromCheckpoint, sectorClearBonus, choosePerk, dashCooldown, overdriveTime, OVERDRIVE_FULL, GAUNTLET, challengeSector } from './sim.js';
@@ -9,7 +9,7 @@ import { contractInfo, signContract } from './contracts.js';
 import { FRAMES } from './frames.js';
 import { PAINTS, paintInfo } from './paints.js';
 import { MEDALS, MEDAL_CREDITS, readRecord, earnedMedals, countEvent } from './medals.js';
-import { SIGNATURE_WARNING } from './guardians.js';
+import { BARE_CORE, CORE_WORLD, SIGNATURE_WARNING } from './guardians.js';
 import { windAt, STRIKE_WARNING, STRIKE_RADIUS } from './hazards.js';
 import { isDormant, createDirector, checkpointWave } from './waves.js';
 import { OBJECTIVES, objectiveProgress, objectiveLabel, sectorRank, RANK_BONUS } from './objectives.js';
@@ -417,6 +417,7 @@ function warmFleet(index) {
   warmShipSprites(DRONE_COLOR, index, true, ships); warmShipSprites(CAPTIVE_COLOR, index, true, ships);
   if (state?.director?.encounters?.some(entry => entry.kind === 'escort')) warmShipSprites(ESCORT_COLOR, index, true, ships, 'bastion');
   if (state?.director?.encounters?.some(entry => entry.kind === 'rival')) warmShipSprites(RIVAL_PAINT, index, true, ships, 'wasp');
+  if (index === CORE_WORLD) world.queueWarm('fleet:core', () => warmShip(9, CORE_PALETTE, index));
   world.queueWarm(`fleet:art:${index}`, () => {
     warmProjectileTextures([...WEAPONS, ...PRIMARIES, { id: 'drone', kind: 'pulse', color: DRONE_COLOR }], BULLET_SPECTRUM);
     for (const kind of BONUS_KINDS) pickupTexture(kind);
@@ -1025,6 +1026,7 @@ function processEvents() {
     if (e.type === 'strike-warning' && e.first) announce('Hazard', e.name, 'Leave the marked circles. Enemies inside them are hit too.', 2.2, true);
     if (e.type === 'overdrive-ready') announce('Overdrive', matchMedia('(any-pointer: coarse)').matches ? 'Overdrive ready' : 'Overdrive ready · press R', '', 1.8, true);
     if (e.type === 'reserve') announce('Emergency cell', 'Hull breach sealed', '30% hull restored. The cell is spent for this sector.', 1.8, true);
+    if (e.type === 'core') announce('Core exposed', 'It is not over', 'The armor is gone. The core fights with every attack you have met.', 3.2);
     if (e.type === 'phase') announce('Reactor surge', state.enemies.some(enemy => enemy.role === 'pod' && !enemy.dead && !enemy.gone) ? 'Shield pods raised' : 'Guardian enraged', 'New attack pattern detected.', 1.6, true);
     if (e.type === 'boss-open' && e.openCount === 1) announce('Window open', 'Core open · hit weak points', 'Aim for the glowing weak points before the armor seals.', 1.5, true);
     if (e.type === 'formation' && !state.director) announce('Tactical formation', e.label, `${e.count} contacts moving as one.`, 1.15, true);
@@ -1325,6 +1327,18 @@ function drawRival(e, x, y) {
   // Afterimages trail its dash; the turned canvas flips their side.
   if (Math.abs(e.vx) > 380 && !fx.reduced) for (let i = 3; i > 0; i--) drawShip(ctx, e.vx * .035 * i, 0, 34, 'player', RIVAL_PAINT.primary, clock, { ...options, opacity: .45 - i * .1 });
   drawShip(ctx, 0, 0, 34, 'player', RIVAL_PAINT.primary, clock, { ...options, hit: e.hurt / .07 * .3 });
+  ctx.restore();
+}
+// The last guardian without its armor: a red-hot heart in a cage of turning plates.
+const CORE_PALETTE = Object.freeze({ id: 'bare-core', primary: '#ff4a5e', rim: '#ffd9a8', core: '#ffffff', engine: '#ff9a4b', glow: '#ff5a4a' });
+function drawCore(e, x, y) {
+  const r = e.radius, beat = fx.reduced ? .8 : .72 + .28 * Math.sin(clock * (5 + e.phase * 2)), turn = fx.reduced ? 0 : clock;
+  drawShip(ctx, x, y, r, 9, CORE_PALETTE.primary, clock, { palette: CORE_PALETTE, hit: e.hurt / .07 * .3, phase: e.phase, world: environmentIndex(state.level), quality, thrust: 1.3, motion: !fx.reduced });
+  ctx.save(); ctx.lineCap = 'butt';
+  for (const [reach, speed, width, color] of [[1.52, .9, 9, '#c79a43'], [1.74, -.6, 5, '#ff6c5e']]) {
+    ctx.emissive = width < 6 ? 2 : 1; ctx.globalAlpha = width < 6 ? .55 + .4 * beat : .9; ctx.strokeStyle = color; ctx.lineWidth = width;
+    for (let i = 0; i < 5; i++) { const from = turn * speed + i * Math.PI * .4; ctx.beginPath(); ctx.arc(x, y, r * reach, from, from + .72); ctx.stroke(); }
+  }
   ctx.restore();
 }
 // Two pylons with a curtain of light between them; the next one to fly is brightest.
@@ -1726,6 +1740,7 @@ function drawFrame() {
       if (e.role === 'mine') { drawMine(e, x, y); continue; }
       if (LOW_ROLES.has(e.role)) continue;
       if (e.role === 'rival') { drawRival(e, x, y); continue; }
+      if (e.form === BARE_CORE) { drawCore(e, x, y); continue; }
       drawShip(ctx, x, y, e.radius * (e.type < 2 ? 1.35 : 1), e.type, palette?.primary || WORLDS[index].enemyColor || '#b07355', clock, { hit: e.hurt / .07 * .3, phase: e.phase, world: index, quality, thrust: e.thrust, palette, motion: !fx.reduced, opacity: e.cloaked ? cloakOpacity(e) : 1 });
     }
     ctx.beginPath();

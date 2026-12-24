@@ -12,7 +12,7 @@ import { updateGates } from './gates.js';
 import { updateEscort, steerRaider } from './escort.js';
 import { scheduleStrikes, strikesFor, windAt, STRIKE_RADIUS } from './hazards.js';
 import { FRAMES, frameInfo } from './frames.js';
-import { SIGNATURES, advanceSignature, chooseSignature } from './guardians.js';
+import { BARE_CORE, CORE_HULL, CORE_RADIUS, CORE_WORLD, HIDES_CORE, SIGNATURES, advanceSignature, chooseSignature } from './guardians.js';
 export { applyRole } from './roles.js';
 export { choosePerk } from './perks.js';
 
@@ -1435,8 +1435,18 @@ function shockwave(s, source, reach, power, color) {
   s.events.push({ type: 'blast', x: source.x, y: source.y, size: reach * .45, color });
 }
 
+/** The armor of the last guardian falls away; the arena clears while the core wakes. */
+function bareCore(s, e) {
+  e.form = BARE_CORE; e.radius = CORE_RADIUS; e.maxHp *= CORE_HULL; e.hp = e.maxHp; e.phase = 0;
+  e.weakPoints = makeWeakPoints(e.maxHp, e.radius); e.vulnerable = false; e.windowClock = 2.4;
+  e.fire = 2.2; e.signature = 3.6; e.signatureWarned = false; e.lunge = 0; e.launch = 9;
+  s.bullets = s.bullets.filter(b => b.team !== -1); s.beams.length = 0;
+  for (const pod of s.enemies) if (pod.role === 'pod') pod.gone = true;
+  s.events.push({ type: 'core', x: e.x, y: e.y });
+}
 export function killEnemy(s, e, cause = 'shot') {
   if (e.dead) return;
+  if (e.form === HIDES_CORE) { bareCore(s, e); return; }
   e.dead = true;
   const chain = s.comboTime > 0 ? s.combo + 1 : 1;
   s.kills++; s.totalKills++; s.combo = chain; s.comboTime = Math.min(5.2, 3 + comboTier(chain) * .55);
@@ -1789,7 +1799,10 @@ export function update(s, dt, input = [], environmentHit = null) {
   }
   const pilot = s.players.find(p => p.alive) || null;
   if (!s.bossSpawned && s.director) {
-    if (updateDirector(s, dt, spawnEnemy, spawnFormation, pilot)) spawnEnemy(s, 9, s.width / 2, -160);
+    if (updateDirector(s, dt, spawnEnemy, spawnFormation, pilot)) {
+      const guardian = spawnEnemy(s, 9, s.width / 2, -160);
+      if (environmentIndex(s.level) === CORE_WORLD) guardian.form = HIDES_CORE;
+    }
   }
   if (s.challenge && !s.challenge.done) updateChallenge(s, dt);
   // Overdrive slows everything hostile while the pilot keeps full speed.
@@ -1865,7 +1878,8 @@ export function update(s, dt, input = [], environmentHit = null) {
     } else {
       let targetX, targetY = e.speed;
       if (e.boss) {
-        targetX = Math.cos(midpoint * .48) * Math.min(235, s.width * .24) * .48;
+        const pace = e.form === BARE_CORE ? .95 : .48;
+        targetX = Math.cos(midpoint * pace) * Math.min(235, s.width * .24) * pace;
         targetY = (155 - e.y) * .7;
         // A ramming run holds its lane, dives past the middle and returns.
         if (e.lunge > 0) { e.lunge -= hostileDt; targetX = 0; targetY = e.lunge > 1.1 ? 520 : (155 - e.y) * .9; }

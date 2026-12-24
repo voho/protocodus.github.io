@@ -94,7 +94,7 @@ const ENEMY_FIELDS = {
   diveWeave: ['num', 0, 400], diveHome: ['int', 0, 1], diveFired: ['int', 0, 8], returnToHive: ['bool'], leaveDx: ['num', -1, 1], leaveDy: ['num', -1, 1],
   stationX: ['num'], stationY: ['num'], hold: ['num', -1000, 1000], sway: ['num', 0, 2000],
   capState: ['int', 0, 3], capTimer: ['num', -1000, 1000], capBeams: ['int', 0, 16], capX: ['num'], capGrip: ['num', 0, 10], captive: ['int', 0, 1], captiveFire: ['num', -1000, 1000],
-  harmless: ['bool'], noFire: ['bool'], challenge: ['bool'], potshot: ['int', 0, 1], volley: ['int', 0, 8], gone: ['bool'], mount: ['int', 0, 6], launch: ['num', -1000, 1000], signature: ['num', -1000, 1000], signatureIndex: ['int', 0, 9], signatureWarned: ['bool'], lunge: ['num', -10, 10],
+  harmless: ['bool'], noFire: ['bool'], challenge: ['bool'], potshot: ['int', 0, 1], volley: ['int', 0, 8], gone: ['bool'], mount: ['int', 0, 6], form: ['int', 0, 2], launch: ['num', -1000, 1000], signature: ['num', -1000, 1000], signatureIndex: ['int', 0, 9], signatureWarned: ['bool'], lunge: ['num', -10, 10],
   tacticSpeed: ['num', .5, 2], tacticFire: ['num', .5, 2], hiveShape: ['enum', 0, 0, ['ranks', 'chevron', 'stagger', 'split', 'diamond', 'orbit']],
   // Specialist roles: barrier state, cloak timing, repair and minelaying
   // clocks, hazard drift and the identity of a named ace.

@@ -503,7 +503,7 @@ export class AudioEngine {
       if (this.sample('impact', .24, 1.35, .22, pan, .08)) { this.sample('deflect', .14, 1.65, .18, pan); return; }
       this.tone(1320, 1760, .09, .08, 'triangle', null, pan); this.burst(.06, .07, 4800, null, pan);
     }
-    if (type === 'phase') {
+    if (type === 'phase' || type === 'core') {
       if (!this.sample('explosion-large', .55, .88, 1.2, 0, .35)) this.burst(.8, .28, 2200, null, 0, .35);
       if (!this.sample('alert', .34, 1.08, .9)) [220, 294, 392].forEach((f, i) => this.tone(f, f * 1.15, .24, .12, 'sawtooth', t + i * .12));
       this.duck(.35, .65);

@@ -762,6 +762,12 @@ export function warmShipSprites(color,world=0,player=false,defer=null,frame='van
   }
 }
 
+/** One enemy hull in a livery of its own. */
+export function warmShip(kind, palette, world) {
+  syncRasterAssets();
+  silhouetteSprites(kind, false, world); hullSprite(kind, palette.primary, world, false, palette); lightsSprite(kind, palette.glow, false, palette, world); flameSprite(palette.engine, kind >= 8);
+}
+
 /**
  * Draw an original spacecraft with animated exhaust, core light and optional shield.
  * size: collision radius; kind: 0–9, -1, or 'player'; time: elapsed seconds.

@@ -388,6 +388,11 @@ export class Effects {
       this.rings.push({ x, y, age: 0, life: .3, radius: 95, color: '#ff8b78' });
     } else if (event.type === 'formation-broken') {
       this.rings.push({ x, y, age: 0, life: .6, radius: 130, color: '#ffe36d' });
+    } else if (event.type === 'core') {
+      this.emit({ type: 'explosion', x, y, size: 95 });
+      for (let i = 0; i < 12; i++) this.delayed.push({ delay: .08 + i * .09, event: { type: 'explosion', x: x + random(-150, 150), y: y + random(-90, 90), size: random(26, 60), secondary: true } });
+      this.rings.push({ x, y, age: 0, life: 1.1, radius: 900, color: '#ff8a7a' });
+      this.shake = 23; this.flash = Math.max(this.flash, .3);
     } else if (event.type === 'gate') {
       this.rings.push({ x, y, age: 0, life: .4, radius: 78, color: '#ffd35c' });
       this.lights.push({ x, y, age: 0, life: .3, radius: 150, color: '#ffe8b0', fire: false });

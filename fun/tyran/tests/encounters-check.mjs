@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { ENCOUNTER_KINDS, ENCOUNTER_BUDGET, ENCOUNTER_BRIEFS, ACE_NAMES, BUSY_WAVES, sectorEncounters, encounterShips, encounterSummary } from '../encounters.js';
 import { FORMATION_KINDS, tacticalPlan, waveTactics } from '../tactics.js';
 import { sectorPlan, updateDirector, launchEncounter, ENCOUNTER_WAVE, isDormant, PATHS } from '../waves.js';
-import { createCampaign, beginLevel, update, spawnEnemy, spawnFormation, killEnemy, damageEnemy, missionScrollSpeed, FORMATIONS, freshSalt, MAX_BOMBS } from '../sim.js';
+import { createCampaign, beginLevel, update, spawnEnemy, spawnFormation, killEnemy, damageEnemy, missionScrollSpeed, FORMATIONS, freshSalt, MAX_BOMBS, GAUNTLET } from '../sim.js';
+import { BARE_CORE, CORE_HULL, HIDES_CORE } from '../guardians.js';
 import { ROLES, HAZARD_ROLES, applyRole, DREADNOUGHT_GUNS, PHANTOM_CYCLE, PHANTOM_VISIBLE, MINE_LIFETIME, roleScoreScale } from '../roles.js';
 import { windAt, GALE_TIME } from '../hazards.js';
 import { serializeRun, restoreRun } from '../save-game.js';
@@ -313,6 +314,27 @@ check('later guardians raise shield pods at each phase, which circle, stop round
   assert.equal(restoreRun(serializeRun(state)).state.enemies.filter(enemy => enemy.role === 'pod').length, 3);
   killEnemy(state, pods()[0]); guardian.hp = guardian.maxHp * .2; guardian.fire = 0; run(.5); assert.equal(pods().length, 4, 'a new phase replaces them');
   killEnemy(state, guardian); assert.equal(pods().length, 0);
+});
+
+check('the last guardian loses its armor, clears the arena and fights on as a bare core', () => {
+  const guardianOf = level => {
+    const state = createCampaign(level, GAUNTLET, 'easy', 1); state.width = 1200;
+    const run = seconds => { for (let i = 0; i < seconds * 60; i++) { state.players[0].hurt = 1; state.players[0].invulnerableTime = 9; update(state, 1 / 60, [{}]); } };
+    for (let i = 0; i < 60 && !state.enemies.some(enemy => enemy.boss); i++) run(1);
+    run(5); return { state, run, guardian: state.enemies.find(enemy => enemy.boss) };
+  };
+  const early = guardianOf(8); killEnemy(early.state, early.guardian); assert(early.guardian.dead, 'the others fall at once');
+  const { state, run, guardian } = guardianOf(9), hull = guardian.maxHp;
+  assert.equal(restoreRun(serializeRun(state)).state.enemies.find(enemy => enemy.boss).form, HIDES_CORE);
+  state.events.length = 0; killEnemy(state, guardian);
+  assert(!guardian.dead && !state.bossDefeated); assert.equal(guardian.form, BARE_CORE); assert.equal(guardian.hp, hull * CORE_HULL);
+  assert.equal(state.events.filter(event => event.type === 'core').length, 1); assert(!state.bullets.some(bullet => bullet.team === -1));
+  assert(guardian.weakPoints.every(point => point.alive) && !guardian.vulnerable, 'it wakes sealed');
+  const attacks = new Set(); for (let i = 0; i < 60; i++) { run(1); attacks.add(guardian.signatureIndex); }
+  attacks.delete(undefined);
+  assert.equal(attacks.size, 10, 'every signature takes its turn');
+  assert.equal(restoreRun(serializeRun(state)).state.enemies.find(enemy => enemy.boss).form, BARE_CORE);
+  killEnemy(state, guardian); assert(guardian.dead && state.bossDefeated);
 });
 
 check('a gale pushes the pilot and every shot downwind, then dies away', () => {
