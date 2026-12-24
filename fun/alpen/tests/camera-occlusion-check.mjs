@@ -18,7 +18,7 @@ const collisionStart = source.indexOf('const sweepHit = ');
 const collisionEnd = source.indexOf('\n/* ==========================================================================', collisionStart);
 assert(collisionStart > 0 && collisionEnd > collisionStart, 'locate production collision response');
 const makeCollide = new Function('RIDER', 'SOFT', 'PROPS', 'props', 'huts', 'rider', 'prev',
-  'game', 'spray', 'audio', 'chase', 'input', 'iceTunnel', 'groomer', source.slice(collisionStart, collisionEnd) + ';return collide;');
+  'game', 'spray', 'audio', 'chase', 'input', 'groomer', source.slice(collisionStart, collisionEnd) + ';return collide;');
 const flat = { height: () => 0, canStall: () => false };
 const neutral = { turn: 0, tuck: false, brake: false, jump: false, trickGrab: false, trickFlip: false };
 const rock = { x: 0, z: 6.5, r: 1.4, kind: HARD, top: 2.2, cameraPad: .55, volume: true };
@@ -201,7 +201,7 @@ for (const solid of [rock, tree, hut]) {
   const collisionStep = (f, r) => {
     const prev = new THREE.Vector3();
     const collide = makeCollide(RIDER, SOFT, PROPS, f, { solids: [] }, r, prev,
-      { mode: 'playing' }, { burst() {} }, { thud() {} }, { kick() {} }, { rumble() {} }, { step() {} }, { solids: [] });
+      { mode: 'playing' }, { burst() {} }, { thud() {} }, { kick() {} }, { rumble() {} }, { solids: [] });
     return (control = neutral) => {
       prev.copy(r.pos); r.step(1 / 120, control); collide();
     };

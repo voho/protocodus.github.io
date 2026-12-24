@@ -15,7 +15,6 @@
    flow.js (`scoreGrind`). */
 
 import { compose } from './geom.js';
-import { tunnelNear } from './iceTunnel.js';
 import { hash2, getWorldSeed } from './noise.js';
 import { sharedTexture } from './textures.js';
 import {
@@ -73,7 +72,7 @@ function buildRail(k) {
   if (k < R.from) return null;
   const zA = gateZ(k);
   const zB = gateZ(k + 1);
-  if (pipesIn(zB, zA, hits).length || tunnelNear(zB, zA)) return null;
+  if (pipesIn(zB, zA, hits).length) return null;
   sideHitsIn(zB, zA, hits);
   const hit = hits[0];
   if (hash2(k, R.seed, 121) > (hit ? R.chanceBeside : R.chance)) return null;
