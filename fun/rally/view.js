@@ -10,7 +10,7 @@ import { createStageEffects } from './effects.js';
 import { makeHelicopter } from './helicopter.js';
 import { makeBirds } from './birds.js';
 import { makeGhostCar } from './ghost-car.js';
-import { applyStageLighting, carShadow, distantShadow, headlamp, outsideShadowCache, positionShadow, shadowReach, sunDirection, weather } from './world/daylight.js';
+import { airLight, applyStageLighting, carShadow, distantShadow, headlamp, outsideShadowCache, positionShadow, shadowReach, sunDirection, weather } from './world/daylight.js';
 import { CONDITIONS } from './conditions.js';
 import { createPostProcess } from './postprocess.js';
 import { detectShaderCaps } from './world/shader-caps.js';
@@ -167,6 +167,10 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     carView = new THREE.Vector4(),
     viewProjection = new THREE.Matrix4(),
     reproject = new THREE.Matrix4(),
+    reprojectCar = new THREE.Matrix4(),
+    toCar = new THREE.Matrix4(),
+    bodyBefore = new THREE.Matrix4(),
+    carBox = new THREE.Box3(),
     roadAhead = {},
     head = new THREE.Vector3(),
     seat = new THREE.Quaternion(),
@@ -191,12 +195,17 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     h = 0,
     scale = bufferScale,
     renderedHeight = 0,
-    renderedPixels = 0;
+    renderedPixels = 0,
+    sceneWidth = 0,
+    sceneHeight = 0,
+    still = 0;
   // Each step down gives up the least visible quality first: resolution on
   // dense displays, then vegetation and shadow detail, then post-processing.
-  const ladder = [[0, 1.5], [0, 1.25], [0, 1], [1, 1], [1, 0.8], [2, 0.58]]
-    .map(([detail, size]) => ({ detail, scale: Math.min(fullScale, size) }))
-    .filter((step, i, steps) => !i || step.detail !== steps[i - 1].detail || step.scale !== steps[i - 1].scale);
+  // `scale` is the size of the picture and `drawn` that of the scene behind it.
+  // The frames before fill in what a smaller scene leaves out.
+  const ladder = [[0, 1.5, 1.2], [0, 1.5, 1], [0, 1.25, 0.84], [1, 1.25, 0.75], [1, 1, 0.6], [2, 0.58, 0.58]]
+    .map(([detail, size, drawn]) => ({ detail, scale: Math.min(fullScale, size), drawn: Math.min(fullScale, drawn) }))
+    .filter((step, i, steps) => !i || step.detail !== steps[i - 1].detail || step.drawn !== steps[i - 1].drawn);
   let level = software ? ladder.length - 1 : 0,
     detail = ladder[level].detail,
     renderedLevel = -1;
@@ -218,7 +227,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       await world.setCondition(nextCondition, signal);
       condition = nextCondition;
       fitShadows();
-      for (const texture of [scene.background, scene.environment]) await uploadStageTexture(renderer, texture, signal);
+      for (const texture of [world.sky, scene.environment]) await uploadStageTexture(renderer, texture, signal);
     }
     route = nextRoute;
     car = nextCar;
@@ -440,6 +449,10 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       // region to the screen. Only real viewport changes resize the buffer.
       renderedPixels = Math.max(1, Math.min(canvas.width, Math.round(w * scale)));
       renderedHeight = Math.max(1, Math.min(canvas.height, Math.round(h * scale)));
+      const drawn = post ? ladder[level].drawn / ladder[level].scale : 1;
+      sceneWidth = Math.max(1, Math.round(renderedPixels * drawn));
+      sceneHeight = Math.max(1, Math.round(renderedHeight * drawn));
+      still = 0;
       const cropped = renderedPixels < canvas.width || renderedHeight < canvas.height;
       renderer.setViewport(0, 0, renderedPixels / bufferScale, renderedHeight / bufferScale);
       renderer.setScissor(0, 0, renderedPixels / bufferScale, renderedHeight / bufferScale);
@@ -564,6 +577,8 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     if (broadSun) updateStageShadows(s, fx, fz);
     // Across a camera cut the previous frame says nothing about motion.
     const cut = snapped || dt <= 0;
+    // While nothing moves, count the frames that make up the picture.
+    still = snapped ? 0 : dt > 0 ? -1 : Math.max(0, still) + 1;
     snapped = false;
     camera.updateMatrixWorld();
     // Aim the lamps with the sprung chassis. Both the lens height and the
@@ -587,8 +602,8 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     }
     if (broadSun)
       renderer.shadowMap.needsUpdate = sun.shadow.needsUpdate || broadSun.shadow.needsUpdate || carSun.shadow.needsUpdate;
-    spray.update(s, dt, renderedHeight, camera.fov);
-    effects?.update(s, dt, camera, renderedHeight, camera.fov, activeDetail, route.character(s.distance), seated);
+    spray.update(s, dt, sceneHeight, camera.fov);
+    effects?.update(s, dt, camera, sceneHeight, camera.fov, activeDetail, route.character(s.distance), seated);
     marks.update(s, route);
     const onward = route === base ? 1 : -1, along = onward > 0 ? s.distance : base.length - s.distance;
     helicopter?.update(s, dt, camera, along, onward, condition.rain || condition.lamps[2]);
@@ -609,14 +624,24 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       const savedScissorTest = renderer.getScissorTest();
       renderer.toneMapping = THREE.NoToneMapping;
       renderer.setScissorTest(false);
-      renderer.setRenderTarget(post.ensureSize(renderedPixels, renderedHeight, activeDetail === 2));
+      renderer.setRenderTarget(post.ensureSize(sceneWidth, sceneHeight, activeDetail === 2, renderedPixels, renderedHeight));
+      const lens = camera.projectionMatrix.elements, offset = post.nextJitter();
+      const [shiftX, shiftY] = [lens[8], lens[9]];
+      lens[8] -= (2 * offset.x) / sceneWidth;
+      lens[9] -= (2 * offset.y) / sceneHeight;
       renderer.render(scene, camera);
+      lens[8] = shiftX;
+      lens[9] = shiftY;
       lastSceneStats.calls = renderer.info.render.calls;
       lastSceneStats.triangles = renderer.info.render.triangles;
       renderer.setRenderTarget(null);
       renderer.setViewport(0, 0, renderedPixels / bufferScale, renderedHeight / bufferScale);
       renderer.setScissor(0, 0, renderedPixels / bufferScale, renderedHeight / bufferScale);
       renderer.setScissorTest(savedScissorTest && cropped);
+      // From just above the road to the top of the wing, measured from the sprung body.
+      const side = car.width / 2 + 0.12, end = car.length / 2 + 0.2;
+      carBox.min.set(-side, 0.05 - s.setup.cg, -end);
+      carBox.max.set(side, car.height + 0.3 - s.setup.cg, end);
       post.renderComposite({
         exposure,
         sunScreen,
@@ -625,11 +650,17 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
         impact: s.impact || 0,
         aspect: camera.aspect,
         camera,
-        obscurance: activeDetail === 0,
+        detailed: activeDetail === 0,
+        air: activeDetail === 0 && broadSun ? airLight(condition, sun, broadSun) : null,
         sky: mirrors ? world.sky : null,
         // Under trees the sky a ray would find off screen is mostly hidden.
         skyShade: condition.sky * (0.35 + 0.65 * openness),
         reproject: reproject.multiplyMatrices(viewProjection, camera.matrixWorld),
+        // The car takes its own way from frame to frame.
+        toCar: toCar.copy(model.body.matrixWorld).invert().multiply(camera.matrixWorld),
+        reprojectCar: reprojectCar.multiplyMatrices(viewProjection, bodyBefore).multiply(toCar),
+        carBox,
+        still,
         // A quarter of the frame is exposed. A film camera's half smears the
         // verges too much to read the road.
         shutter: cut ? 0 : 0.25,
@@ -643,6 +674,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
         blur: shot?.blur ?? 0,
       });
       viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      bodyBefore.copy(model.body.matrixWorld);
     } else {
       renderer.setRenderTarget(null);
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -739,7 +771,8 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     drawGrid(state) {
       // The car sits still during the countdown. Keep the prepared frame
       // until the camera or canvas changes, leaving these refreshes idle.
-      if (snapped || w !== canvas.clientWidth || h !== canvas.clientHeight) draw(state, 0, false);
+      // It takes a few frames to become smooth.
+      if (snapped || (post && still < 16) || w !== canvas.clientWidth || h !== canvas.clientHeight) draw(state, 0, false);
     },
     startingGrid,
     configure,
@@ -815,7 +848,8 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       const kept = level;
       if (!software) level = 0;
       detail = ladder[level].detail;
-      draw(s, 0, false);
+      // Many slightly shifted frames make one clean print.
+      for (let i = 0; i < (post ? 24 : 1); i++) draw(s, 0, false);
       const file = new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.94));
       level = kept;
       detail = ladder[level].detail;

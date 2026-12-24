@@ -22,10 +22,10 @@ https://polyhaven.com/a/periwinkle_plant
 https://polyhaven.com/a/fern_02
 
 The near-field oak, beech, Scots pine, spruce, hazel and willow are original
-branching models with root flares, bark and alpha-tested foliage sprays.
-Pine bark textures and the source for the conifer twig cutouts:
+branching models with root flares. Their bark and foliage sprays, and the
+tufts of grass, are painted by scripts in scripts/rally. The relief of the
+timber still comes from this pine's bark:
 https://polyhaven.com/a/pine_tree_01
-https://polyhaven.com/a/fir_tree_01
 
 Oxeye daisy, knapweed, yarrow, fireweed and seedhead cluster geometry was
 modeled for the game and rendered in Blender. The distant volumetric tree

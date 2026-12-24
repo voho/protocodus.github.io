@@ -99,6 +99,28 @@ export class Coachwork {
     this.put(new THREE.BoxGeometry(...size), finish, color, matrix);
   }
 
+  // A box with round edges.
+  block(finish, color, center, size, radius, rotation = [0, 0, 0]) {
+    const geometry = new THREE.BoxGeometry(2, 2, 2, 6, 6, 6);
+    const { position, normal } = geometry.attributes, p = v(), core = v();
+    for (let i = 0; i < position.count; i++) {
+      p.fromBufferAttribute(position, i);
+      core.set(0, 0, 0);
+      // The middle third of the grid spans each face, the rest bends around the edges.
+      for (const [k, axis] of ['x', 'y', 'z'].entries()) {
+        const inner = size[k] / 2 - radius, t = p[axis];
+        core[axis] = Math.sign(t) * Math.min(1, Math.abs(t) * 3) * inner;
+        p[axis] = Math.sign(t) * Math.max(0, Math.abs(t) * 1.5 - 0.5);
+      }
+      p.normalize();
+      normal.setXYZ(i, p.x, p.y, p.z);
+      core.addScaledVector(p, radius);
+      position.setXYZ(i, core.x, core.y, core.z);
+    }
+    const matrix = new THREE.Matrix4().compose(center, new THREE.Quaternion().setFromEuler(new THREE.Euler(...rotation)), v(1, 1, 1));
+    this.put(geometry, finish, color, matrix);
+  }
+
   rod(finish, color, a, b, radius, ends = 8, endRadius = radius) {
     const axis = b.clone().sub(a);
     const matrix = new THREE.Matrix4().compose(
@@ -107,6 +129,15 @@ export class Coachwork {
       v(1, 1, 1),
     );
     this.put(new THREE.CylinderGeometry(endRadius, radius, axis.length(), ends), finish, color, matrix);
+  }
+
+  // A gap between two panels: a dark strip that lies flush with the bodywork.
+  // `point` walks along it from 0 to 1.
+  seam(point, outward, width = 0.0055, steps = 10) {
+    this.panel('gap', '#0d0f10', 1, steps, (u, t) => {
+      const along = point(Math.min(1, t + 0.02)).sub(point(Math.max(0, t - 0.02)));
+      return point(t).addScaledVector(along.cross(outward).normalize(), (u - 0.5) * width);
+    }, outward);
   }
 
   finish(target) {
@@ -128,7 +159,9 @@ export class Coachwork {
       geometry.setIndex(data.indices);
       geometry.computeBoundingSphere();
       const mesh = new THREE.Mesh(geometry, this.materials[name]);
-      mesh.castShadow = name !== 'glass' && name !== 'decal';
+      mesh.castShadow = name !== 'glass' && name !== 'decal' && name !== 'gap';
+      // Decals lie on the paint, and the glass is in front of some of them.
+      if (name === 'decal') mesh.renderOrder = -1;
       mesh.receiveShadow = true;
       target.add(mesh);
       yield;
@@ -141,29 +174,34 @@ export function bilinear(a, b, c, d) {
   return (u, t) => a.clone().lerp(b, u).lerp(d.clone().lerp(c, u), t);
 }
 
-// The garage photo rig uses this neutral environment. The race scene supplies its own panorama.
-export function reflectionSky() {
-  const w = 192,
-    h = 96,
-    pixels = new Uint8Array(w * h * 4);
-  for (let y = 0; y < h; y++) {
+// The garage is a dark photo studio: two long strip lights over the car, a
+// large soft box beside the camera and a warm wall behind. What a turning car
+// shows of its shape is how these slide over the paint.
+export function studioLight() {
+  const w = 512, h = 256, height = 3.1;
+  const pixels = new Uint16Array(w * h * 4), half = THREE.DataUtils.toHalfFloat, smooth = THREE.MathUtils.smoothstep;
+  const within = (at, centre, reach, edge) => 1 - smooth(Math.abs(at - centre), reach - edge, reach + edge);
+  for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
-      const az = (x / w) * Math.PI * 2,
-        el = (y / h - 0.5) * Math.PI;
-      const ridge = 0.045 + Math.sin(az * 3) * 0.023 + Math.sin(az * 11) * 0.009;
-      const sky = el > ridge;
-      const t = Math.min(1, Math.max(0, (el - ridge) * 1.6));
-      const haze = 0.5 + 0.5 * Math.cos(az - 1.5);
-      const rgb = sky
-        ? [210 - 98 * t + 28 * haze * (1 - t), 223 - 55 * t, 229 - 10 * t]
-        : [43 + 10 * Math.cos(az * 4), 48 + 9 * Math.sin(az * 2), 45 + 6 * Math.sin(az * 3)];
+      const el = ((y + 0.5) / h - 0.5) * Math.PI, az = ((x + 0.5) / w - 0.5) * Math.PI * 2;
+      const dx = Math.cos(az) * Math.cos(el), dy = Math.sin(el), dz = Math.sin(az) * Math.cos(el);
+      const wall = dy < 0 ? 0.05 : 0.075 + 0.13 * dy;
+      const light = [wall * 0.92, wall, wall * 1.1];
+      const add = (r, g, b, amount) => { light[0] += r * amount; light[1] += g * amount; light[2] += b * amount; };
+      if (dy > 0.05) {
+        const px = dx / dy * height, pz = dz / dy * height;
+        add(9, 9.4, 10, within(px, 0, 4.6, 0.15) * (within(pz, 1.5, 0.42, 0.06) + 0.8 * within(pz, -1.3, 0.34, 0.06)));
+      }
+      if (dz > 0.05) add(4.6, 4.3, 3.9, within(dx / dz, 0.85, 0.42, 0.05) * within(dy / dz, 0.36, 0.27, 0.05));
+      if (dz < -0.05) add(3.6, 1.35, 0.5, within(dx / dz, 0.7, 0.5, 0.25) * within(dy / -dz, 0.22, 0.13, 0.08));
+      if (dx < -0.05) add(0.7, 1.1, 1.6, within(dz / dx, 0, 0.5, 0.2) * within(dy / -dx, 0.3, 0.2, 0.1));
       const k = (y * w + x) * 4;
-      pixels.set([...rgb, 255], k);
+      for (let c = 0; c < 3; c++) pixels[k + c] = half(light[c]);
+      pixels[k + 3] = half(1);
     }
-  }
-  const texture = new THREE.DataTexture(pixels, w, h);
+  const texture = new THREE.DataTexture(pixels, w, h, THREE.RGBAFormat, THREE.HalfFloatType);
   texture.mapping = THREE.EquirectangularReflectionMapping;
-  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.minFilter = texture.magFilter = THREE.LinearFilter;
   texture.needsUpdate = true;
   return texture;
 }

@@ -13,7 +13,7 @@ import { carOcclusion } from './car-occlusion.js';
 import { stageTextureLoader } from './stage-textures.js';
 import { placeCattle } from './cattle.js';
 import { gatherCrowd } from './crowd.js';
-import { loadSky, setDaylight, sunDirection, weather } from './daylight.js';
+import { loadSky, setDaylight, skyDome, sunDirection, weather } from './daylight.js';
 import { CONDITIONS } from '../conditions.js';
 import { unpackBlenderProps } from './blender-props.js';
 import { defaultShaderCaps } from './shader-caps.js';
@@ -67,11 +67,11 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
     background: scene.background,
     environment: scene.environment,
     fog: scene.fog,
-    skyIntensity: scene.backgroundIntensity,
     environmentIntensity: scene.environmentIntensity,
   };
   const fallback = new THREE.Color(0xb7cedc);
   scene.background = fallback;
+  const dome = skyDome();
   let sky, reflections, skyName;
   const hemi = new THREE.HemisphereLight();
   const sun = new THREE.DirectionalLight();
@@ -82,18 +82,19 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
   // Also called on a finished stage, which keeps its scenery between runs.
   async function applyCondition(next, signal) {
     if (skyName !== next.id) {
-      const loaded = await loadSky(next.id, signal);
+      const loaded = await loadSky(next, signal);
       sky?.dispose();
       reflections?.dispose();
-      sky = scene.background = loaded.radiance;
-      reflections = scene.environment = loaded.reflections;
+      sky = dome.material.uniforms.tSky.value = loaded.radiance;
+      dome.visible = true;
+      reflections = scene.environment = weather.reflections.value = loaded.reflections;
       textures.set('sky-radiance', sky);
       textures.set('sky-reflections', reflections);
       skyName = next.id;
     }
     setDaylight(next);
-    scene.backgroundIntensity = next.sky;
-    scene.environmentIntensity = next.environment;
+    dome.material.uniforms.uLight.value = next.sky;
+    scene.environmentIntensity = weather.environment.value = next.environment;
     hemi.color.set(next.hemisphere[0]);
     hemi.groundColor.set(next.hemisphere[1]);
     hemi.intensity = next.hemisphere[2];
@@ -648,7 +649,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
       child.traverse(register);
     }
     // The crowd and the cattle stay out of the cells, so that moving them keeps the baked table.
-    root.add(crowd.group, cattle.group);
+    root.add(crowd.group, cattle.group, dome);
     manager.itemEnd(constructionItem);
   }
   let lastX = Infinity,
@@ -816,10 +817,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
       }
       batches.clear();
       scene.remove(root);
-      if (scene.background === sky || scene.background === fallback) {
-        scene.background = previous.background;
-        scene.backgroundIntensity = previous.skyIntensity;
-      }
+      if (scene.background === fallback) scene.background = previous.background;
       if (scene.environment === reflections) scene.environment = previous.environment;
       if (scene.fog === fog) {
         scene.environmentIntensity = previous.environmentIntensity;

@@ -1,6 +1,6 @@
 // Original rally liveries on road-homologation models. All chassis dimensions are in meters.
 import * as THREE from 'three';
-import { Coachwork, reflectionSky } from './cars/mesh.js';
+import { Coachwork, studioLight } from './cars/mesh.js';
 import { makeLiverySteps } from './cars/livery.js';
 import { makeBodySteps } from './cars/body.js';
 import { makeWheelSteps } from './cars/wheels.js';
@@ -79,7 +79,7 @@ const bodyProfiles = {
   },
 };
 
-export { reflectionSky };
+export { studioLight };
 export const CARS = garage.map((car) => ({ ...car, ...bodyProfiles[car.id] }));
 
 export function buildCar(car, options) {
@@ -102,7 +102,7 @@ function* buildCarSteps(car, { studio = false, stageReflections } = {}) {
   const body = new THREE.Group();
   group.add(body);
   const atlas = yield* makeLiverySteps(car);
-  const env = studio ? reflectionSky() : null;
+  const env = studio ? studioLight() : null;
   const { materials, probes, dirt, dents, skylight } = carFinishes(car, atlas, env, stageReflections);
   const ready = probes?.ready ?? Promise.resolve();
   // Observe early fetch failures while the caller is still awaiting the mesh.

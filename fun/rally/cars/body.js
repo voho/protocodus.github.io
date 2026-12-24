@@ -1,7 +1,7 @@
 import { finishSteps } from '../world/construction.js';
 import * as THREE from 'three';
 import { bilinear, v } from './mesh.js';
-import { uvFor } from './livery.js';
+import { doorEnds, pillar, uvFor } from './livery.js';
 import { rearDetails, aerofoil, tailPressing } from './tail.js';
 import { rallyInteriorSteps } from './cockpit.js';
 import { frontDetails } from './nose.js';
@@ -145,7 +145,7 @@ function* cabin(car, batch, s, driver) {
       [0.948, 0, 1, 1],
     ];
     for (const r of rails) batch.panel('paint', car.color, 3, 2, inset(...r, 0), out);
-    const divider = car.id === 'lancia' ? 0.497 : car.id === 'audi' ? 0.643 : 0.664;
+    const divider = pillar(car);
     const quarterEnd = car.id === 'lancia' ? 0.79 : car.id === 'subaru' ? 0.85 : 0.806;
     const panes = [
       [0.039, divider - 0.016],
@@ -199,47 +199,18 @@ function* cabin(car, batch, s, driver) {
     batch.panel('decal', '#fff', 2, 1, flag, out, (u, t) => uvFor('flag', sign > 0 ? 1 - u : u, t));
     // Small body-colored drip rails cast a narrow line above the side glass.
     stroke(batch, 'paint', car.color, (u) => frame(u, 1), 0.012, 6);
-    const doorEnds = car.id === 'lancia' ? [0.5, 0.911] : [divider + 0.003];
-    for (const end of doorEnds) {
-      const top = frame(end, 0.092),
-        bottomZ = top.z - 0.13;
-      stroke(
-        batch,
-        'trim',
-        '#383d40',
-        (t) => {
-          const y = lerp(0.256, top.y, t),
-            z = lerp(bottomZ, top.z, Math.min(1, t * 2));
-          return s.side(sign, z, y, 0.002);
-        },
-        0.005,
-      );
+    for (const end of doorEnds(car)) {
+      const top = frame(end, 0.092);
       const grip = s.side(sign, top.z - 0.108, top.y - 0.098, 0.006);
       batch.box('trim', rubber, grip, [0.023, 0.031, 0.122], [0, 0, 0]);
     }
-    stroke(
-      batch,
-      'trim',
-      '#363c40',
-      (t) => {
-        const z = lerp(baseF[0] - 0.025, baseF[0] + 0.04, t);
-        return s.side(sign, z, lerp(0.237, baseF[1], t), 0.002);
-      },
-      0.004,
-    );
     const armStart = frame(0.078, 0.169);
     const armEnd = armStart.clone().add(v(sign * 0.124, 0.012, 0));
     batch.rod('trim', rubber, armStart, armEnd, 0.022);
-    const mirror = new THREE.SphereGeometry(1, 16, 10);
-    mirror.scale(0.085, 0.049, 0.066);
     const m = armEnd.clone().add(v(sign * 0.047, 0.021, -0.019));
-    mirror.translate(m.x, m.y, m.z);
-    batch.put(mirror, 'paint', car.color);
-    const backing = new THREE.SphereGeometry(1, 16, 10);
-    backing.scale(0.069, 0.039, 0.014);
-    backing.rotateY(sign * 0.2);
-    backing.translate(m.x, m.y, m.z + 0.048);
-    batch.put(backing, 'lens', '#768a93');
+    batch.block('paint', car.color, m, [0.176, 0.104, 0.1], 0.036, [0, sign * 0.2, 0]);
+    batch.block('trim', rubber, m.clone().add(v(sign * 0.009, 0, 0.044)), [0.16, 0.09, 0.02], 0.009, [0, sign * 0.2, 0]);
+    batch.block('mirror', '#ffffff', m.clone().add(v(sign * 0.01, 0, 0.0515)), [0.146, 0.076, 0.01], 0.0045, [0, sign * 0.2, 0]);
   }
 
   yield;
@@ -353,15 +324,9 @@ function topDetails(car, batch, s) {
     );
   const tailZ = car.cabin[0][0],
     noseZ = -s.half + 0.084;
+  batch.seam((t) => hood(lerp(-0.586, 0.586, t), noseZ + 0.022, 0.0025), up);
   for (const sign of [-1, 1]) {
-    stroke(
-      batch,
-      'trim',
-      '#474b4d',
-      (t) => hood(sign * lerp(0.586, 0.703, t), lerp(noseZ + 0.022, tailZ, t), 0.002),
-      0.0045,
-      10,
-    );
+    batch.seam((t) => hood(sign * lerp(0.586, 0.703, t), lerp(noseZ + 0.022, tailZ, t), 0.0025), up);
     const pin = hood(sign * 0.614, noseZ + 0.222, 0.005);
     batch.rod('metal', '#acaeab', pin, pin.clone().add(v(0, 0.006, 0)), 0.019, 12);
     batch.rod(
@@ -515,6 +480,18 @@ export function* makeBodySteps(car, batch, target, driver) {
           return v(sign * x, y, z);
         },
         v(0, -1, 0),
+      );
+      // Close the well towards the engine bay, or daylight shows through it.
+      batch.panel(
+        'trim',
+        '#17191a',
+        16,
+        2,
+        (u, t) => {
+          const angle = lerp(-0.1, Math.PI + 0.1, u);
+          return v(sign * (car.track / 2 - 0.26), car.wheelRadius + t * liner * Math.sin(angle), axle + t * liner * Math.cos(angle));
+        },
+        v(sign, 0, 0),
       );
       const flap = s.side(sign, axle + radius - 0.008, 0.265, -0.091);
       batch.box('trim', '#272828', flap, [0.175, 0.251, 0.021], [0.09, 0, 0]);

@@ -62,6 +62,25 @@ vec3 dentedNormal(vec3 p, vec3 n) {
     dot(dentedBy(p + vec3(0.0, 0.0, e)) - d, n)) / e);
 }`;
 
+// The nap of the dashboard and the wheel, and the quilted cotton of the overalls:
+// height in metres at a place in the car.
+const fabrics = {
+  flock: 'return .0011 * grimeNoise(p * 620.) + .0012 * grimeNoise(p * 170.);',
+  suede: 'return .0010 * grimeNoise(p * 480.) + .0016 * grimeNoise(p * 95.);',
+  cloth: `vec2 q = vec2(p.x + p.y * .6 + p.z * .5, p.z * .8 - p.y * .8 - p.x * .3) * 62.;
+    vec2 seam = abs(fract(q) - .5);
+    return .0016 * smoothstep(0., .22, .5 - max(seam.x, seam.y)) + .0034 * grimeNoise(p * 62.) + .0010 * grimeNoise(p * 330.);`,
+};
+
+const grimeNoise = `
+float grimeHash(vec3 p) { p = fract(p * .3183099 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float grimeNoise(vec3 p) {
+  vec3 i = floor(p), f = fract(p);
+  f = f * f * (3. - 2. * f);
+  return mix(mix(mix(grimeHash(i), grimeHash(i + vec3(1., 0., 0.)), f.x), mix(grimeHash(i + vec3(0., 1., 0.)), grimeHash(i + vec3(1., 1., 0.)), f.x), f.y),
+    mix(mix(grimeHash(i + vec3(0., 0., 1.)), grimeHash(i + vec3(1., 0., 1.)), f.x), mix(grimeHash(i + vec3(0., 1., 1.)), grimeHash(i + 1.), f.x), f.y), f.z);
+}`;
+
 export function carFinishes(car, atlas, studioMap, stageReflections) {
   const probes = studioMap ? null : roadside(stageReflections);
   const dirt = { value: 0 };
@@ -71,16 +90,25 @@ export function carFinishes(car, atlas, studioMap, stageReflections) {
   const standard = (options) => new THREE.MeshStandardMaterial({ ...base, ...options });
   const physical = (options) => new THREE.MeshPhysicalMaterial({ ...base, ...options });
   const coat = {
+    // No paint reflects more than about four fifths of the light.
+    color: 0xe4e4e4,
     metalness: car.id === 'subaru' ? 0.42 : 0.045,
     roughness: car.id === 'subaru' ? 0.30 : 0.38,
     ior: 1.48,
     clearcoat: 0.96,
     clearcoatRoughness: 0.105,
   };
+  // Strips and stickers lie so close to the panels that they need a hand up.
+  const raised = { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 };
   const materials = {
     paint: physical(coat),
     flank: physical({ ...coat, map: atlas }),
     trim: standard({ metalness: 0.015, roughness: 0.77 }),
+    mirror: standard({ metalness: 1, roughness: 0.03, color: 0xb9c2c4 }),
+    // Only the driver's place, seen from up close, has these.
+    flock: standard({ metalness: 0, roughness: 0.97 }),
+    suede: standard({ metalness: 0, roughness: 0.93 }),
+    cloth: standard({ metalness: 0, roughness: 0.9 }),
     rubber: standard({ metalness: 0, roughness: 0.84 }),
     metal: standard({ metalness: 0.83, roughness: 0.32 }),
     rotor: standard({ metalness: 0.72, roughness: 0.42, emissive: 0xff3b08, emissiveIntensity: 0 }),
@@ -112,7 +140,8 @@ export function carFinishes(car, atlas, studioMap, stageReflections) {
       depthWrite: false,
       opacity: 1,
     }),
-    decal: standard({ metalness: 0.035, roughness: 0.4, map: atlas, alphaTest: 0.2 }),
+    gap: standard({ metalness: 0, roughness: 1, ...raised }),
+    decal: standard({ metalness: 0.035, roughness: 0.4, map: atlas, transparent: true, depthWrite: false, ...raised }),
     brake: physical({
       map: atlas,
       metalness: 0.13,
@@ -137,7 +166,7 @@ export function carFinishes(car, atlas, studioMap, stageReflections) {
   const dirtKinds = new Set(['paint', 'flank', 'trim', 'rubber', 'glass']);
   for (const [kind, mat] of Object.entries(materials)) {
     mat.name = 'Rally ' + kind;
-    const reflective = probes && !['trim', 'rubber', 'rotor'].includes(kind);
+    const reflective = probes && !['trim', 'rubber', 'rotor', 'flock', 'suede', 'cloth', 'mirror'].includes(kind);
     const hasDirt = dirtKinds.has(kind);
     mat.onBeforeCompile = (shader) => {
       if (hasDirt) shader.uniforms.carDirt = dirt;
@@ -158,7 +187,8 @@ export function carFinishes(car, atlas, studioMap, stageReflections) {
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <common>',
         '#include <common>\nvarying vec2 vSurfaceFinish; varying vec3 vBodyPos;' +
-          (hasDirt ? '\nuniform float carDirt;' : '') +
+          (hasDirt ? '\nuniform float carDirt;' + grimeNoise : '') +
+          (fabrics[kind] ? grimeNoise + `\nfloat fabric(vec3 p) { ${fabrics[kind]} }` : '') +
           (probes ? '\n#define STAGE_CAR\nuniform vec4 roadsideBlend; uniform vec2 carSky;' : ''),
       );
       if (probes) {
@@ -179,18 +209,36 @@ export function carFinishes(car, atlas, studioMap, stageReflections) {
           `#include <map_fragment>
           float _grime = 0.0;
           if (carDirt > 0.005) {
-            float _dn = sin(vBodyPos.x * 13.7 + vBodyPos.z * 9.3) * cos(vBodyPos.y * 17.1 - vBodyPos.x * 8.4);
-            float _fs = sin(vBodyPos.x * 43.0 + vBodyPos.y * 37.0) * cos(vBodyPos.z * 41.0);
-            float _low = 1.0 - smoothstep(0.16, 0.76, vBodyPos.y);
-            float _rear = smoothstep(-0.15, 1.85, vBodyPos.z) * (1.0 - smoothstep(0.32, 1.08, vBodyPos.y));
-            float _wheel = exp(-pow((abs(vBodyPos.z) - 1.25) * 1.4, 2.0)) * (1.0 - smoothstep(0.2, 0.65, vBodyPos.y));
-            float _splat = clamp((_low * 0.85 + _rear * 0.72 + _wheel * 0.65) * (0.68 + 0.32 * _dn + 0.18 * _fs), 0.0, 1.0);
-            _grime = smoothstep(0.12, 0.88, carDirt * (0.45 + 0.95 * _splat));
+            // Dust settles on what faces up, and spray sticks behind the wheels.
+            float _cloud = grimeNoise(vBodyPos * 3.1) * .55 + grimeNoise(vBodyPos * 9.7) * .3 + grimeNoise(vBodyPos * 41.) * .15;
+            float _low = 1.0 - smoothstep(0.12, 0.85, vBodyPos.y + (_cloud - .5) * .4);
+            float _rear = smoothstep(1.3, 1.85, vBodyPos.z) * (1.0 - smoothstep(0.4, 1.25, vBodyPos.y));
+            float _behind = min(abs(vBodyPos.z + 0.72), abs(vBodyPos.z - 1.72));
+            float _wheel = exp(-_behind * _behind * 9.) * (1.0 - smoothstep(0.25, 0.8, vBodyPos.y));
+            float _speck = smoothstep(.62, .78, grimeNoise(vBodyPos * 95.)) * (_wheel + _rear);
+            float _splat = clamp((_low * 0.8 + _rear * 0.75 + _wheel * 0.7) * (.35 + 1.3 * _cloud) + _speck * .5, 0.0, 1.0);
+            _grime = smoothstep(0.1, 0.95, carDirt * (0.3 + 1.15 * _splat));
             ${
               kind === 'glass'
                 ? 'float _wiper = smoothstep(0.42, 0.82, abs(vBodyPos.x)) + smoothstep(-0.25, 0.85, vBodyPos.z); _grime *= 0.36 * clamp(_wiper, 0.0, 1.0);'
-                : 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.28, 0.24, 0.17), _grime * 0.78);'
+                : 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.27, 0.225, 0.165), _grime * 0.8);'
             }
+          }`,
+        );
+      }
+      if (fabrics[kind]) {
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <normal_fragment_maps>',
+          `#include <normal_fragment_maps>
+          {
+            float at = fabric(vBodyPos);
+            const vec2 e = vec2(.0009, 0.);
+            vec3 slope = (vec3(fabric(vBodyPos + e.xyy), fabric(vBodyPos + e.yxy), fabric(vBodyPos + e.yyx)) - at) / e.x;
+            // Into view space along the derivatives of the place in the car.
+            vec3 along = dFdx(vBodyPos), down = dFdy(vBodyPos), sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition);
+            vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
+            float area = dot(sx, r1);
+            normal = normalize(abs(area) * normal - .55 * sign(area) * (dot(slope, along) * r1 + dot(slope, down) * r2));
           }`,
         );
       }
@@ -248,11 +296,12 @@ export function carFinishes(car, atlas, studioMap, stageReflections) {
           '#include <opaque_fragment>',
           `
         float angle=clamp(dot(normal,normalize(vViewPosition)),0.,1.);
-        float fresnel=.043+.957*pow(1.-angle,5.);
-        float absorption=1.-exp(-.125/max(.22,angle));
+        // Both faces of a pane reflect, and the tinted glass between them absorbs.
+        float fresnel=.08+.92*pow(1.-angle,5.);
+        float absorption=1.-exp(-.36/max(.22,angle));
         diffuseColor.a=clamp(fresnel+(1.-fresnel)*absorption+_grime*.65,0.,1.);
-        vec3 reflected=reflectedLight.directSpecular+reflectedLight.indirectSpecular;
-        vec3 tint=(reflectedLight.directDiffuse+reflectedLight.indirectDiffuse)*absorption*.26;
+        vec3 reflected=reflectedLight.directSpecular+reflectedLight.indirectSpecular*mix(1.9,1.,pow(1.-angle,3.));
+        vec3 tint=(reflectedLight.directDiffuse+reflectedLight.indirectDiffuse)*absorption*.1;
         vec3 dustTint=(reflectedLight.directDiffuse+reflectedLight.indirectDiffuse)*vec3(.28,.24,.17)*_grime*.75;
         outgoingLight=(mix(reflected+tint,dustTint,_grime))/max(.04,diffuseColor.a);
         #include <opaque_fragment>`,

@@ -21,6 +21,10 @@ export function uvFor(zone, u, t) {
   const [x, y, w, h] = layout[zone];
   return [(x + 1 + u * (w - 2)) / 2048, 1 - (y + 1 + (1 - t) * (h - 2)) / 1024];
 }
+// The pillar behind the front door and the rear edge of every door, as
+// fractions of the side glass from the windscreen to the rear window.
+export const pillar = (car) => (car.id === 'lancia' ? 0.497 : car.id === 'audi' ? 0.643 : 0.664);
+export const doorEnds = (car) => (car.id === 'lancia' ? [0.5, 0.911] : [pillar(car) + 0.003]);
 function polygon(ctx, color, points) {
   ctx.fillStyle = color;
   ctx.beginPath();
@@ -35,24 +39,50 @@ function label(ctx, str, x, y, size, color, weight = 800, align = 'left', italic
   ctx.fillText(str, x, y);
 }
 function roadDust(ctx, w, h, intensity) {
-  let seed = 4137;
-  const rand = () => {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    return seed / 4294967296;
-  };
   const haze = ctx.createLinearGradient(0, h * 0.36, 0, h);
   haze.addColorStop(0, 'rgba(132,118,99,0)');
   haze.addColorStop(0.57, 'rgba(147,135,112,.03)');
   haze.addColorStop(1, 'rgba(121,106,87,' + intensity + ')');
   ctx.fillStyle = haze;
   ctx.fillRect(0, h * 0.36, w, h * 0.64);
-  for (let i = 0; i < w * 1.7; i++) {
-    const x = rand() * w,
-      y = h * (1 - Math.pow(rand(), 2) * 0.54),
-      size = 0.4 + rand() * w * 0.0016;
-    ctx.fillStyle = 'rgba(111,100,79,' + (0.06 + rand() * 0.21) + ')';
-    ctx.fillRect(x, y, size * (0.7 + rand()), Math.max(0.52, size * 0.42));
+}
+// The gaps between the panels of the flank, drawn in metres from the nose and
+// from the ground up. Dark in the middle, with soft shade on the rolled edges
+// and a bright line where the rear edge catches the light.
+function drawGaps(ctx, car, mirrored) {
+  const [baseF, roofF, roofR, baseR] = car.cabin, half = car.length / 2;
+  const glass = (u, i) => 0.908 * (baseF[i] + (baseR[i] - baseF[i]) * u) + 0.092 * (roofF[i] + (roofR[i] - roofF[i]) * u);
+  const scuttle = baseF[0], sill = 0.262;
+  const lines = [[[scuttle - 0.025, 0.2], [scuttle - 0.02, 0.45], [scuttle + 0.035, 0.7], [scuttle + 0.04, 0.95]]];
+  const ends = doorEnds(car).map((u) => glass(u, 0));
+  for (const z of ends) lines.push([[z - 0.13, 0.2], [z - 0.1, 0.36], [z, 0.55], [z, 0.95]]);
+  lines.push([[scuttle - 0.02, sill], [ends[0] - 0.13, sill]]);
+  if (ends[1]) lines.push([[ends[0] - 0.13, sill], [ends[1] - 0.13, sill]]);
+  const fender = car.frontZ - car.wheelRadius - 0.16;
+  lines.push([[fender, 0.2], [fender - 0.02, 0.47], [-half, 0.47]]);
+  ctx.save();
+  if (mirrored) {
+    ctx.translate(2048, 0);
+    ctx.scale(-1, 1);
   }
+  ctx.scale(2048 / car.length, 300 / 0.75);
+  ctx.lineJoin = 'round';
+  for (const [width, colour, shift] of [[0.016, 'rgba(0,0,0,.10)', 0], [0.009, 'rgba(0,0,0,.18)', 0], [0.002, 'rgba(255,255,255,.4)', 0.0036], [0.0045, 'rgba(8,10,11,.95)', 0]]) {
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = width;
+    for (const line of lines) {
+      ctx.beginPath();
+      line.forEach(([z, y], i) => ctx[i ? 'lineTo' : 'moveTo'](z + half + shift, 0.9 - y));
+      ctx.stroke();
+    }
+    // The fuel flap.
+    if (mirrored) {
+      ctx.beginPath();
+      ctx.roundRect(half + car.frontZ + car.wheelbase + 0.17 + shift, 0.9 - 0.76, 0.13, 0.12, 0.02);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
 }
 function drawFlank(ctx, car, mirrored) {
   const [dark, mid, accent] = car.stripes;
@@ -155,25 +185,40 @@ function drawFlank(ctx, car, mirrored) {
   label(ctx, 'INTERNATIONAL RALLY', px, 55, 18, '#ffffff', 800, 'center');
   label(ctx, car.number, px, 175, 127, '#182028', 900, 'center', true);
 
-  const bx = mirrored ? 2048 - 1335 : 1335;
-  label(ctx, car.make.toUpperCase(), bx, 208, 44, ink, 900, 'center', true);
-  label(ctx, 'MOTORSPORT', bx, 231, 19, ink, 800, 'center');
+  // Clear of the rear wheel arch, which starts further forward on the coupés.
+  const back = car.id === 'lancia' ? 1335 : 1302, bx = mirrored ? 2048 - back : back;
+  label(ctx, car.make.toUpperCase(), bx, 208, car.id === 'lancia' ? 44 : 34, ink, 900, 'center', true);
+  label(ctx, 'MOTORSPORT', bx, 228, car.id === 'lancia' ? 19 : 14, ink, 800, 'center');
 
   const fx = mirrored ? 2048 - 512 : 512;
   label(ctx, 'RALLY / TEAM', fx, 72, 18, ink, 800, 'center');
   ctx.fillStyle = ink;
   ctx.fillRect(fx - 55, 80, 110, 3);
   label(ctx, 'COMPETITION', fx, 98, 13, ink, 600, 'center');
+
+  // The suppliers' stickers behind the front wheel and on the sill.
+  const at = (x) => (mirrored ? 2048 - x : x);
+  for (const [x, y, w, h, back, front, text] of [
+    [668, 170, 98, 26, '#d8232a', '#ffffff', 'VLTAVA OIL'],
+    [668, 201, 98, 26, '#f2c12e', '#1b1d1f', 'TROSKY'],
+    [668, 232, 98, 26, '#1d3f77', '#ffffff', 'KAROLINA'],
+    [1090, 232, 124, 24, '#f4f2ea', '#1b1d1f', 'BOHEMIA TYRES'],
+  ]) {
+    ctx.fillStyle = back;
+    ctx.fillRect(at(x) - w / 2, y, w, h);
+    label(ctx, text, at(x), y + h * 0.72, h * 0.6, front, 900, 'center', true);
+  }
 }
 export function makeLivery(car) {
   return finishSteps(makeLiverySteps(car));
 }
 
 export function* makeLiverySteps(car) {
-  const canvas = document.createElement('canvas');
-  canvas.width = 2048;
-  canvas.height = 1024;
+  const canvas = document.createElement('canvas'), sharp = matchMedia('(pointer: coarse)').matches ? 1 : 2;
+  canvas.width = 2048 * sharp;
+  canvas.height = 1024 * sharp;
   const ctx = canvas.getContext('2d');
+  ctx.scale(sharp, sharp);
   function beginRegion(name) {
     const [x, y, w, h] = layout[name];
     ctx.save();
@@ -192,6 +237,7 @@ export function* makeLiverySteps(car) {
     beginRegion(side);
     ctx.scale(1, 0.8);
     drawFlank(ctx, car, side === 'right');
+    drawGaps(ctx, car, side === 'right');
     yield;
     roadDust(ctx, 2048, 300, 0.21);
     ctx.restore();
@@ -378,6 +424,6 @@ export function* makeLiverySteps(car) {
   });
   const atlas = new THREE.CanvasTexture(canvas);
   atlas.colorSpace = THREE.SRGBColorSpace;
-  atlas.anisotropy = 4;
+  atlas.anisotropy = 8;
   return atlas;
 }
