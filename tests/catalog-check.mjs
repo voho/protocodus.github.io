@@ -220,13 +220,16 @@ function checkScreenshots(slug, label, socialPages) {
 }
 const samplibro = checkScreenshots('samplibro', 'samplibro', ['product/samplibro/index.html', 'index.html']);
 assert.match(samplibro, /ALPHA/);
-// Owner rule (2026-12-13): samplibro is out in alpha. Its page links the free download and
-// Premium on Gumroad at $79; the homepage still leads to the product page only.
+// Owner rule (2026-12-23): the site offers samplibro as a free download everywhere it
+// appears; Premium is bought from inside the app, so no page links to Gumroad.
 assert.doesNotMatch(samplibro, /Available soon|coming soon/i, 'samplibro is no longer announced as coming');
 assert.match(samplibro, /href="https:\/\/github\.com\/protocodus\/samplibro-public\/releases\/latest"[^>]*data-os-download/, 'samplibro links the free download');
-assert.match(samplibro, /href="https:\/\/protocodus\.gumroad\.com\/l\/samplibro"/, 'samplibro links Premium on Gumroad');
+for (const [, id, band] of samplibro.matchAll(/<section\b[^>]*\bid="([^"]+)"[^>]*>([\s\S]*?)<\/section>/g))
+  if (id !== 'support') assert.match(band, /data-os-download/, `samplibro ${id} offers the free download`);
+assert.doesNotMatch(samplibro + home, /gumroad\.com/, 'Premium is bought from inside the app');
 assert.doesNotMatch(samplibro, /Premium \$99/, 'Premium is $79');
-assert.doesNotMatch(home, /gumroad\.com|samplibro-public\/releases|\/product\/samplibro\/#download/, 'the homepage links samplibro only to its product page');
+for (const id of ['product_samplibro_download', 'tools_samplibro_download'])
+  assert.match(home, new RegExp(`href="https://github\\.com/protocodus/samplibro-public/releases/latest"[^>]*data-analytics-cta="${id}"`), `the homepage offers the free download (${id})`);
 assert.doesNotMatch(samplibro, /\b(?:Plus|Founder)\b|come with Premium/);
 assert.match(samplibro, /kick AND 808 AND NOT\(wet OR live\)/);
 console.log(`Catalog checks passed: ${catalog.products.length} Shop releases, ${actualVideos.size} videos, ${actualPlaylists.size} playlists, ${commerceLinks} tagged Shop links, samplibro first, samplibro downloadable.`);
