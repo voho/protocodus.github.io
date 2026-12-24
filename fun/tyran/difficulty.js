@@ -1,6 +1,6 @@
 // Easy preserves the original combat tuning. Higher settings increase enemy
 // pressure without adding actors, changing rewards or reducing telegraph time.
-export const REAL_PRESSURE = 7.7;
+export const REAL_PRESSURE = 7;
 const profile = (id, label, pressure, description) => Object.freeze({
   id, label, pressure, description,
   health: 1 + pressure * .12,
