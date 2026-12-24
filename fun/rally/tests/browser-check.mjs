@@ -388,6 +388,9 @@ async function checkFinishRecords() {
   const rows = await page.locator('#records .record').allInnerTexts();
   assert.equal(rows.length, 6);
   assert.match(rows[0], /Forward[\s\S]*\d+:\d{2}\.\d{2}[\s\S]*Audi Sport quattro[\s\S]*Reverse[\s\S]*\d+:\d{2}\.\d{2}[\s\S]*Lancia Delta/i);
+  await page.locator('#records [data-run="rain"][data-reverse="true"]').click();
+  assert.equal(await page.locator('#weather-cards [aria-pressed="true"]').getAttribute('data-condition'), 'rain');
+  assert.equal(await page.locator('#direction').inputValue(), 'reverse');
   await page.locator('.tabs [data-panel="garage"]').click();
   assert.equal(await page.locator('#livery-points').textContent(), '6 medal points');
   const next = page.locator('[data-livery]:enabled').nth(1);

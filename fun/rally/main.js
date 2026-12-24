@@ -259,6 +259,11 @@ $('stage-choice').addEventListener('click', (e) => {
   renderStage();
   $('stage-choice').querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
 });
+// The best medal so far for one direction and condition of a stage.
+function wonMedal(dir, id, s = stage) {
+  const r = record(dir, id, s), won = r && medalFor(r.time, medalTimes(s.id, dir, id, r.car));
+  return won ? medal(won.id) : '';
+}
 function renderWeather() {
   const rally = mode === 'rally';
   $('weather-shelf').hidden = mode === 'daily';
@@ -271,7 +276,7 @@ function renderWeather() {
       return `<button class="weather-card" data-condition="${c.id}" aria-pressed="${selected}" ${rally ? 'disabled' : ''}>
         <img src="${pictureOf(rally ? stageById(LEGS[i].stage) : stage, c, '-small')}" width="480" height="270" alt="" loading="lazy">
         <span class="weather-copy">${rally ? `<small>Leg ${i + 1} · ${stageById(LEGS[i].stage).name}</small>` : ''}<strong>${c.name}</strong><span>${note}</span></span>
-        ${driven && rally ? icon('check') : ''}
+        ${driven && rally ? icon('check') : ''}${!rally ? wonMedal(reverse, c.id) : ''}
       </button>`;
     })
     .join('');
@@ -586,13 +591,27 @@ function renderRecords() {
     (c) => `<article class="record"><img src="${pictureOf(choice.stage, c, '-small')}" width="480" height="270" alt="" loading="lazy"><strong>${c.name}</strong>${[false, true]
       .map((dir) => {
         const r = record(dir, c.id, choice.stage);
-        const won = r && medalFor(r.time, medalTimes(choice.stage.id, dir, c.id, r.car));
-        return `<div><span>${dir ? 'Reverse' : 'Forward'}</span><time>${won ? medal(won.id) : ''}${r ? stageTime(r.time) : '—'}</time>
-          <small>${r ? carById(r.car).name : 'No finish yet'}</small></div>`;
+        return `<button data-run="${c.id}" data-reverse="${dir}"><span>${dir ? 'Reverse' : 'Forward'}</span><time>${wonMedal(dir, c.id, choice.stage)}${r ? stageTime(r.time) : '—'}</time>
+          <small>${r ? carById(r.car).name : 'No finish yet'}</small></button>`;
       })
       .join('')}</article>`,
   ).join('');
 }
+
+// A record opens its stage in the hub, ready to drive again.
+$('records').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-run]');
+  if (!b) return;
+  mode = 'trial';
+  Object.assign(choice, { condition: conditionById(b.dataset.run), reverse: b.dataset.reverse === 'true' });
+  save('mode', mode);
+  save('condition', choice.condition.id);
+  save('reverse', choice.reverse);
+  renderStage();
+  renderGarage();
+  panel('stages');
+  $('start').focus();
+});
 
 // The run to chase: a saved best, a simulated crew on medal pace, or in a
 // rally the crew one place ahead.
