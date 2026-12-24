@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { ENCOUNTER_KINDS, ENCOUNTER_BUDGET, ENCOUNTER_BRIEFS, ACE_NAMES, BUSY_WAVES, sectorEncounters, encounterShips, encounterSummary } from '../encounters.js';
 import { FORMATION_KINDS, tacticalPlan, waveTactics } from '../tactics.js';
-import { sectorPlan, updateDirector, ENCOUNTER_WAVE, isDormant, PATHS } from '../waves.js';
+import { sectorPlan, updateDirector, launchEncounter, ENCOUNTER_WAVE, isDormant, PATHS } from '../waves.js';
 import { createCampaign, beginLevel, update, spawnEnemy, spawnFormation, killEnemy, damageEnemy, missionScrollSpeed, FORMATIONS, freshSalt, MAX_BOMBS } from '../sim.js';
 import { ROLES, HAZARD_ROLES, applyRole, PHANTOM_CYCLE, PHANTOM_VISIBLE, MINE_LIFETIME, roleScoreScale } from '../roles.js';
 import { serializeRun, restoreRun } from '../save-game.js';
@@ -266,6 +266,15 @@ check('tanks ride the terrain, burst flak near the pilot and never ram', () => {
   assert(flak > 0);
   const shield = pilot.shield; state.bullets = []; tank.fire = 99; tank.x = pilot.x; tank.y = pilot.y; update(state, 1 / 60, [{}]);
   assert.equal(pilot.shield, shield, 'an aircraft passes over a tank');
+});
+
+check('a carrier launches diving pairs until its bays are empty, and none once destroyed', () => {
+  const state = createCampaign(5, null, 'easy', 1); state.width = 1200; state.director.hold = true; state.enemies = [];
+  launchEncounter(state, spawnEnemy, { kind: 'carrier', size: 0, wave: 1 }, state.players[0]);
+  const carrier = state.enemies[0]; let launched = 0;
+  const fly = seconds => { for (let i = 0; i < seconds * 60; i++) { state.players[0].hurt = 1; update(state, 1 / 60, [{}]); for (const enemy of state.enemies) if (enemy.type === 0 && !enemy.dead) { launched++; assert.equal(enemy.ai, 'dive'); killEnemy(state, enemy); } } };
+  fly(6); assert(launched >= 2, `${launched} fighters`); fly(18); assert.equal(launched, 10);
+  carrier.mineBudget = 10; killEnemy(state, carrier); fly(8); assert.equal(launched, 10);
 });
 
 check('scheduled encounters launch inside the live budget across real sectors and survive a save', () => {

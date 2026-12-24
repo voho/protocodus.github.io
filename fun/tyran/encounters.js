@@ -4,7 +4,7 @@ import { normalizeLevel, environmentIndex, campaignCycle, combatTier } from './c
  * waves. Each campaign draws a different schedule from its salt, a retry or a
  * saved flight keeps the same one, and every encounter waits for room inside
  * the existing live-actor and hostile-projectile budgets. */
-export const ENCOUNTER_KINDS = Object.freeze(['convoy', 'bonusFlight', 'ambush', 'meteors', 'minefield', 'ace', 'phantoms', 'bombers', 'medics', 'armor']);
+export const ENCOUNTER_KINDS = Object.freeze(['convoy', 'bonusFlight', 'ambush', 'meteors', 'minefield', 'ace', 'phantoms', 'bombers', 'medics', 'armor', 'carrier']);
 // Live hulls the arena may hold when an encounter launches: the same ceiling
 // as the largest authored wave, so difficulty never changes actor counts.
 export const ENCOUNTER_BUDGET = 28;
@@ -21,6 +21,7 @@ export const ENCOUNTER_BRIEFS = Object.freeze({
   bombers: { kicker: 'Warning · bombers', title: 'Bomb run', detail: 'Slow bombs burst into rings. Do not linger below them.', label: 'Bombers' },
   medics: { kicker: 'Warning · repair ships', title: 'Field medics', detail: 'They repair nearby hulls. Priority targets.', label: 'Medics' },
   armor: { kicker: 'Warning · ground armor', title: 'Tank column', detail: 'Their flak bursts at your height. Keep moving and hit them early.', label: 'Tank column' },
+  carrier: { kicker: 'Warning · carrier', title: 'Carrier on station', detail: 'It launches fighters until it runs out or goes down. It has no guns.', label: 'Carrier' },
 });
 
 // Named aces: the flight report and the warning use the same roster.
@@ -31,7 +32,7 @@ const AFFINITY = Object.freeze({
   convoy: { tier: 0 }, bonusFlight: { tier: 0 }, ambush: { tier: 1 },
   meteors: { tier: 1, worlds: [4, 5, 6, 9] }, minefield: { tier: 2, worlds: [2, 4, 5, 9] },
   ace: { tier: 2 }, phantoms: { tier: 3, worlds: [7, 8, 9] }, bombers: { tier: 3 }, medics: { tier: 4 },
-  armor: { tier: 1, worlds: [1, 2, 5, 7] },
+  armor: { tier: 1, worlds: [1, 2, 5, 7] }, carrier: { tier: 5 },
 });
 // Waves that already carry a heavy scripted actor never host an encounter.
 export const BUSY_WAVES = new Set(['captor', 'midboss']);
@@ -59,6 +60,7 @@ export function encounterShips(kind, size = 0) {
     case 'bombers': return 2 + size;
     case 'medics': return 2;
     case 'armor': return 3 + size;
+    case 'carrier': return 1;
     default: return 0;
   }
 }

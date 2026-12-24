@@ -465,6 +465,9 @@ export function launchEncounter(s, spawn, encounter, pilot) {
   } else if (kind === 'medics') {
     const tactics = waveTactics(s.level, encounter.wave, s.salt || 0);
     for (const side of [-1, 1]) applyRole(stationShip(s, spawn, 6, s.width * (.5 + side * .24), 250 + (side > 0 ? 40 : 0), wave, tactics, { hold: 14, sway: 60, fire: 99 }), 'medic');
+  } else if (kind === 'carrier') {
+    const carrier = applyRole(stationShip(s, spawn, 8, s.width * (.5 - mirror * .22), 170, wave, waveTactics(s.level, encounter.wave, s.salt || 0), { hold: 24, sway: 90 }), 'carrier');
+    carrier.mineBudget = 10 + extra * 2;
   } else if (kind === 'armor') {
     for (let i = 0; i < 3 + extra; i++) {
       const tank = applyRole(spawn(s, 4, s.width * (.5 + mirror * (.3 - (i * .27) % .6)), -70 - i * 85), 'tank');

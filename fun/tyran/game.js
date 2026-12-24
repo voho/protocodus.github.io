@@ -1254,6 +1254,12 @@ function drawRoleMarker(e, x, y, palette) {
     ctx.save(); ctx.fillStyle = role === 'bomber' ? '#ff9a4b' : '#ffd35c'; ctx.globalAlpha = .9;
     for (let i = 0; i < count; i++) { ctx.beginPath(); ctx.arc(x + (i - (count - 1) / 2) * 7, y + r * 1.2 + 6, 2.5, 0, Math.PI * 2); ctx.fill(); }
     ctx.restore();
+  } else if (role === 'carrier') {
+    // Bay lights flash faster as the next pair is about to leave, and go out with the last one.
+    if (!(e.mineBudget > 0) || (!fx.reduced && Math.floor(clock * (e.dropTimer < .8 ? 12 : 3)) % 2)) return;
+    ctx.save(); ctx.globalCompositeOperation = 'screen'; ctx.fillStyle = '#ffb36b';
+    for (const side of [-1, 1]) for (const [size, alpha] of [[12, .25], [5, .95]]) { ctx.globalAlpha = alpha; ctx.beginPath(); ctx.arc(x + side * r * .7, y + r * .3, size, 0, Math.PI * 2); ctx.fill(); }
+    ctx.restore();
   } else if (role === 'convoy') {
     ctx.save(); ctx.fillStyle = '#ffd35c'; ctx.globalAlpha = .9;
     ctx.beginPath(); ctx.moveTo(x, top - 7); ctx.lineTo(x + 6, top); ctx.lineTo(x, top + 7); ctx.lineTo(x - 6, top); ctx.closePath(); ctx.fill(); ctx.restore();
@@ -1643,7 +1649,7 @@ function frame(time) {
     }
     renderAlpha = scene === 'playing' ? clamp(accumulator / STEP, 0, 1) : 1;
     perf.updateMs += (performance.now() - started - perf.updateMs) * .05;
-    for (const e of state.enemies) if ((e.boss || e.role === 'midboss') && !e.dead) fx.smoulder(e, dt);
+    for (const e of state.enemies) if ((e.boss || e.role === 'midboss' || e.role === 'carrier') && !e.dead) fx.smoulder(e, dt);
     fx.update(dt); feedback.update(dt);
     if (elapsed > .006) {
       fastestFrame = Math.min(fastestFrame, elapsed * 1000);

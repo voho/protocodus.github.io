@@ -815,6 +815,17 @@ function updateRole(s, e, dt) {
       applyRole(mine, 'mine', { driftX: rand(-24, 24) });
       mine.wave = ENCOUNTER_WAVE; mine.ai = 'drift';
     }
+  } else if (role === 'carrier') {
+    // Fighters leave in pairs, one from each bay, and dive at the pilot.
+    e.dropTimer -= dt;
+    const pilot = s.players.find(p => p.alive);
+    if (e.dropTimer <= 0 && e.mineBudget > 0 && e.ai === 'station' && e.y > 40 && pilot && s.enemies.length < 40) {
+      e.dropTimer = 3.4; e.mineBudget -= 2;
+      for (const side of [-1, 1]) {
+        const fighter = spawnEnemy(s, 0, e.x + side * e.radius * .7, e.y + e.radius * .3);
+        fighter.wave = ENCOUNTER_WAVE; startDive(s, fighter, pilot); fighter.returnToHive = false;
+      }
+    }
   } else if (role === 'mine' && e.age > MINE_LIFETIME) {
     e.gone = true;
     s.events.push({ type: 'blast', x: e.x, y: e.y, size: 12, color: '#ff8b78' });
@@ -1418,6 +1429,7 @@ export function killEnemy(s, e, cause = 'shot') {
   }
   if (e.role === 'splitter' && cause !== 'clear') splitEnemy(s, e);
   if (e.formation && formationLeader(e.formation.kind, e.formationIndex) && !s.bossDefeated) breakFormation(s, e.formation, e);
+  if (e.role === 'carrier') s.pickups.push({ x: e.x, y: e.y, age: 0, kind: 'power', value: 0 });
   if (e.role === 'convoy') s.pickups.push({ x: e.x, y: e.y, age: 0, kind: 'credit', value: Math.round(110 * cycleScale(s.level, .3)) });
   if (e.role === 'ace') {
     const pilot = s.players[0];

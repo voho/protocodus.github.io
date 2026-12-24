@@ -762,7 +762,10 @@ export class WorldRenderer {
     }
     const out=existing||this.takeStrip(this.stripPool),area=bounds||{x:0,y:0,width,height:TILE};
     this.ground.bake(out,-MARGIN,row*TILE,this.detailScale,area.x,area.y,area.width,area.height);
-    for(let sourceRow=row-1;sourceRow<=row+1;sourceRow++)this.paintGroundScenery(out,row,sourceRow,bounds);
+    // Strips are built ahead of the view, so a sprite's first upload can wait for the frame loop's check.
+    const deferred=this.gpu.deferChecks;this.gpu.deferChecks=true;
+    try{for(let sourceRow=row-1;sourceRow<=row+1;sourceRow++)this.paintGroundScenery(out,row,sourceRow,bounds);}
+    finally{this.gpu.deferChecks=deferred;}
     this.sceneryDirty.delete(row);this.sceneryLayers[0].set(row,out);return out;
   }
   getGroundDetails(row) {
