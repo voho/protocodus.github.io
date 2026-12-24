@@ -34,6 +34,7 @@ export function createInput(canvas, state, { isFlying, onPause, onResume }, env 
   let mode = 'cursor';
 
   const engage = () => {
+    if (state.usingTouch) return;
     if (!canvas.requestPointerLock || locked()) return;
     const plain = () => { try { canvas.requestPointerLock()?.catch?.(() => {}); } catch { /* cursor mode */ } };
     try {

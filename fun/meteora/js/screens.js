@@ -9,7 +9,7 @@
    Settings persist in localStorage under `meteora.settings`. Every access
    is wrapped: private browsing or a full quota just means the defaults. */
 
-import { KEY_GUIDE, PAD_GUIDE, capOf, capsFor } from './keys.js';
+import { KEY_GUIDE, PAD_GUIDE, capOf, capsFor, touchGuide } from './keys.js';
 import { ACTIONS, DEFAULT_KEYS, keysOf } from './controls.js';
 import { CLASSES, HULLS } from './catalog.js';
 import { PRIMARIES, PLAYER_SECONDARIES, REACTORS, SECONDARIES, assess, bankCount, matchesRecommendation, normalizeLoadout, ratings } from './loadout.js';
@@ -77,10 +77,10 @@ const medal = (kind, big = false) => kind ? `<i class="medal ${kind}${big ? ' bi
 
 /* ---------- keys ---------- */
 
-function renderKeys(container, keys) {
+function renderKeys(container, keys, touch) {
   const doc = container.ownerDocument;
   container.textContent = '';
-  for (const group of [...KEY_GUIDE, PAD_GUIDE]) {
+  for (const group of touch ? touchGuide() : [...KEY_GUIDE, PAD_GUIDE]) {
     const list = el(doc, 'ul');
     for (const item of group.items) {
       const caps = el(doc, 'span', { class: 'caps' }, capsFor(item, keys).map(cap => el(doc, 'kbd', { class: cap.length > 1 ? 'wide' : '', text: cap })));
@@ -94,7 +94,8 @@ function renderKeys(container, keys) {
 
 export function createScreens(root, settings, handlers) {
   const doc = root;
-  const refreshKeys = () => { for (const container of root.querySelectorAll('[data-keys]')) renderKeys(container, keysOf(settings)); };
+  let touch = false;
+  const refreshKeys = () => { for (const container of root.querySelectorAll('[data-keys]')) renderKeys(container, keysOf(settings), touch); };
   refreshKeys();
   const screens = Object.fromEntries([...root.querySelectorAll('[data-screen]')].map(e => [e.dataset.screen, e]));
   const $ = sel => root.querySelector(sel);
@@ -170,6 +171,7 @@ export function createScreens(root, settings, handlers) {
             ['stick', 'Stick', 'The cursor stays where you leave it'],
           ], 'direct'),
           toggle('rumble', 'Gamepad rumble', 'The pad shakes with hits, blasts and the afterburner', v => v !== false),
+          toggle('autofire', 'Guns fire by themselves on a touch screen', 'While the crosshair is close to a target in range', v => v !== false),
           toggle('invertPitch', 'Invert up / down', 'Mouse up pitches the nose down')),
       );
       // Keys: click one, then press the key it should be. A key already in
@@ -223,6 +225,7 @@ export function createScreens(root, settings, handlers) {
 
   const api = {
     get current() { return current; },
+    setTouch(on) { touch = on; refreshKeys(); },
     show(name, { remember = true } = {}) {
       cancelRebind?.();
       if (remember && current && current !== name && name) back.push(current);

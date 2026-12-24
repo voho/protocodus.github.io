@@ -47,7 +47,7 @@ const distanceText = d => (d >= 1000 ? `${(d / 1000).toFixed(2)} km` : `${Math.r
 
 export function createHud(canvas) {
   const ctx = canvas.getContext('2d');
-  let w = 0, h = 0, dpr = 1, ui = 1, size = 1, time = 0;
+  let w = 0, h = 0, dpr = 1, ui = 1, size = 1, time = 0, touch = false;
   const v = new THREE.Vector3(), forwardV = new THREE.Vector3(), inv = new THREE.Quaternion();
   const callouts = [], popups = [], marks = [], hurts = [];
   let streak = null, banner = null, lastHull = null;
@@ -66,6 +66,9 @@ export function createHud(canvas) {
     ui = Math.max(1.1, Math.min(1.7, Math.min(cw / 1066, ch / 666)));
     // Larger only as far as the panels along the bottom still fit side by side.
     ui = size < 1 ? ui * size : Math.max(ui, Math.min(ui * size, cw / 1060));
+    // Round the thumbs (`setTouch`) everything has its own place, and the
+    // touch buttons are laid out in the same units.
+    if (touch) { ui = Math.min(1.7, ch / 470, cw / 980); document.documentElement.style.setProperty('--u', `${ui}px`); }
     w = cw / ui; h = ch / ui;
   };
 
@@ -80,6 +83,16 @@ export function createHud(canvas) {
       on: !behind && Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1,
     };
   };
+  /* With touch controls the bottom corners belong to the thumbs: the radar
+     and the target share the middle, the ship's state goes to the top
+     right beside the pause button, and speed is on the throttle slider. */
+  const radarAt = () => {
+    const R = touch ? 58 : Math.min(88, Math.max(58, h * 0.09));
+    if (touch) return [R, w / 2 - 168, h - R - 24];
+    return w >= 1000 ? [R, 238 + R, h - R - 24] : [R, 16 + R, h - 170 - R - 18];
+  };
+  const targetAt = () => (touch ? [w / 2 - 98, 296] : [w / 2 - Math.min(340, w - 520) / 2, Math.min(340, w - 520)]);
+  const shipAt = () => (touch ? [w - 292, 28] : [w - 228, h - 150]);
   const pixelsFor = (camera, radius, depth) => radius / Math.max(depth, 1) * (h / 2) / Math.tan(camera.fov * Math.PI / 360);
 
   // Text widths, by font and text: the same few dozen strings are measured
@@ -402,9 +415,7 @@ export function createHud(canvas) {
   function radar(world, view) {
     // Beside the speed panel on a wide screen, above it on a narrow one:
     // never over the ship the chase camera is looking past.
-    const R = Math.min(88, Math.max(58, h * 0.09));
-    const wide = w >= 1000;
-    const cx = wide ? 238 + R : 16 + R, cy = wide ? h - R - 24 : h - 170 - R - 18;
+    const [R, cx, cy] = radarAt();
     ctx.fillStyle = 'rgba(6, 12, 20, 0.5)';
     ctx.beginPath(); ctx.arc(cx, cy, R + 4, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = 'rgba(127, 216, 255, 0.22)'; ctx.lineWidth = 1;
@@ -559,9 +570,11 @@ export function createHud(canvas) {
 
   function escorts(world) {
     const list = world.entities.filter(e => e.alive && e.team === 0 && e !== world.player && (e.tags.has('objective') || e.tags.has('convoy')) && !e.departed).slice(0, 7);
+    // There is room for two above the buttons: the two worst off.
+    if (touch) list.sort((a, b) => a.hull / a.maxHull - b.hull / b.maxHull).splice(2);
     if (!list.length) return;
-    const width = 210, x = w - width - 18;
-    let y = 22;
+    const width = 210, x = touch ? shipAt()[0] - 2 : w - width - 18;
+    let y = touch ? 194 : 22;
     panel(x - 8, y - 12, width + 16, 20 + list.length * 30);
     panels.push([x - 8, y - 12, x + width + 8, y + 8 + list.length * 30]);
     text('PROTECT', x, y + 2, 11, GREEN, 'left', 600);
@@ -623,7 +636,7 @@ export function createHud(canvas) {
 
   function shipPanel(world) {
     const p = world.player;
-    const x1 = w - 228, y0 = h - 150;
+    const [x1, y0] = shipAt();
     panel(x1 - 12, y0 - 18, 232, 168);
     // Shields by quadrant around a small ship.
     const cx = x1 + 34, cy = y0 + 36, R = 26;
@@ -687,15 +700,16 @@ export function createHud(canvas) {
   /* The Well: how far, how hard it pulls against what the engines can do,
      and — before it is too late — where nothing climbs back out. Above the
      speed panel. */
+  // Over the speed panel; on a narrow screen the radar is there, so over the
+  // ship panel instead; over the target with touch controls.
+  const wellAt = () => (touch ? [w / 2 - 86, h - 214] : w >= 1000 ? [28, h - 208] : [w - 228, h - 228]);
   function wellGauge(world) {
     const well = world.well;
     if (!well) return;
     const p = world.player, ship = p.ship;
     const r = well.distance(ship.pos), pull = well.accel(ship.pos, [0, 0, 0]);
     const thrust = ship.stats.accel.forward, burn = thrust + ship.stats.accel.boost;
-    // Over the speed panel; on a narrow screen the radar is there, so over
-    // the ship panel instead.
-    const x0 = w >= 1000 ? 28 : w - 228, y0 = w >= 1000 ? h - 208 : h - 228;
+    const [x0, y0] = wellAt();
     panel(x0 - 12, y0 - 18, 214, 62);
     panels.push([x0 - 12, y0 - 18, x0 + 202, y0 + 44]);
     const fall = pull >= burn, heavy = pull >= thrust, strong = pull >= thrust * 0.5;
@@ -722,9 +736,9 @@ export function createHud(canvas) {
      subsystem picked out on it. */
   let viewRect = null;
   function targetPanel(world, target, range) {
-    const W = Math.min(340, w - 520), H = 104;
+    const [x, W] = targetAt(), H = 104;
     if (!target || W < 250) return;
-    const x = w / 2 - W / 2, y = h - H - 12;
+    const y = h - H - 12;
     const colour = teamColour(target), dim = teamColour(target, true);
     panel(x, y, W, H);
     // The team's colour at the corners.
@@ -782,7 +796,7 @@ export function createHud(canvas) {
     // Lit, it burns in from both ends.
     if (lit) ctx.fillRect(x + W * (1 - f) / 2, y, W * f, 4); else ctx.fillRect(x, y, W * f, 4);
     if (lit) shadowed(() => text('LANTERN LIT', w / 2, y - 11, 12, LAMP, 'center', 700));
-    else if (ready) { if (time % 0.8 < 0.6) shadowed(() => text(`LANTERN READY · ${key('lantern')}`, w / 2, y - 11, 12, LAMP, 'center', 700)); }
+    else if (ready && !touch) { if (time % 0.8 < 0.6) shadowed(() => text(`LANTERN READY · ${key('lantern')}`, w / 2, y - 11, 12, LAMP, 'center', 700)); }
     else text('LANTERN', w / 2, y - 10, 9, DIM, 'center', 600);
   }
 
@@ -896,7 +910,7 @@ export function createHud(canvas) {
     const words = [];
     for (const piece of s.split(/(\{\w+\})/)) {
       const m = /^\{(\w+)\}$/.exec(piece);
-      if (m && (MOUSE[m[1]] || keys[m[1]])) { words.push({ text: MOUSE[m[1]] ?? key(m[1]), cap: true }); continue; }
+      if (m && (MOUSE[m[1]] || keys[m[1]])) { words.push({ text: keys[m[1]] ? key(m[1]) : MOUSE[m[1]], cap: true }); continue; }
       for (const t of piece.split(/(\s+)/)) if (t) words.push({ text: t, space: /^\s+$/.test(t) });
     }
     for (const word of words) {
@@ -952,13 +966,17 @@ export function createHud(canvas) {
     ctx.globalAlpha = 1;
   }
 
-  function centreText(dt) {
+  function centreText(dt, plan) {
+    // A long callout reaches over the radio: then they all start below it.
+    ctx.font = `600 17px ${FONT}`;
+    const left = w / 2 - Math.max(0, ...callouts.map(c => measure(c.message))) / 2, last = plan.at(-1);
+    const top = last && left < last.x + last.width ? Math.max(h * 0.24, last.y + last.tall * 17 + 28) : h * 0.24;
     for (let i = callouts.length - 1; i >= 0; i--) {
       const c = callouts[i];
       c.age += dt;
       if (c.age > 3) { callouts.splice(i, 1); continue; }
       const a = Math.min(1, c.age * 4) * Math.min(1, (3 - c.age) * 2);
-      shadowed(() => text(c.message, w / 2, h * 0.24 + i * 26, 17, c.colour ? c.colour.replace('A', a) : `rgba(233, 237, 243, ${a})`, 'center', 600));
+      shadowed(() => text(c.message, w / 2, top + i * 26, 17, c.colour ? c.colour.replace('A', a) : `rgba(233, 237, 243, ${a})`, 'center', 600));
     }
     if (banner) {
       banner.age += dt;
@@ -1031,6 +1049,7 @@ export function createHud(canvas) {
     setSize(k) { if (k !== size) { size = k; resize(); } },
     get targetViewRect() { return viewRect; },
     setKeys(k) { keys = k; },
+    setTouch(on) { touch = on; resize(); },
     draw(world, camera, view, dt) {
       if (!w) resize();
       time += dt;
@@ -1053,13 +1072,14 @@ export function createHud(canvas) {
       viewRect = null;
       if (instruments) {
         // The fixed panels along the bottom, claimed before the arrows.
-        const R = Math.min(88, Math.max(58, h * 0.09)), wide = w >= 1000;
-        panels.push([16, h - 150, 230, h], [w - 240, h - 168, w - 8, h]);
-        panels.push(wide ? [234, h - 2 * R - 32, 242 + 2 * R + 8, h] : [12, h - 2 * R - 200, 2 * R + 24, h - 160]);
-        const count = wingRoster(world).length;
+        const [R, rx, ry] = radarAt(), [tx, tw] = targetAt(), [sx, sy] = shipAt();
+        panels.push([rx - R - 4, ry - R - 8, rx + R + 8, ry + R + 24], [sx - 12, sy - 18, sx + 220, sy + 150]);
+        // The thumbs' corners, or the speed panel.
+        panels.push(...(touch ? [[0, h - 290, 70, h], [w - 290, h - 200, w, h]] : [[16, h - 150, 230, h]]));
+        const count = touch ? 0 : wingRoster(world).length;
         if (count) { const top = wingTop(world, count); panels.push([16, top - 18, 230, top + 10 + count * 29]); }
-        if (world.well) panels.push(wide ? [16, h - 226, 230, h - 164] : [w - 240, h - 246, w - 26, h - 184]);
-        if (target && Math.min(340, w - 520) >= 250) panels.push([w / 2 - 170, h - 116, w / 2 + 170, h - 12]);
+        if (world.well) { const [x, y] = wellAt(); panels.push([x - 12, y - 18, x + 202, y + 44]); }
+        if (target && tw >= 250) panels.push([tx, h - 116, tx + tw, h - 12]);
       }
       // The directives (and under them the radio) first, so the arrows know
       // where they end.
@@ -1085,7 +1105,7 @@ export function createHud(canvas) {
         }
         feedback(world, camera, view, dt);
         radar(world, view);
-        flightPanel(world);
+        if (!touch) flightPanel(world);
         wellGauge(world);
         shipPanel(world);
         targetPanel(world, target, range);
@@ -1106,7 +1126,7 @@ export function createHud(canvas) {
         ctx.fillRect(0, h - bar, w, bar);
       }
       radio(chatter);
-      centreText(dt);
+      centreText(dt, chatter);
     },
   };
 }

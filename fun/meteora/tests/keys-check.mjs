@@ -3,7 +3,8 @@
 // keys come from different modules; this keeps them describing the same
 // keyboard, and checks that a rebound key prints as itself.
 import { test, run, assert } from './harness.mjs';
-import { KEY_GUIDE, PAD_GUIDE, capOf, capsFor } from '../js/keys.js';
+import { KEY_GUIDE, PAD_GUIDE, TOUCH_NAMES, capOf, capsFor, touchGuide } from '../js/keys.js';
+import { TRAY, stickCursor } from '../js/touch.js';
 import { ACTIONS, DEFAULT_KEYS, createControlState, keyDown, readInput, rebind } from '../js/controls.js';
 
 const guided = KEY_GUIDE.flatMap(group => group.items.flatMap(item => item.actions ?? []));
@@ -48,5 +49,25 @@ test('every entry has a label and a printable cap per key', () => {
 test('the guide explains the mouse: aim, cannons, missiles and the Lantern', () => {
   const mouse = KEY_GUIDE.flatMap(group => group.items).filter(item => item.mouse).map(item => item.mouse);
   assert.deepEqual(mouse.sort(), ['aim', 'left', 'middle', 'right']);
+});
+test('a touch screen has a name for every action, and the ones without a button of their own are in the tray', () => {
+  for (const [action] of ACTIONS) {
+    assert.ok(TOUCH_NAMES[action], action);
+    assert.equal(TRAY.includes(action), TOUCH_NAMES[action].startsWith('···'), action);
+  }
+  for (const group of touchGuide()) for (const item of group.items) assert.ok(item.caps.length && item.caps.every(Boolean), item.label);
+});
+test('the thumb stick rests in the middle, is fine near it and reaches the edge', () => {
+  assert.deepEqual(stickCursor(0, 0), [0, 0]);
+  assert.deepEqual(stickCursor(2, 1), [0, 0]);
+  const [half] = stickCursor(31, 0), [full, y] = stickCursor(200, 0);
+  assert.ok(half > 0.2 && half < 0.45, `half way: ${half}`);
+  assert.ok(Math.abs(full - 1) < 1e-9 && y === 0);
+});
+test('a throttle set outright is used once', () => {
+  const s = createControlState({});
+  s.throttleSet = 0.4;
+  assert.equal(readInput(s, 1 / 60).throttleSet, 0.4);
+  assert.equal(readInput(s, 1 / 60).throttleSet, null);
 });
 await run();

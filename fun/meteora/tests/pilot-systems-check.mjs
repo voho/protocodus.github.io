@@ -15,6 +15,7 @@ import { ELITES } from '../js/elites.js';
 import { SECTORS, inSector } from '../js/sectors.js';
 import { freshProgress, recordRun } from '../js/campaign.js';
 import { CONTRACTS, payContract } from '../js/contracts.js';
+import { assist, shouldFire } from '../js/assist.js';
 import { LANCE } from '../js/lancer.js';
 import { STEP } from '../js/config.js';
 import { LIFE, SALVAGE, dropSalvage } from '../js/salvage.js';
@@ -219,6 +220,24 @@ test('a Lancer hits what holds its course and misses what breaks once the line h
   const still = duel(false), away = duel(true);
   assert.equal(still.shots, 1); assert.ok(still.hurt > 5, `holding course: ${still.hurt}`);
   assert.equal(away.shots, 1); assert.equal(away.hurt, 0);
+});
+test('aim help points the guns at the lead only near it, and holds fire out of reach or hot', () => {
+  const w = open(), s = w.player.ship, f = forward([0, 0, 0], s);
+  const ahead = (d, side = 0) => s.pos.map((c, k) => c + f[k] * d + (k === 1 ? side : 0));
+  const foe = spawn(w, 'thorn', { team: 1, pos: ahead(600), forward: f });
+  foe.ship.vel = [0, 40, 0];
+  w.target = foe;
+  const aid = assist(w, ahead(600, 20));
+  assert.ok(aid.point[1] > foe.ship.pos[1] + 5, 'it leads');
+  assert.ok(shouldFire(w, aid));
+  assert.equal(assist(w, ahead(600, 300)), null, 'nowhere near the crosshair');
+  w.player.gun.heat = w.player.gun.params.lockAt;
+  assert.ok(!shouldFire(w, aid), 'hot guns rest');
+  w.player.gun.heat = 0;
+  foe.ship.pos = ahead(6000);
+  assert.ok(!shouldFire(w, assist(w, ahead(600))), 'out of reach');
+  foe.team = 0;
+  assert.equal(assist(w, ahead(600)), null, 'a friend');
 });
 test('a Talon drops flares against the player\'s missile on Veteran and not on Pilot', () => {
   const used = difficulty => {

@@ -41,6 +41,9 @@ import { createModelLibrary } from './models.js';
 import { createAir, createFieldRender } from './field-render.js';
 import { createChaseCamera } from './camera.js';
 import { createInput } from './input.js';
+import { createTouch } from './touch.js';
+import { TOUCH_NAMES } from './keys.js';
+import { assist, shouldFire } from './assist.js';
 import { createScreens, loadSettings } from './screens.js';
 import { createSky } from './sky.js';
 import { createTargetView } from './target-view.js';
@@ -99,7 +102,7 @@ let storage = null;
 try { storage = window.localStorage; } catch { /* nothing is kept */ }
 let progress = loadProgress(storage);
 
-let world, renderer, scene, camera, chase, fieldRender = null, library, sky, glow, smoke, fx, plumes, projectiles, hud, engineLight, input, resolution;
+let world, renderer, scene, camera, chase, fieldRender = null, library, sky, glow, smoke, fx, plumes, projectiles, hud, engineLight, input, touch, resolution;
 let folds, shields, pilotFx, entities, wrecks, bloom = null, fill, dust, haze, trails, warmup, hangar = null, hangarStage = null, photo, cockpit;
 // The place's look (environments.js) and the lights it sets.
 let look = null, lookKey = null, sunLight, hemiLight, ambientLight, holeLight;
@@ -144,7 +147,7 @@ const screens = createScreens(document, settings, {
   click: () => { audio?.start(); music?.start(); audio?.ui('click'); },
   hover: () => audio?.ui('hover'),
   retry: () => location.reload(),
-  settingsChanged: s => { audio?.setVolume(s.volume); music?.setVolume(s.music); rebind(controlState); hud?.setKeys(keysOf(s)); applyGraphics(); },
+  settingsChanged: s => { audio?.setVolume(s.volume); music?.setVolume(s.music); rebind(controlState); showKeys(); applyGraphics(); },
   screenBack: name => { if (name === 'start') toMenu(); },
   continue: () => openBriefing(nextMission(progress)),
   newCampaign: () => {
@@ -176,9 +179,9 @@ const screens = createScreens(document, settings, {
   stagePrev: () => readStage(screens.briefingStage(-1)),
   stageNext: () => readStage(screens.briefingStage(1)),
   hangar: () => openHangar(currentMission),
-  launchMission: () => launch(hangarMission ?? currentMission, hangarLoadout ?? loadoutFor(progress, currentMission)),
+  launchMission: () => { touch?.fill(); launch(hangarMission ?? currentMission, hangarLoadout ?? loadoutFor(progress, currentMission)); },
   useRecommended: () => { if (hangarMission) refreshHangar({ ...hangarMission.recommend }); },
-  resume: () => resume(),
+  resume: () => { touch?.fill(); resume(); },
   takeUpgrade: button => choose(button.dataset.upgrade),
   photo: () => { const v = entities.view(world.player.id)?.root; if (v) { photo.open(v.position); screens.show('photo', { remember: false }); } },
   savePhoto: () => photo.save(),
@@ -230,6 +233,9 @@ function probeGL() {
     return { hdr };
   } catch { return null; }
 }
+
+// What the HUD calls each control: the player's keys, or the touch buttons.
+const showKeys = () => hud?.setKeys(controlState.usingTouch ? TOUCH_NAMES : keysOf(settings));
 
 const QUALITY_CAP = { sharp: 1.5, balanced: 1, fast: 0.75 };
 function applyGraphics() {
@@ -341,7 +347,7 @@ async function boot() {
   hud = createHud(hudCanvas);
   hud.setSize(settings.hudSize ?? 1);
   targetView = createTargetView(targetCanvas, library, { exposure: EXPOSURE, pause: nextPaint });
-  hud.setKeys(keysOf(settings));
+  showKeys();
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   // Shadows fade out toward the edge of the map: a big rock's would end in
@@ -362,6 +368,11 @@ async function boot() {
     isFlying: () => mode === 'flight' && world.state === 'flying' && !paused,
     onPause: () => pause(),
     onResume: () => { if (photo.on) closePhoto(); else if (paused && !drafting) resume(); },
+  });
+  if (!AUTOPILOT) touch = createTouch(document, controlState, {
+    isFlying: () => mode === 'flight' && world.state === 'flying' && !paused,
+    onPause: () => pause(),
+    onChange: on => { hud.setTouch(on); screens.setTouch(on); showKeys(); },
   });
   window.addEventListener('keydown', e => {
     const k = drafting ? ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code) : -1;
@@ -1169,9 +1180,11 @@ function trackMissionEnd() {
 
 function tick(dt) {
   if (!AUTOPILOT) input.pollPad();
+  if (touch?.upright) pause();
   const flight = mode === 'flight';
   const flying = flight && world.state === 'flying' && !paused;
   document.body.classList.toggle('flying', flying);
+  touch?.update(world, flying);
   // Slow motion after a capital kill, easing back.
   if (slowmo > 0) { slowmo = Math.max(0, slowmo - dt); world.timeScale = 0.35 + 0.65 * (1 - Math.min(1, slowmo / 0.6) ** 2); }
   else world.timeScale = 1;
@@ -1186,6 +1199,11 @@ function tick(dt) {
   if (flying) {
     controls = AUTOPILOT ? autopilot(world.time) : DEBUG && debugPilot ? debugPilot(world, dt * world.timeScale) : readInput(controlState, dt);
     if (controls.cursor) controls.aimPoint = aimPointFor(controls.cursor);
+    if (controlState.usingTouch || controlState.usingPad) {
+      const aid = assist(world, controls.aimPoint);
+      controls.gunPoint = aid?.point;
+      if (controlState.usingTouch && settings.autofire !== false) controls.fire ||= shouldFire(world, aid);
+    }
     if (controls.toggleCamera) chase.toggle();
     // A fresh press half a second into a cutaway cuts back to the fighter.
     if (chase.inCutaway && chase.cutawayAge > 0.5 && controlState.anyPress) chase.skipCutaway();
@@ -1312,7 +1330,7 @@ function tick(dt) {
   if (flight && !drafting && !photo.on && (world.state === 'flying' || world.state === 'dead') && playerObject) {
     hud.draw(world, camera, {
       position: playerObject.position, quaternion: playerObject.quaternion,
-      cursor: lastControls.cursor, aimPoint: lastControls.aimPoint, cinematic: chase.cinematic, closing: chase.inOutro,
+      cursor: lastControls.cursor, aimPoint: lastControls.gunPoint ?? lastControls.aimPoint, cinematic: chase.cinematic, closing: chase.inOutro,
     }, paused ? 0 : dt);
   } else hud.clear();
   const rect = hud.targetViewRect;

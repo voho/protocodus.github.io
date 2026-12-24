@@ -39,7 +39,8 @@
    gives the other buttons a second meaning (PAD_SHIFTED): with RB it lights
    the Lantern, with X and Y it picks the next subsystem and nav point, with
    the d-pad it sends the reactor's power somewhere.
-   Mouse and keyboard keep working beside it.
+   Mouse and keyboard keep working beside it. A touch screen has a stick and
+   buttons of its own (touch.js), which write into the same state.
 
    Every key is bound to an action (`DEFAULT_KEYS`, overridden by the
    player's own in settings.keys; `rebind` takes a change in); held and
@@ -75,7 +76,7 @@ export const DEFAULT_KEYS = Object.freeze({
   drift: 'ShiftLeft', flares: 'KeyH', lantern: 'Digit4', powerGuns: 'Digit5', powerEngines: 'Digit6', powerShields: 'Digit7',
 });
 // Held for as long as the key is down; the rest act once per press.
-const HELD = new Set(['aimLeft', 'aimRight', 'aimUp', 'aimDown', 'guns', 'faster', 'slower', 'strafeLeft', 'strafeRight', 'rollLeft', 'rollRight', 'boost', 'drift']);
+export const HELD = new Set(['aimLeft', 'aimRight', 'aimUp', 'aimDown', 'guns', 'faster', 'slower', 'strafeLeft', 'strafeRight', 'rollLeft', 'rollRight', 'boost', 'drift']);
 export const ONCE = ACTIONS.map(([a]) => a).filter(a => !HELD.has(a) && a !== 'ordnance');
 /* The player's keys: the defaults with their own choices on top. */
 export function keysOf(settings) {
@@ -110,7 +111,9 @@ export function createControlState(settings) {
     // anyPress: some key, button or click went down since the last frame.
     settings, held: new Set(), pressed: new Set(), byCode: new Map(), anyPress: false,
     // Whether the pad, not the mouse, was the last thing touched.
-    usingPad: false,
+    usingPad: false, usingTouch: false,
+    // A throttle set outright (the touch slider) rather than nudged.
+    throttleSet: null,
     mouse: { left: false, right: false }, cursor: [0, 0], keyboardAiming: false, rollHeld: 0, moved: 0,
     pad: { roll: 0, throttle: 0, fire: false, boost: false, drift: false, aiming: false, prev: [] },
   };
@@ -199,7 +202,7 @@ export function dropAll(state) {
   state.mouse.left = false;
   state.mouse.right = false;
   state.cursor[0] = 0; state.cursor[1] = 0;
-  state.rollHeld = 0; state.keyboardAiming = false;
+  state.rollHeld = 0; state.keyboardAiming = false; state.throttleSet = null;
   Object.assign(state.pad, { roll: 0, throttle: 0, fire: false, boost: false, drift: false, aiming: false });
 }
 
@@ -234,12 +237,13 @@ export function readInput(state, dt) {
     pitch: 0, yaw: 0, roll, lift: 0,
     strafe: axis(state, 'strafeRight', 'strafeLeft'),
     throttleDelta: clamp1(axis(state, 'faster', 'slower') + state.pad.throttle),
-    throttleSet: null, throttleZero: false, toggleFA: false,
+    throttleSet: state.throttleSet, throttleZero: false, toggleFA: false,
     boost: state.held.has('boost') || state.pad.boost,
     drift: state.held.has('drift') || state.pad.drift,
     fire: state.held.has('guns') || state.mouse.left || state.pad.fire,
     missile: take('missile'),
   };
+  state.throttleSet = null;
   for (const action of ONCE) out[action] = take(action);
   return out;
 }

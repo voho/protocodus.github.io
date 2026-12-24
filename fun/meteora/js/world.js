@@ -507,7 +507,7 @@ function playerStep(world, input, dt) {
     if (!world.target) autoTarget(world);
     if (world.targetSub && !world.targetSub.alive) world.targetSub = null;
     if (input.toggleSpeedLock) world.speedLock = !world.speedLock && !!world.target;
-    if (input.throttleDelta || input.throttleZero || !world.target) world.speedLock = false;
+    if (input.throttleDelta || input.throttleSet != null || input.throttleZero || !world.target) world.speedLock = false;
     controls = Object.assign(scratch.controls, input);
     controls.speedSet = world.speedLock ? len(world.target.ship.vel) : (input.speedSet ?? null);
     if (input.aimPoint) aimCommands(p.ship, sub(scratch.aim, input.aimPoint, p.ship.pos), controls);
@@ -539,10 +539,12 @@ function playerStep(world, input, dt) {
     const muzzles = hardpoints(p.model).muzzles;
     const muzzle = muzzles[p.gun.muzzle % muzzles.length];
     let aim = null;
-    if (input.aimPoint) {
+    // The guns may be aimed apart from the ship (assist.js).
+    const at = input.gunPoint ?? input.aimPoint;
+    if (at) {
       const from = qRotate(scratch.from, p.ship.q, muzzle.pos);
       for (let k = 0; k < 3; k++) from[k] += p.ship.pos[k];
-      aim = sub(from, input.aimPoint, from);
+      aim = sub(from, at, from);
     }
     const G = p.gun.params, pellets = G.pellets ?? 1;
     const shoot = from => {

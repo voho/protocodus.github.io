@@ -116,6 +116,16 @@ with X and Y it picks the next subsystem and nav point, with the d-pad it
 moves the power. In the menus the d-pad moves between
 the buttons, A presses and B goes back.
 
+On a phone or a tablet, held on its side, the controls are on the screen:
+the left thumb steers from wherever it lands, the slider on the left edge
+is the throttle, and the right thumb has the guns, the missiles, the
+afterburner, drift, flares and the next target. Everything else is under
+**···**, and the Lantern puts up its own button when it is full. The guns
+fire by themselves while the crosshair is close to a target in range
+(a setting). With a thumb or a gamepad the guns also swing the last few
+degrees to the lead marker (`js/assist.js`); the ship itself still only
+goes where it is steered.
+
 Settings hold the mouse sensitivity, the field of view, the HUD's size, the
 gamepad's rumble, the steering
 style — **Direct** (the crosshair drifts back to the centre when the mouse

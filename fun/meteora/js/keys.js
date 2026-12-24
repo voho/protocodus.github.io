@@ -70,12 +70,30 @@ export const KEY_GUIDE = [
       { actions: ['powerGuns', 'powerEngines', 'powerShields'], label: 'Power to guns / engines / shields' },
       { actions: ['repair'], label: 'Call a Tender (below half hull)' },
       { actions: ['wingAttack', 'wingCover', 'wingForm'], label: 'Wing: attack / cover / form up' },
-      { caps: ['Esc'], label: 'Pause' },
+      { caps: ['Esc'], touch: ['❚❚'], label: 'Pause' },
     ],
   },
 ];
 /* The caps a guide row shows with the player's keys. */
 export const capsFor = (item, keys = DEFAULT_KEYS) => item.caps ?? item.actions.map(a => capOf(keys[a]));
+
+/* What each action is called on a touch screen (touch.js): the word on its
+   button, "···" for one in the tray. The HUD's hints and the guide print
+   these in place of keys. */
+export const TOUCH_NAMES = {
+  aimLeft: 'Left thumb', aimRight: 'Left thumb', aimUp: 'Left thumb', aimDown: 'Left thumb',
+  guns: 'Fire', ordnance: 'Missile', faster: 'Slider up', slower: 'Slider down',
+  strafeLeft: '··· Slide ←', strafeRight: '··· Slide →', rollLeft: '··· Roll ↺', rollRight: '··· Roll ↻',
+  boost: 'Burn', drift: 'Drift', toggleSpeedLock: '··· Match speed', toggleCamera: '··· View',
+  cycleTarget: 'Target', cycleFriendly: '··· Friendly', targetTorpedo: '··· Torpedo', cycleSub: '··· Part', cycleNav: '··· Nav',
+  cycleBank: '··· Bank', equalize: '··· Level shields', repair: '··· Tender', flares: 'Flares', lantern: 'Lantern',
+  powerGuns: '··· Power guns', powerEngines: '··· Power engines', powerShields: '··· Power shields',
+  wingAttack: '··· Wing attack', wingCover: '··· Wing cover', wingForm: '··· Wing form up',
+  mouse: 'Left thumb', leftClick: 'Fire', rightClick: 'Missile',
+};
+/* The guide's rows for a touch screen: no mouse, no pad. */
+export const touchGuide = () => KEY_GUIDE.filter(g => g.title !== 'Mouse')
+  .map(g => ({ ...g, items: g.items.map(i => (i.touch ? { ...i, caps: i.touch } : { ...i, caps: [...new Set(i.actions.map(a => TOUCH_NAMES[a]))] })) }));
 
 /* A gamepad with the standard (Xbox) layout; see readPad in controls.js. */
 export const PAD_GUIDE = {
