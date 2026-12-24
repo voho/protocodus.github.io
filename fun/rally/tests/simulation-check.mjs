@@ -123,6 +123,41 @@ function checkDynamics() {
   assert.ok(impact.recoveries === 1 && impact.lateral === 0 && impact.speed === 0);
 }
 
+// Posts and thin trunks give way and stay down, a rail holds until it is hit
+// hard enough, and a bush only slows the car.
+function checkRoadside() {
+  const car = CARS[0], stage = STAGES[0];
+  const hit = (speed, ...obstacles) => {
+    const course = straight('asphalt');
+    course.obstacles.push(...obstacles);
+    const s = createVehicle(car, stage, course);
+    s.speed = speed;
+    s.gear = 3;
+    advance(s, {}, 3, car, stage, course);
+    return { s, course };
+  };
+  const free = hit(20).s;
+  const post = { x: 0.4, z: -20, radius: 0.07, mass: 4 };
+  const { s: past, course } = hit(20, post);
+  assert.ok(past.knocked.has(post) && past.distance > 40, 'a marker post does not stop a car');
+  assert.ok(free.speed - past.speed > 0.01 && free.speed - past.speed < 1 && past.damage === 0);
+  resetVehicle(past, course, 0);
+  assert.ok(past.knocked.has(post), 'what is down stays down after a recovery');
+  assert.equal(createVehicle(car, stage, course).knocked.size, 0, 'a new run finds it standing');
+
+  const rail = () => {
+    const a = { x: 0, z: -20, radius: 0.3, mass: 45, holds: 7 }, b = { x: 3, z: -20, radius: 0.3, mass: 45, holds: 7, joined: a };
+    a.joined = b;
+    return [a, b];
+  };
+  const slow = hit(5, ...rail()).s, fast = hit(20, ...rail()).s;
+  assert.ok(slow.knocked.size === 0 && slow.distance < 20, 'a fence holds a slow car');
+  assert.ok(fast.knocked.size === 2 && fast.distance > 25 && fast.damage > 0, 'a hard hit takes post and rail out together');
+
+  const bush = hit(20, { x: 0, z: -20, radius: 0.8, drag: 1.1 }).s;
+  assert.ok(bush.speed < free.speed - 0.5 && bush.distance > 35 && bush.damage === 0 && bush.knocked.size === 0, 'a bush holds the car back');
+}
+
 function checkControlRecovery() {
   const car = CARS[0], stage = STAGES[0], course = straight('broken tarmac', 0, 200);
   const spawn = (speed) => {
@@ -662,6 +697,7 @@ checkDynamics();
 checkFrameBlend();
 checkContactGrid();
 checkTreadOnBank();
+checkRoadside();
 checkControlRecovery();
 checkIndividualBrakeGrip();
 checkBodyFootprint();

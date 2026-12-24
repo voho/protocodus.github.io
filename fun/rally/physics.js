@@ -440,7 +440,7 @@ function followTerrain(state, route, road, dt, mass = 1250) {
 
       const cornerHeight = state.sprungY + tanPitch * fOff + tanRoll * rOff;
       const cornerVel = state.verticalSpeed + state.pitchRate * (i < 2 ? rates.front.arm : rates.rear.arm) + state.rollRate * rOff;
-      const comp = wc[i] - cornerHeight;
+      const comp = Math.min(wc[i] - cornerHeight, 0.3);
       const compVel = state.wheelGroundVel[i] - cornerVel;
       _comp[i] = comp;
       _compVel[i] = compVel;
@@ -459,7 +459,8 @@ function followTerrain(state, route, road, dt, mass = 1250) {
       const absVel = Math.abs(compVel);
       const digVel = absVel <= 0.24 ? compVel : Math.sign(compVel) * (0.24 + (absVel - 0.24) * 0.36);
       const zeta = compVel > 0 ? 0.66 : 1.04;
-      const over = Math.max(0, comp - 0.072);
+      // A bank met at speed is a wall, not a spring: past the bump stop the body is carried up below.
+      const over = clamp(comp - 0.072, 0, 0.11);
       const stopForce = over > 0 ? k * 3.8 * over * (1 + over * 18) + (compVel > 0 ? cCrit * 0.65 * digVel * Math.min(1, over * 20) : 0) : 0;
       const arbForce = antiRoll * (comp - _comp[i ^ 1]);
       const geomAdd = i < 2 ? geomLongTransfer : -geomLongTransfer;
@@ -486,7 +487,7 @@ function followTerrain(state, route, road, dt, mass = 1250) {
     // In the air the body turns freely until the ground comes up to meet it.
     const freedom = Math.min(.22, state.air * .6);
     state.pitch = clamp(nextPitch, state.groundPitch - .095 - freedom, state.groundPitch + .095 + freedom);
-    state.roll = clamp(nextRoll, state.groundRoll - .12 - freedom, state.groundRoll + .12 + freedom);
+    state.roll = clamp(nextRoll, state.groundRoll - .22 - freedom, state.groundRoll + .22 + freedom);
     if (state.pitch !== nextPitch) state.pitchRate *= 0.2;
     if (state.roll !== nextRoll) state.rollRate *= 0.2;
 
@@ -538,7 +539,7 @@ function followTerrain(state, route, road, dt, mass = 1250) {
     state.sprungY = support + state.bodyHeave;
     return;
   }
-  const supportRate = clamp(incline * state.speed + bank * state.sideSpeed, -8, 8);
+  const supportRate = clamp(incline * state.speed + bank * state.sideSpeed, -8, 5.5);
   const minimum = Math.max(-.080, undertray - lift);
   const relative = state.sprungY - support;
   const droop = Math.max(.14, minimum);
