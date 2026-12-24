@@ -46,6 +46,15 @@ for (const { world } of Object.values(THEMES)) {
         assert.ok(Math.max(Math.abs(place.x), Math.abs(place.z)) > 3, `${world}: a creature crossed the board at ${time}`);
       }
     }
+    // A tap on a creature scatters it, and it finds its way back.
+    const first = scenery.group.children.find((child) => child.isInstancedMesh);
+    const spot = (time) => { scenery.update(time); first.getMatrixAt(0, matrix); return new THREE.Vector3().setFromMatrixPosition(matrix); };
+    const calm = spot(300);
+    assert.equal(scenery.scare(calm.x + 0.05, calm.z), true, `${world}: a creature can be tapped`);
+    assert.equal(scenery.scare(0, 0), false, `${world}: the middle of the board is empty`);
+    const fled = spot(300.8), after = spot(303);
+    assert.ok(Number.isFinite(fled.x + fled.y + fled.z) && fled.y > calm.y - 1, `${world}: it runs`);
+    assert.ok(after.distanceTo(calm) < 5, `${world}: and carries on`);
     if (!sparse) report.push(`${world} ${Math.round(total / 1000)}k`);
     let released = 0;
     scenery.group.traverse((mesh) => mesh.geometry?.addEventListener('dispose', () => released++));
@@ -66,6 +75,11 @@ for (const { world } of Object.values(THEMES)) {
   assert.ok(buddy.busy, `${world}: a cheer jumps`);
   buddy.update(1 / 60, 3);
   assert.equal(buddy.busy, false, `${world}: and lands`);
+  buddy.poke();
+  buddy.update(1 / 60, 3.3);
+  assert.ok(buddy.busy, `${world}: a poke does a trick`);
+  buddy.update(1 / 60, 5);
+  assert.equal(buddy.busy, false, `${world}: and ends it`);
   buddy.dispose();
 }
 const source = await readFile(new URL('../scenery.js', import.meta.url), 'utf8');

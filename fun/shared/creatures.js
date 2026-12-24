@@ -306,8 +306,8 @@ export function createBuddy(world, { reduced = false } = {}) {
   group.add(figure);
 
   let now = 0, turn = 0, nod = 0, wantTurn = 0, wantNod = 0, lookedAt = -9;
-  let jumps = 0, jumpAt = -9, frownAt = -9, busy = false;
-  const JUMP = 0.42;
+  let jumps = 0, jumpAt = -9, frownAt = -9, busy = false, trick = 0, trickAt = -9;
+  const JUMP = 0.42, TRICK = 0.75;
   return {
     group,
     get busy() { return busy; },
@@ -328,6 +328,8 @@ export function createBuddy(world, { reduced = false } = {}) {
     },
     cheer(times = 1) { if (now - jumpAt > jumps * JUMP) { jumpAt = now; jumps = times; } },
     frown() { frownAt = now; },
+    /* A poke: it spins, flips over backwards or giggles, one after another. */
+    poke() { if (now - trickAt > TRICK) { trick = (trick + 1) % 3; trickAt = now; } },
     update(dt, clock) {
       now = clock;
       time.value = reduced ? 0 : clock;
@@ -342,15 +344,20 @@ export function createBuddy(world, { reduced = false } = {}) {
       face.scale.y = upset > 0.2 ? 0.45 : blink(clock, 0);
       const leap = (clock - jumpAt) / JUMP, jumping = leap < jumps;
       const arc = jumping ? Math.sin((leap % 1) * Math.PI) : 0;
-      busy = jumping || upset > 0;
-      figure.position.y = rest + arc * 0.55;
+      const act = (clock - trickAt) / TRICK, playing = act < 1;
+      const air = playing ? Math.sin(act * Math.PI) : 0, turnover = playing ? act * act * (3 - 2 * act) * Math.PI * 2 : 0;
+      const giggle = playing && trick === 0 ? Math.sin(act * Math.PI * 10) * air : 0;
+      busy = jumping || playing || upset > 0;
+      figure.position.y = rest + arc * 0.55 + (trick ? air * 0.9 : 0);
+      figure.rotation.x = LEAN - (trick === 2 ? turnover : 0);
+      figure.rotation.z = giggle * 0.22;
       // It squashes as it lands and breathes when it stands.
       const squash = jumping ? 1 + arc * 0.1 - Math.max(0, 0.18 - (leap % 1)) * 0.9 : 1 + Math.sin(clock * 2) * 0.018;
       figure.scale.set(1 / Math.sqrt(squash), squash, 1 / Math.sqrt(squash));
-      figure.rotation.y = jumping && jumps > 2 ? Math.floor(leap) % 2 ? (leap % 1) * Math.PI * 2 : 0 : 0;
+      figure.rotation.y = jumping && jumps > 2 ? Math.floor(leap) % 2 ? (leap % 1) * Math.PI * 2 : 0 : trick === 1 ? turnover : 0;
       arms.forEach((arm, i) => {
         const s = i ? 1 : -1;
-        arm.rotation.z = s * (0.35 + arc * 2.1 + Math.sin(clock * 1.7 + i) * 0.06);
+        arm.rotation.z = s * (0.35 + (arc + air) * 2.1 + Math.sin(clock * 1.7 + i) * 0.06);
       });
     },
     dispose() { group.traverse((object) => object.geometry?.dispose()); material.dispose(); },

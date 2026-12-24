@@ -118,7 +118,7 @@ function dotTexture() {
 }
 
 /* `null` when the browser has no WebGL 2; the page says so itself. */
-export function createStage(canvas, { theme, exposure = 1.1 }) {
+export function createStage(canvas, { theme, exposure = 1.1, onPoke }) {
   let probe = null;
   try { probe = document.createElement('canvas').getContext('webgl2'); } catch { probe = null; }
   if (!probe) return null;
@@ -225,7 +225,7 @@ export function createStage(canvas, { theme, exposure = 1.1 }) {
   /* Whether the board's corners all land inside `limits` (in clip space)
      from `distance` above the table. */
   const fitCamera = new THREE.PerspectiveCamera();
-  const corner = new THREE.Vector3();
+  const corner = new THREE.Vector3(), poked = new THREE.Vector3();
   function fits(distance, limits) {
     fitCamera.fov = camera.fov; fitCamera.aspect = camera.aspect; fitCamera.near = camera.near; fitCamera.far = camera.far;
     if (camera.view?.enabled) fitCamera.setViewOffset(width, height, 0, camera.view.offsetY, width, height);
@@ -459,6 +459,26 @@ export function createStage(canvas, { theme, exposure = 1.1 }) {
       plane.constant = -planeY;
       return raycaster.ray.intersectPlane(plane, hit) ? hit : null;
     },
+    /* A tap beside the board, on the buddy, a passing creature or the ground.
+       Says which, or null for the board itself. */
+    poke(clientX, clientY) {
+      const { x, y, z } = buddy.group.position, tall = buddy.group.scale.x * 1.2;
+      const feet = stage.project(poked.set(x, y, z)), top = stage.project(poked.set(x, y + tall, z));
+      const size = Math.hypot(top.x - feet.x, top.y - feet.y);
+      if (Math.hypot(clientX - (feet.x + top.x) / 2, clientY - (feet.y + top.y) / 2) < size * 0.75) {
+        buddy.poke();
+        stage.wake(1);
+        return 'buddy';
+      }
+      const board = stage.pick(clientX, clientY);
+      if (!board || (Math.abs(board.x) < halfW && Math.abs(board.z) < halfD)) return null;
+      const spot = stage.pick(clientX, clientY, GROUND + scenery.height * unit);
+      if (!spot) return null;
+      const hit = scenery.scare(spot.x / unit, spot.z / unit);
+      stage.pulse(spot, dressed.accent, 0.7);
+      stage.wake(1.7);
+      return hit ? 'creature' : 'ground';
+    },
     /* Where a point on the table is on the page, in client pixels. */
     project(point) {
       const rect = canvas.getBoundingClientRect();
@@ -587,6 +607,11 @@ export function createStage(canvas, { theme, exposure = 1.1 }) {
   for (const panel of document.querySelectorAll('.hud-top, .hud-bottom')) controlsObserver.observe(panel);
   // A lost context (a tab in the background too long, a driver reset)
   // comes back by itself; three re-uploads what it needs.
+  canvas.addEventListener('pointerdown', (event) => {
+    if (reduced || event.button > 0 || event.isPrimary === false) return;
+    const what = stage.poke(event.clientX, event.clientY);
+    if (what) onPoke?.(what);
+  });
   canvas.addEventListener('webglcontextlost', (event) => { event.preventDefault(); stage.stop(); });
   // The baked shadows and reflections were drawn, not uploaded: draw them again.
   canvas.addEventListener('webglcontextrestored', () => { stage.setTheme(dressed); if (!document.hidden) stage.start(); });

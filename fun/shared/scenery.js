@@ -644,6 +644,8 @@ function bakeShadows(renderer, geometry, light) {
   return target;
 }
 
+const FRIGHT = 1.6;
+
 /* Build one world. `group` belongs on the table with y = 0 at the ground. */
 export function createScenery(renderer, name, { light, sparse = false, reduced = false }) {
   const world = WORLDS[name], ground = PAINTS[name], rng = createRng(`world:${name}`);
@@ -686,11 +688,21 @@ export function createScenery(renderer, name, { light, sparse = false, reduced =
     return { mesh, members };
   });
   const dummy = new THREE.Object3D(), place = new THREE.Vector4();
+  // When each creature last took fright, and which way it ran.
+  const frights = Array.from({ length: count }, () => ({ at: -9, x: 0, z: 0 }));
   function update(now) {
     time.value = now;
     for (const { mesh, members } of flocks) {
       members.forEach((member, slot) => {
         travel(gang, member, now, place);
+        const fright = frights[member], p = (now - fright.at) / FRIGHT;
+        if (p < 1) {
+          const away = Math.sin(p * Math.PI) * 1.4;
+          place.x += fright.x * away;
+          place.z += fright.z * away;
+          place.y += Math.abs(Math.sin(p * Math.PI * 3)) * (1 - p) * 0.6;
+          place.w += Math.sin(p * Math.PI) * 2.4;
+        }
         dummy.position.set(place.x, place.y, place.z);
         dummy.rotation.set(0, place.w, gang.path === 'march' ? Math.sin(now * 5 + member * 2.4) * 0.12 : 0);
         dummy.scale.setScalar(gang.size);
@@ -704,6 +716,21 @@ export function createScenery(renderer, name, { light, sparse = false, reduced =
 
   return {
     group, update,
+    /* The height the creatures move at. */
+    height: gang.height,
+    /* A tap on the ground: the creatures near it scatter. True when it was
+       right on one of them. */
+    scare(x, z) {
+      let hit = false;
+      for (let i = 0; i < count; i++) {
+        travel(gang, i, time.value, place);
+        const dx = place.x - x, dz = place.z - z, distance = Math.hypot(dx, dz);
+        if (distance > 1.7 || time.value - frights[i].at < FRIGHT) continue;
+        hit ||= distance < 0.6;
+        Object.assign(frights[i], { at: time.value, x: dx / (distance || 1), z: dz / (distance || 1) });
+      }
+      return hit;
+    },
     pulse(x, z, colour) { paint.uniforms.uPulseAt.value.set(x, z); paint.uniforms.uPulseColour.value.copy(colour); },
     set glow(value) { paint.uniforms.uPulse.value = value; },
     dispose() {

@@ -19,7 +19,8 @@ const status = document.querySelector('[data-status]');
 // The theme is picked before the table is built; a later pick redresses it.
 let retheme = null, shell = null;
 const themes = createThemeSwitch({ fallback: 'arctic', onChange: (theme) => retheme?.(theme), onPick: (theme) => shell?.toast(theme.label) });
-const stage = createStage(canvas, { theme: themes.current });
+const sound = createSound('nester');
+const stage = createStage(canvas, { theme: themes.current, onPoke: sound.poke });
 if (!stage) {
   loading.classList.add('failed');
   loading.querySelector('[data-loading-text]').textContent = 'Nester needs WebGL 2, which this browser or device does not provide.';
@@ -30,7 +31,6 @@ if (!stage) {
 async function boot() {
   await waitForFont();
   const fx = { confetti: createBursts(stage.scene, { max: 400 }), sparks: createBursts(stage.scene, { max: 300, additive: true }) };
-  const sound = createSound('nester');
 
   let puzzle = null;
   let board = null;

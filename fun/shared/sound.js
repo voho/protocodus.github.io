@@ -30,6 +30,13 @@ const MUSIC = {
   volcano: { voice: 'kalimba', root: 55, scale: MINOR, chords: [[0, 3, 7], [-4, 0, 3], [3, 7, 10], [-2, 2, 5]], bpm: 88, beat: 0.9, bed: ['lowpass', 210, 0.16, 0.13] },
   moon: { voice: 'star', root: 59, scale: MINOR, chords: [[0, 3, 7], [-4, 0, 3], [-2, 2, 5], [0, 3, 10]], bpm: 62, beat: 0, bed: ['bandpass', 320, 0.02, 0.05] },
 };
+/* What a buddy says when it is poked: slides of [wave, from, to, seconds, gain, start]. */
+MUSIC.jungle.cry = [['triangle', 170, 290, 0.07, 0.4, 0], ['triangle', 160, 380, 0.13, 0.4, 0.1]];
+MUSIC.ocean.cry = [['sine', 300, 900, 0.08, 0.3, 0], ['sine', 400, 1200, 0.08, 0.26, 0.1], ['sine', 340, 1000, 0.1, 0.24, 0.19]];
+MUSIC.arctic.cry = [['triangle', 700, 1150, 0.09, 0.22, 0], ['triangle', 1050, 640, 0.15, 0.22, 0.11]];
+MUSIC.industrial.cry = [['square', 880, 880, 0.06, 0.07, 0], ['square', 1320, 1320, 0.06, 0.07, 0.08], ['square', 660, 990, 0.12, 0.07, 0.16]];
+MUSIC.volcano.cry = [['sawtooth', 120, 75, 0.26, 0.14, 0], ['triangle', 240, 420, 0.16, 0.3, 0.1]];
+MUSIC.moon.cry = [['sine', 500, 1250, 0.14, 0.24, 0], ['sine', 1250, 560, 0.24, 0.24, 0.14]];
 const frequency = (midi) => 440 * 2 ** ((midi - 69) / 12);
 /* The music plays on for this long after the last move. */
 const PLAY_ON = 120;
@@ -322,6 +329,13 @@ export function createSound(storageKey) {
     },
     /* The last seconds of a rush. */
     tick: effect(() => strike(note(4), { gain: 0.12, wet: 0 })),
+    /* A tap on the buddy, on a passing creature or on the ground. */
+    poke: effect((what) => {
+      const pitch = 0.9 + Math.random() * 0.25;
+      if (what === 'buddy') for (const [type, from, to, duration, gain, at] of world.cry) slide({ type, from: from * pitch, to: to * pitch, duration, gain, at, wet: 0.2 });
+      else if (what === 'creature') [0, 0.07, 0.14].forEach((at, i) => slide({ from: (1500 + i * 250) * pitch, to: (2100 + i * 250) * pitch, duration: 0.06, gain: 0.12, at, wet: 0.3 }));
+      else strike(note(Math.floor(Math.random() * 5), -1), { gain: 0.12, wet: 0.4 });
+    }, 8),
     pebble: effect(() => { slide({ type: 'triangle', from: 900 + Math.random() * 300, to: 500, duration: 0.05, gain: 0.14 }); }, 5),
     lift: effect(() => {
       hiss({ duration: 0.16, gain: 0.1, filter: 900, sweep: 2600, type: 'highpass' });
