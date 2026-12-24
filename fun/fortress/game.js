@@ -8,6 +8,7 @@ import { createPace } from './pace.js';
 import { prepareAssets } from './assets.js';
 import { FOES, SIEGES, ammoOf, cleanProgress, isOpen, nextSiege, recordWin, siegeRules, starsFor } from './campaign.js';
 import { advance, cleanRaid, offer, raidOrders, spoilsOf, startRaid, take } from './raid.js';
+import { cleanFeats, createTally } from './feats.js';
 import { createReport, createWarMap, starRow } from './war-map.js';
 import { whenSpritesReady } from './sprites.js';
 
@@ -65,6 +66,8 @@ function saveRaid(run) {
 }
 const initial = readFortress();
 let sim = new FortressSimulation(initial.size, initial.seed, initial.version, initial.style, initial.siege);
+const feats = cleanFeats(stored('feats', null));
+let tally = createTally(sim, progress.stars);
 const marching = () => SIEGES[sim.siege.march - 1];
 const camera = createView($('battlefield'), $('panorama'), $('scenery'), $('hud'));
 const renderer = createRenderer($('battlefield'));
@@ -381,6 +384,7 @@ function enterFortress(world) {
   clearPointerAim();
   pressedCharge = undefined;
   sim = world;
+  tally = createTally(sim, progress.stars);
   field.dataset.side = sim.side;
   windBand = 0;
   const { difficulty: size, seed } = sim;
@@ -510,6 +514,7 @@ const map = createWarMap({
   onMarch: march,
   onFree: () => newFortress(validSize(stored('size', 'small')) ? stored('size', 'small') : 'small', 'random'),
   raid,
+  feats,
   onRaid: () => requestFortress(raidOrders(raidRun())),
   onDaily: () => requestFortress({ size: 'medium', seed: dailySeed() }),
 });
@@ -618,6 +623,7 @@ $('victory-new').addEventListener('click', () => newFortress(sim.difficulty));
 $('victory-retry').addEventListener('click', restartFortress);
 function showOutcome() {
   victoryRecorded = true;
+  const won = !sim.lost;
   if (sim.siege.raid) showRaidReport();
   else if (sim.lost) {
     track('game_end', { result: 'lose', score: sim.spent, duration_seconds: Math.round(sim.time) });
@@ -625,6 +631,22 @@ function showOutcome() {
     report.lost(sim.lost, marching());
   } else if (marching()) showSiegeReport(marching());
   else showReport();
+  // The report has just counted the stars that some feats ask for.
+  if (won) award(tally.update([], feats, true));
+}
+function award(met) {
+  if (!met.length) return;
+  feats.push(...met.map(({ id }) => id));
+  store('feats', feats);
+  const toast = $('feat-toast');
+  toast.innerHTML = met.map(({ name, text }) => `<p>${icon('trophy')}<span><b>${name}</b> ${text}</span></p>`).join('');
+  // A dialog covers the page, so the toast goes inside whichever one is open.
+  (result.open ? result : document.body).append(toast);
+  toast.hidden = false;
+  toast.style.animation = 'none';
+  void toast.offsetWidth;
+  toast.style.animation = '';
+  $('announcement').textContent = 'Feat: ' + met.map(({ name }) => name).join(', ');
 }
 function showRaidReport() {
   const { raid: fort } = sim.siege, won = !sim.lost;
@@ -769,6 +791,7 @@ function tick(now) {
     if (heldPointer) aimThrough(heldPointer.x, heldPointer.y);
     audio.play(events, sim, view, clock);
     music.duck(events, dt);
+    award(tally.update(events, feats));
     renderer.draw(sim, {
       ...settings,
       aiming: !sim.armedBomb(),

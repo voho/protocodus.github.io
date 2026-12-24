@@ -144,16 +144,18 @@
       <p class="map-stars"><svg class="icon" aria-hidden="true"><use href="#icon-star"/></svg><span id="stars-won"></span></p>
       <nav aria-label="Other ways to play">
         <button class="nav-button" id="workshop-button" aria-expanded="false" aria-controls="workshop" data-analytics-cta="campaign_workshop" data-analytics-action="open_workshop"><svg class="icon" aria-hidden="true"><use href="#icon-hammer"/></svg><span>Workshop</span></button>
+        <button class="nav-button" id="feats-button" aria-expanded="false" aria-controls="feats" data-analytics-cta="campaign_feats" data-analytics-action="open_feats"><svg class="icon" aria-hidden="true"><use href="#icon-trophy"/></svg><span>Feats</span></button>
         <button class="nav-button" id="long-raid" data-analytics-cta="long_raid" data-analytics-action="start_game"><svg class="icon" aria-hidden="true"><use href="#icon-flag"/></svg><span>Long Raid</span></button>
         <button class="nav-button" id="daily-siege" data-analytics-cta="daily_siege" data-analytics-action="start_game"><svg class="icon" aria-hidden="true"><use href="#icon-day"/></svg><span>Siege of the day</span></button>
         <button class="nav-button" id="free-siege" data-analytics-cta="free_siege" data-analytics-action="start_game"><svg class="icon" aria-hidden="true"><use href="#icon-map"/></svg><span>Free siege</span></button>
         <button class="icon-button" id="close-map" aria-label="Close the war map" data-analytics-ignore><svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg></button>
       </nav>
     </header>
-    <div class="map-field"><div class="realms" id="realms" data-analytics-ignore></div><section class="workshop" id="workshop" aria-label="Workshop" hidden></section></div>
+    <div class="map-field"><div class="realms" id="realms" data-analytics-ignore></div><section class="workshop" id="workshop" aria-label="Workshop" hidden></section><section class="workshop feats" id="feats" aria-label="Feats" hidden></section></div>
     <section class="siege-brief" id="siege-brief" aria-label="Selected siege"></section>
   </dialog>
   <dialog id="result" aria-labelledby="result-title"><div class="dialog-inner" id="result-body"></div></dialog>
+  <div class="feat-toast" id="feat-toast" hidden></div>
   <audio id="soundtrack" preload="auto" hidden></audio>
   <div id="preflight" role="status">
     <img class="crest" src="./assets/crest.svg" alt="">

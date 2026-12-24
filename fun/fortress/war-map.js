@@ -1,5 +1,6 @@
 // The campaign's own screens: the map of the five realms, the workshop, and
 // the report after each siege. They read and change one progress record.
+import { FEATS } from './feats.js';
 import { FOES, REALMS, SIEGES, UPGRADES, ammoOf, buy, isOpen, nextSiege, starsLeft, starsWon } from './campaign.js';
 import { THEMES } from './simulation.js';
 import { foePortrait } from './orc-art.js';
@@ -12,7 +13,7 @@ export const starRow = (count, size = '') =>
 // Where each siege sits on its realm's painting, as a share of its panel.
 const camps = [[28, 82], [66, 66], [32, 49], [70, 33], [46, 14]];
 
-export function createWarMap({ progress, save, dailyBest, raid, onMarch, onFree, onDaily, onRaid }) {
+export function createWarMap({ progress, save, dailyBest, raid, feats, onMarch, onFree, onDaily, onRaid }) {
   const dialog = $('war-map');
   let selected = nextSiege(progress);
   const portraits = {};
@@ -47,6 +48,7 @@ export function createWarMap({ progress, save, dailyBest, raid, onMarch, onFree,
     $('stars-won').textContent = starsWon(progress) + ' / ' + SIEGES.length * 3;
     const spare = starsLeft(progress);
     const best = dailyBest();
+    $('feats-button').querySelector('span').textContent = 'Feats ' + feats.length + '/' + FEATS.length;
     $('long-raid').querySelector('span').textContent = 'Long Raid' + (raid.run?.fort > 1 ? ' · fort ' + raid.run.fort : raid.best ? ' · best ' + raid.best : '');
     $('daily-siege').querySelector('span').textContent = 'Siege of the day' + (best ? ' · ' + best + ' gold' : '');
     const bargain = UPGRADES.some(({ id, costs }) => costs[progress.bought[id] || 0] <= spare);
@@ -85,12 +87,21 @@ export function createWarMap({ progress, save, dailyBest, raid, onMarch, onFree,
     else showSiege();
   });
   $('siege-brief').addEventListener('click', (event) => { if (event.target.closest('#begin-siege')) onMarch(selected); });
-  function toggleWorkshop(open) {
-    $('workshop').hidden = !open;
-    $('workshop-button').setAttribute('aria-expanded', String(open));
-    if (open) showWorkshop();
+  function showFeats() {
+    $('feats').innerHTML = `<header><h3>Feats</h3><p>Earn them in any siege, on the March or off it.</p></header><ul>` +
+      FEATS.map(({ id, name, text }) => `<li${feats.includes(id) ? ' class="won"' : ''}>${icon('trophy')}<div><b>${name}</b><small>${text}</small></div></li>`).join('') + '</ul>';
   }
-  $('workshop-button').addEventListener('click', () => toggleWorkshop($('workshop').hidden));
+  // The two panels share a corner of the map, so only one is open at a time.
+  const panels = [['workshop', showWorkshop], ['feats', showFeats]];
+  function togglePanel(chosen) {
+    for (const [id, show] of panels) {
+      const open = id === chosen && $(id).hidden;
+      $(id).hidden = !open;
+      $(id + '-button').setAttribute('aria-expanded', String(open));
+      if (open) show();
+    }
+  }
+  for (const [id] of panels) $(id + '-button').addEventListener('click', () => togglePanel(id));
   $('workshop').addEventListener('click', (event) => {
     const offer = event.target.closest('[data-upgrade]');
     if (!offer || !buy(progress, offer.dataset.upgrade)) return;
@@ -108,7 +119,7 @@ export function createWarMap({ progress, save, dailyBest, raid, onMarch, onFree,
   return {
     open(siege) {
       selected = siege ?? nextSiege(progress);
-      toggleWorkshop(false);
+      togglePanel();
       refresh();
       if (!dialog.open) dialog.showModal();
       realms.querySelector(`[data-siege="${selected.number}"]`).scrollIntoView({ block: 'nearest', inline: 'center' });

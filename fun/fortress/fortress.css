@@ -360,6 +360,21 @@ dialog li { padding-left: .12rem; }
 .upgrade { display: grid; grid-template-columns: 1fr auto 6.2rem; align-items: center; gap: .8rem; padding: .6rem 0; border-top: 1px solid var(--line); }
 .upgrade small { display: block; color: var(--muted); font-size: .74rem; }
 .upgrade button:disabled { opacity: .5; }
+.feats ul { list-style: none; margin: .4rem 0 0; padding: 0; }
+.feats li { display: flex; align-items: center; gap: .7rem; margin: 0; padding: .5rem 0; border-top: 1px solid var(--line); color: var(--muted); }
+.feats li .icon { width: 1.35rem; height: 1.35rem; flex: none; opacity: .35; }
+.feats li b { color: inherit; font-weight: 650; }
+.feats li small { display: block; font-size: .74rem; line-height: 1.35; }
+.feats .won { color: #f8e8bd; }
+.feats .won .icon { color: #ffd166; opacity: 1; }
+.feat-toast { position: fixed; z-index: 20; bottom: max(1.2rem,env(safe-area-inset-bottom)); left: 50%; translate: -50% 0; width: max-content; max-width: calc(100vw - 1.4rem); padding: .55rem 1rem; pointer-events: none;
+  border: 1px solid #ffd166; border-radius: .5rem; background: #232a25f5; box-shadow: 0 .6rem 2rem #0009; text-align: left; animation: toast 5.5s ease both; }
+.feat-toast[hidden] { display: none; }
+.feat-toast p { display: flex; align-items: center; gap: .65rem; margin: .2rem 0; font-size: .84rem; color: #e2decd; }
+.feat-toast .icon { width: 1.5rem; height: 1.5rem; flex: none; color: #ffd166; }
+#result .feat-toast .icon { width: 1.5rem; height: 1.5rem; }
+.feat-toast b { display: block; font: 700 1rem var(--display); color: #f8e8bd; }
+@keyframes toast { from { opacity: 0; transform: translateY(1rem); } 7%, 88% { opacity: 1; transform: none; } to { opacity: 0; visibility: hidden; } }
 .pips { display: inline-flex; gap: .2rem; }
 .pips i { width: .55rem; height: .55rem; rotate: 45deg; background: #474636; border: 1px solid #7d7252; }
 .pips .won { background: #ffd166; }
@@ -389,7 +404,9 @@ p.lesson:not(:has(img)) { display: block; }
   .map-bar .crest { width: 1.3rem; height: 1.6rem; }
   .map-bar h2 { font-size: 1.08rem; }
   .map-bar nav { width: 100%; margin: 0; }
-  .map-bar nav .nav-button { flex: 1; padding: .2rem; font-size: .72rem; background: #ffffff0c; }
+  .map-bar nav .nav-button { flex: 1 1 0; flex-direction: column; justify-content: center; gap: .12rem; min-width: 0; padding: .25rem .1rem; font-size: .66rem; line-height: 1.15; text-align: center; background: #ffffff0c; }
+  .map-bar { position: relative; }
+  .map-bar #close-map { position: absolute; top: .3rem; right: .6rem; }
   .map-bar .nav-button span { position: static; clip-path: none; width: auto; height: auto; display: inline; }
   .realms { display: flex; overflow-x: auto; scroll-snap-type: x proximity; }
   .realm { flex: 0 0 min(74vw,19rem); scroll-snap-align: center; }
@@ -404,6 +421,11 @@ p.lesson:not(:has(img)) { display: block; }
 }
 @media (max-height: 480px) and (orientation: landscape) {
   .map-bar { padding-block: .2rem; flex-wrap: nowrap; }
+  .map-bar nav .nav-button { flex: none; flex-direction: row; padding: .2rem .45rem; font-size: .7rem; }
+  .map-bar #close-map { position: static; }
+  .map-bar nav .nav-button .icon { display: none; }
+  .map-bar h2 { font-size: .98rem; }
+  .map-bar h2, .map-stars { white-space: nowrap; }
   .map-bar nav { width: auto; margin-left: auto; }
   .siege-brief { grid-template-columns: minmax(0,1fr) auto auto auto; min-height: 0; padding-block: .3rem; gap: .2rem 1rem; }
   .brief-foes { grid-row: auto; grid-column: auto; }
@@ -494,4 +516,4 @@ p.lesson:not(:has(img)) { display: block; }
   .shortcut { display: none; }
 }
 @media (min-width: 2000px) and (min-height: 900px) { :root { font-size: clamp(18px, .8vw, 24px); } }
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; } .siege-banner { animation: banner 7s step-end both !important; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; } .siege-banner { animation: banner 7s step-end both !important; } .feat-toast { animation: toast 5.5s step-end both !important; } }

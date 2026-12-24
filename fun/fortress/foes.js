@@ -208,6 +208,7 @@ export function createFoes() {
   }
 
   function drawCries(ctx, view, pixel, reduced) {
+    const placed = [];
     for (const cry of cries) {
       const pop = reduced ? 1 : cry.age < 0.16 ? 0.5 + cry.age / 0.16 * 0.68 : 1 + 0.18 * Math.max(0, 1 - (cry.age - 0.16) / 0.12);
       const size = (17 + Math.min(5, cry.count) * 3) * pixel * pop;
@@ -216,7 +217,12 @@ export function createFoes() {
       ctx.font = `800 ${size}px Cinzel, serif`;
       ctx.textAlign = 'center';
       const half = ctx.measureText(cry.text).width / 2 + 8;
-      const x = clamp(cry.x, view.x + half, view.x + view.width - half), y = cry.y - 26 * pixel - cry.age * 14;
+      const x = clamp(cry.x, view.x + half, view.x + view.width - half);
+      let y = cry.y - 26 * pixel - cry.age * 14;
+      // Two at the same spot stack instead of printing over each other.
+      for (const other of placed)
+        if (Math.abs(x - other.x) < half + other.half && y - size * 1.1 < other.low && other.high < y + size * 0.8) y = other.high - size * 0.85;
+      placed.push({ x, half, high: y - size * 1.1, low: y + size * 0.8 });
       ctx.lineJoin = 'round';
       ctx.lineWidth = size * 0.2;
       ctx.strokeStyle = '#2a160cd9';
