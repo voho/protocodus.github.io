@@ -272,6 +272,7 @@ import { heightAt, nearestCenter } from './terrain.js';
 import { TERRAIN, RENDER, MOBILE_RENDER } from './config.js';
 import { SKY_GLSL } from './shading.js';
 import { createBackdrop } from './backdrop.js';
+import { createClouds } from './clouds.js';
 
 const RADIUS = 2900;
 const CONE_R = RADIUS * 0.95;
@@ -2523,6 +2524,11 @@ export function createSky(THREE) {
     return mesh;
   }
 
+  const clouds = createClouds(THREE, { sunDir, fray: cloudTex });
+  // In front of the sun and the stars, behind every ridge
+  clouds.mesh.renderOrder = -16;
+  group.add(clouds.mesh);
+
   /* The two far ribbons remain as a no-asset/night fallback behind the relief
      shell. Their former near pair is deliberately omitted: actual radial
      geometry now owns that distance, and transparent skirts over it would
@@ -3272,7 +3278,11 @@ export function createSky(THREE) {
     // when cloud removes the direct beam.
     const dayFill = 1 - (w.night || 0);
     const nightBounce = (w.night || 0) * (0.055 + 0.17 * smooth01(w.storm));
-    fill.copy(atmosphere.mid).lerp(WHITE, 0.5 * dayFill + nightBounce);
+    /* With the sun low there is little sunlit snow left to bounce white, and
+       the shade is the sky's own blue. Whitened as much as at noon it met
+       the amber key halfway, and the whole piste went the colour of sand. */
+    const lowSun = 1 - ramp(w.elevation, 0.12, 0.36);
+    fill.copy(atmosphere.mid).lerp(WHITE, 0.5 * dayFill * (1 - 0.55 * lowSun) + nightBounce);
     hemi.color.copy(fill);
     // On the night a display lands, the sky is the brightest lamp out and it
     // is green — so the fill takes a breath of the curtain's own colour and
@@ -3281,11 +3291,17 @@ export function createSky(THREE) {
     if (w.aurora > 0.004) {
       hemi.color.lerp(auroraMat.uniforms.uLow.value, w.aurora * 0.15 * nightTransmission);
     }
-    fill.copy(atmosphere.haze).lerp(WHITE, 0.35 * dayFill + nightBounce * 0.4);
+    fill.copy(atmosphere.haze).lerp(atmosphere.mid, 0.5 * lowSun)
+      .lerp(WHITE, 0.35 * dayFill + nightBounce * 0.4);
     hemi.groundColor.copy(fill);
     // And the strike, added rather than scaled: a flash lights the clouds
     // from inside, so it arrives through the fill and not through the key.
     hemi.intensity = w.hemiI + flash * 2.2;
+    /* A settled high keeps a few of them and an unsettled airmass many; the
+       deck the front brings swallows them all. */
+    clouds.update(time, (0.42 + 0.5 * clamp01(w.airmass ?? 1))
+      * (1 - ramp(w.storm, 0.16, 0.42)) * (1 - ramp(w.cloud, 0.35, 0.8)),
+    { key, hemi, haze: atmosphere.haze, horizon: atmosphere.horizon, glow: atmosphere.glow });
     // The massif is lit by exactly this rig — see RELIEF_FRAG.
     relief.mat.uniforms.uKeyLight.value.copy(key.color).multiplyScalar(key.intensity);
     relief.mat.uniforms.uSkyFill.value.copy(hemi.color).multiplyScalar(hemi.intensity);

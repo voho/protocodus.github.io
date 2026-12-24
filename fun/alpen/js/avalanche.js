@@ -194,7 +194,7 @@ const VERT = `
     vAbove = (world.y - aPlace.w) / (0.35 * aLook.x);
     vDist = length(view.xyz);
     // A cloud the lens is inside is haze, which the fog already draws
-    vLook.x *= smoothstep(0.35, 1.3, -centre.z / max(aLook.x, 0.01));
+    vLook.x *= smoothstep(0.45, 1.8, -centre.z / max(aLook.x, 0.01));
     gl_Position = projectionMatrix * view;
   }`;
 
@@ -232,9 +232,10 @@ const FRAG = `
     // Powder scatters whatever light there is: a dim sky still leaves it the
     // palest thing on the hill, and a low sun behind it comes through the edges
     sky *= pow(max(0.05, dot(sky, vec3(0.2126, 0.7152, 0.0722))), -0.3);
-    float through = max(0.0, -uSunView.z) * (1.0 - smoothstep(0.12, 0.75, body));
+    // by the lumps and not by the rim, or every puff wears a bright ring
+    float through = max(0.0, -uSunView.z) * (0.15 + 0.9 * n.g * n.g);
     vec3 col = sky * (0.62 + 0.24 * normal.y) * deep
-      + uSunTint * uSunLevel * (0.27 * sun * deep + 0.34 * through);
+      + uSunTint * uSunLevel * (0.27 * sun * deep + 0.30 * through);
     float fog = n64FogCurve(vDist, uFogNear, uFogFar, n64ClearAir(uSnowFresh));
     col = mix(col, uSkyHaze, fog);
     gl_FragColor = vec4(min(col, vec3(1.25)), a * (1.0 - fog * 0.85));
