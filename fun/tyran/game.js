@@ -496,6 +496,7 @@ function launch(level = 0, checkpoint = null, persist = true, fromCheckpoint = f
 
 function returnToMenu() {
   autosave(); recordBestScore(); savePilotRecord(); renderMedals();
+  if (state?.blitz) recordBlitz();
   state = null; activeCampaign = false; fx.reset(); sinking = shieldFlare = null; feedback.reset(state); selectWorld(selected); setScreen('menu');
   $('announcement').hidden = true; $('boss-hud').hidden = true; refreshContinue();
   $(campaign.run ? 'continue-button' : 'launch-button').focus({ preventScroll: true });
@@ -847,7 +848,16 @@ const blitzKey = () => `tyran-blitz-${state?.blitz || selectedDifficulty}`;
 function blitzBest() {
   try { return JSON.parse(localStorage.getItem(blitzKey())); } catch { return null; }
 }
-function launchBlitz() { launch(0, blitzFlight(freshSalt()), false); }
+/** Keep the run if it beats the best one; an abandoned run counts too. */
+function recordBlitz() {
+  const run = { sector: state.level + 1, score: state.score }, best = betterBlitz(blitzBest(), run);
+  if (best === run) try { localStorage.setItem(blitzKey(), JSON.stringify(run)); } catch { /* optional */ }
+  return { run, best };
+}
+function launchBlitz() {
+  if (state?.blitz) recordBlitz();
+  launch(0, blitzFlight(freshSalt()), false);
+}
 function refreshBlitz() {
   const best = blitzBest();
   setText($('blitz-route'), best?.sector > 0 ? `Best: sector ${best.sector} · ${number(best.score)}` : 'One ship. Three waves a sector.');
@@ -888,8 +898,7 @@ function showEnd(won, loading = false) {
     $('end-best').textContent = state.score > best ? 'Best of the day!' : `Today's best ${number(best)}`;
   }
   if (state.blitz) {
-    const run = { sector: state.level + 1, score: state.score }, previous = blitzBest(), best = betterBlitz(previous, run), farther = best === run;
-    if (farther) try { localStorage.setItem(blitzKey(), JSON.stringify(run)); } catch { /* optional */ }
+    const { run, best } = recordBlitz(), farther = best === run;
     $('end-title').textContent = `You reached sector ${run.sector}`;
     $('end-description').textContent = `${number(state.totalKills)} ships destroyed, from ${difficultyProfile(state.blitz).label} up. The next run draws another ship and other guns.`;
     $('end-best').hidden = false; $('end-best').classList.toggle('record', farther);
