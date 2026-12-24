@@ -62,7 +62,7 @@ let mode = 'build', sim = null, simClock = 0, resultShown = false, drawnBroken =
 let celebration = null, vehicleGone = false;
 let peaks = new Map(), weak = null, weakAt = 0, weakPulled = false, breakWord = 'Broke first', replay = null, started = false, startedAt = 0;
 let recentSolutions = [], picture = null, opening = null;
-let pointer = null, hover = null, drag = null, focus = null;
+let pointer = null, hover = null, drag = null, focus = null, cursor = null;
 const camera = createCamera(), effects = createEffects();
 let settleTimer = 0, pace = 1, slow = 0, shake = 0, bolt = null, lastBolt = 0;
 let atlas = null, planner = null;
@@ -117,6 +117,7 @@ async function load(nextDifficulty, nextSeed, pushRiver = false, design = '') {
     difficulty = current.difficulty;
     seed = nextSeed;
     recentSolutions = [];
+    cursor = null;
     hint = hintDesigns = null;
     store('difficulty', difficulty);
     const { level } = mission;
@@ -541,7 +542,7 @@ function onDown(event) {
   lastTap = null;
   hover = null;
   brief.hidden = true;
-  canvas.setPointerCapture?.(event.pointerId);
+  if (event.pointerType !== 'keys') canvas.setPointerCapture?.(event.pointerId);
   pointer = { id: event.pointerId, x, y, moved: false, previous };
   if (tool === 'erase') return;
   if (tool === 'move') { grabJoint(x, y); return; }
@@ -599,6 +600,7 @@ function updateDrag(px, py) {
 
 function onMove(event) {
   if (trackFinger(event)) return;
+  if (event.pointerType !== 'keys' && cursor) { cancelDrag(); cursor = null; }
   if (!mission || !event.isPrimary || (pointer && pointer.id !== event.pointerId)) return;
   requestFrame();
   const px = event.offsetX, py = event.offsetY;
@@ -665,6 +667,23 @@ function onUp(event) {
     }
   }
   drag = null; focus = null; pointer = null;
+}
+
+/* The keyboard moves a cursor over the grid. Enter picks a beam up there and
+   puts it down, as a pointer would. */
+const ARROWS = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, 1], arrowdown: [0, -1] };
+const keyPointer = () => ({ type: 'keys', pointerType: 'keys', pointerId: -1, isPrimary: true, button: 0, offsetX: view.sx(cursor[0] * CELL), offsetY: view.sy(cursor[1] * CELL) });
+function moveCursor([dx, dy]) {
+  const { minX, maxX, minY, maxY } = mission.bounds;
+  cursor = cursor ? [Math.max(minX, Math.min(maxX, cursor[0] + dx)), Math.max(minY, Math.min(maxY, cursor[1] + dy))] : [0, 0];
+  canvas.focus();
+  onMove(keyPointer());
+}
+function pressCursor() {
+  const held = pointer;
+  if (!held) onDown(keyPointer());
+  if (held || !drag) onUp(keyPointer());
+  requestFrame();
 }
 
 function cancelDrag() {
@@ -1101,7 +1120,7 @@ function paintFrame() {
   draw(ctx, labelCtx, {
     mission, view: shot.view, live: jolt ? joltShot(shot, jolt) : shot.live, screen: shot.screen, base: camera.base,
     time, theme, scenery, mode, members, roadGaps, sim, parked, particles: effects.list, focus,
-    drag: drag?.move ? null : drag, grabbed: drag?.move ? drag : null, mirror, guide: drag ? null : guide,
+    drag: drag?.move ? null : drag, grabbed: drag?.move ? drag : cursor && mode === 'build' ? { at: cursor } : null, mirror, guide: drag ? null : guide,
     opening, celebration: celebration && (celebration.elapsed < effectLength || celebration.launch) ? celebration : null,
     vehicleGone, reducedMotion: reducedMotion.matches,
     hover: hover?.beam?.broken ? null : hover,
@@ -1413,6 +1432,12 @@ document.addEventListener('keydown', (event) => {
     setTool(offered[(offered.indexOf(material.dataset.tool) + step + offered.length) % offered.length], true);
     return;
   }
+  if (mode === 'build' && ARROWS[k]) { event.preventDefault(); moveCursor(ARROWS[k]); return; }
+  if (k === 'enter' && mode === 'build' && cursor && event.target === canvas) {
+    event.preventDefault();
+    if (!event.repeat) pressCursor();
+    return;
+  }
   if (k === ' ' || k === 'enter') {
     if (event.repeat) { event.preventDefault(); return; }
     if (event.target.closest?.('button, a[href], summary')) return;
@@ -1431,7 +1456,7 @@ document.addEventListener('keydown', (event) => {
   else if (mode === 'build' && (k === '+' || k === '=' || k === '-')) { camera.zoomAt(k === '-' ? 0.8 : 1.25, innerWidth / 2, view.sy(0)); afterGesture(); }
   else if (mode === 'build' && k === '0') actions.fit();
   else if (k === 'm') actions.sound();
-  else if (k === 'escape') cancelDrag();
+  else if (k === 'escape') { cancelDrag(); cursor = null; }
 });
 help.addEventListener('click', () => sound.unlock(), { once: true });
 help.addEventListener('close', () => store('seen-help', '1'));

@@ -35,6 +35,14 @@ export async function checkJourney(browser, origin) {
     await page.click('[data-action="undo"]');
     assert.deepEqual(await supports(), [], 'one Undo removes both halves');
 
+    // The same beams, with the keyboard alone.
+    for (const key of ['ArrowDown', 'ArrowDown', 'Enter', 'ArrowRight', 'ArrowUp', 'Enter']) await page.keyboard.press(key);
+    assert.deepEqual(await supports(), ['0,-1>1,0', '4,-1>3,0'], 'arrows and Enter build a beam');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('u');
+    assert.deepEqual(await supports(), [], 'Escape drops the beam in hand');
+
     // Mirrored joints move together, as far as the building area allows.
     await drag([0, 0], [1, 1]);
     await drag([1, 1], [1, 0]);
