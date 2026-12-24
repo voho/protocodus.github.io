@@ -61,9 +61,10 @@ export function createLighting() {
     // canvas has its own time of day.
     ctx.globalCompositeOperation = 'source-atop';
     ctx.imageSmoothingEnabled = true;
-    // Nothing is painted above the tallest piece, so the open sky costs nothing.
-    let top = view.y + view.height;
-    for (const e of sim.entities.values()) top = Math.min(top, e.y - e.width / 2 - e.height);
+    // Nothing is painted above the fort's roofline and the highest piece in
+    // flight, so the open sky costs nothing.
+    let top = ward.base - Math.max(...ward.heights) * ward.storey;
+    for (const e of sim.bodies) top = Math.min(top, e.y - e.width / 2 - e.height);
     const row = Math.min(h - 1, Math.max(0, Math.floor((top - view.y) * sy)));
     ctx.drawImage(layer, 0, row, w, h - row, 0, row * height / h, width, (h - row) * height / h);
     ctx.restore();

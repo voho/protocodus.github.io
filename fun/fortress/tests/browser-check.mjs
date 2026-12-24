@@ -375,6 +375,11 @@ try {
   assert.equal(winningCost, 60);
   const report = page.locator('#victory-report');
   assert.equal(await report.locator('#victory-cost').textContent(), winningCost + ' gold');
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await report.getByRole('button', { name: 'Copy challenge' }).click();
+  await report.getByRole('button', { name: 'Copied' }).waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()),
+    `I took this fort for ${winningCost} gold. Can you do it for less? ${page.url()}`);
   assert.ok(await report.isVisible());
   assert.ok((await report.boundingBox()).y < 160);
   for (const name of ['New fortress', 'Try cheaper']) {

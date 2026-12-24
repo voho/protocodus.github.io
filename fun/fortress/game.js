@@ -331,8 +331,11 @@ document.addEventListener('pointerdown', (event) => useInput(event.pointerType =
 document.addEventListener('pointermove', (event) => {
   if (event.pointerType === 'touch') return;
   if (event.clientX === mouseX && event.clientY === mouseY) return;
+  // A touchscreen can report a resting cursor once when the page lays out.
+  const resting = mouseX === undefined && inputMode === 'touch';
   mouseX = event.clientX;
   mouseY = event.clientY;
+  if (resting) return;
   useInput('mouse');
   if (event.target === field && !event.buttons) aimAt(event);
 });
@@ -621,6 +624,11 @@ function showHelp() {
 $('help-button').addEventListener('click', showHelp);
 $('victory-new').addEventListener('click', () => newFortress(sim.difficulty));
 $('victory-retry').addEventListener('click', restartFortress);
+$('victory-share').addEventListener('click', async () => {
+  const dare = `I took this fort for ${sim.winningCost} gold. Can you do it for less? ${location.href}`;
+  const copied = await navigator.clipboard?.writeText(dare).then(() => true, () => false);
+  $('victory-share').textContent = copied ? 'Copied' : 'Copy the address instead';
+});
 function showOutcome() {
   victoryRecorded = true;
   const won = !sim.lost;
@@ -682,6 +690,7 @@ function showReport() {
   }
   track('game_end', { result: 'win', score: cost, duration_seconds: Math.round(sim.time) });
   const title = 'Fortress has fallen';
+  $('victory-share').textContent = 'Copy challenge';
   $('victory-title').textContent = title;
   $('victory-cost').textContent = cost + ' gold';
   $('victory-par').textContent = 'Par ' + sim.level.par;
