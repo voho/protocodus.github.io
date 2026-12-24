@@ -620,7 +620,7 @@ uniform float surfaceRange, uWindTime, mirror, uRain; uniform sampler2D wornMap,
         ${loose ? gravelCourse : tarmacCourse}
         // The lip has broken away in bites, down to the bed the verge carries under it.
         vec3 broken=texture2D(roadMixMap,vec2(m.y*.057+.13,m.x*.031+.4)).rgb;
-        float bite=.34*smoothstep(.44,.74,ragged.g)+.30*smoothstep(.42,.7,broken.g)+.16*smoothstep(.35,.75,fine.g)+.5*(grain.g-.12)-.03;
+        float bite=.38*smoothstep(.46,.78,ragged.g)+.30*smoothstep(.46,.72,broken.g)+.09*smoothstep(.35,.75,fine.g)+.35*(grain.g-.12)-.02;
         if(into<bite) discard;
         ${loose ? '' : 'pavement*=1.-.45*(1.-smoothstep(.0,.07,into-bite));'}
         // Rain runs along the wheel tracks and stands in the hollows.

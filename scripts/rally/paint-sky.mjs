@@ -169,9 +169,9 @@ try {
     if (sky.stars) {
       let seed = 77;
       const random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
-      for (let n = 0; n < 5200; n++) {
+      for (let n = 0; n < 3600; n++) {
         const y = random(), lon = random() * w, row = (Math.asin(y) / Math.PI + 0.5) * h, warm = random();
-        const mag = 0.03 + 2.4 * random() ** 14 + 0.35 * random() ** 5, stretch = 1 / Math.sqrt(1 - y * y + 1e-4);
+        const mag = 0.02 + 1.5 * random() ** 40 + 0.13 * random() ** 6, stretch = 1 / Math.sqrt(1 - y * y + 1e-4);
         for (let j = -2; j <= 2; j++) for (let i = -Math.ceil(2 * stretch); i <= 2 * stretch; i++) {
           const px = (Math.floor(lon) + i + w) % w, py = Math.min(h - 1, Math.floor(row) + j);
           const dx = (Math.floor(lon) + i + 0.5 - lon) / stretch, dy = Math.floor(row) + j + 0.5 - row;
