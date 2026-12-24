@@ -3934,6 +3934,9 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
   const rockSurface = { value: plateMean(67, 71, 76) };        // rock-slate.jpg
   const sandstoneSurface = { value: plateMean(89, 89, 86) };   // rock-granite.jpg
   const iceSurface = { value: plateMean(136, 181, 200) };      // ice-glacier.jpg
+  // The far range's eroded relief, lent by the sky once it has loaded. Level
+  // until then: half grey is no slope and nothing standing out.
+  const facesSurface = { value: plateMean(128, 128, 128) };
   const snowReady = { value: new THREE.Vector2() };
   const snowReadyTarget = new THREE.Vector2();
 
@@ -4137,6 +4140,7 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
       uRockTex: rockSurface,
       uSandstoneTex: sandstoneSurface,
       uIceTex: iceSurface,
+      uFaces: facesSurface,
       uSnowReady: snowReady,
       uSnowTile: snowTile,
       uTilePowderMacro: tilePowderMacro,
@@ -4233,16 +4237,10 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
         uniform sampler2D uSandstoneTex;
         uniform vec2 uSnowReady;
         uniform sampler2D uIceTex;
+        uniform sampler2D uFaces;
         uniform vec2 uSnowTile;
         uniform vec2 uSnowAlbedo;
         uniform vec2 uSnowHeight;
-        /* CRAGS. The mesh out on the flanks has cells tens of metres wide and
-           the plates are eighteen-metre tiles that average to a flat tone by
-           two hundred, so a whole mountainside arrived as one smooth brown
-           dome. This is the relief between those two scales: ridged ribs
-           about twenty metres apart with shorter ones between them. The
-           flanks climb along x, so the ribs are long in x and wander in z:
-           cells as wide as they were long were a leopard's spots. */
         // Height in metres of the wind's drifts: sharp-crested ridges lying
         // aslant the fall line, each a few metres long, bent and broken.
         float n64DriftH(vec2 p, float bend) {
@@ -4251,19 +4249,6 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
           float a = 1.0 - abs(2.0 * n64Noise(vec2(q.x * 0.10, q.y * 0.34)) - 1.0);
           float b = 1.0 - abs(2.0 * n64Noise(vec2(q.x * 0.26, q.y * 0.85) + 7.7) - 1.0);
           return a * a * 0.42 + b * b * 0.10;
-        }
-        /* foot is how many metres one pixel covers. Each scale settles to its
-           mean before its ribs are thinner than a few pixels: seen along a
-           far slope they were lines finer than the screen, drawn as dashes. */
-        float n64CragH(vec3 p, float foot) {
-          float bend = n64Noise(p.xz * 0.013 + 2.7) * 40.0 + n64Noise(p.xz * 0.045 + 6.2) * 9.0;
-          vec2 q = vec2(p.x * 0.42, p.z + bend);
-          float a = 1.0 - abs(n64Noise(q * 0.042) * 2.0 - 1.0);
-          float b = 1.0 - abs(n64Noise(q * vec2(0.10, 0.12) + 9.1) * 2.0 - 1.0);
-          float c = n64Noise(vec2(p.z + p.y, p.x * 0.7) * 0.16 + 4.4);
-          vec2 seen = 1.0 - smoothstep(vec2(3.0, 1.0), vec2(9.0, 3.2), vec2(foot));
-          return mix(0.40, a * a, seen.x) * 0.55
-            + mix(0.40, b * b, seen.y) * 0.28 + mix(0.5, c, seen.y) * 0.17;
         }
         /* THE DAY'S TRAFFIC. A piste is corduroy at eight in the morning and
            carved up by ten, and unbroken ribs from edge to edge combed the
@@ -4551,16 +4536,32 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
         vec3 n64TriN = n64TriLen > 1e-12
           ? n64TriRaw / n64TriLen
           : vec3(0.0, 1.0, 0.0);
-        float n64Crag = 0.0;
-        vec2 n64CragLean = vec2(0.0);
+        /* CRAGS. The mesh out on the flanks has cells tens of metres wide and
+           the plates are eighteen-metre tiles that average to a flat tone by
+           two hundred, so a whole mountainside arrived as one smooth dome.
+           The relief between those two scales is the far range's own eroded
+           slope, laid down the wall at two sizes: gullies that join on their
+           way down and ribs that stand between them. Along the wall is z and
+           down it is height, which is the way water runs on ground whose
+           fall is mostly across the run. x and y are its slopes, z is how
+           far a point stands out. Its mips are its own footprint fade. */
+        vec3 n64WallN = vSmoothNormal * mat3(viewMatrix);
+        float n64Wall = smoothstep(0.07, 0.30, 1.0 - normalize(n64WallN).y)
+          * smoothstep(35.0, 110.0, vDist) * (1.0 - vGroomed);
+        vec3 n64Face = vec3(0.0);
+        if (n64Wall > 0.004 || n64SnowMask < 0.998) {
+          vec2 n64FaceK = vec2(1.0 / 470.0, 1.0 / 260.0);
+          vec2 n64FaceUv = vWorld.zy * n64FaceK
+            + (n64Noise(vWorld.zx * vec2(0.0031, 0.0047) + 1.7) - 0.5) * vec2(0.30, 0.12);
+          vec2 n64FaceDx = n64WorldDx.zy * n64FaceK;
+          vec2 n64FaceDy = n64WorldDy.zy * n64FaceK;
+          n64Face = (texture2DGradEXT(uFaces, n64FaceUv, n64FaceDx, n64FaceDy).rgb - 0.5)
+            + (texture2DGradEXT(uFaces, n64FaceUv * 3.7 + 0.19, n64FaceDx * 3.7, n64FaceDy * 3.7).rgb - 0.5) * 0.7;
+        }
+        float n64Crag = 0.46 + n64Face.z * 0.75;
+        // Snow lies thinner on the ribs and keeps the gullies' blue.
+        diffuseColor.rgb *= 1.0 + n64Face.z * 0.22 * n64Wall * n64SnowMask;
         if (n64SnowMask < 0.998) {
-          float n64CragFoot = max(length(n64WorldDx.xz * vec2(0.42, 1.0)),
-            length(n64WorldDy.xz * vec2(0.42, 1.0)));
-          n64Crag = n64CragH(vWorld, n64CragFoot);
-          // Three metres is well under the shortest rib and over the float's
-          // step at the bottom of the run.
-          n64CragLean = (n64Crag - vec2(n64CragH(vWorld + vec3(3.0, 0.0, 0.0), n64CragFoot),
-            n64CragH(vWorld + vec3(0.0, 0.0, 3.0), n64CragFoot))) * 4.5;
           float n64SlateW = mod(n64SlateC, 64.0);
           float n64IronW = mod(n64IronC, 64.0);
           float n64JointW = mod(n64JointC, 64.0);
@@ -4739,7 +4740,13 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
           vec3 n64RockLean = mix(n64SlateDir * n64SlateLean,
             n64IronDir * n64IronLean, clamp(vRockKind, 0.0, 1.0));
           normal = normalize(normal + mat3(viewMatrix) * (n64RockLean * 0.18
-            + vec3(n64CragLean.x, 0.0, n64CragLean.y)) * vRock);
+            ) * vRock);
+        }
+        if (n64Wall > 0.004) {
+          vec2 n64Out = n64WallN.xz / max(length(n64WallN.xz), 1e-3);
+          normal = normalize(normal + mat3(viewMatrix)
+            * (vec3(n64Out.x, 0.0, n64Out.y) * n64Face.y * 0.6 - vec3(0.0, 0.0, n64Face.x * 1.3))
+            * n64Wall * mix(0.55, 1.0, vRock));
         }
         /* The plates' height, spent as light rather than geometry: its
            slope leans the smooth normal — powder sastrugi off-piste and
@@ -5542,6 +5549,7 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
     // other. The loading read-out is its only consumer; nothing in the game
     // waits on it, because nothing in the game has to.
     surfacesReady,
+    lendFaces: (texture) => { facesSurface.value = texture; },
     vertexCount: count,
     probe,
     debug: () => ({

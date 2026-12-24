@@ -3412,7 +3412,7 @@ export function createSky(THREE) {
      One number, owned in one place, read by both. */
   return {
     group, lights, sunDir, sun, update, project, renderProbe, refreshProbe,
-    probe: probe.texture, probeWindow, backdropReady, snapBackdrop,
+    probe: probe.texture, probeWindow, faces: backdrop.uniforms.uFaces, backdropReady, snapBackdrop,
     get shadowLevel() { return key.shadow.intensity; },
   };
 }

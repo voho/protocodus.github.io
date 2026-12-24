@@ -237,6 +237,7 @@ const sky = createSky(THREE);
 // Every fogged surface dissolves into the dome as drawn — see renderProbe.
 shading.uniforms.uSkyProbe.value = sky.probe;
 shading.uniforms.uProbeWindow.value = sky.probeWindow;
+sky.backdropReady.then(() => { if (sky.faces.value) terrain.lendFaces(sky.faces.value); });
 // The particles share the shading block's sun uniforms by reference, so a
 // low sun backlights the powder without a single per-frame copy.
 const snowfall = createSnowfall(THREE, shading);
