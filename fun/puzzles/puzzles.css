@@ -355,6 +355,10 @@ dialog[data-dialog="win"][open] .card { animation: card-in 420ms var(--ease) bot
 .stop.open { background: var(--accent); color: var(--ink); }
 .stop.open .stop-stars { fill: rgba(0, 0, 0, 0.25); }
 .stop.done { background: color-mix(in srgb, var(--accent) 30%, rgba(20, 26, 38, 0.8)); }
+.stop.golden.open, .stop.golden.done { background: linear-gradient(160deg, #ffe48a, #f5a81c); color: #4a2c00; fill: currentColor; }
+.stop.golden.done .stop-stars[data-stars] { fill: rgba(74, 44, 0, 0.3); }
+.stop.golden .stop-stars[data-stars="1"] svg:nth-child(-n+1), .stop.golden .stop-stars[data-stars="2"] svg:nth-child(-n+2), .stop.golden .stop-stars[data-stars="3"] svg { fill: #fff; }
+.stop.golden.locked { fill: var(--faint); }
 .stop:not(:disabled):hover { transform: translateY(-2px); }
 .stop:not(:disabled):active { transform: scale(0.94); }
 .stop:disabled { color: var(--faint); cursor: default; }
@@ -368,7 +372,7 @@ dialog[data-dialog="win"][open] .card { animation: card-in 420ms var(--ease) bot
   .map-head h2 { font-size: 1.45rem; }
   /* The map speaks for itself; its totals need the room. */
   #map-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .map-head .map-total:not([data-sticker-count]) { flex: 1; }
+  .map-head .map-total:not([data-sticker-count]) { flex: 1; font-size: 1rem; white-space: nowrap; }
   .worlds { grid-template-columns: 1fr; }
   .world { padding-top: 140px; }
 }

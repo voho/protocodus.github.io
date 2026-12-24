@@ -35,6 +35,8 @@ export const STICKERS = [
   { id: 'rush-10', name: 'Moon base', how: 'Solve 10 boards in one rush', test: (all) => all.some(({ rush }) => rush >= 10) },
   { id: 'built', name: 'Racing cart', how: 'Build a board and solve it', test: (all) => all.some(({ built }) => built) },
   { id: 'daily-four', name: 'Trophy', how: 'Solve all four daily puzzles on one day', test: (all) => all.every(({ day }) => day && day === all[0].day) },
+  { id: 'golden', name: 'Medal', how: 'Solve a golden board', test: (all) => all.some(({ journey }) => journey.golden) },
+  { id: 'golden-8', name: 'Golden frog', how: 'Solve all eight golden boards of a puzzle', test: (all) => all.some(({ journey }) => journey.golden === WORLDS.length) },
 ];
 /* Where a sticker's picture is on the sheet. */
 export const picture = (sticker) => { const at = STICKERS.indexOf(sticker); return `--x: ${at % 6}; --y: ${Math.floor(at / 6)}`; };

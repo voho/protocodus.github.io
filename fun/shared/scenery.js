@@ -734,12 +734,14 @@ const WORLDS = {
 };
 
 /* The hour in a world: morning, evening and night, a third of its boards
-   each. `mood` tints the ground and everything on it but never the board;
+   each, and a violet dusk that
+   sets off the golden board. `mood` tints the ground and everything on it but never the board;
    `lamps` is how much stronger whatever glows is. */
 const HOURS = [
   { mood: [1, 1, 1], lamps: 1 },
   { mood: [1.12, 0.73, 0.55], lamps: 1.2 },
   { mood: [0.3, 0.38, 0.68], lamps: 2 },
+  { mood: [0.5, 0.36, 0.62], lamps: 2.2 },
 ];
 const LANTERNS = [[-4.3, -3.4], [4.4, -3.2], [-4.6, 3.3], [4.5, 3.5], [-7.2, 0.3], [7.4, 0.4]];
 
@@ -755,7 +757,7 @@ function furnish(kit, name, rng, sparse, hour) {
     kit.stand(x, z, scale, turn, height, PROPS[kind](rng, options));
   };
   for (const [kind, x, z, scale, turn, options] of world.set) { stand(kind, x, z, scale, turn, options); taken.push([x, z, 1.15 * scale]); }
-  if (hour === 2) for (const [x, z] of LANTERNS) {
+  if (hour >= 2) for (const [x, z] of LANTERNS) {
     if (world.wet?.(x, z)) continue;
     kit.stand(x, z, 1, rng.next() * TAU, 1, PROPS.lantern(rng));
     taken.push([x, z, 0.5]);

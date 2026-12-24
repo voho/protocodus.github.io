@@ -111,7 +111,8 @@ const STORAGE_KEY = 'puzzle-theme';
 const DRIFT_MS = 120000;
 const QUIET_MS = 5000;
 const FADE_MS = 1600;
-/* The boards of a world go from the morning through the evening into the night. */
+/* The boards of a world go from the morning through the evening into the night; the
+   golden board has an hour of its own. */
 export const hourOf = (index) => Math.floor(index / 3);
 export function createThemeSwitch({ fallback, onChange, onPick }) {
   const names = Object.keys(THEMES);
@@ -119,7 +120,7 @@ export function createThemeSwitch({ fallback, onChange, onPick }) {
   const read = () => { try { return localStorage.getItem(STORAGE_KEY)?.split(' ') || []; } catch { return []; } };
   const store = (value) => { try { localStorage.setItem(STORAGE_KEY, value); } catch { /* private mode */ } };
   // An adventure board is named after its world and is dressed in it at once.
-  const linked = /^#([a-z]+)-([1-9])$/.exec(location.hash), last = read();
+  const linked = /^#([a-z]+)-([1-9]|10)$/.exec(location.hash), last = read();
   let [name, hour] = [linked && [linked[1], hourOf(linked[2] - 1)], [last[0], Number(last[1]) || 0]].find((pick) => names.includes(pick?.[0])) || [fallback, 0];
   let current = { ...THEMES[name], hour };
   let pinned = false;

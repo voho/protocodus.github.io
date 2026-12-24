@@ -9,9 +9,10 @@ import { clayMaterial } from './kit.js';
    Returns the half width the camera has to frame. */
 export function createTray(stage, group, n, theme) {
   const size = n + 0.6;
-  const colour = new THREE.Color(theme.plinth || '#0b1220');
+  const golden = theme.hour === 3, colour = new THREE.Color(golden ? '#ffb01f' : theme.plinth || '#0b1220');
+  // Gold has a little light of its own, so it shines in the dusk too.
   const tray = new THREE.Mesh(slabGeometry(size, size, 0.3, 0.26, 0.05),
-    stage.material({ color: colour, roughness: 0.45, metalness: 0, clearcoat: 0.6, clearcoatRoughness: 0.2, envMapIntensity: 0.7 }));
+    stage.material({ color: colour, roughness: golden ? 0.24 : 0.45, metalness: golden ? 0.6 : 0, emissive: golden ? '#8a4a00' : '#000000', clearcoat: 0.6, clearcoatRoughness: 0.2, envMapIntensity: golden ? 1.6 : 0.7 }));
   tray.position.y = -0.3;
   tray.castShadow = tray.receiveShadow = true;
   // The tiles lie in a darker bed, so the tray reads as a frame.

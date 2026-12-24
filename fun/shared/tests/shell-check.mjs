@@ -135,7 +135,7 @@ shell.begin(); clock += 5000;
 assert.equal(analyticsEvents.at(-1).parameters.game_mode, 'adventure');
 assert.equal(analyticsEvents.at(-1).parameters.level, 'jungle-1');
 shell.showWin({ ms: shell.finish(), assisted: false });
-assert.equal(storage.get('zipper-journey'), JSON.stringify({ jungle: [3, 0, 0, 0, 0, 0, 0, 0, 0] }));
+assert.equal(storage.get('zipper-journey'), JSON.stringify({ jungle: [3, 0, 0, 0, 0, 0, 0, 0, 0, 0] }));
 $('[data-dialog="win"]').querySelector('[data-action="next"]').emit('click');
 assert.equal(location.hash, '#jungle-2', 'Next goes on to the next board of the adventure');
 

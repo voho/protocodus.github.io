@@ -25,17 +25,17 @@ export const DIFFICULTIES = {
   hard: { size: 8, level: [2, 2] },
 };
 
-/* The nine boards of each adventure world. */
+/* The nine boards of each adventure world and its golden one. */
 const adventure = (rows) => rows.map(([size, level, holes = 0, twists]) => ({ size, level, holes, ...twists }));
 export const LEVELS = {
-  jungle: adventure([[4, [1, 1]], [4, [1, 1]], [5, [1, 1]], [5, [1, 1]], [5, [1, 2]], [5, [2, 2]], [6, [1, 1]], [6, [1, 2]], [6, [2, 2]]]),
-  ocean: adventure([[5, [1, 1], 2], [5, [1, 2], 3], [5, [2, 2], 2], [6, [1, 1], 3], [6, [1, 2], 4], [6, [2, 2], 3], [6, [2, 2], 5], [7, [1, 1], 4], [7, [1, 2], 5]]),
-  arctic: adventure([[6, [1, 2]], [6, [2, 2]], [6, [2, 2], 4], [7, [1, 1]], [7, [1, 2]], [7, [2, 2]], [7, [2, 2], 4], [7, [2, 2], 6], [7, [2, 2]]]),
-  industrial: adventure([[6, [2, 2], 3], [7, [1, 2], 5], [7, [2, 2]], [7, [2, 2], 4], [7, [2, 2], 7], [8, [1, 1]], [8, [1, 2]], [8, [2, 2]], [8, [2, 2], 5]]),
-  volcano: adventure([[7, [2, 2], 5], [7, [2, 2], 7], [8, [1, 2], 6], [8, [2, 2]], [8, [2, 2], 4], [8, [2, 2], 6], [8, [2, 2], 8], [8, [2, 2]], [8, [2, 2], 10]]),
-  moon: adventure([[8, [2, 2]], [8, [2, 2], 6], [8, [2, 2], 8], [8, [2, 2], 10], [9, [1, 2]], [9, [1, 2], 6], [9, [2, 2]], [9, [2, 2], 6], [9, [2, 2], 9]]),
-  candy: adventure([[5, [1, 2], 0, { signs: 3 }], [5, [2, 2], 0, { signs: 4 }], [6, [1, 1], 0, { signs: 4 }], [6, [2, 2], 0, { signs: 5 }], [7, [1, 2], 0, { signs: 5 }], [7, [2, 2], 0, { signs: 6 }], [7, [2, 2], 3, { signs: 5 }], [8, [1, 2], 0, { signs: 7 }], [8, [2, 2], 0, { signs: 8 }]]),
-  spooky: adventure([[6, [1, 2], 0, { guests: 1 }], [7, [2, 2], 0, { guests: 1 }], [7, [2, 2], 3, { signs: 4, guests: 1 }], [8, [2, 2], 0, { guests: 2 }], [8, [2, 2], 4, { signs: 4, guests: 1 }], [8, [2, 2], 0, { signs: 8, guests: 1 }], [9, [2, 2], 0, { guests: 2 }], [9, [2, 2], 0, { signs: 8, guests: 1 }], [9, [2, 2], 4, { signs: 8, guests: 1 }]]),
+  jungle: adventure([[4, [1, 1]], [4, [1, 1]], [5, [1, 1]], [5, [1, 1]], [5, [1, 2]], [5, [2, 2]], [6, [1, 1]], [6, [1, 2]], [6, [2, 2]], [7, [2, 2]]]),
+  ocean: adventure([[5, [1, 1], 2], [5, [1, 2], 3], [5, [2, 2], 2], [6, [1, 1], 3], [6, [1, 2], 4], [6, [2, 2], 3], [6, [2, 2], 5], [7, [1, 1], 4], [7, [1, 2], 5], [8, [2, 2], 9]]),
+  arctic: adventure([[6, [1, 2]], [6, [2, 2]], [6, [2, 2], 4], [7, [1, 1]], [7, [1, 2]], [7, [2, 2]], [7, [2, 2], 4], [7, [2, 2], 6], [7, [2, 2]], [8, [2, 2], 5]]),
+  industrial: adventure([[6, [2, 2], 3], [7, [1, 2], 5], [7, [2, 2]], [7, [2, 2], 4], [7, [2, 2], 7], [8, [1, 1]], [8, [1, 2]], [8, [2, 2]], [8, [2, 2], 5], [9, [2, 2], 8]]),
+  volcano: adventure([[7, [2, 2], 5], [7, [2, 2], 7], [8, [1, 2], 6], [8, [2, 2]], [8, [2, 2], 4], [8, [2, 2], 6], [8, [2, 2], 8], [8, [2, 2]], [8, [2, 2], 10], [9, [2, 2], 13]]),
+  moon: adventure([[8, [2, 2]], [8, [2, 2], 6], [8, [2, 2], 8], [8, [2, 2], 10], [9, [1, 2]], [9, [1, 2], 6], [9, [2, 2]], [9, [2, 2], 6], [9, [2, 2], 9], [9, [2, 2], 14]]),
+  candy: adventure([[5, [1, 2], 0, { signs: 3 }], [5, [2, 2], 0, { signs: 4 }], [6, [1, 1], 0, { signs: 4 }], [6, [2, 2], 0, { signs: 5 }], [7, [1, 2], 0, { signs: 5 }], [7, [2, 2], 0, { signs: 6 }], [7, [2, 2], 3, { signs: 5 }], [8, [1, 2], 0, { signs: 7 }], [8, [2, 2], 0, { signs: 8 }], [9, [2, 2], 0, { signs: 9 }]]),
+  spooky: adventure([[6, [1, 2], 0, { guests: 1 }], [7, [2, 2], 0, { guests: 1 }], [7, [2, 2], 3, { signs: 4, guests: 1 }], [8, [2, 2], 0, { guests: 2 }], [8, [2, 2], 4, { signs: 4, guests: 1 }], [8, [2, 2], 0, { signs: 8, guests: 1 }], [9, [2, 2], 0, { guests: 2 }], [9, [2, 2], 0, { signs: 8, guests: 1 }], [9, [2, 2], 4, { signs: 8, guests: 1 }], [9, [2, 2], 6, { signs: 8, guests: 2 }]]),
 };
 
 /* The cells side by side with `cell`. */
@@ -259,7 +259,7 @@ export function generate(difficulty, seed) {
   return firstFit(difficulty, seed, DIFFICULTIES[difficulty] || DIFFICULTIES.medium, createRng(`nester:${difficulty}:${seed}`));
 }
 
-/* Board `index` (0 to 8) of an adventure world: always the same one. */
+/* Board `index` (0 to 9) of an adventure world: always the same one. */
 export function generateLevel(world, index) {
   return firstFit(world, String(index + 1), LEVELS[world][index], createRng(`nester:adventure:${world}:${index}`));
 }

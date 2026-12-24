@@ -24,7 +24,7 @@ export const DIFFICULTIES = {
   hard: { size: 7, numbers: [5, 7], maxNumbers: 10, decorWalls: [3, 6], maxWalls: 12, fixWithWalls: 0.8 },
 };
 
-/* The nine boards of each adventure world. A world brings one idea in and
+/* The nine boards of each adventure world and its golden one. A world brings one idea in and
    the later ones mix them; a row grows from a warm-up to a finale. */
 const adventure = (rows) => rows.map(([size, numbers, extra = {}]) => ({
   size, numbers: [numbers, numbers], maxNumbers: numbers + 4, decorWalls: [0, 0], maxWalls: 0, fixWithWalls: 0, ...extra,
@@ -36,14 +36,14 @@ const portal = { portal: true };
 const locks = (count) => ({ locks: count });
 const hidden = (count) => ({ hidden: count });
 export const LEVELS = {
-  jungle: adventure([[4, 4], [4, 3], [5, 6], [5, 5], [5, 5, holes(2)], [5, 4, holes(3)], [5, 4], [6, 7, holes(2)], [6, 6, holes(4)]]),
-  ocean: adventure([[4, 4, portal], [5, 6, portal], [5, 5, portal], [5, 5, holes(3)], [5, 4, { ...portal, ...holes(2) }], [6, 7, portal], [6, 6, portal], [6, 6, { ...portal, ...holes(3) }], [6, 5, { ...portal, ...holes(4) }]]),
-  arctic: adventure([[5, 5, arrows(2)], [5, 4, arrows(3)], [5, 4, { ...arrows(3), ...holes(2) }], [6, 6, arrows(3)], [6, 5, walls(3)], [6, 5, { ...arrows(3), ...walls(2) }], [6, 5, { ...arrows(4), ...holes(3) }], [6, 4, arrows(5)], [7, 7, { ...arrows(4), ...walls(3) }]]),
-  industrial: adventure([[5, 4, walls(3)], [6, 6, walls(4)], [6, 5, { ...walls(3), ...portal }], [6, 5, { ...walls(4), ...arrows(2) }], [6, 5, { ...walls(4), ...holes(3) }], [6, 4, { ...walls(5), ...portal }], [7, 7, walls(5)], [7, 6, { ...walls(5), ...arrows(3) }], [7, 6, { ...walls(6), ...portal }]]),
-  volcano: adventure([[6, 6, { ...holes(5) }], [6, 5, { ...holes(4), ...walls(3) }], [6, 5, { ...holes(4), ...portal }], [6, 5, { ...holes(4), ...arrows(3) }], [7, 7, holes(5)], [7, 7, { ...holes(5), ...portal }], [7, 6, { ...holes(4), ...walls(5) }], [7, 6, { ...holes(5), ...arrows(4) }], [7, 6, { ...holes(6), ...portal, ...walls(3) }]]),
-  moon: adventure([[6, 5, { ...portal, ...arrows(3) }], [7, 7, { ...portal, ...walls(3) }], [7, 7, { ...holes(6), ...arrows(4) }], [7, 6, { ...portal, ...holes(5) }], [7, 6, { ...walls(6), ...arrows(4) }], [7, 6, { ...portal, ...holes(4), ...arrows(3) }], [8, 9, { ...walls(6), ...holes(4) }], [8, 9, { ...portal, ...arrows(5) }], [8, 8, { ...portal, ...holes(5), ...walls(4), ...arrows(4) }]]),
-  candy: adventure([[5, 5, locks(1)], [5, 4, locks(1)], [6, 6, { ...locks(1), ...holes(3) }], [6, 5, locks(2)], [6, 5, { ...locks(2), ...walls(3) }], [6, 5, { ...locks(2), ...arrows(3) }], [7, 7, { ...locks(2), ...portal }], [7, 7, { ...locks(2), ...holes(5) }], [7, 6, { ...locks(3), ...walls(4), ...arrows(2) }]]),
-  spooky: adventure([[5, 5, hidden(1)], [6, 6, hidden(2)], [6, 6, { ...hidden(2), ...holes(3) }], [7, 7, { ...hidden(2), ...portal }], [7, 7, { ...hidden(3), ...walls(4) }], [7, 7, { ...hidden(2), ...locks(2) }], [8, 9, { ...hidden(3), ...holes(5) }], [8, 9, { ...hidden(3), ...arrows(4), ...walls(2) }], [8, 9, { ...hidden(3), ...locks(2), ...holes(4), ...walls(3) }]]),
+  jungle: adventure([[4, 4], [4, 3], [5, 6], [5, 5], [5, 5, holes(2)], [5, 4, holes(3)], [5, 4], [6, 7, holes(2)], [6, 6, holes(4)], [7, 6, holes(6)]]),
+  ocean: adventure([[4, 4, portal], [5, 6, portal], [5, 5, portal], [5, 5, holes(3)], [5, 4, { ...portal, ...holes(2) }], [6, 7, portal], [6, 6, portal], [6, 6, { ...portal, ...holes(3) }], [6, 5, { ...portal, ...holes(4) }], [7, 6, { ...portal, ...holes(6) }]]),
+  arctic: adventure([[5, 5, arrows(2)], [5, 4, arrows(3)], [5, 4, { ...arrows(3), ...holes(2) }], [6, 6, arrows(3)], [6, 5, walls(3)], [6, 5, { ...arrows(3), ...walls(2) }], [6, 5, { ...arrows(4), ...holes(3) }], [6, 4, arrows(5)], [7, 7, { ...arrows(4), ...walls(3) }], [8, 8, { ...arrows(6), ...walls(4), ...holes(3) }]]),
+  industrial: adventure([[5, 4, walls(3)], [6, 6, walls(4)], [6, 5, { ...walls(3), ...portal }], [6, 5, { ...walls(4), ...arrows(2) }], [6, 5, { ...walls(4), ...holes(3) }], [6, 4, { ...walls(5), ...portal }], [7, 7, walls(5)], [7, 6, { ...walls(5), ...arrows(3) }], [7, 6, { ...walls(6), ...portal }], [8, 7, { ...walls(8), ...portal, ...holes(3) }]]),
+  volcano: adventure([[6, 6, { ...holes(5) }], [6, 5, { ...holes(4), ...walls(3) }], [6, 5, { ...holes(4), ...portal }], [6, 5, { ...holes(4), ...arrows(3) }], [7, 7, holes(5)], [7, 7, { ...holes(5), ...portal }], [7, 6, { ...holes(4), ...walls(5) }], [7, 6, { ...holes(5), ...arrows(4) }], [7, 6, { ...holes(6), ...portal, ...walls(3) }], [8, 8, { ...holes(9), ...walls(4), ...portal }]]),
+  moon: adventure([[6, 5, { ...portal, ...arrows(3) }], [7, 7, { ...portal, ...walls(3) }], [7, 7, { ...holes(6), ...arrows(4) }], [7, 6, { ...portal, ...holes(5) }], [7, 6, { ...walls(6), ...arrows(4) }], [7, 6, { ...portal, ...holes(4), ...arrows(3) }], [8, 9, { ...walls(6), ...holes(4) }], [8, 9, { ...portal, ...arrows(5) }], [8, 8, { ...portal, ...holes(5), ...walls(4), ...arrows(4) }], [8, 7, { ...portal, ...holes(6), ...arrows(5), ...walls(5) }]]),
+  candy: adventure([[5, 5, locks(1)], [5, 4, locks(1)], [6, 6, { ...locks(1), ...holes(3) }], [6, 5, locks(2)], [6, 5, { ...locks(2), ...walls(3) }], [6, 5, { ...locks(2), ...arrows(3) }], [7, 7, { ...locks(2), ...portal }], [7, 7, { ...locks(2), ...holes(5) }], [7, 6, { ...locks(3), ...walls(4), ...arrows(2) }], [8, 8, { ...locks(4), ...arrows(3), ...walls(4) }]]),
+  spooky: adventure([[5, 5, hidden(1)], [6, 6, hidden(2)], [6, 6, { ...hidden(2), ...holes(3) }], [7, 7, { ...hidden(2), ...portal }], [7, 7, { ...hidden(3), ...walls(4) }], [7, 7, { ...hidden(2), ...locks(2) }], [8, 9, { ...hidden(3), ...holes(5) }], [8, 9, { ...hidden(3), ...arrows(4), ...walls(2) }], [8, 9, { ...hidden(3), ...locks(2), ...holes(4), ...walls(3) }], [8, 8, { ...hidden(4), ...locks(3), ...holes(5), ...walls(4) }]]),
 };
 
 export const edgeKey = (a, b) => (a < b ? a * 1024 + b : b * 1024 + a);
@@ -392,7 +392,7 @@ export function generate(difficulty, seed) {
   throw new Error(`Zipper: no puzzle for ${difficulty}/${seed}`);
 }
 
-/* Board `index` (0 to 8) of an adventure world: always the same one. */
+/* Board `index` (0 to 9) of an adventure world: always the same one. */
 export function generateLevel(world, index) {
   const rng = createRng(`zipper:adventure:${world}:${index}`);
   for (let tries = 0; tries < 400; tries++) {

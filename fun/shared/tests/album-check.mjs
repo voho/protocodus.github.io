@@ -9,7 +9,7 @@ const dialog = { addEventListener() {} };
 const ids = (stickers) => stickers.map(({ id }) => id);
 const album = createAlbum({ dialog, storage: kept });
 
-assert.equal(new Set(ids(STICKERS)).size, 40, 'forty different stickers');
+assert.equal(new Set(ids(STICKERS)).size, 42, 'forty-two different stickers');
 assert.equal(picture(STICKERS[7]), '--x: 1; --y: 1');
 assert.deepEqual(album.collect(), [], 'nothing is given away');
 assert.deepEqual(ids(album.collect('ocean-creature')), ['ocean-creature']);

@@ -2,7 +2,7 @@
    board kept for next time and a clock that counts play time. */
 import { randomSeed } from './rng.js';
 import { THEMES, dailySeed, hourOf } from './themes.js';
-import { WORLDS, LEVELS_PER_WORLD, TO_OPEN_NEXT, createJourney } from './journey.js';
+import { WORLDS, LEVELS_PER_WORLD, GOLDEN, TO_OPEN_NEXT, createJourney } from './journey.js';
 import { createMap } from './map.js';
 import { createAlbum, picture, STICKERS, GAMES } from './album.js';
 
@@ -91,7 +91,7 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo,
     if (free) return { difficulty: free[1].toLowerCase(), seed: free[2].toLowerCase() };
     const built = /^#own-([a-z0-9]+)$/i.exec(hash)?.[1].toLowerCase();
     if (built) return isOwn?.(built) ? { own: built } : null;
-    const step = /^#([a-z]+)-([1-9])$/i.exec(hash);
+    const step = /^#([a-z]+)-([1-9]|10)$/i.exec(hash);
     return step && WORLDS.includes(step[1].toLowerCase()) ? { level: { world: step[1].toLowerCase(), index: step[2] - 1 } } : null;
   };
 
@@ -107,7 +107,7 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo,
     rush = own = null;
     level = { world, index };
     seed = String(index + 1);
-    open(`#${world}-${index + 1}`, `${THEMES[world].label} ${index + 1}`);
+    open(`#${world}-${index + 1}`, index === GOLDEN ? 'Golden' : `${THEMES[world].label} ${index + 1}`);
   }
   /* A board a player has built, to play or to work on. */
   function loadOwn(code, building = false) {
@@ -163,7 +163,7 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo,
     if (reduced || (sameWorld && level && hourOf(level.index) === hour)) { loadLevel(world, index); return; }
     if (win.open) win.close();
     curtain.dataset.to = world;
-    curtain.querySelector('[data-loading-text]').textContent = (sameWorld && ['Morning', 'Evening', 'Night'][hour]) || THEMES[world].label;
+    curtain.querySelector('[data-loading-text]').textContent = (sameWorld && ['Morning', 'Evening', 'Night', 'Golden board'][hour]) || THEMES[world].label;
     classList.add('travelling');
     setTimeout(() => loadLevel(world, index), CLOSE_MS);
     setTimeout(() => classList.remove('travelling'), CLOSE_MS + STAY_MS);
@@ -314,8 +314,8 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo,
     keep(state) { if (!rush && !rushAgain) store('kept', state ? JSON.stringify({ hash: location.hash, elapsed: Math.round(now()), hints, state }) : ''); },
     fresh: (nextDifficulty = difficulty) => load(nextDifficulty, randomSeed()),
     /* How long to enjoy a solved board before the next thing happens; at
-       night there are fireworks. */
-    get pause() { return rush ? 700 : level && hourOf(level.index) === 2 && !reduced ? 2800 : 1600; },
+       night and on a golden board there are fireworks. */
+    get pause() { return rush ? 700 : level && hourOf(level.index) >= 2 && !reduced ? 2800 : 1600; },
     begin() {
       if (own?.building) return;
       dropHand();
@@ -379,7 +379,8 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo,
         const { world, index } = level, before = journey.solved(world), hat = journey.hat(world), after = WORLDS[WORLDS.indexOf(world) + 1];
         journey.record(world, index, stars);
         const done = journey.solved(world), place = THEMES[world].label;
-        if (done > before && done === LEVELS_PER_WORLD) note = `${place} is complete!`;
+        if (done > before && done === LEVELS_PER_WORLD) note = `${place} is complete, and its golden board is open!`;
+        else if (index === GOLDEN) note = `The golden board of ${place} is yours! That makes ${journey.golden} of ${WORLDS.length}.`;
         else if (done > before && done === TO_OPEN_NEXT && after) note = `${THEMES[after].label} is open now!`;
         else if (journey.hat(world) > hat) note = `Your buddy in ${place} has earned ${HATS[hat]}!`;
         else note = assisted ? `${place} ${index + 1} with ${hinted}. Solve it without for three stars.` : `${place} ${index + 1} · ${journey.worldStars(world)} of ${LEVELS_PER_WORLD * 3} stars here.`;

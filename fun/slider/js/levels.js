@@ -12,6 +12,7 @@ export const LEVELS = {
     { map: '.CFFF/.C.../AAB../G.B.E/GDD.E', best: 8 },
     { map: '.CCC../..BJ../AABJID/G..HID/GE.HID/GE.HFF', best: 10 },
     { map: 'FFHHHJ/..IIDJ/AAK.DJ/G.KEEE/G..B../G..BCC', best: 13 },
+    { map: 'IBDDHH/IBE..M/JBEAAM/JFFC.M/..GCLL/KKG...', best: 22 },
   ],
   ocean: [
     { map: '...B/.AAB/#.DD/..CC', best: 4 },
@@ -23,6 +24,7 @@ export const LEVELS = {
     { map: '.III.#/##.EHB/.AAEHB/..CDH./F.CD../F.CDGG', best: 12 },
     { map: 'CDDHJ./C..HJG/AABH.G/.FB..#/.F#II./.F.EE.', best: 15 },
     { map: 'HHHIJE/..DIJE/AAD.CF/BBB.CF/KGG#../K.....', best: 20 },
+    { map: '#.FHH./DCF.KK/DCAAE./GG.IE./...ILJ/BBBILJ', best: 24 },
   ],
   arctic: [
     { map: 'DBBB./D.C.E/AAC.E/...../.....', best: 3, ice: true },
@@ -34,6 +36,7 @@ export const LEVELS = {
     { map: '..GI../..GIEE/.AAIDC/.FBBDC/.F..H./JJ..H.', best: 14, ice: true },
     { map: '...CC./B#..HG/BAA.HG/IDDDHG/I.JFEE/..JF..', best: 17, ice: true },
     { map: '.DDDII/..BKCC/AABK.E/FGHHHE/FGJJ.E/......', best: 20, ice: true },
+    { map: 'HKCDDD/HKCFFF/AAC..J/L....J/LGGB.E/IIIB.E', best: 22, ice: true },
   ],
   industrial: [
     { map: '..CC./.BB../AADF./..D../.EEE.', best: 5 },
@@ -45,6 +48,7 @@ export const LEVELS = {
     { map: 'FFF.KC/..IEEC/..IAAC/.LIJGG/HHHJ../BBBDD.', best: 14 },
     { map: '..I.../EHIJJJ/EHAAFG/EBCDFG/.BCDFG/.BMDLK', best: 20 },
     { map: '....KC/EHHHKC/EAABDL/EF.BDI/JF..DI/JFGGMI', best: 24 },
+    { map: 'KDDD.L/K..HEL/IAAHEG/I.BFEG/ICBF.G/MC.FJJ', best: 23 },
   ],
   volcano: [
     { map: '...#./G.EF./AAEFC/BDDDC/B....', best: 8 },
@@ -56,6 +60,7 @@ export const LEVELS = {
     { map: '#...#./.IC.HH/.ICAAE/DDFBGE/..FBGE/..FB#J', best: 19 },
     { map: 'I#DJJJ/IGD.C./IGAAC./BBBFKH/E..FLH/E..F.H', best: 20 },
     { map: '.DDCFF/...CI#/.GAAIJ/.GEEIJ/.GHBBB/#KH...', best: 22 },
+    { map: 'FHGGGL/FHDBBB/AAD.../..ICJ#/EEICJ./KKKCJ.', best: 26 },
   ],
   moon: [
     { map: 'FFK.../IIGGG./J.AAB./J.EHB./C.EHB./C.EHDD', best: 14, ice: true },
@@ -67,6 +72,7 @@ export const LEVELS = {
     { map: '.BIKJJE/.BIKH.E/.F.KHLE/.FAAHL./#F.D.##/#.#DC../GGGDC..', best: 20 },
     { map: 'L###.../LEHHII./LE..M../GEAAM.J/G.F.D.J/BBF.D.J/KK.#CC#', best: 24 },
     { map: 'FCCC../F.KGG./AAKB../..DBII/JJDB.L/.HHEEL', best: 27 },
+    { map: '...MLL/...MJJ/AAHEB./FFHEB./IKKKCD/IGGGCD', best: 36 },
   ],
   candy: [
     { map: '.D.BB/.D.../.AA.E/..F.E/..FCC', best: 6, tied: ['DE'] },
@@ -78,6 +84,7 @@ export const LEVELS = {
     { map: '...H../...HK./BAAHKE/B.JCCE/IFJDDE/IF.GG.', best: 16, tied: ['IK', 'CD'] },
     { map: 'GGGKIH/...EIH/AACE../D.CB../D.CBJJ/D.FFF.', best: 18, tied: ['DE'] },
     { map: 'HHKC../..KCJJ/EAAC.G/EBFF.G/EB.II./.DDD..', best: 20, tied: ['HI', 'EG'] },
+    { map: 'L.DDD./LGG..B/AACK.B/..CKJJ/.HHH.F/.IIEEF', best: 26, tied: ['GI', 'DE'] },
   ],
   spooky: [
     { map: 'HHHK../.EDDDF/.EIAAF/.EIC.B/..IC.B/JGGC..', best: 13, tied: ['EF'] },
@@ -89,6 +96,7 @@ export const LEVELS = {
     { map: 'H...G./H...GI/HBAAKI/EB.CFF/E..CDD/E..CJJ', best: 21, tied: ['BG', 'DJ'] },
     { map: '...JEE/.#.J../G.FAAI/G.F.BI/DDDCBH/...C.H', best: 22, ice: true, tied: ['CH'] },
     { map: 'B...../BCEIII/GCEAAJ/GCFDHJ/G.FDHJ/...#HK', best: 23, tied: ['BJ'] },
+    { map: 'BBBH../CCCHL./KAAELF/KIIELF/..G.DD/..GJJ.', best: 27, tied: ['EL'] },
   ],
 };
 /* Where free play begins; every board starts somewhere else in the same crowd. */

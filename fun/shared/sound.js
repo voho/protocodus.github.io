@@ -44,8 +44,8 @@ MUSIC.moon.cry = [['sine', 500, 1250, 0.14, 0.24, 0], ['sine', 1250, 560, 0.24, 
 MUSIC.candy.cry = [['triangle', 620, 940, 0.1, 0.24, 0], ['triangle', 900, 700, 0.07, 0.22, 0.12], ['triangle', 760, 1180, 0.16, 0.24, 0.2]];
 MUSIC.spooky.cry = [['triangle', 520, 780, 0.12, 0.26, 0], ['triangle', 780, 430, 0.26, 0.26, 0.12]];
 const frequency = (midi) => 440 * 2 ** ((midi - 69) / 12);
-/* The music slows down towards the evening and the night. */
-const CALM = [1, 0.93, 0.84];
+/* The music slows down towards the evening and the night, and is brisk on a golden board. */
+const CALM = [1, 0.93, 0.84, 1.08];
 /* The music plays on for this long after the last move. */
 const PLAY_ON = 120;
 
@@ -385,8 +385,8 @@ export function createSound(storageKey) {
       [0, 2, 4].forEach((step) => strike(note(step + 5), { gain: 0.24, at: 0.66, wet: 0.9 }));
       slide({ from: 140, to: 50, duration: 0.35, gain: 0.5, at: 0.62 });
       hiss({ duration: 1.1, gain: 0.07, filter: 5000, sweep: 9000, type: 'highpass', at: 0.6, wet: 0.5 });
-      // Fireworks at night: a whistle up, a thud and a crackle, in time with stage.js.
-      if (calm === CALM[2]) for (let i = 0; i < 7; i++) {
+      // Fireworks at night and on a golden board: a whistle up, a thud and a crackle, in time with stage.js.
+      if (calm === CALM[2] || calm === CALM[3]) for (let i = 0; i < 7; i++) {
         const at = 0.25 + i * 0.34;
         slide({ from: 700, to: 1900 + i * 90, duration: 0.2, gain: 0.03, at: at - 0.2, wet: 0.4 });
         slide({ from: 120, to: 40, duration: 0.22, gain: 0.22, at, wet: 0.3 });

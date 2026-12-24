@@ -28,21 +28,21 @@ export const DIFFICULTIES = {
   hard: { size: 9, maxArea: 10, singles: 0, kinds: { full: 0.35, shape: 0.65 }, level: [2, 3] },
 };
 
-/* The nine boards of each adventure world. A world brings one idea in and
+/* The nine boards of each adventure world and its golden one. A world brings one idea in and
    the later ones mix them. `kinds` may add count (a number, any shape) and
    blank (any patch at all). */
 const adventure = (rows) => rows.map(([size, maxArea, kinds, level, extra = {}]) => ({ size, maxArea, singles: 0, kinds, level, ...extra }));
 const told = { full: 1 }, mixed = { full: 0.6, shape: 0.4 }, sparse = { full: 0.35, shape: 0.65 };
 const counts = { full: 0.3, count: 0.7 }, riddles = { full: 0.2, count: 0.45, shape: 0.2, blank: 0.15 };
 export const LEVELS = {
-  jungle: adventure([[4, 4, told, [1, 1]], [4, 6, told, [1, 1]], [5, 6, told, [1, 1]], [5, 6, mixed, [1, 1]], [5, 6, mixed, [1, 2]], [5, 6, sparse, [1, 2]], [6, 6, told, [1, 1]], [6, 8, mixed, [1, 2]], [6, 8, sparse, [1, 2]]]),
-  ocean: adventure([[4, 4, told, [1, 1], { holes: 1 }], [5, 6, told, [1, 1], { holes: 2 }], [5, 6, mixed, [1, 2], { holes: 2 }], [5, 6, mixed, [1, 2], { holes: 3 }], [6, 6, mixed, [1, 1], { holes: 2 }], [6, 8, mixed, [1, 2], { holes: 3 }], [6, 8, sparse, [1, 2], { holes: 4 }], [7, 8, mixed, [1, 2], { holes: 3 }], [7, 8, sparse, [1, 2], { holes: 5 }]]),
-  arctic: adventure([[5, 6, told, [1, 1], { fences: 4 }], [5, 6, mixed, [1, 2], { fences: 4 }], [5, 6, sparse, [1, 2], { fences: 5 }], [6, 8, mixed, [1, 2], { fences: 5 }], [6, 8, sparse, [1, 2], { fences: 6 }], [6, 8, sparse, [1, 2], { fences: 4, holes: 2 }], [7, 8, mixed, [1, 2], { fences: 6 }], [7, 8, sparse, [1, 2], { fences: 7 }], [7, 8, sparse, [2, 3], { fences: 6, holes: 2 }]]),
-  industrial: adventure([[5, 6, counts, [1, 2]], [5, 6, counts, [1, 2]], [6, 6, counts, [1, 2]], [6, 8, counts, [1, 2]], [6, 8, counts, [1, 2], { fences: 5 }], [6, 8, counts, [1, 2], { holes: 3 }], [7, 8, counts, [1, 2]], [7, 8, counts, [1, 3], { fences: 5 }], [7, 9, counts, [1, 3], { holes: 3 }]]),
-  volcano: adventure([[6, 8, mixed, [1, 2], { holes: 4 }], [6, 8, counts, [1, 2], { holes: 4 }], [6, 8, riddles, [1, 3], { holes: 2 }], [7, 8, sparse, [1, 2], { holes: 4 }], [7, 8, counts, [1, 3], { holes: 5 }], [7, 8, riddles, [1, 3], { holes: 4 }], [7, 9, riddles, [1, 3], { holes: 3, fences: 4 }], [8, 9, mixed, [1, 2], { holes: 5 }], [8, 9, counts, [1, 3], { holes: 6 }]]),
-  moon: adventure([[7, 8, riddles, [1, 3], { fences: 5 }], [7, 8, sparse, [2, 3], { holes: 4, fences: 4 }], [7, 9, riddles, [1, 3], { holes: 5 }], [8, 9, sparse, [1, 3], { fences: 6 }], [8, 9, counts, [1, 3], { holes: 5, fences: 4 }], [8, 9, riddles, [1, 3], { holes: 4, fences: 5 }], [9, 10, sparse, [1, 3], { holes: 6 }], [9, 10, counts, [1, 3], { fences: 7 }], [9, 10, riddles, [1, 3], { holes: 6, fences: 5 }]]),
-  candy: adventure([[5, 6, mixed, [1, 2], { bows: 3 }], [5, 6, sparse, [1, 2], { bows: 4 }], [6, 8, sparse, [1, 2], { bows: 4 }], [6, 8, counts, [1, 2], { bows: 5 }], [7, 8, sparse, [1, 2], { bows: 6 }], [7, 8, riddles, [1, 3], { bows: 5 }], [7, 9, riddles, [1, 3], { bows: 5, holes: 3 }], [8, 9, sparse, [2, 3], { bows: 7 }], [8, 9, riddles, [1, 3], { bows: 7 }]]),
-  spooky: adventure([[7, 8, riddles, [1, 3], { bows: 3, fences: 4 }], [7, 9, riddles, [2, 3], { bows: 4, holes: 4 }], [8, 9, counts, [1, 3], { bows: 4, fences: 5 }], [8, 9, riddles, [1, 3], { bows: 4, holes: 5 }], [8, 10, riddles, [2, 3], { bows: 5, fences: 5 }], [9, 10, sparse, [2, 3], { bows: 5, holes: 6 }], [9, 10, counts, [1, 3], { bows: 5, fences: 6 }], [9, 10, riddles, [1, 3], { bows: 6, holes: 6 }], [9, 10, riddles, [2, 3], { bows: 5, fences: 5, holes: 5 }]]),
+  jungle: adventure([[4, 4, told, [1, 1]], [4, 6, told, [1, 1]], [5, 6, told, [1, 1]], [5, 6, mixed, [1, 1]], [5, 6, mixed, [1, 2]], [5, 6, sparse, [1, 2]], [6, 6, told, [1, 1]], [6, 8, mixed, [1, 2]], [6, 8, sparse, [1, 2]], [7, 8, sparse, [2, 3]]]),
+  ocean: adventure([[4, 4, told, [1, 1], { holes: 1 }], [5, 6, told, [1, 1], { holes: 2 }], [5, 6, mixed, [1, 2], { holes: 2 }], [5, 6, mixed, [1, 2], { holes: 3 }], [6, 6, mixed, [1, 1], { holes: 2 }], [6, 8, mixed, [1, 2], { holes: 3 }], [6, 8, sparse, [1, 2], { holes: 4 }], [7, 8, mixed, [1, 2], { holes: 3 }], [7, 8, sparse, [1, 2], { holes: 5 }], [8, 9, sparse, [2, 3], { holes: 7 }]]),
+  arctic: adventure([[5, 6, told, [1, 1], { fences: 4 }], [5, 6, mixed, [1, 2], { fences: 4 }], [5, 6, sparse, [1, 2], { fences: 5 }], [6, 8, mixed, [1, 2], { fences: 5 }], [6, 8, sparse, [1, 2], { fences: 6 }], [6, 8, sparse, [1, 2], { fences: 4, holes: 2 }], [7, 8, mixed, [1, 2], { fences: 6 }], [7, 8, sparse, [1, 2], { fences: 7 }], [7, 8, sparse, [2, 3], { fences: 6, holes: 2 }], [8, 9, sparse, [2, 3], { fences: 6, holes: 4 }]]),
+  industrial: adventure([[5, 6, counts, [1, 2]], [5, 6, counts, [1, 2]], [6, 6, counts, [1, 2]], [6, 8, counts, [1, 2]], [6, 8, counts, [1, 2], { fences: 5 }], [6, 8, counts, [1, 2], { holes: 3 }], [7, 8, counts, [1, 2]], [7, 8, counts, [1, 3], { fences: 5 }], [7, 9, counts, [1, 3], { holes: 3 }], [8, 9, counts, [2, 3], { holes: 5, fences: 4 }]]),
+  volcano: adventure([[6, 8, mixed, [1, 2], { holes: 4 }], [6, 8, counts, [1, 2], { holes: 4 }], [6, 8, riddles, [1, 3], { holes: 2 }], [7, 8, sparse, [1, 2], { holes: 4 }], [7, 8, counts, [1, 3], { holes: 5 }], [7, 8, riddles, [1, 3], { holes: 4 }], [7, 9, riddles, [1, 3], { holes: 3, fences: 4 }], [8, 9, mixed, [1, 2], { holes: 5 }], [8, 9, counts, [1, 3], { holes: 6 }], [9, 10, counts, [2, 3], { holes: 9 }]]),
+  moon: adventure([[7, 8, riddles, [1, 3], { fences: 5 }], [7, 8, sparse, [2, 3], { holes: 4, fences: 4 }], [7, 9, riddles, [1, 3], { holes: 5 }], [8, 9, sparse, [1, 3], { fences: 6 }], [8, 9, counts, [1, 3], { holes: 5, fences: 4 }], [8, 9, riddles, [1, 3], { holes: 4, fences: 5 }], [9, 10, sparse, [1, 3], { holes: 6 }], [9, 10, counts, [1, 3], { fences: 7 }], [9, 10, riddles, [1, 3], { holes: 6, fences: 5 }], [9, 10, riddles, [2, 3], { holes: 7, fences: 6 }]]),
+  candy: adventure([[5, 6, mixed, [1, 2], { bows: 3 }], [5, 6, sparse, [1, 2], { bows: 4 }], [6, 8, sparse, [1, 2], { bows: 4 }], [6, 8, counts, [1, 2], { bows: 5 }], [7, 8, sparse, [1, 2], { bows: 6 }], [7, 8, riddles, [1, 3], { bows: 5 }], [7, 9, riddles, [1, 3], { bows: 5, holes: 3 }], [8, 9, sparse, [2, 3], { bows: 7 }], [8, 9, riddles, [1, 3], { bows: 7 }], [9, 10, riddles, [2, 3], { bows: 8 }]]),
+  spooky: adventure([[7, 8, riddles, [1, 3], { bows: 3, fences: 4 }], [7, 9, riddles, [2, 3], { bows: 4, holes: 4 }], [8, 9, counts, [1, 3], { bows: 4, fences: 5 }], [8, 9, riddles, [1, 3], { bows: 4, holes: 5 }], [8, 10, riddles, [2, 3], { bows: 5, fences: 5 }], [9, 10, sparse, [2, 3], { bows: 5, holes: 6 }], [9, 10, counts, [1, 3], { bows: 5, fences: 6 }], [9, 10, riddles, [1, 3], { bows: 6, holes: 6 }], [9, 10, riddles, [2, 3], { bows: 5, fences: 5, holes: 5 }], [9, 10, riddles, [2, 3], { bows: 7, fences: 6, holes: 6 }]]),
 };
 
 export const shapeOf = (w, h) => (w === h ? 'square' : w > h ? 'wide' : 'tall');
@@ -318,7 +318,7 @@ export function generate(difficulty, seed) {
   throw new Error(`Patcher: no puzzle for ${difficulty}/${seed}`);
 }
 
-/* Board `index` (0 to 8) of an adventure world: always the same one. */
+/* Board `index` (0 to 9) of an adventure world: always the same one. */
 export function generateLevel(world, index) {
   const rng = createRng(`patcher:adventure:${world}:${index}`);
   for (let tries = 0; tries < 4000; tries++) {

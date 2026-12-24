@@ -12,8 +12,9 @@ import { createBuddy } from './creatures.js';
 const TILT = THREE.MathUtils.degToRad(20);
 // The board's tray stands on the ground of the world.
 const GROUND = -0.36;
-// What the hour makes of the sunlight: morning, evening, night.
-const SUN = ['#ffffff', '#ffc9a0', '#b9c4f5'].map((colour) => new THREE.Color(colour));
+// What the hour makes of the sunlight: morning, evening, night, and the gold of the golden boards.
+const SUN = ['#ffffff', '#ffc9a0', '#b9c4f5', '#ffe2a0'].map((colour) => new THREE.Color(colour));
+const GLITTER = { count: 90, colours: ['#ffd54a', '#fff3b0', '#ffb52e'], size: 0.17, floor: 0.3, ceiling: 4, rise: 0.12, sway: 0.5, twinkle: 3.2 };
 const FIREFLIES = { count: 50, colours: ['#fff0a0', '#d8ff8a'], size: 0.2, floor: 0.3, ceiling: 3, rise: 0.03, sway: 0.4, twinkle: 2.2 };
 /* A new board falls from this high (in table units) for this many seconds. */
 const LAND_FROM = 3, LAND_FALL = 0.36;
@@ -437,7 +438,7 @@ export function createStage(canvas, { theme, exposure = 1.1, onPoke }) {
     return { dispose() { stop(); scene.remove(bursts.mesh); stage.afterRender(() => { bursts.mesh.geometry.dispose(); bursts.mesh.material.dispose(); }); } };
   }
 
-  /* Fireworks round the board, for a board solved at night. */
+  /* Fireworks round the board, for a board solved at night and a golden one. */
   const rockets = [];
   let sky = null;
   function fireworks(colours) {
@@ -529,7 +530,7 @@ export function createStage(canvas, { theme, exposure = 1.1, onPoke }) {
       if (reduced) return;
       if (point) buddy.look(point.x, point.z);
       if (mood === 'cheer') buddy.cheer();
-      else if (mood === 'party') { buddy.cheer(6); if (dressed.hour === 2) fireworks(dressed.palette); }
+      else if (mood === 'party') { buddy.cheer(6); if (dressed.hour >= 2) fireworks(dressed.palette); }
       else if (mood === 'frown') buddy.frown();
       stage.wake();
     },
@@ -608,7 +609,7 @@ export function createStage(canvas, { theme, exposure = 1.1, onPoke }) {
       for (const item of weather) item.dispose();
       weather.length = 0;
       // Fireflies come out at night, whatever the world.
-      for (const spec of theme.hour === 2 ? [...theme.ambient, FIREFLIES] : theme.ambient) {
+      for (const spec of [...theme.ambient, ...(theme.hour === 2 ? [FIREFLIES] : theme.hour === 3 ? [GLITTER] : [])]) {
         weather.push(spec.kind === 'sparks' ? sparkShower(spec) : pointsCloud(spec));
       }
       stage.wake(1);

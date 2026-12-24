@@ -39,7 +39,7 @@ for (const [difficulty, spec] of Object.entries(DIFFICULTIES)) {
   report.push(`${difficulty}: worst ${worst.toFixed(0)} ms`);
 }
 for (const [world, levels] of Object.entries(LEVELS)) {
-  assert.equal(levels.length, 9, `${world}: nine boards`);
+  assert.equal(levels.length, 10, `${world}: nine boards and a golden one`);
   levels.forEach((_, index) => checkBoard(`${world} ${index + 1}`, generateLevel(world, index)));
 }
 
