@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { VEHICLES, MATERIALS, bridgeCost, createSim, key } from '../js/physics.js';
 import { memberProblem, pairKey } from '../js/mission.js';
 import { LEVELS, REGIONS, levelMission, starsFor } from '../js/journey.js';
+import { wildMission } from '../js/wild.js';
 import { mirrorMember, moveJoint } from '../js/edit.js';
 
 assert.equal(LEVELS.length, 30);
@@ -31,6 +32,19 @@ for (const level of LEVELS) {
 }
 function members(mission) { return mission.pool[0].members.filter((m) => m.mat === 'road'); }
 
+// Wild rivers: every hint wins within the budget it is offered for.
+const kinds = new Set();
+for (let i = 0; i < 80; i++) {
+  const seed = `v4-check${i}`, wild = wildMission(['easy', 'medium', 'hard'][i % 3], seed);
+  kinds.add(wild.vehicle).add(wild.hazard?.kind ?? 'calm');
+  assert.ok(wild.pool.length > 0, `${seed}: has a hint`);
+  for (const { kind, members } of wild.pool) {
+    assert.ok(bridgeCost(members) <= wild.budget && legal(wild, members), `${seed}: ${kind} is allowed`);
+    assert.ok(createSim(wild, members).run(), `${seed}: ${kind} works`);
+  }
+}
+assert.ok(kinds.size >= 10, 'wild rivers mix vehicles and weather');
+
 // Mirroring twice gives the same member back.
 const mission = levelMission(1), truss = mission.pool[0].members;
 for (const m of truss) assert.equal(pairKey(mirrorMember(mission, mirrorMember(mission, m))), pairKey(m));
@@ -52,4 +66,4 @@ for (const from of joints.values()) {
 assert.ok(moves > 0, 'some joints can move');
 assert.equal(memberProblem({ ...mission, materials: ['wood'] }, [], { a: [0, 0], b: [1, 1], mat: 'steel' }), 'material');
 assert.ok(MATERIALS.stone.tension < MATERIALS.stone.strength, 'stone is weak in tension');
-console.log('Bridger Journey checks passed: 30 levels, each with proof for all three stars.');
+console.log('Bridger Journey checks passed: 30 levels, each with proof for all three stars, and 80 wild rivers.');

@@ -164,7 +164,8 @@ function memberSprite(mat, length, w, tint, back, scale, night, zoom) {
   const id = `${mat}:${Math.round(length)}:${level}:${back ? 1 : 0}`;
   let sprite = sprites.get(id);
   if (sprite) return sprite;
-  const pad = Math.ceil(w * 0.9 + 2), k = scale;
+  // Only a cable's sockets reach further out than the outline. Clear margin costs as much to draw as paint.
+  const pad = Math.ceil(w * (mat === 'cable' ? 0.9 : 0.07) + 2), k = scale;
   const canvas = document.createElement('canvas');
   canvas.width = Math.ceil((length + 2 * pad) * k); canvas.height = Math.ceil((w + 2 * pad) * k);
   const c = canvas.getContext('2d');
@@ -183,6 +184,12 @@ function memberSprite(mat, length, w, tint, back, scale, night, zoom) {
     cover(stressColor(level / steps), 'multiply');
     c.globalCompositeOperation = 'destination-in';
     c.drawImage(mask, 0, 0);
+    // A relaxed member still shows what it is made of.
+    c.setTransform(k, 0, 0, k, pad * k, (pad + w / 2) * k);
+    c.globalCompositeOperation = 'source-over';
+    c.globalAlpha = 0.32 * Math.max(0, 1 - level / steps * 1.3);
+    paintMember(c, mat, length, w, PAINT[mat]);
+    c.globalAlpha = 1;
   }
   if (back) cover('rgba(26, 36, 52, 0.42)', 'source-atop');
   // Stress colours stay bright after dark; they are information.

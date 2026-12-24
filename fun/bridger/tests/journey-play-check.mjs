@@ -35,21 +35,22 @@ export async function checkJourney(browser, origin) {
     await page.click('[data-action="undo"]');
     assert.deepEqual(await supports(), [], 'one Undo removes both halves');
 
-    // The proven design, then its first upper or lower joint is dragged away and back.
+    // Mirrored joints move together, as far as the building area allows.
+    await drag([0, 0], [1, 1]);
+    await drag([1, 1], [1, 0]);
+    await page.click('[data-tool="move"]');
+    await drag([1, 1], [1, 2]);
+    assert.deepEqual(await supports(), ['0,0>1,2', '4,0>3,2', '1,2>1,0', '3,2>3,0'], 'Move takes every attached beam along, on both sides');
+    await drag([1, 2], [1, 9]);
+    assert.ok(await page.evaluate(() => bridger.members.every((m) => Math.max(m.a[1], m.b[1]) <= bridger.mission.bounds.maxY)), 'a joint stops at the edge of the building area');
+    await page.click('[data-action="undo"]');
+    if ((await supports())[0] === '0,0>1,2') await page.click('[data-action="undo"]');
+    assert.deepEqual(await supports(), ['0,0>1,1', '4,0>3,1', '1,1>1,0', '3,1>3,0'], 'Undo puts the joints back');
+
     await page.click('[data-action="mirror"]');
     await page.click('[data-action="solution"]');
-    await page.waitForFunction(() => bridger.members.some((m) => m.mat !== 'road'));
-    const before = await supports();
-    await page.click('[data-tool="move"]');
-    const joint = await page.evaluate(() => bridger.members.flatMap((m) => [m.a, m.b]).find((p) => p[1] !== 0 && p[0] > 0 && p[0] < bridger.mission.span));
-    await drag(joint, [joint[0], joint[1] + Math.sign(joint[1]) * 9]);
-    assert.notDeepEqual(await supports(), before, 'the joint follows the pointer');
-    assert.equal((await supports()).length, before.length, 'with every beam still attached');
-    assert.ok(await page.evaluate(() => bridger.members.every((m) => [m.a, m.b].every(([, y]) =>
-      y <= bridger.mission.bounds.maxY && y >= bridger.mission.bounds.minY))), 'and stops at the edge of the building area');
-    await page.click('[data-action="undo"]');
-    assert.deepEqual(await supports(), before, 'one Undo puts the joint back');
-
+    await page.click('[data-dialog="confirm"] button[value="ok"]');
+    await page.waitForFunction(() => document.querySelector('[data-toast]').textContent.startsWith('Here is '));
     await page.click('[data-action="test"]');
     await page.waitForFunction(() => bridger.sim?.time > 0.5);
     assert.match(await page.locator('[data-strain]').textContent(), /^\d+%$/, 'the test shows the worst strain so far');
@@ -81,6 +82,12 @@ export async function checkJourney(browser, origin) {
     await page.click('[data-action="daily"]');
     await page.waitForFunction(() => /^v3-20\d{6}$/.test(bridger.mission.seed));
     assert.ok(await page.locator('.segmented').isVisible(), 'free rivers let the player choose a budget');
+    await page.keyboard.press('j');
+    await page.click('[data-action="wild"]');
+    await page.waitForFunction(() => bridger.mission.seed.startsWith('v4-'));
+    const wild = await page.evaluate(() => bridger.mission.seed);
+    await page.click('[data-action="new"]:visible');
+    await page.waitForFunction((seed) => bridger.mission.seed.startsWith('v4-') && bridger.mission.seed !== seed, wild);
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 }

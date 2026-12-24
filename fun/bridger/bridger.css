@@ -283,16 +283,18 @@ body:not(.journey) [data-journey-only], .journey [data-free-only] { display: non
 .star-row i { display: block; width: 14px; height: 14px; }
 .star-row svg { display: block; width: 100%; height: 100%; fill: currentColor; opacity: 0.28; }
 .star-row .on svg { fill: #ffc42e; opacity: 1; stroke: #a86a00; stroke-width: 1.4; }
+.go.urge { animation: urge 1.3s ease-in-out infinite; }
+@keyframes urge { 50% { box-shadow: 0 0 0 8px rgba(255, 201, 77, 0.38); } }
 .goals { display: grid; gap: 1px; margin: 6px 0 3px; list-style: none; font-size: 0.74rem; line-height: 1.35; color: var(--muted); }
 .goals li { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
 .goals .met { color: var(--paper); font-weight: 600; }
 
-.brief { position: absolute; left: 50%; top: calc(max(12px, env(safe-area-inset-top)) + 4px); width: min(24rem, calc(100vw - 32px)); padding: 13px 44px 14px 18px; border: 1px solid var(--line); border-radius: 18px; background: var(--glass-strong); transform: translateX(-50%); animation: arrive 420ms var(--ease) both; }
+.brief { pointer-events: auto; position: absolute; left: 50%; top: calc(max(12px, env(safe-area-inset-top)) + 4px); width: min(24rem, calc(100vw - 32px)); padding: 13px 44px 14px 18px; border: 1px solid var(--line); border-radius: 18px; background: var(--glass-strong); transform: translateX(-50%); animation: arrive 420ms var(--ease) both; }
 .brief .eyebrow { color: var(--accent-text, var(--accent)); font-size: 0.74rem; font-weight: 600; }
 .brief p:last-of-type { margin-top: 4px; color: var(--muted); font-size: 0.92rem; line-height: 1.4; text-wrap: pretty; }
 .brief-close { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 38px; height: 38px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); }
 .brief-close svg { width: 18px; height: 18px; }
-@keyframes arrive { from { opacity: 0; transform: translate(-50%, -14px); } }
+@keyframes arrive { from { opacity: 0; translate: 0 -14px; } }
 
 .map-card { display: flex; flex-direction: column; width: min(96vw, 860px); max-height: 94dvh; padding: 0; overflow: hidden; user-select: none; }
 .map-head { display: flex; align-items: center; gap: 14px; padding: 18px 18px 14px 24px; }
@@ -367,7 +369,9 @@ body:not(.journey) [data-journey-only], .journey [data-free-only] { display: non
 }
 @media (max-width: 720px) and (orientation: portrait) {
   .goals { grid-column: 1 / -1; }
-  .brief { top: calc(max(8px, env(safe-area-inset-top)) + 206px); }
+  .brief { position: relative; grid-row: 4; align-self: start; justify-self: center; top: 6px; left: 0; transform: none; }
+  .journey .hud-top { flex-wrap: nowrap; }
+  .back { flex: none; }
 }
 @media (max-height: 520px) and (min-width: 540px) {
   .goals, .hazard-note { display: none; }

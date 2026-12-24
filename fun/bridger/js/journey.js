@@ -10,7 +10,8 @@ const W = ['wood'], WS = ['wood', 'steel'], WSC = ['wood', 'steel', 'cable'], AL
 
 export const REGIONS = [
   { name: 'Green Hills', note: 'Wood and triangles', levels: [
-    { name: 'First Planks', theme: 'meadow', vehicle: 'bike', span: 4, water: -5.4, bolts: 1, feature: 'none', materials: W, tip: 'The road needs help from below. Draw beams from the lower red bolts up to the road.' },
+    { name: 'First Planks', theme: 'meadow', vehicle: 'bike', span: 4, water: -5.4, bolts: 1, feature: 'none', materials: W, tip: 'The road needs help from below. Draw beams from the lower red bolts up to the road.',
+      guide: [{ a: [0, -1], b: [1, 0] }, { a: [4, -1], b: [3, 0] }] },
     { name: 'Sunday Drive', theme: 'meadow', vehicle: 'car', span: 5, water: -5.6, bolts: 1, feature: 'none', materials: W, tip: 'Triangles hold their shape. Squares fold flat.' },
     { name: 'Stepping Stone', theme: 'valley', vehicle: 'car', span: 8, water: -5.2, feature: 'pier', materials: W, tip: 'Rest the road on the rock, then brace each half.' },
     { name: 'High Meadow', theme: 'valley', vehicle: 'car', span: 7, water: -2.6, bolts: 3, feature: 'none', materials: W, tip: 'No room below? Build your triangles above the road.' },

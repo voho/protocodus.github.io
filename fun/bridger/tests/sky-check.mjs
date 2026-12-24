@@ -35,7 +35,9 @@ async function checkCamera(page) {
   });
   const target = Math.min(frame.height - Math.min(76, frame.height * 0.20), frame.lower - 10);
   const name = `${frame.width}×${frame.height}`;
-  assert.ok(Math.abs(frame.bed - target) <= 2, `${name}: the deepest painted bed has a visible margin above the bottom controls`);
+  // An upright phone has height to spare and lifts the river further.
+  const lift = frame.width < frame.height ? Infinity : 2;
+  assert.ok(frame.bed <= target + 2 && frame.bed >= target - lift, `${name}: the deepest painted bed has a visible margin above the bottom controls`);
   assert.ok(frame.deck >= frame.upper + 0.60 * (frame.bed - frame.upper), `${name}: the bridge sits in the lower part of the usable field`);
   assert.ok(frame.left > 0 && frame.right < frame.width && frame.topJoint > frame.upper && frame.lowJoint < frame.lower - 5,
     `${name}: the full build grid clears the controls`);

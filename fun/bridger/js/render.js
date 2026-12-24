@@ -31,7 +31,10 @@ export function createView(mission, width, height, top, bottom) {
   // Keep the road in the lower part of the playfield even in a deep gorge.
   const scale = Math.min(width / (x1 - x0), available / (topY - bed), available * (mission.level ? 0.5 : 0.4) / (mission.deck - bed));
   const ox = (width - (x1 - x0) * scale) / 2 - x0 * scale;
-  const oy = bedY + bed * scale;
+  // A narrow window leaves height over. Lift the river clear of the controls,
+  // as long as the road stays in the lower part.
+  const spare = bedY - top - (topY - bed) * scale, low = bedY - (mission.deck - bed) * scale - top - available * 0.62;
+  const oy = bedY + bed * scale - Math.round(Math.max(0, Math.min(spare * 0.25, low)));
   return makeView(scale, ox, oy, width, height);
 }
 
@@ -400,6 +403,20 @@ function drawValley(ctx, labelCtx, state) {
       ctx.lineTo(view.sx(gap.b[0] * CELL), view.sy(0));
     }
     ctx.stroke();
+    ctx.restore();
+  }
+
+  if (building && state.guide) {
+    const { a, b } = state.guide, k = Math.min(1, (state.reducedMotion ? 1 : time * 0.7 % 1.35));
+    const x0 = view.sx(a[0] * CELL), y0 = view.sy(a[1] * CELL), x1 = view.sx(b[0] * CELL), y1 = view.sy(b[1] * CELL);
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)'; ctx.lineWidth = 3; ctx.setLineDash([2, 9]);
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+    ctx.strokeStyle = '#ffd469'; ctx.lineWidth = 6; ctx.setLineDash([]);
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0 + (x1 - x0) * k, y0 + (y1 - y0) * k); ctx.stroke();
+    ctx.fillStyle = '#ffd469'; ctx.strokeStyle = OUTLINE; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(x0 + (x1 - x0) * k, y0 + (y1 - y0) * k, 11, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     ctx.restore();
   }
 

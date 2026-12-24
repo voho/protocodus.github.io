@@ -740,7 +740,8 @@ function surfaceWater(ctx, view, phase, water, rim, time, hit, age) {
   ctx.fillRect(x0, level - scale, span, bottom - level + scale);
 
   // Short ripples reflect different parts of the shore. Their images get
-  // wider breaks and lose contrast farther down in the water column.
+  // wider breaks and lose contrast farther down in the water column, before
+  // the road's straight edge could pass for a line in the water.
   const depth = bottom - level, start = Math.max(top, Math.floor(level - scale * 0.42));
   for (let row = start; row < bottom;) {
     const d = Math.max(0, row - level) / scale;
@@ -749,7 +750,7 @@ function surfaceWater(ctx, view, phase, water, rim, time, hit, age) {
     const weight = Math.min(1, (row - level) / depth);
     const dx = (wave1 + wave2 * 0.45) * Math.min(scale * 0.18, 1.0 + d * scale * 0.04);
     const dy = (wave2 * 0.9 + wave1 * 0.4) * Math.min(h, 0.8 + d * 0.65);
-    ctx.globalAlpha = (0.08 + 0.47 * (1 - Math.max(0, weight)) ** 1.4) * (0.88 + 0.12 * wave1);
+    ctx.globalAlpha = (0.08 + 0.47 * (1 - Math.max(0, weight)) ** 1.4 * Math.exp(-0.3 * d * d)) * (0.88 + 0.12 * wave1);
     ctx.drawImage(mirror, x0 - left - dx, row - top + dy, span, h, x0, row, span, h);
     row += h;
   }

@@ -1,12 +1,14 @@
 import { randomSeed } from '../../shared/rng.js';
 import { LEVELS, levelMission } from './journey.js';
+import { isWild, wildMission } from './wild.js';
 import { choosePreparedSolution, createMission, missionFromRiver, prepareRiver, preloadRiverCatalog, restoreRiver, riverSlot } from './mission.js';
 
 preloadRiverCatalog();
 
 const previous = new Map();
 const recentSlots = [];
-export function newRiverSeed() {
+export function newRiverSeed(wild = false) {
+  if (wild) return `v4-${randomSeed()}`;
   let seed;
   do { seed = `v3-${randomSeed()}`; } while (recentSlots.includes(riverSlot(seed)));
   recentSlots.push(riverSlot(seed));
@@ -15,7 +17,7 @@ export function newRiverSeed() {
 }
 
 export const levelOf = seed => LEVELS.find(level => level.seed === seed) ?? null;
-export const hasSurvey = seed => seed.startsWith('v3-') || !!levelOf(seed) || previous.has(seed);
+export const hasSurvey = seed => seed.startsWith('v3-') || isWild(seed) || !!levelOf(seed) || previous.has(seed);
 /* Everyone gets the same river on the same date. */
 export const dailySeed = (now = new Date()) =>
   `v3-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
@@ -53,6 +55,7 @@ export function openSurvey(difficulty, seed) {
     async mission() {
       if (closed) return null;
       if (levelOf(seed)) current = levelMission(levelOf(seed).index);
+      else if (isWild(seed)) current = wildMission(difficulty, seed);
       else if (seed.startsWith('v3-')) current = createMission(difficulty, seed);
       else {
         if (!previous.has(seed)) {

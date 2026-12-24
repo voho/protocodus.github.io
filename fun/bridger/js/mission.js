@@ -36,11 +36,12 @@ export function createTerrain(rng, fixed = {}) {
   const span = fixed.span ?? rng.range(...VEHICLE_SPANS[vehicle]);
   const leftG = 0, rightG = span;
   const left = leftG * CELL, right = rightG * CELL;
-  const bed = fixed.water ? fixed.water - 2.6 : -rng.range(8, 12);
+  let bed = fixed.water ? fixed.water - 2.6 : -rng.range(8, 12);
   let water = fixed.water ?? -rng.range(2, 6) - rng.next() * 0.9;
   const feature = riverFeature(rng, span, water, fixed.feature);
   // An island always stands clear of the water, so lower the river around it.
   if (feature?.kind === 'island') water = Math.min(water, feature.top * CELL - 1.1 - rng.next() * 0.8);
+  if (fixed.water) bed = water - 2.6;
   // Keep a steep face where a lower bolt is exposed. Elsewhere the bank
   // can roll into the gorge over a much wider shoulder.
   const faceL = (fixed.bolts ?? rng.range(1, 3)) * CELL, faceR = (fixed.bolts ?? rng.range(1, 3)) * CELL;

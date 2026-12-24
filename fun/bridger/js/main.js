@@ -8,7 +8,7 @@ import { createView, draw, stressColor, anchorHalfSize, jointRadius, beamWidth, 
 import { mirrorMember, mirrorPoint, moveJoint } from './edit.js';
 import { openSurvey, hasSurvey, newRiverSeed, dailySeed, levelOf } from './survey.js';
 import { LEVELS, REGIONS, SOLID, starsFor } from './journey.js';
-import { nextLevel, progressOf, recordResult } from './progress.js';
+import { cleared, nextLevel, progressOf, recordResult } from './progress.js';
 import { createAtlas, starRow } from './atlas.js';
 import { createSound } from './sound.js';
 import { THEMES, THEME_IDS, buildScenery, prepareSceneryArt, banksFor } from './scenery.js';
@@ -82,7 +82,7 @@ function prepareAssets() {
 function fromHash() {
   const level = levelOf(location.hash.slice(1).toLowerCase());
   if (level) return { difficulty: read('difficulty') || 'medium', seed: level.seed };
-  const match = /^#(easy|medium|hard)-((?:v[23]-)?[a-z0-9]{3,16})$/i.exec(location.hash);
+  const match = /^#(easy|medium|hard)-((?:v[234]-)?[a-z0-9]{3,16})$/i.exec(location.hash);
   return match ? { difficulty: match[1].toLowerCase(), seed: match[2].toLowerCase() } : null;
 }
 
@@ -238,11 +238,20 @@ function updateBudget() {
   ({ joints, sites } = sitesOf(members));
   const roads = new Set(members.filter(m => m.mat === 'road').map(pairKey));
   roadGaps = roadDeck(mission).filter(m => !roads.has(pairKey(m)));
+  updateGuide();
   showCost();
   undoButton.disabled = undoStack.length === 0;
   $('[data-action="redo"]').disabled = redoStack.length === 0;
   $('[data-action="clear"]').disabled = !built();
   store(`bridge-${seed}`, JSON.stringify({ members: members.map(({ a, b, mat }) => ({ a, b, mat })) }));
+}
+
+/* The first level shows where its two beams go, then points at Go! */
+let guide = null;
+function updateGuide() {
+  const steps = cleared(seed) ? null : mission.level?.guide;
+  guide = steps?.find((g) => !members.some((m) => pairKey(m) === pairKey(g))) ?? null;
+  $('.go').classList.toggle('urge', !!steps && !guide);
 }
 
 function showCost() {
@@ -764,7 +773,8 @@ function testFrame() {
   const { base } = camera;
   let top = 3.6;
   for (const m of members) top = Math.max(top, m.a[1] * CELL, m.b[1] * CELL);
-  const low = Math.max(mission.bed, mission.water - 2.6), x0 = mission.left - 6.5, x1 = mission.right + 6;
+  const low = Math.max(mission.bed, mission.water - 2.6), room = base.width < 600 ? 3 : 6.5;
+  const x0 = mission.left - room, x1 = mission.right + room - 0.5;
   const k = Math.min(1.9, base.width / ((x1 - x0) * base.scale), base.height * 0.78 / ((top + 1 - low) * base.scale));
   return { k, x: (x0 + x1) / 2, y: (top + 1 + low) / 2 + 0.3 };
 }
@@ -891,7 +901,7 @@ function paintFrame() {
   draw(ctx, labelCtx, {
     mission, view: shot.view, live: jolt ? joltShot(shot, jolt) : shot.live, screen: shot.screen, base: camera.base,
     time, theme, scenery, mode, members, roadGaps, sim, parked, particles: effects.list, focus,
-    drag: drag?.move ? null : drag, grabbed: drag?.move ? drag : null, mirror,
+    drag: drag?.move ? null : drag, grabbed: drag?.move ? drag : null, mirror, guide: drag ? null : guide,
     celebration: celebration && celebration.elapsed < effectLength ? celebration : null,
     vehicleGone, reducedMotion: reducedMotion.matches,
     hover: hover?.beam?.broken ? null : hover,
@@ -943,7 +953,7 @@ function frame(now) {
 /* ---------- controls ---------- */
 
 function newMission() {
-  load(difficulty, newRiverSeed(), true);
+  load(difficulty, newRiverSeed(seed.startsWith('v4-')), true);
 }
 
 function showSolution() {
@@ -1013,6 +1023,7 @@ const actions = {
   map: () => openMap(),
   'close-map': () => map.close(),
   free: () => load(difficulty, newRiverSeed(), true),
+  wild: () => load(difficulty, newRiverSeed(true), true),
   daily: () => load(difficulty, dailySeed(), true),
   brief: () => { brief.hidden = true; },
   mirror: () => {

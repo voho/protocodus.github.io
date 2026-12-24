@@ -120,13 +120,13 @@
         <button type="button" class="btn btn-primary tool go" data-action="test" aria-label="Test the bridge" data-analytics-ignore><svg class="play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z" fill="currentColor"/></svg><svg class="stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg><span data-test-label>Go!</span></button>
       </div>
     </div>
+    <section class="brief" data-brief aria-live="polite" hidden>
+      <p class="eyebrow" data-brief-eyebrow></p>
+      <p data-brief-tip></p>
+      <button type="button" class="brief-close" data-action="brief" aria-label="Close the tip" data-analytics-ignore><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+    </section>
   </div>
   <p class="toast" data-toast role="status"></p>
-  <section class="brief" data-brief aria-live="polite" hidden>
-    <p class="eyebrow" data-brief-eyebrow></p>
-    <p data-brief-tip></p>
-    <button type="button" class="brief-close" data-action="brief" aria-label="Close the tip" data-analytics-ignore><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
-  </section>
 
   <dialog data-dialog="map" aria-labelledby="map-title">
     <div class="card map-card">
@@ -137,9 +137,10 @@
       </header>
       <div class="regions" data-regions></div>
       <footer class="map-foot">
-        <p><b>Free rivers</b> <span>No end to them, with your own choice of budget.</span></p>
+        <p><b>Free rivers</b> <span>You choose the budget. A wild river can bring any vehicle and any weather.</span></p>
         <button type="button" class="btn btn-ghost" data-action="daily" data-analytics-cta="map_daily" data-analytics-action="daily">River of the day</button>
         <button type="button" class="btn btn-ghost" data-action="free" data-analytics-cta="map_free" data-analytics-action="new">Random river</button>
+        <button type="button" class="btn btn-ghost" data-action="wild" data-analytics-cta="map_wild" data-analytics-action="new">Wild river</button>
       </footer>
     </div>
   </dialog>

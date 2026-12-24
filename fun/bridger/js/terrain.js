@@ -313,22 +313,26 @@ export function drawWaterfall(ctx, view, scenery, mission, theme, t) {
   const s = view.scale, x = view.sx(falls.x), w = falls.width * s;
   const top = view.sy(scenery.farBank(falls.x) - 0.02), bottom = view.sy(mission.water);
   const h = bottom - top;
+  const foam = mix(theme.water.surface, '#ffffff', 0.62), spread = (u, k) => x + u * w * (0.34 + 0.24 * k * k);
   ctx.save();
   const sheet = ctx.createLinearGradient(0, top, 0, bottom);
-  const foam = mix(theme.water.surface, '#ffffff', 0.62);
-  sheet.addColorStop(0, rgba(theme.water.surface, 0.5)); sheet.addColorStop(0.12, rgba(mix(theme.water.surface, foam, 0.4), 0.72));
-  sheet.addColorStop(1, rgba(foam, 0.5));
-  ctx.fillStyle = sheet;
-  ctx.beginPath(); ctx.moveTo(x - w * 0.4, top); ctx.quadraticCurveTo(x - w * 0.42, top + h * 0.2, x - w * 0.62, bottom);
-  ctx.lineTo(x + w * 0.62, bottom); ctx.quadraticCurveTo(x + w * 0.42, top + h * 0.2, x + w * 0.4, top); ctx.closePath(); ctx.fill();
+  sheet.addColorStop(0, rgba(theme.water.surface, 0.62)); sheet.addColorStop(0.5, rgba(mix(theme.water.surface, foam, 0.3), 0.34));
+  sheet.addColorStop(1, rgba(foam, 0.42));
   ctx.lineCap = 'round';
-  for (let i = 0; i < 13; i++) {
-    const u = i / 12 * 2 - 1, k = (t * (0.62 + (i * 0.37) % 0.3) + i * 0.29) % 1;
-    const y = top + h * k, len = h * (0.10 + 0.12 * ((i * 0.61) % 1)), spread = 0.36 + 0.2 * k;
-    ctx.strokeStyle = i % 3 ? rgba(foam, 0.75) : rgba(theme.water.deep, 0.22);
-    ctx.lineWidth = Math.max(0.8, s * 0.045);
-    ctx.beginPath(); ctx.moveTo(x + u * w * spread, Math.min(bottom, y)); ctx.lineTo(x + u * w * (spread + 0.03), Math.min(bottom, y + len)); ctx.stroke();
+  // Separate strands with gaps between them, so the rock shows through.
+  for (let i = 0; i < 9; i++) {
+    const u = i / 4 - 1, wide = w * (0.075 + 0.1 * ((i * 0.618) % 1)), lean = Math.sin(t * 1.7 + i * 2.1) * w * 0.025;
+    const start = top + h * 0.05 * ((i * 0.37) % 1), end = bottom - h * 0.03 * ((i * 0.53) % 1);
+    const strand = () => { ctx.beginPath(); ctx.moveTo(spread(u, 0), start); ctx.quadraticCurveTo(spread(u, 0) + lean, top + h * 0.45, spread(u, 1) + lean, end); ctx.stroke(); };
+    ctx.strokeStyle = sheet; ctx.lineWidth = wide; ctx.setLineDash([]);
+    strand();
+    // Bright clumps slide down each strand at their own pace.
+    ctx.strokeStyle = rgba(foam, 0.5 + 0.3 * ((i * 0.73) % 1)); ctx.lineWidth = Math.max(0.8, wide * 0.36);
+    ctx.setLineDash([h * (0.05 + 0.08 * ((i * 0.41) % 1)), h * (0.11 + 0.12 * ((i * 0.87) % 1))]);
+    ctx.lineDashOffset = -t * s * (4.2 + 1.6 * ((i * 0.29) % 1)) - i * 31;
+    strand();
   }
+  ctx.setLineDash([]);
   // Spray where it lands.
   for (let i = 0; i < 9; i++) {
     const k = (t * 0.55 + i / 9) % 1, u = ((i * 0.618) % 1) * 2 - 1;
