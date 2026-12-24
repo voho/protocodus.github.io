@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { createTileBatch } from '../../shared/tiles.js';
 import { slabGeometry, digitPainter, arrowPainter, labelSheet } from '../../shared/slab.js';
 import { createHead } from '../../shared/creatures.js';
+import { createKit, clayMaterial } from '../../shared/kit.js';
 import { createTray, createWalls, createObstacles } from '../../shared/tray.js';
 
 const CELL = 1;
@@ -31,6 +32,24 @@ void main() {
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
+/* A key and its lock share a colour. */
+const LOCK_COLOURS = ['#ff4f8b', '#3fb8ff', '#ffb52e'];
+const sweet = { shade: false, glow: 0.15 };
+function keyPiece(colour) {
+  const kit = createKit();
+  kit.put('ring', colour, [0, 0.06, -0.16], [0.13, 0.2, 0.13], [0, 0, 0], sweet);
+  kit.put('tube', colour, [0, 0.06, -0.04], [0.04, 0.34, 0.04], [Math.PI / 2, 0, 0], sweet);
+  for (const z of [0.14, 0.25]) kit.put('box', colour, [0.07, 0.03, z], [0.14, 0.06, 0.055], [0, 0, 0], sweet);
+  return kit.geometry();
+}
+function lockPiece(colour) {
+  const kit = createKit();
+  kit.put('ring', '#fff6ea', [0, 0.1, -0.1], [0.15, 0.24, 0.2], [0, 0, 0], sweet);
+  kit.put('box', colour, [0, 0, 0.09], [0.5, 0.2, 0.36], [0, 0, 0], sweet);
+  kit.put('ball', '#3a1a2c', [0, 0.2, 0.05], [0.055, 0.02, 0.055], [0, 0, 0], sweet);
+  kit.put('box', '#3a1a2c', [0, 0.195, 0.12], [0.045, 0.02, 0.12], [0, 0, 0], sweet);
+  return kit.geometry();
+}
 const easeOut = (t) => 1 - (1 - t) ** 3;
 const ease = (value, goal, dt, speed) => {
   const next = value + (goal - value) * (1 - Math.exp(-dt * speed));
@@ -85,7 +104,7 @@ export function createBoard(stage, puzzle, { accent, theme = {}, fx }) {
   disposables.push(puckGeometry);
   const pucks = new Map();
   // A numeral covers about half a cell, so a small square of the sheet is enough.
-  const digits = labelSheet(puzzle.waypoints.map((cell, index) => digitPainter(String(index + 1), '#0d0e12')), { size: 160 });
+  const digits = labelSheet([...puzzle.waypoints.map((cell, index) => digitPainter(String(index + 1), '#0d0e12')), digitPainter('?', '#5a34a8')], { size: 160 });
   // The path passes through numbered cells; their numerals stay readable
   // over it, including the initial 1 beneath the line's starting point.
   digits.material.depthTest = false;
@@ -99,7 +118,10 @@ export function createBoard(stage, puzzle, { accent, theme = {}, fx }) {
     label.position.y = 0.047;
     label.renderOrder = 4;
     puck.add(label);
-    puck.userData = { glow: 0, pulse: 0, reached: false };
+    // A secret number shows a question mark until the line gets there.
+    const secret = puzzle.hidden?.includes(cell) ? digits.mesh(puzzle.waypoints.length, 0.48) : null;
+    if (secret) { secret.position.y = 0.047; secret.renderOrder = 4; puck.add(secret); }
+    puck.userData = { glow: 0, pulse: 0, reached: false, label, secret };
     group.add(puck);
     pucks.set(cell, puck);
     disposables.push(material);
@@ -136,6 +158,22 @@ export function createBoard(stage, puzzle, { accent, theme = {}, fx }) {
     }
     disposables.push(swirl, disc);
   }
+
+  const sugar = puzzle.locks ? clayMaterial({ value: 0 }, { roughness: 0.35 }) : null;
+  const locks = (puzzle.locks || []).map(([key, door], i) => {
+    const colour = LOCK_COLOURS[i % LOCK_COLOURS.length];
+    const [keyMesh, lockMesh] = [[keyPiece(colour), key], [lockPiece(colour), door]].map(([geometry, cell]) => {
+      const mesh = new THREE.Mesh(geometry, sugar);
+      mesh.position.set(cellX(cell), TILE_H, cellZ(cell));
+      mesh.castShadow = true;
+      group.add(mesh);
+      disposables.push(geometry);
+      return mesh;
+    });
+    keyMesh.rotation.y = -0.5;
+    return { key, door, keyMesh, lockMesh, closed: 1, taken: false };
+  });
+  if (sugar) disposables.push(sugar);
 
   const lineMaterial = stage.material({ color: '#ffffff', emissive: accentColour, emissiveIntensity: LINE_GLOW, roughness: 0.3, clearcoatRoughness: 0.08 });
   // Fixed instanced segments avoid allocating a new tube geometry on every
@@ -240,7 +278,11 @@ export function createBoard(stage, puzzle, { accent, theme = {}, fx }) {
       if (!jumps(points.length - 1)) wantHeading = Math.atan2(head.position.x - from.x, head.position.z - from.z);
     } else wantHeading = 0;
     // The number under the head is hidden rather than drawn over its face.
-    for (const [cell, puck] of pucks) puck.children[0].visible = cell !== cells[cells.length - 1];
+    for (const [cell, puck] of pucks) {
+      const { label, secret } = puck.userData, untold = secret && !cells.includes(cell);
+      label.visible = !untold && cell !== cells[cells.length - 1];
+      if (secret) secret.visible = untold;
+    }
     tube.count = Math.max(0, points.length - 1);
     joints.count = points.length > 1 ? points.length : 0;
     for (let i = 0; i < points.length; i++) {
@@ -291,7 +333,7 @@ export function createBoard(stage, puzzle, { accent, theme = {}, fx }) {
       sparkleAt = time + 0.08;
       fx.sparks.burst({ origin: head.position, count: 1, colours: ['#ffffff', accent], speed: [0.3, 0.8], spread: Math.PI, gravityPull: -0.6, airDrag: 2, lifespan: [0.25, 0.45], size: [0.04, 0.04], spinRate: 3 });
     }
-    nextRing.visible = nextNumber <= puzzle.waypoints.length;
+    nextRing.visible = nextNumber <= puzzle.waypoints.length && !puzzle.hidden?.includes(puzzle.waypoints[nextNumber - 1]);
     if (nextRing.visible) {
       const cell = puzzle.waypoints[nextNumber - 1];
       nextRing.position.set(cellX(cell), TILE_H + 0.105 + tiles[cell].position.y, cellZ(cell));
@@ -354,6 +396,17 @@ export function createBoard(stage, puzzle, { accent, theme = {}, fx }) {
       puck.position.y = TILE_H + 0.045 + tiles[cell].position.y;
       if (puck.position.y !== previousY || puck.scale.x !== previousScale) stage.invalidateShadows?.();
     }
+    for (const lock of locks) {
+      const goal = lock.taken ? 0 : 1;
+      lock.keyMesh.position.y = TILE_H + tiles[lock.key].position.y;
+      lock.lockMesh.position.set(tiles[lock.door].position.x, TILE_H + tiles[lock.door].position.y, cellZ(lock.door));
+      if (lock.closed === goal) continue;
+      lock.closed = stage.reduced ? goal : ease(lock.closed, goal, dt, 11);
+      for (const mesh of [lock.keyMesh, lock.lockMesh]) { mesh.visible = lock.closed > 0.02; mesh.scale.setScalar(Math.max(0.02, lock.closed)); }
+      lock.lockMesh.rotation.y = (1 - lock.closed) * 2;
+      stage.invalidateShadows?.();
+      stage.wake(0.2);
+    }
     walls.update(dt, time);
     if (swirl) swirl.uniforms.uTime.value = stage.reduced ? 0 : time;
     linePulse = Math.max(0, linePulse - dt * 1.2);
@@ -395,6 +448,11 @@ export function createBoard(stage, puzzle, { accent, theme = {}, fx }) {
       target = cells.slice();
       common = 0;
       while (common < shown.cells.length && common < target.length && shown.cells[common] === target[common]) common++;
+      for (const lock of locks) {
+        const taken = cells.includes(lock.key);
+        if (taken && !lock.taken && !settled) fx.sparks.burst({ origin: at(lock.door), count: stage.reduced ? 0 : 22, colours: ['#ffffff', accent, '#ffe066'], speed: [0.8, 2.6], spread: 1.4, gravityPull: 1.5, airDrag: 2, lifespan: [0.4, 0.9], size: [0.07, 0.07], spinRate: 5 });
+        lock.taken = taken;
+      }
       nextNumber = 2;
       for (const cell of cells) if (puzzle.numbers[cell]) nextNumber = puzzle.numbers[cell] + 1;
       if (settled) { shown.cells = cells.slice(); common = shown.cells.length; shown.t = 1; dirty = true; stage.wake(); return; }

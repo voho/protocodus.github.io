@@ -17,11 +17,13 @@ const REASONS = {
   shape: 'Wrong shape for that clue.',
   hole: 'A patch cannot cover that.',
   fence: 'A patch cannot cross a fence.',
+  bow: 'Both sides of a bow belong in one patch.',
 };
 /* The rules of the adventure: a name, where they apply and what they say. */
 const NEWS = [
   ['holes', (puzzle) => puzzle.holes?.length, 'Something is in the way! Patches fit around it.'],
   ['fences', (puzzle) => puzzle.fences?.length, 'Fences! No patch may cross one.'],
+  ['bows', (puzzle) => puzzle.bows, 'Bows! The two squares under a bow belong to one patch.'],
   ['blank', (puzzle) => puzzle.clues.some((clue) => clue.shape === 'any' && !clue.number), 'A question mark! This patch can be any size and shape.'],
   ['counts', (puzzle) => puzzle.clues.some((clue) => clue.shape === 'any'), 'Only a number! The patch has that many squares, in any shape.'],
 ];

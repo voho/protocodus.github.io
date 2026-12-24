@@ -11,8 +11,10 @@
    where the two paths part, until only the intended path is left.
 
    Adventure boards add twists: `holes` the line goes round, a `portal` of
-   two cells that lead into each other, and `arrows`, cells the line may
-   only leave one way. */
+   two cells that lead into each other, `arrows`, cells the line may only
+   leave one way, `locks`, pairs of a key and a cell that opens once the key
+   is taken, and `hidden` cells, whose number is a secret: the board can be
+   solved knowing only which numbers are missing. */
 import { createRng } from '../../shared/rng.js';
 
 export const DIFFICULTIES = {
@@ -30,6 +32,8 @@ const walls = (count) => ({ decorWalls: [count, count], maxWalls: count + 6, fix
 const holes = (count) => ({ holes: count });
 const arrows = (count) => ({ arrows: count, maxArrows: count + 4 });
 const portal = { portal: true };
+const locks = (count) => ({ locks: count });
+const hidden = (count) => ({ hidden: count });
 export const LEVELS = {
   jungle: adventure([[4, 4], [4, 3], [5, 6], [5, 5], [5, 5, holes(2)], [5, 4, holes(3)], [5, 4], [6, 7, holes(2)], [6, 6, holes(4)]]),
   ocean: adventure([[4, 4, portal], [5, 6, portal], [5, 5, portal], [5, 5, holes(3)], [5, 4, { ...portal, ...holes(2) }], [6, 7, portal], [6, 6, portal], [6, 6, { ...portal, ...holes(3) }], [6, 5, { ...portal, ...holes(4) }]]),
@@ -37,6 +41,8 @@ export const LEVELS = {
   industrial: adventure([[5, 4, walls(3)], [6, 6, walls(4)], [6, 5, { ...walls(3), ...portal }], [6, 5, { ...walls(4), ...arrows(2) }], [6, 5, { ...walls(4), ...holes(3) }], [6, 4, { ...walls(5), ...portal }], [7, 7, walls(5)], [7, 6, { ...walls(5), ...arrows(3) }], [7, 6, { ...walls(6), ...portal }]]),
   volcano: adventure([[6, 6, { ...holes(5) }], [6, 5, { ...holes(4), ...walls(3) }], [6, 5, { ...holes(4), ...portal }], [6, 5, { ...holes(4), ...arrows(3) }], [7, 7, holes(5)], [7, 7, { ...holes(5), ...portal }], [7, 6, { ...holes(4), ...walls(5) }], [7, 6, { ...holes(5), ...arrows(4) }], [7, 6, { ...holes(6), ...portal, ...walls(3) }]]),
   moon: adventure([[6, 5, { ...portal, ...arrows(3) }], [7, 7, { ...portal, ...walls(3) }], [7, 7, { ...holes(6), ...arrows(4) }], [7, 6, { ...portal, ...holes(5) }], [7, 6, { ...walls(6), ...arrows(4) }], [7, 6, { ...portal, ...holes(4), ...arrows(3) }], [8, 9, { ...walls(6), ...holes(4) }], [8, 9, { ...portal, ...arrows(5) }], [8, 8, { ...portal, ...holes(5), ...walls(4), ...arrows(4) }]]),
+  candy: adventure([[5, 5, locks(1)], [5, 4, locks(1)], [6, 6, { ...locks(1), ...holes(3) }], [6, 5, locks(2)], [6, 5, { ...locks(2), ...walls(3) }], [6, 5, { ...locks(2), ...arrows(3) }], [7, 7, { ...locks(2), ...portal }], [7, 7, { ...locks(2), ...holes(5) }], [7, 6, { ...locks(3), ...walls(4), ...arrows(2) }]]),
+  spooky: adventure([[5, 5, hidden(1)], [6, 6, hidden(2)], [6, 6, { ...hidden(2), ...holes(3) }], [7, 7, { ...hidden(2), ...portal }], [7, 7, { ...hidden(3), ...walls(4) }], [7, 7, { ...hidden(2), ...locks(2) }], [8, 9, { ...hidden(3), ...holes(5) }], [8, 9, { ...hidden(3), ...arrows(4), ...walls(2) }], [8, 9, { ...hidden(3), ...locks(2), ...holes(4), ...walls(3) }]]),
 };
 
 export const edgeKey = (a, b) => (a < b ? a * 1024 + b : b * 1024 + a);
@@ -79,6 +85,10 @@ function twistAllows({ portal, arrows }, previous, head, cell) {
   return arrows?.[head] === undefined || arrows[head] === cell;
 }
 
+/* Whether a line that has been to the cells `been` says yes to may go
+   to `cell`: a locked cell wants its key first. */
+const unlocked = (locks, cell, been) => !locks?.some(([key, door]) => door === cell && !been(key));
+
 /* A random path through every cell. Starts from a serpentine and applies
    backbite moves: take one end of the path, step to a grid neighbour that
    is already on the path, and reverse everything beyond it. Repeated a few
@@ -108,6 +118,9 @@ export function solve(puzzle, limit = 2, budget = 1.5e6) {
   const N = cellCount(puzzle);
   const neighbours = puzzle.neighbours || neighbourTable(n, puzzle.walls, puzzle.holes, puzzle.portal);
   const twisted = Boolean(puzzle.portal || puzzle.arrows);
+  // A hidden cell may hold any of the numbers that are not on show.
+  const secret = new Set(puzzle.hidden), missing = new Set(puzzle.hidden?.map((cell) => numbers[cell]));
+  const been = (cell) => visited[cell];
   const endCell = waypoints[waypoints.length - 1];
   const visited = new Uint8Array(n * n);
   const path = new Int32Array(N);
@@ -162,7 +175,8 @@ export function solve(puzzle, limit = 2, budget = 1.5e6) {
       if (visited[cell]) continue;
       if (twisted && !twistAllows(puzzle, path[depth - 2], head, cell)) continue;
       const number = numbers[cell];
-      if (number && number !== nextNumber) continue;
+      if (number && (secret.has(cell) ? !missing.has(nextNumber) : number !== nextNumber)) continue;
+      if (!unlocked(puzzle.locks, cell, been)) continue;
       if (cell === endCell && depth + 1 !== N) continue;
       visited[cell] = 1;
       path[depth] = cell;
@@ -214,6 +228,15 @@ function disambiguate(puzzle, other, spec, rng, positions, walls, path, twists) 
   const N = path.length;
   const at = new Int32Array(n * n);
   other.forEach((cell, i) => { at[cell] = i; });
+  // Two secrets that could change places: tell one of them.
+  if (twists.hidden) {
+    const met = other.filter((cell) => puzzle.numbers[cell]);
+    if (met.some((cell, i) => cell !== puzzle.waypoints[i])) {
+      const told = rng.pick(twists.hidden);
+      twists.hidden = twists.hidden.filter((cell) => cell !== told);
+      return twists.hidden.length ? build(puzzle.difficulty, puzzle.seed, n, path, positions, walls, twists) : null;
+    }
+  }
   let divergence = 0;
   while (divergence < N && other[divergence] === path[divergence]) divergence++;
 
@@ -242,7 +265,7 @@ function disambiguate(puzzle, other, spec, rng, positions, walls, path, twists) 
         const q = at[path[p]];
         // The other path must visit this cell outside its window between the two numbers.
         if (q > a && q < b) continue;
-        if (twists.portal?.includes(path[p]) || twists.arrows?.[path[p]] !== undefined) continue;
+        if (occupied(twists, path[p])) continue;
         candidates.push({ p, distance: Math.abs(p - divergence) });
       }
     }
@@ -273,7 +296,9 @@ function disambiguate(puzzle, other, spec, rng, positions, walls, path, twists) 
 
 /* Whether the cell at position `i` of the path has nothing on it yet. */
 const plain = (twists, positions, path, i) =>
-  !positions.includes(i) && !twists.portal?.includes(path[i]) && twists.arrows?.[path[i]] === undefined;
+  !positions.includes(i) && !occupied(twists, path[i]);
+const occupied = (twists, cell) =>
+  Boolean(twists.portal?.includes(cell)) || twists.arrows?.[cell] !== undefined || Boolean(twists.locks?.some((pair) => pair.includes(cell)));
 
 /* Work the twists of `spec` into a covering path. Holes are its two ends,
    cut off; a portal is a jump, made by turning round all that follows it.
@@ -306,6 +331,20 @@ function attempt(difficulty, seed, spec, rng) {
   const N = path.length;
   const positions = spreadNumbers(N, rng.range(spec.numbers[0], spec.numbers[1]), rng);
   if (twists.portal && positions.some((p) => twists.portal.includes(path[p]))) return null;
+  if (spec.hidden) twists.hidden = rng.shuffle(positions.slice(1, -1)).slice(0, spec.hidden).map((p) => path[p]);
+  if (spec.locks) {
+    twists.locks = [];
+    for (let k = 0; k < spec.locks; k++) {
+      // The line passes the locked cell on its way to the key, so it matters.
+      const pairs = [];
+      for (let i = 3; i < N - 3; i++) for (let j = i + 2; j < N - 1; j++) {
+        if (!plain(twists, positions, path, i) || !plain(twists, positions, path, j)) continue;
+        if (gridNeighbours(n, path[j]).some((cell) => { const at = path.indexOf(cell); return at >= 0 && at < i; })) pairs.push([path[i], path[j]]);
+      }
+      if (!pairs.length) return null;
+      twists.locks.push(rng.pick(pairs));
+    }
+  }
   if (twists.arrows) {
     const free = [];
     for (let i = 1; i < N - 1; i++) if (plain(twists, positions, path, i)) free.push(i);
@@ -366,6 +405,7 @@ export function canStep(puzzle, path, cell) {
   if (!puzzle.neighbours[head].includes(cell)) return false;
   if (path.includes(cell)) return false;
   if (!twistAllows(puzzle, path[path.length - 2], head, cell)) return false;
+  if (!unlocked(puzzle.locks, cell, (key) => path.includes(key))) return false;
   const number = puzzle.numbers[cell];
   if (number) {
     let seen = 0;
@@ -381,6 +421,7 @@ export function isSolved(puzzle, path) {
   const N = cellCount(puzzle);
   if (path.length !== N) return false;
   if (path[path.length - 1] !== puzzle.waypoints[puzzle.waypoints.length - 1]) return false;
+  if (puzzle.locks?.some(([key, door]) => path.indexOf(key) > path.indexOf(door))) return false;
   let expected = 1;
   for (const cell of path) {
     const number = puzzle.numbers[cell];

@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { createTileBatch } from '../../shared/tiles.js';
 import { slabGeometry, cluePainter, facePainter, FACES, labelSheet } from '../../shared/slab.js';
+import { createKit, clayMaterial } from '../../shared/kit.js';
 import { createTray, createWalls, createObstacles } from '../../shared/tray.js';
 
 const CELL = 1;
@@ -73,6 +74,19 @@ const ease = (value, goal, dt, speed) => {
   return Math.abs(next - goal) < 0.0001 ? goal : next;
 };
 
+/* A ribbon over the seam of two cells, its bow on the seam. */
+function bowPiece() {
+  const kit = createKit(), silk = { shade: false, glow: 0.12 }, pink = '#ff4f8f';
+  kit.put('box', '#ffd0e2', [0, 0, 0], [0.1, 0.03, 0.42], [0, 0, 0], silk);
+  for (const s of [-1, 1]) {
+    kit.put('ball', pink, [s * 0.15, 0.08, 0], [0.13, 0.07, 0.09], [0, 0, s * 0.35], silk);
+    kit.put('ball', '#c92566', [s * 0.17, 0.1, 0.02], [0.07, 0.045, 0.05], [0, 0, s * 0.35], silk);
+    kit.put('box', pink, [s * 0.07, 0.03, 0.08], [0.07, 0.025, 0.2], [0, s * 0.6, 0], silk);
+  }
+  kit.put('ball', '#ff86b4', [0, 0.09, 0], [0.065, 0.065, 0.075], [0, 0, 0], silk);
+  return kit.geometry();
+}
+
 export function createBoard(stage, puzzle, { accent, fx, theme = {} }) {
   const n = puzzle.size, N = n * n;
   const group = new THREE.Group();
@@ -90,6 +104,18 @@ export function createBoard(stage, puzzle, { accent, fx, theme = {} }) {
   const fences = createWalls(stage, group, n, puzzle.fences || [], theme);
   const holes = new Set(puzzle.holes);
   disposables.push(tray, obstacles, fences);
+  const bowShape = puzzle.bows ? bowPiece() : null, silk = clayMaterial({ value: 0 }, { roughness: 0.4 });
+  const bows = (puzzle.bows || []).map(([a, b]) => {
+    const mesh = new THREE.Mesh(bowShape, silk);
+    mesh.scale.setScalar(1.2);
+    mesh.position.set((cellX(a) + cellX(b)) / 2, TILE_H, (cellZ(a) + cellZ(b)) / 2);
+    if (b - a === 1) mesh.rotation.y = Math.PI / 2;
+    mesh.castShadow = true;
+    group.add(mesh);
+    return { a, b, mesh, shake: 0 };
+  });
+  if (bowShape) disposables.push(bowShape);
+  disposables.push(silk);
 
   const tileGeometry = slabGeometry(TILE, TILE, TILE_H, TILE_R, 0.035);
   const tileBatch = createTileBatch(stage, tileGeometry, N, {
@@ -283,6 +309,16 @@ export function createBoard(stage, puzzle, { accent, fx, theme = {} }) {
       }
     }
     fences.update(dt, time);
+    for (const bow of bows) {
+      // On a patch a bow lies on top of the cloth.
+      const patch = patchAt(bow.a), goal = patch && patch.state === 'rest' ? patch.mesh.position.y + PATCH_H : TILE_H;
+      if (bow.mesh.position.y === goal && !bow.shake) continue;
+      bow.mesh.position.y = stage.reduced ? goal : ease(bow.mesh.position.y, goal, dt, 24);
+      bow.shake = Math.max(0, bow.shake - dt * 3);
+      bow.mesh.rotation.z = stage.reduced ? 0 : Math.sin(time * 45) * 0.35 * bow.shake;
+      stage.invalidateShadows?.();
+      busy = true;
+    }
     ghostShake = Math.max(0, ghostShake - dt * 4);
     if (rejectUntil >= 0 && time >= rejectUntil) {
       rejectUntil = -1;
@@ -334,6 +370,7 @@ export function createBoard(stage, puzzle, { accent, fx, theme = {} }) {
     },
     reject(rect) {
       for (const [a, b] of puzzle.fences || []) if (within(rect, a) && within(rect, b)) fences.flash(a, b);
+      if (rect) for (const bow of bows) if (within(rect, bow.a) !== within(rect, bow.b)) bow.shake = 1;
       if (rect) this.preview(rect, false);
       ghostShake = stage.reduced ? 0 : 1;
       rejectUntil = stage.time + 0.35;

@@ -13,7 +13,7 @@
    as it says.
 
    Adventure boards add twists: `holes` no patch may cover, `fences` between
-   two cells that no patch may cross, and clues of `any` shape, which give
+   two cells that no patch may cross, `bows` that tie two cells into one patch, and clues of `any` shape, which give
    only a number or nothing at all. */
 import { createRng } from '../../shared/rng.js';
 
@@ -40,6 +40,8 @@ export const LEVELS = {
   industrial: adventure([[5, 6, counts, [1, 2]], [5, 6, counts, [1, 2]], [6, 6, counts, [1, 2]], [6, 8, counts, [1, 2]], [6, 8, counts, [1, 2], { fences: 5 }], [6, 8, counts, [1, 2], { holes: 3 }], [7, 8, counts, [1, 2]], [7, 8, counts, [1, 3], { fences: 5 }], [7, 9, counts, [1, 3], { holes: 3 }]]),
   volcano: adventure([[6, 8, mixed, [1, 2], { holes: 4 }], [6, 8, counts, [1, 2], { holes: 4 }], [6, 8, riddles, [1, 3], { holes: 2 }], [7, 8, sparse, [1, 2], { holes: 4 }], [7, 8, counts, [1, 3], { holes: 5 }], [7, 8, riddles, [1, 3], { holes: 4 }], [7, 9, riddles, [1, 3], { holes: 3, fences: 4 }], [8, 9, mixed, [1, 2], { holes: 5 }], [8, 9, counts, [1, 3], { holes: 6 }]]),
   moon: adventure([[7, 8, riddles, [1, 3], { fences: 5 }], [7, 8, sparse, [2, 3], { holes: 4, fences: 4 }], [7, 9, riddles, [1, 3], { holes: 5 }], [8, 9, sparse, [1, 3], { fences: 6 }], [8, 9, counts, [1, 3], { holes: 5, fences: 4 }], [8, 9, riddles, [1, 3], { holes: 4, fences: 5 }], [9, 10, sparse, [1, 3], { holes: 6 }], [9, 10, counts, [1, 3], { fences: 7 }], [9, 10, riddles, [1, 3], { holes: 6, fences: 5 }]]),
+  candy: adventure([[5, 6, mixed, [1, 2], { bows: 3 }], [5, 6, sparse, [1, 2], { bows: 4 }], [6, 8, sparse, [1, 2], { bows: 4 }], [6, 8, counts, [1, 2], { bows: 5 }], [7, 8, sparse, [1, 2], { bows: 6 }], [7, 8, riddles, [1, 3], { bows: 5 }], [7, 9, riddles, [1, 3], { bows: 5, holes: 3 }], [8, 9, sparse, [2, 3], { bows: 7 }], [8, 9, riddles, [1, 3], { bows: 7 }]]),
+  spooky: adventure([[7, 8, riddles, [1, 3], { bows: 3, fences: 4 }], [7, 9, riddles, [2, 3], { bows: 4, holes: 4 }], [8, 9, counts, [1, 3], { bows: 4, fences: 5 }], [8, 9, riddles, [1, 3], { bows: 4, holes: 5 }], [8, 10, riddles, [2, 3], { bows: 5, fences: 5 }], [9, 10, sparse, [2, 3], { bows: 5, holes: 6 }], [9, 10, counts, [1, 3], { bows: 5, fences: 6 }], [9, 10, riddles, [1, 3], { bows: 6, holes: 6 }], [9, 10, riddles, [2, 3], { bows: 5, fences: 5, holes: 5 }]]),
 };
 
 export const shapeOf = (w, h) => (w === h ? 'square' : w > h ? 'wide' : 'tall');
@@ -91,13 +93,15 @@ function tiling(n, maxArea, rng, holes = []) {
 
 /* Whether a fence runs through the inside of a rectangle. */
 const fenced = (n, fences, rect) => fences.some(([a, b]) => holds(n, rect, a) && holds(n, rect, b));
+/* Whether a rectangle holds only one end of a bow. */
+const torn = (n, bows, rect) => bows.some(([a, b]) => holds(n, rect, a) !== holds(n, rect, b));
 const holds = (n, rect, cell) => {
   const x = cell % n, y = Math.floor(cell / n);
   return x >= rect.x && x < rect.x + rect.w && y >= rect.y && y < rect.y + rect.h;
 };
 
 /* Every patch a clue could be, given the board alone. */
-function candidatesFor({ size: n, clues, holes = [], fences = [] }, k) {
+function candidatesFor({ size: n, clues, holes = [], fences = [], bows = [] }, k) {
   const clue = clues[k];
   const cx = clue.cell % n, cy = Math.floor(clue.cell / n);
   const clueAt = new Int8Array(n * n);
@@ -116,7 +120,7 @@ function candidatesFor({ size: n, clues, holes = [], fences = [] }, k) {
             if (clueAt[cell]) { clean = false; break; }
             cells.push(cell);
           }
-          if (clean && !fenced(n, fences, { x, y, w, h })) list.push({ clue: k, x, y, w, h, cells });
+          if (clean && !fenced(n, fences, { x, y, w, h }) && !torn(n, bows, { x, y, w, h })) list.push({ clue: k, x, y, w, h, cells });
         }
       }
     }
@@ -264,14 +268,15 @@ function attempt(difficulty, seed, spec, rng) {
   if (spec.holes) twists.holes = cells(spec.holes);
   const rects = tiling(n, spec.maxArea, rng, twists.holes);
   if (rects.filter((r) => r.w * r.h === 1).length > spec.singles) return null;
-  if (spec.fences) {
-    // Fences stand where two patches of the solution meet.
+  if (spec.fences || spec.bows) {
+    // Fences stand where two patches of the solution meet, bows inside one.
     const owner = (cell) => rects.findIndex((rect) => holds(n, rect, cell));
-    const seams = [];
+    const seams = [], insides = [];
     for (let cell = 0; cell < n * n; cell++) for (const other of [cell % n < n - 1 ? cell + 1 : -1, cell + n < n * n ? cell + n : -1]) {
-      if (other >= 0 && owner(cell) >= 0 && owner(other) >= 0 && owner(cell) !== owner(other)) seams.push([cell, other]);
+      if (other >= 0 && owner(cell) >= 0 && owner(other) >= 0) (owner(cell) === owner(other) ? insides : seams).push([cell, other]);
     }
-    twists.fences = rng.shuffle(seams).slice(0, spec.fences);
+    if (spec.fences) twists.fences = rng.shuffle(seams).slice(0, spec.fences);
+    if (spec.bows) twists.bows = rng.shuffle(insides).slice(0, spec.bows);
   }
   const clues = rects.map((rect) => clueFor({ ...rect, n }, pickKind(spec.kinds, rng), rng));
   const puzzle = {
@@ -285,6 +290,8 @@ function attempt(difficulty, seed, spec, rng) {
     if (solutions.length === 1) {
       const level = grade(puzzle, candidates);
       if (level < spec.level[0] || level > spec.level[1]) return null;
+      // Bows that change nothing would only be decoration.
+      if (puzzle.bows && solve({ ...puzzle, bows: [] }).solutions.length === 1) return null;
       puzzle.level = level;
       return puzzle;
     }
@@ -344,6 +351,7 @@ export function rejectReason(puzzle, patches, rect) {
   if (puzzle.holes?.some((cell) => holds(puzzle.size, rect, cell))) return 'hole';
   if (puzzle.fences && fenced(puzzle.size, puzzle.fences, rect)) return 'fence';
   if (rect.w * rect.h === 1) return 'single';
+  if (puzzle.bows && torn(puzzle.size, puzzle.bows, rect)) return 'bow';
   const clue = puzzle.clues[inside[0]];
   if (clue.number && clue.number !== rect.w * rect.h) return 'number';
   if (!fitsClue(clue, rect.w, rect.h)) return 'shape';

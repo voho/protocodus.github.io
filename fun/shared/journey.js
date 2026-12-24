@@ -1,6 +1,6 @@
-/* The adventure: six worlds of nine boards for each puzzle, and the stars
+/* The adventure: eight worlds of nine boards for each puzzle, and the stars
    earned on them. Stars are kept in the browser, per puzzle. */
-export const WORLDS = ['jungle', 'ocean', 'arctic', 'industrial', 'volcano', 'moon'];
+export const WORLDS = ['jungle', 'ocean', 'arctic', 'industrial', 'volcano', 'moon', 'candy', 'spooky'];
 export const LEVELS_PER_WORLD = 9;
 /* Boards to solve in a world before the next one opens. */
 export const TO_OPEN_NEXT = 6;

@@ -78,7 +78,7 @@ export const THEMES = {
     accent: '#ff9ed2', secondary: '#8fe8ff', clue: '#ffffff',
     dusk: '#0b040a',
     light: { key: '#fff1e2', sky: '#ffd0e6', ground: '#1a0a12' },
-    plinth: '#8a4a30', tileA: '#c2427f', tileB: '#8a4bb8', wall: '#fff3c4',
+    plinth: '#8a4a30', tileA: '#a92f6c', tileB: '#7a3fa8', wall: '#fff3c4',
     palette: ['#ff8fc4', '#8fe8ff', '#ffe066', '#a5f0a0', '#c9a2ff', '#ffb08a', '#ffffff', '#ff7a8a', '#9fb8ff', '#ffd1e8', '#7fe0c4', '#ffc94d'],
     // Sugar, drifting down and glinting.
     ambient: [{ count: 120, colours: ['#ffffff', '#ffd6ee', '#fff3b8', '#c8f4ff'], size: 0.12, extent: 9, floor: -2, ceiling: 5, rise: -0.14, sway: 0.4, twinkle: 1.6 }],

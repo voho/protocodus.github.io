@@ -27,7 +27,7 @@ assert.deepEqual(journey.next('jungle', 8), { world: 'ocean', index: 0 }, 'a fin
 assert.equal(createJourney('test', storage).worldStars('jungle'), journey.worldStars('jungle'), 'stars survive a reload');
 assert.equal(createJourney('other', storage).worldStars('jungle'), 0, 'each puzzle has its own stars');
 for (const world of WORLDS) for (let i = 0; i < 9; i++) journey.record(world, i, 3);
-assert.equal(journey.hat('moon'), 3);
-assert.deepEqual(journey.next('moon', 8), { world: 'jungle', index: 0 }, 'after everything it starts over');
+assert.equal(journey.hat('spooky'), 3);
+assert.deepEqual(journey.next('spooky', 8), { world: 'jungle', index: 0 }, 'after everything it starts over');
 assert.doesNotThrow(() => createJourney('blocked', { getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); } }).record('jungle', 0, 3));
 console.log('Journey checks passed: opening of boards and worlds, best results, the next board and private mode.');

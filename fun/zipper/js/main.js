@@ -15,6 +15,8 @@ const NEWS = [
   ['holes', (puzzle) => puzzle.holes?.length, 'Something is in the way! The line goes round it.'],
   ['portal', (puzzle) => puzzle.portal, 'Portals! Walk into one and come out of the other.'],
   ['arrows', (puzzle) => puzzle.arrows && Object.keys(puzzle.arrows).length, 'Arrows! Leave them only the way they point.'],
+  ['locks', (puzzle) => puzzle.locks, 'Locks! Pick up the key first, and its lock falls off.'],
+  ['hidden', (puzzle) => puzzle.hidden, 'A secret number! Which one is missing on the board?'],
   ['walls', (puzzle) => puzzle.walls.length, 'Walls! The line cannot cross a glowing wall.'],
 ];
 const canvas = document.getElementById('stage');
@@ -127,6 +129,7 @@ async function boot() {
       sound.step(run);
     } else if (pathSound === 'back') sound.back();
     else if (pathSound === 'portal') sound.portal();
+    else if (pathSound === 'key') sound.key();
     if (numberReached) {
       const reached = puzzle.numbers[head()] || path.filter((cell) => puzzle.numbers[cell]).length;
       sound.number(reached - 1);
@@ -159,6 +162,7 @@ async function boot() {
       shell.begin();
       pathSound = 'step';
       if (puzzle.numbers[cell]) numberReached = true;
+      if (puzzle.locks?.some(([key]) => key === cell)) pathSound = 'key';
       // A portal swallows the line and lets it out at its other end.
       const other = through(puzzle, path);
       if (other >= 0) {
@@ -183,6 +187,8 @@ async function boot() {
         else if (puzzle.portal?.includes(head())) shell.setFeedback('This portal leads to the other one.');
         else if (arrow !== undefined && arrow !== cell) shell.setFeedback('Leave an arrow the way it points.');
         else if (!puzzle.neighbours[head()].includes(cell)) shell.setFeedback('A wall blocks this edge. Try another side.');
+        else if (puzzle.locks?.some(([key, door]) => door === cell && !path.includes(key))) shell.setFeedback('Locked! Fetch the key of the same colour first.');
+        else if (puzzle.hidden?.includes(cell)) shell.setFeedback(`This secret number is not ${nextNumber}.`);
         else if (puzzle.numbers[cell] !== nextNumber) shell.setFeedback(`Reach number ${nextNumber} first.`);
         else shell.setFeedback('Cover every cell before the final number.');
       }

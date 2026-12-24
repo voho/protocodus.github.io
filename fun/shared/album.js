@@ -12,6 +12,8 @@ const NAMES = {
   industrial: ['Present', 'Cogwheel', 'Barrels', 'Robot'],
   volcano: ['Firebird', 'Ember', 'Little volcano', 'Dragon'],
   moon: ['Flying saucer', 'Crystal', 'Rocket', 'Alien'],
+  candy: ['Gummy bear', 'Lollipop', 'Gingerbread house', 'Unicorn'],
+  spooky: ['Ghost', 'Pumpkin', 'Haunted house', 'Black cat'],
 };
 /* In the order of the pictures in stickers.webp, six to a row. */
 export const STICKERS = [

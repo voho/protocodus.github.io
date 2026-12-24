@@ -6,12 +6,16 @@ import { createShell } from '../../shared/shell.js';
 import { waitForFont } from '../../shared/slab.js';
 import { randomSeed } from '../../shared/rng.js';
 import { createThemeSwitch } from '../../shared/themes.js';
-import { generate, generateLevel, blockers, isSolved, stuck, hint } from './puzzle.js';
+import { generate, generateLevel, blockers, freeCells, fullSigns, around, isSolved, stuck, hint } from './puzzle.js';
 import { createBoard } from './board.js';
 
 const PRAISE = ['Cosy!', 'Nice!', 'Great!', 'Sweet!', 'Super!', 'Wow!', 'Amazing!', 'Brilliant!'];
 /* The rules of the adventure: a name, where they apply and what they say. */
-const NEWS = [['holes', (puzzle) => puzzle.holes?.length, 'Something is in the way! Nobody can live there.']];
+const NEWS = [
+  ['holes', (puzzle) => puzzle.holes?.length, 'Something is in the way! Nobody can live there.'],
+  ['signs', (puzzle) => puzzle.signs, 'Numbers! Each one says how many animals live around it, corners too.'],
+  ['guests', (puzzle) => puzzle.guests, 'Somebody is home already! The ones on a cushion stay where they are.'],
+];
 const canvas = document.getElementById('stage');
 const loading = document.querySelector('[data-loading]');
 const status = document.querySelector('[data-status]');
@@ -47,7 +51,10 @@ async function boot() {
   let winTimer = 0;
   let explained = null;
 
-  const ruledOut = () => puzzle.nest.flatMap((own, cell) => (own >= 0 && !animals.includes(cell) && blockers(puzzle, animals, cell).length ? [cell] : []));
+  const ruledOut = () => {
+    const free = freeCells(puzzle, animals);
+    return puzzle.nest.flatMap((own, cell) => (own >= 0 && !animals.includes(cell) && !free.has(cell) ? [cell] : []));
+  };
   const snapshot = () => ({ animals: animals.slice(), pebbles: new Set(pebbles) });
 
   function announce() {
@@ -64,12 +71,12 @@ async function boot() {
     stage.wear(shell?.hat(themes.name) || 0);
     sound.setFullness(animals.length / total);
     shell?.setSize?.(puzzle.size);
-    shell?.keep?.(!solved && (animals.length || pebbles.size) ? { animals, pebbles: [...pebbles] } : null);
+    shell?.keep?.(!solved && (animals.length > (puzzle.guests?.length || 0) || pebbles.size) ? { animals, pebbles: [...pebbles] } : null);
     shell?.setProgress?.(animals.length, total, solved ? 'Everyone has a nest' : `${total - animals.length} still looking`);
     shell?.setUndoAvailable?.(!solved && undo.length > 0);
   }
   function show(settled = false) {
-    board.show(animals, ruledOut(), [...pebbles], settled);
+    board.show(animals, ruledOut(), [...pebbles], fullSigns(puzzle, animals), settled);
     announce();
   }
 
@@ -91,8 +98,8 @@ async function boot() {
     sound.setWorld(themes.name);
     board = createBoard(stage, puzzle, { theme: themes.current, fx });
     stage.land(board.group, () => sound.land());
-    animals = [];
-    for (const cell of kept?.animals || []) if (puzzle.nest[cell] >= 0 && !blockers(puzzle, animals, cell).length) animals.push(cell);
+    animals = [...(puzzle.guests || [])];
+    for (const cell of kept?.animals || []) if (freeCells(puzzle, animals).has(cell)) animals.push(cell);
     pebbles = new Set((kept?.pebbles || []).filter((cell) => puzzle.nest[cell] >= 0 && !animals.includes(cell)));
     undo = [];
     hintedAt = null;
@@ -128,6 +135,12 @@ async function boot() {
   function tap(cell) {
     if (solved || puzzle.nest[cell] < 0) return;
     shell.clearFeedback();
+    if (puzzle.guests?.includes(cell)) {
+      board.refuse(cell, [cell]);
+      sound.buzz();
+      shell.setFeedback('This one lives here already and stays.');
+      return;
+    }
     if (animals.includes(cell)) {
       undo.push(snapshot());
       animals = animals.filter((other) => other !== cell);
@@ -147,6 +160,14 @@ async function boot() {
       else shell.setFeedback('Too close! Animals never touch, not even at a corner.');
       return;
     }
+    const full = fullSigns(puzzle, animals).find((sign) => around(puzzle.size, sign.cell).includes(cell));
+    if (full) {
+      board.refuse(cell, [], full);
+      sound.buzz();
+      stage.react('frown', board.centre(cell));
+      shell.setFeedback(full.count ? `The ${full.count} has all its animals around it already.` : 'Nobody lives around a 0.');
+      return;
+    }
     undo.push(snapshot());
     pebbles.delete(cell);
     animals.push(cell);
@@ -154,10 +175,10 @@ async function boot() {
     if (isSolved(puzzle, animals)) { sound.place(animals.length); finish(); return; }
     show();
     sound.place(animals.length);
-    const full = stuck(puzzle, animals);
-    if (full) {
+    const crowded = stuck(puzzle, animals);
+    if (crowded) {
       stage.react('frown', board.centre(cell));
-      shell.setFeedback(`Hmm, one ${full.kind} has no room left now. Somebody has to move.`);
+      shell.setFeedback(`Hmm, one ${crowded.kind} has no room left ${crowded.kind === 'number' ? 'around it ' : ''}now. Somebody has to move.`);
     } else {
       stage.react('cheer', board.centre(cell));
       shell.pop(PRAISE[Math.min(animals.length - 1, PRAISE.length - 1)], stage.project(board.centre(cell)));
@@ -262,7 +283,7 @@ async function boot() {
       clearTimeout(winTimer);
       solved = false;
       if (animals.length) sound.lift();
-      animals = [];
+      animals = [...(puzzle.guests || [])];
       pebbles = new Set();
       undo = [];
       shell.clearFeedback();
@@ -290,7 +311,8 @@ async function boot() {
         const area = next.unit && hintedAt !== state;
         hintedAt = state;
         board.showHint(area ? next.unit.cells : [next.cell]);
-        shell.toast(area ? `Look at this ${next.unit.kind}: only one cell in it can work. Ask again to see it.` : 'An animal lives in the highlighted cell. Tap it.', 5000);
+        const look = next.unit?.kind === 'number' ? 'Look around this number: there is just enough room left.' : `Look at this ${next.unit?.kind}: only one cell in it can work.`;
+        shell.toast(area ? `${look} Ask again to see it.` : 'An animal lives in the highlighted cell. Tap it.', 5000);
       }
       shell.countHint();
     },

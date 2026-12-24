@@ -171,7 +171,7 @@ for (const name of engines) {
           await checkBounds(page, hardSize);
           // The map opens the first adventure board, and a reload comes back to it.
           await page.locator('[data-action="map"]').click();
-          assert.equal(await page.locator('.world').count(), 6);
+          assert.equal(await page.locator('.world').count(), 8);
           assert.equal(await page.locator('.stop:not(:disabled)').count(), 2, 'a new player has two boards to pick from');
           await page.locator('.stop').first().click();
           await page.waitForFunction(() => location.hash === '#jungle-1' && document.body.dataset.world === 'jungle');

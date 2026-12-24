@@ -8,7 +8,11 @@
    round each animal until the meadow is full; while a second placement
    fits, one of its cells moves to a neighbouring nest, which spoils that
    placement and never the intended one. A deduction pass then grades the
-   board, so an easy one can be solved without trying things out. */
+   board, so an easy one can be solved without trying things out.
+
+   Adventure boards add twists: `holes` that belong to no nest, `signs`,
+   which are holes that say how many animals live around them, corners
+   included, and `guests`, animals that are home from the start. */
 import { createRng } from '../../shared/rng.js';
 
 /* `level` is the deduction a board may need: 1 means some row, column or
@@ -20,8 +24,8 @@ export const DIFFICULTIES = {
   hard: { size: 8, level: [2, 2] },
 };
 
-/* The nine boards of each adventure world. `holes` belong to no nest. */
-const adventure = (rows) => rows.map(([size, level, holes = 0]) => ({ size, level, holes }));
+/* The nine boards of each adventure world. */
+const adventure = (rows) => rows.map(([size, level, holes = 0, twists]) => ({ size, level, holes, ...twists }));
 export const LEVELS = {
   jungle: adventure([[4, [1, 1]], [4, [1, 1]], [5, [1, 1]], [5, [1, 1]], [5, [1, 2]], [5, [2, 2]], [6, [1, 1]], [6, [1, 2]], [6, [2, 2]]]),
   ocean: adventure([[5, [1, 1], 2], [5, [1, 2], 3], [5, [2, 2], 2], [6, [1, 1], 3], [6, [1, 2], 4], [6, [2, 2], 3], [6, [2, 2], 5], [7, [1, 1], 4], [7, [1, 2], 5]]),
@@ -29,6 +33,8 @@ export const LEVELS = {
   industrial: adventure([[6, [2, 2], 3], [7, [1, 2], 5], [7, [2, 2]], [7, [2, 2], 4], [7, [2, 2], 7], [8, [1, 1]], [8, [1, 2]], [8, [2, 2]], [8, [2, 2], 5]]),
   volcano: adventure([[7, [2, 2], 5], [7, [2, 2], 7], [8, [1, 2], 6], [8, [2, 2]], [8, [2, 2], 4], [8, [2, 2], 6], [8, [2, 2], 8], [8, [2, 2]], [8, [2, 2], 10]]),
   moon: adventure([[8, [2, 2]], [8, [2, 2], 6], [8, [2, 2], 8], [8, [2, 2], 10], [9, [1, 2]], [9, [1, 2], 6], [9, [2, 2]], [9, [2, 2], 6], [9, [2, 2], 9]]),
+  candy: adventure([[5, [1, 2], 0, { signs: 3 }], [5, [2, 2], 0, { signs: 4 }], [6, [1, 1], 0, { signs: 4 }], [6, [2, 2], 0, { signs: 5 }], [7, [1, 2], 0, { signs: 5 }], [7, [2, 2], 0, { signs: 6 }], [7, [2, 2], 3, { signs: 5 }], [8, [1, 2], 0, { signs: 7 }], [8, [2, 2], 0, { signs: 8 }]]),
+  spooky: adventure([[6, [1, 2], 0, { guests: 1 }], [7, [2, 2], 0, { guests: 1 }], [7, [2, 2], 3, { signs: 4, guests: 1 }], [8, [2, 2], 0, { guests: 2 }], [8, [2, 2], 4, { signs: 4, guests: 1 }], [8, [2, 2], 0, { signs: 8, guests: 1 }], [9, [2, 2], 0, { guests: 2 }], [9, [2, 2], 0, { signs: 8, guests: 1 }], [9, [2, 2], 4, { signs: 8, guests: 1 }]]),
 };
 
 /* The cells side by side with `cell`. */
@@ -40,6 +46,18 @@ function beside(n, cell) {
   if (cell % n < n - 1) list.push(cell + 1);
   return list;
 }
+
+/* The cells around `cell`, corners included. */
+export function around(n, cell) {
+  const list = [], row = Math.floor(cell / n), column = cell % n;
+  for (let r = Math.max(0, row - 1); r <= Math.min(n - 1, row + 1); r++) {
+    for (let c = Math.max(0, column - 1); c <= Math.min(n - 1, column + 1); c++) if (r * n + c !== cell) list.push(r * n + c);
+  }
+  return list;
+}
+
+/* The signs that already have all their animals. */
+export const fullSigns = ({ size: n, signs = [] }, animals) => signs.filter(({ cell, count }) => around(n, cell).filter((other) => animals.includes(other)).length >= count);
 
 /* One animal in each row, given as its column, none touching. */
 function placement(n, rng) {
@@ -102,12 +120,21 @@ export function clash({ size: n, nest }, a, b) {
 
 /* Up to `limit` full placements, each a cell per row. */
 export function solve(puzzle, limit = 2) {
-  const { size: n, nest } = puzzle;
+  const { size: n, nest, guests = [] } = puzzle;
   const solutions = [], cells = [], columns = new Uint8Array(n), nests = new Uint8Array(n);
+  const home = new Map(guests.map((cell) => [Math.floor(cell / n), cell]));
+  const signs = (puzzle.signs || []).map(({ cell, count }) => ({ count, last: Math.min(n - 1, Math.floor(cell / n) + 1), near: new Set(around(n, cell)) }));
+  // Never more than a sign says, and all of them once the rows by it are done.
+  const fits = (row) => signs.every(({ count, last, near }) => {
+    const seen = cells.filter((cell) => near.has(cell)).length;
+    return seen <= count && (row <= last || seen === count);
+  });
   const step = (row) => {
+    if (signs.length && !fits(row)) return;
     if (row === n) { solutions.push(cells.slice()); return; }
     for (let column = 0; column < n; column++) {
       const cell = row * n + column, own = nest[cell];
+      if (home.has(row) && home.get(row) !== cell) continue;
       if (own < 0 || columns[column] || nests[own] || (row && Math.abs(cells[row - 1] % n - column) < 2)) continue;
       columns[column] = nests[own] = 1;
       cells.push(cell);
@@ -121,28 +148,34 @@ export function solve(puzzle, limit = 2) {
   return solutions;
 }
 
-/* Every row, column and nest, as { kind, index, cells }. */
-export function units({ size: n, nest }) {
+/* Every row, column, nest and sign, as { kind, index, cells, count }: that
+   many animals live in those cells. */
+export function units({ size: n, nest, signs = [] }) {
   const list = [];
   for (let i = 0; i < n; i++) {
-    list.push({ kind: 'nest', index: i, cells: nest.flatMap((k, cell) => (k === i ? [cell] : [])) });
-    list.push({ kind: 'row', index: i, cells: Array.from({ length: n }, (_, k) => i * n + k).filter((cell) => nest[cell] >= 0) });
-    list.push({ kind: 'column', index: i, cells: Array.from({ length: n }, (_, k) => k * n + i).filter((cell) => nest[cell] >= 0) });
+    list.push({ kind: 'nest', index: i, count: 1, cells: nest.flatMap((k, cell) => (k === i ? [cell] : [])) });
+    list.push({ kind: 'row', index: i, count: 1, cells: Array.from({ length: n }, (_, k) => i * n + k).filter((cell) => nest[cell] >= 0) });
+    list.push({ kind: 'column', index: i, count: 1, cells: Array.from({ length: n }, (_, k) => k * n + i).filter((cell) => nest[cell] >= 0) });
   }
+  signs.forEach(({ cell, count }, index) => { if (count) list.push({ kind: 'number', index, count, cells: around(n, cell).filter((other) => nest[other] >= 0) }); });
   return list;
 }
+
+/* How many animals a row, column, nest or sign still waits for. */
+const missing = (unit, animals) => unit.count - unit.cells.filter((cell) => animals.includes(cell)).length;
 
 /* The next thing that follows from the animals already down. `free` holds
    the cells still possible and is narrowed as cells are ruled out. Returns
    { cell, unit, level } or null when it would take a guess. */
 function deduce(puzzle, all, animals, free) {
-  const open = all.filter((unit) => !unit.cells.some((cell) => animals.includes(cell)));
+  const open = all.filter((unit) => missing(unit, animals) > 0);
   let level = 1;
   while (true) {
     for (const unit of open) {
       const left = unit.cells.filter((cell) => free.has(cell));
-      if (left.length === 1) return { cell: left[0], unit, level };
-      if (!left.length) return null;
+      const wanted = missing(unit, animals);
+      if (left.length === wanted) return { cell: left[0], unit, level };
+      if (left.length < wanted) return null;
     }
     const spoiler = [...free].find((cell) => open.some((unit) => !unit.cells.includes(cell) && unit.cells.every((other) => !free.has(other) || clash(puzzle, cell, other))));
     if (spoiler === undefined) return null;
@@ -151,11 +184,15 @@ function deduce(puzzle, all, animals, free) {
   }
 }
 
-const freeCells = (puzzle, animals) => new Set(puzzle.nest.flatMap((k, cell) => (k >= 0 && !animals.some((other) => clash(puzzle, cell, other)) ? [cell] : [])));
+/* The cells that can still get an animal. */
+export function freeCells(puzzle, animals) {
+  const closed = new Set(fullSigns(puzzle, animals).flatMap(({ cell }) => around(puzzle.size, cell)));
+  return new Set(puzzle.nest.flatMap((k, cell) => (k >= 0 && !closed.has(cell) && !animals.some((other) => clash(puzzle, cell, other)) ? [cell] : [])));
+}
 
 /* The strongest deduction a board needs; 3 when deduction is not enough. */
 export function grade(puzzle) {
-  const all = units(puzzle), animals = [];
+  const all = units(puzzle), animals = [...(puzzle.guests || [])];
   let level = 1;
   while (animals.length < puzzle.size) {
     const next = deduce(puzzle, all, animals, freeCells(puzzle, animals));
@@ -169,10 +206,13 @@ export function grade(puzzle) {
 function attempt(difficulty, seed, spec, rng) {
   const n = spec.size;
   const solution = placement(n, rng);
-  const holes = spec.holes ? rng.shuffle(Array.from({ length: n * n }, (_, cell) => cell).filter((cell) => !solution.includes(cell))).slice(0, spec.holes) : [];
-  const nest = growNests(n, solution, holes, rng);
+  const { holes: gaps = 0, signs = 0 } = spec;
+  const gone = gaps + signs ? rng.shuffle(Array.from({ length: n * n }, (_, cell) => cell).filter((cell) => !solution.includes(cell))).slice(0, gaps + signs) : [];
+  const nest = growNests(n, solution, gone, rng);
   if (!nest) return null;
-  const puzzle = { difficulty, seed, size: n, nest, holes, solution };
+  const puzzle = { difficulty, seed, size: n, nest, holes: gone.slice(0, gaps), solution };
+  if (signs) puzzle.signs = gone.slice(gaps).map((cell) => ({ cell, count: around(n, cell).filter((other) => solution.includes(other)).length }));
+  if (spec.guests) puzzle.guests = rng.shuffle(solution.slice()).slice(0, spec.guests);
   for (let round = 0; round < 80; round++) {
     const other = solve(puzzle, 2).find((cells) => cells.some((cell, row) => cell !== solution[row]));
     if (!other) {
@@ -180,6 +220,8 @@ function attempt(difficulty, seed, spec, rng) {
       // A nest of one cell gives itself away; one is a welcome start.
       const tiny = solution.filter((_, i) => nest.filter((k) => k === i).length === 1).length;
       if (level < spec.level[0] || level > spec.level[1] || tiny > 1) return null;
+      // A twist that changes nothing would only be decoration.
+      if (['signs', 'guests'].some((twist) => puzzle[twist] && solve({ ...puzzle, [twist]: undefined }).length === 1)) return null;
       puzzle.level = level;
       return puzzle;
     }
@@ -220,12 +262,13 @@ export function generateLevel(world, index) {
 export const blockers = (puzzle, animals, cell) => animals.filter((other) => clash(puzzle, cell, other));
 
 export const isSolved = (puzzle, animals) => animals.length === puzzle.size
+  && fullSigns(puzzle, animals).length === (puzzle.signs?.length || 0)
   && animals.every((cell, i) => puzzle.nest[cell] >= 0 && animals.every((other, k) => k <= i || !clash(puzzle, cell, other)));
 
-/* A row, column or nest that has no animal and no cell left for one. */
+/* A row, column, nest or sign without enough cells left for its animals. */
 export function stuck(puzzle, animals) {
   const free = freeCells(puzzle, animals);
-  return units(puzzle).find((unit) => !unit.cells.some((cell) => animals.includes(cell) || free.has(cell))) || null;
+  return units(puzzle).find((unit) => unit.cells.filter((cell) => free.has(cell)).length < missing(unit, animals)) || null;
 }
 
 /* Guidance for a hint: an animal to reconsider, or a cell for the next one

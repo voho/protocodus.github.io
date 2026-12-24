@@ -207,6 +207,8 @@ progress::-moz-progress-bar { border-radius: 8px; background: linear-gradient(90
 [data-world="industrial"], [data-to="industrial"] { --view: url(worlds/industrial.webp); }
 [data-world="volcano"], [data-to="volcano"] { --view: url(worlds/volcano.webp); }
 [data-world="moon"], [data-to="moon"] { --view: url(worlds/moon.webp); }
+[data-world="candy"], [data-to="candy"] { --view: url(worlds/candy.webp); }
+[data-world="spooky"], [data-to="spooky"] { --view: url(worlds/spooky.webp); }
 .win-card { padding-top: 172px; background: linear-gradient(transparent 90px, rgba(18, 22, 30, 0.75) 160px, #12161e 215px), var(--view) top center / 100% auto no-repeat #12161e; }
 /* Held sideways there is no room above, so it looks in from the side. */
 @media (max-height: 640px) and (min-width: 540px) {
@@ -286,14 +288,14 @@ dialog[data-dialog="win"][open] .card { animation: card-in 420ms var(--ease) bot
 .hand svg { display: block; fill: #fff; stroke: #26324a; stroke-width: 1.4; stroke-linejoin: round; }
 
 /* ---------- the adventure map ---------- */
-.map-card { width: min(96vw, 1060px); max-height: 94dvh; padding: 18px 22px 22px; }
+.map-card { width: min(96vw, 1340px); max-height: 94dvh; padding: 18px 22px 22px; }
 .map-head { display: flex; align-items: center; gap: 14px; }
 .map-head h2 { margin: 0; flex: 1; }
 .map-head form { display: contents; }
 .map-total, .world header p { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
 .card .map-total { margin: 0; color: #ffd54a; font-size: 1.15rem; }
 .map-total svg, .world header svg { width: 1.25em; height: 1.25em; fill: #ffd54a; }
-.worlds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 14px; }
+.worlds { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 14px; }
 .world {
   position: relative;
   overflow: hidden;
@@ -338,7 +340,7 @@ dialog[data-dialog="win"][open] .card { animation: card-in 420ms var(--ease) bot
 .stop:not(:disabled):active { transform: scale(0.94); }
 .stop:disabled { color: var(--faint); cursor: default; }
 .stop[aria-current] { border-color: #fff; }
-@media (max-width: 900px) { .worlds { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 1140px) { .worlds { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 600px) {
   .map-card { padding: 14px; }
   .map-head h2 { font-size: 1.45rem; }
@@ -376,7 +378,7 @@ dialog[data-dialog="win"][open] .card { animation: card-in 420ms var(--ease) bot
 .pages section { padding: 12px 14px 14px; border-radius: 20px; background: color-mix(in srgb, var(--accent) 9%, #161c28); box-shadow: inset 0 0 0 1px var(--line); }
 .pages section:last-child { grid-column: 1 / -1; }
 .pages h3 { font-size: 1.2rem; letter-spacing: -0.02em; color: var(--accent); }
-.pages ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
+.pages ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(88px, 1fr)); gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
 .pages li { display: flex; flex-direction: column; align-items: center; text-align: center; font-size: 0.8rem; line-height: 1.25; color: var(--muted); }
 .pages li b { margin: 2px 0; color: var(--paper); font-size: 0.95rem; }
 .pages li:not(.got) .sticker { filter: brightness(0) opacity(0.32); }

@@ -313,6 +313,7 @@ export function createSound(storageKey) {
       const step = Math.min(count, 9);
       [0, 2, 4].forEach((k, i) => strike(note(step + k), { gain: 0.26 - i * 0.05, at: i * 0.055, wet: 0.5, pan: (i - 1) * 0.4 }));
     }, 14),
+    key: effect(() => { [7, 9, 12].forEach((step, i) => strike(note(step), { gain: 0.2, at: i * 0.05, wet: 0.5 })); hiss({ duration: 0.06, gain: 0.1, filter: 5000, type: 'highpass', at: 0.16 }); }, 14),
     portal: effect(() => {
       hiss({ duration: 0.5, gain: 0.16, filter: 400, sweep: 5000, type: 'bandpass', wet: 0.5 });
       slide({ from: 220, to: 1100, duration: 0.34, gain: 0.09, wet: 0.6 });

@@ -1,4 +1,4 @@
-/* The six worlds round the puzzle table: a painted ground that moves (water,
+/* The eight worlds round the puzzle table: a painted ground that moves (water,
    lava, conveyor belts), props standing on it and a few creatures passing
    by. Everything is made here from code; nothing is downloaded.
 

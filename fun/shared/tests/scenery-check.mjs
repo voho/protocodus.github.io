@@ -84,4 +84,4 @@ for (const { world } of Object.values(THEMES)) {
 }
 const source = await readFile(new URL('../scenery.js', import.meta.url), 'utf8');
 assert.ok(!/https?:/.test(source), 'the worlds load nothing');
-console.log(`Scenery checks passed: six worlds clear of the board, light creatures, released geometry (${report.join(', ')} triangles).`);
+console.log(`Scenery checks passed: eight worlds clear of the board, light creatures, released geometry (${report.join(', ')} triangles).`);

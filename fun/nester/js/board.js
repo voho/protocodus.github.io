@@ -2,13 +2,28 @@
    animals that move in and the pebbles that rule a cell out. */
 import * as THREE from 'three';
 import { createTileBatch } from '../../shared/tiles.js';
-import { slabGeometry } from '../../shared/slab.js';
+import { slabGeometry, digitPainter, labelSheet } from '../../shared/slab.js';
 import { createTray, createObstacles } from '../../shared/tray.js';
 import { buddyPiece, LEAN } from '../../shared/creatures.js';
-import { clayMaterial } from '../../shared/kit.js';
+import { createKit, clayMaterial } from '../../shared/kit.js';
 
 const TILE = 0.9, TILE_H = 0.15, TILE_R = 0.15;
 const ANIMAL = 0.7;
+/* What stands under a sign: a biscuit with a frilly edge. */
+function biscuit() {
+  const kit = createKit();
+  for (let i = 0; i < 14; i++) kit.put('ball', '#e8a95c', [Math.cos(i / 14 * Math.PI * 2) * 0.34, 0.07, Math.sin(i / 14 * Math.PI * 2) * 0.34], [0.09, 0.07, 0.09], [0, 0, 0], { shade: false });
+  kit.put('tube', '#e8a95c', [0, 0, 0], [0.36, 0.13, 0.36], [0, 0, 0], { shade: false });
+  kit.put('tube', '#fff3dc', [0, 0.12, 0], [0.29, 0.03, 0.29], [0, 0, 0], { shade: false });
+  return kit.geometry();
+}
+/* The cushion of an animal that is home from the start. */
+function cushion() {
+  const kit = createKit();
+  kit.put('ball', '#ffcf4d', [0, 0.05, 0], [0.4, 0.07, 0.4], [0, 0, 0], { shade: false });
+  for (let i = 0; i < 4; i++) kit.put('ball', '#ff5d7e', [(i & 1 ? 1 : -1) * 0.31, 0.05, (i & 2 ? 1 : -1) * 0.31], 0.055, [0, 0, 0], { shade: false });
+  return kit.geometry();
+}
 const ease = (value, goal, dt, speed) => {
   const next = value + (goal - value) * (1 - Math.exp(-dt * speed));
   return Math.abs(next - goal) < 0.0005 ? goal : next;
@@ -76,6 +91,34 @@ export function createBoard(stage, puzzle, { theme, fx }) {
   pebbles.frustumCulled = false;
   group.add(pebbles);
 
+  // A sign says how many animals live around it. It turns green when they do.
+  const signs = puzzle.signs || [], guests = puzzle.guests || [], disposables = [];
+  const labels = signs.length ? labelSheet(['0', '1', '2', '3', '4'].flatMap((digit) => [digitPainter(digit, '#451a04'), digitPainter(digit, '#0a6a22')]), { size: 160 }) : null;
+  const dough = clayMaterial({ value: 0 }, { roughness: 0.6 });
+  if (labels) disposables.push(labels);
+  disposables.push(dough);
+  const stand = (geometry, cell, y) => {
+    const mesh = new THREE.Mesh(geometry, dough);
+    mesh.position.set(cellX(cell), y, cellZ(cell));
+    mesh.castShadow = mesh.receiveShadow = true;
+    group.add(mesh);
+    return mesh;
+  };
+  const biscuitShape = signs.length ? biscuit() : null, cushionShape = guests.length ? cushion() : null;
+  for (const shape of [biscuitShape, cushionShape]) if (shape) disposables.push(shape);
+  const plates = signs.map(({ cell, count }) => {
+    const mesh = stand(biscuitShape, cell, 0.03);
+    const faces = [0, 1].map((k) => {
+      const face = labels.mesh(count * 2 + k, 0.7);
+      face.position.y = 0.155;
+      mesh.add(face);
+      return face;
+    });
+    faces[1].visible = false;
+    return { cell, mesh, faces, full: false, at: -9, shake: 0 };
+  });
+  for (const cell of guests) stand(cushionShape, cell, TILE_H - 0.01);
+
   const time = { value: 0 };
   const fur = clayMaterial(time, { roughness: 0.5 });
   const shape = buddyPiece(theme.world);
@@ -140,6 +183,15 @@ export function createBoard(stage, puzzle, { theme, fx }) {
       if (animal.shakeUntil > now || spring) moving = true;
       if (Math.abs(animal.mesh.position.y - before) > 0.001) stage.invalidateShadows?.();
     }
+    for (const plate of plates) {
+      const since = now - plate.at;
+      if (since > 1 && !plate.shake) continue;
+      plate.shake = Math.max(0, plate.shake - dt * 3);
+      plate.mesh.position.x = cellX(plate.cell) + (stage.reduced ? 0 : Math.sin(now * 55) * 0.05 * plate.shake);
+      plate.mesh.scale.setScalar(1 + (stage.reduced ? 0 : Math.exp(-5 * since) * Math.sin(16 * since) * 0.25));
+      stage.invalidateShadows?.();
+      moving = true;
+    }
     for (let i = leaving.length - 1; i >= 0; i--) {
       const animal = leaving[i];
       animal.t = stage.reduced ? 1 : Math.min(1, animal.t + dt / 0.2);
@@ -165,8 +217,16 @@ export function createBoard(stage, puzzle, { theme, fx }) {
     hover(cell) { if (cell !== hovered) { hovered = cell; stage.wake(); } },
     /* Show these animals, ruled-out cells and pebbles. Animals that are new
        drop in; `settled` puts them straight down. */
-    show(cells, ruledOut, stones, settled = false) {
+    show(cells, ruledOut, stones, fullSigns = [], settled = false) {
       hintCells = new Set();
+      for (const [i, plate] of plates.entries()) {
+        const full = fullSigns.includes(signs[i]);
+        if (full === plate.full) continue;
+        plate.full = full;
+        plate.faces[0].visible = !full;
+        plate.faces[1].visible = full;
+        if (full && !settled) plate.at = stage.time;
+      }
       for (const [cell, animal] of animals) if (!cells.includes(cell)) {
         animals.delete(cell);
         animal.mesh.castShadow = false;
@@ -198,9 +258,10 @@ export function createBoard(stage, puzzle, { theme, fx }) {
       stage.invalidateShadows?.();
       stage.wake();
     },
-    /* A cell that is taken: it shakes, and so do the animals in its way. */
-    refuse(cell, blockers) {
+    /* A cell that is taken: it shakes, and so do the animals or the sign in its way. */
+    refuse(cell, blockers, sign = null) {
       tiles[cell].userData.shake = 1;
+      if (sign) plates[signs.indexOf(sign)].shake = 1;
       for (const other of blockers) if (animals.has(other)) animals.get(other).shakeUntil = stage.time + 0.5;
       stage.wake();
     },
@@ -228,6 +289,7 @@ export function createBoard(stage, puzzle, { theme, fx }) {
         for (const mesh of [bridges, pebbles]) { mesh.geometry.dispose(); mesh.material.dispose(); mesh.dispose(); }
         shape.dispose();
         fur.dispose();
+        for (const item of disposables) item.dispose();
       });
     },
   };

@@ -1,6 +1,6 @@
 // Run with: node fun/nester/tests/puzzle-check.mjs
 import assert from 'node:assert/strict';
-import { generate, generateLevel, solve, grade, isSolved, blockers, stuck, hint, units, DIFFICULTIES, LEVELS } from '../js/puzzle.js';
+import { generate, generateLevel, solve, grade, isSolved, around, freeCells, blockers, stuck, hint, units, DIFFICULTIES, LEVELS } from '../js/puzzle.js';
 
 const report = [];
 function checkBoard(name, spec, build) {
@@ -10,6 +10,10 @@ function checkBoard(name, spec, build) {
   const n = puzzle.size;
   assert.equal(n, spec.size, name);
   assert.equal(puzzle.holes.length, spec.holes || 0, name);
+  assert.equal(puzzle.signs?.length || 0, spec.signs || 0, name);
+  assert.equal(puzzle.guests?.length || 0, spec.guests || 0, name);
+  for (const { cell, count } of puzzle.signs || []) assert.equal(around(n, cell).filter((other) => puzzle.solution.includes(other)).length, count, `${name}: a sign tells the truth`);
+  for (const twist of ['signs', 'guests']) if (puzzle[twist]) assert.equal(solve({ ...puzzle, [twist]: undefined }).length, 2, `${name}: ${twist} matter`);
   assert.equal(new Set(puzzle.nest.filter((k) => k >= 0)).size, n, `${name}: as many nests as rows`);
   const solutions = solve(puzzle, 3);
   assert.equal(solutions.length, 1, `${name}: exactly one placement`);
@@ -25,7 +29,7 @@ function checkBoard(name, spec, build) {
     assert.equal(seen.size, unit.cells.length, `${name}: nest ${unit.index} is connected`);
   }
   // Following the hints alone solves it.
-  const animals = [];
+  const animals = [...(puzzle.guests || [])];
   while (!isSolved(puzzle, animals)) {
     assert.equal(stuck(puzzle, animals), null, `${name}: the way to the solution never gets stuck`);
     const next = hint(puzzle, animals);
@@ -54,4 +58,7 @@ assert.deepEqual(blockers(puzzle, [first], second), []);
 assert.equal(isSolved(puzzle, puzzle.solution.slice(1)), false);
 const wrong = puzzle.nest.findIndex((k, cell) => k >= 0 && !puzzle.solution.includes(cell));
 assert.deepEqual(hint(puzzle, [wrong]), { type: 'lift', cell: wrong });
+const sweets = generateLevel('candy', 3), sign = sweets.signs.find(({ count }) => count === 1);
+const near = around(sweets.size, sign.cell), lodger = sweets.solution.find((cell) => near.includes(cell));
+assert.ok(near.every((cell) => !freeCells(sweets, [lodger]).has(cell)), 'a sign with all its animals closes the cells around it');
 console.log(`Nester checks passed: unique, connected and graded boards whose hints explain themselves.\n${report.join('\n')}`);
