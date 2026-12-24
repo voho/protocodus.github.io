@@ -64,7 +64,7 @@ function harness({ reduced = false, mobile = false, width = 1280, height = 800, 
     canRenderHalfFloat: () => false,
     // The world and the buddy need a GPU and their own check; here they only count.
     createScenery: (_renderer, name) => {
-      const scenery = { name, group: new THREE.Group(), updates: 0, time: 0, disposed: false, update(t) { this.updates++; this.time = t; }, pulse() {}, dispose() { this.disposed = true; } };
+      const scenery = { name, group: new THREE.Group(), updates: 0, time: 0, disposed: false, update(t) { this.updates++; this.time = t; }, pulse() {}, nudge() {}, dispose() { this.disposed = true; } };
       sceneries.push(scenery);
       return scenery;
     },

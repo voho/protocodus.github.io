@@ -364,12 +364,13 @@ export function createSound(storageKey) {
     },
     /* The last seconds of a rush. */
     tick: effect(() => strike(note(4), { gain: 0.12, wet: 0 })),
-    /* A tap on the buddy, on a passing creature or on the ground. */
-    poke: effect((what) => {
+    /* A tap on the buddy, on a passing creature or on the ground, which is
+       tuned from left to right like a big xylophone. */
+    poke: effect(({ what, place }) => {
       const pitch = 0.9 + Math.random() * 0.25;
       if (what === 'buddy') for (const [type, from, to, duration, gain, at] of world.cry) slide({ type, from: from * pitch, to: to * pitch, duration, gain, at, wet: 0.2 });
       else if (what === 'creature') [0, 0.07, 0.14].forEach((at, i) => slide({ from: (1500 + i * 250) * pitch, to: (2100 + i * 250) * pitch, duration: 0.06, gain: 0.12, at, wet: 0.3 }));
-      else strike(note(Math.floor(Math.random() * 5), -1), { gain: 0.12, wet: 0.4 });
+      else strike(note(Math.max(0, Math.min(14, Math.round(place + 7))), -1), { gain: 0.2, wet: 0.4, pan: Math.max(-0.8, Math.min(0.8, place / 7)) });
     }, 8),
     pebble: effect(() => { slide({ type: 'triangle', from: 900 + Math.random() * 300, to: 500, duration: 0.05, gain: 0.14 }); }, 5),
     lift: effect(() => {

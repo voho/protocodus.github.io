@@ -361,7 +361,7 @@ export function createStage(canvas, { theme, exposure = 1.1, onPoke }) {
     if (landing) {
       const { group } = landing, before = landing.t;
       landing.t += dt;
-      if (landing.t >= LAND_FALL && before < LAND_FALL) { stage.kick(1); landing.onLand?.(); }
+      if (landing.t >= LAND_FALL && before < LAND_FALL) { stage.kick(1); scenery.nudge(0, 0, 3.2); landing.onLand?.(); }
       const u = landing.t / LAND_FALL, since = landing.t - LAND_FALL;
       group.position.y = unit * (u < 1 ? LAND_FROM * (1 - u * u) : Math.abs(Math.sin(since * 13)) * 0.16 * Math.exp(-since * 9));
       floor.material.uniforms.uOpacity.value = 0.5 / (1 + group.position.y / unit);
@@ -516,7 +516,7 @@ export function createStage(canvas, { theme, exposure = 1.1, onPoke }) {
       if (Math.hypot(clientX - (feet.x + top.x) / 2, clientY - (feet.y + top.y) / 2) < size * 0.75) {
         buddy.poke();
         stage.wake(1);
-        return 'buddy';
+        return { what: 'buddy' };
       }
       const board = stage.pick(clientX, clientY);
       if (!board || (Math.abs(board.x) < halfW && Math.abs(board.z) < halfD)) return null;
@@ -524,8 +524,9 @@ export function createStage(canvas, { theme, exposure = 1.1, onPoke }) {
       if (!spot) return null;
       const hit = scenery.scare(spot.x / unit, spot.z / unit);
       stage.pulse(spot, dressed.accent, 0.7);
+      if (!reduced) scenery.nudge(spot.x / unit, spot.z / unit, 1.8);
       stage.wake(1.7);
-      return hit ? 'creature' : 'ground';
+      return { what: hit ? 'creature' : 'ground', place: spot.x / unit };
     },
     /* Where a point on the table is on the page, in client pixels. */
     project(point) {
@@ -539,7 +540,7 @@ export function createStage(canvas, { theme, exposure = 1.1, onPoke }) {
       if (reduced) return;
       if (point) buddy.look(point.x, point.z);
       if (mood === 'cheer') buddy.cheer();
-      else if (mood === 'party') { buddy.cheer(6); if (dressed.hour >= 2) fireworks(dressed.palette); }
+      else if (mood === 'party') { buddy.cheer(6); scenery.nudge(0, 0, 9); if (dressed.hour >= 2) fireworks(dressed.palette); }
       else if (mood === 'frown') buddy.frown();
       stage.wake();
     },
@@ -660,8 +661,8 @@ export function createStage(canvas, { theme, exposure = 1.1, onPoke }) {
   // comes back by itself; three re-uploads what it needs.
   canvas.addEventListener('pointerdown', (event) => {
     if (reduced || event.button > 0 || event.isPrimary === false) return;
-    const what = stage.poke(event.clientX, event.clientY);
-    if (what) onPoke?.(what);
+    const poke = stage.poke(event.clientX, event.clientY);
+    if (poke) onPoke?.(poke);
   });
   canvas.addEventListener('webglcontextlost', (event) => { event.preventDefault(); stage.stop(); });
   // The baked shadows and reflections were drawn, not uploaded: draw them again.
