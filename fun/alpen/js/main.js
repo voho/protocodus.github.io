@@ -456,7 +456,7 @@ const avalanche = createAvalanche(THREE, shading, {
     audio.avalancheCrack();
     chase.kick(1.2);
     input.rumble(0.5, 0.2, 420);
-    hud.banner('AVALANCHE', 0, 'bad', { kicker: 'Outrun it', hold: 1.8 });
+    hud.banner('AVALANCHE', 0, 'bad', { kicker: 'Outrun it', hold: 1.8, urgent: true });
   },
   escaped(s) {
     const nerve = Math.max(0, 1 - s.closest / SCORE.avalancheNerveFrom);
@@ -478,7 +478,7 @@ const yetiPan = (s) => Math.max(-1, Math.min(1, (s.x - rider.pos.x) / 12));
 const yeti = createYeti(THREE, shading, spray, {
   start(s) {
     audio.yetiRoar(1, yetiPan(s));
-    hud.banner('YETI!', 0, 'bad', { kicker: 'When it leaps, change your line or jump', hold: 2.4 });
+    hud.banner('YETI!', 0, 'bad', { kicker: 'When it leaps, change your line or jump', hold: 2.4, urgent: true });
     input.rumble(0.5, 0.2, 380);
   },
   step(s) { audio.yetiStep(yetiPan(s)); },
@@ -1576,7 +1576,7 @@ function stepFlow() {
 /* Near miss encounters with wildlife. */
 function nearMiss(kind, side = 0) {
   if (kind !== 'hare' && kind !== 'rabbit') return;
-  award(SCORE.nearMiss * game.combo, 'HARE DODGED', 'near');
+  award(SCORE.nearMiss * game.combo, 'HARE DODGED', 'near', { minor: true });
   audio.whoosh(side);
   input.rumble(0.2, 0.0, 80);
 }

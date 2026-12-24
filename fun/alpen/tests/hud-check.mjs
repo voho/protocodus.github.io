@@ -1304,6 +1304,17 @@ for (const saved of [null, '', 'not a score', 'NaN', 'Infinity', '-Infinity', '-
   assert.equal(game.score, banked);
   award(40, 'HARE DODGED', 'near'); hud.update(game, .1);
   assert.equal(f['event-name'].textContent, 'HARE DODGED', 'new earned feedback still works after recovery');
+  // A warning goes up over whatever is showing and keeps its time; small talk
+  // is only heard in silence, and a reward earned meanwhile waits its turn.
+  hud.banner('YETI!', 0, 'bad', { hold: 2, urgent: true });
+  hud.banner('HARE DODGED', 40, 'near', { minor: true });
+  hud.banner('GATE', 120);
+  hud.update(game, .1);
+  assert.equal(f['event-name'].textContent, 'YETI!');
+  for (let i = 0; i < 15; i++) hud.update(game, .1);
+  assert.equal(f['event-name'].textContent, 'YETI!', 'nothing cuts a warning short');
+  for (let i = 0; i < 6; i++) hud.update(game, .1);
+  assert.equal(f['event-name'].textContent, 'GATE', 'and the small talk was dropped');
 }
 {
   const { rider, game } = feedbackFixture();

@@ -84,7 +84,7 @@ export function createHud(root) {
   const menuSpeed = curtain?.querySelector('[data-menu-speed]');
   let shownScore = 0;
   let bannerName = '', bannerPoints = '', bannerTone = '', bannerKicker = '';
-  let bannerTimer = 0, bannerShown = 0, hintTime = 0, drawIn = 0, sayIn = 0;
+  let warning = false, bannerTimer = 0, bannerShown = 0, hintTime = 0, drawIn = 0, sayIn = 0;
   let audioWait = 0;
   const queue = [];
   let goalsTimer = 0;
@@ -430,6 +430,7 @@ export function createHud(root) {
     bannerTone = item.tone;
     bannerKicker = item.kicker;
     bannerTimer = item.hold;
+    warning = item.urgent;
     bannerShown = 0;
     drawIn = 0;
     if (callout) callout.textContent = item.say;
@@ -438,7 +439,10 @@ export function createHud(root) {
   /* `opts.kicker` is the small line above the name — the factors that paid
      a trick, or what went wrong with it — and `opts.hold` how long it stays
      up when nothing is waiting behind it. */
+  /* `urgent` is a warning: it goes up at once and keeps its time. `minor` is
+     only said when nothing else is being. */
   function banner(name, points, tone = '', opts = null) {
+    if (opts?.minor && bannerTimer > 0) return;
     const shownPoints = points ? `+${fmt.format(Math.round(points))}` : '';
     const kicker = opts?.kicker || '';
     const item = {
@@ -447,6 +451,7 @@ export function createHud(root) {
       tone,
       kicker,
       hold: opts?.hold || BANNER_HOLD,
+      urgent: !!opts?.urgent,
       say: [name, kicker, points ? `plus ${Math.round(points)}` : '']
         .filter(Boolean).join(', '),
     };
@@ -458,10 +463,10 @@ export function createHud(root) {
       if (callout) callout.textContent = item.say;
       return;
     }
-    if (bannerTimer > 0) {
+    if (bannerTimer > 0 && !item.urgent) {
       if (queue.length >= QUEUE_MAX) queue.shift();
       queue.push(item);
-      bannerTimer = Math.min(bannerTimer, Math.max(0, BANNER_MIN - bannerShown));
+      if (!warning) bannerTimer = Math.min(bannerTimer, Math.max(0, BANNER_MIN - bannerShown));
       return;
     }
     show(item);
