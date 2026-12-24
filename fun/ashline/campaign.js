@@ -36,6 +36,8 @@ const HOLDS=[
   {id:'citadel',label:'Citadel',at:'end',first:420,every:150,sortie:[['tank',1,.35],['artillery',0,.25,2],['gunship',0,.25,2]],
     structures:[['core',3,0],['reactor',4,-6],['reactor',4,6],['reactor',7,0],['aegis',-2,0],['turret',-6,-6],['turret',-7,-2],['turret',-7,2],['turret',-6,6],['rocketTower',-2,-6],['rocketTower',-2,6]],garrison:[['rifle',12],['rocket',8],['tank',10],['striker',5],['artillery',4]]},
 ];
+// Where each part of a garrison stands: armor to the front, infantry on the flanks, guns behind.
+const POSTS={tank:[-4,0],rifle:[-2,-5],rocket:[-2,5],striker:[1,-3],artillery:[1,3]};
 
 export const SKIRMISH_MODES=[
   {id:'annihilation',name:'Annihilation',description:'Destroy every hostile nexus and construction vehicle. A side left without either loses its claim to the sector.'},
@@ -626,7 +628,7 @@ export const MISSIONS={
       for(const {id,structures,garrison} of HOLDS){
         api.clearArea(id,9);
         for(const [role,dx,dy] of structures)api.spawn(1,role,1,{at:id,dx,dy},{tag:id});
-        for(const [role,count] of garrison)api.spawn(1,role,Math.round(count*strength),id,{stance:'defend'});
+        for(const [role,count] of garrison){const [dx,dy]=POSTS[role];api.spawn(1,role,Math.round(count*strength),{at:id,dx,dy},{stance:'defend'});}
       }
     },
   },
