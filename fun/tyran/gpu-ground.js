@@ -82,6 +82,15 @@ precision highp float;precision highp int;
 uniform vec2 uOrigin;uniform float uTexel;uniform float uRows;
 out vec4 outputColor;
 ${HEIGHT_FIELD}
+// Bowls with a raised rim, at most one to a cell and never across its border.
+float craters(vec2 p){
+ ivec2 cell=ivec2(floor(p));
+ if(unit(uSeed^0x44d1u,cell.x,cell.y)>.62)return 0.;
+ float reach=.12+.33*pow(unit(uSeed^0x2ab7u,cell.x,cell.y),1.6);
+ vec2 at=reach*1.35+(1.-reach*2.7)*vec2(unit(uSeed^0x1e05u,cell.x,cell.y),unit(uSeed^0x70f3u,cell.x,cell.y));
+ float d=length(fract(p)-at)/reach;
+ return (smoothstep(.35,.95,d)-1.)*1.25+exp(-(d-1.)*(d-1.)*38.)*.62*(1.-smoothstep(1.2,1.35,d));
+}
 void main(){
  vec2 world=uOrigin+vec2(gl_FragCoord.x,uRows-gl_FragCoord.y)*uTexel,p=world/100.;
  bool built=uBiome==7||uBiome==9;
@@ -93,6 +102,7 @@ void main(){
  float lip=built?.012:.03;
  float e=h*20.+4.*smoothstep(.28-lip,.28+lip,h)+(built?9.:6.)*smoothstep(.44-lip,.44+lip,h)+(built?17.:15.)*smoothstep(.68-lip,.68+lip,h);
  if(uBiome==4)e+=smoothstep(.24,.32,h)*14.;
+ if(uBiome==5){vec2 worn=p+vec2(fbm(uSeed^0x3355u,p*1.3),fbm(uSeed^0x5533u,p*1.3))*.22;e+=(craters(worn/3.4)*25.+craters(worn/1.25+7.)*8.)*smoothstep(.30,.40,h);}
  e+=fbm(uSeed^0x7717u,p*5.)*(built?1.:7.);
  outputColor=vec4(h,e,0.,1.);
 }`;
@@ -180,6 +190,9 @@ void main(){
   // Molten channels light their own banks.
   color*=mix(1.,.55,wet);
   color+=vec3(1.,.27,.05)*pow(1.-smoothstep(.28,.43,h),2.2)*.55;
+  // Fresh rock splits, and the fire below shows through the seams.
+  float seam=abs(fbm(uSeed^0x6b0du,p*1.05)),hot=smoothstep(.0,.22,fbm(uSeed^0x1f77u,p*.4)+.04);
+  color+=(vec3(1.5,.42,.07)*exp(-seam*seam*42000.)+vec3(.75,.13,.02)*exp(-seam*34.)*.42)*hot;
   color=mix(m0,color,w1);mask=(1.-w1)*(.35+.65*depth);
  }else if(uBiome==2||uBiome==5){
   if(uBiome==2){
@@ -314,6 +327,12 @@ void main(){
   float streak=texture(uNoise,vec2(vWorld.x/52.+shake*.25,vWorld.y/760.)).z;
   color=mix(color,color*.62,wet)+mix(vec3(.04,.50,.72),vec3(.78,.10,.58),smoothstep(.35,.65,texture(uNoise,vWorld/1100.).y))*streak*streak*wet*.62;
   color+=traffic();
+ }
+ // Snow glitters as it passes under the sun, crystal by crystal.
+ if(uBiome==1&&base.a<.02){
+  vec2 grid=floor(vWorld/5.);float spark=fract(sin(dot(grid,vec2(12.9898,78.233)))*43758.5453);
+  vec2 off=fract(vWorld/5.)-.5;
+  color+=vec3(.9,.97,1.)*step(.985,spark)*pow(max(0.,sin(vScreen.y*.021+vScreen.x*.013+spark*900.)),14.)*exp(-dot(off,off)*26.)*smoothstep(.35,.7,dot(base.rgb,vec3(.33)));
  }
  // A low sun gilds what faces it and leaves the shade blue.
  if(uWarm>0.){float sun=dot(color,vec3(.3,.6,.1));vec3 gild=uBiome==1?vec3(1.20,.90,.86):uBiome==2||uBiome==5?vec3(1.12,.80,.74):vec3(1.42,.98,.60);color*=mix(vec3(1.),mix(vec3(.60,.56,.88),gild,smoothstep(.06,.42,sun)),uWarm*(1.-uNight.z*.6));}
