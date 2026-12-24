@@ -95,6 +95,8 @@
   .toolbar .tool svg { width: 28px; height: 28px; }
   .toast { bottom: calc(max(10px, env(safe-area-inset-bottom)) + 132px); }
 }
+/* No room for the word beside a name such as Industrial 4. */
+@media (max-width: 720px) { .board-word { display: none; } }
 @media (max-width: 380px) {
   .icon-btn, .back { width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
   .game-switch a { padding: 0 11px 0 8px; font-size: 0.95rem; }

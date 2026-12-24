@@ -312,7 +312,7 @@ body.ready .loading { opacity: 0; visibility: hidden; }
 .btn { min-height: 44px; }
 .share-seed { padding: 7px 0 0; border: 0; background: transparent; text-align: left; }
 .share-seed:hover, .share-seed:focus-visible { color: var(--accent); }
-.share-seed span { color: var(--accent); }
+.share-seed span:last-child { color: var(--accent); }
 .progress-area { width: min(28vw, 280px); min-width: 160px; pointer-events: none; }
 .progress-caption { display: flex; justify-content: space-between; gap: 14px; color: var(--muted); font-size: 0.75rem; }
 [data-progress-count] { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--accent); }
