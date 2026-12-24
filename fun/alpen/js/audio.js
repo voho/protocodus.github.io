@@ -521,6 +521,8 @@ export function createAudio() {
     // For the debug hatch, and for checking that a suspended context has
     // actually been brought back rather than assumed to be running
     get context() { return ctx; },
+    // Where the music joins the mix: ahead of the mute and the limiter
+    get output() { return master; },
 
     // Distant weather has a rounded arrival, never an impact crack. The
     // authored end bounds both the delay and the tail to one rumble, even

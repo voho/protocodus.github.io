@@ -17,6 +17,7 @@ node tests/rail-check.mjs
 node tests/bigair-check.mjs
 node tests/avalanche-check.mjs
 node tests/goals-check.mjs
+node tests/music-check.mjs
 node tests/terrain-shadow-check.mjs
 node tests/terrain-worker-check.mjs
 node tests/models-check.mjs
@@ -40,6 +41,8 @@ The big-air check does the same for the built kickers: each has room to land
 the whole flight, and a straight air never bails. The avalanche check rides
 the slide's rules at four speeds: a steady line escapes, a tuck gains metres
 and a stop is buried. The goals check covers their sums, unlocks and saves.
+The music check plays the band against a counting clock: more notes with more
+flow, none while muted or parked, and never one in the past.
 The pause-charge check runs the production pause and graphics-context recovery
 handlers with real input and physics. Releasing Jump during an interruption
 cannot spend an old charge or queued landing jump; a key held through resume

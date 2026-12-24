@@ -56,6 +56,7 @@ function fixture(mode = 'paused', usePad = false) {
     restartRun() { actions.push('restart'); game.mode = 'playing'; },
     newMountain() { actions.push('new mountain'); },
     audio: { toggleMute() { actions.push('mute'); return true; } }, showMuted() {},
+    toggleMusic() { actions.push('music'); },
     weather: { pin() { actions.push('weather'); }, release() { actions.push('weather'); } },
   });
   handler.runInContext(context);
@@ -111,7 +112,7 @@ try {
     for (const mode of ['attract', 'paused', 'playing']) {
       check(mode, f => {
         for (const code of ['Space', 'ArrowLeft', 'ArrowDown', 'KeyW', 'KeyS', 'KeyQ', 'KeyE',
-          'KeyR', 'KeyN', 'KeyM', 'KeyT', 'Escape', 'Enter', 'NumpadEnter']) {
+          'KeyR', 'KeyN', 'KeyM', 'KeyB', 'KeyT', 'Escape', 'Enter', 'NumpadEnter']) {
           assert.equal(f.down(code, modifiers), false, 'system keydown keeps its browser default');
           assert.equal(f.input.state.anyPressed, false, 'system keydown never sets a game edge');
           f.poll(); neutral(f, modifier + '+' + code);
@@ -168,7 +169,7 @@ try {
   });
   for (const modifiers of [{}, { shiftKey: true }]) {
     for (const [code, action] of [['KeyR', 'restart'], ['KeyN', 'new mountain'],
-      ['KeyM', 'mute'], ['KeyT', 'weather'], ['Escape', 'begin']]) check('paused', f => {
+      ['KeyM', 'mute'], ['KeyB', 'music'], ['KeyT', 'weather'], ['Escape', 'begin']]) check('paused', f => {
       f.down(code, modifiers); f.poll();
       assert.deepEqual(f.actions, [action], 'ordinary and Shift shortcuts retain their action');
     });

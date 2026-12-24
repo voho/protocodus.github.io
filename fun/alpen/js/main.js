@@ -51,6 +51,7 @@ import { createChaseCamera } from './camera.js';
 import { createRetro } from './retro.js';
 import { createShading } from './shading.js';
 import { createInput } from './input.js';
+import { createMusic } from './music.js';
 import { createAudio } from './audio.js';
 import { createHud } from './hud.js';
 import {
@@ -441,6 +442,7 @@ const riderShadow = createRiderShadow(THREE, renderer, shading);
 
 const chase = createChaseCamera(THREE, camera);
 const audio = createAudio();
+const music = createMusic(audio);
 const avalanche = createAvalanche(THREE, shading, {
   start() {
     audio.avalancheCrack();
@@ -692,6 +694,7 @@ function pause() {
   curtain.dataset.screen = 'paused';
   retro.fade(0.42);
   audio.quiet();
+  music.quiet();
   // The steering ramp and any half-spent tap go; the keys the player is
   // physically still holding stay, because they will still be held when the
   // run resumes and nothing will ever announce them again. See `input.calm`.
@@ -808,6 +811,10 @@ function onKey(e) {
     showMuted(audio.toggleMute());
     return;
   }
+  if (e.code === 'KeyB') {
+    toggleMusic();
+    return;
+  }
   if (e.code === 'KeyN') {
     newMountain();
     return;
@@ -861,6 +868,7 @@ function restartRun() {
   // the pose and HUD. Starting immediately keeps audio ready without parking.
   input.calm();
   audio.quiet();
+  music.quiet();
   audio.start();
   showMuted(audio.muted);
   restart();
@@ -944,6 +952,24 @@ touchMute?.addEventListener('click', (e) => {
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) pause();
 });
+const musicButton = curtain.querySelector('[data-music]');
+function showMusic() {
+  musicButton.textContent = music.on ? 'Music on' : 'Music off';
+  musicButton.setAttribute('aria-pressed', String(music.on));
+}
+function toggleMusic() {
+  music.toggle();
+  showMusic();
+}
+showMusic();
+musicButton.addEventListener('click', (e) => {
+  e.stopPropagation();
+  toggleMusic();
+});
+musicButton.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();
+});
+
 // Focus going to another window releases every held key (input.js), so a run
 // left going after it is a run nobody is steering.
 window.addEventListener('blur', pause);
@@ -2232,6 +2258,12 @@ function frame(now) {
 
     const tumbleSlide = rider.state === 'fall' && !rider.airborne ? rider.speed : 0;
     const surfMat = getTerrainMaterialAt(rider.pos.x, rider.pos.z);
+    if (game.mode === 'playing') {
+      music.update(dt, {
+        flow: game.flow, speed: rider.speed, night: w.night, threat: avalanche.state.threat,
+        air: rider.state === 'air' && !rider.grind ? rider.airTime : 0,
+      });
+    }
     audio.ambience(rider.speed, rider.slide, rider.grounded, w.storm,
       rider.carveLoad, tumbleSlide, surfMat, rider.chatter,
       rider.state === 'ride' ? rider.roll : 0, rider.grind);

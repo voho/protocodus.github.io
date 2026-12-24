@@ -429,7 +429,7 @@ for (const fallback of [false, true]) for (const pauseAt of [.1, .4, 1]) {
     const loops = ctx.sources.slice(0, 9);
     let calms = 0, resets = 0, suspends = 0;
     ctx.suspend = async () => { suspends++; ctx.state = 'suspended'; };
-    const run = vm.createContext({ audio, runStarted: true, bootReady: true, contextLost: false,
+    const run = vm.createContext({ audio, music: { quiet() {} }, runStarted: true, bootReady: true, contextLost: false,
       game: { mode: 'playing' }, input: { calm() { calms++; } }, restart() { resets++; },
       curtainPointers: new Map(), curtainRelease: null,
       controllerNotice: { hidden: false }, pausedRendered: true, pausedWorldReady: true,

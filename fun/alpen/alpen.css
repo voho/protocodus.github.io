@@ -220,6 +220,9 @@ body:not([data-input-device='touch']) [data-input-help='touch'] { display: none;
 .curtain-footer { position: absolute; bottom: max(26px, env(safe-area-inset-bottom)); left: max(7vw, env(safe-area-inset-left)); right: max(7vw, env(safe-area-inset-right)); display: flex; justify-content: space-between; gap: 20px; color: var(--muted); font-size: var(--ui-label); line-height: 1.5; text-transform: uppercase; letter-spacing: 0.14em; }
 .curtain-footer b { font-weight: 500; color: var(--paper); }
 .curtain-footer .exit-link { display: inline-flex; align-items: center; gap: 0.4em; min-height: 24px; color: inherit; font-size: var(--ui-label); letter-spacing: 0.06em; text-underline-offset: 4px; }
+.music-toggle { min-height: 24px; border: 0; background: none; color: inherit; font-size: var(--ui-label); letter-spacing: 0.06em; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+.music-toggle[aria-pressed='false'] { color: var(--faint); }
+.music-toggle:hover { color: var(--accent); }
 .curtain-footer .exit-link:hover { color: var(--accent); }
 .curtain[data-screen='paused'] .start-only, .curtain[data-screen='start'] .pause-only { display: none; }
 .loading { margin-top: 32px; }
@@ -247,7 +250,7 @@ body.touch:has(.curtain.on) .pad { visibility: hidden; }
 .pad-jump { color: var(--ink); background: rgba(246, 161, 109, 0.96); border-color: var(--accent); }
 .pad-left, .pad-right { font-size: 18px; }
 body.touch .ride-goals, body.touch .ride-hint, body.touch .desktop-pause { display: none; }
-body.touch .restart-run, body.touch .control-guide summary, body.touch .curtain-footer .exit-link { min-height: 44px; }
+body.touch .restart-run, body.touch .control-guide summary, body.touch .curtain-footer .exit-link, body.touch .music-toggle { min-height: 44px; }
 body.touch .ride-charge { bottom: calc(max(18px, env(safe-area-inset-bottom)) + 140px); width: 144px; }
 body.touch .ride-tools { bottom: calc(max(18px, env(safe-area-inset-bottom)) + 140px); }
 /* The sound hint shares this row with the 144px charge meter. */
