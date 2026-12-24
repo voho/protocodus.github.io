@@ -71,6 +71,8 @@ try {
   assert(status.ducking.combat > .3 && status.ducking.music > .2, 'Alerts duck combat and music');
   await page.waitForFunction(() => sound.status.reverb.combat < .8, null, { timeout: 2000 });
   assert(await page.evaluate(() => sound.status.reverb.combat < .8 && sound.status.ducking.combat > .3), 'Ducking pulls the battle\'s reverb down with it');
+  // The sweep above played this shot moments ago and has since stolen its voice; let that cooldown pass first.
+  await page.waitForTimeout(250);
   assert.equal(await page.evaluate(() => { sound.play('organics.artillery'); return sound.play('organics.artillery'); }), false, 'Repeated combat effects are rate limited');
   assert(await page.evaluate(() => sound.status.aggregated) > 0, 'A repeated shot reinforces the voice already playing');
   assert.equal(await page.evaluate(async () => {
@@ -116,7 +118,7 @@ try {
   // Ambient beds run beside the voice budget and stop with mute or pause.
   await page.evaluate(() => sound.setAmbient({ wind: { gain: .5 }, front: { gain: .4 }, lava: { gain: .4, pan: .5 } }));
   await page.waitForFunction(() => sound.status.ambientActive === 2);
-  assert.deepEqual(await page.evaluate(() => Object.keys(sound.status.ambient).sort()), ['front', 'industry', 'wind'], 'Wind, industry and the distant front are the beds; lava has none');
+  assert.deepEqual(await page.evaluate(() => Object.keys(sound.status.ambient).sort()), ['front', 'industry', 'rain', 'rotors', 'wind'], 'Wind, rain, industry, rotors and the distant front are the beds; lava has none');
   assert.equal(await page.evaluate(() => sound.status.activeVoices <= 1), true, 'Ambient beds are not voices');
   await page.evaluate(() => sound.setSfxEnabled(false));
   status = await page.evaluate(() => sound.status);

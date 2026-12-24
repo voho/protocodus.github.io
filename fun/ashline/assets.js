@@ -1,8 +1,8 @@
 // Units ship at their prepared resolution; high-resolution masters stay out of game loading.
-import { UNITS, BUILDINGS as BUILDING_DEFS, buildingRole, unitRole } from './sim.js';
+import { UNITS, BUILDINGS as BUILDING_DEFS, airborne, buildingRole, unitRole } from './sim.js';
 import { UNIT_SHEETS } from './assets/prepared/units/manifest.js';
 import { defenseSprite, defenseSpriteStats } from './defense-sprites.js';
-export const assetStatus = { loaded: 0, total: 5 + Object.keys(UNITS).length, ready: false, started: false, errors: [] };
+export const assetStatus = { loaded: 0, total: 6 + Object.keys(UNITS).length, ready: false, started: false, errors: [] };
 import { paintWhenDue } from './loading.js';
 let startLoading;
 const loadingRequested = new Promise(resolve => { startLoading = resolve; });
@@ -11,9 +11,18 @@ let preparation = Promise.resolve();
 export const terrainImages = { ground: null, detail: null };
 
 const BUILDINGS = Object.assign(Object.create(null), Object.fromEntries(Object.entries(BUILDING_DEFS).map(([type, d]) => [type, d.size])));
-const UNIT_SIZES = { tank: 44, scout: 36, artillery: 56, harvester: 45, rifle: 26, rocket: 32, engineer: 46, striker: 48, constructor: 56 };
-const UNIT_PIXELS = { rifle: 64, rocket: 80, scout: 96, tank: 112, artillery: 128, harvester: 112, engineer: 112, striker: 128, constructor: 128 };
-const UNIT_SHADOW_HEIGHT = { tank: 3, scout: 2, artillery: 3, harvester: 4, rifle: 1.5, rocket: 1.5, engineer: 3, striker: 2, constructor: 4 };
+const UNIT_SIZES = { tank: 44, scout: 36, artillery: 56, harvester: 45, rifle: 26, rocket: 32, engineer: 46, striker: 48, constructor: 56, gunship: 58, capital: 146 };
+const UNIT_PIXELS = { rifle: 64, rocket: 80, scout: 96, tank: 112, artillery: 128, harvester: 112, engineer: 112, striker: 128, constructor: 128, gunship: 128, capital: 288 };
+const UNIT_SHADOW_HEIGHT = { tank: 3, scout: 2, artillery: 3, harvester: 4, rifle: 1.5, rocket: 1.5, engineer: 3, striker: 2, constructor: 4, gunship: 13, capital: 24 };
+// The gunship models' camera and rotors: x forward, height and z to the right of the hull, in model units. The
+// sheets are rendered from the same numbers, so the turning blades drawn over them sit in their ducts.
+export const UNIT_ROTORS = {
+  __proto__: null,
+  gunship: { extent: 1.36, elevation: .92, radius: .29, ducts: [[.02, .15, .92], [.02, .15, -.92]] },
+  unityGunship: { extent: 1.45, elevation: 1.15, radius: .18, ducts: [[.68, .1, .74], [.68, .1, -.74], [-.68, .1, .74], [-.68, .1, -.74]] },
+  capital: { extent: 1.78, elevation: .95, radius: .315, ducts: [[.66, .14, 1.06], [.66, .14, -1.06], [-.78, .14, 1.06], [-.78, .14, -1.06]] },
+  unityCapital: { extent: 1.78, elevation: 1.1, radius: .2, ducts: [0, 1, 2, 3, 4, 5].map(i => [Math.cos((i + .5) * Math.PI / 3) * 1.3, .11, Math.sin((i + .5) * Math.PI / 3) * 1.3]) },
+};
 export const UNIT_DIRECTIONS = 8;
 const UNIT_ANGLE_STEP = Math.PI * 2 / UNIT_DIRECTIONS;
 const CARGO_DIRECTION_LIMIT = 16 * 1024 * 1024;
@@ -116,9 +125,14 @@ function factionFrame(source, team) {
     const amount = blue ? Math.min(1, (b - r - 8) / 25)
       : team && neutral && !mineral && !biological ? Math.max(0, Math.min(1, (luminance - 75) / 65)) : 0;
     if (!amount) continue;
-    const pr = team ? Math.min(255, luminance * 1.05 + 38) : luminance * .3;
-    const pg = team ? luminance * .44 + 18 : luminance * .72 + 20;
-    const pb = team ? luminance * .43 + 20 : Math.min(255, luminance * 1.18 + 40);
+    let pr = luminance * .3, pg = luminance * .72 + 20, pb = Math.min(255, luminance * 1.18 + 40);
+    if (team) {
+      // Plates run from deep crimson to a salmon edge light. The cobalt trim turns dark maroon, so panels stay legible.
+      const light = luminance / 255, edge = Math.max(0, light - .62) / .38, tone = blue ? .62 : 1;
+      pr = (62 + 190 * Math.pow(light, .85)) * tone;
+      pg = (10 + 62 * light * light + 118 * edge * edge) * tone;
+      pb = (22 + 62 * light * light + 104 * edge * edge) * tone;
+    }
     data[i] += (pr - r) * amount;
     data[i + 1] += (pg - g) * amount;
     data[i + 2] += (pb - b) * amount;
@@ -344,17 +358,25 @@ export function prepareUnitAtlas(image, type) {
     return UNIT_HOPPER_REGIONS[type][index].map(([x, y]) =>
       [space.x + x * space.width * space.scale, space.y + y * space.height * space.scale]);
   });
+  const rotors = UNIT_ROTORS[type];
+  if (rotors) metadata.rotors = views.map(({ sourceSpace: space }, index) => {
+    const cos = Math.cos(index * UNIT_ANGLE_STEP), sin = Math.sin(index * UNIT_ANGLE_STEP), unit = space.width * space.scale / (rotors.extent * 2);
+    return rotors.ducts.map(([x, height, z]) => [
+      space.x + (x * cos - z * sin + rotors.extent) * unit,
+      space.y + ((x * sin + z * cos) * Math.sin(rotors.elevation) - height * Math.cos(rotors.elevation) + rotors.extent) * unit,
+      rotors.radius * unit].map(value => Number(value.toFixed(2))));
+  });
   return { atlas, metadata, sourceBounds: views.map(view => view.sourceBounds) };
 }
 
 function preparedUnitViews(image, type) {
-  const { pixels, rows, drawScale, hoppers } = UNIT_SHEETS[type];
+  const { pixels, rows, drawScale, hoppers, rotors } = UNIT_SHEETS[type];
   if (image.width !== pixels * 4 || image.height !== pixels * rows) throw new Error('Prepared unit atlas dimensions do not match its manifest');
   return Array.from({ length: 4 * rows }, (_, index) => {
     const friendly = canvas(pixels);
     friendly.getContext('2d').drawImage(image, index % 4 * pixels, Math.floor(index / 4) * pixels, pixels, pixels, 0, 0, pixels, pixels);
     // Friendly paint is already baked. Applying it again would change its colors.
-    return { teams: [friendly, factionFrame(friendly, 1)], drawScale, hopper: hoppers?.[index],
+    return { teams: [friendly, factionFrame(friendly, 1)], drawScale, hopper: hoppers?.[index], rotors: rotors?.[index],
       shadow: silhouette(friendly, '#0b1117', pixels * .021),
       contact: silhouette(friendly, '#080f14', pixels * .008) };
   });
@@ -438,6 +460,9 @@ export const assetsReady = loadingRequested.then(() => Promise.all([
       sprites[type] = [frame];
     }
   }),
+  load('aegis', image => {
+    for (const [index, type] of ['aegis', 'unityAegis'].entries()) sprites[type] = splitSheet(image, 2, 1, BUILDINGS[type] * 64 + 16, true, false, true, [index]);
+  }),
   load('props', image => {
     const frames = splitSheet(image, 3, 2, 160, false, false, false);
     props.rock = frames.slice(0, 3); props.ore = frames.slice(3);
@@ -477,9 +502,10 @@ function prepareUnitShadow(frame, type) {
   const work = canvas(pixels + padding * 2), ctx = work.getContext('2d');
   // The generated views already contain their side walls and camera projection.
   // Shadow offset is screen-fixed; no heading rotation or extra extrusion is applied.
-  ctx.globalAlpha = .22;
+  // An aircraft touches nothing: only its cast shadow lies on the ground, well clear of the hull.
+  ctx.globalAlpha = airborne({ type }) ? 0 : .22;
   ctx.drawImage(frame.contact, padding + density, padding + density * 2);
-  ctx.globalAlpha = .32;
+  ctx.globalAlpha = airborne({ type }) ? .5 : .32;
   ctx.drawImage(frame.shadow, padding + offset * density, padding + offset * density * 1.5);
   return { image: work, x: -work.width / 2, y: -work.height / 2, bytes: work.width * work.height * 4 };
 }
@@ -583,6 +609,7 @@ function restoreSampling(ctx) {
 // A tiny fixed-screen step pulse distinguishes grounded walkers from wheeled hulls.
 // Shadows remain at the ground anchor, and idle/queued robots never walk in place.
 function walkerLift(entity, time) {
+  if (airborne(entity)) return Math.sin(time * 2.1 + (entity.id || 0) * 1.7) * 1.3;
   return UNITS[entity.type]?.race === 'aiUnity' && !['rifle', 'rocket', 'scout'].includes(unitRole(entity)) && (entity.moving ?? !!entity.path?.length)
     ? -Math.abs(Math.sin(time * 8 + (entity.id || 0))) * .55 : 0;
 }
@@ -756,6 +783,33 @@ export function drawBattlefieldShadow(ctx, entity, time, sx, sy, deviceScale) {
   return true;
 }
 
+// Turning blades over a gunship's painted ducts, or the pulsing drive rings of a Unity one.
+export function drawRotors(ctx, entity, time) {
+  const sprite = spriteFrame(entity, time), rotors = sprite?.frame.directions?.[unitDirection(entity.angle)].rotors;
+  if (!rotors) return;
+  const pixels = sprite.frame.teams[0].width, scale = sprite.size / pixels, lift = walkerLift(entity, time), alpha = ctx.globalAlpha;
+  const { elevation } = UNIT_ROTORS[entity.type], squash = Math.sin(elevation), unity = UNITS[entity.type].race === 'aiUnity';
+  rotors.forEach(([px, py, radius], i) => {
+    const x = (px - pixels / 2) * scale, y = (py - pixels / 2) * scale + lift, r = radius * scale;
+    if (unity) {
+      ctx.globalAlpha = alpha * (.45 + .25 * Math.sin(time * 9 + i * 1.6 + (entity.id || 0)));
+      ctx.strokeStyle = entity.team === 1 ? '#ffb27a' : '#8fdcff'; ctx.lineWidth = r * .34;
+      ctx.beginPath(); ctx.ellipse(x, y, r * .72, r * .72 * squash, 0, 0, Math.PI * 2); ctx.stroke();
+      return;
+    }
+    ctx.globalAlpha = alpha * .72; ctx.fillStyle = '#14181b';
+    ctx.beginPath(); ctx.ellipse(x, y, r, r * squash, 0, 0, Math.PI * 2); ctx.fill();
+    // Blades turn too fast to follow, so each frame shows short smears instead of the painted, standing ones.
+    ctx.globalAlpha = alpha * .42; ctx.fillStyle = '#b9bdb6';
+    const turn = time * (i ? -23 : 23) + (entity.id || 0);
+    for (let blade = 0; blade < 3; blade++) {
+      const from = turn + blade * Math.PI * 2 / 3;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.ellipse(x, y, r * .96, r * .96 * squash, 0, from, from + .5); ctx.closePath(); ctx.fill();
+    }
+  });
+  ctx.globalAlpha = alpha;
+}
+
 export function drawSprite(ctx, entity, time = 0) {
   const defense = defenseSprite(entity, time);
   if (defense) {
@@ -856,10 +910,15 @@ export function releaseSpriteOverlays() {
   overlays.clear(); overlayBytes = 0;
 }
 
-export function drawProp(ctx, type, x, y, size, variant = 0, mineralType = 1) {
+// A prepared scenery frame by variant, or null while the sheets load.
+export function propFrame(type, variant = 0) {
   const frames = props[type];
-  if (!frames) return false;
-  const frame = frames[((Math.floor(variant) % frames.length) + frames.length) % frames.length];
+  return frames ? frames[((Math.floor(variant) % frames.length) + frames.length) % frames.length] : null;
+}
+
+export function drawProp(ctx, type, x, y, size, variant = 0, mineralType = 1) {
+  const frame = propFrame(type, variant);
+  if (!frame) return false;
   const extent = size * frame.drawScale;
   ctx.drawImage(frame.mineralTypes?.[mineralType] || frame.teams[0], x - extent / 2, y - extent / 2, extent, extent);
   return true;

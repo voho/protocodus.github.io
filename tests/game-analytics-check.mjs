@@ -34,7 +34,7 @@ const ashline = await functions('fun/ashline/main.js', ['operationAnalyticsConte
   ...ash, CAMPAIGN, MISSIONS, SKIRMISH_MODES, matchReport,
   game: createGame('ANALYTICS-PRIVATE-SEED', 'hard', { width: 72, height: 56 }),
   analyticsStarted: false, analyticsStartTime: 0,
-  renderer: { snapshot: noop }, soundscape: { tick: noop }, showMenu: noop, playSound: noop,
+  renderer: { snapshot: noop }, soundscape: { tick: noop }, replay: { tick: noop }, showMenu: noop, playSound: noop,
   updateGame(game, dt) { if (game.status === 'playing') { game.time += dt; game.status = 'victory'; } },
 });
 for (const [id, expected] of [[undefined, 'skirmish'], [CAMPAIGN[0], 'campaign'], ['drill', 'training'], ['relay-control', 'relay'], ['last-light', 'survival']]) {

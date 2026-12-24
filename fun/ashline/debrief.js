@@ -1,7 +1,7 @@
 // Match analysis for the debrief: rating, grade, campaign medals, skirmish commander's goals and career
 // totals. Pure functions over saved game state; nothing here touches the DOM, storage or the clock.
 // Rival figures are reported only once the operation has ended, so the debrief never leaks fog.
-import { TEAM_STATS, RACES, unitRole } from './sim.js';
+import { TEAM_STATS, RACES, unitRole, timelineSample } from './sim.js';
 import { MISSIONS } from './campaign.js';
 import { objectiveVoid, MISSION_INTERVAL } from './mission.js';
 
@@ -18,6 +18,7 @@ export const COMMANDER_GOALS = [
   { id: 'payroll', label: 'Deliver 2,000 credits of shards', stat: 'mined', target: 2000 },
   { id: 'company', label: 'Field 15 armed units at once', stat: 'peakArmy', target: 15 },
   { id: 'study', label: 'Complete two research projects', stat: 'researched', target: 2 },
+  { id: 'signals', label: 'Secure four relays', stat: 'relays', target: 4 },
   { id: 'blooded', label: 'Destroy 25 hostile units', stat: 'unitKills', target: 25 },
   { id: 'demolition', label: 'Destroy 8 hostile structures', stat: 'structureKills', target: 8 },
   { id: 'industry', label: 'Deliver 12,000 credits of shards', stat: 'mined', target: 12000 },
@@ -36,7 +37,7 @@ export function commanderGoals(s) {
   if (!own) return null;
   // A kill made out of sight is confirmed only when the operation ends (as in confirmedKills).
   if (s.status === 'playing') { own.unitKills -= own.unseenUnitKills; own.structureKills -= own.unseenStructureKills; }
-  return COMMANDER_GOALS.map(goal => ({ ...goal, progress: Math.min(goal.target, own[goal.stat]), done: own[goal.stat] >= goal.target }));
+  return COMMANDER_GOALS.filter(goal => goal.stat !== 'relays' || s.field?.relays.length).map(goal => ({ ...goal, progress: Math.min(goal.target, own[goal.stat]), done: own[goal.stat] >= goal.target }));
 }
 
 export const missionTime = s => Math.max(0, s.time - (s.mission?.startedAt ?? 0));
@@ -61,6 +62,25 @@ export function medalFor(s) {
 
 export function gradeFor(rating, scale = GRADES) {
   return scale.find(([, min]) => rating >= min)[0];
+}
+
+// Army worth and income per minute of both sides over the match, as {times, charts: [{label, unit, you, rival}]}.
+// Only for a finished operation, like every rival figure. Null for saves recorded before the timeline existed.
+export function matchTimeline(s) {
+  if (s.status === 'playing' || !s.timeline || s.time < 60) return null;
+  const { step, samples } = s.timeline, times = samples.map((_, i) => i * step), rows = [...samples];
+  if (s.time > times.at(-1)) { times.push(s.time); rows.push(timelineSample(s)); }
+  // Deliveries arrive in loads, so income is averaged over the last minute or so.
+  const income = column => rows.map((row, i) => {
+    let from = i;
+    while (from > 0 && times[i] - times[from] < 75) from--;
+    return times[i] > times[from] ? (row[column] - rows[from][column]) * 60 / Math.max(60, times[i] - times[from]) : 0;
+  });
+  const charts = [
+    { label: 'Army strength', unit: 'credits', you: rows.map(row => row[0]), rival: rows.map(row => row[1]) },
+    { label: 'Income', unit: 'credits a minute', you: income(2), rival: income(3) },
+  ];
+  return { times, charts: charts.filter(chart => [...chart.you, ...chart.rival].some(value => value > 0)) };
 }
 
 // The debrief record of a finished (or abandoned) operation.
@@ -145,3 +165,21 @@ export function readCareer(value) {
   return career;
 }
 
+
+// The sector of the day: one seed everybody shares until midnight UTC. The record keeps the latest day's best
+// score and the run of days won in a row.
+const DAY = 86_400_000;
+export const today = (now = Date.now()) => Math.floor(now / DAY);
+export const dailySeed = day => `DAILY-${new Date(day * DAY).toISOString().slice(0, 10)}`;
+export function recordDaily(record, s, report) {
+  const day = Date.parse(/^DAILY-(\d{4}-\d\d-\d\d)$/.exec(s.seed)?.[1] ?? '') / DAY;
+  if (!Number.isInteger(day) || s.mission || s.difficulty !== 'normal' || day < record.day) return record;
+  const next = day === record.day ? { ...record } : { ...record, day, score: 0, grade: null };
+  if (report.score > next.score) { next.score = report.score; next.grade = report.grade; }
+  if (report.status === 'victory' && record.won !== day) { next.streak = record.won === day - 1 ? record.streak + 1 : 1; next.won = day; }
+  return next;
+}
+export function readDaily(value) {
+  const whole = key => Number.isInteger(value?.[key]) && value[key] >= 0 ? Math.min(value[key], 1e9) : 0;
+  return { day: whole('day'), score: whole('score'), grade: GRADES.some(([grade]) => grade === value?.grade) ? value.grade : null, streak: whole('streak'), won: whole('won') };
+}
