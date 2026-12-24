@@ -1517,6 +1517,7 @@ export function createMountainLife(THREE, scene, shading, spray, audio) {
   let cabinsPlaced = false;
 
   return {
+    npcs,
     update(dt, rider, w = null, spareRider = false) {
       if (!rider) {
         contactRider = null;
