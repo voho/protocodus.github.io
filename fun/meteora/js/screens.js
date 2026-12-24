@@ -445,13 +445,17 @@ export function createScreens(root, settings, handlers) {
         const c = CLASSES[h];
         hulls.append(choice(c.name, c.type, L.hull === h, unlocked.hulls.includes(h), rec?.hull === h, () => onChange({ ...L, hull: h }), undefined, c.blurb));
       }
+      // Nothing to shoot at in a race: no guns or ordnance to choose.
+      const race = !!mission?.race;
       const prim = $('[data-hangar-primaries]');
       prim.textContent = '';
+      prim.hidden = prim.previousElementSibling.hidden = race;
       for (const [k, p] of Object.entries(PRIMARIES)) {
         prim.append(choice(p.short, `${p.pellets ? `${p.pellets} × ` : ''}${p.damage} × ${p.rate}/s`, L.primary === k, unlocked.primaries.includes(k), rec?.primary === k, () => onChange({ ...L, primary: k }), undefined, p.blurb));
       }
       const banks = $('[data-hangar-banks]');
       banks.textContent = '';
+      banks.hidden = race;
       CLASSES[L.hull].banks.forEach((bank, i) => {
         banks.append(el(doc, 'h3', { class: 'section', text: `Bank ${i + 1}${bank.heavy ? ' · heavy' : ''}` }));
         const row = el(doc, 'div', { class: 'choices two' });
@@ -479,6 +483,7 @@ export function createScreens(root, settings, handlers) {
       const stats = $('[data-hangar-stats]');
       stats.textContent = '';
       for (const [k, name] of [['speed', 'Speed'], ['agility', 'Agility'], ['shields', 'Shields'], ['hull', 'Hull'], ['guns', 'Guns'], ['armourBite', 'Pierce'], ['ordnance', 'Ordnance'], ['stealth', 'Stealth']]) {
+        if (race && ['guns', 'armourBite', 'ordnance', 'stealth'].includes(k)) continue;
         stats.append(el(doc, 'div', { class: 'stat' }, el(doc, 'span', { text: name }), el(doc, 'div', { class: 'meter', html: `<i style="width:${Math.round(Math.max(0.04, Math.min(1, R[k])) * 100)}%"></i>` })));
       }
       const paints = $('[data-hangar-liveries]');
