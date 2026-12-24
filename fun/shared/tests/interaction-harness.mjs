@@ -57,7 +57,7 @@ export async function gameHarness(game, puzzle, logic, { failGenerations = 0, st
       pick: (x, y) => ({ x: x / 100, z: y / 100 }), project() {},
     }),
     createBoard: () => board,
-    createBursts: () => ({}),
+    createBursts: () => ({}), createWorkshop: () => ({}),
     createSound: () => new Proxy({}, { get: () => () => {} }),
     createShell(options) {
       state.actions = options;

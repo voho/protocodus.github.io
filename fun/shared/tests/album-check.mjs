@@ -9,7 +9,7 @@ const dialog = { addEventListener() {} };
 const ids = (stickers) => stickers.map(({ id }) => id);
 const album = createAlbum({ dialog, storage: kept });
 
-assert.equal(new Set(ids(STICKERS)).size, 38, 'thirty-eight different stickers');
+assert.equal(new Set(ids(STICKERS)).size, 39, 'thirty-nine different stickers');
 assert.equal(picture(STICKERS[7]), '--x: 1; --y: 1');
 assert.deepEqual(album.collect(), [], 'nothing is given away');
 assert.deepEqual(ids(album.collect('ocean-creature')), ['ocean-creature']);
@@ -29,4 +29,4 @@ storage.set('nester-daily', JSON.stringify({ day: '20260105', run: 1 }));
 const later = createAlbum({ dialog, storage: kept });
 assert.equal(later.count, 9, 'a broken streak keeps its sticker');
 assert.deepEqual(later.collect(), []);
-console.log('Album checks passed: thirty-eight stickers, earned once and kept.');
+console.log('Album checks passed: thirty-nine stickers, earned once and kept.');

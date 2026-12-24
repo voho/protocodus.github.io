@@ -185,6 +185,18 @@ export function createBoard(stage, puzzle, { theme, fx }) {
       }
       stage.wake();
     },
+    /* The cells a stroke covers, while the player builds a board; none hides them. */
+    mark(cells) {
+      ghost.visible = cells.length > 0;
+      if (!cells.length) return;
+      const a = cells[0], b = cells[cells.length - 1];
+      ghost.position.set((cellX(a) + cellX(b)) / 2, TILE_H + 0.5, (cellZ(a) + cellZ(b)) / 2);
+      ghost.scale.set(Math.abs(cellX(a) - cellX(b)) + 0.9, 1, Math.abs(cellZ(a) - cellZ(b)) + 0.9);
+      hintUntil = Infinity;
+      stage.wake();
+    },
+    /* A piece just added comes down from above. */
+    drop(piece) { pieces[piece].lift = stage.reduced ? 0 : 0.8; stage.wake(); },
     /* Something that cannot move shakes. */
     refuse(piece) { pieces[piece].shake = 1; stage.wake(); },
     /* Point at a piece, and with `cell` at the place it should slide to. */

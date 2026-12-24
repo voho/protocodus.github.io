@@ -292,8 +292,8 @@ dialog[data-dialog="win"][open] .card { animation: card-in 420ms var(--ease) bot
 .hand svg { display: block; fill: #fff; stroke: #26324a; stroke-width: 1.4; stroke-linejoin: round; }
 
 /* ---------- the adventure map ---------- */
-.map-card { width: min(96vw, 1340px); max-height: 94dvh; padding: 18px 22px 22px; }
-.map-head { display: flex; align-items: center; gap: 14px; }
+.map-card { width: min(96vw, 1340px); max-height: 94dvh; padding: 0 22px 22px; }
+.map-head { position: sticky; z-index: 1; top: 0; display: flex; align-items: center; gap: 14px; margin: 0 -22px; padding: 18px 22px 0; background: #12161e; }
 .map-head h2 { margin: 0; flex: 1; }
 .map-head form { display: contents; }
 .map-total, .world header p { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -346,7 +346,10 @@ dialog[data-dialog="win"][open] .card { animation: card-in 420ms var(--ease) bot
 .stop[aria-current] { border-color: #fff; }
 @media (max-width: 1140px) { .worlds { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 600px) {
-  .map-card { padding: 14px; }
+  .map-card { padding: 0 14px 14px; }
+  .map-head { margin: 0 -14px; padding: 14px 14px 0; gap: 8px; }
+  .build-btn { width: 56px; padding: 0; }
+  .build-btn span { display: none; }
   .map-head h2 { font-size: 1.45rem; }
   /* The map speaks for itself; its totals need the room. */
   #map-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -362,7 +365,7 @@ dialog[data-dialog="win"][open] .card { animation: card-in 420ms var(--ease) bot
   .game-switch a[aria-current="page"] span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 @media (max-width: 370px) { .game-switch a, .game-switch a:not([aria-current="page"]) { padding: 0 6px; } .stars span { padding: 0 3px; } .stars svg { width: 13px; height: 13px; } }
-@media (max-width: 350px) { .game-switch a, .game-switch a:not([aria-current="page"]) { padding: 0 2px; border-radius: 14px; } .segmented { padding: 1px; } .stars svg { width: 11px; height: 11px; } }
+@media (max-width: 350px) { .map-head .album-btn { width: 56px; padding: 0; } .map-head .album-btn span { display: none; } .game-switch a, .game-switch a:not([aria-current="page"]) { padding: 0 2px; border-radius: 14px; } .segmented { padding: 1px; } .stars svg { width: 11px; height: 11px; } }
 /* Held sideways, a phone has room beside the board and none above it, so the
    controls stand in two columns. */
 @media (max-height: 520px) and (min-width: 540px) {
@@ -399,6 +402,9 @@ dialog[data-dialog="win"][open] .card { animation: card-in 420ms var(--ease) bot
 .album-btn, .map-total { white-space: nowrap; }
 .album-btn { gap: 6px; min-height: 56px; padding: 0 16px 0 8px; border-radius: 99px; font-size: 1.05rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 .album-btn .sticker { --size: 44px; }
+.build-btn { padding-left: 14px; }
+.build-btn svg { width: 26px; height: 26px; }
+.building .timer, .building [data-action="hint"], .building [data-progress-count], .building .board-word { display: none; }
 .pages { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; margin-top: 14px; }
 .pages section { padding: 12px 14px 14px; border-radius: 20px; background: color-mix(in srgb, var(--accent) 9%, #161c28); box-shadow: inset 0 0 0 1px var(--line); }
 .pages section:last-child { grid-column: 1 / -1; }

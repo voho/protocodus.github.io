@@ -202,6 +202,19 @@ for (const name of engines) {
           await page.waitForFunction(() => location.hash === '#jungle-1' && document.body.dataset.world === 'jungle');
           await checkBounds(page, 4);
           if (screenshotDirectory) await page.screenshot({ path: join(screenshotDirectory, `${name}-${game}-${surface.name}.png`) });
+          if (game === 'slider') {
+            // The workshop: a stroke across the cart's road, then the board is played.
+            await page.locator('[data-action="map"]').click();
+            await page.locator('[data-action="build"]').click();
+            const from = await cellPoint(page, 9), to = await cellPoint(page, 21);
+            await page.mouse.move(from.x, from.y);
+            await page.mouse.down();
+            await page.mouse.move(to.x, to.y, { steps: 3 });
+            await page.mouse.up();
+            await page.waitForFunction(() => location.hash === '#own-09d');
+            await page.locator('[data-action="new"]').click();
+            await page.waitForFunction(() => document.querySelector('[data-progress-detail]').textContent === 'Best: 2 moves');
+          }
           assert.deepEqual(errors, [], `${game}: browser errors`);
           const result = `${name} · ${surface.name} · ${game}: ready in ${bootMs} ms, ${surface.solve ? 'solved and reset' : 'responsive bounds'}, hard ${hardSize}×${hardSize}, adventure map, coarse=${coarse}`;
           report.push(result); console.log(result);

@@ -22,6 +22,7 @@ node fun/nester/tests/interaction-check.mjs
 node fun/nester/tests/board-render-check.mjs
 node fun/slider/tests/puzzle-check.mjs
 node fun/slider/tests/interaction-check.mjs
+node fun/slider/tests/workshop-check.mjs
 node fun/slider/tests/board-render-check.mjs
 ```
 

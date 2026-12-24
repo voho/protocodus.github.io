@@ -15,6 +15,7 @@
    that nothing passes, crates of one cell that slide all four ways, `ice` on which a piece stops only when
    something is in its way, and pieces `tied` together that move as one. */
 import { createRng } from '../../shared/rng.js';
+import { WORLDS } from '../../shared/journey.js';
 import { LEVELS, CROWDS } from './levels.js';
 
 export { LEVELS };
@@ -131,11 +132,11 @@ const positionAt = (list, count, at) => [...list.subarray(at * count, (at + 1) *
 
 /* The fewest moves to the gate, as a list of { piece, position }, or null
    when there is no way any more, which only ice can do. */
-export function route(puzzle, start) {
+export function route(puzzle, start, limit = 60000) {
   if (isSolved(puzzle, start)) return [];
   const count = start.length, before = [-1];
   let goal = -1;
-  const found = explore(puzzle, start, 60000, (from, to, cart) => {
+  const found = explore(puzzle, start, limit, (from, to, cart) => {
     if (to !== before.length) return true;
     before.push(from);
     if (!isSolved(puzzle, [cart])) return true;
@@ -256,4 +257,63 @@ function read({ map, best, tied, ice }, difficulty, seed) {
   if (ice) puzzle.ice = true;
   if (tied) puzzle.tied = tied.map((pair) => [...pair].map((name) => names.indexOf(name)));
   return puzzle;
+}
+
+/* ---------- boards of the player's own ---------- */
+
+const OWN_SIZE = 6;
+/* What a letter of a board's code puts down; h is a rock. */
+const KINDS = { a: [2, 'across'], b: [3, 'across'], c: [2, 'down'], d: [3, 'down'], e: [1, 'any'] };
+/* More than this and a position no longer has a key of its own in `explore`,
+   whose numbers hold 53 bits. */
+const MOST = { bars: 12, crates: 2 };
+
+/* A board with nothing on it but the cart. */
+export const emptyOwn = (world) => ({ world, size: OWN_SIZE, holes: [], pieces: [{ length: 2, way: 'across' }], start: [gateRow(OWN_SIZE) * OWN_SIZE] });
+
+/* A code short enough for a link: the world, then a cell and a letter for
+   everything on the board but the cart. */
+export const encodeOwn = ({ world, pieces, start, holes }) => WORLDS.indexOf(world).toString(36)
+  + pieces.map(({ length, way }, i) => start[i].toString(36) + Object.keys(KINDS).find((kind) => KINDS[kind][0] === length && KINDS[kind][1] === way)).slice(1).join('')
+  + holes.map((cell) => `${cell.toString(36)}h`).join('');
+
+/* The board of a code, or null when it is not one. */
+export function decodeOwn(code) {
+  const world = WORLDS[parseInt(code[0], 36)];
+  if (!world || !/^.([0-9a-z][a-eh])*$/.test(code)) return null;
+  let puzzle = emptyOwn(world);
+  for (const [, at, kind] of code.slice(1).matchAll(/(.)(.)/g)) {
+    puzzle = kind === 'h' ? addOwn(puzzle, 1, 'rock', parseInt(at, 36)) : addOwn(puzzle, ...KINDS[kind], parseInt(at, 36));
+    if (!puzzle) return null;
+  }
+  return puzzle;
+}
+
+/* `puzzle` with one more thing on it, or null where there is no room. */
+function addOwn(puzzle, length, way, cell) {
+  const n = puzzle.size, cells = cellsOf(puzzle, { length, way }, cell), taken = crowd(puzzle, puzzle.start);
+  if (cells.some((other) => other >= n * n || taken[other]) || (way === 'across' && cell % n + length > n)) return null;
+  if (way === 'rock') return { ...puzzle, holes: [...puzzle.holes, cell] };
+  const crates = puzzle.pieces.filter((piece) => piece.way === 'any').length;
+  if (way === 'any' ? crates === MOST.crates : puzzle.pieces.length - 1 - crates === MOST.bars) return null;
+  return { ...puzzle, pieces: [...puzzle.pieces, { length, way }], start: [...puzzle.start, cell] };
+}
+
+/* What a stroke from one cell to another makes of the board, or null for
+   nothing. Two or three cells become a long piece. A tap takes a long piece
+   away and turns a free cell into a crate, a crate into a rock and a rock
+   into a free cell. */
+export function drawOwn(puzzle, from, to) {
+  const n = puzzle.size;
+  if (from !== to) {
+    const dx = to % n - from % n, dz = Math.floor(to / n) - Math.floor(from / n), across = Math.abs(dx) >= Math.abs(dz), by = across ? dx : dz;
+    const length = Math.min(3, Math.abs(by) + 1), step = (across ? 1 : n) * Math.sign(by);
+    return addOwn(puzzle, length, across ? 'across' : 'down', by > 0 ? from : from + step * (length - 1));
+  }
+  if (puzzle.holes.includes(from)) return { ...puzzle, holes: puzzle.holes.filter((cell) => cell !== from) };
+  const piece = puzzle.pieces.findIndex((other, i) => cellsOf(puzzle, other, puzzle.start[i]).includes(from));
+  if (piece === 0) return null;
+  if (piece < 0) return addOwn(puzzle, 1, 'any', from) || addOwn(puzzle, 1, 'rock', from);
+  const without = { ...puzzle, pieces: puzzle.pieces.filter((_, i) => i !== piece), start: puzzle.start.filter((_, i) => i !== piece) };
+  return puzzle.pieces[piece].way === 'any' ? addOwn(without, 1, 'rock', from) : without;
 }

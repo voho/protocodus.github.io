@@ -6,8 +6,9 @@ import { createShell } from '../../shared/shell.js';
 import { waitForFont } from '../../shared/slab.js';
 import { randomSeed } from '../../shared/rng.js';
 import { createThemeSwitch } from '../../shared/themes.js';
-import { generate, generateLevel, cellsOf, slides, slide, together, isSolved, route } from './puzzle.js';
+import { generate, generateLevel, cellsOf, slides, slide, together, isSolved, route, decodeOwn } from './puzzle.js';
 import { createBoard } from './board.js';
+import { createWorkshop } from './workshop.js';
 
 /* The rules of the adventure: a name, where they apply and what they say. */
 const NEWS = [
@@ -78,10 +79,11 @@ async function boot() {
     shell?.setUndoAvailable?.(!solved && undo.length > 0);
   }
 
-  function start(difficulty, seed, { level = null, world, kept = null, assisted: helped = false } = {}) {
+  function start(difficulty, seed, { level = null, own = null, world, kept = null, assisted: helped = false } = {}) {
     clearTimeout(winTimer);
     try {
-      puzzle = level ? generateLevel(level.world, level.index) : generate(difficulty, seed);
+      puzzle = level ? generateLevel(level.world, level.index) : own ? decodeOwn(own.code) : generate(difficulty, seed);
+      if (own && !own.building) puzzle.best = route(puzzle, puzzle.start)?.length;
     } catch (error) {
       console.error(error);
       setTimeout(() => shell.load(difficulty, randomSeed()), 0);
@@ -90,7 +92,7 @@ async function boot() {
     releasePointer();
     board?.dispose();
     board = null;
-    themes.pin(world);
+    themes.pin(world || puzzle.world);
     sound.setWorld(themes.name);
     board = createBoard(stage, puzzle, { theme: themes.current, fx });
     stage.land(board.group, () => sound.land());
@@ -102,7 +104,7 @@ async function boot() {
     assisted = helped;
     cursor = grabbed = -1;
     board.show(position, true);
-    announce();
+    if (own?.building) { solved = true; workshop.open(); } else announce();
   }
 
   /* The same board and pieces, dressed in the theme just picked. */
@@ -112,6 +114,17 @@ async function boot() {
     board = createBoard(stage, puzzle, { theme: themes.current, fx });
     board.show(position, true);
   }
+
+  /* While the player builds, the board is made anew after every stroke. */
+  const workshop = createWorkshop({
+    canvas, stage, sound,
+    get shell() { return shell; }, get board() { return board; }, get puzzle() { return puzzle; },
+    show(next) {
+      puzzle = next;
+      position = next.start;
+      rebuild();
+    },
+  });
 
   function finish() {
     solved = true;
@@ -253,8 +266,10 @@ async function boot() {
   shell = createShell({
     storageKey: 'slider', sound,
     onNew: start,
+    isOwn: (code) => Boolean(decodeOwn(code)),
     onReset() {
       if (!board) return;
+      if (shell.building) { workshop.clear(); return; }
       releasePointer();
       clearTimeout(winTimer);
       solved = false;
@@ -268,6 +283,7 @@ async function boot() {
       announce();
     },
     onUndo() {
+      if (shell.building) { workshop.undo(); return; }
       if (!board || solved || !undo.length) return;
       releasePointer();
       shell.clearFeedback();

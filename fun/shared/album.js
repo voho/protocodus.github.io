@@ -32,6 +32,7 @@ export const STICKERS = [
   { id: 'hard', name: 'Crown', how: 'Solve a three-star free board without a hint', test: (all) => all.some(({ hard }) => hard) },
   { id: 'rush-5', name: 'Ringed planet', how: 'Solve 5 boards in one rush', test: (all) => all.some(({ rush }) => rush >= 5) },
   { id: 'rush-10', name: 'Moon base', how: 'Solve 10 boards in one rush', test: (all) => all.some(({ rush }) => rush >= 10) },
+  { id: 'built', name: 'Racing cart', how: 'Build a board in Slider and solve it', test: (all) => all.some(({ built }) => built) },
 ];
 /* Where a sticker's picture is on the sheet. */
 export const picture = (sticker) => { const at = STICKERS.indexOf(sticker); return `--x: ${at % 6}; --y: ${Math.floor(at / 6)}`; };
@@ -47,7 +48,7 @@ export function createAlbum({ dialog, storage = globalThis.localStorage }) {
     collect(met) {
       const all = GAMES.map((game) => ({
         journey: createJourney(game, storage), run: parsed(`${game}-daily`)?.run || 0,
-        hard: Boolean(read(`${game}-best-hard`)), rush: Number(read(`${game}-rush-best`)) || 0,
+        hard: Boolean(read(`${game}-best-hard`)), rush: Number(read(`${game}-rush-best`)) || 0, built: Boolean(read(`${game}-built`)),
       }));
       const fresh = STICKERS.filter((sticker) => !earned.has(sticker.id) && (sticker.id === met || sticker.test?.(all)));
       for (const { id } of fresh) earned.add(id);

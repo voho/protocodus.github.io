@@ -55,7 +55,7 @@ const actions = { new: [], reset: 0, hints: 0, undo: 0 };
 const sound = { mode: 'all', tick() {}, win() {}, next() { this.mode = this.mode === 'all' ? 'off' : 'all'; } };
 const shell = context.createShell({
   storageKey: 'zipper', sound,
-  onNew: (...args) => actions.new.push(args), onReset: () => actions.reset++,
+  onNew: (...args) => actions.new.push(args), isOwn: (code) => code.startsWith('6'), onReset: () => actions.reset++,
   onHint: () => actions.hints++, onUndo: () => actions.undo++,
 });
 
@@ -187,6 +187,28 @@ $('[data-dialog="win"]').close();
 $('[data-dialog="win"]').emit('close');
 assert.equal($('[data-timer]').textContent, '0:00', 'an ordinary board counts up again');
 assert.equal(`#${actions.new.at(-1)[0]}-${actions.new.at(-1)[1]}`, beforeRush, 'the board from before the rush returns');
+// A player's own board: built, played and sent as a link.
+$('[data-action="build"]').emit('click');
+assert.equal(shell.building, true);
+shell.keepOwn('69d');
+assert.equal(location.hash, '#own-69d');
+shell.setReady(false);
+const opened = actions.new.length;
+$('[data-action="new"]').emit('click');
+assert.equal(actions.new.length, opened, 'a board without a way out cannot be played');
+shell.setReady(true);
+$('[data-action="new"]').emit('click');
+assert.deepEqual({ ...actions.new.at(-1)[2].own }, { code: '69d', building: false });
+shell.begin();
+assert.equal(analyticsEvents.at(-1).parameters.game_mode, 'own');
+shell.showWin({ ms: shell.finish(), assisted: false });
+assert.match($('[data-dialog="win"]').querySelector('[data-win-note]').textContent, /friend/);
+assert.equal(storage.get('zipper-built'), '1');
+$('[data-dialog="win"]').close();
+location.hash = '#own-zz'; window.emit('hashchange');
+assert.equal(actions.new.at(-1)[2].own.code, '69d', 'a bad code opens nothing');
+location.hash = '#jungle-1'; window.emit('hashchange');
+assert.equal(actions.new.at(-1)[2].own, null);
 delete window.protocodusAnalytics;
 assert.doesNotThrow(() => { shell.begin(); shell.finish(); }, 'Games remain playable when analytics is unavailable');
 console.log('Shell checks passed: active play time, help/background pauses, finish/reset, daily links, adventure boards and stars, unfinished boards, accessible progress, keyboard focus and deduplicated optional analytics.');
