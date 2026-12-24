@@ -246,7 +246,7 @@ const opts = (src, w, sub = null) => ({ weapon: w, sourceTeam: src.team, sourceI
 /* A blast: damage and push falling off with distance, to ships (from their
    centre, or a large ship's nearest surface), torpedoes and rocks. `hitId`
    already took the direct hit and is skipped. */
-function blast(ctx, src, p, point, hitId) {
+export function blast(ctx, src, p, point, hitId) {
   for (const e of ctx.entities) {
     if (!e.alive || e.folding || e.id === hitId) continue;
     if (e.team === src.team && !p.friendlyBlast) continue;
@@ -291,7 +291,7 @@ function explode(ctx, m, point, kind, vel, direct = null) {
   const p = m.p;
   ctx.events.push({
     type: kind, pos: [...point], targetId: direct?.entity.id ?? null, team: m.team, vel: [...vel],
-    weapon: m.kind, torpedo: !!p.torpedo,
+    weapon: m.kind, torpedo: !!p.torpedo, warhead: p.collapse,
   });
   if (direct) {
     // A torpedo's warhead goes off against the plating: the full charge to
@@ -320,6 +320,26 @@ function burst(ctx, b) {
   }
 }
 
+/* A Firefly mote turns toward its prey — as fast as `seek` lets it, and
+   only while the prey is still ahead of it. */
+function seek(b, dt) {
+  const e = b.prey;
+  if (!e.alive || e.folding) { b.prey = null; return; }
+  const speed = len(b.vel);
+  sub(aimAt, e.ship.pos, b.pos);
+  const t = len(aimAt) / speed;
+  addScaled(aimAt, aimAt, e.ship.vel, t);
+  normalize(aimAt, aimAt);
+  scale(rel, b.vel, 1 / speed);
+  const cos = dot(aimAt, rel);
+  if (cos < 0.3) { b.prey = null; return; }
+  const angle = Math.acos(Math.min(1, cos)), most = b.w.seek * dt;
+  const k = angle <= most ? 1 : most / angle;
+  for (let i = 0; i < 3; i++) rel[i] += (aimAt[i] - rel[i]) * k;
+  normalize(rel, rel);
+  scale(b.vel, rel, speed);
+}
+
 const hitPoint = [0, 0, 0], aGuide = [0, 0, 0], rel = [0, 0, 0], aimAt = [0, 0, 0];
 
 export function stepWeapons(weapons, ctx, dt) {
@@ -330,6 +350,7 @@ export function stepWeapons(weapons, ctx, dt) {
   for (let i = weapons.bolts.length - 1; i >= 0; i--) {
     const b = weapons.bolts[i];
     b.prev[0] = b.pos[0]; b.prev[1] = b.pos[1]; b.prev[2] = b.pos[2];
+    if (b.prey) seek(b, dt);
     addScaled(b.pos, b.pos, b.vel, dt);
     b.life -= dt;
     const step = len(b.vel) * dt;
@@ -414,6 +435,8 @@ export function stepWeapons(weapons, ctx, dt) {
       if (!target) m.targetId = null;
       else if (m.subName) tsub = target.subsystems?.find(s => s.name === m.subName && s.alive) ?? null;
     }
+    // Fooled by a flare: it homes on that until the flare burns out.
+    if (m.decoy) { if (m.decoy.alive) target = m.decoy; else m.decoy = null; }
     sub(rel, m.vel, m.frameVel);
     m.motor = m.age > p.ignition;
     if (m.motor && len(rel) < p.maxSpeed) addScaled(m.vel, m.vel, m.heading, p.accel * dt);
@@ -434,6 +457,14 @@ export function stepWeapons(weapons, ctx, dt) {
         if (!hostile(e, m.team)) continue;
         const c = closest(m.prev, m.pos, e.ship.pos);
         if (c.d <= p.fuse && (!fused || c.t < fused.t)) fused = { e, t: c.t };
+      }
+    }
+    if (m.decoy && !fused) {
+      const c = closest(m.prev, m.pos, m.decoy.ship.pos);
+      if (c.d <= p.fuse) {
+        explode(ctx, m, m.pos, 'missileExplode', m.vel);
+        weapons.missiles.splice(i, 1);
+        continue;
       }
     }
     let impact = null;
@@ -465,7 +496,7 @@ export function stepWeapons(weapons, ctx, dt) {
       // entity, not on the belt: those are large entities, handled above.
       explode(ctx, m, rock.point, 'missileExplode', vel);
     } else if (first.kind === 'fuse') {
-      ctx.events.push({ type: 'missileExplode', pos: [...point], targetId: fused.e.id, team: m.team, vel: [...fused.e.ship.vel], weapon: m.kind, torpedo: !!p.torpedo });
+      ctx.events.push({ type: 'missileExplode', pos: [...point], targetId: fused.e.id, team: m.team, vel: [...fused.e.ship.vel], weapon: m.kind, torpedo: !!p.torpedo, warhead: p.collapse });
       blast(ctx, m, p, point, null);
     } else {
       // A warhead reaches what lies under the plating: the subsystem it was

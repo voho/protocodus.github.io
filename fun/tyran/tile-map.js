@@ -9,7 +9,7 @@ const mix = value => {
   return (n ^ n >>> 15) >>> 0;
 };
 const pointHash = (seed, x, y) => mix(seed ^ Math.imul(x, 0x9e3779b1) ^ Math.imul(y, 0x85ebca77));
-const unit = (seed, x, y) => pointHash(seed, x, y) / UINT_RANGE;
+export const unit = (seed, x, y) => pointHash(seed, x, y) / UINT_RANGE;
 const smooth = t => t * t * (3 - 2 * t);
 const lerp = (a, b, t) => a + (b - a) * t;
 const modulo = (n, period) => ((n % period) + period) % period;

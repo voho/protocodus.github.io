@@ -5,6 +5,7 @@
    it dies), run a convoy, send a wave, keep a tally. */
 
 import { normalize, sub } from '../vec.js';
+import { makeElite } from '../elites.js';
 
 export const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 export const lerp3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
@@ -53,9 +54,11 @@ export function tally(m, ships) {
 }
 
 /* A wave folding in at a point, aimed at `toward`, preferring targets
-   tagged `prefer`. Returns the ships. */
-export function wave(m, cls, n, where, { toward = null, prefer = null, spread = 160, orders = null, tags = [], ...o } = {}) {
+   tagged `prefer`. With `elite` (elites.js) one of them leads the rest, but
+   not on Recruit; the mission lists it in its `elites`. Returns the ships. */
+export function wave(m, cls, n, where, { toward = null, prefer = null, spread = 160, orders = null, tags = [], elite = null, ...o } = {}) {
   const ships = m.group(cls, n, where, { team: 1, toward: toward ?? m.player, spread, prefer, tags: ['wave', ...tags], ...o });
+  if (elite && ships.length && m.diff.key !== 'recruit') makeElite(ships[0], elite, m.world.rng);
   if (orders) m.order(ships, orders);
   return ships;
 }

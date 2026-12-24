@@ -4,8 +4,17 @@ import { normalizeDifficulty, difficultyProfile } from './difficulty.js';
 import { waveTactics, applyTactics, FORMATION_KINDS } from './tactics.js';
 import { createDirector, updateDirector, enemyGoal, isDormant, startChallenge, updateChallenge, tractorReach, startDive, DIVE_LOOP, ENCOUNTER_WAVE } from './waves.js';
 import { OBJECTIVES, objectiveMet, objectiveReward, sectorRank, RANK_BONUS } from './objectives.js';
-import { applyRole, roleScoreScale, roleCreditScale, roleCollisionDamage, healable, HAZARD_ROLES, MINE_LIFETIME, PHANTOM_CYCLE, PHANTOM_VISIBLE } from './roles.js';
+import { applyRole, roleScoreScale, roleCreditScale, roleCollisionDamage, healable, HAZARD_ROLES, LOW_ROLES, DREADNOUGHT_GUNS, MINE_LIFETIME, PHANTOM_CYCLE, PHANTOM_VISIBLE } from './roles.js';
+import { contractInfo, offerContracts } from './contracts.js';
+import { perkRank, normalizePerks, draftPerks } from './perks.js';
+import { steerRival, rivalVolley, rivalEscapes } from './rival.js';
+import { updateGates } from './gates.js';
+import { updateEscort, steerRaider } from './escort.js';
+import { scheduleStrikes, strikesFor, windAt, STRIKE_RADIUS } from './hazards.js';
+import { FRAMES, frameInfo } from './frames.js';
+import { BARE_CORE, CORE_HULL, CORE_RADIUS, CORE_WORLD, HIDES_CORE, SIGNATURES, advanceSignature, chooseSignature } from './guardians.js';
 export { applyRole } from './roles.js';
+export { choosePerk } from './perks.js';
 
 export const UPGRADES = [
   { id: 'weapon', name: 'Ion armament', subtitle: 'More firepower for every weapon and drone.', base: 420, icon: '⌁' },
@@ -31,6 +40,8 @@ export const BULLET_SPECTRUM = Object.freeze([
   '#ff718f', '#ff66dc', '#b07dff', '#6d9dff', '#ff5d78',
 ]);
 const MAX_HOSTILE_BULLETS = 78;
+const DREADNOUGHT_SPEED = 62;
+const GALE_DRIFT = 90, GALE_SHOTS = 70;
 export const BONUS_DURATION = 10;
 export const RAPID_FIRE_MULTIPLIER = 1.65;
 export const SECONDARY_ENERGY_COST = 20;
@@ -66,20 +77,47 @@ const DRONE_SLOTS = [[-50, 16], [50, 16]];
 const DRONE_STIFFNESS = 150, DRONE_DAMPING = 9;
 const DRONE_COLOR = '#ffc46b';
 
+// Phase dash: a short burst of speed that passes through fire and swallows the
+// rounds it touches. Overdrive: a meter filled by kills, near misses and
+// swallowed rounds; spending it slows the enemy and hardens the guns.
+export const DASH_TIME = .17, DASH_SPEED = 1450, DASH_PHASE = .3, DASH_COOLDOWN = 1.5;
+export const OVERDRIVE_TIME = 6, OVERDRIVE_SLOW = .5, OVERDRIVE_FIRE = 1.35, OVERDRIVE_DAMAGE = 1.3, OVERDRIVE_FULL = 100;
+const CHARGE_KILL = 2.4, CHARGE_GRAZE = 2.5, CHARGE_ABSORB = 4, CHARGE_WEAK_POINT = 14;
+export const dashCooldown = s => DASH_COOLDOWN * frameInfo(s.frame).dash * (1 - .22 * perkRank(s, 'phase'));
+export const overdriveTime = s => OVERDRIVE_TIME + 1.5 * perkRank(s, 'overdrive');
+function addCharge(s, p, amount) {
+  if (!p?.alive || p.overdrive > 0 || p.charge >= OVERDRIVE_FULL) return;
+  p.charge = Math.min(OVERDRIVE_FULL, (p.charge || 0) + amount);
+  if (p.charge >= OVERDRIVE_FULL) s.events.push({ type: 'overdrive-ready', x: p.x, y: p.y });
+}
+
 // Pulse provides unlimited sustained fire. Plasma spends a regenerating reserve
 // for stronger bursts and area damage against clustered ships and ground sites.
 export const WEAPONS = [
   { id: 'pulse', name: 'Pulse Array', tag: 'Rapid precision', description: 'Fast, precise twin bolts with reliable reach.', kind: 'pulse', color: '#9cfff0', interval: .17, damage: 9.8, count: 2, spread: .018, speed: 900, life: 1.35, radius: 3.8 },
   { id: 'plasma', name: 'Plasma Mortar', tag: 'Guided blast', description: 'Gently guided explosive orbs favor large nearby enemies and consume fire energy. Overloads barriers.', kind: 'plasma', color: '#ff9e7d', interval: .41, damage: 58, count: 1, spread: .012, speed: 640, life: 2.45, radius: 8, splash: 50, splashFactor: .46, homing: .65 },
 ];
-// Three primary guns for the Space channel, bought once in the shop. Each has
+// Primary guns for the Space channel, bought once in the shop. Each has
 // five power levels collected in flight; the pattern grows, never the hitbox.
 export const PRIMARIES = [
   { ...WEAPONS[0], tag: 'Focused stream', description: 'Fast bolts that stack into a dense forward stream. Energy: strips barriers.', cost: 0 },
   { id: 'scatter', name: 'Scatter Cannon', tag: 'Wide fan', description: 'A fan of short-range pellets that covers the whole swarm. Kinetic: glances off barriers.', kind: 'scatter', color: '#ffd37a', interval: .22, damage: 7.4, count: 3, spread: .14, speed: 820, life: .95, radius: 3.7, cost: 1100 },
   { id: 'lance', name: 'Lance Driver', tag: 'Piercing', description: 'Heavy needles that punch through entire columns and push part of each hit through barriers.', kind: 'lance', color: '#c9b2ff', interval: .3, damage: 25, count: 1, spread: 0, speed: 1350, life: 1, radius: 4.2, pierce: 2, cost: 1600 },
+  { id: 'arc', name: 'Tesla Coil', tag: 'Chain lightning', description: 'Charged bolts that leap from hull to hull. Deadly in a crowd, weaker against a lone target. Energy: strips barriers.', kind: 'arc', color: '#8fd0ff', interval: .26, damage: 14, count: 1, spread: 0, speed: 980, life: 1.05, radius: 5, chain: 2, chainRange: 170, chainFactor: .6, cost: 2100 },
+  { id: 'seeker', name: 'Swarm Racks', tag: 'Homing missiles', description: 'Missiles that curl toward the nearest ship and burst on impact. Never misses a diver, but slow to arrive.', kind: 'seeker', color: '#ffa9d4', interval: .34, damage: 14.5, count: 2, spread: .2, speed: 620, life: 2.1, radius: 4.6, homing: 5.2, splash: 34, splashFactor: .4, cost: 2600 },
 ];
 const primaryById = new Map(PRIMARIES.map(weapon => [weapon.id, weapon]));
+// Secondary guns share one energy reserve and trigger; plasma is always owned.
+export const SECONDARIES = [
+  { ...WEAPONS[1], cost: 0, energyCost: SECONDARY_ENERGY_COST },
+  { id: 'beam', name: 'Helios Beam', tag: 'Sustained cutter', description: 'A burning column that passes through every ship above you. Hold it steady: it does nothing off its line.', kind: 'beam', color: '#ffe08a', interval: .099, damage: 15, count: 1, spread: 0, speed: 1200, life: 1, radius: 11, energyCost: 5, cost: 2400 },
+  { id: 'gravity', name: 'Gravity Well', tag: 'Swallows fire', description: 'Hangs ahead of you, drags in light ships and swallows hostile rounds. Every round makes its collapse stronger.', kind: 'gravity', color: '#b48cff', interval: .8, damage: 140, count: 1, spread: 0, speed: 460, life: 1.5, radius: 9, splash: 150, splashFactor: 1, pull: 210, energyCost: 40, cost: 3200 },
+];
+const secondaryById = new Map(SECONDARIES.map(weapon => [weapon.id, weapon]));
+const GRAVITY_CORE = 24, GRAVITY_PULL = 420, GRAVITY_DRAG = 1.7, GRAVITY_ROUND = .07, GRAVITY_MAX_ROUNDS = 25;
+export const normalizeSecondary = id => secondaryById.has(id) ? id : 'plasma';
+/** The guns a stored list grants, in shop order; the free pulse array is always there. */
+export const ownedGear = ids => [...PRIMARIES, ...SECONDARIES.slice(1), ...FRAMES.slice(1)].map(item => item.id).filter(id => id === 'pulse' || ids?.includes?.(id));
 export const normalizePrimary = id => primaryById.has(id) ? id : 'pulse';
 // [x offset, angle, damage scale, extra pierce] for every power level.
 const VOLLEYS = {
@@ -98,8 +136,17 @@ const VOLLEYS = {
     [[0, 0, 1, 0]], [[0, 0, 1.25, 1]], [[-8, 0, 1, 1], [8, 0, 1, 1]],
     [[-13, -.03, 1, 2], [0, 0, 1, 2], [13, .03, 1, 2]], [[-13, -.03, 1.1, 4], [0, 0, 1.1, 4], [13, .03, 1.1, 4]],
   ],
+  arc: [
+    [[0, 0]], [[-7, 0, .75], [7, 0, .75]], [[-9, -.03, .9], [9, .03, .9]],
+    [[-14, -.08, .8], [0, 0, .8], [14, .08, .8]], [[-20, -.14, .74], [-7, -.02, .74], [7, .02, .74], [20, .14, .74]],
+  ],
+  seeker: [
+    [[-8, -.18], [8, .18]], [[-12, -.32, .88], [0, 0, .88], [12, .32, .88]], [[-15, -.5, .84], [-6, -.15, .84], [6, .15, .84], [15, .5, .84]],
+    [[-18, -.7, .8], [-9, -.32, .8], [0, 0, .8], [9, .32, .8], [18, .7, .8]],
+    [[-22, -.9, .8], [-13, -.52, .8], [-5, -.16, .8], [5, .16, .8], [13, .52, .8], [22, .9, .8]],
+  ],
 };
-const RATE = { pulse: [1, 1, 1, 1, 1], scatter: [1, 1, 1.14, 1.14, 1.2], lance: [1, 1, 1, 1.06, 1.18] };
+const RATE = { pulse: [1, 1, 1, 1, 1], scatter: [1, 1, 1.14, 1.14, 1.2], lance: [1, 1, 1, 1.06, 1.18], arc: [1, 1, 1.08, 1.12, 1.2], seeker: [1, 1, 1.06, 1.1, 1.18] };
 const weaponById = new Map(WEAPONS.map(weapon => [weapon.id, weapon]));
 const legacyHeavyWeapons = new Set(['scatter', 'seeker', 'arc']);
 export const normalizeWeapon = id => id === 'plasma' || legacyHeavyWeapons.has(id) ? 'plasma' : 'pulse';
@@ -112,6 +159,15 @@ export const upgradeCost = (s, id) => Math.round(UPGRADES.find(u => u.id === id)
 export const shipStats = u => ({ hull: 120 + u.hull * 45, shield: 85 + u.shield * 38, recharge: 10 + u.recharge * 5, delay: Math.max(.8, 3.2 - u.recharge * .35), damage: 13 + u.weapon * 6,
   energy: 100, energyRecharge: 18 + u.recharge * 3, energyDelay: Math.max(.4, 1 - u.recharge * .1),
   mass: 1 + u.hull * .055 + u.weapon * .018 + u.shield * .014 + u.recharge * .008 });
+
+/** Ship systems for this sector, after the pilot's frame and its contract. */
+export function flightStats(s) {
+  const stats = shipStats(s.upgrades), frame = frameInfo(s.frame);
+  stats.hull = Math.round(stats.hull * frame.hull); stats.shield = Math.round(stats.shield * frame.shield); stats.speed = PLAYER_SPEED * frame.speed;
+  if (s.contract === 'glass') stats.hull *= .5;
+  if (s.contract === 'drained') stats.recharge = 0;
+  return stats;
+}
 
 // Support equipment sold in the shop between sectors.
 export const SUPPLIES = [
@@ -129,7 +185,7 @@ export function supplyStock(s, id) {
 }
 
 export function weaponStats(s, id = s.players?.[0]?.weapon ?? s.weapon) {
-  const profile = primaryById.get(id) && id !== 'pulse' ? primaryById.get(id) : weaponInfo(id), level = upgradeRank(s.upgrades?.weapon);
+  const profile = id === 'pulse' || id === 'plasma' ? weaponInfo(id) : primaryById.get(id) || secondaryById.get(id) || weaponInfo(id), level = upgradeRank(s.upgrades?.weapon);
   const fireRate = upgradeRank(s.upgrades?.fireRate), firePower = upgradeRank(s.upgrades?.firePower);
   return {
     ...profile,
@@ -283,7 +339,7 @@ export function applyStructureBlast(s, prop) {
   if (!prop.structural || (prop.footprint ?? prop.size ?? 0) < 55) return;
   const radius = prop.blastRadius || clamp((prop.size || 0) * 2.8, 120, 250);
   for (const fleet of [s.players, s.enemies]) for (const ship of fleet) {
-    if (ship.alive === false || ship.dead || ship.boss || ship.radius > 36) continue;
+    if (ship.alive === false || ship.dead || ship.boss || ship.radius > 36 || LOW_ROLES.has(ship.role)) continue;
     const dx = ship.x - prop.x, dy = ship.y - prop.y, distance = Math.hypot(dx, dy);
     if (distance >= radius) continue;
     // Coincident centers get a stable direction without consuming the game RNG.
@@ -326,6 +382,10 @@ const newStats = () => Object.fromEntries(STAT_KEYS.map(key => [key, 0]));
 /** A fresh campaign salt; zero keeps the authored reference choreography. */
 export const freshSalt = () => Math.floor(Math.random() * 4294967296) >>> 0;
 
+/** The guardian gauntlet: ten guardians back to back against the clock. A retry adds to the same clock. */
+export const GAUNTLET = Object.freeze({ gauntlet: { time: 0 }, time: 0, credits: 5000, players: [{ power: 2, drones: 1 }] });
+export const GAUNTLET_GUARDIANS = 10;
+
 export function createCampaign(level = 0, checkpoint = null, difficulty = 'easy', salt = 0) {
   const state = {
     mode: 1, level: normalizeLevel(level), status: 'playing', difficulty: normalizeDifficulty(checkpoint?.difficulty === undefined ? difficulty : checkpoint.difficulty),
@@ -337,7 +397,9 @@ export function createCampaign(level = 0, checkpoint = null, difficulty = 'easy'
     events: [], kills: 0, destroyed: 0, totalKills: 0, combo: 0, comboTime: 0, comboDamage: 1, comboBlast: 1, comboLabel: '',
     weapon: 'pulse', formations: [], nextEnemyId: 1, nextFormationId: 1, formationTimer: 11,
     bossSpawned: false, bossDefeated: false, bossDeathTime: 0, spawnTimer: 1, showcase: 0,
-    primary: 'pulse', owned: ['pulse'], lives: START_LIVES, livesBought: 0, nextLife: FIRST_EXTRA_LIFE,
+    primary: 'pulse', secondary: 'plasma', frame: 'vanguard', owned: ['pulse'], lives: START_LIVES, livesBought: 0, nextLife: FIRST_EXTRA_LIFE, perks: {}, draft: [], contract: null, offers: [],
+    daily: checkpoint?.daily || null,
+    gauntlet: checkpoint?.gauntlet ? { time: checkpoint.gauntlet.time + checkpoint.time } : null,
   };
   let carry = { power: 0, drones: 0, bombs: START_BOMBS };
   if (checkpoint) {
@@ -346,15 +408,19 @@ export function createCampaign(level = 0, checkpoint = null, difficulty = 'easy'
     state.score = campaignTotal(checkpoint.score);
     state.totalKills = campaignTotal(checkpoint.totalKills);
     state.weapon = normalizeWeapon(checkpoint.weapon);
-    state.owned = PRIMARIES.map(weapon => weapon.id).filter(id => id === 'pulse' || checkpoint.owned?.includes?.(id));
+    state.owned = ownedGear(checkpoint.owned);
     state.primary = state.owned.includes(checkpoint.primary) ? checkpoint.primary : 'pulse';
+    state.secondary = state.owned.includes(checkpoint.secondary) ? checkpoint.secondary : 'plasma';
+    state.frame = state.owned.includes(checkpoint.frame) ? checkpoint.frame : 'vanguard';
+    state.perks = normalizePerks(checkpoint.perks);
+    state.contract = contractInfo(checkpoint.contract)?.id || null;
     state.livesBought = clamp(Math.floor(Number(checkpoint.livesBought) || 0), 0, 20);
     state.nextLife = nextLifeAfterScore(state.score, checkpoint.nextLife);
     // A retry continues with at least the starting reserve and nova stock.
     state.lives = clamp(Math.max(START_LIVES, Math.floor(Number(checkpoint.lives) || 0)), 0, MAX_LIVES);
     const pilot = checkpoint.players?.[0];
     carry = { power: clamp(Math.floor(Number(pilot?.power) || 0), 0, MAX_POWER), drones: clamp(Math.floor(Number(pilot?.drones) || 0), 0, MAX_DRONES),
-      bombs: clamp(Math.max(START_BOMBS, Math.floor(Number(pilot?.bombs) || 0)), 0, MAX_BOMBS) };
+      bombs: clamp(Math.max(START_BOMBS, Math.floor(Number(pilot?.bombs) || 0)), 0, MAX_BOMBS), charge: clamp(Number(pilot?.charge) || 0, 0, OVERDRIVE_FULL) };
   }
   state.players = [{ id: 0, ...carry }];
   beginLevel(state, state.level);
@@ -373,15 +439,17 @@ export function beginLevel(s, level) {
   s.duration = sectorDuration(s.level);
   s.salt = Number.isFinite(s.salt) ? s.salt >>> 0 : 0;
   s.director = createDirector(s.level, s.salt); s.hive = { age: 0 }; s.squadrons = []; s.nextSquadId = 1;
-  s.challenge = null; s.beams = []; s.respawn = 0; s.stats = newStats(); s.checkpoint = null;
-  s.primary = normalizePrimary(s.primary); s.owned = s.owned?.length ? s.owned : ['pulse'];
+  if (s.gauntlet) Object.assign(s.director, { wave: s.director.plan.length - 1, encounters: [], objectives: [] });
+  s.challenge = null; s.beams = []; s.strikes = []; s.strikeClock = 5; s.strikeCount = 0; s.gale = 0; s.escort = null; s.gates = null; s.respawn = 0; s.stats = newStats(); s.checkpoint = null; s.perks = s.perks || {}; s.draft = []; s.offers = [];
+  s.primary = normalizePrimary(s.primary); s.secondary = normalizeSecondary(s.secondary); s.owned = s.owned?.length ? s.owned : ['pulse'];
   s.lives = clamp(Number.isFinite(s.lives) ? s.lives : START_LIVES, 0, MAX_LIVES);
   s.nextLife = s.nextLife || FIRST_EXTRA_LIFE; s.livesBought = s.livesBought || 0;
-  const stats = shipStats(s.upgrades);
+  const stats = flightStats(s);
   const x = s.width * .5, y = s.height * .68;
   const drones = clamp(Math.floor(previous.drones || 0), 0, MAX_DRONES);
   s.players = [{ id: 0, weapon, x, y, px: x, py: y, vx: 0, vy: 0, blastVx: 0, blastVy: 0, mass: stats.mass, thrust: .9, radius: 17, hull: stats.hull, shield: stats.shield, maxHull: stats.hull, maxShield: stats.shield, fire: 0, fireEnergy: stats.energy, fireEnergyDelay: 0, fireEnergyLocked: false, shieldFireDelay: 0, hurt: 0, lastHit: -10, alive: true, rapidFireTime: 0, invulnerableTime: 0,
-    power: clamp(Math.floor(previous.power || 0), 0, MAX_POWER), drones, bombs: clamp(Math.max(2, Math.floor(previous.bombs ?? START_BOMBS)), 0, MAX_BOMBS), guard: 0, bombHeld: false,
+    power: clamp(Math.floor(previous.power || 0), 0, MAX_POWER), drones, bombs: clamp(Math.max(2, Math.floor(previous.bombs ?? START_BOMBS)) + perkRank(s, 'nova'), 0, MAX_BOMBS), guard: 0, bombHeld: false,
+    charge: previous.charge || 0, overdrive: 0, overdriveHeld: false, dash: 0, dashX: 0, dashY: 0, dashWait: 0, dashHeld: false, phase: 0, defence: 0, rack: 0, reserveUsed: false,
     wing: DRONE_SLOTS.slice(0, drones).map(([dx, dy]) => ({ x: x + dx, y: y + dy, px: x + dx, py: y + dy })) }];
   s.weapon = s.players[0].weapon;
   s.scrollSpeed = missionScrollSpeed(s, 0);
@@ -399,15 +467,15 @@ export function buyUpgrade(s, id) {
   return true;
 }
 
-/** Buy a primary gun once, or equip one already owned. */
-export function buyPrimary(s, id) {
-  const weapon = primaryById.get(id);
-  if (s.status !== 'hangar' || !weapon) return false;
-  if (!s.owned.includes(id)) {
-    if (s.credits < weapon.cost) return false;
-    s.credits -= weapon.cost; s.owned = [...s.owned, id];
+/** Buy a gun or a ship once, or equip one already owned. */
+export function buyGear(s, id) {
+  const item = primaryById.get(id) || secondaryById.get(id) || FRAMES.find(frame => frame.id === id);
+  if (s.status !== 'hangar' || !item) return false;
+  if (item.cost && !s.owned.includes(id)) {
+    if (s.credits < item.cost) return false;
+    s.credits -= item.cost; s.owned = [...s.owned, id];
   }
-  s.primary = id;
+  s[primaryById.has(id) ? 'primary' : secondaryById.has(id) ? 'secondary' : 'frame'] = id;
   return true;
 }
 
@@ -429,7 +497,7 @@ export function spawnEnemy(s, type, x, y = -100) {
   // Guardians grow each sector without turning the late campaign into a
   // damage sponge; the open-core rhythm supplies the challenge instead.
   // Guardians carry extra armor because power cores and drones multiply player fire.
-  const hp = spec.hp * (1 + combatTier(s.level) * (boss ? .08 : .24)) * (boss ? 1.8 : 1) * cycleScale(s.level, .22) * difficultyProfile(s.difficulty).health;
+  const hp = spec.hp * (1 + combatTier(s.level) * (boss ? .08 : .24)) * (boss ? 1.8 : 1) * cycleScale(s.level, .22) * difficultyProfile(s.difficulty).health * (s.contract === 'veterans' ? 1.35 : 1);
   const e = { id: s.nextEnemyId++, type, x: x ?? rand(100, s.width - 100), y, originX: x ?? s.width / 2, vx: 0, vy: boss ? 0 : spec.speed,
     blastVx: 0, blastVy: 0, mass: .55 + (spec.radius / 18) ** 1.4 * .5, thrust: boss ? 1.05 : .85,
     hp, maxHp: hp, radius: spec.radius, speed: spec.speed, age: 0, fire: boss ? 2 : rand(.8, 2.4), phase: 0, hurt: 0, seed: rand(0, 10), dead: false, boss, warning: 0,
@@ -567,17 +635,26 @@ function bolt(s, p, x, y, angle, profile, damage, extra = null) {
   s.bullets.push(b);
 }
 
-function shoot(s, p, id, remainder = 0) {
+/** A homing round from a modification: like a drone's bolt it leaves accuracy and the terrain alone. */
+function launchSeeker(s, p, angle, weapon, scale, extra = null) {
+  const profile = weaponStats(s, weapon);
+  bolt(s, p, p.x, p.y - 18, angle, { ...profile, homing: 5, color: '#ffd37a', ...extra }, profile.damage * scale * 1.35, { drone: true, ground: false });
+}
+function shoot(s, p, id, remainder, environmentHit) {
   p.shieldFireDelay = SHIELD_FIRE_DELAY;
-  const comboDamage = s.comboDamage || 1;
+  const comboDamage = (s.comboDamage || 1) * (p.overdrive > 0 ? OVERDRIVE_DAMAGE : 1) * (1 + .08 * perkRank(s, 'rounds'));
   // Keep the existing single-player damage balance.
   const damageAssist = 1.35;
   let profile;
-  if (id === 'plasma') {
-    profile = weaponStats(s, 'plasma');
+  if (id === 'beam') {
+    profile = weaponStats(s, id); s.stats.shots++;
+    fireBeam(s, p, { ...profile, damage: profile.damage * comboDamage * damageAssist }, environmentHit);
+  } else if (secondaryById.has(id)) {
+    profile = weaponStats(s, id);
     for (let i = 0; i < profile.count; i++) {
       const offset = i - (profile.count - 1) / 2, angle = -Math.PI / 2 + offset * profile.spread;
-      bolt(s, p, p.x + Math.cos(angle) * offset * 5, p.y - 24, angle, profile, profile.damage * comboDamage * damageAssist);
+      bolt(s, p, p.x + Math.cos(angle) * offset * 5, p.y - 24, angle, profile, profile.damage * comboDamage * damageAssist,
+        profile.pull ? { pull: profile.pull, absorbed: 0 } : null);
     }
     s.stats.shots += profile.count;
   } else {
@@ -599,17 +676,67 @@ function shoot(s, p, id, remainder = 0) {
   }
   // New rate ranks retain fractional progress between held shots. Zero ranks
   // keep the original timing, and fresh presses never inherit idle-time debt.
-  p.fire = profile.fireRate > 0 ? firingInterval(profile, p.rapidFireTime > 0) + remainder
-    : profile.interval / (p.rapidFireTime > 0 ? RAPID_FIRE_MULTIPLIER : 1);
-  p.weapon = id === 'plasma' ? 'plasma' : 'pulse';
+  p.fire = (profile.fireRate > 0 ? firingInterval(profile, p.rapidFireTime > 0) + remainder
+    : profile.interval / (p.rapidFireTime > 0 ? RAPID_FIRE_MULTIPLIER : 1)) / (p.overdrive > 0 ? OVERDRIVE_FIRE : 1);
+  p.weapon = secondaryById.has(id) ? 'plasma' : 'pulse';
   if (p.id === 0) s.weapon = p.weapon;
-  s.events.push({ type: 'shot', player: p.id, weapon: id === 'plasma' ? 'plasma' : profile.id, x: p.x, y: p.y });
+  s.events.push({ type: 'shot', player: p.id, weapon: profile.id, x: p.x, y: p.y });
+}
+
+// One pulse of the beam reaches everything above the ship at once. A guardian's
+// hull stops it; ordinary ships do not.
+const BEAM_LINGER = .16;
+function fireBeam(s, p, profile, environmentHit) {
+  const top = -40, y = p.y - 24;
+  const ray = { x: p.x, y: top, px: p.x, py: y, left: p.x, right: p.x, top, bottom: y, radius: profile.radius, damage: profile.damage, kind: 'beam', hitIds: [] };
+  p.beam = BEAM_LINGER; p.beamEnd = top;
+  const boss = s.enemies.find(e => e.boss && !e.dead && e.y < y && bossHit(s, ray, e));
+  if (boss) { p.beamEnd = ray.y = ray.top = boss.y; }
+  for (const e of s.enemies) {
+    if (e.dead || e.cloaked || isDormant(e) || e.y < -e.radius) continue;
+    const result = bossHit(s, ray, e);
+    if (result && strikeEnemy(s, ray, e, result, p.x, Math.min(y, e.y + e.radius * .6)) && e.hp <= 0) killEnemy(s, e);
+  }
+  if (environmentHit) for (let at = y - 60; at > p.beamEnd && at > 0; at -= 90) {
+    for (const prop of environmentHit(p.x, at, 14, profile.damage, s.scroll) || []) applyGroundReward(s, prop, s.comboBlast || 1);
+  }
+}
+
+// A well slows to a halt, bends nearby rounds into its core and drags light
+// ships along. It bursts at the end of its life.
+function updateWell(s, b, dt) {
+  const drag = Math.exp(-dt * GRAVITY_DRAG);
+  b.vx *= drag; b.vy *= drag;
+  for (const shot of s.bullets) {
+    if (shot.team >= 0 || shot.life <= 0) continue;
+    const dx = b.x - shot.x, dy = b.y - shot.y, d = Math.hypot(dx, dy);
+    if (d > b.pull) continue;
+    if (d < GRAVITY_CORE + shot.radius) { shot.life = 0; b.absorbed = Math.min(GRAVITY_MAX_ROUNDS, b.absorbed + 1); s.score += 10; s.events.push({ type: 'swallow', x: shot.x, y: shot.y }); continue; }
+    // Bring the round's velocity round to face the core.
+    const turn = 1 - Math.exp(-dt * 9 * (1 - d / b.pull)), speed = Math.max(GRAVITY_PULL, Math.hypot(shot.vx, shot.vy));
+    shot.vx += (dx / d * speed - shot.vx) * turn; shot.vy += (dy / d * speed - shot.vy) * turn;
+  }
+  for (const e of s.enemies) {
+    if (e.dead || e.boss || isDormant(e) || e.radius > 36) continue;
+    const dx = b.x - e.x, dy = b.y - e.y, d = Math.hypot(dx, dy);
+    if (d > b.pull || d < 8) continue;
+    const pull = GRAVITY_PULL * 2 * (1 - d / b.pull) * dt / Math.max(.6, e.mass || 1);
+    e.blastVx = clamp((e.blastVx || 0) + dx / d * pull, -MAX_BLAST_SPEED, MAX_BLAST_SPEED);
+    e.blastVy = clamp((e.blastVy || 0) + dy / d * pull, -MAX_BLAST_SPEED, MAX_BLAST_SPEED);
+  }
+}
+function collapseWell(s, b, environmentHit) {
+  b.damage *= 1 + b.absorbed * GRAVITY_ROUND;
+  if (s.enemies.some(e => !e.dead && distance(e, b) < b.splash)) s.stats.hits++;
+  damageSplash(s, b, b);
+  if (environmentHit) for (const prop of environmentHit(b.x, b.y, b.splash * .6, b.damage, s.scroll) || []) applyGroundReward(s, prop, b.comboBlast || 1);
+  s.events.push({ type: 'collapse', x: b.x, y: b.y, size: b.splash });
 }
 
 function hostileShot(s, e, angle, speed = 220, radius = 5, origin = null) {
   if (s.hostileCount >= MAX_HOSTILE_BULLETS) return;
   const difficulty = difficultyProfile(s.difficulty);
-  speed *= difficulty.shotSpeed;
+  speed *= difficulty.shotSpeed * (s.contract === 'barrage' ? 1.25 : 1);
   const sizeRatio = clamp(e.radius / 110, .08, 1);
   const bulletRadius = clamp((Number(radius) || 5) * (.42 + sizeRatio * .72), 2.2, e.boss ? 8.4 : 6.4);
   // Later sectors hit harder so upgraded hulls still respect incoming fire.
@@ -632,6 +759,24 @@ function dropBomb(s, e, target) {
   s.bullets.push({ x: e.x, y: e.y + e.radius * .7, px: e.x, py: e.y, vx: drift, vy: 150 * difficultyProfile(s.difficulty).shotSpeed, damage: 8 * difficultyProfile(s.difficulty).damage,
     radius: 9, team: -1, life: 7, color: '#ffb36b', kind: 'hostile', variant: 5, sourceRadius: e.radius, age: 0, fuse: 1.5 });
   s.hostileCount++;
+}
+// From the fifth sector on, a weakening guardian circles itself with hulls that
+// stop every round they meet. Piercing, homing and splash all get past them.
+function raisePods(s, guardian, count) {
+  if (combatTier(s.level) < 4) return;
+  for (const pod of s.enemies) if (pod.role === 'pod') pod.gone = true;
+  for (let i = 0; i < count; i++) {
+    const pod = applyRole(spawnEnemy(s, 1, guardian.x, guardian.y), 'pod', { mount: i });
+    pod.wave = guardian.wave; pod.seed = i / count * TAU;
+  }
+}
+/** Flak is lobbed at the pilot's position and bursts on arrival. */
+function lobFlak(s, e, target) {
+  if (s.hostileCount >= MAX_HOSTILE_BULLETS) return;
+  dropBomb(s, e, target);
+  const shell = s.bullets.at(-1), speed = 230 * difficultyProfile(s.difficulty).shotSpeed, reach = Math.max(1, distance(e, target));
+  shell.x = e.x; shell.y = e.y; shell.vx = (target.x - e.x) / reach * speed; shell.vy = (target.y - e.y) / reach * speed;
+  shell.fuse = clamp((reach - 40) / speed, .6, 2.4);
 }
 function burstBomb(s, bomb) {
   const origin = { x: bomb.x, y: bomb.y };
@@ -685,6 +830,17 @@ function updateRole(s, e, dt) {
       applyRole(mine, 'mine', { driftX: rand(-24, 24) });
       mine.wave = ENCOUNTER_WAVE; mine.ai = 'drift';
     }
+  } else if (role === 'carrier') {
+    // Fighters leave in pairs, one from each bay, and dive at the pilot.
+    e.dropTimer -= dt;
+    const pilot = s.players.find(p => p.alive);
+    if (e.dropTimer <= 0 && e.mineBudget > 0 && e.ai === 'station' && e.y > 40 && pilot && s.enemies.length < 40) {
+      e.dropTimer = 3.4; e.mineBudget -= 2;
+      for (const side of [-1, 1]) {
+        const fighter = spawnEnemy(s, 0, e.x + side * e.radius * .7, e.y + e.radius * .3);
+        fighter.wave = ENCOUNTER_WAVE; startDive(s, fighter, pilot); fighter.returnToHive = false;
+      }
+    }
   } else if (role === 'mine' && e.age > MINE_LIFETIME) {
     e.gone = true;
     s.events.push({ type: 'blast', x: e.x, y: e.y, size: 12, color: '#ff8b78' });
@@ -722,8 +878,9 @@ function plasmaTarget(s, bullet) {
 }
 
 function guideProjectile(s, bullet, dt) {
-  if (!bullet.homing || bullet.team < 0) return;
-  const target = bullet.kind === 'plasma' ? plasmaTarget(s, bullet) : nearestEnemy(s, bullet.x, bullet.y, 650);
+  // Hostile orbs give up the chase after a few seconds.
+  if (!bullet.homing || (bullet.team < 0 && bullet.age > 3.2)) return;
+  const target = bullet.team < 0 ? s.players.find(p => p.alive) : bullet.kind === 'plasma' ? plasmaTarget(s, bullet) : nearestEnemy(s, bullet.x, bullet.y, 650);
   if (!target) return;
   const speed = Math.hypot(bullet.vx, bullet.vy) || 1;
   let angle = Math.atan2(bullet.vy, bullet.vx), wanted = Math.atan2(target.y - bullet.y, target.x - bullet.x);
@@ -769,8 +926,32 @@ export const BARRIER_RESPONSE = Object.freeze({
   plasma: Object.freeze({ barrier: 1.25, bleed: 0 }),
   scatter: Object.freeze({ barrier: .65, bleed: 0 }),
   lance: Object.freeze({ barrier: .6, bleed: .4 }),
+  arc: Object.freeze({ barrier: 1.4, bleed: 0 }),
+  seeker: Object.freeze({ barrier: .8, bleed: 0 }),
+  beam: Object.freeze({ barrier: 1.25, bleed: 0 }),
+  gravity: Object.freeze({ barrier: .8, bleed: .4 }),
 });
 const NEUTRAL_RESPONSE = Object.freeze({ barrier: 1, bleed: 0 });
+
+// One player hit: counts it and resolves armour, critical and weak point
+// damage. The caller checks for the kill. Returns false when a sealed guardian shrugged it off.
+function strikeEnemy(s, b, target, result, x, y) {
+  if (!b.hitIds.length && !b.drone) s.stats.hits++;
+  b.hitIds.push(target.id);
+  if (result.blocked) { s.events.push({ type: 'blocked', x, y, size: 8 }); return false; }
+  const critical = Math.random() < .08 * perkRank(s, 'optics');
+  if (critical) { result.damage *= perkRank(s, 'railcore') ? 5 : 2.5; s.events.push({ type: 'critical', x, y }); }
+  const dealt = damageEnemy(s, target, result.damage, b.drone ? 'pulse' : b.kind); target.hurt = .07;
+  if (dealt > 0) s.events.push({ type: result.weak ? 'weak-hit' : 'spark', x, y, size: result.weak ? 10 : 5, boss: target.boss });
+  if (result.weak) {
+    result.weak.hp -= result.damage;
+    if (result.weak.hp <= 0 && result.weak.alive) {
+      result.weak.alive = false; addCharge(s, s.players[0], CHARGE_WEAK_POINT);
+      s.events.push({ type: 'weak-break', x, y, size: result.weak.radius * 2 });
+    }
+  }
+  return true;
+}
 
 /** Apply hull damage after any energy barrier; returns the hull damage dealt. */
 export function damageEnemy(s, enemy, amount, kind = null) {
@@ -788,6 +969,7 @@ export function damageEnemy(s, enemy, amount, kind = null) {
     if (amount <= 1e-9) return 0;
   }
   enemy.hp -= amount;
+  if (rivalEscapes(enemy)) enemy.hp = Math.max(1, enemy.hp);
   return amount;
 }
 
@@ -947,7 +1129,8 @@ function updateBeams(s, dt) {
   for (const beam of s.beams) {
     const owner = s.enemies.find(enemy => enemy.id === beam.owner && !enemy.dead);
     beam.t += dt;
-    if (!owner || beam.t > beam.warn + BEAM_FIRE || s.bossDefeated) continue;
+    if (beam.spin && beam.t >= beam.warn) beam.angle += beam.spin * dt;
+    if (!owner || beam.t > beam.warn + (beam.fire ?? BEAM_FIRE) || s.bossDefeated) continue;
     beam.x = owner.x + beam.dx; beam.y = owner.y + beam.dy;
     if (beam.t >= beam.warn) {
       if (!beam.fired) { beam.fired = true; s.events.push({ type: 'beam', x: beam.x, y: beam.y, angle: beam.angle }); }
@@ -963,6 +1146,52 @@ function updateBeams(s, dt) {
   s.beams.length = retained;
 }
 
+function fireSignature(s, e, id, pilot) {
+  const speed = 175 + combatTier(s.level) * 7, more = e.phase;
+  if (id === 'orbs') {
+    for (let i = 0; i < 4 + more; i++) {
+      const before = s.bullets.length;
+      hostileShot(s, e, Math.PI / 2 + (i - (3 + more) / 2) * .5, speed * .85, 7);
+      if (s.bullets.length > before) Object.assign(s.bullets.at(-1), { homing: .95, variant: 2, color: '#b07dff' });
+    }
+  } else if (id === 'beams') {
+    const y = e.y + e.radius * .5, aimed = Math.atan2(pilot.y - y, pilot.x - e.x), count = 3 + more;
+    for (let i = 0; i < count; i++) s.beams.push({ owner: e.id, angle: aimed + (i - (count - 1) / 2) * .3, t: -i * .12, warn: .95, dx: 0, dy: e.radius * .5 });
+    s.events.push({ type: 'beam-charge', x: e.x, y });
+  } else if (id === 'sweep') {
+    // The beam starts well to one side and swings through the pilot's lane.
+    const side = pilot.x < e.x ? 1 : -1, passes = more > 1 ? [-1, 1] : [side];
+    for (const from of passes) s.beams.push({ owner: e.id, angle: Math.PI / 2 - from * 1.15, t: 0, warn: 1.05, fire: 2.1, spin: from * (passes.length > 1 ? .42 : 1.05), dx: 0, dy: e.radius * .5 });
+    s.events.push({ type: 'beam-charge', x: e.x, y: e.y + e.radius * .5 });
+  } else if (id === 'rain') {
+    const lanes = Math.floor(s.width / 62), open = clamp(Math.floor((pilot.x + rand(-260, 260)) / 62), 1, lanes - 2);
+    for (let row = 0; row < 1 + (more > 0); row++) for (let i = row; i < lanes; i += 2) {
+      if (Math.abs(i - open) <= 1) continue;
+      hostileShot(s, e, Math.PI / 2, speed * 1.1, 5, { x: (i + .5) * 62, y: -20 - row * 110 });
+    }
+  } else if (id === 'mines') {
+    for (let i = 0; i < 5 + more; i++) {
+      const mine = spawnEnemy(s, 0, s.width * (i + .5) / (5 + more), e.y + e.radius * .6 + (i % 2) * 46);
+      applyRole(mine, 'mine', { driftX: rand(-20, 20) }); mine.wave = ENCOUNTER_WAVE; mine.ai = 'drift'; mine.speed = mine.vy = 78;
+    }
+  } else if (id === 'rocks') {
+    for (let i = 0; i < 6 + more * 2; i++) {
+      const rock = spawnEnemy(s, 0, s.width * (i + rand(.2, .8)) / (6 + more * 2), -60 - rand(0, 260));
+      applyRole(rock, 'meteor', { radius: rand(19, 30), speed: rand(190, 270), driftX: rand(-30, 30), spinRate: rand(-1.6, 1.6), variant: i % 5 }); rock.wave = ENCOUNTER_WAVE; rock.ai = 'drift';
+      rock.meteorWorld = environmentIndex(s.level);
+    }
+  } else if (id === 'bombs') {
+    for (let i = 0; i < 4 + more; i++) {
+      dropBomb(s, e, null);
+      const bomb = s.bullets.at(-1);
+      if (bomb.fuse !== undefined) { bomb.vx = (i - (3 + more) / 2) * 105; bomb.fuse = 1.3 + i * .16; }
+    }
+  } else if (id === 'lunge') {
+    e.lunge = 1.9;
+    for (let i = 0; i < 10; i++) hostileShot(s, e, -Math.PI / 2 + (i - 4.5) * .34, speed * .8, 6);
+  }
+}
+
 function enemyFire(s, e) {
   const target = nearestPilot(s, e);
   if (!target) return;
@@ -973,6 +1202,21 @@ function enemyFire(s, e) {
   const speed = 175 + combatTier(s.level) * 7 + e.type * 4;
   if (e.role === 'bomber') {
     dropBomb(s, e, target); e.fire = 2.1; return;
+  } else if (e.role === 'tank') {
+    lobFlak(s, e, target); e.fire = 2.6; return;
+  } else if (e.role === 'deckgun') {
+    for (const side of [-1, 1]) hostileShot(s, e, aimed, speed * 1.1, 5, { x: e.x + Math.cos(aimed + side) * 22, y: e.y + Math.sin(aimed + side) * 22 });
+    e.fire = 2.2; return;
+  } else if (e.role === 'reactor') {
+    for (let i = 0; i < 12; i++) hostileShot(s, e, aimed + (i + .5) * TAU / 12, speed * .8, 5);
+    e.fire = 3.4; return;
+  } else if (e.role === 'rival') {
+    rivalVolley(s, e, aimed, speed, (angle, pace, radius, options) => {
+      const before = s.bullets.length;
+      hostileShot(s, e, angle, pace, radius);
+      if (options && s.bullets.length > before) Object.assign(s.bullets.at(-1), { variant: 2, color: '#ff5d8f' }, options);
+    });
+    return;
   } else if (e.role === 'ace') {
     // Tight aimed triple with two wide sentinels; quicker than any regular hull.
     for (let i = -1; i <= 1; i++) hostileShot(s, e, aimed + i * .11, speed * 1.15, 5);
@@ -984,7 +1228,7 @@ function enemyFire(s, e) {
   }
   if (e.boss) {
     const phase = e.hp / e.maxHp < .3 ? 2 : e.hp / e.maxHp < .65 ? 1 : 0;
-    if (phase > e.phase) { e.phase = phase; s.events.push({ type: 'phase', x: e.x, y: e.y }); }
+    if (phase > e.phase) { e.phase = phase; raisePods(s, e, 2 + phase); s.events.push({ type: 'phase', x: e.x, y: e.y }); }
     const n = phase === 2 ? 10 : phase === 1 ? 8 : 6, style = guardianStyle(s.level);
     if (style === 'spiral') {
       // Two short fans on opposite arms; the arms turn between volleys.
@@ -1026,7 +1270,11 @@ function enemyFire(s, e) {
 export const GRAZE_RANGE = 22, GRAZE_ENERGY = 3, GRAZE_SCORE = 20;
 function graze(s, p, b, energy) {
   b.grazed = true;
+  const capacitor = perkRank(s, 'capacitor');
   p.fireEnergy = Math.min(energy, p.fireEnergy + GRAZE_ENERGY);
+  if (capacitor && p.shield > 0) p.shield = Math.min(p.maxShield, p.shield + 2 * capacitor);
+  if (p.overdrive > 0 && perkRank(s, 'perpetual')) p.overdrive = Math.min(overdriveTime(s), p.overdrive + .3);
+  addCharge(s, p, CHARGE_GRAZE * frameInfo(s.frame).graze * (1 + .5 * capacitor));
   if (p.fireEnergyLocked && p.fireEnergy >= SECONDARY_RESTART_ENERGY) p.fireEnergyLocked = false;
   const score = Math.round(GRAZE_SCORE * (1 + combatTier(s.level) * .15) * cycleScale(s.level, .3));
   s.score += score;
@@ -1041,8 +1289,9 @@ export const KINETIC_BLEED = .3;
 // longer reboot than an ordinary hit before it recharges.
 export const SHIELD_BREAK_DELAY = .5, SHIELD_COLLAPSE_RADIUS = 140;
 
-function collapseShield(s, p) {
-  const cancels = [], reach = SHIELD_COLLAPSE_RADIUS * SHIELD_COLLAPSE_RADIUS;
+/** Burn every hostile round within reach; returns up to 24 places for the sparks. */
+function clearRounds(s, p, radius) {
+  const cancels = [], reach = radius * radius;
   // Mark rounds spent rather than filtering: the bullet loop may be iterating.
   for (const b of s.bullets) {
     if (b.team >= 0 || b.life <= 0) continue;
@@ -1051,12 +1300,17 @@ function collapseShield(s, p) {
     b.life = 0; s.hostileCount = Math.max(0, (s.hostileCount || 0) - 1);
     if (cancels.length < 24) cancels.push([Math.round(b.x), Math.round(b.y)]);
   }
+  return cancels;
+}
+function collapseShield(s, p) {
+  const cancels = clearRounds(s, p, SHIELD_COLLAPSE_RADIUS);
   p.lastHit = s.time + SHIELD_BREAK_DELAY;
   s.events.push({ type: 'shield-break', x: p.x, y: p.y, size: SHIELD_COLLAPSE_RADIUS, cancels });
 }
 
-export function hurtPlayer(s, p, damage, kind = 'energy') {
-  if (!p.alive || p.hurt > 0 || p.invulnerableTime > 0 || p.guard > 0) return;
+/** `from` is whatever struck, so the shield can flare on that side. */
+export function hurtPlayer(s, p, damage, kind = 'energy', from = null) {
+  if (!p.alive || p.hurt > 0 || p.invulnerableTime > 0 || p.guard > 0 || p.phase > 0) return;
   const bleed = kind === 'kinetic' ? damage * KINETIC_BLEED : 0, shielded = p.shield > 0;
   const absorbed = Math.min(p.shield, damage - bleed), hull = damage - absorbed;
   p.shield -= absorbed;
@@ -1065,10 +1319,19 @@ export function hurtPlayer(s, p, damage, kind = 'energy') {
   // A rebooting shield keeps its later restart time.
   p.lastHit = Math.max(s.time, p.lastHit ?? -10);
   resetCombo(s, true);
-  s.events.push({ type: 'hit', x: p.x, y: p.y, shield: absorbed > 0, hull: hull > 0, kinetic: bleed > 0 });
+  s.events.push({ type: 'hit', x: p.x, y: p.y, shield: absorbed > 0, hull: hull > 0, kinetic: bleed > 0, angle: from ? Math.atan2(from.y - p.y, from.x - p.x) : null });
   if (hull > 0 && s.stats) s.stats.hullHits = (s.stats.hullHits || 0) + 1;
+  const mirror = perkRank(s, 'mirror');
+  if (shielded && mirror) for (let i = 0; i < mirror; i++) launchSeeker(s, p, -Math.PI / 2 + (i - (mirror - 1) / 2) * .5, 'pulse', 2);
   if (shielded && p.shield <= 0 && p.hull > 0) collapseShield(s, p);
+  if (p.hull <= 0 && perkRank(s, 'reserve') && !p.reserveUsed) {
+    p.reserveUsed = true; p.hull = p.maxHull * .3; p.guard = Math.max(p.guard || 0, 1.5);
+    collapseShield(s, p);
+    s.events.push({ type: 'reserve', x: p.x, y: p.y });
+    return;
+  }
   if (p.hull <= 0) {
+    p.overdrive = 0; p.dash = 0; p.phase = 0;
     p.alive = false; p.rapidFireTime = 0; p.invulnerableTime = 0;
     if (s.stats) s.stats.lost = (s.stats.lost || 0) + 1;
     // Losing a ship costs two power levels and one wing drone.
@@ -1085,7 +1348,7 @@ export function hurtPlayer(s, p, damage, kind = 'energy') {
 }
 
 function respawn(s, p) {
-  const stats = shipStats(s.upgrades), x = s.width * .5, y = s.height * .8;
+  const stats = flightStats(s), x = s.width * .5, y = s.height * .8;
   s.lives--;
   Object.assign(p, { alive: true, hull: stats.hull, shield: stats.shield, maxHull: stats.hull, maxShield: stats.shield, x, y, px: x, py: y, vx: 0, vy: 0, blastVx: 0, blastVy: 0,
     hurt: 0, guard: RESPAWN_GUARD, fire: .2, fireEnergy: stats.energy, fireEnergyDelay: 0, fireEnergyLocked: false, shieldFireDelay: 0, bombs: Math.max(p.bombs || 0, 2), lastHit: s.time });
@@ -1105,7 +1368,7 @@ function detonateNova(s, p) {
     s.bullets[retained++] = b;
   }
   s.bullets.length = retained; s.hostileCount = 0; s.beams.length = 0;
-  const damage = (120 + combatTier(s.level) * 26 + s.upgrades.weapon * 16) * cycleScale(s.level, .22);
+  const damage = (120 + combatTier(s.level) * 26 + s.upgrades.weapon * 16) * cycleScale(s.level, .22) * (1 + .35 * perkRank(s, 'nova')) * frameInfo(s.frame).nova;
   for (const e of s.enemies) {
     if (e.dead || isDormant(e) || e.y < -e.radius || e.y > s.height + e.radius || e.x < -e.radius || e.x > s.width + e.radius) continue;
     if (e.boss) { if (!e.vulnerable) continue; e.hp -= Math.min(damage * 3, e.maxHp * .05); }
@@ -1149,8 +1412,41 @@ function breakFormation(s, formation, leader) {
   s.events.push({ type: 'formation-broken', x: leader.x, y: leader.y, bonus, label: formation.label });
 }
 
+// What a kill feeds besides the score: the Overdrive meter and hull perks.
+function rewardKill(s, e, cause) {
+  const pilot = s.players[0];
+  if (cause === 'clear' || !pilot) return;
+  addCharge(s, pilot, CHARGE_KILL * (HAZARD_ROLES.has(e.role) ? .3 : 1 + e.type * .15));
+  const nanites = perkRank(s, 'nanites'), volatile = perkRank(s, 'volatile');
+  if (nanites && pilot.alive) pilot.hull = Math.min(pilot.maxHull, pilot.hull + .8 * nanites);
+  if (pilot.alive && perkRank(s, 'recycler')) pilot.shield = Math.min(pilot.maxShield, pilot.shield + 2);
+  // A blast kill never starts another blast, so a hive cannot unravel at once.
+  if (!volatile || cause === 'volatile') return;
+  shockwave(s, e, 80 + volatile * 18 + e.radius, 10 * volatile, '#ffb36b');
+}
+// Damage follows the sector like every other gun; guardians shrug it off.
+function shockwave(s, source, reach, power, color) {
+  const damage = power * (1 + combatTier(s.level) * .3) * cycleScale(s.level, .22);
+  for (const other of s.enemies) {
+    if (other === source || other.dead || other.boss || isDormant(other) || distance(other, source) > reach) continue;
+    damageEnemy(s, other, damage); other.hurt = .09;
+    if (other.hp <= 0) killEnemy(s, other, 'volatile');
+  }
+  s.events.push({ type: 'blast', x: source.x, y: source.y, size: reach * .45, color });
+}
+
+/** The armor of the last guardian falls away; the arena clears while the core wakes. */
+function bareCore(s, e) {
+  e.form = BARE_CORE; e.radius = CORE_RADIUS; e.maxHp *= CORE_HULL; e.hp = e.maxHp; e.phase = 0;
+  e.weakPoints = makeWeakPoints(e.maxHp, e.radius); e.vulnerable = false; e.windowClock = 2.4;
+  e.fire = 2.2; e.signature = 3.6; e.signatureWarned = false; e.lunge = 0; e.launch = 9;
+  s.bullets = s.bullets.filter(b => b.team !== -1); s.beams.length = 0;
+  for (const pod of s.enemies) if (pod.role === 'pod') pod.gone = true;
+  s.events.push({ type: 'core', x: e.x, y: e.y });
+}
 export function killEnemy(s, e, cause = 'shot') {
   if (e.dead) return;
+  if (e.form === HIDES_CORE) { bareCore(s, e); return; }
   e.dead = true;
   const chain = s.comboTime > 0 ? s.combo + 1 : 1;
   s.kills++; s.totalKills++; s.combo = chain; s.comboTime = Math.min(5.2, 3 + comboTier(chain) * .55);
@@ -1162,14 +1458,15 @@ export function killEnemy(s, e, cause = 'shot') {
   const reward = Math.round((ENEMY_TYPES[e.type].score || 100) * roleScoreScale(e) * (1 + combatTier(s.level) * .15) * cycleScale(s.level, .3)) * (diving ? 2 : 1);
   s.score += reward * multiplier;
   // Salvage grows more gently than score so late sectors do not flood the shop.
-  s.credits += Math.round((ENEMY_TYPES[e.type].score || 100) * roleCreditScale(e) * (diving ? 2 : 1) * .09 * (1 + combatTier(s.level) * .06) * cycleScale(s.level, .3));
+  s.credits += Math.round((ENEMY_TYPES[e.type].score || 100) * roleCreditScale(e) * (diving ? 2 : 1) * .09 * (1 + combatTier(s.level) * .06) * cycleScale(s.level, .3) * (1 + .12 * perkRank(s, 'salvage')));
+  rewardKill(s, e, cause);
   if (diving && s.stats) s.stats.dives++;
   if (s.stats) {
-    if (e.role === 'ace') s.stats.aces = (s.stats.aces || 0) + 1;
+    if (e.role === 'ace' || e.role === 'rival') s.stats.aces = (s.stats.aces || 0) + 1;
     if (e.role === 'convoy') s.stats.convoys = (s.stats.convoys || 0) + 1;
     if (HAZARD_ROLES.has(e.role) && cause !== 'ram') s.stats.hazards = (s.stats.hazards || 0) + 1;
   }
-  s.events.push({ type: 'explosion', x: e.x, y: e.y, size: e.radius * 1.3 * s.comboBlast, boss: e.boss, value: reward * multiplier, shipType: e.type, blast: s.comboBlast, dive: diving, midboss: e.role === 'midboss', cause,
+  s.events.push({ type: 'explosion', x: e.x, y: e.y, size: e.radius * 1.3 * s.comboBlast, boss: e.boss, value: reward * multiplier, shipType: e.type, blast: s.comboBlast, dive: diving, midboss: e.role === 'midboss', role: e.role, cause,
     vx: (e.vx || 0) + (e.blastVx || 0), vy: (e.vy || 0) + (e.blastVy || 0) });
   if (chain >= 2) s.events.push({ type: 'combo', x: e.x, y: e.y, combo: chain, label: s.comboLabel, damageBoost: s.comboDamage, blastBoost: s.comboBlast, time: s.comboTime });
   if (e.challenge && s.challenge) s.challenge.hits++;
@@ -1179,12 +1476,21 @@ export function killEnemy(s, e, cause = 'shot') {
   }
   if (e.role === 'splitter' && cause !== 'clear') splitEnemy(s, e);
   if (e.formation && formationLeader(e.formation.kind, e.formationIndex) && !s.bossDefeated) breakFormation(s, e.formation, e);
+  if (e.role === 'deckgun' && cause !== 'reactor') {
+    const reactor = s.enemies.find(other => other.role === 'reactor' && !other.dead);
+    if (reactor) reactor.hp = Math.max(1, reactor.hp - reactor.maxHp * .09);
+  } else if (e.role === 'reactor') {
+    for (const gun of s.enemies) if (gun.role === 'deckgun' && !gun.dead) killEnemy(s, gun, 'reactor');
+    s.pickups.push({ x: e.x - 40, y: e.y, age: 0, kind: 'power', value: 0 }, { x: e.x + 40, y: e.y, age: 0, kind: 'bomb', value: 0 },
+      { x: e.x, y: e.y + 40, age: 0, kind: 'credit', value: Math.round(400 * cycleScale(s.level, .3)) });
+  }
+  if (e.role === 'carrier') s.pickups.push({ x: e.x, y: e.y, age: 0, kind: 'power', value: 0 });
   if (e.role === 'convoy') s.pickups.push({ x: e.x, y: e.y, age: 0, kind: 'credit', value: Math.round(110 * cycleScale(s.level, .3)) });
-  if (e.role === 'ace') {
+  if (e.role === 'ace' || e.role === 'rival') {
     const pilot = s.players[0];
     s.pickups.push({ x: e.x - 34, y: e.y, age: 0, kind: 'power', value: 0 }, { x: e.x + 34, y: e.y, age: 0, kind: (pilot?.bombs || 0) < MAX_BOMBS ? 'bomb' : 'repair', value: 0 },
       { x: e.x, y: e.y + 30, age: 0, kind: 'credit', value: Math.round(260 * cycleScale(s.level, .3)) });
-    s.events.push({ type: 'ace-down', x: e.x, y: e.y, aceName: e.aceName });
+    s.events.push({ type: 'ace-down', x: e.x, y: e.y, aceName: e.aceName, rival: e.role === 'rival' });
   }
   if (e.captive) {
     // Rescue: the captured drone flies home and rejoins the wing.
@@ -1274,8 +1580,13 @@ function finishSector(s) {
   for (const objective of s.director?.objectives || []) if (!objective.done && objectiveMet(s, objective)) completeObjective(s, objective);
   const rank = sectorRank(s), rankBonus = Math.round(bonus * RANK_BONUS[rank.grade]);
   s.credits += bonus + rankBonus; s.score += Math.round(2500 * (combatTier(s.level) + 1) * rewardScale);
-  s.status = 'hangar';
-  s.events.push({ type: s.status, bonus: bonus + rankBonus, rank: rank.grade, rankBonus });
+  if (s.gauntlet) s.gauntlet.time += s.time;
+  if (s.daily || (s.gauntlet && s.level + 1 >= GAUNTLET_GUARDIANS)) { s.status = 'victory'; s.events.push({ type: 'victory' }); return; }
+  const contractPay = Math.round(bonus * (contractInfo(s.contract)?.pay || 0));
+  const contract = s.contract;
+  s.credits += contractPay; s.contract = null;
+  s.status = 'hangar'; s.draft = draftPerks(s); s.offers = s.gauntlet ? [] : offerContracts(s);
+  s.events.push({ type: s.status, bonus: bonus + rankBonus + contractPay, rank: rank.grade, rankBonus, contract });
 }
 
 /** Restart a lost flight at its checkpoint; objectives already paid stay paid. */
@@ -1331,7 +1642,7 @@ function updateCaptor(s, e, dt, pilot) {
     return;
   }
   if (e.capState !== 2 || !pilot) return;
-  if (!tractorReach(e, pilot.x, pilot.y) || pilot.guard > 0 || pilot.invulnerableTime > 0) { e.capGrip = Math.max(0, (e.capGrip || 0) - dt); return; }
+  if (!tractorReach(e, pilot.x, pilot.y) || pilot.guard > 0 || pilot.phase > 0 || pilot.invulnerableTime > 0) { e.capGrip = Math.max(0, (e.capGrip || 0) - dt); return; }
   if ((pilot.drones || 0) > 0) {
     e.capGrip = (e.capGrip || 0) + dt;
     if (e.capGrip >= .35) {
@@ -1345,10 +1656,78 @@ function updateCaptor(s, e, dt, pilot) {
   const drain = difficultyProfile(s.difficulty).damage;
   pilot.shield = Math.max(0, pilot.shield - 26 * dt * drain); pilot.fireEnergy = Math.max(0, pilot.fireEnergy - 34 * dt * drain);
   pilot.fireEnergyDelay = Math.max(pilot.fireEnergyDelay, .5);
-  if (pilot.fireEnergy < SECONDARY_ENERGY_COST) pilot.fireEnergyLocked = true;
+  if (pilot.fireEnergy < secondaryById.get(s.secondary).energyCost) pilot.fireEnergyLocked = true;
   pilot.lastHit = Math.max(s.time, pilot.lastHit ?? -10);
   pilot.blastVy = Math.max(-MAX_BLAST_SPEED, (pilot.blastVy || 0) - 520 * dt);
   pilot.blastVx = clamp((pilot.blastVx || 0) + Math.sign(e.x - pilot.x) * 240 * dt, -MAX_BLAST_SPEED, MAX_BLAST_SPEED);
+}
+
+function dashBlast(s, p) {
+  const wake = perkRank(s, 'wake'), comet = perkRank(s, 'comet'), reach = 110 + wake * 20;
+  if (comet) clearRounds(s, p, reach);
+  shockwave(s, p, reach, 14 * wake * (1 + comet), comet ? '#ffe08a' : '#9cfff0');
+}
+
+// Both moves trigger on a fresh press only, like nova charges.
+function updateManeuvers(s, p, controls, x, y, dt) {
+  p.phase = Math.max(0, (p.phase || 0) - dt); p.dashWait = Math.max(0, (p.dashWait || 0) - dt);
+  if (controls.dash && !p.dashHeld && !(p.dashWait > 0)) {
+    const length = Math.hypot(x, y);
+    p.dashX = length ? x / length : 0; p.dashY = length ? y / length : -1;
+    p.vx = p.dashX * DASH_SPEED; p.vy = p.dashY * DASH_SPEED; p.blastVx = p.blastVy = 0;
+    p.dash = DASH_TIME; p.phase = DASH_PHASE; p.dashWait = dashCooldown(s);
+    s.events.push({ type: 'dash', x: p.x, y: p.y, dx: p.dashX, dy: p.dashY });
+  }
+  p.dashHeld = !!controls.dash;
+  if (p.overdrive > 0) {
+    p.overdrive = Math.max(0, p.overdrive - dt); p.charge = OVERDRIVE_FULL * p.overdrive / overdriveTime(s);
+    if (!p.overdrive) s.events.push({ type: 'overdrive-end', x: p.x, y: p.y });
+  } else if (controls.overdrive && !p.overdriveHeld && p.charge >= OVERDRIVE_FULL) {
+    p.overdrive = overdriveTime(s);
+    s.events.push({ type: 'overdrive', x: p.x, y: p.y });
+  }
+  p.overdriveHeld = !!controls.overdrive;
+  const rack = perkRank(s, 'rack');
+  p.rack = Math.max(0, (p.rack || 0) - dt);
+  if (rack && controls.fire && !p.rack) {
+    p.rack = [4, 2.8, 1.8][rack - 1];
+    for (const side of [-1, 1]) launchSeeker(s, p, -Math.PI / 2 + side * .7, 'seeker', 1.5, perkRank(s, 'cluster') ? { splash: 95, splashFactor: .7 } : null);
+  }
+  const defence = perkRank(s, 'interceptor');
+  if (!defence) return;
+  p.defence = Math.max(0, (p.defence || 0) - dt);
+  if (p.defence > 0) return;
+  let threat = null, nearest = 175 * 175;
+  for (const b of s.bullets) {
+    if (b.team >= 0 || b.life <= 0) continue;
+    const squared = (b.x - p.x) ** 2 + (b.y - p.y) ** 2;
+    if (squared < nearest) { nearest = squared; threat = b; }
+  }
+  if (!threat) return;
+  threat.life = 0; p.defence = [3.2, 2.3, 1.5][defence - 1];
+  if (perkRank(s, 'aegis')) launchSeeker(s, p, Math.atan2(threat.y - p.y, threat.x - p.x), 'pulse', 2.5);
+  s.events.push({ type: 'arc', x: p.x, y: p.y - 12, toX: threat.x, toY: threat.y, size: 6, color: '#ddffed' });
+}
+
+function updateStrikes(s, dt, pilot) {
+  const volley = scheduleStrikes(s, dt, pilot);
+  if (volley) {
+    s.strikes.push(...volley);
+    s.events.push({ type: 'strike-warning', kind: volley[0].kind, name: strikesFor(s.level, s.contract).name, first: s.strikeCount === 1, x: volley[0].x, y: volley[0].y });
+  }
+  if (!s.strikes?.length) return;
+  for (const strike of s.strikes) {
+    strike.time -= dt;
+    if (strike.time > 0) continue;
+    s.events.push({ type: 'strike', kind: strike.kind, x: strike.x, y: strike.y, size: STRIKE_RADIUS });
+    for (const p of s.players) if (distance(p, strike) < STRIKE_RADIUS) hurtPlayer(s, p, 26 * difficultyProfile(s.difficulty).damage);
+    for (const enemy of s.enemies) {
+      if (enemy.dead || enemy.boss || isDormant(enemy) || distance(enemy, strike) >= STRIKE_RADIUS + enemy.radius * .5) continue;
+      damageEnemy(s, enemy, Math.max(40, enemy.maxHp * .5)); enemy.hurt = .1;
+      if (enemy.hp <= 0) killEnemy(s, enemy);
+    }
+  }
+  s.strikes = s.strikes.filter(strike => strike.time > 0);
 }
 
 export function update(s, dt, input = [], environmentHit = null) {
@@ -1361,7 +1740,7 @@ export function update(s, dt, input = [], environmentHit = null) {
     s.comboTime -= dt;
     if (s.comboTime <= 0) resetCombo(s, true);
   }
-  const stats = shipStats(s.upgrades);
+  const stats = flightStats(s);
   for (const p of s.players) {
     p.px = p.x; p.py = p.y;
     p.hurt = Math.max(0, p.hurt - dt);
@@ -1372,7 +1751,10 @@ export function update(s, dt, input = [], environmentHit = null) {
     const controls = input[p.id] || {}, x = controls.x || 0, y = controls.y || 0;
     const norm = Math.max(1, Math.hypot(x, y));
     p.mass = stats.mass;
-    accelerate(p, x / norm * PLAYER_SPEED, y / norm * PLAYER_SPEED, (x || y ? .095 : .13) * p.mass, dt);
+    updateManeuvers(s, p, controls, x, y, dt);
+    if (p.dash > 0) { p.x += p.vx * dt; p.y += p.vy * dt; p.dash = Math.max(0, p.dash - dt); if (!p.dash) { p.vx = p.dashX * stats.speed; p.vy = p.dashY * stats.speed; if (perkRank(s, 'wake')) dashBlast(s, p); } }
+    else accelerate(p, x / norm * stats.speed, y / norm * stats.speed, (x || y ? .095 : .13) * p.mass, dt);
+    p.x += windAt(s) * GALE_DRIFT * dt;
     confinePilot(s, p);
     const thrustResponse = 1 - Math.exp(-dt / (.085 * Math.sqrt(p.mass)));
     p.thrust += (.9 + Math.hypot(x, y) / norm * .28 + Math.max(0, -y / norm) * .43 - p.thrust) * thrustResponse;
@@ -1386,20 +1768,21 @@ export function update(s, dt, input = [], environmentHit = null) {
     p.fireEnergy = Math.min(stats.energy, p.fireEnergy + stats.energyRecharge * rechargeTime);
     if (p.fireEnergyLocked && p.fireEnergy >= SECONDARY_RESTART_ENERGY) p.fireEnergyLocked = false;
     // Nova charges trigger on a fresh press only.
-    if (controls.bomb && !p.bombHeld && p.bombs > 0) detonateNova(s, p);
+    if (controls.bomb && !p.bombHeld && p.bombs > 0 && s.contract !== 'silent') detonateNova(s, p);
     if (p.bombHeld !== undefined || controls.bomb) p.bombHeld = !!controls.bomb;
-    const fireWasCooling = p.fire > 0;
+    const fireWasCooling = p.fire > 0, secondaryCost = secondaryById.get(s.secondary).energyCost;
+    if (p.beam) p.beam = Math.max(0, p.beam - dt);
     p.fire -= dt;
     const remainder = fireWasCooling ? Math.min(0, p.fire) : 0;
     if (p.fire <= 0) {
-      if (controls.secondary && !p.fireEnergyLocked && p.fireEnergy >= SECONDARY_ENERGY_COST) {
-        p.fireEnergy -= SECONDARY_ENERGY_COST;
+      if (controls.secondary && !p.fireEnergyLocked && p.fireEnergy >= secondaryCost) {
+        p.fireEnergy -= secondaryCost;
         p.fireEnergyDelay = stats.energyDelay;
         // Recharge enough for a useful burst instead of stuttering one shot
         // every time the meter reaches its minimum cost.
-        if (p.fireEnergy < SECONDARY_ENERGY_COST) p.fireEnergyLocked = true;
-        shoot(s, p, 'plasma', remainder);
-      } else if (controls.fire) shoot(s, p, 'pulse', remainder);
+        if (p.fireEnergy < secondaryCost) p.fireEnergyLocked = true;
+        shoot(s, p, s.secondary, remainder, environmentHit);
+      } else if (controls.fire) shoot(s, p, 'pulse', remainder, environmentHit);
     }
     // Integrate only the eligible portion of the tick, splitting at the hit
     // cooldown and weapon-load boundaries. A shot this tick immediately diverts
@@ -1416,10 +1799,19 @@ export function update(s, dt, input = [], environmentHit = null) {
   }
   const pilot = s.players.find(p => p.alive) || null;
   if (!s.bossSpawned && s.director) {
-    if (updateDirector(s, dt, spawnEnemy, spawnFormation, pilot)) spawnEnemy(s, 9, s.width / 2, -160);
+    if (updateDirector(s, dt, spawnEnemy, spawnFormation, pilot)) {
+      const guardian = spawnEnemy(s, 9, s.width / 2, -160);
+      if (environmentIndex(s.level) === CORE_WORLD) guardian.form = HIDES_CORE;
+    }
   }
   if (s.challenge && !s.challenge.done) updateChallenge(s, dt);
-  updateFormationAnchors(s, dt);
+  // Overdrive slows everything hostile while the pilot keeps full speed.
+  const hostileDt = pilot?.overdrive > 0 ? dt * OVERDRIVE_SLOW : dt;
+  updateFormationAnchors(s, hostileDt);
+  updateStrikes(s, hostileDt, pilot);
+  updateEscort(s, hostileDt, spawnEnemy);
+  updateGates(s, dt, pilot, amount => addCharge(s, pilot, amount));
+  if (s.gale > 0) s.gale = Math.max(0, s.gale - dt);
   // Count once per step, then reserve each shot as it is emitted. Dense boss
   // volleys no longer rescan the entire projectile array for every round.
   s.hostileCount = 0;
@@ -1429,14 +1821,14 @@ export function update(s, dt, input = [], environmentHit = null) {
     e.px = e.x; e.py = e.y;
     if (e.ai === 'entry' && e.pathD < 0) {
       // Queued conga-line ships wait offscreen until their turn.
-      e.pathD += e.pathSpeed * dt;
+      e.pathD += e.pathSpeed * hostileDt;
       if (e.pathD < 0) continue;
-      e.pathD -= e.pathSpeed * dt;
+      e.pathD -= e.pathSpeed * hostileDt;
     }
-    e.age += dt; e.hurt = Math.max(0, e.hurt - dt); e.warning = Math.max(0, e.warning - dt);
+    e.age += hostileDt; e.hurt = Math.max(0, e.hurt - hostileDt); e.warning = Math.max(0, e.warning - hostileDt);
     if (e.boss && e.phase >= 1 && !s.bossDefeated && pilot) {
       // An enraged guardian launches pairs of interceptors that dive at the pilot.
-      e.launch = (e.launch ?? 2.5) - dt;
+      e.launch = (e.launch ?? 2.5) - hostileDt;
       if (e.launch <= 0) {
         for (const side of [-1, 1]) {
           const interceptor = spawnEnemy(s, 0, e.x + side * e.radius * .7, e.y + e.radius * .3);
@@ -1446,24 +1838,51 @@ export function update(s, dt, input = [], environmentHit = null) {
         e.launch = Math.max(3.5, 7.5 - e.phase * 1.5 - combatTier(s.level) * .2);
       }
     }
+    if (e.boss && pilot && !s.bossDefeated && e.y > 60) {
+      const cue = advanceSignature(e, hostileDt);
+      if (cue === 'warn') s.events.push({ type: 'signature-warning', x: e.x, y: e.y, ...SIGNATURES[chooseSignature(e, environmentIndex(s.level))] });
+      else if (cue === 'fire') fireSignature(s, e, SIGNATURES[e.signatureIndex ?? environmentIndex(s.level)].id, pilot);
+    }
     if (e.boss) {
-      e.windowClock -= dt;
+      e.windowClock -= hostileDt;
       if (e.windowClock <= 0) {
         e.vulnerable = !e.vulnerable; e.windowCount++;
         e.windowClock = e.vulnerable ? 4.4 : 1.3;
         s.events.push({ type: e.vulnerable ? 'boss-open' : 'boss-close', x: e.x, y: e.y, time: e.windowClock, openCount: e.windowCount });
       }
     }
-    const response = .07 + Math.sqrt(e.mass) * .09, midpoint = e.age - dt * .5;
-    if (e.role) { updateRole(s, e, dt); if (e.gone) continue; }
+    const response = .07 + Math.sqrt(e.mass) * .09, midpoint = e.age - hostileDt * .5;
+    if (e.role) { updateRole(s, e, hostileDt); if (e.gone) continue; }
     if (e.ai && e.ai !== 'drift') {
-      steerScripted(s, e, dt, pilot);
+      steerScripted(s, e, hostileDt, pilot);
       if (e.gone) continue;
+    } else if (e.role === 'tank') {
+      // Tanks drive on the terrain: its scroll carries them, at full speed even in Overdrive.
+      e.vx = 0; e.vy = s.scrollSpeed + 16; e.y += e.vy * dt;
+    } else if (e.role === 'rival') {
+      steerRival(s, e, hostileDt, pilot);
+    } else if (e.role === 'raider') {
+      steerRaider(s, e, hostileDt);
+    } else if (e.role === 'pod') {
+      const guardian = s.enemies.find(other => other.boss && !other.dead);
+      if (!guardian) { e.gone = true; continue; }
+      const angle = e.seed + e.age * 1.15, reach = guardian.radius * 1.95 * Math.min(1, .3 + e.age);
+      e.x = guardian.x + Math.cos(angle) * reach; e.y = guardian.y + Math.sin(angle) * reach * .86; e.vx = e.x - e.px; e.vy = e.y - e.py;
+    } else if (e.role === 'reactor') {
+      e.vx = Math.cos(e.age * .3) * 16; e.vy = DREADNOUGHT_SPEED; e.x += e.vx * hostileDt; e.y += e.vy * hostileDt;
+    } else if (e.role === 'deckgun') {
+      // The reactor comes first in the list, so its guns follow without lag.
+      const reactor = s.enemies.find(other => other.role === 'reactor' && !other.dead), [dx, dy] = DREADNOUGHT_GUNS[e.mount];
+      if (!reactor) { e.gone = true; continue; }
+      e.vx = reactor.vx; e.vy = reactor.vy; e.x = reactor.x + dx; e.y = reactor.y + dy;
     } else {
       let targetX, targetY = e.speed;
       if (e.boss) {
-        targetX = Math.cos(midpoint * .48) * Math.min(235, s.width * .24) * .48;
+        const pace = e.form === BARE_CORE ? .95 : .48;
+        targetX = Math.cos(midpoint * pace) * Math.min(235, s.width * .24) * pace;
         targetY = (155 - e.y) * .7;
+        // A ramming run holds its lane, dives past the middle and returns.
+        if (e.lunge > 0) { e.lunge -= hostileDt; targetX = 0; targetY = e.lunge > 1.1 ? 520 : (155 - e.y) * .9; }
       } else if (HAZARD_ROLES.has(e.role)) {
         // Hazards tumble straight down with a fixed sideways drift.
         targetX = e.driftX || 0;
@@ -1478,12 +1897,12 @@ export function update(s, dt, input = [], environmentHit = null) {
           if (pattern === 2) targetX = Math.sin(midpoint * frequency + e.seed) * 35;
         }
       }
-      accelerate(e, targetX, targetY, response, dt);
+      accelerate(e, targetX, targetY, response, hostileDt);
       if (!e.formation?.entry) constrain(e, e.radius, s.width - e.radius, -Infinity, e.boss ? s.height * .56 : Infinity);
     }
-    const thrustResponse = 1 - Math.exp(-dt / response);
+    const thrustResponse = 1 - Math.exp(-hostileDt / response);
     e.thrust += (.82 + Math.abs(e.vx) / 180 + Math.max(0, e.vy - e.speed) / 190 - e.thrust) * thrustResponse;
-    if (e.ai === 'captor') updateCaptor(s, e, dt, pilot);
+    if (e.ai === 'captor') updateCaptor(s, e, hostileDt, pilot);
     const target = e.noFire || s.bossDefeated ? null : pilot;
     if (target && e.ai === 'dive' && e.type !== 0 && e.diveT > DIVE_LOOP * .55 && (e.diveFired || 0) < 3 && e.y < target.y - 140) {
       // Divers open fire from the top of their loop, then twice more on the way down.
@@ -1502,7 +1921,7 @@ export function update(s, dt, input = [], environmentHit = null) {
     if (volleys) {
       const formation = e.formation, geometry = formation?.entry && formationGeometry.get(formation);
       const ready = !geometry || (formation.age * (formation.motionSpeed || 1) >= geometry.entryTime && e.x >= e.radius && e.x <= s.width - e.radius);
-      if (ready) e.fire -= dt * difficultyProfile(s.difficulty).fireRate * (e.tacticFire || 1);
+      if (ready) e.fire -= hostileDt * difficultyProfile(s.difficulty).fireRate * (e.tacticFire || 1);
       if (ready && e.fire <= 0 && e.y > 30 && e.y < s.height * .73 && !s.bossDefeated) {
         const before = s.hostileCount;
         enemyFire(s, e);
@@ -1510,30 +1929,32 @@ export function update(s, dt, input = [], environmentHit = null) {
         if (s.hostileCount > before) s.events.push({ type: 'volley', x: e.x, y: e.y, size: e.radius, boss: e.boss });
       }
     }
-    if (e.harmless) continue;
-    for (const p of s.players) if (p.alive && distance(p, e) < p.radius + e.radius * .75) {
-      hurtPlayer(s, p, (e.boss ? 55 : roleCollisionDamage(e)) * difficultyProfile(s.difficulty).damage, 'kinetic');
+    if (e.harmless || LOW_ROLES.has(e.role)) continue;
+    for (const p of s.players) if (p.alive && !(p.phase > 0) && distance(p, e) < p.radius + e.radius * .75) {
+      hurtPlayer(s, p, (e.boss ? 55 : roleCollisionDamage(e)) * difficultyProfile(s.difficulty).damage, 'kinetic', e);
       // Light craft are destroyed by the collision; heavy hulls shrug it off.
-      if (!e.boss && e.radius < 36 && e.role !== 'midboss') killEnemy(s, e, 'ram');
+      if (!e.boss && e.radius < 36 && e.role !== 'midboss' && e.role !== 'rival') killEnemy(s, e, 'ram');
       else repel(s, p, e);
     }
   }
-  updateBeams(s, dt);
+  updateBeams(s, hostileDt);
   // Iterate the original array: a boss death can replace s.bullets while this
   // frame is resolving, and the replacement intentionally contains no hostile
   // rounds. The old iterator remains safe and is compacted below.
-  const bullets = s.bullets;
+  const bullets = s.bullets, wind = windAt(s) * GALE_SHOTS;
   for (const b of bullets) {
     if (!b || b.life <= 0) continue;
-    b.age = (b.age || 0) + dt; guideProjectile(s, b, dt);
-    b.px = b.x; b.py = b.y; b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt;
+    const step = b.team < 0 ? hostileDt : dt;
+    b.age = (b.age || 0) + step; guideProjectile(s, b, step);
+    b.px = b.x; b.py = b.y; b.x += (b.vx + wind) * step; b.y += b.vy * step; b.life -= step;
     // Calculate each segment's bounds once, then reuse for every candidate.
     b.left = Math.min(b.px, b.x); b.right = Math.max(b.px, b.x);
     b.top = Math.min(b.py, b.y); b.bottom = Math.max(b.py, b.y);
     if (b.fuse !== undefined && b.team < 0) {
-      b.fuse -= dt;
+      b.fuse -= step;
       if (b.fuse <= 0) { b.life = 0; burstBomb(s, b); continue; }
     }
+    if (b.pull) { updateWell(s, b, step); if (b.life <= 0) collapseWell(s, b, environmentHit); continue; }
     if (b.team >= 0) {
       const hitIds = b.hitIds || (b.hitIds = []);
       let target = null, result = null;
@@ -1543,21 +1964,8 @@ export function update(s, dt, input = [], environmentHit = null) {
         if (candidate) { target = e; result = candidate; break; }
       }
       if (target && result) {
-        if (!hitIds.length && !b.drone) s.stats.hits++;
-        hitIds.push(target.id);
-        if (result.blocked) {
-          b.life = 0;
-          s.events.push({ type: 'blocked', x: b.x, y: b.y, size: 8 });
-        } else {
-          const dealt = damageEnemy(s, target, result.damage, b.drone ? 'pulse' : b.kind); target.hurt = .07;
-          if (dealt > 0) s.events.push({ type: result.weak ? 'weak-hit' : 'spark', x: b.x, y: b.y, size: result.weak ? 10 : 5, boss: target.boss });
-          if (result.weak) {
-            result.weak.hp -= result.damage;
-            if (result.weak.hp <= 0 && result.weak.alive) {
-              result.weak.alive = false;
-              s.events.push({ type: 'weak-break', x: b.x, y: b.y, size: result.weak.radius * 2 });
-            }
-          }
+        if (!strikeEnemy(s, b, target, result, b.x, b.y)) b.life = 0;
+        else {
           if (b.splash) damageSplash(s, b, target);
           if (b.chain) chainDamage(s, b, target);
           if (target.hp <= 0) killEnemy(s, target);
@@ -1572,7 +1980,11 @@ export function update(s, dt, input = [], environmentHit = null) {
     } else if (!s.bossDefeated) {
       for (const p of s.players) {
         if (!p.alive) continue;
-        if (segmentHits(b, p, p.radius * .72 + b.radius)) { hurtPlayer(s, p, b.damage, b.fuse !== undefined ? 'kinetic' : 'energy'); b.life = 0; break; }
+        if (p.phase > 0) {
+          if (segmentHits(b, p, p.radius * 1.5 + b.radius)) { b.life = 0; addCharge(s, p, CHARGE_ABSORB); s.events.push({ type: 'absorb', x: b.x, y: b.y }); break; }
+          continue;
+        }
+        if (segmentHits(b, p, p.radius * .72 + b.radius)) { hurtPlayer(s, p, b.damage, b.fuse !== undefined ? 'kinetic' : 'energy', b); b.life = 0; break; }
         // Wing drones are armored escorts: they soak up stray rounds.
         const drone = p.wing?.find(item => segmentHits(b, item, 10 + b.radius));
         if (drone) { b.life = 0; s.events.push({ type: 'blocked', x: drone.x, y: drone.y - 6, size: 6, drone: true }); break; }
@@ -1590,7 +2002,7 @@ export function update(s, dt, input = [], environmentHit = null) {
   for (const e of s.enemies) {
     const leaving = e.ai === 'leave' || e.ai === 'retreat';
     const outside = leaving && (e.x < -e.radius - 180 || e.x > s.width + e.radius + 180 || e.y > s.height + e.radius + 120 || e.y < -e.radius - 150);
-    if (!e.dead && !e.gone && !outside && e.y < s.height + 140) { s.enemies[retained++] = e; continue; }
+    if (!e.dead && !e.gone && !outside && e.y < s.height + (e.role === 'reactor' ? 500 : 140)) { s.enemies[retained++] = e; continue; }
     if (e.dead) continue;
     // Escapees break their squadron's bonus; a departing captor keeps its prize.
     if (e.squad) { const squad = s.squadrons.find(item => item.id === e.squad); if (squad) squad.broken = true; }
@@ -1626,7 +2038,7 @@ export function update(s, dt, input = [], environmentHit = null) {
     if (p.lock > 0) { p.lock = Math.max(0, p.lock - dt); continue; }
     for (const player of s.players) if (player.alive) {
       const d = distance(player, p);
-      if (d < 145) { p.x += (player.x - p.x) * dt * 5; p.y += (player.y - p.y) * dt * 5; }
+      if (d < 145 + 130 * perkRank(s, 'magnet')) { p.x += (player.x - p.x) * dt * 5; p.y += (player.y - p.y) * dt * 5; }
       if (d < 28) {
         p.age = 100;
         let value;
@@ -1677,7 +2089,7 @@ export function update(s, dt, input = [], environmentHit = null) {
     } else { s.status = 'defeat'; s.events.push({ type: 'defeat' }); }
   }
   else if (s.bossDefeated && s.time - s.bossDeathTime > 3.2) {
-    if (challengeSector(s) && !s.challenge) startChallenge(s, spawnEnemy);
+    if (challengeSector(s) && !s.challenge && !s.gauntlet) startChallenge(s, spawnEnemy);
     else if (!s.challenge || (s.challenge.done && s.time - s.challenge.result > 2.6)) finishSector(s);
   }
 }

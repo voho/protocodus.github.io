@@ -28,6 +28,8 @@ async function open() {
 // The state is cleared of enemies so the frame holds only terrain, scenery, the pilot and the effects of the sector.
 const frame = () => {
   const s = tyran.state; s.enemies = []; s.bullets = []; s.events = []; tyran.fx.reset();
+  // The guardian killed on the way to the shop charges Overdrive, which the ship shows.
+  s.players[0].charge = 0;
   const first = __frameQA.render(), second = __frameQA.render();
   return { backend: first.backend, stable: first.pixels === second.pixels, pixels: first.pixels, scene: tyran.scene, world: tyran.world.index };
 };

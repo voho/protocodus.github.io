@@ -14,9 +14,12 @@
    it fades out wherever its texels shrink below a pixel, so it never
    shimmers. */
 
+import { LIVERIES } from './liveries.js';
+import { repaint } from './repaint.js';
 import * as THREE from 'three';
 import { GLTFLoader } from '../assets/vendor/GLTFLoader.js';
 import { hardpoints } from './hardpoints.js';
+import { addScars } from './scars.js';
 
 const BASE = new URL('../assets/models/', import.meta.url);
 const ROCK_FILES = [1, 2, 3, 4, 5].map(n => `asteroid_${n}.glb`);
@@ -176,6 +179,7 @@ function prepareShip(model, scene) {
       m.envMapIntensity = large ? 0.45 : 0.6;
       if (m.emissiveMap || m.emissive?.getHex()) m.emissiveIntensity = large ? 3.5 : 3;
       if (large && size > 50 && m.map) addHullDetail(m, size > 300 ? 32 : 16);
+      if (!m.userData.hooked) { m.userData.hooked = true; addScars(m); }
     }
   });
   return { model, scene, large, harrow: HARROW.has(model) };
@@ -269,28 +273,47 @@ export function createModelLibrary({ onError = null } = {}) {
 
 /* A material of one entity's own, to change as the game needs (a glow to
    drive, a turret gone dark, a paint). three.js does not copy a material's
-   shader hook, so the hull detail is handed on here: the copy looks like
+   shader hook, so the hull detail and the scars are handed on here: the copy looks like
    the hull it is part of and uses the shader the template already has,
    rather than a new one compiled the moment a turret dies. */
 export function cloneMaterial(material) {
   const c = material.clone();
-  if (material.userData.detail) {
+  if (material.userData.hooked) {
     c.onBeforeCompile = material.onBeforeCompile;
     c.customProgramCacheKey = material.customProgramCacheKey;
+    c.scars = material.scars;
+    c.cut = material.cut;
   }
   return c;
 }
 
-/* Bone-white paint for the Ninth Hand, and other per-entity tints: the
-   materials are cloned so the template is untouched. */
+/* Bone-white paint for the Ninth Hand, the elites' paints of Survival, and
+   other per-entity tints: the materials are cloned so the template is
+   untouched. */
+const PAINTS = {
+  bone: { color: [0.86, 0.84, 0.78], roughness: 0.45 },
+  gilt: { color: [0.85, 0.52, 0.14], roughness: 0.28 },
+  cinder: { color: [0.75, 0.13, 0.03], roughness: 0.55 },
+  wraith: { color: [0.22, 0.42, 0.62], roughness: 0.3 },
+  lancer: { color: [0.36, 0.1, 0.5], roughness: 0.35 },
+};
 export function tint(root, kind) {
-  const colour = kind === 'bone' ? new THREE.Color(0.86, 0.84, 0.78) : kind === 'dark' ? new THREE.Color(0.35, 0.33, 0.32) : null;
+  if (LIVERIES[kind]) {
+    root.traverse(o => {
+      if (!o.isMesh || !o.material.map) return;
+      o.material = cloneMaterial(o.material);
+      o.material.map = repaint(o.material.map, kind);
+    });
+    return;
+  }
+  const paint = PAINTS[kind];
+  const colour = paint ? new THREE.Color(...paint.color) : kind === 'dark' ? new THREE.Color(0.35, 0.33, 0.32) : null;
   if (!colour) return;
   root.traverse(o => {
     if (!o.isMesh) return;
     o.material = (Array.isArray(o.material) ? o.material : [o.material]).map(m => {
       const c = cloneMaterial(m);
-      if (kind === 'bone') { c.color = colour.clone(); c.map = null; c.roughness = 0.45; }
+      if (paint) { c.color = colour.clone(); c.map = null; c.roughness = paint.roughness; }
       else c.color = c.color.clone().multiply(colour);
       return c;
     });

@@ -1,16 +1,22 @@
+import { RIVAL_WORLDS } from '../rival.js';
 import assert from 'node:assert/strict';
 import { ENCOUNTER_KINDS, ENCOUNTER_BUDGET, ENCOUNTER_BRIEFS, ACE_NAMES, BUSY_WAVES, sectorEncounters, encounterShips, encounterSummary } from '../encounters.js';
 import { FORMATION_KINDS, tacticalPlan, waveTactics } from '../tactics.js';
-import { sectorPlan, updateDirector, ENCOUNTER_WAVE, isDormant, PATHS } from '../waves.js';
-import { createCampaign, beginLevel, update, spawnEnemy, spawnFormation, killEnemy, damageEnemy, missionScrollSpeed, FORMATIONS, freshSalt, MAX_BOMBS } from '../sim.js';
-import { ROLES, HAZARD_ROLES, applyRole, PHANTOM_CYCLE, PHANTOM_VISIBLE, MINE_LIFETIME, roleScoreScale } from '../roles.js';
+import { sectorPlan, updateDirector, launchEncounter, ENCOUNTER_WAVE, isDormant, PATHS } from '../waves.js';
+import { createCampaign, beginLevel, update, spawnEnemy, spawnFormation, killEnemy, damageEnemy, missionScrollSpeed, FORMATIONS, freshSalt, MAX_BOMBS, GAUNTLET } from '../sim.js';
+import { BARE_CORE, CORE_HULL, HIDES_CORE } from '../guardians.js';
+import { ROLES, HAZARD_ROLES, applyRole, DREADNOUGHT_GUNS, PHANTOM_CYCLE, PHANTOM_VISIBLE, MINE_LIFETIME, roleScoreScale } from '../roles.js';
+import { windAt, GALE_TIME } from '../hazards.js';
 import { serializeRun, restoreRun } from '../save-game.js';
 import { ENEMY_TYPES } from '../ships.js';
 
 // Run with: node fun/tyran/tests/encounters-check.mjs
 // Replay variety: campaign salts, the six newer formations, specialist roles
 // and scheduled encounters, plus their save round trips.
+const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 let failures = 0;
+// Weather, gate courses and escorts start without a hull of their own in the enemy list.
+const NO_SHIPS = new Set(['gale', 'escort', 'gates']);
 function check(name, fn) {
   try { fn(); console.log(`PASS ${name}`); }
   catch (error) { failures++; console.error(`FAIL ${name}: ${error.stack}`); }
@@ -48,7 +54,7 @@ check('encounter schedules are deterministic, bounded, calm at first, and vary w
         assert(ENCOUNTER_KINDS.includes(entry.kind));
         assert(entry.wave >= 1 && entry.wave < plan.length && !BUSY_WAVES.has(plan[entry.wave]), 'cruiser and captor waves stay clear');
         assert(entry.time >= 1.2 && entry.time <= 11 && entry.size >= 0 && entry.size <= 2 && entry.done === false);
-        assert(encounterShips(entry.kind, entry.size) >= 1 && encounterShips(entry.kind, entry.size) <= 12);
+        assert(encounterShips(entry.kind, entry.size) >= (NO_SHIPS.has(entry.kind) ? 0 : 1) && encounterShips(entry.kind, entry.size) <= 12);
         if (level === 0) assert(['convoy', 'bonusFlight'].includes(entry.kind) && entry.wave >= 2, 'the first sector only offers calm opportunities after the basics');
         kinds.add(entry.kind);
       }
@@ -254,6 +260,161 @@ check('aces, elites, convoys and bonus flights pay their rewards and count in th
 
 // Every encounter kind launches in real sectors under a scripted pilot that
 // clears each wave, and the live budget holds whenever one launches.
+check('tanks ride the terrain, burst flak near the pilot and never ram', () => {
+  const state = createCampaign(2, null, 'easy', 1); state.width = 1200; state.director.hold = true; state.enemies = [];
+  const tank = applyRole(spawnEnemy(state, 4, 600, 80), 'tank'); tank.ai = 'drift'; tank.fire = .1;
+  const pilot = state.players[0]; pilot.hurt = 0; let flak = 0;
+  for (let i = 0; i < 60; i++) {
+    const y = tank.y, scroll = state.scroll; update(state, 1 / 60, [{}]);
+    assert(Math.abs(tank.y - y - (state.scroll - scroll) - 16 / 60) < .2, 'the terrain carries the tank'); assert.equal(tank.x, 600);
+    flak += state.bullets.some(bullet => bullet.fuse !== undefined) ? 1 : 0;
+  }
+  assert(flak > 0);
+  const shield = pilot.shield; state.bullets = []; tank.fire = 99; tank.x = pilot.x; tank.y = pilot.y; update(state, 1 / 60, [{}]);
+  assert.equal(pilot.shield, shield, 'an aircraft passes over a tank');
+});
+
+check('a carrier launches diving pairs until its bays are empty, and none once destroyed', () => {
+  const state = createCampaign(5, null, 'easy', 1); state.width = 1200; state.director.hold = true; state.enemies = [];
+  launchEncounter(state, spawnEnemy, { kind: 'carrier', size: 0, wave: 1 }, state.players[0]);
+  const carrier = state.enemies[0]; let launched = 0;
+  const fly = seconds => { for (let i = 0; i < seconds * 60; i++) { state.players[0].hurt = 1; update(state, 1 / 60, [{}]); for (const enemy of state.enemies) if (enemy.type === 0 && !enemy.dead) { launched++; assert.equal(enemy.ai, 'dive'); killEnemy(state, enemy); } } };
+  fly(6); assert(launched >= 2, `${launched} fighters`); fly(18); assert.equal(launched, 10);
+  carrier.mineBudget = 10; killEnemy(state, carrier); fly(8); assert.equal(launched, 10);
+});
+
+check('a dreadnought keeps its guns aboard, weakens with each one lost and falls with its reactor', () => {
+  const launch = () => {
+    const state = createCampaign(6, null, 'easy', 1); state.width = 1200; state.director.hold = true; state.enemies = []; state.players[0].y = 880;
+    launchEncounter(state, spawnEnemy, { kind: 'dreadnought', size: 0, wave: 1 }, state.players[0]);
+    return { state, reactor: state.enemies[0], guns: state.enemies.slice(1), fly: seconds => { for (let i = 0; i < seconds * 60; i++) { state.players[0].hurt = 1; state.players[0].invulnerableTime = 9; update(state, 1 / 60, [{}]); } } };
+  };
+  const { state, reactor, guns, fly } = launch();
+  assert.equal(state.enemies.length, encounterShips('dreadnought'));
+  fly(6); assert(state.bullets.some(bullet => bullet.team < 0), 'its guns fire');
+  guns.forEach((gun, mount) => { assert(Math.abs(gun.x - reactor.x - DREADNOUGHT_GUNS[mount][0]) < 1e-6); assert(Math.abs(gun.y - reactor.y - DREADNOUGHT_GUNS[mount][1]) < 1e-6); });
+  const loaded = restoreRun(serializeRun(state)).state; assert.deepEqual(loaded.enemies.filter(enemy => enemy.role === 'deckgun').map(gun => gun.mount), guns.map(gun => gun.mount));
+  killEnemy(state, guns[0]); assert(Math.abs(reactor.hp / reactor.maxHp - .91) < 1e-6);
+  const shield = state.players[0].shield; state.players[0].x = reactor.x; state.players[0].y = reactor.y; fly(1 / 60); assert.equal(state.players[0].shield, shield, 'aircraft pass over it');
+  killEnemy(state, reactor); assert(guns.every(gun => gun.dead), 'the ship goes down with its reactor');
+  const passing = launch(); passing.fly(34); assert.equal(passing.state.enemies.length, 0, 'an unbroken ship leaves below');
+});
+
+check('later guardians raise shield pods at each phase, which circle, stop rounds and go with the guardian', () => {
+  const fight = level => {
+    const state = createCampaign(level, null, 'easy', 1); state.width = 1200; state.director.hold = true; state.enemies = []; state.players[0].y = 880;
+    const guardian = spawnEnemy(state, 9, 600, 155); guardian.fire = 0; guardian.hp = guardian.maxHp * .6;
+    const run = seconds => { for (let i = 0; i < seconds * 60; i++) { state.players[0].hurt = 1; state.players[0].invulnerableTime = 9; update(state, 1 / 60, [{}]); } };
+    run(1); return { state, guardian, run, pods: () => state.enemies.filter(enemy => enemy.role === 'pod' && !enemy.dead) };
+  };
+  assert.equal(fight(1).pods().length, 0, 'early guardians have none');
+  const { state, guardian, run, pods } = fight(6);
+  assert.equal(pods().length, 3); run(1);
+  for (const pod of pods()) assert(distance(pod, guardian) > guardian.radius * 1.5, 'pods circle outside the hull');
+  assert.equal(restoreRun(serializeRun(state)).state.enemies.filter(enemy => enemy.role === 'pod').length, 3);
+  killEnemy(state, pods()[0]); guardian.hp = guardian.maxHp * .2; guardian.fire = 0; run(.5); assert.equal(pods().length, 4, 'a new phase replaces them');
+  killEnemy(state, guardian); assert.equal(pods().length, 0);
+});
+
+check('the last guardian loses its armor, clears the arena and fights on as a bare core', () => {
+  const guardianOf = level => {
+    const state = createCampaign(level, GAUNTLET, 'easy', 1); state.width = 1200;
+    const run = seconds => { for (let i = 0; i < seconds * 60; i++) { state.players[0].hurt = 1; state.players[0].invulnerableTime = 9; update(state, 1 / 60, [{}]); } };
+    for (let i = 0; i < 60 && !state.enemies.some(enemy => enemy.boss); i++) run(1);
+    run(5); return { state, run, guardian: state.enemies.find(enemy => enemy.boss) };
+  };
+  const early = guardianOf(8); killEnemy(early.state, early.guardian); assert(early.guardian.dead, 'the others fall at once');
+  const { state, run, guardian } = guardianOf(9), hull = guardian.maxHp;
+  assert.equal(restoreRun(serializeRun(state)).state.enemies.find(enemy => enemy.boss).form, HIDES_CORE);
+  state.events.length = 0; killEnemy(state, guardian);
+  assert(!guardian.dead && !state.bossDefeated); assert.equal(guardian.form, BARE_CORE); assert.equal(guardian.hp, hull * CORE_HULL);
+  assert.equal(state.events.filter(event => event.type === 'core').length, 1); assert(!state.bullets.some(bullet => bullet.team === -1));
+  assert(guardian.weakPoints.every(point => point.alive) && !guardian.vulnerable, 'it wakes sealed');
+  const attacks = new Set(); for (let i = 0; i < 60; i++) { run(1); attacks.add(guardian.signatureIndex); }
+  attacks.delete(undefined);
+  assert.equal(attacks.size, 10, 'every signature takes its turn');
+  assert.equal(restoreRun(serializeRun(state)).state.enemies.find(enemy => enemy.boss).form, BARE_CORE);
+  killEnemy(state, guardian); assert(guardian.dead && state.bossDefeated);
+});
+
+check('a gale pushes the pilot and every shot downwind, then dies away', () => {
+  const state = createCampaign(2, null, 'easy', 1); state.width = 1200; state.director.hold = true; state.enemies = [];
+  const pilot = state.players[0], from = pilot.x;
+  launchEncounter(state, spawnEnemy, { kind: 'gale', size: 0, wave: 1 }, pilot);
+  const run = seconds => { for (let i = 0; i < seconds * 60; i++) { pilot.hurt = 1; update(state, 1 / 60, [{}]); } };
+  run(2); assert(windAt(state) > .5 && pilot.x > from + 40, `${pilot.x - from} units`);
+  const shot = { x: 600, y: 500, px: 600, py: 500, vx: 0, vy: -60, damage: 1, radius: 4, team: 0, life: 5, kind: 'pulse', color: '#ffffff' }; state.bullets.push(shot); run(1);
+  assert(shot.x > 640, `shot drifts to ${shot.x}`);
+  assert.equal(restoreRun(serializeRun(state)).state.gale, state.gale);
+  run(GALE_TIME); assert.equal(windAt(state), 0); const calm = pilot.x; run(1); assert.equal(pilot.x, calm);
+});
+
+check('a rival escapes from two meetings, falls in the third and dashes out of a line of fire', () => {
+  const outcomes = RIVAL_WORLDS.map(level => {
+    const state = createCampaign(level, null, 'easy', 8); state.width = 1200; state.director.hold = true; state.enemies = [];
+    const pilot = state.players[0], seen = [];
+    launchEncounter(state, spawnEnemy, { kind: 'rival', size: 0, wave: 1 }, pilot);
+    const rival = state.enemies[0], run = seconds => { for (let i = 0; i < seconds * 60; i++) { pilot.hurt = pilot.guard = 1; update(state, 1 / 60, [{}]); seen.push(...state.events); state.events = []; } };
+    run(2.5);
+    state.bullets.push({ x: rival.x, y: rival.y + 200, px: rival.x, py: rival.y + 200, vx: 0, vy: -500, damage: 1, radius: 4, team: 0, life: 5, kind: 'pulse', color: '#ffffff' });
+    run(.1); assert(seen.some(event => event.type === 'rival-dash') && Math.abs(rival.vx) > 400, 'it dashes');
+    const saved = restoreRun(serializeRun(state)).state.enemies.find(enemy => enemy.role === 'rival');
+    assert.deepEqual([saved.mount, saved.aceName, saved.hold], [rival.mount, rival.aceName, rival.hold]);
+    rival.shieldHp = 0; damageEnemy(state, rival, 1e6); if (rival.hp <= 0) killEnemy(state, rival);
+    run(6); assert.equal(state.enemies.length, 0);
+    return { name: rival.aceName, fled: seen.some(event => event.type === 'rival-flees' && event.beaten), down: seen.some(event => event.type === 'ace-down' && event.rival) };
+  });
+  assert.deepEqual(outcomes.map(({ fled, down }) => [fled, down]), [[true, false], [true, false], [false, true]]);
+  assert.equal(new Set(outcomes.map(outcome => outcome.name)).size, 1, 'the same pilot returns');
+  for (const level of [...RIVAL_WORLDS, 12]) for (let salt = 0; salt < 40; salt++) {
+    const plan = sectorPlan(level, salt);
+    assert(sectorEncounters(level, plan, salt).some(entry => entry.kind === 'rival' && entry.wave < plan.length - 2));
+  }
+});
+
+check('nine gates flown through fill Overdrive, missed ones pay nothing', () => {
+  const fly = chase => {
+    const state = createCampaign(1, null, 'easy', 5); state.width = 1200; state.director.hold = true; state.enemies = [];
+    const pilot = state.players[0], seen = [], credits = state.credits;
+    launchEncounter(state, spawnEnemy, { kind: 'gates', size: 0, wave: 1 }, pilot);
+    for (let i = 0; i < 60 * 18; i++) {
+      const next = state.gates?.list.find(gate => !gate.flown && gate.y < pilot.y + 20), dx = chase && next ? next.x - pilot.x : 0;
+      pilot.hurt = 1; update(state, 1 / 60, [{ x: chase ? Math.max(-1, Math.min(1, dx / 20)) : -1 }]); seen.push(...state.events); state.events = [];
+      if (i === 300) assert.deepEqual(restoreRun(serializeRun(state)).state.gates, { ...state.gates, list: state.gates.list.map(gate => ({ ...gate, py: gate.y })) });
+    }
+    assert.equal(state.gates, null);
+    return { done: seen.find(event => event.type === 'gates-done'), charge: pilot.charge, earned: state.credits - credits };
+  };
+  const flown = fly(true), missed = fly(false);
+  assert(flown.done.perfect && flown.charge === 100 && flown.earned > 0, JSON.stringify(flown));
+  assert(!missed.done.flown && !missed.earned && missed.charge < 1, JSON.stringify(missed));
+});
+
+check('raiders ram the transport, a guarded one pays out and a lost one does not', () => {
+  const fly = guard => {
+    const state = createCampaign(3, null, 'easy', 1); state.width = 1200; state.director.hold = true; state.enemies = [];
+    const pilot = state.players[0], seen = [], credits = state.credits;
+    launchEncounter(state, spawnEnemy, { kind: 'escort', size: 0, wave: 1 }, pilot);
+    for (let i = 0; i < 60 * 32; i++) {
+      pilot.hurt = 1; update(state, 1 / 60, [{}]); seen.push(...state.events); state.events = [];
+      if (i === 400) assert.deepEqual(restoreRun(serializeRun(state)).state.escort, { ...state.escort, px: state.escort.x, py: state.escort.y });
+      if (guard) for (const raider of state.enemies) if (raider.role === 'raider' && !raider.dead && raider.y > 200) killEnemy(state, raider);
+    }
+    assert.equal(state.escort, null); assert.equal(state.enemies.filter(enemy => enemy.role === 'raider').length, 0);
+    return { saved: seen.find(event => event.type === 'escort-saved'), lost: seen.some(event => event.type === 'escort-lost'), earned: state.credits - credits };
+  };
+  const guarded = fly(true), abandoned = fly(false);
+  assert(guarded.saved?.hull === 100 && !guarded.lost && guarded.earned >= guarded.saved.credits);
+  assert(abandoned.lost && !abandoned.saved);
+});
+
+check('three sectors of every circuit send a dreadnought well before the guardian', () => {
+  for (const level of [3, 6, 9, 13, 16, 19]) for (let salt = 0; salt < 40; salt++) {
+    const plan = sectorPlan(level, salt), entry = sectorEncounters(level, plan, salt).find(item => item.kind === 'dreadnought');
+    assert(entry && entry.wave < plan.length - 2, `sector ${level + 1}, salt ${salt}: ${JSON.stringify(entry)} of ${plan.length}`);
+  }
+});
+
 check('scheduled encounters launch inside the live budget across real sectors and survive a save', () => {
   const targets = [];
   const remaining = new Set(ENCOUNTER_KINDS);
@@ -280,7 +441,7 @@ check('scheduled encounters launch inside the live budget across real sectors an
         const live = state.enemies.filter(enemy => !enemy.dead).length;
         peakAtLaunch = Math.max(peakAtLaunch, live);
         assert(live <= ENCOUNTER_BUDGET, `${event.kind} launches only into a bounded arena (${live})`);
-        assert(state.enemies.filter(enemy => enemy.wave === ENCOUNTER_WAVE && !enemy.dead).length >= 1);
+        assert(NO_SHIPS.has(event.kind) || state.enemies.filter(enemy => enemy.wave === ENCOUNTER_WAVE && !enemy.dead).length >= 1);
         if (!saved.has(event.kind)) {
           saved.add(event.kind);
           const run = restoreRun(serializeRun(state));
@@ -309,7 +470,7 @@ check('scheduled encounters launch inside the live budget across real sectors an
     assert(state.stats.encounters <= schedule.length);
   });
   assert.deepEqual([...launched].sort(), [...ENCOUNTER_KINDS].sort(), 'every encounter kind launched');
-  for (const role of ['convoy', 'meteor', 'miner', 'mine', 'ace', 'phantom', 'bomber', 'medic']) assert(roles.has(role), `${role} took part`);
+  for (const role of ['convoy', 'meteor', 'miner', 'mine', 'ace', 'phantom', 'bomber', 'medic', 'tank', 'reactor', 'deckgun']) assert(roles.has(role), `${role} took part`);
   assert.deepEqual([...cloakStates].sort(), [false, true]);
   assert(mines > 0 && bombs > 0 && peakAtLaunch <= ENCOUNTER_BUDGET);
 });
