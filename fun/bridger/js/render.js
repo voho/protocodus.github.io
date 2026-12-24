@@ -1,7 +1,7 @@
 /* Canvas drawing: sky, valley, river, the bridge and the vehicle. World
    units are metres with y up; the view maps them onto the canvas. */
 import { CELL, MATERIALS } from './physics.js';
-import { jointAllowed } from './mission.js';
+import { isOld, jointAllowed } from './mission.js';
 import { DEPTH, LANE, beamWidth, jointRadius, stressColor, drawMember, drawFarSide, drawNearSide } from './structure.js';
 import { drawBackdrop, drawAmbient, drawWeather, drawGround, drawWater } from './scenery.js';
 import { drawVehicle, drawVehicleShadow, drawLamps } from './vehicles.js';
@@ -182,7 +182,7 @@ function buildGeometry(state) {
     const ax = view.sx(m.a[0] * CELL), ay = view.sy(m.a[1] * CELL);
     const bx = view.sx(m.b[0] * CELL), by = view.sy(m.b[1] * CELL);
     const peak = state.peakOf?.(m);
-    lines.push({ ax, ay, bx, by, mat: m.mat, member: m, overlay: peak != null ? stressColor(peak) : null });
+    lines.push({ ax, ay, bx, by, mat: m.mat, member: m, overlay: peak != null ? stressColor(peak) : null, old: isOld(mission, m) });
     points.set(`${m.a}`, [ax, ay]);
     points.set(`${m.b}`, [bx, by]);
   }

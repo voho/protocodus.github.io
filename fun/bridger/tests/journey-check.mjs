@@ -3,13 +3,13 @@
 // move tools only ever produce legal bridges.
 import assert from 'node:assert/strict';
 import { VEHICLES, MATERIALS, bridgeCost, createSim, key } from '../js/physics.js';
-import { memberProblem, pairKey } from '../js/mission.js';
+import { buildCost, memberProblem, pairKey, startMembers } from '../js/mission.js';
 import { LEVELS, REGIONS, levelMission, starsFor } from '../js/journey.js';
 import { wildMission } from '../js/wild.js';
 import { mirrorMember, moveJoint } from '../js/edit.js';
 
-assert.equal(LEVELS.length, 30);
-assert.equal(new Set(LEVELS.map((l) => l.name)).size, 30, 'every level has its own name');
+assert.equal(LEVELS.length, 36);
+assert.equal(new Set(LEVELS.map((l) => l.name)).size, 36, 'every level has its own name');
 for (const id of Object.keys(VEHICLES)) assert.ok(LEVELS.some((l) => l.vehicle === id), `${id} appears in the Journey`);
 for (const mat of ['wood', 'steel', 'cable', 'stone']) assert.ok(LEVELS.some((l) => l.materials.includes(mat)));
 
@@ -21,16 +21,16 @@ for (const level of LEVELS) {
   const earned = [false, false, false];
   for (const { kind, members } of mission.pool) {
     assert.ok(legal(mission, members), `${name}: ${kind} follows the building rules`);
-    assert.ok(bridgeCost(members) <= mission.budget, `${name}: ${kind} is within budget`);
+    assert.ok(buildCost(mission, members) <= mission.budget, `${name}: ${kind} is within budget`);
     const sim = createSim(mission, members);
     assert.ok(sim.run(), `${name}: ${kind} carries the ${level.vehicle}, not ${sim.result}`);
     starsFor(mission, members, sim).forEach((s, i) => { earned[i] ||= s; });
   }
   assert.deepEqual(earned, [true, true, true], `${name}: each star has a proven design`);
-  const bare = createSim(mission, members(mission));
-  assert.ok(!bare.run(), `${name}: the bare road is not enough`);
+  const bare = createSim(mission, startMembers(mission));
+  assert.ok(!bare.run(), `${name}: what stands at the start is not enough`);
+  assert.equal(buildCost(mission, startMembers(mission)), mission.span * 60, `${name}: only the road is paid for at the start`);
 }
-function members(mission) { return mission.pool[0].members.filter((m) => m.mat === 'road'); }
 
 // Wild rivers: every hint wins within the budget it is offered for.
 const kinds = new Set();
@@ -44,6 +44,12 @@ for (let i = 0; i < 80; i++) {
   }
 }
 assert.ok(kinds.size >= 10, 'wild rivers mix vehicles and weather');
+
+// Old beams on a repair job stay free in pieces, but not once moved or replaced.
+const repair = levelMission(30), beam = repair.old[0], half = [(beam.a[0] + beam.b[0]) / 2, (beam.a[1] + beam.b[1]) / 2];
+assert.equal(buildCost(repair, [{ ...beam, b: half }, { ...beam, a: half }]), 0);
+assert.ok(buildCost(repair, [{ ...beam, mat: 'steel' }]) > 0);
+assert.ok(buildCost(repair, [{ ...beam, b: [beam.b[0], beam.b[1] - 1] }]) > 0);
 
 // Mirroring twice gives the same member back.
 const mission = levelMission(1), truss = mission.pool[0].members;
@@ -66,4 +72,4 @@ for (const from of joints.values()) {
 assert.ok(moves > 0, 'some joints can move');
 assert.equal(memberProblem({ ...mission, materials: ['wood'] }, [], { a: [0, 0], b: [1, 1], mat: 'steel' }), 'material');
 assert.ok(MATERIALS.stone.tension < MATERIALS.stone.strength, 'stone is weak in tension');
-console.log('Bridger Journey checks passed: 30 levels, each with proof for all three stars, and 80 wild rivers.');
+console.log('Bridger Journey checks passed: 36 levels, each with proof for all three stars, and 80 wild rivers.');

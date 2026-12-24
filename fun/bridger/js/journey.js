@@ -1,9 +1,9 @@
-/* The Journey: thirty rivers in five regions, each adding something new.
+/* The Journey: thirty-six rivers in six regions, each adding something new.
    Terrain comes from the level's seed; tools/bake-journey.mjs picks the seed
    and proves a cheap and a sturdy bridge for every level. */
 import { createRng } from '../../shared/rng.js';
-import { CELL, bridgeCost } from './physics.js';
-import { createTerrain, chooseClearance, roadDeck } from './mission.js';
+import { CELL } from './physics.js';
+import { createTerrain, buildCost, chooseClearance, roadDeck } from './mission.js';
 import proofs from './journey-catalog.js';
 
 const W = ['wood'], WS = ['wood', 'steel'], WSC = ['wood', 'steel', 'cable'], ALL = ['wood', 'steel', 'cable', 'stone'];
@@ -50,6 +50,14 @@ export const REGIONS = [
     { name: 'City Line', theme: 'city', vehicle: 'train', span: 11, water: -6, feature: 'island', hazard: { kind: 'quake', force: 8 }, materials: ALL, tip: 'Let the island take the weight and the triangles take the shaking.' },
     { name: 'Launch Day', theme: 'dunes', vehicle: 'rocket', span: 8, water: -7.2, bolts: 3, feature: 'island', hazard: { kind: 'quake', force: 3 }, materials: ALL, tip: 'Everything you have learned, under one rocket.' },
   ] },
+  { name: 'Old Bridges', note: 'Repair what is left', levels: [
+    { name: 'Half a Bridge', theme: 'forest', vehicle: 'car', span: 7, water: -5.4, bolts: 1, feature: 'none', ruin: 'left', materials: W, tip: 'Somebody stopped halfway. The old beams are free: finish the job.' },
+    { name: 'Loose Squares', theme: 'valley', vehicle: 'bus', span: 7, water: -6, feature: 'none', ruin: 'frame', materials: WS, tip: 'The frame still stands, but its diagonals are gone.' },
+    { name: 'Rusty Rails', theme: 'canadian-forest', vehicle: 'train', span: 8, water: -6.2, feature: 'none', ruin: 'ends', materials: WSC, tip: 'Both ends held. Close the gap in the middle.' },
+    { name: 'Dry Pier', theme: 'desert', vehicle: 'convoy', span: 11, water: -5.6, feature: 'pier', ruin: 'left', materials: ALL, tip: 'One span is ready. Build the other to match.' },
+    { name: 'Frozen Works', theme: 'snow', vehicle: 'truck', span: 8, water: -6, feature: 'none', hazard: { kind: 'snow', load: 90 }, ruin: 'frame', materials: ALL, tip: 'Snow lies on the old frame too. Brace it before it folds.' },
+    { name: 'Last Train Home', theme: 'city', vehicle: 'train', span: 10, water: -5.8, feature: 'island', hazard: { kind: 'quake', force: 5 }, ruin: 'ends', materials: ALL, tip: 'Old ends, a shaking middle and a full train. Tie them together.' },
+  ] },
 ];
 export const LEVELS = REGIONS.flatMap((region, r) => region.levels.map((level) => ({ ...level, region: r })))
   .map((level, i) => ({ ...level, index: i, seed: `journey-${i + 1}` }));
@@ -81,8 +89,9 @@ export function unpackDesign(mission, packed) {
 
 export const SOLID = 0.7;
 export function levelMission(index) {
-  const level = LEVELS[index], [attempt, budget, thrift, designs] = proofs[index];
+  const level = LEVELS[index], [attempt, budget, thrift, designs, ruin] = proofs[index];
   const terrain = levelTerrain(level, attempt);
+  if (ruin) terrain.old = unpackDesign(terrain, ruin).filter((m) => m.mat !== 'road');
   const pool = designs.map(([kind, packed]) => ({ kind, members: unpackDesign(terrain, packed) }));
   return { ...terrain, difficulty: 'medium', budget, thrift, pool, reference: pool[0].members, referenceKind: pool[0].kind };
 }
@@ -90,7 +99,7 @@ export function levelMission(index) {
 /* Three stars, each earned on its own and kept for good. */
 export function starsFor(mission, members, sim) {
   if (sim.result !== 'win') return [false, false, false];
-  const cost = bridgeCost(members);
+  const cost = buildCost(mission, members);
   return [cost <= mission.budget, cost <= mission.thrift, cost <= mission.budget && sim.peakUsage() <= SOLID];
 }
 export const spanMetres = (level) => level.span * CELL;

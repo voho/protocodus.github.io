@@ -2,8 +2,8 @@
    simulation. Build mode edits a list of members; test mode runs a sim of a
    copy of it and colours every member by how close it is to breaking. */
 import { randomSeed, hashSeed } from '../../shared/rng.js';
-import { CELL, MATERIALS, VEHICLES, STEP, createSim, bridgeCost, memberLength, key } from './physics.js';
-import { memberProblem, pairKey, isAnchor, jointAllowed, attachmentPoints, roadDeck, DESIGN_NAMES } from './mission.js';
+import { CELL, MATERIALS, VEHICLES, STEP, createSim, memberLength, key } from './physics.js';
+import { memberProblem, pairKey, isAnchor, jointAllowed, attachmentPoints, along, onMember, roadDeck, startMembers, isOld, buildCost, DESIGN_NAMES } from './mission.js';
 import { createView, draw, stressColor, anchorHalfSize, jointRadius, beamWidth, projectTestBridge } from './render.js';
 import { mirrorMember, mirrorPoint, moveJoint, designText, readDesign } from './edit.js';
 import { openSurvey, hasSurvey, newRiverSeed, dailySeed, levelOf } from './survey.js';
@@ -144,7 +144,7 @@ async function load(nextDifficulty, nextSeed, pushRiver = false, design = '') {
       // Older saves always contained the original road. New saves also record gaps.
       const roads = new Set(deck.map(pairKey));
       const savedMembers = Array.isArray(saved) ? saved : saved?.members;
-      members = Array.isArray(saved) || !Array.isArray(savedMembers) ? [...deck] : [];
+      members = Array.isArray(saved) || !Array.isArray(savedMembers) ? startMembers(mission) : [];
       for (const m of Array.isArray(savedMembers) ? savedMembers : []) {
         if (!m || !Object.hasOwn(MATERIALS, m.mat) ||
             ![m.a, m.b].every((p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite))) continue;
@@ -257,7 +257,7 @@ function updateGuide() {
 }
 
 function showCost() {
-  const cost = bridgeCost(members);
+  const cost = buildCost(mission, members);
   $('[data-cost]').textContent = money(cost);
   $('[data-limit]').textContent = money(mission.budget);
   const ratio = cost / mission.budget;
@@ -369,13 +369,6 @@ function reachTarget(drag, px, py) {
 
 /* ---------- building ---------- */
 
-// Projection onto the member, allowing for rounding a displayed socket to 6 decimals.
-function along(m, p) {
-  const dx = m.b[0] - m.a[0], dy = m.b[1] - m.a[1];
-  const x = p[0] - m.a[0], y = p[1] - m.a[1];
-  if (Math.abs(x * dy - y * dx) > 2e-6 * Math.hypot(dx, dy)) return -1;
-  return (x * dx + y * dy) / (dx * dx + dy * dy);
-}
 function pieces(m, points) {
   const inside = points.map((p) => ({ p, t: along(m, p) }))
     .filter(({ t }) => t > 1e-6 && t < 1 - 1e-6)
@@ -400,10 +393,7 @@ function plan(from, to, mat, existing = members, points = sites) {
     : pieces({ a: from, b: to, mat }, points);
   for (const piece of proposed) {
     // A drag may follow an existing beam for part of its length.
-    if (existing.some((m) => [piece.a, piece.b].every((p) => {
-      const t = along(m, p);
-      return t >= -1e-6 && t <= 1 + 1e-6;
-    }))) continue;
+    if (existing.some((m) => onMember(m, piece))) continue;
     const problem = memberProblem(mission, existing, piece);
     if (problem) return { add: [], problem };
     add.push(piece);
@@ -552,8 +542,8 @@ function updateDrag(px, py) {
       const twin = plan(mirrorPoint(mission, drag.from), mirrorPoint(mission, to), drag.mat, drag.next, sitesOf(drag.next).sites);
       if (!twin.problem) { drag.next = build(twin, drag.next); drag.twin = twin.add; }
     }
-    const total = bridgeCost(drag.next);
-    drag.cost = total - bridgeCost(members);
+    const total = buildCost(mission, drag.next);
+    drag.cost = total - buildCost(mission, members);
     drag.overBudget = Math.max(0, total - mission.budget);
   }
   hover = null;
@@ -583,7 +573,7 @@ function updateHover(px, py) {
     const peak = peaks.get(peakKey(m));
     hover = {
       member: m, px, py, targets: tool === 'erase' ? [] : attachmentPoints(m).filter((p) => jointAllowed(mission, p)),
-      label: `${MATERIALS[m.mat].name} · ${memberLength(m).toFixed(1)} m${peak != null ? ` · ${Math.round(peak * 100)}% last test` : ''}`,
+      label: `${MATERIALS[m.mat].name} · ${memberLength(m).toFixed(1)} m${isOld(mission, m) ? ' · old, free' : ''}${peak != null ? ` · ${Math.round(peak * 100)}% last test` : ''}`,
       color: peak != null ? stressColor(peak) : '#fff',
     };
   } else if (sim) {
@@ -870,7 +860,7 @@ function finishTest(result) {
   if (ballast) { finishLoad(result); return; }
   const finishedSim = sim;
   const name = VEHICLES[mission.vehicle].name.toLowerCase();
-  const cost = bridgeCost(members);
+  const cost = buildCost(mission, members);
   if (result === 'win') {
     const broken = sim.brokeCount;
     celebration = createCelebration(mission, sim, reducedMotion.matches);
@@ -1034,7 +1024,7 @@ function showSolution() {
   commit(solution);
   borrowed.add(members);
   sound.place('steel');
-  toast(`Here is ${/^[aeiou]/.test(DESIGN_NAMES[kind]) ? 'an' : 'a'} ${DESIGN_NAMES[kind]} that works, for ${money(bridgeCost(solution))}. Press Go! to watch it.`, false, 4200);
+  toast(`Here is ${/^[aeiou]/.test(DESIGN_NAMES[kind]) ? 'an' : 'a'} ${DESIGN_NAMES[kind]} that works, for ${money(buildCost(mission, solution))}. Press Go! to watch it.`, false, 4200);
 }
 
 /* Somebody else's bridge, from a link. Undo and the next visit bring back your own. */
@@ -1051,7 +1041,11 @@ function showShared(design) {
 
 /* Anything that throws away the player's bridge asks first. Nothing built
    yet means nothing to lose, so it just goes ahead. */
-const built = () => mission && (members.length !== mission.span || members.some((m) => m.mat !== 'road'));
+const built = () => {
+  if (!mission) return false;
+  const start = new Set(startMembers(mission).map(peakKey));
+  return members.length !== start.size || members.some((m) => !start.has(peakKey(m)));
+};
 function confirmThen(title, text, ok, run) {
   cancelDrag();
   if (!built()) { run(); return; }
@@ -1095,8 +1089,8 @@ const actions = {
     undoStack.push(members);
     members = redoStack.pop(); updateBudget(); sound.place('wood');
   },
-  clear: () => confirmThen('Clear the bridge?', 'This removes your supports and restores the full road.', 'Clear', () => {
-    commit(roadDeck(mission)); peaks = new Map(); borrowed.delete(members); sound.erase();
+  clear: () => confirmThen('Clear the bridge?', mission.old ? 'This removes your repairs and leaves the old bridge as you found it.' : 'This removes your supports and restores the full road.', 'Clear', () => {
+    commit(startMembers(mission)); peaks = new Map(); borrowed.delete(members); sound.erase();
   }),
   solution: () => confirmThen('Show a solution?', 'It replaces the bridge you built. Undo brings yours back.', 'Show solution', showSolution),
   new: () => confirmThen('Start a new river?', 'Your bridge here stays saved, but you leave this river. Its link takes you back.', 'New river', newMission),

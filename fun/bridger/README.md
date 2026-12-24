@@ -8,7 +8,7 @@ on the drawing while you rebuild.
 
 ## The Journey
 
-A first visit starts at level 1 of the Journey: thirty rivers in five regions, reached
+A first visit starts at level 1 of the Journey: thirty-six rivers in six regions, reached
 through the map button (or `#journey-12`). Each region adds something: wood and
 triangles, steel and cable, stone arches and snow, wind, then earthquakes and a rocket.
 
@@ -17,6 +17,9 @@ triangles, steel and cable, stone arches and snow, wind, then earthquakes and a 
   the browser. A bridge from Solution earns only the first star.
 - **Broke first.** After a collapse the builder marks the beam that gave way first. The
   mark goes away once that beam is changed.
+- **Repair jobs.** In the last region part of a bridge already stands. Those mossy beams
+  cost nothing while they stay where they are, even when a new beam cuts them in two.
+  Moving one or changing its material means buying it (`isOld` in `js/mission.js`).
 - **Break it.** After a win, the same vehicle crosses again with more and more weight on
   it until the bridge gives way. The most it held is kept for each river.
 - **Copy link** on the win card links to the river with your bridge on it. Opening such a

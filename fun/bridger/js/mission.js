@@ -119,6 +119,22 @@ export function createTerrain(rng, fixed = {}) {
 /* The road is always laid flat from bank to bank in 2 m pieces: every mission
    starts with it, and the player builds what holds it up. */
 const allowed = (mission, mat) => !mission.materials || mission.materials.includes(mat);
+// Projection onto the member, allowing for rounding a displayed socket to 6 decimals.
+export function along(m, p) {
+  const dx = m.b[0] - m.a[0], dy = m.b[1] - m.a[1];
+  const x = p[0] - m.a[0], y = p[1] - m.a[1];
+  if (Math.abs(x * dy - y * dx) > 2e-6 * Math.hypot(dx, dy)) return -1;
+  return (x * dx + y * dy) / (dx * dx + dy * dy);
+}
+/* Whether `part` lies on member `m` from end to end. */
+export const onMember = (m, part) => [part.a, part.b].every((p) => { const t = along(m, p); return t >= -1e-6 && t <= 1 + 1e-6; });
+
+/* On a repair job part of a bridge is already standing. It costs nothing as
+   long as it stays where it is, cut into pieces or not. */
+export const isOld = (mission, m) => !!mission.old?.some((o) => o.mat === m.mat && onMember(o, m));
+export const buildCost = (mission, members) => bridgeCost(mission.old ? members.filter((m) => !isOld(mission, m)) : members);
+export const startMembers = (mission) => [...roadDeck(mission), ...mission.old ?? []];
+
 export const roadDeck = (mission) => Array.from({ length: mission.span }, (_, i) => ({ a: [i, 0], b: [i + 1, 0], mat: 'road' }));
 
 export function isAnchor(mission, p) {

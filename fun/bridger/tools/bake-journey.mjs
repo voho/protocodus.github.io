@@ -7,7 +7,7 @@ import { availableParallelism } from 'node:os';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 
 const file = new URL('../js/journey-catalog.js', import.meta.url);
-const TOTAL = 30, SECONDS = Number(process.env.SECONDS ?? 40);
+const TOTAL = 36, SECONDS = Number(process.env.SECONDS ?? 40);
 
 if (isMainThread) {
   let old = [];
@@ -27,7 +27,7 @@ if (isMainThread) {
 } else {
   const { createRng } = await import('../../shared/rng.js');
   const { createSim, bridgeCost } = await import('../js/physics.js');
-  const { design, strengthen, memberProblem, pairKey } = await import('../js/mission.js');
+  const { buildCost, design, strengthen, memberProblem, pairKey, startMembers } = await import('../js/mission.js');
   const { LEVELS, levelTerrain, packDesign, SOLID } = await import('../js/journey.js');
 
   const drive = (mission, members) => {
@@ -65,6 +65,25 @@ if (isMainThread) {
     return best;
   };
 
+  /* What an earlier builder left of a proven bridge. */
+  const ruinOf = (mission, members, kind) => members.filter((m) => {
+    if (m.mat === 'road') return false;
+    const x = (m.a[0] + m.b[0]) / 2 / mission.span, diagonal = m.a[0] !== m.b[0] && m.a[1] !== m.b[1];
+    return kind === 'left' ? Math.max(m.a[0], m.b[0]) <= mission.span * 0.55 : kind === 'ends' ? Math.abs(x - 0.5) > 0.22 : !diagonal || x < 0.2;
+  });
+  /* A repair needs the ruin to fail alone, to stay part of a sturdy bridge
+     and to be worth keeping. */
+  const repairJob = (mission, level, index, attempt, sturdy, rng) => {
+    mission.old = ruinOf(mission, sturdy.members, level.ruin);
+    const start = startMembers(mission), added = buildCost(mission, sturdy.members);
+    if (mission.old.length < 4 || added < 150 || !legal(mission, start) || drive(mission, start) < 1) return null;
+    const cheapest = improve(mission, sturdy, rng, Date.now() + SECONDS * 500, (m) => buildCost(mission, m));
+    const low = buildCost(mission, cheapest.members), thrift = Math.ceil(low * 1.1 / 10) * 10;
+    const budget = Math.max(Math.ceil(low * 1.7 / 10) * 10, Math.ceil(added * 1.06 / 10) * 10);
+    return { index, row: [attempt, budget, thrift, [sturdy, cheapest].map((d) => [d.kind, packDesign(d.members)]), packDesign(mission.old)],
+      note: `${index + 1} ${level.name}: attempt ${attempt}, ${mission.old.length} old, budget ${budget}, cheapest ${low}, sturdy ${added} at ${sturdy.peak.toFixed(2)}` };
+  };
+
   parentPort.on('message', (index) => {
     const level = LEVELS[index], started = Date.now();
     for (let attempt = 0; attempt < 60; attempt++) {
@@ -88,6 +107,12 @@ if (isMainThread) {
       let budget = Math.max(Math.ceil(low * (index < 6 ? 1.75 : index < 18 ? 1.6 : 1.5) / 10) * 10, Math.ceil(first * 1.05 / 10) * 10);
       const sturdy = improve(mission, found.find((d) => d.peak <= 0.75) ?? found.reduce((a, b) => (b.peak < a.peak ? b : a)), rng, Date.now() + SECONDS * 300, (m, peak) => Math.max(peak, 0.55) * 4000 + bridgeCost(m) * 0.35);
       if (sturdy.peak > SOLID - 0.04) continue;
+      if (level.ruin) {
+        const job = repairJob(mission, level, index, attempt, sturdy, rng);
+        if (!job) continue;
+        parentPort.postMessage(job);
+        return;
+      }
       budget = Math.max(budget, Math.ceil(bridgeCost(sturdy.members) * 1.04 / 10) * 10);
       const designs = [found[0], cheapest, sturdy, ...families.filter((d) => d !== found[0] && bridgeCost(d.members) <= budget)];
       parentPort.postMessage({ index, row: [attempt, budget, thrift, designs.map((d) => [d.kind, packDesign(d.members)])],

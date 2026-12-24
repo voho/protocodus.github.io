@@ -78,7 +78,7 @@ export async function checkJourney(browser, origin) {
 
     await page.keyboard.press('j');
     const levels = page.locator('[data-level]');
-    assert.equal(await levels.count(), 30);
+    assert.equal(await levels.count(), 36);
     assert.equal(await page.locator('[data-level]:enabled').count(), 4, 'one cleared river leaves three more open');
     await page.locator('[data-level="1"]').click();
     await page.waitForFunction(() => bridger.mission.seed === 'journey-2');
@@ -96,7 +96,7 @@ export async function checkJourney(browser, origin) {
     await page.reload();
     await page.waitForSelector('body.ready');
     await page.keyboard.press('j');
-    assert.match(await page.locator('[data-map-total]').textContent(), /^1 of 90/, 'stars survive a reload');
+    assert.match(await page.locator('[data-map-total]').textContent(), /^1 of 108/, 'stars survive a reload');
     await page.click('[data-action="daily"]');
     await page.waitForFunction(() => /^v3-20\d{6}$/.test(bridger.mission.seed));
     assert.ok(await page.locator('.segmented').isVisible(), 'free rivers let the player choose a budget');

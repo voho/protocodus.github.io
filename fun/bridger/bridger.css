@@ -390,7 +390,7 @@ body:not(.journey) [data-journey-only], .journey [data-free-only] { display: non
 .budget.over [data-strain] { color: var(--paper); }
 /* A narrower window has no room for the tip between the title and the buttons. */
 @media (min-width: 721px) and (max-width: 1180px) {
-  .brief { top: 92px; }
+  .brief { top: 96px; left: 12px; transform: none; }
 }
 @media (min-width: 721px) and (max-width: 900px) {
   .toolbar .btn { flex-direction: column; gap: 1px; min-width: 62px; padding: 5px 8px; font-size: 0.76rem; }

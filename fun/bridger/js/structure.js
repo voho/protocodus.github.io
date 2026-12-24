@@ -154,14 +154,28 @@ function paintMember(c, mat, length, w, tone) {
   c.globalAlpha = 1;
 }
 
+/* Moss, dirt and flaked paint on what an earlier builder left behind. */
+function weather(c, length, w, k, pad) {
+  const rng = createRng(`old${Math.round(length)}`);
+  c.setTransform(k, 0, 0, k, pad * k, (pad + w / 2) * k);
+  c.globalCompositeOperation = 'source-atop';
+  c.fillStyle = 'rgba(66, 72, 58, 0.42)'; c.fillRect(-pad, -w, length + 2 * pad, 2 * w);
+  for (let i = 0; i < length / w * 1.6; i++) {
+    const x = rng.next() * length, r = w * (0.16 + 0.34 * rng.next());
+    c.fillStyle = rng.pick(['rgba(104, 138, 62, 0.78)', 'rgba(134, 160, 82, 0.7)', 'rgba(58, 48, 38, 0.5)']);
+    c.beginPath(); c.ellipse(x, -w * 0.5 + rng.next() * w * 0.55, r * 1.9, r, 0, 0, 7); c.fill();
+  }
+  c.globalCompositeOperation = 'source-over';
+}
+
 const TINTS = 24;
 let sprites = new Map(), spriteScale = '', spriteNight = '';
 /* tint: null for the natural material, or 0 to 1 of its strength. */
-function memberSprite(mat, length, w, tint, back, scale, night, zoom) {
+function memberSprite(mat, length, w, tint, back, scale, night, zoom, old) {
   if (zoom !== spriteScale || night !== spriteNight || sprites.size > 1500) { sprites = new Map(); spriteScale = zoom; spriteNight = night; }
   const steps = back ? TINTS / 3 : TINTS;
   const level = tint === null ? -1 : Math.round(Math.min(1, tint) * steps);
-  const id = `${mat}:${Math.round(length)}:${level}:${back ? 1 : 0}`;
+  const id = `${mat}:${Math.round(length)}:${level}:${back ? 1 : 0}${old ? 'o' : ''}`;
   let sprite = sprites.get(id);
   if (sprite) return sprite;
   // Only a cable's sockets reach further out than the outline. Clear margin costs as much to draw as paint.
@@ -191,6 +205,7 @@ function memberSprite(mat, length, w, tint, back, scale, night, zoom) {
     paintMember(c, mat, length, w, PAINT[mat]);
     c.globalAlpha = 1;
   }
+  if (old) weather(c, length, w, k, pad);
   if (back) cover('rgba(26, 36, 52, 0.42)', 'source-atop');
   // Stress colours stay bright after dark; they are information.
   if (night && level < 0) cover(night, 'source-atop');
@@ -203,7 +218,7 @@ export function drawMember(ctx, view, line, back = false, night = '') {
   const dx = line.bx - line.ax, dy = line.by - line.ay, d = Math.hypot(dx, dy);
   if (!d) return;
   const w = beamWidth(view, line.mat), rest = line.rest || d, pixels = view.pixels || 1;
-  const sprite = memberSprite(line.mat, rest, w, line.stress ?? null, back, pixels, night, `${pixels}:${view.scale}`);
+  const sprite = memberSprite(line.mat, rest, w, line.stress ?? null, back, pixels, night, `${pixels}:${view.scale}`, line.old);
   ctx.save();
   // The light falls from above, so a member is always painted left to right.
   const flip = dx < 0 || (dx === 0 && dy < 0);
