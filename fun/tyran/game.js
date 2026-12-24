@@ -18,6 +18,7 @@ import { CombatFeedback } from './combat-feedback.js';
 import { difficultyProfile, normalizeDifficulty } from './difficulty.js';
 import { RIVAL_NAMES } from './rival.js';
 import { GATE_COUNT, GATE_REACH } from './gates.js';
+import { eachWire, wirePhase } from './tripwire.js';
 import { ESCORT_HULL } from './escort.js';
 import { dreadnoughtHull } from './dreadnought.js';
 import { DREADNOUGHT_GUNS, LOW_ROLES } from './roles.js';
@@ -1350,6 +1351,25 @@ function drawCore(e, x, y) {
   ctx.restore();
 }
 // Two pylons with a curtain of light between them; the next one to fly is brightest.
+// The beam strung between two linked ships: a dashed trace, then a live wire.
+function drawWires() {
+  eachWire(state.enemies, (a, b) => {
+    const ax = lerp(a.px, a.x), ay = lerp(a.py, a.y), bx = lerp(b.px, b.x), by = lerp(b.py, b.y), phase = wirePhase(a);
+    ctx.save(); ctx.globalCompositeOperation = 'screen'; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(ax, ay);
+    if (phase < 2) {
+      ctx.emissive = 1.4; ctx.globalAlpha = .22 + .5 * phase; ctx.strokeStyle = '#ff9a7a'; ctx.lineWidth = 2; ctx.setLineDash([10, 14]); ctx.lineTo(bx, by); ctx.stroke();
+    } else {
+      const parts = 14, sway = fx.reduced ? 0 : 5;
+      for (let i = 1; i < parts; i++) ctx.lineTo(ax + (bx - ax) * i / parts, ay + (by - ay) * i / parts + Math.sin(i * 2.4 + clock * 31) * sway * Math.sin(i / parts * Math.PI));
+      ctx.lineTo(bx, by); ctx.emissive = 2.2;
+      ctx.globalAlpha = .3; ctx.strokeStyle = '#ff3d5e'; ctx.lineWidth = 17; ctx.stroke();
+      ctx.globalAlpha = .9; ctx.strokeStyle = '#ff6f7e'; ctx.lineWidth = 6; ctx.stroke();
+      ctx.globalAlpha = 1; ctx.strokeStyle = '#fff3ee'; ctx.lineWidth = 2; ctx.stroke();
+    }
+    ctx.restore();
+  });
+}
 function drawGates() {
   if (!state.gates) return;
   const next = state.gates.list.find(gate => !gate.flown && gate.y < state.players[0].y + 26);
@@ -1784,7 +1804,7 @@ function drawFrame() {
       ctx.restore();
     }
     ctx.beginPath();
-    drawGates(); drawEscort();
+    drawGates(); drawEscort(); drawWires();
     drawTracers(ctx, state.bullets, renderAlpha, clock);
     drawProjectiles(ctx, state.bullets, renderAlpha, W, H);
     for (const p of state.players) if (p.alive) {

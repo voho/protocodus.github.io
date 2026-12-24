@@ -540,7 +540,7 @@ export class AudioEngine {
       this.sample('shield-up', .16, 1.2, .8);
     }
     if (type === 'beam-charge' && !this.sample('beam-charge', .22, 1, .9, pan)) this.tone(300, 1200, .7, .04, 'sine', null, pan);
-    if (type === 'beam' && !this.sample('beam', .36, 1, .9, pan, .25)) { this.burst(.35, .16, 6000, null, pan, .25); this.tone(1100, 180, .35, .09, 'sawtooth', null, pan); }
+    if ((type === 'beam' || type === 'wire') && !this.sample('beam', .36, 1, .9, pan, .25)) { this.burst(.35, .16, 6000, null, pan, .25); this.tone(1100, 180, .35, .09, 'sawtooth', null, pan); }
     if (type === 'power-lost' && !this.sample('power-down', .3, 1, .5, pan)) this.tone(700, 220, .3, .09, 'square', null, pan);
     if ((type === 'midboss' || type === 'captor') && !this.sample('alert', .26, 1, .8)) [0, .22].forEach(offset => this.tone(240, 190, .2, .14, 'sawtooth', t + offset));
     if (type === 'wave' && size > 1 && !this.sample('notify', .1, 1, .4)) [587, 880].forEach((f, i) => this.tone(f, f, .16, .06, 'triangle', t + i * .09));

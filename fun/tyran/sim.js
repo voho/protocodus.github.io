@@ -9,6 +9,7 @@ import { contractInfo, offerContracts } from './contracts.js';
 import { perkRank, normalizePerks, draftPerks } from './perks.js';
 import { steerRival, rivalVolley, rivalEscapes } from './rival.js';
 import { updateGates } from './gates.js';
+import { eachWire, steerLink, wireDistance, wirePhase } from './tripwire.js';
 import { updateEscort, steerRaider } from './escort.js';
 import { scheduleStrikes, strikesFor, windAt, STRIKE_RADIUS } from './hazards.js';
 import { FRAMES, frameInfo } from './frames.js';
@@ -1124,6 +1125,13 @@ function startBeam(s, e, target) {
   s.events.push({ type: 'beam-charge', x, y });
 }
 
+function updateWires(s, dt) {
+  eachWire(s.enemies, (a, b) => {
+    if (wirePhase(a) < 2 || a.y < 0) return;
+    if (wirePhase(a, dt) < 2) s.events.push({ type: 'wire', x: (a.x + b.x) / 2, y: a.y });
+    for (const p of s.players) if (p.alive && wireDistance(p, a, b) < 7 + p.radius * .55) hurtPlayer(s, p, (13 + combatTier(s.level) * .8) * cycleScale(s.level, .12) * difficultyProfile(s.difficulty).damage);
+  });
+}
 function updateBeams(s, dt) {
   let retained = 0;
   for (const beam of s.beams) {
@@ -1861,6 +1869,8 @@ export function update(s, dt, input = [], environmentHit = null) {
       e.vx = 0; e.vy = s.scrollSpeed + 16; e.y += e.vy * dt;
     } else if (e.role === 'rival') {
       steerRival(s, e, hostileDt, pilot);
+    } else if (e.role === 'link') {
+      steerLink(e, hostileDt);
     } else if (e.role === 'raider') {
       steerRaider(s, e, hostileDt);
     } else if (e.role === 'pod') {
@@ -1937,7 +1947,7 @@ export function update(s, dt, input = [], environmentHit = null) {
       else repel(s, p, e);
     }
   }
-  updateBeams(s, hostileDt);
+  updateBeams(s, hostileDt); updateWires(s, hostileDt);
   // Iterate the original array: a boss death can replace s.bullets while this
   // frame is resolving, and the replacement intentionally contains no hostile
   // rounds. The old iterator remains safe and is compacted below.

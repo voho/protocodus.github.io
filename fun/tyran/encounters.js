@@ -6,7 +6,7 @@ import { normalizeLevel, environmentIndex, campaignCycle, combatTier } from './c
  * waves. Each campaign draws a different schedule from its salt, a retry or a
  * saved flight keeps the same one, and every encounter waits for room inside
  * the existing live-actor and hostile-projectile budgets. */
-export const ENCOUNTER_KINDS = Object.freeze(['convoy', 'bonusFlight', 'ambush', 'meteors', 'minefield', 'ace', 'phantoms', 'bombers', 'medics', 'armor', 'carrier', 'dreadnought', 'gale', 'escort', 'rival', 'gates']);
+export const ENCOUNTER_KINDS = Object.freeze(['convoy', 'bonusFlight', 'ambush', 'meteors', 'minefield', 'ace', 'phantoms', 'bombers', 'medics', 'armor', 'carrier', 'dreadnought', 'gale', 'escort', 'rival', 'gates', 'tripwire']);
 // Live hulls the arena may hold when an encounter launches: the same ceiling
 // as the largest authored wave, so difficulty never changes actor counts.
 export const ENCOUNTER_BUDGET = 28;
@@ -28,6 +28,7 @@ export const ENCOUNTER_BRIEFS = Object.freeze({
   gale: { kicker: 'Hazard · weather', title: 'Gale-force wind', detail: 'It pushes every aircraft and every shot sideways. Lead your aim into it.', label: 'Gale' },
   escort: { kicker: 'Mission · escort', title: 'Protect the transport', detail: 'Raiders ignore you and ram it. You are paid for the hull it has left.', label: 'Escort' },
   gates: { kicker: 'Course · Overdrive', title: 'Fly through the gates', detail: 'Each gate charges Overdrive. All nine fill it.', label: 'Gate course' },
+  tripwire: { kicker: 'Hazard · tripwires', title: 'Linked ships', detail: 'A beam burns between each pair. Go round it, cross while it is dark, or destroy one end.', label: 'Tripwires' },
   rival: { kicker: 'Rival', title: 'Rival inbound', detail: '', label: 'Rival' },
 });
 
@@ -41,6 +42,7 @@ const AFFINITY = Object.freeze({
   ace: { tier: 2 }, phantoms: { tier: 3, worlds: [7, 8, 9] }, bombers: { tier: 3 }, medics: { tier: 4 },
   armor: { tier: 1, worlds: [1, 2, 5, 7] }, carrier: { tier: 5 }, dreadnought: { tier: 3, worlds: [3, 6, 9] },
   gale: { tier: 1, worlds: [0, 1, 2, 3, 5, 7] }, escort: { tier: 2 }, rival: { tier: 2, worlds: RIVAL_WORLDS }, gates: { tier: 1 },
+  tripwire: { tier: 2 },
 });
 // Waves that already carry a heavy scripted actor never host an encounter.
 export const BUSY_WAVES = new Set(['captor', 'midboss']);
@@ -70,6 +72,7 @@ export function encounterShips(kind, size = 0) {
     case 'armor': return 3 + size;
     case 'carrier': return 1;
     case 'rival': return 1;
+    case 'tripwire': return 6;
     case 'dreadnought': return 1 + DREADNOUGHT_GUNS.length;
     default: return 0;
   }
