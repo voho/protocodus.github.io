@@ -94,7 +94,7 @@
     <button type="button" class="btn fit" data-action="fit" title="Show the whole river (0)" data-analytics-ignore data-build-only hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span>Whole river</span></button>
     <div class="hud-bottom">
       <div class="budget" data-budget>
-        <div class="budget-line" data-test-only><span>Most strain</span><output data-strain>0%</output></div>
+        <div class="budget-line" data-test-only><span>Most strain</span><b class="load-tag" data-load></b><output data-strain>0%</output></div>
         <div class="budget-line" data-build-only><span>Cost</span><output data-cost>$0</output><span class="of">of <b data-limit>$0</b></span></div>
         <div class="meter"><i data-meter></i></div>
         <button type="button" class="seed" data-free-only data-action="share" title="Copy a link to this river" aria-label="Copy mission link" data-analytics-cta="hud_share_mission" data-analytics-action="share">River <b data-seed>—</b> <span aria-hidden="true">↗</span></button>
@@ -180,7 +180,23 @@
       <div class="card-actions">
         <button type="button" class="btn btn-primary" data-action="next" data-analytics-cta="win_next_mission" data-analytics-action="new">Next river</button>
         <button type="button" class="btn btn-ghost" data-action="improve" data-analytics-cta="win_improve" data-analytics-action="replay" data-improve>Make it cheaper</button>
+        <button type="button" class="btn btn-ghost" data-action="overload" title="Drive across with more and more weight until the bridge gives way" data-analytics-cta="win_load_test" data-analytics-action="load_test">Break it</button>
+        <button type="button" class="btn btn-ghost" data-action="share-bridge" data-analytics-cta="win_share_bridge" data-analytics-action="share">Copy link</button>
         <button type="button" class="btn btn-ghost" data-action="map" data-journey-only data-analytics-cta="win_map" data-analytics-action="open_map">Map</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog data-dialog="load" aria-labelledby="load-title">
+    <div class="card">
+      <p class="eyebrow">Load test</p>
+      <h2 id="load-title" data-load-title></h2>
+      <p class="win-cost" data-load-tonnes></p>
+      <p data-load-note></p>
+      <div class="card-actions">
+        <button type="button" class="btn btn-primary" data-action="rebuild" data-analytics-cta="load_rebuild" data-analytics-action="replay">Strengthen it</button>
+        <button type="button" class="btn btn-ghost" data-action="next" data-analytics-cta="load_next" data-analytics-action="new">Next river</button>
+        <button type="button" class="btn btn-ghost" data-action="share-bridge" data-analytics-cta="load_share_bridge" data-analytics-action="share">Copy link</button>
       </div>
     </div>
   </dialog>

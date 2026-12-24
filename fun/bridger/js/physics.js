@@ -201,8 +201,9 @@ export function hazardPush(hazard, time) {
 }
 
 /* mission: { left, right (m, bank edges), deck (m), anchors, ground(x), water }
-   members: [{ a: [gx, gy], b: [gx, gy], mat }] */
-export function createSim(mission, members, vehicleId = mission.vehicle, { abortOnBreak = false } = {}) {
+   members: [{ a: [gx, gy], b: [gx, gy], mat }]
+   load: how many times its own weight the vehicle carries. */
+export function createSim(mission, members, vehicleId = mission.vehicle, { abortOnBreak = false, load = 1 } = {}) {
   const anchorKeys = new Set(mission.anchors.map(key));
   const index = new Map();
   const nodes = [];
@@ -246,10 +247,10 @@ export function createSim(mission, members, vehicleId = mission.vehicle, { abort
   const vehicle = VEHICLES[vehicleId];
   const startX = mission.left - vehicle.length - 3;
   const car = {
-    id: vehicleId, def: vehicle,
+    id: vehicleId, def: vehicle, load,
     front: startX + vehicle.length,
     axles: vehicle.axles.map(([offset, mass]) => ({
-      offset, mass, load: mass, x: 0, y: mission.deck, supportY: mission.deck, supported: false, beam: -1, t: 0,
+      offset, mass: mass * load, load: mass * load, x: 0, y: mission.deck, supportY: mission.deck, supported: false, beam: -1, t: 0,
       angle: 0, worldAngle: 0, angularSpeed: 0,
     })),
     state: 'waiting', // waiting, driving, falling, crossed

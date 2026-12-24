@@ -112,6 +112,35 @@ export function drawVehicle(ctx, view, car, night = false) {
     if (ready(body)) ctx.drawImage(body, -rearPixel, -groundPixel - bob);
     ctx.restore();
   });
+  if (car.load > 1) drawBallast(ctx, view, car);
+}
+
+/* Cast-iron weights on the roof while a load test runs. */
+const ROOF = { car: [1.15, 1.6], truck: [2, 2.4], bus: [2.1, 2.92], wagon: [2.1, 2.42], rocket: [3, 3.3], bike: [0.62, 1.74] };
+function drawBallast(ctx, view, car) {
+  const count = Math.min(6, Math.ceil((car.load - 1) * 2)), rows = count > 3 ? [3, count - 3] : [count];
+  BODIES[car.id].forEach(([fi, ri, kind], i) => {
+    if (!ROOF[kind]) return;
+    const f = car.axles[fi], r = car.axles[ri], [x, y] = bodyPoint(car, i, ROOF[kind]), s = view.scale * (kind === 'bike' ? 0.42 : 0.8);
+    ctx.save();
+    ctx.translate(view.sx(x), view.sy(y + (car.bob?.[i] ?? 0)));
+    ctx.rotate(-Math.atan2(f.y - r.y, f.x - r.x));
+    ctx.scale(s, s);
+    ctx.strokeStyle = '#11151d'; ctx.lineWidth = 0.07; ctx.lineJoin = 'round';
+    rows.forEach((n, row) => {
+      for (let k = 0; k < n; k++) {
+        const cx = (k - (n - 1) / 2) * 1.02, base = -row * 0.86;
+        ctx.beginPath(); ctx.arc(cx, base - 0.78, 0.15, Math.PI, 0); ctx.lineWidth = 0.17; ctx.stroke();
+        ctx.strokeStyle = '#59657a'; ctx.lineWidth = 0.07; ctx.stroke(); ctx.strokeStyle = '#11151d';
+        const iron = ctx.createLinearGradient(cx - 0.45, 0, cx + 0.45, 0);
+        iron.addColorStop(0, '#333c4c'); iron.addColorStop(0.35, '#6d7a90'); iron.addColorStop(1, '#262d3a');
+        ctx.fillStyle = iron;
+        ctx.beginPath(); ctx.moveTo(cx - 0.47, base); ctx.lineTo(cx - 0.33, base - 0.76); ctx.lineTo(cx + 0.33, base - 0.76); ctx.lineTo(cx + 0.47, base);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+      }
+    });
+    ctx.restore();
+  });
 }
 
 /* Soft ground contact, so the vehicle sits on the road. */

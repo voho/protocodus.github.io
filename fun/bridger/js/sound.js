@@ -482,6 +482,13 @@ export function createSound() {
       noise({ duration: 0.16, gain: 0.12, filter: 2100, to: 480, at: BURST_AT });
       [261.63, 392, 493.88, 659.25].forEach((freq) => tone({ type: 'triangle', freq, duration: 1.55, gain: 0.045, at: BURST_AT, attack: 0.06 }));
       tap([14, BURST_AT * 1000 - 14, 32]);
+      // Four people clapping, each in their own rhythm.
+      for (let person = 0; person < 4; person++) {
+        const beat = 0.17 + person * 0.013, pitch = 1000 + person * 330;
+        for (let at = person * 0.07; at < 1.9; at += beat * (0.92 + Math.random() * 0.16)) {
+          noise({ duration: 0.045, gain: 0.075 * Math.min(1, (2.1 - at) * 1.1), filter: pitch, type: 'bandpass', q: 1.4, at: BURST_AT + at });
+        }
+      }
     },
     fail() {
       [392, 349.23, 293.66, 246.94].forEach((freq, i) => tone({ type: 'triangle', freq, to: freq * 0.97, duration: 0.45, gain: 0.08, at: 0.3 + i * 0.17 }));

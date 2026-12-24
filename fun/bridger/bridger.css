@@ -274,6 +274,11 @@ body[data-theme="valley"] .btn-primary, body[data-theme="valley"] .segmented inp
 body[data-theme="valley"] .mat[aria-checked="true"] { background: rgba(75, 98, 196, 0.14); }
 body[data-ui="light"] .loading { background: #e7f0f6; }
 
+/* ---------- load test ---------- */
+.load-tag { display: none; padding: 0 7px; border: 1.5px solid currentColor; border-radius: 9px; font-size: 0.78rem; }
+.loading-up .load-tag { display: inline-block; }
+.loading-up [data-goals] { display: none; }
+
 /* ---------- journey ---------- */
 body:not(.journey) [data-journey-only], .journey [data-free-only] { display: none !important; }
 .hazard-note { margin-top: 2px; font-size: 0.76rem; font-weight: 500; line-height: 1.3; }
@@ -383,3 +388,7 @@ body:not(.journey) [data-journey-only], .journey [data-free-only] { display: non
   .win-cost { font-size: 2.2rem !important; }
 }
 .budget.over [data-strain] { color: var(--paper); }
+/* A narrower window has no room for the tip between the title and the buttons. */
+@media (min-width: 721px) and (max-width: 1180px) {
+  .brief { top: 92px; }
+}

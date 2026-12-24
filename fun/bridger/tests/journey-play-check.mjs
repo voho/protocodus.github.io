@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 // The Journey in the browser: a first visit, stars, the map, the building
 // tools and the camera.
 export async function checkJourney(browser, origin) {
-  const context = await browser.newContext({ viewport: { width: 1100, height: 700 } });
+  const context = await browser.newContext({ viewport: { width: 1100, height: 700 }, permissions: ['clipboard-read', 'clipboard-write'] });
   try {
     await context.route('**/*', (route) => (route.request().url().startsWith(origin) ? route.continue() : route.abort()));
     const page = await context.newPage(), errors = [];
@@ -58,7 +58,25 @@ export async function checkJourney(browser, origin) {
     await page.locator('[data-dialog="win"]').waitFor({ state: 'visible', timeout: 30000 });
     assert.deepEqual(await page.locator('[data-win-stars] li').evaluateAll((els) => els.map((el) => el.classList.contains('on'))),
       [true, false, false], 'a borrowed design earns the first star only');
-    await page.click('[data-dialog="win"] [data-action="map"]');
+    // The bridge travels in a link, and the load test drives it until it breaks.
+    await page.click('[data-dialog="win"] [data-action="share-bridge"]');
+    const link = await page.evaluate(() => navigator.clipboard.readText()), built = (await supports()).sort();
+    await page.click('[data-action="overload"]');
+    await page.waitForFunction(() => bridger.sim?.car.load > 1);
+    await page.waitForFunction(() => document.querySelector('[data-dialog="load"]').open, null, { timeout: 90_000 });
+    assert.match(await page.locator('[data-load-title]').textContent(), /bicycle/);
+    await page.click('[data-action="rebuild"]');
+    assert.equal(await page.evaluate(() => bridger.sim), null, 'the load test ends back in the builder');
+    await page.evaluate((hash) => { location.hash = hash; }, '#journey-1~w0,-1,1,0w4,-1,3,0');
+    await page.waitForFunction(() => bridger.members.filter((m) => m.mat !== 'road').length === 2);
+    await page.click('[data-action="undo"]');
+    assert.deepEqual((await supports()).sort(), built, 'Undo brings your own bridge back after a shared one');
+    await page.evaluate((hash) => { location.hash = hash; }, new URL(link).hash);
+    await page.waitForFunction(() => document.querySelector('[data-toast]').textContent.startsWith('Somebody'));
+    assert.deepEqual((await supports()).sort(), built, 'a shared link rebuilds the same bridge');
+    assert.equal(await page.evaluate(() => location.hash), '#journey-1');
+
+    await page.keyboard.press('j');
     const levels = page.locator('[data-level]');
     assert.equal(await levels.count(), 30);
     assert.equal(await page.locator('[data-level]:enabled').count(), 4, 'one cleared river leaves three more open');

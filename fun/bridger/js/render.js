@@ -6,6 +6,7 @@ import { DEPTH, LANE, beamWidth, jointRadius, stressColor, drawMember, drawFarSi
 import { drawBackdrop, drawAmbient, drawWeather, drawGround, drawWater } from './scenery.js';
 import { drawVehicle, drawVehicleShadow, drawLamps } from './vehicles.js';
 import { drawEffects } from './effects.js';
+import { drawBoat, drawPeople, gatherPeople } from './people.js';
 import { drawSnowfall, drawStorm } from './weather.js';
 import { makeView } from './camera.js';
 import { drawVictoryLight, drawVictoryGlow, drawConfetti } from './celebration.js';
@@ -373,7 +374,12 @@ function drawValley(ctx, labelCtx, state) {
     if (theme.night && target === ctx) drawLamps(target, view, car);
     target.restore();
   };
+  const calm = state.reducedMotion ? 0 : time, { result } = state.sim ?? {};
+  drawPeople(ctx, view, state.scenery.people ??= gatherPeople(mission), mission,
+    result === 'win' ? 'cheer' : result ? 'gasp' : 'watch', calm);
+  const boat = mission.clearance?.kind === 'channel';
   paint(ctx, 'far');
+  if (boat) drawBoat(ctx, view, mission, theme, calm);
   vehicle(ctx);
   drawEffects(ctx, view, state.particles, true);
   paint(ctx, 'near');

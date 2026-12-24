@@ -5,7 +5,7 @@ import { randomSeed, hashSeed } from '../../shared/rng.js';
 import { CELL, MATERIALS, VEHICLES, STEP, createSim, bridgeCost, memberLength, key } from './physics.js';
 import { memberProblem, pairKey, isAnchor, jointAllowed, attachmentPoints, roadDeck, DESIGN_NAMES } from './mission.js';
 import { createView, draw, stressColor, anchorHalfSize, jointRadius, beamWidth, projectTestBridge } from './render.js';
-import { mirrorMember, mirrorPoint, moveJoint } from './edit.js';
+import { mirrorMember, mirrorPoint, moveJoint, designText, readDesign } from './edit.js';
 import { openSurvey, hasSurvey, newRiverSeed, dailySeed, levelOf } from './survey.js';
 import { LEVELS, REGIONS, SOLID, starsFor } from './journey.js';
 import { cleared, nextLevel, progressOf, recordResult } from './progress.js';
@@ -30,6 +30,7 @@ const help = $('[data-dialog="help"]');
 const win = $('[data-dialog="win"]');
 const map = $('[data-dialog="map"]');
 const brief = $('[data-brief]');
+const loadCard = $('[data-dialog="load"]');
 const confirmDialog = $('[data-dialog="confirm"]');
 const undoButton = $('[data-action="undo"]');
 const testLabel = $('[data-test-label]');
@@ -52,7 +53,7 @@ let members = [], undoStack = [], redoStack = [], roadGaps = [], tool = 'wood', 
 let joints = [], sites = [];
 let mode = 'build', sim = null, simClock = 0, resultShown = false, drawnBroken = new Set();
 let celebration = null, vehicleGone = false;
-let peaks = new Map(), solutionShown = false, started = false, startedAt = 0;
+let peaks = new Map(), started = false, startedAt = 0;
 let recentSolutions = [];
 let pointer = null, hover = null, drag = null, focus = null;
 const camera = createCamera(), effects = createEffects();
@@ -80,15 +81,15 @@ function prepareAssets() {
 }
 
 function fromHash() {
-  const level = levelOf(location.hash.slice(1).toLowerCase());
-  if (level) return { difficulty: read('difficulty') || 'medium', seed: level.seed };
-  const match = /^#(easy|medium|hard)-((?:v[234]-)?[a-z0-9]{3,16})$/i.exec(location.hash);
-  return match ? { difficulty: match[1].toLowerCase(), seed: match[2].toLowerCase() } : null;
+  const [river, design] = location.hash.slice(1).toLowerCase().split('~'), level = levelOf(river);
+  if (level) return { difficulty: read('difficulty') || 'medium', seed: level.seed, design };
+  const match = /^(easy|medium|hard)-((?:v[234]-)?[a-z0-9]{3,16})$/.exec(river);
+  return match ? { difficulty: match[1], seed: match[2], design } : null;
 }
 
 const hashOf = (difficulty, seed) => (levelOf(seed) ? `#${seed}` : `#${difficulty}-${seed}`);
 
-async function load(nextDifficulty, nextSeed, pushRiver = false) {
+async function load(nextDifficulty, nextSeed, pushRiver = false, design = '') {
   cancelDrag();
   if (sim) stopTest();
   if (confirmDialog.open) confirmDialog.close('cancel');
@@ -152,7 +153,6 @@ async function load(nextDifficulty, nextSeed, pushRiver = false) {
       undoStack = [];
       redoStack = [];
       peaks = new Map();
-      solutionShown = false;
       started = false;
     }
     const themeId = themeOverride || level?.theme || THEME_IDS[hashSeed(`${seed}:world`) % THEME_IDS.length];
@@ -175,6 +175,7 @@ async function load(nextDifficulty, nextSeed, pushRiver = false) {
     if (!document.body.classList.contains('ready') && !read('seen-help')) help.showModal();
     $('.hud').inert = false;
     document.body.classList.add('ready');
+    if (design) showShared(design);
     say(`${VEHICLES[mission.vehicle].name} needs to cross a ${mission.right - mission.left} metre river. Budget ${money(mission.budget)}.${rule ? ` ${note.textContent}` : ''}`);
   } catch (error) {
     if (pendingSurvey !== current) return;
@@ -267,7 +268,10 @@ function showCost() {
   box.classList.toggle('close', ratio > 0.9 && ratio <= 1);
 }
 
+// Bridges that came from a solution or a link, and whatever is built from them.
+const borrowed = new WeakSet();
 function commit(next) {
+  if (borrowed.has(members)) borrowed.add(next);
   redoStack.length = 0;
   undoStack.push(members);
   if (undoStack.length > 200) undoStack.shift();
@@ -279,6 +283,7 @@ function commit(next) {
 
 function say(text) { status.textContent = text; }
 function toast(text, bad = false, ms = 2800) {
+  brief.hidden = true;
   toastEl.textContent = text;
   toastEl.classList.toggle('bad', bad);
   toastEl.classList.add('on');
@@ -661,7 +666,52 @@ function startTest() {
   say(`The ${VEHICLES[mission.vehicle].name.toLowerCase()} is driving onto your bridge.`);
 }
 
+/* The load test drives the same vehicle across with ever more weight on it,
+   until the bridge gives way. */
+const loadStep = (x) => Math.round(Math.max(x + 0.25, x * 1.15) * 4) / 4;
+let ballast = 0, held = 1, loadBest = 1;
+function breakIt() {
+  // Skip the loads that this crossing already shows to be easy.
+  const first = Math.max(1.25, Math.floor(0.75 / Math.max(0.05, sim.peakUsage()) * 4) / 4);
+  win.close();
+  stopTest();
+  held = 1;
+  loadBest = Number(read(`load-${seed}`)) || 1;
+  drive(first);
+}
+function drive(load) {
+  preparedSim = createSim(mission, members, mission.vehicle, { load });
+  startTest();
+  ballast = load;
+  $('[data-load]').textContent = `${load}× load`;
+  document.body.classList.add('loading-up');
+  toast(`${load}× the weight`, false, 1500);
+}
+function finishLoad(result) {
+  const finished = sim, name = VEHICLES[mission.vehicle].name.toLowerCase();
+  if (result === 'win' && !sim.brokeCount && ballast < 20) {
+    held = ballast;
+    sound.star(Math.min(2, Math.floor(held / 2)));
+    setTimeout(() => { if (sim === finished) drive(loadStep(held)); }, 500);
+    return;
+  }
+  if (result === 'win') held = ballast;
+  sound.fail();
+  setTimeout(() => {
+    if (sim !== finished) return;
+    const tonnes = VEHICLES[mission.vehicle].axles.reduce((sum, [, mass]) => sum + mass, 0) * held / 1000, record = held > loadBest;
+    if (record && !borrowed.has(members)) store(`load-${seed}`, held);
+    $('[data-load-title]').textContent = held > 1 ? `It held ${held}× the ${name}` : `One ${name} was all it could take`;
+    $('[data-load-tonnes]').textContent = `${tonnes < 10 ? tonnes.toFixed(1) : Math.round(tonnes)} tonnes`;
+    $('[data-load-note]').textContent = borrowed.has(members) ? 'Now see how much a bridge of your own can carry.'
+      : record ? 'Your record on this river. The red beams gave way first.' : `Your record on this river is ${loadBest}×.`;
+    loadCard.showModal();
+  }, 2600);
+}
+
 function stopTest() {
+  ballast = 0;
+  document.body.classList.remove('loading-up');
   requestFrame();
   if (sim) {
     // Keep every member's worst moment on the drawing so weak spots stay visible.
@@ -805,6 +855,7 @@ function driveAway(dt) {
 }
 
 function finishTest(result) {
+  if (ballast) { finishLoad(result); return; }
   const finishedSim = sim;
   const name = VEHICLES[mission.vehicle].name.toLowerCase();
   const cost = bridgeCost(members);
@@ -821,11 +872,11 @@ function finishTest(result) {
       return;
     }
     if (mission.level) showStars(cost);
-    track('game_end', { result: 'win', score: mission.budget - cost, duration_seconds: Math.round((performance.now() - startedAt) / 1000), hints_used: solutionShown ? 1 : 0 });
+    track('game_end', { result: 'win', score: mission.budget - cost, duration_seconds: Math.round((performance.now() - startedAt) / 1000), hints_used: borrowed.has(members) ? 1 : 0 });
     $('[data-win-cost]').textContent = money(cost);
     const saved = mission.budget - cost;
     $('[data-win-title]').textContent = broken ? 'Wobbly, but across!' : 'Safe across!';
-    $('[data-win-note]').textContent = `${saved > 0 ? `${money(saved)} left over from ${money(mission.budget)}.` : `Right on the budget of ${money(mission.budget)}.`}${solutionShown ? mission.level ? ' Build your own to earn the other stars.' : ' Now try one of your own.' : ' Can you build it cheaper?'}`;
+    $('[data-win-note]').textContent = `${saved > 0 ? `${money(saved)} left over from ${money(mission.budget)}.` : `Right on the budget of ${money(mission.budget)}.`}${borrowed.has(members) ? mission.level ? ' Build your own to earn the other stars.' : ' Now try one of your own.' : ' Can you build it cheaper?'}`;
   } else {
     sound.fail();
     testLabel.textContent = 'Fix it';
@@ -842,7 +893,7 @@ function finishTest(result) {
 const STAR_TEXT = () => ['On budget', `Under ${money(mission.thrift + 1)}`, `Strain up to ${SOLID * 100}%`];
 function showStars(cost) {
   // A borrowed design opens the next river; the other stars are for your own.
-  const stars = starsFor(mission, members, sim).map((s, i) => s && !(solutionShown && i));
+  const stars = starsFor(mission, members, sim).map((s, i) => s && !(borrowed.has(members) && i));
   const fresh = recordResult(seed, stars, cost), text = STAR_TEXT();
   $('[data-win-stars]').innerHTML = stars.map((s, i) =>
     `<li class="${s ? 'on' : ''}${fresh[i] ? ' fresh' : ''}" style="--i:${i}">${starRow([s])}<span>${text[i]}</span></li>`).join('');
@@ -962,9 +1013,21 @@ function showSolution() {
   recentSolutions = [...recentSolutions.slice(-7), solution];
   peaks = new Map();
   commit(solution);
-  solutionShown = true;
+  borrowed.add(members);
   sound.place('steel');
   toast(`Here is ${/^[aeiou]/.test(DESIGN_NAMES[kind]) ? 'an' : 'a'} ${DESIGN_NAMES[kind]} that works, for ${money(bridgeCost(solution))}. Press Go! to watch it.`, false, 4200);
+}
+
+/* Somebody else's bridge, from a link. Undo and the next visit bring back your own. */
+function showShared(design) {
+  const next = roadDeck(mission), own = read(`bridge-${seed}`);
+  for (const m of readDesign(design)) if (!memberProblem(mission, next, m)) next.push(m);
+  if (next.length === mission.span) return;
+  peaks = new Map();
+  commit(next);
+  if (own) store(`bridge-${seed}`, own);
+  borrowed.add(members);
+  toast('Somebody built this bridge for you. Press Go! to watch it.', false, 5200);
 }
 
 /* Anything that throws away the player's bridge asks first. Nothing built
@@ -995,6 +1058,10 @@ function openMap() {
   atlas.focus();
 }
 
+async function copyLink(link, done) {
+  try { await navigator.clipboard.writeText(link); toast(done); return true; } catch { toast(link); return false; }
+}
+
 const actions = {
   test: () => (mode === 'build' ? startTest() : stopTest()),
   undo: () => {
@@ -1010,12 +1077,13 @@ const actions = {
     members = redoStack.pop(); updateBudget(); sound.place('wood');
   },
   clear: () => confirmThen('Clear the bridge?', 'This removes your supports and restores the full road.', 'Clear', () => {
-    commit(roadDeck(mission)); peaks = new Map(); solutionShown = false; sound.erase();
+    commit(roadDeck(mission)); peaks = new Map(); borrowed.delete(members); sound.erase();
   }),
   solution: () => confirmThen('Show a solution?', 'It replaces the bridge you built. Undo brings yours back.', 'Show solution', showSolution),
   new: () => confirmThen('Start a new river?', 'Your bridge here stays saved, but you leave this river. Its link takes you back.', 'New river', newMission),
   next: () => {
     win.close();
+    loadCard.close();
     if (!mission.level) { newMission(); return; }
     const ahead = LEVELS[mission.level.index + 1];
     if (ahead) load(difficulty, ahead.seed, true); else openMap();
@@ -1033,6 +1101,8 @@ const actions = {
     $('[data-action="mirror"]').setAttribute('aria-pressed', String(mirror));
     say(mirror ? 'Mirror on. Both halves are built together.' : 'Mirror off.');
   },
+  overload: () => breakIt(),
+  rebuild: () => { loadCard.close(); stopTest(); },
   improve: () => { win.close(); stopTest(); },
   fit: () => { camera.wide(reducedMotion.matches ? 0 : 9); afterGesture(); },
   speed: () => {
@@ -1049,8 +1119,11 @@ const actions = {
     button.setAttribute('aria-pressed', String(on));
     button.setAttribute('aria-label', on ? 'Sound on' : 'Sound off');
   },
-  share: async () => {
-    try { await navigator.clipboard.writeText(location.href); toast('Link to this river copied.'); } catch { toast(location.href); }
+  share: () => copyLink(location.href, 'Link to this river copied.'),
+  'share-bridge': async (button) => {
+    // The message shows behind the dialog, so the button answers too.
+    if (await copyLink(`${location.href}~${designText(members)}`, 'Link to your bridge copied.')) button.textContent = 'Link copied';
+    setTimeout(() => { button.textContent = 'Copy link'; }, 2500);
   },
 };
 
@@ -1063,7 +1136,7 @@ document.addEventListener('click', (event) => {
     const { seed: next } = LEVELS[button.dataset.level];
     if (next === seed) map.close(); else load(difficulty, next, true);
   } else if (button.dataset.tool) setTool(button.dataset.tool);
-  else actions[button.dataset.action]?.();
+  else actions[button.dataset.action]?.(button);
 });
 document.querySelectorAll('input[name="difficulty"]').forEach((radio) => radio.addEventListener('change', () => {
   // Same river, a different budget.
@@ -1099,11 +1172,15 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('hashchange', () => {
   const target = fromHash();
   const selected = pendingSurvey || survey;
-  if (!target || (target.seed === selected?.seed && target.difficulty === selected?.difficulty)) return;
+  if (!target) return;
+  if (target.seed === selected?.seed && (target.difficulty === selected.difficulty || mission?.level)) {
+    if (target.design && !busy) { stopTest(); history.replaceState(null, '', hashOf(difficulty, seed)); showShared(target.design); }
+    return;
+  }
   // An externally opened, unsurveyed legacy link gets its own startup.
   // New rivers, difficulty changes and revisits have their proofs in memory.
   if (mission && !hasSurvey(target.seed)) location.reload();
-  else load(target.difficulty, target.seed);
+  else load(target.difficulty, target.seed, false, target.design);
 });
 document.addEventListener('keydown', (event) => {
   if (busy || !survey || event.defaultPrevented || event.altKey) return;
@@ -1145,6 +1222,7 @@ document.addEventListener('keydown', (event) => {
 });
 help.addEventListener('click', () => sound.unlock(), { once: true });
 help.addEventListener('close', () => store('seen-help', '1'));
+loadCard.addEventListener('close', stopTest);
 for (const dialog of [help, confirmDialog, map]) dialog.addEventListener('close', () => {
   last = performance.now();
   requestFrame();
@@ -1162,7 +1240,7 @@ const firstRiver = fromHash() ?? {
 };
 function startGame() {
   const target = fromHash() ?? firstRiver;
-  load(target.difficulty, target.seed);
+  load(target.difficulty, target.seed, false, target.design);
 }
 $('[data-retry]').addEventListener('click', startGame);
 startGame();

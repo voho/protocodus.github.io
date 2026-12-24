@@ -19,3 +19,13 @@ export function moveJoint(mission, members, from, to) {
   }
   return { members: moved };
 }
+
+/* A bridge as text for a link, without its road: a letter for the material,
+   then both ends. */
+const LETTERS = { w: 'wood', s: 'steel', c: 'cable', t: 'stone' };
+const letterOf = Object.fromEntries(Object.entries(LETTERS).map(([letter, mat]) => [mat, letter]));
+export const designText = (members) => members.filter((m) => m.mat !== 'road')
+  .map((m) => letterOf[m.mat] + [...m.a, ...m.b].join(',')).join('');
+export const readDesign = (text) => [...text.matchAll(/([wsct])(-?[\d.]+),(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)/g)]
+  .map(([, letter, ...n]) => { const [ax, ay, bx, by] = n.map(Number); return { a: [ax, ay], b: [bx, by], mat: LETTERS[letter] }; })
+  .filter((m) => [...m.a, ...m.b].every(Number.isFinite));

@@ -15,6 +15,10 @@ triangles, steel and cable, stone arches and snow, wind, then earthquakes and a 
 - **Stars.** One for crossing on budget, one for a cheap bridge and one for a bridge
   where no member passes 70% of its strength. Each is earned on its own and kept in
   the browser. A bridge from Solution earns only the first star.
+- **Break it.** After a win, the same vehicle crosses again with more and more weight on
+  it until the bridge gives way. The most it held is kept for each river.
+- **Copy link** on the win card links to the river with your bridge on it. Opening such a
+  link never replaces the visitor's own saved bridge.
 - **Opening levels.** The two levels after the next unfinished one are open too, so a
   hard river never blocks the way.
 - **Hazards.** Snow adds weight to every member that is level enough to hold it. Wind
