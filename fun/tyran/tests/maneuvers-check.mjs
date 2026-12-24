@@ -72,6 +72,14 @@ check('each sector offers three different modifications, stable for a save', () 
   s.perks = Object.fromEntries(PERKS.map(perk => [perk.id, perk.max])); assert.deepEqual(draftPerks(s), []);
   assert.deepEqual(normalizePerks({ phase: 99, bogus: 3, magnet: -1 }), { phase: 3 });
 });
+check('drone modifications aim, repair and rebuild the wing', () => {
+  const s = arena(), p = s.players[0]; p.drones = 2; run(s, 1);
+  const prey = target(s, p.x + 260, p.y - 330), drift = () => { s.bullets = []; run(s, .4, { fire: true }); return Math.max(...s.bullets.filter(bullet => bullet.drone).map(bullet => bullet.vx)); };
+  assert(Math.abs(drift()) < 1e-6, 'drones fire straight ahead'); s.perks = { hunters: 1 }; assert(drift() > 100, 'the link turns their guns'); prey.dead = true;
+  s.perks = { tenders: 2 }; p.hull = 50; run(s, 5); assert(Math.abs(p.hull - 56) < .1, `${p.hull} hull`); p.hull = p.maxHull; run(s, 1); assert.equal(p.hull, p.maxHull);
+  p.drones = 1; run(s, 16); assert.equal(p.drones, 1); s.perks = { hunters: 1, tenders: 1, foundry: 1 }; run(s, 10);
+  assert(Math.abs(restoreRun(serializeRun(s)).state.players[0].foundry - p.foundry) < 1e-9); run(s, 6); assert.equal(p.drones, 2); assert.equal(p.wing.length, 2);
+});
 check('two matching modifications open their fusion', () => {
   const s = arena(), p = s.players[0];
   assert(PERKS.filter(perk => perk.needs).every(perk => perk.needs.every(id => PERKS.some(other => other.id === id && !other.needs))));

@@ -56,6 +56,7 @@ export const SHIELD_REST_RECHARGE = 1.25;
 // in formation, nova charges clear the sky and reserve ships continue a sector.
 export const MAX_POWER = 4;
 export const MAX_DRONES = 2;
+const DRONE_AIM = .9, FOUNDRY_TIME = 15;
 export const MAX_BOMBS = 5;
 export const MAX_LIVES = 5;
 export const START_LIVES = 2;
@@ -462,7 +463,7 @@ export function beginLevel(s, level) {
   const drones = clamp(Math.floor(previous.drones || 0), 0, MAX_DRONES);
   s.players = [{ id: 0, weapon, x, y, px: x, py: y, vx: 0, vy: 0, blastVx: 0, blastVy: 0, mass: stats.mass, thrust: .9, radius: 17, hull: stats.hull, shield: stats.shield, maxHull: stats.hull, maxShield: stats.shield, fire: 0, fireEnergy: stats.energy, fireEnergyDelay: 0, fireEnergyLocked: false, shieldFireDelay: 0, hurt: 0, lastHit: -10, alive: true, rapidFireTime: 0, invulnerableTime: 0,
     power: clamp(Math.floor(previous.power || 0), 0, MAX_POWER), drones, bombs: clamp(Math.max(2, Math.floor(previous.bombs ?? START_BOMBS)) + perkRank(s, 'nova'), 0, MAX_BOMBS), guard: 0, bombHeld: false,
-    charge: previous.charge || 0, overdrive: 0, overdriveHeld: false, dash: 0, dashX: 0, dashY: 0, dashWait: 0, dashHeld: false, phase: 0, defence: 0, rack: 0, reserveUsed: false,
+    charge: previous.charge || 0, overdrive: 0, overdriveHeld: false, dash: 0, dashX: 0, dashY: 0, dashWait: 0, dashHeld: false, phase: 0, defence: 0, rack: 0, foundry: 0, reserveUsed: false,
     wing: DRONE_SLOTS.slice(0, drones).map(([dx, dy]) => ({ x: x + dx, y: y + dy, px: x + dx, py: y + dy })) }];
   s.weapon = s.players[0].weapon;
   s.scrollSpeed = missionScrollSpeed(s, 0);
@@ -653,6 +654,12 @@ function launchSeeker(s, p, angle, weapon, scale, extra = null) {
   const profile = weaponStats(s, weapon);
   bolt(s, p, p.x, p.y - 18, angle, { ...profile, homing: 5, color: '#ffd37a', ...extra }, profile.damage * scale * 1.35, { drone: true, ground: false });
 }
+/** Straight ahead, or with a hunter link at the nearest ship within a wide cone. */
+function droneAim(s, drone) {
+  const prey = perkRank(s, 'hunters') ? nearestEnemy(s, drone.x, drone.y - 160, 420) : null;
+  if (!prey || prey.y > drone.y - 30) return -Math.PI / 2;
+  return clamp(Math.atan2(prey.y - drone.y, prey.x - drone.x), -Math.PI / 2 - DRONE_AIM, -Math.PI / 2 + DRONE_AIM);
+}
 function shoot(s, p, id, remainder, environmentHit) {
   p.shieldFireDelay = SHIELD_FIRE_DELAY;
   const comboDamage = (s.comboDamage || 1) * (p.overdrive > 0 ? OVERDRIVE_DAMAGE : 1) * (1 + .08 * perkRank(s, 'rounds'));
@@ -684,7 +691,7 @@ function shoot(s, p, id, remainder, environmentHit) {
     // Wing drones echo each primary volley with a light, straight bolt.
     const pulse = weaponStats(s, 'pulse');
     for (const drone of p.wing || []) {
-      bolt(s, p, drone.x, drone.y - 14, -Math.PI / 2, { ...pulse, color: DRONE_COLOR, radius: 3.1 }, pulse.damage * .55 * comboDamage * damageAssist, { drone: true, ground: false });
+      bolt(s, p, drone.x, drone.y - 14, droneAim(s, drone), { ...pulse, color: DRONE_COLOR, radius: 3.1 }, pulse.damage * .55 * comboDamage * damageAssist, { drone: true, ground: false });
     }
   }
   // New rate ranks retain fractional progress between held shots. Zero ranks
@@ -1789,6 +1796,11 @@ export function update(s, dt, input = [], environmentHit = null) {
     confinePilot(s, p);
     const thrustResponse = 1 - Math.exp(-dt / (.085 * Math.sqrt(p.mass)));
     p.thrust += (.9 + Math.hypot(x, y) / norm * .28 + Math.max(0, -y / norm) * .43 - p.thrust) * thrustResponse;
+    p.hull = Math.min(p.maxHull, p.hull + (p.drones || 0) * .3 * perkRank(s, 'tenders') * dt);
+    if (perkRank(s, 'foundry')) {
+      p.foundry = p.drones < MAX_DRONES ? (p.foundry || 0) + dt : 0;
+      if (p.foundry >= FOUNDRY_TIME) { p.foundry = 0; p.drones++; s.events.push({ type: 'pickup', bonus: 'drone', x: p.x, y: p.y, value: 'Drone rebuilt' }); }
+    }
     if (p.wing || p.drones) updateWing(p, dt);
     const shieldLoad = p.shieldFireDelay || 0;
     p.shieldFireDelay = Math.max(0, shieldLoad - dt);
