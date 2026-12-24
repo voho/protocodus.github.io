@@ -10,11 +10,11 @@ import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 const SKIES = {
   // elevation of the light in degrees, its colour, cloud cover and slab, haze
-  day: { elevation: 44, light: [20, 19.4, 18.6], cover: 0.47, density: 1.5, base: 1.5, top: 3.1, scale: 0.46, haze: 1, gain: 1, detail: 0.36, fade: 0.032 },
+  day: { elevation: 44, light: [20, 19.4, 18.6], cover: 0.47, density: 1.5, base: 1.5, top: 3.1, scale: 0.46, haze: 1, gain: 1, detail: 0.36, fade: 0.032, pale: 1 },
   rain: { elevation: 52, light: [11, 11.4, 12.2], cover: 0.97, density: 0.42, base: 1.0, top: 2.4, scale: 0.40, haze: 5, gain: 1, detail: 0.55, fade: 0.05 },
   mist: { elevation: 15, light: [20, 18.2, 16.4], cover: 0.36, density: 0.5, base: 4.4, top: 5.0, scale: 0.17, haze: 7, gain: 1, detail: 0.5, fade: 0.035, veil: 1 },
-  snow: { elevation: 17, light: [20, 18.6, 17.4], cover: 0.6, density: 0.8, base: 1.9, top: 2.8, scale: 0.34, haze: 2.4, gain: 1, detail: 0.45, fade: 0.045, veil: 0.4 },
-  night: { elevation: 21, light: [0.42, 0.5, 0.66], cover: 0.40, density: 0.75, base: 2.6, top: 3.6, scale: 0.30, haze: 0.8, gain: 1, detail: 0.42, fade: 0.03, stars: 1 },
+  snow: { elevation: 17, light: [20, 18.6, 17.4], cover: 0.6, density: 0.8, base: 1.9, top: 2.8, scale: 0.34, haze: 2.4, gain: 1, detail: 0.45, fade: 0.045, veil: 0.4, pale: 0.75 },
+  night: { elevation: 21, light: [0.42, 0.5, 0.66], cover: 0.40, density: 0.75, base: 2.6, top: 3.6, scale: 0.30, haze: 0.8, gain: 1, detail: 0.42, fade: 0.03, stars: 1, pale: 1 },
 };
 const [name, out] = process.argv.slice(2);
 const sky = SKIES[name];
@@ -23,7 +23,7 @@ if (!sky || !out) throw new Error('Pass one of ' + Object.keys(SKIES).join(', ')
 const fragment = `
 precision highp float;
 uniform vec3 uSun, uLight;
-uniform float uCover, uDensity, uBase, uTop, uScale, uHaze, uStars, uDetail, uFade, uVeil;
+uniform float uCover, uDensity, uBase, uTop, uScale, uHaze, uStars, uDetail, uFade, uVeil, uPale;
 uniform vec2 uSize;
 const float PI = 3.14159265, R = 6360., A = 6420.;
 float hash(vec3 p) { p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
@@ -127,6 +127,10 @@ void main() {
   vec3 clear = col + disc;
   vec3 lit = c.rgb + clear * c.a;
   col = mix(lit, uCover > .9 ? sunCol * vec3(.042, .0445, .047) : col, haze);
+  // Light scattered many times refills the blue that a single scattering
+  // loses on the long way to the horizon. Without it the horizon is yellow.
+  vec3 refilled = dot(col, vec3(.32, .56, .12)) * vec3(.9, 1., 1.16);
+  col = mix(col, refilled, uPale * exp(-max(d.y, 0.) * 11.) * (1. - .6 * pow(max(mu, 0.), 6.)));
   // Ground fog: thick at the horizon, thinning overhead, bright around the sun.
   float fog = uVeil * exp(-max(d.y, 0.) * 3.6);
   col = mix(col, vec3(.36, .385, .40) + vec3(.62, .50, .34) * pow(max(mu, 0.), 9.), clamp(fog, 0., 1.));
@@ -154,7 +158,7 @@ try {
     const material = new THREE.ShaderMaterial({ fragmentShader: fragment, vertexShader: 'void main(){gl_Position=vec4(position.xy,0.,1.);}', depthTest: false, uniforms: {
       uSun: { value: new THREE.Vector3(Math.cos(e), Math.sin(e), 0) }, uLight: { value: new THREE.Vector3(...sky.light) }, uSize: { value: new THREE.Vector2(w, h) },
       uCover: { value: sky.cover }, uDensity: { value: sky.density }, uBase: { value: sky.base }, uTop: { value: sky.top }, uScale: { value: sky.scale },
-      uHaze: { value: sky.haze }, uStars: { value: sky.stars || 0 }, uDetail: { value: sky.detail }, uFade: { value: sky.fade }, uVeil: { value: sky.veil || 0 } } });
+      uHaze: { value: sky.haze }, uStars: { value: sky.stars || 0 }, uDetail: { value: sky.detail }, uFade: { value: sky.fade }, uVeil: { value: sky.veil || 0 }, uPale: { value: sky.pale || 0 } } });
     const scene = new THREE.Scene().add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material)), camera = new THREE.Camera();
     scene.children[0].frustumCulled = false;
     target.scissorTest = true;
