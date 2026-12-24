@@ -144,7 +144,9 @@ export function createGroomer(THREE, shading, on) {
   const ink = dot.getContext('2d');
   const fade = ink.createRadialGradient(32, 32, 0, 32, 32, 32);
   fade.addColorStop(0, '#ffffff');
-  fade.addColorStop(0.25, 'rgba(255,255,255,0.35)');
+  fade.addColorStop(0.12, 'rgba(255,255,255,0.55)');
+  fade.addColorStop(0.3, 'rgba(255,255,255,0.2)');
+  fade.addColorStop(0.6, 'rgba(255,255,255,0.045)');
   fade.addColorStop(1, 'rgba(255,255,255,0)');
   ink.fillStyle = fade;
   ink.fillRect(0, 0, 64, 64);
@@ -290,7 +292,8 @@ export function createGroomer(THREE, shading, on) {
     beaconMat.color.setRGB(1, 0.42, 0.04).multiplyScalar(0.5 + 3.5 * spin);
     amber.material.color.setRGB(1, 0.45, 0.08).multiplyScalar(spin * (0.35 + 0.65 * night));
     lampMat.color.setScalar(0.9 + night * 3);
-    white.material.color.setRGB(1, 0.94, 0.82).multiplyScalar(0.12 + night * 0.8);
+    // The lamps look up the hill, so past the cab only their spill is left
+    white.material.color.setRGB(1, 0.94, 0.82).multiplyScalar((0.12 + night * 0.8) * (p.z > z ? 1 : 0.25));
 
     lit.visible = night > 0.05;
     lit.material.opacity = night * 0.75;
