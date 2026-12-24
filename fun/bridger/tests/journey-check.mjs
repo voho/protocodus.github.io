@@ -1,0 +1,55 @@
+// Run with: node fun/bridger/tests/journey-check.mjs
+// Every Journey level can be won with all three stars, and the mirror and
+// move tools only ever produce legal bridges.
+import assert from 'node:assert/strict';
+import { VEHICLES, MATERIALS, bridgeCost, createSim, key } from '../js/physics.js';
+import { memberProblem, pairKey } from '../js/mission.js';
+import { LEVELS, REGIONS, levelMission, starsFor } from '../js/journey.js';
+import { mirrorMember, moveJoint } from '../js/edit.js';
+
+assert.equal(LEVELS.length, 30);
+assert.equal(new Set(LEVELS.map((l) => l.name)).size, 30, 'every level has its own name');
+for (const id of Object.keys(VEHICLES)) assert.ok(LEVELS.some((l) => l.vehicle === id), `${id} appears in the Journey`);
+for (const mat of ['wood', 'steel', 'cable', 'stone']) assert.ok(LEVELS.some((l) => l.materials.includes(mat)));
+
+const legal = (mission, members) => members.every((m, i) => !memberProblem(mission, members.slice(0, i), m));
+for (const level of LEVELS) {
+  const mission = levelMission(level.index), name = `${level.index + 1} ${level.name}`;
+  assert.ok(level.region < REGIONS.length);
+  assert.equal(mission.vehicle, level.vehicle);
+  const earned = [false, false, false];
+  for (const { kind, members } of mission.pool) {
+    assert.ok(legal(mission, members), `${name}: ${kind} follows the building rules`);
+    assert.ok(bridgeCost(members) <= mission.budget, `${name}: ${kind} is within budget`);
+    const sim = createSim(mission, members);
+    assert.ok(sim.run(), `${name}: ${kind} carries the ${level.vehicle}, not ${sim.result}`);
+    starsFor(mission, members, sim).forEach((s, i) => { earned[i] ||= s; });
+  }
+  assert.deepEqual(earned, [true, true, true], `${name}: each star has a proven design`);
+  const bare = createSim(mission, members(mission));
+  assert.ok(!bare.run(), `${name}: the bare road is not enough`);
+}
+function members(mission) { return mission.pool[0].members.filter((m) => m.mat === 'road'); }
+
+// Mirroring twice gives the same member back.
+const mission = levelMission(1), truss = mission.pool[0].members;
+for (const m of truss) assert.equal(pairKey(mirrorMember(mission, mirrorMember(mission, m))), pairKey(m));
+
+// Moving a joint keeps every member attached to it, or changes nothing.
+const joints = new Map(truss.flatMap((m) => [[key(m.a), m.a], [key(m.b), m.b]]));
+let moves = 0;
+for (const from of joints.values()) {
+  for (const [dx, dy] of [[0, 1], [1, 0], [0, -1], [-1, 0], [0, 6]]) {
+    const to = [from[0] + dx, from[1] + dy], result = moveJoint(mission, truss, from, to);
+    if (result.problem) { assert.equal(result.members, undefined); continue; }
+    moves++;
+    assert.equal(result.members.length, truss.length);
+    assert.ok(legal(mission, result.members), 'a moved joint leaves a legal bridge');
+    assert.ok(result.members.every((m, i) => m.mat === truss[i].mat), 'materials and paint order are kept');
+  }
+  if (from[1] === 0) assert.equal(moveJoint(mission, truss, from, [from[0], 1]).problem, 'deck', 'the road stays put');
+}
+assert.ok(moves > 0, 'some joints can move');
+assert.equal(memberProblem({ ...mission, materials: ['wood'] }, [], { a: [0, 0], b: [1, 1], mat: 'steel' }), 'material');
+assert.ok(MATERIALS.stone.tension < MATERIALS.stone.strength, 'stone is weak in tension');
+console.log('Bridger Journey checks passed: 30 levels, each with proof for all three stars.');

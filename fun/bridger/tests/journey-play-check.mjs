@@ -1,0 +1,86 @@
+import assert from 'node:assert/strict';
+
+// The Journey in the browser: a first visit, stars, the map, the building
+// tools and the camera.
+export async function checkJourney(browser, origin) {
+  const context = await browser.newContext({ viewport: { width: 1100, height: 700 } });
+  try {
+    await context.route('**/*', (route) => (route.request().url().startsWith(origin) ? route.continue() : route.abort()));
+    const page = await context.newPage(), errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.goto(`${origin}/fun/bridger/`);
+    await page.waitForSelector('body.ready');
+    await page.click('[data-dialog="help"] button');
+    assert.equal(await page.evaluate(() => location.hash), '#journey-1', 'a first visit starts the Journey');
+    assert.ok(await page.evaluate(async () => {
+      const [{ LEVELS }, { THEMES }] = await Promise.all([import('./js/journey.js'), import('./js/scenery.js')]);
+      return LEVELS.every((level) => THEMES[level.theme]);
+    }), 'every level has a painted world');
+
+    const at = (gx, gy) => page.evaluate(([x, y]) => [bridger.view.sx(x * 2), bridger.view.sy(y * 2)], [gx, gy]);
+    const drag = async (from, to) => {
+      await page.mouse.move(...await at(...from));
+      await page.mouse.down();
+      await page.mouse.move(...await at(...to), { steps: 6 });
+      await page.mouse.up();
+    };
+    const supports = () => page.evaluate(() => bridger.members.filter((m) => m.mat !== 'road').map((m) => `${m.a}>${m.b}`));
+
+    assert.ok(await page.locator('[data-brief]').isVisible(), 'the level opens with its tip');
+    assert.equal(await page.locator('[data-tool="steel"]').isVisible(), false, 'only the materials of the level are offered');
+    await page.click('[data-action="mirror"]');
+    await drag([0, -1], [1, 0]);
+    assert.deepEqual(await supports(), ['0,-1>1,0', '4,-1>3,0'], 'Mirror builds both halves');
+    assert.equal(await page.locator('[data-brief]').isVisible(), false, 'the tip leaves when building starts');
+    await page.click('[data-action="undo"]');
+    assert.deepEqual(await supports(), [], 'one Undo removes both halves');
+
+    // The proven design, then its first upper or lower joint is dragged away and back.
+    await page.click('[data-action="mirror"]');
+    await page.click('[data-action="solution"]');
+    await page.waitForFunction(() => bridger.members.some((m) => m.mat !== 'road'));
+    const before = await supports();
+    await page.click('[data-tool="move"]');
+    const joint = await page.evaluate(() => bridger.members.flatMap((m) => [m.a, m.b]).find((p) => p[1] !== 0 && p[0] > 0 && p[0] < bridger.mission.span));
+    await drag(joint, [joint[0], joint[1] + Math.sign(joint[1]) * 9]);
+    assert.notDeepEqual(await supports(), before, 'the joint follows the pointer');
+    assert.equal((await supports()).length, before.length, 'with every beam still attached');
+    assert.ok(await page.evaluate(() => bridger.members.every((m) => [m.a, m.b].every(([, y]) =>
+      y <= bridger.mission.bounds.maxY && y >= bridger.mission.bounds.minY))), 'and stops at the edge of the building area');
+    await page.click('[data-action="undo"]');
+    assert.deepEqual(await supports(), before, 'one Undo puts the joint back');
+
+    await page.click('[data-action="test"]');
+    await page.waitForFunction(() => bridger.sim?.time > 0.5);
+    assert.match(await page.locator('[data-strain]').textContent(), /^\d+%$/, 'the test shows the worst strain so far');
+    await page.click('[data-action="speed"]');
+    await page.locator('[data-dialog="win"]').waitFor({ state: 'visible', timeout: 30000 });
+    assert.deepEqual(await page.locator('[data-win-stars] li').evaluateAll((els) => els.map((el) => el.classList.contains('on'))),
+      [true, false, false], 'a borrowed design earns the first star only');
+    await page.click('[data-dialog="win"] [data-action="map"]');
+    const levels = page.locator('[data-level]');
+    assert.equal(await levels.count(), 30);
+    assert.equal(await page.locator('[data-level]:enabled').count(), 4, 'one cleared river leaves three more open');
+    await page.locator('[data-level="1"]').click();
+    await page.waitForFunction(() => bridger.mission.seed === 'journey-2');
+
+    // Zooming keeps the pointer on the same spot and the whole river is one press away.
+    const spot = await at(1, 1), wide = await page.evaluate(() => bridger.view.scale);
+    await page.mouse.move(...spot);
+    await page.mouse.wheel(0, -200);
+    await page.waitForFunction((scale) => bridger.view.scale > scale * 1.1, wide);
+    const moved = await at(1, 1);
+    assert.ok(Math.hypot(moved[0] - spot[0], moved[1] - spot[1]) < 2, 'the wheel zooms around the pointer');
+    await page.click('[data-action="fit"]');
+    await page.waitForFunction((scale) => Math.abs(bridger.view.scale - scale) < 0.01, wide);
+
+    await page.reload();
+    await page.waitForSelector('body.ready');
+    await page.keyboard.press('j');
+    assert.match(await page.locator('[data-map-total]').textContent(), /^1 of 90/, 'stars survive a reload');
+    await page.click('[data-action="daily"]');
+    await page.waitForFunction(() => /^v3-20\d{6}$/.test(bridger.mission.seed));
+    assert.ok(await page.locator('.segmented').isVisible(), 'free rivers let the player choose a budget');
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+}

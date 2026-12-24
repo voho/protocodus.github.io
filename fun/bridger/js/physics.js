@@ -15,18 +15,30 @@ const damp = Math.exp(-DAMPING * h);
 const blend = 1 - Math.exp(-h / FORCE_SMOOTHING);
 
 /* Strength is the force a member carries before it snaps (newtons), the
-   same in tension and compression, except a cable, which only pulls. */
+   same in tension and compression, except a cable, which only pulls, and
+   stone, which only pushes: a small pull opens its mortar. */
 export const MATERIALS = {
   road: { name: 'Road', cost: 30, kgPerM: 120, ea: 1e8, strength: 80e3, maxLength: 4.1 },
   wood: { name: 'Wood', cost: 10, kgPerM: 20, ea: 3e7, strength: 40e3, maxLength: 6 },
   steel: { name: 'Steel', cost: 25, kgPerM: 40, ea: 1.2e8, strength: 110e3, maxLength: 8.5 },
   cable: { name: 'Cable', cost: 12, kgPerM: 5, ea: 1.5e8, strength: 90e3, maxLength: 20.5, tensionOnly: true },
+  stone: { name: 'Stone', cost: 16, kgPerM: 170, ea: 2e8, strength: 170e3, tension: 12e3, maxLength: 4.5 },
 };
 
 /* Axles carry the weight; offsets are metres behind the vehicle's nose. */
 export const VEHICLES = {
   car: { name: 'Car', speed: 7, length: 4.2, axles: [[0.8, 800], [3.4, 700]] },
   truck: { name: 'Truck', speed: 5, length: 7.4, axles: [[1.2, 1600], [5.56, 2200], [6.6, 2200]] },
+  bike: { name: 'Bicycle', speed: 4.5, length: 1.8, axles: [[0.35, 45], [1.45, 45]] },
+  bus: { name: 'Bus', speed: 5.5, length: 9.4, axles: [[1.7, 2700], [6.9, 4300]] },
+  convoy: {
+    name: 'Convoy', speed: 6, length: 17,
+    axles: [[0.8, 800], [3.4, 700], [7.2, 800], [9.8, 700], [13.6, 800], [16.2, 700]],
+  },
+  rocket: {
+    name: 'Rocket hauler', speed: 3.6, length: 13,
+    axles: [[1.3, 3000], [3.3, 4000], [9.5, 4000], [10.7, 4000], [11.9, 4000]],
+  },
   train: {
     name: 'Train', speed: 4.5, length: 22.6,
     axles: [[1.5, 2500], [5.5, 2500], [9, 1800], [13, 1800], [16.5, 1800], [20.5, 1800]],
@@ -34,11 +46,16 @@ export const VEHICLES = {
 };
 
 /* Vehicle bodies, each on a pair of axles: [front axle, rear axle, kind]. */
-export const BODIES = { car: [[0, 1, 'car']], truck: [[0, 2, 'truck']], train: [[0, 1, 'loco'], [2, 3, 'wagon'], [4, 5, 'wagon']] };
+export const BODIES = {
+  car: [[0, 1, 'car']], truck: [[0, 2, 'truck']], train: [[0, 1, 'loco'], [2, 3, 'wagon'], [4, 5, 'wagon']],
+  bike: [[0, 1, 'bike']], bus: [[0, 1, 'bus']], rocket: [[0, 4, 'rocket']],
+  convoy: [[0, 1, 'car', 'blue'], [2, 3, 'car', 'yellow'], [4, 5, 'car']],
+};
 // Sprite pixels: rear axle x, front axle x, ground y and tyre radius.
 export const SPRITE_AXLES = {
   car: [220.36, 830.66, 390.41, 85.26], truck: [130.68, 867.29, 338.44, 64.32],
   loco: [209.76, 772.91, 444.84, 90.93], wagon: [183.45, 801.73, 382.42, 74.74],
+  bike: [40, 150, 180, 33], bus: [280, 826, 326, 51], rocket: [96, 923, 285, 36],
 };
 // Buffer attachment points in body metres, in the same frame as the hull.
 export const BODY_COUPLERS = {
@@ -49,6 +66,9 @@ export const BODY_COUPLERS = {
    metres for each kind's own wheelbase: rear axle on the road at the origin,
    x forward, y up. Wheels are circles of their own below them. */
 const OUTLINE = {
+  bike: { base: 1.1, points: [[-0.05, 0.4], [1.15, 0.4], [1.12, 1.0], [0.72, 1.7], [0.42, 1.7], [0.05, 0.95]] },
+  bus: { base: 5.2, points: [[-2.3, 0.78], [-1.1, 0.52], [6.3, 0.52], [6.88, 0.7], [6.86, 1.5], [6.62, 2.75], [6.4, 2.95], [-2.2, 2.95], [-2.46, 2.7], [-2.48, 0.95]] },
+  rocket: { base: 10.6, points: [[-1.0, 0.62], [11.5, 0.5], [11.75, 0.7], [11.6, 2.3], [9.4, 2.55], [6.5, 3.3], [-0.2, 3.35], [-1.1, 2.9]] },
   car: { base: 2.6, points: [[-0.91, 0.44], [-0.73, 0.36], [3.03, 0.36], [3.21, 0.38], [3.41, 0.49], [3.35, 0.91], [1.49, 1.64], [-0.37, 1.64], [-0.64, 1.48], [-0.7, 1.41], [-0.87, 0.87], [-0.93, 0.51]] },
   truck: { base: 5.4, points: [[-0.91, 0.53], [-0.68, 0.41], [6.3, 0.46], [6.4, 0.53], [6.51, 1.07], [6.19, 2.22], [6.07, 2.35], [5.86, 2.42], [-0.82, 2.36], [-0.93, 2.25]] },
   loco: { base: 4, points: [[-1.31, 0.86], [5.69, 0.86], [5.73, 0.92], [5.75, 1.2], [5.51, 2.51], [4.74, 3.11], [-0.63, 3.14], [-1.28, 2.97], [-1.46, 2.78]] },
@@ -59,7 +79,7 @@ export const WHEEL = Object.fromEntries(Object.entries(SPRITE_AXLES).map(([kind,
 /* Spacing of the contact points along a body's outline (m). */
 const OUTLINE_STEP = 0.3;
 /* How close wreckage gets to a member's centre line before it touches. */
-const THICKNESS = { road: 0.06, wood: 0.1, steel: 0.1, cable: 0.04 };
+const THICKNESS = { stone: 0.2, road: 0.06, wood: 0.1, steel: 0.1, cable: 0.04 };
 /* The most a contact pushes in one substep (m): deep overlaps resolve over a
    few substeps instead of firing pieces off at hundreds of metres a second. */
 const PUSH = 0.02;
@@ -122,14 +142,14 @@ function sampleTerrain(mission) {
 function makeNode(x, y, mass, fixed = false) {
   return {
     x, y, mass, fixed, px: 0, py: 0, vx: 0, vy: 0, extra: 0, invMass: fixed ? 0 : 1 / mass,
-    radius: 0, grip: 0.4, body: false, tyre: null, rolling: false,
+    radius: 0, exposed: 0, grip: 0.4, body: false, tyre: null, rolling: false,
     normalX: 0, normalY: 0, surfaceVx: 0, surfaceVy: 0,
   };
 }
 
 function makeBeam(a, b, mat, length, compliance, strength, inLane, piece = false) {
   return {
-    a, b, mat, length, compliance, strength, inLane, piece, road: mat === 'road' && !piece,
+    a, b, mat, length, compliance, strength, tension: MATERIALS[mat].tension ?? strength, inLane, piece, road: mat === 'road' && !piece,
     tensionOnly: !!MATERIALS[mat].tensionOnly, thickness: THICKNESS[mat], alpha: compliance / h2,
     denominator: 0, force: 0, smooth: 0, usage: 0, peak: 0, broken: false,
   };
@@ -156,11 +176,28 @@ function projectMembers(activeBeams, nodes) {
     beam.smooth += (tension - beam.smooth) * blend;
     beam.force = tension;
     if (beam.piece) continue;
-    beam.usage = Math.abs(beam.smooth) / beam.strength;
+    beam.usage = beam.smooth > 0 ? beam.smooth / beam.tension : -beam.smooth / beam.strength;
     if (beam.usage > beam.peak) beam.peak = Math.min(beam.usage, 1);
     if (beam.usage > 1) (overloaded ??= []).push(beam);
   }
   return overloaded;
+}
+
+/* The extra push on the bridge at a moment of the test. Wind is a force per
+   metre of member (N) that swells in gusts. An earthquake shakes the ground;
+   seen from the ground, that is an acceleration (m/s²) of everything on it. */
+export function hazardPush(hazard, time) {
+  if (hazard?.kind === 'wind') {
+    const gust = 0.45 + 0.35 * Math.sin(time * 1.3) + 0.2 * Math.sin(time * 3.1 + 1);
+    return { wind: true, gust, x: hazard.force * gust, y: hazard.force * 0.55 * gust * Math.sin(time * 2.2) };
+  }
+  if (hazard?.kind === 'quake') {
+    // Two seconds of shaking, then a pause of one and a half.
+    const phase = (time - 1.2) % 3.5;
+    const swell = time > 1.2 && phase < 2 ? Math.sin(Math.PI * phase / 2) : 0;
+    return { swell, x: hazard.force * swell * Math.sin(time * 15), y: hazard.force * 0.6 * swell * Math.sin(time * 19 + 1) };
+  }
+  return null;
 }
 
 /* mission: { left, right (m, bank edges), deck (m), anchors, ground(x), water }
@@ -187,6 +224,15 @@ export function createSim(mission, members, vehicleId = mission.vehicle, { abort
     // chord above the deck spans the vehicle's clearance envelope.
     const inLane = m.mat === 'road' || (m.a[1] === m.b[1] && m.a[1] * CELL > mission.deck);
     return makeBeam(a, b, m.mat, length, length / mat.ea, mat.strength, inLane);
+  });
+
+  const hazard = mission.hazard;
+  // Snow lies on whatever is level enough to hold it. Wind pushes on the
+  // length of every member; both act through the joints.
+  if (hazard?.kind === 'snow' || hazard?.kind === 'wind') members.forEach((m, i) => {
+    const wide = Math.abs(m.b[0] - m.a[0]) * CELL, long = memberLength(m);
+    const share = hazard.kind === 'wind' ? long / 2 : m.mat === 'cable' ? 0 : wide * hazard.load / 2;
+    for (const n of [beams[i].a, beams[i].b]) nodes[n].exposed += share;
   });
 
   // The ground line sampled every 10 cm: the solver asks for it every substep.
@@ -378,7 +424,8 @@ export function createSim(mission, members, vehicleId = mission.vehicle, { abort
       if (!sim.result) finish('fall');
     }
 
-    for (const node of nodes) node.extra = 0;
+    for (const node of nodes) node.extra = hazard?.kind === 'snow' ? node.exposed : 0;
+    const push = sim.push = hazardPush(hazard, sim.time);
     if (car.state === 'driving' || car.state === 'waiting') {
       for (const axle of car.axles) {
         if (axle.beam < 0) continue;
@@ -396,6 +443,10 @@ export function createSim(mission, members, vehicleId = mission.vehicle, { abort
         if (n.fixed) continue;
         if (n.tyre) n.rolling = false;
         n.vy -= GRAVITY * h;
+        if (push) {
+          const share = push.wind ? n.exposed * n.invMass : 1;
+          n.vx += push.x * share * h; n.vy += push.y * share * h;
+        }
         n.vx *= damp; n.vy *= damp;
         n.px = n.x; n.py = n.y;
         n.x += n.vx * h; n.y += n.vy * h;
@@ -612,7 +663,7 @@ export function createSim(mission, members, vehicleId = mission.vehicle, { abort
       for (let i = first; i < nodes.length; i++) lift = Math.max(lift, groundAt(nodes[i].x) + nodes[i].radius - nodes[i].y);
       for (let i = first; i < nodes.length; i++) nodes[i].y += lift;
       return {
-        fi, ri, first, d, w,
+        fi, ri, first, d, w, coupled: !!fittings,
         rest: local.map(([x, y]) => [x - cx, y - cy]),
         outline: outline.map((_, i) => ringStart + i),
         rear: fittings ? first + couplers : ringStart + xs.indexOf(Math.min(...xs)),
@@ -621,6 +672,7 @@ export function createSim(mission, members, vehicleId = mission.vehicle, { abort
     });
     // Train couplings: rear of one body to the front of the next.
     for (let k = 0; k + 1 < car.bodies.length; k++) {
+      if (!car.bodies[k].coupled) continue;
       const a = car.bodies[k].rear, b = car.bodies[k + 1].front;
       links.push({ a, b, length: Math.hypot(nodes[b].x - nodes[a].x, nodes[b].y - nodes[a].y) });
     }

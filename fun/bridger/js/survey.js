@@ -1,4 +1,5 @@
 import { randomSeed } from '../../shared/rng.js';
+import { LEVELS, levelMission } from './journey.js';
 import { choosePreparedSolution, createMission, missionFromRiver, prepareRiver, preloadRiverCatalog, restoreRiver, riverSlot } from './mission.js';
 
 preloadRiverCatalog();
@@ -13,7 +14,11 @@ export function newRiverSeed() {
   return seed;
 }
 
-export const hasSurvey = seed => seed.startsWith('v3-') || previous.has(seed);
+export const levelOf = seed => LEVELS.find(level => level.seed === seed) ?? null;
+export const hasSurvey = seed => seed.startsWith('v3-') || !!levelOf(seed) || previous.has(seed);
+/* Everyone gets the same river on the same date. */
+export const dailySeed = (now = new Date()) =>
+  `v3-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
 
 // Only an original procedural link needs work at startup. Its worker exits
 // before play starts. Keep the complete proof pool for every budget.
@@ -47,7 +52,8 @@ export function openSurvey(difficulty, seed) {
     difficulty, seed,
     async mission() {
       if (closed) return null;
-      if (seed.startsWith('v3-')) current = createMission(difficulty, seed);
+      if (levelOf(seed)) current = levelMission(levelOf(seed).index);
+      else if (seed.startsWith('v3-')) current = createMission(difficulty, seed);
       else {
         if (!previous.has(seed)) {
           pending ??= prepareLegacy(seed);

@@ -1,10 +1,32 @@
 # Bridger
 
 [Play Bridger](index.html) is a 2D bridge-building game for children and grown-ups.
-Hold up a road across a river with wood, steel and cable, press **Go!**, and watch
-a car, truck or train drive across it in a real physics test. Every member glows from
+Hold up a road across a river with wood, steel, cable and stone, press **Go!**, and
+watch a vehicle drive across it in a real physics test. Every member glows from
 green to red with the force it carries, and the worst moment of the last test stays
 on the drawing while you rebuild.
+
+## The Journey
+
+A first visit starts at level 1 of the Journey: thirty rivers in five regions, reached
+through the map button (or `#journey-12`). Each region adds something: wood and
+triangles, steel and cable, stone arches and snow, wind, then earthquakes and a rocket.
+
+- **Stars.** One for crossing on budget, one for a cheap bridge and one for a bridge
+  where no member passes 70% of its strength. Each is earned on its own and kept in
+  the browser. A bridge from Solution earns only the first star.
+- **Opening levels.** The two levels after the next unfinished one are open too, so a
+  hard river never blocks the way.
+- **Hazards.** Snow adds weight to every member that is level enough to hold it. Wind
+  pushes and lifts the bridge in gusts. An earthquake shakes everything in bursts.
+- **Free rivers.** The map also has a random river, with a choice of budget, and a
+  river of the day that is the same for everyone.
+
+[`js/journey.js`](js/journey.js) describes the levels.
+[The bake tool](tools/bake-journey.mjs) picks each river, searches for a cheap bridge
+and a sturdy one, and stores them as proof in `js/journey-catalog.js`. The budget and
+the price for the second star come from those bridges. Run it again after changing a
+level or the physics; with level numbers it redoes only those.
 
 ## How it plays
 
@@ -20,9 +42,11 @@ on the drawing while you rebuild.
   | Wood | $10/m | 6 m | 40 kN | Cheap and light. |
   | Steel | $25/m | 8 m | 110 kN | Strong and long. |
   | Cable | $12/m | 20 m | 90 kN | Light; pulls but goes slack when pushed. |
+  | Stone | $16/m | 4.5 m | 170 kN | Heavy; cracks at a pull of 12 kN, so it belongs in arches. |
 
 - **Vehicles.** A 1.5 t car, a 6 t three-axle truck, or a 12 t locomotive with two
-  wagons. Heavier vehicles get narrower rivers.
+  wagons. Heavier vehicles get narrower rivers. The Journey adds a bicycle, a 7 t bus,
+  a convoy of three cars and a 19 t rocket hauler.
 - **Road.** Each river starts with a flat road laid from bank to bank in 2 m pieces.
   Its cost counts toward the budget. Drag along the deck to replace missing road pieces.
 - **Drawing.** Drag from a bolt, joint or gold dot. Gold dots along wood, steel and cable
@@ -31,6 +55,11 @@ on the drawing while you rebuild.
   Tap a support with another material to swap it. Double-click, double-tap or use Erase
   on any bridge piece to remove it. Erasing a joint removes the pieces attached to it.
   Undo restores one edit, and Clear restores the starting deck.
+- **Mirror.** Builds, erases and swaps on both halves of the bridge at once.
+- **Move.** Drags a joint with every member attached to it. The bridge follows as long
+  as each member stays legal.
+- **Looking around.** Scroll or pinch to zoom and drag an empty spot to pan. During a
+  test the camera moves in, and the speed button runs it at half or double speed.
 - **Asking first.** New river (top right, away from Go!), Clear and Solution ask before
   they replace a bridge you built. With nothing built they just go ahead. Use your
   browser's Back and Forward buttons to revisit rivers and their saved bridges.
@@ -86,7 +115,7 @@ limit or an unrestricted span. The survey also tries wide-panel, bowstring and
 single-tower designs on these rivers. Both the survey and the editor enforce
 the marked clearance.
 
-The first visit surveys a fresh procedural river during startup. Original
+Opening the game on a free river surveys a fresh procedural one during startup. Original
 links, including `#easy-v2-check0`, keep the same river, budget and building
 rules. **New river** draws from 192 pre-surveyed layouts and generates a fresh
 v3 seed for its water level, build depth and scenery. The browser prepares the
@@ -121,6 +150,11 @@ painted terrain. Five more landscapes are available:
 | Jungle | [Tropical canopy](index.html?theme=jungle#easy-browsercheck) |
 | Canadian Forest with a Lake | [Boreal lakeshore](index.html?theme=canadian-forest#easy-browsercheck) |
 
+The bridge has two sides: a far truss, cross-beams and a railing behind the lane, the near
+truss in front of it. Trees, bushes, reeds and boulders are painted at load time by
+[`js/flora.js`](js/flora.js) to suit each world. Vehicles smoke and raise dust, broken
+members throw splinters, and headlights and lamps come on at night.
+
 River mist drifts between the banks. Hawks circle the valley, leaves fall in
 the forests, snow blows across the glacier and a plane crosses the city skyline.
 Dust devils turn over the desert floor,
@@ -149,6 +183,9 @@ makes a soft, short pluck. Longer members have a lower pitch. A straining joint
 creaks before it gives way. The car and diesel truck change engine tone on a
 slope, the locomotive chuffs, and each axle sounds as it rolls onto a new deck
 piece. The vehicle moves across the stereo field, with a short echo from each bank.
+Bus, convoy, rocket hauler and bicycle have their own engines or freewheel, and every vehicle
+sounds its horn, whistle or bell as it sets off. The river, wind and earthquakes are heard
+only during a crossing; the builder stays silent between actions.
 When a vehicle hits the water, a stereo splash plays at the point of impact.
 Its pitch and level follow the vehicle's mass and entry speed. [Recording credit](assets/CREDITS.md#water-impact)
 
@@ -156,7 +193,8 @@ Its pitch and level follow the vehicle's mass and entry speed. [Recording credit
 
 ```sh
 node fun/bridger/tests/mission-check.mjs   # legacy missions and all 192 pre-surveyed layouts
+node fun/bridger/tests/journey-check.mjs   # proofs for all three stars on every Journey level
 node fun/bridger/tests/browser-check.mjs   # plays it in Chromium on a desktop and a phone
 ```
 
-Both run in `npm test`.
+All three run in `npm test`.

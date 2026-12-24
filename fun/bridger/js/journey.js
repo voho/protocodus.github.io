@@ -1,0 +1,95 @@
+/* The Journey: thirty rivers in five regions, each adding something new.
+   Terrain comes from the level's seed; tools/bake-journey.mjs picks the seed
+   and proves a cheap and a sturdy bridge for every level. */
+import { createRng } from '../../shared/rng.js';
+import { CELL, bridgeCost } from './physics.js';
+import { createTerrain, chooseClearance, roadDeck } from './mission.js';
+import proofs from './journey-catalog.js';
+
+const W = ['wood'], WS = ['wood', 'steel'], WSC = ['wood', 'steel', 'cable'], ALL = ['wood', 'steel', 'cable', 'stone'];
+
+export const REGIONS = [
+  { name: 'Green Hills', note: 'Wood and triangles', levels: [
+    { name: 'First Planks', theme: 'meadow', vehicle: 'bike', span: 4, water: -5.4, bolts: 1, feature: 'none', materials: W, tip: 'The road needs help from below. Draw beams from the lower red bolts up to the road.' },
+    { name: 'Sunday Drive', theme: 'meadow', vehicle: 'car', span: 5, water: -5.6, bolts: 1, feature: 'none', materials: W, tip: 'Triangles hold their shape. Squares fold flat.' },
+    { name: 'Stepping Stone', theme: 'valley', vehicle: 'car', span: 8, water: -5.2, feature: 'pier', materials: W, tip: 'Rest the road on the rock, then brace each half.' },
+    { name: 'High Meadow', theme: 'valley', vehicle: 'car', span: 7, water: -2.6, bolts: 3, feature: 'none', materials: W, tip: 'No room below? Build your triangles above the road.' },
+    { name: 'Island Hop', theme: 'forest', vehicle: 'convoy', span: 10, water: -5.6, feature: 'island', materials: W, tip: 'Three cars press on the bridge together.' },
+    { name: 'School Run', theme: 'forest', vehicle: 'bus', span: 4, water: -5.6, bolts: 2, feature: 'none', materials: W, tip: 'A bus weighs as much as five cars. Watch for red beams, then share their load.' },
+  ] },
+  { name: 'Red Canyon', note: 'Steel and cable arrive', levels: [
+    { name: 'Steel Country', theme: 'sandstone', vehicle: 'truck', span: 8, water: -6.2, feature: 'none', materials: WS, tip: 'Steel is nearly three times as strong as wood. Use it only where beams turn red.' },
+    { name: 'Low Clouds', theme: 'sandstone', vehicle: 'truck', span: 7, water: -2.4, bolts: 3, feature: 'none', clearance: 'ceiling', materials: WS, tip: 'Stay under the dashed line and leave room for the truck.' },
+    { name: 'Cable Gulch', theme: 'desert', vehicle: 'car', span: 10, water: -2.6, bolts: 3, feature: 'none', materials: WSC, tip: 'Cables only pull. Hang the road from a tall mast, and tie the mast back to the land.' },
+    { name: 'River Trade', theme: 'desert', vehicle: 'truck', span: 9, water: -5.8, feature: 'none', clearance: 'channel', materials: WSC, tip: 'Boats need the marked channel. Hold the road from above.' },
+    { name: 'Tour Bus', theme: 'mesa', vehicle: 'bus', span: 11, water: -5.4, feature: 'pier', materials: WSC, tip: 'One pier, two spans. The longer one needs the deeper truss.' },
+    { name: 'Canyon Express', theme: 'mesa', vehicle: 'train', span: 8, water: -6.4, feature: 'none', materials: WSC, tip: 'A train loads the whole bridge at once.' },
+  ] },
+  { name: 'Frozen North', note: 'Stone arches and snow', levels: [
+    { name: 'First Snow', theme: 'snow', vehicle: 'car', span: 8, water: -5.8, feature: 'none', hazard: { kind: 'snow', load: 90 }, materials: WSC, tip: 'Snow lies on every level beam. The bridge carries it before the car arrives.' },
+    { name: 'Keystone', theme: 'canadian-forest', vehicle: 'truck', span: 6, water: -7.6, bolts: 3, feature: 'none', materials: ['wood', 'stone'], tip: 'Stone is strong when squeezed and weak when pulled. Curve it up from the cliff bolts as an arch.' },
+    { name: 'Lake Line', theme: 'canadian-forest', vehicle: 'train', span: 11, water: -5.6, feature: 'island', materials: ALL, tip: 'Use the island. Short spans are cheap spans.' },
+    { name: 'Heavy Winter', theme: 'snow', vehicle: 'truck', span: 8, water: -6.4, feature: 'none', hazard: { kind: 'snow', load: 120}, materials: ALL, tip: 'Snow falls straight past cables and steep beams.' },
+    { name: 'Night Freight', theme: 'night', vehicle: 'train', span: 8, water: -7.6, bolts: 3, feature: 'none', materials: ALL, tip: 'Deep cliff bolts, heavy freight: a good night for an arch.' },
+    { name: 'Avalanche Pass', theme: 'night', vehicle: 'convoy', span: 12, water: -6.2, feature: 'pier', hazard: { kind: 'snow', load: 110 }, materials: ALL, tip: 'Snow, a long gap and three cars. The rock in the middle is your friend.' },
+  ] },
+  { name: 'Storm Coast', note: 'Wind that pushes and lifts', levels: [
+    { name: 'Sea Breeze', theme: 'tropical-island', vehicle: 'car', span: 9, water: -5.4, feature: 'none', hazard: { kind: 'wind', force: 700 }, materials: WSC, tip: 'Gusts push along the bridge and lift it. Tie the ends down.' },
+    { name: 'Palm Causeway', theme: 'tropical-island', vehicle: 'bus', span: 11, water: -5.2, feature: 'island', hazard: { kind: 'wind', force: 900 }, materials: ALL, tip: 'Every beam catches wind. Fewer, shorter beams catch less.' },
+    { name: 'Canopy Trail', theme: 'jungle', vehicle: 'bike', span: 8, water: -3.4, bolts: 3, feature: 'none', hazard: { kind: 'wind', force: 300}, materials: ['wood', 'cable'], tip: 'A light rider, a long gap and no steel. A tall truss or a wooden mast can both do it.' },
+    { name: 'Monsoon Mail', theme: 'jungle', vehicle: 'truck', span: 8, water: -5.8, feature: 'none', hazard: { kind: 'wind', force: 900}, materials: ALL, tip: 'Wind can make a cable go slack. Stiff triangles do not mind.' },
+    { name: 'Harbour Gate', theme: 'tropical-island', vehicle: 'convoy', span: 9, water: -5.4, feature: 'none', clearance: 'channel', hazard: { kind: 'wind', force: 600}, materials: ALL, tip: 'Ships below, storm above, three cars in between.' },
+    { name: 'Storm Train', theme: 'jungle', vehicle: 'train', span: 8, water: -6.2, feature: 'none', hazard: { kind: 'wind', force: 700}, materials: ALL, tip: 'Leave some strength to spare for the gusts.' },
+  ] },
+  { name: 'Restless City', note: 'Earthquakes and a rocket', levels: [
+    { name: 'Tremor', theme: 'dunes', vehicle: 'car', span: 9, water: -5.6, feature: 'none', hazard: { kind: 'quake', force: 7 }, materials: ALL, tip: 'The ground shakes in bursts. Heavy bridges shake hardest, so build light.' },
+    { name: 'Evening Rush', theme: 'city', vehicle: 'convoy', span: 12, water: -5.6, feature: 'pier', hazard: { kind: 'quake', force: 7 }, materials: ALL, tip: 'Brace every square: a loose one will swing.' },
+    { name: 'Aftershock', theme: 'dunes', vehicle: 'truck', span: 8, water: -6, feature: 'none', hazard: { kind: 'quake', force: 8}, materials: ALL, tip: 'Stone is heavy, and shaking pulls it apart.' },
+    { name: 'Rocket Road', theme: 'city', vehicle: 'rocket', span: 6, water: -7.4, bolts: 3, feature: 'none', materials: ALL, tip: 'Nineteen tonnes on five axles. Put steel under every wheel.' },
+    { name: 'City Line', theme: 'city', vehicle: 'train', span: 11, water: -6, feature: 'island', hazard: { kind: 'quake', force: 8 }, materials: ALL, tip: 'Let the island take the weight and the triangles take the shaking.' },
+    { name: 'Launch Day', theme: 'dunes', vehicle: 'rocket', span: 8, water: -7.2, bolts: 3, feature: 'island', hazard: { kind: 'quake', force: 3 }, materials: ALL, tip: 'Everything you have learned, under one rocket.' },
+  ] },
+];
+export const LEVELS = REGIONS.flatMap((region, r) => region.levels.map((level) => ({ ...level, region: r })))
+  .map((level, i) => ({ ...level, index: i, seed: `journey-${i + 1}` }));
+
+/* The river of a level, without a budget. Null when this attempt has no room
+   for what the level asks for. */
+export function levelTerrain(level, attempt) {
+  const rng = createRng(`${level.seed}:${attempt}`);
+  const terrain = createTerrain(rng, level);
+  if ((level.feature !== 'none') !== !!terrain.feature) return null;
+  // A short river needs less room around it, so it can fill more of the window.
+  terrain.bounds = { ...terrain.bounds, minX: terrain.bounds.minX + 1, maxX: terrain.bounds.maxX - 1, maxY: Math.min(5, Math.max(3, Math.ceil(level.span / 2))) };
+  if (level.clearance) {
+    terrain.clearance = chooseClearance(terrain, level.clearance, rng);
+    if (!terrain.clearance) return null;
+  }
+  return { ...terrain, seed: level.seed, materials: level.materials, hazard: level.hazard ?? null, level };
+}
+
+const MATS = ['wood', 'steel', 'cable', 'stone'];
+export const packDesign = (members) => members.filter((m) => m.mat !== 'road').flatMap((m) => [...m.a, ...m.b, MATS.indexOf(m.mat)]);
+export function unpackDesign(mission, packed) {
+  const members = [...roadDeck(mission)];
+  for (let i = 0; i < packed.length; i += 5) {
+    members.push({ a: [packed[i], packed[i + 1]], b: [packed[i + 2], packed[i + 3]], mat: MATS[packed[i + 4]] });
+  }
+  return members;
+}
+
+export const SOLID = 0.7;
+export function levelMission(index) {
+  const level = LEVELS[index], [attempt, budget, thrift, designs] = proofs[index];
+  const terrain = levelTerrain(level, attempt);
+  const pool = designs.map(([kind, packed]) => ({ kind, members: unpackDesign(terrain, packed) }));
+  return { ...terrain, difficulty: 'medium', budget, thrift, pool, reference: pool[0].members, referenceKind: pool[0].kind };
+}
+
+/* Three stars, each earned on its own and kept for good. */
+export function starsFor(mission, members, sim) {
+  if (sim.result !== 'win') return [false, false, false];
+  const cost = bridgeCost(members);
+  return [cost <= mission.budget, cost <= mission.thrift, cost <= mission.budget && sim.peakUsage() <= SOLID];
+}
+export const spanMetres = (level) => level.span * CELL;

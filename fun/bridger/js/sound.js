@@ -3,7 +3,7 @@ import { BURST_AT } from './celebration.js';
 
 export function createSound() {
   const key = 'bridger-sound';
-  let context = null, mix = null, master = null, noiseBuffer = null, engine = null;
+  let context = null, mix = null, master = null, noiseBuffer = null, engine = null, air = null;
   let splashBuffer = null, preparation = null;
   const lastBreak = new Map();
   let enabled = true;
@@ -105,6 +105,7 @@ export function createSound() {
     }));
   };
   const WOOD = [[175, 0.8], [382, 0.5], [917, 0.32], [1570, 0.1]];
+  const STONE = [[128, 0.9], [301, 0.55], [742, 0.3], [1190, 0.12]];
   const STEEL = [[233, 0.65], [536, 0.35], [859, 0.47], [872, 0.24], [2180, 0.22], [3270, 0.1]];
   // Sample the Karplus–Strong string at a few tensions up front. Playback
   // tunes the nearest note to the actual cable length.
@@ -147,9 +148,25 @@ export function createSound() {
 
   // Road engines fire uneven exhaust pulses over a four-stroke cycle. A
   // steam engine has four separate bursts of exhaust per wheel revolution.
+  const MOTORS = {
+    car: { kind: 'petrol', rate: 1 }, convoy: { kind: 'petrol', rate: 0.94 }, truck: { kind: 'diesel', rate: 1 },
+    bus: { kind: 'diesel', rate: 1.12 }, rocket: { kind: 'diesel', rate: 0.8 }, train: { kind: 'steam', rate: 1 }, bike: { kind: 'freewheel', rate: 1 },
+  };
   const motors = new Map();
+  /* A bicycle's freewheel: a light, slightly uneven ticking of the pawls. */
+  function makeFreewheel(c) {
+    const ticks = 24, buffer = c.createBuffer(1, Math.round(c.sampleRate * 1.7), c.sampleRate), data = buffer.getChannelData(0);
+    for (let k = 0; k < ticks; k++) {
+      const start = Math.round((k + Math.random() * 0.06) * data.length / ticks), level = 0.7 + 0.3 * Math.random();
+      for (let i = 0; i < c.sampleRate * 0.012 && start + i < data.length; i++) {
+        data[start + i] = level * Math.exp(-i / (c.sampleRate * 0.0018)) * (Math.sin(i / c.sampleRate * 2 * Math.PI * 2350) + 0.5 * (Math.random() * 2 - 1));
+      }
+    }
+    return buffer;
+  }
   function makeMotor(c, kind) {
-    const steam = kind === 'train', diesel = kind === 'truck';
+    if (kind === 'freewheel') return makeFreewheel(c);
+    const steam = kind === 'steam', diesel = kind === 'diesel';
     const pulses = diesel ? 6 : 4;
     const cycles = steam ? 3 : 12;
     const cycleTime = steam ? 1.12 : diesel ? 0.113 : 0.068;
@@ -186,6 +203,25 @@ export function createSound() {
     engine.rolling.stop(now + 0.2);
     engine = null;
   }
+  /* The river, the wind and the ground during a crossing. */
+  function startAir(c) {
+    const layer = (type, frequency, q, rate) => {
+      const source = c.createBufferSource(), filter = c.createBiquadFilter(), gain = c.createGain();
+      source.buffer = noiseBuffer; source.loop = true; source.playbackRate.value = rate;
+      filter.type = type; filter.frequency.value = frequency; filter.Q.value = q;
+      gain.gain.value = 0;
+      source.connect(filter).connect(gain).connect(mix);
+      source.start(0, Math.random());
+      return { source, filter, gain };
+    };
+    return { river: layer('bandpass', 620, 0.5, 0.62), wind: layer('bandpass', 420, 2.6, 0.8), quake: layer('lowpass', 95, 0.9, 0.5) };
+  }
+  function stopAir() {
+    if (!air) return;
+    const now = context.currentTime;
+    for (const { source, gain } of Object.values(air)) { gain.gain.setTargetAtTime(0, now, 0.12); source.stop(now + 1.2); }
+    air = null;
+  }
   // A muted game or refused output device can prepare its buffers offline.
   // They can be played by a different AudioContext when sound is unlocked.
   async function prepareAudio() {
@@ -198,7 +234,7 @@ export function createSound() {
     noiseBuffer = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
     const data = noiseBuffer.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-    for (const kind of ['car', 'truck', 'train']) motors.set(kind, makeMotor(c, kind));
+    for (const kind of ['petrol', 'diesel', 'steam', 'freewheel']) motors.set(kind, makeMotor(c, kind));
     for (const cable of Object.values(cables)) {
       cable.samples = cable.pitches.map(pitch => ({ pitch, buffer: makeString(c, pitch, cable.duration) }));
     }
@@ -223,7 +259,7 @@ export function createSound() {
       enabled = !enabled;
       try { localStorage.setItem(key, enabled ? 'on' : 'off'); } catch { /* private mode */ }
       if (enabled) unlock();
-      else stopEngine();
+      else { stopEngine(); stopAir(); }
       if (master) master.gain.setTargetAtTime(enabled ? 0.74 : 0, context.currentTime, 0.008);
       return enabled;
     },
@@ -242,6 +278,11 @@ export function createSound() {
       } else if (mat === 'cable') {
         pluck('place', (115 + Math.random() * 5) * pitch, 0.18, 0.985);
         noise({ duration: 0.025, gain: 0.045, filter: 1050, type: 'bandpass', q: 0.8 });
+      } else if (mat === 'stone') {
+        // The block grinds into its mortar, then settles with a dull knock.
+        noise({ duration: 0.13, gain: 0.13, filter: 1300, to: 420, type: 'bandpass', q: 0.9, attack: 0.03 });
+        strike({ partials: STONE, decay: 0.13, gain: 0.4, click: 1900, pitch, at: 0.085 });
+        tone({ freq: 74, to: 48, duration: 0.16, gain: 0.24, at: 0.085 });
       } else if (mat === 'road') {
         noise({ duration: 0.15, filter: 1700, to: 230, gain: 0.45 });
         tone({ freq: 116, to: 57, duration: 0.18, gain: 0.27 });
@@ -271,6 +312,10 @@ export function createSound() {
         noise({ duration: 0.35, gain: 0.35, filter: 2500, to: 600, type: 'bandpass', q: 0.7 });
         strike({ partials: STEEL, decay: 1.2, gain: 0.14, click: 4000 });
         tone({ freq: 90, to: 45, duration: 0.4, gain: 0.25 });
+      } else if (mat === 'stone') {
+        tone({ freq: 82, to: 38, duration: 0.45, gain: 0.34 });
+        for (let i = 0; i < 9; i++) strike({ partials: STONE, decay: 0.07, gain: 0.2 / (1 + i * 0.35), click: 1600, pitch: 0.8 + Math.random() * 0.7, at: i * 0.035 + Math.random() * 0.03 });
+        noise({ duration: 0.6, gain: 0.16, filter: 1500, to: 260, attack: 0.03 });
       } else if (mat === 'cable') {
         pluck('snap', 95, 0.35, 1.22);
         noise({ duration: 0.12, gain: 0.13, filter: 2600, to: 700, type: 'bandpass', q: 1 });
@@ -324,10 +369,10 @@ export function createSound() {
        load. The wheels mark each actual deck joint as an axle crosses it. */
     engine(on, car, pan = 0, level = 1) {
       level = Math.max(0, Math.min(1, level));
-      const c = on && enabled && level > 0 && motors.has(car.id) && ensure();
+      const c = on && enabled && level > 0 && motors.size && ensure();
       if (!c) { stopEngine(); return; }
-      const kind = car.id;
-      const train = kind === 'train';
+      const { kind, rate } = MOTORS[car.id];
+      const train = kind === 'steam', bike = kind === 'freewheel';
       const now = c.currentTime;
       if (!engine) {
         const gain = c.createGain();
@@ -336,14 +381,14 @@ export function createSound() {
         position.pan.value = pan;
         gain.connect(position).connect(mix);
         const motorGain = c.createGain();
-        motorGain.gain.value = train ? 0.42 : 0.28;
+        motorGain.gain.value = train ? 0.42 : bike ? 0.1 : 0.28;
         motorGain.connect(gain);
 
         const motor = c.createBufferSource();
         motor.buffer = motors.get(kind);
         motor.loop = true;
         const exhaust = c.createBiquadFilter();
-        exhaust.frequency.value = train ? 2300 : 820;
+        exhaust.frequency.value = train ? 2300 : bike ? 6000 : 820;
         exhaust.Q.value = 0.65;
         motor.connect(exhaust).connect(motorGain);
         const rolling = c.createBufferSource();
@@ -354,29 +399,78 @@ export function createSound() {
         surface.frequency.value = train ? 1540 : 490;
         surface.Q.value = 0.7;
         const rollingGain = c.createGain();
-        rollingGain.gain.value = 0.15;
+        rollingGain.gain.value = bike ? 0.05 : 0.15;
         rolling.connect(surface).connect(rollingGain).connect(motorGain);
         motor.start();
         rolling.start();
         engine = { gain, position, motor, exhaust, rolling, rollingGain, started: now, beams: car.axles.map(a => a.beam) };
       }
-      const front = car.axles[0], rear = car.axles[kind === 'truck' ? 2 : 1];
+      const front = car.axles[0], rear = car.axles.at(car.id === 'truck' || car.id === 'rocket' ? -1 : 1);
       const grade = (front.y - rear.y) / Math.max(1, front.x - rear.x);
       const load = Math.max(-0.3, Math.min(0.45, grade));
       const throttle = Math.min(1, (now - engine.started) / 0.85);
-      engine.motor.playbackRate.setTargetAtTime(train ? 1 : 0.78 + throttle * 0.24 + load * 0.5, now, 0.09);
-      const cutoff = train ? 2200 : (kind === 'truck' ? 820 : 1100) * (1 + load);
+      engine.motor.playbackRate.setTargetAtTime(train || bike ? 1 : rate * (0.78 + throttle * 0.24 + load * 0.5), now, 0.09);
+      const cutoff = train ? 2200 : bike ? 6000 : (kind === 'diesel' ? 820 : 1100) * (1 + load);
       engine.exhaust.frequency.setTargetAtTime(cutoff * (0.65 + 0.35 * level), now, 0.09);
       engine.position.pan.setTargetAtTime(pan, now, 0.06);
       engine.gain.gain.setTargetAtTime(level, now, 0.07);
-      engine.rollingGain.gain.setTargetAtTime(front.beam < 0 ? 0.23 : 0.11, now, 0.06);
+      engine.rollingGain.gain.setTargetAtTime((front.beam < 0 ? 0.23 : 0.11) * (bike ? 0.4 : 1), now, 0.06);
       car.axles.forEach((axle, i) => {
         if (axle.beam >= 0 && axle.beam !== engine.beams[i]) {
-          tone({ freq: train ? 420 : 97, to: train ? 365 : 64, gain: train ? 0.075 : 0.06, duration: 0.052, output: engine.gain });
-          noise({ filter: train ? 2900 : 870, to: 620, type: 'bandpass', duration: 0.045, gain: train ? 0.19 : 0.11, output: engine.gain });
+          tone({ freq: train ? 420 : 97, to: train ? 365 : 64, gain: train ? 0.075 : bike ? 0.012 : 0.06, duration: 0.052, output: engine.gain });
+          noise({ filter: train ? 2900 : 870, to: 620, type: 'bandpass', duration: 0.045, gain: train ? 0.19 : bike ? 0.035 : 0.11, output: engine.gain });
         }
         engine.beams[i] = axle.beam;
       });
+    },
+    /* Weather and water, heard only while a test runs. `push` is the
+       hazard's current push from the simulation. */
+    weather(on, push) {
+      const c = on && enabled && noiseBuffer && ensure();
+      if (!c) { stopAir(); return; }
+      air ??= startAir(c);
+      const now = c.currentTime, gust = push?.wind ? push.gust : 0;
+      air.river.gain.gain.setTargetAtTime(0.035, now, 0.6);
+      air.wind.gain.gain.setTargetAtTime(0.02 + 0.34 * gust * gust, now, 0.18);
+      air.wind.filter.frequency.setTargetAtTime(330 + 520 * gust, now, 0.22);
+      air.quake.gain.gain.setTargetAtTime(1.5 * (push?.swell ?? 0), now, 0.08);
+    },
+    /* Each vehicle says hello as it sets off and as it reaches the far bank. */
+    horn(id, pan = 0) {
+      const c = enabled && ensure();
+      if (!c) return;
+      const position = c.createStereoPanner();
+      position.pan.value = pan;
+      position.connect(mix);
+      const chord = (notes, at, duration, gain, type = 'sawtooth', cutoff = 1500) => {
+        const filter = c.createBiquadFilter();
+        filter.frequency.value = cutoff;
+        filter.connect(position);
+        for (const freq of notes) {
+          const osc = c.createOscillator(), env = c.createGain(), t0 = c.currentTime + at;
+          osc.type = type; osc.frequency.value = freq;
+          env.gain.setValueAtTime(0, t0);
+          env.gain.linearRampToValueAtTime(gain / notes.length, t0 + 0.025);
+          env.gain.setValueAtTime(gain / notes.length, t0 + duration);
+          env.gain.linearRampToValueAtTime(0, t0 + duration + 0.07);
+          osc.connect(env).connect(filter);
+          osc.start(t0); osc.stop(t0 + duration + 0.1);
+        }
+      };
+      if (id === 'train') {
+        for (const [at, duration] of [[0, 0.22], [0.34, 0.62]]) {
+          chord([466, 554, 698], at, duration, 0.16, 'triangle', 2600);
+          noise({ duration: duration + 0.1, gain: 0.035, filter: 2400, type: 'bandpass', q: 1.2, at, attack: 0.03, output: position });
+        }
+      } else if (id === 'bike') {
+        for (const at of [0, 0.09, 0.18, 0.42, 0.51, 0.6]) for (const [freq, gain] of [[2093, 0.05], [3322, 0.03], [5030, 0.012]]) tone({ freq, duration: 0.42, gain, at, output: position });
+      } else if (id === 'truck' || id === 'rocket') chord(id === 'rocket' ? [139, 175, 208] : [185, 233], 0, 0.42, 0.13, 'sawtooth', 900);
+      else for (const [at, duration] of id === 'bus' ? [[0, 0.34]] : [[0, 0.09], [0.17, 0.16]]) chord(id === 'bus' ? [294, 370] : [392, 494], at, duration, 0.1);
+    },
+    star(index) {
+      const freq = [659.25, 830.61, 987.77][index];
+      for (const [ratio, gain, duration] of [[1, 0.13, 0.9], [2.76, 0.03, 0.4], [5.4, 0.012, 0.2]]) tone({ freq: freq * ratio, gain, duration });
+      tap(12);
     },
     win() {
       // Small bell attacks follow the light across the span. The high note

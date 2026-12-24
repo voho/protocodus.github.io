@@ -3,6 +3,8 @@
 import { createRng } from '../../shared/rng.js';
 
 import { image, ready } from './art.js';
+import { mix, rgba } from './flora.js';
+import { paintBanks, waterfallAt, drawWaterfall, drawRiverLife, settleRiver } from './terrain.js';
 
 const ROCK_TILE = 7; // metres of bank one rock texture tile covers
 
@@ -17,6 +19,11 @@ export const THEMES = {
     subsoil: '#b58c5f', bedrock: '#30454b',
     water: { surface: '#79a8b2', deep: '#285261', glint: '#f2f5dc' },
     road: '#42464a', grid: 'rgba(37, 55, 68, 0.55)',
+    flora: {
+      tall: ['broadleaf', 'spruce', 'broadleaf'], low: ['bush', 'boulder', 'tuft', 'bush'], tuft: 'tuft', cap: ['#3d5a30', '#6f8e3c', '#aab955'], capStyle: 'grass',
+      leaf: ['#2f4a2b', '#4d7236', '#7f9c45', '#bcc266'], bark: ['#6d4f38', '#a17c58'], stone: ['#565d5c', '#8f9183', '#cfc9b2'], bloom: ['#fff3ad', '#f7f2e6', '#d98fc4'],
+    },
+    night: '',
   },
   mesa: {
     ambient: ['stars', 'dust'],
@@ -25,6 +32,11 @@ export const THEMES = {
     subsoil: '#bd765e', bedrock: '#382d46',
     water: { surface: '#a98f9c', deep: '#443a57', glint: '#ffe0c9' },
     road: '#443b47', grid: 'rgba(249, 238, 227, 0.57)',
+    flora: {
+      tall: ['cactus', 'cactus'], low: ['shrub', 'boulder', 'shrub'], tuft: 'shrub', cap: ['#7c5a66', '#b98583', '#e6b9a0'], capStyle: 'sand',
+      leaf: ['#3d3a48', '#5d5a54', '#8d8460', '#c4a977'], bark: ['#5d434a', '#8d6a66'], stone: ['#5b3f52', '#96636a', '#d79a8b'], height: 4,
+    },
+    night: 'rgba(48, 34, 76, 0.24)',
   },
   snow: {
     ambient: ['clouds', 'snow'],
@@ -33,6 +45,11 @@ export const THEMES = {
     subsoil: '#9cc1cc', bedrock: '#293e57',
     water: { surface: '#8fbfc8', deep: '#2e5068', glint: '#fff9e9' },
     road: '#454e56', grid: 'rgba(32, 55, 77, 0.55)',
+    flora: {
+      tall: ['spruce', 'spruce'], low: ['boulder', 'bush', 'boulder'], tuft: 'tuft', cap: ['#a9c5d6', '#e3eff5', '#ffffff'], capStyle: 'snow',
+      leaf: ['#27424c', '#3e6163', '#648784', '#a9c4c2'], bark: ['#4d4640', '#7d6f62'], stone: ['#4f6475', '#8ba0ac', '#dbe6ea'], snow: '#f6fbfd',
+    },
+    night: '',
   },
   night: {
     ambient: ['stars', 'shooting', 'fireflies'],
@@ -41,6 +58,11 @@ export const THEMES = {
     subsoil: '#667494', bedrock: '#212437',
     water: { surface: '#557b8c', deep: '#172b41', glint: '#e4eedf' },
     road: '#293540', grid: 'rgba(221, 239, 240, 0.54)',
+    flora: {
+      tall: ['spruce', 'spruce', 'broadleaf'], low: ['bush', 'boulder', 'fern'], tuft: 'tuft', cap: ['#2b4a50', '#4f7570', '#8fae9e'], capStyle: 'grass',
+      leaf: ['#1d3540', '#2f5257', '#4c7570', '#86a694'], bark: ['#3c3f4a', '#666a73'], stone: ['#364352', '#64748a', '#a6b6c4'],
+    },
+    night: 'rgba(10, 26, 58, 0.36)',
   },
   forest: {
     ambient: ['birds', 'leaves'],
@@ -49,6 +71,11 @@ export const THEMES = {
     subsoil: '#9b7350', bedrock: '#273d3e',
     water: { surface: '#76a598', deep: '#274a4a', glint: '#eef5d4' },
     road: '#3c4542', grid: 'rgba(30, 52, 56, 0.55)',
+    flora: {
+      tall: ['broadleaf', 'spruce', 'broadleaf', 'spruce'], low: ['fern', 'bush', 'fern', 'boulder'], tuft: 'tuft', cap: ['#2f4f2b', '#5d7f37', '#a0ad4d'], capStyle: 'grass',
+      leaf: ['#234028', '#3f6532', '#6f8d3e', '#b6b957'], bark: ['#6d4f38', '#a17c58'], stone: ['#565d5c', '#8f9183', '#cfc9b2'], bloom: ['#ffffff', '#f4e08a'], height: 5.2,
+    },
+    night: '',
   },
   sandstone: {
     ambient: ['clouds', 'raptors'],
@@ -57,6 +84,11 @@ export const THEMES = {
     subsoil: '#c67c57', bedrock: '#633e42',
     water: { surface: '#80b0ad', deep: '#365c64', glint: '#fff0d5' },
     road: '#4c4242', grid: 'rgba(66, 45, 55, 0.55)',
+    flora: {
+      tall: ['spruce', 'broadleaf'], low: ['shrub', 'boulder', 'shrub', 'bush'], tuft: 'shrub', cap: ['#a9684f', '#d59a74', '#f3cfa6'], capStyle: 'sand',
+      leaf: ['#4b5138', '#6d7446', '#99995a', '#cbbf7c'], bark: ['#7a5142', '#b08064'], stone: ['#8a4f42', '#c0755b', '#ecb08c'], height: 3.4,
+    },
+    night: '',
   },
   dunes: {
     ambient: ['stars', 'shooting', 'dust'],
@@ -65,6 +97,11 @@ export const THEMES = {
     subsoil: '#927395', bedrock: '#333046',
     water: { surface: '#777c9f', deep: '#30334f', glint: '#f5e6d8' },
     road: '#363343', grid: 'rgba(235, 232, 250, 0.55)',
+    flora: {
+      tall: ['cactus'], low: ['shrub', 'boulder', 'shrub'], tuft: 'shrub', cap: ['#5d567c', '#8c82a4', '#c4b8cf'], capStyle: 'sand',
+      leaf: ['#2f3350', '#4a4f68', '#6f7485', '#a5a4b0'], bark: ['#463f58', '#6f6480'], stone: ['#403c5c', '#6f688c', '#b0a5bf'], height: 4.4,
+    },
+    night: 'rgba(28, 28, 72, 0.36)',
   },
   city: {
     ambient: ['stars', 'plane'],
@@ -73,6 +110,11 @@ export const THEMES = {
     subsoil: '#947a69', bedrock: '#2a3547',
     water: { surface: '#697b95', deep: '#213047', glint: '#ffd6a8' },
     road: '#333e4b', grid: 'rgba(232, 237, 247, 0.55)',
+    flora: {
+      tall: ['broadleaf'], low: ['hedge', 'hedge', 'bush'], tuft: 'tuft', cap: ['#3e5a58', '#647f74', '#9aab8b'], capStyle: 'grass',
+      leaf: ['#1f3a3a', '#355553', '#557666', '#93a67b'], bark: ['#3d3a45', '#6a646d'], stone: ['#3b4859', '#6e7c90', '#aab6c2'], lamps: true, height: 4.6,
+    },
+    night: 'rgba(14, 26, 62, 0.34)',
   },
   desert: {
     ambient: ['birds', 'dust'],
@@ -81,6 +123,11 @@ export const THEMES = {
     subsoil: '#cc904d', bedrock: '#573e42',
     water: { surface: '#72a6a9', deep: '#23495a', glint: '#fff1da' },
     road: '#4b4244', grid: 'rgba(58, 44, 49, 0.55)',
+    flora: {
+      tall: ['cactus', 'cactus'], low: ['shrub', 'boulder', 'shrub', 'cactus'], tuft: 'shrub', cap: ['#c4935f', '#e6bd86', '#fbe2b4'], capStyle: 'sand',
+      leaf: ['#35572f', '#5a7f3d', '#8ba550', '#c6c77e'], bark: ['#7c5a3e', '#b28a5f'], stone: ['#8b5d45', '#c08a62', '#efc793'], height: 4.6,
+    },
+    night: '',
   },
   meadow: {
     ambient: ['clouds', 'butterflies'],
@@ -89,6 +136,11 @@ export const THEMES = {
     subsoil: '#a17b4f', bedrock: '#374347',
     water: { surface: '#77aba5', deep: '#244a56', glint: '#fffbe0' },
     road: '#454844', grid: 'rgba(34, 61, 68, 0.55)',
+    flora: {
+      tall: ['broadleaf', 'broadleaf'], low: ['bush', 'tuft', 'tuft', 'bush'], tuft: 'tuft', cap: ['#446b2d', '#7da53a', '#bfcd58'], capStyle: 'grass',
+      leaf: ['#36592c', '#5c8a35', '#93b344', '#d2d568'], bark: ['#6d4f38', '#a17c58'], stone: ['#565d5c', '#8f9183', '#cfc9b2'], bloom: ['#ff8f8f', '#fff3ad', '#d8a5ef', '#ffffff'], height: 5.4,
+    },
+    night: '',
   },
   'tropical-island': {
     ambient: ['clouds', 'birds'],
@@ -97,6 +149,11 @@ export const THEMES = {
     subsoil: '#d1a584', bedrock: '#31464e',
     water: { surface: '#52c7bb', deep: '#195b70', glint: '#f2fff6' },
     road: '#454b51', grid: 'rgba(32, 57, 65, 0.55)',
+    flora: {
+      tall: ['palm', 'palm', 'palm'], low: ['fern', 'bush', 'boulder', 'fern'], tuft: 'tuft', cap: ['#dcbf8b', '#f2dcae', '#fff3d6'], capStyle: 'sand',
+      leaf: ['#1f5a3c', '#3a8a48', '#76b44d', '#cbd968'], bark: ['#7d5f42', '#b8966c'], stone: ['#7e7565', '#b9ab90', '#f0e2c0'], bloom: ['#ff7d6e', '#ffd166', '#ff9ecf'], height: 6.4,
+    },
+    night: '',
   },
   jungle: {
     ambient: ['fireflies'],
@@ -105,6 +162,11 @@ export const THEMES = {
     subsoil: '#a47353', bedrock: '#283c38',
     water: { surface: '#688e77', deep: '#1f4544', glint: '#e5efd0' },
     road: '#363f39', grid: 'rgba(25, 55, 54, 0.57)',
+    flora: {
+      tall: ['palm', 'broadleaf', 'palm'], low: ['fern', 'fern', 'bush'], tuft: 'tuft', cap: ['#274d2a', '#4d7f35', '#97ae48'], capStyle: 'grass',
+      leaf: ['#1c4229', '#2f6b35', '#62963f', '#adbf55'], bark: ['#5a4631', '#8b6f4c'], stone: ['#4a5748', '#7e8a6c', '#bfc39c'], bloom: ['#ff8a5c', '#ffd166', '#e874b0'], height: 6.6,
+    },
+    night: '',
   },
   'canadian-forest': {
     ambient: ['birds', 'leaves'],
@@ -113,16 +175,14 @@ export const THEMES = {
     subsoil: '#a98a87', bedrock: '#394752',
     water: { surface: '#7aa2b3', deep: '#224555', glint: '#f0f8f7' },
     road: '#41464b', grid: 'rgba(31, 50, 63, 0.55)',
+    flora: {
+      tall: ['spruce', 'spruce', 'spruce'], low: ['bush', 'reed', 'boulder', 'fern'], tuft: 'reed', cap: ['#345441', '#66864f', '#a5ae66'], capStyle: 'grass',
+      leaf: ['#21413a', '#37604a', '#5f8655', '#a5b068'], bark: ['#5f4a3a', '#927359'], stone: ['#55606a', '#8b949b', '#cfd3d0'], height: 6.6,
+    },
+    night: '',
   },
 };
 export const THEME_IDS = Object.keys(THEMES);
-
-const parse = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
-const mix = (a, b, t) => {
-  const pa = parse(a), pb = parse(b);
-  return `#${pa.map((v, i) => Math.round(v + (pb[i] - v) * t).toString(16).padStart(2, '0')).join('')}`;
-};
-const rgba = (c, a) => `rgba(${parse(c).join(',')},${a})`;
 
 export function buildScenery(mission) {
   const rng = createRng(`${mission.seed}:far-bank`);
@@ -135,7 +195,10 @@ export function buildScenery(mission) {
     const bowl = down * down * (3 - 2 * down);
     return 0.5 - shoreDepth * bowl + 0.33 * Math.sin(x * 0.6 + phase) + 0.12 * Math.sin(x * 1.7 + phase);
   };
-  return { farBank, backdropFloor: -shoreDepth, phase };
+  return {
+    farBank, backdropFloor: -shoreDepth, phase,
+    falls: waterfallAt(mission, mission.seed), life: settleRiver(mission, mission.seed),
+  };
 }
 
 /* The rock texture as a pattern pinned to the world, so it doesn't slide
@@ -158,22 +221,30 @@ function rockPattern(ctx, theme) {
   return theme.pattern;
 }
 
-function rockFill(ctx, view, theme) {
+function rockFill(ctx, view, theme, size = 1) {
   const pattern = rockPattern(ctx, theme);
   if (!pattern) return theme.rockColor;
-  const k = ROCK_TILE * view.scale / image(theme.rock).width;
+  const k = ROCK_TILE * size * view.scale / image(theme.rock).width;
   pattern.setTransform(new DOMMatrix().translate(view.sx(0), view.sy(0)).scale(k));
   return pattern;
 }
 
-/* Raster once in device pixels. All three layers only live as long as the
-   current view, and only cover the rows where their paint is visible. */
+/* Raster once in device pixels, and only the rows where the paint is visible.
+   The camera has a wide view and one or two closer ones; keep their paintings
+   so moving between them costs nothing. */
+const KEPT_VIEWS = 3;
 function rasterCache(ctx, view, scenery, theme) {
-  const { width, height } = ctx.canvas;
-  let cache = scenery.raster;
-  if (!cache || cache.view !== view || cache.theme !== theme || cache.width !== width || cache.height !== height) {
-    cache = { view, theme, width, height, ratio: ctx.getTransform().a, quality: ctx.imageSmoothingQuality };
-    scenery.raster = cache;
+  const { width, height } = ctx.canvas, rasters = scenery.rasters ??= new Map();
+  let cache = rasters.get(view);
+  if (!cache || cache.theme !== theme || cache.width !== width || cache.height !== height) {
+    cache = { view, theme, width, height, ratio: view.pixels || ctx.getTransform().a, quality: ctx.imageSmoothingQuality };
+    rasters.delete(view);
+    if (rasters.size >= KEPT_VIEWS) {
+      // The wide view is the first one painted and the one always needed.
+      const [, second] = rasters.keys();
+      rasters.delete(second);
+    }
+    rasters.set(view, cache);
   }
   return cache;
 }
@@ -465,9 +536,10 @@ export function drawWeather(ctx, view, theme, time) {
 /* Cache both shorelines in screen space until the camera changes. The water
    clip shares the exact points used for the near bank, including its bolts. */
 function bankPaths(view, mission, scenery) {
-  if (scenery.paths?.view === view) return scenery.paths;
-  const ground = new Path2D(), rim = new Path2D(), ledges = new Path2D();
-  const far = new Path2D(), farRim = new Path2D(), roads = new Path2D(), gorge = new Path2D();
+  const known = (scenery.paths ??= new WeakMap()).get(view);
+  if (known) return known;
+  const ground = new Path2D(), rim = new Path2D();
+  const far = new Path2D(), farRim = new Path2D(), gorge = new Path2D();
   const exposed = new Path2D();
   const x0 = Math.min(mission.left, Math.floor(view.wx(-8) * 10) / 10);
   const x1 = Math.max(mission.right, Math.ceil(view.wx(view.width + 8) * 10) / 10);
@@ -476,7 +548,7 @@ function bankPaths(view, mission, scenery) {
   far.moveTo(view.sx(x0), edge);
   exposed.moveTo(view.sx(x0), -5);
   gorge.moveTo(view.sx(mission.left), -5);
-  let prevX, prevY, topFar = Infinity, topNear = Infinity, bottomNear = -Infinity;
+  let begun = false, topFar = Infinity, topNear = Infinity, bottomNear = -Infinity;
   for (let i = Math.round(x0 * 10); i <= Math.round(x1 * 10); i++) {
     const x = i / 10, sx = view.sx(x), sy = view.sy(mission.ground(x));
     const farY = view.sy(scenery.farBank(x));
@@ -488,126 +560,43 @@ function bankPaths(view, mission, scenery) {
     // The opaque near bank covers everything below this line. Leave two
     // pixels of overlap for antialiasing where the two shores meet.
     exposed.lineTo(sx, sy + 2);
-    if (prevX == null) {
+    if (!begun) {
       rim.moveTo(sx, sy);
       farRim.moveTo(sx, farY);
     } else {
       rim.lineTo(sx, sy);
       farRim.lineTo(sx, farY);
-      if (Math.abs(sy - prevY) < sx - prevX) {
-        ledges.moveTo(prevX, prevY);
-        ledges.lineTo(sx, sy);
-      }
     }
     if (x >= mission.left && x <= mission.right) gorge.lineTo(sx, sy);
-    if (prevX == null || x === mission.right) roads.moveTo(sx, sy);
-    else if (x <= mission.left || x > mission.right) roads.lineTo(sx, sy);
-    prevX = sx; prevY = sy;
+    begun = true;
   }
   ground.lineTo(view.sx(x1), edge); ground.closePath();
   far.lineTo(view.sx(x1), edge); far.closePath();
   exposed.lineTo(view.sx(x1), -5); exposed.closePath();
   gorge.lineTo(view.sx(mission.right), -5); gorge.closePath();
-  scenery.paths = { view, ground, rim, ledges, far, farRim, exposed, roads, gorge, topFar, topNear, bottomNear };
-  return scenery.paths;
+  const paths = { ground, rim, far, farRim, exposed, gorge, topFar, topNear, bottomNear };
+  scenery.paths.set(view, paths);
+  return paths;
 }
 
-function paintGeology(ctx, view, mission, phase, theme, ground) {
-  const depth = mission.deck - mission.bed;
-  const shade = ctx.createLinearGradient(0, view.sy(mission.deck), 0, view.sy(mission.bed));
-  shade.addColorStop(0, rgba(theme.surface[0], 0.12));
-  shade.addColorStop(0.14, rgba(theme.subsoil, 0.48));
-  shade.addColorStop(0.38, rgba(theme.subsoil, 0.56));
-  shade.addColorStop(0.70, rgba(mix(theme.subsoil, theme.bedrock, 0.72), 0.65));
-  shade.addColorStop(1, rgba(theme.bedrock, 0.73));
-  ctx.fillStyle = shade;
-  ctx.fill(ground);
-
-  // Thin mineral beds pinch out, dip and reappear along a cliff. Sample at
-  // fixed metre intervals so the same seams survive a change of camera.
-  const start = Math.floor(view.wx(0) * 2), end = Math.ceil(view.wx(view.width) * 2);
-  ctx.save();
-  ctx.clip(ground);
-  for (const [level, thickness, color, opacity] of [
-    [0.15, 0.030, theme.subsoil, 0.29], [0.33, 0.017, theme.surface[0], 0.23],
-    [0.51, 0.043, theme.bedrock, 0.19], [0.72, 0.025, theme.subsoil, 0.29],
-    [0.92, 0.016, theme.surface[1], 0.22], [1.18, 0.041, theme.bedrock, 0.28],
-  ]) {
-    const path = new Path2D(), lower = [];
-    for (let i = start; i <= end; i++) {
-      const x = i / 2, along = x * 0.3 + phase + level * 3;
-      const dip = 0.35 * Math.sin(x * 0.25 + phase) + 0.18 * Math.sin(along * 1.7) + 0.07 * Math.sin(along * 5);
-      const y = mission.deck - level * depth + dip;
-      const width = depth * thickness * Math.max(0, 0.46 + 0.65 * Math.sin(along) + 0.20 * Math.sin(along * 3.2) + 0.12 * Math.sin(x * 3 + phase));
-      path.lineTo(view.sx(x), view.sy(y));
-      lower.push(view.sy(y - width));
-    }
-    for (let i = end; i >= start; i--) path.lineTo(view.sx(i / 2), lower[i - start]);
-    path.closePath();
-    ctx.fillStyle = rgba(color, opacity);
-    ctx.fill(path);
-  }
-  ctx.restore();
-}
-
-function paintBanks(cache, mission, scenery, theme) {
-  const { view } = cache;
-  const paths = bankPaths(view, mission, scenery);
-  const { far, farRim, exposed, ground, rim, ledges, roads } = paths;
-  const roadWidth = Math.max(4, view.scale * 0.32);
-  const back = makeLayer(cache, paths.topFar - 3, paths.bottomNear + 4);
-  const front = makeLayer(cache, paths.topNear - roadWidth - 4, view.height);
-  const rock = rockFill(back.ctx, view, theme);
-  back.ctx.clip(exposed);
-  back.ctx.fillStyle = rock;
-  back.ctx.fill(far);
-  back.ctx.fillStyle = rgba(theme.depth, 0.62);
-  back.ctx.fill(far);
-  back.ctx.strokeStyle = rgba(theme.surface[1], 0.8);
-  back.ctx.lineWidth = 2;
-  back.ctx.stroke(farRim);
-
-  const ctx = front.ctx;
-  ctx.fillStyle = rock;
-  ctx.fill(ground);
-  paintGeology(ctx, view, mission, scenery.phase, theme, ground);
-  ctx.strokeStyle = theme.depth;
-  ctx.lineWidth = 3;
-  ctx.lineJoin = 'round';
-  ctx.stroke(rim);
-  ctx.save();
-  ctx.translate(0, 3.75);
-  ctx.strokeStyle = theme.surface[1];
-  ctx.stroke(ledges);
-  ctx.translate(0, -2.25);
-  ctx.strokeStyle = theme.surface[0];
-  ctx.stroke(ledges);
-  ctx.restore();
-
-  ctx.lineCap = 'butt';
-  ctx.strokeStyle = '#141620';
-  ctx.lineWidth = roadWidth + 3;
-  ctx.stroke(roads);
-  ctx.strokeStyle = theme.road;
-  ctx.lineWidth = roadWidth;
-  ctx.stroke(roads);
-  ctx.save();
-  ctx.translate(0, -roadWidth / 2 + 0.75);
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
-  ctx.lineWidth = 1.5;
-  ctx.stroke(roads);
-  ctx.restore();
-  return { back, front };
-}
-
-export function drawGround(ctx, view, mission, scenery, theme, time) {
+/* The painted banks of a view, made on first use. */
+export function banksFor(ctx, view, mission, scenery, theme) {
   const cache = rasterCache(ctx, view, scenery, theme);
   const textured = ready(image(theme.rock));
   if (!cache.banks || cache.textured !== textured) {
-    cache.banks = paintBanks(cache, mission, scenery, theme);
+    cache.banks = paintBanks({
+      makeLayer, cache, mission, scenery, theme, railway: mission.vehicle === 'train',
+      paths: bankPaths(view, mission, scenery), rock: (c, size) => rockFill(c, view, theme, size),
+    });
     cache.textured = textured;
   }
-  blit(ctx, cache.banks.back);
+  return cache.banks;
+}
+
+export function drawGround(ctx, view, mission, scenery, theme, time) {
+  const banks = banksFor(ctx, view, mission, scenery, theme);
+  blit(ctx, banks.back);
+  drawWaterfall(ctx, view, scenery, mission, theme, still.matches ? 0 : time);
   // Thin wisps of river mist move behind the piers and in front of the
   // opposite bank. Offset their cycles so the whole river never pulses.
   const t = still.matches ? 0 : time;
@@ -622,7 +611,7 @@ export function drawGround(ctx, view, mission, scenery, theme, time) {
   }
   ctx.globalAlpha = 1;
 
-  blit(ctx, cache.banks.front);
+  blit(ctx, banks.front);
 }
 
 /* The reflection is softer than the source painting. Keep one river-sized
@@ -663,11 +652,11 @@ function waterPaint(ctx, view, mission, theme, paths) {
 /* Paint the landscape, vehicle and structure once. The water then samples
    this undistorted image in narrow moving bands. An unchanged drawing on
    the build screen reuses the same reflection. */
-function paintWaterLandscape(water, view, scenery, theme, sky) {
+function paintWaterLandscape(water, view, scenery, theme, sky, ratio) {
   const c = water.landscape.getContext('2d');
   c.save();
   c.translate(-water.left, water.level - water.top);
-  const bounds = backdropBounds(view, scenery, theme, sky, scenery.raster.ratio);
+  const bounds = backdropBounds(view, scenery, theme, sky, ratio);
   // At a grazing angle the opposite landscape fills the surface; toward
   // the viewer the reflected ray rises into the sky.
   const shore = view.sy(0) * 0.54 + bounds.h * 0.09;
@@ -695,7 +684,7 @@ export function drawWater(ctx, view, mission, scenery, theme, time, reflect, dra
   const water = cache.water ??= waterPaint(ctx, view, mission, theme, paths);
   const sky = image(theme.sky);
   const painted = ready(sky);
-  if (painted && !water.painted) paintWaterLandscape(water, view, scenery, theme, sky);
+  if (painted && !water.painted) paintWaterLandscape(water, view, scenery, theme, sky, cache.ratio);
   const key = reflect ? drawing : scenery;
   if (key === undefined || key !== water.drawing || painted !== water.painted) {
     paintReflection(water, reflect);
@@ -708,6 +697,7 @@ export function drawWater(ctx, view, mission, scenery, theme, time, reflect, dra
   ctx.save();
   ctx.clip(paths.gorge);
   surfaceWater(ctx, view, scenery.phase, water, paths.rim, t, age < 2.8 ? hit : null, age);
+  if (scenery.life) drawRiverLife(ctx, view, mission, scenery, theme, t);
   ctx.restore();
 }
 

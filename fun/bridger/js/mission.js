@@ -15,8 +15,8 @@ const VEHICLE_SPANS = { car: [5, 11], truck: [5, 10], train: [5, 9] };
 
 /* Rock that rises out of the river: a pier is narrow and tall, an island is
    low and wide. Each has bolts on top that a bridge can stand on. */
-function riverFeature(rng, span, water) {
-  const kind = span >= 7 ? rng.pick(['none', 'pier', 'island', 'island', 'pier']) : 'none';
+function riverFeature(rng, span, water, fixed) {
+  const kind = fixed ?? (span >= 7 ? rng.pick(['none', 'pier', 'island', 'island', 'pier']) : 'none');
   if (kind === 'none') return null;
   if (kind === 'pier') {
     const x = rng.range(3, span - 3), top = -rng.range(1, 2);
@@ -29,20 +29,21 @@ function riverFeature(rng, span, water) {
   return { kind, x0, x1: x0 + width, top, bolts: [[x0, top], [x0 + width, top]] };
 }
 
-export function createTerrain(rng) {
-  const vehicle = rng.pick(['car', 'car', 'truck', 'truck', 'train']);
-  const [lo, hi] = VEHICLE_SPANS[vehicle];
-  const span = rng.range(lo, hi);
+/* `fixed` holds what a Journey level decides for itself: its vehicle, span,
+   rock, waterline and how far down the cliff bolts sit. */
+export function createTerrain(rng, fixed = {}) {
+  const vehicle = fixed.vehicle ?? rng.pick(['car', 'car', 'truck', 'truck', 'train']);
+  const span = fixed.span ?? rng.range(...VEHICLE_SPANS[vehicle]);
   const leftG = 0, rightG = span;
   const left = leftG * CELL, right = rightG * CELL;
-  const bed = -rng.range(8, 12);
-  let water = -rng.range(2, 6) - rng.next() * 0.9;
-  const feature = riverFeature(rng, span, water);
+  const bed = fixed.water ? fixed.water - 2.6 : -rng.range(8, 12);
+  let water = fixed.water ?? -rng.range(2, 6) - rng.next() * 0.9;
+  const feature = riverFeature(rng, span, water, fixed.feature);
   // An island always stands clear of the water, so lower the river around it.
   if (feature?.kind === 'island') water = Math.min(water, feature.top * CELL - 1.1 - rng.next() * 0.8);
   // Keep a steep face where a lower bolt is exposed. Elsewhere the bank
   // can roll into the gorge over a much wider shoulder.
-  const faceL = rng.range(1, 3) * CELL, faceR = rng.range(1, 3) * CELL;
+  const faceL = (fixed.bolts ?? rng.range(1, 3)) * CELL, faceR = (fixed.bolts ?? rng.range(1, 3)) * CELL;
   const maxSlope = (right - left) * 0.46;
   const slopeL = Math.min(rng.range(3, 7), maxSlope), slopeR = Math.min(rng.range(3, 7), maxSlope);
   const lipL = -faceL > water + CLEARANCE ? 0.06 : slopeL * 0.34;
@@ -116,6 +117,7 @@ export function createTerrain(rng) {
 
 /* The road is always laid flat from bank to bank in 2 m pieces: every mission
    starts with it, and the player builds what holds it up. */
+const allowed = (mission, mat) => !mission.materials || mission.materials.includes(mat);
 export const roadDeck = (mission) => Array.from({ length: mission.span }, (_, i) => ({ a: [i, 0], b: [i + 1, 0], mat: 'road' }));
 
 export function isAnchor(mission, p) {
@@ -124,7 +126,7 @@ export function isAnchor(mission, p) {
 
 // Build-space reservations are stored in world metres. A shipping lane
 // spans a continuous stretch of open water, clear of islands and piers.
-function chooseClearance(mission, kind, rng) {
+export function chooseClearance(mission, kind, rng) {
   if (kind === 'ceiling') return {
     kind, x0: mission.bounds.minX * CELL, x1: mission.bounds.maxX * CELL, y0: mission.deck + 4, y1: mission.bounds.maxY * CELL,
   };
@@ -179,6 +181,7 @@ export function memberProblem(mission, members, m) {
   const reserved = clearanceProblem(mission, m.a, m.b);
   if (reserved) return reserved;
   if (!jointAllowed(mission, m.a) || !jointAllowed(mission, m.b)) return 'ground';
+  if (m.mat !== 'road' && mission.materials && !mission.materials.includes(m.mat)) return 'material';
   if (memberLength(m) > MATERIALS[m.mat].maxLength + 1e-6) return 'long';
   if (isAnchor(mission, m.a) && isAnchor(mission, m.b)) return 'anchors';
   if (m.mat === 'road' && Math.abs(m.b[1] - m.a[1]) * 2 > Math.abs(m.b[0] - m.a[0])) return 'steep';
@@ -217,13 +220,13 @@ export const pairKey = (m) => {
 
 export const DESIGN_NAMES = {
   below: 'deck truss', above: 'through truss', both: 'deep truss', arch: 'arch',
-  stayed: 'cable-stayed bridge', beam: 'beam bridge on piers',
+  stayed: 'cable-stayed bridge', masonry: 'stone arch', beam: 'beam bridge on piers',
   warren: 'Warren truss', bowstring: 'bowstring truss', fan: 'single-tower cable-stayed bridge',
 };
 
 /* One of the classic bridge families with random proportions. Returns
    { members, kind } with every member legal but not yet tested. */
-function design(mission, rng, family) {
+export function design(mission, rng, family) {
   const n = mission.span;
   const supports = mission.supports;
   const maxDepth = Math.min(3, Math.floor(-mission.bounds.minY));
@@ -234,6 +237,7 @@ function design(mission, rng, family) {
   const kinds = ['above', 'above', 'stayed'];
   if (maxDepth >= 1) kinds.push('below', 'both');
   if (lowerL && lowerR) kinds.push('arch', 'arch');
+  if (lowerL && lowerR && mission.materials?.includes('stone')) kinds.push('masonry', 'masonry', 'masonry');
   if (supports.length) kinds.push('beam', 'beam');
   const kind = family ?? rng.pick(kinds);
   const members = [];
@@ -258,11 +262,11 @@ function design(mission, rng, family) {
 
   /* Chords drawn as a profile of heights, one per deck joint, then joined to
      the road by verticals and diagonals in a classic pattern. */
-  const truss = (profile, sign) => {
+  const truss = (profile, sign, chord = 'wood', post = 'wood') => {
     const pattern = rng.pick(['pratt', 'howe', 'warren', 'x']);
     const node = (i) => [i, profile[i]];
-    for (let i = 0; i < n; i++) if (profile[i] !== 0 || profile[i + 1] !== 0) add(node(i), node(i + 1), 'wood');
-    for (let i = 0; i <= n; i++) if (profile[i] !== 0) add(deck(i), node(i), 'wood');
+    for (let i = 0; i < n; i++) if (profile[i] !== 0 || profile[i + 1] !== 0) add(node(i), node(i + 1), chord);
+    for (let i = 0; i <= n; i++) if (profile[i] !== 0) add(deck(i), node(i), post);
     for (let i = 0; i < n; i++) {
       const leftHalf = i < n / 2;
       // Pratt diagonals hang in tension towards the middle; Howe's lean the other way.
@@ -334,10 +338,16 @@ function design(mission, rng, family) {
   } else if (kind === 'below' || kind === 'both') {
     truss(belowProfile(rng.range(1, maxDepth), 0, 0), -1);
     if (kind === 'both') truss(aboveProfile(rng.range(1, 2)), 1);
-  } else if (kind === 'arch') {
+  } else if (kind === 'arch' || kind === 'masonry') {
     const d = Math.max(-lowerL[1], -lowerR[1], rng.range(1, maxDepth));
     if (d > maxDepth) return null;
-    truss(belowProfile(d, -lowerL[1], -lowerR[1]), -1);
+    if (kind === 'arch') truss(belowProfile(d, -lowerL[1], -lowerR[1]), -1);
+    else {
+      // The ribs climb from the cliff bolts to a crown just under the road.
+      const rise = (i, foot) => Math.max(1, foot - i);
+      const profile = Array.from({ length: n + 1 }, (_, i) => -Math.min(maxDepth, Math.max(rise(i, -lowerL[1]), rise(n - i, -lowerR[1]))));
+      truss(profile, -1, 'stone', rng.pick(['wood', 'stone']));
+    }
   } else if (kind === 'above') {
     truss(aboveProfile(rng.range(1, 3)), 1);
     posts();
@@ -365,7 +375,7 @@ function testDesign(mission, members) {
     current.forEach((m, i) => {
       const beam = sim.beams[i];
       const used = beam.broken ? 1.2 : beam.peak;
-      if (used > 0.85 && current[i].mat === 'wood' && memberLength(current[i]) <= MATERIALS.steel.maxLength) {
+      if (used > 0.85 && current[i].mat === 'wood' && allowed(mission, 'steel') && memberLength(current[i]) <= MATERIALS.steel.maxLength) {
         current[i].mat = 'steel';
         changed = true;
       }
@@ -380,7 +390,7 @@ function testDesign(mission, members) {
 // Several randomized families can produce exactly the same draft. Include
 // endpoint direction and member order because the solver projects in order.
 const testedDrafts = new WeakMap();
-function strengthen(mission, members) {
+export function strengthen(mission, members) {
   let cache = testedDrafts.get(mission);
   if (!cache) { cache = new Map(); testedDrafts.set(mission, cache); }
   const id = members.map((m) => `${m.mat}:${m.a}>${m.b}`).join('|');
@@ -392,7 +402,7 @@ function strengthen(mission, members) {
 }
 
 function lighten(mission, members, sim) {
-  const lighter = members.map((m, i) => (m.mat === 'steel' && sim.beams[i].peak < 0.28 && memberLength(m) <= MATERIALS.wood.maxLength ? { ...m, mat: 'wood' } : m));
+  const lighter = members.map((m, i) => (m.mat === 'steel' && allowed(mission, 'wood') && sim.beams[i].peak < 0.28 && memberLength(m) <= MATERIALS.wood.maxLength ? { ...m, mat: 'wood' } : m));
   if (lighter.every((m, i) => m.mat === members[i].mat)) return members;
   const check = createSim(mission, lighter);
   return check.run() && check.peakUsage() < 0.95 ? lighter : members;
@@ -588,7 +598,8 @@ export function randomSolution(mission, random = Math.random, timeLimitMs = 600,
 }
 
 export function choosePreparedSolution(mission, recent) {
-  return chooseDesign(verified.get(mission), Math.random, recent);
+  const pool = verified.get(mission) ?? mission.pool.map((d) => ({ ...d, edges: geometry(d.members) }));
+  return chooseDesign(pool, Math.random, recent);
 }
 
 function chooseDesign(pool, random, recent) {

@@ -5,10 +5,17 @@ import { randomSeed, hashSeed } from '../../shared/rng.js';
 import { CELL, MATERIALS, VEHICLES, STEP, createSim, bridgeCost, memberLength, key } from './physics.js';
 import { memberProblem, pairKey, isAnchor, jointAllowed, attachmentPoints, roadDeck, DESIGN_NAMES } from './mission.js';
 import { createView, draw, stressColor, anchorHalfSize, jointRadius, beamWidth, projectTestBridge } from './render.js';
-import { openSurvey, hasSurvey, newRiverSeed } from './survey.js';
+import { mirrorMember, mirrorPoint, moveJoint } from './edit.js';
+import { openSurvey, hasSurvey, newRiverSeed, dailySeed, levelOf } from './survey.js';
+import { LEVELS, REGIONS, SOLID, starsFor } from './journey.js';
+import { nextLevel, progressOf, recordResult } from './progress.js';
+import { createAtlas, starRow } from './atlas.js';
 import { createSound } from './sound.js';
-import { THEMES, THEME_IDS, buildScenery, prepareSceneryArt } from './scenery.js';
+import { THEMES, THEME_IDS, buildScenery, prepareSceneryArt, banksFor } from './scenery.js';
 import { preloadArt } from './art.js';
+import { createCamera } from './camera.js';
+import { createEffects } from './effects.js';
+import { swayBodies } from './vehicles.js';
 import { createCelebration, CELEBRATION_LENGTH } from './celebration.js';
 
 const $ = (selector) => document.querySelector(selector);
@@ -21,16 +28,18 @@ const toastEl = $('[data-toast]');
 const status = $('[data-status]');
 const help = $('[data-dialog="help"]');
 const win = $('[data-dialog="win"]');
+const map = $('[data-dialog="map"]');
+const brief = $('[data-brief]');
 const confirmDialog = $('[data-dialog="confirm"]');
 const undoButton = $('[data-action="undo"]');
 const testLabel = $('[data-test-label]');
 const DIFFICULTIES = ['easy', 'medium', 'hard'];
-const TOOLS = ['wood', 'steel', 'cable', 'erase'];
+const TOOLS = ['wood', 'steel', 'cable', 'stone', 'move', 'erase'];
 const money = (n) => `$${Math.round(n).toLocaleString('en-US')}`;
 const read = (name) => { try { return localStorage.getItem(`bridger-${name}`); } catch { return null; } };
 const store = (name, value) => { try { localStorage.setItem(`bridger-${name}`, value); } catch { /* private mode */ } };
 const track = (event, fields = {}) => window.protocodusAnalytics?.track(event, {
-  game_name: 'bridger', game_mode: 'mission', difficulty, level: mission?.vehicle, ...fields,
+  game_name: 'bridger', game_mode: mission?.level ? 'journey' : 'mission', difficulty, level: mission?.vehicle, ...fields,
 });
 
 let difficulty = 'medium', seed = '', mission = null, view = null, parked = null, scenery = null;
@@ -39,13 +48,16 @@ let preparedSim = null, assetsPromise = null;
 const requestedTheme = new URLSearchParams(location.search).get('theme');
 const themeOverride = THEME_IDS.includes(requestedTheme) ? requestedTheme : null;
 let theme = null, survey = null, pendingSurvey = null, busy = false;
-let members = [], undoStack = [], redoStack = [], roadGaps = [], tool = 'wood';
+let members = [], undoStack = [], redoStack = [], roadGaps = [], tool = 'wood', mirror = false;
 let joints = [], sites = [];
 let mode = 'build', sim = null, simClock = 0, resultShown = false, drawnBroken = new Set();
 let celebration = null, vehicleGone = false;
 let peaks = new Map(), solutionShown = false, started = false, startedAt = 0;
 let recentSolutions = [];
-let pointer = null, hover = null, drag = null, focus = null, particles = [];
+let pointer = null, hover = null, drag = null, focus = null;
+const camera = createCamera(), effects = createEffects();
+let settleTimer = 0, pace = 1, slow = 0, shake = 0;
+let atlas = null;
 let toastTimer = 0, last = performance.now(), time = 0, frameId = null;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -56,7 +68,7 @@ const peakKey = (m) => `${pairKey(m)}:${m.mat}`;
 function prepareAssets() {
   if (!assetsPromise) {
     assetsPromise = Promise.all([
-      preloadArt(Object.values(THEMES)).then(() => prepareSceneryArt(ctx)),
+      preloadArt(Object.values(THEMES), share => { $('[data-loading-bar]').style.width = `${share * 100}%`; }).then(() => prepareSceneryArt(ctx)),
       sound.preload(),
       document.fonts.ready,
     ]).catch(error => {
@@ -68,9 +80,13 @@ function prepareAssets() {
 }
 
 function fromHash() {
+  const level = levelOf(location.hash.slice(1).toLowerCase());
+  if (level) return { difficulty: read('difficulty') || 'medium', seed: level.seed };
   const match = /^#(easy|medium|hard)-((?:v[23]-)?[a-z0-9]{3,16})$/i.exec(location.hash);
   return match ? { difficulty: match[1].toLowerCase(), seed: match[2].toLowerCase() } : null;
 }
+
+const hashOf = (difficulty, seed) => (levelOf(seed) ? `#${seed}` : `#${difficulty}-${seed}`);
 
 async function load(nextDifficulty, nextSeed, pushRiver = false) {
   cancelDrag();
@@ -94,7 +110,9 @@ async function load(nextDifficulty, nextSeed, pushRiver = false) {
     seed = nextSeed;
     recentSolutions = [];
     store('difficulty', difficulty);
-    const hash = `#${difficulty}-${seed}`;
+    const { level } = mission;
+    store('mode', level ? 'journey' : 'free');
+    const hash = hashOf(difficulty, seed);
     if (location.hash !== hash) {
       if (pushRiver) history.pushState(null, '', hash);
       else history.replaceState(null, '', hash);
@@ -103,6 +121,14 @@ async function load(nextDifficulty, nextSeed, pushRiver = false) {
     $('[data-seed]').textContent = seed;
     $('[data-vehicle-name]').textContent = VEHICLES[mission.vehicle].name;
     $('[data-river-width]').textContent = `${mission.right - mission.left} m river`;
+    document.body.classList.toggle('journey', !!level);
+    $('[data-improve]').textContent = level ? 'Improve it' : 'Make it cheaper';
+    $('h1').textContent = level ? level.name : 'Bridger';
+    const hazardNote = $('[data-hazard-note]');
+    hazardNote.hidden = !mission.hazard;
+    hazardNote.textContent = mission.hazard ? HAZARD_NOTES[mission.hazard.kind](mission.hazard) : '';
+    for (const mat of ['wood', 'steel', 'cable', 'stone']) $(`[data-tool="${mat}"]`).hidden = !!mission.materials && !mission.materials.includes(mat);
+    if ($(`[data-tool="${tool}"]`).hidden) setTool('wood');
     const rule = mission.clearance;
     const note = $('[data-clearance-note]');
     note.hidden = !rule;
@@ -129,16 +155,19 @@ async function load(nextDifficulty, nextSeed, pushRiver = false) {
       solutionShown = false;
       started = false;
     }
-    const themeId = themeOverride || THEME_IDS[hashSeed(`${seed}:world`) % THEME_IDS.length];
+    const themeId = themeOverride || level?.theme || THEME_IDS[hashSeed(`${seed}:world`) % THEME_IDS.length];
     theme = THEMES[themeId];
     document.body.dataset.theme = themeId;
     document.body.dataset.ui = theme.ui;
     stopTest();
     if (win.open) win.close();
+    if (map.open) map.close();
+    if (!keepBridge) showBrief(level);
     if (!keepBridge || !view) {
       scenery = buildScenery(mission);
       resize();
-    }
+      $('[data-action="fit"]').hidden = true;
+    } else framedMission = mission;
     updateBudget();
     paintFrame();
     survey?.close();
@@ -151,7 +180,7 @@ async function load(nextDifficulty, nextSeed, pushRiver = false) {
     if (pendingSurvey !== current) return;
     current.close();
     if (survey && mission === previousMission) {
-      history.replaceState(null, '', `#${difficulty}-${seed}`);
+      history.replaceState(null, '', hashOf(difficulty, seed));
       document.querySelector(`input[name="difficulty"][value="${difficulty}"]`).checked = true;
       toast('This river could not be surveyed. Try New river.', true, 5000);
     } else {
@@ -168,34 +197,65 @@ async function load(nextDifficulty, nextSeed, pushRiver = false) {
   busy = false;
 }
 
-function updateBudget() {
-  prepareTest();
-  hover = null;
-  requestFrame();
+/* The tip for a Journey level stays until the player starts to build. */
+function showBrief(level) {
+  brief.hidden = !level;
+  if (!level) return;
+  $('[data-brief-eyebrow]').textContent = `${REGIONS[level.region].name} · ${level.index + 1} of ${LEVELS.length}`;
+  $('[data-brief-tip]').textContent = level.tip;
+}
+
+function showGoals(cost) {
+  if (!mission.level) return;
+  const { stars } = progressOf(seed), peak = Math.max(0, ...members.map((m) => peaks.get(peakKey(m)) ?? 0));
+  const goals = [
+    ['On budget', cost <= mission.budget],
+    [`Under ${money(mission.thrift + 1)}`, cost <= mission.thrift],
+    [`Strain up to ${SOLID * 100}%`, peak > 0 && peak <= SOLID],
+  ];
+  $('[data-goals]').innerHTML = goals.map(([text, met], i) =>
+    `<li class="${stars[i] ? 'on' : ''}${met ? ' met' : ''}">${starRow([stars[i]])}<span>${text}</span></li>`).join('');
+}
+
+/* Every joint, then those plus the gold sockets along the beams. */
+function sitesOf(members) {
   const points = new Map(mission.anchors.map((p) => [key(p), p]));
   for (const m of members) {
     points.set(key(m.a), m.a);
     points.set(key(m.b), m.b);
   }
-  joints = [...points.values()];
+  const joints = [...points.values()];
   for (const m of members) {
     for (const p of attachmentPoints(m)) if (jointAllowed(mission, p)) points.set(key(p), p);
   }
-  sites = [...points.values()];
+  return { joints, sites: [...points.values()] };
+}
+
+function updateBudget() {
+  prepareTest();
+  hover = null;
+  requestFrame();
+  ({ joints, sites } = sitesOf(members));
   const roads = new Set(members.filter(m => m.mat === 'road').map(pairKey));
   roadGaps = roadDeck(mission).filter(m => !roads.has(pairKey(m)));
+  showCost();
+  undoButton.disabled = undoStack.length === 0;
+  $('[data-action="redo"]').disabled = redoStack.length === 0;
+  $('[data-action="clear"]').disabled = !built();
+  store(`bridge-${seed}`, JSON.stringify({ members: members.map(({ a, b, mat }) => ({ a, b, mat })) }));
+}
+
+function showCost() {
   const cost = bridgeCost(members);
   $('[data-cost]').textContent = money(cost);
   $('[data-limit]').textContent = money(mission.budget);
   const ratio = cost / mission.budget;
   $('[data-meter]').style.width = `${Math.min(100, ratio * 100)}%`;
+  $('[data-meter]').style.background = '';
+  showGoals(cost);
   const box = $('[data-budget]');
   box.classList.toggle('over', ratio > 1);
   box.classList.toggle('close', ratio > 0.9 && ratio <= 1);
-  undoButton.disabled = undoStack.length === 0;
-  $('[data-action="redo"]').disabled = redoStack.length === 0;
-  $('[data-action="clear"]').disabled = !built();
-  store(`bridge-${seed}`, JSON.stringify({ members: members.map(({ a, b, mat }) => ({ a, b, mat })) }));
 }
 
 function commit(next) {
@@ -225,30 +285,15 @@ const PROBLEMS = {
   ceiling: () => 'Keep the bridge at or below the marked height limit.',
   steep: () => 'Road that steep would be too hard to drive up.',
   exists: () => 'There is already a beam there.',
+  material: (mat) => `There is no ${mat} on this river.`,
+  deck: () => 'The road stays where it is. Move a joint above or below it.',
 };
 
-function breakDebris(x, y, color) {
-  for (let i = 0; i < 10; i++) {
-    particles.push({
-      x, y, vx: (Math.random() - 0.5) * 5, vy: Math.random() * 3.5,
-      life: 0.7 + Math.random() * 0.8, color, size: 0.08 + Math.random() * 0.12, square: true,
-    });
-  }
-}
-
-function splashSpray(x, y, speed) {
-  if (reducedMotion.matches) return;
-  const lift = Math.min(6, 2.3 + speed * 0.5);
-  for (let i = 0; i < 34; i++) {
-    const side = i % 2 ? 1 : -1;
-    const vx = side * (0.25 + Math.random() * 0.7) * lift;
-    const vy = lift * (0.35 + Math.random() * 0.85);
-    particles.push({
-      x: x + side * Math.random() * 0.34, y, vx, vy, life: 2 * vy / 9.81,
-      size: 0.021 + Math.random() * 0.036, color: i % 3 ? '#e2f4efb8' : '#a8d9debd',
-    });
-  }
-}
+const HAZARD_NOTES = {
+  snow: ({ load }) => `Heavy snow adds ${load} kg to every metre.`,
+  wind: () => 'Strong gusts push and lift the bridge.',
+  quake: () => 'Earthquakes shake the ground.',
+};
 
 /* ---------- geometry for the pointer ---------- */
 
@@ -330,37 +375,38 @@ function pieces(m, points) {
   return cuts.slice(1).map((b, i) => ({ a: cuts[i], b, mat: m.mat }));
 }
 
-function plan(from, to, mat) {
+function plan(from, to, mat, existing = members, points = sites) {
   const add = [];
   const onDeck = (p) => p[1] === 0 && Number.isInteger(p[0]) && p[0] >= 0 && p[0] <= mission.span;
   // Drawing across a gap in the deck reinstalls its original road pieces.
   const repair = onDeck(from) && onDeck(to);
   const proposed = repair
     ? roadDeck(mission).slice(Math.min(from[0], to[0]), Math.max(from[0], to[0]))
-    : pieces({ a: from, b: to, mat }, sites);
+    : pieces({ a: from, b: to, mat }, points);
   for (const piece of proposed) {
     // A drag may follow an existing beam for part of its length.
-    if (members.some((m) => [piece.a, piece.b].every((p) => {
+    if (existing.some((m) => [piece.a, piece.b].every((p) => {
       const t = along(m, p);
       return t >= -1e-6 && t <= 1 + 1e-6;
     }))) continue;
-    const problem = memberProblem(mission, members, piece);
+    const problem = memberProblem(mission, existing, piece);
     if (problem) return { add: [], problem };
     add.push(piece);
   }
   return { add, problem: add.length ? null : 'exists' };
 }
 
-function build(planned) {
+function build(planned, existing = members) {
   const ends = new Map();
   for (const m of planned.add) { ends.set(key(m.a), m.a); ends.set(key(m.b), m.b); }
   const points = [...ends.values()];
-  return [...members.flatMap((m) => m.mat === 'road' ? [m] : pieces(m, points)), ...planned.add];
+  return [...existing.flatMap((m) => m.mat === 'road' ? [m] : pieces(m, points)), ...planned.add];
 }
 
 function setTool(next, moveFocus = false) {
   cancelDrag();
   hover = null;
+  if ($(`[data-tool="${next}"]`).hidden) return;
   tool = next;
   document.querySelectorAll('[data-tool]').forEach((b) => {
     const selected = b.dataset.tool === tool;
@@ -379,6 +425,10 @@ function erase(px, py, replaceLastEdit) {
     if (!member) return;
     next = source.filter((m) => m !== member);
   }
+  if (mirror) {
+    const twins = new Set(source.filter((m) => !next.includes(m)).map((m) => pairKey(mirrorMember(mission, m))));
+    next = next.filter((m) => !twins.has(pairKey(m)));
+  }
   // A first click may have swapped the material. Undo the entire double-click as one edit.
   if (replaceLastEdit) { members = next; updateBudget(); }
   else commit(next);
@@ -387,11 +437,13 @@ function erase(px, py, replaceLastEdit) {
 }
 
 function swapMaterial(m) {
-  if (m.mat === tool || m.mat === 'road') return;
+  if (m.mat === tool || m.mat === 'road' || !Object.hasOwn(MATERIALS, tool)) return;
   const swapped = { ...m, mat: tool };
   const problem = memberProblem(mission, members.filter((o) => o !== m), swapped);
   if (problem) { toast(PROBLEMS[problem]?.(tool) || 'That doesn\'t fit there.', true); sound.buzz(); return; }
-  commit(members.map((o) => (o === m ? swapped : o)));
+  const twin = mirror ? pairKey(mirrorMember(mission, m)) : null;
+  // A twin has the same length, so it takes the new material too.
+  commit(members.map((o) => (o === m || (pairKey(o) === twin && o.mat !== 'road') ? { ...o, mat: tool } : o)));
   sound.place(tool, memberLength(m));
 }
 
@@ -399,7 +451,33 @@ function swapMaterial(m) {
 const DOUBLE_TAP_MS = 450;
 let lastTap = null;
 
+/* Two fingers pinch and pan the drawing. One finger or the mouse can pull an
+   empty part of it around once it is larger than the window. */
+const fingers = new Map();
+let pinch = null;
+function trackFinger(event) {
+  if (event.pointerType !== 'touch') return false;
+  if (event.type === 'pointerdown') fingers.set(event.pointerId, [event.offsetX, event.offsetY]);
+  else if (event.type === 'pointermove' && fingers.has(event.pointerId)) fingers.set(event.pointerId, [event.offsetX, event.offsetY]);
+  else if (event.type !== 'pointermove') fingers.delete(event.pointerId);
+  if (fingers.size < 2 || mode !== 'build' || !mission) {
+    const ended = pinch;
+    pinch = null;
+    return !!ended;
+  }
+  const [a, b] = [...fingers.values()];
+  const now = { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, d: Math.max(24, Math.hypot(a[0] - b[0], a[1] - b[1])) };
+  if (pinch) {
+    camera.pan(now.x - pinch.x, now.y - pinch.y);
+    camera.zoomAt(now.d / pinch.d, now.x, now.y);
+    afterGesture();
+  } else cancelDrag();
+  pinch = now;
+  return true;
+}
+
 function onDown(event) {
+  if (trackFinger(event)) return;
   if (busy || !survey || mode !== 'build' || event.button !== 0 || !event.isPrimary || pointer) return;
   sound.unlock();
   requestFrame();
@@ -409,18 +487,44 @@ function onDown(event) {
     Math.hypot(x - lastTap.x, y - lastTap.y) < Math.min(12, view.scale * CELL * 0.35) ? lastTap : null;
   lastTap = null;
   hover = null;
+  brief.hidden = true;
   canvas.setPointerCapture?.(event.pointerId);
   pointer = { id: event.pointerId, x, y, moved: false, previous };
   if (tool === 'erase') return;
+  if (tool === 'move') { grabJoint(x, y); return; }
   const from = nearestSite(x, y, sites, snapRadius());
-  if (!from) return;
+  if (!from) { pointer.pan = camera.zoom > 1 && !memberNear(x, y); return; }
   const targets = sites.filter((p) => key(p) !== key(from) &&
     memberLength({ a: from, b: p }) <= reach(tool) + 1e-6 && !plan(from, p, tool).problem);
   drag = { from, to: null, ok: false, mat: tool, targets };
   focus = [...from, reach(tool) / CELL];
 }
 
+/* Move tool: the bridge follows the finger and settles as one edit. */
+function grabJoint(x, y) {
+  const from = nearestSite(x, y, joints.filter((p) => !isAnchor(mission, p)), Math.max(14, snapRadius()));
+  if (!from) { pointer.pan = camera.zoom > 1; return; }
+  drag = { move: true, from, original: members, at: from, problem: null };
+  focus = [...from, 3];
+}
+
+function updateMove(px, py) {
+  const to = gridAt(px, py);
+  if (key(to) === key(drag.at)) return;
+  drag.at = to;
+  let moved = key(to) === key(drag.from) ? { members: drag.original } : moveJoint(mission, drag.original, drag.from, to);
+  if (mirror && moved.members !== drag.original && !moved.problem) {
+    const twin = mirrorPoint(mission, drag.from), exists = drag.original.some((m) => key(m.a) === key(twin) || key(m.b) === key(twin));
+    const pair = exists && key(twin) !== key(drag.from) ? moveJoint(mission, moved.members, twin, mirrorPoint(mission, to)) : null;
+    if (pair && !pair.problem) moved = pair;
+  }
+  drag.problem = moved.problem ?? null;
+  drag.mat = moved.mat;
+  if (moved.members) { members = moved.members; prepareTest(); }
+}
+
 function updateDrag(px, py) {
+  if (drag.move) { updateMove(px, py); return; }
   const to = reachTarget(drag, px, py);
   if (drag.to && key(to) === key(drag.to)) return;
   drag.to = key(to) === key(drag.from) ? null : to;
@@ -428,6 +532,11 @@ function updateDrag(px, py) {
   drag.ok = !!drag.plan && !drag.plan.problem;
   if (drag.ok) {
     drag.next = build(drag.plan);
+    drag.twin = null;
+    if (mirror) {
+      const twin = plan(mirrorPoint(mission, drag.from), mirrorPoint(mission, to), drag.mat, drag.next, sitesOf(drag.next).sites);
+      if (!twin.problem) { drag.next = build(twin, drag.next); drag.twin = twin.add; }
+    }
     const total = bridgeCost(drag.next);
     drag.cost = total - bridgeCost(members);
     drag.overBudget = Math.max(0, total - mission.budget);
@@ -436,11 +545,14 @@ function updateDrag(px, py) {
 }
 
 function onMove(event) {
+  if (trackFinger(event)) return;
   if (!mission || !event.isPrimary || (pointer && pointer.id !== event.pointerId)) return;
   requestFrame();
   const px = event.offsetX, py = event.offsetY;
   if (pointer && Math.hypot(px - pointer.x, py - pointer.y) > 6) pointer.moved = true;
-  if (drag) { if (pointer.moved) updateDrag(px, py); }
+  if (pointer?.pan) {
+    if (pointer.moved) { camera.pan(px - (pointer.lastX ?? pointer.x), py - (pointer.lastY ?? pointer.y)); pointer.lastX = px; pointer.lastY = py; afterGesture(); }
+  } else if (drag) { if (pointer.moved) updateDrag(px, py); }
   else updateHover(px, py);
 }
 
@@ -465,6 +577,7 @@ function updateHover(px, py) {
 }
 
 function onUp(event) {
+  if (trackFinger(event)) return;
   if (!pointer || pointer.id !== event.pointerId) return;
   requestFrame();
   const { x, y, previous } = pointer;
@@ -476,10 +589,17 @@ function onUp(event) {
     } else {
       const m = memberNear(x, y);
       if (tool === 'erase') erase(x, y, false);
+      else if (tool === 'move') { if (!drag) toast('Drag a joint to move it.'); }
       else if (m) swapMaterial(m);
       else if (!drag) toast('Drag from a bolt, joint or marked spot on a beam.');
       lastTap = { x, y, at: performance.now(), type: event.pointerType, tool, members, changed: before !== members };
     }
+  } else if (drag?.move) {
+    updateDrag(event.offsetX, event.offsetY);
+    const { original, problem, mat } = drag, moved = members;
+    members = original;
+    if (moved !== original) { commit(moved); sound.place('wood', 2); }
+    else if (problem) { toast(PROBLEMS[problem]?.(mat) || 'That joint doesn\'t fit there.', true); sound.buzz(); }
   } else if (drag) {
     updateDrag(event.offsetX, event.offsetY);
     if (drag.ok) {
@@ -493,7 +613,11 @@ function onUp(event) {
   drag = null; focus = null; pointer = null;
 }
 
-function cancelDrag() { drag = null; focus = null; pointer = null; lastTap = null; requestFrame(); }
+function cancelDrag() {
+  if (drag?.move && members !== drag.original) { members = drag.original; prepareTest(); }
+  drag = null; focus = null; pointer = null; lastTap = null;
+  requestFrame();
+}
 
 /* ---------- testing ---------- */
 
@@ -508,6 +632,7 @@ function startTest() {
   clearTimeout(toastTimer);
   toastEl.classList.remove('on');
   cancelDrag();
+  brief.hidden = true;
   if (!started) { started = true; startedAt = performance.now(); track('game_start', { action: 'test' }); }
   sim = preparedSim;
   preparedSim = null;
@@ -517,8 +642,13 @@ function startTest() {
   mode = 'test';
   hover = null;
   document.body.classList.add('testing');
+  shownStrain = -1;
+  showStrain();
+  slow = shake = 0;
+  if (!reducedMotion.matches) camera.aim(testFrame(), 5);
   testLabel.textContent = 'Stop';
   $('[data-action="test"]').setAttribute('aria-label', 'Stop the test');
+  sound.horn(mission.vehicle, vehiclePan());
   say(`The ${VEHICLES[mission.vehicle].name.toLowerCase()} is driving onto your bridge.`);
 }
 
@@ -531,9 +661,13 @@ function stopTest() {
     prepareTest();
   }
   sim = null;
+  showCost();
   celebration = null;
   vehicleGone = false;
-  particles = [];
+  effects.clear();
+  sound.weather(false);
+  slow = shake = 0;
+  if (mode === 'test' && camera.base) camera.wide(reducedMotion.matches ? 0 : 7);
   mode = 'build';
   sound.engine(false);
   document.body.classList.remove('testing');
@@ -545,7 +679,7 @@ function stopTest() {
 }
 
 function stepTest(dt) {
-  simClock += Math.min(dt, 0.1);
+  simClock += Math.min(dt, 0.25);
   while (simClock >= STEP) {
     simClock -= STEP;
     sim.step();
@@ -555,10 +689,25 @@ function stepTest(dt) {
         const mass = sim.car.axles.reduce((sum, axle) => sum + axle.mass, 0);
         const pan = Math.max(-0.8, Math.min(0.8, 2 * view.sx(x) / view.width - 1));
         sound.splash(mass, speed, pan);
-        splashSpray(x, mission.water, speed);
+        if (!reducedMotion.matches) effects.splash(x, mission.water, speed);
       }
-      if (event === 'fall') sound.engine(false);
-      if (event.startsWith('impact:') && sim.car.axles[0].y > mission.water) sound.thud(Number(event.slice(7)));
+      if (event === 'fall') { sound.engine(false); dramatize(); }
+      if (event.startsWith('impact:') && sim.car.axles[0].y > mission.water) {
+        const strength = Number(event.slice(7));
+        sound.thud(strength);
+        if (!reducedMotion.matches) {
+          shake = Math.max(shake, strength);
+          effects.thud(sim.car.axles[0].x, sim.car.axles[0].y, strength);
+        }
+      }
+    }
+  }
+  sound.weather(!document.hidden && !sim.settled, sim.push);
+  if (sim.push?.swell && !reducedMotion.matches) {
+    shake = Math.max(shake, 0.4 * sim.push.swell);
+    if (Math.random() < dt * 26 * sim.push.swell) {
+      const x = Math.random() < 0.5 ? mission.left - Math.random() * 3 : mission.right + Math.random() * 3;
+      effects.grit(x, mission.ground(x));
     }
   }
   sim.beams.forEach((b, i) => {
@@ -566,14 +715,24 @@ function stepTest(dt) {
       drawnBroken.add(i);
       const na = sim.nodes[b.a], nb = sim.nodes[b.b];
       sound.snap(b.mat);
-      breakDebris((na.x + nb.x) / 2, (na.y + nb.y) / 2, b.mat === 'wood' ? '#c98b4f' : b.mat === 'road' ? '#555b64' : '#b9c8d8');
+      if (!reducedMotion.matches) {
+        effects.snap((na.x + nb.x) / 2, (na.y + nb.y) / 2, b.mat, Math.atan2(nb.y - na.y, nb.x - na.x));
+        shake = Math.max(shake, 0.35);
+      }
     }
   });
+  showStrain();
   if (sim.car.state !== 'crossed') {
     sound.engine(sim.car.state === 'driving' && !document.hidden, sim.car, vehiclePan());
   }
   const strained = sim.beams.reduce((worst, b) =>
     !b.broken && !b.piece && b.usage > (worst?.usage ?? 0.6) ? b : worst, null);
+  if (strained && !reducedMotion.matches && Math.random() < dt * (strained.usage - 0.6) * 22) {
+    const n = sim.nodes[Math.random() < 0.5 ? strained.a : strained.b];
+    effects.grit(n.x, n.y);
+  }
+  if (sim.car.state === 'driving' && !reducedMotion.matches) effects.drive(sim.car, sim.car.def.speed, dt);
+  if (sim.car.state === 'driving' && !reducedMotion.matches) swayBodies(sim.car, dt);
   if (strained && Math.random() < dt * (strained.usage - 0.5) * 4) sound.creak(strained.usage, strained.mat);
   if (sim.result && !resultShown) {
     resultShown = true;
@@ -581,8 +740,46 @@ function stepTest(dt) {
   }
 }
 
+/* While a test runs, the budget meter shows the worst strain so far. */
+let shownStrain = -1;
+function showStrain() {
+  const peak = sim.peakUsage(), percent = Math.round(peak * 100);
+  if (percent === shownStrain) return;
+  shownStrain = percent;
+  $('[data-strain]').textContent = sim.brokeCount ? 'Broken' : `${percent}%`;
+  $('[data-meter]').style.width = `${percent}%`;
+  $('[data-meter]').style.background = stressColor(peak);
+}
+
+/* Move in on a fall, slowly at first, then show the whole river again. */
+function dramatize() {
+  if (reducedMotion.matches) return;
+  const [front] = sim.car.axles, rear = sim.car.axles.at(-1);
+  slow = 1.1;
+  camera.aim({ k: Math.max(1.5, camera.zoom * 1.3), x: (front.x + rear.x) / 2, y: (front.y + rear.y) / 2 - 1.5 }, 4);
+}
+
+/* The crossing fills more of the window than the drawing grid does. */
+function testFrame() {
+  const { base } = camera;
+  let top = 3.6;
+  for (const m of members) top = Math.max(top, m.a[1] * CELL, m.b[1] * CELL);
+  const low = Math.max(mission.bed, mission.water - 2.6), x0 = mission.left - 6.5, x1 = mission.right + 6;
+  const k = Math.min(1.9, base.width / ((x1 - x0) * base.scale), base.height * 0.78 / ((top + 1 - low) * base.scale));
+  return { k, x: (x0 + x1) / 2, y: (top + 1 + low) / 2 + 0.3 };
+}
+
 function vehiclePan() {
   return Math.max(-1, Math.min(1, 1.5 * (view.sx(sim.car.axles[0].x) / view.width - 0.5)));
+}
+
+function showWin() {
+  win.showModal();
+  if (!mission.level) return;
+  // One chime as each earned star lands.
+  $('[data-win-stars]').querySelectorAll('li').forEach((li, i) => {
+    if (li.classList.contains('on')) setTimeout(() => { if (win.open) sound.star(i); }, reducedMotion.matches ? 0 : 160 + i * 190);
+  });
 }
 
 function driveAway(dt) {
@@ -608,32 +805,47 @@ function finishTest(result) {
     celebration.startRear = sim.runoutRearX();
     celebration.gain = 1;
     sound.win();
+    sound.weather(false);
     if (cost > mission.budget) {
       toast(`It works! But it costs ${money(cost)}, which is ${money(cost - mission.budget)} over budget. Try a cheaper shape.`, true, 5200);
       return;
     }
+    if (mission.level) showStars(cost);
     track('game_end', { result: 'win', score: mission.budget - cost, duration_seconds: Math.round((performance.now() - startedAt) / 1000), hints_used: solutionShown ? 1 : 0 });
     $('[data-win-cost]').textContent = money(cost);
     const saved = mission.budget - cost;
     $('[data-win-title]').textContent = broken ? 'Wobbly, but across!' : 'Safe across!';
-    $('[data-win-note]').textContent = `${saved > 0 ? `${money(saved)} left over from ${money(mission.budget)}.` : `Right on the budget of ${money(mission.budget)}.`}${solutionShown ? ' Now try one of your own.' : ' Can you build it cheaper?'}`;
+    $('[data-win-note]').textContent = `${saved > 0 ? `${money(saved)} left over from ${money(mission.budget)}.` : `Right on the budget of ${money(mission.budget)}.`}${solutionShown ? mission.level ? ' Build your own to earn the other stars.' : ' Now try one of your own.' : ' Can you build it cheaper?'}`;
   } else {
     sound.fail();
     testLabel.textContent = 'Fix it';
     setTimeout(() => {
-      if (sim === finishedSim) toast(result === 'collision'
+      if (sim === finishedSim) toast(result === 'collision' && built()
         ? `The ${name} hit an obstacle. Check for low beams or fallen pieces in its path.`
         : roadGaps.length ? 'The road has a gap. Drag along the dashed deck line to restore the missing road.'
+        : !built() ? `The road can't hold the ${name} on its own. Draw beams from the red bolts to support it.`
         : 'The road gave way. Look for red beams and try bracing them with triangles.', true, 4600);
     }, 900);
   }
 }
 
+const STAR_TEXT = () => ['On budget', `Under ${money(mission.thrift + 1)}`, `Strain up to ${SOLID * 100}%`];
+function showStars(cost) {
+  // A borrowed design opens the next river; the other stars are for your own.
+  const stars = starsFor(mission, members, sim).map((s, i) => s && !(solutionShown && i));
+  const fresh = recordResult(seed, stars, cost), text = STAR_TEXT();
+  $('[data-win-stars]').innerHTML = stars.map((s, i) =>
+    `<li class="${s ? 'on' : ''}${fresh[i] ? ' fresh' : ''}" style="--i:${i}">${starRow([s])}<span>${text[i]}</span></li>`).join('');
+  $('[data-win-eyebrow]').textContent = `Strain reached ${Math.round(sim.peakUsage() * 100)}%`;
+}
+
 /* ---------- loop ---------- */
 
-let measuredInTest = false;
+let measuredInTest = false, framedMission = null;
+// Device pixels per CSS pixel at most. A slow device gets a softer, smoother picture.
+let sharpness = 2, lag = 0;
 function resize() {
-  const ratio = Math.min(window.devicePixelRatio || 1, 2);
+  const ratio = Math.min(window.devicePixelRatio || 1, sharpness);
   const width = Math.round(innerWidth * ratio), height = Math.round(innerHeight * ratio);
   if (canvas.width !== width) canvas.width = labelCanvas.width = width;
   if (canvas.height !== height) canvas.height = labelCanvas.height = height;
@@ -648,7 +860,22 @@ function resize() {
     $('.budget').getBoundingClientRect().bottom, $('.materials').getBoundingClientRect().bottom);
   const lowerEdge = (splitControls ? $('.toolbar') : footer).getBoundingClientRect().top;
   measuredInTest = mode === 'test';
-  view = createView(mission, innerWidth, innerHeight, upperEdge + 6, innerHeight - lowerEdge + 6);
+  const base = createView(mission, innerWidth, innerHeight, upperEdge + 6, innerHeight - lowerEdge + 6);
+  scenery.rasters?.clear();
+  camera.reset(base, framedMission === mission);
+  if (mode === 'test' && !reducedMotion.matches) camera.aim(testFrame(), 0);
+  framedMission = mission;
+  camera.settle();
+  view = camera.shot().screen;
+  requestFrame();
+}
+
+/* Sharpen the scenery once a pinch or a scroll has come to rest. */
+function afterGesture() {
+  view = camera.shot().screen;
+  $('[data-action="fit"]').hidden = camera.zoom < 1.02;
+  clearTimeout(settleTimer);
+  settleTimer = setTimeout(() => { camera.settle(); view = camera.shot().screen; requestFrame(); }, 160);
   requestFrame();
 }
 
@@ -658,8 +885,13 @@ function requestFrame() {
 
 function paintFrame() {
   const effectLength = reducedMotion.matches ? 0.4 : CELEBRATION_LENGTH;
+  const shot = camera.shot();
+  view = shot.screen;
+  const jolt = shake > 0.01 ? { x: Math.sin(time * 71) * shake * 7, y: Math.cos(time * 57) * shake * 6 } : null;
   draw(ctx, labelCtx, {
-    mission, view, time, theme, scenery, mode, members, roadGaps, sim, parked, particles, drag, focus,
+    mission, view: shot.view, live: jolt ? joltShot(shot, jolt) : shot.live, screen: shot.screen, base: camera.base,
+    time, theme, scenery, mode, members, roadGaps, sim, parked, particles: effects.list, focus,
+    drag: drag?.move ? null : drag, grabbed: drag?.move ? drag : null, mirror,
     celebration: celebration && celebration.elapsed < effectLength ? celebration : null,
     vehicleGone, reducedMotion: reducedMotion.matches,
     hover: hover?.beam?.broken ? null : hover,
@@ -667,36 +899,45 @@ function paintFrame() {
   });
 }
 
+// Scale up by a hair while shaking, so no edge of the painting shows.
+function joltShot({ live, view: painted }, { x, y }) {
+  const a = (live?.a ?? 1) * 1.02;
+  return { a, x: (live?.x ?? 0) + x - painted.width * 0.01, y: (live?.y ?? 0) + y - painted.height * 0.01 };
+}
+
 function frame(now) {
   frameId = null;
   const dt = Math.min(0.1, (now - last) / 1000);
+  lag += (dt - lag) * 0.03;
+  if (lag > 0.03 && canvas.width > innerWidth * 1.01 && dt < 0.1) { sharpness = sharpness > 1.5 ? 1.5 : 1; lag = 0; resize(); }
   last = now;
   time += dt;
-  const paused = help.open || confirmDialog.open;
+  const paused = help.open || confirmDialog.open || map.open;
   if (mission && view) {
-    if (!paused && mode === 'test' && sim && !sim.settled) stepTest(dt);
+    camera.step(dt);
+    if (!paused) shake *= Math.exp(-6 * dt);
+    slow = Math.max(0, slow - dt);
+    if (slow === 0 && sim?.car.state === 'falling' && camera.frame.k > testFrame().k + 0.01 && sim.time > sim.resultAt + 1.6) camera.aim(testFrame(), 2.5);
+    const rate = pace * (slow > 0 ? 0.3 : 1);
+    if (!paused && mode === 'test' && sim && !sim.settled) stepTest(dt * rate);
     const effectLength = reducedMotion.matches ? 0.4 : CELEBRATION_LENGTH;
     if (celebration && !paused) {
       celebration.elapsed += dt;
-      driveAway(dt);
+      driveAway(dt * pace);
+      if (!reducedMotion.matches) { effects.drive(sim.car, sim.car.def.speed, dt * pace); swayBodies(sim.car, dt * pace); }
       if (vehicleGone && celebration.elapsed >= effectLength) {
-        if (celebration.showCard) win.showModal();
+        if (celebration.showCard) showWin();
         celebration = null;
       }
     }
-    for (const p of particles) {
-      p.vy -= 9.81 * dt * (p.square ? 0.5 : 1);
-      p.x += p.vx * dt; p.y += p.vy * dt;
-      p.life -= dt;
-    }
-    if (particles.length) particles = particles.filter((p) => p.life > 0);
+    if (!paused) effects.step(dt * rate, sim?.push?.wind ? sim.push.gust * 3 : 0);
     if (hover?.beam) {
       hover.label = `${MATERIALS[hover.beam.mat].name} · ${Math.round(hover.beam.usage * 100)}%`;
       hover.color = stressColor(hover.beam.usage);
     }
     paintFrame();
   }
-  if (!reducedMotion.matches || (!paused && (celebration || (sim && !sim.settled))) || particles.length) requestFrame();
+  if (!reducedMotion.matches || (!paused && (celebration || (sim && !sim.settled))) || effects.list.length || camera.moving) requestFrame();
 }
 
 /* ---------- controls ---------- */
@@ -729,7 +970,19 @@ function confirmThen(title, text, ok, run) {
   confirmDialog.returnValue = '';
   confirmDialog.onclose = () => { if (confirmDialog.returnValue === 'ok' && current === survey && !busy) run(); };
   sound.engine(false);
+  sound.weather(false);
   confirmDialog.showModal();
+}
+
+function openMap() {
+  cancelDrag();
+  if (win.open) win.close();
+  sound.engine(false);
+  sound.weather(false);
+  atlas ??= createAtlas($('[data-regions]'));
+  $('[data-map-total]').textContent = `${atlas.refresh(seed)} of ${LEVELS.length * 3} stars`;
+  map.showModal();
+  atlas.focus();
 }
 
 const actions = {
@@ -747,13 +1000,37 @@ const actions = {
     members = redoStack.pop(); updateBudget(); sound.place('wood');
   },
   clear: () => confirmThen('Clear the bridge?', 'This removes your supports and restores the full road.', 'Clear', () => {
-    commit(roadDeck(mission)); peaks = new Map(); sound.erase();
+    commit(roadDeck(mission)); peaks = new Map(); solutionShown = false; sound.erase();
   }),
   solution: () => confirmThen('Show a solution?', 'It replaces the bridge you built. Undo brings yours back.', 'Show solution', showSolution),
   new: () => confirmThen('Start a new river?', 'Your bridge here stays saved, but you leave this river. Its link takes you back.', 'New river', newMission),
-  next: () => { win.close(); newMission(); },
+  next: () => {
+    win.close();
+    if (!mission.level) { newMission(); return; }
+    const ahead = LEVELS[mission.level.index + 1];
+    if (ahead) load(difficulty, ahead.seed, true); else openMap();
+  },
+  map: () => openMap(),
+  'close-map': () => map.close(),
+  free: () => load(difficulty, newRiverSeed(), true),
+  daily: () => load(difficulty, dailySeed(), true),
+  brief: () => { brief.hidden = true; },
+  mirror: () => {
+    if (mode !== 'build') return;
+    cancelDrag();
+    mirror = !mirror;
+    $('[data-action="mirror"]').setAttribute('aria-pressed', String(mirror));
+    say(mirror ? 'Mirror on. Both halves are built together.' : 'Mirror off.');
+  },
   improve: () => { win.close(); stopTest(); },
-  help: () => { sound.engine(false); help.showModal(); },
+  fit: () => { camera.wide(reducedMotion.matches ? 0 : 9); afterGesture(); },
+  speed: () => {
+    pace = pace === 1 ? 2 : pace === 2 ? 0.5 : 1;
+    const label = pace === 0.5 ? '½×' : `${pace}×`;
+    $('[data-speed]').textContent = label;
+    $('[data-action="speed"]').setAttribute('aria-label', `Test speed ${pace === 0.5 ? 'half' : pace === 2 ? 'double' : 'normal'}`);
+  },
+  help: () => { sound.engine(false); sound.weather(false); help.showModal(); },
   sound: () => {
     const on = sound.toggle();
     const button = $('[data-action="sound"]');
@@ -767,11 +1044,14 @@ const actions = {
 };
 
 document.addEventListener('click', (event) => {
-  const button = event.target.closest('[data-action], [data-tool]');
+  const button = event.target.closest('[data-action], [data-tool], [data-level]');
   if (!button) return;
   if (busy || !survey) return;
   sound.unlock();
-  if (button.dataset.tool) setTool(button.dataset.tool);
+  if (button.dataset.level) {
+    const { seed: next } = LEVELS[button.dataset.level];
+    if (next === seed) map.close(); else load(difficulty, next, true);
+  } else if (button.dataset.tool) setTool(button.dataset.tool);
   else actions[button.dataset.action]?.();
 });
 document.querySelectorAll('input[name="difficulty"]').forEach((radio) => radio.addEventListener('change', () => {
@@ -782,8 +1062,14 @@ canvas.addEventListener('pointerdown', onDown);
 canvas.addEventListener('pointermove', onMove);
 canvas.addEventListener('pointerup', onUp);
 for (const name of ['pointercancel', 'lostpointercapture']) {
-  canvas.addEventListener(name, (event) => { if (pointer?.id === event.pointerId) cancelDrag(); });
+  canvas.addEventListener(name, (event) => { trackFinger(event); if (pointer?.id === event.pointerId) cancelDrag(); });
 }
+canvas.addEventListener('wheel', (event) => {
+  event.preventDefault();
+  if (mode !== 'build' || busy || !mission || drag) return;
+  camera.zoomAt(Math.exp(-Math.max(-60, Math.min(60, event.deltaY)) * (event.ctrlKey ? 0.012 : 0.004)), event.offsetX, event.offsetY);
+  afterGesture();
+}, { passive: false });
 window.addEventListener('blur', cancelDrag);
 canvas.addEventListener('pointerleave', (event) => { if (!pointer) { hover = null; requestFrame(); } else onMove(event); });
 window.addEventListener('resize', resize);
@@ -793,6 +1079,7 @@ document.addEventListener('visibilitychange', () => {
     cancelAnimationFrame(frameId);
     frameId = null;
     sound.engine(false);
+    sound.weather(false);
   } else {
     last = performance.now();
     requestFrame();
@@ -822,7 +1109,8 @@ document.addEventListener('keydown', (event) => {
   if (material && ['arrowleft', 'arrowup', 'arrowright', 'arrowdown'].includes(k)) {
     event.preventDefault();
     const step = k === 'arrowleft' || k === 'arrowup' ? -1 : 1;
-    setTool(TOOLS[(TOOLS.indexOf(material.dataset.tool) + step + TOOLS.length) % TOOLS.length], true);
+    const offered = TOOLS.filter((t) => !$(`[data-tool="${t}"]`).hidden);
+    setTool(offered[(offered.indexOf(material.dataset.tool) + step + offered.length) % offered.length], true);
     return;
   }
   if (k === ' ' || k === 'enter') {
@@ -832,15 +1120,21 @@ document.addEventListener('keydown', (event) => {
     return;
   }
   if (event.repeat) return;
-  if (/^[1-4]$/.test(k)) setTool(TOOLS[Number(k) - 1], !!material);
+  if (/^[1-6]$/.test(k)) setTool(TOOLS[Number(k) - 1], !!material);
+  else if (k === 'e') setTool('erase', !!material);
+  else if (k === 'x') actions.mirror();
+  else if (k === 'j') actions.map();
   else if (k === 'u' || k === 'backspace') { event.preventDefault(); actions.undo(); }
-  else if (k === 'n') actions.new();
+  else if (k === 'n' && !mission.level) actions.new();
+  else if (k === 'f' && mode === 'test') actions.speed();
+  else if (mode === 'build' && (k === '+' || k === '=' || k === '-')) { camera.zoomAt(k === '-' ? 0.8 : 1.25, innerWidth / 2, view.sy(0)); afterGesture(); }
+  else if (mode === 'build' && k === '0') actions.fit();
   else if (k === 'm') actions.sound();
   else if (k === 'escape') cancelDrag();
 });
 help.addEventListener('click', () => sound.unlock(), { once: true });
 help.addEventListener('close', () => store('seen-help', '1'));
-for (const dialog of [help, confirmDialog]) dialog.addEventListener('close', () => {
+for (const dialog of [help, confirmDialog, map]) dialog.addEventListener('close', () => {
   last = performance.now();
   requestFrame();
 });
@@ -851,7 +1145,10 @@ for (const [mat, def] of Object.entries(MATERIALS)) {
 }
 if (!sound.enabled) { const b = $('[data-action="sound"]'); b.classList.add('off'); b.setAttribute('aria-pressed', 'false'); b.setAttribute('aria-label', 'Sound off'); }
 resize();
-const firstRiver = fromHash() ?? { difficulty: read('difficulty') || 'medium', seed: `v2-${randomSeed()}` };
+const firstRiver = fromHash() ?? {
+  difficulty: read('difficulty') || 'medium',
+  seed: read('mode') === 'free' ? `v2-${randomSeed()}` : nextLevel(LEVELS).seed,
+};
 function startGame() {
   const target = fromHash() ?? firstRiver;
   load(target.difficulty, target.seed);
