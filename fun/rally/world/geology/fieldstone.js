@@ -45,6 +45,7 @@ function unpack({ name, vertices, triangles }) {
 // scan still supplies the broken edge relief and the cavities of each wedge.
 function fracturedStone(c, scanned) {
   const material = scanned.clone();
+  material.color.setScalar(1);
   const face = c.texture('geology/tower-face'),
     layers = c.texture('geology/bedding');
   material.onBeforeCompile = (shader) => {
@@ -97,6 +98,8 @@ export function fieldstones(c) {
     normalScale: new THREE.Vector2(0.78, 0.78),
     roughness: 0.97,
   });
+  // The scans were taken in deep shade; these stones lie in open fields.
+  material.color.setScalar(1.8);
   material.userData.range = 165;
   material.userData.cellSize = 144;
   let fresh;

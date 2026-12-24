@@ -87,7 +87,7 @@ export function groundCards(ctx) {
       '#include <normal_fragment_begin>',
       '#include <normal_fragment_begin>\nnormal*=faceDirection;',
     );
-    thinLeafLighting(shader, 0.52);
+    thinLeafLighting(shader, 0.66);
     partLeaves(shader);
   };
   const tint = new THREE.Color();
@@ -118,7 +118,8 @@ export function groundCards(ctx) {
     const pitch = Math.atan(-slot.sin * dx - slot.cos * dz);
     const roll = Math.asin((slot.cos * dx - slot.sin * dz) / n);
     const shade = ctx.shadeAt(x, z);
-    tint.set(color).multiplyScalar(1.07 - 0.12 * shade);
+    // The scans were taken in the shade of a wood. Out on the turf they need lifting.
+    tint.set(color).multiplyScalar((slots.indexOf(kind) < 8 || slots.indexOf(kind) > 12 ? 1.75 : 1.2) - 0.12 * shade);
     ctx.instance(
       geom,
       mat,

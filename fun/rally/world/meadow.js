@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { groundWear, noise, pastureRelief, smooth } from './geology/surface.js';
+import { MUSTARD, PLOUGHED, WHEAT, groundWear, noise, pastureRelief, smooth } from './geology/surface.js';
 
 // Drainage follows the same hollows as the hillside mesh. Local variation
 // breaks up the boundary between drying grass and the thicker, damp growth.
@@ -8,18 +8,25 @@ export function meadowMoisture(x, z) {
   return smooth(-1.65, 1.65, -pastureRelief(x, z) + (small - 0.5) * 0.87);
 }
 
-const hay = new THREE.Color(0xb19e70);
-const warmClover = new THREE.Color(0x8a8c55);
-const turf = new THREE.Color(0x657a4b);
-const damp = new THREE.Color(0x486638);
-const regrowth = new THREE.Color(0x8c9c45);
-const sedge = new THREE.Color(0x3c5433);
-const sorrel = new THREE.Color(0x9c7748);
+// Pigments sit close to the measured foliage patch of a colour chart, #576c43:
+// sunlit turf is an olive green of modest saturation, never lime.
+const hay = new THREE.Color(0xa39a75);
+const warmClover = new THREE.Color(0x838866);
+const turf = new THREE.Color(0x6f7f55);
+const damp = new THREE.Color(0x5c714b);
+const regrowth = new THREE.Color(0x7f8f58);
+const sedge = new THREE.Color(0x4f6243);
+const sorrel = new THREE.Color(0x9a8862);
 const earth = new THREE.Color(0x76593f);
+
+// Grass under trees never dries to straw: it stays a dull, dark green.
+export const woodrush = new THREE.Color(0x4a5530);
+
+const crops = { [WHEAT]: new THREE.Color(0xc6b182), [MUSTARD]: new THREE.Color(0xaba250), [PLOUGHED]: new THREE.Color(0x6f523a) };
 
 // Linear diffuse albedo shared by the terrain material and the base of every
 // blade. Lighting and canopy shade are applied by their respective materials.
-export function meadowAlbedo(x, z, out, moisture = meadowMoisture(x, z)) {
+export function meadowAlbedo(x, z, out, crop, moisture = meadowMoisture(x, z)) {
   const swatch = noise(x * 0.031, z * 0.029, 711);
   if (moisture < 0.48) {
     out.copy(hay).lerp(warmClover, smooth(0.32, 0.72, swatch) * 0.65);
@@ -34,5 +41,7 @@ export function meadowAlbedo(x, z, out, moisture = meadowMoisture(x, z)) {
   const strength = smooth(0.52, 0.8, patch) * 0.75;
   out.lerp(kind < 0.34 ? sedge : kind < 0.62 ? regrowth : sorrel, strength);
   const mottle = 0.8 + 0.4 * noise(x * 0.12, z * 0.085, 503);
-  return out.multiplyScalar(mottle).lerp(earth, groundWear(x, z) * 0.3);
+  out.multiplyScalar(mottle).lerp(earth, groundWear(x, z) * 0.3);
+  if (crop.weight > 0) out.lerp(crops[crop.kind], crop.weight * (0.86 + 0.14 * mottle));
+  return out;
 }

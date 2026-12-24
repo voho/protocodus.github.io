@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { buildCzechReliefSteps } from './relief.js';
 import { buildGroundSteps, buildRoadSteps } from './landscape.js';
 import { placeGrasslandSteps } from './grassland.js';
+import { createKnocked } from './knocked.js';
+import { trampledGrass } from './trample.js';
 import { placeBrookSteps } from './brook.js';
 import { placeLandmarksSteps } from './structures.js';
 import { plantStageSteps } from './vegetation.js';
@@ -9,8 +11,9 @@ import { finishSteps, phase, runSteps, waitForAssets } from './construction.js';
 import { stageSkylight } from './skylight.js';
 import { carOcclusion } from './car-occlusion.js';
 import { stageTextureLoader } from './stage-textures.js';
+import { placeCattle } from './cattle.js';
 import { gatherCrowd } from './crowd.js';
-import { loadSky, setDaylight, sunDirection } from './daylight.js';
+import { loadSky, setDaylight, sunDirection, weather } from './daylight.js';
 import { CONDITIONS } from '../conditions.js';
 import { unpackBlenderProps } from './blender-props.js';
 import { defaultShaderCaps } from './shader-caps.js';
@@ -131,6 +134,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
     windTime: { value: 0 },
     mirror: { value: 0 },
     carWake: { value: new THREE.Vector4(0, -1000, 0, 0) },
+    trample: trampledGrass(),
     sun,
     sunDirection,
   };
@@ -207,6 +211,8 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
         metalness: 0.02,
       })
     : new THREE.MeshLambertMaterial({ map: rockFace, vertexColors: true });
+  // The scan is of a shaded wall; loose field stones lie in the sun.
+  stone.color.setScalar(1.9);
   const wood = caps.advanced
     ? new THREE.MeshStandardMaterial({
         map: planksMap,
@@ -484,8 +490,17 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
     temp.updateMatrix();
     temp.matrix.toArray(batch.matrices, batch.count * 16);
     color.set(tint).toArray(batch.colors, batch.count * 3);
+    collecting?.push({ batch, index: batch.count });
     batch.count++;
   }
+  // Everything `build` places gives way together when a car hits the obstacle.
+  let collecting = null;
+  ctx.knockable = (obstacle, build) => {
+    collecting = obstacle.parts = [];
+    build();
+    collecting = null;
+    ctx.route.obstacles.push(obstacle);
+  };
   ctx.instance = (geo, mat, x, y, z, sx, sy, sz, angle = 0, tint = 0xffffff, rx = 0, rz = 0) => {
     const cell = mat.userData.cellSize ?? (mat.userData.range === 130 ? 96 : 220);
     temp.position.set(x, y, z);
@@ -531,7 +546,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
       }
     return true;
   };
-  let updateGrass, crowd;
+  let updateGrass, crowd, cattle;
   const renderCells = [], casters = [];
   function* construct() {
     yield* phase(placeLandmarksSteps(ctx), 0.01, 0.25, 'Building villages and rock formations');
@@ -544,13 +559,16 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
     updateGrass = yield* phase(placeGrasslandSteps(ctx), 0.81, 0.95, 'Growing meadow grass');
     yield [0.95, 'Preparing scenery'];
     crowd = yield* gatherCrowd(ctx);
-    for (const resource of crowd.owned) resources.add(resource);
+    cattle = placeCattle(ctx);
+    for (const resource of [...crowd.owned, ...cattle.owned]) resources.add(resource);
     shadeCells.clear();
     occupied.clear();
     let batchIndex = 0;
-    for (const { geo, mat, count, matrices, colors } of batches.values()) {
+    for (const batch of batches.values()) {
+      const { geo, mat, count, matrices, colors } = batch;
       if (!(batchIndex++ % 32)) yield;
-      const mesh = new THREE.InstancedMesh(geo, mat, count);
+      const mesh = (batch.mesh = new THREE.InstancedMesh(geo, mat, count));
+      batch.matrices = batch.colors = null;
       mesh.instanceMatrix.array.set(matrices.subarray(0, count * 16));
       mesh.instanceColor = new THREE.InstancedBufferAttribute(colors.slice(0, count * 3), 3);
       mesh.instanceMatrix.needsUpdate = true;
@@ -629,8 +647,8 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
       child.updateWorldMatrix(false, true);
       child.traverse(register);
     }
-    // The crowd stays out of the cells, so that moving it keeps the baked table.
-    root.add(crowd.group);
+    // The crowd and the cattle stay out of the cells, so that moving them keeps the baked table.
+    root.add(crowd.group, cattle.group);
     manager.itemEnd(constructionItem);
   }
   let lastX = Infinity,
@@ -654,9 +672,11 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
     visibility: null,
     updateCarOcclusion: ctx.carOcclusion.update,
     lightAt: ctx.skylight.sample,
+    updateKnocked: createKnocked(ctx),
     updateCarWake(state) {
       const s = Math.min(1, Math.hypot(state?.speed || 0, state?.sideSpeed || 0) / 38);
       ctx.carWake.value.set(state?.x || 0, state?.y ?? -1000, state?.z || 0, s);
+      if (state) ctx.trample.update(state);
     },
     get crowdHeard() { return crowd.heard; },
     get roadsideReflections() { return ctx.roadsideReflections; },
@@ -697,9 +717,11 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
     update(camera, detail = 0) {
       ctx.eye.copy(camera.position).setW(detail === 2 ? 26 : detail === 1 ? 44 : 60);
       ctx.windTime.value = performance.now() * 0.001;
+      weather.clouds.value.y = ctx.windTime.value;
       const x = camera.position.x,
         z = camera.position.z;
       crowd.update(camera, detail);
+      cattle.update(camera, detail);
       camera.getWorldDirection(_camDir);
       const fwdLen = Math.hypot(_camDir.x, _camDir.z) || 1;
       const fwdX = _camDir.x / fwdLen,
@@ -784,6 +806,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
     dispose() {
       if (disposed) return;
       disposed = true;
+      ctx.trample.dispose();
       if (route.contactAt === ctx.drivingGround) delete route.contactAt;
       loader.abort();
       skyLoading.abort();

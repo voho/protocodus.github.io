@@ -72,18 +72,25 @@ function wall(c, start, end, side, offset, timber) {
       len = Math.hypot(dx, dz) + 0.05;
     if (timber) {
       c.fences.push({ a, b });
-      const h = 0.78 + 0.035 * Math.sin(d0 * 1.28),
-        endH = 0.78 + 0.035 * Math.sin(d1 * 1.28);
-      if (c.geos.guardrailPost) {
-        c.instance(c.geos.guardrailPost, c.mats.woodProp, a.x, a.y, a.z, 1, h / 0.78, 1, angle, 0xffffff);
-        if (i === count - 1)
-          c.instance(c.geos.guardrailPost, c.mats.woodProp, b.x, b.y, b.z, 1, endH / 0.78, 1, angle, 0xffffff);
-      } else {
-        c.instance(c.geos.pole, timber, a.x, a.y + 0.39, a.z, 0.17, h + 0.16, 0.17, angle, 0xcab79d);
-        if (i === count - 1)
-          c.instance(c.geos.pole, timber, b.x, b.y + 0.39, b.z, 0.17, endH + 0.16, 0.17, angle, 0xc9b79f);
-      }
-      c.beam(a.x, a.y + h, a.z, b.x, b.y + endH, b.z, 0.155, timber, i % 4 === 1 ? 0xd9c5a9 : 0xd2baa1);
+      // A hard enough hit takes the rail and its post out.
+      const post = { x: a.x, z: a.z, radius: 0.3, mass: 45, holds: 7 };
+      const rail = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, radius: 0.3, mass: 45, holds: 7, joined: post };
+      post.joined = rail;
+      c.route.obstacles.push(rail);
+      c.knockable(post, () => {
+        const h = 0.78 + 0.035 * Math.sin(d0 * 1.28),
+          endH = 0.78 + 0.035 * Math.sin(d1 * 1.28);
+        if (c.geos.guardrailPost) {
+          c.instance(c.geos.guardrailPost, c.mats.woodProp, a.x, a.y, a.z, 1, h / 0.78, 1, angle, 0xffffff);
+          if (i === count - 1)
+            c.instance(c.geos.guardrailPost, c.mats.woodProp, b.x, b.y, b.z, 1, endH / 0.78, 1, angle, 0xffffff);
+        } else {
+          c.instance(c.geos.pole, timber, a.x, a.y + 0.39, a.z, 0.17, h + 0.16, 0.17, angle, 0xcab79d);
+          if (i === count - 1)
+            c.instance(c.geos.pole, timber, b.x, b.y + 0.39, b.z, 0.17, endH + 0.16, 0.17, angle, 0xc9b79f);
+        }
+        c.beam(a.x, a.y + h, a.z, b.x, b.y + endH, b.z, 0.155, timber, i % 4 === 1 ? 0xd9c5a9 : 0xd2baa1);
+      });
     } else if (c.geos.stoneWallSeg) {
       c.instance(
         c.geos.stoneWallSeg,
@@ -123,10 +130,11 @@ function wall(c, start, end, side, offset, timber) {
         0xb4ab92,
       );
     }
-    c.route.obstacles.push(
-      { x: a.x, z: a.z, radius: timber ? 0.3 : 0.63 },
-      { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, radius: timber ? 0.3 : 0.63 },
-    );
+    if (!timber)
+      c.route.obstacles.push(
+        { x: a.x, z: a.z, radius: 0.63 },
+        { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, radius: 0.63 },
+      );
   }
 }
 
@@ -630,8 +638,8 @@ export function* placeLandmarksSteps(c) {
           if (!c.free(a.x, a.z, 0.8)) continue;
           const yaw = a.angle + (reverse ? Math.PI - side * 0.22 : side * 0.22);
           c.reservations.push({ x: a.x, z: a.z, sx: 0.9, sz: 0.9 });
-          c.instance(geo, c.mats.metalProp, a.x, a.y, a.z, 1, 1, 1, yaw);
-          c.route.obstacles.push({ x: a.x, z: a.z, radius: 0.26 });
+          c.knockable({ x: a.x, z: a.z, radius: 0.26, mass: 14 }, () =>
+            c.instance(geo, c.mats.metalProp, a.x, a.y, a.z, 1, 1, 1, yaw));
         }
       }
       if (note.label === 'Hairpin' && c.geos.rallyTape) {
@@ -646,7 +654,8 @@ export function* placeLandmarksSteps(c) {
           if (Math.abs(tp.y - road.y) > 0.45 || Math.abs(tpA.y - tp.y) > 0.25 || Math.abs(tpB.y - tp.y) > 0.25) continue;
           if (!c.free(tp.x, tp.z, 1.3)) continue;
           c.reservations.push({ x: tp.x, z: tp.z, sx: 1.4, sz: 1.4 });
-          c.instance(c.geos.rallyTape, c.mats.fabricProp, tp.x, tp.y, tp.z, 1, 1, 1, tp.angle + Math.PI * 0.5, 0xffffff);
+          c.knockable({ x: tp.x, z: tp.z, radius: 0.6, mass: 7 }, () =>
+            c.instance(c.geos.rallyTape, c.mats.fabricProp, tp.x, tp.y, tp.z, 1, 1, 1, tp.angle + Math.PI * 0.5, 0xffffff));
         }
       }
     }
@@ -659,7 +668,8 @@ export function* placeLandmarksSteps(c) {
       const a = c.at(distance, side * (road.width * 0.5 + 1.6));
       if (!c.free(a.x, a.z, 0.7)) continue;
       c.reservations.push({ x: a.x, z: a.z, sx: 0.7, sz: 0.7 });
-      c.instance(c.geos.kmStone, c.mats.stoneProp, a.x, a.y, a.z, 1, 1, 1, a.angle, 0xffffff);
+      c.knockable({ x: a.x, z: a.z, radius: 0.16, mass: 60, holds: 2 }, () =>
+        c.instance(c.geos.kmStone, c.mats.stoneProp, a.x, a.y, a.z, 1, 1, 1, a.angle, 0xffffff));
     }
   }
   if (c.geos.rallyTape) {
@@ -668,7 +678,8 @@ export function* placeLandmarksSteps(c) {
       const a = c.at(THREE.MathUtils.clamp(dGate, 0, L), side * (road.width * 0.5 + 2.8));
       if (!c.free(a.x, a.z, 1.3)) continue;
       c.reservations.push({ x: a.x, z: a.z, sx: 1.4, sz: 1.4 });
-      c.instance(c.geos.rallyTape, c.mats.fabricProp, a.x, a.y, a.z, 1, 1, 1, a.angle + Math.PI * 0.5, 0xffffff);
+      c.knockable({ x: a.x, z: a.z, radius: 0.6, mass: 7 }, () =>
+        c.instance(c.geos.rallyTape, c.mats.fabricProp, a.x, a.y, a.z, 1, 1, 1, a.angle + Math.PI * 0.5, 0xffffff));
     }
   }
   if (c.geos.hayBale) {
@@ -679,7 +690,7 @@ export function* placeLandmarksSteps(c) {
         const spot = c.at(center + (c.random() - 0.5) * 9, side * (offset + (c.random() - 0.5) * 6));
         if (!c.free(spot.x, spot.z, 1.5)) continue;
         c.reservations.push({ x: spot.x, z: spot.z, sx: 1.5, sz: 1.5 });
-        c.instance(
+        c.knockable({ x: spot.x, z: spot.z, radius: 0.7, mass: 240 }, () => c.instance(
           c.geos.hayBale,
           c.mats.hayProp,
           spot.x,
@@ -690,7 +701,7 @@ export function* placeLandmarksSteps(c) {
           0.95 + c.random() * 0.16,
           spot.angle + c.random() * Math.PI,
           0xffffff,
-        );
+        ));
       }
     }
   }
@@ -699,7 +710,7 @@ export function* placeLandmarksSteps(c) {
       const p = route.sample(distance),
         a = c.at(distance, side * (p.width / 2 + 1.1));
       if (c.geos.delineatorPost) {
-        c.instance(
+        c.knockable({ x: a.x, z: a.z, radius: 0.07, mass: 4 }, () => c.instance(
           c.geos.delineatorPost,
           c.mats.metalProp,
           a.x,
@@ -710,7 +721,7 @@ export function* placeLandmarksSteps(c) {
           1,
           a.angle + (side < 0 ? 0.05 : -0.05),
           0xffffff,
-        );
+        ));
       } else {
         c.instance(c.geos.box, c.mats.plain, a.x, a.y + 0.4, a.z, 0.18, 0.93, 0.15, a.angle, 0xd8d2bc);
         c.instance(c.geos.box, c.mats.plain, a.x, a.y + 0.63, a.z, 0.186, 0.2, 0.16, a.angle, 0x363a36);

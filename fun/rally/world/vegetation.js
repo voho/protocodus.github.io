@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { finishSteps } from './construction.js';
 import { speciesNames, treePrototype, treeMaterials, treeLodShader } from './flora/trees.js';
-import { groundWear, hash } from './geology/surface.js';
+import { WHEAT, groundWear, hash, noise } from './geology/surface.js';
 import { dressFenceMarginsSteps, dressUnderstorySteps } from './flora/understory.js';
 import { crownDimensions } from './flora/impostors.js';
 import { canopyCards } from './flora/canopies.js';
@@ -82,7 +82,16 @@ export function* plantStageSteps(c) {
     if (groundCard(kind, x, y, z, h, w, color)) return;
     canopy(kind, x, y, z, h, w, color, distant);
   }
+  // Within reach of a car a bush gives way, a young tree snaps and a grown one stands.
   function tree(x, z, kind, h, widthScale, tint, p, summitY) {
+    const grown = (snaps) => grow(x, z, kind, h, widthScale, tint, p, summitY, snaps);
+    if (p.offset >= 15 || summitY !== undefined || pavementDistance(x, z, p, L) - p.width / 2 < 0.8) return grown();
+    if (h > 2.6 && h < 4.8)
+      return c.knockable({ x, z, radius: 0.2, mass: 12 * h, holds: 1.2 * h, topples: true }, () => grown(true));
+    grown();
+    route.obstacles.push(h <= 2.6 ? { x, z, radius: h * 0.3, drag: 1.1 } : { x, z, radius: Math.max(0.2, h * 0.021) });
+  }
+  function grow(x, z, kind, h, widthScale, tint, p, summitY, snaps) {
     const y = summitY ?? route.heightAt(x, z, p.distance);
     const verge = pavementDistance(x, z, p, L) - p.width / 2;
     if (summitY === undefined && verge < 0.8) return;
@@ -98,6 +107,8 @@ export function* plantStageSteps(c) {
     else if (kind.startsWith('silver-fir') && (noise > 0.7 || p.offset < 27))
       species = noise > 0.59 ? 'pine' : 'spruce';
     else if (kind === 'ridge-pine' && noise > 0.27) species = 'pine';
+    // A tree that can fall needs a real trunk and branches, not only a painting.
+    else if (snaps) species = 'spruce';
     // Low skirts need clearance for cars. Use the same width for the near
     // branches, distant silhouette, shadow and baked ground shade.
     const lowCrown = species === 'spruce' || species === 'willow' || species === 'hazel' || !species;
@@ -114,7 +125,7 @@ export function* plantStageSteps(c) {
       const shape = w / (scale * protoWidth);
       const near =
         (p.offset < 34 || summitY !== undefined) &&
-        ((species !== 'hazel' && species !== 'willow') || noise > 0.44);
+        ((species !== 'hazel' && species !== 'willow') || noise > 0.44 || snaps);
       const groundY = y - 0.006 * h;
       if (near) {
         if (!crowns.has(name)) crowns.set(name, treePrototype(species, v));
@@ -165,8 +176,6 @@ export function* plantStageSteps(c) {
       c.shade(x, z, w * 0.73, 0.77);
       c.shade(x + h * 0.17, z - h * 0.12, w * 0.66, 0.6);
     }
-    if (p.offset < 15 && summitY === undefined)
-      route.obstacles.push({ x, z, radius: Math.max(0.2, h * 0.021) });
   }
   function clearing(p) {
     const t = route.character(p.distance),
@@ -331,6 +340,19 @@ export function* plantStageSteps(c) {
         0xc9c2ad,
       );
     }
+  }
+  // Poppies and cornflowers grow in drifts through the wheat, thickest along its edges.
+  const poppy = new THREE.Color(1.7, 0.2, 0.1), cornflower = new THREE.Color(0.42, 0.62, 1.7);
+  for (let i = 0, d = 4; d < L; i++, d += 0.34) {
+    if (!(i % 60)) yield;
+    const p = route.sample(d),
+      spot = c.at(d, (hash(i, 1, 733) < 0.5 ? -1 : 1) * (p.width / 2 + 5 + hash(i, 2, 733) ** 1.6 * 24));
+    const field = route.fieldAt(spot.x, spot.z, d);
+    if (field.kind !== WHEAT || field.weight < 0.15) continue;
+    const drift = noise(spot.x / 7, spot.z / 7, 734) + (field.weight < 0.95 ? 0.3 : 0);
+    if (drift < 0.62 || !c.free(spot.x, spot.z, 0.3)) continue;
+    const h = 0.6 + hash(i, 3, 733) * 0.22;
+    card('flora/knapweed', spot.x, route.heightAt(spot.x, spot.z, d) - 0.04, spot.z, h, h * 0.8, hash(i, 4, 733) < 0.78 ? poppy : cornflower);
   }
   yield 0.22;
   yield* dressUnderstorySteps(c, card, tree);

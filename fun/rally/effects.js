@@ -66,7 +66,7 @@ export function createStageEffects(scene, car) {
   scene.add(flamePivot);
 
   // 2. Ballistic Gravel Stones, Dirt Clods, Leaves & Collision Sparks
-  const debrisCount = 140;
+  const debrisCount = 220;
   const debris = Array.from({ length: debrisCount }, () => ({
     age: 0,
     life: 0,
@@ -200,6 +200,57 @@ export function createStageEffects(scene, car) {
   moteMesh.renderOrder = 2.5;
   scene.add(moteMesh);
 
+  // Leaves drifting down between the trees, in a box that wraps around the camera
+  const leafCount = 130;
+  const leafGeo = new THREE.BufferGeometry();
+  leafGeo.setAttribute('position', new THREE.Float32BufferAttribute(Float32Array.from({ length: leafCount * 3 }, rng), 3));
+  leafGeo.setAttribute('seed', new THREE.Float32BufferAttribute(Float32Array.from({ length: leafCount }, rng), 1));
+  const leafMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: moteMat.uniforms.uTime,
+      focalPixels: moteMat.uniforms.focalPixels,
+      uAir: weather.air,
+      uWoods: { value: 0 },
+    },
+    vertexShader: `
+      attribute float seed;
+      uniform float uTime, focalPixels, uWoods;
+      varying float vSeed;
+      varying vec3 vTurn;
+      void main() {
+        vec3 box = vec3(38., 13., 38.);
+        float t = uTime * (.8 + .5 * seed), swing = t * 1.7 + seed * 40.;
+        vec3 drift = vec3(uTime * .55 + sin(swing) * .7, -t * .85 + .16 * cos(swing * 2.), uTime * .2 + cos(swing * .8) * .6);
+        vec3 p = mod(position * box + drift - cameraPosition, box) - box * .5 + cameraPosition;
+        vec4 mv = viewMatrix * vec4(p, 1.);
+        gl_Position = projectionMatrix * mv;
+        float away = -mv.z;
+        float grown = smoothstep(2.6, 4., away) * (1. - smoothstep(14., 18.5, away)) * step(seed, uWoods);
+        gl_PointSize = grown * clamp((.07 + .05 * fract(seed * 17.)) * focalPixels / max(.2, away), 0., 40.);
+        if (gl_PointSize < 1.) gl_Position = vec4(2., 2., 2., 1.);
+        vSeed = fract(seed * 91.7);
+        vTurn = vec3(cos(swing * 1.3), sin(swing * 1.3), .25 + .75 * abs(sin(swing * .9)));
+      }`,
+    fragmentShader: `
+      uniform vec3 uAir;
+      varying float vSeed;
+      varying vec3 vTurn;
+      void main() {
+        vec2 p = gl_PointCoord * 2. - 1.;
+        p = vec2(p.x * vTurn.x - p.y * vTurn.y, p.x * vTurn.y + p.y * vTurn.x);
+        p.y /= vTurn.z;
+        // Two arcs make a leaf, with its rib down the middle.
+        if (abs(p.y) > .52 * (1. - p.x * p.x)) discard;
+        vec3 leaf = vSeed < .4 ? vec3(.44, .30, .05) : vSeed < .75 ? vec3(.30, .34, .06) : vec3(.36, .13, .04);
+        gl_FragColor = vec4(leaf * (.75 + .4 * vTurn.z) * (abs(p.y) < .05 ? .7 : 1.) * uAir, 1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const leafMesh = new THREE.Points(leafGeo, leafMat);
+  leafMesh.frustumCulled = false;
+  scene.add(leafMesh);
+
   // 4. Shaded-forest volumetric headlight cones
   const beamGeo = new THREE.BufferGeometry();
   const bLen = 6.8,
@@ -329,6 +380,7 @@ export function createStageEffects(scene, car) {
   const wheelLocalZ = [car.frontZ, car.frontZ, car.frontZ + car.wheelbase, car.frontZ + car.wheelbase];
   const wheelSide = [-1, 1, -1, 1];
   const gravelBudgets = new Float32Array(4);
+  let knocked, knocks = 0, leaves = 0;
   let debrisHead = 0;
   let sparkCooldown = 0;
   let emberCooldown = 0;
@@ -419,7 +471,7 @@ export function createStageEffects(scene, car) {
       const wOff = state.wheelOff ? state.wheelOff[i] : i < 2 ? state.frontOff || 0 : state.rearOff || 0;
       const wSlip = state.wheelSlip ? state.wheelSlip[i] : state.slip || 0;
       if ((loose || wOff > 0.14 || wSlip > 0.45) && speed > 5 && !(state.air > 0.03)) {
-        gravelBudgets[i] += Math.min(24, wOff * 16 + wSlip * 14 + (loose ? speed * 0.12 : 0)) * dt;
+        gravelBudgets[i] += (1 + 1.5 * (state.tilled || 0)) * Math.min(24, wOff * 16 + wSlip * 14 + (loose ? speed * 0.12 : 0)) * dt;
       }
       if (gravelBudgets[i] >= 1) {
         const wx = state.x - sn * wheelLocalZ[i] + cs * (wheelSide[i] * halfTrack);
@@ -447,8 +499,35 @@ export function createStageEffects(scene, car) {
       }
     }
 
-    // Collision sparks
+    // Splinters, plastic and torn leaves from whatever the car has just run down
     sparkCooldown = Math.max(0, sparkCooldown - dt);
+    const shed = (green, r, g, b) => {
+      const ang = Math.random() * Math.PI * 2, out = Math.random() * (green ? 2.4 : 3.6), carry = (state.speed || 0) * (0.25 + Math.random() * 0.45);
+      const ahead = car.length * 0.42 * (Math.random() < 0.8 ? 1 : 0), wide = (Math.random() - 0.5) * car.width;
+      const shade = 0.7 + Math.random() * 0.6, y = state.supportY ?? state.y;
+      spawnDebris(
+        state.x + sn * ahead + cs * wide, y + 0.3 + Math.random() * 0.9, state.z - cs * ahead + sn * wide,
+        Math.cos(ang) * out + sn * carry, 1.2 + Math.random() * 3.4, Math.sin(ang) * out - cs * carry,
+        y + 0.02, r * shade, g * shade, b * shade, 0.04 + Math.random() * 0.06, 0.6 + Math.random() * 0.6, 0,
+      );
+    };
+    if (state.knocked !== knocked) {
+      knocked = state.knocked;
+      knocks = knocked?.size ?? 0;
+    }
+    if (knocked?.size > knocks) {
+      const o = [...knocked.keys()].at(-1);
+      knocks = knocked.size;
+      sparkCooldown = 0.35;
+      for (let k = 0; k < 26; k++)
+        if (o.topples) shed(true, 0.16, 0.26, 0.05);
+        else if (o.holds || o.mass > 100) shed(false, 0.42, 0.31, 0.17);
+        else shed(false, 0.6, 0.6, 0.57);
+    }
+    leaves += (state.brush || 0) * 60 * dt;
+    for (; leaves >= 1; leaves--) if (state.crop) shed(true, 0.55, 0.42, 0.16); else shed(true, 0.16, 0.26, 0.05);
+
+    // Collision sparks
     if ((state.impact || 0) > 0.14 && sparkCooldown === 0) {
       sparkCooldown = 0.06;
       const burst = Math.round(14 + (state.impact || 0) * 10);
@@ -519,6 +598,11 @@ export function createStageEffects(scene, car) {
       moteMat.uniforms.focalPixels.value = focalPixels;
     }
 
+    const woods = THREE.MathUtils.smoothstep(country, 0.16, 0.24) * (1 - THREE.MathUtils.smoothstep(country, 0.72, 0.8));
+    leafMat.uniforms.uWoods.value = woods;
+    leafMesh.visible = woods > 0 && detail < 2 && !weather.snow.value;
+    if (leafMesh.visible) moteMat.uniforms.focalPixels.value = focalPixels;
+
     const falling = weather.rain.value + 0.5 * weather.snow.value;
     rainMesh.visible = falling > 0;
     if (rainMesh.visible) {
@@ -545,6 +629,7 @@ export function createStageEffects(scene, car) {
     beamPivot.visible = false;
     for (const p of debris) p.life = 0;
     gravelBudgets.fill(0);
+    leaves = 0;
     sparkCooldown = 0;
     emberCooldown = 0;
     debrisMesh.visible = false;
@@ -566,6 +651,9 @@ export function createStageEffects(scene, car) {
       moteMesh.removeFromParent();
       moteGeo.dispose();
       moteMat.dispose();
+      leafMesh.removeFromParent();
+      leafGeo.dispose();
+      leafMat.dispose();
       rainMesh.removeFromParent();
       rainGeo.dispose();
       rainMat.dispose();

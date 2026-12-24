@@ -25,6 +25,8 @@ export const weather = {
   air: { value: new THREE.Color(1, 1, 1) },
   beam: { value: 1 },
   windows: { value: 0 },
+  // How much sun a passing cloud takes, and the time that moves the clouds.
+  clouds: { value: new THREE.Vector2() },
 };
 // Half-height of the two stage shadow maps and how far the car may move along
 // it before a redraw. A low sun stretches the same map over much more road.
@@ -47,6 +49,7 @@ export function setDaylight(condition) {
   weather.air.value.setRGB(...condition.air);
   weather.beam.value = condition.beam;
   weather.windows.value = condition.windows;
+  weather.clouds.value.x = condition.clouds ?? 0;
   [fogSkyColor, fogSunColor, fogMistColor].forEach((color, i) => color.set(condition.hazeColors[i]));
 }
 
@@ -304,6 +307,14 @@ function sunShadowLighting() {
       #endif
     }
   #endif
+  float cloudShade = 1.;
+  #ifdef USE_FOG
+    if (uClouds.x > 0.) {
+      vec2 under = cameraPosition.xz + vAtmoData.xz + uClouds.y * vec2(5.5, 2.4);
+      float cover = snowNoise(under * .0068) * .72 + snowNoise(under * .023 + 7.) * .28;
+      cloudShade = 1. - uClouds.x * smoothstep(.54, .7, cover);
+    }
+  #endif
   ` + THREE.ShaderChunk.lights_fragment_begin.replace(
     /(directLight\.color \*= [^;]*getShadow\( directionalShadowMap\[ i \][^;]+;)(\s*#endif\s*)(RE_Direct\([^;]+;)/,
     (match, standard, endif, shade) => `
@@ -339,6 +350,7 @@ function sunShadowLighting() {
       directLight.color *= carSky.y;
     #endif
     #if NUM_DIR_LIGHT_SHADOWS != 3 || UNROLLED_LOOP_INDEX == 0
+      directLight.color *= cloudShade;
       ${shade}
     #endif`,
   ) + `
@@ -426,8 +438,9 @@ export function applyStageLighting(scene) {
         shader.uniforms.uLamps = weather.lamps;
         shader.uniforms.uWet = weather.wet;
         shader.uniforms.uSnow = weather.snow;
+        shader.uniforms.uClouds = weather.clouds;
         shader.fragmentShader = shader.fragmentShader
-          .replace('#include <common>', '#include <common>\nuniform vec3 uLampPosition, uLampDirection, uLampRight; uniform vec3 uLamps; uniform float uWet, uSnow;\n#define uSkyward viewMatrix[1].xyz\n' + snowNoise)
+          .replace('#include <common>', '#include <common>\nuniform vec3 uLampPosition, uLampDirection, uLampRight; uniform vec3 uLamps; uniform float uWet, uSnow; uniform vec2 uClouds;\n#define uSkyward viewMatrix[1].xyz\n' + snowNoise)
           .replace('#include <shadowmap_pars_fragment>', '#include <shadowmap_pars_fragment>\n' + shadowFilter)
           .replace('#include <lights_fragment_begin>', cascadeLighting);
       }
@@ -451,7 +464,7 @@ export function applyStageLighting(scene) {
           .replace('#include <fog_fragment>', '');
       }
     };
-    material.customProgramCacheKey = () => originalKey + '/bohemian-sun-v6';
+    material.customProgramCacheKey = () => originalKey + '/bohemian-sun-v7';
     material.needsUpdate = true;
   }
 }

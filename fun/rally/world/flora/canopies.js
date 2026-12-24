@@ -51,6 +51,7 @@ function canopyMaterial(ctx, page, sunDirection) {
   normals.colorSpace = THREE.NoColorSpace;
   mat.userData.range = 790;
   mat.userData.cellSize = 144;
+  mat.userData.canopyCard = true;
   const varyings = 'varying vec3 crownFacing; varying vec2 crownType; varying vec4 crownUV;';
   mat.onBeforeCompile = (shader) => {
     atlasUV(shader, ctx);

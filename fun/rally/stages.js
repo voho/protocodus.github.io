@@ -1,7 +1,8 @@
 import { MathUtils } from '../../assets/vendor/three/three.core.min.js';
 import { createRouteLayout, openGround } from './route.js';
 import { pavementDistance, pavementOffset, runoutLength } from './road-surface.js';
-import { roadsideRelief } from './world/geology/surface.js';
+import { cropAt, roadsideRelief } from './world/geology/surface.js';
+import { woodlandHabitat } from './world/flora/habitat.js';
 import { reliefHeight } from './world/relief.js';
 import { createBrookProfile } from './world/brook.js';
 import { populateWorld, populateWorldAsync } from './world/scenery.js';
@@ -53,7 +54,11 @@ export function prepareDrivingRoute(layout) {
       mix(roadGrade, reliefHeight(x, z), smooth(Math.min(12, room * 0.3), room, outside)),
     );
   }
-  return { ...layout, heightAt, heightAtProjection, obstacles: [], brook };
+  function fieldAt(x, z, hint) {
+    const p = project(x, z, hint);
+    return cropAt(x, z, p.offset - p.width * 0.5, woodlandHabitat(layout.character(p.distance), p.lateral, x, z).cover);
+  }
+  return { ...layout, heightAt, heightAtProjection, fieldAt, obstacles: [], brook };
 }
 
 export function buildWorld(scene, stage, route, caps) {

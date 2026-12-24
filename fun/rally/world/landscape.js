@@ -7,7 +7,7 @@ import { reliefUV } from './relief.js';
 import { fieldMargins } from './grass-surface.js';
 import { meadowAlbedo } from './meadow.js';
 import { woodlandHabitat } from './flora/habitat.js';
-import { groundWear, noise } from './geology/surface.js';
+import { PLOUGHED, cropAt, groundWear, noise } from './geology/surface.js';
 import { placeRoadDebrisSteps } from './geology/debris.js';
 
 function geometry(positions, uvs, indices, colors) {
@@ -36,7 +36,7 @@ function terrainLevels(cells) {
   });
 }
 
-const fieldColor = new THREE.Color();
+const fieldColor = new THREE.Color(), fieldCrop = {};
 function terrainColor(ctx, x, z, p, offset, land, colors, meadow) {
   const shade = ctx.shadeAt(x, z),
     t = ctx.route.character(p.distance);
@@ -45,9 +45,12 @@ function terrainColor(ctx, x, z, p, offset, land, colors, meadow) {
   const cover = Math.min(0.94, habitat.cover * 0.79 + shade * 0.23);
   const ortho = reliefUV(x, z);
   land.push(ortho.u, ortho.v, cover, THREE.MathUtils.smoothstep(offset, 135, 268));
-  meadowAlbedo(x, z, fieldColor);
+  const crop = cropAt(x, z, offset - p.width / 2, habitat.cover, fieldCrop);
+  meadowAlbedo(x, z, fieldColor, crop);
   meadow.push(fieldColor.r, fieldColor.g, fieldColor.b, habitat.wet);
   colors.push(1 - shade * 0.75, 1 - shade * 0.68, 1 - shade * 0.51);
+  // Tilled land is bare or closed, never patchy like a pasture. Wear above 1 draws furrows.
+  return THREE.MathUtils.lerp(groundWear(x, z), crop.kind === PLOUGHED ? 2 : 0, crop.weight);
 }
 
 export function buildGround(ctx) {
@@ -77,6 +80,8 @@ export function* buildGroundSteps(ctx) {
     aerial = texture('relief-ortho', true);
   ground.onBeforeCompile = (shader) => {
     shader.uniforms.surfaceRange = ctx.surfaceReliefRange;
+    shader.uniforms.uCarWake = ctx.carWake;
+    shader.uniforms.uTrample = ctx.trample.uniform;
     shader.uniforms.uWindTime = ctx.windTime;
     shader.uniforms.soilReliefMap = { value: soilRelief };
     shader.uniforms.woodsMap = { value: woods };
@@ -99,12 +104,13 @@ export function* buildGroundSteps(ctx) {
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform float surfaceRange, uWindTime; uniform sampler2D soilReliefMap, woodsMap, orthoMap, sedimentMap, groundMixMap, lowMeadowMap, dryPastureMap, gravelMap, rockFloor; varying float vWear; varying vec4 vMeadow; varying float vMargin; varying float vPlinth; varying float vRockFoot; varying vec4 vLandData; varying float vSlope; varying vec3 vWorldPos;',
+        '#include <common>\nuniform float surfaceRange, uWindTime; uniform sampler2D soilReliefMap, woodsMap, orthoMap, sedimentMap, groundMixMap, lowMeadowMap, dryPastureMap, gravelMap, rockFloor; varying float vWear; varying vec4 vMeadow; varying float vMargin; varying float vPlinth; varying float vRockFoot; varying vec4 vLandData; varying float vSlope; varying vec3 vWorldPos;\nuniform vec4 uCarWake;\n' + ctx.trample.glsl,
       )
       .replace(
         '#include <map_fragment>',
         `
       vec3 field=vec3(0.), field2=vec3(0.), fine=vec3(0.);
+      vec2 furrow=vec2(0.);
       float wooded=0., bare=0., duff=0., outcrop=0., drip=0., rockSkirt=0., swept=0., damp=0., moisture=0., soilCover=0.;
       float cloudDapple = 0.94 + 0.06 * sin(vWorldPos.x * 0.011 + vWorldPos.z * 0.008 + uWindTime * 0.14);
       if (vLandData.w >= 0.995) {
@@ -115,8 +121,8 @@ export function* buildGroundSteps(ctx) {
         field2=texture2D(groundMixMap,vec2(-vMapUv.y,vMapUv.x)*.068+.37).rgb;
         fine=texture2D(groundMixMap,vMapUv*.31+field.rg*.032).rgb;
         vec3 grassTexel=texture2D(map,vMapUv*1.43+field.rb*.065).rgb;
-        vec3 leaves=texture2D(woodsMap,vWorldPos.xz*.73).rgb;
-        vec3 soil=texture2D(sedimentMap,vec2(vMapUv.y,-vMapUv.x)*1.26).rgb;
+        vec3 leaves=texture2D(woodsMap,vWorldPos.xz*.73).rgb*1.3;
+        vec3 soil=texture2D(sedimentMap,vec2(vMapUv.y,-vMapUv.x)*1.26).rgb*vec3(1.6,1.5,1.4);
         wooded=clamp(vLandData.z*(.80+.36*field.g+.20*(fine.b-.50)),0.,.98);
         bare=smoothstep(.41,.88,.48*field.b+.26*fine.g+.18*field2.r+vSlope*.64);
         float swath=.5+.5*cos(vMapUv.x*.73+vMapUv.y*.23+field.b*.61+field2.g*.42);
@@ -139,14 +145,20 @@ export function* buildGroundSteps(ctx) {
         damp=smoothstep(.40,.78,vMeadow.w+(.5-field.b)*.20);
         litter*=mix(vec3(1.10,1.02,.93),vec3(.65,.77,.71),damp);
         vec3 covered=mix(mix(grass,soil*.93,bare*mix(.06,.66,wooded)),litter,wooded);
+        float tilled=clamp(vWear-1.,0.,1.);
         // Broken turf: the texture grain tears the edge of each patch.
         float worn=smoothstep(.6,.95,vWear+(fine.g-.5)*.5+(field2.r-.5)*.5)*(1.-wooded)*.86;
         // Grass yellows and thins in a ring before the soil shows through.
         float fringe=smoothstep(.36,.78,vWear+(fine.r-.5)*.4+(field2.r-.5)*.4)*(1.-wooded);
         covered=mix(covered,covered*vec3(1.42,1.20,.72),fringe*.55);
         // The grit scan is far darker than dry earth; keep its grain only.
-        vec3 earth=soil/vec3(.085,.074,.057)*mix(vec3(.27,.20,.13),vec3(.13,.10,.075),damp);
-        covered=mix(covered,mix(earth,texture2D(gravelMap,vMapUv*1.9+field.rb*.1).rgb*.8,fine.b*fine.b*.5),worn);
+        vec3 earth=soil/vec3(.136,.111,.08)*mix(vec3(.27,.20,.13),vec3(.13,.10,.075),damp);
+        covered=mix(covered,mix(earth,texture2D(gravelMap,vMapUv*1.9+field.rb*.1).rgb*.8,fine.b*fine.b*.5*(1.-tilled)),worn);
+        // Rows of turned earth along the plot; they blur out before they alias.
+        float row=dot(vWorldPos.xz,vec2(-.342,.94))*7.4+(field2.g-.5)*1.6;
+        tilled*=1.-smoothstep(.9,2.4,fwidth(row));
+        furrow=vec2(sin(row),cos(row))*tilled*worn;
+        covered*=1.+.42*furrow.x;
         outcrop=smoothstep(.11,.32,vSlope)*smoothstep(.35,2.4,vMargin);
         // Project from the ground on shallow cuts, and from the two side
         // planes on steep cuts so grain retains its scale around a bend.
@@ -158,7 +170,8 @@ export function* buildGroundSteps(ctx) {
           vec3 bankGrain=textureGrad(sedimentMap,vWorldPos.zy*.37,dx.zy,dy.zy).rgb*weights.x
             + textureGrad(sedimentMap,vWorldPos.xz*.37,dx.xz,dy.xz).rgb*weights.y
             + textureGrad(sedimentMap,vWorldPos.xy*.37,dx.xy,dy.xy).rgb*weights.z;
-          vec3 exposed=mix(bankGrain*vec3(1.14,.94,.75),litter,wooded*.37);
+          // Cut banks show dry earth, paler than the damp scan.
+          vec3 exposed=mix(bankGrain*vec3(2.5,1.95,1.45),litter,wooded*.37);
           covered=mix(covered,exposed,outcrop*(.66+.26*field.b));
         }
         if (vViewPosition.z < 145.0) {
@@ -180,13 +193,17 @@ export function* buildGroundSteps(ctx) {
             float bankWidth=.12+field2.r*fine.g*2.6+fine.b*.45;
             swept=1.-smoothstep(bankWidth-.23,bankWidth+.28,vMargin+(fine.r-.5)*.42);
             vec3 chips=texture2D(gravelMap,vMapUv*2.14+field.rg*.12).rgb;
-            vec3 verge=mix(soil*.82,chips*1.09,.42+.51*fine.g);
+            // Weeds and grass take the shoulder back in patches.
+            swept*=1.-.85*smoothstep(.5,.68,field2.g*.6+fine.r*.4)*smoothstep(-.25,.3,vMargin);
+            vec3 verge=mix(soil*1.15,chips*1.45,.42+.51*fine.g);
             verge=mix(verge,leaves*(.68+.32*field.r),wooded*wooded);
             covered=mix(covered,verge,swept);
           }
         }
         soilCover=max(max(max(wooded*(.69+.28*duff),worn),outcrop),max(max(bare*.47,swept),max(drip,rockSkirt*.76)));
         vec3 distant=vLandData.w > 0.001 ? texture2D(orthoMap, vLandData.xy).rgb * (0.90 + 0.20 * fine.g) : covered;
+        // Wheels bruise the turf and press soil up between the blades.
+        covered=mix(covered,covered*vec3(.52,.44,.36),trampled(vWorldPos.xz));
         diffuseColor.rgb*=mix(covered,distant,vLandData.w) * cloudDapple;
       }`,
       )
@@ -210,7 +227,7 @@ export function* buildGroundSteps(ctx) {
           }
           // Sub-centimetre scan relief should roughen the verge without
           // casting furrow-like highlights in grazing light.
-          vec2 slope=mix(swardSlope*.71,soilSlope*.54,soilCover);
+          vec2 slope=mix(swardSlope*.71,soilSlope*.54,soilCover)-vec2(-.342,-.94)*furrow.y*.5;
           normal=normalize(tbn*vec3(slope*proximity,1.));
         } else if (vViewPosition.z < 270. && vLandData.w < 0.995 && soilCover < 0.85) {
           float farMix = (1. - smoothstep(surfaceRange, 270., vViewPosition.z)) * (1. - soilCover);
@@ -284,8 +301,8 @@ export function* buildGroundSteps(ctx) {
           ctx.skylight.terrain(x, y + recess, z);
           pos.push(x, y, z);
           uv.push(x / 5.3, z / 5.3);
-          terrainColor(ctx, x, z, p, p.offset, land, col, meadow);
-          margins.push(dist, yards.cottageDistance(x, z), yards.rockDistance(x, z), groundWear(x, z));
+          const wear = terrainColor(ctx, x, z, p, p.offset, land, col, meadow);
+          margins.push(dist, yards.cottageDistance(x, z), yards.rockDistance(x, z), wear);
         }
       }
       const levels = tileLevels.get(cells);
@@ -441,6 +458,8 @@ const tarmacCourse = `
   // crack cannot repeat uninterrupted as a road marking.
   float age=smoothstep(.41,.72,macro.g*.6+fine.r*.27+job.r*.18);
   float fissure=0.;
+  // Without a kerb to hold it the outer half metre crazes first.
+  age=max(age,.95*(1.-smoothstep(.35,1.25,vRoadData.x-abs(m.x)+(macro.g-.5)*1.1)));
   if(repair < .99 && age > .001){
     vec2 damagedUv=vec2(m.x*.31+macro.r*.67+job.r,m.y*.29+macro.b*.38);
     vec3 fractures=texture2D(wornMap,damagedUv).rgb;
@@ -599,6 +618,11 @@ uniform float surfaceRange, uWindTime, mirror, uRain; uniform sampler2D wornMap,
           baseUv = baseUv + _vRay.xy * ((_h0 + _h1) * 0.5 * _pAmt);
         }` : ''}
         ${loose ? gravelCourse : tarmacCourse}
+        // The lip has broken away in bites, down to the bed the verge carries under it.
+        vec3 broken=texture2D(roadMixMap,vec2(m.y*.057+.13,m.x*.031+.4)).rgb;
+        float bite=.38*smoothstep(.46,.78,ragged.g)+.30*smoothstep(.46,.72,broken.g)+.09*smoothstep(.35,.75,fine.g)+.35*(grain.g-.12)-.02;
+        if(into<bite) discard;
+        ${loose ? '' : 'pavement*=1.-.45*(1.-smoothstep(.0,.07,into-bite));'}
         // Rain runs along the wheel tracks and stands in the hollows.
         float water=max(vWet,uWet*(.62+.62*(macro.g-.3)+.22*track+.16*smoothstep(1.4,.2,into)));
         ${loose ? 'water=max(water*.8,hole*(.55*vWet+uWet*1.1));' : ''}
@@ -678,8 +702,10 @@ uniform float surfaceRange, uWindTime, mirror, uRain; uniform sampler2D wornMap,
           [(h, d) => sign * (h + edge(d) + 1.2), 1, 0.025],
           [(h, d) => sign * (h + edge(d) + 0.55), 1, 0.028],
           [(h, d) => sign * (h + edge(d)), 1, 0.03],
-          [(h) => sign * (h + 0.12), 1, 0.038],
-          [(h) => sign * (h - 0.09), 1, 0.042],
+          [(h) => sign * (h + 0.12), 1, 0.034],
+          [(h) => sign * (h - 0.2), 1, 0.022],
+          // The bed that shows where the lip of the road has broken off.
+          [(h) => sign * (h - 1), 1, 0.004],
         ].sort((u, v) => u[0](3, 0) - v[0](3, 0)),
         1.3,
         'verge',

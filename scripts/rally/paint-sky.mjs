@@ -10,10 +10,10 @@ import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 const SKIES = {
   // elevation of the light in degrees, its colour, cloud cover and slab, haze
-  day: { elevation: 44, light: [20, 19.4, 18.6], cover: 0.47, density: 1.5, base: 1.5, top: 3.1, scale: 0.46, haze: 1, gain: 1, detail: 0.36, fade: 0.032, pale: 1 },
+  day: { elevation: 44, light: [20, 19.4, 18.6], cover: 0.47, density: 1.5, base: 1.5, top: 3.1, scale: 0.46, haze: 1, gain: 1, detail: 0.36, fade: 0.032, pale: 1, bounce: 0.4 },
   rain: { elevation: 52, light: [11, 11.4, 12.2], cover: 0.97, density: 0.42, base: 1.0, top: 2.4, scale: 0.40, haze: 5, gain: 1, detail: 0.55, fade: 0.05 },
   mist: { elevation: 15, light: [20, 18.2, 16.4], cover: 0.36, density: 0.5, base: 4.4, top: 5.0, scale: 0.17, haze: 7, gain: 1, detail: 0.5, fade: 0.035, veil: 1 },
-  snow: { elevation: 17, light: [20, 18.6, 17.4], cover: 0.6, density: 0.8, base: 1.9, top: 2.8, scale: 0.34, haze: 2.4, gain: 1, detail: 0.45, fade: 0.045, veil: 0.4, pale: 0.75 },
+  snow: { elevation: 17, light: [20, 18.6, 17.4], cover: 0.6, density: 0.8, base: 1.9, top: 2.8, scale: 0.34, haze: 2.4, gain: 1, detail: 0.45, fade: 0.045, veil: 0.4, pale: 0.75, bounce: 0.25 },
   night: { elevation: 21, light: [0.42, 0.5, 0.66], cover: 0.40, density: 0.75, base: 2.6, top: 3.6, scale: 0.30, haze: 0.8, gain: 1, detail: 0.42, fade: 0.03, stars: 1, pale: 1 },
 };
 const [name, out] = process.argv.slice(2);
@@ -23,7 +23,7 @@ if (!sky || !out) throw new Error('Pass one of ' + Object.keys(SKIES).join(', ')
 const fragment = `
 precision highp float;
 uniform vec3 uSun, uLight;
-uniform float uCover, uDensity, uBase, uTop, uScale, uHaze, uStars, uDetail, uFade, uVeil, uPale;
+uniform float uCover, uDensity, uBase, uTop, uScale, uHaze, uStars, uDetail, uFade, uVeil, uPale, uBounce;
 uniform vec2 uSize;
 const float PI = 3.14159265, R = 6360., A = 6420.;
 float hash(vec3 p) { p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
@@ -112,6 +112,9 @@ void main() {
   vec3 ambient = zenith * .55 + side * .5 + sunCol * .008;
   if (uCover > .9) ambient = sunCol * vec3(.018, .0195, .022);
   vec3 col = air(up, 1e5);
+  // The later bounces are nearly white. They bring the overhead blue to the
+  // colour of a measured clear zenith, about 0.33 : 0.55 : 1 in linear light.
+  col += uBounce * dot(col, vec3(.21, .72, .07)) * vec3(1., 1.05, 1.15);
   if (uStars > 0.) col += (galaxy(d) + vec3(.012, .016, .028)) * extinction(depthTo(ground, up));
   float mu = dot(d, uSun);
   vec3 disc = vec3(0.);
@@ -158,7 +161,7 @@ try {
     const material = new THREE.ShaderMaterial({ fragmentShader: fragment, vertexShader: 'void main(){gl_Position=vec4(position.xy,0.,1.);}', depthTest: false, uniforms: {
       uSun: { value: new THREE.Vector3(Math.cos(e), Math.sin(e), 0) }, uLight: { value: new THREE.Vector3(...sky.light) }, uSize: { value: new THREE.Vector2(w, h) },
       uCover: { value: sky.cover }, uDensity: { value: sky.density }, uBase: { value: sky.base }, uTop: { value: sky.top }, uScale: { value: sky.scale },
-      uHaze: { value: sky.haze }, uStars: { value: sky.stars || 0 }, uDetail: { value: sky.detail }, uFade: { value: sky.fade }, uVeil: { value: sky.veil || 0 }, uPale: { value: sky.pale || 0 } } });
+      uHaze: { value: sky.haze }, uStars: { value: sky.stars || 0 }, uDetail: { value: sky.detail }, uFade: { value: sky.fade }, uVeil: { value: sky.veil || 0 }, uPale: { value: sky.pale || 0 }, uBounce: { value: sky.bounce || 0 } } });
     const scene = new THREE.Scene().add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material)), camera = new THREE.Camera();
     scene.children[0].frustumCulled = false;
     target.scissorTest = true;
@@ -169,9 +172,9 @@ try {
     if (sky.stars) {
       let seed = 77;
       const random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
-      for (let n = 0; n < 5200; n++) {
+      for (let n = 0; n < 3600; n++) {
         const y = random(), lon = random() * w, row = (Math.asin(y) / Math.PI + 0.5) * h, warm = random();
-        const mag = 0.03 + 2.4 * random() ** 14 + 0.35 * random() ** 5, stretch = 1 / Math.sqrt(1 - y * y + 1e-4);
+        const mag = 0.02 + 1.5 * random() ** 40 + 0.13 * random() ** 6, stretch = 1 / Math.sqrt(1 - y * y + 1e-4);
         for (let j = -2; j <= 2; j++) for (let i = -Math.ceil(2 * stretch); i <= 2 * stretch; i++) {
           const px = (Math.floor(lon) + i + w) % w, py = Math.min(h - 1, Math.floor(row) + j);
           const dx = (Math.floor(lon) + i + 0.5 - lon) / stretch, dy = Math.floor(row) + j + 0.5 - row;

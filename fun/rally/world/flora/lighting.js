@@ -16,8 +16,8 @@ export function thinLeafLighting(shader, transmission, thickness = '1.', orienta
       float thin = ${transmission.toFixed(3)} * (${thickness});
       float transmitted = thin * (max(-incidence,0.)*(.56+.44*forwardScatter) +
                                    .18*(1.-abs(incidence)));
-      vec3 diffuseSSS = vec3(.96,1.14,.56) * transmitted;
-      vec3 rimGlow = vec3(1.12,1.02,.52) * (thin * rimSSS * (.45 + .55 * max(-incidence, .2)));
+      vec3 diffuseSSS = vec3(.94,1.08,.68) * transmitted;
+      vec3 rimGlow = vec3(1.06,1.02,.70) * (thin * rimSSS * (.45 + .55 * max(-incidence, .2)));
       vec3 illumination = vec3(max(incidence,0.)) + diffuseSSS + rimGlow;
       // One texel of a distant crown represents many differently tilted leaves.
       illumination = mix(illumination,vec3(.33,.35,.30),${orientationSpread.toFixed(3)});

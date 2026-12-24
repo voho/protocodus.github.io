@@ -1,6 +1,7 @@
 // Distances are metres, angles are radians, and positive steering turns right.
 // Body-frame velocities are longitudinal (speed) and lateral (sideSpeed).
 import { pavementMoisture } from './road-surface.js';
+import { PLOUGHED } from './world/geology/surface.js';
 
 const G = 9.80665;
 const _driveOut = { torqueFactor: 0, brake: 0 };
@@ -91,7 +92,9 @@ export function createVehicle(car, stage, route, condition, fit = {}) {
     wheelLoad: [0, 0, 0, 0],
     wheelOff: [0, 0, 0, 0], wheelWet: [0, 0, 0, 0],
     wheelSlip: [0, 0, 0, 0], wheelLock: [0, 0, 0, 0],
-    recoveries: 0
+    recoveries: 0,
+    // Roadside things this run has knocked down, in order, with the car's velocity at each hit.
+    knocked: new Map()
   };
   state.suspension = suspensionRates(state, car.mass || 1250);
   return resetVehicle(state, route, 0, car.mass || 1250);
@@ -119,7 +122,7 @@ export function resetVehicle(state, route, distance = 0, mass = 1250) {
     supportY: road.y, sprungY: road.y, bodyHeave: 0,
     verticalSpeed: 0, air: 0, rollRate: 0, pitchRate: 0, frontOff: 0, rearOff: 0, brakePressure: 0, absPhase: 0,
     normalLoad: 1, contactLoad: 1, prevNormalLoad: 1, aeroDownforce: 0, steerTorque: 0,
-    slip: 0, wetness: 0, offRoad: 0, accelLong: 0, accelSide: 0, impact: 0,
+    slip: 0, wetness: 0, offRoad: 0, accelLong: 0, accelSide: 0, impact: 0, brush: 0, crop: 0, tilled: 0,
     engineLoad: 0, boost: 0, braking: 0, brakeHeat: 0, tyreTemp: 0.25, backfire: 0, turboBlowoff: 0,
     bumpIntensity: 0, landingImpact: 0, air: 0, driftAngle: 0, lateralG: 0, longitudinalG: 0,
     prevLoad: 0, prevBoost: 0, prevGear: 1,
@@ -255,12 +258,39 @@ function contactGrid(route) {
   return grid;
 }
 
-function resolveContacts(state, route) {
+// A post, board or thin trunk that gives way. It takes some speed with it and
+// stays down for the rest of the run, also after a recovery.
+function knockDown(state, o, impactSpeed, normalLong, normalSide, arm, mass) {
+  const sin = Math.sin(state.heading), cos = Math.cos(state.heading);
+  state.knocked.set(o, {
+    vx: state.speed * sin + state.sideSpeed * cos,
+    vz: -state.speed * cos + state.sideSpeed * sin,
+  });
+  if (o.joined) state.knocked.set(o.joined, state.knocked.get(o));
+  const lost = Math.min(impactSpeed, impactSpeed * o.mass / (mass + o.mass) + (o.holds ?? 0) * .3);
+  state.speed += lost * normalLong;
+  state.sideSpeed += lost * normalSide;
+  state.yawRate = clamp(state.yawRate + lost * arm * .5 / state.setup.inertia, -1.55, 1.55);
+  state.impact = Math.max(state.impact, clamp(.1 + lost * .11 + impactSpeed * Math.min(o.mass, 12) * .0008, 0, .8));
+  const blow = clamp((lost - .6) / 15, 0, 1);
+  if (blow > 0) dentBody(state, .7 * blow ** 1.4, blow, normalLong, normalSide);
+}
+
+function dentBody(state, harm, blow, normalLong, normalSide) {
+  state.damage = Math.min(1, state.damage + harm);
+  state.bend = clamp(state.bend + normalSide * harm, -1, 1);
+  const [front, rear, left, right] = state.dents, dent = (old, share) => Math.min(1, old + Math.max(0, share) * blow * 1.3);
+  state.dents = [dent(front, -normalLong), dent(rear, normalLong), dent(left, normalSide), dent(right, -normalSide)];
+}
+
+function resolveContacts(state, route, dt, mass) {
+  state.brush = Math.max(0, state.brush - dt * 5);
   const grid = contactGrid(route);
   const nearby = grid?.get(gridKey(Math.floor(state.x / CELL), Math.floor(state.z / CELL)));
   if (!nearby) return;
   const sin = Math.sin(state.heading), cos = Math.cos(state.heading);
   for (const o of nearby) {
+    if (state.knocked.has(o)) continue;
     // Minkowski sum of a rounded, model-sized body and the roadside post.
     const long = (o.x - state.x) * sin - (o.z - state.z) * cos;
     const side = (o.x - state.x) * cos + (o.z - state.z) * sin;
@@ -272,6 +302,15 @@ function resolveContacts(state, route) {
     const reach = o.radius + corner;
     if (separationSq >= reach * reach) continue;
     const separation = Math.sqrt(separationSq);
+    if (o.drag) {
+      // Twigs and leaves hold the car back without stopping it.
+      const press = Math.min(1, (reach - separation) / .5);
+      const slowed = Math.exp(-o.drag * press * dt);
+      state.speed *= slowed;
+      state.sideSpeed *= slowed;
+      state.brush = Math.max(state.brush, press * Math.min(1, Math.abs(state.speed) / 9));
+      continue;
+    }
     let depth = reach - separation;
     let normalLong = dl / Math.max(separation, 1e-6), normalSide = ds / Math.max(separation, 1e-6);
     if (separation < 1e-6) {
@@ -285,10 +324,14 @@ function resolveContacts(state, route) {
         depth += halfSide - Math.abs(side);
       }
     }
-    state.x += (normalLong * sin + normalSide * cos) * depth;
-    state.z += (-normalLong * cos + normalSide * sin) * depth;
     const arm = lever * normalSide - across * normalLong;
     const incoming = state.speed * normalLong + state.sideSpeed * normalSide + state.yawRate * arm;
+    if (o.mass && -incoming > (o.holds ?? .3)) {
+      knockDown(state, o, -incoming, normalLong, normalSide, arm, mass);
+      continue;
+    }
+    state.x += (normalLong * sin + normalSide * cos) * depth;
+    state.z += (-normalLong * cos + normalSide * sin) * depth;
     if (incoming >= 0) continue;
     // Speed-dependent restitution (low-speed brush vs hard impact) + tangential scrape friction.
     const impactSpeed = -incoming;
@@ -307,10 +350,7 @@ function resolveContacts(state, route) {
     const blow = clamp((impactSpeed - 2.5) / 15, 0, 1);
     if (blow > 0) {
       const harm = 0.7 * blow ** 1.4;
-      state.damage = Math.min(1, state.damage + harm);
-      state.bend = clamp(state.bend + normalSide * harm, -1, 1);
-      const [front, rear, left, right] = state.dents, dent = (old, share) => Math.min(1, old + Math.max(0, share) * blow * 1.3);
-      state.dents = [dent(front, -normalLong), dent(rear, normalLong), dent(left, normalSide), dent(right, -normalSide)];
+      dentBody(state, harm, blow, normalLong, normalSide);
     }
     // Transfer real physical impact shock into chassis roll and pitch rates.
     state.rollRate = clamp(state.rollRate - normalSide * impactSeverity * 1.15, -2.2, 2.2);
@@ -343,6 +383,20 @@ const _compVel = [0, 0, 0, 0];
 // Rigid-chassis 4-corner spring-damper platform fitted above the four tyre
 // contact patches. Body heave, pitch, roll, and dynamic corner loads integrate
 // from real wheel deflections, anti-roll bars, bump stops, and CG inertia.
+// Standing crops brush along the car; a ploughed plot is soft and bogs it down.
+function crossField(state, route, dt) {
+  const field = state.offRoad > .95 && state.air < .03 && !state.snow && route.fieldAt?.(state.x, state.z, state.distance);
+  const weight = field ? field.weight : 0;
+  state.tilled = field?.kind === PLOUGHED ? weight : 0;
+  state.crop = weight && !state.tilled ? field.kind : 0;
+  if (!weight) return;
+  const pull = (state.tilled ? 3.2 : 1.1) * weight * dt, going = Math.hypot(state.speed, state.sideSpeed);
+  const slowed = going > pull ? 1 - pull / going : 0;
+  state.speed *= slowed;
+  state.sideSpeed *= slowed;
+  if (state.crop) state.brush = Math.max(state.brush, .7 * weight * Math.min(1, going / 9));
+}
+
 function followTerrain(state, route, road, dt, mass = 1250) {
   const sin = Math.sin(state.heading), cos = Math.cos(state.heading);
   const front = state.frontAxle, rear = front - state.wheelbase, halfTrack = state.track * .5;
@@ -353,6 +407,13 @@ function followTerrain(state, route, road, dt, mass = 1250) {
   h[1] = sampleWheelGround(state, road, ground, sin, cos, front, halfTrack);
   h[2] = sampleWheelGround(state, road, ground, sin, cos, rear, -halfTrack);
   h[3] = sampleWheelGround(state, road, ground, sin, cos, rear, halfTrack);
+  // Tussocks, molehills and old ruts: finer than the ground mesh, and only off the road.
+  for (let i = 0; i < 4; i++) {
+    const height = (.026 - .01 * state.snow + .03 * state.tilled) * state.wheelOff[i];
+    if (!height) continue;
+    const forward = i < 2 ? front : rear, right = i & 1 ? halfTrack : -halfTrack;
+    h[i] += height * Math.max(0, surfaceRoughnessSignal(state.x + sin * forward + cos * right, state.z - cos * forward + sin * right));
+  }
   const frontHeight = (h[0] + h[1]) * .5, rearHeight = (h[2] + h[3]) * .5;
   const incline = (frontHeight - rearHeight) / state.wheelbase;
   const bank = ((h[1] - h[0]) + (h[3] - h[2])) / (2 * state.track);
@@ -394,7 +455,7 @@ function followTerrain(state, route, road, dt, mass = 1250) {
 
       const cornerHeight = state.sprungY + tanPitch * fOff + tanRoll * rOff;
       const cornerVel = state.verticalSpeed + state.pitchRate * (i < 2 ? rates.front.arm : rates.rear.arm) + state.rollRate * rOff;
-      const comp = wc[i] - cornerHeight;
+      const comp = Math.min(wc[i] - cornerHeight, 0.3);
       const compVel = state.wheelGroundVel[i] - cornerVel;
       _comp[i] = comp;
       _compVel[i] = compVel;
@@ -413,7 +474,8 @@ function followTerrain(state, route, road, dt, mass = 1250) {
       const absVel = Math.abs(compVel);
       const digVel = absVel <= 0.24 ? compVel : Math.sign(compVel) * (0.24 + (absVel - 0.24) * 0.36);
       const zeta = compVel > 0 ? 0.66 : 1.04;
-      const over = Math.max(0, comp - 0.072);
+      // A bank met at speed is a wall, not a spring: past the bump stop the body is carried up below.
+      const over = clamp(comp - 0.072, 0, 0.11);
       const stopForce = over > 0 ? k * 3.8 * over * (1 + over * 18) + (compVel > 0 ? cCrit * 0.65 * digVel * Math.min(1, over * 20) : 0) : 0;
       const arbForce = antiRoll * (comp - _comp[i ^ 1]);
       const geomAdd = i < 2 ? geomLongTransfer : -geomLongTransfer;
@@ -440,7 +502,7 @@ function followTerrain(state, route, road, dt, mass = 1250) {
     // In the air the body turns freely until the ground comes up to meet it.
     const freedom = Math.min(.22, state.air * .6);
     state.pitch = clamp(nextPitch, state.groundPitch - .095 - freedom, state.groundPitch + .095 + freedom);
-    state.roll = clamp(nextRoll, state.groundRoll - .12 - freedom, state.groundRoll + .12 + freedom);
+    state.roll = clamp(nextRoll, state.groundRoll - .22 - freedom, state.groundRoll + .22 + freedom);
     if (state.pitch !== nextPitch) state.pitchRate *= 0.2;
     if (state.roll !== nextRoll) state.rollRate *= 0.2;
 
@@ -492,7 +554,7 @@ function followTerrain(state, route, road, dt, mass = 1250) {
     state.sprungY = support + state.bodyHeave;
     return;
   }
-  const supportRate = clamp(incline * state.speed + bank * state.sideSpeed, -8, 8);
+  const supportRate = clamp(incline * state.speed + bank * state.sideSpeed, -8, 5.5);
   const minimum = Math.max(-.080, undertray - lift);
   const relative = state.sprungY - support;
   const droop = Math.max(.14, minimum);
@@ -694,7 +756,8 @@ function integrate(state, input, dt, car, route) {
   state.x += (state.speed * sin + state.sideSpeed * cos) * dt;
   state.z += (-state.speed * cos + state.sideSpeed * sin) * dt;
   state.impact = Math.max(0, state.impact - dt * 3.5);
-  resolveContacts(state, route);
+  resolveContacts(state, route, dt, mass);
+  crossField(state, route, dt);
 
   const near = route.projectInto ? route.projectInto(state.x, state.z, state.distance, _nearScratch) : route.project(state.x, state.z, state.distance);
   state.distance = near.distance;
