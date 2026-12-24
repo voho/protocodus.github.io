@@ -96,6 +96,7 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo 
     dailyButton?.setAttribute('aria-pressed', String(!level && seed === dailySeed()));
     const newLabel = newButton.querySelector('span');
     if (newLabel) newLabel.textContent = level ? 'Next' : 'New';
+    newButton.classList.toggle('next', Boolean(level));
     newButton.setAttribute('aria-label', level ? 'Next board' : 'New puzzle');
     onNew(difficulty, seed, { level, kept: kept?.state || null, assisted: hints > 0 });
   }

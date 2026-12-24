@@ -51,7 +51,7 @@ export async function gameHarness(game, puzzle, logic, { failGenerations = 0, st
     randomSeed: () => 'retryseed',
     createThemeSwitch: () => ({ name: 'jungle', pin() {}, current: { label: 'Test', accent: '#87d7be', palette: ['#87d7be'] } }),
     createStage: () => ({
-      start() { state.starts++; }, flash() {}, kick() {}, react() {}, setTheme() {}, width: 800, height: 600,
+      warm: () => Promise.resolve(), start() { state.starts++; }, flash() {}, kick() {}, react() {}, setTheme() {}, width: 800, height: 600,
       pick: (x, y) => ({ x: x / 100, z: y / 100 }), project() {},
     }),
     createBoard: () => board,

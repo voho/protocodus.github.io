@@ -254,6 +254,9 @@ dialog[data-dialog="win"][open] .card { animation: card-in 420ms var(--ease) bot
   .game-switch a:not([aria-current="page"]) span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 
+[data-action="new"] .onward, [data-action="new"].next .fresh { display: none; }
+[data-action="new"].next .onward { display: inline; }
+
 /* ---------- the adventure map ---------- */
 .map-card { width: min(96vw, 1060px); max-height: 94dvh; padding: 18px 22px 22px; }
 .map-head { display: flex; align-items: center; gap: 14px; }

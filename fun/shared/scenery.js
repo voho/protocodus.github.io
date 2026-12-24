@@ -532,7 +532,7 @@ const WORLDS = {
   },
   volcano: {
     edge: ['ember', 'stone', 'stone', 'ember'], far: ['spire', 'ember', 'snag', 'spire', 'stone'], stone: ['#7a4c58', '#5d3a48'],
-    set: [['cinder', -5.6, -2.3, 1.35, 0], ['cinder', 5.9, 1.2, 1, 1]],
+    set: [['cinder', -5.6, -2.3, 1.35, 0], ['cinder', 6.1, -2.4, 1, 1]],
     gang: { kind: 'phoenix', colours: ['#ff7a2b', '#ff4f5e'], count: 6, height: 1.7, size: 1.2, speed: 0.12, path: 'flutter' },
   },
   moon: {
@@ -545,7 +545,7 @@ const WORLDS = {
 function furnish(kit, name, rng, sparse) {
   const world = WORLDS[name];
   // Room for the buddy, who stands on the right or behind the board.
-  const taken = [[4.3, 1.5, 0.95], [2.2, -3.8, 0.6]];
+  const taken = [[4.1, 1.2, 1.35], [2.2, -3.9, 0.75]];
   const stand = (kind, x, z, scale, turn, options) => {
     const height = { palm: 1.6, tree: 1.4, pine: 1.3, ice: 1, spire: 1, cinder: 1, rocket: 1.5, snowman: 1.2, lamp: 1.1, crate: 0.8 }[kind] || 0.45;
     kit.stand(x, z, scale, turn, height, PROPS[kind](rng, options));

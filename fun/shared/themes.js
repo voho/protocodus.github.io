@@ -36,7 +36,7 @@ export const THEMES = {
     dusk: '#05080f',
     light: { key: '#f4fbff', sky: '#dfeeff', ground: '#0c1220' },
     plinth: '#b9def5', tileA: '#2c6ca6', tileB: '#5560b5', wall: '#ffffff',
-    palette: ['#bfe9ff', '#ffffff', '#c9b8ff', '#9ed0ff', '#ffd6e0', '#a8efe3', '#e2e6ff', '#ffefb8', '#8ec8ff', '#eadcff', '#b3f3ff', '#d4f7c7'],
+    palette: ['#8fdcff', '#ffffff', '#c9aeff', '#ff9fbe', '#8ff0d4', '#ffe08a', '#8bb8ff', '#ffb796', '#d2f294', '#f3b0ff', '#a5f0ff', '#ffd3e2'],
     // Snow, falling slowly and swaying.
     ambient: [{ count: 180, colours: ['#ffffff', '#dff3ff'], size: 0.14, extent: 9, floor: -4, ceiling: 5, rise: -0.3, sway: 0.45, twinkle: 0.6 }],
   },
@@ -69,7 +69,7 @@ export const THEMES = {
     dusk: '#020308',
     light: { key: '#e6ecff', sky: '#aab4d8', ground: '#06070c' },
     plinth: '#cfcaf5', tileA: '#4b4794', tileB: '#6b4699', wall: '#e8f0ff',
-    palette: ['#d9dde3', '#aab4c3', '#f0e6c8', '#c9c2ff', '#bfe3ff', '#e8d5ff', '#fff5d6', '#9fb3ff', '#cfd8dc', '#ffe9a8', '#b8c4d8', '#e0f7fa'],
+    palette: ['#ffb3e6', '#9fe8ff', '#ffe680', '#b9a5ff', '#96f2c4', '#ffb99a', '#e4e9ff', '#ff9ab0', '#a8c4ff', '#d9f58c', '#e6b0ff', '#fff3c4'],
     // A still starfield far below the table, twinkling.
     ambient: [{ count: 240, colours: ['#ffffff', '#cfd8ff', '#fff0c8'], size: 0.1, extent: 16, floor: -10, ceiling: -5, rise: 0, sway: 0.015, twinkle: 1.2 }],
   },

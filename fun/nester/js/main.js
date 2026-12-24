@@ -294,6 +294,7 @@ async function boot() {
   });
 
   announce();
+  await stage.warm();
   stage.start();
   document.body.classList.add('ready');
   // For the browser check: where a cell is on the page.

@@ -14,7 +14,7 @@ const ease = (value, goal, dt, speed) => {
   return Math.abs(next - goal) < 0.0005 ? goal : next;
 };
 /* Nine hues that stay apart, also in brightness, for up to nine nests. */
-export const NEST_COLOURS = ['#ff8f7a', '#ffd257', '#7fd668', '#59c9e8', '#7d8ff5', '#cf86f0', '#f7f0dc', '#c98f5a', '#3fb596'];
+export const NEST_COLOURS = ['#ff8f7a', '#ffd257', '#7fd668', '#59c9e8', '#7d8ff5', '#cf86f0', '#f7f0dc', '#b87842', '#3fb596'];
 
 export function createBoard(stage, puzzle, { theme, fx }) {
   const n = puzzle.size, N = n * n, mid = (n - 1) / 2;

@@ -216,7 +216,7 @@ export function createStage(canvas, { theme, exposure = 1.1 }) {
   // weather. One table unit is a third of the board's half width.
   let scenery = null, buddy = null, unit = 1;
   const pulseColour = new THREE.Color();
-  let environment = null;
+  let environment = null, dressed = null;
   const weather = [];
 
   /* Whether the board's corners all land inside `limits` (in clip space)
@@ -497,6 +497,7 @@ export function createStage(canvas, { theme, exposure = 1.1 }) {
     /* Dress the table in a theme: its world, its light, its reflections and
        its weather. The boards redress themselves. */
     setTheme(theme) {
+      dressed = theme;
       const { light } = theme;
       const former = scenery;
       if (former) {
@@ -530,6 +531,17 @@ export function createStage(canvas, { theme, exposure = 1.1 }) {
       }
       stage.wake(1);
     },
+    /* Compile the shaders in the background, while the page still shows that
+       it is loading; the first frame would otherwise wait for them. */
+    warm() {
+      // The scene is drawn into a buffer first, and shaders depend on that.
+      const buffer = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+      renderer.setRenderTarget(hdr ? buffer : null);
+      const done = renderer.compileAsync(scene, camera);
+      renderer.setRenderTarget(null);
+      buffer.dispose();
+      return done;
+    },
     start() {
       if (running || document.hidden) return;
       running = true;
@@ -553,7 +565,8 @@ export function createStage(canvas, { theme, exposure = 1.1 }) {
   // A lost context (a tab in the background too long, a driver reset)
   // comes back by itself; three re-uploads what it needs.
   canvas.addEventListener('webglcontextlost', (event) => { event.preventDefault(); stage.stop(); });
-  canvas.addEventListener('webglcontextrestored', () => { stage.invalidateShadows(); if (!document.hidden) stage.start(); });
+  // The baked shadows and reflections were drawn, not uploaded: draw them again.
+  canvas.addEventListener('webglcontextrestored', () => { stage.setTheme(dressed); if (!document.hidden) stage.start(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) stage.stop(); else stage.start(); });
   stage.setTheme(theme);
   resize();
