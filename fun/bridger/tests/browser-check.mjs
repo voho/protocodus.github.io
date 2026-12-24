@@ -18,6 +18,7 @@ import { checkWater } from './water-check.mjs';
 import { checkSurvey } from './survey-check.mjs';
 import { checkReadiness } from './readiness-check.mjs';
 import { checkClearance } from './clearance-check.mjs';
+import { checkJourney } from './journey-play-check.mjs';
 
 const root = resolve(fileURLToPath(new URL('../../../', import.meta.url)));
 const output = resolve(root, 'test-results/bridger');
@@ -64,7 +65,7 @@ async function checkWheelRendering(page) {
         drawVehicle(ctx, view, { id, def, axles });
         return ctx.getImageData(0, 0, width, height).data;
       };
-      const rest = frame(), body = id === 'train' ? null : frame('body'), wheels = body ? frame('wheels') : null;
+      const rest = frame(), body = id === 'train' || id === 'bike' ? null : frame('body'), wheels = body ? frame('wheels') : null;
       for (let axle = 0; axle < axles.length; axle++) {
         axles[axle].angle = 0.39;
         const turned = frame();
@@ -98,8 +99,9 @@ async function checkWheelRendering(page) {
   });
   for (const { id, axle, spinning, outside, overlap, covered } of results) {
     assert.ok(spinning > 12, `${id} axle ${axle} shows its own rotation`);
-    assert.equal(outside, 0, `${id} axle ${axle} leaves the chassis and other wheels stationary`);
-    if (id !== 'train') {
+    // The cyclist's legs turn with the back wheel.
+    if (id !== 'bike') assert.equal(outside, 0, `${id} axle ${axle} leaves the chassis and other wheels stationary`);
+    if (id !== 'train' && id !== 'bike') {
       assert.equal(covered, overlap, `${id} axle ${axle} rotates behind the fender`);
     }
   }
@@ -376,6 +378,7 @@ try {
   await preview.close();
   await checkSurvey(browser, origin);
   await checkReadiness(browser, origin);
+  await checkJourney(browser, origin);
   console.log(`Bridger browser checks passed: drawing, simulation, wheel rendering, world previews, reduced motion and sound controls on desktop and phone. Screenshots in ${output}.`);
 } finally {
   await browser.close();

@@ -2,7 +2,7 @@
 // world reuse its pixels without relying on the browser's decoded-image cache.
 const images = new Map();
 const loading = new Map();
-const vehicleLayers = ['car', 'truck', 'loco', 'wagon', 'wheel-road', 'wheel-rail'];
+const vehicleLayers = ['car', 'car-blue', 'car-yellow', 'bus', 'rocket', 'truck', 'loco', 'wagon', 'wheel-road', 'wheel-rail'];
 
 export const image = name => images.get(name);
 export const ready = img => Boolean(img?.width);
@@ -36,11 +36,15 @@ async function load(name) {
   }
 }
 
-export function preloadArt(themes) {
+/* `progress` hears the share of finished files, from 0 to 1. */
+export function preloadArt(themes, progress) {
   const names = new Set([...vehicleLayers, ...themes.flatMap(theme => [theme.sky, theme.rock])]);
-  return Promise.all([...names].map(name => {
-    if (images.has(name)) return;
-    if (!loading.has(name)) loading.set(name, load(name).finally(() => loading.delete(name)));
-    return loading.get(name);
+  let done = 0;
+  return Promise.all([...names].map(async name => {
+    if (!images.has(name)) {
+      if (!loading.has(name)) loading.set(name, load(name).finally(() => loading.delete(name)));
+      await loading.get(name);
+    }
+    progress?.(++done / names.size);
   }));
 }
