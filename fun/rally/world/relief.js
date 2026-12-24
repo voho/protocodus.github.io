@@ -176,7 +176,8 @@ export function* buildCzechReliefSteps(ctx, groundBounds) {
           const ray = rays[j];
           const x = ray.x + ray.dx * r,
             z = ray.z + ray.dz * r;
-          const y = ring === 0 ? route.heightAt(x, z) : reliefHeight(x, z);
+          // The far rim sinks below the horizon, where its cut edge would show.
+          const y = ring === 0 ? route.heightAt(x, z) : reliefHeight(x, z) - 130 * THREE.MathUtils.smoothstep(r, 1500, 2350);
           const image = reliefUV(x, z);
           current.push({ column: j, index: positions.length / 3 });
           positions.push(x, y, z);
