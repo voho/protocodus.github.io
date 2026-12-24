@@ -20,7 +20,7 @@
 
 ## Flagship Software
 
-- [samplibro — Sample Library Browser](https://protocodus.cz/product/samplibro/): Alpha for macOS, Windows and Linux. The Free edition includes every feature for up to 10,000 samples; Premium ($79, on Gumroad) removes the limit on up to 3 computers. Search your own samples with local AI, recordings, Boolean queries (AND, OR, NOT and parentheses) or a reference track. Includes a sound map, audio and MIDI previews, SoundFont browsing, duplicate detection, editing and MCP support.
+- [samplibro — Sample Library Browser](https://protocodus.cz/product/samplibro/): Free download for macOS, Windows and Linux (alpha), with every feature for up to 10,000 samples: https://github.com/protocodus/samplibro-public/releases/latest. Premium ($79, bought from inside the app) removes the limit on up to 3 computers. Search your own samples with local AI, recordings, Boolean queries (AND, OR, NOT and parentheses) or a reference track. Includes a sound map, audio and MIDI previews, SoundFont browsing, duplicate detection, editing and MCP support.
 
 ## Acoustic & Modelled Instruments (Newest First)
 
