@@ -88,7 +88,8 @@ function terrainShoulder(points, start, end, targetY) {
 // How long frost keeps a piece brittle, and a guard stuck to the spot.
 const FROST_SECONDS = { block: 16, guard: 7 };
 const BRITTLE = 0.42;
-export const ENGINE_HULL = 4;
+export const LOOT = 20;
+const ENGINE_HULL = 4;
 const STREAK_SECONDS = 1.6;
 
 export const LAYOUT_VERSION = 4;
@@ -178,7 +179,16 @@ export function generateLevel(difficulty, seed, version = LAYOUT_VERSION, style 
       }
     }
   }
-  const ward = { left, center, base, spans, heights, storey, orcs, barrels, gate,
+  // A strongbox waits indoors, out of plain sight, for a crew that aims at gold.
+  const strongboxes = [];
+  if (version >= 4) {
+    const pick = seededRandom(seed ^ 0x5bd1e995);
+    const free = heights.flatMap((height, bay) => Array.from({ length: height }, (_, row) => [bay, row]))
+      .filter(([bay, row]) => row > (architecture?.openFloors[bay] || 0) &&
+        ![...orcs, ...barrels].some(([c, r]) => c === bay && r === row));
+    for (let i = 0; i < (large ? 2 : 1) && free.length; i++) strongboxes.push(...free.splice(Math.floor(pick() * free.length), 1));
+  }
+  const ward = { left, center, base, spans, heights, storey, orcs, barrels, strongboxes, gate,
     style: 'keep', ...architecture, pattern: integer(0, 30000) };
   if (version >= 3) {
     const postRandom = seededRandom(seed ^ 0x3ca4d97);
@@ -972,6 +982,10 @@ export class FortressSimulation {
         { density: 0.0017, chamfer: { radius: 3 } },
       );
     }
+    for (const [c, row] of level.strongboxes) {
+      this.add('strongbox', 'strongbox', (columns[c] + columns[c + 1]) / 2, level.base - row * storey - 9, 26, 18, 'gold',
+        { density: 0.0019 });
+    }
   }
 
   mountTorches() {
@@ -1647,6 +1661,8 @@ export class FortressSimulation {
           (speed > 3.8 || (energy > 3 && (other?.kind === 'block' || other?.kind === 'projectile')))
         ) {
           this.faint(e);
+        } else if (e.kind === 'strongbox' && (energy > 5 || other?.kind === 'projectile')) {
+          this.work.add(e);
         } else if (
           (e.kind === 'barrel' && (energy > 4 || other?.kind === 'projectile')) ||
           (e.blast && !this.remoteBombs.has(e))
@@ -1829,11 +1845,20 @@ export class FortressSimulation {
   resolveDamage() {
     for (const e of this.work) {
       if (!this.entities.has(e.id)) continue;
-      if (e.rockHit) this.fractureStone(e);
+      if (e.kind === 'strongbox') this.loot(e);
+      else if (e.rockHit) this.fractureStone(e);
       else if (e.damage >= 1) this.fracture(e);
       else if (e.bend) this.bendGirder(e);
     }
     this.work.clear();
+  }
+
+  // Gold from a broken strongbox pays for part of the siege, in any mode.
+  loot(e) {
+    const gold = this.orcsRemaining ? Math.min(LOOT, this.spent) : 0;
+    this.spent -= gold;
+    Object.assign(this.emit('loot', e, 0.8), { gold, ...e.body.position });
+    this.remove(e);
   }
 
   bendGirder(e) {
@@ -2081,6 +2106,7 @@ export class FortressSimulation {
         this.emit('fracture', e, strength, contact).material = 'stone';
         splitShot(this, e);
       } else if (e.kind === 'orc' && strength > 0.29) this.faint(e);
+      else if (e.kind === 'strongbox' && strength > 0.16) this.work.add(e);
       else if (e.kind === 'barrel' && strength > 0.1)
         e.fuse = Math.min(e.fuse, this.time + 0.1 + 0.18 * (1 - strength));
       else if ((e.blast || e.implosionRadius) && !this.remoteBombs.has(e)) e.fuse = Math.min(e.fuse, this.time + 0.07);

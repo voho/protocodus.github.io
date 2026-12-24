@@ -45,6 +45,7 @@ const cues = {
   scatter: [0.42, 0.1, 3],
   feat: [0.85, 0.5, 3],
   lost: [2.2, 2, 4],
+  loot: [1, 0.15, 3],
   rumble: [1.4, 0.35, 1],
   firework: [1, 0.2, 2],
   clear: [1.3, 0.9, 4],
@@ -442,6 +443,14 @@ function synthesize(sound) {
         for (const [part, volume] of [[1, 0.3], [2, 0.22], [3, 0.13], [4, 0.07], [5, 0.04]]) {
           ring(at, long, volume, hz * part * 0.985, hz * part, 0.028);
         }
+      }
+      break;
+    case 'loot':
+      grit(0, 0.07, 0.8, 500, 3800);
+      for (let i = 0; i < 9; i++) {
+        const at = 0.03 + 0.055 * i + 0.03 * Math.random(), hz = 2300 * variation(0.3);
+        ring(at, 0.32, 0.2 * 0.9 ** i, hz, hz * 1.003);
+        ring(at, 0.2, 0.12 * 0.9 ** i, hz * 1.51);
       }
       break;
     case 'lost':

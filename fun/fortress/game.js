@@ -579,6 +579,7 @@ function showHelp() {
     'Point at a reachable target to send the dotted arc through it. The outlined crew will fire. The two crews reload independently. On touchscreens, a tap aims and fires. ' +
     'Use A or D to choose a crew, ← and → for power, ↑ and ↓ for angle, and Space to fire. ' +
     'The number-row keys select ammunition (1–9 or +ěščřžýáí on a Czech keyboard). Zoom and drag to inspect the keep. On touchscreens, pinch to zoom.</li>' +
+    '<li><b>Look for gold.</b> A strongbox hidden in the rooms gives back 20 gold when it breaks.</li>' +
     '<li><b>Use the terrain and weather.</b> A grazing stone skips off steel and loses speed against timber. ' +
     'Glass shatters around the strike, fallen stone can break again, and overloaded steel bends. ' +
     'Burning timber weakens and can ignite powder barrels. A fallen torch goes out. ' +

@@ -1,7 +1,7 @@
 // The trades of the garrison: shields, wards, fire pots and plate, and the two
 // shots made to answer them.
 import assert from 'node:assert/strict';
-import { FortressSimulation } from '../simulation.js';
+import { FortressSimulation, generateLevel } from '../simulation.js';
 import { WARD_RADIUS } from '../garrison.js';
 
 const field = (garrison, rules = {}) => new FortressSimulation('medium', 5, 4, 'gatehouse',
@@ -86,4 +86,24 @@ assert.ok(net.detonateRemote());
 assert.equal(Array.from(net.projectiles).length, 7);
 assert.equal(net.spent, spent);
 assert.equal(net.detonateRemote(), false);
-console.log('Fortress garrison checks passed: shields, wards, fire pots, frost and Scatter shot.');
+
+// A strongbox pays back part of what was spent, once, and never after the fort falls.
+for (const [size, count] of [['small', 1], ['medium', 1], ['large', 2]])
+  for (const seed of [3, 11, 77]) {
+    const { sections: [keep] } = generateLevel(size, seed);
+    assert.equal(keep.strongboxes.length, count);
+    for (const [bay, row] of keep.strongboxes)
+      assert.ok(![...keep.orcs, ...keep.barrels].some(([c, r]) => c === bay && r === row), 'Each strongbox has a room of its own');
+  }
+assert.equal(generateLevel('large', 11, { version: 3 }).sections[0].strongboxes.length, 0);
+const vault = new FortressSimulation('small', 11);
+const boxes = () => vault.bodies.filter((e) => e.kind === 'strongbox');
+assert.ok(vault.fire('small-bomb', 45, 60));
+const paid = vault.spent;
+const [box] = boxes();
+vault.explode(vault.add('barrel', 'barrel', box.x - 26, box.y, 16, 20, 'powder'));
+const looted = run(vault, 0.1).filter((e) => e.type === 'loot');
+assert.equal(boxes().length, 0);
+assert.deepEqual(looted.map((e) => e.gold), [Math.min(20, paid)]);
+assert.equal(vault.spent, paid - looted[0].gold);
+console.log('Fortress garrison checks passed: shields, wards, fire pots, frost, Scatter shot and strongboxes.');

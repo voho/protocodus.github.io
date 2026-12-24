@@ -142,6 +142,7 @@ export function createFoes() {
   const words = { 2: 'Double', 3: 'Triple', 4: 'Rampage', 5: 'Massacre' };
   function updateCries(events, dt) {
     for (const e of events) {
+      if (e.type === 'loot' && e.gold) cries.push({ text: 'Strongbox!', gold: e.gold, age: 0, x: e.x, y: e.y - 14, count: 2 });
       if (e.type !== 'feat') continue;
       if (e.feat === 'streak') {
         // A growing streak keeps one banner instead of stacking several.

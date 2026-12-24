@@ -557,6 +557,13 @@ export function createEffects() {
       }
       return;
     }
+    if (e.type === 'loot') {
+      for (let i = 0; i < (reduced ? 6 : 30); i++) {
+        const a = -Math.PI * (0.1 + 0.8 * random()), speed = 45 + random() * 105;
+        particle(i % 5 ? 'coin' : 'wood', e.x, e.y, Math.cos(a) * speed, Math.sin(a) * speed, 2.1, 1 + random() * 0.8, i % 5 ? '#ffd45e' : '#8a4b25');
+      }
+      return;
+    }
     if (e.type === 'scatter') {
       for (let i = 0; i < (reduced ? 2 : 9); i++) {
         const a = random() * TAU;
@@ -805,7 +812,7 @@ export function createEffects() {
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.roll += p.spin * dt;
-      if (p.kind === 'stone' || p.kind === 'wood' || p.kind === 'glass' || p.kind === 'spark') {
+      if (p.kind === 'stone' || p.kind === 'wood' || p.kind === 'glass' || p.kind === 'spark' || p.kind === 'coin') {
         p.vy += dt * 165;
         if (p.kind === 'spark') p.vx += wind * dt * 0.7;
         const surface = surfaceY(p.x);
@@ -1226,6 +1233,15 @@ export function createEffects() {
         ctx.globalAlpha = fade(age / 0.16) * (1 - age) * (p.kind === 'rime' ? 0.9 : 0.64);
         const size = p.size * (0.48 + Math.sqrt(age) * 1.05);
         glow(ctx, sprite, p.x, p.y, size, size * 0.86);
+      } else if (p.kind === 'coin') {
+        // A spinning coin is a disc seen ever more or less edge-on.
+        ctx.fillStyle = p.color;
+        ctx.strokeStyle = '#8a5417';
+        ctx.lineWidth = 0.6;
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y, p.size * Math.max(0.2, Math.abs(Math.cos(p.roll + p.age * 14))), p.size, 0, 0, TAU);
+        ctx.fill();
+        ctx.stroke();
       } else if (p.kind === 'halo') {
         ctx.globalAlpha = (1 - age) ** 2 * 0.8;
         glow(ctx, firelight, p.x, p.y, p.size);

@@ -929,6 +929,49 @@ function drawCatapult(ctx, ammo, time, recovery, ready, theme, reduced, contact,
     sprite(ctx, role, 198 - width * 0.5, GROUND - height - hop, width, height);
 }
 
+let strongbox;
+function drawStrongbox(ctx, b, time) {
+  if (!strongbox) {
+    strongbox = document.createElement('canvas');
+    strongbox.width = 156;
+    strongbox.height = 120;
+    const c = strongbox.getContext('2d');
+    c.scale(5, 5);
+    c.translate(15.6, 13.5);
+    c.lineJoin = 'round';
+    c.strokeStyle = '#1c130c';
+    c.lineWidth = 1.6;
+    const wood = c.createLinearGradient(0, -10, 0, 9);
+    wood.addColorStop(0, '#b26a35'); wood.addColorStop(0.45, '#8a4b25'); wood.addColorStop(1, '#5a2e19');
+    const gold = c.createLinearGradient(0, -10, 0, 9);
+    gold.addColorStop(0, '#ffe9a0'); gold.addColorStop(0.5, '#e3a93e'); gold.addColorStop(1, '#a06a20');
+    const lid = new Path2D('M-13 -2V-5Q-13 -10 -8 -10H8Q13 -10 13 -5V-2Z');
+    c.fillStyle = wood;
+    for (const paint of ['stroke', 'fill']) { c[paint](lid); c[paint](new Path2D('M-13 -2H13V9H-13Z')); }
+    c.fillStyle = '#00000038';
+    for (const y of [1.6, 5.2]) c.fillRect(-13, y, 26, 0.7);
+    c.fillStyle = '#ffe2a03d';
+    c.fillRect(-10, -9.2, 20, 1);
+    c.fillStyle = gold;
+    for (const x of [-10.5, 7.5]) c.fillRect(x, -9.6, 3, 18.6);
+    c.fillRect(-13, -2.8, 26, 1.8);
+    c.fillStyle = '#3a2412';
+    c.fillRect(-3.4, -4.1, 6.8, 7);
+    c.fillStyle = gold;
+    c.fillRect(-2.6, -3.3, 5.2, 5.4);
+    c.fillStyle = '#2b1a0c';
+    c.fillRect(-0.6, -1.4, 1.2, 2.4);
+  }
+  ctx.drawImage(strongbox, -15.6, -13.5, 31.2, 24);
+  // A glint every few seconds gives the gold away.
+  const glint = (time * 0.4 + b.id * 0.37) % 1;
+  if (glint > 0.16) return;
+  const size = Math.sin(glint / 0.16 * Math.PI) * 6;
+  ctx.fillStyle = '#fffbe0';
+  polygon(ctx, '#fffbe0', [7, -6 - size, 7 + size * 0.18, -6 - size * 0.18, 7 + size, -6, 7 + size * 0.18, -6 + size * 0.18,
+    7, -6 + size, 7 - size * 0.18, -6 + size * 0.18, 7 - size, -6, 7 - size * 0.18, -6 - size * 0.18]);
+}
+
 function prepareTrajectory(ctx, points, targetX) {
   if (points.length < 2) return null;
   const start = points[0], path = new Path2D();
@@ -1301,7 +1344,7 @@ export function createRenderer(canvas) {
 
       if (b.kind === 'orc' && b.body.speed < 0.6 && Math.abs(b.angle) < 0.4) {
         ctx.drawImage(state.contactShadow, -b.width * 0.76, b.rig ? 16.7 : b.height * 0.39, b.width * 1.7, b.height * 0.24);
-      } else if (b.kind === 'barrel' && b.body.speed < 0.4 && Math.abs(b.angle) < 0.4) {
+      } else if ((b.kind === 'barrel' || b.kind === 'strongbox') && b.body.speed < 0.4 && Math.abs(b.angle) < 0.4) {
         ctx.drawImage(
           state.contactShadow,
           -b.width * 0.62,
@@ -1314,6 +1357,7 @@ export function createRenderer(canvas) {
         sim.level.sections?.[0]?.center ?? WIDTH / 2);
       else if (b.kind === 'barrel')
         sprite(ctx, 'keg', -b.width * 0.53, -b.height * 0.69, b.width * 1.06, b.height * 1.19);
+      else if (b.kind === 'strongbox') drawStrongbox(ctx, b, reducedMotion ? 0 : ambientTime);
       else if (b.kind === 'torch') drawTorch(ctx, b);
       else if (b.kind === 'projectile' && !b.vertices) drawAmmo(ctx, b.material, b.radius || b.width / 2, ambientTime, true);
       else if (b.kind === 'fragment' || b.detail === 'split-shot') drawFragment(ctx, b, pieceStamp(b));
