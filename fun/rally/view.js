@@ -46,11 +46,13 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     condition = options.condition ?? CONDITIONS[0],
     carId;
   let contextVersion = 0;
+  const inFlight = [];
   function discardContextAllocations() {
     // After a loss Three builds a new WebGL cache. Detach the old cache's
     // dispose listeners while its handles are already invalid, keeping the
     // geometry arrays and decoded images available to the replacement cache.
     contextVersion++;
+    inFlight.length = 0;
     post?.invalidate();
     const geometries = new Set();
     const materials = new Set();
@@ -683,6 +685,14 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       lastSceneStats.calls = renderer.info.render.calls;
       lastSceneStats.triangles = renderer.info.render.triangles;
     }
+    const fence = inFlight.length < 3 && gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (fence) inFlight.push(fence);
+  }
+  // Three frames may wait for the graphics card. Not every browser stops a slow
+  // one from collecting more, and then the car answers the wheel seconds late.
+  function busy() {
+    while (inFlight.length && gl.clientWaitSync(inFlight[0], 0, 0) !== gl.TIMEOUT_EXPIRED) gl.deleteSync(inFlight.shift());
+    return inFlight.length > 2;
   }
   async function prepareSectorViews(signal, onProgress) {
     // compile() covers colour programs. The shadow renderer selects its own
@@ -768,6 +778,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
   }
   return {
     draw,
+    busy,
     drawGrid(state) {
       // The car sits still during the countdown. Keep the prepared frame
       // until the camera or canvas changes, leaving these refreshes idle.
