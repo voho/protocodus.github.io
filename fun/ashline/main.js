@@ -408,7 +408,7 @@ function updateCatalog(selected = selectedProducers()) {
     if (game.teams[0].credits < def.cost) reason ||= 'Insufficient credits';
     const previousReason = button.dataset.reason;
     button.dataset.reason = reason;
-    button.querySelector('.card-meta').textContent = reason || cardMeta(def);
+    button.querySelector('.card-meta').textContent = reason === 'Insufficient credits' ? `${fmt(Math.ceil(def.cost - game.teams[0].credits))} short` : reason || cardMeta(def);
     button.setAttribute('aria-label', `${activeTab === 'build' ? 'Construct' : 'Recruit'} ${def.name}, ${def.cost} credits${reason ? `, ${reason}` : ''}`);
     button.disabled = !launched || paused || game.status !== 'playing' || Boolean(reason);
     // The floating tooltip replaces the browser's title text unless tooltips are switched off.
