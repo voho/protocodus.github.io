@@ -269,6 +269,9 @@ async function checkTouchDrive() {
   await page.waitForFunction(() => Number(document.querySelector('#speed').textContent) > 12, null, { timeout: 45000 });
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [gas, left] });
   await page.waitForFunction(() => document.querySelectorAll('[data-drive].active').length === 2);
+  const right = await point(2, 'right');
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [gas, right] });
+  await page.waitForFunction(() => document.querySelector('[data-drive="right"].active') && !document.querySelector('[data-drive="left"].active'));
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await page.waitForFunction(() => !document.querySelector('[data-drive].active'));
   await page.locator('#pause').tap();

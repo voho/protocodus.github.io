@@ -2692,7 +2692,7 @@ kbd {
       -webkit-tap-highlight-color: transparent;
     }
   .touch-controls .steering button {
-      width: clamp(45px, 7.5vw, 64px);
+      width: clamp(58px, 11vw, 88px);
     }
   .steering svg {
       width: 23px;
@@ -2823,9 +2823,6 @@ kbd {
   .touch-controls button {
       height: 49px;
       min-width: 48px;
-    }
-  .touch-controls .steering button {
-      width: 51px;
     }
   .touch-controls .gas {
       min-width: 58px;

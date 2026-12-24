@@ -101,6 +101,8 @@ export async function startRace({
   const held = new Set(),
     touches = new Map(),
     input = { throttle: 0, brake: 0, steer: 0, handbrake: 0 };
+  // How far a thumb on the steering buttons turns the wheel.
+  let reach = 1;
   let keySteer = 0, shift = 0, shiftHeld = false;
   let aid;
   // Metres flown since the car last touched the road.
@@ -131,6 +133,7 @@ export async function startRace({
   function clear() {
     held.clear();
     touches.clear();
+    reach = 1;
     document.querySelectorAll('[data-drive]').forEach((b) => b.classList.remove('active'));
     keySteer = 0;
     Object.assign(input, { throttle: 0, brake: 0, steer: 0, handbrake: 0 });
@@ -426,7 +429,7 @@ export async function startRace({
       return false;
     };
     const analog = pad?.axes[0] || 0;
-    const digitalTarget = Number(down('right')) - Number(down('left'));
+    const digitalTarget = (Number(down('right')) - Number(down('left'))) * reach;
     const speedFactor = clamp((Math.abs(state.speed) - 6) / 20, 0, 1);
     const reversingOrCenter = digitalTarget === 0 || keySteer * digitalTarget < 0;
     const rampRate = reversingOrCenter ? 14.0 : 8.5 - 3.3 * speedFactor;
@@ -751,17 +754,33 @@ export async function startRace({
     showCameraToast(view.changeCamera());
     canvas.focus();
   });
+  const showTouches = () => document.querySelectorAll('[data-drive]').forEach((b) =>
+    b.classList.toggle('active', [...touches.values()].includes(b.dataset.drive)));
   document.querySelectorAll('[data-drive]').forEach((b) => {
     on(b, 'pointerdown', (e) => {
       e.preventDefault();
       sound.unlockOnInput();
       b.setPointerCapture(e.pointerId);
       touches.set(e.pointerId, b.dataset.drive);
-      b.classList.add('active');
+      showTouches();
+      slide(e);
     });
+    // The wheel turns fully from the middle of a button outwards, less towards
+    // the gap between the two, and the thumb may cross over.
+    const steering = b.closest('.steering');
+    function slide(e) {
+      if (!steering || !touches.has(e.pointerId)) return;
+      const box = steering.getBoundingClientRect();
+      const turn = clamp((e.clientX - box.left - box.width / 2) / (box.width / 4), -1, 1);
+      reach = Math.abs(turn);
+      touches.set(e.pointerId, turn < 0 ? 'left' : 'right');
+      showTouches();
+    }
+    on(b, 'pointermove', slide);
     const release = (e) => {
       touches.delete(e.pointerId);
-      if (![...touches.values()].includes(b.dataset.drive)) b.classList.remove('active');
+      if (steering) reach = 1;
+      showTouches();
     };
     on(b, 'pointerup', release);
     on(b, 'pointercancel', release);

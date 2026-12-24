@@ -738,6 +738,7 @@ const loadTips = [
   'Tip: Tap Handbrake (Space) on hairpins to rotate the nose cleanly around the apex.',
   'Tip: Press C to switch between the chase, cockpit, bonnet and bumper cameras · M mutes audio.',
   'Tip: Too fast for the corners? Turn on help with braking under Controls.',
+  'Tip: The finish report names your weakest sector. One button starts it on its own, with the ghost beside you.',
   'Tip: Watch the replay after the finish. Press P there to stop and take a picture.',
   'Tip: Water and ice lie where the springs cross the road in the woods. Cross them with the wheel straight.',
 ];
