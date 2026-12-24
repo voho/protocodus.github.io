@@ -447,3 +447,43 @@ dialog:focus-visible, .map-card:focus-visible { outline: none; }
 .found .sticker { --size: 176px; animation: stick 520ms var(--ease) backwards; }
 @keyframes stick { from { transform: rotate(28deg) scale(1.9); opacity: 0; } }
 @keyframes found { 0%, 82% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -60px); } }
+
+/* ---------- the calendar of daily boards ---------- */
+.calendar-card { width: min(94vw, 480px); padding: 18px 20px 20px; }
+.calendar-head { display: flex; align-items: center; gap: 8px; }
+.calendar-head form { display: contents; }
+.card .calendar-head h2 { flex: 1; margin: 0; font-size: 1.35rem; text-align: center; }
+.icon-btn:disabled { opacity: 0.35; cursor: default; }
+.days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; margin-top: 14px; }
+.weekday { color: var(--muted); font-size: 0.8rem; text-align: center; }
+.day { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 46px; border: 2px solid transparent; border-radius: 12px; background: rgba(255, 255, 255, 0.09); font-variant-numeric: tabular-nums; }
+.day:not(:disabled):hover { background: rgba(255, 255, 255, 0.18); }
+.day:disabled { opacity: 0.35; cursor: default; }
+.day[aria-current] { border-color: var(--accent); }
+.day.full { background: linear-gradient(160deg, #ffe48a, #f5a81c); color: #4a2c00; }
+.day-dots { display: flex; align-items: center; gap: 3px; }
+.day-dots i { width: 7px; height: 7px; border-radius: 50%; background: rgba(255, 255, 255, 0.16); }
+.day-dots .zipper.on { background: #c8f24a; }
+.day-dots .patcher.on { background: #ff8fc8; }
+.day-dots .nester.on { background: #6fd6ff; }
+.day-dots .slider.on { background: #ff7a5c; }
+.day.full i.on { background: #7a4a00; }
+.card .legend { flex-wrap: wrap; justify-content: center; gap: 5px; margin-top: 12px; font-size: 0.85rem; }
+.legend i:not(:first-child) { margin-left: 8px; }
+.calendar-card .card-actions { margin-top: 12px; }
+.calendar-card .btn { flex: 1; }
+@media (max-width: 420px) {
+  .calendar-card { padding: 14px 12px; }
+  .calendar-head { gap: 4px; }
+  .card .calendar-head h2 { font-size: 1.15rem; }
+  .days { gap: 4px; }
+  .day .day-dots { gap: 2px; }
+  .day .day-dots i { width: 6px; height: 6px; }
+}
+@media (max-height: 520px) {
+  .calendar-card { width: min(94vw, 600px); padding: 10px 16px 12px; max-height: 96vh; }
+  .calendar-card .days { gap: 3px; margin-top: 6px; }
+  .calendar-card .day { flex-direction: row; min-height: 32px; }
+  .calendar-card .legend, .calendar-card .card-actions { margin-top: 7px; }
+  .calendar-card .btn { min-height: 40px; }
+}

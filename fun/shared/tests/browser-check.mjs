@@ -210,6 +210,11 @@ for (const name of engines) {
           await page.waitForFunction(() => location.hash === '#jungle-1' && document.body.dataset.world === 'jungle');
           await checkBounds(page, 4);
           if (screenshotDirectory) await page.screenshot({ path: join(screenshotDirectory, `${name}-${game}-${surface.name}.png`) });
+          // The calendar fits the screen and opens today's board.
+          await page.locator('[data-action="daily"]').click();
+          assert.ok(await page.locator('.calendar-card').evaluate((card) => card.scrollHeight <= card.clientHeight + 1 && card.scrollWidth <= card.clientWidth + 1), 'the calendar needs no scrolling');
+          await page.locator('.day[aria-current]').click();
+          await page.waitForFunction(() => /^#hard-day\d{8}$/.test(location.hash));
           {
             // The workshop: something is drawn, then the board it makes is played.
             await page.locator('[data-action="map"]').click();

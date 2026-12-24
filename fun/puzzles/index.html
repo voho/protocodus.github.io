@@ -230,6 +230,20 @@
     </div>
   </dialog>
 
+  <dialog data-dialog="calendar" aria-labelledby="calendar-title">
+    <div class="card calendar-card">
+      <header class="calendar-head">
+        <button type="button" class="icon-btn" data-month="-1" aria-label="The month before" data-analytics-cta="calendar_earlier" data-analytics-action="calendar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button>
+        <h2 id="calendar-title">Daily puzzles</h2>
+        <button type="button" class="icon-btn" data-month="1" aria-label="The month after" data-analytics-cta="calendar_later" data-analytics-action="calendar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></button>
+        <form method="dialog"><button type="submit" class="icon-btn" aria-label="Close the calendar" data-analytics-cta="calendar_close" data-analytics-action="close_calendar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></form>
+      </header>
+      <div class="days" data-days></div>
+      <p class="day-dots legend"><i class="zipper on"></i>Zipper <i class="patcher on"></i>Patcher <i class="nester on"></i>Nester <i class="slider on"></i>Slider</p>
+      <div class="card-actions"><button type="button" class="btn btn-primary" data-today data-analytics-cta="calendar_today" data-analytics-action="daily">Play today’s puzzle</button></div>
+    </div>
+  </dialog>
+
   <dialog data-dialog="album" aria-labelledby="album-title">
     <div class="card map-card">
       <header class="map-head">

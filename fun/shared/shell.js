@@ -2,6 +2,7 @@
    board kept for next time and a clock that counts play time. */
 import { randomSeed } from './rng.js';
 import { THEMES, dailySeed, hourOf } from './themes.js';
+import { createCalendar, dayOf, recordDay } from './calendar.js';
 import { WORLDS, LEVELS_PER_WORLD, GOLDEN, TO_OPEN_NEXT, createJourney } from './journey.js';
 import { createMap } from './map.js';
 import { createAlbum, picture, STICKERS, GAMES } from './album.js';
@@ -101,7 +102,7 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo,
     seed = nextSeed;
     level = own = null;
     if (!rush) store('difficulty', difficulty);
-    open(`#${difficulty}-${seed}`, rush ? `${rush.score} solved` : seed === dailySeed() ? 'Today' : seed);
+    open(`#${difficulty}-${seed}`, rush ? `${rush.score} solved` : seed === dailySeed() ? 'Today' : dayOf(seed)?.toLocaleDateString('en', { day: 'numeric', month: 'short' }) || seed);
   }
   function loadLevel(world, index) {
     rush = own = null;
@@ -396,6 +397,7 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo,
         if (assisted) note = `${name} · ${hinted}. Best without hints: ${previous ? format(previous) : '—'}.`;
         else if (record) note = `${name} · a new best time${previous ? `, down from ${format(previous)}` : ''}!`;
         else note = `${name} · best ${format(previous)}.`;
+        if (dayOf(seed)) recordDay(storageKey, seed);
         if (seed === dailySeed()) {
           const run = countDaily(), left = tickDaily();
           // On to the daily board of the next puzzle along the tabs.
@@ -427,7 +429,9 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo,
     loadOwn(own?.code || read('own') || String(WORLDS.indexOf(document.body.dataset.world)), true);
     focusBoard();
   });
-  dailyButton?.addEventListener('click', () => { load(difficulty, dailySeed()); focusBoard(); showToast('Today’s puzzle. A fresh challenge every day.'); });
+  const calendar = createCalendar({ dialog: $('[data-dialog="calendar"]'), onPick: (day) => { load(difficulty, day); focusBoard(); } });
+  dailyButton?.addEventListener('click', () => { pauseClock(); calendar.open(); });
+  $('[data-dialog="calendar"]').addEventListener('close', () => { resumeClock(); focusBoard(); });
   rushButton?.addEventListener('click', () => { startRush(); focusBoard(); });
   $('[data-action="reset"]').addEventListener('click', () => { onReset(); focusBoard(); });
   hintButton.addEventListener('click', () => { onHint(); focusBoard(); });
