@@ -3,7 +3,7 @@
 import { CELL, MATERIALS, ROCK } from './physics.js';
 import { isOld, jointAllowed } from './mission.js';
 import { DEPTH, LANE, beamWidth, jointRadius, stressColor, drawMember, drawFarSide, drawNearSide } from './structure.js';
-import { drawBackdrop, drawAmbient, drawWeather, drawGround, drawWater } from './scenery.js';
+import { drawBackdrop, drawAmbient, drawWeather, drawGround, drawWater, prepareGround } from './scenery.js';
 import { drawVehicle, drawVehicleShadow, drawLamps } from './vehicles.js';
 import { drawEffects } from './effects.js';
 import { drawBoat, drawTallShip, drawPeople, gatherPeople } from './people.js';
@@ -338,23 +338,32 @@ function restingSky(ctx, base, { screen, scenery, theme }) {
   return canvas;
 }
 
+/* One step towards painting `screen` before the camera gets there. */
+export function prepareView(ctx, base, screen, { mission, scenery, theme }) {
+  screen.pixels = ctx.getTransform().a;
+  const painted = prepareGround(ctx, screen, mission, scenery, theme) ?? (screen !== base && restingSky(ctx, base, { screen, scenery, theme }));
+  // A canvas does its painting when it is first copied, so copy a pixel now.
+  if (painted) proof.drawImage(painted, 0, 0, 1, 1, 0, 0, 1, 1);
+}
+const proof = document.createElement('canvas').getContext('2d');
+
 export function draw(ctx, labelCtx, state) {
-  const { view, time, theme, live } = state;
+  const { view, time, theme, live, moving } = state;
   const base = state.base ?? view;
   base.pixels = view.pixels = ctx.getTransform().a;
   labelCtx.clearRect(0, 0, view.width, view.height);
   ctx.save();
-  if (live) ctx.imageSmoothingQuality = 'low';
+  if (moving) ctx.imageSmoothingQuality = 'medium';
   const placed = state.screen && state.screen !== base;
-  if (placed && !live) ctx.drawImage(restingSky(ctx, base, state), 0, 0, view.width, view.height);
+  if (placed && !moving) ctx.drawImage(restingSky(ctx, base, state), 0, 0, view.width, view.height);
   if (placed) placeSky(ctx, base, state.screen, state.scenery.backdropFloor);
-  if (!placed || live) drawBackdrop(ctx, base, state.scenery, theme);
+  if (!placed || moving) drawBackdrop(ctx, base, state.scenery, theme);
   drawAmbient(ctx, base, state.scenery, theme, time);
   if (state.celebration?.launch > 0) drawLaunch(ctx, base, state.celebration.launch);
   if (state.bolt) drawLightning(ctx, base, state.bolt);
   ctx.restore();
   ctx.save();
-  if (live) ctx.imageSmoothingQuality = 'low';
+  if (moving) ctx.imageSmoothingQuality = 'medium';
   labelCtx.save();
   if (live) for (const c of [ctx, labelCtx]) c.transform(live.a, 0, 0, live.a, live.x, live.y);
   drawValley(ctx, labelCtx, state);
