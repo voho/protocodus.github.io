@@ -127,6 +127,7 @@ export async function checkCelebration(page) {
     await game.waitForFunction((edge) => bridger.view.wx(bridger.view.width) > edge + 4, oldEdge);
     const departure = await game.evaluateHandle(async () => {
       const { drawVehicle } = await import('./js/render.js');
+      const { DEPTH, LANE } = await import('./js/structure.js');
       const dialog = document.querySelector('[data-dialog="win"]');
       const canvas = document.createElement('canvas');
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
@@ -135,6 +136,8 @@ export async function checkCelebration(page) {
         canvas.width = view.width; canvas.height = view.height;
         ctx.imageSmoothingQuality = 'high';
         const { id, def, axles } = sim.car;
+        // The lane runs between the two sides of the bridge.
+        ctx.setTransform(1, 0, 0, 1, DEPTH.x * LANE * view.scale, -DEPTH.y * LANE * view.scale);
         drawVehicle(ctx, view, { id, def, axles });
         const rgba = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
         const stage = compareWithStage && document.querySelector('#stage').getContext('2d')
