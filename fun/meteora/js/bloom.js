@@ -104,7 +104,7 @@ uniform sampler2D tBloom;
 uniform sampler2D tRays;
 uniform float uStrength;
 uniform vec3 uRayGain;
-uniform vec4 uShock[4];   // centre, radius (in screen heights), strength
+uniform vec4 uShock[4];   // centre, radius (in screen heights), strength (below 0: drawn inward)
 uniform float uAspect;
 uniform float uBurn;
 uniform float uLamp;
@@ -114,7 +114,7 @@ varying vec2 vUv;
 void main() {
   vec2 uv = vUv, wide = vec2(uAspect, 1.0);
   for (int i = 0; i < 4; i++) {
-    if (uShock[i].w <= 0.0) continue;
+    if (uShock[i].w == 0.0) continue;
     vec2 off = (vUv - uShock[i].xy) * wide;
     float far = length(off), band = (far - uShock[i].z) / (0.03 + 0.18 * uShock[i].z);
     uv -= off / max(far, 1e-3) / wide * uShock[i].w * exp(-band * band) * -band;

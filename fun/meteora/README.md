@@ -116,7 +116,8 @@ with X and Y it picks the next subsystem and nav point, with the d-pad it
 moves the power. In the menus the d-pad moves between
 the buttons, A presses and B goes back.
 
-Settings hold the mouse sensitivity, the field of view, the steering
+Settings hold the mouse sensitivity, the field of view, the HUD's size, the
+gamepad's rumble, the steering
 style — **Direct** (the crosshair drifts back to the centre when the mouse
 rests, so the ship settles by itself) or **Stick** (the crosshair stays
 where you leave it) — inverted pitch, the effects, music and radio-voice
@@ -218,7 +219,9 @@ drive ring to earn their escape bonus.
   toward the target).
 - **Ordnance:** Hornet (homing missile, locks on anything), Swarm pod (four
   rockets at once, for fighters and bombers), Lance torpedo (heavy bank
-  only; locks on large ships and their subsystems, can be shot down).
+  only; locks on large ships and their subsystems, can be shot down),
+  Undertow charge (heavy bank only; `js/vortex.js`: drags every fighter near
+  it into a knot for three seconds, then blows).
 - **Reactors:** Hearth (standard), Forge (faster guns and a longer burn,
   weaker shields, louder), Aegis (much stronger shields, slower guns), Hush
   (less than half the signature, quieter still with the guns cold).

@@ -116,6 +116,13 @@ export const SECONDARIES = {
     accel: 70, maxSpeed: 260, maxLateral: 45, navGain: 3, life: 22, damage: 900, blast: 70, fuse: 0,
     radius: 1.2, hp: 30, pierce: 1, rockMul: 2, push: 2e6, torpedo: true,
   }),
+  undertow: ordnance({
+    name: 'Undertow charge', short: 'Undertow', units: 4, heavy: true,
+    blurb: 'A fold anchor\'s heart in a warhead. Drags every fighter near it into a knot for three seconds, then blows. Keep your distance.',
+    lockTime: 0.9, accel: 170, maxSpeed: 480, maxLateral: 220, life: 4, damage: 20, blast: 30, fuse: 30, pierce: 0.2, push: 1e5,
+    // What goes off when the fold lets go (vortex.js).
+    collapse: { damage: 190, blast: 170, push: 9e5, shieldMul: 1, hullMul: 1, rockMul: 2, pierce: 0.4 },
+  }),
   barb: ordnance({
     name: 'Barb missile', short: 'Barb', units: 1, harrow: true,
     lockTime: 1.2, accel: 180, maxSpeed: 560, maxLateral: 260, navGain: 3.5, life: 7, damage: 45, blast: 22, fuse: 10, pierce: 0.2,
@@ -128,7 +135,7 @@ export const SECONDARIES = {
     radius: 1.2, hitRadius: 2.5, hp: 30, pierce: 1, push: 1.2e6, torpedo: true, harrow: true,
   }),
 };
-export const PLAYER_SECONDARIES = ['hornet', 'swarm', 'lance'];
+export const PLAYER_SECONDARIES = ['hornet', 'swarm', 'lance', 'undertow'];
 
 export const REACTORS = {
   hearth: { name: 'Hearth', type: 'Standard', blurb: 'The reactor every Watch hull leaves the yard with.', shield: 1, regen: 1, cool: 1, boost: 1, signature: 1 },
@@ -201,7 +208,7 @@ export function ratings(loadout) {
   const s = buildStats(loadout);
   const g = s.gun;
   const dps = g.rate * g.damage * (g.pellets ?? 1);
-  const ord = s.banks.reduce((n, b) => n + b.count * (SECONDARIES[b.weapon].damage * (SECONDARIES[b.weapon].salvo ?? 1)), 0);
+  const ord = s.banks.reduce((n, b) => n + b.count * ((SECONDARIES[b.weapon].collapse ?? SECONDARIES[b.weapon]).damage * (SECONDARIES[b.weapon].salvo ?? 1)), 0);
   return {
     speed: s.flight.fa.forwardSpeed / 260,
     agility: (s.flight.rate[0] + s.flight.rate[1]) / 4.6,

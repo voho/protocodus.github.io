@@ -24,7 +24,7 @@ import { PROLOGUE, CODEX, HINTS, CASE_FILE } from './story.js';
 const KEY = 'meteora.settings';
 const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 export const DEFAULT_SETTINGS = Object.freeze({
-  volume: 0.8, music: 0.7, invertPitch: false, vibration: !reducedMotion, sensitivity: 1.6, steering: 'direct',
+  volume: 0.8, music: 0.7, hudSize: 1, invertPitch: false, vibration: !reducedMotion, sensitivity: 1.6, steering: 'direct',
   bloom: true, shadows: true, voices: 0.9, cutaways: true, fov: 70, quality: 'sharp',
 });
 
@@ -154,6 +154,7 @@ export function createScreens(root, settings, handlers) {
           range('voices', 'Radio voices', 0, 1, 0.05, v => (v > 0 ? `${Math.round(v * 100)}%` : 'Off'))),
         group('Picture',
           range('fov', 'Field of view', 60, 100, 1, v => `${Math.round(v)}°`),
+          range('hudSize', 'HUD size', 0.8, 1.4, 0.05, v => `${Math.round(v * 100)}%`),
           choose('quality', 'Render quality', [
             ['sharp', 'Sharp', 'Up to 1.5× pixels, lowered when frames run late'],
             ['balanced', 'Balanced', 'Up to the screen\'s own pixels'],
@@ -168,6 +169,7 @@ export function createScreens(root, settings, handlers) {
             ['direct', 'Direct', 'The ship follows the mouse'],
             ['stick', 'Stick', 'The cursor stays where you leave it'],
           ], 'direct'),
+          toggle('rumble', 'Gamepad rumble', 'The pad shakes with hits, blasts and the afterburner', v => v !== false),
           toggle('invertPitch', 'Invert up / down', 'Mouse up pitches the nose down')),
       );
       // Keys: click one, then press the key it should be. A key already in
@@ -442,7 +444,7 @@ export function createScreens(root, settings, handlers) {
       banks.textContent = '';
       CLASSES[L.hull].banks.forEach((bank, i) => {
         banks.append(el(doc, 'h3', { class: 'section', text: `Bank ${i + 1}${bank.heavy ? ' · heavy' : ''}` }));
-        const row = el(doc, 'div', { class: 'choices' });
+        const row = el(doc, 'div', { class: 'choices two' });
         for (const k of PLAYER_SECONDARIES) {
           const n = bankCount(bank, k);
           const s = SECONDARIES[k];
@@ -595,7 +597,10 @@ export function createScreens(root, settings, handlers) {
       // After a loss the main button already retries; a second "Replay" would
       // do the same thing.
       const replay = $('[data-screen="debrief"] [data-action="replay"]');
-      if (replay) replay.hidden = !res.won && !survival;
+      if (replay) replay.hidden = !res.won;
+      const share = $('[data-debrief-share]');
+      share.hidden = !survival; share.textContent = 'Copy result';
+      if (survival) share.dataset.text = `Meteora · ${survival.title ?? 'Survival'}${survival.day ? ` · ${survival.day}` : ''}\nWave ${survival.wave} · ${survival.score.toLocaleString('en')} points · ${res.stats.killCount} kills`;
       const next = $('[data-debrief-next]');
       next.innerHTML = survival ? 'Fly again <span aria-hidden="true">↻</span>'
         : res.won && mission?.training ? (progress.won.includes(MISSIONS[0].id) ? 'Back to the menu <span aria-hidden="true">→</span>' : 'Mission 1 <span aria-hidden="true">→</span>')
@@ -649,7 +654,7 @@ export function createScreens(root, settings, handlers) {
         const arm = (name, spec, blurb) => el(doc, 'div', { class: 'arm' }, el(doc, 'h4', { text: name }), el(doc, 'p', { class: 'spec', text: spec }), el(doc, 'p', { text: blurb }));
         const section = (title, cards) => { body.append(el(doc, 'h3', { class: 'section', text: title }), el(doc, 'div', { class: 'arms' }, cards)); };
         section('Guns', Object.values(PRIMARIES).map(p => arm(p.name, `${p.pellets ? `${p.pellets} × ` : ''}${p.damage} damage · ${p.rate}/s · ${p.speed} m/s`, p.blurb)));
-        section('Ordnance', PLAYER_SECONDARIES.map(k => SECONDARIES[k]).map(s => arm(s.name, `${s.damage}${s.salvo ? ` × ${s.salvo}` : ''} damage · lock ${s.lockTime} s`, s.blurb)));
+        section('Ordnance', PLAYER_SECONDARIES.map(k => SECONDARIES[k]).map(s => arm(s.name, `${(s.collapse ?? s).damage}${s.salvo ? ` × ${s.salvo}` : ''} damage · lock ${s.lockTime} s`, s.blurb)));
         section('Reactors', Object.values(REACTORS).map(r => arm(r.name, r.type, r.blurb)));
         body.firstChild.style.marginTop = '0';
       } else if (tab === 'record') {

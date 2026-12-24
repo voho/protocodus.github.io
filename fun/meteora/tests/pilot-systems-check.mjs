@@ -277,4 +277,20 @@ test('a contract kept pays in points and salvage, a broken one costs nothing', (
   assert.deepEqual(outcome('mark'), ['done', true, 2]);
   assert.deepEqual(outcome('other'), ['failed', false, 0]);
 });
+test('an Undertow draws a loose wing together and then blows', () => {
+  const w = open(), p = w.player;
+  const foes = [[-200, 0], [200, 60], [0, -230]].map(([x, y]) => spawn(w, 'thorn', { team: 1, pos: [x, y, -1500] }));
+  for (const e of foes) e.brain = null;
+  const spread = () => Math.max(...foes.map(e => Math.hypot(e.ship.pos[0], e.ship.pos[1], e.ship.pos[2] + 1500)));
+  launchMissile(w.weapons, p, [0, 0, -10], null, { ...SECONDARIES.undertow, life: 0.01 }, { kind: 'undertow' });
+  w.weapons.missiles[0].pos = [0, 0, -1500];
+  const before = spread();
+  fly(w, {}, 2.6);
+  assert.equal(w.vortices.length, 1);
+  assert.ok(spread() < before * 0.7, `${before} to ${spread()}`);
+  assert.ok(foes.every(e => e.hull === e.maxHull));
+  fly(w, {}, 0.6);
+  assert.equal(w.vortices.length, 0);
+  assert.ok(foes.some(e => e.hull < e.maxHull));
+});
 run();

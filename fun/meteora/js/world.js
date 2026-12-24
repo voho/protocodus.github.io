@@ -44,6 +44,7 @@ import { createWell } from './well.js';
 import { LANTERN, charge, fitSystems, popFlares, retune, stepFlares, stepSystems, styleOf } from './pilot-systems.js';
 import { stepSalvage } from './salvage.js';
 import { createStorm, stepStorm } from './storm.js';
+import { openVortices, stepVortices } from './vortex.js';
 import { stepLance } from './lancer.js';
 import { clamp, dot, hypot3, len, normalize, qLookRotation, qRotate, sub } from './vec.js';
 
@@ -184,7 +185,7 @@ export function createWorld({ seed = 1234, storage = null, fieldCfg = FIELD, mis
   const world = {
     seed, storage, fieldCfg, field: null, events: [],
     time: 0, accumulator: 0, timeScale: 1,
-    weapons: null, flares: [], salvage: [], rng: null,
+    weapons: null, flares: [], salvage: [], vortices: [], rng: null,
     entities: [], byId: new Map(), active: [], smalls: [], larges: [], sentries: [],
     player: null, target: null, targetSub: null, nav: null, navs: [],
     score: 0, wave: 0, kills: 0, best: 0, state: 'attract',
@@ -234,7 +235,7 @@ export function resetWorld(world, { mission = world.missionDef, loadout = world.
   world.scratch.aiCtx.well = world.well;
   world.weapons = createWeapons();
   world.flares.length = 0;
-  world.salvage.length = 0;
+  world.salvage.length = 0; world.vortices.length = 0;
   world.draft = null;
   world.entities.length = 0; world.byId.clear(); world.active.length = 0; world.smalls.length = 0; world.larges.length = 0;
   world.sentries.length = 0;
@@ -566,9 +567,10 @@ function playerStep(world, input, dt) {
       bank.count--;
       const locked = world.lock.locked && world.lock.valid && world.lock.targetId === lockable?.id;
       const launchers = hardpoints(p.model).launchers;
-      const salvo = (sw.salvo ?? 1) + (sw.torpedo ? 0 : p.mods.salvo);
+      const salvo = (sw.salvo ?? 1) + (sw.torpedo || sw.collapse ? 0 : p.mods.salvo);
       const spread = sw.spread ?? 4 * Math.PI / 180;
-      const warhead = p.mods.blast === 1 && p.mods.missileDamage === 1 ? sw : { ...sw, blast: sw.blast * p.mods.blast, damage: sw.damage * p.mods.missileDamage };
+      const warhead = { ...sw, blast: sw.blast * p.mods.blast, damage: sw.damage * p.mods.missileDamage };
+      if (sw.collapse) warhead.collapse = { ...sw.collapse, blast: sw.collapse.blast * p.mods.blast, damage: sw.collapse.damage * p.mods.missileDamage };
       for (let k = 0; k < salvo; k++) {
         const launcher = launchers[(world.stats.missilesFired + k) % Math.max(1, launchers.length)]?.pos ?? [0, -1.4, -1.5];
         let dir = null;
@@ -577,7 +579,7 @@ function playerStep(world, input, dt) {
           const a = (k / salvo) * Math.PI * 2;
           dir = fwd.map((f, i) => f + (right[i] * Math.cos(a) + up[i] * Math.sin(a)) * Math.tan(spread));
         }
-        launchMissile(world.weapons, p, launcher, locked ? world.lock.targetId : null, warhead, { subName: locked ? world.lock.subName : null, dir });
+        launchMissile(world.weapons, p, launcher, locked ? world.lock.targetId : null, warhead, { subName: locked ? world.lock.subName : null, dir, kind: bank.weapon });
       }
       world.stats.missilesFired += salvo;
       p.lastFired = world.time;
@@ -938,6 +940,8 @@ export function stepWorld(world, input, dt) {
 
   const before = ev.length;
   stepWeapons(world.weapons, world.scratch.weaponsCtx, dt);
+  openVortices(world, before);
+  if (world.vortices.length) stepVortices(world, dt);
   if (world.flares.length) stepFlares(world, dt);
   if (world.salvage.length) stepSalvage(world, dt);
   if (world.storm) stepStorm(world, dt);

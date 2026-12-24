@@ -68,6 +68,7 @@ import { createTrails } from './trails.js';
 import { createWrecks } from './wrecks.js';
 import { createHaze } from './haze.js';
 import { createPilotFx } from './pilot-fx.js';
+import { VORTEX } from './vortex.js';
 import { createWarmup } from './warmup.js';
 import { createHangar } from './hangar.js';
 import { createPhoto } from './photo.js';
@@ -205,6 +206,10 @@ const screens = createScreens(document, settings, {
     } else launch(currentMission, currentLoadout);
   },
   replay: () => launch(survivalRun ? null : currentMission, currentLoadout),
+  share: button => {
+    navigator.clipboard?.writeText(`${button.dataset.text}\n${location.origin}${location.pathname}`)
+      .then(() => { button.textContent = 'Copied'; }, () => { button.textContent = 'Could not copy'; });
+  },
   debriefHangar: () => openHangar(survivalRun ? null : currentMission),
   menu: () => toMenu(),
 });
@@ -227,6 +232,7 @@ function probeGL() {
 
 const QUALITY_CAP = { sharp: 1.5, balanced: 1, fast: 0.75 };
 function applyGraphics() {
+  hud?.setSize(settings.hudSize ?? 1);
   if (bloom) renderer.setEffects(settings.bloom ? [bloom] : []);
   if (sunLight) { sunLight.castShadow = settings.shadows !== false; fieldRender?.castShadows(sunLight.castShadow); }
   chase?.setFov(settings.fov ?? RENDER.fov);
@@ -332,6 +338,7 @@ async function boot() {
   chase.setObstruction(cameraClearance);
   chase.setFov(settings.fov ?? RENDER.fov);
   hud = createHud(hudCanvas);
+  hud.setSize(settings.hudSize ?? 1);
   targetView = createTargetView(targetCanvas, library, { exposure: EXPOSURE, pause: nextPaint });
   hud.setKeys(keysOf(settings));
   renderer.shadowMap.enabled = true;
@@ -536,10 +543,22 @@ function setLens(dt, flight) {
   L.lamp = flight ? pilotFx.lamp : 0;
   L.hurt += ((flight && p.alive ? Math.max(0, 1 - p.hull / p.maxHull / 0.3) : 0) - L.hurt) * Math.min(1, dt * 3);
   for (let i = shocks.length - 1; i >= 0; i--) if ((shocks[i].age += dt) > shocks[i].life) shocks.splice(i, 1);
+  // An Undertow holds its lens for as long as it is open, before any shock.
+  const lenses = [...world.vortices, ...shocks.slice().reverse()];
   for (let i = 0; i < 4; i++) {
-    const s = shocks[shocks.length - 1 - i], out = L.shocks[i];
+    const s = lenses[i], out = L.shocks[i];
     out.w = 0;
     if (!s) continue;
+    if (s.left !== undefined) {
+      const open = Math.min(1, (VORTEX.life - s.left) / 0.4, s.left / 0.15);
+      onScreen.set(...s.pos);
+      const r = 110 / onScreen.distanceTo(camera.position) / (2 * Math.tan(camera.fov * Math.PI / 360));
+      onScreen.applyMatrix4(camera.matrixWorldInverse);
+      if (onScreen.z > -5 || REDUCED_MOTION) continue;
+      onScreen.applyMatrix4(camera.projectionMatrix);
+      out.set(onScreen.x * 0.5 + 0.5, onScreen.y * 0.5 + 0.5, r, -Math.min(0.12, 0.6 * r) * open);
+      continue;
+    }
     onScreen.set(s.pos[0] + s.vel[0] * s.age, s.pos[1] + s.vel[1] * s.age, s.pos[2] + s.vel[2] * s.age);
     const d = onScreen.distanceTo(camera.position);
     onScreen.applyMatrix4(camera.matrixWorldInverse);
@@ -867,7 +886,7 @@ function showDebrief() {
   let survival = null;
   if (survivalRun && daily) {
     const today = progress.daily?.day === daily.day ? progress.daily.score : 0;
-    survival = { title: `Daily run · ${daily.condition.name}`, wave: world.wave, score: world.score, best: Math.max(today, world.score), newBest: world.score > today, scope: 'today' };
+    survival = { title: `Daily run · ${daily.condition.name}`, wave: world.wave, score: world.score, best: Math.max(today, world.score), newBest: world.score > today, scope: 'today', day: daily.day };
     if (survival.newBest) progress.daily = { day: daily.day, score: world.score, wave: world.wave };
   } else if (survivalRun) {
     const hull = currentLoadout.hull;
@@ -1007,6 +1026,8 @@ function say(message) {
 function jolt(pos, strength, reach) {
   if (!pos) return;
   const d = camera.position.distanceTo(tmpV.set(pos[0], pos[1], pos[2]));
+  const felt = strength / (1 + (d / reach) ** 2);
+  if (settings.rumble !== false) input?.rumble(felt * 0.6, 120 + 160 * Math.min(1, felt));
   kick(shake, strength * (REDUCED_MOTION ? 0.5 : 1) / (1 + (d / reach) ** 2));
 }
 
@@ -1033,6 +1054,8 @@ function handleEvents(events) {
         shock(e.pos, e.vel, e.big ? 1500 : 110, e.big ? 1.6 : 0.55);
         break;
       case 'bigKill': if (!REDUCED_MOTION) slowmo = 1.4; break;
+      case 'vortexOpen': shock(e.pos, null, 200, 0.5); jolt(e.pos, 1.2, 300); break;
+      case 'vortexCollapse': shock(e.pos, null, 520, 0.9); jolt(e.pos, 2, 400); break;
       case 'missileExplode': case 'missileExpire': shock(e.pos, e.vel, e.torpedo ? 260 : 70, e.torpedo ? 0.7 : 0.4); jolt(e.pos, e.torpedo ? 1.6 : 0.9, e.torpedo ? 120 : 60); break;
       case 'flak': jolt(e.pos, 0.5, 40); break;
       case 'rockBreak': if (!e.crumble) jolt(e.pos, 0.05 * e.radius, 30); break;
@@ -1201,6 +1224,7 @@ function tick(dt) {
   entities.sync(world, alpha, step, camera, { hidePlayer: inCockpit });
   const playerObject = entities.view(p.id)?.root ?? null;
   const burning = flight && settings.vibration !== false && p.alive && p.ship.afterburner;
+  if (burning && settings.rumble !== false) input.rumble(0.12, 100);
   amps.rumble += ((burning ? SHAKE.rumble * (1.2 + 1.6 * p.ship.burnRamp) : 0) - amps.rumble) * Math.min(1, step * 6);
   const jolted = shake.impact > 1e-3 || amps.rumble > 1e-3 ? stepShake(shake, amps, step) : null;
   if (wreck && world.state === 'dead') {

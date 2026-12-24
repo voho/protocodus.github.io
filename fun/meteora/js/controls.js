@@ -109,6 +109,8 @@ export function createControlState(settings) {
   const state = {
     // anyPress: some key, button or click went down since the last frame.
     settings, held: new Set(), pressed: new Set(), byCode: new Map(), anyPress: false,
+    // Whether the pad, not the mouse, was the last thing touched.
+    usingPad: false,
     mouse: { left: false, right: false }, cursor: [0, 0], keyboardAiming: false, rollHeld: 0, moved: 0,
     pad: { roll: 0, throttle: 0, fire: false, boost: false, drift: false, aiming: false, prev: [] },
   };
@@ -133,6 +135,7 @@ export function readPad(state, pad) {
   const edge = i => down(i) && !P.prev[i];
   const [lx = 0, ly = 0, rx = 0, ry = 0] = pad.axes;
   const ax = stick(lx), ay = stick(ly);
+  if (ax || ay || pad.buttons.some(b => b.pressed)) state.usingPad = true;
   if (ax || ay) { place(state, ax, ay, true); P.aiming = true; }
   else if (P.aiming) { place(state, 0, 0, true); P.aiming = false; }
   P.roll = stick(rx);

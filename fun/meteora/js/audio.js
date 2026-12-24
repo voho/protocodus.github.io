@@ -264,6 +264,8 @@ export function createAudio(volume = 0.8) {
       case 'decoys': play('flares', e.id === p?.id ? { gain: 0.75 } : { pos: e.pos, gain: 0.8, ref: 90 }); break;
       case 'lanceCharge': play('beamCharge', { pos: e.pos, gain: e.targetId === p?.id ? 0.9 : 0.5, rate: 2.2, ref: 500 }); break;
       case 'graze': play('graze', { pos: e.pos, gain: 0.8, ref: 14 }); break;
+      case 'vortexOpen': play('undertow', { pos: e.pos, gain: 1.1, ref: 380 }); break;
+      case 'vortexCollapse': play('bigExplosion', { pos: e.pos, gain: 0.9, rate: 1.35, ref: 300, echoed: 0.6 }); break;
       case 'stormGather': play('gather', { pos: e.pos, gain: 0.6, ref: 220 }); break;
       case 'stormStrike': play('thunder', { pos: e.pos, gain: 1.1, ref: 420 }); break;
       case 'arc': play('arc', { pos: e.to, gain: 0.7, ref: 70 }); break;

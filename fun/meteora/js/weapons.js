@@ -291,7 +291,7 @@ function explode(ctx, m, point, kind, vel, direct = null) {
   const p = m.p;
   ctx.events.push({
     type: kind, pos: [...point], targetId: direct?.entity.id ?? null, team: m.team, vel: [...vel],
-    weapon: m.kind, torpedo: !!p.torpedo,
+    weapon: m.kind, torpedo: !!p.torpedo, warhead: p.collapse,
   });
   if (direct) {
     // A torpedo's warhead goes off against the plating: the full charge to
@@ -496,7 +496,7 @@ export function stepWeapons(weapons, ctx, dt) {
       // entity, not on the belt: those are large entities, handled above.
       explode(ctx, m, rock.point, 'missileExplode', vel);
     } else if (first.kind === 'fuse') {
-      ctx.events.push({ type: 'missileExplode', pos: [...point], targetId: fused.e.id, team: m.team, vel: [...fused.e.ship.vel], weapon: m.kind, torpedo: !!p.torpedo });
+      ctx.events.push({ type: 'missileExplode', pos: [...point], targetId: fused.e.id, team: m.team, vel: [...fused.e.ship.vel], weapon: m.kind, torpedo: !!p.torpedo, warhead: p.collapse });
       blast(ctx, m, p, point, null);
     } else {
       // A warhead reaches what lies under the plating: the subsystem it was

@@ -544,6 +544,18 @@ function gather(rng) {
     return Math.tanh(f(hum, 500 + 2600 * u, 1.6, 1) * u * u * 1.6) * Math.min(1, (2.2 - t) / 0.03);
   });
 }
+// An Undertow: everything drawn in, faster and faster, over a floor that
+// drops away; it stops dead when the fold lets go.
+function undertow(rng) {
+  const f = svf(), g = svf();
+  let low = 0, beat = 0;
+  return render(2.8, t => {
+    const u = t / 2.8, n = rng.next() * 2 - 1;
+    low += TAU * (74 - 38 * u) / RATE; beat += TAU * (3 + 17 * u * u) / RATE;
+    const air = f(n, 260 + 2300 * u * u, 2.4, 1) * (0.25 + 0.9 * u * u) * (0.7 + 0.3 * Math.sin(beat));
+    return Math.tanh((air + g(Math.sign(Math.sin(low)), 190, 0.8, 0) * 0.9) * 1.3) * rise(t, 0.05) * Math.min(1, (2.8 - t) / 0.1);
+  });
+}
 /* The Lantern opens: air drawn in, a struck fifth that keeps ringing, and
    a sub-bass drop as time gives way. Going out, the same fifth falls. */
 function lanternLit(rng) {
@@ -644,6 +656,7 @@ const BANK = {
   arc: [2, arc],
   thunder: [2, thunder],
   gather: [1, gather],
+  undertow: [1, undertow],
   lanternLit: [1, lanternLit],
   lanternOut: [1, lanternOut],
   lanternReady: [1, lanternReady],

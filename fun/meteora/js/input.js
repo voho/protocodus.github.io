@@ -71,6 +71,7 @@ export function createInput(canvas, state, { isFlying, onPause, onResume }, env 
 
   doc.addEventListener('mousemove', e => {
     if (!isFlying()) return;
+    state.usingPad = false;
     const rect = canvas.getBoundingClientRect();
     const hw = rect.width / 2 || 1, hh = rect.height / 2 || 1;
     // Locked or not, the drawn aim cursor tracks the mouse pixel for pixel.
@@ -93,7 +94,7 @@ export function createInput(canvas, state, { isFlying, onPause, onResume }, env 
     const pads = [...(env.navigator?.getGamepads?.() ?? [])].filter(p => p?.connected);
     return pads.find(p => p.mapping === 'standard') ?? pads[0] ?? null;
   };
-  let menuPrev = [];
+  let menuPrev = [], shaking = 0, shakeUntil = 0;
   const focusables = () => [...doc.querySelectorAll('.screen.on button, .screen.on select, .screen.on input')]
     .filter(e => !e.disabled && !e.hidden && e.offsetParent !== null);
   const focusStep = dir => {
@@ -116,6 +117,14 @@ export function createInput(canvas, state, { isFlying, onPause, onResume }, env 
     engage,
     locked,
     get mode() { return mode; },
+    /* Shake the pad, 0 to 1, for `ms` — unless it is busy with something
+       stronger, or the pilot flies with the mouse. */
+    rumble(strength, ms) {
+      const now = performance.now();
+      if (!state.usingPad || strength < 0.04 || (now < shakeUntil && strength < shaking)) return;
+      shaking = strength; shakeUntil = now + ms;
+      firstPad()?.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: Math.min(1, strength), weakMagnitude: Math.min(1, strength * 0.7) })?.catch?.(() => {});
+    },
     release() { if (locked()) doc.exitPointerLock(); },
     pollPad() {
       const pad = firstPad();

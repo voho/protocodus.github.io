@@ -7,6 +7,7 @@ import { FLARES } from './pilot-systems.js';
 import { LIFE, SALVAGE } from './salvage.js';
 import { LANCE } from './lancer.js';
 import { STORM } from './storm.js';
+import { VORTEX } from './vortex.js';
 
 const ARC_LIFE = 0.28, JOINTS = 9;
 
@@ -32,6 +33,20 @@ export function createPilotFx(glow) {
       x = nx; y = ny; z = nz;
     }
     glow.add(b[0], b[1], b[2], 14 * k, 0.4, 0.7, 1, 4 * k);
+  }
+
+  // An open Undertow: streaks winding down into a bright throat.
+  function whirl(v, time) {
+    const open = Math.min(1, (VORTEX.life - v.left) / 0.4), [x, y, z] = v.pos;
+    for (let i = 0; i < 90; i++) {
+      const u = (time * (0.55 + 0.25 * (i % 5) / 5) + i * 0.618) % 1, r = (14 + 190 * (1 - u) ** 1.6) * open, a = i * 2.4 + 9 * u + time * 2;
+      // A disk, a little thick, tipped toward whoever looks.
+      const c = Math.cos(a), s = Math.sin(a), lift = Math.sin(i * 7.1) * 0.16 * r, k = Math.min(1, u * 4) * (0.35 + u);
+      const px = c * r, py = lift + s * r * 0.45, pz = s * r * 0.9, tx = -s, ty = c * 0.45, tz = c * 0.9, l = Math.hypot(tx, ty, tz);
+      glow.add(x + px, y + py, z + pz, 0.7 + 1.1 * (1 - u), 0.55 + 0.45 * u, 0.4 + 0.35 * u, 1, 1.5 * k, tx / l, ty / l, tz / l, 6 + 26 * (1 - u));
+    }
+    glow.add(x, y, z, 26 * open, 0.55, 0.45, 1, 0.8);
+    glow.add(x, y, z, (5 + 7 * (1 - v.left / VORTEX.life)) * open, 1, 0.9, 0.8, 5);
   }
 
   function storm(world, dt) {
@@ -114,6 +129,7 @@ export function createPilotFx(glow) {
         if (a.age > ARC_LIFE) { arcs.splice(i, 1); continue; }
         lightning(a.from, a.to, 1 - a.age / ARC_LIFE);
       }
+      for (const v of world.vortices) whirl(v, world.time);
       if (world.storm) storm(world, dt);
       const p = world.player, lit = p?.alive && p.lantern.left > 0;
       lamp += ((lit ? Math.min(1, p.lantern.left / 0.5) : 0) - lamp) * Math.min(1, dt * 8);

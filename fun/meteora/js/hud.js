@@ -47,7 +47,7 @@ const distanceText = d => (d >= 1000 ? `${(d / 1000).toFixed(2)} km` : `${Math.r
 
 export function createHud(canvas) {
   const ctx = canvas.getContext('2d');
-  let w = 0, h = 0, dpr = 1, ui = 1, time = 0;
+  let w = 0, h = 0, dpr = 1, ui = 1, size = 1, time = 0;
   const v = new THREE.Vector3(), forwardV = new THREE.Vector3(), inv = new THREE.Quaternion();
   const callouts = [], popups = [], marks = [], hurts = [];
   let streak = null, banner = null, lastHull = null;
@@ -62,8 +62,10 @@ export function createHud(canvas) {
     canvas.width = Math.round(cw * dpr); canvas.height = Math.round(ch * dpr);
     // The HUD is laid out in units that grow with the screen — 1.1 at
     // 1280 × 720, about 1.35 at 1440 × 900, up to 1.7 on a big display —
-    // so its text stays easy to read; w and h are in those units.
+    // so its text stays easy to read — times the pilot's setting; w and h are in those units.
     ui = Math.max(1.1, Math.min(1.7, Math.min(cw / 1066, ch / 666)));
+    // Larger only as far as the panels along the bottom still fit side by side.
+    ui = size < 1 ? ui * size : Math.max(ui, Math.min(ui * size, cw / 1060));
     w = cw / ui; h = ch / ui;
   };
 
@@ -1025,6 +1027,8 @@ export function createHud(canvas) {
     },
     clear() { viewRect = null; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height); },
     // Where the target's picture goes this frame, in CSS pixels; null for none.
+    /* The pilot's own size for it all, on top of the screen's. */
+    setSize(k) { if (k !== size) { size = k; resize(); } },
     get targetViewRect() { return viewRect; },
     setKeys(k) { keys = k; },
     draw(world, camera, view, dt) {

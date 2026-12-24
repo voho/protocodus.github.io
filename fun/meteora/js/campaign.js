@@ -47,6 +47,7 @@ const SCHEDULE = [
   { primaries: ['ion'], reactors: ['aegis'] },
   { primaries: ['hail'] },
   { primaries: ['firefly'] },
+  { secondaries: ['undertow'] },
 ];
 export function unlockedAfter(done) {
   const u = { hulls: [], primaries: [], secondaries: [], reactors: [] };
