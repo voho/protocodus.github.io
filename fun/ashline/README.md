@@ -77,6 +77,8 @@ Military units default to the **Guard** idle stance: they stay on their exact sp
 
 Select units and toggle **Explore** (X) to automatically scout reachable unexplored areas. Armed explorers stop to fire at nearby visible enemies and resume exploring afterward. Haulers can explore too; they resume harvesting when exploration ends. Toggle Explore again, stop, or issue a manual move, attack, or harvest order to end auto-explore. When no reachable unexplored areas remain, armed units resume their chosen idle stance.
 
+Hold **Shift** while ordering a move, attack move or attack to queue it behind the current order, up to 16 legs; an armed order stays in hand while Shift is held. Groupmates close to a waypoint turn together instead of assembling there, and a queued attack moves on once its target is seen destroyed. **Patrol** attack-moves back and forth between the group's position and the chosen point; Shift adds further points to the loop. Any direct order, Explore or Stop ends the route. Numbered markers show the selection's own route, and saves keep it.
+
 Every barracks, vehicle foundry, and refinery has its own rally point. Select it and right click a destination, or choose **Rally** (R) and click/tap. New units reserve separate positions around that rally point; combat units attack move there, while haulers relocate and resume automatic harvesting. Each building trains one unit at a time, independently of the others. Recruiting with a compatible producer selected adds to that producer’s queue; otherwise recruitment chooses the available producer with the least remaining work. Card badges show total queued items, with a progress bar for each active producer, and the production list identifies each working building.
 
 Buildings show their actual activity. Production bays contain the current queued unit as it assembles or trains; empty queues leave a dim, empty bay with its machinery stopped. Refineries process delivered minerals with a filling hopper, moving conveyor, and exhaust. Haulers visibly carry empty, partial, or full loads and drain their cargo during unloading. Command scanning, reactor fans, and sentry scanning/recoil remain distinct. Animations pause with the simulation and respect fog and power.
@@ -159,6 +161,8 @@ Previews that permit local JavaScript modules can also open `index.html` directl
 | Right click | Gather units at a point, attack an enemy, or send a harvester to minerals |
 | Hold right button and drag | Preview and rotate a preserved formation; release to move and face that direction |
 | Q, then click | Attack move |
+| M, then click / Patrol button | Patrol between where the units stand and that point until ordered otherwise |
+| Shift + any of these orders | Add a waypoint: the units travel the route in turn |
 | F / ability button | Use the selection's unit ability; Flare and Barrage then take a target inside the shown reach |
 | Z C V N, then click / support buttons | Call support where you click, on the battlefield or the tactical map |
 | R, then click / Rally button | Set selected production buildings’ rally point |
@@ -217,6 +221,7 @@ Each check also runs on its own from this directory:
 node tests/sim-check.mjs
 node --test tests/terrain.test.mjs tests/integration.test.mjs tests/walls-craters.test.mjs
 node tests/orders-check.mjs
+node --test tests/routes.test.mjs
 node tests/explore-check.mjs
 node tests/production-check.mjs
 node tests/processing-check.mjs

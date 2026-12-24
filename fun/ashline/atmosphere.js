@@ -128,10 +128,10 @@ const LIGHT_SIZE = 64, LIGHT_SCALE = 1 / 4, LIGHT_LIMIT = 900;
 export class Atmosphere {
   constructor() {
     this.sprites = new Map(); this.lights = []; this.sky = null; this.enabled = true;
-    this.map = canvasOf(1, 1); this.glow = canvasOf(1, 1);
+    this.map = canvasOf(1, 1); this.glow = canvasOf(1, 1); this.veil = canvasOf(1, 1);
   }
   release() {
-    for (const c of [...this.sprites.values(), this.map, this.glow]) c.width = c.height = 1;
+    for (const c of [...this.sprites.values(), this.map, this.glow, this.veil]) c.width = c.height = 1;
     this.sprites.clear(); this.shadowTile = this.veilTile = null;
   }
   begin(state, clock, reducedMotion) {
@@ -236,9 +236,13 @@ export class Atmosphere {
       // Two veils at different heights slide past each other, which reads as depth without hiding the ground.
       this.veilTile ||= cloudTile(192, [255, 255, 255], .3, .5, [[2, .7, 2], [5, .6, 2], [11, .25, 2]]);
       const [color, alpha] = front.haze, tinted = this.tinted(color);
-      ctx.imageSmoothingEnabled = true;
-      this.tile(ctx, tinted, 820, clock * (60 + 240 * front.wind) - panX, clock * 24 - panY, width, height, alpha * strength);
-      this.tile(ctx, tinted, 1240, clock * (90 + 380 * front.wind) - panX * 1.15 + 300, clock * 38 - panY * 1.15, width, height, alpha * strength * .8);
+      // Both are soft, so they share a quarter-size canvas and cost the frame one scaled copy.
+      const k = LIGHT_SCALE, vw = Math.max(1, Math.ceil(width * k)), vh = Math.max(1, Math.ceil(height * k)), v = this.veil.getContext('2d');
+      if (this.veil.width !== vw || this.veil.height !== vh) { this.veil.width = vw; this.veil.height = vh; } else v.clearRect(0, 0, vw, vh);
+      this.tile(v, tinted, 820 * k, (clock * (60 + 240 * front.wind) - panX) * k, (clock * 24 - panY) * k, vw, vh, alpha * strength);
+      this.tile(v, tinted, 1240 * k, (clock * (90 + 380 * front.wind) - panX * 1.15 + 300) * k, (clock * 38 - panY * 1.15) * k, vw, vh, alpha * strength * .8);
+      ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'low';
+      ctx.drawImage(this.veil, 0, 0, vw / k, vh / k);
     }
     const drops = (count, color, alpha, line, place) => {
       ctx.beginPath();

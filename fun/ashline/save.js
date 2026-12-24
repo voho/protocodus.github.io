@@ -1,4 +1,4 @@
-import {BUILDINGS, UNITS, UNIT_CAP, RESEARCH, BUILDING_UPGRADES, RACES, MAP_SIZES, MAP_PROFILES, EVENT_KINDS, TEAM_STATS, buildingRole, unitRole, teamRace, raceBuilding, raceUnit, unitStats} from './sim.js';
+import {BUILDINGS, UNITS, UNIT_CAP, RESEARCH, BUILDING_UPGRADES, RACES, MAP_SIZES, MAP_PROFILES, EVENT_KINDS, TEAM_STATS, ROUTE_LIMIT, buildingRole, unitRole, teamRace, raceBuilding, raceUnit, unitStats} from './sim.js';
 import {DOCTRINES} from './ai.js';
 import {ABILITIES, abilityFor} from './abilities.js';
 import {MISSIONS} from './campaign.js';
@@ -95,6 +95,11 @@ function validateGame(s) {
     if (['move', 'attack', 'attackMove'].includes(e.order.type)) valid(point(e.order));
     for (const key of ['x', 'y']) if (e.order[key] !== undefined) valid(number(e.order[key], 0, key === 'x' ? width : height));
     for (const key of ['targetId', 'attackerId']) if (e[key] != null) valid(integer(e[key], 1, s.nextId - 1));
+    if (e.route !== undefined) {
+      const route = e.route;
+      valid(e.kind === 'unit' && object(route) && Array.isArray(route.legs) && integer(route.legs.length, 1, ROUTE_LIMIT) && (route.loop === undefined || route.loop === true && route.legs.length > 1));
+      for (const leg of route.legs) valid(point(leg) && ['move', 'attack', 'attackMove'].includes(leg.type) && (leg.targetId === undefined || integer(leg.targetId, 1, s.nextId - 1)));
+    }
     if (e.order.targetId != null) valid(integer(e.order.targetId, 1, s.nextId - 1));
     if (e.order.tile !== undefined) valid(integer(e.order.tile, 0, cells - 1) && point(e.order) && number(e.order.nextPlan, 0) && integer(e.order.navVersion));
     valid(Array.isArray(e.path) && e.path.length <= cells && e.path.every(p=>point(p)&&(p.flock===undefined||typeof p.flock==='boolean')&&(p.trafficId===undefined||integer(p.trafficId,1,s.nextId-1))));

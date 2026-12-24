@@ -783,11 +783,56 @@ function movementDestinations(s,units,x,y,formation){
 function clearTrafficOrder(u){
   for(const key of ['trafficWait','passUntil','passTargetId','avoidUntil','trafficBlockedAt','crowdPlanAt','yieldReturn','yieldPoint','yieldFor','yieldWaiting','formationReady'])delete u[key];
 }
+// A route is the legs a unit still has to travel after its current order. A patrol loops: each leg returns to the end
+// of the list when it begins, so the last one is always the leg under way.
+export const ROUTE_LIMIT=16;
+const LEG_TYPES=['move','attack','attackMove'];
+function queueLeg(s,u,order){
+  const type=order.type==='attackmove'?'attackMove':order.type;
+  if(!LEG_TYPES.includes(u.order.type)||!LEG_TYPES.includes(type)||!Number.isFinite(order.x)||!Number.isFinite(order.y))return false;
+  u.route??={legs:[]};
+  const {legs,loop}=u.route,leg={type,x:clamp(order.x,.5,s.width-.5),y:clamp(order.y,.5,s.height-.5),...(type==='attack'&&order.targetId?{targetId:order.targetId}:{})};
+  if(legs.length<ROUTE_LIMIT)legs.splice(loop?-1:legs.length,0,leg);
+  return true;
+}
+// Attack-moves between the group's position and a point until ordered otherwise. Haulers do not patrol.
+export function patrolUnits(s,ids,{x,y,queue=false}){
+  const units=[...new Set(ids)].map(id=>getEntity(s,id)).filter(u=>u?.kind==='unit'&&entityRole(u)!=='harvester');
+  const patrolling=queue?units.filter(u=>u.route?.loop):[],starting=units.filter(u=>!patrolling.includes(u));
+  issueOrder(s,patrolling.map(u=>u.id),{type:'attackMove',x,y,queue:true});
+  if(!starting.length)return;
+  const leg=point=>({type:'attackMove',x:clamp(point.x,.5,s.width-.5),y:clamp(point.y,.5,s.height-.5)});
+  const mean=axis=>starting.reduce((sum,u)=>sum+u[axis],0)/starting.length,home={x:mean('x'),y:mean('y')};
+  issueOrder(s,starting.map(u=>u.id),leg({x,y}));
+  for(const u of starting)u.route={loop:true,legs:[leg(home),leg({x,y})]};
+}
+// Units that finished an order start their next leg. Groupmates about to park on the same leg go with them, so a
+// column turns together instead of assembling at every waypoint.
+function advanceRoutes(s){
+  let groups=null;
+  // An attacker whose target is seen to be gone does not walk to the wreck first.
+  const finished=u=>!LEG_TYPES.includes(u.order.type)||u.order.type==='attack'&&!getEntity(s,u.order.targetId)&&s.visible[u.team][cell(s,u.order.x,u.order.y)];
+  for(const u of s.entities)if(u.route&&finished(u)){
+    const leg=u.route.legs[0],key=`${u.team}:${leg.type}:${leg.x}:${leg.y}:${leg.targetId??''}`;
+    groups??=new Map();if(!groups.has(key))groups.set(key,{team:u.team,leg,units:[]});groups.get(key).units.push(u);
+  }
+  if(groups)for(const {team,leg,units} of groups.values()){
+    for(const u of s.entities){
+      const next=u.team===team&&u.route?.legs[0];
+      if(next&&next.type===leg.type&&next.x===leg.x&&next.y===leg.y&&next.targetId===leg.targetId&&u.order.type!=='attack'&&LEG_TYPES.includes(u.order.type)&&!u.targetId&&Math.hypot(u.x-u.order.x,u.y-u.order.y)<4)units.push(u);
+    }
+    const routes=units.map(u=>u.route);
+    issueOrder(s,units.map(u=>u.id),leg);
+    units.forEach((u,i)=>{const route=routes[i],done=route.legs.shift();if(route.loop)route.legs.push(done);if(route.legs.length)u.route=route;});
+  }
+}
 export function issueOrder(s,ids,order){
   const {width:W,height:H}=s;
   if(!order||!['move','attack','attackMove','attackmove','harvest','explore'].includes(order.type))return;
   const selectedIds=[...new Set(ids)],lookup=selectedIds.length>32?new Map(s.entities.filter(alive).map(e=>[e.id,e])):null;
-  const units=selectedIds.map(id=>lookup?lookup.get(id):getEntity(s,id)).filter(e=>e?.kind==='unit');
+  const selected=selectedIds.map(id=>lookup?lookup.get(id):getEntity(s,id)).filter(e=>e?.kind==='unit');
+  const units=order.queue?selected.filter(u=>!queueLeg(s,u,order)):selected;
+  for(const u of units)delete u.route;
   const plans=units.map(u=>{
     let x=Number.isFinite(order.x)?clamp(order.x,.5,W-.5):u.x,y=Number.isFinite(order.y)?clamp(order.y,.5,H-.5):u.y;
     const target=getEntity(s,order.targetId);if(target&&seen(s,u.team,target)){const c=center(target);x=c.x;y=c.y;}
@@ -814,7 +859,7 @@ export function issueOrder(s,ids,order){
     if(entityRole(u)==='harvester'){u.unloadDepotId=null;if(u.cargo>=UNITS.harvester.capacity)u.harvestPhase='return';}
   });
 }
-export function stopUnits(s,ids){for(const id of ids){const u=getEntity(s,id);if(u?.kind==='unit'){u.order={type:entityRole(u)==='harvester'?'harvest':'idle'};u.targetId=null;u.path=[];u.repath=0;clearTrafficOrder(u);clearDefendState(u);if(entityRole(u)==='harvester')u.unloadDepotId=null;}}}
+export function stopUnits(s,ids){for(const id of ids){const u=getEntity(s,id);if(u?.kind==='unit'){delete u.route;u.order={type:entityRole(u)==='harvester'?'harvest':'idle'};u.targetId=null;u.path=[];u.repath=0;clearTrafficOrder(u);clearDefendState(u);if(entityRole(u)==='harvester')u.unloadDepotId=null;}}}
 
 // Lights every cell whose centre lies within r of c, for one team's current and explored fog.
 function lightDisc(s,v,explored,c,r){
@@ -1750,6 +1795,7 @@ function step(s,dt){
   }
   separateUnits(s,dt,movement);
   finishFormationAssemblies(s);
+  advanceRoutes(s);
   // Damaged vehicles can fall back to their nexus for slow paid repairs.
   let repairCores=null;
   for(let i=0;i<s.entities.length;i++){

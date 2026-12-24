@@ -857,6 +857,26 @@ export class Renderer {
   }
   drawIcon(canvas, type, team = 0) { drawIcon(canvas, type, team); }
 
+  // Queued legs and patrol loops of the selection. Groupmates share a route, whatever leg each is on, so it draws once.
+  drawRoutes(units, view) {
+    const ctx = this.ctx, routes = new Map();
+    for (const e of units) if (e.team === 0 && e.route && view.selected.has(e.id)) {
+      const key = e.route.legs.map(leg => `${leg.x},${leg.y}`).sort().join(' ');
+      if (!routes.has(key)) routes.set(key, e);
+    }
+    for (const { order, route: { legs, loop } } of routes.values()) {
+      const points = [loop ? legs.at(-1) : order, ...legs].map(leg => ({ ...this.worldToScreen(leg.x, leg.y, view), color: leg.type === 'move' ? '#a8dcd9' : leg.type === 'attack' ? '#e39881' : '#e2b67e' }));
+      ctx.setLineDash([2, 5]);
+      for (let i = 1; i < points.length; i++) line(ctx, points[i - 1].x, points[i - 1].y, points[i].x, points[i].y, points[i].color + '90', 1.1);
+      ctx.setLineDash([]);
+      ctx.font = 'bold 9px monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      points.slice(1).forEach((p, i) => {
+        ellipse(ctx, p.x, p.y, 7, 7, '#0d1820d8', p.color, 1);
+        ctx.fillStyle = p.color; ctx.fillText(loop ? '⇄' : String(i + 2), p.x, p.y + .5);
+      });
+    }
+  }
+
   releaseTerrain() {
     // Clearing a canvas releases its backing store immediately, including GPU
     // surfaces; dropping JS references alone can retain them until a later GC.
@@ -872,7 +892,7 @@ export class Renderer {
     this.rememberedBuildings.clear(); this.unitPositions?.clear();
     this.seenEffects = new WeakSet(); this.lastMinimap = -Infinity;
     this.resetFrameState();
-    releaseRenderSprites(); releaseSpriteOverlays(); releaseEnvironmentProps(); releaseZoomCache();
+    releaseRenderSprites(); this.atmosphere.release(); releaseSpriteOverlays(); releaseEnvironmentProps(); releaseZoomCache();
   }
 
   createTerrain(state) {
@@ -2351,6 +2371,7 @@ export class Renderer {
       }
       rect(ctx, point.x - .7, point.y - .7, 1.4, 1.4, color);
     }
+    if (view.selected?.size) this.drawRoutes(visibleUnits, view);
     if (view.formationPreview) {
       const preview = view.formationPreview, anchor = this.worldToScreen(preview.x, preview.y, view), color = '#b4e2e6';
       let obstructed = false;

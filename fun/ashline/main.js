@@ -1,4 +1,4 @@
-import { BUILDINGS, UNITS, UNIT_CAP, UNIT_CAP_PER_NEXUS, unitCapacity, deploymentStatus, deployNexus, RESEARCH, BUILDING_UPGRADES, MAP_SIZES, MAP_PROFILES, RACES, buildingRole, unitRole, teamRace, raceBuilding, raceUnit, planWallLine, buildWallLine, terrainCover, researchStatus, startResearch, cancelResearch, buildingUpgradeStatus, startBuildingUpgrade, updateGame, placeBuilding, canPlace, trainUnit, cancelTraining, setRallyPoint, issueOrder, stopUnits, setUnitStance, effectiveUnitStance, powerStats, productionRate, getEntity, unitRank, unitStats, toggleRepair, sellBuilding, salvageValue } from './sim.js';
+import { BUILDINGS, UNITS, UNIT_CAP, UNIT_CAP_PER_NEXUS, unitCapacity, deploymentStatus, deployNexus, RESEARCH, BUILDING_UPGRADES, MAP_SIZES, MAP_PROFILES, RACES, buildingRole, unitRole, teamRace, raceBuilding, raceUnit, planWallLine, buildWallLine, terrainCover, researchStatus, startResearch, cancelResearch, buildingUpgradeStatus, startBuildingUpgrade, updateGame, placeBuilding, canPlace, trainUnit, cancelTraining, setRallyPoint, issueOrder, patrolUnits, stopUnits, setUnitStance, effectiveUnitStance, powerStats, productionRate, getEntity, unitRank, unitStats, toggleRepair, sellBuilding, salvageValue } from './sim.js';
 import { SUPPORT, SUPPORT_IDS, AUTHORITY_CAP, authorityRate, callSupport, relaysHeld, supportStatus, supportTarget } from './field.js';
 import { ABILITIES, abilityFor, abilityStatus, useAbility } from './abilities.js';
 import { DOCTRINES, doctrineOptions, randomDoctrine } from './ai.js';
@@ -647,6 +647,7 @@ function setOrderHint() {
   canvas.classList.toggle('ordering', Boolean(view.placement || orderMode || view.formationPreview));
   $('attack-order').classList.toggle('active', orderMode === 'attackMove');
   $('move-order').classList.toggle('active', orderMode === 'move');
+  $('patrol-order').classList.toggle('active', orderMode === 'patrol');
   $('rally-order').classList.toggle('active', orderMode === 'rally');
   $('ability-order').classList.toggle('active', orderMode === 'ability');
   if (view.formationPreview) {
@@ -669,7 +670,8 @@ function setOrderHint() {
     $('order-hint-text').textContent = status ? `${status.name} · Select a target within ${Number(status.range.toFixed(1))} tiles${ability.id === 'barrage' ? ' on explored ground' : ''} · Tactical map works too` : 'Ability · Select a target';
     return;
   }
-  $('order-hint-text').textContent = view.placement ? `${view.deployUnitId ? 'Deploy' : 'Place'} ${BUILDINGS[view.placement].name} · ${view.placementReason || (view.deployUnitId ? 'Within 4 tiles of the vehicle · consumes vehicle' : coarsePointer.matches ? 'Tap to build' : 'Click to build · Shift keeps placing')}` : orderMode === 'rally' ? 'Rally point · Select a destination' : orderMode === 'attackMove' ? 'Attack move · Select a destination' : 'Move · Select a destination';
+  const queueing = coarsePointer.matches ? '' : ' · Shift adds a waypoint';
+  $('order-hint-text').textContent = view.placement ? `${view.deployUnitId ? 'Deploy' : 'Place'} ${BUILDINGS[view.placement].name} · ${view.placementReason || (view.deployUnitId ? 'Within 4 tiles of the vehicle · consumes vehicle' : coarsePointer.matches ? 'Tap to build' : 'Click to build · Shift keeps placing')}` : orderMode === 'rally' ? 'Rally point · Select a destination' : orderMode === 'patrol' ? `Patrol · Select the far point${queueing}` : `${orderMode === 'attackMove' ? 'Attack move' : 'Move'} · Select a destination${queueing}`;
 }
 
 function cancelOrder() { cancelFormationGesture(); view.deployUnitId = null; view.placement = null; view.placementReason = ''; view.showGrid = false; view.wallStart = null; view.wallPlan = null; orderMode = null; abilityRole = null; view.drag = null; setOrderHint(); updateCatalog(); }
@@ -723,7 +725,8 @@ function selectAt(point, additive = false, touch = false) {
   else if (!additive) { view.selected.clear(); updateHUD(); }
 }
 
-function commandAt(point, explicitType) {
+// `queue` adds the order to the end of each unit's route; the armed order stays in hand for the next waypoint.
+function commandAt(point, explicitType, queue = false) {
   if (explicitType === 'support') {
     const result = callSupport(game, 0, supportId, { x: point.x, y: point.y });
     // As with abilities, a refused target keeps the targeting mode for the next click.
@@ -764,13 +767,16 @@ function commandAt(point, explicitType) {
     if (hit && hit.team !== 0) type = 'attack';
     else if ((game.visible[0][index] ? game.minerals[index] : renderer.knownOre[index]) > 0 && game.explored[0][index] && units.some(e => unitRole(e) === 'harvester')) type = 'harvest';
   }
-  if (type === 'harvest') {
+  if (type === 'patrol') patrolUnits(game, units.map(e => e.id), { x, y, queue });
+  // Haulers reaching a queued field start mining it by themselves.
+  else if (type === 'harvest' && !queue) {
     issueOrder(game, units.filter(e => unitRole(e) === 'harvester').map(e => e.id), { type, x, y });
     issueOrder(game, units.filter(e => unitRole(e) !== 'harvester').map(e => e.id), { type: 'move', x, y });
-  } else issueOrder(game, units.map(e => e.id), { type, x, y, targetId: type === 'attack' ? hit.id : undefined });
+  } else issueOrder(game, units.map(e => e.id), { type: type === 'harvest' ? 'move' : type, x, y, targetId: type === 'attack' ? hit.id : undefined, queue });
   view.commandMarker = { x, y, time: performance.now() / 1000, type, ...(type === 'attack' ? { targetId: hit.id } : {}) };
-  orderMode = null; setOrderHint();
-  acknowledge(type, type === 'attack' || type === 'attackMove' ? 'attackOrder' : type === 'harvest' ? 'harvestOrder' : 'order', type === 'harvest' ? units.filter(e => unitRole(e) === 'harvester') : units);
+  if (!queue) orderMode = null;
+  setOrderHint();
+  acknowledge(type === 'patrol' ? 'attackMove' : type, type === 'attack' || type === 'attackMove' || type === 'patrol' ? 'attackOrder' : type === 'harvest' ? 'harvestOrder' : 'order', type === 'harvest' ? units.filter(e => unitRole(e) === 'harvester') : units);
   updateHUD();
 }
 
@@ -910,10 +916,10 @@ function updateHUD() {
   }
   const portraitKey = first ? `${first.id}:${first.type}:${Math.floor(first.progress * 10)}:${first.queue?.[0]?.type}:${Math.floor((first.queue?.[0]?.progress || 0) * 10)}:${Math.ceil((first.processingAmount || 0) / 50)}:${first.processingType}:${first.cargoType}:${Math.ceil((first.cargo || 0) * (first.unloadDepotId ? Math.max(0, 1 - (first.unload || 0) / 1.2) : 1) / 50)}:${Math.round(power.ratio * 20)}:${power.status}:${Math.round((first.research?.progress || 0) * 10)}:${Math.round((first.reserve || 0) / 100)}:${Math.round((first.upgrade?.progress || 0) * 10)}` : 'core';
   if (portraitKey !== lastPortrait) { drawIcon($('portrait'), first?.type || raceBuilding(game, 0, 'core'), 0, { ...first, powerRatio: power.ratio, powerStatus: power.status }); lastPortrait = portraitKey; }
-  for (const id of ['move-order', 'attack-order', 'explore-order', 'stop-order']) { $(id).disabled = busy() || !units.length; $(id).hidden = !units.length; }
+  for (const id of ['move-order', 'attack-order', 'patrol-order', 'explore-order', 'stop-order']) { $(id).disabled = busy() || !units.length; $(id).hidden = !units.length; }
   updateAbilityButton(abilityGroup(units));
   // A pending destination order needs something left to command.
-  if (((orderMode === 'attackMove' || orderMode === 'move') && !units.length) || (orderMode === 'rally' && !producers.length)) cancelOrder();
+  if ((['attackMove', 'move', 'patrol'].includes(orderMode) && !units.length) || (orderMode === 'rally' && !producers.length)) cancelOrder();
   const military = units.filter(unit => UNITS[unit.type].damage > 0);
   $('unit-stance').hidden = !military.length;
   const preferredDefend = military.filter(unit => unit.stance === 'defend').length;
@@ -955,6 +961,9 @@ function updateHUD() {
     $('building-actions-note').textContent = notes.join(' ');
   }
   const exploring = units.filter(e => e.order?.type === 'explore').length;
+  const patrolling = units.filter(e => e.route?.loop).length;
+  $('patrol-order').setAttribute('aria-pressed', patrolling ? patrolling === units.length ? 'true' : 'mixed' : 'false');
+  $('patrol-order').classList.toggle('active', patrolling > 0 || orderMode === 'patrol');
   $('explore-order').setAttribute('aria-pressed', exploring ? exploring === units.length ? 'true' : 'mixed' : 'false');
   $('explore-order').classList.toggle('active', exploring > 0);
   $('select-army').disabled = busy();
@@ -1623,10 +1632,10 @@ canvas.addEventListener('pointerup', event => {
     }
     view.drag = null; return;
   }
-  if (active.button === 2) { if (view.placement || orderMode) cancelOrder(); else commandAt(world); }
+  if (active.button === 2) { if (view.placement || orderMode) cancelOrder(); else commandAt(world, undefined, active.shift); }
   else if (active.button === 0) {
     if (view.placement) placeAt(world, active.shift);
-    else if (orderMode) commandAt(world, orderMode);
+    else if (orderMode) commandAt(world, orderMode, active.shift);
     else selectAt(world, active.shift, active.touch);
   }
 });
@@ -1681,8 +1690,8 @@ minimap.addEventListener('pointerdown', event => {
   // attack-move, rally or ability target takes the next click instead of moving the camera.
   const point = minimapPoint(event), inside = point.x >= 0 && point.y >= 0 && point.x < game.width && point.y < game.height;
   // As on the battlefield, a right click first cancels a pending order or placement.
-  if (event.button === 2) { if (orderMode || view.placement) cancelOrder(); else if (inside && !view.formationPreview) commandAt(point); return; }
-  if (event.button === 0 && orderMode && inside) { commandAt(point, orderMode); return; }
+  if (event.button === 2) { if (orderMode || view.placement) cancelOrder(); else if (inside && !view.formationPreview) commandAt(point, undefined, event.shiftKey); return; }
+  if (event.button === 0 && orderMode && inside) { commandAt(point, orderMode, event.shiftKey); return; }
   if (!inside || event.button !== 0) return;
   mapPointer = event.pointerId; minimap.setPointerCapture(mapPointer); navigateMinimap(event);
 });
@@ -1709,6 +1718,7 @@ document.addEventListener('keydown', event => {
   else if (key === 'b') { event.preventDefault(); setConsole($('command-console').hidden); }
   else if (key === 'p') showMenu();
   else if (key === 'q') setOrder('attackMove');
+  else if (key === 'm') setOrder('patrol');
   else if (key === 'r') setOrder('rally');
   else if (key === 'h') stopSelection();
   else if (key === 'x') toggleExplore();
@@ -1770,6 +1780,7 @@ $('deploy-nexus').addEventListener('click', () => {
   canvas.focus({ preventScroll: true });
 });
 $('attack-order').addEventListener('click', () => setOrder('attackMove'));
+$('patrol-order').addEventListener('click', () => setOrder('patrol'));
 $('move-order').addEventListener('click', () => setOrder('move'));
 $('rally-order').addEventListener('click', () => setOrder('rally'));
 for (const stance of ['guard', 'defend']) $(`stance-${stance}`).addEventListener('click', () => {
