@@ -6,7 +6,7 @@ import { dressFenceMarginsSteps, dressUnderstorySteps } from './flora/understory
 import { crownDimensions } from './flora/impostors.js';
 import { canopyCards } from './flora/canopies.js';
 import { bendBranchMesh } from './flora/wind.js';
-import { thinLeafLighting } from './flora/lighting.js';
+import { partLeaves, thinLeafLighting } from './flora/lighting.js';
 import { plantCragWoodland } from './flora/crag-woodland.js';
 import { groundCards } from './flora/ground-cards.js';
 import { dressWoodlandEdgeSteps } from './flora/woodland-edge.js';
@@ -58,7 +58,10 @@ export function* plantStageSteps(c) {
     mat.onBeforeCompile = (shader) => {
       treeLodShader(shader, c.eye, false);
       bendBranchMesh(shader, c.windTime);
-      if (leaves) thinLeafLighting(shader, 0.7, '(0.57+0.43*step(.5,vMapUv.y))');
+      if (leaves) {
+        thinLeafLighting(shader, 0.7, '(0.57+0.43*step(.5,vMapUv.y))');
+        partLeaves(shader);
+      }
     };
     const depth = new THREE.MeshDepthMaterial({
       depthPacking: THREE.RGBADepthPacking,

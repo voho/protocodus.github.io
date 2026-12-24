@@ -30,3 +30,14 @@ export function thinLeafLighting(shader, transmission, thickness = '1.', orienta
     #define RE_Direct directLeafLight`,
   );
 }
+
+// Leaves right in front of the camera dissolve, and so do those between it and
+// the car, which drives in the middle of the picture about 6 m ahead.
+export function partLeaves(shader) {
+  shader.fragmentShader = shader.fragmentShader.replace(
+    '#include <alphatest_fragment>',
+    `#include <alphatest_fragment>
+    float clearing = mix(7., 3.5, smoothstep(.15, .5, length(vViewPosition.xy) / vViewPosition.z));
+    if (fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))) >= smoothstep(clearing * .6, clearing, length(vViewPosition))) discard;`,
+  );
+}
