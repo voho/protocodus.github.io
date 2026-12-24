@@ -2,7 +2,7 @@
 import { UNITS, BUILDINGS as BUILDING_DEFS, airborne, buildingRole, unitRole } from './sim.js';
 import { UNIT_SHEETS } from './assets/prepared/units/manifest.js';
 import { defenseSprite, defenseSpriteStats } from './defense-sprites.js';
-export const assetStatus = { loaded: 0, total: 5 + Object.keys(UNITS).length, ready: false, started: false, errors: [] };
+export const assetStatus = { loaded: 0, total: 6 + Object.keys(UNITS).length, ready: false, started: false, errors: [] };
 import { paintWhenDue } from './loading.js';
 let startLoading;
 const loadingRequested = new Promise(resolve => { startLoading = resolve; });
