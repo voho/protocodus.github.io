@@ -182,6 +182,13 @@ void main(){
   color+=vec3(1.,.27,.05)*pow(1.-smoothstep(.28,.43,h),2.2)*.55;
   color=mix(m0,color,w1);mask=(1.-w1)*(.35+.65*depth);
  }else if(uBiome==2||uBiome==5){
+  if(uBiome==2){
+   // Pale dunes: the wind combs ripples into the open sand and leaves the rock bare.
+   float comb=fbm(uSeed^0x3a19u,p*.8)*9.+p.y*8.5+p.x*2.6,ridge=.5+.5*sin(comb*2.4);
+   float sand=(1.-smoothstep(-.08,.12,fbm(uSeed^0x61d7u,p*.55)))*(1.-smoothstep(.25,.9,length(slope)));
+   color*=1.+(pow(ridge,2.2)-.42)*.5*sand;
+   color=mix(color,dot(color,vec3(.33))*vec3(1.42,1.08,.66),.55);
+  }
   color=mix(m0*light*.86,color,w1);
  }else if(space){
   color=mix(vec3(0.),color*mix(.55,1.,smoothstep(.28,.40,h)),w1);mask=1.-w1;
@@ -201,7 +208,7 @@ void main(){
   ivec2 roof=ivec2(floor(world/184.)),pane=ivec2(floor(world/23.));vec2 at=abs(fract(world/23.)-.5);
   float roofPick=unit(uSeed^0x77a1u,roof.x,roof.y),lit=step(roofPick,.42)*step(unit(uSeed^0x19c3u,pane.x,pane.y),.38);
   vec3 lamp=roofPick<.16?vec3(1.,.68,.32):roofPick<.3?vec3(.25,.85,1.):vec3(.95,.35,.85);
-  float glass=smoothstep(.24,.20,at.x)*smoothstep(.12,.08,at.y),halo=exp(-dot(at,at)*14.);
+  float glass=(1.-smoothstep(.20,.24,at.x))*(1.-smoothstep(.08,.12,at.y)),halo=exp(-dot(at,at)*14.);
   color+=lamp*lit*(glass*(.16+.30*unit(uSeed^0x5511u,pane.x,pane.y))+halo*.07)*smoothstep(.50,.54,h);
   // Neon tubes trim the edges of some city blocks and light the paving beside them.
   vec2 s=vec2(unit(uSeed,0,0)*6.,unit(uSeed,1,0)*8.);ivec2 block=ivec2(floor((p+s-vec2(3.,4.))/vec2(6.,8.)));
