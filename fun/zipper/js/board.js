@@ -2,8 +2,9 @@
    and the line itself, which grows and shrinks after the player's path. */
 import * as THREE from 'three';
 import { createTileBatch } from '../../shared/tiles.js';
-import { slabGeometry, digitPainter, labelSheet } from '../../shared/slab.js';
+import { slabGeometry, digitPainter, arrowPainter, labelSheet } from '../../shared/slab.js';
 import { createHead } from '../../shared/creatures.js';
+import { createTray, createWalls, createObstacles } from '../../shared/tray.js';
 
 const CELL = 1;
 const TILE = 0.9, TILE_H = 0.16, TILE_R = 0.16;
@@ -12,6 +13,24 @@ const LINE_Y = TILE_H + 0.16;
 const LINE_R = 0.165, BEAD_R = 0.23;
 const STEP_TIME = 0.085;
 const LINE_GLOW = 0.16;
+
+/* A portal: arms of light turning into the middle. */
+const SWIRL_VERTEX = /* glsl */ `
+varying vec2 vAt;
+void main() { vAt = position.xz / 0.42; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+const SWIRL_FRAGMENT = /* glsl */ `
+uniform float uTime;
+uniform vec3 uInner, uOuter;
+varying vec2 vAt;
+void main() {
+  float r = length(vAt), a = atan(vAt.y, vAt.x);
+  float arm = 0.5 + 0.5 * sin(a * 3.0 + r * 9.0 - uTime * 3.0);
+  vec3 colour = mix(uOuter, uInner, smoothstep(0.35, 1.0, arm) * (1.0 - r * 0.55)) * (0.65 + 0.8 * smoothstep(0.7, 0.95, r));
+  colour *= smoothstep(0.02, 0.4, r);
+  gl_FragColor = vec4(colour, 1.0 - smoothstep(0.93, 1.0, r));
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
 const easeOut = (t) => 1 - (1 - t) ** 3;
 const ease = (value, goal, dt, speed) => {
   const next = value + (goal - value) * (1 - Math.exp(-dt * speed));
@@ -28,18 +47,10 @@ export function createBoard(stage, puzzle, { accent, theme = {}, fx }) {
   const accentColour = new THREE.Color(accent);
   const disposables = [];
 
-  const plinthSize = n * CELL + 0.5;
-  const plinth = new THREE.Mesh(slabGeometry(plinthSize, plinthSize, 0.3, 0.26, 0.05),
-    stage.material({ color: theme.plinth || '#0b1220', roughness: 0.45, metalness: 0, clearcoat: 0.6, clearcoatRoughness: 0.2, envMapIntensity: 0.7 }));
-  plinth.position.y = -0.3;
-  plinth.castShadow = plinth.receiveShadow = true;
-  group.add(plinth);
-  // The tiles lie in a darker bed, so the tray reads as a frame.
-  const bed = new THREE.Mesh(slabGeometry(n * CELL + 0.08, n * CELL + 0.08, 0.03, 0.2, 0.01),
-    new THREE.MeshStandardMaterial({ color: new THREE.Color(theme.plinth || '#0b1220').multiplyScalar(0.28), roughness: 0.9 }));
-  bed.receiveShadow = true;
-  group.add(bed);
-  disposables.push(plinth.material, bed.material);
+  const tray = createTray(stage, group, n, theme);
+  const obstacles = createObstacles(stage, group, n, puzzle.holes, theme);
+  const holes = new Set(puzzle.holes);
+  disposables.push(tray, obstacles);
 
   const tileGeometry = slabGeometry(TILE, TILE, TILE_H, TILE_R, 0.035);
   const tileBatch = createTileBatch(stage, tileGeometry, N, {
@@ -64,7 +75,8 @@ export function createBoard(stage, puzzle, { accent, theme = {}, fx }) {
     const mesh = tiles[cell];
     mesh.material.color.copy(base);
     mesh.material.emissive.copy(accentColour);
-    mesh.position.set(cellX(cell), 0, cellZ(cell));
+    // A missing cell keeps its place in the batch, out of sight under the ground.
+    mesh.position.set(cellX(cell), holes.has(cell) ? -3 : 0, cellZ(cell));
     mesh.userData = { glow: 0, lift: 0, press: 0, shake: 0, hopAt: -1, on: false, base, lit, hue: -1 };
     group.add(mesh);
   }
@@ -93,20 +105,36 @@ export function createBoard(stage, puzzle, { accent, theme = {}, fx }) {
     disposables.push(material);
   });
 
-  const wallColour = new THREE.Color(theme.wall || '#f6d155');
-  const wallAlong = slabGeometry(0.1, 0.96, 0.34, 0.05, 0.015);
-  const wallAcross = slabGeometry(0.96, 0.1, 0.34, 0.05, 0.015);
-  const walls = new Map();
-  for (const [a, b] of puzzle.walls) {
-    const sameRow = Math.abs(a - b) === 1;
-    const material = new THREE.MeshStandardMaterial({ color: wallColour, emissive: wallColour, emissiveIntensity: 0.9, roughness: 0.4 });
-    const mesh = new THREE.Mesh(sameRow ? wallAlong : wallAcross, material);
-    mesh.position.set((cellX(a) + cellX(b)) / 2, 0, (cellZ(a) + cellZ(b)) / 2);
-    mesh.castShadow = true;
-    mesh.userData = { flash: 0 };
-    group.add(mesh);
-    walls.set(a < b ? `${a}-${b}` : `${b}-${a}`, mesh);
-    disposables.push(material);
+  const walls = createWalls(stage, group, n, puzzle.walls, theme);
+  disposables.push(walls);
+
+  // One-way cells carry an arrow. A plane painted pointing right is turned
+  // to where the line has to leave.
+  const arrows = Object.entries(puzzle.arrows || {});
+  if (arrows.length) {
+    const sheet = labelSheet([arrowPainter()], { size: 128 });
+    for (const [cell, to] of arrows) {
+      const arrow = sheet.mesh(0, 0.7), step = to - cell;
+      arrow.rotation.z = step === 1 ? 0 : step === -1 ? Math.PI : step > 0 ? -Math.PI / 2 : Math.PI / 2;
+      arrow.position.y = TILE_H + 0.003;
+      tiles[cell].add(arrow);
+    }
+    disposables.push(sheet);
+  }
+  const portal = puzzle.portal || [];
+  const swirl = portal.length ? new THREE.ShaderMaterial({
+    vertexShader: SWIRL_VERTEX, fragmentShader: SWIRL_FRAGMENT, transparent: true, depthWrite: false,
+    uniforms: { uTime: { value: 0 }, uInner: { value: new THREE.Color('#ffffff') }, uOuter: { value: new THREE.Color('#a24dff') } },
+  }) : null;
+  if (swirl) {
+    const disc = new THREE.PlaneGeometry(0.84, 0.84).rotateX(-Math.PI / 2);
+    for (const cell of portal) {
+      const mesh = new THREE.Mesh(disc, swirl);
+      mesh.position.y = TILE_H + 0.004;
+      mesh.renderOrder = 2;
+      tiles[cell].add(mesh);
+    }
+    disposables.push(swirl, disc);
   }
 
   const lineMaterial = stage.material({ color: '#ffffff', emissive: accentColour, emissiveIntensity: LINE_GLOW, roughness: 0.3, clearcoatRoughness: 0.08 });
@@ -148,7 +176,7 @@ export function createBoard(stage, puzzle, { accent, theme = {}, fx }) {
 
   tileBatch.flush();
   stage.invalidateShadows?.();
-  stage.frame(plinthSize / 2, plinthSize / 2);
+  stage.frame(tray.half, tray.half);
 
   let target = [puzzle.waypoints[0]];
   let common = 1;
@@ -186,6 +214,10 @@ export function createBoard(stage, puzzle, { accent, theme = {}, fx }) {
   }
   const at = (cell, y = LINE_Y) => new THREE.Vector3(cellX(cell), y, cellZ(cell));
 
+  // Whether the step onto the `i`th cell of the line shown goes through the portal.
+  const jumps = (i) => i > 0 && portal.includes(shown.cells[i]) && portal.includes(shown.cells[i - 1]);
+  let headSize = 1;
+
   function rebuildLine() {
     const cells = shown.cells;
     for (let i = 0; i < cells.length; i++) {
@@ -197,12 +229,15 @@ export function createBoard(stage, puzzle, { accent, theme = {}, fx }) {
     for (let i = 0; i < cells.length; i++) onLine[cells[i]] = i === cells.length - 1 && shown.t < 0.5 ? 0 : 1;
     if (cells.length > 1 && shown.t < 1) {
       const last = points[points.length - 1];
-      last.lerpVectors(points[points.length - 2], last, Math.max(0.03, easeOut(shown.t)));
+      if (jumps(points.length - 1)) { if (shown.t < 0.5) last.copy(points[points.length - 2]); }
+      else last.lerpVectors(points[points.length - 2], last, Math.max(0.03, easeOut(shown.t)));
     }
+    // Through a portal the head shrinks away on one side and grows on the other.
+    headSize = jumps(points.length - 1) && shown.t < 1 ? Math.max(0.05, Math.abs(1 - 2 * shown.t)) : 1;
     head.position.copy(points[points.length - 1]);
     if (points.length > 1) {
       const from = points[points.length - 2];
-      wantHeading = Math.atan2(head.position.x - from.x, head.position.z - from.z);
+      if (!jumps(points.length - 1)) wantHeading = Math.atan2(head.position.x - from.x, head.position.z - from.z);
     } else wantHeading = 0;
     // The number under the head is hidden rather than drawn over its face.
     for (const [cell, puck] of pucks) puck.children[0].visible = cell !== cells[cells.length - 1];
@@ -221,7 +256,7 @@ export function createBoard(stage, puzzle, { accent, theme = {}, fx }) {
       const length = lineDirection.length();
       lineDummy.position.copy(points[i]).add(points[i - 1]).multiplyScalar(0.5);
       lineDummy.quaternion.setFromUnitVectors(up, lineDirection.normalize());
-      lineDummy.scale.set(1, Math.max(0.001, length), 1);
+      lineDummy.scale.set(jumps(i) ? 0 : 1, jumps(i) ? 0 : Math.max(0.001, length), jumps(i) ? 0 : 1);
       lineDummy.updateMatrix();
       tube.setMatrixAt(i - 1, lineDummy.matrix);
     }
@@ -265,6 +300,7 @@ export function createBoard(stage, puzzle, { accent, theme = {}, fx }) {
     }
 
     for (let cell = 0; cell < N; cell++) {
+      if (holes.has(cell)) continue;
       const tile = tiles[cell];
       const data = tile.userData;
       const on = onLine[cell] === 1;
@@ -318,13 +354,8 @@ export function createBoard(stage, puzzle, { accent, theme = {}, fx }) {
       puck.position.y = TILE_H + 0.045 + tiles[cell].position.y;
       if (puck.position.y !== previousY || puck.scale.x !== previousScale) stage.invalidateShadows?.();
     }
-    for (const wall of walls.values()) {
-      if (wall.userData.flash === 0 && wall.position.y === 0) continue;
-      wall.userData.flash = Math.max(0, wall.userData.flash - dt * 4);
-      wall.material.emissiveIntensity = 0.9 + wall.userData.flash * 2.6;
-      wall.position.y = stage.reduced ? 0 : Math.sin(time * 50) * 0.03 * wall.userData.flash;
-      stage.invalidateShadows?.();
-    }
+    walls.update(dt, time);
+    if (swirl) swirl.uniforms.uTime.value = stage.reduced ? 0 : time;
     linePulse = Math.max(0, linePulse - dt * 1.2);
     lineMaterial.emissiveIntensity = LINE_GLOW + linePulse * 0.6;
     headShake = Math.max(0, headShake - dt * 5);
@@ -333,7 +364,7 @@ export function createBoard(stage, puzzle, { accent, theme = {}, fx }) {
     if (Math.abs(swing) > 0.002) { heading += swing * (stage.reduced ? 1 : 1 - Math.exp(-dt * 18)); stage.wake(0.1); }
     head.rotation.y = heading + (stage.reduced ? 0 : Math.sin(time * 40) * 0.35 * headShake);
     crawler.update(stage.reduced ? 1 : time);
-    const beat = 1.18 * (stage.reduced ? 1 : 1 + headShake * 0.2);
+    const beat = headSize * 1.18 * (stage.reduced ? 1 : 1 + headShake * 0.2);
     if (head.scale.x !== beat) {
       head.scale.set(beat, beat, beat);
       stage.invalidateShadows?.();
@@ -345,13 +376,11 @@ export function createBoard(stage, puzzle, { accent, theme = {}, fx }) {
   }
   const stopFrames = stage.onFrame(update);
 
-  const wallKey = (a, b) => (a < b ? `${a}-${b}` : `${b}-${a}`);
-
   return {
     /* The cell under a point on the table, or -1 off the board. */
     cellAt(point) {
       const c = Math.round(point.x / CELL + mid), r = Math.round(point.z / CELL + mid);
-      return c < 0 || c >= n || r < 0 || r >= n ? -1 : r * n + c;
+      return c < 0 || c >= n || r < 0 || r >= n || holes.has(r * n + c) ? -1 : r * n + c;
     },
     hover(cell) { if (cell !== hovered) { hovered = cell; stage.wake(); } },
     /* The middle of a cell's top, on the table. */
@@ -384,9 +413,7 @@ export function createBoard(stage, puzzle, { accent, theme = {}, fx }) {
     },
     /* The line was pushed against a wall, or at a number out of turn. */
     bump(from, to) {
-      const wall = walls.get(wallKey(from, to));
-      if (wall) wall.userData.flash = 1;
-      else tiles[to].userData.shake = 1;
+      if (!walls.flash(from, to)) tiles[to].userData.shake = 1;
       headShake = 1;
       stage.wake();
     },

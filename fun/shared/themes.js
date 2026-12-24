@@ -87,15 +87,18 @@ const STORAGE_KEY = 'puzzle-theme';
    play (a world change rebuilds the board and would cut a drag short) and
    hides behind a slow fade of the table. T still skips to the next world.
    `onChange` runs on each change, with the theme; the first theme is
-   read, not announced. */
+   read, not announced. `onPick` follows when the player asked for it. */
 const DRIFT_MS = 120000;
 const QUIET_MS = 5000;
 const FADE_MS = 1600;
-export function createThemeSwitch({ fallback, onChange }) {
+export function createThemeSwitch({ fallback, onChange, onPick }) {
   const names = Object.keys(THEMES);
   const read = () => { try { return localStorage.getItem(STORAGE_KEY); } catch { return null; } };
   const store = (value) => { try { localStorage.setItem(STORAGE_KEY, value); } catch { /* private mode */ } };
-  let name = names.includes(read()) ? read() : fallback;
+  // An adventure board is named after its world and is dressed in it at once.
+  const linked = /^#([a-z]+)-[1-9]$/.exec(location.hash)?.[1];
+  let name = [linked, read()].find((key) => names.includes(key)) || fallback;
+  let pinned = false;
   const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
   function dress(theme) {
@@ -126,7 +129,7 @@ export function createThemeSwitch({ fallback, onChange }) {
     document.body.classList.add('world-fading');
     setTimeout(() => {
       // A finger that landed during the fade keeps its board; try again later.
-      if (!pressed) apply(next());
+      if (!pressed && !pinned) apply(next());
       changedAt = performance.now();
       document.body.classList.remove('world-fading');
       fading = false;
@@ -135,7 +138,7 @@ export function createThemeSwitch({ fallback, onChange }) {
   // Reduced motion keeps the world the player starts in.
   if (!reduced) setInterval(() => {
     const now = performance.now();
-    if (fading || document.hidden || pressed || document.querySelector('dialog[open]')) return;
+    if (pinned || fading || document.hidden || pressed || document.querySelector('dialog[open]')) return;
     if (now - changedAt >= DRIFT_MS && now - inputAt >= QUIET_MS) drift();
   }, 1000);
 
@@ -147,6 +150,7 @@ export function createThemeSwitch({ fallback, onChange }) {
     if (event.key.toLowerCase() !== 't') return;
     apply(next());
     changedAt = performance.now();
+    onPick?.(THEMES[name]);
     event.preventDefault();
   });
   dress(THEMES[name]);
@@ -154,6 +158,7 @@ export function createThemeSwitch({ fallback, onChange }) {
   return {
     get current() { return THEMES[name]; },
     get name() { return name; },
-    apply,
+    /* Stay in one world, for an adventure board; null lets them drift again. */
+    pin(key) { pinned = Boolean(key); if (key) apply(key); else changedAt = performance.now(); },
   };
 }

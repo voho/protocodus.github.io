@@ -2,6 +2,7 @@
    a child can pick a game and play by tapping pictures. */
 :root[data-game="zipper"] { --accent: #5fd8ff; }
 :root[data-game="patcher"] { --accent: #c9f04d; }
+:root[data-game="nester"] { --accent: #bfe9ff; }
 /* One soft, layered lift for every floating control, and a faint lit top
    edge so the glass panels read as raised rather than flat. */
 :root {
@@ -17,10 +18,11 @@
 .icon-btn, .back { width: 56px; height: 56px; min-width: 56px; min-height: 56px; padding: 0; justify-content: center; color: var(--paper); font-size: 1.6rem; font-weight: 700; }
 .icon-btn svg { width: 28px; height: 28px; }
 .icon-btn[aria-pressed="true"][data-action="daily"] { color: var(--accent); border-color: var(--accent); }
-.icon-btn .mute { display: none; }
-.icon-btn.off { text-decoration: none; }
-.icon-btn.off .waves { display: none; }
-.icon-btn.off .mute { display: inline; }
+.icon-btn .speaker, .icon-btn .mute { display: none; }
+[data-mode="effects"] .speaker, [data-mode="off"] .speaker { display: inline; }
+[data-mode="effects"] .notes, [data-mode="off"] .notes, [data-mode="off"] .waves { display: none; }
+[data-mode="off"] .mute { display: inline; }
+.icon-btn[data-mode="off"] { color: var(--faint); }
 
 .game-switch { display: flex; gap: 8px; }
 .game-switch a {
@@ -152,6 +154,15 @@
 details.keys summary { cursor: pointer; color: var(--muted); }
 details.keys[open] summary { margin-bottom: 6px; }
 
+.g-nest { fill: rgba(255, 255, 255, 0.14); }
+.g-nest.a { fill: #ff8f7a; }
+.g-nest.b { fill: #ffd257; }
+.g-nest.c { fill: #59c9e8; }
+.g-nest.on { fill: rgba(255, 255, 255, 0.32); }
+.g-pet { fill: #fff; }
+.g-pet.sad { opacity: 0.45; }
+.g-pet .eye { fill: var(--ink); }
+
 /* Dialog buttons: a big picture with a short word beside it. */
 .card-actions .btn { white-space: nowrap; }
 .card-actions .btn svg { width: 28px; height: 28px; flex: none; }
@@ -232,4 +243,68 @@ dialog[data-dialog="win"][open] .card { animation: card-in 420ms var(--ease) bot
 }
 @media (pointer: coarse) {
   .status, .progress-area, .world-chip { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--glass-strong); }
+}
+
+/* ---------- three puzzles in one row ---------- */
+/* The puzzles not being played keep only their picture where room is short. */
+@media (max-width: 1240px) {
+  .game-switch a:not([aria-current="page"]) { padding: 0 12px; }
+  .game-switch a:not([aria-current="page"]) span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+
+/* ---------- the adventure map ---------- */
+.map-card { width: min(96vw, 1060px); max-height: 94dvh; padding: 18px 22px 22px; }
+.map-head { display: flex; align-items: center; gap: 14px; }
+.map-head h2 { margin: 0; flex: 1; }
+.map-head form { display: contents; }
+.map-total, .world header p { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.card .map-total { margin: 0; color: #ffd54a; font-size: 1.15rem; }
+.map-total svg, .world header svg { width: 1.25em; height: 1.25em; fill: #ffd54a; }
+.worlds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 14px; }
+.world {
+  position: relative;
+  overflow: hidden;
+  padding: 148px 12px 12px;
+  border-radius: 20px;
+  background: linear-gradient(transparent 100px, rgba(10, 14, 22, 0.6) 165px, #10151f 215px), var(--view) top center / 100% auto no-repeat #10151f;
+  box-shadow: inset 0 0 0 1px var(--line), var(--lift);
+}
+.world header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; text-shadow: 0 1px 8px #000, 0 0 2px #000; }
+.world h3 { font-size: 1.3rem; letter-spacing: -0.02em; }
+.card .world header p { margin: 0; color: var(--paper); font-size: 0.9rem; }
+.world.closed { background-blend-mode: normal, luminosity; }
+.world.closed .stops { opacity: 0.55; }
+.stops { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; }
+.stop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-height: 52px;
+  padding: 4px 0 3px;
+  border: 2px solid transparent;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.13);
+  font-size: 1.1rem;
+  line-height: 1.15;
+  transition: transform 160ms var(--ease), background 160ms ease;
+}
+.stop svg { width: 11px; height: 11px; }
+.stop b svg { width: 18px; height: 18px; vertical-align: -3px; }
+.stop-stars { display: flex; fill: rgba(255, 255, 255, 0.24); }
+.stop-stars[data-stars="1"] svg:nth-child(-n+1), .stop-stars[data-stars="2"] svg:nth-child(-n+2), .stop-stars[data-stars="3"] svg { fill: #ffd54a; }
+.stop.open { background: var(--accent); color: var(--ink); }
+.stop.open .stop-stars { fill: rgba(0, 0, 0, 0.25); }
+.stop.done { background: color-mix(in srgb, var(--accent) 30%, rgba(20, 26, 38, 0.8)); }
+.stop:not(:disabled):hover { transform: translateY(-2px); }
+.stop:not(:disabled):active { transform: scale(0.94); }
+.stop:disabled { color: var(--faint); cursor: default; }
+.stop[aria-current] { border-color: #fff; }
+@media (max-width: 900px) { .worlds { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 600px) {
+  .map-card { padding: 14px; }
+  .map-head h2 { font-size: 1.45rem; }
+  .worlds { grid-template-columns: 1fr; }
+  .world { padding-top: 140px; }
 }

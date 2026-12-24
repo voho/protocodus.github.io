@@ -6,7 +6,7 @@ import { createShell } from '../../shared/shell.js';
 import { waitForFont } from '../../shared/slab.js';
 import { randomSeed } from '../../shared/rng.js';
 import { createThemeSwitch } from '../../shared/themes.js';
-import { generate, cluesInside, rejectReason, isSolved, hint, overlaps } from './puzzle.js';
+import { generate, generateLevel, cellCount, cluesInside, rejectReason, isSolved, hint, overlaps } from './puzzle.js';
 import { createBoard } from './board.js';
 
 const REASONS = {
@@ -15,14 +15,16 @@ const REASONS = {
   single: 'A patch needs at least two cells.',
   number: 'Wrong size for that number.',
   shape: 'Wrong shape for that clue.',
+  hole: 'A patch cannot cover that.',
+  fence: 'A patch cannot cross a fence.',
 };
 const canvas = document.getElementById('stage');
 const loading = document.querySelector('[data-loading]');
 const status = document.querySelector('[data-status]');
 
 // The theme is picked before the table is built; a later pick redresses it.
-let retheme = null;
-const themes = createThemeSwitch({ fallback: 'jungle', onChange: (theme) => retheme?.(theme) });
+let retheme = null, shell = null;
+const themes = createThemeSwitch({ fallback: 'jungle', onChange: (theme) => retheme?.(theme), onPick: (theme) => shell?.toast(theme.label) });
 const stage = createStage(canvas, { theme: themes.current });
 if (!stage) {
   loading.classList.add('failed');
@@ -45,7 +47,6 @@ async function boot() {
   let assisted = false;
   let drag = null;
   let tapAnchor = -1;
-  let shell = null;
   let winTimer = 0;
   // Patches placed one after another without a slip; the chime climbs with it.
   let streak = 0, placedAt = 0;
@@ -73,15 +74,18 @@ async function boot() {
   function announce() {
     if (!puzzle) return;
     const covered = patches.reduce((sum, patch) => sum + patch.w * patch.h, 0);
-    status.textContent = solved ? 'Solved.' : `${patches.length} of ${puzzle.clues.length} patches placed. ${covered} of ${puzzle.size * puzzle.size} cells covered.`;
-    shell?.setProgress?.(covered, puzzle.size * puzzle.size, `${patches.length} / ${puzzle.clues.length} patches`);
+    status.textContent = solved ? 'Solved.' : `${patches.length} of ${puzzle.clues.length} patches placed. ${covered} of ${cellCount(puzzle)} cells covered.`;
+    sound.setFullness(covered / cellCount(puzzle));
+    shell?.setSize?.(puzzle.size);
+    shell?.keep?.(!solved && patches.length ? patches : null);
+    shell?.setProgress?.(covered, cellCount(puzzle), `${patches.length} / ${puzzle.clues.length} patches`);
     shell?.setUndoAvailable?.(!solved && undo.length > 0);
   }
 
-  function start(difficulty, seed) {
+  function start(difficulty, seed, { level = null, kept = null, assisted: helped = false } = {}) {
     clearTimeout(winTimer);
     try {
-      puzzle = generate(difficulty, seed);
+      puzzle = level ? generateLevel(level.world, level.index) : generate(difficulty, seed);
     } catch (error) {
       // An unverified board must not reach the table. Retry next turn
       // with a fresh seed, including during initial startup.
@@ -91,6 +95,9 @@ async function boot() {
     }
     cancelSelection();
     board?.dispose();
+    board = null;
+    themes.pin(level?.world);
+    sound.setWorld(themes.name);
     const theme = themes.current;
     board = createBoard(stage, puzzle, { accent: theme.accent, fx, theme });
     patches = [];
@@ -99,10 +106,15 @@ async function boot() {
     placedAt = 0;
     colours = new Map();
     solved = false;
-    assisted = false;
+    assisted = helped;
     drag = null;
     cursor = -1;
     keyAnchor = -1;
+    for (const patch of kept || []) {
+      if (rejectReason(puzzle, patches, patch) !== null) continue;
+      patches.push(patch);
+      board.place(patch, colourFor(patch.clue), null, true);
+    }
     announce();
   }
 
@@ -326,6 +338,11 @@ async function boot() {
     }
   });
 
+  retheme = (theme) => {
+    stage.setTheme(theme);
+    sound.setWorld(themes.name);
+    if (board) rebuild();
+  };
   shell = createShell({
     storageKey: 'patcher', sound,
     onNew: start,
@@ -371,11 +388,6 @@ async function boot() {
   });
 
   announce();
-  retheme = (theme) => {
-    stage.setTheme(theme);
-    if (board) rebuild();
-    shell.toast(theme.label);
-  };
   stage.start();
   document.body.classList.add('ready');
   // For the browser check: where a cell is on the page.

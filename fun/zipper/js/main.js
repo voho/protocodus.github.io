@@ -6,7 +6,7 @@ import { createShell } from '../../shared/shell.js';
 import { waitForFont } from '../../shared/slab.js';
 import { randomSeed } from '../../shared/rng.js';
 import { createThemeSwitch } from '../../shared/themes.js';
-import { generate, canStep, isSolved, hint, straightLine } from './puzzle.js';
+import { generate, generateLevel, canStep, isSolved, hint, straightLine, through, cellCount } from './puzzle.js';
 import { createBoard } from './board.js';
 
 const PRAISE = ['Nice!', 'Great!', 'Sweet!', 'Super!', 'Wow!', 'Amazing!', 'Brilliant!'];
@@ -15,8 +15,8 @@ const loading = document.querySelector('[data-loading]');
 const status = document.querySelector('[data-status]');
 
 // The theme is picked before the table is built; a later pick redresses it.
-let retheme = null;
-const themes = createThemeSwitch({ fallback: 'ocean', onChange: (theme) => retheme?.(theme) });
+let retheme = null, shell = null;
+const themes = createThemeSwitch({ fallback: 'ocean', onChange: (theme) => retheme?.(theme), onPick: (theme) => shell?.toast(theme.label) });
 const stage = createStage(canvas, { theme: themes.current });
 if (!stage) {
   loading.classList.add('failed');
@@ -38,7 +38,6 @@ async function boot() {
   let activePointer = null;
   let lastPoint = null;
   let lastCell = -1;
-  let shell;
   let winTimer = 0;
   let pointerBatch = false;
   let pathDirty = false;
@@ -46,7 +45,7 @@ async function boot() {
   let numberReached = false;
   const erasedCells = new Set();
 
-  const N = () => puzzle.size * puzzle.size;
+  const N = () => cellCount(puzzle);
   const head = () => path[path.length - 1];
 
   function announce() {
@@ -55,13 +54,16 @@ async function boot() {
     for (const cell of path) if (puzzle.numbers[cell]) next = puzzle.numbers[cell] + 1;
     next = Math.min(next, puzzle.waypoints.length);
     status.textContent = solved ? 'Solved.' : `${path.length} of ${N()} cells. Next number ${next}.`;
+    sound.setFullness(path.length / N());
+    shell?.setSize?.(puzzle.size);
+    shell?.keep?.(!solved && path.length > 1 ? path : null);
     shell?.setProgress?.(path.length, N(), solved ? 'Every cell connected' : `Next: ${next} of ${puzzle.waypoints.length}`);
     shell?.setUndoAvailable?.(!solved && path.length > 1);
   }
 
-  function start(difficulty, seed) {
+  function start(difficulty, seed, { level = null, kept = null, assisted: helped = false } = {}) {
     try {
-      puzzle = generate(difficulty, seed);
+      puzzle = level ? generateLevel(level.world, level.index) : generate(difficulty, seed);
     } catch (error) {
       // An unverified board must not reach the table. Retry next turn
       // with a fresh seed, including during initial startup.
@@ -72,12 +74,16 @@ async function boot() {
     releasePointer();
     clearTimeout(winTimer);
     board?.dispose();
+    board = null;
+    themes.pin(level?.world);
+    sound.setWorld(themes.name);
     const theme = themes.current;
     board = createBoard(stage, puzzle, { accent: theme.accent, theme, fx });
     path = [puzzle.waypoints[0]];
+    for (const cell of kept || []) if (canStep(puzzle, path, cell)) path.push(cell);
     solved = false;
-    assisted = false;
-    board.setPath(path);
+    assisted = helped;
+    board.setPath(path, path.length > 1);
     announce();
   }
 
@@ -103,6 +109,7 @@ async function boot() {
       while (run < path.length - 1 && !puzzle.numbers[path[path.length - 1 - run]]) run++;
       sound.step(run);
     } else if (pathSound === 'back') sound.back();
+    else if (pathSound === 'portal') sound.portal();
     if (numberReached) {
       const reached = puzzle.numbers[head()] || path.filter((cell) => puzzle.numbers[cell]).length;
       sound.number(reached - 1);
@@ -135,6 +142,13 @@ async function boot() {
       shell.begin();
       pathSound = 'step';
       if (puzzle.numbers[cell]) numberReached = true;
+      // A portal swallows the line and lets it out at its other end.
+      const other = through(puzzle, path);
+      if (other >= 0) {
+        path.push(other);
+        pathSound = 'portal';
+        shell.setFeedback('Whoosh! Draw on from the other portal.');
+      }
       if (isSolved(puzzle, path)) finish();
       else publishPath();
       return true;
@@ -147,7 +161,11 @@ async function boot() {
         sound.buzz();
         stage.react('frown', board.centre(cell));
         const nextNumber = 1 + path.filter(square => puzzle.numbers[square]).length;
-        if (!puzzle.neighbours[head()].includes(cell)) shell.setFeedback('A wall blocks this edge. Try another side.');
+        const arrow = puzzle.arrows?.[head()];
+        if (puzzle.holes?.includes(cell)) shell.setFeedback('Something is in the way here. Go round it.');
+        else if (puzzle.portal?.includes(head())) shell.setFeedback('This portal leads to the other one.');
+        else if (arrow !== undefined && arrow !== cell) shell.setFeedback('Leave an arrow the way it points.');
+        else if (!puzzle.neighbours[head()].includes(cell)) shell.setFeedback('A wall blocks this edge. Try another side.');
         else if (puzzle.numbers[cell] !== nextNumber) shell.setFeedback(`Reach number ${nextNumber} first.`);
         else shell.setFeedback('Cover every cell before the final number.');
       }
@@ -158,6 +176,8 @@ async function boot() {
   function cutTo(index) {
     index = Math.max(0, index);
     if (index >= path.length - 1) return;
+    // The line cannot stop inside a portal, so it backs out of it.
+    if (through(puzzle, path.slice(0, index + 1)) >= 0) index--;
     shell.clearFeedback();
     for (let i = index + 1; i < path.length; i++) erasedCells.add(path[i]);
     path.length = index + 1;
@@ -273,6 +293,11 @@ async function boot() {
     }
   });
 
+  retheme = (theme) => {
+    stage.setTheme(theme);
+    sound.setWorld(themes.name);
+    if (board) rebuild();
+  };
   shell = createShell({
     storageKey: 'zipper', sound,
     onNew: start,
@@ -309,11 +334,6 @@ async function boot() {
   });
 
   announce();
-  retheme = (theme) => {
-    stage.setTheme(theme);
-    if (board) rebuild();
-    shell.toast(theme.label);
-  };
   stage.start();
   document.body.classList.add('ready');
   // For the browser check: where a cell is on the page.

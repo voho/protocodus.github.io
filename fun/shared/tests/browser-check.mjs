@@ -1,13 +1,15 @@
 // Start the static server: python3 -m http.server 8000
 // Install Playwright and its browsers outside this repository, then run:
 // PLAYWRIGHT_MODULE=/absolute/path/to/node_modules/playwright node fun/shared/tests/browser-check.mjs
-// Optional: BASE_URL, BROWSERS=chromium,firefox,webkit, QA_SCREENSHOT_DIR.
+// Optional: BASE_URL, BROWSERS=chromium,firefox,webkit, QA_SCREENSHOT_DIR, and
+// SURFACES=desktop,phone,tablet,landscape or GAMES=zipper,patcher,nester to run a part.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { generate as zipper } from '../../zipper/js/puzzle.js';
 import { generate as patcher } from '../../patcher/js/puzzle.js';
+import { generate as nester } from '../../nester/js/puzzle.js';
 
 const require = createRequire(import.meta.url);
 const playwright = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -20,7 +22,9 @@ const surfaces = [
   { name: 'phone', viewport: { width: 390, height: 844 }, touch: true, solve: true },
   { name: 'tablet', viewport: { width: 820, height: 1180 }, touch: true, solve: false },
   { name: 'landscape', viewport: { width: 844, height: 390 }, touch: true, solve: false },
-];
+].filter(({ name }) => !process.env.SURFACES || process.env.SURFACES.split(',').includes(name));
+const games = (process.env.GAMES || 'zipper,patcher,nester').split(',');
+const boards = { zipper, patcher, nester }, HARD_SIZE = { zipper: 7, patcher: 9, nester: 8 };
 const report = [];
 const failures = [];
 
@@ -107,6 +111,15 @@ async function playPatcher(page, puzzle, touch) {
   }
 }
 
+async function playNester(page, puzzle, touch) {
+  const [first] = puzzle.solution;
+  for (const cell of [first, first, ...puzzle.solution]) {
+    if (touch) await tapCell(page, cell);
+    else { const point = await cellPoint(page, cell); await page.mouse.click(point.x, point.y); }
+  }
+  await expectProgress(page, puzzle.size);
+}
+
 for (const name of engines) {
   const browserType = playwright[name];
   assert.ok(browserType, `unknown browser engine: ${name}`);
@@ -123,7 +136,7 @@ for (const name of engines) {
       });
       const page = await context.newPage();
       page.setDefaultTimeout(15000);
-      for (const game of ['zipper', 'patcher']) {
+      for (const game of games) {
         const errors = [];
         const onError = (error) => errors.push(error.stack || error.message);
         const onConsole = (message) => { if (message.type() === 'error') errors.push(message.text()); };
@@ -138,13 +151,14 @@ for (const name of engines) {
           const coarse = await page.evaluate(() => matchMedia('(any-pointer: coarse)').matches);
           if (surface.touch) assert.ok(coarse, 'touch emulation must exercise the coarse-pointer renderer');
           assert.doesNotMatch(await page.locator('[data-world-name]').textContent(), /Loading|^$/i, 'the world name loads');
-          assert.equal((await progress(page)).max, 25);
+          assert.equal((await progress(page)).max, game === 'nester' ? 5 : 25);
           const bootMs = Math.round(performance.now() - started);
           await checkBounds(page, 5);
           if (surface.solve) {
-            const puzzle = (game === 'zipper' ? zipper : patcher)('easy', 'alpha');
+            const puzzle = boards[game]('easy', 'alpha');
             if (game === 'zipper') await playZipper(page, puzzle, surface.touch);
-            else await playPatcher(page, puzzle, surface.touch);
+            else if (game === 'patcher') await playPatcher(page, puzzle, surface.touch);
+            else await playNester(page, puzzle, surface.touch);
             await page.locator('[data-dialog="win"][open]').waitFor();
             assert.equal(await page.locator('[data-status]').textContent(), 'Solved.');
             await page.locator('[data-action="stay"]').click();
@@ -152,12 +166,19 @@ for (const name of engines) {
             await expectProgress(page, game === 'zipper' ? 1 : 0);
           }
           await page.evaluate(() => { location.hash = '#hard-alpha'; });
-          const hardSize = game === 'zipper' ? 7 : 9;
-          await page.waitForFunction((total) => document.querySelector('[data-progress]').max === total, hardSize * hardSize);
+          const hardSize = HARD_SIZE[game];
+          await page.waitForFunction((total) => document.querySelector('[data-progress]').max === total, game === 'nester' ? hardSize : hardSize * hardSize);
           await checkBounds(page, hardSize);
+          // The map opens the first adventure board, and a reload comes back to it.
+          await page.locator('[data-action="map"]').click();
+          assert.equal(await page.locator('.world').count(), 6);
+          assert.equal(await page.locator('.stop:not(:disabled)').count(), 2, 'a new player has two boards to pick from');
+          await page.locator('.stop').first().click();
+          await page.waitForFunction(() => location.hash === '#jungle-1' && document.body.dataset.world === 'jungle');
+          await checkBounds(page, 4);
           if (screenshotDirectory) await page.screenshot({ path: join(screenshotDirectory, `${name}-${game}-${surface.name}.png`) });
           assert.deepEqual(errors, [], `${game}: browser errors`);
-          const result = `${name} · ${surface.name} · ${game}: ready in ${bootMs} ms, ${surface.solve ? 'solved and reset' : 'responsive bounds'}, hard ${hardSize}×${hardSize}, coarse=${coarse}`;
+          const result = `${name} · ${surface.name} · ${game}: ready in ${bootMs} ms, ${surface.solve ? 'solved and reset' : 'responsive bounds'}, hard ${hardSize}×${hardSize}, adventure map, coarse=${coarse}`;
           report.push(result); console.log(result);
         } catch (error) {
           failures.push(`${name}/${surface.name}/${game}: ${error.stack || error.message}${errors.length ? `\nBrowser errors: ${errors.join('\n')}` : ''}`);

@@ -6,6 +6,7 @@ import * as THREE from 'three';
 
 const primitives = {
   ball: new THREE.SphereGeometry(1, 11, 7),
+  orb: new THREE.SphereGeometry(1, 20, 13), // for faces, which are seen up close
   bead: new THREE.SphereGeometry(1, 6, 4),
   dome: new THREE.SphereGeometry(1, 14, 7, 0, Math.PI * 2, 0, Math.PI / 2),
   box: new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0),
@@ -104,7 +105,12 @@ export function createKit() {
       base.identity();
       tall = 1;
     },
-    get empty() { return !positions.length; },
+    /* Everything `build` puts down moves along and leans sideways by `lean`. */
+    shift(x, y, z, lean, build) {
+      base.compose(point.set(x, y, z), quaternion.setFromEuler(euler.set(0, 0, lean)), scaling.setScalar(1));
+      build(kit);
+      base.identity();
+    },
     geometry() {
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));

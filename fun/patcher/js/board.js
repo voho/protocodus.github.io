@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { createTileBatch } from '../../shared/tiles.js';
 import { slabGeometry, cluePainter, facePainter, FACES, labelSheet } from '../../shared/slab.js';
+import { createTray, createWalls, createObstacles } from '../../shared/tray.js';
 
 const CELL = 1;
 const TILE = 0.88, TILE_H = 0.14, TILE_R = 0.15;
@@ -80,25 +81,15 @@ export function createBoard(stage, puzzle, { accent, fx, theme = {} }) {
   const cellX = (cell) => ((cell % n) - mid) * CELL;
   const cellZ = (cell) => (Math.floor(cell / n) - mid) * CELL;
   const rectCentre = (rect) => [(rect.x + (rect.w - 1) / 2 - mid) * CELL, (rect.y + (rect.h - 1) / 2 - mid) * CELL];
+  const within = (rect, cell) => cell % n >= rect.x && cell % n < rect.x + rect.w && Math.floor(cell / n) >= rect.y && Math.floor(cell / n) < rect.y + rect.h;
   const accentColour = new THREE.Color(accent);
   const disposables = [];
 
-  // A generous tray lip and a clear gutter around every key keep the
-  // clues separate even on the dense phone board.
-  const plinthSize = n * CELL + 0.64;
-  const plinth = new THREE.Mesh(slabGeometry(plinthSize, plinthSize, 0.3, 0.26, 0.05),
-    stage.material({ color: theme.plinth || '#160d1c', roughness: 0.45, metalness: 0, clearcoat: 0.6, clearcoatRoughness: 0.2, envMapIntensity: 0.7 }));
-  plinth.position.y = -0.3;
-  plinth.castShadow = plinth.receiveShadow = true;
-  group.add(plinth);
-  disposables.push(plinth.material);
-
-  // The tiles lie in a darker bed, so the tray reads as a frame.
-  const bed = new THREE.Mesh(slabGeometry(n * CELL + 0.1, n * CELL + 0.1, 0.03, 0.2, 0.01),
-    new THREE.MeshStandardMaterial({ color: new THREE.Color(theme.plinth || '#160d1c').multiplyScalar(0.28), roughness: 0.9 }));
-  bed.receiveShadow = true;
-  group.add(bed);
-  disposables.push(bed.material);
+  const tray = createTray(stage, group, n, theme);
+  const obstacles = createObstacles(stage, group, n, puzzle.holes, theme);
+  const fences = createWalls(stage, group, n, puzzle.fences || [], theme);
+  const holes = new Set(puzzle.holes);
+  disposables.push(tray, obstacles, fences);
 
   const tileGeometry = slabGeometry(TILE, TILE, TILE_H, TILE_R, 0.035);
   const tileBatch = createTileBatch(stage, tileGeometry, N, {
@@ -123,7 +114,8 @@ export function createBoard(stage, puzzle, { accent, fx, theme = {} }) {
     const mesh = tiles[cell];
     mesh.material.color.copy(base);
     mesh.material.emissive.copy(accentColour);
-    mesh.position.set(cellX(cell), 0, cellZ(cell));
+    // A missing cell keeps its place in the batch, out of sight under the ground.
+    mesh.position.set(cellX(cell), holes.has(cell) ? -3 : 0, cellZ(cell));
     mesh.userData = { glow: 0, lift: 0, press: 0, label: null };
     if (clueOf[cell] >= 0) {
       const label = keyLabels.mesh(clueOf[cell], LABEL);
@@ -160,7 +152,7 @@ export function createBoard(stage, puzzle, { accent, fx, theme = {} }) {
 
   tileBatch.flush();
   stage.invalidateShadows?.();
-  stage.frame(plinthSize / 2, plinthSize / 2);
+  stage.frame(tray.half, tray.half);
 
   let hovered = -1;
   let ghostShake = 0;
@@ -199,6 +191,7 @@ export function createBoard(stage, puzzle, { accent, fx, theme = {} }) {
     hoveredPatch = hovered >= 0 ? patchAt(hovered) : null;
     let busy = lifting.length > 0 || fx.confetti.alive || fx.dust.alive;
     for (let cell = 0; cell < N; cell++) {
+      if (holes.has(cell)) continue;
       const tile = tiles[cell];
       const data = tile.userData;
       const free = coveredBy[cell] < 0;
@@ -289,6 +282,7 @@ export function createBoard(stage, puzzle, { accent, fx, theme = {} }) {
         lifting.splice(i, 1);
       }
     }
+    fences.update(dt, time);
     ghostShake = Math.max(0, ghostShake - dt * 4);
     if (rejectUntil >= 0 && time >= rejectUntil) {
       rejectUntil = -1;
@@ -338,6 +332,7 @@ export function createBoard(stage, puzzle, { accent, fx, theme = {} }) {
       stage.wake();
     },
     reject(rect) {
+      for (const [a, b] of puzzle.fences || []) if (within(rect, a) && within(rect, b)) fences.flash(a, b);
       if (rect) this.preview(rect, false);
       ghostShake = stage.reduced ? 0 : 1;
       rejectUntil = stage.time + 0.35;

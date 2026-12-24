@@ -1,127 +1,341 @@
-/* Small synthesised sounds for the puzzles: no files, nothing to load. The
-   context opens on the first gesture, as browsers require. */
-export function createSound(storageKey) {
-  const key = `${storageKey}-sound`;
-  let context = null;
-  let master = null;
-  let enabled = true;
-  try { enabled = localStorage.getItem(key) !== 'off'; } catch { /* private mode */ }
+/* Sound for the puzzles: no files, nothing to load. Every world has its own
+   instrument, key and quiet music, and the moves are played on the same
+   instrument in the same key, so a run of moves is part of the tune.
 
-  const ensure = () => {
+   Each instrument is worked out once, as a short recording, and a note is
+   that recording played faster or slower. The context opens on the first
+   gesture, as browsers require, and sleeps while the page is hidden. */
+const STORAGE_KEY = 'puzzle-sound';
+const MODES = ['all', 'effects', 'off'];
+
+/* Partials as [ratio, loudness, seconds until it has faded to a third]. */
+const VOICES = {
+  marimba: [[1, 1, 0.24], [3.93, 0.32, 0.07], [9.2, 0.12, 0.03]],
+  glass: [[1, 1, 0.7], [2.01, 0.28, 0.5], [2.76, 0.22, 0.36], [5.4, 0.1, 0.16]],
+  musicBox: [[1, 1, 0.5], [3, 0.24, 0.25], [6.27, 0.2, 0.1], [9.1, 0.08, 0.05]],
+  tankDrum: [[1, 1, 0.55], [2, 0.4, 0.34], [2.98, 0.2, 0.2], [4.1, 0.08, 0.1]],
+  kalimba: [[1, 1, 0.36], [2.02, 0.2, 0.2], [5.4, 0.22, 0.05], [8.9, 0.1, 0.02]],
+  star: [[1, 0.8, 0.8], [1.004, 0.6, 0.8], [2.003, 0.25, 0.6], [4.01, 0.08, 0.3]],
+};
+const BASE = 523.25;
+const MAJOR = [0, 2, 4, 7, 9], MINOR = [0, 3, 5, 7, 10];
+/* `root` is a MIDI note, `chords` are semitones from it, one a bar.
+   `beat` is how much of the soft drum there is, `bed` the noise of the
+   place: its filter, its loudness and how slowly it comes and goes. */
+const MUSIC = {
+  jungle: { voice: 'marimba', root: 60, scale: MAJOR, chords: [[0, 4, 7], [-3, 0, 4], [-7, -3, 0], [-5, -1, 2]], bpm: 104, beat: 0.8, bed: ['bandpass', 5200, 0.012, 0.31] },
+  ocean: { voice: 'glass', root: 58, scale: MAJOR, chords: [[0, 4, 7], [-7, -3, 0], [-3, 0, 4], [-7, -3, 2]], bpm: 72, beat: 0, bed: ['lowpass', 480, 0.11, 0.11] },
+  arctic: { voice: 'musicBox', root: 62, scale: MAJOR, chords: [[-3, 0, 4], [-7, -3, 0], [0, 4, 7], [-5, -1, 2]], bpm: 80, beat: 0, bed: ['bandpass', 760, 0.05, 0.07] },
+  industrial: { voice: 'tankDrum', root: 57, scale: MINOR, chords: [[0, 3, 7], [0, 3, 7], [-4, 0, 3], [-2, 2, 5]], bpm: 96, beat: 1, bed: ['lowpass', 150, 0.12, 0.19] },
+  volcano: { voice: 'kalimba', root: 55, scale: MINOR, chords: [[0, 3, 7], [-4, 0, 3], [3, 7, 10], [-2, 2, 5]], bpm: 88, beat: 0.9, bed: ['lowpass', 210, 0.16, 0.13] },
+  moon: { voice: 'star', root: 59, scale: MINOR, chords: [[0, 3, 7], [-4, 0, 3], [-2, 2, 5], [0, 3, 10]], bpm: 62, beat: 0, bed: ['bandpass', 320, 0.02, 0.05] },
+};
+const frequency = (midi) => 440 * 2 ** ((midi - 69) / 12);
+/* The music plays on for this long after the last move. */
+const PLAY_ON = 120;
+
+export function createSound(storageKey) {
+  let mode = 'all';
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(`${storageKey}-sound`);
+    if (MODES.includes(saved)) mode = saved;
+  } catch { /* private mode */ }
+  let world = MUSIC.jungle;
+  let context = null, effects = null, music = null, echo = null, bed = null;
+  let noiseBuffer = null, padBuffer = null;
+  const recordings = new Map();
+
+  function record(partials) {
+    const rate = context.sampleRate, seconds = Math.min(3, partials[0][2] * 5);
+    const buffer = context.createBuffer(1, Math.ceil(rate * seconds), rate), data = buffer.getChannelData(0);
+    for (const [ratio, loudness, fade] of partials) {
+      const turn = 2 * Math.PI * BASE * ratio / rate, decay = Math.exp(-1 / (fade * rate));
+      if (turn > Math.PI) continue;
+      // A decaying sine as a recurrence: far cheaper than calling sin().
+      const a = 2 * decay * Math.cos(turn), b = -decay * decay;
+      let before = 0, now = loudness * Math.sin(turn);
+      for (let i = 1; i < data.length; i++) { data[i] += now; const next = a * now + b * before; before = now; now = next; }
+    }
+    const attack = rate * 0.002, tail = rate * 0.05;
+    for (let i = 0; i < data.length; i++) data[i] *= 0.6 * Math.min(1, i / attack, (data.length - i) / tail);
+    return buffer;
+  }
+  /* Four seconds of a soft choir that loop without a seam: every partial
+     fits a whole number of times. */
+  function recordPad() {
+    const rate = context.sampleRate, length = rate * 4, buffer = context.createBuffer(2, length, rate);
+    for (let channel = 0; channel < 2; channel++) {
+      const data = buffer.getChannelData(channel);
+      [[1, 0.5], [2, 0.26], [3, 0.12], [4, 0.06], [5, 0.03]].forEach(([harmonic, loudness], k) => {
+        for (const drift of [-1, 1]) {
+          const cycles = 523 * harmonic + drift * (1 + k) * (channel ? 1 : 2), turn = 2 * Math.PI * cycles / length;
+          const a = 2 * Math.cos(turn);
+          let before = Math.sin(k + drift), now = Math.sin(k + drift + turn);
+          for (let i = 0; i < length; i++) { data[i] += before * loudness * 0.4; const next = a * now - before; before = now; now = next; }
+        }
+      });
+    }
+    return buffer;
+  }
+  const PAD_BASE = 523 / 4;
+  function recordNoise() {
+    const buffer = context.createBuffer(1, context.sampleRate * 2, context.sampleRate), data = buffer.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    return buffer;
+  }
+  function recordRoom() {
+    const rate = context.sampleRate, buffer = context.createBuffer(2, rate * 1.6, rate);
+    for (let channel = 0; channel < 2; channel++) {
+      const data = buffer.getChannelData(channel);
+      let soft = 0;
+      for (let i = 0; i < data.length; i++) {
+        const u = i / data.length;
+        // The echo loses its top as it fades.
+        soft += (Math.random() * 2 - 1 - soft) * (0.7 - 0.55 * u);
+        data[i] = soft * (1 - u) ** 3;
+      }
+    }
+    return buffer;
+  }
+
+  function ensure() {
     if (!context) {
       const Context = window.AudioContext || window.webkitAudioContext;
       if (!Context) return null;
       context = new Context();
-      master = context.createGain();
-      master.gain.value = 0.4;
-      master.connect(context.destination);
+      const limiter = context.createDynamicsCompressor();
+      limiter.threshold.value = -14;
+      limiter.ratio.value = 5;
+      limiter.connect(context.destination);
+      const bus = (level, to) => { const node = context.createGain(); node.gain.value = level; node.connect(to); return node; };
+      effects = bus(0.62, limiter);
+      music = bus(0, limiter);
+      const room = context.createConvolver();
+      room.connect(bus(0.5, limiter));
+      echo = bus(1, room);
+      noiseBuffer = recordNoise();
+      // The first move must not wait for the echo and the choir.
+      setTimeout(() => { room.buffer = recordRoom(); }, 60);
+      setTimeout(() => { padBuffer = recordPad(); if (mode !== 'off') startMusic(); }, 160);
     }
-    if (context.state === 'suspended') context.resume().catch(() => {});
+    if (context.state === 'suspended' && !document.hidden) context.resume().catch(() => {});
     return context;
-  };
+  }
 
-  const tone = ({ type = 'sine', freq = 440, to = null, duration = 0.1, gain = 0.3, attack = 0.004, at = 0 }) => {
-    if (!enabled) return;
-    const c = ensure();
-    if (!c) return;
-    const t0 = c.currentTime + at;
-    const osc = c.createOscillator();
+  /* ---------- one note ---------- */
+  function send(source, level, wet, to, pan = 0) {
+    let out = level;
+    if (pan && context.createStereoPanner) { out = context.createStereoPanner(); out.pan.value = pan; level.connect(out); }
+    source.connect(level);
+    out.connect(to);
+    if (wet) { const share = context.createGain(); share.gain.value = wet; out.connect(share).connect(echo); }
+  }
+  function strike(freq, { gain = 0.3, at = 0, wet = 0.25, to = effects, pan = 0, voice = world.voice } = {}) {
+    if (!recordings.has(voice)) recordings.set(voice, record(VOICES[voice]));
+    const source = context.createBufferSource(), level = context.createGain();
+    source.buffer = recordings.get(voice);
+    source.playbackRate.value = freq / BASE;
+    level.gain.value = gain;
+    send(source, level, wet, to, pan);
+    source.start(context.currentTime + at);
+  }
+  /* A tone that slides, for whooshes, thumps and grumbles. */
+  function slide({ type = 'sine', from, to, duration, gain, at = 0, wet = 0, out = effects }) {
+    const t0 = context.currentTime + at, osc = context.createOscillator(), level = context.createGain();
     osc.type = type;
-    osc.frequency.setValueAtTime(freq, t0);
-    if (to) osc.frequency.exponentialRampToValueAtTime(to, t0 + duration);
-    const envelope = c.createGain();
-    envelope.gain.setValueAtTime(0, t0);
-    envelope.gain.linearRampToValueAtTime(gain, t0 + attack);
-    envelope.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
-    osc.connect(envelope).connect(master);
+    osc.frequency.setValueAtTime(from, t0);
+    osc.frequency.exponentialRampToValueAtTime(to, t0 + duration);
+    level.gain.setValueAtTime(0, t0);
+    level.gain.linearRampToValueAtTime(gain, t0 + 0.005);
+    level.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
+    send(osc, level, wet, out);
     osc.start(t0);
     osc.stop(t0 + duration + 0.03);
-  };
-
-  let noiseBuffer = null;
-  const noise = ({ duration = 0.08, gain = 0.2, filter = 2000, type = 'lowpass', at = 0 }) => {
-    if (!enabled) return;
-    const c = ensure();
-    if (!c) return;
-    if (!noiseBuffer) {
-      noiseBuffer = c.createBuffer(1, c.sampleRate, c.sampleRate);
-      const data = noiseBuffer.getChannelData(0);
-      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-    }
-    const t0 = c.currentTime + at;
-    const source = c.createBufferSource();
+  }
+  function hiss({ duration, gain, filter, sweep = filter, type = 'lowpass', at = 0, wet = 0, out = effects }) {
+    const t0 = context.currentTime + at, source = context.createBufferSource(), biquad = context.createBiquadFilter(), level = context.createGain();
     source.buffer = noiseBuffer;
-    const biquad = c.createBiquadFilter();
     biquad.type = type;
-    biquad.frequency.value = filter;
-    const envelope = c.createGain();
-    envelope.gain.setValueAtTime(gain, t0);
-    envelope.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
-    source.connect(biquad).connect(envelope).connect(master);
-    source.start(t0);
+    biquad.frequency.setValueAtTime(filter, t0);
+    biquad.frequency.exponentialRampToValueAtTime(sweep, t0 + duration);
+    level.gain.setValueAtTime(gain, t0);
+    level.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
+    source.connect(biquad);
+    send(biquad, level, wet, out);
+    source.start(t0, Math.random());
     source.stop(t0 + duration + 0.03);
-  };
+  }
+  // Steps climb the scale of the world.
+  const note = (step, octave = 0) => frequency(world.root + 12 * (octave + Math.floor(step / 5)) + world.scale[step % 5]);
 
-  // Steps climb a major pentatonic scale, so any run of moves is a tune.
-  const SCALE = [0, 2, 4, 7, 9];
-  const note = (step, base = 392) => base * 2 ** ((SCALE[step % 5] + 12 * Math.floor(step / 5)) / 12);
+  /* ---------- the music ---------- */
+  let timer = 0, nextAt = 0, tick = 0, touchedAt = 0, fullness = 0, melody = [], where = 2;
+  const random = (list) => list[Math.floor(Math.random() * list.length)];
+
+  /* Two bars of eighths as steps of the scale, null for a rest: a walk that
+     stays near the middle. */
+  function compose() {
+    return Array.from({ length: 16 }, (_, i) => {
+      if (Math.random() > (i % 4 === 0 ? 0.85 : i % 2 ? 0.28 : 0.5)) return null;
+      where = Math.max(0, Math.min(9, where + random([-2, -1, -1, 1, 1, 2]) + (where > 6 ? -1 : where < 2 ? 1 : 0)));
+      return where;
+    });
+  }
+  function eighth(at) {
+    const bar = Math.floor(tick / 8) % 4, beat = tick % 8, chord = world.chords[bar], length = 30 / world.bpm;
+    // The tune comes back three times out of four, so it can be hummed.
+    if (tick % 64 === 0) melody = compose();
+    const line = tick % 64 >= 32 && tick % 64 < 48 ? melody.slice().reverse() : melody;
+    const step = line[tick % 16];
+    if (step !== null) strike(note(step), { gain: 0.12 + (beat % 4 ? 0 : 0.03), at, wet: 0.5, to: music, pan: (step - 4) * 0.09 });
+    if (beat === 0) {
+      for (const semitone of chord) pad(frequency(world.root + semitone - 12), at, length * 8);
+      strike(frequency(world.root + chord[0] - 12), { gain: 0.2, at, wet: 0.1, to: music });
+    }
+    // The fuller the board, the more goes on.
+    if (fullness > 0.35 && beat % 2 === 1) strike(frequency(world.root + 12 + chord[(tick >> 1) % 3]), { gain: 0.045, at, wet: 0.6, to: music, pan: beat % 4 === 1 ? -0.5 : 0.5 });
+    if (world.beat) {
+      if (beat === 0 || beat === 5) slide({ from: 120, to: 48, duration: 0.18, gain: 0.2 * world.beat, at, out: music });
+      if (beat % 2 === 0 || fullness > 0.6) hiss({ duration: 0.05, gain: (beat % 4 === 2 ? 0.05 : 0.022) * world.beat, filter: 6500, type: 'highpass', at, out: music });
+    }
+  }
+  function pad(freq, at, length) {
+    const t0 = context.currentTime + at, source = context.createBufferSource(), level = context.createGain();
+    source.buffer = padBuffer;
+    source.loop = true;
+    source.playbackRate.value = freq / PAD_BASE;
+    level.gain.setValueAtTime(0, t0);
+    level.gain.linearRampToValueAtTime(0.085, t0 + length * 0.4);
+    level.gain.setValueAtTime(0.085, t0 + length * 0.7);
+    level.gain.linearRampToValueAtTime(0, t0 + length * 1.35);
+    send(source, level, 0.3, music);
+    source.start(t0);
+    source.stop(t0 + length * 1.4);
+  }
+  function layBed() {
+    bed?.stop();
+    const [type, pitch, loudness, pace] = world.bed;
+    const source = context.createBufferSource(), filter = context.createBiquadFilter(), level = context.createGain();
+    const swell = context.createOscillator(), depth = context.createGain();
+    source.buffer = noiseBuffer;
+    source.loop = true;
+    filter.type = type;
+    filter.frequency.value = pitch;
+    level.gain.value = loudness;
+    swell.frequency.value = pace;
+    depth.gain.value = loudness * 0.7;
+    swell.connect(depth).connect(level.gain);
+    source.connect(filter).connect(level).connect(music);
+    source.start();
+    swell.start();
+    bed = { stop() { source.stop(); swell.stop(); } };
+  }
+  function keepPlaying() {
+    if (context.state !== 'running') return;
+    if (context.currentTime - touchedAt > PLAY_ON) { stopMusic(); return; }
+    if (nextAt < context.currentTime) nextAt = context.currentTime + 0.05;
+    while (nextAt < context.currentTime + 0.35) {
+      eighth(nextAt - context.currentTime);
+      nextAt += 30 / world.bpm;
+      tick++;
+    }
+  }
+  function startMusic() {
+    touchedAt = context.currentTime;
+    if (timer || !padBuffer || mode !== 'all') return;
+    nextAt = context.currentTime + 0.3;
+    tick = 0;
+    layBed();
+    music.gain.cancelScheduledValues(context.currentTime);
+    music.gain.setTargetAtTime(0.55, context.currentTime, 0.8);
+    timer = setInterval(keepPlaying, 120);
+  }
+  function stopMusic() {
+    if (!timer) return;
+    clearInterval(timer);
+    timer = 0;
+    music.gain.cancelScheduledValues(context.currentTime);
+    music.gain.setTargetAtTime(0, context.currentTime, 0.25);
+    bed?.stop();
+    bed = null;
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (!context) return;
+    if (document.hidden) context.suspend().catch(() => {});
+    else if (mode !== 'off') context.resume().catch(() => {});
+  });
+
   // A short buzz in the hand where the device has one (phones, mostly).
   const tap = (pattern) => { try { navigator.vibrate?.(pattern); } catch { /* not allowed here */ } };
+  /* An effect is played only when sound is on and the device has any. */
+  const effect = (play, pattern) => (...values) => {
+    if (mode !== 'off' && ensure()) { startMusic(); play(...values); }
+    if (pattern && mode !== 'off') tap(typeof pattern === 'function' ? pattern(...values) : pattern);
+  };
 
   return {
-    get enabled() { return enabled; },
-    toggle() {
-      enabled = !enabled;
-      try { localStorage.setItem(key, enabled ? 'on' : 'off'); } catch { /* private mode */ }
-      if (enabled) ensure();
-      return enabled;
+    /* 'all' with music, 'effects' without it, or 'off'. */
+    get mode() { return mode; },
+    next() {
+      mode = MODES[(MODES.indexOf(mode) + 1) % MODES.length];
+      try { localStorage.setItem(STORAGE_KEY, mode); } catch { /* private mode */ }
+      if (mode === 'all') { if (ensure()) startMusic(); } else if (context) stopMusic();
+      return mode;
     },
-    unlock() { if (enabled) ensure(); },
-    /* A line grows: a plucked note, one step up the scale for each cell
-       since the last number, so the tune restarts and climbs again. */
-    step(run) {
-      const freq = note(Math.min(run, 14));
-      tone({ type: 'triangle', freq, duration: 0.16, gain: 0.17 });
-      tone({ freq: freq * 2, duration: 0.07, gain: 0.05 });
-      tap(6);
+    unlock() { if (mode !== 'off' && ensure()) startMusic(); },
+    setWorld(name) {
+      if (world === MUSIC[name]) return;
+      world = MUSIC[name];
+      if (timer) { layBed(); tick = 0; }
     },
-    back() { tone({ freq: 380, to: 290, duration: 0.08, gain: 0.1 }); },
-    /* A number reached: a bell, a third higher each time. */
-    number(count = 1) {
-      const freq = note(Math.min(count, 9), 523.25);
-      tone({ freq, duration: 0.32, gain: 0.15 });
-      tone({ freq: freq * 1.5, duration: 0.42, gain: 0.1, at: 0.05 });
-      tone({ freq: freq * 3, duration: 0.2, gain: 0.03, at: 0.05 });
-      tap(14);
-    },
-    /* A patch lands: a thump with a click on top, and a chime that climbs
-       the scale with every patch of an unbroken streak. */
-    place(streak = 1) {
-      tone({ freq: 230, to: 80, duration: 0.16, gain: 0.34 });
-      noise({ duration: 0.05, gain: 0.16, filter: 1800 });
-      const freq = note(Math.min(streak - 1, 12), 523.25);
-      tone({ type: 'triangle', freq, duration: 0.3, gain: 0.13, at: 0.03 });
-      tone({ freq: freq * 2, duration: 0.18, gain: 0.04, at: 0.03 });
-      tap(streak > 2 ? [10, 30, 14] : 12);
-    },
-    lift() {
-      noise({ duration: 0.16, gain: 0.1, filter: 900, type: 'highpass' });
-      tone({ type: 'triangle', freq: 300, to: 520, duration: 0.14, gain: 0.07 });
-    },
-    buzz() {
-      tone({ type: 'square', freq: 110, duration: 0.14, gain: 0.06 });
-      tone({ type: 'square', freq: 117, duration: 0.14, gain: 0.045 });
-      tap([18, 40, 18]);
-    },
-    win() {
-      [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((freq, i) => {
-        tone({ type: 'triangle', freq, duration: 1.1, gain: 0.14, at: i * 0.09 });
-        tone({ freq: freq * 2, duration: 0.5, gain: 0.04, at: i * 0.09 });
+    /* How full the board is, 0 to 1. */
+    setFullness(value) { fullness = value; },
+    /* A line grows: one step up the scale for each cell since the last
+       number, so the tune restarts and climbs again. */
+    step: effect((run) => strike(note(Math.min(run, 14)), { gain: 0.3 }), 6),
+    back: effect(() => strike(note(0, -1), { gain: 0.16, wet: 0.1 })),
+    /* A number reached: a chord, a step higher each time. */
+    number: effect((count = 1) => {
+      const step = Math.min(count, 9);
+      [0, 2, 4].forEach((k, i) => strike(note(step + k), { gain: 0.26 - i * 0.05, at: i * 0.055, wet: 0.5, pan: (i - 1) * 0.4 }));
+    }, 14),
+    portal: effect(() => {
+      hiss({ duration: 0.5, gain: 0.16, filter: 400, sweep: 5000, type: 'bandpass', wet: 0.5 });
+      slide({ from: 220, to: 1100, duration: 0.34, gain: 0.09, wet: 0.6 });
+      [4, 6, 8].forEach((step, i) => strike(note(step), { gain: 0.16, at: 0.2 + i * 0.06, wet: 0.8 }));
+    }, [8, 30, 16]),
+    /* A patch or an animal lands: a thump, and a chime that climbs with
+       every one of an unbroken streak. */
+    place: effect((streak = 1) => {
+      slide({ from: 230, to: 80, duration: 0.16, gain: 0.5 });
+      hiss({ duration: 0.05, gain: 0.2, filter: 1800 });
+      const step = Math.min(streak - 1, 12);
+      strike(note(step), { gain: 0.3, at: 0.03, wet: 0.4 });
+      strike(note(step + 2), { gain: 0.14, at: 0.09, wet: 0.5, pan: 0.3 });
+    }, (streak = 1) => (streak > 2 ? [10, 30, 14] : 12)),
+    pebble: effect(() => { slide({ type: 'triangle', from: 900 + Math.random() * 300, to: 500, duration: 0.05, gain: 0.14 }); }, 5),
+    lift: effect(() => {
+      hiss({ duration: 0.16, gain: 0.1, filter: 900, sweep: 2600, type: 'highpass' });
+      slide({ type: 'triangle', from: 300, to: 560, duration: 0.14, gain: 0.14 });
+    }),
+    buzz: effect(() => {
+      slide({ type: 'triangle', from: 170, to: 105, duration: 0.2, gain: 0.32 });
+      slide({ type: 'triangle', from: 178, to: 98, duration: 0.2, gain: 0.24, at: 0.09 });
+    }, [18, 40, 18]),
+    win: effect(() => {
+      // The music steps back for the fanfare.
+      const t = context.currentTime;
+      music.gain.cancelScheduledValues(t);
+      if (timer) { music.gain.setTargetAtTime(0.12, t, 0.08); music.gain.setTargetAtTime(0.55, t + 2.4, 0.7); }
+      [0, 2, 4, 5, 7, 9].forEach((step, i) => {
+        strike(note(step), { gain: 0.32, at: i * 0.09, wet: 0.6, pan: (i - 2.5) * 0.2 });
+        strike(note(step, -1), { gain: 0.16, at: i * 0.09, wet: 0.3 });
       });
-      noise({ duration: 0.9, gain: 0.05, filter: 6000, type: 'highpass', at: 0.1 });
+      [0, 2, 4].forEach((step) => strike(note(step + 5), { gain: 0.24, at: 0.66, wet: 0.9 }));
+      slide({ from: 140, to: 50, duration: 0.35, gain: 0.5, at: 0.62 });
+      hiss({ duration: 1.1, gain: 0.07, filter: 5000, sweep: 9000, type: 'highpass', at: 0.6, wet: 0.5 });
       // A last glitter of high notes as the confetti falls.
-      [2093, 2637, 3136, 2637, 3520].forEach((freq, i) => tone({ freq, duration: 0.22, gain: 0.035, at: 0.55 + i * 0.07 }));
-      tap([30, 50, 30, 50, 70]);
-    },
+      [10, 12, 14, 12, 14].forEach((step, i) => strike(note(step), { gain: 0.08, at: 0.95 + i * 0.08, wet: 0.9, pan: i % 2 ? 0.6 : -0.6 }));
+    }, [30, 50, 30, 50, 70]),
   };
 }

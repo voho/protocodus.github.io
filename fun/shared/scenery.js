@@ -574,6 +574,21 @@ function furnish(kit, name, rng, sparse) {
   spread(world.edge, sparse ? 160 : 320, 0.42, 6, 0.24, [0.6, 0.95]);
 }
 
+/* What stands on a missing cell of a board, low enough to see past. */
+const OBSTACLES = {
+  jungle: ['bush', 'mushroom', 'bush', 'stone'], ocean: ['coral', 'brain', 'anemone', 'coral'], arctic: ['ice', 'snowman', 'drift', 'ice'],
+  industrial: ['cog', 'barrel', 'pylon', 'cog'], volcano: ['ember', 'spire', 'ember', 'stone'], moon: ['crystal', 'crystal', 'stone', 'crystal'],
+};
+const OBSTACLE_SIZE = { bush: 0.75, mushroom: 1.05, stone: 0.95, coral: 0.5, brain: 0.9, anemone: 0.85, ice: 0.62, snowman: 0.62, drift: 0.5, cog: 0.62, barrel: 0.62, pylon: 1.1, ember: 0.8, spire: 0.6, crystal: 0.72 };
+export function obstacleGeometry(world, places) {
+  const kit = createKit(), rng = createRng(`obstacles:${world}`);
+  places.forEach(([x, z], i) => {
+    const kinds = OBSTACLES[world], kind = kinds[i % kinds.length];
+    kit.stand(x, z, OBSTACLE_SIZE[kind], kind === 'snowman' ? 0 : rng.next() * TAU, 0.6, PROPS[kind](rng, kind === 'stone' ? WORLDS[world].stone : undefined));
+  });
+  return kit.geometry();
+}
+
 /* Where the `i`th creature is at `time`; writes position and heading. */
 function travel(gang, i, time, out) {
   const own = i * 2.399, t = time * gang.speed;

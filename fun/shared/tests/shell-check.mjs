@@ -3,13 +3,14 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
-import { dailySeed } from '../themes.js';
+import { THEMES, dailySeed } from '../themes.js';
+import * as journey from '../journey.js';
 
 function element() {
   const listeners = new Map();
   const children = new Map();
   return {
-    textContent: '', open: false, disabled: false, attributes: {},
+    textContent: '', open: false, disabled: false, attributes: {}, dataset: {},
     classList: { add() {}, remove() {}, toggle() {} },
     addEventListener(type, callback) { listeners.set(type, callback); },
     emit(type, event = {}) { listeners.get(type)?.(event); },
@@ -32,7 +33,7 @@ const radios = ['easy', 'medium', 'hard'].map((value) => Object.assign(element()
 const storage = new Map([['zipper-seen', '1']]);
 const document = Object.assign(element(), {
   hidden: false, body: { dataset: {} }, documentElement: { style: { setProperty() {} } },
-  querySelector: (selector) => selectors.has(selector) ? $(selector) : null, querySelectorAll: () => radios,
+  querySelector: (selector) => selector === 'dialog[open]' ? ['help', 'win', 'map'].map((name) => $(`[data-dialog="${name}"]`)).find((dialog) => dialog.open) || null : selectors.has(selector) ? $(selector) : null, querySelectorAll: () => radios,
 });
 const window = element();
 const analyticsEvents = [];
@@ -40,7 +41,9 @@ window.protocodusAnalytics = { track: (event, parameters) => analyticsEvents.pus
 const location = { hash: '#medium-alpha', href: 'https://example.test/zipper/#medium-alpha' };
 let clock = 0, tick;
 const context = vm.createContext({
-  document, window, location, dailySeed, randomSeed: () => 'newseed',
+  document, window, location, dailySeed, THEMES, ...journey,
+  createJourney: (game) => journey.createJourney(game, { getItem: (key) => storage.get(key), setItem: (key, value) => storage.set(key, value) }),
+  createMap: () => ({ open() {} }), randomSeed: () => 'newseed',
   history: { replaceState(_state, _title, hash) { location.hash = hash; } },
   localStorage: { getItem: (key) => storage.get(key), setItem: (key, value) => storage.set(key, value) },
   performance: { now: () => clock }, setInterval(callback) { tick = callback; },
@@ -49,7 +52,7 @@ const context = vm.createContext({
 const source = (await readFile(new URL('../shell.js', import.meta.url), 'utf8')).replace(/^import .*;\n/gm, '').replace('export function createShell', 'function createShell');
 vm.runInContext(source, context, { filename: 'shared/shell.js' });
 const actions = { new: [], reset: 0, hints: 0, undo: 0 };
-const sound = { enabled: true, toggle() { this.enabled = !this.enabled; } };
+const sound = { mode: 'all', next() { this.mode = this.mode === 'all' ? 'off' : 'all'; } };
 const shell = context.createShell({
   storageKey: 'zipper', sound,
   onNew: (...args) => actions.new.push(args), onReset: () => actions.reset++,
@@ -121,6 +124,32 @@ assert.equal(actions.hints, 1, 'Editing fields and modified shortcuts keep their
 key('?');
 key('h');
 assert.equal(actions.hints, 1, 'Open modal dialogs suppress game shortcuts');
+$('[data-dialog="help"]').close();
+
+// The adventure: a link opens a board of a world, a solve earns its stars.
+location.hash = '#jungle-1'; window.emit('hashchange');
+assert.deepEqual({ ...actions.new.at(-1)[2].level }, { world: 'jungle', index: 0 });
+assert.equal($('[data-seed]').textContent, 'Jungle 1');
+assert.ok(radios.every((radio) => !radio.checked), 'no free-play size is marked on an adventure board');
+shell.begin(); clock += 5000;
+assert.equal(analyticsEvents.at(-1).parameters.game_mode, 'adventure');
+assert.equal(analyticsEvents.at(-1).parameters.level, 'jungle-1');
+shell.showWin({ ms: shell.finish(), assisted: false });
+assert.equal(storage.get('zipper-journey'), JSON.stringify({ jungle: [3, 0, 0, 0, 0, 0, 0, 0, 0] }));
+$('[data-dialog="win"]').querySelector('[data-action="next"]').emit('click');
+assert.equal(location.hash, '#jungle-2', 'Next goes on to the next board of the adventure');
+
+// An unfinished board comes back with its moves, clock and hints.
+shell.begin(); clock += 7000;
+shell.countHint();
+shell.keep([1, 2, 3]);
+shell.fresh('easy');
+assert.equal(actions.new.at(-1)[2].kept, null, 'another board starts empty');
+location.hash = '#jungle-2'; window.emit('hashchange');
+assert.deepEqual([...actions.new.at(-1)[2].kept], [1, 2, 3]);
+assert.equal(actions.new.at(-1)[2].assisted, true, 'a hint taken before still counts');
+assert.equal($('[data-timer]').textContent, '0:07');
+assert.equal(storage.get('zipper-last'), '#jungle-2', 'the next visit opens the same board');
 delete window.protocodusAnalytics;
 assert.doesNotThrow(() => { shell.begin(); shell.finish(); }, 'Games remain playable when analytics is unavailable');
-console.log('Shell checks passed: active play time, help/background pauses, finish/reset, daily links, accessible progress, keyboard focus and deduplicated optional analytics.');
+console.log('Shell checks passed: active play time, help/background pauses, finish/reset, daily links, adventure boards and stars, unfinished boards, accessible progress, keyboard focus and deduplicated optional analytics.');

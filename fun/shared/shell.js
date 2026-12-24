@@ -1,6 +1,9 @@
-/* Shared controls, daily boards, feedback and a clock that counts play time. */
+/* Shared controls, the adventure and free boards, feedback, an unfinished
+   board kept for next time and a clock that counts play time. */
 import { randomSeed } from './rng.js';
-import { dailySeed } from './themes.js';
+import { THEMES, dailySeed } from './themes.js';
+import { WORLDS, LEVELS_PER_WORLD, TO_OPEN_NEXT, createJourney } from './journey.js';
+import { createMap } from './map.js';
 
 const DIFFICULTIES = ['easy', 'medium', 'hard'];
 
@@ -26,11 +29,14 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo 
   const read = (name) => { try { return localStorage.getItem(`${storageKey}-${name}`); } catch { return null; } };
   const store = (name, value) => { try { localStorage.setItem(`${storageKey}-${name}`, value); } catch { /* private mode */ } };
 
-  let difficulty = 'medium', seed = null, startedAt = null, elapsed = 0;
+  const newButton = $('[data-action="new"]');
+  const journey = createJourney(storageKey);
+  // `level` is { world, index } on an adventure board and null on a free one.
+  let difficulty = 'easy', seed = null, level = null, startedAt = null, elapsed = 0;
   let ticking = false, hints = 0, toastTimer = 0;
   let analyticsStarted = false, analyticsFinished = false;
   const track = (event, parameters = {}) => window.protocodusAnalytics?.track(event, {
-    game_name: storageKey, game_mode: seed === dailySeed() ? 'daily' : 'puzzle', difficulty, ...parameters,
+    game_name: storageKey, ...(level ? { game_mode: 'adventure', level: `${level.world}-${level.index + 1}` } : { game_mode: seed === dailySeed() ? 'daily' : 'puzzle', difficulty }), ...parameters,
   });
   const format = (ms) => {
     const seconds = Math.floor(ms / 1000);
@@ -41,7 +47,7 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo 
     if (startedAt !== null) { elapsed += performance.now() - startedAt; startedAt = null; }
   };
   const resumeClock = () => {
-    if (ticking && startedAt === null && !document.hidden && !help.open && !win.open) startedAt = performance.now();
+    if (ticking && startedAt === null && !document.hidden && !$('dialog[open]')) startedAt = performance.now();
   };
   // Four ticks a second keep the clock prompt; only a new second touches the page.
   setInterval(() => {
@@ -49,32 +55,55 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo 
     const text = format(now());
     if (timerOut.textContent !== text) timerOut.textContent = text;
   }, 250);
-  const fromHash = () => {
-    const match = /^#(easy|medium|hard)-([a-z0-9]{3,16})$/i.exec(location.hash);
-    return match ? { difficulty: match[1].toLowerCase(), seed: match[2].toLowerCase() } : null;
+  const parse = (hash) => {
+    const free = /^#(easy|medium|hard)-([a-z0-9]{3,16})$/i.exec(hash);
+    if (free) return { difficulty: free[1].toLowerCase(), seed: free[2].toLowerCase() };
+    const step = /^#([a-z]+)-([1-9])$/i.exec(hash);
+    return step && WORLDS.includes(step[1].toLowerCase()) ? { level: { world: step[1].toLowerCase(), index: step[2] - 1 } } : null;
   };
 
   function load(nextDifficulty, nextSeed) {
     difficulty = DIFFICULTIES.includes(nextDifficulty) ? nextDifficulty : 'medium';
     seed = nextSeed;
+    level = null;
     store('difficulty', difficulty);
-    history.replaceState(null, '', `#${difficulty}-${seed}`);
-    radios.forEach((radio) => { radio.checked = radio.value === difficulty; });
-    seedOut.textContent = seed;
-    startedAt = null; elapsed = 0; ticking = false; hints = 0;
+    open(`#${difficulty}-${seed}`, seed);
+  }
+  function loadLevel(world, index) {
+    level = { world, index };
+    seed = String(index + 1);
+    open(`#${world}-${index + 1}`, `${THEMES[world].label} ${index + 1}`);
+  }
+  function open(hash, name) {
+    history.replaceState(null, '', hash);
+    store('last', hash);
+    radios.forEach((radio) => { radio.checked = !level && radio.value === difficulty; });
+    seedOut.textContent = name;
+    // A board left unfinished comes back as it was.
+    let kept = null;
+    try { kept = JSON.parse(read('kept')); } catch { /* nothing sensible stored */ }
+    if (kept?.hash !== hash) kept = null;
+    startedAt = null; elapsed = kept?.elapsed || 0; ticking = false; hints = kept?.hints || 0;
     analyticsStarted = false; analyticsFinished = false;
-    timerOut.textContent = '0:00';
+    timerOut.textContent = format(elapsed);
     hintButton.disabled = false;
-    hintButton.querySelector('[data-hints]')?.replaceChildren();
+    const badge = hintButton.querySelector('[data-hints]');
+    if (badge) badge.textContent = hints ? String(hints) : '';
     if (undoButton) undoButton.disabled = true;
     if (win.open) win.close();
     toast.classList.remove('on');
     if (feedback) feedback.textContent = defaultFeedback;
-    const sizes = storageKey === 'patcher' ? [5, 7, 9] : [5, 6, 7];
-    const size = sizes[DIFFICULTIES.indexOf(difficulty)];
-    if ($('[data-board-size]')) $('[data-board-size]').textContent = `${size} × ${size}`;
-    dailyButton?.setAttribute('aria-pressed', String(seed === dailySeed()));
-    onNew(difficulty, seed);
+    dailyButton?.setAttribute('aria-pressed', String(!level && seed === dailySeed()));
+    const newLabel = newButton.querySelector('span');
+    if (newLabel) newLabel.textContent = level ? 'Next' : 'New';
+    newButton.setAttribute('aria-label', level ? 'Next board' : 'New puzzle');
+    onNew(difficulty, seed, { level, kept: kept?.state || null, assisted: hints > 0 });
+  }
+  /* On to another board: the next of the adventure, or a fresh free one. */
+  function advance() {
+    if (!level) { shell.fresh(); return; }
+    const next = journey.next(level.world, level.index);
+    loadLevel(next.world, next.index);
   }
 
   function showToast(text, ms = 2600) {
@@ -84,8 +113,11 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo 
     toastTimer = setTimeout(() => toast.classList.remove('on'), ms);
   }
   const shell = {
-    get difficulty() { return difficulty; }, get seed() { return seed; }, get hints() { return hints; },
-    load,
+    get difficulty() { return difficulty; }, get level() { return level; }, get seed() { return seed; }, get hints() { return hints; },
+    load, loadLevel,
+    setSize(size) { const out = $('[data-board-size]'); if (out) out.textContent = `${size} × ${size}`; },
+    /* Keep an unfinished board; null forgets it. */
+    keep(state) { store('kept', state ? JSON.stringify({ hash: location.hash, elapsed: Math.round(now()), hints, state }) : ''); },
     fresh: (nextDifficulty = difficulty) => load(nextDifficulty, randomSeed()),
     begin() {
       if (!analyticsStarted) { analyticsStarted = true; track('game_start'); }
@@ -129,30 +161,46 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo 
       setTimeout(() => word.remove(), 1200);
     },
     showWin({ ms, assisted }) {
-      const bestKey = `best-${difficulty}`;
-      const previous = Number(read(bestKey)) || 0;
-      const record = !assisted && (!previous || ms < previous);
-      if (record) store(bestKey, String(Math.round(ms)));
-      win.querySelector('[data-win-time]').textContent = format(ms);
-      const level = `${difficulty[0].toUpperCase()}${difficulty.slice(1)}`;
-      const note = win.querySelector('[data-win-note]');
-      if (assisted) note.textContent = `${level} · ${hints} hint${hints === 1 ? '' : 's'}. Best without hints: ${previous ? format(previous) : '—'}.`;
-      else if (record) note.textContent = `${level} · a new best time${previous ? `, down from ${format(previous)}` : ''}!`;
-      else note.textContent = `${level} · best ${format(previous)}.`;
-      if (seed === dailySeed()) note.textContent = `Daily puzzle complete! ${note.textContent}`;
       // Three stars for an unaided solve, two with a hint or two, one beyond.
       const stars = !assisted ? 3 : hints <= 2 ? 2 : 1;
+      const note = win.querySelector('[data-win-note]');
+      win.querySelector('[data-win-time]').textContent = format(ms);
+      const hinted = `${hints} hint${hints === 1 ? '' : 's'}`;
+      if (level) {
+        const { world, index } = level, before = journey.solved(world), after = WORLDS[WORLDS.indexOf(world) + 1];
+        journey.record(world, index, stars);
+        const done = journey.solved(world), place = THEMES[world].label;
+        if (done > before && done === LEVELS_PER_WORLD) note.textContent = `${place} is complete!`;
+        else if (done > before && done === TO_OPEN_NEXT && after) note.textContent = `${THEMES[after].label} is open now!`;
+        else note.textContent = assisted ? `${place} ${index + 1} with ${hinted}. Solve it without for three stars.` : `${place} ${index + 1} · ${journey.worldStars(world)} of ${LEVELS_PER_WORLD * 3} stars here.`;
+      } else {
+        const bestKey = `best-${difficulty}`;
+        const previous = Number(read(bestKey)) || 0;
+        const record = !assisted && (!previous || ms < previous);
+        if (record) store(bestKey, String(Math.round(ms)));
+        const name = `${difficulty[0].toUpperCase()}${difficulty.slice(1)}`;
+        if (assisted) note.textContent = `${name} · ${hinted}. Best without hints: ${previous ? format(previous) : '—'}.`;
+        else if (record) note.textContent = `${name} · a new best time${previous ? `, down from ${format(previous)}` : ''}!`;
+        else note.textContent = `${name} · best ${format(previous)}.`;
+        if (seed === dailySeed()) note.textContent = `Daily puzzle complete! ${note.textContent}`;
+      }
       const rating = win.querySelector('[data-win-stars]');
       rating.setAttribute('data-stars', String(stars));
       rating.setAttribute('aria-label', `${stars} of 3 stars`);
-      win.querySelector('[data-action="harder"]').hidden = difficulty === 'hard';
+      win.querySelector('[data-action="harder"]').hidden = Boolean(level) || difficulty === 'hard';
+      win.querySelector('[data-action="win-map"]').hidden = !level;
       if (!win.open) win.showModal();
     },
   };
 
-  const focusBoard = () => { if (!help.open && !win.open) canvas.focus({ preventScroll: true }); };
-  radios.forEach((radio) => radio.addEventListener('change', () => { if (radio.checked && radio.value !== difficulty) shell.fresh(radio.value); }));
-  $('[data-action="new"]').addEventListener('click', () => { shell.fresh(); focusBoard(); });
+  const focusBoard = () => { if (!$('dialog[open]')) canvas.focus({ preventScroll: true }); };
+  radios.forEach((radio) => radio.addEventListener('change', () => { if (radio.checked && (level || radio.value !== difficulty)) shell.fresh(radio.value); }));
+  newButton.addEventListener('click', () => { advance(); focusBoard(); });
+  const map = createMap({ journey, dialog: $('[data-dialog="map"]'), onPick: (world, index) => { loadLevel(world, index); focusBoard(); } });
+  const openMap = () => { pauseClock(); if (win.open) win.close(); map.open(level); };
+  $('[data-action="map"]').addEventListener('click', openMap);
+  win.querySelector('[data-action="win-map"]').addEventListener('click', openMap);
+  $('[data-dialog="map"]').addEventListener('close', () => { resumeClock(); focusBoard(); });
   dailyButton?.addEventListener('click', () => { load(difficulty, dailySeed()); focusBoard(); showToast('Today’s puzzle. A fresh challenge every day.'); });
   $('[data-action="reset"]').addEventListener('click', () => { onReset(); focusBoard(); });
   hintButton.addEventListener('click', () => { onHint(); focusBoard(); });
@@ -161,41 +209,48 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo 
   $('[data-action="help"]').addEventListener('click', openHelp);
   help.addEventListener('close', () => { resumeClock(); focusBoard(); });
   win.addEventListener('close', focusBoard);
-  win.querySelector('[data-action="next"]').addEventListener('click', () => { shell.fresh(); focusBoard(); });
+  win.querySelector('[data-action="next"]').addEventListener('click', () => { advance(); focusBoard(); });
   win.querySelector('[data-action="harder"]').addEventListener('click', () => { shell.fresh(DIFFICULTIES[Math.min(2, DIFFICULTIES.indexOf(difficulty) + 1)]); focusBoard(); });
   win.querySelector('[data-action="stay"]').addEventListener('click', () => win.close());
   $('[data-action="share"]')?.addEventListener('click', async () => {
     try { await navigator.clipboard.writeText(location.href); showToast('Puzzle link copied.'); }
     catch { showToast('Copy the address to share this puzzle.'); }
   });
+  const SOUND = { all: 'Sound and music on', effects: 'Sound on, music off', off: 'Sound off' };
   const reflectSound = () => {
-    soundButton.setAttribute('aria-pressed', String(sound.enabled));
-    soundButton.setAttribute('aria-label', sound.enabled ? 'Sound on' : 'Sound off');
-    soundButton.classList.toggle('off', !sound.enabled);
+    soundButton.setAttribute('aria-label', SOUND[sound.mode]);
+    soundButton.title = SOUND[sound.mode];
+    soundButton.dataset.mode = sound.mode;
   };
-  soundButton.addEventListener('click', () => { sound.toggle(); reflectSound(); });
+  const nextSound = () => { sound.next(); reflectSound(); showToast(SOUND[sound.mode]); };
+  soundButton.addEventListener('click', nextSound);
   reflectSound();
   document.addEventListener('keydown', (event) => {
-    if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || help.open || win.open || $('dialog[open]')) return;
+    if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || $('dialog[open]')) return;
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target?.tagName) || event.target?.isContentEditable) return;
     const key = event.key.toLowerCase();
-    if (key === 'n') shell.fresh();
+    if (key === 'n') advance();
     else if (key === 'r') onReset();
     else if (key === 'h') onHint();
     else if ((key === 'u' || key === 'z') && onUndo) onUndo();
-    else if (key === 'm') { sound.toggle(); reflectSound(); }
+    else if (key === 'm') nextSound();
+    else if (key === 'j') { openMap(); event.preventDefault(); return; }
     else if (event.key === '?') { openHelp(); event.preventDefault(); return; }
     else return;
     focusBoard(); event.preventDefault();
   });
   window.addEventListener('hashchange', () => {
-    const wanted = fromHash();
-    if (wanted && (wanted.seed !== seed || wanted.difficulty !== difficulty)) load(wanted.difficulty, wanted.seed);
+    const wanted = parse(location.hash);
+    if (!wanted) return;
+    if (wanted.level) { if (wanted.level.world !== level?.world || wanted.level.index !== level.index) loadLevel(wanted.level.world, wanted.level.index); }
+    else if (level || wanted.seed !== seed || wanted.difficulty !== difficulty) load(wanted.difficulty, wanted.seed);
   });
   document.addEventListener('visibilitychange', () => { if (document.hidden) pauseClock(); else resumeClock(); });
   if (!read('seen')) { store('seen', '1'); help.showModal(); }
-  const wanted = fromHash();
-  const stored = read('difficulty');
-  load(wanted?.difficulty || (DIFFICULTIES.includes(stored) ? stored : 'easy'), wanted?.seed || randomSeed());
+  if (DIFFICULTIES.includes(read('difficulty'))) difficulty = read('difficulty');
+  // A shared link first, then the board of the last visit, then the adventure.
+  const wanted = parse(location.hash) || parse(read('last') || '') || { level: journey.next() };
+  if (wanted.level) loadLevel(wanted.level.world, wanted.level.index);
+  else load(wanted.difficulty, wanted.seed);
   return shell;
 }

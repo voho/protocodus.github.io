@@ -45,11 +45,37 @@ export function digitPainter(text, colour = '#f3f4f4', weight = 600) {
   };
 }
 
+/* An arrow pointing right: two chevrons, for a cell left only one way. */
+export function arrowPainter(colour = 'rgba(255, 255, 255, 0.92)') {
+  return (ctx, size) => {
+    const u = size / 100;
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = 11 * u;
+    ctx.lineCap = ctx.lineJoin = 'round';
+    for (const x of [30, 54]) {
+      ctx.beginPath();
+      ctx.moveTo(x * u, 26 * u);
+      ctx.lineTo((x + 20) * u, 50 * u);
+      ctx.lineTo(x * u, 74 * u);
+      ctx.stroke();
+    }
+  };
+}
+
 /* A Patcher clue: wide and square silhouettes above their numbers, tall
    silhouettes beside them. Shape-only clues sit in the middle of a key.
    Returns the painter of a `size` square. */
 export function cluePainter({ shape, number }, colour = '#f3f4f4') {
   return (ctx, size) => {
+    if (shape === 'any') {
+      // Any shape will do: the number alone, or a question mark.
+      ctx.fillStyle = colour;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = `600 ${Math.round(size * 0.62)}px ${LABEL_FONT}`;
+      ctx.fillText(number ? String(number) : '?', size / 2, size * 0.54);
+      return;
+    }
     const both = number !== null && number !== undefined;
     const tint = { square: '#8fe0c4', wide: '#8cc2ff', tall: '#d9b2f5' }[shape] || '#8fe0c4';
     // Placed patches keep the same dark ink for both icon and number.

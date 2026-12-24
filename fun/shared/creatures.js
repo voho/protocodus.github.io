@@ -8,12 +8,12 @@ const flat = { shade: false };
 const pair = (put) => { put(-1); put(1); };
 
 /* Two eyes in one mesh, so a blink is one scale. They face +z and up. */
-function eyes(gap, size, look = [0, 0.75, 0.66], iris = '#1b2233') {
-  const kit = createKit();
+const LOOK = [0, 0.75, 0.66];
+function eyes(gap, size, kit = createKit()) {
   pair((s) => {
-    kit.put('ball', '#ffffff', [s * gap, 0, 0], [size, size, size], [0, 0, 0], { shade: false, glow: 0.18 });
-    kit.put('ball', iris, [s * gap, look[1] * size * 0.52, look[2] * size * 0.52], size * 0.62, [0, 0, 0], flat);
-    kit.put('bead', '#ffffff', [s * gap - size * 0.18, look[1] * size * 1.04, look[2] * size * 0.72], size * 0.2, [0, 0, 0], { shade: false, glow: 0.8 });
+    kit.put('orb', '#ffffff', [s * gap, 0, 0], [size, size, size], [0, 0, 0], { shade: false, glow: 0.18 });
+    kit.put('orb', '#1b2233', [s * gap, LOOK[1] * size * 0.52, LOOK[2] * size * 0.52], size * 0.62, [0, 0, 0], flat);
+    kit.put('bead', '#ffffff', [s * gap - size * 0.18, LOOK[1] * size * 1.04, LOOK[2] * size * 0.72], size * 0.2, [0, 0, 0], { shade: false, glow: 0.8 });
   });
   return kit.geometry();
 }
@@ -21,7 +21,7 @@ function eyes(gap, size, look = [0, 0.75, 0.66], iris = '#1b2233') {
 /* Heads of the crawlers: about 0.3 across, facing +z. */
 const HEADS = {
   jungle(k) {
-    k.put('ball', '#8fdc3c', [0, 0, 0], [0.27, 0.22, 0.27], [0, 0, 0], flat);
+    k.put('orb', '#8fdc3c', [0, 0, 0], [0.27, 0.22, 0.27], [0, 0, 0], flat);
     pair((s) => {
       k.put('tube', '#4c8f24', [s * 0.1, 0.14, -0.06], [0.018, 0.2, 0.018], [-0.5, 0, -s * 0.6], flat);
       k.put('bead', '#ffd23f', [s * 0.21, 0.3, -0.15], 0.052, [0, 0, 0], flat);
@@ -29,7 +29,7 @@ const HEADS = {
     });
   },
   ocean(k) {
-    k.put('ball', '#35c9ea', [0, 0, 0], [0.26, 0.21, 0.28], [0, 0, 0], flat);
+    k.put('orb', '#35c9ea', [0, 0, 0], [0.26, 0.21, 0.28], [0, 0, 0], flat);
     k.put(leaf(0.2, 0, 0.3), '#ff9a6b', [0, 0.17, 0.0], [0.42, 0.4, 0.3], [0, Math.PI, 0], { shade: false, sway: 0.1 });
     pair((s) => {
       k.put(leaf(0.3, 0.2, 0.1), '#ff9a6b', [s * 0.2, 0, -0.03], [0.34, 0.34, 0.22], [0, s * 2.0, 0], { shade: false, sway: 0.2 });
@@ -37,8 +37,8 @@ const HEADS = {
     });
   },
   arctic(k) {
-    k.put('ball', '#a9dcff', [0, 0, 0], [0.26, 0.21, 0.27], [0, 0, 0], flat);
-    k.put('ball', '#ff5a72', [0, 0.1, -0.1], [0.22, 0.17, 0.19], [0, 0, 0], flat);
+    k.put('orb', '#a9dcff', [0, 0, 0], [0.26, 0.21, 0.27], [0, 0, 0], flat);
+    k.put('orb', '#ff5a72', [0, 0.1, -0.1], [0.22, 0.17, 0.19], [0, 0, 0], flat);
     k.put('ring', '#ffffff', [0, 0.1, -0.05], [0.2, 0.24, 0.19], [-0.5, 0, 0], flat);
     k.put('bead', '#ffffff', [0, 0.29, -0.16], 0.075, [0, 0, 0], flat);
     pair((s) => k.put('bead', '#ff9db5', [s * 0.18, 0.05, 0.18], [0.045, 0.035, 0.035], [0, 0, 0], flat));
@@ -52,8 +52,8 @@ const HEADS = {
     k.put('tube', '#3b4354', [0, 0.14, -0.04], [0.055, 0.18, 0.055], [0, 0, 0], flat);
   },
   volcano(k) {
-    k.put('ball', '#ff6a3a', [0, 0, -0.02], [0.26, 0.21, 0.25], [0, 0, 0], flat);
-    k.put('ball', '#ff9450', [0, -0.02, 0.2], [0.17, 0.12, 0.14], [0, 0, 0], flat);
+    k.put('orb', '#ff6a3a', [0, 0, -0.02], [0.26, 0.21, 0.25], [0, 0, 0], flat);
+    k.put('orb', '#ff9450', [0, -0.02, 0.2], [0.17, 0.12, 0.14], [0, 0, 0], flat);
     pair((s) => {
       k.put('cone', '#ffe3a0', [s * 0.14, 0.13, -0.12], [0.05, 0.2, 0.05], [-0.7, 0, -s * 0.35], flat);
       k.put('bead', '#8c2a1c', [s * 0.06, 0.075, 0.27], 0.022, [0, 0, 0], flat);
@@ -61,7 +61,7 @@ const HEADS = {
     for (let i = 0; i < 3; i++) k.put('cone', '#ffd05c', [0, 0.17 - i * 0.03, -0.06 - i * 0.09], [0.035, 0.1, 0.05], [-0.5, 0, 0], { shade: false, glow: 0.4 });
   },
   moon(k) {
-    k.put('ball', '#7df0a6', [0, 0, 0], [0.25, 0.21, 0.26], [0, 0, 0], flat);
+    k.put('orb', '#7df0a6', [0, 0, 0], [0.25, 0.21, 0.26], [0, 0, 0], flat);
     pair((s) => {
       k.put('tube', '#4fbf83', [s * 0.09, 0.15, -0.08], [0.016, 0.19, 0.016], [-0.3, 0, -s * 0.5], flat);
       k.put('bead', '#ff8be0', [s * 0.18, 0.33, -0.13], 0.055, [0, 0, 0], { shade: false, glow: 0.9 });
@@ -87,7 +87,7 @@ export function createHead(world) {
       time.value = now;
       face.scale.y = blink(now, 1.3);
     },
-    dispose() { for (const mesh of group.children) mesh.geometry.dispose(); material.dispose(); },
+    dispose() { for (const mesh of group.children) mesh.geometry?.dispose(); material.dispose(); },
   };
 }
 
@@ -106,22 +106,22 @@ const BUDDIES = {
   jungle: { // a tree frog
     neck: [0, 0.42, 0.05], face: [0.21, 0.15, 0.3, 0.06],
     body(k) {
-      k.put('ball', '#4fc256', [0, 0.27, -0.06], [0.38, 0.3, 0.36]);
-      k.put('ball', '#f2ffd0', [0, 0.23, 0.08], [0.29, 0.24, 0.27], [0, 0, 0], flat);
+      k.put('orb', '#4fc256', [0, 0.27, -0.06], [0.38, 0.3, 0.36]);
+      k.put('orb', '#f2ffd0', [0, 0.23, 0.08], [0.29, 0.24, 0.27], [0, 0, 0], flat);
       pair((s) => {
-        k.put('ball', '#3aa948', [s * 0.36, 0.14, -0.08], [0.16, 0.15, 0.25]);
+        k.put('orb', '#3aa948', [s * 0.36, 0.14, -0.08], [0.16, 0.15, 0.25]);
         k.put('ball', '#ffa43c', [s * 0.38, 0.035, 0.2], [0.13, 0.04, 0.13], [0, 0, 0], flat);
       });
     },
     head(k) {
-      k.put('ball', '#5ed45f', [0, 0.1, 0], [0.42, 0.28, 0.35], [0, 0, 0], flat);
+      k.put('orb', '#5ed45f', [0, 0.1, 0], [0.42, 0.28, 0.35], [0, 0, 0], flat);
       pair((s) => {
-        k.put('ball', '#5ed45f', [s * 0.21, 0.29, 0.02], 0.17, [0, 0, 0], flat);
+        k.put('orb', '#5ed45f', [s * 0.21, 0.29, 0.02], 0.17, [0, 0, 0], flat);
         k.put('bead', '#ff9db5', [s * 0.31, 0.12, 0.2], [0.07, 0.045, 0.05], [0, 0, 0], flat);
       });
       smile(k, 0.17, 0.15, 0.33);
     },
-    arm(k) { k.put('ball', '#4fc256', [0, -0.13, 0.04], [0.075, 0.18, 0.08], [0, 0, 0], flat); k.put('ball', '#ffa43c', [0, -0.28, 0.07], [0.09, 0.05, 0.09], [0, 0, 0], flat); },
+    arm(k) { k.put('orb', '#4fc256', [0, -0.13, 0.04], [0.075, 0.18, 0.08], [0, 0, 0], flat); k.put('ball', '#ffa43c', [0, -0.28, 0.07], [0.09, 0.05, 0.09], [0, 0, 0], flat); },
     shoulder: [0.32, 0.38, 0.1],
   },
   ocean: { // an octopus
@@ -135,32 +135,32 @@ const BUDDIES = {
       }
     },
     head(k) {
-      k.put('ball', '#ff7d9c', [0, 0.27, -0.02], [0.41, 0.42, 0.38], [0, 0, 0], flat);
+      k.put('orb', '#ff7d9c', [0, 0.27, -0.02], [0.41, 0.42, 0.38], [0, 0, 0], flat);
       pair((s) => k.put('bead', '#ff4f7a', [s * 0.3, 0.2, 0.25], [0.07, 0.045, 0.05], [0, 0, 0], flat));
       for (const [x, z] of [[0.15, -0.16], [-0.1, -0.23], [-0.22, -0.06]]) k.put('ball', '#ffb0c2', [x, 0.58, z], [0.07, 0.04, 0.07], [0, 0, 0], flat);
       smile(k, 0.1, 0.2, 0.34);
     },
-    arm(k) { k.put('ball', '#ff7d9c', [0, -0.1, 0], [0.09, 0.16, 0.09], [0, 0, 0], flat); k.put('ball', '#ffb0c2', [0, -0.27, 0.05], [0.075, 0.1, 0.075], [0, 0, 0], flat); },
+    arm(k) { k.put('orb', '#ff7d9c', [0, -0.1, 0], [0.09, 0.16, 0.09], [0, 0, 0], flat); k.put('ball', '#ffb0c2', [0, -0.27, 0.05], [0.075, 0.1, 0.075], [0, 0, 0], flat); },
     shoulder: [0.38, 0.4, 0.08],
   },
   arctic: { // a penguin
     neck: [0, 0.6, 0], face: [0.12, 0.1, 0.22, 0.21],
     body(k) {
-      k.put('ball', '#2b3a5c', [0, 0.38, 0], [0.36, 0.4, 0.33]);
-      k.put('ball', '#ffffff', [0, 0.35, 0.09], [0.28, 0.33, 0.27], [0, 0, 0], flat);
+      k.put('orb', '#2b3a5c', [0, 0.38, 0], [0.36, 0.4, 0.33]);
+      k.put('orb', '#ffffff', [0, 0.35, 0.09], [0.28, 0.33, 0.27], [0, 0, 0], flat);
       k.put('ring', '#ff5a72', [0, 0.68, 0], [0.23, 0.3, 0.22], [0.1, 0, 0], flat);
       k.put('box', '#ff5a72', [0.16, 0.42, 0.27], [0.1, 0.24, 0.05], [-0.2, 0, -0.2], flat);
-      pair((s) => k.put('ball', '#ff9a2b', [s * 0.16, 0.04, 0.18], [0.13, 0.045, 0.17], [0, 0, 0], flat));
+      pair((s) => k.put('orb', '#ff9a2b', [s * 0.16, 0.04, 0.18], [0.13, 0.045, 0.17], [0, 0, 0], flat));
     },
     head(k) {
-      k.put('ball', '#2b3a5c', [0, 0.22, 0], [0.31, 0.29, 0.29], [0, 0, 0], flat);
+      k.put('orb', '#2b3a5c', [0, 0.22, 0], [0.31, 0.29, 0.29], [0, 0, 0], flat);
       pair((s) => {
-        k.put('ball', '#ffffff', [s * 0.11, 0.2, 0.12], [0.16, 0.17, 0.17], [0, 0, 0], flat);
+        k.put('orb', '#ffffff', [s * 0.115, 0.25, 0.07], [0.155, 0.2, 0.17], [0, 0, 0], flat);
         k.put('bead', '#ffb3c4', [s * 0.21, 0.13, 0.2], [0.055, 0.035, 0.04], [0, 0, 0], flat);
       });
       k.put('cone', '#ff9a2b', [0, 0.16, 0.24], [0.08, 0.2, 0.06], [Math.PI / 2, 0, 0], flat);
     },
-    arm(k) { k.put('ball', '#2b3a5c', [0, -0.18, 0], [0.06, 0.22, 0.13], [0, 0, 0], flat); },
+    arm(k) { k.put('orb', '#2b3a5c', [0, -0.18, 0], [0.06, 0.22, 0.13], [0, 0, 0], flat); },
     shoulder: [0.33, 0.56, 0],
   },
   industrial: { // a tin robot
@@ -186,38 +186,38 @@ const BUDDIES = {
   volcano: { // a baby dragon
     neck: [0, 0.56, 0.02], face: [0.14, 0.115, 0.29, 0.17],
     body(k) {
-      k.put('ball', '#e2453f', [0, 0.33, -0.02], [0.34, 0.35, 0.32]);
-      k.put('ball', '#ffd98a', [0, 0.3, 0.08], [0.25, 0.28, 0.25], [0, 0, 0], flat);
+      k.put('orb', '#e2453f', [0, 0.33, -0.02], [0.34, 0.35, 0.32]);
+      k.put('orb', '#ffd98a', [0, 0.3, 0.08], [0.25, 0.28, 0.25], [0, 0, 0], flat);
       pair((s) => {
-        k.put('ball', '#c93535', [s * 0.21, 0.07, 0.14], [0.14, 0.08, 0.19]);
+        k.put('orb', '#c93535', [s * 0.21, 0.07, 0.14], [0.14, 0.08, 0.19]);
         k.put(leaf(0.55, 0.3, 0.5), '#ffa04d', [s * 0.18, 0.46, -0.18], [0.62, 0.6, 0.6], [0, s * 2.1, 0], { shade: false, sway: 0.25 });
       });
       k.put('cone', '#e2453f', [0, 0.14, -0.24], [0.14, 0.55, 0.12], [-1.9, 0, 0]);
     },
     head(k) {
-      k.put('ball', '#f0524a', [0, 0.2, 0], [0.34, 0.28, 0.31], [0, 0, 0], flat);
-      k.put('ball', '#ff7a66', [0, 0.12, 0.24], [0.22, 0.15, 0.18], [0, 0, 0], flat);
+      k.put('orb', '#f0524a', [0, 0.2, 0], [0.34, 0.28, 0.31], [0, 0, 0], flat);
+      k.put('orb', '#ff7a66', [0, 0.12, 0.24], [0.22, 0.15, 0.18], [0, 0, 0], flat);
       pair((s) => {
         k.put('cone', '#ffe3a0', [s * 0.2, 0.38, -0.1], [0.065, 0.24, 0.065], [-0.4, 0, -s * 0.3], flat);
         k.put('bead', '#8c2420', [s * 0.08, 0.21, 0.38], 0.026, [0, 0, 0], flat);
         k.put('bead', '#ffb08f', [s * 0.27, 0.15, 0.18], [0.06, 0.04, 0.05], [0, 0, 0], flat);
       });
     },
-    arm(k) { k.put('ball', '#e2453f', [0, -0.12, 0.05], [0.07, 0.15, 0.08], [0, 0, 0], flat); },
+    arm(k) { k.put('orb', '#e2453f', [0, -0.12, 0.05], [0.07, 0.15, 0.08], [0, 0, 0], flat); },
     shoulder: [0.3, 0.46, 0.1],
   },
   moon: { // an astronaut from somewhere else
     neck: [0, 0.54, 0], face: [0.14, 0.125, 0.3, 0.2],
     body(k) {
-      k.put('ball', '#f1f3ff', [0, 0.33, 0], [0.32, 0.33, 0.28]);
+      k.put('orb', '#f1f3ff', [0, 0.33, 0], [0.32, 0.33, 0.28]);
       k.put('box', '#8f9be0', [0, 0.26, 0.24], [0.22, 0.16, 0.06], [0, 0, 0], flat);
       k.put('bead', '#ff7ab8', [-0.05, 0.35, 0.28], 0.033, [0, 0, 0], { shade: false, glow: 0.8 });
       k.put('bead', '#7dffb0', [0.05, 0.35, 0.28], 0.033, [0, 0, 0], { shade: false, glow: 0.8 });
-      pair((s) => k.put('ball', '#8f9be0', [s * 0.16, 0.06, 0.05], [0.14, 0.09, 0.18]));
+      pair((s) => k.put('orb', '#8f9be0', [s * 0.16, 0.06, 0.05], [0.14, 0.09, 0.18]));
       k.put('box', '#c9cff2', [0, 0.2, -0.3], [0.36, 0.38, 0.16]);
     },
     head(k) {
-      k.put('ball', '#86f0a8', [0, 0.25, 0], [0.33, 0.29, 0.3], [0, 0, 0], flat);
+      k.put('orb', '#86f0a8', [0, 0.25, 0], [0.33, 0.29, 0.3], [0, 0, 0], flat);
       k.put('ring', '#f1f3ff', [0, 0.05, 0], [0.27, 0.36, 0.26], [0, 0, 0], flat);
       pair((s) => {
         k.put('tube', '#4fbf83', [s * 0.12, 0.46, -0.05], [0.022, 0.2, 0.022], [-0.1, 0, -s * 0.4], flat);
@@ -226,7 +226,7 @@ const BUDDIES = {
       });
       smile(k, 0.17, 0.12, 0.29);
     },
-    arm(k) { k.put('ball', '#f1f3ff', [0, -0.13, 0], [0.09, 0.17, 0.09], [0, 0, 0], flat); k.put('ball', '#8f9be0', [0, -0.28, 0], 0.09, [0, 0, 0], flat); },
+    arm(k) { k.put('orb', '#f1f3ff', [0, -0.13, 0], [0.09, 0.17, 0.09], [0, 0, 0], flat); k.put('ball', '#8f9be0', [0, -0.28, 0], 0.09, [0, 0, 0], flat); },
     shoulder: [0.32, 0.5, 0],
   },
 };
@@ -235,6 +235,21 @@ const BUDDIES = {
 function smile(k, y, width, z) {
   for (let i = -3; i <= 3; i++) k.put('bead', '#7a2438', [i / 3 * width, y + (i / 3) ** 2 * 0.045, z - (i / 3) ** 2 * 0.05], 0.02, [0, 0, 0], flat);
 }
+
+/* The same creature as one still piece, for boards with many of them. Its
+   material needs a `time` of its own; see clayMaterial. */
+export function buddyPiece(world) {
+  const spec = BUDDIES[world], kit = createKit();
+  const add = (parts, x = 0, y = 0, z = 0, turn = 0) => kit.shift(x, y, z, turn, () => parts(kit));
+  const [gap, size, y, z] = spec.face;
+  add(spec.body);
+  add(spec.head, ...spec.neck);
+  add((k) => eyes(gap, size, k), spec.neck[0], spec.neck[1] + y, spec.neck[2] + z);
+  pair((s) => add(spec.arm, spec.shoulder[0] * s, spec.shoulder[1], spec.shoulder[2], s * 0.35));
+  return kit.geometry();
+}
+
+export const LEAN = -0.42;
 
 /* The buddy of a world. It watches: `look` turns its head towards a point
    on the table, `cheer` makes it jump, `frown` shakes its head. */
@@ -255,6 +270,8 @@ export function createBuddy(world, { reduced = false } = {}) {
     return arm;
   });
   figure.add(build(spec.body), head, ...arms);
+  // The table is seen from high up, so it leans back to show its face.
+  figure.rotation.x = LEAN;
   group.add(figure);
 
   let now = 0, turn = 0, nod = 0, wantTurn = 0, wantNod = 0, lookedAt = -9;
@@ -281,7 +298,7 @@ export function createBuddy(world, { reduced = false } = {}) {
       turn += (wantTurn - turn) * pull;
       nod += (wantNod - nod) * pull;
       const upset = Math.max(0, 1 - (clock - frownAt) / 0.7);
-      head.rotation.set(nod + upset * 0.15, turn + Math.sin(clock * 24) * 0.32 * upset, Math.sin(clock * 0.8) * 0.04);
+      head.rotation.set(nod - 0.22 + upset * 0.15, turn + Math.sin(clock * 24) * 0.32 * upset, Math.sin(clock * 0.8) * 0.04);
       face.scale.y = upset > 0.2 ? 0.45 : blink(clock, 0);
       const leap = (clock - jumpAt) / JUMP, jumping = leap < jumps;
       const arc = jumping ? Math.sin((leap % 1) * Math.PI) : 0;
