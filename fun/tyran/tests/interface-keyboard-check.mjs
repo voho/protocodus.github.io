@@ -19,7 +19,7 @@ await page.addInitScript(() => {
     for (const callback of callbacks) callback(time);
   };
   window.__keyboardAdvance = count => { for (let i = 0; i < count; i++) __keyboardFrame(); };
-  window.__focusKey = el => el?.id || ['primary', 'supply', 'upgrade'].map(key => el?.dataset?.[key] ? `${key}:${el.dataset[key]}` : '').find(Boolean) || '';
+  window.__focusKey = el => el?.id || ['primary', 'supply', 'upgrade', 'perk'].map(key => el?.dataset?.[key] ? `${key}:${el.dataset[key]}` : '').find(Boolean) || '';
 });
 const active = () => page.evaluate(() => __focusKey(document.activeElement));
 const scene = () => page.evaluate(() => tyran.scene);
@@ -139,6 +139,7 @@ try {
   await page.keyboard.press('KeyS'); assert.equal(await active(), 'supply:drone', 'S reaches the supply row');
   await page.keyboard.press('KeyS'); assert.equal(await active(), 'upgrade:weapon', 'S reaches the upgrade row');
   await page.keyboard.press('KeyW'); assert.equal(await active(), 'supply:drone');
+  await page.keyboard.press('ArrowUp'); assert.equal(await active(), 'primary:seeker');
   await page.keyboard.press('ArrowUp'); assert.equal(await active(), 'primary:lance');
   await page.keyboard.press('KeyW'); assert.equal(await active(), 'primary:pulse');
   await auditShopNavigation('ArrowRight');
