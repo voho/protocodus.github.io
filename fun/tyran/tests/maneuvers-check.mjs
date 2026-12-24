@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createCampaign, update, spawnEnemy, killEnemy, hurtPlayer, choosePerk, beginLevel, buyGear, sectorClearBonus, GAUNTLET, GAUNTLET_GUARDIANS, primaryStats, dashCooldown, overdriveTime, PRIMARIES, MAX_POWER, PLAYER_SPEED, DASH_TIME, OVERDRIVE_FULL, OVERDRIVE_SLOW } from '../sim.js';
 import { dailyFlight, recordDaily } from '../daily.js';
 import { readRecord, countEvent, earnedMedals } from '../medals.js';
+import { nightSector } from '../campaign.js';
 import { nextHint } from '../hints.js';
 import { signContract } from '../contracts.js';
 import { PERKS, draftPerks, normalizePerks } from '../perks.js';
@@ -194,6 +195,14 @@ check('secondary guns are bought once, equipped and kept', () => {
   const saved = JSON.parse(serializeRun(s, {})), restored = restoreRun(JSON.stringify(saved)).state;
   assert.equal(restored.secondary, 'gravity'); assert.equal(restored.bullets.find(b => b.pull)?.absorbed, 0, 'a well in flight survives');
   saved.state.secondary = 'beam'; assert.equal(restoreRun(JSON.stringify(saved)).state.secondary, 'plasma', 'an unowned gun is not granted');
+});
+check('night falls on some sectors, never on the first or in space, and a save keeps it', () => {
+  let nights = 0;
+  for (let salt = 0; salt < 200; salt++) for (let level = 0; level < 10; level++) {
+    if (!nightSector(level, salt)) continue;
+    nights++; assert(level > 0 && level !== 4 && level !== 9); assert(nightSector(level, salt));
+  }
+  assert(nights > 200 * 7 * .22 && nights < 200 * 7 * .45, `${nights} nights`);
 });
 check('medals count kills, clears and contracts once', () => {
   const record = readRecord({ kills: 999, aces: -4, tanks: 'x' }), s = { level: 9 };

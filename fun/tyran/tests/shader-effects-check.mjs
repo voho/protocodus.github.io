@@ -48,6 +48,17 @@ try {
     assert(mean > 8 && mean < 190 && spread > 5, `sector ${sector + 1} shows terrain (mean ${mean.toFixed(1)}, spread ${spread.toFixed(1)})`);
     assert(white < .05, `sector ${sector + 1}: two explosions do not wash the picture out (${white.toFixed(3)})`);
   }
+  // Night dims the terrain but leaves it, and the searchlight, visible.
+  const views = [];
+  for (const night of [false, true]) {
+    await page.evaluate(async night => {
+      const { nightSector } = await import('./campaign.js'); tyran.launch(1, null, false); const s = tyran.state;
+      s.salt = 0; while (nightSector(1, s.salt) !== night) s.salt++;
+      s.director.hold = true; s.enemies = []; s.time = 30; frame(6);
+    }, night);
+    views.push(await picture(page));
+  }
+  assert(views[1].mean < views[0].mean * .7 && views[1].mean > 8 && views[1].spread > 5, `night ${JSON.stringify(views)}`);
   // A lost context returns with its terrain, not a blank arena.
   await page.evaluate(async () => {
     const gl = [...document.querySelectorAll('canvas')].map(canvas => canvas.getContext('webgl2')).find(Boolean);

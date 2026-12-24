@@ -148,7 +148,7 @@ Damage refreshes only the affected part of a scenery strip, retaining overlappin
 
 **Shader effects.** On a hardware GPU with half-float render targets, the ground, fireballs, sparks and final picture come from shaders: per-pixel relief lit by explosions and shots, animated water and lava, weather for each environment, bloom, refracting shockwaves and a colour grade for each environment. Software renderers and older GPUs keep the baked terrain and sprite effects described above. `?effects=on` and `?effects=off` force either path.
 
-The city sector trims its blocks with neon and runs two-way traffic along every street; the void sector glows through cracks in its plating. If a device still misses its frame rate at the lowest resolution step, the game drops the full-screen passes (glow, grading and weather) and remembers it. **Full graphics** in Pause shows and changes that choice.
+The city sector trims its blocks with neon and runs two-way traffic along every street; the void sector glows through cracks in its plating. About one sector in three turns to night a few seconds after launch, chosen by the campaign's salt, and every other one in later circuits (`nightSector`). Moonlight dims the ground, the ship's searchlight opens ahead of it, and explosions, lava and neon carry the rest. Enemies and rounds keep their full brightness, so night never hides a threat. The baked path stays in daylight. If a device still misses its frame rate at the lowest resolution step, the game drops the full-screen passes (glow, grading and weather) and remembers it. **Full graphics** in Pause shows and changes that choice.
 
 ## Structure
 

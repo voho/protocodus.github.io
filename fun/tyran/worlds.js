@@ -1340,17 +1340,17 @@ export class WorldRenderer {
     c.restore();
   }
   drawCloudSprites(c,h,scroll,time,motion) {
-    const space=this.index===4||this.index===9;
+    const space=this.index===4||this.index===9,moonlit=1-.75*(this.ground?.night[2]||0);
     for(let i=0;i<this.clouds.length;i++){
       const cloud=this.clouds[i],{x,y}=this.cloudPosition(cloud,h,scroll,time,1,motion);
-      c.globalAlpha=space?.085:this.index===1?.2:this.index===3?.22:this.index===6?.15:.16;
+      c.globalAlpha=moonlit*(space?.085:this.index===1?.2:this.index===3?.22:this.index===6?.15:.16);
       drawCloudImage(c,this.cloudSprite,x-cloud.r,y-cloud.r*.67,cloud.r*2,cloud.r*1.34);
     }
     // Larger wisps pass faster at the sides; keep the firing lane readable.
     for(let i=0;i<3;i++){
       const cloud=this.clouds[i+2],position=this.cloudPosition(cloud,h,scroll,time,2,motion);
       const x=(i%2?this.viewportWidth+70:-70)+(position.x-cloud.x)*1.3,r=cloud.r*1.35;
-      c.globalAlpha=space?.065:this.index===1?.18:.14;
+      c.globalAlpha=moonlit*(space?.065:this.index===1?.18:.14);
       drawCloudImage(c,this.cloudSprite,x-r,position.y-r*.67,r*2,r*1.34);
     }
   }
