@@ -21,6 +21,9 @@ if (game !== asked) {
 store(game);
 
 document.documentElement.dataset.game = game;
+// The loading screen shows the world of the board that is about to open.
+const last = () => { try { return localStorage.getItem(`${game}-last`); } catch { return null; } };
+document.body.dataset.world = /^#([a-z]+)-[1-9]$/.exec(location.hash || last() || '#jungle-1')?.[1];
 for (const node of document.querySelectorAll('[data-only]')) if (node.dataset.only !== game) node.remove();
 for (const dialog of document.querySelectorAll('dialog')) dialog.setAttribute('aria-labelledby', dialog.querySelector('h2').id);
 document.getElementById('stage').setAttribute('aria-label', GAMES[game].label);

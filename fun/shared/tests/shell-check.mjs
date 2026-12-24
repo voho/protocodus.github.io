@@ -11,7 +11,7 @@ function element() {
   const children = new Map();
   return {
     textContent: '', open: false, disabled: false, attributes: {}, dataset: {},
-    classList: { add() {}, remove() {}, toggle() {} },
+    classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
     addEventListener(type, callback) { listeners.set(type, callback); },
     emit(type, event = {}) { listeners.get(type)?.(event); },
     setAttribute(name, value) { this.attributes[name] = value; },

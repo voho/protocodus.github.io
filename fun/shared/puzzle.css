@@ -263,12 +263,16 @@ kbd {
   text-align: center;
   background: #070a0e;
   color: var(--muted);
-  transition: opacity 450ms ease, visibility 450ms;
+  -webkit-mask: radial-gradient(circle, transparent var(--iris), #000 calc(var(--iris) + 1px));
+  mask: radial-gradient(circle, transparent var(--iris), #000 calc(var(--iris) + 1px));
+  transition: --iris 700ms cubic-bezier(0.6, 0, 0.8, 0.4), visibility 0s 700ms;
 }
-body.ready .loading { opacity: 0; visibility: hidden; }
-.loading p { display: flex; align-items: center; gap: 12px; }
-.loading i { width: 18px; height: 18px; border: 2px solid var(--line-lift); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.9s linear infinite; }
-.loading.failed { opacity: 1; visibility: visible; }
+/* The curtain opens and closes as a circle. */
+@property --iris { syntax: '<length>'; inherits: false; initial-value: 0px; }
+body.ready .loading { --iris: 75vmax; visibility: hidden; }
+body.travelling .loading { --iris: 0px; visibility: visible; transition: --iris 400ms cubic-bezier(0.2, 0.6, 0.4, 1), visibility 0s; }
+.loading i { border: 3px solid var(--line-lift); border-top-color: var(--accent); border-radius: 50%; }
+.loading.failed { --iris: 0px; visibility: visible; }
 .loading.failed i { display: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
 

@@ -6,6 +6,8 @@ import { WORLDS, LEVELS_PER_WORLD, TO_OPEN_NEXT, createJourney } from './journey
 import { createMap } from './map.js';
 
 const DIFFICULTIES = ['easy', 'medium', 'hard'];
+// The curtain between two worlds: how long it takes to close, and stays.
+const CLOSE_MS = 420, STAY_MS = 900;
 const RUSH_MS = 180000, RUSH_EASY = 3;
 const HATS = ['a party hat', 'a top hat', 'the crown'];
 const HAND = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11.5v-7a1.6 1.6 0 0 1 3.2 0V10l5 .9a2.5 2.5 0 0 1 2 2.8l-.6 4.5a3.2 3.2 0 0 1-3.2 2.8h-3.9a3.2 3.2 0 0 1-2.5-1.2L4.9 15a1.6 1.6 0 0 1 2.4-2.1L9 14.5z"/></svg>';
@@ -27,6 +29,7 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo 
   const rushButton = $('[data-action="rush"]');
   const dailyButton = $('[data-action="daily"]');
   const canvas = $('#stage');
+  const curtain = $('[data-loading]');
   const pops = $('[data-pops]');
   const progress = $('[data-progress]');
   const progressCount = $('[data-progress-count]');
@@ -124,6 +127,18 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo 
     newButton.setAttribute('aria-label', level ? 'Next board' : rush ? 'Skip this board' : 'New puzzle');
     onNew(difficulty, seed, { level, world: level?.world || (rush && document.body.dataset.world), kept: kept?.state || null, assisted: hints > 0 });
   }
+  /* To a board of the adventure, behind a curtain when it is in another world. */
+  function travel(world, index) {
+    const { classList, dataset } = document.body;
+    if (classList.contains('travelling')) return;
+    if (reduced || world === dataset.world) { loadLevel(world, index); return; }
+    if (win.open) win.close();
+    curtain.dataset.to = world;
+    curtain.querySelector('[data-loading-text]').textContent = THEMES[world].label;
+    classList.add('travelling');
+    setTimeout(() => loadLevel(world, index), CLOSE_MS);
+    setTimeout(() => classList.remove('travelling'), CLOSE_MS + STAY_MS);
+  }
   function openWanted(wanted) {
     if (wanted.level) loadLevel(wanted.level.world, wanted.level.index);
     else load(wanted.difficulty, wanted.seed);
@@ -133,7 +148,7 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo 
     if (rush) { rushBoard(); return; }
     if (!level) { shell.fresh(); return; }
     const next = journey.next(level.world, level.index);
-    loadLevel(next.world, next.index);
+    travel(next.world, next.index);
   }
 
   function startRush() {
@@ -181,7 +196,6 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo 
     win.querySelector('[data-action="harder"]').hidden = rushAgain || Boolean(level) || difficulty === 'hard';
     win.querySelector('[data-action="win-map"]').hidden = !level && !rushAgain;
     win.querySelector('[data-action="stay"]').hidden = rushAgain;
-    win.querySelector('.win-card').style.setProperty('--view', `url(/fun/puzzles/worlds/${document.body.dataset.world}.webp)`);
     if (!win.open) win.showModal();
   }
 
@@ -323,7 +337,7 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo 
   const focusBoard = () => { if (!$('dialog[open]')) canvas.focus({ preventScroll: true }); };
   radios.forEach((radio) => radio.addEventListener('change', () => { if (radio.checked && (level || radio.value !== difficulty)) shell.fresh(radio.value); }));
   newButton.addEventListener('click', () => { advance(); focusBoard(); });
-  const map = createMap({ journey, dialog: $('[data-dialog="map"]'), onPick: (world, index) => { loadLevel(world, index); focusBoard(); } });
+  const map = createMap({ journey, dialog: $('[data-dialog="map"]'), onPick: (world, index) => { travel(world, index); focusBoard(); } });
   const openMap = () => { pauseClock(); if (win.open) win.close(); map.open(level); };
   $('[data-action="map"]').addEventListener('click', openMap);
   win.querySelector('[data-action="win-map"]').addEventListener('click', openMap);
