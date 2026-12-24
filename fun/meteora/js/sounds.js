@@ -160,6 +160,41 @@ function cannon(rng) {
   });
 }
 
+// The Breaker: a slug thrown by magnets — a hard clack, and the frame of
+// the ship taking the kick.
+function driver(rng) {
+  const crackF = svf(), pitch = rng.range(0.96, 1.04);
+  let thump = 0;
+  return render(0.5, t => {
+    thump += TAU * (38 + 110 * Math.exp(-t / 0.022)) * pitch / RATE;
+    const crack = crackF(rng.next() * 2 - 1, 1900 - 1200 * Math.min(1, t / 0.05), 1.1, 1) * Math.exp(-t / 0.016);
+    const frame = modes(t, 172 * pitch, PLATE, [0.12, 0.09, 0.06, 0.04, 0.03, 0.02], [0.5, 0.35, 0.25, 0.2, 0.12, 0.08]);
+    return Math.tanh((Math.sin(thump) * Math.exp(-t / 0.13) * 1.5 + crack * 1.7 + frame * 0.6) * rise(t, 0.001) * 1.4);
+  });
+}
+// The Hail: every barrel at once, and the pellets hissing away.
+function scattergun(rng) {
+  const crackF = svf(), hissF = svf(), pitch = rng.range(0.95, 1.05);
+  const spit = clicks(rng, scatter(rng, 7, 0, 0.012, 0.05), 0.006, () => 1);
+  let thump = 0;
+  return render(0.45, t => {
+    thump += TAU * (52 + 120 * Math.exp(-t / 0.018)) * pitch / RATE;
+    const n = rng.next() * 2 - 1;
+    const crack = crackF(n + spit(t) * 2, 3000 - 2000 * Math.min(1, t / 0.08), 0.9, 1) * Math.exp(-t / 0.035);
+    const hiss = hissF(n, 5200, 0.8, 1) * Math.exp(-t / 0.1) * 0.3;
+    return Math.tanh((Math.sin(thump) * Math.exp(-t / 0.08) * 1.3 + crack * 1.6 + hiss) * rise(t, 0.001) * 1.5);
+  });
+}
+// A Firefly mote: a soft pluck with a flutter in it.
+function mote(rng) {
+  const pitch = rng.range(0.92, 1.1);
+  let a = 0;
+  return render(0.3, t => {
+    a += TAU * (360 + 540 * Math.exp(-t / 0.03) + 40 * Math.sin(TAU * 34 * t)) * pitch / RATE;
+    return Math.tanh((Math.sin(a) + 0.4 * Math.sin(2.01 * a)) * Math.exp(-t / 0.06) * rise(t, 0.003) * 0.9 + Math.sin(TAU * 95 * t) * Math.exp(-t / 0.03) * rise(t, 0.002) * 0.6);
+  });
+}
+
 function enemyCannon(rng) {
   const lp = svf(), crackF = svf();
   const pitch = rng.range(0.95, 1.05);
@@ -448,11 +483,146 @@ function jump(rng) {
   });
 }
 
+/* ---------- the pilot's systems ---------- */
+
+// Decoys: a stutter of six pops, each trailing the hiss of burning metal.
+function flares(rng) {
+  const popF = svf(), fizzF = svf();
+  const pops = Array.from({ length: 6 }, (_, k) => 0.004 + k * 0.055);
+  return render(1.3, t => {
+    const n = rng.next() * 2 - 1;
+    let pop = 0, thump = 0;
+    for (const at of pops) if (t >= at && t < at + 0.12) {
+      const u = t - at;
+      pop += Math.exp(-u / 0.006);
+      thump += Math.sin(TAU * (90 + 120 * Math.exp(-u / 0.01)) * u) * Math.exp(-u / 0.025);
+    }
+    const fizz = fizzF(n, 3200 + 1800 * Math.exp(-t / 0.4), 0.8, 1) * rise(t, 0.05) * Math.exp(-t / 0.3);
+    return Math.tanh((popF(n, 1700, 0.9, 1) * pop * 1.6 + thump * 0.8 + fizz * 0.7) * 1.2);
+  });
+}
+// A round going by close: a slap of air that falls in pitch as it passes.
+function graze(rng) {
+  const f = svf(), g = svf();
+  const pitch = rng.range(0.85, 1.2);
+  return render(0.32, t => {
+    const n = rng.next() * 2 - 1, u = (t - 0.07) / 0.05;
+    const near = 1 / (1 + u * u);
+    const bend = 1 - 0.5 / (1 + Math.exp(-(t - 0.07) / 0.02));
+    return Math.tanh((f(n, 4200 * bend * pitch, 3, 1) * 1.6 + g(n, 900 * bend * pitch, 2, 1)) * near * rise(t, 0.004) * Math.min(1, (0.32 - t) / 0.12) * 2);
+  });
+}
+// Lightning between hulls: a hard snap and a ragged mains buzz after it.
+function arc(rng) {
+  const snapF = svf(), buzzF = svf();
+  const spit = clicks(rng, scatter(rng, 46, 0.003, 0.08, 0.3), 0.001, t => Math.exp(-t / 0.12));
+  return render(0.42, t => {
+    const buzz = Math.sign(Math.sin(TAU * 118 * t)) * (0.5 + 0.5 * Math.sin(TAU * 31 * t)) * Math.exp(-t / 0.09) * rise(t, 0.002);
+    return Math.tanh((snapF(rng.next() * 2 - 1, 2600, 0.7, 2) * Math.exp(-t / 0.008) * 1.5 + buzzF(buzz, 1900, 1.1, 1) * 1.1 + snapF(spit(t), 3000, 0.8, 1) * 1.6) * 1.2) * Math.min(1, (0.42 - t) / 0.12);
+  });
+}
+// A storm strike: the crack, then the cloud rolling with it.
+function thunder(rng) {
+  const crackF = svf(), rollF = svf();
+  const spit = clicks(rng, scatter(rng, 70, 0.002, 0.3, 0.5), 0.002, t => Math.exp(-t / 0.15));
+  const swell = [0.1, 0.45, 0.85, 1.5].map(at => ({ at: at * rng.range(0.85, 1.15), k: rng.range(0.6, 1) }));
+  return render(3, t => {
+    const n = rng.next() * 2 - 1;
+    let roll = 0;
+    for (const s of swell) if (t > s.at) roll += s.k * Math.exp(-(t - s.at) / 0.55) * rise(t - s.at, 0.06);
+    return Math.tanh((crackF(n, 1900, 0.6, 1) * Math.exp(-t / 0.05) + spit(t)) * 1.7 + rollF(n, 60 + 130 * Math.exp(-t / 0.7), 0.7, 0) * roll * 3.2) * Math.min(1, (3 - t) / 0.6);
+  });
+}
+// The cloud gathering to strike: a hum that climbs and thickens.
+function gather(rng) {
+  const f = svf();
+  let phase = 0;
+  return render(2.2, t => {
+    const u = t / 2.2;
+    phase += TAU * (90 + 420 * u * u) / RATE;
+    const hum = Math.sign(Math.sin(phase)) * 0.4 + (rng.next() * 2 - 1) * 0.5;
+    return Math.tanh(f(hum, 500 + 2600 * u, 1.6, 1) * u * u * 1.6) * Math.min(1, (2.2 - t) / 0.03);
+  });
+}
+// An Undertow: everything drawn in, faster and faster, over a floor that
+// drops away; it stops dead when the fold lets go.
+function undertow(rng) {
+  const f = svf(), g = svf();
+  let low = 0, beat = 0;
+  return render(2.8, t => {
+    const u = t / 2.8, n = rng.next() * 2 - 1;
+    low += TAU * (74 - 38 * u) / RATE; beat += TAU * (3 + 17 * u * u) / RATE;
+    const air = f(n, 260 + 2300 * u * u, 2.4, 1) * (0.25 + 0.9 * u * u) * (0.7 + 0.3 * Math.sin(beat));
+    return Math.tanh((air + g(Math.sign(Math.sin(low)), 190, 0.8, 0) * 0.9) * 1.3) * rise(t, 0.05) * Math.min(1, (2.8 - t) / 0.1);
+  });
+}
+/* The Lantern opens: air drawn in, a struck fifth that keeps ringing, and
+   a sub-bass drop as time gives way. Going out, the same fifth falls. */
+function lanternLit(rng) {
+  const airF = svf();
+  let sub = 0;
+  return render(2.6, t => {
+    const n = rng.next() * 2 - 1, u = Math.max(0, t - 0.22);
+    sub += TAU * (30 + 70 * Math.exp(-u / 0.12)) / RATE;
+    const air = airF(n, 400 + 7000 * Math.min(1, t / 0.22), 1.1, 1) * (t < 0.22 ? (t / 0.22) ** 2 : Math.exp(-u / 0.12)) * 1.3;
+    const bell = t < 0.22 ? 0 : (modes(u, 294, [1, 1.5, 2, 3.01, 4.2], [0.9, 0.8, 0.55, 0.35, 0.2], [0.6, 0.5, 0.35, 0.25, 0.15])) * rise(u, 0.004);
+    const drop = t < 0.22 ? 0 : Math.sin(sub) * Math.exp(-u / 0.5) * rise(u, 0.006) * 1.2;
+    return Math.tanh((air + bell * 0.7 + drop) * 1.1);
+  });
+}
+function lanternOut(rng) {
+  const airF = svf();
+  let a = 0;
+  return render(1.1, t => {
+    a += TAU * (440 * Math.pow(2, -t * 1.6)) / RATE;
+    const tail = rise(t, 0.02) * Math.exp(-t / 0.26);
+    return Math.tanh((Math.sin(a) * 0.7 + Math.sin(a * 1.5) * 0.4 + airF(rng.next() * 2 - 1, 3500 - 2600 * Math.min(1, t / 0.6), 1.2, 1) * 0.8) * tail);
+  });
+}
+// Through a gate: a rush of air past the hull and a struck fifth.
+function gate(rng) {
+  const f = svf();
+  return render(0.7, t => {
+    const rush = f(rng.next() * 2 - 1, 600 + 5200 * Math.exp(-t / 0.09), 0.9, 1) * rise(t, 0.012) * Math.exp(-t / 0.12);
+    const bell = (Math.sin(TAU * 880 * t) + 0.7 * Math.sin(TAU * 1320 * t) + 0.25 * Math.sin(TAU * 2640 * t)) * rise(t, 0.003) * Math.exp(-t / 0.14);
+    return Math.tanh(rush * 1.1 + bell * 0.45);
+  });
+}
+const lanternReady = chime([587, 880, 1175]);
+const upgrade = chime([523, 659, 784, 1047]);
+// A pod comes aboard: a clamp's double knock and a bright two-note answer.
+function salvage(rng) {
+  const f = svf();
+  return render(0.7, t => {
+    const knock = u => (u < 0 ? 0 : modes(u, 310, [1, 2.3, 3.9], [1, 0.5, 0.25], [0.05, 0.03, 0.02]) * rise(u, 0.001));
+    const note = (u, hz) => (u < 0 ? 0 : (Math.sin(TAU * hz * u) + 0.3 * Math.sin(TAU * hz * 2 * u)) * rise(u, 0.005) * Math.exp(-u / 0.13));
+    const hit = f(rng.next() * 2 - 1, 1500, 0.8, 1) * (Math.exp(-t / 0.01) + (t > 0.07 ? Math.exp(-(t - 0.07) / 0.01) : 0));
+    return Math.tanh((knock(t) + knock(t - 0.07) + hit) * 0.9 + note(t - 0.1, 784) * 0.5 + note(t - 0.19, 1175) * 0.5);
+  });
+}
+// Two beats of a heart, felt more than heard.
+function heartbeat() {
+  const beat = (u, hz, k) => (u < 0 ? 0 : Math.sin(TAU * (hz * u + 0.55 * (1 - Math.exp(-u / 0.018)))) * rise(u, 0.006) * Math.exp(-u / 0.07) * k);
+  return render(0.6, t => Math.tanh((beat(t, 46, 1.2) + beat(t - 0.17, 40, 0.8)) * 1.5));
+}
+// Power moves over: a relay's clack, and a tone that settles into place.
+function power(rng) {
+  const f = svf();
+  let a = 0;
+  return render(0.26, t => {
+    a += TAU * (520 + 240 * (1 - Math.exp(-t / 0.05))) / RATE;
+    return Math.tanh(f(rng.next() * 2 - 1, 2100, 1.2, 1) * Math.exp(-t / 0.006) * 1.6 + Math.sin(a) * rise(t, 0.01) * Math.exp(-t / 0.05) * 0.7);
+  });
+}
+
 /* Name → variants. Short, much-repeated sounds get several takes so a
    held trigger does not sound like a loop; long ones get one or two. */
 const BANK = {
   cannon: [3, cannon],
   enemyCannon: [3, enemyCannon],
+  driver: [2, driver],
+  scattergun: [2, scattergun],
+  mote: [3, mote],
   missileLaunch: [1, missileLaunch],
   hitRock: [3, hitRock],
   hitShield: [3, hitShield],
@@ -466,6 +636,7 @@ const BANK = {
   lockOn: [1, lockOn],
   radio: [2, radio],
   objective: [1, objective],
+  gate: [1, gate],
   objectiveFail: [1, objectiveFail],
   killChime: [1, killChime],
   streak: [1, streak],
@@ -490,7 +661,39 @@ const BANK = {
   missionWon: [1, missionWon],
   missionLost: [1, missionLost],
   jump: [1, jump],
+  flares: [1, flares],
+  graze: [3, graze],
+  arc: [2, arc],
+  thunder: [2, thunder],
+  gather: [1, gather],
+  undertow: [1, undertow],
+  lanternLit: [1, lanternLit],
+  lanternOut: [1, lanternOut],
+  lanternReady: [1, lanternReady],
+  power: [1, power],
+  upgrade: [1, upgrade],
+  salvage: [1, salvage],
+  heartbeat: [1, heartbeat],
 };
+/* What the belt sends back: a slap off the nearest rocks, then a scatter
+   of later and duller ones dying away over two seconds. An impulse
+   response, for a convolver. */
+export function echoes(rate = RATE) {
+  const rng = makeRng(77), n = Math.round(rate * 2.2), out = new Float32Array(n);
+  const slaps = scatter(rng, 90, 0.05, 0.45, 2);
+  for (const at of slaps) {
+    const from = Math.floor(at * rate), k = Math.exp(-at / 0.5) * (rng.next() < 0.5 ? -1 : 1), length = Math.floor(rate * (0.004 + 0.03 * at));
+    for (let i = 0; i < length && from + i < n; i++) out[from + i] += k * (1 - i / length) * (rng.next() * 2 - 1);
+  }
+  // Duller the later: a one-pole lowpass that closes as it goes.
+  let y = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / rate, a = 1 - Math.exp(-TAU * (400 + 5000 * Math.exp(-t / 0.35)) / rate);
+    y += (out[i] - y) * a;
+    out[i] = y * Math.min(1, (n - i) / (rate * 0.2));
+  }
+  return out;
+}
 export const SOUND_NAMES = Object.keys(BANK);
 
 const seedOf = (name, k) => 101 + k * 7919 + name.length;

@@ -44,6 +44,10 @@ export const OPERATIONS = {
     stakes: 'Forty-one thousand lives. One drive ring. One chance.',
     tactic: 'Delegate targets to your wing. The anchors and the drive ring decide the battle.',
     fails: 'The Long Mercy or her drive ring is destroyed, the anchors hold until the Mothers arrive, or you miss the jump.' },
+  m12: { act: 'Special operation · Day 32', role: 'Storm running', pace: 'Catch lightning, carry it home, throw what you can spare.',
+    stakes: 'The Perpetua cannot fold again until her capacitors are full.',
+    tactic: 'Fly at the strikes, not away from them. A charged hull kills any Harrow it passes, and that charge is spent.',
+    fails: 'The Amphora is destroyed, or you are shot down.' },
   m11: { act: 'Special operation · Day 37', role: 'Deep-space rescue', pace: 'Match falling hulks, attach beacons, climb back out.',
     stakes: 'The convoy is already lost. Its people need not be.',
     tactic: 'Watch your point of no return. Rescue the lowest hulls before chasing fighters.',
@@ -73,6 +77,7 @@ export function aftermath(res) {
     case 'm07': return done('relay') ? 'The silenced relay never called its escort. The stopped cores drift where you left them: metal that will never become another raider.' : 'The line is broken. The relay’s final escort request keeps repeating to a convoy that is no longer moving.';
     case 'm08': return done('ember') ? 'Both Ember crews are back on deck. Their navigator paints a broken red eye beside your launch rail.' : 'An empty Ember berth makes the victory feel smaller. The deck crew paints the lost call signs beside the launch rail.';
     case 'm09': return res.flags?.identified ? 'Your manifest scan exposed the boarding before the infiltrator could open its hold. Vigil’s report credits Lantern One with the early warning.' : 'Skiff 4’s last clearance is still in the convoy log. Wren deletes it before anyone has to hear it again.';
+    case 'm12': return done('hull') ? 'The Amphora’s crew hang a burnt conductor over their galley door. It is the only thing aboard that the storm marked.' : 'The Amphora is towed the last kilometre. Her crew carry the capacitors out by hand, and not one of them is dropped.';
     case 'm10': return done('wing') ? 'Two familiar running lights cross beside yours. Saint and Wren are there to see the new world.' : 'At the new world, roll call begins. Lantern Wing’s empty places are read aloud before anyone celebrates.';
     default: return '';
   }

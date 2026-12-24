@@ -40,10 +40,13 @@ try {
   await page.locator('#help-button').click();
   assert.equal(await page.locator('#help-screen').getAttribute('role'), 'dialog');
   assert.equal(await page.locator('#help-screen').getAttribute('aria-modal'), 'true');
-  for (const key of ['Tab', 'Tab', 'Shift+Tab']) {
+  // A new pilot has one paint to choose; the locked ones take no focus.
+  for (const [key, control] of [['Tab', 'help-close'], ['Tab', 'player-ivory'], ['Tab', 'help-close'], ['Shift+Tab', 'player-ivory']]) {
     await page.keyboard.press(key);
-    assert.equal(await page.evaluate(() => document.activeElement.id), 'help-close', 'Manual focus stays inside its single-control dialog');
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.paint || document.activeElement.id), control, 'Manual focus stays inside its dialog');
   }
+  await page.keyboard.press('Enter');
+  assert(await page.locator('#help-screen').isVisible(), 'Enter chooses the focused paint instead of closing the manual');
   await page.keyboard.press('Escape');
   assert(await page.locator('#help-screen').isHidden());
   assert.equal(await page.evaluate(() => document.activeElement.id), 'help-button', 'Closing the manual restores its trigger focus');

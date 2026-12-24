@@ -11,6 +11,9 @@
      approach  close on the target, burning the afterburner when far
      attack    fly the lead point, fire in bursts when the shot would land
      breakoff  overshoot, pull out sideways and extend for another run
+     slide     (Talons and aces) cut the engines mid-pass, swing round on the
+               target and keep shooting while drifting past it
+     snipe     (Lancers, lancer.js) keep the distance and the nose on it
      evade     jink when hit, locked or chased by a missile
      form      hold a slot on the leader (wingmen with nothing to fight)
 
@@ -32,6 +35,7 @@
 
 import { NEUTRAL_CONTROLS, forward } from './flight.js';
 import { leadPoint } from './weapons.js';
+import { LANCE } from './lancer.js';
 import { densityAt } from './field.js';
 import { ENEMY_CANNON } from './config.js';
 import { makeRng } from './rng.js';
@@ -56,7 +60,7 @@ export function createBrain(seed, role = 'fighter') {
     breakDir: [0, 1, 0], extend: 700, jink: { strafe: 0, lift: 0, roll: 0, pitch: 0 }, jinkTimer: 0,
     wasLocked: false, lastControls: { ...NEUTRAL_CONTROLS, fire: false },
     target: null, targetSub: null, retarget: 0, strafePoint: null, strafeTimer: 0,
-    lockTimer: 0, missileCooldown: rng.range(3, 6), torpedoCooldown: 0,
+    lockTimer: 0, missileCooldown: rng.range(3, 6), torpedoCooldown: 0, slideCooldown: 0,
     flank: rng.pick([-1, 1]), fireClear: true, sightTimer: 0, recoverCooldown: 0,
   };
 }
@@ -225,13 +229,24 @@ function fighterThink(brain, me, ctx, c, target, range, toTarget, elapsed) {
         c.strafe = brain.flank * 0.55 * ctx.tactics;
         c.lift = Math.sin(brain.timer * 1.7 + me.id) * 0.4 * ctx.tactics;
       }
-      if (range < breakAt || brain.timer > attackTime) {
+      if (range < breakAt * 1.6 && me.def?.slides && !target.big && ctx.tactics >= 0.7 && brain.slideCooldown <= 0 && len(ship.vel) > 90
+        && !ctx.field.sweepSphere(ship.pos, addScaled([0, 0, 0], ship.pos, ship.vel, 2.2), me.radius + 12)) {
+        brain.state = 'slide'; brain.timer = 2; brain.slideCooldown = rng.range(9, 15);
+      } else if (range < breakAt || brain.timer > attackTime) {
         brain.state = 'breakoff';
         const side = cross([0, 0, 0], toTarget, rng.unit([0, 0, 0]));
         if (len(side) < 1e-6) rng.unit(side);
         normalize(brain.breakDir, side);
         brain.extend = rng.range(600, 900) + (target.big ? Math.min(target.radius, 400) : 0);
       }
+      break;
+    }
+    case 'slide': {
+      brain.timer -= elapsed;
+      c.drift = true;
+      const lead = leadPoint([0, 0, 0], ship.pos, ship.vel, target.ship.pos, target.ship.vel, gunSpeed);
+      if (lead) want = normalize(want, sub(tmpA, lead, ship.pos));
+      if (brain.timer <= 0) { brain.state = range < breakAt ? 'breakoff' : 'approach'; rng.unit(brain.breakDir); brain.extend = 500; }
       break;
     }
     case 'breakoff': {
@@ -243,6 +258,19 @@ function fighterThink(brain, me, ctx, c, target, range, toTarget, elapsed) {
       break;
     }
   }
+  return want;
+}
+
+/* A Lancer's fight: the nose on the target, the distance kept, drifting
+   sideways round it. Too close, it backs away; closer still, it runs. */
+function sniperThink(brain, me, c, range, toTarget) {
+  brain.state = 'snipe';
+  const want = normalize([0, 0, 0], toTarget);
+  if (range < LANCE.near * 0.4) { c.throttleSet = 1; c.boost = true; return scale(want, want, -1); }
+  c.throttleSet = range > LANCE.far ? 0.8 : range < LANCE.near ? -1 : 0;
+  // Coasting while it aims, or its own sideslip would spoil the shot.
+  if (me.lance.charge > 0) c.drift = true;
+  else c.strafe = brain.flank * 0.5;
   return want;
 }
 
@@ -337,6 +365,7 @@ function think(brain, me, ctx, elapsed) {
   }
   brain.torpedoCooldown -= elapsed;
   brain.missileCooldown -= elapsed;
+  brain.slideCooldown -= elapsed;
   brain.strafeTimer -= elapsed;
 
   let want;
@@ -390,6 +419,8 @@ function think(brain, me, ctx, elapsed) {
       c.strafe = brain.jink.strafe;
       c.lift = brain.jink.lift;
       if (brain.timer <= 0 && !threat.missileInbound) brain.state = range < attackRange(target) ? 'attack' : 'approach';
+    } else if (me.lance) {
+      want = sniperThink(brain, me, c, range, toTarget);
     } else if (brain.role === 'bomber' && target.big && (me.torpedoes ?? 0) > 0) {
       want = bomberThink(brain, me, ctx, c, target, range, toTarget, elapsed);
     } else {
@@ -422,7 +453,7 @@ function think(brain, me, ctx, elapsed) {
 
 function fireGate(brain, me, ctx) {
   const target = ctx.target;
-  if (!target || (brain.state !== 'attack' && brain.state !== 'lineup')) return false;
+  if (!target || (brain.state !== 'attack' && brain.state !== 'lineup' && brain.state !== 'slide')) return false;
   const ship = me.ship;
   const gunSpeed = me.gun?.params.speed ?? ENEMY_CANNON.speed;
   const at = aimPointOf(brain, me, target, aimPt);

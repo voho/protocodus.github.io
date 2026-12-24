@@ -71,7 +71,7 @@ async function audit(page, label, touch) {
       const el = document.querySelector(selector);
       return { selector, visible: visible(el), ...bounds(el) };
     });
-    const interactive = '#pause-button, #touch-stick, #touch-fire, #touch-secondary, #touch-bomb';
+    const interactive = '#pause-button, #touch-stick, #touch-fire, #touch-secondary, #touch-bomb, #touch-dash, #touch-overdrive';
     const hitTest = (x, y) => {
       const target = document.elementFromPoint(x, y), control = target?.closest(interactive);
       return { x, y, target: target?.id || target?.tagName, control: control?.id || null,
@@ -215,7 +215,7 @@ async function audit(page, label, touch) {
     }
   }
   assert.deepEqual(result.arena, { x: 0, y: 0, ...result.viewport }, `${label}: the arena fills the viewport without HUD or control docks`);
-  assert(result.pointTargets.every(point => point.passThrough), `${label}: sampled flight points only intercept explicit controls`);
+  assert.deepEqual(result.pointTargets.filter(point => !point.passThrough), [], `${label}: sampled flight points only intercept explicit controls`);
   assert(result.instrumentTargets.every(point => point.target === 'game-canvas'), `${label}: noninteractive HUD text passes input to the arena`);
   for (const item of result.visibleCore) {
     assert(item.visible, `${label}: ${item.selector} remains visible`);

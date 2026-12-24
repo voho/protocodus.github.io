@@ -79,6 +79,22 @@ try {
   assert(danger.muffled < 3000, `Critical hull muffles the soundtrack (${danger.muffled})`);
   assert(danger.open > 15000, `Recovered hull restores the full soundtrack (${danger.open})`);
 
+  // Overdrive slows the soundtrack and releases it again.
+  const slow = await page.evaluate(() => {
+    mix.update(true, 0, '', 0, true); const during = mix.music.playbackRate;
+    mix.update(true, 0, '', 0, false); return { during, after: mix.music.playbackRate };
+  });
+  assert(slow.during < .9 && slow.after === 1, `Overdrive slows the music (${JSON.stringify(slow)})`);
+
+  // Every sector has its own quiet bed; changing sectors leaves only one.
+  await page.evaluate(() => { mix.stopVoices(); mix.stopMusic(); });
+  for (let sector = 0; sector < 10; sector++) {
+    await page.evaluate(sector => { mix.stopAmbience(); mix.playAmbience(sector); mix.ambience.bus.gain.cancelScheduledValues(0); mix.ambience.bus.gain.value = 1; }, sector);
+    await page.waitForTimeout(150);
+    const level = await rms(page);
+    assert(level > .0004 && level < .02, `Sector ${sector + 1} ambience is audible and stays in the background (${level})`);
+  }
+
   // Synth layers are capped even during a rampage.
   assert(await page.evaluate(() => { for (let i = 0; i < 300; i++) mix.tone(440, 440, 1, .001); return mix.synthVoices.size; }) <= 64);
 

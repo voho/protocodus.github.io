@@ -8,15 +8,14 @@ SHA-256 and read in memory; nothing from an archive is executed. Each effect is
 decoded with FFmpeg, folded to mono at 44.1 kHz, trimmed to its sound (no
 leading silence), given short click-free fades, optionally layered with a
 low-frequency body, loudness-matched within its cue group and peak-limited to
--1 dBFS. Output is 16-bit PCM WAV with seeded TPDF dither, so runs are
-byte-identical. Requires ffmpeg (with libsoxr) and numpy.
+-1 dBFS. Output is 16-bit FLAC with seeded TPDF dither, so runs decode to
+identical samples. Requires ffmpeg (with libsoxr) and numpy.
 """
 import hashlib
 import io
 import subprocess
 import sys
 import urllib.request
-import wave
 import zipfile
 from pathlib import Path
 
@@ -165,8 +164,8 @@ def write(path, x, seed):
     rng = np.random.default_rng(seed)
     dither = (rng.random(len(x)) - rng.random(len(x)))
     pcm = np.clip(np.round(x * 32767 + dither), -32768, 32767).astype('<i2')
-    with wave.open(str(path), 'wb') as out:
-        out.setnchannels(1); out.setsampwidth(2); out.setframerate(RATE); out.writeframes(pcm.tobytes())
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 's16le', '-ar', str(RATE), '-ac', '1', '-i', '-', '-compression_level', '12',
+                    '-fflags', '+bitexact', '-flags:a', '+bitexact', str(path)], input=pcm.tobytes(), check=True)
 
 
 def main():
@@ -183,8 +182,8 @@ def main():
         ceiling = min(10 ** (-1 / 20) / max(1e-9, np.max(np.abs(x)) * g) for x, g in zip(rendered, gains))
         for index, (x, gain) in enumerate(zip(rendered, gains), 1):
             seed += 1
-            write(out / f'{group}-{index}.wav', x * gain * min(1, ceiling), seed)
-            print(f'{group}-{index}.wav  {len(x) / RATE:.3f} s  <- {variants[index - 1][0]}')
+            write(out / f'{group}-{index}.flac', x * gain * min(1, ceiling), seed)
+            print(f'{group}-{index}.flac  {len(x) / RATE:.3f} s  <- {variants[index - 1][0]}')
 
 
 if __name__ == '__main__':

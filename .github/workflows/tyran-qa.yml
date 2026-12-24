@@ -40,8 +40,10 @@ jobs:
       - name: Check input and objective logic
         run: |
           node fun/tyran/tests/touch-input-check.mjs
+          node fun/tyran/tests/gamepad-check.mjs
           node fun/tyran/tests/objective-tracker-check.mjs
           node fun/tyran/tests/browser-options-check.mjs
+          node fun/tyran/tests/maneuvers-check.mjs
           node fun/tyran/tests/adaptive-resolution-check.mjs
       - name: Install pinned browser tooling
         run: |
@@ -74,6 +76,10 @@ jobs:
         if: ${{ !cancelled() && steps.server.conclusion == 'success' }}
         timeout-minutes: 5
         run: node fun/tyran/tests/texture-limit-browser-check.mjs
+      - name: Check shader terrain and effects
+        if: ${{ !cancelled() && steps.server.conclusion == 'success' }}
+        timeout-minutes: 5
+        run: node fun/tyran/tests/shader-effects-check.mjs
       - name: Measure JavaScript frame cost
         if: ${{ !cancelled() && steps.server.conclusion == 'success' }}
         timeout-minutes: 5
