@@ -721,7 +721,7 @@ for (let i = 0; i < 240; i++) retro.updateEffects(1 / 60, false);
       lastPassedGate: { x: 4, z: -153 }, hadStep: true, rearmProps: false, chapterCheck: 0,
       guideAt: () => 0, nearestCenter: () => 0, corridorHalfAt: () => 24, chapterNameAt: () => 'Piste',
       chase: { ...resettable, kick: noop }, spray: { ...resettable, burst: noop },
-      trail: resettable, wildlife: resettable, huts: resettable, rails: resettable, bigAir: resettable, goal() {}, goals: { open: () => [], save() {} }, goalsPanel: { refresh() {} }, race: null, rivals: null, music: { quiet() {} }, goalMetres: 0, avalanche: resettable, yeti: resettable, mountainLife: resettable,
+      trail: resettable, wildlife: resettable, huts: resettable, rails: resettable, bigAir: resettable, goal() {}, goals: { open: () => [], save() {} }, goalsPanel: { refresh() {} }, race: null, rivals: null, music: { quiet() {} }, goalMetres: 0, avalanche: resettable, yeti: resettable, iceTunnel: resettable, mountainLife: resettable,
       model: resettable, shading: resettable, terrain: resettable,
       props: { ...resettable, reopenGatesBelow: noop },
       hud: { resetScore: noop, showGoals: noop, clearBanner: noop, banner: noop },

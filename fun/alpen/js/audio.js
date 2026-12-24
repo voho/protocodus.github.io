@@ -69,6 +69,8 @@ export function createAudio() {
   let snowPan = null;
   let valley = null;
   let voices = [];
+  let room = null;
+  let indoors = false;
   const oneShots = new Set();
   let muted = false;
   let started = false;
@@ -207,6 +209,22 @@ export function createAudio() {
     grindHum = loop(brownBuf, 'bandpass', 320, 7);
     // The avalanche: all weight, and no edge to it until it is close.
     roar = loop(brownBuf, 'lowpass', 90, 0.9);
+    /* A tube of ice answers at once, and rings: the board's own sounds through
+       a short loop, let in only while the rider is inside one. */
+    if (ctx.createDelay) {
+      room = ctx.createGain();
+      room.gain.value = 0;
+      const slap = ctx.createDelay(0.2);
+      slap.delayTime.value = 0.061;
+      const hard = ctx.createBiquadFilter();
+      hard.type = 'lowpass';
+      hard.frequency.value = 2600;
+      const again = ctx.createGain();
+      again.gain.value = 0.62;
+      for (const voice of [edge, wash, rumble, scrape]) voice.gain.connect(room);
+      room.connect(slap).connect(hard).connect(master);
+      hard.connect(again).connect(slap);
+    }
     voices = [rush, whistle, rumble, edge, wash, scrape, grind, grindHum, roar];
     return true;
   }
@@ -375,13 +393,15 @@ export function createAudio() {
 
     // The air. It rises with the square of speed, which is roughly what the
     // real thing does, and it is the one voice a jump does not take away.
-    rush.gain.gain.setTargetAtTime((0.04 + v * v * 0.40 + storm * 0.16) * gust * (grounded ? 1 : 0.82), t, 0.12);
+    const open = indoors ? 0.45 : 1;
+    if (room) room.gain.setTargetAtTime(indoors ? 0.8 : 0, t, 0.08);
+    rush.gain.gain.setTargetAtTime((0.04 + v * v * 0.40 + storm * 0.16) * gust * open * (grounded ? 1 : 0.82), t, 0.12);
     rush.filter.frequency.setTargetAtTime(260 + v * v * 1500 + storm * 240 + fastTimbre * 900, t, 0.2);
 
     // And above it, the whistle: nothing at all until the run is genuinely
     // quick, then a climb. This is the voice the ear reads as speed.
     const fast = Math.max(0, v - 0.45) / 0.55;
-    whistle.gain.gain.setTargetAtTime(fast * fast * 0.10 * gust * (grounded ? 1 : 0.9), t, 0.15);
+    whistle.gain.gain.setTargetAtTime(fast * fast * 0.10 * gust * open * (grounded ? 1 : 0.9), t, 0.15);
     whistle.filter.frequency.setTargetAtTime(950 + fast * 1750 + fastTimbre * 1500, t, 0.25);
 
     // The board over the ground: higher pitch chatter on ice, deep bass on powder, rougher on rock.
@@ -566,6 +586,7 @@ export function createAudio() {
   return {
     start,
     ambience,
+    indoors(on) { indoors = on; },
     avalanche,
     get muted() { return muted; },
     get running() { return started; },
