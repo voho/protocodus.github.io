@@ -13,6 +13,8 @@ export const SALVAGE_REACH=4,SALVAGE_LIFE=100;
 // Lost cargo from the Compact convoys: whoever walks a ground unit up to a canister first keeps what is inside.
 export const CARGO={credits:{amount:400},authority:{amount:30},crew:{}};
 const CARGO_REACH=1.3;
+// Fresh canisters come down on this clock while the ground is not already littered with them; both sides are told.
+export const CARGO_DROP={every:240,fall:12,most:8};
 const SALVAGE_SHARE=.25,SALVAGE_RATE=22,SALVAGE_MAX=250,WRECK_LIMIT=80;
 
 export const SUPPORT={
@@ -63,27 +65,45 @@ export function createField(s,{centre=true,relays=true}={}){
     const p=next.p,q=mirror(s,p),far=mirror(s,next.site),twin=s.sites.find(site=>site!==next.site&&distance(site,far)<3);
     place(`relay-${i+1}a`,`${next.site.name} relay`,p);place(`relay-${i+1}b`,`${twin?.name??`Far ${next.site.name}`} relay`,q);used.push(p,q);
   }
-  scatterCargo(s,start,end,home);
+  scatterCargo(s,home);
 }
 
 // Mirrored pairs on open ground away from both bases and the relays, each pair holding the same cargo. A stream of
 // its own keeps the placement apart from the game's shared random stream.
-function scatterCargo(s,start,end,home){
-  let seed=hash(`${s.seed}:cargo`);
-  const next=()=>{seed=Math.imul(seed^seed>>>15,2246822519)+0x9e3779b9>>>0;return((seed^seed>>>13)>>>0)/4294967296;};
-  const open=p=>{for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const i=cell(s,p.x+dx,p.y+dy);if(s.blocked[i]||s.minerals[i]>0||s.regions[i]!==home)return false;}return true;};
-  const pairs=s.width>=200?5:s.width>=140?4:s.width>=100?3:2,kinds=Object.keys(CARGO),offset=Math.floor(next()*kinds.length),cargo=[];
+function cargoStream(s,name){
+  let seed=hash(`${s.seed}:${name}`);
+  return()=>{seed=Math.imul(seed^seed>>>15,2246822519)+0x9e3779b9>>>0;return((seed^seed>>>13)>>>0)/4294967296;};
+}
+function cargoPair(s,next,home,cargo){
+  const {start,end}=mapLayout(s),open=p=>{for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const i=cell(s,p.x+dx,p.y+dy);if(s.blocked[i]||s.minerals[i]>0||s.regions[i]!==home)return false;}return true;};
+  const p={x:3.5+Math.floor(next()*(s.width-6)),y:3.5+Math.floor(next()*(s.height-6))},q=mirror(s,p);
+  return[start,end].some(base=>distance(p,base)<20)||s.field.relays.some(r=>distance(p,r)<9)||[...cargo,q].some(c=>distance(p,c)<13)||!open(p)||!open(q)?null:[p,q];
+}
+function scatterCargo(s,home){
+  const next=cargoStream(s,'cargo'),pairs=s.width>=200?5:s.width>=140?4:s.width>=100?3:2,kinds=Object.keys(CARGO),offset=Math.floor(next()*kinds.length),cargo=[];
   for(let tries=0;tries<600&&cargo.length<pairs*2;tries++){
-    const p={x:3.5+Math.floor(next()*(s.width-6)),y:3.5+Math.floor(next()*(s.height-6))},q=mirror(s,p);
-    if([start,end].some(base=>distance(p,base)<20)||s.field.relays.some(r=>distance(p,r)<9)||[...cargo,q].some(c=>distance(p,c)<13)||!open(p)||!open(q))continue;
+    const pair=cargoPair(s,next,home,cargo);if(!pair)continue;
     const kind=kinds[(offset+cargo.length/2)%kinds.length];
-    for(const c of [p,q])cargo.push({x:c.x,y:c.y,kind,known:[false,false]});
+    for(const c of pair)cargo.push({x:c.x,y:c.y,kind,known:[false,false]});
   }
   if(cargo.length)s.field.cargo=cargo;
+}
+// A mirrored pair on ground no structure stands near. Each side hears of the one closer to its base.
+function dropCargo(s,f){
+  const next=cargoStream(s,`cargo:${f.drops}`),kinds=Object.keys(CARGO),kind=kinds[Math.floor(next()*kinds.length)],home=s.regions[cell(s,f.relays[0].x,f.relays[0].y)];
+  const buildings=s.entities.filter(e=>e.kind==='building'&&alive(e)).map(center);
+  for(let tries=0;tries<200;tries++){
+    const pair=cargoPair(s,next,home,f.cargo??[]);if(!pair||pair.some(p=>buildings.some(b=>distance(p,b)<12)))continue;
+    for(const p of pair)(f.cargo??=[]).push({x:p.x,y:p.y,kind,known:[true,true],lands:s.time+CARGO_DROP.fall});
+    const {start,end}=mapLayout(s);
+    [start,end].forEach((base,team)=>{const p=distance(pair[0],base)<=distance(pair[1],base)?pair[0]:pair[1];event(s,'Convoy cargo coming down. The rival sees it too.',team,{kind:'cargoDrop',x:p.x,y:p.y});});
+    return;
+  }
 }
 // A canister is worth sending for only once somebody saw it; one opened out of sight stays in memory.
 function updateCargo(s,f){
   for(const c of f.cargo){
+    if(c.lands>s.time)continue;
     if(!c.opened)for(const e of s.entities)if(e.kind==='unit'&&alive(e)&&!airborne(e)&&Math.abs(e.x-c.x)<CARGO_REACH&&distance(e,c)<CARGO_REACH){openCargo(s,f,c,e.team);break;}
     for(let team=0;team<2;team++)if(s.visible[team][cell(s,c.x,c.y)])c.known[team]=!c.opened;
   }
@@ -149,6 +169,8 @@ export function updateField(s,dt){
   if(f.wrecks)updateSalvage(s,f);
   if(f.cargo)updateCargo(s,f);
   if(!f.relays.length)return;
+  const drops=Math.floor(s.time/CARGO_DROP.every);
+  if(drops!==(f.drops??0)){f.drops=drops;if((f.cargo?.length??0)<CARGO_DROP.most)dropCargo(s,f);}
   const present=f.relays.map(()=>[0,0]);
   for(const e of s.entities)if(armed(e)&&alive(e)&&!airborne(e))for(let i=0;i<f.relays.length;i++){const r=f.relays[i];if(Math.abs(e.x-r.x)<=RELAY_RADIUS&&Math.abs(e.y-r.y)<=RELAY_RADIUS&&distance(e,r)<=RELAY_RADIUS)present[i][e.team]++;}
   f.relays.forEach((r,i)=>{

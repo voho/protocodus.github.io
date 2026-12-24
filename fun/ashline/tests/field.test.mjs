@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createGame, updateGame, addEntity, placementCheck, hurt, MAP_SIZES, MAP_PROFILES} from '../sim.js';
-import {SUPPORT, SUPPORT_IDS, AUTHORITY_CAP, RELAY_INCOME, authorityRate, callSupport, relayGround, relaysHeld, supportStatus, supportTarget, visibleCalls} from '../field.js';
+import {CARGO_DROP, SUPPORT, SUPPORT_IDS, AUTHORITY_CAP, RELAY_INCOME, authorityRate, callSupport, relayGround, relaysHeld, supportStatus, supportTarget, visibleCalls} from '../field.js';
 import {encodeGame, decodeGame} from '../save.js';
 import {resolveSkirmish} from '../skirmish-setup.js';
 
@@ -190,4 +190,20 @@ test('a canister opened out of sight stays remembered until its ground is seen a
   assert(c.opened && c.known[0] && !c.known[1]); thief.hp = 0; run(s, .1);
   const copy = decodeGame(encodeGame(s, {x: 20, y: 20, zoom: 8})).game; assert.deepEqual(copy.field.cargo, s.field.cargo);
   addEntity(s, 0, 'unit', 'scout', c.x, c.y - 6); run(s, .5); assert(!s.field.cargo.includes(c));
+});
+
+test('fresh cargo comes down on a clock in fair pairs, opens only once it lands, and survives a save', () => {
+  const s = game(); s.field.cargo = undefined; delete s.field.cargo; s.time = s.field.nextCheck = 239.9;
+  run(s, .5);
+  const drop = s.field.cargo; assert.equal(drop.length, 2); assert.equal(drop[0].kind, drop[1].kind);
+  assert(Math.abs(drop[0].x + drop[1].x - s.width) < 1e-9 && Math.abs(drop[0].y + drop[1].y - s.height) < 1e-9);
+  assert(drop.every(c => c.known[0] && c.known[1] && c.lands > s.time), 'Both sides are told while it falls');
+  for (const team of [0, 1]) assert.equal(s.events.filter(e => e.kind === 'cargoDrop' && e.team === team).length, 1);
+  assert.deepEqual(decodeGame(encodeGame(s, {x: 20, y: 20, zoom: 8})).game.field, s.field);
+  addEntity(s, 0, 'unit', 'scout', drop[0].x, drop[0].y);
+  run(s, 5); assert(!drop[0].opened, 'Nothing opens in the air');
+  run(s, 8); assert(drop[0].opened); assert(!drop[1].opened);
+  // A sector already littered with canisters gets no more.
+  s.field.cargo = Array.from({length: CARGO_DROP.most}, (_, i) => ({x: 10.5 + i, y: 10.5, kind: 'credits', known: [false, false]}));
+  s.time = s.field.nextCheck = 479.9; run(s, .5); assert(s.field.cargo.length <= CARGO_DROP.most); assert.equal(s.field.drops, 2);
 });
