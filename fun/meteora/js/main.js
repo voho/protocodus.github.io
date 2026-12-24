@@ -985,6 +985,7 @@ function handleEvents(events) {
       case 'shipHit': {
         const ent = world.byId.get(e.id);
         if (ent && e.shield && e.pos) shields.hit(ent, e.pos, shieldExtent(ent));
+        if (ent && e.hull && e.pos) entities.scar(ent, e.pos, e.dir, e.amount);
         break;
       }
       case 'shieldsCollapse': { const ent = world.byId.get(e.id); if (ent) shields.collapse(ent, shieldExtent(ent)); say(`${ent?.name ?? 'Target'}: shields down`); break; }

@@ -17,6 +17,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from '../assets/vendor/GLTFLoader.js';
 import { hardpoints } from './hardpoints.js';
+import { addScars } from './scars.js';
 
 const BASE = new URL('../assets/models/', import.meta.url);
 const ROCK_FILES = [1, 2, 3, 4, 5].map(n => `asteroid_${n}.glb`);
@@ -176,6 +177,7 @@ function prepareShip(model, scene) {
       m.envMapIntensity = large ? 0.45 : 0.6;
       if (m.emissiveMap || m.emissive?.getHex()) m.emissiveIntensity = large ? 3.5 : 3;
       if (large && size > 50 && m.map) addHullDetail(m, size > 300 ? 32 : 16);
+      if (!m.userData.hooked) { m.userData.hooked = true; addScars(m); }
     }
   });
   return { model, scene, large, harrow: HARROW.has(model) };
@@ -269,14 +271,15 @@ export function createModelLibrary({ onError = null } = {}) {
 
 /* A material of one entity's own, to change as the game needs (a glow to
    drive, a turret gone dark, a paint). three.js does not copy a material's
-   shader hook, so the hull detail is handed on here: the copy looks like
+   shader hook, so the hull detail and the scars are handed on here: the copy looks like
    the hull it is part of and uses the shader the template already has,
    rather than a new one compiled the moment a turret dies. */
 export function cloneMaterial(material) {
   const c = material.clone();
-  if (material.userData.detail) {
+  if (material.userData.hooked) {
     c.onBeforeCompile = material.onBeforeCompile;
     c.customProgramCacheKey = material.customProgramCacheKey;
+    c.scars = material.scars;
   }
   return c;
 }
