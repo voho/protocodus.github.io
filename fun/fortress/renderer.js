@@ -846,7 +846,32 @@ function drawTorch(ctx, b) {
   line(ctx, '#b9a684', 0.8, -2.3, -7, 2.1, -7);
 }
 
-function drawCatapult(ctx, ammo, time, recovery, ready, theme, reduced, contact, active, distant, wrecked, cheering) {
+// A swallowtail in the crew's teal and gold, streaming with the wind.
+function drawCrewFlag(ctx, x, y, time, wind) {
+  const turn = wind < 0 ? -1 : 1, breeze = clamp(Math.abs(wind) / 24, 0, 1), long = 17 + 5 * breeze;
+  const wave = (u) => u * (4 * (1 - breeze) + Math.sin(time * (2.4 + 2.6 * breeze) - u * 5) * (0.8 + 1.5 * breeze));
+  const at = (u, v) => [x + turn * u * long, y + v + wave(u)];
+  const top = [0, 0.25, 0.5, 0.75, 1].flatMap((u) => at(u, 1.6 * u)), low = [1, 0.75, 0.5, 0.25, 0].flatMap((u) => at(u, 10 - 1.6 * u));
+  polygon(ctx, '#2f8f86', [...top, ...at(0.78, 5), ...low], '#123b3a', 0.9);
+  line(ctx, '#f0c45c', 1.3, ...[0.06, 0.3, 0.55, 0.76].flatMap((u) => at(u, 5)));
+}
+// Riveted iron over the legs of the frame.
+function drawPlates(ctx) {
+  for (const [x, y, turn, w, h] of [[89.2, 331, 0.44, 11.4, 12], [122.6, 331, -0.47, 11.4, 12]]) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(turn);
+    rect(ctx, '#211d20', -w / 2 - 0.5, -h / 2 - 0.5, w + 1, h + 1);
+    rect(ctx, '#5d5a62', -w / 2, -h / 2, w, h);
+    rect(ctx, '#8f8d94', -w / 2, -h / 2, w, 0.9);
+    rect(ctx, '#3f3b42', -w / 2, h / 2 - 1.3, w, 1.3);
+    line(ctx, '#d99a3c', 0.9, -w / 2 + 2.6, 2.6, 0, -2.6, w / 2 - 2.6, 2.6);
+    for (const rx of [-1, 1]) for (const ry of [-1, 1]) ellipse(ctx, '#e0a24a', rx * (w / 2 - 1.9), ry * (h / 2 - 1.9), 0.85, 0.85);
+    ctx.restore();
+  }
+}
+
+function drawCatapult(ctx, ammo, time, recovery, ready, theme, reduced, contact, active, distant, wrecked, cheering, gear, wind) {
   const recoil =
     !reduced && recovery < 0.54 ? Math.sin((Math.PI * recovery) / 0.54) * (1 - recovery / 0.54) * 2.7 : 0;
   ctx.save();
@@ -886,7 +911,17 @@ function drawCatapult(ctx, ammo, time, recovery, ready, theme, reduced, contact,
     drawCatapultOutline(ctx, 'arm', armX, armY, armW, armH, distant);
     ctx.restore();
   }
+  if (gear.frame && !wrecked) {
+    // Better frames fly the crew's colors from the rear of the deck.
+    line(ctx, '#4b3320', 2.2, 41, 352, 41, 299);
+    line(ctx, '#b98b52', 0.8, 40.6, 352, 40.6, 299);
+    ellipse(ctx, '#f0c45c', 41, 298, 1.9, 1.9);
+    for (let i = 0; i < Math.min(2, gear.frame); i++) drawCrewFlag(ctx, 41.6, 301 + i * 13, time + i, wind);
+  }
   sprite(ctx, 'chassis', baseX, baseY, baseW, baseH);
+  if (gear.frame) drawPlates(ctx);
+  for (let i = 0; i < Math.min(3, gear.powder); i++)
+    sprite(ctx, 'keg', [97, 107.5, 102.3][i], [340.2, 340.2, 328.6][i], 10.4, 14);
   const slingX = pivotX + cupX * Math.cos(theta) - cupY * Math.sin(theta);
   const slingY = pivotY + cupX * Math.sin(theta) + cupY * Math.cos(theta);
   line(ctx, '#594a34', 1.4, 165, 344, (165 + slingX) * 0.5 + 1, (344 + slingY) * 0.5 + 2, slingX, slingY + 2);
@@ -914,14 +949,17 @@ function drawCatapult(ctx, ammo, time, recovery, ready, theme, reduced, contact,
     drawAmmo(ctx, ammo, ammo === 'siege-bomb' ? 12 : ammo.startsWith('big') ? 9.2 : 7, time);
     ctx.restore();
   }
-  for (const [x, y, r] of [
-    [26, 385, 4],
-    [36, 384, 5],
-    [32, 379, 4],
-  ]) {
+  // The workshop's stones wear an iron band and pile up behind the plain ones.
+  const pile = [[26, 385, 4], [36, 384, 5], [32, 379, 4], [16, 384, 5.2], [22, 376.5, 4.8], [29, 370.5, 4.6]];
+  for (const [i, [x, y, r]] of pile.slice(0, 3 + Math.min(3, gear.stone)).entries()) {
     ctx.save();
     ctx.translate(x, y);
     drawAmmo(ctx, 'small-stone', r, time);
+    if (i > 2) {
+      ctx.rotate(i * 0.7);
+      line(ctx, '#211d20', 2.4, 0, -r * 0.9, r * 0.24, 0, 0, r * 0.9);
+      line(ctx, '#98a1a8', 1.3, 0, -r * 0.82, r * 0.24, 0, 0, r * 0.82);
+    }
     ctx.restore();
   }
   ctx.restore();
@@ -1263,6 +1301,8 @@ export function createRenderer(canvas) {
       state.finish = finishOf(sim.themeIndex);
       state.growth = growthOf(sim.themeIndex, sim.level?.weather);
       state.roofGrowth = new WeakMap();
+      const { stone = 1, blast = 1, hull = 0 } = sim.boost ?? {};
+      state.gear = { stone: Math.ceil((stone - 1) * 6), powder: Math.ceil((blast - 1) * 12), frame: hull };
     }
     prepareSprites(phase, w / view.width);
     const density = Math.min(6, Math.max(2, Math.ceil(w / view.width)));
@@ -1339,7 +1379,7 @@ export function createRenderer(canvas) {
       // The cached chassis, arm and crew artwork share this local cup position.
       ctx.translate(-160, -326);
       drawCatapult(ctx, ammo, ambientTime, recovery, recovery === 1 && !wrecked,
-        sim.themeIndex ?? sim.levelIndex, reducedMotion, state.contactShadow, side === sim.side && !wrecked, cssW / view.width < 0.65, wrecked, sim.cleared);
+        sim.themeIndex ?? sim.levelIndex, reducedMotion, state.contactShadow, side === sim.side && !wrecked, cssW / view.width < 0.65, wrecked, sim.cleared, state.gear, side === 'left' ? wind : -wind);
       ctx.restore();
     }
     state.stairFloors ||= bodies.filter((b) => b.stairs);
