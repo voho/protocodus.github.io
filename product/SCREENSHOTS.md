@@ -1,5 +1,11 @@
 # Product media and claim sources
 
+## Rack main builds · 24 December 2026
+
+Development panels of Acukoto 1.0.6f1, Aculele 1.0.5f1, Aculyre 1.0.6f1, Acustra 1.9.98f1, Basstra 3.12.15f1, Electry 3.12.22f1, Fluxor 1.5.3f1, Press78 1.0.9f1, Reform 1.0.0f9, Trancera 1.1.0f7 and Unrest 1.0.0f9 come from `dist/` on Rack main (`12772a52`), converted to WebP at quality 92 (method 6) with Pillow 13.0.0. Unrest's build is 1.0.0f11; the panel picture in `dist/` still prints 1.0.0f9. The Basstra, Electry, Fluxor and Unrest covers are copied unchanged from the same revision. Copy and version history follow the Rack `CHANGELOG.md` files and Shop texts at that revision.
+
+Two YouTube uploads of 23 December join the media bands: `aglMxTcjKU0` on Fluxor and `qRNfpWMG9Ww` on Keyra.
+
 ## Fluxor 1.1.1f1 · 23 December 2026
 
 The [preview](fluxor/) uses Rack main at `e8ea3201f`. The [asset record](fluxor/ASSET_PROVENANCE.json) covers the two 1508 × 690 panels and the unchanged cover. Both controls show the new 2× default. The release candidate has no Shop listing.
