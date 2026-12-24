@@ -16,7 +16,7 @@
      arm_L, arm_R  a Tender lowers its gripper and welder onto the hull
      lights        beacon lights blink
 
-   Damage shows: a burning subsystem keeps burning, a hurt hull smokes and,
+   Damage shows: hits burn marks into the paint (scars.js), a burning subsystem keeps burning, a hurt hull smokes and,
    when it is bad, trails fire and sparks; destroyed turrets go dark and
    droop. A ship arriving through a fold slides out of it stretched; one
    leaving stretches into it. */
@@ -25,6 +25,7 @@ import * as THREE from 'three';
 import { hardpoints } from './hardpoints.js';
 import { cloneMaterial, tint } from './models.js';
 import { foldGeometry } from './fold-fx.js';
+import { createScars } from './scars.js';
 
 const tmpQ = new THREE.Quaternion(), tmpQ2 = new THREE.Quaternion(), tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3();
 const yAxis = new THREE.Vector3(0, 1, 0), xAxis = new THREE.Vector3(1, 0, 0), zAxis = new THREE.Vector3(0, 0, 1);
@@ -43,7 +44,7 @@ export function place(object, ship, alpha) {
   object.quaternion.slerpQuaternions(tmpQ, tmpQ2, alpha);
 }
 
-export function createEntityRender(scene, library, glow, fx) {
+export function createEntityRender(scene, library, glow, fx, wrecks) {
   const views = new Map();
   let time = 0;
 
@@ -77,7 +78,7 @@ export function createEntityRender(scene, library, glow, fx) {
     scene.add(root);
     const hp = hardpoints(e.model);
     const view = {
-      id: e.id, root, model: e.model, nodes: inst?.nodes ?? {}, turrets: inst?.turrets ?? [], hp,
+      id: e.id, entity: e, root, model: e.model, nodes: inst?.nodes ?? {}, turrets: inst?.turrets ?? [], hp,
       placeholder: inst?.placeholder, lightsPhase: Math.random() * 10, smoke: 0, burning: [],
       // Fire points for a hurt hull: a few of its collision spheres, or its centre.
       firePoints: (e.colliders?.length ? e.colliders.filter((_, i) => i % Math.max(1, Math.floor(e.colliders.length / 6)) === 0).slice(0, 6) : [{ pos: [0, 0, 0], r: e.radius * 0.4 }]),
@@ -89,6 +90,24 @@ export function createEntityRender(scene, library, glow, fx) {
     for (const t of view.turrets) t.sub = e.turrets?.find(s => s.name === t.name) ?? null;
     views.set(e.id, view);
     return view;
+  }
+
+  /* A hit that got through to the hull burns a mark there. The first one
+     gives the view materials of its own, in its own marks. */
+  function scar(e, pos, dir, amount) {
+    const view = views.get(e.id);
+    if (!view || !e.model || e.model.startsWith('rock:') || view.placeholder) return;
+    if (!view.scars) {
+      view.scars = createScars(e);
+      const own = material => {
+        const c = cloneMaterial(material);
+        c.scars = view.scars.uniforms;
+        for (const em of view.emissive) if (em.material === material) em.material = c;
+        return c;
+      };
+      view.root.traverse(o => { if (o.isMesh) o.material = Array.isArray(o.material) ? o.material.map(own) : own(o.material); });
+    }
+    view.scars.hit(pos, dir, amount);
   }
 
   function remove(id) {
@@ -257,9 +276,15 @@ export function createEntityRender(scene, library, glow, fx) {
         } else if (v.root.scale.z !== 1) v.root.scale.set(1, 1, 1);
         v.root.visible = visible;
         if (!visible) continue;
+        v.scars?.step(dt, v.root);
         animate(v, e, world, dt, camera);
       }
-      for (const id of [...views.keys()]) if (!seen.has(id)) remove(id);
+      for (const [id, v] of views) {
+        if (seen.has(id)) continue;
+        // Killed, not gone: it comes apart where it died.
+        if (!v.entity.alive && !v.entity.departed && !v.entity.lost) wrecks.add(v, v.entity);
+        remove(id);
+      }
     },
     /* Lights, fires and smoke: after the camera has moved and the glow
        batch has been opened for the frame. */
@@ -270,6 +295,7 @@ export function createEntityRender(scene, library, glow, fx) {
         if (v && v.root.visible) effects(v, e, dt, e.ship.vel);
       }
     },
+    scar,
     remove,
     clear() { for (const id of [...views.keys()]) remove(id); time = 0; },
     /* One of a model, dressed as its views will be, for the renderer to

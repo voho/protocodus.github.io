@@ -40,6 +40,10 @@ export function solve(world, { kill = true, killRange = 4000 } = {}) {
     placeNear(world, at, 250);
     return;
   }
+  // A lightning rod: to the strike, then home with what it caught.
+  const { rod, strikes } = world.storm ?? {};
+  const bank = rod && world.byId.get(rod.bank);
+  if (bank) placeNear(world, rod.charge ? bank.ship.pos : strikes[0]?.pos ?? p.ship.pos, rod.charge ? 200 : 20);
   // Kill hostiles: small craft, then anything large and hostile the mission marks.
   if (kill) {
     for (const e of world.entities) {
@@ -63,7 +67,7 @@ export function solve(world, { kill = true, killRange = 4000 } = {}) {
   }
   // Go where the mission points.
   const nav = world.nav && !world.nav.hidden ? world.nav : world.navs.find(n => !n.hidden);
-  if (nav) placeNear(world, nav.pos, Math.max(10, nav.r * 0.3));
+  if (nav && !bank) placeNear(world, nav.pos, Math.max(10, nav.r * 0.3));
 }
 
 /* Play a mission to its end. Returns { outcome, time, world, events }. */

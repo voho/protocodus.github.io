@@ -31,6 +31,7 @@ export default defineMission({
   field: FIELD, fieldSeed: 8088, seed: 808, par: 600, env: 'anchorage',
   start: { pos: START, forward: dir(START, MOTHER), speed: 100 },
   area: { centre: [0, 0, -1000], radius: 7000 },
+  elites: ['gilt'],
   models: ['fighter', 'anvil', 'interceptor', 'talon', 'mother', 'warden', 'halberd', 'torpedo', 'drone'],
   music: 'climax',
   recommend: {
@@ -74,7 +75,7 @@ export default defineMission({
     const mother = m.spawn('mother', { team: 1, pos: MOTHER, forward: [0, 0, 1], name: 'Mother', objective: true, beamAuto: false });
     mother.launcher = { cls: ['thorn', 'thorn', 'talon'], interval: 30, max: m.n(6), timer: 15, spawned: [], wave: 2 };
     // She is still building her defences: not every gun is finished.
-    const guns = { recruit: 4, pilot: 5, veteran: 6, ace: 7 }[m.diff.key] ?? 5;
+    const guns = { recruit: 4, pilot: 5, veteran: 6, ace: 6 }[m.diff.key] ?? 5;
     mother.turrets.forEach((t, i) => { if (i >= guns) { t.alive = false; t.hull = 0; } });
     m.flag('mother', mother.id);
     m.nav('m', 'Mother', MOTHER, { r: 1500 });
@@ -137,7 +138,7 @@ export default defineMission({
       spooling = true;
       m.music('climax');
       // Everything in her bays at once.
-      wave(m, 'thorn', m.n(3), add(MOTHER, [-700, 200, 600]), { toward: m.player });
+      wave(m, 'thorn', m.n(3), add(MOTHER, [-700, 200, 600]), { toward: m.player, elite: 'gilt' });
       wave(m, 'talon', m.n(2), add(MOTHER, [700, -200, 600]), { toward: ember.find(e => e.alive) ?? m.player });
       yield m.say('okonkwo', 'She\'s spooling a fold drive — she\'s going to run! Four minutes, maybe less!');
       m.timer('fold', 'Mother folds out', SPOOL[m.diff.key] ?? 260);

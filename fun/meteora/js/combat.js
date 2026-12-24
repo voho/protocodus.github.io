@@ -192,7 +192,8 @@ export function collisionDamage(entity, approach, events, contact, normal, scale
   if (approach <= 0) return;
   let damage = Math.max(0, approach - C.safe) * C.perMs;
   if (!entity.big && entity.maxHull) damage = Math.min(damage, (entity.maxHull + (entity.maxShield ?? 0) / 4) * C.capShare);
-  damage *= scale;
+  // A ram prow (a Survival upgrade) takes half of every knock for each level.
+  damage *= scale / (1 + (entity.mods?.ram ?? 0));
   if (damage > 0) applyDamage(entity, damage, events, contact, normal);
   events.push({ type: 'collision', id: entity.id, team: entity.team, speed: approach, pos: contact });
 }
@@ -252,8 +253,15 @@ function shipsTouch(a, b, dist, reach, events) {
     [-n[0] * a.radius, -n[1] * a.radius, -n[2] * a.radius], C.restitution, C.mu, [n[0] * b.radius, n[1] * b.radius, n[2] * b.radius]);
   // Wingmates bumping is a scrape, not a crash: a quarter of the damage.
   const scale = a.team === b.team && a.team >= 0 ? C.friendlyScale : 1;
-  collisionDamage(a, approach, events, contact, n, scale);
-  collisionDamage(b, approach, events, contact, n.map(v => -v), scale);
+  collisionDamage(a, approach, events, contact, n, scale * rammed(b, a));
+  collisionDamage(b, approach, events, contact, n.map(v => -v), scale * rammed(a, b));
+}
+
+// What a ram prow does to whatever it meets, credited to its pilot.
+function rammed(by, e) {
+  if (!by.mods?.ram || by.team === e.team) return 1;
+  e.lastHitBy = by.id; e.lastHitTeam = by.team;
+  return 4 * by.mods.ram;
 }
 
 /* A small craft against a large ship's collision spheres. The large ship

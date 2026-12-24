@@ -27,6 +27,7 @@ export default defineMission({
   field: FIELD, fieldSeed: 9099, seed: 909, par: 540, env: 'narrows',
   start: { pos: START, forward: dir(ROUTE[0], ROUTE[1]), speed: 60 },
   area: { centre: [0, 0, 0], radius: 7500 },
+  elites: ['wraith'],
   models: ['fighter', 'interceptor', 'talon', 'shuttle', 'freighter', 'halberd', 'mother', 'colony', 'drone'],
   music: 'tension',
   recommend: {
@@ -100,7 +101,7 @@ export default defineMission({
     m.say('halo', 'Vigil here. Lantern, we\'ll take the big ones. You keep the small ones off the transports.');
     yield m.wait(18);
     m.music('combat');
-    wave(m, 'thorn', m.n(4), add(ROUTE[1], [700, 300, -200]), { toward: lead(), prefer: 'convoy' });
+    wave(m, 'thorn', m.n(4), add(ROUTE[1], [700, 300, -200]), { toward: lead(), prefer: 'convoy', elite: 'wraith' });
     wave(m, 'talon', m.n(1), add(ROUTE[1], [-600, -200, 0]), { toward: m.player });
     yield m.say('saint', 'Contacts, both sides of the lane!');
 

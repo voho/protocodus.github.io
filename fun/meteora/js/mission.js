@@ -231,6 +231,8 @@ function makeApi(rt) {
       w.events.push({ type: 'objective', id, text: o.text, bonus: o.kind === 'bonus', state: 'failed' });
       if (o.kind === 'primary' && o.critical) lose(rt, reason ?? `Objective failed: ${o.text}`);
     },
+    /* Off the list altogether: a wave's business, once the wave is over. */
+    dropObjective(id) { rt.byId.delete(id); rt.objectives = rt.objectives.filter(o => o.id !== id); },
     progress(id, n, of) {
       const o = rt.byId.get(id);
       if (o) o.count = { n, of };

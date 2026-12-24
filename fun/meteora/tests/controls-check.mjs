@@ -168,13 +168,23 @@ test('gamepad: A burns, the face buttons and d-pad act once per press, Menu paus
   const s = S();
   readPad(s, pad({ press: [0] })); assert.equal(readInput(s, DT).boost, true);
   readPad(s, pad()); assert.equal(readInput(s, DT).boost, false);
-  for (const [button, name] of [[2, 'cycleTarget'], [3, 'targetTorpedo'], [1, 'toggleSpeedLock'], [4, 'cycleBank'], [5, 'cycleSub'], [12, 'wingAttack'], [15, 'wingCover'], [13, 'wingForm'], [14, 'cycleNav'], [10, 'equalize'], [11, 'repair'], [8, 'toggleCamera']]) {
+  for (const [button, name] of [[2, 'cycleTarget'], [3, 'targetTorpedo'], [1, 'toggleSpeedLock'], [5, 'flares'], [12, 'wingAttack'], [15, 'wingCover'], [13, 'wingForm'], [14, 'cycleBank'], [10, 'equalize'], [11, 'repair'], [8, 'toggleCamera']]) {
     readPad(s, pad({ press: [button] })); assert.equal(readInput(s, DT)[name], true, name);
     readPad(s, pad({ press: [button] })); assert.equal(readInput(s, DT)[name], false, `${name} once`);
     readPad(s, pad());
   }
   assert.equal(readPad(s, pad({ press: [9] })).pause, true);
   assert.equal(readPad(s, pad({ press: [9] })).pause, false);
+});
+test('gamepad: LB drifts while held and gives the buttons their second meaning', () => {
+  const s = S();
+  for (const [button, name, plain] of [[2, 'cycleSub', 'cycleTarget'], [3, 'cycleNav', 'targetTorpedo'], [5, 'lantern', 'flares'], [12, 'powerGuns', 'wingAttack'], [15, 'powerEngines', 'wingCover'], [13, 'powerShields', 'wingForm']]) {
+    readPad(s, pad({ press: [4, button] }));
+    const c = readInput(s, DT);
+    assert.equal(c.drift, true); assert.equal(c[name], true, name); assert.equal(c[plain], false, `not ${plain}`);
+    readPad(s, pad());
+    assert.equal(readInput(s, DT).drift, false);
+  }
 });
 test('gamepad: dropAll lets go of the pad too', () => {
   const s = S();

@@ -6,8 +6,9 @@ convoys, scout a sleeping enemy, break seeded asteroids, hold a station
 while it is evacuated, guard the old carrier through an eclipse, cut a
 line of haulers in open space, crack a capital ship's reactor in a fleet
 assault and, at the end, keep a colony ark alive through the last battle
-until it can jump. Between them, a special operation: pull survivors out
-of a convoy falling into a black hole. Flight training first, if you like.
+until it can jump. Between them, two special operations: carry
+lightning home on your own hull, and pull survivors out of a convoy falling
+into a black hole. Flight training first, if you like.
 [Play it](index.html) — no installation, no account.
 
 ## The story
@@ -40,11 +41,16 @@ opens with the narrator's "previously"; the codex keeps the whole file.
 
 From the main menu: **Campaign** (choose a difficulty, read the prologue,
 then pick a mission), **Flight training** (Saint takes you through
-steering, speed, the afterburner, rolling and sliding, targeting, guns and
-a locked missile, one step at a time, then five weaving drones to pass;
+steering, speed, the afterburner, rolling, sliding and drifting, targeting,
+guns, a locked missile, flares, power and the Lantern, one step at a time, then five weaving drones to pass;
 nothing shoots back and it counts for nothing in the campaign),
-**Survival** (endless waves — a Mite swarm every third, a bone-white ace
-at the head of every fifth — with the best score kept per hull), **Codex** (the story
+**Survival** (endless waves flown as a run: after each you pick one of
+three upgrades; a Mite swarm every third wave, a bone-white ace every
+fifth, elites from the sixth, a Warden every tenth; flown in one of four
+sectors; the best score is kept per hull), **Daily run** (the same for
+everyone that day: one sector, one set of dice and one condition that bends
+the rules), **Races** (three courses of gates against the clock and a
+ghost), **Codex** (the story
 so far, the case file, the craft, the weapons, your service record and
 commendations, and the controls) and **Settings**.
 
@@ -84,6 +90,10 @@ browser.
 | A / D | Strafe left / right |
 | Q / E | Roll left / right |
 | Tab | Afterburner (hold) |
+| Left Shift | Drift (hold): the nose turns freely, the course stays |
+| H | Flares |
+| 4 or middle click | Light the Lantern |
+| 5 / 6 / 7 | Power to guns / engines / shields (again: even) |
 | Z | Match the target's speed |
 | C | Chase / cockpit view |
 | T | Next hostile |
@@ -100,18 +110,45 @@ browser.
 A gamepad works too, in flight and in the menus (standard Xbox layout):
 the left stick aims, the right stick rolls and sets the speed, RT and LT
 fire the guns and the secondary, A burns the afterburner, B matches speed,
-X and Y pick the next hostile and the nearest torpedo, the bumpers switch
-bank and subsystem, the stick clicks level the shields and call a Tender,
-the d-pad gives the wing its orders (← picks the next nav point), View
-switches the camera and Menu pauses. In the menus the d-pad moves between
+X and Y pick the next hostile and the nearest torpedo, RB drops flares, the
+stick clicks level the shields and call a Tender, the d-pad gives the wing
+its orders (← switches bank), View switches the camera and Menu pauses.
+LB drifts while held and shifts the rest: with RB it lights the Lantern,
+with X and Y it picks the next subsystem and nav point, with the d-pad it
+moves the power. In the menus the d-pad moves between
 the buttons, A presses and B goes back.
 
-Settings hold the mouse sensitivity, the field of view, the steering
+### Races
+
+Three courses, no Harrow: fly through every gate, against the clock
+(`js/races.js` lays them out, `js/race.js` runs them, `js/gates.js` draws
+them). The clock starts at the first gate; each gate gives back some of the
+afterburner's fuel, a missed one has to be flown again, and the ships carry
+racing trim, with side thrusters four times as strong. A ghost flies along:
+your own best run, or Saint's while that is quicker. Saint's are recorded by
+`node tools/race-ghost.mjs --write`; run it again whenever the flight model
+or a course changes (`races-check.mjs` notices). Finishing earns bronze,
+the times for silver and gold are in `js/races.js`.
+
+### Touch
+
+On a phone or a tablet, held on its side, the controls are on the screen:
+the left thumb steers from wherever it lands, the slider on the left edge
+is the throttle, and the right thumb has the guns, the missiles, the
+afterburner, drift, flares and the next target. Everything else is under
+**···**, and the Lantern puts up its own button when it is full. The guns
+fire by themselves while the crosshair is close to a target in range
+(a setting). With a thumb or a gamepad the guns also swing the last few
+degrees to the lead marker (`js/assist.js`); the ship itself still only
+goes where it is steered.
+
+Settings hold the mouse sensitivity, the field of view, the HUD's size, the
+gamepad's rumble, the steering
 style — **Direct** (the crosshair drifts back to the centre when the mouse
 rests, so the ship settles by itself) or **Stick** (the crosshair stays
 where you leave it) — inverted pitch, the effects, music and radio-voice
 volumes, the render quality (how sharp the adaptive resolution may go),
-the bloom, the cutaways and the keys: click an action, press the key you
+the lens effects, the shadows, the cutaways and the keys: click an action, press the key you
 want for it (a key already in use swaps over), and the guides everywhere
 print your keys.
 
@@ -129,6 +166,7 @@ print your keys.
 | 8 | Heart of the Mother | A fleet assault: bring down a Mother's shields past her corvettes, crack her reactor, get clear. |
 | 9 | The Narrows | Screen the last convoy out of Stefanos. Scan a suspicious manifest early to seal an infiltrator's launch doors and authorize fleet support. |
 | 10 | Long Mercy | The last battle: every ship the belt has left against everything the Vanguard sends, until the ark can jump. |
+| ✦ | Lightning Rod | *Special operation, open once Mission 6 is won.* Fly into the lightning, not away from it: catch up to three charges on your hull and bring them to the *Amphora*, or throw one at whatever comes close. |
 | ✦ | The Well | *Special operation, open once Mission 8 is won.* A convoy dropped on a black hole: match each falling hulk and latch a rescue beacon before it reaches the horizon — and do not go below your point of no return. |
 
 Special operations sit outside the ten: the campaign does not wait for
@@ -184,7 +222,7 @@ asteroid field: the mission's ships and objectives define the space.
 Each mission has primary objectives, bonus objectives (which raise the
 medal from bronze to silver to gold) and a score from kills, streaks,
 objectives, time and difficulty. Wins unlock the rest of the armoury in
-story order, and eighteen commendations reward particular feats; the
+story order, and twenty-six commendations reward particular feats; the
 score adds up to a rank, from Cadet to Wing Commander. A wingmate killing
 a target you designated earns 40% of its base score as a command assist,
 without counting as a personal kill or extending your streak. Three such
@@ -203,10 +241,14 @@ drive ring to earn their escape bonus.
 
 - **Guns:** Pulse (balanced), Needle (fast light bolts, easy to land on
   fighters, weak on armour), Ion (strips shields and scrambles their
-  recharge, barely scratches hull), Breaker (slow, heavy, armour-piercing).
+  recharge, barely scratches hull), Breaker (slow, heavy, armour-piercing),
+  Hail (seven short-range pellets a shot), Firefly (slow motes that bend
+  toward the target).
 - **Ordnance:** Hornet (homing missile, locks on anything), Swarm pod (four
   rockets at once, for fighters and bombers), Lance torpedo (heavy bank
-  only; locks on large ships and their subsystems, can be shot down).
+  only; locks on large ships and their subsystems, can be shot down),
+  Undertow charge (heavy bank only; `js/vortex.js`: drags every fighter near
+  it into a knot for three seconds, then blows).
 - **Reactors:** Hearth (standard), Forge (faster guns and a longer burn,
   weaker shields, louder), Aegis (much stronger shields, slower guns), Hush
   (less than half the signature, quieter still with the guns cold).
@@ -223,10 +265,10 @@ shadow, the launch door open on the stars behind it, and the camera shows
 it off, the whole ship from above — three-quarter from the front, the
 profile, the engines, high over the back, the other side — each shot held
 and eased into the next. Drag to look round it yourself, scroll to come
-closer; left alone, the tour picks up again. Out of flight only the music and the buttons are
+closer; left alone, the tour picks up again. The paint is yours to choose:
+eight liveries (`js/liveries.js`) are earned with commendations. Out of flight only the music and the buttons are
 heard. The bay is a model of its own (`assets/models/hangar.glb`), a
-scene of its own with its own lights (`js/hangar.js`), and the only thing
-in the game that casts a real shadow.
+scene of its own with its own lights (`js/hangar.js`).
 
 ## Difficulty
 
@@ -250,6 +292,45 @@ tighter timers, more guns finished on the Mother, older seeds.
   drone folds in, docks — slow down to let it — patches the hull and
   restocks the banks, then leaves. Below 30 % the HUD warns HULL CRITICAL
   and an alarm sounds.
+- **Drift** cuts the flight assist while it is held: the ship keeps the
+  velocity it has and the nose turns freely, so you can pass a target and
+  keep shooting it. Strafing and the burner still push.
+- **Flares** (six, restocked by a Tender) pull every homing missile within
+  1.5 km off you. Torpedoes ignore them.
+- **Power:** the reactor's spare output goes to the guns (faster, cooler),
+  the engines (faster, a longer burn) or the shields (quicker recharge), at
+  the others' expense, or is shared evenly.
+- **The Lantern** is charged by hits, kills, downed torpedoes, broken
+  subsystems, hostile bolts that miss you by metres and by skimming rocks
+  at speed. Lit, it burns for
+  six seconds: time slows, the guns fire faster and harder without heating,
+  and the ship turns quicker. Kills made in style (drifting, point blank,
+  at long range, on the last of the hull) score and charge more.
+- **Survival's upgrades** (`js/upgrades.js`) last for the run and stack:
+  gun, shield, hull, engine and ordnance numbers, and rarer ones that change
+  how you fly — lightning between kills, a ram prow, twin shots, a second
+  wind, Saint and Wren joining in. Elites wear a paint that says what they
+  do: gilded ones have heavy shields, cinder ones go up like a warhead,
+  wraiths are half again as fast, and Lancers shoot from two kilometres: a
+  line of light follows you, holds still for a moment, and then the shot
+  comes down it, so break when it stops moving. From the sixth wave on the
+  Harrow grow faster than your upgrades do: every run ends.
+- **Contracts** (`js/contracts.js`) come with most waves: clear it in time,
+  without losing hull, with guns only, with style, or the marked ship first; keep
+  a stray Skiff alive as it crosses, or reach a drifting cache in time.
+  Keeping one pays points, lamp oil and salvage.
+- **Salvage** (`js/salvage.js`) is left by elites, aces and Wardens: hull
+  plating, shield cells, ordnance or lamp oil. Fly close and it comes to you.
+- **Sectors** (`js/sectors.js`): Sector Seven; the storm front, where
+  lightning gathers in plain sight and then strikes whoever is near it, on
+  either side; the Deep, dark and full of rock; and the rim of the Well,
+  where everything falls. In Lightning Rod the player is the conductor
+  (`js/storm.js`, the rod): a strike caught is a charge carried.
+- **The cockpit view** (C) sits you inside a canopy (`js/cockpit.js`): its
+  lamps turn amber for a missile, red for a failing hull and gold for the
+  Lantern, and the glass cracks as the hull goes.
+- **Photo mode** is on the pause screen: drag to look round the fighter,
+  scroll to move, Shift and scroll for the lens, and save the picture.
 - **Wing orders:** Saint and Wren attack your target (1), cover you (2) or
   form up (3). Their names, hull and status stay visible above the speed
   panel. They acknowledge orders and check in during quiet stretches,
@@ -257,7 +338,8 @@ tighter timers, more guns finished on the Mother, older seeds.
   too far away and break off to recharge when badly hurt. They give other
   fighters space and hold fire when a friendly or rock blocks a shot.
   Veteran and Ace opponents flank and strafe more aggressively, and can
-  disengage to recover too. Between the script's lines your wing calls
+  disengage to recover too; there, Talons and aces drift to keep their guns
+  on you and drop flares against your missiles. Between the script's lines your wing calls
   kills, warns of bombers and torpedoes and responds when you need cover.
 - **Large ships** are built of collision spheres, carry subsystems
   (generators, engines, reactors, bays, beam emitters) and turrets. V
@@ -307,7 +389,9 @@ Every sound is synthesised at load from oscillators and noise — there are
 no audio files — and placed in 3D (Web Audio's HRTF panner, best on
 headphones). Engines glide in pitch with speed, other ships bend through
 doppler as they pass, hits sound by what they strike, and the cockpit adds
-lock tones, warnings, the radio and the Tender's welding.
+lock tones, warnings, the radio and the Tender's welding. In the belt a
+synthesised echo comes back off the rocks. Below 40 % hull you hear your
+heart, and the music opens up as the danger grows.
 
 The soundtrack is six pieces made for the game, crossfaded with the mood
 and lifted into combat when the Harrow close in:
@@ -376,8 +460,8 @@ it texture bakes; the previews want a GPU, so run it outside a sandbox):
 The simulation — flight, the belt, weapons, AI pilots, turrets, combat,
 detection, the Tender, missions and the campaign — imports nothing from
 three.js and runs in Node at a fixed 120 Hz. Missions are generator
-scripts (`js/missions/m01.js` … `m10.js`, the special operation `m11.js`
-and `training.js`) over a small mission API, so each one can be played
+scripts (`js/missions/m01.js` … `m10.js`, the special operations `m11.js`
+and `m12.js`, and `training.js`) over a small mission API, so each one can be played
 headless. Where each mission
 happens — sky, light and dust — is in `js/environments.js`; the case file
 and the "previously" lines are in `js/story.js`. Run the checks from `fun/meteora`:

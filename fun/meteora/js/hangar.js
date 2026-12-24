@@ -24,6 +24,7 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from '../assets/vendor/GLTFLoader.js';
+import { tint } from './models.js';
 
 const URL_GLB = new URL('../assets/models/hangar.glb', import.meta.url).href;
 const PAD_TOP = 0.28, HOVER = 1.4;
@@ -87,7 +88,7 @@ export function createHangar(renderer, library) {
   const outlines = new Map();
   const holder = new THREE.Group();
   scene.add(holder);
-  let ship = null, shown = null, wanted = null, ready = false;
+  let ship = null, shown = null, wanted = null, worn = null, paint = null, ready = false;
   let outline = [], centreY = 3;
   // The camera: where it is now, and the tour it is on.
   const view = { ...SHOTS[0] };
@@ -129,13 +130,14 @@ export function createHangar(renderer, library) {
     ready = true;
   }).catch(error => console.warn('meteora: the hangar could not be loaded', error));
 
-  function place(model) {
-    if (shown === model && ship) return;
+  function place(model, livery) {
+    if (shown === model && ship && worn === livery) return;
     const inst = library.instantiate(model);
     if (!inst) return;
     if (ship) holder.remove(ship);
     ship = inst.root;
-    shown = model;
+    shown = model; worn = livery;
+    if (livery) tint(ship, livery);
     // Hovering over the pad, centred on it, nose to the launch door.
     ship.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(ship);
@@ -199,9 +201,9 @@ export function createHangar(renderer, library) {
   return {
     scene, camera, loaded,
     get ready() { return ready; },
-    /* The hull on the pad (a model name); one still loading is put there
+    /* The hull on the pad (a model name) in its paint; one still loading is put there
        when it arrives. */
-    show(model) { if (model) { wanted = model; place(model); } },
+    show(model, livery = null) { if (model) { wanted = model; paint = livery; place(model, livery); } },
     /* Ships to get the renderer ready on, one of each hull. */
     samples(models) { return models.map(m => library.instantiate(m)?.root).filter(Boolean); },
     /* The sky outside the launch door. */
@@ -221,7 +223,7 @@ export function createHangar(renderer, library) {
        rectangle and `w`, `h` the canvas's size, in CSS pixels. */
     update(dt, stage, w, h) {
       if (!stage?.width) stage = null; // no room between panels: the whole screen
-      if (wanted && wanted !== shown) place(wanted);
+      if (wanted && wanted !== shown) place(wanted, paint);
       tour(dt);
       // The space between the panels, as a share of the view's width and
       // height: at k = 1 the ship's outline just fills it.

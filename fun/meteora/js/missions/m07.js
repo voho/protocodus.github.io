@@ -23,6 +23,7 @@ export default defineMission({
   field: FIELD, fieldSeed: 7077, seed: 707, par: 540, env: 'drag',
   start: { pos: START, forward: dir(START, ROUTE[1]), speed: 80 },
   area: { centre: [0, 0, 0], radius: 7500 },
+  elites: ['lancer'],
   models: ['fighter', 'interceptor', 'maul', 'warden', 'talon', 'sentry', 'drone'],
   music: 'tension',
   recommend: {
@@ -161,7 +162,7 @@ export default defineMission({
     // The second half of the line.
     yield m.wait(45);
     for (let k = 3; k < 6; k++) launch(k, (k - 3) * 420);
-    wave(m, 'thorn', m.n(3), add(ROUTE[0], [400, 200, 300]), { toward: haulers[3] });
+    wave(m, 'thorn', m.n(3), add(ROUTE[0], [400, 200, 300]), { toward: haulers[3], elite: 'lancer' });
     if (!m.done('relay')) wave(m, 'talon', m.n(2), add(ROUTE[0], [-300, 0, 500]), { toward: m.player });
     yield m.say('doukas', 'Second group leaving Roussanou. Three more haulers.');
 

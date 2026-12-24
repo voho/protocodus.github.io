@@ -558,6 +558,10 @@ export function createExplosions(scene, glow, smoke, chipModel, { reducedMotion 
           if (e.torpedo) { blast(e.pos, e.vel ?? ZERO); fireball(4, e.pos, e.vel ?? ZERO, { radius: [12, 18], spread: 10, life: [0.9, 1.3] }); ring(e.pos, e.vel ?? ZERO, null, 90, 0.6, [1, 0.7, 0.45], 0.9, 0.03); }
           else blast(e.pos, e.vel ?? ZERO);
           break;
+        case 'vortexCollapse':
+          blast(e.pos, ZERO); fireball(7, e.pos, ZERO, { radius: [20, 32], spread: 34, life: [0.9, 1.5] });
+          ring(e.pos, ZERO, null, 240, 0.8, [0.6, 0.55, 1], 1.4, 0.03); ring(e.pos, ZERO, null, 150, 0.55, [1, 0.75, 0.5], 1.1, 0.04);
+          break;
         case 'missileDestroyed': pop(e.pos, e.vel ?? ZERO); break;
         case 'flak': flak(e.pos, e.vel ?? ZERO); break;
         case 'hatch': hatch(e.pos, ZERO, 20); break;
