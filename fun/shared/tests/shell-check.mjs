@@ -19,7 +19,7 @@ function element() {
     replaceChildren() { this.textContent = ''; },
     showModal() { this.open = true; },
     close() { this.open = false; this.emit('close'); },
-    focus() {},
+    focus() {}, style: { setProperty() {} },
   };
 }
 

@@ -118,7 +118,8 @@ export function createSound(storageKey) {
       setTimeout(() => { room.buffer = recordRoom(); }, 60);
       setTimeout(() => { padBuffer = recordPad(); if (mode !== 'off') startMusic(); }, 160);
     }
-    if (context.state === 'suspended' && !document.hidden) context.resume().catch(() => {});
+    // Suspended, or interrupted by a phone call on iOS.
+    if (context.state !== 'running' && !document.hidden) context.resume().catch(() => {});
     return context;
   }
 

@@ -181,7 +181,7 @@
   </dialog>
 
   <dialog data-dialog="win" aria-labelledby="win-title">
-    <div class="card">
+    <div class="card win-card">
       <p class="eyebrow">Solved</p>
       <h2 id="win-title" data-only="zipper">One line, no loose ends!</h2>
       <h2 id="win-title-patcher" data-only="patcher">Not a cell to spare!</h2>
@@ -190,10 +190,10 @@
       <p class="win-time" data-win-time>0:00</p>
       <p data-win-note></p>
       <div class="card-actions">
-        <button type="button" class="btn btn-primary tool" data-action="next" data-analytics-cta="win_next_puzzle" data-analytics-action="next"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg><span>Next puzzle</span></button>
+        <button type="button" class="btn btn-primary tool" data-action="next" data-analytics-cta="win_next_puzzle" data-analytics-action="next"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg><span>Next</span></button>
         <button type="button" class="btn btn-ghost tool" data-action="win-map" hidden data-analytics-cta="win_map" data-analytics-action="open_map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 6.5 9 4l6 2.5L20.5 4v13.5L15 20l-6-2.5-5.5 2.5z" fill="currentColor" fill-opacity="0.18"/><path d="M9 4v13.5M15 6.5V20"/></svg><span>Map</span></button>
-        <button type="button" class="btn btn-ghost tool" data-action="harder" data-analytics-cta="win_harder_puzzle" data-analytics-action="harder"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 8.2 1.6 3.3 3.6.5-2.6 2.5.6 3.6L9 16.4l-3.2 1.7.6-3.6L3.8 12l3.6-.5z" fill="currentColor"/><path d="M18 19V6m-3.5 3.5L18 6l3.5 3.5"/></svg><span>Go harder</span></button>
-        <button type="button" class="btn btn-ghost tool" data-action="stay" data-analytics-cta="win_keep_looking" data-analytics-action="stay"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" fill="currentColor" fill-opacity="0.18"/><circle cx="12" cy="12" r="3"/></svg><span>Keep looking</span></button>
+        <button type="button" class="btn btn-ghost tool" data-action="harder" data-analytics-cta="win_harder_puzzle" data-analytics-action="harder"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 8.2 1.6 3.3 3.6.5-2.6 2.5.6 3.6L9 16.4l-3.2 1.7.6-3.6L3.8 12l3.6-.5z" fill="currentColor"/><path d="M18 19V6m-3.5 3.5L18 6l3.5 3.5"/></svg><span>Harder</span></button>
+        <button type="button" class="btn btn-ghost tool" data-action="stay" aria-label="Look at the board" data-analytics-cta="win_keep_looking" data-analytics-action="stay"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" fill="currentColor" fill-opacity="0.18"/><circle cx="12" cy="12" r="3"/></svg><span>Look</span></button>
       </div>
     </div>
   </dialog>

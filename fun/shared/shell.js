@@ -235,6 +235,7 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo 
       rating.setAttribute('aria-label', `${stars} of 3 stars`);
       win.querySelector('[data-action="harder"]').hidden = Boolean(level) || difficulty === 'hard';
       win.querySelector('[data-action="win-map"]').hidden = !level;
+      win.querySelector('.win-card').style.setProperty('--view', `url(/fun/puzzles/worlds/${document.body.dataset.world}.webp)`);
       if (!win.open) win.showModal();
     },
   };
