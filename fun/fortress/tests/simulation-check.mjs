@@ -12,38 +12,33 @@ function advance(sim, frames) {
 
 // The fixtures use the public ammunition, angle, power and optional launch side.
 // The final optional value is the click time in 60 Hz frames. Shots are four seconds apart.
-const flankBombardment = [
-  ['small-bomb', 70, 82, 'right'],
-  ['small-bomb', 40, 94],
-  ['small-bomb', 15, 97],
-  ['small-bomb', 55, 97, 'right'],
-  ['big-bomb', 60, 94, 'right'],
-];
 const replays = {
   small: [
     { seed: 1, shots: [['big-bomb', 30, 94]] },
     { seed: 12345, shots: [['small-bomb', 65, 100]] },
     { version: 2, seed: 2, shots: [['big-bomb', 30, 94]] },
-    { version: 3, seed: 2, shots: [['small-stone', 12.01, 37.47, 'right'], ['big-bomb', 30, 94]] },
+    { version: 3, seed: 2, shots: [['small-stone', 35, 87], ['small-stone', 58, 100, 'right'], ['small-bomb', 44, 83]] },
   ],
   medium: [
     { seed: 1, shots: [
-      ['small-stone', 45, 99],
-      ['small-stone', 65, 81],
-      ['small-bomb', 35, 90],
-      ['small-stone', 45, 99],
-      ['small-bomb', 50, 100],
+      ['big-stone', 21, 91, 'right'],
+      ['small-stone', 27, 84, 'right'],
+      ['small-bomb', 54, 89, 'right'],
+      ['big-bomb', 51, 79, 'right'],
     ] },
-    { seed: 12345, shots: [['small-stone', 45, 88], ['small-bomb', 25, 80]] },
+    { seed: 12345, shots: [['big-bomb', 18, 100], ['big-bomb', 42, 83, 'right']] },
+    { seed: 24, shots: [['siege-bomb', 26, 86, 'left', 93], ['small-stone', 67, 94]] },
     { version: 2, seed: 35, shots: [['small-bomb', 50, 94], ['small-bomb', 52, 95, 'right']] },
   ],
   large: [
-    { seed: 52, shots: flankBombardment },
-    // Rubble can settle over a different approach. Replay both legal finishing
-    // shots from the original seed; at least one must clear this same keep.
-    { seed: 57, shots: flankBombardment, endings: [
-      ['siege-bomb', 52, 94, 'right', 107],
-      ['siege-bomb', 68, 100, 'left', 125],
+    { seed: 52, shots: [
+      ['big-bomb', 25, 77],
+      ['big-bomb', 69, 84, 'right'],
+      ['small-bomb', 65, 82, 'right'],
+      ['big-stone', 56, 95, 'right'],
+      ['small-stone', 25, 81, 'right'],
+      ['big-bomb', 44, 76, 'right'],
+      ['big-bomb', 52, 100],
     ] },
   ],
 };
@@ -168,7 +163,7 @@ for (const [index, size] of DIFFICULTIES.entries()) {
         label + ' keeps ' + e.detail + ' on its original support');
     }
   }
-  for (const { seed, shots, endings, version = 1 } of replays[size.id]) {
+  for (const { seed, shots, version = 1 } of replays[size.id]) {
     const sim = new FortressSimulation(size.id, seed, version);
     const generated = sim.level;
     if (version < 3) {
@@ -236,48 +231,43 @@ for (const [index, size] of DIFFICULTIES.entries()) {
       assert.ok(Math.hypot(body.x - x, body.y - y) < 2, size.name + ' stands on its original supports');
     }
 
-    const recipes = endings ? endings.map((lastShot) => [...shots, lastShot]) : [shots];
-    let won = false;
-    for (const recipe of recipes) {
-      sim.loadLevel(size.id);
-      assert.deepEqual(sim.level, generated);
-      assert.equal(sim.seed, seed);
-      let cost = 0;
-      const events = [];
-      for (const shot of recipe) {
-        if (!sim.orcsRemaining) break;
-        sim.selectSide(shot[3] || 'left');
-        assert.ok(
-          sim.fire(...shot),
-          size.name + ' seed ' + seed + ' ' + JSON.stringify(shot) + ' ' + JSON.stringify(sim.stats),
-        );
-        cost += AMMO.find((a) => a.id === shot[0]).cost;
-        assert.equal(sim.fire(...shot), false, 'Reload does not charge a second time');
-        const detonationFrame = shot[4];
-        if (detonationFrame !== undefined) {
-          advance(sim, detonationFrame);
-          assert.ok(sim.detonateRemote(shot[0]), 'The player activates the armed bomb');
-          assert.equal(sim.stats.spent, cost, 'Manual activation is free');
-        }
-        advance(sim, 240 - (detonationFrame ?? 0));
-        events.push(...sim.drainEvents());
+    sim.loadLevel(size.id);
+    assert.deepEqual(sim.level, generated);
+    assert.equal(sim.seed, seed);
+    let cost = 0;
+    const events = [];
+    for (const shot of shots) {
+      if (!sim.orcsRemaining) break;
+      sim.selectSide(shot[3] || 'left');
+      assert.ok(
+        sim.fire(...shot),
+        size.name + ' seed ' + seed + ' ' + JSON.stringify(shot) + ' ' + JSON.stringify(sim.stats),
+      );
+      cost += AMMO.find((a) => a.id === shot[0]).cost;
+      assert.equal(sim.fire(...shot), false, 'Reload does not charge a second time');
+      const detonationFrame = shot[4];
+      if (detonationFrame !== undefined) {
+        advance(sim, detonationFrame);
+        assert.ok(sim.detonateRemote(shot[0]), 'The player activates the armed bomb');
+        assert.equal(sim.stats.spent, cost, 'Manual activation is free');
       }
-      advance(sim, 48);
+      advance(sim, 240 - (detonationFrame ?? 0));
       events.push(...sim.drainEvents());
-      assert.equal(sim.stats.spent, cost);
-      assert.ok(cost <= sim.level.par, size.name + ' stays within par');
-      const survivors = sim.bodies.filter((e) => e.kind === 'orc').length;
-      const cleared = survivors === 0;
-      assert.equal(sim.stats.orcsRemaining, survivors);
-      assert.equal(sim.stats.cleared, cleared);
-      assert.equal(sim.stats.winningCost, cleared ? cost : null);
-      assert.equal(events.filter((e) => e.type === 'faint').length, sim.stats.orcsTotal - survivors);
-      assert.equal(events.filter((e) => e.type === 'clear').length, cleared ? 1 : 0);
-      if (cleared) won = true;
-      assert.ok(events.some((e) => e.type === 'impact'));
-      assert.equal(sim.seed, seed, 'Debris randomness preserves replay identity');
     }
-    assert.ok(won, size.name + ' seed ' + seed + ' must clear under par');
+    advance(sim, 48);
+    events.push(...sim.drainEvents());
+    assert.equal(sim.stats.spent, cost);
+    assert.ok(cost <= sim.level.par, size.name + ' stays within par');
+    const survivors = sim.bodies.filter((e) => e.kind === 'orc').length;
+    const cleared = survivors === 0;
+    assert.equal(sim.stats.orcsRemaining, survivors);
+    assert.equal(sim.stats.cleared, cleared);
+    assert.equal(sim.stats.winningCost, cleared ? cost : null);
+    assert.equal(events.filter((e) => e.type === 'faint').length, sim.stats.orcsTotal - survivors);
+    assert.equal(events.filter((e) => e.type === 'clear').length, cleared ? 1 : 0);
+    assert.ok(events.some((e) => e.type === 'impact'));
+    assert.equal(sim.seed, seed, 'Debris randomness preserves replay identity');
+    assert.ok(cleared, size.name + ' seed ' + seed + ' must clear under par');
   }
 }
 assert.deepEqual(phases, new Set(['day', 'dusk', 'night', 'dawn']));
@@ -296,7 +286,7 @@ advance(unsupportedKeep, 420);
 assert.ok(upstairs.length > 30 && upstairs.every(([b, y]) => !unsupportedKeep.entities.has(b.id) || b.y > y + 12));
 
 // A sustained salvo exercises colliding rubble, powder chains and fire throughout the keep.
-const barrage = new FortressSimulation('large', 6);
+const barrage = new FortressSimulation('large', 8);
 const intact = barrage.bodies.length;
 const samples = [];
 let peak = intact;
@@ -462,6 +452,9 @@ materials.resolveDamage();
 assert.ok(wood.damage >= 1 && glass.damage >= 1);
 assert.ok(steel.damage < stone.damage && stone.damage < 1);
 assert.equal(steel.body.parts.length, 3, 'The yielded girder has two angled contact surfaces');
+for (const part of steel.body.parts)
+  assert.ok(Math.hypot(part.position.x - steel.x, part.position.y - steel.y) < 30, 'Every surface of a bent girder stays where the girder is drawn');
+assert.ok(steel.body.bounds.min.x < steel.x && steel.body.bounds.max.x > steel.x, 'Its outline meets what it lies on');
 assert.ok(
   materials.bodies.some((e) => e.kind === 'fragment' && e.material === 'glass' && e.vertices.length === 3),
 );

@@ -20,7 +20,7 @@ function play({ size, seed, style, ammo, siege }, luck, crew) {
   // Every other game undermines the keep first and hunts the survivors after.
   const [keep] = sim.level.sections, sapping = luck % 2 === 0;
   while (sim.orcsRemaining && !sim.lost && sim.spent < 1500 && sim.time < 400) {
-    const guards = [...sim.guards, ...(sim.ogre?.health > 0 ? [{ x: sim.ogre.x, y: sim.ogre.y - 30 }] : [])];
+    const guards = [...[...sim.guards].filter((g) => g.yieldedAt === undefined), ...(sim.ogre?.health > 0 ? [{ x: sim.ogre.x, y: sim.ogre.y - 30 }] : [])];
     const bombers = guards.filter((g) => g.role === 'bomber');
     const target = bombers.length && random() < 0.5 ? pick(bombers) : pick(guards);
     const barrels = sim.bodies.filter((e) => e.kind === 'barrel');
