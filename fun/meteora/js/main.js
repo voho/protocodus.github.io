@@ -23,7 +23,8 @@ import * as THREE from 'three';
 import { RENDER, SHAKE, STEP, FIELD, bigDeathSpan } from './config.js';
 import { NEUTRAL_CONTROLS } from './flight.js';
 import { advance, createWorld, drainEvents, resetWorld, spawn, startRun, IDLE } from './world.js';
-import { SURVIVAL, ELITES } from './missions/survival.js';
+import { SURVIVAL } from './missions/survival.js';
+import { ELITES } from './elites.js';
 import { dailyRun } from './daily.js';
 import { SECTORS, inSector } from './sectors.js';
 import { hasEarned } from './liveries.js';
@@ -780,7 +781,7 @@ function looksOf(models) {
     looks.set(model, [model, null]);
     for (const c of Object.values(CLASSES)) if (c.model === model && c.tint) looks.set(`${model}+${c.tint}`, [model, c.tint]);
     if (liveryNow() && model === CLASSES[currentLoadout?.hull]?.model) looks.set(`${model}+${liveryNow()}`, [model, liveryNow()]);
-    if (survivalRun && (model === 'interceptor' || model === 'talon')) for (const paint of Object.keys(ELITES)) looks.set(`${model}+${paint}`, [model, paint]);
+    if (model === 'interceptor' || model === 'talon') for (const paint of survivalRun ? Object.keys(ELITES) : currentMission?.elites ?? []) looks.set(`${model}+${paint}`, [model, paint]);
   }
   library.rocks.forEach((_, k) => looks.set(`rock:${k}`, [`rock:${k}`, null]));
   return [...looks.values()];

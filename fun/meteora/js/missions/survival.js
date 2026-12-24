@@ -4,7 +4,7 @@
    each wave up to ten. From the third they are mixed: a pack of Mites every
    third wave, Talons from the fifth, an ace at the head of every fifth, a
    Warden corvette with its escort every tenth. From the sixth some of the
-   Harrow are elites (ELITES below), and from there on all of them get
+   Harrow are elites (elites.js), and from there on all of them get
    tougher and hit harder by the wave.
 
    Elites, aces and Wardens leave salvage (salvage.js), and so does the odd
@@ -20,27 +20,12 @@ import { spawnPoints, waveSize } from '../combat.js';
 import { refit, setDefaultMission } from '../world.js';
 import { drawUpgrades, takeUpgrade } from '../upgrades.js';
 import { FLARES, charge } from '../pilot-systems.js';
-import { createLance } from '../lancer.js';
+import { ELITES, makeElite } from '../elites.js';
 import { dropSalvage } from '../salvage.js';
 import { CONTRACTS, offerContract, payContract } from '../contracts.js';
 import { forward } from '../flight.js';
 import { normalize, sub } from '../vec.js';
 
-/* A paint, and what it warns of. */
-export const ELITES = {
-  gilt: { name: 'Gilded', text: 'heavy shields', fit(e) { e.maxShield = Math.max(60, e.maxShield * 3); e.quad = [0, 0, 0, 0].fill(e.maxShield / 4); e.shield = e.maxShield; } },
-  lancer: { name: 'Lancer', text: 'shoots from two kilometres', fit(e, rng) { e.lance = createLance(rng); e.gun = null; e.missiles = 0; } },
-  cinder: { name: 'Cinder', text: 'goes up like a warhead', fit(e) { e.volatile = true; } },
-  wraith: {
-    name: 'Wraith', text: 'half again as fast', fit(e) {
-      const S = e.ship.stats, k = 1.45;
-      e.ship.stats = {
-        ...S, rate: S.rate.map(v => v * 1.2), angAccel: S.angAccel.map(v => v * 1.2),
-        accel: { ...S.accel, forward: S.accel.forward * k, lateral: S.accel.lateral * k }, fa: { ...S.fa, forwardSpeed: S.fa.forwardSpeed * k, boostSpeed: S.fa.boostSpeed * k },
-      };
-    },
-  },
-};
 const ELITE_KEYS = Object.keys(ELITES);
 const VOLATILE = { damage: 60, blast: 90, push: 4e5, shieldMul: 1, hullMul: 1, rockMul: 1, pierce: 0.2, friendlyBlast: true };
 
@@ -86,10 +71,10 @@ export const SURVIVAL = defineMission({
         const elite = !o.name && cls !== 'mite' && cls !== 'warden' && w.wave >= elitesFrom && w.rng.next() < Math.min(0.5, 0.06 * (w.wave - elitesFrom + 2)) ? only ?? w.rng.pick(ELITE_KEYS) : null;
         const e = m.spawn(cls, {
           team: 1, pos, forward: toward(pos), throttle: 0.8, tags: ['wave'], hullScale: tough,
-          ...(elite ? { tint: elite, name: `${ELITES[elite].name} ${cls === 'talon' ? 'Talon' : 'Thorn'}` } : {}), ...o,
+          ...o,
         });
         if (e.gun && sharp > 1) e.gun.params = { ...e.gun.params, damage: e.gun.params.damage * sharp };
-        if (elite) { e.elite = elite; ELITES[elite].fit(e, w.rng); elites++; }
+        if (elite) { makeElite(e, elite, w.rng); elites++; }
         return e;
       };
       // A Warden wave brings the corvette and half the fighters.
