@@ -94,6 +94,8 @@ async function checkHub(page) {
   assert.match(await page.locator('#hero-title').innerText(), /Trosky\s+Climb/i);
   assert.equal(await page.locator('#stage-surface').textContent(), 'Gravel');
   assert.match(await page.locator('.stage-card').first().textContent(), /Ktová/);
+  await page.locator('#stage-choice [data-stage="kozakov"]').click();
+  assert.match(await page.locator('.stage-card').last().textContent(), /Hairpins/);
   await page.locator('#stage-choice [data-stage="czech"]').click();
   assert.equal(await page.locator('.stage-card').count(), 4);
   await page.locator('[data-mode="daily"]').click();
@@ -357,9 +359,9 @@ async function checkFinishRecords() {
       assert.match((await download).suggestedFilename(), /^rally-atlas-czech-.*\.jpg$/);
       assert.equal(await page.locator('#replay-time').textContent(), frozen, 'the replay waits for the photographer');
       await page.locator('#replay-photo').click();
-      await page.waitForFunction((time) => document.querySelector('#replay-time').textContent !== time, frozen);
-    }
-    await page.locator('#replay-end').click();
+      // The rapid run is over in moments, and then the replay closes itself.
+      await page.locator('#race-menu').waitFor({ timeout: 60000 });
+    } else await page.locator('#replay-end').click();
     assert.equal(await page.locator('#menu-title').textContent(), 'Stage complete');
     await page.locator('#exit').click();
   }
@@ -391,7 +393,7 @@ async function checkFinishRecords() {
   assert.match(await page.locator('#start').textContent(), /leg 3/i);
   await openRace(page);
   assert.match(await page.locator('#hud-stage').textContent(), /Leg 3/i);
-  assert.match(await page.locator('#progress').textContent(), /4\.19 km/, 'the third leg runs on the second stage');
+  assert.match(await page.locator('#progress').textContent(), /4\.66 km/, 'the third leg runs on the third stage');
   await page.context().close();
 }
 
