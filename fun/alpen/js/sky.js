@@ -1189,6 +1189,10 @@ const MIST_FRAG = `
     // away — the same cut the aurora uses, and for the same reason: a field
     // taken straight is a uniform haze, which is the thing this is not
     float fold = smoothstep(uCut, 1.0, n);
+    /* …until the sheet is seen nearly along itself, where a bank fifty metres
+       deep is squeezed to a hair and a sky full of them is ruled lines. The
+       eye is looking through many banks there, so it gets their average. */
+    fold = mix(0.20, fold, smoothstep(0.05, 0.24, rawGraze));
     float a = (1.0 - exp(-uDensity * fold / graze)) * uCap;
     /* An infinitesimally thin sheet becomes a ruler-straight opaque line when
        seen exactly edge-on. Real mist has thickness, so that line does not
