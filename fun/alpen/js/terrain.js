@@ -2896,12 +2896,8 @@ export function createLattice(layout, palette) {
           outNormals[p] = -dx * invNormal;
           outNormals[p + 1] = invNormal;
           outNormals[p + 2] = -dz * invNormal;
-          const centre = ctx.split > 0
-            ? (Math.abs(wx - (ctx.mid - ctx.split))
-              <= Math.abs(wx - (ctx.mid + ctx.split))
-              ? ctx.mid - ctx.split : ctx.mid + ctx.split)
-            : ctx.mid;
-          const rightSide = wx >= centre;
+          // Which fork this is, so the change-over lies on the island between them
+          const rightSide = wx >= ctx.mid;
           outGroomFrame[g] = rightSide ? frameRight : frameLeft;
           outGroomFrame[g + 1] = rightSide ? frameSlopeRight : frameSlopeLeft;
           continue;
@@ -3300,7 +3296,7 @@ export function createLattice(layout, palette) {
         outSurface[q + 1] = groomed * (1 - rock);
         outSurface[q + 2] = rock;
         outSurface[q + 3] = rockKind;
-        const frameRightSide = wx >= nearCentre;
+        const frameRightSide = wx >= ctx.mid;
         outGroomFrame[g] = frameRightSide ? frameRight : frameLeft;
         outGroomFrame[g + 1] = frameRightSide ? frameSlopeRight : frameSlopeLeft;
 
@@ -4256,13 +4252,18 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
           float b = 1.0 - abs(2.0 * n64Noise(vec2(q.x * 0.26, q.y * 0.85) + 7.7) - 1.0);
           return a * a * 0.42 + b * b * 0.10;
         }
-        float n64CragH(vec3 p) {
+        /* foot is how many metres one pixel covers. Each scale settles to its
+           mean before its ribs are thinner than a few pixels: seen along a
+           far slope they were lines finer than the screen, drawn as dashes. */
+        float n64CragH(vec3 p, float foot) {
           float bend = n64Noise(p.xz * 0.013 + 2.7) * 40.0 + n64Noise(p.xz * 0.045 + 6.2) * 9.0;
           vec2 q = vec2(p.x * 0.42, p.z + bend);
           float a = 1.0 - abs(n64Noise(q * 0.042) * 2.0 - 1.0);
           float b = 1.0 - abs(n64Noise(q * vec2(0.10, 0.12) + 9.1) * 2.0 - 1.0);
           float c = n64Noise(vec2(p.z + p.y, p.x * 0.7) * 0.16 + 4.4);
-          return a * a * 0.55 + b * b * 0.28 + c * 0.17;
+          vec2 seen = 1.0 - smoothstep(vec2(3.0, 1.0), vec2(9.0, 3.2), vec2(foot));
+          return mix(0.40, a * a, seen.x) * 0.55
+            + mix(0.40, b * b, seen.y) * 0.28 + mix(0.5, c, seen.y) * 0.17;
         }
         /* THE DAY'S TRAFFIC. A piste is corduroy at eight in the morning and
            carved up by ten, and unbroken ribs from edge to edge combed the
@@ -4553,11 +4554,13 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
         float n64Crag = 0.0;
         vec2 n64CragLean = vec2(0.0);
         if (n64SnowMask < 0.998) {
-          n64Crag = n64CragH(vWorld);
+          float n64CragFoot = max(length(n64WorldDx.xz * vec2(0.42, 1.0)),
+            length(n64WorldDy.xz * vec2(0.42, 1.0)));
+          n64Crag = n64CragH(vWorld, n64CragFoot);
           // Three metres is well under the shortest rib and over the float's
           // step at the bottom of the run.
-          n64CragLean = (n64Crag - vec2(n64CragH(vWorld + vec3(3.0, 0.0, 0.0)),
-            n64CragH(vWorld + vec3(0.0, 0.0, 3.0)))) * 4.5;
+          n64CragLean = (n64Crag - vec2(n64CragH(vWorld + vec3(3.0, 0.0, 0.0), n64CragFoot),
+            n64CragH(vWorld + vec3(0.0, 0.0, 3.0), n64CragFoot))) * 4.5;
           float n64SlateW = mod(n64SlateC, 64.0);
           float n64IronW = mod(n64IronC, 64.0);
           float n64JointW = mod(n64JointC, 64.0);

@@ -118,7 +118,12 @@ function ridingNormalFrom(fn, x, z, vel, out, contact = null) {
   const fx = vel.x / speed;
   const fz = vel.z / speed;
   const h0 = fn(x, z);
-  const ahead = fn(x + fx * CONTACT_EPS, z + fz * CONTACT_EPS);
+  /* Further than the normal's own samples. Those lie along x and z, so on a
+     diagonal approach one of them crosses the lip before a point the same
+     distance down the line of travel does, and for that one step the lip
+     was a wall that took all of the rider's speed. */
+  const reach = 1.5;
+  const ahead = fn(x + fx * CONTACT_EPS * reach, z + fz * CONTACT_EPS * reach);
   const behind = fn(x - fx * CONTACT_EPS, z - fz * CONTACT_EPS);
   const trailingRise = h0 - behind;
   if (contact) {
@@ -129,7 +134,7 @@ function ridingNormalFrom(fn, x, z, vel, out, contact = null) {
   }
   // Compare against continuation of the trailing tangent. This separates a
   // real lip from an ordinary downhill pitch, however steep that pitch is.
-  if (h0 + trailingRise - ahead <= 0.45) return out;
+  if (h0 + trailingRise * reach - ahead <= 0.45) return out;
   if (contact) contact.edgeAhead = true;
 
   return trailingNormalFrom(fn, x, z, vel, out);
