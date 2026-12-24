@@ -6,6 +6,7 @@ import { VEHICLES, MATERIALS, bridgeCost, createSim, key } from '../js/physics.j
 import { buildCost, memberProblem, pairKey, roadDeck, startMembers } from '../js/mission.js';
 import { LEVELS, REGIONS, levelMission, starsFor } from '../js/journey.js';
 import { award, badgeState } from '../js/badges.js';
+import { recordResult, unlocked } from '../js/progress.js';
 import { wildMission } from '../js/wild.js';
 import { CHOICES, fits, isWorkshop, parseWorkshop, prepareWorkshop, spanLimits, workshopMission, workshopSeed } from '../js/workshop.js';
 import { mirrorMember, moveJoint } from '../js/edit.js';
@@ -121,5 +122,10 @@ for (const [i, vehicle] of CHOICES.vehicle.entries()) {
   assert.ok(own.pool.length > 0 && own.pool.every(({ members }) => legal(own, members) && createSim(own, members).run()), `${seed}: every hint works`);
 }
 for (const seed of ['v5-z60000abc', 'v5-660300abc', 'v5-1z0000abc', 'v5-1']) assert.equal(parseWorkshop(seed), null, `${seed} is no river`);
+
+// A link can lead past the open levels. A river crossed that way stays open.
+assert.ok(!unlocked(LEVELS, 40));
+recordResult(LEVELS[40].seed, [true, false, false], null);
+assert.ok(unlocked(LEVELS, 40) && !unlocked(LEVELS, 39));
 
 console.log('Bridger Journey checks passed: 48 levels, each with proof for all three stars, and 80 wild rivers.');
