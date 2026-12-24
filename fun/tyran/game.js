@@ -17,6 +17,7 @@ import { Effects, STRIKE_COLORS, warmEffectsTextures, warmGpuEffectTextures } fr
 import { CombatFeedback } from './combat-feedback.js';
 import { difficultyProfile, normalizeDifficulty } from './difficulty.js';
 import { RIVAL_NAMES } from './rival.js';
+import { GATE_COUNT, GATE_REACH } from './gates.js';
 import { ESCORT_HULL } from './escort.js';
 import { dreadnoughtHull } from './dreadnought.js';
 import { DREADNOUGHT_GUNS, LOW_ROLES } from './roles.js';
@@ -390,6 +391,7 @@ function resize() {
     }
     for (const b of state.bullets) { b.x *= W / oldW; b.px = b.x; b.py = b.y; }
     for (const strike of state.strikes || []) strike.x *= W / oldW;
+    for (const gate of state.gates?.list || []) gate.x *= W / oldW;
     if (state.escort) for (const key of ['x', 'px', 'originX']) state.escort[key] *= W / oldW;
     for (const p of state.pickups) { p.x *= W / oldW; const prev = pickupPrev.get(p); if (prev) { prev.x = p.x; prev.y = p.y; } }
     for (const list of [fx.particles, fx.rings, fx.lights, fx.flares]) for (const effect of list) if (!effect.ground) effect.x *= W / oldW;
@@ -1000,7 +1002,7 @@ function processEvents() {
     countMedals(e);
     fx.emit(e);
     const sound = e.type === 'pickup' && (e.bonus === 'power' || e.bonus === 'drone') ? e.bonus : e.type;
-    const soundSize = e.type === 'shot' ? (state.players[e.player || 0]?.power || 0) : (e.size ?? e.wave);
+    const soundSize = e.type === 'shot' ? (state.players[e.player || 0]?.power || 0) : (e.step ?? e.size ?? e.wave);
     audio.effect(sound, soundSize, soundVariant(e), soundPan(e));
     if (e.type === 'explosion' && e.role === 'reactor') {
       sinking = { x: e.x, y: e.y, vy: e.vy, sink: .001 };
@@ -1046,6 +1048,7 @@ function processEvents() {
     if (e.type === 'extra-life' && state.time > .05) announce('Extra ship', e.credits ? `+$${e.credits}` : 'Reserve ship +1', e.credits ? 'Reserve hangar full.' : `${e.lives} ship${e.lives === 1 ? '' : 's'} in reserve.`, 1.8, true);
     if (e.type === 'respawn') announce('Reserve ship launched', `${e.lives} reserve ship${e.lives === 1 ? '' : 's'} left`, 'Two power levels and one drone lost.', 1.6, true);
     if (e.type === 'hit' && e.shield && e.angle !== null) shieldFlare = { at: clock, angle: e.angle };
+    if (e.type === 'gates-done') announce(e.perfect ? 'Perfect course!' : 'Course flown', `${e.flown} / ${GATE_COUNT} gates`, `+$${e.credits}${e.perfect ? ' · Overdrive charged' : ''}`, 2, true);
     if (e.type === 'escort-saved') announce('Escort complete', `Transport safe · ${e.hull}% hull`, `+${number(e.score)} score · +$${e.credits}`, 2.4, true);
     if (e.type === 'escort-lost') announce('Escort failed', 'Transport lost', 'The raiders got through.', 2.4, true);
     if (e.type === 'weapon') renderWeapons();
@@ -1322,6 +1325,29 @@ function drawRival(e, x, y) {
   // Afterimages trail its dash; the turned canvas flips their side.
   if (Math.abs(e.vx) > 380 && !fx.reduced) for (let i = 3; i > 0; i--) drawShip(ctx, e.vx * .035 * i, 0, 34, 'player', RIVAL_PAINT.primary, clock, { ...options, opacity: .45 - i * .1 });
   drawShip(ctx, 0, 0, 34, 'player', RIVAL_PAINT.primary, clock, { ...options, hit: e.hurt / .07 * .3 });
+  ctx.restore();
+}
+// Two pylons with a curtain of light between them; the next one to fly is brightest.
+function drawGates() {
+  if (!state.gates) return;
+  const next = state.gates.list.find(gate => !gate.flown && gate.y < state.players[0].y + 26);
+  ctx.save(); ctx.lineCap = 'round';
+  for (const gate of state.gates.list) {
+    const y = lerp(gate.py, gate.y), color = gate.flown ? '#ffd35c' : '#7ff0ff', lit = gate.flown ? 1 : gate === next ? .95 : .55;
+    ctx.emissive = gate === next || gate.flown ? 1.8 : 1.1;
+    ctx.globalAlpha = lit * .16; ctx.fillStyle = color; ctx.fillRect(gate.x - GATE_REACH, y - 9, GATE_REACH * 2, 18);
+    ctx.globalAlpha = lit; ctx.strokeStyle = color; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(gate.x - GATE_REACH, y); ctx.lineTo(gate.x + GATE_REACH, y); ctx.stroke();
+    ctx.lineWidth = 4;
+    for (const side of [-1, 1]) {
+      const post = gate.x + side * (GATE_REACH + 5);
+      ctx.beginPath(); ctx.moveTo(post - side * 9, y - 21); ctx.lineTo(post + side * 4, y - 12); ctx.lineTo(post + side * 4, y + 12); ctx.lineTo(post - side * 9, y + 21); ctx.stroke();
+    }
+    if (gate.flown) continue;
+    ctx.lineWidth = 3;
+    const rise = fx.reduced ? 0 : clock * 1.6 % 1 * 9;
+    for (let i = 0; i < 2; i++) { const at = y - 12 - i * 11 - rise; ctx.beginPath(); ctx.moveTo(gate.x - 10, at); ctx.lineTo(gate.x, at - 8); ctx.lineTo(gate.x + 10, at); ctx.stroke(); }
+  }
   ctx.restore();
 }
 function drawEscort() {
@@ -1735,7 +1761,7 @@ function drawFrame() {
       ctx.restore();
     }
     ctx.beginPath();
-    drawEscort();
+    drawGates(); drawEscort();
     drawTracers(ctx, state.bullets, renderAlpha, clock);
     drawProjectiles(ctx, state.bullets, renderAlpha, W, H);
     for (const p of state.players) if (p.alive) {

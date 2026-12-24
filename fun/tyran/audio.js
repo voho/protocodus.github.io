@@ -527,6 +527,8 @@ export class AudioEngine {
       this.duck(.45, 1);
     }
     if (type === 'extra-life' && !this.sample('extra-life', .38, 1, 1.1)) [523, 659, 784, 1046, 784, 1046].forEach((f, i) => this.tone(f, f, .16, .12, 'square', t + i * .09));
+    // Gates climb a pentatonic scale, so a clean course plays a rising tune.
+    if (type === 'gate') { const pitch = 392 * 2 ** ([0, 2, 4, 7, 9, 12, 14, 16, 19][Math.min(9, size) - 1] / 12); this.tone(pitch, pitch, .3, .1, 'triangle', null, pan, .4); this.tone(pitch * 2, pitch * 2, .18, .04, 'sine', t + .05, pan, .4); }
     if (type === 'escort-saved' && !this.sample('extra-life', .3, .9, 1.1)) [523, 659, 784].forEach((f, i) => this.tone(f, f, .16, .1, 'square', t + i * .09));
     if (type === 'squadron' && !this.sample('bonus', .32, 1, .5, pan)) { [659, 830, 988].forEach(f => this.tone(f, f * 1.02, .32, .07, 'triangle', null, pan)); this.tone(1318, 1320, .22, .05, 'sine', t + .08, pan); }
     if (type === 'tractor-charge' && !this.sample('tractor-charge', .22, 1, 1.1, pan)) this.tone(180, 520, .6, .07, 'sawtooth', null, pan);

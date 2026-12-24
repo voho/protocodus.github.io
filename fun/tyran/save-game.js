@@ -4,6 +4,7 @@ import { normalizePerks, perkInfo } from './perks.js';
 import { contractInfo } from './contracts.js';
 import { createDirector, WAVE_KINDS, AI_MODES, PATHS } from './waves.js';
 import { normalizeDifficulty } from './difficulty.js';
+import { GATE_COUNT } from './gates.js';
 import { ESCORT_HULL } from './escort.js';
 import { GALE_TIME } from './hazards.js';
 import { ROLES } from './roles.js';
@@ -188,6 +189,9 @@ function restoreState(raw) {
   if (raw.nextLife === undefined) state.nextLife = nextLifeAfterScore(state.score);
   state.respawn = number(raw.respawn, 0, -1, RESPAWN_DELAY);
   state.gale = number(raw.gale, 0, 0, GALE_TIME);
+  state.gates = raw.gates === undefined || raw.gates === null ? null : object(raw.gates) ? {
+    list: list(raw.gates.list, GATE_COUNT).map(gate => object(gate) ? { x: number(gate.x), y: number(gate.y), py: number(gate.y), flown: bool(gate.flown) } : invalid()),
+    sent: integer(raw.gates.sent, 0, 0, GATE_COUNT), flown: integer(raw.gates.flown, 0, 0, GATE_COUNT), clock: number(raw.gates.clock, 0, -100, 10), phase: number(raw.gates.phase, 0, 0, 10) } : invalid();
   state.escort = raw.escort === undefined || raw.escort === null ? null : object(raw.escort) ? {
     x: number(raw.escort.x), y: number(raw.escort.y), px: number(raw.escort.x), py: number(raw.escort.y), originX: number(raw.escort.originX), hp: number(raw.escort.hp, 1, 1, ESCORT_HULL),
     age: number(raw.escort.age, 0, 0, 60), raiders: integer(raw.escort.raiders, 0, 0, 20), clock: number(raw.escort.clock, 0, -10, 10), wave: integer(raw.escort.wave, -1, -100, 100) } : invalid();

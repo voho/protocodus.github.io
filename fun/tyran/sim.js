@@ -8,6 +8,7 @@ import { applyRole, roleScoreScale, roleCreditScale, roleCollisionDamage, healab
 import { contractInfo, offerContracts } from './contracts.js';
 import { perkRank, normalizePerks, draftPerks } from './perks.js';
 import { steerRival, rivalVolley, rivalEscapes } from './rival.js';
+import { updateGates } from './gates.js';
 import { updateEscort, steerRaider } from './escort.js';
 import { scheduleStrikes, strikesFor, windAt, STRIKE_RADIUS } from './hazards.js';
 import { FRAMES, frameInfo } from './frames.js';
@@ -439,7 +440,7 @@ export function beginLevel(s, level) {
   s.salt = Number.isFinite(s.salt) ? s.salt >>> 0 : 0;
   s.director = createDirector(s.level, s.salt); s.hive = { age: 0 }; s.squadrons = []; s.nextSquadId = 1;
   if (s.gauntlet) Object.assign(s.director, { wave: s.director.plan.length - 1, encounters: [], objectives: [] });
-  s.challenge = null; s.beams = []; s.strikes = []; s.strikeClock = 5; s.strikeCount = 0; s.gale = 0; s.escort = null; s.respawn = 0; s.stats = newStats(); s.checkpoint = null; s.perks = s.perks || {}; s.draft = []; s.offers = [];
+  s.challenge = null; s.beams = []; s.strikes = []; s.strikeClock = 5; s.strikeCount = 0; s.gale = 0; s.escort = null; s.gates = null; s.respawn = 0; s.stats = newStats(); s.checkpoint = null; s.perks = s.perks || {}; s.draft = []; s.offers = [];
   s.primary = normalizePrimary(s.primary); s.secondary = normalizeSecondary(s.secondary); s.owned = s.owned?.length ? s.owned : ['pulse'];
   s.lives = clamp(Number.isFinite(s.lives) ? s.lives : START_LIVES, 0, MAX_LIVES);
   s.nextLife = s.nextLife || FIRST_EXTRA_LIFE; s.livesBought = s.livesBought || 0;
@@ -1796,6 +1797,7 @@ export function update(s, dt, input = [], environmentHit = null) {
   updateFormationAnchors(s, hostileDt);
   updateStrikes(s, hostileDt, pilot);
   updateEscort(s, hostileDt, spawnEnemy);
+  updateGates(s, dt, pilot, amount => addCharge(s, pilot, amount));
   if (s.gale > 0) s.gale = Math.max(0, s.gale - dt);
   // Count once per step, then reserve each shot as it is emitted. Dense boss
   // volleys no longer rescan the entire projectile array for every round.

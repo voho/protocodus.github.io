@@ -14,8 +14,8 @@ import { ENEMY_TYPES } from '../ships.js';
 // and scheduled encounters, plus their save round trips.
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 let failures = 0;
-// Weather and escorts start without a hull of their own in the enemy list.
-const NO_SHIPS = new Set(['gale', 'escort']);
+// Weather, gate courses and escorts start without a hull of their own in the enemy list.
+const NO_SHIPS = new Set(['gale', 'escort', 'gates']);
 function check(name, fn) {
   try { fn(); console.log(`PASS ${name}`); }
   catch (error) { failures++; console.error(`FAIL ${name}: ${error.stack}`); }
@@ -348,6 +348,24 @@ check('a rival escapes from two meetings, falls in the third and dashes out of a
     const plan = sectorPlan(level, salt);
     assert(sectorEncounters(level, plan, salt).some(entry => entry.kind === 'rival' && entry.wave < plan.length - 2));
   }
+});
+
+check('nine gates flown through fill Overdrive, missed ones pay nothing', () => {
+  const fly = chase => {
+    const state = createCampaign(1, null, 'easy', 5); state.width = 1200; state.director.hold = true; state.enemies = [];
+    const pilot = state.players[0], seen = [], credits = state.credits;
+    launchEncounter(state, spawnEnemy, { kind: 'gates', size: 0, wave: 1 }, pilot);
+    for (let i = 0; i < 60 * 18; i++) {
+      const next = state.gates?.list.find(gate => !gate.flown && gate.y < pilot.y + 20), dx = chase && next ? next.x - pilot.x : 0;
+      pilot.hurt = 1; update(state, 1 / 60, [{ x: chase ? Math.max(-1, Math.min(1, dx / 20)) : -1 }]); seen.push(...state.events); state.events = [];
+      if (i === 300) assert.deepEqual(restoreRun(serializeRun(state)).state.gates, { ...state.gates, list: state.gates.list.map(gate => ({ ...gate, py: gate.y })) });
+    }
+    assert.equal(state.gates, null);
+    return { done: seen.find(event => event.type === 'gates-done'), charge: pilot.charge, earned: state.credits - credits };
+  };
+  const flown = fly(true), missed = fly(false);
+  assert(flown.done.perfect && flown.charge === 100 && flown.earned > 0, JSON.stringify(flown));
+  assert(!missed.done.flown && !missed.earned && missed.charge < 1, JSON.stringify(missed));
 });
 
 check('raiders ram the transport, a guarded one pays out and a lost one does not', () => {
