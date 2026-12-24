@@ -11,6 +11,7 @@ import { finishSteps, phase, runSteps, waitForAssets } from './construction.js';
 import { stageSkylight } from './skylight.js';
 import { carOcclusion } from './car-occlusion.js';
 import { stageTextureLoader } from './stage-textures.js';
+import { placeCattle } from './cattle.js';
 import { gatherCrowd } from './crowd.js';
 import { loadSky, setDaylight, sunDirection } from './daylight.js';
 import { CONDITIONS } from '../conditions.js';
@@ -543,7 +544,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
       }
     return true;
   };
-  let updateGrass, crowd;
+  let updateGrass, crowd, cattle;
   const renderCells = [], casters = [];
   function* construct() {
     yield* phase(placeLandmarksSteps(ctx), 0.01, 0.25, 'Building villages and rock formations');
@@ -556,7 +557,8 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
     updateGrass = yield* phase(placeGrasslandSteps(ctx), 0.81, 0.95, 'Growing meadow grass');
     yield [0.95, 'Preparing scenery'];
     crowd = yield* gatherCrowd(ctx);
-    for (const resource of crowd.owned) resources.add(resource);
+    cattle = placeCattle(ctx);
+    for (const resource of [...crowd.owned, ...cattle.owned]) resources.add(resource);
     shadeCells.clear();
     occupied.clear();
     let batchIndex = 0;
@@ -643,8 +645,8 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
       child.updateWorldMatrix(false, true);
       child.traverse(register);
     }
-    // The crowd stays out of the cells, so that moving it keeps the baked table.
-    root.add(crowd.group);
+    // The crowd and the cattle stay out of the cells, so that moving them keeps the baked table.
+    root.add(crowd.group, cattle.group);
     manager.itemEnd(constructionItem);
   }
   let lastX = Infinity,
@@ -716,6 +718,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
       const x = camera.position.x,
         z = camera.position.z;
       crowd.update(camera, detail);
+      cattle.update(camera, detail);
       camera.getWorldDirection(_camDir);
       const fwdLen = Math.hypot(_camDir.x, _camDir.z) || 1;
       const fwdX = _camDir.x / fwdLen,

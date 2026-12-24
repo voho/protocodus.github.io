@@ -200,6 +200,57 @@ export function createStageEffects(scene, car) {
   moteMesh.renderOrder = 2.5;
   scene.add(moteMesh);
 
+  // Leaves drifting down between the trees, in a box that wraps around the camera
+  const leafCount = 130;
+  const leafGeo = new THREE.BufferGeometry();
+  leafGeo.setAttribute('position', new THREE.Float32BufferAttribute(Float32Array.from({ length: leafCount * 3 }, rng), 3));
+  leafGeo.setAttribute('seed', new THREE.Float32BufferAttribute(Float32Array.from({ length: leafCount }, rng), 1));
+  const leafMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: moteMat.uniforms.uTime,
+      focalPixels: moteMat.uniforms.focalPixels,
+      uAir: weather.air,
+      uWoods: { value: 0 },
+    },
+    vertexShader: `
+      attribute float seed;
+      uniform float uTime, focalPixels, uWoods;
+      varying float vSeed;
+      varying vec3 vTurn;
+      void main() {
+        vec3 box = vec3(38., 13., 38.);
+        float t = uTime * (.8 + .5 * seed), swing = t * 1.7 + seed * 40.;
+        vec3 drift = vec3(uTime * .55 + sin(swing) * .7, -t * .85 + .16 * cos(swing * 2.), uTime * .2 + cos(swing * .8) * .6);
+        vec3 p = mod(position * box + drift - cameraPosition, box) - box * .5 + cameraPosition;
+        vec4 mv = viewMatrix * vec4(p, 1.);
+        gl_Position = projectionMatrix * mv;
+        float away = -mv.z;
+        float grown = smoothstep(2.6, 4., away) * (1. - smoothstep(14., 18.5, away)) * step(seed, uWoods);
+        gl_PointSize = grown * clamp((.07 + .05 * fract(seed * 17.)) * focalPixels / max(.2, away), 0., 40.);
+        if (gl_PointSize < 1.) gl_Position = vec4(2., 2., 2., 1.);
+        vSeed = fract(seed * 91.7);
+        vTurn = vec3(cos(swing * 1.3), sin(swing * 1.3), .25 + .75 * abs(sin(swing * .9)));
+      }`,
+    fragmentShader: `
+      uniform vec3 uAir;
+      varying float vSeed;
+      varying vec3 vTurn;
+      void main() {
+        vec2 p = gl_PointCoord * 2. - 1.;
+        p = vec2(p.x * vTurn.x - p.y * vTurn.y, p.x * vTurn.y + p.y * vTurn.x);
+        p.y /= vTurn.z;
+        // Two arcs make a leaf, with its rib down the middle.
+        if (abs(p.y) > .52 * (1. - p.x * p.x)) discard;
+        vec3 leaf = vSeed < .4 ? vec3(.44, .30, .05) : vSeed < .75 ? vec3(.30, .34, .06) : vec3(.36, .13, .04);
+        gl_FragColor = vec4(leaf * (.75 + .4 * vTurn.z) * (abs(p.y) < .05 ? .7 : 1.) * uAir, 1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const leafMesh = new THREE.Points(leafGeo, leafMat);
+  leafMesh.frustumCulled = false;
+  scene.add(leafMesh);
+
   // 4. Shaded-forest volumetric headlight cones
   const beamGeo = new THREE.BufferGeometry();
   const bLen = 6.8,
@@ -547,6 +598,11 @@ export function createStageEffects(scene, car) {
       moteMat.uniforms.focalPixels.value = focalPixels;
     }
 
+    const woods = THREE.MathUtils.smoothstep(country, 0.16, 0.24) * (1 - THREE.MathUtils.smoothstep(country, 0.72, 0.8));
+    leafMat.uniforms.uWoods.value = woods;
+    leafMesh.visible = woods > 0 && detail < 2 && !weather.snow.value;
+    if (leafMesh.visible) moteMat.uniforms.focalPixels.value = focalPixels;
+
     const falling = weather.rain.value + 0.5 * weather.snow.value;
     rainMesh.visible = falling > 0;
     if (rainMesh.visible) {
@@ -595,6 +651,9 @@ export function createStageEffects(scene, car) {
       moteMesh.removeFromParent();
       moteGeo.dispose();
       moteMat.dispose();
+      leafMesh.removeFromParent();
+      leafGeo.dispose();
+      leafMat.dispose();
       rainMesh.removeFromParent();
       rainGeo.dispose();
       rainMat.dispose();
