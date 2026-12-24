@@ -274,14 +274,16 @@ export function* buildGroundSteps(ctx) {
       shader.fragmentShader = shader.fragmentShader
         .replace(
           '#include <roughnessmap_fragment>',
-          'float roughnessFactor = clamp(mix(0.94, 0.56, damp * 0.55 + moisture * 0.25 + rockSkirt * 0.20) - 0.14 * swept, 0.48, 0.98);',
+          'float roughnessFactor = mix(0.97, 0.72, damp * 0.55 + moisture * 0.25 + rockSkirt * 0.20);',
         )
         .replace(
           '#include <lights_physical_fragment>',
           `#include <lights_physical_fragment>
           float _velvet = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 2.8) * (1.0 - soilCover) * (1.0 - vLandData.w * 0.82);
           material.specularColor = vec3(0.018 + 0.042 * damp + 0.038 * _velvet * cloudDapple);
-          material.specularColorBlended = material.specularColor;`,
+          material.specularColorBlended = material.specularColor;
+          // Loose earth shades itself, so a low sun or the lamps never turn it into a mirror.
+          material.specularF90 = 0.12 + 0.5 * uWet;`,
         );
     }
   };
@@ -664,6 +666,8 @@ ${looseStones}
         damp*=smoothstep(.01,.18,water);
         float film=smoothstep(.41,.80,water+(macro.g-.5)*.49+(fine.r-.50)*.38)
                   *(.60+.40*(1.-track));
+        // In dry weather the shaded hollows stay damp, but hold no open water.
+        film*=mix(.3,1.,max(uSnow,smoothstep(0.,.25,uWet)));
         pavement*=1.-.39*damp-.12*film;
         diffuseColor.rgb*=pavement;
         // Aggregate normals and roughness come from the same registered scan.
@@ -672,7 +676,7 @@ ${looseStones}
         float roughRoad=${loose ? '.97-.09*polished' : `clamp(.60+.37*roadRelief.b*roadRelief.b-.16*polished-.085*repair
           +.09*stone+.06*joint+.04*fissure*age,.60,.99)`};
         roughRoad=mix(roughRoad,.68,joint*.40);
-        roughRoad=mix(roughRoad,.46,damp*.74);
+        roughRoad=mix(roughRoad,${loose ? '.68' : '.46'},damp*.74);
         roughRoad=mix(roughRoad,.09+.09*fine.b,film*.92);
         // With the reflection pass running, standing water mirrors the
         // screen instead of the sky probe. Alpha above one tells that pass
@@ -691,7 +695,8 @@ ${looseStones}
         float _sparkle = smoothstep(0.76, 0.96, roadRelief.b) * (1.0 - film) * (1.0 - damp * 0.7);
         float _f0 = mix(0.036 + 0.030 * _sparkle, 0.072, max(film, damp * 0.38));
         material.specularColor = vec3(_f0);
-        material.specularColorBlended = vec3(_f0);`,
+        material.specularColorBlended = vec3(_f0);
+        material.specularF90 = mix(${loose ? '.15' : '.4'}, 1., max(film, damp * ${loose ? '.25' : '.6'}));`,
       )
       .replace(
         '#include <normal_fragment_maps>',
