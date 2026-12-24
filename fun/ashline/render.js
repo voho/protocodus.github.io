@@ -944,10 +944,11 @@ export class Renderer {
     const base = document.createElement('canvas'); base.width = state.width * 4; base.height = state.height * 4;
     this.fogNoise = new Uint8Array(base.width * base.height);
     const baseCtx = base.getContext('2d'), colors = baseCtx.createImageData(base.width, base.height);
-    const broadNoise = latticeNoise(), detailNoise = latticeNoise(), rustNoise = latticeNoise();
+    const broadNoise = latticeNoise(), detailNoise = latticeNoise(), rustNoise = latticeNoise(), coverNoise = latticeNoise(), edgeNoise = latticeNoise(), cover = environment.cover, coverRow = new Float32Array(base.width);
     const warm = PROFILE_RELIEF[state.mapProfile]?.tint ?? 0;
     for (let y = 0; y < base.height; y++) {
       if (y % 8 === 0) yield { value: .15 * y / base.height, label: `Laying ${environment.name.toLowerCase()}` };
+      let upper = 0; // Cover depth one texel up and to the left.
       for (let x = 0; x < base.width; x++) {
       const broad = broadNoise(x / 43, y / 43, seed);
       const detail = detailNoise(x / 13, y / 13, seed + 9);
@@ -957,6 +958,17 @@ export class Renderer {
       colors.data[i + 1] = environment.ground[1] + c + rusty * environment.deposit[1] + warm * .4;
       colors.data[i + 2] = environment.ground[2] + c + rusty * environment.deposit[2] - warm * .6;
       colors.data[i + 3] = terrainImages.ground ? environmentId === 'ash' ? 97 : 144 : 255;
+      if (cover) {
+        // Turned off the tile axes, so the noise lattice never shows as square drifts.
+        const u = (x * .8 + y * .6) / cover.scale, v = (y * .8 - x * .6) / cover.scale;
+        const drift = coverNoise(u, v, seed + 31) * .5 + broad * .22 + edgeNoise(u * 3.1, v * 3.1, seed + 37) * .28;
+        const depth = Math.max(0, Math.min(1, (drift - cover.from) / cover.spread)), amount = depth * cover.amount;
+        // The rim facing the upper-left light brightens; the far rim falls into shade.
+        const rim = (depth - upper) * cover.relief;
+        upper = coverRow[x]; coverRow[x] = depth;
+        for (let k = 0; k < 3; k++) colors.data[i + k] += (cover.color[k] + detail * 18 - colors.data[i + k]) * amount + rim;
+        colors.data[i + 3] += (225 - colors.data[i + 3]) * Math.max(amount, upper * cover.amount);
+      }
       this.fogNoise[y * base.width + x] = broad * 6 + detail * 5;
     }
     }
@@ -1136,7 +1148,8 @@ export class Renderer {
       for (const [x, y, w] of reach.get(mask)) target.rect(x * unit, y * unit, w * unit, BLOCK * unit);
       target.clip();
     };
-    // Tile test -> soft, organic alpha mask (blur, then threshold).
+    const edgeNoise = latticeNoise();
+    // Tile test -> soft, organic alpha mask: blur, then a threshold that wanders with the noise.
     const tileMask = (test, blur = 4) => {
       const raw = scratch(), r = raw.getContext('2d'), on = new Uint8Array(bw * bh);
       for (let y = 0; y < state.height; y++) for (let x = 0; x < state.width; x++) if (test(y * state.width + x, x, y)) {
@@ -1154,7 +1167,12 @@ export class Renderer {
       s.filter = `blur(${blur}px)`; s.drawImage(raw, 0, 0); s.filter = 'none'; release(raw);
       for (const [x, y, w] of runs) {
         const px = s.getImageData(x * 8, y * 8, Math.min(mw - x * 8, w * 8), Math.min(mh - y * 8, BLOCK * 8));
-        for (let i = 3; i < px.data.length; i += 4) px.data[i] = px.data[i] >= 128 ? 255 : 0;
+        for (let i = 3, p = 0; i < px.data.length; i += 4, p++) {
+          const a = px.data[i];
+          if (a === 0 || a === 255) continue;
+          const limit = 128 + (edgeNoise((x * 8 + p % px.width) / 9, (y * 8 + (p / px.width | 0)) / 9, seed + 83) - .5) * 90;
+          px.data[i] = (a - limit) * 5 + 128;
+        }
         s.putImageData(px, x * 8, y * 8);
       }
       reach.set(soft, runs); return soft;
@@ -1203,8 +1221,9 @@ export class Renderer {
     release(basaltMask);
     yield { value: .28, label: 'Carving crater floors' };
     if (state.terrain.includes(5)) {
-      const craterMask = tileMask(i => state.terrain[i] === 5, 5);
-      stamp(craterMask, '#928574', 0, 0, .24, 10);
+      const craterMask = tileMask(i => state.terrain[i] === 5, 9);
+      const [gr, gg, gb] = environment.ground, lit = lift => `rgb(${gr + lift},${gg + lift - 4},${gb + lift - 10})`;
+      stamp(craterMask, lit(92), 0, 0, .24, 10);
       const bowlNoise = latticeNoise(), foldNoise = latticeNoise();
       yield* plate(craterMask, (x, y, data, at) => {
         const n = bowlNoise(x / 21, y / 21, seed + 95), fold = foldNoise(x / 8, y / 8, seed + 97);
@@ -1218,7 +1237,7 @@ export class Renderer {
         reach.set(edge, reach.get(craterMask)); return edge;
       };
       // The sunken near wall faces the upper-left light; the opposite inner wall stays in shadow.
-      for (const [dx, dy, color, alpha, blur] of [[7, 9, '#182228', .43, 3], [-6, -8, '#a3957d', .38, 2], [-2, -3, '#b6aa91', .26, 0]]) {
+      for (const [dx, dy, color, alpha, blur] of [[7, 9, '#182228', .43, 3], [-6, -8, lit(104), .38, 2], [-2, -3, lit(126), .26, 0]]) {
         const edge = innerEdge(dx, dy); stamp(edge, color, 0, 0, alpha, blur); release(edge);
       }
       release(craterMask);

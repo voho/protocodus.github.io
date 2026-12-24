@@ -907,10 +907,15 @@ export function releaseSpriteOverlays() {
   overlays.clear(); overlayBytes = 0;
 }
 
-export function drawProp(ctx, type, x, y, size, variant = 0, mineralType = 1) {
+// A prepared scenery frame by variant, or null while the sheets load.
+export function propFrame(type, variant = 0) {
   const frames = props[type];
-  if (!frames) return false;
-  const frame = frames[((Math.floor(variant) % frames.length) + frames.length) % frames.length];
+  return frames ? frames[((Math.floor(variant) % frames.length) + frames.length) % frames.length] : null;
+}
+
+export function drawProp(ctx, type, x, y, size, variant = 0, mineralType = 1) {
+  const frame = propFrame(type, variant);
+  if (!frame) return false;
   const extent = size * frame.drawScale;
   ctx.drawImage(frame.mineralTypes?.[mineralType] || frame.teams[0], x - extent / 2, y - extent / 2, extent, extent);
   return true;
