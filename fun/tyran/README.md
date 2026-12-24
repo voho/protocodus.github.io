@@ -334,16 +334,16 @@ Combat-systems QA (`tests/combat-systems-check.mjs`) checks every weapon class a
 
 Difficulty QA compares deterministic default and explicit Easy replays under the current choreography, checks original base enemy health, damage, projectile speed and attack cadence, and preserves actor limits and warning times. Browser checks cover all four choices, keyboard selection, small-screen layouts, saved difficulty, retry/next-sector persistence and practice isolation.
 
-The difficulty benchmark runs the same frozen [predictive pilot](tests/balance-pilot.mjs) and 100 seeds for every setting. A successful attempt starts a fresh campaign and clears the first ten sectors without retrying; ordinary reserve-ship respawns and purchases through the real shop APIs are allowed. Combat uses the real simulation at 60 Hz in a 1600×900 arena, with control decisions at 10 Hz and a 600-second limit per sector. The pilot reads current combat state and returns normal movement, weapon and Nova inputs; it cannot change health, inventory, credits or random outcomes. The [result file](tests/balance/difficulty-results.json) records profiles, source hashes, every seed, sector outcomes and purchases. The recorded 400-attempt calibration, before guided plasma, the weapon/shield power tradeoff and authored sector strategies, used `REAL_PRESSURE = 5.7156` and produced:
+The difficulty benchmark runs the same frozen [predictive pilot](tests/balance-pilot.mjs) and 100 seeds for every setting. A successful attempt starts a fresh campaign and clears the first ten sectors without retrying; ordinary reserve-ship respawns and purchases through the real shop APIs are allowed. Combat uses the real simulation at 60 Hz in a 1600×900 arena, with control decisions at 10 Hz and a 600-second limit per sector. The pilot reads current combat state and returns normal movement, weapon and Nova inputs; it cannot change health, inventory, credits or random outcomes. The [result file](tests/balance/difficulty-results.json) records profiles, source hashes, every seed, sector outcomes and purchases. The recorded 400 attempts, flown on 24 December 2026 with the present rules and `REAL_PRESSURE = 7.7`, produced:
 
 | Difficulty | Ten-sector clears | Mean sectors cleared | Mean ships lost | Timeouts |
 | --- | ---: | ---: | ---: | ---: |
 | Easy | 100 / 100 | 10.00 | 0.00 | 0 |
 | Medium | 100 / 100 | 10.00 | 0.00 | 0 |
-| Hard | 100 / 100 | 10.00 | 0.94 | 0 |
-| Real | 10 / 100 | 2.69 | 6.49 | 0 |
+| Hard | 98 / 100 | 9.80 | 1.20 | 0 |
+| Real | 10 / 100 | 2.81 | 6.17 | 0 |
 
-Real was tuned against this fixed sample for ten successful attempts out of 100; the [calibration history](tests/balance/calibration-history.json) records the search. These are calibration results, not an independent validation sample or an estimate of human win rates. The headless benchmark omits ground scenery, its collisions, destruction rewards and ground bonus drops. Ground interactions and full browser gameplay are checked separately.
+Real is tuned towards ten successful attempts out of 100; the [calibration history](tests/balance/calibration-history.json) records the first search, for an earlier version of the rules. These are calibration results, not an independent validation sample or an estimate of human win rates. The headless benchmark omits ground scenery, its collisions, destruction rewards and ground bonus drops. Ground interactions and full browser gameplay are checked separately.
 
 Startup uses a centered, accessible loading overlay until assets and initial terrain are prepared. Terrain strips retain their substrate composition; only a flat seam clear remains per frame. Ground vignettes and building fixtures skip transparent image regions, rain and dust share a stroke submission. Debris and wreck rendering have since been removed entirely. That performance pass preserved resolution, 60 Hz simulation, interpolated movement, animation cadence and effect counts; the later cinematic explosion pass adds bounded local cascades for larger ships.
 
