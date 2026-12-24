@@ -50,7 +50,7 @@ export function createBoard(stage, puzzle, { theme, fx }) {
     tiles[cell].userData = { base, shaded: base.clone().lerp(dim, 0.52), shade: 0, press: 0, glow: 0, shake: 0 };
     tiles[cell].material.color.copy(base);
     tiles[cell].material.emissive.copy(accent);
-    tiles[cell].position.set(cellX(cell), own < 0 ? -3 : 0, cellZ(cell));
+    tiles[cell].position.set(cellX(cell), own < 0 ? -9 : 0, cellZ(cell));
     group.add(tiles[cell]);
   }
 

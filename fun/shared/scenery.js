@@ -59,7 +59,8 @@ void main() {
    follows it: baked shadows, light from the last move, dark far corners. */
 const GROUND_FRAGMENT = /* glsl */ `
 uniform sampler2D uNoise, uShadow;
-uniform float uTime, uPulse;
+uniform float uTime, uPulse, uLamps;
+uniform vec3 uMood;
 uniform vec3 uPulseColour;
 uniform vec2 uPulseAt;
 varying vec2 vAt;
@@ -73,9 +74,11 @@ void main() {
   vec2 q = abs(p) - 2.7;
   float away = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 0.3;
   vec3 colour = paint(p, away);
-  vec2 shade = texture2D(uShadow, p / 24.0 + 0.5).rg;
+  vec3 shade = texture2D(uShadow, p / 24.0 + 0.5).rgb;
   colour *= mix(vec3(1.0), SHADOW_TINT, shade.r) * (1.0 - 0.5 * shade.g);
   colour *= 0.62 + 0.38 * smoothstep(0.0, 0.9, away);
+  // Night falls on the ground, and the lamps throw their light on it.
+  colour *= uMood + vec3(1.9, 1.15, 0.5) * uLamps * shade.b;
   vec2 d = p - uPulseAt;
   colour += uPulseColour * uPulse * exp(-dot(d, d) * 0.1) * 0.7;
   colour *= 1.0 - 0.62 * smoothstep(5.0, 12.5, length(p * vec2(0.92, 1.0)));
@@ -421,6 +424,13 @@ const PROPS = {
     k.put('ring', '#ff4f4f', [-0.35, 0.48, 0], [0.15, 0.16, 0.15]);
     k.put('tube', '#5a6472', [-0.35, 0.3, 0], [0.035, 0.2, 0.035]);
   },
+  lantern: (rng) => (k) => { // a paper lantern on a crooked stick
+    const paper = rng.pick(['#ffc561', '#ff9f6b', '#ffd98a']);
+    k.put('taper', '#6b4a35', [0, 0, 0], [0.06, 1.05, 0.06], [0, 0, 0.06]);
+    k.put('tube', '#6b4a35', [-0.08, 1.0, 0], [0.035, 0.4, 0.035], [0, 0, -Math.PI / 2 + 0.15]);
+    k.put('ball', paper, [0.28, 0.76, 0], [0.19, 0.2, 0.19], [0, 0, 0], { glow: 0.85, shade: false });
+    for (const y of [0.57, 0.93]) k.put('tube', '#5a3040', [0.28, y, 0], [0.09, 0.04, 0.09], [0, 0, 0], { shade: false });
+  },
   lamp: () => (k) => {
     k.put('tube', '#3b4354', [0, 0, 0], [0.2, 0.08, 0.2]);
     k.put('tube', '#4a5468', [0, 0, 0], [0.05, 1.1, 0.05]);
@@ -723,10 +733,20 @@ const WORLDS = {
   },
 };
 
+/* The hour in a world: morning, evening and night, a third of its boards
+   each. `mood` tints the ground and everything on it but never the board;
+   `lamps` is how much stronger whatever glows is. */
+const HOURS = [
+  { mood: [1, 1, 1], lamps: 1 },
+  { mood: [1.12, 0.73, 0.55], lamps: 1.2 },
+  { mood: [0.3, 0.38, 0.68], lamps: 2 },
+];
+const LANTERNS = [[-4.3, -3.4], [4.4, -3.2], [-4.6, 3.3], [4.5, 3.5], [-7.2, 0.3], [7.4, 0.4]];
+
 /* These have a front, and it is turned to the player. */
 const FACING = ['pumpkin', 'grave', 'lollipop'];
 
-function furnish(kit, name, rng, sparse) {
+function furnish(kit, name, rng, sparse, hour) {
   const world = WORLDS[name];
   // Room for the buddy, who stands on the right or behind the board.
   const taken = [[4.1, 1.2, 1.35], [2.2, -3.9, 0.75]];
@@ -735,6 +755,11 @@ function furnish(kit, name, rng, sparse) {
     kit.stand(x, z, scale, turn, height, PROPS[kind](rng, options));
   };
   for (const [kind, x, z, scale, turn, options] of world.set) { stand(kind, x, z, scale, turn, options); taken.push([x, z, 1.15 * scale]); }
+  if (hour === 2) for (const [x, z] of LANTERNS) {
+    if (world.wet?.(x, z)) continue;
+    kit.stand(x, z, 1, rng.next() * TAU, 1, PROPS.lantern(rng));
+    taken.push([x, z, 0.5]);
+  }
   const settle = (x, z, room) => {
     if (world.wet?.(x, z)) return false;
     for (const [tx, tz, r] of taken) if (Math.hypot(tx - x, tz - z) < r + room) return false;
@@ -803,7 +828,8 @@ function travel(gang, i, time, out) {
 
 /* The shadows of the props, drawn once from above into a texture that the
    ground reads. They never move, so they never cost anything again. Red is
-   the shadow in the sunlight, green the dimness close round a prop. */
+   the shadow in the sunlight, green the dimness close round a prop, blue the
+   light of what glows. */
 function bakeShadows(renderer, geometry, light) {
   const sharp = new THREE.WebGLRenderTarget(1024, 1024, { samples: 4, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
   const target = new THREE.WebGLRenderTarget(1024, 1024, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
@@ -811,8 +837,8 @@ function bakeShadows(renderer, geometry, light) {
   // Every point slides down the light onto the ground, or straight down.
   const cast = (slope, colour) => new THREE.ShaderMaterial({
     uniforms: { uSlope: { value: slope } },
-    vertexShader: 'uniform vec2 uSlope;\nvarying float vHigh;\nvoid main() { vHigh = position.y; vec2 at = position.xz - uSlope * max(0.0, position.y); gl_Position = vec4(at / 12.0, 0.0, 1.0); }',
-    fragmentShader: `varying float vHigh;\nvoid main() { gl_FragColor = vec4(${colour}, 0.0, 1.0); }`,
+    vertexShader: 'attribute vec4 motion;\nuniform vec2 uSlope;\nvarying float vHigh, vGlow;\nvoid main() { vHigh = position.y; vGlow = motion.y; vec2 at = position.xz - uSlope * max(0.0, position.y); gl_Position = vec4(at / 12.0, 0.0, 1.0); }',
+    fragmentShader: `varying float vHigh, vGlow;\nvoid main() { gl_FragColor = vec4(${colour}, 1.0); }`,
     side: THREE.DoubleSide, blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, ...flat,
   });
   const soften = new THREE.ShaderMaterial({
@@ -822,19 +848,20 @@ function bakeShadows(renderer, geometry, light) {
 uniform sampler2D uSharp;
 varying vec2 vUv;
 void main() {
-  float shadow = 0.0, dim = 0.0, weight = 0.0;
+  float shadow = 0.0, dim = 0.0, light = 0.0, weight = 0.0;
   for (int i = 0; i < 24; i++) {
     float r = sqrt((float(i) + 0.5) / 24.0), a = float(i) * 2.399963, w = exp(-r * r * 2.0);
     vec2 to = vec2(cos(a), sin(a)) * r;
     shadow += w * textureLod(uSharp, vUv + to * 0.0035, 0.0).r;
     dim += w * textureLod(uSharp, vUv + to * 0.02, 3.0).g;
+    light += w * textureLod(uSharp, vUv + to * 0.05, 4.0).b;
     weight += w;
   }
-  gl_FragColor = vec4(shadow / weight, dim / weight, 0.0, 1.0);
+  gl_FragColor = vec4(shadow / weight, dim / weight, min(1.0, light / weight * 7.0), 1.0);
 }`,
     ...flat,
   });
-  const materials = [cast(new THREE.Vector2(light.x / light.y, light.z / light.y), '1.0, 0.0'), cast(new THREE.Vector2(), '0.0, clamp(1.2 - vHigh, 0.0, 1.0)'), soften];
+  const materials = [cast(new THREE.Vector2(light.x / light.y, light.z / light.y), '1.0, 0.0, 0.0'), cast(new THREE.Vector2(), '0.0, clamp(1.2 - vHigh, 0.0, 1.0), min(vGlow, 1.0)'), soften];
   const quad = new THREE.PlaneGeometry(2, 2);
   const props = new THREE.Scene(), screen = new THREE.Scene(), camera = new THREE.Camera();
   for (const material of materials) {
@@ -863,14 +890,17 @@ void main() {
 const FRIGHT = 1.6;
 
 /* Build one world. `group` belongs on the table with y = 0 at the ground. */
-export function createScenery(renderer, name, { light, sparse = false, reduced = false }) {
-  const world = WORLDS[name], ground = PAINTS[name], rng = createRng(`world:${name}`);
+export function createScenery(renderer, name, { light, hour = 0, sparse = false, reduced = false }) {
+  const world = WORLDS[name], ground = PAINTS[name], { mood, lamps } = HOURS[hour];
+  // Every hour is another place in the same world.
+  const rng = createRng(hour ? `world:${name}:${hour}` : `world:${name}`);
   const group = new THREE.Group();
   const time = { value: 0 };
-  const clay = clayMaterial(time);
+  const clay = clayMaterial(time, { lamps });
+  clay.color.setRGB(...mood);
 
   const kit = createKit({ fine: !sparse });
-  furnish(kit, name, rng, sparse);
+  furnish(kit, name, rng, sparse, hour);
   const props = new THREE.Mesh(kit.geometry(), clay);
   props.name = 'props';
   props.frustumCulled = false;
@@ -882,6 +912,7 @@ export function createScenery(renderer, name, { light, sparse = false, reduced =
     fragmentShader: GROUND_FRAGMENT.replace('PAINT', () => ground.paint).replace('SHADOW_TINT', ground.shadow),
     uniforms: {
       uNoise: { value: noiseTexture() }, uShadow: { value: shadows.texture }, uTime: time,
+      uMood: { value: new THREE.Vector3(...mood) }, uLamps: { value: lamps - 1 },
       uPulse: { value: 0 }, uPulseColour: { value: new THREE.Color() }, uPulseAt: { value: new THREE.Vector2() },
     },
   });

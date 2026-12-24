@@ -111,13 +111,17 @@ const STORAGE_KEY = 'puzzle-theme';
 const DRIFT_MS = 120000;
 const QUIET_MS = 5000;
 const FADE_MS = 1600;
+/* The boards of a world go from the morning through the evening into the night. */
+export const hourOf = (index) => Math.floor(index / 3);
 export function createThemeSwitch({ fallback, onChange, onPick }) {
   const names = Object.keys(THEMES);
-  const read = () => { try { return localStorage.getItem(STORAGE_KEY); } catch { return null; } };
+  // Kept as the world and the hour, `jungle 2`.
+  const read = () => { try { return localStorage.getItem(STORAGE_KEY)?.split(' ') || []; } catch { return []; } };
   const store = (value) => { try { localStorage.setItem(STORAGE_KEY, value); } catch { /* private mode */ } };
   // An adventure board is named after its world and is dressed in it at once.
-  const linked = /^#([a-z]+)-[1-9]$/.exec(location.hash)?.[1];
-  let name = [linked, read()].find((key) => names.includes(key)) || fallback;
+  const linked = /^#([a-z]+)-([1-9])$/.exec(location.hash), last = read();
+  let [name, hour] = [linked && [linked[1], hourOf(linked[2] - 1)], [last[0], Number(last[1]) || 0]].find((pick) => names.includes(pick?.[0])) || [fallback, 0];
+  let current = { ...THEMES[name], hour };
   let pinned = false;
   const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
@@ -130,12 +134,14 @@ export function createThemeSwitch({ fallback, onChange, onPick }) {
     const chip = document.querySelector('[data-world-name]');
     if (chip) chip.textContent = theme.label;
   }
-  function apply(key) {
-    if (!THEMES[key] || key === name) return;
+  function apply(key, at = 0) {
+    if (!THEMES[key] || (key === name && at === hour)) return;
     name = key;
-    store(key);
-    dress(THEMES[key]);
-    onChange?.(THEMES[key]);
+    hour = at;
+    current = { ...THEMES[key], hour };
+    store(`${key} ${hour}`);
+    dress(current);
+    onChange?.(current);
   }
   const next = () => names[(names.indexOf(name) + 1) % names.length];
 
@@ -176,9 +182,10 @@ export function createThemeSwitch({ fallback, onChange, onPick }) {
   dress(THEMES[name]);
 
   return {
-    get current() { return THEMES[name]; },
+    get current() { return current; },
     get name() { return name; },
-    /* Stay in one world, for an adventure board; null lets them drift again. */
-    pin(key) { pinned = Boolean(key); if (key) apply(key); else changedAt = performance.now(); },
+    /* Stay in one world, for an adventure board and its hour; without a
+       world they drift again. */
+    pin(key, level) { pinned = Boolean(key); if (key) apply(key, level ? hourOf(level.index) : 0); else changedAt = performance.now(); },
   };
 }

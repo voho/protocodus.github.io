@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
-import { THEMES, dailySeed } from '../themes.js';
+import { THEMES, dailySeed, hourOf } from '../themes.js';
 import * as journey from '../journey.js';
 
 function element() {
@@ -41,7 +41,7 @@ window.protocodusAnalytics = { track: (event, parameters) => analyticsEvents.pus
 const location = { hash: '#medium-alpha', href: 'https://example.test/zipper/#medium-alpha' };
 let clock = 0, tick;
 const context = vm.createContext({
-  document, window, location, dailySeed, THEMES, ...journey,
+  document, window, location, dailySeed, hourOf, THEMES, ...journey,
   createJourney: (game) => journey.createJourney(game, { getItem: (key) => storage.get(key), setItem: (key, value) => storage.set(key, value) }),
   createMap: () => ({ open() {} }), createAlbum: () => ({ count: 0, collect: () => [], open() {} }), picture: () => '', STICKERS: [], GAMES: ['zipper', 'patcher', 'nester', 'slider'], randomSeed: () => 'newseed',
   history: { replaceState(_state, _title, hash) { location.hash = hash; } },

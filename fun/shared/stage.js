@@ -12,6 +12,9 @@ import { createBuddy } from './creatures.js';
 const TILT = THREE.MathUtils.degToRad(20);
 // The board's tray stands on the ground of the world.
 const GROUND = -0.36;
+// What the hour makes of the sunlight: morning, evening, night.
+const SUN = ['#ffffff', '#ffc9a0', '#b9c4f5'].map((colour) => new THREE.Color(colour));
+const FIREFLIES = { count: 50, colours: ['#fff0a0', '#d8ff8a'], size: 0.2, floor: 0.3, ceiling: 3, rise: 0.03, sway: 0.4, twinkle: 2.2 };
 /* A new board falls from this high (in table units) for this many seconds. */
 const LAND_FROM = 3, LAND_FALL = 0.36;
 const CAMERA_UP = Math.cos(TILT), CAMERA_BACK = Math.sin(TILT);
@@ -555,7 +558,7 @@ export function createStage(canvas, { theme, exposure = 1.1, onPoke }) {
         scene.remove(former.group);
         stage.afterRender(() => former.dispose());
       }
-      scenery = createScenery(renderer, theme.world, { light: key.position, sparse: mobile, reduced });
+      scenery = createScenery(renderer, theme.world, { light: key.position, hour: theme.hour, sparse: mobile, reduced });
       scenery.group.position.y = GROUND;
       scenery.group.scale.setScalar(unit);
       scene.add(scenery.group);
@@ -568,7 +571,7 @@ export function createStage(canvas, { theme, exposure = 1.1, onPoke }) {
       scene.add(buddy.group);
       hemisphere.color.set(light.sky);
       hemisphere.groundColor.set(light.ground);
-      key.color.set(light.key);
+      key.color.set(light.key).multiply(SUN[theme.hour || 0]);
       stage.invalidateShadows();
       rimAccent.set(theme.accent);
       rimSecondary.set(theme.secondary);
@@ -577,7 +580,8 @@ export function createStage(canvas, { theme, exposure = 1.1, onPoke }) {
       scene.environment = environment.texture;
       for (const item of weather) item.dispose();
       weather.length = 0;
-      for (const spec of theme.ambient) {
+      // Fireflies come out at night, whatever the world.
+      for (const spec of theme.hour === 2 ? [...theme.ambient, FIREFLIES] : theme.ambient) {
         weather.push(spec.kind === 'sparks' ? sparkShower(spec) : pointsCloud(spec));
       }
       stage.wake(1);

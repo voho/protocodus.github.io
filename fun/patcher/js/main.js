@@ -130,8 +130,8 @@ async function boot() {
     cancelSelection();
     board?.dispose();
     board = null;
-    themes.pin(world || puzzle.world);
-    sound.setWorld(themes.name);
+    themes.pin(world || puzzle.world, level);
+    sound.setWorld(themes.name, themes.current.hour);
     const theme = themes.current;
     board = createBoard(stage, puzzle, { accent: theme.accent, fx, theme });
     stage.land(board.group, () => sound.land());
@@ -395,7 +395,7 @@ async function boot() {
 
   retheme = (theme) => {
     stage.setTheme(theme);
-    sound.setWorld(themes.name);
+    sound.setWorld(themes.name, themes.current.hour);
     if (board) rebuild();
   };
   shell = createShell({

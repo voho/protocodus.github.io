@@ -110,8 +110,8 @@ async function boot() {
     releasePointer();
     board?.dispose();
     board = null;
-    themes.pin(world || puzzle.world);
-    sound.setWorld(themes.name);
+    themes.pin(world || puzzle.world, level);
+    sound.setWorld(themes.name, themes.current.hour);
     board = createBoard(stage, puzzle, { theme: themes.current, fx });
     stage.land(board.group, () => sound.land());
     animals = [...(puzzle.guests || [])];
@@ -287,7 +287,7 @@ async function boot() {
 
   retheme = (theme) => {
     stage.setTheme(theme);
-    sound.setWorld(themes.name);
+    sound.setWorld(themes.name, themes.current.hour);
     if (board) rebuild();
   };
   shell = createShell({

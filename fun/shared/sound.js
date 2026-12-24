@@ -44,6 +44,8 @@ MUSIC.moon.cry = [['sine', 500, 1250, 0.14, 0.24, 0], ['sine', 1250, 560, 0.24, 
 MUSIC.candy.cry = [['triangle', 620, 940, 0.1, 0.24, 0], ['triangle', 900, 700, 0.07, 0.22, 0.12], ['triangle', 760, 1180, 0.16, 0.24, 0.2]];
 MUSIC.spooky.cry = [['triangle', 520, 780, 0.12, 0.26, 0], ['triangle', 780, 430, 0.26, 0.26, 0.12]];
 const frequency = (midi) => 440 * 2 ** ((midi - 69) / 12);
+/* The music slows down towards the evening and the night. */
+const CALM = [1, 0.93, 0.84];
 /* The music plays on for this long after the last move. */
 const PLAY_ON = 120;
 
@@ -53,7 +55,7 @@ export function createSound(storageKey) {
     const saved = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(`${storageKey}-sound`);
     if (MODES.includes(saved)) mode = saved;
   } catch { /* private mode */ }
-  let world = MUSIC.jungle;
+  let world = MUSIC.jungle, calm = 1;
   let context = null, effects = null, music = null, echo = null, bed = null;
   let noiseBuffer = null, padBuffer = null;
   const recordings = new Map();
@@ -199,7 +201,7 @@ export function createSound(storageKey) {
     // Three rounds of eight bars, then a bridge: the same chords backwards, the
     // tune an octave up and hardly a drum.
     const bridge = tick % 256 >= 192;
-    const bar = Math.floor(tick / 8) % 4, beat = tick % 8, chord = world.chords[bridge ? 3 - bar : bar], length = 30 / world.bpm;
+    const bar = Math.floor(tick / 8) % 4, beat = tick % 8, chord = world.chords[bridge ? 3 - bar : bar], length = 30 / (world.bpm * calm);
     // The tune comes back three times out of four, so it can be hummed.
     if (tick % 64 === 0) melody = compose();
     const line = tick % 64 >= 32 && tick % 64 < 48 ? melody.slice().reverse() : melody;
@@ -217,8 +219,10 @@ export function createSound(storageKey) {
     if (fullness > 0.35 && beat % 2 === 1) strike(frequency(world.root + 12 + chord[(tick >> 1) % 3]), { gain: 0.045, at, wet: 0.6, to: music, pan: beat % 4 === 1 ? -0.5 : 0.5 });
     // The last bar of a round rolls into the next one.
     if (tick % 64 >= 60) strike(frequency(world.root + chord[tick % 3]), { gain: 0.06 + 0.015 * (tick % 4), at, wet: 0.4, to: music });
+    // Crickets at night.
+    if (calm === CALM[2] && beat % 4 === 2 && tick % 16 < 11) for (let i = 0; i < 3; i++) slide({ from: 4300, to: 4100, duration: 0.035, gain: 0.014, at: at + i * 0.055, wet: 0.3, out: music });
     if (world.beat && !(bridge && tick % 64 < 48)) {
-      if (beat === 0 || beat === 5) slide({ from: 120, to: 48, duration: 0.18, gain: 0.2 * world.beat, at, out: music });
+      if (beat === 0 || beat === 5) slide({ from: 120, to: 48, duration: 0.18, gain: 0.2 * world.beat * calm, at, out: music });
       if (beat % 2 === 0 || fullness > 0.6) hiss({ duration: 0.05, gain: (beat % 4 === 2 ? 0.05 : 0.022) * world.beat, filter: 6500, type: 'highpass', at, out: music });
     }
   }
@@ -259,7 +263,7 @@ export function createSound(storageKey) {
     if (nextAt < context.currentTime) nextAt = context.currentTime + 0.05;
     while (nextAt < context.currentTime + 0.35) {
       eighth(nextAt - context.currentTime);
-      nextAt += 30 / world.bpm;
+      nextAt += 30 / (world.bpm * calm);
       tick++;
     }
   }
@@ -306,7 +310,8 @@ export function createSound(storageKey) {
       return mode;
     },
     unlock() { if (mode !== 'off' && ensure()) startMusic(); },
-    setWorld(name) {
+    setWorld(name, hour = 0) {
+      calm = CALM[hour];
       if (world === MUSIC[name]) return;
       world = MUSIC[name];
       if (timer) { layBed(); tick = 0; }

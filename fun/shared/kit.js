@@ -128,10 +128,11 @@ export function createKit({ fine = false } = {}) {
 }
 
 /* The one material of everything made with the kit. */
-export function clayMaterial(time, { roughness = 0.7 } = {}) {
+export function clayMaterial(time, { roughness = 0.7, lamps = 1 } = {}) {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness, metalness: 0, side: THREE.DoubleSide, envMapIntensity: 0.55 });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uWind = time;
+    shader.uniforms.uLamps = { value: lamps };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 motion;\nuniform float uWind;\nvarying float vGlow;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -145,9 +146,9 @@ transformed.z += cos(uWind * 0.9 + motion.z * 1.3) * motion.x * 0.12;
 #endif
 transformed.y += beat * motion.w;`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vGlow;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * vGlow;');
+      .replace('#include <common>', '#include <common>\nvarying float vGlow;\nuniform float uLamps;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * vGlow * uLamps;');
   };
-  material.customProgramCacheKey = () => 'puzzle-clay-v1';
+  material.customProgramCacheKey = () => 'puzzle-clay-v2';
   return material;
 }

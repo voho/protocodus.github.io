@@ -1,7 +1,7 @@
 /* Shared controls, the adventure and free boards, feedback, an unfinished
    board kept for next time and a clock that counts play time. */
 import { randomSeed } from './rng.js';
-import { THEMES, dailySeed } from './themes.js';
+import { THEMES, dailySeed, hourOf } from './themes.js';
 import { WORLDS, LEVELS_PER_WORLD, TO_OPEN_NEXT, createJourney } from './journey.js';
 import { createMap } from './map.js';
 import { createAlbum, picture, STICKERS, GAMES } from './album.js';
@@ -153,10 +153,11 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo,
   function travel(world, index) {
     const { classList, dataset } = document.body;
     if (classList.contains('travelling')) return;
-    if (reduced || world === dataset.world) { loadLevel(world, index); return; }
+    const hour = hourOf(index), sameWorld = world === dataset.world;
+    if (reduced || (sameWorld && level && hourOf(level.index) === hour)) { loadLevel(world, index); return; }
     if (win.open) win.close();
     curtain.dataset.to = world;
-    curtain.querySelector('[data-loading-text]').textContent = THEMES[world].label;
+    curtain.querySelector('[data-loading-text]').textContent = (sameWorld && ['Morning', 'Evening', 'Night'][hour]) || THEMES[world].label;
     classList.add('travelling');
     setTimeout(() => loadLevel(world, index), CLOSE_MS);
     setTimeout(() => classList.remove('travelling'), CLOSE_MS + STAY_MS);

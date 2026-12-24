@@ -30,7 +30,7 @@ export function createBoard(stage, puzzle, { theme, fx }) {
     colour.multiplyScalar((cell % n + Math.floor(cell / n)) % 2 ? 0.8 : 1);
     if (puzzle.ice) colour.lerp(ice, 0.36);
     tiles[cell].material.emissive.copy(accent);
-    tiles[cell].position.set(cellX(cell), puzzle.holes.includes(cell) ? -3 : 0, cellZ(cell));
+    tiles[cell].position.set(cellX(cell), puzzle.holes.includes(cell) ? -9 : 0, cellZ(cell));
     tiles[cell].userData = { glow: 0 };
     group.add(tiles[cell]);
   }

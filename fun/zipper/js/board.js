@@ -95,7 +95,7 @@ export function createBoard(stage, puzzle, { accent, theme = {}, fx }) {
     mesh.material.color.copy(base);
     mesh.material.emissive.copy(accentColour);
     // A missing cell keeps its place in the batch, out of sight under the ground.
-    mesh.position.set(cellX(cell), holes.has(cell) ? -3 : 0, cellZ(cell));
+    mesh.position.set(cellX(cell), holes.has(cell) ? -9 : 0, cellZ(cell));
     mesh.userData = { glow: 0, lift: 0, press: 0, shake: 0, hopAt: -1, on: false, base, lit, hue: -1 };
     group.add(mesh);
   }
