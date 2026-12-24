@@ -4460,8 +4460,8 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
              the air over it. */
           n64PackLit = mix(n64PackLit, 1.4, uPackMood.w * 0.9);
           // The sky is brighter towards the sun, so even in the shade it models
-          n64PackSky = (1.0 + (n64High * 0.55 + (n64Wide.y - 0.5) * 0.45) * (1.0 - uPackMood.w * 0.6))
-            * mix(1.0, min(n64PackLit, 1.6), 0.34 + uPackMood.w * 0.5);
+          n64PackSky = (1.0 + (n64High * 0.26 + (n64Wide.y - 0.5) * 0.45) * (1.0 - uPackMood.w * 0.6))
+            * mix(1.0, min(n64PackLit, 1.6), 0.16 + uPackMood.w * 0.68);
 
           /* Slab is packed grey-white; clear ice has no white in it, only the
              blue of its own depth, with old air frozen into it in sheets a
