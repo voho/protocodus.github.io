@@ -3253,6 +3253,7 @@ export function createSky(THREE) {
     bu.uClarity.value = BACKDROP_CLARITY * (1 - 0.85 * ramp(w.storm, 0.05, 0.6))
       * (1 - 0.35 * ramp(w.cloud, 0.3, 1));
     bu.uWhiteout.value = Math.max(ramp(w.storm, 0.28, 0.82), 1 - backdropShown);
+    bu.uLights.value = ramp(w.night || 0, 0.25, 0.8);
     // the valleys fill as the fog closes in
     bu.uValley.value = 0.65 * (1 - ramp(w.fogFar, 250, 900));
     /* The near ground's swing, as a change of slope: the model's shoulder

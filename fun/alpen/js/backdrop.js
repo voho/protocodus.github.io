@@ -292,6 +292,7 @@ const BACKDROP_FRAG = `
   uniform float uSeaTop;
   uniform vec2 uSeaDrift;
   uniform float uWhiteout;
+  uniform float uLights;
   uniform sampler2D uNoise;
   uniform sampler2D uRockDetail;
   uniform sampler2D uShape;
@@ -545,6 +546,7 @@ const BACKDROP_FRAG = `
        the noise field and drifting on the wind, lit like a snowfield from
        above: white where the sun is on it, blue in the hollows between the
        rolls. Anything of the range under that level is under the cloud. */
+    float covered = 0.0;
     if (uSea > 0.002) {
       vec2 sp = vReal.xz / 2600.0 + uSeaDrift;
       float roll = texture2D(uNoise, sp).r * 0.65 + texture2D(uNoise, sp * 3.1 + 0.37).g * 0.35;
@@ -559,7 +561,8 @@ const BACKDROP_FRAG = `
         float sunOn = max(0.0, dot(cn, uSunDir) + 0.25) / 1.25;
         vec3 cloudLight = uSkyFill * (0.75 + 0.25 * cn.y) + uKeyLight * sunOn * 1.15;
         vec3 cloud = vec3(0.95, 0.96, 0.98) * cloudLight * 0.3183099;
-        c = mix(c, cloud, under * uSea);
+        covered = under * uSea;
+        c = mix(c, cloud, covered);
       }
     }
 
@@ -572,6 +575,34 @@ const BACKDROP_FRAG = `
     float thick = exp(-max(0.0, vReal.y + 900.0) / 1800.0) * 0.75 + 0.25;
     float through = exp(-vDist * thick / uClarity);
     c = mix(air, c, through);
+
+#ifndef SKY_PROBE
+    /* Villages. After dark the valley floors have people in them: a window or
+       a street lamp to a plot, in clusters where the slow field is high and
+       the ground is low and gentle. A light is a point, so it is measured in
+       pixels, through the ground's own slant to the eye. Not in the sky probe,
+       whose few pixels would hand the fog a lamp the size of a hill. */
+    vec2 plot = vReal.xz / 75.0;
+    vec2 px = dFdx(plot), py = dFdy(plot);
+    if (uLights > 0.0) {
+      vec2 id = floor(plot);
+      vec2 where = (id + 0.5) * 75.0;
+      float town = smoothstep(0.56, 0.70, texture2D(uNoise, where / 9000.0 + 0.21).g)
+        * smoothstep(-260.0, -420.0, vReal.y) * smoothstep(0.80, 0.92, n.y);
+      vec2 h = detailOffset(id);
+      // Thick in the middle of a village, and thin where its lanes run out
+      float homes = texture2D(uNoise, where / 1300.0 + 0.63).r;
+      if (town * smoothstep(0.38, 0.72, homes) * 0.8 > h.x) {
+        vec2 d = fract(plot) - (0.15 + 0.7 * detailOffset(id + 57.0));
+        float det = px.x * py.y - px.y * py.x;
+        vec2 p = vec2(d.x * py.y - d.y * py.x, d.y * px.x - d.x * px.y)
+          / (abs(det) < 1e-7 ? 1e-7 : det);
+        vec3 lamp = mix(vec3(1.0, 0.56, 0.22), vec3(1.0, 0.86, 0.62), h.y);
+        c += lamp * (0.25 + 2.0 * h.y * h.y * h.y) * exp(-dot(p, p) * 0.9)
+          * uLights * sqrt(through) * (1.0 - covered);
+      }
+    }
+#endif
 
     /* The air in the valleys: denser low down, so the valley floors are
        hazed more than the slopes over them, and the range stands up out of
@@ -625,6 +656,7 @@ export function createBackdrop(THREE, { sunDir, noise, rockDetail }) {
     uSeaDrift: { value: new THREE.Vector2() },
     uShear: { value: 0 },
     uWhiteout: { value: 0 },
+    uLights: { value: 0 },
     uNoise: { value: noise },
     uRockDetail: rockDetail,
     uShape: { value: null },
