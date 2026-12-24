@@ -77,6 +77,16 @@ check('modifications do what they say', () => {
   s.bullets.push(round(p.x, p.y - 120)); run(s, STEP); assert.equal(s.bullets.length, 0, 'point defence');
   p.shield = 0; p.hurt = 0; hurtPlayer(s, p, 9999); assert(p.alive && p.hull > 0); p.guard = 0; p.hurt = 0; p.shield = 0; hurtPlayer(s, p, 9999); assert(!p.alive);
 });
+check('missile rack, mirror shield and shock drive strike back', () => {
+  const s = arena(), p = s.players[0]; s.perks = { rack: 1, mirror: 2, wake: 3 };
+  run(s, STEP, { fire: true }); assert.equal(s.bullets.filter(b => b.kind === 'seeker').length, 2);
+  run(s, 1, { fire: true }); assert(s.bullets.filter(b => b.kind === 'seeker').length <= 2, 'the rack reloads between pairs');
+  s.bullets = []; hurtPlayer(s, p, 5); assert.equal(s.bullets.filter(b => b.homing > 0).length, 2);
+  s.bullets = []; p.shield = 0; p.hurt = 0; hurtPlayer(s, p, 5); assert.equal(s.bullets.length, 0, 'a bare hull reflects nothing');
+  const e = spawnEnemy(s, 2, p.x + 90, p.y - 200); e.noFire = true; e.speed = 0; const hp = e.hp;
+  for (let i = 0; i < 20; i++) { e.x = p.x + 90; e.y = p.y; s.bullets = []; update(s, STEP, [{ dash: i === 0, y: -1 }]); }
+  assert(e.hp < hp);
+});
 check('every primary fires at every power level and can destroy a ship', () => {
   for (const weapon of PRIMARIES) for (let power = 0; power <= MAX_POWER; power++) {
     const s = arena(), p = s.players[0]; s.primary = weapon.id; p.power = power;

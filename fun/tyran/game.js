@@ -965,7 +965,8 @@ function processEvents() {
     if (e.type === 'nova') {
       for (const prop of environmentHit(e.x, e.y, 320, 420, state.scroll)) applyGroundReward(state, prop, 1.2);
     }
-    if (e.type === 'boss') announce('Warning · heavy signature', 'Guardian incoming', 'Break through its armor. Watch for changing attack patterns.', 3);
+    if (e.type === 'boss') announce('Warning · guardian', `${environment(state.level).bossName} incoming`, 'Break through its armor. Watch for changing attack patterns.', 3);
+    if (e.type === 'explosion' && e.boss && e.value) announce('Guardian down', `${environment(state.level).bossName} destroyed`, `+${number(e.value)} score`, 2.6);
     if (e.type === 'signature-warning') announce('Guardian charging', e.name, e.advice, SIGNATURE_WARNING + .9, true);
     if (e.type === 'strike-warning' && e.first) announce('Hazard', e.name, 'Leave the marked circles. Enemies inside them are hit too.', 2.2, true);
     if (e.type === 'overdrive-ready') announce('Overdrive', matchMedia('(any-pointer: coarse)').matches ? 'Overdrive ready' : 'Overdrive ready · press R', '', 1.8, true);

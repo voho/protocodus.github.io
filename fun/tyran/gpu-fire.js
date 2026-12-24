@@ -36,9 +36,11 @@ void main(){
  // The cloud tears open from thin places as it cools.
  float density=smoothstep(.02,.30,body-t*t*(.35+.9*curl)),haze=smoothstep(.0,.55,body+.12-t*t*.45*curl);
  if(max(density,haze)<=.003)discard;
- float heat=body*.95+(curl-.5)*1.25+.40-t*(1.75-vShape.z*.25);
+ // Fine folds keep a guardian-sized cloud from reading as one flat sheet.
+ float fold=texture(uNoise,p*1.3/grown+seed.yx+warp*.6-out_*t*.16).w-.5;
+ float heat=body*.95+(curl-.5)*1.25+fold*1.05+.40-t*(1.75-vShape.z*.25);
  vec3 ember=vec3(.62,.13,.02),flame=vec3(1.45,.66,.10),core=vec3(2.5,2.1,1.05);
- vec3 fire=mix(mix(ember,flame,smoothstep(.20,.70,heat)),core,smoothstep(.80,1.55,heat))*smoothstep(.0,.36,heat);
+ vec3 fire=mix(mix(ember,flame,smoothstep(.20,.70,heat)),core,smoothstep(.80,1.55,heat))*smoothstep(.0,.36,heat)*(.78+fold*1.1);
  // Weapon blasts keep the ramp's brightness but burn in the weapon's colour.
  float peak=max(fire.r,max(fire.g,fire.b)),tinted=1.-min(vTint.r,min(vTint.g,vTint.b));
  fire=mix(fire,vTint*peak+max(peak-1.4,0.)*.5,tinted)*vShape.w;
