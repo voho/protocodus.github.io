@@ -738,7 +738,7 @@ const FLORA_LOOKS = {
   straw: ['#9c7646', 0.1], strawDark: ['#6c5232', 0.1], seed: ['#56412d', 0.3],
   stalk: ['#6e5640', 0.7], bract: ['#ddd6c2', 0.12], disc: ['#a8813f', 0.35],
   leaf: ['#2e4829', 0.4], leafRust: ['#7a4a2a', 0.4], twig: ['#5a4636', 1.0],
-  twigGreen: ['#4c7a2c', 0.15], juniper: ['#2b4434', 0.9], snowcap: ['#d6e3f4', 0],
+  twigGreen: ['#59552f', 0.15], juniper: ['#2b4434', 0.9], snowcap: ['#d6e3f4', 0],
   // stone owns most of itself: the flora grain reads as rock, and its tops hold snow
   stone: ['#7a7570', 0.8],
 };

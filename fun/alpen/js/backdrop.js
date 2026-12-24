@@ -464,9 +464,17 @@ const BACKDROP_FRAG = `
     if (chuteSeen > 0.0 && cover.g > 0.02) {
       vec2 lines = textureGrad(uNoise, chuteXY, chuteXYdx, chuteXYdy).rg * faceWeight.x
         + textureGrad(uNoise, chuteZY, chuteZYdx, chuteZYdy).rg * faceWeight.y;
-      wob += (lines.r - 0.5) * 0.7 * chuteSeen;
-      float often = 0.60 + (slow.b - 0.5) * 0.7;
-      chute = smoothstep(often - 0.06, often + 0.07, lines.g) * chuteSeen;
+      wob += (lines.r - 0.5) * 0.45 * chuteSeen;
+      /* One field has one spacing, and a whole valley side of it was a
+         barcode. A broader read decides which stretches slide at all and
+         how wide, so tracks come in twos and threes with forest between. */
+      vec2 broad = textureGrad(uNoise, chuteXY * 0.31 + 0.27,
+          chuteXYdx * 0.31, chuteXYdy * 0.31).rb * faceWeight.x
+        + textureGrad(uNoise, chuteZY * 0.31 + 0.27,
+          chuteZYdx * 0.31, chuteZYdy * 0.31).rb * faceWeight.y;
+      float often = 0.70 - (broad.x - 0.5) * 1.3 + (fast.r - 0.5) * 0.12;
+      chute = smoothstep(often - 0.09, often + 0.09, lines.g) * chuteSeen
+        * (0.55 + 0.45 * smoothstep(0.35, 0.65, broad.y));
       fold = (lines.r - 0.5) * chuteSeen;
     }
     float snow = smoothstep(0.18, 0.82, cover.r + wob + snowPocket);
@@ -506,7 +514,7 @@ const BACKDROP_FRAG = `
        distance where nothing finer survives. */
     vec3 forestColor = mix(needleTint, uSnow * vec3(0.50, 0.66, 0.92),
       (0.04 + 0.10 * (1.0 - crowns)) * mix(0.40, 1.45, standOpen))
-      * mix(0.62, 1.30, stand) * (1.0 + 3.0 * fold);
+      * mix(0.62, 1.30, stand) * (1.0 + 2.0 * fold);
     vec3 albedo = uSnow * snow + forestColor * forest + uIce * ice + rockColor * rock;
 
     // and the strata tilt the light on the rock
