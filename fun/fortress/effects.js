@@ -1,6 +1,7 @@
 // Effects run in world coordinates. They consume physics events without changing trajectories or collisions.
 const TAU = Math.PI * 2;
 const MAX_PARTICLES = 640;
+const HALO_REDUCTION = 4;
 const FLAME_STEPS = 51;
 const FLAME_COLUMNS = 17;
 const FLAME_SWAY = 0.56;
@@ -177,25 +178,26 @@ function plumeAtlas() {
         raster.data.set([...magicFire(glowing), 240 * billow], arcane);
       }
   ctx.putImageData(raster, 0, 0);
-  // The same heads, cooled to soot. Lit from the upper left like the painted art.
-  function smoke([r, g, b]) {
+  // Soot is a heap of soft round heads, the outer ones laid down first. Each is
+  // lit from the upper left like the painted art.
+  function smoke(tone) {
     const sheet = document.createElement('canvas');
     sheet.width = canvas.width;
     sheet.height = h;
     const c = sheet.getContext('2d');
-    const cooled = c.createImageData(sheet.width, h);
-    for (let i = 0; i < cooled.data.length; i += 4) {
-      const alpha = raster.data[i + h * canvas.width * 4 + 3];
-      if (!alpha) continue;
-      const x = (i / 4) % sheet.width, y = Math.floor(i / 4 / sheet.width);
-      const heat = raster.data[i + h * canvas.width * 4 + 1] / 255;
-      const light = 0.5 + heat * 0.72 + 0.2 * (1 - (x % w) / w) - 0.22 * (y / h);
-      cooled.data[i] = r * light;
-      cooled.data[i + 1] = g * light;
-      cooled.data[i + 2] = b * light;
-      cooled.data[i + 3] = alpha * 0.86;
-    }
-    c.putImageData(cooled, 0, 0);
+    const heads = 40;
+    for (let k = 0; k < variants; k++)
+      for (let i = 0; i < heads; i++) {
+        const chance = values[k * 131 + i], out = (1 - i / heads) ** 0.6;
+        const angle = i * 2.4 + k + chance;
+        const x = w * (k + 0.5 + Math.cos(angle) * out * 0.28), y = h * (0.5 + Math.sin(angle) * out * 0.3);
+        const radius = w * (0.1 + 0.07 * (1 - out) + 0.05 * chance);
+        const shade = c.createRadialGradient(x - radius * 0.36, y - radius * 0.42, 0, x, y, radius);
+        for (const [at, light, alpha] of [[0, 1.95, 0.46], [0.4, 1.3, 0.38], [0.72, 0.78, 0.2], [1, 0.7, 0]])
+          shade.addColorStop(at, `rgba(${tone.map((v) => Math.round(v * light))},${alpha})`);
+        c.fillStyle = shade;
+        c.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+      }
     return sheet;
   }
   return { canvas, w, h, variants, smoke };
@@ -985,18 +987,45 @@ export function createEffects() {
     return glows;
   }
 
+  // A burning fort has a hundred halos on top of one another. Screens can be
+  // stacked in any order, so they first meet on a small layer, and the large
+  // picture is blended only once.
+  const halos = document.createElement('canvas'), haloLight = halos.getContext('2d');
+  function drawHalos(ctx, front, intensity) {
+    let left = visibleRight, right = visibleLeft, top = visibleBottom, bottom = visibleTop;
+    for (let i = 0; i < lightCount; i++) {
+      const { x, y, radius } = lightPoints[i];
+      if (!visible(x, y, radius)) continue;
+      left = Math.min(left, x - radius); right = Math.max(right, x + radius);
+      top = Math.min(top, y - radius); bottom = Math.max(bottom, y + radius);
+    }
+    left = Math.max(left, visibleLeft); right = Math.min(right, visibleRight);
+    top = Math.max(top, visibleTop); bottom = Math.min(bottom, visibleBottom);
+    if (left >= right || top >= bottom) return;
+    const w = Math.ceil(ctx.canvas.width / HALO_REDUCTION), h = Math.ceil(ctx.canvas.height / HALO_REDUCTION);
+    if (halos.width !== w || halos.height !== h) { halos.width = w; halos.height = h; }
+    const scale = Math.min(w / (right - left), h / (bottom - top), ctx.getTransform().a / HALO_REDUCTION);
+    haloLight.setTransform(1, 0, 0, 1, 0, 0);
+    haloLight.globalCompositeOperation = 'copy';
+    haloLight.fillStyle = 'transparent';
+    haloLight.fillRect(0, 0, w, h);
+    haloLight.globalCompositeOperation = 'screen';
+    haloLight.setTransform(scale, 0, 0, scale, -left * scale, -top * scale);
+    for (let i = 0; i < lightCount; i++) {
+      const entry = lightPoints[i];
+      if (!visible(entry.x, entry.y, entry.radius)) continue;
+      haloLight.globalAlpha = intensity * entry.intensity;
+      glow(haloLight, front ? firelight : entry.image, entry.x, entry.y, entry.radius);
+    }
+    ctx.globalAlpha = 1;
+    ctx.drawImage(halos, 0, 0, (right - left) * scale, (bottom - top) * scale, left, top, right - left, bottom - top);
+  }
+
   function lights(ctx, front) {
     ctx.save();
     ctx.globalCompositeOperation = 'screen';
     const exposure = phases[phase] ?? phases.day;
-    const intensity = front ? 0.27 * exposure : 1;
-    for (let i = 0; i < lightCount; i++) {
-      const entry = lightPoints[i];
-      if (visible(entry.x, entry.y, entry.radius)) {
-        ctx.globalAlpha = intensity * entry.intensity;
-        glow(ctx, front ? firelight : entry.image, entry.x, entry.y, entry.radius);
-      }
-    }
+    drawHalos(ctx, front, front ? 0.27 * exposure : 1);
     for (const light of flashes) {
       if (light.end < time || !visible(light.x, light.y, light.radius * 1.5)) continue;
       const age = (time - light.start) / (light.end - light.start);
