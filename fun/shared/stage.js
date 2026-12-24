@@ -437,6 +437,33 @@ export function createStage(canvas, { theme, exposure = 1.1, onPoke }) {
     return { dispose() { stop(); scene.remove(bursts.mesh); stage.afterRender(() => { bursts.mesh.geometry.dispose(); bursts.mesh.material.dispose(); }); } };
   }
 
+  /* Fireworks round the board, for a board solved at night. */
+  const rockets = [];
+  let sky = null;
+  function fireworks(colours) {
+    if (!sky) {
+      sky = createBursts(scene, { max: 500, additive: true });
+      stage.onFrame((dt, t) => {
+        while (rockets.length && t >= rockets[0].at) {
+          const { origin, colour } = rockets.shift(), of = { origin, direction: new THREE.Vector3(0, 1, 0), spread: Math.PI, spinRate: 3, airDrag: 2.6 };
+          sky.burst({ ...of, count: 56, colours: [colour], speed: [3.4 * unit, 4.2 * unit], gravityPull: 1.2, lifespan: [0.7, 1.3], size: [0.27 * unit, 0] });
+          sky.burst({ ...of, count: 14, colours: ['#ffffff'], speed: [1.2 * unit, 2 * unit], gravityPull: 0.8, lifespan: [0.5, 0.9], size: [0.2 * unit, 0] });
+          stage.pulse(origin, colour, 0.8);
+        }
+        sky.update(dt);
+        if (rockets.length || sky.alive) stage.wake(0.3);
+      });
+    }
+    for (let i = 0; i < 7; i++) {
+      // By turns left, right and behind, never in front of the board.
+      const side = [-1, 1, 0][i % 3];
+      rockets.push({
+        at: time + 0.25 + i * 0.34, colour: colours[i % colours.length],
+        origin: new THREE.Vector3(side * (halfW + (0.6 + Math.random()) * unit), 1.6 * unit, side ? (Math.random() - 0.5) * 2 * halfD : -halfD - 0.8 * unit),
+      });
+    }
+  }
+
   const raycaster = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
   const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -502,7 +529,7 @@ export function createStage(canvas, { theme, exposure = 1.1, onPoke }) {
       if (reduced) return;
       if (point) buddy.look(point.x, point.z);
       if (mood === 'cheer') buddy.cheer();
-      else if (mood === 'party') buddy.cheer(6);
+      else if (mood === 'party') { buddy.cheer(6); if (dressed.hour === 2) fireworks(dressed.palette); }
       else if (mood === 'frown') buddy.frown();
       stage.wake();
     },

@@ -385,6 +385,13 @@ export function createSound(storageKey) {
       [0, 2, 4].forEach((step) => strike(note(step + 5), { gain: 0.24, at: 0.66, wet: 0.9 }));
       slide({ from: 140, to: 50, duration: 0.35, gain: 0.5, at: 0.62 });
       hiss({ duration: 1.1, gain: 0.07, filter: 5000, sweep: 9000, type: 'highpass', at: 0.6, wet: 0.5 });
+      // Fireworks at night: a whistle up, a thud and a crackle, in time with stage.js.
+      if (calm === CALM[2]) for (let i = 0; i < 7; i++) {
+        const at = 0.25 + i * 0.34;
+        slide({ from: 700, to: 1900 + i * 90, duration: 0.2, gain: 0.03, at: at - 0.2, wet: 0.4 });
+        slide({ from: 120, to: 40, duration: 0.22, gain: 0.22, at, wet: 0.3 });
+        hiss({ duration: 0.45, gain: 0.05, filter: 2600, sweep: 7000, type: 'bandpass', at: at + 0.03, wet: 0.5 });
+      }
       // A last glitter of high notes as the confetti falls.
       [10, 12, 14, 12, 14].forEach((step, i) => strike(note(step), { gain: 0.08, at: 0.95 + i * 0.08, wet: 0.9, pan: i % 2 ? 0.6 : -0.6 }));
     }, [30, 50, 30, 50, 70]),

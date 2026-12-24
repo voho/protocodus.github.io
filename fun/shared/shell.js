@@ -301,8 +301,9 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo,
     /* Keep an unfinished board; null forgets it. */
     keep(state) { if (!rush && !rushAgain) store('kept', state ? JSON.stringify({ hash: location.hash, elapsed: Math.round(now()), hints, state }) : ''); },
     fresh: (nextDifficulty = difficulty) => load(nextDifficulty, randomSeed()),
-    /* How long to enjoy a solved board before the next thing happens. */
-    get pause() { return rush ? 700 : 1600; },
+    /* How long to enjoy a solved board before the next thing happens; at
+       night there are fireworks. */
+    get pause() { return rush ? 700 : level && hourOf(level.index) === 2 && !reduced ? 2800 : 1600; },
     begin() {
       if (own?.building) return;
       dropHand();

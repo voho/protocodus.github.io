@@ -219,7 +219,7 @@ progress::-moz-progress-bar { border-radius: 8px; background: linear-gradient(90
 .win-card { padding-top: 172px; background: linear-gradient(transparent 90px, rgba(18, 22, 30, 0.75) 160px, #12161e 215px), var(--view) top center / 100% auto no-repeat #12161e; }
 /* Held sideways there is no room above, so it looks in from the side. */
 @media (max-height: 640px) and (min-width: 540px) {
-  .win-card { width: min(92vw, 640px); padding: 16px 22px 18px 250px; background: linear-gradient(90deg, transparent 150px, #12161e 235px), var(--view) -120px center / auto 100% no-repeat #12161e; }
+  .win-card { width: min(92vw, 640px); padding: 16px 22px 18px 250px; background: linear-gradient(90deg, transparent 150px, #12161e 235px), var(--view) -180px center / auto 100% no-repeat #12161e; }
   .win-card .win-time { margin-top: 6px; font-size: 2.6rem; }
   .win-card .win-stars { margin-top: 8px; }
   .win-card .card-actions { margin-top: 12px; }
