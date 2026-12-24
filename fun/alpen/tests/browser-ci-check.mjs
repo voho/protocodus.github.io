@@ -644,6 +644,12 @@ try {
         await page.route(/\/fun\/alpen\/js\/(config|terrain|backdrop)\.js$/, async route => {
           const file = new URL(route.request().url()).pathname.split('/').pop();
           let body = baseline ? await readFile(process.env.ALPEN_DETAIL_BASE + '/' + file, 'utf8') : await (await route.fetch()).text();
+          // The baseline's hill is from before the halfpipes; the rest of the game asks after them.
+          if (baseline && file === 'terrain.js') {
+            body += '\nexport const PIPE_LIP = 0; export const pipesIn = (a, b, out = []) => { out.length = 0; return out; }; export const pipeAt = () => null;\n';
+          }
+          // …and no village lights in its valleys, whose switch the sky throws
+          if (baseline && file === 'backdrop.js') body = body.replace('uWhiteout: { value: 0 },', '$& uLights: { value: 0 },');
           if (file === 'config.js') {
             assert.equal(body.split('minScale: 0.55').length, 2, 'fixed art quality anchor');
             body = body.replace('minScale: 0.55', 'minScale: 1.0');
