@@ -4,6 +4,7 @@
    There is no full-window bitmap repaint or blur over the moving playfield. */
 import { gradeAt } from './terrain.js';
 import { RIDER, SCORE } from './config.js';
+import { progressText } from './goals.js';
 
 export const HUD_WIDTH = 640;
 export const HUD_HEIGHT = 360;
@@ -27,6 +28,7 @@ const QUEUE_MAX = 4;
    rides the kicker line above them for this long instead of replacing them. */
 const FLASH_HOLD = 1.3;
 const HINT_SECONDS = 7;
+const GOAL_SECONDS = 3.2;   // a goal that moved is shown this long
 const AUDIO_UNLOCK_DELAY = 0.75;
 const GRAB_RELEASE_LEAD = 0.65;
 const fmt = new Intl.NumberFormat('en-US');
@@ -62,6 +64,7 @@ export function createHud(root) {
       </div>
       <div class="ride-alert" data-hud="alert" hidden><p><span>Avalanche</span> <strong data-hud="alert-gap"></strong></p><i class="meter"><i data-hud="alert-fill"></i></i></div>
       <div class="ride-charge" data-hud="charge" hidden><p data-hud="charge-label">Load the legs</p><i class="meter"><i data-hud="charge-fill"></i></i></div>
+      <div class="ride-goals" data-hud="goals" hidden></div>
       <div class="ride-guide" data-hud="guide" hidden></div>
       <p class="ride-hint" data-hud="hint"><span data-input-help="keyboard"><kbd>A</kbd> <kbd>D</kbd> carve <span>·</span> Hold <kbd>Space</kbd>, release to jump</span><span data-input-help="gamepad"><kbd>Left stick</kbd> carve <span>·</span> Hold <kbd>A</kbd>, release to jump</span></p>
       <p class="ride-tools"><span class="desktop-pause"><span data-input-help="keyboard"><kbd>Esc</kbd> pause</span><span data-input-help="gamepad"><kbd>Start</kbd> pause</span></span><span data-hud="muted" hidden>Sound off</span><span data-hud="audio-unlock" hidden>Tap or press a key for sound</span></p>
@@ -84,6 +87,7 @@ export function createHud(root) {
   let bannerTimer = 0, bannerShown = 0, hintTime = 0, drawIn = 0, sayIn = 0;
   let audioWait = 0;
   const queue = [];
+  let goalsTimer = 0;
   let flashText = '', flashTone = '', flashTimer = 0;
   let bestPassed = false;
   let lastMode = '';
@@ -310,6 +314,7 @@ export function createHud(root) {
     const showGuide = Math.abs(offset) > 0.9 || (g.weather.storm > 0.45 && Math.abs(offset) > 0.4);
     hidden('guide', !showGuide);
     if (showGuide) text('guide', offset > 0 ? '← Back to the piste' : 'Back to the piste →');
+    hidden('goals', goalsTimer <= 0);
     hidden('hint', hintTime >= HINT_SECONDS);
     if (g.mode === 'paused') {
       if (menuScore) menuScore.textContent = fmt.format(Math.round(g.score));
@@ -344,6 +349,7 @@ export function createHud(root) {
     }
     if (playing) {
       hintTime += dt;
+      goalsTimer -= dt;
       shownScore += (g.score - shownScore) * Math.min(1, dt * 8);
       if (Math.abs(g.score - shownScore) < 1) shownScore = g.score;
     }
@@ -470,6 +476,22 @@ export function createHud(root) {
     drawIn = 0;
   }
 
+  // Which goals to show, in the lower corner, and for how long
+  function showGoals(goals, list, seconds = GOAL_SECONDS) {
+    if (!list.length) return;
+    fields.goals.replaceChildren(...list.map((g) => {
+      const value = goals.progress(g);
+      const row = document.createElement('div');
+      row.innerHTML = '<p><span></span><span></span></p><i class="meter"><i></i></i>';
+      row.firstChild.firstChild.textContent = g.text;
+      row.firstChild.lastChild.textContent = progressText(g, value);
+      row.lastChild.firstChild.style.transform = `scaleX(${value / g.need})`;
+      return row;
+    }));
+    goalsTimer = seconds;
+    drawIn = 0;
+  }
+
   function setMuted(value) {
     hidden('muted', !value);
   }
@@ -499,5 +521,5 @@ export function createHud(root) {
     if (last) draw(last);
   }
 
-  return { update, banner, clearBanner, beginFlight, setMuted, setInputDevice, menu, resetScore, setSize, canvas };
+  return { update, banner, clearBanner, beginFlight, showGoals, setMuted, setInputDevice, menu, resetScore, setSize, canvas };
 }

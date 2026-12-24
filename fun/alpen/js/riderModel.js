@@ -3921,8 +3921,34 @@ export function createRiderModel(THREE, shading) {
     for (const old of retired) old.dispose();
     geo.kit.deck.dispose();
     modelled = true;
+    if (kit) wear(kit);
   }
   let modelled = false;
+
+  /* Another kit: the palette's own colours, exchanged in the vertex colours
+     of every garment. `base` keeps what the geometry was built in. */
+  const inks = [['shell', SHELL], ['shellDark', SHELL_DARK], ['trim', MINT],
+    ['trouser', DENIM], ['trouser', '#24324c'], ['trouser', '#25344d']];
+  let kit = null;
+  function wear(next) {
+    kit = next;
+    const from = inks.map(([, c]) => new THREE.Color(c));
+    const to = inks.map(([role, c]) => new THREE.Color(kit[role] || c));
+    const seen = new Set();
+    root.traverse((node) => {
+      const colour = node.geometry?.attributes.color;
+      if (!colour || seen.has(colour)) return;
+      seen.add(colour);
+      const base = colour.userData ||= {};
+      base.colours ||= colour.array.slice();
+      for (let i = 0; i < colour.array.length; i += 3) {
+        const k = from.findIndex((c) => Math.abs(base.colours[i] - c.r) < 2e-3
+          && Math.abs(base.colours[i + 1] - c.g) < 2e-3 && Math.abs(base.colours[i + 2] - c.b) < 2e-3);
+        if (k >= 0) to[k].toArray(colour.array, i);
+      }
+      colour.needsUpdate = true;
+    });
+  }
 
   function reset() {
     seen = false;
@@ -3950,6 +3976,7 @@ export function createRiderModel(THREE, shading) {
     update,
     reset,
     adopt,
+    wear,
     get modelled() { return modelled; },
     rearBoot,
     headlamp,

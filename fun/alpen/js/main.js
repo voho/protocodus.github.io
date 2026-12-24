@@ -36,6 +36,7 @@ import {
 } from './particles.js';
 import { createTrail } from './trail.js';
 import { createHuts } from './huts.js';
+import { createGoals, createGoalsPanel, KITS } from './goals.js';
 import { createAvalanche } from './avalanche.js';
 import { createBigAir } from './bigair.js';
 import { createRails, RAIL_STEEL, RAIL_LOG } from './rails.js';
@@ -454,6 +455,8 @@ const avalanche = createAvalanche(THREE, shading, {
     feedFlow(game, SCORE.flowAvalanche);
     syncCombo();
     audio.avalancheEscaped();
+    goal('escape');
+    if (s.closest < 15) goal('nerve');
     input.rumble(0.4, 0.4, 300);
   },
   buried() {
@@ -479,6 +482,29 @@ const touchMute = pad.querySelector('[data-action="mute"]');
 const controllerNotice = curtain.querySelector('[data-controller-disconnected]');
 const curtainPointers = new Map();
 let curtainRelease = null;
+
+let goalStore = null;
+try { goalStore = window.localStorage; } catch { /* storage can be refused outright */ }
+const goals = createGoals(goalStore);
+const goalsPanel = createGoalsPanel(curtain.querySelector('[data-goals]'), goals, (kit) => {
+  model.wear(kit);
+  pausedRendered = false;   // the paused frame is a still, and he is in it
+});
+model.wear(goals.kit);
+
+/* Something a goal might be counting. */
+function goal(on, value = 1) {
+  if (game.mode !== 'playing') return;
+  const before = goals.count;
+  const finished = goals.report(on, value);
+  if (!finished) return;
+  for (const g of finished) hud.banner(g.text, 0, 'near', { kicker: 'Goal done' });
+  const kit = KITS.find((k) => k.after > before && k.after <= goals.count);
+  if (kit) hud.banner(`${kit.name} outfit`, 0, 'near', { kicker: 'Unlocked · wear it from the pause screen', hold: 3 });
+  audio.goal();
+  hud.showGoals(goals, goals.open());
+  goals.save();
+}
 
 /* ==========================================================================
    Game state
@@ -674,6 +700,8 @@ function pause() {
   // A key still held then begins charging again through the normal riding step.
   cancelJump();
   persistBest(true);
+  goals.save();
+  goalsPanel.refresh();
 }
 
 let lastPassedGate = null;
@@ -727,6 +755,7 @@ function restart(fullReset = false) {
   // Where the run resumes is not news; only crossing into the next one is.
   game.chapter = chapterNameAt(rider.pos.z);
   chapterCheck = 0;
+  goalMetres = rider.distance;
   chase.reset();
   retro.clearCrash();
   spray.clear();
@@ -740,6 +769,7 @@ function restart(fullReset = false) {
   model.reset();
   shading.reset();
   hud.resetScore();
+  hud.showGoals(goals, goals.open(), 7);
   /* The course below the checkpoint is unridden again. Without this the gates
      the rider had already reached — taken, or missed, which counts the same —
      stayed marked, so the replay scored nothing for them, their light on the
@@ -974,7 +1004,7 @@ function persistBest(force = false) {
   } catch { /* Keep the pending record for a later pause or save attempt. */ }
 }
 
-window.addEventListener('pagehide', () => persistBest(true));
+window.addEventListener('pagehide', () => { persistBest(true); goals.save(); });
 
 function award(points, name, tone, opts = null) {
   game.score += points;
@@ -1010,6 +1040,17 @@ function earnMilestone(kind, points) {
   else game.pendingMilestones.push({ kind, points });
 }
 
+let goalMetres = 0;   // how much of `rider.distance` the goals have been told
+
+function reportLanding(s) {
+  if (s.halfTurns || s.flipTurns || s.grabTime > RIDER.grabHold[0]) goal('trick');
+  if (s.halfTurns) goal('spin', s.halfTurns * 180);
+  if (s.flipTurns) goal('flip');
+  if (s.flipTurns && s.halfTurns >= 2) goal('cork');
+  if (s.grabTime > RIDER.grabHold[0]) goal('grab');
+  if (s.flown) goal('flown', s.flown);
+}
+
 function scoreLanding(s) {
   if (!s.judged || s.verdict === BAIL) return;
   // The same numbers the banner shows, so a landed 540 is always paid as a
@@ -1017,6 +1058,7 @@ function scoreLanding(s) {
   // The sum itself, and the factors that shaped it, are `scoreTrick`'s.
   const trick = scoreTrick(s);
   const name = trickName(s, s.verdict);
+  if (s.verdict === CLEAN || trick.points >= SCORE.minTrickScore) reportLanding(s);
   if (!name || trick.points < SCORE.minTrickScore) {
     // A short attempt can cost speed without earning a named payout. Keep
     // its correction visible without awarding points or feeding flow.
@@ -1046,6 +1088,7 @@ function scoreLanding(s) {
     repeat < 1 ? `Repeat ×${repeat}` : '',
   ].filter(Boolean).join(' · ');
   award(pts, name, s.verdict === SKETCHY ? 'warn' : '', kicker ? { kicker } : null);
+  goal('grabKinds', game.discoveredGrabs.size);
   /* The trick is what fills the meter now, and it fills it by how good the
      trick was rather than by the fact that one happened. A tidy 180 nudges
      it; a switch cork 900 held to the snow is most of a bar. The multiplier
@@ -1112,6 +1155,7 @@ rider.on('launch', (vy) => {
 rider.on('perfectPop', () => {
   if (game.mode !== 'playing') return;
   hud.banner('PERFECT POP', 0, 'near');
+  goal('pop');
   audio.perfectPop();
   input.rumble(0.35, 0.12, 90);
 });
@@ -1170,6 +1214,11 @@ rider.on('grind', (g) => {
   audio.railOff(g.rail.kind);
   const { points, factors } = scoreGrind(g);
   if (!points) return;
+  goal('rail');
+  goal('railMetres', g.metres);
+  goal('across', g.across / g.time * g.metres);
+  if (g.full) goal('wholeRail');
+  if (g.halfTurns) goal('railSpin');
   const name = grindName(g);
   const repeat = repeatShare(game.recentTricks, name);
   const kicker = [
@@ -1270,6 +1319,7 @@ function syncCombo() {
   if (want > game.combo) {
     game.combo = want;
     audio.combo(game.combo);
+    goal('combo', want);
   } else {
     game.combo = want;
   }
@@ -1374,6 +1424,8 @@ function checkGates() {
     }
     game.gateRun = Math.min(SCORE.gateRunMax, game.gateRun + 1);
     const pts = SCORE.gate * game.gateRun * game.combo;
+    goal('gate');
+    goal('line', game.gateRun);
     award(pts, game.gateRun > 1 ? `GATE ×${game.gateRun}` : 'GATE', 'near');
     /* Taking the line is riding well, so it pays the meter — scaled by the
        run, because the fifth gate in a row is the one that was hard. It does
@@ -1780,6 +1832,7 @@ const onWildlifeNear = (x, z, kind) => {
 const onCocoa = () => {
   if (game.mode !== 'playing') return;
   award(SCORE.cocoa * game.combo, 'COCOA STOP', 'near');
+  goal('cocoa');
   // A stop at the hut is a rest, and it hands back a chunk of meter.
   feedFlow(game, 0.22);
   syncCombo();
@@ -2010,6 +2063,10 @@ function frame(now) {
       // notice to the tumble, without a queue of places already passed.
       if (chapterCheck <= 0 && (rider.state === 'ride' || rider.state === 'air')) {
         chapterCheck = 0.5;
+        goal('metres', Math.max(0, rider.distance - goalMetres));
+        goalMetres = rider.distance;
+        goal('speed', game.topSpeedKmh);
+        goal('score', game.score);
         const chapter = chapterNameAt(rider.pos.z);
         if (chapter !== game.chapter) {
           game.chapter = chapter;

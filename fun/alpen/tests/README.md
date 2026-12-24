@@ -13,6 +13,10 @@ node tests/controller-menu-check.mjs
 node tests/npc-collision-check.mjs
 node tests/flow-check.mjs
 node tests/side-hit-shape-check.mjs
+node tests/rail-check.mjs
+node tests/bigair-check.mjs
+node tests/avalanche-check.mjs
+node tests/goals-check.mjs
 node tests/terrain-shadow-check.mjs
 node tests/terrain-worker-check.mjs
 node tests/models-check.mjs
@@ -30,6 +34,12 @@ node tests/audio-check.mjs
 These cover jump charge and timing, ballistic flight, trick landing assistance,
 input pulses, camera tracking, terrain continuity and determinism, shadow seams,
 model geometry budgets, shadow refresh timing, and adaptive rendering recovery.
+The rail check rides every rail on three mountains from its mouth, holding
+nothing, and pins the boardslide, the press, the hop off and what they pay.
+The big-air check does the same for the built kickers: each has room to land
+the whole flight, and a straight air never bails. The avalanche check rides
+the slide's rules at four speeds: a steady line escapes, a tuck gains metres
+and a stop is buried. The goals check covers their sums, unlocks and saves.
 The pause-charge check runs the production pause and graphics-context recovery
 handlers with real input and physics. Releasing Jump during an interruption
 cannot spend an old charge or queued landing jump; a key held through resume

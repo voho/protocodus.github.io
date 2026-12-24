@@ -509,7 +509,7 @@ function feedbackFixture(record = 0) {
   const camera = new THREE.PerspectiveCamera(70, 16 / 9, .1, 2000);
   const context = vm.createContext({ rider, camera, game, RIDER, SCORE, comboFor, hud,
     CLEAN, SKETCHY, BAIL, trickName, butterName, TAU: Math.PI * 2,
-    scoreTrick, repeatShare, firstGrabShare, flowFromPoints, feedFlow, GRAB_DISCOVERY_BONUS,
+    goal() {}, scoreTrick, repeatShare, firstGrabShare, flowFromPoints, feedFlow, GRAB_DISCOVERY_BONUS,
     rearmProps: false, bestDirty: false, persistBest() {},
     audio: new Proxy({}, { get: (_, name) => (...args) => sounds.push({ name, args }) }),
     input: { rumble: (...args) => pulses.push(args) },
@@ -756,7 +756,7 @@ function milestoneFixture() {
     bootReady: true, contextLost: false, runStarted: true, controllerNotice: { hidden: true },
     showMuted: noop, trackRunStart: noop, hadStep: false,
     props: { ...resettable, gates: [], reopenGatesBelow: noop }, terrain: resettable,
-    trail: resettable, wildlife: resettable, huts: resettable, rails: resettable, bigAir: resettable, avalanche: resettable, mountainLife: resettable,
+    trail: resettable, wildlife: resettable, huts: resettable, rails: resettable, bigAir: resettable, goal() {}, goals: { open: () => [], save() {} }, goalsPanel: { refresh() {} }, goalMetres: 0, avalanche: resettable, mountainLife: resettable,
     model: resettable, shading: resettable,
   });
   context.input.calm = noop; context.chase.reset = noop; context.spray.clear = noop;
@@ -1134,7 +1134,7 @@ function recordFixture(storage, options = {}) {
     lastPassedGate: { x: 4, z: -153 }, hadStep: true, rearmProps: false, chapterCheck: 0,
     guideAt: () => 0, nearestCenter: () => 0, corridorHalfAt: () => 24, chapterNameAt: () => 'Piste',
     chase: resettable, spray: resettable, trail: resettable, wildlife: resettable,
-    huts: resettable, rails: resettable, bigAir: resettable, avalanche: resettable, mountainLife: resettable, model: resettable, shading: resettable,
+    huts: resettable, rails: resettable, bigAir: resettable, goal() {}, goals: { open: () => [], save() {} }, goalsPanel: { refresh() {} }, goalMetres: 0, avalanche: resettable, mountainLife: resettable, model: resettable, shading: resettable,
     props: { ...resettable, reopenGatesBelow: noop }, terrain: resettable,
   });
   recordHandlers.runInContext(context);

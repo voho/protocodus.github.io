@@ -780,6 +780,13 @@ export function createAudio() {
       }
     },
 
+    goal() {
+      for (const [f, at] of [[587.33, 0], [739.99, 0.1], [880, 0.2], [1174.66, 0.32]]) {
+        tone(f, f, 0.6, 0.11, 'triangle', at);
+        tone(f * 3, f * 3, 0.25, 0.012, 'sine', at);
+      }
+    },
+
     thud() {
       burst(0.18, 500, 0.16, 'lowpass', 160);
     },
