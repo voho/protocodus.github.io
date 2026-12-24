@@ -860,7 +860,10 @@ const DOME_FRAG = `
     float probeSky = smoothstep(0.0, 0.10, up);
     vec3 bottom = mix(uHaze, uHorizon, probeSky);
 #else
-    vec3 bottom = uHorizon;
+    /* Below eye level there is only the gap between the last of the ground
+       and the range's foot, and both of those are in the haze. Left as the
+       horizon it was a yellow slot in the valley at the golden hour. */
+    vec3 bottom = mix(uHaze, uHorizon, smoothstep(-0.03, 0.0, up));
 #endif
     /* The two stops are pulled a long way down the dome.
 
@@ -3300,7 +3303,9 @@ export function createSky(THREE) {
     /* A settled high keeps a few of them and an unsettled airmass many; the
        deck the front brings swallows them all. */
     clouds.update(time, (0.42 + 0.5 * clamp01(w.airmass ?? 1))
-      * (1 - ramp(w.storm, 0.16, 0.42)) * (1 - ramp(w.cloud, 0.35, 0.8)),
+      * (1 - ramp(w.storm, 0.16, 0.42)) * (1 - ramp(w.cloud, 0.35, 0.8))
+      // By starlight they are only holes in the stars
+      * (1 - 0.75 * ramp(w.night || 0, 0.3, 0.9)),
     { key, hemi, haze: atmosphere.haze, horizon: atmosphere.horizon, glow: atmosphere.glow });
     // The massif is lit by exactly this rig — see RELIEF_FRAG.
     relief.mat.uniforms.uKeyLight.value.copy(key.color).multiplyScalar(key.intensity);

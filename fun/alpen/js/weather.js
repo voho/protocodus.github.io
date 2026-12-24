@@ -146,14 +146,14 @@ const PHASES = [
   },
   {
     at: 0.66, name: 'GOLDEN HOUR',
-    zenith: '#263b70', mid: '#6d8eba', horizon: '#e9c997', haze: '#cbbda8',
+    zenith: '#263b70', mid: '#6d8eba', horizon: '#e9c997', haze: '#d0b9ae',
     key: '#ffc29a', glow: '#eda064', keyI: 5.0, hemiI: 1.20,
     elevation: 0.20, star: 0, moon: 0,
   },
   {
     at: 0.79, name: 'DUSK',
     zenith: '#20294d', mid: '#4b5d8c', horizon: '#ae857b', haze: '#747780',
-    key: '#ff9f94', glow: '#d67a6c', keyI: 3.5, hemiI: 1.12,
+    key: '#ffaea0', glow: '#d67a6c', keyI: 3.0, hemiI: 1.12,
     elevation: 0.035, star: 0.30, moon: 0.24,
   },
   /* And the other side of it. The haze here is the darkest in the table and

@@ -18,7 +18,7 @@ import { hash2 } from './noise.js';
 
 export const CUMULUS = new URL('../assets/textures/clouds/cumulus.webp', import.meta.url).href;
 
-const COUNT = 54;
+const COUNT = 96;
 const LEVEL = 2.5;             // kilometres over the eye to a cloud's foot
 const NEAR = 15;
 const FAR = 42;
@@ -47,7 +47,7 @@ const VERT = `
     vec3 up = cross(right, out_);
     float wide = aAt.z / aAt.y * 0.5;
     vec3 at = out_ + right * position.x * wide
-      + up * (position.y * 0.5 + 0.5 - ${FOOT.toFixed(2)}) * wide;
+      + up * (position.y * 0.5 + 0.5 - ${FOOT.toFixed(2)}) * wide * 0.74;
     float side = aLook.y;
     vec2 q = vec2(position.x * side, position.y) * 0.5 + 0.5;
     // half a texel in, so a tile never filters into its neighbour
@@ -85,13 +85,13 @@ const FRAG = `
     float fray = texture2D(uFray, at).g * 0.6 + texture2D(uFray, at * 3.3 + 0.4).r * 0.4;
     // read a few mips down as well, so it thins out rather than being cut
     float soft = mix(t.a, texture2D(uCumulus, vUv, 3.5).a, 0.65);
-    float a = smoothstep(fray * 0.6, fray * 0.6 + 0.6, soft) * vShow;
+    float a = smoothstep(fray * 0.85, fray * 0.85 + 0.55, soft) * vShow;
     if (a < 0.01) discard;
     float open = (t.r + t.g + t.b) * 0.3333;
     float lit = dot(t.rgb, vShare) + max(vFront, 0.0) * (0.35 + 0.65 * open) * 0.8;
     // Against the sun: the body is its own shadow and the rim is not
     float against = max(-vFront, 0.0);
-    lit += against * against * (1.0 - smoothstep(0.15, 0.95, t.a)) * 1.6;
+    lit += against * against * (1.0 - smoothstep(0.15, 0.95, t.a)) * 0.5 * t.b;
     // The heaps the picture is too coarse to carry on a near one: light where
     // the plate says bulge, and deeper where the cloud already folds in
     float heap = clamp((fray - 0.35) * 1.6, -0.4, 0.4);
@@ -111,14 +111,22 @@ export function createClouds(THREE, { sunDir, fray }) {
   quad.setIndex([0, 1, 2, 0, 2, 3]);
   const at = new Float32Array(COUNT * 4);
   const look = new Float32Array(COUNT * 3);
+  // Heaps come in company: a large one with two smaller against its flanks,
+  // or the same eight outlines are counted one by one along the skyline.
   for (let i = 0; i < COUNT; i++) {
-    const h = (k) => hash2(i, k, 907);
+    const g = Math.floor(i / 3);
+    const n = i % 3;
+    const h = (k) => hash2(g, k, 907);
+    const own = (k) => hash2(i, k, 911);
     // Even over the ground they cover, so most of them are far
-    const share = 1 - (i + 0.5) / COUNT;
+    const share = 1 - (g + 0.5) / (COUNT / 3);
     const far = Math.sqrt(NEAR * NEAR + (FAR * FAR - NEAR * NEAR) * share);
+    const width = 6 + 7 * h(2);
     // the golden angle keeps any stretch of sky from being left bare
-    at.set([(i * 2.39996 + h(1) * 0.9) % (Math.PI * 2), far, 5 + 7 * h(2), h(3)], i * 4);
-    look.set([(i * 5 + Math.floor(h(4) * 2)) % 8, h(5) < 0.5 ? -1 : 1, h(6)], i * 3);
+    const middle = (g * 2.39996 + h(1) * 0.9) % (Math.PI * 2);
+    const beside = n && (n === 1 ? -1 : 1) * width * (0.34 + 0.22 * own(1)) / far;
+    at.set([middle + beside, far - n * 0.3, width * (n ? 0.45 + 0.3 * own(2) : 1), own(3)], i * 4);
+    look.set([(g * 3 + n * 5 + Math.floor(own(4) * 2)) % 8, own(5) < 0.5 ? -1 : 1, h(6)], i * 3);
   }
   quad.setAttribute('aAt', new THREE.InstancedBufferAttribute(at, 4));
   quad.setAttribute('aLook', new THREE.InstancedBufferAttribute(look, 3));
