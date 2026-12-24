@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { finishSteps } from './construction.js';
 import { speciesNames, treePrototype, treeMaterials, treeLodShader } from './flora/trees.js';
-import { groundWear, hash } from './geology/surface.js';
+import { WHEAT, groundWear, hash, noise } from './geology/surface.js';
 import { dressFenceMarginsSteps, dressUnderstorySteps } from './flora/understory.js';
 import { crownDimensions } from './flora/impostors.js';
 import { canopyCards } from './flora/canopies.js';
@@ -340,6 +340,19 @@ export function* plantStageSteps(c) {
         0xc9c2ad,
       );
     }
+  }
+  // Poppies and cornflowers grow in drifts through the wheat, thickest along its edges.
+  const poppy = new THREE.Color(1.7, 0.2, 0.1), cornflower = new THREE.Color(0.42, 0.62, 1.7);
+  for (let i = 0, d = 4; d < L; i++, d += 0.34) {
+    if (!(i % 60)) yield;
+    const p = route.sample(d),
+      spot = c.at(d, (hash(i, 1, 733) < 0.5 ? -1 : 1) * (p.width / 2 + 5 + hash(i, 2, 733) ** 1.6 * 24));
+    const field = route.fieldAt(spot.x, spot.z, d);
+    if (field.kind !== WHEAT || field.weight < 0.15) continue;
+    const drift = noise(spot.x / 7, spot.z / 7, 734) + (field.weight < 0.95 ? 0.3 : 0);
+    if (drift < 0.62 || !c.free(spot.x, spot.z, 0.3)) continue;
+    const h = 0.6 + hash(i, 3, 733) * 0.22;
+    card('flora/knapweed', spot.x, route.heightAt(spot.x, spot.z, d) - 0.04, spot.z, h, h * 0.8, hash(i, 4, 733) < 0.78 ? poppy : cornflower);
   }
   yield 0.22;
   yield* dressUnderstorySteps(c, card, tree);

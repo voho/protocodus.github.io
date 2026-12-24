@@ -220,6 +220,12 @@ const patchShader = `
   attribute vec4 fieldCell, fieldBed, fieldGrowth, fieldColor;
   attribute vec2 fieldRotation;
   uniform float grassTime;
+  // Gusts run over the fields in fronts, in step with the trees (flora/wind.js).
+  float gustOver(vec2 at) {
+    float swell=.5+.5*sin(dot(at,vec2(.048,.022))+grassTime*.89+.9*sin(at.y*.031));
+    return (.35+1.05*swell*swell)*(sin(at.x*.14+at.y*.063+grassTime*1.56+.7*sin(at.y*.09))
+           +.36*sin(at.y*.22-at.x*.037+grassTime*2.14));
+  }
   float interpolateTriangle(vec4 corners, vec2 uv) {
     return corners.x*(1.-max(uv.x,uv.y))+corners.w*min(uv.x,uv.y)
           +corners.y*max(0.,uv.x-uv.y)+corners.z*max(0.,uv.y-uv.x);
@@ -286,8 +292,7 @@ function leafMaterial(wind, carWake, trample, advanced = false, turf = false) {
         // Only the taller stems reach out of the snow.
         h=max(0.,h-.15*uSnowCover)*(1.-.86*crushed);
         ${bladeFrame}
-        float gust=sin(worldBase.x*.14+worldBase.y*.063+grassTime*1.56)
-             +.36*sin(worldBase.y*.22-worldBase.x*.037+grassTime*2.14);
+        float gust=gustOver(worldBase);
         vec3 bladeNormal=normalize(groundNormal + vec3(leanNormal.x*2.1-gust*.12, .02, leanNormal.y*2.1-gust*.04));
         // Short turf takes the light of the ground it covers.
         objectNormal=normalize(mix(groundNormal,bladeNormal,smoothstep(.0,.64,position.y)*smoothstep(.04,.4,h)));`,
@@ -296,10 +301,10 @@ function leafMaterial(wind, carWake, trample, advanced = false, turf = false) {
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
-        vColor.rgb*=(0.94+0.14*smoothstep(-0.7,1.0,gust)*min(1.,position.y))*(1.-.55*crushed);
+        vColor.rgb*=(1.+mix(.06,.24,smoothstep(.12,.5,h))*clamp(gust,-1.,1.2)*min(1.,position.y))*(1.-.55*crushed);
         float widen = 1.0 + ${turf ? 'smoothstep(5., 26., distanceToEye) * 2.2' : 'smoothstep(18., 112., distanceToEye) * 2.5'};
         vec2 bend=orientation*(position.xz*widen)*clamp(h*3.1,.8,1.8);
-        vec2 wiggle=(vec2(.062,.025)*gust+vec2(.040,.012))*h*position.y*position.y;
+        vec2 wiggle=(vec2(.1,.04)*gust+vec2(.040,.012))*h*position.y*position.y;
         float wakeDrop=0.;
         ${advanced ? `
         if (uCarWake.w > 0.03) {
@@ -343,7 +348,7 @@ function farTuftMaterial(wind) {
         float outFade=1.-smoothstep(230.,272.,distanceToEye);
         h*=(1.0+0.38*fieldColor.w)*inFade*outFade;
         ${bladeFrame}
-        float gust=sin(worldBase.x*.11+worldBase.y*.052+grassTime*1.32);
+        float gust=gustOver(worldBase);
         vec3 bladeNormal=normalize(groundNormal + vec3(leanNormal.x*1.6-gust*.1, .08, leanNormal.y*1.6));
         objectNormal=normalize(mix(groundNormal,bladeNormal,smoothstep(.0,.7,position.y)));`,
       )
@@ -351,10 +356,10 @@ function farTuftMaterial(wind) {
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
-        vColor.rgb*=(0.93+0.15*smoothstep(-0.7,0.9,gust)*min(1.,position.y));
+        vColor.rgb*=(1.+mix(.06,.24,smoothstep(.12,.5,h))*clamp(gust,-1.,1.2)*min(1.,position.y));
         float widen=1.0+smoothstep(35.,210.,distanceToEye)*1.15;
         vec2 bend=orientation*(position.xz*widen)*clamp(h*2.2,0.65,2.2);
-        vec2 wiggle=vec2(.048,.020)*gust*h*position.y*position.y;
+        vec2 wiggle=vec2(.08,.032)*gust*h*position.y*position.y;
         transformed=vec3(base.x+bend.x+wiggle.x,y-.025+h*position.y,base.y+bend.y+wiggle.y);`,
       );
     shader.fragmentShader = shader.fragmentShader.replace(
