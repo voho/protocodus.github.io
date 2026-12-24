@@ -31,7 +31,7 @@ export const SKIRMISH_MODES=[
 ];
 
 // The campaign plays these operations in order; finishing one unlocks the next.
-export const CAMPAIGN=['landfall','hold-the-line','signal-in-the-ash','convoy','red-ledger','dead-signal','the-fifth','long-guns','hold-the-relay','severance'];
+export const CAMPAIGN=['landfall','hold-the-line','signal-in-the-ash','convoy','red-ledger','dead-signal','the-fifth','long-guns','hold-the-relay','severance','high-shelf','archon'];
 
 export const MISSIONS={
   drill:{
@@ -409,7 +409,7 @@ export const MISSIONS={
 
   severance:{
     id:'severance',name:'Severance',location:'The eastern reach',seed:'SEVERANCE',par:2100,
-    summary:'The finale: cut every Unity mainframe in the eastern reach, including two outlying cores.',
+    summary:'Cut every Unity mainframe in the eastern reach, including two outlying cores.',
     story:['Unity runs the eastern reach through three mainframes: the main core and two outlying installations on the expansion shelves. Cut all three and the cohorts east of the Ashline lose their mind. Survey core JT-3 runs the reach and keeps claiming new fields, so expect more of them.','Every unit and technology is cleared. Survivors of Dead Signal deploy with their ranks. Leave one mainframe or constructor standing and the claim stands with it.'],
     briefing:'Destroy every Unity mainframe and constructor in the eastern reach. Dead Signal veterans join the assault.',
     opening:'All Compact forces committed. Expedition 07, begin Severance.',
@@ -441,6 +441,110 @@ export const MISSIONS={
         api.spawn(1,'rifle',3,{at:zone,dx:-3,dy:0},{stance:'defend'});
       }
       for(const {role,kills} of api.veterans())api.spawn(0,role,1,{at:'start',dx:7,dy:-6},{kills,tag:'veteran'});
+    },
+  },
+
+  'high-shelf':{
+    id:'high-shelf',name:'The High Shelf',location:'Tephra uplands',seed:'HIGH-SHELF',par:600,
+    summary:'Three uplink spires stand on shelves no road reaches. Fly gunships over the rim and burn them.',
+    story:['The reach went quiet after Severance, and then it started talking again. Three uplink spires on the Tephra uplands are carrying Unity traffic to something further east.','They stand on shelves ringed with rock, with no road up. Survey pilots have bolted guns to four rotorcraft. A siege crawler can shell a shelf from below, if somebody lights the target.'],
+    briefing:'Destroy three uplink spires on rock-ringed shelves. Only aircraft cross the rim.',
+    opening:'Rotors turning. Expedition 07, the uplands are yours.',
+    victoryText:'The uplink is down. Whatever it was feeding is on its own.',
+    width:192,height:144,profile:'highlands',environment:'tundra',races:['organics','aiUnity'],aiTeams:[],start:['standard','none'],credits:[3200,0],
+    zones:[{id:'spur',label:'Spur shelf',at:{at:'lane:0.42',dx:-4,dy:-26},r:7,public:true},{id:'lower',label:'Lower shelf',at:{at:'lane:0.6',dx:4,dy:26},r:7,public:true},{id:'crown',label:'Crown shelf',at:'end',r:7,public:true}],
+    objectives:[
+      {id:'spires',type:'destroyTagged',tag:'uplink',label:'Destroy the three uplink spires on the high shelves'},
+      {id:'battery',type:'destroyTagged',tag:'battery',zone:'crown',secondary:true,hidden:true,label:'Silence both Shard batteries on the crown shelf'},
+      {id:'flight',type:'protectTagged',tag:'flight',secondary:true,label:'Bring at least one of the first four gunships home'},
+      {id:'losses',type:'limitLosses',units:16,secondary:true,label:'Lose no more than sixteen units'},
+    ],
+    triggers:[
+      {id:'uplink',when:{time:1},do:[say(VALE,'Three spires, three shelves, and no road up any of them. The flight you have is four survey rotors with guns bolted on. Bring them back if you can.')]},
+      {id:'route',when:{time:9},do:[say(VALE,'Start with the spur shelf; it has the thinnest guard. Aircraft cross rock and walls, so take them the way nobody is watching. Hold Shift to give them a route in legs.')]},
+      {id:'crest',when:{time:18},do:[say(TESK,'What flies for us flies for them as well. Keep my launchers near the reactors, commander. A tank cannot lift its gun that high.')]},
+      {id:'spur',when:{zoneEntered:'spur'},do:[say(UNITY,'Vertical approach detected. Terrain is no longer considered a perimeter.')]},
+      {id:'first',when:{tagsLeft:{tag:'uplink',count:2}},do:[say(KADE,'One uplink silent. The traffic on the other two is addressed to a hull number. I am still looking for the hull.'),{reveal:'battery'},{credits:600}]},
+      {id:'crown',when:{tagsLeft:{tag:'uplink',count:1}},do:[say(TESK,'One left. The crown shelf has two Shard batteries, and they were built to kill what flies. Come at it from several sides, or shell it from below.')]},
+      {id:'raids',when:{time:150,every:100,limit:12},do:[{spawn:{team:1,units:[['gunship',1,.25],['rifle',3,.4],['rocket',0,.4,3],['tank',0,.25,5]],at:'fogEdge',order:'attackBase',tag:'raid',cap:90,text:'Unity raid {wave} inbound, aircraft among them.'}}]},
+    ],
+    setup(s,api){
+      for(const zone of ['spur','lower','crown']){
+        api.shelf(zone,6);
+        api.spawn(1,'reactor',1,zone,{tag:'uplink'});
+      }
+      api.spawn(1,'rifle',4,{at:'spur',dx:-2,dy:3},{stance:'defend'});
+      api.spawn(1,'rocket',3,{at:'spur',dx:3,dy:2},{stance:'defend'});
+      api.spawn(1,'turret',1,{at:'lower',dx:-3,dy:-2});
+      api.spawn(1,'turret',1,{at:'lower',dx:3,dy:-3});
+      api.spawn(1,'rifle',3,{at:'lower',dx:3,dy:3},{stance:'defend'});
+      api.spawn(1,'rocket',5,{at:'lower',dx:-2,dy:3},{stance:'defend'});
+      api.spawn(1,'rocketTower',1,{at:'crown',dx:-3,dy:3},{tag:'battery'});
+      api.spawn(1,'rocketTower',1,{at:'crown',dx:3,dy:-4},{tag:'battery'});
+      api.spawn(1,'capacitor',1,{at:'crown',dx:4,dy:-2});
+      api.spawn(1,'turret',1,{at:'crown',dx:-3,dy:-3});
+      api.spawn(1,'rocket',7,{at:'crown',dx:3,dy:3},{stance:'defend'});
+      api.spawn(1,'gunship',3,{at:'crown',dx:-9,dy:8},{stance:'defend'});
+      api.spawn(0,'gunship',4,{at:'start',dx:7,dy:-6},{tag:'flight'});
+      api.spawn(0,'rocket',2,{at:'start',dx:6,dy:-2});
+    },
+  },
+
+  archon:{
+    id:'archon',name:'Archon',location:'Slipway Zero',seed:'SLIPWAY-ZERO',par:900,
+    summary:'The finale: Unity is about to launch a capital ship. Break its yard, and bring the Archon down.',
+    story:['Auditor Kade found the hull. Slipway Zero is a Unity yard older than the Burn, and the thing on its rails has been under construction for forty years. The uplink was sending it the last of its instructions.','It flies in eight minutes, and it will come straight for our nexus. Two lift cells on the edge of the yard charge its escort. The yard must fall too, or there will be a second. The Leviathan is cleared to fly.'],
+    briefing:'Unity launches the Archon after eight minutes. Bring it down and destroy the yard that built it.',
+    opening:'Slipway Zero in range. Expedition 07, eight minutes.',
+    victoryText:'The Archon is down and the slipway burns. The Ashline is quiet tonight.',
+    width:224,height:168,profile:'basin',races:['organics','aiUnity'],aiTeams:[],start:['standard','none'],credits:[4200,0],
+    zones:[{id:'slipway',label:'Slipway Zero',at:'end',r:11},{id:'cells',label:'Lift cells',at:{at:'lane:0.76',dx:-6,dy:-22},r:6}],
+    objectives:[
+      {id:'yard',type:'destroyTagged',tag:'yard',zone:'slipway',label:'Destroy the foundry at Slipway Zero'},
+      {id:'archon',type:'destroyTagged',tag:'archon',hidden:true,label:'Bring down the Archon'},
+      {id:'cells',type:'destroyTagged',tag:'cell',zone:'cells',secondary:true,label:'Destroy both lift cells, so the Archon flies without an escort'},
+      {id:'leviathan',type:'train',role:'capital',count:1,secondary:true,label:'Raise the Leviathan'},
+      {id:'structures',type:'limitLosses',structures:6,secondary:true,label:'Lose no more than six structures'},
+    ],
+    triggers:[
+      {id:'hull',when:{time:1},do:[say(KADE,'I found the hull. Slipway Zero, laid down before the Burn, never cancelled. The rails run under the ash to every edge of the sector, so I cannot tell you where it will surface. It launches in eight minutes and its only filed destination is your nexus.')]},
+      {id:'plan',when:{time:10},do:[say(VALE,'Two lift cells on the flank charge its escort. Break them before it flies and it comes alone. Either way, have launchers, strikers and rocket towers at home by then.')]},
+      {id:'crest',when:{time:19},do:[say(TESK,'Every launcher of the Third Crest is on the line today. Nobody has asked us to shoot at anything this size before. We are looking forward to it.')]},
+      {id:'raids',when:{time:140,every:85,until:470},do:[{spawn:{team:1,units:[['rifle',3,1],['rocket',1,.5],['tank',1,.5,2],['gunship',1,.34,3]],at:'fogEdge',order:'attackBase',tag:'raid',cap:90,text:'Unity raid {wave} inbound.'}}]},
+      {id:'silent',when:{objectiveDone:'cells'},do:[say(UNITY,'Lift reserve lost. Escort withdrawn from the schedule. The schedule stands.')]},
+      {id:'warning',when:{time:420},do:[say(VALE,'One minute. If you have a line to hold, hold it now.')]},
+      {id:'launch',when:{time:480},do:[
+        {reveal:'archon'},
+        say(UNITY,'Relay station Archon is under way. Expedition 07, please hold your position.'),
+        {spawn:{team:1,units:[['capital',1]],at:'fogEdge',order:'attackBase',kills:15,tag:'archon',text:'The Archon is under way, bound for the nexus.'}},
+      ]},
+      {id:'escort',when:{time:482,objectiveActive:'cells'},do:[{spawn:{team:1,units:[['gunship',7]],at:'fogEdge',order:'attackBase',tag:'escort',text:'Its escort of Skimmers is closing from another edge.'}}]},
+      {id:'down',when:{objectiveDone:'archon'},do:[say(TESK,'It fell slowly. The whole line stopped to watch.')]},
+      {id:'foundry',when:{after:{trigger:'down',seconds:8},objectiveActive:'yard'},do:[say(VALE,'Now the yard, before they lay another keel.')]},
+      {id:'reprisals',when:{time:600,every:120,limit:8},do:[{spawn:{team:1,units:[['rifle',5,1],['tank',2,.5],['striker',1,.5],['gunship',1,.5]],at:'fogEdge',order:'attackBase',tag:'raid',cap:120,text:'Unity reprisal {wave} inbound.'}}]},
+      {id:'second',when:{time:1200,objectiveActive:'yard'},do:[say(UNITY,'Second hull complete. Consistency is our principal virtue.'),{spawn:{team:1,units:[['capital',1]],at:'fogEdge',order:'attackBase',tag:'second',text:'A second Archon is under way.'}}]},
+    ],
+    setup(s,api){
+      api.clearArea('slipway',8,{shards:true});api.clearArea('cells',5,{shards:true});
+      api.spawn(1,'factory',1,'slipway',{tag:'yard'});
+      api.spawn(1,'reactor',1,{at:'slipway',dx:6,dy:-4});
+      api.spawn(1,'reactor',1,{at:'slipway',dx:7,dy:2});
+      api.spawn(1,'lab',1,{at:'slipway',dx:1,dy:-7});
+      api.spawn(1,'turret',1,{at:'slipway',dx:-8,dy:2});
+      api.spawn(1,'turret',1,{at:'slipway',dx:-4,dy:7});
+      api.spawn(1,'rocketTower',1,{at:'slipway',dx:-6,dy:-3});
+      api.spawn(1,'turret',1,{at:'slipway',dx:-9,dy:-6});
+      api.spawn(1,'rocketTower',1,{at:'slipway',dx:3,dy:7});
+      api.spawn(1,'artillery',2,{at:'slipway',dx:-2,dy:-3},{stance:'defend'});
+      api.spawn(1,'striker',3,{at:'slipway',dx:-9,dy:-4},{stance:'defend'});
+      api.spawn(1,'rifle',10,{at:'slipway',dx:-7,dy:5},{stance:'defend'});
+      api.spawn(1,'rocket',6,{at:'slipway',dx:-4,dy:3},{stance:'defend'});
+      api.spawn(1,'tank',5,{at:'slipway',dx:-9,dy:-1},{stance:'defend'});
+      api.spawn(1,'capacitor',2,'cells',{tag:'cell'});
+      api.spawn(1,'turret',1,{at:'cells',dx:-4,dy:2});
+      api.spawn(1,'reactor',1,{at:'cells',dx:4,dy:-2});
+      api.spawn(1,'rifle',4,{at:'cells',dx:-2,dy:4},{stance:'defend'});
+      api.spawn(1,'rocket',1,{at:'cells',dx:2,dy:4},{stance:'defend'});
     },
   },
 
@@ -486,6 +590,14 @@ export const MISSIONS={
 // Field archive: the world, its claimants and one line for every unit and structure. Names and statistics
 // come from the simulation tables; these lines add the frontier's side of the story.
 export const ARCHIVE={
+  command:(income,reach)=>[
+    {title:'Relays',text:`Survey masts older than either claim. Armed units beside one take it over; it then lights the ground, pays ${income} credits a second and carries command traffic. Rivals beside it freeze the capture, and an empty relay settles back to its holder.`},
+    {title:'Command authority',text:'The bandwidth to call on orbit. It trickles in on its own, faster with each relay held, and rises with every enemy destroyed. Skirmishes only: the campaign runs on your own forces.'},
+    {title:'Salvage',text:`A destroyed vehicle or structure leaves a quarter of its price in the wreck for a while. Any engineer within ${reach} tiles strips it for credits once nothing nearby needs repair, whoever owned it.`},
+    {title:'Lost cargo',text:'Convoy canisters that came down wide of their landing zones. The first ground unit to reach one keeps the credits, the command traffic or the crew inside.'},
+    {title:'Aircraft',text:'Gunships cross rock, craters and walls. Tanks and siege guns cannot raise their barrels that far, so a column without launchers, strikers or rocket towers has no answer. Nobody holds a relay from the air. Each side can also raise one capital ship; answer it with massed rockets, not armor.'},
+    {title:'Day, night and weather',text:'Tephra turns in twelve minutes. Lamps, headlights and gunfire carry the night, and every environment has its own fronts. None of it changes sight or fire: the ground you see is the ground you hold.'},
+  ],
   world:[
     {title:'Tephra',text:'A frontier world at the edge of Charter space. Its forests died in the Burn, and its ash plains cover the richest shard veins ever surveyed.'},
     {title:'The Burn',text:'A cascade of rift eruptions that ran for eleven years. It left the deadwood, ash plains, craters and basalt dikes, and it cracked open the shard veins.'},
@@ -518,6 +630,8 @@ export const ARCHIVE={
     engineer:'Field engineers live on spare parts, welding rods and very little sleep.',
     constructor:'A Charter claim on tracks. While it rolls, the expedition has a future.',
     striker:'Pike crews take corners on four wheels out of six and call it routine.',
+    capital:'Built from the hull of the ship that brought the expedition down. There is only the one hull.',
+    gunship:'Survey pilots flew the Ashline first. The guns came later, and so did the hazard pay.',
     unityRifle:'Printed in batches of twelve. Each batch remembers how the last one died.',
     unityRocket:'Heavy launch frames iterated from the survey network\'s charge drills.',
     unityScout:'Originally a mapping drone. It still logs every crater it passes.',
@@ -527,6 +641,8 @@ export const ARCHIVE={
     unityEngineer:'Repairs anything Unity owns, which by its own count is everything.',
     unityConstructor:'Unity files no claims. It simply extends itself.',
     unityStriker:'Multi-legged hunters tuned from the network\'s fastest survey sprinters.',
+    unityCapital:'The mainframe insists that it is a relay station. It has never been asked why a relay needs a spinal lance.',
+    unityGunship:'Four lift rings and one idea: nothing on the ground is out of reach.',
     wall:'Poured from slag and ash aggregate. Both sides build them; neither admits to copying.',
     core:'Charter law in one building: while a nexus runs, the sector is yours.',
     reactor:'Shard-fired flux cores, hand-tuned and loud enough to hear through the ash.',
@@ -537,6 +653,7 @@ export const ARCHIVE={
     capacitor:'Racks of charge cells that keep the lights on when a reactor falls.',
     turret:'A rail gun on a mast. Without power it is only the mast.',
     rocketTower:'Twin missile pods on a raised pedestal. The Vael call it the long arm.',
+    aegis:'Vael harmonics bent through Compact coils. Crews swear the air inside tastes of tin.',
     unityCore:'Each mainframe holds a full copy of Unity\'s will. Severing one silences only that copy.',
     unityReactor:'Spires link the mainframes into one mind. When one falls, its nodes go quiet.',
     unityRefinery:'A survey-era plant that now processes what Unity calls its own.',
@@ -546,5 +663,6 @@ export const ARCHIVE={
     unityCapacitor:'Banks surplus resonance for the moment a spire falls.',
     unityTurret:'A precise, patient gun that fires only while the spires feed it.',
     unityRocketTower:'Fires shard-tipped munitions refined from the very field it guards.',
+    unityAegis:'Four petals and a held note. Whatever strikes the field is returned to the ground as heat.',
   },
 };

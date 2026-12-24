@@ -284,6 +284,15 @@ function missionApi(s,options){
       }
       s.navVersion++;
     },
+    // Open ground inside a closed ring of rock, two tiles thick: aircraft cross it, everything else goes without.
+    shelf:(at,r)=>{
+      const p=resolvePoint(s,at);
+      for(let y=Math.max(0,Math.floor(p.y-r-2.5));y<=Math.min(s.height-1,p.y+r+2.5);y++)for(let x=Math.max(0,Math.floor(p.x-r-2.5));x<=Math.min(s.width-1,p.x+r+2.5);x++){
+        const d=Math.hypot(x+.5-p.x,y+.5-p.y);if(d>r+2)continue;const i=y*s.width+x;
+        s.terrain[i]=d>r?1:0;s.minerals[i]=0;s.mineralTypes[i]=0;
+      }
+      s.navVersion++;
+    },
     removeBase:team=>{s.entities=s.entities.filter(e=>e.team!==team);s.navVersion++;},
     credits:(team,amount)=>{s.teams[team].credits=Math.max(0,amount);},
   };

@@ -353,11 +353,24 @@ R['organics.rifle'] = weapon(.5, (o, r) => {
 R['organics.scout'] = weapon(.42, (o, r) => {
   for (let i = 0; i < 4; i++) powder(o, r, i * .056 + (r() - .5) * .008, { crack: 3100, body: 1150, low: 170, size: .8 });
   reflect(o, [[.07, .2, 1100], [.14, .1, 800]]);
-}, { level: .82 });
+}, { level: .82, drive: 1.7 });
 R['organics.striker'] = weapon(.5, (o, r) => {
   for (let i = 0; i < 2; i++) { powder(o, r, i * .095, { crack: 2100, body: 650, low: 100, size: 1.35, grit: .14 }); clank(o, r, i * .095 + .06, { f: 900, gain: .07 }); }
   reflect(o, [[.1, .26, 850], [.2, .14, 650]]);
-});
+}, { drive: 1.7 });
+// Heavier than the striker's pair and further from the ground: slow twin cannon with the rotors' beat behind it.
+R['organics.gunship'] = weapon(.6, (o, r) => {
+  for (let i = 0; i < 3; i++) powder(o, r, i * .078, { crack: 1750, body: 520, low: 92, size: 1.45, grit: .16 });
+  for (let i = 0; i < 5; i++) noise(o, r, { at: i * .085, type: 'low', f: 260, to: 120, time: .06, decay: 34, gain: .16, color: .7 });
+  reflect(o, [[.13, .2, 700], [.27, .11, 500]]);
+}, { variants: 2 });
+// A deck salvo: two heavy tubes and the hull ringing under them.
+R['organics.capital'] = weapon(1.3, (o, r) => {
+  for (const at of [0, .11]) { launch(o, r, at, { thump: 62 }); powder(o, r, at, { crack: 1300, body: 420, low: 58, size: 1.9, grit: .16 }); }
+  tone(o, { at: .11, f: 56, to: 24, time: .24, decay: 4.5, gain: .6 });
+  modal(o, r, { at: .02, f: 118, gain: .12, hard: .002, modes: modes(PLATE, 9) });
+  reflect(o, [[.16, .28, 620], [.36, .16, 420]]);
+}, { variants: 2, cooldown: .2, drive: 3.4 });
 R['organics.tank'] = weapon(1.1, (o, r) => {
   powder(o, r, 0, { crack: 1900, body: 560, low: 75, size: 2.2, grit: .18 });
   noise(o, r, { type: 'low', f: 380, to: 90, time: .2, q: .8, decay: 5, gain: .55, color: .6 });
@@ -426,6 +439,16 @@ R['aiUnity.striker'] = weapon(.48, (o, r) => {
   for (let i = 0; i < 2; i++) plasma(o, r, i * .085, { f: 1500, to: 850, thump: 85 });
   reflect(o, [[.09, .2, 1000], [.18, .1, 700]]);
 }, { drive: 1.4 });
+R['aiUnity.gunship'] = weapon(.55, (o, r) => {
+  charge(o, r, 0, { length: .05, f: 90, bend: 2.4, gain: .22 });
+  for (let i = 0; i < 2; i++) { plasma(o, r, .04 + i * .1, { f: 1900, to: 620, thump: 74 }); arc(o, r, .05 + i * .1, { f: 2600, length: .05, gain: .3 }); }
+  reflect(o, [[.12, .2, 1100], [.24, .1, 700]]);
+}, { variants: 2, drive: 1.4 });
+R['aiUnity.capital'] = weapon(1.3, (o, r) => {
+  charge(o, r, 0, { length: .14, f: 34, bend: 2.8, gain: .4 });
+  rail(o, r, .13, { ring: 620, size: 2.3, thump: 52, snap: .3 }); plasma(o, r, .15, { f: 1200, to: 320, thump: 48 });
+  reflect(o, [[.17, .28, 760], [.38, .15, 480]]);
+}, { variants: 2, cooldown: .2, drive: 2.3 });
 R['aiUnity.tank'] = weapon(1, (o, r) => {
   charge(o, r, 0, { length: .05, f: 45, bend: 2.1, gain: .3 });
   rail(o, r, .04, { ring: 1150, size: 1.9, thump: 70, snap: .35 });
@@ -492,6 +515,15 @@ R['death.small'] = impact(1.4, (o, r) => {
   scatter(o, r, .15, .9, 14, .25, 500);
   reflect(o, [[.12, .2, 700]]);
 }, { variants: 1, drive: 2.1 });
+// A capital ship is mortally hit in the air: the blast, magazines going off along the hull, girders groaning and
+// the engines running down. The ground gets its own collapse when the wreck arrives.
+R['death.capital'] = impact(2.6, (o, r) => {
+  blast(o, r, 0, { size: 1.5, crack: 1500, body: 420, sub: 54, metal: .6, debris: .2, rumble: .4 });
+  for (const at of [.38 + .06 * r(), .72 + .08 * r(), 1.05 + .08 * r()]) blast(o, r, at, { size: .75, crack: 1700, body: 560, sub: 72, metal: .9, debris: .12, rumble: .1 });
+  noise(o, r, { at: .15, type: 'band', f: 320, to: 120, time: 1.6, q: 11, attack: .2, decay: 1.2, gain: .3 });
+  tone(o, { at: .2, f: 210, to: 48, time: 1.4, decay: 1.5, gain: .22 });
+  reflect(o, [[.18, .25, 620], [.4, .12, 440]]);
+}, { variants: 1, drive: 2, cooldown: .25 });
 // A building comes down: the blast, a long swelling roar of collapse, girders groaning, floors pancaking,
 // debris raining down and grit trickling as it settles.
 R['death.building'] = impact(3.6, (o, r) => {
@@ -638,6 +670,24 @@ R['aiUnity.overdrive'] = ability((o, r) => {
   horn(o, r, { f: 42, bend: 2.1, attack: .12, length: .5, release: .15, gain: .26, bright: 900, dark: 140, q: 2.4, detune: .01, sub: .6, vibrato: 0 });
   noise(o, r, { type: 'band', f: 1800, q: 1.2, attack: .4, curve: 2, decay: 8, gain: .14, grain: .4, grainRate: 600 });
 }, .72);
+// Rotors bite and the gun feeds are thrown over.
+R['organics.strafe'] = ability((o, r) => {
+  for (let i = 0; i < 7; i++) noise(o, r, { at: i * .062, type: 'low', f: 240 + i * 26, q: .8, decay: 30, gain: .34, color: .6 });
+  clank(o, r, .1, { f: 1050, gain: .2, decay: 50 }); clank(o, r, .22, { f: 860, gain: .22, decay: 45 }); knock(o, r, .22, { f: 150, gain: .24, decay: 40 });
+});
+R['aiUnity.strafe'] = ability((o, r) => {
+  charge(o, r, 0, { length: .34, f: 60, bend: 2.6, gain: .28 }); servo(o, r, .04, { from: 340, to: 900, length: .2, gain: .22, q: 6 });
+  arc(o, r, .36, { f: 2300, length: .08, gain: .3 });
+});
+// Shutters slam along the whole hull; the phase shell closes like a held breath.
+R['organics.bulwark'] = ability((o, r) => {
+  for (const at of [0, .1, .19, .27, .34]) { clank(o, r, at, { f: 420 + 160 * r(), gain: .26, decay: 24 }); knock(o, r, at, { f: 92, gain: .3, decay: 26 }); }
+  noise(o, r, { at: .36, type: 'band', f: 1300, q: .9, attack: .03, decay: 5, gain: .14 });
+}, .9, { drive: 1.5 });
+R['aiUnity.bulwark'] = ability((o, r) => {
+  horn(o, r, { f: 46, bend: 1.5, attack: .2, length: .5, release: .3, gain: .28, bright: 700, dark: 120, q: 2.2, detune: .012, sub: .6, vibrato: 0 });
+  noise(o, r, { type: 'band', f: 420, to: 1500, time: .5, q: 7, attack: .3, decay: 5, gain: .32 }); arc(o, r, .5, { f: 1700, length: .1, gain: .22 });
+}, .95, { drive: 1.4 });
 R['organics.afterburner'] = ability((o, r) => {
   noise(o, r, { type: 'band', f: 300, to: 1400, time: .3, q: 1, attack: .05, decay: 2.8, gain: .45 }); noise(o, r, { type: 'low', f: 170, q: .7, attack: .05, decay: 3, gain: .4, color: .8 });
   noise(o, r, { at: .05, type: 'band', f: 1100, q: .8, decay: 4, gain: .08, grain: .6, grainRate: 150 });
@@ -762,13 +812,105 @@ R['ambient.front'] = bed(8, (o, r) => {
   for (let i = 0; i < n; i++) o[i] = rumble[i] * .7 + guns[i];
 });
 
+// Rain on canvas, plate and mud: a broad hiss, a low wash and single drops that ring off nearby metal.
+R['ambient.rain'] = bed(5, (o, r) => {
+  const n = o.length, overlap = Math.round(.8 * RATE), raw = new Float32Array(n + overlap), state = r.state;
+  const hiss = new Filter(3400, .6), wash = new Filter(700, .7), phases = [r(), r()];
+  let brown = 0, swell = 0;
+  for (let i = 0; i < raw.length; i++) {
+    if ((i & 31) === 0) { const u = i / RATE / 5 % 1; swell = .8 + .14 * sin1((u + phases[0]) % 1) + .06 * sin1((3 * u + phases[1]) % 1); }
+    const white = nextRandom(state) * 2 - 1;
+    brown = brown * .97 + white * .2;
+    hiss.step(white); wash.step(brown);
+    raw[i] = (hiss.band * .28 + wash.band * .5) * swell;
+  }
+  const sheet = loopFold(raw, overlap);
+  const drops = wrapped(n, scratch => {
+    for (let i = 0; i < 110; i++) {
+      const at = r() * 5, near = r();
+      if (near > .8) modal(scratch, r, { at, f: 700 + 900 * r(), gain: .05, hard: .0008, modes: [[1, 1, 60], [2.7, .4, 90]] });
+      else noise(scratch, r, { at, type: 'band', f: 1500 + 1800 * r(), q: 2, decay: 130, gain: .05 + .1 * near });
+    }
+  });
+  for (let i = 0; i < n; i++) o[i] = sheet[i] + drops[i];
+});
+// Gunships on station: blades slapping eleven times a second over a turbine's breath.
+R['ambient.rotors'] = bed(4, (o, r) => {
+  const n = o.length, overlap = Math.round(.5 * RATE), raw = new Float32Array(n + overlap), state = r.state;
+  const slap = new Filter(170, 1.1), wash = new Filter(620, .8), breath = new Filter(1900, 3);
+  let brown = 0, chop = 0;
+  for (let i = 0; i < raw.length; i++) {
+    if ((i & 31) === 0) chop = (.5 + .5 * sin1(11 * i / RATE % 1)) ** 3;
+    const white = nextRandom(state) * 2 - 1;
+    brown = brown * .98 + white * .14;
+    slap.step(brown * 3); wash.step(brown * 2); breath.step(white);
+    raw[i] = slap.band * (.15 + chop) + wash.band * (.12 + .4 * chop) + breath.band * .035;
+  }
+  o.set(loopFold(raw, overlap));
+  // Whole cycles over the loop, like the hum of the machinery bed.
+  for (let i = 0; i < n; i++) { const t = i / RATE; o[i] += .035 * sin1(212 * t % 1) * (.8 + .2 * sin1(t / 2 % 1)); }
+});
+// Thunder follows its lightning: a tearing crack, then the sky rolling away in uneven steps.
+R['weather.thunder'] = impact(4.4, (o, r) => {
+  for (let i = 0; i < 5; i++) noise(o, r, { at: i * .05 + .03 * r(), type: 'band', f: 900 - i * 90, q: .7, decay: 14, gain: .34 - i * .04, grain: .5, grainRate: 260 });
+  for (let i = 0, at = .12; i < 7; i++, at += .3 + .32 * r()) noise(o, r, { at, type: 'low', f: 190 - i * 14, q: .7, attack: .06 + .05 * r(), decay: 2.2, gain: .75 * (1 - i * .1) * (.6 + .4 * r()), color: .9 });
+  tone(o, { at: .1, f: 48, to: 26, time: 1, attack: .05, decay: 1.6, gain: .4 });
+  reflect(o, [[.31, .3, 500], [.63, .2, 380]]);
+}, { variants: 1, cooldown: 1.5, level: .85, drive: 1.6 });
+
+// Field command. A relay changing hands is a mast's own machinery; support calls are answered from orbit or the
+// rear, so each opens on the radio.
+R['alert.relay'] = alert(1.1, (o, r) => {
+  relay(o, r, 0, { f: 950, gain: .12, tick: .07 }); servo(o, r, .08, { from: 180, to: 420, length: .3, gain: .12, q: 4 });
+  chord(o, r, [D2, A2, D3], { ...BRASS, at: .12, attack: .14, length: .35, release: .45, gain: .12, bright: 1500 });
+}, { cooldown: 1, duck: .35 });
+R['alert.relayLost'] = alert(1.1, (o, r) => {
+  relay(o, r, 0, { f: 700, gain: .14, tick: .09 }); noise(o, r, { at: .05, type: 'band', f: 1500, to: 300, time: .5, q: 3, attack: .02, decay: 5, gain: .25, grain: .4, grainRate: 300 });
+  chord(o, r, [A2, Eb3], { ...BRASS, at: .1, attack: .08, length: .35, release: .4, gain: .12, bright: 1100, dark: 150, bend: .92 });
+}, { cooldown: 1, duck: .45 });
+R['alert.incoming'] = alert(1.8, (o, r) => {
+  for (const at of [0, .42, .84]) { drum(o, r, { at, f: 60, gain: .34, decay: 7 }); chord(o, r, [D3, Eb3, Ab3], { ...BRASS, at, attack: .03, length: .2, release: .12, gain: .11, bend: 1.06, vibrato: 0 }); }
+}, { cooldown: 3, duck: .7, drive: 1.8 });
+R['support.sweep'] = ability((o, r) => {
+  relay(o, r, 0, { f: 900, gain: .12, tick: .07 });
+  for (const at of [.12, .5]) { noise(o, r, { at, type: 'band', f: 520, q: 16, attack: .004, decay: 5, gain: .8 * (1.3 - at) }); noise(o, r, { at, type: 'band', f: 260, q: 9, attack: .004, decay: 7, gain: .25 }); }
+}, 1, { drive: 1.4 });
+R['support.repair'] = ability((o, r) => {
+  relay(o, r, 0, { f: 820, gain: .1, tick: .07 }); servo(o, r, .08, { from: 220, to: 520, length: .25, gain: .2, q: 4 });
+  for (const at of [.3, .46, .58]) clank(o, r, at + .02 * r(), { f: 900 + 500 * r(), gain: .16, decay: 45 });
+  noise(o, r, { at: .3, type: 'band', f: 1900, q: 1, attack: .02, decay: 4, gain: .18, grain: .5, grainRate: 190 });
+}, 1, { drive: 1.3 });
+// Retro thrusters open far above and swell on the way down.
+R['support.drop'] = ability((o, r) => {
+  relay(o, r, 0, { f: 860, gain: .12, tick: .07 });
+  noise(o, r, { at: .1, type: 'low', f: 240, to: 620, time: 1.4, q: .8, attack: 1.1, curve: 2, decay: 3, gain: .8, color: .7 });
+  noise(o, r, { at: .2, type: 'band', f: 1500, to: 800, time: 1.3, q: 1, attack: 1, curve: 2, decay: 3.5, gain: .16, grain: .4, grainRate: 200 });
+}, 1.9, { drive: 1.5 });
+R['support.strike'] = ability((o, r) => {
+  relay(o, r, 0, { f: 720, gain: .14, tick: .1 });
+  charge(o, r, .1, { length: 1.5, f: 38, bend: 2.6, gain: .32 });
+  noise(o, r, { at: .1, type: 'band', f: 500, to: 1500, time: 1.5, q: 5, attack: 1.4, curve: 2, decay: 9, gain: .3 });
+}, 1.9, { drive: 1.6 });
+R['impact.pod'] = impact(1.3, (o, r) => {
+  blast(o, r, 0, { size: .9, crack: 900, body: 340, sub: 58, metal: .9, debris: .25, rumble: .3 });
+  for (const at of [.32, .41, .52]) clank(o, r, at, { f: 620 + 260 * r(), gain: .2, decay: 28 });
+  noise(o, r, { at: .3, type: 'band', f: 1300, q: .8, attack: .05, decay: 3, gain: .12 });
+}, { variants: 1, drive: 1.8 });
+// The lance: the air splits, then the ground answers.
+R['impact.lance'] = impact(3.2, (o, r) => {
+  noise(o, r, { type: 'band', f: 2600, to: 300, time: .35, q: 1.2, decay: 7, gain: .7, grain: .3, grainRate: 700 });
+  horn(o, r, { f: 90, bend: .35, attack: .004, length: .5, release: .4, gain: .3, bright: 1700, dark: 120, q: 2.2, detune: .014, vibrato: 0 });
+  blast(o, r, .05, { size: 2.3, crack: 1300, body: 420, sub: 40, metal: .4, debris: .3, rumble: .9 });
+  scatter(o, r, .4, 2.4, 30, .2, 700); reflect(o, [[.19, .32, 620], [.45, .2, 420], [.8, .1, 320]]);
+}, { variants: 1, drive: 2.3, cooldown: .4 });
+
 for (const [kind, recipe] of Object.entries(R)) recipe.kind = kind;
 export const RECIPES = R;
 export const SOUND_KINDS = Object.keys(R).filter(kind => !R[kind].loop);
 export const AMBIENT_KINDS = Object.keys(R).filter(kind => R[kind].loop);
 // Older call sites and role names resolve to a recipe; bare weapon roles take the Organics timbre.
 export const ALIASES = Object.assign(Object.create(null), { confirm: 'order', build: 'buildStart', combat: 'organics.rifle', explosion: 'death.vehicle' });
-for (const role of ['rifle', 'rocket', 'scout', 'tank', 'artillery', 'striker', 'turret', 'rocketTower']) ALIASES[role] = `organics.${role}`;
+for (const role of ['rifle', 'rocket', 'scout', 'tank', 'artillery', 'striker', 'gunship', 'capital', 'turret', 'rocketTower']) ALIASES[role] = `organics.${role}`;
 
 export function renderKind(kind, variant = 0) {
   const recipe = R[kind];
@@ -822,7 +964,7 @@ export function renderImpulse(rate, seconds = 2.8) {
 // is used.
 export const VOICE_FAMILIES = ['human', 'vael', 'unity'];
 export const VOICE_CONTEXTS = ['select', 'move', 'attack', 'attackMove', 'harvest', 'ready', 'ability', 'annoyed', 'transmission'];
-export const VOICE_ROLES = ['rifle', 'rocket', 'scout', 'tank', 'artillery', 'striker', 'engineer', 'harvester', 'constructor'];
+export const VOICE_ROLES = ['rifle', 'rocket', 'scout', 'tank', 'artillery', 'striker', 'engineer', 'harvester', 'constructor', 'gunship', 'capital'];
 export const voiceFamily = (race, role) => race === 'aiUnity' ? 'unity' : role === 'rocket' ? 'vael' : 'human';
 export const voiceKey = (family, role, context) => `voice.${family}.${role}.${context}`;
 export function parseVoiceKey(key) {
@@ -857,7 +999,7 @@ const CONTOURS = {
 // Crew pitch (Hz) and pace per role.
 const VOICES = {
   rifle: [140, 1], rocket: [82, .82], scout: [162, 1.18], tank: [112, .9], artillery: [120, .86],
-  striker: [150, 1.12], engineer: [132, 1], harvester: [104, .8], constructor: [118, .85],
+  striker: [150, 1.12], engineer: [132, 1], harvester: [104, .8], constructor: [118, .85], gunship: [156, 1.06], capital: [92, .78],
 };
 
 // The formant core. segments: {at, end, av (voicing), ah (aspiration), f: [F1, F2, F3], stress}. Formants glide
@@ -957,7 +1099,7 @@ function humanLine(rand, role, context, family) {
 // Machine registers: carrier pitch (Hz), formant scale, ring-modulation frequency (Hz), comb delay (ms).
 const MACHINES = {
   rifle: [88, .95, 61, 3.1], rocket: [70, .88, 47, 3.9], scout: [104, 1.06, 77, 2.6], tank: [56, .8, 37, 4.7], artillery: [64, .84, 43, 4.3],
-  striker: [96, 1, 69, 2.9], engineer: [92, 1.02, 57, 3.4], harvester: [60, .82, 41, 4.4], constructor: [50, .78, 33, 5.2],
+  striker: [96, 1, 69, 2.9], engineer: [92, 1.02, 57, 3.4], harvester: [60, .82, 41, 4.4], constructor: [50, .78, 33, 5.2], gunship: [110, 1.08, 83, 2.4], capital: [44, .74, 29, 5.6],
 };
 const MACHINE_VOWELS = [[600, 1000, 2300], [420, 900, 2200], [520, 1500, 2400], [700, 1200, 2500], [360, 1700, 2400], [480, 1300, 2000]];
 // Digital artefacts: a dropped frame dips the line almost to silence; a repeated frame stutters.

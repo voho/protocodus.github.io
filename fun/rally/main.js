@@ -1,9 +1,17 @@
 import { STAGES, createRouteLayout } from './route.js';
-import { CARS } from './garage.js';
+import { CARS, paint } from './garage.js';
 import { createAudio } from './audio.js';
 import { driveRoute, stageTime } from './run.js';
 import { makeRouteMap } from './map.js';
 import { measureDisplayCadence, nextPaint } from './loading.js';
+import { CONDITIONS, conditionById } from './conditions.js';
+import { createRng } from '../shared/rng.js';
+import { dailySeed } from '../shared/themes.js';
+import { createGhost, decodeTrace, encodeTrace } from './ghost.js';
+import { readDuel, writeDuel } from './duel.js';
+import {
+  CREWS, LEGS, LEVELS, SERVICE_BEFORE, crewLegTime, damageBefore, medalFor, medalTimes, newEvent, repairCar, repairSeconds, skillFor, standings, validEvent,
+} from './rivals.js';
 
 const $ = (id) => document.getElementById(id);
 const icon = (id) => `<svg aria-hidden="true"><use href="#i-${id}"/></svg>`;
@@ -34,17 +42,61 @@ $('route-briefing').addEventListener('click', async () => {
 $('map-close').onclick = () => $('map-dialog').close();
 new ResizeObserver(() => redrawBriefing?.()).observe($('briefing-chart'));
 
-const stage = STAGES.find((s) => s.id === 'czech');
-let base = createRouteLayout(stage);
-let reverse = read('reverse', false) === true;
-const preferredCar = read('car', 'lancia');
-let car = CARS.find((c) => c.id === preferredCar) ?? CARS[0];
+const stageById = (id) => STAGES.find((s) => s.id === id);
+// One road survey for each stage. A drive adds the terrain to it.
+const bases = new Map(STAGES.map((s) => [s.id, createRouteLayout(s)]));
+const carById = (id) => CARS.find((c) => c.id === id);
+// What the driver picked for time trials. A rally sets its own direction and weather.
+const choice = {
+  stage: stageById(read('stage', 'czech')) ?? STAGES[0],
+  reverse: read('reverse', false) === true,
+  condition: conditionById(read('condition', 'dusk')),
+  car: carById(read('car', 'lancia')) ?? CARS[0],
+};
+const savedMode = read('mode', 'trial');
+let mode = ['daily', 'rally'].includes(savedMode) ? savedMode : 'trial';
+// The best run of the stage of the day, and how many days in a row have one.
+// The last run, to challenge a friend with, and the challenge that a link brought.
+let lastRun = null, duel = null;
+let today = dailySeed(), daily = { streak: 0, ...read('daily', {}) };
+let level = LEVELS.find((l) => l.id === read('level', 'national')) ?? LEVELS[1];
+const startEvent = () => newEvent(choice.car.id, level.id, Math.floor(Math.random() * 1e6));
+let event = read('event', null);
+if (!validEvent(event) || !carById(event.car)) event = startEvent();
+const painted = { ...read('liveries', {}) };
+let ghostChoice = read('ghost', 'target');
+let gearbox = read('gearbox', 'automatic');
+let braking = read('braking', matchMedia('(pointer: coarse)').matches ? 'aided' : 'driver');
+let { stage, reverse, condition, car } = choice;
+const rallyDone = () => event.times.length === LEGS.length;
+const legIndex = () => Math.min(event.times.length, LEGS.length - 1);
+function applySetup() {
+  today = dailySeed();
+  if (mode === 'rally') {
+    const leg = LEGS[legIndex()];
+    if (!event.times.length) event.car = choice.car.id;
+    stage = stageById(leg.stage);
+    reverse = leg.reverse;
+    condition = conditionById(leg.condition);
+    car = carById(event.car);
+  } else if (mode === 'daily') {
+    // Everybody gets the same car, road and weather on the same date.
+    const { next } = createRng(today), pick = (list) => list[Math.floor(next() * list.length)];
+    stage = pick(STAGES);
+    reverse = next() < 0.5;
+    condition = pick(CONDITIONS);
+    car = pick(CARS);
+  } else ({ stage, reverse, condition, car } = choice);
+  car = paint(car, painted[car.id]);
+}
+applySetup();
 let muted = read('muted', false) === true;
 let records = read('records', {});
 if (!records || typeof records !== 'object' || Array.isArray(records)) records = {};
 const sound = createAudio();
-const outline = makeRouteMap($('outline'), base);
-const sectorInfo = [
+const outlines = new Map(STAGES.map((s) => [s.id, makeRouteMap($('outline'), bases.get(s.id))]));
+const sectorInfo = {
+  czech: [
   {
     type: 'Meadow lanes',
     returnBrief:
@@ -73,19 +125,88 @@ const sectorInfo = [
     brief:
       'The trees open onto a view of Hrubá Skála above the valley. The tarmac winds past the crag and back between the rooftops.',
   },
-];
+  ],
+  trosky: [
+  {
+    type: 'Open fields',
+    returnBrief:
+      'The woods let go and the road runs down through open fields. Stay off the loose stone outside the tracks.',
+    brief:
+      'Loose gravel runs down through the fields to Ktová. Settle the car before the road turns up into the trees.',
+  },
+  {
+    type: 'Forest climb',
+    returnBrief:
+      'The road drops off the castle hill into the trees. Brake early, because the gravel is loose and the slope adds speed.',
+    brief:
+      'The road climbs hard through the trees. It breaks out into the open below the two towers and folds into a long hairpin.',
+  },
+  {
+    type: 'Farm terraces',
+    returnBrief:
+      'Three hairpins climb the terraces, with the castle ahead at the top of each. Turn in with the handbrake and keep the power on.',
+    brief:
+      'Three hairpins step down the terraces with the castle over your shoulder. Slow the car on the straight, not in the bend.',
+  },
+  {
+    type: 'Woods and village',
+    returnBrief:
+      'The road leaves Troskovice between the farmhouses and climbs into shaded, damp woods before the first terrace.',
+    brief:
+      'Damp woods hide one more hairpin. After it the road falls through the farms of Troskovice to the finish.',
+  },
+  ],
+  kozakov: [
+  {
+    type: 'Valley meadows',
+    returnBrief:
+      'The last kilometre runs out through the meadows. One tight right waits just before the line.',
+    brief:
+      'The start is quick and open, but a tight left comes up just before the brook. Brake for it in a straight line.',
+  },
+  {
+    type: 'Beech woods',
+    returnBrief:
+      'The road drops into the shade of the beeches. Springs keep the inside of the bends wet.',
+    brief:
+      'The road swings through old beech woods. Springs run across the tarmac, so leave a margin in the shade.',
+  },
+  {
+    type: 'Hill village',
+    returnBrief:
+      'After the crest the farms of Lestkov come up fast. The road jinks left and right before the church.',
+    brief:
+      'Fast bends lead past the farms and the church. Beyond the last roof the road jinks right and left.',
+  },
+  {
+    type: 'Hairpin climb',
+    returnBrief:
+      'Four hairpins drop down the open slope, one under the other. Brake early, because the hill pushes the car on.',
+    brief:
+      'Four hairpins climb the open slope towards the lookout tower. You can see each one from the one before it.',
+  },
+  ],
+};
 let route,
+  base,
   sectorIndex = 0,
   race,
   retainedView,
+  retainedStage,
   activeLoad,
   releaseTimer;
 let previousLoad = Promise.resolve();
-const startingMap = makeRouteMap($('load-map'), base);
+// The leg on the road. The hub moves on as soon as it has a time.
+const session = { leg: 0 };
 const km = (m) => (m / 1000).toFixed(2) + ' km';
 const pad = (x) => String(x).padStart(2, '0');
 const directionName = () => (reverse ? 'Reverse' : 'Forward');
-const keyFor = (dir) => stage.id + '.' + (dir ? 'reverse' : 'forward');
+// Records from before the weather arrived were all set in the golden hour.
+const keyFor = (dir, id = condition.id, s = stage) =>
+  s.id + '.' + (dir ? 'reverse' : 'forward') + (id === 'dusk' ? '' : '.' + id);
+const targets = () => medalTimes(stage.id, reverse, condition.id, car.id);
+const medal = (id) => `<i class="medal ${id}"></i>`;
+const signed = (seconds) => (seconds < 0 ? '−' : '+') + Math.abs(seconds).toFixed(1);
 const canonicalSector = (i) => (reverse ? route.sectors.length - 1 - i : i);
 // Where a sector sits along the stage, as 0-1 fractions for the card's span bar.
 const spanStyle = (s) => `--from:${s.start / route.length};--to:${s.end / route.length}`;
@@ -97,18 +218,219 @@ function panel(name) {
     else b.removeAttribute('aria-current');
   });
   if (name === 'records') renderRecords();
+  if (name === 'garage') {
+    renderShowroom();
+    openShowroom();
+  } else closeShowroom();
   window.scrollTo(0, 0);
 }
 document
   .querySelectorAll('[data-panel]')
   .forEach((b) => b.addEventListener('click', () => panel(b.dataset.panel)));
 
+const pictureOf = (s, c, size = '') => `./art/${s === STAGES[0] ? '' : s.id + '/'}${c.id}${size}.webp`;
+const codeOf = (s) => 'SS ' + pad(STAGES.indexOf(s) + 1);
+let shownScene;
+function renderScene() {
+  if (shownScene === pictureOf(stage, condition)) return;
+  shownScene = pictureOf(stage, condition);
+  const picture = new Image();
+  picture.alt = '';
+  picture.src = shownScene;
+  picture.dataset.scene = shownScene;
+  // Fade the new picture in over the last one.
+  picture.decode().then(() => {
+    const last = $('hero-scene').lastElementChild;
+    if (shownScene === picture.dataset.scene) $('hero-scene').replaceChildren(...(last ? [last, picture] : [picture]));
+  }).catch(() => {});
+}
+function renderStages() {
+  $('stages-shelf').hidden = mode !== 'trial';
+  $('stage-choice').innerHTML = STAGES.map((s) => `<button class="weather-card" data-stage="${s.id}" aria-pressed="${s === stage}">
+      <img src="${pictureOf(s, condition, '-small')}" width="480" height="270" alt="" loading="lazy">
+      <span class="weather-copy"><small>${codeOf(s)}</small><strong>${s.name}</strong><span>${km(bases.get(s.id).length)} · ${s.surface}</span></span>
+    </button>`).join('');
+}
+$('stage-choice').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-stage]');
+  if (!b) return;
+  choice.stage = stageById(b.dataset.stage);
+  save('stage', choice.stage.id);
+  renderStage();
+  $('stage-choice').querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
+});
+function renderWeather() {
+  const rally = mode === 'rally';
+  $('weather-shelf').hidden = mode === 'daily';
+  $('weather-title').textContent = rally ? 'Rally itinerary' : 'Conditions';
+  $('weather-cards').innerHTML = (rally ? LEGS.map((leg) => conditionById(leg.condition)) : CONDITIONS)
+    .map((c, i) => {
+      const driven = event.times[i];
+      const note = !rally ? c.note : driven ? stageTime(driven) : LEGS[i].reverse ? 'Reverse' : 'Forward';
+      const selected = rally ? i === legIndex() && !rallyDone() : c === condition;
+      return `<button class="weather-card" data-condition="${c.id}" aria-pressed="${selected}" ${rally ? 'disabled' : ''}>
+        <img src="${pictureOf(rally ? stageById(LEGS[i].stage) : stage, c, '-small')}" width="480" height="270" alt="" loading="lazy">
+        <span class="weather-copy">${rally ? `<small>Leg ${i + 1} · ${stageById(LEGS[i].stage).name}</small>` : ''}<strong>${c.name}</strong><span>${note}</span></span>
+        ${driven && rally ? icon('check') : ''}
+      </button>`;
+    })
+    .join('');
+}
+$('weather-cards').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-condition]');
+  if (!b || mode !== 'trial') return;
+  choice.condition = conditionById(b.dataset.condition);
+  save('condition', choice.condition.id);
+  renderStage();
+  $('weather-cards').querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
+});
+function standingsTable(rows) {
+  return `<table class="standings"><thead><tr><th>Pos</th><th>Crew</th><th>Car</th><th>Time</th><th>Gap</th></tr></thead><tbody>${rows
+    .map(
+      (row) => `<tr${row.you ? ' class="you"' : ''}><td>${row.place}</td><td>${row.name}${row.country ? ` <small>${row.country}</small>` : ''}</td>
+        <td>${carById(row.car).make}</td><td>${row.legs ? stageTime(row.total) : '—'}</td><td>${row.gap ? signed(row.gap) : '—'}</td></tr>`,
+    )
+    .join('')}</tbody></table>`;
+}
+function renderMode() {
+  const rally = mode === 'rally';
+  for (const b of document.querySelectorAll('[data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
+  const byDay = mode === 'daily';
+  $('stage-code').textContent = rally ? `Leg ${legIndex() + 1} of ${LEGS.length}`
+    : byDay ? `Stage of the day · ${condition.name}${currentStreak() ? ` · ${currentStreak()} day streak` : ''}` : codeOf(stage);
+  $('direction').closest('label').hidden = mode !== 'trial';
+  $('level').closest('label').hidden = !rally || event.times.length > 0;
+  $('level').value = level.id;
+  $('ghost').value = ghostChoice;
+  $('new-rally').hidden = !rally || !event.times.length || rallyDone();
+  $('start-label').textContent = !rally ? 'Start stage' : rallyDone() ? 'New rally' : `Start leg ${legIndex() + 1}`;
+  $('change-car').hidden = byDay || (rally && event.times.length > 0);
+  $('standings-shelf').hidden = !rally;
+  if (rally) {
+    const rows = standings(event);
+    const place = rows.find((row) => row.you).place;
+    $('standings-title').textContent = rallyDone() ? (place === 1 ? 'You won the rally' : `You finished in place ${place}`) : 'Classification';
+    $('standings-count').textContent = rallyDone() ? 'Final' : event.times.length ? `After leg ${event.times.length}` : 'Entry list';
+    $('standings').innerHTML = standingsTable(rows);
+  }
+  $('targets').hidden = rally;
+  $('duel').hidden = !racingDuel();
+  if (duel) $('duel-text').innerHTML = `Challenge: beat <b>${stageTime(duel.time)}</b> set in the ${carById(duel.car).make}`;
+  const best = currentBest();
+  $('targets').innerHTML = targets()
+    .map((t) => `<li class="${best && best.time <= t.time ? 'won' : ''}">${medal(t.id)}<span>${t.name}</span><b>${stageTime(t.time)}</b></li>`)
+    .join('');
+}
+$('records-stage').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-stage]');
+  if (!b) return;
+  choice.stage = stageById(b.dataset.stage);
+  save('stage', choice.stage.id);
+  renderStage();
+  renderRecords();
+  $('records-stage').querySelector('[aria-pressed="true"]').focus();
+});
+for (const b of document.querySelectorAll('[data-mode]'))
+  b.onclick = () => {
+    mode = b.dataset.mode;
+    save('mode', mode);
+    renderStage();
+    renderGarage();
+  };
+$('level').addEventListener('change', (e) => {
+  level = LEVELS.find((l) => l.id === e.target.value);
+  save('level', level.id);
+  event = startEvent();
+  renderStage();
+});
+$('ghost').addEventListener('change', (e) => {
+  ghostChoice = e.target.value;
+  save('ghost', ghostChoice);
+});
+$('gearbox').value = gearbox;
+$('gearbox').addEventListener('change', (e) => {
+  gearbox = e.target.value;
+  save('gearbox', gearbox);
+});
+$('braking').value = braking;
+$('braking').addEventListener('change', (e) => {
+  braking = e.target.value;
+  save('braking', braking);
+});
+// What there is to say about the car before the next leg.
+function carReport() {
+  const next = event.times.length, damage = next && !rallyDone() && event.damage[next - 1];
+  if (!damage || damage.amount < 0.03) return null;
+  const amount = `Damage ${Math.round(damage.amount * 100)}%`;
+  return SERVICE_BEFORE.includes(next) ? { note: `${amount}. The service park repairs the car before leg ${next + 1}.` } : { note: `${amount}. The car is down on power and pulls to one side.`, cost: repairSeconds(damage) };
+}
+function racingDuel() {
+  return Boolean(duel) && mode === 'trial' && stage.id === duel.stage && reverse === duel.reverse && condition.id === duel.condition;
+}
+document.addEventListener('click', async ({ target }) => {
+  if (!target.closest('[data-challenge]')) return;
+  const url = `${location.origin}${location.pathname}#duel=${await writeDuel(lastRun)}`;
+  const day = mode === 'daily' ? `Stage of the day, ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}: ` : '';
+  const text = `${day}${stageTime(lastRun.time)} on ${stage.name} (${condition.name.toLowerCase()}) in the ${car.name}. Can you beat my ghost?`;
+  try {
+    if (matchMedia('(pointer: coarse)').matches && navigator.share) await navigator.share({ title: 'Rally Atlas', text, url });
+    else {
+      await navigator.clipboard.writeText(`${text}\n${url}`);
+      target.textContent = 'Link copied. Send it to a friend.';
+    }
+  } catch (error) {
+    // Closing the share sheet is not a failure.
+    if (error.name !== 'AbortError') target.textContent = 'This browser cannot share';
+  }
+});
+async function openDuel() {
+  const text = location.hash.match(/^#duel=(.+)/)?.[1];
+  if (!text) return;
+  const run = await readDuel(text).catch(() => null);
+  if (!run || !stageById(run.stage) || !carById(run.car) || conditionById(run.condition).id !== run.condition) return;
+  duel = run;
+  mode = 'trial';
+  Object.assign(choice, { stage: stageById(run.stage), reverse: run.reverse, condition: conditionById(run.condition) });
+  renderStage();
+  renderGarage();
+}
+addEventListener('hashchange', openDuel);
+$('duel-end').onclick = () => {
+  duel = null;
+  history.replaceState(null, '', location.pathname + location.search);
+  renderStage();
+  $('start').focus();
+};
+document.addEventListener('click', ({ target }) => {
+  if (!target.closest('[data-repair]')) return;
+  repairCar(event);
+  save('event', event);
+  renderStage();
+  if (!$('race-menu').hidden) {
+    $('finish-report').innerHTML = standingsTable(standings(event));
+    $('next-leg').focus();
+  }
+});
+$('new-rally').onclick = () => {
+  event = startEvent();
+  save('event', event);
+  renderStage();
+  renderGarage();
+};
+
 function renderStage() {
+  applySetup();
+  base = bases.get(stage.id);
+  renderScene();
+  renderStages();
+  renderWeather();
+  renderMode();
   route = driveRoute(base, reverse);
   $('direction').value = reverse ? 'reverse' : 'forward';
+  $('hero-title').innerHTML = stage.name.split(' ').map((word) => `<span>${word}</span>`).join('<br>');
   $('hero-location').textContent = stage.region + ', ' + stage.country;
   $('stage-length').textContent = km(route.length);
-  $('stage-surface').textContent = stage.surface;
+  $('stage-surface').textContent = condition.snow ? 'Packed snow' : stage.surface;
   const ascent = route.points.reduce((m, p, i, pts) => m + (i ? Math.max(0, p.y - pts[i - 1].y) : 0), 0);
   $('stage-ascent').textContent = Math.round(ascent) + ' m';
   $('stage-cards').innerHTML = route.sectors
@@ -116,20 +438,23 @@ function renderStage() {
       return `<button class="stage-card" data-sector="${i}" aria-label="Briefing for ${s.name}">
         <span class="card-num">${pad(i + 1)}</span>
         <strong>${s.name}</strong>
-        <span class="card-type">${sectorInfo[canonicalSector(i)].type}</span>
+        <span class="card-type">${sectorInfo[stage.id][canonicalSector(i)].type}</span>
         <i class="card-span" style="${spanStyle(s)}"></i>
         <span class="card-range">${km(s.start)} – ${km(s.end)}</span>
       </button>`;
     })
     .join('');
-  const best = record(reverse);
+  const wear = mode === 'rally' ? carReport() : null;
+  $('repair').hidden = !wear?.cost;
+  if (wear?.cost) $('repair').textContent = `Repair car (+${wear.cost} s)`;
+  const best = currentBest();
   $('hero-best-wrap').hidden = !best;
   if (best) $('hero-best').textContent = stageTime(best.time);
-  outline(reverse);
+  outlines.get(stage.id)(reverse);
 }
 $('direction').addEventListener('change', (e) => {
-  reverse = e.target.value === 'reverse';
-  save('reverse', reverse);
+  choice.reverse = e.target.value === 'reverse';
+  save('reverse', choice.reverse);
   renderStage();
 });
 function showSector(i) {
@@ -138,9 +463,9 @@ function showSector(i) {
     canonical = canonicalSector(i);
   $('sector-tag').textContent = 'Sector ' + pad(i + 1) + ' / ' + pad(route.sectors.length);
   $('sector-name').textContent = s.name;
-  $('sector-meta').textContent = sectorInfo[canonical].type + ' · ' + km(s.start) + ' – ' + km(s.end);
+  $('sector-meta').textContent = sectorInfo[stage.id][canonical].type + ' · ' + km(s.start) + ' – ' + km(s.end);
   $('sector-span').style.cssText = spanStyle(s);
-  $('sector-brief').textContent = reverse ? sectorInfo[canonical].returnBrief : sectorInfo[canonical].brief;
+  $('sector-brief').textContent = reverse ? sectorInfo[stage.id][canonical].returnBrief : sectorInfo[stage.id][canonical].brief;
   if (!$('sector-dialog').open) $('sector-dialog').showModal();
 }
 $('stage-cards').addEventListener('click', (e) => {
@@ -151,7 +476,64 @@ $('sector-prev').onclick = () => showSector((sectorIndex + route.sectors.length 
 $('sector-next').onclick = () => showSector((sectorIndex + 1) % route.sectors.length);
 $('sector-close').onclick = () => $('sector-dialog').close();
 
+// Bronze, silver and gold are worth one, two and three points towards the liveries.
+function medalPoints() {
+  let points = 0;
+  for (const s of STAGES) for (const dir of [false, true]) for (const { id } of CONDITIONS) {
+    const r = record(dir, id, s), won = r && medalFor(r.time, medalTimes(s.id, dir, id, r.car));
+    if (won) points += { gold: 3, silver: 2, bronze: 1 }[won.id];
+  }
+  return points;
+}
+let showroom, opening;
+// The turntable runs only while the garage is open.
+async function openShowroom() {
+  const { createShowroom } = await (opening ??= import('./showroom.js'));
+  if ($('garage-panel').hidden || $('hub').hidden || race || activeLoad) return;
+  try {
+    showroom ??= createShowroom(freshCanvas());
+    const shown = paint(choice.car, painted[choice.car.id]);
+    await showroom.show(shown);
+    $('showroom').classList.add('live');
+  } catch (error) {
+    // Without WebGL the garage keeps its picture of the car.
+    if (error?.name !== 'AbortError') closeShowroom();
+  }
+}
+// A canvas keeps its lost context, so every visit gets a new one.
+function freshCanvas() {
+  const canvas = Object.assign(document.createElement('canvas'), { ariaLabel: 'The car on a turntable. Drag to turn it.' });
+  $('turntable').replaceChildren(canvas);
+  return canvas;
+}
+function closeShowroom() {
+  showroom?.dispose();
+  showroom = undefined;
+  $('showroom').classList.remove('live');
+}
+function renderShowroom() {
+  const { car: chosen } = choice, points = medalPoints(), now = paint(chosen, painted[chosen.id]).livery;
+  $('showroom-name').textContent = chosen.name;
+  $('showroom-still').src = `./cars/${chosen.id}.webp`;
+  $('livery-points').textContent = `${points} medal point${points === 1 ? '' : 's'}`;
+  $('liveries').innerHTML = chosen.liveries.map((l) => {
+    const open = points >= l.points;
+    return `<button data-livery="${l.id}" aria-pressed="${l.id === now}" ${open ? '' : 'disabled'} style="--paint:${l.color};--a:${l.stripes[0]};--b:${l.stripes[1]};--c:${l.stripes[2]}"><i></i><span>${l.name}<small>${open ? (l.id === now ? 'On the car' : 'Unlocked') : `${l.points} points`}</small></span></button>`;
+  }).join('');
+}
+$('liveries').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-livery]');
+  if (!b) return;
+  painted[choice.car.id] = b.dataset.livery;
+  save('liveries', painted);
+  renderStage();
+  renderShowroom();
+  $('liveries').querySelector('[aria-pressed="true"]').focus();
+  openShowroom();
+});
+
 function renderGarage() {
+  renderShowroom();
   $('car-name').textContent = car.name;
   $('car-thumb').src = `./cars/${car.id}.webp`;
   $('car-meta').textContent = `#${car.number} · ${car.powerKW} kW · ${car.mass} kg`;
@@ -160,7 +542,7 @@ function renderGarage() {
       const bar = (label, fraction) =>
         `<div><span>${label}</span><i><b style="--v:${Math.min(1, fraction).toFixed(2)}"></b></i></div>`;
       return `
-    <button class="garage-card" data-car="${v.id}" aria-pressed="${v === car}">
+    <button class="garage-card" data-car="${v.id}" aria-pressed="${v === choice.car}">
       <div class="garage-top"><span class="car-year">${v.make} / ${v.year}</span><span class="car-number">#${v.number}</span></div>
       <img src="./cars/${v.id}.webp" alt="${v.name} front three-quarter view">
       <strong>${v.name.slice(v.make.length + 1)}</strong>
@@ -169,7 +551,7 @@ function renderGarage() {
       <div class="car-stats" aria-hidden="true">
         ${bar('Power', v.powerKW / 235)}${bar('Agility', (2.75 - v.wheelbase) / 0.75)}${bar('Punch', v.powerKW / v.mass / 0.19)}
       </div>
-      <span class="car-select">${v === car ? icon('check') + 'Selected' : 'Select car'}</span>
+      <span class="car-select">${v === choice.car ? icon('check') + 'Selected' : 'Select car'}</span>
     </button>`;
     },
   ).join('');
@@ -177,37 +559,119 @@ function renderGarage() {
 $('garage-cards').addEventListener('click', (e) => {
   const b = e.target.closest('[data-car]');
   if (!b) return;
-  car = CARS.find((v) => v.id === b.dataset.car);
-  save('car', car.id);
+  choice.car = carById(b.dataset.car);
+  save('car', choice.car.id);
+  renderStage();
   renderGarage();
+  openShowroom();
   $('garage-cards')
-    .querySelector('[data-car="' + car.id + '"]')
+    .querySelector('[data-car="' + choice.car.id + '"]')
     .focus();
 });
-function record(dir) {
-  const r = records[keyFor(dir)];
-  return r && Number.isFinite(r.time) && r.time > 0 && CARS.some((c) => c.id === r.car) ? r : null;
+function record(dir, id = condition.id, s = stage) {
+  const r = records[keyFor(dir, id, s)];
+  return r && Number.isFinite(r.time) && r.time > 0 && carById(r.car) ? r : null;
 }
+// The daily run has its own best. It counts for the stage records as well.
+const currentBest = () => (mode !== 'daily' ? record(reverse) : daily.date === today ? daily : null);
+const yesterday = () => dailySeed(new Date(Date.now() - 864e5));
+const currentStreak = () => (daily.date === today || daily.date === yesterday() ? daily.streak : 0);
 function renderRecords() {
-  $('records').innerHTML = [false, true]
-    .map((dir) => {
-      const r = record(dir);
-      const vehicle = r ? CARS.find((c) => c.id === r.car).name : 'Awaiting first finish';
-      return `<article class="record"><div>
-        <strong>${stage.name} · ${dir ? 'Reverse' : 'Forward'}</strong>
-        <span>${vehicle}</span></div><time>${r ? stageTime(r.time) : '—'}</time>
-      </article>`;
-    })
-    .join('');
+  $('records-stage').innerHTML = STAGES.map((s) => `<button data-stage="${s.id}" aria-pressed="${s === choice.stage}">${s.name}</button>`).join('');
+  $('records').innerHTML = CONDITIONS.map(
+    (c) => `<article class="record"><img src="${pictureOf(choice.stage, c, '-small')}" width="480" height="270" alt="" loading="lazy"><strong>${c.name}</strong>${[false, true]
+      .map((dir) => {
+        const r = record(dir, c.id, choice.stage);
+        const won = r && medalFor(r.time, medalTimes(choice.stage.id, dir, c.id, r.car));
+        return `<div><span>${dir ? 'Reverse' : 'Forward'}</span><time>${won ? medal(won.id) : ''}${r ? stageTime(r.time) : '—'}</time>
+          <small>${r ? carById(r.car).name : 'No finish yet'}</small></div>`;
+      })
+      .join('')}</article>`,
+  ).join('');
 }
-function finish(time, splits) {
-  const old = record(reverse),
-    best = !old || time < old.time;
-  if (best) {
-    records[keyFor(reverse)] = { time, car: car.id, splits };
-    save('records', records);
+
+// The run to chase: a saved best, a simulated crew on medal pace, or in a
+// rally the crew one place ahead.
+function pickGhost() {
+  if (ghostChoice === 'off') return null;
+  if (mode === 'rally') {
+    const you = standings(event).find((row) => row.you).place;
+    const times = CREWS.map((crew, i) => ({ crew, time: crewLegTime(event, i, legIndex()) }));
+    const ahead = standings(event)[Math.max(0, you - 2)];
+    // Before the first leg nobody is ahead: chase the middle of the field.
+    const pick = event.times.length && !ahead.you
+      ? times.find(({ crew }) => crew.name === ahead.name)
+      : times.sort((a, b) => a.time - b.time)[event.times.length ? 0 : 3];
+    return { label: pick.crew.name, carId: pick.crew.car, time: pick.time };
   }
-  return { best, previous: old?.time };
+  if (racingDuel()) return { label: 'Rival', carId: duel.car, time: duel.time, run: duel.trace };
+  const best = currentBest(), saved = best && read('ghost.' + (mode === 'daily' ? 'daily' : keyFor(reverse)), null);
+  if (ghostChoice === 'target') {
+    const next = targets().filter((t) => !best || t.time < best.time).at(-1);
+    if (next) return { label: next.name, carId: car.id, time: next.time };
+  }
+  return saved?.time === best?.time && carById(saved?.car) ? { label: 'Best', carId: saved.car, time: saved.time, trace: saved.trace } : null;
+}
+// Drive the ghost's run while the stage loads.
+async function prepareGhost(signal) {
+  const pick = pickGhost();
+  if (!pick) return null;
+  if (pick.run) return createGhost({ ...pick, trace: pick.run });
+  if (pick.trace) {
+    try {
+      return createGhost({ ...pick, trace: decodeTrace(pick.trace) });
+    } catch {
+      return null;
+    }
+  }
+  const { driveCrew } = await import('./crew.js');
+  const run = driveCrew({
+    car: carById(pick.carId), stage, route, condition, skill: skillFor(stage.id, reverse, condition.id, pick.carId, pick.time),
+  });
+  let step, slice = performance.now();
+  while (!(step = run.next()).done) {
+    if (performance.now() - slice < 8) continue;
+    await nextPaint(signal);
+    slice = performance.now();
+  }
+  return createGhost({ ...pick, trace: step.value.trace });
+}
+
+function finish(time, splits, trace, damage) {
+  const old = currentBest(),
+    best = !old || time < old.time;
+  const run = { time, car: car.id, splits }, ghostRun = { time, car: car.id, trace: encodeTrace(trace) };
+  if (mode === 'daily' && best) {
+    daily = { ...run, date: today, streak: old ? daily.streak : currentStreak() + 1 };
+    save('daily', daily);
+    save('ghost.daily', ghostRun);
+  }
+  const standing = record(reverse);
+  if (!standing || time < standing.time) {
+    records[keyFor(reverse)] = run;
+    save('records', records);
+    save('ghost.' + keyFor(reverse), ghostRun);
+  }
+  const summary = { best, previous: old?.time };
+  if (mode === 'rally') {
+    // Driving a leg again replaces its time.
+    const leg = session.leg;
+    event.times = [...event.times.slice(0, leg), Math.round(time * 100) / 100];
+    event.damage = [...event.damage.slice(0, leg), damage];
+    save('event', event);
+    const rows = standings(event), wear = carReport();
+    summary.report = (wear ? `<p class="car-report"><span>${wear.note}</span>${wear.cost ? `<button class="secondary" data-repair>Repair at the roadside (+${wear.cost} s)</button>` : ''}</p>` : '') + standingsTable(rows);
+    summary.next = rallyDone() ? 'Final classification' : `Start leg ${leg + 2}`;
+  } else {
+    const list = targets(), won = medalFor(time, list), next = list.filter((t) => t.time < time).at(-1);
+    summary.report = `<p class="medal-line">${won ? medal(won.id) + `<b>${won.name}</b>` : '<b>No medal yet</b>'}${
+      next ? `<span>${next.name} is ${(time - next.time).toFixed(1)} s away</span>` : '<span>Nobody is faster</span>'}</p>`
+      + (racingDuel() ? `<p><b>${time < duel.time ? 'You won the challenge' : 'You lost the challenge'}</b> by ${Math.abs(time - duel.time).toFixed(2)} s.</p>` : '')
+      + (mode === 'daily' ? `<p>${daily.streak > 1 ? `${daily.streak} days in a row.` : 'Come back tomorrow for a new stage.'}</p>` : '')
+      + '<button class="secondary" data-challenge>Challenge a friend</button>';
+    lastRun = { stage: stage.id, reverse, condition: condition.id, car: car.id, time, trace };
+  }
+  return summary;
 }
 function setSound() {
   sound.setMuted(muted);
@@ -266,12 +730,16 @@ function exitRace() {
 }
 
 const loadTips = [
-  'Tip: Finish braking before crests — the road drops away fast over Bukovina.',
+  'Tip: Finish braking before crests. The road drops away fast behind them.',
   'Tip: Tap Handbrake (Space) on hairpins to rotate the nose cleanly around the apex.',
-  'Tip: Press C to switch between Chase, Bonnet, and Bumper cameras · M mutes audio.',
+  'Tip: Press C to switch between the chase, cockpit, bonnet and bumper cameras · M mutes audio.',
+  'Tip: Too fast for the corners? Turn on help with braking under Controls.',
+  'Tip: Watch the replay after the finish. Press P there to stop and take a picture.',
+  'Tip: Water and ice lie where the springs cross the road in the woods. Cross them with the wheel straight.',
 ];
 
 function showLoading() {
+  if (retainedStage !== stage) releaseView();
   const quick = !!retainedView;
   $('hub').inert = true;
   $('hub').hidden = !quick;
@@ -282,15 +750,19 @@ function showLoading() {
   $('race-hud').hidden = true;
   $('race-menu').hidden = true;
   $('load-stage').textContent = stage.name;
-  $('load-ends').textContent = reverse ? 'Hrubá Skála → Valdštejn' : 'Valdštejn → Hrubá Skála';
+  $('load-ends').textContent = (reverse ? [...stage.ends].reverse() : stage.ends).join(' → ');
   $('load-car').textContent = car.name;
   $('load-direction').textContent = directionName();
+  $('load-weather').textContent = condition.name;
+  $('load-code').textContent = mode === 'rally' ? `Leg ${legIndex() + 1} of ${LEGS.length}` : codeOf(stage);
+  $('load-mode').textContent = { rally: 'Rally', daily: 'Stage of the day', trial: 'Time trial' }[mode];
+  $('load-scene').src = pictureOf(stage, condition);
   $('load-km').textContent = km(route.length);
-  startingMap(reverse);
+  makeRouteMap($('load-map'), base)(reverse);
   $('loading').setAttribute('aria-labelledby', quick ? 'load-title' : 'load-stage');
   $('load-title').textContent = quick ? 'Returning to the stage' : 'Preparing stage';
   $('load-status').textContent = '';
-  $('load-tip').textContent = quick ? '' : loadTips[reverse ? 1 : 0];
+  $('load-tip').textContent = quick ? '' : loadTips[Math.floor(Math.random() * loadTips.length)];
   $('load-progress').value = 0;
   $('load-percent').textContent = '0%';
   $('load-phase').textContent = 'Opening stage';
@@ -302,6 +774,7 @@ function showLoading() {
 
 function start() {
   if (activeLoad || race) return;
+  closeShowroom();
   clearTimeout(releaseTimer);
   const controller = new AbortController(),
     signal = controller.signal;
@@ -317,6 +790,7 @@ function start() {
     if ($('load-percent').textContent !== percent) $('load-percent').textContent = percent;
     if ($('load-phase').textContent !== phase) $('load-phase').textContent = phase;
   }
+  session.leg = legIndex();
   previousLoad = (async () => {
     try {
       // A cancelled load may still own a compiler request. Serialize access
@@ -329,26 +803,49 @@ function start() {
       signal.throwIfAborted();
       if (!base.heightAt) {
         base = prepareDrivingRoute(base);
+        bases.set(stage.id, base);
         route = driveRoute(base, reverse);
       }
+      onProgress(0.01, 'Timing the rival crew');
+      let ghost = await prepareGhost(signal);
+      // A personal best set on this run can be chased on the next one.
+      const outline = ghost ? carById(ghost.carId) : ghostChoice === 'best' && mode !== 'rally' ? car : null;
       if (retainedView) {
         onProgress(0.55, 'Reusing stage scenery');
-        await retainedView.configure(route, car, { signal, onProgress });
+        await retainedView.configure(route, car, { signal, onProgress, condition, ghostCar: outline });
       } else {
-        retainedView = await createView($('road-view'), stage, base, route, car, { signal, onProgress });
+        retainedStage = stage;
+        retainedView = await createView($('road-view'), stage, base, route, car, { signal, onProgress, condition, ghostCar: outline });
       }
       signal.throwIfAborted();
-      const session = await startRace({
+      const drive = await startRace({
         stage,
         base,
         route,
         reverse,
         car,
+        condition,
+        gameMode: mode === 'trial' ? 'time_trial' : mode,
+        legLabel: mode === 'rally' ? `Leg ${session.leg + 1} / ${directionName()}` : codeOf(stage) + ' / ' + directionName(),
+        // Damage slows the car in a rally. In a time trial it only shows.
+        // Show the keys until the first finish.
+        newcomer: !Object.keys(records).length,
+        getFit: () => ({ manual: gearbox === 'manual', aid: braking === 'aided', fragile: mode === 'rally', damage: mode === 'rally' ? damageBefore(event, session.leg) : null }),
+        getGhost: () => ghost,
         view: retainedView,
         sound,
-        getBestSplits: () => record(reverse)?.splits,
-        onFinish: finish,
+        getBestSplits: () => currentBest()?.splits,
+        onFinish(...result) {
+          const summary = finish(...result);
+          if (summary.best && mode !== 'rally') prepareGhost(signal).then((next) => { ghost = next; }).catch(() => {});
+          return summary;
+        },
         onExit: exitRace,
+        onNext() {
+          exitRace();
+          if (!rallyDone()) start();
+          else $('standings-shelf').scrollIntoView();
+        },
         onReady() {
           if (signal.aborted) return;
           $('hub').hidden = true;
@@ -362,10 +859,10 @@ function start() {
         onProgress,
       });
       if (signal.aborted) {
-        session.dispose();
+        drive.dispose();
         signal.throwIfAborted();
       }
-      race = session;
+      race = drive;
     } catch (error) {
       releaseView();
       if (activeLoad !== controller) return;
@@ -384,7 +881,11 @@ function start() {
     }
   })();
 }
-$('start').onclick = $('load-retry').onclick = start;
+$('start').onclick = () => {
+  if (mode === 'rally' && rallyDone()) $('new-rally').click();
+  else start();
+};
+$('load-retry').onclick = start;
 $('load-exit').onclick = exitRace;
 window.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && !$('loading').hidden && !$('race').hidden) {
@@ -413,13 +914,13 @@ measureDisplayCadence();
 const uiSounds = [
   ['confirm', '#start, #load-retry'],
   ['back', '.back-hub, #load-exit, #map-close, #sector-close, #controls-close'],
-  ['select', '[data-panel], [data-car], [data-sector], #route-briefing, .controls-open, #sector-prev, #sector-next'],
+  ['select', '[data-mode], [data-stage], [data-condition], #new-rally, [data-panel], [data-livery], [data-car], [data-sector], #route-briefing, .controls-open, #sector-prev, #sector-next'],
 ];
 document.addEventListener('click', (e) => {
   const kind = uiSounds.find(([, selector]) => e.target.closest(selector))?.[0];
   if (kind) sound.ui(kind);
 });
-$('direction').addEventListener('change', () => sound.ui('select'));
+for (const id of ['direction', 'ghost', 'level', 'gearbox', 'braking']) $(id).addEventListener('change', () => sound.ui('select'));
 let hovered;
 document.addEventListener('pointerover', (e) => {
   if (e.pointerType !== 'mouse') return;
@@ -428,3 +929,23 @@ document.addEventListener('pointerover', (e) => {
   hovered = target;
   if (target && !target.disabled) sound.ui('hover');
 });
+
+openDuel();
+
+// Get ahead of the Start button. The code is fetched once the hub is idle, and
+// the largest pictures only when the player has touched something, so that a
+// passing visitor does not download the stage.
+if (!navigator.connection?.saveData) {
+  setTimeout(() => {
+    for (const load of [() => import('./view.js'), () => import('./race.js')]) load().catch(() => {});
+  }, 1500);
+  $('hub').addEventListener('pointerdown', ({ target }) => {
+    // The stage is about to ask for the same files itself.
+    if (target.closest('#start')) return;
+    for (const name of [
+      'flora/crowns-0', 'flora/crowns-1', 'flora/ground-plants', 'flora/branch-sprays', 'relief-ortho',
+      'geology/tower-face', 'geology/fieldstone-normal', 'asphalt_02', 'forest_floor',
+    ])
+      fetch(`./world/${name}.webp`, { priority: 'low' }).then((response) => response.blob()).catch(() => {});
+  }, { once: true });
+}

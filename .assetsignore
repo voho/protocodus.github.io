@@ -26,6 +26,7 @@ work/**
 **/.github/**
 **/tests/**
 fun/tyran/tools/**
+fun/slider/tools/**
 **/test-results/**
 **/AGENTS.md
 **/README.md

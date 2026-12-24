@@ -74,7 +74,7 @@ try {
     assert.equal(result.changed, result.role !== 'wall', `${result.type}: activity follows simulation time or changed research/storage state`);
     assert(result.frozen, `${result.type}: repeating a paused state is identical`);
     assert(result.powerResponds, `${result.type}: activity dims or slows with insufficient power`);
-    assert.equal(result.idleActivity, ['core', 'reactor', 'turret', 'rocketTower', 'capacitor'].includes(result.role), `${result.type}: only appropriate machinery runs while idle`);
+    assert.equal(result.idleActivity, ['core', 'reactor', 'turret', 'rocketTower', 'capacitor', 'aegis'].includes(result.role), `${result.type}: only appropriate machinery runs while idle`);
     assert.equal(result.queueOnlyProcessingActivity, false, 'A queued hauler does not start the mineral belt or exhaust');
     assert.equal(result.unfinished, false); assert.equal(result.dead, false);
   }

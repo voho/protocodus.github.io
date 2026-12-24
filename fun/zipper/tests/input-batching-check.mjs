@@ -40,4 +40,16 @@ assert.deepEqual(game.path(), puzzle.solution, 'the solved path is published bef
 assert.equal(updates() - before, 1, 'a solve does not upload the final path twice');
 assert.equal(game.finishes, 1);
 assert.equal(game.progress.at(-1)[0], 9);
-console.log('Zipper input batching checks passed: swipes, coalesced corners, retracing and solving publish once per event.');
+
+// Portals: walking into one end comes out of the other, and backing out of
+// the second end also leaves the first.
+const twisted = logic.generateLevel('ocean', 0);
+const jumpy = await gameHarness('zipper', twisted, logic);
+const enter = twisted.solution.findIndex((cell) => twisted.portal.includes(cell));
+for (const cell of twisted.solution.slice(1, enter + 1)) { jumpy.pointer('pointerdown', cell); jumpy.pointer('pointerup', cell); }
+assert.deepEqual(jumpy.path(), twisted.solution.slice(0, enter + 2), 'the line comes out of the other portal by itself');
+jumpy.actions.onUndo();
+assert.deepEqual(jumpy.path(), twisted.solution.slice(0, enter), 'undo backs out of both ends');
+const resumed = await gameHarness('zipper', twisted, logic, { start: { kept: twisted.solution.slice(0, 5) } });
+assert.deepEqual(resumed.path(), twisted.solution.slice(0, 5), 'an unfinished line comes back');
+console.log('Zipper input batching checks passed: swipes, coalesced corners, retracing and solving publish once per event; portals and unfinished lines.');

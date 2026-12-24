@@ -1,9 +1,10 @@
 // Small, deterministic botanical and geological sprites. Every light and shadow is
 // fixed in screen space; only the arrangement of branches, leaves and stones varies.
 // Ground decoration is baked by the terrain renderer, while obstacle crowns are
-// drawn in depth order. Impassable boulders keep the original fractured rock art
-// in every biome; only loose ground stones are procedural. This cache never uses
-// the simulation's random stream.
+// drawn in depth order. Impassable boulders share the original fractured rock art,
+// dressed for the biome: moss, wind-blown sand or snow lies on their upper faces.
+// Loose ground stones are procedural. This cache never uses the simulation's random stream.
+import { propFrame } from './assets.js';
 const PIXELS = 128;
 const palettes = {
   ash: { leaf: '#55534a', light: '#83806b', dark: '#30352f', bark: '#655c4b', stone: '#615f57', stoneLight: '#939080', stoneDark: '#353b3b', metal: '#655e50', rust: '#78604c' },
@@ -12,7 +13,14 @@ const palettes = {
   tundra: { leaf: '#475c55', light: '#81908b', dark: '#293b37', bark: '#626b65', stone: '#62717a', stoneLight: '#93a1a4', stoneDark: '#38464d', metal: '#5c6a70', rust: '#6a6159' },
 };
 const kinds = new Set(['tree', 'plant', 'debris', 'stones']);
-const cache = new Map();
+// How a boulder takes the biome: stone tint, what settles on it, how deep it lies below the crest (as a share of the
+// sprite) and how readily it clings to lit faces further down.
+const dressing = {
+  jungle: { stone: [.80, .92, .80], cover: [92, 118, 62], depth: .13, cling: .62 },
+  desert: { stone: [1.34, 1.13, .86], cover: [186, 148, 98], depth: .05, cling: .3 },
+  tundra: { stone: [.86, 1, 1.14], cover: [205, 219, 228], depth: .17, cling: .5 },
+};
+const cache = new Map(), boulders = new Map();
 const randomAt = (a, b = 0) => {
   let h = Math.imul(a + 71, 1597334677) ^ Math.imul(b + 19, 3812015801);
   h = Math.imul(h ^ h >>> 16, 2246822519);
@@ -275,7 +283,45 @@ function sprite(environmentId, kind, variant) {
   s.globalCompositeOperation = 'source-in'; s.fillStyle = kind === 'tree' ? '#0b151c75' : '#0b151c65'; s.fillRect(0, 0, PIXELS, PIXELS);
   const value = { image, shadow }; cache.set(key, value); return value;
 }
+function boulder(environmentId, variant) {
+  const dress = dressing[environmentId], frame = dress && propFrame('rock', variant);
+  if (!frame) return null;
+  const key = `${environmentId}:${variant}`;
+  if (boulders.has(key)) return boulders.get(key);
+  const source = frame.teams[0], W = source.width, H = source.height;
+  const image = document.createElement('canvas'); image.width = W; image.height = H;
+  const context = image.getContext('2d'); context.drawImage(source, 0, 0);
+  const pixels = context.getImageData(0, 0, W, H), data = pixels.data, cell = W / 22;
+  // Value noise over a coarse lattice breaks the edge of the cover into drifts.
+  const drift = (x, y) => {
+    const gx = Math.floor(x / cell), gy = Math.floor(y / cell), fx = x / cell - gx, fy = y / cell - gy, at = (i, j) => randomAt(gx + i + variant * 57, gy + j);
+    return (at(0, 0) * (1 - fx) + at(1, 0) * fx) * (1 - fy) + (at(0, 1) * (1 - fx) + at(1, 1) * fx) * fy;
+  };
+  for (let x = 0; x < W; x++) {
+    let crest = -1;
+    for (let y = 0; y < H; y++) {
+      const at = (y * W + x) * 4;
+      if (data[at + 3] < 128) { if (data[at + 3] === 0) crest = -1; continue; }
+      if (crest < 0) crest = y;
+      const light = (.2126 * data[at] + .7152 * data[at + 1] + .0722 * data[at + 2]) / 255, n = drift(x, y);
+      const settled = Math.max(1 - (y - crest) / (H * dress.depth * (.35 + n * 1.3)), (light - .34) * 3.2 * dress.cling + (n - .55) * 1.6);
+      const amount = Math.max(0, Math.min(.92, settled * 1.6)), shade = .5 + light * .85;
+      for (let c = 0; c < 3; c++) {
+        const stone = Math.min(255, data[at + c] * dress.stone[c]);
+        data[at + c] = stone + (Math.min(255, dress.cover[c] * shade) - stone) * amount;
+      }
+    }
+  }
+  context.putImageData(pixels, 0, 0);
+  const value = { image, drawScale: frame.drawScale }; boulders.set(key, value); return value;
+}
 export function drawEnvironmentProp(ctx, environmentId, kind, x, y, size, variant = 0) {
+  if (kind === 'rock') {
+    const frame = boulder(environmentId, variant);
+    if (!frame) return false;
+    const extent = size * frame.drawScale;
+    ctx.drawImage(frame.image, x - extent / 2, y - extent / 2, extent, extent); return true;
+  }
   const frame = sprite(environmentId, kind, variant);
   if (!frame) return false;
   ctx.drawImage(frame.image, x - size / 2, y - size / 2, size, size); return true;
@@ -288,4 +334,6 @@ export function drawEnvironmentPropShadow(ctx, environmentId, kind, x, y, size, 
 export function releaseEnvironmentProps() {
   for (const { image, shadow } of cache.values()) { image.width = image.height = shadow.width = shadow.height = 0; }
   cache.clear();
+  for (const { image } of boulders.values()) image.width = image.height = 0;
+  boulders.clear();
 }

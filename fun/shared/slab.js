@@ -45,11 +45,37 @@ export function digitPainter(text, colour = '#f3f4f4', weight = 600) {
   };
 }
 
+/* An arrow pointing right: two chevrons, for a cell left only one way. */
+export function arrowPainter(colour = 'rgba(255, 255, 255, 0.92)') {
+  return (ctx, size) => {
+    const u = size / 100;
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = 11 * u;
+    ctx.lineCap = ctx.lineJoin = 'round';
+    for (const x of [30, 54]) {
+      ctx.beginPath();
+      ctx.moveTo(x * u, 26 * u);
+      ctx.lineTo((x + 20) * u, 50 * u);
+      ctx.lineTo(x * u, 74 * u);
+      ctx.stroke();
+    }
+  };
+}
+
 /* A Patcher clue: wide and square silhouettes above their numbers, tall
    silhouettes beside them. Shape-only clues sit in the middle of a key.
    Returns the painter of a `size` square. */
 export function cluePainter({ shape, number }, colour = '#f3f4f4') {
   return (ctx, size) => {
+    if (shape === 'any') {
+      // Any shape will do: the number alone, or a question mark.
+      ctx.fillStyle = colour;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = `600 ${Math.round(size * 0.62)}px ${LABEL_FONT}`;
+      ctx.fillText(number ? String(number) : '?', size / 2, size * 0.54);
+      return;
+    }
     const both = number !== null && number !== undefined;
     const tint = { square: '#8fe0c4', wide: '#8cc2ff', tall: '#d9b2f5' }[shape] || '#8fe0c4';
     // Placed patches keep the same dark ink for both icon and number.
@@ -114,6 +140,42 @@ export function cluePainter({ shape, number }, colour = '#f3f4f4') {
     // Center the visible glyphs, rather than the nominal line-height box.
     ctx.fillStyle = colour;
     ctx.fillText(text, textX, (top + bottom + bounds.ascent - bounds.descent) / 2);
+  };
+}
+
+/* Faces for patches that wake up when the board is solved: round eyes, a
+   mouth and rosy cheeks, in a few moods. */
+export const FACES = 5;
+export function facePainter(mood) {
+  return (ctx, size) => {
+    const u = size / 100;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = ctx.fillStyle = '#1a1420';
+    ctx.lineWidth = 4.5 * u;
+    for (const side of [-1, 1]) {
+      const x = (50 + side * 19) * u, y = 44 * u;
+      ctx.beginPath();
+      if (mood === 1 || (mood === 3 && side > 0)) ctx.arc(x, y + 4 * u, 8 * u, Math.PI * 1.1, Math.PI * 1.9); // laughing or winking
+      else ctx.ellipse(x, y, 7.5 * u, 9.5 * u, 0, 0, Math.PI * 2);
+      if (mood === 1 || (mood === 3 && side > 0)) ctx.stroke();
+      else {
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(x - 2.4 * u, y - 3.4 * u, 3 * u, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#1a1420';
+      }
+      ctx.fillStyle = 'rgba(255, 86, 120, 0.55)';
+      ctx.beginPath();
+      ctx.ellipse((50 + side * 33) * u, 58 * u, 7 * u, 4.6 * u, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#1a1420';
+    }
+    ctx.beginPath();
+    if (mood === 2) ctx.ellipse(50 * u, 63 * u, 5 * u, 6.5 * u, 0, 0, Math.PI * 2);
+    else ctx.arc(50 * u, 56 * u, 10 * u, Math.PI * 0.08, Math.PI * 0.92);
+    if (mood === 0 || mood === 2 || mood === 1) { ctx.closePath(); ctx.fill(); } else ctx.stroke();
   };
 }
 

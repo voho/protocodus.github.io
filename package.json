@@ -9,7 +9,7 @@
     "test:oregana": "node tests/oregana/browser.mjs",
     "test:keyra": "node tests/keyra/browser.mjs",
     "test:youknow": "node tests/youknow/browser.mjs",
-    "test:rally": "node fun/rally/tests/simulation-check.mjs && node fun/rally/tests/lighting-check.mjs && node fun/rally/tests/loading-check.mjs && node fun/rally/tests/audio-check.mjs",
+    "test:rally": "node fun/rally/tests/simulation-check.mjs && node fun/rally/tests/rivals-check.mjs && node fun/rally/tests/lighting-check.mjs && node fun/rally/tests/loading-check.mjs && node fun/rally/tests/audio-check.mjs",
     "test:rally:browser": "node fun/rally/tests/browser-check.mjs"
   },
   "devDependencies": {

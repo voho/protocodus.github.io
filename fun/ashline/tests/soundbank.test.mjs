@@ -37,7 +37,7 @@ const INTERFACE = ['select', 'order', 'attackOrder', 'harvestOrder', 'rally', 'e
 
 test('every recipe renders finite, audible, normalized and click-free audio', () => {
   assert.deepEqual([...SOUND_KINDS, ...AMBIENT_KINDS].sort(), Object.keys(RECIPES).sort());
-  assert.deepEqual(AMBIENT_KINDS.sort(), ['ambient.front', 'ambient.industry', 'ambient.wind']);
+  assert.deepEqual(AMBIENT_KINDS.sort(), ['ambient.front', 'ambient.industry', 'ambient.rain', 'ambient.rotors', 'ambient.wind']);
   for (const [kind, recipe] of Object.entries(RECIPES)) {
     assert(['ui', 'weapons', 'impacts', 'alerts', 'ambient'].includes(recipe.bus), `${kind} routes to a mixer bus`);
     for (let variant = 0; variant < (recipe.variants || 1); variant++) {
@@ -66,7 +66,7 @@ test('renders are deterministic; variants and races sound different', () => {
     assert.deepEqual(renderKind(kind, 1), renderKind(kind, 1), `${kind} renders identically every time`);
     assert(similarity(renderKind(kind, 0), renderKind(kind, 1)) < .9, `${kind} variants differ`);
   }
-  for (const role of ['rifle', 'scout', 'striker', 'tank', 'artillery', 'rocket', 'rocketTower', 'turret']) {
+  for (const role of ['rifle', 'scout', 'striker', 'gunship', 'capital', 'tank', 'artillery', 'rocket', 'rocketTower', 'turret']) {
     const organics = renderKind(`organics.${role}`), unity = renderKind(`aiUnity.${role}`);
     assert(Math.abs(similarity(organics, unity)) < .5, `Organics and Unity ${role} fire have distinct timbres`);
     assert.equal(RECIPES[`organics.${role}`].category, 'weapon');
@@ -108,12 +108,13 @@ test('the reverb impulse is a dark, decaying, decorrelated stereo space', () => 
 test('every gameplay cue has a recipe', () => {
   for (const kind of [...INTERFACE, 'victory', 'defeat'])
     assert(RECIPES[kind], `${kind} interface cue`);
-  for (const kind of ['underAttack', 'unitLost', 'structureLost', 'research', 'upgrade', 'promotion', 'powerDown', 'powerUp', 'reserve', 'objective', 'objectiveNew', 'objectiveFailed', 'wave', 'enemySpotted', 'warning', 'explored'])
+  for (const kind of ['underAttack', 'unitLost', 'structureLost', 'research', 'upgrade', 'promotion', 'powerDown', 'powerUp', 'reserve', 'objective', 'objectiveNew', 'objectiveFailed', 'wave', 'enemySpotted', 'warning', 'explored', 'relay', 'relayLost', 'incoming'])
     assert.equal(RECIPES[`alert.${kind}`]?.category, 'alert', `${kind} stinger`);
   for (const ability of ['digIn', 'longShot', 'flare', 'overdrive', 'afterburner', 'barrage', 'fieldPatch']) for (const race of ['organics', 'aiUnity'])
     assert(RECIPES[`${race}.${ability}`], `${race} ${ability} ability cue`);
-  for (const kind of ['impact.rocket', 'impact.rocketHeavy', 'impact.shell', 'impact.whistle', 'death.infantry', 'death.robot', 'death.vehicle', 'death.small', 'death.building'])
+  for (const kind of ['impact.rocket', 'impact.rocketHeavy', 'impact.shell', 'impact.whistle', 'death.infantry', 'death.robot', 'death.vehicle', 'death.small', 'death.building', 'impact.lance', 'impact.pod', 'weather.thunder'])
     assert.equal(RECIPES[kind]?.category, 'impact', `${kind} impact`);
+  for (const id of ['sweep', 'repair', 'drop', 'strike']) assert(RECIPES[`support.${id}`], `${id} support cue`);
   for (const [alias, kind] of Object.entries(ALIASES)) assert(RECIPES[kind], `Alias ${alias} resolves`);
   for (const kind of ['victory', 'defeat']) assert(RECIPES[kind].duration >= 3, `${kind} is a long stinger`);
 });
@@ -153,6 +154,6 @@ test('the full bank renders within a background budget', () => {
   let samples = 0;
   for (const [kind, recipe] of Object.entries(RECIPES)) for (let variant = 0; variant < (recipe.variants || 1); variant++) samples += renderKind(kind, variant).length;
   const elapsed = performance.now() - started;
-  assert(samples / RATE < 120, `The effect bank stays compact (${(samples / RATE).toFixed(1)} s of audio)`);
+  assert(samples / RATE < 150, `The effect bank stays compact (${(samples / RATE).toFixed(1)} s of audio)`);
   assert(elapsed < 4000, `The effect bank renders in ${elapsed.toFixed(0)} ms`);
 });

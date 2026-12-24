@@ -2,55 +2,51 @@
    palette, a sky, a light and a weather. The pick is kept in the browser
    and both puzzles follow it.
 
-   Every board sits on the same neutral graphite `plinth`, so only the
-   scenery changes between worlds. `tileA` and `tileB` shade the board from one corner to the other; `clue`
+   `world` names the scenery (scenery.js) and `plinth` colours the tray the
+   board sits in. `tileA` and `tileB` shade the board from one corner to the other; `clue`
    is the ink of a clue on an empty tile, dark ink goes on placed patches.
-   `motif` picks the faint procedural scenery drawn in the backdrop.
+   `dusk` is the page behind the canvas and the browser's bars.
    `ambient` is the weather: clouds of drifting dots (`rise` per second,
    `sway` sideways, `twinkle` as a blink rate) or showers of sparks now
    and then. */
 export const THEMES = {
   jungle: {
-    label: 'Jungle',
-    accent: '#c9f04d', secondary: '#ffb347', clue: '#f4ffd6',
-    backdrop: { top: '#0f2a17', bottom: '#030704', glow: '#7ad86a', glowStrength: 0.12, blobA: '#2f9e5a', blobB: '#d4b43a', blobStrength: 0.08 },
+    world: 'jungle', label: 'Jungle',
+    accent: '#c9f04d', secondary: '#ffb347', clue: '#ffffff',
+    dusk: '#030704',
     light: { key: '#fff3cf', sky: '#a8d8a0', ground: '#06100a' },
-    plinth: '#0c0d10', tileA: '#1a3b16', tileB: '#163b2c', wall: '#ffcf4a', motif: 2,
+    plinth: '#a9682f', tileA: '#2a7840', tileB: '#1c7362', wall: '#ffcf4a',
     palette: ['#8fe36b', '#ffd23f', '#ff8c42', '#5fd3bf', '#f06292', '#c6e85d', '#ffb6a3', '#7fc8ff', '#ffa726', '#b39ddb', '#aaf0d1', '#ffe082'],
-    bokeh: ['#9bf27a', '#ffd36b', '#ffffff', '#4fd1a0'],
     // Fireflies: slow, wandering, blinking.
     ambient: [{ count: 60, colours: ['#e4ff7a', '#fff3a0', '#b6ff5c'], size: 0.22, floor: 0.3, ceiling: 3.5, rise: 0.04, sway: 0.35, twinkle: 2.4 }],
   },
   ocean: {
-    label: 'Ocean',
-    accent: '#5fd8ff', secondary: '#ff8a80', clue: '#e6f7ff',
-    backdrop: { top: '#0b2a3f', bottom: '#02070c', glow: '#4fd1ff', glowStrength: 0.13, blobA: '#2fd9c0', blobB: '#3f6bff', blobStrength: 0.08 },
+    world: 'ocean', label: 'Ocean',
+    accent: '#5fd8ff', secondary: '#ff8a80', clue: '#ffffff',
+    dusk: '#02070c',
     light: { key: '#eaf6ff', sky: '#9fc3d8', ground: '#0a0d12' },
-    plinth: '#0c0d10', tileA: '#144a52', tileB: '#141652', wall: '#ffd166', motif: 1,
+    plinth: '#f0a878', tileA: '#1070a0', tileB: '#3b57bd', wall: '#ffd166',
     palette: ['#5fd8ff', '#ff8a80', '#ffe08a', '#7ee8c7', '#9fb8ff', '#ffb870', '#6be0e0', '#f7a1d6', '#b5f0a0', '#8fd3ff', '#ffd59e', '#c9a8ff'],
-    bokeh: ['#5fd8ff', '#3f6bff', '#ffffff', '#7ee8c7'],
     // Bubbles rising towards the surface.
     ambient: [{ count: 80, colours: ['#bfefff', '#ffffff'], size: 0.16, floor: -3, ceiling: 4, rise: 0.35, sway: 0.3, twinkle: 0.4 }],
   },
   arctic: {
-    label: 'Arctic',
-    accent: '#bfe9ff', secondary: '#c9b8ff', clue: '#f2fbff',
-    backdrop: { top: '#1a2f4a', bottom: '#05080f', glow: '#bfe9ff', glowStrength: 0.1, blobA: '#7fe0c0', blobB: '#b08cff', blobStrength: 0.09 },
+    world: 'arctic', label: 'Arctic',
+    accent: '#bfe9ff', secondary: '#c9b8ff', clue: '#ffffff',
+    dusk: '#05080f',
     light: { key: '#f4fbff', sky: '#dfeeff', ground: '#0c1220' },
-    plinth: '#0c0d10', tileA: '#24404c', tileB: '#242d4c', wall: '#ffffff', motif: 0,
-    palette: ['#bfe9ff', '#ffffff', '#c9b8ff', '#9ed0ff', '#ffd6e0', '#a8efe3', '#e2e6ff', '#ffefb8', '#8ec8ff', '#eadcff', '#b3f3ff', '#d4f7c7'],
-    bokeh: ['#bfe9ff', '#c9b8ff', '#ffffff', '#7fe0c0'],
+    plinth: '#b9def5', tileA: '#2c6ca6', tileB: '#5560b5', wall: '#ffffff',
+    palette: ['#8fdcff', '#ffffff', '#c9aeff', '#ff9fbe', '#8ff0d4', '#ffe08a', '#8bb8ff', '#ffb796', '#d2f294', '#f3b0ff', '#a5f0ff', '#ffd3e2'],
     // Snow, falling slowly and swaying.
     ambient: [{ count: 180, colours: ['#ffffff', '#dff3ff'], size: 0.14, extent: 9, floor: -4, ceiling: 5, rise: -0.3, sway: 0.45, twinkle: 0.6 }],
   },
   industrial: {
-    label: 'Industrial',
-    accent: '#ffb000', secondary: '#8fb3c9', clue: '#fff1d6',
-    backdrop: { top: '#23262b', bottom: '#07080a', glow: '#ff9d3c', glowStrength: 0.07, blobA: '#5c6b7a', blobB: '#b35a1f', blobStrength: 0.06 },
+    world: 'industrial', label: 'Industrial',
+    accent: '#ffb000', secondary: '#8fb3c9', clue: '#ffffff',
+    dusk: '#07080a',
     light: { key: '#ffe6c8', sky: '#aab4bf', ground: '#0b0c0e' },
-    plinth: '#0c0d10', tileA: '#262b31', tileB: '#262931', wall: '#ff9d3c', motif: 3,
+    plinth: '#f2a51f', tileA: '#4d5f85', tileB: '#5f5590', wall: '#ff9d3c',
     palette: ['#ffb000', '#8fb3c9', '#e07a5f', '#c0c4c8', '#ffd166', '#7fb6a4', '#ff7a1a', '#a5a8ff', '#d9a066', '#9fd3e8', '#ffe8a3', '#b87333'],
-    bokeh: ['#ff9d3c', '#8fb3c9', '#ffffff', '#ffd166'],
     // Showers of sparks from round the table, and grey motes in the air.
     ambient: [
       { kind: 'sparks', colours: ['#ffd27a', '#ff9d3c', '#ffffff'], every: [0.7, 2] },
@@ -58,26 +54,44 @@ export const THEMES = {
     ],
   },
   volcano: {
-    label: 'Volcano',
-    accent: '#ff6b35', secondary: '#ffd166', clue: '#ffe9d6',
-    backdrop: { top: '#3a0f0a', bottom: '#060202', glow: '#ff5a1f', glowStrength: 0.16, blobA: '#ff3d1f', blobB: '#ffb347', blobStrength: 0.09, breathe: 0.6 },
+    world: 'volcano', label: 'Volcano',
+    accent: '#ff6b35', secondary: '#ffd166', clue: '#ffffff',
+    dusk: '#060202',
     light: { key: '#ffd3b0', sky: '#ff9a6a', ground: '#1a0604' },
-    plinth: '#0c0d10', tileA: '#391318', tileB: '#392113', wall: '#ff3d1f', motif: 4,
+    plinth: '#4b2333', tileA: '#a53a2c', tileB: '#8b3a60', wall: '#ff3d1f',
     palette: ['#ff6b35', '#ffd166', '#ff8c6b', '#b0bec5', '#f25c54', '#ffe29a', '#ff9f1c', '#9aa5ff', '#ff7f50', '#ffcc80', '#e8a090', '#ffd9a0'],
-    bokeh: ['#ff6b35', '#ffd166', '#ff3d1f', '#ffffff'],
     // Embers rising, flickering.
     ambient: [{ count: 110, colours: ['#ff7a2a', '#ffb347', '#ff3d1f'], size: 0.18, floor: -1, ceiling: 5, rise: 0.35, sway: 0.3, twinkle: 3 }],
   },
   moon: {
-    label: 'Moon',
-    accent: '#dfe6ff', secondary: '#ffe9a8', clue: '#f4f6ff',
-    backdrop: { top: '#0d1120', bottom: '#020308', glow: '#aab8ff', glowStrength: 0.07, blobA: '#4a5a9a', blobB: '#2d2f5a', blobStrength: 0.05 },
+    world: 'moon', label: 'Moon',
+    accent: '#dfe6ff', secondary: '#ffe9a8', clue: '#ffffff',
+    dusk: '#020308',
     light: { key: '#e6ecff', sky: '#aab4d8', ground: '#06070c' },
-    plinth: '#0c0d10', tileA: '#2e3238', tileB: '#2e2e38', wall: '#e8f0ff', motif: 5,
-    palette: ['#d9dde3', '#aab4c3', '#f0e6c8', '#c9c2ff', '#bfe3ff', '#e8d5ff', '#fff5d6', '#9fb3ff', '#cfd8dc', '#ffe9a8', '#b8c4d8', '#e0f7fa'],
-    bokeh: ['#dfe6ff', '#ffe9a8', '#9fb3ff', '#ffffff'],
+    plinth: '#cfcaf5', tileA: '#4b4794', tileB: '#6b4699', wall: '#e8f0ff',
+    palette: ['#ffb3e6', '#9fe8ff', '#ffe680', '#b9a5ff', '#96f2c4', '#ffb99a', '#e4e9ff', '#ff9ab0', '#a8c4ff', '#d9f58c', '#e6b0ff', '#fff3c4'],
     // A still starfield far below the table, twinkling.
     ambient: [{ count: 240, colours: ['#ffffff', '#cfd8ff', '#fff0c8'], size: 0.1, extent: 16, floor: -10, ceiling: -5, rise: 0, sway: 0.015, twinkle: 1.2 }],
+  },
+  candy: {
+    world: 'candy', label: 'Candy',
+    accent: '#ff9ed2', secondary: '#8fe8ff', clue: '#ffffff',
+    dusk: '#0b040a',
+    light: { key: '#fff1e2', sky: '#ffd0e6', ground: '#1a0a12' },
+    plinth: '#8a4a30', tileA: '#a92f6c', tileB: '#7a3fa8', wall: '#fff3c4',
+    palette: ['#ff8fc4', '#8fe8ff', '#ffe066', '#a5f0a0', '#c9a2ff', '#ffb08a', '#ffffff', '#ff7a8a', '#9fb8ff', '#ffd1e8', '#7fe0c4', '#ffc94d'],
+    // Sugar, drifting down and glinting.
+    ambient: [{ count: 120, colours: ['#ffffff', '#ffd6ee', '#fff3b8', '#c8f4ff'], size: 0.12, extent: 9, floor: -2, ceiling: 5, rise: -0.14, sway: 0.4, twinkle: 1.6 }],
+  },
+  spooky: {
+    world: 'spooky', label: 'Spooky',
+    accent: '#8dffb8', secondary: '#ff9a3c', clue: '#ffffff',
+    dusk: '#040308',
+    light: { key: '#dcd8ff', sky: '#8f86c8', ground: '#0a0812' },
+    plinth: '#6a4a78', tileA: '#2b6468', tileB: '#4c3f86', wall: '#ffb04a',
+    palette: ['#ffa64d', '#8dffb8', '#c9a2ff', '#ffe08a', '#7fd6e8', '#ff8fa8', '#e8e4ff', '#a8e07a', '#ff7f50', '#9fa8ff', '#f3c4ff', '#d8c08a'],
+    // Little lights of nobody in particular.
+    ambient: [{ count: 70, colours: ['#9dffc4', '#ffc27a', '#c9b0ff'], size: 0.2, floor: 0.2, ceiling: 3.5, rise: 0.06, sway: 0.4, twinkle: 1.8 }],
   },
 };
 
@@ -93,32 +107,42 @@ const STORAGE_KEY = 'puzzle-theme';
    play (a world change rebuilds the board and would cut a drag short) and
    hides behind a slow fade of the table. T still skips to the next world.
    `onChange` runs on each change, with the theme; the first theme is
-   read, not announced. */
+   read, not announced. `onPick` follows when the player asked for it. */
 const DRIFT_MS = 120000;
 const QUIET_MS = 5000;
 const FADE_MS = 1600;
-export function createThemeSwitch({ fallback, onChange }) {
+/* The boards of a world go from the morning through the evening into the night; the
+   golden board has an hour of its own. */
+export const hourOf = (index) => Math.floor(index / 3);
+export function createThemeSwitch({ fallback, onChange, onPick }) {
   const names = Object.keys(THEMES);
-  const read = () => { try { return localStorage.getItem(STORAGE_KEY); } catch { return null; } };
+  // Kept as the world and the hour, `jungle 2`.
+  const read = () => { try { return localStorage.getItem(STORAGE_KEY)?.split(' ') || []; } catch { return []; } };
   const store = (value) => { try { localStorage.setItem(STORAGE_KEY, value); } catch { /* private mode */ } };
-  let name = names.includes(read()) ? read() : fallback;
+  // An adventure board is named after its world and is dressed in it at once.
+  const linked = /^#([a-z]+)-([1-9]|10)$/.exec(location.hash), last = read();
+  let [name, hour] = [linked && [linked[1], hourOf(linked[2] - 1)], [last[0], Number(last[1]) || 0]].find((pick) => names.includes(pick?.[0])) || [fallback, 0];
+  let current = { ...THEMES[name], hour };
+  let pinned = false;
   const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
   function dress(theme) {
     document.documentElement.style.setProperty('--accent', theme.accent);
     document.documentElement.style.setProperty('--secondary', theme.secondary);
-    document.body.style.background = theme.backdrop.bottom;
+    document.body.style.background = theme.dusk;
     document.body.dataset.world = name;
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme.backdrop.bottom);
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme.dusk);
     const chip = document.querySelector('[data-world-name]');
     if (chip) chip.textContent = theme.label;
   }
-  function apply(key) {
-    if (!THEMES[key] || key === name) return;
+  function apply(key, at = 0) {
+    if (!THEMES[key] || (key === name && at === hour)) return;
     name = key;
-    store(key);
-    dress(THEMES[key]);
-    onChange?.(THEMES[key]);
+    hour = at;
+    current = { ...THEMES[key], hour };
+    store(`${key} ${hour}`);
+    dress(current);
+    onChange?.(current);
   }
   const next = () => names[(names.indexOf(name) + 1) % names.length];
 
@@ -132,7 +156,7 @@ export function createThemeSwitch({ fallback, onChange }) {
     document.body.classList.add('world-fading');
     setTimeout(() => {
       // A finger that landed during the fade keeps its board; try again later.
-      if (!pressed) apply(next());
+      if (!pressed && !pinned) apply(next());
       changedAt = performance.now();
       document.body.classList.remove('world-fading');
       fading = false;
@@ -141,7 +165,7 @@ export function createThemeSwitch({ fallback, onChange }) {
   // Reduced motion keeps the world the player starts in.
   if (!reduced) setInterval(() => {
     const now = performance.now();
-    if (fading || document.hidden || pressed || document.querySelector('dialog[open]')) return;
+    if (pinned || fading || document.hidden || pressed || document.querySelector('dialog[open]')) return;
     if (now - changedAt >= DRIFT_MS && now - inputAt >= QUIET_MS) drift();
   }, 1000);
 
@@ -153,13 +177,16 @@ export function createThemeSwitch({ fallback, onChange }) {
     if (event.key.toLowerCase() !== 't') return;
     apply(next());
     changedAt = performance.now();
+    onPick?.(THEMES[name]);
     event.preventDefault();
   });
   dress(THEMES[name]);
 
   return {
-    get current() { return THEMES[name]; },
+    get current() { return current; },
     get name() { return name; },
-    apply,
+    /* Stay in one world, for an adventure board and its hour; without a
+       world they drift again. */
+    pin(key, level) { pinned = Boolean(key); if (key) apply(key, level ? hourOf(level.index) : 0); else changedAt = performance.now(); },
   };
 }

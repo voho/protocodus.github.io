@@ -11,7 +11,7 @@ import { UNITS, BUILDINGS, RESEARCH, armorMultiplier, unitRole, buildingRole, re
 // hear a line kept out of the log, as the tracker's objective news has no live region of its own.
 // Routes carry no sound: soundscape.js gives every event its one cue, so the log never doubles it.
 const ROUTES = {
-  opening: { tone: 'info' }, delivery: { toast: false }, explored: { tone: 'info' },
+  opening: { tone: 'info' }, delivery: { toast: false }, salvage: { toast: false }, explored: { tone: 'info' },
   researchStarted: { toast: false }, researchComplete: { tone: 'success' },
   upgradeStarted: { toast: false }, upgradeComplete: { tone: 'success' },
   placed: { toast: false }, online: { tone: 'success' }, deployed: { toast: false },
@@ -20,6 +20,7 @@ const ROUTES = {
   haulersLost: { tone: 'warning', alert: true }, bayBlocked: { tone: 'warning', alert: true },
   wave: { tone: 'warning', alert: true }, objectiveFailed: { tone: 'warning', toast: false, announce: true },
   unitLost: { tone: 'loss', alert: true }, promotion: { tone: 'success' }, ready: { tone: 'info' },
+  relay: { tone: 'success' }, relayLost: { tone: 'warning', alert: true }, cargo: { tone: 'success' }, support: { tone: 'info' }, incoming: { tone: 'warning', alert: true },
   victory: { tone: 'success' }, defeat: { tone: 'warning' }, objective: { tone: 'success', toast: false, announce: true }, dialogue: { tone: 'comms', toast: false }, message: { tone: 'info' },
 };
 // Every event the simulation logs carries its kind, and a power event its status. Events in a save from before
@@ -42,8 +43,8 @@ export function witnessedKill(game, promotion, victim) {
     && Number.isFinite(victim.x) && Number.isFinite(victim.y) && game.visible[0][Math.floor(victim.y) * game.width + Math.floor(victim.x)]);
 }
 
-export const ARMOR_CLASSES = { infantry: 'Infantry', light: 'Light vehicles', heavy: 'Heavy armor', building: 'Structures' };
-const ARMOR_PROBES = { infantry: { kind: 'unit', type: 'rifle' }, light: { kind: 'unit', type: 'scout' }, heavy: { kind: 'unit', type: 'tank' }, building: { kind: 'building', type: 'core' } };
+export const ARMOR_CLASSES = { infantry: 'Infantry', light: 'Light vehicles', heavy: 'Heavy armor', building: 'Structures', air: 'Aircraft' };
+const ARMOR_PROBES = { infantry: { kind: 'unit', type: 'rifle' }, light: { kind: 'unit', type: 'scout' }, heavy: { kind: 'unit', type: 'tank' }, building: { kind: 'building', type: 'core' }, air: { kind: 'unit', type: 'gunship' } };
 // Base statistics for a production card, before research, rank or power. DPS is damage per interval.
 export function cardStats(type) {
   const unit = UNITS[type], d = unit ?? BUILDINGS[type];
@@ -95,7 +96,7 @@ export function idleSummary(game, team = 0, away = 12) {
 }
 
 export const SETTINGS_KEY = 'ashline.settings.v1';
-export const DEFAULT_SETTINGS = Object.freeze({ speed: 100, edgeScroll: true, shake: true, tooltips: true });
+export const DEFAULT_SETTINGS = Object.freeze({ speed: 100, edgeScroll: true, shake: true, sky: true, tooltips: true });
 // Stored settings are advisory: anything missing, malformed or unreadable falls back to the default.
 export function readSettings(storage) {
   const settings = { ...DEFAULT_SETTINGS };
@@ -103,11 +104,11 @@ export function readSettings(storage) {
     const saved = JSON.parse((storage ?? globalThis.localStorage)?.getItem(SETTINGS_KEY) ?? 'null');
     if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return settings;
     if ([100, 125, 150, 175, 200].includes(saved.speed)) settings.speed = saved.speed;
-    for (const key of ['edgeScroll', 'shake', 'tooltips']) if (typeof saved[key] === 'boolean') settings[key] = saved[key];
+    for (const key of ['edgeScroll', 'shake', 'sky', 'tooltips']) if (typeof saved[key] === 'boolean') settings[key] = saved[key];
   } catch { /* Private browsing or a damaged entry keeps the defaults. */ }
   return settings;
 }
 export function writeSettings(settings, storage) {
-  try { (storage ?? globalThis.localStorage).setItem(SETTINGS_KEY, JSON.stringify({ speed: settings.speed, edgeScroll: settings.edgeScroll, shake: settings.shake, tooltips: settings.tooltips })); return true; }
+  try { (storage ?? globalThis.localStorage).setItem(SETTINGS_KEY, JSON.stringify({ speed: settings.speed, edgeScroll: settings.edgeScroll, shake: settings.shake, sky: settings.sky, tooltips: settings.tooltips })); return true; }
   catch { return false; }
 }

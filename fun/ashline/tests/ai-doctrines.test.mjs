@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import {createGame,updateGame,MAP_SIZES,RESEARCH,UNITS,BUILDINGS,canPlace,placeBuilding,trainUnit,issueOrder,entityRole,rebuildNavigation,center,addEntity} from '../sim.js';
 import {DOCTRINES,LEVEL_NAMES,newAI,aiKnobs,aiCommander,doctrineOptions,randomDoctrine} from '../ai.js';
 
-const ROLES=['rifle','rocket','scout','tank','artillery','striker'];
+const ROLES=['rifle','rocket','scout','tank','artillery','striker','gunship'];
 
 test('every doctrine is complete, original and well formed',()=>{
   const ids=Object.keys(DOCTRINES);
@@ -18,7 +18,8 @@ test('every doctrine is complete, original and well formed',()=>{
     names.add(d.commander);names.add(d.unity.commander);
     const k=d.knobs,mix=ROLES.reduce((sum,role)=>sum+(k.mix[role]||0),0);
     assert(Math.abs(mix-1)<1e-9&&Object.keys(k.mix).every(role=>ROLES.includes(role)),`${id} mix covers combat roles and sums to one`);
-    assert.deepEqual([...k.research].sort(),Object.keys(RESEARCH).sort(),`${id} orders every research project`);
+    const mastery=k.research.filter(key=>RESEARCH[key].mastery);assert.equal(mastery.length,1,`${id} commits to one mastery`);assert.equal(k.research.at(-1),mastery[0],`${id} finishes with it`);
+    assert.deepEqual(k.research.slice(0,-1).sort(),Object.keys(RESEARCH).filter(key=>!RESEARCH[key].mastery).sort(),`${id} orders every other research project`);
     assert(Object.keys(k.targets).every(role=>Object.values(BUILDINGS).some(b=>b.role===role)),`${id} targets real structures`);
     for(const key of ['raid','wave','expand','storm'])assert(k[key]>0,`${id}.${key}`);
   }

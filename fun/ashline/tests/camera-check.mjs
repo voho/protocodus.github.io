@@ -85,11 +85,11 @@ try {
   const report = await page.evaluate(async () => {
     const { drawSprite, drawSpriteShadow, UNIT_DIRECTIONS, unitSpriteAngle, spriteStats } = await import('./assets.js');
     const { UNITS, BUILDINGS, unitRole } = await import('./sim.js');
-    const canvas = document.createElement('canvas'); canvas.width = canvas.height = 192;
+    const canvas = document.createElement('canvas'); canvas.width = canvas.height = 320;
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     // Test actual prepared images and draw state, including portraits/production callers.
     const nativeDraw = ctx.drawImage;
-    const unitPixels = { rifle: 64, rocket: 80, scout: 96, tank: 112, artillery: 128, harvester: 112, engineer: 112, striker: 128, constructor: 128 };
+    const unitPixels = { rifle: 64, rocket: 80, scout: 96, tank: 112, artillery: 128, harvester: 112, engineer: 112, striker: 128, constructor: 128, gunship: 128, capital: 288 };
     const step = Math.PI * 2 / UNIT_DIRECTIONS;
     if (UNIT_DIRECTIONS !== 8) throw Error('Every unit needs eight independently illustrated facings');
     const stats = spriteStats();
@@ -151,15 +151,15 @@ try {
       }
     }
     function sample(type, team, moving, angle) {
-      ctx.clearRect(0, 0, 192, 192); ctx.save(); ctx.translate(96, 96); ctx.scale(2, 2);
+      ctx.clearRect(0, 0, 320, 320); ctx.save(); ctx.translate(160, 160); ctx.scale(2, 2);
       drawSprite(ctx, { type, team, moving, angle, id: 0 }, .25); ctx.restore();
-      const data = ctx.getImageData(0, 0, 192, 192).data;
+      const data = ctx.getImageData(0, 0, 320, 320).data;
       let area = 0, edge = 0, matte = 0, mx = 0, my = 0;
-      const alpha = new Float32Array(192 * 192);
+      const alpha = new Float32Array(320 * 320);
       for (let p = 0; p < alpha.length; p++) {
         const i = p * 4, a = data[i + 3] / 255; alpha[p] = a; area += a;
-        mx += (p % 192) * a; my += Math.floor(p / 192) * a;
-        if (a > .1 && (p % 192 < 2 || p % 192 > 189 || p < 384 || p >= 192 * 190)) edge++;
+        mx += (p % 320) * a; my += Math.floor(p / 320) * a;
+        if (a > .1 && (p % 320 < 2 || p % 320 > 317 || p < 640 || p >= 320 * 318)) edge++;
         if (a > .25 && data[i] > 100 && data[i + 2] > 100 && Math.min(data[i], data[i + 2]) - data[i + 1] > 65) matte++;
       }
       return { area, alpha, edge, matte, x: mx / area / 2, y: my / area / 2 };

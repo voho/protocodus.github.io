@@ -62,20 +62,7 @@ export function groundWear(x, z) {
 // meadow lynchet has a rounded turf lip, while the bedrock cuts break in
 // steps and the damp woodlands retain shallow scour hollows. Dimensions are
 // in metres; the shoulder, wheels and individual rocks all sample this surface.
-// prettier-ignore
-const banks = [
-  // station, side, extent along road, first break from pavement, depth, rise
-  [.109, 1, 65, 9.5, 8.4, 1.10], [.153, -1, 86, 6.0, 10.0, 1.55],
-  [.206, -1, 40, 5.2, 5.5, 1.80], [.241, 1, 78, 4.1, 6.5, 2.36],
-  [.282, -1, 65, 3.9, 7.0, 2.55], [.331, 1, 78, 3.6, 6.8, 2.84],
-  [.380, -1, 64, 4.2, 5.5, 2.30], [.438, 1, 72, 4.8, 7.2, 1.96],
-  [.509, -1, 70, 5.2, 5.1, 1.24], [.557, 1, 80, 3.9, 7.4, 1.78],
-  [.601, -1, 62, 5.1, 8.9, -.98], [.637, 1, 63, 5.8, 9.2, -.82],
-  [.740, 1, 68, 4.7, 6.7, 1.54], [.788, -1, 80, 5.4, 9.2, 1.68],
-  [.838, 1, 72, 5.6, 10.0, 1.36], [.895, -1, 61, 6.1, 9.5, 1.21],
-];
-
-export function roadsideRelief(x, z, distance, lateral, outside, length) {
+export function roadsideRelief(x, z, distance, lateral, outside, route) {
   if (outside <= 0 || outside >= 95) return 0;
   const side = Math.sign(lateral);
   const drainage = noise(distance / 41, side * 4, 93);
@@ -85,7 +72,7 @@ export function roadsideRelief(x, z, distance, lateral, outside, length) {
   const hollow = -(0.09 + drainage * 0.46) * channel + bank * (0.04 + drainage * 0.29);
   const hummocks =
     (noise(x * 0.065, z * 0.065, 15) - 0.5) * 1.31 + (noise(x * 0.19, z * 0.19, 42) - 0.5) * 0.48;
-  const t = distance / length;
+  const t = route.character(distance);
   const field = Math.max(1 - smooth(.14, .20, t), smooth(.74, .81, t),
     side < 0 ? smooth(.38, .405, t) * (1 - smooth(.45, .48, t)) : 0);
   const pasture = field > 0 && outside > 2 ? pastureRelief(x, z) * field * smooth(2, 11, outside) : 0;
@@ -93,8 +80,8 @@ export function roadsideRelief(x, z, distance, lateral, outside, length) {
   const exposed = smooth(0.44, 0.76, noise(distance / 57, side * 5, 201));
   const shelf = crag * exposed * (smooth(2.8, 6.4, outside) * 1.28 + smooth(7.2, 9.1, outside) * 0.73);
   let local = 0;
-  for (const [station, flank, extent, edge, breadth, rise] of banks) {
-    const along = distance - station * length;
+  for (const [station, flank, extent, edge, breadth, rise] of route.site.banks) {
+    const along = distance - station * route.length;
     if (flank !== side || Math.abs(along) >= extent) continue;
     const blend = 1 - smooth(extent * 0.4, extent, Math.abs(along));
     const shift = (noise(distance / 24, side * 15, 273) - 0.5) * 3.6;

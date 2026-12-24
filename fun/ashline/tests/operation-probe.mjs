@@ -4,7 +4,10 @@
 // pushes once 18 units stand (rush) or holds until 420 s and 30 units (macro); it expands only where an objective
 // asks for more nexuses. It knows where rival nexuses
 // stand, as a commander who has scouted would, and attacks the nearest; on Hold the Relay it takes the relay. Without a
-// rival commander (The Fifth, Long Guns) it attacks the nearest target of an open primary objective, or takes its zone.
+// rival commander (The Fifth, Long Guns, Archon) it attacks the nearest target of an open primary objective, or takes its zone.
+// On The High Shelf its foundries build only gunships, which push at 8 (rush) or 14 (macro) while the rest stay home;
+// there and on Archon, whose raids come from any edge, units near home answer any attacker seen beside a structure.
+// On Archon it also raises three rocket towers and calls everyone home from 400 s until the capital ship is down.
 // --doctrine replaces the operation's rival doctrine ('operation' keeps it), so doctrines can be compared.
 // A measurement tool, not a pass/fail check: it prints one JSON line per game.
 import assert from 'node:assert/strict';
@@ -42,6 +45,7 @@ function play(mission,style,doctrine){
     for(let i=0;i<s.minerals.length;i++)if(s.minerals[i]>200&&s.explored[0][i]){const p={x:i%s.width+.5,y:Math.floor(i/s.width)+.5},d=dist(p,from)-(s.mineralTypes[i]===3?6:0);if(d>=min&&d<=max&&(!best||d<best.d))best={...p,d};}
     return best;
   };
+  const flying=mission==='high-shelf',raided=flying||mission==='archon',wanted=flying?{rush:8,macro:14}:{rush:18,macro:30};
   let plan=null,saving=false,pushing=false,lastOrder=-99,firstPush=null;
   const claims=def.objectives.some(o=>o.type==='build'&&o.role==='core');
   // Up to three nexuses: the own natural first, then (on Red Ledger) the red contested seams, then own outposts.
@@ -69,6 +73,7 @@ function play(mission,style,doctrine){
     const h=home(),claims=s.entities.filter(e=>e.team===1&&e.hp>0&&['core','constructor'].includes(entityRole(e))).sort((a,b)=>dist(center(a),h)-dist(center(b),h)||a.id-b.id);
     return claims[0]?center(claims[0]):end;
   };
+  const braced=()=>mission==='archon'&&s.time>=400&&s.mission.objectives.find(o=>o.id==='archon').state!=='done';
   for(let tick=0;tick<limit*4&&s.status==='playing';tick++){
     updateGame(s,.25);
     if(tick%4)continue;
@@ -81,6 +86,7 @@ function play(mission,style,doctrine){
       else if(mine('refinery').length<2&&credits>=500){const ore=oreNear(h,8,26);if(ore)place('refinery',toward(ore,h,.25));}
       else if(!mine('lab').length&&s.time>150&&credits>=450)place('lab',h);
       else if(mine('turret').length<2&&s.time>90&&credits>=300)place('turret',toward(h,end,.18));
+      else if(mission==='archon'&&s.time>200&&mine('rocketTower').length<3&&credits>=480)place('rocketTower',toward(h,end,.04));
       else if(mine('factory').length<2&&credits>=900)place('factory',front);
       else if(mine('barracks').length<2&&credits>=700)place('barracks',front);
       else if(mine('refinery').length<3&&credits>=900){const ore=oreNear(h,10,34);if(ore)place('refinery',toward(ore,h,.25));}
@@ -91,16 +97,24 @@ function play(mission,style,doctrine){
     for(const b of done('barracks'))if(!saving&&b.queue.length<2&&s.teams[0].credits>=160)trainUnit(s,0,(mine('rocket').length+queued('rocket'))*2<mine('rifle').length+queued('rifle')?'rocket':'rifle',b.id);
     for(const f of done('factory'))if(!saving&&f.queue.length<2&&s.teams[0].credits>=300){
       const tanks=mine('tank').length+queued('tank'),guns=mine('artillery').length+queued('artillery');
-      if(!trainUnit(s,0,!mine('engineer').length&&!queued('engineer')&&tanks>=4?'engineer':guns*3<tanks&&tanks>=3?'artillery':'tank',f.id).ok)trainUnit(s,0,'tank',f.id);
+      if(!trainUnit(s,0,flying?'gunship':!mine('engineer').length&&!queued('engineer')&&tanks>=4?'engineer':guns*3<tanks&&tanks>=3?'artillery':'tank',f.id).ok&&!flying)trainUnit(s,0,'tank',f.id);
     }
     for(const lab of done('lab'))if(!lab.research){const next=research.find(id=>researchStatus(s,0,id).ok);if(next)startResearch(s,0,next,lab.id);}
     const army=s.entities.filter(e=>e.team===0&&e.hp>0&&e.kind==='unit'&&UNITS[e.type].damage>0&&entityRole(e)!=='scout');
-    if(!pushing&&(style==='macro'?s.time>=420&&army.length>=30:army.length>=18||s.time>=480&&army.length>=10)){pushing=true;firstPush??=s.time;}
-    if(pushing&&army.length<6)pushing=false;
+    const strike=flying?army.filter(u=>entityRole(u)==='gunship'):army;
+    if(!pushing&&!braced()&&(style==='macro'?s.time>=420&&strike.length>=wanted.macro:strike.length>=wanted.rush||!flying&&s.time>=480&&army.length>=10)){pushing=true;firstPush??=s.time;}
+    if(pushing&&strike.length<(flying?3:6))pushing=false;
     if(s.time-lastOrder<6)continue;
     lastOrder=s.time;
-    const goal=pushing?target():toward(h,target(),.25),ids=army.filter(u=>u.order.type==='idle'||pushing&&dist(u.order,goal)>3).map(u=>u.id);
+    const goal=pushing&&!braced()?target():toward(h,target(),raided?.07:.25),ids=strike.filter(u=>u.order.type==='idle'||pushing&&dist(u.order,goal)>3).map(u=>u.id);
     if(ids.length)issueOrder(s,ids,{type:'attackMove',...goal});
+    if(raided){
+      const mineAll=s.entities.filter(e=>e.team===0&&e.hp>0&&e.kind==='building'),seen=e=>s.visible[0][Math.floor(e.y)*s.width+Math.floor(e.x)];
+      const intruder=s.entities.find(e=>e.team===1&&e.hp>0&&e.kind==='unit'&&seen(e)&&mineAll.some(b=>dist(center(b),e)<13));
+      const guards=army.filter(u=>braced()||dist(u,h)<34),post=intruder||toward(h,end,.07);
+      const sent=guards.filter(u=>intruder?u.order.type!=='attackMove'||dist(u.order,post)>6:u.order.type==='idle'&&dist(u,post)>9&&(!pushing||flying&&!strike.includes(u)));
+      if(sent.length)issueOrder(s,sent.map(u=>u.id),{type:'attackMove',x:post.x,y:post.y});
+    }
     const engineers=mine('engineer').filter(e=>e.order.type==='idle');
     if(engineers.length&&army.length){const c={x:army.reduce((n,u)=>n+u.x,0)/army.length,y:army.reduce((n,u)=>n+u.y,0)/army.length};issueOrder(s,engineers.filter(e=>dist(e,c)>5).map(e=>e.id),{type:'move',...c});}
   }

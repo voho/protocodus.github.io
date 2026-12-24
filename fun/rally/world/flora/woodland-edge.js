@@ -103,7 +103,7 @@ export function* dressWoodlandEdgeSteps(c, card) {
     for (let d = 2; d < route.length - 2; d += 3.7 + rng() * 4.6) {
       yield 0.35 + (0.6 * ((side < 0 ? 0 : 1) + d / route.length)) / 2;
       const p = route.sample(d),
-        t = d / route.length,
+        t = route.character(d),
         half = p.width * 0.5;
       for (let layer = 0; layer < 3; layer++) {
         const clearance =
