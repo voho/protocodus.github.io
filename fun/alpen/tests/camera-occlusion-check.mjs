@@ -13,12 +13,12 @@ const start = source.indexOf('const blockedSpan = []');
 const end = source.indexOf('\n// Hoisted out of the frame loop', start);
 assert(start > 0 && end > start, 'locate the production camera obstacle queries');
 const makeWorld = new Function('HARD', 'props', 'huts', 'heightAt', 'getTerrainMaterialAt',
-  'nearestCenter', 'corridorHalfAt', 'beyondLipAt', 'rails', 'bigAir', 'pipeAt', source.slice(start, end) + ';return { world, blockedIn };');
+  'nearestCenter', 'corridorHalfAt', 'beyondLipAt', 'rails', 'bigAir', 'pipeAt', 'bankAt', source.slice(start, end) + ';return { world, blockedIn };');
 const collisionStart = source.indexOf('const sweepHit = ');
 const collisionEnd = source.indexOf('\n/* ==========================================================================', collisionStart);
 assert(collisionStart > 0 && collisionEnd > collisionStart, 'locate production collision response');
 const makeCollide = new Function('RIDER', 'SOFT', 'PROPS', 'props', 'huts', 'rider', 'prev',
-  'game', 'spray', 'audio', 'chase', 'input', 'iceTunnel', source.slice(collisionStart, collisionEnd) + ';return collide;');
+  'game', 'spray', 'audio', 'chase', 'input', 'iceTunnel', 'groomer', source.slice(collisionStart, collisionEnd) + ';return collide;');
 const flat = { height: () => 0, canStall: () => false };
 const neutral = { turn: 0, tuck: false, brake: false, jump: false, trickGrab: false, trickFlip: false };
 const rock = { x: 0, z: 6.5, r: 1.4, kind: HARD, top: 2.2, cameraPad: .55, volume: true };
@@ -32,7 +32,7 @@ function fixture(solids = [], huts = [], height = flat.height) {
   const { world, blockedIn } = makeWorld(HARD, { solids, querySolids(lo, hi, out) {
     stats.spans++; return index.query(lo, hi, out);
   } }, { solids: huts }, (x, z) => { stats.heights++; return height(x, z); },
-  () => 0, x => x, () => 10, () => -10, { at: () => [] }, { kickerAt: () => null });
+  () => 0, x => x, () => 10, () => -10, { at: () => [] }, { kickerAt: () => null }, undefined, () => 0);
   const blocked = world.blocked;
   world.blocked = (x, z, r, bottomY) => {
     stats.probes++;
@@ -201,7 +201,7 @@ for (const solid of [rock, tree, hut]) {
   const collisionStep = (f, r) => {
     const prev = new THREE.Vector3();
     const collide = makeCollide(RIDER, SOFT, PROPS, f, { solids: [] }, r, prev,
-      { mode: 'playing' }, { burst() {} }, { thud() {} }, { kick() {} }, { rumble() {} }, { step() {} });
+      { mode: 'playing' }, { burst() {} }, { thud() {} }, { kick() {} }, { rumble() {} }, { step() {} }, { solids: [] });
     return (control = neutral) => {
       prev.copy(r.pos); r.step(1 / 120, control); collide();
     };

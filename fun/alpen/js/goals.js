@@ -35,6 +35,7 @@ export const GOALS = [
   { id: 'tunnel', text: 'Ride through an ice tunnel', on: 'tunnel', need: 1, once: true },
   { id: 'score-10', text: 'Score 10,000 in one run', on: 'score', need: 10000 },
   { id: 'yeti', text: 'Shake off the yeti', on: 'yeti', need: 1, once: true },
+  { id: 'groomer', text: 'Jump over the piste groomer', on: 'groomer', need: 1, once: true },
   { id: 'spin-540', text: 'Land a 540', on: 'spin', need: 540, once: true },
   { id: 'speed-150', text: 'Reach 150 km/h', on: 'speed', need: 150, unit: 'km/h' },
   { id: 'kinds-4', text: 'Land 4 different grabs in one run', on: 'grabKinds', need: 4 },

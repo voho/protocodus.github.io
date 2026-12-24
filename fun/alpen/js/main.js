@@ -41,6 +41,7 @@ import { createAvalanche } from './avalanche.js';
 import { createYeti } from './yeti.js';
 import { createIceTunnel } from './iceTunnel.js';
 import { createTorches } from './torches.js';
+import { bankAt, createGroomer } from './groomer.js';
 import { createFireworks } from './fireworks.js';
 import { createBigAir } from './bigair.js';
 import { clockText, createRace, dayName, gapText, raceDay, today } from './race.js';
@@ -325,7 +326,8 @@ let blockedSpanActive = false;
 const cameraSolids = [cameraPropSolids, huts.solids];
 
 const world = {
-  height: heightAt,
+  // …plus the one heap of snow that moves
+  height: (x, z) => heightAt(x, z) + bankAt(x, z),
   surfaceAt: getTerrainMaterialAt,
   rails: rails.at,
   kickerAt: bigAir.kickerAt,
@@ -538,6 +540,18 @@ scene.add(iceTunnel.group);
 const fireworks = createFireworks(THREE, (pan) => audio.firework(pan));
 scene.add(fireworks.points);
 const mountainLife = createMountainLife(THREE, scene, shading, spray, audio);
+const groomer = createGroomer(THREE, shading, {
+  over() {
+    award(SCORE.groomer * game.combo, 'OVER THE GROOMER', 'near', { hold: 2.4 });
+    feedFlow(game, SCORE.flowAvalanche);
+    syncCombo();
+    audio.cheer(0.5);
+    goal('groomer');
+  },
+});
+scene.add(groomer.group, groomer.mound);
+cameraSolids.push(groomer.solids);
+
 const torches = createTorches(THREE, shading, mountainLife.npcs.length);
 scene.add(torches.group);
 /* The modelled riders (see riderAssets.js). Both rigs are already drawing
@@ -961,6 +975,7 @@ function restart(fullReset = false) {
   avalanche.reset(rider.pos.z);
   yeti.reset(rider.pos.z);
   iceTunnel.reset();
+  groomer.reset();
   race?.reset();
   rivals?.reset(rider.pos.z);
   mountainLife.reset(rider.pos.z);
@@ -1854,6 +1869,7 @@ function collide() {
   props.querySolids(zLo, zHi, collisionPropSolids);
   if (collideWith(collisionPropSolids, zLo, zHi)) return;
   if (collideWith(huts.solids, zLo, zHi)) return;
+  if (collideWith(groomer.solids, zLo, zHi)) return;
   iceTunnel.step(prev, rider);
 }
 
@@ -2296,6 +2312,7 @@ function frame(now) {
     // The demo rider is spared a knock-down, as it is spared every solid.
     mountainLife.update(dt, rider, w, game.mode === 'attract');
     torches.update(dt, mountainLife.npcs, w);
+    groomer.update(dt, rider, w);
     // The terrain's horizon atlas evaluates this direction immediately; a
     // re-anchor only precalculates geometry and the direction-independent
     // horizon facts for the next patch of mountain.
@@ -2558,6 +2575,8 @@ function frame(now) {
       });
     }
     audio.indoors(iceTunnel.rule.side === 'in');
+    audio.engine(groomer.group.visible
+      ? Math.max(0, 1 - groomer.group.position.distanceTo(rider.pos) / 90) : 0);
     audio.ambience(rider.speed, rider.slide, rider.grounded, w.storm,
       rider.carveLoad, tumbleSlide, surfMat, rider.chatter,
       rider.state === 'ride' ? rider.roll : 0, rider.grind);
@@ -2795,7 +2814,7 @@ window.__alpen = {
   // the fall line, which is invisible going straight and 180° out in a carve.
   // Without a handle on it that can only be checked by eye, and it is exactly
   // the class of bug an eye slides over.
-  wildlife, audio, trail, huts, rails, bigAir, avalanche, yeti, iceTunnel, mountainLife, fireworks, rivals, model,
+  wildlife, audio, trail, huts, rails, bigAir, avalanche, yeti, iceTunnel, groomer, mountainLife, fireworks, rivals, model,
   /* And the handles needed to *drive* the game from here rather than only
      read it. `input` is the live control state, so a carve can be held from
      the console; the three particle systems are the parts of the picture

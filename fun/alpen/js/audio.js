@@ -70,6 +70,7 @@ export function createAudio() {
   let valley = null;
   let voices = [];
   let room = null;
+  let motor = null;
   let indoors = false;
   const oneShots = new Set();
   let muted = false;
@@ -225,7 +226,9 @@ export function createAudio() {
       room.connect(slap).connect(hard).connect(master);
       hard.connect(again).connect(slap);
     }
-    voices = [rush, whistle, rumble, edge, wash, scrape, grind, grindHum, roar];
+    // A big diesel in low gear, heard before it is seen
+    motor = loop(brownBuf, 'bandpass', 62, 4.5);
+    voices = [motor, rush, whistle, rumble, edge, wash, scrape, grind, grindHum, roar];
     return true;
   }
 
@@ -587,6 +590,11 @@ export function createAudio() {
     start,
     ambience,
     indoors(on) { indoors = on; },
+    engine(level) {
+      if (!started || !ctx || parked || ctx.state !== 'running') return;
+      const t = now();
+      motor.gain.gain.setTargetAtTime(level * level * 1.1 * (0.85 + 0.15 * Math.sin(t * 23)), t, 0.03);
+    },
     avalanche,
     get muted() { return muted; },
     get running() { return started; },
