@@ -450,10 +450,10 @@ check('scheduled encounters launch inside the live budget across real sectors an
   for (const { level, salt } of targets) seeded(level * 97 + salt, () => {
     const state = createCampaign(level, null, 'easy', salt);
     state.width = 1200; state.height = 900;
-    state.players[0].hull = state.players[0].maxHull = 1e9;
     const schedule = state.director.encounters.map(entry => entry.kind);
     let ticks = 0;
     while (state.status === 'playing' && ticks++ < 60 * 400) {
+      state.players[0].hull = 1e9; // Every tick: a repair pickup would bring it back to normal.
       update(state, 1 / 60, [{}]);
       for (const event of state.events) if (event.type === 'encounter') {
         launched.add(event.kind);

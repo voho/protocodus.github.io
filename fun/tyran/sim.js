@@ -1,4 +1,4 @@
-import { normalizeLevel, combatTier, cycleScale, environmentIndex } from './campaign.js';
+import { normalizeLevel, combatTier, cycleScale, campaignCycle, environmentIndex } from './campaign.js';
 import { ENEMY_TYPES } from './ships.js';
 import { normalizeDifficulty, difficultyProfile } from './difficulty.js';
 import { waveTactics, applyTactics, FORMATION_KINDS } from './tactics.js';
@@ -40,7 +40,7 @@ export const BULLET_SPECTRUM = Object.freeze([
   '#75f5ff', '#71ffae', '#d7ff62', '#ffe16a', '#ffad62',
   '#ff718f', '#ff66dc', '#b07dff', '#6d9dff', '#ff5d78',
 ]);
-const MAX_HOSTILE_BULLETS = 78;
+const MAX_HOSTILE_BULLETS = 78, PARTING_REACH = 260;
 const DREADNOUGHT_SPEED = 62;
 const GALE_DRIFT = 90, GALE_SHOTS = 70;
 export const BONUS_DURATION = 10;
@@ -785,6 +785,13 @@ function burstBomb(s, bomb) {
   s.events.push({ type: 'blast', x: bomb.x, y: bomb.y, size: 24, color: '#ff9a4b' });
 }
 
+// From the second circuit on, a ship shot down from a distance answers with one
+// round at the pilot. Up close there would be no time to dodge it.
+function partingShot(s, e) {
+  const pilot = s.players[0];
+  if (!pilot?.alive || e.boss || e.harmless || HAZARD_ROLES.has(e.role) || e.y < 0 || distance(e, pilot) < PARTING_REACH) return;
+  hostileShot(s, e, Math.atan2(pilot.y - e.y, pilot.x - e.x), 210, 5);
+}
 // Splitters release three diving needles when destroyed; the bounded enemy
 // list and the dive's own departure keep a hive wipe from snowballing.
 function splitEnemy(s, e) {
@@ -1483,6 +1490,7 @@ export function killEnemy(s, e, cause = 'shot') {
     if (squad) { squad.killed++; if (squad.killed >= squad.size && !squad.broken) squadronCleared(s, e, squad); }
   }
   if (e.role === 'splitter' && cause !== 'clear') splitEnemy(s, e);
+  if (cause === 'shot' && campaignCycle(s.level) > 0) partingShot(s, e);
   if (e.formation && formationLeader(e.formation.kind, e.formationIndex) && !s.bossDefeated) breakFormation(s, e.formation, e);
   if (e.role === 'deckgun' && cause !== 'reactor') {
     const reactor = s.enemies.find(other => other.role === 'reactor' && !other.dead);
@@ -1848,7 +1856,7 @@ export function update(s, dt, input = [], environmentHit = null) {
     }
     if (e.boss && pilot && !s.bossDefeated && e.y > 60) {
       const cue = advanceSignature(e, hostileDt);
-      if (cue === 'warn') s.events.push({ type: 'signature-warning', x: e.x, y: e.y, ...SIGNATURES[chooseSignature(e, environmentIndex(s.level))] });
+      if (cue === 'warn') s.events.push({ type: 'signature-warning', x: e.x, y: e.y, ...SIGNATURES[chooseSignature(e, environmentIndex(s.level), campaignCycle(s.level))] });
       else if (cue === 'fire') fireSignature(s, e, SIGNATURES[e.signatureIndex ?? environmentIndex(s.level)].id, pilot);
     }
     if (e.boss) {

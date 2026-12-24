@@ -20,10 +20,11 @@ const INTERVAL = [9, 7.5, 6];
 export const HIDES_CORE = 1, BARE_CORE = 2;
 export const CORE_WORLD = 9, CORE_HULL = .4, CORE_RADIUS = 74, CORE_INTERVAL = 4.8;
 
-/** A guardian in its last phase alternates its own attack with one borrowed from another environment. */
-export function chooseSignature(e, world) {
+/** A guardian in its last phase, or in any phase from the third circuit on,
+ * alternates its own attack with one borrowed from another environment. */
+export function chooseSignature(e, world, cycle = 0) {
   if (e.form === BARE_CORE) return e.signatureIndex = ((e.signatureIndex ?? world) + 1) % SIGNATURES.length;
-  const borrow = e.phase >= 2 && e.signatureIndex === world;
+  const borrow = (e.phase >= 2 || cycle >= 2) && e.signatureIndex === world;
   return e.signatureIndex = borrow ? (world + 3) % SIGNATURES.length : world;
 }
 

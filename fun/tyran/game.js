@@ -709,8 +709,9 @@ function renderFinale() {
   if (!last) return;
   $('finale-title').textContent = cycle === 1 ? 'The citadel has fallen' : `Cycle ${cycle} complete`;
   $('finale-text').textContent = cycle === 1
-    ? 'Ten worlds are free and the last light is behind you. Beyond the horizon the rest of the fleet is gathering, stronger than before. Your ship and everything on it goes with you.'
-    : 'Ten more sectors held. The fleet beyond the horizon grows again, and it has learned your name.';
+    ? 'Ten worlds are free and the last light is behind you. Beyond the horizon the rest of the fleet is gathering, stronger than before: from now on every ship you shoot down fires one last round at you. Your ship and everything on it goes with you.'
+    : cycle === 2 ? 'Ten more sectors held. The fleet beyond the horizon has learned your name, and its guardians now mix two attacks from the start.'
+    : 'Ten more sectors held. The fleet beyond the horizon grows again.';
   $('finale-stats').textContent = `Score ${number(state.score)} · ${number(state.totalKills)} ships destroyed · ${state.lives} ship${state.lives === 1 ? '' : 's'} in reserve · ${difficultyProfile(state.difficulty).label}`;
 }
 
