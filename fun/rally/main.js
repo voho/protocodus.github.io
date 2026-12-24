@@ -648,3 +648,21 @@ document.addEventListener('pointerover', (e) => {
   hovered = target;
   if (target && !target.disabled) sound.ui('hover');
 });
+
+// Get ahead of the Start button. The code is fetched once the hub is idle, and
+// the largest pictures only when the player has touched something, so that a
+// passing visitor does not download the stage.
+if (!navigator.connection?.saveData) {
+  setTimeout(() => {
+    for (const load of [() => import('./view.js'), () => import('./race.js')]) load().catch(() => {});
+  }, 1500);
+  $('hub').addEventListener('pointerdown', ({ target }) => {
+    // The stage is about to ask for the same files itself.
+    if (target.closest('#start')) return;
+    for (const name of [
+      'flora/crowns-0', 'flora/crowns-1', 'flora/ground-plants', 'flora/branch-sprays', 'relief-ortho',
+      'geology/tower-face', 'geology/fieldstone-normal', 'asphalt_02', 'forest_floor',
+    ])
+      fetch(`./world/${name}.webp`, { priority: 'low' }).then((response) => response.blob()).catch(() => {});
+  }, { once: true });
+}

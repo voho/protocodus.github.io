@@ -9,7 +9,7 @@ const BODY = 0, LEFT = 1, RIGHT = 2, HEAD = 3, CAMERA = 4, FLAG = 5, UMBRELLA = 
 const JACKET = 0, TROUSERS = 1, SKIN = 2, HAIR = 3, SHOE = 4, WHITE = 5, RED = 6, BLUE = 7;
 const shoulder = [0.205, 1.42];
 
-function figure() {
+function figure(far) {
   const positions = [], roles = [], indices = [];
   // `role` is the moving part, the colour and how far below the elbow a point sits.
   function vertex(x, y, z, part, tint, bend = 0) {
@@ -19,6 +19,7 @@ function figure() {
   }
   // Rings of [y, x, z, half-width, half-depth], from the bottom up.
   function loft(rings, sides, part, tint, bend = () => 0) {
+    if (far) sides = Math.max(3, Math.ceil(sides * 0.55));
     const first = positions.length / 3;
     for (const [y, x, z, rx, rz] of rings)
       for (let i = 0; i < sides; i++) {
@@ -65,7 +66,7 @@ function figure() {
     [RED, [[0.42, 0.5], [1, 0.5], [1, 1], [0, 1]]],
     [BLUE, [[0, 0], [0.42, 0.5], [0, 1], [0, 0.5]]],
   ]) {
-    const n = 5, first = positions.length / 3;
+    const n = far ? 3 : 5, first = positions.length / 3;
     for (let j = 0; j <= n; j++)
       for (let i = 0; i <= n; i++) {
         const s = i / n, t = j / n, mix = (k) =>
@@ -205,10 +206,11 @@ export function* gatherCrowd(c) {
   group.name = 'Spectators';
   const uniforms = { uTime: c.windTime, uRain: weather.rain, uCar: c.carWake };
   const material = crowdMaterial(caps, uniforms), depth = crowdDepth(uniforms);
-  const shape = figure();
+  const shape = figure(false), farShape = figure(true);
   const matrix = new THREE.Matrix4(), turn = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
   const color = new THREE.Color(), place = new THREE.Vector3(), size = new THREE.Vector3();
   const pick = (list) => list[Math.floor(random() * list.length)];
+  const owned = [depth, shape, farShape];
   const flashes = [], tape = { positions: [], uvs: [], indices: [] };
 
   // Clear, fairly level ground with a view of the road.
@@ -270,8 +272,8 @@ export function* gatherCrowd(c) {
         }
     }
     if (!people.length) continue;
-    const n = people.length, geometry = shape.clone();
-    const mesh = new THREE.InstancedMesh(geometry, material, n);
+    const n = people.length, near = shape.clone(), far = farShape.clone();
+    const mesh = new THREE.InstancedMesh(near, material, n);
     const data = { jacket: new Float32Array(n * 3), trousers: new Float32Array(n * 3), hair: new Float32Array(n * 3), look: new Float32Array(n * 4), daylight: new Float32Array(n) };
     people.forEach(({ a, d, side, steward }, i) => {
       const road = route.sample(d), tall = 0.9 + random() * 0.17, child = !steward && random() < 0.08 ? 0.72 : 1;
@@ -288,8 +290,13 @@ export function* gatherCrowd(c) {
       data.daylight[i] = 0.5 + 0.5 * c.skylight.sample(a.x, a.z);
       if (pose > 0) flashes.push(a.x + Math.sin(facing) * 0.25, a.y + 1.6 * tall * child, a.z + Math.cos(facing) * 0.25, random());
     });
-    for (const [name, values] of Object.entries(data))
-      geometry.setAttribute(name, new THREE.InstancedBufferAttribute(values, values.length / n));
+    for (const [name, values] of Object.entries(data)) {
+      const attribute = new THREE.InstancedBufferAttribute(values, values.length / n);
+      near.setAttribute(name, attribute);
+      far.setAttribute(name, attribute);
+    }
+    mesh.userData = { near, far };
+    owned.push(near, far);
     mesh.customDepthMaterial = depth;
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.computeBoundingSphere();
@@ -350,6 +357,8 @@ export function* gatherCrowd(c) {
   const heard = { crowd: 0, crowdSide: 0 };
   return {
     group,
+    // What a walk over the scene would not find to dispose of.
+    owned,
     heard,
     update({ position: { x, z }, matrixWorld: { elements } }, detail) {
       heard.crowd = 0;
@@ -360,6 +369,7 @@ export function* gatherCrowd(c) {
           const { center, radius } = mesh.boundingSphere;
           const dx = center.x - x, dz = center.z - z, away = Math.max(0, Math.hypot(dx, dz) - radius * 0.6);
           mesh.visible = away < reach;
+          mesh.geometry = away < 30 && detail === 0 ? mesh.userData.near : mesh.userData.far;
           const loud = Math.max(0, 1 - away / 85) ** 2;
           if (loud > heard.crowd) {
             heard.crowd = loud;

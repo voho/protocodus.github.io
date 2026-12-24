@@ -544,6 +544,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
     updateGrass = yield* phase(placeGrasslandSteps(ctx), 0.81, 0.95, 'Growing meadow grass');
     yield [0.95, 'Preparing scenery'];
     crowd = yield* gatherCrowd(ctx);
+    for (const resource of crowd.owned) resources.add(resource);
     shadeCells.clear();
     occupied.clear();
     let batchIndex = 0;
