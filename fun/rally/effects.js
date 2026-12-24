@@ -356,7 +356,7 @@ export function createStageEffects(scene, car) {
     dAlpha[idx] = 1;
   }
 
-  function update(state, dt, _camera, height, fov, detail = 0) {
+  function update(state, dt, _camera, height, fov, detail = 0, country = 0) {
     time += dt;
     const speed = Math.abs(state.speed || 0);
     const sn = Math.sin(state.heading);
@@ -411,12 +411,13 @@ export function createStageEffects(scene, car) {
     }
 
     // 2. Gravel stones, dirt clods, and forest leaves
-    const inWoods = state.distance > 1650 && state.distance < 2850;
+    const inWoods = country > 0.5 && country < 0.8;
+    const loose = state.surface === 'gravel';
     for (let i = 0; i < 4; i++) {
       const wOff = state.wheelOff ? state.wheelOff[i] : i < 2 ? state.frontOff || 0 : state.rearOff || 0;
       const wSlip = state.wheelSlip ? state.wheelSlip[i] : state.slip || 0;
-      if ((wOff > 0.14 || wSlip > 0.45) && speed > 5) {
-        gravelBudgets[i] += Math.min(24, wOff * 16 + wSlip * 14) * dt;
+      if ((loose || wOff > 0.14 || wSlip > 0.45) && speed > 5) {
+        gravelBudgets[i] += Math.min(24, wOff * 16 + wSlip * 14 + (loose ? speed * 0.12 : 0)) * dt;
       }
       if (gravelBudgets[i] >= 1) {
         const wx = state.x - sn * wheelLocalZ[i] + cs * (wheelSide[i] * halfTrack);

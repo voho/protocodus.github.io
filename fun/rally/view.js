@@ -558,7 +558,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     if (broadSun)
       renderer.shadowMap.needsUpdate = sun.shadow.needsUpdate || broadSun.shadow.needsUpdate || carSun.shadow.needsUpdate;
     spray.update(s, dt, renderedHeight, camera.fov);
-    effects?.update(s, dt, camera, renderedHeight, camera.fov, activeDetail);
+    effects?.update(s, dt, camera, renderedHeight, camera.fov, activeDetail, route.character(s.distance));
     marks.update(s, route);
     const mirrors = Boolean(post && activeDetail === 0 && world.sky && (condition.wet > 0.2 || nearWater(camera.position)));
     world.mirror.value = mirrors ? 1 : 0;

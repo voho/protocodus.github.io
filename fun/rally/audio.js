@@ -1259,8 +1259,8 @@ export function createAudio() {
       if (hasRealBrook) ease(graph.realBrookGain.gain, brookLevel * 2.9, 0.12);
 
       // Rock walls and dense trees bounce the car back at you; open meadow stays dry.
-      const sectorName = route?.sectors?.find((s) => distance < s.end)?.name || '';
-      const canyonBoost = sectorName.includes('Janova') ? 0.1 : sectorName.includes('Bukovina') ? 0.05 : 0;
+      const country = route?.character?.(distance) ?? 0;
+      const canyonBoost = country > 0.22 && country < 0.48 ? 0.1 : country > 0.48 && country < 0.74 ? 0.05 : 0;
       ease(graph.reverbSend.gain, clamp(0.04 + enclosure * 0.28 + canyonBoost, 0.04, 0.38), 0.35);
 
       // One-shot transients: crash, exhaust backfire bang, overrun burble, suspension bumps, pebbles, landing thump

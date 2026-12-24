@@ -44,7 +44,7 @@ export function* placeRoadDebrisSteps(ctx) {
     if (!(k % 40)) yield;
     const d0 = k * 4,
       side = hash(k, 0, 104) > 0.5 ? 1 : -1;
-    const sector = d0 / route.length,
+    const sector = route.character(d0),
       wooded = sector > 0.145 && sector < 0.83;
     if (hash(k, 1, 104) > (wooded ? 0.66 : 0.37)) continue;
     const p = route.sample(d0);

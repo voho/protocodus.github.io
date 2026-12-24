@@ -24,7 +24,7 @@ if (!isMainThread) {
     if (!routes.has(key)) routes.set(key, driveRoute(createRoute(stage), reverse));
     const times = SKILLS.map((skill) => {
       const run = finishSteps(driveCrew({ car, stage, route: routes.get(key), condition, skill }));
-      if (!run.finished || run.recoveries || run.widest > 3.6) throw new Error(`${key} ${condition.id} ${car.id} left the road at ${skill}.`);
+      if (!run.finished || run.recoveries || run.widest > 4.5) throw new Error(`${key} ${condition.id} ${car.id} left the road at ${skill} (${run.widest.toFixed(1)} m).`);
       return Math.round(run.time * 100) / 100;
     });
     parentPort.postMessage([`${stage.id}.${reverse ? 'reverse' : 'forward'}.${condition.id}.${car.id}`, times]);

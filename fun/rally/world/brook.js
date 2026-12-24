@@ -31,8 +31,7 @@ const reach = [
   [70, -58, -5.66, 0.39],
 ];
 
-export function createBrookProfile(length, sample) {
-  const distance = length * 0.678;
+export function createBrookProfile(distance, sample) {
   const base = sample(distance);
   const curve = new THREE.CatmullRomCurve3(reach.map(([s, l, h]) => new THREE.Vector3(s, l, h)));
   const stations = [];

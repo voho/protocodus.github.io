@@ -1,11 +1,11 @@
-// Run against a local static server, e.g. node scripts/rally/bake-visibility.mjs http://localhost:8000
+// Run against a local static server, e.g. node scripts/rally/bake-visibility.mjs http://localhost:8000 trosky
 // Rerun after any change to the stage scenery: the game ignores a table whose key no longer matches.
 import { writeFile } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
 import { chromium } from 'playwright';
 
-const origin = process.argv[2];
-if (!origin) throw new Error('Pass the address of the local site.');
+const [origin, stageId] = process.argv.slice(2);
+if (!stageId) throw new Error('Pass the address of the local site and the id of the stage.');
 // Metres between viewpoints, and how far from the centre line the camera may use the table.
 const step = 10,
   reach = 6;
@@ -27,14 +27,14 @@ try {
       page.on('pageerror', (error) => console.error(error));
       await page.goto(new URL('/fun/rally/', origin).href);
       return page.evaluate(
-        async ({ step, reach, worker, workers }) => {
+        async ({ stageId, step, reach, worker, workers }) => {
           const [{ createView }, { prepareDrivingRoute, STAGES }, { createRouteLayout }, { CARS }, { packVisibility }] =
             await Promise.all(
               ['./view.js', './stages.js', './route.js', './garage.js', './world/visibility.js'].map(
                 (module) => import(new URL(module, location.href).href),
               ),
             );
-          const stage = STAGES[0],
+          const stage = STAGES.find((s) => s.id === stageId),
             route = prepareDrivingRoute(createRouteLayout(stage));
           document.getElementById('hub').hidden = true;
           document.getElementById('race').hidden = false;
@@ -47,7 +47,7 @@ try {
           });
           return { stage: stage.id, cells: cells.length, table: Array.from(packVisibility(cells, step, reach, bits)) };
         },
-        { step, reach, worker, workers },
+        { stageId, step, reach, worker, workers },
       );
     }),
   );

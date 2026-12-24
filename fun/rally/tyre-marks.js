@@ -107,7 +107,8 @@ export function tyreMarks(scene, car) {
 
       const offRoad = wOff >= 0.4;
       const snowy = weather.snow.value > 0;
-      const active = offRoad || snowy
+      const loose = s.surface === 'gravel';
+      const active = offRoad || snowy || loose
         ? absSpeed > 3
         : wSlip > 0.20 || wLock > 0.45 || (wWet > 0.25 && absSpeed > 7);
 
@@ -132,6 +133,10 @@ export function tyreMarks(scene, car) {
       if (snowy) {
         kind = 1.0;
         strength = THREE.MathUtils.smoothstep(absSpeed, 2.5, 10) * (0.34 + 0.4 * Math.max(wSlip, wOff, wLock));
+      } else if (loose && !offRoad) {
+        // A rolling tyre only presses the stones down. A sliding one digs.
+        kind = 1.0;
+        strength = 0.07 + 0.4 * THREE.MathUtils.smoothstep(Math.max(wSlip, wLock * 0.9), 0.12, 0.7);
       } else if (offRoad || paved < 0.35) {
         kind = 1.0;
         strength = THREE.MathUtils.smoothstep(absSpeed, 2.5, 10) * (0.28 + 0.36 * Math.max(wSlip, wOff));

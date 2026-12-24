@@ -22,7 +22,7 @@ export function createRoute(stage) {
 // samples when attaching the surveyed ground and the simulated driving world.
 export function prepareDrivingRoute(layout) {
   const { length, sample, project } = layout;
-  const brook = createBrookProfile(length, sample);
+  const brook = createBrookProfile(length * layout.site.brook, sample);
   function heightAt(x, z, hint) {
     return heightAtProjection(x, z, project(x, z, hint));
   }
@@ -44,7 +44,7 @@ export function prepareDrivingRoute(layout) {
     // meadow approach open and gently introduce cut/fill beyond the verge.
     const meadow = 1 - smooth(180, 550, p.distance);
     const grade = (0.12 * Math.cos(p.distance / 178 - 0.24) + 0.05) * side * (1 - 0.8 * meadow);
-    const shoulder = roadsideRelief(x, z, p.distance, p.lateral, outside, length);
+    const shoulder = roadsideRelief(x, z, p.distance, p.lateral, outside, layout);
     const roadGrade = p.y + edge * (1 - smooth(1, 8, outside)) + extension + shoulder
       + outside * grade + rolling * 0.6 * smooth(4, 36, outside);
     return brook.carve(

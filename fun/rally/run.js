@@ -16,6 +16,7 @@ export function driveRoute(base, reverse) {
   const flip = (p) => flipInto({ ...p });
   return {
     ...base,
+    character: (d) => base.character(base.length - d),
     points: base.points.slice().reverse().map(flip),
     sectors: base.sectors
       .slice()

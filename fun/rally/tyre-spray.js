@@ -5,7 +5,7 @@ import { weather } from './world/daylight.js';
 // Loose shoulders kick up tan dust, wet tarmac throws rooster-tail mist, and dry
 // slip/lockup emits pale tyre smoke.
 export function makeTyreSpray(scene, car) {
-  const count = 220;
+  const count = 340;
   const particles = Array.from({ length: count }, () => ({
     age: 0,
     life: 0,
@@ -49,7 +49,8 @@ export function makeTyreSpray(scene, car) {
         gl_Position = projectionMatrix * mv;
         gl_PointSize = clamp(diameter * focalPixels / max(0.1, -mv.z), 1.0, 240.0);
         tint = color;
-        alpha = density;
+        // The plume opens up around a camera that follows the car.
+        alpha = density * smoothstep(1.5, 9.0, -mv.z);
         vSpin = spin;
       }`,
     fragmentShader: `
@@ -82,6 +83,7 @@ export function makeTyreSpray(scene, car) {
 
   const dustColor = new THREE.Color(0xc5a87a);
   const darkEarthColor = new THREE.Color(0x9d835c);
+  const roadDust = new THREE.Color(0xb9a68a);
   const mistColor = new THREE.Color(0xd7e3ec);
   const smokeColor = new THREE.Color(0xd2d4cf);
   const snowColor = new THREE.Color(0xeef3fa);
@@ -104,7 +106,18 @@ export function makeTyreSpray(scene, car) {
     p.rotSpeed = (Math.random() - 0.5) * 2.2;
     spins[idx] = Math.random() * 6.283;
 
-    if (kind === 1) {
+    if (kind === 5) {
+      // Dry gravel dust. It rolls up behind the car and hangs over the road.
+      p.life = 1.3 + Math.random() * 1.5;
+      p.size = 0.3 + Math.random() * 0.25;
+      p.grow = 2.5;
+      p.vx = sn * speed * 0.24 + side * cs * (0.3 + Math.random() * 0.8);
+      p.vz = -cs * speed * 0.24 + side * sn * (0.3 + Math.random() * 0.8);
+      p.vy = 0.3 + Math.random() * 0.7 + intensity * 0.4;
+      p.drag = 1.0;
+      p.strength = 0.14 + Math.min(0.2, intensity * 0.24) + Math.min(0.1, speed * 0.004);
+      (Math.random() > 0.4 ? roadDust : dustColor).toArray(shades, idx * 3);
+    } else if (kind === 1) {
       // Loose earth & dry shoulder dust
       p.life = 0.74 + Math.random() * 0.70;
       p.size = 0.24 + Math.random() * 0.17;
@@ -171,6 +184,10 @@ export function makeTyreSpray(scene, car) {
         kind = 4;
         intensity = Math.max(wOff, wSlip, landing * 0.8);
         rate = speed > 4 ? Math.min(40, speed * 0.7 + intensity * 18) : 0;
+      } else if (state.surface === 'gravel' && wOff < 0.5 && wWet < 0.14) {
+        kind = 5;
+        intensity = Math.max(wSlip, wLock * 0.8, landing * 0.8);
+        rate = speed > 4 ? Math.min(48, speed * 0.95 + intensity * 26) * (i >= 2 ? 1 : 0.35) : 0;
       } else if (wOff > 0.12 || landing > 0.35) {
         kind = 1;
         intensity = Math.max(wOff, landing * 0.8);

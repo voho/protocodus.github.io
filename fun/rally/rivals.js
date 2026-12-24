@@ -27,12 +27,12 @@ export const LEVELS = [
 ];
 
 export const LEGS = [
-  { condition: 'day', reverse: false },
-  { condition: 'mist', reverse: true },
-  { condition: 'dusk', reverse: false },
-  { condition: 'rain', reverse: true },
-  { condition: 'night', reverse: false },
-  { condition: 'snow', reverse: true },
+  { stage: 'czech', condition: 'day', reverse: false },
+  { stage: 'czech', condition: 'mist', reverse: true },
+  { stage: 'trosky', condition: 'dusk', reverse: false },
+  { stage: 'trosky', condition: 'rain', reverse: true },
+  { stage: 'trosky', condition: 'night', reverse: false },
+  { stage: 'czech', condition: 'snow', reverse: true },
 ];
 
 export function paceTime(stageId, reverse, conditionId, carId, skill) {
@@ -66,12 +66,12 @@ function form(seed, crew, leg) {
   return x - Math.floor(x) - 0.5;
 }
 
-export function crewLegTime(event, stageId, crewIndex, legIndex) {
+export function crewLegTime(event, crewIndex, legIndex) {
   const crew = CREWS[crewIndex], leg = LEGS[legIndex];
   const special = { rain: crew.wet, night: crew.dark, mist: crew.fog, snow: crew.ice }[leg.condition] ?? 0;
   const shift = LEVELS.find((level) => level.id === event.level).shift;
   const skill = Math.min(0.82, crew.skill + special + shift + 0.05 * form(event.seed, crewIndex, legIndex));
-  const time = paceTime(stageId, leg.reverse, leg.condition, crew.car, skill);
+  const time = paceTime(leg.stage, leg.reverse, leg.condition, crew.car, skill);
   return Math.round((time + 0.9 * form(event.seed + 5, crewIndex, legIndex)) * 100) / 100;
 }
 
@@ -88,10 +88,10 @@ export const validEvent = (event) =>
   event.times.every((time) => Number.isFinite(time) && time > 0);
 
 // Overall classification after the legs driven so far.
-export function standings(event, stageId, driver = 'You') {
+export function standings(event, driver = 'You') {
   const legs = event.times.length;
   const rows = CREWS.map((crew, i) => {
-    const times = event.times.map((_, leg) => crewLegTime(event, stageId, i, leg));
+    const times = event.times.map((_, leg) => crewLegTime(event, i, leg));
     return { name: crew.name, country: crew.country, car: crew.car, times, total: times.reduce((a, b) => a + b, 0) };
   });
   rows.push({ name: driver, car: event.car, you: true, times: event.times, total: event.times.reduce((a, b) => a + b, 0) });

@@ -73,10 +73,12 @@ export function crewInput(state, car, line, pace, out) {
 }
 
 // How hard a crew leans on the tyres. The water costs them grip as well.
-export function paceFor(skill, condition, car) {
+export function paceFor(skill, condition, car, stage) {
   // The shortest car snaps round first, so its crew keeps more in hand.
   if (car.wheelbase < 2.4) skill *= 0.95;
-  const grip = condition.grip * (1 - 0.27 * condition.wet) * (condition.snow ? 0.6 : 1);
+  // Loose stone drains well, so rain takes less away than on tarmac.
+  const gravel = stage.surface === 'Gravel';
+  const grip = condition.grip * (1 - (gravel ? 0.18 : 0.27) * condition.wet) * (condition.snow ? 0.6 : gravel ? 0.75 : 1);
   const sight = condition.id === 'night' ? 0.96 : condition.id === 'mist' ? 0.97 : 1;
   return { corner: 10.1 * grip * skill * sight, brake: 8.6 * grip * skill * sight, top: 60 * sight };
 }
@@ -85,7 +87,7 @@ export function paceFor(skill, condition, car) {
 export function* driveCrew({ car, stage, route, condition, skill }) {
   const line = racingLine(route);
   yield;
-  const pace = planPace(line, paceFor(skill, condition, car));
+  const pace = planPace(line, paceFor(skill, condition, car, stage));
   const state = createVehicle(car, stage, route, condition), timing = createTiming(route);
   const input = {}, trace = [], splits = [], dt = 1 / 120;
   let elapsed = 0, step = 0, widest = 0;

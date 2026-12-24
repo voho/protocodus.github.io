@@ -90,6 +90,11 @@ async function checkHub(page) {
     .map(entry => new URL(entry.name).pathname)
     .filter(path => path.endsWith('/three.module.min.js') || path.includes('/world/scenery.js') || path.endsWith('/rally/cars.js')));
   assert.deepEqual(renderModules, [], 'the hub starts independently of the 3D scene and model builders');
+  await page.locator('#stage-choice [data-stage="trosky"]').click();
+  assert.match(await page.locator('#hero-title').innerText(), /Trosky\s+Climb/i);
+  assert.equal(await page.locator('#stage-surface').textContent(), 'Gravel');
+  assert.match(await page.locator('.stage-card').first().textContent(), /Ktová/);
+  await page.locator('#stage-choice [data-stage="czech"]').click();
   assert.equal(await page.locator('.stage-card').count(), 4);
   assert.ok(parseFloat(await page.locator('#stage-length').textContent()) > 3);
   await page.locator('.controls-open').click();
@@ -349,6 +354,9 @@ async function checkFinishRecords() {
   await page.locator('#exit').click();
   await page.reload();
   assert.match(await page.locator('#start').textContent(), /leg 3/i);
+  await openRace(page);
+  assert.match(await page.locator('#hud-stage').textContent(), /Leg 3/i);
+  assert.match(await page.locator('#progress').textContent(), /4\.19 km/, 'the third leg runs on the second stage');
   await page.context().close();
 }
 

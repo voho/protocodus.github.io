@@ -892,6 +892,12 @@ svg:not(.symbols) {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
 }
+.stage-choice {
+  grid-template-columns: 1fr 1fr;
+}
+.stage-choice .weather-card {
+  aspect-ratio: 3/1;
+}
 .weather-card {
   position: relative;
   isolation: isolate;
@@ -1774,7 +1780,7 @@ kbd {
     grid-template-columns: 1fr 1fr;
     gap: 8px;
   }
-  .weather-card {
+  .weather-cards .weather-card {
     aspect-ratio: 4/3;
   }
   .weather-card:not(:disabled) .weather-copy span {
