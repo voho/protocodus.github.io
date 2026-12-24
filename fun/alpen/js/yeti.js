@@ -110,7 +110,9 @@ export function createHunt(on = {}) {
     s.clock = 0;
   }
 
-  function update(dt, rider, ready = true) {
+  /* `wide` is how much of its place to the side the picture has room for: an
+     upright phone sees half of it, and the yeti runs further out instead. */
+  function update(dt, rider, ready = true, wide = 1) {
     if (s.phase === 'idle') next();
     const p = rider.pos;
     const was = { x: s.x, z: s.z };
@@ -127,8 +129,8 @@ export function createHunt(on = {}) {
       const close = s.phase === 'windup' ? lerp(1, Y.closer, clamp01(s.clock / Y.windup)) : 1;
       // Held in the rider's own frame, so it keeps up with whatever they do
       const k2 = 1 - Math.exp(-2.4 * dt);
-      const wantX = p.x + s.side * Y.aside * close;
-      const wantZ = p.z - Y.ahead;
+      const wantX = p.x + s.side * Y.aside * wide * close;
+      const wantZ = p.z - Y.ahead / Math.sqrt(wide);
       s.x += rider.vel.x * dt;
       s.z += rider.vel.z * dt;
       s.x += (wantX - s.x) * k2;
@@ -368,8 +370,8 @@ export function createYeti(THREE, shading, spray, on) {
   let step = 0;
   let turn = 0;
 
-  function update(dt, rider, night, ready) {
-    hunt.update(dt, rider, ready);
+  function update(dt, rider, night, ready, aspect) {
+    hunt.update(dt, rider, ready, Math.max(0.5, Math.min(1, aspect / 1.3)));
     const near = s.phase !== 'idle' && Math.abs(s.z - rider.pos.z) < 320;
     root.visible = near;
     if (!near) return s;

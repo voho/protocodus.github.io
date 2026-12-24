@@ -2341,7 +2341,8 @@ function frame(now) {
       const playing = game.mode === 'playing';
       rivals.update(dt, rider, w, camera, playing && avalanche.state.phase === 'idle' && rider.state !== 'fall');
       showRival();
-      yeti.update(dt, rider, w.night, playing && avalanche.state.phase === 'idle' && rivals.run.phase !== 'racing');
+      yeti.update(dt, rider, w.night, playing && avalanche.state.phase === 'idle' && rivals.run.phase !== 'racing',
+        camera.aspect);
     }
 
     const center = nearestCenter(rider.pos.x, rider.pos.z);
