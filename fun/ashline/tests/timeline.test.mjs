@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createGame,updateGame,addEntity,TIMELINE_LIMIT} from '../sim.js';
-import {matchTimeline,dailySeed,recordDaily,readDaily} from '../debrief.js';
+import {matchTimeline,dailySeed,dailyMode,recordDaily,readDaily} from '../debrief.js';
 import {encodeGame,decodeGame} from '../save.js';
 
 const quiet=()=>{const s=createGame('TIMELINE','normal',{width:72,height:56});s.aiTeams=[];return s;};
@@ -35,7 +35,7 @@ test('saves keep the timeline and refuse a malformed one',()=>{
 
 test('the sector of the day keeps its best score and counts days won in a row',()=>{
   const game=(day,change={})=>({seed:dailySeed(day),difficulty:'normal',...change}),win=(score,grade)=>({status:'victory',score,grade}),loss={status:'defeat',score:3000,grade:'D'};
-  assert.equal(dailySeed(20811),'DAILY-2026-12-24');
+  assert.equal(dailySeed(20811),'DAILY-2026-12-24');assert.deepEqual([20811,20812,20813].map(dailyMode),['spearhead','annihilation','annihilation']);
   let daily=recordDaily(readDaily(null),game(100),win(8000,'A'));assert.deepEqual(daily,{day:100,score:8000,grade:'A',streak:1,won:100});
   daily=recordDaily(daily,game(100),win(7000,'B'));assert.equal(daily.score,8000);assert.equal(daily.streak,1,'A second win on the same day is not another day');
   daily=recordDaily(daily,game(101),loss);assert.deepEqual([daily.score,daily.streak],[3000,1]);

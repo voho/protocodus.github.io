@@ -11,7 +11,7 @@ import {createField,updateField,relaySight,relayGround,creditKill,leaveWreck,REL
 import {ABILITIES,abilitySpeed,abilityRange,abilityDamage,abilityDamageTaken,endHeldAbility} from './abilities.js';
 export {MAP_SIZES,MAP_PROFILES,DEFAULT_MAP_SIZE,mapLayout};
 export const UNIT_CAP=2000;
-export const UNIT_CAP_PER_NEXUS=200,NEXUS_DEPLOY_RANGE=4;
+export const UNIT_CAP_PER_NEXUS=200,NEXUS_DEPLOY_RANGE=4,NEXUS_REPAIR_RANGE=7;
 export const BUILDINGS = {
   wall: {name:'Bulwark wall',cost:40,hp:600,size:1,buildTime:4,power:0,requires:['core'],race:'both',role:'wall',description:'Low armored barrier. Blocks movement, shields approaches, and can be repaired or sold.',sight:3},
   core: {name:'Command nexus',cost:1800,hp:3000,size:3,buildTime:40,power:20,requires:[],description:'Provides 200 unit slots, up to 2,000. Deploy a construction vehicle to establish another base. Protect your nexuses and construction vehicles.',sight:12},
@@ -282,7 +282,7 @@ export function setUnitStance(s,ids,stance){
 export function random(s){let x=s.rng|0;x^=x<<13;x^=x>>>17;x^=x<<5;s.rng=x>>>0;return s.rng/4294967296;}
 // Event kinds are stable identifiers; text stays player-facing copy. x/y and entity details only ever
 // describe the event team's own entities (or static mission points), so a log entry cannot leak fog.
-export const EVENT_KINDS=['opening','power','researchStarted','researchComplete','upgradeStarted','upgradeComplete','placed','online','deployed','walls','sold','delivery','explored','underAttack','promotion','unitLost','structureLost','haulersLost','victory','defeat','ready','bayBlocked','objective','objectiveFailed','dialogue','wave','mission','ability','trainingCancelled','relay','relayLost','cargo','support','incoming','salvage'];
+export const EVENT_KINDS=['opening','power','researchStarted','researchComplete','upgradeStarted','upgradeComplete','placed','online','deployed','walls','sold','delivery','explored','underAttack','promotion','unitLost','structureLost','haulersLost','victory','defeat','ready','bayBlocked','objective','objectiveFailed','dialogue','wave','mission','ability','trainingCancelled','relay','relayLost','cargo','cargoDrop','support','incoming','salvage'];
 export function event(s,text,team=0,extra){s.events.push({text,team,time:s.time,...extra});}
 const subject=e=>{const c=center(e);return{entityId:e.id,role:entityRole(e),x:c.x,y:c.y};};
 // Match statistics are optional (older saves lack them); only mission objectives and the interface read them.
@@ -908,6 +908,19 @@ export function issueOrder(s,ids,order){
     endHeldAbility(u);u.targetId=null;u.path=[];u.repath=0;
     if(entityRole(u)==='harvester'){u.unloadDepotId=null;if(u.cargo>=UNITS.harvester.capacity)u.harvestPhase='return';}
   });
+}
+// The badly hurt vehicles and aircraft among these units; a nexus does not mend infantry.
+export function needRepair(units){return units.filter(u=>u.kind==='unit'&&u.hp>0&&u.hp<u.maxHp*.6&&UNITS[u.type].armor!=='infantry');}
+// Sends them to stand around their nearest finished nexus, inside its repair range. Returns how many went.
+export function fallBack(s,ids){
+  const hurt=needRepair(ids.map(id=>getEntity(s,id)).filter(Boolean));let sent=0;
+  for(const u of hurt){
+    const core=own(s,u.team,'core').filter(c=>c.progress>=1).sort((a,b)=>distance(u,center(a))-distance(u,center(b))||a.id-b.id)[0];if(!core)continue;
+    // Golden-angle spacing keeps the ring even however many arrive.
+    const c=center(core),angle=sent*2.4,r=core.size/2+1.6+sent%3*.7;
+    issueOrder(s,[u.id],{type:'move',x:clamp(c.x+Math.cos(angle)*r,1,s.width-1),y:clamp(c.y+Math.sin(angle)*r,1,s.height-1)});sent++;
+  }
+  return sent;
 }
 export function stopUnits(s,ids){for(const id of ids){const u=getEntity(s,id);if(u?.kind==='unit'){delete u.route;u.order={type:entityRole(u)==='harvester'?'harvest':'idle'};u.targetId=null;u.path=[];u.repath=0;clearTrafficOrder(u);clearDefendState(u);if(entityRole(u)==='harvester')u.unloadDepotId=null;}}}
 
@@ -1887,14 +1900,14 @@ function step(s,dt){
   separateUnits(s,dt,movement);
   finishFormationAssemblies(s);
   advanceRoutes(s);
-  // Damaged vehicles can fall back to their nexus for slow paid repairs.
+  // Damaged vehicles standing by their nexus get slow paid repairs.
   let repairCores=null;
   for(let i=0;i<s.entities.length;i++){
     const e=s.entities[i];
     if(e.hp>0&&e.hp<e.maxHp&&e.kind==='unit'&&UNITS[e.type].armor==='infantry'&&e.tech?.includes('fieldMedicine')&&s.time-Math.max(e.lastHit??-99,e.lastShot??-99)>5)e.hp=Math.min(e.maxHp,e.hp+e.maxHp*.05*dt);
     if(e.hp<=0||e.kind!=='unit'||e.hp>=e.maxHp||!(s.time-(e.lastHit??-99)>8)||!(s.teams[e.team].credits>1))continue;
     repairCores??=[0,1].map(team=>own(s,team,'core').filter(core=>core.progress>=1));
-    if(repairCores[e.team].some(core=>distance(e,center(core))<7)){const amount=Math.min(e.maxHp-e.hp,dt*5*powers[e.team].ratio,s.teams[e.team].credits*8);e.hp+=amount;s.teams[e.team].credits-=amount/8;tally(s,e.team,'spent',amount/8);}
+    if(repairCores[e.team].some(core=>distance(e,center(core))<NEXUS_REPAIR_RANGE)){const amount=Math.min(e.maxHp-e.hp,dt*5*powers[e.team].ratio,s.teams[e.team].credits*8);e.hp+=amount;s.teams[e.team].credits-=amount/8;tally(s,e.team,'spent',amount/8);}
   }
   let deadEffects=false;
   const effects=s.effects;

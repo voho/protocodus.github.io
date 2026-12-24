@@ -766,7 +766,7 @@ export class Renderer {
     this.fogLow = document.createElement('canvas');
     this.decals = document.createElement('canvas');
     this.rememberedBuildings = new Map();
-    this.rankBadges = new Map();
+    this.rankBadges = new Map(); this.mending = new WeakMap();
     this.atmosphere = new Atmosphere();
     this.lastMinimap = -Infinity;
     this.resetFrameState();
@@ -2362,6 +2362,22 @@ export class Renderer {
         line(ctx, tx * TILE + Math.cos(angle) * 2, ty * TILE - 3 + Math.sin(angle) * 2,
           tx * TILE + Math.cos(angle) * r, ty * TILE - 3 + Math.sin(angle) * r, '#ffdda888', .7);
       }
+    }
+    // Units gaining integrity from any source (an engineer, the nexus, field medicine) give off rising green crosses.
+    // Integrity is compared four times a second; the unit keeps the last answer in between.
+    for (const e of visibleUnits) {
+      if (e.hp >= e.maxHp || e.hp <= 0 || !entityVisible(e)) continue;
+      const seen = this.mending.get(e);
+      if (!seen || state.time < seen.time || state.time - seen.time >= .25) this.mending.set(e, { hp: e.hp, time: state.time, rising: Boolean(seen) && e.hp > seen.hp });
+      if (!this.mending.get(e).rising) continue;
+      const reach = Math.max(6, e.size * TILE * .4);
+      for (let i = 0; i < 3; i++) {
+        const age = (clock * .8 + i / 3 + e.id * .37) % 1, x = e.x * TILE + (i - 1) * reach + Math.sin(clock * 2 + i) * 1.5, y = e.y * TILE - 2 - age * 16;
+        ctx.globalAlpha = Math.sin(age * Math.PI) * .9;
+        ctx.fillStyle = '#0b2a1ecc'; ctx.fillRect(x - 3.1, y - 1.5, 6.2, 3); ctx.fillRect(x - 1.5, y - 3.1, 3, 6.2);
+        ctx.fillStyle = '#8df0b4'; ctx.fillRect(x - 2.5, y - .9, 5, 1.8); ctx.fillRect(x - .9, y - 2.5, 1.8, 5);
+      }
+      ctx.globalAlpha = 1;
     }
     if (state.field) drawSalvage(ctx, state, clock, visibleUnits, seenAt, inView, sky);
     if (shields.length) for (const e of live) {

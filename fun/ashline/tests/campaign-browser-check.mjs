@@ -225,6 +225,23 @@ try {
   await page.waitForFunction(() => ashline.state && !ashline.loading && !ashline.paused, null, { timeout: 120000 });
   await until(page, () => !document.querySelector('#objectives').hidden);
   assert.equal(await page.evaluate(() => [ashline.state.mission.id, document.querySelector('#objectives-title').textContent].join()), 'last-light,Last Light');
+  // Spearhead shows its four holds and the time left, and the fall-back order appears only for hurt vehicles.
+  await page.locator('#pause').click(); await page.locator('#new-game').click();
+  // A fixed sector, so the tank below always stands on open ground.
+  await page.locator('#seed').fill('SPEARHEAD-CHECK'); await page.locator('#map-profile').selectOption('highlands');
+  await page.locator('#skirmish-mode').selectOption('spearhead'); await page.locator('#player-race').selectOption('organics'); await prepareSkirmish(page); await page.locator('#deploy').click();
+  await page.waitForFunction(() => ashline.state && !ashline.loading && !ashline.paused, null, { timeout: 120000 });
+  await until(page, () => document.querySelectorAll('.objective-locate').length === 4);
+  assert.match(await page.locator('#objectives-list').textContent(), /Time left(39:5\d|40:00)/);
+  await page.evaluate(async () => {
+    const { addEntity } = await import('./sim.js'), s = ashline.state;
+    const rifle = s.entities.find(e => e.team === 0 && e.type === 'rifle');
+    const tank = addEntity(s, 0, 'unit', 'tank', rifle.x, rifle.y); ashline.view.selected = new Set([tank.id]); window.tank = tank;
+  });
+  await until(page, () => !document.querySelector('#stop-order').hidden);
+  assert.equal(await page.locator('#fallback-order').isHidden(), true, 'A healthy tank has no reason to fall back');
+  await page.evaluate(() => { window.tank.hp *= .4; }); await until(page, () => !document.querySelector('#fallback-order').hidden);
+  await page.keyboard.press('Shift+H'); assert.equal(await page.evaluate(() => window.tank.order.type), 'move');
   // One setup path: Relay control keeps the chosen rival commander, and a restored relay skirmish shows its mode.
   await page.locator('#pause').click(); await page.locator('#new-game').click();
   // RELAY-CHECK draws Balanced, so a restored Swarm commander is named in setup.
