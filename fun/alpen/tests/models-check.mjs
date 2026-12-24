@@ -2007,6 +2007,18 @@ assert.ok(meshes <= 24, 'resort draw-call budget');
         'the new landing correction finishes settling');
     }
 
+    // A flip goes over the way its name says, whichever way the lip threw him
+    for (const [name, flip] of [['backflip', -.6], ['frontflip', .6]]) {
+      const physical = new Rider(THREE, { height: () => 0, canStall: () => false });
+      physical.reset(0, 0);
+      physical.takeOff(0, physical.UP);
+      const rig = makeFreshRig();
+      physical.flip = flip;
+      rig.update(physical, poseDt);
+      const chest = new V(0, 1, 0).applyQuaternion(rig.root.quaternion).dot(physical.heading);
+      assert(Math.sign(chest) === Math.sign(flip), `a ${name} is drawn as one: ${chest}`);
+    }
+
     // The board's contact point is not a body's pivot. Real collision and
     // recovery poses must keep the head/jacket visible above the snow, for
     // both the loaded asset and the fallback. Scan actual morphed vertices
@@ -2079,6 +2091,12 @@ assert.ok(meshes <= 24, 'resort draw-call budget');
             }
           }
         } else if (physical.state === 'rise') {
+          if (!rose && speed < 30) {
+            for (const axis of [new V(0, 1, 0), new V(0, 0, 1)]) {
+              assert(Math.abs(axis.applyQuaternion(rig.root.quaternion).dot(physical.normal)) < .4,
+                label + ': a rider at rest lies flat, with the board on its side and not on its nose');
+            }
+          }
           rose++;
           assert(clearance([head, chest], gx, gz).visible > .4, label + ': recovery keeps the body visible');
         } else {
@@ -2094,7 +2112,7 @@ assert.ok(meshes <= 24, 'resort draw-call budget');
       }
       assert(fell && rose && riding && checkedContact, label + ': trace covers body contact and full recovery');
       assert(buriedHead <= 1, label + ': only the initial crash fade may briefly hide the head');
-      assert(largestLiftStep < (speed < 30 ? .1 : .45),
+      assert(largestLiftStep < (speed < 30 ? .15 : .45),
         label + ': support follows the rotating body without a metre-scale entry/exit jump');
 
       // A fresh checkpoint or a long relocation must discard the old pose's

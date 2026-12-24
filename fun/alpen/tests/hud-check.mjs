@@ -803,7 +803,7 @@ function guidedCrashFixture(chargeBelow, gateEnd) {
   return { ...fixture, step, age: () => frame / 60 - fallAt, crossingPoints: () => crossingPoints };
 }
 function rideToTumblingMilestone() {
-  const fixture = guidedCrashFixture(-970, -1500), { rider, game, step } = fixture;
+  const fixture = guidedCrashFixture(-965, -1500), { rider, game, step } = fixture;
   for (let i = 0; i < 3600 && !game.maxDistanceAnnounced; i++) step();
   assert.equal(rider.state, 'fall'); assert.equal(rider.fallReason, 'UPSIDE DOWN');
   assert(rider.pos.z < -1000 && fixture.age() < .3);
@@ -928,7 +928,7 @@ for (const [level, airborne] of [[1000, false], [5000, true]]) {
     return notices;
   };
   const crossWhileFalling = () => {
-    const run = guidedCrashFixture(-1550, -2200), notices = observeChapters(run);
+    const run = guidedCrashFixture(-1535, -2200), notices = observeChapters(run);
     const previousChapter = run.game.chapter;
     for (let i = 0; i < 4800 && run.rider.pos.z > -1590; i++) run.step();
     assert.equal(run.rider.state, 'fall'); assert.equal(run.rider.fallReason, 'UPSIDE DOWN');
