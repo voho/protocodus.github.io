@@ -34,6 +34,8 @@ import { RATE, doppler, enginePitch, lockBeepInterval, loops, muffle, synthesize
 
 // The veil's cutoff: clear air, a ship coming apart, and the Lantern's slow time.
 const OPEN = 20000, FAILING = 3200, SLOWED = 1100;
+// The player's guns: which sound, and how high.
+const PLAYER_GUNS = { breaker: 'driver', hail: 'scattergun', firefly: 'mote' }, GUN_PITCH = { needle: 1.35, ion: 1.12 };
 const SFX = 0.62, ENGINES = 0.45, DUCK = 0.45;
 
 export function createAudio(volume = 0.8) {
@@ -184,7 +186,7 @@ export function createAudio(volume = 0.8) {
     switch (e.type) {
       case 'fire':
         if (e.turret) { play(e.weapon === 'tailgun' ? 'cannon' : 'turret', { pos: e.pos, vel: e.vel, gain: e.weapon === 'tailgun' ? 0.22 : 0.5, rate: e.weapon === 'tailgun' ? 1.25 : 1, ref: e.weapon === 'tailgun' ? 20 : 60 }); break; }
-        if (e.team === 0 && e.player) play('cannon', { pos: e.pos, gain: 0.3, rate: e.weapon === 'needle' ? 1.35 : e.weapon === 'breaker' ? 0.62 : e.weapon === 'ion' ? 1.12 : 1, ref: 20 });
+        if (e.team === 0 && e.player) play(PLAYER_GUNS[e.weapon] ?? 'cannon', { pos: e.pos, gain: 0.3, rate: GUN_PITCH[e.weapon] ?? 1, ref: 20 });
         else play(e.team === 0 ? 'cannon' : 'enemyCannon', { pos: e.pos, vel: velocityOf(world, e.shipId), gain: e.team === 0 ? 0.32 : 0.5, ref: 40 });
         break;
       case 'missileLaunch':

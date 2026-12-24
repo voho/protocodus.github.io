@@ -427,9 +427,8 @@ export function createScreens(root, settings, handlers) {
       }
       const prim = $('[data-hangar-primaries]');
       prim.textContent = '';
-      prim.classList.add('four');
       for (const [k, p] of Object.entries(PRIMARIES)) {
-        prim.append(choice(p.short, `${p.damage} × ${p.rate}/s`, L.primary === k, unlocked.primaries.includes(k), rec?.primary === k, () => onChange({ ...L, primary: k }), undefined, p.blurb));
+        prim.append(choice(p.short, `${p.pellets ? `${p.pellets} × ` : ''}${p.damage} × ${p.rate}/s`, L.primary === k, unlocked.primaries.includes(k), rec?.primary === k, () => onChange({ ...L, primary: k }), undefined, p.blurb));
       }
       const banks = $('[data-hangar-banks]');
       banks.textContent = '';
@@ -630,7 +629,7 @@ export function createScreens(root, settings, handlers) {
       } else if (tab === 'weapons') {
         const arm = (name, spec, blurb) => el(doc, 'div', { class: 'arm' }, el(doc, 'h4', { text: name }), el(doc, 'p', { class: 'spec', text: spec }), el(doc, 'p', { text: blurb }));
         const section = (title, cards) => { body.append(el(doc, 'h3', { class: 'section', text: title }), el(doc, 'div', { class: 'arms' }, cards)); };
-        section('Guns', Object.values(PRIMARIES).map(p => arm(p.name, `${p.damage} damage · ${p.rate}/s · ${p.speed} m/s`, p.blurb)));
+        section('Guns', Object.values(PRIMARIES).map(p => arm(p.name, `${p.pellets ? `${p.pellets} × ` : ''}${p.damage} damage · ${p.rate}/s · ${p.speed} m/s`, p.blurb)));
         section('Ordnance', PLAYER_SECONDARIES.map(k => SECONDARIES[k]).map(s => arm(s.name, `${s.damage}${s.salvo ? ` × ${s.salvo}` : ''} damage · lock ${s.lockTime} s`, s.blurb)));
         section('Reactors', Object.values(REACTORS).map(r => arm(r.name, r.type, r.blurb)));
         body.firstChild.style.marginTop = '0';

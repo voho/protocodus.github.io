@@ -13,6 +13,9 @@
    Secondaries fill banks measured in units — a Hornet takes one, a Swarm
    pod two, a Lance four, and Lances only fit a heavy bank.
 
+   A Hail shot is several `pellets` thrown with a `spread`; a Firefly mote
+   turns toward the target at `seek` rad/s.
+
    Reactors trade between shields, guns, the afterburner and signature —
    how far away the Harrow's Eyes notice the ship.
 
@@ -53,6 +56,18 @@ export const PRIMARIES = {
     rate: 3.5, speed: 800, life: 2.5, damage: 34, shieldMul: 0.55, hullMul: 1.5, rockMul: 2.5, pierce: 0.85,
     heat: 15, cool: 30, lockAt: 100, releaseAt: 40, gimbal: 6 * deg,
     color: [1.0, 0.55, 0.2], length: 6, width: 1.3, radius: 0.45,
+  }),
+  hail: bolt({
+    name: 'Hail scattergun', short: 'Hail', blurb: 'Seven pellets at a time in a widening cone. Brutal inside two hundred metres, gone after five hundred.',
+    rate: 2.8, speed: 1050, life: 0.5, damage: 7, pellets: 7, spread: 1.3 * deg, hullMul: 1.1, rockMul: 0.8, pierce: 0.1,
+    heat: 13, cool: 30, lockAt: 100, releaseAt: 40, gimbal: 9 * deg,
+    color: [1.0, 0.82, 0.35], length: 4, width: 0.6,
+  }),
+  firefly: bolt({
+    name: 'Firefly gun', short: 'Firefly', blurb: 'Slow motes that bend toward your target. Easy to land in a tangle, light on damage, useless against armour.',
+    rate: 8, speed: 640, life: 2.6, damage: 7, seek: 1.5, hullMul: 0.9, rockMul: 0.4, pierce: 0,
+    heat: 4, cool: 30, lockAt: 100, releaseAt: 40, gimbal: 12 * deg,
+    color: [0.75, 0.5, 1.0], length: 3.5, width: 1.1,
   }),
 };
 
@@ -184,7 +199,7 @@ export function buildStats(loadout, diff = null) {
 export function ratings(loadout) {
   const s = buildStats(loadout);
   const g = s.gun;
-  const dps = g.rate * g.damage;
+  const dps = g.rate * g.damage * (g.pellets ?? 1);
   const ord = s.banks.reduce((n, b) => n + b.count * (SECONDARIES[b.weapon].damage * (SECONDARIES[b.weapon].salvo ?? 1)), 0);
   return {
     speed: s.flight.fa.forwardSpeed / 260,

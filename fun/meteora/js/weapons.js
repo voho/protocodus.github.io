@@ -320,6 +320,26 @@ function burst(ctx, b) {
   }
 }
 
+/* A Firefly mote turns toward its prey — as fast as `seek` lets it, and
+   only while the prey is still ahead of it. */
+function seek(b, dt) {
+  const e = b.prey;
+  if (!e.alive || e.folding) { b.prey = null; return; }
+  const speed = len(b.vel);
+  sub(aimAt, e.ship.pos, b.pos);
+  const t = len(aimAt) / speed;
+  addScaled(aimAt, aimAt, e.ship.vel, t);
+  normalize(aimAt, aimAt);
+  scale(rel, b.vel, 1 / speed);
+  const cos = dot(aimAt, rel);
+  if (cos < 0.3) { b.prey = null; return; }
+  const angle = Math.acos(Math.min(1, cos)), most = b.w.seek * dt;
+  const k = angle <= most ? 1 : most / angle;
+  for (let i = 0; i < 3; i++) rel[i] += (aimAt[i] - rel[i]) * k;
+  normalize(rel, rel);
+  scale(b.vel, rel, speed);
+}
+
 const hitPoint = [0, 0, 0], aGuide = [0, 0, 0], rel = [0, 0, 0], aimAt = [0, 0, 0];
 
 export function stepWeapons(weapons, ctx, dt) {
@@ -330,6 +350,7 @@ export function stepWeapons(weapons, ctx, dt) {
   for (let i = weapons.bolts.length - 1; i >= 0; i--) {
     const b = weapons.bolts[i];
     b.prev[0] = b.pos[0]; b.prev[1] = b.pos[1]; b.prev[2] = b.pos[2];
+    if (b.prey) seek(b, dt);
     addScaled(b.pos, b.pos, b.vel, dt);
     b.life -= dt;
     const step = len(b.vel) * dt;

@@ -537,13 +537,22 @@ function playerStep(world, input, dt) {
       for (let k = 0; k < 3; k++) from[k] += p.ship.pos[k];
       aim = sub(from, input.aimPoint, from);
     }
-    const bolt = fireBolt(world.weapons, p, muzzle.pos, p.gun.params, aim);
+    const G = p.gun.params, pellets = G.pellets ?? 1;
+    const shoot = from => {
+      let bolt;
+      for (let k = 0; k < pellets; k++) {
+        bolt = fireBolt(world.weapons, p, from, G, aim, { spread: G.spread, rng: world.rng });
+        if (G.seek) bolt.prey = lockable;
+      }
+      return bolt;
+    };
+    const bolt = shoot(muzzle.pos);
     p.lastFired = world.time;
-    world.stats.shots++;
+    // The magazine counts trigger pulls; accuracy counts what left the barrel.
+    p.pulls = (p.pulls ?? 0) + 1;
+    world.stats.shots += pellets;
     // Twin cast (a Survival upgrade): now and then the other barrel fires too.
-    if (p.mods.twin && world.stats.shots % Math.max(1, 5 - p.mods.twin) === 0) {
-      fireBolt(world.weapons, p, muzzles[(p.gun.muzzle + 1) % muzzles.length].pos, p.gun.params, aim);
-    }
+    if (p.mods.twin && p.pulls % Math.max(1, 5 - p.mods.twin) === 0) shoot(muzzles[(p.gun.muzzle + 1) % muzzles.length].pos);
     ev.push({ type: 'fire', team: 0, shipId: p.id, muzzle: p.gun.muzzle, pos: [...bolt.pos], vel: [...bolt.vel], weapon: p.loadout.primary, player: true });
   }
   if (input.missile && bank) {

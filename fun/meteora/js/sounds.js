@@ -160,6 +160,41 @@ function cannon(rng) {
   });
 }
 
+// The Breaker: a slug thrown by magnets — a hard clack, and the frame of
+// the ship taking the kick.
+function driver(rng) {
+  const crackF = svf(), pitch = rng.range(0.96, 1.04);
+  let thump = 0;
+  return render(0.5, t => {
+    thump += TAU * (38 + 110 * Math.exp(-t / 0.022)) * pitch / RATE;
+    const crack = crackF(rng.next() * 2 - 1, 1900 - 1200 * Math.min(1, t / 0.05), 1.1, 1) * Math.exp(-t / 0.016);
+    const frame = modes(t, 172 * pitch, PLATE, [0.12, 0.09, 0.06, 0.04, 0.03, 0.02], [0.5, 0.35, 0.25, 0.2, 0.12, 0.08]);
+    return Math.tanh((Math.sin(thump) * Math.exp(-t / 0.13) * 1.5 + crack * 1.7 + frame * 0.6) * rise(t, 0.001) * 1.4);
+  });
+}
+// The Hail: every barrel at once, and the pellets hissing away.
+function scattergun(rng) {
+  const crackF = svf(), hissF = svf(), pitch = rng.range(0.95, 1.05);
+  const spit = clicks(rng, scatter(rng, 7, 0, 0.012, 0.05), 0.006, () => 1);
+  let thump = 0;
+  return render(0.45, t => {
+    thump += TAU * (52 + 120 * Math.exp(-t / 0.018)) * pitch / RATE;
+    const n = rng.next() * 2 - 1;
+    const crack = crackF(n + spit(t) * 2, 3000 - 2000 * Math.min(1, t / 0.08), 0.9, 1) * Math.exp(-t / 0.035);
+    const hiss = hissF(n, 5200, 0.8, 1) * Math.exp(-t / 0.1) * 0.3;
+    return Math.tanh((Math.sin(thump) * Math.exp(-t / 0.08) * 1.3 + crack * 1.6 + hiss) * rise(t, 0.001) * 1.5);
+  });
+}
+// A Firefly mote: a soft pluck with a flutter in it.
+function mote(rng) {
+  const pitch = rng.range(0.92, 1.1);
+  let a = 0;
+  return render(0.3, t => {
+    a += TAU * (360 + 540 * Math.exp(-t / 0.03) + 40 * Math.sin(TAU * 34 * t)) * pitch / RATE;
+    return Math.tanh((Math.sin(a) + 0.4 * Math.sin(2.01 * a)) * Math.exp(-t / 0.06) * rise(t, 0.003) * 0.9 + Math.sin(TAU * 95 * t) * Math.exp(-t / 0.03) * rise(t, 0.002) * 0.6);
+  });
+}
+
 function enemyCannon(rng) {
   const lp = svf(), crackF = svf();
   const pitch = rng.range(0.95, 1.05);
@@ -536,6 +571,9 @@ function power(rng) {
 const BANK = {
   cannon: [3, cannon],
   enemyCannon: [3, enemyCannon],
+  driver: [2, driver],
+  scattergun: [2, scattergun],
+  mote: [3, mote],
   missileLaunch: [1, missileLaunch],
   hitRock: [3, hitRock],
   hitShield: [3, hitShield],

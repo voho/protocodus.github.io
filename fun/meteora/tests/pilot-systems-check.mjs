@@ -162,4 +162,21 @@ test('the daily run: one day, one run; every condition can be flown', () => {
   }
   assert.equal(seen.size, CONDITIONS.length);
 });
+test('the Hail throws a cone of pellets; a Firefly mote bends onto a target a Pulse bolt misses', () => {
+  const shoot = primary => {
+    const w = createWorld({ mission: empty(), difficulty: 'pilot', loadout: { hull: 'kestrel', primary, secondaries: ['hornet', 'hornet'], reactor: 'hearth' } });
+    startRun(w);
+    const s = w.player.ship, f = forward([0, 0, 0], s);
+    const foe = spawn(w, 'thorn', { team: 1, pos: s.pos.map((c, k) => c + f[k] * 500 + (k === 1 ? 70 : 0)) });
+    foe.frozen = true; foe.brain = null; foe.fixed = true;
+    w.target = foe;
+    stepWorld(w, { ...IDLE, fire: true }, STEP);
+    const n = w.weapons.bolts.length;
+    fly(w, {}, 2);
+    return { n, hits: w.stats.hits, shots: w.stats.shots };
+  };
+  assert.deepEqual([shoot('hail').n, shoot('hail').shots], [7, 7]);
+  assert.equal(shoot('pulse').hits, 0);
+  assert.equal(shoot('firefly').hits, 1);
+});
 run();

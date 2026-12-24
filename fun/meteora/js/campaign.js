@@ -44,6 +44,8 @@ const SCHEDULE = [
   { hulls: ['anvil'], primaries: ['breaker'], secondaries: ['lance'] },
   { secondaries: ['swarm'], reactors: ['forge'] },
   { primaries: ['ion'], reactors: ['aegis'] },
+  { primaries: ['hail'] },
+  { primaries: ['firefly'] },
 ];
 export function unlockedAfter(done) {
   const u = { hulls: [], primaries: [], secondaries: [], reactors: [] };
