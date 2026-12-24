@@ -648,6 +648,12 @@ try {
           if (baseline && file === 'terrain.js') {
             body += '\nexport const PIPE_LIP = 0; export const pipesIn = (a, b, out = []) => { out.length = 0; return out; }; export const pipeAt = () => null;\n';
           }
+          // …and its snow is not relit as the sun moves
+          if (baseline && file === 'terrain.js') {
+            const from = '    surfacesReady,\n    vertexCount';
+            assert.equal(body.split(from).length, 2, 'baseline terrain anchor: ' + from);
+            body = body.replace(from, '    relight() {},\n$&');
+          }
           // …and no village lights in its valleys, whose switch the sky throws
           if (baseline && file === 'backdrop.js') body = body.replace('uWhiteout: { value: 0 },', '$& uLights: { value: 0 },');
           // …nor the eroded relief, nor a panorama that turns with the lens
@@ -671,6 +677,11 @@ try {
           }
           await route.fulfill({ status: 200, contentType: 'text/javascript', body });
         });
+        // The snow it was drawn with, which the game no longer carries
+        if (baseline) {
+          await page.route(/\/textures\/snow\/(powder-surface\.webp|ice-glacier\.jpg)$/, route =>
+            route.fulfill({ path: process.env.ALPEN_DETAIL_BASE + '/' + new URL(route.request().url()).pathname.split('/').pop() }));
+        }
         await page.route('**/fun/alpen/js/sky.js', async route => {
           const response = await route.fetch(); let body = await response.text();
           assert.equal(body.split('    time += dt;').length, 2, 'sky clock anchor');
