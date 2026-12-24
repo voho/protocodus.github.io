@@ -848,6 +848,13 @@ function advanceSim(seconds, frame) {
   return step;
 }
 
+// What a phone does in the hand, in milliseconds. Browsers without a motor lack vibrate.
+const BUZZES = { launch: () => 12, explosion: ({ strength }) => 25 + 45 * strength, 'engine-hit': () => 60, 'engine-wreck': () => 180 };
+function buzz(events) {
+  const longest = Math.max(0, ...events.map((e) => BUZZES[e.type]?.(e) ?? 0));
+  if (longest) navigator.vibrate?.(longest);
+}
+
 function tick(now) {
   const dt = previousFrame === null ? 0 : Math.min(0.1, (now - previousFrame) / 1000);
   previousFrame = now;
@@ -863,6 +870,7 @@ function tick(now) {
     if (heldPointer) aimThrough(heldPointer.x, heldPointer.y);
     audio.play(events, sim, view, clock);
     music.duck(events, dt);
+    if (!replay && !reduced.matches) buzz(events);
     if (replay) replay.pace = replayPace(events, now);
     else award(tally.update(events, feats));
     renderer.draw(sim, {

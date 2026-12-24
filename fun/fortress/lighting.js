@@ -6,10 +6,10 @@ const REDUCTION = 6;
 const shades = {
   day: { color: '26,30,48', depth: 0.05, slope: 0.2 },
   dawn: { color: '44,30,58', depth: 0.14, slope: 0.26 },
-  dusk: { color: '34,20,50', depth: 0.31, slope: 0.2 },
+  dusk: { color: '34,20,50', depth: 0.24, slope: 0.2 },
   night: { color: '8,14,38', depth: 0.45, slope: 0.1 },
 };
-const overcast = { storm: 0.13, rain: 0.07, snow: 0.02 };
+const overcast = { storm: 0.02, rain: 0.02, snow: 0.02 };
 
 function beam() {
   const canvas = document.createElement('canvas');
