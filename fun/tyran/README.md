@@ -13,7 +13,7 @@ python3 -m http.server 8773 --bind 127.0.0.1
 Open `http://127.0.0.1:8773/fun/tyran/`.
 
 - **Single player:** arrows or WASD to move; **Enter** or **Space** fires your primary gun, **Q** fires your secondary gun, **E** detonates a nova charge, **Shift** or **C** dashes through fire and **R** releases Overdrive.
-- **Gamepad:** left stick or D-pad steers; the triggers and face buttons fire, dash, charge and release Overdrive; Start pauses. See `gamepad-input.js` for the mapping.
+- **Gamepad:** left stick or D-pad steers; the triggers and face buttons fire, dash, charge and release Overdrive; Start pauses. The controller shakes with hits, novas and falling guardians, as does a phone; reduced motion turns that off. See `gamepad-input.js` for the mapping.
 - **Pause:** Escape, P or Tab. **Sound:** V, also in the pause menu.
 - **Title screen:** ↑ ↓ or W/S move the highlight; ← → or A/D change the sector, or the difficulty while that row is highlighted. **Enter** or **Space** selects. **C** resumes a saved campaign, **F** practices the selected sector and **H** opens the manual.
 - **Pause, upgrades and debrief:** arrows or WASD navigate the available controls; **Enter** or **Space** selects or buys. Shop navigation follows the card layout and skips unavailable items. Purchases keep focus in the shop. Tab remains available.
@@ -273,6 +273,7 @@ TYRAN_PLAYWRIGHT=/absolute/path/to/playwright/index.mjs node fun/tyran/tests/fir
 TYRAN_PLAYWRIGHT=/absolute/path/to/playwright/index.mjs node fun/tyran/tests/sector-entry-check.mjs
 node fun/tyran/tests/combat-feedback-check.mjs
 node fun/tyran/tests/touch-input-check.mjs
+node fun/tyran/tests/gamepad-check.mjs
 node fun/tyran/tests/objective-tracker-check.mjs
 node fun/tyran/tests/browser-options-check.mjs
 node fun/tyran/tests/adaptive-resolution-check.mjs

@@ -3,13 +3,13 @@
 const DEAD_ZONE = .18;
 const FLIGHT = { fire: [0, 7], secondary: [2, 5], dash: [1, 6], bomb: [3], overdrive: [4] };
 const MENU = [[0, 'Enter'], [1, 'Escape'], [12, 'ArrowUp'], [13, 'ArrowDown'], [14, 'ArrowLeft'], [15, 'ArrowRight']];
-const PAUSE = 9, FIRST_REPEAT = 380, NEXT_REPEAT = 130;
+const PAUSE = 9, FIRST_REPEAT = 380, NEXT_REPEAT = 130, IN_HAND = 6000;
 
 export function createGamepadInput({ isPlaying, onPause, pressKey }) {
   const pad = { x: 0, y: 0, fire: false, secondary: false, dash: false, bomb: false, overdrive: false };
   const repeats = new Map();
   // Buttons held across a screen change stay inactive until released.
-  let held = new Set(), wasPlaying = false, blocked = new Set(), timer = 0;
+  let held = new Set(), wasPlaying = false, blocked = new Set(), timer = 0, touchedAt = -Infinity;
   const connected = () => [...(navigator.getGamepads?.() || [])].find(item => item?.connected && item.mapping === 'standard');
   function clear() { for (const key in pad) pad[key] = key === 'x' || key === 'y' ? 0 : false; }
   function poll() {
@@ -20,10 +20,11 @@ export function createGamepadInput({ isPlaying, onPause, pressKey }) {
     const playing = isPlaying();
     if (playing !== wasPlaying) { wasPlaying = playing; blocked = new Set(down); repeats.clear(); }
     for (const index of [...blocked]) if (!down.has(index)) blocked.delete(index);
-    const pressed = down.has(PAUSE) && !held.has(PAUSE);
-    held = down;
     const x = source.axes[0] || 0, y = source.axes[1] || 0, length = Math.hypot(x, y);
     const strength = length > DEAD_ZONE ? Math.min(1, (length - DEAD_ZONE) / (.95 - DEAD_ZONE)) / length : 0;
+    if (down.size || strength) touchedAt = performance.now();
+    const pressed = down.has(PAUSE) && !held.has(PAUSE);
+    held = down;
     if (pressed) { clear(); onPause(); return; }
     if (playing) {
       const on = index => down.has(index) && !blocked.has(index);
@@ -48,5 +49,11 @@ export function createGamepadInput({ isPlaying, onPause, pressKey }) {
   };
   addEventListener('gamepadconnected', watch); addEventListener('gamepaddisconnected', () => { if (isPlaying() && !connected()) onPause(); watch(); });
 
-  return { state: pad, poll };
+  /** Shakes the controller, unless it lies unused beside a keyboard. */
+  function rumble(strength, ms) {
+    if (performance.now() - touchedAt > IN_HAND) return;
+    connected()?.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: strength, weakMagnitude: strength * .6 })?.catch(() => {});
+  }
+
+  return { state: pad, poll, rumble };
 }

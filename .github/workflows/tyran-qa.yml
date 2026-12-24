@@ -40,6 +40,7 @@ jobs:
       - name: Check input and objective logic
         run: |
           node fun/tyran/tests/touch-input-check.mjs
+          node fun/tyran/tests/gamepad-check.mjs
           node fun/tyran/tests/objective-tracker-check.mjs
           node fun/tyran/tests/browser-options-check.mjs
           node fun/tyran/tests/maneuvers-check.mjs

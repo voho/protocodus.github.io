@@ -995,13 +995,21 @@ function renderMedals() {
     return `<li class="medal" data-earned="${done}"><span class="medal-icon" aria-hidden="true">${icon}</span><strong>${name}</strong><span>${text}</span>${goal > 1 ? `<span class="medal-bar" aria-hidden="true"><i style="--bar:${100 * reached / goal}%"></i></span><small>${number(reached)} / ${number(goal)}</small>` : `<small>${done ? 'Earned' : 'Not yet'}</small>`}</li>`;
   }).join('');
 }
+// What the pilot feels in the hands: [strength, milliseconds].
+const HAPTICS = { nova: [.9, 320], overdrive: [.6, 240], core: [1, 700], 'shield-break': [.8, 260], strike: [.35, 120] };
+function feel(event) {
+  const pulse = event.type === 'hit' ? (event.hull ? [.7, 180] : [.3, 90]) : event.type === 'explosion' && (event.boss || event.player) ? [1, 900] : HAPTICS[event.type];
+  if (!pulse || fx.reduced) return;
+  gamepad.rumble(...pulse);
+  if (navigator.userActivation?.hasBeenActive && matchMedia('(any-pointer: coarse)').matches) navigator.vibrate?.(pulse[1] * pulse[0]);
+}
 function processEvents() {
   const events = state.events.length ? state.events.splice(0) : state.events;
   let checkpoint = null;
   for (const e of events) {
     if (e.type === 'checkpoint') checkpoint = e;
     countMedals(e);
-    fx.emit(e);
+    fx.emit(e); feel(e);
     const sound = e.type === 'pickup' && (e.bonus === 'power' || e.bonus === 'drone') ? e.bonus : e.type;
     const soundSize = e.type === 'shot' ? (state.players[e.player || 0]?.power || 0) : (e.step ?? e.size ?? e.wave);
     audio.effect(sound, soundSize, soundVariant(e), soundPan(e));
