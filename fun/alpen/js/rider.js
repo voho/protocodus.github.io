@@ -368,6 +368,8 @@ export class Rider {
     this.lipAhead = false;   // …or is one coming up in the next few tenths
     this.fallReason = '';    // what put the rider down, in words, for the HUD
     this.takeoffSpeed = 0;   // speed committed to the current trick
+    this.kicker = null;      // the built kicker this flight left, if any
+    this.launchAt = new this.THREE.Vector3();
     this.fallTimer = 0;
     this.fallElapsed = 0;
     this.airborne = false;   // during a tumble: flying, rather than sliding
@@ -1912,6 +1914,8 @@ export class Rider {
     // Scoring and telemetry read the momentum the ramp received, not the
     // optional leg impulse added afterwards.
     this.takeoffSpeed = launchSpeed;
+    this.kicker = this.world.kickerAt ? this.world.kickerAt(this.pos.x, this.pos.z) : null;
+    this.launchAt.copy(this.pos);
     this.airTime = 0;
     this.spinAccum = 0;
     this.flipAccum = 0;
@@ -2576,7 +2580,8 @@ export class Rider {
        perfect pops in twelve now land clean (every one taken under about
        26 m/s), the fast ones still land heavy, and one in twelve bails. */
     const heavyAt = Math.min(RIDER.hardImpact - RIDER.bracedMargin,
-      RIDER.softImpact * 1.9 + RIDER.bracedShare * this.airPop);
+      RIDER.softImpact * 1.9 + RIDER.bracedShare * this.airPop
+        + (this.kicker ? RIDER.kickerBraced : 0));
     if (impact > RIDER.hardImpact
       || (judged && flipErr > p * 1.6)) {
       verdict = BAIL;
@@ -2651,6 +2656,9 @@ export class Rider {
       judged,
       lipPop: this.lipPop,
       takeoffSpeed: this.takeoffSpeed,
+      // Metres over the snow off a built kicker
+      flown: this.kicker
+        ? Math.hypot(this.pos.x - this.launchAt.x, this.pos.z - this.launchAt.z) : 0,
       // How far the board came down from the travel it squares to, and from
       // the slope under it: the two ways a landing can be off.
       skid: spinErr,
@@ -3091,7 +3099,7 @@ export function trickName(s, verdict) {
   }
 
   if (!parts.length) {
-    if (s.airTime > 1.25) parts.push('BIG AIR');
+    if (s.airTime > 1.25 || s.flown > 25) parts.push('BIG AIR');
     else return null;
   }
   /* SWITCH is a prefix on the trick, not a trick of its own. It was pushed

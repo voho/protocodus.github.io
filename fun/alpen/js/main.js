@@ -37,6 +37,7 @@ import {
 import { createTrail } from './trail.js';
 import { createHuts } from './huts.js';
 import { createAvalanche } from './avalanche.js';
+import { createBigAir } from './bigair.js';
 import { createRails, RAIL_STEEL, RAIL_LOG } from './rails.js';
 import { createMountainLife } from './mountainLife.js';
 import {
@@ -233,9 +234,10 @@ setPointSizeCap(renderer.getContext()
 const trail = createTrail(THREE, shading);
 const huts = createHuts(THREE, shading);
 const rails = createRails(THREE, shading);
+const bigAir = createBigAir(THREE, shading);
 
 scene.add(sky.group, sky.lights, terrain.mesh, props.group, wildlife.group,
-  huts.group, rails.group, trail.mesh, snowfall.points, spray.points, streaks.lines);
+  huts.group, rails.group, bigAir.group, trail.mesh, snowfall.points, spray.points, streaks.lines);
 
 /* Who casts and who receives, decided here and by name.
 
@@ -315,6 +317,7 @@ const world = {
   height: heightAt,
   surfaceAt: getTerrainMaterialAt,
   rails: rails.at,
+  kickerAt: bigAir.kickerAt,
   /* Running out of momentum on the wall is a real failed commitment. Doing
      the same on a steep-looking patch inside the groomed piste is not: the
      board can wash out and recover downhill there without a hidden wipeout. */
@@ -731,6 +734,7 @@ function restart(fullReset = false) {
   wildlife.reset();
   huts.reset();
   rails.reset();
+  bigAir.reset();
   avalanche.reset(rider.pos.z);
   mountainLife.reset(rider.pos.z);
   model.reset();
@@ -1059,6 +1063,7 @@ rider.on('land', (s) => {
   if (game.mode !== 'playing') return;
   scoreLanding(s);
   audio.land(s.impact);
+  if (s.flown > 0 && s.verdict !== BAIL) audio.cheer(Math.min(1, s.flown / 70));
   // `chase.land` applies the impact kick itself; a second kick here doubled
   // every landing's shake over what the camera authored.
   chase.land(s.impact);
@@ -1088,6 +1093,7 @@ rider.on('launch', (vy) => {
   }
   // The new flight owns the band. A buffered pop can arrive before the last
   // landing was readable, so carry unread results on its kicker instead.
+  if (game.mode === 'playing' && rider.kicker) audio.cheer(0.45);
   if (game.mode === 'playing') hud.beginFlight();
   else hud.clearBanner();
 });
@@ -2023,6 +2029,7 @@ function frame(now) {
 
     huts.update(dt, rider, w, onCocoa);
     rails.update(rider.pos.z, w.night);
+    bigAir.update(dt, rider, w.night, rider.state === 'air' && !!rider.kicker);
 
     const center = nearestCenter(rider.pos.x, rider.pos.z);
     const half = corridorHalfAt(rider.pos.z);
@@ -2404,7 +2411,7 @@ window.__alpen = {
   // the fall line, which is invisible going straight and 180° out in a carve.
   // Without a handle on it that can only be checked by eye, and it is exactly
   // the class of bug an eye slides over.
-  wildlife, audio, trail, huts, rails, avalanche, model,
+  wildlife, audio, trail, huts, rails, bigAir, avalanche, model,
   /* And the handles needed to *drive* the game from here rather than only
      read it. `input` is the live control state, so a carve can be held from
      the console; the three particle systems are the parts of the picture

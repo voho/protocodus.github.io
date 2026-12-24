@@ -1000,6 +1000,19 @@ export const TERRAIN = {
     sweep: 0.45,
     taper: 0.3,
     mask: 4,
+    /* One slot in every block of `every` is built instead: a tall cut kicker,
+       straight and symmetrical, dressed by bigair.js so it is seen from the
+       gate above. It stands only where the run stays under a flight of
+       `clearAhead` metres; where it does not, the slot keeps its natural hit. */
+    kicker: {
+      every: 5,
+      halfWidth: 8,
+      rise: [2.7, 3.7],
+      lip: 0.5,
+      lee: 0.62,
+      crownSlope: 2.25,
+      clearAhead: [40, 75, 110],
+    },
   },
 
   /* The mesh that carries all of it.
@@ -1715,6 +1728,8 @@ export const RIDER = {
      `bracedMargin` metres a second. */
   bracedShare: 0.6,
   bracedMargin: 5,
+  // A built kicker is ridden at on purpose, at a landing that is staked out
+  kickerBraced: 7,
   // Air control. A 540 wants to fit inside a big ramp's hang time, so the
   // spin rate is set from it.
   spinRate: 7.5,
@@ -2065,6 +2080,8 @@ export const SCORE = {
   grindPress: 1.35,
   grindFull: 1.25,
   grindHalfTurn: 160,
+  // Every metre flown off a built kicker, on top of the trick
+  kickerPerMetre: 14,
   grindMinMetres: 5,
   // Below this a landing is just a landing: no banner, no combo, no points.
   minTrickScore: 60,

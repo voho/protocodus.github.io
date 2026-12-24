@@ -770,6 +770,16 @@ export function createAudio() {
       }
     },
 
+    // A small crowd, outdoors: breath through a few open vowels, and a bell
+    cheer(level) {
+      for (const [f, at] of [[620, 0], [900, 0.07], [1250, 0.13], [760, 0.3]]) {
+        burst(0.9 + level * 0.7, f * 1.5, 0.05 + 0.07 * level, 'bandpass', f, at);
+      }
+      for (let i = 0; i < 5; i++) {
+        tone(1830 + (i % 2) * 260, 1810, 0.10, 0.012 + 0.014 * level, 'triangle', 0.1 + i * 0.13);
+      }
+    },
+
     thud() {
       burst(0.18, 500, 0.16, 'lowpass', 160);
     },

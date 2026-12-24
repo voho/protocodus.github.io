@@ -653,6 +653,48 @@ const SIDE_HIT_CACHE = [0, 1, 2, 3].map(() => ({
   shape: 'drift', crownSlope: 2, normalization: 1, shoulder: 0, sweep: 0, taper: 0,
 }));
 
+/* The built kicker in slot `k`, written over `e`, if this is its block's slot
+   and the hill below has room to land. */
+function kickerIn(k, zc, line, first, e) {
+  const S = sideHits;
+  const K = S.kicker;
+  const block = Math.floor(k / K.every);
+  if (k % K.every !== Math.floor(hash2(block, S.seed, 114) * K.every)) return false;
+  const off = guide.tol + S.clear * K.halfWidth;
+  for (const side of [first, -first]) {
+    const x = line + side * off;
+    const over = (z) => Math.abs(x - nearestCenter(x, z)) - corridorHalfAt(z);
+    if (over(zc) + S.inside * K.halfWidth > 0) continue;
+    if (K.clearAhead.some((d) => over(zc - d) > -3)) continue;
+    const h = K.rise[0] + (K.rise[1] - K.rise[0]) * hash2(k, S.seed, 106);
+    shapeHit(e, h, K.lip, K.crownSlope, K.lee);
+    e.zc = zc;
+    e.x = x;
+    e.rx = K.halfWidth;
+    e.shape = 'kicker';
+    // Squared off: full height across the middle, falling away at the sides
+    e.shoulder = -0.9;
+    e.sweep = 0;
+    e.taper = 0;
+    e.side = side;
+    return true;
+  }
+  return false;
+}
+
+/* The lengths that keep a hit's steepest face at `lip` and its true maximum,
+   the rounded crown included, at `h`. */
+function shapeHit(e, h, lip, m, leeRatio) {
+  const r = m * leeRatio, t = r / (6 + 3 * r);
+  const peak = 2 * t * t * t - 3 * t * t + 1 + r * (t * t * t - 2 * t * t + t);
+  const maxDerivative = m >= 1.5 ? m : (3 - m) * (3 - m) / (3 * (2 - m));
+  e.h = h;
+  e.crownSlope = m;
+  e.normalization = 1 / peak;
+  e.face = maxDerivative * h * e.normalization / lip;
+  e.lee = e.face * leeRatio;
+}
+
 function sideHitFor(k) {
   const seed = getWorldSeed();
   const e = SIDE_HIT_CACHE[k & 3];
@@ -661,7 +703,7 @@ function sideHitFor(k) {
   e.seed = seed;
   e.on = false;
   const S = sideHits;
-  if (k < S.from || hash2(k, S.seed, 101) > S.chance) return null;
+  if (k < S.from || S.chance < 0) return null;
   const zA = gateSlotZ(k);
   const zB = gateSlotZ(k + 1);
   const zc = zA + (zB - zA) * (S.between[0]
@@ -682,6 +724,11 @@ function sideHitFor(k) {
   const lean = line - centre;
   const first = Math.abs(lean) > 2 ? -Math.sign(lean)
     : (hash2(k, S.seed, 105) < 0.5 ? -1 : 1);
+  if (kickerIn(k, zc, line, first, e)) {
+    e.on = true;
+    return e;
+  }
+  if (hash2(k, S.seed, 101) > S.chance) return null;
   let side = 0;
   let x = 0;
   let rx = 0;
@@ -703,19 +750,10 @@ function sideHitFor(k) {
   const range = S.crownSlope[kind];
   const m = range[0] + (range[1] - range[0]) * hash2(k, S.seed, 109);
   const leeRatio = S.lee[0] + (S.lee[1] - S.lee[0]) * hash2(k, S.seed, 110);
-  const r = m * leeRatio, t = r / (6 + 3 * r);
-  const peak = 2 * t * t * t - 3 * t * t + 1 + r * (t * t * t - 2 * t * t + t);
-  const normalization = 1 / peak;
-  const maxDerivative = m >= 1.5 ? m : (3 - m) * (3 - m) / (3 * (2 - m));
+  shapeHit(e, h, lip, m, leeRatio);
   e.zc = zc;
   e.x = x;
   e.rx = rx;
-  e.h = h;
-  e.crownSlope = m;
-  e.normalization = normalization;
-  // Bound the steepest face and its true maximum, including the rounded crown.
-  e.face = maxDerivative * h * normalization / lip;
-  e.lee = e.face * leeRatio;
   e.shape = SIDE_HIT_SHAPES[kind];
   e.shoulder = S.shoulder[0] + (S.shoulder[1] - S.shoulder[0]) * hash2(k, S.seed, 111);
   e.sweep = (hash2(k, S.seed, 112) * 2 - 1) * S.sweep;

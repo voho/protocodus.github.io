@@ -95,6 +95,10 @@ export function scoreTrick(s) {
     points *= SCORE.lipBonus;
     factors.push('Lip');
   }
+  if (s.flown > 0) {
+    points += s.flown * SCORE.kickerPerMetre;
+    factors.unshift(`${Math.round(s.flown)} m`);
+  }
   if (s.verdict === SKETCHY) points *= 0.5;
   return { points, factors };
 }
