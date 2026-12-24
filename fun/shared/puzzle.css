@@ -188,6 +188,8 @@ body.world-fading #stage { opacity: 0.12; }
 /* ---------- cards ---------- */
 dialog { margin: auto; border: 0; padding: 0; background: transparent; color: inherit; max-width: none; max-height: none; }
 dialog::backdrop { background: rgba(4, 7, 10, 0.55); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+/* The party goes on behind the win card, sharp and without the cost of a moving blur. */
+dialog[data-dialog="win"]::backdrop { background: rgba(4, 7, 10, 0.4); backdrop-filter: none; -webkit-backdrop-filter: none; }
 .card {
   width: min(92vw, 470px);
   max-height: 90vh;
