@@ -19,6 +19,7 @@ import { MISSIONS, SPECIAL_OPS, TRAINING, COMMENDATIONS, RANKS, isAvailable, mis
 import { aftermath, difficultyTactics } from './operations.js';
 import { drawMap } from './briefing-map.js';
 import { UPGRADES } from './upgrades.js';
+import { raceClock } from './race.js';
 import { PROLOGUE, CODEX, HINTS, CASE_FILE } from './story.js';
 
 const KEY = 'meteora.settings';
@@ -73,6 +74,11 @@ function buildLine(node, upgrades) {
 }
 const fmtTime = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 export const SHOT_DOWN = 'Lantern One\'s beacon went silent before the job was done. A Tender found the wreck, the crews cut you out of it, and the Watch wrote the mission off. Commander Doukas wants you back in the cockpit before the Harrow come again.';
+// What Saint makes of a race.
+const raceStory = (race, mission) => !race ? 'The Tender found you by the dent in the rock. The gates are still there.'
+  : race.medal === 'gold' ? 'Saint watched the clock stop, watched it a while longer, and asked who had taught you that.'
+    : race.medal === 'silver' ? `Quicker than Saint expected. Gold is ${(race.time - mission.race.gold).toFixed(2)} seconds away: brake less, turn sooner.`
+      : `Home, and in one piece. Silver is ${(race.time - mission.race.silver).toFixed(2)} seconds away: let the ship drift through the corners and keep the burner for the straights.`;
 const medal = (kind, big = false) => kind ? `<i class="medal ${kind}${big ? ' big' : ''}" aria-label="${kind} medal"></i>` : '';
 
 /* ---------- keys ---------- */
@@ -410,7 +416,7 @@ export function createScreens(root, settings, handlers) {
       drawMap($('[data-brief-map]'), mapState.mission, mapState.focus, mapState.t, mapState.plan);
     },
     /* ---------- the hangar ---------- */
-    hangar({ loadout, unlocked, mission, onChange, eyebrow, difficulty = null, note = null, sectors = null, sector = null, reached = {}, onSector = null, livery = 'watch', progress = null, onLivery = null }) {
+    hangar({ loadout, unlocked, mission, onChange, eyebrow, difficulty = null, note = null, places = null, livery = 'watch', progress = null, onLivery = null }) {
       const L = normalizeLoadout(loadout, unlocked);
       const rec = mission?.recommend ?? null;
       const match = matchesRecommendation(rec, L);
@@ -425,12 +431,13 @@ export function createScreens(root, settings, handlers) {
         b.addEventListener('click', onClick);
         return b;
       };
-      const places = $('[data-hangar-sectors]');
-      places.textContent = '';
-      if (sectors) {
+      // Where to fly, when there is a choice: `places` { title, now, list, onPick }.
+      const where = $('[data-hangar-sectors]');
+      where.textContent = '';
+      if (places) {
         const row = el(doc, 'div', { class: 'choices two' });
-        for (const [k, s] of Object.entries(sectors)) row.append(choice(s.name, reached[k] ? `Reached wave ${reached[k]}` : 'Not flown yet', sector === k, true, false, () => onSector(k), undefined, s.text));
-        places.append(el(doc, 'h3', { class: 'section', text: 'Sector' }), row);
+        for (const p of places.list) row.append(choice(p.name, p.note, places.now === p.key, true, false, () => places.onPick(p.key), undefined, p.text));
+        where.append(el(doc, 'h3', { class: 'section', text: places.title }), row);
       }
       const hulls = $('[data-hangar-hulls]');
       hulls.textContent = '';
@@ -533,20 +540,21 @@ export function createScreens(root, settings, handlers) {
       for (const p of screens.pause.querySelectorAll('[data-pane-body]')) p.hidden = p.dataset.paneBody !== name;
     },
     /* ---------- the debrief ---------- */
-    debrief(res, mission, change, progress, { hasNext, survival = null, beyond = false, upgrades = null }) {
+    debrief(res, mission, change, progress, { hasNext, survival = null, race = null, beyond = false, upgrades = null }) {
       const box = screens.debrief.querySelector('.debrief');
       // After the last jump the belt is four light-years behind: no belt
       // behind the debrief either.
       screens.debrief.classList.toggle('beyond', beyond);
       box.classList.toggle('won', res.won || !!survival); box.classList.toggle('lost', !res.won && !survival);
       $('[data-debrief-eyebrow]').textContent = mission ? `${missionLabel(mission)} · ${mission.location}` : survival?.title ?? 'Survival';
-      $('[data-debrief-title]').textContent = survival ? `Shot down in wave ${survival.wave}` : res.won ? 'Mission complete' : 'Mission failed';
+      $('[data-debrief-title]').textContent = survival ? `Shot down in wave ${survival.wave}` : race ? raceClock(race.time) : mission?.race ? 'Out of the race' : res.won ? 'Mission complete' : 'Mission failed';
       $('[data-debrief-medal]').innerHTML = survival
         ? `<div><strong>${survival.score.toLocaleString('en')} points</strong><br><span>${survival.newBest ? 'A new best for ' : 'Best for '}${survival.scope}: ${survival.best.toLocaleString('en')}</span></div>`
+        : race ? `${medal(race.medal, true)}<div><strong>${race.medal.toUpperCase()}</strong><br><span>${change?.newBest ? (race.before ? `${(race.before - race.time).toFixed(2)} s off your best` : 'Your first time here') : `Your best: ${raceClock(race.before)}`}</span></div>`
         : res.won ? `${medal(res.medal, true)}<div><strong>${res.medal.toUpperCase()}</strong><br><span>${res.bonusDone} of ${res.bonusTotal} bonus objectives</span></div>` : res.reason ? `<div><span>${res.reason}</span></div>` : '';
       // Shot down is its own story: the mission's 'lost' text tells what the
       // Harrow did when the objectives failed, not what happened to you.
-      const story = !mission ? 'The waves never stop. How long can you last?'
+      const story = mission?.race ? raceStory(race, mission) : !mission ? 'The waves never stop. How long can you last?'
         : res.won ? mission.debrief.won
           : res.died ? (mission.debrief.died ?? SHOT_DOWN) : mission.debrief.lost;
       const personal = aftermath(res);
@@ -564,7 +572,7 @@ export function createScreens(root, settings, handlers) {
           el(doc, 'p', { text: c.objective ? `Fly it again and complete “${c.objective}” to find it.` : 'Fly it again to find it.' })));
       }
       ev.hidden = !ev.childElementCount;
-      screens.debrief.querySelector('.debrief-grid > div').hidden = !!survival;
+      screens.debrief.querySelector('.debrief-grid > div').hidden = !!survival || !!mission?.race;
       const obj = $('[data-debrief-objectives]');
       obj.textContent = '';
       for (const o of res.objectives) obj.append(el(doc, 'li', { class: [o.kind === 'bonus' ? 'bonus' : '', o.state].join(' '), text: o.text }));
@@ -572,9 +580,17 @@ export function createScreens(root, settings, handlers) {
       const rec = $('[data-debrief-record]');
       rec.innerHTML = '';
       const row = (k, v, cls = '') => rec.append(el(doc, 'dt', { text: k }), el(doc, 'dd', { class: cls, text: v }));
-      row('Time', fmtTime(res.time));
-      row('Kills', kills);
-      row('Accuracy', res.stats.shots ? `${Math.round(res.stats.accuracy * 100)}%` : '—');
+      row('Time', race ? raceClock(race.time) : fmtTime(res.time));
+      if (race) {
+        if (race.ghost) row(race.ghost.by, raceClock(race.ghost.time));
+        row('Gold', raceClock(mission.race.gold));
+        row('Silver', raceClock(mission.race.silver));
+        row('Top speed', `${Math.round(race.top)} m/s`);
+      }
+      if (!mission?.race) {
+        row('Kills', kills);
+        row('Accuracy', res.stats.shots ? `${Math.round(res.stats.accuracy * 100)}%` : '—');
+      }
       if (res.stats.bestStreak > 1) row('Best streak', String(res.stats.bestStreak));
       if (res.stats.torpedoesDowned) row('Torpedoes shot down', String(res.stats.torpedoesDowned));
       if (res.stats.commandKills) row('Wing command assists', String(res.stats.commandKills));
@@ -582,13 +598,13 @@ export function createScreens(root, settings, handlers) {
       if (res.stats.styleKills) row('Style kills', String(res.stats.styleKills));
       if (res.stats.grazes) row('Near misses', String(res.stats.grazes));
       buildLine($('[data-debrief-build]'), upgrades);
-      row('Score', res.score.toLocaleString('en'), 'total');
+      if (!mission?.race) row('Score', res.score.toLocaleString('en'), 'total');
       const parts = [`combat ${res.combatScore.toLocaleString('en')}`];
       if (res.won) parts.push(`objectives ${res.objectiveScore.toLocaleString('en')}`, `time ${res.timeBonus.toLocaleString('en')}`);
-      if (res.won) rec.append(el(doc, 'dd', { class: 'parts', text: parts.join(' · ') }));
+      if (res.won && !race) rec.append(el(doc, 'dd', { class: 'parts', text: parts.join(' · ') }));
       const awards = $('[data-debrief-awards]');
       awards.textContent = '';
-      if (change?.newBest && res.won) awards.append(el(doc, 'div', { class: 'award', html: '<b>New best score</b><span>for this mission</span>' }));
+      if (change?.newBest && res.won) awards.append(el(doc, 'div', { class: 'award', html: race ? '<b>New best time</b><span>and a new ghost to race</span>' : '<b>New best score</b><span>for this mission</span>' }));
       for (const u of change?.unlocks ?? []) {
         const name = u.kind === 'Hull' ? CLASSES[u.key].name : u.kind === 'Gun' ? PRIMARIES[u.key].name : u.kind === 'Ordnance' ? SECONDARIES[u.key].name : `${REACTORS[u.key].name} reactor`;
         awards.append(el(doc, 'div', { class: 'award', html: `<b>New in service: ${name}</b><span>${u.kind}</span>` }));
@@ -600,12 +616,13 @@ export function createScreens(root, settings, handlers) {
       // After a loss the main button already retries; a second "Replay" would
       // do the same thing.
       const replay = $('[data-screen="debrief"] [data-action="replay"]');
-      if (replay) replay.hidden = !res.won;
+      if (replay) replay.hidden = !res.won || !!race;
       const share = $('[data-debrief-share]');
-      share.hidden = !survival; share.textContent = 'Copy result';
+      share.hidden = !survival && !race; share.textContent = 'Copy result';
       if (survival) share.dataset.text = `Meteora · ${survival.title ?? 'Survival'}${survival.day ? ` · ${survival.day}` : ''}\nWave ${survival.wave} · ${survival.score.toLocaleString('en')} points · ${res.stats.killCount} kills`;
+      if (race) share.dataset.text = `Meteora · ${mission.title}\n${raceClock(race.time)} · ${race.medal} · ${CLASSES[race.hull].name}`;
       const next = $('[data-debrief-next]');
-      next.innerHTML = survival ? 'Fly again <span aria-hidden="true">↻</span>'
+      next.innerHTML = survival || mission?.race ? 'Fly again <span aria-hidden="true">↻</span>'
         : res.won && mission?.training ? (progress.won.includes(MISSIONS[0].id) ? 'Back to the menu <span aria-hidden="true">→</span>' : 'Mission 1 <span aria-hidden="true">→</span>')
         : res.won && mission?.special ? (progress.won.length < MISSIONS.length ? 'Back to the campaign <span aria-hidden="true">→</span>' : 'Back to the menu <span aria-hidden="true">→</span>')
         : res.won ? (hasNext ? 'Next mission <span aria-hidden="true">→</span>' : 'Service record <span aria-hidden="true">→</span>') : 'Retry <span aria-hidden="true">↻</span>';

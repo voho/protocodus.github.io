@@ -270,6 +270,8 @@ export function createAudio(volume = 0.8) {
       case 'stormStrike': play('thunder', { pos: e.pos, gain: 1.1, ref: 420 }); break;
       case 'arc': play('arc', { pos: e.to, gain: 0.7, ref: 70 }); break;
       case 'power': play('power', { gain: 0.45, rate: e.to === 'guns' ? 1.2 : e.to === 'engines' ? 1 : e.to === 'shields' ? 0.84 : 0.7, bus: cockpit }); break;
+      case 'gate': play(e.last ? 'upgrade' : 'gate', { gain: e.last ? 0.7 : 0.6, rate: e.last ? 1 : 1 + 0.02 * e.i, bus: cockpit }); break;
+      case 'gateMissed': play('objectiveFail', { gain: 0.4, rate: 1.2, bus: cockpit }); break;
       case 'lanternReady': play('lanternReady', { gain: 0.45, bus: cockpit }); break;
       case 'lanternDenied': play('uiClick', { gain: 0.4, rate: 0.6, bus: cockpit }); break;
       case 'lanternLit': play('lanternLit', { gain: 0.95, bus: cockpit }); break;

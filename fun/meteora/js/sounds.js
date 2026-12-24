@@ -579,6 +579,15 @@ function lanternOut(rng) {
     return Math.tanh((Math.sin(a) * 0.7 + Math.sin(a * 1.5) * 0.4 + airF(rng.next() * 2 - 1, 3500 - 2600 * Math.min(1, t / 0.6), 1.2, 1) * 0.8) * tail);
   });
 }
+// Through a gate: a rush of air past the hull and a struck fifth.
+function gate(rng) {
+  const f = svf();
+  return render(0.7, t => {
+    const rush = f(rng.next() * 2 - 1, 600 + 5200 * Math.exp(-t / 0.09), 0.9, 1) * rise(t, 0.012) * Math.exp(-t / 0.12);
+    const bell = (Math.sin(TAU * 880 * t) + 0.7 * Math.sin(TAU * 1320 * t) + 0.25 * Math.sin(TAU * 2640 * t)) * rise(t, 0.003) * Math.exp(-t / 0.14);
+    return Math.tanh(rush * 1.1 + bell * 0.45);
+  });
+}
 const lanternReady = chime([587, 880, 1175]);
 const upgrade = chime([523, 659, 784, 1047]);
 // A pod comes aboard: a clamp's double knock and a bright two-note answer.
@@ -627,6 +636,7 @@ const BANK = {
   lockOn: [1, lockOn],
   radio: [2, radio],
   objective: [1, objective],
+  gate: [1, gate],
   objectiveFail: [1, objectiveFail],
   killChime: [1, killChime],
   streak: [1, streak],

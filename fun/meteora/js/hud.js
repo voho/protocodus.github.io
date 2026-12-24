@@ -30,6 +30,7 @@ import { TENDER } from './drone.js';
 import { subsystemName } from './catalog.js';
 import { LANTERN } from './pilot-systems.js';
 import { SALVAGE } from './salvage.js';
+import { raceClock } from './race.js';
 
 const subName = sub => subsystemName(sub.kind);
 
@@ -50,7 +51,7 @@ export function createHud(canvas) {
   let w = 0, h = 0, dpr = 1, ui = 1, size = 1, time = 0, touch = false;
   const v = new THREE.Vector3(), forwardV = new THREE.Vector3(), inv = new THREE.Quaternion();
   const callouts = [], popups = [], marks = [], hurts = [];
-  let streak = null, banner = null, lastHull = null;
+  let streak = null, banner = null, lastHull = null, split = null;
   // The player's keys, for the few prompts that name one ({action} in a
   // hint, drawn as a key; the lock and Tender prompts).
   let keys = DEFAULT_KEYS;
@@ -357,6 +358,8 @@ export function createHud(canvas) {
     const p = world.player.ship;
     const d = Math.hypot(n.pos[0] - p.pos[0], n.pos[1] - p.pos[1], n.pos[2] - p.pos[2]);
     const q = project(camera, n.pos[0], n.pos[1], n.pos[2]);
+    // A race's gate is its own marker until it is far off.
+    if (q.on && world.race && d < 1200) return;
     if (q.on) {
       ctx.strokeStyle = CYAN; ctx.lineWidth = 1.6;
       const s = 10 + 3 * Math.sin(time * 3);
@@ -800,6 +803,22 @@ export function createHud(canvas) {
     else text('LANTERN', w / 2, y - 10, 9, DIM, 'center', 600);
   }
 
+  /* A race: the clock, top centre, the time to beat under it, and after each
+     gate how far ahead of the ghost or behind it that was. */
+  function raceClockUp(world, camera, dt) {
+    const race = world.race, medal = race.time <= race.gold ? ['GOLD', race.gold, '#ffd27a'] : race.time <= race.silver ? ['SILVER', race.silver, '#c9d2de'] : ['FINISH', null, MUTED];
+    shadowed(() => {
+      text(raceClock(race.time), w / 2, 30, 28, INK, 'center', 700);
+      if (split && (split.left -= dt) > 0) {
+        const s = split.behind;
+        text(`${s < 0 ? '−' : '+'}${Math.abs(s).toFixed(2)}`, w / 2, 56, 17, s < 0 ? GREEN : RED, 'center', 700);
+      } else text(race.next === 0 ? 'The clock starts at the first gate' : medal[1] ? `${medal[0]} ${raceClock(medal[1])}` : medal[0], w / 2, 56, 12, race.next === 0 ? MUTED : medal[2], 'center', 600);
+    });
+    if (!race.ghostAt) return;
+    const q = project(camera, ...race.ghostAt), depth = -q.view[2];
+    if (q.on && depth > 60) label(race.ghost.by, q.x, q.y - 12 - pixelsFor(camera, 6, depth), 11, 'rgba(127, 216, 255, 0.8)', 600);
+  }
+
   function warnings(world) {
     const p = world.player, out = [];
     const hullF = p.hull / p.maxHull;
@@ -823,7 +842,7 @@ export function createHud(canvas) {
     if (world.sentries.some(e => e.alive && e.alarmed && !e.folding)) out.push(['DETECTED', RED, false]);
     if (world.leaving) out.push(['LEAVING THE AREA OF OPERATIONS', AMBER, false]);
     // Below the score, where there is one.
-    let y = world.missionDef.id === 'survival' ? 56 : 34;
+    let y = world.race ? 92 : world.missionDef.id === 'survival' ? 56 : 34;
     for (const [s, colour, blink] of out.slice(0, 4)) {
       if (blink && time % 0.7 > 0.5) { y += 22; continue; }
       shadowed(() => text(s, w / 2, y, 15, colour, 'center', 700));
@@ -1002,7 +1021,7 @@ export function createHud(canvas) {
     },
     banner(title, sub, colour = INK, duration = Infinity) { banner = { title, sub, colour, age: 0, duration }; },
     clearBanner() { banner = null; },
-    reset() { callouts.length = 0; popups.length = 0; marks.length = 0; hurts.length = 0; streak = null; banner = null; lastHull = null; objectivesNews = 0; },
+    reset() { callouts.length = 0; popups.length = 0; marks.length = 0; hurts.length = 0; streak = null; banner = null; split = null; lastHull = null; objectivesNews = 0; },
     /* The simulation's events that the HUD shows. */
     handle(e, world) {
       switch (e.type) {
@@ -1033,6 +1052,8 @@ export function createHud(canvas) {
         case 'style': popups.push({ points: e.points ?? 0, mult: 1, label: e.label, pos: null, age: 0, style: true }); break;
         case 'decoys': if (e.id === world.player?.id) this.callout(e.fooled ? `Flares away · ${e.fooled} missile${e.fooled > 1 ? 's' : ''} fooled` : 'Flares away', 'rgba(255, 210, 122, A)'); break;
         case 'power': this.callout(e.to === 'even' ? 'Power shared evenly' : `Power to ${e.to}`); break;
+        case 'gate': if (e.behind != null && e.i > 0) split = { behind: e.behind, left: 2.4 }; break;
+        case 'gateMissed': this.callout('Missed the gate · go round again', 'rgba(255, 179, 71, A)'); break;
         case 'lanternReady': this.callout('The Lantern is ready', 'rgba(255, 210, 122, A)'); break;
         case 'lanternDenied': this.callout(`Lantern at ${Math.floor(e.charge)}% · hits, kills and flying close charge it`); break;
         case 'salvage': this.callout(`${SALVAGE[e.kind].name} · ${SALVAGE[e.kind].text.toLowerCase()}`, 'rgba(93, 255, 143, A)'); break;
@@ -1118,6 +1139,7 @@ export function createHud(canvas) {
           text(`SCORE  ${world.score.toLocaleString('en')}`, w / 2 - 70, 26, 13, INK);
           text(`WAVE  ${world.wave}`, w / 2 + 70, 26, 13, INK);
         }
+        if (world.race) raceClockUp(world, camera, dt);
       }
       if (cine > 0) {
         const bar = Math.round(h * 0.1 * cine);

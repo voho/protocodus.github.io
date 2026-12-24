@@ -12,6 +12,7 @@ export const LIVERIES = {
   olive: { name: 'Old Earth', body: [0.42, 0.46, 0.3], accent: [0.95, 0.78, 0.2], earned: 'tenth' },
   storm: { name: 'Stormbringer', body: [0.35, 0.3, 0.6], accent: [0.5, 0.92, 1], earned: 'storm' },
   turncoat: { name: 'Turncoat', body: [0.15, 0.15, 0.17], accent: [0.92, 0.08, 0.05], earned: 'ninth' },
+  tour: { name: 'Grand tour', body: [0.12, 0.42, 0.3], accent: [0.96, 0.94, 0.86], earned: 'racer' },
   gold: { name: 'Gold wing', body: [0.9, 0.66, 0.24], accent: [0.14, 0.12, 0.11], earned: 'gold' },
 };
 export const hasEarned = (progress, key) => !!LIVERIES[key] && (!LIVERIES[key].earned || !!progress.commendations[LIVERIES[key].earned]);

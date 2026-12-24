@@ -403,7 +403,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .stat { display: grid; grid-template-columns: 76px 1fr; gap: 10px; align-items: center; font-size: 11px; color: var(--muted); letter-spacing: 0.12em; text-transform: uppercase; }
 .stat .meter { height: 5px; }
 .stat .meter i { transition: width 0.3s ease; }
-.liveries { display: grid; grid-template-columns: repeat(8, minmax(0, 26px)); gap: 7px; margin-top: 18px; }
+.liveries { display: grid; grid-template-columns: repeat(9, minmax(0, 26px)); gap: 6px; margin-top: 18px; }
 .livery { aspect-ratio: 1; min-width: 0; padding: 0; border-radius: 50%; border: 2px solid rgba(6, 9, 15, 0.9); outline: 1px solid var(--line); background: linear-gradient(120deg, var(--body) 58%, var(--stripe) 58%); }
 .livery:hover:not(:disabled), .livery:focus-visible { outline-color: rgba(200, 220, 255, 0.6); }
 .livery.selected { outline: 2px solid var(--accent); }
@@ -639,6 +639,10 @@ kbd.wide { min-width: 38px; }
 .touch .at-boost { --x: 26; --y: 130; background: linear-gradient(to top, rgba(255, 179, 71, 0.5) var(--fuel, 100%), rgba(8, 14, 24, 0.5) 0); }
 .touch .at-flares { --x: 112; --y: 102; }
 .touch .at-cycleTarget { --x: 198; --y: 100; }
+/* Nothing to shoot at in a race: the burner and the drift get the room. */
+.touch.racing :is(.at-guns, .at-ordnance, .at-flares, .at-cycleTarget) { display: none; }
+.touch.racing .at-boost { --x: 14; --y: 16; width: calc(120 * var(--u)); height: calc(120 * var(--u)); font-size: calc(16 * var(--u)); }
+.touch.racing .at-drift { --x: 146; --y: 14; width: calc(96 * var(--u)); height: calc(96 * var(--u)); }
 .touch .touch-button.empty { opacity: 0.45; }
 .touch .touch-button.locked { border-color: var(--red); box-shadow: 0 0 0 3px rgba(255, 74, 58, 0.4); }
 .touch [data-count]::after { content: attr(data-count); font-size: calc(14 * var(--u)); color: #ffb347; }
@@ -670,3 +674,4 @@ kbd.wide { min-width: 38px; }
 .touch-on .hint:has(kbd), .touch-on .photo .hint, .touch-on .keys-set { display: none; }
 .turn { display: none; }
 @media (orientation: portrait) { .touch-on .turn { display: block; } }
+.touch-on .draft kbd { display: none; }

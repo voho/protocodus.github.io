@@ -31,7 +31,7 @@ import { hasEarned } from './liveries.js';
 import { takeUpgrade } from './upgrades.js';
 import { defineMission, results } from './mission.js';
 import {
-  ALL_UNLOCKED, MISSIONS, TRAINING, freshProgress, loadProgress, loadoutFor, missionById, missionLabel, nextMission, recordResult, recordRun, saveProgress, unlockedFor,
+  ALL_UNLOCKED, MISSIONS, TRAINING, freshProgress, loadProgress, loadoutFor, missionById, missionLabel, nextMission, recordResult, recordRun, recordRace, saveProgress, unlockedFor,
 } from './campaign.js';
 import { HULLS, CLASSES } from './catalog.js';
 import { defaultLoadout, normalizeLoadout } from './loadout.js';
@@ -43,6 +43,9 @@ import { createChaseCamera } from './camera.js';
 import { createInput } from './input.js';
 import { createTouch } from './touch.js';
 import { TOUCH_NAMES } from './keys.js';
+import { COURSES } from './races.js';
+import { ghostOf, raceClock, raceMedal, readGhost } from './race.js';
+import { createGates } from './gates.js';
 import { assist, shouldFire } from './assist.js';
 import { createScreens, loadSettings } from './screens.js';
 import { createSky } from './sky.js';
@@ -103,7 +106,7 @@ try { storage = window.localStorage; } catch { /* nothing is kept */ }
 let progress = loadProgress(storage);
 
 let world, renderer, scene, camera, chase, fieldRender = null, library, sky, glow, smoke, fx, plumes, projectiles, hud, engineLight, input, touch, resolution;
-let folds, shields, pilotFx, entities, wrecks, bloom = null, fill, dust, haze, trails, warmup, hangar = null, hangarStage = null, photo, cockpit;
+let folds, shields, pilotFx, gates, entities, wrecks, bloom = null, fill, dust, haze, trails, warmup, hangar = null, hangarStage = null, photo, cockpit;
 // The place's look (environments.js) and the lights it sets.
 let look = null, lookKey = null, sunLight, hemiLight, ambientLight, holeLight;
 let targetView = null;
@@ -152,7 +155,7 @@ const screens = createScreens(document, settings, {
   continue: () => openBriefing(nextMission(progress)),
   newCampaign: () => {
     screens.difficulties(progress.difficulty, key => {
-      const keep = { commendations: progress.commendations, survival: progress.survival, daily: progress.daily, sector: progress.sector, sectors: progress.sectors, livery: progress.livery };
+      const keep = { commendations: progress.commendations, survival: progress.survival, daily: progress.daily, sector: progress.sector, sectors: progress.sectors, race: progress.race, races: progress.races, livery: progress.livery };
       progress = { ...freshProgress(), ...keep, difficulty: key };
       saveProgress(storage, progress);
       prologueStep = 0;
@@ -172,6 +175,7 @@ const screens = createScreens(document, settings, {
   prologueSkip: () => finishPrologue(),
   missions: () => { screens.missions(progress, m => openBriefing(m)); screens.show('campaign'); },
   survival: () => { daily = null; openHangar(null); },
+  races: () => { daily = null; openHangar(raceNow()); },
   daily: () => { daily = dailyRun(); openHangar(null); },
   training: () => openBriefing(TRAINING),
   codex: () => { screens.codex(progress); screens.show('codex'); },
@@ -191,6 +195,7 @@ const screens = createScreens(document, settings, {
   debriefNext: () => {
     const last = world.mission ? results(world) : null;
     if (survivalRun) { launch(null, currentLoadout); return; }
+    if (currentMission?.race) { launch(currentMission, currentLoadout); return; }
     if (last?.won && currentMission?.special) {
       // From a special operation back to the campaign, where it was.
       if (progress.won.length < MISSIONS.length) openBriefing(nextMission(progress));
@@ -335,6 +340,7 @@ async function boot() {
   lookEffects();
   projectiles = createProjectiles(glow);
   pilotFx = createPilotFx(glow);
+  gates = createGates(scene, library);
   folds = createFolds(glow);
   shields = createShields(scene);
   wrecks = createWrecks(scene, fx);
@@ -596,7 +602,7 @@ let effectsRun = 0;
 function clearEffects() {
   effectsRun++;
   drafting = false; shocks.length = 0;
-  fx.clear(); wrecks.clear(); folds.clear(); shields.clear(); pilotFx.clear(); trails.clear(); entities.clear(); plumes.reset(); hud.reset(); audio?.reset(); chatter.reset();
+  fx.clear(); wrecks.clear(); folds.clear(); shields.clear(); pilotFx.clear(); gates.clear(); trails.clear(); entities.clear(); plumes.reset(); hud.reset(); audio?.reset(); chatter.reset();
   critical.clear();
   wreck = null; lastKnock = -Infinity; deadTimer = 0; outcomeAt = null; debriefShown = false; slowmo = 0; jumped = false;
 }
@@ -685,16 +691,26 @@ function openHangar(mission) {
 // The paint chosen for the player's fighter, or null for the Watch's own.
 const liveryNow = () => (progress.livery !== 'watch' && hasEarned(progress, progress.livery) ? progress.livery : null);
 // The sector Survival is flown in: the one last chosen.
+// The race course last chosen.
+const raceNow = () => COURSES[progress.race] ?? COURSES.ring;
 const sectorNow = () => (SECTORS[progress.sector] ? progress.sector : 'belt');
 function refreshHangar(loadout) {
   const unlocked = hangarMission ? unlockedFor(progress, hangarMission) : unlockedFor(progress, null);
+  const race = hangarMission?.race;
+  // Where to fly: a race course, or a Survival sector (the daily run has its own).
+  const places = race ? {
+    title: 'Course', now: hangarMission.id, onPick: key => { progress.race = key; saveProgress(storage, progress); openHangar(COURSES[key]); },
+    list: Object.values(COURSES).map(c => ({ key: c.id, name: c.title, text: c.text, note: progress.races[c.id] ? `${raceClock(progress.races[c.id].time)} · ${progress.races[c.id].medal}` : `Gold ${raceClock(c.race.gold)}` })),
+  } : hangarMission || daily ? null : {
+    title: 'Sector', now: sectorNow(), onPick: key => { progress.sector = key; saveProgress(storage, progress); refreshHangar(hangarLoadout); },
+    list: Object.entries(SECTORS).map(([key, s]) => ({ key, name: s.name, text: s.text, note: progress.sectors[key] ? `Reached wave ${progress.sectors[key]}` : 'Not flown yet' })),
+  };
   hangarLoadout = screens.hangar({
-    loadout, unlocked, mission: hangarMission, eyebrow: hangarMission ? null : `Hangar · ${daily ? `Daily run · ${daily.condition.name}` : 'Survival'}`, note: hangarMission ? null : daily ? `${SECTORS[daily.sector].name}. ${daily.condition.text}` : SECTORS[sectorNow()].text, difficulty: progress.difficulty,
+    loadout, unlocked, mission: hangarMission, eyebrow: hangarMission ? null : `Hangar · ${daily ? `Daily run · ${daily.condition.name}` : 'Survival'}`, note: race ? hangarMission.text : hangarMission ? null : daily ? `${SECTORS[daily.sector].name}. ${daily.condition.text}` : SECTORS[sectorNow()].text, difficulty: progress.difficulty,
     onChange: L => refreshHangar(L),
-    sectors: hangarMission || daily ? null : SECTORS, sector: sectorNow(), reached: progress.sectors,
+    places,
     livery: liveryNow() ?? 'watch', progress,
     onLivery: key => { progress.livery = key; saveProgress(storage, progress); refreshHangar(hangarLoadout); },
-    onSector: key => { progress.sector = key; saveProgress(storage, progress); refreshHangar(hangarLoadout); },
   });
   // The hull on the turntable.
   const model = CLASSES[hangarLoadout.hull].model;
@@ -749,12 +765,14 @@ async function launch(mission, loadout) {
   await nextPaint();
   if (gen !== launchGen) return;
   await getReady(models);
+  const ghost = def.race ? await ghostFor(def) : null;
   if (gen !== launchGen) return;
   screens.fold(title, where, 0.97, 'Charting the belt');
   await nextPaint();
   if (gen !== launchGen) return;
   world.livery = liveryNow();
-  resetWorld(world, { mission: def, loadout: currentLoadout, difficulty: BENCH ? 'veteran' : progress.difficulty });
+  resetWorld(world, { mission: def, loadout: currentLoadout, difficulty: BENCH ? 'veteran' : def.race ? 'pilot' : progress.difficulty });
+  if (world.race) world.race.ghost = ghost;
   buildFieldRender();
   clearEffects();
   const hp = hardpoints(CLASSES[currentLoadout.hull].model);
@@ -764,8 +782,8 @@ async function launch(mission, loadout) {
   // Arrive through a fold, under the mission's title.
   const pp = world.player;
   world.events.push({ type: 'foldIn', id: pp.id, pos: [...pp.ship.pos], q: [...pp.ship.q], radius: pp.radius, big: false, team: 0, dur: 1.1 });
-  hud.banner(mission ? (mission.training ? mission.title : `Mission ${mission.number} · ${mission.title}`) : daily ? `Daily run · ${daily.condition.name}` : 'Survival', mission ? `${mission.location} · ${mission.dateline ?? ''}` : daily ? daily.condition.text : `${def.location} · How long can you last?`, '#ffffff', 3.6);
-  if (!BENCH && !AUTOPILOT && roomForIntro()) chase.intro(4.6);
+  hud.banner(mission ? (mission.training || mission.race ? mission.title : `Mission ${mission.number} · ${mission.title}`) : daily ? `Daily run · ${daily.condition.name}` : 'Survival', mission ? [mission.location, mission.dateline].filter(Boolean).join(' · ') : daily ? daily.condition.text : `${def.location} · How long can you last?`, '#ffffff', def.race ? 2.2 : 3.6);
+  if (!BENCH && !AUTOPILOT && !def.race && roomForIntro()) chase.intro(4.6);
   mode = 'flight';
   flightSince = performance.now();
   trackMissionStart(def);
@@ -779,6 +797,15 @@ async function launch(mission, loadout) {
   if (!AUTOPILOT) input.engage();
   fade(true);
   setTimeout(() => fade(false), 60);
+}
+
+/* Who to race: the pilot's own best run, or Saint's while that is quicker. */
+const ghostKey = id => `meteora.ghost.${id}`;
+async function ghostFor(def) {
+  let own = null, saint = null;
+  try { own = readGhost(JSON.parse(storage?.getItem(ghostKey(def.id)) ?? 'null'), def.race); } catch { /* none kept */ }
+  try { saint = readGhost(await fetch(new URL(`../assets/ghosts/${def.id}.json`, import.meta.url)).then(r => r.json()), def.race); } catch { /* flown alone */ }
+  return own && !(saint?.time < own.time) ? { ...own, by: 'Your best' } : saint;
 }
 
 /* What a flight may show: the models its mission lists (Survival's
@@ -893,7 +920,13 @@ function showDebrief() {
   document.body.classList.remove('flying');
   const res = results(world);
   let change = null;
-  if (!survivalRun && currentMission && !currentMission.training) change = recordResult(progress, res);
+  let race = null;
+  if (world.race?.done) {
+    const { time, top, ghost } = world.race, hull = currentLoadout.hull;
+    race = { id: currentMission.id, time, top, hull, medal: raceMedal(world.race, time), ghost, before: progress.races[currentMission.id]?.time ?? null };
+    change = recordRace(progress, res, race);
+    if (change.newBest) try { storage?.setItem(ghostKey(race.id), JSON.stringify(ghostOf(world.race, hull))); } catch { /* the time is kept without its ghost */ }
+  } else if (!survivalRun && currentMission && !currentMission.training && !currentMission.race) change = recordResult(progress, res);
   if (survivalRun) change = recordRun(progress, { ...res, wave: world.wave, daily: !!daily, sector: daily?.sector ?? sectorNow() });
   let survival = null;
   if (survivalRun && daily) {
@@ -908,9 +941,9 @@ function showDebrief() {
   }
   saveProgress(storage, progress);
   const i = MISSIONS.indexOf(currentMission);
-  const story = screens.debrief(res, survivalRun ? null : currentMission, change, progress, { hasNext: currentMission?.training || currentMission?.special || (i >= 0 && i + 1 < MISSIONS.length), survival, beyond: jumped, upgrades: world.player.upgrades });
+  const story = screens.debrief(res, survivalRun ? null : currentMission, change, progress, { hasNext: currentMission?.training || currentMission?.special || (i >= 0 && i + 1 < MISSIONS.length), survival, race, beyond: jumped, upgrades: world.player.upgrades });
   if (jumped) fade(false);
-  if (!survivalRun) voices.narrate('narrator', story);
+  if (!survivalRun && !currentMission.race) voices.narrate('narrator', story);
   screens.show('debrief', { remember: false });
   mode = 'debrief';
   music?.setMood(res.won ? 'victory' : 'defeat', { force: true });
@@ -1117,7 +1150,7 @@ function handleEvents(events) {
       case 'draft': openDraft(); break;
       case 'lanternLit': if (!REDUCED_MOTION) kick(shake, 0.5); break;
       case 'music': music?.setMood(e.mood); break;
-      case 'missionWon': hud.banner('MISSION COMPLETE', world.missionDef?.title ?? '', '#ffffff'); break;
+      case 'missionWon': hud.banner(world.race ? raceClock(world.race.time) : 'MISSION COMPLETE', world.race ? `${world.missionDef.title} · ${raceMedal(world.race, world.race.time)}` : world.missionDef?.title ?? '', '#ffffff'); break;
       case 'missionLost': hud.banner('MISSION FAILED', e.reason ?? '', '#ff8a80'); break;
       case 'collision':
         // A scrape reports every step it lasts; it is felt as one knock.
@@ -1162,7 +1195,7 @@ function frame(now) {
 }
 
 function missionAnalyticsMode(mission = currentMission) {
-  return survivalRun || !mission ? 'survival' : mission.training ? 'training' : mission.special ? 'special' : 'campaign';
+  return survivalRun || !mission ? 'survival' : mission.race ? 'race' : mission.training ? 'training' : mission.special ? 'special' : 'campaign';
 }
 function trackMissionStart(def = world.mission?.def) {
   if (!AUTOPILOT && def) window.protocodusAnalytics?.track('game_start', {
@@ -1301,6 +1334,7 @@ function tick(dt) {
   fieldRender.syncDynamic(world.field.dynamic);
   projectiles.add(world.weapons, alpha, dt, world, fx);
   pilotFx.add(world, p.alive && playerObject ? playerObject.position : null, step);
+  gates.update(world, world.race?.ghost ? CLASSES[world.race.ghost.hull]?.model : null, step);
   folds.update(step);
   shields.update(step, id => entities.poseOf(id));
   const { flash } = fx.update(step, camera);

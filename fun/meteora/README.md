@@ -48,7 +48,8 @@ three upgrades; a Mite swarm every third wave, a bone-white ace every
 fifth, elites from the sixth, a Warden every tenth; flown in one of four
 sectors; the best score is kept per hull), **Daily run** (the same for
 everyone that day: one sector, one set of dice and one condition that bends
-the rules), **Codex** (the story
+the rules), **Races** (three courses of gates against the clock and a
+ghost), **Codex** (the story
 so far, the case file, the craft, the weapons, your service record and
 commendations, and the controls) and **Settings**.
 
@@ -115,6 +116,20 @@ LB drifts while held and shifts the rest: with RB it lights the Lantern,
 with X and Y it picks the next subsystem and nav point, with the d-pad it
 moves the power. In the menus the d-pad moves between
 the buttons, A presses and B goes back.
+
+### Races
+
+Three courses, no Harrow: fly through every gate, against the clock
+(`js/races.js` lays them out, `js/race.js` runs them, `js/gates.js` draws
+them). The clock starts at the first gate; each gate gives back some of the
+afterburner's fuel, a missed one has to be flown again, and the ships carry
+racing trim, with side thrusters four times as strong. A ghost flies along:
+your own best run, or Saint's while that is quicker. Saint's are recorded by
+`node tools/race-ghost.mjs --write`; run it again whenever the flight model
+or a course changes (`races-check.mjs` notices). Finishing earns bronze,
+the times for silver and gold are in `js/races.js`.
+
+### Touch
 
 On a phone or a tablet, held on its side, the controls are on the screen:
 the left thumb steers from wherever it lands, the slider on the left edge
@@ -205,7 +220,7 @@ asteroid field: the mission's ships and objectives define the space.
 Each mission has primary objectives, bonus objectives (which raise the
 medal from bronze to silver to gold) and a score from kills, streaks,
 objectives, time and difficulty. Wins unlock the rest of the armoury in
-story order, and twenty-three commendations reward particular feats; the
+story order, and twenty-five commendations reward particular feats; the
 score adds up to a rank, from Cadet to Wing Commander. A wingmate killing
 a target you designated earns 40% of its base score as a command assist,
 without counting as a personal kill or extending your streak. Three such
@@ -249,7 +264,7 @@ it off, the whole ship from above — three-quarter from the front, the
 profile, the engines, high over the back, the other side — each shot held
 and eased into the next. Drag to look round it yourself, scroll to come
 closer; left alone, the tour picks up again. The paint is yours to choose:
-seven liveries (`js/liveries.js`) are earned with commendations. Out of flight only the music and the buttons are
+eight liveries (`js/liveries.js`) are earned with commendations. Out of flight only the music and the buttons are
 heard. The bay is a model of its own (`assets/models/hangar.glb`), a
 scene of its own with its own lights (`js/hangar.js`).
 

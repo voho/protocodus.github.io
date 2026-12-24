@@ -135,6 +135,7 @@ export function createTouch(doc, state, { isFlying, onPause, onChange }) {
         shown = null;
         return;
       }
+      root.classList.toggle('racing', !!world.race);
       const p = world.player, ship = p.ship, bank = p.banks[p.bank];
       const now = [
         Math.round(Math.hypot(...ship.vel)), Math.round(Math.max(0, Math.min(1, world.speedLock ? ship.cruise / ship.stats.fa.forwardSpeed : ship.throttle)) * 100),

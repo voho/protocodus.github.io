@@ -44,6 +44,7 @@ import { createWell } from './well.js';
 import { LANTERN, charge, fitSystems, popFlares, retune, stepFlares, stepSystems, styleOf } from './pilot-systems.js';
 import { stepSalvage } from './salvage.js';
 import { createStorm, stepStorm } from './storm.js';
+import { createRace, stepRace } from './race.js';
 import { openVortices, stepVortices } from './vortex.js';
 import { stepLance } from './lancer.js';
 import { clamp, dot, hypot3, len, normalize, qLookRotation, qRotate, sub } from './vec.js';
@@ -231,6 +232,7 @@ export function resetWorld(world, { mission = world.missionDef, loadout = world.
   world.scratch.weaponsCtx.field = world.field;
   // A black hole, for the mission that has one (well.js).
   world.storm = def?.storm ? createStorm() : null;
+  world.race = def?.race ? createRace(def.race) : null;
   world.well = def?.well ? createWell(def.well) : null;
   world.scratch.aiCtx.well = world.well;
   world.weapons = createWeapons();
@@ -947,6 +949,7 @@ export function stepWorld(world, input, dt) {
   if (world.flares.length) stepFlares(world, dt);
   if (world.salvage.length) stepSalvage(world, dt);
   if (world.storm) stepStorm(world, dt);
+  if (world.race) stepRace(world, dt);
   field.step(dt, ev);
   for (const rock of field.dynamic) for (const L of world.larges) resolveRockLarge(rock, L);
 
