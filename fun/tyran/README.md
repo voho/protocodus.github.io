@@ -189,7 +189,7 @@ The city sector trims its blocks with neon and runs two-way traffic along every 
 | `sprite-assets.js` | Atlas loading and shared decoded cells |
 | `sprite-cells.js` | Generated rectangles of every sprite in the packed atlases |
 | `ships.js` | Ten enemy classes and fleet families, reserved palettes, fixed hulls and cached spacecraft artwork |
-| `projectile-sprites.js` | Palette-matched ammunition textures and visual sizing |
+| `projectile-sprites.js` | Palette-matched ammunition textures and visual sizing; tracers, missile wakes, Tesla webs and volley lights for the pilot's rounds only |
 | `bonus-sprites.js` | Shared collectible cases, symbols, palette and supply badges |
 | `effects.js` | Explosions, smoke, sparks, lighting and motion |
 | `audio-assets.js` | Effect preflight with a bounded launch wait and background completion, full-rate offline decoding, persistent byte cache, and song stream URLs |

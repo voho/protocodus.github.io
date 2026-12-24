@@ -20,7 +20,7 @@ import { DREADNOUGHT_GUNS, LOW_ROLES } from './roles.js';
 import { AudioEngine, preloadAudio } from './audio.js';
 import { readCampaign, writeCampaign } from './save-game.js';
 import { spriteCell, spritesReady, spriteStatus } from './sprite-assets.js';
-import { drawProjectiles, warmProjectileTextures, warmGpuProjectileTextures } from './projectile-sprites.js';
+import { drawProjectiles, drawTracers, volleyLights, warmProjectileTextures, warmGpuProjectileTextures } from './projectile-sprites.js';
 import { BONUS_KINDS, BONUS_PALETTE, pickupTexture } from './bonus-sprites.js';
 import { environmentIndex, campaignCycle, nightSector, normalizeLevel } from './campaign.js';
 import { ENCOUNTER_BRIEFS, ACE_NAMES, encounterSummary } from './encounters.js';
@@ -1554,7 +1554,8 @@ function drawFrame() {
   focusX = focusPilots ? focusX / focusPilots : W * .66;
   if (ctx === gpu && gpu.ground) {
     const pilot = state?.players[0], night = pilot && nightSector(state.level, state.salt) ? clamp((state.time - 4) / 16, 0, 1) : 0;
-    gpu.ground.setLights(state ? fx.groundLights(W, H) : []);
+    // The ground shader takes eight lights: blasts first, then passing volleys.
+    gpu.ground.setLights(state ? [...fx.groundLights(W, H), ...volleyLights(state.bullets, night)] : []);
     // A lost ship takes its searchlight with it.
     gpu.ground.setNight(night, night ? lerp(pilot.px, pilot.x) : 0, night && pilot.alive ? lerp(pilot.py, pilot.y) + flightTravel(pilot) - 20 : -9999);
   }
@@ -1633,6 +1634,7 @@ function drawFrame() {
       ctx.restore();
     }
     ctx.beginPath();
+    drawTracers(ctx, state.bullets, renderAlpha, clock);
     drawProjectiles(ctx, state.bullets, renderAlpha, W, H);
     for (const p of state.players) if (p.alive) {
       const travel = flightTravel(p), burn = travel ? .9 : 0;

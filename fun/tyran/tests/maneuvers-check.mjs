@@ -3,6 +3,7 @@ import { createCampaign, update, spawnEnemy, killEnemy, hurtPlayer, choosePerk, 
 import { dailyFlight, recordDaily } from '../daily.js';
 import { readRecord, countEvent, earnedMedals } from '../medals.js';
 import { nightSector } from '../campaign.js';
+import { volleyLights } from '../projectile-sprites.js';
 import { nextHint } from '../hints.js';
 import { signContract } from '../contracts.js';
 import { PERKS, draftPerks, normalizePerks } from '../perks.js';
@@ -203,6 +204,13 @@ check('night falls on some sectors, never on the first or in space, and a save k
     nights++; assert(level > 0 && level !== 4 && level !== 9); assert(nightSector(level, salt));
   }
   assert(nights > 200 * 7 * .22 && nights < 200 * 7 * .45, `${nights} nights`);
+});
+check('volleys light the ground once each, only for the pilot, and brighter at night', () => {
+  const round = (x, y, team = 0) => ({ team, kind: 'pulse', x, y, color: '#80ffff' });
+  const lights = volleyLights([round(100, 100), round(120, 100), round(100, 400), round(500, 100, -1)]);
+  assert.deepEqual(lights.map(light => [light.x, light.y]), [[100, 100], [100, 400]]);
+  assert(volleyLights([round(1, 1)], 1)[0].color[1] > lights[0].color[1]);
+  assert(volleyLights(Array.from({ length: 40 }, (_, i) => round(i * 200, 0))).length <= 6);
 });
 check('medals count kills, clears and contracts once', () => {
   const record = readRecord({ kills: 999, aces: -4, tanks: 'x' }), s = { level: 9 };
