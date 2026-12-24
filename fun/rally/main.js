@@ -6,7 +6,9 @@ import { makeRouteMap } from './map.js';
 import { measureDisplayCadence, nextPaint } from './loading.js';
 import { CONDITIONS, conditionById } from './conditions.js';
 import { createGhost, decodeTrace, encodeTrace } from './ghost.js';
-import { CREWS, LEGS, LEVELS, crewLegTime, medalFor, medalTimes, newEvent, skillFor, standings, validEvent } from './rivals.js';
+import {
+  CREWS, LEGS, LEVELS, SERVICE_BEFORE, crewLegTime, damageBefore, medalFor, medalTimes, newEvent, repairCar, repairSeconds, skillFor, standings, validEvent,
+} from './rivals.js';
 
 const $ = (id) => document.getElementById(id);
 const icon = (id) => `<svg aria-hidden="true"><use href="#i-${id}"/></svg>`;
@@ -54,6 +56,7 @@ const startEvent = () => newEvent(choice.car.id, level.id, Math.floor(Math.rando
 let event = read('event', null);
 if (!validEvent(event) || !carById(event.car)) event = startEvent();
 let ghostChoice = read('ghost', 'target');
+let gearbox = read('gearbox', 'automatic');
 let { stage, reverse, condition, car } = choice;
 const rallyDone = () => event.times.length === LEGS.length;
 const legIndex = () => Math.min(event.times.length, LEGS.length - 1);
@@ -286,6 +289,28 @@ $('ghost').addEventListener('change', (e) => {
   ghostChoice = e.target.value;
   save('ghost', ghostChoice);
 });
+$('gearbox').value = gearbox;
+$('gearbox').addEventListener('change', (e) => {
+  gearbox = e.target.value;
+  save('gearbox', gearbox);
+});
+// What there is to say about the car before the next leg.
+function carReport() {
+  const next = event.times.length, damage = next && !rallyDone() && event.damage[next - 1];
+  if (!damage || damage.amount < 0.03) return null;
+  const amount = `Damage ${Math.round(damage.amount * 100)}%`;
+  return SERVICE_BEFORE.includes(next) ? { note: `${amount}. The service park repairs the car before leg ${next + 1}.` } : { note: `${amount}. The car is down on power and pulls to one side.`, cost: repairSeconds(damage) };
+}
+document.addEventListener('click', ({ target }) => {
+  if (!target.closest('[data-repair]')) return;
+  repairCar(event);
+  save('event', event);
+  renderStage();
+  if (!$('race-menu').hidden) {
+    $('finish-report').innerHTML = standingsTable(standings(event));
+    $('next-leg').focus();
+  }
+});
 $('new-rally').onclick = () => {
   event = startEvent();
   save('event', event);
@@ -319,6 +344,9 @@ function renderStage() {
       </button>`;
     })
     .join('');
+  const wear = mode === 'rally' ? carReport() : null;
+  $('repair').hidden = !wear?.cost;
+  if (wear?.cost) $('repair').textContent = `Repair car (+${wear.cost} s)`;
   const best = record(reverse);
   $('hero-best-wrap').hidden = !best;
   if (best) $('hero-best').textContent = stageTime(best.time);
@@ -445,7 +473,7 @@ async function prepareGhost(signal) {
   return createGhost({ ...pick, trace: step.value.trace });
 }
 
-function finish(time, splits, trace) {
+function finish(time, splits, trace, damage) {
   const old = record(reverse),
     best = !old || time < old.time;
   if (best) {
@@ -458,9 +486,10 @@ function finish(time, splits, trace) {
     // Driving a leg again replaces its time.
     const leg = session.leg;
     event.times = [...event.times.slice(0, leg), Math.round(time * 100) / 100];
+    event.damage = [...event.damage.slice(0, leg), damage];
     save('event', event);
-    const rows = standings(event);
-    summary.report = standingsTable(rows);
+    const rows = standings(event), wear = carReport();
+    summary.report = (wear ? `<p class="car-report"><span>${wear.note}</span>${wear.cost ? `<button class="secondary" data-repair>Repair at the roadside (+${wear.cost} s)</button>` : ''}</p>` : '') + standingsTable(rows);
     summary.next = rallyDone() ? 'Final classification' : `Start leg ${leg + 2}`;
   } else {
     const list = targets(), won = medalFor(time, list), next = list.filter((t) => t.time < time).at(-1);
@@ -528,7 +557,7 @@ function exitRace() {
 const loadTips = [
   'Tip: Finish braking before crests. The road drops away fast behind them.',
   'Tip: Tap Handbrake (Space) on hairpins to rotate the nose cleanly around the apex.',
-  'Tip: Press C to switch between Chase, Bonnet, and Bumper cameras · M mutes audio.',
+  'Tip: Press C to switch between the chase, cockpit, bonnet and bumper cameras · M mutes audio.',
 ];
 
 function showLoading() {
@@ -619,6 +648,8 @@ function start() {
         condition,
         rally: mode === 'rally',
         legLabel: mode === 'rally' ? `Leg ${session.leg + 1} / ${directionName()}` : codeOf(stage) + ' / ' + directionName(),
+        // Damage slows the car in a rally. In a time trial it only shows.
+        getFit: () => ({ manual: gearbox === 'manual', fragile: mode === 'rally', damage: mode === 'rally' ? damageBefore(event, session.leg) : null }),
         getGhost: () => ghost,
         view: retainedView,
         sound,
@@ -708,7 +739,7 @@ document.addEventListener('click', (e) => {
   const kind = uiSounds.find(([, selector]) => e.target.closest(selector))?.[0];
   if (kind) sound.ui(kind);
 });
-for (const id of ['direction', 'ghost', 'level']) $(id).addEventListener('change', () => sound.ui('select'));
+for (const id of ['direction', 'ghost', 'level', 'gearbox']) $(id).addEventListener('change', () => sound.ui('select'));
 let hovered;
 document.addEventListener('pointerover', (e) => {
   if (e.pointerType !== 'mouse') return;

@@ -31,6 +31,7 @@ export async function startRace({
   condition,
   rally,
   legLabel,
+  getFit,
   getGhost,
   view,
   sound,
@@ -50,7 +51,7 @@ export async function startRace({
       level: stage.id + (reverse ? '_reverse' : '_forward') + (condition.id === 'dusk' ? '' : '_' + condition.id),
       ...fields,
     });
-  const state = createVehicle(car, stage, route, condition);
+  const state = createVehicle(car, stage, route, condition, getFit());
   // The view draws `shown`, a blend of the last two physics steps.
   const previous = {}, shown = {};
   const settle = () => blendVehicle(previous, state, state, 1);
@@ -85,7 +86,10 @@ export async function startRace({
   const held = new Set(),
     touches = new Map(),
     input = { throttle: 0, brake: 0, steer: 0, handbrake: 0 };
-  let keySteer = 0;
+  let keySteer = 0, shift = 0, shiftHeld = false;
+  // Metres flown since the car last touched the road.
+  let flight = 0;
+  let rumbled = 0;
   const splits = [];
   let splitDisplayUntil = 0;
   let calledNotes = 0, offRoadFor = 0, lastImpact = 0, warned = false;
@@ -116,8 +120,9 @@ export async function startRace({
     bestSplits = getBestSplits();
     ghost = getGhost();
     trace = [];
-    record = createRecorder();
-    Object.assign(state, createVehicle(car, stage, route, condition));
+    record = createRecorder(getFit());
+    Object.assign(state, createVehicle(car, stage, route, condition, record.fit));
+    shift = flight = 0;
     view.chase(null);
     $('hud-gap').hidden = true;
     splits.length = 0;
@@ -242,7 +247,7 @@ export async function startRace({
     const times = [...splits, elapsed];
     const sectorDurations = route.sectors.map((_, i) => times[i] - (times[i - 1] ?? 0));
     recordTrace(trace, state);
-    finishSummary = onFinish(elapsed, sectorDurations, Float32Array.from(trace));
+    finishSummary = onFinish(elapsed, sectorDurations, Float32Array.from(trace), { amount: state.damage, bend: state.bend, dents: state.dents });
     track('game_end', { result: 'win', duration_seconds: Math.round(elapsed) });
     renderHud();
     sound.splitChime?.(true);
@@ -328,6 +333,24 @@ export async function startRace({
     input.throttle = Math.max(Number(down('throttle')), pad?.buttons[7]?.value || 0);
     input.brake = Math.max(Number(down('brake')), pad?.buttons[6]?.value || 0);
     input.handbrake = Number(down('handbrake') || !!pad?.buttons[0]?.pressed);
+    const change = Number(!!pad?.buttons[5]?.pressed) - Number(!!pad?.buttons[4]?.pressed);
+    if (change && !shiftHeld) shift = change;
+    shiftHeld = change !== 0;
+  }
+  // The pad shakes with the road, the tyres and every knock. A phone only
+  // answers the knocks, because its motor cannot vary its strength.
+  function rumble(now) {
+    const knock = Math.max(state.impact || 0, (state.landingImpact || 0) * 0.8);
+    const pad = activePad && navigator.getGamepads()[gamepadIndex];
+    if (pad?.vibrationActuator?.playEffect && now - rumbled > 60) {
+      rumbled = now;
+      const buzz = state.air > 0.03 ? 0 : Math.min(1, Math.abs(state.speed) / 20) * (0.3 * state.offRoad + 0.35 * state.slip + 0.25 * state.bumpIntensity);
+      if (knock > 0.08 || buzz > 0.03)
+        pad.vibrationActuator.playEffect('dual-rumble', { duration: 80, strongMagnitude: Math.min(1, knock), weakMagnitude: Math.min(1, buzz + knock * 0.5) }).catch(() => {});
+    } else if (touches.size && knock > 0.3 && now - rumbled > 400) {
+      rumbled = now;
+      navigator.vibrate?.(Math.round(60 * knock));
+    }
   }
   function renderHud() {
     const km = (state.distance / 1000).toFixed(2);
@@ -337,6 +360,8 @@ export async function startRace({
     $('gear').textContent = state.gear < 0 ? 'R' : state.gear;
     const rpm = clamp(state.rpm / state.setup.redline, 0, 1);
     $('rpm-fill').style.transform = 'scaleX(' + rpm + ')';
+    $('damage-row').hidden = !state.fragile || state.damage < 0.01;
+    $('damage-fill').style.transform = 'scaleX(' + state.damage + ')';
     $('boost-fill').style.transform = 'scaleX(' + clamp(state.boost || 0, 0, 1) + ')';
     $('pedal-gas').style.transform = 'scaleY(' + clamp(input.throttle, 0, 1) + ')';
     $('pedal-brake').style.transform = 'scaleY(' + clamp(Math.max(input.brake, input.handbrake), 0, 1) + ')';
@@ -421,8 +446,15 @@ export async function startRace({
       while (accumulated >= fixed) {
         const before = state.recoveries;
         settle();
+        input.shift = shift;
+        shift = 0;
         record.step(input);
         stepVehicle(state, input, fixed, car, stage, route);
+        if (state.air > 0.03) flight += Math.abs(state.speed) * fixed;
+        else if (flight) {
+          if (flight > 7) showCameraToast(`Jump ${Math.round(flight)} m`);
+          flight = 0;
+        }
         if (state.recoveries !== before) recover();
         timing.advance(state);
         accumulated -= fixed;
@@ -450,7 +482,10 @@ export async function startRace({
         }
       }
     }
-    if (mode === 'running') codrive(activeDelta);
+    if (mode === 'running') {
+      codrive(activeDelta);
+      rumble(now);
+    }
     if (mode !== 'finished') sound.update(state, input, stage, route, view.hear(state));
     if (mode === 'countdown') {
       view.drawGrid(state);
@@ -486,6 +521,7 @@ export async function startRace({
       if (!e.repeat) sound.unlockOnInput();
       held.add(e.code);
     }
+    if (!e.repeat && (e.code === 'KeyE' || e.code === 'KeyQ')) shift = e.code === 'KeyE' ? 1 : -1;
     if (!e.repeat && e.code === 'KeyR') recover();
     if (!e.repeat && e.code === 'KeyC') showCameraToast(view.changeCamera());
     if (!e.repeat && e.code === 'KeyM') $('race-sound')?.click();

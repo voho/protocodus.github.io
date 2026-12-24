@@ -87,6 +87,7 @@
               <label class="direction-select"><svg><use href="#i-direction"/></svg><select id="direction" aria-label="Stage direction"><option value="forward">Forward</option><option value="reverse">Reverse</option></select><svg class="caret"><use href="#i-down"/></svg></label>
               <label class="direction-select"><svg><use href="#i-flag"/></svg><select id="level" aria-label="Rally level"><option value="club">Club</option><option value="national">National</option><option value="works">Works</option></select><svg class="caret"><use href="#i-down"/></svg></label>
               <label class="direction-select"><svg><use href="#i-ghost"/></svg><select id="ghost" aria-label="Ghost car"><option value="target">Ghost: next target</option><option value="best">Ghost: my best</option><option value="off">Ghost: off</option></select><svg class="caret"><use href="#i-down"/></svg></label>
+              <button class="secondary" id="repair" data-repair hidden></button>
               <button class="secondary" id="new-rally" hidden>Restart rally</button></div>
           </div>
           <button class="hero-map" id="route-briefing" aria-label="Open topographic route map"><canvas id="outline" width="800" height="300"></canvas><span>Route map <svg><use href="#i-arrow"/></svg></span></button>
@@ -138,6 +139,7 @@
           </div>
           <div class="rpm-rail" aria-label="Engine speed"><i id="rpm-fill"></i></div>
           <div class="boost-row" aria-hidden="true"><span>Turbo</span><div class="boost-rail"><i id="boost-fill"></i></div></div>
+          <div class="boost-row damage" id="damage-row" hidden><span>Damage</span><div class="boost-rail"><i id="damage-fill"></i></div></div>
         </div>
       </div>
       <div class="touch-controls" aria-label="Touch driving controls">
@@ -182,7 +184,8 @@
   <dialog id="map-dialog" class="dialog-card map-dialog"><div class="dialog-heading"><div><span class="eyebrow">Stage briefing</span><h2>Route map</h2></div><button class="icon-button" id="map-close" aria-label="Close route map"><svg><use href="#i-close"/></svg></button></div><canvas id="briefing-chart" role="img"></canvas><p id="map-description"></p></dialog>
   <dialog id="sector-dialog" class="dialog-card sector-dialog"><div class="dialog-heading"><span class="eyebrow" id="sector-tag"></span><button class="icon-button" id="sector-close" aria-label="Close sector briefing"><svg><use href="#i-close"/></svg></button></div><h2 id="sector-name"></h2><p id="sector-meta"></p><i class="card-span" id="sector-span"></i><p id="sector-brief"></p><div class="sector-next"><button class="secondary" id="sector-prev">Previous</button><button class="secondary" id="sector-next">Next sector</button></div></dialog>
   <dialog id="controls-dialog" class="dialog-card"><div class="dialog-heading"><h2>Driving controls</h2><button class="icon-button" id="controls-close" aria-label="Close controls"><svg><use href="#i-close"/></svg></button></div>
-    <dl class="control-list"><div><dt>Accelerate</dt><dd><kbd>W</kbd> / <kbd>↑</kbd></dd></div><div><dt>Brake / hold to reverse</dt><dd><kbd>S</kbd> / <kbd>↓</kbd></dd></div><div><dt>Steer</dt><dd><kbd>A</kbd> <kbd>D</kbd> / <kbd>←</kbd> <kbd>→</kbd></dd></div><div><dt>Handbrake</dt><dd><kbd>Space</kbd></dd></div><div><dt>Change camera</dt><dd><kbd>C</kbd></dd></div><div><dt>Recover car (+3 s)</dt><dd><kbd>R</kbd></dd></div><div><dt>Mute / unmute audio</dt><dd><kbd>M</kbd></dd></div><div><dt>Pause</dt><dd><kbd>Esc</kbd></dd></div></dl>
-    <p>On a standard gamepad, steer with the left stick. Use RT for gas, LT for brake, A for handbrake, and Start to pause.</p><p class="touch-help">On touchscreens, use the on-screen steering and pedals.</p>
+    <dl class="control-list"><div><dt>Accelerate</dt><dd><kbd>W</kbd> / <kbd>↑</kbd></dd></div><div><dt>Brake / hold to reverse</dt><dd><kbd>S</kbd> / <kbd>↓</kbd></dd></div><div><dt>Steer</dt><dd><kbd>A</kbd> <kbd>D</kbd> / <kbd>←</kbd> <kbd>→</kbd></dd></div><div><dt>Handbrake</dt><dd><kbd>Space</kbd></dd></div><div><dt>Shift up / down (manual)</dt><dd><kbd>E</kbd> / <kbd>Q</kbd></dd></div><div><dt>Change camera</dt><dd><kbd>C</kbd></dd></div><div><dt>Recover car (+3 s)</dt><dd><kbd>R</kbd></dd></div><div><dt>Mute / unmute audio</dt><dd><kbd>M</kbd></dd></div><div><dt>Pause</dt><dd><kbd>Esc</kbd></dd></div></dl>
+    <label class="gearbox">Gearbox <select id="gearbox"><option value="automatic">Automatic</option><option value="manual">Manual</option></select><small>Changes apply from the next start.</small></label>
+    <p>On a standard gamepad, steer with the left stick. Use RT for gas, LT for brake, A for handbrake, RB and LB to shift, and Start to pause.</p><p class="touch-help">On touchscreens, use the on-screen steering and pedals.</p>
   </dialog>
 </body></html>

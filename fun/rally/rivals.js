@@ -75,7 +75,19 @@ export function crewLegTime(event, crewIndex, legIndex) {
   return Math.round((time + 0.9 * form(event.seed + 5, crewIndex, legIndex)) * 100) / 100;
 }
 
-export const newEvent = (car, level, seed) => ({ car, level, seed, times: [] });
+// `damage` holds the state of the car after each leg, or null once it is repaired.
+export const newEvent = (car, level, seed) => ({ car, level, seed, times: [], damage: [] });
+
+// The service park repairs everything before these legs. Elsewhere the crew
+// has to do it at the roadside, against the clock.
+export const SERVICE_BEFORE = [2, 4];
+export const damageBefore = (event, leg) => (leg && !SERVICE_BEFORE.includes(leg) ? event.damage[leg - 1] ?? null : null);
+export const repairSeconds = (damage) => (damage ? Math.round(4 + 46 * damage.amount) : 0);
+export function repairCar(event) {
+  const last = event.times.length - 1;
+  event.times[last] = Math.round((event.times[last] + repairSeconds(event.damage[last])) * 100) / 100;
+  event.damage[last] = null;
+}
 
 // Saved progress from an older version or an edited store starts a new rally.
 export const validEvent = (event) =>
@@ -84,6 +96,7 @@ export const validEvent = (event) =>
   typeof event.car === 'string' &&
   Number.isFinite(event.seed) &&
   Array.isArray(event.times) &&
+  Array.isArray(event.damage) &&
   event.times.length <= LEGS.length &&
   event.times.every((time) => Number.isFinite(time) && time > 0);
 

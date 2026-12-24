@@ -6,20 +6,25 @@ import { createVehicle, blendVehicle, resetVehicle, stepVehicle } from './physic
 const fixed = 1 / 120;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
-export function createRecorder() {
+// Steering, throttle, brake, handbrake and gear change of one physics step.
+const channels = 5;
+
+// `fit` is how the car started, as for createVehicle.
+export function createRecorder(fit) {
   const inputs = [], recoveries = [];
   return {
+    fit,
     inputs,
     recoveries,
-    step: (input) => inputs.push(input.steer, input.throttle, input.brake, input.handbrake),
-    recover: (distance) => recoveries.push({ step: inputs.length / 4, distance }),
+    step: (input) => inputs.push(input.steer, input.throttle, input.brake, input.handbrake, input.shift || 0),
+    recover: (distance) => recoveries.push({ step: inputs.length / channels, distance }),
   };
 }
 
 export function createReplay({ record, car, stage, route, condition }) {
-  const state = createVehicle(car, stage, route, condition);
+  const state = createVehicle(car, stage, route, condition, record.fit);
   const previous = {}, shown = {}, input = {};
-  const steps = record.inputs.length / 4;
+  const steps = record.inputs.length / channels;
   let step = 0, accumulated = 0, recovered = 0;
   blendVehicle(previous, state, state, 1);
   const film = createDirector(route);
@@ -44,7 +49,7 @@ export function createReplay({ record, car, stage, route, condition }) {
           moved = true;
         }
         blendVehicle(previous, state, state, 1);
-        [input.steer, input.throttle, input.brake, input.handbrake] = record.inputs.slice(step * 4, step * 4 + 4);
+        [input.steer, input.throttle, input.brake, input.handbrake, input.shift] = record.inputs.slice(step * channels, (step + 1) * channels);
         stepVehicle(state, input, fixed, car, stage, route);
         step++;
         if (moved) blendVehicle(previous, state, state, 1);

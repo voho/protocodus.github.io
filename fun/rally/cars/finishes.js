@@ -41,9 +41,31 @@ function roadside(shared) {
     },
   };
 }
+
+// Crumples each end and side of the car by how hard it has been hit. The glass,
+// lamps and trim follow the panels, because all of them read the same function.
+const dentedBody = `
+uniform vec4 uDents;
+vec3 dentedBy(vec3 p) {
+  float fold = 0.5 + 0.5 * sin(p.x * 8.7 + sin(p.z * 9.9) * 1.4) * sin(p.y * 11.9 + p.x * 3.7);
+  float front = (1.0 - smoothstep(-1.95, -0.95, p.z)) * uDents.x, rear = smoothstep(0.95, 1.95, p.z) * uDents.y;
+  float flank = smoothstep(0.62, 0.86, abs(p.x)) * (1.0 - smoothstep(0.75, 1.0, p.y)) * (p.x < 0.0 ? uDents.z : uDents.w)
+    * (0.5 + 0.5 * sin(p.z * 3.1 + 0.8));
+  return vec3(-sign(p.x) * flank * (0.02 + 0.09 * fold), (front - 0.5 * rear) * 0.045 * (fold - 0.35),
+    front * (0.05 + 0.15 * fold) - rear * (0.04 + 0.17 * fold));
+}
+vec3 dentedNormal(vec3 p, vec3 n) {
+  if (dot(uDents, uDents) == 0.0) return n;
+  vec3 d = dentedBy(p);
+  const float e = 0.02;
+  return normalize(n - vec3(dot(dentedBy(p + vec3(e, 0.0, 0.0)) - d, n), dot(dentedBy(p + vec3(0.0, e, 0.0)) - d, n),
+    dot(dentedBy(p + vec3(0.0, 0.0, e)) - d, n)) / e);
+}`;
+
 export function carFinishes(car, atlas, studioMap, stageReflections) {
   const probes = studioMap ? null : roadside(stageReflections);
   const dirt = { value: 0 };
+  const dents = { value: new THREE.Vector4() };
   const skylight = { value: new THREE.Vector2(1, 1) };
   const base = { vertexColors: true, envMap: studioMap };
   const standard = (options) => new THREE.MeshStandardMaterial({ ...base, ...options });
@@ -119,14 +141,19 @@ export function carFinishes(car, atlas, studioMap, stageReflections) {
     const hasDirt = dirtKinds.has(kind);
     mat.onBeforeCompile = (shader) => {
       if (hasDirt) shader.uniforms.carDirt = dirt;
+      shader.uniforms.uDents = dents;
       shader.vertexShader = shader.vertexShader
         .replace(
           '#include <common>',
-          '#include <common>\nattribute vec2 surfaceFinish; varying vec2 vSurfaceFinish; varying vec3 vBodyPos;',
+          '#include <common>\nattribute vec2 surfaceFinish; varying vec2 vSurfaceFinish; varying vec3 vBodyPos;' + dentedBody,
+        )
+        .replace(
+          '#include <beginnormal_vertex>',
+          '#include <beginnormal_vertex>\nobjectNormal = dentedNormal(position, objectNormal);',
         )
         .replace(
           '#include <begin_vertex>',
-          '#include <begin_vertex>\nvSurfaceFinish=surfaceFinish; vBodyPos=position;',
+          '#include <begin_vertex>\nvSurfaceFinish=surfaceFinish; vBodyPos=position; transformed+=dentedBy(position);',
         );
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <common>',
@@ -233,5 +260,5 @@ export function carFinishes(car, atlas, studioMap, stageReflections) {
     };
     mat.customProgramCacheKey = () => 'rally-surface-' + kind + (probes ? '-stage' : '-studio');
   }
-  return { materials, probes, dirt, skylight };
+  return { materials, probes, dirt, dents, skylight };
 }

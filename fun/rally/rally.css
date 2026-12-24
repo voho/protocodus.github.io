@@ -2743,3 +2743,33 @@ kbd {
   from { transform: translateX(-50%) scale(1.16); opacity: 0.75; }
   to { transform: translateX(-50%) scale(1); opacity: 1; }
 }
+
+.boost-row[hidden] { display: none; }
+.boost-row.damage > span { color: #ffb09a; }
+.boost-row.damage i { background: linear-gradient(90deg, #ffb35c, #ff4d34); transform-origin: left; }
+.car-report {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin: 0 0 12px;
+  color: #ffc9b4;
+}
+.gearbox {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+.gearbox select {
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 6px;
+  background: #14252b;
+  color: inherit;
+  font: inherit;
+}
+.gearbox small { opacity: 0.75; }

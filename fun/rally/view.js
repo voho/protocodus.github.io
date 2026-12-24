@@ -469,6 +469,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       brakeHeat: s.brakeHeat ?? visualBrakeHeat,
       dirt: s.dirt ?? visualDirt,
       heave: s.bodyHeave,
+      crumple: s.dents,
       wheelTravel: s.wheelWorldOffset ?? s.wheelTravel,
       groundAt: s.offRoad > 0.01 || Math.abs(s.groundRoll) > 0.11
         ? route.contactAt : undefined,

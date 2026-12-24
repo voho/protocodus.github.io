@@ -66,7 +66,9 @@ const SURFACES = {
   'broken tarmac': { grip: 1.03, stiffness: 7.9, rolling: 0.019, roughness: 0.016, peakSlip: 0.20, slideFalloff: 0.08, wetPenalty: 0.12 }
 };
 
-export function createVehicle(car, stage, route, condition) {
+// `fit` is how the car starts: `manual` gears, the `damage` it carries, and
+// `fragile` if damage slows it down.
+export function createVehicle(car, stage, route, condition, fit = {}) {
   const setup = SETUPS[car.id] || SETUPS.subaru;
   const state = {
     carId: car.id, wheelRadius: car.wheelRadius || 0.315,
@@ -74,6 +76,10 @@ export function createVehicle(car, stage, route, condition) {
     // Rain wets the whole road, on top of the springs along the stage.
     stageWet: condition?.wet ?? 0, stageGrip: condition?.grip ?? 1,
     snow: condition?.snow ?? 0,
+    manual: Boolean(fit.manual), fragile: Boolean(fit.fragile),
+    damage: fit.damage?.amount ?? 0, bend: fit.damage?.bend ?? 0,
+    // Front, rear, left and right.
+    dents: [...(fit.damage?.dents ?? [0, 0, 0, 0])],
     defaultSurface: condition?.snow ? 'snow' : stage.surface?.toLowerCase() || 'asphalt',
     track: car.track || 1.5, frontAxle: -(car.frontZ ?? -((car.wheelbase || 2.52) * .5)),
     wheelbase: car.wheelbase || setup.wheelbase || 2.52,
@@ -123,7 +129,7 @@ export function resetVehicle(state, route, distance = 0, mass = 1250) {
   return state;
 }
 
-function transmission(state, throttle, brake, dt) {
+function transmission(state, throttle, brake, shift, dt) {
   const setup = state.setup;
   state.shiftTimer = Math.max(0, state.shiftTimer - dt);
   state.shiftLock = Math.max(0, state.shiftLock - dt);
@@ -147,7 +153,16 @@ function transmission(state, throttle, brake, dt) {
   let ratio = reverse ? 3.35 : setup.gears[state.gear - 1];
   let coupledRPM = wheelRPM * ratio * setup.final;
 
-  if (!reverse && state.shiftLock === 0) {
+  if (!reverse && state.manual) {
+    const next = clamp(state.gear + shift, 1, setup.gears.length);
+    // The box refuses a lower gear that would over-rev the engine.
+    if (next !== state.gear && wheelRPM * setup.gears[next - 1] * setup.final < setup.redline * 1.03) {
+      state.gear = next;
+      state.shiftTimer = 0.075;
+    }
+    ratio = setup.gears[state.gear - 1];
+    coupledRPM = wheelRPM * ratio * setup.final;
+  } else if (!reverse && state.shiftLock === 0) {
     const shiftAt = setup.redline * (0.63 + 0.30 * powerPedal);
     const lowerRPM = wheelRPM * setup.gears[Math.max(0, state.gear - 2)] * setup.final;
     if (coupledRPM > shiftAt && (powerPedal > 0.06 || coupledRPM > setup.redline * 0.94) && state.gear < setup.gears.length) {
@@ -289,6 +304,14 @@ function resolveContacts(state, route) {
     state.yawRate = clamp(state.yawRate + (impulse * arm + scrapeImpulse * tArm) * 0.62 / state.setup.inertia, -1.55, 1.55);
     const impactSeverity = Math.min(1, impactSpeed / 13);
     state.impact = Math.max(state.impact, impactSeverity);
+    const blow = clamp((impactSpeed - 2.5) / 15, 0, 1);
+    if (blow > 0) {
+      const harm = 0.7 * blow ** 1.4;
+      state.damage = Math.min(1, state.damage + harm);
+      state.bend = clamp(state.bend + normalSide * harm, -1, 1);
+      const [front, rear, left, right] = state.dents, dent = (old, share) => Math.min(1, old + Math.max(0, share) * blow * 1.3);
+      state.dents = [dent(front, -normalLong), dent(rear, normalLong), dent(left, normalSide), dent(right, -normalSide)];
+    }
     // Transfer real physical impact shock into chassis roll and pitch rates.
     state.rollRate = clamp(state.rollRate - normalSide * impactSeverity * 1.15, -2.2, 2.2);
     state.pitchRate = clamp(state.pitchRate - normalLong * impactSeverity * 0.85, -1.8, 1.8);
@@ -571,7 +594,10 @@ function integrate(state, input, dt, car, route) {
   const frontGrip = flGrip + frGrip, rearGrip = rlGrip + rrGrip;
 
   const rack = steeringLimit(speed);
-  const demand = rack * steerInput * (.89 + .11 * steerInput * steerInput);
+  const hurt = state.fragile ? state.damage : 0;
+  // A bent arm pulls the car to one side.
+  const pull = state.fragile ? state.bend * .022 * smooth(3, 15, absSpeed) : 0;
+  const demand = rack * steerInput * (.89 + .11 * steerInput * steerInput) + pull;
   // Self-aligning pneumatic trail torque assists return-to-center and subtly loads turn-in at speed.
   const selfAlign = clamp(-state.steer * (0.45 + 0.45 * smooth(4, 24, absSpeed)) + (state.accelSide / G) * 0.18, -1, 1);
   state.steerTorque = selfAlign;
@@ -579,10 +605,10 @@ function integrate(state, input, dt, car, route) {
   const steerResponse = unwind ? 10.5 + 2.2 * smooth(5, 25, absSpeed) : 9.5 - 3.5 * smooth(6, 30, absSpeed);
   state.steer = approach(state.steer, demand, steerResponse, dt);
   const sinSteer = Math.sin(state.steer), cosSteer = Math.cos(state.steer);
-  const drive = transmission(state, throttle, brake, dt);
+  const drive = transmission(state, throttle, brake, input.shift || 0, dt);
   const launchEase = state.gear === 1 && speed >= 0 && speed < 5 ? 0.86 + 0.14 * smooth(0, 5, speed) : 1;
   const peakTorque = (car.powerKW || 200) * 1000 / (setup.peak * Math.PI / 30);
-  const driveForce = peakTorque * drive.torqueFactor * launchEase * 0.86 / state.wheelRadius;
+  const driveForce = peakTorque * drive.torqueFactor * launchEase * (0.86 - 0.24 * hurt) / state.wheelRadius;
   const motionSign = clamp(speed / 0.32, -1, 1);
   state.brakePressure = approach(state.brakePressure, drive.brake ** 1.14, drive.brake > state.brakePressure ? 12 + 9 * drive.brake : 19, dt);
   const brakeForce = state.brakePressure * weight * 1.28 * motionSign;

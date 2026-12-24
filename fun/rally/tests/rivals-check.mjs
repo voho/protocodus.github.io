@@ -6,7 +6,7 @@ const three = new URL('../../../assets/vendor/three/three.module.min.js', import
 registerHooks({ resolve: (id, context, next) => id === 'three' ? { url: three, shortCircuit: true } : next(id, context) });
 const [{ CARS }, { CONDITIONS, conditionById }, { driveCrew }, { createGhost, decodeTrace, encodeTrace, TRACE }, rivals, { driveRoute }, { createRoute, STAGES }] =
   await Promise.all(['garage', 'conditions', 'crew', 'ghost', 'rivals', 'run', 'stages'].map(name => import(`../${name}.js`)));
-const { CREWS, crewLegTime, LEGS, LEVELS, medalFor, medalTimes, newEvent, paceTime, skillFor, standings, validEvent } = rivals;
+const { CREWS, crewLegTime, LEGS, LEVELS, medalFor, medalTimes, damageBefore, newEvent, repairCar, repairSeconds, paceTime, skillFor, standings, validEvent } = rivals;
 const bases = new Map(STAGES.map(stage => [stage.id, createRoute(stage)]));
 
 for (const stage of STAGES) for (const reverse of [false, true]) for (const { id } of CONDITIONS) for (const car of CARS) {
@@ -67,14 +67,14 @@ assert.ok(validEvent(event) && !validEvent(null) && !validEvent({ ...event, time
   const { createVehicle, resetVehicle, stepVehicle } = await import('../physics.js');
   const { createRecorder, createReplay } = await import('../replay.js');
   const stage = STAGES[0], base = bases.get(stage.id);
-  const car = CARS[0], condition = conditionById('rain'), record = createRecorder();
-  const state = createVehicle(car, stage, base, condition), input = {};
+  const car = CARS[0], condition = conditionById('rain'), record = createRecorder({ manual: true, fragile: true, damage: { amount: 0.4, bend: 0.2, dents: [0.5, 0, 0, 0] } });
+  const state = createVehicle(car, stage, base, condition, record.fit), input = {};
   for (let i = 0; i < 120 * 14; i++) {
     if (i === 900) {
       record.recover(60);
       resetVehicle(state, base, 60, car.mass);
     }
-    Object.assign(input, { steer: Math.sin(i / 70) * 0.4, throttle: i % 400 < 330 ? 0.8 : 0, brake: i % 400 > 350 ? 0.7 : 0, handbrake: i % 700 > 680 ? 1 : 0 });
+    Object.assign(input, { steer: Math.sin(i / 70) * 0.4, throttle: i % 400 < 330 ? 0.8 : 0, brake: i % 400 > 350 ? 0.7 : 0, handbrake: i % 700 > 680 ? 1 : 0, shift: i === 260 || i === 420 ? 1 : i === 800 ? -1 : 0 });
     record.step(input);
     stepVehicle(state, input, 1 / 120, car, stage, base);
   }
@@ -88,8 +88,70 @@ assert.ok(validEvent(event) && !validEvent(null) && !validEvent({ ...event, time
     cuts.add(shot);
     moves += moved;
   }
-  for (const key of ['x', 'z', 'heading', 'speed', 'rpm', 'distance']) assert.equal(replay.state[key], state[key], `replayed ${key}`);
+  for (const key of ['x', 'z', 'heading', 'speed', 'rpm', 'distance', 'gear', 'damage']) assert.equal(replay.state[key], state[key], `replayed ${key}`);
   assert.equal(moves, 1);
   assert.ok(cuts.size > 1, 'the replay cuts between cameras');
 }
-console.log('Rally rivals checks passed: medals, crews, ghosts, replay and standings.');
+// Manual gears change only when asked, and never so low that the engine over-revs.
+// Hitting a wall dents that end of the car, and only a fragile car loses power.
+{
+  const { createVehicle, resetVehicle, stepVehicle } = await import('../physics.js');
+  const stage = STAGES[0], base = bases.get(stage.id), car = CARS[0], condition = conditionById('dusk');
+  const drive = (fit, seconds, shiftAt = {}) => {
+    const s = createVehicle(car, stage, base, condition, fit);
+    for (let i = 0; i < 120 * seconds; i++) stepVehicle(s, { throttle: 1, shift: shiftAt[i] || 0 }, 1 / 120, car, stage, base);
+    return s;
+  };
+  assert.equal(drive({ manual: true }, 4).gear, 1);
+  assert.equal(drive({ manual: true }, 4, { 240: 1 }).gear, 2);
+  const fast = drive({ manual: true }, 5, { 200: 1, 400: 1 });
+  stepVehicle(fast, { shift: -1 }, 1 / 120, car, stage, base);
+  stepVehicle(fast, { shift: -1 }, 1 / 120, car, stage, base);
+  assert.ok(fast.gear > 1, 'the box refuses first gear at speed');
+  const damage = { amount: 0.8, bend: 0, dents: [0, 0, 0, 0] };
+  assert.ok(drive({ fragile: true, damage }, 3).speed < drive({ damage }, 3).speed - 0.5);
+  assert.equal(drive({ damage }, 3).speed, drive({}, 3).speed);
+  const wall = base.sample(60), blocked = { ...base, obstacles: [{ x: wall.x, y: wall.y, z: wall.z, radius: 0.6 }] };
+  const hit = createVehicle(car, stage, blocked, condition);
+  resetVehicle(hit, blocked, 54, car.mass);
+  hit.speed = 15;
+  for (let i = 0; i < 60; i++) stepVehicle(hit, {}, 1 / 120, car, stage, blocked);
+  assert.ok(hit.damage > 0.2 && hit.dents[0] > 0.3 && hit.dents[0] > hit.dents[1], 'a frontal hit dents the front');
+}
+// The humps on the gravel stage throw a fast car into the air, and it lands on its wheels.
+{
+  const { createVehicle, resetVehicle, stepVehicle } = await import('../physics.js');
+  const stage = STAGES.find(({ id }) => id === 'trosky');
+  for (const reverse of [false, true]) for (const car of CARS) {
+    const route = driveRoute(bases.get(stage.id), reverse);
+    assert.ok(route.jumps.length === 3);
+    for (const { distance } of route.jumps) {
+      const s = createVehicle(car, stage, route, conditionById('day'));
+      resetVehicle(s, route, distance - 30, car.mass);
+      s.speed = 28;
+      s.gear = 3;
+      let highest = 0, thump = 0;
+      for (let i = 0; i < 300 && !(highest && !s.air); i++) {
+        stepVehicle(s, { throttle: 0.5 }, 1 / 120, car, stage, route);
+        highest = Math.max(highest, s.air);
+        thump = Math.max(thump, s.landingImpact);
+      }
+      assert.ok(highest > 0.2 && highest < 2 && thump > 0.2, `${car.id} flies at ${Math.round(distance)} m: ${highest.toFixed(2)} m`);
+      assert.ok(s.air === 0 && Math.abs(s.pitch) < 0.4 && Math.abs(s.roll) < 0.4);
+    }
+  }
+}
+// Damage follows the car to the next leg, unless it is repaired or serviced.
+{
+  const wear = { amount: 0.5, bend: 0.1, dents: [1, 0, 0, 0] };
+  const rally = { ...newEvent('lancia', 'club', 1), times: [200], damage: [wear] };
+  assert.equal(damageBefore(rally, 0), null);
+  assert.equal(damageBefore(rally, 1), wear);
+  repairCar(rally);
+  assert.equal(rally.times[0], 200 + repairSeconds(wear));
+  assert.equal(damageBefore(rally, 1), null);
+  rally.times.push(200);
+  rally.damage.push(wear);
+  assert.equal(damageBefore(rally, 2), null, 'the service park comes before the third leg');
+}
+console.log('Rally rivals checks passed: medals, crews, ghosts, replay, gears, damage and standings.');
