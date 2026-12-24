@@ -409,8 +409,8 @@ export function createSound() {
     plop() {
       if (!enabled || !context || context.currentTime - lastPlop < 0.09) return;
       lastPlop = context.currentTime;
-      noise({ duration: 0.16, gain: 0.09, filter: 1500, to: 420, attack: 0.01 });
-      tone({ freq: 210 + Math.random() * 120, to: 520, duration: 0.09, gain: 0.05, at: 0.05 });
+      noise({ duration: 0.16, gain: 0.18, filter: 1500, to: 420, attack: 0.01 });
+      tone({ freq: 210 + Math.random() * 120, to: 520, duration: 0.09, gain: 0.09, at: 0.05 });
     },
     /* A boulder: the blow, then its pieces rattling away. */
     rock() {
@@ -420,8 +420,8 @@ export function createSound() {
     },
     /* The whistle of a boulder on its way down. */
     rockFall() {
-      tone({ freq: 1250, to: 480, duration: 1.35, gain: 0.035, attack: 0.5 });
-      noise({ duration: 1.35, gain: 0.05, filter: 2600, to: 900, q: 3, type: 'bandpass', attack: 0.7 });
+      tone({ freq: 1250, to: 480, duration: 1.35, gain: 0.07, attack: 0.5 });
+      noise({ duration: 1.35, gain: 0.1, filter: 2600, to: 900, q: 3, type: 'bandpass', attack: 0.7 });
     },
     /* A wreck hitting the ground or the river bed. */
     thud(strength = 1) {
