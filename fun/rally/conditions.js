@@ -39,7 +39,7 @@ export const CONDITIONS = [
     clouds: 0.72,
     shadow: 1,
     hemisphere: [0xa9cbff, 0x8d8058, 1.0],
-    sky: 0.86,
+    sky: 0.96,
     environment: 0.6,
     exposure: 0.86,
     haze: [0.0005, 0.0009, 0.9],

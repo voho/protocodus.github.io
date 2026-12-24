@@ -81,13 +81,13 @@ function bladesPerCell(span) {
     vertex(width, 0, 0, 0.99, 1, 0.96);
     if (rank > 0.34) {
       // Foreground-only highest-density tier uses a clean 2-triangle tapered blade.
-      vertex(-width * 0.22, lean, height, 0.89 + 0.75 * pale, 1.08 + 0.16 * pale, 0.96 - 0.26 * pale);
-      vertex(width * 0.22, lean, height, 0.91 + 0.75 * pale, 1.09 + 0.16 * pale, 0.97 - 0.26 * pale);
+      vertex(-width * 0.22, lean, height, 0.94 + 0.42 * pale, 1.08 + 0.2 * pale, 1.02);
+      vertex(width * 0.22, lean, height, 0.95 + 0.42 * pale, 1.09 + 0.2 * pale, 1.03);
       index.push(base, base + 1, base + 2, base + 2, base + 1, base + 3);
     } else {
       vertex(-width * 0.66, lean * 0.28, height * 0.58, 0.7 + 0.38 * pale, 0.88, 0.75);
       vertex(width * 0.66, lean * 0.28, height * 0.58, 0.82 + 0.38 * pale, 1.04, 0.85);
-      vertex(0, lean, height, 0.89 + 0.85 * pale, 1.09 + 0.18 * pale, 0.98 - 0.3 * pale);
+      vertex(0, lean, height, 0.94 + 0.46 * pale, 1.09 + 0.22 * pale, 1.03);
       index.push(base, base + 1, base + 2, base + 2, base + 1, base + 3, base + 2, base + 3, base + 4);
       // Only a fraction of the taller stems carry a branching seed panicle.
       if (random(8) > 0.91) {
@@ -150,7 +150,7 @@ function turfPerCell(span) {
     // Little daylight reaches the foot of a closed sward.
     vertex(-width, 0, 0, 0.76, 0.78, 0.7);
     vertex(width, 0, 0, 0.78, 0.8, 0.7);
-    vertex(0, lean, height, 1.3 + 0.6 * pale, 1.36 + 0.2 * pale, 1.05 - 0.2 * pale);
+    vertex(0, lean, height, 1.22 + 0.38 * pale, 1.34 + 0.2 * pale, 1.24);
     index.push(i * 3, i * 3 + 1, i * 3 + 2);
   }
   return {
@@ -200,7 +200,7 @@ function farTuftsPerCell(span) {
       pushVert(-halfW, 0, 0, 0.96, 0.96, 0.94);
       pushVert(halfW, 0, 0, 0.97, 0.98, 0.94);
       if (golden) pushVert(0, lean, tip * 1.14, 1.38 + 0.45 * pale, 1.16 + 0.14 * pale, 0.72);
-      else pushVert(0, lean, tip, 0.96 + 0.65 * pale, 1.07 + 0.15 * pale, 0.94 - 0.24 * pale);
+      else pushVert(0, lean, tip, 0.96 + 0.4 * pale, 1.07 + 0.18 * pale, 0.98);
       index.push(base, base + 1, base + 2);
     }
   }
@@ -399,7 +399,7 @@ export function* placeGrasslandSteps(ctx) {
       rim = pavementDistance(x, z, p, route.length) - p.width * 0.5;
     const y = ground(x, z, p);
     const fence = margins.fenceDistance(x, z);
-    const clearance = Math.min(rim - 0.36, margins.clearance(x, z));
+    const clearance = Math.min(rim - 0.36 + 0.62 * smooth(0.46, 0.76, noise(x * 0.55, z * 0.55, 871)), margins.clearance(x, z));
     if (clearance <= 0 || p.offset > outerWidth + 3)
       return { y, h: -0.42, shade: 0, wooded: 0, margin: rim, fence, offset: p.offset };
     const shade = ctx.shadeAt(x, z),

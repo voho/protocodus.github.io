@@ -193,7 +193,9 @@ export function* buildGroundSteps(ctx) {
             float bankWidth=.12+field2.r*fine.g*2.6+fine.b*.45;
             swept=1.-smoothstep(bankWidth-.23,bankWidth+.28,vMargin+(fine.r-.5)*.42);
             vec3 chips=texture2D(gravelMap,vMapUv*2.14+field.rg*.12).rgb;
-            vec3 verge=mix(soil*.82,chips*1.09,.42+.51*fine.g);
+            // Weeds and grass take the shoulder back in patches.
+            swept*=1.-.85*smoothstep(.5,.68,field2.g*.6+fine.r*.4)*smoothstep(-.25,.3,vMargin);
+            vec3 verge=mix(soil*1.15,chips*1.45,.42+.51*fine.g);
             verge=mix(verge,leaves*(.68+.32*field.r),wooded*wooded);
             covered=mix(covered,verge,swept);
           }
@@ -456,6 +458,8 @@ const tarmacCourse = `
   // crack cannot repeat uninterrupted as a road marking.
   float age=smoothstep(.41,.72,macro.g*.6+fine.r*.27+job.r*.18);
   float fissure=0.;
+  // Without a kerb to hold it the outer half metre crazes first.
+  age=max(age,.95*(1.-smoothstep(.35,1.25,vRoadData.x-abs(m.x)+(macro.g-.5)*1.1)));
   if(repair < .99 && age > .001){
     vec2 damagedUv=vec2(m.x*.31+macro.r*.67+job.r,m.y*.29+macro.b*.38);
     vec3 fractures=texture2D(wornMap,damagedUv).rgb;
@@ -614,6 +618,11 @@ uniform float surfaceRange, uWindTime, mirror, uRain; uniform sampler2D wornMap,
           baseUv = baseUv + _vRay.xy * ((_h0 + _h1) * 0.5 * _pAmt);
         }` : ''}
         ${loose ? gravelCourse : tarmacCourse}
+        // The lip has broken away in bites, down to the bed the verge carries under it.
+        vec3 broken=texture2D(roadMixMap,vec2(m.y*.057+.13,m.x*.031+.4)).rgb;
+        float bite=.34*smoothstep(.44,.74,ragged.g)+.30*smoothstep(.42,.7,broken.g)+.16*smoothstep(.35,.75,fine.g)+.5*(grain.g-.12)-.03;
+        if(into<bite) discard;
+        ${loose ? '' : 'pavement*=1.-.45*(1.-smoothstep(.0,.07,into-bite));'}
         // Rain runs along the wheel tracks and stands in the hollows.
         float water=max(vWet,uWet*(.62+.62*(macro.g-.3)+.22*track+.16*smoothstep(1.4,.2,into)));
         ${loose ? 'water=max(water*.8,hole*(.55*vWet+uWet*1.1));' : ''}
@@ -693,8 +702,10 @@ uniform float surfaceRange, uWindTime, mirror, uRain; uniform sampler2D wornMap,
           [(h, d) => sign * (h + edge(d) + 1.2), 1, 0.025],
           [(h, d) => sign * (h + edge(d) + 0.55), 1, 0.028],
           [(h, d) => sign * (h + edge(d)), 1, 0.03],
-          [(h) => sign * (h + 0.12), 1, 0.038],
-          [(h) => sign * (h - 0.09), 1, 0.042],
+          [(h) => sign * (h + 0.12), 1, 0.034],
+          [(h) => sign * (h - 0.2), 1, 0.022],
+          // The bed that shows where the lip of the road has broken off.
+          [(h) => sign * (h - 1), 1, 0.004],
         ].sort((u, v) => u[0](3, 0) - v[0](3, 0)),
         1.3,
         'verge',

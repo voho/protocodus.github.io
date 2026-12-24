@@ -437,11 +437,12 @@ void main() {
   vec3 hdr = sceneCol + texture2D(tGlow, vUv).rgb;
   vec3 mapped = acesFilmic(hdr * uExposure);
 
-  // Gentle micro-contrast S-curve and subtle warm-highlight / cool-shadow split tone
-  mapped = mix(mapped, mapped * mapped * (3.0 - 2.0 * mapped), 0.22);
+  // Gentle micro-contrast S-curve and subtle warm-highlight / cool-shadow split
+  // tone. The per-channel film curve above adds colour of its own, so take some back.
+  mapped = mix(mapped, mapped * mapped * (3.0 - 2.0 * mapped), 0.14);
   float luma = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
-  mapped = mix(vec3(luma), mapped, 1.12);
-  vec3 splitTint = mix(vec3(0.965, 0.992, 1.040), vec3(1.035, 1.000, 0.950), smoothstep(0.18, 0.82, luma));
+  mapped = mix(vec3(luma), mapped, 0.9);
+  vec3 splitTint = mix(vec3(0.98, 0.995, 1.020), vec3(1.015, 1.000, 0.980), smoothstep(0.18, 0.82, luma));
   mapped = clamp(mapped * splitTint, 0.0, 1.0);
 
   // Subtle optical lens vignette

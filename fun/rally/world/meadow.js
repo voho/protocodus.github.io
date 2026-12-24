@@ -8,16 +8,18 @@ export function meadowMoisture(x, z) {
   return smooth(-1.65, 1.65, -pastureRelief(x, z) + (small - 0.5) * 0.87);
 }
 
-const hay = new THREE.Color(0xb19e70);
-const warmClover = new THREE.Color(0x8a8c55);
-const turf = new THREE.Color(0x78874f);
-const damp = new THREE.Color(0x5e7842);
-const regrowth = new THREE.Color(0x8c9c45);
-const sedge = new THREE.Color(0x4f673c);
-const sorrel = new THREE.Color(0xa3894f);
+// Pigments sit close to the measured foliage patch of a colour chart, #576c43:
+// sunlit turf is an olive green of modest saturation, never lime.
+const hay = new THREE.Color(0xa39a75);
+const warmClover = new THREE.Color(0x838866);
+const turf = new THREE.Color(0x6f7f55);
+const damp = new THREE.Color(0x5c714b);
+const regrowth = new THREE.Color(0x7f8f58);
+const sedge = new THREE.Color(0x4f6243);
+const sorrel = new THREE.Color(0x9a8862);
 const earth = new THREE.Color(0x76593f);
 
-const crops = { [WHEAT]: new THREE.Color(0xcdb073), [MUSTARD]: new THREE.Color(0xada13e), [PLOUGHED]: new THREE.Color(0x6f523a) };
+const crops = { [WHEAT]: new THREE.Color(0xc6b182), [MUSTARD]: new THREE.Color(0xaba250), [PLOUGHED]: new THREE.Color(0x6f523a) };
 
 // Linear diffuse albedo shared by the terrain material and the base of every
 // blade. Lighting and canopy shade are applied by their respective materials.
