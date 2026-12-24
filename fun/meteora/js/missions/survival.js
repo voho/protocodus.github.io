@@ -111,13 +111,13 @@ export const SURVIVAL = defineMission({
           }
         })(), 'brood');
         if (boss === BOSSES.storm) {
-          w.storm = createStorm();
+          w.storm = createStorm(); e.mast = true;
           onDeath(m, e, () => { w.storm = null; });
         }
       }
       const kinds = [tenth && boss.text, ace && 'an ace', swarm && 'a Mite swarm', elites && `${elites} elite${elites > 1 ? 's' : ''}`].filter(Boolean);
       const kind = kinds.length ? (kinds.length === 1 && ace ? 'led by an ace' : kinds.length === 1 && swarm ? 'Mite swarm' : kinds.join(', ')) : null;
-      w.events.push({ type: 'wave', n: w.wave, count: w.entities.filter(e => e.team === 1 && e.alive).length, kind });
+      w.events.push({ type: 'wave', n: w.wave, count: w.entities.filter(e => e.team === 1 && e.alive).length, kind, pos: points[0], lead: tenth ? 'boss' : ace ? 'ace' : null });
       const contract = offerContract(m, w.wave, lastContract);
       if (contract) { lastContract = contract.key; m.objective(contract.id, contract.text, { bonus: true }); if (contract.until) m.timer(contract.id, 'Contract', contract.until - w.time); }
       let open = !!contract;

@@ -317,7 +317,8 @@ tighter timers, more guns finished on the Mother, older seeds.
   comes down it, so break when it stops moving. From the sixth wave on the
   Harrow grow faster than your upgrades do: every run ends. The corvette of
   every tenth wave is a Warden, a Broodwarden that hatches Mites, or a
-  Stormwarden with lightning around it.
+  Stormwarden with lightning around it. A horn sounds from where each wave
+  arrives, deeper for a corvette.
 - **Contracts** (`js/contracts.js`) come with most waves: clear it in time,
   without losing hull, with guns only, with style, or the marked ship first; keep
   a stray Skiff alive as it crosses, or reach a drifting cache in time.

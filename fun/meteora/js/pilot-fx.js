@@ -8,6 +8,7 @@ import { LIFE, SALVAGE } from './salvage.js';
 import { LANCE } from './lancer.js';
 import { STORM } from './storm.js';
 import { VORTEX } from './vortex.js';
+import { qRotate } from './vec.js';
 
 const ARC_LIFE = 0.28, JOINTS = 9;
 
@@ -147,7 +148,9 @@ export function createPilotFx(glow) {
         const a = arcs[i];
         a.age += dt;
         if (a.age > ARC_LIFE) { arcs.splice(i, 1); continue; }
-        lightning(a.from, a.to, 1 - a.age / ARC_LIFE);
+        // One that leaves the player's own hull starts next to the camera.
+        const own = Math.hypot(...a.from.map((c, k) => c - world.player.ship.pos[k])) < 60;
+        lightning(a.from, a.to, 1 - a.age / ARC_LIFE, own ? 0.35 : 1);
       }
       // A backdraft: a shell of burning streaks, thin where the pilot looks through it.
       for (let i = fires.length - 1; i >= 0; i--) {
@@ -162,6 +165,14 @@ export function createPilotFx(glow) {
       }
       for (const v of world.vortices) whirl(v, world.time);
       if (world.storm) storm(world, dt);
+      // What feeds on the storm: the cloud keeps running down its mast, until it is stunned.
+      for (const e of world.larges) {
+        if (!e.mast || !e.alive || e.frozen || e.folding) continue;
+        const t = (world.time * 0.9 + e.id * 0.37) % 1, k = t < 0.3 ? 1 - t / 0.3 : 0;
+        const up = qRotate([0, 0, 0], e.ship.q, [0, 1, 0]), top = e.ship.pos.map((c, i) => c + up[i] * e.radius * 0.5);
+        glow.add(top[0], top[1], top[2], 16 + 30 * k, 0.45, 0.5, 1, 0.8 + 2 * k);
+        if (k) lightning(top.map((c, i) => c + up[i] * 1400 + (i === 1 ? 0 : 260 * Math.sin(Math.floor(world.time * 0.9) * 2.4 + i))), top, k * 0.7, 3);
+      }
       const p = world.player, lit = p?.alive && p.lantern.left > 0;
       lamp += ((lit ? Math.min(1, p.lantern.left / 0.5) : 0) - lamp) * Math.min(1, dt * 8);
       if (!at) return;
