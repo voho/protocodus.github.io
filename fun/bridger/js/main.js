@@ -894,6 +894,10 @@ function stepTest(dt) {
     n.wet = true;
     if (n.vy < -2) { sound.plop(); if (!reducedMotion.matches) effects.dip(n.x, mission.water, -n.vy); }
   }
+  if (sim.waterEntry && !reducedMotion.matches && Math.random() < dt * 26 * Math.exp(-(sim.time - sim.waterEntry.time) / 3)) {
+    const { first, rest } = sim.car.bodies[Math.floor(Math.random() * sim.car.bodies.length)], n = sim.nodes[first + Math.floor(Math.random() * rest.length)];
+    if (n.y < mission.water - 0.3) effects.bubble(n.x, n.y, mission.water);
+  }
   showStrain();
   if (sim.car.state !== 'crossed') {
     sound.engine(sim.car.state === 'driving' && !document.hidden, sim.car, vehiclePan());
@@ -1017,7 +1021,7 @@ function finishTest(result) {
         ? `The ${name} hit an obstacle. Check for low beams or fallen pieces in its path.`
         : roadGaps.length ? 'The road has a gap. Drag along the dashed deck line to restore the missing road.'
         : !built() ? `The road can't hold the ${name} on its own. Draw beams from the red bolts to support it.`
-        : 'The bridge gave way. Press Replay to watch the first beam break slowly, or Fix it to brace it with triangles.', true, 4600);
+        : 'The bridge gave way. Replay shows the first break slowly.', true, 4600);
     }, 900);
   }
 }

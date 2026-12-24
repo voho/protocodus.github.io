@@ -67,6 +67,11 @@ export function createEffects() {
       }
       cloud('mist', x, y + 0.1, 2, 0.7, 0.3, 0.8, 0.4);
     },
+    /* Air leaving a sunken vehicle. A bubble ends at the surface. */
+    bubble(x, y, surface) {
+      const vy = rand(0.7, 1.5);
+      add({ type: 'bubble', x: x + rand(-0.2, 0.2), y, vx: rand(-0.12, 0.12), vy, size: rand(0.04, 0.13), life: Math.min(4, (surface - y) / vy) });
+    },
     /* A boulder bursting where it landed. */
     rock(x, y) {
       for (let i = 0; i < 18; i++) add({
@@ -122,6 +127,13 @@ export function drawEffects(ctx, view, list, behind) {
       const r = p.size * view.scale;
       ctx.globalAlpha = p.alpha * Math.min(1, p.age * 9) * left;
       ctx.save(); ctx.translate(x, y); ctx.rotate(p.angle); ctx.drawImage(puff(p.kind), -r, -r, 2 * r, 2 * r); ctx.restore();
+      continue;
+    }
+    if (p.type === 'bubble') {
+      const r = Math.max(1.2, p.size * view.scale), wobble = Math.sin(p.age * 7 + p.x * 9) * r * 0.5;
+      ctx.globalAlpha = 0.75;
+      ctx.strokeStyle = '#eafaf8'; ctx.lineWidth = Math.max(0.8, r * 0.25);
+      ctx.beginPath(); ctx.arc(x + wobble, y, r, 0, 7); ctx.stroke();
       continue;
     }
     ctx.globalAlpha = Math.min(1, left * 3);
