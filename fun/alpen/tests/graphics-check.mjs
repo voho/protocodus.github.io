@@ -816,7 +816,7 @@ for (let i = 0; i < 240; i++) retro.updateEffects(1 / 60, false);
 
 // Pool capacity must not become submitted work when only a few grains live.
 const wind = new THREE.Vector3();
-const spray = createSpray(THREE);
+const spray = createSpray(TestTHREE);
 const sprayGeo = spray.points.geometry;
 assert.equal(spray.points.visible, false);
 spray.burst(new THREE.Vector3(), 1, 0, 12, 0.6);

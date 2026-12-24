@@ -54,6 +54,9 @@ export const SHEEN = {
   f0: 0.018,
   roughFresh: 0.68,
   roughIce: 0.30,
+  // Snow that melted and froze again: as near a mirror as a slope gets
+  roughGlaze: 0.17,
+  envGlaze: 0.95,
   sunGain: 0.65,
   envFresh: 0.14,
   envIce: 0.48,
@@ -188,6 +191,17 @@ const VERT_VIEW = `
    It is written to keep every operand small enough that `mediump` is honest,
    because half the devices that will run this declare exactly that. */
 export const SKY_GLSL = `
+/* THE LIGHT ROUND THE SUN. Low down, its light comes through so much air that
+   a whole quarter of the sky is warm with it. High up there is little to
+   catch it: a small white blaze and a faint brightening round that. The wide
+   warm one, laid over the blue of a midday sky, only made grey of it. */
+vec3 n64Aureole(float lobe, float sunUp, vec3 glow) {
+  float low = pow(lobe, 7.0) * 0.85 + pow(lobe, 2.0) * 0.14;
+  float high = pow(lobe, 3.0) * 0.08 + pow(lobe, 14.0) * 0.26
+    + pow(lobe, 90.0) * 0.50 + pow(lobe, 700.0) * 1.1;
+  vec3 white = dot(glow, vec3(0.30, 0.55, 0.15)) * vec3(1.02, 1.0, 0.98);
+  return mix(glow * low, mix(glow, white, 0.75) * high, smoothstep(0.30, 0.46, sunUp));
+}
 float n64Hash(vec2 p) {
   // The field wraps at 64 cells, which is both a tiling that nobody will find
   // in a sky and the thing that keeps every operand below in single or double
@@ -355,7 +369,7 @@ vec3 n64SkyReflect(vec3 dir) {
     smoothstep(0.10, 0.52, up)
   );
   float lobe = max(0.0, dot(dir, uSunDir));
-  c += uSkyGlow * (pow(lobe, 7.0) * 0.85 + pow(lobe, 2.0) * 0.14)
+  c += n64Aureole(lobe, uSunDir.y, uSkyGlow)
     * uGlowStrength * (1.0 - smoothstep(0.1, 0.75, up) * 0.55);
   return c;
 }`;
@@ -460,13 +474,25 @@ const FRAG_SHEEN_GRADIENTS = `
     float n64GDist = length(vN64View);
     vec2 n64GOffset = (vN64View * mat3(viewMatrix)).xz;
     vec2 n64GPos = mod(uCamWrap + n64GOffset, 64.0);
-    vec2 n64CrystalUV = n64GPos * 32.0;
+    vec2 n64CrystalUV = n64GPos * 64.0;
     // Differentiate the continuous offset, not its wrapped address. A quad
-    // crossing 64 m otherwise sees a jump of 2048 cells and erases its glints.
+    // crossing 64 m otherwise sees a jump of 4096 cells and erases its glints.
     // Rotation already preserves length; no normalize-and-rescale is needed.
-    vec2 n64CrystalLinear = n64GOffset * 32.0;
-    float n64Footprint = max(length(dFdx(n64CrystalLinear)), length(dFdy(n64CrystalLinear)));
+    vec2 n64CrystalLinear = n64GOffset * 64.0;
+    vec2 n64CrystalDx = dFdx(n64CrystalLinear);
+    vec2 n64CrystalDy = dFdy(n64CrystalLinear);
+    float n64CrystalArea = n64CrystalDx.x * n64CrystalDy.y - n64CrystalDx.y * n64CrystalDy.x;
 `;
+
+/* Snow that has been lit as a whole (snowpack.js) brings the answer with it:
+   how bright this point is under this sun, and under the open sky, against
+   flat snow. Light that had to go through snow to get here has lost its red. */
+const FRAG_PACK = `
+    #ifdef N64_SNOWPACK
+      reflectedLight.directDiffuse *= n64PackLit
+        * mix(vec3(0.80, 0.93, 1.12), vec3(1.0), smoothstep(0.25, 0.95, n64PackLit));
+      reflectedLight.indirectDiffuse *= n64PackSky;
+    #endif`;
 
 const FRAG_SHEEN = `
     float n64Snow = smoothstep(${asFloat(SNOW_LO)}, ${asFloat(SNOW_HI)}, n64Alb)
@@ -477,23 +503,34 @@ const FRAG_SHEEN = `
     // (No back-ticks in here: this comment is inside a template literal.)
     if (n64Snow > 0.002) {
       vec3 n64V = normalize(-vN64View);
+      // What mirrors: the ground itself, and on the snowpack its ripples too
+      vec3 n64Gloss = normal;
+      #ifdef N64_SNOWPACK
+        n64Gloss = normalize(normal - mat3(viewMatrix) * vec3(n64PackTilt.x, 0.0, n64PackTilt.y));
+      #endif
       // Keep Fresnel's pow(1 - dot, 5) in its defined, nonnegative domain
       // when normalization rounds a dot product slightly above one.
-      float n64NoV = clamp(dot(normal, n64V), 0.04, 1.0);
+      float n64NoV = clamp(dot(n64Gloss, n64V), 0.04, 1.0);
       float n64NoL = n64Lit;
       vec3 n64HalfSum = uSunView + n64V;
       vec3 n64H = n64HalfSum * inversesqrt(max(dot(n64HalfSum, n64HalfSum), 1e-6));
-      float n64NoH = clamp(dot(normal, n64H), 0.0, 1.0);
+      float n64NoH = clamp(dot(n64Gloss, n64H), 0.0, 1.0);
       float n64VoH = clamp(dot(n64V, n64H), 0.0, 1.0);
 
       // The snowpack field controls roughness, then weather and distance push
       // it back towards powder. This is the reflection LOD: no sharp lobe is
       // allowed to survive into a footprint too small to resolve it.
-      float n64Smooth = clamp(vN64Ice, 0.0, 1.0);
-      n64Smooth *= 1.0 - uSnowFresh * 0.72;
-      n64Smooth *= 1.0 - smoothstep(90.0, 180.0, n64GDist);
-      float n64Rough = mix(${asFloat(SHEEN.roughFresh)},
-        ${asFloat(SHEEN.roughIce)}, n64Smooth);
+      #ifdef N64_SNOWPACK
+        float n64Smooth = n64PackGloss * (1.0 - 0.6 * smoothstep(90.0, 240.0, n64GDist));
+        float n64Rough = mix(${asFloat(SHEEN.roughFresh)}, ${asFloat(SHEEN.roughGlaze)}, n64Smooth);
+        float n64Hoar = n64PackHoar;
+      #else
+        float n64Smooth = clamp(vN64Ice, 0.0, 1.0);
+        n64Smooth *= 1.0 - uSnowFresh * 0.72;
+        n64Smooth *= 1.0 - smoothstep(90.0, 180.0, n64GDist);
+        float n64Rough = mix(${asFloat(SHEEN.roughFresh)}, ${asFloat(SHEEN.roughIce)}, n64Smooth);
+        float n64Hoar = 0.6;
+      #endif
 
       // GGX/Trowbridge-Reitz distribution with Schlick-Smith visibility and
       // Schlick Fresnel. Continuous normals plus analytic filtering keep this
@@ -583,52 +620,66 @@ const FRAG_SHEEN = `
          discrete facets at this distance, a few of which happen to mirror
          the sun straight at you and outshine everything around them.
 
-         Stochastic screen-space glints were rejected here once for aliasing,
-         and that judgement stands — so these are not stochastic. The world
-         is tiled into three-centimetre cells anchored to the ground, wrapped
-         at 64 m to keep every hash operand honest on a mediump GPU. The
-         wrap needs help: n64Hash re-wraps its input at 64 internally, which
-         on cell indices would tile the crystal field every 64 cells — two
-         metres, close enough to repeat visibly. Each two-metre tile
-         therefore salts its cells with its own pseudo-random offset, which
-         restores the full 64-metre period at the cost of two hashes, and a
-         64-metre repeat is one sparkle genuinely has no structure to
-         expose. A fixed few per
-         cent of cells are crystals; each holds one fixed, randomly-canted
-         facet, and lights up only while the half-vector sweeps across it —
-         which is precisely the on/off twinkle a moving camera sees on real
-         snow, produced by geometry rather than by a random number per frame.
-         Distance fades them out well before a cell approaches the pixel
-         grid, fresh storm snow buries them, and the recovered shadow term
-         keeps them out of cast shade. */
-      if (n64GDist < 32.0 && n64Lit > 0.015) {
-        float n64Crystal = 1.0 - smoothstep(0.18, 0.48, length(fract(n64CrystalUV) - 0.5));
-        n64Crystal *= 1.0 - smoothstep(0.35, 1.0, n64Footprint);
-        vec2 n64GCell = floor(n64CrystalUV);
-        vec2 n64GTile = floor(n64GCell / 64.0);
-        n64GCell += floor(vec2(n64Hash(n64GTile), n64Hash(n64GTile.yx + 3.0)) * 64.0);
-        if (n64Hash(n64GCell) > 0.958) {
-          vec3 n64GJit = vec3(n64Hash(n64GCell + 7.0) - 0.5,
-            n64Hash(n64GCell + 13.0) - 0.5,
-            n64Hash(n64GCell + 29.0) - 0.5);
-          vec3 n64VJit = mat3(viewMatrix) * n64GJit;
-          vec3 n64GN = normalize(normal + n64VJit * 0.65);
-          float n64Spark = pow(max(dot(n64GN, n64H), 0.0), 52.0);
-          float n64GFade = (1.0 - smoothstep(10.0, 32.0, n64GDist))
-            * n64Crystal * n64Open * (1.0 - uSnowFresh * 0.70);
-          n64Add += n64Sun * (n64Spark * n64GFade * 1.6);
+         They are not drawn at random. The ground is tiled into cells, each
+         holding one crystal with a place and a tilt of its own, and it
+         flashes while the half-vector sweeps across that tilt, which is
+         precisely the on and off a moving eye sees on real snow. A cell is
+         always about five pixels: one and a half centimetres beside the
+         board, and twice the size each time the distance asks for it, the
+         two sizes either side of the right one faded across each other. So
+         they neither crowd into shimmer far out nor thin to nothing, and a
+         whole sunlit slope glitters the way one does. (The cells are counted
+         from a camera wrapped at 64 m, a whole number of every size, so the
+         hashes stay honest at any depth of run.)
+
+         Powder is all facets, slab has some, glare ice none. A few split the
+         light, as frost on a cold morning does. */
+      if (n64GDist < 90.0 && n64Lit > 0.015 && n64Hoar > 0.01 && abs(n64CrystalArea) > 1e-7) {
+        vec3 n64HW = (n64H - normal) * mat3(viewMatrix);
+        float n64Octave = max(0.0, 0.5 * log2(abs(n64CrystalArea) * 24.0));
+        float n64Between = fract(n64Octave);
+        vec3 n64Flash = vec3(0.0);
+        for (int i = 0; i < 2; i++) {
+          float n64Size = exp2(floor(n64Octave) + float(i));
+          vec2 n64At = n64CrystalUV / n64Size;
+          vec2 n64GCell = floor(n64At);
+          // n64Hash repeats every 64; salted by the block they are in, they do not
+          vec2 n64GTile = floor(n64GCell / 64.0);
+          n64GCell += floor(vec2(n64Hash(n64GTile), n64Hash(n64GTile.yx + 3.0)) * 64.0) + n64Size;
+          vec2 n64Tilt = vec2(n64Hash(n64GCell + 7.0), n64Hash(n64GCell + 13.0)) - 0.5;
+          float n64Reach = mix(0.05, 0.17, n64Hoar);
+          float n64Aim = 1.0 - length(n64Tilt * 1.7 - n64HW.xz) / n64Reach;
+          if (n64Aim > 0.0) {
+            // A point of light is round to the eye however the ground lies,
+            // so its distance is taken in pixels
+            vec2 n64Off = (n64At - floor(n64At) - 0.5 - 0.5 * n64Tilt.yx) * n64Size;
+            vec2 n64Px = vec2(n64Off.x * n64CrystalDy.y - n64Off.y * n64CrystalDy.x,
+              n64Off.y * n64CrystalDx.x - n64Off.x * n64CrystalDx.y) / n64CrystalArea;
+            float n64Facet = exp(-dot(n64Px, n64Px) * 1.3);
+            float n64Hue = n64Hash(n64GCell + 29.0);
+            vec3 n64Split = mix(vec3(1.0),
+              clamp(abs(fract(n64Hue * 7.0 + vec3(0.0, 0.67, 0.33)) * 6.0 - 3.0) - 1.0, 0.0, 1.0),
+              0.55 * step(0.6, n64Hue));
+            n64Flash += n64Split * (n64Aim * n64Facet * (i == 0 ? 1.0 - n64Between : n64Between));
+          }
         }
+        n64Add += n64Sun * n64Flash * (n64Open * n64Lit * 2.4 * (1.0 - smoothstep(45.0, 90.0, n64GDist)));
       }
 
       float n64Fenv = ${asFloat(SHEEN.f0)}
         + (1.0 - ${asFloat(SHEEN.f0)}) * pow(1.0 - n64NoV, 5.0);
-      vec3 n64R = normalize(reflect(-n64V, normal) * mat3(viewMatrix));
+      vec3 n64R = normalize(reflect(-n64V, n64Gloss) * mat3(viewMatrix));
       vec3 n64Env = n64SkyReflect(n64R);
       // A rough reflection sees the average dome rather than a sharp patch.
       n64Env = mix(uSkyMid, n64Env, mix(0.42, 0.92, n64Smooth));
       vec3 n64Body = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse;
+      #ifdef N64_SNOWPACK
+        float n64EnvMost = ${asFloat(SHEEN.envGlaze)};
+      #else
+        float n64EnvMost = ${asFloat(SHEEN.envIce)};
+      #endif
       n64Add += (n64Env - n64Body) * (n64Fenv
-        * mix(${asFloat(SHEEN.envFresh)}, ${asFloat(SHEEN.envIce)}, n64Smooth));
+        * mix(${asFloat(SHEEN.envFresh)}, n64EnvMost, n64Smooth));
 
       reflectedLight.directDiffuse += n64Add * n64Snow;
     }`;
@@ -832,6 +883,7 @@ function lightPatch(sheen) {
   return FRAG_SUN
     + (sheen ? FRAG_RECOVER : '')
     + (sheen ? FRAG_SHADE_TINT : '')
+    + (sheen ? FRAG_PACK : '')
     + (sheen ? FRAG_SHEEN : '')
     + FRAG_SUN_END;
 }

@@ -175,7 +175,7 @@ try {
   assert(start >= 0 && end > start, 'use the actual displayed yaw interpolation');
   const interpolate = new Function('rider', 'trueYaw', 'stepFromYaw', 'stepAlpha', 'TAU', main.slice(start, end));
   const camera = new THREE.PerspectiveCamera(65, 16 / 9, .1, 1000), wind = new THREE.Vector3();
-  const plume = createSpray(THREE), geometry = plume.points.geometry;
+  const plume = createSpray({ ...THREE, TextureLoader: class { load() { return new THREE.Texture(); } } }), geometry = plume.points.geometry;
   const plumeSide = (state, rider, right) => {
     plume.clear();
     // Repeated normal sections reduce the emitter's random fan variance;

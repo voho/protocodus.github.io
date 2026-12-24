@@ -138,8 +138,8 @@ repository root:
     blender --background --factory-startup \
         --python fun/alpen/tools/blender/trees.py -- --out fun/alpen/assets
 
-(The sprigs are rendered with EEVEE, so this needs a GPU — it will not run
-inside a sandbox that hides Metal.)
+It renders with Cycles on the CPU, so it builds without a GPU, with Blender
+or with its module from PyPI (`pip install bpy`).
 
 Four species, as they grow above 1500 m: **Norway spruce** (*Picea abies*,
 the narrow subalpine spire with hanging curtains of shoots), **silver fir**
@@ -162,20 +162,19 @@ swept at its foot by snow creep, with a gentle wobble above. Tops vary too:
 a leader, a dead spike above the living crown, a forked second leader, or a
 new top turned up out of a side branch where the old one broke.
 
-`tools/blender/sprigs.py` models each species' foliage needle by needle —
-spiralled spruce shoots, two-ranked fir sprays, pine fascicles of five,
-larch twigs with their spur stubs and cones — adds a snow mantle (flattened
-metaballs) for the evergreens and hoar frost for the larch, and photographs
-them straight down onto black: two sprigs per species in the top half of
-the atlas, their snow twins half an atlas below, and three bark strips
-(spruce/fir from the old bough atlas, stone pine and larch from the two bark
-photographs) left of u = 0.116, where `spruceMat` starts keying black.
+`tools/blender/sprigs.py` models each species' foliage needle by needle and a
+whole metre of branch at a time — an axis, its side shoots and theirs, some
+twenty thousand needles — because a card carries a bough, not a twig. Two
+pictures per species, for the ways the cards hang (lying, and hanging or
+upright), rendered straight down under a plain white sky so that the depth
+inside a bough is in the picture and the direction of a light is not, with
+their snow-loaded twins half an atlas below and three bark strips left of
+u = 0.116, where `spruceMat` starts keying black.
 
 Each tree is a trunk with buttress roots running on under the snow line,
-the lowest branch stubs, and 300–550 cards: boughs drawn as skirts sloping
-down off the trunk (split in two on long boughs so the sprig is never
-stretched to a frond), curtains facing out of the crown, brush rosettes on
-the pines. Occlusion is baked in Blender by casting rays through the
+the lowest branch stubs, and its boughs, each a card folded along its axis
+and bent down under its load, with curtains facing out of the crown on the
+spruces and upturned brushes on the pines. Occlusion is baked in Blender by casting rays through the
 finished tree and exported as the custom attribute `_AO`; `_OWN` is the
 `surfaceOwn` contract (needles 1, snow 0, bark 0.35); normals are canopy
 normals. `props.js#alpineTreeGeometry` turns a node into pool geometry.
@@ -328,7 +327,8 @@ snow). The grown stand-ins draw until the file loads, and if it fails.
 
 Written by `tools/blender/backdrop.py`, with its two maps
 (`textures/backdrop/alps-shape.webp`, `alps-cover.webp`); nothing is
-rendered, so it builds anywhere:
+rendered, so it builds anywhere, with Blender or with its module from PyPI
+(`pip install bpy numba scipy`), in about a quarter of an hour:
 
     blender --background --factory-startup \
         --python fun/alpen/tools/blender/backdrop.py -- --out fun/alpen/assets
@@ -342,7 +342,13 @@ a forested rock bar across the valley mouth seven kilometres out (it keeps
 the valley floor from opening a pale plain in the middle of the view),
 and four landmarks no noise draws: a leaning horn
 (4350 m, 15 km, 17° left of the fall line), a row of granite needles, a
-glaciated dome (4470 m, 23 km) and a north face off to the right. It is
+glaciated dome (4470 m, 23 km) and a north face off to the right. That is
+the plan; `tools/blender/erosion.py` then runs water over it on three nested
+grids, 32 m to 8 m a cell: streams cut by the land they drain, what stands too
+steep falls, and the named peaks are held to their shape. So the ridges,
+spurs and couloirs join up, and the cover follows from them — snow in the
+hollows and on the ledges, rock on the ribs, forest cut by the gullies that
+carry avalanches, a stream and fields on the valley floors. It is
 sampled on a log-polar grid round the eye (3072 bearings × 480 distances,
 2.4–48 km), every point slid along its line of sight from the eye to a drawn
 radius between 1650 and 2800 m (which the eye cannot see), and decimated by

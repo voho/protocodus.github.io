@@ -130,6 +130,7 @@
 import { SNOW, STREAKS, SKY, RENDER } from './config.js';
 import { heightAt, gradeAt } from './terrain.js';
 import { HUT_LIGHT_GLSL, FOG_CURVE_GLSL } from './shading.js';
+import { createPowder } from './powder.js';
 
 /* ==========================================================================
    The numbers this file owns
@@ -495,7 +496,7 @@ const VERT = `
     float keep = (1.0 - kG) * (1.0 - kL) * (1.0 - fogMix);
     vec3 addCol = mix(mix(vec3(kG), uLampColor, kL) + hut * 0.3183, uFog, fogMix);
     vSunCol = c0 * (litGain * keep);
-    vConstCol = c0 * ((1.0 - 0.5 * litGain) * keep) + addCol;
+    vConstCol = c0 * ((1.0 - 0.4 * litGain) * keep) + addCol;
   }
 `;
 
@@ -1128,6 +1129,8 @@ export function createSpray(THREE, shading) {
   const cloud = pointCloud(THREE, n, shading);
   const { position, size, alpha, streak, seed, tint, geo } = cloud;
   const uniforms = cloud.points.material.uniforms;
+  // The dust the grains are thrown in: it lives in the same anchored frame.
+  const powder = createPowder(THREE, uniforms);
   // Ring slots stay stable for emitters; a compact index submits only live
   // grains, preserving their existing blending order without moving records.
   const liveIndices = new Uint16Array(n);
@@ -1198,6 +1201,18 @@ export function createSpray(THREE, shading) {
      powder hangs. `dir` is where the board is throwing it. */
   function burst(pos, dirX, dirZ, count, power) {
     const p = Math.min(1, power);
+    for (let k = poisson(count * power * 0.17, 14); k > 0; k--) {
+      const a = Math.random() * Math.PI * 2;
+      const out = Math.random() * (1.2 + power * 1.8);
+      powder.throwPuff(
+        pos.x - anchor.x + (Math.random() - 0.5) * 0.9, pos.y - anchor.y + 0.1, pos.z - anchor.z + (Math.random() - 0.5) * 0.9,
+        dirX * power * (0.6 + Math.random()) + Math.cos(a) * out,
+        (0.8 + Math.random() * 2.2) * (0.8 + power * 0.9),
+        dirZ * power * (0.6 + Math.random()) + Math.sin(a) * out,
+        0.8 + Math.random() * 0.9, (0.22 + Math.random() * 0.26) * (0.7 + p * 0.5), 1.3 + Math.random() * 1.3,
+        0.45 + p * 0.35,
+      );
+    }
     for (let k = 0; k < count; k++) {
       const i = head;
       head = (head + 1) % n;
@@ -1377,16 +1392,13 @@ export function createSpray(THREE, shading) {
          breaking up on the way. It has to be light enough to hang — hence the
          high `fine`, which is what the update loop reads as weight — and
          opaque enough to read against a snowfield, which is the one number
-         here that is a judgement rather than an observation. It swells a long
-         way, so a dozen of them are a plume rather than a dozen dots. */
+         here that is a judgement rather than an observation. The body of the
+         plume is the powder's; these are the grains that sparkle in it. */
       fine[i] = 0.55 + r1 * 0.30;
       maxLife[i] = (0.52 + r0 * 0.52 + skid * 0.22) * (0.7 + drive * 0.5);
-      // Cubed, so most of it stays grain and a few big soft puffs bind the
-      // grains into one sheet.
-      const puff = r2 * r2 * r2;
-      born[i] = 0.050 + r2 * 0.060 + drive * (0.050 + puff * 0.34);
-      grow[i] = 0.70 + r3 * 0.85 + puff * 1.1;
-      peak[i] = 0.42 + r4 * 0.26 + drive * 0.16 - puff * 0.34;
+      born[i] = 0.013 + r2 * r2 * 0.036 + drive * 0.009;
+      grow[i] = 0.50 + r3 * 0.60;
+      peak[i] = 0.42 + r4 * 0.26 + drive * 0.16;
       streak[i] = 0.50 + skid * 0.30;
     } else {
       // The cutting sheet is granular snow: firmer than powder mist and much
@@ -1532,6 +1544,27 @@ export function createSpray(THREE, shading) {
       drive * (carve * 9.0 + skid * 8.0 + chatter * activity * 0.45) * thin, 16,
     );
 
+    /* The dust all of that hangs in. It leaves with the rooster, from the
+       tail, and it is what is still there when the grains have dropped: at
+       speed, one turn's worth stands in the air behind the rider as a wall. */
+    powder.up.set(nx, ny, nz);
+    const dust = Math.max(carve * 0.8, skid);
+    for (let k = poisson((0.10 + drive * 0.62) * dust * thin, 3); k > 0; k--) {
+      const back = -0.75 + Math.random() * lerp(0.35, 1.1, skid);
+      const out = side * (0.6 + carve * 1.6 + skid * 2.6) * (0.5 + drive * 0.7) * (0.6 + Math.random() * 0.8);
+      const rise = (0.8 + carve * 1.7 + skid * 1.3) * (0.35 + drive * 0.9) * (0.3 + Math.random() * 1.0);
+      const carry = speed * 0.12;
+      powder.throwPuff(
+        sx + bx * back + nx * 0.10, sy + by * back + ny * 0.10, sz + bz * back + nz * 0.10,
+        tx * carry + lx * out + nx * rise + (Math.random() - 0.5) * 1.1,
+        ty * carry + ly * out + ny * rise,
+        tz * carry + lz * out + nz * rise + (Math.random() - 0.5) * 1.1,
+        (0.75 + Math.random() * 0.75) * (0.7 + drive * 0.5),
+        0.14 + Math.random() * 0.14 + drive * 0.10, 1.8 + Math.random() * 1.8,
+        (0.30 + 0.35 * dust) * (0.6 + Math.random() * 0.4),
+      );
+    }
+
     for (let k = 0; k < grains; k++) {
       edgeParticle(0, sx, sy, sz, bx, by, bz, tx, ty, tz,
         lx, ly, lz, nx, ny, nz, side, carve, skid, brake, chatter, speed);
@@ -1570,9 +1603,12 @@ export function createSpray(THREE, shading) {
       posFull = true;
       geo.attributes.position.clearUpdateRanges();
       geo.attributes.position.needsUpdate = true;
+      powder.mesh.position.copy(anchor);
+      powder.rebase(dx, dy, dz);
     }
     const wx = wind ? wind.x : 0;
     const wz = wind ? wind.z : 0;
+    powder.update(dt, wx, wz);
     const camVel = track(camera, dt);
     // The pool is usually mostly, and often entirely, dead — a rider gliding
     // flat on a clear day throws nothing for minutes at a time. Counting the
@@ -1691,6 +1727,9 @@ export function createSpray(THREE, shading) {
     sprayTime = (sprayTime + dt) % 512;
     uniforms.uTime.value = sprayTime;
     readAir(uniforms);
+    // Thrown snow is in the sun the slope is in, so it takes its colour too:
+    // the blue of the air alone is grey smoke against a pink piste
+    uniforms.uColor.value.lerp(uniforms.uSunTint.value, 0.45 * Math.min(1, uniforms.uSunLevel.value));
     applyLimits(uniforms, camera, SPRAY.wide, SPRAY.long);
     uniforms.uDepthFade.value.set(SPRAY.fade[0], SPRAY.fade[1]);
     uniforms.uExposure.value = SPRAY.exposure;
@@ -1706,6 +1745,7 @@ export function createSpray(THREE, shading) {
   function clear() {
     for (let i = 0; i < n; i++) { life[i] = 0; alpha[i] = 0; }
     edgeWander = 0;
+    powder.clear();
     sleeping = true;
     streakDirty = false;
     streakFirst = n;
@@ -1727,6 +1767,15 @@ export function createSpray(THREE, shading) {
      teleport. (Its size also read `SPRAY.lumpScale`, a config field that
      does not exist.) */
   function radialBurst(pos, count) {
+    for (let k = Math.round(count * 0.3); k > 0; k--) {
+      const a = Math.random() * Math.PI * 2;
+      const out = 2.2 + Math.random() * 3.4;
+      powder.throwPuff(
+        pos.x - anchor.x + Math.cos(a) * 0.5, pos.y - anchor.y + 0.1, pos.z - anchor.z + Math.sin(a) * 0.5,
+        Math.cos(a) * out, 0.9 + Math.random() * 1.8, Math.sin(a) * out,
+        1.0 + Math.random() * 0.9, 0.26 + Math.random() * 0.22, 1.6 + Math.random() * 1.4, 0.7,
+      );
+    }
     for (let k = 0; k < count; k++) {
       const i = head;
       head = (head + 1) % n;
@@ -1815,7 +1864,7 @@ export function createSpray(THREE, shading) {
     }
   }
 
-  return { points: cloud.points, burst, radialBurst, sparks, edgeSample, update, clear };
+  return { points: cloud.points, powder: powder.mesh, burst, radialBurst, sparks, edgeSample, update, clear };
 }
 
 /* ==========================================================================

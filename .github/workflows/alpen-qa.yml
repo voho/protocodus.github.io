@@ -89,6 +89,9 @@ jobs:
           for file in config terrain backdrop; do
             curl --fail --silent --show-error --retry 3 --output "$RUNNER_TEMP/alpen-detail-before/$file.js" "https://raw.githubusercontent.com/voho/protocodus.github.io/d20c3d723e598489028af8acccbd016e2c3fe959/fun/alpen/js/$file.js"
           done
+          for file in powder-surface.webp ice-glacier.jpg; do
+            curl --fail --silent --show-error --retry 3 --output "$RUNNER_TEMP/alpen-detail-before/$file" "https://raw.githubusercontent.com/voho/protocodus.github.io/d20c3d723e598489028af8acccbd016e2c3fe959/fun/alpen/assets/textures/snow/$file"
+          done
           echo "ALPEN_DETAIL_BASE=$RUNNER_TEMP/alpen-detail-before" >> "$GITHUB_ENV"
       - name: Check real gameplay and capture mountain scenes
         timeout-minutes: 25

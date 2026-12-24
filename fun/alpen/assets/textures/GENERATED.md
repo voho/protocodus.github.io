@@ -5,19 +5,17 @@ Generated with built-in image-generation tools for real-time WebGL use.
 ## Texture Asset Catalog
 
 ### 1. Terrain & Snowpack (`assets/textures/snow/`, `assets/textures/rock/`)
-- **`snow/powder-surface.webp`**: Seamless fresh high-alpine powder snow with micro-crystalline grain.
+- **`snow/snowpack.webp`**: Not generated — heights grown by `tools/textures/snowpack.py`: snow blown into drifts a pinch at a time, a piste skied by twenty-six turns, and close up powder, wind crust, ice and broken snow. One grey atlas; `js/snowpack.js` lights it for the sun of the moment.
+- **`snow/powder-puffs.webp`**: Not generated — four clouds of powder ray-marched by `tools/textures/powder.py`, lit from the right, the left and above, which `js/powder.js` mixes for the sun's direction.
 - **`snow/groomed-surface.webp`**: Seamless groomed Swiss-piste corduroy ribs.
 
-Both snow plates are data, not pictures (lossless WebP, sampled as
-`NoColorSpace`): R is albedo variation and G is height, both centred on
-one half. B and A carry the height's slope, baked offline so the terrain
-shader reads its relief in one fetch instead of differencing three:
-`B = G(uv) − G(uv + probeX)` and `A = G(uv) − G(uv + probeZ)`, encoded as
-`127.5 + d·127.5`. The probes match what the shader used to take — powder
-9 cm along the two rotated world axes of its 4 m tile, corduroy 1.8 cm
-along +V (world X) and +U (world Z). Rebake with the same probes if the
-height channel ever changes.
-- **`snow/ice-glacier.jpg`**: Compressed glacial hard-pack blue ice with luminous cyan subsurface depth.
+  It is data, not a picture (lossless WebP, sampled as `NoColorSpace`): R is
+  albedo variation and G is height, both centred on one half. B and A carry the
+  height's slope, baked offline so the terrain shader reads its relief in one
+  fetch instead of differencing three: `B = G(uv) − G(uv + probeX)` and
+  `A = G(uv) − G(uv + probeZ)`, encoded as `127.5 + d·127.5`, with probes of
+  1.8 cm along +V (world X) and +U (world Z). Rebake with the same probes if the
+  height channel ever changes.
 - **`rock/rock-granite.jpg`**: High-relief Swiss granite cliff rock.
 - **`rock/rock-sandstone.jpg`**: Warm alpine sandstone rock outcropping.
 - **`rock/rock-slate.jpg`**: Dark layered Swiss alpine slate rock with fine fissures and frost crystals.

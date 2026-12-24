@@ -5,11 +5,17 @@
 
 Run from the repository root; writes `models/backdrop/alps.glb` and the two
 maps in `textures/backdrop/` (add `--maps-only` to rebake just the maps).
-Nothing is rendered, so it builds anywhere — about a minute and a half. The
-terrain itself is plain numpy and needs no Blender, so the view from the
-rider's eye can be drawn on its own while the range is being shaped:
+Nothing is rendered, so it builds anywhere, with Blender or with its module
+from PyPI (`pip install bpy numba scipy`, then `python3 backdrop.py -- --out`):
+a quarter of an hour, twelve minutes of it the erosion, which `--land
+land.npz` keeps for the next time. The view from the rider's eye can be drawn
+without Blender while the range is being shaped:
 
-    python3 fun/alpen/tools/blender/backdrop.py --preview view.png
+    python3 fun/alpen/tools/blender/backdrop.py --land land.npz --preview view.png
+
+It is laid out by formula, valleys and peaks where the run wants them, and
+then handed to water (`erosion.py`): the spurs, couloirs and fans, and what
+snow, rock and forest lie on them, all follow from how the land drains.
 
 A real-sized range, then made small. The landscape is modelled at its own
 scale — the rider's eye at 2100 m on a shoulder above the main valley, which
@@ -255,6 +261,9 @@ def valley_floor(x, z, level=False):
     ground round a point drains to."""
     best = np.full_like(x, 1e9)
     lev = np.zeros_like(x)
+    # a glacier goes round what it cannot shift: bends of a few kilometres
+    x, z = (x + 1500 * fbm(x / 6500, z / 6500, 2, 921) + 420 * fbm(x / 1900, z / 1900, 2, 925),
+            z + 1500 * fbm(x / 6500, z / 6500, 2, 931) + 420 * fbm(x / 1900, z / 1900, 2, 935))
     for nodes, half, steep in VALLEYS:
         dist = np.full_like(x, 1e18)
         floor = np.zeros_like(x)
@@ -347,7 +356,7 @@ def dome(x, z, cx, cz, peak, flat, fall, seed=660):
 def wall(x, z, ax, az, bx, bz, crest, face, back, toward, seed=700):
     """A long ridge with one side a cliff: `face` is its slope on the side
     nearest `toward`, `back` on the other. The cliff is ribbed with
-    buttresses and crossed by the ledges that hold snow."""
+    buttresses."""
     ex, ez = bx - ax, bz - az
     ll = ex * ex + ez * ez
     t = np.clip(((x - ax) * ex + (z - az) * ez) / ll, 0.0, 1.0)
@@ -364,8 +373,7 @@ def wall(x, z, ax, az, bx, bz, crest, face, back, toward, seed=700):
     ends = np.minimum(t, 1 - t) * math.sqrt(ll)
     sag = 260.0 * (1 - smoothstep(0, 1800, ends)) + 120 * (fbm(along / 700, d / 3000, 2, seed) + 0.5)
     ribs = gullies(along, d * 2.0, seed + 5) * np.minimum(d, 900.0) * 0.30
-    ledges = np.where(on_face, 40 * np.sin(d / 95.0 + 3 * fbm(along / 400, d / 400, 2, seed + 9)), 0)
-    return crest - sag - d * slope - ribs + ledges
+    return crest - sag - d * slope - ribs
 
 
 HORN = _xz(-17.0, 15000, 4350)
@@ -424,9 +432,9 @@ def riegel(x, z):
         t = np.clip(((x - ax) * ex + (z - az) * ez) / ll, 0.0, 1.0)
         d = np.hypot(x - (ax + ex * t), z - (az + ez * t))
         along = t * math.sqrt(ll)
-        # rounded, not a wall: knolls and saddles along the crest, flanks
+        # rounded, not a wall: hills and the saddles between them, flanks
         # easing out at about twenty degrees, so the forest holds on them
-        top = crest + 170 * fbm(along / 1500, d / 4000, 3, seed) + 45 * fbm(along / 380, d / 900, 2, seed + 1)
+        top = crest - 60 + 620 * fbm(along / 2100, d / 4000, 3, seed) + 45 * fbm(along / 380, d / 900, 2, seed + 1)
         out = smax(out, top - 0.36 * d * smoothstep(0, 500, d) - 0.00012 * d * d, 160)
     return out
 
@@ -466,6 +474,108 @@ def altitude(x, z):
     return h
 
 
+# --------------------------------------------------------------------------
+# The land the plan becomes. `altitude` is the plan; `erosion.py` runs water
+# over it. Three square grids, each half the width and cell of the last and
+# grown from it, so the ground the eye is nearest gets the finest gullies.
+
+NESTS = [(50000.0, 64.0, 90), (50000.0, 32.0, 12), (25000.0, 16.0, 10), (12500.0, 8.0, 8)]
+_land = []
+
+
+def _plan(args):
+    x, z = args
+    floor, level = valley_floor(x, z, level=True)
+    h = altitude(x, z)
+    # what stands by design: the named peaks, and the shoulder the run is on
+    named = smoothstep(-260.0, 60.0, landmarks(x, z) - h) * 0.10
+    shoulder = home(x, z)[1] * 0.25 * smoothstep(-6800, -4800, z)
+    # and the rock itself, which is no more even than the land on it
+    hard = fbm(x / 3600, z / 3600, 4, 901)
+    rough = fbm(x / 1900, z / 1900, 4, 941)
+    h = h + 170 * rough * smoothstep(60.0, 700.0, h - level) * (1 - np.maximum(named * 10, shoulder * 4))
+    beds = np.sin(h / 60.0 + 4 * fbm(x / 3000, z / 3000, 2, 905))
+    talus = np.clip(0.66 + 0.60 * smoothstep(1700, 3000, h) + 0.55 * hard + 0.12 * beds + 9.0 * named, 0.5, 2.6)
+    bite = 45.0 * np.exp(-1.5 * hard) * (1 - 7.0 * named)
+    return [a.astype(np.float32) for a in (h, level, np.maximum(named, shoulder), talus, bite)]
+
+
+def carve(cache=None):
+    """The eroded nests, finest first, as (half width, cell, altitude,
+    drainage, how deep the ground lies in it at 40 m and at 200 m). Twelve
+    minutes on four cores, so `cache` keeps the slow part."""
+    from multiprocessing import Pool
+    from scipy import ndimage
+    # Blender does not look beside the script it runs
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import erosion
+    if _land:
+        return _land
+    if cache and os.path.exists(cache):
+        d = np.load(cache)
+        _land.extend(_hollows(float(d[f'w{i}']), float(d[f'c{i}']), d[f'h{i}'], d[f'a{i}']) for i in range(int(d['n'])))
+        return _land
+    prev = None
+    done = {}
+    for half, cell, steps in NESTS:
+        n = int(round(2 * half / cell))
+        g = (np.arange(n) + 0.5) * cell - half
+        x, z = np.meshgrid(g, g)
+        with Pool() as pool:
+            parts = pool.map(_plan, [(x[i:i + 16], z[i:i + 16]) for i in range(0, n, 16)])
+        plan, level, hold, talus, bite = (np.concatenate(a) for a in zip(*parts))
+        out = plan < level + 45
+        for s in (np.s_[0], np.s_[-1], np.s_[:, 0], np.s_[:, -1]):
+            out[s] = True
+        h = plan
+        if prev:
+            w, c, ph = prev
+            at_ = [(z + w) / c - 0.5, (x + w) / c - 0.5]
+            h = ndimage.map_coordinates(ph, at_, order=3, mode='nearest')
+            # something for the smaller streams to find
+            h = h + cell * 0.5 * fbm(x / (cell * 9), z / (cell * 9), 3, 951)
+            # the land has its shape by now; hold that, and only work the detail
+            plan = h
+        h, area = erosion.erode(h, plan, out, cell, steps, bite, talus, level, hold if not prev else hold * 0,
+                                keep=5000.0 if not prev else cell * 24, lift=0.08 if not prev else 0.25)
+        print(f'carved {n}x{n} at {cell:.0f} m, {h.max():.0f} m high', flush=True)
+        prev = (half, cell, h)
+        done[half] = (half, cell, h.astype(np.float32), area)
+    nests = [done[k] for k in sorted(done)]
+    if cache:
+        np.savez(cache, n=len(nests), **{f'{k}{i}': v for i, l in enumerate(nests) for k, v in zip('wcha', l)})
+    _land.extend(_hollows(*l) for l in nests)
+    return _land
+
+
+def _hollows(half, cell, h, area):
+    from scipy import ndimage
+    deep = [ndimage.gaussian_filter(h, max(1.0, r / cell), mode='nearest') - h for r in (40.0, 200.0)]
+    return (half, cell, h, area, *deep)
+
+
+def ground(x, z, layer=2):
+    """The eroded land's altitude, or another `layer` of a nest."""
+    from scipy import ndimage
+    out = None
+    for nest in reversed(carve()):
+        half, cell, field = nest[0], nest[1], nest[layer]
+        v = ndimage.map_coordinates(field, [(z + half) / cell - 0.5, (x + half) / cell - 0.5], order=1, mode='nearest')
+        if out is None:
+            out = v
+        else:
+            # handed from one nest to the next over a tenth of its width
+            t = smoothstep(half * 0.99, half * 0.89, np.maximum(np.abs(x), np.abs(z)))
+            out = out + (v - out) * t
+    return out
+
+
+def slope(x, z, e):
+    """How it rises to the east and to the south, over 2`e` metres."""
+    return ((ground(x + e, z) - ground(x - e, z)) / (2 * e),
+            (ground(x, z + e) - ground(x, z - e)) / (2 * e))
+
+
 def curvature_drop(d):
     # the Earth's, with the usual refraction (7/6 of its radius)
     return d * d / (2 * 6.371e6 * 7 / 6)
@@ -474,52 +584,50 @@ def curvature_drop(d):
 # --------------------------------------------------------------------------
 # The cover: what each piece of ground is wearing in January.
 
-def cover(h, ny, x, z, gx=None, gz=None):
-    """(snow, forest, ice, rock) for ground at altitude `h` whose normal
-    has vertical component `ny` (and, if given, whose slope falls along
-    (gx, gz)). Snow holds on the gentle ground and on ledges; faces steeper
-    than about forty degrees show their rock. The forest is what makes a
-    valley read from above: a dark belt up every slope to a treeline near
-    1950 m, cut by the white chutes of avalanche paths running straight
-    down it, and still most of the cover on the valley floors, broken by
-    open snow — the meadows and fields — so a floor seen from above is
-    wooded ground, not a pale plain. Glaciers fill the gentle ground of the high cirques."""
-    steep = np.sqrt(np.clip(1 - ny * ny, 0, 1))      # sine of the slope
-    wob = fbm(x / 900, z / 900, 3, 503)
-    rock = smoothstep(0.70 + 0.06 * wob, 0.84 + 0.05 * wob, steep)
-    # rock ribs and bands show through the snow on the steeper faces, more
-    # of them the higher the ground
-    bands = smoothstep(0.30, 0.70, fbm(x / 240, z / 240, 3, 513) + 0.25 * wob)
-    rock = np.maximum(rock, bands * smoothstep(2400, 3300, h) * smoothstep(0.45, 0.70, steep) * 0.85)
-    # and the snow that a rock face holds anyway, on its ledges and in its
-    # couloirs, so a north face is dark rock laced with white, not a slab
-    ledges = smoothstep(0.05, 0.45, fbm(x / 110, z / 110, 3, 519) + 0.2 * fbm(x / 40, z / 40, 2, 523))
-    rock = rock * (1 - 0.6 * ledges * (1 - smoothstep(0.86, 0.95, steep)))
-    # a ragged treeline: tongues of forest up the ribs, bays of open snow
-    # down the hollows, a couple of hundred metres either way
-    treeline = 1950 + 160 * fbm(x / 1700, z / 1700, 3, 509) + 140 * fbm(x / 420, z / 420, 3, 531)
-    # the belt itself: closed on the slopes, broken only into stands near its top
-    belt = smoothstep(treeline + 30, treeline - 160, h)
-    stands = smoothstep(-0.55, -0.05, fbm(x / 300, z / 300, 3, 521) + 0.35 * (1 - belt))
-    flat = 1 - smoothstep(0.06, 0.18, steep)
-    # on the valley floors, wood broken by long clearings — the meadows and
-    # fields along the streams
-    floor_wood = smoothstep(-0.25, 0.20, fbm(x / 420, z / 1300, 3, 527)) * 0.9
-    forest = belt * stands * (1 - smoothstep(0.74, 0.84, steep)) * (1 - flat + flat * floor_wood)
-    if gx is not None:
-        # Avalanche paths: chutes straight down the fall line, a few tens of
-        # metres wide, cleared of trees from the treeline to the valley. A
-        # field read across the slope (along its contours) fast and down it
-        # slowly draws exactly that — stripes that run downhill.
-        g = np.sqrt(gx * gx + gz * gz) + 1e-6
-        across = (x * -gz + z * gx) / g
-        down = (x * gx + z * gz) / g
-        chute = smoothstep(0.62, 0.78, 1 - np.abs(fbm(across / 140, down / 2200, 2, 541)))
-        chute *= smoothstep(0.25, 0.45, steep) * smoothstep(-0.2, 0.3, fbm(x / 2500, z / 2500, 2, 547))
-        forest *= 1 - chute
-    ice = (smoothstep(2850, 3150, h) * (1 - smoothstep(0.30, 0.48, steep))
-           * smoothstep(-0.1, 0.3, fbm(x / 1400, z / 1400, 3, 517)))
-    forest = forest * (1 - rock)
+def cover(h, x, z, gx, gz):
+    """(snow, forest, ice, rock) for ground at altitude `h` rising by (gx, gz).
+
+    The water that shaped the land says what lies on it. Snow stays on
+    ground gentler than about forty degrees, and on steeper in the hollows,
+    where it slides to and packs: so a face is dark ribs with white couloirs
+    between them, and a ledge is a white line along a bed of the rock. The
+    forest climbs every slope to a ragged treeline, higher on the ribs; the
+    gullies that carry avalanches keep it open, from their first few hectares
+    down to the fan; and the valley floors are fields, woods and a stream.
+    Glaciers lie in the high cirques."""
+    rise = np.hypot(gx, gz)
+    steep = rise / np.sqrt(1 + rise * rise)          # sine of the slope
+    drain, near, wide = (ground(x, z, layer) for layer in (3, 4, 5))
+    lie = np.clip(near / 9.0, -1, 1) * 0.6 + np.clip(wide / 45.0, -1, 1) * 0.4
+    wob = fbm(x / 900, z / 900, 4, 503)
+    fine = fbm(x / 130, z / 130, 3, 513)
+    # The west side of everything is scoured, the east side loaded
+    lee = np.clip(-gx / np.maximum(rise, 0.05), -1, 1)
+    # On a wall only a cleft holds any, however the wall itself curves
+    cleft = np.clip(near / 5.0, -1, 1)
+    hold = 0.17 * (lie + (cleft - lie) * smoothstep(0.66, 0.80, steep)) + 0.035 * lee + 0.05 * wob + 0.03 * fine
+    rock = smoothstep(0.70, 0.79, steep - hold)
+    # beds, no two as thick, dipping, and holding nothing where it is sheer
+    bed = h + 0.16 * x - 0.09 * z + 130 * fbm(x / 1100, z / 1100, 4, 517)
+    ledge = smoothstep(0.10, 0.34, fbm(bed / 95, (x + z) / 5200, 3, 518, 0.65)) * smoothstep(0.94, 0.80, steep)
+    rock *= 1 - 0.8 * ledge * smoothstep(-0.25, 0.25, fbm(x / 260, z / 260, 3, 519))
+    # crests blown to the stone
+    rock = np.maximum(rock, smoothstep(0.45, 0.9, -lie) * smoothstep(2350, 2900, h)
+                      * smoothstep(0.36, 0.52, steep) * smoothstep(-0.25, 0.25, fine + 0.4 * wob) * 0.9)
+
+    treeline = 1880 + 190 * wob + 110 * fbm(x / 420, z / 420, 3, 531) - 190 * lie
+    belt = smoothstep(treeline + 40, treeline - 110, h)
+    thin = smoothstep(treeline - 560, treeline + 10, h)
+    stands = smoothstep(-0.10, 0.12, fbm(x / 210, z / 210, 4, 521, 0.6) + 0.50 - 0.66 * thin)
+    path = smoothstep(0.012, 0.05, drain) * smoothstep(0.28, 0.40, steep) * smoothstep(-0.05, 0.12, lie)
+    flat = 1 - smoothstep(0.10, 0.22, steep)
+    fields = smoothstep(-0.02, 0.10, fbm(x / 520 + 0.5 * wob, z / 900, 5, 527, 0.55) + 0.04)
+    stream = smoothstep(4.0, 9.0, drain)
+    forest = (belt * stands * (1 - path) * (1 - smoothstep(0.70, 0.80, steep))
+              * (1 - flat * (1 - fields)) * (1 - stream * flat))
+    ice = (smoothstep(2800, 3050, h + 220 * np.clip(wide / 45.0, -1, 1)) * (1 - smoothstep(0.26, 0.42, steep))
+           * smoothstep(-0.15, 0.2, wob + 0.5 * lie))
+    forest *= 1 - rock
     ice = ice * (1 - rock)
     snow = np.clip(1 - rock - forest - ice, 0, 1)
     return snow, forest, ice, rock
@@ -539,18 +647,11 @@ def preview(path, width=1600, left=-100.0, right=100.0, top=18.0, bottom=-16.0,
     B, Dm = np.meshgrid(bearings, dist, indexing='ij')
     x = Dm * np.sin(B)
     z = -Dm * np.cos(B)
-    h = np.empty_like(x)
-    for c in range(0, width, 64):
-        h[c:c + 64] = altitude(x[c:c + 64], z[c:c + 64])
-    # the ground's slope from the grid itself
-    dB = bearings[1] - bearings[0]
-    dHdD = np.gradient(h, axis=1) / np.gradient(dist)[None, :]
-    dHdT = np.gradient(h, axis=0) / (Dm * dB)
-    gx = dHdD * np.sin(B) + dHdT * np.cos(B)
-    gz = -dHdD * np.cos(B) + dHdT * np.sin(B)
+    h = ground(x, z)
+    gx, gz = slope(x, z, np.clip(Dm * 0.0012, 8, 40))
     n = np.stack([-gx, np.ones_like(gx), -gz], -1)
     n /= np.linalg.norm(n, axis=-1, keepdims=True)
-    snow, forest, ice, rock = cover(h, n[..., 1], x, z)
+    snow, forest, ice, rock = cover(h, x, z, gx, gz)
     albedo = (snow[..., None] * np.array([0.92, 0.94, 0.97])
               + forest[..., None] * np.array([0.10, 0.13, 0.11])
               + ice[..., None] * np.array([0.74, 0.86, 0.95])
@@ -605,10 +706,7 @@ def ring_grid(cols=COLS, rows=ROWS):
     T, Dm = np.meshgrid(theta, dist, indexing='ij')
     x = Dm * np.sin(T)
     z = -Dm * np.cos(T)
-    h = np.empty_like(x)
-    for c in range(0, cols, 48):
-        h[c:c + 48] = altitude(x[c:c + 48], z[c:c + 48])
-    return theta, dist, x, z, h
+    return theta, dist, x, z, ground(x, z)
 
 
 class Field:
@@ -700,14 +798,6 @@ def decimate(verts, faces, target):
     return co.reshape(-1, 3).astype(np.float64), tri.reshape(-1, 3)
 
 
-def normals_at(x, z, d):
-    e = np.clip(d * 0.003, 12.0, 120.0)
-    hx = altitude(x + e, z) - altitude(x - e, z)
-    hz = altitude(x, z + e) - altitude(x, z - e)
-    n = np.stack([-hx / (2 * e), np.ones_like(x), -hz / (2 * e)], -1)
-    return n / np.linalg.norm(n, axis=-1, keepdims=True)
-
-
 def horizons(field, x, z, h):
     """How high the land stands round each vertex, on HORIZONS bearings
     (0 down the run, then clockwise towards +x), in degrees above level."""
@@ -742,32 +832,24 @@ def bake_maps():
     unlike a panorama nothing can be hidden behind anything else in it.
     Returns (shape, cover): the ground's normal (x and z, at half range)
     and its cavity; and its snow, forest and ice."""
-    theta = (np.arange(MAP_COLS) + 0.5) * TAU / MAP_COLS
-    v = (np.arange(MAP_ROWS) + 0.5) / MAP_ROWS
-    dist = D0 * (D1 / D0) ** v
-    T, Dm = np.meshgrid(theta, dist, indexing='ij')
-    x = Dm * np.sin(T)
-    z = -Dm * np.cos(T)
-    h = np.empty_like(x)
-    for c in range(0, MAP_COLS, 32):
-        h[c:c + 32] = altitude(x[c:c + 32], z[c:c + 32])
-    # slope from the grid itself, in metres
-    dT = TAU / MAP_COLS
-    hp = np.concatenate([h[-1:], h, h[:1]], 0)
-    dHdT = (hp[2:] - hp[:-2]) / (2 * Dm * dT)
-    dHdD = np.gradient(h, axis=1) / np.gradient(dist)[None, :]
-    gx = dHdD * np.sin(T) + dHdT * np.cos(T)
-    gz = -dHdD * np.cos(T) + dHdT * np.sin(T)
-    n = np.stack([-gx, np.ones_like(gx), -gz], -1)
-    n /= np.linalg.norm(n, axis=-1, keepdims=True)
-    # cavity: how far below the mean of its neighbours a texel lies, in
-    # metres per metre of spacing — gullies dark, crests bright
-    lap = (hp[2:] + hp[:-2] - 2 * h) / (Dm * dT) ** 2 * (Dm * dT)
-    cav = 0.5 + np.clip(-lap * 0.9, -0.5, 0.5)
-    snow, forest, ice, rock = cover(h, n[..., 1], x, z, gx, gz)
-    shape = np.stack([0.5 + 0.5 * n[..., 0], 0.5 + 0.5 * n[..., 2], cav], -1)
-    cov = np.stack([snow, forest, ice], -1)
-    return shape, cov
+    # four samples a texel: the couloirs are thinner than one far out
+    theta = (np.arange(MAP_COLS * 2) + 0.5) * TAU / (MAP_COLS * 2)
+    dist = D0 * (D1 / D0) ** ((np.arange(MAP_ROWS * 2) + 0.5) / (MAP_ROWS * 2))
+    rows = []
+    for c in range(0, MAP_COLS * 2, 128):
+        T, Dm = np.meshgrid(theta[c:c + 128], dist, indexing='ij')
+        x = Dm * np.sin(T)
+        z = -Dm * np.cos(T)
+        gx, gz = slope(x, z, np.clip(Dm * TAU / MAP_COLS * 0.5, 8, 60))
+        up = 1 / np.sqrt(1 + gx * gx + gz * gz)
+        # gullies dark, crests bright
+        lie = 0.5 * np.clip(ground(x, z, 4) / 9, -1, 1) + 0.5 * np.clip(ground(x, z, 5) / 45, -1, 1)
+        snow, forest, ice, _ = cover(ground(x, z), x, z, gx, gz)
+        v = np.stack([0.5 - 0.5 * gx * up, 0.5 - 0.5 * gz * up, 0.5 - 0.5 * lie, snow, forest, ice], -1)
+        v = 0.5 * (v[0::2] + v[1::2])
+        rows.append((0.5 * (v[:, 0::2] + v[:, 1::2])).astype(np.float32))
+    both = np.concatenate(rows)
+    return both[..., :3], both[..., 3:]
 
 
 def save_map(path, rgb, quality=85, half=False):
@@ -862,6 +944,7 @@ def write_glb(path, parts, extras):
 def build(out_dir):
     import time
     t0 = time.time()
+    carve()
     theta, dist, x, z, h = ring_grid()
     print(f'range sampled: {h.size} points, {time.time() - t0:.0f}s', flush=True)
     field = Field(dist, h)
@@ -896,6 +979,10 @@ def build_maps(out_dir):
     os.makedirs(tex, exist_ok=True)
     save_map(os.path.join(tex, 'alps-shape.webp'), shape, quality=84)
     save_map(os.path.join(tex, 'alps-cover.webp'), cov, quality=86)
+
+
+if __name__ == '__main__' and '--land' in sys.argv:
+    carve(sys.argv[sys.argv.index('--land') + 1])
 
 
 if __name__ == '__main__' and '--' in sys.argv and '--out' in sys.argv:

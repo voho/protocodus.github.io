@@ -797,6 +797,7 @@ export function floraGeometry(THREE, node) {
 const TREE_RINGS = 6;
 const TREE_LOD = [170, 220];
 const LOD_HASH = 'fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453)';
+const BOUGH_ATLAS_PX = 2048;
 const IMPOSTOR_PX = [4096, 1024];
 const IMPOSTOR_COLS = 24;
 const IMPOSTOR_VIEWS = 3;
@@ -2254,35 +2255,35 @@ function gatePanelGeometry(THREE, node) {
    the frame each view was drawn in; `views` are the three UV rectangles
    [u0, v0, u1, v1] in three's flipY space. The script prints this table. */
 const SAPLINGS = [
-  { name: 'spruce_sapling_a', species: 'spruce', R: 1.2860, H: 2.4175, pine: false, views: [
-    [0.00586, 0.84424, 0.33105, 0.99707],
-    [0.33691, 0.84424, 0.66211, 0.99707],
-    [0.66797, 0.84424, 0.99316, 0.99707],
+  { name: 'spruce_sapling_a', species: 'spruce', R: 1.2438, H: 2.4054, pine: false, views: [
+    [0.00586, 0.83984, 0.33105, 0.99707],
+    [0.33691, 0.83984, 0.66211, 0.99707],
+    [0.66797, 0.83984, 0.99316, 0.99707],
   ] },
-  { name: 'fir_sapling_a', species: 'fir', R: 1.2489, H: 1.8153, pine: false, views: [
-    [0.00586, 0.71240, 0.33105, 0.83057],
-    [0.33691, 0.71240, 0.66211, 0.83057],
-    [0.66797, 0.71240, 0.99316, 0.83057],
+  { name: 'fir_sapling_a', species: 'fir', R: 1.3059, H: 1.8039, pine: false, views: [
+    [0.00586, 0.71826, 0.33105, 0.83057],
+    [0.33691, 0.71826, 0.66211, 0.83057],
+    [0.66797, 0.71826, 0.99316, 0.83057],
   ] },
-  { name: 'spruce_sapling_b', species: 'spruce', R: 0.7926, H: 1.3282, pine: false, views: [
-    [0.00586, 0.52783, 0.33105, 0.66406],
-    [0.33691, 0.52783, 0.66211, 0.66406],
-    [0.66797, 0.52783, 0.99316, 0.66406],
+  { name: 'spruce_sapling_b', species: 'spruce', R: 0.8551, H: 1.3301, pine: false, views: [
+    [0.00586, 0.53760, 0.33105, 0.66406],
+    [0.33691, 0.53760, 0.66211, 0.66406],
+    [0.66797, 0.53760, 0.99316, 0.66406],
   ] },
-  { name: 'pine_sapling_a', species: 'pine', R: 0.9392, H: 2.1164, pine: true, views: [
-    [0.00586, 0.33691, 0.29102, 0.49756],
-    [0.29688, 0.33691, 0.58203, 0.49756],
-    [0.58789, 0.33691, 0.87305, 0.49756],
+  { name: 'pine_sapling_a', species: 'pine', R: 0.9127, H: 2.1146, pine: true, views: [
+    [0.00586, 0.33691, 0.28320, 0.49756],
+    [0.28906, 0.33691, 0.56641, 0.49756],
+    [0.57227, 0.33691, 0.84961, 0.49756],
   ] },
-  { name: 'pine_sapling_b', species: 'pine', R: 0.5642, H: 1.3164, pine: true, views: [
-    [0.00586, 0.17041, 0.28125, 0.33105],
-    [0.28711, 0.17041, 0.56250, 0.33105],
-    [0.56836, 0.17041, 0.84375, 0.33105],
+  { name: 'pine_sapling_b', species: 'pine', R: 0.6196, H: 1.3109, pine: true, views: [
+    [0.00586, 0.17041, 0.30957, 0.33105],
+    [0.31543, 0.17041, 0.61914, 0.33105],
+    [0.62500, 0.17041, 0.92871, 0.33105],
   ] },
-  { name: 'larch_sapling_a', species: 'larch', R: 1.2203, H: 2.7218, pine: true, views: [
-    [0.00586, 0.00391, 0.29395, 0.16455],
-    [0.29980, 0.00391, 0.58789, 0.16455],
-    [0.59375, 0.00391, 0.88184, 0.16455],
+  { name: 'larch_sapling_a', species: 'larch', R: 1.2747, H: 2.7145, pine: true, views: [
+    [0.00586, 0.00391, 0.30762, 0.16455],
+    [0.31348, 0.00391, 0.61523, 0.16455],
+    [0.62109, 0.00391, 0.92285, 0.16455],
   ] },
 ];
 
@@ -3064,6 +3065,26 @@ export function createProps(THREE, shading) {
   const boughStep = `
     diffuseColor.a = clamp((diffuseColor.a - alphaTest) / max(fwidth(diffuseColor.a), 0.02) + 0.5, 0.0, 1.0);
     if (diffuseColor.a < 0.05) discard;`;
+  /* The modelled forest's atlas carries its own coverage in alpha, so its
+     needles keep the dark they are photographed with. Two things the plain
+     lookup would get wrong. A bough lying on its card (the upper row of each
+     half, see `trees.py`) has snow on its top only: from underneath it is the
+     green twin, in the shade of itself. And every mip averages a bough with
+     the sky round it, so the cutout ate the far trees' edges until they were
+     sticks: the coverage is raised by as much as each level loses. */
+  const BOUGH_MAP = `
+    vec2 n64BoughUv = vMapUv;
+    float n64Under = 1.0;
+    if (!gl_FrontFacing && vMapUv.x > ${SPRUCE_LAYOUT.bark.u1.toFixed(3)} && fract(vMapUv.y * 2.0) > 0.5) {
+      n64Under = 0.6;
+      if (vMapUv.y < 0.5) n64BoughUv.y += 0.5;
+    }
+    vec4 sampledDiffuseColor = texture2D(map, n64BoughUv);
+    {
+      vec2 n64Px = fwidth(vMapUv) * ${BOUGH_ATLAS_PX.toFixed(1)};
+      sampledDiffuseColor.a *= 1.0 + 0.2 * max(0.0, log2(max(n64Px.x, n64Px.y)));
+    }
+    diffuseColor *= sampledDiffuseColor;`;
   /* THE SNOW LIGHTS THE FOREST FROM BELOW. A crown stands over a field that
      throws back nine tenths of the sun, and that is most of what reaches its
      undersides and its shaded side: without it they were black cut-outs on a
@@ -3088,6 +3109,7 @@ export function createProps(THREE, shading) {
     m.alphaToCoverage = true;
     const frost = opts.frost === true;
     const lod = opts.lod === true;
+    const cut = opts.cut === true;
     m.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, air);
       if (lod) {
@@ -3118,8 +3140,8 @@ export function createProps(THREE, shading) {
         .replace('#include <project_vertex>', `#include <project_vertex>
         vN64Sheen = 1.0 - clamp( surfaceOwn, 0.0, 1.0 );`);
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <map_fragment>', `#include <map_fragment>
-        ${opts.colored ? boughEdge : ''}
+        .replace('#include <map_fragment>', `${cut ? BOUGH_MAP : '#include <map_fragment>'}
+        ${opts.colored && !cut ? boughEdge : ''}
         float n64FrostTexel = ${frost
     ? 'smoothstep(1.06, 1.16, diffuseColor.b / max(diffuseColor.r, 0.02))'
     : '0.0'};`)
@@ -3129,7 +3151,7 @@ export function createProps(THREE, shading) {
         // canopy occlusion and a restrained variation in stand brightness.
         if (vN64Sheen < 0.5) {
           float canopyLight = clamp(max(vColor.r, max(vColor.g, vColor.b)) * 5.5, 0.55, 1.2);
-          diffuseColor.rgb = sampledDiffuseColor.rgb * canopyLight * vec3(1.22, 1.52, 1.22);
+          diffuseColor.rgb = sampledDiffuseColor.rgb * canopyLight * ${cut ? 'vec3(1.55, 1.6, 1.4) * n64Under' : 'vec3(1.22, 1.52, 1.22)'};
         }` : ''}
         /* The sprig cells store needle luminance, not colour: the cast on
            the instance is the colour. Lift them back to needle brightness;
@@ -3147,9 +3169,13 @@ export function createProps(THREE, shading) {
              broad brushes wore it as blotches. */
           float n64Tip = smoothstep(0.35, 1.0, dot(sampledDiffuseColor.rgb, vec3(4.0, 5.0, 4.0)));
           diffuseColor.rgb = mix(diffuseColor.rgb * mix(1.0, 0.62 + 0.55 * n64Tip, n64Needle),
-            vec3(0.839, 0.890, 0.957), n64Load * 0.6 * n64Tip * n64Tip);
+            vec3(0.839, 0.890, 0.957), n64Load * ${cut ? '0.25' : '0.6'} * n64Tip * n64Tip);
         }
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.839, 0.890, 0.957) * 1.15, n64FrostTexel);
+        ${cut ? `
+        // the snow's own form, and the shade of the boughs above it
+        float n64SnowShade = sampledDiffuseColor.g * mix(1.0, vColor.g / 0.890, 0.7);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.839, 0.890, 0.957) * 1.25 * n64SnowShade, n64FrostTexel);`
+    : 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.839, 0.890, 0.957) * 1.15, n64FrostTexel);'}
         #include <alphamap_fragment>`)
         .replace('#include <alphatest_fragment>', opts.colored ? boughStep : '#include <alphatest_fragment>')
         .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
@@ -3195,7 +3221,7 @@ export function createProps(THREE, shading) {
     };
     shading.apply(m, { streamFade: true, cameraFade: true, sheen: 1, fogPull: FOG_PULL_TREE });
     const programKey = m.customProgramCacheKey();
-    m.customProgramCacheKey = () => `${programKey}|bough:${!!opts.colored}|frost:${frost}|lod:${lod}`;
+    m.customProgramCacheKey = () => `${programKey}|bough:${!!opts.colored}|frost:${frost}|lod:${lod}|cut:${cut}`;
     return m;
   };
 
@@ -3447,10 +3473,10 @@ export function createProps(THREE, shading) {
     atlas.wrapS = atlas.wrapT = THREE.ClampToEdgeWrapping;
     atlas.anisotropy = 8;
     const lodOn = !!impostors;
-    const bareMat = spruceMat(atlas, { colored: true, frost: true, alphaTest: 0.22, lod: lodOn });
-    const needleMat = spruceMat(atlas, { colored: true, frost: true, alphaTest: 0.36, lod: lodOn });
-    const bareDepth = spruceDepth(atlas, 0.22, true);
-    const needleDepth = spruceDepth(atlas, 0.36, true);
+    const bareMat = spruceMat(atlas, { colored: true, frost: true, alphaTest: 0.3, lod: lodOn, cut: true });
+    const needleMat = spruceMat(atlas, { colored: true, frost: true, alphaTest: 0.45, lod: lodOn, cut: true });
+    const bareDepth = spruceDepth(atlas, 0.3);
+    const needleDepth = spruceDepth(atlas, 0.45);
     built.forEach((g, i) => {
       const mesh = treePools[i].mesh;
       const old = mesh.geometry;

@@ -1,6 +1,6 @@
 // In a served Alpen page:
 // await (await import('./tests/glint-seam-browser-check.mjs')).runGlintSeamCheck()
-// Exercise the production crystal coordinates/coverage on real derivative quads.
+// Exercise the production crystal coordinates and cell size on real derivative quads.
 import * as THREE from '../../../assets/vendor/three/three.module.min.js';
 import { createShading } from '../js/shading.js';
 import { createWeather } from '../js/weather.js';
@@ -19,10 +19,10 @@ export async function runGlintSeamCheck() {
   snow.onBeforeCompile(source);
   const start = source.fragmentShader.indexOf('    float n64GDist = ');
   const end = source.fragmentShader.indexOf('#include <clipping_planes_fragment>', start);
-  const crystalStart = source.fragmentShader.indexOf('        float n64Crystal = ');
-  const crystalEnd = source.fragmentShader.indexOf('        vec2 n64GCell = ', crystalStart);
+  const crystalStart = source.fragmentShader.indexOf('        float n64Octave = ');
+  const crystalEnd = source.fragmentShader.indexOf('        vec3 n64Flash = ', crystalStart);
   assert(start >= 0 && end > start && crystalStart >= 0 && crystalEnd > crystalStart,
-    'extract the production glint coordinate and coverage blocks');
+    'extract the production glint coordinate and cell size blocks');
   const gradients = source.fragmentShader.slice(start, end);
   const coverage = source.fragmentShader.slice(crystalStart, crystalEnd);
   const makeMaterial = block => new THREE.ShaderMaterial({
@@ -41,7 +41,7 @@ export async function runGlintSeamCheck() {
       void main() {
         ${block}
         ${coverage}
-        gl_FragColor = vec4(n64Footprint, 1.0 - smoothstep(0.35, 1.0, n64Footprint), n64Crystal, 1.0);
+        gl_FragColor = vec4(n64Octave / 8.0, n64Between, fract(n64CrystalUV.x), 1.0);
       }`,
     depthTest: false, depthWrite: false,
   });
@@ -68,9 +68,9 @@ export async function runGlintSeamCheck() {
   };
   try {
     let reproduced = 0, cases = 0, largest = 0;
-    const fades = [];
+    const sizes = [];
     for (const span of [0.5, 0.75, 1.25, 1.75]) {
-      let spanFade = 0;
+      let spanSize = 0;
       for (const base of [0, -26048, -1000000]) {
         for (const step of [-3, -2, -1, 0, 1, 2, 3]) {
           // The seam sweeps through the interior of derivative quads, rather
@@ -83,22 +83,21 @@ export async function runGlintSeamCheck() {
             for (let c = 0; c < 3; c++) {
               largest = Math.max(largest, Math.abs(seam[i + c] - interior[i + c]));
             }
-            if (broken[i + 1] + 10 < seam[i + 1]) reproduced++;
-            spanFade += seam[i + 1];
+            if (broken[i] > seam[i] + 10) reproduced++;
+            spanSize += seam[i];
           }
           cases++;
         }
       }
-      fades.push(spanFade / (21 * SIZE * SIZE * 255));
+      sizes.push(spanSize / (21 * SIZE * SIZE * 255) * 8);
     }
     assert(reproduced > 1000, 'reference reproduces glint suppression along wrapping seams');
-    assert(largest <= 1, 'seam and interior crystal coverage agree at every tested run distance');
-    assert(fades[0] > 0.99 && fades.at(-1) < 0.15,
-      'resolved crystals remain and undersampled crystals still fade');
-    assert(fades.every((fade, i) => i === 0 || fade < fades[i - 1]),
-      'coverage falls continuously as the actual pixel footprint grows');
+    assert(largest <= 1, 'seam and interior crystal cells agree at every tested run distance');
+    assert(sizes.every((size, i) => i === 0
+      || Math.abs(size - sizes[0] - Math.log2([0.5, 0.75, 1.25, 1.75][i] / 0.5)) < 0.1),
+    'cells double as often as the pixel footprint does');
     assert(renderer.getContext().getError() === renderer.getContext().NO_ERROR, 'no WebGL errors');
-    return { cases, largest, suppressedReferencePixels: reproduced, fades };
+    return { cases, largest, brokenReferencePixels: reproduced, sizes };
   } finally {
     geometry.dispose(); target.dispose(); production.dispose(); reference.dispose(); snow.dispose();
     const textures = new Set(Object.values(shading.uniforms).map(u => u.value).filter(v => v?.isTexture));

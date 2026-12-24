@@ -71,6 +71,7 @@ function fixture({ extension = true, shadowMs = 4, probeMs = 8 } = {}) {
     renderer, retro, scene, camera, model: { root: {} },
     riderShadow: { update: () => work('rider', shadowMs) },
     sky: { shadowLevel: 1, renderProbe: () => work('probe', probeMs) },
+    terrain: { relight: () => work('snow', 0) }, weather: { state: {} }, dt: 1 / 60,
     keyLight: () => light, running: true, pausedRendered: false, pausedWorldReady: false,
     photo: { drawn() {} },
   });
@@ -95,7 +96,7 @@ function fixture({ extension = true, shadowMs = 4, probeMs = 8 } = {}) {
   f.gpu.work.length = 0;
   f.frame();
   assert.equal(f.gpu.begins, 1); assert.equal(f.gpu.ends, 1);
-  assert.deepEqual(f.gpu.work.map(item => item.kind), ['rider', 'probe', 'world', ...Array(7).fill('post')]);
+  assert.deepEqual(f.gpu.work.map(item => item.kind), ['rider', 'probe', 'snow', 'world', ...Array(7).fill('post')]);
   assert(f.gpu.work.every(item => item.timed), 'one sample includes every production GPU pass');
   f.frames(26);
   assert.equal(f.gpu.begins, 1, 'one unavailable query bounds outstanding work');
@@ -134,7 +135,7 @@ function fixture({ extension = true, shadowMs = 4, probeMs = 8 } = {}) {
 
 // A failure in any early or late pass ends its query but discards the partial
 // timing. Renderer state still belongs to the normal post-stack cleanup.
-for (const pass of ['rider', 'probe', 'world', 'post']) {
+for (const pass of ['rider', 'probe', 'snow', 'world', 'post']) {
   const f = fixture(); f.frames(12); f.gpu.fail = pass;
   assert.throws(f.frame, new RegExp('failed ' + pass));
   assert.equal(f.gpu.current, null); assert.equal(f.gpu.ends, 1);
