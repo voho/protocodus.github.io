@@ -482,6 +482,12 @@ export function createIceTunnel(THREE, shading, on) {
     });
     spikes.geometry.dispose();
     spikes.geometry = compose(THREE, parts);
+    // Unlit, like the ice they hang from, so their roundness is painted on
+    const { color, normal } = spikes.geometry.attributes;
+    for (let v = 0; v < color.count; v++) {
+      const k = 0.66 + 0.34 * normal.getX(v) + 0.22 * Math.max(0, normal.getZ(v));
+      color.setXYZ(v, color.getX(v) * k * k, color.getY(v) * k, color.getZ(v) * lerp(k, 1, 0.4));
+    }
 
     yield;
 
@@ -563,7 +569,7 @@ export function createIceTunnel(THREE, shading, on) {
     beam.uniforms.uDay.value = day * day * (1 - w.storm * 0.7) + w.night * 0.12;
     warm.opacity = clamp01(w.night * 2) * 0.62;
     glow.visible = warm.opacity > 0.01;
-    bulb.color.setRGB(1, 0.72, 0.38).multiplyScalar(0.35 + clamp01(w.night * 2) * 4);
+    bulb.color.setRGB(1, 0.72, 0.38).multiplyScalar(0.8 + clamp01(w.night * 2) * 3.6);
   }
 
   function reset() { rule.reset(); here = null; }
