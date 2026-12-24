@@ -348,6 +348,7 @@ export class Rider {
     this.pressSpin = 0;      // radians the board has come round on that end
     this.switchStance = false;
     this.stallTimer = 0;     // how long the board has been too slow for the pitch
+    this.restTime = 0;       // seconds spent standing still
     this.edge = 0;           // radians the board is rolled up onto its edge
     this.bend = 0;           // g of load the ground's own curvature is adding
     this._lastGrad = 0;      // last step's gradient along travel, for its rate
@@ -650,9 +651,15 @@ export class Rider {
        speed. Once a cycle has begun it is allowed to finish even if gravity
        or W carries the board past `pushStop`; braking, a jump request, strong
        steering or the lip itself aborts it immediately because none of those
-       is a moment in which a rear foot belongs loose beside the board. */
+       is a moment in which a rear foot belongs loose beside the board.
+       Strong steering stops counting after a second at rest: a rider who came
+       to a halt across the hill with the turn still held had nothing left to
+       turn with, and sat there for as long as they held it. */
+    this.restTime = enteringSpeed < 0.5 ? this.restTime + dt : 0;
     const canPush = !brakeActive && !input.jump
-      && Math.abs(input.turn || 0) < 0.72 && !this._contact.edgeAhead;
+      && (Math.abs(input.turn || 0) < 0.72 || this.restTime > 1
+        || (this.pushing && enteringSpeed < RIDER.pushStart))
+      && !this._contact.edgeAhead;
     if (!canPush) {
       this.pushing = false;
     } else if (!this.pushing && enteringSpeed < RIDER.pushStart) {

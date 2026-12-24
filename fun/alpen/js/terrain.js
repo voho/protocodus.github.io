@@ -4154,8 +4154,8 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
           for (int i = 0; i < 5; i++) {
             float k = float(i);
             // Carved lines come and go: a rider joins, stops, takes the lift.
-            float live = smoothstep(0.30, 0.44,
-              n64Noise(vec2(p.y * 0.011 + k * 17.3, k * 5.1)));
+            float live = smoothstep(-0.15, 0.25,
+              sin(p.y * (0.0131 + 0.0017 * k) + k * 2.7) + 0.6 * sin(p.y * 0.0047 + k * 4.1));
             if (live < 0.01) continue;
             float swing = 1.1 + 0.55 * k;
             float rate = 0.33 - 0.045 * k;

@@ -172,6 +172,10 @@ async function checkControllerHelp(page, pad, mode, profile) {
   }
   // A fresh left-stick deflection and d-pad presses share native menu order.
   await pad.set([], [0, .8]); await pad.set();
+  // The pause screen's outfits sit between Restart and the help.
+  for (let kits = 0; kits < 8 && await page.evaluate(() => !!document.activeElement.closest('.goals')); kits++) {
+    await pad.press(13);
+  }
   await checkControllerFocus(page, '.control-guide summary');
   await pad.set([0]);
   assert(await page.locator('.control-guide').evaluate(node => node.open), 'A opens native controller help');

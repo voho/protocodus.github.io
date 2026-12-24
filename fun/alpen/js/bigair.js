@@ -36,7 +36,7 @@ export function kickersIn(zLo, zHi, out = []) {
 
 /* The arch: one inflated tube, squarer than a half circle, standing on the
    snow with its feet sunk in, plus the panel hung across the top of it. */
-function archGeometry(THREE) {
+export function archGeometry(THREE) {
   const points = [];
   for (let i = 0; i <= 28; i++) {
     const a = Math.PI * i / 28;
@@ -70,7 +70,7 @@ function archGeometry(THREE) {
   return g;
 }
 
-function bannerTexture(THREE) {
+export function bannerTexture(THREE, text = 'ALPEN  BIG  AIR') {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
   canvas.height = 128;
@@ -84,7 +84,7 @@ function bannerTexture(THREE) {
   c.font = '800 84px "Avenir Next", "Segoe UI", system-ui, sans-serif';
   c.textAlign = 'center';
   c.textBaseline = 'middle';
-  c.fillText('ALPEN  BIG  AIR', 512, 68, 900);
+  c.fillText(text, 512, 68, 900);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
@@ -123,8 +123,8 @@ const JACKETS = [
 /* Somebody in a puffer jacket. Two of the four looks have their arms up. */
 function personGeometry(THREE, look) {
   const [jacket, trousers, hat] = JACKETS[look];
-  const ball = new THREE.SphereGeometry(1, 12, 9);
-  const limb = new THREE.CapsuleGeometry(1, 1, 3, 8);
+  const ball = new THREE.SphereGeometry(1, 8, 6);
+  const limb = new THREE.CapsuleGeometry(1, 1, 2, 6);
   const up = look % 2 === 0;
   const parts = [
     { geo: limb, color: trousers, pos: [-0.11, 0.42, 0], scale: [0.095, 0.29, 0.10] },
