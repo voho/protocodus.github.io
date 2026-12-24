@@ -1291,7 +1291,8 @@ function collapseShield(s, p) {
   s.events.push({ type: 'shield-break', x: p.x, y: p.y, size: SHIELD_COLLAPSE_RADIUS, cancels });
 }
 
-export function hurtPlayer(s, p, damage, kind = 'energy') {
+/** `from` is whatever struck, so the shield can flare on that side. */
+export function hurtPlayer(s, p, damage, kind = 'energy', from = null) {
   if (!p.alive || p.hurt > 0 || p.invulnerableTime > 0 || p.guard > 0 || p.phase > 0) return;
   const bleed = kind === 'kinetic' ? damage * KINETIC_BLEED : 0, shielded = p.shield > 0;
   const absorbed = Math.min(p.shield, damage - bleed), hull = damage - absorbed;
@@ -1301,7 +1302,7 @@ export function hurtPlayer(s, p, damage, kind = 'energy') {
   // A rebooting shield keeps its later restart time.
   p.lastHit = Math.max(s.time, p.lastHit ?? -10);
   resetCombo(s, true);
-  s.events.push({ type: 'hit', x: p.x, y: p.y, shield: absorbed > 0, hull: hull > 0, kinetic: bleed > 0 });
+  s.events.push({ type: 'hit', x: p.x, y: p.y, shield: absorbed > 0, hull: hull > 0, kinetic: bleed > 0, angle: from ? Math.atan2(from.y - p.y, from.x - p.x) : null });
   if (hull > 0 && s.stats) s.stats.hullHits = (s.stats.hullHits || 0) + 1;
   const mirror = perkRank(s, 'mirror');
   if (shielded && mirror) for (let i = 0; i < mirror; i++) launchSeeker(s, p, -Math.PI / 2 + (i - (mirror - 1) / 2) * .5, 'pulse', 2);
@@ -1885,7 +1886,7 @@ export function update(s, dt, input = [], environmentHit = null) {
     }
     if (e.harmless || LOW_ROLES.has(e.role)) continue;
     for (const p of s.players) if (p.alive && !(p.phase > 0) && distance(p, e) < p.radius + e.radius * .75) {
-      hurtPlayer(s, p, (e.boss ? 55 : roleCollisionDamage(e)) * difficultyProfile(s.difficulty).damage, 'kinetic');
+      hurtPlayer(s, p, (e.boss ? 55 : roleCollisionDamage(e)) * difficultyProfile(s.difficulty).damage, 'kinetic', e);
       // Light craft are destroyed by the collision; heavy hulls shrug it off.
       if (!e.boss && e.radius < 36 && e.role !== 'midboss') killEnemy(s, e, 'ram');
       else repel(s, p, e);
@@ -1938,7 +1939,7 @@ export function update(s, dt, input = [], environmentHit = null) {
           if (segmentHits(b, p, p.radius * 1.5 + b.radius)) { b.life = 0; addCharge(s, p, CHARGE_ABSORB); s.events.push({ type: 'absorb', x: b.x, y: b.y }); break; }
           continue;
         }
-        if (segmentHits(b, p, p.radius * .72 + b.radius)) { hurtPlayer(s, p, b.damage, b.fuse !== undefined ? 'kinetic' : 'energy'); b.life = 0; break; }
+        if (segmentHits(b, p, p.radius * .72 + b.radius)) { hurtPlayer(s, p, b.damage, b.fuse !== undefined ? 'kinetic' : 'energy', b); b.life = 0; break; }
         // Wing drones are armored escorts: they soak up stray rounds.
         const drone = p.wing?.find(item => segmentHits(b, item, 10 + b.radius));
         if (drone) { b.life = 0; s.events.push({ type: 'blocked', x: drone.x, y: drone.y - 6, size: 6, drone: true }); break; }

@@ -47,7 +47,7 @@ function roomImpulse(context, seconds, damping = 0) {
 
 export class AudioEngine {
   constructor() {
-    this.context = null; this.muted = false; this.active = false; this.transitionGain = 1; this.lastShot = 0; this.slow = false; this.ambience = null; this.gale = null;
+    this.context = null; this.muted = false; this.active = false; this.transitionGain = 1; this.lastShot = 0; this.slow = false; this.ambience = null; this.gale = null; this.engines = null;
     this.samples = audioAssets.samples; this.sampleVoices = new Set(); this.synthVoices = new Set(); this.lastSample = new Map();
     this.music = null; this.musicSong = null; this.failedSongs = new Set(); this.songKey = 'flight'; this.musicPlaying = false; this.musicToken = 0;
     // A refused play is retried on the next key or tap. Registered first, so
@@ -96,7 +96,7 @@ export class AudioEngine {
   mute(value) {
     this.muted = value;
     if (this.master) this.master.gain.setTargetAtTime(value ? 0 : .34, this.context.currentTime, .04);
-    if (value) { this.stopMusic(); this.stopVoices(); this.stopAmbience(); this.playGale(0); }
+    if (value) { this.stopMusic(); this.stopVoices(); this.stopAmbience(); this.playGale(0); this.playEngines(0); }
   }
   setTransitionGain(value) {
     if (!Number.isFinite(value)) return;
@@ -115,7 +115,7 @@ export class AudioEngine {
       gain.linearRampToValueAtTime(value, now + .012);
     }
   }
-  pause() { this.active = false; this.danger = -1; this.stopMusic(); this.stopVoices(); this.stopAmbience(); this.playGale(0); }
+  pause() { this.active = false; this.danger = -1; this.stopMusic(); this.stopVoices(); this.stopAmbience(); this.playGale(0); this.playEngines(0); }
   playAmbience(environment) {
     if (this.ambience?.environment === environment) return;
     this.stopAmbience(1.5);
@@ -155,6 +155,22 @@ export class AudioEngine {
     }
     this.gale.filter.frequency.setTargetAtTime(280 + force * 520 + Math.sin(t * 1.3) * 130, t, .2);
     this.gale.gain.gain.setTargetAtTime(force * .2, t, .2);
+  }
+  // A dreadnought is heard before it is seen: slow engines that swell as it nears.
+  playEngines(near) {
+    if (near <= 0) {
+      if (this.engines) { for (const voice of this.engines.voices) voice.stop(); this.engines = null; }
+      return;
+    }
+    const c = this.context, t = c.currentTime;
+    if (!this.engines) {
+      const filter = c.createBiquadFilter(), gain = c.createGain(); filter.type = 'lowpass'; filter.frequency.value = 170; gain.gain.value = 0;
+      const voices = [31, 31.7, 62.4, 93.5].map(frequency => { const voice = c.createOscillator(); voice.type = 'sawtooth'; voice.frequency.value = frequency; voice.connect(filter); voice.start(t); return voice; });
+      filter.connect(gain); gain.connect(this.master);
+      voices[0].onended = () => { for (const node of [...voices, filter, gain]) node.disconnect(); };
+      this.engines = { voices, gain };
+    }
+    this.engines.gain.gain.setTargetAtTime(near * .11, t, .35);
   }
   stopAmbience(fade = 0) {
     if (!this.ambience) return;
@@ -599,7 +615,7 @@ export class AudioEngine {
     this.trackSynth(osc, [gain]); this.trackSynth(lfo, [depth]);
     osc.start(t); lfo.start(t); osc.stop(t + duration + .02); lfo.stop(t + duration + .02);
   }
-  update(playing, level = 0, mood = '', danger = 0, slow = false, wind = 0) {
+  update(playing, level = 0, mood = '', danger = 0, slow = false, wind = 0, engines = 0) {
     if (!playing && this.active) this.pause();
     this.active = playing;
     if (slow !== this.slow) {
@@ -609,6 +625,6 @@ export class AudioEngine {
     this.updateMusic(playing, mood, level);
     if (!this.context || this.muted || !playing || this.context.state !== 'running') return;
     this.updateDanger(danger);
-    this.playAmbience(level % AMBIENCE.length); this.playGale(wind);
+    this.playAmbience(level % AMBIENCE.length); this.playGale(wind); this.playEngines(engines);
   }
 }

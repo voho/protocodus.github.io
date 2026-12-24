@@ -263,7 +263,7 @@ function resumeCampaign() {
   }
   state.width = W; state.height = H; selected = environmentIndex(state.level);
   world.setWorld(state.level, run.seed); world.restoreDamage(run.damage, run.destroyed, run.sceneryVersion);
-  warmFleet(state.level); fx.reset(); sinking = null; feedback.reset(state); keys.clear(); clock = state.time;
+  warmFleet(state.level); fx.reset(); sinking = shieldFlare = null; feedback.reset(state); keys.clear(); clock = state.time;
   $('announcement').hidden = true; $('boss-hud').hidden = true;
   if (run.scene === 'hangar') showHangar(0, true);
   else if (run.scene === 'end') showEnd(true, true);
@@ -413,7 +413,7 @@ function warmFleet(index) {
     warmProjectileTextures([...WEAPONS, ...PRIMARIES, { id: 'drone', kind: 'pulse', color: DRONE_COLOR }], BULLET_SPECTRUM);
     for (const kind of BONUS_KINDS) pickupTexture(kind);
     warmEffectsTextures([WORLDS[index].color, ...WEAPONS.filter(weapon => weapon.splash).map(weapon => weapon.color)]);
-    pilotBarrierTexture(); mineTexture();
+    pilotBarrierTexture(); shieldCellTexture(); mineTexture();
     if (gpu) warmGpuArt();
   });
   if (gpu && meteorWorld >= 0) world.queueWarm(`fleet:meteors:${index}`, () => warmGpuMeteors(index));
@@ -436,7 +436,7 @@ function warmGpuSources() {
 function warmGpuArt() {
   warmGpuProjectileTextures(gpu); warmGpuEffectTextures(gpu);
   for (const kind of BONUS_KINDS) gpu.prewarm(pickupTexture(kind));
-  gpu.prewarm(pilotBarrierTexture()); gpu.prewarm(mineTexture());
+  gpu.prewarm(pilotBarrierTexture()); gpu.prewarm(shieldCellTexture()); gpu.prewarm(mineTexture());
 }
 function warmGpuMeteors(index) {
   if (index >= 0) for (let variant = 0; variant < 5; variant++) { const rock = world.getSprite(METEOR_SPRITES[index], variant); gpu.prewarm(rock); gpu.prewarm(meteorShadow(rock)); }
@@ -475,7 +475,7 @@ function launch(level = 0, checkpoint = null, persist = true, fromCheckpoint = f
   if (persist && !checkpoint) state.credits = MEDAL_CREDITS * earnedMedals(pilotRecord).length;
   state.width = W; state.height = H; beginLevel(state, level);
   if (fromCheckpoint && checkpoint?.checkpoint) resumeFromCheckpoint(state, checkpoint.checkpoint, checkpoint.director?.objectives);
-  world.setWorld(level, sectorSeed(level)); warmFleet(level); fx.reset(); sinking = null; feedback.reset(state); keys.clear(); previousScroll = 0; $('boss-hud').hidden = true;
+  world.setWorld(level, sectorSeed(level)); warmFleet(level); fx.reset(); sinking = shieldFlare = null; feedback.reset(state); keys.clear(); previousScroll = 0; $('boss-hud').hidden = true;
   setScreen('playing');
   $('announcement').hidden = true;
   autosave(); refreshContinue();
@@ -485,7 +485,7 @@ function launch(level = 0, checkpoint = null, persist = true, fromCheckpoint = f
 
 function returnToMenu() {
   autosave(); recordBestScore(); savePilotRecord(); renderMedals();
-  state = null; activeCampaign = false; fx.reset(); sinking = null; feedback.reset(state); selectWorld(selected); setScreen('menu');
+  state = null; activeCampaign = false; fx.reset(); sinking = shieldFlare = null; feedback.reset(state); selectWorld(selected); setScreen('menu');
   $('announcement').hidden = true; $('boss-hud').hidden = true; refreshContinue();
   $(campaign.run ? 'continue-button' : 'launch-button').focus({ preventScroll: true });
 }
@@ -656,7 +656,7 @@ function updateBonusOutro(dt) {
   audio.setTransitionGain(1 - opacity);
   if (progress < 1) return;
   // Paint a fully black, silent frame before revealing the upgrade screen.
-  bonusOutro.black = true; audio.pause(); fx.reset(); sinking = null;
+  bonusOutro.black = true; audio.pause(); fx.reset(); sinking = shieldFlare = null;
 }
 
 function showHangar(bonus, loading = false) {
@@ -876,7 +876,7 @@ function updateEndFade(dt) {
   const opacity = String(Number((1 - progress * progress * (3 - 2 * progress)).toFixed(4)));
   if (canvas.style.opacity !== opacity) setEndFade(opacity);
   if (progress < 1) return;
-  endFade.complete = true; fx.reset(); sinking = null;
+  endFade.complete = true; fx.reset(); sinking = shieldFlare = null;
   canvas.style.filter = ''; setEndFade('0');
   $('end-screen').hidden = false;
   $($('checkpoint-button').hidden ? 'retry-button' : 'checkpoint-button').focus({ preventScroll: true });
@@ -1019,6 +1019,7 @@ function processEvents() {
     if (e.type === 'ace-down') announce('Ace down', `${ACE_NAMES[e.aceName] || 'Ace'} destroyed`, 'Its wreck released prizes.', 2, true);
     if (e.type === 'extra-life' && state.time > .05) announce('Extra ship', e.credits ? `+$${e.credits}` : 'Reserve ship +1', e.credits ? 'Reserve hangar full.' : `${e.lives} ship${e.lives === 1 ? '' : 's'} in reserve.`, 1.8, true);
     if (e.type === 'respawn') announce('Reserve ship launched', `${e.lives} reserve ship${e.lives === 1 ? '' : 's'} left`, 'Two power levels and one drone lost.', 1.6, true);
+    if (e.type === 'hit' && e.shield && e.angle !== null) shieldFlare = { at: clock, angle: e.angle };
     if (e.type === 'weapon') renderWeapons();
     if (e.type === 'hangar') {
       if (state.challenge?.done) beginBonusOutro(e.bonus);
@@ -1044,6 +1045,32 @@ function processEvents() {
 }
 
 const DRONE_COLOR = '#ffc46b', CAPTIVE_COLOR = '#ff7a8a';
+// A patch of shield cells facing right; it is turned towards whatever struck.
+let shieldFlare = null, shieldCells = null;
+function shieldCellTexture() {
+  if (shieldCells) return shieldCells;
+  const out = document.createElement('canvas'); out.width = out.height = 224;
+  const paint = out.getContext('2d'), cell = 9; paint.scale(2, 2); paint.translate(56, 56);
+  paint.beginPath(); paint.arc(0, 0, 47, 0, Math.PI * 2); paint.clip();
+  paint.strokeStyle = '#c9fff4'; paint.lineWidth = 1.3; paint.fillStyle = '#6fe9ff30'; paint.fillRect(-56, -56, 112, 112);
+  paint.beginPath();
+  for (let row = -8; row <= 8; row++) for (let col = -5; col <= 5; col++) {
+    const x = (col + (row & 1) / 2) * cell * 1.732, y = row * cell * 1.5;
+    for (let i = 0; i <= 6; i++) { const a = Math.PI / 6 + i * Math.PI / 3; paint[i ? 'lineTo' : 'moveTo'](x + Math.cos(a) * cell, y + Math.sin(a) * cell); }
+  }
+  paint.stroke();
+  paint.lineWidth = 4; paint.strokeStyle = '#f2fffb'; paint.beginPath(); paint.arc(0, 0, 45, 0, Math.PI * 2); paint.stroke();
+  const side = paint.createRadialGradient(46, 0, 4, 46, 0, 58); side.addColorStop(0, '#fff'); side.addColorStop(.45, '#fff8'); side.addColorStop(1, '#fff0');
+  paint.globalCompositeOperation = 'destination-in'; paint.fillStyle = side; paint.fillRect(-56, -56, 112, 112);
+  return shieldCells = out;
+}
+function drawShieldFlare(x, y) {
+  const age = clock - (shieldFlare?.at ?? -1);
+  if (age < 0 || age > .5) return;
+  const size = 104 + age * 26;
+  ctx.save(); ctx.translate(x, y); ctx.rotate(shieldFlare.angle); ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = (1 - age * 2) ** 1.5;
+  ctx.drawImage(shieldCellTexture(), -size / 2, -size / 2, size, size); ctx.restore();
+}
 let pilotBarrier = null;
 function pilotBarrierTexture() {
   if (pilotBarrier) return pilotBarrier;
@@ -1243,6 +1270,10 @@ function drawDreadnought(e, x, y, palette, pilot) {
     ctx.restore();
   });
   ctx.restore();
+}
+function dreadnoughtNear() {
+  const reactor = state?.enemies.find(e => e.role === 'reactor' && !e.dead);
+  return reactor ? clamp(1.15 - Math.abs(reactor.y - H * .4) / 950, .15, 1) : 0;
 }
 function smoulderGuns(dt) {
   const reactor = state.enemies.find(e => e.role === 'reactor' && !e.dead);
@@ -1683,7 +1714,7 @@ function drawFrame() {
         }
         ctx.restore();
       }
-      drawPilotBeam(p, x, y); drawPilotBonuses(p, x, y); drawManeuvers(p, x, y);
+      drawShieldFlare(x, y); drawPilotBeam(p, x, y); drawPilotBonuses(p, x, y); drawManeuvers(p, x, y);
     }
   } else {
     const px = W * .66 + (fx.reduced ? 0 : Math.sin(clock * .5) * 45), py = H * .57 + (fx.reduced ? 0 : Math.cos(clock * .8) * 15);
@@ -1776,7 +1807,7 @@ function frame(time) {
   if (scene === 'bonus-outro') updateBonusOutro(dt);
   renderCombatFeedback();
   audio.update(scene === 'playing' || (scene === 'bonus-outro' && !bonusOutro?.black), state?.level || 0,
-    state?.challenge ? 'challenge' : state?.bossSpawned && !state.bossDefeated ? 'boss' : '', hullDanger(), scene === 'playing' && overdriveSurge() > .5, state ? Math.abs(windAt(state)) : 0);
+    state?.challenge ? 'challenge' : state?.bossSpawned && !state.bossDefeated ? 'boss' : '', hullDanger(), scene === 'playing' && overdriveSurge() > .5, state ? Math.abs(windAt(state)) : 0, dreadnoughtNear());
   if (clock > announcementUntil && !$('announcement').hidden) $('announcement').hidden = true;
   if (scene === 'playing') { hudClock += dt; if (hudClock > .1) { refreshHUD(); showHint(); hudClock = 0; } }
   if (active || renderDirty) {
@@ -1997,7 +2028,7 @@ on('daily-button', launchDaily);
 on('checkpoint-button', () => launch(state.level, state, activeCampaign, true));
 on('next-button', () => {
   if (state?.status !== 'hangar') return;
-  beginLevel(state, nextSector(state.level)); selected = environmentIndex(state.level); world.setWorld(state.level, sectorSeed(state.level)); warmFleet(state.level); previousScroll = 0; fx.reset(); sinking = null; feedback.reset(state); setScreen('playing'); audio.start(); $('boss-hud').hidden = true;
+  beginLevel(state, nextSector(state.level)); selected = environmentIndex(state.level); world.setWorld(state.level, sectorSeed(state.level)); warmFleet(state.level); previousScroll = 0; fx.reset(); sinking = shieldFlare = null; feedback.reset(state); setScreen('playing'); audio.start(); $('boss-hud').hidden = true;
   $('announcement').hidden = true; refreshHUD(); canvas.focus({ preventScroll: true });
   autosave();
 });
