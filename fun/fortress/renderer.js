@@ -1326,6 +1326,7 @@ export function createRenderer(canvas) {
     }
     // One transform per piece avoids pushing the entire canvas drawing state for each body.
     ctx.save();
+    foes.drawOgre(ctx, sim, t, reducedMotion, cssW / view.width);
     foes.drawSappers(ctx, sim, t, reducedMotion, cssW / view.width);
     const cameraX = shake.x - view.x,
       cameraY = shake.y - view.y;
@@ -1387,6 +1388,7 @@ export function createRenderer(canvas) {
     // Lettering keeps its size on the screen while the camera moves in and out.
     const lettering = clamp(0.9 * view.width / cssW, 0.35, 2.2);
     foes.drawEngines(ctx, sim, lettering);
+    foes.drawOgreHealth(ctx, sim, lettering);
     foes.drawWarnings(ctx, sim, lettering);
     foes.drawCries(ctx, view, lettering, reducedMotion);
     ctx.restore();

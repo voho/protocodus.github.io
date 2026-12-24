@@ -17,7 +17,7 @@ function play({ size, seed, style, ammo, siege }, luck) {
   const run = (seconds) => { for (let i = 0; i < seconds * 30 && sim.orcsRemaining; i++) sim.update(1 / 30); };
   let stale = 0;
   while (sim.orcsRemaining && !sim.lost && sim.spent < 1500 && sim.time < 400) {
-    const guards = [...sim.guards];
+    const guards = [...sim.guards, ...(sim.ogre?.health > 0 ? [{ x: sim.ogre.x, y: sim.ogre.y - 30 }] : [])];
     const bombers = guards.filter((g) => g.role === 'bomber');
     const target = bombers.length && random() < 0.5 ? pick(bombers) : pick(guards);
     const barrels = sim.bodies.filter((e) => e.kind === 'barrel');

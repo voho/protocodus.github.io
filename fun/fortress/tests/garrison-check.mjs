@@ -137,4 +137,58 @@ assert.equal(quick.sappers.length, 0);
 assert.equal(quick.spent, 40);
 assert.ok(blown.some((e) => e.type === 'explosion' && e.material === 'barrel'), 'His keg goes off where he falls');
 assert.equal(quick.engines.left.hull, quick.engines.left.full);
-console.log('Fortress garrison checks passed: shields, wards, fire pots, frost, Scatter shot, strongboxes and sappers.');
+
+// The ogre counts among the orcs to beat, throws at an engine, and wears down.
+const lair = (rules) => {
+  const sim = field({ ogre: 1 }, rules);
+  assert.equal(sim.orcsTotal, sim.guards.size + 1);
+  assert.ok(sim.fire('small-stone', 80, 25));
+  return sim;
+};
+const calm = lair(), giant = calm.ogre;
+const start = giant.x;
+run(calm, 12);
+assert.ok((giant.x - start) * giant.dir > 10, 'He trudges toward the catapult');
+assert.ok(giant.threwAt > 0 && Object.values(calm.engines).some(({ hull, full }) => hull < full) || calm.firePots.some((pot) => pot.boulder),
+  'His boulders reach the engine');
+
+const duel = lair(), foe = duel.ogre;
+run(duel, 4, () => foe.windupAt !== undefined);
+run(duel, 5, () => foe.windupAt !== undefined);
+assert.notEqual(foe.windupAt, undefined);
+foe.blast({ x: foe.x + 20, y: foe.y - 30 }, 60);
+assert.equal(foe.health, foe.full - 2);
+assert.equal(foe.windupAt, undefined, 'A blow costs him the boulder');
+const standing = duel.orcsRemaining;
+duel.freezeAt({ x: foe.x, y: foe.y }, 60);
+foe.blast({ x: foe.x + 20, y: foe.y - 30 }, 60);
+assert.equal(foe.health, foe.full - 6, 'Frost doubles the blow');
+assert.equal(duel.orcsRemaining, standing - 1);
+foe.blast({ x: foe.x, y: foe.y - 30 }, 60);
+assert.equal(duel.orcsRemaining, standing - 1, 'He falls once');
+assert.ok(run(duel, 0.1).some((e) => e.type === 'faint' && e.role === 'ogre'));
+
+const stoned = lair(), target = stoned.ogre;
+run(stoned, 0.5);
+stoned.selectSide(target.side);
+const throwAt = stoned.aimForPoint('big-stone', target.x, target.y - 30);
+assert.ok(stoned.fire('big-stone', throwAt.angle, throwAt.power));
+run(stoned, 4, () => target.health < target.full);
+assert.equal(target.health, target.full - 2, 'A big stone lands two blows');
+
+// Both of them come out on the side of the catapult they are after.
+for (const seed of [5, 6]) {
+  const rules = { phase: 'day', weather: 'clear', wind: 0, garrison: { ogre: 1, sapper: 1 } };
+  const sim = new FortressSimulation('medium', seed, 4, 'gatehouse', rules);
+  const [keep] = sim.level.sections;
+  const { ogre } = sim;
+  assert.ok(ogre.side === 'left' ? ogre.x < keep.left : ogre.x > keep.right);
+  if (seed === 6) sim.selectSide('right');
+  assert.ok(sim.fire('small-stone', 80, 25));
+  run(sim, 12, () => sim.sappers.length > 0);
+  run(sim, 2);
+  const [runner] = sim.sappers;
+  assert.equal(runner.side, seed === 6 ? 'right' : 'left');
+  assert.ok(seed === 6 ? runner.x > keep.right : runner.x < keep.left);
+}
+console.log('Fortress garrison checks passed: shields, wards, fire pots, frost, Scatter shot, strongboxes, sappers and the ogre.');

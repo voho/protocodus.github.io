@@ -610,8 +610,8 @@ async function checkCampaign(browser, errors) {
   }
   await page.getByRole('button', { name: 'War map' }).click();
   await map.getByRole('button', { name: 'Workshop' }).click();
-  await map.getByRole('button', { name: /^Feats \d+\/15$/ }).click();
-  assert.equal(await map.locator('#feats li').count(), 15);
+  await map.getByRole('button', { name: /^Feats \d+\/16$/ }).click();
+  assert.equal(await map.locator('#feats li').count(), 16);
   assert.ok(await map.locator('#workshop').isHidden(), 'One panel at a time covers the map');
   await map.getByRole('button', { name: 'Close the war map' }).click();
   await checkRaid(page, map, settled);
@@ -720,7 +720,7 @@ async function checkOpenBay(page) {
     const { default: Matter } = await import('./vendor/matter.min.js');
     const sim = new FortressSimulation('small', 1);
     for (const piece of sim.bodies) sim.remove(piece);
-    sim.level.sections = [{ left: 500, base: 278, spans: [92], heights: [1], storey: 78,
+    sim.level.sections = [{ left: 500, right: 592, base: 278, spans: [92], heights: [1], storey: 78,
       gate: 0, pattern: 0, orcs: [], barrels: [] }];
     sim.level.phase = 'day';
     sim.level.weather = 'clear';
@@ -766,7 +766,7 @@ async function checkFallenTorch(page) {
     const test = {
       bodies: [],
       level: { phase: 'day', terrain, catapults: {},
-        sections: [{ left: 400, base: 389, storey: 49, spans: [92], heights: [0], pattern: 0 }] },
+        sections: [{ left: 400, right: 492, base: 389, storey: 49, spans: [92], heights: [0], pattern: 0 }] },
       projectiles: new Set(), guards: new Set(), firePots: [], sappers: [], engines: {},
       themeIndex: 1,
       terrain,

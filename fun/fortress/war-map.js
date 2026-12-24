@@ -130,7 +130,7 @@ export function createWarMap({ progress, save, dailyBest, raid, feats, onMarch, 
 }
 
 const defeat = {
-  engines: ['The engines are lost', 'Both catapults are in splinters. Deal with bombardiers and sappers first, or shoot the pots out of the air.'],
+  engines: ['The engines are lost', 'Both catapults are in splinters. Deal with bombardiers, sappers and ogres first, or shoot what they throw out of the air.'],
   chest: ['The chest is empty', 'There is no gold left for another shot. Aim for posts and powder, and let the walls do the killing.'],
 };
 

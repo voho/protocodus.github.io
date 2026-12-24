@@ -39,8 +39,7 @@ export function createLighting() {
     // The keep turns away from a low sun on its left, so its right wing falls
     // into shade. This gives a flat stack of blocks one large rounded form.
     const ward = sim.level.sections[0];
-    const right = ward.left + ward.spans.reduce((sum, span) => sum + span, 0);
-    const form = c.createLinearGradient(ward.left - 20, 0, right + 60, 40);
+    const form = c.createLinearGradient(ward.left - 20, 0, ward.right + 60, 40);
     form.addColorStop(0, `rgba(${shade.color},${depth})`);
     form.addColorStop(0.3, `rgba(${shade.color},${depth + shade.slope * 0.2})`);
     form.addColorStop(0.86, `rgba(${shade.color},${depth + shade.slope})`);

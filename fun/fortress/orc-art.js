@@ -34,13 +34,13 @@ function cut(ctx, sx, sy, sw, sh, x, y, w, h) {
   ctx.drawImage(parts, sx / 2, sy / 2, sw / 2, sh / 2, x, y, w, h);
 }
 
-function upperArm(ctx, x, y, endX, endY) {
+function upperArm(ctx, x, y, endX, endY, girth = 25) {
   const length = Math.hypot(endX - x, endY - y);
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(Math.atan2(endY - y, endX - x));
   // Carry the painted arm around its shoulder, with the near glove over its end.
-  cut(ctx, 719, 466, 98, 129, -4, -12.5, length + 9, 25);
+  cut(ctx, 719, 466, 98, 129, -4, -girth / 2, length + 9, girth);
   ctx.restore();
 }
 
@@ -106,7 +106,7 @@ function bake() {
 // Tradesmen share the painted body. Their dyed tunics are recoloured once, and
 // what they carry is painted over it. All coordinates are the poses' own.
 const INK = '#17150f';
-const dyes = { shaman: [0.60, 0.42, 0.98], bomber: [0.88, 0.62, 0.22], sapper: [0.30, 0.62, 0.52] };
+const dyes = { shaman: [0.60, 0.42, 0.98], bomber: [0.88, 0.62, 0.22], sapper: [0.30, 0.62, 0.52], ogre: [0.42, 0.30, 0.24] };
 function dyedBody(dye, lift, boots = true) {
   const canvas = document.createElement('canvas');
   canvas.width = cellW;
@@ -134,6 +134,18 @@ function dyedBody(dye, lift, boots = true) {
   return canvas;
 }
 
+// Ogres are the blue-gray of wet slate where orcs are green.
+function slateSkin(c, x) {
+  const image = c.getImageData(x, 0, cellW, cellH), p = image.data;
+  for (let i = 0; i < p.length; i += 4) {
+    const r = p[i], g = p[i + 1], b = p[i + 2];
+    if (g <= r * 1.04 || g <= b * 1.12) continue;
+    const light = 0.35 * r + 0.65 * g;
+    p[i] = light * 0.72; p[i + 1] = light * 0.86; p[i + 2] = light * 1.02;
+  }
+  c.putImageData(image, x, 0);
+}
+
 function path(c, points, fill, width = 4) {
   c.beginPath();
   points.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
@@ -157,13 +169,19 @@ function stick(c, x, y, endX, endY, width, color) {
     c.stroke();
   }
 }
-function fist(c, x, y) {
+function fist(c, x, y, r = 13) {
   c.beginPath();
-  c.arc(x, y, 13, 0, 7);
+  c.arc(x, y, r, 0, 7);
   c.fillStyle = '#76a945';
   c.fill();
   c.lineWidth = 4;
   c.strokeStyle = INK;
+  c.stroke();
+  if (r < 15) return;
+  // A hand this large needs its knuckles.
+  c.lineWidth = 2.6;
+  c.beginPath();
+  for (const at of [-0.5, 0, 0.5]) { c.moveTo(x + at * r, y + r * 0.1); c.lineTo(x + at * r * 1.1, y + r * 0.72); }
   c.stroke();
 }
 function staff(c, x, tilt, raised) {
@@ -208,13 +226,32 @@ function paintKeg(c, x, y) {
   c.restore();
 }
 
-export const figures = ['shaman', 'shaman-cast', 'bomber', 'bomber-windup', 'bomber-throw', 'sapper'];
+export function paintBoulder(c, x, y, r) {
+  c.save();
+  c.translate(x, y);
+  c.scale(r / 30, r / 30);
+  path(c, [[-30, 4], [-24, -18], [-6, -30], [16, -26], [30, -8], [27, 14], [10, 28], [-14, 26]], '#8d8f8c', 5);
+  path(c, [[-24, -18], [-6, -30], [16, -26], [6, -10], [-12, -6]], '#b9bab2', 0);
+  path(c, [[30, -8], [27, 14], [10, 28], [8, 6]], '#62666a', 0);
+  c.restore();
+}
+function club(c, x, y, tilt) {
+  c.save();
+  c.translate(x, y);
+  c.rotate(tilt);
+  path(c, [[-9, 18], [-13, -40], [-27, -104], [-21, -138], [0, -148], [22, -138], [27, -104], [13, -40], [9, 18]], '#6f4a2c', 5);
+  path(c, [[-9, 18], [-13, -40], [-27, -104], [-21, -138], [-8, -144], [-10, -40], [-3, 18]], '#94673f', 0);
+  for (const [sx, sy, turn] of [[-26, -122, -1], [27, -112, 1], [-23, -88, -1], [22, -78, 1]]) path(c, [[sx, sy - 9], [sx + turn * 19, sy], [sx, sy + 9]], '#cfd3cf', 3);
+  c.restore();
+}
+
+export const figures = ['shaman', 'shaman-cast', 'bomber', 'bomber-windup', 'bomber-throw', 'sapper', 'ogre', 'ogre-windup', 'ogre-throw'];
 let figureSheet;
 function bakeFigures() {
   const canvas = document.createElement('canvas');
   canvas.width = cellW * figures.length;
   canvas.height = cellH;
-  const c = canvas.getContext('2d');
+  const c = canvas.getContext('2d', { willReadFrequently: true });
   c.imageSmoothingQuality = 'high';
   figures.forEach((name, i) => {
     const place = () => c.setTransform(scale, 0, 0, scale, i * cellW + footX * scale, footY * scale);
@@ -224,7 +261,7 @@ function bakeFigures() {
       upperArm(c, 46, -146, 72, name === 'shaman' ? -118 : -150);
     }
     c.setTransform(1, 0, 0, 1, i * cellW, 0);
-    c.drawImage(dyedBody(dyes[role], lift, role !== 'sapper'), 0, 0);
+    c.drawImage(dyedBody(dyes[role], lift, role !== 'sapper' && role !== 'ogre'), 0, 0);
     place();
     if (role === 'shaman') {
       // A bone necklace and a hood of feathers over the helmet.
@@ -237,6 +274,34 @@ function bakeFigures() {
       staff(c, 74, name === 'shaman' ? 0.05 : 0.2, name === 'shaman' ? 0 : 36);
       upperArm(c, -48, -146, -64, -98);
       fist(c, -64, -92);
+    } else if (role === 'ogre') {
+      // Tusks, great horns and spiked iron on the shoulders.
+      for (const turn of [-1, 1]) {
+        path(c, [[36 * turn, -236], [74 * turn, -246], [98 * turn, -288], [92 * turn, -240], [66 * turn, -214], [40 * turn, -212]], '#e8dab4', 4.5);
+        path(c, [[17 * turn, -176], [27 * turn, -204], [32 * turn, -172]], '#f4ead0', 3);
+        path(c, [[44 * turn, -168], [76 * turn, -186], [102 * turn, -160], [96 * turn, -124], [58 * turn, -128]], '#59626b', 5);
+        for (const [sx, sy] of [[64, -178], [86, -174], [100, -150]]) path(c, [[(sx - 8) * turn, sy], [(sx + 9) * turn, sy - 26], [(sx + 9) * turn, sy + 4]], '#d6d9d2', 3);
+      }
+      for (const [x, y] of [[-34, -78], [-11, -72], [12, -72], [35, -78]]) {
+        path(c, [[x - 10, y - 9], [x, y - 14], [x + 10, y - 9], [x + 7, y + 6], [x - 7, y + 6]], '#efe5c6', 3);
+        c.fillStyle = INK;
+        for (const eye of [-4, 4]) { c.beginPath(); c.arc(x + eye, y - 4, 2.5, 0, 7); c.fill(); }
+      }
+      if (name === 'ogre') {
+        club(c, 92, -84, 0.22);
+        upperArm(c, 64, -144, 90, -88, 42);
+        upperArm(c, -64, -144, -92, -86, 42);
+        fist(c, 92, -82, 20);
+        fist(c, -92, -80, 20);
+      } else {
+        const [handX, handY] = name === 'ogre-windup' ? [-8, -262] : [104, -186];
+        if (name === 'ogre-windup') paintBoulder(c, handX, handY - 34, 46);
+        for (const turn of [-1, 1]) {
+          upperArm(c, 62 * turn, -146, handX + 36 * turn, handY + 4, 40);
+          fist(c, handX + 36 * turn, handY + 2, 19);
+        }
+      }
+      slateSkin(c, i * cellW);
     } else if (role === 'sapper') {
       paintKeg(c, 2, -274);
       for (const side of [-1, 1]) {
@@ -321,8 +386,9 @@ export function foePortrait(role) {
   const c = canvas.getContext('2d');
   c.translate(66, 140);
   c.scale(0.44, 0.44);
-  if (role === 'sapper') {
-    c.scale(0.8, 0.8);
+  if (role === 'sapper' || role === 'ogre') {
+    const size = role === 'ogre' ? 0.95 : 0.8;
+    c.scale(size, size);
     for (const boot of [leftBoot, rightBoot]) drawOrcPart(c, boot, 1);
   }
   if (figures.includes(role)) drawFigure(c, role, 1);

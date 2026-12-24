@@ -20,11 +20,11 @@ export function rollGarrison(difficulty, random) {
   const n = (low, high) => low + Math.floor(random() * (high - low + 1));
   if (difficulty === 'small') return random() < 0.5 ? { shield: 1 } : { bomber: 1 };
   if (difficulty === 'medium') return { shield: n(1, 2), shaman: n(0, 1), bomber: 1, warlord: random() < 0.3 ? 1 : 0, sapper: n(0, 1) };
-  return { shield: n(2, 3), shaman: n(1, 2), bomber: n(1, 2), warlord: 1, sapper: n(1, 2) };
+  return { shield: n(2, 3), shaman: n(1, 2), bomber: n(1, 2), warlord: 1, sapper: n(1, 2), ogre: random() < 0.35 ? 1 : 0 };
 }
 
 export const garrisonCost = (garrison = {}) => 10 * (garrison.shield || 0) + 35 * (garrison.shaman || 0) +
-  15 * (garrison.bomber || 0) + 10 * (garrison.sapper || 0) + 40 * (garrison.warlord || 0);
+  15 * (garrison.bomber || 0) + 10 * (garrison.sapper || 0) + 70 * (garrison.ogre || 0) + 40 * (garrison.warlord || 0);
 
 // Hand the trades to orcs whose post suits them.
 export function assignRoles(sim, garrison, random) {
@@ -135,8 +135,16 @@ export function createGarrison(sim) {
   }
 
   function throwPot(guard) {
-    const side = guard.targetSide, sling = sim.level.catapults[side];
     const from = { x: guard.body.position.x, y: guard.body.position.y - 22 };
+    lob(from, guard.targetSide);
+    guard.threwAt = sim.time;
+    guard.windupAt = undefined;
+    guard.nextThrow = sim.time + 8.2 + random() * 3;
+    sim.emit('pot-throw', guard, 0.6, from);
+  }
+
+  function lob(from, side, boulder = false) {
+    const sling = sim.level.catapults[side];
     const away = sling.x < from.x ? -1 : 1;
     const hit = random() < 0.66;
     // The sling hangs in front of the machine. Aim at the middle of its frame.
@@ -146,12 +154,8 @@ export function createGarrison(sim) {
       x: from.x, y: from.y, side, born: sim.time, spin: away,
       vx: (target.x - from.x) / flight,
       vy: (target.y - from.y) / flight - 0.5 * GRAVITY * flight,
-      hit,
+      hit, boulder,
     });
-    guard.threwAt = sim.time;
-    guard.windupAt = undefined;
-    guard.nextThrow = sim.time + 8.2 + random() * 3;
-    sim.emit('pot-throw', guard, 0.6, from);
   }
 
   function bombard() {
@@ -177,7 +181,8 @@ export function createGarrison(sim) {
 
   function burst(index, radius = 62) {
     const [pot] = pots.splice(index, 1);
-    sim.events.push({ type: 'explosion', x: pot.x, y: pot.y, radius, material: 'fire-pot', strength: 0.45 });
+    if (pot.boulder) sim.events.push({ type: 'fracture', x: pot.x, y: pot.y, material: 'stone', strength: 0.9 });
+    else sim.events.push({ type: 'explosion', x: pot.x, y: pot.y, radius, material: 'fire-pot', strength: 0.45 });
     return pot;
   }
 
@@ -243,6 +248,7 @@ export function createGarrison(sim) {
   }
 
   return {
+    lob,
     wardOver,
     able,
     // Every blast from outside also strains the wards it washes over.

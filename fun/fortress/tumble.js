@@ -1,6 +1,6 @@
 // A beaten orc is knocked clean out of the castle. It has already left the
 // physics world, so this is only its painted figure cartwheeling away.
-import { drawOrcPart, drawOrcBoot, orcUnit } from './orc-art.js';
+import { drawFigure, drawOrcPart, drawOrcBoot, orcUnit } from './orc-art.js';
 
 const LIFE = 1.5;
 const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
@@ -14,6 +14,7 @@ export function createTumblers() {
       const away = Math.abs(e.vx) > 25 ? Math.sign(e.vx) : e.id % 2 ? 1 : -1;
       if (figures.length === 24) figures.shift();
       figures.push({
+        ogre: e.role === 'ogre',
         x: e.x, y: e.y, age: 0, angle: e.angle, facing: Math.cos(e.gunAngle ?? 0) < 0 ? -1 : 1,
         vx: clamp(e.vx * 0.7, -230, 230) + away * (50 + e.id % 40), vy: clamp(e.vy * 0.5, -160, 60) - 185 - e.id % 60,
         spin: away * (5 + e.id % 5),
@@ -38,17 +39,18 @@ export function createTumblers() {
   }
 
   function draw(ctx, screenScale) {
-    const unit = orcUnit(30, screenScale);
     for (const f of figures) {
+      const unit = orcUnit(f.ogre ? 63 : 30, screenScale);
       ctx.save();
       ctx.globalAlpha = clamp((LIFE - f.age) / 0.45, 0, 1);
       ctx.translate(f.x, f.y);
       ctx.rotate(f.angle);
       ctx.scale(f.facing, 1);
-      ctx.translate(0, 19.5);
+      ctx.translate(0, f.ogre ? 34 : 19.5);
       drawOrcBoot(ctx, 0, unit, screenScale);
       drawOrcBoot(ctx, 1, unit, screenScale);
-      drawOrcPart(ctx, 2, unit, screenScale);
+      if (f.ogre) drawFigure(ctx, 'ogre-throw', unit, screenScale);
+      else drawOrcPart(ctx, 2, unit, screenScale);
       ctx.restore();
     }
   }

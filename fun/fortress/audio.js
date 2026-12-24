@@ -39,6 +39,9 @@ const cues = {
   'pot-windup': [0.95, 0.3, 2],
   'pot-throw': [0.6, 0.2, 2],
   'sapper-run': [1.5, 0.5, 3],
+  'ogre-roar': [1.9, 0.8, 4],
+  'ogre-hurt': [0.9, 0.15, 3],
+  'ogre-throw': [0.7, 0.3, 2],
   'engine-hit': [0.9, 0.15, 4],
   'engine-wreck': [1.7, 0.2, 4],
   'armor-break': [0.8, 0.09, 2],
@@ -396,6 +399,19 @@ function synthesize(sound) {
     case 'pot-windup':
       growl(0, 0.3, 1.1, 92, 118, [430, 900], [520, 980]);
       grit(0.05, 0.86, 0.36, 2300, 8200, 0.18, 9000);
+      break;
+    case 'ogre-roar':
+      growl(0, 0.35, 2.2, 52, 74, [300, 640], [520, 900]);
+      growl(0.3, 1.0, 2.6, 78, 44, [560, 980], [330, 700]);
+      grit(0.2, 1.1, 0.5, 90, 900, 0.1, 240);
+      break;
+    case 'ogre-hurt':
+      growl(0, 0.34, 2, 96 * variation(0.1), 58, [480, 900], [340, 720]);
+      grit(0, 0.12, 0.8, 120, 1500);
+      break;
+    case 'ogre-throw':
+      growl(0, 0.3, 1.8, 66, 108, [360, 760], [600, 1050]);
+      grit(0.03, 0.3, 0.5, 200, 1600, 0.08);
       break;
     case 'sapper-run':
       // Three grunts at a run over the hiss of the fuse.

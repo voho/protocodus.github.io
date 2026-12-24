@@ -568,6 +568,16 @@ export function createEffects() {
       }
       return;
     }
+    if (e.type === 'ogre-hurt' || e.type === 'faint' && e.role === 'ogre') {
+      const slain = e.type === 'faint';
+      kick(slain ? 5 : 1.8, e.x);
+      for (let i = 0; i < (reduced ? 3 : slain ? 22 : 9); i++) {
+        const a = random() * TAU;
+        particle('spark', e.x, e.y - 8, Math.cos(a) * 120, Math.sin(a) * 110 - 30, 1.6, 0.35 + random() * 0.3, '#ffe9b0');
+      }
+      for (let i = 0; i < (slain ? 8 : 2); i++) particle('dust', e.x + (random() - 0.5) * 46, e.y + 24, (random() - 0.5) * 60, -14, 13, 0.9);
+      return;
+    }
     if (e.type === 'loot') {
       for (let i = 0; i < (reduced ? 6 : 30); i++) {
         const a = -Math.PI * (0.1 + 0.8 * random()), speed = 45 + random() * 105;

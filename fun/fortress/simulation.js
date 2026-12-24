@@ -2,6 +2,7 @@ import Matter from './vendor/matter.min.js';
 import { roofVertices, selectRoofs } from './roofs.js';
 import { FORTRESS_STYLES, planArchitecture } from './architecture.js';
 import { createGuardDefense, splitShot } from './guard-fire.js';
+import { createOgre } from './ogre.js';
 import { assignRoles, createGarrison, garrisonCost, rollGarrison } from './garrison.js';
 import { addGuardRig, balanceGuards, removeGuardRig, wakeGuardRig } from './guard-rig.js';
 import { chooseMaterialProfile, planMaterials } from './material-profile.js';
@@ -188,7 +189,7 @@ export function generateLevel(difficulty, seed, version = LAYOUT_VERSION, style 
         ![...orcs, ...barrels].some(([c, r]) => c === bay && r === row));
     for (let i = 0; i < (large ? 2 : 1) && free.length; i++) strongboxes.push(...free.splice(Math.floor(pick() * free.length), 1));
   }
-  const ward = { left, center, base, spans, heights, storey, orcs, barrels, strongboxes, gate,
+  const ward = { left, right, center, base, spans, heights, storey, orcs, barrels, strongboxes, gate,
     style: 'keep', ...architecture, pattern: integer(0, 30000) };
   if (version >= 3) {
     const postRandom = seededRandom(seed ^ 0x3ca4d97);
@@ -644,7 +645,8 @@ export class FortressSimulation {
     if (level.garrison) assignRoles(this, level.garrison, seededRandom(this.seed ^ 0x19d3b05f));
     this.garrison = createGarrison(this);
     this.defend = createGuardDefense(this, shieldsBlast);
-    this.orcsTotal = this.guards.size;
+    this.ogre = level.garrison?.ogre ? createOgre(this) : null;
+    this.orcsTotal = this.guards.size + (this.ogre ? 1 : 0);
     this.orcsRemaining = this.orcsTotal;
     Events.on(this.engine, 'collisionStart', (event) => this.collisions(event.pairs));
     Events.on(this.engine, 'collisionEnd', ({ pairs }) => {
@@ -1507,6 +1509,7 @@ export class FortressSimulation {
       this.time += STEP;
       this.ticks++;
       this.garrison.update(STEP);
+      this.ogre?.update(STEP);
       if (this.ticks % 12 === 0) this.checkChest();
       // The other crew takes over from a wrecked catapult, once its last charge is spent.
       if (!this.engines[this.side].hull && !this.lost) this.selectSide(this.side === 'left' ? 'right' : 'left');
@@ -1899,21 +1902,25 @@ export class FortressSimulation {
       return;
     }
     e.fainted = true;
-    this.orcsRemaining--;
-    this.lastFaint = this.time;
-    this.countStreak(e);
     const { x, y } = Body.getVelocity(e.body);
-    Object.assign(this.emit('faint', e, 0.6), { id: e.id, role: e.role, frozen: this.isFrozen(e), vx: x * 60, vy: y * 60, angle: e.body.angle, gunAngle: e.gunAngle });
-    if (!this.orcsRemaining) {
-      this.winningCost = this.spent;
-      this.clearAt = this.time + 0.7;
-    }
+    this.fell({ type: 'faint', ...e.body.position, material: e.material, strength: 0.6, id: e.id, role: e.role, frozen: this.isFrozen(e),
+      vx: x * 60, vy: y * 60, angle: e.body.angle, gunAngle: e.gunAngle });
     e.body.collisionFilter.mask = 0;
     this.remove(e);
   }
 
+  fell(event) {
+    this.orcsRemaining--;
+    this.lastFaint = this.time;
+    this.countStreak(event);
+    this.events.push(event);
+    if (this.orcsRemaining) return;
+    this.winningCost = this.spent;
+    this.clearAt = this.time + 0.7;
+  }
+
   // Orcs felled in quick succession earn a little of their gold back for the chest.
-  countStreak(e) {
+  countStreak({ x, y }) {
     const { streak } = this;
     streak.count = this.time < streak.until ? streak.count + 1 : 1;
     streak.until = this.time + STREAK_SECONDS;
@@ -1921,7 +1928,7 @@ export class FortressSimulation {
     const gold = this.chest === Infinity ? 0 : Math.round(5 * this.boost.bounty);
     this.bounty += gold;
     this.events.push({ type: 'feat', feat: 'streak', count: streak.count, gold, strength: Math.min(1, 0.3 + streak.count * 0.12),
-      x: e.body.position.x, y: e.body.position.y - 16 });
+      x, y: y - 16 });
   }
 
   disintegrate(e, type, contact) {
@@ -2014,6 +2021,7 @@ export class FortressSimulation {
     this.events.push({ type: 'frost', ...origin, radius, strength: 1 });
     this.garrison.breakWards(origin, radius);
     this.garrison.freeze(origin, radius, this.time + FROST_SECONDS.guard);
+    this.ogre?.freeze(origin, radius, this.time + FROST_SECONDS.guard);
     for (const e of this.bodies) {
       if (e.kind === 'projectile') continue;
       if (e.kind === 'torch') {
@@ -2119,6 +2127,7 @@ export class FortressSimulation {
       else if ((e.blast || e.implosionRadius) && !this.remoteBombs.has(e)) e.fuse = Math.min(e.fuse, this.time + 0.07);
     }
     this.garrison.absorbBlast(origin, radius);
+    this.ogre?.blast(origin, radius);
     if (!fireball) this.excavate(origin, radius);
   }
 

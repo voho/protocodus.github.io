@@ -1,7 +1,7 @@
 // Everything the garrison's tradesmen put on the field besides themselves:
 // wards, fire pots, the damage they do to the engines, and the battle cries.
 import { WARD_RADIUS } from './garrison.js';
-import { drawFigure, drawOrcBoot, orcUnit, paintFirePot } from './orc-art.js';
+import { drawFigure, drawOrcBoot, orcUnit, paintBoulder, paintFirePot } from './orc-art.js';
 
 const TAU = Math.PI * 2;
 const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
@@ -48,6 +48,9 @@ export function createFoes() {
   const pot = document.createElement('canvas');
   pot.width = pot.height = 96;
   paintFirePot(pot.getContext('2d'), 48, 56, 26);
+  const boulder = document.createElement('canvas');
+  boulder.width = boulder.height = 96;
+  paintBoulder(boulder.getContext('2d'), 48, 48, 40);
   const cries = [];
 
   function drawWards(ctx, sim, time, reduced) {
@@ -87,9 +90,60 @@ export function createFoes() {
       ctx.save();
       ctx.translate(p.x, p.y);
       ctx.rotate((sim.time - p.born) * 6 * p.spin);
-      ctx.drawImage(pot, -15, -17, 30, 30);
+      if (p.boulder) ctx.drawImage(boulder, -17, -17, 34, 34);
+      else ctx.drawImage(pot, -15, -17, 30, 30);
       ctx.restore();
     }
+  }
+
+  function drawOgre(ctx, sim, time, reduced, screenScale) {
+    const { ogre } = sim;
+    if (!ogre || ogre.health <= 0) return;
+    const unit = orcUnit(63, screenScale), frozen = ogre.frozenUntil > sim.time;
+    const step = reduced ? 0 : Math.sin(ogre.stride * 4.4), breath = reduced || frozen ? 0 : Math.sin(time * 1.9) * 0.012;
+    const jolt = clamp(1 - (sim.time - ogre.hitAt) / 0.22, 0, 1);
+    const pose = ogre.windupAt !== undefined ? 'ogre-windup' : sim.time - ogre.threwAt < 0.5 ? 'ogre-throw' : 'ogre';
+    ctx.save();
+    ctx.translate(ogre.x - ogre.dir * jolt * 4, ogre.y + 2.5);
+    ctx.fillStyle = '#0d0f1455';
+    ctx.beginPath(); ctx.ellipse(0, -1, 27, 4.4, 0, 0, TAU); ctx.fill();
+    ctx.scale(ogre.dir * 1.12, 1);
+    for (const i of [0, 1]) {
+      const swing = i ? step : -step;
+      ctx.save();
+      ctx.translate(swing * 5, -Math.max(0, swing) * 4);
+      ctx.rotate(-swing * 0.2);
+      drawOrcBoot(ctx, i, unit, screenScale);
+      ctx.restore();
+    }
+    ctx.translate(0, -Math.abs(step) * 2);
+    ctx.rotate(step * 0.03);
+    ctx.scale(1, 1 + breath);
+    drawFigure(ctx, pose, unit, screenScale);
+    ctx.restore();
+    if (frozen) {
+      ctx.save();
+      ctx.translate(ogre.x, ogre.y - 34);
+      ctx.scale(2.1, 1.75);
+      drawFrost(ctx, { ...ogre, kind: 'orc' }, sim.time);
+      ctx.restore();
+    }
+  }
+
+  function drawOgreHealth(ctx, { ogre }, pixel) {
+    if (!ogre || ogre.health <= 0) return;
+    const w = 7 * Math.min(1.7, Math.max(1, pixel)), gap = w + 1.6, h = w * 0.72;
+    ctx.save();
+    ctx.translate(ogre.x, ogre.y - 100);
+    for (let i = 0; i < ogre.full; i++) {
+      const left = (i - ogre.full / 2) * gap;
+      ctx.fillStyle = '#17150fd9';
+      ctx.fillRect(left - 1, -1, w + 2, h + 2);
+      ctx.fillStyle = i < ogre.health ? '#d8553d' : '#4a3a36';
+      ctx.fillRect(left, 0, w, h);
+      if (i < ogre.health) { ctx.fillStyle = '#ffffff50'; ctx.fillRect(left, 0, w, h * 0.35); }
+    }
+    ctx.restore();
   }
 
   function drawSappers(ctx, sim, time, reduced, screenScale) {
@@ -145,8 +199,9 @@ export function createFoes() {
       ctx.fillText('!', s.x, s.y - 52);
       ctx.restore();
     }
-    for (const guard of sim.guards) {
+    for (const guard of sim.ogre ? [...sim.guards, sim.ogre] : sim.guards) {
       if (guard.windupAt === undefined) continue;
+      const head = guard === sim.ogre ? 112 : 33;
       const age = sim.time - guard.windupAt, beat = 0.6 + 0.4 * Math.cos(age * 17);
       ctx.save();
       ctx.globalAlpha = beat;
@@ -155,8 +210,8 @@ export function createFoes() {
       ctx.lineWidth = 3.5;
       ctx.strokeStyle = '#2b120b';
       ctx.fillStyle = '#ffb24a';
-      ctx.strokeText('!', guard.x, guard.y - 33);
-      ctx.fillText('!', guard.x, guard.y - 33);
+      ctx.strokeText('!', guard.x, guard.y - head);
+      ctx.fillText('!', guard.x, guard.y - head);
       const sling = sim.level.catapults[guard.targetSide], x = sling.x + (guard.targetSide === 'left' ? -62 : 62);
       ctx.translate(x, 356);
       ctx.rotate(age * 1.4);
@@ -169,7 +224,7 @@ export function createFoes() {
   }
 
   function drawEngines(ctx, sim, pixel) {
-    const threatened = Boolean(sim.level.garrison?.bomber || sim.level.garrison?.sapper);
+    const threatened = Boolean(sim.level.garrison?.bomber || sim.level.garrison?.sapper || sim.ogre);
     for (const [side, engine] of Object.entries(sim.engines)) {
       if (!threatened && engine.hull === engine.full) continue;
       const sling = sim.level.catapults[side], x = sling.x + (side === 'left' ? -62 : 62);
@@ -242,7 +297,7 @@ export function createFoes() {
     }
   }
 
-  return { drawWards, drawPots, drawSappers, drawWarnings, drawEngines, updateCries, drawCries, reset() { cries.length = 0; } };
+  return { drawWards, drawPots, drawSappers, drawOgre, drawOgreHealth, drawWarnings, drawEngines, updateCries, drawCries, reset() { cries.length = 0; } };
 }
 
 const ice = ['rgba(206,240,255,.5)', 'rgba(244,253,255,.85)'];

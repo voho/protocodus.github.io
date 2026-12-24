@@ -14,13 +14,14 @@ export const REALMS = [
 // The crew learns each shot at a siege that suits it, and keeps it from then on.
 const lessons = { 1: ['small-stone', 'big-stone'], 2: ['small-bomb'], 4: ['fireball'], 6: ['big-bomb'],
   8: ['scatter-shot'], 11: ['frost-orb'], 14: ['siege-bomb'], 18: ['magic-bomb'] };
-const foeLessons = { 3: 'shield', 5: 'bomber', 7: 'shaman', 10: 'warlord', 12: 'sapper' };
+const foeLessons = { 3: 'shield', 5: 'bomber', 7: 'shaman', 10: 'warlord', 12: 'sapper', 15: 'ogre' };
 
 export const FOES = {
   shield: { name: 'Shieldbearer', tip: 'His shield soaks up the first blow. Hit him twice, or drop the roof on him and hit him again.' },
   bomber: { name: 'Bombardier', tip: 'He lobs fire pots at your catapults. Lose both and the siege is lost. Take him first, or shoot the pots down.' },
   shaman: { name: 'Shaman', tip: 'His ward burns up three small stones before it breaks. Frost shatters it, a falling floor ignores it, and it dies with his last warrior.' },
   sapper: { name: 'Sapper', tip: 'He runs at your catapult with a lit keg worth two pots. Lead your shot, or blow him up beside his own walls.' },
+  ogre: { name: 'Ogre', tip: 'He must fall too. Every hit wears him down, frost doubles it, and a blow in mid-throw makes him drop his boulder.' },
   warlord: { name: 'Warlord', tip: 'Two layers of plate, and his sentries reload faster while he stands.' },
 };
 
@@ -42,19 +43,19 @@ const roster = [
   ['The Bellows', 'medium', 'stair-tower', 'dawn', 'clear', -10, 'wood', { bomber: 1, sapper: 1 }, 'One stair, a great deal of powder, and someone willing to carry it to you.'],
   ['Ember Bridge', 'medium', 'linked-towers', 'night', 'clear', 18, 'steel', { shaman: 1, shield: 2 }, 'Steel legs, stone feet.'],
   ['Basalt Crown', 'medium', 'spire', 'dusk', 'clear', -20, 'stone', { shaman: 1, bomber: 1, shield: 1 }, 'Heavy work. The dwarves have sent you a heavier charge.'],
-  ['Cinderstone Forge', 'large', 'citadel', 'dusk', 'clear', 11, 'steel', { warlord: 1, shield: 2, bomber: 1, sapper: 1 }, 'The forge itself. Bring down the hall and the fires go with it.'],
+  ['Cinderstone Forge', 'large', 'citadel', 'dusk', 'clear', 11, 'steel', { warlord: 1, shield: 2, bomber: 1, ogre: 1 }, 'The forge itself. Bring down the hall and the fires go with it.'],
   // Frostpeak
   ['Icefall Post', 'medium', 'gatehouse', 'dawn', 'snow', -13, 'glass', { shield: 1, bomber: 1 }, 'Glass walls, thin air.'],
   ['The Mirror Stair', 'medium', 'stair-tower', 'day', 'snow', 17, 'glass', { shaman: 2 }, 'Two wards overlap on the stair.'],
   ['Avalanche Gate', 'large', 'curtain-keep', 'day', 'clear', -9, 'mixed', { bomber: 1, shield: 2, sapper: 2 }, 'A long wall and a short temper behind it.'],
   ['Whiteout', 'medium', 'pillar-hall', 'night', 'snow', 21, 'stone', { shaman: 1, shield: 2, bomber: 1 }, 'Mind the wind. It has opinions tonight.'],
-  ['Frostpeak Bastion', 'large', 'gatehouse', 'dawn', 'snow', -15, 'mixed', { warlord: 1, shaman: 1, bomber: 1, shield: 2 }, 'Nobody has taken the Bastion from below. Start from below.'],
+  ['Frostpeak Bastion', 'large', 'gatehouse', 'dawn', 'snow', -15, 'mixed', { warlord: 1, shaman: 1, shield: 2, ogre: 1 }, 'Nobody has taken the Bastion from below. Start from below.'],
   // Crownfall
   ['Aqueduct Ward', 'large', 'linked-towers', 'day', 'clear', 12, 'stone', { shield: 3, bomber: 1, sapper: 2 }, 'The last road into the kingdom runs under these arches.'],
   ['Goldleaf Court', 'large', 'curtain-keep', 'dusk', 'rain', -18, 'glass', { shaman: 2, shield: 2 }, 'A pleasure palace. Not for much longer.'],
   ['Stormspire', 'large', 'spire', 'night', 'storm', 14, 'mixed', { shaman: 1, bomber: 2, shield: 2 }, 'Gusts will take a high shot and put it where they please.'],
   ['King’s Stair', 'large', 'stair-tower', 'dawn', 'clear', -12, 'steel', { warlord: 1, shaman: 2, bomber: 1, shield: 2, sapper: 2 }, 'One more door between you and the throne.'],
-  ['Crownfall Citadel', 'large', 'citadel', 'dusk', 'storm', 16, 'mixed', { warlord: 2, shaman: 2, bomber: 2, shield: 3, sapper: 3 }, 'All of them. All at once. Bring the house down.'],
+  ['Crownfall Citadel', 'large', 'citadel', 'dusk', 'storm', 16, 'mixed', { warlord: 2, shaman: 2, bomber: 1, shield: 3, sapper: 1, ogre: 1 }, 'All of them. All at once. Bring the house down.'],
 ];
 
 // [seed, gold for three stars, gold for two stars, gold in the chest], measured
@@ -74,17 +75,17 @@ const balance = [
   [95028, 230, 290, 530],
   [102947, 285, 570, 910],
   [110866, 400, 495, 1390],
-  [328243, 210, 530, 850],
+  [328243, 580, 870, 1400],
   [126704, 370, 425, 680],
   [134623, 240, 595, 1010],
   [142542, 320, 515, 1120],
   [255190, 750, 895, 1440],
-  [158380, 550, 830, 1620],
+  [158380, 540, 1000, 1700],
   [166299, 340, 1200, 1920],
   [278947, 790, 1055, 1690],
   [182137, 875, 920, 1470],
   [608972, 390, 940, 1570],
-  [197975, 650, 965, 1540],
+  [197975, 780, 1270, 2000],
 ];
 
 export const SIEGES = roster.map(([name, size, style, phase, weather, wind, profile, garrison, brief], index) => {
