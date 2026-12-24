@@ -49,6 +49,8 @@ const SETUPS = {
   },
 };
 
+export const redlineOf = (carId) => SETUPS[carId].redline;
+
 function surfaceRoughnessSignal(x, z) {
   const a = Math.sin(x * 1.73 + z * 1.19) * Math.cos(x * 0.89 - z * 1.61);
   const b = Math.sin(x * 4.31 - z * 3.87) * 0.45;

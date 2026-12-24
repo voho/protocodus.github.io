@@ -276,6 +276,7 @@ export function createStageEffects(scene, car) {
     uniforms: {
       uTime: moteMat.uniforms.uTime,
       uAir: weather.air,
+      uInside: { value: 0 },
       uTravel: { value: new THREE.Vector3() },
       uPixel: { value: 0.001 },
       uSnow: weather.snow,
@@ -283,7 +284,7 @@ export function createStageEffects(scene, car) {
     vertexShader: `
       attribute vec4 drop;
       uniform vec3 uTravel;
-      uniform float uTime, uPixel, uSnow;
+      uniform float uTime, uPixel, uSnow, uInside;
       varying float vAlpha;
       varying vec2 vShape;
       void main() {
@@ -302,7 +303,8 @@ export function createStageEffects(scene, car) {
         mv.xy += vec2(across.y, -across.x) * (position.y * 2.0 - 1.0) * size * uSnow;
         gl_Position = projectionMatrix * mv;
         float reach = -head.z;
-        vAlpha = smoothstep(0.5, 1.8, reach) * (1.0 - smoothstep(8.0, 13.0, reach)) * min(1.0, size / width + 0.3);
+        // None of it falls inside the car.
+        vAlpha = smoothstep(0.5 + uInside, 1.8 + uInside, reach) * (1.0 - smoothstep(8.0, 13.0, reach)) * min(1.0, size / width + 0.3);
         vShape = position.xy;
       }`,
     fragmentShader: `
@@ -356,7 +358,7 @@ export function createStageEffects(scene, car) {
     dAlpha[idx] = 1;
   }
 
-  function update(state, dt, _camera, height, fov, detail = 0, country = 0) {
+  function update(state, dt, _camera, height, fov, detail = 0, country = 0, seated = false) {
     time += dt;
     const speed = Math.abs(state.speed || 0);
     const sn = Math.sin(state.heading);
@@ -522,6 +524,7 @@ export function createStageEffects(scene, car) {
     if (rainMesh.visible) {
       const forward = state.speed || 0, side = state.sideSpeed || 0;
       rainMat.uniforms.uTravel.value.set(sn * forward + cs * side, 0, -cs * forward + sn * side);
+      rainMat.uniforms.uInside.value = seated ? 1.2 : 0;
       rainMat.uniforms.uPixel.value = 1 / focalPixels;
       rainGeo.instanceCount = Math.round(dropCount * falling * (detail === 2 ? 0.35 : detail === 1 ? 0.65 : 1));
     }

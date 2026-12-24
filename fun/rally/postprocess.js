@@ -148,7 +148,8 @@ void main() {
     vec3 v = viewPosition(vUv + rotate * spiral[i] * reach) - p;
     sum += max(0.0, dot(v, n) - 0.012 * distance) / (dot(v, v) + 0.02) * step(dot(v, v), 2.2);
   }
-  float open = clamp(1.0 - 0.34 * sum, 0.0, 1.0);
+  // The eight samples spread too far apart over the dashboard to mean anything.
+  float open = mix(1.0, clamp(1.0 - 0.34 * sum, 0.0, 1.0), smoothstep(1.0, 1.7, distance));
   // Log depth gives the nearby contact shadows more of the eight bits.
   float depth = log2(1.0 + distance) / log2(151.0);
   gl_FragColor = vec4(mix(open, 1.0, smoothstep(90.0, 150.0, distance)), depth, 0.0, 1.0);
@@ -269,7 +270,66 @@ uniform float uExposure;
 uniform float uImpact;
 uniform float uVignette;
 uniform float uAspect;
+uniform float uRain;
+uniform float uGlassLength;
+uniform vec3 uGlassOrigin;
+uniform vec3 uGlassRight;
+uniform vec3 uGlassUp;
+uniform vec2 uGlassHalves;
+uniform vec4 uPivots;
+uniform vec2 uReach;
+uniform vec2 uSweep;
 varying vec2 vUv;
+
+vec3 hash32(vec2 p) {
+  vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+  q += dot(q, q.yxz + 33.33);
+  return fract((q.xxy + q.yzz) * q.zyx);
+}
+
+// One grid of drops, each with its own life. A drop that was there before the
+// blade last came past, 'since' seconds ago, is gone.
+vec3 dropLayer(vec2 p, float cells, float density, float since) {
+  vec2 g = p * cells, id = floor(g);
+  vec3 seed = hash32(id);
+  float pace = 0.16 + 0.2 * seed.z, life = uTime * pace + seed.x * 9.0, age = fract(life) / pace;
+  vec3 h = hash32(id + floor(life) * 17.31);
+  if (h.x > density || age > since) return vec3(0.0);
+  float radius = mix(0.13, 0.36, h.y * h.y) * smoothstep(0.0, 0.12, age) * (1.0 - smoothstep(0.82, 1.0, fract(life)));
+  vec2 d = (fract(g) - 0.5 - (vec2(h.z, fract(h.z * 7.3)) - 0.5) * (1.0 - 2.0 * radius)) / max(radius, 0.001);
+  d.y *= 0.86;
+  float r = dot(d, d);
+  return r < 1.0 ? vec3(d, 1.0 - r * r * r * r) : vec3(0.0);
+}
+
+// Seconds since a wiper turning about 'pivot' crossed this point of the glass.
+float sinceWiped(vec2 p, vec2 pivot) {
+  vec2 d = p - pivot;
+  float r = length(d), angle = atan(d.y, d.x);
+  if (r < uReach.x || r > uReach.y || angle < 0.0 || angle > uSweep.x) return 100.0;
+  float now = fract(uTime / uSweep.y), cross = acos(1.0 - 2.0 * angle / uSweep.x) / 6.2831853;
+  return min(fract(now - cross), fract(now + cross)) * uSweep.y;
+}
+
+// Raindrops on the glass in front of the camera: the direction each pixel is
+// bent in, and how much of a drop covers it.
+vec3 raindrops() {
+  if (uGlassLength == 0.0) {
+    vec2 p = vUv * vec2(uAspect, 1.0);
+    return dropLayer(p, 9.0, 0.16 * uRain, 100.0);
+  }
+  vec3 ray = vec3((vUv * 2.0 - 1.0) / vec2(uProjection[0][0], uProjection[1][1]), -1.0);
+  vec3 normal = cross(uGlassRight, uGlassUp);
+  float t = dot(uGlassOrigin, normal) / dot(ray, normal);
+  float z = uProjection[3][2] / (texture2D(tDepth, vUv).x * 2.0 - 1.0 + uProjection[2][2]);
+  if (t < 0.0 || z < t + 0.02) return vec3(0.0);
+  vec3 q = ray * t - uGlassOrigin;
+  vec2 p = vec2(dot(q, uGlassRight), dot(q, uGlassUp));
+  if (p.y < 0.0 || p.y > uGlassLength || abs(p.x) > mix(uGlassHalves.x, uGlassHalves.y, p.y / uGlassLength)) return vec3(0.0);
+  float since = min(sinceWiped(p, uPivots.xy), sinceWiped(p, uPivots.zw));
+  vec3 large = dropLayer(p, 52.0, 0.6 * uRain, since), small = dropLayer(p + 3.7, 118.0, 0.7 * uRain, since);
+  return large.z > small.z ? large : small;
+}
 
 vec3 acesFilmic(vec3 x) {
   // Stephen Hill RRT+ODT fit (sRGB primaries)
@@ -336,6 +396,15 @@ void main() {
     sceneCol = max((cE + (cN + cS + cW + cO) * w) / max(1.0 + 4.0 * w, 0.25), vec3(0.0));
   }
 
+  if (uRain > 0.0) {
+    // A drop is a small lens: it shows the view behind it upside down.
+    vec3 drop = raindrops();
+    if (drop.z > 0.0) {
+      vec3 bent = max(texture2D(tScene, clamp(vUv - drop.xy * vec2(0.05, 0.09), 0.002, 0.998)).rgb, vec3(0.0));
+      float edge = dot(drop.xy, drop.xy);
+      sceneCol = mix(sceneCol, bent * (1.12 - 0.62 * edge * edge), drop.z);
+    }
+  }
   if (uObscurance > 0.0) sceneCol *= mix(1.0, texture2D(tObscurance, vUv).r, uObscurance);
   if (uReflect) sceneCol += texture2D(tReflection, vUv).rgb;
   vec3 hdr = sceneCol + texture2D(tGlow, vUv).rgb;
@@ -464,6 +533,15 @@ export function createPostProcess(renderer) {
       uImpact: { value: 0 },
       uVignette: { value: 0.19 },
       uAspect: { value: 16 / 9 },
+      uRain: { value: 0 },
+      uGlassLength: { value: 0 },
+      uGlassOrigin: { value: new THREE.Vector3() },
+      uGlassRight: { value: new THREE.Vector3() },
+      uGlassUp: { value: new THREE.Vector3() },
+      uGlassHalves: { value: new THREE.Vector2() },
+      uPivots: { value: new THREE.Vector4() },
+      uReach: { value: new THREE.Vector2() },
+      uSweep: { value: new THREE.Vector2() },
     },
     vertexShader: fullscreenVertex,
     fragmentShader: compositeFragment,
@@ -560,6 +638,9 @@ export function createPostProcess(renderer) {
     shutter,
     carView,
     time,
+    rain,
+    screen,
+    body,
   }) {
     const cu = compositeMat.uniforms;
     cu.tScene.value = sceneTarget.texture;
@@ -658,7 +739,19 @@ export function createPostProcess(renderer) {
     cu.uReproject.value.copy(reproject);
     cu.uShutter.value = shutter;
     cu.uCar.value.copy(carView);
-    cu.uTime.value = time;
+    // Keep the clock small: the drops need fractions of a second in 32 bits.
+    cu.uTime.value = screen ? time % (screen.period * 1000) : time % 1000;
+    cu.uRain.value = rain;
+    cu.uGlassLength.value = screen ? screen.length : 0;
+    if (rain && screen) {
+      cu.uGlassOrigin.value.copy(screen.origin).applyMatrix4(body).applyMatrix4(camera.matrixWorldInverse);
+      cu.uGlassRight.value.copy(screen.right).transformDirection(body).transformDirection(camera.matrixWorldInverse);
+      cu.uGlassUp.value.copy(screen.up).transformDirection(body).transformDirection(camera.matrixWorldInverse);
+      cu.uGlassHalves.value.fromArray(screen.halves);
+      cu.uPivots.value.fromArray(screen.pivots.flat());
+      cu.uReach.value.fromArray(screen.reach);
+      cu.uSweep.value.set(screen.sweep, screen.period);
+    }
 
     renderer.setRenderTarget(null);
     renderer.setViewport(savedViewport);

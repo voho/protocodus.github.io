@@ -1126,7 +1126,7 @@ export function createAudio() {
       ease(graph.gearboxFilter.frequency, gearFreq, 0.04);
       ease(
         graph.gearboxGain.gain,
-        rolling * engine.whine * (gear < 0 ? 2.5 : 1) * (0.42 + 0.58 * load + (load < 0.15 && speed > 10 ? 0.35 : 0)),
+        rolling * engine.whine * (gear < 0 ? 2.5 : 1) * (around.inside ? 2.2 : 1) * (0.42 + 0.58 * load + (load < 0.15 && speed > 10 ? 0.35 : 0)),
         0.04,
       );
 
@@ -1196,7 +1196,8 @@ export function createAudio() {
       ease(graph.ambience.amount.gain, 0.018 * idleDuck, 0.25);
 
       ease(graph.carBus.gain, 1 / (1 + (far / 22) ** 1.4), 0.08);
-      ease(graph.carAir.frequency, Math.max(900, 20000 / (1 + far / 16)), 0.08);
+      // The bodywork takes the edge off the exhaust for the driver.
+      ease(graph.carAir.frequency, around.inside ? 4200 : Math.max(900, 20000 / (1 + far / 16)), 0.08);
       const crowd = clamp(finite(around.crowd), 0, 1), rain = clamp(finite(around.rain), 0, 1);
       ease(graph.crowdGain.gain, crowd * (0.25 + 0.75 * Math.min(1, speed / 9)) * 1.8, 0.22);
       ease(graph.crowdFilter.frequency, 900 + 8000 * crowd, 0.2);

@@ -532,7 +532,7 @@ export async function startRace({
     restoring = restoring.then(async () => {
       try {
         signal.throwIfAborted();
-        await view.configure(route, car, { signal, onProgress, preserveCamera: true });
+        await view.configure(route, car, { signal, onProgress });
         await view.startingGrid(state, { signal, onProgress });
         signal.throwIfAborted();
         for (const id of ['resume', 'restart', 'recover']) $(id).disabled = false;

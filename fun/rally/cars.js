@@ -6,6 +6,7 @@ import { makeBodySteps } from './cars/body.js';
 import { makeWheelSteps } from './cars/wheels.js';
 import { carFinishes } from './cars/finishes.js';
 import { makeLampPod } from './cars/lamp-pod.js';
+import { makeDriversView, makeWipers } from './cars/cockpit.js';
 import { makeSuspension } from './cars/suspension.js';
 import { finishSteps, runSteps } from './world/construction.js';
 
@@ -106,7 +107,7 @@ function* buildCarSteps(car, { studio = false, stageReflections } = {}) {
   // Observe early fetch failures while the caller is still awaiting the mesh.
   // The original promise still rejects for callers awaiting model.ready.
   ready.catch(() => {});
-  let suspension, lamps, complete = false;
+  let suspension, lamps, driver, cockpit, wipers, complete = false;
   function update({
     steer = 0,
     wheelSpin = 0,
@@ -125,9 +126,19 @@ function* buildCarSteps(car, { studio = false, stageReflections } = {}) {
     groundAt,
     distance,
     lampPod = false,
+    // Seconds since the wipers started, or null while they rest.
+    wiping = null,
+    // What the instruments show, when the camera sits in the driver's seat.
+    inside = null,
   } = {}) {
     probes?.update(group.position);
     lamps.pod.visible = lampPod;
+    wipers.update(wiping);
+    if (cockpit) {
+      cockpit.group.visible = Boolean(inside);
+      driver.visible = !inside;
+      if (inside) cockpit.update(inside);
+    }
     skylight.value.set(sky, sunlight);
     suspension.update(steer, wheelSpin, pitch, roll, heave, wheelTravel, groundAt, distance, rearWheelSpin, wheelSpinAngles);
     const brakeLevel = THREE.MathUtils.clamp(Number(brake) || 0, 0, 1);
@@ -139,6 +150,7 @@ function* buildCarSteps(car, { studio = false, stageReflections } = {}) {
   function dispose() {
     suspension?.dispose();
     lamps?.glass.dispose();
+    cockpit?.dispose();
     const geometries = new Set();
     group.traverse((object) => {
       if (object.geometry) geometries.add(object.geometry);
@@ -152,7 +164,17 @@ function* buildCarSteps(car, { studio = false, stageReflections } = {}) {
   }
   try {
     yield;
-    yield* makeBodySteps(car, new Coachwork(materials), body);
+    const crew = new Coachwork(materials, 'cabin');
+    yield* makeBodySteps(car, new Coachwork(materials), body, crew);
+    driver = crew.finish(new THREE.Group());
+    driver.name = 'Driver';
+    wipers = makeWipers(car, materials);
+    body.add(driver, wipers.group);
+    if (!studio) {
+      yield;
+      cockpit = makeDriversView(car, materials);
+      body.add(cockpit.group);
+    }
     lamps = makeLampPod(car, materials);
     body.add(lamps.pod);
     const wheels = yield* makeWheelSteps(car, materials, group);
@@ -166,11 +188,14 @@ function* buildCarSteps(car, { studio = false, stageReflections } = {}) {
       update,
       dispose,
       ready,
+      // makeSuspension has moved every part of the body to its centre of mass.
+      eye: cockpit?.eye.clone().add(cockpit.group.position),
+      screen: { ...wipers.screen, origin: wipers.screen.origin.clone().add(wipers.group.position) },
       get roadsideOpenness() {
         return probes?.mix.value.w ?? 1;
       },
       get textures() {
-        return [atlas, env, probes?.sampler.value].filter(Boolean);
+        return [atlas, env, probes?.sampler.value, ...(cockpit?.textures ?? [])].filter(Boolean);
       },
     };
   } finally {

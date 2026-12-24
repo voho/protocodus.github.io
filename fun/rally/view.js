@@ -160,6 +160,10 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     viewProjection = new THREE.Matrix4(),
     reproject = new THREE.Matrix4(),
     roadAhead = {},
+    head = new THREE.Vector3(),
+    seat = new THREE.Quaternion(),
+    glance = new THREE.Quaternion(),
+    turned = new THREE.Euler(),
     sunScreen = new THREE.Vector3();
   // The six springs are fixed in the world. Check the camera against their
   // survey points, including neighbouring sections across a hairpin.
@@ -173,6 +177,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
   const bufferScale = software ? Math.min(fullScale, 0.58) : fullScale;
   let mode = 0,
     yaw = 0,
+    gaze = 0,
     snapped = true,
     w = 0,
     h = 0,
@@ -198,7 +203,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
   const lastSceneStats = { calls: 0, triangles: 0 };
 
   let worldWarm = false, sectorsWarm = false;
-  async function configure(nextRoute, nextCar, { signal, onProgress, preserveCamera = false, condition: nextCondition = condition, ghostCar: nextGhost = ghostCar } = {}) {
+  async function configure(nextRoute, nextCar, { signal, onProgress, condition: nextCondition = condition, ghostCar: nextGhost = ghostCar } = {}) {
     signal?.throwIfAborted();
     if (nextCondition !== condition) {
       onProgress?.(0.56, 'Changing the weather');
@@ -256,7 +261,6 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       }
       worldWarm = true;
     }
-    if (!preserveCamera) mode = 0;
     renderedLevel = -1;
     snapped = true;
   }
@@ -445,6 +449,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
         visualBrakeHeat *= Math.exp(-dt * 0.45);
       }
     }
+    const now = performance.now() / 1000, seated = mode === 1 && !shot;
     const sky = world.lightAt(s.x, s.z);
     model.group.position.set(s.x, s.supportY ?? s.y, s.z);
     // Keep the root group yaw-only so terrain facet slopes never jitter the rigid body;
@@ -469,6 +474,8 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
         ? route.contactAt : undefined,
       distance: s.distance,
       lampPod: condition.lamps[2] > 0,
+      wiping: condition.rain || condition.snow ? now : null,
+      inside: seated ? s : null,
     });
     model.group.updateMatrixWorld();
     const openness = .68 * sky + .32 * model.roadsideOpenness;
@@ -476,7 +483,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     world.updateCarOcclusion(s, car, activeDetail, openness);
     const driftBias = mode === 0 ? THREE.MathUtils.clamp(s.driftAngle || 0, -0.45, 0.45) * 0.4 : 0;
     const aheadHeading = route.sampleInto(Math.min(route.length, (s.distance || 0) + 18), roadAhead).heading;
-    const roadAheadBias = mode === 0
+    const roadAheadBias = mode < 2
       ? Math.atan2(Math.sin(aheadHeading - s.heading), Math.cos(aheadHeading - s.heading)) * 0.25
       : 0;
     const targetYaw = s.heading + driftBias + roadAheadBias;
@@ -502,6 +509,17 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       eye.y = Math.max(eye.y, route.heightAt(eye.x, eye.z, s.distance) + 0.8);
       target.set(s.x + fx * 7.5, bodyY + 1.05 + Math.sin(lookPitch) * 7.5, s.z + fz * 7.5);
     } else if (mode === 1) {
+      // The head leans with the forces on it and turns to where the road goes.
+      const settle = snapped ? 1 : 1 - Math.exp(-dt * 6);
+      const lean = THREE.MathUtils.clamp(s.lateralG || 0, -1.2, 1.2), nod = THREE.MathUtils.clamp(s.longitudinalG || 0, -1.2, 1.2);
+      head.x += (-lean * 0.03 - head.x) * settle;
+      head.y += (-(s.landingImpact || 0) * 0.05 - head.y) * settle;
+      head.z += (nod * 0.035 - head.z) * settle;
+      gaze += (THREE.MathUtils.clamp(roadAheadBias * 2.2, -0.42, 0.42) - gaze) * (snapped ? 1 : 1 - Math.exp(-dt * 4));
+      eye.copy(head).add(model.eye).applyMatrix4(model.body.matrixWorld);
+      seat.setFromRotationMatrix(model.body.matrixWorld).multiply(glance.setFromEuler(turned.set(-0.075, -gaze, 0, 'YXZ')));
+      target.set(0, 0, -20).applyQuaternion(seat).add(eye);
+    } else if (mode === 2) {
       eye.set(s.x + fx * 0.25, bodyY + car.height + 0.1, s.z + fz * 0.25);
       const bodyPitch = (s.groundPitch || 0) * 0.45 + (s.pitch || 0) * 0.55;
       target.set(s.x + fx * 25, eye.y + Math.sin(bodyPitch) * 25 - 0.62, s.z + fz * 25);
@@ -524,8 +542,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     }
     const speedFovN = THREE.MathUtils.clamp((speed - 10) / 38, 0, 1);
     const speedFovT = speedFovN * speedFovN * (3 - 2 * speedFovN);
-    const baseFov = mode === 0 ? 58 : mode === 1 ? 62 : 66;
-    const addFov = mode === 0 ? 9.0 : mode === 1 ? 7.5 : 8.0;
+    const baseFov = [58, 60, 62, 66][mode], addFov = [9, 4, 7.5, 8][mode];
     const targetFov = baseFov + speedFovT * addFov + Math.max(0, s.longitudinalG || 0) * (mode === 0 ? 1.5 : 1.0);
     const nextFov = shot ? shot.fov : snapped || dt <= 0 ? targetFov : camera.fov + (targetFov - camera.fov) * (1 - Math.exp(-dt * 6));
     if (Math.abs(camera.fov - nextFov) > 0.02) {
@@ -533,6 +550,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       camera.updateProjectionMatrix();
     }
     camera.lookAt(look);
+    if (seated) camera.quaternion.copy(seat);
     if (broadSun) updateStageShadows(s, fx, fz);
     // Across a camera cut the previous frame says nothing about motion.
     const cut = snapped || dt <= 0;
@@ -559,7 +577,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     if (broadSun)
       renderer.shadowMap.needsUpdate = sun.shadow.needsUpdate || broadSun.shadow.needsUpdate || carSun.shadow.needsUpdate;
     spray.update(s, dt, renderedHeight, camera.fov);
-    effects?.update(s, dt, camera, renderedHeight, camera.fov, activeDetail, route.character(s.distance));
+    effects?.update(s, dt, camera, renderedHeight, camera.fov, activeDetail, route.character(s.distance), seated);
     marks.update(s, route);
     const mirrors = Boolean(post && activeDetail === 0 && world.sky && (condition.wet > 0.2 || nearWater(camera.position)));
     world.mirror.value = mirrors ? 1 : 0;
@@ -602,7 +620,11 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
         // verges too much to read the road.
         shutter: cut ? 0 : 0.25,
         carView: carView.set(s.x, (s.supportY ?? s.y) + 0.7, s.z, 1).applyMatrix4(camera.matrixWorldInverse).setW(2.4),
-        time: performance.now() / 1000,
+        time: now,
+        // Drops gather on the windscreen, or on the lens of a camera outside it.
+        rain: mode && !shot ? condition.rain : 0,
+        screen: seated ? model.screen : null,
+        body: model.body.matrixWorld,
       });
       viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     } else {
@@ -750,7 +772,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     // What the camera hears: the crowd and, from the roadside, the moving car.
     hear(s) {
       const { crowd, crowdSide } = world.crowdHeard;
-      if (!shot) return { crowd, crowdSide, rain: condition.rain, night: condition.id === 'night' };
+      if (!shot) return { crowd, crowdSide, rain: condition.rain, night: condition.id === 'night', inside: mode === 1 };
       const x = s.x - camera.position.x, z = s.z - camera.position.z, far = Math.hypot(x, z);
       const vx = Math.sin(s.heading) * s.speed, vz = -Math.cos(s.heading) * s.speed;
       // A camera that travels with the car hears no change of pitch.
@@ -764,9 +786,9 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       shot = next;
     },
     changeCamera() {
-      mode = (mode + 1) % 3;
+      mode = (mode + 1) % 4;
       snapped = true;
-      return ['Chase cam', 'Bonnet cam', 'Bumper cam'][mode];
+      return ['Chase cam', 'Cockpit cam', 'Bonnet cam', 'Bumper cam'][mode];
     },
     getStats() {
       return {
