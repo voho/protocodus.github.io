@@ -28,6 +28,7 @@ import { subsystemWorld } from './compound.js';
 import { TENDER } from './drone.js';
 import { subsystemName } from './catalog.js';
 import { LANTERN } from './pilot-systems.js';
+import { SALVAGE } from './salvage.js';
 
 const subName = sub => subsystemName(sub.kind);
 
@@ -233,6 +234,15 @@ export function createHud(canvas) {
       } else if (e.tags.has('objective') && depth < 3000) {
         brackets(q.x, q.y, 9, 'rgba(255,179,71,0.6)', 1.2, 0.5);
       }
+    }
+    // Salvage: a turned square in the pod's colour, named when it is near.
+    for (const s of world.salvage) {
+      const q = project(camera, s.pos[0], s.pos[1], s.pos[2]);
+      if (!q.on) continue;
+      const K = SALVAGE[s.kind], [r, g, b] = K.color, colour = `rgb(${r * 255 | 0}, ${g * 255 | 0}, ${b * 255 | 0})`;
+      ctx.strokeStyle = colour; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(q.x, q.y - 9); ctx.lineTo(q.x + 9, q.y); ctx.lineTo(q.x, q.y + 9); ctx.lineTo(q.x - 9, q.y); ctx.closePath(); ctx.stroke();
+      label(`${K.name} · ${distanceText(-q.view[2])}`, q.x, q.y + 20, 11, colour, 600);
     }
     // Hostile torpedoes: small flashing diamonds.
     for (const m of world.weapons.missiles) {
@@ -999,6 +1009,7 @@ export function createHud(canvas) {
         case 'power': this.callout(e.to === 'even' ? 'Power shared evenly' : `Power to ${e.to}`); break;
         case 'lanternReady': this.callout('The Lantern is ready', 'rgba(255, 210, 122, A)'); break;
         case 'lanternDenied': this.callout(`Lantern at ${Math.floor(e.charge)}% · hits, kills and near misses charge it`); break;
+        case 'salvage': this.callout(`${SALVAGE[e.kind].name} · ${SALVAGE[e.kind].text.toLowerCase()}`, 'rgba(93, 255, 143, A)'); break;
         case 'secondWind': this.callout('Second wind · shields restored', 'rgba(127, 216, 255, A)'); break;
         case 'upgrade': this.callout(`${e.name}${e.n > 1 ? ` · level ${e.n}` : ''} fitted`, 'rgba(255, 210, 122, A)'); break;
         case 'bankChange': this.callout(`${SECONDARIES[e.weapon]?.name ?? e.weapon} selected`); break;

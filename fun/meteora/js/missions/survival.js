@@ -7,7 +7,8 @@
    Harrow are elites (ELITES below), and from the ninth all of them get
    tougher by the wave.
 
-   When a wave is down the pilot picks one of three upgrades (upgrades.js)
+   Elites, aces and Wardens leave salvage (salvage.js), and so does the odd
+   other wreck: fly through it. When a wave is down the pilot picks one of three upgrades (upgrades.js)
    and flies on with it: the run is the ship they end up with. A kill scores
    its class's worth times the wave; secondaries rearm one round every eight
    seconds; the best score is kept per hull. */
@@ -15,9 +16,10 @@
 import { FIELD, COMBAT } from '../config.js';
 import { defineMission } from '../mission.js';
 import { spawnPoints, waveSize } from '../combat.js';
-import { setDefaultMission } from '../world.js';
+import { refit, setDefaultMission } from '../world.js';
 import { drawUpgrades, takeUpgrade } from '../upgrades.js';
-import { FLARES } from '../pilot-systems.js';
+import { FLARES, charge } from '../pilot-systems.js';
+import { dropSalvage } from '../salvage.js';
 import { forward } from '../flight.js';
 import { normalize, sub } from '../vec.js';
 
@@ -43,13 +45,19 @@ export const SURVIVAL = defineMission({
   bestKey: 'meteora.best', rearm: 8, hints: false, music: 'combat',
   models: ['interceptor', 'talon', 'mite', 'warden', 'fighter'],
   // A kill scores its class's worth times the wave, half as much again for an elite.
-  scoreKill: (e, world) => Math.round((e.def.score ?? 100) * Math.max(1, world.wave) * (e.elite ? 1.5 : 1)),
+  scoreKill: (e, world) => Math.round((e.def.score ?? 100) * Math.max(1, world.wave) * (e.elite ? 1.5 : 1) * (world.missionDef.condition?.score ?? 1)),
   *script(m) {
     const w = m.world, p = w.player;
+    // The daily run's condition (daily.js) bends some of the rules.
+    const { elitesFrom = 6, swarmEvery = 3, aceEvery = 5, salvage = 0.16, oil = 0, fit = null } = w.missionDef.condition ?? {};
+    if (fit) { p.base = fit(p.base); refit(w); p.shield = Math.min(p.shield, p.maxShield); }
     const hostilesLeft = () => w.entities.some(e => e.team === 1 && e.alive);
     m.on('shipKilled', ev => {
       const e = w.byId.get(ev.id);
-      if (!e?.volatile) return;
+      if (!e || e.team !== 1) return;
+      if (oil && e.lastHitBy === p.id) charge(w, 8 * oil);
+      if (e.elite || e.big || e.cls === 'ninth' || (e.cls !== 'mite' && w.rng.next() < salvage)) dropSalvage(w, ev.pos, ev.vel);
+      if (!e.volatile) return;
       w.events.push({ type: 'missileExplode', pos: [...ev.pos], targetId: null, team: 1, vel: [...ev.vel], weapon: 'volatile', torpedo: true });
       w.blast(VOLATILE, ev.pos, e.id);
     });
@@ -67,7 +75,7 @@ export const SURVIVAL = defineMission({
       const tough = 1 + 0.07 * Math.max(0, w.wave - 8);
       let elites = 0;
       const enter = (cls, pos, o = {}) => {
-        const elite = !o.name && cls !== 'mite' && cls !== 'warden' && w.wave >= 6 && w.rng.next() < Math.min(0.5, 0.06 * (w.wave - 4)) ? w.rng.pick(ELITE_KEYS) : null;
+        const elite = !o.name && cls !== 'mite' && cls !== 'warden' && w.wave >= elitesFrom && w.rng.next() < Math.min(0.5, 0.06 * (w.wave - elitesFrom + 2)) ? w.rng.pick(ELITE_KEYS) : null;
         const e = m.spawn(cls, {
           team: 1, pos, forward: toward(pos), throttle: 0.8, tags: ['wave'], hullScale: tough,
           ...(elite ? { tint: elite, name: `${ELITES[elite].name} ${cls === 'talon' ? 'Talon' : 'Thorn'}` } : {}), ...o,
@@ -78,13 +86,13 @@ export const SURVIVAL = defineMission({
       // A Warden wave brings the corvette and half the fighters.
       const fighters = tenth ? points.slice(0, Math.ceil(n / 2)) : points;
       for (const pos of fighters) enter(w.wave >= 5 && w.rng.next() < 0.22 ? 'talon' : 'thorn', pos);
-      const swarm = w.wave >= 3 && w.wave % 3 === 0;
+      const swarm = w.wave >= Math.min(3, swarmEvery) && w.wave % swarmEvery === 0;
       if (swarm) {
         for (let k = 0; k < 6; k++) enter('mite', points[0].map((c, i) => c + w.rng.range(-80, 80) + (i === 1 ? 40 : 0)), { throttle: 1 });
       }
       // Every fifth wave is led by an ace: a bone-white Thorn that out-turns
       // the rest, takes four times the killing and is worth fifteen of them.
-      const ace = w.wave % 5 === 0 && !tenth;
+      const ace = w.wave % aceEvery === 0 && !tenth;
       if (ace) enter('ninth', points[points.length - 1].map((c, i) => c + (i === 1 ? 120 : 0)), { name: 'Harrow ace' });
       if (tenth) {
         const at = p.ship.pos.map((c, i) => c + (points[0][i] - c) * 0.8);

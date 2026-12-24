@@ -250,6 +250,7 @@ export function createAudio(volume = 0.8) {
       case 'lanternLit': play('lanternLit', { gain: 0.95, bus: cockpit }); break;
       case 'lanternOut': play('lanternOut', { gain: 0.55, bus: cockpit }); break;
       case 'style': play('streak', { gain: 0.3, rate: 1.2, bus: cockpit }); break;
+      case 'salvage': play('salvage', { gain: 0.6, bus: cockpit }); break;
       case 'upgrade': play('upgrade', { gain: 0.5, bus: cockpit }); break;
       case 'secondWind': play('lanternLit', { gain: 0.8, rate: 1.4, bus: cockpit }); break;
       case 'shieldsCollapse': if (e.id === p?.id) play('shieldsDown', { gain: 0.6, bus: cockpit }); break;

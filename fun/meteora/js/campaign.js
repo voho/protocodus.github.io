@@ -123,7 +123,7 @@ const KEY = 'meteora.campaign.v1';
 export function freshProgress() {
   return {
     version: 1, difficulty: DEFAULT_DIFFICULTY, won: [], best: {}, loadouts: {}, commendations: {},
-    total: 0, seenPrologue: false, survival: {}, lastPlayed: null, caseFile: [], done: [],
+    total: 0, seenPrologue: false, survival: {}, daily: null, lastPlayed: null, caseFile: [], done: [],
   };
 }
 const medalRank = { gold: 3, silver: 2, bronze: 1 };
@@ -139,6 +139,8 @@ export function loadProgress(storage) {
     if (!DIFFICULTIES[p.difficulty]) p.difficulty = DEFAULT_DIFFICULTY;
     if (typeof p.total !== 'number' || !Number.isFinite(p.total)) p.total = 0;
     for (const k of ['best', 'loadouts', 'commendations', 'survival']) if (!p[k] || typeof p[k] !== 'object') p[k] = {};
+    // The daily run's best, { day, score, wave }.
+    if (!p.daily || typeof p.daily.day !== 'string' || !Number.isFinite(p.daily.score)) p.daily = null;
     const known = new Set(CASE_FILE.map(c => c.id));
     p.caseFile = Array.isArray(p.caseFile) ? p.caseFile.filter(id => known.has(id)) : [];
     // A campaign saved before the case file: what its wins already found.

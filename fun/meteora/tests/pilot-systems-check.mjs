@@ -12,6 +12,8 @@ import { forward } from '../js/flight.js';
 import { defineMission } from '../js/mission.js';
 import { SURVIVAL } from '../js/missions/survival.js';
 import { STEP } from '../js/config.js';
+import { LIFE, SALVAGE, dropSalvage } from '../js/salvage.js';
+import { CONDITIONS, dailyRun } from '../js/daily.js';
 
 const empty = () => defineMission({ id: 'range', title: 'Range', field: { ...SURVIVAL.field, types: SURVIVAL.field.types.map(t => ({ ...t, count: 0 })), landmarks: { ...SURVIVAL.field.landmarks, count: 0 } }, fieldSeed: 3, seed: 3 });
 const open = () => { const w = createWorld({ mission: empty(), difficulty: 'pilot' }); startRun(w); return w; };
@@ -126,4 +128,38 @@ test('a run plays on through drafts, elites and a Warden without breaking', () =
   assert.equal(drafts, 11); assert.ok(elites > 2, `${elites} elites`); assert.equal(wardens, 1);
   assert.equal(Object.values(w.player.upgrades).reduce((a, b) => a + b, 0), 11);
 });
-await run();
+await test('salvage: a pod in reach is drawn in and used; one left alone is gone in time', () => {
+  const w = open(), p = w.player;
+  p.hull = p.maxHull * 0.2; p.quad.fill(0); p.shield = 0;
+  dropSalvage(w, p.ship.pos.map((c, k) => c + (k === 0 ? 200 : 0)), [0, 0, 0]);
+  dropSalvage(w, p.ship.pos.map((c, k) => c + (k === 0 ? 3000 : 0)), [0, 0, 0]);
+  const got = [];
+  for (let i = 0; i < 4 / STEP; i++) { stepWorld(w, IDLE, STEP); got.push(...drainEvents(w).filter(e => e.type === 'salvage')); }
+  assert.equal(got.length, 1); assert.equal(w.salvage.length, 1);
+  fly(w, {}, LIFE); assert.equal(w.salvage.length, 0);
+});
+test('salvage: every kind gives what it says and never more than the ship can hold', () => {
+  for (const [kind, K] of Object.entries(SALVAGE)) {
+    const w = open(), p = w.player;
+    p.hull = 10; p.quad.fill(1); p.shield = 4; for (const b of p.banks) b.count = 0;
+    const before = [p.hull, p.shield, p.banks[0].count, p.lantern.charge];
+    for (let i = 0; i < 9; i++) K.take(p, w);
+    assert.notDeepEqual([p.hull, p.shield, p.banks[0].count, p.lantern.charge], before, kind);
+    assert.ok(p.hull <= p.maxHull && p.shield <= p.maxShield + 1e-6 && p.lantern.charge <= LANTERN.full && p.banks.every(b => b.count <= b.max));
+  }
+});
+test('the daily run: one day, one run; every condition can be flown', () => {
+  const at = n => dailyRun(new Date(864e5 * (20000 + n) + 5e6));
+  assert.equal(at(0).seed, at(0).seed); assert.notEqual(at(0).seed, at(1).seed);
+  const seen = new Set();
+  for (let n = 0; n < CONDITIONS.length; n++) {
+    const def = at(n);
+    seen.add(def.condition.id);
+    const w = createWorld({ mission: def, difficulty: 'pilot' });
+    startRun(w); fly(w, {}, 2);
+    assert.equal(w.wave, 1, def.condition.id);
+    assert.ok(w.player.shield <= w.player.maxShield && w.player.hull <= w.player.maxHull);
+  }
+  assert.equal(seen.size, CONDITIONS.length);
+});
+run();

@@ -1,9 +1,10 @@
 /* Meteora — the light of the pilot's own systems: flares burning out
-   behind the ship, the lightning of an arc discharge, and the Lantern,
+   behind the ship, salvage pods turning, the lightning of an arc discharge, and the Lantern,
    which wraps the fighter in lamplight for as long as it burns. All of it
    goes into the glow batch. */
 
 import { FLARES } from './pilot-systems.js';
+import { LIFE, SALVAGE } from './salvage.js';
 
 const ARC_LIFE = 0.28, JOINTS = 9;
 
@@ -40,6 +41,17 @@ export function createPilotFx(glow) {
         const k = 1 - f.age / FLARES.life, [x, y, z] = f.ship.pos, flick = 0.75 + 0.5 * Math.random();
         glow.add(x, y, z, 9 * (0.4 + 0.6 * k), 1, 0.55, 0.22, 1.6 * k * flick);
         glow.add(x, y, z, 2.4, 1, 0.9, 0.7, 9 * Math.sqrt(k) * flick);
+      }
+      for (const s of world.salvage) {
+        const c = SALVAGE[s.kind].color, [x, y, z] = s.pos;
+        // Blinks as it runs out.
+        const k = LIFE - s.age > 5 || Math.sin(s.age * 16) > -0.2 ? 1 : 0.25, a = s.age * 2.6;
+        glow.add(x, y, z, 11, c[0], c[1], c[2], 0.5 * k);
+        glow.add(x, y, z, 2.6, 0.6 + 0.4 * c[0], 0.6 + 0.4 * c[1], 0.6 + 0.4 * c[2], 5 * k);
+        for (let i = 0; i < 3; i++) {
+          const b = a + i * Math.PI * 2 / 3, bx = Math.cos(b), bz = Math.sin(b);
+          glow.add(x + bx * 6, y + Math.sin(a * 0.7 + i) * 2, z + bz * 6, 0.5, c[0], c[1], c[2], 3.5 * k, -bz, 0, bx, 4);
+        }
       }
       for (let i = arcs.length - 1; i >= 0; i--) {
         const a = arcs[i];

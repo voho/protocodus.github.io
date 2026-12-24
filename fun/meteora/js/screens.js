@@ -253,7 +253,9 @@ export function createScreens(root, settings, handlers) {
       box.querySelector('[data-error-text]').textContent = message;
     },
     /* ---------- the main menu ---------- */
-    menu(progress) {
+    menu(progress, daily) {
+      const today = progress.daily?.day === daily.day ? progress.daily : null;
+      $('[data-daily-label]').textContent = `· ${daily.condition.name}${today ? ` · best ${today.score.toLocaleString('en')}` : ''}`;
       const next = nextMission(progress);
       const started = progress.won.length > 0 || progress.seenPrologue;
       const cont = $('[data-continue]');
@@ -269,7 +271,7 @@ export function createScreens(root, settings, handlers) {
       const warn = $('[data-reset-warning]');
       const won = progress?.won?.length ?? 0;
       warn.hidden = !won;
-      if (won) warn.textContent = `Starting a new campaign resets your ${won} won mission${won > 1 ? 's' : ''}, medals, scores and rank. Commendations and Survival bests are kept.`;
+      if (won) warn.textContent = `Starting a new campaign resets your ${won} won mission${won > 1 ? 's' : ''}, medals, scores and rank. Commendations, Survival and daily run bests are kept.`;
       const box = $('[data-difficulties]');
       box.textContent = '';
       for (const key of DIFFICULTY_ORDER) {
@@ -402,7 +404,7 @@ export function createScreens(root, settings, handlers) {
       drawMap($('[data-brief-map]'), mapState.mission, mapState.focus, mapState.t, mapState.plan);
     },
     /* ---------- the hangar ---------- */
-    hangar({ loadout, unlocked, mission, onChange, eyebrow, difficulty = null }) {
+    hangar({ loadout, unlocked, mission, onChange, eyebrow, difficulty = null, note = null }) {
       const L = normalizeLoadout(loadout, unlocked);
       const rec = mission?.recommend ?? null;
       const match = matchesRecommendation(rec, L);
@@ -463,6 +465,7 @@ export function createScreens(root, settings, handlers) {
       // One word of advice: the worst problem, or that it is the recommendation.
       const advice = $('[data-hangar-advice]');
       advice.textContent = '';
+      if (note) advice.append(el(doc, 'p', { text: note }));
       const notes = mission ? assess(mission.needs, L, DIFFICULTIES[difficulty] ?? null) : [];
       const all = match.hull && match.primary && match.reactor && match.secondaries.every(Boolean);
       if (notes.length) advice.append(el(doc, 'p', { class: notes[0].level === 'tip' ? 'tip' : '', text: notes[0].text }));
@@ -513,10 +516,10 @@ export function createScreens(root, settings, handlers) {
       // behind the debrief either.
       screens.debrief.classList.toggle('beyond', beyond);
       box.classList.toggle('won', res.won || !!survival); box.classList.toggle('lost', !res.won && !survival);
-      $('[data-debrief-eyebrow]').textContent = mission ? `${missionLabel(mission)} · ${mission.location}` : 'Survival';
+      $('[data-debrief-eyebrow]').textContent = mission ? `${missionLabel(mission)} · ${mission.location}` : survival?.title ?? 'Survival';
       $('[data-debrief-title]').textContent = survival ? `Shot down in wave ${survival.wave}` : res.won ? 'Mission complete' : 'Mission failed';
       $('[data-debrief-medal]').innerHTML = survival
-        ? `<div><strong>${survival.score.toLocaleString('en')} points</strong><br><span>${survival.newBest ? 'A new best for the ' : 'Best for the '}${survival.hull}: ${survival.best.toLocaleString('en')}</span></div>`
+        ? `<div><strong>${survival.score.toLocaleString('en')} points</strong><br><span>${survival.newBest ? 'A new best for ' : 'Best for '}${survival.scope}: ${survival.best.toLocaleString('en')}</span></div>`
         : res.won ? `${medal(res.medal, true)}<div><strong>${res.medal.toUpperCase()}</strong><br><span>${res.bonusDone} of ${res.bonusTotal} bonus objectives</span></div>` : res.reason ? `<div><span>${res.reason}</span></div>` : '';
       // Shot down is its own story: the mission's 'lost' text tells what the
       // Harrow did when the objectives failed, not what happened to you.

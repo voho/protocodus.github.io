@@ -511,6 +511,16 @@ function lanternOut(rng) {
 }
 const lanternReady = chime([587, 880, 1175]);
 const upgrade = chime([523, 659, 784, 1047]);
+// A pod comes aboard: a clamp's double knock and a bright two-note answer.
+function salvage(rng) {
+  const f = svf();
+  return render(0.7, t => {
+    const knock = u => (u < 0 ? 0 : modes(u, 310, [1, 2.3, 3.9], [1, 0.5, 0.25], [0.05, 0.03, 0.02]) * rise(u, 0.001));
+    const note = (u, hz) => (u < 0 ? 0 : (Math.sin(TAU * hz * u) + 0.3 * Math.sin(TAU * hz * 2 * u)) * rise(u, 0.005) * Math.exp(-u / 0.13));
+    const hit = f(rng.next() * 2 - 1, 1500, 0.8, 1) * (Math.exp(-t / 0.01) + (t > 0.07 ? Math.exp(-(t - 0.07) / 0.01) : 0));
+    return Math.tanh((knock(t) + knock(t - 0.07) + hit) * 0.9 + note(t - 0.1, 784) * 0.5 + note(t - 0.19, 1175) * 0.5);
+  });
+}
 // Power moves over: a relay's clack, and a tone that settles into place.
 function power(rng) {
   const f = svf();
@@ -571,6 +581,7 @@ const BANK = {
   lanternReady: [1, lanternReady],
   power: [1, power],
   upgrade: [1, upgrade],
+  salvage: [1, salvage],
 };
 export const SOUND_NAMES = Object.keys(BANK);
 

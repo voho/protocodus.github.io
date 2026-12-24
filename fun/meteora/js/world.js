@@ -42,6 +42,7 @@ import { subsystemWorld, toWorld } from './compound.js';
 import { makeRng } from './rng.js';
 import { createWell } from './well.js';
 import { LANTERN, charge, fitSystems, retune, stepFlares, stepSystems, styleOf } from './pilot-systems.js';
+import { stepSalvage } from './salvage.js';
 import { clamp, dot, hypot3, len, normalize, qLookRotation, qRotate, sub } from './vec.js';
 
 export const IDLE = Object.freeze({ ...NEUTRAL_CONTROLS, fire: false, missile: false, cycleTarget: false });
@@ -181,7 +182,7 @@ export function createWorld({ seed = 1234, storage = null, fieldCfg = FIELD, mis
   const world = {
     seed, storage, fieldCfg, field: null, events: [],
     time: 0, accumulator: 0, timeScale: 1,
-    weapons: null, flares: [], rng: null,
+    weapons: null, flares: [], salvage: [], rng: null,
     entities: [], byId: new Map(), active: [], smalls: [], larges: [], sentries: [],
     player: null, target: null, targetSub: null, nav: null, navs: [],
     score: 0, wave: 0, kills: 0, best: 0, state: 'attract',
@@ -227,6 +228,7 @@ export function resetWorld(world, { mission = world.missionDef, loadout = world.
   world.scratch.aiCtx.well = world.well;
   world.weapons = createWeapons();
   world.flares.length = 0;
+  world.salvage.length = 0;
   world.draft = null;
   world.entities.length = 0; world.byId.clear(); world.active.length = 0; world.smalls.length = 0; world.larges.length = 0;
   world.sentries.length = 0;
@@ -914,6 +916,7 @@ export function stepWorld(world, input, dt) {
   const before = ev.length;
   stepWeapons(world.weapons, world.scratch.weaponsCtx, dt);
   if (world.flares.length) stepFlares(world, dt);
+  if (world.salvage.length) stepSalvage(world, dt);
   field.step(dt, ev);
   for (const rock of field.dynamic) for (const L of world.larges) resolveRockLarge(rock, L);
 
