@@ -8,6 +8,7 @@ import { ABILITIES } from './abilities.js';
 import { missionDefinition } from './mission.js';
 import { witnessedKill } from './hud-data.js';
 import { defenseMuzzle } from './defense-sprites.js';
+import { Atmosphere } from './atmosphere.js';
 
 const TILE = 32;
 const TEAM = [
@@ -35,6 +36,10 @@ function coherentBasalt(state, i, x, y) {
   if (y < state.height - 1 && state.terrain[i + state.width] === 2) n++;
   return n >= 2;
 }
+
+// Light colours for the atmosphere pass: warm lamps for Organics, cool ones for AI Unity.
+const LIGHT = { lamp: [255, 206, 140], sensor: [168, 222, 236], muzzle: [255, 196, 122], pulse: [150, 224, 240], fire: [255, 158, 82], flare: [255, 238, 200], alarm: [255, 120, 70] };
+const ORE_LIGHT = [null, [88, 214, 184], [96, 158, 255], [255, 104, 140]];
 
 function polygon(ctx, points, fill, stroke) {
   ctx.beginPath();
@@ -210,11 +215,6 @@ const SHELL_FLIGHT = .35, GRAVITY = 260, PARTICLE_LIMIT = 900, HIT_FLASH = .11;
 const EFFECT_REACH = 4;
 const SHAKE_LENGTH = .55, SHAKE_LIMIT = 4;
 const WRECK = '#0d0f10';
-const ASH_LAYERS = [
-  { share: .5, depth: .45, parallax: .92, fall: 7, size: .9, alpha: .16 },
-  { share: .32, depth: .75, parallax: 1, fall: 12, size: 1.3, alpha: .22 },
-  { share: .18, depth: 1, parallax: 1.1, fall: 19, size: 1.9, alpha: .28 },
-];
 // One blast in world pixels; age runs 0..1. A ground-light flash and a thin shockwave ring lead the
 // fireball, soot and sparks; every soft shape is a cached sprite rather than a per-call gradient.
 function explosion(ctx, x, y, size, age, alpha, seedX, seedY) {
@@ -753,6 +753,7 @@ export class Renderer {
     this.decals = document.createElement('canvas');
     this.rememberedBuildings = new Map();
     this.rankBadges = new Map();
+    this.atmosphere = new Atmosphere();
     this.lastMinimap = -Infinity;
     this.resetFrameState();
     // The tactical map can change size without a window resize (layout breakpoints, collapsed panels).
@@ -1081,6 +1082,10 @@ export class Renderer {
       }
     }
     }
+    // Daylight on the finished ground: soft light lifts the sunlit plates and grain while hollows stay dark.
+    ctx.globalCompositeOperation = 'soft-light'; ctx.globalAlpha = .5;
+    rect(ctx, 0, 0, width, height, '#e9dcc4');
+    ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
     // The noise bake is only needed for the colours above; release its store now.
     base.width = base.height = 0;
     gritAtlas.width = gritAtlas.height = 0;
@@ -1536,6 +1541,7 @@ export class Renderer {
         rect(ctx, gx, gy - z - p.size * .8, p.size, p.size * .8, p.color);
       } else if (p.kind === 'blast') {
         explosion(ctx, p.x, p.y, p.size, k, 1 - k, p.sx, p.sy);
+        this.atmosphere.add(p.x, p.y, 110 * Math.sqrt(p.size), LIGHT.fire, .95 * (1 - k) ** 2, false);
       } else if (p.kind === 'smoke') {
         const drift = Math.sin(clock * .4 + p.seed * 6) * 4 + age * 7, r = p.size * (.6 + k * .9);
         ctx.globalAlpha = Math.sin(k * Math.PI) * .8;
@@ -1569,33 +1575,38 @@ export class Renderer {
     ctx.globalAlpha = 1;
   }
 
-  // Screen-space ash-fall in three sparse layers. Gusts integrate analytically, so every mote is a pure
-  // function of the drawn clock and camera and paused frames hold still. Ash only moves
-  // over ground in current vision: remembered and unexplored areas show no live motion. Ash is nothing but
-  // drift and parallax, so prefers-reduced-motion leaves it out.
-  drawAsh(ctx, view, clock, state, visible, left, top) {
-    const w = this.width + 40, h = this.height + 40, count = Math.round(Math.min(110, this.width * this.height / 13000));
-    if (count <= 0 || this.reducedMotion?.matches) return;
-    const gust = 12 * clock - 9 * Math.cos(clock * .21) / .21 - 5 * Math.cos(clock * .53 + 1.7) / .53;
-    const panX = view.x * view.zoom, panY = view.y * view.zoom;
-    let first = 0;
-    for (const layer of ASH_LAYERS) {
-      const n = Math.round(count * layer.share);
-      ctx.beginPath();
-      for (let i = 0; i < n; i++) {
-        const seed = first + i, phase = noise(seed, 7, 23) * 6.283;
-        const x = ((noise(seed, 3, 17) * w + gust * layer.depth - panX * layer.parallax + Math.sin(clock * .9 + phase) * 6) % w + w) % w - 20;
-        const y = ((noise(seed, 5, 19) * h + clock * layer.fall - panY * layer.parallax) % h + h) % h - 20;
-        if (visible) {
-          const cx = Math.floor((x - left) / view.zoom), cy = Math.floor((y - top) / view.zoom);
-          if (cx < 0 || cy < 0 || cx >= state.width || cy >= state.height || !visible[cy * state.width + cx]) continue;
-        }
-        ctx.rect(x, y, layer.size, layer.size * .6);
+  // Lamps and headlights of everything drawn this frame. Remembered structures are not live, so they stay dark.
+  lightBodies(live, powers, time, clock) {
+    const sky = this.atmosphere;
+    for (const e of live) {
+      if (!(e.hp > 0)) continue;
+      const unity = UNITS[e.type]?.race === 'aiUnity' || BUILDING_DEFS[e.type]?.race === 'aiUnity', color = unity ? LIGHT.sensor : LIGHT.lamp;
+      if (e.kind === 'building') {
+        const role = entityRole(e), x = (e.x + e.size / 2) * TILE, y = (e.y + e.size / 2) * TILE;
+        if (e.hp < e.maxHp * .35) sky.add(x, y, e.size * TILE * 1.1, LIGHT.fire, .5 + Math.sin(clock * 17 + e.id) * .12, false);
+        if (e.progress < 1 || role === 'wall') continue;
+        // Brownouts dim the base along with its machinery.
+        const power = powers[e.team].ratio, supply = power < 1 ? .25 + power * .3 + (Math.sin(clock * 23 + e.id) > .4 ? .12 : 0) : 1;
+        sky.add(x, y + e.size * TILE * .28, e.size * TILE * (role === 'core' ? 1.7 : 1.25) + 18, color, .7 * supply);
+      } else if (e.kind === 'unit') {
+        const x = e.x * TILE, y = e.y * TILE, infantry = isInfantry(e);
+        sky.add(x, y, infantry ? 34 : 50, color, infantry ? .34 : .4);
+        if (!infantry) sky.beam(x + Math.cos(e.angle) * 10, y + Math.sin(e.angle) * 8, 118, e.angle, color, .62);
+        if (!infantry && e.hp < e.maxHp * .25) sky.add(x, y - 6, 60, LIGHT.fire, .5 + Math.sin(clock * 19 + e.id) * .15, false);
       }
-      first += n;
-      ctx.globalAlpha = layer.alpha; ctx.fillStyle = '#dccfb8'; ctx.fill();
     }
-    ctx.globalAlpha = 1;
+  }
+
+  // Weather moves only over ground in current vision: remembered and unexplored areas show no live motion. It is
+  // nothing but drift and parallax, so prefers-reduced-motion leaves it out.
+  drawWeather(ctx, view, clock, state, visible, left, top) {
+    if (this.reducedMotion?.matches) return;
+    const seen = (x, y) => {
+      if (!visible) return true;
+      const cx = Math.floor((x - left) / view.zoom), cy = Math.floor((y - top) / view.zoom);
+      return cx >= 0 && cy >= 0 && cx < state.width && cy < state.height && !!visible[cy * state.width + cx];
+    };
+    this.atmosphere.weather(ctx, this.width, this.height, view, clock, state.environment || 'ash', seen);
   }
 
   // Objectives: zone rings with pulsing beacons for active goals. A zone is a deliberate static reveal only
@@ -1875,7 +1886,9 @@ export class Renderer {
       this.powers = [powerStats(state, 0), powerStats(state, 1)];
       this.powerState = state; this.powerTime = time;
     }
-    const powers = this.powers;
+    const powers = this.powers, sky = this.atmosphere;
+    sky.enabled = view.atmosphere !== false;
+    sky.begin(state, clock, this.reducedMotion?.matches);
     this.readEvents(state, visible);
     this.updateShake(view, clock);
     const left = this.width / 2 - view.x * zoom + this.shakeX, top = this.height / 2 - view.y * zoom + this.shakeY;
@@ -1998,6 +2011,7 @@ export class Renderer {
           crystal(ctx, cx - 9 + noise(x + j * 8, y) * 19, cy - 6 + noise(x, y + j * 7) * 16, .5 + richness * .42, j + n * 100);
         }
       }
+      if (visible?.[i]) sky.add(cx, cy - 6, 34 + richness * 22, ORE_LIGHT[mineralType], .2 + richness * .16);
       if (visible?.[i] && Math.sin(time * 1.5 + n * 10) > .88) {
         light(ctx, cx + n * 8, cy - 9, mineralType === 3 ? '#ffd3e0' : mineralType === 2 ? '#d6edff' : '#c4fff0');
       }
@@ -2010,6 +2024,7 @@ export class Renderer {
       if (remaining <= 0 || age < 0) continue;
       const x = reveal.x * TILE, y = reveal.y * TILE, flicker = .82 + Math.sin(clock * 19) * .1 + Math.sin(clock * 31) * .08;
       const strength = Math.min(1, age / .4) * Math.min(1, remaining / 2) * flicker, height = 34 * (1 - age / total) + 6;
+      sky.add(x, y, reveal.r * TILE * 1.05, LIGHT.flare, .8 * strength);
       ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = .2 * strength;
       glow(ctx, x, y, reveal.r * TILE * .45, '#fff1c8ff');
       ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = strength;
@@ -2221,11 +2236,13 @@ export class Renderer {
         }
         if (age < .55) {
           if (seenAt(launchX, launchY)) {
+            sky.add(x, y, 58, unity ? LIGHT.pulse : LIGHT.muzzle, .55 * alpha, false);
             glow(ctx, x, y, 13 * alpha, unity ? '#8fe0ee99' : '#ffc07099');
             ellipse(ctx, x, y, 3.8 * alpha, 2.7 * alpha, unity ? '#e8fbff' : '#fff5dd');
           }
         } else if (seenAt(fx.tx, fx.ty)) {
           const impact = (age - .55) / .45, ix = fx.tx * TILE, iy = fx.ty * TILE - 3;
+          sky.add(ix, iy, 30, unity ? LIGHT.pulse : LIGHT.muzzle, .35 * alpha, false);
           glow(ctx, ix, iy, 8, unity ? '#7fd3e370' : '#ffab4a70');
           ctx.globalAlpha = (1 - impact) * .55; ctx.strokeStyle = unity ? '#b7eef7' : '#ffe4b6'; ctx.lineWidth = .75;
           ctx.beginPath(); ctx.ellipse(ix, iy + 1, 2.5 + impact * 6.5, 1.5 + impact * 4, 0, 0, Math.PI * 2); ctx.stroke();
@@ -2251,6 +2268,7 @@ export class Renderer {
           ctx.globalAlpha = (1 - j / 8) * .32;
           stamp(ctx, puff, tx * TILE, ty * TILE - launchHeight * (1 - p) - 3 * p - Math.sin(p * Math.PI) * lift, 2.2 + j * .45, 1.5 + j * .4);
         }
+        sky.add(sx, sy + 8, 62, LIGHT.fire, .5, false);
         ctx.globalAlpha = 1;
         const angle = Math.atan2(dy + launchHeight - 3 - Math.cos(age * Math.PI) * Math.PI * lift, dx), cos = Math.cos(angle) * a, sin = Math.sin(angle) * a;
         ctx.setTransform(cos, sin, -sin, cos, ox + a * sx, oy + a * sy);
@@ -2275,6 +2293,7 @@ export class Renderer {
           ctx.globalAlpha = 1;
         }
         if (seenAt(px, py)) {
+          sky.add(sx, sy, 46, LIGHT.fire, .35, false);
           ellipse(ctx, sx + 3, sy + 4, 4, 2, '#10192355');
           line(ctx, sx - (fx.tx - fx.x) * 2, sy - lift - (fx.ty - fx.y) * 2, sx, sy - lift, '#f9c07c66', 3);
           line(ctx, sx - (fx.tx - fx.x), sy - lift - (fx.ty - fx.y), sx, sy - lift, '#fff0c9', 1.2);
@@ -2283,15 +2302,18 @@ export class Renderer {
         }
       } else if (fx.type === 'explosion') {
         explosion(ctx, x, y, fx.size || 1, age, alpha, fx.x, fx.y);
+        sky.add(x, y, 110 * Math.sqrt(fx.size || 1), LIGHT.fire, .95 * alpha * alpha, false);
       }
       ctx.globalAlpha = 1;
     }
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); ctx.globalAlpha = 1;
+    this.lightBodies(live, powers, time, clock);
+    sky.composite(ctx, this.width, this.height, this.dpr, left, top, zoom, clock);
     if (visible && explored) {
       ctx.imageSmoothingEnabled = true;
       this.drawFog(ctx, left, top, zoom, W, state.height, visible);
     }
-    this.drawAsh(ctx, view, clock, state, visible, left, top);
+    this.drawWeather(ctx, view, clock, state, visible, left, top);
     // Screen-space overlays stay crisp at every camera zoom.
     this.drawMissionMarkers(state, view, clock);
     this.drawSiteLabels(state, view, explored);

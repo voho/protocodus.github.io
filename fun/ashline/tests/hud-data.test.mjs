@@ -117,9 +117,9 @@ test('idle summary lists only the player’s waiting forces and production', () 
 test('interface settings persist, and damaged or missing storage falls back to defaults', () => {
   assert.deepEqual(readSettings(memoryStorage()), DEFAULT_SETTINGS);
   const storage = memoryStorage();
-  assert(writeSettings({speed: 150, edgeScroll: false, shake: false, tooltips: true, extra: 'ignored'}, storage));
-  assert.deepEqual(JSON.parse(storage.memory.get(SETTINGS_KEY)), {speed: 150, edgeScroll: false, shake: false, tooltips: true});
-  assert.deepEqual(readSettings(storage), {speed: 150, edgeScroll: false, shake: false, tooltips: true});
+  assert(writeSettings({speed: 150, edgeScroll: false, shake: false, sky: false, tooltips: true, extra: 'ignored'}, storage));
+  assert.deepEqual(JSON.parse(storage.memory.get(SETTINGS_KEY)), {speed: 150, edgeScroll: false, shake: false, sky: false, tooltips: true});
+  assert.deepEqual(readSettings(storage), {speed: 150, edgeScroll: false, shake: false, sky: false, tooltips: true});
   assert.deepEqual(readSettings(memoryStorage({[SETTINGS_KEY]: '{broken'})), DEFAULT_SETTINGS);
   assert.deepEqual(readSettings(memoryStorage({[SETTINGS_KEY]: '[1,2]'})), DEFAULT_SETTINGS);
   assert.deepEqual(readSettings(memoryStorage({[SETTINGS_KEY]: '{"speed":130,"edgeScroll":"no","tooltips":false}'})), {...DEFAULT_SETTINGS, tooltips: false}, 'Unknown speeds and non-boolean flags are ignored');

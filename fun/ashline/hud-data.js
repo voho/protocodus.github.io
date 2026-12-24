@@ -95,7 +95,7 @@ export function idleSummary(game, team = 0, away = 12) {
 }
 
 export const SETTINGS_KEY = 'ashline.settings.v1';
-export const DEFAULT_SETTINGS = Object.freeze({ speed: 100, edgeScroll: true, shake: true, tooltips: true });
+export const DEFAULT_SETTINGS = Object.freeze({ speed: 100, edgeScroll: true, shake: true, sky: true, tooltips: true });
 // Stored settings are advisory: anything missing, malformed or unreadable falls back to the default.
 export function readSettings(storage) {
   const settings = { ...DEFAULT_SETTINGS };
@@ -103,11 +103,11 @@ export function readSettings(storage) {
     const saved = JSON.parse((storage ?? globalThis.localStorage)?.getItem(SETTINGS_KEY) ?? 'null');
     if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return settings;
     if ([100, 125, 150, 175, 200].includes(saved.speed)) settings.speed = saved.speed;
-    for (const key of ['edgeScroll', 'shake', 'tooltips']) if (typeof saved[key] === 'boolean') settings[key] = saved[key];
+    for (const key of ['edgeScroll', 'shake', 'sky', 'tooltips']) if (typeof saved[key] === 'boolean') settings[key] = saved[key];
   } catch { /* Private browsing or a damaged entry keeps the defaults. */ }
   return settings;
 }
 export function writeSettings(settings, storage) {
-  try { (storage ?? globalThis.localStorage).setItem(SETTINGS_KEY, JSON.stringify({ speed: settings.speed, edgeScroll: settings.edgeScroll, shake: settings.shake, tooltips: settings.tooltips })); return true; }
+  try { (storage ?? globalThis.localStorage).setItem(SETTINGS_KEY, JSON.stringify({ speed: settings.speed, edgeScroll: settings.edgeScroll, shake: settings.shake, sky: settings.sky, tooltips: settings.tooltips })); return true; }
   catch { return false; }
 }

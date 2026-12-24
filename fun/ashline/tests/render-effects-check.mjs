@@ -31,7 +31,8 @@ try {
     const s = createGame('render-effects'); s.ai.nextThink = 1e12;
     s.terrain.fill(0); s.minerals.fill(0); s.entities = []; s.effects = []; s.time = 10;
     s.visible.forEach(grid => grid.fill(1)); s.explored.forEach(grid => grid.fill(1));
-    const view = { x: 30, y: 30, zoom: 38, selected: new Set() };
+    // The sky pass has its own check (atmosphere-browser-check); a moving cloud would drown these frame differences.
+    const view = { x: 30, y: 30, zoom: 38, selected: new Set(), atmosphere: false };
     let nextId = 100;
     const unit = (type, team = 0, x = 30, y = 30, extra = {}) => {
       const d = UNITS[type];
@@ -127,7 +128,7 @@ try {
     result.ash = { moving: difference(ashA, ashB), frozen: difference(ashA, ashSame), underFog: difference(fogA, fogB) };
     // Under prefers-reduced-motion the frame matches one drawn without the ash layer at all.
     const motion = renderer.reducedMotion; renderer.reducedMotion = { matches: true }; const reducedAsh = render(); renderer.reducedMotion = motion;
-    renderer.drawAsh = () => {}; const noAsh = render(); delete renderer.drawAsh;
+    renderer.drawWeather = () => {}; const noAsh = render(); delete renderer.drawWeather;
     Object.assign(result.ash, { reduced: difference(reducedAsh, noAsh), normal: difference(render(), noAsh) });
 
     // Mission zones: a zone shows through fog once a revealed objective uses it, its definition marks it lit or deploys there;
