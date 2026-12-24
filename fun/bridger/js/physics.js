@@ -209,6 +209,10 @@ function projectMembers(activeBeams, nodes) {
   return overloaded;
 }
 
+/* Boulders fall one after another, at grid columns, before the traffic goes. */
+export const ROCK = { first: 0.8, gap: 1.1, drop: 11, radius: 0.55, crush: 0.1 };
+const rocksOver = (hazard) => ROCK.first + ROCK.gap * (hazard.at.length - 1) + 2.2;
+
 /* The extra push on the bridge at a moment of the test. Wind is a force per
    metre of member (N) that swells in gusts. An earthquake shakes the ground;
    seen from the ground, that is an acceleration (m/s²) of everything on it. */
@@ -294,7 +298,10 @@ export function createSim(mission, members, vehicleId = mission.vehicle, { abort
   const contactGroups = [];
   let activeBeams = beams;
   const sim = { nodes, beams, car, time: 0, result: null, settled: false, brokeCount: 0, events: [] };
-  const settle = lift ? LIFT_TIME : 1;
+  // A load test repeats a crossing on the bridge that survived the rocks.
+  const rocks = sim.rocks = load === 1 && hazard?.kind === 'rocks' ? hazard.at.map((x, i) => ({ x: x * CELL, y: mission.deck + ROCK.drop, time: ROCK.first + i * ROCK.gap, state: 'waiting', touched: 0, node: null })) : [];
+  const settle = lift ? LIFT_TIME : rocks.length ? rocksOver(hazard) : 1;
+  sim.start = settle;
   const pistons = lift ? beams.filter((b) => b.mat === 'piston').map((beam) => ({ beam, rest: beam.rest = beam.length, out: 0 })) : [];
   const halves = lift && [nodes[index.get(key([lift.split, 0]))], nodes[index.get('right half')]];
   if (lift) sim.lift = { want: 0, sail: 0, lock: 1, gapX: 0, gapY: 0, stuck: false };
@@ -432,6 +439,7 @@ export function createSim(mission, members, vehicleId = mission.vehicle, { abort
     if (sim.result && sim.time > sim.resultAt + (sim.result === 'win' ? 3 : 8)) { sim.settled = true; return; }
     sim.time += STEP;
     if (lift && !sim.result) moveLift();
+    for (const rock of rocks) moveRock(rock);
     if (car.state === 'waiting' && sim.time >= settle && !sim.result) car.state = 'driving';
     if (car.state === 'driving') {
       car.front += vehicle.speed * STEP;
@@ -545,6 +553,28 @@ export function createSim(mission, members, vehicleId = mission.vehicle, { abort
     }
   }
 
+  /* A boulder pushes on what it lands on for a moment, then bursts. */
+  function moveRock(rock) {
+    if (rock.state === 'waiting' && sim.time >= rock.time) {
+      rock.state = 'falling';
+      rock.node = makeNode(rock.x, rock.y, hazard.mass);
+      rock.node.radius = ROCK.radius; rock.node.rock = rock;
+      const i = nodes.push(rock.node) - 1;
+      rock.group = { first: i, end: i + 1 };
+      contactGroups.push(rock.group);
+    }
+    if (rock.state !== 'falling') return;
+    const n = rock.node;
+    rock.x = n.x; rock.y = n.y;
+    const splash = n.y < mission.water, landed = rock.touched ? sim.time - rock.touched > ROCK.crush : n.y - n.radius < groundAt(n.x) + 0.05;
+    if (!splash && !landed) return;
+    rock.state = splash ? 'sunk' : 'burst';
+    contactGroups.splice(contactGroups.indexOf(rock.group), 1);
+    n.fixed = true; n.radius = 0;
+    sim.events.push(splash ? 'rock-splash' : 'rock');
+    sim.rockAt = rock;
+  }
+
   function moveLift() {
     const before = sim.lift, now = liftAt(sim.time);
     Object.assign(sim.lift = { ...before }, now);
@@ -650,6 +680,7 @@ export function createSim(mission, members, vehicleId = mission.vehicle, { abort
       const ex = n.x - (na.x + dx * t), ey = n.y - (na.y + dy * t);
       const d = Math.hypot(ex, ey);
       if (d >= reach) continue;
+      if (n.rock) n.rock.touched ||= sim.time;
       const len = Math.sqrt(len2);
       // Dead on the line: push out on the side it came from.
       const side = (n.px - na.x) * -dy + (n.py - na.y) * dx >= 0 ? 1 : -1;

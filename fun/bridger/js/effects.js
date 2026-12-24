@@ -59,6 +59,14 @@ export function createEffects() {
       }
       cloud('mist', x, y + 0.2, 9, 1.8, 0.7, 1.3, 0.5);
     },
+    /* A boulder bursting where it landed. */
+    rock(x, y) {
+      for (let i = 0; i < 18; i++) add({
+        type: 'shard', x: x + rand(-0.4, 0.4), y: y + rand(-0.2, 0.4), vx: rand(-4.5, 4.5), vy: rand(0.5, 5), size: rand(0.12, 0.38), thin: rand(0.6, 0.95),
+        color: ['#7d756c', '#a79d90', '#5f5852'][i % 3], life: rand(1.2, 2), gravity: 9.81, angle: rand(0, 6), spin: rand(-9, 9),
+      });
+      cloud('dust', x, y, 9, 2, 0.5, 1.3);
+    },
     thud(x, y, strength) { cloud('dust', x, y, 4 + Math.round(strength * 6), 1.6, 0.42, 1.3); },
     grit(x, y, kind = 'dust') {
       add({ type: 'shard', x, y, vx: rand(-0.2, 0.2), vy: 0, size: rand(0.03, 0.07), thin: 0.8, color: kind === 'snow' ? '#ffffff' : '#a58f6e', life: rand(0.5, 0.9), gravity: 9.81, spin: 5 });

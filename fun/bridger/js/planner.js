@@ -7,7 +7,7 @@ import { CHOICES, fits, parseWorkshop, spanLimits } from './workshop.js';
 const NAMES = {
   vehicle: { bike: 'Bike', car: 'Car', bus: 'Bus', convoy: 'Three cars', truck: 'Truck', train: 'Train', rocket: 'Rocket' },
   middle: { none: 'Open water', pier: 'Rock', island: 'Island', ship: 'Tall ship' },
-  weather: { calm: 'Calm', snow: 'Snow', wind: 'Wind', quake: 'Earthquake' },
+  weather: { calm: 'Calm', snow: 'Snow', wind: 'Wind', quake: 'Earthquake', rocks: 'Falling rocks' },
 };
 
 export function createPlanner(form, lastSeed) {

@@ -406,6 +406,12 @@ export function createSound() {
       source.start();
     },
     /* A wreck hitting the ground or the river bed. */
+    /* A boulder: the blow, then its pieces rattling away. */
+    rock() {
+      tone({ freq: 95, to: 34, duration: 0.5, gain: 0.4 });
+      noise({ duration: 0.18, gain: 0.4, filter: 1400, to: 260 });
+      for (let i = 0; i < 6; i++) noise({ duration: 0.07, gain: 0.13 * (1 - i / 7), filter: 1900 - i * 190, to: 500, at: 0.12 + i * 0.075 + Math.random() * 0.04 });
+    },
     thud(strength = 1) {
       tone({ freq: 80, to: 40, duration: 0.35, gain: 0.3 * strength });
       noise({ duration: 0.25, gain: 0.25 * strength, filter: 900, to: 200 });

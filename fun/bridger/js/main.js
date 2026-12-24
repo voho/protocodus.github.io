@@ -225,6 +225,7 @@ function explain() {
   const offers = (mat) => !$(`[data-tool="${mat}"]`).hidden;
   if (weak && breakWord === 'Hit the ship') coach('Why it failed', 'The ship needs more room. The closer a piston pushes to the bank, the further it lifts the road.');
   else if (!built()) coach('Why it failed', 'The road cannot carry this much alone. Draw beams from the red bolts to support it.');
+  else if (weak && breakWord === 'Broke first' && sim?.rocks.length && weakAt < sim.start) coach('Why it failed', 'A rock broke this beam. Use steel under the marks, or join more beams there to share the blow.');
   else if (weak && breakWord === 'Broke first') coach('Why it failed', advice(weak.mat, weakPulled, offers));
   else coach('Why it failed', 'Something stood in the way. Keep level beams at least 4 m above the road.');
 }
@@ -345,6 +346,7 @@ const HAZARD_NOTES = {
   snow: ({ load }) => `${load < 50 ? 'Light' : 'Heavy'} snow adds ${load} kg to every metre.`,
   wind: () => 'Strong gusts push and lift the bridge.',
   quake: () => 'Earthquakes shake the ground.',
+  rocks: ({ at, mass }) => `${at.length === 1 ? 'A rock' : `${['Two', 'Three', 'Four'][at.length - 2]} rocks`} of ${mass} kg will fall first.`,
 };
 
 /* ---------- geometry for the pointer ---------- */
@@ -831,6 +833,14 @@ function stepTest(dt) {
       if (event === 'open' || event === 'close') sound.hydraulics(2.6);
       if (event === 'sail') sound.horn('ship');
       if (event === 'lock') sound.thud(0.35);
+      if (event === 'rock') {
+        sound.rock();
+        if (!reducedMotion.matches) { effects.rock(sim.rockAt.x, sim.rockAt.y); shake = Math.max(shake, 0.35); }
+      }
+      if (event === 'rock-splash') {
+        sound.splash(mission.hazard.mass, 9, 0);
+        if (!reducedMotion.matches) effects.splash(sim.rockAt.x, mission.water, 3);
+      }
       if (sim.hit >= 0 && !resultShown && !weak && members[sim.hit] && members[sim.hit].mat !== 'road') {
         weak = members[sim.hit]; weakAt = sim.time; breakWord = 'In the way';
       }

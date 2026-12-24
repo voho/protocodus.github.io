@@ -10,10 +10,10 @@ import { cleared, nextLevel, progressOf, starCount, unlocked } from './progress.
 const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.2 2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.5l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg>';
 const LOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M8 11V8a4 4 0 0 1 8 0v3"/><rect x="5.5" y="11" width="13" height="9" rx="2.5" fill="currentColor"/></svg>';
 export const starRow = (stars) => `<span class="star-row" aria-hidden="true">${stars.map((on) => `<i class="${on ? 'on' : ''}">${STAR}</i>`).join('')}</span>`;
-export const HAZARDS = { snow: 'Heavy snow', wind: 'Strong wind', quake: 'Earthquakes' };
+export const HAZARDS = { snow: 'Heavy snow', wind: 'Strong wind', quake: 'Earthquakes', rocks: 'Falling rocks' };
 
 const stopHeight = (i) => [62, 42, 58, 36, 54, 40][i];
-const FACES = ['valley', 'desert', 'snow', 'tropical-island', 'city', 'forest', 'canadian-forest'];
+const FACES = ['valley', 'desert', 'snow', 'tropical-island', 'city', 'forest', 'canadian-forest', 'mesa'];
 function paintRegion(canvas, theme) {
   const img = image(THEMES[theme].sky), ctx = canvas.getContext('2d');
   const { width, height } = canvas, k = Math.max(width / img.width, height / img.height);
