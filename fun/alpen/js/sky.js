@@ -1690,15 +1690,37 @@ export function createSky(THREE) {
   probeScene.add(probeQuad);
   const probeCamera = new THREE.Camera();
   let probeFormatChecked = false;
-  /* Twelve redraws a second, not one a frame. The probe is the whole sky and
-     range at a third of a megapixel of HDR plus two dozen draws, and nothing in it
-     moves by a texel between frames: the hour and the cloud drift take
-     minutes, and the dome the eye actually sees is still drawn every frame.
+  /* Twelve redraws a second at most, not one a frame. The probe is the whole
+     sky and range at a third of a megapixel of HDR plus two dozen draws, and
+     nothing in it moves by a texel between frames: the hour and the cloud
+     drift take minutes, and the dome the eye actually sees is still drawn
+     every frame. And while the light holds still, two a second: a redraw is
+     a sixth of a frame's work, and through most of the day each one drew the
+     same picture as the last. Light that has moved by half a per cent, which
+     is a step of the screen's, is what asks for the next.
      A lightning strike and the range's arrival are the exceptions — the fog
      has to follow those frame by frame — and so is a restored context, whose
      targets come back empty. Phones refresh at six; the same exceptions
      still force an immediate update. */
   const PROBE_EVERY = 1 / (MOBILE_RENDER ? 6 : 12);
+  const PROBE_STILL = 0.5;
+  const probeDrawn = new Float32Array(29);    // the light in the last drawing
+  const probeLight = new Float32Array(29);    // and as it is now
+  function lightMoved() {
+    const d = domeMat.uniforms;
+    const b = backdrop.uniforms;
+    let i = 0;
+    for (const u of [d.uZenith, d.uMid, d.uHorizon, d.uHaze, d.uGlow, b.uKeyLight, b.uSkyFill]) {
+      probeLight[i++] = u.value.r;
+      probeLight[i++] = u.value.g;
+      probeLight[i++] = u.value.b;
+    }
+    // …and the weather's hold on it, and where the pitch puts the range's foot
+    for (const u of [d.uGlowStrength, d.uCloud, d.uCirrus, b.uWhiteout, b.uValley, b.uSea, b.uCurtain, b.uShear]) {
+      probeLight[i++] = u.value;
+    }
+    return probeLight.some((now, k) => Math.abs(now - probeDrawn[k]) > 0.005 * (0.05 + Math.abs(probeDrawn[k])));
+  }
   let probeAge = Infinity;
   let probeForced = true;
   function refreshProbe() {
@@ -1714,12 +1736,13 @@ export function createSky(THREE) {
       }
     }
     const strayed = heading - probeWindow.x;
-    if (probeAge < PROBE_EVERY && !probeForced
+    if (probeAge < (lightMoved() ? PROBE_EVERY : PROBE_STILL) && !probeForced
       && Math.abs(strayed - Math.round(strayed)) < 10 / 360) return;
     probeWindow.x = heading;
     backdrop.aimProbe(heading);
     probeAge = 0;
     probeForced = false;
+    probeDrawn.set(probeLight);
     // Bytes where float targets cannot be drawn to, as the frame's own
     // targets do (retro.js); decided before the first draw allocates it.
     if (!probeFormatChecked) {
@@ -2104,7 +2127,6 @@ export function createSky(THREE) {
     texture => {
       texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
       texture.colorSpace = THREE.SRGBColorSpace;
-      texture.anisotropy = 4;
       rockDetail.value = texture;
     },
   );

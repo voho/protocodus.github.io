@@ -2157,6 +2157,67 @@ const vertsZ = zs.length;
    index buffer that a point query needs to know. */
 const CELL_PARITY = ((half.offsets.length - 1) + (bwd.offsets.length - 1) + 1) & 1;
 
+/* The anchor moves by whole multiples of this many metres, so a lane chosen
+   on a grid no wider stays on the same world points through every hop. */
+const ANCHOR_STRIDE = TERRAIN.spacing * 8;
+
+/* THE TRIANGLES, WHICH ARE FEWER THAN THE CELLS.
+
+   Rows ahead stand wider apart with distance, but a column is three quarters
+   of a metre wide all the way to the horizon: cells four hundred metres out
+   were twelve metres long and a pixel across. A pixel is shaded once for every
+   triangle that touches it, so that ground cost several times the ground at
+   the rider's feet. So a row keeps only the columns as far apart as the rows
+   are there: nothing the lattice can show is lost, since a landform is
+   filtered by the longer side of its cell. Two rows that keep different
+   columns are zipped together, vertex by vertex, with no gap between. */
+function groundTriangles() {
+  const triangles = [];
+  const keptColumns = (r) => {
+    const width = Math.min(zStrides[r], ANCHOR_STRIDE);
+    const kept = [];
+    for (let c = 0; c < vertsX; c++) {
+      if (xStrides[c] >= width || xs[c] % width === 0) kept.push(c);
+    }
+    return kept;
+  };
+  let near = keptColumns(0);
+  for (let r = 0; r + 1 < vertsZ; r++) {
+    // Columns run left to right and rows run from behind the rider to in
+    // front of them, so this is the winding that faces up
+    const far = keptColumns(r + 1);
+    const a = r * vertsX;
+    const b = a + vertsX;
+    let i = 0;
+    let j = 0;
+    while (i + 1 < near.length || j + 1 < far.length) {
+      const nextNear = i + 1 < near.length ? near[i + 1] : vertsX;
+      const nextFar = j + 1 < far.length ? far[j + 1] : vertsX;
+      if (nextNear === nextFar) {
+        // Alternate the diagonal through successive quads. Repeating one
+        // diagonal across the whole mountain creates long false creases.
+        if ((r + i) & 1) {
+          triangles.push(a + near[i], a + nextNear, b + nextFar,
+            a + near[i], b + nextFar, b + far[j]);
+        } else {
+          triangles.push(a + near[i], a + nextNear, b + far[j],
+            a + nextNear, b + nextFar, b + far[j]);
+        }
+        i++;
+        j++;
+      } else if (nextNear < nextFar) {
+        triangles.push(a + near[i], a + nextNear, b + far[j]);
+        i++;
+      } else {
+        triangles.push(a + near[i], b + nextFar, b + far[j]);
+        j++;
+      }
+    }
+    near = far;
+  }
+  return new (vertsX * vertsZ > 65535 ? Uint32Array : Uint16Array)(triangles);
+}
+
 /* ==========================================================================
    The lattice
    ========================================================================== */
@@ -3418,8 +3479,6 @@ export function createLattice(layout, palette) {
 export function createTerrain(THREE, shading, maxAnisotropy = 1) {
   const { spacing } = TERRAIN;
 
-  const cols = vertsX - 1;
-  const rows = vertsZ - 1;
   const count = vertsX * vertsZ;
 
   /* The palette, unpacked into plain numbers.
@@ -3445,25 +3504,7 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
   };
   const lattice = createLattice(terrainLayout(), palette);
 
-  const indices = new (count > 65535 ? Uint32Array : Uint16Array)(rows * cols * 6);
-
-  // Alternate the diagonal through successive quads. Repeating one diagonal
-  // across the whole mountain creates long false creases in flat shading.
-  let t = 0;
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      // Columns run left to right and rows run from behind the rider to in
-      // front of them, so this is the winding that faces up
-      const a = r * vertsX + c;
-      if ((r + c) & 1) {
-        indices[t++] = a; indices[t++] = a + 1; indices[t++] = a + vertsX + 1;
-        indices[t++] = a; indices[t++] = a + vertsX + 1; indices[t++] = a + vertsX;
-      } else {
-        indices[t++] = a; indices[t++] = a + 1; indices[t++] = a + vertsX;
-        indices[t++] = a + 1; indices[t++] = a + vertsX + 1; indices[t++] = a + vertsX;
-      }
-    }
-  }
+  const indices = groundTriangles();
 
   /* ------------------------------------------------------------------------
      THE SUN'S SHADOW, as a world-fixed horizon cache
@@ -4001,13 +4042,13 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
     tileGroomZ.value = wrap(az, snowTile.value.x) * snowTile.value.x;
   }
 
-  const snowpack = createSnowpack(THREE, Math.min(2, maxAnisotropy));
+  const snowpack = createSnowpack(THREE);
   const prepareSurface = (texture) => {
     texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
     texture.minFilter = THREE.LinearMipmapLinearFilter;
     texture.magFilter = THREE.LinearFilter;
     texture.colorSpace = THREE.NoColorSpace;
-    texture.anisotropy = maxAnisotropy;
+    texture.anisotropy = Math.min(2, maxAnisotropy);
     texture.generateMipmaps = true;
     return texture;
   };
@@ -4205,14 +4246,15 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
         /* Ground seen along itself: a pixel covers eight times as much of it
            away from the eye as across. Filtering all of that properly is
            eight reads for every one here, and the snow makes eight. So the
-           long side is cut to four times the short one, the sampler takes two
-           reads along it, and the little it skips is in the direction the
-           ground streams past in. */
+           long side is cut to less than twice the short one and one read
+           does, and the little it skips is in the direction the ground
+           streams past in. The samplers must not filter by angle themselves:
+           two reads each was half of what this shader cost. */
         void n64Foreshorten(inout vec2 dx, inout vec2 dy) {
           float across = max(dot(dx, dx), 1e-14);
           float away = max(dot(dy, dy), 1e-14);
-          dx *= min(1.0, 4.0 * sqrt(away / across));
-          dy *= min(1.0, 4.0 * sqrt(across / away));
+          dx *= min(1.0, 1.5 * sqrt(away / across));
+          dy *= min(1.0, 1.5 * sqrt(across / away));
         }
         // Value noise and its two slopes, for the price of the one
         vec3 n64Swell(vec2 p) {
@@ -5042,7 +5084,7 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
   }
 
   // Six-metre anchor steps keep the fine lattice fixed in world space.
-  const stride = spacing * 8;
+  const stride = ANCHOR_STRIDE;
 
   // Adapt rebuild cadence to CPU duty; a two-stride cap preserves the
   // collision-exact near field. Keep the old console probe harmless.

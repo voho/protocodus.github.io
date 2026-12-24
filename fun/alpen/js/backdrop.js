@@ -831,7 +831,7 @@ export function createBackdrop(THREE, { sunDir, noise, rockDetail, probeWindow }
       uniforms.uShape.value = shape;
       uniforms.uCover.value = cover;
       // Laid down the slopes it is on, so it is never seen edge-on
-      faces.anisotropy = 2;
+      faces.anisotropy = 1;
       uniforms.uFaces.value = faces;
       adopt(nodes);
       settle(true);
