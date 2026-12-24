@@ -3560,6 +3560,7 @@ export function createProps(THREE, shading) {
      but its change is provably invisible. The interval is cached once per
      rendered shadow camera, not recomputed for all twelve tree variants. */
   let currentBand = NaN;
+  let aheadOf = NaN;           // the band whose successor has been placed early
   const nearAheadRings = Math.min(TREE_RINGS, ahead);
   const frustumCorner = new THREE.Vector3();
   const invProjWorld = new THREE.Matrix4();
@@ -5311,6 +5312,26 @@ export function createProps(THREE, shading) {
     solidIndex.rebuild();
   }
 
+  /* The next band down, placed a few frames before the crossing that needs
+     it. Placing one is the larger half of a rebuild, and both in one frame
+     was a hitch every forty metres. It is written past the end of what is
+     drawn, copied into the cache and forgotten; a pool with no room left for
+     all of it would cache a band with holes, so that one waits its turn. */
+  function placeAhead(b, currentSpacing) {
+    const spacing = spacingByBand.get(b) ?? currentSpacing;
+    const startN = allPools.map((p) => p.n);
+    const solidFrom = solids.length;
+    const gateFrom = gates.length;
+    place(b, spacing);
+    if (allPools.every((p) => p.n < p.capacity)) {
+      spacingByBand.set(b, spacing);
+      bandCache.set(b, snapshotBand(spacing, startN, solidFrom, gateFrom));
+    }
+    allPools.forEach((p, i) => { p.n = startN[i]; });
+    solids.length = solidFrom;
+    gates.length = gateFrom;
+  }
+
   /* Where the dissolve before the streaming edge finishes — see FRAG_STREAM
      in shading.js. The nearest the far edge of the window can ever be is
      `ahead` whole bands in front of the rider (when they are at the downhill
@@ -5328,7 +5349,13 @@ export function createProps(THREE, shading) {
   function update(riderZ, spacing = 1) {
     setStreamEdge(riderZ);
     const bi = Math.floor(riderZ / band);
-    if (bi === currentBand) return;
+    if (bi === currentBand) {
+      if (bi !== aheadOf && riderZ < (bi + 0.5) * band) {
+        aheadOf = bi;
+        if (!bandCache.has(bi - ahead - 1)) placeAhead(bi - ahead - 1, Math.max(1, spacing));
+      }
+      return;
+    }
     /* Two metres of dead band on the boundary just crossed. A full rebuild
        regenerates all eighteen streamed bands in one frame, which is fine
        forty metres apart and pathological when a tumble bounces back and
