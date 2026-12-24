@@ -4552,7 +4552,7 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
         if (n64Wall > 0.004 || n64SnowMask < 0.998) {
           vec2 n64FaceK = vec2(1.0 / 470.0, 1.0 / 260.0);
           vec2 n64FaceUv = vWorld.zy * n64FaceK
-            + (n64Noise(vWorld.zx * vec2(0.0031, 0.0047) + 1.7) - 0.5) * vec2(0.30, 0.12);
+            + sin(vWorld.xz * vec2(0.011, 0.0071)) * vec2(0.09, 0.05);
           vec2 n64FaceDx = n64WorldDx.zy * n64FaceK;
           vec2 n64FaceDy = n64WorldDy.zy * n64FaceK;
           n64Face = (texture2DGradEXT(uFaces, n64FaceUv, n64FaceDx, n64FaceDy).rgb - 0.5)
@@ -4991,6 +4991,10 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
   };
   const mesh = new THREE.Mesh(geometry, material);
   mesh.frustumCulled = false;
+  /* After everything that stands on it, and before the far range (0.5). Its
+     fragments are the dearest in the frame, and in a forest a third of them
+     were painted first and then covered by trees. */
+  mesh.renderOrder = 0.4;
 
   /* THE SHADOW PROXY IS GONE, and this is where it stood.
 

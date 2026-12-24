@@ -1649,8 +1649,8 @@ export function createSky(THREE) {
      sphere, a third of a degree to the texel, of which any frame could read
      a quarter; so the far edge of the ground dissolved into a blurred copy
      of the mountains standing crisp behind it, with their snow in squares.
-     The same texels now cover 170 degrees round the lens's heading and 65
-     up and down, which is an eighth of a degree: under two pixels. The
+     Fewer texels now cover 170 degrees round the lens's heading and 65 up
+     and down, which is a fifth of a degree, or three pixels. The
      window is wider than any lens here by twenty degrees a side, and it is
      drawn again at once when the heading has used half of that. Past its
      edge the outermost texel serves, and there it is plain sky or haze.
@@ -1658,8 +1658,8 @@ export function createSky(THREE) {
      elevation in half turns from the nadir, w one over the height. */
   const probeWindow = new THREE.Vector4(0.75, 360 / 170, (90 - 25) / 180, 180 / 65);
   const probeAim = new THREE.Vector3();
-  const PROBE_W = MOBILE_RENDER ? 512 : 1024;
-  const PROBE_H = MOBILE_RENDER ? 256 : 512;
+  const PROBE_W = MOBILE_RENDER ? 512 : 896;
+  const PROBE_H = MOBILE_RENDER ? 256 : 384;
   const probe = new THREE.WebGLRenderTarget(PROBE_W, PROBE_H, {
     type: THREE.HalfFloatType,
     minFilter: THREE.LinearFilter,
@@ -1687,15 +1687,15 @@ export function createSky(THREE) {
   probeScene.add(probeQuad);
   const probeCamera = new THREE.Camera();
   let probeFormatChecked = false;
-  /* Twenty redraws a second, not one a frame. The probe is the whole sky and
-     range at half a megapixel of HDR plus two dozen draws, and nothing in it
+  /* Eight redraws a second, not one a frame. The probe is the whole sky and
+     range at a third of a megapixel of HDR plus two dozen draws, and nothing in it
      moves by a texel between frames: the hour and the cloud drift take
      minutes, and the dome the eye actually sees is still drawn every frame.
      A lightning strike and the range's arrival are the exceptions — the fog
      has to follow those frame by frame — and so is a restored context, whose
-     targets come back empty. Phones refresh at ten Hz; the same exceptions
+     targets come back empty. Phones refresh at six; the same exceptions
      still force an immediate update. */
-  const PROBE_EVERY = 1 / (MOBILE_RENDER ? 6 : 12);
+  const PROBE_EVERY = 1 / (MOBILE_RENDER ? 6 : 8);
   let probeAge = Infinity;
   let probeForced = true;
   function refreshProbe() {

@@ -443,17 +443,23 @@ const BACKDROP_FRAG = `
       * (1.0 - clamp(uWhiteout, 0.0, 1.0));
     if (max(faceMask * dot(faceSeen, faceWeight), wooded) > 0.0) {
       float steep = smoothstep(0.02, 0.26, 1.0 - n.y);
-      vec3 faceA = textureGrad(uFaces, faceXY, faceXYdx, faceXYdy).rgb - 0.5;
-      vec3 faceB = textureGrad(uFaces, faceZY, faceZYdx, faceZYdy).rgb - 0.5;
+      vec2 share = faceWeight * faceSeen;
+      vec3 faceA = vec3(0.0);
+      vec3 faceB = vec3(0.0);
       float closer = 1.0 - smoothstep(7000.0, 14000.0, vDist);
-      if (closer > 0.0) {
-        faceA += (textureGrad(uFaces, faceXY * 3.7 + 0.19, faceXYdx * 3.7, faceXYdy * 3.7).rgb - 0.5)
-          * 0.6 * closer;
-        faceB += (textureGrad(uFaces, faceZY * 3.7 + 0.19, faceZYdx * 3.7, faceZYdy * 3.7).rgb - 0.5)
-          * 0.6 * closer;
+      // Most of a mountain is one projection alone, and pays for that one.
+      if (share.x > 0.02) {
+        faceA = textureGrad(uFaces, faceXY, faceXYdx, faceXYdy).rgb - 0.5;
+        if (closer > 0.0) faceA += (textureGrad(uFaces, faceXY * 3.7 + 0.19,
+          faceXYdx * 3.7, faceXYdy * 3.7).rgb - 0.5) * 0.6 * closer;
+        faceA *= share.x;
       }
-      faceA *= faceWeight.x * faceSeen.x;
-      faceB *= faceWeight.y * faceSeen.y;
+      if (share.y > 0.02) {
+        faceB = textureGrad(uFaces, faceZY, faceZYdx, faceZYdy).rgb - 0.5;
+        if (closer > 0.0) faceB += (textureGrad(uFaces, faceZY * 3.7 + 0.19,
+          faceZYdx * 3.7, faceZYdy * 3.7).rgb - 0.5) * 0.6 * closer;
+        faceB *= share.y;
+      }
       float up = faceA.g + faceB.g;
       float stands = faceA.b + faceB.b;
       vec2 outward = n.xz / max(length(n.xz), 1e-5);
@@ -821,6 +827,8 @@ export function createBackdrop(THREE, { sunDir, noise, rockDetail, probeWindow }
     ]).then(([nodes, shape, cover, faces]) => {
       uniforms.uShape.value = shape;
       uniforms.uCover.value = cover;
+      // Laid down the slopes it is on, so it is never seen edge-on
+      faces.anisotropy = 2;
       uniforms.uFaces.value = faces;
       adopt(nodes);
       settle(true);
