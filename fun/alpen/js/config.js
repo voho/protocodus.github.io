@@ -1049,11 +1049,12 @@ export const TERRAIN = {
      and only then do the rings widen. That resolves the board, banks and
      moguls at gameplay scale while the graded outer field reaches the horizon.
 
-     This is no longer budgeted as a low-poly surface. Roughly one hundred and
-     nine thousand vertices and two hundred and sixteen thousand triangles are
-     sensible for a native-resolution WebGL scene, and the denser outer rings
-     keep the last visible terrain cells from turning the piste into broad
-     triangular planes before the fog has actually hidden them.
+     This is no longer budgeted as a low-poly surface. A lattice of a hundred
+     and thirty-seven thousand points, drawn as two hundred and nine
+     thousand triangles (see `groundTriangles`), is sensible for a
+     native-resolution WebGL scene, and the denser outer rings keep the last
+     visible terrain cells from turning the piste into broad triangular
+     planes before the fog has actually hidden them.
 
      The anchor still snaps to the finest spacing, so the cells nearest the
      rider land on the same lattice every time and the facets stay welded to

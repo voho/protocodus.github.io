@@ -424,7 +424,8 @@ use a 450 m fog curtain, fewer outer terrain rows and scenery bands, smaller
 world buffers, and lighter shadow and fog-panorama targets. Portrait and
 landscape use the same profile; narrow desktop windows and touch laptops
 retain desktop quality. The check measures actual geometry and render targets,
-keeps the HUD at display resolution, and compares near-ground heights and
+keeps the HUD at display resolution, counts how often the fog panorama is
+redrawn while the light moves and while it holds still, and compares near-ground heights and
 riding rules across profiles so reducing scenery cannot change the ride.
 For distant-hill detail, run
 `await (await import('./tests/backdrop-detail-browser-check.mjs')).runBackdropDetailCheck()`
@@ -585,7 +586,9 @@ check proves they are the same bits. A deterministic 60 s streaming ride
 (a flow burst, snapped builds, a restart, a new seed and a checkpoint jump)
 hashes every mesh buffer at every upload with every build on the main thread
 and then with every build in the worker, on the desktop and phone grids, and
-each pair must match upload for upload. It then holds the worker's answers
+each pair must match upload for upload. No frame of a hop may send more than
+one attribute: the next surface goes up during its lead, into a second set of
+buffers, and the swap changes which set is drawn. It then holds the worker's answers
 back (a few frames, every sixth for 0.75 s, one never) and requires the late
 builds to be finished on the main thread, the silent worker to be retired, and
 every surface shown to match a fresh build of its transition. Node has no web

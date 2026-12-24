@@ -2170,17 +2170,9 @@ const ANCHOR_STRIDE = TERRAIN.spacing * 8;
    the rider's feet. So a row keeps only the columns as far apart as the rows
    are there: nothing the lattice can show is lost, since a landform is
    filtered by the longer side of its cell. Two rows that keep different
-   columns are zipped together, vertex by vertex, with no gap between.
-
-   The finest rows run on for longer than they can be seen, so from forty
-   metres out every other one of those goes as well. The wide rows past them
-   are the ridgelines' own, and every one of them stays. */
+   columns are zipped together, vertex by vertex, with no gap between. */
 function groundTriangles() {
   const triangles = [];
-  const keptRows = [];
-  for (let r = 0; r < vertsZ; r++) {
-    if (zs[r] > -40 || zStrides[r] > 3 || zs[r] % (zStrides[r] * 2) === 0) keptRows.push(r);
-  }
   const keptColumns = (r) => {
     const width = Math.min(zStrides[r], ANCHOR_STRIDE);
     const kept = [];
@@ -2190,13 +2182,12 @@ function groundTriangles() {
     return kept;
   };
   let near = keptColumns(0);
-  for (let k = 0; k + 1 < keptRows.length; k++) {
+  for (let r = 0; r + 1 < vertsZ; r++) {
     // Columns run left to right and rows run from behind the rider to in
     // front of them, so this is the winding that faces up
-    const r = keptRows[k];
-    const far = keptColumns(keptRows[k + 1]);
+    const far = keptColumns(r + 1);
     const a = r * vertsX;
-    const b = keptRows[k + 1] * vertsX;
+    const b = a + vertsX;
     let i = 0;
     let j = 0;
     while (i + 1 < near.length || j + 1 < far.length) {
@@ -3466,6 +3457,10 @@ export function createLattice(layout, palette) {
     get colors() { return colors; },
     get surface() { return surface; },
     get groomFrame() { return groomFrame; },
+    // The five in the order above, as the next commit will show them
+    get nextSurface() {
+      return [buildPositions, buildNormals, buildColors, buildSurface, buildGroomFrame];
+    },
     get heights() { return heights; },
     get runnelCuts() { return runnelCuts; },
     get morphDY() { return morphDY; },
@@ -3925,16 +3920,17 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
   }
 
   const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position',
-    new THREE.BufferAttribute(lattice.positions, 3).setUsage(THREE.DynamicDrawUsage));
-  geometry.setAttribute('aSmoothNormal',
-    new THREE.BufferAttribute(lattice.normals, 3).setUsage(THREE.DynamicDrawUsage));
-  geometry.setAttribute('color',
-    new THREE.BufferAttribute(lattice.colors, 3).setUsage(THREE.DynamicDrawUsage));
-  geometry.setAttribute('aSurface',
-    new THREE.BufferAttribute(lattice.surface, 4).setUsage(THREE.DynamicDrawUsage));
-  geometry.setAttribute('aGroomFrame',
-    new THREE.BufferAttribute(lattice.groomFrame, 2).setUsage(THREE.DynamicDrawUsage));
+  /* The surface is on the card twice over: the set being drawn, and the set
+     the next hop is sent to (see `sendNext`). The shader knows nothing of
+     the `next` names, but three sends whatever a geometry carries. */
+  const SURFACE = [
+    ['position', 3], ['aSmoothNormal', 3], ['color', 3], ['aSurface', 4], ['aGroomFrame', 2]];
+  for (const [i, [name, size]] of SURFACE.entries()) {
+    for (const attribute of [name, `next-${name}`]) {
+      geometry.setAttribute(attribute, new THREE.BufferAttribute(lattice.nextSurface[i], size)
+        .setUsage(THREE.DynamicDrawUsage));
+    }
+  }
   geometry.setAttribute('aMorphDY',
     new THREE.BufferAttribute(lattice.morphDY, 1).setUsage(THREE.DynamicDrawUsage));
   geometry.setAttribute('aMorphDN',
@@ -5049,21 +5045,35 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
   let anchorY = NaN;
   let anchorSeed;
 
-  /* The lattice swaps arrays rather than copying them, at every commit and
-     whenever a build comes back from the worker, so an upload first points
-     the attributes at whatever it holds now. */
+  /* A hop replaces sixty bytes a vertex, and all eight megabytes of it used
+     to be sent in the frame of the swap: a long frame twice a second. The
+     next surface is finished before its lead starts to play, so it goes up
+     behind that, one attribute a frame, into the set nothing is drawn from. */
+  let sent = 0;
+  function sendNext() {
+    const next = geometry.attributes[`next-${SURFACE[sent][0]}`];
+    next.array = lattice.nextSurface[sent];
+    next.needsUpdate = true;
+    sent++;
+  }
+
+  /* Show the live surface: the set it was sent to becomes the one drawn,
+     after whatever the lead had no frame for. The lattice swaps arrays
+     rather than copying them, at every commit and whenever a build comes back
+     from the worker, so both sets are left pointing at what it holds now: a
+     retired array may be the worker's by the time a lost context asks for it. */
   function publish() {
-    const a = geometry.attributes;
-    a.position.array = lattice.positions;
-    a.aSmoothNormal.array = lattice.normals;
-    a.color.array = lattice.colors;
-    a.aSurface.array = lattice.surface;
-    a.aGroomFrame.array = lattice.groomFrame;
-    a.position.needsUpdate = true;
-    a.aSmoothNormal.needsUpdate = true;
-    a.color.needsUpdate = true;
-    a.aSurface.needsUpdate = true;
-    a.aGroomFrame.needsUpdate = true;
+    const live = [lattice.positions, lattice.normals, lattice.colors, lattice.surface,
+      lattice.groomFrame];
+    for (const [i, [name]] of SURFACE.entries()) {
+      const shown = geometry.attributes[name];
+      const next = geometry.attributes[`next-${name}`];
+      shown.array = next.array = live[i];
+      if (i >= sent) next.needsUpdate = true;
+      geometry.setAttribute(name, next);
+      geometry.setAttribute(`next-${name}`, shown);
+    }
+    sent = 0;
     uploadMorph();
   }
 
@@ -5394,6 +5404,7 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
       return;
     }
     if (build.stage === 4) {
+      if (sent < SURFACE.length) sendNext();
       if (morphT < 1) return;
       if (build.follow) {
         commitBuild(build);
@@ -5516,6 +5527,7 @@ export function createTerrain(THREE, shading, maxAnisotropy = 1) {
 
   function reset(x, z) {
     build = null;
+    sent = 0;
 
     // A restart is a fresh read on the machine, not a continuation of the
     // last one's verdict: give the near lattice back and let it re-earn any
