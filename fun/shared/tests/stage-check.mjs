@@ -5,7 +5,13 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import * as THREE from '../../../assets/vendor/three/three.module.min.js';
-import { THEMES } from '../themes.js';
+import { THEMES, fallAt } from '../themes.js';
+import { registerHooks } from 'node:module';
+
+// The page resolves `three` with an import map; do the same here.
+const three = new URL('../../../assets/vendor/three/three.module.min.js', import.meta.url).href;
+registerHooks({ resolve: (name, context, next) => (name === 'three' ? { url: three, format: 'module', shortCircuit: true } : next(name, context)) });
+const { createFall } = await import('../weather.js');
 
 const source = (await readFile(new URL('../stage.js', import.meta.url), 'utf8'))
   .replace(/^import .*;\n/gm, '').replace('export function createStage', 'globalThis.createStage = function');
@@ -21,7 +27,7 @@ function harness({ reduced = false, mobile = false, width = 1280, height = 800, 
     return id;
   };
   class Renderer {
-    constructor() { this.shadowMap = {}; this.info = { render: {} }; }
+    constructor() { this.shadowMap = {}; this.debug = {}; this.info = { render: {} }; }
     setPixelRatio(value) { this.pixelRatio = value; }
     setSize() {}
     setClearColor() {}
@@ -58,14 +64,16 @@ function harness({ reduced = false, mobile = false, width = 1280, height = 800, 
     canRenderHalfFloat: () => false,
     // The world and the buddy need a GPU and their own check; here they only count.
     createScenery: (_renderer, name) => {
-      const scenery = { name, group: new THREE.Group(), updates: 0, time: 0, disposed: false, update(t) { this.updates++; this.time = t; }, pulse() {}, dispose() { this.disposed = true; } };
+      const scenery = { name, group: new THREE.Group(), updates: 0, time: 0, disposed: false, update(t) { this.updates++; this.time = t; }, pulse() {}, nudge() {}, dispose() { this.disposed = true; } };
       sceneries.push(scenery);
       return scenery;
     },
     createBuddy: () => ({ group: new THREE.Group(), busy: false, update() {}, look() {}, wear: () => true, cheer() {}, frown() {}, dispose() {} }),
+    createFall, fallAt,
     createBursts: () => ({ alive: false, update() {}, burst() {}, mesh: new THREE.Mesh() }),
     performance: { now: () => now }, document,
     window: { innerWidth: width, innerHeight: height, devicePixelRatio: mobile ? 3 : 2,
+      location: { hostname: 'localhost' },
       matchMedia: (query) => ({ matches: query.includes('reduced-motion') ? reduced : mobile }),
       addEventListener() {},
     },
@@ -176,6 +184,15 @@ for (const mobile of [false, true]) {
   assert.equal(previousEnvironment.disposed, true, 'switching themes releases the complete reflection render target');
   assert.equal(stage.scene.environment, h.environments.at(-1).texture, 'the new reflection texture belongs to the current target');
   assert.equal(h.jobs.size, 0, 'theme changes cannot restart a hidden stage');
+}
+
+{
+  const h = harness({ theme: { ...THEMES.jungle, hour: 1 } }), meshes = () => h.stage.scene.children.filter((child) => child.geometry?.isInstancedBufferGeometry);
+  assert.equal(meshes().length, 2, 'rain is two draws: the drops and their rings');
+  h.stage.setTheme({ ...THEMES.jungle, hour: 0 });
+  assert.equal(meshes().length, 0, 'the rain stops with its hour');
+  const calm = harness({ reduced: true, theme: { ...THEMES.jungle, hour: 1 } });
+  assert.equal(calm.stage.scene.children.some((child) => child.geometry?.isInstancedBufferGeometry), false, 'less motion, no rain');
 }
 
 for (const frameHz of [120, 144]) {

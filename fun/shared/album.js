@@ -48,6 +48,7 @@ export function createAlbum({ dialog, storage = globalThis.localStorage }) {
 
   const album = {
     get count() { return earned.size; },
+    has: (id) => earned.has(id),
     /* Look for stickers earned since the last time, `met` among them, and return them. */
     collect(met) {
       const all = GAMES.map((game) => ({

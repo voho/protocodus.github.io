@@ -5,6 +5,8 @@
    Each instrument is worked out once, as a short recording, and a note is
    that recording played faster or slower. The context opens on the first
    gesture, as browsers require, and sleeps while the page is hidden. */
+import { fallAt } from './themes.js';
+
 const STORAGE_KEY = 'puzzle-sound';
 const MODES = ['all', 'effects', 'off'];
 
@@ -46,6 +48,8 @@ MUSIC.spooky.cry = [['triangle', 520, 780, 0.12, 0.26, 0], ['triangle', 780, 430
 const frequency = (midi) => 440 * 2 ** ((midi - 69) / 12);
 /* The music slows down towards the evening and the night, and is brisk on a golden board. */
 const CALM = [1, 0.93, 0.84, 1.08];
+/* Rain on leaves and roofs takes the place of a world's own murmur. */
+const RAIN_BED = ['bandpass', 2400, 0.05, 0.13];
 /* The music plays on for this long after the last move. */
 const PLAY_ON = 120;
 
@@ -55,7 +59,7 @@ export function createSound(storageKey) {
     const saved = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(`${storageKey}-sound`);
     if (MODES.includes(saved)) mode = saved;
   } catch { /* private mode */ }
-  let world = MUSIC.jungle, calm = 1;
+  let world = MUSIC.jungle, calm = 1, raining = false;
   let context = null, effects = null, music = null, echo = null, bed = null;
   let noiseBuffer = null, padBuffer = null;
   const recordings = new Map();
@@ -241,7 +245,7 @@ export function createSound(storageKey) {
   }
   function layBed() {
     bed?.stop();
-    const [type, pitch, loudness, pace] = world.bed;
+    const [type, pitch, loudness, pace] = raining ? RAIN_BED : world.bed;
     const source = context.createBufferSource(), filter = context.createBiquadFilter(), level = context.createGain();
     const swell = context.createOscillator(), depth = context.createGain();
     source.buffer = noiseBuffer;
@@ -311,10 +315,13 @@ export function createSound(storageKey) {
     },
     unlock() { if (mode !== 'off' && ensure()) startMusic(); },
     setWorld(name, hour = 0) {
+      const before = world, wasRaining = raining;
       calm = CALM[hour];
-      if (world === MUSIC[name]) return;
       world = MUSIC[name];
-      if (timer) { layBed(); tick = 0; }
+      raining = fallAt(name, hour)?.kind === 'rain';
+      if (!timer) return;
+      if (world !== before || raining !== wasRaining) layBed();
+      if (world !== before) tick = 0;
     },
     /* How full the board is, 0 to 1. */
     setFullness(value) { fullness = value; },
@@ -357,12 +364,14 @@ export function createSound(storageKey) {
     },
     /* The last seconds of a rush. */
     tick: effect(() => strike(note(4), { gain: 0.12, wet: 0 })),
-    /* A tap on the buddy, on a passing creature or on the ground. */
-    poke: effect((what) => {
+    /* A tap on the buddy, on a passing creature or on the ground, which is
+       tuned from left to right like a big xylophone. A buddy may have
+       another world for a `home`. */
+    poke: effect(({ what, place, home }) => {
       const pitch = 0.9 + Math.random() * 0.25;
-      if (what === 'buddy') for (const [type, from, to, duration, gain, at] of world.cry) slide({ type, from: from * pitch, to: to * pitch, duration, gain, at, wet: 0.2 });
+      if (what === 'buddy') for (const [type, from, to, duration, gain, at] of (MUSIC[home] || world).cry) slide({ type, from: from * pitch, to: to * pitch, duration, gain, at, wet: 0.2 });
       else if (what === 'creature') [0, 0.07, 0.14].forEach((at, i) => slide({ from: (1500 + i * 250) * pitch, to: (2100 + i * 250) * pitch, duration: 0.06, gain: 0.12, at, wet: 0.3 }));
-      else strike(note(Math.floor(Math.random() * 5), -1), { gain: 0.12, wet: 0.4 });
+      else strike(note(Math.max(0, Math.min(14, Math.round(place + 7))), -1), { gain: 0.2, wet: 0.4, pan: Math.max(-0.8, Math.min(0.8, place / 7)) });
     }, 8),
     pebble: effect(() => { slide({ type: 'triangle', from: 900 + Math.random() * 300, to: 500, duration: 0.05, gain: 0.14 }); }, 5),
     lift: effect(() => {

@@ -6,8 +6,9 @@ import { DOCTRINES, randomDoctrine } from './ai.js';
 import { SKIRMISH_MODES } from './campaign.js';
 import { ENVIRONMENTS } from './environments.js';
 
-// Relay control already has its own central relay to fight over; Last Light has nobody to hold ground against.
-const FIELD = { relay: { centre: false }, lastLight: { relays: false } };
+// Relay control already has its own central relay to fight over; the other two modes have no
+// commander to hold ground against.
+const FIELD = { relay: { centre: false }, lastLight: { relays: false }, spearhead: { relays: false } };
 
 function choose(seed, field, value, values) {
   if (values.includes(value)) return value;

@@ -2,11 +2,14 @@
    board kept for next time and a clock that counts play time. */
 import { randomSeed } from './rng.js';
 import { THEMES, dailySeed, hourOf } from './themes.js';
+import { createPictures } from './pictures.js';
+import { createCalendar, dayOf, recordDay } from './calendar.js';
 import { WORLDS, LEVELS_PER_WORLD, GOLDEN, TO_OPEN_NEXT, createJourney } from './journey.js';
 import { createMap } from './map.js';
 import { createAlbum, picture, STICKERS, GAMES } from './album.js';
 
-const DIFFICULTIES = ['easy', 'medium', 'hard'];
+// The sizes of free play, and surprises with the rules of all the worlds.
+const DIFFICULTIES = ['easy', 'medium', 'hard', 'mix'];
 // The curtain between two worlds: how long it takes to close, and stays.
 const CLOSE_MS = 420, STAY_MS = 900;
 const RUSH_MS = 180000, RUSH_EASY = 3;
@@ -87,7 +90,7 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo,
   const parse = (hash) => {
     const dare = /^(.+)~([1-9]\d{0,3})$/.exec(hash);
     if (dare) { const wanted = parse(dare[1]); return wanted && { ...wanted, rival: Number(dare[2]) }; }
-    const free = /^#(easy|medium|hard)-([a-z0-9]{3,16})$/i.exec(hash);
+    const free = /^#(easy|medium|hard|mix)-([a-z0-9]{3,16})$/i.exec(hash);
     if (free) return { difficulty: free[1].toLowerCase(), seed: free[2].toLowerCase() };
     const built = /^#own-([a-z0-9]+)$/i.exec(hash)?.[1].toLowerCase();
     if (built) return isOwn?.(built) ? { own: built } : null;
@@ -101,7 +104,7 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo,
     seed = nextSeed;
     level = own = null;
     if (!rush) store('difficulty', difficulty);
-    open(`#${difficulty}-${seed}`, rush ? `${rush.score} solved` : seed === dailySeed() ? 'Today' : seed);
+    open(`#${difficulty}-${seed}`, rush ? `${rush.score} solved` : seed === dailySeed() ? 'Today' : dayOf(seed)?.toLocaleDateString('en', { day: 'numeric', month: 'short' }) || seed);
   }
   function loadLevel(world, index) {
     rush = own = null;
@@ -229,12 +232,12 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo,
     rating.setAttribute('data-stars', String(stars));
     rating.setAttribute('aria-label', `${stars} of 3 stars`);
     win.querySelector('[data-action="next"] span').textContent = rushAgain ? 'Again' : own ? 'Change' : nextDaily ? nextDaily[0].toUpperCase() + nextDaily.slice(1) : 'Next';
-    win.querySelector('[data-action="harder"]').hidden = rushAgain || Boolean(level || own) || difficulty === 'hard';
+    win.querySelector('[data-action="harder"]').hidden = rushAgain || Boolean(level || own) || ['hard', 'mix'].includes(difficulty);
     win.querySelector('[data-action="win-map"]').hidden = !level && !own && !rushAgain;
     win.querySelector('[data-action="stay"]').hidden = win.querySelector('[data-action="dare"]').hidden = rushAgain;
     const fresh = album.collect(), row = win.querySelector('[data-win-stickers]');
     row.hidden = !fresh.length;
-    row.innerHTML = fresh.slice(0, 3).map((sticker) => `<i class="sticker" style="${picture(sticker)}"></i>`).join('') + `<b>New sticker${fresh.length > 1 ? 's' : ''}!</b>`;
+    row.innerHTML = fresh.slice(0, 3).map((sticker) => `<i class="sticker" style="${picture(sticker)}"></i>`).join('') + `<b>New sticker${fresh.length > 1 ? 's' : ''}!<small>Use ${fresh.length > 1 ? 'them' : 'it'} in a picture</small></b>`;
     if (!win.open) win.showModal();
   }
 
@@ -392,10 +395,11 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo,
         const previous = Number(read(bestKey)) || 0;
         const record = !assisted && (!previous || ms < previous);
         if (record) store(bestKey, String(Math.round(ms)));
-        const name = `${difficulty[0].toUpperCase()}${difficulty.slice(1)}`;
+        const name = difficulty === 'mix' ? 'Surprise' : `${difficulty[0].toUpperCase()}${difficulty.slice(1)}`;
         if (assisted) note = `${name} · ${hinted}. Best without hints: ${previous ? format(previous) : '—'}.`;
         else if (record) note = `${name} · a new best time${previous ? `, down from ${format(previous)}` : ''}!`;
         else note = `${name} · best ${format(previous)}.`;
+        if (dayOf(seed)) recordDay(storageKey, seed);
         if (seed === dailySeed()) {
           const run = countDaily(), left = tickDaily();
           // On to the daily board of the next puzzle along the tabs.
@@ -414,10 +418,12 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo,
   const focusBoard = () => { if (!$('dialog[open]')) canvas.focus({ preventScroll: true }); };
   radios.forEach((radio) => radio.addEventListener('change', () => { if (radio.checked && (level || own || radio.value !== difficulty)) shell.fresh(radio.value); }));
   newButton.addEventListener('click', () => { advance(); focusBoard(); });
-  const map = createMap({ journey, dialog: $('[data-dialog="map"]'), onPick: (world, index) => { travel(world, index); focusBoard(); } });
+  const map = createMap({ journey, dialog: $('[data-dialog="map"]'), onPick: (world, index) => { travel(world, index); focusBoard(); }, onSurprise: () => { shell.fresh('mix'); focusBoard(); } });
   const album = createAlbum({ dialog: $('[data-dialog="album"]') });
   const albumButton = $('[data-action="album"]');
   albumButton.addEventListener('click', () => album.open());
+  const pictures = createPictures({ dialog: $('[data-dialog="pictures"]'), sound });
+  for (const button of [$('[data-action="pictures"]'), win.querySelector('[data-win-stickers]')]) button.addEventListener('click', () => pictures.open(document.body.dataset.world, album.has));
   const openMap = () => { pauseClock(); if (win.open) win.close(); album.collect(); albumButton.querySelector('span').textContent = `${album.count} / ${STICKERS.length}`; map.open(level); };
   $('[data-action="map"]').addEventListener('click', openMap);
   win.querySelector('[data-action="win-map"]').addEventListener('click', openMap);
@@ -427,7 +433,9 @@ export function createShell({ storageKey, sound, onNew, onReset, onHint, onUndo,
     loadOwn(own?.code || read('own') || String(WORLDS.indexOf(document.body.dataset.world)), true);
     focusBoard();
   });
-  dailyButton?.addEventListener('click', () => { load(difficulty, dailySeed()); focusBoard(); showToast('Today’s puzzle. A fresh challenge every day.'); });
+  const calendar = createCalendar({ dialog: $('[data-dialog="calendar"]'), onPick: (day) => { load(difficulty, day); focusBoard(); } });
+  dailyButton?.addEventListener('click', () => { pauseClock(); calendar.open(); });
+  $('[data-dialog="calendar"]').addEventListener('close', () => { resumeClock(); focusBoard(); });
   rushButton?.addEventListener('click', () => { startRush(); focusBoard(); });
   $('[data-action="reset"]').addEventListener('click', () => { onReset(); focusBoard(); });
   hintButton.addEventListener('click', () => { onHint(); focusBoard(); });

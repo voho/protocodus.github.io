@@ -1,7 +1,7 @@
 // Drawing for field command: relay pads and masts, support calls and their tactical map marks. Everything
 // reads the player's own knowledge: relay sites are public, ownership is what the player last saw, and
 // another side's call shows only on ground in current vision.
-import { SUPPORT, RELAY_RADIUS, salvageTarget, visibleCalls } from './field.js';
+import { CARGO_DROP, SUPPORT, RELAY_RADIUS, salvageTarget, visibleCalls } from './field.js';
 
 const TILE = 32, FULL = Math.PI * 2;
 const OWNER = ['#2d7cf2', '#d8344c'], GLOW = ['#9fc6ff', '#ffb1b9'], NEUTRAL = '#97acb1';
@@ -112,11 +112,32 @@ function canisterSprite() {
   c.fillStyle = '#ffe3ae66'; c.fillRect(-11, -5.6, 22, 1.1); c.restore();
   canister = canvas; return canister;
 }
+// A canister on its way down under a striped canopy, over a closing ring that marks where it lands. Fog hides it
+// like any ground; the announcement and the tactical map tell both sides where it is.
+function drawFallingCargo(ctx, x, y, left, clock, sky) {
+  const k = left / CARGO_DROP.fall, lift = k * 150, sway = Math.sin(clock * 1.6) * 9 * k, px = x + sway, py = y - lift;
+  ctx.strokeStyle = '#ffd08a'; ctx.lineWidth = 1.2; ctx.globalAlpha = .85; circle(ctx, x, y, 12 + k * 26); ctx.stroke();
+  ctx.globalAlpha = .35 + .35 * Math.sin(clock * 6); circle(ctx, x, y, 11); ctx.stroke();
+  ctx.globalAlpha = .5 - k * .3; ctx.fillStyle = '#05080a'; circle(ctx, x + lift * .25, y + 4, 9, 5); ctx.fill(); ctx.globalAlpha = 1;
+  ctx.strokeStyle = '#e8dcbccc'; ctx.lineWidth = .7;
+  for (const dx of [-17, -6, 6, 17]) { ctx.beginPath(); ctx.moveTo(px + dx, py - 33); ctx.lineTo(px, py - 8); ctx.stroke(); }
+  for (let i = 0; i < 6; i++) {
+    const a = Math.PI + i * Math.PI / 6, b = a + Math.PI / 6;
+    ctx.fillStyle = i % 2 ? '#c9602c' : '#e6dbbd'; ctx.beginPath(); ctx.moveTo(px, py - 52);
+    ctx.quadraticCurveTo(px + Math.cos(a) * 15, py - 33 + Math.sin(a) * 21, px + Math.cos(a) * 19, py - 33 + Math.sin(a) * 9);
+    ctx.lineTo(px + Math.cos(b) * 19, py - 33 + Math.sin(b) * 9);
+    ctx.quadraticCurveTo(px + Math.cos(b) * 15, py - 33 + Math.sin(b) * 21, px, py - 52); ctx.fill();
+  }
+  ctx.fillStyle = '#2b1c10'; ctx.fillRect(px - 10, py - 9, 20, 11); ctx.fillStyle = '#c98434'; ctx.fillRect(px - 9, py - 8, 18, 9); ctx.fillStyle = '#efe4c4'; ctx.fillRect(px - 3, py - 6, 6, 4);
+  sky.add(px, py, 90, [255, 196, 96], .7);
+}
+
 // Lost cargo the player has seen. One opened by the rival in fog stays until its ground is seen again.
 export function drawCargo(ctx, state, clock, visible, sky, inView) {
   for (const p of state.field?.cargo ?? []) {
     if (!p.known[0] || !inView(p)) continue;
     const x = p.x * TILE, y = p.y * TILE, live = !visible || visible[Math.floor(p.y) * state.width + Math.floor(p.x)];
+    if (p.lands > state.time) { drawFallingCargo(ctx, x, y, p.lands - state.time, clock, sky); continue; }
     ctx.drawImage(canisterSprite(), x - 28, y - 28, 56, 56);
     if (!live) continue;
     // A distress lamp blinks twice, then rests.

@@ -2,7 +2,7 @@ import {BUILDINGS, UNITS, UNIT_CAP, RESEARCH, BUILDING_UPGRADES, RACES, MAP_SIZE
 import {DOCTRINES} from './ai.js';
 import {ABILITIES, abilityFor} from './abilities.js';
 import {MISSIONS} from './campaign.js';
-import {CARGO, SUPPORT, SUPPORT_IDS, AUTHORITY_CAP, SALVAGE_LIFE} from './field.js';
+import {CARGO, CARGO_DROP, SUPPORT, SUPPORT_IDS, AUTHORITY_CAP, SALVAGE_LIFE} from './field.js';
 import {ENVIRONMENTS} from './environments.js';
 
 export const SAVE_KEY = 'ashline.save.v1';
@@ -241,8 +241,9 @@ function validateField(s,f,point){
     valid(side(r.owner)&&side(r.side)&&(r.owner===null||r.side===r.owner)&&number(r.progress,0,1)&&Array.isArray(r.known)&&r.known.length===2&&r.known.every(side));
   }
   valid(Array.isArray(f.teams)&&f.teams.length===2&&f.teams.every(t=>object(t)&&number(t.authority,0,AUTHORITY_CAP)&&object(t.ready)&&Object.entries(t.ready).every(([id,at])=>SUPPORT_IDS.includes(id)&&number(at,0,s.time+SUPPORT[id].cooldown+1e-6))));
+  if(f.drops!==undefined)valid(Number.isInteger(f.drops)&&number(f.drops,0,s.time/CARGO_DROP.every+1e-6));
   if(f.wrecks!==undefined)valid(Array.isArray(f.wrecks)&&f.wrecks.length>0&&f.wrecks.length<=80&&f.wrecks.every(w=>object(w)&&point(w)&&number(w.value,1,1000)&&number(w.left,0,w.value)&&w.left>0&&number(w.until,s.time-.5,s.time+SALVAGE_LIFE+1e-6)));
-  if(f.cargo!==undefined)valid(Array.isArray(f.cargo)&&f.cargo.length>0&&f.cargo.length<=16&&f.cargo.every(c=>object(c)&&point(c)&&c.x<s.width&&c.y<s.height&&Object.hasOwn(CARGO,c.kind)&&(c.opened===undefined||c.opened===true)&&Array.isArray(c.known)&&c.known.length===2&&c.known.every(value=>typeof value==='boolean')));
+  if(f.cargo!==undefined)valid(Array.isArray(f.cargo)&&f.cargo.length>0&&f.cargo.length<=16&&f.cargo.every(c=>object(c)&&point(c)&&c.x<s.width&&c.y<s.height&&Object.hasOwn(CARGO,c.kind)&&(c.opened===undefined||c.opened===true)&&(c.lands===undefined||number(c.lands,0,s.time+CARGO_DROP.fall+1e-6))&&Array.isArray(c.known)&&c.known.length===2&&c.known.every(value=>typeof value==='boolean')));
   valid(Array.isArray(f.calls)&&f.calls.length<=64&&f.calls.every(c=>object(c)&&SUPPORT_IDS.includes(c.id)&&c.id!=='sweep'&&[0,1].includes(c.team)&&point(c)&&c.x<s.width&&c.y<s.height&&number(c.from,0,s.time)&&number(c.at,c.from,c.from+(SUPPORT[c.id].delay??SUPPORT[c.id].duration)+1e-6)));
 }
 

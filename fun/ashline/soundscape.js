@@ -18,7 +18,7 @@ const SPOT_GAP = 8, SPOT_COOLDOWN = 25;
 const STINGERS = {
   underAttack: 'alert.underAttack', unitLost: 'alert.unitLost', structureLost: 'alert.structureLost', researchComplete: 'alert.research',
   upgradeComplete: 'alert.upgrade', promotion: 'alert.promotion', objectiveFailed: 'alert.objectiveFailed', wave: 'alert.wave', mission: 'alert.objectiveNew',
-  relay: 'alert.relay', relayLost: 'alert.relayLost', cargo: 'delivery', incoming: 'alert.incoming',
+  relay: 'alert.relay', relayLost: 'alert.relayLost', cargo: 'delivery', cargoDrop: 'alert.explored', incoming: 'alert.incoming',
   bayBlocked: 'alert.warning', haulersLost: 'alert.warning', explored: 'alert.explored', online: 'buildComplete', ready: 'unitReady',
 };
 const POWER = { brownout: 'alert.powerDown', reserve: 'alert.reserve', stable: 'alert.powerUp' };
