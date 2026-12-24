@@ -658,7 +658,7 @@ function showHelp() {
     'Use A or D to choose a crew, ← and → for power, ↑ and ↓ for angle, and Space to fire. ' +
     'The number-row keys select ammunition (1–9 or +ěščřžýáí on a Czech keyboard). Zoom and drag to inspect the keep. On touchscreens, pinch to zoom.</li>' +
     '<li><b>Look for gold.</b> A strongbox hidden in the rooms gives back 20 gold when it breaks. ' +
-    'With 60% of the fort broken, the last few orcs soon hang out a white flag, unless a Warlord or an Ogre still stands.</li>' +
+    'With half of the fort broken, the last few orcs soon hang out a white flag, unless a Warlord still stands.</li>' +
     '<li><b>Use the terrain and weather.</b> A grazing stone skips off steel and loses speed against timber. ' +
     'Glass shatters around the strike, fallen stone can break again, and overloaded steel bends. ' +
     'Burning timber weakens and can ignite powder barrels. A fallen torch goes out. ' +

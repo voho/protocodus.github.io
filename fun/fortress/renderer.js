@@ -1464,6 +1464,7 @@ export function createRenderer(canvas) {
     foes.drawEngines(ctx, sim, lettering);
     foes.drawOgreHealth(ctx, sim, lettering);
     foes.drawFlags(ctx, sim, ambientTime, wind);
+    foes.drawLastFew(ctx, sim, lettering, reducedMotion);
     foes.drawWarnings(ctx, sim, lettering);
     foes.drawCries(ctx, view, lettering, reducedMotion);
     ctx.restore();
