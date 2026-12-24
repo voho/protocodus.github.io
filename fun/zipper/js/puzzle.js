@@ -122,7 +122,10 @@ export function solve(puzzle, limit = 2, budget = 1.5e6) {
   // A hidden cell may hold any of the numbers that are not on show.
   const secret = new Set(puzzle.hidden), missing = new Set(puzzle.hidden?.map((cell) => numbers[cell]));
   const been = (cell) => visited[cell];
-  const endCell = waypoints[waypoints.length - 1];
+  // The neighbours in one flat list, those of a cell from `from[cell]` on: this is where all the time goes.
+  const links = Uint8Array.from(neighbours.flat()), from = new Uint16Array(n * n + 1);
+  neighbours.forEach((list, cell) => { from[cell + 1] = from[cell] + list.length; });
+  const start = waypoints[0], endCell = waypoints[waypoints.length - 1], gone = new Set(puzzle.holes);
   const visited = new Uint8Array(n * n);
   const path = new Int32Array(N);
   const stack = new Int32Array(n * n);
@@ -132,9 +135,24 @@ export function solve(puzzle, limit = 2, budget = 1.5e6) {
   const solutions = [];
   let exhausted = false;
 
+  /* Whether the line, now at `head`, can still get in and out of a free cell. */
+  const open = (cell, head, remaining) => {
+    let degree = 0, others = 0;
+    for (let k = from[cell]; k < from[cell + 1]; k++) {
+      if (links[k] === head) degree++;
+      else if (!visited[links[k]]) { degree++; others++; }
+    }
+    // The finishing cell may be a dead end. Reachable only through the head, it must be entered next, and last.
+    return degree > 1 || (degree === 1 && cell === endCell && (remaining === 1 || others === 1));
+  };
   /* The cells still free must all be reachable from the head, and none of
-     them may be a dead end except the finishing cell. */
-  const feasible = (head, remaining) => {
+     them may be a dead end except the finishing cell. Once that holds, only
+     the cells beside the head's last place can become one. */
+  const feasible = (head, last, remaining) => {
+    if (!open(endCell, head, remaining)) return false;
+    if (last === start) {
+      for (let cell = 0; cell < n * n; cell++) if (!visited[cell] && !gone.has(cell) && !open(cell, head, remaining)) return false;
+    } else for (let k = from[last]; k < from[last + 1]; k++) if (!visited[links[k]] && !open(links[k], head, remaining)) return false;
     stamp++;
     let top = 0;
     let reached = 0;
@@ -142,25 +160,15 @@ export function solve(puzzle, limit = 2, budget = 1.5e6) {
     mark[head] = stamp;
     while (top) {
       const cell = stack[--top];
-      const list = neighbours[cell];
-      for (let i = 0; i < list.length; i++) {
-        const next = list[i];
+      for (let i = from[cell]; i < from[cell + 1]; i++) {
+        const next = links[i];
         if (visited[next] || mark[next] === stamp) continue;
         mark[next] = stamp;
-        reached++;
+        if (++reached === remaining) return true;
         stack[top++] = next;
-        let degree = 0;
-        const around = neighbours[next];
-        for (let k = 0; k < around.length; k++) if (!visited[around[k]] || around[k] === head) degree++;
-        if (degree === 0) return false;
-        if (degree === 1) {
-          if (next !== endCell) return false;
-          // Reachable only through the head: it must be entered next, and last.
-          if (remaining > 1 && around.length && around.every((c) => visited[c] || c === head)) return false;
-        }
       }
     }
-    return reached === remaining;
+    return false;
   };
 
   const step = (head, depth, nextNumber) => {
@@ -181,13 +189,12 @@ export function solve(puzzle, limit = 2, budget = 1.5e6) {
       if (cell === endCell && depth + 1 !== N) continue;
       visited[cell] = 1;
       path[depth] = cell;
-      if (depth + 1 === N || feasible(cell, N - depth - 1)) step(cell, depth + 1, number ? nextNumber + 1 : nextNumber);
+      if (depth + 1 === N || feasible(cell, head, N - depth - 1)) step(cell, depth + 1, number ? nextNumber + 1 : nextNumber);
       visited[cell] = 0;
       if (exhausted || solutions.length >= limit) return;
     }
   };
 
-  const start = waypoints[0];
   visited[start] = 1;
   path[0] = start;
   step(start, 1, 2);
@@ -393,9 +400,12 @@ export function generate(difficulty, seed) {
   throw new Error(`Zipper: no puzzle for ${difficulty}/${seed}`);
 }
 
+/* Where the dice stand after the failed tries of the slowest boards, which
+   then need not be made again while the player waits. */
+const START = { 'moon-4': 2375828595, 'candy-7': 1339901481, 'spooky-4': 2051498281, 'spooky-6': 2456971041 };
 /* Board `index` (0 to 9) of an adventure world: always the same one. */
 export function generateLevel(world, index) {
-  return fit(world, String(index + 1), LEVELS[world][index], createRng(`zipper:adventure:${world}:${index}`));
+  return fit(world, String(index + 1), LEVELS[world][index], createRng(START[`${world}-${index + 1}`] ?? `zipper:adventure:${world}:${index}`));
 }
 
 /* A new board after one of the adventure's, with the rules of its world. The
@@ -411,7 +421,7 @@ function fit(difficulty, seed, spec, rng) {
     const puzzle = attempt(difficulty, seed, spec, rng);
     if (puzzle) return puzzle;
   }
-  throw new Error(`Zipper: no board for ${world} ${index + 1}`);
+  throw new Error(`Zipper: no board for ${difficulty} ${seed}`);
 }
 
 /* ---------- boards of the player's own ---------- */
