@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { createCampaign, update, spawnEnemy, killEnemy, hurtPlayer, choosePerk, beginLevel, buyGear, sectorClearBonus, GAUNTLET, GAUNTLET_GUARDIANS, primaryStats, dashCooldown, overdriveTime, PRIMARIES, MAX_POWER, PLAYER_SPEED, DASH_TIME, OVERDRIVE_FULL, OVERDRIVE_SLOW } from '../sim.js';
+import { createCampaign, update, spawnEnemy, killEnemy, hurtPlayer, choosePerk, beginLevel, buyGear, sectorClearBonus, GAUNTLET, GAUNTLET_GUARDIANS, primaryStats, dashCooldown, overdriveTime, PRIMARIES, MAX_POWER, PLAYER_SPEED, DASH_TIME, OVERDRIVE_FULL, OVERDRIVE_SLOW, BLITZ_WAVES } from '../sim.js';
+import { blitzFlight, betterBlitz } from '../blitz.js';
 import { dailyFlight, recordDaily } from '../daily.js';
 import { MEDALS, readRecord, countEvent, earnedMedals } from '../medals.js';
 import { PAINTS, paintInfo } from '../paints.js';
@@ -156,6 +157,24 @@ check('strikes are announced, avoidable and hit both sides', () => {
     s.enemies = []; s.strikes = [{ ...volley[0], x: p.x + STRIKE_RADIUS + 5, y: p.y, time: STEP }]; update(s, STEP, [{}]);
     assert(p.hull + p.shield >= after, 'outside is safe');
   }
+});
+check('a blitz flies three waves a sector on one ship and meets every fifth guardian', () => {
+  const s = createCampaign(0, blitzFlight(0xb11c5eed), 'medium'), draws = new Set();
+  for (let salt = 1; salt < 2 ** 31; salt *= 3) { const flight = blitzFlight(salt); draws.add(`${flight.primary} ${flight.secondary} ${flight.frame}`); }
+  assert(draws.size > 8, `${draws.size} loadouts`); assert.equal(s.lives, 0); assert(s.owned.includes(s.primary) && s.owned.includes(s.frame));
+  for (let level = 0; level < 6; level++) {
+    let waves = 0, guardians = 0;
+    for (let i = 0; i < 60 * 300 && s.status === 'playing'; i++) {
+      s.players[0].hurt = 1; update(s, STEP, [{}]);
+      waves += s.events.filter(event => event.type === 'wave').length; guardians += s.events.filter(event => event.type === 'boss').length; s.events.length = 0;
+      for (const enemy of [...s.enemies]) if (!enemy.dead && enemy.age > 3) killEnemy(s, enemy);
+    }
+    assert.equal(s.status, 'hangar', `sector ${level + 1}`); assert.equal(waves, BLITZ_WAVES); assert.equal(guardians, Number(level === 4)); assert(!s.checkpoint && !s.challenge);
+    assert.equal(s.draft.length, 3); assert.equal(s.offers.length, 0); assert.equal(Object.values(s.upgrades).reduce((sum, rank) => sum + rank, 0), level + 1);
+    choosePerk(s, s.draft[0]); beginLevel(s, level + 1);
+  }
+  s.players[0].alive = false; update(s, STEP, [{}]); assert.equal(s.status, 'defeat');
+  const best = { sector: 4, score: 900 }; assert.equal(betterBlitz(best, { sector: 3, score: 9999 }), best); assert.equal(betterBlitz(null, best), best); assert.equal(betterBlitz(best, { sector: 4, score: 901 }).score, 901);
 });
 check('the gauntlet goes from guardian to guardian on one clock', () => {
   let s = createCampaign(0, GAUNTLET, 'medium'), clock = 0;

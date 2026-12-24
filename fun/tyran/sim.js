@@ -386,6 +386,9 @@ export const freshSalt = () => Math.floor(Math.random() * 4294967296) >>> 0;
 /** The guardian gauntlet: ten guardians back to back against the clock. A retry adds to the same clock. */
 export const GAUNTLET = Object.freeze({ gauntlet: { time: 0 }, time: 0, credits: 5000, players: [{ power: 2, drones: 1 }] });
 export const GAUNTLET_GUARDIANS = 10;
+// A blitz flies the last three waves of each sector and meets every fifth guardian.
+export const BLITZ_WAVES = 3, BLITZ_GUARDIAN = 5;
+const blitzGuardian = level => (level + 1) % BLITZ_GUARDIAN === 0;
 
 export function createCampaign(level = 0, checkpoint = null, difficulty = 'easy', salt = 0) {
   const state = {
@@ -399,7 +402,7 @@ export function createCampaign(level = 0, checkpoint = null, difficulty = 'easy'
     weapon: 'pulse', formations: [], nextEnemyId: 1, nextFormationId: 1, formationTimer: 11,
     bossSpawned: false, bossDefeated: false, bossDeathTime: 0, spawnTimer: 1, showcase: 0,
     primary: 'pulse', secondary: 'plasma', frame: 'vanguard', owned: ['pulse'], lives: START_LIVES, livesBought: 0, nextLife: FIRST_EXTRA_LIFE, perks: {}, draft: [], contract: null, offers: [],
-    daily: checkpoint?.daily || null,
+    daily: checkpoint?.daily || null, blitz: !!checkpoint?.blitz,
     gauntlet: checkpoint?.gauntlet ? { time: checkpoint.gauntlet.time + checkpoint.time } : null,
   };
   let carry = { power: 0, drones: 0, bombs: START_BOMBS };
@@ -423,6 +426,7 @@ export function createCampaign(level = 0, checkpoint = null, difficulty = 'easy'
     carry = { power: clamp(Math.floor(Number(pilot?.power) || 0), 0, MAX_POWER), drones: clamp(Math.floor(Number(pilot?.drones) || 0), 0, MAX_DRONES),
       bombs: clamp(Math.max(START_BOMBS, Math.floor(Number(pilot?.bombs) || 0)), 0, MAX_BOMBS), charge: clamp(Number(pilot?.charge) || 0, 0, OVERDRIVE_FULL) };
   }
+  if (state.blitz) { state.lives = 0; state.nextLife = Infinity; }
   state.players = [{ id: 0, ...carry }];
   beginLevel(state, state.level);
   if (checkpoint) {
@@ -441,6 +445,10 @@ export function beginLevel(s, level) {
   s.salt = Number.isFinite(s.salt) ? s.salt >>> 0 : 0;
   s.director = createDirector(s.level, s.salt); s.hive = { age: 0 }; s.squadrons = []; s.nextSquadId = 1;
   if (s.gauntlet) Object.assign(s.director, { wave: s.director.plan.length - 1, encounters: [], objectives: [] });
+  if (s.blitz) {
+    const last = s.director.plan.length - 1, first = last - BLITZ_WAVES;
+    Object.assign(s.director, { wave: first, objectives: [], encounters: s.director.encounters.slice(-1).map(encounter => ({ ...encounter, wave: first + 1 })) });
+  }
   s.challenge = null; s.beams = []; s.strikes = []; s.strikeClock = 5; s.strikeCount = 0; s.gale = 0; s.escort = null; s.gates = null; s.respawn = 0; s.stats = newStats(); s.checkpoint = null; s.perks = s.perks || {}; s.draft = []; s.offers = [];
   s.primary = normalizePrimary(s.primary); s.secondary = normalizeSecondary(s.secondary); s.owned = s.owned?.length ? s.owned : ['pulse'];
   s.lives = clamp(Number.isFinite(s.lives) ? s.lives : START_LIVES, 0, MAX_LIVES);
@@ -1601,7 +1609,9 @@ function finishSector(s) {
   const contractPay = Math.round(bonus * (contractInfo(s.contract)?.pay || 0));
   const contract = s.contract;
   s.credits += contractPay; s.contract = null;
-  s.status = 'hangar'; s.draft = draftPerks(s); s.offers = s.gauntlet ? [] : offerContracts(s);
+  s.status = 'hangar'; s.draft = draftPerks(s); s.offers = s.gauntlet || s.blitz ? [] : offerContracts(s);
+  // Without a shop, the ship's systems improve one after another.
+  if (s.blitz) { const { id } = UPGRADES[s.level % UPGRADES.length]; s.upgrades[id] = Math.min(MAX_UPGRADE, upgradeRank(s.upgrades[id]) + 1); }
   s.events.push({ type: s.status, bonus: bonus + rankBonus + contractPay, rank: rank.grade, rankBonus, contract });
 }
 
@@ -1816,8 +1826,11 @@ export function update(s, dt, input = [], environmentHit = null) {
   const pilot = s.players.find(p => p.alive) || null;
   if (!s.bossSpawned && s.director) {
     if (updateDirector(s, dt, spawnEnemy, spawnFormation, pilot)) {
-      const guardian = spawnEnemy(s, 9, s.width / 2, -160);
-      if (environmentIndex(s.level) === CORE_WORLD) guardian.form = HIDES_CORE;
+      if (s.blitz && !blitzGuardian(s.level)) { s.bossSpawned = s.bossDefeated = true; s.bossDeathTime = s.time; }
+      else {
+        const guardian = spawnEnemy(s, 9, s.width / 2, -160);
+        if (environmentIndex(s.level) === CORE_WORLD) guardian.form = HIDES_CORE;
+      }
     }
   }
   if (s.challenge && !s.challenge.done) updateChallenge(s, dt);
@@ -2107,7 +2120,7 @@ export function update(s, dt, input = [], environmentHit = null) {
     } else { s.status = 'defeat'; s.events.push({ type: 'defeat' }); }
   }
   else if (s.bossDefeated && s.time - s.bossDeathTime > 3.2) {
-    if (challengeSector(s) && !s.challenge && !s.gauntlet) startChallenge(s, spawnEnemy);
+    if (challengeSector(s) && !s.challenge && !s.gauntlet && !s.blitz) startChallenge(s, spawnEnemy);
     else if (!s.challenge || (s.challenge.done && s.time - s.challenge.result > 2.6)) finishSector(s);
   }
 }

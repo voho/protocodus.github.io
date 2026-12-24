@@ -60,6 +60,8 @@ All successful primary, plasma and nova volleys divert reactor power from shield
 
 **Guardian gauntlet.** A separate mode from the title menu: ten guardians in a row with a shop between them, against one clock that a retry keeps running. It starts with 5,000 credits, two power levels and one drone, leaves the campaign save untouched and remembers the best time for each difficulty in this browser.
 
+**Blitz run** (`blitz.js`). One ship, no reserves and no shop. Each sector is its last three waves, with the guardian only in every fifth, and the hangar between them offers one free modification while the ship's six systems upgrade in turn. Every run draws its own ship, guns and encounters. The farthest sector is kept for each difficulty (`tyran-blitz-…`).
+
 **Daily flight.** One sector a day with a fixed ship, three modifications and a contract, all derived from the UTC date, so every pilot in the world flies the same mission on Medium. It ends when the sector is cleared or the last ship is lost, and either way the score counts. The browser keeps the best score of the day and the number of days flown in a row (`tyran-daily`).
 
 **Contracts.** The shop offers three of six handicaps for the next sector: twice the strikes, tougher hulls, faster rounds, half a hull, no Nova charges or no shield recharge. Signing one is optional. It pays 60% to 120% of the sector clear bonus on top when the sector is cleared, and a retry keeps it.
@@ -173,6 +175,7 @@ The city sector trims its blocks with neon and runs two-way traffic along every 
 | `escort.js` | The transport, its raiders and the pay |
 | `frames.js` | The three pilot ships: cost, multipliers and artwork |
 | `contracts.js` | Optional handicaps for the next sector: catalogue, pay and the salted three-way offer |
+| `blitz.js` | The blitz run: random loadout and best run |
 | `daily.js` | The daily flight: loadout from the UTC date, best score and streak |
 | `hints.js` | One-time tips for a first flight |
 | `gamepad-input.js` | Standard gamepad mapped onto the flight controls and pause |

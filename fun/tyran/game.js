@@ -3,7 +3,7 @@ import { WORLDS, PARALLAX_LAYERS, WorldRenderer } from './worlds.js';
 import { ENEMY_TYPES, SHIP_PALETTES, drawShip, paintPreview, warmShipSprites, warmGpuShipSprites, warmShip } from './ships.js';
 import { createCampaign, beginLevel, update, buyUpgrade, upgradeCost, UPGRADES, WEAPONS, BULLET_SPECTRUM, MAX_UPGRADE, clamp, selectWeapon, shipStats, flightStats, weaponStats, bossWeakPointPosition, applyGroundReward,
   PRIMARIES, SECONDARIES, SUPPLIES, buyGear, buySupply, supplyCost, supplyStock, primaryStats, firingInterval, MAX_POWER, SHIELD_FIRING_RECHARGE, SHIELD_REST_RECHARGE, freshSalt,
-  resumeFromCheckpoint, sectorClearBonus, choosePerk, dashCooldown, overdriveTime, OVERDRIVE_FULL, GAUNTLET, challengeSector } from './sim.js';
+  resumeFromCheckpoint, sectorClearBonus, choosePerk, dashCooldown, overdriveTime, OVERDRIVE_FULL, GAUNTLET, BLITZ_WAVES, challengeSector } from './sim.js';
 import { PERKS, perkInfo, perkRank, fusionPartner } from './perks.js';
 import { contractInfo, signContract } from './contracts.js';
 import { FRAMES } from './frames.js';
@@ -33,6 +33,7 @@ import { warmShopArt, shopArtMarkup } from './shop-art.js';
 import { directionForKey, interfaceControls, focusInterfaceControl, moveInterfaceFocus } from './interface-navigation.js';
 import { createTouchControls } from './touch-input.js';
 import { dailyFlight, recordDaily } from './daily.js';
+import { blitzFlight, betterBlitz } from './blitz.js';
 import { nextHint } from './hints.js';
 import { createGamepadInput } from './gamepad-input.js';
 import { objectiveTracker, gauntletTime } from './objective-tracker.js';
@@ -117,7 +118,7 @@ function trackFlightStart() {
   if (!state || (analyticsFlight?.state === state && analyticsFlight.level === state.level)) return;
   analyticsFlight = { state, level: state.level, time: state.time, ended: false };
   window.protocodusAnalytics?.track('game_start', {
-    game_name: 'tyran', game_mode: activeCampaign ? 'campaign' : state.gauntlet ? 'gauntlet' : state.daily ? 'daily' : 'practice',
+    game_name: 'tyran', game_mode: activeCampaign ? 'campaign' : state.gauntlet ? 'gauntlet' : state.daily ? 'daily' : state.blitz ? 'blitz' : 'practice',
     level: state.level + 1, difficulty: state.difficulty,
   });
 }
@@ -125,7 +126,7 @@ function trackFlightEnd(result) {
   if (!analyticsFlight || analyticsFlight.state !== state || analyticsFlight.ended) return;
   analyticsFlight.ended = true;
   window.protocodusAnalytics?.track('game_end', {
-    game_name: 'tyran', game_mode: activeCampaign ? 'campaign' : state.gauntlet ? 'gauntlet' : state.daily ? 'daily' : 'practice',
+    game_name: 'tyran', game_mode: activeCampaign ? 'campaign' : state.gauntlet ? 'gauntlet' : state.daily ? 'daily' : state.blitz ? 'blitz' : 'practice',
     level: state.level + 1, difficulty: state.difficulty, result,
     score: Math.floor(state.score), duration_seconds: Math.max(0, state.time - analyticsFlight.time),
   });
@@ -295,10 +296,10 @@ function setScreen(next) {
     const { director, checkpoint } = state;
     const wave = Math.max(0, Math.min(director.plan.length, director.wave + 1));
     const stage = state.challenge ? 'Bonus flight' : state.enemies.some(e => e.boss && !e.dead) ? 'Sector guardian'
-      : state.gauntlet ? 'Guardian approach' : wave > 0 ? `Wave ${wave} of ${director.plan.length}` : 'Sector entry';
+      : state.gauntlet ? 'Guardian approach' : state.blitz ? `Wave ${Math.max(1, wave - director.plan.length + BLITZ_WAVES)} of ${BLITZ_WAVES}` : wave > 0 ? `Wave ${wave} of ${director.plan.length}` : 'Sector entry';
     $('pause-sector').textContent = environment(state.level).name;
     $('pause-wave').textContent = stage;
-    $('pause-checkpoint').textContent = state.gauntlet ? `Guardian ${state.level + 1} of 10 · ${gauntletTime(state)}` : checkpoint ? 'Checkpoint reached' : `Checkpoint at wave ${checkpointWave(director.plan) + 1}`;
+    $('pause-checkpoint').textContent = state.gauntlet ? `Guardian ${state.level + 1} of 10 · ${gauntletTime(state)}` : state.blitz ? 'One ship. No checkpoint.' : checkpoint ? 'Checkpoint reached' : `Checkpoint at wave ${checkpointWave(director.plan) + 1}`;
     renderObjectives();
   }
   for (const id of screens) if ($(id)) $(id).hidden = id !== `${next}-screen`;
@@ -676,6 +677,8 @@ function showHangar(bonus, loading = false) {
   setScreen('hangar'); $('announcement').hidden = true;
   $('hangar-title').textContent = 'Hangar';
   $('hangar-subtitle').textContent = `${sectorLabel(state.level)} cleared · ${environment(state.level).name}${bonus ? ` · +${number(bonus)} credits` : ''}${environmentIndex(state.level) === 9 ? ' · New cycle awaits' : ''}`;
+  if (state.blitz) setText($('hangar-subtitle'), `${sectorLabel(state.level)} cleared · Upgraded: ${UPGRADES[state.level % UPGRADES.length].name}`);
+  for (const part of ['.hangar-balance', '#hangar-shop', '#hangar-debrief', '#hangar-loadout']) document.querySelector(part).hidden = state.blitz;
   renderFinale();
   renderReport();
   setActionLabel($('next-button'), `Launch sector ${String(next + 1).padStart(2, '0')} — ${environment(next).name}`);
@@ -840,6 +843,16 @@ function refreshDaily() {
   setText($('daily-route'), `${environment(flight.level).name} · ${contractInfo(flight.contract).name}${record?.day === flight.daily ? ` · Best ${number(record.best)}` : ''}`);
 }
 
+const blitzKey = () => `tyran-blitz-${state?.difficulty || selectedDifficulty}`;
+function blitzBest() {
+  try { return JSON.parse(localStorage.getItem(blitzKey())); } catch { return null; }
+}
+function launchBlitz() { launch(0, blitzFlight(freshSalt()), false); }
+function refreshBlitz() {
+  const best = blitzBest();
+  setText($('blitz-route'), best?.sector > 0 ? `Best: sector ${best.sector} · ${number(best.score)}` : 'One ship. Three waves a sector.');
+}
+
 function showEnd(won, loading = false) {
   const cleared = won && (state.gauntlet || state.daily);
   if (won && !cleared) { showHangar(0, loading); return; }
@@ -855,7 +868,7 @@ function showEnd(won, loading = false) {
   $('end-best').hidden = !bestScore;
   $('end-best').classList.toggle('record', record);
   $('end-best').textContent = record ? 'New best score!' : `Best score ${number(bestScore)}`;
-  setActionLabel($('retry-button'), cleared || state.daily ? 'Fly it again' : 'Retry sector');
+  setActionLabel($('retry-button'), cleared || state.daily || state.blitz ? 'Fly it again' : 'Retry sector');
   if (state.gauntlet) {
     const time = gauntletTime(state), previous = gauntletBest();
     $('end-title').textContent = cleared ? 'Gauntlet cleared' : 'Signal lost';
@@ -873,6 +886,14 @@ function showEnd(won, loading = false) {
     $('end-description').textContent = `${environment(state.level).name} · ${contractInfo(state.contract || dailyFlight(state.daily * 86_400_000).contract).name}.${entry.streak > 1 ? ` ${entry.streak} days in a row.` : ''} A new flight starts every day at midnight UTC.`;
     $('end-best').hidden = false; $('end-best').classList.toggle('record', state.score > best);
     $('end-best').textContent = state.score > best ? 'Best of the day!' : `Today's best ${number(best)}`;
+  }
+  if (state.blitz) {
+    const run = { sector: state.level + 1, score: state.score }, previous = blitzBest(), best = betterBlitz(previous, run), farther = best === run;
+    if (farther) try { localStorage.setItem(blitzKey(), JSON.stringify(run)); } catch { /* optional */ }
+    $('end-title').textContent = `You reached sector ${run.sector}`;
+    $('end-description').textContent = `${number(state.totalKills)} ships destroyed on ${difficultyProfile(state.difficulty).label}. The next run draws another ship and other guns.`;
+    $('end-best').hidden = false; $('end-best').classList.toggle('record', farther);
+    $('end-best').textContent = farther ? 'Your best run!' : `Best: sector ${best.sector} · ${number(best.score)}`;
   }
   // A flight that reached its checkpoint can resume from the middle of the sector.
   const checkpoint = !!state.checkpoint && !state.daily;
@@ -895,7 +916,7 @@ function updateEndFade(dt) {
 }
 
 function refreshContinue() {
-  refreshGauntlet(); refreshDaily();
+  refreshGauntlet(); refreshDaily(); refreshBlitz();
   const run = campaign.run, error = campaignError || campaign.error;
   $('continue-button').hidden = false; $('continue-button').disabled = !run;
   setText($('continue-label'), 'Resume campaign');
@@ -907,7 +928,7 @@ function refreshContinue() {
     : 'Autosaved in this browser.';
   saveStatus(bestScore ? `${status} · Best ${number(bestScore)}` : status);
   if (state && !activeCampaign) {
-    for (const id of ['pause-save-status', 'hangar-save-status']) setText($(id), `${state.gauntlet ? 'Gauntlet' : state.daily ? 'Daily flight' : 'Practice'} · Campaign save kept.`);
+    for (const id of ['pause-save-status', 'hangar-save-status']) setText($(id), `${state.gauntlet ? 'Gauntlet' : state.daily ? 'Daily flight' : state.blitz ? 'Blitz run' : 'Practice'} · Campaign save kept.`);
   }
 }
 
@@ -2067,7 +2088,7 @@ function on(id, fn) { $(id)?.addEventListener('click', fn); }
 function chooseDifficulty(value) {
   selectedDifficulty = normalizeDifficulty(value);
   try { localStorage.setItem('tyran-difficulty', selectedDifficulty); } catch { /* optional */ }
-  refreshDifficultyChoice(); refreshGauntlet();
+  refreshDifficultyChoice(); refreshGauntlet(); refreshBlitz();
 }
 $('difficulty-picker').addEventListener('change', event => {
   if (event.target.matches('input[name="difficulty"]')) chooseDifficulty(event.target.value);
@@ -2077,7 +2098,7 @@ $('difficulty-picker').addEventListener('change', event => {
 // highlighted. Enter/Space confirm once per press; C, F and H jump to
 // resume, practice and the manual. Tab retains normal focus navigation.
 const DIFFICULTY_ORDER = ['easy', 'medium', 'hard', 'real'];
-const MENU_ROWS = ['launch', 'continue', 'sector', 'difficulty', 'practice', 'gauntlet', 'daily', 'manual'];
+const MENU_ROWS = ['launch', 'continue', 'sector', 'difficulty', 'practice', 'gauntlet', 'blitz', 'daily', 'manual'];
 let menuRow = 0;
 const menuRowElement = row => $('menu-list').querySelector(`[data-row="${row}"]`);
 function highlightMenuRow(row, focus = false) {
@@ -2111,6 +2132,7 @@ function activateMenuRow(row) {
   else if (row === 'continue') { if (!$('continue-button').disabled) resumeCampaign(); }
   else if (row === 'practice') launch(selected, null, false);
   else if (row === 'gauntlet') launch(0, GAUNTLET, false);
+  else if (row === 'blitz') launchBlitz();
   else if (row === 'daily') launchDaily();
   else if (row === 'manual') $('help-button').click();
   else if (row === 'sector') stepSector(1);
@@ -2141,9 +2163,10 @@ on('sector-flight-button', () => launch(selected, null, false));
 on('continue-button', resumeCampaign);
 on('hangar-menu-button', returnToMenu);
 on('pause-button', pause); on('resume-button', pause); on('menu-button', returnToMenu); on('end-menu-button', returnToMenu);
-on('restart-button', () => state.daily ? launchDaily() : launch(state.level, state, activeCampaign));
-on('retry-button', () => state.daily ? launchDaily() : state.status === 'victory' ? launch(0, GAUNTLET, false) : launch(state.level, state, activeCampaign));
+on('restart-button', () => state.daily ? launchDaily() : state.blitz ? launchBlitz() : launch(state.level, state, activeCampaign));
+on('retry-button', () => state.daily ? launchDaily() : state.blitz ? launchBlitz() : state.status === 'victory' ? launch(0, GAUNTLET, false) : launch(state.level, state, activeCampaign));
 on('gauntlet-button', () => launch(0, GAUNTLET, false));
+on('blitz-button', launchBlitz);
 on('daily-button', launchDaily);
 on('checkpoint-button', () => launch(state.level, state, activeCampaign, true));
 on('next-button', () => {

@@ -527,7 +527,7 @@ export function updateDirector(s, dt, spawn, spawnFormation, pilot) {
     if (d.clock < d.rest) return false;
     if (d.wave + 1 >= d.plan.length) { d.done = true; return true; }
     d.wave++; d.kind = d.plan[d.wave]; d.state = 'wave'; d.clock = 0; d.abandon = false; d.dive = 3.2 - Math.min(1.2, combatTier(s.level) * .1); d.potshot = 3;
-    if (d.wave === checkpointWave(d.plan) && s.checkpoint?.wave !== d.wave) {
+    if (!s.blitz && d.wave === checkpointWave(d.plan) && s.checkpoint?.wave !== d.wave) {
       // A lost flight can resume here: the sector clock, terrain and report.
       s.checkpoint = { wave: d.wave, time: s.time, scroll: s.scroll, stats: { ...s.stats } };
       s.events.push({ type: 'checkpoint', wave: d.wave + 1 });
