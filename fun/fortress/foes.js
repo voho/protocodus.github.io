@@ -295,10 +295,34 @@ export function createFoes() {
     }
   }
 
+  // Whoever gave up waves a shirt on a stick. It is drawn last, so it shows from under the rubble too.
+  function drawFlags(ctx, sim, time, wind) {
+    const turn = wind < 0 ? -1 : 1;
+    const cloth = [[0, 0], [0.35, 0.5], [0.7, 0], [1, 1], [0.92, 8], [1, 14], [0.6, 12.5], [0.3, 14], [0, 13]];
+    for (const guard of sim.guards) {
+      if (guard.yieldedAt === undefined) continue;
+      ctx.save();
+      ctx.translate(guard.x, guard.y);
+      ctx.rotate(Math.sin(time * 5.2) * 0.2);
+      ctx.scale(1, Math.min(1, (sim.time - guard.yieldedAt) / 0.45));
+      for (const [color, width] of [['#2e2118', 3.4], ['#a87a48', 1.7]]) {
+        ctx.beginPath(); ctx.moveTo(9, 10); ctx.lineTo(9, -40);
+        ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke();
+      }
+      ctx.beginPath();
+      for (const [u, v] of cloth) ctx.lineTo(9 + turn * u * 21, -39 + v + Math.sin(time * 6 - u * 4.5) * 2.4 * u);
+      ctx.closePath();
+      ctx.fillStyle = '#f3ecdc'; ctx.strokeStyle = '#4a4238'; ctx.lineWidth = 1;
+      ctx.fill(); ctx.stroke();
+      ctx.restore();
+    }
+  }
+
   const words = { 2: 'Double', 3: 'Triple', 4: 'Rampage', 5: 'Massacre' };
   function updateCries(events, dt) {
     for (const e of events) {
       if (e.type === 'loot' && e.gold) cries.push({ text: 'Strongbox!', gold: e.gold, age: 0, x: e.x, y: e.y - 14, count: 2 });
+      if (e.type === 'yield') cries.push({ text: 'I give up!', gold: 0, age: 0, x: e.x, y: e.y - 34, count: 2 });
       if (e.type !== 'feat') continue;
       if (e.feat === 'streak') {
         // A growing streak keeps one banner instead of stacking several.
@@ -347,7 +371,7 @@ export function createFoes() {
     }
   }
 
-  return { drawWards, drawPots, drawBalloon, drawSappers, drawOgre, drawOgreHealth, drawWarnings, drawEngines, updateCries, drawCries, reset() { cries.length = 0; } };
+  return { drawWards, drawPots, drawBalloon, drawSappers, drawOgre, drawOgreHealth, drawWarnings, drawFlags, drawEngines, updateCries, drawCries, reset() { cries.length = 0; } };
 }
 
 const ice = ['rgba(206,240,255,.5)', 'rgba(244,253,255,.85)'];

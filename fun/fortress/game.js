@@ -657,7 +657,8 @@ function showHelp() {
     'Point at a reachable target to send the dotted arc through it. The outlined crew will fire. The two crews reload independently. On touchscreens, a tap aims and fires. ' +
     'Use A or D to choose a crew, ← and → for power, ↑ and ↓ for angle, and Space to fire. ' +
     'The number-row keys select ammunition (1–9 or +ěščřžýáí on a Czech keyboard). Zoom and drag to inspect the keep. On touchscreens, pinch to zoom.</li>' +
-    '<li><b>Look for gold.</b> A strongbox hidden in the rooms gives back 20 gold when it breaks.</li>' +
+    '<li><b>Look for gold.</b> A strongbox hidden in the rooms gives back 20 gold when it breaks. ' +
+    'With 60% of the fort broken, the last few orcs soon hang out a white flag, unless a Warlord or an Ogre still stands.</li>' +
     '<li><b>Use the terrain and weather.</b> A grazing stone skips off steel and loses speed against timber. ' +
     'Glass shatters around the strike, fallen stone can break again, and overloaded steel bends. ' +
     'Burning timber weakens and can ignite powder barrels. A fallen torch goes out. ' +
@@ -833,15 +834,28 @@ document.addEventListener('keydown', (event) => {
   updateSliders();
 });
 
+// A great collapse can cost a phone more time to work out than it lasts. The
+// battle then slows down a little, instead of dropping to a few frames a second.
+// Where the drawing takes longer still, the battle may use as much time again.
+const SIM_BUDGET = 0.03;
+let simCost = 0, simSpent = 0;
+function advanceSim(seconds, frame) {
+  const step = Math.min(seconds, Math.max(SIM_BUDGET, frame - simSpent) / simCost);
+  const started = performance.now();
+  sim.update(step);
+  simSpent = (performance.now() - started) / 1000;
+  if (step) simCost += (simSpent / step - simCost) * 0.2;
+  return step;
+}
+
 function tick(now) {
   const dt = previousFrame === null ? 0 : Math.min(0.1, (now - previousFrame) / 1000);
   previousFrame = now;
   // The battle goes on behind the report of a siege.
   if (!document.hidden && !overlay.open && !warMap.open) {
-    const step = now < slowUntil ? dt * 0.22 : dt * (replay?.pace ?? 1);
+    const step = advanceSim(now < slowUntil ? dt * 0.22 : dt * (replay?.pace ?? 1), dt);
     clock += step;
     pace.measure(dt);
-    sim.update(step);
     if (sim.level.gust) updateWind(sim.wind);
     const events = sim.drainEvents();
     if (events.some(({ type }) => type === 'engine-wreck') || field.dataset.side !== sim.side) showCrew();

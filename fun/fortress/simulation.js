@@ -428,6 +428,7 @@ function transferWeight(piece, seats, carried, pressure) {
     seat.moment = 0;
   }
   let leftOverhang = 0, rightOverhang = 0;
+  const [leftEdge] = pierHead(piece, seats[0]), [, rightEdge] = pierHead(piece, seats.at(-1));
   const loads = pressure.get(piece.id) ?? [];
   loads.push({ x: piece.body.position.x, mass: piece.body.mass });
   for (const { x, mass } of loads) {
@@ -435,10 +436,10 @@ function transferWeight(piece, seats, carried, pressure) {
     if (next < 0) {
       const last = seats.at(-1);
       last.mass += mass;
-      rightOverhang += mass * (x - last.x);
+      rightOverhang += mass * Math.max(0, x - rightEdge);
     } else if (next === 0) {
       seats[0].mass += mass;
-      leftOverhang += mass * (seats[0].x - x);
+      leftOverhang += mass * Math.max(0, leftEdge - x);
     } else {
       const left = seats[next - 1], right = seats[next];
       const fraction = (x - left.x) / (right.x - left.x);
@@ -459,6 +460,15 @@ function transferWeight(piece, seats, carried, pressure) {
     below.push({ x: seat.x, mass: seat.mass });
   }
   return maximum;
+}
+
+// A leaning pier touches its beam at one corner for a moment, yet its whole head
+// still stands under it. Only a load beyond that head hangs free.
+function pierHead(piece, seat) {
+  const below = seat.e;
+  if (below?.kind !== 'block' || Math.abs(below.body.angle) > 0.08 || Math.abs(piece.body.angle) > 0.08) return [seat.x, seat.x];
+  const top = piece.body.bounds, head = below.body.bounds;
+  return [Math.min(seat.x, Math.max(top.min.x, head.min.x)), Math.max(seat.x, Math.min(top.max.x, head.max.x))];
 }
 
 // Find the exposed face on a rotated plank or an irregular rubble outline.
@@ -1917,7 +1927,7 @@ export class FortressSimulation {
   }
 
   faint(e, certain = false) {
-    if (e.fainted) return;
+    if (e.fainted || e.yieldedAt !== undefined) return;
     if (e.armor && !certain) {
       if (this.time < e.staggeredUntil) return;
       e.armor--;
@@ -1936,7 +1946,7 @@ export class FortressSimulation {
   fell(event) {
     this.orcsRemaining--;
     this.lastFaint = this.time;
-    this.countStreak(event);
+    if (event.type === 'faint') this.countStreak(event);
     this.events.push(event);
     if (this.orcsRemaining) return;
     this.winningCost = this.spent;

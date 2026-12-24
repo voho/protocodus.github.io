@@ -1463,6 +1463,7 @@ export function createRenderer(canvas) {
     const lettering = clamp(0.9 * view.width / cssW, 0.35, 2.2);
     foes.drawEngines(ctx, sim, lettering);
     foes.drawOgreHealth(ctx, sim, lettering);
+    foes.drawFlags(ctx, sim, ambientTime, wind);
     foes.drawWarnings(ctx, sim, lettering);
     foes.drawCries(ctx, view, lettering, reducedMotion);
     ctx.restore();

@@ -527,7 +527,8 @@ p.lesson:not(:has(img)) { display: block; }
   .sliders { display: grid; gap: .02rem; }
   .slider { display: grid; }
   .launch-control { min-width: 0; }
-  .ammo { height: 2.38rem; }
+  .ammo { height: 2.38rem; padding-inline: 0; }
+  .ammo-name { font-size: min(.62rem,1.08vw); letter-spacing: -.01em; }
   .ammo-art { height: 1.45rem; }
   .siege-summary { min-height: 1.55rem; }
   .menu-toggle { min-height: 1.6rem; }

@@ -54,7 +54,7 @@ export function createGuardDefense(sim, blocksRay) {
   }
 
   function sight(guard, shot) {
-    if (!sim.entities.has(guard.id) || guard.frozenUntil > sim.time || guard.role === 'shaman' || guard.role === 'bomber' ||
+    if (!sim.entities.has(guard.id) || guard.frozenUntil > sim.time || guard.yieldedAt !== undefined || guard.role === 'shaman' || guard.role === 'bomber' ||
         guard.body.speed > 1.6 || Math.abs(guard.body.angle) > 0.55) return;
     const target = shot.body.position, pos = guard.body.position;
     const muzzle = { x: pos.x + (target.x < pos.x ? -10 : 10), y: pos.y - 2 };

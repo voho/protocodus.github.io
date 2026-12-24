@@ -617,8 +617,8 @@ async function checkCampaign(browser, errors) {
   }
   await page.getByRole('button', { name: 'War map' }).click();
   await map.getByRole('button', { name: 'Workshop' }).click();
-  await map.getByRole('button', { name: /^Feats \d+\/18$/ }).click();
-  assert.equal(await map.locator('#feats li').count(), 18);
+  await map.getByRole('button', { name: /^Feats \d+\/19$/ }).click();
+  assert.equal(await map.locator('#feats li').count(), 19);
   assert.ok(await map.locator('#workshop').isHidden(), 'One panel at a time covers the map');
   await map.getByRole('button', { name: 'Close the war map' }).click();
   await checkRaid(page, map, settled);

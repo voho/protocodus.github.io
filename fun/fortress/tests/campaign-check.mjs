@@ -26,6 +26,14 @@ for (const siege of SIEGES) {
 }
 function stage({ size, seed, style }, rules) { return new FortressSimulation(size, seed, 4, style, rules); }
 
+// A big keep takes more than one lucky stone. This one shook apart on a false
+// overload once a chip off its outer wall tipped the pillars.
+const aqueduct = SIEGES[20], keep = stage(aqueduct, siegeRules(aqueduct));
+const pebble = keep.aimForPoint('small-stone', 662, 300);
+assert.ok(keep.fire('small-stone', pebble.angle, pebble.power));
+for (let i = 0; i < 6 * 30; i++) keep.update(1 / 30);
+assert.ok(keep.orcsRemaining > keep.orcsTotal - 4, 'A small stone does not topple the whole keep');
+
 // Only the shots a siege has taught can be bought, and only while gold lasts.
 const [gate] = SIEGES;
 const siege = stage(gate, { ...siegeRules(gate), chest: 25 });

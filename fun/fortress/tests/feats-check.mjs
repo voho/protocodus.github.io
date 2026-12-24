@@ -16,7 +16,7 @@ function winning(over, events = [launch('big-bomb'), launch('big-bomb')], stars 
   return ids([...during, ...tally.update([], ids(during), true)]);
 }
 
-assert.equal(new Set(FEATS.map(({ id }) => id)).size, 18);
+assert.equal(new Set(FEATS.map(({ id }) => id)).size, 19);
 assert.deepEqual(winning(), []);
 assert.deepEqual(winning({}, [launch('small-bomb')]), ['one-shot']);
 assert.deepEqual(winning({}, [launch('small-stone'), launch('big-stone')]), ['mason'], 'A shot after the win does not count');

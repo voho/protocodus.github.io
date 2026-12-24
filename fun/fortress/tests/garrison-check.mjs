@@ -192,6 +192,22 @@ for (const seed of [5, 6]) {
   assert.ok(seed === 6 ? runner.x > keep.right : runner.x < keep.left);
 }
 
+// In a ruined fort the last orc gives up, and he is not felled a second time.
+const ruin = field({ shield: 1 }), [survivor] = ruin.guards;
+assert.ok(ruin.fire('small-stone', 40, 10));
+for (const guard of Array.from(ruin.guards)) if (guard !== survivor) ruin.faint(guard, true);
+assert.equal(seen(run(ruin, 8), 'yield'), 0, 'He stands his ground while the walls do');
+ruin.lostWeight = ruin.totalWeight * 0.7;
+assert.equal(seen(run(ruin, 8), 'yield'), 1);
+assert.equal(ruin.orcsRemaining, 0);
+ruin.faint(survivor);
+assert.ok(!survivor.fainted && ruin.orcsRemaining === 0 && ruin.winningCost > 0);
+const proud = field({ warlord: 1 });
+assert.ok(proud.fire('small-stone', 40, 10));
+for (const guard of Array.from(proud.guards)) if (guard.role !== 'warlord') proud.faint(guard, true);
+proud.lostWeight = proud.totalWeight * 0.7;
+assert.equal(seen(run(proud, 8), 'yield'), 0, 'A warlord never gives up');
+
 // The balloon drops its kegs where it is hit, once, and leaves the headcount alone.
 const sky = field({ balloon: 1 }), { balloon } = sky, [below] = sky.level.sections;
 assert.equal(sky.orcsTotal, sky.guards.size);

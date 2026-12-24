@@ -46,6 +46,7 @@ const cues = {
   'pot-throw': [0.6, 0.2, 2],
   'sapper-run': [1.5, 0.5, 3],
   'balloon-pop': [1.1, 0.3, 3],
+  yield: [1.1, 0.5, 3],
   'ogre-roar': [1.9, 0.8, 4],
   'ogre-hurt': [0.9, 0.15, 3],
   'ogre-throw': [0.7, 0.3, 2],
@@ -473,6 +474,11 @@ function synthesize(sound) {
       grit(0, 0.08, 1.3, 400, 7200, 0.001);
       ring(0, 0.2, 0.6, 210, 70);
       grit(0.05, 0.9, 0.7, 700, 5200, 0.03, 600);
+      break;
+    case 'yield':
+      // A small, sorry whimper that slides down twice.
+      growl(0, 0.34, 0.8, 262, 196, [520, 1080], [400, 900], 0.12);
+      growl(0.42, 0.62, 0.8, 236, 128, [500, 1040], [330, 760], 0.12);
       break;
     case 'sapper-run':
       // Three grunts at a run over the hiss of the fuse.
