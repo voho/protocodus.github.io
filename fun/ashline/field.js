@@ -8,6 +8,9 @@ import {mapLayout} from './terrain.js';
 
 export const RELAY_RADIUS=4.5,RELAY_SIGHT=8,RELAY_INCOME=1.5,AUTHORITY_CAP=100;
 const INTERVAL=.25,CAPTURE_SECONDS=9,PASSIVE=.12,RELAY_AUTHORITY=.13,KILL_SHARE=.012,PAD=1.6;
+// Wrecks of vehicles and structures hold part of their price for any engineer that reaches them in time.
+export const SALVAGE_REACH=4,SALVAGE_LIFE=100;
+const SALVAGE_SHARE=.25,SALVAGE_RATE=22,SALVAGE_MAX=250,WRECK_LIMIT=80;
 
 export const SUPPORT={
   sweep:{names:{organics:'Sensor sweep',aiUnity:'Deep scan'},cost:20,cooldown:25,radius:10,duration:15,
@@ -70,6 +73,29 @@ export function creditKill(s,team,target){
   side.authority=Math.min(AUTHORITY_CAP,side.authority+d.cost*KILL_SHARE);
 }
 
+export function leaveWreck(s,target){
+  const building=target.kind==='building',d=building?BUILDINGS[target.type]:UNITS[target.type];
+  if(!s.field||!building&&d.armor==='infantry'||entityRole(target)==='wall')return;
+  const value=Math.round(Math.min(SALVAGE_MAX,d.cost*SALVAGE_SHARE*(building?target.progress:1)));if(value<10)return;
+  const {x,y}=center(target),wrecks=s.field.wrecks??=[];
+  wrecks.push({x,y,value,left:value,until:s.time+SALVAGE_LIFE});if(wrecks.length>WRECK_LIMIT)wrecks.shift();
+}
+// The wreck an engineer strips: the closest in reach, once nothing beside it needs repair.
+export function salvageTarget(s,u){
+  if(!s.field?.wrecks||entityRole(u)!=='engineer'||u.repairActive||!alive(u))return null;
+  let best=null,reach=SALVAGE_REACH;
+  for(const w of s.field.wrecks){const d=distance(u,w);if(d<reach){reach=d;best=w;}}
+  return best;
+}
+function updateSalvage(s,f){
+  for(const u of s.entities){
+    const w=salvageTarget(s,u);if(!w||w.left<=0)continue;
+    const amount=Math.min(w.left,SALVAGE_RATE*INTERVAL);w.left-=amount;s.teams[u.team].credits+=amount;tally(s,u.team,'salvaged',amount);
+    if(w.left<=0)event(s,`Wreck salvaged: +${w.value} credits`,u.team,{kind:'salvage',amount:w.value,x:w.x,y:w.y});
+  }
+  f.wrecks=f.wrecks.filter(w=>w.left>0&&w.until>s.time);if(!f.wrecks.length)delete f.wrecks;
+}
+
 // Called after every step. Capture is settled on a quarter-second clock; calls land on time.
 export function updateField(s,dt){
   const f=s.field;if(!f)return;
@@ -81,6 +107,7 @@ export function updateField(s,dt){
   if(f.calls.length)updateCalls(s,f,dt);
   if(s.time+1e-9<f.nextCheck)return;
   f.nextCheck=s.time+INTERVAL;
+  if(f.wrecks)updateSalvage(s,f);
   if(!f.relays.length)return;
   const present=f.relays.map(()=>[0,0]);
   for(const e of s.entities)if(armed(e)&&alive(e))for(let i=0;i<f.relays.length;i++){const r=f.relays[i];if(Math.abs(e.x-r.x)<=RELAY_RADIUS&&Math.abs(e.y-r.y)<=RELAY_RADIUS&&distance(e,r)<=RELAY_RADIUS)present[i][e.team]++;}
@@ -107,7 +134,7 @@ function release(s,r){
   r.known[team]=null;event(s,`${r.name} lost`,team,{kind:'relayLost',x:r.x,y:r.y});
 }
 function claim(s,r){
-  r.owner=r.known[r.side]=r.side;event(s,`${r.name} secured`,r.side,{kind:'relay',x:r.x,y:r.y});
+  r.owner=r.known[r.side]=r.side;tally(s,r.side,'relays');event(s,`${r.name} secured`,r.side,{kind:'relay',x:r.x,y:r.y});
 }
 
 function updateCalls(s,f,dt){

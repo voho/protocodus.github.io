@@ -109,6 +109,7 @@ export function createSoundscape(audio, { clock = () => performance.now() / 1000
       if (kind === 'ability' && visible(event.x, event.y)) cue(`${teamRace(game, event.team)}.${event.ability}`, event.x, event.y, .8);
       return;
     }
+    if (kind === 'salvage') { cue('sell', event.x, event.y, .7); return; }
     if (kind === 'delivery') { if (Number.isFinite(event.x)) cue('delivery', event.x, event.y, .8); return; }
     if (kind === 'ability') {
       if (Number.isFinite(event.x)) cue(`${teamRace(game, 0)}.${event.ability}`, event.x, event.y); else centred(`${teamRace(game, 0)}.${event.ability}`);

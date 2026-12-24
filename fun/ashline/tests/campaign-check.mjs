@@ -531,7 +531,7 @@ delete MISSIONS['check-broken'];
 // Commander's goals read only the player's own statistics and never un-tick; old saves have none.
 {
   const s=createGame('goals','normal',{width:144,height:112});
-  assert.equal(commanderGoals(s).filter(g=>g.done).length,0);assert.equal(COMMANDER_GOALS.length,8);
+  assert.equal(commanderGoals(s).filter(g=>g.done).length,0);assert.equal(COMMANDER_GOALS.length,9);
   s.teams[0].stats.mined=2500;s.teams[1].stats.mined=1e6;
   assert.deepEqual(commanderGoals(s).filter(g=>g.done).map(g=>g.id),['payroll']);
   delete s.teams[0].stats;assert.equal(commanderGoals(s),null);assert.equal(matchReport(s).you,null);

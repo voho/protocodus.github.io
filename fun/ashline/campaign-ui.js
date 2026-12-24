@@ -6,6 +6,7 @@
 import { UNITS, BUILDINGS, RESEARCH, BUILDING_UPGRADES, MAP_PROFILES } from './sim.js';
 import { MISSIONS, CAMPAIGN, SKIRMISH_MODES, ARCHIVE } from './campaign.js';
 import { matchReport, survivingVeterans, addToCareer, readCareer, rivalName, rivalLabel, MEDALS } from './debrief.js';
+import { SUPPORT, RELAY_INCOME, SALVAGE_REACH } from './field.js';
 import { createObjectivesHud, menuObjective, clock } from './objectives-hud.js';
 
 export const PROGRESS_KEY = 'ashline.campaign.v1', CAREER_KEY = 'ashline.career.v1';
@@ -101,12 +102,14 @@ const unitLine = d => `◈ ${fmt(d.cost)} · ${fmt(d.hp)} HP${d.damage ? ` · ${
 const buildingLine = d => `◈ ${fmt(d.cost)} · ${fmt(d.hp)} HP${d.damage ? ` · ${d.damage} damage · range ${d.range}` : ''}${d.power ? ` · ${d.power > 0 ? '+' : '−'}${Math.abs(d.power)} power` : ''}`;
 export function archiveEntries(section) {
   if (['world', 'factions', 'people'].includes(section)) return ARCHIVE[section].map(entry => ({ ...entry }));
+  if (section === 'command') return [...ARCHIVE.command(RELAY_INCOME, SALVAGE_REACH),
+    ...Object.values(SUPPORT).map(d => ({ title: `${d.names.organics} / ${d.names.aiUnity}`, kind: 'Support', meta: `${d.cost} authority · ${d.cooldown}s recharge`, text: d.description }))];
   const race = section === 'unity' ? 'aiUnity' : 'organics';
   const units = Object.entries(UNITS).filter(([, d]) => d.race === race).map(([type, d]) => ({ title: d.name, kind: 'Unit', meta: unitLine(d), text: d.description, flavor: ARCHIVE.flavor[type] }));
   const buildings = Object.entries(BUILDINGS).filter(([, d]) => d.race === race || d.race === 'both').map(([type, d]) => ({ title: d.name, kind: 'Structure', meta: buildingLine(d), text: d.description, flavor: ARCHIVE.flavor[type] }));
   return [...units, ...buildings];
 }
-const ARCHIVE_SECTIONS = [['world', 'Tephra'], ['factions', 'Claimants'], ['people', 'People'], ['organics', 'Organics'], ['unity', 'AI Unity']];
+const ARCHIVE_SECTIONS = [['world', 'Tephra'], ['factions', 'Claimants'], ['people', 'People'], ['command', 'Field command'], ['organics', 'Organics'], ['unity', 'AI Unity']];
 function installArchive() {
   const dialog = $('archive'), tabs = $('archive-tabs'), body = $('archive-body');
   const show = section => {
@@ -330,6 +333,7 @@ export function createCampaign({ launch, focus, transmit }) {
       ['Credits mined', report.you.mined, report.rival?.mined], ['Credits spent', report.you.spent, report.rival?.spent],
       ['Research completed', report.you.researched, report.rival?.researched], ['Peak army', report.you.peakArmy, report.rival?.peakArmy],
       ['Units destroyed', report.you.unitKills, report.rival?.unitKills], ['Structures destroyed', report.you.structureKills, report.rival?.structureKills],
+      ...(s.field ? [['Relays secured', report.you.relays, report.rival?.relays], ['Wrecks salvaged', report.you.salvaged, report.rival?.salvaged]] : []),
     ] : [];
     const parts = [head];
     if (rows.length) {

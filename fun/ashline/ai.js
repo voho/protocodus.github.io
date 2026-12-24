@@ -13,7 +13,7 @@ import {BUILDINGS,UNITS,RESEARCH,BUILDING_UPGRADES,alive,seen,center,distance,ce
 import {mapLayout,basePoint,hash} from './terrain.js';
 import {ABILITIES,abilityFor,useAbility} from './abilities.js';
 import {missionDirective} from './mission.js';
-import {SUPPORT,callSupport,supportStatus,supportTarget} from './field.js';
+import {SALVAGE_REACH,SUPPORT,callSupport,supportStatus,supportTarget} from './field.js';
 
 // Doctrine knobs: mix is the desired share of each combat role; raid and wave scale attack timing and size;
 // towers, walls (0 never, 1 Veteran, 2 Commander and up) and outpostTowers shape static defense; expand
@@ -1098,6 +1098,9 @@ export function thinkAI(s,team=1){
   shellingResponse(s,team,ai,v,k,ctx);
   manageWaves(s,team,ai,v,k,ctx,directive);
   for(const engineer of v.role('engineer'))if(engineer.order.type==='idle'&&!engineer.repairActive){
+    // Fresh wreckage the commander can see is worth the short trip once nobody hostile stands over it.
+    const wreck=s.field?.wrecks?.filter(w=>w.left>20&&distance(engineer,w)<16&&s.visible[team][cell(s,w.x,w.y)]&&!v.threats.some(e=>distance(center(e),w)<9)).sort((a,b)=>distance(engineer,a)-distance(engineer,b))[0];
+    if(wreck){if(distance(engineer,wreck)>SALVAGE_REACH-.5)issueOrder(s,[engineer.id],{type:'move',x:wreck.x,y:wreck.y});continue;}
     const heavy=u=>['tank','artillery'].includes(entityRole(u)),escort=v.army.find(u=>ctx.waveIds.has(u.id)&&heavy(u))||v.army.find(heavy);
     if(escort&&distance(engineer,escort)>5)issueOrder(s,[engineer.id],{type:'attackMove',x:escort.x,y:escort.y});
   }

@@ -62,6 +62,13 @@ function weatherOf(state, block) {
   return climate[0][0];
 }
 
+const PHASES = [[.41, 'Day'], [.56, 'Dusk'], [.86, 'Night'], [.96, 'Dawn'], [2, 'Day']];
+// Time of day and weather in words, such as "Night · Rain".
+export function skyLabel(state, clock) {
+  const sky = skyAt(state, clock);
+  return `${PHASES.find(([until]) => sky.day < until)[1]} · ${sky.strength > .4 ? WEATHER[sky.weather].name : 'Clear'}`;
+}
+
 // The sky at one moment: { ambient: [r, g, b], night, weather, strength, cloud, wind, flash }.
 export function skyAt(state, clock) {
   // An operation opens between morning and the last hour of daylight.

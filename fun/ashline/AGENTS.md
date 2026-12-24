@@ -114,7 +114,7 @@ The sky multiplies the finished battlefield by an ambient colour and adds lamp l
 
 ### Relays and support
 
-Relay sites are public; ownership is the player's last sighting, drawn as cobalt squares or crimson diamonds on the plinth and as hexagons on the tactical map. A relay under fog holds still. A support call by the rival may show only on ground in current vision. Ground circles use the existing languages: cyan for the player's own calls, amber for the player's strike, warm orange for a hostile one.
+Relay sites are public; ownership is the player's last sighting, drawn as cobalt squares or crimson diamonds on the plinth and as hexagons on the tactical map. A relay under fog holds still. A support call by the rival may show only on ground in current vision. Ground circles use the existing languages: cyan for the player's own calls, amber for the player's strike, warm orange for a hostile one. Salvage left in a wreck is one small amber glint, never a ring or a label, and shows only in current vision.
 
 ## Review visual changes in context
 

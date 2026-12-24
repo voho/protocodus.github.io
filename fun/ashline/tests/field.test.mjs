@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createGame, updateGame, addEntity, placementCheck, MAP_SIZES, MAP_PROFILES} from '../sim.js';
+import {createGame, updateGame, addEntity, placementCheck, hurt, MAP_SIZES, MAP_PROFILES} from '../sim.js';
 import {SUPPORT, SUPPORT_IDS, AUTHORITY_CAP, RELAY_INCOME, authorityRate, callSupport, relayGround, relaysHeld, supportStatus, supportTarget, visibleCalls} from '../field.js';
 import {encodeGame, decodeGame} from '../save.js';
 import {resolveSkirmish} from '../skirmish-setup.js';
@@ -138,4 +138,27 @@ test('skirmish modes choose their own field rules', () => {
   assert.equal(options('annihilation'), true); assert.deepEqual(options('relay'), {centre: false}); assert.deepEqual(options('lastLight'), {relays: false});
   const s = createGame('Q', 'normal', {...resolveSkirmish('Q', {mode: 'lastLight', size: 'standard'}).options, mission: 'last-light'});
   assert.equal(s.field.relays.length, 0); assert(SUPPORT_IDS.every(id => supportStatus(s, 0, id)));
+});
+
+test('engineers strip wrecks for part of their price until these burn out', () => {
+  const s = game(), r = s.field.relays[0];
+  const victims = [addEntity(s, 1, 'unit', 'unityTank', r.x, r.y), addEntity(s, 1, 'unit', 'unityRifle', r.x + 1, r.y)];
+  const killer = addEntity(s, 0, 'unit', 'tank', r.x - 3, r.y);
+  for (const v of victims) hurt(s, v, 1e5, killer);
+  updateGame(s, .05);
+  assert.equal(s.field.wrecks.length, 1, 'Infantry leaves nothing to salvage');
+  assert.equal(s.field.wrecks[0].value, 70);
+  assert.doesNotThrow(() => decodeGame(encodeGame(s)));
+  const {credits} = s.teams[0];
+  run(s, 5); assert.equal(s.teams[0].credits, credits, 'Nobody else can strip it');
+  addEntity(s, 0, 'unit', 'engineer', r.x, r.y + 2);
+  run(s, 5);
+  assert(Math.abs(s.teams[0].credits - credits - 70) < 25 && s.teams[0].credits >= credits + 70);
+  assert.equal(s.field.wrecks, undefined);
+  assert.equal(s.events.filter(e => e.kind === 'salvage' && e.team === 0 && e.amount === 70).length, 1);
+  hurt(s, addEntity(s, 1, 'unit', 'unityTank', r.x + 20 > s.width - 2 ? r.x - 20 : r.x + 20, r.y), 1e5, killer);
+  run(s, 101); assert.equal(s.field.wrecks, undefined, 'An unattended wreck burns out');
+  const plain = createGame('FIELD-1', 'normal', {...MAP_SIZES.standard, aiTeams: []});
+  hurt(plain, addEntity(plain, 1, 'unit', 'tank', 40, 40), 1e5, killer);
+  assert.equal(plain.field, undefined);
 });

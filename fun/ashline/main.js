@@ -1,5 +1,6 @@
 import { BUILDINGS, UNITS, UNIT_CAP, UNIT_CAP_PER_NEXUS, unitCapacity, deploymentStatus, deployNexus, RESEARCH, BUILDING_UPGRADES, MAP_SIZES, MAP_PROFILES, RACES, buildingRole, unitRole, teamRace, raceBuilding, raceUnit, planWallLine, buildWallLine, terrainCover, researchStatus, startResearch, cancelResearch, buildingUpgradeStatus, startBuildingUpgrade, updateGame, placeBuilding, canPlace, trainUnit, cancelTraining, setRallyPoint, issueOrder, patrolUnits, stopUnits, setUnitStance, effectiveUnitStance, powerStats, productionRate, getEntity, unitRank, unitStats, toggleRepair, sellBuilding, salvageValue } from './sim.js';
-import { SUPPORT, SUPPORT_IDS, AUTHORITY_CAP, authorityRate, callSupport, relaysHeld, supportStatus, supportTarget } from './field.js';
+import { skyLabel } from './atmosphere.js';
+import { SUPPORT, SUPPORT_IDS, AUTHORITY_CAP, authorityRate, callSupport, relaysHeld, salvageTarget, supportStatus, supportTarget } from './field.js';
 import { ABILITIES, abilityFor, abilityStatus, useAbility } from './abilities.js';
 import { DOCTRINES, doctrineOptions, randomDoctrine } from './ai.js';
 import { callsign, barkLine, rivalCommander, approachingColumn } from './character.js';
@@ -830,6 +831,7 @@ function updateHUD() {
   $('army').textContent = capacity ? `${deployed} / ${capacity}` : `${deployed}`;
   $('army').closest('.resource').title = `${deployed} deployed · ${reserved} reserved · ${nexuses} completed nexuses × ${UNIT_CAP_PER_NEXUS} slots · maximum ${UNIT_CAP}. Deploy another nexus to expand capacity.`;
   $('mission-time').textContent = minutes(game.time);
+  $('mission-sky').textContent = settings.sky ? skyLabel(game, game.time) : '';
   campaign.hud(game);
   for (const id of view.selected) if (!owned.has(id)) view.selected.delete(id);
   if (heldPromotions.size) releaseHeldPromotions();
@@ -861,7 +863,7 @@ function updateHUD() {
       const cargo = (first.cargo || 0) * (first.unloadDepotId ? Math.max(0, 1 - (first.unload || 0) / 1.2) : 1);
       detail = `${cargo < 1 ? 'Empty' : cargo >= UNITS[first.type].capacity ? 'Full' : `Cargo ${Math.ceil(cargo)} / ${UNITS[first.type].capacity}`} · ${first.unloadDepotId ? 'Unloading minerals' : first.order?.type === 'explore' ? 'Auto-exploring' : first.order?.type === 'move' ? 'Relocating · auto-harvest next' : first.harvestPhase === 'return' ? 'Returning cargo' : 'Auto-harvesting'}`;
     }
-    else detail = `${Math.ceil(first.hp)} / ${first.maxHp} integrity · ${first.order?.type === 'explore' ? `Auto-exploring${first.targetId ? ' · Engaging' : ''}` : first.order?.type === 'move' ? 'Moving' : unitRole(first) === 'constructor' ? `Ready to deploy · +${UNIT_CAP_PER_NEXUS} slots` : unitRole(first) === 'engineer' ? first.repairTargetId ? 'Repairing nearby machinery' : 'Auto-repair within 4 tiles' : first.targetId || first.order?.type === 'attack' ? 'Engaging' : first.order?.type === 'attackMove' ? 'Advancing' : first.stance === 'defend' ? 'Defending' : 'Guarding'}`;
+    else detail = `${Math.ceil(first.hp)} / ${first.maxHp} integrity · ${first.order?.type === 'explore' ? `Auto-exploring${first.targetId ? ' · Engaging' : ''}` : first.order?.type === 'move' ? 'Moving' : unitRole(first) === 'constructor' ? `Ready to deploy · +${UNIT_CAP_PER_NEXUS} slots` : unitRole(first) === 'engineer' ? first.repairTargetId ? 'Repairing nearby machinery' : salvageTarget(game, first) ? 'Salvaging a wreck' : 'Repairs and salvages within 4 tiles' : first.targetId || first.order?.type === 'attack' ? 'Engaging' : first.order?.type === 'attackMove' ? 'Advancing' : first.stance === 'defend' ? 'Defending' : 'Guarding'}`;
     if (producers.length) detail += first.rally ? ` · Rally ${Math.floor(first.rally.x)}:${Math.floor(first.rally.y)}` : ' · Set rally with R or right click';
   }
   if (selection.length === 1 && first.kind === 'unit' && terrainCover(game, first) > 0) detail += ' · 15% crater cover';

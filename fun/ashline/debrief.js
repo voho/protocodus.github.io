@@ -18,6 +18,7 @@ export const COMMANDER_GOALS = [
   { id: 'payroll', label: 'Deliver 2,000 credits of shards', stat: 'mined', target: 2000 },
   { id: 'company', label: 'Field 15 armed units at once', stat: 'peakArmy', target: 15 },
   { id: 'study', label: 'Complete two research projects', stat: 'researched', target: 2 },
+  { id: 'signals', label: 'Secure four relays', stat: 'relays', target: 4 },
   { id: 'blooded', label: 'Destroy 25 hostile units', stat: 'unitKills', target: 25 },
   { id: 'demolition', label: 'Destroy 8 hostile structures', stat: 'structureKills', target: 8 },
   { id: 'industry', label: 'Deliver 12,000 credits of shards', stat: 'mined', target: 12000 },
@@ -36,7 +37,7 @@ export function commanderGoals(s) {
   if (!own) return null;
   // A kill made out of sight is confirmed only when the operation ends (as in confirmedKills).
   if (s.status === 'playing') { own.unitKills -= own.unseenUnitKills; own.structureKills -= own.unseenStructureKills; }
-  return COMMANDER_GOALS.map(goal => ({ ...goal, progress: Math.min(goal.target, own[goal.stat]), done: own[goal.stat] >= goal.target }));
+  return COMMANDER_GOALS.filter(goal => goal.stat !== 'relays' || s.field?.relays.length).map(goal => ({ ...goal, progress: Math.min(goal.target, own[goal.stat]), done: own[goal.stat] >= goal.target }));
 }
 
 export const missionTime = s => Math.max(0, s.time - (s.mission?.startedAt ?? 0));

@@ -11,7 +11,7 @@ import { UNITS, BUILDINGS, RESEARCH, armorMultiplier, unitRole, buildingRole, re
 // hear a line kept out of the log, as the tracker's objective news has no live region of its own.
 // Routes carry no sound: soundscape.js gives every event its one cue, so the log never doubles it.
 const ROUTES = {
-  opening: { tone: 'info' }, delivery: { toast: false }, explored: { tone: 'info' },
+  opening: { tone: 'info' }, delivery: { toast: false }, salvage: { toast: false }, explored: { tone: 'info' },
   researchStarted: { toast: false }, researchComplete: { tone: 'success' },
   upgradeStarted: { toast: false }, upgradeComplete: { tone: 'success' },
   placed: { toast: false }, online: { tone: 'success' }, deployed: { toast: false },

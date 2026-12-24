@@ -8,7 +8,7 @@ import { ABILITIES } from './abilities.js';
 import { missionDefinition } from './mission.js';
 import { witnessedKill } from './hud-data.js';
 import { defenseMuzzle } from './defense-sprites.js';
-import { drawRelays, drawSupport, drawLance, drawRelayMarks, drawCallMarks } from './field-view.js';
+import { drawRelays, drawSalvage, drawSupport, drawLance, drawRelayMarks, drawCallMarks } from './field-view.js';
 import { Atmosphere } from './atmosphere.js';
 
 const TILE = 32;
@@ -1449,6 +1449,12 @@ export class Renderer {
         size: (structure || vehicle ? 1.6 : 1.1) + noise(j, 9, this.seed) * 1.6,
         color: body ? j % 3 ? '#2b2c2c' : body.team === 1 ? '#8f3b40' : '#9aa3a2' : j % 2 ? '#4c463d' : '#2d2b28' });
     }
+    const fires = structure ? Math.round(body.size * built) : vehicle ? 1 : 0, gate = Math.floor(fx.y) * state.width + Math.floor(fx.x);
+    for (let j = 0; j < fires; j++) {
+      const spread = structure ? body.size * TILE * .55 : 0;
+      this.addParticle({ kind: 'burn', born: born + .12 + j * .2, life: (structure ? 20 : 11) + noise(j, 11, seed) * 7, x: x + (noise(j, 12, seed) - .5) * spread, y: y + (noise(j, 13, seed) - .5) * spread + 3,
+        size: structure ? 1.25 : .9, seed: noise(j, 14, seed), gate });
+    }
     if (!structure) return body;
     const half = body.size * TILE / 2, bursts = Math.round((2 + body.size) * built);
     for (let j = 0; j < bursts; j++) {
@@ -1538,6 +1544,8 @@ export class Renderer {
         this.addParticle({ kind: 'patch', born: event.time, life: 1, x: event.x * TILE, y: event.y * TILE, r: (ABILITIES.engineer.reach || 4) * TILE });
       } else if (event.kind === 'promotion' && (!visible || witnessedKill(state, event, events[i + 1]))) {
         this.addParticle({ kind: 'promote', born: event.time, life: 1.3, x: event.x * TILE, y: event.y * TILE, rank: event.rank || 1 });
+      } else if (event.kind === 'salvage' && event.team === 0) {
+        this.addParticle({ kind: 'credit', born: event.time, life: 1.8, x: event.x * TILE, y: event.y * TILE, text: `+${event.amount}` });
       }
     }
     this.eventCount = events.length; this.lastEvent = events.at(-1) ?? null;
@@ -1584,6 +1592,25 @@ export class Renderer {
           ctx.globalAlpha = Math.sin(Math.min(1, k * 1.4) * Math.PI) * .9;
           rect(ctx, x - s, y - .5, s * 2, 1, '#ffe3a8'); rect(ctx, x - .5, y - s, 1, s * 2, '#ffe3a8');
         }
+      } else if (p.kind === 'burn') {
+        // A wreck burns down over its life: licking flames, a leaning smoke trail and the light they throw.
+        const heat = Math.min(1, age * 2) * (1 - k) ** .7, alpha = ctx.globalAlpha;
+        for (let j = 0; j < 6; j++) {
+          const t = (clock * .3 + j / 6 + p.seed) % 1, r = (5 + t * 15) * p.size;
+          ctx.globalAlpha = Math.sin(t * Math.PI) * (.25 + heat * .6);
+          stamp(ctx, radialSprite(DARK_SMOKE), p.x + t * t * 22 + Math.sin(clock + j * 2) * 2, p.y - 6 - t * 46 * p.size, r, r);
+        }
+        for (let j = 0; j < 8; j++) {
+          const t = (clock * 1.5 + j / 8 + p.seed) % 1, side = (noise(j, 3, p.seed * 90) - .5) * 17 * p.size;
+          ctx.globalAlpha = (1 - t) * .95 * heat;
+          stamp(ctx, radialSprite(FLAME), p.x + side + Math.sin(clock * 9 + j) * .9, p.y - t * 15 * p.size, 4.4 * p.size * (1 - t * .45), 7 * p.size * (1 - t * .35) * (.5 + heat * .5));
+        }
+        ctx.globalAlpha = alpha;
+        if (heat > .05) this.atmosphere.add(p.x, p.y - 4, 74 * p.size, LIGHT.fire, heat * (.5 + Math.sin(clock * 17 + p.seed * 30) * .12), false);
+      } else if (p.kind === 'credit') {
+        ctx.globalAlpha = Math.min(1, (1 - k) * 2.5);
+        ctx.font = 'bold 11px monospace'; ctx.textAlign = 'center'; ctx.fillStyle = '#0d1820';
+        ctx.fillText(p.text, p.x + .8, p.y - 14 - k * 20 + .8); ctx.fillStyle = '#ffd591'; ctx.fillText(p.text, p.x, p.y - 14 - k * 20);
       } else if (p.kind === 'promote') {
         // Gold chevrons rise once over a promoted unit the player can see.
         const y = p.y - 18 - k * 14;
@@ -2226,6 +2253,7 @@ export class Renderer {
           tx * TILE + Math.cos(angle) * r, ty * TILE - 3 + Math.sin(angle) * r, '#ffdda888', .7);
       }
     }
+    if (state.field) drawSalvage(ctx, state, clock, visibleUnits, seenAt, inView, sky);
     this.drawParticles(ctx, clock, visible, x0, y0, x1, y1);
     const effects = this.landed.length ? (state.effects || []).concat(this.landed) : state.effects || [];
     const nearX0 = x0 - EFFECT_REACH, nearY0 = y0 - EFFECT_REACH, nearX1 = x1 + EFFECT_REACH, nearY1 = y1 + EFFECT_REACH;

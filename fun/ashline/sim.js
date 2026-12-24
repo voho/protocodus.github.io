@@ -7,7 +7,7 @@ import {MAP_SIZES,MAP_PROFILES,DEFAULT_MAP_SIZE,mapLayout,basePoint,hash,generat
 import {ENVIRONMENTS} from './environments.js';
 import {newAI,aiState,thinkAI,teamPace} from './ai.js';
 import {missionDefinition,missionSettings,createMissionState,updateMission,settleMission,missionAllows,noteDelivery,noteTrained,missionDeployment,noteTagLost} from './mission.js';
-import {createField,updateField,relaySight,relayGround,creditKill,RELAY_SIGHT} from './field.js';
+import {createField,updateField,relaySight,relayGround,creditKill,leaveWreck,RELAY_SIGHT} from './field.js';
 import {ABILITIES,abilitySpeed,abilityRange,abilityDamageTaken,endHeldAbility} from './abilities.js';
 export {MAP_SIZES,MAP_PROFILES,DEFAULT_MAP_SIZE,mapLayout};
 export const UNIT_CAP=2000;
@@ -264,12 +264,12 @@ export function setUnitStance(s,ids,stance){
 export function random(s){let x=s.rng|0;x^=x<<13;x^=x>>>17;x^=x<<5;s.rng=x>>>0;return s.rng/4294967296;}
 // Event kinds are stable identifiers; text stays player-facing copy. x/y and entity details only ever
 // describe the event team's own entities (or static mission points), so a log entry cannot leak fog.
-export const EVENT_KINDS=['opening','power','researchStarted','researchComplete','upgradeStarted','upgradeComplete','placed','online','deployed','walls','sold','delivery','explored','underAttack','promotion','unitLost','structureLost','haulersLost','victory','defeat','ready','bayBlocked','objective','objectiveFailed','dialogue','wave','mission','ability','trainingCancelled','relay','relayLost','support','incoming'];
+export const EVENT_KINDS=['opening','power','researchStarted','researchComplete','upgradeStarted','upgradeComplete','placed','online','deployed','walls','sold','delivery','explored','underAttack','promotion','unitLost','structureLost','haulersLost','victory','defeat','ready','bayBlocked','objective','objectiveFailed','dialogue','wave','mission','ability','trainingCancelled','relay','relayLost','support','incoming','salvage'];
 export function event(s,text,team=0,extra){s.events.push({text,team,time:s.time,...extra});}
 const subject=e=>{const c=center(e);return{entityId:e.id,role:entityRole(e),x:c.x,y:c.y};};
 // Match statistics are optional (older saves lack them); only mission objectives and the interface read them.
 // The unseen kill counts are the part of the kill counts that the killing team did not see happen.
-export const TEAM_STATS=['trained','lost','built','structuresLost','unitKills','structureKills','mined','spent','damageDealt','damageTaken','peakArmy','researched','unseenUnitKills','unseenStructureKills'];
+export const TEAM_STATS=['trained','lost','built','structuresLost','unitKills','structureKills','mined','spent','damageDealt','damageTaken','peakArmy','researched','unseenUnitKills','unseenStructureKills','relays','salvaged'];
 export function tally(s,team,key,amount=1){const stats=s.teams[team]?.stats;if(stats)stats[key]=Math.max(0,(stats[key]??0)+amount);}
 // The kills a team has confirmed. A kill out of its sight (splash, a barrage on remembered ground) is confirmed
 // only when the operation ends, so no counter shown or acted on during play reports a death under fog.
@@ -1436,7 +1436,7 @@ export function hurt(s,target,amount,attacker){
   if(target.team===0&&!engaging&&s.time-(s.alertAt??-99)>8){s.alertAt=s.time;event(s,`${definition(target).name} under attack`,0,{kind:'underAttack',...subject(target)});}
   if(target.hp<=0){
     if(s.mission&&target.tag)noteTagLost(s,target);
-    s.teams[attacker.team].kills++;creditKill(s,attacker.team,target);
+    s.teams[attacker.team].kills++;creditKill(s,attacker.team,target);leaveWreck(s,target);
     const structure=target.kind==='building',unseen=!seen(s,attacker.team,target);tally(s,attacker.team,structure?'structureKills':'unitKills');tally(s,target.team,structure?'structuresLost':'lost');
     if(unseen)tally(s,attacker.team,structure?'unseenStructureKills':'unseenUnitKills');
     // Walls count toward team kills, but a cheap unarmed barrier never earns a unit its rank.

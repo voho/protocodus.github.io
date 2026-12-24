@@ -97,7 +97,7 @@ Each completed nexus adds **200 unit slots**, up to **2,000 units per side**, in
 
 ## Day, night and weather
 
-Every sector has its own clock. A day lasts twelve minutes of game time and an operation always opens in daylight; dusk, night and dawn follow, and lamps, headlights, muzzle flashes, burning machines, shards and explosions then light the ground around them. Base lamps fall with the power grid. Each environment draws its own weather in 80-second fronts: ashfall and squalls, rain and thunderstorms, dust and sandstorms, or snow and blizzards. Night never falls below about half brightness and weather never changes a rule: vision, speed and damage stay the same. Rain, wind and thunder are heard with the picture. **Night & weather** in the pause menu's settings turns all of it off, and `prefers-reduced-motion` removes the moving parts.
+Every sector has its own clock. A day lasts twelve minutes of game time and an operation always opens in daylight; dusk, night and dawn follow, and lamps, headlights, muzzle flashes, burning machines, shards and explosions then light the ground around them. Base lamps fall with the power grid. The clock in the top bar names the time of day and the weather. Each environment draws its own weather in 80-second fronts: ashfall and squalls, rain and thunderstorms, dust and sandstorms, or snow and blizzards. Night never falls below about half brightness and weather never changes a rule: vision, speed and damage stay the same. Rain, wind and thunder are heard with the picture. **Night & weather** in the pause menu's settings turns all of it off, and `prefers-reduced-motion` removes the moving parts.
 
 ## Field command
 
@@ -113,6 +113,8 @@ Authority pays for four support calls, on the panel above the tactical map:
 | N | Orbital lance / Arc verdict | 80 | 120 s | Strikes explored ground after 4 s: 520 damage at the centre, half at 3.5 tiles, enemies only |
 
 A strike or drop on ground the other side is watching shows them its circle and countdown, so units can clear out. The rival commander plays by the same rules: it sends small details to relays it does not know to be its own, and spends authority only on what it sees or remembers (a Cadet commander never calls the lance). **Relay control** keeps its lit central relay and adds the outer ones; **Last Light** has support but no relays. Campaign operations keep their authored rules without field command.
+
+Destroyed vehicles and structures (not infantry or walls) also leave **wrecks** holding a quarter of their price, up to 250 credits, for 100 seconds. A field engineer within four tiles strips the nearest one at 22 credits a second whenever nothing beside it needs repair, whoever owned it. A small amber glint marks what is left, on ground you can see; rival engineers go after wrecks too.
 
 ## Campaign, modes and records
 

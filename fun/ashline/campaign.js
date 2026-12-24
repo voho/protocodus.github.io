@@ -486,6 +486,12 @@ export const MISSIONS={
 // Field archive: the world, its claimants and one line for every unit and structure. Names and statistics
 // come from the simulation tables; these lines add the frontier's side of the story.
 export const ARCHIVE={
+  command:(income,reach)=>[
+    {title:'Relays',text:`Survey masts older than either claim. Armed units beside one take it over; it then lights the ground, pays ${income} credits a second and carries command traffic. Rivals beside it freeze the capture, and an empty relay settles back to its holder.`},
+    {title:'Command authority',text:'The bandwidth to call on orbit. It trickles in on its own, faster with each relay held, and rises with every enemy destroyed. Skirmishes only: the campaign runs on your own forces.'},
+    {title:'Salvage',text:`A destroyed vehicle or structure leaves a quarter of its price in the wreck for a while. Any engineer within ${reach} tiles strips it for credits once nothing nearby needs repair, whoever owned it.`},
+    {title:'Day, night and weather',text:'Tephra turns in twelve minutes. Lamps, headlights and gunfire carry the night, and every environment has its own fronts. None of it changes sight or fire: the ground you see is the ground you hold.'},
+  ],
   world:[
     {title:'Tephra',text:'A frontier world at the edge of Charter space. Its forests died in the Burn, and its ash plains cover the richest shard veins ever surveyed.'},
     {title:'The Burn',text:'A cascade of rift eruptions that ran for eleven years. It left the deadwood, ash plains, craters and basalt dikes, and it cracked open the shard veins.'},

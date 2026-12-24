@@ -1,7 +1,7 @@
 // Drawing for field command: relay pads and masts, support calls and their tactical map marks. Everything
 // reads the player's own knowledge: relay sites are public, ownership is what the player last saw, and
 // another side's call shows only on ground in current vision.
-import { SUPPORT, RELAY_RADIUS, visibleCalls } from './field.js';
+import { SUPPORT, RELAY_RADIUS, salvageTarget, visibleCalls } from './field.js';
 
 const TILE = 32, FULL = Math.PI * 2;
 const OWNER = ['#2d7cf2', '#d8344c'], GLOW = ['#9fc6ff', '#ffb1b9'], NEUTRAL = '#97acb1';
@@ -85,6 +85,31 @@ export function drawRelays(ctx, state, clock, visible, explored, sky, inView) {
     drawMast(ctx, x, y, owner, live ? clock : 0);
     if (live) sky.add(x, y - 10, owner === null ? 60 : 130, LAMP[owner ?? 2], owner === null ? .3 : .7);
   }
+}
+
+// Salvage left in wrecks, on ground in current vision only: a slow amber glint, and cutting sparks with a
+// stream of scrap while an engineer works on one.
+export function drawSalvage(ctx, state, clock, units, seenAt, inView, sky) {
+  for (const w of state.field?.wrecks ?? []) {
+    if (!inView(w) || !seenAt(w.x, w.y)) continue;
+    const x = w.x * TILE, y = w.y * TILE, beat = Math.max(0, Math.sin(clock * 1.9 + w.x * 7)) ** 6, s = 2 + beat * 4;
+    ctx.globalAlpha = Math.min(1, (w.until - clock) / 8) * (.35 + beat * .65); ctx.fillStyle = '#ffd591';
+    ctx.fillRect(x - s, y - 5.5, s * 2, 1); ctx.fillRect(x - .5, y - 5 - s, 1, s * 2);
+  }
+  for (const u of units) {
+    const w = salvageTarget(state, u);
+    if (!w || !seenAt(w.x, w.y)) continue;
+    const x = w.x * TILE, y = w.y * TILE, dx = u.x * TILE - x, dy = u.y * TILE - 4 - y, flash = .5 + Math.sin(clock * 31 + u.id) * .5;
+    ctx.fillStyle = '#edc58b';
+    for (let i = 0; i < 6; i++) {
+      const t = (clock * .9 + i / 6) % 1;
+      ctx.globalAlpha = Math.sin(t * Math.PI); ctx.fillRect(x + dx * t - 1.2, y + dy * t - Math.sin(t * Math.PI) * 11 - 1.2, 2.4, 2.4);
+    }
+    ctx.globalAlpha = .5 + flash * .5; ctx.strokeStyle = '#fff0c9'; ctx.lineWidth = .8; ctx.beginPath();
+    for (let i = 0; i < 5; i++) { const a = i * 1.9 + Math.floor(clock * 14) * .7, r = 3 + flash * 7; ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r * .8); }
+    ctx.stroke(); sky.add(x, y, 46, [150, 200, 255], .3 + flash * .4, false);
+  }
+  ctx.globalAlpha = 1;
 }
 
 // Screen layer above fog: warnings, zones and labels stay crisp at every zoom.
