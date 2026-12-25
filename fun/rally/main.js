@@ -806,7 +806,7 @@ function start(practice = null) {
   activeLoad = controller;
   const prior = previousLoad;
   showLoading();
-  sound.prepare(car.id).catch(() => {});
+  sound.prepare().catch(() => {});
   function onProgress(fraction, phase) {
     if (signal.aborted) return;
     fraction = Math.max($('load-progress').value, Math.min(1, fraction));

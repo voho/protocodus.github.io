@@ -1,0 +1,267 @@
+// The sound of an engine, computed on the audio thread from the gas inside it.
+// Every cylinder lets its pressure out through a valve into its own header
+// pipe. The pulses meet in the collector, pass the turbine and leave through
+// the tailpipe, and the echoes between the pipe ends give each car its voice.
+// Nothing here is a loop: no two strokes burn alike. The filters are set for
+// 48 kHz, the rate that audio.js opens.
+const SPEED = 540; // of sound in hot exhaust gas, m/s
+const TAU = 2 * Math.PI;
+
+// `fire` is when each cylinder fires, as a share of two crank turns, and
+// `header` the length of its pipe in metres, in the same order. The pipes from
+// the turbine back, and what they let through, were fitted to the spectrum of
+// recordings of the real cars.
+const ENGINES = {
+  // Both cylinders of one bank fire in a row, and the pipes of the other bank
+  // cross under the block: the boxer's offbeat rumble.
+  subaru: {
+    fire: [0, 0.25, 0.5, 0.75], header: [0.42, 0.5, 1.12, 1.24], charge: [1, 0.95, 0.9, 0.97],
+    turbine: 0.85, churn: 1.1, downpipe: 2.69, box: 0.55, wool: 0.92, tail: 0.34, jet: 3.3, volume: 0.72,
+    plenum: 118, block: [780, 1240, 1980, 3150], teeth: [13, 17, 21, 24, 27], afterburn: 1,
+  },
+  lancia: {
+    fire: [0, 0.25, 0.5, 0.75], header: [0.31, 0.24, 0.36, 0.27], charge: [1, 0.93, 1.04, 0.96],
+    turbine: 0.4, churn: 1.1, downpipe: 1.39, box: 0.32, wool: 0.92, tail: 0.34, jet: 2, volume: 0.9,
+    plenum: 142, block: [920, 1430, 2350, 3700], teeth: [12, 16, 19, 23, 26], afterburn: 1.2,
+  },
+  // Five cylinders fire 144 degrees apart, so the pulses never line up with the crank.
+  audi: {
+    fire: [0, 0.2, 0.4, 0.6, 0.8], header: [0.45, 0.6, 0.52, 0.7, 0.48], charge: [1, 0.94, 1.05, 0.9, 1.02],
+    turbine: 0.4, churn: 1.2, downpipe: 1.72, box: 0.25, wool: 0.43, tail: 0.31, jet: 2.8, volume: 1.05,
+    plenum: 131, block: [860, 1350, 2150, 3400], teeth: [12, 17, 20, 25, 29], afterburn: 1.8,
+  },
+};
+
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const ramp = (v, from, to) => clamp((v - from) / (to - from), 0, 1);
+// Share of the critical flow that a pressure ratio drives through an opening.
+const throttled = (ratio) => (ratio < 0.5 ? 1 : 2 * Math.sqrt(Math.max(0, ratio * (1 - ratio))));
+
+// Of the gap to a new value, what a filter closes in one sample.
+const share = (cutoff) => 1 - Math.exp((-TAU * cutoff) / sampleRate);
+
+// Two waves that pass each other in a pipe. `out` and `back` are what arrives
+// at the far and at the near end; the walls take a little off the top.
+class Pipe {
+  constructor(metres, loss, cutoff) {
+    this.size = Math.max(2, Math.round((metres / SPEED) * sampleRate));
+    this.away = new Float32Array(this.size);
+    this.home = new Float32Array(this.size);
+    this.at = 0;
+    this.loss = loss;
+    this.soft = share(cutoff);
+    this.out = this.back = 0;
+  }
+  read() {
+    this.out += this.soft * (this.away[this.at] * this.loss - this.out);
+    this.back += this.soft * (this.home[this.at] * this.loss - this.back);
+  }
+  write(away, home) {
+    this.away[this.at] = away;
+    this.home[this.at] = home;
+    if (++this.at === this.size) this.at = 0;
+  }
+}
+
+// A resonance, as loud as what strikes it.
+class Mode {
+  constructor(frequency, seconds) {
+    const r = Math.exp(-1 / (seconds * sampleRate));
+    this.a = 2 * r * Math.cos((TAU * frequency) / sampleRate);
+    this.b = -r * r;
+    this.gain = Math.sin((TAU * frequency) / sampleRate);
+    this.y = this.z = 0;
+  }
+  run(x) {
+    const y = this.gain * x + this.a * this.y + this.b * this.z;
+    this.z = this.y;
+    return (this.y = y);
+  }
+}
+
+class EngineVoice extends AudioWorkletProcessor {
+  static get parameterDescriptors() {
+    const k = (name, defaultValue, minValue, maxValue) => ({ name, defaultValue, minValue, maxValue, automationRate: 'k-rate' });
+    return [k('rpm', 980, 200, 14000), k('load', 0, 0, 1), k('boost', 0, 0, 1), k('bang', 0, 0, 1), k('speed', 0, 0, 120), k('gear', 0, 0, 5)];
+  }
+
+  constructor({ processorOptions }) {
+    super();
+    this.seed = 48271;
+    this.build(processorOptions.car);
+    this.port.onmessage = ({ data }) => this.build(data);
+  }
+
+  build(car) {
+    const spec = (this.spec = ENGINES[car]);
+    this.cylinders = spec.fire.map((fire, i) => ({
+      phase: 1 - fire, charge: spec.charge[i], pipe: new Pipe(spec.header[i], 0.985, 9000), pressure: 1, valve: 0, burn: 1,
+    }));
+    this.collector = new Pipe(0.22, 0.98, 8000);
+    this.downpipe = new Pipe(spec.downpipe, 0.93, 5200);
+    this.box = new Pipe(spec.box, spec.wool, 7000);
+    this.tail = new Pipe(spec.tail, 0.97, 9000);
+    this.block = spec.block.map((f, i) => new Mode(f, 0.0016 - i * 0.0003));
+    this.plenum = [new Mode(spec.plenum, 0.008), new Mode(spec.plenum * 3.4, 0.003)];
+    this.soft = share(12000);
+    this.near = share(45);
+    this.far = share(8000);
+    this.swing = this.drift = this.bang = this.flame = this.flash = this.fuel = 0;
+    this.swirl = this.eddy = this.turbine = this.mouth = this.exit = this.hiss = this.hissLow = this.air = 0;
+    this.breath = this.clatter = this.shake = this.input = this.wheel = this.shaft = this.rush = this.rushLow = 0;
+    this.fade = 0.0016;
+    this.loud = 1e-6;
+  }
+
+  noise() {
+    this.seed = (Math.imul(this.seed, 1664525) + 1013904223) | 0;
+    return this.seed / 2147483648;
+  }
+
+  process(_, outputs, parameters) {
+    const [exhaust, bay] = outputs.map((o) => o[0]);
+    const { spec, cylinders, collector, downpipe, box, tail } = this;
+    const [rpm, load, boost, bang, speed, gear] = ['rpm', 'load', 'boost', 'bang', 'speed', 'gear'].map((name) => parameters[name][0]);
+    const n = cylinders.length, dt = 1 / sampleRate, span = exhaust.length * dt;
+    const idle = 1 - ramp(rpm, 1150, 1900), overrun = (1 - ramp(load, 0.04, 0.2)) * ramp(rpm, 2300, 3000);
+    // A cylinder on a closed throttle holds less than the outside air, and draws the pipe's gas back in.
+    const rest = 0.66 + 0.42 * idle, push = load * (1.5 + 2.9 * boost) + 0.22 * idle;
+    const uneven = 0.05 + 0.05 * idle + 0.03 * (1 - load);
+    // Fuel that wets the ports under power keeps popping for a second or two after a lift.
+    this.fuel += (load - this.fuel) * span * (load > this.fuel ? 4 : 0.7);
+    // Metal parts strike and rattle for a millisecond or two.
+    const settle = 1 - dt / 0.0014;
+    const tap = 0.2 + 0.2 * ramp(rpm, 800, 7000);
+    const burble = 1.6 * overrun * this.fuel;
+    const pops = 0.05 * spec.afterburn * overrun * this.fuel;
+    if (bang > 0 && !this.bang) this.flame = 0.16 * bang;
+    this.bang = bang;
+    this.drift += 0.002 * this.noise() - 0.02 * this.drift;
+
+    // What turns with the road and the turbine.
+    const whistle = 900 + 1500 * boost + 0.07 * rpm;
+    const pinion = (speed / (TAU * 0.315)) * 4.1, tooth = gear > 0 ? spec.teeth[gear - 1] : 15;
+    // Reverse is the loud one.
+    const torque = ramp(speed, 0.5, 14) * (0.3 + 0.7 * Math.max(load, 0.5 * overrun)) * (gear > 0 ? 1 : 2.5);
+    const spool = boost * (0.35 + 0.65 * load);
+    // An ear, or a microphone, evens out most of the distance between idle and full power.
+    const level = spec.volume / (this.loud + 1e-7) ** 0.35;
+
+    for (let s = 0; s < exhaust.length; s++) {
+      const turn = (rpm / 120) * dt * (1 + this.swing + this.drift);
+      this.swing *= 1 - 14 * dt;
+      const white = this.noise();
+      collector.read(); downpipe.read(); box.read(); tail.read();
+
+      let arriving = 0, knock = 0, slam = 0, breath = 0;
+      for (let c = 0; c < n; c++) {
+        const cylinder = cylinders[c], pipe = cylinder.pipe;
+        pipe.read();
+        const before = cylinder.phase;
+        let phase = before + turn;
+        if (phase >= 1) {
+          // Fires. Each charge burns a little differently, and an idling engine nearly misses some.
+          phase -= 1;
+          const luck = this.noise() + this.noise() + this.noise();
+          cylinder.burn = Math.max(0.1, 1 + uneven * luck);
+          if (idle > 0.5 && this.noise() > 0.93) cylinder.burn *= 0.6;
+          this.swing += (cylinder.burn - 1) * (0.003 + 0.012 * idle);
+          knock += (0.12 + 0.88 * load) * cylinder.burn;
+        }
+        cylinder.phase = phase;
+        let flow = 0;
+        if (phase > 0.19 && phase < 0.53) {
+          if (before <= 0.19) {
+            cylinder.pressure = rest + push * cylinder.burn * cylinder.charge + burble * Math.max(0, this.noise()) ** 2;
+            if (Math.abs(this.noise()) < pops) this.flame = 0.02 + 0.07 * this.noise() ** 2;
+          }
+          const lift = Math.sin((Math.PI * (phase - 0.19)) / 0.34) ** 2;
+          // Volume above the piston, and how fast the piston changes it.
+          const angle = 2 * TAU * phase, volume = 0.13 + 0.5 * (1 - Math.cos(angle));
+          const squeeze = Math.sin(angle) * TAU * turn;
+          const inside = Math.max(0.1, cylinder.pressure * (1 - (1.33 * squeeze) / volume));
+          const outside = Math.max(0.1, 1 + cylinder.valve);
+          const high = Math.max(inside, outside), gap = Math.max(0.002, Math.abs(inside - outside));
+          const opening = (lift * high * throttled(1 - gap / high)) / gap;
+          // Solved together with the pressures that the flow itself changes, or the valve would buzz.
+          const drain = (1.33 * 5200 * dt) / volume;
+          flow = (opening * (inside - 1 - 1.94 * pipe.back)) / (1 + opening * (0.32 + drain));
+          cylinder.pressure = inside - drain * flow;
+          // The jet past a barely open valve is rough.
+          flow *= 1 + 0.5 * white * (1 - lift);
+        } else if (before < 0.53 && phase >= 0.53) knock += 1.15 * tap;
+        if (phase > 0.47 && phase < 0.8) {
+          const lift = Math.sin((Math.PI * (phase - 0.47)) / 0.33);
+          breath += lift * lift;
+        } else if (before < 0.8 && phase >= 0.8) {
+          // The column of air runs into the closed valve.
+          knock += tap;
+          slam += 1 + 0.6 * this.noise();
+        }
+        const away = pipe.back * 0.94 + 0.32 * flow;
+        cylinder.valve = away + pipe.back;
+        cylinder.away = away;
+        arriving += pipe.out;
+      }
+
+      // Unburnt fuel lights up in the hot collector.
+      if (this.flame > 0) {
+        this.flash += this.flame;
+        this.fade = 0.0011 + 0.0009 * (1 + this.noise());
+        this.flame = 0;
+      }
+      this.flash *= 1 - dt / this.fade;
+      const burst = this.flash * (1 + 0.8 * white);
+
+      const joint = (2 * (arriving + 1.8 * collector.back)) / (n + 1.8) + burst;
+      for (let c = 0; c < n; c++) cylinders[c].pipe.write(cylinders[c].away, joint - cylinders[c].pipe.out);
+      // The turbine lets part of each pulse through and rounds it off.
+      this.swirl += 0.07 * (white - this.swirl);
+      this.eddy += 0.012 * (this.swirl - this.eddy);
+      this.turbine += this.soft * (collector.out * (1 + spec.churn * (this.swirl - this.eddy)) - this.turbine);
+      const through = spec.turbine * this.turbine + (1 - spec.turbine) * downpipe.back;
+      collector.write(joint - collector.back, (1 - spec.turbine) * collector.out + 0.4 * downpipe.back);
+      // Silencer: a wider chamber between two pipes.
+      const inlet = (2 * (downpipe.out + 3 * box.back)) / 4, outlet = (2 * (3 * box.out + tail.back)) / 4;
+      downpipe.write(through, inlet - downpipe.out);
+      box.write(inlet - box.back, outlet - box.out);
+      // The open end throws most of the bass back up the pipe.
+      this.mouth += 0.24 * (tail.out - this.mouth);
+      const echo = -0.88 * this.mouth, stream = tail.out - echo;
+      tail.write(outlet - tail.back, echo);
+
+      // What leaves is heard as the change of flow, with the hiss of the jet on top.
+      this.exit += this.near * (stream - this.exit);
+      const jet = (stream * stream + 0.03 * Math.abs(stream)) * white;
+      this.hiss += 0.42 * (jet - this.hiss);
+      this.hissLow += 0.05 * (this.hiss - this.hissLow);
+      this.air += this.far * (stream - this.exit + spec.jet * (this.hiss - this.hissLow) - this.air);
+      this.loud += (this.air * this.air - this.loud) * dt * 5;
+      exhaust[s] = level * this.air;
+
+      this.breath += 0.3 * (white * breath - this.breath);
+      const gulp = (0.1 + 0.9 * load) * (2.4 * this.breath + 9 * slam);
+      let mechanical = 0;
+      this.clatter = this.clatter * settle + knock;
+      const strike = (this.clatter + 0.03) * white;
+      for (const mode of this.block) mechanical += mode.run(strike);
+      // The teeth of the chosen gear and of the final drive. Gears never run
+      // quite true, so the note shivers, and swells once a turn.
+      this.input = (this.input + (rpm / 60) * dt) % 1;
+      this.wheel = (this.wheel + pinion * dt) % 1;
+      this.shake += 0.012 * (white - this.shake);
+      const shiver = 14 * this.shake, mesh = TAU * tooth * this.input + shiver, crown = TAU * 9 * this.wheel + 0.7 * shiver;
+      const whine = torque * ((0.8 + 0.4 * Math.sin(TAU * this.input) + 0.7 * shiver) * (Math.sin(mesh) + 0.35 * Math.sin(2 * mesh + 1))
+        + (0.9 + 0.5 * Math.sin(TAU * this.wheel) - 0.7 * shiver) * (Math.sin(crown) + 0.5 * Math.sin(2 * crown + 0.4) + 0.25 * Math.sin(3 * crown)));
+      // The compressor, chopped by the gulps of the cylinders.
+      this.shaft = (this.shaft + whistle * dt) % 1;
+      this.rush += 0.3 * (white - this.rush);
+      this.rushLow += 0.1 * (this.rush - this.rushLow);
+      const turbo = spool * (0.6 + 0.4 * breath) * (0.5 * boost * Math.sin(TAU * this.shaft + shiver) + 1.6 * (this.rush - this.rushLow));
+      bay[s] = 0.007 * (this.plenum[0].run(gulp) + 0.6 * this.plenum[1].run(gulp)) + 0.022 * mechanical + 0.06 * whine + 0.1 * turbo;
+    }
+    return true;
+  }
+}
+
+registerProcessor('engine-voice', EngineVoice);
