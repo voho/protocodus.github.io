@@ -1,7 +1,7 @@
 import { STAGES, createRouteLayout } from './route.js';
 import { CARS, paint } from './garage.js';
 import { createAudio } from './audio.js';
-import { driveRoute, stageTime } from './run.js';
+import { driveRoute, noteWords, readNotes, stageTime } from './run.js';
 import { makeRouteMap } from './map.js';
 import { measureDisplayCadence, nextPaint } from './loading.js';
 import { CONDITIONS, conditionById } from './conditions.js';
@@ -806,7 +806,7 @@ function start(practice = null) {
   activeLoad = controller;
   const prior = previousLoad;
   showLoading();
-  sound.prepare().catch(() => {});
+  sound.prepare({ rain: condition.rain, night: condition.id === 'night', calls: readNotes(route).map(noteWords) }).catch(() => {});
   function onProgress(fraction, phase) {
     if (signal.aborted) return;
     fraction = Math.max($('load-progress').value, Math.min(1, fraction));

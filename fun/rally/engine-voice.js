@@ -107,7 +107,8 @@ class EngineVoice extends AudioWorkletProcessor {
     this.near = share(45);
     this.far = share(8000);
     this.swing = this.drift = this.bang = this.flame = this.flash = this.fuel = 0;
-    this.swirl = this.eddy = this.turbine = this.mouth = this.exit = this.hiss = this.hissLow = this.air = 0;
+    this.swirl = this.eddy = this.turbine = this.mouth = this.exit = 0;
+    this.ears = [0, 1].map(() => ({ hiss: 0, low: 0, air: 0 }));
     this.breath = this.clatter = this.shake = this.input = this.wheel = this.shaft = this.rush = this.rushLow = 0;
     this.fade = 0.0016;
     this.loud = 1e-6;
@@ -118,11 +119,18 @@ class EngineVoice extends AudioWorkletProcessor {
     return this.seed / 2147483648;
   }
 
+  hear(ear, flow, jet) {
+    ear.hiss += 0.42 * (jet - ear.hiss);
+    ear.low += 0.05 * (ear.hiss - ear.low);
+    ear.air += this.far * (flow + ear.hiss - ear.low - ear.air);
+    return ear.air;
+  }
+
   process(_, outputs, parameters) {
-    const [exhaust, bay] = outputs.map((o) => o[0]);
+    const [[left, right], [bay]] = outputs;
     const { spec, cylinders, collector, downpipe, box, tail } = this;
     const [rpm, load, boost, bang, speed, gear] = ['rpm', 'load', 'boost', 'bang', 'speed', 'gear'].map((name) => parameters[name][0]);
-    const n = cylinders.length, dt = 1 / sampleRate, span = exhaust.length * dt;
+    const n = cylinders.length, dt = 1 / sampleRate, span = left.length * dt;
     const idle = 1 - ramp(rpm, 1150, 1900), overrun = (1 - ramp(load, 0.04, 0.2)) * ramp(rpm, 2300, 3000);
     // A cylinder on a closed throttle holds less than the outside air, and draws the pipe's gas back in.
     const rest = 0.66 + 0.42 * idle, push = load * (1.5 + 2.9 * boost) + 0.22 * idle;
@@ -147,7 +155,7 @@ class EngineVoice extends AudioWorkletProcessor {
     // An ear, or a microphone, evens out most of the distance between idle and full power.
     const level = spec.volume / (this.loud + 1e-7) ** 0.35;
 
-    for (let s = 0; s < exhaust.length; s++) {
+    for (let s = 0; s < left.length; s++) {
       const turn = (rpm / 120) * dt * (1 + this.swing + this.drift);
       this.swing *= 1 - 14 * dt;
       const white = this.noise();
@@ -232,12 +240,12 @@ class EngineVoice extends AudioWorkletProcessor {
 
       // What leaves is heard as the change of flow, with the hiss of the jet on top.
       this.exit += this.near * (stream - this.exit);
-      const jet = (stream * stream + 0.03 * Math.abs(stream)) * white;
-      this.hiss += 0.42 * (jet - this.hiss);
-      this.hissLow += 0.05 * (this.hiss - this.hissLow);
-      this.air += this.far * (stream - this.exit + spec.jet * (this.hiss - this.hissLow) - this.air);
-      this.loud += (this.air * this.air - this.loud) * dt * 5;
-      exhaust[s] = level * this.air;
+      // The jet is wide and ragged, so each ear hears its own hiss.
+      const flow = stream - this.exit, jet = spec.jet * (stream * stream + 0.03 * Math.abs(stream));
+      const air = this.hear(this.ears[0], flow, jet * white);
+      this.loud += (air * air - this.loud) * dt * 5;
+      left[s] = level * air;
+      right[s] = level * this.hear(this.ears[1], flow, jet * this.noise());
 
       this.breath += 0.3 * (white * breath - this.breath);
       const gulp = (0.1 + 0.9 * load) * (2.4 * this.breath + 9 * slam);
