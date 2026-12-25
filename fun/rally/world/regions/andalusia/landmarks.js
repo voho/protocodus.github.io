@@ -24,7 +24,7 @@ export function* landmarks(c) {
   // Zahara de la Sierra. The road turns under the first houses and becomes their street.
   set.sign('Zahara de la Sierra', 3058, 1);
   row(3146, 3196, 1, 0, 1.6);
-  row(3218, 3254, 1, 5);
+  row(3218, 3254, 1, 6);
   yield;
   set.beside('church', 3270, 1, 5.5, { eaves: 0.2 });
   row(3286, 3420, 1, 9);

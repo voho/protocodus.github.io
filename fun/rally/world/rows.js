@@ -23,11 +23,11 @@ export const paintings = {
 };
 const crops = {
   // How deep into a field the plants are modelled: those behind a wall of maize never show.
-  [VINE]: { name: 'vine', spacing: 2, seen: 60, tint: 1.55, holds: { mass: 60, holds: 1.2 } },
-  [LAVENDER]: { name: 'lavender', spacing: 1.75, seen: 60, tint: 1.6, holds: { mass: 3, holds: 0.2 } },
-  [CORN]: { name: 'maize', spacing: 0.95, seen: 6, tint: 1.5, holds: { mass: 7, holds: 0.3 } },
-  [SOY]: { name: 'soy', spacing: 0.95, seen: 16, tint: 1.5, holds: { mass: 2, holds: 0.1 } },
-  [SUNFLOWER]: { name: 'sunflower', spacing: 1.05, seen: 9, tint: 1.55, holds: { mass: 6, holds: 0.3 } },
+  [VINE]: { name: 'vine', spacing: 2, seen: 60, tint: [1.55, 1.55, 1.55], holds: { mass: 60, holds: 1.2 } },
+  [LAVENDER]: { name: 'lavender', spacing: 1.75, seen: 60, tint: [1.95, 1.6, 1.15], holds: { mass: 3, holds: 0.2 } },
+  [CORN]: { name: 'maize', spacing: 0.95, seen: 6, tint: [1.5, 1.5, 1.5], holds: { mass: 7, holds: 0.3 } },
+  [SOY]: { name: 'soy', spacing: 0.95, seen: 16, tint: [1.5, 1.5, 1.5], holds: { mass: 2, holds: 0.1 } },
+  [SUNFLOWER]: { name: 'sunflower', spacing: 1.05, seen: 9, tint: [1.55, 1.55, 1.55], holds: { mass: 6, holds: 0.3 } },
 };
 const NEAR = 24, FAR = 122;
 
@@ -136,7 +136,7 @@ export function* plantRows(c, models, spacing = {}) {
       const reach = length / 2 - 0.1, h0 = route.heightAt(x - along.x * reach, z - along.z * reach, p.distance), h1 = route.heightAt(x + along.x * reach, z + along.z * reach, p.distance);
       const roll = Math.atan2(h1 - h0, 2 * reach), y = (h0 + h1) / 2;
       const grown = (0.9 + 0.2 * hash(Math.floor(x / 9), Math.floor(z / 9), 390)) * (0.96 + 0.08 * hash(Math.round(u * 3), Math.round(v * 3), number));
-      tint.setScalar(crop.tint * (0.88 + 0.24 * hash(Math.floor(x / 13), Math.floor(z / 13), 77)) * (0.94 + 0.1 * parcel.tone));
+      tint.setRGB(...crop.tint).multiplyScalar((0.88 + 0.24 * hash(Math.floor(x / 13), Math.floor(z / 13), 77)) * (0.94 + 0.1 * parcel.tone));
       const modelled = p.offset < NEAR && inside < seen;
       const stand = () => {
         // Turned round now and then, so that no two lengths in sight are the same.

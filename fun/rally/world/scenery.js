@@ -92,7 +92,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
       textures.set('sky-reflections', reflections);
       skyName = next.id;
     }
-    setDaylight(next, route.land.clarity);
+    setDaylight(next, route.land.clarity, Boolean(route.site.region));
     dome.material.uniforms.uLight.value = next.sky;
     scene.environmentIntensity = weather.environment.value = next.environment;
     hemi.color.set(next.hemisphere[0]);
@@ -102,7 +102,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
     sun.intensity = next.sunPower;
     sun.position.copy(sunDirection).multiplyScalar(100);
   }
-  setDaylight(condition, route.land.clarity);
+  setDaylight(condition, route.land.clarity, Boolean(route.site.region));
   const skyItem = 'stage sky';
   manager.itemStart(skyItem);
   applyCondition(condition, skyLoading.signal).then(

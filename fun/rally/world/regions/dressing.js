@@ -1,20 +1,25 @@
 import { cornerBoards, delineators, gates, gateTape, marshalTents, milestones } from '../structures.js';
-import { noise } from '../geology/surface.js';
+import { YARD, noise } from '../geology/surface.js';
 
 export { createPlanting } from '../vegetation.js';
 
 // What the scenery of the stages abroad is put together from. Each region
 // module places its own landmarks and then calls these.
 
-export function* stageFurniture(c) {
+// `posts` are the kilometre stones and the reflector posts of a European road.
+export function* stageFurniture(c, { posts = true } = {}) {
   gates(c);
   yield;
   marshalTents(c);
   cornerBoards(c);
   yield;
-  milestones(c);
   gateTape(c);
-  delineators(c);
+  if (!posts) return;
+  milestones(c);
+  delineators(c, (x, z, distance) => {
+    const { kind, weight } = c.route.fieldAt(x, z, distance);
+    return kind !== YARD || weight < 0.5;
+  });
 }
 
 const choose = (random, list) => list[Math.floor(random() * list.length)];

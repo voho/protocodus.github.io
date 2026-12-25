@@ -7,7 +7,7 @@ import { stageFurniture } from '../dressing.js';
 import { models } from './models.js';
 
 export function* landmarks(c) {
-  yield* stageFurniture(c);
+  yield* stageFurniture(c, { posts: false });
   const set = builder(c, models), { route } = c;
   coveredBridge(c, set);
   yield;

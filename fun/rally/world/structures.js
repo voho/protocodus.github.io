@@ -609,13 +609,14 @@ export function gateTape(c) {
   }
 }
 
-export function delineators(c) {
+export function delineators(c, wanted = () => true) {
   const { route } = c,
     L = route.length;
   for (let distance = 14; distance < L; distance += 41)
     for (const side of [-1, 1]) {
       const p = route.sample(distance),
         a = c.at(distance, side * (p.width / 2 + 1.1));
+      if (!wanted(a.x, a.z, distance)) continue;
       if (c.geos.delineatorPost) {
         c.knockable({ x: a.x, z: a.z, radius: 0.07, mass: 4 }, () => c.instance(
           c.geos.delineatorPost,
