@@ -46,13 +46,16 @@ function roadside(shared) {
 // lamps and trim follow the panels, because all of them read the same function.
 const dentedBody = `
 uniform vec4 uDents;
+// Sheet metal gives way in flat facets with a sharp crease between them, and
+// further on the corner that took the blow.
 vec3 dentedBy(vec3 p) {
-  float fold = 0.5 + 0.5 * sin(p.x * 8.7 + sin(p.z * 9.9) * 1.4) * sin(p.y * 11.9 + p.x * 3.7);
-  float front = (1.0 - smoothstep(-1.95, -0.95, p.z)) * uDents.x, rear = smoothstep(0.95, 1.95, p.z) * uDents.y;
+  float fold = .5 * abs(sin(p.x * 4.1 + p.y * 2.6 + p.z * .9 + .5)) + .3 * abs(sin(p.x * 2.3 - p.y * 6.7 + p.z * 3.4 + 1.9)) + .2 * abs(sin(p.x * 9.1 + p.y * 7.3 - p.z * 8.2));
+  float corner = 0.72 + 0.28 * sin(p.x * 1.9 + 0.7);
+  float front = (1.0 - smoothstep(-1.95, -1.05, p.z)) * uDents.x * corner, rear = smoothstep(1.05, 1.95, p.z) * uDents.y * (1.44 - corner);
   float flank = smoothstep(0.62, 0.86, abs(p.x)) * (1.0 - smoothstep(0.75, 1.0, p.y)) * (p.x < 0.0 ? uDents.z : uDents.w)
     * (0.5 + 0.5 * sin(p.z * 3.1 + 0.8));
-  return vec3(-sign(p.x) * flank * (0.02 + 0.09 * fold), (front - 0.5 * rear) * 0.045 * (fold - 0.35),
-    front * (0.05 + 0.15 * fold) - rear * (0.04 + 0.17 * fold));
+  return vec3(-sign(p.x) * flank * (0.015 + 0.08 * fold), (front - 0.6 * rear) * 0.05 * (fold - 0.55),
+    front * (0.06 + 0.15 * fold) - rear * (0.05 + 0.15 * fold));
 }
 vec3 dentedNormal(vec3 p, vec3 n) {
   if (dot(uDents, uDents) == 0.0) return n;
@@ -104,7 +107,7 @@ export function carFinishes(car, atlas, studioMap, stageReflections) {
     paint: physical(coat),
     flank: physical({ ...coat, map: atlas }),
     trim: standard({ metalness: 0.015, roughness: 0.77 }),
-    mirror: standard({ metalness: 1, roughness: 0.03, color: 0xb9c2c4 }),
+    mirror: standard({ metalness: 1, roughness: 0.03 }),
     // Only the driver's place, seen from up close, has these.
     flock: standard({ metalness: 0, roughness: 0.97 }),
     suede: standard({ metalness: 0, roughness: 0.93 }),
@@ -121,17 +124,7 @@ export function carFinishes(car, atlas, studioMap, stageReflections) {
       clearcoat: 0.88,
       clearcoatRoughness: 0.095,
     }),
-    headlamp: physical({
-      map: atlas,
-      metalness: 0.26,
-      roughness: 0.22,
-      ior: 1.52,
-      clearcoat: 0.9,
-      clearcoatRoughness: 0.08,
-      emissive: 0xffe7b8,
-      emissiveMap: atlas,
-      emissiveIntensity: 2.4,
-    }),
+    headlamp: standard({ metalness: 0.83, roughness: 0.32, emissive: 0xffe7b8, emissiveIntensity: 0 }),
     glass: physical({
       metalness: 0,
       roughness: 0.06,
@@ -204,9 +197,10 @@ export function carFinishes(car, atlas, studioMap, stageReflections) {
         );
       }
       if (hasDirt) {
+        // After the car's own colour, which would otherwise tint the dust.
         shader.fragmentShader = shader.fragmentShader.replace(
-          '#include <map_fragment>',
-          `#include <map_fragment>
+          '#include <color_fragment>',
+          `#include <color_fragment>
           float _grime = 0.0;
           if (carDirt > 0.005) {
             // Dust settles on what faces up, and spray sticks behind the wheels.
@@ -221,7 +215,7 @@ export function carFinishes(car, atlas, studioMap, stageReflections) {
             ${
               kind === 'glass'
                 ? 'float _wiper = smoothstep(0.42, 0.82, abs(vBodyPos.x)) + smoothstep(-0.25, 0.85, vBodyPos.z); _grime *= 0.36 * clamp(_wiper, 0.0, 1.0);'
-                : 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.27, 0.225, 0.165), _grime * 0.8);'
+                : `diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.27, 0.225, 0.165), _grime * ${kind === 'rubber' ? 0.5 : 0.8});`
             }
           }`,
         );
@@ -241,6 +235,48 @@ export function carFinishes(car, atlas, studioMap, stageReflections) {
             normal = normalize(abs(area) * normal - .55 * sign(area) * (dot(slope, along) * r1 + dot(slope, down) * r2));
           }`,
         );
+      }
+      if (kind === 'headlamp') {
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', '#include <common>\nvarying vec3 vAhead;')
+          .replace('#include <project_vertex>', '#include <project_vertex>\nvAhead = (modelViewMatrix * vec4(0., 0., -1., 0.)).xyz;');
+        // Seen from the side a lit lamp is far dimmer than from within its beam.
+        shader.fragmentShader = shader.fragmentShader
+          .replace('#include <common>', '#include <common>\nvarying vec3 vAhead;')
+          .replace('#include <emissivemap_fragment>', `
+            vec3 seen = normalize(vViewPosition);
+            totalEmissiveRadiance *= (.25 + 1.75 * pow(max(0., dot(seen, normalize(vAhead))), 5.)) * (.5 + .5 * abs(dot(normal, seen)));`);
+      }
+      if (kind === 'mirror' && probes) {
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', '#include <common>\nvarying vec2 vPane; varying vec3 vAt, vAstern;')
+          .replace('#include <project_vertex>', `#include <project_vertex>
+            vPane = uv * 2. - 1.;
+            vAt = (modelMatrix * vec4(transformed, 1.)).xyz;
+            vAstern = (modelMatrix * vec4(0., 0., 1., 0.)).xyz;`);
+        // The road behind, drawn from nothing but the place on the glass: too
+        // small to be worth a second look at the scene. The vertices carry the
+        // colour of the car, whose own flank shows along the inner edge.
+        shader.fragmentShader = shader.fragmentShader
+          .replace('#include <common>', '#include <common>\nvarying vec2 vPane; varying vec3 vAt, vAstern;' + grimeNoise)
+          .replace('#include <opaque_fragment>', `{
+            vec3 astern = normalize(vAstern), abeam = normalize(cross(vec3(0., 1., 0.), astern));
+            float wing = smoothstep(.5, .6, abs(vBodyPos.x)) * sign(vBodyPos.x);
+            vec3 back = normalize(astern + abeam * (vPane.x * .3 + wing * .12) + vec3(0., vPane.y * .16 - .03, 0.));
+            vec3 day = (irradiance + iblIrradiance) * RECIPROCAL_PI * (1. + 1.5 * carSky.y);
+            float far = 1.1 / max(-back.y, .004), across = vBodyPos.x + dot(back, abeam) * far;
+            vec2 ground = (vAt + back * far).xz;
+            float grain = grimeNoise(vec3(ground * 1.6, 0.)) * .6 + grimeNoise(vec3(ground * .35, 3.)) * .4;
+            vec3 land = mix(vec3(.28, .25, .2), vec3(.075, .09, .03), smoothstep(2.4, 3.4, abs(across) + grain)) * (.6 + .8 * grain);
+            float course = atan(back.x, back.z), crowns = grimeNoise(vec3(course * 9., vAt.xz * .02)) * .5 + grimeNoise(vec3(course * 31., vAt.xz * .05)) * .3 + grimeNoise(vec3(course * 97., vAt.xz * .1)) * .2;
+            // Open over the road, wooded to both sides.
+            float skyline = .01 + (.03 + .13 * smoothstep(.03, .3, abs(dot(back, abeam)))) * crowns;
+            vec3 scene = mix(vec3(.045, .058, .026) * (.6 + .8 * crowns), land, smoothstep(.0, -.02, back.y)) * day;
+            scene = mix(scene, getIBLRadiance(-back, back, .2) * .8, smoothstep(skyline - .006, skyline + .006, back.y));
+            scene = mix(scene, vColor.rgb * day * .55, smoothstep(.72, .74, -vPane.x * wing + .1 * vPane.y));
+            outgoingLight = scene * .85;
+          }
+          #include <opaque_fragment>`);
       }
       if (kind === 'rotor') {
         shader.fragmentShader = shader.fragmentShader.replace(

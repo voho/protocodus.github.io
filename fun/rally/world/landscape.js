@@ -291,6 +291,9 @@ export function* buildGroundSteps(ctx) {
   const bounds = route.bounds,
     tile = 128,
     groups = new Map();
+  // Recess only the underlying terrain. The road, the shoulders and the banks of
+  // the brook have ribbons of their exact shape, independent of grid resolution.
+  const recessAt = (p, dist) => Math.max(0.4 * (1 - THREE.MathUtils.smoothstep(dist, 1.3, 5.4)), route.brook.recess(p));
   const tileLevels = new Map([[16, terrainLevels(16)], [64, terrainLevels(64)]]);
   for (let x0 = Math.floor((bounds.minX - 215) / tile) * tile; x0 < bounds.maxX + 215; x0 += tile) {
     for (let z0 = Math.floor((bounds.minZ - 210) / tile) * tile; z0 < bounds.maxZ + 210; z0 += tile) {
@@ -310,9 +313,7 @@ export function* buildGroundSteps(ctx) {
             z = z0 + (j * tile) / cells;
           const p = route.project(x, z),
             dist = pavementDistance(x, z, p, route.length) - p.width / 2;
-          // Recess only the underlying terrain. The road and shoulder ribbons
-          // provide the exact driving surface, independent of grid resolution.
-          const recess = 0.4 * (1 - THREE.MathUtils.smoothstep(dist, 1.3, 5.4));
+          const recess = recessAt(p, dist);
           let y = route.heightAtProjection(x, z, p) - recess;
           if (cells === 64 && (i === 0 || i === cells || j === 0 || j === cells)) {
             const ux = Math.floor(x / 8) * 8,
@@ -323,10 +324,7 @@ export function* buildGroundSteps(ctx) {
             const t = horizontal ? (x - ux) / 8 : (z - uz) / 8;
             const edgeHeight = (ex, ez) => {
               const q = route.project(ex, ez);
-              return (
-                route.heightAtProjection(ex, ez, q) -
-                0.4 * (1 - THREE.MathUtils.smoothstep(pavementDistance(ex, ez, q, route.length) - q.width / 2, 1.3, 5.4))
-              );
+              return route.heightAtProjection(ex, ez, q) - recessAt(q, pavementDistance(ex, ez, q, route.length) - q.width / 2);
             };
             y = THREE.MathUtils.lerp(edgeHeight(ux, uz), edgeHeight(ux + dx, uz + dz), t);
           }

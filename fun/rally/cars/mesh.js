@@ -170,10 +170,6 @@ export class Coachwork {
   }
 }
 
-export function bilinear(a, b, c, d) {
-  return (u, t) => a.clone().lerp(b, u).lerp(d.clone().lerp(c, u), t);
-}
-
 // The garage is a dark photo studio: two long strip lights over the car, a
 // large soft box beside the camera and a warm wall behind. What a turning car
 // shows of its shape is how these slide over the paint.

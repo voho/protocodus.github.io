@@ -49,11 +49,12 @@ export function createBrookProfile(distance, sample) {
     const fade = THREE.MathUtils.smoothstep(t, 0, 0.04) * (1 - THREE.MathUtils.smoothstep(t, 0.95, 1));
     stations.push({ s: v.x, l: v.y, y: base.y + v.z, x, z, width, arc, fade });
   }
-  function carve(p, ground) {
+  // The closest reach of the stream, or nothing on the road and far away.
+  function locate(p) {
     const along = p.distance - distance;
-    if (along < -133 || along > 80 || p.lateral < -66 || p.lateral > 30) return ground;
+    if (along < -133 || along > 80 || p.lateral < -66 || p.lateral > 30) return null;
     const edge = Math.abs(p.lateral) - p.width / 2;
-    if (edge <= 0) return ground;
+    if (edge <= 0) return null;
     let best = Infinity,
       at = 0,
       blend = 0;
@@ -73,47 +74,80 @@ export function createBrookProfile(distance, sample) {
         blend = t;
       }
     }
-    if (!at) return ground;
+    if (!at) return null;
     const a = stations[at - 1],
       b = stations[at];
     const width = THREE.MathUtils.lerp(a.width, b.width, blend);
     const water = THREE.MathUtils.lerp(a.y, b.y, blend);
     const fade = THREE.MathUtils.lerp(a.fade, b.fade, blend);
     const gap = Math.sqrt(best) - width;
-    if (gap > 3.25) return ground;
+    return gap > 3.25 ? null : { gap, water, fade: fade * THREE.MathUtils.smoothstep(edge, 0, 1.52) };
+  }
+  function carve(p, ground) {
+    const near = locate(p);
+    if (!near) return ground;
+    const { gap, water, fade } = near;
     // A bank must rise through the waterline even where the natural hillside
     // falls away. Bring both ends of this cross-section back to the surveyed slope.
     const bed = water + THREE.MathUtils.clamp(gap * 0.62, -0.55, 0.6);
     return THREE.MathUtils.lerp(
       ground,
       bed,
-      (1 - THREE.MathUtils.smoothstep(gap, 0.66, 3.25)) * fade * THREE.MathUtils.smoothstep(edge, 0, 1.52),
+      (1 - THREE.MathUtils.smoothstep(gap, 0.66, 3.25)) * fade,
     );
   }
-  return { distance, stations, carve };
+  // The terrain grid is too coarse for the cut. It drops below the bank, which
+  // is drawn to the exact shape.
+  function recess(p) {
+    const near = locate(p);
+    return near ? 0.32 * near.fade * (1 - THREE.MathUtils.smoothstep(near.gap, 1.1, 2.2)) : 0;
+  }
+  return { distance, stations, carve, recess };
 }
 
+// Slopes of a wrinkled surface that repeats every tile, with its height in alpha.
 function rippleTexture() {
   const size = 128,
-    data = new Uint8Array(size * size * 4);
+    data = new Uint8Array(size * size * 4),
+    height = new Float32Array(size * size);
+  const lattice = (x, y, n) => {
+    const i = Math.floor(x), j = Math.floor(y), u = x - i, v = y - j;
+    const at = (a, b) => {
+      const h = Math.sin(((a + n) % n) * 127.1 + ((b + n) % n) * 311.7 + n * 7.3) * 43758.5453;
+      return h - Math.floor(h);
+    };
+    const fu = u * u * (3 - 2 * u), fv = v * v * (3 - 2 * v);
+    return THREE.MathUtils.lerp(
+      THREE.MathUtils.lerp(at(i, j), at(i + 1, j), fu),
+      THREE.MathUtils.lerp(at(i, j + 1), at(i + 1, j + 1), fu),
+      fv,
+    );
+  };
   for (let y = 0; y < size; y++)
     for (let x = 0; x < size; x++) {
-      const a = (x / size) * 2 * Math.PI,
-        b = (y / size) * 2 * Math.PI;
-      const dx = 0.19 * Math.sin(4 * a + 2 * b + 0.8 * Math.sin(3 * b)) + 0.1 * Math.cos(9 * a - 3 * b);
-      const dy = 0.31 * Math.sin(11 * b + 2 * a + Math.cos(4 * a)) + 0.14 * Math.cos(5 * b - 2 * a);
+      let sum = 0;
+      // Folded noise has the sharp crests and round troughs of small waves.
+      for (const [n, weight] of [[5, 0.42], [11, 0.3], [23, 0.18], [43, 0.1]])
+        sum += weight * (1 - Math.abs(2 * lattice((x / size) * n, (y / size) * n, n) - 1));
+      height[y * size + x] = sum;
+    }
+  for (let y = 0; y < size; y++)
+    for (let x = 0; x < size; x++) {
+      const at = (i, j) => height[((y + j) % size) * size + ((x + i) % size)];
+      const dx = (at(size - 1, 0) - at(1, 0)) * 4, dy = (at(0, size - 1) - at(0, 1)) * 4;
       const n = 1 / Math.hypot(dx, dy, 1),
         i = (y * size + x) * 4;
       data[i] = (dx * n + 1) * 127.5;
       data[i + 1] = (dy * n + 1) * 127.5;
       data[i + 2] = (n + 1) * 127.5;
-      data[i + 3] = 255;
+      data[i + 3] = height[y * size + x] * 255;
     }
   const t = new THREE.DataTexture(data, size, size);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.magFilter = THREE.LinearFilter;
   t.minFilter = THREE.LinearMipmapLinearFilter;
   t.generateMipmaps = true;
+  t.anisotropy = 4;
   t.needsUpdate = true;
   return t;
 }
@@ -301,14 +335,15 @@ export function* placeBrookSteps(c) {
     colors = [],
     uv = [],
     indices = [];
-  const damp = new THREE.Color(0x4d5140),
-    water = new THREE.Color(0x394f49);
   const bankPos = [],
     bankUV = [],
     bankColors = [],
     bankIndices = [];
   const rib = [-1.25, -0.96, -0.72, 0, 0.72, 0.96, 1.25];
-  const sections = [-1.45, -1.16, -0.94, -0.66, -0.35, 0, 0.35, 0.66, 0.94, 1.16, 1.45];
+  // Metres beyond the waterline, and how far the bank lies above the ground.
+  const margin = [[2.5, -0.4], [1.7, -0.06], [1.05, 0.03], [0.55, 0.03], [0.15, 0.03]];
+  const sections = [...margin.map(([gap, bias]) => [-1, gap, bias]), [-0.6, 0, 0.03], [0, 0, 0.03], [0.6, 0, 0.03],
+    ...margin.map(([gap, bias]) => [1, gap, bias]).reverse()];
   for (let i = 0; i < stations.length; i++) {
     if (!(i % 16)) yield;
     const q = stations[i],
@@ -319,37 +354,36 @@ export function* placeBrookSteps(c) {
       len = Math.hypot(dx, dz),
       nx = -dz / len,
       nz = dx / len;
+    // Steep reaches break into riffles, level ones lie still.
+    const rush = THREE.MathUtils.smoothstep((prev.y - next.y) / len + 0.012 * Math.sin(q.arc * 0.41), 0.016, 0.07);
     for (let j = 0; j < rib.length; j++) {
       const s = rib[j],
         x = q.x + s * q.width * nx,
         z = q.z + s * q.width * nz;
       pos.push(x, q.y, z);
-      uv.push(s * q.width * 0.47, q.arc * 0.28);
-      const color = water.clone().lerp(damp, Math.abs(s) ** 2);
-      colors.push(
-        color.r,
-        color.g,
-        color.b,
-        (1 - THREE.MathUtils.smoothstep(Math.abs(s), 0.69, 1.25) * 0.92) * q.fade,
-      );
+      uv.push(s * q.width, q.arc);
+      // Depth follows the bank that `carve` cut, and falls below zero ashore.
+      colors.push(Math.min(0.55, (1 - Math.abs(s)) * q.width * 0.62), rush, 0, q.fade);
       if (i && j) {
         const a = i * rib.length + j;
         indices.push(a - rib.length - 1, a - rib.length, a - 1, a - rib.length, a, a - 1);
       }
     }
     for (let j = 0; j < sections.length; j++) {
-      const s = sections[j],
-        x = q.x + s * q.width * nx,
-        z = q.z + s * q.width * nz;
-      const outer = THREE.MathUtils.smoothstep(Math.abs(s), 0.92, 1.45);
+      const [part, gap, lift] = sections[j],
+        ragged = 1 + 0.35 * Math.sin(q.arc * 1.7 + j) * Math.sin(q.arc * 0.63 + j * 2),
+        across = part * q.width + Math.sign(part) * gap * ragged,
+        x = q.x + across * nx,
+        z = q.z + across * nz;
       const y = c.route.heightAt(x, z, distance + q.s);
-      // Fine silt and gravel resolve a bank narrower than the main terrain grid,
-      // tapering smoothly below the adjacent meadow soil so no hard seam appears.
-      const bias = THREE.MathUtils.lerp(0.03, -0.34, outer);
+      const bias = lift + (gap > 1 ? 0.07 * Math.sin(q.arc * 1.13 + j * 1.9) : 0);
       bankPos.push(x, y + bias, z);
       bankUV.push(x * 0.63, z * 0.63);
-      const light = 0.82 + 0.28 * outer + 0.06 * Math.sin(q.arc * 0.32 + s);
-      bankColors.push(light * 0.96, light * 0.96, light * 0.86);
+      // Silt under the water is dark, and the margin stays wet a hand above it.
+      const light = (0.9 + 0.08 * Math.sin(q.arc * 0.32 + across)) * THREE.MathUtils.lerp(0.5, 1, THREE.MathUtils.smoothstep(gap, 0.1, 0.8));
+      // By the road the bank takes on the colour of the gravel verge that ends there.
+      const verge = 1 - THREE.MathUtils.smoothstep(Math.abs(q.l), 5.6, 11);
+      bankColors.push(...[[0.96, 2.5], [0.92, 2.1], [0.78, 1.5]].map(([tint, gravel]) => light * tint * THREE.MathUtils.lerp(1, gravel, verge)));
       if (i && j && Math.abs(q.l) > 4.8) {
         const k = i * sections.length + j,
           n = sections.length;
@@ -385,56 +419,59 @@ export function* placeBrookSteps(c) {
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
   yield;
-  const normal = c.ownTexture(rippleTexture());
-  const material = new THREE.MeshPhysicalMaterial({
+  const material = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    normalMap: normal,
-    normalScale: new THREE.Vector2(0.54, 0.54),
-    roughness: 0.24,
-    metalness: 0.04,
-    clearcoat: 0.45,
-    clearcoatRoughness: 0.16,
+    normalMap: c.ownTexture(rippleTexture()),
+    roughness: 0.3,
     transparent: true,
-    opacity: 0.75,
     depthWrite: false,
   });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uWaterTime = c.windTime;
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying float vWaterAlpha;')
-      .replace('#include <color_vertex>', '#include <color_vertex>\nvWaterAlpha = color.a;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uWaterTime;\nvarying float vWaterAlpha;')
+      .replace('#include <common>', '#include <common>\n#define STAGE_WATER\nuniform float uWaterTime;')
       .replace(
-        '#include <map_fragment>',
-        `#include <map_fragment>
-        float _depth = smoothstep(0.18, 0.95, vWaterAlpha);
-        float _bankFoam = smoothstep(0.60, 0.14, vWaterAlpha) * smoothstep(0.02, 0.14, vWaterAlpha);
-        float _rippleBand = 0.5 + 0.5 * sin(vNormalMapUv.y * 26.0 + vNormalMapUv.x * 9.0 - uWaterTime * 3.2);
-        float _caustic = 0.5 + 0.5 * sin(vNormalMapUv.x * 19.0 + uWaterTime * 2.1) * cos(vNormalMapUv.y * 23.0 - uWaterTime * 2.7);
-        vec3 _shallowCol = vec3(0.42, 0.47, 0.38) + vec3(0.10, 0.12, 0.08) * _caustic * _caustic;
-        vec3 _deepCol = vec3(0.16, 0.27, 0.26);
-        diffuseColor.rgb = mix(_shallowCol, _deepCol, _depth);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.68, 0.64), _bankFoam * (0.28 + 0.26 * _rippleBand));`,
+        '#include <color_fragment>',
+        `float depth = vColor.r, rush = vColor.g;
+        vec2 slow = vNormalMapUv * vec2(.52, .23) - vec2(0., uWaterTime * .13);
+        vec2 quick = vNormalMapUv * vec2(1.37, .47) + vec2(uWaterTime * .02, -uWaterTime * .52);
+        vec4 swell = texture2D(normalMap, slow), chop = texture2D(normalMap, quick);
+        // The waterline wanders between the stones.
+        depth += (swell.a - .62) * .09;
+        float crest = swell.a * .45 + chop.a * .55;
+        float foam = .7 * rush * smoothstep(.68, .9, crest) * smoothstep(.0, .06, depth);
+        diffuseColor.rgb = mix(vec3(.078, .072, .04), vec3(.40, .41, .38), foam);`,
       )
       .replace(
         '#include <normal_fragment_maps>',
-        `vec2 _wUv1 = vNormalMapUv + vec2(0.0, uWaterTime * 0.032);
-        vec2 _wUv2 = vNormalMapUv * vec2(1.35, 1.15) + vec2(uWaterTime * 0.011, uWaterTime * 0.046);
-        vec3 _m1 = texture2D(normalMap, _wUv1).xyz * 2.0 - 1.0;
-        vec3 _m2 = texture2D(normalMap, _wUv2).xyz * 2.0 - 1.0;
-        vec3 _mN = normalize(vec3((_m1.xy + _m2.xy * 0.85) * normalScale, _m1.z + _m2.z));
-        normal = normalize(tbn * _mN);`,
+        `vec2 wrinkle = (swell.xy * 2. - 1.) * .16 + (chop.xy * 2. - 1.) * (.12 + .42 * rush);
+        normal = normalize(tbn * vec3(wrinkle, 1.));`,
       )
       .replace(
-        '#include <lights_physical_fragment>',
-        `#include <lights_physical_fragment>
-        float _wGrazing = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);
-        material.clearcoat = mix(0.28, 0.96, _wGrazing);
-        material.roughness = mix(0.14, 0.34, _bankFoam);`,
+        '#include <lights_fragment_end>',
+        `#include <lights_fragment_end>
+        // A brook lies in a cut. At the flat angle seen from the road it shows the
+        // far bank and the trees, and the sky only where a wave leans back.
+        float facing = saturate(dot(normal, geometryViewDir));
+        float fresnel = .02 + .6 * pow(1. - facing, 4.);
+        float above = inverseTransformDirection(reflect(-geometryViewDir, normal), viewMatrix).y;
+        float skyline = mix(.85, .3, vStageSky.x);
+        float openSky = smoothstep(skyline - .2, skyline + .3, above) * vStageSky.x;
+        vec3 bank = (irradiance + iblIrradiance) * RECIPROCAL_PI * vec3(.13, .135, .07);
+        reflectedLight.indirectSpecular = fresnel * mix(bank, radiance, openSky);`,
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        `// Shallow water is clear, so the bed shows through it.
+        float body = max(1. - exp(-max(depth, 0.) * 3.4 / max(facing, .4)), foam);
+        float cover = 1. - (1. - body) * (1. - fresnel);
+        outgoingLight = (totalDiffuse * body + totalSpecular) / cover;
+        diffuseColor.a = cover * smoothstep(0., .03, depth) * vColor.a;
+        #include <opaque_fragment>`,
       );
   };
-  material.customProgramCacheKey = () => 'bohemian-brook-water-v1';
+  material.customProgramCacheKey = () => 'bohemian-brook-water-v2';
+  c.carOcclusion.apply(material);
   const stream = new THREE.Mesh(geometry, material);
   stream.receiveShadow = true;
   stream.renderOrder = 1.5;
