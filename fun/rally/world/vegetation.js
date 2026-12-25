@@ -43,8 +43,9 @@ export function plantStage(c) {
   return finishSteps(plantStageSteps(c));
 }
 
-export function* plantStageSteps(c) {
-  const { route, random } = c,
+// The materials and models of the plants, and how one of them is put down.
+export function createPlanting(c) {
+  const { route } = c,
     L = route.length;
   const crowns = new Map();
   const nearMaterials = treeMaterials(c.texture);
@@ -180,6 +181,13 @@ export function* plantStageSteps(c) {
       c.shade(x + h * 0.17, z - h * 0.12, w * 0.66, 0.6);
     }
   }
+  return { tree, card, groundCard };
+}
+
+export function* plantStageSteps(c) {
+  const { route, random } = c,
+    L = route.length;
+  const { tree, card, groundCard } = createPlanting(c);
   function clearing(p) {
     const t = route.character(p.distance),
       l = p.lateral,

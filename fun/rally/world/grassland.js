@@ -1,12 +1,11 @@
 import * as THREE from 'three';
 import { finishSteps } from './construction.js';
-import { MUSTARD, PLOUGHED, cropAt, groundWear, hash, noise, smooth } from './geology/surface.js';
+import { groundWear, hash, noise, smooth, swardHeight } from './geology/surface.js';
 import { meadowAlbedo, meadowMoisture, woodrush } from './meadow.js';
 import { fieldMargins, grassSurfaceSteps } from './grass-surface.js';
 import { layFarmDrives } from './architecture/driveways.js';
 import { stageAir, stageLight, stageUniforms, weather } from './daylight.js';
 import { cutLeaves } from './flora/lighting.js';
-import { woodlandHabitat } from './flora/habitat.js';
 import { pavementDistance } from '../road-surface.js';
 
 const chunkWidth = 24;
@@ -399,6 +398,7 @@ export function placeGrassland(ctx) {
 
 export function* placeGrasslandSteps(ctx) {
   const { route, root } = ctx,
+    { land } = route,
     margins = fieldMargins(ctx),
     ground = yield* grassSurfaceSteps(ctx);
   yield* layFarmDrives(ctx, ground);
@@ -429,7 +429,7 @@ export function* placeGrasslandSteps(ctx) {
       moisture = meadowMoisture(x, z);
     const patch = noise(x * 0.087, z * 0.1, 533),
       sway = noise(x * 0.027 + z * 0.01, z * 0.045, 37);
-    const wooded = woodlandHabitat(route.character(p.distance), p.lateral, x, z, shade).cover;
+    const wooded = land.habitat(route.character(p.distance), p.lateral, x, z, shade).cover;
     const vergeWidth = 1.65 + 1.12 * noise(p.distance * 0.046, Math.sign(p.lateral) * 5, 216);
     const mown = smooth(vergeWidth - 0.6, vergeWidth + 1.35, rim);
     const short = 0.1 + 0.07 * patch;
@@ -445,9 +445,11 @@ export function* placeGrasslandSteps(ctx) {
     // Tussocks stand over grazed turf, and broken ground carries none.
     h *= 0.62 + 0.8 * noise(x * 0.37, z * 0.33, 771);
     h *= 1 - smooth(0.6, 0.95, groundWear(x, z));
-    const crop = cropAt(x, z, rim, wooded);
+    h *= land.sward;
+    if (land.bare) h *= 1 - smooth(0.25, 0.75, land.bare(x, z));
+    const crop = land.crop(x, z, rim, wooded);
     if (crop.weight > 0) {
-      const stand = crop.kind === PLOUGHED ? 0 : (crop.kind === MUSTARD ? 0.62 : 0.52) + 0.14 * patch;
+      const grown = swardHeight[crop.kind], stand = grown ? grown * (1 + 0.26 * patch) : 0;
       h = THREE.MathUtils.lerp(h, stand, crop.weight);
     }
     h *= smooth(0, 0.42, clearance) * outerFeather;
@@ -536,8 +538,8 @@ export function* placeGrasslandSteps(ctx) {
       }
       if (Math.max(a.h, b.h, c.h, d.h) <= 0.018) return;
       const shade = (a.shade + b.shade + c.shade + d.shade) * 0.25;
-      cropAt(x + span * 0.5, z + span * 0.5, (a.margin + d.margin) / 2, (a.wooded + d.wooded) / 2, crop);
-      meadowAlbedo(x + span * 0.5, z + span * 0.5, tint, crop)
+      land.crop(x + span * 0.5, z + span * 0.5, (a.margin + d.margin) / 2, (a.wooded + d.wooded) / 2, crop);
+      meadowAlbedo(x + span * 0.5, z + span * 0.5, tint, crop, land.meadow)
         .lerp(woodrush, (a.wooded + b.wooded + c.wooded + d.wooded) * 0.21)
         .multiplyScalar(1 - shade * 0.15);
       groups[span].push([
@@ -591,8 +593,8 @@ export function* placeGrasslandSteps(ctx) {
         const shade = (a.shade + b.shade + c.shade + d.shade) * 0.25;
         const meanOff = (a.offset + b.offset + c.offset + d.offset) * 0.25;
         const hillFlag = smooth(fieldWidth - 14, fieldWidth - 2, meanOff);
-        cropAt(x + 2, z + 2, (a.margin + d.margin) / 2, (a.wooded + d.wooded) / 2, crop);
-        meadowAlbedo(x + 2, z + 2, tint, crop)
+        land.crop(x + 2, z + 2, (a.margin + d.margin) / 2, (a.wooded + d.wooded) / 2, crop);
+        meadowAlbedo(x + 2, z + 2, tint, crop, land.meadow)
           .lerp(woodrush, (a.wooded + b.wooded + c.wooded + d.wooded) * 0.21)
           .multiplyScalar(1 - shade * 0.15);
         rows.push([

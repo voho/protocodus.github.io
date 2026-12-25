@@ -62,7 +62,7 @@ export function groundWear(x, z) {
 // meadow lynchet has a rounded turf lip, while the bedrock cuts break in
 // steps and the damp woodlands retain shallow scour hollows. Dimensions are
 // in metres; the shoulder, wheels and individual rocks all sample this surface.
-export function roadsideRelief(x, z, distance, lateral, outside, route) {
+export function roadsideRelief(x, z, distance, lateral, outside, route, { wild }) {
   if (outside <= 0 || outside >= 95) return 0;
   const side = Math.sign(lateral);
   const drainage = noise(distance / 41, side * 4, 93);
@@ -90,13 +90,21 @@ export function roadsideRelief(x, z, distance, lateral, outside, route) {
     const crown = smooth(1.2, 5.1, u) * (1 - smooth(breadth - 1.6, breadth + 7, u));
     local += blend * rise * (cross * 0.79 + crown * 0.21);
   }
-  return (hollow + smooth(1.5, 7.5, outside) * (hummocks + roughGround(x, z)) + pasture + shelf + local) * (1 - smooth(44, 95, outside));
+  return (hollow + (smooth(1.5, 7.5, outside) * (hummocks + roughGround(x, z)) + pasture) * wild + shelf + local) * (1 - smooth(44, 95, outside));
 }
 
 // Some of the open land is farmed, in plots with straight edges: ripe wheat,
 // flowering mustard and ploughed soil. `rim` is the distance from the road and
 // `cover` how wooded the place is.
 export const WHEAT = 1, MUSTARD = 2, PLOUGHED = 3;
+// These grow only in the stages abroad, on the parcels of world/regions.
+export const CORN = 4, SOY = 5, HAY = 6, VINE = 7, LAVENDER = 8, OLIVE = 9, STUBBLE = 10, SUNFLOWER = 11, CLOVER = 12, ORCHARD = 13;
+// How much bare soil shows in a crop: 1 is open ground, 2 ploughed in furrows.
+export const tilth = {
+  [PLOUGHED]: 2, [CORN]: 1, [SOY]: 0.95, [VINE]: 0.72, [LAVENDER]: 1, [OLIVE]: 0.84, [STUBBLE]: 0.5, [SUNFLOWER]: 1, [ORCHARD]: 0.35,
+};
+// Height in metres of the crops that are drawn as grass. The others have models of their own.
+export const swardHeight = { [WHEAT]: 0.52, [MUSTARD]: 0.62, [HAY]: 0.3, [VINE]: 0.06, [STUBBLE]: 0.1, [CLOVER]: 0.26, [ORCHARD]: 0.16, [OLIVE]: 0.05 };
 const plot = { along: 96, across: 58 };
 export function cropAt(x, z, rim, cover, out = {}) {
   const u = (x * 0.94 + z * 0.342) / plot.along, v = (z * 0.94 - x * 0.342) / plot.across;

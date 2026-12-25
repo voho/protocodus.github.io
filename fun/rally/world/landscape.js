@@ -3,11 +3,9 @@ import { pavementDistance, pavementOffset, pavementMoisture, runoutLength } from
 import { sampleRoadside, roadsideEnvironment } from './roadside-probes.js';
 import * as THREE from 'three';
 import { finishSteps } from './construction.js';
-import { reliefUV } from './relief.js';
 import { fieldMargins } from './grass-surface.js';
 import { meadowAlbedo } from './meadow.js';
-import { woodlandHabitat } from './flora/habitat.js';
-import { PLOUGHED, cropAt, groundWear, noise } from './geology/surface.js';
+import { groundWear, noise, tilth } from './geology/surface.js';
 import { placeRoadDebrisSteps } from './geology/debris.js';
 
 function geometry(positions, uvs, indices, colors) {
@@ -38,19 +36,21 @@ function terrainLevels(cells) {
 
 const fieldColor = new THREE.Color(), fieldCrop = {};
 function terrainColor(ctx, x, z, p, offset, land, colors, meadow) {
-  const shade = ctx.shadeAt(x, z),
+  const { land: country } = ctx.route,
+    shade = ctx.shadeAt(x, z),
     t = ctx.route.character(p.distance);
   const lateral = (x - p.x) * Math.cos(p.heading) + (z - p.z) * Math.sin(p.heading);
-  const habitat = woodlandHabitat(t, lateral, x, z, shade);
+  const habitat = country.habitat(t, lateral, x, z, shade);
   const cover = Math.min(0.94, habitat.cover * 0.79 + shade * 0.23);
-  const ortho = reliefUV(x, z);
+  const ortho = country.uv(x, z);
   land.push(ortho.u, ortho.v, cover, THREE.MathUtils.smoothstep(offset, 135, 268));
-  const crop = cropAt(x, z, offset - p.width / 2, habitat.cover, fieldCrop);
-  meadowAlbedo(x, z, fieldColor, crop);
+  const crop = country.crop(x, z, offset - p.width / 2, habitat.cover, fieldCrop);
+  meadowAlbedo(x, z, fieldColor, crop, country.meadow);
+  if (country.bare) fieldColor.lerp(country.meadow.rock, country.bare(x, z) * (1 - crop.weight));
   meadow.push(fieldColor.r, fieldColor.g, fieldColor.b, habitat.wet);
   colors.push(1 - shade * 0.75, 1 - shade * 0.68, 1 - shade * 0.51);
   // Tilled land is bare or closed, never patchy like a pasture. Wear above 1 draws furrows.
-  return THREE.MathUtils.lerp(groundWear(x, z), crop.kind === PLOUGHED ? 2 : 0, crop.weight);
+  return THREE.MathUtils.lerp(groundWear(x, z), tilth[crop.kind] ?? 0, crop.weight);
 }
 
 export function buildGround(ctx) {
@@ -113,7 +113,7 @@ export function* buildGroundSteps(ctx) {
   const lowMeadow = texture('geology/meadow-green'),
     dryPasture = texture('geology/dry-pasture');
   const woods = texture('forest_floor'),
-    aerial = texture('relief-ortho', true);
+    aerial = texture(route.land.photo, true);
   ground.onBeforeCompile = (shader) => {
     shader.uniforms.surfaceRange = ctx.surfaceReliefRange;
     shader.uniforms.uCarWake = ctx.carWake;
@@ -128,6 +128,7 @@ export function* buildGroundSteps(ctx) {
     shader.uniforms.groundMixMap = { value: variationMap };
     shader.uniforms.lowMeadowMap = { value: lowMeadow };
     shader.uniforms.dryPastureMap = { value: dryPasture };
+    shader.uniforms.uEarth = { value: route.land.soil.map((rgb) => new THREE.Vector3(...rgb)) };
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
@@ -140,7 +141,7 @@ export function* buildGroundSteps(ctx) {
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\n' + looseStones + '\nuniform float surfaceRange, uWindTime; uniform sampler2D soilReliefMap, woodsMap, orthoMap, sedimentMap, groundMixMap, lowMeadowMap, dryPastureMap, gravelMap, rockFloor; varying float vWear; varying vec4 vMeadow; varying float vMargin; varying float vPlinth; varying float vRockFoot; varying vec4 vLandData; varying float vSlope; varying vec3 vWorldPos;\nuniform vec4 uCarWake;\n' + ctx.trample.glsl,
+        '#include <common>\n' + looseStones + '\nuniform float surfaceRange, uWindTime; uniform vec3 uEarth[3]; uniform sampler2D soilReliefMap, woodsMap, orthoMap, sedimentMap, groundMixMap, lowMeadowMap, dryPastureMap, gravelMap, rockFloor; varying float vWear; varying vec4 vMeadow; varying float vMargin; varying float vPlinth; varying float vRockFoot; varying vec4 vLandData; varying float vSlope; varying vec3 vWorldPos;\nuniform vec4 uCarWake;\n' + ctx.trample.glsl,
       )
       .replace(
         '#include <map_fragment>',
@@ -191,7 +192,7 @@ export function* buildGroundSteps(ctx) {
         float fringe=smoothstep(.36,.78,vWear+(fine.r-.5)*.4+(field2.r-.5)*.4)*(1.-wooded);
         covered=mix(covered,covered*vec3(1.42,1.20,.72),fringe*.55);
         // The grit scan is far darker than dry earth; keep its grain only.
-        vec3 earth=soil/vec3(.136,.111,.08)*mix(vec3(.27,.20,.13),vec3(.13,.10,.075),damp);
+        vec3 earth=soil/vec3(.136,.111,.08)*mix(uEarth[0],uEarth[1],damp);
         covered=mix(covered,mix(earth,texture2D(gravelMap,vMapUv*1.9+field.rb*.1).rgb*.8,fine.b*fine.b*.5*(1.-tilled)),worn);
         // Rows of turned earth along the plot; they blur out before they alias.
         float row=dot(vWorldPos.xz,vec2(-.342,.94))*7.4+(field2.g-.5)*1.6;
@@ -210,7 +211,7 @@ export function* buildGroundSteps(ctx) {
             + textureGrad(sedimentMap,vWorldPos.xz*.37,dx.xz,dy.xz).rgb*weights.y
             + textureGrad(sedimentMap,vWorldPos.xy*.37,dx.xy,dy.xy).rgb*weights.z;
           // Cut banks show dry earth, paler than the damp scan.
-          vec3 exposed=mix(bankGrain*vec3(2.5,1.95,1.45),litter,wooded*.37);
+          vec3 exposed=mix(bankGrain*uEarth[2],litter,wooded*.37);
           covered=mix(covered,exposed,outcrop*(.66+.26*field.b));
         }
         if (vViewPosition.z < 145.0) {
@@ -481,10 +482,10 @@ function* strip(ctx, material, start, end, cross, spacing, surface) {
 
 // The course of the road, drawn in metres `m` across and along the lane. Both
 // kinds hand the same terms on to the water, roughness and relief below them.
-const tarmacCourse = `
+const tarmacCourse = ({ centreLine, sideLine, tint }) => `
   vec3 grain=texture2D(map,baseUv).rgb;
   vec3 coarse=texture2D(map,vec2(-baseUv.y,baseUv.x)*.69+.42).rgb;
-  vec3 pavement=mix(grain,coarse,.14+.42*macro.g);
+  vec3 pavement=mix(grain,coarse,.14+.42*macro.g)*${tint};
   // Each longitudinal cell can contain a slanted saw-cut or a weathered
   // asphalt repair of a different width/length. Discard some entire cells.
   float id=floor((m.y+9.)/18.);
@@ -536,8 +537,8 @@ const tarmacCourse = `
   }
   // Mineral aggregate breaks through the thin paint film. The same
   // sun, cast shadows, repairs and fissures now apply across the stripe.
-  float centreSection=step(.21,vRoadData.y)*(1.-step(.72,vRoadData.y));
-  float sideSection=step(.18,vRoadData.y)*(1.-step(.69,vRoadData.y));
+  float centreSection=${centreLine};
+  float sideSection=${sideLine};
   float stripeAA=max(fwidth(m.x)*.56,.002);
   float longAA=max(fwidth(m.y)*.55,.009);
   float phase=mod(m.y+26.,12.3);
@@ -557,7 +558,7 @@ const tarmacCourse = `
 
 // Traffic packs two pale tracks and throws the loose stone to the crown and
 // the verges. Grass survives on the crown where nobody cuts the bend.
-const gravelCourse = `
+const gravelCourse = ({ dust, shadedDust, stone }) => `
   vec3 grain=texture2D(map,baseUv*2.3).rgb;
   vec3 coarse=texture2D(map,vec2(-baseUv.y,baseUv.x)*1.4+.42).rgb;
   float bend=smoothstep(.20,.94,abs(vRoadData.z));
@@ -569,8 +570,8 @@ const gravelCourse = `
   float into=vRoadData.x-abs(m.x);
   vec3 stones=mix(grain,coarse,smoothstep(.35,.65,fine.g));
   float pebble=dot(stones,vec3(.3,.58,.12));
-  vec3 dust=mix(vec3(.42,.345,.245),vec3(.25,.21,.16),woodland*.8)*(.82+.36*macro.b);
-  vec3 pavement=mix(stones*vec3(1.28,1.15,.97)*(.62+2.4*pebble),dust*(.84+1.1*pebble),.22+.66*track)*(.89+.31*track);
+  vec3 dust=mix(${dust},${shadedDust},woodland*.8)*(.82+.36*macro.b);
+  vec3 pavement=mix(stones*${stone}*(.62+2.4*pebble),dust*(.84+1.1*pebble),.22+.66*track)*(.89+.31*track);
   // Stone swept off the tracks lies in long windrows.
   float windrow=(1.-track)*smoothstep(.42,.7,fine.r*.55+macro.r*.5);
   pavement*=1.+windrow*.5*(pebble-.10)*9.;
@@ -664,7 +665,7 @@ ${looseStones}
           float _h1 = texture2D(normalMap, _uv1).b - 0.5;
           baseUv = baseUv + _vRay.xy * ((_h0 + _h1) * 0.5 * _pAmt);
         }` : ''}
-        ${loose ? gravelCourse : tarmacCourse}
+        ${(loose ? gravelCourse : tarmacCourse)(route.land.road)}
         // The lip has broken away in bites, down to the bed the verge carries under it.
         vec3 broken=texture2D(roadMixMap,vec2(m.y*.057+.13,m.x*.031+.4)).rgb;
         float bite=.38*smoothstep(.46,.78,ragged.g)+.30*smoothstep(.46,.72,broken.g)+.09*smoothstep(.35,.75,fine.g)+.35*(grain.g-.12)-.02;

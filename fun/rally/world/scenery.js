@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { buildCzechReliefSteps } from './relief.js';
+import { buildFarReliefSteps } from './relief.js';
 import { buildGroundSteps, buildRoadSteps } from './landscape.js';
 import { placeGrasslandSteps } from './grassland.js';
 import { createKnocked } from './knocked.js';
@@ -92,7 +92,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
       textures.set('sky-reflections', reflections);
       skyName = next.id;
     }
-    setDaylight(next);
+    setDaylight(next, route.land.clarity);
     dome.material.uniforms.uLight.value = next.sky;
     scene.environmentIntensity = weather.environment.value = next.environment;
     hemi.color.set(next.hemisphere[0]);
@@ -102,7 +102,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
     sun.intensity = next.sunPower;
     sun.position.copy(sunDirection).multiplyScalar(100);
   }
-  setDaylight(condition);
+  setDaylight(condition, route.land.clarity);
   const skyItem = 'stage sky';
   manager.itemStart(skyItem);
   applyCondition(condition, skyLoading.signal).then(
@@ -550,12 +550,13 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
   let updateGrass, crowd, cattle;
   const renderCells = [], casters = [];
   function* construct() {
-    yield* phase(placeLandmarksSteps(ctx), 0.01, 0.25, 'Building villages and rock formations');
+    const { land } = route;
+    yield* phase((land.landmarks ?? placeLandmarksSteps)(ctx), 0.01, 0.25, 'Building villages and landmarks');
     yield* placeBrookSteps(ctx);
-    yield* phase(plantStageSteps(ctx), 0.25, 0.46, 'Planting forest and roadside vegetation');
+    yield* phase((land.planting ?? plantStageSteps)(ctx), 0.25, 0.46, 'Planting forest and roadside vegetation');
     yield* phase(buildGroundSteps(ctx), 0.46, 0.71, 'Shaping the stage terrain');
     yield* phase(ctx.skylight.bake(), 0.71, 0.73, 'Baking light through the canopy');
-    yield* phase(buildCzechReliefSteps(ctx), 0.73, 0.75, 'Building distant hills');
+    yield* phase(buildFarReliefSteps(ctx), 0.73, 0.75, 'Building distant hills');
     yield* phase(buildRoadSteps(ctx), 0.75, 0.81, 'Laying the road and shoulders');
     updateGrass = yield* phase(placeGrasslandSteps(ctx), 0.81, 0.95, 'Growing meadow grass');
     yield [0.95, 'Preparing scenery'];
@@ -585,7 +586,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
     batches.clear();
     const register = (node) => {
       if (!node.isMesh && !node.isLineSegments) return;
-      const isHill = node.name === 'Hruboskalsko · DMR 5G';
+      const isHill = Boolean(node.userData.hill);
       const geom = node.geometry;
       if (!geom.boundingSphere) geom.computeBoundingSphere();
       const b = (node.boundingSphere ?? geom.boundingSphere).clone().applyMatrix4(node.matrixWorld);

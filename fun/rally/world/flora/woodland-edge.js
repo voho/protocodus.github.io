@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { finishSteps } from '../construction.js';
 import { noise, smooth } from '../geology/surface.js';
 import { herbAspect } from './impostors.js';
-import { woodlandHabitat } from './habitat.js';
 import { regrowthPlants } from './regrowth.js';
 
 const fern = ['bracken0', 'bracken1'],
@@ -112,7 +111,7 @@ export function* dressWoodlandEdgeSteps(c, card) {
           x = p.x + Math.cos(p.heading) * lateral,
           z = p.z + Math.sin(p.heading) * lateral;
         const shading = c.shadeAt(x, z),
-          { cover, wet } = woodlandHabitat(t, lateral, x, z, shading);
+          { cover, wet } = route.land.habitat(t, lateral, x, z, shading);
         const room = smooth(0.025, 0.66, cover);
         if (!room || !c.free(x, z, 0.3)) continue;
         const gap = noise(x / 11, z / 11, 942);

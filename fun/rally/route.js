@@ -37,6 +37,72 @@ export const STAGES = [
       'A hill climb on tarmac: fast bends through meadows and beech woods, then four stacked hairpins up the open slope of Kozákov.',
     seed: 7321,
   },
+  {
+    id: 'iowa',
+    name: 'Cedar Bridge',
+    region: 'Madison County, Iowa',
+    country: 'United States',
+    surface: 'Gravel',
+    ends: ['Winterset', 'North Section'],
+    description:
+      'Pale gravel runs between corn and soybeans, dives through a red covered bridge and squares its corners around the prairie sections.',
+    seed: 1883,
+  },
+  {
+    id: 'furka',
+    name: 'Furka Pass',
+    region: 'Valais Alps',
+    country: 'Switzerland',
+    surface: 'Tarmac',
+    ends: ['Gletsch', 'Furkapass'],
+    description:
+      'Stacked hairpins climb from the Rhone valley to the old Belvédère hotel, below the glacier and the bare granite of the pass.',
+    seed: 2429,
+  },
+  {
+    id: 'alsace',
+    name: 'Riquewihr Vineyards',
+    region: 'Alsace',
+    country: 'France',
+    surface: 'Tarmac',
+    ends: ['Riquewihr Forest', 'Ribeauvillé'],
+    description:
+      'The road falls out of the Vosges forest past the gate of Riquewihr, then sweeps over vineyard hills to the walled church of Hunawihr.',
+    seed: 3150,
+  },
+  {
+    id: 'andalusia',
+    name: 'Zahara Climb',
+    region: 'Andalusia',
+    country: 'Spain',
+    surface: 'Tarmac',
+    ends: ['El Embalse', 'Olive Groves'],
+    description:
+      'Fast bends above a turquoise reservoir lead to two hairpins and a white village under its Moorish tower, then dive between olive groves.',
+    seed: 5113,
+  },
+  {
+    id: 'provence',
+    name: 'Sénanque Valley',
+    region: 'Provence',
+    country: 'France',
+    surface: 'Tarmac',
+    ends: ['Gordes', 'Lavender Plateau'],
+    description:
+      'A narrow road between dry-stone walls hangs over the abbey of Sénanque, drops to its lavender and climbs through the oaks to the plateau.',
+    seed: 6841,
+  },
+  {
+    id: 'tuscany',
+    name: 'Crete Senesi',
+    region: 'Tuscany',
+    country: 'Italy',
+    surface: 'Gravel',
+    ends: ['San Martino', 'Torre a Castello'],
+    description:
+      'White gravel rides the crest of the clay hills south of Siena, over blind brows and past lonely farms with their rows of cypress.',
+    seed: 7759,
+  },
 ];
 
 const { clamp, lerp: mix } = MathUtils;
@@ -64,7 +130,7 @@ function segmentTree(points, lo, hi) {
 // How far the ground on each side can take to fall from the road to the natural
 // slope. Between the legs of a hairpin both must meet it halfway, or a cliff
 // would run between them.
-export const openGround = 85;
+const openGround = 85;
 function measureRoom(points, step) {
   for (const p of points) {
     const right = { x: Math.cos(p.heading), z: Math.sin(p.heading) };
@@ -127,7 +193,7 @@ export function createRouteLayout(stage) {
     });
   }
   surveyPavement(points, step, length, site.seeps);
-  for (const p of points) p.roomLeft = p.roomRight = openGround;
+  for (const p of points) p.roomLeft = p.roomRight = site.room ?? openGround;
   if (site.stacked) measureRoom(points, step);
   const bounds = segmentTree(points, 0, segments);
   // These segment terms are reused by every terrain vertex and by tyre contact.

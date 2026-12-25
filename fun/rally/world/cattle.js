@@ -1,7 +1,6 @@
 // Cows on the open pastures. Like the crowd, one figure is coloured and moved
 // in the vertex shader and a whole herd is a single draw.
 import * as THREE from 'three';
-import { woodlandHabitat } from './flora/habitat.js';
 import { hash } from './geology/surface.js';
 import { applyStageLighting } from './daylight.js';
 
@@ -149,7 +148,8 @@ export function placeCattle(c) {
   function stand(x, z) {
     const p = route.project(x, z);
     if (p.offset < p.width / 2 + 7.5 || !c.free(x, z, 1.4) || c.shadeAt(x, z) > 0.12) return null;
-    if (woodlandHabitat(route.character(p.distance), p.lateral, x, z, 0).cover > 0.3) return null;
+    if (route.land.habitat(route.character(p.distance), p.lateral, x, z, 0).cover > 0.3) return null;
+    if (route.land.parcels && route.fieldAt(x, z, p.distance).weight > 0) return null;
     const y = c.drivingGround(x, z);
     for (const [dx, dz] of [[1.1, 0], [-1.1, 0], [0, 1.1], [0, -1.1]])
       if (Math.abs(c.drivingGround(x + dx, z + dz) - y) > 0.3) return null;

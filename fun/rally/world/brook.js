@@ -6,7 +6,7 @@ import { finishSteps } from './construction.js';
 // offset to the right, surface level relative to the crossing, half-width).
 // The upper reach follows the wooded verge, turns into a culvert below the road,
 // then opens into a shallow pool on the downhill side.
-const reach = [
+const culvertReach = [
   [-124, 23, 1.74, 0.42],
   [-106, 18, 1.46, 1.12],
   [-88, 12.8, 1.19, 1.35],
@@ -31,8 +31,17 @@ const reach = [
   [70, -58, -5.66, 0.39],
 ];
 
-export function createBrookProfile(distance, sample) {
-  const base = sample(distance);
+const dry = { distance: Infinity, stations: [], carve: (p, ground) => ground, recess: () => 0 };
+
+// `brook` is where the stream meets the road, as a fraction of the stage. A
+// stream of its own shape, or one under a bridge, is { at, reach, bridge }.
+export function createBrookProfile(brook, length, sample) {
+  if (brook === undefined) return dry;
+  const { at, reach = culvertReach, bridge = false } = typeof brook === 'object' ? brook : { at: brook };
+  const distance = at * length, base = sample(distance);
+  const [stationsAlong, offsets] = [0, 1].map((k) => reach.map((q) => q[k]));
+  const from = Math.min(...stationsAlong) - 10, to = Math.max(...stationsAlong) + 10;
+  const left = Math.min(...offsets) - 10, right = Math.max(...offsets) + 10;
   const curve = new THREE.CatmullRomCurve3(reach.map(([s, l, h]) => new THREE.Vector3(s, l, h)));
   const stations = [];
   let arc = 0;
@@ -52,11 +61,11 @@ export function createBrookProfile(distance, sample) {
   // The closest reach of the stream, or nothing on the road and far away.
   function locate(p) {
     const along = p.distance - distance;
-    if (along < -133 || along > 80 || p.lateral < -66 || p.lateral > 30) return null;
+    if (along < from || along > to || p.lateral < left || p.lateral > right) return null;
     const edge = Math.abs(p.lateral) - p.width / 2;
     if (edge <= 0) return null;
     let best = Infinity,
-      at = 0,
+      nearest = 0,
       blend = 0;
     for (let i = 1; i < stations.length; i++) {
       const a = stations[i - 1],
@@ -70,13 +79,13 @@ export function createBrookProfile(distance, sample) {
       const sq = (x - dx * t) ** 2 + (z - dz * t) ** 2;
       if (sq < best) {
         best = sq;
-        at = i;
+        nearest = i;
         blend = t;
       }
     }
-    if (!at) return null;
-    const a = stations[at - 1],
-      b = stations[at];
+    if (!nearest) return null;
+    const a = stations[nearest - 1],
+      b = stations[nearest];
     const width = THREE.MathUtils.lerp(a.width, b.width, blend);
     const water = THREE.MathUtils.lerp(a.y, b.y, blend);
     const fade = THREE.MathUtils.lerp(a.fade, b.fade, blend);
@@ -102,7 +111,7 @@ export function createBrookProfile(distance, sample) {
     const near = locate(p);
     return near ? 0.32 * near.fade * (1 - THREE.MathUtils.smoothstep(near.gap, 1.1, 2.2)) : 0;
   }
-  return { distance, stations, carve, recess };
+  return { distance, stations, bridge, carve, recess };
 }
 
 // Slopes of a wrinkled surface that repeats every tile, with its height in alpha.
@@ -330,7 +339,8 @@ export function placeBrook(c) {
 }
 
 export function* placeBrookSteps(c) {
-  const { distance, stations } = c.route.brook;
+  const { distance, stations, bridge } = c.route.brook;
+  if (!stations.length) return;
   const pos = [],
     colors = [],
     uv = [],
@@ -499,6 +509,7 @@ export function* placeBrookSteps(c) {
   bank.receiveShadow = true;
   bank.userData.road = true;
   c.root.add(bank);
+  if (bridge) return;
   const road = c.route.sample(distance);
   headwall(c, distance - 3.0, road.width / 2 + 1.0, road.y - 1.15);
   headwall(c, distance + 1.85, -road.width / 2 - 1.27, road.y - 1.23);

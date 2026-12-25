@@ -37,7 +37,8 @@ export const ditherPhase = { value: -1 };
 // it before a redraw. A low sun stretches the same map over much more road.
 export const shadowReach = { near: 18, nearStep: 4, broad: 66, broadStep: 18 };
 
-export function setDaylight(condition) {
+// `clarity` thins the haze where the air is drier or higher than in Bohemia.
+export function setDaylight(condition, clarity = 1) {
   sunDirection.fromArray(condition.sun).normalize();
   lightRight.set(sunDirection.z, 0, -sunDirection.x).normalize();
   lightUp.crossVectors(sunDirection, lightRight);
@@ -51,6 +52,8 @@ export function setDaylight(condition) {
   weather.snow.value = condition.snow;
   weather.lamps.value.fromArray(condition.lamps);
   weather.haze.value.fromArray(condition.haze);
+  weather.haze.value.x *= clarity;
+  weather.haze.value.y *= clarity;
   weather.air.value.setRGB(...condition.air);
   weather.windows.value = condition.windows;
   weather.clouds.value.x = condition.clouds ?? 0;
