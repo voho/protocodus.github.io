@@ -1,7 +1,7 @@
 // Run with npm run test:rally. The driving controller exercises the public input,
 // vehicle, stage projection and timing APIs at the same cadence as the game.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { pavementDistance, pavementMoisture, pavementOffset, runoutLength } from '../road-surface.js';
 import { blendVehicle, createVehicle, resetVehicle, steeringLimit, stepVehicle } from '../physics.js';
@@ -15,6 +15,7 @@ const { grassSurface } = await import('../world/grass-surface.js');
 const { finishSteps } = await import('../world/construction.js');
 const { STAGES, createRoute } = await import('../stages.js');
 const { driveRoute, createTiming, makePaceNotes, noteWords, readNotes } = await import('../run.js');
+const { lineFile } = await import('../audio.js');
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const signedAngle = angle => Math.atan2(Math.sin(angle), Math.cos(angle));
@@ -488,8 +489,7 @@ function checkMarshalLines(stage, route) {
   assert.equal(timing.wrongWay(car), true, 'forward gear can also take the car the wrong way');
   const notes = makePaceNotes(route);
   assert.ok(notes.length > 8 && notes.some(note => note.right) && notes.some(note => !note.right));
-  const clips = JSON.parse(readFileSync(new URL('../audio/manifest.json', import.meta.url))).codriver.clips;
-  for (const note of readNotes(route)) assert.ok(clips[noteWords(note)], 'the co-driver has recorded "' + noteWords(note) + '"');
+  for (const note of readNotes(route)) assert.ok(existsSync(new URL('../audio/' + lineFile(noteWords(note)), import.meta.url)), 'the co-driver has recorded "' + noteWords(note) + '"');
   assert.ok(notes.every((note, i) => note.end >= note.distance && (!i || note.distance > notes[i - 1].distance)));
 }
 

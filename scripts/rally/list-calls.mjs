@@ -1,9 +1,11 @@
-// Prints every pace note of the stages, one per line, for build-codriver.py.
-import { driveRoute, noteWords, readNotes } from '../../fun/rally/run.js';
-import { createRoute, STAGES } from '../../fun/rally/stages.js';
+// Prints every pace note the co-driver can be asked to read, one per line, for build-codriver.py.
+import { noteWords } from '../../fun/rally/run.js';
 
-const calls = new Set();
-for (const stage of STAGES)
-  for (const reverse of [false, true])
-    for (const note of readNotes(driveRoute(createRoute(stage), reverse))) calls.add(noteWords(note));
-console.log([...calls].sort().join('\n'));
+const calls = [];
+for (const link of ['', 'into', 'and']) {
+  calls.push(noteWords({ jump: true, link }));
+  for (const right of [false, true])
+    for (let grade = 0; grade <= 6; grade++)
+      for (const shape of ['', 'tightens', 'opens', 'long']) calls.push(noteWords({ grade, right, shape, link }));
+}
+console.log(calls.join('\n'));

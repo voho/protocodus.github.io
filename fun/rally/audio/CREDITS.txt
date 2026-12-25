@@ -1,32 +1,27 @@
-Bohemian Pass — Real Audio Recordings & Licenses
+Rally Atlas: sounds and licenses
 
-All sound recordings 1 to 3 stored in fun/rally/audio/ are trimmed, phase-crossfaded,
-loudness-normalized, and converted to mono MP3 by scripts/rally/build-audio.py.
+Every file is stereo MP3 at 48 kHz: rain.mp3 and roof.mp3 at 320 kbit/s, the others at 256.
+Only the crowd is made of recordings.
 
-1. Car Tire Squeal Skid Loop (`skid.mp3`) — CC BY 3.0
-   Author: qubodup (OpenGameArt)
-   Source: https://opengameart.org/content/car-tire-squeal-skid-loop
-
-2. Gravel Surface Footsteps (`gravel.mp3`) — CC0 1.0 (Public Domain)
-   Derived from Gravel Footsteps pack by Ali_6868 via congusbongus (OpenGameArt)
-   Source: https://opengameart.org/content/footsteps-on-different-surfaces
-
-3. Mountain Brook Stream (`brook.mp3`) — CC BY 3.0
-   Author: TwoWings (Wikimedia Commons)
-   Source: https://commons.wikimedia.org/wiki/File:Brook_sound.ogg
-
-4. Co-driver (`codriver.mp3`): synthetic speech, not a recording of a person
+1. Co-driver (`codriver/`): synthetic speech, not a recording of a person
    Made with Kokoro-82M v1.0 by hexgrad, voice `af_heart`. Weights and voice: Apache License 2.0.
    Source: https://huggingface.co/hexgrad/Kokoro-82M
-   Filtered to sound like a helmet intercom by scripts/rally/build-codriver.py.
+   Placed in a helmet intercom and a car cabin by scripts/rally/build-codriver.py.
 
-5. Crowd (`crowd.mp3`): synthetic voices of the same Kokoro-82M model (Apache License 2.0),
-   layered with synthesized claps, whistles and an air horn by scripts/rally/build-ambience.py.
+2. Crowd (`crowd.mp3`): two recordings in the public domain, layered with synthesized cowbells
+   by scripts/rally/build-loops.py.
+   - "Slow starting applause" by stephan (pdsounds.org):
+     https://commons.wikimedia.org/wiki/File:Slow_starting_applause.ogg
+   - "Clapping hurray (cropped)" by starlite:
+     https://commons.wikimedia.org/wiki/File:Clapping_hurray_(cropped).oga
 
-6. Rain, crickets and birds (`rain.mp3`, `night.mp3`, `birds.mp3`): synthesized for this game
-   by scripts/rally/build-ambience.py. No recordings were used.
+3. Rain, rain on the car, brook, crickets, birds, gravel and skidding tyres (`rain.mp3`, `roof.mp3`,
+   `brook.mp3`, `night.mp3`, `birds.mp3`, `gravel.mp3`, `skid.mp3`): synthesized for this game
+   by scripts/rally/build-loops.py.
+   The spectrum of the skid was fitted to "Car Tire Squeal Skid Loop" by qubodup (CC BY 3.0):
+   https://opengameart.org/content/car-tire-squeal-skid-loop
 
-7. Engines: computed while you drive by fun/rally/engine-voice.js. No recordings are played.
+4. Engines: computed while you drive by fun/rally/engine-voice.js. No recordings are played.
    The dimensions of its pipes were fitted to the spectrum of these recordings:
    - https://commons.wikimedia.org/wiki/File:Subaru_Impreza_STI_with_modified_exhaust_-_engine_and_exhaust_sound_(YouTube_7c4BSSRq3bo).opus
    - https://commons.wikimedia.org/wiki/File:Subaru_WRX_STI_-_engine_and_exhaust_sound_(YouTube--bynUdphkbc).opus
