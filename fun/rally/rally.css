@@ -465,6 +465,26 @@ svg:not(.symbols) {
   background: #3c6597;
   clip-path: polygon(0 0, 52% 50%, 0 100%);
 }
+.flag.american {
+  background:
+    linear-gradient(#34466e, #34466e) 0 0 / 42% 54% no-repeat,
+    repeating-linear-gradient(#b53a45 0 1px, #f3f3ed 1px 2px);
+}
+.flag.swiss {
+  background:
+    linear-gradient(#f3f3ed, #f3f3ed) center / 8px 2.5px no-repeat,
+    linear-gradient(#f3f3ed, #f3f3ed) center / 2.5px 8px no-repeat,
+    #d8362f;
+}
+.flag.french {
+  background: linear-gradient(90deg, #2f4a8f 33.3%, #f3f3ed 33.3% 66.6%, #dd443c 66.6%);
+}
+.flag.spanish {
+  background: linear-gradient(#b8282b 25%, #f0b92b 25% 75%, #b8282b 75%);
+}
+.flag.italian {
+  background: linear-gradient(90deg, #2f8a50 33.3%, #f3f3ed 33.3% 66.6%, #cf3a3d 66.6%);
+}
 .metrics {
   display: flex;
   margin: 30px 0;

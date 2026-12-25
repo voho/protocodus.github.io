@@ -1,5 +1,6 @@
 // Times every rival pace over the stage and writes fun/rally/pace-table.js:
-// node scripts/rally/build-pace-table.mjs
+// node scripts/rally/build-pace-table.mjs [stage...]
+// Named stages are timed again and the others keep their times.
 // Run it after changing the physics, the route, the conditions or crew.js.
 import { registerHooks } from 'node:module';
 import { writeFile } from 'node:fs/promises';
@@ -9,10 +10,11 @@ import { fileURLToPath } from 'node:url';
 
 const three = new URL('../../assets/vendor/three/three.module.min.js', import.meta.url).href;
 registerHooks({ resolve: (id, context, next) => (id === 'three' ? { url: three, shortCircuit: true } : next(id, context)) });
-const [{ driveCrew }, { SKILLS }, { createRoute, STAGES }, { driveRoute }, { CARS }, { CONDITIONS }, { finishSteps }] = await Promise.all(
-  ['crew', 'skills', 'stages', 'run', 'garage', 'conditions', 'world/construction'].map((name) => import(`../../fun/rally/${name}.js`)),
+const [{ driveCrew }, { SKILLS }, { createRoute, loadLand, STAGES }, { createRouteLayout }, { driveRoute }, { CARS }, { CONDITIONS }, { finishSteps }] = await Promise.all(
+  ['crew', 'skills', 'stages', 'route', 'run', 'garage', 'conditions', 'world/construction'].map((name) => import(`../../fun/rally/${name}.js`)),
 );
-const jobs = STAGES.flatMap((stage) =>
+const wanted = isMainThread ? process.argv.slice(2) : workerData.wanted;
+const jobs = STAGES.filter(({ id }) => !wanted.length || wanted.includes(id)).flatMap((stage) =>
   [false, true].flatMap((reverse) => CONDITIONS.flatMap((condition) => CARS.map((car) => ({ stage, reverse, condition, car })))),
 );
 
@@ -21,7 +23,10 @@ if (!isMainThread) {
   for (let i = workerData.first; i < jobs.length; i += workerData.stride) {
     const { stage, reverse, condition, car } = jobs[i];
     const key = stage.id + reverse;
-    if (!routes.has(key)) routes.set(key, driveRoute(createRoute(stage), reverse));
+    if (!routes.has(key)) {
+      await loadLand(createRouteLayout(stage));
+      routes.set(key, driveRoute(createRoute(stage), reverse));
+    }
     const times = SKILLS.map((skill) => {
       const run = finishSteps(driveCrew({ car, stage, route: routes.get(key), condition, skill }));
       if (!run.finished || run.recoveries || run.widest > 4.5) throw new Error(`${key} ${condition.id} ${car.id} left the road at ${skill} (${run.widest.toFixed(1)} m).`);
@@ -30,9 +35,9 @@ if (!isMainThread) {
     parentPort.postMessage([`${stage.id}.${reverse ? 'reverse' : 'forward'}.${condition.id}.${car.id}`, times]);
   }
 } else {
-  const stride = Math.min(4, availableParallelism()), table = {};
+  const stride = Math.min(4, availableParallelism()), table = wanted.length ? { ...(await import('../../fun/rally/pace-table.js')).PACE } : {};
   await Promise.all(Array.from({ length: stride }, (_, first) => new Promise((done, fail) => {
-    const worker = new Worker(fileURLToPath(import.meta.url), { workerData: { first, stride } });
+    const worker = new Worker(fileURLToPath(import.meta.url), { workerData: { first, stride, wanted } });
     worker.on('message', ([key, times]) => { table[key] = times; });
     worker.on('error', fail);
     worker.on('exit', done);

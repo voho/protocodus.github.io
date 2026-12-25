@@ -449,7 +449,7 @@ export function* placeGrasslandSteps(ctx) {
     if (land.bare) h *= 1 - smooth(0.25, 0.75, land.bare(x, z));
     const crop = land.crop(x, z, rim, wooded);
     if (crop.weight > 0) {
-      const grown = swardHeight[crop.kind], stand = grown ? grown * (1 + 0.26 * patch) : 0;
+      const grown = swardHeight[crop.kind] ?? 0, stand = grown + 0.14 * patch * Math.min(1, grown / 0.5);
       h = THREE.MathUtils.lerp(h, stand, crop.weight);
     }
     h *= smooth(0, 0.42, clearance) * outerFeather;

@@ -9,6 +9,7 @@ export const STAGES = [
     name: 'Bohemian Pass',
     region: 'Bohemian Paradise',
     country: 'Czechia',
+    flag: 'czech',
     surface: 'Broken tarmac',
     ends: ['Valdštejn', 'Hrubá Skála'],
     description:
@@ -20,6 +21,7 @@ export const STAGES = [
     name: 'Trosky Climb',
     region: 'Bohemian Paradise',
     country: 'Czechia',
+    flag: 'czech',
     surface: 'Gravel',
     ends: ['Ktová', 'Troskovice'],
     description:
@@ -31,6 +33,7 @@ export const STAGES = [
     name: 'Kozákov Hill',
     region: 'Bohemian Paradise',
     country: 'Czechia',
+    flag: 'czech',
     surface: 'Tarmac',
     ends: ['Karlovice', 'Radostná'],
     description:
@@ -42,6 +45,7 @@ export const STAGES = [
     name: 'Cedar Bridge',
     region: 'Madison County, Iowa',
     country: 'United States',
+    flag: 'american',
     surface: 'Gravel',
     ends: ['Winterset', 'North Section'],
     description:
@@ -53,6 +57,7 @@ export const STAGES = [
     name: 'Furka Pass',
     region: 'Valais Alps',
     country: 'Switzerland',
+    flag: 'swiss',
     surface: 'Tarmac',
     ends: ['Gletsch', 'Furkapass'],
     description:
@@ -64,6 +69,7 @@ export const STAGES = [
     name: 'Riquewihr Vineyards',
     region: 'Alsace',
     country: 'France',
+    flag: 'french',
     surface: 'Tarmac',
     ends: ['Riquewihr Forest', 'Ribeauvillé'],
     description:
@@ -75,6 +81,7 @@ export const STAGES = [
     name: 'Zahara Climb',
     region: 'Andalusia',
     country: 'Spain',
+    flag: 'spanish',
     surface: 'Tarmac',
     ends: ['El Embalse', 'Olive Groves'],
     description:
@@ -86,6 +93,7 @@ export const STAGES = [
     name: 'Sénanque Valley',
     region: 'Provence',
     country: 'France',
+    flag: 'french',
     surface: 'Tarmac',
     ends: ['Gordes', 'Lavender Plateau'],
     description:
@@ -97,6 +105,7 @@ export const STAGES = [
     name: 'Crete Senesi',
     region: 'Tuscany',
     country: 'Italy',
+    flag: 'italian',
     surface: 'Gravel',
     ends: ['San Martino', 'Torre a Castello'],
     description:

@@ -3,6 +3,7 @@ import { CARS, paint } from './garage.js';
 import { createAudio } from './audio.js';
 import { driveRoute, stageTime } from './run.js';
 import { makeRouteMap } from './map.js';
+import { sectorInfo } from './sector-notes.js';
 import { measureDisplayCadence, nextPaint } from './loading.js';
 import { CONDITIONS, conditionById } from './conditions.js';
 import { createRng } from '../shared/rng.js';
@@ -33,9 +34,11 @@ let redrawBriefing;
 $('route-briefing').addEventListener('click', async () => {
   const dialog = $('map-dialog');
   dialog.showModal();
-  const { drawBriefing } = await import('./briefing.js');
+  redrawBriefing = null;
+  const [{ drawBriefing }, { loadLand }] = await Promise.all([import('./briefing.js'), import('./world/land.js')]);
+  const land = await loadLand(base);
   redrawBriefing = () => {
-    if (dialog.open) $('map-description').textContent = drawBriefing($('briefing-chart'), route);
+    if (dialog.open) $('map-description').textContent = drawBriefing($('briefing-chart'), route, land, stage.name);
   };
   redrawBriefing();
 });
@@ -95,98 +98,6 @@ let records = read('records', {});
 if (!records || typeof records !== 'object' || Array.isArray(records)) records = {};
 const sound = createAudio();
 const outlines = new Map(STAGES.map((s) => [s.id, makeRouteMap($('outline'), bases.get(s.id))]));
-const sectorInfo = {
-  czech: [
-  {
-    type: 'Meadow lanes',
-    returnBrief:
-      'The sandstone cleft opens onto rolling meadows. Cottages, an orchard fence and the roofed trail marker mark the run to the finish.',
-    brief:
-      'Timber cottages and a roofed trail marker frame the meadow lanes. Watch for the road tightening as it leaves open country.',
-  },
-  {
-    type: 'Sandstone corridor',
-    returnBrief:
-      'The wooded ridge funnels into a narrow cleft. The tall walls hide the following apex, then the road opens toward Valdštejn.',
-    brief:
-      'Pine-crowned sandstone towers squeeze the sightlines. Look through the gaps between pillars to pick out the next bend.',
-  },
-  {
-    type: 'Forest ridge',
-    returnBrief:
-      'The return climbs through linked bends to the Bukovina crest. Settle the car before the road tips away into the trees.',
-    brief:
-      'The road links bends beneath the Bukovina canopy. The crest hides the exit, so finish braking while the car is settled.',
-  },
-  {
-    type: 'Château approach',
-    returnBrief:
-      'The return starts in the hamlet beneath Hrubá Skála. Follow the curve below the château crag as the village gives way to wooded slopes.',
-    brief:
-      'The trees open onto a view of Hrubá Skála above the valley. The tarmac winds past the crag and back between the rooftops.',
-  },
-  ],
-  trosky: [
-  {
-    type: 'Open fields',
-    returnBrief:
-      'The woods let go and the road runs down through open fields. Stay off the loose stone outside the tracks.',
-    brief:
-      'Loose gravel runs down through the fields to Ktová. Settle the car before the road turns up into the trees.',
-  },
-  {
-    type: 'Forest climb',
-    returnBrief:
-      'The road drops off the castle hill into the trees. Brake early, because the gravel is loose and the slope adds speed.',
-    brief:
-      'The road climbs hard through the trees. It breaks out into the open below the two towers and folds into a long hairpin.',
-  },
-  {
-    type: 'Farm terraces',
-    returnBrief:
-      'Three hairpins climb the terraces, with the castle ahead at the top of each. Turn in with the handbrake and keep the power on.',
-    brief:
-      'Three hairpins step down the terraces with the castle over your shoulder. Slow the car on the straight, not in the bend.',
-  },
-  {
-    type: 'Woods and village',
-    returnBrief:
-      'The road leaves Troskovice between the farmhouses and climbs into shaded, damp woods before the first terrace.',
-    brief:
-      'Damp woods hide one more hairpin. After it the road falls through the farms of Troskovice to the finish.',
-  },
-  ],
-  kozakov: [
-  {
-    type: 'Valley meadows',
-    returnBrief:
-      'The last kilometre runs out through the meadows. One tight right waits just before the line.',
-    brief:
-      'The start is quick and open, but a tight left comes up just before the brook. Brake for it in a straight line.',
-  },
-  {
-    type: 'Beech woods',
-    returnBrief:
-      'The road drops into the shade of the beeches. Springs keep the inside of the bends wet.',
-    brief:
-      'The road swings through old beech woods. Springs run across the tarmac, so leave a margin in the shade.',
-  },
-  {
-    type: 'Hill village',
-    returnBrief:
-      'After the crest the farms of Lestkov come up fast. The road jinks left and right before the church.',
-    brief:
-      'Fast bends lead past the farms and the church. Beyond the last roof the road jinks right and left.',
-  },
-  {
-    type: 'Hairpin climb',
-    returnBrief:
-      'Four hairpins drop down the open slope, one under the other. Brake early, because the hill pushes the car on.',
-    brief:
-      'Four hairpins climb the open slope towards the lookout tower. You can see each one from the one before it.',
-  },
-  ],
-};
 let route,
   base,
   sectorIndex = 0,
@@ -433,6 +344,7 @@ function renderStage() {
   route = driveRoute(base, reverse);
   $('direction').value = reverse ? 'reverse' : 'forward';
   $('hero-title').innerHTML = stage.name.split(' ').map((word) => `<span>${word}</span>`).join('<br>');
+  $('hero-flag').className = 'flag ' + stage.flag;
   $('hero-location').textContent = stage.region + ', ' + stage.country;
   $('stage-length').textContent = km(route.length);
   $('stage-surface').textContent = condition.snow ? 'Packed snow' : stage.surface;
@@ -823,11 +735,13 @@ function start(practice = null) {
       // to this canvas even if the driver immediately starts another run.
       await prior;
       await nextPaint(signal);
-      const [{ startRace }, { createView }, { prepareDrivingRoute }] = await Promise.all([
+      const [{ startRace }, { createView }, { loadLand, prepareDrivingRoute }] = await Promise.all([
         import('./race.js'), import('./view.js'), import('./stages.js'),
       ]);
       signal.throwIfAborted();
       if (!base.heightAt) {
+        await loadLand(base);
+        signal.throwIfAborted();
         base = prepareDrivingRoute(base);
         bases.set(stage.id, base);
         route = driveRoute(base, reverse);

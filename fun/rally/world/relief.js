@@ -176,7 +176,7 @@ export function* buildFarReliefSteps(ctx) {
           const x = ray.x + ray.dx * r,
             z = ray.z + ray.dz * r;
           // The far rim sinks below the horizon, where its cut edge would show.
-          const y = ring === 0 ? route.heightAt(x, z) : land.height(x, z) - 130 * THREE.MathUtils.smoothstep(r, reach * 0.64, reach);
+          const y = ring === 0 ? route.heightAt(x, z) : land.height(x, z) - 130 * THREE.MathUtils.smoothstep(r, (reach * 30) / 47, reach);
           const image = land.uv(x, z);
           current.push({ column: j, index: positions.length / 3 });
           positions.push(x, y, z);
