@@ -21,7 +21,7 @@ function finish(b) {
 
 // Lights the crown as one volume. Every card faces away from the middle of the
 // crown, whichever way it is turned, and what is inside stands in the shade.
-function crown(wood, leaves) {
+export function crown(wood, leaves) {
   const box = new THREE.Box3().setFromBufferAttribute(leaves.attributes.position);
   const middle = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3()).multiplyScalar(0.5);
   middle.y -= size.y * 0.2;
@@ -305,7 +305,7 @@ export function treePrototype(species, variation) {
   return crown(finish(wood), finish(leaves));
 }
 
-export function treeMaterials(texture) {
+export function treeMaterials(texture, picture = 'flora/branch-sprays') {
   const norm = texture('flora/furrowed-bark-normal');
   norm.colorSpace = THREE.NoColorSpace;
   const bark = new THREE.MeshStandardMaterial({
@@ -315,7 +315,7 @@ export function treeMaterials(texture) {
     vertexColors: true,
     side: THREE.DoubleSide,
   });
-  const sprays = texture('flora/branch-sprays', true);
+  const sprays = texture(picture, true);
   const foliage = new THREE.MeshLambertMaterial({
     map: sprays,
     vertexColors: true,

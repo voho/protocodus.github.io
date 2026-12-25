@@ -43,14 +43,9 @@ export function plantStage(c) {
   return finishSteps(plantStageSteps(c));
 }
 
-// The materials and models of the plants, and how one of them is put down.
-export function createPlanting(c) {
-  const { route } = c,
-    L = route.length;
-  const crowns = new Map();
-  const nearMaterials = treeMaterials(c.texture);
-  const sunDirection =
-    c.sunDirection ?? c.root.getObjectByProperty('isDirectionalLight', true).position.clone().normalize();
+// The bark and leaves of the trees that are modelled branch by branch.
+function branchMaterials(c, sprays) {
+  const nearMaterials = treeMaterials(c.texture, sprays);
   nearMaterials.foliage.defines = { STAGE_CROWN: '' };
   for (const mat of [nearMaterials.bark, nearMaterials.foliage]) {
     mat.userData.range = 62;
@@ -80,6 +75,18 @@ export function createPlanting(c) {
     mat.userData.treeDepth = depth;
     mat.addEventListener('dispose', () => depth.dispose());
   }
+  return nearMaterials;
+}
+
+// The materials and models of the plants, and how one of them is put down.
+export function createPlanting(c) {
+  const { route } = c,
+    L = route.length;
+  const { flora } = route.land;
+  const crowns = new Map();
+  const localWood = branchMaterials(c), southernWood = flora && branchMaterials(c, flora.sprays);
+  const sunDirection =
+    c.sunDirection ?? c.root.getObjectByProperty('isDirectionalLight', true).position.clone().normalize();
   const groundCard = groundCards(c);
   const canopy = canopyCards(c, sunDirection);
   function card(kind, x, y, z, h, w, color, distant = false) {
@@ -104,7 +111,8 @@ export function createPlanting(c) {
     // interleave in the forest. Patch membership is stable in world space.
     const noise = Math.abs(Math.sin(x * 65.13 + z * 9.37) * 328.81) % 1;
     let species;
-    if (['oak', 'beech', 'pine', 'spruce', 'hazel', 'willow'].includes(kind)) species = kind;
+    const southern = flora?.species.includes(kind);
+    if (southern || ['oak', 'beech', 'pine', 'spruce', 'hazel', 'willow'].includes(kind)) species = kind;
     else if (kind === 'broadleaf0' && (p.offset < 35 || noise > 0.55))
       species = noise > 0.69 ? 'oak' : 'beech';
     else if (kind === 'young-fir0' && noise > 0.56) species = 'spruce';
@@ -115,7 +123,7 @@ export function createPlanting(c) {
     else if (snaps) species = 'spruce';
     // Low skirts need clearance for cars. Use the same width for the near
     // branches, distant silhouette, shadow and baked ground shade.
-    const lowCrown = species === 'spruce' || species === 'willow' || species === 'hazel' || !species;
+    const lowCrown = species === 'spruce' || species === 'willow' || species === 'hazel' || species === 'cypress' || !species;
     const maxWidth = lowCrown && summitY === undefined ? Math.max(1, verge - 0.45) * 1.8 : Infinity;
     if (species) {
       // Keep growth form independent of the species roll. An oak selected
@@ -132,8 +140,8 @@ export function createPlanting(c) {
         ((species !== 'hazel' && species !== 'willow') || noise > 0.44 || snaps);
       const groundY = y - 0.006 * h;
       if (near) {
-        if (!crowns.has(name)) crowns.set(name, treePrototype(species, v));
-        const g = crowns.get(name);
+        if (!crowns.has(name)) crowns.set(name, (southern ? flora.prototype : treePrototype)(species, v));
+        const g = crowns.get(name), nearMaterials = southern ? southernWood : localWood;
         const tinting = new THREE.Color(tint).lerp(new THREE.Color(0xf0eee2), 0.39);
         const yaw = (x * 0.37 + z * 0.51) % (Math.PI * 2);
         c.instance(

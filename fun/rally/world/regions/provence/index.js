@@ -2,6 +2,7 @@ import { openSurvey } from '../survey.js';
 import { survey } from './survey.js';
 import { LAVENDER, OLIVE, ORCHARD, STUBBLE, VINE, WHEAT } from '../../geology/surface.js';
 import { meadowPalette } from '../../meadow.js';
+import { southern } from '../../flora/southern/index.js';
 import { landmarks } from './landmarks.js';
 import { planting } from './planting.js';
 
@@ -25,6 +26,7 @@ export const land = {
   wild: 0.55,
   sward: 0.6,
   clarity: 0.8,
+  flora: southern,
   landmarks,
   planting,
 };

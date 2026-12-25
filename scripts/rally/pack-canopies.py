@@ -1,4 +1,8 @@
-"""Pack the full-resolution tree crowns for Rally Atlas. Run with Python and Pillow."""
+"""Pack the full-resolution tree crowns for Rally Atlas. Run with Python and Pillow:
+
+    python scripts/rally/pack-canopies.py [southern]
+"""
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -13,6 +17,9 @@ grown = [species + "-2" for species in ("oak", "beech", "pine", "spruce")]
 scanned = ["broadleaf0", "silver-fir0", "silver-fir1", "young-fir0", "ridge-pine"]
 names = modeled + scanned + grown  # This order is also that of the tiles in crown-normals.webp.
 modeled += grown
+if sys.argv[1:] == ["southern"]:
+    flora = flora / "southern"
+    names = modeled = [f"{species}-{i}" for species in ("olive", "holm", "stonePine", "cypress") for i in range(2)]
 sources = {name: Image.open((flora if name in modeled else root) / f"{name}.webp").convert("RGBA") for name in names}
 for name in modeled:
     solid = bleed(np.asarray(sources[name], dtype=np.float32) / 255)
