@@ -84,7 +84,17 @@ const deform = `
     }
   }`;
 
-function cowMaterial(uniforms) {
+// The breeds of each country: three coats, spotted with white unless they are plain.
+const breeds = {
+  bohemia: { coats: ['vec3(.27, .085, .03)', 'vec3(.025, .02, .018)', 'vec3(.42, .27, .14)'] },
+  iowa: { coats: ['vec3(.022, .019, .018)', 'vec3(.2, .06, .026)', 'vec3(.03, .024, .02)'], plain: true },
+  furka: { coats: ['vec3(.2, .145, .1)', 'vec3(.29, .235, .18)', 'vec3(.12, .08, .055)'], plain: true },
+  andalusia: { coats: ['vec3(.2, .055, .022)', 'vec3(.022, .019, .018)', 'vec3(.26, .1, .05)'], plain: true },
+  provence: { coats: ['vec3(.024, .02, .018)', 'vec3(.05, .032, .022)', 'vec3(.62, .55, .43)'], plain: true },
+  tuscany: { coats: ['vec3(.7, .67, .61)', 'vec3(.62, .59, .54)', 'vec3(.55, .51, .45)'], plain: true },
+};
+
+function cowMaterial(uniforms, { coats, plain }) {
   const material = new THREE.MeshLambertMaterial();
   material.name = 'Cattle';
   material.onBeforeCompile = (shader) => {
@@ -110,8 +120,9 @@ function cowMaterial(uniforms) {
       .replace('#include <color_fragment>', `#include <color_fragment>
         {
           int tint = int(vCow.x + .5);
-          vec3 coat = vCow.y < .62 ? vec3(.27, .085, .03) : vCow.y < .85 ? vec3(.025, .02, .018) : vec3(.42, .27, .14);
+          vec3 coat = vCow.y < .62 ? ${coats[0]} : vCow.y < .85 ? ${coats[1]} : ${coats[2]};
           float patch_ = smoothstep(-.16, .16, blotch(vHide) + .75 - 2.6 * smoothstep(.55, .2, vHide.y) - 2.4 * smoothstep(1.42, 1.5, vHide.z));
+          ${plain ? 'patch_ = 1.;' : ''}
           vec3 hide = mix(vec3(.62, .57, .48), coat, patch_);
           hide *= .93 + .07 * sin(vHide.y * 90. + sin(vHide.z * 31.) * 3.);
           float eye = 1. - smoothstep(.02, .03, length(vHide.zy - vec2(1.53, 1.445)));
@@ -119,7 +130,7 @@ function cowMaterial(uniforms) {
           diffuseColor.rgb = vCow.z * (tint == 0 ? hide : tint == 1 ? vec3(.5, .44, .33) : tint == 2 ? vec3(.05, .04, .035) : vec3(.5, .27, .22));
         }`);
   };
-  material.customProgramCacheKey = () => 'rally-cattle';
+  material.customProgramCacheKey = () => 'rally-cattle' + coats;
   return material;
 }
 
@@ -139,7 +150,7 @@ export function placeCattle(c) {
   const { route } = c, group = new THREE.Group();
   group.name = 'Cattle';
   const uniforms = { uTime: c.windTime, uCar: c.carWake };
-  const shape = cow(), material = cowMaterial(uniforms), depth = cowDepth(uniforms);
+  const shape = cow(), material = cowMaterial(uniforms, breeds[route.site.region] ?? breeds.bohemia), depth = cowDepth(uniforms);
   const owned = [shape, depth];
   const matrix = new THREE.Matrix4(), turn = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
   const place = new THREE.Vector3(), size = new THREE.Vector3();
