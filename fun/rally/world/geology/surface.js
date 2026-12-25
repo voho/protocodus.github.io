@@ -99,9 +99,11 @@ export function roadsideRelief(x, z, distance, lateral, outside, route, { wild }
 export const WHEAT = 1, MUSTARD = 2, PLOUGHED = 3;
 // These grow only in the stages abroad, on the parcels of world/regions.
 export const CORN = 4, SOY = 5, HAY = 6, VINE = 7, LAVENDER = 8, OLIVE = 9, STUBBLE = 10, SUNFLOWER = 11, CLOVER = 12, ORCHARD = 13;
+// Trodden or paved ground around houses.
+export const YARD = 14;
 // How much bare soil shows in a crop: 1 is open ground, 2 ploughed in furrows.
 export const tilth = {
-  [PLOUGHED]: 2, [CORN]: 1, [SOY]: 0.95, [VINE]: 0.72, [LAVENDER]: 1, [OLIVE]: 0.84, [STUBBLE]: 0.5, [SUNFLOWER]: 1, [ORCHARD]: 0.35,
+  [PLOUGHED]: 2, [CORN]: 1, [SOY]: 0.95, [VINE]: 0.72, [LAVENDER]: 1, [OLIVE]: 0.84, [STUBBLE]: 0.5, [SUNFLOWER]: 1, [ORCHARD]: 0.35, [YARD]: 1,
 };
 // Height in metres of the crops that are drawn as grass. The others have models of their own.
 export const swardHeight = { [WHEAT]: 0.52, [MUSTARD]: 0.62, [HAY]: 0.3, [VINE]: 0.06, [STUBBLE]: 0.1, [CLOVER]: 0.26, [ORCHARD]: 0.16, [OLIVE]: 0.05 };

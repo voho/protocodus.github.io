@@ -1,9 +1,10 @@
 import { sample } from '../relief.js';
-import { noise, smooth } from '../geology/surface.js';
+import { YARD, noise, smooth } from '../geology/surface.js';
 
 // A region's surveyed land. Its grids run north-up in the metres of the stage,
 // so east is +x and north is -z. Heights are relative to the region's datum.
-export function openSurvey({ near, far, cover, photo, location, datum, fields }, { headland = [4.5, 6.5] } = {}) {
+// `yards` are parcels of our own, which lie over the surveyed fields.
+export function openSurvey({ near, far, cover, photo, location, datum, fields }, { headland = [4.5, 6.5], yards = [] } = {}) {
   const [latitude, longitude, perLatitude, perLongitude] = location;
   const at = (grid, x, z) => sample(grid, (x - grid.x) / grid.step, (grid.north + z) / grid.step);
   for (const grid of [near, far, cover]) Object.assign(grid, { col: 0, row: 0, stride: 1 });
@@ -26,7 +27,7 @@ export function openSurvey({ near, far, cover, photo, location, datum, fields },
   const trees = (x, z) => (woods ?? split(), at(woods, x, z) / 15);
   const bare = (x, z) => (rocks ?? split(), at(rocks, x, z) / 15);
 
-  const parcels = fields.map(([kind, angle, tone, ...ring]) => {
+  const parcels = [...yards, ...fields].map(([kind, angle, tone, ...ring]) => {
     const xs = ring.filter((_, i) => i % 2 === 0), zs = ring.filter((_, i) => i % 2).map((north) => -north);
     const turn = (angle * Math.PI) / 180;
     return {
@@ -65,7 +66,7 @@ export function openSurvey({ near, far, cover, photo, location, datum, fields },
       if (edge <= 0) continue;
       out.kind = parcel.kind;
       out.parcel = parcel;
-      out.weight = smooth(0.2, 1.4, edge) * smooth(...headland, rim);
+      out.weight = smooth(0.2, 1.4, edge) * (parcel.kind === YARD ? smooth(0, 1, rim) : smooth(...headland, rim));
       break;
     }
     return out;

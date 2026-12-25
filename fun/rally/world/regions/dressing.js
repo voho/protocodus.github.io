@@ -65,11 +65,15 @@ export function* orchards(c, { tree }, kinds, reach = 170) {
   }
 }
 
-// A line of trees beside the road, such as cypresses up to a farm.
-export function avenue(c, { tree }, from, to, lateral, { species = 'cypress', gap = 5.5, height = 11, tint = 0xaebf9a } = {}) {
-  for (let d = from; d < to; d += gap) {
-    const at = c.at(d, lateral + (c.random() - 0.5) * 0.4);
-    if (c.free(at.x, at.z, 0.8)) tree(at.x, at.z, species, height * (0.84 + 0.3 * c.random()), 0.95 + 0.2 * c.random(), tint, c.route.project(at.x, at.z, d));
+// Two rows of trees along each lane that leads to a farm.
+export function avenues(c, { tree }, { species = 'cypress', gap = 5.2, height = 10.5, tint = 0xaebf9a } = {}) {
+  for (const [, gate, door] of c.farmLanes ?? []) {
+    const dx = door.x - gate.x, dz = door.z - gate.z, run = Math.hypot(dx, dz);
+    for (let d = 1; d < run - 1; d += gap)
+      for (const side of [-3.1, 3.1]) {
+        const x = gate.x + (dx * d - dz * side) / run, z = gate.z + (dz * d + dx * side) / run, p = c.route.project(x, z);
+        if (c.free(x, z, 0.4) && p.offset - p.width / 2 > 3) tree(x, z, species, height * (0.84 + 0.3 * c.random()), 0.95 + 0.2 * c.random(), tint, p);
+      }
   }
 }
 

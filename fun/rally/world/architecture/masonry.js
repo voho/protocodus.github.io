@@ -318,6 +318,7 @@ export function architecture(c) {
   }
   c.architecture = {
     frame,
+    material,
     finish() {
       return finishSteps(this.finishSteps());
     },
