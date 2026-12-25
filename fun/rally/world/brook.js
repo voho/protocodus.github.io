@@ -70,7 +70,7 @@ export function createBrookProfile(brook, length, sample) {
     for (let i = 1; i < stations.length; i++) {
       const a = stations[i - 1],
         b = stations[i];
-      if (along < a.s - 8 || along > b.s + 8) continue;
+      if (along < Math.min(a.s, b.s) - 8 || along > Math.max(a.s, b.s) + 8) continue;
       const dx = b.s - a.s,
         dz = b.l - a.l;
       const x = along - a.s,

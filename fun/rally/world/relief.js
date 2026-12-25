@@ -2,6 +2,7 @@
 // Valdštejn is the origin. The route faces southeast along -Z.
 import * as THREE from '../../../assets/vendor/three/three.core.min.js';
 import { district, rockTown } from './relief-samples.js';
+import { addFarDetail } from './regions/far-detail.js';
 
 const originLat = 50.5615,
   originLon = 15.1662;
@@ -109,6 +110,7 @@ export function* buildFarReliefSteps(ctx) {
   };
   const { minX, maxX, minZ, maxZ } = bounds;
   const material = new THREE.MeshLambertMaterial({ map: texture(land.photo, true) });
+  if (route.site.region) addFarDetail(material, ctx);
   const corners = [
     [minX, minZ],
     [maxX, minZ],
