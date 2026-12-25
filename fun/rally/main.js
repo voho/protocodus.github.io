@@ -35,8 +35,10 @@ $('route-briefing').addEventListener('click', async () => {
   const dialog = $('map-dialog');
   dialog.showModal();
   redrawBriefing = null;
+  const opened = base;
   const [{ drawBriefing }, { loadLand }] = await Promise.all([import('./briefing.js'), import('./world/land.js')]);
-  const land = await loadLand(base);
+  const land = await loadLand(opened);
+  if (base !== opened) return;
   redrawBriefing = () => {
     if (dialog.open) $('map-description').textContent = drawBriefing($('briefing-chart'), route, land, stage.name);
   };
