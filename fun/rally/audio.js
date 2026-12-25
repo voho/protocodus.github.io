@@ -3,13 +3,26 @@ const SURGE_HZ = { subaru: 11.5, lancia: 16, audi: 14.5 };
 
 const GAME_LEVEL = 0.68;
 const VOICE_LEVEL = 0.8;
-const FX_LOOPS = ['skid', 'gravel', 'brook', 'crowd', 'rain', 'night', 'birds'];
+// Seconds of each loop. A tenth more lies on both sides, so the loop never meets the edge of its MP3.
+export const LOOPS = { skid: 8, gravel: 8, brook: 16, crowd: 16, rain: 20, roof: 16, night: 16, birds: 30 };
+const LOOP_LEAD = 0.1;
+// What the co-driver says apart from the pace notes.
+const LINES = ['ready', 'go', 'ahead', 'behind', 'crash', 'off', 'recover', 'wrong', 'last', 'best', 'done'];
 const UI_KINDS = new Set(['hover', 'select', 'confirm', 'back']);
 // Menu clicks keep the context awake this long so hover cues can play between clicks.
 const UI_AWAKE_MS = 4000;
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const finite = (v, fallback = 0) => (Number.isFinite(v) ? v : fallback);
+
+const loopFile = (key) => key + '.mp3';
+export const lineFile = (key) => 'codriver/' + key.replaceAll(' ', '-') + '.mp3';
+
+// The files one drive needs: the loops of its weather and hour, and the pace notes of its road.
+function filesFor({ rain = 0, night = false, calls = [] } = {}) {
+  const loops = ['skid', 'gravel', 'brook', 'crowd', ...(rain ? ['rain', 'roof'] : [night ? 'night' : 'birds'])];
+  return new Set([...loops.map(loopFile), ...[...LINES, ...calls].map(lineFile)]);
+}
 
 // The limiter's attack lets the first milliseconds of a hit through. This curve
 // is the identity below 0.8 and bends above it, so the output stays under 0.95.
@@ -142,12 +155,14 @@ function buildGraph(ctx) {
 
   // Long seeded noise loop feeding tyres, spray, gravel, brook, impacts, brakes & ambience
   const sr = ctx.sampleRate || 48000;
-  const noise = ctx.createBuffer(1, Math.floor(sr * 2.77), sr);
-  const samples = noise.getChannelData(0);
+  // Different noise in each ear puts wind, spray and gravel around the listener.
+  const noise = ctx.createBuffer(2, Math.floor(sr * 2.77), sr);
   let seed = 31873193;
-  for (let i = 0; i < samples.length; i++) {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    samples[i] = seed / 2147483648 - 1;
+  for (const samples of [noise.getChannelData(0), noise.getChannelData(1)]) {
+    for (let i = 0; i < samples.length; i++) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      samples[i] = seed / 2147483648 - 1;
+    }
   }
   const noiseSource = ctx.createBufferSource();
   noiseSource.buffer = noise;
@@ -173,7 +188,6 @@ function buildGraph(ctx) {
   const passBy = noiseBand('bandpass', 380, 0.9, passByPanner);
   const ambience = noiseBand('lowpass', 620, 0.5, compressor);
   const brakeSqueal = noiseBand('bandpass', 3650, 14.0);
-  const roof = noiseBand('bandpass', 1050, 0.6, compressor);
   // The rotor beats the air about 13 times a second.
   const rotorPanner = makePanner(compressor, 0);
   const rotorGain = gain(rotorPanner, 0);
@@ -194,12 +208,12 @@ function buildGraph(ctx) {
   noiseSource.connect(skidLo);
   noiseSource.connect(skidHi);
 
-  // Real recorded FX buses (skid, gravel, brook)
+  // The loops of the tyres and the brook
   const realSkidGain = gain(skidPanner, 0);
   realSkidGain.connect(reverbSend);
-  const realSkidFilter = filter(realSkidGain, 'bandpass', 1100, 1.1);
+  const realSkidFilter = filter(realSkidGain, 'lowpass', 5000, 0.5);
   const realGravelGain = gain(gravelPanner, 0);
-  const realGravelFilter = filter(realGravelGain, 'lowpass', 2400, 0.7);
+  const realGravelFilter = filter(realGravelGain, 'lowpass', 6000, 0.5);
   const realBrookGain = gain(brookPanner, 0);
 
   // The stage around the car: spectators to one side, rain, crickets, birds.
@@ -208,6 +222,7 @@ function buildGraph(ctx) {
   crowdGain.connect(reverbSend);
   const crowdFilter = filter(crowdGain, 'lowpass', 6000, 0.5);
   const rainGain = gain(compressor, 0);
+  const roofGain = gain(compressor, 0);
   const nightGain = gain(compressor, 0);
   const birdsGain = gain(compressor, 0);
 
@@ -223,6 +238,7 @@ function buildGraph(ctx) {
     crowdGain,
     crowdFilter,
     rainGain,
+    roofGain,
     nightGain,
     birdsGain,
     reverbSend,
@@ -247,7 +263,6 @@ function buildGraph(ctx) {
     passByPanner,
     ambience,
     brakeSqueal,
-    roof,
     wiper,
     rotorPanner,
     rotorGain,
@@ -296,8 +311,7 @@ export function createAudio() {
     return rngSeed / 4294967296;
   };
 
-  let manifest = null,
-    manifestLoading = false,
+  let bank = filesFor(),
     bankAbort = null;
   const decodedBuffers = new Map();
   const pendingFiles = new Set();
@@ -314,23 +328,20 @@ export function createAudio() {
   }
 
   function stopAllSampleLoops() {
-    for (const k of FX_LOOPS) {
-      stopSourceNode(activeFxLoops[k]);
-      activeFxLoops[k] = null;
+    for (const key in activeFxLoops) {
+      stopSourceNode(activeFxLoops[key]);
+      delete activeFxLoops[key];
     }
   }
 
-  function startLoopNode(meta, buffer, dest) {
-    if (!ctx || disposed || !buffer) return null;
+  function startLoopNode(key, dest) {
     const src = ctx.createBufferSource();
-    src.buffer = buffer;
+    src.buffer = decodedBuffers.get(loopFile(key));
     src.loop = true;
-    const loopStart = Number.isFinite(meta?.loopStart) ? meta.loopStart : 0;
-    const loopEnd = Number.isFinite(meta?.loopEnd) ? meta.loopEnd : buffer.duration || 1;
-    src.loopStart = loopStart;
-    src.loopEnd = Math.max(loopStart + 0.05, loopEnd);
+    src.loopStart = LOOP_LEAD;
+    src.loopEnd = LOOP_LEAD + LOOPS[key];
     src.connect(dest);
-    src.start(0, loopStart);
+    src.start(0, LOOP_LEAD);
     return src;
   }
 
@@ -357,30 +368,7 @@ export function createAudio() {
   async function loadAudioBank() {
     if (!ctx || disposed || typeof fetch !== 'function' || typeof ctx.decodeAudioData !== 'function') return;
     bankAbort ??= typeof AbortController === 'function' ? new AbortController() : null;
-    if (!manifest && !manifestLoading) {
-      manifestLoading = true;
-      const localCtx = ctx;
-      try {
-        const res = await fetch(
-          new URL('./audio/manifest.json', import.meta.url).href,
-          bankAbort ? { signal: bankAbort.signal } : undefined,
-        );
-        if (res.ok && !disposed && ctx === localCtx) {
-          manifest = await res.json();
-        }
-      } catch {
-      } finally {
-        manifestLoading = false;
-      }
-    }
-    if (!manifest || disposed) return;
-    const jobs = [];
-    const fx = manifest.fx || {};
-    for (const key of FX_LOOPS) {
-      if (fx[key]?.file) jobs.push(fetchDecodeAudio(fx[key].file));
-    }
-    if (manifest.codriver?.file) jobs.push(fetchDecodeAudio(manifest.codriver.file));
-    if (jobs.length) await Promise.allSettled(jobs);
+    await Promise.allSettled([...bank].map(fetchDecodeAudio));
   }
 
   function ease(param, value, seconds = 0.055) {
@@ -618,7 +606,7 @@ export function createAudio() {
       await ctx.audioWorklet.addModule(new URL('./engine-voice.js', import.meta.url).href);
       if (graph !== target) return;
       const voice = new AudioWorkletNode(ctx, 'engine-voice', {
-        numberOfInputs: 0, numberOfOutputs: 2, outputChannelCount: [1, 1], processorOptions: { car: carId || 'subaru' },
+        numberOfInputs: 0, numberOfOutputs: 2, outputChannelCount: [2, 1], processorOptions: { car: carId || 'subaru' },
       });
       voice.connect(graph.exhaustTone, 0);
       voice.connect(graph.bayTone, 1);
@@ -698,12 +686,16 @@ export function createAudio() {
     }
   }
 
-  async function prepare() {
+  // `drive` names the weather, the hour and the pace notes: { rain, night, calls }.
+  async function prepare(drive) {
+    bank = filesFor(drive);
     if (disposed || wantsSound || muted) return;
     ensureContext();
     if (!ctx || disposed) return;
     const localCtx = ctx;
     silenceGame();
+    stopAllSampleLoops();
+    for (const file of decodedBuffers.keys()) if (!bank.has(file)) decodedBuffers.delete(file);
     loadAudioBank().catch(() => {});
     if (connecting) await connecting;
     if (!wantsSound && !disposed && ctx === localCtx) await sleepWhenIdle(0);
@@ -789,14 +781,14 @@ export function createAudio() {
     // current one without a gap; an urgent one cuts it off. Returns false when
     // it could not be said, so that the caller can fall back to a cue.
     say(key, { urgent = false } = {}) {
-      const clip = manifest?.codriver?.clips[key], buffer = decodedBuffers.get(manifest?.codriver?.file);
-      if (!cueReady() || !clip || !buffer) return false;
+      const buffer = decodedBuffers.get(lineFile(key));
+      if (!cueReady() || !buffer) return false;
       const now = ctx.currentTime;
       if (urgent) {
         talking?.stop();
         talkingUntil = now;
       } else if (talkingUntil - now > 0.3) return false;
-      const at = Math.max(now, talkingUntil), end = at + clip[1];
+      const at = Math.max(now, talkingUntil), end = at + buffer.duration;
       const source = ctx.createBufferSource(), level = ctx.createGain();
       source.buffer = buffer;
       level.gain.value = VOICE_LEVEL;
@@ -807,7 +799,7 @@ export function createAudio() {
         level.disconnect();
         if (talking === source) talking = undefined;
       };
-      source.start(at, clip[0], clip[1]);
+      source.start(at);
       talking = source;
       talkingUntil = end;
       cueTailUntil = Math.max(cueTailUntil, end + 0.05);
@@ -847,7 +839,6 @@ export function createAudio() {
         lastGear = gear;
         prevBackfire = prevLanding = prevBump = prevImpact = prevBlowoff = 0;
       }
-      if (!manifest && !manifestLoading) loadAudioBank().catch(() => {});
 
       const throttle = clamp(finite(input?.throttle), 0, 1);
       const load = clamp(finite(state.engineLoad, throttle), 0, 1);
@@ -897,20 +888,17 @@ export function createAudio() {
       prevBlowoff = blowoff;
 
       // Gravel, tarmac roll, wet spray, wind, tyre screech, brake squeal, pass-by, ambience & brook
-      const fxMeta = manifest?.fx;
-      for (const [key, filterDest] of [
+      for (const [key, dest] of [
         ['skid', graph.realSkidFilter],
         ['gravel', graph.realGravelFilter],
         ['brook', graph.realBrookGain],
         ['crowd', graph.crowdFilter],
         ['rain', graph.rainGain],
+        ['roof', graph.roofGain],
         ['night', graph.nightGain],
         ['birds', graph.birdsGain],
       ]) {
-        const meta = fxMeta?.[key];
-        if (!activeFxLoops[key] && meta?.file && decodedBuffers.has(meta.file)) {
-          activeFxLoops[key] = startLoopNode(meta, decodedBuffers.get(meta.file), filterDest);
-        }
+        if (!activeFxLoops[key] && decodedBuffers.has(loopFile(key))) activeFxLoops[key] = startLoopNode(key, dest);
       }
 
       const wheelOff = state.wheelOff || [0, 0, 0, 0];
@@ -923,7 +911,7 @@ export function createAudio() {
       if (graph.gravelPanner.pan) ease(graph.gravelPanner.pan, offPan, 0.06);
       if (hasRealGravel) {
         ease(graph.realGravelGain.gain, gravelAmt * 1.45, 0.045);
-        ease(graph.realGravelFilter.frequency, 1100 + 2100 * grit + speed * 45, 0.05);
+        ease(graph.realGravelFilter.frequency, 2200 + 7000 * grit + speed * 90, 0.05);
         if (activeFxLoops.gravel.playbackRate) {
           ease(activeFxLoops.gravel.playbackRate, 0.78 + 0.45 * rolling, 0.06);
         }
@@ -952,19 +940,19 @@ export function createAudio() {
       // The bodywork takes the edge off the exhaust for the driver.
       ease(graph.carAir.frequency, around.inside ? 4200 : Math.max(900, 20000 / (1 + far / 16)), 0.08);
       const crowd = clamp(finite(around.crowd), 0, 1), rain = clamp(finite(around.rain), 0, 1);
-      ease(graph.crowdGain.gain, crowd * (0.25 + 0.75 * Math.min(1, speed / 9)) * 1.8, 0.22);
+      ease(graph.crowdGain.gain, crowd * (0.25 + 0.75 * Math.min(1, speed / 9)) * 1.5, 0.22);
       ease(graph.crowdFilter.frequency, 900 + 8000 * crowd, 0.2);
       if (graph.crowdPanner.pan) ease(graph.crowdPanner.pan, clamp(finite(around.crowdSide), -0.9, 0.9), 0.1);
-      ease(graph.rainGain.gain, rain * (around.inside ? 0.45 : 0.75), 0.4);
-      // Inside, the rain drums on the roof and the blades rub over the glass.
-      ease(graph.roof.amount.gain, around.inside ? rain * (0.05 + 0.05 * Math.min(1, speed / 40)) : 0, 0.3);
+      // Inside, the rain drums on the roof, harder with speed, and the blades rub over the glass.
+      ease(graph.rainGain.gain, rain * (around.inside ? 0.18 : 0.85), 0.3);
+      ease(graph.roofGain.gain, around.inside ? rain * (0.7 + 0.45 * Math.min(1, speed / 40)) : 0, 0.3);
       ease(graph.rotorGain.gain, clamp(finite(around.rotor), 0, 1) * (around.inside ? 0.25 : 0.55), 0.1);
       if (graph.rotorPanner.pan) ease(graph.rotorPanner.pan, clamp(finite(around.rotorSide), -0.9, 0.9), 0.1);
       ease(graph.wiper.amount.gain, 0.05 * clamp(finite(around.wiper), 0, 1), 0.04);
       // A racing engine hides the animals; they return when it calms down.
       const calm = 0.12 + 0.88 * Math.max(idleDuck, 1 - 1 / (1 + far / 30));
       ease(graph.nightGain.gain, around.night ? 0.75 * calm : 0, 0.3);
-      ease(graph.birdsGain.gain, around.night ? 0 : 0.6 * calm * (1 - rain), 0.3);
+      ease(graph.birdsGain.gain, around.night ? 0 : 0.4 * calm * (1 - rain), 0.3);
 
       const brakeHeat = finite(state.brakeHeat);
       const braking = finite(state.braking);
@@ -994,7 +982,7 @@ export function createAudio() {
       ease(graph.skidGain.gain, skidLevel * (hasRealSkid ? 0.15 : 1.0), 0.035);
       if (hasRealSkid) {
         ease(graph.realSkidGain.gain, skidLevel * 1.4, 0.035);
-        ease(graph.realSkidFilter.frequency, 880 + 560 * slip + chatter, 0.04);
+        ease(graph.realSkidFilter.frequency, 2600 + 6000 * slip, 0.04);
         if (activeFxLoops.skid.playbackRate) {
           ease(activeFxLoops.skid.playbackRate, 0.86 + Math.min(0.35, speed * 0.008 + slip * 0.15), 0.05);
         }
@@ -1016,7 +1004,7 @@ export function createAudio() {
       }
       const hasRealBrook = Boolean(activeFxLoops.brook);
       ease(graph.brook.amount.gain, hasRealBrook ? 0 : brookLevel, 0.12);
-      if (hasRealBrook) ease(graph.realBrookGain.gain, brookLevel * 2.9, 0.12);
+      if (hasRealBrook) ease(graph.realBrookGain.gain, brookLevel * 5, 0.12);
 
       // Rock walls and dense trees bounce the car back at you; open meadow stays dry.
       const country = route?.character?.(distance) ?? 0;

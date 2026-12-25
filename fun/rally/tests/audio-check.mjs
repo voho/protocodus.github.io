@@ -179,7 +179,7 @@ globalThis.AudioWorkletNode = class {
   }
 };
 
-const { createAudio } = await import('../audio.js');
+const { createAudio, lineFile, LOOPS } = await import('../audio.js');
 const audio = createAudio();
 await audio.resume();
 
@@ -283,19 +283,16 @@ await audio.suspend();
 await audio.dispose();
 assert.equal(activeSampleNodes, 0, 'dispose stops all looping noise/sample sources cleanly');
 
-// Verify real sample-bank manifest + FX playback + cleanup
+// Verify the real sound files, their playback and cleanup
 const audioDir = path.resolve(import.meta.dirname, '../audio');
 const fetched = new Set();
 globalThis.fetch = async (url) => {
-  const file = String(url).split('/').pop();
+  const file = String(url).split('/audio/').pop();
   fetched.add(file);
   const full = path.join(audioDir, file);
   const buf = fs.readFileSync(full);
   return {
     ok: true,
-    async json() {
-      return JSON.parse(buf.toString('utf8'));
-    },
     async arrayBuffer() {
       return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
     },
@@ -304,13 +301,13 @@ globalThis.fetch = async (url) => {
 
 const gainsBeforePrep = created.gains.length;
 const realAudio = createAudio();
-await realAudio.prepare();
+await realAudio.prepare({ rain: 1, calls: ['left four', 'right four'] });
 await new Promise((r) => setTimeout(r, 25));
 const prepCtx = created.contexts.at(-1);
 assert.equal(prepCtx.state, 'suspended', 'prepare keeps AudioContext suspended while map loads');
 const prepMaster = created.gains[gainsBeforePrep];
 assert.equal(prepMaster.gain.value, 0, 'master gain stays 0 while map loads');
-assert.ok(fetched.has('manifest.json') && fetched.has('gravel.mp3'), 'prepare preloads real sample bank silently');
+assert.ok(fetched.has('gravel.mp3'), 'prepare preloads real sample bank silently');
 const callsBeforePrepUpdate = created.calls;
 realAudio.update(
   { carId: 'lancia', rpm: 3200, speed: 12, gear: 1, setup: { redline: 7200 } },
@@ -358,19 +355,34 @@ for (const carId of ['subaru', 'lancia', 'audi']) {
   const away = pitch();
   assert.ok(near > away * 1.15, 'the engine note falls as the car passes a roadside camera');
 }
-for (const file of ['crowd.mp3', 'rain.mp3', 'night.mp3', 'birds.mp3']) assert.ok(fetched.has(file), 'loads ' + file);
+for (const file of ['skid.mp3', 'gravel.mp3', 'brook.mp3', 'crowd.mp3', 'rain.mp3', 'roof.mp3']) assert.ok(fetched.has(file), 'loads ' + file);
+for (const file of ['night.mp3', 'birds.mp3', lineFile('left three')]) assert.ok(!fetched.has(file), 'a wet day does without ' + file);
 
 assert.ok(realAudio.say('left four'), 'the co-driver reads a note');
 assert.ok(!realAudio.say('right four'), 'a second note waits for the first');
 assert.ok(realAudio.say('recover', { urgent: true }), 'an urgent line cuts in');
 assert.ok(!realAudio.say('no such line'));
-assert.ok(fetched.has('manifest.json'), 'loads manifest.json');
-assert.ok(fetched.has('skid.mp3') && fetched.has('gravel.mp3') && fetched.has('brook.mp3'), 'loads real FX loops');
 const activeRealLoops = loopNodes.filter((n) => n.loop && n._started && !n._stopped && n.loopEnd > n.loopStart);
 assert.ok(activeRealLoops.length >= 6, 'starts looping real FX BufferSource nodes with wrap-safe bounds');
 await realAudio.dispose();
 assert.equal(activeSampleNodes, 0, 'real sample-bank dispose stops every looping source');
 delete globalThis.fetch;
+
+// Every sound file is stereo MP3 of at least 256 kbit/s, and every loop is as long as the game believes.
+for (const entry of fs.readdirSync(audioDir, { recursive: true })) {
+  if (!entry.endsWith('.mp3')) continue;
+  const bytes = fs.readFileSync(path.join(audioDir, entry));
+  let at = bytes.toString('latin1', 0, 3) === 'ID3' ? 10 + bytes.subarray(6, 10).reduce((size, b) => size * 128 + b, 0) : 0, frames = 0;
+  for (; at + 4 <= bytes.length; frames++) {
+    assert.equal(bytes.readUInt16BE(at) & 0xfffe, 0xfffa, entry + ' is MPEG-1 layer III');
+    const rate = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320][bytes[at + 2] >> 4];
+    assert.ok(rate >= 256 && bytes[at + 3] >> 6 !== 3, entry + ' is stereo at 256 kbit/s or more');
+    assert.equal((bytes[at + 2] >> 2) & 3, 1, entry + ' is sampled at 48 kHz');
+    at += 3 * rate + ((bytes[at + 2] >> 1) & 1);
+  }
+  const loop = LOOPS[entry.slice(0, -4)];
+  if (loop) assert.ok(Math.abs((frames * 1152) / 48000 - loop - 0.2) < 0.1, entry + ' lasts as long as its loop');
+}
 
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -537,7 +549,7 @@ const drivingState = (carId) => ({
     for (let i = 0; i < exhaust.length; i += 128) {
       const values = { rpm: 980, load: 0, boost: 0, bang: 0, speed: 0, gear: 1, ...at(i / 48000) };
       const parameters = Object.fromEntries(EngineVoice.parameterDescriptors.map(({ name }) => [name, [values[name]]]));
-      voice.process([], [[exhaust.subarray(i, i + 128)], [bay.subarray(i, i + 128)]], parameters);
+      voice.process([], [[exhaust.subarray(i, i + 128), new Float32Array(128)], [bay.subarray(i, i + 128)]], parameters);
     }
     return { exhaust, bay };
   };
@@ -560,8 +572,8 @@ const drivingState = (carId) => ({
     const pull = run(car, 2, () => ({ rpm: 3000, load: 1, boost: 0.8, speed: 20, gear: 2 })).exhaust;
     const firing = (3000 / 120) * cylinders;
     assert.ok(tone(pull, firing) > 4 * tone(pull, firing * 1.07), car + ' engine note follows its cylinders');
-    const lift = run(car, 4, (t) => (t < 2 ? { rpm: 5000, load: 1, boost: 0.8 } : { rpm: 5000 })).exhaust;
-    assert.ok(loudness(lift, 1, 2) > 1.25 * loudness(lift, 3, 4), car + ' engine calms down on a lift');
+    const lift = run(car, 7, (t) => (t < 2 ? { rpm: 5000, load: 1, boost: 0.8 } : { rpm: 5000 })).exhaust;
+    assert.ok(loudness(lift, 1, 2) > 1.25 * loudness(lift, 4, 7), car + ' engine calms down on a lift');
     const idle = run(car, 3, () => ({})).exhaust;
     assert.ok(loudness(idle, 1, 3) > 0.03, car + ' engine is heard at idle');
     const bang = run(car, 2, (t) => ({ rpm: 5000, load: 0.1, bang: t > 1.5 && t < 1.506 ? 1 : 0 })).exhaust;
