@@ -41,7 +41,7 @@ export function* landmarks(c) {
   set.sign('Hunawihr', 3204, -1, { reverse: true });
   yield;
   // Its wall is an octagon, and the graves lie as high as the top of it.
-  const yard = c.at(3088, -24.6);
+  const yard = c.at(3084, -28.5);
   set.place('church', yard.x, yard.z, Math.PI - c.route.sample(3098).heading - Math.PI / 2, { y: yard.y + 2.4, eaves: 0 });
   // Wayside crosses among the vines.
   for (const [distance, side] of [[1968, 1], [3706, -1]]) set.beside('calvary', distance, side, 2.4, { eaves: 0 });

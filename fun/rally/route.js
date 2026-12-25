@@ -51,6 +51,7 @@ export const STAGES = [
     description:
       'Pale gravel runs between corn and soybeans, dives through a red covered bridge and squares its corners around the prairie sections.',
     seed: 1883,
+    exposed: true,
   },
   {
     id: 'furka',
@@ -63,6 +64,7 @@ export const STAGES = [
     description:
       'Stacked hairpins climb from the Rhone valley to the old Belvédère hotel, below the glacier and the bare granite of the pass.',
     seed: 2429,
+    exposed: true,
   },
   {
     id: 'alsace',
@@ -75,6 +77,7 @@ export const STAGES = [
     description:
       'The road falls out of the Vosges forest past the gate of Riquewihr, then sweeps over vineyard hills to the walled church of Hunawihr.',
     seed: 3150,
+    exposed: true,
   },
   {
     id: 'andalusia',
@@ -87,6 +90,7 @@ export const STAGES = [
     description:
       'Fast bends above a turquoise reservoir lead to two hairpins and a white village under its Moorish tower, then dive between olive groves.',
     seed: 5113,
+    exposed: true,
   },
   {
     id: 'provence',
@@ -99,6 +103,7 @@ export const STAGES = [
     description:
       'A narrow road between dry-stone walls hangs over the abbey of Sénanque, drops to its lavender and climbs through the oaks to the plateau.',
     seed: 6841,
+    exposed: true,
   },
   {
     id: 'tuscany',
@@ -111,6 +116,7 @@ export const STAGES = [
     description:
       'White gravel rides the crest of the clay hills south of Siena, over blind brows and past lonely farms with their rows of cypress.',
     seed: 7759,
+    exposed: true,
   },
 ];
 
