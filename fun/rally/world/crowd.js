@@ -6,7 +6,28 @@ import { makePaceNotes } from '../run.js';
 import { applyStageLighting, weather } from './daylight.js';
 
 const BODY = 0, LEFT = 1, RIGHT = 2, HEAD = 3, CAMERA = 4, FLAG = 5, UMBRELLA = 6, WORN = 7;
-const JACKET = 0, TROUSERS = 1, SKIN = 2, HAIR = 3, SHOE = 4, WHITE = 5, RED = 6, BLUE = 7;
+const JACKET = 0, TROUSERS = 1, SKIN = 2, HAIR = 3, SHOE = 4, WHITE = 5, RED = 6, BLUE = 7, GREEN = 8, YELLOW = 9;
+// The flags people bring along, as coloured parts of the cloth. A part is given
+// by its four corners, from 0 at the pole and the top to 1.
+const bar = (tint, left, top, right, bottom) => [tint, [[left, top], [right, top], [right, bottom], [left, bottom]]];
+const upright = (...tints) => tints.map((tint, i) => bar(tint, i / 3, 0, (i + 1) / 3, 1));
+const flags = {
+  bohemia: [
+    [WHITE, [[0, 0], [1, 0], [1, 0.5], [0.42, 0.5]]],
+    [RED, [[0.42, 0.5], [1, 0.5], [1, 1], [0, 1]]],
+    [BLUE, [[0, 0], [0.42, 0.5], [0, 1], [0, 0.5]]],
+  ],
+  iowa: [bar(BLUE, 0, 0, 0.42, 7 / 13), ...Array.from({ length: 13 }, (_, i) => bar(i % 2 ? WHITE : RED, i < 7 ? 0.42 : 0, i / 13, 1, (i + 1) / 13))],
+  furka: [
+    bar(RED, 0, 0, 0.67, 0.19), bar(RED, 0, 0.19, 0.27, 0.4), bar(WHITE, 0.27, 0.19, 0.4, 0.4), bar(RED, 0.4, 0.19, 0.67, 0.4),
+    bar(RED, 0, 0.4, 0.13, 0.6), bar(WHITE, 0.13, 0.4, 0.54, 0.6), bar(RED, 0.54, 0.4, 0.67, 0.6),
+    bar(RED, 0, 0.6, 0.27, 0.81), bar(WHITE, 0.27, 0.6, 0.4, 0.81), bar(RED, 0.4, 0.6, 0.67, 0.81), bar(RED, 0, 0.81, 0.67, 1),
+  ],
+  alsace: upright(BLUE, WHITE, RED),
+  provence: upright(BLUE, WHITE, RED),
+  andalusia: [bar(RED, 0, 0, 1, 0.25), bar(YELLOW, 0, 0.25, 1, 0.75), bar(RED, 0, 0.75, 1, 1)],
+  tuscany: upright(GREEN, WHITE, RED),
+};
 // The arms hang straight down in the model: where they turn, and the two bones.
 const shoulder = [0.17, 1.405, -0.006], elbow = 1.142, wrist = 0.888;
 
@@ -33,7 +54,7 @@ function onHead(az, y, add = 0) {
   return [square(s, 0.92) * (w + add), y, z];
 }
 
-function figure(far) {
+function figure(far, flag) {
   const positions = [], roles = [], indices = [];
   // `role` is the moving part, the colour and how far below the elbow a point
   // sits. Past 1 it runs along the fingers.
@@ -133,11 +154,7 @@ function figure(far) {
   // The flag and the umbrella stand in the raised right hand.
   loft([[1.72, 0.3, 0.12, 0.009, 0.009], [2.95, 0.3, 0.12, 0.007, 0.007]], 4, FLAG, WHITE);
   const cloth = (u, v) => [0.3 + u * 0.78, 2.93 - v * 0.52, 0.12];
-  for (const [tint, corners] of [
-    [WHITE, [[0, 0], [1, 0], [1, 0.5], [0.42, 0.5]]],
-    [RED, [[0.42, 0.5], [1, 0.5], [1, 1], [0, 1]]],
-    [BLUE, [[0, 0], [0.42, 0.5], [0, 1], [0, 0.5]]],
-  ]) {
+  for (const [tint, corners] of flag) {
     const n = far ? 3 : 5, first = positions.length / 3;
     for (let j = 0; j <= n; j++)
       for (let i = 0; i <= n; i++) {
@@ -536,7 +553,7 @@ function crowdMaterial(caps, uniforms) {
         pose(posed, objectNormal);
         int dye = int(role.y + .5), part = int(role.x + .5);
         vDress = dye == 0 ? jacket : dye == 1 ? trousers : dye == 2 ? mix(vec3(.47, .285, .205), vec3(.20, .10, .062), look.x)
-          : dye == 3 ? hair : dye == 4 ? vec3(.035) : dye == 5 ? vec3(.72) : dye == 6 ? vec3(.55, .03, .03) : vec3(.03, .09, .32);
+          : dye == 3 ? hair : dye == 4 ? vec3(.035) : dye == 5 ? vec3(.72) : dye == 6 ? vec3(.55, .03, .03) : dye == 7 ? vec3(.03, .09, .32) : dye == 8 ? vec3(.02, .22, .06) : vec3(.72, .42, .02);
         vSpot = position;
         // What is worn, or otherwise whether there is a hat.
         vWho = vec4(role.xy, look.z, part > 3 ? role.z : step(.1, fract(look.w)));
@@ -616,7 +633,7 @@ export function* gatherCrowd(c) {
   group.name = 'Spectators';
   const uniforms = { uTime: c.windTime, uRain: weather.rain, uCar: c.carWake };
   const material = crowdMaterial(caps, uniforms), depth = crowdDepth(uniforms);
-  const shape = figure(false), farShape = figure(true);
+  const flag = flags[route.site.region ?? 'bohemia'], shape = figure(false, flag), farShape = figure(true, flag);
   const matrix = new THREE.Matrix4(), turn = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
   const color = new THREE.Color(), place = new THREE.Vector3(), size = new THREE.Vector3();
   const pick = (list) => list[Math.floor(random() * list.length)];

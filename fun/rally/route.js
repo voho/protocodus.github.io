@@ -9,6 +9,7 @@ export const STAGES = [
     name: 'Bohemian Pass',
     region: 'Bohemian Paradise',
     country: 'Czechia',
+    flag: 'czech',
     surface: 'Broken tarmac',
     ends: ['Valdštejn', 'Hrubá Skála'],
     description:
@@ -20,6 +21,7 @@ export const STAGES = [
     name: 'Trosky Climb',
     region: 'Bohemian Paradise',
     country: 'Czechia',
+    flag: 'czech',
     surface: 'Gravel',
     ends: ['Ktová', 'Troskovice'],
     description:
@@ -31,11 +33,90 @@ export const STAGES = [
     name: 'Kozákov Hill',
     region: 'Bohemian Paradise',
     country: 'Czechia',
+    flag: 'czech',
     surface: 'Tarmac',
     ends: ['Karlovice', 'Radostná'],
     description:
       'A hill climb on tarmac: fast bends through meadows and beech woods, then four stacked hairpins up the open slope of Kozákov.',
     seed: 7321,
+  },
+  {
+    id: 'iowa',
+    name: 'Cedar Bridge',
+    region: 'Madison County, Iowa',
+    country: 'United States',
+    flag: 'american',
+    surface: 'Gravel',
+    ends: ['Winterset', 'North Section'],
+    description:
+      'Pale gravel runs between corn and soybeans, dives through a red covered bridge and squares its corners around the prairie sections.',
+    seed: 1883,
+    exposed: true,
+  },
+  {
+    id: 'furka',
+    name: 'Furka Pass',
+    region: 'Valais Alps',
+    country: 'Switzerland',
+    flag: 'swiss',
+    surface: 'Tarmac',
+    ends: ['Gletsch', 'Furkapass'],
+    description:
+      'Stacked hairpins climb from the Rhone valley to the old Belvédère hotel, below the glacier and the bare granite of the pass.',
+    seed: 2429,
+    exposed: true,
+  },
+  {
+    id: 'alsace',
+    name: 'Riquewihr Vineyards',
+    region: 'Alsace',
+    country: 'France',
+    flag: 'french',
+    surface: 'Tarmac',
+    ends: ['Riquewihr Forest', 'Ribeauvillé'],
+    description:
+      'The road falls out of the Vosges forest past the gate of Riquewihr, then sweeps over vineyard hills to the walled church of Hunawihr.',
+    seed: 3150,
+    exposed: true,
+  },
+  {
+    id: 'andalusia',
+    name: 'Zahara Climb',
+    region: 'Andalusia',
+    country: 'Spain',
+    flag: 'spanish',
+    surface: 'Tarmac',
+    ends: ['El Embalse', 'Olive Groves'],
+    description:
+      'Fast bends above a turquoise reservoir lead to two hairpins and a white village under its Moorish tower, then dive between olive groves.',
+    seed: 5113,
+    exposed: true,
+  },
+  {
+    id: 'provence',
+    name: 'Sénanque Valley',
+    region: 'Provence',
+    country: 'France',
+    flag: 'french',
+    surface: 'Tarmac',
+    ends: ['Gordes', 'Lavender Plateau'],
+    description:
+      'A narrow road between dry-stone walls hangs over the abbey of Sénanque, drops to its lavender and climbs through the oaks to the plateau.',
+    seed: 6841,
+    exposed: true,
+  },
+  {
+    id: 'tuscany',
+    name: 'Crete Senesi',
+    region: 'Tuscany',
+    country: 'Italy',
+    flag: 'italian',
+    surface: 'Gravel',
+    ends: ['San Martino', 'Torre a Castello'],
+    description:
+      'White gravel rides the crest of the clay hills south of Siena, over blind brows and past lonely farms with their rows of cypress.',
+    seed: 7759,
+    exposed: true,
   },
 ];
 
@@ -64,7 +145,7 @@ function segmentTree(points, lo, hi) {
 // How far the ground on each side can take to fall from the road to the natural
 // slope. Between the legs of a hairpin both must meet it halfway, or a cliff
 // would run between them.
-export const openGround = 85;
+const openGround = 85;
 function measureRoom(points, step) {
   for (const p of points) {
     const right = { x: Math.cos(p.heading), z: Math.sin(p.heading) };
@@ -127,7 +208,7 @@ export function createRouteLayout(stage) {
     });
   }
   surveyPavement(points, step, length, site.seeps);
-  for (const p of points) p.roomLeft = p.roomRight = openGround;
+  for (const p of points) p.roomLeft = p.roomRight = site.room ?? openGround;
   if (site.stacked) measureRoom(points, step);
   const bounds = segmentTree(points, 0, segments);
   // These segment terms are reused by every terrain vertex and by tyre contact.

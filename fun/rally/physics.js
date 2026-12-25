@@ -1,7 +1,7 @@
 // Distances are metres, angles are radians, and positive steering turns right.
 // Body-frame velocities are longitudinal (speed) and lateral (sideSpeed).
 import { pavementMoisture } from './road-surface.js';
-import { PLOUGHED } from './world/geology/surface.js';
+import { PLOUGHED, YARD } from './world/geology/surface.js';
 
 const G = 9.80665;
 const _driveOut = { torqueFactor: 0, brake: 0 };
@@ -386,7 +386,7 @@ const _compVel = [0, 0, 0, 0];
 // Standing crops brush along the car; a ploughed plot is soft and bogs it down.
 function crossField(state, route, dt) {
   const field = state.offRoad > .95 && state.air < .03 && !state.snow && route.fieldAt?.(state.x, state.z, state.distance);
-  const weight = field ? field.weight : 0;
+  const weight = field && field.kind !== YARD ? field.weight : 0;
   state.tilled = field?.kind === PLOUGHED ? weight : 0;
   state.crop = weight && !state.tilled ? field.kind : 0;
   if (!weight) return;

@@ -138,7 +138,7 @@ function wall(c, start, end, side, offset, timber) {
   }
 }
 
-function gates(c) {
+export function gates(c) {
   for (const d of [0, c.route.length]) {
     const p = c.route.sample(d);
     const span = p.width + 2.9;
@@ -329,7 +329,7 @@ function villageFence(c, start, end, offset) {
   }
 }
 
-function overheadLines(c, stations, side) {
+export function overheadLines(c, stations, side) {
   let prev = null;
   for (const d of stations) {
     const a = c.at(d, side * (c.route.sample(d).width / 2 + 4.7)),
@@ -506,6 +506,138 @@ function* rockTown(c, rock) {
   }
 }
 
+// The furniture that every special stage has, whatever country it is in.
+export function marshalTents(c) {
+  const { route } = c,
+    L = route.length;
+  if (c.geos.rallyTent) {
+    for (const [dGate, side] of [[-4, -1], [L + 4, 1]]) {
+      const road = route.sample(THREE.MathUtils.clamp(dGate, 0, L));
+      const a = c.at(THREE.MathUtils.clamp(dGate, 0, L), side * (road.width * 0.5 + 4.4));
+      if (!c.free(a.x, a.z, 2.2)) continue;
+      c.reservations.push({ x: a.x, z: a.z, sx: 2.3, sz: 2.3 });
+      c.instance(
+        c.geos.rallyTent,
+        c.mats.fabricProp,
+        a.x,
+        a.y,
+        a.z,
+        1,
+        1,
+        1,
+        a.angle + (side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5),
+        0xffffff,
+      );
+      c.route.obstacles.push({ x: a.x, z: a.z, radius: 1.55 });
+    }
+  }
+}
+
+export function cornerBoards(c) {
+  const { route } = c,
+    L = route.length;
+  if (c.geos.chevronRight && c.geos.chevronLeft) {
+    const notes = makePaceNotes(route);
+    for (const note of notes) {
+      if (note.label !== 'Tight' && note.label !== 'Hairpin') continue;
+      const side = note.right ? -1 : 1;
+      const count = note.label === 'Hairpin' ? 3 : 2;
+      for (const reverse of [false, true]) {
+        const geo = note.right !== reverse ? c.geos.chevronRight : c.geos.chevronLeft;
+        for (let i = 0; i < count; i++) {
+          const inset = 4 + i * 9;
+          const atDist = reverse ? note.end - inset : note.distance + inset;
+          if (atDist < note.distance || atDist > note.end) continue;
+          const road = route.sample(atDist);
+          const a = c.at(atDist, side * (road.width * 0.5 + 1.45));
+          if (!c.free(a.x, a.z, 0.8)) continue;
+          const yaw = a.angle + (reverse ? Math.PI - side * 0.22 : side * 0.22);
+          c.reservations.push({ x: a.x, z: a.z, sx: 0.9, sz: 0.9 });
+          c.knockable({ x: a.x, z: a.z, radius: 0.26, mass: 14 }, () =>
+            c.instance(geo, c.mats.metalProp, a.x, a.y, a.z, 1, 1, 1, yaw));
+        }
+      }
+      if (note.label === 'Hairpin' && c.geos.rallyTape) {
+        for (let tIdx = 0; tIdx < 2; tIdx++) {
+          const td = Math.min(L - 4, note.distance + 6 + tIdx * 5);
+          if (Math.abs(td - route.brook.distance) < 135) continue;
+          const road = route.sample(td);
+          const off = side * (road.width * 0.5 + 3.0);
+          const tp = c.at(td, off);
+          const tpA = c.at(td - 1.15, off);
+          const tpB = c.at(td + 1.15, off);
+          if (Math.abs(tp.y - road.y) > 0.45 || Math.abs(tpA.y - tp.y) > 0.25 || Math.abs(tpB.y - tp.y) > 0.25) continue;
+          if (!c.free(tp.x, tp.z, 1.3)) continue;
+          c.reservations.push({ x: tp.x, z: tp.z, sx: 1.4, sz: 1.4 });
+          c.knockable({ x: tp.x, z: tp.z, radius: 0.6, mass: 7 }, () =>
+            c.instance(c.geos.rallyTape, c.mats.fabricProp, tp.x, tp.y, tp.z, 1, 1, 1, tp.angle + Math.PI * 0.5, 0xffffff));
+        }
+      }
+    }
+  }
+}
+
+export function milestones(c) {
+  const { route } = c,
+    L = route.length;
+  if (c.geos.kmStone) {
+    let idx = 0;
+    for (let distance = 115; distance < L - 60; distance += 220, idx++) {
+      const road = route.sample(distance);
+      const side = idx % 2 === 0 ? 1 : -1;
+      const a = c.at(distance, side * (road.width * 0.5 + 1.6));
+      if (!c.free(a.x, a.z, 0.7)) continue;
+      c.reservations.push({ x: a.x, z: a.z, sx: 0.7, sz: 0.7 });
+      c.knockable({ x: a.x, z: a.z, radius: 0.16, mass: 60, holds: 2 }, () =>
+        c.instance(c.geos.kmStone, c.mats.stoneProp, a.x, a.y, a.z, 1, 1, 1, a.angle, 0xffffff));
+    }
+  }
+}
+
+export function gateTape(c) {
+  const { route } = c,
+    L = route.length;
+  if (c.geos.rallyTape) {
+    for (const [dGate, side] of [[8, -1], [8, 1], [L - 8, -1], [L - 8, 1]]) {
+      const road = route.sample(THREE.MathUtils.clamp(dGate, 0, L));
+      const a = c.at(THREE.MathUtils.clamp(dGate, 0, L), side * (road.width * 0.5 + 2.8));
+      if (!c.free(a.x, a.z, 1.3)) continue;
+      c.reservations.push({ x: a.x, z: a.z, sx: 1.4, sz: 1.4 });
+      c.knockable({ x: a.x, z: a.z, radius: 0.6, mass: 7 }, () =>
+        c.instance(c.geos.rallyTape, c.mats.fabricProp, a.x, a.y, a.z, 1, 1, 1, a.angle + Math.PI * 0.5, 0xffffff));
+    }
+  }
+}
+
+export function delineators(c, wanted = () => true) {
+  const { route } = c,
+    L = route.length;
+  for (let distance = 14; distance < L; distance += 41)
+    for (const side of [-1, 1]) {
+      const p = route.sample(distance),
+        a = c.at(distance, side * (p.width / 2 + 1.1));
+      if (!wanted(a.x, a.z, distance)) continue;
+      if (c.geos.delineatorPost) {
+        c.knockable({ x: a.x, z: a.z, radius: 0.07, mass: 4 }, () => c.instance(
+          c.geos.delineatorPost,
+          c.mats.metalProp,
+          a.x,
+          a.y,
+          a.z,
+          1,
+          1,
+          1,
+          a.angle + (side < 0 ? 0.05 : -0.05),
+          0xffffff,
+        ));
+      } else {
+        c.instance(c.geos.box, c.mats.plain, a.x, a.y + 0.4, a.z, 0.18, 0.93, 0.15, a.angle, 0xd8d2bc);
+        c.instance(c.geos.box, c.mats.plain, a.x, a.y + 0.63, a.z, 0.186, 0.2, 0.16, a.angle, 0x363a36);
+        c.instance(c.geos.box, c.mats.plain, a.x, a.y + 0.63, a.z, 0.1, 0.075, 0.17, a.angle, 0xdfb491);
+      }
+    }
+}
+
 export function placeLandmarks(c) {
   return finishSteps(placeLandmarksSteps(c));
 }
@@ -600,88 +732,10 @@ export function* placeLandmarksSteps(c) {
       if (extra < 6.0) c.route.obstacles.push({ x: a.x, z: a.z, radius: 1.15 });
     }
   }
-  if (c.geos.rallyTent) {
-    for (const [dGate, side] of [[-4, -1], [L + 4, 1]]) {
-      const road = route.sample(THREE.MathUtils.clamp(dGate, 0, L));
-      const a = c.at(THREE.MathUtils.clamp(dGate, 0, L), side * (road.width * 0.5 + 4.4));
-      if (!c.free(a.x, a.z, 2.2)) continue;
-      c.reservations.push({ x: a.x, z: a.z, sx: 2.3, sz: 2.3 });
-      c.instance(
-        c.geos.rallyTent,
-        c.mats.fabricProp,
-        a.x,
-        a.y,
-        a.z,
-        1,
-        1,
-        1,
-        a.angle + (side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5),
-        0xffffff,
-      );
-      c.route.obstacles.push({ x: a.x, z: a.z, radius: 1.55 });
-    }
-  }
-  if (c.geos.chevronRight && c.geos.chevronLeft) {
-    const notes = makePaceNotes(route);
-    for (const note of notes) {
-      if (note.label !== 'Tight' && note.label !== 'Hairpin') continue;
-      const side = note.right ? -1 : 1;
-      const count = note.label === 'Hairpin' ? 3 : 2;
-      for (const reverse of [false, true]) {
-        const geo = note.right !== reverse ? c.geos.chevronRight : c.geos.chevronLeft;
-        for (let i = 0; i < count; i++) {
-          const inset = 4 + i * 9;
-          const atDist = reverse ? note.end - inset : note.distance + inset;
-          if (atDist < note.distance || atDist > note.end) continue;
-          const road = route.sample(atDist);
-          const a = c.at(atDist, side * (road.width * 0.5 + 1.45));
-          if (!c.free(a.x, a.z, 0.8)) continue;
-          const yaw = a.angle + (reverse ? Math.PI - side * 0.22 : side * 0.22);
-          c.reservations.push({ x: a.x, z: a.z, sx: 0.9, sz: 0.9 });
-          c.knockable({ x: a.x, z: a.z, radius: 0.26, mass: 14 }, () =>
-            c.instance(geo, c.mats.metalProp, a.x, a.y, a.z, 1, 1, 1, yaw));
-        }
-      }
-      if (note.label === 'Hairpin' && c.geos.rallyTape) {
-        for (let tIdx = 0; tIdx < 2; tIdx++) {
-          const td = Math.min(L - 4, note.distance + 6 + tIdx * 5);
-          if (Math.abs(td - route.brook.distance) < 135) continue;
-          const road = route.sample(td);
-          const off = side * (road.width * 0.5 + 3.0);
-          const tp = c.at(td, off);
-          const tpA = c.at(td - 1.15, off);
-          const tpB = c.at(td + 1.15, off);
-          if (Math.abs(tp.y - road.y) > 0.45 || Math.abs(tpA.y - tp.y) > 0.25 || Math.abs(tpB.y - tp.y) > 0.25) continue;
-          if (!c.free(tp.x, tp.z, 1.3)) continue;
-          c.reservations.push({ x: tp.x, z: tp.z, sx: 1.4, sz: 1.4 });
-          c.knockable({ x: tp.x, z: tp.z, radius: 0.6, mass: 7 }, () =>
-            c.instance(c.geos.rallyTape, c.mats.fabricProp, tp.x, tp.y, tp.z, 1, 1, 1, tp.angle + Math.PI * 0.5, 0xffffff));
-        }
-      }
-    }
-  }
-  if (c.geos.kmStone) {
-    let idx = 0;
-    for (let distance = 115; distance < L - 60; distance += 220, idx++) {
-      const road = route.sample(distance);
-      const side = idx % 2 === 0 ? 1 : -1;
-      const a = c.at(distance, side * (road.width * 0.5 + 1.6));
-      if (!c.free(a.x, a.z, 0.7)) continue;
-      c.reservations.push({ x: a.x, z: a.z, sx: 0.7, sz: 0.7 });
-      c.knockable({ x: a.x, z: a.z, radius: 0.16, mass: 60, holds: 2 }, () =>
-        c.instance(c.geos.kmStone, c.mats.stoneProp, a.x, a.y, a.z, 1, 1, 1, a.angle, 0xffffff));
-    }
-  }
-  if (c.geos.rallyTape) {
-    for (const [dGate, side] of [[8, -1], [8, 1], [L - 8, -1], [L - 8, 1]]) {
-      const road = route.sample(THREE.MathUtils.clamp(dGate, 0, L));
-      const a = c.at(THREE.MathUtils.clamp(dGate, 0, L), side * (road.width * 0.5 + 2.8));
-      if (!c.free(a.x, a.z, 1.3)) continue;
-      c.reservations.push({ x: a.x, z: a.z, sx: 1.4, sz: 1.4 });
-      c.knockable({ x: a.x, z: a.z, radius: 0.6, mass: 7 }, () =>
-        c.instance(c.geos.rallyTape, c.mats.fabricProp, a.x, a.y, a.z, 1, 1, 1, a.angle + Math.PI * 0.5, 0xffffff));
-    }
-  }
+  marshalTents(c);
+  cornerBoards(c);
+  milestones(c);
+  gateTape(c);
   if (c.geos.hayBale) {
     for (const [fraction, side, offset] of site.hayBales) {
       const center = d(fraction);
@@ -705,27 +759,5 @@ export function* placeLandmarksSteps(c) {
       }
     }
   }
-  for (let distance = 14; distance < L; distance += 41)
-    for (const side of [-1, 1]) {
-      const p = route.sample(distance),
-        a = c.at(distance, side * (p.width / 2 + 1.1));
-      if (c.geos.delineatorPost) {
-        c.knockable({ x: a.x, z: a.z, radius: 0.07, mass: 4 }, () => c.instance(
-          c.geos.delineatorPost,
-          c.mats.metalProp,
-          a.x,
-          a.y,
-          a.z,
-          1,
-          1,
-          1,
-          a.angle + (side < 0 ? 0.05 : -0.05),
-          0xffffff,
-        ));
-      } else {
-        c.instance(c.geos.box, c.mats.plain, a.x, a.y + 0.4, a.z, 0.18, 0.93, 0.15, a.angle, 0xd8d2bc);
-        c.instance(c.geos.box, c.mats.plain, a.x, a.y + 0.63, a.z, 0.186, 0.2, 0.16, a.angle, 0x363a36);
-        c.instance(c.geos.box, c.mats.plain, a.x, a.y + 0.63, a.z, 0.1, 0.075, 0.17, a.angle, 0xdfb491);
-      }
-    }
+  delineators(c);
 }

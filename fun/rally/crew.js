@@ -67,7 +67,10 @@ export function crewInput(state, car, line, pace, out) {
     return values[k] + (values[k + 1] - values[k]) * (i - k);
   };
   const reach = 5 + speed * 0.36, ahead = at + reach / spacing;
-  const bearing = Math.atan2(pick(line.x, ahead) - state.x, state.z - pick(line.z, ahead));
+  // Far off the line, aim as far beyond it, or a fast bend carries the car out.
+  const offX = state.x - pick(line.x, at), offZ = state.z - pick(line.z, at), off = Math.hypot(offX, offZ);
+  const beyond = off > 1.4 ? Math.min(1.8 * (off - 1.4), 5) / off : 0;
+  const bearing = Math.atan2(pick(line.x, ahead) - offX * beyond - state.x, state.z - pick(line.z, ahead) + offZ * beyond);
   const slide = Math.atan2(state.sideSpeed, Math.max(6, speed));
   const error = wrap(bearing - state.heading);
   const wheel = Math.atan((2 * car.wheelbase * Math.sin(error)) / reach) * (1 + speed * 0.026) + slide * 0.35;
@@ -85,6 +88,8 @@ export function crewInput(state, car, line, pace, out) {
 export function paceFor(skill, condition, car, stage) {
   // The shortest car snaps round first, so its crew keeps more in hand.
   if (car.wheelbase < 2.4) skill *= 0.95;
+  // Where a slip ends in a wall or down the mountain, everyone does.
+  if (stage.exposed) skill *= 0.92;
   // Loose stone drains well, so rain takes less away than on tarmac.
   const gravel = stage.surface === 'Gravel';
   const grip = condition.grip * (1 - (gravel ? 0.18 : 0.27) * condition.wet) * (condition.snow ? 0.6 : gravel ? 0.75 : 1);
@@ -94,7 +99,7 @@ export function paceFor(skill, condition, car, stage) {
 
 // Yields now and then so that the loading screen can keep painting.
 export function* driveCrew({ car, stage, route, condition, skill }) {
-  const line = racingLine(route);
+  const line = racingLine(route, stage.exposed && condition.snow ? 1.75 : undefined);
   yield;
   const pace = planPace(line, paceFor(skill, condition, car, stage));
   const state = createVehicle(car, stage, route, condition), timing = createTiming(route);

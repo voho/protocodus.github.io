@@ -283,7 +283,7 @@ async function checkTouchDrive() {
 
 // A shader that reads more than 16 textures draws nothing on many graphics cards.
 // The software renderer allows 32 and gets simpler shaders, so pose as a card.
-async function checkTextureUnits() {
+async function checkTextureUnits(stage) {
   const page = await openPage({ viewport: { width: 480, height: 320 } });
   await page.addInitScript(() => {
     const { getParameter, linkProgram } = WebGL2RenderingContext.prototype;
@@ -301,6 +301,7 @@ async function checkTextureUnits() {
       WebGL2RenderingContext.prototype[draw] = () => {};
   });
   await page.reload();
+  await page.locator(`#stage-choice [data-stage="${stage}"]`).click();
   await openRace(page);
   const reads = await page.evaluate(() => programs.filter(([gl, program]) => gl.isProgram(program)).map(([gl, program]) => {
     const samplers = [gl.SAMPLER_2D, gl.SAMPLER_3D, gl.SAMPLER_CUBE, gl.SAMPLER_2D_ARRAY, gl.SAMPLER_2D_SHADOW];
@@ -308,7 +309,7 @@ async function checkTextureUnits() {
       .filter(({ type }) => samplers.includes(type)).flatMap(({ name, size }) => Array(size).fill(name));
   }));
   assert.ok(reads.some(names => names.includes('soilReliefMap')), 'the ground shader was built');
-  for (const names of reads) assert.ok(names.length <= 16, 'a shader reads ' + names.length + ' textures: ' + names.join(', '));
+  for (const names of reads) assert.ok(names.length <= 16, stage + ': a shader reads ' + names.length + ' textures: ' + names.join(', '));
   await page.context().close();
 }
 
@@ -462,7 +463,8 @@ try {
   console.log('Rally hub, cancelled load, failed-asset retry, keyboard driving and recovery passed.');
   await checkTouchDrive();
   console.log('Rally reverse stage and multi-touch driving passed.');
-  await checkTextureUnits();
+  // Between them these stages draw the ice, the lake, the crops and the trees of the south.
+  for (const stage of ['czech', 'furka', 'andalusia', 'provence']) await checkTextureUnits(stage);
   console.log('Rally shaders fit the 16 textures of common graphics cards.');
   await checkFinishRecords();
   assert.deepEqual(errors, [], 'browser errors or failed local assets');

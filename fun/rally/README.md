@@ -63,7 +63,29 @@ A 4.66 km tarmac hill climb from the meadows of Karlovice to the summit of Kozá
 
 The legs of the hairpins run close together. `stacked` in `sites.js` makes the ground between them meet halfway (`measureRoom` in `route.js`). `world/lookout.js` models the tower, which is lit at night.
 
-`sites.js` holds everything that differs between the stages: the survey points, sectors, banks, springs, buildings and landmarks. Its `character` table tells the planting and terrain code which kind of country each part of the road runs through. To add a stage, add an entry there and in `STAGES` (`route.js`), and its sector texts in `main.js`. Then rebuild the pace table, the co-driver, the visibility table and the hub pictures.
+`sites.js` holds everything that differs between the stages: the survey points, sectors, banks, springs, buildings and landmarks. Its `character` table tells the planting and terrain code which kind of country each part of the road runs through. To add a stage, add an entry there and in `STAGES` (`route.js`), and its sector texts in `sector-notes.js`. Then rebuild the pace table, the co-driver, the visibility table and the hub pictures.
+
+## The stages abroad
+
+Six stages follow real roads in other countries, traced from maps and standing on their real terrain. The game widens the roads, smooths them for a rally car and moves some landmarks closer to them.
+
+| Stage | Road | Length | Climb and fall | Character |
+| --- | --- | --- | --- | --- |
+| Cedar Bridge | Gravel, Madison County, Iowa | 4.60 km | 85 m up, 90 m down | Blind brows between corn and soybeans, a red covered bridge at the bottom of a dive, square corners on the survey grid |
+| Furka Pass | Tarmac, Valais | 5.73 km | 289 m up, 37 m down | A fast valley floor beside the young Rhone and the steam railway, stacked hairpins, the Belvédère hotel inside one of them, a bare high traverse |
+| Riquewihr Vineyards | Tarmac, Alsace | 4.58 km | 83 m up, 275 m down | A steep dark forest, the gate of Riquewihr, open vineyard crests, the walled church and the half-timbered lanes of Hunawihr |
+| Zahara Climb | Tarmac, Andalusia | 4.94 km | 233 m up, 86 m down | Sweeps above a turquoise reservoir, one long climb, a white village under its Moorish tower, olive terraces |
+| Sénanque Valley | Tarmac, Provence | 4.96 km | 220 m up, 76 m down | Dry-stone walls, a narrow cliff road, the abbey in its lavender, hairpins through the oaks, an open lavender plateau |
+| Crete Senesi | White gravel, Tuscany | 4.65 km | 186 m up, 85 m down | A ridge road like a roller coaster, lonely farms with cypress rows, bare clay gullies, two hairpins up to a tower |
+
+`world/land.js` describes what a landscape needs to tell the game: heights, photograph, woods, crops, climate and planting. Bohemia is built in. The land of every other stage is a folder in `world/regions`, which `loadLand` downloads only when the stage is shown on the map or driven:
+
+- `index.js` puts the land together from the files below.
+- `survey.js` and `ortho.webp` hold the measured relief, the land cover, the parcels and the satellite photograph. `python scripts/rally/build-region.py <stage>` makes them from open data, listed with their licences in `world/regions/credits.txt`.
+- `planting.js` chooses the trees, crops, stones and flowers for each kind of country, and `landmarks.js` places the buildings.
+- `models.js` holds the buildings and props. `python scripts/rally/models/build.py <region>` models them in Blender and packs them with their baked shade. `build.py flora` grows the olive, holm oak, stone pine and cypress, and `build.py crops` the vines, lavender, maize, soy and sunflowers. `paint-sprays.py` paints their leaves, `bake-crops.mjs` and `pack-crops.py` draw the crops for the distance, and `bake-crowns.mjs` with `pack-canopies.py` do the same for the trees.
+
+`world/rows.js` sets the crops in rows along the parcels. A row near the road is modelled, a farther one is a strip of its picture, and beyond that the ground carries the colour of the crop. In the mist the valleys fill up to a height set by the land, so the peaks of a mountain stage stand clear above them.
 
 ## Conditions, rivals and the rally
 
@@ -75,7 +97,7 @@ The finish report shows the top speed, the longest jump, the time spent sideways
 
 The controls dialog sets how much the car helps (`controls.js`): full, some or none. The help turns the wheel with the road, more so near its edge, and slows the car to the pace of a planned crew before a corner. It only moves the wheel and the pedals, so the ghosts and replays treat a helped run like any other. Some help is on from the start with a keyboard, and full help on a touchscreen. A player who only steers can finish every stage with full help, but a gold medal takes a later foot on the brake. The rivals check drives with slow, clumsy keys under some help and fails if the car strays from the road.
 
-A ghost is a ten-per-second trace of a run (`ghost.js`). The next medal is driven by a simulated crew while the stage loads, and a personal best is stored in the browser. The HUD shows the live gap to it. The rally is six legs over the three stages, each in its own condition, against the crews at one of three levels. Its progress is saved after every leg.
+A ghost is a ten-per-second trace of a run (`ghost.js`). The next medal is driven by a simulated crew while the stage loads, and a personal best is stored in the browser. The HUD shows the live gap to it. The rally is six legs over the three Bohemian stages, each in its own condition, against the crews at one of three levels. Its progress is saved after every leg.
 
 A crash dents the bodywork (`cars/finishes.js` crumples the panels in the shader). In a rally it also costs power, pulls the steering to one side and stays with the car for the next leg. The crew can repair it at the roadside for a time penalty, or carry on to the service park before the third and fifth legs. In a time trial damage only shows. A badly damaged car steams.
 
@@ -101,7 +123,3 @@ The replay (`replay.js`) feeds the recorded pedals back into the physics, so it 
 - `race.js` handles the clock, pace notes, inputs, pause, recovery and finish. `main.js` handles the race hub, garage, conditions, rally and records.
 
 Run `npm run test:rally` for lighting, shadow caching, timing, rivals, handling and complete forward/reverse driving checks. Run `npm run test:rally:browser` for the garage, timing, records, keyboard and touch flows in Chromium with SwiftShader, and to check that no shader reads more than the 16 textures a Mac allows. Set `RALLY_ANGLE` to an available hardware backend (for example `metal` on macOS) to exercise the GPU shadows and post-processing passes.
-
-## Later stage reference
-
-The Swiss mood board is reserved for a future stage. Its reference sequence is a lower valley railway viaduct, stacked uphill switchbacks, a stone hotel inside a hairpin and an exposed upper pass with retaining walls, granite and snow on the far peaks. France and Canada remain future locations.

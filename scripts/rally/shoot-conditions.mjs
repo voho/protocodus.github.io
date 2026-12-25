@@ -6,7 +6,17 @@ import { CONDITIONS } from '../../fun/rally/conditions.js';
 
 const [origin, stageId, ...ids] = process.argv.slice(2);
 // Where the car stands, and the folder under art/.
-const scene = { czech: { distance: 1650, folder: '' }, trosky: { distance: 2250, folder: 'trosky/' }, kozakov: { distance: 4260, folder: 'kozakov/' } }[stageId];
+const scene = {
+  czech: { distance: 1650, folder: '' },
+  trosky: { distance: 2250, folder: 'trosky/' },
+  kozakov: { distance: 4260, folder: 'kozakov/' },
+  iowa: { distance: 922, folder: 'iowa/' },
+  furka: { distance: 4218, folder: 'furka/' },
+  alsace: { distance: 3215, folder: 'alsace/' },
+  andalusia: { distance: 4046, folder: 'andalusia/' },
+  provence: { distance: 4486, folder: 'provence/' },
+  tuscany: { distance: 3830, folder: 'tuscany/' },
+}[stageId];
 if (!scene) throw new Error('Pass the address of the local site and the id of the stage.');
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 async function shoot(id) {
@@ -20,14 +30,16 @@ async function shoot(id) {
   });
   await page.goto(new URL('/fun/rally/', origin).href);
   const pictures = await page.evaluate(async ({ id, stageId, distance }) => {
-    const [{ createView }, { prepareDrivingRoute, STAGES }, { createRouteLayout }, { CARS }, { createVehicle, resetVehicle }, { conditionById }] =
+    const [{ createView }, { loadLand, prepareDrivingRoute, STAGES }, { createRouteLayout }, { CARS }, { createVehicle, resetVehicle }, { conditionById }] =
       await Promise.all(
         ['view', 'stages', 'route', 'garage', 'physics', 'conditions'].map(
           (module) => import(new URL(`./${module}.js`, location.href).href),
         ),
       );
     const stage = STAGES.find((s) => s.id === stageId), car = CARS[1], condition = conditionById(id);
-    const route = prepareDrivingRoute(createRouteLayout(stage));
+    const layout = createRouteLayout(stage);
+    await loadLand(layout);
+    const route = prepareDrivingRoute(layout);
     document.getElementById('hub').hidden = true;
     document.getElementById('race').hidden = false;
     const canvas = document.getElementById('road-view');

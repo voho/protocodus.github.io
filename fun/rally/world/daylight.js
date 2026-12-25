@@ -22,8 +22,11 @@ export const weather = {
   // Strength of the lamps, the distance in metres where they give out, and
   // how much of the wide rally lamp pod is lit.
   lamps: { value: new THREE.Vector3(1, 80, 0) },
-  // Uniform haze, extra haze in the valley and the most it may cover.
-  haze: { value: new THREE.Vector3(0.00095, 0.0026, 0.94) },
+  // Uniform haze, extra haze in the valley, the most it may cover and how high
+  // above the eye it reaches.
+  haze: { value: new THREE.Vector4(0.00095, 0.0026, 0.94, 1e5) },
+  // Heights at which the haze of the valley begins to thin and where it ends.
+  mistLayer: { value: new THREE.Vector2(4, 24) },
   // Ambient light on unlit particles, and on the captured roadside probes.
   air: { value: new THREE.Color(1, 1, 1) },
   windows: { value: 0 },
@@ -37,7 +40,8 @@ export const ditherPhase = { value: -1 };
 // it before a redraw. A low sun stretches the same map over much more road.
 export const shadowReach = { near: 18, nearStep: 4, broad: 66, broadStep: 18 };
 
-export function setDaylight(condition) {
+// `clarity` thins the haze where the air is drier or higher than in Bohemia.
+export function setDaylight(condition, { clarity, mistTop, mistLayer }) {
   sunDirection.fromArray(condition.sun).normalize();
   lightRight.set(sunDirection.z, 0, -sunDirection.x).normalize();
   lightUp.crossVectors(sunDirection, lightRight);
@@ -50,7 +54,10 @@ export function setDaylight(condition) {
   weather.rain.value = condition.rain;
   weather.snow.value = condition.snow;
   weather.lamps.value.fromArray(condition.lamps);
-  weather.haze.value.fromArray(condition.haze);
+  weather.haze.value.set(...condition.haze, condition.id === 'mist' ? mistTop : 1e5);
+  weather.mistLayer.value.fromArray(mistLayer);
+  weather.haze.value.x *= clarity;
+  weather.haze.value.y *= clarity;
   weather.air.value.setRGB(...condition.air);
   weather.windows.value = condition.windows;
   weather.clouds.value.x = condition.clouds ?? 0;
@@ -376,6 +383,10 @@ function sunShadowLighting() {
       #ifdef STAGE_PEOPLE
         turned = 0.;
       #endif
+      #ifdef STAGE_CROWN
+        // Blossom has withered.
+        turned = max(turned, smoothstep(1.05, 1.3, leaf.b / max(leaf.g, .001)));
+      #endif
       #define FROST(c) mix(mix(c, dot(c, vec3(.3, .6, .1)) * vec3(1.5, .86, .4), turned), snowColor, lying * uSnow)
       material.diffuseColor = FROST(material.diffuseColor);
       #ifdef STANDARD
@@ -476,12 +487,16 @@ const fogMistColor = new THREE.Color(0xc6cdd6);
 
 // The colour of the air towards a point, and how much of the point it hides.
 export const stageAir = `
-uniform vec3 uSunDir, uFogSkyColor, uFogSunColor, uFogMistColor, uHaze;
+uniform vec3 uSunDir, uFogSkyColor, uFogSunColor, uFogMistColor;
+uniform vec4 uHaze;
+uniform vec2 uMistLayer;
 vec4 airTowards(vec3 offset, float height) {
   float far = length(offset);
-  float lowHeight = 1.0 - smoothstep(4.0, 24.0, height);
+  vec3 direction = offset / max(far, 0.001);
+  far = min(far, uHaze.w / max(direction.y, 0.002));
+  float lowHeight = 1.0 - smoothstep(uMistLayer.x, uMistLayer.y, height);
   float valleyMist = 1.0 - exp(-far * (uHaze.y * (0.19 + lowHeight)) * smoothstep(28.0, 250.0, far));
-  float sunDot = max(dot(offset / max(far, 0.001), uSunDir), 0.0);
+  float sunDot = max(dot(direction, uSunDir), 0.0);
   float mie = pow(sunDot, 5.5) * 0.66 + pow(sunDot, 22.0) * 0.50;
   vec3 horizonColor = mix(uFogSkyColor, uFogMistColor, lowHeight * 0.55);
   return vec4(mix(horizonColor, uFogSunColor, clamp(mie, 0.0, 1.0)), clamp(1.0 - exp(-far * uHaze.x) + valleyMist * 0.50, 0.0, uHaze.z));
@@ -501,6 +516,7 @@ export const stageUniforms = {
   uFogSunColor: { value: fogSunColor },
   uFogMistColor: { value: fogMistColor },
   uHaze: weather.haze,
+  uMistLayer: weather.mistLayer,
   uLampPosition: headlamp.position,
   uLampDirection: headlamp.direction,
   uLampRight: headlamp.right,
@@ -520,7 +536,8 @@ export function applyStageLighting(scene) {
         (mat.isMeshLambertMaterial ||
           mat.isMeshStandardMaterial ||
           mat.isMeshPhongMaterial ||
-          mat.isMeshBasicMaterial)
+          mat.isMeshBasicMaterial ||
+          mat.isLineBasicMaterial)
       )
         materials.add(mat);
     }
@@ -532,7 +549,7 @@ export function applyStageLighting(scene) {
     material.onBeforeCompile = function (shader, renderer) {
       compile.call(this, shader, renderer);
       Object.assign(shader.uniforms, stageUniforms);
-      if (!material.isMeshBasicMaterial) {
+      if (!material.isMeshBasicMaterial && !material.isLineBasicMaterial) {
         shader.fragmentShader = shader.fragmentShader
           .replace('#include <common>', '#include <common>\n#define uSkyward viewMatrix[1].xyz\n' + stageLight)
           .replace('#include <shadowmap_pars_fragment>', '#include <shadowmap_pars_fragment>\n' + shadowFilter)
@@ -558,7 +575,7 @@ export function applyStageLighting(scene) {
           .replace('#include <fog_fragment>', '');
       }
     };
-    material.customProgramCacheKey = () => originalKey + '/bohemian-sun-v8';
+    material.customProgramCacheKey = () => originalKey + '/bohemian-sun-v9';
     material.needsUpdate = true;
   }
 }

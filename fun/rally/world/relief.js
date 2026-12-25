@@ -1,8 +1,8 @@
 // Surveyed Baltic-datum heights for Hruboskalsko. The local approach to
 // Valdštejn is the origin. The route faces southeast along -Z.
 import * as THREE from '../../../assets/vendor/three/three.core.min.js';
-import { finishSteps } from './construction.js';
 import { district, rockTown } from './relief-samples.js';
+import { addFarDetail } from './regions/far-detail.js';
 
 const originLat = 50.5615,
   originLon = 15.1662;
@@ -30,7 +30,7 @@ export function reliefLocation(x, z) {
   };
 }
 
-function surveyUV(x, z) {
+export function reliefSurveyUV(x, z) {
   const { latitude, longitude } = reliefLocation(x, z);
   return { u: (longitude - west) / (east - west), v: (latitude - south) / (north - south) };
 }
@@ -38,13 +38,13 @@ function surveyUV(x, z) {
 // Past its edge the survey is mirrored, so that the land goes on.
 const fold = (t) => 1 - Math.abs(1 - Math.abs(t));
 export function reliefUV(x, z) {
-  const { u, v } = surveyUV(x, z);
+  const { u, v } = reliefSurveyUV(x, z);
   return { u: fold(u), v: fold(v) };
 }
 
 // Decode on the first Czech stage query. The close survey covers the whole
 // ridge. The surrounding 10.5 km district uses a coarser subset of the same grid.
-function unpack(field) {
+export function unpack(field) {
   if (field.heights) return field.heights;
   const bytes = atob(field.packed);
   const heights = new Int16Array(field.width * field.height);
@@ -68,7 +68,8 @@ function unpack(field) {
   return heights;
 }
 
-function sample(field, col, row) {
+// Bilinear height on one of the packed grids, in metres.
+export function sample(field, col, row) {
   const heights = unpack(field);
   const u = clamp((col - field.col) / field.stride, 0, field.width - 1);
   const v = clamp((row - field.row) / field.stride, 0, field.height - 1);
@@ -96,20 +97,20 @@ export function reliefHeight(x, z) {
   return THREE.MathUtils.lerp(background, sample(rockTown, col, row), THREE.MathUtils.smoothstep(edge, 0, 4));
 }
 
-export function buildCzechRelief(ctx, groundBounds) {
-  return finishSteps(buildCzechReliefSteps(ctx, groundBounds));
-}
-
-export function* buildCzechReliefSteps(ctx, groundBounds) {
-  const { root, route, texture } = ctx;
-  const bounds = groundBounds ?? {
+// The hills beyond the terrain tiles, out to where the haze takes over.
+export function* buildFarReliefSteps(ctx) {
+  const { root, route, texture } = ctx,
+    { land } = route,
+    { reach } = land;
+  const bounds = {
     minX: Math.floor((route.bounds.minX - 215) / 128) * 128,
     maxX: Math.ceil((route.bounds.maxX + 215) / 128) * 128,
     minZ: Math.floor((route.bounds.minZ - 210) / 128) * 128,
     maxZ: Math.ceil((route.bounds.maxZ + 210) / 128) * 128
   };
   const { minX, maxX, minZ, maxZ } = bounds;
-  const material = new THREE.MeshLambertMaterial({ map: texture('relief-ortho', true) });
+  const material = new THREE.MeshLambertMaterial({ map: texture(land.photo, true) });
+  if (route.site.region) addFarDetail(material, ctx);
   const corners = [
     [minX, minZ],
     [maxX, minZ],
@@ -124,13 +125,13 @@ export function* buildCzechReliefSteps(ctx, groundBounds) {
   ];
   // A stage that reaches over the edge of the survey still needs hills behind it.
   const atEdge = corners.some(([x, z]) => {
-    const { u, v } = surveyUV(x, z);
+    const { u, v } = land.surveyUV(x, z);
     return Math.min(u, v) < 0 || Math.max(u, v) > 1;
   });
   const rings = [0];
-  while (rings.at(-1) < 2350) {
+  while (rings.at(-1) < reach) {
     const prev = rings.at(-1);
-    rings.push(Math.min(2350, prev + clamp(prev * 0.055, 12, 60)));
+    rings.push(Math.min(reach, prev + clamp(prev * 0.055, 12, Math.max(60, reach / 40))));
   }
   for (let side = 0; side < 4; side++) {
     const next = (side + 1) % 4;
@@ -155,15 +156,15 @@ export function* buildCzechReliefSteps(ctx, groundBounds) {
           z = THREE.MathUtils.lerp(az, bz, t);
         const dx = THREE.MathUtils.lerp(outward[side][0], outward[next][0], t);
         const dz = THREE.MathUtils.lerp(outward[side][1], outward[next][1], t);
-        const start = surveyUV(x, z),
-          end = surveyUV(x + dx * 2350, z + dz * 2350);
-        let reach = 1;
+        const start = land.surveyUV(x, z),
+          end = land.surveyUV(x + dx * reach, z + dz * reach);
+        let shown = 1;
         for (const key of ['u', 'v']) {
-          if (end[key] < 0) reach = Math.min(reach, (start[key] - 0.00001) / (start[key] - end[key]));
-          if (end[key] > 1) reach = Math.min(reach, (0.99999 - start[key]) / (end[key] - start[key]));
+          if (end[key] < 0) shown = Math.min(shown, (start[key] - 0.00001) / (start[key] - end[key]));
+          if (end[key] > 1) shown = Math.min(shown, (0.99999 - start[key]) / (end[key] - start[key]));
         }
-        if (atEdge) reach = Math.max(reach, 0.4);
-        rays.push({ x, z, dx: dx * reach, dz: dz * reach });
+        if (atEdge) shown = Math.max(shown, 0.4);
+        rays.push({ x, z, dx: dx * shown, dz: dz * shown });
       }
       let previous = [];
       for (let ring = 0; ring < rings.length; ring++) {
@@ -177,8 +178,8 @@ export function* buildCzechReliefSteps(ctx, groundBounds) {
           const x = ray.x + ray.dx * r,
             z = ray.z + ray.dz * r;
           // The far rim sinks below the horizon, where its cut edge would show.
-          const y = ring === 0 ? route.heightAt(x, z) : reliefHeight(x, z) - 130 * THREE.MathUtils.smoothstep(r, 1500, 2350);
-          const image = reliefUV(x, z);
+          const y = ring === 0 ? route.heightAt(x, z) : land.height(x, z) - 130 * THREE.MathUtils.smoothstep(r, (reach * 30) / 47, reach);
+          const image = land.uv(x, z);
           current.push({ column: j, index: positions.length / 3 });
           positions.push(x, y, z);
           uv.push(image.u, image.v);
@@ -210,7 +211,8 @@ export function* buildCzechReliefSteps(ctx, groundBounds) {
       geometry.computeVertexNormals();
       geometry.computeBoundingSphere();
       const mesh = new THREE.Mesh(geometry, material);
-      mesh.name = 'Hruboskalsko · DMR 5G';
+      mesh.name = land.name;
+      mesh.userData.hill = true;
       root.add(mesh);
     }
   }

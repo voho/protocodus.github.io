@@ -16,6 +16,14 @@ export const crownDimensions = {
   'hazel-1': [1.5037, 1.1035],
   'willow-0': [1.6968, 0.8575],
   'willow-1': [1.6596, 0.9307],
+  'olive-0': [6.2865, 5.1065],
+  'olive-1': [5.7167, 5.2182],
+  'holm-0': [10.2993, 9.7855],
+  'holm-1': [10.0937, 9.8192],
+  'stonePine-0': [14.0201, 13.2976],
+  'stonePine-1': [11.8907, 11.725],
+  'cypress-0': [3.5051, 13.4083],
+  'cypress-1': [4.1618, 12.462],
 };
 export const herbAspect = {
   'flora/nettles0': 0.58,

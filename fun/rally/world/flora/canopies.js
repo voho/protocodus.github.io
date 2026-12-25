@@ -4,20 +4,21 @@ import { stillDither, treeLodShader } from './trees.js';
 import { cutLeaves, thinLeafLighting } from './lighting.js';
 import { treeWind } from './wind.js';
 
-const count = crowns.length;
-const slots = new Map(crowns.map(([name, page], i) => [name, { page, i }]));
-const rects = { value: crowns.map(([name, page, x, y, w, h]) => {
+const northern = { crowns, pageSizes, columns: 6, rows: 4, folder: 'flora/' };
+
+const cropping = ({ crowns, pageSizes }) => crowns.map(([name, page, x, y, w, h]) => {
   const [width, height] = pageSizes[page];
   // The signs identify photographed crowns and needles without another
   // vertex attribute or assumptions about the order of the atlas pages.
-  const scanned = !name.startsWith('flora/'), needle = /pine|spruce|fir/.test(name);
+  const scanned = !name.startsWith('flora/'), needle = /pine|spruce|fir|cypress/i.test(name);
   return new THREE.Vector4(x / width, y / height, (scanned ? -w : w) / width, (needle ? -h : h) / height);
-}) };
+});
 
 // A camera-facing crown has no physical yaw. Store species and whether it
 // has a near mesh in that component of the existing instanced transform.
-function atlasUV(shader, ctx, shadow = false) {
-  shader.uniforms.crownRects = rects;
+function atlasUV(shader, ctx, rects, shadow = false) {
+  const count = rects.length;
+  shader.uniforms.crownRects = { value: rects };
   shader.uniforms.windTime = ctx.windTime;
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', `#include <common>
@@ -41,20 +42,21 @@ function atlasUV(shader, ctx, shadow = false) {
   treeLodShader(shader, shadow ? ctx.shadowEye : ctx.eye, true, `variant>=${count}.`, shadow ? stillDither : undefined);
 }
 
-function canopyMaterial(ctx, page, sunDirection) {
+function canopyMaterial(ctx, { columns, rows, folder }, rects, page, sunDirection) {
+  const count = rects.length;
   const mat = new THREE.MeshLambertMaterial({
-    map: ctx.texture('flora/crowns-' + page, true),
+    map: ctx.texture(folder + 'crowns-' + page, true),
     alphaTest: 0.34, alphaToCoverage: true, side: THREE.DoubleSide,
   });
   mat.defines = { STAGE_CROWN: '' };
-  const normals = ctx.texture('flora/crown-normals', true);
+  const normals = ctx.texture(folder + 'crown-normals', true);
   normals.colorSpace = THREE.NoColorSpace;
   mat.userData.range = 790;
   mat.userData.cellSize = 144;
   mat.userData.canopyCard = true;
   const varyings = 'varying vec3 crownFacing; varying vec2 crownType; varying vec4 crownUV;';
   mat.onBeforeCompile = (shader) => {
-    atlasUV(shader, ctx);
+    atlasUV(shader, ctx, rects);
     shader.uniforms.crownNormals = { value: normals };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\n' + varyings)
@@ -64,8 +66,8 @@ function canopyMaterial(ctx, page, sunDirection) {
         vec2 right=vec2(front.y,-front.x);
         float width=length(instanceMatrix[0].xyz), height=length(instanceMatrix[1].xyz);
         float index=float(species);
-        vec2 tile=vec2(mod(index,6.),3.-floor(index/6.));
-        crownUV=vec4(crownTexel,(tile+(vec2(2.)+crownTexel*188.)/192.)/vec2(6.,4.));
+        vec2 tile=vec2(mod(index,${columns}.),${rows - 1}.-floor(index/${columns}.));
+        crownUV=vec4(crownTexel,(tile+(vec2(2.)+crownTexel*188.)/192.)/vec2(${columns}.,${rows}.));
         crownType=vec2(rect.w<0. ? .62:1., rect.z<0. ? 1.:0.);
         crownFacing=vec3(front,mirror);
         vec2 shape=vec2(position.x*1.88,(position.y-.60)*1.66);
@@ -92,12 +94,12 @@ function canopyMaterial(ctx, page, sunDirection) {
     thinLeafLighting(shader, 0.68, 'crownType.x', 0.48);
     cutLeaves(shader);
   };
-  mat.customProgramCacheKey = () => 'canopy-atlas';
+  mat.customProgramCacheKey = () => 'canopy-atlas-' + count;
   const depth = new THREE.MeshDepthMaterial({
     depthPacking: THREE.RGBADepthPacking, map: mat.map, alphaTest: 0.36, side: THREE.DoubleSide,
   });
   depth.onBeforeCompile = (shader) => {
-    atlasUV(shader, ctx, true);
+    atlasUV(shader, ctx, rects, true);
     shader.uniforms.stageSunDirection = { value: sunDirection };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nuniform vec3 stageSunDirection;')
@@ -110,21 +112,27 @@ function canopyMaterial(ctx, page, sunDirection) {
         vec3 placed=origin+vec3(horizontal.x,h*position.y,horizontal.y);
         vec4 mvPosition=viewMatrix*vec4(placed,1.); gl_Position=projectionMatrix*mvPosition; if(vTreeLod<=0.001)gl_Position=vec4(2.,2.,2.,1.);`);
   };
-  depth.customProgramCacheKey = () => 'sun-canopy-atlas';
+  depth.customProgramCacheKey = () => 'sun-canopy-atlas-' + count;
   mat.userData.treeDepth = depth;
   mat.addEventListener('dispose', () => depth.dispose());
   return mat;
 }
 
 export function canopyCards(ctx, sunDirection) {
-  const materials = pageSizes.map((_, page) => canopyMaterial(ctx, page, sunDirection));
+  const slots = new Map();
+  for (const atlas of [northern, ctx.route.land.flora?.atlas]) {
+    if (!atlas) continue;
+    const rects = cropping(atlas), count = rects.length;
+    const materials = atlas.pageSizes.map((_, page) => canopyMaterial(ctx, atlas, rects, page, sunDirection));
+    atlas.crowns.forEach(([name, page], i) => slots.set(name, { material: materials[page], i, count }));
+  }
   const plane = new THREE.PlaneGeometry(1, 1, 3, 4).translate(0, 0.5, 0);
   const tint = new THREE.Color();
   return (kind, x, y, z, h, w, color, paired) => {
-    const { page, i } = slots.get(kind);
+    const { material, i, count } = slots.get(kind);
     const yaw = (i + (paired ? count : 0)) * Math.PI / count;
     tint.set(color);
-    if (i === 6 || i === 7) tint.multiplyScalar(1.25);
-    ctx.instance(plane, materials[page], x, y, z, w, h, w, yaw, tint);
+    if (kind === 'flora/spruce-0' || kind === 'flora/spruce-1') tint.multiplyScalar(1.25);
+    ctx.instance(plane, material, x, y, z, w, h, w, yaw, tint);
   };
 }

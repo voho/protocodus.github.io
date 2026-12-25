@@ -1,9 +1,6 @@
-import { reliefHeight, reliefLocation, reliefLocal } from './world/relief.js';
-
 const orange = '#ff7848';
 const cream = '#f1eee0';
 const muted = '#b0c0ab';
-const datum = 350;
 
 function label(ctx, value, x, y, options = {}) {
   const { size = 12, color = cream, weight = 600, align = 'left' } = options;
@@ -46,7 +43,7 @@ function makeProjection(route, width, height) {
   return { screen, world, scale };
 }
 
-function surveyGrid(view, width, height) {
+function surveyGrid(view, land, width, height) {
   const size = width < 540 ? 4 : 5;
   const cols = Math.ceil(width / size) + 1,
     rows = Math.ceil(height / size) + 1;
@@ -54,14 +51,18 @@ function surveyGrid(view, width, height) {
   for (let j = 0; j < rows; j++) {
     for (let i = 0; i < cols; i++) {
       const { x, z } = view.world(i * size, j * size);
-      heights[j * cols + i] = datum + reliefHeight(x, z);
+      heights[j * cols + i] = land.datum + land.height(x, z);
     }
   }
-  return { size, cols, rows, heights };
+  const low = heights.reduce((a, h) => Math.min(a, h)),
+    span = heights.reduce((a, h) => Math.max(a, h)) - low;
+  // Alpine slopes would fill the map with lines at the usual interval.
+  return { size, cols, rows, heights, low, span, interval: span > 450 ? 50 : span > 220 ? 20 : 10 };
 }
 
 function drawRelief(ctx, grid, view) {
-  const { cols, rows, heights, size } = grid;
+  const { cols, rows, heights, size, low } = grid,
+    span = Math.max(120, grid.span);
   const bitmap = document.createElement('canvas');
   bitmap.width = cols;
   bitmap.height = rows;
@@ -80,7 +81,7 @@ function drawRelief(ctx, grid, view) {
           view.scale) /
         (2 * size);
       const shade = Math.max(-1, Math.min(1, 0.9 * dy + 0.95 * dx));
-      const tint = Math.max(0, Math.min(1, (h - 265) / 155));
+      const tint = Math.max(0, Math.min(1, (h - low) / span));
       const n = k * 4;
       image.data[n] = 28 + 21 * tint + 13 * shade;
       image.data[n + 1] = 41 + 24 * tint + 19 * shade;
@@ -94,7 +95,7 @@ function drawRelief(ctx, grid, view) {
 
 // Marching squares with a centre-height decision at saddle cells.
 function drawContours(ctx, grid, view, route, width, height, reserved) {
-  const { cols, rows, heights, size } = grid,
+  const { cols, rows, heights, size, interval } = grid,
     fine = new Path2D(),
     index = new Path2D();
   const anchors = new Map();
@@ -112,7 +113,7 @@ function drawContours(ctx, grid, view, route, width, height, reserved) {
         d = heights[k + cols];
       const low = Math.min(a, b, c, d),
         high = Math.max(a, b, c, d);
-      for (let level = 10 * Math.ceil(low / 10); level < high; level += 10) {
+      for (let level = interval * Math.ceil(low / interval); level < high; level += interval) {
         const x = i * size,
           y = j * size,
           hits = [];
@@ -121,7 +122,7 @@ function drawContours(ctx, grid, view, route, width, height, reserved) {
         edge(hits, c, d, x + size, y + size, x, y + size, level);
         edge(hits, d, a, x, y + size, x, y, level);
         if (hits.length < 2) continue;
-        const target = level % 50 === 0 ? index : fine;
+        const target = level % (5 * interval) === 0 ? index : fine;
         if (hits.length === 4 && (a + b + c + d) / 4 > level !== a > level) hits.push(hits.shift());
         for (let n = 0; n < hits.length; n += 2) {
           const [sx, sy] = hits[n],
@@ -130,7 +131,7 @@ function drawContours(ctx, grid, view, route, width, height, reserved) {
           target.lineTo(ex, ey);
         }
         // Reserve sparse labels on index contours, away from the road annotations.
-        if (level % 50 || i % 13 || x < 32 || x > width - 44 || y < 38 || y > height - 28) continue;
+        if (level % (5 * interval) || i % 13 || x < 32 || x > width - 44 || y < 38 || y > height - 28) continue;
         if (reserved.some((r) => x > r.x - 22 && x < r.x + r.w + 22 && y > r.y - 11 && y < r.y + r.h + 11))
           continue;
         const world = view.world(x, y);
@@ -293,15 +294,15 @@ function drawRoute(ctx, view, route, marks, compact) {
   }
 }
 
-function mapKey(ctx, view, width, height) {
+function mapKey(ctx, view, land, interval, width, height) {
   const small = width < 560,
     left = small ? 11 : 17;
   ctx.fillStyle = '#17241fdb';
   ctx.fillRect(left - 3, 8, small ? 86 : 101, 19);
-  label(ctx, '10 m contours', left + 3, 18, { size: small ? 10 : 12, weight: 550, color: '#dbe1cb' });
+  label(ctx, `${interval} m contours`, left + 3, 18, { size: small ? 10 : 12, weight: 550, color: '#dbe1cb' });
   // Project a true-north vector through the same transform as the route.
-  const geo = reliefLocation(0, 0),
-    north = reliefLocal(geo.latitude + 0.001, geo.longitude);
+  const geo = land.location(0, 0),
+    north = land.local(geo.latitude + 0.001, geo.longitude);
   const zero = view.screen(0, 0),
     tip = view.screen(north.x, north.z);
   const len = Math.hypot(tip.x - zero.x, tip.y - zero.y),
@@ -347,14 +348,14 @@ function mapKey(ctx, view, width, height) {
   ctx.stroke();
 }
 
-function drawProfile(ctx, points, route, width, height, mapH) {
+function drawProfile(ctx, points, route, { datum, datumName }, width, height, mapH) {
   const compact = width < 560;
   ctx.fillStyle = '#18211e';
   ctx.fillRect(0, mapH, width, height - mapH);
   ctx.fillStyle = '#536354';
   ctx.fillRect(0, mapH, width, 1);
   label(ctx, 'Elevation', compact ? 11 : 18, mapH + 15, { size: compact ? 12 : 14, weight: 700 });
-  label(ctx, 'm · Bpv', width - (compact ? 11 : 18), mapH + 15, { size: 10, color: muted, align: 'right' });
+  label(ctx, datumName, width - (compact ? 11 : 18), mapH + 15, { size: 10, color: muted, align: 'right' });
   const x0 = compact ? 34 : 48,
     x1 = width - (compact ? 15 : 22),
     y0 = height - 21,
@@ -414,7 +415,7 @@ function drawProfile(ctx, points, route, width, height, mapH) {
   label(ctx, (route.length / 1000).toFixed(2) + ' km', x1, y0 + 11, { size: 10, color: cream, align: 'right' });
 }
 
-export function drawBriefing(canvas, route) {
+export function drawBriefing(canvas, route, land, name) {
   const rect = canvas.getBoundingClientRect();
   const width = Math.max(1, Math.round(rect.width || canvas.clientWidth || 740));
   const height = Math.max(1, Math.round(rect.height || canvas.clientHeight || 420));
@@ -425,7 +426,7 @@ export function drawBriefing(canvas, route) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const mapH = Math.round(height * 0.695);
   const view = makeProjection(route, width, mapH),
-    grid = surveyGrid(view, width, mapH);
+    grid = surveyGrid(view, land, width, mapH);
   const marks = markers(route, view, width, mapH);
   ctx.save();
   ctx.beginPath();
@@ -442,15 +443,15 @@ export function drawBriefing(canvas, route) {
     marks.filter((m) => m.showName).map((m) => m.box)
   );
   drawRoute(ctx, view, route, marks, width < 560);
-  mapKey(ctx, view, width, mapH);
+  mapKey(ctx, view, land, grid.interval, width, mapH);
   ctx.restore();
-  drawProfile(ctx, route.points, route, width, height, mapH);
+  drawProfile(ctx, route.points, route, land, width, height, mapH);
 
-  const elevations = route.points.map((p) => p.y + datum);
+  const elevations = route.points.map((p) => p.y + land.datum);
   const splits = route.sectors.map(
     (s, i) => `Sector ${i + 1}, ${s.name}, begins at ${(s.start / 1000).toFixed(2)} km.`
   );
-  const summary = `Bohemian Pass runs ${(route.length / 1000).toFixed(2)} km. ${splits.join(' ')} The road ranges from ${Math.round(Math.min(...elevations))} to ${Math.round(Math.max(...elevations))} metres above the Baltic datum. The map shows surveyed terrain contours at 10-metre intervals and the elevation profile of the rally road.`;
+  const summary = `${name} runs ${(route.length / 1000).toFixed(2)} km. ${splits.join(' ')} The road ranges from ${Math.round(Math.min(...elevations))} to ${Math.round(Math.max(...elevations))} metres above sea level. The map shows surveyed terrain contours at ${grid.interval}-metre intervals and the elevation profile of the rally road.`;
   canvas.setAttribute('role', 'img');
   canvas.setAttribute('aria-label', summary);
   return summary;
