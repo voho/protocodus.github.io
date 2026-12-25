@@ -363,7 +363,9 @@ class Model:
                     split = split.normalized() if split.length > 1e-9 else n
                     spot = (v.index, round(split.x, 2), round(split.y, 2), round(split.z, 2))
                     if spot not in cache:
-                        cache[spot] = 1 if f[flat] or not self.ao else openness(v.co, split)
+                        # What is buried shows where the ground falls away, so it takes the shade of the foot.
+                        seat = Vector((v.co.x, v.co.y, max(v.co.z, 0))) if self.ground else v.co
+                        cache[spot] = 1 if f[flat] or not self.ao else openness(seat, split)
                     uv = loop[uvmap].uv.copy() if f[fixed] else (v.co.dot(level) / span, v.co.dot(climb) / span)
                     records.append((v.co.copy(), split, [min(1, c * cache[spot]) for c in loop[tone][:3]], uv))
             if records:

@@ -302,8 +302,8 @@ def postbus():
 
 def bollard():
     """A granite post of the old pass road."""
-    m = Model('bollard', seed=6, reach=0.6, crease=30)
-    m.lathe('stone', [(0.2, -0.5), (0.19, 0.0), (0.17, 0.6), (0.12, 0.76), (0, 0.8)], 0xccd6e0, sides=7)
+    m = Model('bollard', seed=6, ao=0.25, reach=0.6, crease=30)
+    m.lathe('lime', [(0.2, -0.5), (0.19, 0.0), (0.175, 0.35), (0.165, 0.6), (0.135, 0.73), (0.07, 0.79), (0, 0.8)], 0x9a9c96, sides=9)
     return m
 
 
