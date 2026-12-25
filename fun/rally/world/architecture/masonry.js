@@ -27,12 +27,16 @@ export function architecture(c) {
       panes: 'architecture/cottage-rooms',
       signs: 'architecture/signs',
       ivy: 'architecture/ivy',
+      barrel: 'clay_roof_tiles',
+      rubble: 'old_stone_wall',
+      rock: 'geology/tower-face',
+      signage: 'regions/signs',
     };
     const common = { vertexColors: true, side: THREE.DoubleSide };
-    if (maps[key]) common.map = c.texture(maps[key], ['glass', 'panes', 'signs', 'ivy'].includes(key));
+    if (maps[key]) common.map = c.texture(maps[key], ['glass', 'panes', 'signs', 'signage', 'ivy'].includes(key));
     let m;
-    if (key === 'tiles' || key === 'slate') {
-      const normalMap = c.texture('architecture/' + (key === 'tiles' ? 'pantiles' : 'slates') + '-normal');
+    if (key === 'tiles' || key === 'slate' || key === 'barrel') {
+      const normalMap = c.texture('architecture/' + { tiles: 'pantiles', slate: 'slates', barrel: 'barrel' }[key] + '-normal');
       normalMap.colorSpace = THREE.NoColorSpace;
       m = new THREE.MeshStandardMaterial({
         ...common,
@@ -55,7 +59,7 @@ export function architecture(c) {
       m = new THREE.MeshLambertMaterial({ ...common, alphaTest: 0.38 });
     } else if (key === 'metal') {
       m = new THREE.MeshStandardMaterial({ ...common, metalness: 0.56, roughness: 0.42 });
-    } else if (key === 'signs' && c.caps?.advanced) {
+    } else if ((key === 'signs' || key === 'signage') && c.caps?.advanced) {
       m = new THREE.MeshStandardMaterial({ ...common, roughness: 0.30, metalness: 0.14 });
     } else if (key === 'paintedWood' && c.caps?.advanced) {
       const normalMap = c.texture('flora/bark-normal');
@@ -67,16 +71,16 @@ export function architecture(c) {
         roughness: 0.68,
         metalness: 0.04,
       });
-    } else if (c.caps?.advanced && ['lime', 'plasterWall', 'logWall', 'stone', 'boards', 'paving'].includes(key)) {
+    } else if (c.caps?.advanced && ['lime', 'plasterWall', 'logWall', 'stone', 'rubble', 'rock', 'boards', 'paving'].includes(key)) {
       const bump =
         key === 'logWall' || key === 'boards'
           ? 'flora/bark-normal'
-          : key === 'stone'
+          : key === 'stone' || key === 'rubble' || key === 'rock'
             ? 'geology/tower-normal'
             : 'geology/soil-relief';
       const normalMap = c.texture(bump);
       normalMap.colorSpace = THREE.NoColorSpace;
-      const scale = key === 'stone' ? 0.52 : key === 'logWall' ? 0.42 : key === 'paving' ? 0.46 : 0.28;
+      const scale = key === 'rock' ? 1.1 : key === 'stone' || key === 'rubble' ? 0.52 : key === 'logWall' ? 0.42 : key === 'paving' ? 0.46 : 0.28;
       m = new THREE.MeshStandardMaterial({
         ...common,
         normalMap,
@@ -85,6 +89,9 @@ export function architecture(c) {
         metalness: 0.02,
       });
     } else m = new THREE.MeshLambertMaterial(common);
+    // Both scans were taken in the shade.
+    if (key === 'barrel') m.color.setRGB(1.95, 2.5, 2.75);
+    if (key === 'rubble') m.color.setScalar(1.75);
     if (key === 'plasterWall' || key === 'logWall') {
       const variation = c.texture('geology/terrain-variation');
       variation.colorSpace = THREE.NoColorSpace;
@@ -106,17 +113,20 @@ export function architecture(c) {
     finishes.set(key, m);
     return m;
   }
+  function batch(origin, finish, range, moulded = false) {
+    const cell = range <= 210 ? 185 : 320;
+    const key = finish + '/' + range + '/' + Math.floor(origin.x / cell) + '/' + Math.floor(origin.z / cell) + moulded;
+    let b = batches.get(key);
+    if (!b) {
+      b = { material: material(finish), pos: [], uv: [], col: [], idx: [], normals: moulded && [], range };
+      batches.set(key, b);
+    }
+    return b;
+  }
   function face(origin, finish, tint, verts, uv, range, climate) {
     // Centimetre-scale joinery, yard props, buildings and the palace each
     // have a common visibility distance, so their identical materials batch.
-    range = range <= 145 ? 105 : range <= 350 ? 210 : range <= 770 ? 620 : 1080;
-    const cell = range <= 210 ? 185 : 320;
-    const key = finish + '/' + range + '/' + Math.floor(origin.x / cell) + '/' + Math.floor(origin.z / cell);
-    let b = batches.get(key);
-    if (!b) {
-      b = { material: material(finish), pos: [], uv: [], col: [], idx: [], range };
-      batches.set(key, b);
-    }
+    const b = batch(origin, finish, range <= 145 ? 105 : range <= 350 ? 210 : range <= 770 ? 620 : 1080);
     let color = paints.get(tint);
     if (!color) {
       color = new THREE.Color(tint);
@@ -136,6 +146,27 @@ export function architecture(c) {
     b.idx.push(first, first + 1, first + 2);
     if (verts.length === 4) b.idx.push(first, first + 2, first + 3);
   }
+  const reaches = { near: 170, yard: 620, far: 2600 };
+  // A model from scripts/rally/models. `paint` colours its slots, such as the
+  // walls or the shutters, so that two houses from one mould differ.
+  function model(f, parts, paint = {}, scale = 1) {
+    for (const { finish, reach, slot, geometry } of parts) {
+      const b = batch(f.origin, finish, reaches[reach] ?? 1080, true);
+      const { position, normal, color, uv } = geometry.attributes, first = b.pos.length / 3;
+      const tint = new THREE.Color(paint[slot] ?? 0xffffff);
+      const probe = finish === 'panes' ? sampleRoadside(f.origin.x, f.origin.z, new THREE.Vector4()) : null;
+      for (let i = 0; i < position.count; i++) {
+        const p = f.map([position.getX(i) * scale, position.getY(i) * scale, position.getZ(i) * scale]);
+        const nx = normal.getX(i), nz = normal.getZ(i);
+        b.pos.push(p.x, p.y, p.z);
+        b.normals.push(nx * f.cos + nz * f.sin, normal.getY(i), nz * f.cos - nx * f.sin);
+        b.uv.push(uv.getX(i), uv.getY(i));
+        b.col.push(color.getX(i) * tint.r, color.getY(i) * tint.g, color.getZ(i) * tint.b);
+        if (probe) (b.probes ??= []).push(probe.x, probe.y, probe.z);
+      }
+      for (const i of geometry.index.array) b.idx.push(first + i);
+    }
+  }
   function frame(x, y, z, angle = 0, range = 680) {
     const cs = Math.cos(angle),
       sn = Math.sin(angle);
@@ -144,6 +175,8 @@ export function architecture(c) {
     const f = {
       origin,
       angle,
+      cos: cs,
+      sin: sn,
       map,
       at(u, h, v, turn = 0, distance = range) {
         const p = map([u, h, v]);
@@ -250,6 +283,7 @@ export function architecture(c) {
           );
         }
       },
+      model: (parts, paint, scale) => model(f, parts, paint, scale),
       ground(u, v) {
         const p = map([u, 0, v]);
         return c.route.heightAt(p.x, p.z) - y;
@@ -297,10 +331,11 @@ export function architecture(c) {
         if (data.climate) g.setAttribute('wallClimate', new THREE.Float32BufferAttribute(data.climate, 4));
         if (data.probes) g.setAttribute('paneProbe', new THREE.Float32BufferAttribute(data.probes, 3));
         g.setIndex(data.idx);
-        yield* normalSteps(g);
+        if (data.normals) g.setAttribute('normal', new THREE.Float32BufferAttribute(data.normals, 3));
+        else yield* normalSteps(g);
         g.computeBoundingSphere();
         const mesh = new THREE.Mesh(g, data.material);
-        mesh.name = 'Bohemian masonry and joinery';
+        mesh.name = 'Masonry and joinery';
         mesh.userData.range = data.range;
         mesh.castShadow = true;
         mesh.receiveShadow = true;
