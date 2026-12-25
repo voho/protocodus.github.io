@@ -884,7 +884,8 @@ if (!navigator.connection?.saveData) {
     // The stage is about to ask for the same files itself.
     if (target.closest('#start')) return;
     for (const name of [
-      'flora/crowns-0', 'flora/crowns-1', 'flora/ground-plants', 'flora/branch-sprays', 'flora/grass-tufts', 'relief-ortho',
+      'flora/crowns-0', 'flora/crowns-1', 'flora/ground-plants', 'flora/branch-sprays', 'flora/grass-tufts',
+      base.site.region ? `regions/${base.site.region}/ortho` : 'relief-ortho',
       'geology/tower-face', 'geology/fieldstone-normal', 'asphalt_02', 'forest_floor',
     ])
       fetch(`./world/${name}.webp`, { priority: 'low' }).then((response) => response.blob()).catch(() => {});
