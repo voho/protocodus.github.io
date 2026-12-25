@@ -127,8 +127,8 @@ export function frontDetails(car, b, s) {
   for (const side of [-1, 1]) {
     const [, , low, high] = lamps, outer = lamps[1];
     if (delta) {
-      roundLamp(side * 0.443, (low + high) / 2, 0.078);
-      roundLamp(side * 0.645, (low + high) / 2, 0.09);
+      roundLamp(side * 0.406, (low + high) / 2, 0.07);
+      roundLamp(side * 0.585, (low + high) / 2, 0.08);
     } else {
       const amber = outer - (audi ? 0.075 : 0.068), start = lamps[0] + 0.007;
       const [a, e] = mirrored(side, start, amber - 0.004);

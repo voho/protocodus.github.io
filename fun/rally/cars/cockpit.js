@@ -58,7 +58,7 @@ export function* rallyInteriorSteps(car, shell, driver) {
   }
   b.rod('metal', '#83898b', v(-0.57, 1.21, 0.49), v(0.57, 1.21, 0.49), 0.018, 10);
   b.rod('metal', '#787e80', v(-0.564, 0.686, 0.76), v(0.564, 0.686, 0.76), 0.018, 10);
-  b.box('trim', '#484b4a', v(0, 0.605, baseR[0] - 0.26), [1.25, 0.078, 0.55], [-0.035, 0, 0]);
+  b.box('trim', '#484b4a', v(0, 0.605, baseR[0] - 0.3), [1.16, 0.078, 0.47], [-0.035, 0, 0]);
   b = driver;
   const steering = new THREE.TorusGeometry(0.137, 0.013, 8, 32);
   steering.rotateX(lean);

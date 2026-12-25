@@ -11,16 +11,17 @@ const { clamp, lerp, smoothstep } = THREE.MathUtils;
 // pressed along the doors: its height, and how fast the panel leans in above it.
 const wings = {
   subaru: { square: 2.05, out: 0.078, from: 1.06, to: 1.8, base: 0.912, crease: 0.6, lean: 0.27, soft: 0.13 },
-  lancia: { square: 2.9, out: 0.08, from: 1.15, to: 1.5, base: 0.909, crease: 0.7, lean: 0.29, soft: 0.03 },
+  lancia: { square: 2.5, out: 0.094, from: 1.1, to: 1.6, base: 0.893, crease: 0.67, lean: 0.3, soft: 0.07 },
   audi: { square: 2.7, out: 0.078, from: 1.13, to: 1.5, base: 0.912, crease: 0.66, lean: 0.26, soft: 0.025 },
 };
 // The plan: how far the ends sweep back towards the corners, as a wide bow and
 // a tight one, and how far the flank turns in to meet them. Then the radius
 // between the flank and the bonnet, and how far the wings rise over the wheels.
+// `tail` is how much of the turn the rear end has.
 const plans = {
-  subaru: { bow: 0.075, turn: 0.185, power: 4, corner: 0.045, edge: 0.1, crest: 0.024, sweep: 0.034 },
-  lancia: { bow: 0.05, turn: 0.11, power: 5, corner: 0.032, edge: 0.06, crest: 0.012 },
-  audi: { bow: 0.06, turn: 0.15, power: 4.5, corner: 0.04, edge: 0.07, crest: 0.016 },
+  subaru: { bow: 0.075, turn: 0.185, power: 4, corner: 0.045, edge: 0.1, crest: 0.024, tail: 1, sweep: 0.034 },
+  lancia: { bow: 0.065, turn: 0.13, power: 4, corner: 0.045, edge: 0.092, crest: 0.022, tail: 0.6 },
+  audi: { bow: 0.06, turn: 0.15, power: 4.5, corner: 0.04, edge: 0.07, crest: 0.016, tail: 1 },
 };
 // How far each end stands out at a height, from the ground up.
 const ends = {
@@ -29,7 +30,7 @@ const ends = {
     [[0.18, -0.03], [0.24, 0.012], [0.32, 0.055], [0.43, 0.066], [0.5, 0.06], [0.55, 0.02], [0.66, 0.004], [0.77, 0], [0.86, -0.012]],
   ],
   lancia: [
-    [[0.18, -0.03], [0.225, 0.02], [0.3, 0.052], [0.42, 0.062], [0.5, 0.06], [0.532, 0.034], [0.555, 0.006], [0.66, 0], [0.735, -0.008], [0.765, -0.026]],
+    [[0.18, -0.03], [0.225, 0.02], [0.3, 0.052], [0.42, 0.062], [0.5, 0.06], [0.532, 0.034], [0.555, 0.006], [0.655, -0.006], [0.72, -0.016], [0.757, -0.034]],
     [[0.18, -0.027], [0.24, 0.012], [0.32, 0.053], [0.43, 0.06], [0.493, 0.067], [0.516, 0.037], [0.555, -0.004], [0.66, -0.011], [0.77, 0]],
   ],
   audi: [
@@ -40,7 +41,7 @@ const ends = {
 // Openings pressed into the nose: across, up and depth. All are mirrored.
 const openings = {
   subaru: [[0, 0.24, 0.55, 0.676, 0.04], [0.268, 0.712, 0.545, 0.682, 0.034], [0, 0.37, 0.3, 0.452, 0.07], [0.478, 0.656, 0.318, 0.462, 0.05]],
-  lancia: [[0.022, 0.335, 0.562, 0.744, 0.05], [0.345, 0.752, 0.556, 0.75, 0.04], [0, 0.38, 0.325, 0.47, 0.07], [0.5, 0.708, 0.34, 0.455, 0.035]],
+  lancia: [[0.022, 0.305, 0.562, 0.722, 0.05], [0.315, 0.682, 0.556, 0.728, 0.04], [0, 0.36, 0.325, 0.47, 0.07], [0.462, 0.645, 0.34, 0.455, 0.035]],
   audi: [[0, 0.32, 0.516, 0.63, 0.04], [0.334, 0.742, 0.512, 0.634, 0.034], [0, 0.415, 0.305, 0.452, 0.07], [0.475, 0.68, 0.32, 0.44, 0.045]],
 };
 const rim = 0.007;
@@ -51,7 +52,7 @@ export function bodyShape(car) {
     wing = wings[car.id],
     arch = car.wheelRadius + 0.058,
     wells = openings[car.id],
-    { bow, turn, power, corner, edge, crest, sweep } = plans[car.id];
+    { bow, turn, power, corner, edge, crest, tail, sweep } = plans[car.id];
   // From each end to the wheel arch: there the plan has room to turn.
   const reach = axles.map((axle) => Math.max(0.39, half - Math.abs(axle) - arch));
   const nearEnd = (z) => clamp((Math.abs(z) - half) / reach[z < 0 ? 0 : 1] + 1, 0, 1);
@@ -62,7 +63,7 @@ export function bodyShape(car) {
       b = car.stations[n];
     const u = a === b ? 0 : smoothstep(distance, a[0], b[0]) * 0.35 + 0.65 * (distance - a[0]) / (b[0] - a[0]);
     const rise = crest * Math.max(...axles.map((axle) => Math.exp(-(((z - axle) / 0.36) ** 2))));
-    return [car.width * 0.5 * Math.min(wing.base, lerp(a[1], b[1], u)) - corner * nearEnd(z) ** 4, lerp(a[2], b[2], u) + rise, lerp(a[3], b[3], u) + rise * 0.4];
+    return [car.width * 0.5 * Math.min(wing.base, lerp(a[1], b[1], u)) - corner * (z < 0 ? 1 : tail) * nearEnd(z) ** 4, lerp(a[2], b[2], u) + rise, lerp(a[3], b[3], u) + rise * 0.4];
   }
   function lower(z) {
     const dx = Math.min(...axles.map((axle) => Math.abs(z - axle)));
@@ -83,7 +84,7 @@ export function bodyShape(car) {
   function wrappedZ(z, p, y) {
     // The homologation length includes both bumper crowns. Above the lip the
     // bonnet and the wings follow it. A steeper blend would fold the corners.
-    return z + Math.sign(z) * nearEnd(z) ** 1.2 * (-0.074 - bow * p * p - turn * p ** power + relief(z, Math.min(y, z < 0 ? lips[0] : lips[1])));
+    return z + Math.sign(z) * nearEnd(z) ** 1.2 * (-0.074 - bow * p * p - turn * (z < 0 ? 1 : tail) * p ** power + relief(z, Math.min(y, z < 0 ? lips[0] : lips[1])));
   }
   // The blister over the nearer wheel, from 0 to 1.
   function blister(z, y) {
@@ -123,7 +124,7 @@ export function bodyShape(car) {
     const inside = Math.min(edge * Math.SQRT1_2, w - Math.min(w, Math.abs(x)));
     const arc = Math.sqrt(edge * edge - (edge * Math.SQRT1_2 - inside) ** 2) - edge * Math.SQRT1_2;
     const y = shoulder + arc + (height - shoulder) * (1 - relative ** 2.6);
-    return v(x, y, wrappedZ(z, outward(x, z), y));
+    return v(x, y, wrappedZ(z, relative, y));
   }
   function well(x, y) {
     let depth = 0;
@@ -169,7 +170,7 @@ export function bodyShape(car) {
 // high the roof arches across and along the car.
 const cabins = {
   subaru: { bows: [3.3, 7], cabinRoll: 0.105, barrel: 0.03, dome: 0.04, arch: 0.026 },
-  lancia: { bows: [4.6, 10], cabinRoll: 0.072, barrel: 0.02, dome: 0.03, arch: 0.014 },
+  lancia: { bows: [3.8, 8.4], cabinRoll: 0.092, barrel: 0.027, dome: 0.036, arch: 0.02 },
   audi: { bows: [4.1, 8.5], cabinRoll: 0.085, barrel: 0.024, dome: 0.034, arch: 0.02 },
 };
 
