@@ -90,21 +90,21 @@ export function rearDetails(car, b, s) {
   const lower = delta ? 0.523 : audi ? 0.568 : 0.551,
     upper = delta ? 0.824 : audi ? 0.781 : 0.757;
   const inner = delta ? 0.588 : audi ? 0.351 : 0.358,
-    outer = width - 0.019;
+    outer = (y) => s.side(1, s.half, y).x - 0.003;
   for (const sign of [-1, 1]) {
     // All three use molded corner units. The Delta has vertically stacked
     // lenses with an amber top and a tapered upper inside shoulder.
     function lensPoint(u, t, push) {
       const shift = delta ? 0.042 * t * t : audi ? 0.009 * t : 0.046 * (1 - t);
-      const x = sign * mix(inner + shift, outer - 0.014 * t, u),
-        y = mix(lower, upper, t);
+      const y = mix(lower, upper, t),
+        x = sign * mix(inner + shift, outer(y), u);
       return skin(x, y, push + 0.007 * Math.sin(Math.PI * u) * Math.sin(Math.PI * t));
     }
     function lens(mat, tint, u0, t0, u1, t1, depth, prism = false) {
       b.panel(
         mat,
         tint,
-        12,
+        22,
         5,
         (u, t) => lensPoint(mix(u0, u1, u), mix(t0, t1, t), depth),
         rear,
@@ -130,12 +130,13 @@ export function rearDetails(car, b, s) {
       contour(b, 'trim', '#643b33', line, 0.0028);
     }
     const z0 = s.half - (delta ? 0.103 : audi ? 0.155 : 0.232);
+    b.panel('trim', '#222525', 7, 4, (u, t) => s.side(sign, mix(z0 - 0.008, s.half, u), mix(lower + 0.006, upper, t), 0.003), v(sign, 0, 0));
     b.panel(
       'optic',
       delta ? '#bd422a' : '#a72b22',
       7,
       4,
-      (u, t) => s.side(sign, mix(z0, s.half - 0.007, u), mix(lower + 0.018, upper - 0.012, t), 0.004),
+      (u, t) => s.side(sign, mix(z0, s.half, u), mix(lower + 0.016, upper - 0.01, t), 0.008),
       v(sign, 0, 0),
       (u, t) => uvFor('optic', u, t),
     );

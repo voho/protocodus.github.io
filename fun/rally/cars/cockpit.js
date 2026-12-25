@@ -10,7 +10,7 @@ function dashboard(b, car, color) {
   const moulding = new THREE.CatmullRomCurve3(profile.map(([y, z]) => v(0, front[1] + y, front[0] + z)));
   b.panel('flock', color, 14, 22, (u, t) => {
     const x = 2 * u - 1;
-    return moulding.getPoint(t).add(v(x * (front[2] - 0.03), 0, 0.03 * x * x * t + 0.13 * x ** 6 * (1 - t)));
+    return moulding.getPoint(t).add(v(x * (front[2] - 0.04 - 0.1 * (1 - t)), 0, 0.03 * x * x * t + 0.17 * x ** 4 * (1 - t)));
   }, v(0, 0.6, 1));
 }
 // `driver` collects what the cockpit camera has to look past.

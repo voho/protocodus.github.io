@@ -135,6 +135,10 @@ export function frontDetails(car, b, s) {
       const long = amber - start;
       wideLamp(a, e, low + 0.007, high - 0.007, [[side * (start + long * 0.27), long * 0.27], [side * (start + long * 0.74), long * 0.27]]);
       rect('lens', '#d9711c', ...mirrored(side, amber, outer - 0.006), low + 0.007, high - 0.007, 0.002, flush);
+      // It carries on around the corner.
+      const corner = s.side(1, -s.half, (low + high) / 2).x - 0.004, seat = (t) => flush(corner, mix(low + 0.007, high - 0.007, t)).y;
+      rect('lens', '#d9711c', ...mirrored(side, outer - 0.008, corner), low + 0.007, high - 0.007, 0.002, flush);
+      b.panel('lens', '#d9711c', 6, 4, (u, t) => s.side(side, mix(-s.half, -s.half + 0.2 * (1 - 0.6 * Math.abs(2 * t - 1) ** 2.5), u), seat(t), 0.007), v(side, 0, 0));
       line('trim', '#15181a', [[side * (amber - 0.002), low + 0.004], [side * (amber - 0.002), high - 0.004]], 0.001, 0.003);
     }
   }

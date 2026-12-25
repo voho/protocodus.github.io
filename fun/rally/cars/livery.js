@@ -185,26 +185,27 @@ function drawFlank(ctx, car, mirrored) {
   label(ctx, 'INTERNATIONAL RALLY', px, 55, 18, '#ffffff', 800, 'center');
   label(ctx, car.number, px, 175, 127, '#182028', 900, 'center', true);
 
-  // Clear of the rear wheel arch, which starts further forward on the coupés.
-  const back = car.id === 'lancia' ? 1335 : 1302, bx = mirrored ? 2048 - back : back;
-  label(ctx, car.make.toUpperCase(), bx, 208, car.id === 'lancia' ? 44 : 34, ink, 900, 'center', true);
-  label(ctx, 'MOTORSPORT', bx, 228, car.id === 'lancia' ? 19 : 14, ink, 800, 'center');
+  // Where the stripes and the rear wheel arch leave room.
+  const [back, by, size] = { subaru: [1174, 170, 34], lancia: [1285, 208, 44], audi: [1166, 148, 34] }[car.id],
+    bx = mirrored ? 2048 - back : back;
+  label(ctx, car.make.toUpperCase(), bx, by, size, ink, 900, 'center', true);
+  label(ctx, 'MOTORSPORT', bx, by + size * 0.5, size * 0.42, ink, 800, 'center');
 
   // The stripes of the Lancia leave no room for it.
   if (car.id !== 'lancia') {
-    const fx = mirrored ? 2048 - 512 : 512;
-    label(ctx, 'RALLY / TEAM', fx, 72, 18, ink, 800, 'center');
+    const fx = mirrored ? 2048 - 542 : 542;
+    label(ctx, 'RALLY / TEAM', fx, 64, 18, ink, 800, 'center');
     ctx.fillStyle = ink;
-    ctx.fillRect(fx - 55, 80, 110, 3);
-    label(ctx, 'COMPETITION', fx, 98, 13, ink, 600, 'center');
+    ctx.fillRect(fx - 55, 72, 110, 3);
+    label(ctx, 'COMPETITION', fx, 90, 13, ink, 600, 'center');
   }
 
   // The suppliers' stickers behind the front wheel and on the sill.
   const at = (x) => (mirrored ? 2048 - x : x);
   for (const [x, y, w, h, back, front, text] of [
-    [668, 170, 98, 26, '#d8232a', '#ffffff', 'VLTAVA OIL'],
-    [668, 201, 98, 26, '#f2c12e', '#1b1d1f', 'TROSKY'],
-    [668, 232, 98, 26, '#1d3f77', '#ffffff', 'KAROLINA'],
+    [722, 170, 98, 26, '#d8232a', '#ffffff', 'VLTAVA OIL'],
+    [722, 201, 98, 26, '#f2c12e', '#1b1d1f', 'TROSKY'],
+    [722, 232, 98, 26, '#1d3f77', '#ffffff', 'KAROLINA'],
     [1090, 232, 124, 24, '#f4f2ea', '#1b1d1f', 'BOHEMIA TYRES'],
   ]) {
     ctx.fillStyle = back;

@@ -10,30 +10,38 @@ const { clamp, lerp, smoothstep } = THREE.MathUtils;
 // stands out, and where it starts and ends in wheel arch radii. Then the edge
 // pressed along the doors: its height, and how fast the panel leans in above it.
 const wings = {
-  subaru: { square: 2.1, out: 0.047, from: 1.1, to: 1.72, base: 0.947, crease: 0.665, lean: 0.17, soft: 0.035 },
-  lancia: { square: 3.6, out: 0.056, from: 1.2, to: 1.4, base: 0.936, crease: 0.735, lean: 0.24, soft: 0.012 },
-  audi: { square: 3.1, out: 0.054, from: 1.17, to: 1.38, base: 0.938, crease: 0.69, lean: 0.2, soft: 0.01 },
+  subaru: { square: 2.05, out: 0.078, from: 1.06, to: 1.8, base: 0.912, crease: 0.6, lean: 0.27, soft: 0.13 },
+  lancia: { square: 2.9, out: 0.08, from: 1.15, to: 1.5, base: 0.909, crease: 0.7, lean: 0.29, soft: 0.03 },
+  audi: { square: 2.7, out: 0.078, from: 1.13, to: 1.5, base: 0.912, crease: 0.66, lean: 0.26, soft: 0.025 },
+};
+// The plan: how far the ends sweep back towards the corners, as a wide bow and
+// a tight one, and how far the flank turns in to meet them. Then the radius
+// between the flank and the bonnet, and how far the wings rise over the wheels.
+const plans = {
+  subaru: { bow: 0.075, turn: 0.185, power: 4, corner: 0.045, edge: 0.1, crest: 0.024, sweep: 0.034 },
+  lancia: { bow: 0.05, turn: 0.11, power: 5, corner: 0.032, edge: 0.06, crest: 0.012 },
+  audi: { bow: 0.06, turn: 0.15, power: 4.5, corner: 0.04, edge: 0.07, crest: 0.016 },
 };
 // How far each end stands out at a height, from the ground up.
 const ends = {
   subaru: [
-    [[0.18, -0.05], [0.225, 0], [0.29, 0.045], [0.4, 0.066], [0.49, 0.06], [0.545, 0.034], [0.6, 0.012], [0.68, -0.014], [0.75, -0.05], [0.8, -0.1]],
+    [[0.18, -0.05], [0.225, 0], [0.29, 0.045], [0.4, 0.066], [0.49, 0.06], [0.545, 0.034], [0.6, 0.014], [0.655, -0.004], [0.69, -0.024], [0.715, -0.05]],
     [[0.18, -0.03], [0.24, 0.012], [0.32, 0.055], [0.43, 0.066], [0.5, 0.06], [0.55, 0.02], [0.66, 0.004], [0.77, 0], [0.86, -0.012]],
   ],
   lancia: [
-    [[0.18, -0.03], [0.225, 0.02], [0.3, 0.052], [0.42, 0.062], [0.5, 0.06], [0.532, 0.034], [0.555, 0.006], [0.66, 0], [0.77, -0.014]],
+    [[0.18, -0.03], [0.225, 0.02], [0.3, 0.052], [0.42, 0.062], [0.5, 0.06], [0.532, 0.034], [0.555, 0.006], [0.66, 0], [0.735, -0.008], [0.765, -0.026]],
     [[0.18, -0.027], [0.24, 0.012], [0.32, 0.053], [0.43, 0.06], [0.493, 0.067], [0.516, 0.037], [0.555, -0.004], [0.66, -0.011], [0.77, 0]],
   ],
   audi: [
-    [[0.18, -0.045], [0.225, 0.012], [0.3, 0.05], [0.4, 0.062], [0.47, 0.06], [0.495, 0.03], [0.51, 0.008], [0.6, -0.004], [0.67, -0.03]],
+    [[0.18, -0.045], [0.225, 0.012], [0.3, 0.05], [0.4, 0.062], [0.47, 0.06], [0.495, 0.03], [0.51, 0.008], [0.6, -0.004], [0.635, -0.014], [0.662, -0.036]],
     [[0.18, -0.027], [0.24, 0.012], [0.32, 0.053], [0.43, 0.06], [0.493, 0.067], [0.516, 0.037], [0.555, -0.004], [0.66, -0.011], [0.77, 0]],
   ],
 };
 // Openings pressed into the nose: across, up and depth. All are mirrored.
 const openings = {
-  subaru: [[0, 0.262, 0.545, 0.694, 0.04], [0.292, 0.77, 0.545, 0.7, 0.034], [0, 0.4, 0.3, 0.452, 0.07], [0.515, 0.705, 0.318, 0.462, 0.05]],
+  subaru: [[0, 0.24, 0.55, 0.676, 0.04], [0.268, 0.712, 0.545, 0.682, 0.034], [0, 0.37, 0.3, 0.452, 0.07], [0.478, 0.656, 0.318, 0.462, 0.05]],
   lancia: [[0.022, 0.335, 0.562, 0.744, 0.05], [0.345, 0.752, 0.556, 0.75, 0.04], [0, 0.38, 0.325, 0.47, 0.07], [0.5, 0.708, 0.34, 0.455, 0.035]],
-  audi: [[0, 0.336, 0.516, 0.642, 0.04], [0.35, 0.79, 0.512, 0.646, 0.034], [0, 0.44, 0.305, 0.452, 0.07], [0.5, 0.72, 0.32, 0.44, 0.045]],
+  audi: [[0, 0.32, 0.516, 0.63, 0.04], [0.334, 0.742, 0.512, 0.634, 0.034], [0, 0.415, 0.305, 0.452, 0.07], [0.475, 0.68, 0.32, 0.44, 0.045]],
 };
 const rim = 0.007;
 
@@ -43,16 +51,18 @@ export function bodyShape(car) {
     wing = wings[car.id],
     arch = car.wheelRadius + 0.058,
     wells = openings[car.id],
-    edge = 0.05;
+    { bow, turn, power, corner, edge, crest, sweep } = plans[car.id];
+  // From each end to the wheel arch: there the plan has room to turn.
+  const reach = axles.map((axle) => Math.max(0.39, half - Math.abs(axle) - arch));
+  const nearEnd = (z) => clamp((Math.abs(z) - half) / reach[z < 0 ? 0 : 1] + 1, 0, 1);
   function section(z) {
     const distance = clamp((z + half) / car.length, 0, 1);
     const n = car.stations.findIndex((item) => item[0] >= distance);
     const a = car.stations[Math.max(0, n - 1)],
       b = car.stations[n];
     const u = a === b ? 0 : smoothstep(distance, a[0], b[0]) * 0.35 + 0.65 * (distance - a[0]) / (b[0] - a[0]);
-    // The corners turn in towards both ends.
-    const corner = 0.035 * clamp((Math.abs(z) - half + 0.418) / 0.418, 0, 1) ** 5;
-    return [car.width * 0.5 * Math.min(wing.base, lerp(a[1], b[1], u)) - corner, lerp(a[2], b[2], u), lerp(a[3], b[3], u)];
+    const rise = crest * Math.max(...axles.map((axle) => Math.exp(-(((z - axle) / 0.36) ** 2))));
+    return [car.width * 0.5 * Math.min(wing.base, lerp(a[1], b[1], u)) - corner * nearEnd(z) ** 4, lerp(a[2], b[2], u) + rise, lerp(a[3], b[3], u) + rise * 0.4];
   }
   function lower(z) {
     const dx = Math.min(...axles.map((axle) => Math.abs(z - axle)));
@@ -71,10 +81,9 @@ export function bodyShape(car) {
   }
   const lips = [car.stations[0][2], car.stations.at(-1)[2]];
   function wrappedZ(z, p, y) {
-    const blend = clamp((Math.abs(z) - half + 0.418) / 0.418, 0, 1);
     // The homologation length includes both bumper crowns. Above the lip the
     // bonnet and the wings follow it. A steeper blend would fold the corners.
-    return z + Math.sign(z) * blend ** 1.4 * (-0.074 - 0.045 * p * p - 0.135 * Math.pow(p, 7) + relief(z, Math.min(y, z < 0 ? lips[0] : lips[1])));
+    return z + Math.sign(z) * nearEnd(z) ** 1.2 * (-0.074 - bow * p * p - turn * p ** power + relief(z, Math.min(y, z < 0 ? lips[0] : lips[1])));
   }
   // The blister over the nearer wheel, from 0 to 1.
   function blister(z, y) {
@@ -90,8 +99,8 @@ export function bodyShape(car) {
     const [w, shoulder] = section(z);
     // Above the pressed edge the panel leans in; the sill tucks under.
     const above = y - wing.crease;
-    const lean = wing.lean * (above > 0 ? Math.sqrt(above * above + wing.soft * wing.soft) - wing.soft : 0) + 0.025 * Math.max(0, -above);
-    const tuck = 0.05 * Math.max(0, 1 - (y - 0.18) / 0.15) ** 2;
+    const lean = wing.lean * (above > 0 ? Math.sqrt(above * above + wing.soft * wing.soft) - wing.soft : 0) + 0.17 * Math.max(0, -above) ** 2;
+    const tuck = 0.055 * Math.max(0, 1 - (y - 0.18) / 0.17) ** 2;
     // The top rolls over to half a right angle, where the bonnet takes on.
     const roll = Math.max(0, y - shoulder + edge * Math.SQRT1_2);
     const rounded = edge - Math.sqrt(Math.max(0, edge * edge - roll * roll));
@@ -113,7 +122,7 @@ export function bodyShape(car) {
     const w = shelf(z), relative = Math.min(1, Math.abs(x) / w);
     const inside = Math.min(edge * Math.SQRT1_2, w - Math.min(w, Math.abs(x)));
     const arc = Math.sqrt(edge * edge - (edge * Math.SQRT1_2 - inside) ** 2) - edge * Math.SQRT1_2;
-    const y = shoulder + arc + (height - shoulder) * (1 - relative ** 3);
+    const y = shoulder + arc + (height - shoulder) * (1 - relative ** 2.6);
     return v(x, y, wrappedZ(z, outward(x, z), y));
   }
   function well(x, y) {
@@ -127,7 +136,9 @@ export function bodyShape(car) {
   // `flush` ignores the openings, for what spans them.
   function face(end, x, y, lift = 0, flush = false) {
     const z = end * half;
-    return v(x, y, wrappedZ(z, outward(x, z), y) + end * (lift - (end < 0 && !flush ? well(x, y) : 0)) + (end > 0 ? tailPressing(car, x, y) : 0));
+    // Lamps taper towards the corners where the skin between two heights rises.
+    const swept = end < 0 && sweep ? sweep * (x / 0.7) ** 2 * smoothstep(y, 0.47, 0.545) * (1 - smoothstep(y, 0.56, lips[0])) : 0;
+    return v(x, y + swept, wrappedZ(z, outward(x, z), y) + end * (lift - (end < 0 && !flush ? well(x, y) : 0)) + (end > 0 ? tailPressing(car, x, y) : 0));
   }
   // Where a grid over the nose needs its lines to keep the openings crisp.
   function noseGrid() {
@@ -149,16 +160,21 @@ export function bodyShape(car) {
     list.sort((a, b) => a - b);
     return list.filter((z, i) => !i || z - list[i - 1] > 0.003 || i === list.length - 1);
   }
-  return { half, axles, arch, crease: wing.crease, openings: wells, section, lower, side, skin, crown, shelf, face, noseGrid, flankStations };
+  return { half, axles, arch, edge, crease: wing.crease, openings: wells, section, lower, side, skin, crown, shelf, face, noseGrid, flankStations };
 }
 
 // The cabin is a bowed box: each level is a rounded rectangle, drawn as a
 // superellipse, that shrinks towards the roof and rolls over into it.
-const bows = { subaru: [5, 12], lancia: [7, 16], audi: [6.5, 15] };
-export const cabinRoll = 0.062;
+// Then the radius along the edge of the roof, how round the sides are, and how
+// high the roof arches across and along the car.
+const cabins = {
+  subaru: { bows: [3.3, 7], cabinRoll: 0.105, barrel: 0.03, dome: 0.04, arch: 0.026 },
+  lancia: { bows: [4.6, 10], cabinRoll: 0.072, barrel: 0.02, dome: 0.03, arch: 0.014 },
+  audi: { bows: [4.1, 8.5], cabinRoll: 0.085, barrel: 0.024, dome: 0.034, arch: 0.02 },
+};
 
 export function greenhouse(car) {
-  const [baseF, roofF, roofR, baseR] = car.cabin, [p, q] = bows[car.id];
+  const [baseF, roofF, roofR, baseR] = car.cabin, { bows: [p, q], cabinRoll, barrel: bulge, dome: crowned, arch } = cabins[car.id];
   const cornerX = 0.5 ** (1 / p), cornerZ = 0.5 ** (1 / q);
   const bend = Math.PI / 4, skirt = 0.035;
   const arc = cabinRoll * bend, tall = roofF[1] - baseF[1] - cabinRoll * Math.SQRT1_2, total = skirt + tall + arc;
@@ -171,14 +187,14 @@ export function greenhouse(car) {
   }
   function level(t) {
     const [rise, inward] = climb(t), h = rise / (roofF[1] - baseF[1]);
-    const barrel = 0.016 * Math.sin(Math.PI * clamp(h, 0, 1));
+    const barrel = bulge * Math.sin(Math.PI * clamp(h, 0, 1));
     const front = lerp(baseF[0], roofF[0], h), rear = lerp(baseR[0], roofR[0], h);
     const b = (rear - front) / 2 / 0.97 - inward;
     return {
       centre: (front + rear) / 2,
       b,
       a: (zn) => lerp(lerp(baseF[2], roofF[2], h), lerp(baseR[2], roofR[2], h), (zn + 1) / 2) / 0.965 + barrel - inward,
-      y: (zn) => lerp(lerp(baseF[1], roofF[1], h), lerp(baseR[1], roofR[1], h), (zn + 1) / 2),
+      y: (zn) => lerp(lerp(baseF[1], roofF[1], h), lerp(baseR[1], roofR[1], h), (zn + 1) / 2) + arch * clamp(h, 0, 1) ** 2 * (1 - zn * zn),
     };
   }
   // The side wall from the windscreen pillar to the rear one, t from the sill to the roof.
@@ -191,15 +207,18 @@ export function greenhouse(car) {
     return v(xn * l.a(zn), l.y(zn) + lift * 0.6, l.centre + l.b * zn + end * lift * 0.8);
   };
   const top = level(1);
-  const dome = (k) => {
+  // `ahead` is 1 above the windows at both ends. They already lie so flat that
+  // the roof takes on from them in one long arch, without the round edge.
+  const dome = (k, ahead) => {
     const inside = Math.min((1 - k) * 0.6, cabinRoll * Math.SQRT1_2);
-    return Math.sqrt(cabinRoll ** 2 - (cabinRoll * Math.SQRT1_2 - inside) ** 2) - cabinRoll * Math.SQRT1_2 + 0.024 * (1 - k * k);
+    const rolled = Math.sqrt(cabinRoll ** 2 - (cabinRoll * Math.SQRT1_2 - inside) ** 2) - cabinRoll * Math.SQRT1_2;
+    return lerp(rolled, cabinRoll * (1 - Math.SQRT1_2) * (1 - k * k), smoothstep(ahead, 0.2, 0.9)) + crowned * (1 - k * k);
   };
   // The roof in rings: `angle` once around, k from the edge at 1 to the middle.
   function roofRing(angle, k) {
     const c = Math.cos(angle), s = Math.sin(angle);
     const xn = Math.sign(c) * Math.abs(c) ** (2 / p), zn = Math.sign(s) * Math.abs(s) ** (2 / q);
-    return v(xn * top.a(zn) * k, top.y(zn * k) + dome(k), top.centre + top.b * zn * k);
+    return v(xn * top.a(zn) * k, top.y(zn * k) + dome(k, s * s), top.centre + top.b * zn * k);
   }
   function roof(x, z, lift = 0) {
     const zn = (z - top.centre) / top.b, xn = x / top.a(zn);
@@ -209,7 +228,7 @@ export function greenhouse(car) {
       if (Math.abs(xn / k) ** p + Math.abs(zn / k) ** q > 1) lo = k;
       else hi = k;
     }
-    return v(x, top.y(zn) + dome(Math.min(1, hi)) + lift, z);
+    return v(x, top.y(zn) + dome(Math.min(1, hi), Math.abs(zn / hi) ** q) + lift, z);
   }
   return { wall, screen, roof, roofRing, top, length: (baseR[0] - baseF[0] + roofR[0] - roofF[0]) / 2, width: baseF[2] * 2, tall: total };
 }

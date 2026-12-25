@@ -197,9 +197,10 @@ export function carFinishes(car, atlas, studioMap, stageReflections) {
         );
       }
       if (hasDirt) {
+        // After the car's own colour, which would otherwise tint the dust.
         shader.fragmentShader = shader.fragmentShader.replace(
-          '#include <map_fragment>',
-          `#include <map_fragment>
+          '#include <color_fragment>',
+          `#include <color_fragment>
           float _grime = 0.0;
           if (carDirt > 0.005) {
             // Dust settles on what faces up, and spray sticks behind the wheels.
@@ -214,7 +215,7 @@ export function carFinishes(car, atlas, studioMap, stageReflections) {
             ${
               kind === 'glass'
                 ? 'float _wiper = smoothstep(0.42, 0.82, abs(vBodyPos.x)) + smoothstep(-0.25, 0.85, vBodyPos.z); _grime *= 0.36 * clamp(_wiper, 0.0, 1.0);'
-                : 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.27, 0.225, 0.165), _grime * 0.8);'
+                : `diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.27, 0.225, 0.165), _grime * ${kind === 'rubber' ? 0.5 : 0.8});`
             }
           }`,
         );

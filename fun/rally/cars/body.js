@@ -126,7 +126,7 @@ function* cabin(car, batch, house, s, driver) {
     batch.panel('trim', rubber, 3, 3, (u, t) => frame(lerp(0.036, 0.036 + 0.05 * (1 - t), u), lerp(0.14, 0.33, t), 0.003), out);
     batch.rod('trim', rubber, armStart, armEnd, 0.02, 10, 0.016);
     const m = armEnd.clone().add(v(sign * 0.052, 0.022, -0.019));
-    batch.block('paint', car.color, m, [0.176, 0.108, 0.094], 0.04, [0, sign * 0.2, 0]);
+    batch.block('paint', car.color, m, [0.18, 0.11, 0.1], 0.049, [0, sign * 0.2, 0]);
     batch.block('trim', rubber, m.clone().add(v(sign * 0.009, 0, 0.041)), [0.16, 0.092, 0.02], 0.009, [0, sign * 0.2, 0]);
     const pane = roundedOutline([[-0.073, -0.039], [0.073, -0.039], [0.073, 0.039], [-0.073, 0.039]], 0.014), turned = new THREE.Euler(0, sign * 0.2, 0);
     const rim = along([...pane, pane[0]]), glass = (u, t) => rim(u).map((d) => d * t);
@@ -144,13 +144,10 @@ function* cabin(car, batch, house, s, driver) {
       const strip = (u, t) => wind(lerp(0.05, 0.95, u), lerp(0.755, 0.872, t), -0.003);
       batch.panel('decal', '#fff', 24, 3, strip, outward, (u, t) => uvFor('sunstrip', 1 - u, t));
       // The scuttle under the wipers.
-      batch.panel('trim', '#1c1f21', 28, 5, (u, t) => {
-        const x = lerp(-0.8, 0.8, u) * car.cabin[0][2];
-        return s.crown(x, car.cabin[0][0] - 0.085 + 0.075 * Math.abs(x) ** 3 + 0.11 * t).add(v(0, 0.004 + (t > 0.1 && t < 0.9 ? 0.004 : 0), 0));
-      }, up);
+      const base = (x, back) => s.crown(x, wind(0.5 + x / 2 / wind(1, 0.06).x, 0.06).z + back);
+      batch.panel('trim', '#1c1f21', 28, 5, (u, t) => base(lerp(-0.76, 0.76, u) * car.cabin[0][2], 0.105 * t - 0.085).add(v(0, 0.004 + (t > 0.1 && t < 0.9 ? 0.004 : 0), 0)), up);
       for (const side of [-1, 1]) for (let i = 0; i < 9; i++) {
-        const x = side * (0.17 + i * 0.045), z = car.cabin[0][0] - 0.062;
-        batch.box('gap', '#050606', s.crown(x, z).add(v(0, 0.009, 0)), [0.028, 0.002, 0.03]);
+        batch.box('gap', '#050606', base(side * (0.14 + i * 0.042), -0.052).add(v(0, 0.009, 0)), [0.026, 0.002, 0.03]);
       }
     } else {
       for (let i = 1; i <= 9; i++) {
@@ -227,10 +224,10 @@ function topDetails(car, batch, s) {
   };
   const tailZ = car.cabin[0][0],
     noseZ = -s.half + 0.084;
-  batch.seam((t) => hood(lerp(-0.586, 0.586, t), noseZ + 0.022, 0.0025), up);
+  batch.seam((t) => hood(lerp(-0.8, 0.8, t) * s.shelf(noseZ), noseZ + 0.022, 0.0025), up);
   for (const sign of [-1, 1]) {
-    batch.seam((t) => hood(sign * lerp(0.586, 0.703, t), lerp(noseZ + 0.022, tailZ, t), 0.0025), up);
-    const pin = hood(sign * 0.614, noseZ + 0.222, 0.005);
+    batch.seam((t) => hood(sign * lerp(0.8, 0.87, t) * s.shelf(lerp(noseZ, tailZ, t)), lerp(noseZ + 0.022, tailZ, t), 0.0025), up);
+    const pin = hood(sign * 0.76 * s.shelf(noseZ), noseZ + 0.16, 0.005);
     batch.rod('metal', '#acaeab', pin, pin.clone().add(v(0, 0.006, 0)), 0.019, 12);
     batch.rod(
       'trim',
@@ -318,7 +315,7 @@ function topDetails(car, batch, s) {
 export function* makeBodySteps(car, batch, target, driver) {
   const s = bodyShape(car), house = greenhouse(car);
   const stations = s.flankStations(), station = along(stations), columns = stations.length - 1;
-  const { crease } = s, climb = [];
+  const { crease } = s, round = s.edge / 0.05, climb = [];
   for (let i = 0; i <= 11; i++) climb.push(lerp(0.184, crease - 0.02, i / 11));
   climb.push(crease - 0.007, crease, crease + 0.007, crease + 0.02);
   // From the sill to the pressed edge at fixed heights, then up to the shoulder.
@@ -326,7 +323,7 @@ export function* makeBodySteps(car, batch, target, driver) {
   const height = (z, t) => {
     const j = t * rows, shoulder = s.section(z)[1];
     // Where the wing is low the rows under the shoulder crowd together, in order.
-    const at = (k) => (k < below ? Math.min(climb[k], shoulder - 0.055 - 0.002 * (below - k)) : shoulder - [0.055, 0.045, 0.034, 0.024, 0.0155, 0.009, 0.004, 0, 0][k - below]);
+    const at = (k) => (k < below ? Math.min(climb[k], shoulder - round * 0.055 - 0.002 * (below - k)) : shoulder - round * [0.055, 0.045, 0.034, 0.024, 0.0155, 0.009, 0.004, 0, 0][k - below]);
     const i = Math.min(rows - 1, Math.floor(j + 1e-6));
     return clamp(lerp(at(i), at(i + 1), j - i), s.lower(z), shoulder);
   };
@@ -423,7 +420,8 @@ export function* makeBodySteps(car, batch, target, driver) {
   // the viewer sees the tub, seats and rear bulkhead at their actual depths.
   // Neighbouring panels are sampled at different places. The last row of each
   // tucks in under the next one, so no light shows between them.
-  const across = along([-1.01, -1, -0.993, -0.985, -0.974, -0.962, -0.94, -0.85, -0.7, -0.5, -0.25, 0, 0.25, 0.5, 0.7, 0.85, 0.94, 0.962, 0.974, 0.985, 0.993, 1, 1.01]);
+  const rolled = [0, 0.007, 0.015, 0.026, 0.038, 0.06].map((d) => 1 - d * round), columnsAcross = [1.01, ...rolled, 0.82, 0.68, 0.5, 0.25];
+  const across = along([...columnsAcross.map((x) => -x), 0, ...columnsAcross.reverse()]);
   for (const [first, last, rows] of [
     [-s.half, car.cabin[0][0] + 0.07, 34],
     [car.cabin[3][0] - 0.07, s.half, 16],
