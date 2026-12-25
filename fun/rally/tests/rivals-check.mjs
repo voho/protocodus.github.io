@@ -4,9 +4,10 @@ import { registerHooks } from 'node:module';
 
 const three = new URL('../../../assets/vendor/three/three.module.min.js', import.meta.url).href;
 registerHooks({ resolve: (id, context, next) => id === 'three' ? { url: three, shortCircuit: true } : next(id, context) });
-const [{ CARS }, { CONDITIONS, conditionById }, { driveCrew }, { createGhost, decodeTrace, encodeTrace, TRACE }, rivals, { createTiming, driveRoute }, { createRoute, STAGES }, { readDuel, writeDuel }] =
-  await Promise.all(['garage', 'conditions', 'crew', 'ghost', 'rivals', 'run', 'stages', 'duel'].map(name => import(`../${name}.js`)));
+const [{ CARS }, { CONDITIONS, conditionById }, { driveCrew }, { createGhost, decodeTrace, encodeTrace, TRACE }, rivals, { createTiming, driveRoute }, { createRoute, loadLand, STAGES }, { readDuel, writeDuel }, { createRouteLayout }] =
+  await Promise.all(['garage', 'conditions', 'crew', 'ghost', 'rivals', 'run', 'stages', 'duel', 'route'].map(name => import(`../${name}.js`)));
 const { CREWS, crewLegTime, LEGS, LEVELS, medalFor, medalTimes, damageBefore, newEvent, repairCar, repairSeconds, paceTime, skillFor, standings, validEvent } = rivals;
+for (const stage of STAGES) await loadLand(createRouteLayout(stage));
 const bases = new Map(STAGES.map(stage => [stage.id, createRoute(stage)]));
 
 for (const stage of STAGES) for (const reverse of [false, true]) for (const { id } of CONDITIONS) for (const car of CARS) {
@@ -25,6 +26,7 @@ for (const [stageId, id, reverse, carId] of [
   ['czech', 'dusk', false, 'lancia'], ['czech', 'rain', true, 'subaru'], ['czech', 'snow', false, 'audi'],
   ['trosky', 'day', false, 'audi'], ['trosky', 'rain', true, 'lancia'],
   ['kozakov', 'snow', false, 'subaru'], ['kozakov', 'dusk', true, 'audi'],
+  ['iowa', 'rain', false, 'audi'], ['furka', 'snow', true, 'lancia'], ['provence', 'day', true, 'subaru'],
 ]) {
   const stage = STAGES.find(({ id }) => id === stageId), base = bases.get(stageId);
   const target = medalTimes(stage.id, reverse, id, carId)[1].time;

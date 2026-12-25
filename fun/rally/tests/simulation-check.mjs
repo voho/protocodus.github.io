@@ -13,7 +13,8 @@ const { BufferGeometry, Float32BufferAttribute, Group, MeshBasicMaterial, Vector
 const { makeSuspension } = await import('../cars/suspension.js');
 const { grassSurface } = await import('../world/grass-surface.js');
 const { finishSteps } = await import('../world/construction.js');
-const { STAGES, createRoute } = await import('../stages.js');
+const { STAGES, createRoute, loadLand } = await import('../stages.js');
+const { createRouteLayout } = await import('../route.js');
 const { driveRoute, createTiming, makePaceNotes, noteWords, readNotes } = await import('../run.js');
 const { lineFile } = await import('../audio.js');
 
@@ -719,6 +720,7 @@ checkRallyDynamicsUpgrade();
 checkChassisStabilityAndWeight();
 checkAdvancedDrivingPhysics();
 for (const stage of STAGES) {
+  await loadLand(createRouteLayout(stage));
   const base = createRoute(stage);
   if (base.brook) checkBrook(base);
   for (const reverse of [false, true]) {

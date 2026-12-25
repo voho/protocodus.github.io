@@ -31,17 +31,15 @@ const culvertReach = [
   [70, -58, -5.66, 0.39],
 ];
 
-const dry = { distance: Infinity, stations: [], carve: (p, ground) => ground, recess: () => 0 };
+const dry = { distance: Infinity, stations: [], carve: (x, z, p, ground) => ground, recess: () => 0 };
 
 // `brook` is where the stream meets the road, as a fraction of the stage. A
-// stream of its own shape, or one under a bridge, is { at, reach, bridge }.
+// stream of its own shape, colour, or one under a bridge, is
+// { at, reach, bridge, water, soil }.
 export function createBrookProfile(brook, length, sample) {
   if (brook === undefined) return dry;
-  const { at, reach = culvertReach, bridge = false } = typeof brook === 'object' ? brook : { at: brook };
+  const { at, reach = culvertReach, bridge = false, water = [0.078, 0.072, 0.04], soil = [0.96, 0.92, 0.78] } = typeof brook === 'object' ? brook : { at: brook };
   const distance = at * length, base = sample(distance);
-  const [stationsAlong, offsets] = [0, 1].map((k) => reach.map((q) => q[k]));
-  const from = Math.min(...stationsAlong) - 10, to = Math.max(...stationsAlong) + 10;
-  const left = Math.min(...offsets) - 10, right = Math.max(...offsets) + 10;
   const curve = new THREE.CatmullRomCurve3(reach.map(([s, l, h]) => new THREE.Vector3(s, l, h)));
   const stations = [];
   let arc = 0;
@@ -58,10 +56,12 @@ export function createBrookProfile(brook, length, sample) {
     const fade = THREE.MathUtils.smoothstep(t, 0, 0.04) * (1 - THREE.MathUtils.smoothstep(t, 0.95, 1));
     stations.push({ s: v.x, l: v.y, y: base.y + v.z, x, z, width, arc, fade });
   }
-  // The closest reach of the stream, or nothing on the road and far away.
-  function locate(p) {
-    const along = p.distance - distance;
-    if (along < from || along > to || p.lateral < left || p.lateral > right) return null;
+  const [minX, minZ] = ['x', 'z'].map((k) => Math.min(...stations.map((q) => q[k])) - 10);
+  const [maxX, maxZ] = ['x', 'z'].map((k) => Math.max(...stations.map((q) => q[k])) + 10);
+  // The closest reach of the stream, or nothing on the road and far away. Measured
+  // on the ground: along the road, a bend stretches everything on its outside.
+  function locate(x, z, p) {
+    if (x < minX || x > maxX || z < minZ || z > maxZ) return null;
     const edge = Math.abs(p.lateral) - p.width / 2;
     if (edge <= 0) return null;
     let best = Infinity,
@@ -70,20 +70,16 @@ export function createBrookProfile(brook, length, sample) {
     for (let i = 1; i < stations.length; i++) {
       const a = stations[i - 1],
         b = stations[i];
-      if (along < Math.min(a.s, b.s) - 8 || along > Math.max(a.s, b.s) + 8) continue;
-      const dx = b.s - a.s,
-        dz = b.l - a.l;
-      const x = along - a.s,
-        z = p.lateral - a.l;
-      const t = THREE.MathUtils.clamp((dx * x + dz * z) / (dx * dx + dz * dz), 0, 1);
-      const sq = (x - dx * t) ** 2 + (z - dz * t) ** 2;
+      const dx = b.x - a.x,
+        dz = b.z - a.z;
+      const t = THREE.MathUtils.clamp((dx * (x - a.x) + dz * (z - a.z)) / (dx * dx + dz * dz), 0, 1);
+      const sq = (x - a.x - dx * t) ** 2 + (z - a.z - dz * t) ** 2;
       if (sq < best) {
         best = sq;
         nearest = i;
         blend = t;
       }
     }
-    if (!nearest) return null;
     const a = stations[nearest - 1],
       b = stations[nearest];
     const width = THREE.MathUtils.lerp(a.width, b.width, blend);
@@ -92,8 +88,8 @@ export function createBrookProfile(brook, length, sample) {
     const gap = Math.sqrt(best) - width;
     return gap > 3.25 ? null : { gap, water, fade: fade * THREE.MathUtils.smoothstep(edge, 0, 1.52) };
   }
-  function carve(p, ground) {
-    const near = locate(p);
+  function carve(x, z, p, ground) {
+    const near = locate(x, z, p);
     if (!near) return ground;
     const { gap, water, fade } = near;
     // A bank must rise through the waterline even where the natural hillside
@@ -107,11 +103,11 @@ export function createBrookProfile(brook, length, sample) {
   }
   // The terrain grid is too coarse for the cut. It drops below the bank, which
   // is drawn to the exact shape.
-  function recess(p) {
-    const near = locate(p);
+  function recess(x, z, p) {
+    const near = locate(x, z, p);
     return near ? 0.32 * near.fade * (1 - THREE.MathUtils.smoothstep(near.gap, 1.1, 2.2)) : 0;
   }
-  return { distance, stations, bridge, carve, recess };
+  return { distance, stations, bridge, water, soil, carve, recess };
 }
 
 // Slopes of a wrinkled surface that repeats every tile, with its height in alpha.
@@ -339,7 +335,7 @@ export function placeBrook(c) {
 }
 
 export function* placeBrookSteps(c) {
-  const { distance, stations, bridge } = c.route.brook;
+  const { distance, stations, bridge, water, soil } = c.route.brook;
   if (!stations.length) return;
   const pos = [],
     colors = [],
@@ -393,7 +389,7 @@ export function* placeBrookSteps(c) {
       const light = (0.9 + 0.08 * Math.sin(q.arc * 0.32 + across)) * THREE.MathUtils.lerp(0.5, 1, THREE.MathUtils.smoothstep(gap, 0.1, 0.8));
       // By the road the bank takes on the colour of the gravel verge that ends there.
       const verge = 1 - THREE.MathUtils.smoothstep(Math.abs(q.l), 5.6, 11);
-      bankColors.push(...[[0.96, 2.5], [0.92, 2.1], [0.78, 1.5]].map(([tint, gravel]) => light * tint * THREE.MathUtils.lerp(1, gravel, verge)));
+      bankColors.push(...[2.5, 2.1, 1.5].map((gravel, k) => light * soil[k] * THREE.MathUtils.lerp(1, gravel, verge)));
       if (i && j && Math.abs(q.l) > 4.8) {
         const k = i * sections.length + j,
           n = sections.length;
@@ -438,8 +434,9 @@ export function* placeBrookSteps(c) {
   });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uWaterTime = c.windTime;
+    shader.uniforms.uWaterColor = { value: water };
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\n#define STAGE_WATER\nuniform float uWaterTime;')
+      .replace('#include <common>', '#include <common>\n#define STAGE_WATER\nuniform float uWaterTime;\nuniform vec3 uWaterColor;')
       .replace(
         '#include <color_fragment>',
         `float depth = vColor.r, rush = vColor.g;
@@ -450,7 +447,7 @@ export function* placeBrookSteps(c) {
         depth += (swell.a - .62) * .09;
         float crest = swell.a * .45 + chop.a * .55;
         float foam = .7 * rush * smoothstep(.68, .9, crest) * smoothstep(.0, .06, depth);
-        diffuseColor.rgb = mix(vec3(.078, .072, .04), vec3(.40, .41, .38), foam);`,
+        diffuseColor.rgb = mix(uWaterColor, vec3(.40, .41, .38), foam);`,
       )
       .replace(
         '#include <normal_fragment_maps>',
@@ -480,7 +477,7 @@ export function* placeBrookSteps(c) {
         #include <opaque_fragment>`,
       );
   };
-  material.customProgramCacheKey = () => 'bohemian-brook-water-v2';
+  material.customProgramCacheKey = () => 'bohemian-brook-water-v3';
   c.carOcclusion.apply(material);
   const stream = new THREE.Mesh(geometry, material);
   stream.receiveShadow = true;

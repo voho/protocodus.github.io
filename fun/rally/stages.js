@@ -38,7 +38,7 @@ export function prepareDrivingRoute(layout) {
     const outside = Math.max(0, offset - p.width * 0.5);
     const extension = clamp(along, -runoutLength, runoutLength) * p.grade;
     const room = p.lateral > 0 ? p.roomRight : p.roomLeft;
-    if (outside >= room) return brook.carve(p, land.height(x, z));
+    if (outside >= room) return brook.carve(x, z, p, land.height(x, z));
     const edge = outside < 8 ? pavementOffset(p, p.lateral) : 0;
     if (outside === 0) return p.y + edge + extension;
     const rolling =
@@ -52,7 +52,7 @@ export function prepareDrivingRoute(layout) {
     const roadGrade = p.y + edge * (1 - smooth(1, 8, outside)) + extension + shoulder
       + (outside * grade + rolling * 0.6 * smooth(4, 36, outside)) * land.wild;
     return brook.carve(
-      p,
+      x, z, p,
       mix(roadGrade, land.height(x, z), smooth(Math.min(12, room * 0.3), room, outside)),
     );
   }
