@@ -36,6 +36,10 @@ const bohemia = {
   wild: 1,
   sward: 1,
   clarity: 1,
+  // How high above the eye a morning mist reaches, and between which heights
+  // the haze of the valley thins out.
+  mistTop: 1e5,
+  mistLayer: [4, 24],
 };
 
 const loaded = new Map();

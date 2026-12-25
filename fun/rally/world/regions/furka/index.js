@@ -9,7 +9,7 @@ export const land = {
   name: 'Furka · Copernicus GLO-30',
   datumName: 'm a.s.l.',
   photo: 'regions/furka/ortho',
-  reach: 4600,
+  reach: 6800,
   meadow: {
     ...meadowPalette({
       hay: 0x9a9468, clover: 0x7f8a5a, turf: 0x68794a, damp: 0x53693f, regrowth: 0x75864f, sedge: 0x5b6a45,

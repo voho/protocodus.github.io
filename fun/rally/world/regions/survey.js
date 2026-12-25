@@ -88,6 +88,9 @@ export function openSurvey({ near, far, cover, photo, location, datum, fields },
     v: (-z - photo.north + photo.half) / (2 * photo.half),
   });
   return {
+    // Mist fills the valleys and the peaks rise from it. Its edge is soft, or
+    // it would lie below a mountain road like a sea.
+    mistTop: 40, mistLayer: [-60, 140],
     datum, height, lake, trees, bare, parcels, depth, crop, habitat, surveyUV,
     uv(x, z) {
       const { u, v } = surveyUV(x, z);

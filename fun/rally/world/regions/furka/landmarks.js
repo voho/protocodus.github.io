@@ -23,7 +23,6 @@ export function* landmarks(c) {
   yield;
   // The Belvédère stands in the hairpin, with its name to the valley.
   set.beside('belvedere', 4052, 1, 3.4, { eaves: 0.6 });
-  set.beside('postbus', 4212, -1, 2.4, { turn: -Math.PI / 2, eaves: 0 });
   set.sign('Furkapass', 5636, 1, { width: 2.8 });
   for (const [distance, side] of [[452, -1], [2004, 1], [3140, -1], [4238, -1], [4716, -1]]) set.beside('signpost', distance, side, 1.6, { eaves: 0 });
   yield;
@@ -45,7 +44,7 @@ export function* landmarks(c) {
   crags(c, ledges, 0xd3d6da);
   yield;
   // The Rhone glacier, as the travellers of the 1960s still saw it from the terrace.
-glacier(c, [[-345, -985, 150, 74], [-285, -1110, 230, 142], [-215, -1260, 340, 204], [-190, -1450, 520, 232], [-170, -1700, 640, 252], [-30, -2100, 640, 294], [90, -2500, 700, 326], [40, -3000, 900, 398], [-100, -3600, 1100, 462], [-200, -4200, 1300, 512]]);
+  glacier(c, [[-345, -985, 150, 74], [-285, -1110, 230, 142], [-215, -1260, 340, 204], [-190, -1450, 520, 232], [-170, -1700, 640, 252], [-30, -2100, 640, 294], [90, -2500, 700, 326], [40, -3000, 900, 398], [-100, -3600, 1100, 462], [-200, -4200, 1300, 512]]);
   yield* snowDrifts(c, drifts);
   yield* set.finishSteps();
 }

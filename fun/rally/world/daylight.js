@@ -25,6 +25,8 @@ export const weather = {
   // Uniform haze, extra haze in the valley, the most it may cover and how high
   // above the eye it reaches.
   haze: { value: new THREE.Vector4(0.00095, 0.0026, 0.94, 1e5) },
+  // Heights at which the haze of the valley begins to thin and where it ends.
+  mistLayer: { value: new THREE.Vector2(4, 24) },
   // Ambient light on unlit particles, and on the captured roadside probes.
   air: { value: new THREE.Color(1, 1, 1) },
   windows: { value: 0 },
@@ -39,8 +41,7 @@ export const ditherPhase = { value: -1 };
 export const shadowReach = { near: 18, nearStep: 4, broad: 66, broadStep: 18 };
 
 // `clarity` thins the haze where the air is drier or higher than in Bohemia.
-// Among `mountains` a morning mist fills the valley and the peaks rise from it.
-export function setDaylight(condition, clarity = 1, mountains = false) {
+export function setDaylight(condition, { clarity, mistTop, mistLayer }) {
   sunDirection.fromArray(condition.sun).normalize();
   lightRight.set(sunDirection.z, 0, -sunDirection.x).normalize();
   lightUp.crossVectors(sunDirection, lightRight);
@@ -53,7 +54,8 @@ export function setDaylight(condition, clarity = 1, mountains = false) {
   weather.rain.value = condition.rain;
   weather.snow.value = condition.snow;
   weather.lamps.value.fromArray(condition.lamps);
-  weather.haze.value.set(...condition.haze, mountains && condition.id === 'mist' ? 40 : 1e5);
+  weather.haze.value.set(...condition.haze, condition.id === 'mist' ? mistTop : 1e5);
+  weather.mistLayer.value.fromArray(mistLayer);
   weather.haze.value.x *= clarity;
   weather.haze.value.y *= clarity;
   weather.air.value.setRGB(...condition.air);
@@ -487,11 +489,12 @@ const fogMistColor = new THREE.Color(0xc6cdd6);
 export const stageAir = `
 uniform vec3 uSunDir, uFogSkyColor, uFogSunColor, uFogMistColor;
 uniform vec4 uHaze;
+uniform vec2 uMistLayer;
 vec4 airTowards(vec3 offset, float height) {
   float far = length(offset);
   vec3 direction = offset / max(far, 0.001);
   far = min(far, uHaze.w / max(direction.y, 0.002));
-  float lowHeight = 1.0 - smoothstep(4.0, 24.0, height);
+  float lowHeight = 1.0 - smoothstep(uMistLayer.x, uMistLayer.y, height);
   float valleyMist = 1.0 - exp(-far * (uHaze.y * (0.19 + lowHeight)) * smoothstep(28.0, 250.0, far));
   float sunDot = max(dot(direction, uSunDir), 0.0);
   float mie = pow(sunDot, 5.5) * 0.66 + pow(sunDot, 22.0) * 0.50;
@@ -513,6 +516,7 @@ export const stageUniforms = {
   uFogSunColor: { value: fogSunColor },
   uFogMistColor: { value: fogMistColor },
   uHaze: weather.haze,
+  uMistLayer: weather.mistLayer,
   uLampPosition: headlamp.position,
   uLampDirection: headlamp.direction,
   uLampRight: headlamp.right,
