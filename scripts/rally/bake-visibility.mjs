@@ -28,14 +28,16 @@ try {
       await page.goto(new URL('/fun/rally/', origin).href);
       return page.evaluate(
         async ({ stageId, step, reach, worker, workers }) => {
-          const [{ createView }, { prepareDrivingRoute, STAGES }, { createRouteLayout }, { CARS }, { packVisibility }] =
+          const [{ createView }, { loadLand, prepareDrivingRoute, STAGES }, { createRouteLayout }, { CARS }, { packVisibility }] =
             await Promise.all(
               ['./view.js', './stages.js', './route.js', './garage.js', './world/visibility.js'].map(
                 (module) => import(new URL(module, location.href).href),
               ),
             );
           const stage = STAGES.find((s) => s.id === stageId),
-            route = prepareDrivingRoute(createRouteLayout(stage));
+            layout = createRouteLayout(stage);
+          await loadLand(layout);
+          const route = prepareDrivingRoute(layout);
           document.getElementById('hub').hidden = true;
           document.getElementById('race').hidden = false;
           const view = await createView(document.getElementById('road-view'), stage, route, route, CARS[0], {});
