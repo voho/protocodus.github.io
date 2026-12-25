@@ -57,6 +57,21 @@ export function buildGround(ctx) {
   return finishSteps(buildGroundSteps(ctx));
 }
 
+// A shader may read only 16 textures on many graphics cards, all Macs among
+// them. With a 17th the ground is not drawn at all. So the ground works out how
+// it reflects its surroundings, which three.js looks up in a texture (dfgLUT).
+// The fit over roughness and N.V is from Karis, "Physically Based Shading on Mobile".
+const reflectanceFit = `
+vec4 reflectanceFit(vec2 at) {
+  vec4 r = at.x * vec4(-1., -.0275, -.572, .022) + vec4(1., .0425, 1.04, -.04);
+  float a = min(r.x * r.x, exp2(-9.28 * at.y)) * r.x + r.y;
+  return vec4(vec2(-1.04, 1.04) * a + r.zw, 0., 0.);
+}
+`;
+const fittedPhysics = THREE.ShaderChunk.lights_physical_pars_fragment
+  .replace('uniform sampler2D dfgLUT;', reflectanceFit)
+  .replaceAll('texture2D( dfgLUT,', 'reflectanceFit(');
+
 // Single stones lying on the ground, near enough to the camera to be seen as
 // such: `amount` of the squares of a grid hold one each. It shades the colour of
 // the ground and adds to the slope of its surface.
@@ -272,6 +287,7 @@ export function* buildGroundSteps(ctx) {
       );
     if (advanced) {
       shader.fragmentShader = shader.fragmentShader
+        .replace('#include <lights_physical_pars_fragment>', fittedPhysics)
         .replace(
           '#include <roughnessmap_fragment>',
           'float roughnessFactor = mix(0.97, 0.72, damp * 0.55 + moisture * 0.25 + rockSkirt * 0.20);',
