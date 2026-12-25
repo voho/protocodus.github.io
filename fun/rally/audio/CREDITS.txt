@@ -1,15 +1,19 @@
 Rally Atlas: sounds and licenses
 
 Every file is stereo MP3 at 48 kHz: rain.mp3 and roof.mp3 at 320 kbit/s, the others at 256.
-None of them is a field recording.
+Only the crowd is made of recordings.
 
 1. Co-driver (`codriver/`): synthetic speech, not a recording of a person
    Made with Kokoro-82M v1.0 by hexgrad, voice `af_heart`. Weights and voice: Apache License 2.0.
    Source: https://huggingface.co/hexgrad/Kokoro-82M
    Placed in a helmet intercom and a car cabin by scripts/rally/build-codriver.py.
 
-2. Crowd (`crowd.mp3`): synthetic voices of the same Kokoro-82M model (Apache License 2.0),
-   with synthesized claps, whistles, cowbells and an air horn, by scripts/rally/build-loops.py.
+2. Crowd (`crowd.mp3`): two recordings in the public domain, layered with synthesized cowbells
+   by scripts/rally/build-loops.py.
+   - "Slow starting applause" by stephan (pdsounds.org):
+     https://commons.wikimedia.org/wiki/File:Slow_starting_applause.ogg
+   - "Clapping hurray (cropped)" by starlite:
+     https://commons.wikimedia.org/wiki/File:Clapping_hurray_(cropped).oga
 
 3. Rain, rain on the car, brook, crickets, birds, gravel and skidding tyres (`rain.mp3`, `roof.mp3`,
    `brook.mp3`, `night.mp3`, `birds.mp3`, `gravel.mp3`, `skid.mp3`): synthesized for this game

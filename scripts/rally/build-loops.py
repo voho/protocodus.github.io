@@ -1,22 +1,22 @@
 #!/usr/bin/env python3
-"""Make every sound loop of the stage in stereo. Nothing here is a field recording.
+"""Make every sound loop of the stage in stereo.
 
-Usage: build-loops.py MODEL.onnx VOICES_DIR
-The voices in the crowd come from the open Kokoro-82M speech model (Apache-2.0).
-Everything else is built from the events that make the sound: single raindrops,
-bubbles, stones, wing beats and notes. Needs kokoro-onnx, scipy and ffmpeg.
+Usage: build-loops.py RECORDINGS_DIR
+The crowd is made of the two recordings that CREDITS.txt names, under the names
+they have on Wikimedia Commons. Everything else is built from the events that make
+the sound: single raindrops, bubbles, stones, wing beats and notes.
+Needs scipy and ffmpeg.
 LOOPS in fun/rally/audio.js holds the length of each one.
 """
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 import numpy as np
-from kokoro_onnx import Kokoro
 from scipy.signal import butter, resample, sosfilt
 
 OUT = Path(__file__).resolve().parents[2] / 'fun/rally/audio'
+RECORDINGS = Path(sys.argv[1])
 SR = 48000
 LEAD = 0.1  # of the loop is repeated on both sides, because MP3 smears its edges
 rng = np.random.default_rng(1985)
@@ -298,55 +298,39 @@ def skid(seconds=8):
     return level(squeal, 0.08) + level(rubber, 0.03) + level(scrub, 0.012) + level(rasp, 0.011)
 
 
-VOICES = ['am_adam', 'am_eric', 'am_fenrir', 'am_liam', 'am_michael', 'am_puck', 'bm_george', 'bm_lewis',
-          'af_bella', 'af_nova', 'af_sarah', 'bf_emma', 'em_alex', 'ef_dora', 'im_nicola', 'if_sara']
-SHOUTS = ['Woo! Woo hoo!', 'Hey! Hey! Hey!', 'Yeah! Yeah!', 'Go! Go! Go! Go!', 'Come on! Come on!', 'Whoa! Yeah!', 'Wooooo!', 'Yeeeah!']
+def recording(path, start=0, end=None):
+    """The part of a recording between two times in seconds, for the left and the right ear."""
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', str(path), '-f', 'f32le', '-ar', str(SR), '-ac', '2', '-'], capture_output=True, check=True).stdout
+    return np.frombuffer(raw, np.float32).reshape(-1, 2).T[:, int(start * SR):end and int(end * SR)].astype(float)
 
 
-def crowd(model, voices, seconds=16):
-    """People along the road who shout, clap, whistle and ring cowbells as the cars go by."""
+def crowd(seconds=16):
+    """People along the road who clap, cheer and ring cowbells as the cars go by."""
     n = seconds * SR
-    near, away, claps, extras = (np.zeros((2, n)) for _ in range(4))
-    with tempfile.TemporaryDirectory() as work:
-        styles = Path(work) / 'voices.npz'
-        np.savez(styles, **{v: np.fromfile(voices / f'{v}.bin', dtype=np.float32).reshape(-1, 1, 256) for v in VOICES})
-        kokoro = Kokoro(str(model), str(styles))
-        for i, voice in enumerate(VOICES):
-            for words in (SHOUTS[i % 8], SHOUTS[(i * 3 + 1) % 8], SHOUTS[(i * 5 + 6) % 8]):
-                sound, rate = kokoro.create(words, voice=voice, speed=0.85, lang='en-us')
-                for k in range(12):
-                    # Raised voices are higher and flatter in level than speech.
-                    lifted = resample(sound, int(len(sound) * SR / rate / rng.uniform(1.12, 1.5)))
-                    lifted = level(np.tanh(4 * shape(lifted / np.abs(lifted).max(), 'highpass', 300)), 0.1)
-                    if k < 2:
-                        add(near, rng.uniform(0, seconds), lifted * rng.uniform(0.3, 1), rng.uniform(-1, 1))
-                    else:
-                        add(away, rng.uniform(0, seconds), lifted * rng.uniform(0.3, 1), rng.uniform(-1, 1))
+    many, few, bells = (np.zeros((2, n)) for _ in range(3))
+    # The applause at its height, between the steady tones before and after it, and without the hum of the room.
+    applause = shape(recording(RECORDINGS / 'Slow_starting_applause.ogg', 9.5, 24.5), 'highpass', 280)
+    length = applause.shape[1]
+    applause *= np.sin(np.minimum(1, np.minimum(np.arange(length), np.arange(length)[::-1]) / (3 * SR)) * np.pi / 2)
+    for k in range(3):
+        # Every other layer has its ears swapped, so the same clap is not heard twice.
+        index = (k * n // 3 + rng.integers(SR) + np.arange(length)) % n
+        for ear, sound in zip(many, applause if k % 2 == 0 else applause[::-1]):
+            np.add.at(ear, index, sound)
+    friends = shape(recording(RECORDINGS / 'Clapping_hurray_(cropped).oga')[0], 'highpass', 300)
+    parts = [friends[int(a * SR):int(b * SR)] for a, b in ((6.2, 8), (8.25, 8.85), (9.1, 9.6), (0.5, 3), (3.2, 5.8))]
     for _ in range(60):
-        beat, at, loud, side = rng.uniform(0.17, 0.3), rng.uniform(0, 0.3), min(1, 0.15 / rng.uniform(0.1, 1)), rng.uniform(-1, 1)
-        palms, snap, fade = rng.uniform(700, 1500), rng.uniform(1900, 3600), rng.uniform(0.003, 0.007)
-        while at < seconds:
-            t = seconds_of(0.05)
-            clap = sum(shape(rng.normal(size=len(t)), 'bandpass', [tone * 0.72, tone * 1.38], 1) * np.exp(-t / length) * loud
-                       for tone, length in ((palms, fade), (snap, fade * 0.7)))
-            add(claps, at, clap * rng.uniform(0.5, 1), side)
-            at += beat * rng.uniform(0.88, 1.12)
-    for at in np.arange(5) * seconds / 5 + rng.uniform(0, 1.5, 5):
-        length = rng.uniform(0.35, 0.8)
-        tone = rng.uniform(2000, 2700)
-        breath = shape(rng.normal(size=int(length * SR)), 'bandpass', [tone * 0.8, tone * 1.6], 1)
-        whistle = note(tone, tone * rng.uniform(0.75, 1.1), length, 0.3)
-        add(extras, at, whistle * 0.4 + 0.25 * breath[:len(whistle)] * np.abs(whistle), rng.uniform(-1, 1))
+        shout = parts[rng.choice(5, p=[0.3, 0.2, 0.2, 0.15, 0.15])]
+        shout = resample(shout, int(len(shout) * rng.uniform(0.85, 1.4)))
+        edge = np.minimum(np.arange(len(shout)), np.arange(len(shout))[::-1])
+        add(few, rng.uniform(0, seconds), level(shout * np.minimum(1, edge / 1500), 0.1) * min(1, 0.15 / rng.uniform(0.1, 1)), rng.uniform(-1, 1))
     for side, tone in ((-0.6, 640), (0.7, 790)):
         for at in np.cumsum(rng.uniform(0.2, 0.36, int(seconds / 0.29))):
             t = seconds_of(0.4)
             bell = sum(np.sin(2 * np.pi * tone * p * t) * np.exp(-t * 9 * p ** 0.6) / p ** 0.4 for p in (1, 1.51, 2.32, 3.4, 4.7))
-            add(extras, at, bell * np.minimum(1, t / 0.001) * rng.uniform(0.05, 0.14), side)
-    t = seconds_of(1.1)
-    horn = sum(np.tanh(3 * np.sin(2 * np.pi * f * t)) for f in (415, 523))
-    add(extras, seconds * 0.55, shape(horn, 'lowpass', 2600) * np.minimum(1, np.minimum(t, t[-1] - t) / 0.03) * 0.3, 0.4)
-    dry = level(near, 0.06) + level(claps, 0.03) + level(extras, 0.018)
-    return dry + level(shape(away, 'lowpass', 4500, 1), 0.075) + level(echo(dry + away, 0.13, 250, 3500), 0.05)
+            add(bells, at, bell * np.minimum(1, t / 0.001) * rng.uniform(0.3, 1), side)
+    dry = level(many, 0.1) + level(few, 0.05) + level(bells, 0.018)
+    return dry + level(echo(dry, 0.13, 400, 4500), 0.03)
 
 
 def save(name, loop, rate):
@@ -359,10 +343,8 @@ def save(name, loop, rate):
 
 
 if __name__ == '__main__':
-    model, voices = map(Path, sys.argv[1:])
-    for make in (skid, gravel, brook, night, birds):
+    for make in (skid, gravel, brook, night, birds, crowd):
         save(make.__name__, make(), '256k')
-    save('crowd', crowd(model, voices), '256k')
     # Rain is almost pure noise, the hardest sound for MP3, so it gets the most room.
     for make in (rain, roof):
         save(make.__name__, make(), '320k')

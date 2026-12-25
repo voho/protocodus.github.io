@@ -940,7 +940,7 @@ export function createAudio() {
       // The bodywork takes the edge off the exhaust for the driver.
       ease(graph.carAir.frequency, around.inside ? 4200 : Math.max(900, 20000 / (1 + far / 16)), 0.08);
       const crowd = clamp(finite(around.crowd), 0, 1), rain = clamp(finite(around.rain), 0, 1);
-      ease(graph.crowdGain.gain, crowd * (0.25 + 0.75 * Math.min(1, speed / 9)) * 1.8, 0.22);
+      ease(graph.crowdGain.gain, crowd * (0.25 + 0.75 * Math.min(1, speed / 9)) * 1.5, 0.22);
       ease(graph.crowdFilter.frequency, 900 + 8000 * crowd, 0.2);
       if (graph.crowdPanner.pan) ease(graph.crowdPanner.pan, clamp(finite(around.crowdSide), -0.9, 0.9), 0.1);
       // Inside, the rain drums on the roof, harder with speed, and the blades rub over the glass.
