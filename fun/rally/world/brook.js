@@ -115,7 +115,7 @@ export function createBrookProfile(brook, length, sample) {
 }
 
 // Slopes of a wrinkled surface that repeats every tile, with its height in alpha.
-function rippleTexture() {
+export function rippleTexture() {
   const size = 128,
     data = new Uint8Array(size * size * 4),
     height = new Float32Array(size * size);

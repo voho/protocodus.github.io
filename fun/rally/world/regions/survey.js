@@ -3,13 +3,18 @@ import { YARD, noise, smooth } from '../geology/surface.js';
 
 // A region's surveyed land. Its grids run north-up in the metres of the stage,
 // so east is +x and north is -z. Heights are relative to the region's datum.
-// `yards` are parcels of our own, which lie over the surveyed fields.
-export function openSurvey({ near, far, cover, photo, location, datum, fields }, { headland = [4.5, 6.5], yards = [] } = {}) {
+// `yards` are parcels of our own, which lie over the surveyed fields. A survey
+// from the air sees water as level ground: below `lake` metres it is dug out.
+export function openSurvey({ near, far, cover, photo, location, datum, fields }, { headland = [4.5, 6.5], yards = [], lake = -Infinity } = {}) {
   const [latitude, longitude, perLatitude, perLongitude] = location;
   const at = (grid, x, z) => sample(grid, (x - grid.x) / grid.step, (grid.north + z) / grid.step);
   for (const grid of [near, far, cover]) Object.assign(grid, { col: 0, row: 0, stride: 1 });
 
-  function height(x, z) {
+  const height = (x, z) => {
+    const h = ground(x, z);
+    return h > lake + 0.8 ? h : h - 4 * (1 - smooth(lake - 0.2, lake + 0.8, h));
+  };
+  function ground(x, z) {
     const col = (x - near.x) / near.step, row = (near.north + z) / near.step;
     const edge = Math.min(col, row, near.width - 1 - col, near.height - 1 - row);
     if (edge >= 4) return at(near, x, z);
@@ -83,7 +88,7 @@ export function openSurvey({ near, far, cover, photo, location, datum, fields },
     v: (-z - photo.north + photo.half) / (2 * photo.half),
   });
   return {
-    datum, height, trees, bare, parcels, depth, crop, habitat, surveyUV,
+    datum, height, lake, trees, bare, parcels, depth, crop, habitat, surveyUV,
     uv(x, z) {
       const { u, v } = surveyUV(x, z);
       return { u: Math.min(1, Math.max(0, u)), v: Math.min(1, Math.max(0, v)) };

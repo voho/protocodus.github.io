@@ -100,16 +100,17 @@ export function builder(c, models) {
   }
 
   // For what stands in many places, such as posts, kerbs and lengths of wall.
-  // Returns a function that puts one down. `reaches` are the metres from which each part is seen.
-  function repeated(name, reaches = {}, { finish: as, cell } = {}) {
-    const parts = models[name].map(({ finish, reach, geometry }) => {
-      const range = reaches[reach] ?? 210, key = (as ?? finish) + '/' + range;
+  // Returns a function that puts one down. `range` is how far away it is seen, and
+  // `leafy` is for plants, whose leaves have no thickness.
+  function repeated(name, range, leafy = false) {
+    const parts = models[name].map(({ finish, geometry }) => {
+      const key = (leafy ? 'leaf' : finish) + '/' + range;
       if (!surfaces.has(key)) {
-        const source = as ? new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }) : kit.material(finish);
+        const source = leafy ? new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }) : kit.material(finish);
         const material = source.clone();
         material.onBeforeCompile = source.onBeforeCompile;
         material.customProgramCacheKey = source.customProgramCacheKey;
-        Object.assign(material.userData, { range, cellSize: cell ?? (range <= 140 ? 64 : 160) });
+        Object.assign(material.userData, { range, cellSize: range <= 140 ? 64 : 160 });
         surfaces.set(key, material);
       }
       return { geometry, material: surfaces.get(key) };
@@ -157,6 +158,27 @@ export function builder(c, models) {
   }
 
   return { ...kit, place, beside, street, repeated, along, box, sign };
+}
+
+// Outcrops of the living rock: blocks half buried in the slope, close together.
+// They lie from `near` to `far` metres off the road and are `size` metres from the middle to the edge.
+export function crags(c, spots, tint) {
+  const { route, random } = c, color = new THREE.Color();
+  for (const [from, to, side, near, far, size, share = 1] of spots)
+    for (let d = from; d < to; d += size * 1.3) {
+      if (random() > share) continue;
+      const p = route.sample(d), lateral = side * (p.width / 2 + near + random() * (far - near)), { x, z } = c.at(d, lateral);
+      const wide = size * (1 + 0.9 * random()), high = size * (0.62 + 0.4 * random()), deep = size * (0.6 + 0.4 * random()), q = route.project(x, z, d);
+      if (q.offset - q.width / 2 < deep + 1 || !c.free(x, z, deep * 0.5)) continue;
+      // The lower side of a slope decides how deep a block sits in it.
+      const ground = (l) => route.heightAt(x + Math.cos(p.heading) * l, z + Math.sin(p.heading) * l, q.distance);
+      const y = Math.min(ground(-deep * 0.7), ground(deep * 0.7)) + high * 0.12;
+      c.instance(random() < 0.5 ? c.geos.sculptedBoulderA : c.geos.sculptedBoulderB, c.mats.stone, x, y, z, wide, high, deep,
+        Math.PI / 2 - p.heading + (random() - 0.5) * 0.4 + (random() < 0.5 ? Math.PI : 0), color.set(tint).multiplyScalar(0.84 + 0.26 * random()), (random() - 0.5) * 0.2, (random() - 0.5) * 0.2);
+      c.reservations.push({ x, z, sx: deep, sz: deep });
+      if (q.offset > 40) continue;
+      for (const l of [-0.5, 0, 0.5]) route.obstacles.push({ x: x + Math.sin(p.heading) * wide * l, z: z - Math.cos(p.heading) * wide * l, radius: deep * 0.75 });
+    }
 }
 
 // Round bales on the fields of the given kinds.
