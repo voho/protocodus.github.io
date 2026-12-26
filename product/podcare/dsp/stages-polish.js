@@ -762,11 +762,13 @@ export function gateTrack(track, cfg, ctx = {}) {
 // ---------------------------------------------------------------------------
 
 const BR_BLOCK_S = 0.02;
-const BR_MIN_BREATH_S = 0.08;
+const BR_MIN_BREATH_S = 0.15;
 const BR_MAX_BREATH_S = 0.7;
 const BR_VOICED_ZCR = 0.03;
 const BR_MAX_REL_DB = -6.0;
 const BR_AUDIBLE_FLOOR_MULT = 2.0;
+const BR_AUDIBLE_REL_DB = -45.0;
+const BR_SPEECH_REL_DB = -25.0;
 const BR_ZCR_MIN = 0.05;
 const BR_VOICED_MAX = 0.5;
 const BR_WORD_GUARD_BLOCKS = 2;
@@ -865,18 +867,21 @@ export function breathTrack(track, cfg, ctx = {}) {
 
   ctx.checkAbort?.();
   const zcr = brBlockZcr(audio, hop, nBlocks);
-  const audibleThresh = BR_AUDIBLE_FLOOR_MULT * noiseFloor;
+  // On a clean or denoised track the floor is next to nothing, so "audible"
+  // and "speech" are also set against the level of the speech.
+  const audibleThresh = Math.max(BR_AUDIBLE_FLOOR_MULT * noiseFloor, speechRef * dbToLin(BR_AUDIBLE_REL_DB));
+  const speechThresh = Math.max(audibleThresh, speechRef * dbToLin(BR_SPEECH_REL_DB));
   const maxBreathRms = speechRef * dbToLin(BR_MAX_REL_DB);
 
+  // A run of candidates ends at a quiet block or at speech. A breath is set
+  // off from the words, so speech right next to the run makes it a consonant.
   const candidate = new Uint8Array(nBlocks);
-  const voicedNear = new Uint8Array(nBlocks);
+  const speechNear = new Uint8Array(nBlocks);
   for (let i = 0; i < nBlocks; i++) {
-    const audible = rms[i] > audibleThresh;
-    if (audible && zcr[i] >= BR_VOICED_ZCR && rms[i] < maxBreathRms) {
+    if (rms[i] > audibleThresh && zcr[i] >= BR_VOICED_ZCR && rms[i] < maxBreathRms) {
       candidate[i] = 1;
-    }
-    if (audible && zcr[i] < BR_VOICED_ZCR) {
-      voicedNear[i] = 1;
+    } else if (rms[i] > speechThresh) {
+      speechNear[i] = 1;
     }
   }
 
@@ -902,22 +907,11 @@ export function breathTrack(track, cfg, ctx = {}) {
 
     const guardLo = Math.max(0, i0 - BR_WORD_GUARD_BLOCKS);
     const guardHi = Math.min(nBlocks, i1 + BR_WORD_GUARD_BLOCKS);
-    let hasVoicedNeighbour = false;
-    for (let j = guardLo; j < i0; j++) {
-      if (voicedNear[j]) {
-        hasVoicedNeighbour = true;
-        break;
-      }
+    let nearSpeech = false;
+    for (let j = guardLo; j < guardHi; j++) {
+      if (speechNear[j]) nearSpeech = true;
     }
-    if (!hasVoicedNeighbour) {
-      for (let j = i1; j < guardHi; j++) {
-        if (voicedNear[j]) {
-          hasVoicedNeighbour = true;
-          break;
-        }
-      }
-    }
-    if (hasVoicedNeighbour) continue;
+    if (nearSpeech) continue;
 
     const seg = audio.subarray(i0 * hop, i1 * hop);
     if (!brIsBreath(seg, sr, sosLo, sosMid, sosHi)) continue;
