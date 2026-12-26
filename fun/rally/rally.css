@@ -426,7 +426,7 @@ svg:not(.symbols) {
 .hero h1,
 .page-heading h1 {
   font: var(--headline);
-  font-size: clamp(76px, 9.2vw, 152px);
+  font-size: clamp(76px, min(9.2vw, 14vh), 152px);
   text-transform: uppercase;
   margin: 18px 0 20px;
   line-height: 0.84;
@@ -866,6 +866,46 @@ svg:not(.symbols) {
 .mode-switch button[aria-pressed="true"] {
   background: var(--white);
   color: #14181d;
+}
+.stage-choice {
+  display: grid;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 12px;
+}
+.stage-choice button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 5px 10px;
+  text-align: left;
+  border: 1px solid var(--line-hi);
+  border-radius: 6px;
+  background: rgba(8, 11, 16, 0.66);
+  backdrop-filter: blur(10px);
+  font: var(--label);
+  font-size: 15px;
+  color: #d4d7d4;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+.stage-choice button:hover {
+  border-color: rgba(255, 255, 255, 0.4);
+  color: var(--white);
+}
+.stage-choice button[aria-pressed="true"] {
+  background: var(--white);
+  color: #14181d;
+}
+.stage-choice .flag {
+  flex: none;
+}
+.stage-choice [aria-pressed="true"] .flag {
+  box-shadow: 0 0 0 1px #00000040;
+}
+.stage-choice:not([hidden]) + .hero {
+  padding-top: clamp(16px, 3vh, 40px);
 }
 .targets {
   display: flex;
@@ -1658,6 +1698,11 @@ kbd {
 }
 
 /* Responsive hub and loading screen */
+@media (max-width: 1100px) {
+  .stage-choice {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
 @media (max-width: 900px) {
   .hero,
   .load-content {
@@ -1742,6 +1787,14 @@ kbd {
     gap: 26px;
     padding-block: 104px 8px;
   }
+  .stage-choice {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .stage-choice button {
+    gap: 7px;
+    padding-inline: 8px;
+    font-size: 14px;
+  }
   .hero-scene {
     height: 430px;
   }
@@ -1768,8 +1821,11 @@ kbd {
   .metrics div:nth-child(n + 3) {
     border-top: 1px solid var(--line);
   }
+  .metrics:has(#hero-best-wrap[hidden]) {
+    grid-template-columns: repeat(3, auto);
+  }
   .metrics:has(#hero-best-wrap[hidden]) div:nth-child(3) {
-    grid-column: 1 / -1;
+    border: 0;
   }
   .metrics dd {
     font-size: 24px;
@@ -1830,9 +1886,6 @@ kbd {
   }
   .weather-cards .weather-card {
     aspect-ratio: 4/3;
-  }
-  .stage-choice .weather-card:last-child:nth-child(odd) {
-    grid-column: 1 / -1;
   }
   .weather-card:not(:disabled) .weather-copy span {
     display: none;

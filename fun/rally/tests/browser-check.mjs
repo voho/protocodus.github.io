@@ -90,6 +90,8 @@ async function checkHub(page) {
     .map(entry => new URL(entry.name).pathname)
     .filter(path => path.endsWith('/three.module.min.js') || path.includes('/world/scenery.js') || path.endsWith('/rally/cars.js')));
   assert.deepEqual(renderModules, [], 'the hub starts independently of the 3D scene and model builders');
+  assert.ok(await page.evaluate(() => [...document.querySelectorAll('#stage-choice button')]
+    .every((b) => b.querySelector('.flag') && b.getBoundingClientRect().bottom <= innerHeight)), 'every stage is in view without scrolling');
   await page.locator('#stage-choice [data-stage="trosky"]').click();
   assert.match(await page.locator('#hero-title').innerText(), /Trosky\s+Climb/i);
   assert.equal(await page.locator('#stage-surface').textContent(), 'Gravel');
@@ -100,7 +102,7 @@ async function checkHub(page) {
   assert.equal(await page.locator('.stage-card').count(), 4);
   await page.locator('[data-mode="daily"]').click();
   assert.match(await page.locator('#stage-code').textContent(), /Stage of the day/);
-  assert.ok(await page.locator('#stages-shelf').isHidden() && await page.locator('#weather-shelf').isHidden() && await page.locator('#direction').isHidden());
+  assert.ok(await page.locator('#stage-choice').isHidden() && await page.locator('#weather-shelf').isHidden() && await page.locator('#direction').isHidden());
   await page.locator('[data-mode="trial"]').click();
   assert.ok(parseFloat(await page.locator('#stage-length').textContent()) > 3);
   await page.locator('.controls-open').click();
