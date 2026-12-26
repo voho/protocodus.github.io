@@ -597,7 +597,7 @@ export const STAGE_CATALOG = [
     category: 'Polish',
     level: 'track',
     simpleGroup: 'polish',
-    description: 'Finds narrow frequencies that ring in the room or the microphone and turns them down.',
+    description: 'Finds single frequencies that ring in the room or the microphone all the time, and turns them down.',
     timelineEdit: false,
     reorderable: true,
     defaultEnabled: true,

@@ -23,8 +23,6 @@ import {
   levelerRangeDb,
   blockRms,
   percentile,
-  medianFilter1d,
-  minimumFilter1d,
   smoothGain,
   gainToSamples,
   speechThreshold,
@@ -122,7 +120,8 @@ function tbTonalCorrection(measDb, fraction) {
   return specs;
 }
 
-function tbMeasureLtas(audio, sr, ctx) {
+// Average power spectrum of the stretches with speech, or null when there is too little.
+function speechLtas(audio, sr, ctx, minSpeechS) {
   const vadHop = Math.max(1, Math.trunc(0.02 * sr));
   const rms = blockRms(audio, vadHop);
   const thresh = speechThreshold(rms);
@@ -134,7 +133,7 @@ function tbMeasureLtas(audio, sr, ctx) {
       speechBlocks++;
     }
   }
-  const minSpeechSamples = Math.trunc(TB_MIN_SPEECH_S * sr);
+  const minSpeechSamples = Math.trunc(minSpeechS * sr);
   if (speechBlocks * vadHop < minSpeechSamples) return null;
 
   const nperseg = 4096;
@@ -170,15 +169,20 @@ function tbMeasureLtas(audio, sr, ctx) {
     }
   }
 
-  // Third-octave band levels: single bins would follow the pitch harmonics.
-  const binHz = sr / nperseg;
+  const scale = 1.0 / Math.max(1, activeIndices.length);
+  for (let b = 0; b < nBins; b++) powerSum[b] *= scale;
+  return { power: powerSum, binHz: sr / nperseg };
+}
+
+// Third-octave band levels: single bins would follow the pitch harmonics.
+function tbBandLevels({ power, binHz }) {
   const sixth = Math.pow(2.0, 1.0 / 6.0);
   const measDb = new Float64Array(TB_GRID.length);
   for (let i = 0; i < TB_GRID.length; i++) {
     const b0 = Math.ceil(TB_GRID[i] / sixth / binHz);
-    const b1 = Math.min(nBins, Math.ceil((TB_GRID[i] * sixth) / binHz));
+    const b1 = Math.min(power.length, Math.ceil((TB_GRID[i] * sixth) / binHz));
     let sum = 0.0;
-    for (let b = b0; b < b1; b++) sum += powerSum[b];
+    for (let b = b0; b < b1; b++) sum += power[b];
     measDb[i] = 10.0 * Math.log10(sum / Math.max(1, b1 - b0) + 1e-20);
   }
   return measDb;
@@ -197,8 +201,8 @@ export function tonebalanceTrack(track, cfg, ctx = {}) {
     };
   }
 
-  const meas = tbMeasureLtas(track.audio, sr, ctx);
-  if (meas === null) {
+  const ltas = speechLtas(track.audio, sr, ctx, TB_MIN_SPEECH_S);
+  if (ltas === null) {
     ctx.onProgress?.(1);
     return {
       audio: track.audio,
@@ -207,7 +211,7 @@ export function tonebalanceTrack(track, cfg, ctx = {}) {
     };
   }
 
-  const specs = tbTonalCorrection(meas, frac);
+  const specs = tbTonalCorrection(tbBandLevels(ltas), frac);
   const active = specs.filter(
     (s) => Math.abs(s.gainDb) >= TB_MIN_APPLY_DB && s.f0 < sr * 0.49
   );
@@ -437,109 +441,84 @@ export function deessTrack(track, cfg, ctx = {}) {
 // 4. Dynamic resonance / harshness suppression (resonance.py)
 // ---------------------------------------------------------------------------
 
-const RES_NFFT = 1024;
-const RES_HOP = 256;
 const RES_LO_HZ = 800.0;
 const RES_HI_HZ = 9000.0;
-const RES_ENV_BINS = 9;
-const RES_MIN_WIDTH_BINS = 3;
-const RES_ATTACK_S = 0.005;
-const RES_RELEASE_S = 0.080;
+const RES_MAX_NOTCHES = 4;
+const RES_MIN_Q = 4.0;
+const RES_MAX_Q = 30.0;
+const RES_KEEP_DB = 3.0;
+// In a few seconds of speech the words themselves leave narrow peaks.
+const RES_MIN_SPEECH_S = 6.0;
 
-function resSuppressChunk(chunk, margin, maxCut, sr) {
-  if (maxCut <= 0.0 || chunk.length < RES_NFFT) {
-    return chunk;
-  }
-  const { re, im, nBins, nFrames, freqs } = stft(chunk, {
-    nfft: RES_NFFT,
-    hop: RES_HOP,
-    sr,
-  });
-
-  const inBand = new Uint8Array(nBins);
-  for (let b = 0; b < nBins; b++) {
-    if (freqs[b] >= RES_LO_HZ && freqs[b] <= RES_HI_HZ) inBand[b] = 1;
-  }
-
-  const frameS = RES_HOP / sr;
-  const aAtt = Math.exp(-frameS / RES_ATTACK_S);
-  const aRel = Math.exp(-frameS / RES_RELEASE_S);
-  const prev = new Float64Array(nBins);
-  const magDb = new Float64Array(nBins);
-  const rawCut = new Float64Array(nBins);
-
-  for (let t = 0; t < nFrames; t++) {
-    const off = t * nBins;
-    for (let b = 0; b < nBins; b++) {
-      const rv = re[off + b];
-      const iv = im[off + b];
-      magDb[b] = 20.0 * Math.log10(Math.hypot(rv, iv) + 1e-12);
-    }
-
-    const envDb = medianFilter1d(magDb, RES_ENV_BINS, 'nearest');
-    for (let b = 0; b < nBins; b++) {
-      rawCut[b] = clamp(magDb[b] - envDb[b] - margin, 0.0, maxCut);
-    }
-    // Require excess to span >= 3 bins so isolated voice pitch harmonics survive.
-    const cut = minimumFilter1d(rawCut, RES_MIN_WIDTH_BINS);
-
-    for (let b = 0; b < nBins; b++) {
-      const target = inBand[b] ? cut[b] : 0.0;
-      const p = prev[b];
-      const coef = target > p ? aAtt : aRel;
-      const s = coef * p + (1.0 - coef) * target;
-      prev[b] = s;
-      if (s > 0.0) {
-        const g = Math.pow(10.0, -s / 20.0);
-        re[off + b] *= g;
-        im[off + b] *= g;
-      }
-    }
+// A resonance of the room or the microphone is always there, so it shows in
+// the average spectrum as a narrow peak (1/48 octave) above its surroundings
+// (the median over an octave). Voices have such peaks too, up to about 8 dB
+// in a short recording, so the cut grows from nothing at the margin.
+function resFindPeaks({ power, binHz }, margin, maxCut) {
+  const n = power.length;
+  const cum = new Float64Array(n + 1);
+  for (let b = 0; b < n; b++) cum[b + 1] = cum[b] + power[b];
+  const narrow = Math.pow(2.0, 1.0 / 96.0);
+  const fineDb = new Float64Array(n);
+  for (let b = 1; b < n; b++) {
+    const b0 = Math.floor(b / narrow);
+    const b1 = Math.min(n, Math.ceil(b * narrow) + 1);
+    fineDb[b] = 10.0 * Math.log10((cum[b1] - cum[b0]) / (b1 - b0) + 1e-20);
   }
 
-  return istft(re, im, nBins, nFrames, {
-    nfft: RES_NFFT,
-    hop: RES_HOP,
-    length: chunk.length,
-  });
+  const bLo = Math.ceil(RES_LO_HZ / binHz);
+  const bHi = Math.min(n - 1, Math.floor(RES_HI_HZ / binHz));
+  const excess = new Float64Array(n);
+  for (let b = bLo; b <= bHi; b++) {
+    const around = fineDb.subarray(Math.floor(b / Math.SQRT2), Math.min(n, Math.ceil(b * Math.SQRT2) + 1));
+    excess[b] = fineDb[b] - percentile(around, 50.0);
+  }
+
+  const peaks = [];
+  while (peaks.length < RES_MAX_NOTCHES) {
+    let best = -1;
+    for (let b = bLo; b <= bHi; b++) {
+      if (excess[b] > margin && (best < 0 || excess[b] > excess[best])) best = b;
+    }
+    if (best < 0) break;
+    const top = excess[best];
+    let lo = best;
+    let hi = best;
+    while (lo > bLo && excess[lo - 1] > 0.5 * top) lo--;
+    while (hi < bHi && excess[hi + 1] > 0.5 * top) hi++;
+    peaks.push({
+      hz: 0.5 * (lo + hi) * binHz,
+      q: clamp((lo + hi) / (2.0 * (hi - lo + 1)), RES_MIN_Q, RES_MAX_Q),
+      cutDb: Math.min(maxCut, top - RES_KEEP_DB, 2.0 * (top - margin)),
+    });
+    // One notch per peak: its skirts are not peaks of their own.
+    for (let b = Math.floor(lo / 1.1); b <= Math.min(bHi, Math.ceil(hi * 1.1)); b++) excess[b] = 0.0;
+  }
+  return peaks;
 }
 
 export function resonanceTrack(track, cfg, ctx = {}) {
   const c = normalizeConfig(cfg);
   const margin = resonanceMarginDb(c);
   const maxCut = resonanceMaxCutDb(c);
-  if (maxCut <= 0.0) {
-    ctx.onProgress?.(1);
+  const ltas = maxCut > 0.0 ? speechLtas(track.audio, c.sr, ctx, RES_MIN_SPEECH_S) : null;
+  const peaks = ltas ? resFindPeaks(ltas, margin, maxCut) : [];
+  ctx.onProgress?.(1);
+  if (peaks.length === 0) {
     return {
       audio: track.audio,
-      log: `resonance: ${track.name} — max cut 0 dB, leaving as-is`,
-      metrics: { energyChangeDb: 0 },
+      log: `resonance: ${track.name} — no ringing found`,
+      metrics: { notches: [] },
     };
   }
 
-  const sr = c.sr;
-  const audio = processChunked(
-    track.audio,
-    sr,
-    (chunk) => resSuppressChunk(chunk, margin, maxCut, sr),
-    {
-      chunkS: 30.0,
-      overlapS: 1.0,
-      onProgress: ctx.onProgress
-        ? (done, total) => ctx.onProgress(done / Math.max(1, total))
-        : undefined,
-      checkAbort: ctx.checkAbort,
-    }
-  );
-
-  const before = meanSquareEnergy(track.audio) + 1e-20;
-  const after = meanSquareEnergy(audio) + 1e-20;
-  const deltaDb = 10.0 * Math.log10(after / before);
-  ctx.onProgress?.(1);
+  ctx.checkAbort?.();
+  const sos = peaks.map((p) => rbjPeaking(p.hz, p.q, -p.cutDb, c.sr));
+  const summary = peaks.map((p) => `${Math.round(p.hz)} Hz -${p.cutDb.toFixed(1)} dB`).join(', ');
   return {
-    audio,
-    log: `resonance: ${track.name} — ${fmtSigned(deltaDb, 2)} dB energy change`,
-    metrics: { energyChangeDb: deltaDb },
+    audio: sosfilt(sos, track.audio),
+    log: `resonance: ${track.name} — ${summary}`,
+    metrics: { notches: peaks.map((p) => ({ hz: p.hz, cutDb: p.cutDb })) },
   };
 }
 

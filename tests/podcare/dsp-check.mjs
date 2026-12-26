@@ -1227,32 +1227,37 @@ check('polish: deess attenuates a loud 7 kHz sibilant, not a soft one, without c
   assert.ok(Math.abs(dbAmp(tAfter, tBefore)) < 0.3, `deess colored 500 Hz by ${dbAmp(tAfter, tBefore).toFixed(2)} dB`);
 });
 
-check('polish: resonance attenuates wide 2.5 kHz peak while preserving narrow harmonic', () => {
-  const cfg = core.normalizeConfig({ strength: 1.0 });
+check('polish: resonance notches a ringing frequency and leaves a voice without one alone', () => {
+  const cfg = core.normalizeConfig({ strength: 0.8 });
   const rng = makeRng(88);
-  const n = SR * 2;
-  // Broadband bed + WIDE resonant hump centered at 2.5 kHz (2450/2500/2550 Hz >= 3 STFT bins)
-  const wide = new Float32Array(n);
+  const n = SR * 9;
+  // A "voice" with a gliding pitch between a quiet head and tail
+  const voice = new Float32Array(n);
+  let phase = 0;
   for (let i = 0; i < n; i++) {
-    const w = 0.05 * gauss(rng);
-    wide[i] = w +
-      0.12 * Math.sin((2 * Math.PI * 2450 * i) / SR) +
-      0.12 * Math.sin((2 * Math.PI * 2500 * i) / SR) +
-      0.12 * Math.sin((2 * Math.PI * 2550 * i) / SR);
+    const t = i / SR;
+    phase += (2 * Math.PI * (150 + 45 * Math.sin(2 * Math.PI * 0.6 * t))) / SR;
+    voice[i] = 0.0005 * gauss(rng);
+    if (t < 1 || t > 8) continue;
+    voice[i] += 0.02 * gauss(rng);
+    for (let h = 1; h <= 20; h++) voice[i] += (0.2 / h) * Math.sin(h * phase);
   }
-  // Voiced harmonic comb (250 Hz f0 -> narrow harmonics at 250, 500, ..., 2500, ... Hz)
-  const narrow = voicedHarmonic(n, 250, 0.25, SR, 16, 0.5);
+  const cleanOut = polish.resonanceTrack({ name: 'clean', audio: voice }, cfg);
+  assert.equal(cleanOut.audio, voice, `resonance changed a voice that does not ring: ${cleanOut.log}`);
 
-  const wideOut = polish.resonanceTrack({ name: 'wide', audio: wide }, cfg);
-  const narrowOut = polish.resonanceTrack({ name: 'narrow', audio: narrow }, cfg);
-  assert.ok(allFinite(wideOut.audio) && allFinite(narrowOut.audio));
+  // The same voice through a microphone that rings at 2.5 kHz
+  const ringing = core.sosfilt([core.rbjPeaking(2500, 30, 15, SR)], voice);
+  const out = polish.resonanceTrack({ name: 'ring', audio: ringing }, cfg);
+  assert.ok(allFinite(out.audio));
+  assert.equal(out.metrics.notches.length, 1, out.log);
+  assert.ok(Math.abs(out.metrics.notches[0].hz - 2500) < 40, out.log);
+  const before = bandEnergy(ringing, SR, 2450, 2550);
+  const after = bandEnergy(out.audio, SR, 2450, 2550);
+  assert.ok(dbRatio(after, before) < -4.0, `resonance cut the ringing by ${dbRatio(after, before).toFixed(2)} dB`);
 
-  const wBefore = bandEnergy(wide, SR, 2350, 2650);
-  const wAfter = bandEnergy(wideOut.audio, SR, 2350, 2650);
-  const nBefore = bandEnergy(narrow, SR, 2450, 2550);
-  const nAfter = bandEnergy(narrowOut.audio, SR, 2450, 2550);
-  assert.ok(dbRatio(wAfter, wBefore) < -2.0, `resonance wide peak change ${dbRatio(wAfter, wBefore).toFixed(2)} dB`);
-  assert.ok(Math.abs(dbRatio(nAfter, nBefore)) < 0.8, `resonance cut narrow harmonic ${dbRatio(nAfter, nBefore).toFixed(2)} dB`);
+  // Three seconds are too few to tell a ringing room from the words that were said
+  const short = polish.resonanceTrack({ name: 'short', audio: ringing.subarray(0, SR * 4) }, cfg);
+  assert.equal(short.metrics.notches.length, 0);
 });
 
 check('polish: clarity boosts consonant onset in 1.5-4 kHz while keeping steady vowel near 0 dB', () => {
