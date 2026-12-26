@@ -89,20 +89,6 @@ function maxAbs(audio) {
   return m;
 }
 
-/** Median of a numeric array/subarray using an optional reusable Float64 scratch. */
-function medianOfRange(arr, start, end, scratch = null) {
-  const len = end - start;
-  if (len <= 0) return 0.0;
-  if (len === 1) return arr[start];
-  const buf = scratch && scratch.length >= len ? scratch.subarray(0, len) : new Float64Array(len);
-  for (let i = 0; i < len; i++) {
-    buf[i] = arr[start + i];
-  }
-  buf.sort();
-  const mid = len >> 1;
-  return (len & 1) ? buf[mid] : 0.5 * (buf[mid - 1] + buf[mid]);
-}
-
 /** Levinson-Durbin forward LPC coefficients: x[n] ~= sum_{k=0}^{order-1} a[k] * x[n-1-k]. */
 function lpcCoeffs(x, order, regRel = 0.0) {
   const n = x.length;
@@ -152,8 +138,11 @@ function lpcCoeffs(x, order, regRel = 0.0) {
 const DO_BLOCK_S = 0.003;
 const DO_DROP_DB = 25.0;
 const DO_CONTEXT_S = 0.3;
-const DO_LPC_ORDER = 96;
-const DO_LPC_CONTEXT_S = 0.08;
+const DO_FILL_SR = 16000;
+const DO_FILL_CONTEXT_S = 0.1;
+const DO_FILL_MARGIN = 3;
+const DO_AR_ORDER = 256;
+const DO_AR_ITERATIONS = 3;
 const DO_MAX_FILL_PER_MIN_S = 1.2;
 const DO_HOLE_FLOOR_MARGIN_DB = 6.0;
 const DO_HOLE_ABS_DBFS = -60.0;
@@ -223,116 +212,105 @@ function findDropouts(audio, sr, maxGapS) {
       for (let m = i + 1; m < j; m++) {
         if (db[m] < minDb) minDb = db[m];
       }
-      const preStart = Math.max(0, i - ctx);
-      const postEnd = Math.min(nBlocks, j + ctx);
+      // A lost packet cuts speech off within a block or two on both sides; a pause fades in and out.
+      const before = Math.max(i - 2, 0);
+      const after = Math.min(j + 1, nBlocks - 1);
+      const edgeDb = Math.max(minDb + DO_DROP_DB, 20.0 * Math.log10(speechRms));
       if (
         minDb <= holeCeilingDb
-        && i > preStart
-        && postEnd > j
-        && medianOfRange(rms, preStart, i, scratch) > speechRms
-        && medianOfRange(rms, j, postEnd, scratch) > speechRms
+        && i > 0
+        && j < nBlocks
+        && Math.max(db[before], db[i - 1]) > edgeDb
+        && Math.max(db[j], db[after]) > edgeDb
       ) {
-        out.push([i * hop, Math.min(audio.length, j * hop)]);
+        // The blocks rarely line up with the hole: widen to its real edges, sample by sample.
+        const quiet = Math.max(1e-7, 4.0 * dbToLin(minDb));
+        let start = i * hop;
+        let end = Math.min(audio.length, j * hop);
+        for (let m = 0; m < hop && start > 0 && Math.abs(audio[start - 1]) <= quiet; m++) start--;
+        for (let m = 0; m < hop && end < audio.length && Math.abs(audio[end]) <= quiet; m++) end++;
+        out.push([start, end]);
       }
     }
   }
   return out;
 }
 
-function trimClean(arr, fromEnd = true, threshold = 1e-7) {
-  if (fromEnd) {
-    for (let i = arr.length - 1; i >= 0; i--) {
-      if (Math.abs(arr[i]) > threshold) return arr.subarray(0, i + 1);
+/**
+ * Least-squares autoregressive interpolation (Janssen, Veldhuis and Vries 1986): the samples of
+ * s[g0..g1) that make the whole segment best fit one AR model, re-estimated from each result.
+ */
+function arInterpolate(s, g0, g1, order) {
+  const n = g1 - g0;
+  const a = new Float64Array(order + 1);
+  const b = new Float64Array(order + 2);
+  const rhs = new Float64Array(n);
+  const x = new Float64Array(n);
+  const y = new Float64Array(n);
+  s.fill(0.0, g0, g1);
+  for (let iter = 0; iter < DO_AR_ITERATIONS; iter++) {
+    const coeffs = lpcCoeffs(s, order, 1e-5);
+    a[0] = 1.0;
+    for (let k = 0; k < order; k++) a[k + 1] = -coeffs[k];
+    for (let l = 0; l <= order; l++) {
+      let acc = 0.0;
+      for (let k = 0; k + l <= order; k++) acc += a[k] * a[k + l];
+      b[l] = acc;
     }
-    return arr;
+    for (let i = 0; i < n; i++) {
+      let acc = 0.0;
+      const t = g0 + i;
+      for (let l = i + 1; l <= order && t - l >= 0; l++) acc -= b[l] * s[t - l];
+      for (let l = n - i; l <= order && t + l < s.length; l++) acc -= b[l] * s[t + l];
+      rhs[i] = acc;
+    }
+    // Levinson recursion for the symmetric Toeplitz system b[|i-j|] x = rhs (Golub and Van Loan 4.7.2).
+    const b0 = b[0] * (1.0 + 1e-9);
+    let alpha = -b[1] / b0;
+    let beta = 1.0;
+    y[0] = alpha;
+    x[0] = rhs[0] / b0;
+    for (let k = 1; k < n; k++) {
+      beta *= 1.0 - alpha * alpha;
+      const lMax = Math.min(k, order);
+      let mu = rhs[k];
+      for (let l = 1; l <= lMax; l++) mu -= b[l] * x[k - l];
+      mu /= b0 * beta;
+      for (let m = 0; m < k; m++) x[m] += mu * y[k - 1 - m];
+      x[k] = mu;
+      if (k === n - 1) break;
+      alpha = k < order ? b[k + 1] : 0.0;
+      for (let l = 1; l <= lMax; l++) alpha += b[l] * y[k - l];
+      alpha /= -b0 * beta;
+      for (let m = 0, h = k >> 1; m < h; m++) {
+        const u = y[m];
+        const v = y[k - 1 - m];
+        y[m] = u + alpha * v;
+        y[k - 1 - m] = v + alpha * u;
+      }
+      if (k & 1) y[k >> 1] *= 1.0 + alpha;
+      y[k] = alpha;
+    }
+    s.set(x, g0);
   }
-  for (let i = 0; i < arr.length; i++) {
-    if (Math.abs(arr[i]) > threshold) return arr.subarray(i);
-  }
-  return arr;
 }
 
-function lpcExtrapolate(context, nOut, order) {
-  const ctx64 = new Float64Array(context.length);
-  for (let i = 0; i < context.length; i++) ctx64[i] = context[i];
-  const a = lpcCoeffs(ctx64, order);
-  let hasNonZero = false;
-  for (let k = 0; k < order; k++) {
-    if (a[k] !== 0.0) {
-      hasNonZero = true;
-      break;
-    }
-  }
-  const out = new Float64Array(nOut);
-  if (!hasNonZero) return out;
-
-  const buf = new Float64Array(order + nOut);
-  const start = ctx64.length - order;
-  for (let i = 0; i < order; i++) {
-    buf[i] = ctx64[start + i];
-  }
-  for (let i = 0; i < nOut; i++) {
-    let nxt = 0.0;
-    const base = order + i - 1;
-    for (let k = 0; k < order; k++) {
-      nxt += a[k] * buf[base - k];
-    }
-    if (nxt > 4.0) nxt = 4.0;
-    else if (nxt < -4.0) nxt = -4.0;
-    else if (!Number.isFinite(nxt)) nxt = 0.0;
-    buf[order + i] = nxt;
-    out[i] = nxt;
-  }
-  return out;
-}
-
-function fillGap(audio, sr, start, end, hop) {
-  const ctxSamp = Math.floor(DO_LPC_CONTEXT_S * sr);
-  const preLo = Math.max(0, start - ctxSamp);
-  const postHi = Math.min(audio.length, end + ctxSamp);
-  const preRaw = audio.subarray(preLo, start);
-  const postRaw = audio.subarray(end, postHi);
-  const pre = trimClean(preRaw, true);
-  const post = trimClean(postRaw, false);
-  const trimPre = preRaw.length - pre.length;
-  const trimPost = postRaw.length - post.length;
-  // Block boundaries often land slightly inside a zero hole; extend the fill across
-  // trimmed hole samples (up to one detection block per side) and advance past any
-  // remaining trimmed offset so both LPC predictors stay phase-locked to their seams.
-  const extPre = Math.min(trimPre, hop);
-  const extPost = Math.min(trimPost, hop);
-  const actualStart = start - extPre;
-  const actualEnd = end + extPost;
-  const n = actualEnd - actualStart;
-  if (n <= 0) return 0;
-
-  const skipFwd = trimPre - extPre;
-  const haveFwd = pre.length > DO_LPC_ORDER * 2;
-  const haveBwd = post.length > DO_LPC_ORDER * 2;
-
-  const fwd = haveFwd ? lpcExtrapolate(pre, skipFwd + n, DO_LPC_ORDER) : null;
-  let bwdRev = null;
-  let bwdLen = 0;
-  if (haveBwd) {
-    const rev = new Float32Array(post.length);
-    for (let i = 0; i < post.length; i++) rev[i] = post[post.length - 1 - i];
-    bwdLen = (trimPost - extPost) + n;
-    bwdRev = lpcExtrapolate(rev, bwdLen, DO_LPC_ORDER);
-  }
-
-  const denomSpan = n > 1 ? (n - 1) : 1;
-  for (let i = 0; i < n; i++) {
-    const t = n > 1 ? (i / denomSpan) * (Math.PI * 0.5) : 0.0;
-    const ct = Math.cos(t);
-    const st = Math.sin(t);
-    const wFwd = haveFwd ? ct * ct : 0.0;
-    const wBwd = haveBwd ? st * st : 0.0;
-    const wSum = Math.max(wFwd + wBwd, 1e-9);
-    const fVal = haveFwd ? fwd[skipFwd + i] : 0.0;
-    const bVal = haveBwd ? bwdRev[bwdLen - 1 - i] : 0.0;
-    audio[actualStart + i] = (fVal * wFwd + bVal * wBwd) / wSum;
-  }
-  return n;
+/** Fills audio[start..end) from both sides, at a reduced rate so the model can span a pitch period. */
+function fillGap(audio, sr, start, end) {
+  const dec = Math.max(1, Math.round(sr / DO_FILL_SR));
+  const ctxSamp = Math.floor(DO_FILL_CONTEXT_S * sr / dec) * dec;
+  const lo = Math.max(0, start - ctxSamp);
+  const hi = Math.min(audio.length, end + ctxSamp);
+  const seg = audio.subarray(lo, hi);
+  const low = Float64Array.from(dec > 1 ? resampleAudio(seg, sr, sr / dec) : seg);
+  // The decimation filter smears the hole's edges a few samples outward.
+  const g0 = Math.max(0, Math.floor((start - lo) / dec) - DO_FILL_MARGIN);
+  const g1 = Math.min(low.length, Math.ceil((end - lo) / dec) + DO_FILL_MARGIN);
+  const order = Math.min(DO_AR_ORDER, (low.length - (g1 - g0)) >> 2);
+  if (order < 2) return;
+  arInterpolate(low, g0, g1, order);
+  const fill = dec > 1 ? resampleAudio(Float32Array.from(low), sr / dec, sr) : low;
+  for (let i = start; i < end; i++) audio[i] = fill[i - lo];
 }
 
 export function restoreDropoutsTrack(track, cfg, ctx = {}) {
@@ -346,7 +324,6 @@ export function restoreDropoutsTrack(track, cfg, ctx = {}) {
     };
   }
   checkAbort(ctx);
-  const hop = Math.max(1, Math.floor(DO_BLOCK_S * c.sr));
   const gaps = findDropouts(track.audio, c.sr, maxGapS);
   if (gaps.length === 0) {
     return {
@@ -369,7 +346,7 @@ export function restoreDropoutsTrack(track, cfg, ctx = {}) {
       budgetReached = true;
       break;
     }
-    fillGap(audio, c.sr, start, end, hop);
+    fillGap(audio, c.sr, start, end);
     filledS += dur;
     nFilled++;
   }

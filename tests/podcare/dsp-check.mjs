@@ -728,6 +728,10 @@ check('restore: dropouts fills 20 ms zero hole without altering clean audio', ()
   const holeRmsAfter = rms(filled.audio, hStart, hStart + hLen);
   const refRms = rms(clean, hStart, hStart + hLen);
   assert.ok(holeRmsAfter > refRms * 0.4, `dropout hole RMS ${holeRmsAfter.toFixed(4)} vs ref ${refRms.toFixed(4)}`);
+  let err = 0;
+  for (let i = hStart; i < hStart + hLen; i++) err += (filled.audio[i] - clean[i]) ** 2;
+  const errRms = Math.sqrt(err / hLen);
+  assert.ok(errRms < refRms * 0.25, `dropout fill error ${errRms.toFixed(4)} vs ref ${refRms.toFixed(4)}`);
   // Outside hole untouched
   assert.ok(Math.abs(filled.audio[1000] - clean[1000]) < 1e-6, 'dropouts altered audio far from hole');
 });
