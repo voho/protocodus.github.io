@@ -280,7 +280,7 @@ try {
   await page.locator('#mode-advanced').click();
   const order = () => page.locator('[data-stage-id]').evaluateAll(rows => rows.map(row => row.dataset.stageId));
   const factoryOrder = await order();
-  check(factoryOrder.length === 19, `expected 19 steps, got ${factoryOrder.length}`);
+  check(factoryOrder.length === 17, `expected 17 steps, got ${factoryOrder.length}`);
   await page.locator('[data-focus="dropouts-open"]').click();
   await page.locator('[data-focus="move-down"]').click();
   check((await order())[1] === 'dropouts', 'a step can be moved down');
@@ -306,7 +306,23 @@ try {
   await page.locator('#preset-update').click();
   check(await page.locator('#preset-select option:checked').innerText() === 'Kitchen table', 'an edited preset can be saved');
   await page.locator('#preset-delete').click();
-  check(await page.locator('#preset-select option:checked').innerText() === 'Podcare Standard', 'a deleted preset gives way to the first one');
+  check(await page.locator('#preset-select option:checked').innerText() === 'Balanced', 'a deleted preset gives way to the first one');
+  check(await page.locator('#preset-select option').count() === 3, 'there are three presets to start with');
+
+  // State saved by an older version: a preset and steps that no longer exist.
+  await page.evaluate(() => {
+    const key = 'podcare_studio_state_v1';
+    const state = JSON.parse(localStorage.getItem(key));
+    state.activePresetId = 'video-sync';
+    Object.assign(state.config, { strength: 0.7, plosives: true, clarity: true, levelTargetDbfs: -20, stageOrder: ['plosives', 'clarity', ...state.config.stageOrder] });
+    localStorage.setItem(key, JSON.stringify(state));
+  });
+  await page.reload({ waitUntil: 'load' });
+  await loadSample(page);
+  await page.locator('#wizard-next').click();
+  check(await page.locator('#preset-select option:checked').innerText() === 'Your own settings', 'settings of a preset that is gone are kept as your own');
+  check(await page.locator('#strength').inputValue() === '70', 'old saved settings still load');
+  await page.locator('#preset-select').selectOption('podcare-standard');
 
   current = 'cancel';
   await page.locator('#wizard-next').click();
@@ -326,10 +342,10 @@ try {
 
   current = 'result';
   check(await page.locator('#now-label').innerText() === 'Remove mains hum', 'the end of the cleanup does not interrupt listening');
-  check(await page.locator('#ledger-list .strip').count() === 18, 'every step but the last, which is the result, is listed');
+  check(await page.locator('#ledger-list .strip').count() === 16, 'every step but the last, which is the result, is listed');
   check(await page.evaluate(inked, '#wizard-step-4 canvas'), 'every sound has a print');
   await checkPlays(page, '[data-stage="denoise"] .removed', 'Removed by “Remove noise”');
-  check(/^Step 7 of 19/.test(await page.locator('#now-detail').innerText()), 'the player says which step it plays');
+  check(/^Step 6 of 17/.test(await page.locator('#now-detail').innerText()), 'the player says which step it plays');
   check(await page.locator('.strip.is-active').getAttribute('data-stage') === 'denoise', 'the row that plays is marked');
   await page.locator('#step-tab-1').click();
   await page.locator('#now').click();
