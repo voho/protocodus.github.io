@@ -714,24 +714,6 @@ export function crossfadeConcat(segments, xf) {
   return pos === out.length ? out : out.slice(0, pos);
 }
 
-export function removeIntervals(audio, sr, intervals, xfadeS = 0.015) {
-  if (!intervals || intervals.length === 0) return audio;
-  const n = audio.length;
-  const xf = Math.max(2, Math.trunc(xfadeS * sr));
-  const segments = [];
-  let pos = 0;
-  for (const [s, e] of intervals) {
-    const sI = clamp(Math.round(s * sr), 0, n);
-    const eI = clamp(Math.round(e * sr), sI, n);
-    if (eI <= sI) continue;
-    if (sI > pos) segments.push(audio.subarray(pos, sI));
-    pos = eI;
-  }
-  if (pos < n) segments.push(audio.subarray(pos));
-  if (segments.length === 0) return new Float32Array(0);
-  return crossfadeConcat(segments, xf);
-}
-
 export function processChunked(
   audio,
   sr,

@@ -1505,6 +1505,63 @@ check('polish: tighten shortens 3.0s pause and trims lead/tail', () => {
   approx(durS, 3.56, 0.35, 'tightened duration');
 });
 
+check('polish: tighten reports its cuts exactly, keeps soft sounds whole and joins a humming background', () => {
+  const rng = makeRng(55);
+  const n = Math.round(SR * 12.3456);
+  // A 50 Hz hum under three phrases; each is marked by a click of its own height.
+  const x = new Float32Array(n);
+  for (let i = 0; i < n; i++) x[i] = 0.004 * Math.sin((2 * Math.PI * 50 * i) / SR) + 1e-5 * gauss(rng);
+  const starts = [1.7, 5.2, 9.1].map((t) => Math.round(t * SR));
+  starts.forEach((at, k) => {
+    const sp = voicedHarmonic(SR, 150, 0.2);
+    for (let i = 0; i < SR; i++) x[at + i] += sp[i];
+    // The phrase dies away for 120 ms, under the stage's threshold.
+    for (let i = 0; i < 0.12 * SR; i++) x[at + SR + i] += 0.002 * Math.sin((2 * Math.PI * 300 * i) / SR);
+    x[at + 100] = 0.9 - 0.1 * k;
+  });
+
+  for (const config of [{}, { leadTrailS: 0, stageOverrides: { tighten: { maxPauseS: 0.4, targetPauseS: 0.1 } } }]) {
+    const res = polish.tightenTrack({ name: 'mix', audio: x }, core.normalizeConfig(config));
+    const { cuts } = res.metrics;
+    const out = res.audio;
+    assert.ok(cuts.length >= 3, `expected the ends and the pauses to be cut, got ${cuts.length}`);
+    const total = cuts.reduce((sum, cut) => sum + cut.shift, 0);
+    assert.equal(out.length, n - Math.round(total * SR), 'the shifts add up to the lost length');
+
+    // The player's map: a time in the recording, on the shortened clock.
+    const toCut = (t) => {
+      let shift = 0;
+      for (const cut of cuts) {
+        if (t < cut.start) break;
+        if (t < cut.end) return cut.start - shift;
+        shift += cut.shift;
+      }
+      return t - shift;
+    };
+    starts.forEach((at, k) => {
+      const mapped = Math.round(toCut((at + 100) / SR) * SR);
+      approx(out[mapped], x[at + 100], 1e-6, `click ${k} sits where the cuts say`);
+      // The phrase and its soft ending came through untouched.
+      for (let i = -0.09 * SR; i < 1.12 * SR; i += 97) {
+        const j = Math.round(at + i);
+        assert.equal(out[j - at - 100 + mapped], x[j], `phrase ${k} changed at ${(i / SR).toFixed(3)} s`);
+      }
+    });
+
+    // Through every join the hum keeps its level: no dip, no bump.
+    let shift = 0;
+    for (const cut of cuts) {
+      if (cut.start > 0 && cut.end < n / SR) {
+        const join = Math.round((cut.start - shift) * SR);
+        for (let at = join - 0.04 * SR; at < join + 0.04 * SR; at += 0.02 * SR) {
+          approx(dbAmp(rms(out, at, at + 0.02 * SR), 0.004 / Math.SQRT2), 0, 0.5, `hum level at a join (${(at / SR).toFixed(2)} s)`);
+        }
+      }
+      shift += cut.shift;
+    }
+  }
+});
+
 check('polish: leveler narrows 10 dB loudness drift between two segments', () => {
   const cfg = core.normalizeConfig({ strength: 1.0 });
   const n = SR * 12;

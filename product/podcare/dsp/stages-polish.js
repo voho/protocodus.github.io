@@ -28,7 +28,6 @@ import {
   gainToSamples,
   speechThreshold,
   mergeIntervals,
-  removeIntervals,
   processChunked,
   hannWindow,
   rfft,
@@ -1234,8 +1233,15 @@ export function mixdownSession(session, cfg, ctx = {}) {
 // ---------------------------------------------------------------------------
 
 const SIL_BLOCK_S = 0.010;
+const TIGHTEN_XFADE_S = 0.03;
+// Kept around every sound whatever the settings say: a word dies away under the threshold
+// for a moment, and the next one begins there.
+const TIGHTEN_KEEP_AFTER_S = 0.15;
+const TIGHTEN_KEEP_BEFORE_S = 0.1;
+// One period of 50 Hz hum: room to find where the background lines up across a cut.
+const TIGHTEN_MATCH_S = 0.02;
 
-function findPauseCuts(speech, blockS, { maxPauseS, targetPauseS, leadTrailS }) {
+function findPauseCuts(speech, blockS, totalS, { maxPauseS, targetPauseS, leadTrailS }) {
   let firstIdx = -1;
   let lastIdx = -1;
   for (let i = 0; i < speech.length; i++) {
@@ -1247,16 +1253,20 @@ function findPauseCuts(speech, blockS, { maxPauseS, targetPauseS, leadTrailS }) 
   if (firstIdx === -1) return [];
 
   const effTarget = Math.min(targetPauseS, maxPauseS);
+  // The crossfade and the search for a matching spot use up audio on the far side of these.
+  const after = Math.max(effTarget * 0.5, TIGHTEN_KEEP_AFTER_S + TIGHTEN_XFADE_S);
+  const before = Math.max(effTarget * 0.5, TIGHTEN_KEEP_BEFORE_S + TIGHTEN_XFADE_S + TIGHTEN_MATCH_S);
   const cuts = [];
   const firstS = firstIdx * blockS;
   const lastS = (lastIdx + 1) * blockS;
-  const totalS = speech.length * blockS;
+  const lead = Math.max(leadTrailS, TIGHTEN_KEEP_BEFORE_S);
+  const trail = Math.max(leadTrailS, TIGHTEN_KEEP_AFTER_S);
 
-  if (firstS > leadTrailS) {
-    cuts.push([0.0, firstS - leadTrailS]);
+  if (firstS > lead) {
+    cuts.push([0.0, firstS - lead]);
   }
-  if (totalS - lastS > leadTrailS) {
-    cuts.push([lastS + leadTrailS, totalS]);
+  if (totalS - lastS > trail) {
+    cuts.push([lastS + trail, totalS]);
   }
 
   let i = firstIdx;
@@ -1270,22 +1280,46 @@ function findPauseCuts(speech, blockS, { maxPauseS, targetPauseS, leadTrailS }) 
     const runEnd = i;
     const startS = runStart * blockS;
     const dur = (runEnd - runStart) * blockS;
-    if (dur > maxPauseS) {
-      cuts.push([
-        startS + effTarget * 0.5,
-        startS + dur - effTarget * 0.5,
-      ]);
+    // A cut shorter than the search for its join is not worth a join.
+    if (dur > maxPauseS && dur - after - before > TIGHTEN_MATCH_S) {
+      cuts.push([startS + after, startS + dur - before]);
     }
   }
   return mergeIntervals(cuts);
 }
 
-const TIGHTEN_XFADE_S = 0.03;
+/**
+ * Where to pick the sound up again after a cut from `start` to `end`: within 20 ms before `end`,
+ * the spot whose next `n` samples look most like the `n` before `start`. `match` is how alike
+ * they are, 0 to 1: a background that hums would beat in a crossfade at any other spot.
+ */
+function tightenResume(audio, start, end, n, search) {
+  let before = 1e-20;
+  for (let i = start - n; i < start; i++) before += audio[i] * audio[i];
+  let best = end;
+  let match = 0.0;
+  for (let at = end; at > end - search; at--) {
+    let dot = 0.0;
+    let energy = 1e-20;
+    for (let i = 0; i < n; i++) {
+      const v = audio[at + i];
+      dot += audio[start - n + i] * v;
+      energy += v * v;
+    }
+    const r = dot / Math.sqrt(before * energy);
+    if (r > match) {
+      match = r;
+      best = at;
+    }
+  }
+  return { resume: best, match };
+}
 
 export function tightenTrack(track, cfg, ctx = {}) {
   const c = normalizeConfig(cfg);
   const sr = c.sr;
   const audio = track.audio;
+  const n = audio.length;
   const hop = Math.trunc(SIL_BLOCK_S * sr);
   const rms = blockRms(audio, hop);
   const thresh = speechThreshold(rms, {
@@ -1302,12 +1336,12 @@ export function tightenTrack(track, cfg, ctx = {}) {
 
   const maxPauseS = effMaxPause(c);
   const targetPauseS = effTargetPause(c);
-  const cuts = findPauseCuts(speech, SIL_BLOCK_S, {
+  const pauses = findPauseCuts(speech, SIL_BLOCK_S, n / sr, {
     maxPauseS,
     targetPauseS,
     leadTrailS: c.leadTrailS,
   });
-  if (cuts.length === 0) {
+  if (pauses.length === 0) {
     ctx.onProgress?.(1);
     return {
       audio,
@@ -1317,19 +1351,43 @@ export function tightenTrack(track, cfg, ctx = {}) {
   }
 
   ctx.checkAbort?.();
+  const xf = Math.round(TIGHTEN_XFADE_S * sr);
+  const out = new Float32Array(n);
+  // `shift`: how much earlier everything after the cut plays, crossfade overlap included.
+  const cuts = [];
+  let kept = 0;
+  let pos = 0;
+  for (const [startS, endS] of pauses) {
+    const start = Math.round(startS * sr);
+    const end = Math.min(n, Math.round(endS * sr));
+    out.set(audio.subarray(kept, start), pos);
+    pos += start - kept;
+    if (start === 0 || end === n) {
+      cuts.push({ start: start / sr, end: end / sr, shift: (end - start) / sr });
+      kept = end;
+      continue;
+    }
+    const { resume, match } = tightenResume(audio, start, end, xf, Math.round(TIGHTEN_MATCH_S * sr));
+    for (let i = 0; i < xf; i++) {
+      const angle = ((i + 0.5) / xf) * Math.PI * 0.5;
+      const a = Math.cos(angle);
+      const b = Math.sin(angle);
+      // Equal power for noise, equal amplitude for a hum that lines up, and in between.
+      out[pos - xf + i] = (a * out[pos - xf + i] + b * audio[resume + i]) / Math.sqrt(1.0 + 2.0 * match * a * b);
+    }
+    cuts.push({ start: start / sr, end: resume / sr, shift: (resume - start + xf) / sr });
+    kept = resume + xf;
+  }
+  out.set(audio.subarray(kept), pos);
+  pos += n - kept;
+
   let cutS = 0.0;
-  for (const [s, e] of cuts) cutS += e - s;
-  const out = removeIntervals(audio, sr, cuts, TIGHTEN_XFADE_S);
+  for (const cut of cuts) cutS += cut.shift;
   ctx.onProgress?.(1);
   return {
-    audio: out,
+    audio: out.slice(0, pos),
     log: `tighten: removing ${cutS.toFixed(1)} s of dead air across ${cuts.length} pauses`,
-    // `shift`: how much earlier everything after the cut plays, crossfade overlap included.
-    metrics: {
-      cutS,
-      pauseCount: cuts.length,
-      cuts: cuts.map(([start, end]) => ({ start, end, shift: end - start + (start > 0 && end < audio.length / sr ? TIGHTEN_XFADE_S : 0) })),
-    },
+    metrics: { cutS, pauseCount: cuts.length, cuts },
   };
 }
 
