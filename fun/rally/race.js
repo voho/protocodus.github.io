@@ -16,7 +16,9 @@ const keys = {
   ArrowDown: 'brake',
   KeyS: 'brake',
   ArrowLeft: 'left',
+  KeyA: 'left',
   ArrowRight: 'right',
+  KeyD: 'right',
   Space: 'handbrake',
 };
 // Turn, rise and zoom of the picture camera.
@@ -75,7 +77,7 @@ export async function startRace({
   signal.throwIfAborted();
   const events = new AbortController();
   const on = (el, type, fn) => el.addEventListener(type, fn, { signal: events.signal });
-  const map = makeRouteMap($('race-map'), base, 3);
+  const map = makeRouteMap($('race-map'), base, 2);
   const notes = readNotes(route);
   // The choice in the controls dialog is the driving guide in use. It can change during a run.
   const guide = $('guide');
@@ -684,7 +686,7 @@ export async function startRace({
       held.add(e.code);
     }
     if (!e.repeat && (e.code === 'KeyE' || e.code === 'KeyQ')) shift = e.code === 'KeyE' ? 1 : -1;
-    if (!e.repeat && e.code === 'KeyA') changeGuide();
+    if (!e.repeat && e.code === 'KeyP') changeGuide();
     if (!e.repeat && e.code === 'KeyR') recover();
     if (!e.repeat && e.code === 'KeyC') showCameraToast(view.changeCamera());
     if (!e.repeat && e.code === 'KeyM') $('race-sound')?.click();
