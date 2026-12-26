@@ -191,6 +191,15 @@ function showError(message) {
   $('error-banner').hidden = !message;
 }
 
+/**
+ * Counts how the tool is used. `action` tells the sample from people's own recordings; nothing
+ * about the sound, its length or its file name is sent.
+ */
+function count(event, params = {}) {
+  const action = state.tracks.some((t) => t.sample) ? 'sample' : 'own_recording';
+  window.protocodusAnalytics?.track(event, { action, ...params });
+}
+
 function triggerDownload(data, filename, type) {
   const url = URL.createObjectURL(new Blob([data], { type }));
   const link = el('a', { href: url, download: filename });
@@ -260,7 +269,10 @@ async function addFiles(files) {
   }
   setReading('');
   if (problems.length) showError(problems.join(' '));
-  if (state.tracks.length > before) recordingsChanged();
+  if (state.tracks.length > before) {
+    recordingsChanged();
+    if (!before) count('podcare_start');
+  }
 }
 
 async function fetchAudio(path, name) {
@@ -279,8 +291,9 @@ async function loadSample() {
       fetchAudio('./sample/guest-mic.flac', 'Guest microphone'),
     ]);
     state.tracks = [];
-    sample.forEach(addTrack);
+    sample.forEach((track) => addTrack({ ...track, sample: true }));
     recordingsChanged();
+    count('podcare_start');
   } catch (err) {
     showError(err.message);
   }
@@ -925,9 +938,11 @@ function onWorkerMessage(msg) {
   } else if (msg.type === 'complete') {
     finishJob();
     showResult(msg, job);
+    count('podcare_cleanup', { result: 'complete', duration_seconds: Math.round(msg.totalTimeMs / 1000) });
   } else if (msg.type === 'error') {
     finishJob();
     showError(`The cleanup failed: ${msg.message}`);
+    count('podcare_cleanup', { result: 'error' });
   }
 }
 
@@ -1080,6 +1095,7 @@ async function downloadResult() {
     const { bytes, mimeType, effectiveSr } = await encode(format.value);
     const filename = `${baseName()}${format.tag}.${format.ext}`;
     triggerDownload(bytes, filename, mimeType);
+    count('podcare_download', { file_extension: format.ext });
     $('export-status').textContent = `Saved ${filename}, ${(bytes.byteLength / 1048576).toFixed(1)} MB at ${effectiveSr / 1000} kHz.`;
   } catch (err) {
     $('export-status').textContent = '';

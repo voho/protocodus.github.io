@@ -367,6 +367,14 @@ try {
     check(Math.abs(info.duration - report.outputDurationS) < 0.2, `${format} lasts ${info.duration} s`);
     sizes[format] = bytes.length;
   }
+
+  current = 'analytics';
+  const sent = await page.evaluate(() => window.dataLayer.filter((e) => e.event?.startsWith('protocodus.podcare_')).map((e) => [e.event.slice(11), e.analytics]));
+  for (const name of ['podcare_start', 'podcare_cleanup', 'podcare_download']) {
+    const event = sent.find(([event]) => event === name)?.[1];
+    check(event?.action === 'sample' && event.product_id === 'podcare', `${name} is not counted: ${JSON.stringify(event)}`);
+  }
+  check(sent.find(([name]) => name === 'podcare_cleanup')?.[1].result === 'complete', 'a finished cleanup counts as complete');
   check(Math.abs(sizes.mp3_320 / sizes.mp3_160 - 2) < 0.1, 'MP3 at 320 kbps is twice the size of 160');
   check(await page.locator('#stale-result-banner').isHidden(), 'choosing a format does not make the result stale');
 

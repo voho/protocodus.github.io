@@ -300,19 +300,20 @@
     <div class="wrap">
       <p>The sample voices are AI-generated and the faults were added on purpose. Noise removal is <a href="https://github.com/Rikorose/DeepFilterNet">DeepFilterNet3</a>, running on this page.</p>
       <p>Prefer a terminal, or need to cut filler words? <a href="https://github.com/voho/podcare" data-analytics-cta="footer_cli_source" data-analytics-action="open_source">Podcare for the command line</a> is open source.</p>
+      <p>Google Analytics counts visits, cleanups and downloads on this page. Your sound and your file names are never part of it.</p>
       <p><a href="/" data-analytics-cta="footer_brand" data-analytics-action="navigate_home">Protocodus</a> · <a href="/#tools" data-analytics-cta="footer_tools" data-analytics-action="navigate_section">Tools</a> · <a href="/fun/" data-analytics-cta="footer_fun" data-analytics-action="navigate_section">Fun</a> · <a href="https://buymeacoffee.com/protocodus" class="coffee-link" target="_blank" rel="noopener" data-analytics-cta="footer_buy_me_a_coffee" data-analytics-action="open_support"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/images/buymeacoffee.svg#icon"/></svg> Buy me a coffee</a></p>
     </div>
   </footer>
 
   <!-- What is playing, where in it, and the way on -->
-  <div class="deck" role="region" aria-label="Player" data-analytics-ignore>
+  <div class="deck" role="region" aria-label="Player">
     <div class="private">
       <div class="wrap">
         <p><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 7V5a4 4 0 0 1 8 0v2h1v8H3V7zm2 0h4V5a2 2 0 0 0-4 0z"/></svg> <strong>On your computer. Nothing is uploaded.</strong> <span>Free, with no account.</span></p>
-        <a href="https://buymeacoffee.com/protocodus" class="coffee-btn" target="_blank" rel="noopener"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/images/buymeacoffee.svg#icon"/></svg> <span>Happy with the result?</span> Buy me a coffee ;)</a>
+        <a href="https://buymeacoffee.com/protocodus" class="coffee-btn" target="_blank" rel="noopener" data-analytics-cta="player_buy_me_a_coffee" data-analytics-action="open_support"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/images/buymeacoffee.svg#icon"/></svg> <span>Happy with the result?</span> Buy me a coffee ;)</a>
       </div>
     </div>
-    <div class="wrap deck-bar">
+    <div class="wrap deck-bar" data-analytics-ignore>
       <div id="transport" class="transport" hidden>
         <button id="transport-play" type="button" class="deck-play" aria-label="Play"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="i-play" d="M4 2.2v11.6L13.6 8z"/><path class="i-pause" d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z"/></svg></button>
         <button id="now" type="button" class="now" title="Show it on the page"><span id="now-label"></span> <span id="now-detail"></span></button>

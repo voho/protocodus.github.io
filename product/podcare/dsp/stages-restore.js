@@ -36,6 +36,7 @@ import {
   percentile,
   smoothGain,
   processChunked,
+  resampleAudio,
   hannWindow,
   rfft,
   irfft,
