@@ -1582,6 +1582,23 @@ check('polish: leveler narrows 10 dB loudness drift between two segments', () =>
 // 4. master-codec.js & pipeline.js
 // ---------------------------------------------------------------------------
 
+check('polish: leveler steps with the speaker instead of sliding after the change', () => {
+  // Two speakers 8 dB apart take turns of 4 s, with 0.4 s between them.
+  const n = SR * 18;
+  const x = new Float32Array(n);
+  const turns = [0.5, 4.9, 9.3, 13.7].map((t) => Math.round(t * SR));
+  turns.forEach((at, k) => x.set(voicedHarmonic(SR * 4, k % 2 ? 210 : 130, k % 2 ? 0.08 : 0.2), at));
+  const out = polish.levelerTrack({ name: 'level', audio: x }, core.normalizeConfig({ strength: 1.0 })).audio;
+  const gainDb = (from, to) => dbAmp(rms(out, from, to), rms(x, from, to));
+  turns.forEach((at, k) => {
+    const middle = gainDb(at + 1.5 * SR, at + 2.5 * SR);
+    approx(gainDb(at + 0.1 * SR, at + 0.6 * SR), middle, 1.0, `gain at the start of turn ${k}`);
+    approx(gainDb(at + 3.4 * SR, at + 3.9 * SR), middle, 1.0, `gain at the end of turn ${k}`);
+  });
+  const apart = Math.abs(dbAmp(rms(out, turns[0] + SR, turns[0] + 3 * SR), rms(out, turns[1] + SR, turns[1] + 3 * SR)));
+  assert.ok(apart < 1.5, `speakers left ${apart.toFixed(1)} dB apart (were 8)`);
+});
+
 check('master: EBU R128 loudness meter and masterTrack target accuracy', () => {
   // Full-scale 1 kHz sine at 48 kHz: mono RMS = 1/sqrt(2) = -3.01 dBFS; K-weighting at 1 kHz ≈ +0.69 dB
   // So BS.1770 integrated mono is ≈ -3.01 LUFS (offset -0.691 + 0.69 ≈ 0)

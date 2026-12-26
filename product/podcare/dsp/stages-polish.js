@@ -1398,6 +1398,10 @@ export function tightenTrack(track, cfg, ctx = {}) {
 const LVL_BLOCK_S = 0.1;
 const LVL_WINDOW_S = 3.0;
 const LVL_MIN_SPEECH_BLOCKS = 20;
+const LVL_MIN_WINDOW_BLOCKS = 3;
+const LVL_SMOOTH_S = 0.5;
+const LVL_NEAR_S = 1.0;
+const LVL_SAME_SPEAKER_DB = 3.0;
 
 export function levelerTrack(track, cfg, ctx = {}) {
   const c = normalizeConfig(cfg);
@@ -1445,51 +1449,57 @@ export function levelerTrack(track, cfg, ctx = {}) {
   }
 
   ctx.checkAbort?.();
-  // Match np.convolve(..., np.ones(win), mode="same") via prefix sums.
-  const win = Math.max(1, Math.trunc(LVL_WINDOW_S / LVL_BLOCK_S));
-  const left = win >> 1;
-  const right = win - 1 - left;
-  const numCs = new Float64Array(n + 1);
-  const denCs = new Float64Array(n + 1);
+  // Level of the speech in the second around each block, NaN where there is too little of it.
+  const near = Math.trunc(LVL_NEAR_S / LVL_BLOCK_S) >> 1;
+  const counts = new Float64Array(n + 1);
+  const energies = new Float64Array(n + 1);
   for (let i = 0; i < n; i++) {
-    const r = rms[i];
-    const sp = speech[i];
-    numCs[i + 1] = numCs[i] + (sp ? r * r : 0.0);
-    denCs[i + 1] = denCs[i] + sp;
+    counts[i + 1] = counts[i] + speech[i];
+    energies[i + 1] = energies[i] + (speech[i] ? rms[i] * rms[i] : 0.0);
   }
-
-  const valid = new Uint8Array(n);
-  const st = new Float64Array(n);
-  const speechSt = [];
+  const nearDb = new Float64Array(n);
   for (let i = 0; i < n; i++) {
-    const lo = Math.max(0, i - left);
-    const hi = Math.min(n, i + right + 1);
-    const den = denCs[hi] - denCs[lo];
-    if (den > 0.0) {
-      const val = Math.sqrt((numCs[hi] - numCs[lo]) / Math.max(den, 1e-9));
-      valid[i] = 1;
-      st[i] = val;
-      if (speech[i]) speechSt.push(val);
-    } else {
-      st[i] = NaN;
+    const from = Math.max(0, i - near);
+    const to = Math.min(n, i + near + 1);
+    const count = counts[to] - counts[from];
+    nearDb[i] = count < LVL_MIN_WINDOW_BLOCKS ? NaN : 10.0 * Math.log10((energies[to] - energies[from]) / count);
+  }
+  // Loudness around each block: the mean of those levels within 3 s on either side, counting
+  // the ones near the block's own level: fully within 3 dB, which is one speaker's emphasis,
+  // and not at all beyond 6 dB, which is someone else. So the level steps with the speaker
+  // instead of sliding. A pause has no level of its own and takes what surrounds it.
+  const reach = Math.trunc(LVL_WINDOW_S / LVL_BLOCK_S);
+  const around = new Float64Array(n).fill(NaN);
+  const speechDb = [];
+  for (let i = 0; i < n; i++) {
+    let sum = 0.0;
+    let weights = 0.0;
+    const end = Math.min(n - 1, i + reach);
+    for (let j = Math.max(0, i - reach); j <= end; j++) {
+      if (Number.isNaN(nearDb[j])) continue;
+      const apart = Number.isNaN(nearDb[i]) ? 0.0 : Math.abs(nearDb[j] - nearDb[i]);
+      const w = clamp(2.0 - apart / LVL_SAME_SPEAKER_DB, 0.0, 1.0);
+      sum += w * nearDb[j];
+      weights += w;
+    }
+    if (weights > 0.0) {
+      around[i] = sum / weights;
+      if (speech[i]) speechDb.push(around[i]);
     }
   }
-
-  const speechStArr = Float64Array.from(speechSt);
-  const target = percentile(speechStArr, 50.0);
-  if (!Number.isFinite(target) || target <= 0.0) {
+  if (speechDb.length < LVL_MIN_SPEECH_BLOCKS) {
     ctx.onProgress?.(1);
     return {
       audio,
-      log: `leveler: ${track.name} — invalid target loudness, holding`,
+      log: `leveler: ${track.name} — not enough speech, holding`,
       metrics: { skipped: true, minDb: 0, maxDb: 0 },
     };
   }
 
-  const loSt = percentile(speechStArr, 10.0);
-  const hiSt = percentile(speechStArr, 90.0);
-  const spreadDb = loSt > 0.0 ? 20.0 * Math.log10(hiSt / loSt) : 0.0;
-  if (loSt > 0.0 && spreadDb < 2.0) {
+  const speechDbArr = Float64Array.from(speechDb);
+  const target = percentile(speechDbArr, 50.0);
+  const spreadDb = percentile(speechDbArr, 90.0) - percentile(speechDbArr, 10.0);
+  if (spreadDb < 2.0) {
     ctx.onProgress?.(1);
     return {
       audio,
@@ -1498,18 +1508,30 @@ export function levelerTrack(track, cfg, ctx = {}) {
     };
   }
 
-  const lo = dbToLin(-maxDb);
-  const hi = dbToLin(maxDb);
-  const raw = new Float32Array(n);
+  // Long silences have no level of their own: the gain crosses them in a straight line, so the
+  // background neither jumps nor swells there.
+  const rawDb = new Float64Array(n);
+  let last = -1;
   for (let i = 0; i < n; i++) {
-    const stFilled = valid[i] ? st[i] : target;
-    const g = clamp(target / Math.max(stFilled, 1e-9), lo, hi);
-    // Return boosts to unity in non-speech BEFORE 3s smoothing so room tone
-    // isn't lifted and transitions stay governed by the multi-second ramp.
-    raw[i] = speech[i] ? g : Math.min(g, 1.0);
+    if (Number.isNaN(around[i])) continue;
+    rawDb[i] = clamp(target - around[i], -maxDb, maxDb);
+    for (let j = last + 1; j < i; j++) {
+      rawDb[j] = last < 0 ? rawDb[i] : rawDb[last] + ((rawDb[i] - rawDb[last]) * (j - last)) / (i - last);
+    }
+    last = i;
   }
+  for (let j = last + 1; j < n; j++) rawDb[j] = rawDb[last];
 
-  const gains = smoothGain(raw, win, win);
+  // Half a second to move from one speaker's gain to the next one's.
+  const ramp = Math.trunc(LVL_SMOOTH_S / LVL_BLOCK_S) >> 1;
+  const gains = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    let sum = 0.0;
+    const lo = Math.max(0, i - ramp);
+    const hi = Math.min(n - 1, i + ramp);
+    for (let j = lo; j <= hi; j++) sum += rawDb[j];
+    gains[i] = dbToLin(sum / (hi - lo + 1));
+  }
   const env = gainToSamples(gains, hop, audio.length);
   const out = new Float32Array(audio.length);
   for (let i = 0; i < audio.length; i++) {
