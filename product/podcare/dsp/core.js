@@ -565,35 +565,6 @@ export function medianFilter1d(arr, size, mode = 'reflect') {
   return out;
 }
 
-export function minimumFilter1d(arr, size) {
-  const n = arr ? arr.length : 0;
-  if (n === 0) return new Float64Array(0);
-  const k = Math.max(1, size | 0);
-  if (k <= 1) return Float64Array.from(arr);
-
-  const out = new Float64Array(n);
-  const half = Math.floor(k / 2);
-  const right = k - 1 - half;
-  // Monotonic increasing deque of indices
-  const deque = new Int32Array(n);
-  let head = 0;
-  let tail = 0;
-  let nextPush = 0;
-
-  for (let i = 0; i < n; i++) {
-    const winLo = Math.max(0, i - half);
-    const winHi = Math.min(n - 1, i + right);
-    while (nextPush <= winHi) {
-      const val = arr[nextPush];
-      while (tail > head && arr[deque[tail - 1]] >= val) tail--;
-      deque[tail++] = nextPush++;
-    }
-    while (head < tail && deque[head] < winLo) head++;
-    out[i] = arr[deque[head]];
-  }
-  return out;
-}
-
 export function binaryDilation1d(mask, iterations) {
   const n = mask ? mask.length : 0;
   const out = new Uint8Array(n);
