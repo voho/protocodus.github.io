@@ -33,9 +33,9 @@ const FORMATS = [
 ];
 
 const GROUPS = [
-  { key: 'restore', title: 'Repair damage', desc: 'Distortion, clicks, dropouts, desk thumps and mains hum.' },
+  { key: 'restore', title: 'Repair damage', desc: 'Distortion, clicks, dropouts, thumps, popped Ps and mains hum.' },
   { key: 'denoise', title: 'Remove noise and echo', desc: 'Hiss, fans, traffic and the sound of the room.' },
-  { key: 'polish', title: 'Polish the voice', desc: 'Popped Ps, harsh S, mouth clicks, breaths and tone.' },
+  { key: 'polish', title: 'Polish the voice', desc: 'Mouth clicks, harsh S, tone, breaths and what is left in the gaps.' },
   { key: 'pace', title: 'Tidy the timing', desc: 'Lines up the microphones and shortens long pauses.' },
   { key: 'master', title: 'Finish the loudness', desc: 'Evens out the voices and sets the loudness you pick below.' },
 ];
@@ -46,7 +46,7 @@ const DELIVERY = { podcast: -16, streaming: -14, broadcast: -23 };
 
 // Steps where the difference between before and after is itself worth hearing.
 const REMOVES = new Set([
-  'repair', 'dethump', 'dehum', 'plosives', 'denoise', 'dereverb', 'declick', 'deess', 'resonance', 'breath',
+  'repair', 'dethump', 'dehum', 'denoise', 'dereverb', 'declick', 'deess', 'resonance', 'breath',
 ]);
 
 // Step -> its on/off key in the config. Mixing down is always on.

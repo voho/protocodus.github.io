@@ -436,8 +436,8 @@ function approx(actual, expected, tol, label = '') {
 
 check('core: DEFAULT_STAGE_ORDER and normalizeConfig', () => {
   const expected = [
-    'dropouts', 'repair', 'dethump', 'dehum', 'align', 'plosives', 'denoise', 'dereverb',
-    'tonebalance', 'declick', 'deess', 'resonance', 'clarity', 'gate', 'breath',
+    'dropouts', 'repair', 'dethump', 'dehum', 'align', 'denoise', 'dereverb',
+    'declick', 'deess', 'tonebalance', 'resonance', 'gate', 'breath',
     'mixdown', 'tighten', 'leveler', 'master',
   ];
   assert.deepEqual(core.DEFAULT_STAGE_ORDER, expected);
@@ -445,6 +445,15 @@ check('core: DEFAULT_STAGE_ORDER and normalizeConfig', () => {
   assert.equal(c0.s, 0);
   const c1 = core.normalizeConfig({ strength: 1.5 });
   assert.equal(c1.s, 1);
+  // Settings saved before a step was removed still load: what is gone is ignored.
+  const old = core.normalizeConfig({
+    plosives: true, clarity: false, levelTargetDbfs: -18, plosiveMaxHz: 120,
+    stageOrder: ['clarity', 'dehum', 'plosives', 'nonsense'],
+    stageOverrides: { clarity: { amountDb: 2 }, plosives: { burstMult: 8 }, gate: { depthDb: 9 } },
+  });
+  assert.deepEqual(Object.keys(old), Object.keys(core.normalizeConfig({})));
+  assert.deepEqual(old.stageOrder, ['dehum', ...expected.filter((id) => id !== 'dehum')]);
+  assert.deepEqual(old.stageOverrides, { gate: { depthDb: 9 } });
   const cd = core.normalizeConfig({});
   assert.equal(cd.sr, 48000);
   assert.equal(cd.outSr, 44100);
@@ -482,8 +491,8 @@ check('core: strength helpers match config.py exactly', () => {
   approx(core.repairDeclipThreshold(c1), 6, 1e-9);
 
   approx(core.dfAttenLimDb(c0), 0, 1e-9);
-  approx(core.dfAttenLimDb(c8), 48, 1e-9);
-  approx(core.dfAttenLimDb(c1), 60, 1e-9);
+  approx(core.dfAttenLimDb(c8), 30.4, 1e-9);
+  approx(core.dfAttenLimDb(c1), 38, 1e-9);
 
   approx(core.eqCorrection(c0), 0, 1e-9);
   approx(core.eqCorrection(c8), 0.8, 1e-9);
@@ -507,9 +516,6 @@ check('core: strength helpers match config.py exactly', () => {
   approx(core.dethumpDepthDb(c0), 0, 1e-9);
   approx(core.dethumpDepthDb(c1), 18, 1e-9);
 
-  approx(core.clarityAmountDb(c0), 0, 1e-9);
-  approx(core.clarityAmountDb(c1), 3, 1e-9);
-
   approx(core.resonanceMarginDb(c0), 18, 1e-9);
   approx(core.resonanceMarginDb(c1), 6, 1e-9);
   approx(core.resonanceMaxCutDb(c0), 0, 1e-9);
@@ -520,16 +526,13 @@ check('core: strength helpers match config.py exactly', () => {
   approx(core.effExciterAmount(c1), 1.0, 1e-9);
   approx(core.effExciterAmount(core.normalizeConfig({ exciterAmount: 0.35 })), 0.35, 1e-9);
 
-  approx(core.plosiveBurstMult(c0), 24, 1e-9);
-  approx(core.plosiveBurstMult(c1), 4, 1e-9);
-
   approx(core.deessThresholdDb(c0), 6, 1e-9);
   approx(core.deessThresholdDb(c1), -9, 1e-9);
   approx(core.deessMaxDb(c0), 0, 1e-9);
   approx(core.deessMaxDb(c1), 14, 1e-9);
 
   approx(core.gateDepthDb(c0), 0, 1e-9);
-  approx(core.gateDepthDb(c1), 24, 1e-9);
+  approx(core.gateDepthDb(c1), 10, 1e-9);
   approx(core.breathDepthDb(c0), 0, 1e-9);
   approx(core.breathDepthDb(c1), 14, 1e-9);
 
@@ -1006,7 +1009,7 @@ check('restore: alignSession corrects clock drift, and only when it can be measu
   assert.equal(apart.tracks[1].audio, other);
 });
 
-check('restore: plosives ducks isolated 90 Hz burst frame', () => {
+check('restore: dethump softens a popped P on top of a voice', () => {
   const cfg = core.normalizeConfig({ strength: 0.9 });
   const n = SR * 3;
   const x = voicedHarmonic(n, 220, 0.2);
@@ -1017,7 +1020,7 @@ check('restore: plosives ducks isolated 90 Hz burst frame', () => {
     const env = Math.sin((Math.PI * i) / pLen);
     x[pStart + i] = 0.85 * env * Math.sin((2 * Math.PI * 90 * i) / SR);
   }
-  const out = restore.deplosiveTrack({ name: 'plosive', audio: x }, cfg);
+  const out = restore.dethumpTrack({ name: 'plosive', audio: x }, cfg);
   assert.ok(allFinite(out.audio));
   const before = rms(x, pStart, pStart + pLen);
   const after = rms(out.audio, pStart, pStart + pLen);
@@ -1317,43 +1320,8 @@ check('polish: resonance notches a ringing frequency and leaves a voice without 
   assert.equal(short.metrics.notches.length, 0);
 });
 
-check('polish: clarity boosts consonant onset in 1.5-4 kHz while keeping steady vowel near 0 dB', () => {
-  const cfg = core.normalizeConfig({ strength: 1.0 });
-  const n = SR * 3;
-  const x = new Float32Array(n);
-  // Steady 2.5 kHz vowel-like bed across entire 3s
-  const steady = sine(n, 2500, 0.12);
-  for (let i = 0; i < n; i++) x[i] = steady[i];
-  // Periodic sharp consonant-like bursts in 1.8-3.8 kHz (every 0.5s, 20 ms long)
-  const rng = makeRng(61);
-  const burstStarts = [];
-  for (let t = 0.5; t < 2.6; t += 0.5) {
-    const st = Math.round(t * SR);
-    burstStarts.push(st);
-    const len = Math.round(0.02 * SR);
-    const raw = new Float32Array(len);
-    for (let i = 0; i < len; i++) raw[i] = 0.45 * gauss(rng);
-    const b = core.sosfilt(core.butterworthSos(2, [1800, 3800], 'bandpass', SR), raw);
-    for (let i = 0; i < len; i++) x[st + i] += b[i];
-  }
-  const out = polish.clarityTrack({ name: 'clarity', audio: x }, cfg);
-  assert.ok(allFinite(out.audio));
-  // Steady vowel window far from bursts
-  const vBefore = rms(x, Math.round(0.15 * SR), Math.round(0.35 * SR));
-  const vAfter = rms(out.audio, Math.round(0.15 * SR), Math.round(0.35 * SR));
-  assert.ok(Math.abs(dbAmp(vAfter, vBefore)) < 0.35, `clarity shifted steady vowel by ${dbAmp(vAfter, vBefore).toFixed(2)} dB`);
-  // Onset window should receive positive boost
-  let bInSq = 0, bOutSq = 0;
-  for (const st of burstStarts) {
-    bInSq += meanSq(x, st, st + 960);
-    bOutSq += meanSq(out.audio, st, st + 960);
-  }
-  const onsetBoostDb = dbRatio(bOutSq, bInSq);
-  assert.ok(onsetBoostDb > 0.5, `clarity onset boost ${onsetBoostDb.toFixed(2)} dB (expected > 0.5 dB)`);
-});
-
-check('polish: gate expands quiet gap down and matches speech RMS toward -20 dBFS', () => {
-  const cfg = core.normalizeConfig({ strength: 0.9, levelTargetDbfs: -20 });
+check('polish: gate expands quiet gap down and opens ahead of a word', () => {
+  const cfg = core.normalizeConfig({ strength: 0.9 });
   const rng = makeRng(21);
   const n = SR * 4;
   const x = new Float32Array(n);
@@ -1369,13 +1337,10 @@ check('polish: gate expands quiet gap down and matches speech RMS toward -20 dBF
   assert.ok(allFinite(out.audio));
   const gapBefore = rms(x, Math.round(2.0 * SR), Math.round(2.4 * SR));
   const gapAfter = rms(out.audio, Math.round(2.0 * SR), Math.round(2.4 * SR));
-  // Compare gap-to-speech ratio (gate expansion) AND absolute speech RMS match toward -20 dBFS
   const spBefore = rms(x, Math.round(0.7 * SR), Math.round(1.6 * SR));
   const spAfter = rms(out.audio, Math.round(0.7 * SR), Math.round(1.6 * SR));
-  const spDbfsAfter = core.linToDb(spAfter);
   const gapRelChange = (dbAmp(gapAfter, spAfter)) - (dbAmp(gapBefore, spBefore));
   assert.ok(gapRelChange < -4.0, `gate did not expand quiet gap (rel change ${gapRelChange.toFixed(1)} dB)`);
-  approx(spDbfsAfter, -20, 2.0, 'gate speech level match');
   // The first 10 ms of the second word get the same gain as the word: the gate opens ahead of it
   const w = Math.round(2.6 * SR);
   const onsetGain = dbAmp(rms(out.audio, w, w + 480), rms(x, w, w + 480));
@@ -1428,7 +1393,7 @@ check('polish: mixdown sums multi-track and enforces -1 dBFS when master=false',
   const t2 = sine(4800, 440, 0.7);
   const raw = polish.mixdownSession(
     { sr: SR, tracks: [{ name: 'a', audio: t1 }, { name: 'b', audio: t2 }] },
-    core.normalizeConfig({ master: false }),
+    core.normalizeConfig({ master: false, strength: 0 }),
   );
   assert.equal(raw.tracks.length, 1);
   const peak = maxAbs(raw.tracks[0].audio);
@@ -1437,9 +1402,17 @@ check('polish: mixdown sums multi-track and enforces -1 dBFS when master=false',
 
   const mastered = polish.mixdownSession(
     { sr: SR, tracks: [{ name: 'a', audio: sine(4800, 440, 0.3) }, { name: 'b', audio: sine(4800, 440, 0.2) }] },
-    core.normalizeConfig({ master: true }),
+    core.normalizeConfig({ master: true, strength: 0 }),
   );
   approx(maxAbs(mastered.tracks[0].audio), 0.5, 1e-4, 'master=true pure sum');
+
+  // Two speakers 12 dB apart leave at the same loudness, the one mastering expects.
+  const loud = voicedHarmonic(SR * 3, 140, 0.2);
+  const soft = voicedHarmonic(SR * 3, 210, 0.05);
+  const matched = polish.mixdownSession({ sr: SR, tracks: [{ name: 'loud', audio: loud }, { name: 'soft', audio: soft }] }, core.normalizeConfig({}));
+  const [loudDb, softDb] = matched.metrics.levelMatchDb;
+  approx(masterCodec.measureLoudness(loud, SR, false).lufsDualMono + loudDb, -17, 0.1, 'loud speaker level');
+  approx(masterCodec.measureLoudness(soft, SR, false).lufsDualMono + softDb, -17, 0.1, 'soft speaker level');
 });
 
 check('polish: mixdown turns a microphone down only while it overhears the other speaker', () => {
@@ -1475,7 +1448,11 @@ check('polish: mixdown turns a microphone down only while it overhears the other
   assert.equal(lowest(gains[1], 10, 11.5), 0, 'B is up while it talks over A, though softer');
 
   const cfg = core.normalizeConfig({});
-  const mixed = polish.mixdownSession({ sr: SR, tracks }, cfg).tracks[0].audio;
+  const mixdown = polish.mixdownSession({ sr: SR, tracks }, cfg);
+  // Both microphones are equally loud, so the level match moves them alike.
+  approx(mixdown.metrics.levelMatchDb[0], mixdown.metrics.levelMatchDb[1], 0.3, 'level match');
+  const matchGain = core.dbToLin(mixdown.metrics.levelMatchDb[0]);
+  const mixed = mixdown.tracks[0].audio.map((v) => v / matchGain);
   const sum = Float32Array.from(tracks[0].audio, (v, i) => v + tracks[1].audio[i]);
   // While only A talks, what the mix holds besides A is A's bleed into B's microphone.
   const bleedDb = (x) => dbAmp(rms(x.map((v, i) => v - a[i]), SR, 3.5 * SR), rms(a, SR, 3.5 * SR));
@@ -1560,6 +1537,20 @@ check('polish: tighten reports its cuts exactly, keeps soft sounds whole and joi
       shift += cut.shift;
     }
   }
+});
+
+check('polish: tighten does not take a lip smack or a knock in a pause for a word', () => {
+  const x = new Float32Array(SR * 7);
+  x.set(voicedHarmonic(SR * 2, 150, 0.2), 0);
+  x.set(voicedHarmonic(SR * 2, 150, 0.2), SR * 5);
+  const rng = makeRng(5);
+  // A 20 ms smack at speech level and a 200 ms rustle 40 dB under the voice.
+  for (let i = 0; i < 0.02 * SR; i++) x[Math.round(3.0 * SR) + i] = 0.2 * gauss(rng);
+  for (let i = 0; i < 0.2 * SR; i++) x[Math.round(3.8 * SR) + i] = 0.002 * gauss(rng);
+  const cfg = core.normalizeConfig({ strength: 0.8, leadTrailS: 0 });
+  const out = polish.tightenTrack({ name: 't', audio: x }, cfg);
+  assert.equal(out.metrics.pauseCount, 1, out.log);
+  approx(out.audio.length / SR, 4 + core.effTargetPause(cfg), 0.1, 'the pause is shortened as one');
 });
 
 check('polish: leveler narrows 10 dB loudness drift between two segments', () => {
@@ -1817,8 +1808,8 @@ await checkAsync('pipeline: strength=0 identity contract, nocut, custom order, o
 
   // Custom stageOrder & stageOverrides
   const customOrder = [
-    'dehum', 'dropouts', 'repair', 'dethump', 'align', 'plosives', 'denoise', 'dereverb',
-    'tonebalance', 'declick', 'deess', 'resonance', 'clarity', 'gate', 'breath',
+    'dehum', 'dropouts', 'repair', 'dethump', 'align', 'denoise', 'dereverb',
+    'tonebalance', 'declick', 'deess', 'resonance', 'gate', 'breath',
     'mixdown', 'leveler', 'tighten', 'master',
   ];
   const previews = [];

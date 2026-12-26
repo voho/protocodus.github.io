@@ -1,7 +1,7 @@
 /**
  * Podcare polish, mixdown, pacing, and leveling stages.
  * Zero-build ES module port of:
- *   tonebalance.py, declick.py, deess.py, resonance.py, clarity.py,
+ *   tonebalance.py, declick.py, deess.py, resonance.py,
  *   gate.py, breath.py, mixdown.py, silence.py, leveler.py
  */
 
@@ -15,7 +15,6 @@ import {
   deessMaxDb,
   resonanceMarginDb,
   resonanceMaxCutDb,
-  clarityAmountDb,
   gateDepthDb,
   breathDepthDb,
   effMaxPause,
@@ -28,17 +27,15 @@ import {
   gainToSamples,
   speechThreshold,
   mergeIntervals,
-  processChunked,
   hannWindow,
   rfft,
-  stft,
-  istft,
   butterworthSos,
   rbjPeaking,
   rbjShelf,
   sosfilt,
   sosfiltfilt,
 } from './core.js';
+import { measureLoudness } from './master-codec.js';
 
 function fmtSigned(val, digits = 1) {
   const rounded = Object.is(val, -0) ? 0 : val;
@@ -523,163 +520,11 @@ export function resonanceTrack(track, cfg, ctx = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// 5. Consonant-clarity / transient presence enhancer (clarity.py)
-// ---------------------------------------------------------------------------
-
-const CLR_NFFT = 1024;
-const CLR_HOP = 256;
-const CLR_LO_HZ = 1500.0;
-const CLR_HI_HZ = 4000.0;
-const CLR_GATE_REL_DB = -35.0;
-const CLR_ATTACK_S = 0.003;
-const CLR_RELEASE_S = 0.020;
-const CLR_ONSET_LO_PCT = 90.0;
-const CLR_ONSET_HI_PCT = 99.0;
-
-function clrEnhanceChunk(chunk, boost, sr) {
-  if (boost <= 0.0 || chunk.length < CLR_NFFT) {
-    return chunk;
-  }
-  const { re, im, nBins, nFrames, freqs } = stft(chunk, {
-    nfft: CLR_NFFT,
-    hop: CLR_HOP,
-    sr,
-  });
-
-  let bLo = -1;
-  let bHi = -1;
-  for (let b = 0; b < nBins; b++) {
-    if (freqs[b] >= CLR_LO_HZ && freqs[b] <= CLR_HI_HZ) {
-      if (bLo === -1) bLo = b;
-      bHi = b;
-    }
-  }
-  if (bLo === -1) return chunk;
-
-  const bandLen = bHi - bLo + 1;
-  const prevMag = new Float64Array(bandLen);
-  const flux = new Float64Array(nFrames);
-  const frameE = new Float64Array(nFrames);
-
-  for (let t = 0; t < nFrames; t++) {
-    const off = t * nBins;
-    let eSum = 0.0;
-    for (let b = 0; b < nBins; b++) {
-      const rv = re[off + b];
-      const iv = im[off + b];
-      eSum += rv * rv + iv * iv;
-    }
-    frameE[t] = eSum;
-
-    let dposSum = 0.0;
-    let magSum = 0.0;
-    for (let k = 0; k < bandLen; k++) {
-      const b = bLo + k;
-      const m = Math.hypot(re[off + b], im[off + b]);
-      if (t > 0) {
-        const d = m - prevMag[k];
-        if (d > 0.0) dposSum += d;
-      }
-      prevMag[k] = m;
-      magSum += m;
-    }
-    flux[t] = dposSum / (magSum + 1e-12);
-  }
-
-  // frameE is power, so convert the dB gate with 10*log10 semantics.
-  const speechRef = percentile(frameE, 90.0) + 1e-20;
-  const gateThresh = speechRef * Math.pow(10.0, CLR_GATE_REL_DB / 10.0);
-
-  let nSpeech = 0;
-  for (let t = 0; t < nFrames; t++) {
-    if (frameE[t] > gateThresh) nSpeech++;
-  }
-  if (nSpeech < 2) return chunk;
-
-  const speechFlux = new Float64Array(nSpeech);
-  let sfIdx = 0;
-  for (let t = 0; t < nFrames; t++) {
-    if (frameE[t] > gateThresh) speechFlux[sfIdx++] = flux[t];
-  }
-
-  const lo = percentile(speechFlux, CLR_ONSET_LO_PCT);
-  const hi = percentile(speechFlux, CLR_ONSET_HI_PCT);
-  if (!(hi > lo)) return chunk;
-  const invSpan = 1.0 / (hi - lo);
-
-  const frameS = CLR_HOP / sr;
-  const aAtt = Math.exp(-frameS / CLR_ATTACK_S);
-  const aRel = Math.exp(-frameS / CLR_RELEASE_S);
-  let prev = 1.0;
-
-  for (let t = 0; t < nFrames; t++) {
-    const onset = clamp((flux[t] - lo) * invSpan, 0.0, 1.0);
-    const gate = frameE[t] > gateThresh ? 1.0 : 0.0;
-    const g = 1.0 + boost * onset * gate;
-    const coef = g > prev ? aAtt : aRel;
-    prev = coef * prev + (1.0 - coef) * g;
-    if (prev !== 1.0) {
-      const off = t * nBins;
-      for (let b = bLo; b <= bHi; b++) {
-        re[off + b] *= prev;
-        im[off + b] *= prev;
-      }
-    }
-  }
-
-  return istft(re, im, nBins, nFrames, {
-    nfft: CLR_NFFT,
-    hop: CLR_HOP,
-    length: chunk.length,
-  });
-}
-
-export function clarityTrack(track, cfg, ctx = {}) {
-  const c = normalizeConfig(cfg);
-  const amountDb = clarityAmountDb(c);
-  if (amountDb <= 0.0) {
-    ctx.onProgress?.(1);
-    return {
-      audio: track.audio,
-      log: `clarity: ${track.name} — amount 0 dB, leaving as-is`,
-      metrics: { energyChangeDb: 0 },
-    };
-  }
-
-  const boost = dbToLin(amountDb) - 1.0;
-  const sr = c.sr;
-  const audio = processChunked(
-    track.audio,
-    sr,
-    (chunk) => clrEnhanceChunk(chunk, boost, sr),
-    {
-      chunkS: 30.0,
-      overlapS: 1.0,
-      onProgress: ctx.onProgress
-        ? (done, total) => ctx.onProgress(done / Math.max(1, total))
-        : undefined,
-      checkAbort: ctx.checkAbort,
-    }
-  );
-
-  const before = meanSquareEnergy(track.audio) + 1e-20;
-  const after = meanSquareEnergy(audio) + 1e-20;
-  const deltaDb = 10.0 * Math.log10(after / before);
-  ctx.onProgress?.(1);
-  return {
-    audio,
-    log: `clarity: ${track.name} — ${fmtSigned(deltaDb, 2)} dB energy change`,
-    metrics: { energyChangeDb: deltaDb },
-  };
-}
-
-// ---------------------------------------------------------------------------
-// 6. Downward expander / gate + per-track level match (gate.py)
+// 6. Downward expander / gate (gate.py)
 // ---------------------------------------------------------------------------
 
 const GATE_HOP = 256;
 const GATE_LOOKAHEAD_BLOCKS = 6;
-const GATE_LEVEL_REL_DB = -15.0;
 
 export function gateTrack(track, cfg, ctx = {}) {
   const c = normalizeConfig(cfg);
@@ -703,7 +548,7 @@ export function gateTrack(track, cfg, ctx = {}) {
     return {
       audio,
       log: `gate: ${track.name} — threshold above the whole envelope, leaving as-is`,
-      metrics: { bypassed: true, levelMatchDb: 0 },
+      metrics: { bypassed: true },
     };
   }
 
@@ -723,37 +568,11 @@ export function gateTrack(track, cfg, ctx = {}) {
     gated[i] = audio[i] * env[i];
   }
 
-  const levelFloor = Math.max(
-    thresh,
-    percentile(rms, 90.0) * dbToLin(GATE_LEVEL_REL_DB)
-  );
-  let activeSqSum = 0.0;
-  let activeCount = 0;
-  for (let i = 0; i < rms.length; i++) {
-    if (rms[i] >= levelFloor) {
-      activeSqSum += rms[i] * rms[i];
-      activeCount++;
-    }
-  }
-
-  let levelMatchDb = 0.0;
-  let logMsg = `gate: ${track.name} — gated`;
-  if (activeCount > 0) {
-    const speechRms = Math.sqrt(activeSqSum / activeCount);
-    const rawGain = dbToLin(c.levelTargetDbfs) / Math.max(speechRms, 1e-9);
-    const gain = clamp(rawGain, dbToLin(-12.0), dbToLin(12.0));
-    for (let i = 0; i < gated.length; i++) {
-      gated[i] *= gain;
-    }
-    levelMatchDb = linToDb(gain);
-    logMsg = `gate: ${track.name} — level match ${fmtSigned(levelMatchDb, 1)} dB`;
-  }
-
   ctx.onProgress?.(1);
   return {
     audio: gated,
-    log: logMsg,
-    metrics: { bypassed: false, levelMatchDb },
+    log: `gate: ${track.name} — gaps down by up to ${gateDepthDb(c).toFixed(0)} dB`,
+    metrics: { bypassed: false },
   };
 }
 
@@ -1141,14 +960,30 @@ export function crosstalkGains(tracks, sr, depthDb) {
   return { gains, hop };
 }
 
+// The loudness mastering expects, so that every speaker arrives at the same one.
+const MIX_SPEAKER_LUFS = -17.0;
+const MIX_MAX_MATCH_DB = 12.0;
+
+/** A copy of the track at MIX_SPEAKER_LUFS, and the gain that took it there. */
+function matchLevel(track, sr) {
+  const lufs = measureLoudness(track.audio, sr, false).lufsDualMono;
+  const matchDb = Number.isFinite(lufs) ? clamp(MIX_SPEAKER_LUFS - lufs, -MIX_MAX_MATCH_DB, MIX_MAX_MATCH_DB) : 0.0;
+  const gain = dbToLin(matchDb);
+  const audio = new Float32Array(track.audio.length);
+  for (let i = 0; i < audio.length; i++) audio[i] = track.audio[i] * gain;
+  return { name: track.name, audio, matchDb };
+}
+
 export function mixdownSession(session, cfg, ctx = {}) {
   const c = normalizeConfig(cfg);
-  const tracks = session?.tracks;
-  if (!tracks || tracks.length === 0) {
+  if (!session?.tracks || session.tracks.length === 0) {
     throw new Error('mixdown requires at least one track');
   }
 
   ctx.checkAbort?.();
+  const tracks = c.s > 0 ? session.tracks.map((t) => matchLevel(t, c.sr)) : session.tracks.map((t) => ({ ...t, matchDb: 0.0 }));
+  const levelLog = c.s > 0 ? `, level ${tracks.map((t) => `${t.name} ${fmtSigned(t.matchDb, 1)} dB`).join(', ')}` : '';
+  const levelMatchDb = tracks.map((t) => t.matchDb);
   if (tracks.length === 1) {
     const t = tracks[0];
     if (c.master) {
@@ -1160,16 +995,16 @@ export function mixdownSession(session, cfg, ctx = {}) {
       ctx.onProgress?.(1);
       return {
         tracks: [{ name: t.name, audio: new Float32Array(t.audio) }],
-        log: `mixdown: passthrough 1 track (${t.name})`,
-        metrics: { inputTracks: 1, peakDbfs: linToDb(peak + 1e-12), scaledDb: 0 },
+        log: `mixdown: 1 track${levelLog}`,
+        metrics: { inputTracks: 1, peakDbfs: linToDb(peak + 1e-12), scaledDb: 0, levelMatchDb },
       };
     }
     const res = applyHeadroom(t.audio, t.name);
     ctx.onProgress?.(1);
     return {
       tracks: [{ name: t.name, audio: res.audio }],
-      log: res.log,
-      metrics: { inputTracks: 1, peakDbfs: res.peakDbfs, scaledDb: res.scaledDb },
+      log: res.log + levelLog,
+      metrics: { inputTracks: 1, peakDbfs: res.peakDbfs, scaledDb: res.scaledDb, levelMatchDb },
     };
   }
 
@@ -1214,8 +1049,8 @@ export function mixdownSession(session, cfg, ctx = {}) {
     ctx.onProgress?.(1);
     return {
       tracks: [{ name: 'mix', audio: out }],
-      log: `mixdown: summed ${tracks.length} tracks to mono${crosstalkLog}`,
-      metrics: { inputTracks: tracks.length, peakDbfs: linToDb(peak + 1e-12), scaledDb: 0, crosstalk: crosstalkMetrics },
+      log: `mixdown: summed ${tracks.length} tracks to mono${levelLog}${crosstalkLog}`,
+      metrics: { inputTracks: tracks.length, peakDbfs: linToDb(peak + 1e-12), scaledDb: 0, crosstalk: crosstalkMetrics, levelMatchDb },
     };
   }
 
@@ -1240,6 +1075,8 @@ const TIGHTEN_KEEP_AFTER_S = 0.15;
 const TIGHTEN_KEEP_BEFORE_S = 0.1;
 // One period of 50 Hz hum: room to find where the background lines up across a cut.
 const TIGHTEN_MATCH_S = 0.02;
+const TIGHTEN_WORD_REL_DB = -30.0;
+const TIGHTEN_MIN_WORD_S = 0.05;
 
 function findPauseCuts(speech, blockS, totalS, { maxPauseS, targetPauseS, leadTrailS }) {
   let firstIdx = -1;
@@ -1329,9 +1166,21 @@ export function tightenTrack(track, cfg, ctx = {}) {
     speechRelDb: -45.0,
   });
 
+  // A lip smack or a knock left in a pause is no word: a sound counts only if it lasts and
+  // comes near the level of the voice.
+  const wordLevel = percentile(rms, 90.0) * dbToLin(TIGHTEN_WORD_REL_DB);
+  const wordBlocks = Math.round(TIGHTEN_MIN_WORD_S / SIL_BLOCK_S);
   const speech = new Uint8Array(rms.length);
-  for (let i = 0; i < rms.length; i++) {
-    if (rms[i] >= thresh) speech[i] = 1;
+  for (let i = 0; i < rms.length; ) {
+    if (rms[i] < thresh) {
+      i++;
+      continue;
+    }
+    let end = i;
+    let peak = 0.0;
+    while (end < rms.length && rms[end] >= thresh) peak = Math.max(peak, rms[end++]);
+    if (end - i >= wordBlocks && peak >= wordLevel) speech.fill(1, i, end);
+    i = end;
   }
 
   const maxPauseS = effMaxPause(c);

@@ -20,11 +20,9 @@ import {
   dropoutMaxGapMs,
   dethumpMarginDb,
   dethumpDepthDb,
-  clarityAmountDb,
   resonanceMarginDb,
   resonanceMaxCutDb,
   effExciterAmount,
-  plosiveBurstMult,
   deessThresholdDb,
   deessMaxDb,
   gateDepthDb,
@@ -45,7 +43,6 @@ import {
   dethumpTrack,
   dehumTrack,
   alignSession,
-  deplosiveTrack,
   DENOISE_CLASSIC_MAX_DB,
   denoiseTrack,
   denoiseTrackNeural,
@@ -57,7 +54,6 @@ import {
   declickTrack,
   deessTrack,
   resonanceTrack,
-  clarityTrack,
   gateTrack,
   breathTrack,
   mixdownSession,
@@ -75,7 +71,7 @@ const HEADROOM_LIN = dbToLin(-1.0);
 export const SIMPLE_GROUPS = Object.freeze({
   restore: ['dropouts', 'repair', 'dethump', 'dehum'],
   denoise: ['denoise', 'dereverb'],
-  polish: ['plosives', 'tonebalance', 'declick', 'deess', 'resonance', 'clarity', 'gate', 'breath'],
+  polish: ['declick', 'deess', 'tonebalance', 'resonance', 'gate', 'breath'],
   pace: ['align', 'tighten'],
   master: ['leveler', 'master'],
 });
@@ -87,14 +83,12 @@ const PRE_MIX_IDS = new Set([
   'dethump',
   'dehum',
   'align',
-  'plosives',
   'denoise',
   'dereverb',
-  'tonebalance',
   'declick',
   'deess',
+  'tonebalance',
   'resonance',
-  'clarity',
   'gate',
   'breath',
 ]);
@@ -102,7 +96,7 @@ const PRE_MIX_IDS = new Set([
 const POST_MIX_IDS = new Set(['tighten', 'leveler']);
 
 /**
- * Complete ordered catalog of all 19 Podcare browser DSP stages.
+ * Complete ordered catalog of all 17 Podcare browser DSP stages.
  */
 export const STAGE_CATALOG = [
   {
@@ -200,12 +194,12 @@ export const STAGE_CATALOG = [
   },
   {
     id: 'dethump',
-    name: 'Soften desk thumps',
+    name: 'Soften thumps and pops',
     shortName: 'De-Thump',
     category: 'Restore',
     level: 'track',
     simpleGroup: 'restore',
-    description: 'Turns down knocks on the desk and bumps on the microphone, and leaves the voice alone.',
+    description: 'Turns down knocks on the desk, bumps on the microphone and the blast of air of a popped P, and leaves the voice alone.',
     timelineEdit: false,
     reorderable: true,
     defaultEnabled: true,
@@ -220,7 +214,7 @@ export const STAGE_CATALOG = [
         type: 'range',
         target: 'override',
         autoFn: dethumpMarginDb,
-        hint: 'How far a knock has to stand out. Lower finds more.',
+        hint: 'How far a knock or a pop has to stand out. Lower finds more.',
       },
       {
         key: 'depthDb',
@@ -232,7 +226,7 @@ export const STAGE_CATALOG = [
         type: 'range',
         target: 'override',
         autoFn: dethumpDepthDb,
-        hint: 'How far a knock may be turned down.',
+        hint: 'How far a knock or a pop may be turned down.',
       },
     ],
     isEnabled: (c) => c.s > 0 && c.dethump,
@@ -318,46 +312,6 @@ export const STAGE_CATALOG = [
     isEnabled: (c) => c.align && !c.nocut,
     describe: () => 'To the first microphone',
     fn: alignSession,
-  },
-  {
-    id: 'plosives',
-    name: 'Soften popped Ps',
-    shortName: 'Plosives',
-    category: 'Polish',
-    level: 'track',
-    simpleGroup: 'polish',
-    description: 'Softens the blast of air that a P or a B sends into the microphone.',
-    timelineEdit: false,
-    reorderable: true,
-    defaultEnabled: true,
-    params: [
-      {
-        key: 'plosiveMaxHz',
-        label: 'Look below',
-        unit: 'Hz',
-        min: 80,
-        max: 250,
-        step: 10,
-        type: 'range',
-        target: 'config',
-        hint: 'Popped Ps are found and turned down below this frequency.',
-      },
-      {
-        key: 'burstMult',
-        label: 'Burst threshold',
-        unit: '×',
-        min: 4,
-        max: 24,
-        step: 0.5,
-        type: 'range',
-        target: 'override',
-        autoFn: plosiveBurstMult,
-        hint: 'How many times louder than the usual low end a pop has to be.',
-      },
-    ],
-    isEnabled: (c) => c.s > 0 && c.plosives,
-    describe: (c) => `Below ${c.plosiveMaxHz.toFixed(0)} Hz`,
-    fn: deplosiveTrack,
   },
   {
     id: 'denoise',
@@ -471,35 +425,6 @@ export const STAGE_CATALOG = [
     fn: dereverbTrack,
   },
   {
-    id: 'tonebalance',
-    name: 'Balance the tone',
-    shortName: 'Tone EQ',
-    category: 'Polish',
-    level: 'track',
-    simpleGroup: 'polish',
-    description: 'Corrects a voice that is far too boomy, thin, dull or sharp. A voice with a normal tone is left as it is.',
-    timelineEdit: false,
-    reorderable: true,
-    defaultEnabled: true,
-    params: [
-      {
-        key: 'correction',
-        label: 'Correction',
-        unit: '×',
-        min: 0,
-        max: 1,
-        step: 0.05,
-        type: 'range',
-        target: 'override',
-        autoFn: eqCorrection,
-        hint: 'Never more than 3 dB up or 6 dB down.',
-      },
-    ],
-    isEnabled: (c) => c.s > 0 && c.tonebalance,
-    describe: () => 'Only when the tone is far off',
-    fn: tonebalanceTrack,
-  },
-  {
     id: 'declick',
     name: 'Remove mouth clicks',
     shortName: 'De-Click',
@@ -592,6 +517,35 @@ export const STAGE_CATALOG = [
     fn: deessTrack,
   },
   {
+    id: 'tonebalance',
+    name: 'Balance the tone',
+    shortName: 'Tone EQ',
+    category: 'Polish',
+    level: 'track',
+    simpleGroup: 'polish',
+    description: 'Corrects a voice that is far too boomy, thin, dull or sharp. A voice with a normal tone is left as it is.',
+    timelineEdit: false,
+    reorderable: true,
+    defaultEnabled: true,
+    params: [
+      {
+        key: 'correction',
+        label: 'Correction',
+        unit: '×',
+        min: 0,
+        max: 1,
+        step: 0.05,
+        type: 'range',
+        target: 'override',
+        autoFn: eqCorrection,
+        hint: 'Never more than 3 dB up or 6 dB down.',
+      },
+    ],
+    isEnabled: (c) => c.s > 0 && c.tonebalance,
+    describe: () => 'Only when the tone is far off',
+    fn: tonebalanceTrack,
+  },
+  {
     id: 'resonance',
     name: 'Tame ringing',
     shortName: 'Resonance',
@@ -633,42 +587,13 @@ export const STAGE_CATALOG = [
     fn: resonanceTrack,
   },
   {
-    id: 'clarity',
-    name: 'Sharpen consonants',
-    shortName: 'Clarity',
-    category: 'Polish',
-    level: 'track',
-    simpleGroup: 'polish',
-    description: 'Lifts the start of consonants a little, so that words are easier to follow.',
-    timelineEdit: false,
-    reorderable: true,
-    defaultEnabled: true,
-    params: [
-      {
-        key: 'amountDb',
-        label: 'Lift',
-        unit: 'dB',
-        min: 0,
-        max: 3,
-        step: 0.2,
-        type: 'range',
-        target: 'override',
-        autoFn: clarityAmountDb,
-        hint: 'How much the start of a consonant is raised.',
-      },
-    ],
-    isEnabled: (c) => c.s > 0 && c.clarity,
-    describe: (c) => `Up by ${clarityAmountDb(c).toFixed(1)} dB`,
-    fn: clarityTrack,
-  },
-  {
     id: 'gate',
     name: 'Quiet the gaps',
     shortName: 'Gate',
     category: 'Polish',
     level: 'track',
     simpleGroup: 'polish',
-    description: 'Turns down what is left between phrases, and brings every speaker to the same level.',
+    description: 'Turns down what is left between phrases, and keeps a quiet, steady background.',
     timelineEdit: false,
     reorderable: true,
     defaultEnabled: true,
@@ -684,17 +609,6 @@ export const STAGE_CATALOG = [
         target: 'override',
         autoFn: gateDepthDb,
         hint: 'How far the gaps may be turned down.',
-      },
-      {
-        key: 'levelTargetDbfs',
-        label: 'Speaker level',
-        unit: 'dBFS',
-        min: -32,
-        max: -12,
-        step: 1,
-        type: 'range',
-        target: 'config',
-        hint: 'Level every speaker is brought to before mixing.',
       },
     ],
     isEnabled: (c) => c.s > 0 && c.gate,
@@ -737,7 +651,7 @@ export const STAGE_CATALOG = [
     category: 'Session',
     level: 'session',
     simpleGroup: 'fixed',
-    description: 'Puts all the microphones together into one track, and turns each one down while it only overhears the others.',
+    description: 'Brings every speaker to the same loudness, puts the microphones together into one track, and turns each one down while it only overhears the others.',
     timelineEdit: false,
     reorderable: false,
     defaultEnabled: true,
@@ -1040,7 +954,7 @@ function toFloat32(arr) {
   return Float32Array.from(arr || []);
 }
 
-// Long episodes keep only this much of each stage: 19 full copies of an hour would not fit in memory.
+// Long episodes keep only this much of each stage: 17 full copies of an hour would not fit in memory.
 export const PREVIEW_S = 90;
 
 /** 16-bit copy of the first PREVIEW_S seconds of the tracks' sum, turned down by `scale`. */
@@ -1308,6 +1222,9 @@ export async function runPipeline({
   const outputDurationS = outputAudio.length / outputSr;
   const totalTimeMs = performance.now() - tStart;
   const metricsOf = (id) => stageLogs.find((entry) => entry.stageId === id)?.metrics;
+  if (Object.values(metricsOf('denoise') || {}).some((m) => m.fallback)) {
+    qc.warnings.push('The neural network could not run here, so the quicker Classic noise removal was used.');
+  }
   // How the result's clock relates to the recording's: see player.js.
   const timeline = {
     cuts: Object.values(metricsOf('tighten') || {})[0]?.cuts || [],

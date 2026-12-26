@@ -9,14 +9,12 @@ export const DEFAULT_STAGE_ORDER = Object.freeze([
   'dethump',
   'dehum',
   'align',
-  'plosives',
   'denoise',
   'dereverb',
-  'tonebalance',
   'declick',
   'deess',
+  'tonebalance',
   'resonance',
-  'clarity',
   'gate',
   'breath',
   'mixdown',
@@ -42,8 +40,6 @@ export const DEFAULT_CONFIG = Object.freeze({
   align: true,
   alignWindowS: 300,
   alignMinConfidence: 12,
-  plosives: true,
-  plosiveMaxHz: 150,
   denoise: true,
   denoiseEngine: 'neural', // 'neural' (DeepFilterNet3 WASM) | 'spectral' (fast MMSE-LSA)
   dereverb: true,
@@ -55,9 +51,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   deessLoHz: 4500,
   deessHiHz: 9500,
   resonance: true,
-  clarity: true,
   gate: true,
-  levelTargetDbfs: -20,
   breath: true,
   tighten: true,
   maxPauseS: null,
@@ -83,14 +77,12 @@ const BOOLEAN_KEYS = [
   'dethump',
   'dehum',
   'align',
-  'plosives',
   'denoise',
   'dereverb',
   'tonebalance',
   'declick',
   'deess',
   'resonance',
-  'clarity',
   'gate',
   'breath',
   'tighten',
@@ -108,12 +100,10 @@ const NUMBER_KEYS = [
   'hpfHz',
   'alignWindowS',
   'alignMinConfidence',
-  'plosiveMaxHz',
   'dereverbChunkS',
   'wpeDelay',
   'deessLoHz',
   'deessHiHz',
-  'levelTargetDbfs',
   'leadTrailS',
   'lufs',
   'truePeakDb',
@@ -205,7 +195,6 @@ export function normalizeConfig(raw = {}) {
   cfg.hpfHz = Math.max(0, cfg.hpfHz);
   cfg.alignWindowS = Math.max(1, cfg.alignWindowS);
   cfg.alignMinConfidence = Math.max(0, cfg.alignMinConfidence);
-  cfg.plosiveMaxHz = clamp(cfg.plosiveMaxHz, 20, cfg.sr * 0.45);
   cfg.dereverbChunkS = Math.max(1, cfg.dereverbChunkS);
   cfg.wpeDelay = Math.round(cfg.wpeDelay);
   cfg.deessLoHz = clamp(cfg.deessLoHz, 1000, cfg.sr * 0.48);
@@ -288,7 +277,8 @@ export function repairDeclipThreshold(cfg) {
 export function dfAttenLimDb(cfg) {
   const o = getOverride(cfg, 'denoise', 'attenLimDb');
   if (o !== undefined) return Math.max(0, o);
-  return lerp(0.0, 60.0, stageStrength(cfg, 'denoise'));
+  // Deeper than this the gaps turn dead silent and the voice loses more than the noise does.
+  return lerp(0.0, 38.0, stageStrength(cfg, 'denoise'));
 }
 
 export function eqCorrection(cfg) {
@@ -339,12 +329,6 @@ export function dethumpDepthDb(cfg) {
   return lerp(0.0, 18.0, stageStrength(cfg, 'dethump'));
 }
 
-export function clarityAmountDb(cfg) {
-  const o = getOverride(cfg, 'clarity', 'amountDb');
-  if (o !== undefined) return Math.max(0, o);
-  return lerp(0.0, 3.0, stageStrength(cfg, 'clarity'));
-}
-
 export function resonanceMarginDb(cfg) {
   const o = getOverride(cfg, 'resonance', 'marginDb');
   if (o !== undefined) return o;
@@ -364,12 +348,6 @@ export function effExciterAmount(cfg) {
   return lerp(0.0, 1.0, stageStrength(cfg, 'master'));
 }
 
-export function plosiveBurstMult(cfg) {
-  const o = getOverride(cfg, 'plosives', 'burstMult');
-  if (o !== undefined) return o;
-  return lerp(24.0, 4.0, stageStrength(cfg, 'plosives'));
-}
-
 export function deessThresholdDb(cfg) {
   const o = getOverride(cfg, 'deess', 'thresholdDb');
   if (o !== undefined) return o;
@@ -385,7 +363,8 @@ export function deessMaxDb(cfg) {
 export function gateDepthDb(cfg) {
   const o = getOverride(cfg, 'gate', 'depthDb');
   if (o !== undefined) return Math.max(0, o);
-  return lerp(0.0, 24.0, stageStrength(cfg, 'gate'));
+  // A quiet, steady background: a deeper gate pumps against what is left under the words.
+  return lerp(0.0, 10.0, stageStrength(cfg, 'gate'));
 }
 
 export function breathDepthDb(cfg) {

@@ -7,7 +7,6 @@
  *   3. dethumpTrack          (dethump.py)
  *   4. dehumTrack            (dehum.py)
  *   5. alignSession          (align.py)
- *   6. deplosiveTrack        (plosives.py)
  *   7. denoiseTrack          (local Gerkmann-Hendriks 2012 SPP + Ephraim-Malah MMSE-LSA)
  *   8. dereverbTrack         (single-channel WPE matching nara-wpe)
  *
@@ -31,7 +30,6 @@ import {
   dropoutMaxGapMs,
   dethumpMarginDb,
   dethumpDepthDb,
-  plosiveBurstMult,
   blockRms,
   percentile,
   smoothGain,
@@ -1356,32 +1354,6 @@ export function alignSession(session, cfg, ctx = {}) {
     tracks: padded,
     log: `align: ${logs.join('; ')}`,
     metrics: { offsets },
-  };
-}
-
-// ---------------------------------------------------------------------------
-// 6. Plosive ("p-pop") ducking (plosives.py)
-// ---------------------------------------------------------------------------
-
-const PL_MAX_DUCK_DB = 12.0;
-
-/** A popped P is a burst of low sound like a knock, so it goes through the same limiter. */
-export function deplosiveTrack(track, cfg, ctx = {}) {
-  const c = normalizeConfig(cfg);
-  checkAbort(ctx);
-  const marginDb = 20.0 * Math.log10(plosiveBurstMult(c));
-  const res = track.audio.length < c.sr ? null : limitLowBursts(track.audio, c.sr, c.plosiveMaxHz, marginDb, PL_MAX_DUCK_DB);
-  if (!res || res.blocks === 0) {
-    return {
-      audio: track.audio,
-      log: `plosives: ${track.name} — none detected`,
-      metrics: { duckedBlocks: 0 },
-    };
-  }
-  return {
-    audio: res.audio,
-    log: `plosives: ${track.name} — turned down ${res.blocks} block(s)`,
-    metrics: { duckedBlocks: res.blocks },
   };
 }
 
