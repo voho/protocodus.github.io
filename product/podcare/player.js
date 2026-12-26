@@ -48,14 +48,15 @@ export class StudioPlayer {
   }
 
   /**
-   * audio: Float32Array or Int16Array. matchTo: with "same volume" on, the key of the sound this
+   * audio: Float32Array or Int16Array. label and detail say what it is, ink is its color as
+   * [r, g, b]. matchTo: with "same volume" on, the key of the sound this
    * one should be as loud as. levelOf: whose gain to borrow, for the "removed" sounds.
    * loops: starts over at the end even when Loop is off.
    */
-  add(key, { audio, sr, label, group = key, timeline = 'raw', matchTo = null, levelOf = key, loops = false }) {
+  add(key, { audio, sr, label, detail = '', ink, group = key, timeline = 'raw', matchTo = null, levelOf = key, loops = false }) {
     const wasActive = this.active === key;
     const at = this.time();
-    this.sources.set(key, { audio, sr, label, group, timeline, matchTo, levelOf, loops, duration: audio.length / sr });
+    this.sources.set(key, { audio, sr, label, detail, ink, group, timeline, matchTo, levelOf, loops, duration: audio.length / sr });
     if (wasActive) {
       this.position = Math.min(at, this.duration());
       if (this.playing) this._start();

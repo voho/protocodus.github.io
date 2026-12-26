@@ -169,6 +169,12 @@ async function openPage(options) {
   return page;
 }
 
+async function checkFits(page) {
+  const past = await page.evaluate(() => document.querySelector('main').getBoundingClientRect().bottom + scrollY
+    - document.querySelector('.deck').getBoundingClientRect().top);
+  check(past < 60, `${Math.round(past)}px do not fit on the screen`);
+}
+
 async function checkLayout(page, name) {
   const report = await collectLayoutReport(page);
   check(report.overflow <= 1, `horizontal overflow ${report.overflow}px: ${report.overflowEls.join(', ')}`);
@@ -218,8 +224,11 @@ try {
   current = 'opening';
   const intro = await page.locator('#intro').innerText();
   for (const claim of [/free/i, /in your browser/i, /never leaves your computer/i]) check(claim.test(intro), `the opening must say ${claim}`);
+  check(await page.locator('.private').getByText('Nothing is uploaded').isVisible(), 'the bar at the bottom says that nothing is uploaded');
+  check(await page.locator('.private a').getAttribute('target') === '_blank', 'the coffee link must not replace the page, which would lose the audio');
   await page.waitForFunction(inked, '#demo-before canvas, #demo-after canvas');
   await checkLayout(page, 'desktop-1-opening');
+  await checkFits(page);
   await checkPlays(page, '#demo-before .strip-play', 'Sample, before');
   await checkPlays(page, '#demo-after .strip-play', 'Sample, after');
 
@@ -235,6 +244,7 @@ try {
   check(/notes\.txt\.wav/.test(await page.locator('#error-text').innerText()), 'an unreadable file is named');
   await page.locator('#error-dismiss').click();
   await checkLayout(page, 'desktop-2-recordings');
+  await checkFits(page);
 
   current = 'settings';
   await page.locator('#wizard-next').click();
@@ -266,13 +276,15 @@ try {
   await page.locator('[name="engine"][value="neural"]').check();
   current = 'settings';
   await checkLayout(page, 'desktop-3-settings');
+  await checkFits(page);
   await page.locator('#mode-advanced').click();
   const order = () => page.locator('[data-stage-id]').evaluateAll(rows => rows.map(row => row.dataset.stageId));
   const factoryOrder = await order();
   check(factoryOrder.length === 19, `expected 19 steps, got ${factoryOrder.length}`);
-  await page.locator('[data-focus="dropouts-down"]').click();
+  await page.locator('[data-focus="dropouts-open"]').click();
+  await page.locator('[data-focus="move-down"]').click();
   check((await order())[1] === 'dropouts', 'a step can be moved down');
-  check(await page.evaluate(() => document.activeElement.dataset.focus) === 'dropouts-down', 'moving a step keeps the keyboard focus');
+  check(await page.evaluate(() => document.activeElement.dataset.focus) === 'move-down', 'moving a step keeps the keyboard focus');
   await page.locator('#reset-order-btn').click();
   check((await order()).join() === factoryOrder.join(), 'the order can be reset');
   await page.locator('[data-focus="denoise-open"]').click();
@@ -308,15 +320,20 @@ try {
   await page.locator('#process-btn').click();
   await page.locator('[data-key="stage:dehum"] .strip-play').waitFor();
   await page.locator('#transport-loop').click();
-  await checkPlays(page, '[data-key="stage:dehum"] .strip-play', 'After “Remove mains hum”');
+  await checkPlays(page, '[data-key="stage:dehum"] .strip-play', 'Remove mains hum');
   check(await page.locator('#cancel-btn').isVisible(), 'a step plays while the cleanup is still running');
   await page.locator('#wizard-step-4').waitFor({ timeout: 120000 });
 
   current = 'result';
-  check(await page.locator('#now-label').innerText() === 'After “Remove mains hum”', 'the end of the cleanup does not interrupt listening');
+  check(await page.locator('#now-label').innerText() === 'Remove mains hum', 'the end of the cleanup does not interrupt listening');
   check(await page.locator('#ledger-list .strip').count() === 18, 'every step but the last, which is the result, is listed');
   check(await page.evaluate(inked, '#wizard-step-4 canvas'), 'every sound has a print');
   await checkPlays(page, '[data-stage="denoise"] .removed', 'Removed by “Remove noise”');
+  check(/^Step 7 of 19/.test(await page.locator('#now-detail').innerText()), 'the player says which step it plays');
+  check(await page.locator('.strip.is-active').getAttribute('data-stage') === 'denoise', 'the row that plays is marked');
+  await page.locator('#step-tab-1').click();
+  await page.locator('#now').click();
+  check(await page.locator('[data-stage="denoise"]').isVisible(), 'the player leads back to what plays');
   // Late in the recording, where the shortened pauses make the two clocks differ.
   const original = page.locator('#result-original .strip-paper');
   const { width } = await original.boundingBox();
@@ -332,11 +349,12 @@ try {
   const shift = rawTime - await seconds();
   check(shift >= 1 && shift <= 4, `switching to the finished version keeps the place, but moved by ${shift} s`);
   const qc = await page.locator('.qc').innerText();
-  for (const unit of [/\d LUFS/, /\d dBTP/, /\d LU\b/]) check(unit.test(qc), `delivery check without ${unit}`);
+  for (const unit of [/\d LUFS/, /\d dBTP/]) check(unit.test(qc), `delivery check without ${unit}`);
   const report = JSON.parse((await waitForDownloadBytes(page, () => page.locator('#download-qc').click())).bytes);
   const denoise = report.stageLogs.find(entry => entry.stageId === 'denoise');
   check(Object.values(denoise.metrics).every(m => m.engine === 'neural' && !m.fallback), `the neural network did not run: ${JSON.stringify(denoise)}`);
   await checkLayout(page, 'desktop-4-result');
+  await checkFits(page);
 
   current = 'download, with the internet switched off';
   await page.context().setOffline(true);

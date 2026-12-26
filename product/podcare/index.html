@@ -78,12 +78,15 @@
     <div class="wrap header-bar">
       <a class="brand" href="/" aria-label="Protocodus home" data-analytics-cta="header_brand" data-analytics-action="navigate_home">
         <img src="/assets/images/logo.svg?v=20260911" alt="" width="32" height="32">
-        <span>Protocodus</span>
+        <span>Protocodus</span> <span class="brand-tool">Podcare</span>
       </a>
-      <nav class="site-nav" aria-label="Site navigation">
-        <a href="/#tools" data-analytics-cta="header_tools" data-analytics-action="navigate_section">Tools</a>
-        <a href="/fun/" data-analytics-cta="header_fun" data-analytics-action="navigate_section">Fun</a>
-        <a href="https://github.com/voho/podcare" data-analytics-cta="header_cli" data-analytics-action="open_source">Command line</a>
+      <nav class="steps" aria-label="Steps" data-analytics-ignore>
+        <ol>
+          <li><button id="step-tab-1" type="button"><span class="step-num">1</span> <span>Recordings</span></button></li>
+          <li><button id="step-tab-2" type="button"><span class="step-num">2</span> <span>Settings</span></button></li>
+          <li><button id="step-tab-3" type="button" disabled><span class="step-num">3</span> <span>Cleanup</span></button></li>
+          <li><button id="step-tab-4" type="button" disabled><span class="step-num">4</span> <span>Download</span></button></li>
+        </ol>
       </nav>
     </div>
   </header>
@@ -91,34 +94,23 @@
   <main id="main" data-analytics-ignore>
     <section id="intro" class="intro wrap" aria-labelledby="intro-heading">
       <div class="intro-copy">
-        <p class="intro-name">Podcare</p>
         <h1 id="intro-heading"><span>Free podcast cleanup.</span> <span>Your audio never leaves your computer.</span></h1>
         <p class="intro-sub">Podcare takes out hum, noise, echo and distortion, evens out the voices and sets the right loudness.</p>
-        <p class="intro-go"><a class="btn btn-large" href="#studio-shell">Add your recordings</a> <span>or play the sample below</span></p>
       </div>
-      <dl class="promise">
-        <div><dt>Free</dt><dd>All of it. No account, no trial, no watermark.</dd></div>
-        <div><dt>In your browser</dt><dd>Nothing to install. This page does the work, on your own processor.</dd></div>
-        <div><dt>Private</dt><dd>There is no upload. After your first cleanup you can switch off the internet and carry on.</dd></div>
-      </dl>
       <div class="demo" aria-label="Sample recording before and after">
         <div id="demo-before"></div>
         <div id="demo-after"></div>
       </div>
+      <dl class="promise">
+        <div><dt>Free</dt><dd>All of it. No account, no trial, no watermark.</dd></div>
+        <div><dt>In your browser</dt><dd>Nothing to install. Your own processor does the work.</dd></div>
+        <div><dt>Private</dt><dd>No upload. After one cleanup it even works offline.</dd></div>
+      </dl>
     </section>
 
     <noscript><p class="wrap noscript-note">Podcare needs JavaScript, because all the work happens on this page.</p></noscript>
 
     <div id="studio-shell" class="wrap studio">
-      <nav class="steps" aria-label="Steps">
-        <ol>
-          <li><button id="step-tab-1" type="button"><span class="step-num">1</span> <span class="step-name">Recordings</span></button></li>
-          <li><button id="step-tab-2" type="button"><span class="step-num">2</span> <span class="step-name">Settings</span></button></li>
-          <li><button id="step-tab-3" type="button" disabled><span class="step-num">3</span> <span class="step-name">Cleanup</span></button></li>
-          <li><button id="step-tab-4" type="button" disabled><span class="step-num">4</span> <span class="step-name">Download</span></button></li>
-        </ol>
-        <p class="steps-local">On your computer. Nothing is uploaded.</p>
-      </nav>
       <div id="wizard-announce" class="sr-only" aria-live="polite"></div>
 
       <div id="error-banner" class="notice is-error" role="alert" hidden>
@@ -131,8 +123,7 @@
       <section id="wizard-step-1" aria-labelledby="step1-heading">
         <h2 id="step1-heading" tabindex="-1">Add your recordings</h2>
         <div id="dropzone" class="dropzone">
-          <p class="dropzone-title">Drop audio files here</p>
-          <p class="dropzone-hint">Best with one file per microphone, but a single mixed file is fine. WAV, FLAC, MP3, M4A, OGG or WebM.</p>
+          <p><strong class="dropzone-title">Drop audio files here</strong> <span class="dropzone-hint">Best with one file per microphone. A single mixed file is fine too.</span></p>
           <div class="dropzone-actions">
             <button id="browse-tracks" type="button" class="btn">Choose files</button>
             <button id="load-sample" type="button" class="btn btn-quiet">Use the sample recording</button>
@@ -173,23 +164,11 @@
 
       <!-- 2: settings -->
       <section id="wizard-step-2" aria-labelledby="step2-heading" hidden>
-        <h2 id="step2-heading" tabindex="-1">Choose how much to fix</h2>
-
-        <section class="live" aria-labelledby="live-heading">
-          <div class="section-head">
-            <h3 id="live-heading">Listen while you adjust</h3>
-            <p class="hint">Five seconds, cleaned again after every change. Pauses stay as they are here.</p>
-          </div>
-          <div id="live-before"></div>
-          <div id="live-after"></div>
-          <label id="live-place" class="live-place"><span>Passage from <output id="live-start" class="num">0:00</output></span> <input id="live-range" type="range" min="0" step="0.5"></label>
-        </section>
-
-        <div class="preset-bar">
-          <label for="preset-select">Preset</label>
-          <select id="preset-select"></select>
-          <p id="preset-desc" class="hint"></p>
-          <div class="preset-actions">
+        <div class="step-head">
+          <h2 id="step2-heading" tabindex="-1">Choose how much to fix</h2>
+          <div class="preset-bar">
+            <label for="preset-select">Preset</label>
+            <select id="preset-select" aria-describedby="preset-desc"></select>
             <button id="preset-update" type="button" class="btn-text" hidden>Save changes</button>
             <button id="preset-save" type="button" class="btn-text">Save as new</button>
             <button id="preset-rename" type="button" class="btn-text" hidden>Rename</button>
@@ -198,29 +177,37 @@
             <button id="preset-import-btn" type="button" class="btn-text">Import</button>
             <input id="preset-import-file" type="file" accept=".json,application/json" hidden>
           </div>
-          <form id="preset-dialog" class="preset-dialog" hidden>
-            <label id="preset-dialog-label" for="preset-dialog-input">Preset name</label>
-            <input id="preset-dialog-input" type="text" maxlength="64" required>
-            <button type="submit" class="btn">Save</button>
-            <button id="preset-dialog-cancel" type="button" class="btn-text">Cancel</button>
-          </form>
         </div>
+        <p id="preset-desc" class="sr-only"></p>
+        <form id="preset-dialog" class="preset-dialog" hidden>
+          <label id="preset-dialog-label" for="preset-dialog-input">Preset name</label>
+          <input id="preset-dialog-input" type="text" maxlength="64" required>
+          <button type="submit" class="btn">Save</button>
+          <button id="preset-dialog-cancel" type="button" class="btn-text">Cancel</button>
+        </form>
 
-        <div class="mode-switch" role="tablist" aria-label="Level of detail">
-          <button id="mode-simple" type="button" role="tab" aria-controls="panel-simple">Simple</button>
-          <button id="mode-advanced" type="button" role="tab" aria-controls="panel-advanced">Every step</button>
-        </div>
+        <section class="live" aria-labelledby="live-heading">
+          <div class="section-head">
+            <h3 id="live-heading">Listen while you adjust</h3>
+            <label id="live-place" class="live-place"><span>Five seconds from <output id="live-start" class="num">0:00</output></span> <input id="live-range" type="range" min="0" step="0.5"></label>
+          </div>
+          <div id="live-before"></div>
+          <div id="live-after"></div>
+        </section>
 
-        <div class="strength">
+        <div class="strength-row">
           <label for="strength">Strength</label>
-          <output id="strength-value" for="strength">80%</output>
           <input id="strength" type="range" min="0" max="100" step="1" value="80">
-          <div class="strength-scale" aria-hidden="true"><span>Off</span><span>Medium</span><span>Heavy</span></div>
+          <output id="strength-value" for="strength">80%</output>
+          <div class="mode-switch" role="tablist" aria-label="Level of detail">
+            <button id="mode-simple" type="button" role="tab" aria-controls="panel-simple">Simple</button>
+            <button id="mode-advanced" type="button" role="tab" aria-controls="panel-advanced">Every step</button>
+          </div>
         </div>
 
-        <div id="panel-simple" role="tabpanel" aria-labelledby="mode-simple">
+        <div id="panel-simple" role="tabpanel" aria-labelledby="mode-simple" class="settings-grid">
           <div id="simple-groups" class="checks"></div>
-          <div class="pair">
+          <div class="side">
             <fieldset id="delivery-pills" class="choices">
               <legend>Loudness</legend>
               <label><input type="radio" name="delivery" value="podcast"> Podcast <small>−16 LUFS</small></label>
@@ -237,25 +224,15 @@
           </div>
         </div>
 
-        <div id="panel-advanced" role="tabpanel" aria-labelledby="mode-advanced" hidden>
-          <div class="section-head">
-            <h3>Steps, in the order they run</h3>
-            <button id="reset-order-btn" type="button" class="btn-text">Reset the order</button>
+        <div id="panel-advanced" role="tabpanel" aria-labelledby="mode-advanced" class="settings-grid" hidden>
+          <div>
+            <div class="section-head">
+              <h3>Steps, in the order they run</h3>
+              <button id="reset-order-btn" type="button" class="btn-text">Reset the order</button>
+            </div>
+            <div id="stage-rack" class="rack" tabindex="-1"></div>
           </div>
-          <div id="stage-rack" class="rack"></div>
-          <h3>Finished file</h3>
-          <div class="fields">
-            <label>Loudness, LUFS <input id="cfg-lufs" type="number" min="-36" max="-8" step="0.5"></label>
-            <label>Highest peak, dBTP <input id="cfg-true-peak" type="number" min="-6" max="0" step="0.1"></label>
-            <label>Limiter margin, dB <input id="cfg-tp-margin" type="number" min="0" max="4" step="0.1"></label>
-            <label>Sample rate
-              <select id="cfg-out-sr">
-                <option value="44100">44.1 kHz</option>
-                <option value="48000">48 kHz</option>
-                <option value="24000">24 kHz</option>
-              </select>
-            </label>
-          </div>
+          <div id="stage-detail" class="stage-detail"></div>
         </div>
 
         <label class="check nocut" for="nocut">
@@ -266,12 +243,12 @@
 
       <!-- 3: cleanup -->
       <section id="wizard-step-3" aria-labelledby="step3-heading" hidden>
-        <h2 id="step3-heading" tabindex="-1">Clean it up</h2>
-        <p id="process-summary" class="lede"></p>
-        <div class="process-actions">
-          <button id="process-btn" type="button" class="btn btn-large">Clean up the audio</button>
-          <button id="cancel-btn" type="button" class="btn btn-quiet btn-large" hidden>Cancel</button>
+        <div class="step-head">
+          <h2 id="step3-heading" tabindex="-1">Clean it up</h2>
+          <button id="process-btn" type="button" class="btn">Clean up the audio</button>
+          <button id="cancel-btn" type="button" class="btn btn-quiet" hidden>Cancel</button>
         </div>
+        <p id="process-summary" class="hint"></p>
         <div id="progress-box" class="progress" hidden>
           <div id="progress-bar" class="progress-track" role="progressbar" aria-label="Cleanup progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="progress-fill"></i></div>
           <p><span id="progress-stage"></span> <span id="progress-meta" class="num"></span></p>
@@ -281,31 +258,30 @@
 
       <!-- 4: listen and download -->
       <section id="wizard-step-4" aria-labelledby="step4-heading" hidden>
-        <h2 id="step4-heading" tabindex="-1">Listen and download</h2>
+        <div class="step-head">
+          <h2 id="step4-heading" tabindex="-1">Listen and download</h2>
+          <div class="export">
+            <label class="sr-only" for="export-format">File format</label>
+            <select id="export-format"></select>
+            <button id="download-audio" type="button" class="btn">Download</button>
+          </div>
+        </div>
+        <p id="export-status" class="hint export-status" aria-live="polite"></p>
         <div id="stale-result-banner" class="notice" hidden>
           <span>You changed something since this version was made.</span>
           <button id="reprocess-from-step4" type="button" class="btn-text">Clean up again</button>
         </div>
-        <div class="strips strips-large">
+        <div class="strips-large">
           <div id="result-original"></div>
           <div id="result-final"></div>
         </div>
-        <p id="duration-note" class="hint" hidden></p>
-
-        <div class="delivery">
-          <div class="export">
-            <label for="export-format">File format</label>
-            <select id="export-format"></select>
-            <button id="download-audio" type="button" class="btn btn-large">Download</button>
-            <p id="export-status" class="hint" aria-live="polite"></p>
-          </div>
-          <div class="qc">
-            <h3 id="qc-heading">Delivery check</h3>
-            <dl id="qc-list"></dl>
-            <ul id="qc-warnings" class="qc-warnings"></ul>
-            <button id="download-qc" type="button" class="btn-text">Download the report</button>
-          </div>
+        <div class="qc">
+          <h3 id="qc-heading">Delivery check</h3>
+          <dl id="qc-list"></dl>
+          <button id="download-qc" type="button" class="btn-text">Report</button>
+          <button id="wizard-start-over" type="button" class="btn-text">Start over</button>
         </div>
+        <ul id="qc-warnings" class="qc-warnings"></ul>
         <div id="ledger-slot-4"></div>
       </section>
 
@@ -315,7 +291,7 @@
           <h3>What each step did</h3>
           <p id="ledger-note" class="hint"></p>
         </div>
-        <ol id="ledger-list" class="strips"></ol>
+        <ol id="ledger-list"></ol>
       </div>
     </div>
   </main>
@@ -324,26 +300,28 @@
     <div class="wrap">
       <p>The sample voices are AI-generated and the faults were added on purpose. Noise removal is <a href="https://github.com/Rikorose/DeepFilterNet">DeepFilterNet3</a>, running on this page.</p>
       <p>Prefer a terminal, or need to cut filler words? <a href="https://github.com/voho/podcare" data-analytics-cta="footer_cli_source" data-analytics-action="open_source">Podcare for the command line</a> is open source.</p>
-      <p><a href="/" data-analytics-cta="footer_brand" data-analytics-action="navigate_home">Protocodus</a> · <a href="/fun/" data-analytics-cta="footer_fun" data-analytics-action="navigate_section">Fun</a></p>
+      <p><a href="/" data-analytics-cta="footer_brand" data-analytics-action="navigate_home">Protocodus</a> · <a href="/#tools" data-analytics-cta="footer_tools" data-analytics-action="navigate_section">Tools</a> · <a href="/fun/" data-analytics-cta="footer_fun" data-analytics-action="navigate_section">Fun</a> · <a href="https://buymeacoffee.com/protocodus" class="coffee-link" target="_blank" rel="noopener" data-analytics-cta="footer_buy_me_a_coffee" data-analytics-action="open_support"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/images/buymeacoffee.svg#icon"/></svg> Buy me a coffee</a></p>
     </div>
   </footer>
 
-  <!-- Transport and step navigation -->
-  <div class="deck" role="region" aria-label="Player and steps" data-analytics-ignore>
+  <!-- What is playing, where in it, and the way on -->
+  <div class="deck" role="region" aria-label="Player" data-analytics-ignore>
+    <div class="private">
+      <div class="wrap">
+        <p><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 7V5a4 4 0 0 1 8 0v2h1v8H3V7zm2 0h4V5a2 2 0 0 0-4 0z"/></svg> <strong>On your computer. Nothing is uploaded.</strong> <span>Free, with no account.</span></p>
+        <a href="https://buymeacoffee.com/protocodus" class="coffee-btn" target="_blank" rel="noopener"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/images/buymeacoffee.svg#icon"/></svg> <span>Happy with the result?</span> Buy me a coffee ;)</a>
+      </div>
+    </div>
     <div class="wrap deck-bar">
       <div id="transport" class="transport" hidden>
-        <button id="transport-back" type="button" class="deck-btn" aria-label="Back 5 seconds">−5</button>
         <button id="transport-play" type="button" class="deck-play" aria-label="Play"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="i-play" d="M4 2.2v11.6L13.6 8z"/><path class="i-pause" d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z"/></svg></button>
-        <button id="transport-fwd" type="button" class="deck-btn" aria-label="Forward 5 seconds">+5</button>
-        <p class="now"><span id="now-label"></span> <span class="num"><span id="time-current">0:00</span> / <span id="time-total">0:00</span></span></p>
+        <button id="now" type="button" class="now" title="Show it on the page"><span id="now-label"></span> <span id="now-detail"></span></button>
+        <div id="now-paper" class="strip-paper" tabindex="0" role="slider" aria-label="Position" aria-valuemin="0"><canvas></canvas><i class="strip-head"></i></div>
+        <p class="now-time num"><span id="time-current">0:00</span> / <span id="time-total">0:00</span></p>
         <button id="transport-loop" type="button" class="deck-btn" aria-pressed="false">Loop</button>
         <button id="loudness-match" type="button" class="deck-btn" aria-pressed="true" title="Plays every version equally loud, so you compare the sound and not the volume">Same volume</button>
       </div>
-      <div class="deck-nav">
-        <button id="wizard-start-over" type="button" class="deck-btn" hidden>Start over</button>
-        <button id="wizard-prev" type="button" class="deck-btn" hidden>Back</button>
-        <button id="wizard-next" type="button" class="btn deck-next" hidden>Next: Settings</button>
-      </div>
+      <button id="wizard-next" type="button" class="btn deck-next" hidden>Next: Settings</button>
     </div>
   </div>
 </body>

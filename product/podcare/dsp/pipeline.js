@@ -136,7 +136,7 @@ export const STAGE_CATALOG = [
   },
   {
     id: 'repair',
-    name: 'Repair clipping and clicks',
+    name: 'Repair distortion',
     shortName: 'Repair',
     category: 'Restore',
     level: 'track',
@@ -195,7 +195,7 @@ export const STAGE_CATALOG = [
     ],
     isEnabled: (c) => c.s > 0 && (c.declip || c.hpfHz > 0),
     describe: (c) =>
-      [c.declip && 'Cut-off peaks and clicks', c.hpfHz > 0 && `rumble below ${c.hpfHz.toFixed(0)} Hz`].filter(Boolean).join(', '),
+      [c.declip && 'Peaks and clicks', c.hpfHz > 0 && `rumble below ${c.hpfHz.toFixed(0)} Hz`].filter(Boolean).join(', '),
     fn: repairTrack,
   },
   {
@@ -973,6 +973,18 @@ export const STAGE_CATALOG = [
         type: 'range',
         target: 'config',
         hint: 'Extra room under the limit, used up by MP3 encoding.',
+      },
+      {
+        key: 'outSr',
+        label: 'Sample rate',
+        type: 'select',
+        target: 'config',
+        options: [
+          { value: 44100, label: '44.1 kHz' },
+          { value: 48000, label: '48 kHz' },
+          { value: 24000, label: '24 kHz' },
+        ],
+        hint: 'Of the finished file.',
       },
     ],
     isEnabled: () => true,
