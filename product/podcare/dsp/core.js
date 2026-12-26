@@ -332,13 +332,13 @@ export function dropoutMaxGapMs(cfg) {
 export function dethumpMarginDb(cfg) {
   const o = getOverride(cfg, 'dethump', 'marginDb');
   if (o !== undefined) return o;
-  return lerp(18.0, 6.0, stageStrength(cfg, 'dethump'));
+  return lerp(27.0, 12.0, stageStrength(cfg, 'dethump'));
 }
 
 export function dethumpDepthDb(cfg) {
   const o = getOverride(cfg, 'dethump', 'depthDb');
   if (o !== undefined) return Math.max(0, o);
-  return lerp(0.0, 12.0, stageStrength(cfg, 'dethump'));
+  return lerp(0.0, 18.0, stageStrength(cfg, 'dethump'));
 }
 
 export function clarityAmountDb(cfg) {

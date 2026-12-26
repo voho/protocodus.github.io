@@ -503,10 +503,10 @@ check('core: strength helpers match config.py exactly', () => {
   approx(core.dropoutMaxGapMs(c8), 40, 1e-9);
   approx(core.dropoutMaxGapMs(c1), 50, 1e-9);
 
-  approx(core.dethumpMarginDb(c0), 18, 1e-9);
-  approx(core.dethumpMarginDb(c1), 6, 1e-9);
+  approx(core.dethumpMarginDb(c0), 27, 1e-9);
+  approx(core.dethumpMarginDb(c1), 12, 1e-9);
   approx(core.dethumpDepthDb(c0), 0, 1e-9);
-  approx(core.dethumpDepthDb(c1), 12, 1e-9);
+  approx(core.dethumpDepthDb(c1), 18, 1e-9);
 
   approx(core.clarityAmountDb(c0), 0, 1e-9);
   approx(core.clarityAmountDb(c1), 3, 1e-9);

@@ -704,41 +704,111 @@ export function repairTrack(track, cfg, ctx = {}) {
 // 3. LF de-thump / handling-noise gate (dethump.py)
 // ---------------------------------------------------------------------------
 
-const DT_BLOCK_S = 0.01;
-const DT_LF_LO = 50.0;
-const DT_LF_HI = 160.0;
-const DT_MEDIAN_S = 0.3;
-const DT_FAR_GAP_S = 0.10;
-const DT_FAR_WIN_S = 0.15;
-const DT_DECAY_RATIO = 0.5;
-const DT_FAR_FLOOR_MULT = 8.0;
-const DT_AUDIBLE_FLOOR_MULT = 2.0;
-const DT_DILATE = 2;
-const DT_ATTACK_BLOCKS = 0.5;
-const DT_RELEASE_BLOCKS = 6.0;
+const LB_BLOCK_S = 0.01;
+const LB_SUB_HZ = 50.0;
+const LB_LOW_HZ = 150.0;
+const LB_SEGMENT_S = 10.0;
+const LB_MIN_SPEECH_BLOCKS = 50;
+const LB_SPEECH_FRAC = 0.01;
+const LB_AUDIBLE_FRAC = 1e-4;
+const LB_SUB_FLOOR = dbToLin(-24.0);
+const LB_UNVOICED_FRAC = 0.5;
+const LB_RELEASE_BLOCKS = 3.0;
 
-function farMean(x, gap, w) {
-  const n = x.length;
-  const cs = new Float64Array(n + 1);
-  for (let i = 0; i < n; i++) {
-    cs[i + 1] = cs[i] + x[i];
+/**
+ * Turns down bursts of low sound: a knock on the desk, a bump on the stand, a popped P.
+ * A burst is what lifts the low end far above the level it usually has nearby. Below 50 Hz
+ * there is no voice, so that band shows a burst under any speaker and is brought back to its
+ * usual level. 50-150 Hz holds the pitch of a low voice: it is steadier, so half the margin
+ * is enough, and it is turned down by `depthDb` at most, also whenever the band below is.
+ */
+function limitLowBursts(audio, sr, marginDb, depthDb) {
+  const n = audio.length;
+  const hop = Math.floor(LB_BLOCK_S * sr);
+  const sub = sosfiltfilt(butterworthSos(4, LB_SUB_HZ, 'lowpass', sr), audio);
+  const low = sosfiltfilt(butterworthSos(4, LB_LOW_HZ, 'lowpass', sr), audio);
+  for (let i = 0; i < n; i++) low[i] -= sub[i];
+  const eSub = blockEnergy(sub, hop);
+  const eLow = blockEnergy(low, hop);
+  const eAll = blockEnergy(audio, hop);
+  const nBlocks = eAll.length;
+  const eRest = new Float64Array(nBlocks);
+  const lowShare = new Float64Array(nBlocks);
+  for (let i = 0; i < nBlocks; i++) {
+    eRest[i] = Math.max(eAll[i] - eSub[i] - eLow[i], 0.0);
+    lowShare[i] = eLow[i] / (eRest[i] + 1e-20);
   }
-  const out = new Float64Array(n);
+  const speech = LB_SPEECH_FRAC * percentile(eAll, 90.0);
+  const audible = LB_AUDIBLE_FRAC * percentile(eAll, 90.0);
+
+  // The usual level is that of the whole track, or of this stretch of it where the speaker is louder.
+  // It is measured only where there is sound above the low end, so a knock in a pause does not count.
+  const segBlocks = Math.round(LB_SEGMENT_S / LB_BLOCK_S);
+  const usual = (e, from, to) => {
+    const spoken = [];
+    for (let i = from; i < to; i++) {
+      if (eRest[i] > speech) spoken.push(e[i]);
+    }
+    return spoken.length >= LB_MIN_SPEECH_BLOCKS ? percentile(spoken, 90.0) : -1.0;
+  };
+  const usualSub = usual(eSub, 0, nBlocks);
+  const usualLow = usual(eLow, 0, nBlocks);
+  const usualShare = usual(lowShare, 0, nBlocks);
+  if (usualSub < 0.0) return null;
+
+  const marginSub = dbToLin(marginDb) ** 2;
+  const marginLow = dbToLin(marginDb);
+  const duck = dbToLin(-depthDb);
+  const subGain = new Float32Array(nBlocks).fill(1.0);
+  const lowGain = new Float32Array(nBlocks).fill(1.0);
+  let blocks = 0;
+  for (let from = 0; from < nBlocks; from += segBlocks) {
+    const to = Math.min(nBlocks, from + segBlocks);
+    const limitSub = Math.max(marginSub * Math.max(usualSub, usual(eSub, from, to)), audible);
+    const lowHere = Math.max(usualLow, usual(eLow, from, to));
+    for (let i = from; i < to; i++) {
+      // A low voice comes with sound above it: with little there, less of the low band can be voice.
+      const voiced = Math.min(Math.max(usualShare * eRest[i], LB_UNVOICED_FRAC * lowHere), lowHere);
+      const limitLow = Math.max(marginLow * voiced, audible);
+      if (eSub[i] > limitSub) subGain[i] = Math.max(limitSub / eSub[i], LB_SUB_FLOOR);
+      if (eLow[i] > limitLow) lowGain[i] = limitLow / eLow[i];
+      lowGain[i] = Math.max(Math.min(lowGain[i], subGain[i]), duck);
+      if (lowGain[i] < 1.0) blocks++;
+    }
+  }
+  if (blocks === 0) return { audio, blocks };
+
+  const gSub = smoothGain(subGain, 0.0, LB_RELEASE_BLOCKS);
+  const gLow = smoothGain(lowGain, 0.0, LB_RELEASE_BLOCKS);
   for (let i = 0; i < n; i++) {
-    const f0 = Math.min(n, i + 1 + gap);
-    const f1 = Math.min(n, i + 1 + gap + w);
-    const span = f1 - f0;
-    out[i] = span > 0 ? (cs[f1] - cs[f0]) / span : Infinity;
+    const pos = Math.min(Math.max(i / hop - 0.5, 0.0), nBlocks - 1);
+    const k = Math.min(Math.floor(pos), nBlocks - 2);
+    const frac = pos - k;
+    const cutSub = 1.0 - (gSub[k] + (gSub[k + 1] - gSub[k]) * frac);
+    const cutLow = 1.0 - (gLow[k] + (gLow[k + 1] - gLow[k]) * frac);
+    low[i] = audio[i] - cutSub * sub[i] - cutLow * low[i];
+  }
+  return { audio: low, blocks };
+}
+
+/** Mean energy of each `hop` samples, averaged over three blocks. */
+function blockEnergy(x, hop) {
+  const rms = blockRms(x, hop);
+  const m = rms.length;
+  const out = new Float64Array(m);
+  for (let i = 0; i < m; i++) {
+    const a = rms[Math.max(i - 1, 0)];
+    const b = rms[i];
+    const c = rms[Math.min(i + 1, m - 1)];
+    out[i] = (a * a + b * b + c * c) / 3.0;
   }
   return out;
 }
 
 export function dethumpTrack(track, cfg, ctx = {}) {
   const c = normalizeConfig(cfg);
-  const sr = c.sr;
   const depth = dethumpDepthDb(c);
-  const hop = Math.floor(DT_BLOCK_S * sr);
-  if (depth <= 0.0 || hop < 1 || track.audio.length < hop * 8) {
+  if (depth <= 0.0 || track.audio.length < c.sr) {
     return {
       audio: track.audio,
       log: `dethump: ${track.name} — skipped`,
@@ -746,79 +816,18 @@ export function dethumpTrack(track, cfg, ctx = {}) {
     };
   }
   checkAbort(ctx);
-
-  const hi = Math.min(DT_LF_HI, sr * 0.5 * 0.98);
-  const sos = butterworthSos(4, [DT_LF_LO, hi], 'bandpass', sr);
-  const lfBand = sosfiltfilt(sos, track.audio);
-  const lfRms = blockRms(lfBand, hop);
-  const fullRms = blockRms(track.audio, hop);
-  const nBlocks = lfRms.length;
-  if (nBlocks < 4) {
-    return {
-      audio: track.audio,
-      log: `dethump: ${track.name} — too short`,
-      metrics: { duckedBlocks: 0, depthDb: depth },
-    };
-  }
-
-  const hiRms = new Float64Array(nBlocks);
-  for (let i = 0; i < nBlocks; i++) {
-    const diff = fullRms[i] * fullRms[i] - lfRms[i] * lfRms[i];
-    hiRms[i] = Math.sqrt(diff > 0.0 ? diff : 0.0) + 1e-12;
-  }
-
-  const win = Math.max(3, Math.floor(DT_MEDIAN_S / DT_BLOCK_S));
-  const lfBaseRaw = medianFilter1d(lfRms, win, 'reflect');
-  const noiseFloor = percentile(lfRms, 10.0);
-  const hiFloor = percentile(hiRms, 10.0) + 1e-12;
-  const hiFar = farMean(
-    hiRms,
-    Math.floor(DT_FAR_GAP_S / DT_BLOCK_S),
-    Math.max(2, Math.floor(DT_FAR_WIN_S / DT_BLOCK_S)),
-  );
-
-  const margin = dbToLin(dethumpMarginDb(c));
-  const mask = new Uint8Array(nBlocks);
-  let anyThump = false;
-  for (let i = 0; i < nBlocks; i++) {
-    const lfSpike = lfRms[i] / (lfBaseRaw[i] + 1e-12) >= margin;
-    const audible = lfRms[i] > DT_AUDIBLE_FLOOR_MULT * noiseFloor;
-    const hfDecayed = hiFar[i] <= DT_DECAY_RATIO * hiRms[i] && hiFar[i] <= hiFloor * DT_FAR_FLOOR_MULT;
-    if (lfSpike && audible && hfDecayed) {
-      mask[i] = 1;
-      anyThump = true;
-    }
-  }
-  if (!anyThump) {
+  const res = limitLowBursts(track.audio, c.sr, dethumpMarginDb(c), depth);
+  if (!res || res.blocks === 0) {
     return {
       audio: track.audio,
       log: `dethump: ${track.name} — none detected`,
       metrics: { duckedBlocks: 0, depthDb: depth },
     };
   }
-
-  const dilated = binaryDilation1d(mask, DT_DILATE);
-  const duckLin = dbToLin(-depth);
-  const gains = new Float32Array(nBlocks);
-  let duckedBlocks = 0;
-  for (let i = 0; i < nBlocks; i++) {
-    if (dilated[i]) {
-      gains[i] = duckLin;
-      duckedBlocks++;
-    } else {
-      gains[i] = 1.0;
-    }
-  }
-  const smoothed = smoothGain(gains, DT_ATTACK_BLOCKS, DT_RELEASE_BLOCKS);
-  const env = gainToSamples(smoothed, hop, track.audio.length);
-  const out = new Float32Array(track.audio.length);
-  for (let i = 0; i < out.length; i++) {
-    out[i] = track.audio[i] - lfBand[i] * (1.0 - env[i]);
-  }
   return {
-    audio: out,
-    log: `dethump: ${track.name} — ducked ${duckedBlocks} block(s) of LF thump by ${depth.toFixed(0)} dB`,
-    metrics: { duckedBlocks, depthDb: depth },
+    audio: res.audio,
+    log: `dethump: ${track.name} — turned down ${res.blocks} block(s) of low bursts`,
+    metrics: { duckedBlocks: res.blocks, depthDb: depth },
   };
 }
 
