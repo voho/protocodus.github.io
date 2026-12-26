@@ -21,6 +21,7 @@ import {
   effMaxPause,
   effTargetPause,
   levelerRangeDb,
+  crosstalkDepthDb,
   blockRms,
   percentile,
   smoothGain,
@@ -980,6 +981,167 @@ function applyHeadroom(mix, label) {
   };
 }
 
+const XT_SR = 16000;
+const XT_NFFT = 512;
+const XT_HOP = 160;
+const XT_SAMPLE_BLOCKS = 200;
+const XT_SAMPLES = 60;
+const XT_WARMUP_BLOCKS = 20;
+const XT_ACTIVE_REL_DB = -25.0;
+// A microphone that hears the others less than 10 dB down cannot be told from them, and one
+// that hears them more than 40 dB down has nothing worth turning down.
+const XT_MAX_BLEED_DB = -10.0;
+const XT_MIN_BLEED_DB = -40.0;
+const XT_BLEED_PERCENTILE = 75.0;
+const XT_MIN_BLOCKS = 100;
+const XT_OWN_FACTOR = 8.0;
+const XT_OPEN_FROM_DB = -6.0;
+const XT_OPEN_RANGE_DB = 6.0;
+const XT_TAIL = Math.pow(10.0, -1.5 / 10.0);
+const XT_LOOKAHEAD_BLOCKS = 10;
+const XT_HOLD_BLOCKS = 25;
+const XT_OPEN_BLOCKS = 3;
+const XT_CLOSE_BLOCKS = 20;
+
+/**
+ * Spectra of every track for blocks [from, to), 10 ms apart, up to 8 kHz: calls
+ * visit(block, power, tail) with one array per track. `tail` is the power with the room's
+ * decay held on: a room keeps sounding in the other microphones after a speaker stops.
+ */
+function xtSpectra(tracks, sr, from, to, visit) {
+  const q = Math.max(1, Math.round(sr / XT_SR));
+  const nBins = XT_NFFT / 2 + 1;
+  const win = hannWindow(XT_NFFT);
+  const frame = new Float64Array(XT_NFFT);
+  const power = tracks.map(() => new Float32Array(nBins));
+  const tail = tracks.map(() => new Float32Array(nBins));
+  for (let block = Math.max(0, from - XT_WARMUP_BLOCKS); block < to; block++) {
+    const start = Math.round((block + 0.5) * XT_HOP - XT_NFFT / 2) * q;
+    for (let t = 0; t < tracks.length; t++) {
+      const a = tracks[t].audio;
+      for (let j = 0; j < XT_NFFT; j++) {
+        const at = start + j * q;
+        let sum = 0.0;
+        if (at >= 0 && at + q <= a.length) for (let i = 0; i < q; i++) sum += a[at + i];
+        frame[j] = sum * win[j];
+      }
+      const { re, im } = rfft(frame, XT_NFFT);
+      for (let k = 0; k < nBins; k++) {
+        power[t][k] = re[k] * re[k] + im[k] * im[k];
+        tail[t][k] = Math.max(power[t][k], tail[t][k] * XT_TAIL);
+      }
+    }
+    if (block >= from) visit(block, power, tail);
+  }
+}
+
+/**
+ * How microphone k's speaker shows up in each other microphone t: bleed[t][k] is the share of
+ * k's power per bin, or null when t does not overhear k. Measured on samples of the session.
+ */
+function xtBleed(tracks, sr, nBlocks) {
+  const nBins = XT_NFFT / 2 + 1;
+  const nSamples = Math.min(XT_SAMPLES, Math.floor(nBlocks / XT_SAMPLE_BLOCKS));
+  const powers = tracks.map(() => []);
+  const tails = tracks.map(() => []);
+  for (let s = 0; s < nSamples; s++) {
+    const from = Math.floor((s * (nBlocks - XT_SAMPLE_BLOCKS)) / Math.max(1, nSamples - 1));
+    xtSpectra(tracks, sr, from, from + XT_SAMPLE_BLOCKS, (block, power, tail) => {
+      for (let t = 0; t < tracks.length; t++) {
+        powers[t].push(power[t].slice());
+        tails[t].push(tail[t].slice());
+      }
+    });
+  }
+  const levels = powers.map((frames) => Float32Array.from(frames, (p) => 10.0 * Math.log10(p.reduce((a, b) => a + b, 0) + 1e-20)));
+  const active = levels.map((db) => percentile(db, 95.0) + XT_ACTIVE_REL_DB);
+
+  return tracks.map((_, t) => tracks.map((_, k) => {
+    if (k === t) return null;
+    // Blocks where k talks and t is clearly quieter: t holds what it overhears, and little else.
+    const blocks = [];
+    const diffs = [];
+    for (let i = 0; i < levels[k].length; i++) {
+      const d = levels[t][i] - levels[k][i];
+      if (levels[k][i] > active[k] && d < XT_MAX_BLEED_DB) {
+        blocks.push(i);
+        diffs.push(d);
+      }
+    }
+    if (blocks.length < XT_MIN_BLOCKS || percentile(diffs, XT_BLEED_PERCENTILE) < XT_MIN_BLEED_DB) return null;
+    const raw = new Float32Array(nBins);
+    const ratios = new Float32Array(blocks.length);
+    for (let b = 0; b < nBins; b++) {
+      for (let i = 0; i < blocks.length; i++) ratios[i] = powers[t][blocks[i]][b] / (tails[k][blocks[i]][b] + 1e-20);
+      raw[b] = percentile(ratios, XT_BLEED_PERCENTILE);
+    }
+    // One bin's estimate is rough; its neighbours share the same path through the room.
+    const share = new Float32Array(nBins);
+    for (let b = 0; b < nBins; b++) {
+      let sum = 0.0;
+      const lo = Math.max(0, b - 4);
+      const hi = Math.min(nBins - 1, b + 4);
+      for (let j = lo; j <= hi; j++) sum += raw[j];
+      share[b] = sum / (hi - lo + 1);
+    }
+    return share;
+  }));
+}
+
+/**
+ * Automatic mixing: a gain in dB per 10 ms block for every track, down to -depthDb while a
+ * microphone holds only what it overhears of the others. What a microphone overhears is
+ * predicted bin by bin from the other microphones; a voice of its own stands out of that in
+ * its own harmonics even when it is the softer one, so people talking over each other all
+ * stay open. Returns null when no microphone overhears another.
+ */
+export function crosstalkGains(tracks, sr, depthDb) {
+  const hop = XT_HOP * Math.max(1, Math.round(sr / XT_SR));
+  const nBlocks = Math.floor(Math.max(...tracks.map((t) => t.audio.length)) / hop);
+  if (depthDb <= 0 || tracks.length < 2 || nBlocks < XT_SAMPLE_BLOCKS) return null;
+  const bleed = xtBleed(tracks, sr, nBlocks);
+  if (bleed.every((row) => row.every((share) => share === null))) return null;
+
+  const nBins = XT_NFFT / 2 + 1;
+  const gains = tracks.map(() => new Float32Array(nBlocks));
+  xtSpectra(tracks, sr, 0, nBlocks, (block, power, tail) => {
+    for (let t = 0; t < tracks.length; t++) {
+      let own = 0.0;
+      let overheard = 0.0;
+      for (let b = 0; b < nBins; b++) {
+        let expected = 0.0;
+        for (let k = 0; k < tracks.length; k++) {
+          if (bleed[t][k]) expected = Math.max(expected, bleed[t][k][b] * tail[k][b]);
+        }
+        overheard += expected;
+        own += Math.max(0.0, power[t][b] - XT_OWN_FACTOR * expected);
+      }
+      const ownDb = 10.0 * Math.log10((own + 1e-20) / (overheard + 1e-20));
+      gains[t][block] = depthDb * (clamp((ownDb - XT_OPEN_FROM_DB) / XT_OPEN_RANGE_DB, 0.0, 1.0) - 1.0);
+    }
+  });
+
+  for (const target of gains) {
+    // A voice lasts: one block that stands out alone is a click or a peak of the bleed.
+    const lasting = new Float32Array(nBlocks);
+    for (let i = 0; i < nBlocks; i++) {
+      lasting[i] = Math.min(target[Math.max(0, i - 1)], target[i], target[Math.min(nBlocks - 1, i + 1)]);
+    }
+    // Open ahead of the first syllable and stay open through the pauses inside a phrase.
+    const held = new Float32Array(nBlocks);
+    for (let i = 0; i < nBlocks; i++) {
+      let top = -depthDb;
+      const end = Math.min(nBlocks - 1, i + XT_LOOKAHEAD_BLOCKS);
+      for (let j = Math.max(0, i - XT_HOLD_BLOCKS); j <= end; j++) top = Math.max(top, lasting[j]);
+      held[i] = top;
+    }
+    for (let i = 1; i < nBlocks; i++) held[i] = Math.max(held[i], held[i - 1] - depthDb / XT_CLOSE_BLOCKS);
+    for (let i = nBlocks - 2; i >= 0; i--) held[i] = Math.max(held[i], held[i + 1] - depthDb / XT_OPEN_BLOCKS);
+    target.set(held);
+  }
+  return { gains, hop };
+}
+
 export function mixdownSession(session, cfg, ctx = {}) {
   const c = normalizeConfig(cfg);
   const tracks = session?.tracks;
@@ -1016,13 +1178,30 @@ export function mixdownSession(session, cfg, ctx = {}) {
   for (const t of tracks) {
     if (t.audio.length > maxLen) maxLen = t.audio.length;
   }
+  const depthDb = crosstalkDepthDb(c);
+  const crosstalk = crosstalkGains(tracks, c.sr, depthDb);
   const mix = new Float64Array(maxLen);
-  for (const t of tracks) {
+  const closedShare = [];
+  tracks.forEach((t, ti) => {
     const a = t.audio;
-    for (let i = 0; i < a.length; i++) {
-      mix[i] += a[i];
+    if (!crosstalk) {
+      for (let i = 0; i < a.length; i++) mix[i] += a[i];
+      return;
     }
-  }
+    const { hop } = crosstalk;
+    const lin = Float32Array.from(crosstalk.gains[ti], dbToLin);
+    closedShare.push(lin.reduce((n, g) => n + (g < 0.9), 0) / lin.length);
+    for (let i = 0; i < a.length; i++) {
+      // Blocks are centred half a hop in; in between, the gain moves in a straight line.
+      const pos = Math.min(lin.length - 1, Math.max(0, i / hop - 0.5));
+      const k = Math.min(lin.length - 2, Math.floor(pos));
+      mix[i] += a[i] * (lin[k] + (lin[k + 1] - lin[k]) * (pos - k));
+    }
+  });
+  const crosstalkLog = crosstalk
+    ? `, idle microphones down by up to ${depthDb.toFixed(0)} dB (${tracks.map((t, i) => `${t.name} ${Math.round(100 * closedShare[i])}%`).join(', ')} of the time)`
+    : '';
+  const crosstalkMetrics = { depthDb: crosstalk ? depthDb : 0, closedShare };
 
   if (c.master) {
     const out = new Float32Array(maxLen);
@@ -1036,8 +1215,8 @@ export function mixdownSession(session, cfg, ctx = {}) {
     ctx.onProgress?.(1);
     return {
       tracks: [{ name: 'mix', audio: out }],
-      log: `mixdown: summed ${tracks.length} tracks to mono`,
-      metrics: { inputTracks: tracks.length, peakDbfs: linToDb(peak + 1e-12), scaledDb: 0 },
+      log: `mixdown: summed ${tracks.length} tracks to mono${crosstalkLog}`,
+      metrics: { inputTracks: tracks.length, peakDbfs: linToDb(peak + 1e-12), scaledDb: 0, crosstalk: crosstalkMetrics },
     };
   }
 
@@ -1045,8 +1224,8 @@ export function mixdownSession(session, cfg, ctx = {}) {
   ctx.onProgress?.(1);
   return {
     tracks: [{ name: 'mix', audio: res.audio }],
-    log: `mixdown: summed ${tracks.length} tracks — ${res.log}`,
-    metrics: { inputTracks: tracks.length, peakDbfs: res.peakDbfs, scaledDb: res.scaledDb },
+    log: `mixdown: summed ${tracks.length} tracks${crosstalkLog} — ${res.log}`,
+    metrics: { inputTracks: tracks.length, peakDbfs: res.peakDbfs, scaledDb: res.scaledDb, crosstalk: crosstalkMetrics },
   };
 }
 

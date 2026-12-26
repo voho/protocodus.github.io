@@ -1442,6 +1442,54 @@ check('polish: mixdown sums multi-track and enforces -1 dBFS when master=false',
   approx(maxAbs(mastered.tracks[0].audio), 0.5, 1e-4, 'master=true pure sum');
 });
 
+check('polish: mixdown turns a microphone down only while it overhears the other speaker', () => {
+  const n = SR * 16;
+  const rng = makeRng(31);
+  // Two speakers taking turns; B also talks over A, 6 dB softer, from 10 to 11.5 s.
+  const speak = (f0, turns) => {
+    const tone = voicedHarmonic(n, f0, 0.2);
+    const out = new Float32Array(n);
+    for (const [from, to, level] of turns) {
+      for (let i = Math.round(from * SR); i < Math.round(to * SR); i++) {
+        const edge = Math.min(i - from * SR, to * SR - i) / (0.02 * SR);
+        out[i] = tone[i] * level * Math.min(1, edge);
+      }
+    }
+    return out;
+  };
+  const a = speak(120, [[0.5, 4, 1], [8.5, 12, 1]]);
+  const b = speak(207, [[4.5, 8, 1], [10, 11.5, 0.5], [12.5, 15.5, 1]]);
+  // Each microphone hears the other speaker 14 dB down and 3 ms late.
+  const mic = (own, other) => Float32Array.from(own, (v, i) => v + 0.2 * (other[i - 150] || 0) + 1e-4 * gauss(rng));
+  const tracks = [{ name: 'a', audio: mic(a, b) }, { name: 'b', audio: mic(b, a) }];
+  const { gains, hop } = polish.crosstalkGains(tracks, SR, 12);
+  const span = (g, from, to) => Array.from(g.subarray(Math.round((from * SR) / hop), Math.round((to * SR) / hop)));
+  const lowest = (g, from, to) => Math.min(...span(g, from, to));
+  const highest = (g, from, to) => Math.max(...span(g, from, to));
+
+  assert.ok(highest(gains[1], 1.0, 3.8) <= -11, `B stays down while only A talks: ${highest(gains[1], 1.0, 3.8).toFixed(1)} dB`);
+  assert.ok(highest(gains[0], 5.0, 7.8) <= -11, `A stays down while only B talks: ${highest(gains[0], 5.0, 7.8).toFixed(1)} dB`);
+  assert.equal(lowest(gains[0], 0.5, 4), 0, 'A is up from its first syllable');
+  assert.equal(lowest(gains[0], 8.5, 12), 0, 'A stays up while B talks over it');
+  assert.equal(lowest(gains[1], 4.5, 8), 0, 'B is up from its first syllable');
+  assert.equal(lowest(gains[1], 10, 11.5), 0, 'B is up while it talks over A, though softer');
+
+  const cfg = core.normalizeConfig({});
+  const mixed = polish.mixdownSession({ sr: SR, tracks }, cfg).tracks[0].audio;
+  const sum = Float32Array.from(tracks[0].audio, (v, i) => v + tracks[1].audio[i]);
+  // While only A talks, what the mix holds besides A is A's bleed into B's microphone.
+  const bleedDb = (x) => dbAmp(rms(x.map((v, i) => v - a[i]), SR, 3.5 * SR), rms(a, SR, 3.5 * SR));
+  approx(bleedDb(sum), -14, 0.5, 'bleed in the plain sum');
+  assert.ok(bleedDb(mixed) < -25, `bleed left in the mix: ${bleedDb(mixed).toFixed(1)} dB`);
+
+  // Nothing to do: strength 0, one track, two recordings that share nothing, one recording twice.
+  const plain = polish.mixdownSession({ sr: SR, tracks }, core.normalizeConfig({ strength: 0 })).tracks[0].audio;
+  assert.deepEqual(plain, sum, 'strength 0 only adds the tracks up');
+  assert.equal(polish.crosstalkGains([tracks[0]], SR, 12), null);
+  assert.equal(polish.crosstalkGains([{ name: 'a', audio: mic(a, new Float32Array(n)) }, { name: 'b', audio: mic(b, new Float32Array(n)) }], SR, 12), null);
+  assert.equal(polish.crosstalkGains([tracks[0], { name: 'copy', audio: tracks[0].audio.map((v) => 0.5 * v) }], SR, 12), null);
+});
+
 check('polish: tighten shortens 3.0s pause and trims lead/tail', () => {
   const cfg = core.normalizeConfig({ strength: 0.8, leadTrailS: 0.5 });
   // 2.0s lead silence + 1.0s speech + 3.0s pause + 1.0s speech + 2.0s tail silence = 9.0s

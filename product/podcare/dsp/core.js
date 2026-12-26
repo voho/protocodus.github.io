@@ -394,6 +394,12 @@ export function breathDepthDb(cfg) {
   return lerp(0.0, 14.0, stageStrength(cfg, 'breath'));
 }
 
+export function crosstalkDepthDb(cfg) {
+  const o = getOverride(cfg, 'mixdown', 'depthDb');
+  if (o !== undefined) return Math.max(0, o);
+  return lerp(0.0, 15.0, stageStrength(cfg, 'mixdown'));
+}
+
 export function effMaxPause(cfg) {
   const maxO = getOverride(cfg, 'tighten', 'maxPauseS');
   const maxVal = maxO !== undefined ? maxO : (Number.isFinite(cfg?.maxPauseS) ? cfg.maxPauseS : null);
