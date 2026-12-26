@@ -93,7 +93,7 @@ async function checkHub(page) {
   assert.ok(await page.evaluate(() => [...document.querySelectorAll('#stage-choice button')]
     .every((b) => b.querySelector('.flag') && b.getBoundingClientRect().bottom <= innerHeight)), 'every stage is in view without scrolling');
   await page.locator('#stage-choice [data-stage="vietnam"]').click();
-  assert.match(await page.locator('#hero-title').innerText(), /Khau Phạ\s+Terraces/i);
+  assert.match(await page.locator('#hero-title').innerText(), /Khau\s+Phạ\s+Terraces/i);
   assert.equal(await page.locator('#stage-surface').textContent(), 'Gravel');
   assert.match(await page.locator('.stage-card').first().textContent(), /Lìm Mông/);
   await page.locator('#stage-choice [data-stage="nevada"]').click();
