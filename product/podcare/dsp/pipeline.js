@@ -1,6 +1,6 @@
 /**
  * Podcare DSP — Stage Catalog, Simple Groups, and End-to-End Pipeline Orchestrator.
- * Zero-build ES module mirroring src/podcare/pipeline.py with browser-native
+ * Zero-build ES module with
  * reordering, per-stage overrides, cancellation, progress callbacks, and a playable preview after every stage.
  */
 

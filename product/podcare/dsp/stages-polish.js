@@ -1,8 +1,6 @@
 /**
  * Podcare polish, mixdown, pacing, and leveling stages.
- * Zero-build ES module port of:
- *   tonebalance.py, declick.py, deess.py, resonance.py,
- *   gate.py, breath.py, mixdown.py, silence.py, leveler.py
+ * Zero-build ES module.
  */
 
 import {
@@ -58,7 +56,7 @@ function clamp(v, lo, hi) {
 }
 
 // ---------------------------------------------------------------------------
-// 1. Tonal-balance EQ (tonebalance.py)
+// 1. Tonal-balance EQ
 // ---------------------------------------------------------------------------
 
 const TB_GRID = new Float64Array([
@@ -243,7 +241,7 @@ export function tonebalanceTrack(track, cfg, ctx = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// 2. Mouth-click / de-crackle (declick.py)
+// 2. Mouth-click / de-crackle
 // ---------------------------------------------------------------------------
 
 const DC_HP_HZ = 2000.0;
@@ -344,7 +342,7 @@ export function declickTrack(track, cfg, ctx = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// 3. De-esser (deess.py)
+// 3. De-esser
 // ---------------------------------------------------------------------------
 
 const DEESS_HOP = 128;
@@ -435,7 +433,7 @@ export function deessTrack(track, cfg, ctx = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// 4. Dynamic resonance / harshness suppression (resonance.py)
+// 4. Dynamic resonance / harshness suppression
 // ---------------------------------------------------------------------------
 
 const RES_LO_HZ = 800.0;
@@ -520,7 +518,7 @@ export function resonanceTrack(track, cfg, ctx = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// 6. Downward expander / gate (gate.py)
+// 6. Downward expander / gate
 // ---------------------------------------------------------------------------
 
 const GATE_HOP = 256;
@@ -577,7 +575,7 @@ export function gateTrack(track, cfg, ctx = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// 7. Breath control (breath.py)
+// 7. Breath control
 // ---------------------------------------------------------------------------
 
 const BR_BLOCK_S = 0.02;
@@ -764,7 +762,7 @@ export function breathTrack(track, cfg, ctx = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// 8. Mixdown (mixdown.py)
+// 8. Mixdown
 // ---------------------------------------------------------------------------
 
 const MIX_HEADROOM = Math.pow(10.0, -1.0 / 20.0); // -1 dBFS
@@ -1064,7 +1062,7 @@ export function mixdownSession(session, cfg, ctx = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// 9. Pause tightening (silence.py)
+// 9. Pause tightening
 // ---------------------------------------------------------------------------
 
 const SIL_BLOCK_S = 0.010;
@@ -1241,7 +1239,7 @@ export function tightenTrack(track, cfg, ctx = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// 10. Segment loudness leveler (leveler.py)
+// 10. Segment loudness leveler
 // ---------------------------------------------------------------------------
 
 const LVL_BLOCK_S = 0.1;

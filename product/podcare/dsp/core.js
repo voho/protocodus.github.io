@@ -1,6 +1,6 @@
 /**
  * Podcare Web Studio — Core configuration, strength curves, and DSP primitives.
- * Zero-build ES module mirroring src/podcare/config.py and src/podcare/dsp.py.
+ * Zero-build ES module.
  */
 
 export const DEFAULT_STAGE_ORDER = Object.freeze([

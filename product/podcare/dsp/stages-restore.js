@@ -1,12 +1,12 @@
 /**
  * Podcare restoration DSP stages (zero-build ES module).
  *
- * Ports the 8 restoration stages from Podcare's Python pipeline:
- *   1. restoreDropoutsTrack  (dropouts.py)
- *   2. repairTrack           (repair.py — selective declick/declip + Butterworth HPF)
- *   3. dethumpTrack          (dethump.py)
- *   4. dehumTrack            (dehum.py)
- *   5. alignSession          (align.py)
+ * The restoration stages:
+ *   1. restoreDropoutsTrack
+ *   2. repairTrack           (selective declick/declip + Butterworth HPF)
+ *   3. dethumpTrack
+ *   4. dehumTrack
+ *   5. alignSession
  *   7. denoiseTrack          (local Gerkmann-Hendriks 2012 SPP + Ephraim-Malah MMSE-LSA)
  *   8. dereverbTrack         (single-channel WPE matching nara-wpe)
  *
@@ -127,7 +127,7 @@ function lpcCoeffs(x, order, regRel = 0.0) {
 }
 
 // ---------------------------------------------------------------------------
-// 1. Dropout / short-gap restoration (dropouts.py)
+// 1. Dropout / short-gap restoration
 // ---------------------------------------------------------------------------
 
 const DO_BLOCK_S = 0.003;
@@ -381,7 +381,7 @@ export function restoreDropoutsTrack(track, cfg, ctx = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// 2. Distortion repair: selective declick + declip + HPF (repair.py)
+// 2. Distortion repair: selective declick + declip + HPF
 // ---------------------------------------------------------------------------
 
 const CLICK_OVER_PITCH = 4;
@@ -694,7 +694,7 @@ export function repairTrack(track, cfg, ctx = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// 3. LF de-thump / handling-noise gate (dethump.py)
+// 3. LF de-thump / handling-noise gate
 // ---------------------------------------------------------------------------
 
 const LB_BLOCK_S = 0.01;
@@ -826,7 +826,7 @@ export function dethumpTrack(track, cfg, ctx = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// 4. De-hum / mains harmonic notching (dehum.py)
+// 4. De-hum / mains harmonic notching
 // ---------------------------------------------------------------------------
 
 const DH_NOTCH_Q = 30.0;
@@ -1011,7 +1011,7 @@ export function dehumTrack(track, cfg, ctx = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// 5. Inter-track alignment & polarity correction (align.py)
+// 5. Inter-track alignment & polarity correction
 // ---------------------------------------------------------------------------
 
 const AL_COARSE_SR = 2000;
@@ -1643,7 +1643,7 @@ export async function denoiseTrackNeural(track, cfg, ctx = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// 8. Dereverberation via single-channel WPE (dereverb.py / nara-wpe)
+// 8. Dereverberation via single-channel WPE (after nara-wpe)
 // ---------------------------------------------------------------------------
 
 const WPE_NFFT = 1024;

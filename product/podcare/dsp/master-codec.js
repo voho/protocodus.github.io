@@ -828,7 +828,7 @@ export function masterTrack(track, cfg, { intro = null, outro = null, onProgress
 }
 
 // ---------------------------------------------------------------------------
-// Delivery QC (exact port of podcare/qc.py)
+// Delivery QC
 // ---------------------------------------------------------------------------
 
 /**
