@@ -13,10 +13,6 @@ const DFN3_PROGRESS_INTERVAL = 16;
 
 let cachedAssetsPromise = null;
 
-function dbToLin(db) {
-  return Math.pow(10, db / 20);
-}
-
 async function fetchWithCache(url) {
   if (url.protocol === 'file:' && typeof process !== 'undefined' && process.versions?.node) {
     const { readFile } = await import('node:fs/promises');
@@ -135,13 +131,14 @@ function createDfn3Instance(wasmModule) {
 
 /**
  * Denoise a mono 48 kHz Float32Array with DeepFilterNet3 (Rust libDF WASM).
- * Compensates the exact 1440-sample latency and applies Podcare's dry ambience mix.
+ * The output is aligned with the input to the sample (the network's 1440-sample
+ * latency is removed) and has the same length.
  *
  * @param {Float32Array} audio
  * @param {object} [opts]
  * @param {number} [opts.sr=48000]
- * @param {number} [opts.attenLimDb=48]
- * @param {number} [opts.dryDb=-15]
+ * @param {number} [opts.attenLimDb=48] Most reduction: libDF mixes the input back in to hold this limit.
+ * @param {number} [opts.gain=1] Level the network hears: the input is scaled by it and the output scaled back.
  * @param {(frac: number) => void} [opts.onProgress]
  * @param {(text: string) => void} [opts.onStatus]
  * @param {() => void} [opts.checkAbort]
@@ -149,7 +146,7 @@ function createDfn3Instance(wasmModule) {
  */
 export async function denoiseDeepFilterNet3(
   audio,
-  { sr = DFN3_SAMPLE_RATE, attenLimDb = 48, dryDb = -15, onProgress, onStatus, checkAbort } = {}
+  { sr = DFN3_SAMPLE_RATE, attenLimDb = 48, gain = 1, onProgress, onStatus, checkAbort } = {}
 ) {
   const input = audio instanceof Float32Array ? audio : Float32Array.from(audio || []);
   const n = input.length;
@@ -158,12 +155,7 @@ export async function denoiseDeepFilterNet3(
   if (sr !== DFN3_SAMPLE_RATE) {
     throw new Error(`DeepFilterNet3 requires 48000 Hz audio (got ${sr} Hz)`);
   }
-  if (!Number.isFinite(dryDb)) {
-    throw new Error('denoiseDryDb must be finite');
-  }
-
-  const dryMix = dbToLin(Math.min(0, dryDb));
-  if (!(attenLimDb > 0) || dryMix >= 1) {
+  if (!(attenLimDb > 0)) {
     onProgress?.(1);
     return input.slice();
   }
@@ -190,10 +182,10 @@ export async function denoiseDeepFilterNet3(
   }
 
   const delaySamples = frameLen === 480 ? DFN3_DELAY_SAMPLES : frameLen * 3;
-  const padFrames = Math.ceil(delaySamples / frameLen);
-  const totalFrames = Math.ceil(n / frameLen) + padFrames;
-  const rawOut = new Float32Array(totalFrames * frameLen);
-  const frame = new Float32Array(frameLen);
+  // Silence is fed after the end until the delayed tail has come out.
+  const totalFrames = Math.ceil((n + delaySamples) / frameLen);
+  const out = new Float32Array(n);
+  const invGain = 1 / gain;
 
   onStatus?.('');
   onProgress?.(0);
@@ -204,30 +196,22 @@ export async function denoiseDeepFilterNet3(
       onProgress?.(f / totalFrames);
     }
     const off = f * frameLen;
-    if (off + frameLen <= n) {
-      frame.set(input.subarray(off, off + frameLen), 0);
-    } else {
-      frame.fill(0);
-      if (off < n) {
-        frame.set(input.subarray(off, n), 0);
-      }
-    }
+    // libDF takes ownership of the frame and frees it.
     const fPtr = wasm.__wbindgen_malloc_command_export(frameLen * 4, 4) >>> 0;
-    getF32().set(frame, fPtr / 4);
+    const frame = getF32().subarray(fPtr / 4, fPtr / 4 + frameLen);
+    const have = Math.max(0, Math.min(frameLen, n - off));
+    for (let i = 0; i < have; i++) frame[i] = input[off + i] * gain;
+    frame.fill(0, have);
     const outFrame = wasm.df_process_frame(state, fPtr, frameLen);
-    rawOut.set(outFrame, off);
-  }
-
-  const wet = rawOut.subarray(delaySamples, delaySamples + n);
-  const out = new Float32Array(n);
-  const wetMix = 1 - dryMix;
-
-  for (let i = 0; i < n; i++) {
-    const sample = wetMix * wet[i] + dryMix * input[i];
-    if (!Number.isFinite(sample)) {
-      throw new Error('DeepFilterNet3 produced non-finite output sample');
+    const first = Math.max(0, delaySamples - off);
+    const last = Math.min(frameLen, n + delaySamples - off);
+    for (let i = first; i < last; i++) {
+      const sample = outFrame[i] * invGain;
+      if (!Number.isFinite(sample)) {
+        throw new Error('DeepFilterNet3 produced non-finite output sample');
+      }
+      out[off - delaySamples + i] = sample;
     }
-    out[i] = sample;
   }
 
   onProgress?.(1);

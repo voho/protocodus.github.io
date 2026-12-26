@@ -81,6 +81,7 @@ in the property. Account settings are separate from this repository.
 | `disclosure_toggle`, `ui_action` | Details panels, menu, game settings/hangar/codex controls, and selected puzzle HUD actions |
 | `video_*`, `audio_*` | Native video/audio, YouTube and SoundCloud start, pause, progress, completion, seek and errors |
 | `game_start`, `game_end` | Actual starts and decided outcomes in all seven games; mode, difficulty, score and active duration where available |
+| `podcare_start`, `podcare_cleanup`, `podcare_transcript`, `podcare_download` | Podcare: recordings added, cleanup finished (`result`, `duration_seconds` of processing), transcript made, finished file saved (`file_extension`). `action` is `own_recording` or `sample`. Never file names, or anything about the sound |
 | `web_vital` | CLS, LCP, INP, FCP, TTFB from locally vendored official `web-vitals`; value and rating |
 | `exception` | Up to five same-origin runtime/resource errors and unhandled promise-rejection categories per page; no raw messages/stacks |
 
@@ -216,6 +217,16 @@ Optional numeric metrics:
 `metric_name`; CLS has no unit, other vitals are milliseconds). GA4's standard
 ecommerce reports use the supplied `items` arrays. Consider `shop_click` and
 `contact_click` as key events only if those intent signals match business goals.
+
+### Podcare conversion
+
+`podcare_download` is the conversion: someone cleaned up a recording and kept the
+result. In GA4, open **Admin → Data display → Key events → New key event** and enter
+`podcare_download`. The registered `action` dimension separates people's own
+recordings from the built-in sample, so filter it to `own_recording` when judging
+campaigns. A funnel exploration of `page_view` (Podcare) → `podcare_start` →
+`podcare_cleanup` → `podcare_download` shows where people stop; **Total users** on each
+event says how many people, rather than how many times.
 
 ## Search Console and indexing
 

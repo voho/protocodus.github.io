@@ -1,6 +1,6 @@
 /**
  * Podcare Web Studio — Core configuration, strength curves, and DSP primitives.
- * Zero-build ES module mirroring src/podcare/config.py and src/podcare/dsp.py.
+ * Zero-build ES module.
  */
 
 export const DEFAULT_STAGE_ORDER = Object.freeze([
@@ -9,14 +9,12 @@ export const DEFAULT_STAGE_ORDER = Object.freeze([
   'dethump',
   'dehum',
   'align',
-  'plosives',
   'denoise',
   'dereverb',
-  'tonebalance',
   'declick',
   'deess',
+  'tonebalance',
   'resonance',
-  'clarity',
   'gate',
   'breath',
   'mixdown',
@@ -42,11 +40,8 @@ export const DEFAULT_CONFIG = Object.freeze({
   align: true,
   alignWindowS: 300,
   alignMinConfidence: 12,
-  plosives: true,
-  plosiveMaxHz: 150,
   denoise: true,
   denoiseEngine: 'neural', // 'neural' (DeepFilterNet3 WASM) | 'spectral' (fast MMSE-LSA)
-  denoiseDryDb: -15,
   dereverb: true,
   dereverbChunkS: 15,
   wpeDelay: 3,
@@ -56,9 +51,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   deessLoHz: 4500,
   deessHiHz: 9500,
   resonance: true,
-  clarity: true,
   gate: true,
-  levelTargetDbfs: -20,
   breath: true,
   tighten: true,
   maxPauseS: null,
@@ -84,14 +77,12 @@ const BOOLEAN_KEYS = [
   'dethump',
   'dehum',
   'align',
-  'plosives',
   'denoise',
   'dereverb',
   'tonebalance',
   'declick',
   'deess',
   'resonance',
-  'clarity',
   'gate',
   'breath',
   'tighten',
@@ -109,13 +100,10 @@ const NUMBER_KEYS = [
   'hpfHz',
   'alignWindowS',
   'alignMinConfidence',
-  'plosiveMaxHz',
-  'denoiseDryDb',
   'dereverbChunkS',
   'wpeDelay',
   'deessLoHz',
   'deessHiHz',
-  'levelTargetDbfs',
   'leadTrailS',
   'lufs',
   'truePeakDb',
@@ -207,7 +195,6 @@ export function normalizeConfig(raw = {}) {
   cfg.hpfHz = Math.max(0, cfg.hpfHz);
   cfg.alignWindowS = Math.max(1, cfg.alignWindowS);
   cfg.alignMinConfidence = Math.max(0, cfg.alignMinConfidence);
-  cfg.plosiveMaxHz = clamp(cfg.plosiveMaxHz, 20, cfg.sr * 0.45);
   cfg.dereverbChunkS = Math.max(1, cfg.dereverbChunkS);
   cfg.wpeDelay = Math.round(cfg.wpeDelay);
   cfg.deessLoHz = clamp(cfg.deessLoHz, 1000, cfg.sr * 0.48);
@@ -290,13 +277,14 @@ export function repairDeclipThreshold(cfg) {
 export function dfAttenLimDb(cfg) {
   const o = getOverride(cfg, 'denoise', 'attenLimDb');
   if (o !== undefined) return Math.max(0, o);
-  return lerp(0.0, 60.0, stageStrength(cfg, 'denoise'));
+  // Deeper than this the gaps turn dead silent and the voice loses more than the noise does.
+  return lerp(0.0, 38.0, stageStrength(cfg, 'denoise'));
 }
 
 export function eqCorrection(cfg) {
   const o = getOverride(cfg, 'tonebalance', 'correction');
   if (o !== undefined) return o;
-  return stageStrength(cfg, 'tonebalance') / 3.0;
+  return stageStrength(cfg, 'tonebalance');
 }
 
 export function declickCrest(cfg) {
@@ -308,7 +296,7 @@ export function declickCrest(cfg) {
 export function wpeTaps(cfg) {
   const o = getOverride(cfg, 'dereverb', 'taps');
   if (o !== undefined) return Math.max(1, Math.round(o));
-  return Math.round(lerp(6, 10, stageStrength(cfg, 'dereverb')));
+  return Math.round(lerp(8, 18, stageStrength(cfg, 'dereverb')));
 }
 
 export function wpeIterations(cfg) {
@@ -332,19 +320,13 @@ export function dropoutMaxGapMs(cfg) {
 export function dethumpMarginDb(cfg) {
   const o = getOverride(cfg, 'dethump', 'marginDb');
   if (o !== undefined) return o;
-  return lerp(18.0, 6.0, stageStrength(cfg, 'dethump'));
+  return lerp(27.0, 12.0, stageStrength(cfg, 'dethump'));
 }
 
 export function dethumpDepthDb(cfg) {
   const o = getOverride(cfg, 'dethump', 'depthDb');
   if (o !== undefined) return Math.max(0, o);
-  return lerp(0.0, 12.0, stageStrength(cfg, 'dethump'));
-}
-
-export function clarityAmountDb(cfg) {
-  const o = getOverride(cfg, 'clarity', 'amountDb');
-  if (o !== undefined) return Math.max(0, o);
-  return lerp(0.0, 3.0, stageStrength(cfg, 'clarity'));
+  return lerp(0.0, 18.0, stageStrength(cfg, 'dethump'));
 }
 
 export function resonanceMarginDb(cfg) {
@@ -366,28 +348,10 @@ export function effExciterAmount(cfg) {
   return lerp(0.0, 1.0, stageStrength(cfg, 'master'));
 }
 
-export function plosiveBurstMult(cfg) {
-  const o = getOverride(cfg, 'plosives', 'burstMult');
+export function deessThresholdDb(cfg) {
+  const o = getOverride(cfg, 'deess', 'thresholdDb');
   if (o !== undefined) return o;
-  return lerp(24.0, 4.0, stageStrength(cfg, 'plosives'));
-}
-
-export function plosiveDominance(cfg) {
-  const o = getOverride(cfg, 'plosives', 'dominance');
-  if (o !== undefined) return o;
-  return lerp(0.8, 0.4, stageStrength(cfg, 'plosives'));
-}
-
-export function plosiveTargetMult(cfg) {
-  const o = getOverride(cfg, 'plosives', 'targetMult');
-  if (o !== undefined) return o;
-  return lerp(8.0, 3.0, stageStrength(cfg, 'plosives'));
-}
-
-export function deessRatio(cfg) {
-  const o = getOverride(cfg, 'deess', 'ratio');
-  if (o !== undefined) return o;
-  return lerp(0.9, 0.3, stageStrength(cfg, 'deess'));
+  return lerp(6.0, -9.0, stageStrength(cfg, 'deess'));
 }
 
 export function deessMaxDb(cfg) {
@@ -399,13 +363,20 @@ export function deessMaxDb(cfg) {
 export function gateDepthDb(cfg) {
   const o = getOverride(cfg, 'gate', 'depthDb');
   if (o !== undefined) return Math.max(0, o);
-  return lerp(0.0, 24.0, stageStrength(cfg, 'gate'));
+  // A quiet, steady background: a deeper gate pumps against what is left under the words.
+  return lerp(0.0, 10.0, stageStrength(cfg, 'gate'));
 }
 
 export function breathDepthDb(cfg) {
   const o = getOverride(cfg, 'breath', 'depthDb');
   if (o !== undefined) return Math.max(0, o);
   return lerp(0.0, 14.0, stageStrength(cfg, 'breath'));
+}
+
+export function crosstalkDepthDb(cfg) {
+  const o = getOverride(cfg, 'mixdown', 'depthDb');
+  if (o !== undefined) return Math.max(0, o);
+  return lerp(0.0, 15.0, stageStrength(cfg, 'mixdown'));
 }
 
 export function effMaxPause(cfg) {
@@ -579,35 +550,6 @@ export function medianFilter1d(arr, size, mode = 'reflect') {
   return out;
 }
 
-export function minimumFilter1d(arr, size) {
-  const n = arr ? arr.length : 0;
-  if (n === 0) return new Float64Array(0);
-  const k = Math.max(1, size | 0);
-  if (k <= 1) return Float64Array.from(arr);
-
-  const out = new Float64Array(n);
-  const half = Math.floor(k / 2);
-  const right = k - 1 - half;
-  // Monotonic increasing deque of indices
-  const deque = new Int32Array(n);
-  let head = 0;
-  let tail = 0;
-  let nextPush = 0;
-
-  for (let i = 0; i < n; i++) {
-    const winLo = Math.max(0, i - half);
-    const winHi = Math.min(n - 1, i + right);
-    while (nextPush <= winHi) {
-      const val = arr[nextPush];
-      while (tail > head && arr[deque[tail - 1]] >= val) tail--;
-      deque[tail++] = nextPush++;
-    }
-    while (head < tail && deque[head] < winLo) head++;
-    out[i] = arr[deque[head]];
-  }
-  return out;
-}
-
 export function binaryDilation1d(mask, iterations) {
   const n = mask ? mask.length : 0;
   const out = new Uint8Array(n);
@@ -749,24 +691,6 @@ export function crossfadeConcat(segments, xf) {
     }
   }
   return pos === out.length ? out : out.slice(0, pos);
-}
-
-export function removeIntervals(audio, sr, intervals, xfadeS = 0.015) {
-  if (!intervals || intervals.length === 0) return audio;
-  const n = audio.length;
-  const xf = Math.max(2, Math.trunc(xfadeS * sr));
-  const segments = [];
-  let pos = 0;
-  for (const [s, e] of intervals) {
-    const sI = clamp(Math.round(s * sr), 0, n);
-    const eI = clamp(Math.round(e * sr), sI, n);
-    if (eI <= sI) continue;
-    if (sI > pos) segments.push(audio.subarray(pos, sI));
-    pos = eI;
-  }
-  if (pos < n) segments.push(audio.subarray(pos));
-  if (segments.length === 0) return new Float32Array(0);
-  return crossfadeConcat(segments, xf);
 }
 
 export function processChunked(
@@ -1263,34 +1187,48 @@ export function rbjNotch(f0, q, fs) {
   );
 }
 
-function sosfiltInPlace64(sos, buf) {
-  const n = buf.length;
-  for (let s = 0; s < sos.length; s++) {
-    const sec = sos[s];
-    const a0 = sec[3];
-    const b0 = sec[0] / a0;
-    const b1 = sec[1] / a0;
-    const b2 = sec[2] / a0;
-    const a1 = sec[4] / a0;
-    const a2 = sec[5] / a0;
-    let z1 = 0.0;
-    let z2 = 0.0;
-    for (let i = 0; i < n; i++) {
-      const x = buf[i];
-      const y = b0 * x + z1;
-      z1 = b1 * x - a1 * y + z2;
-      z2 = b2 * x - a2 * y;
-      buf[i] = y;
+const SOS_BLOCK = 4096;
+
+/** Filters `src` into `dst`, which may be the same array. In blocks, so that an hour of sound needs no 64-bit copy. */
+function sosfiltInto(sos, src, dst, backwards = false) {
+  const n = src.length;
+  const buf = new Float64Array(SOS_BLOCK);
+  const state = new Float64Array(2 * sos.length);
+  for (let start = 0; start < n; start += SOS_BLOCK) {
+    const m = Math.min(SOS_BLOCK, n - start);
+    const first = backwards ? n - 1 - start : start;
+    const step = backwards ? -1 : 1;
+    for (let i = 0; i < m; i++) buf[i] = src[first + step * i];
+    for (let s = 0; s < sos.length; s++) {
+      const sec = sos[s];
+      const a0 = sec[3];
+      const b0 = sec[0] / a0;
+      const b1 = sec[1] / a0;
+      const b2 = sec[2] / a0;
+      const a1 = sec[4] / a0;
+      const a2 = sec[5] / a0;
+      let z1 = state[2 * s];
+      let z2 = state[2 * s + 1];
+      for (let i = 0; i < m; i++) {
+        const x = buf[i];
+        const y = b0 * x + z1;
+        z1 = b1 * x - a1 * y + z2;
+        z2 = b2 * x - a2 * y;
+        buf[i] = y;
+      }
+      state[2 * s] = z1;
+      state[2 * s + 1] = z2;
     }
+    for (let i = 0; i < m; i++) dst[first + step * i] = buf[i];
   }
 }
 
 export function sosfilt(sos, audio) {
   if (!audio || audio.length === 0) return new Float32Array(0);
   if (!sos || sos.length === 0) return audio instanceof Float32Array ? audio.slice() : Float32Array.from(audio);
-  const buf = Float64Array.from(audio);
-  sosfiltInPlace64(sos, buf);
-  return Float32Array.from(buf);
+  const out = new Float32Array(audio.length);
+  sosfiltInto(sos, audio, out);
+  return out;
 }
 
 export function sosfiltfilt(sos, audio) {
@@ -1301,7 +1239,7 @@ export function sosfiltfilt(sos, audio) {
   }
   const padlen = Math.min(3 * (2 * sos.length + 1), n - 1);
   const total = n + 2 * padlen;
-  const buf = new Float64Array(total);
+  const buf = new Float32Array(total);
   const x0 = audio[0];
   const xLast = audio[n - 1];
   for (let k = 0; k < padlen; k++) {
@@ -1313,13 +1251,9 @@ export function sosfiltfilt(sos, audio) {
   for (let k = 0; k < padlen; k++) {
     buf[padlen + n + k] = 2.0 * xLast - audio[n - 2 - k];
   }
-  sosfiltInPlace64(sos, buf);
-  buf.reverse();
-  sosfiltInPlace64(sos, buf);
-  buf.reverse();
-  const out = new Float32Array(n);
-  for (let i = 0; i < n; i++) out[i] = buf[padlen + i];
-  return out;
+  sosfiltInto(sos, buf, buf);
+  sosfiltInto(sos, buf, buf, true);
+  return buf.subarray(padlen, padlen + n);
 }
 
 // ---------------------------------------------------------------------------

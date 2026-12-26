@@ -1,8 +1,7 @@
 /* Homepage: samplibro hero, the Rack Extension index, games and a compact footer. */
 
-/* .hero-slides holds one slide today; more slides turn it into a carousel. */
 /* Nav targets that aren't sections still need to clear the sticky header. */
-#software, .rack-column { scroll-margin-top: calc(var(--header-height) + 1.5rem); }
+#software, #podcare, .rack-column { scroll-margin-top: calc(var(--header-height) + 1.5rem); }
 
 .home-hero { padding-block: clamp(2.5rem, 6vw, 5rem) clamp(3rem, 7vw, 6rem); }
 .home-hero .wrap { z-index: 2; }
@@ -13,8 +12,15 @@
 .home-hero .hero-sub { max-width: 44ch; }
 .home-hero .btn-primary { background: var(--signal); }
 .home-hero .btn-primary:hover { box-shadow: 0 0 0 4px #eab24e26; }
+.hero-slides { display: grid; gap: clamp(4rem, 9vw, 8rem); }
+.home-hero .p-podcare { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
+.home-hero .p-podcare .hero-badge { background: #6f8cff24; color: #a9b9ff; }
+.home-hero .p-podcare .btn-primary { background: #a9b9ff; }
+.home-hero .p-podcare .btn-primary:hover { box-shadow: 0 0 0 4px #a9b9ff26; }
 .hero-slide-shot { display: block; min-width: 0; margin-right: calc(-1 * var(--gutter)); }
 .hero-slide-shot img { display: block; width: 100%; height: auto; border: 1px solid #c3c9de40; border-radius: 12px 0 0 12px; box-shadow: 0 30px 80px #0009; }
+.p-podcare .hero-slide-shot { margin-inline: calc(-1 * var(--gutter)) 0; }
+.p-podcare .hero-slide-shot img { border-radius: 0 12px 12px 0; }
 
 .rack-index { background: var(--bg-well); }
 .rack-intro { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: end; gap: 1rem clamp(2rem, 6vw, 5rem); margin-bottom: clamp(2rem, 4vw, 3rem); }
@@ -79,8 +85,9 @@
 }
 @media (max-width: 880px) {
   .home-hero .product-card { grid-template-columns: 1fr; }
-  .hero-slide-shot { margin-right: 0; }
-  .hero-slide-shot img { border-radius: 10px; }
+  .p-podcare .hero-slide-shot { order: 1; }
+  .home-hero .hero-slide-shot { margin-inline: 0; }
+  .home-hero .hero-slide-shot img { border-radius: 10px; }
   .rack-intro, .footer-top { grid-template-columns: 1fr; }
   .rack-columns { columns: 1; }
   .fun-links { grid-template-columns: repeat(2, minmax(0, 1fr)); }

@@ -201,6 +201,20 @@ async function loadSample(page) {
   await page.waitForFunction(() => document.querySelectorAll('#track-list .strip').length === 2);
 }
 
+/** Writes the transcript of the sample. Loading 100 MB and writing 47 seconds takes about 10 s. */
+async function writeTranscript(page) {
+  await page.locator('#transcript-write').click();
+  await page.waitForFunction(() => document.querySelectorAll('#transcript-text [data-word]').length > 0, null, { timeout: 60000 });
+  const written = await page.locator('#transcript-text').innerText();
+  await page.locator('#transcript-progress').waitFor({ state: 'hidden', timeout: 60000 });
+  check(await page.locator('#transcript-error').isHidden(), `the transcript failed: ${await page.locator('#transcript-error').innerText()}`);
+  const text = await page.locator('#transcript-text').innerText();
+  check(text.length > written.length, 'the words appear while the transcript is being written');
+  for (const phrase of [/welcome back to the show/i, /small audio studio/i, /kitchen next to the fridge/i, /nothing leaves your computer/i]) {
+    check(phrase.test(text), `the transcript does not have ${phrase}: ${text}`);
+  }
+}
+
 const inked = selector => [...document.querySelectorAll(selector)].every(canvas => {
   const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
   return data.some((v, i) => i % 4 === 3 && v > 100);
@@ -280,7 +294,7 @@ try {
   await page.locator('#mode-advanced').click();
   const order = () => page.locator('[data-stage-id]').evaluateAll(rows => rows.map(row => row.dataset.stageId));
   const factoryOrder = await order();
-  check(factoryOrder.length === 19, `expected 19 steps, got ${factoryOrder.length}`);
+  check(factoryOrder.length === 17, `expected 17 steps, got ${factoryOrder.length}`);
   await page.locator('[data-focus="dropouts-open"]').click();
   await page.locator('[data-focus="move-down"]').click();
   check((await order())[1] === 'dropouts', 'a step can be moved down');
@@ -306,7 +320,23 @@ try {
   await page.locator('#preset-update').click();
   check(await page.locator('#preset-select option:checked').innerText() === 'Kitchen table', 'an edited preset can be saved');
   await page.locator('#preset-delete').click();
-  check(await page.locator('#preset-select option:checked').innerText() === 'Podcare Standard', 'a deleted preset gives way to the first one');
+  check(await page.locator('#preset-select option:checked').innerText() === 'Balanced', 'a deleted preset gives way to the first one');
+  check(await page.locator('#preset-select option').count() === 3, 'there are three presets to start with');
+
+  // State saved by an older version: a preset and steps that no longer exist.
+  await page.evaluate(() => {
+    const key = 'podcare_studio_state_v1';
+    const state = JSON.parse(localStorage.getItem(key));
+    state.activePresetId = 'video-sync';
+    Object.assign(state.config, { strength: 0.7, plosives: true, clarity: true, levelTargetDbfs: -20, stageOrder: ['plosives', 'clarity', ...state.config.stageOrder] });
+    localStorage.setItem(key, JSON.stringify(state));
+  });
+  await page.reload({ waitUntil: 'load' });
+  await loadSample(page);
+  await page.locator('#wizard-next').click();
+  check(await page.locator('#preset-select option:checked').innerText() === 'Your own settings', 'settings of a preset that is gone are kept as your own');
+  check(await page.locator('#strength').inputValue() === '70', 'old saved settings still load');
+  await page.locator('#preset-select').selectOption('podcare-standard');
 
   current = 'cancel';
   await page.locator('#wizard-next').click();
@@ -326,10 +356,10 @@ try {
 
   current = 'result';
   check(await page.locator('#now-label').innerText() === 'Remove mains hum', 'the end of the cleanup does not interrupt listening');
-  check(await page.locator('#ledger-list .strip').count() === 18, 'every step but the last, which is the result, is listed');
+  check(await page.locator('#ledger-list .strip').count() === 16, 'every step but the last, which is the result, is listed');
   check(await page.evaluate(inked, '#wizard-step-4 canvas'), 'every sound has a print');
   await checkPlays(page, '[data-stage="denoise"] .removed', 'Removed by “Remove noise”');
-  check(/^Step 7 of 19/.test(await page.locator('#now-detail').innerText()), 'the player says which step it plays');
+  check(/^Step 6 of 17/.test(await page.locator('#now-detail').innerText()), 'the player says which step it plays');
   check(await page.locator('.strip.is-active').getAttribute('data-stage') === 'denoise', 'the row that plays is marked');
   await page.locator('#step-tab-1').click();
   await page.locator('#now').click();
@@ -356,6 +386,43 @@ try {
   await checkLayout(page, 'desktop-4-result');
   await checkFits(page);
 
+  current = 'transcript';
+  await page.locator('#transcript-write').click();
+  await page.locator('#transcript-cancel').click();
+  check(await page.locator('#transcript-write').isVisible() && await page.locator('#transcript-text').isHidden(), 'a transcript can be cancelled');
+  await writeTranscript(page);
+  const word = text => page.locator('#transcript-text [data-word]', { hasText: text }).first();
+  await word(/^kitchen/).click();
+  await page.waitForFunction(() => /^kitchen/.test(document.querySelector('#transcript-text .is-spoken')?.textContent));
+  check(await page.locator('#now-label').innerText() === 'After' && await page.locator('#transport-play').getAttribute('aria-label') === 'Pause', 'a click on a word plays the finished version');
+  const kitchen = await seconds();
+  check(kitchen >= 10 && kitchen <= 13, `“kitchen” is said at 0:11, not at ${kitchen} s`);
+  await page.waitForFunction(() => !/^kitchen/.test(document.querySelector('#transcript-text .is-spoken').textContent));
+  // The step's own sound runs on the clock of the recording, without the cuts.
+  await page.locator('[data-key="stage:dehum"] .strip-play').click();
+  check(await page.locator('#transcript-text .is-spoken').count() === 1, 'the word is marked while another version plays');
+  await page.locator('#transport-play').click();
+  const paused = await seconds();
+  await page.locator('#transcript-query').fill('LÉAVES your');
+  check(await page.locator('#transcript-count').innerText() === '1 of 1', 'a phrase is found without its accents and capitals');
+  check(await page.locator('#transcript-text .is-current').allInnerTexts().then(t => t.join(' ')) === 'leaves your', 'the match is marked');
+  await page.locator('#transcript-query').fill('');
+  await page.locator('#transcript-query').fill('the');
+  const [, matches] = (await page.locator('#transcript-count').innerText()).split(' of ').map(Number);
+  await page.locator('#transcript-query').press('Enter');
+  check(matches > 3 && await page.locator('#transcript-count').innerText() === `2 of ${matches}`, 'Enter goes to the next match');
+  await page.locator('#transcript-query').press('Shift+Enter');
+  await page.locator('#transcript-previous').click();
+  check(await page.locator('#transcript-count').innerText() === `${matches} of ${matches}`, 'the search goes round to the last match');
+  check(await page.locator('#transport-play').getAttribute('aria-label') === 'Play' && await seconds() === paused, 'the search does not play');
+  check(await page.locator('#transcript-text [tabindex]').count() === 1, 'the words are one tab stop');
+  await page.locator('#transcript-text [tabindex]').press('Home');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.querySelector('#transcript-text .is-spoken')?.dataset.word === '1');
+  await page.locator('#transport-play').click();
+  await checkLayout(page, 'desktop-5-transcript');
+
   current = 'download, with the internet switched off';
   await page.context().setOffline(true);
   const sizes = {};
@@ -367,6 +434,14 @@ try {
     check(Math.abs(info.duration - report.outputDurationS) < 0.2, `${format} lasts ${info.duration} s`);
     sizes[format] = bytes.length;
   }
+
+  current = 'analytics';
+  const sent = await page.evaluate(() => window.dataLayer.filter((e) => e.event?.startsWith('protocodus.podcare_')).map((e) => [e.event.slice(11), e.analytics]));
+  for (const name of ['podcare_start', 'podcare_cleanup', 'podcare_transcript', 'podcare_download']) {
+    const event = sent.find(([event]) => event === name)?.[1];
+    check(event?.action === 'sample' && event.product_id === 'podcare', `${name} is not counted: ${JSON.stringify(event)}`);
+  }
+  check(sent.find(([name]) => name === 'podcare_cleanup')?.[1].result === 'complete', 'a finished cleanup counts as complete');
   check(Math.abs(sizes.mp3_320 / sizes.mp3_160 - 2) < 0.1, 'MP3 at 320 kbps is twice the size of 160');
   check(await page.locator('#stale-result-banner').isHidden(), 'choosing a format does not make the result stale');
 
@@ -378,6 +453,8 @@ try {
   await page.locator('#reprocess-from-step4').click();
   await page.locator('#wizard-step-4').waitFor({ timeout: 120000 });
   check(await page.locator('#stale-result-banner').isHidden(), 'cleaning up again, still offline, brings the result up to date');
+  check(await page.locator('#transcript-text').isHidden(), 'a new cleanup drops the old transcript');
+  await writeTranscript(page);
   await page.locator('#wizard-start-over').click();
   check(await page.locator('#intro').isVisible(), 'starting over goes back to the opening');
   await page.context().close();
@@ -399,6 +476,9 @@ try {
   await phone.locator('#wizard-step-4').waitFor({ timeout: 120000 });
   await checkPlays(phone, '#result-final .strip-play', 'After');
   await checkLayout(phone, 'mobile-4-result');
+  await writeTranscript(phone);
+  await phone.locator('#transcript-query').fill('the');
+  await checkLayout(phone, 'mobile-5-transcript');
 
   const unexpected = [...externalRequests].filter(o => !/googletagmanager|google-analytics/i.test(o));
   check(unexpected.length === 0, `unexpected external requests: ${unexpected.join(', ')}`);

@@ -18,6 +18,7 @@ import {
 import { StudioPlayer, formatTime } from './player.js';
 import { Strips, scrub } from './strips.js';
 import { drawPrint } from './print.js';
+import { Transcript } from './transcript.js';
 
 // Red ink is the recording as it came in, blue is the finished version.
 const RED = [196, 30, 48];
@@ -33,9 +34,9 @@ const FORMATS = [
 ];
 
 const GROUPS = [
-  { key: 'restore', title: 'Repair damage', desc: 'Distortion, clicks, dropouts, desk thumps and mains hum.' },
+  { key: 'restore', title: 'Repair damage', desc: 'Distortion, clicks, dropouts, thumps, popped Ps and mains hum.' },
   { key: 'denoise', title: 'Remove noise and echo', desc: 'Hiss, fans, traffic and the sound of the room.' },
-  { key: 'polish', title: 'Polish the voice', desc: 'Popped Ps, harsh S, mouth clicks, breaths and tone.' },
+  { key: 'polish', title: 'Polish the voice', desc: 'Mouth clicks, harsh S, tone, breaths and what is left in the gaps.' },
   { key: 'pace', title: 'Tidy the timing', desc: 'Lines up the microphones and shortens long pauses.' },
   { key: 'master', title: 'Finish the loudness', desc: 'Evens out the voices and sets the loudness you pick below.' },
 ];
@@ -46,7 +47,7 @@ const DELIVERY = { podcast: -16, streaming: -14, broadcast: -23 };
 
 // Steps where the difference between before and after is itself worth hearing.
 const REMOVES = new Set([
-  'repair', 'dethump', 'dehum', 'plosives', 'denoise', 'dereverb', 'declick', 'deess', 'resonance', 'breath',
+  'repair', 'dethump', 'dehum', 'denoise', 'dereverb', 'declick', 'deess', 'resonance', 'breath',
 ]);
 
 // Step -> its on/off key in the config. Mixing down is always on.
@@ -121,14 +122,17 @@ const player = new StudioPlayer({
   onChange() {
     renderTransport();
     strips.sync();
+    transcript.follow();
     persist();
   },
   onTime() {
     renderTime();
     strips.moveHeads();
+    transcript.follow();
   },
 });
 const strips = new Strips(player);
+const transcript = new Transcript(player, () => count('podcare_transcript'));
 player.matchLoudness = saved?.loudnessMatch ?? true;
 player.loop = saved?.loop ?? false;
 
@@ -189,6 +193,15 @@ function showToast(message, isError = false) {
 function showError(message) {
   $('error-text').textContent = message;
   $('error-banner').hidden = !message;
+}
+
+/**
+ * Counts how the tool is used. `action` tells the sample from people's own recordings; nothing
+ * about the sound, its length or its file name is sent.
+ */
+function count(event, params = {}) {
+  const action = state.tracks.some((t) => t.sample) ? 'sample' : 'own_recording';
+  window.protocodusAnalytics?.track(event, { action, ...params });
 }
 
 function triggerDownload(data, filename, type) {
@@ -260,7 +273,10 @@ async function addFiles(files) {
   }
   setReading('');
   if (problems.length) showError(problems.join(' '));
-  if (state.tracks.length > before) recordingsChanged();
+  if (state.tracks.length > before) {
+    recordingsChanged();
+    if (!before) count('podcare_start');
+  }
 }
 
 async function fetchAudio(path, name) {
@@ -279,8 +295,9 @@ async function loadSample() {
       fetchAudio('./sample/guest-mic.flac', 'Guest microphone'),
     ]);
     state.tracks = [];
-    sample.forEach(addTrack);
+    sample.forEach((track) => addTrack({ ...track, sample: true }));
     recordingsChanged();
+    count('podcare_start');
   } catch (err) {
     showError(err.message);
   }
@@ -803,10 +820,11 @@ function renderSummary() {
   const { tracks, config } = state;
   if (!tracks.length) return;
   const length = formatTime(Math.max(...tracks.map((t) => t.audio.length / t.sr)));
+  const soundS = tracks.reduce((sum, t) => sum + t.audio.length / t.sr, 0);
   const files = tracks.length === 1 ? tracks[0].name : `${tracks.length} recordings`;
   const steps = DEFAULT_STAGE_ORDER.filter((id) => isStageOn(id, config)).length;
   const loudness = config.master ? `finished at ${decimal(config.lufs, 0)} LUFS` : 'with the loudness left as it is';
-  $('process-summary').textContent = `${files}, ${length} long. ${steps} steps at ${Math.round(config.strength * 100)}% strength, ${loudness}. You can play each step as soon as it is done.`;
+  $('process-summary').textContent = `${files}, ${length} long. ${steps} steps at ${Math.round(config.strength * 100)}% strength, ${loudness}. You can play each step as soon as it is done.${soundS > 5400 ? ' That is a lot of sound for a browser: close other tabs first, so that it has enough memory.' : ''}`;
 }
 
 function getWorker() {
@@ -837,6 +855,7 @@ function finishJob() {
 }
 
 function clearEpisode() {
+  transcript.drop();
   player.remove((key) => /^(original|final|stage:|removed:)/.test(key));
   for (const key of [...strips.strips.keys()]) if (/^(original|final|stage:)/.test(key)) strips.unmount(key);
   player.setTimeMap({ cuts: [], introS: 0 });
@@ -925,9 +944,11 @@ function onWorkerMessage(msg) {
   } else if (msg.type === 'complete') {
     finishJob();
     showResult(msg, job);
+    count('podcare_cleanup', { result: 'complete', duration_seconds: Math.round(msg.totalTimeMs / 1000) });
   } else if (msg.type === 'error') {
     finishJob();
-    showError(`The cleanup failed: ${msg.message}`);
+    showError(/alloc|memory/i.test(msg.message) ? 'Your browser ran out of memory. Close other tabs, or clean up the recording in shorter parts.' : `The cleanup failed: ${msg.message}`);
+    count('podcare_cleanup', { result: 'error' });
   }
 }
 
@@ -1080,6 +1101,7 @@ async function downloadResult() {
     const { bytes, mimeType, effectiveSr } = await encode(format.value);
     const filename = `${baseName()}${format.tag}.${format.ext}`;
     triggerDownload(bytes, filename, mimeType);
+    count('podcare_download', { file_extension: format.ext });
     $('export-status').textContent = `Saved ${filename}, ${(bytes.byteLength / 1048576).toFixed(1)} MB at ${effectiveSr / 1000} kHz.`;
   } catch (err) {
     $('export-status').textContent = '';

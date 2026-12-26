@@ -5,7 +5,7 @@
  */
 
 import { normalizeConfig, resampleAudio } from './core.js';
-import { runPipeline } from './pipeline.js';
+import { runPipeline, STAGE_CATALOG } from './pipeline.js';
 import { encodeWav, encodeFlac16, encodeMp3, effectiveMp3SampleRate, verifyDelivery } from './master-codec.js';
 import { loadMp3WasmModule } from '../vendor/mp3-encoder.js';
 
@@ -81,6 +81,81 @@ async function encodeFormat(audio, sr, outFormat) {
   throw new Error(`Unsupported export format: ${outFormat}`);
 }
 
+// Helpers clean the microphones side by side. Each is this same file in a worker of its own.
+const helpers = { all: null, free: [], waiting: [] };
+
+// Side by side, the stages need their working memory at the same time. Too much for long recordings.
+const SIDE_BY_SIDE_MAX_S = 3600;
+
+/** Starts one helper per track, as far as the processor has cores. Resolves to how many there are. */
+function hireHelpers(tracks) {
+  const wanted = Math.min(tracks, 4, (navigator.hardwareConcurrency || 2) - 1);
+  if (wanted < 2 || typeof Worker === 'undefined') return Promise.resolve(0);
+  helpers.all ||= [];
+  while (helpers.all.length < wanted) {
+    helpers.all.push(new Promise((resolve) => {
+      const helper = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+      helper.onmessage = () => {
+        helpers.free.push(helper);
+        resolve(true);
+      };
+      // Offline, or in a browser without workers in workers: the stages run here instead.
+      helper.onerror = (event) => {
+        event.preventDefault();
+        resolve(false);
+      };
+      helper.postMessage({ type: 'hello' });
+    }));
+  }
+  return Promise.all(helpers.all).then((started) => started.filter(Boolean).length);
+}
+
+async function runOnHelper(stage, track, cfg, { onProgress, onStatus }) {
+  const helper = helpers.free.pop() || await new Promise((resolve) => { helpers.waiting.push(resolve); });
+  try {
+    return await new Promise((resolve, reject) => {
+      helper.onmessage = ({ data }) => {
+        if (data.type === 'progress') onProgress(data.progress);
+        else if (data.type === 'status') onStatus(data.text);
+        else if (data.type === 'error') reject(new Error(data.message));
+        else resolve(data.result);
+      };
+      helper.onerror = (event) => {
+        event.preventDefault();
+        reject(new Error(event.message || 'A worker stopped'));
+      };
+      helper.postMessage({ type: 'stage', stageId: stage.id, track, cfg }, collectTransferables([track.audio]));
+    });
+  } finally {
+    const next = helpers.waiting.shift();
+    if (next) next(helper);
+    else helpers.free.push(helper);
+  }
+}
+
+/** With one microphone, a long recording or no helpers, runPipeline runs the stages itself. */
+async function pickRunner(tracks) {
+  const seconds = tracks.reduce((sum, t) => sum + t.audio.length / t.sr, 0);
+  return tracks.length > 1 && seconds <= SIDE_BY_SIDE_MAX_S && await hireHelpers(tracks.length) ? runOnHelper : undefined;
+}
+
+async function helpWith({ stageId, track, cfg }) {
+  let shown = 0;
+  try {
+    const result = await STAGE_CATALOG.find((stage) => stage.id === stageId).fn(track, cfg, {
+      onProgress: (progress) => {
+        if (progress < 1 && progress - shown < 0.01) return;
+        shown = progress;
+        self.postMessage({ type: 'progress', progress });
+      },
+      onStatus: (text) => self.postMessage({ type: 'status', text }),
+    });
+    self.postMessage({ type: 'result', result }, collectTransferables([result.audio]));
+  } catch (err) {
+    self.postMessage({ type: 'error', message: err instanceof Error ? err.message : String(err) });
+  }
+}
+
 // The live preview: one passage, cleaned again whenever a setting changes.
 const live = { jobId: null, passage: null, cache: [], queue: Promise.resolve() };
 
@@ -96,6 +171,7 @@ async function runLive({ jobId, passage, tracks, config }) {
       tracks,
       config,
       cache: live.cache,
+      runStage: await pickRunner(tracks),
       onPreview: ({ stageId, audio, sr }) => {
         if (stageId === 'original') self.postMessage({ type: 'liveOriginal', jobId, audio, sr }, [audio.buffer]);
       },
@@ -117,6 +193,16 @@ self.addEventListener('message', async (event) => {
 
   const { type, jobId } = msg;
 
+  if (type === 'hello') {
+    self.postMessage({ type: 'ready' });
+    return;
+  }
+
+  if (type === 'stage') {
+    await helpWith(msg);
+    return;
+  }
+
   if (type === 'live') {
     live.jobId = jobId;
     // One at a time, because they share the cache.
@@ -132,6 +218,7 @@ self.addEventListener('message', async (event) => {
         intro: msg.intro || null,
         outro: msg.outro || null,
         config: msg.config || {},
+        runStage: await pickRunner(msg.tracks),
         onProgress: (evt) => {
           self.postMessage({
             type: 'progress',

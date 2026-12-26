@@ -14,15 +14,15 @@
   <meta property="og:url" content="https://protocodus.cz/product/podcare/">
   <meta property="og:title" content="Podcare: free podcast cleanup in your browser | Protocodus">
   <meta property="og:description" content="Free podcast cleanup that runs in your browser. Removes hum, noise, echo and distortion, evens out voices and sets the right loudness. No upload, no account: your audio never leaves your computer.">
-  <meta property="og:image" content="https://protocodus.cz/product/podcare/podcare-card.webp?v=20260909">
-  <meta property="og:image:width" content="880">
-  <meta property="og:image:height" content="502">
-  <meta property="og:image:alt" content="Podcare multi-track podcast cleanup and mastering audio pipeline illustration.">
+  <meta property="og:image" content="https://protocodus.cz/product/podcare/podcare-card.webp?v=20261226">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Podcare with a finished cleanup: before in red, after in blue, and the sound after each step.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Podcare: free podcast cleanup in your browser | Protocodus">
   <meta name="twitter:description" content="Free podcast cleanup that runs in your browser. Removes hum, noise, echo and distortion, evens out voices and sets the right loudness. No upload, no account: your audio never leaves your computer.">
-  <meta name="twitter:image" content="https://protocodus.cz/product/podcare/podcare-card.webp?v=20260909">
-  <meta name="twitter:image:alt" content="Podcare multi-track podcast cleanup and mastering audio pipeline illustration.">
+  <meta name="twitter:image" content="https://protocodus.cz/product/podcare/podcare-card.webp?v=20261226">
+  <meta name="twitter:image:alt" content="Podcare with a finished cleanup: before in red, after in blue, and the sound after each step.">
   <link rel="preload" href="./fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./style.css">
   <script type="application/ld+json">
@@ -32,7 +32,7 @@
       "@type": "WebApplication",
       "name": "Podcare",
       "url": "https://protocodus.cz/product/podcare/",
-      "image": "https://protocodus.cz/product/podcare/podcare-card.webp?v=20260909",
+      "image": "https://protocodus.cz/product/podcare/podcare-card.webp?v=20261226",
       "applicationCategory": "MultimediaApplication",
       "operatingSystem": "Web browser",
       "description": "Free podcast cleanup that runs in your browser. Removes hum, noise, echo and distortion, evens out voices and sets the right loudness. No upload, no account: your audio never leaves your computer.",
@@ -283,6 +283,26 @@
         </div>
         <ul id="qc-warnings" class="qc-warnings"></ul>
         <div id="ledger-slot-4"></div>
+
+        <section id="transcript" class="transcript" aria-labelledby="transcript-heading">
+          <div class="section-head">
+            <h3 id="transcript-heading">Transcript</h3>
+            <p id="transcript-note" class="hint" aria-live="polite"></p>
+            <button id="transcript-write" type="button" class="btn-text">Write the transcript</button>
+            <form id="transcript-search" class="transcript-search" role="search" hidden>
+              <output id="transcript-count" class="num" for="transcript-query"></output>
+              <button id="transcript-previous" type="button" class="btn-text">Previous</button>
+              <button id="transcript-next" type="submit" class="btn-text">Next</button>
+              <input id="transcript-query" type="search" placeholder="Search" aria-label="Search the transcript" autocomplete="off" spellcheck="false">
+            </form>
+          </div>
+          <div id="transcript-progress" class="progress" hidden>
+            <div id="transcript-bar" class="progress-track" role="progressbar" aria-label="Transcript progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+            <p><span id="transcript-stage"></span> <span><span id="transcript-meta" class="num"></span> <button id="transcript-cancel" type="button" class="btn-text">Cancel</button></span></p>
+          </div>
+          <p id="transcript-error" class="notice is-error" role="alert" hidden></p>
+          <div id="transcript-text" class="transcript-text" role="group" aria-label="Transcript. Arrow keys move between words, Enter plays from the word." hidden></div>
+        </section>
       </section>
 
       <!-- Moves between steps 3 and 4: every step's sound -->
@@ -298,21 +318,21 @@
 
   <footer class="site-footer">
     <div class="wrap">
-      <p>The sample voices are AI-generated and the faults were added on purpose. Noise removal is <a href="https://github.com/Rikorose/DeepFilterNet">DeepFilterNet3</a>, running on this page.</p>
-      <p>Prefer a terminal, or need to cut filler words? <a href="https://github.com/voho/podcare" data-analytics-cta="footer_cli_source" data-analytics-action="open_source">Podcare for the command line</a> is open source.</p>
+      <p>The sample voices are AI-generated and the faults were added on purpose. Noise removal is <a href="https://github.com/Rikorose/DeepFilterNet">DeepFilterNet3</a>, running on this page. Transcripts are written by <a href="https://huggingface.co/nvidia/parakeet-tdt_ctc-110m">Parakeet</a> by NVIDIA and Suno, also on this page.</p>
+      <p>Google Analytics counts visits, cleanups, transcripts and downloads on this page. Your sound and your file names are never part of it.</p>
       <p><a href="/" data-analytics-cta="footer_brand" data-analytics-action="navigate_home">Protocodus</a> · <a href="/#tools" data-analytics-cta="footer_tools" data-analytics-action="navigate_section">Tools</a> · <a href="/fun/" data-analytics-cta="footer_fun" data-analytics-action="navigate_section">Fun</a> · <a href="https://buymeacoffee.com/protocodus" class="coffee-link" target="_blank" rel="noopener" data-analytics-cta="footer_buy_me_a_coffee" data-analytics-action="open_support"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/images/buymeacoffee.svg#icon"/></svg> Buy me a coffee</a></p>
     </div>
   </footer>
 
   <!-- What is playing, where in it, and the way on -->
-  <div class="deck" role="region" aria-label="Player" data-analytics-ignore>
+  <div class="deck" role="region" aria-label="Player">
     <div class="private">
       <div class="wrap">
         <p><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 7V5a4 4 0 0 1 8 0v2h1v8H3V7zm2 0h4V5a2 2 0 0 0-4 0z"/></svg> <strong>On your computer. Nothing is uploaded.</strong> <span>Free, with no account.</span></p>
-        <a href="https://buymeacoffee.com/protocodus" class="coffee-btn" target="_blank" rel="noopener"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/images/buymeacoffee.svg#icon"/></svg> <span>Happy with the result?</span> Buy me a coffee ;)</a>
+        <a href="https://buymeacoffee.com/protocodus" class="coffee-btn" target="_blank" rel="noopener" data-analytics-cta="player_buy_me_a_coffee" data-analytics-action="open_support"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/images/buymeacoffee.svg#icon"/></svg> <span>Happy with the result?</span> Buy me a coffee ;)</a>
       </div>
     </div>
-    <div class="wrap deck-bar">
+    <div class="wrap deck-bar" data-analytics-ignore>
       <div id="transport" class="transport" hidden>
         <button id="transport-play" type="button" class="deck-play" aria-label="Play"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="i-play" d="M4 2.2v11.6L13.6 8z"/><path class="i-pause" d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z"/></svg></button>
         <button id="now" type="button" class="now" title="Show it on the page"><span id="now-label"></span> <span id="now-detail"></span></button>

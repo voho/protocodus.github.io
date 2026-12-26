@@ -25,10 +25,13 @@ const DUAL_MONO_DB = 10.0 * Math.log10(2.0);
 const HEADROOM_LIN = 10.0 ** (-1.0 / 20.0); // -1 dBFS
 const LUFS_TOLERANCE = 1.0;
 const TP_TOLERANCE = 0.1;
+const COMP_REFERENCE_LUFS = -17.0;
+const EXC_AIR_ENOUGH_DB = -8.0;
+const EXC_AIR_DULL_DB = -14.0;
+const LOUDNESS_PASSES = 4;
+const LOUDNESS_EXACT_LU = 0.05;
 const BOOKEND_XF_S = 0.1;
 const MEASURE_MIN_S = 4.0;
-const SPLIT_LO_HZ = 250;
-const SPLIT_HI_HZ = 4000;
 
 // ITU-R BS.1770-4 exact K-weighting biquad coefficients at 48 kHz.
 // Stage 1: pre-filter high shelf. Stage 2: RLB weighting high-pass.
@@ -227,7 +230,7 @@ function computeTruePeakEnvelope(audio) {
  * Measure mono ITU-R BS.1770-4 integrated loudness, dual-mono playback loudness,
  * 4x oversampled True Peak (dBTP), and EBU Tech 3342 short-term LRA.
  */
-export function measureLoudness(audio, sr) {
+export function measureLoudness(audio, sr, withTruePeak = true) {
   if (!audio || audio.length === 0 || !(sr > 0)) {
     return {
       lufs: -Infinity,
@@ -240,7 +243,7 @@ export function measureLoudness(audio, sr) {
   }
 
   // Measure 4x true peak at the signal's actual sample rate
-  const tpLin = measureTruePeakLin(audio);
+  const tpLin = withTruePeak ? measureTruePeakLin(audio) : 0.0;
   const truePeakDb = tpLin > 0 && Number.isFinite(tpLin) ? 20.0 * Math.log10(tpLin) : -Infinity;
 
   // Always apply exact 48 kHz K-weighting coefficients
@@ -387,7 +390,7 @@ export function measureLoudness(audio, sr) {
 }
 
 // ---------------------------------------------------------------------------
-// 3-Band Linkwitz-Riley (LR4) Multiband Compressor
+// Compressor
 // ---------------------------------------------------------------------------
 
 function compressBand(band, sr, thresholdLin, ratio, attackMs, releaseMs, kneeDb) {
@@ -439,67 +442,13 @@ function compressBand(band, sr, thresholdLin, ratio, attackMs, releaseMs, kneeDb
 }
 
 /**
- * 3-band Linkwitz-Riley (LR4) phase-aligned multiband compressor.
- * Crossovers at 250 Hz and 4000 Hz. Allpass compensation on the low band guarantees
- * |lo + mid + hi| == 1.0000 (< 0.01 dB ripple) with zero comb dip when uncompressed.
+ * One compressor over the whole voice. Split into lows, mids and highs it changed the tone
+ * of clean speech and evened the level out less. `level` moves the threshold, which is set
+ * for a programme at COMP_REFERENCE_LUFS, along with the loudness that actually came in.
  */
-export function multibandCompress(audio, sr, cfg) {
+export function compress(audio, sr, cfg, level = 1.0) {
   const c = normalizeConfig(cfg);
-  const r = compRatio(c);
-  const th = compThreshold(c);
-
-  if (!audio || audio.length === 0 || r <= 1.001) {
-    return new Float32Array(audio || 0);
-  }
-
-  const nyq = sr * 0.48;
-  if (SPLIT_LO_HZ >= nyq) {
-    return compressBand(audio, sr, th, r, 10, 200, 4.0);
-  }
-
-  // First LR4 split at 250 Hz: cascade 2nd-order Butterworth twice
-  const lpLoSos = butterworthSos(2, SPLIT_LO_HZ, 'lowpass', sr);
-  const hpLoSos = butterworthSos(2, SPLIT_LO_HZ, 'highpass', sr);
-  const loRaw = sosfilt(lpLoSos, sosfilt(lpLoSos, audio));
-  const rest = sosfilt(hpLoSos, sosfilt(hpLoSos, audio));
-
-  let lo;
-  let mid;
-  let hi = null;
-
-  if (SPLIT_HI_HZ < nyq) {
-    // Second LR4 split at 4000 Hz
-    const lpHiSos = butterworthSos(2, SPLIT_HI_HZ, 'lowpass', sr);
-    const hpHiSos = butterworthSos(2, SPLIT_HI_HZ, 'highpass', sr);
-
-    // Phase-align low band via exact LR4 allpass equivalent: AP2(f2) == LP4(f2) + HP4(f2)
-    const loLp = sosfilt(lpHiSos, sosfilt(lpHiSos, loRaw));
-    const loHp = sosfilt(hpHiSos, sosfilt(hpHiSos, loRaw));
-    lo = new Float32Array(audio.length);
-    for (let i = 0; i < audio.length; i++) lo[i] = loLp[i] + loHp[i];
-
-    mid = sosfilt(lpHiSos, sosfilt(lpHiSos, rest));
-    hi = sosfilt(hpHiSos, sosfilt(hpHiSos, rest));
-  } else {
-    lo = loRaw;
-    mid = rest;
-  }
-
-  const loOut = compressBand(lo, sr, th * 0.9, Math.min(r * 1.1, 20.0), 25, 350, 6.0);
-  const midOut = compressBand(mid, sr, th, r, 10, 200, 4.0);
-  const out = new Float32Array(audio.length);
-
-  if (hi) {
-    const hiOut = compressBand(hi, sr, th * 1.1, Math.max(r * 0.8, 1.0), 5, 120, 4.0);
-    for (let i = 0; i < audio.length; i++) {
-      out[i] = loOut[i] + midOut[i] + hiOut[i];
-    }
-  } else {
-    for (let i = 0; i < audio.length; i++) {
-      out[i] = loOut[i] + midOut[i];
-    }
-  }
-  return out;
+  return compressBand(audio || new Float32Array(0), sr, compThreshold(c) * level, compRatio(c), 10, 200, 4.0);
 }
 
 // ---------------------------------------------------------------------------
@@ -507,18 +456,36 @@ export function multibandCompress(audio, sr, cfg) {
 // ---------------------------------------------------------------------------
 
 /**
+ * How much air the voice has: the level from 6 to 12 kHz against the level from 1 to 4 kHz, in dB.
+ */
+function airDb(audio, sr) {
+  const energy = (lo, hi) => {
+    const band = sosfilt(butterworthSos(2, [lo, Math.min(hi, sr * 0.46)], 'bandpass', sr), audio);
+    let e = 0.0;
+    for (let i = 0; i < band.length; i++) e += band[i] * band[i];
+    return e;
+  };
+  return 10.0 * Math.log10((energy(6000, 12000) + 1e-20) / (energy(1000, 4000) + 1e-20));
+}
+
+/**
  * Harmonic presence ("air") exciter:
  * 4 kHz HPF -> soft odd + subtle 2nd harmonic generator -> 4–16 kHz BPF -> wet blend.
- * Calibrated so default amount=0.8, drive=4.0 lifts >6 kHz presence by ~+2 to +3 dB.
+ * Calibrated so amount=0.8, drive=4.0 lifts >6 kHz presence by ~+2 to +3 dB on a dull voice.
+ * A voice that has its air gets none added: on clean speech the harmonics only cost quality.
+ * `level` is the programme's loudness against COMP_REFERENCE_LUFS, so that a quiet programme
+ * is driven like a loud one.
  */
-export function applyExciter(audio, sr, cfg) {
+export function applyExciter(audio, sr, cfg, level = 1.0) {
   const c = normalizeConfig(cfg);
-  const amount = effExciterAmount(c);
-  const drive = Number.isFinite(c.exciterDrive) ? Math.max(0.1, Math.min(10.0, c.exciterDrive)) : 4.0;
+  const drive = (Number.isFinite(c.exciterDrive) ? Math.max(0.1, Math.min(10.0, c.exciterDrive)) : 4.0) / level;
 
-  if (!audio || audio.length === 0 || amount <= 0 || sr <= 9000) {
+  if (!audio || audio.length === 0 || effExciterAmount(c) <= 0 || sr < 16000) {
     return new Float32Array(audio || 0);
   }
+  const missing = (EXC_AIR_ENOUGH_DB - airDb(audio, sr)) / (EXC_AIR_ENOUGH_DB - EXC_AIR_DULL_DB);
+  const amount = effExciterAmount(c) * Math.max(0.0, Math.min(1.0, missing));
+  if (amount <= 0) return new Float32Array(audio);
 
   // Zero-phase filters prevent ~180° phase cancellation against the dry band near 4–6 kHz.
   const hpSos = butterworthSos(2, 4000, 'highpass', sr);
@@ -531,7 +498,7 @@ export function applyExciter(audio, sr, cfg) {
     // Odd harmonic soft saturation (tanh(drive*x)) + subtle 2nd harmonic (x^2 soft-normalized).
     // The subsequent BPF strips any DC introduced by the even term.
     const odd = Math.tanh(drive * x);
-    const even = 0.25 * (x * x) / (Math.abs(x) + 0.08);
+    const even = 0.25 * (x * x) / (Math.abs(x) + 0.08 * level);
     harm[i] = odd + even;
   }
 
@@ -540,7 +507,7 @@ export function applyExciter(audio, sr, cfg) {
   const wet = sosfiltfilt(bpSos, harm);
 
   // Calibrated so amount=0.8, drive=4.0 adds ~+2.0..+3.0 dB air across 5–12 kHz without harshness.
-  const wetGain = 0.14 * Math.max(0.0, amount);
+  const wetGain = 0.14 * amount * level;
   const out = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     out[i] = audio[i] + wetGain * wet[i];
@@ -557,7 +524,7 @@ export function applyExciter(audio, sr, cfg) {
  * smooth 5 ms attack ramp (guaranteed zero overshoot via sliding-min + boxcar),
  * and 50 ms exponential release.
  */
-export function applyTruePeakLimiter(audio, sr, ceilingDb) {
+export function applyTruePeakLimiter(audio, sr, ceilingDb, pk = computeTruePeakEnvelope(audio)) {
   const n = audio ? audio.length : 0;
   if (n === 0) return new Float32Array(0);
   if (!Number.isFinite(ceilingDb)) return new Float32Array(audio);
@@ -566,7 +533,6 @@ export function applyTruePeakLimiter(audio, sr, ceilingDb) {
   // Compute 4x oversampled peak envelope; reserve tiny 0.05 dB guard so gain modulation
   // transitions never allow inter-sample ripple to poke above ceilingDb.
   const targetCeil = ceil * dbToLin(-0.05);
-  const pk = computeTruePeakEnvelope(audio);
 
   let needsLimit = false;
   for (let i = 0; i < n; i++) {
@@ -579,7 +545,7 @@ export function applyTruePeakLimiter(audio, sr, ceilingDb) {
     return new Float32Array(audio);
   }
 
-  const rawG = new Float64Array(n);
+  const rawG = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     rawG[i] = pk[i] > targetCeil ? targetCeil / pk[i] : 1.0;
   }
@@ -588,7 +554,7 @@ export function applyTruePeakLimiter(audio, sr, ceilingDb) {
   const winLen = lookahead + 1;
 
   // Step 1: Sliding-window minimum over [i, min(n-1, i+lookahead)] using monotonic deque
-  const minG = new Float64Array(n);
+  const minG = new Float32Array(n);
   const deque = new Int32Array(n);
   let head = 0;
   let tail = 0;
@@ -725,7 +691,7 @@ function assembleBookends(program, sr, cfg, intro, outro, logs) {
 }
 
 /**
- * Full mastering stage: optional 3-band LR4 compressor, harmonic air exciter,
+ * Full mastering stage: optional compressor, harmonic air exciter,
  * 2-pass linear EBU R128 loudness normalization, lookahead true-peak limiter,
  * and intro/outro bookend assembly.
  */
@@ -766,19 +732,24 @@ export function masterTrack(track, cfg, { intro = null, outro = null, onProgress
 
   let audio = inputAudio;
 
-  // Step 1: 3-band LR4 multiband compression
+  // Steps 1 and 2 are set for a programme at the usual loudness; a quieter or louder one moves them along.
+  const inputLufs = measureLoudness(audio, sr, false).lufsDualMono;
+  const level = Number.isFinite(inputLufs) ? dbToLin(inputLufs - COMP_REFERENCE_LUFS) : 1.0;
+
+  // Step 1: compression
   if (c.compress && c.s > 0 && compRatio(c) > 1.001) {
     onProgress?.(0.15);
-    audio = multibandCompress(audio, sr, c);
-    logs.push(`mb-comp ${compRatio(c).toFixed(1)}:1@${compThreshold(c).toFixed(2)}`);
+    audio = compress(audio, sr, c, level);
+    logs.push(`comp ${compRatio(c).toFixed(1)}:1@${compThreshold(c).toFixed(2)}`);
     checkAbort?.();
   }
 
   // Step 2: Harmonic air exciter
   if (c.exciter && c.s > 0 && effExciterAmount(c) > 0) {
     onProgress?.(0.35);
-    audio = applyExciter(audio, sr, c);
-    logs.push(`exciter=${effExciterAmount(c).toFixed(2)} drive=${c.exciterDrive.toFixed(1)}`);
+    const before = audio;
+    audio = applyExciter(audio, sr, c, level);
+    logs.push(audio.some((v, i) => v !== before[i]) ? `exciter up to ${effExciterAmount(c).toFixed(2)} drive=${c.exciterDrive.toFixed(1)}` : 'exciter idle: the voice has its air');
     checkAbort?.();
   }
 
@@ -802,27 +773,29 @@ export function masterTrack(track, cfg, { intro = null, outro = null, onProgress
     };
   }
 
-  // Step 4: Linear gain targeting dual-mono LUFS
-  let gainDb = c.lufs - measured.lufsDualMono;
-  let gainLin = dbToLin(gainDb);
-  let mastered = new Float32Array(audio.length);
-  for (let i = 0; i < audio.length; i++) mastered[i] = audio[i] * gainLin;
-
-  // Step 5: 5 ms lookahead brickwall true-peak limiter
+  // Step 4: gain to the target, then the true-peak limiter. The limiter takes a little loudness
+  // away again, so the gain is corrected and the limiter run afresh until the result is on
+  // target. Where more gain no longer helps, because the peaks are all that is left to raise,
+  // the closest result stays.
   onProgress?.(0.7);
-  mastered = applyTruePeakLimiter(mastered, sr, ceilingDb);
-  checkAbort?.();
-
-  // Optional 1-step convergence makeup if limiter shaved >0.4 LU below target
-  const postLim = measureLoudness(mastered, sr);
-  if (postLim.finite) {
-    const remDrift = c.lufs - postLim.lufsDualMono;
-    if (remDrift > 0.4 && remDrift < 6.0) {
-      const mLin = dbToLin(remDrift);
-      for (let i = 0; i < mastered.length; i++) mastered[i] *= mLin;
-      mastered = applyTruePeakLimiter(mastered, sr, ceilingDb);
-      gainDb += remDrift;
-    }
+  let gainDb = c.lufs - measured.lufsDualMono;
+  let mastered = null;
+  let offBy = Infinity;
+  const peaks = computeTruePeakEnvelope(audio);
+  for (let pass = 0, tryDb = gainDb; pass < LOUDNESS_PASSES; pass++) {
+    // Limiting a louder copy is limiting this one under a lower ceiling: the peaks are found once.
+    const tryLin = dbToLin(tryDb);
+    const limited = applyTruePeakLimiter(audio, sr, ceilingDb - tryDb, peaks);
+    for (let i = 0; i < limited.length; i++) limited[i] *= tryLin;
+    checkAbort?.();
+    const after = measureLoudness(limited, sr, false).lufsDualMono;
+    const drift = Number.isFinite(after) ? c.lufs - after : 0.0;
+    if (Math.abs(drift) >= offBy) break;
+    mastered = limited;
+    gainDb = tryDb;
+    offBy = Math.abs(drift);
+    if (offBy < LOUDNESS_EXACT_LU) break;
+    tryDb += drift;
   }
 
   logs.push(
@@ -855,7 +828,7 @@ export function masterTrack(track, cfg, { intro = null, outro = null, onProgress
 }
 
 // ---------------------------------------------------------------------------
-// Delivery QC (exact port of podcare/qc.py)
+// Delivery QC
 // ---------------------------------------------------------------------------
 
 /**
@@ -1529,5 +1502,8 @@ export async function encodeMp3(audio, sr, bitrateKbps = 320) {
   const srcSr = Math.round(Number(sr) || 44100);
   const targetSr = effectiveMp3SampleRate(srcSr, br);
   const workAudio = targetSr === srcSr ? input : resampleAudio(input, srcSr, targetSr);
-  return encodeMp3Mono(workAudio, targetSr, br);
+  // LAME turns lower bitrates down, to 0.95 up to 160 kbps and 0.97 at 192, which would leave
+  // the file under the loudness that was measured. The limiter has left room for the encoder.
+  const lameScale = br <= 160 ? 0.95 : br <= 192 ? 0.97 : 1.0;
+  return encodeMp3Mono(lameScale === 1.0 ? workAudio : workAudio.map((v) => v / lameScale), targetSr, br);
 }

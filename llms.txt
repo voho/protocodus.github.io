@@ -60,7 +60,7 @@
 
 ## Command-Line Tools
 
-- [Podcare — Podcast Audio Studio & CLI](https://protocodus.cz/product/podcare/): Free local browser podcast studio with DeepFilterNet3 neural WebAssembly denoising, alignment, silence tightening, EBU R128 mastering, and MP3 (320/160 kbps), WAV and FLAC export — zero uploads or accounts — paired with a Python command-line companion adding Whisper filler-word removal and Sidon generative restoration.
+- [Podcare — Free Podcast Cleanup](https://protocodus.cz/product/podcare/): Free browser tool that cleans up podcast recordings on the visitor's own computer, with no upload or account. It removes hum, noise and echo, repairs distortion and dropouts, lines up and balances separate microphones, shortens long pauses, sets the loudness (−16, −14 or −23 LUFS), and exports WAV, FLAC and MP3. Every step can be played on its own, and an English transcript can be written, searched and clicked to jump in the recording. A Python [command-line version](https://github.com/voho/podcare) is open source.
 
 ## Browser Games and Musical Instruments
 
