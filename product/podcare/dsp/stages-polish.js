@@ -678,6 +678,7 @@ export function clarityTrack(track, cfg, ctx = {}) {
 // ---------------------------------------------------------------------------
 
 const GATE_HOP = 256;
+const GATE_LOOKAHEAD_BLOCKS = 6;
 const GATE_LEVEL_REL_DB = -15.0;
 
 export function gateTrack(track, cfg, ctx = {}) {
@@ -707,6 +708,13 @@ export function gateTrack(track, cfg, ctx = {}) {
   }
 
   ctx.checkAbort?.();
+  // Open ahead of the word, so that a soft first consonant is not cut.
+  for (let i = 0; i < gains.length; i++) {
+    const end = Math.min(gains.length, i + 1 + GATE_LOOKAHEAD_BLOCKS);
+    for (let j = i + 1; j < end; j++) {
+      if (gains[j] > gains[i]) gains[i] = gains[j];
+    }
+  }
   // Open fast (~10 ms release), close slow (~160 ms attack).
   const smoothed = smoothGain(gains, 30.0, 2.0);
   const env = gainToSamples(smoothed, GATE_HOP, audio.length);

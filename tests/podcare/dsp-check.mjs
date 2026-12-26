@@ -1319,6 +1319,10 @@ check('polish: gate expands quiet gap down and matches speech RMS toward -20 dBF
   const gapRelChange = (dbAmp(gapAfter, spAfter)) - (dbAmp(gapBefore, spBefore));
   assert.ok(gapRelChange < -4.0, `gate did not expand quiet gap (rel change ${gapRelChange.toFixed(1)} dB)`);
   approx(spDbfsAfter, -20, 2.0, 'gate speech level match');
+  // The first 10 ms of the second word get the same gain as the word: the gate opens ahead of it
+  const w = Math.round(2.6 * SR);
+  const onsetGain = dbAmp(rms(out.audio, w, w + 480), rms(x, w, w + 480));
+  approx(onsetGain, dbAmp(spAfter, spBefore), 0.5, 'gate cut the start of a word');
 });
 
 check('polish: breath ducks isolated inhale without ducking voiced speech or sibilance', () => {
