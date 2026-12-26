@@ -27,6 +27,7 @@ import {
   dfAttenLimDb,
   wpeTaps,
   wpeIterations,
+  dereverbTailDb,
   dropoutMaxGapMs,
   dethumpMarginDb,
   dethumpDepthDb,
@@ -393,6 +394,8 @@ export function restoreDropoutsTrack(track, cfg, ctx = {}) {
 // 2. Distortion repair: selective declick + declip + HPF (repair.py)
 // ---------------------------------------------------------------------------
 
+const CLICK_OVER_PITCH = 4;
+
 /**
  * Selective method=save impulse declicker using local AR prediction error
  * (order 16, 2048-sample windows with 1024-sample inner hop).
@@ -451,7 +454,8 @@ function selectiveDeclick(audio, sr, threshold, ctx = {}) {
     const mad = (resCount & 1) ? madSub[mid] : 0.5 * (madSub[mid - 1] + madSub[mid]);
     // 1.4826 * MAD estimates Gaussian std; floor protects float32 quantization on pure tones.
     const sigma = Math.max(1.4826 * mad, 0.005 * rms, 1e-5);
-    const limit = threshold * sigma;
+    // Voiced speech has a residual spike every pitch period; a click has to stand clear of those too.
+    const limit = Math.max(threshold * sigma, CLICK_OVER_PITCH * madSub[Math.floor(0.99 * (resCount - 1))]);
 
     // Clean-buffer forward scan so an impulse doesn't ring into subsequent samples.
     // Scan past evalEnd up to evalEnd + maxBurst so bursts spanning the hop edge are
@@ -734,17 +738,18 @@ export function repairTrack(track, cfg, ctx = {}) {
   if (doDeclip) {
     const declickThr = repairDeclickThreshold(c);
     const declipThr = repairDeclipThreshold(c);
-    const dc = selectiveDeclick(audio, c.sr, declickThr, ctx);
-    audio = dc.audio;
-    clicksRepaired = dc.count;
-    clickSamples = dc.samples;
-    parts.push(`adeclick(thr=${declickThr.toFixed(1)}, method=save, ${clicksRepaired} clicks)`);
-
+    // Declip first: the declicker would smooth the flat tops the declipper looks for.
     const cl = selectiveDeclip(audio, c.sr, declipThr, ctx);
     audio = cl.audio;
     clipsRepaired = cl.count;
     clipSamples = cl.samples;
     parts.push(`adeclip(thr=${declipThr.toFixed(1)}, method=save, ${clipsRepaired} clips)`);
+
+    const dc = selectiveDeclick(audio, c.sr, declickThr, ctx);
+    audio = dc.audio;
+    clicksRepaired = dc.count;
+    clickSamples = dc.samples;
+    parts.push(`adeclick(thr=${declickThr.toFixed(1)}, method=save, ${clicksRepaired} clicks)`);
   }
 
   if (doHpf) {
@@ -920,6 +925,11 @@ function psdProbe(audio, sr) {
   return out;
 }
 
+/**
+ * Averaged periodogram plus, per bin, the 20th percentile across segments. Speech
+ * comes and goes while hum does not, so hum buried under speech in the average
+ * still stands out in the percentile.
+ */
 function welchPsd(x, sr, nperseg) {
   const step = nperseg >> 1; // 50% overlap (matches scipy.signal.welch default)
   const win = hannWindow(nperseg);
@@ -929,7 +939,8 @@ function welchPsd(x, sr, nperseg) {
   const nBins = (nperseg >> 1) + 1;
   const psd = new Float64Array(nBins);
   const seg = new Float64Array(nperseg);
-  let nSegs = 0;
+  const lowBins = Math.min(nBins, Math.ceil((DH_MAX_HARMONIC_HZ * 1.1 * nperseg) / sr));
+  const segments = [];
 
   for (let start = 0; start + nperseg <= x.length; start += step) {
     // Constant detrend (subtract segment mean), matching scipy.signal.welch default.
@@ -938,10 +949,20 @@ function welchPsd(x, sr, nperseg) {
     mean /= nperseg;
     for (let i = 0; i < nperseg; i++) seg[i] = (x[start + i] - mean) * win[i];
     const { re, im } = rfft(seg, nperseg);
+    const low = new Float64Array(lowBins);
     for (let k = 0; k < nBins; k++) {
-      psd[k] += re[k] * re[k] + im[k] * im[k];
+      const p = re[k] * re[k] + im[k] * im[k];
+      psd[k] += p;
+      if (k < lowBins) low[k] = p;
     }
-    nSegs++;
+    segments.push(low);
+  }
+  const nSegs = segments.length;
+  const steady = new Float64Array(lowBins);
+  const column = new Float64Array(nSegs);
+  for (let k = 0; k < lowBins; k++) {
+    for (let i = 0; i < nSegs; i++) column[i] = segments[i][k];
+    steady[k] = percentile(column, 20.0);
   }
 
   const freqs = new Float64Array(nBins);
@@ -952,7 +973,7 @@ function welchPsd(x, sr, nperseg) {
     const scale = (k > 0 && k < nBins - 1) ? 2.0 : 1.0;
     psd[k] *= norm * scale;
   }
-  return { freqs, psd };
+  return { freqs, psd, steady };
 }
 
 function localFloorDb(pDb, idx, half = 16) {
@@ -1007,7 +1028,7 @@ function detectMains(freqs, pDb, marginDb) {
   return freqs[bestPk];
 }
 
-function findHumHarmonics(freqs, pDb, f0, sr, maxH, marginDb) {
+function findHumHarmonics(freqs, pDb, steadyDb, f0, sr, maxH, marginDb) {
   const nyq = sr * 0.5;
   const df = freqs.length > 1 ? freqs[1] - freqs[0] : 1.0;
   const out = [];
@@ -1015,7 +1036,11 @@ function findHumHarmonics(freqs, pDb, f0, sr, maxH, marginDb) {
     const fc = k * f0;
     if (fc > DH_MAX_HARMONIC_HZ || fc >= nyq * 0.95) break;
     const idx = Math.max(0, Math.min(freqs.length - 1, Math.round(fc / df)));
-    if (k === 1 || pDb[idx] - localFloorDb(pDb, idx) >= marginDb) {
+    if (
+      k === 1
+      || pDb[idx] - localFloorDb(pDb, idx) >= marginDb
+      || steadyDb[idx] - localFloorDb(steadyDb, idx) >= marginDb
+    ) {
       out.push(fc);
     }
   }
@@ -1037,11 +1062,10 @@ export function dehumTrack(track, cfg, ctx = {}) {
 
   const margin = dehumMarginDb(c);
   const probe = psdProbe(track.audio, sr);
-  const { freqs, psd } = welchPsd(probe, sr, DH_NPERSEG);
-  const pDb = new Float64Array(psd.length);
-  for (let k = 0; k < psd.length; k++) {
-    pDb[k] = 10.0 * Math.log10(psd[k] + 1e-20);
-  }
+  const { freqs, psd, steady } = welchPsd(probe, sr, DH_NPERSEG);
+  const toDb = (v) => 10.0 * Math.log10(v + 1e-20);
+  const pDb = psd.map(toDb);
+  const steadyDb = steady.map(toDb);
 
   const f0 = detectMains(freqs, pDb, margin);
   if (f0 === null) {
@@ -1051,7 +1075,7 @@ export function dehumTrack(track, cfg, ctx = {}) {
       metrics: { f0: null, harmonics: [] },
     };
   }
-  const humFreqs = findHumHarmonics(freqs, pDb, f0, sr, maxH, margin);
+  const humFreqs = findHumHarmonics(freqs, pDb, steadyDb, f0, sr, maxH, margin);
   if (humFreqs.length === 0) {
     return {
       audio: track.audio,
@@ -1245,7 +1269,9 @@ export function alignSession(session, cfg, ctx = {}) {
 
     const estLag = Math.round(coarseLag * coarseScale);
     const { lag, r } = refineLag(refWin, tr.audio, estLag, sr, 2 * q + 8);
-    if (Math.abs(r) < 0.08) {
+    // Two people taking turns share little sound, so r stays low even at the right offset;
+    // an overwhelming peak needs no second opinion.
+    if (Math.abs(r) < 0.08 && z < 3 * c.alignMinConfidence) {
       logs.push(`${tr.name}: peak z=${z.toFixed(1)} unconfirmed (r=${r >= 0 ? '+' : ''}${r.toFixed(2)})`);
       offsets.push({ name: tr.name, lagSamples: 0, offsetMs: 0, z, r, flipped: false, applied: false });
       newTracks.push(tr);
@@ -1709,6 +1735,64 @@ const WPE_NFFT = 1024;
 const WPE_HOP = 256;
 const WPE_SILENCE_PEAK = 1e-7;
 const WPE_MAX_ENERGY_GAIN_DB = 12.0;
+// Weight floor relative to the loudest frame. Any lower and the 1/power weighting is
+// dominated by silent frames, so the filter learns the noise floor instead of the room.
+const WPE_WEIGHT_FLOOR = 1e-4;
+const LATE_DELAY_S = 0.05;
+const LATE_MIN_T60_S = 0.3;
+const LATE_MAX_T60_S = 1.5;
+
+/**
+ * Blind reverberation time: sound cannot fade faster than the room lets it, so the
+ * steepest fades in the recording are the room's own. Fits a line to the level over
+ * every 150 ms that starts loud and stays above the noise. Returns 0 if unknown.
+ */
+function estimateT60(audio, sr) {
+  const hopS = 0.01;
+  const span = 15;
+  const level = Float64Array.from(blockRms(audio, Math.round(hopS * sr)), (v) => 20.0 * Math.log10(v + 1e-9));
+  const quietest = percentile(level, 10.0) + 6.0;
+  const loud = percentile(level, 95.0) - 15.0;
+  const mid = (span - 1) / 2;
+  const norm = (span * (span * span - 1)) / 12;
+  const slopes = []; // dB per second
+  for (let i = 0; i + span <= level.length; i++) {
+    if (level[i] < loud) continue;
+    let slope = 0.0;
+    let k = 0;
+    for (; k < span && level[i + k] >= quietest; k++) slope += (k - mid) * level[i + k];
+    if (k === span) slopes.push(slope / (norm * hopS));
+  }
+  if (slopes.length < 30) return 0.0;
+  const steepest = percentile(slopes, 3.0);
+  const t60 = steepest < 0.0 ? -60.0 / steepest : 0.0;
+  // Slower than any room people record in: a held sound, not a decay.
+  return t60 <= 3.0 ? t60 : 0.0;
+}
+
+/**
+ * Late-reverb suppression (Lebart/Habets): the room's tail is the spectrum of
+ * LATE_DELAY_S ago, decayed at the measured rate. Whatever is predicted is turned down.
+ */
+function suppressLateReverb(re, im, yPower, nBins, nFrames, sr, t60, floorLin) {
+  const lag = Math.max(1, Math.round((LATE_DELAY_S * sr) / WPE_HOP));
+  const perFrame = Math.pow(10.0, (-6.0 * WPE_HOP) / (t60 * sr));
+  const decay = 0.5 * Math.pow(perFrame, lag); // half: some of the energy is the voice itself
+  for (let f = 0; f < nBins; f++) {
+    let tail = 0.0;
+    let g = 1.0;
+    for (let t = lag; t < nFrames; t++) {
+      // Tail power lingers at the room's decay rate until newer sound replaces it.
+      tail = Math.max(tail * perFrame, decay * yPower[(t - lag) * nBins + f]);
+      const idx = t * nBins + f;
+      const power = re[idx] * re[idx] + im[idx] * im[idx];
+      const target = Math.max(floorLin, 1.0 - Math.sqrt(tail / (power + 1e-20)));
+      g = target > g ? 0.3 * g + 0.7 * target : 0.6 * g + 0.4 * target;
+      re[idx] *= g;
+      im[idx] *= g;
+    }
+  }
+}
 
 /**
  * Direct complex Gaussian elimination with partial pivoting for K x K system A x = b.
@@ -1796,7 +1880,7 @@ function solveComplexLinear(matRe, matIm, rhsRe, rhsIm, kSize, outRe, outIm) {
   return true;
 }
 
-function wpeChunk(chunk, sr, taps, delay, iterations, ctx = {}) {
+function wpeChunk(chunk, sr, taps, delay, iterations, late, ctx = {}) {
   if (chunk.length < WPE_NFFT || maxAbs(chunk) <= WPE_SILENCE_PEAK) {
     return { out: chunk, fallback: false };
   }
@@ -1805,6 +1889,7 @@ function wpeChunk(chunk, sr, taps, delay, iterations, ctx = {}) {
     return { out: chunk, fallback: false };
   }
 
+  const yPower = late ? re.map((v, i) => v * v + im[i] * im[i]) : null;
   const yRe = new Float64Array(nFrames);
   const yIm = new Float64Array(nFrames);
   const xRe = new Float64Array(nFrames);
@@ -1845,7 +1930,7 @@ function wpeChunk(chunk, sr, taps, delay, iterations, ctx = {}) {
         if (pw > iterMaxP) iterMaxP = pw;
       }
       if (iterMaxP <= 1e-20) break;
-      const eps = 1e-10 * iterMaxP;
+      const eps = WPE_WEIGHT_FLOOR * iterMaxP;
       for (let t = 0; t < nFrames; t++) {
         const pw = xRe[t] * xRe[t] + xIm[t] * xIm[t];
         invW[t] = 1.0 / (pw > eps ? pw : eps);
@@ -1952,6 +2037,8 @@ function wpeChunk(chunk, sr, taps, delay, iterations, ctx = {}) {
     }
   }
 
+  if (late) suppressLateReverb(re, im, yPower, nBins, nFrames, sr, late.t60, late.floorLin);
+
   const out = istft(re, im, nBins, nFrames, { nfft: WPE_NFFT, hop: WPE_HOP, length: chunk.length });
   for (let i = 0; i < out.length; i++) {
     if (!Number.isFinite(out[i])) {
@@ -1982,12 +2069,15 @@ export function dereverbTrack(track, cfg, ctx = {}) {
   const taps = wpeTaps(c);
   const iterations = wpeIterations(c);
   let fallbackChunks = 0;
+  const t60 = Math.min(LATE_MAX_T60_S, estimateT60(track.audio, c.sr));
+  const lateDb = dereverbTailDb(c);
+  const late = t60 >= LATE_MIN_T60_S && lateDb > 0 ? { t60, floorLin: dbToLin(-lateDb) } : null;
 
   const audio = processChunked(
     track.audio,
     c.sr,
     (chunk) => {
-      const { out, fallback } = wpeChunk(chunk, c.sr, taps, c.wpeDelay, iterations, ctx);
+      const { out, fallback } = wpeChunk(chunk, c.sr, taps, c.wpeDelay, iterations, late, ctx);
       if (fallback) fallbackChunks++;
       return out;
     },
@@ -2004,7 +2094,7 @@ export function dereverbTrack(track, cfg, ctx = {}) {
   const fbNote = fallbackChunks > 0 ? `, ${fallbackChunks} fallback chunk(s)` : '';
   return {
     audio,
-    log: `dereverb: ${track.name} — WPE(taps=${taps}, delay=${c.wpeDelay}, it=${iterations}), ${changeDb >= 0 ? '+' : ''}${changeDb.toFixed(1)} dB energy change${fbNote}`,
-    metrics: { taps, iterations, delay: c.wpeDelay, energyChangeDb: changeDb, fallbackChunks },
+    log: `dereverb: ${track.name} — WPE(taps=${taps}, delay=${c.wpeDelay}, it=${iterations}), ${late ? `room echo ${t60.toFixed(2)} s, tail cut up to ${lateDb.toFixed(0)} dB` : 'no room echo to cut'}, ${changeDb >= 0 ? '+' : ''}${changeDb.toFixed(1)} dB energy change${fbNote}`,
+    metrics: { taps, iterations, delay: c.wpeDelay, t60, energyChangeDb: changeDb, fallbackChunks },
   };
 }

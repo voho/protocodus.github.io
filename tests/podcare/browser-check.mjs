@@ -1,4 +1,4 @@
-// End-to-end browser verification for /product/podcare/ and homepage Podcare card.
+// End-to-end browser check of /product/podcare/ and its card on the home page.
 // Serves protocodus.github.io locally on an ephemeral port and stubs external requests.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -136,6 +136,70 @@ async function waitForDownloadBytes(page, triggerFn) {
   return { filename, bytes };
 }
 
+async function openPage(options) {
+  const context = await browser.newContext({ serviceWorkers: 'block', reducedMotion: 'reduce', ...options });
+  context.setDefaultTimeout(20000);
+  await context.addInitScript(() => { window.protocodusAnalyticsConfig = { debug: true }; });
+  await context.route('**/*', async route => {
+    const url = new URL(route.request().url());
+    if (url.origin === origin || url.protocol === 'blob:' || url.protocol === 'data:') return route.continue();
+    externalRequests.add(url.origin);
+    const isScript = route.request().resourceType() === 'script';
+    return route.fulfill({
+      status: 200,
+      contentType: isScript ? 'text/javascript' : 'text/html',
+      body: isScript ? '' : '<!doctype html><title>stub</title>',
+    });
+  });
+  const page = await context.newPage();
+  page.on('pageerror', err => issues.push(`${current}: pageerror: ${err.message}`));
+  page.on('console', msg => {
+    if (msg.type() === 'error' && !/googletagmanager|google-analytics/i.test(msg.text())) {
+      issues.push(`${current}: console.error: ${msg.text()}`);
+    }
+  });
+  page.on('request', req => {
+    if (req.method() !== 'GET') issues.push(`${current}: the page sent a ${req.method()} to ${req.url()}`);
+  });
+  page.on('response', res => {
+    if (res.url().startsWith(origin + '/') && res.status() >= 400) {
+      issues.push(`${current}: HTTP ${res.status()} ${new URL(res.url()).pathname}`);
+    }
+  });
+  return page;
+}
+
+async function checkLayout(page, name) {
+  const report = await collectLayoutReport(page);
+  check(report.overflow <= 1, `horizontal overflow ${report.overflow}px: ${report.overflowEls.join(', ')}`);
+  for (const p of report.imageProblems) check(false, p);
+  await page.screenshot({ path: resolve(outputDir, `${name}.png`), fullPage: true });
+}
+
+/** Clicks a control and checks that the player says so and that time passes. */
+async function checkPlays(page, selector, label) {
+  await page.locator(selector).click();
+  await page.waitForFunction(
+    text => document.getElementById('now-label').textContent === text
+      && document.getElementById('transport-play').getAttribute('aria-label') === 'Pause',
+    label,
+  );
+  const time = () => page.locator('.is-active .strip-head').first().evaluate(head => head.style.left).catch(() => '');
+  const before = await time();
+  await page.waitForTimeout(400);
+  if (before) check(await time() !== before, `“${label}” is not moving`);
+}
+
+async function loadSample(page) {
+  await page.locator('#load-sample').click();
+  await page.waitForFunction(() => document.querySelectorAll('#track-list .strip').length === 2);
+}
+
+const inked = selector => [...document.querySelectorAll(selector)].every(canvas => {
+  const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+  return data.some((v, i) => i % 4 === 3 && v > 100);
+});
+
 try {
   browser = await chromium.launch({
     ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}),
@@ -143,414 +207,163 @@ try {
     args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'],
   });
 
-  // -------------------------------------------------------------------------
-  // Context 1: Desktop 1440x900 full flow
-  // -------------------------------------------------------------------------
-  const desktopCtx = await browser.newContext({
-    viewport: { width: 1440, height: 900 },
-    acceptDownloads: true,
-    serviceWorkers: 'block',
-    reducedMotion: 'reduce',
-  });
-  desktopCtx.setDefaultTimeout(20000);
-  await desktopCtx.addInitScript(() => { window.protocodusAnalyticsConfig = { debug: true }; });
-  await desktopCtx.route('**/*', async route => {
-    const url = new URL(route.request().url());
-    if (url.origin === origin || url.protocol === 'blob:' || url.protocol === 'data:') {
-      return route.continue();
-    }
-    externalRequests.add(url.origin);
-    const isScript = route.request().resourceType() === 'script';
-    return route.fulfill({
-      status: 200,
-      contentType: isScript ? 'text/javascript' : 'text/html',
-      body: isScript ? '' : '<!doctype html><title>stub</title>',
-    });
-  });
+  const page = await openPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
 
-  const page = await desktopCtx.newPage();
-  page.on('pageerror', err => issues.push(`${current}: pageerror: ${err.message}`));
-  page.on('console', msg => {
-    if (msg.type() === 'error') {
-      const text = msg.text();
-      // Ignore only intentionally stubbed analytics network warnings if any
-      if (!/googletagmanager|google-analytics/i.test(text)) {
-        issues.push(`${current}: console.error: ${text}`);
-      }
-    }
-  });
-  page.on('response', res => {
-    if (res.url().startsWith(origin + '/') && res.status() >= 400) {
-      issues.push(`${current}: HTTP ${res.status()} ${new URL(res.url()).pathname}`);
-    }
-  });
-
-  // 1) Verify homepage Podcare card links to /product/podcare/
-  current = 'homepage 1440x900';
+  current = 'homepage card';
   await page.goto(origin + '/', { waitUntil: 'load' });
-  const podcareCard = page.locator('article.product-card.p-podcare');
-  check(await podcareCard.count() === 1, 'homepage must contain .product-card.p-podcare');
-  const podcareLinks = podcareCard.locator('a[href="/product/podcare/"]');
-  check(await podcareLinks.count() >= 1, 'Podcare card must link to /product/podcare/');
-  const openLink = podcareCard.locator('a.store-link[href="/product/podcare/"]');
-  check(await openLink.isVisible(), 'Podcare card Open studio link should be visible');
-
-  // Navigate to studio via card link
-  await openLink.click();
+  await page.locator('article.p-podcare a.store-link').click();
   await page.waitForURL(`${origin}/product/podcare/`);
   await page.waitForLoadState('load');
 
-  current = 'podcare desktop initial 1440x900';
-  await page.waitForTimeout(300);
-  const initDesktop = await collectLayoutReport(page);
-  check(initDesktop.overflow <= 1, `horizontal overflow ${initDesktop.overflow}px: ${initDesktop.overflowEls.join(', ')}`);
-  for (const p of initDesktop.imageProblems) check(false, p);
+  current = 'opening';
+  const intro = await page.locator('#intro').innerText();
+  for (const claim of [/free/i, /in your browser/i, /never leaves your computer/i]) check(claim.test(intro), `the opening must say ${claim}`);
+  await page.waitForFunction(inked, '#demo-before canvas, #demo-after canvas');
+  await checkLayout(page, 'desktop-1-opening');
+  await checkPlays(page, '#demo-before .strip-play', 'Sample, before');
+  await checkPlays(page, '#demo-after .strip-play', 'Sample, after');
 
-  // Back link exists
-  const backLink = page.locator('header a[href="/"]').first();
-  check(await backLink.count() === 1 && await backLink.isVisible(), 'Protocodus back-link (href="/") visible in header');
+  current = 'recordings';
+  check(await page.locator('#wizard-next').isHidden(), 'there is no next step before a recording is added');
+  await loadSample(page);
+  check(await page.evaluate(inked, '#track-list canvas'), 'every recording has a print');
+  await checkPlays(page, '#track-list li:first-child .strip-play', 'Host microphone');
+  await checkPlays(page, '#track-list li:last-child .strip-play', 'Guest microphone');
+  await page.locator('#transport-play').click();
+  await page.locator('#track-file-input').setInputFiles({ name: 'notes.txt.wav', mimeType: 'audio/wav', buffer: Buffer.from('not audio') });
+  await page.locator('#error-banner').waitFor();
+  check(/notes\.txt\.wav/.test(await page.locator('#error-text').innerText()), 'an unreadable file is named');
+  await page.locator('#error-dismiss').click();
+  await checkLayout(page, 'desktop-2-recordings');
 
-  await page.screenshot({ path: resolve(outputDir, 'desktop-1440-initial.png'), fullPage: true });
+  current = 'settings';
+  await page.locator('#wizard-next').click();
+  await checkLayout(page, 'desktop-3-settings');
+  await page.locator('#mode-advanced').click();
+  const order = () => page.locator('[data-stage-id]').evaluateAll(rows => rows.map(row => row.dataset.stageId));
+  const factoryOrder = await order();
+  check(factoryOrder.length === 19, `expected 19 steps, got ${factoryOrder.length}`);
+  await page.locator('[data-focus="dropouts-down"]').click();
+  check((await order())[1] === 'dropouts', 'a step can be moved down');
+  check(await page.evaluate(() => document.activeElement.dataset.focus) === 'dropouts-down', 'moving a step keeps the keyboard focus');
+  await page.locator('#reset-order-btn').click();
+  check((await order()).join() === factoryOrder.join(), 'the order can be reset');
+  await page.locator('[data-focus="denoise-open"]').click();
+  await page.locator('#param-denoise-denoiseEngine').selectOption('spectral');
+  await page.locator('#mode-simple').click();
+  check(await page.locator('[name="engine"][value="spectral"]').isChecked(), 'both views show the same noise removal');
+  check(/\(changed\)/.test(await page.locator('#preset-select option:checked').innerText()), 'the preset menu shows that settings changed');
 
-  // 2) Step 1: Verify Next is disabled before loading tracks, then click "Try sample podcast"
-  current = 'podcare desktop sample load';
-  const nextBtn = page.locator('#wizard-next');
-  const prevBtn = page.locator('#wizard-prev');
-  check(await nextBtn.isDisabled(), 'Next button must be disabled on Step 1 before loading tracks');
-  await page.getByRole('button', { name: /try sample podcast/i }).click();
-  await page.waitForFunction(() => {
-    const canvases = [...document.querySelectorAll('#wizard-step-1 canvas')];
-    return canvases.length >= 2 && document.body.innerText.match(/host|guest/i);
-  }, { timeout: 15000 });
-  const waveCheck = await page.evaluate(() => {
-    const trackCanvases = [...document.querySelectorAll('#wizard-step-1 canvas')].filter(c => {
-      const r = c.getBoundingClientRect();
-      return r.width > 80 && r.height > 20;
-    });
-    return { count: trackCanvases.length };
-  });
-  check(waveCheck.count >= 2, `expected >= 2 rendered track waveform canvases, got ${waveCheck.count}`);
-  check(await nextBtn.isEnabled(), 'Next button must enable after sample tracks load');
-  await page.screenshot({ path: resolve(outputDir, 'desktop-1440-step1-loaded.png'), fullPage: true });
-
-  // Advance to Step 2 via Next button
-  await nextBtn.click();
-  await page.waitForSelector('#wizard-step-2:not([hidden])');
-  await page.waitForTimeout(200);
-  check(await prevBtn.isEnabled(), 'Previous button must be enabled on Step 2');
-  await page.screenshot({ path: resolve(outputDir, 'desktop-1440-step2-simple.png'), fullPage: true });
-
-  // Test Previous button round-trip preserves tracks
-  await prevBtn.click();
-  await page.waitForSelector('#wizard-step-1:not([hidden])');
-  check(await page.locator('#track-list .track-card').count() === 2, 'Previous must preserve loaded tracks');
-  await nextBtn.click();
-  await page.waitForSelector('#wizard-step-2:not([hidden])');
-
-  // 3) Switch Simple <-> Advanced mode -> toggle stage, reorder stage, customize param
-  current = 'podcare desktop advanced mode';
-  const advBtn = page.getByRole('tab', { name: /advanced/i }).or(page.getByRole('button', { name: /^advanced/i })).first();
-  await advBtn.click();
-  await page.waitForTimeout(200);
-
-  // Verify stage rack renders (all 19 stages or stage items)
-  const stageCount = await page.evaluate(() => {
-    return document.querySelectorAll('[data-stage-id]').length;
-  });
-  check(stageCount >= 18, `expected full stage rack in Advanced mode (>=18 [data-stage-id]), got ${stageCount}`);
-
-  // Toggle a stage (dehum)
-  const dehumCard = page.locator('[data-stage-id="dehum"]').first();
-  const dehumToggle = dehumCard.locator('input[type="checkbox"], button[role="switch"]').first();
-  if (await dehumToggle.count() > 0) {
-    const isCheckedBefore = await dehumToggle.evaluate(el => el.tagName === 'INPUT' ? el.checked : el.getAttribute('aria-checked') === 'true');
-    await dehumToggle.click();
-    const isCheckedAfter = await dehumToggle.evaluate(el => el.tagName === 'INPUT' ? el.checked : el.getAttribute('aria-checked') === 'true');
-    check(isCheckedAfter !== isCheckedBefore, 'toggling dehum stage switch should flip state');
-    await dehumToggle.click();
-  } else {
-    check(false, 'could not locate toggle switch inside [data-stage-id="dehum"]');
-  }
-
-  // Reorder a stage using Move Down button
-  const preOrderBefore = await page.evaluate(() =>
-    [...document.querySelectorAll('[data-stage-id]')].map(el => el.getAttribute('data-stage-id')),
-  );
-  const firstMoveDown = page.locator('[data-stage-id="dropouts"] button[aria-label*="down" i], [data-stage-id="dropouts"] button[title*="down" i], [data-stage-id="dropouts"] button:has-text("↓"), [data-stage-id="dropouts"] button:has-text("Down")').first();
-  if (await firstMoveDown.count() > 0) {
-    await firstMoveDown.click();
-    await page.waitForTimeout(150);
-    const preOrderAfter = await page.evaluate(() =>
-      [...document.querySelectorAll('[data-stage-id]')].map(el => el.getAttribute('data-stage-id')),
-    );
-    check(preOrderAfter.join(',') !== preOrderBefore.join(','), 'reordering stage should update DOM stage order');
-  } else {
-    check(false, 'could not locate move-down reorder button on dropouts stage');
-  }
-
-  // Expand a stage parameter drawer and customize a parameter
-  const gateCard = page.locator('[data-stage-id="gate"]').first();
-  const expandBtn = gateCard.locator('button[aria-expanded], summary, button:has-text("Params"), button:has-text("Tune"), button:has-text("Parameters"), button:has-text("Settings")').first();
-  if (await expandBtn.count() > 0) {
-    await expandBtn.click();
-    await page.waitForTimeout(150);
-  }
-  const paramInput = gateCard.locator('input[type="number"], input[type="range"]').first();
-  if (await paramInput.count() > 0) {
-    await paramInput.fill('10');
-    await paramInput.dispatchEvent('input');
-    await paramInput.dispatchEvent('change');
-  } else {
-    check(false, 'could not locate customizable parameter input inside [data-stage-id="gate"]');
-  }
-
-  await page.evaluate(() => window.scrollTo(0, 0));
-  await page.waitForTimeout(100);
-  await page.screenshot({ path: resolve(outputDir, 'desktop-1440-advanced.png'), fullPage: true });
-
-  // 4) Save a custom user preset -> reload page -> verify persistence & clean load
-  current = 'podcare desktop presets persistence';
-  const presetName = 'QA Studio Test';
-  const dialogHandler = async dialog => {
-    if (dialog.type() === 'prompt') await dialog.accept(presetName);
-    else await dialog.accept();
-  };
-  page.on('dialog', dialogHandler);
-  const savePresetBtn = page.locator('#preset-save').or(page.getByRole('button', { name: /save new|save preset|^save$/i })).first();
-  check(await savePresetBtn.count() > 0, 'Save preset button must exist');
-  await savePresetBtn.click();
-  await page.waitForTimeout(150);
-  const inlineInput = page.locator('#preset-dialog-input');
-  if (await inlineInput.count() > 0 && await inlineInput.isVisible()) {
-    await inlineInput.fill(presetName);
-    await page.locator('#preset-dialog button[type="submit"]').click();
-    await page.waitForTimeout(200);
-  }
-  page.off('dialog', dialogHandler);
-
-  const storedPresets = await page.evaluate(() => localStorage.getItem('podcare_studio_presets_v1') || '');
-  check(storedPresets.includes(presetName), `preset "${presetName}" must persist in localStorage.podcare_studio_presets_v1`);
-
-  // Reload lands cleanly on Step 1 and retains saved preset
+  current = 'presets';
+  await page.locator('#preset-save').click();
+  await page.locator('#preset-dialog-input').fill('Kitchen table');
+  await page.locator('#preset-dialog button[type="submit"]').click();
   await page.reload({ waitUntil: 'load' });
-  await page.waitForTimeout(250);
-  check(await page.locator('#wizard-step-1').isVisible(), 'reload should open wizard at Step 1');
-  const hasPresetAfterReload = await page.evaluate(name => {
-    const selText = [...document.querySelectorAll('select option')].map(o => o.textContent || '').join(' | ');
-    return selText.includes(name);
-  }, presetName);
-  check(hasPresetAfterReload, `preset "${presetName}" must appear after reload`);
-
-  // 5) Full Wizard Walkthrough: Step 1 (sample) -> Step 2 (select preset & Simple) -> Step 3 (Process) -> Step 4 (auto-advance!)
-  current = 'podcare desktop process';
-  await page.getByRole('button', { name: /try sample podcast/i }).click();
-  await page.waitForTimeout(300);
+  await loadSample(page);
   await page.locator('#wizard-next').click();
-  await page.waitForSelector('#wizard-step-2:not([hidden])');
+  check(await page.locator('#preset-select option:checked').innerText() === 'Kitchen table', 'a saved preset is still chosen after a reload');
+  check(await page.locator('[name="engine"][value="spectral"]').isChecked(), 'a saved preset keeps its settings');
+  await page.locator('#strength').fill('50');
+  await page.locator('#preset-update').click();
+  check(await page.locator('#preset-select option:checked').innerText() === 'Kitchen table', 'an edited preset can be saved');
+  await page.locator('#preset-delete').click();
+  check(await page.locator('#preset-select option:checked').innerText() === 'Podcare Standard', 'a deleted preset gives way to the first one');
 
-  const presetSelect = page.locator('#preset-select');
-  const optVal = await presetSelect.locator(`option:has-text("${presetName}")`).first().getAttribute('value');
-  if (optVal) await presetSelect.selectOption(optVal);
-
-  const simpleBtn = page.getByRole('tab', { name: /simple/i }).first();
-  if (await simpleBtn.count() > 0) await simpleBtn.click();
-  await page.waitForTimeout(150);
-
-  // Advance to Step 3: Process
+  current = 'cancel';
   await page.locator('#wizard-next').click();
-  await page.waitForSelector('#wizard-step-3:not([hidden])');
-  await page.waitForTimeout(200);
-  check(/2 tracks/i.test(await page.locator('#sum-tracks').innerText()), 'Step 3 summary should show 2 tracks');
-  check(/DeepFilterNet3/i.test(await page.locator('#sum-denoise').innerText()), 'Step 3 summary should show DeepFilterNet3');
-  await page.screenshot({ path: resolve(outputDir, 'desktop-1440-step3-process.png'), fullPage: true });
+  await page.locator('#process-btn').click();
+  await page.locator('[data-key="original"] .strip-play').waitFor();
+  await page.locator('#cancel-btn').click();
+  check(await page.locator('#process-btn').isEnabled(), 'cleanup can start again after a cancel');
+  check(await page.locator('#ledger').isHidden(), 'a cancelled cleanup leaves no steps behind');
 
-  const processBtn = page.getByRole('button', { name: /process podcast/i }).first();
-  check(await processBtn.isEnabled(), 'Process Podcast button should be enabled on Step 3');
-  await processBtn.click();
+  current = 'cleanup';
+  await page.locator('#process-btn').click();
+  await page.locator('[data-key="stage:dehum"] .strip-play').waitFor();
+  await page.locator('#transport-loop').click();
+  await checkPlays(page, '[data-key="stage:dehum"] .strip-play', 'After “Remove mains hum”');
+  check(await page.locator('#cancel-btn').isVisible(), 'a step plays while the cleanup is still running');
+  await page.locator('#wizard-step-4').waitFor({ timeout: 120000 });
 
-  // Wait for auto-advance to Step 4 upon Web Worker completion
-  await page.waitForSelector('#wizard-step-4:not([hidden])', { timeout: 60000 });
-  const downloadBtn = page.getByRole('button', { name: /download audio/i }).first();
-  await downloadBtn.waitFor({ state: 'visible', timeout: 30000 });
-  await page.waitForFunction(() => {
-    const btn = document.getElementById('download-audio');
-    return btn && !btn.disabled;
-  }, { timeout: 30000 });
-  await page.waitForTimeout(400);
+  current = 'result';
+  check(await page.locator('#now-label').innerText() === 'After “Remove mains hum”', 'the end of the cleanup does not interrupt listening');
+  check(await page.locator('#ledger-list .strip').count() === 18, 'every step but the last, which is the result, is listed');
+  check(await page.evaluate(inked, '#wizard-step-4 canvas'), 'every sound has a print');
+  await checkPlays(page, '[data-stage="denoise"] .removed', 'Removed by “Remove noise”');
+  // Late in the recording, where the shortened pauses make the two clocks differ.
+  const original = page.locator('#result-original .strip-paper');
+  const { width } = await original.boundingBox();
+  await original.click({ position: { x: width * 0.8, y: 20 } });
+  await page.locator('#transport-play').click();
+  const seconds = async () => {
+    const [m, s] = (await page.locator('#time-current').innerText()).split(':').map(Number);
+    return m * 60 + s;
+  };
+  const rawTime = await seconds();
+  await page.locator('#result-final .strip-play').click();
+  await page.locator('#transport-play').click();
+  const shift = rawTime - await seconds();
+  check(shift >= 1 && shift <= 4, `switching to the finished version keeps the place, but moved by ${shift} s`);
+  const qc = await page.locator('.qc').innerText();
+  for (const unit of [/\d LUFS/, /\d dBTP/, /\d LU\b/]) check(unit.test(qc), `delivery check without ${unit}`);
+  const report = JSON.parse((await waitForDownloadBytes(page, () => page.locator('#download-qc').click())).bytes);
+  const denoise = report.stageLogs.find(entry => entry.stageId === 'denoise');
+  check(Object.values(denoise.metrics).every(m => m.engine === 'neural' && !m.fallback), `the neural network did not run: ${JSON.stringify(denoise)}`);
+  await checkLayout(page, 'desktop-4-result');
 
-  const qcText = await page.locator('#wizard-step-4').innerText();
-  check(/-?\d+(\.\d+)?\s*LUFS/.test(qcText), 'QC should render numeric LUFS value');
-  check(/-?\d+(\.\d+)?\s*dBTP/.test(qcText), 'QC should render numeric dBTP value');
-  check(/\d+(\.\d+)?\s*LU/.test(qcText), 'QC should render numeric LRA value');
-
-  // Verify A/B Original/Processed toggle works
-  const abOrig = page.getByRole('button', { name: /original/i }).first();
-  const abProc = page.getByRole('button', { name: /processed/i }).first();
-  if (await abOrig.count() > 0 && await abProc.count() > 0) {
-    await abOrig.click();
-    await page.waitForTimeout(100);
-    await abProc.click();
-    await page.waitForTimeout(100);
-  } else {
-    check(false, 'Original / Processed A/B buttons not found');
+  current = 'download, with the internet switched off';
+  await page.context().setOffline(true);
+  const sizes = {};
+  for (const [format, ending] of [['mp3_320', '-320k.mp3'], ['mp3_160', '-160k.mp3'], ['wav16', '.wav'], ['flac16', '.flac']]) {
+    await page.locator('#export-format').selectOption(format);
+    const { filename, bytes } = await waitForDownloadBytes(page, () => page.locator('#download-audio').click());
+    check(filename === `Host-microphone-podcare${ending}`, `unexpected file name ${filename}`);
+    const info = await decodeDownloadedBytesInPage(page, bytes, format);
+    check(Math.abs(info.duration - report.outputDurationS) < 0.2, `${format} lasts ${info.duration} s`);
+    sizes[format] = bytes.length;
   }
+  check(Math.abs(sizes.mp3_320 / sizes.mp3_160 - 2) < 0.1, 'MP3 at 320 kbps is twice the size of 160');
+  check(await page.locator('#stale-result-banner').isHidden(), 'choosing a format does not make the result stale');
 
-  // Post-process Step 4 screenshot
-  const postDesktop = await collectLayoutReport(page);
-  check(postDesktop.overflow <= 1, `post-process horizontal overflow ${postDesktop.overflow}px: ${postDesktop.overflowEls.join(', ')}`);
-  await page.evaluate(() => window.scrollTo(0, 0));
-  await page.waitForTimeout(100);
-  await page.screenshot({ path: resolve(outputDir, 'desktop-1440-processed.png'), fullPage: true });
-
-  // Verify real DeepFilterNet3 neural denoise ran in the browser Web Worker without fallback
-  const logSummary = page.locator('#log-details summary');
-  if (await logSummary.count() > 0) {
-    await logSummary.click();
-    await page.waitForTimeout(150);
-    const logText = await page.locator('#stage-log-list').innerText();
-    check(/DeepFilterNet3/i.test(logText) && !/fallback/i.test(logText), `Expected DeepFilterNet3 neural WASM log without fallback, got: ${logText.slice(0, 600)}`);
-    await logSummary.click();
-  }
-
-  // Verify WAV download decodes cleanly inside AudioContext
-  current = 'podcare desktop WAV, FLAC & MP3 download';
-  const wavDl = await waitForDownloadBytes(page, () => downloadBtn.click());
-  check(wavDl.filename.toLowerCase().endsWith('.wav'), `expected .wav download, got ${wavDl.filename}`);
-  const wavInfo = await decodeDownloadedBytesInPage(page, wavDl.bytes, 'WAV');
-  console.log(`Decoded WAV: ${wavDl.filename} (${wavDl.bytes.length} B, ${wavInfo.sampleRate} Hz, ${wavInfo.duration.toFixed(2)}s)`);
-
-  // Switch output format to FLAC and verify FLAC download decodes cleanly inside AudioContext
-  const formatSelect = page.locator('#export-format');
-  check(await formatSelect.count() > 0, 'Export format <select> must exist');
-  await formatSelect.selectOption('flac16');
-  await page.waitForFunction(() => /READY\s*·\s*FLAC/i.test(document.getElementById('export-status')?.textContent || ''), { timeout: 20000 });
-  const flacDl = await waitForDownloadBytes(page, () => downloadBtn.click());
-  check(flacDl.filename.toLowerCase().endsWith('.flac'), `expected .flac download, got ${flacDl.filename}`);
-  const flacInfo = await decodeDownloadedBytesInPage(page, flacDl.bytes, 'FLAC');
-  console.log(`Decoded FLAC: ${flacDl.filename} (${flacDl.bytes.length} B, ${flacInfo.sampleRate} Hz, ${flacInfo.duration.toFixed(2)}s)`);
-
-  // Switch output format to MP3 320 kbps and verify download decodes cleanly in Chromium
-  await formatSelect.selectOption('mp3_320');
-  await page.waitForFunction(() => /READY\s*·\s*MP3\s*320K/i.test(document.getElementById('export-status')?.textContent || ''), { timeout: 20000 });
-  const mp3_320Dl = await waitForDownloadBytes(page, () => downloadBtn.click());
-  check(mp3_320Dl.filename.toLowerCase().endsWith('-320k.mp3'), `expected -320k.mp3 download, got ${mp3_320Dl.filename}`);
-  const mp3_320Info = await decodeDownloadedBytesInPage(page, mp3_320Dl.bytes, 'MP3 320k');
-  console.log(`Decoded MP3 320k: ${mp3_320Dl.filename} (${mp3_320Dl.bytes.length} B, ${mp3_320Info.sampleRate} Hz, ${mp3_320Info.duration.toFixed(2)}s)`);
-
-  // Switch output format to MP3 160 kbps and verify download decodes cleanly in Chromium
-  await formatSelect.selectOption('mp3_160');
-  await page.waitForFunction(() => /READY\s*·\s*MP3\s*160K/i.test(document.getElementById('export-status')?.textContent || ''), { timeout: 20000 });
-  const mp3_160Dl = await waitForDownloadBytes(page, () => downloadBtn.click());
-  check(mp3_160Dl.filename.toLowerCase().endsWith('-160k.mp3'), `expected -160k.mp3 download, got ${mp3_160Dl.filename}`);
-  const mp3_160Info = await decodeDownloadedBytesInPage(page, mp3_160Dl.bytes, 'MP3 160k');
-  console.log(`Decoded MP3 160k: ${mp3_160Dl.filename} (${mp3_160Dl.bytes.length} B, ${mp3_160Info.sampleRate} Hz, ${mp3_160Info.duration.toFixed(2)}s)`);
-
-  const mp3Ratio = mp3_320Dl.bytes.length / mp3_160Dl.bytes.length;
-  check(mp3Ratio > 1.9 && mp3Ratio < 2.1, `MP3 320k/160k ratio ${mp3Ratio.toFixed(2)} out of range`);
-
-  // Switching export format should NOT trigger stale-result banner
-  check(await page.locator('#stale-result-banner').isHidden(), 'changing export format must not mark audio render stale');
-
-  // Verify changing a config setting in Step 2 flags Step 4 stale banner
+  current = 'changed settings';
   await page.locator('#step-tab-2').click();
-  await page.waitForSelector('#wizard-step-2:not([hidden])');
-  await page.locator('#simple-strength').fill('65');
-  await page.locator('#simple-strength').dispatchEvent('input');
+  await page.locator('[name="engine"][value="spectral"]').check();
   await page.locator('#step-tab-4').click();
-  await page.waitForSelector('#wizard-step-4:not([hidden])');
-  check(await page.locator('#stale-result-banner').isVisible(), 'changing strength after processing should show stale-result banner on Step 4');
+  check(await page.locator('#stale-result-banner').isVisible(), 'changing the noise removal marks the result as stale');
+  await page.locator('#reprocess-from-step4').click();
+  await page.locator('#wizard-step-4').waitFor({ timeout: 120000 });
+  check(await page.locator('#stale-result-banner').isHidden(), 'cleaning up again, still offline, brings the result up to date');
+  await page.locator('#wizard-start-over').click();
+  check(await page.locator('#intro').isVisible(), 'starting over goes back to the opening');
+  await page.context().close();
 
-  // Verify Protocodus back-link navigation works
-  current = 'podcare back-link';
-  await backLink.click();
-  await page.waitForURL(`${origin}/`);
+  current = 'mobile 390x844';
+  const phone = await openPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await phone.goto(origin + '/product/podcare/', { waitUntil: 'load' });
+  await checkLayout(phone, 'mobile-1-opening');
+  await loadSample(phone);
+  await checkLayout(phone, 'mobile-2-recordings');
+  await phone.locator('#wizard-next').click();
+  await phone.locator('#mode-advanced').click();
+  await phone.locator('[data-focus="denoise-open"]').click();
+  await checkLayout(phone, 'mobile-3-every-step');
+  await phone.locator('#mode-simple').click();
+  await phone.locator('[name="engine"][value="spectral"]').check();
+  await phone.locator('#wizard-next').click();
+  await phone.locator('#process-btn').click();
+  await phone.locator('#wizard-step-4').waitFor({ timeout: 120000 });
+  await checkPlays(phone, '#result-final .strip-play', 'After');
+  await checkLayout(phone, 'mobile-4-result');
 
-  await desktopCtx.close();
-
-  // -------------------------------------------------------------------------
-  // Context 2: Mobile 390x844 initial & post-process screenshots
-  // -------------------------------------------------------------------------
-  const mobileCtx = await browser.newContext({
-    viewport: { width: 390, height: 844 },
-    serviceWorkers: 'block',
-    reducedMotion: 'reduce',
-    isMobile: true,
-    hasTouch: true,
-  });
-  mobileCtx.setDefaultTimeout(20000);
-  await mobileCtx.addInitScript(() => { window.protocodusAnalyticsConfig = { debug: true }; });
-  await mobileCtx.route('**/*', async route => {
-    const url = new URL(route.request().url());
-    if (url.origin === origin || url.protocol === 'blob:' || url.protocol === 'data:') {
-      return route.continue();
-    }
-    externalRequests.add(url.origin);
-    const isScript = route.request().resourceType() === 'script';
-    return route.fulfill({
-      status: 200,
-      contentType: isScript ? 'text/javascript' : 'text/html',
-      body: isScript ? '' : '<!doctype html><title>stub</title>',
-    });
-  });
-
-  const mPage = await mobileCtx.newPage();
-  mPage.on('pageerror', err => issues.push(`${current}: pageerror: ${err.message}`));
-  mPage.on('console', msg => {
-    if (msg.type() === 'error' && !/googletagmanager|google-analytics/i.test(msg.text())) {
-      issues.push(`${current}: console.error: ${msg.text()}`);
-    }
-  });
-  mPage.on('response', res => {
-    if (res.url().startsWith(origin + '/') && res.status() >= 400) {
-      issues.push(`${current}: HTTP ${res.status()} ${new URL(res.url()).pathname}`);
-    }
-  });
-
-  current = 'podcare mobile initial 390x844';
-  await mPage.goto(origin + '/product/podcare/', { waitUntil: 'load' });
-  await mPage.waitForTimeout(300);
-  const initMobile = await collectLayoutReport(mPage);
-  check(initMobile.overflow <= 1, `mobile horizontal overflow ${initMobile.overflow}px: ${initMobile.overflowEls.join(', ')}`);
-  for (const p of initMobile.imageProblems) check(false, p);
-  await mPage.screenshot({ path: resolve(outputDir, 'mobile-390-initial.png'), fullPage: true });
-
-  current = 'podcare mobile process 390x844';
-  await mPage.getByRole('button', { name: /try sample podcast/i }).click();
-  await mPage.waitForTimeout(300);
-  await mPage.locator('#wizard-next').click();
-  await mPage.waitForSelector('#wizard-step-2:not([hidden])');
-  await mPage.waitForTimeout(150);
-  const mStep2 = await collectLayoutReport(mPage);
-  check(mStep2.overflow <= 1, `mobile step 2 horizontal overflow ${mStep2.overflow}px: ${mStep2.overflowEls.join(', ')}`);
-  await mPage.screenshot({ path: resolve(outputDir, 'mobile-390-step2.png'), fullPage: true });
-
-  await mPage.locator('#wizard-next').click();
-  await mPage.waitForSelector('#wizard-step-3:not([hidden])');
-  await mPage.waitForTimeout(150);
-  await mPage.getByRole('button', { name: /process podcast/i }).first().click();
-  await mPage.waitForSelector('#wizard-step-4:not([hidden])', { timeout: 60000 });
-  await mPage.waitForFunction(() => {
-    const btn = document.getElementById('download-audio');
-    return btn && !btn.disabled;
-  }, { timeout: 60000 });
-  await mPage.waitForTimeout(400);
-  const postMobile = await collectLayoutReport(mPage);
-  check(postMobile.overflow <= 1, `mobile post-process horizontal overflow ${postMobile.overflow}px: ${postMobile.overflowEls.join(', ')}`);
-  await mPage.evaluate(() => window.scrollTo(0, 0));
-  await mPage.waitForTimeout(100);
-  await mPage.screenshot({ path: resolve(outputDir, 'mobile-390-processed.png'), fullPage: true });
-
-  await mobileCtx.close();
-
-  // Report unexpected external requests (stubbed GTM is expected if analytics.js loads)
-  const nonAnalyticsExternal = [...externalRequests].filter(o => !/googletagmanager|google-analytics/i.test(o));
-  check(nonAnalyticsExternal.length === 0, `unexpected external requests: ${nonAnalyticsExternal.join(', ')}`);
+  const unexpected = [...externalRequests].filter(o => !/googletagmanager|google-analytics/i.test(o));
+  check(unexpected.length === 0, `unexpected external requests: ${unexpected.join(', ')}`);
 
   if (issues.length > 0) {
     console.error('Browser check issues:\n- ' + issues.join('\n- '));
-    process.exit(1);
+    process.exitCode = 1;
+  } else {
+    console.log('PASS  podcare browser check');
   }
-  console.log('PASS  podcare browser-check.mjs (desktop 1440x900 + mobile 390x844 + WAV/FLAC decode + presets + A/B)');
 } finally {
   if (browser) await browser.close();
   server.close();

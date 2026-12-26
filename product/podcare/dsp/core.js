@@ -34,7 +34,6 @@ export const DEFAULT_CONFIG = Object.freeze({
   lossyBitrate: 192000,
   nocut: false,
   strength: 0.8,
-  keepSnapshots: false,
   declip: true,
   hpfHz: 80,
   dropouts: true,
@@ -80,7 +79,6 @@ export const DEFAULT_CONFIG = Object.freeze({
 
 const BOOLEAN_KEYS = [
   'nocut',
-  'keepSnapshots',
   'declip',
   'dropouts',
   'dethump',
@@ -317,6 +315,12 @@ export function wpeIterations(cfg) {
   const o = getOverride(cfg, 'dereverb', 'iterations');
   if (o !== undefined) return Math.max(1, Math.round(o));
   return Math.round(lerp(1, 2, stageStrength(cfg, 'dereverb')));
+}
+
+export function dereverbTailDb(cfg) {
+  const o = getOverride(cfg, 'dereverb', 'tailDb');
+  if (o !== undefined) return Math.max(0, o);
+  return lerp(0, 15, stageStrength(cfg, 'dereverb'));
 }
 
 export function dropoutMaxGapMs(cfg) {
@@ -1578,38 +1582,4 @@ export function decodeWavFallback(arrayBuffer) {
   }
 
   return { samples, sampleRate, channels };
-}
-
-export function computeWaveformPeaks(audio, numBins = 600) {
-  const bins = Math.max(0, numBins | 0);
-  const min = new Float32Array(bins);
-  const max = new Float32Array(bins);
-  const rms = new Float32Array(bins);
-  const n = audio ? audio.length : 0;
-  if (n === 0 || bins === 0) return { min, max, rms };
-
-  for (let b = 0; b < bins; b++) {
-    const start = Math.floor((b * n) / bins);
-    const end = Math.floor(((b + 1) * n) / bins);
-    if (end <= start) {
-      const v = audio[Math.min(n - 1, start)];
-      min[b] = v;
-      max[b] = v;
-      rms[b] = Math.abs(v);
-    } else {
-      let lo = Infinity;
-      let hi = -Infinity;
-      let sumSq = 0.0;
-      for (let i = start; i < end; i++) {
-        const v = audio[i];
-        if (v < lo) lo = v;
-        if (v > hi) hi = v;
-        sumSq += v * v;
-      }
-      min[b] = lo;
-      max[b] = hi;
-      rms[b] = Math.sqrt(sumSq / (end - start));
-    }
-  }
-  return { min, max, rms };
 }

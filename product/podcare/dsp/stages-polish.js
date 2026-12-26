@@ -1292,6 +1292,8 @@ function findPauseCuts(speech, blockS, { maxPauseS, targetPauseS, leadTrailS }) 
   return mergeIntervals(cuts);
 }
 
+const TIGHTEN_XFADE_S = 0.03;
+
 export function tightenTrack(track, cfg, ctx = {}) {
   const c = normalizeConfig(cfg);
   const sr = c.sr;
@@ -1329,12 +1331,17 @@ export function tightenTrack(track, cfg, ctx = {}) {
   ctx.checkAbort?.();
   let cutS = 0.0;
   for (const [s, e] of cuts) cutS += e - s;
-  const out = removeIntervals(audio, sr, cuts, 0.03);
+  const out = removeIntervals(audio, sr, cuts, TIGHTEN_XFADE_S);
   ctx.onProgress?.(1);
   return {
     audio: out,
     log: `tighten: removing ${cutS.toFixed(1)} s of dead air across ${cuts.length} pauses`,
-    metrics: { cutS, pauseCount: cuts.length },
+    // `shift`: how much earlier everything after the cut plays, crossfade overlap included.
+    metrics: {
+      cutS,
+      pauseCount: cuts.length,
+      cuts: cuts.map(([start, end]) => ({ start, end, shift: end - start + (start > 0 && end < audio.length / sr ? TIGHTEN_XFADE_S : 0) })),
+    },
   };
 }
 

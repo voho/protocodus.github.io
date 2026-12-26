@@ -10,7 +10,7 @@ export const FACTORY_PRESETS = Object.freeze([
   Object.freeze({
     id: 'podcare-standard',
     name: 'Podcare Standard',
-    description: 'Balanced 19-stage cleanup and −16 LUFS podcast master.',
+    description: 'Every repair at a balanced strength, at podcast loudness.',
     factory: true,
     config: {
       strength: 0.8,
@@ -49,7 +49,7 @@ export const FACTORY_PRESETS = Object.freeze([
   Object.freeze({
     id: 'gentle-polish',
     name: 'Gentle Polish',
-    description: 'Light touch for clean studio mics — preserves natural air and dynamics.',
+    description: 'A light touch for good microphones in quiet rooms.',
     factory: true,
     config: {
       strength: 0.45,
@@ -84,7 +84,7 @@ export const FACTORY_PRESETS = Object.freeze([
   Object.freeze({
     id: 'noisy-room-rescue',
     name: 'Noisy Room Rescue',
-    description: 'Aggressive hum, noise, reverb, and click suppression for tough locations.',
+    description: 'Cuts hum, noise and echo hard, for difficult places.',
     factory: true,
     config: {
       strength: 0.95,
@@ -120,8 +120,8 @@ export const FACTORY_PRESETS = Object.freeze([
   }),
   Object.freeze({
     id: 'video-sync',
-    name: 'Video Sync (No Cuts)',
-    description: 'Locks timeline length identically for video editors (48 kHz, no tighten/align/bookends).',
+    name: 'Video Sync',
+    description: 'Keeps the exact length, so it still matches your video.',
     factory: true,
     config: {
       strength: 0.75,
@@ -156,7 +156,7 @@ export const FACTORY_PRESETS = Object.freeze([
   Object.freeze({
     id: 'voiceover-broadcast',
     name: 'Voiceover Broadcast',
-    description: 'EBU R128 −23 LUFS / −2.0 dBTP master at 48 kHz 24-bit with natural pacing.',
+    description: 'European broadcast loudness, 48 kHz, 24-bit, pauses untouched.',
     factory: true,
     config: {
       strength: 0.8,
@@ -192,7 +192,7 @@ export const FACTORY_PRESETS = Object.freeze([
   Object.freeze({
     id: 'fast-draft',
     name: 'Fast Draft',
-    description: 'Quick rough cut using fast spectral denoise, MP3 160k output, and skipping heavy passes.',
+    description: 'A quick rough version: simpler noise removal, small MP3.',
     factory: true,
     config: {
       strength: 0.6,
@@ -284,7 +284,9 @@ export function loadUserPresets() {
 
 export function saveUserPresets(presets) {
   const clean = presets.map(sanitizePreset).filter(Boolean);
-  safeSet(USER_PRESETS_KEY, JSON.stringify(clean));
+  if (!safeSet(USER_PRESETS_KEY, JSON.stringify(clean))) {
+    throw new Error('This browser is blocking storage, so the preset was not saved.');
+  }
   return clean;
 }
 
@@ -410,9 +412,8 @@ export function loadStudioState() {
       mode: parsed.mode === 'advanced' ? 'advanced' : 'simple',
       activePresetId: typeof parsed.activePresetId === 'string' ? parsed.activePresetId : 'podcare-standard',
       config: parsed.config ? plainConfig(parsed.config) : plainConfig(FACTORY_PRESETS[0].config),
-      loudnessMatch: Boolean(parsed.loudnessMatch),
+      loudnessMatch: parsed.loudnessMatch !== false,
       loop: Boolean(parsed.loop),
-      abMode: parsed.abMode === 'original' ? 'original' : 'processed',
     };
   } catch {
     return null;
@@ -428,7 +429,6 @@ export function saveStudioState(state) {
       config: plainConfig(state.config),
       loudnessMatch: Boolean(state.loudnessMatch),
       loop: Boolean(state.loop),
-      abMode: state.abMode === 'original' ? 'original' : 'processed',
     }),
   );
 }

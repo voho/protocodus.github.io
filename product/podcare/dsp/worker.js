@@ -1,15 +1,13 @@
 /**
  * Podcare DSP — ES Module Web Worker.
- * Runs the entire DSP pipeline and lossless WAV/FLAC encoders off the main thread
- * with cooperative cancellation and zero-copy ArrayBuffer transfers.
+ * Runs the entire DSP pipeline and the encoders off the main thread with zero-copy
+ * ArrayBuffer transfers. The page cancels a job by terminating the worker.
  */
 
 import { normalizeConfig, resampleAudio } from './core.js';
 import { runPipeline } from './pipeline.js';
 import { encodeWav, encodeFlac16, encodeMp3, effectiveMp3SampleRate, verifyDelivery } from './master-codec.js';
-
-const ABORT_SENTINEL = { __podcareAbort: true };
-const cancelledJobs = new Set();
+import { loadMp3WasmModule } from '../vendor/mp3-encoder.js';
 
 function collectTransferables(arrays) {
   const seen = new Set();
@@ -89,25 +87,13 @@ self.addEventListener('message', async (event) => {
 
   const { type, jobId } = msg;
 
-  if (type === 'cancel') {
-    if (jobId !== undefined) cancelledJobs.add(jobId);
-    return;
-  }
-
   if (type === 'process') {
-    const checkAbort = () => {
-      if (cancelledJobs.has(jobId)) {
-        throw ABORT_SENTINEL;
-      }
-    };
-
     try {
       const result = await runPipeline({
         tracks: msg.tracks,
         intro: msg.intro || null,
         outro: msg.outro || null,
         config: msg.config || {},
-        checkAbort,
         onProgress: (evt) => {
           self.postMessage({
             type: 'progress',
@@ -122,6 +108,9 @@ self.addEventListener('message', async (event) => {
             overallProgress: evt.overallProgress,
             elapsedMs: evt.elapsedMs,
           });
+        },
+        onPreview: ({ stageId, audio, sr }) => {
+          self.postMessage({ type: 'preview', jobId, stageId, audio, sr }, [audio.buffer]);
         },
         onStageDone: (entry) => {
           self.postMessage({
@@ -139,20 +128,7 @@ self.addEventListener('message', async (event) => {
       const toTransfer = [
         result.outputAudio,
         result.rawMixAudio,
-        result.peaksBefore?.min,
-        result.peaksBefore?.max,
-        result.peaksBefore?.rms,
-        result.peaksAfter?.min,
-        result.peaksAfter?.max,
-        result.peaksAfter?.rms,
       ];
-      if (Array.isArray(result.snapshots)) {
-        for (const snap of result.snapshots) {
-          toTransfer.push(snap.audio);
-        }
-      }
-
-      cancelledJobs.delete(jobId);
       self.postMessage(
         {
           type: 'complete',
@@ -162,38 +138,27 @@ self.addEventListener('message', async (event) => {
           outputSr: result.outputSr,
           qc: result.qc,
           stageLogs: result.stageLogs,
-          snapshots: result.snapshots,
-          peaksBefore: result.peaksBefore,
-          peaksAfter: result.peaksAfter,
+          timeline: result.timeline,
           inputDurationS: result.inputDurationS,
           outputDurationS: result.outputDurationS,
           totalTimeMs: result.totalTimeMs,
         },
         collectTransferables(toTransfer)
       );
+      // Everything an export needs is now loaded, so the page keeps working offline.
+      loadMp3WasmModule().catch(() => {});
     } catch (err) {
-      cancelledJobs.delete(jobId);
-      if (err === ABORT_SENTINEL) {
-        self.postMessage({ type: 'cancelled', jobId });
-      } else {
-        self.postMessage({
-          type: 'error',
-          jobId,
-          message: err instanceof Error ? err.message : String(err),
-        });
-      }
+      self.postMessage({
+        type: 'error',
+        jobId,
+        message: err instanceof Error ? err.message : String(err),
+      });
     }
     return;
   }
 
   if (type === 'encode') {
     try {
-      if (cancelledJobs.has(jobId)) {
-        cancelledJobs.delete(jobId);
-        self.postMessage({ type: 'cancelled', jobId });
-        return;
-      }
-
       const cfg = normalizeConfig(msg.config || {});
       const srcAudio = msg.audio instanceof Float32Array ? msg.audio : Float32Array.from(msg.audio || []);
       const srcSr = Number.isFinite(msg.sr) && msg.sr > 0 ? msg.sr : cfg.outSr;
@@ -217,7 +182,6 @@ self.addEventListener('message', async (event) => {
         transfers
       );
     } catch (err) {
-      cancelledJobs.delete(jobId);
       self.postMessage({
         type: 'error',
         jobId,
