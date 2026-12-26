@@ -45,6 +45,7 @@ import {
   dehumTrack,
   alignSession,
   deplosiveTrack,
+  DENOISE_CLASSIC_MAX_DB,
   denoiseTrack,
   denoiseTrackNeural,
   dereverbTrack,
@@ -391,23 +392,14 @@ export const STAGE_CATALOG = [
         type: 'range',
         target: 'override',
         autoFn: dfAttenLimDb,
-        hint: 'How far noise may be turned down. 0 dB leaves it all in.',
-      },
-      {
-        key: 'denoiseDryDb',
-        label: 'Room sound kept',
-        unit: 'dB',
-        min: -40,
-        max: 0,
-        step: 1,
-        type: 'range',
-        target: 'config',
-        hint: 'A little of the original underneath keeps the voice natural.',
+        hint: `How far noise may be turned down. 0 dB leaves it all in. Classic stops at ${DENOISE_CLASSIC_MAX_DB} dB.`,
       },
     ],
     isEnabled: (c) => c.s > 0 && c.denoise,
     describe: (c) =>
-      `${c.denoiseEngine === 'neural' ? 'Neural network' : 'Classic'}, down by up to ${dfAttenLimDb(c).toFixed(0)} dB`,
+      c.denoiseEngine === 'neural'
+        ? `Neural network, down by up to ${dfAttenLimDb(c).toFixed(0)} dB`
+        : `Classic, down by up to ${Math.min(dfAttenLimDb(c), DENOISE_CLASSIC_MAX_DB).toFixed(0)} dB`,
     fn: (track, cfg, ctx) =>
       cfg.denoiseEngine === 'neural'
         ? denoiseTrackNeural(track, cfg, ctx)

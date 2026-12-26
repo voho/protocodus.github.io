@@ -93,7 +93,6 @@ export const FACTORY_PRESETS = Object.freeze([
       nocut: false,
       lufs: -16,
       truePeakDb: -1.5,
-      denoiseDryDb: -24,
       master: true,
       dereverb: true,
       dropouts: true,

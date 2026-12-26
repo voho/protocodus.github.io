@@ -450,7 +450,6 @@ check('core: DEFAULT_STAGE_ORDER and normalizeConfig', () => {
   assert.equal(cd.outSr, 44100);
   assert.equal(cd.strength, 0.8);
   assert.equal(cd.s, 0.8);
-  assert.equal(cd.denoiseDryDb, -15);
   assert.equal(cd.lufs, -16);
   assert.equal(cd.truePeakDb, -1.5);
 });
@@ -968,7 +967,7 @@ check('restore: plosives ducks isolated 90 Hz burst frame', () => {
   assert.ok(dbAmp(after, before) < -3.0, `plosive duck ${dbAmp(after, before).toFixed(2)} dB`);
 });
 
-check('restore: denoise improves SNR >= 8 dB, respects denoiseDryDb and strength=0', () => {
+check('restore: denoise improves SNR >= 8 dB, respects its floor and strength=0', () => {
   const rng = makeRng(123);
   const n = SR * 4;
   const clean = new Float32Array(n);
@@ -989,8 +988,7 @@ check('restore: denoise improves SNR >= 8 dB, respects denoiseDryDb and strength
   for (let i = 0; i < n; i++) maxId = Math.max(maxId, Math.abs(idOut.audio[i] - noisy[i]));
   assert.equal(maxId, 0, 'denoise strength=0 must be identity');
 
-  // Active denoise with -15 dB dry ambience preservation
-  const cfg = core.normalizeConfig({ strength: 1.0, denoiseDryDb: -15 });
+  const cfg = core.normalizeConfig({ strength: 1.0 });
   const out = restore.denoiseTrack({ name: 'noisy', audio: noisy }, cfg);
   assert.ok(allFinite(out.audio));
   const noiseIn = rms(noisy, Math.round(0.2 * SR), Math.round(0.9 * SR));
@@ -1000,8 +998,20 @@ check('restore: denoise improves SNR >= 8 dB, respects denoiseDryDb and strength
   const snrGainDb = dbAmp(spOut, noiseOut) - dbAmp(spIn, noiseIn);
   const floorDropDb = dbAmp(noiseOut, noiseIn);
   assert.ok(snrGainDb >= 8, `denoise SNR gain ${snrGainDb.toFixed(1)} dB (expected >= 8 dB)`);
-  // Dry ambience floor (-15 dB = 17.8%) bounds worst-case suppression near -15 dB
-  assert.ok(floorDropDb > -18.5, `denoise suppressed below dry floor: ${floorDropDb.toFixed(1)} dB`);
+  // The classic engine never turns a frequency down by more than DENOISE_CLASSIC_MAX_DB.
+  assert.ok(floorDropDb > -restore.DENOISE_CLASSIC_MAX_DB - 1, `denoise suppressed below its floor: ${floorDropDb.toFixed(1)} dB`);
+});
+
+check('restore: denoise follows noise that starts after a quiet beginning', () => {
+  const rng = makeRng(77);
+  const n = SR * 10;
+  const noisy = new Float32Array(n);
+  for (let i = 0; i < n; i++) noisy[i] = (i < 2 * SR ? 0.0003 : 0.03) * gauss(rng);
+  const sp = voicedHarmonic(SR, 180, 0.25);
+  for (const at of [3, 5, 7]) for (let i = 0; i < SR; i++) noisy[at * SR + i] += sp[i];
+  const out = restore.denoiseTrack({ name: 'late', audio: noisy }, core.normalizeConfig({ strength: 1.0 }));
+  const dropDb = dbAmp(rms(out.audio, Math.round(8.2 * SR), Math.round(9.8 * SR)), rms(noisy, Math.round(8.2 * SR), Math.round(9.8 * SR)));
+  assert.ok(dropDb < -8, `late noise turned down by only ${(-dropDb).toFixed(1)} dB`);
 });
 
 check('restore: dereverb reduces exponential reverb tail energy cleanly', () => {
@@ -1447,10 +1457,9 @@ await checkAsync('restore: denoiseTrackNeural (DeepFilterNet3 WASM) reduces nois
   for (let i = 0; i < noisy.length; i++) maxId = Math.max(maxId, Math.abs(idOut.audio[i] - noisy[i]));
   assert.equal(maxId, 0, 'neural denoise strength=0 must be identity');
 
-  // Active neural denoise (dryDb=-40 so we verify deep neural suppression)
   const res = await restore.denoiseTrackNeural(
     { name: 'noisy', audio: noisy },
-    core.normalizeConfig({ strength: 1.0, denoiseDryDb: -40 }),
+    core.normalizeConfig({ strength: 1.0 }),
   );
   assert.equal(res.metrics.engine, 'neural', `expected neural engine, got ${res.metrics.engine}: ${res.log}`);
   assert.equal(res.metrics.fallback, false, `neural denoise fell back: ${res.log}`);
@@ -1472,6 +1481,16 @@ await checkAsync('restore: denoiseTrackNeural (DeepFilterNet3 WASM) reduces nois
   const corr = num / Math.sqrt(da * db + 1e-12);
   assert.ok(corr > 0.75, `DeepFilterNet3 aligned speech corr ${corr.toFixed(3)} (expected > 0.75)`);
   console.log(`      DFN3 neural: NR=${nrDb.toFixed(1)} dB, aligned corr=${corr.toFixed(3)}`);
+
+  // A recording 50 dB quieter must come out the same, 50 dB quieter: the network alone wipes it out.
+  const quiet = noisy.map((v) => v * 0.003);
+  const resQuiet = await restore.denoiseTrackNeural({ name: 'quiet', audio: quiet }, core.normalizeConfig({ strength: 1.0 }));
+  let diff = 0, ref = 0;
+  for (let i = 0; i < n; i++) {
+    diff += (resQuiet.audio[i] / 0.003 - res.audio[i]) ** 2;
+    ref += res.audio[i] ** 2;
+  }
+  assert.ok(diff < 1e-4 * ref, `quiet recording denoised differently: ${dbRatio(diff, ref).toFixed(1)} dB`);
 });
 
 await checkAsync('codec: encodeMp3 320 kbps & 160 kbps CBR (44.1k, 48k, 24k promotion)', async () => {

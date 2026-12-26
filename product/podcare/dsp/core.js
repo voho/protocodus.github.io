@@ -46,7 +46,6 @@ export const DEFAULT_CONFIG = Object.freeze({
   plosiveMaxHz: 150,
   denoise: true,
   denoiseEngine: 'neural', // 'neural' (DeepFilterNet3 WASM) | 'spectral' (fast MMSE-LSA)
-  denoiseDryDb: -15,
   dereverb: true,
   dereverbChunkS: 15,
   wpeDelay: 3,
@@ -110,7 +109,6 @@ const NUMBER_KEYS = [
   'alignWindowS',
   'alignMinConfidence',
   'plosiveMaxHz',
-  'denoiseDryDb',
   'dereverbChunkS',
   'wpeDelay',
   'deessLoHz',

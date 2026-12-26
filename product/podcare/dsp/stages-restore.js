@@ -1271,6 +1271,15 @@ const DN_XI_MIN = Math.pow(10.0, -25.0 / 10.0); // -25 dB power floor for a-prio
 const DN_MAX_SPP = 0.99; // stagnation prevention trigger
 const DN_STAG_STEP = 1.015; // gentle multiplicative cap (~+1.8 dB/s) so clean harmonics aren't eaten
 const DN_SILENCE_PEAK = 1e-7;
+// Turned down further, what is left of the noise warbles more than it hisses.
+export const DENOISE_CLASSIC_MAX_DB = 14;
+// Safety net under the tracker (Martin 2001, minimum statistics): noise that rises after the
+// quietest moment looks like speech to the tracker for good, but no voice holds one frequency
+// for DN_MIN_WINDOWS x DN_MIN_FRAMES frames (1.5 s), so the lowest smoothed power in that time is noise.
+const DN_MIN_FRAMES = 75;
+const DN_MIN_WINDOWS = 8;
+const DN_MIN_SMOOTH = 0.9;
+const DN_MIN_BIAS = 0.5;
 
 /**
  * Exponential integral E1(x) = int_x^inf (e^-t / t) dt for x > 0.
@@ -1336,7 +1345,7 @@ function initNoisePsd(re, im, nBins, nFrames) {
   return psd;
 }
 
-function denoiseChunk(chunk, sr, minGain, dryMix, ctx = {}) {
+function denoiseChunk(chunk, sr, minGain, ctx = {}) {
   if (chunk.length < DN_NFFT || maxAbs(chunk) <= DN_SILENCE_PEAK) {
     return chunk;
   }
@@ -1350,17 +1359,43 @@ function denoiseChunk(chunk, sr, minGain, dryMix, ctx = {}) {
     prevPost[k] = 1.0;
   }
 
+  const smooth = new Float64Array(nBins);
+  const minNow = new Float64Array(nBins).fill(Infinity);
+  const minPast = new Float64Array(nBins).fill(Infinity);
+  const minRing = new Float64Array(DN_MIN_WINDOWS * nBins).fill(Infinity);
+
   const xiFactor = DN_XI_H1 / (1.0 + DN_XI_H1);
   const xiPlus1 = 1.0 + DN_XI_H1;
-  const wetMix = 1.0 - dryMix;
 
   for (let t = 0; t < nFrames; t++) {
     if ((t & 127) === 0) checkAbort(ctx);
     const base = t * nBins;
+    if (t > 0 && t % DN_MIN_FRAMES === 0) {
+      const slot = ((t / DN_MIN_FRAMES - 1) % DN_MIN_WINDOWS) * nBins;
+      minRing.set(minNow, slot);
+      minNow.fill(Infinity);
+      // Until the ring is full the lowest power may still be the voice.
+      if (t >= DN_MIN_FRAMES * DN_MIN_WINDOWS) {
+        minPast.fill(Infinity);
+        for (let i = 0; i < minRing.length; i++) {
+          const k = i % nBins;
+          if (minRing[i] < minPast[k]) minPast[k] = minRing[i];
+        }
+      }
+    }
     for (let k = 0; k < nBins; k++) {
       const rr = re[base + k];
       const ii = im[base + k];
       const y2 = rr * rr + ii * ii;
+
+      const sm = t === 0 ? y2 : DN_MIN_SMOOTH * smooth[k] + (1.0 - DN_MIN_SMOOTH) * y2;
+      smooth[k] = sm;
+      if (sm < minNow[k]) minNow[k] = sm;
+      const past = minPast[k];
+      if (past < Infinity) {
+        const lowest = DN_MIN_BIAS * (sm < past ? sm : past);
+        if (noisePsd[k] < lowest) noisePsd[k] = lowest;
+      }
 
       // 1. Gerkmann-Hendriks (2012) unbiased MMSE SPP noise PSD tracker.
       const nPsd = noisePsd[k];
@@ -1414,25 +1449,16 @@ function denoiseChunk(chunk, sr, minGain, dryMix, ctx = {}) {
     }
   }
 
-  const wet = istft(re, im, nBins, nFrames, { nfft: DN_NFFT, hop: DN_HOP, length: chunk.length });
-  const out = new Float32Array(chunk.length);
-  for (let i = 0; i < chunk.length; i++) {
-    out[i] = wetMix * wet[i] + dryMix * chunk[i];
-  }
-  return out;
+  return istft(re, im, nBins, nFrames, { nfft: DN_NFFT, hop: DN_HOP, length: chunk.length });
 }
 
 export function denoiseTrack(track, cfg, ctx = {}) {
   const c = normalizeConfig(cfg);
-  const atten = dfAttenLimDb(c);
-  if (!Number.isFinite(c.denoiseDryDb)) {
-    throw new Error('denoiseDryDb must be finite');
-  }
-  const dryMix = dbToLin(Math.min(0.0, c.denoiseDryDb));
-  if (atten <= 0.0 || dryMix >= 1.0) {
+  const atten = Math.min(dfAttenLimDb(c), DENOISE_CLASSIC_MAX_DB);
+  if (atten <= 0.0) {
     return {
       audio: track.audio,
-      log: `denoise: ${track.name} — identity (atten=${atten.toFixed(1)} dB, dry=${c.denoiseDryDb} dB)`,
+      log: `denoise: ${track.name} — identity (atten=${atten.toFixed(1)} dB)`,
       metrics: { attenDb: 0.0, energyChangeDb: 0.0 },
     };
   }
@@ -1440,7 +1466,7 @@ export function denoiseTrack(track, cfg, ctx = {}) {
   const audio = processChunked(
     track.audio,
     c.sr,
-    (chunk) => denoiseChunk(chunk, c.sr, minGain, dryMix, ctx),
+    (chunk) => denoiseChunk(chunk, c.sr, minGain, ctx),
     {
       chunkS: DN_CHUNK_S,
       overlapS: 1.0,
@@ -1453,31 +1479,39 @@ export function denoiseTrack(track, cfg, ctx = {}) {
   const changeDb = 10.0 * Math.log10(after / before);
   return {
     audio,
-    log: `denoise: ${track.name} — MMSE-SPP/LSA, atten=${atten.toFixed(0)} dB, dry=${c.denoiseDryDb} dB, ${changeDb >= 0 ? '+' : ''}${changeDb.toFixed(1)} dB energy change`,
-    metrics: { attenDb: atten, dryDb: c.denoiseDryDb, energyChangeDb: changeDb, engine: 'spectral' },
+    log: `denoise: ${track.name} — MMSE-SPP/LSA, atten=${atten.toFixed(0)} dB, ${changeDb >= 0 ? '+' : ''}${changeDb.toFixed(1)} dB energy change`,
+    metrics: { attenDb: atten, energyChangeDb: changeDb, engine: 'spectral' },
   };
+}
+
+// DeepFilterNet3 hears levels: a voice 20 dB under this loses words and one 30 dB under is wiped
+// out, so every track is brought to this level for the network and scaled back afterwards.
+const DFN_LEVEL = 0.4; // the loud 50 ms blocks, RMS
+const DFN_MAX_PEAK = 2.0;
+const DFN_MAX_GAIN = 1000.0;
+
+function dfnInputGain(audio, sr) {
+  const loud = percentile(blockRms(audio, Math.round(0.05 * sr)), 99.0);
+  return Math.min(DFN_LEVEL / (loud + 1e-9), DFN_MAX_PEAK / (maxAbs(audio) + 1e-9), DFN_MAX_GAIN);
 }
 
 export async function denoiseTrackNeural(track, cfg, ctx = {}) {
   const c = normalizeConfig(cfg);
   const atten = dfAttenLimDb(c);
-  if (!Number.isFinite(c.denoiseDryDb)) {
-    throw new Error('denoiseDryDb must be finite');
-  }
-  const dryMix = dbToLin(Math.min(0.0, c.denoiseDryDb));
-  if (atten <= 0.0 || dryMix >= 1.0) {
+  if (atten <= 0.0 || maxAbs(track.audio) <= DN_SILENCE_PEAK) {
     return {
       audio: track.audio,
-      log: `denoise: ${track.name} — identity (atten=${atten.toFixed(1)} dB, dry=${c.denoiseDryDb} dB)`,
+      log: `denoise: ${track.name} — identity (atten=${atten.toFixed(1)} dB)`,
       metrics: { attenDb: 0.0, energyChangeDb: 0.0, engine: 'neural' },
     };
   }
   checkAbort(ctx);
   try {
+    const gain = dfnInputGain(track.audio, c.sr);
     const audio = await denoiseDeepFilterNet3(track.audio, {
       sr: c.sr,
       attenLimDb: atten,
-      dryDb: c.denoiseDryDb,
+      gain,
       onProgress: ctx.onProgress,
       onStatus: ctx.onStatus,
       checkAbort: ctx.checkAbort,
@@ -1487,8 +1521,8 @@ export async function denoiseTrackNeural(track, cfg, ctx = {}) {
     const changeDb = 10.0 * Math.log10(after / before);
     return {
       audio,
-      log: `denoise: ${track.name} — DeepFilterNet3 (neural WASM), atten=${atten.toFixed(0)} dB, dry=${c.denoiseDryDb} dB, ${changeDb >= 0 ? '+' : ''}${changeDb.toFixed(1)} dB energy change`,
-      metrics: { attenDb: atten, dryDb: c.denoiseDryDb, energyChangeDb: changeDb, engine: 'neural', fallback: false },
+      log: `denoise: ${track.name} — DeepFilterNet3 (neural WASM), atten=${atten.toFixed(0)} dB, input ${gain >= 1 ? '+' : ''}${(20.0 * Math.log10(gain)).toFixed(0)} dB for the network, ${changeDb >= 0 ? '+' : ''}${changeDb.toFixed(1)} dB energy change`,
+      metrics: { attenDb: atten, energyChangeDb: changeDb, engine: 'neural', fallback: false },
     };
   } catch (err) {
     if (err && typeof err === 'object' && err.__podcareAbort) {
