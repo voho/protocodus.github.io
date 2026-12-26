@@ -877,6 +877,30 @@ check('restore: dehum reduces 50 Hz + harmonics >= 15 dB and leaves clean track 
   const eAfter = bandEnergy(out.audio, SR, 40, 320);
   const reductionDb = dbRatio(eBefore, eAfter);
   assert.ok(reductionDb >= 15, `dehum reduction ${reductionDb.toFixed(1)} dB (expected >= 15 dB)`);
+
+  // A voice whose pitch passes through the overtones keeps its level there
+  const glide = new Float32Array(n);
+  let phase = 0;
+  for (let i = 0; i < n; i++) {
+    phase += (2 * Math.PI * (90 + (70 * i) / n)) / SR;
+    glide[i] = 0.2 * Math.sin(phase) * (i % SR < SR / 2 ? 1 : 0);
+  }
+  const voiced = new Float32Array(n);
+  for (let i = 0; i < n; i++) voiced[i] = noisy[i] * 0.2 + glide[i];
+  const kept = restore.dehumTrack({ name: 'voiced', audio: voiced }, cfg);
+  assert.ok(kept.metrics.f0 !== null, 'dehum missed hum under a voice');
+  let voiceErr = 0;
+  let voiceRef = 0;
+  for (let i = 0; i < n; i++) {
+    voiceErr += (kept.audio[i] - glide[i]) ** 2;
+    voiceRef += glide[i] ** 2;
+  }
+  assert.ok(dbRatio(voiceErr, voiceRef) < -20, `dehum left or took ${dbRatio(voiceErr, voiceRef).toFixed(1)} dB of the voice`);
+
+  // A knock that rings at 60 Hz is not mains hum
+  const knock = new Float32Array(clean);
+  for (let i = 0; i < SR / 4; i++) knock[SR + i] += 0.4 * Math.sin((2 * Math.PI * 60 * i) / SR) * Math.exp((-20 * i) / SR);
+  assert.equal(restore.dehumTrack({ name: 'knock', audio: knock }, cfg).metrics.f0, null, 'dehum took a knock for hum');
 });
 
 check('restore: alignSession detects +1500 sample lag and inverted polarity', () => {

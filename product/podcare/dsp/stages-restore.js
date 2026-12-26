@@ -838,10 +838,13 @@ export function dethumpTrack(track, cfg, ctx = {}) {
 const DH_NOTCH_Q = 30.0;
 const DH_NPERSEG = 1 << 15; // 32768
 const DH_MAINS = [50.0, 60.0];
-const DH_MAINS_TOL_HZ = 3.0;
+const DH_MAINS_TOL_HZ = 1.0;
 const DH_MAX_HARMONIC_HZ = 1500.0;
 const DH_PROBE_WINDOWS = 8;
 const DH_PROBE_WINDOW_S = 8.0;
+const DH_BLOCK_S = 0.05;
+const DH_STEADY_PERCENTILE = 20.0;
+const DH_HEADROOM = 2.0;
 
 function psdProbe(audio, sr) {
   const win = Math.floor(DH_PROBE_WINDOW_S * sr);
@@ -863,54 +866,35 @@ function psdProbe(audio, sr) {
 }
 
 /**
- * Averaged periodogram plus, per bin, the 20th percentile across segments. Speech
- * comes and goes while hum does not, so hum buried under speech in the average
- * still stands out in the percentile.
+ * Per bin, the 20th percentile of the periodogram across segments, in dB. Speech comes
+ * and goes while hum does not, so hum stands out here even where speech buries it in
+ * the average, and a knock or a room that rings at 50 Hz does not.
  */
-function welchPsd(x, sr, nperseg) {
-  const step = nperseg >> 1; // 50% overlap (matches scipy.signal.welch default)
+function steadySpectrumDb(x, sr, nperseg) {
+  const step = nperseg >> 1;
   const win = hannWindow(nperseg);
-  let sumW2 = 0.0;
-  for (let i = 0; i < nperseg; i++) sumW2 += win[i] * win[i];
-
-  const nBins = (nperseg >> 1) + 1;
-  const psd = new Float64Array(nBins);
   const seg = new Float64Array(nperseg);
-  const lowBins = Math.min(nBins, Math.ceil((DH_MAX_HARMONIC_HZ * 1.1 * nperseg) / sr));
+  const nBins = Math.min((nperseg >> 1) + 1, Math.ceil((DH_MAX_HARMONIC_HZ * 1.1 * nperseg) / sr));
   const segments = [];
-
   for (let start = 0; start + nperseg <= x.length; start += step) {
-    // Constant detrend (subtract segment mean), matching scipy.signal.welch default.
     let mean = 0.0;
     for (let i = 0; i < nperseg; i++) mean += x[start + i];
     mean /= nperseg;
     for (let i = 0; i < nperseg; i++) seg[i] = (x[start + i] - mean) * win[i];
     const { re, im } = rfft(seg, nperseg);
-    const low = new Float64Array(lowBins);
-    for (let k = 0; k < nBins; k++) {
-      const p = re[k] * re[k] + im[k] * im[k];
-      psd[k] += p;
-      if (k < lowBins) low[k] = p;
-    }
-    segments.push(low);
+    const power = new Float64Array(nBins);
+    for (let k = 0; k < nBins; k++) power[k] = re[k] * re[k] + im[k] * im[k];
+    segments.push(power);
   }
-  const nSegs = segments.length;
-  const steady = new Float64Array(lowBins);
-  const column = new Float64Array(nSegs);
-  for (let k = 0; k < lowBins; k++) {
-    for (let i = 0; i < nSegs; i++) column[i] = segments[i][k];
-    steady[k] = percentile(column, 20.0);
-  }
-
   const freqs = new Float64Array(nBins);
-  const df = sr / nperseg;
-  const norm = nSegs > 0 ? 1.0 / (nSegs * sr * sumW2) : 1.0;
+  const steadyDb = new Float64Array(nBins);
+  const column = new Float64Array(segments.length);
   for (let k = 0; k < nBins; k++) {
-    freqs[k] = k * df;
-    const scale = (k > 0 && k < nBins - 1) ? 2.0 : 1.0;
-    psd[k] *= norm * scale;
+    for (let i = 0; i < segments.length; i++) column[i] = segments[i][k];
+    freqs[k] = (k * sr) / nperseg;
+    steadyDb[k] = 10.0 * Math.log10(percentile(column, DH_STEADY_PERCENTILE) + 1e-20);
   }
-  return { freqs, psd, steady };
+  return { freqs, steadyDb };
 }
 
 function localFloorDb(pDb, idx, half = 16) {
@@ -965,7 +949,7 @@ function detectMains(freqs, pDb, marginDb) {
   return freqs[bestPk];
 }
 
-function findHumHarmonics(freqs, pDb, steadyDb, f0, sr, maxH, marginDb) {
+function findHumHarmonics(freqs, steadyDb, f0, sr, maxH, marginDb) {
   const nyq = sr * 0.5;
   const df = freqs.length > 1 ? freqs[1] - freqs[0] : 1.0;
   const out = [];
@@ -973,11 +957,7 @@ function findHumHarmonics(freqs, pDb, steadyDb, f0, sr, maxH, marginDb) {
     const fc = k * f0;
     if (fc > DH_MAX_HARMONIC_HZ || fc >= nyq * 0.95) break;
     const idx = Math.max(0, Math.min(freqs.length - 1, Math.round(fc / df)));
-    if (
-      k === 1
-      || pDb[idx] - localFloorDb(pDb, idx) >= marginDb
-      || steadyDb[idx] - localFloorDb(steadyDb, idx) >= marginDb
-    ) {
+    if (k === 1 || steadyDb[idx] - localFloorDb(steadyDb, idx) >= marginDb) {
       out.push(fc);
     }
   }
@@ -998,13 +978,8 @@ export function dehumTrack(track, cfg, ctx = {}) {
   checkAbort(ctx);
 
   const margin = dehumMarginDb(c);
-  const probe = psdProbe(track.audio, sr);
-  const { freqs, psd, steady } = welchPsd(probe, sr, DH_NPERSEG);
-  const toDb = (v) => 10.0 * Math.log10(v + 1e-20);
-  const pDb = psd.map(toDb);
-  const steadyDb = steady.map(toDb);
-
-  const f0 = detectMains(freqs, pDb, margin);
+  const { freqs, steadyDb } = steadySpectrumDb(psdProbe(track.audio, sr), sr, DH_NPERSEG);
+  const f0 = detectMains(freqs, steadyDb, margin);
   if (f0 === null) {
     return {
       audio: track.audio,
@@ -1012,18 +987,28 @@ export function dehumTrack(track, cfg, ctx = {}) {
       metrics: { f0: null, harmonics: [] },
     };
   }
-  const humFreqs = findHumHarmonics(freqs, pDb, steadyDb, f0, sr, maxH, margin);
-  if (humFreqs.length === 0) {
-    return {
-      audio: track.audio,
-      log: `dehum: ${track.name} — no protruding harmonics`,
-      metrics: { f0, harmonics: [] },
-    };
-  }
+  const humFreqs = findHumHarmonics(freqs, steadyDb, f0, sr, maxH, margin);
 
-  checkAbort(ctx);
-  const sos = humFreqs.map((fc) => rbjNotch(fc, DH_NOTCH_Q, sr));
-  const out = sosfiltfilt(sos, track.audio);
+  // Each overtone is taken out as the narrow band around it, but never more of that band than
+  // the hum's own steady level: where the voice passes through, the voice is what stays.
+  const n = track.audio.length;
+  const hop = Math.floor(DH_BLOCK_S * sr);
+  const out = new Float32Array(track.audio);
+  for (const fc of humFreqs) {
+    checkAbort(ctx);
+    const band = sosfiltfilt([rbjNotch(fc, DH_NOTCH_Q, sr)], track.audio);
+    for (let i = 0; i < n; i++) band[i] = track.audio[i] - band[i];
+    const energy = blockEnergy(band, hop);
+    const nBlocks = energy.length;
+    const steady = DH_HEADROOM * percentile(energy, DH_STEADY_PERCENTILE);
+    const share = new Float64Array(nBlocks);
+    for (let b = 0; b < nBlocks; b++) share[b] = Math.min(1.0, Math.sqrt(steady / (energy[b] + 1e-20)));
+    for (let i = 0; i < n; i++) {
+      const pos = Math.min(Math.max(i / hop - 0.5, 0.0), nBlocks - 1);
+      const k = Math.min(Math.floor(pos), nBlocks - 2);
+      out[i] -= (share[k] + (share[k + 1] - share[k]) * (pos - k)) * band[i];
+    }
+  }
   return {
     audio: out,
     log: `dehum: ${track.name} — ${f0.toFixed(1)} Hz mains, notched ${humFreqs.length} harmonic(s) up to ${humFreqs[humFreqs.length - 1].toFixed(1)} Hz`,
