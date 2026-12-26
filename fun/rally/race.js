@@ -1,6 +1,8 @@
 import { makeRouteMap } from './map.js';
 import { blendVehicle, createVehicle, stepVehicle, resetVehicle } from './physics.js';
-import { driverHelp, turnWheel } from './controls.js';
+import { createAutopilot, pushKey, readPush } from './autopilot.js';
+import { PUSH } from './autopilot-table.js';
+import { easyGuide, turnWheel } from './controls.js';
 import { createTiming, noteWords, readNotes, stageTime } from './run.js';
 import { recordTrace, TRACE, traceStep } from './ghost.js';
 import { createRecorder, createReplay } from './replay.js';
@@ -14,9 +16,7 @@ const keys = {
   ArrowDown: 'brake',
   KeyS: 'brake',
   ArrowLeft: 'left',
-  KeyA: 'left',
   ArrowRight: 'right',
-  KeyD: 'right',
   Space: 'handbrake',
 };
 // Turn, rise and zoom of the picture camera.
@@ -75,8 +75,14 @@ export async function startRace({
   signal.throwIfAborted();
   const events = new AbortController();
   const on = (el, type, fn) => el.addEventListener(type, fn, { signal: events.signal });
-  const map = makeRouteMap($('race-map'), base, 2);
+  const map = makeRouteMap($('race-map'), base, 3);
   const notes = readNotes(route);
+  // The choice in the controls dialog is the driving guide in use. It can change during a run.
+  const guide = $('guide');
+  const easy = easyGuide({ car, stage, route, condition });
+  const autopilot = createAutopilot({ car, stage, route, condition, push: readPush(PUSH[pushKey(stage, reverse, condition, car)]) });
+  // Whether the autopilot drove any of this run, how far it got, and the seconds since then.
+  let autopiloted, furthest, idle;
   const pacePanel = $('pace-note'), paceCall = $('pace-call'), paceDistance = $('pace-distance');
   const paceSymbol = $('pace-symbol'), paceNext = $('pace-next');
   let timing,
@@ -104,7 +110,6 @@ export async function startRace({
   // How far a thumb on the steering buttons turns the wheel.
   let reach = 1;
   let keySteer = 0, shift = 0, shiftHeld = false;
-  let help;
   // Metres flown since the car last touched the road.
   let flight = 0;
   let facts;
@@ -149,11 +154,13 @@ export async function startRace({
     timing = createTiming(route, practice?.lead);
     bestSplits = getBestSplits();
     ghost = getGhost();
-    help = driverHelp(getFit().help, { car, stage, route, condition });
+    autopiloted = false;
     trace = [];
     record = createRecorder(getFit());
     Object.assign(state, createVehicle(car, stage, route, condition, record.fit));
     if (practice) resetVehicle(state, route, practice.lead, car.mass);
+    furthest = state.distance;
+    idle = 0;
     shift = flight = 0;
     facts = { top: 0, jump: 0, sideways: 0, off: 0 };
     view.chase(null);
@@ -194,7 +201,7 @@ export async function startRace({
     $('menu-kicker').textContent = (practice ? 'Practice' : legLabel) + ' · ' + condition.name;
     $('menu-title').textContent = done ? 'Stage complete' : 'Stage paused';
     $('menu-detail').textContent = done
-      ? stageTime(elapsed) + (summary.best ? ' · Personal best' : ' · Best ' + stageTime(summary.previous))
+      ? stageTime(elapsed) + (summary.best ? ' · Personal best' : summary.previous ? ' · Best ' + stageTime(summary.previous) : '')
       : car.name + ' · ' + stageTime(elapsed);
     $('finish-report').hidden = !done;
     $('finish-report').innerHTML = done ? summary.report : '';
@@ -251,11 +258,33 @@ export async function startRace({
     penaltyMessage = 1.8;
     record.recover(timing.recoverDistance());
     resetVehicle(state, route, timing.recoverDistance(), car.mass);
+    furthest = state.distance;
+    idle = 0;
     settle();
     view.snap();
     renderHud();
     calledNotes = Math.max(0, notes.findIndex((note) => note.end > state.distance));
     sound.say('recover', { urgent: true });
+  }
+  function showGuide() {
+    $('guide-name').textContent = guide.selectedOptions[0].text;
+    $('guide-switch').setAttribute('aria-label', `Driving guide: ${guide.selectedOptions[0].text}`);
+    $('race-hud').dataset.guide = guide.value;
+  }
+  function changeGuide() {
+    guide.selectedIndex = (guide.selectedIndex + 1) % guide.options.length;
+    guide.dispatchEvent(new Event('change'));
+    showCameraToast(guide.value === 'autopilot' ? 'Autopilot · time does not count' : `${guide.selectedOptions[0].text} driving`);
+  }
+  // It can take over anywhere. Where it cannot drive on, it puts the car back like a player would.
+  function driveAutopilot() {
+    autopiloted = true;
+    if (state.distance > furthest + 1) {
+      furthest = state.distance;
+      idle = 0;
+    } else idle += fixed;
+    if (idle > 4 || state.distance > timing.nextGate + 10) recover();
+    autopilot(state, input);
   }
   // Read the corners early enough to act on, then use the quiet stretches.
   function codrive(dt) {
@@ -283,7 +312,7 @@ export async function startRace({
   }
   function finishPractice() {
     mode = 'finished';
-    const { index, start, end } = practice, previous = practiceBest[index], best = !(previous <= elapsed);
+    const { index, start, end } = practice, previous = practiceBest[index], best = !autopiloted && !(previous <= elapsed);
     if (best) practiceBest[index] = elapsed;
     const target = ghost && (index === route.sectors.length - 1 ? ghost.time : ghost.timeAt(end)) - ghost.timeAt(start);
     const report = ghost ? `<p class="medal-line"><b>${ghost.label} ${signed(elapsed - target)} s</b><span>${stageTime(target)} here</span></p>` : '';
@@ -301,7 +330,7 @@ export async function startRace({
     const times = [...splits, elapsed];
     const sectorDurations = route.sectors.map((_, i) => times[i] - (times[i - 1] ?? 0));
     recordTrace(trace, state);
-    finishSummary = onFinish(elapsed, sectorDurations, Float32Array.from(trace), { amount: state.damage, bend: state.bend, dents: state.dents });
+    finishSummary = onFinish(elapsed, sectorDurations, Float32Array.from(trace), { amount: state.damage, bend: state.bend, dents: state.dents }, autopiloted);
     track('game_end', { result: 'win', duration_seconds: Math.round(elapsed) });
     renderHud();
     $('run-facts').innerHTML = [
@@ -425,6 +454,10 @@ export async function startRace({
       else pause();
     }
     startHeld = start;
+    if (guide.value === 'autopilot') {
+      keySteer = 0;
+      return;
+    }
     const down = (key) => {
       for (const code of held) if (keys[code] === key) return true;
       for (const drive of touches.values()) if (drive === key) return true;
@@ -442,7 +475,7 @@ export async function startRace({
     input.throttle = Math.max(Number(down('throttle')), pad?.buttons[7]?.value || 0);
     input.brake = Math.max(Number(down('brake')), pad?.buttons[6]?.value || 0);
     input.handbrake = Number(down('handbrake') || !!pad?.buttons[0]?.pressed);
-    help?.(state, input);
+    if (guide.value === 'easy') easy(state, input);
     const change = Number(!!pad?.buttons[5]?.pressed) - Number(!!pad?.buttons[4]?.pressed);
     if (change && !shiftHeld) shift = change;
     shiftHeld = change !== 0;
@@ -560,6 +593,7 @@ export async function startRace({
         settle();
         input.shift = shift;
         shift = 0;
+        if (guide.value === 'autopilot') driveAutopilot();
         record.step(input);
         stepVehicle(state, input, fixed, car, stage, route);
         const speed = Math.abs(state.speed);
@@ -650,6 +684,7 @@ export async function startRace({
       held.add(e.code);
     }
     if (!e.repeat && (e.code === 'KeyE' || e.code === 'KeyQ')) shift = e.code === 'KeyE' ? 1 : -1;
+    if (!e.repeat && e.code === 'KeyA') changeGuide();
     if (!e.repeat && e.code === 'KeyR') recover();
     if (!e.repeat && e.code === 'KeyC') showCameraToast(view.changeCamera());
     if (!e.repeat && e.code === 'KeyM') $('race-sound')?.click();
@@ -752,6 +787,17 @@ export async function startRace({
     showCameraToast(view.changeCamera());
     canvas.focus();
   });
+  on($('guide-switch'), 'click', () => {
+    changeGuide();
+    canvas.focus();
+  });
+  on(guide, 'change', () => {
+    // The autopilot counts its progress from where it takes over.
+    furthest = state.distance;
+    idle = 0;
+    showGuide();
+  });
+  showGuide();
   const showTouches = () => document.querySelectorAll('[data-drive]').forEach((b) =>
     b.classList.toggle('active', [...touches.values()].includes(b.dataset.drive)));
   document.querySelectorAll('[data-drive]').forEach((b) => {

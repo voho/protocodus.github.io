@@ -128,7 +128,7 @@
       </div>
       <div id="camera-toast" role="status" aria-live="polite" hidden></div>
       <div id="replay-bar" class="replay-bar" hidden><span class="eyebrow">Replay</span><b id="replay-time"></b><span id="replay-speed"></span><button class="secondary" id="replay-camera"><svg aria-hidden="true"><use href="#i-camera"/></svg>Next camera</button><span id="photo-tools" class="photo-tools" hidden><label>Background blur<input id="photo-blur" type="range" min="0" max="22" value="9"></label><button class="primary" id="photo-save">Save picture</button></span><button class="secondary" id="replay-photo"><span>Take a picture</span></button><button class="secondary" id="replay-end">Close replay</button></div>
-      <div id="key-hints" class="key-hints" hidden><span><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd>Drive</span><span><kbd>Space</kbd>Handbrake for hairpins</span><span><kbd>R</kbd>Back on the road</span><span><kbd>C</kbd>Camera</span></div>
+      <div id="key-hints" class="key-hints" hidden><span><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd>Drive</span><span><kbd>A</kbd>Driving guide</span><span><kbd>Space</kbd>Handbrake for hairpins</span><span><kbd>R</kbd>Back on the road</span><span><kbd>C</kbd>Camera</span></div>
       <div id="countdown" aria-live="polite"></div>
       <div class="race-bottom">
         <div class="route-hud instrument">
@@ -148,6 +148,7 @@
           <div class="rpm-rail" aria-label="Engine speed"><i id="rpm-fill"></i></div>
           <div class="boost-row" aria-hidden="true"><span>Turbo</span><div class="boost-rail"><i id="boost-fill"></i></div></div>
           <div class="boost-row damage" id="damage-row" hidden><span>Damage</span><div class="boost-rail"><i id="damage-fill"></i></div></div>
+          <button class="boost-row guide-switch" id="guide-switch" title="Change driving guide (A)"><span>Guide</span><span id="guide-name"></span></button>
         </div>
       </div>
       <div class="touch-controls" aria-label="Touch driving controls">
@@ -192,9 +193,9 @@
   <dialog id="map-dialog" class="dialog-card map-dialog"><div class="dialog-heading"><div><span class="eyebrow">Stage briefing</span><h2>Route map</h2></div><button class="icon-button" id="map-close" aria-label="Close route map"><svg><use href="#i-close"/></svg></button></div><canvas id="briefing-chart" role="img"></canvas><p id="map-description"></p></dialog>
   <dialog id="sector-dialog" class="dialog-card sector-dialog"><div class="dialog-heading"><span class="eyebrow" id="sector-tag"></span><button class="icon-button" id="sector-close" aria-label="Close sector briefing"><svg><use href="#i-close"/></svg></button></div><h2 id="sector-name"></h2><p id="sector-meta"></p><i class="card-span" id="sector-span"></i><p id="sector-brief"></p><div class="sector-next"><button class="secondary" id="sector-prev">Previous</button><button class="secondary" id="sector-next">Next sector</button></div><button class="primary" id="sector-practice">Practise this sector</button></dialog>
   <dialog id="controls-dialog" class="dialog-card"><div class="dialog-heading"><h2>Driving controls</h2><button class="icon-button" id="controls-close" aria-label="Close controls"><svg><use href="#i-close"/></svg></button></div>
-    <dl class="control-list"><div><dt>Accelerate</dt><dd><kbd>W</kbd> / <kbd>↑</kbd></dd></div><div><dt>Brake / hold to reverse</dt><dd><kbd>S</kbd> / <kbd>↓</kbd></dd></div><div><dt>Steer</dt><dd><kbd>A</kbd> <kbd>D</kbd> / <kbd>←</kbd> <kbd>→</kbd></dd></div><div><dt>Handbrake</dt><dd><kbd>Space</kbd></dd></div><div><dt>Shift up / down (manual)</dt><dd><kbd>E</kbd> / <kbd>Q</kbd></dd></div><div><dt>Change camera</dt><dd><kbd>C</kbd></dd></div><div><dt>Recover car (+3 s)</dt><dd><kbd>R</kbd></dd></div><div><dt>Mute / unmute audio</dt><dd><kbd>M</kbd></dd></div><div><dt>Pause</dt><dd><kbd>Esc</kbd></dd></div></dl>
+    <dl class="control-list"><div><dt>Accelerate</dt><dd><kbd>W</kbd> / <kbd>↑</kbd></dd></div><div><dt>Brake / hold to reverse</dt><dd><kbd>S</kbd> / <kbd>↓</kbd></dd></div><div><dt>Steer</dt><dd><kbd>←</kbd> <kbd>→</kbd></dd></div><div><dt>Handbrake</dt><dd><kbd>Space</kbd></dd></div><div><dt>Shift up / down (manual)</dt><dd><kbd>E</kbd> / <kbd>Q</kbd></dd></div><div><dt>Change driving guide</dt><dd><kbd>A</kbd></dd></div><div><dt>Change camera</dt><dd><kbd>C</kbd></dd></div><div><dt>Recover car (+3 s)</dt><dd><kbd>R</kbd></dd></div><div><dt>Mute / unmute audio</dt><dd><kbd>M</kbd></dd></div><div><dt>Pause</dt><dd><kbd>Esc</kbd></dd></div></dl>
     <label class="gearbox">Gearbox <select id="gearbox"><option value="automatic">Automatic</option><option value="manual">Manual</option></select></label>
-    <label class="gearbox">Driving help <select id="help"><option value="full">Full: I only guide the car</option><option value="some">Some: a light hand in corners</option><option value="none">Off</option></select><small>Steers with the road and slows for corners. The fastest times need it off. Changes apply from the next start.</small></label>
+    <label class="gearbox">Driving guide <select id="guide"><option value="normal">Normal</option><option value="easy">Easy</option><option value="autopilot">Autopilot</option></select><small>Normal leaves everything to you. Easy slows down for corners and steers a little with the road. Autopilot drives as fast as it can while you watch, and its time does not count.</small></label>
     <p>On a standard gamepad, steer with the left stick. Use RT for gas, LT for brake, A for handbrake, RB and LB to shift, and Start to pause.</p><p class="touch-help">On touchscreens, use the on-screen steering and pedals. Slide your thumb towards the middle of the steering buttons to turn less.</p>
   </dialog>
 </body></html>
