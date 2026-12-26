@@ -157,12 +157,12 @@ function renderScene() {
     if (shownScene === picture.dataset.scene) $('hero-scene').replaceChildren(...(last ? [last, picture] : [picture]));
   }).catch(() => {});
 }
-function renderStages() {
-  $('stages-shelf').hidden = mode !== 'trial';
-  $('stage-choice').innerHTML = STAGES.map((s) => `<button class="weather-card" data-stage="${s.id}" aria-pressed="${s === stage}">
-      <img src="${pictureOf(s, condition, '-small')}" width="480" height="270" alt="" loading="lazy">
-      <span class="weather-copy"><small>${codeOf(s)}</small><strong>${s.name}</strong><span>${km(bases.get(s.id).length)} · ${s.surface}</span></span>
+const stageButtons = (chosen) => STAGES.map((s) => `<button data-stage="${s.id}" aria-pressed="${s === chosen}">
+      <i class="flag ${s.flag}" role="img" aria-label="${s.country}"></i><span>${s.name}</span>
     </button>`).join('');
+function renderStages() {
+  $('stage-choice').hidden = mode !== 'trial';
+  $('stage-choice').innerHTML = stageButtons(stage);
 }
 $('stage-choice').addEventListener('click', (e) => {
   const b = e.target.closest('[data-stage]');
@@ -500,7 +500,7 @@ const currentBest = () => (mode !== 'daily' ? record(reverse) : daily.date === t
 const yesterday = () => dailySeed(new Date(Date.now() - 864e5));
 const currentStreak = () => (daily.date === today || daily.date === yesterday() ? daily.streak : 0);
 function renderRecords() {
-  $('records-stage').innerHTML = STAGES.map((s) => `<button data-stage="${s.id}" aria-pressed="${s === choice.stage}">${s.name}</button>`).join('');
+  $('records-stage').innerHTML = stageButtons(choice.stage);
   $('records').innerHTML = CONDITIONS.map(
     (c) => `<article class="record"><img src="${pictureOf(choice.stage, c, '-small')}" width="480" height="270" alt="" loading="lazy"><strong>${c.name}</strong>${[false, true]
       .map((dir) => {
