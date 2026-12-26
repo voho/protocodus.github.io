@@ -306,7 +306,7 @@ export function declickCrest(cfg) {
 export function wpeTaps(cfg) {
   const o = getOverride(cfg, 'dereverb', 'taps');
   if (o !== undefined) return Math.max(1, Math.round(o));
-  return Math.round(lerp(6, 10, stageStrength(cfg, 'dereverb')));
+  return Math.round(lerp(8, 18, stageStrength(cfg, 'dereverb')));
 }
 
 export function wpeIterations(cfg) {

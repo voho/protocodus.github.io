@@ -492,8 +492,8 @@ check('core: strength helpers match config.py exactly', () => {
   approx(core.declickCrest(c0), 40, 1e-9);
   approx(core.declickCrest(c1), 8, 1e-9);
 
-  assert.equal(core.wpeTaps(c0), 6);
-  assert.equal(core.wpeTaps(c1), 10);
+  assert.equal(core.wpeTaps(c0), 8);
+  assert.equal(core.wpeTaps(c1), 18);
   assert.equal(core.wpeIterations(c0), 1);
   assert.equal(core.wpeIterations(c8), 2);
   assert.equal(core.wpeIterations(c1), 2);
@@ -1072,8 +1072,9 @@ check('restore: dereverb does not mistake a held note for a long echo', () => {
   for (let i = 0; i < audio.length; i++) audio[i] = 0.0002 * gauss(rng);
   audio.set(voicedHarmonic(SR * 2, 130, 0.2), SR);
   audio.set(voicedHarmonic(SR * 2, 210, 0.2), SR * 5);
-  const { metrics } = restore.dereverbTrack({ name: 'dry', audio }, core.normalizeConfig({ strength: 0.8 }));
-  assert.equal(metrics.t60, 0);
+  const res = restore.dereverbTrack({ name: 'dry', audio }, core.normalizeConfig({ strength: 0.8 }));
+  assert.equal(res.metrics.t60, 0);
+  assert.equal(res.audio, audio, 'a recording without room echo must come back untouched');
 });
 
 check('restore: dehum finds harmonics that speech hides in the average spectrum', () => {

@@ -1550,9 +1550,17 @@ const WPE_MAX_ENERGY_GAIN_DB = 12.0;
 // Weight floor relative to the loudest frame. Any lower and the 1/power weighting is
 // dominated by silent frames, so the filter learns the noise floor instead of the room.
 const WPE_WEIGHT_FLOOR = 1e-4;
+// Taps sit two frames apart: at 11 ms a step, the filter reaches a quarter of a second back
+// for the work that a tap on every frame spends on 60 ms.
+const WPE_TAP_STEP = 2;
+// Above this the echo dies quickly and the late-echo suppressor alone deals with it.
+const WPE_MAX_HZ = 8000.0;
 const LATE_DELAY_S = 0.05;
-const LATE_MIN_T60_S = 0.3;
 const LATE_MAX_T60_S = 1.5;
+// A close microphone in a furnished room measures about 0.2 s and is left exactly alone.
+// The stage fades in between the two, because the measurement is not sharper than that.
+const DRY_T60_S = 0.25;
+const WET_T60_S = 0.3;
 
 /**
  * Blind reverberation time: sound cannot fade faster than the room lets it, so the
@@ -1692,16 +1700,17 @@ function solveComplexLinear(matRe, matIm, rhsRe, rhsIm, kSize, outRe, outIm) {
   return true;
 }
 
-function wpeChunk(chunk, sr, taps, delay, iterations, late, ctx = {}) {
+function wpeChunk(chunk, sr, taps, delay, iterations, late, amount, ctx = {}) {
   if (chunk.length < WPE_NFFT || maxAbs(chunk) <= WPE_SILENCE_PEAK) {
     return { out: chunk, fallback: false };
   }
   const { re, im, nBins, nFrames } = stft(chunk, { nfft: WPE_NFFT, hop: WPE_HOP, sr });
-  if (nFrames <= delay + taps) {
+  if (nFrames <= delay + WPE_TAP_STEP * taps) {
     return { out: chunk, fallback: false };
   }
 
   const yPower = late ? re.map((v, i) => v * v + im[i] * im[i]) : null;
+  const wpeBins = Math.min(nBins, Math.ceil((WPE_MAX_HZ * WPE_NFFT) / sr));
   const yRe = new Float64Array(nFrames);
   const yIm = new Float64Array(nFrames);
   const xRe = new Float64Array(nFrames);
@@ -1718,8 +1727,8 @@ function wpeChunk(chunk, sr, taps, delay, iterations, late, ctx = {}) {
   const gRe = new Float64Array(taps);
   const gIm = new Float64Array(taps);
 
-  for (let f = 0; f < nBins; f++) {
-    if ((f & 63) === 0) checkAbort(ctx);
+  for (let f = 0; f < wpeBins; f++) {
+    if ((f & 15) === 0) checkAbort(ctx);
     let maxPower = 0.0;
     for (let t = 0; t < nFrames; t++) {
       const idx = t * nBins + f;
@@ -1748,10 +1757,12 @@ function wpeChunk(chunk, sr, taps, delay, iterations, late, ctx = {}) {
         invW[t] = 1.0 / (pw > eps ? pw : eps);
       }
 
-      // Build Hermitian correlation matrix R and cross-correlation vector p.
+      // Build Hermitian correlation matrix R and cross-correlation vector p from every
+      // WPE_TAP_STEP-th frame: the frames between overlap them and add time, not knowledge.
       for (let j = 0; j < taps; j++) {
-        const offJ = delay + j;
-        for (let t = offJ; t < nFrames; t++) {
+        const offJ = delay + WPE_TAP_STEP * j;
+        const firstJ = WPE_TAP_STEP * Math.ceil(offJ / WPE_TAP_STEP);
+        for (let t = firstJ; t < nFrames; t += WPE_TAP_STEP) {
           const wt = invW[t];
           const src = t - offJ;
           wjRe[t] = wt * yRe[src];
@@ -1759,7 +1770,7 @@ function wpeChunk(chunk, sr, taps, delay, iterations, late, ctx = {}) {
         }
         let pr = 0.0;
         let pi = 0.0;
-        for (let t = offJ; t < nFrames; t++) {
+        for (let t = firstJ; t < nFrames; t += WPE_TAP_STEP) {
           const ar = wjRe[t];
           const ai = wjIm[t];
           const br = yRe[t];
@@ -1771,10 +1782,10 @@ function wpeChunk(chunk, sr, taps, delay, iterations, late, ctx = {}) {
         pIm[j] = pi;
 
         for (let k = j; k < taps; k++) {
-          const offK = delay + k;
+          const offK = delay + WPE_TAP_STEP * k;
           let rr = 0.0;
           let ri = 0.0;
-          for (let t = offK; t < nFrames; t++) {
+          for (let t = WPE_TAP_STEP * Math.ceil(offK / WPE_TAP_STEP); t < nFrames; t += WPE_TAP_STEP) {
             const ar = wjRe[t];
             const ai = wjIm[t];
             const src = t - offK;
@@ -1813,15 +1824,15 @@ function wpeChunk(chunk, sr, taps, delay, iterations, late, ctx = {}) {
         break;
       }
 
-      // X[t] = Y[t] - sum_k conj(g[k]) * Y[t - delay - k]
+      // X[t] = Y[t] - sum_k conj(g[k]) * Y[t - delay - WPE_TAP_STEP * k]
       for (let t = 0; t < nFrames; t++) {
         let xr = yRe[t];
         let xi = yIm[t];
         const maxK = t - delay;
         if (maxK >= 0) {
-          const kLim = maxK + 1 < taps ? maxK + 1 : taps;
+          const kLim = Math.min(taps, Math.floor(maxK / WPE_TAP_STEP) + 1);
           for (let k = 0; k < kLim; k++) {
-            const src = maxK - k;
+            const src = maxK - WPE_TAP_STEP * k;
             const gr = gRe[k];
             const gi = gIm[k];
             const yr = yRe[src];
@@ -1863,6 +1874,9 @@ function wpeChunk(chunk, sr, taps, delay, iterations, late, ctx = {}) {
   if (gainDb > WPE_MAX_ENERGY_GAIN_DB) {
     return { out: chunk, fallback: true };
   }
+  if (amount < 1.0) {
+    for (let i = 0; i < out.length; i++) out[i] = chunk[i] + amount * (out[i] - chunk[i]);
+  }
   return { out, fallback: false };
 }
 
@@ -1882,14 +1896,22 @@ export function dereverbTrack(track, cfg, ctx = {}) {
   const iterations = wpeIterations(c);
   let fallbackChunks = 0;
   const t60 = Math.min(LATE_MAX_T60_S, estimateT60(track.audio, c.sr));
+  const amount = Math.min(1.0, (t60 - DRY_T60_S) / (WET_T60_S - DRY_T60_S));
+  if (amount <= 0.0) {
+    return {
+      audio: track.audio,
+      log: `dereverb: ${track.name} — no room echo to cut${t60 > 0.0 ? ` (${t60.toFixed(2)} s)` : ''}`,
+      metrics: { taps: 0, iterations: 0, delay: c.wpeDelay, t60, energyChangeDb: 0.0, fallbackChunks: 0 },
+    };
+  }
   const lateDb = dereverbTailDb(c);
-  const late = t60 >= LATE_MIN_T60_S && lateDb > 0 ? { t60, floorLin: dbToLin(-lateDb) } : null;
+  const late = lateDb > 0 ? { t60, floorLin: dbToLin(-lateDb) } : null;
 
   const audio = processChunked(
     track.audio,
     c.sr,
     (chunk) => {
-      const { out, fallback } = wpeChunk(chunk, c.sr, taps, c.wpeDelay, iterations, late, ctx);
+      const { out, fallback } = wpeChunk(chunk, c.sr, taps, c.wpeDelay, iterations, late, amount, ctx);
       if (fallback) fallbackChunks++;
       return out;
     },
@@ -1906,7 +1928,7 @@ export function dereverbTrack(track, cfg, ctx = {}) {
   const fbNote = fallbackChunks > 0 ? `, ${fallbackChunks} fallback chunk(s)` : '';
   return {
     audio,
-    log: `dereverb: ${track.name} — WPE(taps=${taps}, delay=${c.wpeDelay}, it=${iterations}), ${late ? `room echo ${t60.toFixed(2)} s, tail cut up to ${lateDb.toFixed(0)} dB` : 'no room echo to cut'}, ${changeDb >= 0 ? '+' : ''}${changeDb.toFixed(1)} dB energy change${fbNote}`,
+    log: `dereverb: ${track.name} — WPE(taps=${taps}, delay=${c.wpeDelay}, it=${iterations}), room echo ${t60.toFixed(2)} s${amount < 1.0 ? ` (${Math.round(100 * amount)}% applied)` : ''}, tail cut up to ${lateDb.toFixed(0)} dB, ${changeDb >= 0 ? '+' : ''}${changeDb.toFixed(1)} dB energy change${fbNote}`,
     metrics: { taps, iterations, delay: c.wpeDelay, t60, energyChangeDb: changeDb, fallbackChunks },
   };
 }
