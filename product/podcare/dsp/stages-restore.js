@@ -1,0 +1,2010 @@
+/**
+ * Podcare restoration DSP stages (zero-build ES module).
+ *
+ * Ports the 8 restoration stages from Podcare's Python pipeline:
+ *   1. restoreDropoutsTrack  (dropouts.py)
+ *   2. repairTrack           (repair.py — selective declick/declip + Butterworth HPF)
+ *   3. dethumpTrack          (dethump.py)
+ *   4. dehumTrack            (dehum.py)
+ *   5. alignSession          (align.py)
+ *   6. deplosiveTrack        (plosives.py)
+ *   7. denoiseTrack          (local Gerkmann-Hendriks 2012 SPP + Ephraim-Malah MMSE-LSA)
+ *   8. dereverbTrack         (single-channel WPE matching nara-wpe)
+ *
+ * All track stages accept (track, cfg, ctx = {}) with track = { name, audio: Float32Array }
+ * and return { audio: Float32Array, log: string, metrics: object }.
+ * alignSession accepts (session, cfg, ctx = {}) with session = { sr, tracks }
+ * and returns { tracks: Array, log: string, metrics: object }.
+ */
+
+import {
+  normalizeConfig,
+  dbToLin,
+  dehumMaxHarmonics,
+  dehumMarginDb,
+  repairDeclickThreshold,
+  repairDeclipThreshold,
+  dfAttenLimDb,
+  wpeTaps,
+  wpeIterations,
+  dropoutMaxGapMs,
+  dethumpMarginDb,
+  dethumpDepthDb,
+  plosiveBurstMult,
+  plosiveDominance,
+  plosiveTargetMult,
+  blockRms,
+  percentile,
+  medianFilter1d,
+  binaryDilation1d,
+  smoothGain,
+  gainToSamples,
+  processChunked,
+  hannWindow,
+  rfft,
+  irfft,
+  stft,
+  istft,
+  butterworthSos,
+  rbjNotch,
+  sosfilt,
+  sosfiltfilt,
+  resampleAudio,
+} from './core.js';
+import { denoiseDeepFilterNet3 } from '../vendor/deepfilternet3.js';
+
+// ---------------------------------------------------------------------------
+// Internal helpers
+// ---------------------------------------------------------------------------
+
+function checkAbort(ctx) {
+  if (ctx && typeof ctx.checkAbort === 'function') {
+    ctx.checkAbort();
+  }
+}
+
+function chunkProgressFn(ctx) {
+  if (!ctx || typeof ctx.onProgress !== 'function') return undefined;
+  return (done, total) => ctx.onProgress(total > 0 ? done / total : 1.0);
+}
+
+function meanEnergy(audio) {
+  const n = audio.length;
+  if (n === 0) return 0.0;
+  let sum = 0.0;
+  for (let i = 0; i < n; i++) {
+    const v = audio[i];
+    sum += v * v;
+  }
+  return sum / n;
+}
+
+function maxAbs(audio) {
+  let m = 0.0;
+  for (let i = 0; i < audio.length; i++) {
+    const a = Math.abs(audio[i]);
+    if (a > m) m = a;
+  }
+  return m;
+}
+
+/** Median of a numeric array/subarray using an optional reusable Float64 scratch. */
+function medianOfRange(arr, start, end, scratch = null) {
+  const len = end - start;
+  if (len <= 0) return 0.0;
+  if (len === 1) return arr[start];
+  const buf = scratch && scratch.length >= len ? scratch.subarray(0, len) : new Float64Array(len);
+  for (let i = 0; i < len; i++) {
+    buf[i] = arr[start + i];
+  }
+  buf.sort();
+  const mid = len >> 1;
+  return (len & 1) ? buf[mid] : 0.5 * (buf[mid - 1] + buf[mid]);
+}
+
+/** Levinson-Durbin forward LPC coefficients: x[n] ~= sum_{k=0}^{order-1} a[k] * x[n-1-k]. */
+function lpcCoeffs(x, order, regRel = 0.0) {
+  const n = x.length;
+  const a = new Float64Array(order);
+  if (n <= order + 1) return a;
+
+  const r = new Float64Array(order + 1);
+  for (let lag = 0; lag <= order; lag++) {
+    let sum = 0.0;
+    const lim = n - lag;
+    for (let i = 0; i < lim; i++) {
+      sum += x[i] * x[i + lag];
+    }
+    r[lag] = sum;
+  }
+  if (r[0] <= 1e-12 || !Number.isFinite(r[0])) return a;
+  if (regRel > 0.0) {
+    r[0] *= 1.0 + regRel;
+  }
+
+  const newA = new Float64Array(order);
+  let e = r[0];
+  for (let k = 0; k < order; k++) {
+    let acc = r[k + 1];
+    for (let m = 0; m < k; m++) {
+      acc -= a[m] * r[k - m];
+    }
+    const ref = acc / e;
+    if (!Number.isFinite(ref) || Math.abs(ref) >= 1.0) break;
+    newA[k] = ref;
+    for (let m = 0; m < k; m++) {
+      newA[m] = a[m] - ref * a[k - 1 - m];
+    }
+    for (let m = 0; m <= k; m++) {
+      a[m] = newA[m];
+    }
+    e *= 1.0 - ref * ref;
+    if (e <= 1e-12) break;
+  }
+  return a;
+}
+
+// ---------------------------------------------------------------------------
+// 1. Dropout / short-gap restoration (dropouts.py)
+// ---------------------------------------------------------------------------
+
+const DO_BLOCK_S = 0.003;
+const DO_DROP_DB = 25.0;
+const DO_CONTEXT_S = 0.3;
+const DO_LPC_ORDER = 96;
+const DO_LPC_CONTEXT_S = 0.08;
+const DO_MAX_FILL_PER_MIN_S = 1.2;
+const DO_HOLE_FLOOR_MARGIN_DB = 6.0;
+const DO_HOLE_ABS_DBFS = -60.0;
+const DO_FLOOR_PERCENTILE = 5.0;
+
+function findDropouts(audio, sr, maxGapS) {
+  const hop = Math.max(1, Math.floor(DO_BLOCK_S * sr));
+  const rms = blockRms(audio, hop);
+  const nBlocks = rms.length;
+  if (nBlocks < 8) return [];
+
+  const db = new Float64Array(nBlocks);
+  for (let i = 0; i < nBlocks; i++) {
+    db[i] = 20.0 * Math.log10(rms[i] + 1e-12);
+  }
+  const ctx = Math.max(1, Math.floor(DO_CONTEXT_S / DO_BLOCK_S));
+  const speechRms = Math.max(
+    percentile(rms, 90.0) * dbToLin(-28.0),
+    dbToLin(-55.0),
+  );
+  const maxBlocks = Math.max(0, Math.round(maxGapS / DO_BLOCK_S));
+  const globalRef = percentile(db, 90.0);
+  const noiseFloorDb = percentile(db, DO_FLOOR_PERCENTILE);
+  const holeCeilingDb = Math.min(noiseFloorDb + DO_HOLE_FLOOR_MARGIN_DB, DO_HOLE_ABS_DBFS);
+
+  const candidates = [];
+  const globalThresh = globalRef - DO_DROP_DB;
+  for (let i = 0; i < nBlocks; i++) {
+    if (db[i] <= globalThresh || db[i] <= -65.0) {
+      candidates.push(i);
+    }
+  }
+  if (candidates.length === 0) return [];
+
+  const out = [];
+  const scratch = new Float64Array(ctx * 2 + 2);
+  let k = 0;
+  while (k < candidates.length) {
+    const i = candidates[k];
+    const lo = Math.max(0, i - ctx);
+    const hi = Math.min(nBlocks, i + ctx);
+    let cLen = 0;
+    for (let m = lo; m < i; m++) scratch[cLen++] = db[m];
+    for (let m = i + 1; m < hi; m++) scratch[cLen++] = db[m];
+    let ref = -120.0;
+    if (cLen > 0) {
+      const sub = scratch.subarray(0, cLen);
+      sub.sort();
+      const mid = cLen >> 1;
+      ref = (cLen & 1) ? sub[mid] : 0.5 * (sub[mid - 1] + sub[mid]);
+    }
+    const dropLevel = ref - DO_DROP_DB;
+    if (db[i] > dropLevel) {
+      k++;
+      continue;
+    }
+    let j = i;
+    while (j < nBlocks && db[j] <= dropLevel) {
+      j++;
+    }
+    while (k < candidates.length && candidates[k] < j) {
+      k++;
+    }
+    const span = j - i;
+    if (span >= 1 && span <= maxBlocks) {
+      let minDb = db[i];
+      for (let m = i + 1; m < j; m++) {
+        if (db[m] < minDb) minDb = db[m];
+      }
+      const preStart = Math.max(0, i - ctx);
+      const postEnd = Math.min(nBlocks, j + ctx);
+      if (
+        minDb <= holeCeilingDb
+        && i > preStart
+        && postEnd > j
+        && medianOfRange(rms, preStart, i, scratch) > speechRms
+        && medianOfRange(rms, j, postEnd, scratch) > speechRms
+      ) {
+        out.push([i * hop, Math.min(audio.length, j * hop)]);
+      }
+    }
+  }
+  return out;
+}
+
+function trimClean(arr, fromEnd = true, threshold = 1e-7) {
+  if (fromEnd) {
+    for (let i = arr.length - 1; i >= 0; i--) {
+      if (Math.abs(arr[i]) > threshold) return arr.subarray(0, i + 1);
+    }
+    return arr;
+  }
+  for (let i = 0; i < arr.length; i++) {
+    if (Math.abs(arr[i]) > threshold) return arr.subarray(i);
+  }
+  return arr;
+}
+
+function lpcExtrapolate(context, nOut, order) {
+  const ctx64 = new Float64Array(context.length);
+  for (let i = 0; i < context.length; i++) ctx64[i] = context[i];
+  const a = lpcCoeffs(ctx64, order);
+  let hasNonZero = false;
+  for (let k = 0; k < order; k++) {
+    if (a[k] !== 0.0) {
+      hasNonZero = true;
+      break;
+    }
+  }
+  const out = new Float64Array(nOut);
+  if (!hasNonZero) return out;
+
+  const buf = new Float64Array(order + nOut);
+  const start = ctx64.length - order;
+  for (let i = 0; i < order; i++) {
+    buf[i] = ctx64[start + i];
+  }
+  for (let i = 0; i < nOut; i++) {
+    let nxt = 0.0;
+    const base = order + i - 1;
+    for (let k = 0; k < order; k++) {
+      nxt += a[k] * buf[base - k];
+    }
+    if (nxt > 4.0) nxt = 4.0;
+    else if (nxt < -4.0) nxt = -4.0;
+    else if (!Number.isFinite(nxt)) nxt = 0.0;
+    buf[order + i] = nxt;
+    out[i] = nxt;
+  }
+  return out;
+}
+
+function fillGap(audio, sr, start, end, hop) {
+  const ctxSamp = Math.floor(DO_LPC_CONTEXT_S * sr);
+  const preLo = Math.max(0, start - ctxSamp);
+  const postHi = Math.min(audio.length, end + ctxSamp);
+  const preRaw = audio.subarray(preLo, start);
+  const postRaw = audio.subarray(end, postHi);
+  const pre = trimClean(preRaw, true);
+  const post = trimClean(postRaw, false);
+  const trimPre = preRaw.length - pre.length;
+  const trimPost = postRaw.length - post.length;
+  // Block boundaries often land slightly inside a zero hole; extend the fill across
+  // trimmed hole samples (up to one detection block per side) and advance past any
+  // remaining trimmed offset so both LPC predictors stay phase-locked to their seams.
+  const extPre = Math.min(trimPre, hop);
+  const extPost = Math.min(trimPost, hop);
+  const actualStart = start - extPre;
+  const actualEnd = end + extPost;
+  const n = actualEnd - actualStart;
+  if (n <= 0) return 0;
+
+  const skipFwd = trimPre - extPre;
+  const haveFwd = pre.length > DO_LPC_ORDER * 2;
+  const haveBwd = post.length > DO_LPC_ORDER * 2;
+
+  const fwd = haveFwd ? lpcExtrapolate(pre, skipFwd + n, DO_LPC_ORDER) : null;
+  let bwdRev = null;
+  let bwdLen = 0;
+  if (haveBwd) {
+    const rev = new Float32Array(post.length);
+    for (let i = 0; i < post.length; i++) rev[i] = post[post.length - 1 - i];
+    bwdLen = (trimPost - extPost) + n;
+    bwdRev = lpcExtrapolate(rev, bwdLen, DO_LPC_ORDER);
+  }
+
+  const denomSpan = n > 1 ? (n - 1) : 1;
+  for (let i = 0; i < n; i++) {
+    const t = n > 1 ? (i / denomSpan) * (Math.PI * 0.5) : 0.0;
+    const ct = Math.cos(t);
+    const st = Math.sin(t);
+    const wFwd = haveFwd ? ct * ct : 0.0;
+    const wBwd = haveBwd ? st * st : 0.0;
+    const wSum = Math.max(wFwd + wBwd, 1e-9);
+    const fVal = haveFwd ? fwd[skipFwd + i] : 0.0;
+    const bVal = haveBwd ? bwdRev[bwdLen - 1 - i] : 0.0;
+    audio[actualStart + i] = (fVal * wFwd + bVal * wBwd) / wSum;
+  }
+  return n;
+}
+
+export function restoreDropoutsTrack(track, cfg, ctx = {}) {
+  const c = normalizeConfig(cfg);
+  const maxGapS = dropoutMaxGapMs(c) / 1000.0;
+  if (maxGapS <= 0.0 || track.audio.length === 0) {
+    return {
+      audio: track.audio,
+      log: `dropouts: ${track.name} — skipped`,
+      metrics: { gapsDetected: 0, gapsFilled: 0, filledMs: 0 },
+    };
+  }
+  checkAbort(ctx);
+  const hop = Math.max(1, Math.floor(DO_BLOCK_S * c.sr));
+  const gaps = findDropouts(track.audio, c.sr, maxGapS);
+  if (gaps.length === 0) {
+    return {
+      audio: track.audio,
+      log: `dropouts: ${track.name} — none detected`,
+      metrics: { gapsDetected: 0, gapsFilled: 0, filledMs: 0 },
+    };
+  }
+
+  const audio = new Float32Array(track.audio);
+  const budgetS = DO_MAX_FILL_PER_MIN_S * (audio.length / c.sr / 60.0);
+  let filledS = 0.0;
+  let nFilled = 0;
+  let budgetReached = false;
+  for (let g = 0; g < gaps.length; g++) {
+    if ((g & 7) === 0) checkAbort(ctx);
+    const [start, end] = gaps[g];
+    const dur = (end - start) / c.sr;
+    if (filledS + dur > budgetS) {
+      budgetReached = true;
+      break;
+    }
+    fillGap(audio, c.sr, start, end, hop);
+    filledS += dur;
+    nFilled++;
+  }
+  if (nFilled === 0) {
+    return {
+      audio: track.audio,
+      log: `dropouts: ${track.name} — ${gaps.length} candidate(s) exceeded fill budget (${budgetS.toFixed(2)}s)`,
+      metrics: { gapsDetected: gaps.length, gapsFilled: 0, filledMs: 0, budgetReached },
+    };
+  }
+  const suffix = budgetReached
+    ? ` (budget ${budgetS.toFixed(1)}s reached, ${gaps.length - nFilled} left unfilled)`
+    : '';
+  return {
+    audio,
+    log: `dropouts: ${track.name} — filled ${nFilled} gap(s), ${(filledS * 1000).toFixed(0)} ms total${suffix}`,
+    metrics: { gapsDetected: gaps.length, gapsFilled: nFilled, filledMs: filledS * 1000, budgetReached },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 2. Distortion repair: selective declick + declip + HPF (repair.py)
+// ---------------------------------------------------------------------------
+
+/**
+ * Selective method=save impulse declicker using local AR prediction error
+ * (order 16, 2048-sample windows with 1024-sample inner hop).
+ *
+ * Uses a clean-history substitution during detection to eliminate AR ringing
+ * tails, MAD scale estimation for Gaussian-noise invariance (threshold >= 6
+ * stays bit-transparent on clean sine, noise, and speech), and a max burst
+ * duration cap (2 ms) so speech onsets are never flagged as clicks.
+ * Only flagged click intervals are replaced via two-sided AR interpolation.
+ */
+function selectiveDeclick(audio, sr, threshold, ctx = {}) {
+  const n = audio.length;
+  const order = 16;
+  const win = 2048;
+  const hop = 1024;
+  const pad = (win - hop) >> 1; // 512 samples context on each side
+  if (n < win) return { audio, count: 0, samples: 0 };
+
+  const maxBurst = Math.max(8, Math.round(0.002 * sr));
+  const mergeGap = 2;
+  const flagged = [];
+  const wBuf = new Float64Array(win);
+  const absRes = new Float64Array(win);
+  const cleanHist = new Float64Array(win);
+
+  for (let start = 0; start < n; start += hop) {
+    if (((start / hop) & 15) === 0) checkAbort(ctx);
+    const wStart = Math.max(0, start - pad);
+    const wEnd = Math.min(n, start + hop + pad);
+    const wLen = wEnd - wStart;
+    if (wLen < order * 4) continue;
+
+    let energy = 0.0;
+    for (let i = 0; i < wLen; i++) {
+      const v = audio[wStart + i];
+      wBuf[i] = v;
+      cleanHist[i] = v;
+      energy += v * v;
+    }
+    const rms = Math.sqrt(energy / wLen);
+    if (rms < 1e-7) continue;
+
+    const a = lpcCoeffs(wBuf.subarray(0, wLen), order, 1e-8);
+    // Compute forward residual across the whole window for MAD scale estimate.
+    let resCount = 0;
+    for (let i = order; i < wLen; i++) {
+      let pred = 0.0;
+      for (let k = 0; k < order; k++) {
+        pred += a[k] * wBuf[i - 1 - k];
+      }
+      absRes[resCount++] = Math.abs(wBuf[i] - pred);
+    }
+    const madSub = absRes.subarray(0, resCount);
+    madSub.sort();
+    const mid = resCount >> 1;
+    const mad = (resCount & 1) ? madSub[mid] : 0.5 * (madSub[mid - 1] + madSub[mid]);
+    // 1.4826 * MAD estimates Gaussian std; floor protects float32 quantization on pure tones.
+    const sigma = Math.max(1.4826 * mad, 0.005 * rms, 1e-5);
+    const limit = threshold * sigma;
+
+    // Clean-buffer forward scan so an impulse doesn't ring into subsequent samples.
+    // Scan past evalEnd up to evalEnd + maxBurst so bursts spanning the hop edge are
+    // measured at true length rather than truncated.
+    const evalStart = Math.max(order, start - wStart);
+    const evalEnd = Math.min(wLen, start + hop - wStart);
+    const scanEnd = Math.min(wLen, evalEnd + maxBurst + 1);
+    let inRun = false;
+    let runStart = 0;
+    let consecClean = 0;
+    const runs = [];
+    for (let i = order; i < scanEnd; i++) {
+      let pred = 0.0;
+      for (let k = 0; k < order; k++) {
+        pred += a[k] * cleanHist[i - 1 - k];
+      }
+      const err = Math.abs(wBuf[i] - pred);
+      if (err > limit) {
+        if (!inRun) {
+          inRun = true;
+          runStart = i;
+        }
+        consecClean = 0;
+        cleanHist[i] = pred;
+      } else {
+        cleanHist[i] = wBuf[i];
+        if (inRun) {
+          consecClean++;
+          if (consecClean > mergeGap) {
+            const runEnd = i - consecClean + 1;
+            runs.push([runStart, runEnd]);
+            inRun = false;
+            consecClean = 0;
+          }
+        }
+      }
+    }
+    if (inRun) {
+      // Only close a run cleanly if it ended before the window edge.
+      if (scanEnd < wLen) {
+        const runEnd = scanEnd - consecClean;
+        runs.push([runStart, runEnd]);
+      }
+    }
+
+    for (let r = 0; r < runs.length; r++) {
+      const [rs, re] = runs[r];
+      const rLen = re - rs;
+      // Reject long runs (likely speech onset/transient) and runs completely outside [evalStart, evalEnd).
+      if (rLen <= 0 || rLen > maxBurst) continue;
+      if (rs >= evalEnd || re <= evalStart) continue;
+      // Require clean margin on both sides inside the window.
+      if (rs < order || re + order > wLen) continue;
+      flagged.push([wStart + rs, wStart + re]);
+    }
+  }
+
+  if (flagged.length === 0) return { audio, count: 0, samples: 0 };
+
+  // Sort & merge overlapping flagged intervals across adjacent hops.
+  flagged.sort((x, y) => x[0] - y[0]);
+  const merged = [];
+  for (let i = 0; i < flagged.length; i++) {
+    const [s, e] = flagged[i];
+    if (merged.length && s <= merged[merged.length - 1][1] + mergeGap) {
+      if (e > merged[merged.length - 1][1]) merged[merged.length - 1][1] = e;
+    } else {
+      merged.push([s, e]);
+    }
+  }
+
+  const out = new Float32Array(audio);
+  let totalRepaired = 0;
+  let count = 0;
+  const ctxHalf = 256;
+  for (let idx = 0; idx < merged.length; idx++) {
+    const [s, e] = merged[idx];
+    const span = e - s;
+    if (span <= 0 || span > maxBurst) continue;
+    const cStart = Math.max(0, s - ctxHalf);
+    const cEnd = Math.min(n, e + ctxHalf);
+    const preLen = s - cStart;
+    const postLen = cEnd - e;
+    const haveFwd = preLen >= order * 2;
+    const haveBwd = postLen >= order * 2;
+    if (!haveFwd && !haveBwd) continue;
+
+    // Fit AR model on the pre-context (or post-context if pre is too short).
+    const fitSrc = haveFwd ? out.subarray(cStart, s) : out.subarray(e, cEnd);
+    const fit64 = new Float64Array(fitSrc.length);
+    for (let i = 0; i < fitSrc.length; i++) fit64[i] = fitSrc[i];
+    const a = lpcCoeffs(fit64, order, 1e-8);
+
+    const fwd = new Float64Array(span);
+    const bwd = new Float64Array(span);
+    if (haveFwd) {
+      const fBuf = new Float64Array(order + span);
+      for (let i = 0; i < order; i++) fBuf[i] = out[s - order + i];
+      for (let i = 0; i < span; i++) {
+        let p = 0.0;
+        const base = order + i - 1;
+        for (let k = 0; k < order; k++) p += a[k] * fBuf[base - k];
+        if (!Number.isFinite(p)) p = 0.0;
+        else if (p > 4.0) p = 4.0;
+        else if (p < -4.0) p = -4.0;
+        fBuf[order + i] = p;
+        fwd[i] = p;
+      }
+    }
+    if (haveBwd) {
+      const bBuf = new Float64Array(order + span);
+      for (let i = 0; i < order; i++) bBuf[i] = out[e + order - 1 - i];
+      for (let i = 0; i < span; i++) {
+        let p = 0.0;
+        const base = order + i - 1;
+        for (let k = 0; k < order; k++) p += a[k] * bBuf[base - k];
+        if (!Number.isFinite(p)) p = 0.0;
+        else if (p > 4.0) p = 4.0;
+        else if (p < -4.0) p = -4.0;
+        bBuf[order + i] = p;
+        bwd[span - 1 - i] = p;
+      }
+    }
+    for (let i = 0; i < span; i++) {
+      const t = span > 1 ? ((i + 1) / (span + 1)) * (Math.PI * 0.5) : Math.PI * 0.25;
+      const ct = Math.cos(t);
+      const st = Math.sin(t);
+      const wF = haveFwd ? ct * ct : 0.0;
+      const wB = haveBwd ? st * st : 0.0;
+      out[s + i] = (fwd[i] * wF + bwd[i] * wB) / Math.max(wF + wB, 1e-9);
+    }
+    count++;
+    totalRepaired += span;
+  }
+
+  return count > 0 ? { audio: out, count, samples: totalRepaired } : { audio, count: 0, samples: 0 };
+}
+
+/**
+ * Evaluate cubic Hermite curve spanning (s-1, y0) -> (e, y1) with endpoint slopes m0, m1.
+ */
+function evalHermite(audio, s, e) {
+  const n = audio.length;
+  const y0 = audio[s - 1];
+  const y1 = audio[e];
+  const span = e - (s - 1);
+  // 3-point one-sided quadratic derivative estimates where available.
+  const m0 = (s >= 3)
+    ? 0.5 * (3.0 * audio[s - 1] - 4.0 * audio[s - 2] + audio[s - 3])
+    : (s >= 2 ? audio[s - 1] - audio[s - 2] : 0.0);
+  const m1 = (e + 2 < n)
+    ? 0.5 * (-3.0 * audio[e] + 4.0 * audio[e + 1] - audio[e + 2])
+    : (e + 1 < n ? audio[e + 1] - audio[e] : 0.0);
+  const t0 = m0 * span;
+  const t1 = m1 * span;
+  const len = e - s;
+  const vals = new Float64Array(len);
+  for (let i = 0; i < len; i++) {
+    const u = (i + 1) / span;
+    const u2 = u * u;
+    const u3 = u2 * u;
+    const h00 = 2.0 * u3 - 3.0 * u2 + 1.0;
+    const h10 = u3 - 2.0 * u2 + u;
+    const h01 = -2.0 * u3 + 3.0 * u2;
+    const h11 = u3 - u2;
+    vals[i] = h00 * y0 + h10 * t0 + h01 * y1 + h11 * t1;
+  }
+  return vals;
+}
+
+/**
+ * Selective method=save flat-top declipper.
+ * Detects flat runs at local extrema whose Hermite overshoot exceeds the
+ * strength-scaled threshold (14..6 mapped to 2.1%..0.9% of peak), staying
+ * bit-transparent on clean sine (including low-frequency or half-sample shifted),
+ * clean noise, and clean speech.
+ */
+function selectiveDeclip(audio, sr, threshold, ctx = {}) {
+  const n = audio.length;
+  if (n < 16) return { audio, count: 0, samples: 0 };
+  const peak = maxAbs(audio);
+  if (peak < 1e-4) return { audio, count: 0, samples: 0 };
+
+  const clipEps = Math.max(2e-5, 5e-5 * peak);
+  const maxRun = Math.max(16, Math.round(0.02 * sr));
+  // Strength 0 (14) -> 2.1% overshoot; strength 0.8 (7.6) -> 1.14%; strength 1.0 (6) -> 0.9%.
+  const minOvFrac = threshold * 0.0015;
+  const levelFloor = 0.5 * peak;
+
+  const clips = [];
+  let i = 1;
+  while (i < n - 2) {
+    if ((i & 0xffff) === 0) checkAbort(ctx);
+    const v = audio[i];
+    if (Math.abs(v) < levelFloor) {
+      i++;
+      continue;
+    }
+    if (Math.abs(audio[i + 1] - v) > clipEps) {
+      i++;
+      continue;
+    }
+    // Expand flat plateau.
+    let j = i + 1;
+    while (j < n - 1 && Math.abs(audio[j] - v) <= clipEps) {
+      j++;
+    }
+    const runLen = j - i;
+    const isPos = v > 0;
+    const nearFull = Math.abs(v) >= 0.999;
+    // Require >= 3 consecutive identical/flat samples, or >= 2 at full-scale ceiling.
+    if ((runLen >= 3 || (nearFull && runLen >= 2)) && runLen <= maxRun && i >= 2 && j < n - 1) {
+      const isExtremum = isPos
+        ? (audio[i - 1] < v - clipEps && audio[j] < v - clipEps)
+        : (audio[i - 1] > v + clipEps && audio[j] > v + clipEps);
+      if (isExtremum) {
+        const pred = evalHermite(audio, i, j);
+        let maxOv = 0.0;
+        let finiteOk = true;
+        for (let k = 0; k < runLen; k++) {
+          const pv = pred[k];
+          if (!Number.isFinite(pv)) {
+            finiteOk = false;
+            break;
+          }
+          const ov = isPos ? (pv - audio[i + k]) : (audio[i + k] - pv);
+          if (ov > maxOv) maxOv = ov;
+        }
+        if (finiteOk && maxOv / peak >= minOvFrac) {
+          clips.push({ s: i, e: j, isPos, pred });
+        }
+      }
+    }
+    i = j;
+  }
+
+  if (clips.length === 0) return { audio, count: 0, samples: 0 };
+
+  const out = new Float32Array(audio);
+  let samples = 0;
+  for (let cIdx = 0; cIdx < clips.length; cIdx++) {
+    const { s, e, isPos, pred } = clips[cIdx];
+    const cap = Math.max(2.0 * peak, 2.5);
+    for (let k = 0; k < e - s; k++) {
+      let val = pred[k];
+      // Guard: keep reconstructed sample in the clipped direction beyond the flat top.
+      if (isPos) {
+        if (val < audio[s + k]) val = audio[s + k];
+        if (val > cap) val = cap;
+      } else {
+        if (val > audio[s + k]) val = audio[s + k];
+        if (val < -cap) val = -cap;
+      }
+      out[s + k] = val;
+    }
+    samples += e - s;
+  }
+  return { audio: out, count: clips.length, samples };
+}
+
+export function repairTrack(track, cfg, ctx = {}) {
+  const c = normalizeConfig(cfg);
+  const doDeclip = Boolean(c.declip);
+  const doHpf = c.hpfHz > 0;
+  if (!doDeclip && !doHpf) {
+    return {
+      audio: track.audio,
+      log: `repair: ${track.name} — skipped`,
+      metrics: { clicksRepaired: 0, clipsRepaired: 0, hpfHz: 0 },
+    };
+  }
+
+  let audio = track.audio;
+  let clicksRepaired = 0;
+  let clickSamples = 0;
+  let clipsRepaired = 0;
+  let clipSamples = 0;
+  const parts = [];
+
+  if (doDeclip) {
+    const declickThr = repairDeclickThreshold(c);
+    const declipThr = repairDeclipThreshold(c);
+    const dc = selectiveDeclick(audio, c.sr, declickThr, ctx);
+    audio = dc.audio;
+    clicksRepaired = dc.count;
+    clickSamples = dc.samples;
+    parts.push(`adeclick(thr=${declickThr.toFixed(1)}, method=save, ${clicksRepaired} clicks)`);
+
+    const cl = selectiveDeclip(audio, c.sr, declipThr, ctx);
+    audio = cl.audio;
+    clipsRepaired = cl.count;
+    clipSamples = cl.samples;
+    parts.push(`adeclip(thr=${declipThr.toFixed(1)}, method=save, ${clipsRepaired} clips)`);
+  }
+
+  if (doHpf) {
+    checkAbort(ctx);
+    const sos = butterworthSos(2, c.hpfHz, 'highpass', c.sr);
+    audio = sosfilt(sos, audio);
+    parts.push(`highpass(f=${c.hpfHz}, poles=2)`);
+  }
+
+  return {
+    audio,
+    log: `repair: ${track.name} — applied ${parts.join(', ')}`,
+    metrics: {
+      clicksRepaired,
+      clickSamples,
+      clipsRepaired,
+      clipSamples,
+      hpfHz: doHpf ? c.hpfHz : 0,
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 3. LF de-thump / handling-noise gate (dethump.py)
+// ---------------------------------------------------------------------------
+
+const DT_BLOCK_S = 0.01;
+const DT_LF_LO = 50.0;
+const DT_LF_HI = 160.0;
+const DT_MEDIAN_S = 0.3;
+const DT_FAR_GAP_S = 0.10;
+const DT_FAR_WIN_S = 0.15;
+const DT_DECAY_RATIO = 0.5;
+const DT_FAR_FLOOR_MULT = 8.0;
+const DT_AUDIBLE_FLOOR_MULT = 2.0;
+const DT_DILATE = 2;
+const DT_ATTACK_BLOCKS = 0.5;
+const DT_RELEASE_BLOCKS = 6.0;
+
+function farMean(x, gap, w) {
+  const n = x.length;
+  const cs = new Float64Array(n + 1);
+  for (let i = 0; i < n; i++) {
+    cs[i + 1] = cs[i] + x[i];
+  }
+  const out = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const f0 = Math.min(n, i + 1 + gap);
+    const f1 = Math.min(n, i + 1 + gap + w);
+    const span = f1 - f0;
+    out[i] = span > 0 ? (cs[f1] - cs[f0]) / span : Infinity;
+  }
+  return out;
+}
+
+export function dethumpTrack(track, cfg, ctx = {}) {
+  const c = normalizeConfig(cfg);
+  const sr = c.sr;
+  const depth = dethumpDepthDb(c);
+  const hop = Math.floor(DT_BLOCK_S * sr);
+  if (depth <= 0.0 || hop < 1 || track.audio.length < hop * 8) {
+    return {
+      audio: track.audio,
+      log: `dethump: ${track.name} — skipped`,
+      metrics: { duckedBlocks: 0, depthDb: depth },
+    };
+  }
+  checkAbort(ctx);
+
+  const hi = Math.min(DT_LF_HI, sr * 0.5 * 0.98);
+  const sos = butterworthSos(4, [DT_LF_LO, hi], 'bandpass', sr);
+  const lfBand = sosfiltfilt(sos, track.audio);
+  const lfRms = blockRms(lfBand, hop);
+  const fullRms = blockRms(track.audio, hop);
+  const nBlocks = lfRms.length;
+  if (nBlocks < 4) {
+    return {
+      audio: track.audio,
+      log: `dethump: ${track.name} — too short`,
+      metrics: { duckedBlocks: 0, depthDb: depth },
+    };
+  }
+
+  const hiRms = new Float64Array(nBlocks);
+  for (let i = 0; i < nBlocks; i++) {
+    const diff = fullRms[i] * fullRms[i] - lfRms[i] * lfRms[i];
+    hiRms[i] = Math.sqrt(diff > 0.0 ? diff : 0.0) + 1e-12;
+  }
+
+  const win = Math.max(3, Math.floor(DT_MEDIAN_S / DT_BLOCK_S));
+  const lfBaseRaw = medianFilter1d(lfRms, win, 'reflect');
+  const noiseFloor = percentile(lfRms, 10.0);
+  const hiFloor = percentile(hiRms, 10.0) + 1e-12;
+  const hiFar = farMean(
+    hiRms,
+    Math.floor(DT_FAR_GAP_S / DT_BLOCK_S),
+    Math.max(2, Math.floor(DT_FAR_WIN_S / DT_BLOCK_S)),
+  );
+
+  const margin = dbToLin(dethumpMarginDb(c));
+  const mask = new Uint8Array(nBlocks);
+  let anyThump = false;
+  for (let i = 0; i < nBlocks; i++) {
+    const lfSpike = lfRms[i] / (lfBaseRaw[i] + 1e-12) >= margin;
+    const audible = lfRms[i] > DT_AUDIBLE_FLOOR_MULT * noiseFloor;
+    const hfDecayed = hiFar[i] <= DT_DECAY_RATIO * hiRms[i] && hiFar[i] <= hiFloor * DT_FAR_FLOOR_MULT;
+    if (lfSpike && audible && hfDecayed) {
+      mask[i] = 1;
+      anyThump = true;
+    }
+  }
+  if (!anyThump) {
+    return {
+      audio: track.audio,
+      log: `dethump: ${track.name} — none detected`,
+      metrics: { duckedBlocks: 0, depthDb: depth },
+    };
+  }
+
+  const dilated = binaryDilation1d(mask, DT_DILATE);
+  const duckLin = dbToLin(-depth);
+  const gains = new Float32Array(nBlocks);
+  let duckedBlocks = 0;
+  for (let i = 0; i < nBlocks; i++) {
+    if (dilated[i]) {
+      gains[i] = duckLin;
+      duckedBlocks++;
+    } else {
+      gains[i] = 1.0;
+    }
+  }
+  const smoothed = smoothGain(gains, DT_ATTACK_BLOCKS, DT_RELEASE_BLOCKS);
+  const env = gainToSamples(smoothed, hop, track.audio.length);
+  const out = new Float32Array(track.audio.length);
+  for (let i = 0; i < out.length; i++) {
+    out[i] = track.audio[i] - lfBand[i] * (1.0 - env[i]);
+  }
+  return {
+    audio: out,
+    log: `dethump: ${track.name} — ducked ${duckedBlocks} block(s) of LF thump by ${depth.toFixed(0)} dB`,
+    metrics: { duckedBlocks, depthDb: depth },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 4. De-hum / mains harmonic notching (dehum.py)
+// ---------------------------------------------------------------------------
+
+const DH_NOTCH_Q = 30.0;
+const DH_NPERSEG = 1 << 15; // 32768
+const DH_MAINS = [50.0, 60.0];
+const DH_MAINS_TOL_HZ = 3.0;
+const DH_MAX_HARMONIC_HZ = 1500.0;
+const DH_PROBE_WINDOWS = 8;
+const DH_PROBE_WINDOW_S = 8.0;
+
+function psdProbe(audio, sr) {
+  const win = Math.floor(DH_PROBE_WINDOW_S * sr);
+  if (audio.length <= win * DH_PROBE_WINDOWS) {
+    const out = new Float64Array(audio.length);
+    for (let i = 0; i < audio.length; i++) out[i] = audio[i];
+    return out;
+  }
+  const out = new Float64Array(win * DH_PROBE_WINDOWS);
+  const maxStart = audio.length - win;
+  for (let w = 0; w < DH_PROBE_WINDOWS; w++) {
+    const start = Math.floor((w * maxStart) / (DH_PROBE_WINDOWS - 1));
+    const dst = w * win;
+    for (let i = 0; i < win; i++) {
+      out[dst + i] = audio[start + i];
+    }
+  }
+  return out;
+}
+
+function welchPsd(x, sr, nperseg) {
+  const step = nperseg >> 1; // 50% overlap (matches scipy.signal.welch default)
+  const win = hannWindow(nperseg);
+  let sumW2 = 0.0;
+  for (let i = 0; i < nperseg; i++) sumW2 += win[i] * win[i];
+
+  const nBins = (nperseg >> 1) + 1;
+  const psd = new Float64Array(nBins);
+  const seg = new Float64Array(nperseg);
+  let nSegs = 0;
+
+  for (let start = 0; start + nperseg <= x.length; start += step) {
+    // Constant detrend (subtract segment mean), matching scipy.signal.welch default.
+    let mean = 0.0;
+    for (let i = 0; i < nperseg; i++) mean += x[start + i];
+    mean /= nperseg;
+    for (let i = 0; i < nperseg; i++) seg[i] = (x[start + i] - mean) * win[i];
+    const { re, im } = rfft(seg, nperseg);
+    for (let k = 0; k < nBins; k++) {
+      psd[k] += re[k] * re[k] + im[k] * im[k];
+    }
+    nSegs++;
+  }
+
+  const freqs = new Float64Array(nBins);
+  const df = sr / nperseg;
+  const norm = nSegs > 0 ? 1.0 / (nSegs * sr * sumW2) : 1.0;
+  for (let k = 0; k < nBins; k++) {
+    freqs[k] = k * df;
+    const scale = (k > 0 && k < nBins - 1) ? 2.0 : 1.0;
+    psd[k] *= norm * scale;
+  }
+  return { freqs, psd };
+}
+
+function localFloorDb(pDb, idx, half = 16) {
+  const lo = Math.max(0, idx - half);
+  const hi = Math.min(pDb.length, idx + half + 1);
+  const leftEnd = Math.max(lo, idx - 1);
+  const rightStart = idx + 2;
+  const buf = [];
+  for (let k = lo; k < leftEnd; k++) buf.push(pDb[k]);
+  for (let k = rightStart; k < hi; k++) buf.push(pDb[k]);
+  if (buf.length === 0) return pDb[idx];
+  buf.sort((a, b) => a - b);
+  const mid = buf.length >> 1;
+  return (buf.length & 1) ? buf[mid] : 0.5 * (buf[mid - 1] + buf[mid]);
+}
+
+function detectMains(freqs, pDb, marginDb) {
+  let bestProm = -Infinity;
+  let bestPk = -1;
+  for (let m = 0; m < DH_MAINS.length; m++) {
+    const nominal = DH_MAINS[m];
+    let localMax = -Infinity;
+    let pk = -1;
+    for (let k = 0; k < freqs.length; k++) {
+      const f = freqs[k];
+      if (f < nominal - DH_MAINS_TOL_HZ) continue;
+      if (f > nominal + DH_MAINS_TOL_HZ) break;
+      if (pDb[k] > localMax) {
+        localMax = pDb[k];
+        pk = k;
+      }
+    }
+    if (pk >= 0) {
+      const prom = pDb[pk] - localFloorDb(pDb, pk);
+      if (prom > bestProm) {
+        bestProm = prom;
+        bestPk = pk;
+      }
+    }
+  }
+  if (bestPk < 0 || bestProm < marginDb) return null;
+  if (bestPk > 0 && bestPk < freqs.length - 1) {
+    const left = pDb[bestPk - 1];
+    const center = pDb[bestPk];
+    const right = pDb[bestPk + 1];
+    const denom = left - 2.0 * center + right;
+    let delta = Math.abs(denom) > 1e-12 ? 0.5 * (left - right) / denom : 0.0;
+    if (delta > 0.5) delta = 0.5;
+    else if (delta < -0.5) delta = -0.5;
+    return freqs[bestPk] + delta * (freqs[bestPk + 1] - freqs[bestPk]);
+  }
+  return freqs[bestPk];
+}
+
+function findHumHarmonics(freqs, pDb, f0, sr, maxH, marginDb) {
+  const nyq = sr * 0.5;
+  const df = freqs.length > 1 ? freqs[1] - freqs[0] : 1.0;
+  const out = [];
+  for (let k = 1; k <= maxH; k++) {
+    const fc = k * f0;
+    if (fc > DH_MAX_HARMONIC_HZ || fc >= nyq * 0.95) break;
+    const idx = Math.max(0, Math.min(freqs.length - 1, Math.round(fc / df)));
+    if (k === 1 || pDb[idx] - localFloorDb(pDb, idx) >= marginDb) {
+      out.push(fc);
+    }
+  }
+  return out;
+}
+
+export function dehumTrack(track, cfg, ctx = {}) {
+  const c = normalizeConfig(cfg);
+  const sr = c.sr;
+  const maxH = dehumMaxHarmonics(c);
+  if (maxH < 1 || track.audio.length < DH_NPERSEG) {
+    return {
+      audio: track.audio,
+      log: `dehum: ${track.name} — skipped`,
+      metrics: { f0: null, harmonics: [] },
+    };
+  }
+  checkAbort(ctx);
+
+  const margin = dehumMarginDb(c);
+  const probe = psdProbe(track.audio, sr);
+  const { freqs, psd } = welchPsd(probe, sr, DH_NPERSEG);
+  const pDb = new Float64Array(psd.length);
+  for (let k = 0; k < psd.length; k++) {
+    pDb[k] = 10.0 * Math.log10(psd[k] + 1e-20);
+  }
+
+  const f0 = detectMains(freqs, pDb, margin);
+  if (f0 === null) {
+    return {
+      audio: track.audio,
+      log: `dehum: ${track.name} — no mains hum detected`,
+      metrics: { f0: null, harmonics: [] },
+    };
+  }
+  const humFreqs = findHumHarmonics(freqs, pDb, f0, sr, maxH, margin);
+  if (humFreqs.length === 0) {
+    return {
+      audio: track.audio,
+      log: `dehum: ${track.name} — no protruding harmonics`,
+      metrics: { f0, harmonics: [] },
+    };
+  }
+
+  checkAbort(ctx);
+  const sos = humFreqs.map((fc) => rbjNotch(fc, DH_NOTCH_Q, sr));
+  const out = sosfiltfilt(sos, track.audio);
+  return {
+    audio: out,
+    log: `dehum: ${track.name} — ${f0.toFixed(1)} Hz mains, notched ${humFreqs.length} harmonic(s) up to ${humFreqs[humFreqs.length - 1].toFixed(1)} Hz`,
+    metrics: { f0, harmonics: humFreqs },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 5. Inter-track alignment & polarity correction (align.py)
+// ---------------------------------------------------------------------------
+
+const AL_COARSE_SR = 8000;
+
+function gccPhat(a, b) {
+  const maxLag = Math.min(a.length, b.length) - 1;
+  if (maxLag < 1) return { lag: 0, sign: 1.0, z: 0.0 };
+
+  const n = a.length + b.length;
+  const nfft = 1 << Math.ceil(Math.log2(n));
+  const aPad = new Float64Array(nfft);
+  const bPad = new Float64Array(nfft);
+  for (let i = 0; i < a.length; i++) aPad[i] = a[i];
+  for (let i = 0; i < b.length; i++) bPad[i] = b[i];
+
+  const fa = rfft(aPad, nfft);
+  const fb = rfft(bPad, nfft);
+  const nBins = fa.re.length;
+  const rRe = new Float64Array(nBins);
+  const rIm = new Float64Array(nBins);
+  for (let k = 0; k < nBins; k++) {
+    const ar = fa.re[k], ai = fa.im[k];
+    const br = fb.re[k], bi = fb.im[k];
+    const rr = ar * br + ai * bi;
+    const ri = ai * br - ar * bi;
+    const mag = Math.hypot(rr, ri) + 1e-12;
+    rRe[k] = rr / mag;
+    rIm[k] = ri / mag;
+  }
+
+  const cc = irfft(rRe, rIm, nfft);
+  const total = 2 * maxLag + 1;
+  let sum = 0.0;
+  let sumSq = 0.0;
+  let peakAbs = -1.0;
+  let peakVal = 0.0;
+  let peakLag = 0;
+
+  for (let lag = -maxLag; lag <= maxLag; lag++) {
+    const val = cc[lag < 0 ? nfft + lag : lag];
+    const av = Math.abs(val);
+    sum += av;
+    sumSq += av * av;
+    if (av > peakAbs) {
+      peakAbs = av;
+      peakVal = val;
+      peakLag = lag;
+    }
+  }
+  const mean = sum / total;
+  const variance = Math.max(0.0, sumSq / total - mean * mean);
+  const std = Math.sqrt(variance);
+  const z = (peakAbs - mean) / (std + 1e-12);
+  // irfft(A * conj(B)) peaks at -d when b lags a by d samples; negate so +lag = b delayed.
+  return {
+    lag: -peakLag,
+    sign: peakVal >= 0.0 ? 1.0 : -1.0,
+    z,
+  };
+}
+
+function refineLag(ref, x, coarseLag, sr, radius) {
+  const win = Math.min(10 * sr, ref.length >> 1);
+  if (win < Math.floor(sr / 10)) return { lag: coarseLag, r: 0.0 };
+
+  const hop = sr;
+  const nPos = Math.max(1, Math.floor((ref.length - win) / hop));
+  // Prefix sum of squared reference samples for O(N) window-energy search.
+  const cs = new Float64Array(ref.length + 1);
+  for (let i = 0; i < ref.length; i++) {
+    const v = ref[i];
+    cs[i + 1] = cs[i] + v * v;
+  }
+  let bestPos = 0;
+  let bestE = -1.0;
+  for (let p = 0; p < nPos; p++) {
+    const s = p * hop;
+    const e = cs[s + win] - cs[s];
+    if (e > bestE) {
+      bestE = e;
+      bestPos = p;
+    }
+  }
+  const start = bestPos * hop;
+  const minWin = Math.floor(sr / 10);
+  let bestLag = coarseLag;
+  let bestR = 0.0;
+  let bestAbsR = 0.0;
+  for (let lag = coarseLag - radius; lag <= coarseLag + radius; lag++) {
+    const oLo = Math.max(0, -lag - start);
+    const oHi = Math.min(win, x.length - start - lag);
+    const oLen = oHi - oLo;
+    if (oLen < minWin) continue;
+    const aBase = start + oLo;
+    const bBase = start + lag + oLo;
+    let dot = 0.0;
+    let aSq = 0.0;
+    let bSq = 0.0;
+    for (let i = 0; i < oLen; i++) {
+      const av = ref[aBase + i];
+      const bv = x[bBase + i];
+      dot += av * bv;
+      aSq += av * av;
+      bSq += bv * bv;
+    }
+    const r = dot / ((Math.sqrt(aSq) + 1e-12) * (Math.sqrt(bSq) + 1e-12));
+    const ar = Math.abs(r);
+    if (ar > bestAbsR) {
+      bestAbsR = ar;
+      bestR = r;
+      bestLag = lag;
+    }
+  }
+  return { lag: bestLag, r: bestR };
+}
+
+function applyOffset(audio, lag) {
+  if (lag > 0) {
+    if (lag >= audio.length) return new Float32Array(0);
+    return audio.slice(lag);
+  }
+  if (lag < 0) {
+    const pad = -lag;
+    const out = new Float32Array(pad + audio.length);
+    out.set(audio, pad);
+    return out;
+  }
+  return audio;
+}
+
+export function alignSession(session, cfg, ctx = {}) {
+  const c = normalizeConfig(cfg);
+  const tracks = session.tracks || [];
+  if (tracks.length < 2) {
+    return {
+      tracks,
+      log: 'align: fewer than 2 tracks — skipped',
+      metrics: { offsets: [] },
+    };
+  }
+  checkAbort(ctx);
+
+  const sr = session.sr || c.sr;
+  const q = Math.max(1, Math.round(sr / AL_COARSE_SR));
+  const coarseSr = Math.max(1, Math.round(sr / q));
+  const windowSamples = Math.floor(c.alignWindowS * sr);
+
+  const ref = tracks[0];
+  const refWin = ref.audio.subarray(0, Math.min(windowSamples, ref.audio.length));
+  const refCoarse = q > 1 ? resampleAudio(refWin, sr, coarseSr) : refWin;
+  // Use actual ratio in case resampling rounds length by 1 sample.
+  const coarseScale = refCoarse.length > 0 ? refWin.length / refCoarse.length : q;
+
+  const newTracks = [ref];
+  const offsets = [];
+  const logs = [];
+
+  for (let t = 1; t < tracks.length; t++) {
+    checkAbort(ctx);
+    const tr = tracks[t];
+    const xWin = tr.audio.subarray(0, Math.min(windowSamples, tr.audio.length));
+    const xCoarse = q > 1 ? resampleAudio(xWin, sr, coarseSr) : xWin;
+    const { lag: coarseLag, z } = gccPhat(refCoarse, xCoarse);
+
+    if (z < c.alignMinConfidence) {
+      logs.push(`${tr.name}: no confident offset (z=${z.toFixed(1)})`);
+      offsets.push({ name: tr.name, lagSamples: 0, offsetMs: 0, z, r: 0, flipped: false, applied: false });
+      newTracks.push(tr);
+      continue;
+    }
+
+    const estLag = Math.round(coarseLag * coarseScale);
+    const { lag, r } = refineLag(refWin, tr.audio, estLag, sr, 2 * q + 8);
+    if (Math.abs(r) < 0.08) {
+      logs.push(`${tr.name}: peak z=${z.toFixed(1)} unconfirmed (r=${r >= 0 ? '+' : ''}${r.toFixed(2)})`);
+      offsets.push({ name: tr.name, lagSamples: 0, offsetMs: 0, z, r, flipped: false, applied: false });
+      newTracks.push(tr);
+      continue;
+    }
+
+    let shifted = applyOffset(tr.audio, lag);
+    let flipped = false;
+    if (r < -0.05) {
+      const neg = new Float32Array(shifted.length);
+      for (let i = 0; i < shifted.length; i++) neg[i] = -shifted[i];
+      shifted = neg;
+      flipped = true;
+    }
+    const offsetMs = (1000.0 * lag) / sr;
+    logs.push(`${tr.name}: ${offsetMs >= 0 ? '+' : ''}${offsetMs.toFixed(1)} ms (z=${z.toFixed(1)}, r=${r >= 0 ? '+' : ''}${r.toFixed(2)})${flipped ? ' [polarity flipped]' : ''}`);
+    offsets.push({ name: tr.name, lagSamples: lag, offsetMs, z, r, flipped, applied: true });
+    newTracks.push({ name: tr.name, audio: shifted });
+  }
+
+  let maxLen = 0;
+  for (let t = 0; t < newTracks.length; t++) {
+    if (newTracks[t].audio.length > maxLen) maxLen = newTracks[t].audio.length;
+  }
+  const padded = newTracks.map((tr) => {
+    if (tr.audio.length >= maxLen) return tr;
+    const buf = new Float32Array(maxLen);
+    buf.set(tr.audio);
+    return { name: tr.name, audio: buf };
+  });
+
+  return {
+    tracks: padded,
+    log: `align: ${logs.join('; ')}`,
+    metrics: { offsets },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 6. Plosive ("p-pop") ducking (plosives.py)
+// ---------------------------------------------------------------------------
+
+const PL_NFFT = 1024;
+const PL_HOP = 256;
+const PL_CHUNK_S = 60.0;
+const PL_MAX_DUCK = Math.pow(10.0, -12.0 / 20.0);
+const PL_SPEECH_FRAC = 0.02;
+
+function globalLfMedian(audio, c, sr, ctx = {}) {
+  const step = Math.floor(PL_CHUNK_S * sr);
+  const lfChunks = [];
+  const totChunks = [];
+  let totalFrames = 0;
+
+  for (let start = 0; start < audio.length; start += step) {
+    checkAbort(ctx);
+    const end = Math.min(audio.length, start + step);
+    if (end - start < PL_NFFT) continue;
+    const seg = audio.subarray(start, end);
+    const { re, im, nBins, nFrames, freqs } = stft(seg, { nfft: PL_NFFT, hop: PL_HOP, sr });
+
+    let lfEnd = 0;
+    while (lfEnd < nBins && freqs[lfEnd] <= c.plosiveMaxHz) lfEnd++;
+    if (lfEnd === 0) continue;
+
+    const lfE = new Float64Array(nFrames);
+    const totE = new Float64Array(nFrames);
+    for (let t = 0; t < nFrames; t++) {
+      const base = t * nBins;
+      let lf = 0.0;
+      let tot = 0.0;
+      for (let b = 0; b < lfEnd; b++) {
+        const rr = re[base + b];
+        const ii = im[base + b];
+        const e = rr * rr + ii * ii;
+        lf += e;
+        tot += e;
+      }
+      for (let b = lfEnd; b < nBins; b++) {
+        const rr = re[base + b];
+        const ii = im[base + b];
+        tot += rr * rr + ii * ii;
+      }
+      lfE[t] = lf;
+      totE[t] = tot;
+    }
+    lfChunks.push(lfE);
+    totChunks.push(totE);
+    totalFrames += nFrames;
+  }
+
+  if (totalFrames === 0) return null;
+  const lfAll = new Float64Array(totalFrames);
+  const totAll = new Float64Array(totalFrames);
+  let pos = 0;
+  for (let i = 0; i < lfChunks.length; i++) {
+    lfAll.set(lfChunks[i], pos);
+    totAll.set(totChunks[i], pos);
+    pos += lfChunks[i].length;
+  }
+  const thresh = PL_SPEECH_FRAC * percentile(totAll, 90.0);
+  const speechLf = [];
+  for (let i = 0; i < totalFrames; i++) {
+    if (totAll[i] > thresh) speechLf.push(lfAll[i]);
+  }
+  const refArr = speechLf.length > 0 ? speechLf : lfAll;
+  return percentile(refArr, 50.0) + 1e-20;
+}
+
+function deplosiveChunk(chunk, c, sr, med) {
+  if (chunk.length < PL_NFFT * 4) return { out: chunk, count: 0 };
+  const { re, im, nBins, nFrames, freqs } = stft(chunk, { nfft: PL_NFFT, hop: PL_HOP, sr });
+
+  let lfEnd = 0;
+  while (lfEnd < nBins && freqs[lfEnd] <= c.plosiveMaxHz) lfEnd++;
+  if (lfEnd === 0) return { out: chunk, count: 0 };
+
+  const burstMult = plosiveBurstMult(c);
+  const dominance = plosiveDominance(c);
+  const target = plosiveTargetMult(c) * med;
+  const burstThresh = burstMult * med;
+
+  const gain = new Float64Array(nFrames);
+  let count = 0;
+  for (let t = 0; t < nFrames; t++) {
+    const base = t * nBins;
+    let lf = 0.0;
+    let tot = 0.0;
+    for (let b = 0; b < lfEnd; b++) {
+      const rr = re[base + b];
+      const ii = im[base + b];
+      const e = rr * rr + ii * ii;
+      lf += e;
+      tot += e;
+    }
+    for (let b = lfEnd; b < nBins; b++) {
+      const rr = re[base + b];
+      const ii = im[base + b];
+      tot += rr * rr + ii * ii;
+    }
+    if (lf > burstThresh && lf / (tot + 1e-20) > dominance) {
+      gain[t] = Math.max(Math.sqrt(target / lf), PL_MAX_DUCK);
+      count++;
+    } else {
+      gain[t] = 1.0;
+    }
+  }
+  if (count === 0) return { out: chunk, count: 0 };
+
+  // Feather ±1 frame with identity padding at chunk boundaries.
+  for (let t = 0; t < nFrames; t++) {
+    const gPrev = t > 0 ? gain[t - 1] : 1.0;
+    const gCurr = gain[t];
+    const gNext = t + 1 < nFrames ? gain[t + 1] : 1.0;
+    const g = Math.min(gPrev, gCurr, gNext);
+    if (g < 1.0) {
+      const base = t * nBins;
+      for (let b = 0; b < lfEnd; b++) {
+        re[base + b] *= g;
+        im[base + b] *= g;
+      }
+    }
+  }
+
+  const out = istft(re, im, nBins, nFrames, { nfft: PL_NFFT, hop: PL_HOP, length: chunk.length });
+  return { out, count };
+}
+
+export function deplosiveTrack(track, cfg, ctx = {}) {
+  const c = normalizeConfig(cfg);
+  const sr = c.sr;
+  const med = globalLfMedian(track.audio, c, sr, ctx);
+  if (med === null) {
+    return {
+      audio: track.audio,
+      log: `plosives: ${track.name} — too short`,
+      metrics: { duckedFrames: 0 },
+    };
+  }
+  let nBurst = 0;
+  const audio = processChunked(
+    track.audio,
+    sr,
+    (chunk) => {
+      const { out, count } = deplosiveChunk(chunk, c, sr, med);
+      nBurst += count;
+      return out;
+    },
+    {
+      chunkS: PL_CHUNK_S,
+      overlapS: 1.0,
+      onProgress: chunkProgressFn(ctx),
+      checkAbort: ctx.checkAbort,
+    },
+  );
+  return {
+    audio,
+    log: nBurst > 0
+      ? `plosives: ${track.name} — ducked ${nBurst} frame(s)`
+      : `plosives: ${track.name} — none detected`,
+    metrics: { duckedFrames: nBurst },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 7. Local 48 kHz Denoise: Gerkmann-Hendriks (2012) SPP + Ephraim-Malah MMSE-LSA
+// ---------------------------------------------------------------------------
+
+const DN_NFFT = 1024;
+const DN_HOP = 256;
+const DN_CHUNK_S = 60.0;
+const DN_ALPHA_DD = 0.98;
+const DN_XI_H1 = Math.pow(10.0, 15.0 / 10.0); // 15 dB optimal fixed SNR (Gerkmann-Hendriks 2012)
+// Time constants scaled from the paper's 16 ms frame step to 48 kHz / 256 hop (5.33 ms):
+// 0.8^(1/3) ~= 0.928, 0.9^(1/3) ~= 0.965.
+const DN_ALPHA_PSD = 0.928;
+const DN_ALPHA_P = 0.965;
+const DN_XI_MIN = Math.pow(10.0, -25.0 / 10.0); // -25 dB power floor for a-priori SNR
+const DN_MAX_SPP = 0.99; // stagnation prevention trigger
+const DN_STAG_STEP = 1.015; // gentle multiplicative cap (~+1.8 dB/s) so clean harmonics aren't eaten
+const DN_SILENCE_PEAK = 1e-7;
+
+/**
+ * Exponential integral E1(x) = int_x^inf (e^-t / t) dt for x > 0.
+ * Abramowitz & Stegun 5.1.53 (x <= 1) and 5.1.56 (x > 1), max error < 2e-7.
+ */
+function expIntE1(x) {
+  if (x <= 1e-12) x = 1e-12;
+  if (x <= 1.0) {
+    return -Math.log(x)
+      - 0.57721566
+      + x * (0.99999193
+        + x * (-0.24991055
+          + x * (0.05519968
+            + x * (-0.00976004 + x * 0.00107857))));
+  }
+  if (x > 30.0) return 0.0;
+  const num = (((x + 8.5733287401) * x + 18.0590169730) * x + 8.6347608925) * x + 0.2677737343;
+  const den = (((x + 9.5733223454) * x + 25.6329561486) * x + 21.0996530827) * x + 3.9584969228;
+  return (num / den) / (x * Math.exp(x));
+}
+
+function initNoisePsd(re, im, nBins, nFrames) {
+  const psd = new Float64Array(nBins);
+  const initWin = Math.min(5, nFrames);
+  // Scan up to the first ~2 s (<= 375 frames) to find the quietest 5-frame block
+  // so speech starting immediately at t=0 doesn't inflate the initial noise estimate.
+  const searchLimit = Math.min(nFrames, 375);
+  let bestStart = 0;
+  if (searchLimit > initWin) {
+    const frameE = new Float64Array(searchLimit);
+    for (let t = 0; t < searchLimit; t++) {
+      const base = t * nBins;
+      let e = 0.0;
+      for (let k = 0; k < nBins; k++) {
+        const rr = re[base + k];
+        const ii = im[base + k];
+        e += rr * rr + ii * ii;
+      }
+      frameE[t] = e;
+    }
+    let bestE = Infinity;
+    for (let t = 0; t + initWin <= searchLimit; t++) {
+      let s = 0.0;
+      for (let j = 0; j < initWin; j++) s += frameE[t + j];
+      if (s < bestE) {
+        bestE = s;
+        bestStart = t;
+      }
+    }
+  }
+  const invW = 1.0 / Math.max(1, initWin);
+  for (let t = bestStart; t < bestStart + initWin; t++) {
+    const base = t * nBins;
+    for (let k = 0; k < nBins; k++) {
+      const rr = re[base + k];
+      const ii = im[base + k];
+      psd[k] += rr * rr + ii * ii;
+    }
+  }
+  for (let k = 0; k < nBins; k++) {
+    psd[k] = Math.max(psd[k] * invW, 1e-20);
+  }
+  return psd;
+}
+
+function denoiseChunk(chunk, sr, minGain, dryMix, ctx = {}) {
+  if (chunk.length < DN_NFFT || maxAbs(chunk) <= DN_SILENCE_PEAK) {
+    return chunk;
+  }
+  const { re, im, nBins, nFrames } = stft(chunk, { nfft: DN_NFFT, hop: DN_HOP, sr });
+  const noisePsd = initNoisePsd(re, im, nBins, nFrames);
+  const pSmooth = new Float64Array(nBins);
+  const prevGain = new Float64Array(nBins);
+  const prevPost = new Float64Array(nBins);
+  for (let k = 0; k < nBins; k++) {
+    prevGain[k] = 1.0;
+    prevPost[k] = 1.0;
+  }
+
+  const xiFactor = DN_XI_H1 / (1.0 + DN_XI_H1);
+  const xiPlus1 = 1.0 + DN_XI_H1;
+  const wetMix = 1.0 - dryMix;
+
+  for (let t = 0; t < nFrames; t++) {
+    if ((t & 127) === 0) checkAbort(ctx);
+    const base = t * nBins;
+    for (let k = 0; k < nBins; k++) {
+      const rr = re[base + k];
+      const ii = im[base + k];
+      const y2 = rr * rr + ii * ii;
+
+      // 1. Gerkmann-Hendriks (2012) unbiased MMSE SPP noise PSD tracker.
+      const nPsd = noisePsd[k];
+      const gammaRaw = y2 / nPsd;
+      const arg = gammaRaw * xiFactor;
+      let pH1;
+      if (arg > 700.0) {
+        pH1 = 1.0;
+      } else {
+        pH1 = 1.0 / (1.0 + xiPlus1 * Math.exp(-arg));
+      }
+      // Stagnation prevention: avoid locking SPP at 1.0 when noise rises permanently,
+      // but cap the upward step multiplicatively so high-SNR sustained vowels aren't absorbed.
+      const ps = DN_ALPHA_P * pSmooth[k] + (1.0 - DN_ALPHA_P) * pH1;
+      pSmooth[k] = ps;
+      let estNoise;
+      if (ps > DN_MAX_SPP && pH1 > DN_MAX_SPP) {
+        const rawEst = (1.0 - DN_MAX_SPP) * y2 + DN_MAX_SPP * nPsd;
+        const capEst = nPsd * DN_STAG_STEP;
+        estNoise = rawEst < capEst ? rawEst : capEst;
+      } else {
+        estNoise = (1.0 - pH1) * y2 + pH1 * nPsd;
+      }
+      const nextPsd = Math.max(DN_ALPHA_PSD * nPsd + (1.0 - DN_ALPHA_PSD) * estNoise, 1e-20);
+      noisePsd[k] = nextPsd;
+
+      // 2. Ephraim-Malah (1985) MMSE-LSA gain with decision-directed a-priori SNR.
+      const postSnr = Math.min(y2 / nextPsd, 1e6);
+      const excess = postSnr > 1.0 ? postSnr - 1.0 : 0.0;
+      let xi;
+      if (t === 0) {
+        xi = DN_ALPHA_DD + (1.0 - DN_ALPHA_DD) * excess;
+      } else {
+        const pg = prevGain[k];
+        xi = DN_ALPHA_DD * (pg * pg * prevPost[k]) + (1.0 - DN_ALPHA_DD) * excess;
+      }
+      if (xi < DN_XI_MIN) xi = DN_XI_MIN;
+
+      const xRatio = xi / (1.0 + xi);
+      // Floor postSnr inside E1(nu) at 1.0 so very low-energy noise bins don't blow up G_LSA.
+      const nu = xRatio * (postSnr > 1.0 ? postSnr : 1.0);
+      let g = xRatio * Math.exp(0.5 * expIntE1(nu));
+      if (!Number.isFinite(g) || g > 1.0) g = 1.0;
+      else if (g < minGain) g = minGain;
+
+      prevGain[k] = g;
+      prevPost[k] = postSnr;
+
+      re[base + k] = rr * g;
+      im[base + k] = ii * g;
+    }
+  }
+
+  const wet = istft(re, im, nBins, nFrames, { nfft: DN_NFFT, hop: DN_HOP, length: chunk.length });
+  const out = new Float32Array(chunk.length);
+  for (let i = 0; i < chunk.length; i++) {
+    out[i] = wetMix * wet[i] + dryMix * chunk[i];
+  }
+  return out;
+}
+
+export function denoiseTrack(track, cfg, ctx = {}) {
+  const c = normalizeConfig(cfg);
+  const atten = dfAttenLimDb(c);
+  if (!Number.isFinite(c.denoiseDryDb)) {
+    throw new Error('denoiseDryDb must be finite');
+  }
+  const dryMix = dbToLin(Math.min(0.0, c.denoiseDryDb));
+  if (atten <= 0.0 || dryMix >= 1.0) {
+    return {
+      audio: track.audio,
+      log: `denoise: ${track.name} — identity (atten=${atten.toFixed(1)} dB, dry=${c.denoiseDryDb} dB)`,
+      metrics: { attenDb: 0.0, energyChangeDb: 0.0 },
+    };
+  }
+  const minGain = dbToLin(-atten);
+  const audio = processChunked(
+    track.audio,
+    c.sr,
+    (chunk) => denoiseChunk(chunk, c.sr, minGain, dryMix, ctx),
+    {
+      chunkS: DN_CHUNK_S,
+      overlapS: 1.0,
+      onProgress: chunkProgressFn(ctx),
+      checkAbort: ctx.checkAbort,
+    },
+  );
+  const before = meanEnergy(track.audio) + 1e-20;
+  const after = meanEnergy(audio) + 1e-20;
+  const changeDb = 10.0 * Math.log10(after / before);
+  return {
+    audio,
+    log: `denoise: ${track.name} — MMSE-SPP/LSA, atten=${atten.toFixed(0)} dB, dry=${c.denoiseDryDb} dB, ${changeDb >= 0 ? '+' : ''}${changeDb.toFixed(1)} dB energy change`,
+    metrics: { attenDb: atten, dryDb: c.denoiseDryDb, energyChangeDb: changeDb, engine: 'spectral' },
+  };
+}
+
+export async function denoiseTrackNeural(track, cfg, ctx = {}) {
+  const c = normalizeConfig(cfg);
+  const atten = dfAttenLimDb(c);
+  if (!Number.isFinite(c.denoiseDryDb)) {
+    throw new Error('denoiseDryDb must be finite');
+  }
+  const dryMix = dbToLin(Math.min(0.0, c.denoiseDryDb));
+  if (atten <= 0.0 || dryMix >= 1.0) {
+    return {
+      audio: track.audio,
+      log: `denoise: ${track.name} — identity (atten=${atten.toFixed(1)} dB, dry=${c.denoiseDryDb} dB)`,
+      metrics: { attenDb: 0.0, energyChangeDb: 0.0, engine: 'neural' },
+    };
+  }
+  checkAbort(ctx);
+  try {
+    const audio = await denoiseDeepFilterNet3(track.audio, {
+      sr: c.sr,
+      attenLimDb: atten,
+      dryDb: c.denoiseDryDb,
+      onProgress: ctx.onProgress,
+      onStatus: ctx.onStatus,
+      checkAbort: ctx.checkAbort,
+    });
+    const before = meanEnergy(track.audio) + 1e-20;
+    const after = meanEnergy(audio) + 1e-20;
+    const changeDb = 10.0 * Math.log10(after / before);
+    return {
+      audio,
+      log: `denoise: ${track.name} — DeepFilterNet3 (neural WASM), atten=${atten.toFixed(0)} dB, dry=${c.denoiseDryDb} dB, ${changeDb >= 0 ? '+' : ''}${changeDb.toFixed(1)} dB energy change`,
+      metrics: { attenDb: atten, dryDb: c.denoiseDryDb, energyChangeDb: changeDb, engine: 'neural', fallback: false },
+    };
+  } catch (err) {
+    if (err && typeof err === 'object' && err.__podcareAbort) {
+      throw err;
+    }
+    const reason = err instanceof Error ? err.message : String(err);
+    ctx.onStatus?.('');
+    const fallbackRes = denoiseTrack(track, c, ctx);
+    return {
+      audio: fallbackRes.audio,
+      log: `${fallbackRes.log} (fallback from DeepFilterNet3: ${reason})`,
+      metrics: { ...fallbackRes.metrics, engine: 'spectral', fallback: true, fallbackReason: reason },
+    };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 8. Dereverberation via single-channel WPE (dereverb.py / nara-wpe)
+// ---------------------------------------------------------------------------
+
+const WPE_NFFT = 1024;
+const WPE_HOP = 256;
+const WPE_SILENCE_PEAK = 1e-7;
+const WPE_MAX_ENERGY_GAIN_DB = 12.0;
+
+/**
+ * Direct complex Gaussian elimination with partial pivoting for K x K system A x = b.
+ * Modifies matRe, matIm, rhsRe, rhsIm in place. Returns false if singular/non-finite.
+ */
+function solveComplexLinear(matRe, matIm, rhsRe, rhsIm, kSize, outRe, outIm) {
+  for (let col = 0; col < kSize; col++) {
+    let pivRow = col;
+    let pivMag2 = 0.0;
+    for (let row = col; row < kSize; row++) {
+      const idx = row * kSize + col;
+      const m2 = matRe[idx] * matRe[idx] + matIm[idx] * matIm[idx];
+      if (m2 > pivMag2) {
+        pivMag2 = m2;
+        pivRow = row;
+      }
+    }
+    if (pivMag2 <= 1e-24 || !Number.isFinite(pivMag2)) return false;
+
+    if (pivRow !== col) {
+      const rA = col * kSize;
+      const rB = pivRow * kSize;
+      for (let c = col; c < kSize; c++) {
+        let tmp = matRe[rA + c]; matRe[rA + c] = matRe[rB + c]; matRe[rB + c] = tmp;
+        tmp = matIm[rA + c]; matIm[rA + c] = matIm[rB + c]; matIm[rB + c] = tmp;
+      }
+      let tmp = rhsRe[col]; rhsRe[col] = rhsRe[pivRow]; rhsRe[pivRow] = tmp;
+      tmp = rhsIm[col]; rhsIm[col] = rhsIm[pivRow]; rhsIm[pivRow] = tmp;
+    }
+
+    const pIdx = col * kSize + col;
+    const pRe = matRe[pIdx];
+    const pIm = matIm[pIdx];
+    const invP = 1.0 / pivMag2;
+
+    for (let row = col + 1; row < kSize; row++) {
+      const aIdx = row * kSize + col;
+      const aRe = matRe[aIdx];
+      const aIm = matIm[aIdx];
+      if (aRe === 0.0 && aIm === 0.0) continue;
+      // factor = a / p = (a * conj(p)) / |p|^2
+      const fRe = (aRe * pRe + aIm * pIm) * invP;
+      const fIm = (aIm * pRe - aRe * pIm) * invP;
+      matRe[aIdx] = 0.0;
+      matIm[aIdx] = 0.0;
+      const rowOff = row * kSize;
+      const colOff = col * kSize;
+      for (let c = col + 1; c < kSize; c++) {
+        const cr = matRe[colOff + c];
+        const ci = matIm[colOff + c];
+        matRe[rowOff + c] -= fRe * cr - fIm * ci;
+        matIm[rowOff + c] -= fRe * ci + fIm * cr;
+      }
+      const rr = rhsRe[col];
+      const ri = rhsIm[col];
+      rhsRe[row] -= fRe * rr - fIm * ri;
+      rhsIm[row] -= fRe * ri + fIm * rr;
+    }
+  }
+
+  // Back substitution.
+  for (let row = kSize - 1; row >= 0; row--) {
+    let sr = rhsRe[row];
+    let si = rhsIm[row];
+    const rowOff = row * kSize;
+    for (let c = row + 1; c < kSize; c++) {
+      const ar = matRe[rowOff + c];
+      const ai = matIm[rowOff + c];
+      const xr = outRe[c];
+      const xi = outIm[c];
+      sr -= ar * xr - ai * xi;
+      si -= ar * xi + ai * xr;
+    }
+    const pr = matRe[rowOff + row];
+    const pi = matIm[rowOff + row];
+    const pm2 = pr * pr + pi * pi;
+    if (pm2 <= 1e-24 || !Number.isFinite(pm2)) return false;
+    const invP = 1.0 / pm2;
+    const xr = (sr * pr + si * pi) * invP;
+    const xi = (si * pr - sr * pi) * invP;
+    if (!Number.isFinite(xr) || !Number.isFinite(xi)) return false;
+    outRe[row] = xr;
+    outIm[row] = xi;
+  }
+  return true;
+}
+
+function wpeChunk(chunk, sr, taps, delay, iterations, ctx = {}) {
+  if (chunk.length < WPE_NFFT || maxAbs(chunk) <= WPE_SILENCE_PEAK) {
+    return { out: chunk, fallback: false };
+  }
+  const { re, im, nBins, nFrames } = stft(chunk, { nfft: WPE_NFFT, hop: WPE_HOP, sr });
+  if (nFrames <= delay + taps) {
+    return { out: chunk, fallback: false };
+  }
+
+  const yRe = new Float64Array(nFrames);
+  const yIm = new Float64Array(nFrames);
+  const xRe = new Float64Array(nFrames);
+  const xIm = new Float64Array(nFrames);
+  const invW = new Float64Array(nFrames);
+  const wjRe = new Float64Array(nFrames);
+  const wjIm = new Float64Array(nFrames);
+
+  const k2 = taps * taps;
+  const rRe = new Float64Array(k2);
+  const rIm = new Float64Array(k2);
+  const pRe = new Float64Array(taps);
+  const pIm = new Float64Array(taps);
+  const gRe = new Float64Array(taps);
+  const gIm = new Float64Array(taps);
+
+  for (let f = 0; f < nBins; f++) {
+    if ((f & 63) === 0) checkAbort(ctx);
+    let maxPower = 0.0;
+    for (let t = 0; t < nFrames; t++) {
+      const idx = t * nBins + f;
+      const yr = re[idx];
+      const yi = im[idx];
+      yRe[t] = yr;
+      yIm[t] = yi;
+      xRe[t] = yr;
+      xIm[t] = yi;
+      const pw = yr * yr + yi * yi;
+      if (pw > maxPower) maxPower = pw;
+    }
+    if (maxPower <= 1e-20) continue;
+
+    let binFailed = false;
+    for (let it = 0; it < iterations; it++) {
+      let iterMaxP = 0.0;
+      for (let t = 0; t < nFrames; t++) {
+        const pw = xRe[t] * xRe[t] + xIm[t] * xIm[t];
+        if (pw > iterMaxP) iterMaxP = pw;
+      }
+      if (iterMaxP <= 1e-20) break;
+      const eps = 1e-10 * iterMaxP;
+      for (let t = 0; t < nFrames; t++) {
+        const pw = xRe[t] * xRe[t] + xIm[t] * xIm[t];
+        invW[t] = 1.0 / (pw > eps ? pw : eps);
+      }
+
+      // Build Hermitian correlation matrix R and cross-correlation vector p.
+      for (let j = 0; j < taps; j++) {
+        const offJ = delay + j;
+        for (let t = offJ; t < nFrames; t++) {
+          const wt = invW[t];
+          const src = t - offJ;
+          wjRe[t] = wt * yRe[src];
+          wjIm[t] = wt * yIm[src];
+        }
+        let pr = 0.0;
+        let pi = 0.0;
+        for (let t = offJ; t < nFrames; t++) {
+          const ar = wjRe[t];
+          const ai = wjIm[t];
+          const br = yRe[t];
+          const bi = yIm[t];
+          pr += ar * br + ai * bi;
+          pi += ai * br - ar * bi;
+        }
+        pRe[j] = pr;
+        pIm[j] = pi;
+
+        for (let k = j; k < taps; k++) {
+          const offK = delay + k;
+          let rr = 0.0;
+          let ri = 0.0;
+          for (let t = offK; t < nFrames; t++) {
+            const ar = wjRe[t];
+            const ai = wjIm[t];
+            const src = t - offK;
+            const br = yRe[src];
+            const bi = yIm[src];
+            rr += ar * br + ai * bi;
+            ri += ai * br - ar * bi;
+          }
+          const jk = j * taps + k;
+          rRe[jk] = rr;
+          rIm[jk] = ri;
+          if (k !== j) {
+            const kj = k * taps + j;
+            rRe[kj] = rr;
+            rIm[kj] = -ri;
+          }
+        }
+      }
+
+      // Diagonal loading proportional to mean diagonal energy stabilizes rank-deficient bins.
+      let trace = 0.0;
+      for (let j = 0; j < taps; j++) trace += rRe[j * taps + j];
+      if (trace <= 1e-20 || !Number.isFinite(trace)) {
+        binFailed = true;
+        break;
+      }
+      const load = 1e-6 * (trace / taps);
+      for (let j = 0; j < taps; j++) {
+        const d = j * taps + j;
+        rRe[d] += load;
+        rIm[d] = 0.0;
+      }
+
+      if (!solveComplexLinear(rRe, rIm, pRe, pIm, taps, gRe, gIm)) {
+        binFailed = true;
+        break;
+      }
+
+      // X[t] = Y[t] - sum_k conj(g[k]) * Y[t - delay - k]
+      for (let t = 0; t < nFrames; t++) {
+        let xr = yRe[t];
+        let xi = yIm[t];
+        const maxK = t - delay;
+        if (maxK >= 0) {
+          const kLim = maxK + 1 < taps ? maxK + 1 : taps;
+          for (let k = 0; k < kLim; k++) {
+            const src = maxK - k;
+            const gr = gRe[k];
+            const gi = gIm[k];
+            const yr = yRe[src];
+            const yi = yIm[src];
+            xr -= gr * yr + gi * yi;
+            xi -= gr * yi - gi * yr;
+          }
+        }
+        if (!Number.isFinite(xr) || !Number.isFinite(xi)) {
+          binFailed = true;
+          break;
+        }
+        xRe[t] = xr;
+        xIm[t] = xi;
+      }
+      if (binFailed) break;
+    }
+
+    if (!binFailed) {
+      for (let t = 0; t < nFrames; t++) {
+        const idx = t * nBins + f;
+        re[idx] = xRe[t];
+        im[idx] = xIm[t];
+      }
+    }
+  }
+
+  const out = istft(re, im, nBins, nFrames, { nfft: WPE_NFFT, hop: WPE_HOP, length: chunk.length });
+  for (let i = 0; i < out.length; i++) {
+    if (!Number.isFinite(out[i])) {
+      return { out: chunk, fallback: true };
+    }
+  }
+  const before = meanEnergy(chunk) + 1e-20;
+  const after = meanEnergy(out) + 1e-20;
+  const gainDb = 10.0 * Math.log10(after / before);
+  if (gainDb > WPE_MAX_ENERGY_GAIN_DB) {
+    return { out: chunk, fallback: true };
+  }
+  return { out, fallback: false };
+}
+
+export function dereverbTrack(track, cfg, ctx = {}) {
+  const c = normalizeConfig(cfg);
+  if (c.s <= 0.0) {
+    return {
+      audio: track.audio,
+      log: `dereverb: ${track.name} — skipped (strength=0)`,
+      metrics: { taps: 0, iterations: 0, energyChangeDb: 0.0, fallbackChunks: 0 },
+    };
+  }
+  if (c.wpeDelay < 1) {
+    throw new Error('wpeDelay must be at least 1 frame');
+  }
+  const taps = wpeTaps(c);
+  const iterations = wpeIterations(c);
+  let fallbackChunks = 0;
+
+  const audio = processChunked(
+    track.audio,
+    c.sr,
+    (chunk) => {
+      const { out, fallback } = wpeChunk(chunk, c.sr, taps, c.wpeDelay, iterations, ctx);
+      if (fallback) fallbackChunks++;
+      return out;
+    },
+    {
+      chunkS: c.dereverbChunkS,
+      overlapS: 1.0,
+      onProgress: chunkProgressFn(ctx),
+      checkAbort: ctx.checkAbort,
+    },
+  );
+  const before = meanEnergy(track.audio) + 1e-20;
+  const after = meanEnergy(audio) + 1e-20;
+  const changeDb = 10.0 * Math.log10(after / before);
+  const fbNote = fallbackChunks > 0 ? `, ${fallbackChunks} fallback chunk(s)` : '';
+  return {
+    audio,
+    log: `dereverb: ${track.name} — WPE(taps=${taps}, delay=${c.wpeDelay}, it=${iterations}), ${changeDb >= 0 ? '+' : ''}${changeDb.toFixed(1)} dB energy change${fbNote}`,
+    metrics: { taps, iterations, delay: c.wpeDelay, energyChangeDb: changeDb, fallbackChunks },
+  };
+}

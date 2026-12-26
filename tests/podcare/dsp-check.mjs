@@ -1,0 +1,1531 @@
+// Podcare browser DSP verification suite (Node.js, zero network).
+// Tests core.js, stages-restore.js, stages-polish.js, master-codec.js, and pipeline.js.
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { performance } from 'node:perf_hooks';
+
+import * as core from '../../product/podcare/dsp/core.js';
+import * as restore from '../../product/podcare/dsp/stages-restore.js';
+import * as polish from '../../product/podcare/dsp/stages-polish.js';
+import * as masterCodec from '../../product/podcare/dsp/master-codec.js';
+import * as pipeline from '../../product/podcare/dsp/pipeline.js';
+
+const SR = 48000;
+const EPS = 1e-9;
+
+function makeRng(seed = 123456789) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6D2B79F5) >>> 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function gauss(rng) {
+  const u1 = Math.max(1e-12, rng());
+  const u2 = rng();
+  return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+}
+
+function rms(arr, start = 0, end = arr.length) {
+  let sum = 0;
+  const n = Math.max(0, end - start);
+  if (n === 0) return 0;
+  for (let i = start; i < end; i++) sum += arr[i] * arr[i];
+  return Math.sqrt(sum / n);
+}
+
+function meanSq(arr, start = 0, end = arr.length) {
+  let sum = 0;
+  const n = Math.max(0, end - start);
+  if (n === 0) return 0;
+  for (let i = start; i < end; i++) sum += arr[i] * arr[i];
+  return sum / n;
+}
+
+function dbRatio(num, den) {
+  return 10 * Math.log10((num + 1e-24) / (den + 1e-24));
+}
+
+function dbAmp(num, den) {
+  return 20 * Math.log10((num + 1e-12) / (den + 1e-12));
+}
+
+function maxAbs(arr, start = 0, end = arr.length) {
+  let m = 0;
+  for (let i = start; i < end; i++) {
+    const a = Math.abs(arr[i]);
+    if (a > m) m = a;
+  }
+  return m;
+}
+
+function allFinite(arr) {
+  for (let i = 0; i < arr.length; i++) {
+    if (!Number.isFinite(arr[i])) return false;
+  }
+  return true;
+}
+
+function sine(n, freq, amp = 0.5, sr = SR, phase = 0) {
+  const out = new Float32Array(n);
+  const w = (2 * Math.PI * freq) / sr;
+  for (let i = 0; i < n; i++) out[i] = amp * Math.sin(w * i + phase);
+  return out;
+}
+
+function voicedHarmonic(n, f0 = 140, amp = 0.25, sr = SR, harmonics = 12, rolloff = 1.0) {
+  const out = new Float32Array(n);
+  for (let h = 1; h <= harmonics; h++) {
+    const f = f0 * h;
+    if (f >= sr * 0.45) break;
+    const g = 1 / Math.pow(h, rolloff);
+    const w = (2 * Math.PI * f) / sr;
+    const ph = h * 0.7;
+    for (let i = 0; i < n; i++) out[i] += g * Math.sin(w * i + ph);
+  }
+  const r = rms(out) || 1;
+  const scale = amp / r;
+  for (let i = 0; i < n; i++) out[i] *= scale;
+  return out;
+}
+
+function bandEnergy(arr, sr, loHz, hiHz) {
+  const sos = core.butterworthSos(4, [loHz, hiHz], 'bandpass', sr);
+  const y = core.sosfiltfilt(sos, arr);
+  return meanSq(y);
+}
+
+function makeWavBytes16(samples, sr) {
+  const n = samples.length;
+  const buf = new ArrayBuffer(44 + n * 2);
+  const view = new DataView(buf);
+  const writeStr = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + n * 2, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sr, true);
+  view.setUint32(28, sr * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  view.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) {
+    const s = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(44 + i * 2, Math.round(s * 32767), true);
+  }
+  return buf;
+}
+
+function parseWav(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const str = (off, len) => String.fromCharCode(...bytes.subarray(off, off + len));
+  assert.equal(str(0, 4), 'RIFF', 'WAV RIFF magic');
+  assert.equal(str(8, 4), 'WAVE', 'WAV WAVE magic');
+  let off = 12;
+  let fmt = null;
+  let data = null;
+  while (off + 8 <= bytes.byteLength) {
+    const id = str(off, 4);
+    const size = view.getUint32(off + 4, true);
+    const body = off + 8;
+    if (id === 'fmt ') {
+      fmt = {
+        audioFormat: view.getUint16(body, true),
+        channels: view.getUint16(body + 2, true),
+        sampleRate: view.getUint32(body + 4, true),
+        byteRate: view.getUint32(body + 8, true),
+        blockAlign: view.getUint16(body + 12, true),
+        bitsPerSample: view.getUint16(body + 14, true),
+      };
+    } else if (id === 'data') {
+      data = new DataView(bytes.buffer, bytes.byteOffset + body, size);
+    }
+    off = body + size + (size & 1);
+  }
+  assert.ok(fmt && data, 'WAV must contain fmt and data chunks');
+  const bytesPerSample = fmt.bitsPerSample / 8;
+  const count = Math.floor(data.byteLength / (bytesPerSample * fmt.channels));
+  const out = new Float32Array(count);
+  for (let i = 0; i < count; i++) {
+    const p = i * bytesPerSample * fmt.channels;
+    if (fmt.audioFormat === 3 && fmt.bitsPerSample === 32) {
+      out[i] = data.getFloat32(p, true);
+    } else if (fmt.audioFormat === 1 && fmt.bitsPerSample === 16) {
+      out[i] = data.getInt16(p, true) / 32768;
+    } else if (fmt.audioFormat === 1 && fmt.bitsPerSample === 24) {
+      let v = data.getUint8(p) | (data.getUint8(p + 1) << 8) | (data.getUint8(p + 2) << 16);
+      if (v & 0x800000) v |= ~0xFFFFFF;
+      out[i] = v / 8388608;
+    } else {
+      assert.fail(`Unsupported WAV format ${fmt.audioFormat}/${fmt.bitsPerSample}`);
+    }
+  }
+  return { fmt, samples: out };
+}
+
+function crc8Flac(data, start, end) {
+  let crc = 0;
+  for (let i = start; i < end; i++) {
+    crc ^= data[i];
+    for (let b = 0; b < 8; b++) {
+      crc = (crc & 0x80) ? ((crc << 1) ^ 0x07) & 0xFF : (crc << 1) & 0xFF;
+    }
+  }
+  return crc;
+}
+
+function crc16Flac(data, start, end) {
+  let crc = 0;
+  for (let i = start; i < end; i++) {
+    crc ^= data[i] << 8;
+    for (let b = 0; b < 8; b++) {
+      crc = (crc & 0x8000) ? ((crc << 1) ^ 0x8005) & 0xFFFF : (crc << 1) & 0xFFFF;
+    }
+  }
+  return crc;
+}
+
+class BitReader {
+  constructor(bytes, start = 0) {
+    this.bytes = bytes;
+    this.bytePos = start;
+    this.bitPos = 0;
+  }
+  readBits(n) {
+    let val = 0;
+    for (let i = 0; i < n; i++) {
+      const bit = (this.bytes[this.bytePos] >> (7 - this.bitPos)) & 1;
+      val = val * 2 + bit;
+      this.bitPos++;
+      if (this.bitPos === 8) {
+        this.bitPos = 0;
+        this.bytePos++;
+      }
+    }
+    return val;
+  }
+  readSigned(n) {
+    const u = this.readBits(n);
+    const sign = 1 << (n - 1);
+    return (u & sign) ? u - (1 << n) : u;
+  }
+  readUnaryZeroCount() {
+    let c = 0;
+    while (this.readBits(1) === 0) c++;
+    return c;
+  }
+  alignByte() {
+    if (this.bitPos !== 0) {
+      this.bitPos = 0;
+      this.bytePos++;
+    }
+  }
+  readUtf8Number() {
+    const first = this.readBits(8);
+    if ((first & 0x80) === 0) return first;
+    let extra = 0;
+    let mask = 0x40;
+    while (first & mask) { extra++; mask >>= 1; }
+    let val = first & ((1 << (6 - extra)) - 1);
+    for (let i = 0; i < extra; i++) {
+      const cont = this.readBits(8);
+      assert.equal(cont & 0xC0, 0x80, 'FLAC UTF-8 continuation byte');
+      val = val * 64 + (cont & 0x3F);
+    }
+    return val;
+  }
+}
+
+function decodeAndVerifyFlac(bytes) {
+  assert.equal(String.fromCharCode(...bytes.subarray(0, 4)), 'fLaC', 'FLAC magic header');
+  let off = 4;
+  let streamInfo = null;
+  let lastBlock = false;
+  while (!lastBlock) {
+    const hdr = bytes[off];
+    lastBlock = (hdr & 0x80) !== 0;
+    const type = hdr & 0x7F;
+    const len = (bytes[off + 1] << 16) | (bytes[off + 2] << 8) | bytes[off + 3];
+    const body = bytes.subarray(off + 4, off + 4 + len);
+    if (type === 0) {
+      assert.equal(len, 34, 'STREAMINFO length must be 34');
+      const minBlock = (body[0] << 8) | body[1];
+      const maxBlock = (body[2] << 8) | body[3];
+      const sr = (body[10] << 12) | (body[11] << 4) | (body[12] >> 4);
+      const channels = ((body[12] >> 1) & 0x07) + 1;
+      const bps = (((body[12] & 0x01) << 4) | (body[13] >> 4)) + 1;
+      const totalSamples = ((body[13] & 0x0F) * 4294967296) +
+        (body[14] * 16777216) + (body[15] * 65536) + (body[16] * 256) + body[17];
+      const md5 = Buffer.from(body.subarray(18, 34)).toString('hex');
+      streamInfo = { minBlock, maxBlock, sr, channels, bps, totalSamples, md5 };
+    }
+    off += 4 + len;
+  }
+  assert.ok(streamInfo, 'FLAC must include STREAMINFO');
+  assert.equal(streamInfo.channels, 1, 'FLAC mono channel count');
+  assert.equal(streamInfo.bps, 16, 'FLAC 16-bit depth');
+
+  const decoded = [];
+  const br = new BitReader(bytes, off);
+  const fixedCoeffs = [
+    [],
+    [1],
+    [2, -1],
+    [3, -3, 1],
+    [4, -6, 4, -1],
+  ];
+
+  while (br.bytePos < bytes.length) {
+    const frameStart = br.bytePos;
+    const sync = br.readBits(14);
+    assert.equal(sync, 0x3FFE, `FLAC frame sync at byte ${frameStart}`);
+    const reserved = br.readBits(1);
+    assert.equal(reserved, 0, 'FLAC reserved bit');
+    const blockingStrategy = br.readBits(1);
+    const bsCode = br.readBits(4);
+    const srCode = br.readBits(4);
+    const chAssign = br.readBits(4);
+    assert.equal(chAssign, 0, 'FLAC mono channel assignment');
+    const ssCode = br.readBits(3);
+    assert.equal(br.readBits(1), 0, 'FLAC header reserved zero bit');
+    br.readUtf8Number();
+
+    let blockSize = 0;
+    if (bsCode === 1) blockSize = 192;
+    else if (bsCode >= 2 && bsCode <= 5) blockSize = 576 << (bsCode - 2);
+    else if (bsCode === 6) blockSize = br.readBits(8) + 1;
+    else if (bsCode === 7) blockSize = br.readBits(16) + 1;
+    else if (bsCode >= 8) blockSize = 256 << (bsCode - 8);
+    else assert.fail(`Unsupported FLAC block size code ${bsCode}`);
+
+    if (srCode === 12) br.readBits(8);
+    else if (srCode === 13 || srCode === 14) br.readBits(16);
+    if (ssCode === 0) { /* from streaminfo */ }
+
+    const hdrEnd = br.bytePos;
+    const expectedCrc8 = crc8Flac(bytes, frameStart, hdrEnd);
+    const actualCrc8 = br.readBits(8);
+    assert.equal(actualCrc8, expectedCrc8, `FLAC header CRC-8 at byte ${frameStart}`);
+
+    // Subframe
+    assert.equal(br.readBits(1), 0, 'FLAC subframe zero padding bit');
+    const sfType = br.readBits(6);
+    let wasted = br.readBits(1);
+    if (wasted) {
+      wasted = 1 + br.readUnaryZeroCount();
+    }
+    const bps = streamInfo.bps - wasted;
+    const samples = new Int32Array(blockSize);
+
+    if (sfType === 0) {
+      // CONSTANT
+      const val = br.readSigned(bps);
+      samples.fill(val);
+    } else if (sfType === 1) {
+      // VERBATIM
+      for (let i = 0; i < blockSize; i++) samples[i] = br.readSigned(bps);
+    } else if (sfType >= 8 && sfType <= 12) {
+      // FIXED
+      const order = sfType - 8;
+      for (let i = 0; i < order; i++) samples[i] = br.readSigned(bps);
+      const residualMethod = br.readBits(2);
+      assert.ok(residualMethod === 0 || residualMethod === 1, `FLAC residual method ${residualMethod}`);
+      const paramBits = residualMethod === 0 ? 4 : 5;
+      const escapeParam = residualMethod === 0 ? 15 : 31;
+      const partOrder = br.readBits(4);
+      const nParts = 1 << partOrder;
+      let idx = order;
+      for (let p = 0; p < nParts; p++) {
+        const partCount = (p === 0) ? (blockSize >> partOrder) - order : (blockSize >> partOrder);
+        const rParam = br.readBits(paramBits);
+        if (rParam === escapeParam) {
+          const escBits = br.readBits(5);
+          for (let j = 0; j < partCount; j++) {
+            samples[idx++] = escBits > 0 ? br.readSigned(escBits) : 0;
+          }
+        } else {
+          for (let j = 0; j < partCount; j++) {
+            const q = br.readUnaryZeroCount();
+            const r = rParam > 0 ? br.readBits(rParam) : 0;
+            const u = (q << rParam) | r;
+            const residual = (u & 1) ? -((u >> 1) + 1) : (u >> 1);
+            samples[idx++] = residual;
+          }
+        }
+      }
+      const c = fixedCoeffs[order];
+      for (let i = order; i < blockSize; i++) {
+        let pred = 0;
+        for (let k = 0; k < order; k++) pred += c[k] * samples[i - 1 - k];
+        samples[i] += pred;
+      }
+    } else {
+      assert.fail(`Unexpected FLAC subframe type ${sfType}`);
+    }
+
+    if (wasted > 0) {
+      for (let i = 0; i < blockSize; i++) samples[i] <<= wasted;
+    }
+
+    br.alignByte();
+    const frameEnd = br.bytePos;
+    const expectedCrc16 = crc16Flac(bytes, frameStart, frameEnd);
+    const actualCrc16 = br.readBits(16);
+    assert.equal(actualCrc16, expectedCrc16, `FLAC frame CRC-16 at byte ${frameStart}`);
+
+    for (let i = 0; i < blockSize; i++) decoded.push(samples[i]);
+    void blockingStrategy;
+  }
+
+  assert.equal(decoded.length, streamInfo.totalSamples, 'FLAC decoded sample count matches STREAMINFO');
+  const pcmBuf = Buffer.alloc(decoded.length * 2);
+  for (let i = 0; i < decoded.length; i++) {
+    pcmBuf.writeInt16LE(Math.max(-32768, Math.min(32767, decoded[i])), i * 2);
+  }
+  const actualMd5 = createHash('md5').update(pcmBuf).digest('hex');
+  assert.equal(actualMd5, streamInfo.md5, 'FLAC STREAMINFO MD5 matches decoded LE16 PCM');
+  return { streamInfo, pcm: Int16Array.from(decoded) };
+}
+
+let passed = 0;
+const failures = [];
+
+function check(name, fn) {
+  const t0 = performance.now();
+  try {
+    fn();
+    const ms = (performance.now() - t0).toFixed(1);
+    console.log(`PASS  ${name} (${ms} ms)`);
+    passed++;
+  } catch (err) {
+    console.error(`FAIL  ${name}: ${err.message}`);
+    failures.push({ name, error: err });
+  }
+}
+
+async function checkAsync(name, fn) {
+  const t0 = performance.now();
+  try {
+    await fn();
+    const ms = (performance.now() - t0).toFixed(1);
+    console.log(`PASS  ${name} (${ms} ms)`);
+    passed++;
+  } catch (err) {
+    console.error(`FAIL  ${name}: ${err.message}`);
+    failures.push({ name, error: err });
+  }
+}
+
+function approx(actual, expected, tol, label = '') {
+  assert.ok(
+    Math.abs(actual - expected) <= tol,
+    `${label ? label + ': ' : ''}expected ${expected} ± ${tol}, got ${actual}`,
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 1. core.js
+// ---------------------------------------------------------------------------
+
+check('core: DEFAULT_STAGE_ORDER and normalizeConfig', () => {
+  const expected = [
+    'dropouts', 'repair', 'dethump', 'dehum', 'align', 'plosives', 'denoise', 'dereverb',
+    'tonebalance', 'declick', 'deess', 'resonance', 'clarity', 'gate', 'breath',
+    'mixdown', 'tighten', 'leveler', 'master',
+  ];
+  assert.deepEqual(core.DEFAULT_STAGE_ORDER, expected);
+  const c0 = core.normalizeConfig({ strength: -0.5 });
+  assert.equal(c0.s, 0);
+  const c1 = core.normalizeConfig({ strength: 1.5 });
+  assert.equal(c1.s, 1);
+  const cd = core.normalizeConfig({});
+  assert.equal(cd.sr, 48000);
+  assert.equal(cd.outSr, 44100);
+  assert.equal(cd.strength, 0.8);
+  assert.equal(cd.s, 0.8);
+  assert.equal(cd.denoiseDryDb, -15);
+  assert.equal(cd.lufs, -16);
+  assert.equal(cd.truePeakDb, -1.5);
+});
+
+check('core: strength helpers match config.py exactly', () => {
+  const c0 = core.normalizeConfig({ strength: 0 });
+  const c8 = core.normalizeConfig({ strength: 0.8 });
+  const c1 = core.normalizeConfig({ strength: 1 });
+
+  approx(core.lerp(10, 20, 0.25), 12.5, EPS, 'lerp');
+  approx(core.dbToLin(0), 1, 1e-12, 'dbToLin(0)');
+  approx(core.dbToLin(-20), 0.1, 1e-12, 'dbToLin(-20)');
+  approx(core.linToDb(1), 0, 1e-12, 'linToDb(1)');
+  approx(core.linToDb(0.1), -20, 1e-9, 'linToDb(0.1)');
+
+  assert.equal(core.dehumMaxHarmonics(c0), 0);
+  assert.equal(core.dehumMaxHarmonics(c8), 10);
+  assert.equal(core.dehumMaxHarmonics(c1), 12);
+
+  approx(core.dehumMarginDb(c0), 20, 1e-9);
+  approx(core.dehumMarginDb(c8), 8.8, 1e-9);
+  approx(core.dehumMarginDb(c1), 6, 1e-9);
+
+  approx(core.repairDeclickThreshold(c0), 12, 1e-9);
+  approx(core.repairDeclickThreshold(c8), 7.2, 1e-9);
+  approx(core.repairDeclickThreshold(c1), 6, 1e-9);
+
+  approx(core.repairDeclipThreshold(c0), 14, 1e-9);
+  approx(core.repairDeclipThreshold(c8), 7.6, 1e-9);
+  approx(core.repairDeclipThreshold(c1), 6, 1e-9);
+
+  approx(core.dfAttenLimDb(c0), 0, 1e-9);
+  approx(core.dfAttenLimDb(c8), 48, 1e-9);
+  approx(core.dfAttenLimDb(c1), 60, 1e-9);
+
+  approx(core.eqCorrection(c0), 0, 1e-9);
+  approx(core.eqCorrection(c8), 0.8 / 3, 1e-9);
+  approx(core.eqCorrection(c1), 1 / 3, 1e-9);
+
+  approx(core.declickCrest(c0), 40, 1e-9);
+  approx(core.declickCrest(c1), 8, 1e-9);
+
+  assert.equal(core.wpeTaps(c0), 6);
+  assert.equal(core.wpeTaps(c1), 10);
+  assert.equal(core.wpeIterations(c0), 1);
+  assert.equal(core.wpeIterations(c8), 2);
+  assert.equal(core.wpeIterations(c1), 2);
+
+  approx(core.dropoutMaxGapMs(c0), 0, 1e-9);
+  approx(core.dropoutMaxGapMs(c8), 40, 1e-9);
+  approx(core.dropoutMaxGapMs(c1), 50, 1e-9);
+
+  approx(core.dethumpMarginDb(c0), 18, 1e-9);
+  approx(core.dethumpMarginDb(c1), 6, 1e-9);
+  approx(core.dethumpDepthDb(c0), 0, 1e-9);
+  approx(core.dethumpDepthDb(c1), 12, 1e-9);
+
+  approx(core.clarityAmountDb(c0), 0, 1e-9);
+  approx(core.clarityAmountDb(c1), 3, 1e-9);
+
+  approx(core.resonanceMarginDb(c0), 18, 1e-9);
+  approx(core.resonanceMarginDb(c1), 6, 1e-9);
+  approx(core.resonanceMaxCutDb(c0), 0, 1e-9);
+  approx(core.resonanceMaxCutDb(c1), 10, 1e-9);
+
+  approx(core.effExciterAmount(c0), 0, 1e-9);
+  approx(core.effExciterAmount(c8), 0.8, 1e-9);
+  approx(core.effExciterAmount(c1), 1.0, 1e-9);
+  approx(core.effExciterAmount(core.normalizeConfig({ exciterAmount: 0.35 })), 0.35, 1e-9);
+
+  approx(core.plosiveBurstMult(c0), 24, 1e-9);
+  approx(core.plosiveBurstMult(c1), 4, 1e-9);
+  approx(core.plosiveDominance(c0), 0.8, 1e-9);
+  approx(core.plosiveDominance(c1), 0.4, 1e-9);
+  approx(core.plosiveTargetMult(c0), 8, 1e-9);
+  approx(core.plosiveTargetMult(c1), 3, 1e-9);
+
+  approx(core.deessRatio(c0), 0.9, 1e-9);
+  approx(core.deessRatio(c1), 0.3, 1e-9);
+  approx(core.deessMaxDb(c0), 0, 1e-9);
+  approx(core.deessMaxDb(c1), 14, 1e-9);
+
+  approx(core.gateDepthDb(c0), 0, 1e-9);
+  approx(core.gateDepthDb(c1), 24, 1e-9);
+  approx(core.breathDepthDb(c0), 0, 1e-9);
+  approx(core.breathDepthDb(c1), 14, 1e-9);
+
+  // Tighten pair + one-sided override rules from config.py
+  approx(core.effMaxPause(c0), 4.0, 1e-9);
+  approx(core.effTargetPause(c0), 1.2, 1e-9);
+  approx(core.effMaxPause(c8), 1.6, 1e-9);
+  approx(core.effTargetPause(c8), 0.56, 1e-9);
+  approx(core.effMaxPause(c1), 1.0, 1e-9);
+  approx(core.effTargetPause(c1), 0.4, 1e-9);
+  const cOnlyMax = core.normalizeConfig({ strength: 0.8, maxPauseS: 0.5 });
+  approx(core.effMaxPause(cOnlyMax), 0.5, 1e-9);
+  approx(core.effTargetPause(cOnlyMax), 0.25, 1e-9, 'one-sided maxPauseS yields targetPause');
+  const cOnlyTarget = core.normalizeConfig({ strength: 0.8, targetPauseS: 1.5 });
+  approx(core.effTargetPause(cOnlyTarget), 1.5, 1e-9);
+  approx(core.effMaxPause(cOnlyTarget), 3.0, 1e-9, 'one-sided targetPauseS yields maxPause');
+
+  approx(core.levelerRangeDb(c0), 0, 1e-9);
+  approx(core.levelerRangeDb(c1), 8, 1e-9);
+  approx(core.compRatio(c0), 1.0, 1e-9);
+  approx(core.compRatio(c1), 3.5, 1e-9);
+  approx(core.compThreshold(c0), 0.30, 1e-9);
+  approx(core.compThreshold(c1), 0.10, 1e-9);
+
+  // stageOverrides precedence
+  const cOv = core.normalizeConfig({ strength: 0.8, stageOverrides: { breath: { depthDb: 4.5 } } });
+  const cOvRes = core.normalizeConfig({ strength: 0.8, stageOverrides: { gate: { depthDb: 9.0 } } });
+  assert.ok(
+    core.breathDepthDb(cOv) === 4.5 || core.gateDepthDb(cOvRes) === 9.0,
+    'stageOverrides finite values should override strength helpers',
+  );
+});
+
+check('core: rfft/irfft exactness', () => {
+  const rng = makeRng(1);
+  const nfft = 1024;
+  const x = new Float64Array(nfft);
+  for (let i = 0; i < nfft; i++) {
+    x[i] = Math.sin((2 * Math.PI * 17 * i) / nfft) + 0.3 * gauss(rng);
+  }
+  const { re, im } = core.rfft(x, nfft);
+  assert.equal(re.length, nfft / 2 + 1);
+  assert.equal(im.length, nfft / 2 + 1);
+  // DC & Nyquist imaginary must be ~0
+  approx(im[0], 0, 1e-10, 'DC im');
+  approx(im[nfft / 2], 0, 1e-10, 'Nyquist im');
+  // Bin 17 tone energy
+  approx(Math.hypot(re[17], im[17]) / (nfft / 2), 1.0, 0.25, 'tone peak approx');
+  const y = core.irfft(re, im, nfft);
+  let maxErr = 0;
+  for (let i = 0; i < nfft; i++) maxErr = Math.max(maxErr, Math.abs(x[i] - y[i]));
+  assert.ok(maxErr < 1e-10, `rfft/irfft max error ${maxErr}`);
+});
+
+check('core: stft/istft COLA reconstruction < 1e-5', () => {
+  const rng = makeRng(2);
+  const n = 24000;
+  const x = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    x[i] = 0.5 * Math.sin((2 * Math.PI * 440 * i) / SR) + 0.1 * gauss(rng);
+  }
+  const { re, im, nBins, nFrames, freqs } = core.stft(x, { nfft: 1024, hop: 256, sr: SR });
+  assert.equal(nBins, 513);
+  assert.equal(freqs.length, nBins);
+  approx(freqs[nBins - 1], SR / 2, 1e-6);
+  const y = core.istft(re, im, nBins, nFrames, { nfft: 1024, hop: 256, length: n });
+  assert.equal(y.length, n);
+  let maxErr = 0;
+  for (let i = 0; i < n; i++) maxErr = Math.max(maxErr, Math.abs(x[i] - y[i]));
+  assert.ok(maxErr < 1e-5, `STFT/ISTFT max error ${maxErr}`);
+});
+
+check('core: Butterworth 2nd/4th LP/HP/BP and sosfiltfilt zero-phase', () => {
+  const n = 16384;
+  const sLow = sine(n, 200, 0.5);
+  const sMid = sine(n, 1500, 0.5);
+  const sHigh = sine(n, 8000, 0.5);
+
+  for (const order of [2, 4]) {
+    const lp = core.butterworthSos(order, 1000, 'lowpass', SR);
+    const hp = core.butterworthSos(order, 3000, 'highpass', SR);
+    const bp = core.butterworthSos(order, [800, 2500], 'bandpass', SR);
+    assert.equal(bp.length, order, `order ${order} bandpass must return ${order} biquads`);
+
+    const trim = 2000;
+    const lpPass = dbAmp(rms(core.sosfilt(lp, sLow), trim, n - trim), rms(sLow, trim, n - trim));
+    const lpStop = dbAmp(rms(core.sosfilt(lp, sHigh), trim, n - trim), rms(sHigh, trim, n - trim));
+    assert.ok(Math.abs(lpPass) < 0.25, `LP${order} passband ${lpPass.toFixed(2)} dB`);
+    assert.ok(lpStop < (order === 2 ? -30 : -65), `LP${order} stopband ${lpStop.toFixed(2)} dB`);
+
+    const hpPass = dbAmp(rms(core.sosfilt(hp, sHigh), trim, n - trim), rms(sHigh, trim, n - trim));
+    const hpStop = dbAmp(rms(core.sosfilt(hp, sLow), trim, n - trim), rms(sLow, trim, n - trim));
+    assert.ok(Math.abs(hpPass) < 0.25, `HP${order} passband ${hpPass.toFixed(2)} dB`);
+    assert.ok(hpStop < (order === 2 ? -40 : -80), `HP${order} stopband ${hpStop.toFixed(2)} dB`);
+
+    const bpPass = dbAmp(rms(core.sosfilt(bp, sMid), trim, n - trim), rms(sMid, trim, n - trim));
+    const bpStopLo = dbAmp(rms(core.sosfilt(bp, sLow), trim, n - trim), rms(sLow, trim, n - trim));
+    const bpStopHi = dbAmp(rms(core.sosfilt(bp, sHigh), trim, n - trim), rms(sHigh, trim, n - trim));
+    assert.ok(Math.abs(bpPass) < 0.5, `BP${order} passband ${bpPass.toFixed(2)} dB`);
+    assert.ok(bpStopLo < (order === 2 ? -20 : -45), `BP${order} low stop ${bpStopLo.toFixed(2)} dB`);
+    assert.ok(bpStopHi < (order === 2 ? -18 : -38), `BP${order} high stop ${bpStopHi.toFixed(2)} dB`);
+  }
+
+  // Zero-phase check via symmetric Gaussian pulse
+  const pulse = new Float32Array(2048);
+  const center = 1024;
+  for (let i = 0; i < pulse.length; i++) {
+    const d = (i - center) / 25;
+    pulse[i] = Math.exp(-0.5 * d * d);
+  }
+  const lp4 = core.butterworthSos(4, 1500, 'lowpass', SR);
+  const zp = core.sosfiltfilt(lp4, pulse);
+  let peakIdx = 0;
+  for (let i = 1; i < zp.length; i++) if (Math.abs(zp[i]) > Math.abs(zp[peakIdx])) peakIdx = i;
+  assert.equal(peakIdx, center, `sosfiltfilt shifted peak to ${peakIdx}`);
+  let symErr = 0;
+  for (let k = 1; k < 200; k++) {
+    symErr = Math.max(symErr, Math.abs(zp[center + k] - zp[center - k]));
+  }
+  assert.ok(symErr < 1e-5, `sosfiltfilt symmetry error ${symErr}`);
+});
+
+check('core: resampleAudio accuracy and anti-aliasing', () => {
+  const x = sine(48000, 1000, 0.5, 48000);
+  const y44 = core.resampleAudio(x, 48000, 44100);
+  approx(y44.length, 44100, 2, '48k->44.1k length');
+  const ref44 = sine(y44.length, 1000, 0.5, 44100);
+  let errSum = 0;
+  let refSum = 0;
+  for (let i = 2000; i < y44.length - 2000; i++) {
+    const d = y44[i] - ref44[i];
+    errSum += d * d;
+    refSum += ref44[i] * ref44[i];
+  }
+  const snrDb = dbRatio(refSum, errSum);
+  assert.ok(snrDb > 50, `resampler 1 kHz fidelity SNR ${snrDb.toFixed(1)} dB`);
+
+  // Aliasing rejection: 10 kHz tone downsampled 48k -> 8k should be strongly attenuated
+  const hi = sine(24000, 10000, 0.5, 48000);
+  const lo = core.resampleAudio(hi, 48000, 8000);
+  const aliasDb = dbAmp(rms(lo, 400, lo.length - 400), rms(hi, 2400, hi.length - 2400));
+  assert.ok(aliasDb < -40, `resampler anti-aliasing ${aliasDb.toFixed(1)} dB`);
+
+  // Round-trip back to 48k
+  const back = core.resampleAudio(y44, 44100, 48000);
+  approx(back.length, 48000, 2, '44.1k->48k length');
+});
+
+check('core: RBJ filters, decodeWavFallback, computeWaveformPeaks', () => {
+  const s1k = sine(8192, 1000, 0.5);
+  const notch = [core.rbjNotch(1000, 30, SR)];
+  const notched = core.sosfiltfilt(notch, s1k);
+  const notchAtt = dbAmp(rms(notched, 2000, 6000), rms(s1k, 2000, 6000));
+  assert.ok(notchAtt < -30, `rbjNotch attenuation ${notchAtt.toFixed(1)} dB`);
+
+  const pk = [core.rbjPeaking(1000, 1.0, 6.0, SR)];
+  const boosted = core.sosfilt(pk, s1k);
+  approx(dbAmp(rms(boosted, 2000, 6000), rms(s1k, 2000, 6000)), 6.0, 0.3, 'rbjPeaking +6 dB');
+
+  const hi = sine(8192, 10000, 0.5);
+  const sh = [core.rbjShelf(4000, -6.0, SR, true)];
+  const shelved = core.sosfilt(sh, hi);
+  approx(dbAmp(rms(shelved, 2000, 6000), rms(hi, 2000, 6000)), -6.0, 0.5, 'rbjShelf high -6 dB');
+
+  const wavBuf = makeWavBytes16(s1k, 48000);
+  const dec = core.decodeWavFallback(wavBuf);
+  assert.equal(dec.sampleRate, 48000);
+  assert.equal(dec.channels, 1);
+  assert.equal(dec.samples.length, s1k.length);
+  assert.ok(Math.abs(dec.samples[100] - s1k[100]) < 1e-3);
+
+  const peaks = core.computeWaveformPeaks(s1k, 100);
+  assert.equal(peaks.min.length, 100);
+  assert.equal(peaks.max.length, 100);
+  assert.equal(peaks.rms.length, 100);
+  approx(peaks.max[50], 0.5, 0.02);
+  approx(peaks.min[50], -0.5, 0.02);
+});
+
+// ---------------------------------------------------------------------------
+// 2. stages-restore.js (8 stages)
+// ---------------------------------------------------------------------------
+
+check('restore: dropouts fills 20 ms zero hole without altering clean audio', () => {
+  const cfg = core.normalizeConfig({ strength: 0.8 });
+  const clean = voicedHarmonic(SR * 2, 150, 0.25);
+  const cleanRes = restore.restoreDropoutsTrack({ name: 'clean', audio: clean }, cfg);
+  let cleanDiff = 0;
+  for (let i = 0; i < clean.length; i++) cleanDiff = Math.max(cleanDiff, Math.abs(clean[i] - cleanRes.audio[i]));
+  assert.ok(cleanDiff < 1e-6, `dropouts modified clean audio by ${cleanDiff}`);
+
+  const hole = new Float32Array(clean);
+  const hStart = SR;
+  const hLen = Math.round(0.02 * SR); // 20 ms
+  hole.fill(0, hStart, hStart + hLen);
+  const filled = restore.restoreDropoutsTrack({ name: 'hole', audio: hole }, cfg);
+  assert.ok(allFinite(filled.audio), 'dropouts output finite');
+  const holeRmsAfter = rms(filled.audio, hStart, hStart + hLen);
+  const refRms = rms(clean, hStart, hStart + hLen);
+  assert.ok(holeRmsAfter > refRms * 0.4, `dropout hole RMS ${holeRmsAfter.toFixed(4)} vs ref ${refRms.toFixed(4)}`);
+  // Outside hole untouched
+  assert.ok(Math.abs(filled.audio[1000] - clean[1000]) < 1e-6, 'dropouts altered audio far from hole');
+});
+
+check('restore: repair fixes clicks/clipping, bit-transparent on clean, HPF kills 30 Hz', () => {
+  const rng = makeRng(42);
+  const cfgNoHpf = core.normalizeConfig({ strength: 0.8, hpfHz: 0, declip: true });
+  const clean = sine(SR * 2, 440, 0.2);
+  for (let i = 0; i < clean.length; i++) clean[i] += 0.005 * gauss(rng);
+  const cleanOut = restore.repairTrack({ name: 'clean', audio: clean }, cfgNoHpf);
+  let diffSq = 0;
+  let refSq = 0;
+  for (let i = 0; i < clean.length; i++) {
+    const d = cleanOut.audio[i] - clean[i];
+    diffSq += d * d;
+    refSq += clean[i] * clean[i];
+  }
+  const residualDb = dbRatio(diffSq, refSq);
+  assert.ok(residualDb < -90, `repair clean residual ${residualDb.toFixed(1)} dB (expected < -90 dB)`);
+
+  // Impulse click repair
+  const clicked = new Float32Array(clean);
+  const clickIdx = 24000;
+  clicked[clickIdx] = 0.99;
+  const clickOut = restore.repairTrack({ name: 'clicked', audio: clicked }, cfgNoHpf);
+  assert.ok(allFinite(clickOut.audio));
+  assert.ok(Math.abs(clickOut.audio[clickIdx] - clean[clickIdx]) < 0.25,
+    `impulse click not repaired: got ${clickOut.audio[clickIdx]} vs clean ${clean[clickIdx]}`);
+
+  // Clipped sine repair
+  const clipped = sine(SR, 300, 1.35);
+  for (let i = 0; i < clipped.length; i++) clipped[i] = Math.max(-0.99, Math.min(0.99, clipped[i]));
+  const clipOut = restore.repairTrack({ name: 'clipped', audio: clipped }, cfgNoHpf);
+  assert.ok(allFinite(clipOut.audio));
+  // Check difference from clipped input at flat-top peaks
+  let clipMoved = false;
+  for (let i = 1000; i < clipped.length - 1000; i++) {
+    if (Math.abs(clipped[i]) >= 0.985 && Math.abs(clipOut.audio[i] - clipped[i]) > 0.05) {
+      clipMoved = true;
+      break;
+    }
+  }
+  assert.ok(clipMoved, 'repair did not reconstruct clipped sine peaks');
+
+  // HPF attenuates 30 Hz rumble
+  const cfgHpf = core.normalizeConfig({ strength: 0.8, hpfHz: 80, declip: false });
+  const rumble = sine(SR * 2, 30, 0.3);
+  const mid = sine(SR * 2, 1000, 0.3);
+  const mix = new Float32Array(rumble.length);
+  for (let i = 0; i < mix.length; i++) mix[i] = rumble[i] + mid[i];
+  const hpfOut = restore.repairTrack({ name: 'rumble', audio: mix }, cfgHpf);
+  const r30Before = bandEnergy(mix, SR, 20, 45);
+  const r30After = bandEnergy(hpfOut.audio, SR, 20, 45);
+  const r1kBefore = bandEnergy(mix, SR, 800, 1200);
+  const r1kAfter = bandEnergy(hpfOut.audio, SR, 800, 1200);
+  assert.ok(dbRatio(r30After, r30Before) < -12, `HPF 30 Hz attenuation ${dbRatio(r30After, r30Before).toFixed(1)} dB`);
+  assert.ok(Math.abs(dbRatio(r1kAfter, r1kBefore)) < 0.5, 'HPF colored 1 kHz');
+});
+
+check('restore: dethump ducks isolated 90 Hz thump without ducking sustained speech', () => {
+  const cfg = core.normalizeConfig({ strength: 0.9 });
+  const n = SR * 4;
+  const x = new Float32Array(n);
+  // Subtle ambient noise so median is realistic
+  const rng = makeRng(7);
+  for (let i = 0; i < n; i++) x[i] = 0.002 * gauss(rng);
+  // Isolated 90 Hz thump at 1.0s (60 ms half-sine envelope)
+  const thStart = Math.round(1.0 * SR);
+  const thLen = Math.round(0.06 * SR);
+  for (let i = 0; i < thLen; i++) {
+    const env = Math.sin((Math.PI * i) / thLen);
+    x[thStart + i] += 0.6 * env * Math.sin((2 * Math.PI * 90 * i) / SR);
+  }
+  // Sustained voiced speech from 2.2s to 3.4s
+  const spStart = Math.round(2.2 * SR);
+  const spLen = Math.round(1.2 * SR);
+  const speech = voicedHarmonic(spLen, 120, 0.25);
+  for (let i = 0; i < spLen; i++) x[spStart + i] += speech[i];
+
+  const out = restore.dethumpTrack({ name: 'thump', audio: x }, cfg);
+  assert.ok(allFinite(out.audio));
+  const thBefore = rms(x, thStart, thStart + thLen);
+  const thAfter = rms(out.audio, thStart, thStart + thLen);
+  const spBefore = rms(x, spStart + 10000, spStart + spLen - 10000);
+  const spAfter = rms(out.audio, spStart + 10000, spStart + spLen - 10000);
+  assert.ok(dbAmp(thAfter, thBefore) < -3.0, `dethump thump change ${dbAmp(thAfter, thBefore).toFixed(2)} dB`);
+  assert.ok(Math.abs(dbAmp(spAfter, spBefore)) < 0.8, `dethump altered sustained speech ${dbAmp(spAfter, spBefore).toFixed(2)} dB`);
+});
+
+check('restore: dehum reduces 50 Hz + harmonics >= 15 dB and leaves clean track untouched', () => {
+  const cfg = core.normalizeConfig({ strength: 0.8 });
+  const n = SR * 4;
+  const rng = makeRng(11);
+  const clean = voicedHarmonic(n, 165, 0.2);
+  for (let i = 0; i < n; i++) clean[i] += 0.005 * gauss(rng);
+  const cleanOut = restore.dehumTrack({ name: 'clean', audio: clean }, cfg);
+  let cleanDiff = 0;
+  for (let i = 0; i < n; i++) cleanDiff = Math.max(cleanDiff, Math.abs(clean[i] - cleanOut.audio[i]));
+  assert.ok(cleanDiff < 1e-5, `dehum touched clean track (max diff ${cleanDiff})`);
+
+  const hum = new Float32Array(n);
+  for (let h = 1; h <= 6; h++) {
+    const f = 50 * h;
+    const amp = 0.08 / Math.sqrt(h);
+    const w = (2 * Math.PI * f) / SR;
+    for (let i = 0; i < n; i++) hum[i] += amp * Math.sin(w * i + h);
+  }
+  const noisy = new Float32Array(n);
+  for (let i = 0; i < n; i++) noisy[i] = 0.003 * gauss(rng) + hum[i];
+  const out = restore.dehumTrack({ name: 'hum', audio: noisy }, cfg);
+  assert.ok(allFinite(out.audio));
+  const eBefore = bandEnergy(noisy, SR, 40, 320);
+  const eAfter = bandEnergy(out.audio, SR, 40, 320);
+  const reductionDb = dbRatio(eBefore, eAfter);
+  assert.ok(reductionDb >= 15, `dehum reduction ${reductionDb.toFixed(1)} dB (expected >= 15 dB)`);
+});
+
+check('restore: alignSession detects +1500 sample lag and inverted polarity', () => {
+  const cfg = core.normalizeConfig({ strength: 0.8 });
+  const rng = makeRng(99);
+  const n = SR * 4;
+  // Broadband speech-like modulated signal (strong unambiguous cross-correlation)
+  const ref = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const t = i / SR;
+    const env = 0.5 * (1 + Math.sin(2 * Math.PI * 3.1 * t)) * (0.5 + 0.5 * Math.sin(2 * Math.PI * 0.7 * t));
+    ref[i] = env * gauss(rng) * 0.25;
+  }
+  const bp = core.butterworthSos(2, [200, 3500], 'bandpass', SR);
+  const refFiltered = core.sosfilt(bp, ref);
+
+  const lag = 1500;
+  const track2 = new Float32Array(n);
+  for (let i = lag; i < n; i++) track2[i] = -0.8 * refFiltered[i - lag]; // delayed + inverted polarity
+
+  const res = restore.alignSession({
+    sr: SR,
+    tracks: [
+      { name: 'host', audio: refFiltered },
+      { name: 'guest', audio: track2 },
+    ],
+  }, cfg);
+  assert.equal(res.tracks.length, 2);
+  const aligned = res.tracks[1].audio;
+  // Find residual lag around 0 by direct correlation over [-10, +10]
+  let bestLag = 0;
+  let bestDot = -Infinity;
+  const s0 = 4000;
+  const s1 = n - 4000;
+  for (let d = -20; d <= 20; d++) {
+    let dot = 0;
+    for (let i = s0; i < s1; i++) dot += refFiltered[i] * aligned[i + d];
+    if (dot > bestDot) {
+      bestDot = dot;
+      bestLag = d;
+    }
+  }
+  assert.ok(Math.abs(bestLag) <= 2, `align residual lag ${bestLag} samples (expected ±2)`);
+  // Check polarity flipped back (positive correlation)
+  let normRef = 0, normAl = 0;
+  for (let i = s0; i < s1; i++) {
+    normRef += refFiltered[i] * refFiltered[i];
+    normAl += aligned[i + bestLag] * aligned[i + bestLag];
+  }
+  const corr = bestDot / Math.sqrt(normRef * normAl + 1e-20);
+  assert.ok(corr > 0.9, `align polarity/corr ${corr.toFixed(3)} (expected > 0.9)`);
+});
+
+check('restore: plosives ducks isolated 90 Hz burst frame', () => {
+  const cfg = core.normalizeConfig({ strength: 0.9 });
+  const n = SR * 3;
+  const x = voicedHarmonic(n, 220, 0.2);
+  // Zero out short pause & inject loud 90 Hz plosive burst
+  const pStart = Math.round(1.5 * SR);
+  const pLen = Math.round(0.04 * SR);
+  for (let i = 0; i < pLen; i++) {
+    const env = Math.sin((Math.PI * i) / pLen);
+    x[pStart + i] = 0.85 * env * Math.sin((2 * Math.PI * 90 * i) / SR);
+  }
+  const out = restore.deplosiveTrack({ name: 'plosive', audio: x }, cfg);
+  assert.ok(allFinite(out.audio));
+  const before = rms(x, pStart, pStart + pLen);
+  const after = rms(out.audio, pStart, pStart + pLen);
+  assert.ok(dbAmp(after, before) < -3.0, `plosive duck ${dbAmp(after, before).toFixed(2)} dB`);
+});
+
+check('restore: denoise improves SNR >= 8 dB, respects denoiseDryDb and strength=0', () => {
+  const rng = makeRng(123);
+  const n = SR * 4;
+  const clean = new Float32Array(n);
+  const noise = new Float32Array(n);
+  const sp = voicedHarmonic(SR, 180, 0.25);
+  for (let i = 0; i < n; i++) {
+    noise[i] = 0.04 * gauss(rng);
+  }
+  // Speech active during [1s..2s] and [3s..3.8s]; pure noise during [0s..1s] and [2s..3s]
+  for (let i = 0; i < SR; i++) clean[SR + i] = sp[i];
+  for (let i = 0; i < Math.round(0.8 * SR); i++) clean[3 * SR + i] = sp[i];
+  const noisy = new Float32Array(n);
+  for (let i = 0; i < n; i++) noisy[i] = clean[i] + noise[i];
+
+  // Strength 0 -> exact identity
+  const idOut = restore.denoiseTrack({ name: 'id', audio: noisy }, core.normalizeConfig({ strength: 0 }));
+  let maxId = 0;
+  for (let i = 0; i < n; i++) maxId = Math.max(maxId, Math.abs(idOut.audio[i] - noisy[i]));
+  assert.equal(maxId, 0, 'denoise strength=0 must be identity');
+
+  // Active denoise with -15 dB dry ambience preservation
+  const cfg = core.normalizeConfig({ strength: 1.0, denoiseDryDb: -15 });
+  const out = restore.denoiseTrack({ name: 'noisy', audio: noisy }, cfg);
+  assert.ok(allFinite(out.audio));
+  const noiseIn = rms(noisy, Math.round(0.2 * SR), Math.round(0.9 * SR));
+  const noiseOut = rms(out.audio, Math.round(0.2 * SR), Math.round(0.9 * SR));
+  const spIn = rms(noisy, Math.round(1.1 * SR), Math.round(1.9 * SR));
+  const spOut = rms(out.audio, Math.round(1.1 * SR), Math.round(1.9 * SR));
+  const snrGainDb = dbAmp(spOut, noiseOut) - dbAmp(spIn, noiseIn);
+  const floorDropDb = dbAmp(noiseOut, noiseIn);
+  assert.ok(snrGainDb >= 8, `denoise SNR gain ${snrGainDb.toFixed(1)} dB (expected >= 8 dB)`);
+  // Dry ambience floor (-15 dB = 17.8%) bounds worst-case suppression near -15 dB
+  assert.ok(floorDropDb > -18.5, `denoise suppressed below dry floor: ${floorDropDb.toFixed(1)} dB`);
+});
+
+check('restore: dereverb reduces exponential reverb tail energy cleanly', () => {
+  const cfg = core.normalizeConfig({ strength: 0.9 });
+  const rng = makeRng(321);
+  const n = SR * 3;
+  // Build sparse speech-like bursts followed by synthetic exponential reverb tail
+  const dry = new Float32Array(n);
+  for (const t0 of [0.3, 1.0, 1.7]) {
+    const start = Math.round(t0 * SR);
+    const len = Math.round(0.18 * SR);
+    const burst = voicedHarmonic(len, 160, 0.35);
+    for (let i = 0; i < len; i++) {
+      const env = Math.sin((Math.PI * i) / len);
+      dry[start + i] = burst[i] * env;
+    }
+  }
+  // Convolve with synthetic RT60~0.5s exponential noise IR
+  const irLen = Math.round(0.5 * SR);
+  const ir = new Float32Array(irLen);
+  ir[0] = 1.0;
+  for (let i = 48; i < irLen; i++) {
+    ir[i] = 0.08 * Math.exp((-6.9 * i) / irLen) * gauss(rng);
+  }
+  const wet = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = dry[i];
+    if (x === 0) continue;
+    const end = Math.min(n, i + irLen);
+    for (let j = i; j < end; j += 1) wet[j] += x * ir[j - i];
+  }
+  const out = restore.dereverbTrack({ name: 'reverb', audio: wet }, cfg);
+  assert.ok(allFinite(out.audio), 'dereverb output must be finite');
+  // Measure tail window 120ms-350ms after burst ends (burst 0.3..0.48 -> tail 0.60..0.85)
+  const tailBefore = meanSq(wet, Math.round(0.60 * SR), Math.round(0.85 * SR)) +
+    meanSq(wet, Math.round(1.30 * SR), Math.round(1.55 * SR));
+  const tailAfter = meanSq(out.audio, Math.round(0.60 * SR), Math.round(0.85 * SR)) +
+    meanSq(out.audio, Math.round(1.30 * SR), Math.round(1.55 * SR));
+  const tailDropDb = dbRatio(tailBefore, tailAfter);
+  assert.ok(tailDropDb > 0.5, `dereverb tail reduction ${tailDropDb.toFixed(2)} dB (expected > 0.5 dB)`);
+});
+
+// ---------------------------------------------------------------------------
+// 3. stages-polish.js (10 stages)
+// ---------------------------------------------------------------------------
+
+check('polish: tonebalance tilts dull/bright speech toward target and skips short audio', () => {
+  const cfg = core.normalizeConfig({ strength: 1.0 });
+  const rng = makeRng(55);
+  const n = SR * 3;
+  // Short clip skipped
+  const tiny = sine(1024, 500, 0.2);
+  const tinyOut = polish.tonebalanceTrack({ name: 'tiny', audio: tiny }, cfg);
+  assert.equal(tinyOut.audio.length, tiny.length);
+  assert.ok(maxAbs(tinyOut.audio) > 0);
+
+  // Dull broadband pink-ish noise (low-heavy) with quiet lead/tail so VAD finds speech
+  const dull = new Float32Array(n);
+  let y = 0;
+  for (let i = Math.round(0.4 * SR); i < Math.round(2.6 * SR); i++) {
+    y = 0.96 * y + 0.04 * gauss(rng);
+    dull[i] = y * 1.5;
+  }
+  const dullOut = polish.tonebalanceTrack({ name: 'dull', audio: dull }, cfg);
+  assert.ok(allFinite(dullOut.audio));
+  const hiBefore = bandEnergy(dull, SR, 2000, 5000) / (bandEnergy(dull, SR, 100, 400) + 1e-20);
+  const hiAfter = bandEnergy(dullOut.audio, SR, 2000, 5000) / (bandEnergy(dullOut.audio, SR, 100, 400) + 1e-20);
+  assert.ok(hiAfter > hiBefore, `tonebalance did not brighten dull signal (${hiBefore.toFixed(4)} -> ${hiAfter.toFixed(4)})`);
+
+  // Bright noise (high-heavy) with quiet lead/tail
+  const bright = new Float32Array(n);
+  let prev = 0;
+  for (let i = Math.round(0.4 * SR); i < Math.round(2.6 * SR); i++) {
+    const w = gauss(rng) * 0.2;
+    bright[i] = w - 0.9 * prev;
+    prev = w;
+  }
+  const brightOut = polish.tonebalanceTrack({ name: 'bright', audio: bright }, cfg);
+  assert.ok(allFinite(brightOut.audio));
+  const bHiBefore = bandEnergy(bright, SR, 3000, 8000) / (bandEnergy(bright, SR, 200, 800) + 1e-20);
+  const bHiAfter = bandEnergy(brightOut.audio, SR, 3000, 8000) / (bandEnergy(brightOut.audio, SR, 200, 800) + 1e-20);
+  assert.ok(bHiAfter < bHiBefore, `tonebalance did not tame bright signal (${bHiBefore.toFixed(4)} -> ${bHiAfter.toFixed(4)})`);
+
+  // Dead top-band test: signal strictly lowpassed at 3 kHz should not trigger an air boost
+  const lp = core.butterworthSos(4, 3000, 'lowpass', SR);
+  const narrowBw = new Float32Array(n);
+  for (let i = Math.round(0.4 * SR); i < Math.round(2.6 * SR); i++) narrowBw[i] = 0.2 * gauss(rng);
+  const limited = core.sosfiltfilt(lp, narrowBw);
+  const limOut = polish.tonebalanceTrack({ name: 'limited', audio: limited }, cfg);
+  assert.ok(!/\bair\b.*?\+/.test(limOut.log), `tonebalance should skip dead air band: ${limOut.log}`);
+});
+
+check('polish: declick ducks isolated mid-band click in quiet gap without touching speech', () => {
+  const cfg = core.normalizeConfig({ strength: 1.0 });
+  const rng = makeRng(77);
+  const n = SR * 3;
+  const x = new Float32Array(n);
+  // Loud speech segments [0.1..0.8s] and [2.0..2.8s]
+  const sp1 = voicedHarmonic(Math.round(0.7 * SR), 180, 0.3);
+  for (let i = 0; i < sp1.length; i++) x[Math.round(0.1 * SR) + i] = sp1[i];
+  const sp2 = voicedHarmonic(Math.round(0.8 * SR), 180, 0.3);
+  for (let i = 0; i < sp2.length; i++) x[Math.round(2.0 * SR) + i] = sp2[i];
+  // Very quiet ambience in the middle gap
+  for (let i = 0; i < n; i++) x[i] += 0.0005 * gauss(rng);
+  // Short 3 kHz mouth-click (1.5 ms) at 1.4s in the quiet gap
+  const cStart = Math.round(1.4 * SR);
+  const cLen = 72;
+  for (let i = 0; i < cLen; i++) {
+    const env = Math.sin((Math.PI * i) / cLen);
+    x[cStart + i] += 0.08 * env * Math.sin((2 * Math.PI * 3000 * i) / SR);
+  }
+  const out = polish.declickTrack({ name: 'click', audio: x }, cfg);
+  assert.ok(allFinite(out.audio));
+  const clickBefore = rms(x, cStart, cStart + cLen);
+  const clickAfter = rms(out.audio, cStart, cStart + cLen);
+  const spBefore = rms(x, Math.round(0.3 * SR), Math.round(0.6 * SR));
+  const spAfter = rms(out.audio, Math.round(0.3 * SR), Math.round(0.6 * SR));
+  assert.ok(dbAmp(clickAfter, clickBefore) < -4.0, `declick reduction ${dbAmp(clickAfter, clickBefore).toFixed(1)} dB`);
+  assert.ok(Math.abs(dbAmp(spAfter, spBefore)) < 0.2, `declick altered speech ${dbAmp(spAfter, spBefore).toFixed(2)} dB`);
+});
+
+check('polish: deess attenuates 7 kHz sibilant burst without coloring 500 Hz tone', () => {
+  const cfg = core.normalizeConfig({ strength: 0.9 });
+  const n = SR * 2;
+  const x = new Float32Array(n);
+  const tone = sine(Math.round(0.8 * SR), 500, 0.25);
+  for (let i = 0; i < tone.length; i++) x[i] = tone[i];
+  const sStart = Math.round(1.0 * SR);
+  const sLen = Math.round(0.25 * SR);
+  const sib = sine(sLen, 7000, 0.28);
+  for (let i = 0; i < sLen; i++) x[sStart + i] = sib[i];
+
+  const out = polish.deessTrack({ name: 'deess', audio: x }, cfg);
+  assert.ok(allFinite(out.audio));
+  const tBefore = rms(x, Math.round(0.2 * SR), Math.round(0.6 * SR));
+  const tAfter = rms(out.audio, Math.round(0.2 * SR), Math.round(0.6 * SR));
+  const sBefore = rms(x, sStart + 2000, sStart + sLen - 2000);
+  const sAfter = rms(out.audio, sStart + 2000, sStart + sLen - 2000);
+  assert.ok(dbAmp(sAfter, sBefore) < -3.0, `deess attenuation ${dbAmp(sAfter, sBefore).toFixed(2)} dB`);
+  assert.ok(Math.abs(dbAmp(tAfter, tBefore)) < 0.3, `deess colored 500 Hz by ${dbAmp(tAfter, tBefore).toFixed(2)} dB`);
+});
+
+check('polish: resonance attenuates wide 2.5 kHz peak while preserving narrow harmonic', () => {
+  const cfg = core.normalizeConfig({ strength: 1.0 });
+  const rng = makeRng(88);
+  const n = SR * 2;
+  // Broadband bed + WIDE resonant hump centered at 2.5 kHz (2450/2500/2550 Hz >= 3 STFT bins)
+  const wide = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const w = 0.05 * gauss(rng);
+    wide[i] = w +
+      0.12 * Math.sin((2 * Math.PI * 2450 * i) / SR) +
+      0.12 * Math.sin((2 * Math.PI * 2500 * i) / SR) +
+      0.12 * Math.sin((2 * Math.PI * 2550 * i) / SR);
+  }
+  // Voiced harmonic comb (250 Hz f0 -> narrow harmonics at 250, 500, ..., 2500, ... Hz)
+  const narrow = voicedHarmonic(n, 250, 0.25, SR, 16, 0.5);
+
+  const wideOut = polish.resonanceTrack({ name: 'wide', audio: wide }, cfg);
+  const narrowOut = polish.resonanceTrack({ name: 'narrow', audio: narrow }, cfg);
+  assert.ok(allFinite(wideOut.audio) && allFinite(narrowOut.audio));
+
+  const wBefore = bandEnergy(wide, SR, 2350, 2650);
+  const wAfter = bandEnergy(wideOut.audio, SR, 2350, 2650);
+  const nBefore = bandEnergy(narrow, SR, 2450, 2550);
+  const nAfter = bandEnergy(narrowOut.audio, SR, 2450, 2550);
+  assert.ok(dbRatio(wAfter, wBefore) < -2.0, `resonance wide peak change ${dbRatio(wAfter, wBefore).toFixed(2)} dB`);
+  assert.ok(Math.abs(dbRatio(nAfter, nBefore)) < 0.8, `resonance cut narrow harmonic ${dbRatio(nAfter, nBefore).toFixed(2)} dB`);
+});
+
+check('polish: clarity boosts consonant onset in 1.5-4 kHz while keeping steady vowel near 0 dB', () => {
+  const cfg = core.normalizeConfig({ strength: 1.0 });
+  const n = SR * 3;
+  const x = new Float32Array(n);
+  // Steady 2.5 kHz vowel-like bed across entire 3s
+  const steady = sine(n, 2500, 0.12);
+  for (let i = 0; i < n; i++) x[i] = steady[i];
+  // Periodic sharp consonant-like bursts in 1.8-3.8 kHz (every 0.5s, 20 ms long)
+  const rng = makeRng(61);
+  const burstStarts = [];
+  for (let t = 0.5; t < 2.6; t += 0.5) {
+    const st = Math.round(t * SR);
+    burstStarts.push(st);
+    const len = Math.round(0.02 * SR);
+    const raw = new Float32Array(len);
+    for (let i = 0; i < len; i++) raw[i] = 0.45 * gauss(rng);
+    const b = core.sosfilt(core.butterworthSos(2, [1800, 3800], 'bandpass', SR), raw);
+    for (let i = 0; i < len; i++) x[st + i] += b[i];
+  }
+  const out = polish.clarityTrack({ name: 'clarity', audio: x }, cfg);
+  assert.ok(allFinite(out.audio));
+  // Steady vowel window far from bursts
+  const vBefore = rms(x, Math.round(0.15 * SR), Math.round(0.35 * SR));
+  const vAfter = rms(out.audio, Math.round(0.15 * SR), Math.round(0.35 * SR));
+  assert.ok(Math.abs(dbAmp(vAfter, vBefore)) < 0.35, `clarity shifted steady vowel by ${dbAmp(vAfter, vBefore).toFixed(2)} dB`);
+  // Onset window should receive positive boost
+  let bInSq = 0, bOutSq = 0;
+  for (const st of burstStarts) {
+    bInSq += meanSq(x, st, st + 960);
+    bOutSq += meanSq(out.audio, st, st + 960);
+  }
+  const onsetBoostDb = dbRatio(bOutSq, bInSq);
+  assert.ok(onsetBoostDb > 0.5, `clarity onset boost ${onsetBoostDb.toFixed(2)} dB (expected > 0.5 dB)`);
+});
+
+check('polish: gate expands quiet gap down and matches speech RMS toward -20 dBFS', () => {
+  const cfg = core.normalizeConfig({ strength: 0.9, levelTargetDbfs: -20 });
+  const rng = makeRng(21);
+  const n = SR * 4;
+  const x = new Float32Array(n);
+  // Quiet gap noise at ~-50 dBFS
+  for (let i = 0; i < n; i++) x[i] = 0.003 * gauss(rng);
+  // Speech at ~-28 dBFS (rms ~0.04) during [0.5..1.8s] and [2.6..3.8s]
+  const sp = voicedHarmonic(Math.round(1.3 * SR), 160, 0.04);
+  for (let i = 0; i < sp.length; i++) x[Math.round(0.5 * SR) + i] += sp[i];
+  const sp2 = voicedHarmonic(Math.round(1.2 * SR), 160, 0.04);
+  for (let i = 0; i < sp2.length; i++) x[Math.round(2.6 * SR) + i] += sp2[i];
+
+  const out = polish.gateTrack({ name: 'gate', audio: x }, cfg);
+  assert.ok(allFinite(out.audio));
+  const gapBefore = rms(x, Math.round(2.0 * SR), Math.round(2.4 * SR));
+  const gapAfter = rms(out.audio, Math.round(2.0 * SR), Math.round(2.4 * SR));
+  // Compare gap-to-speech ratio (gate expansion) AND absolute speech RMS match toward -20 dBFS
+  const spBefore = rms(x, Math.round(0.7 * SR), Math.round(1.6 * SR));
+  const spAfter = rms(out.audio, Math.round(0.7 * SR), Math.round(1.6 * SR));
+  const spDbfsAfter = core.linToDb(spAfter);
+  const gapRelChange = (dbAmp(gapAfter, spAfter)) - (dbAmp(gapBefore, spBefore));
+  assert.ok(gapRelChange < -4.0, `gate did not expand quiet gap (rel change ${gapRelChange.toFixed(1)} dB)`);
+  approx(spDbfsAfter, -20, 2.0, 'gate speech level match');
+});
+
+check('polish: breath ducks isolated inhale without ducking voiced speech or sibilance', () => {
+  const cfg = core.normalizeConfig({ strength: 1.0 });
+  const rng = makeRng(33);
+  const n = SR * 4;
+  const x = new Float32Array(n);
+  // Subtle floor
+  for (let i = 0; i < n; i++) x[i] = 0.001 * gauss(rng);
+  // Loud voiced speech [0.2..1.0s] and [2.8..3.8s]
+  const sp = voicedHarmonic(Math.round(0.8 * SR), 140, 0.3);
+  for (let i = 0; i < sp.length; i++) x[Math.round(0.2 * SR) + i] += sp[i];
+  const sp2 = voicedHarmonic(Math.round(1.0 * SR), 140, 0.3);
+  for (let i = 0; i < sp2.length; i++) x[Math.round(2.8 * SR) + i] += sp2[i];
+
+  // Isolated breath burst [1.3..1.55s] (250 ms, mid-band noise 700-3200 Hz, ~-14 dB below speech)
+  const bStart = Math.round(1.3 * SR);
+  const bLen = Math.round(0.25 * SR);
+  const bRaw = new Float32Array(bLen);
+  for (let i = 0; i < bLen; i++) bRaw[i] = gauss(rng);
+  const bFilt = core.sosfilt(core.butterworthSos(4, [700, 3200], 'bandpass', SR), bRaw);
+  const bScale = 0.05 / (rms(bFilt) || 1);
+  for (let i = 0; i < bLen; i++) x[bStart + i] += bFilt[i] * bScale;
+
+  // High-frequency sibilance burst [2.0..2.2s] (200 ms, >5 kHz noise, same level as breath)
+  const fStart = Math.round(2.0 * SR);
+  const fLen = Math.round(0.2 * SR);
+  const fRaw = new Float32Array(fLen);
+  for (let i = 0; i < fLen; i++) fRaw[i] = gauss(rng);
+  const fFilt = core.sosfilt(core.butterworthSos(4, 5500, 'highpass', SR), fRaw);
+  const fScale = 0.05 / (rms(fFilt) || 1);
+  for (let i = 0; i < fLen; i++) x[fStart + i] += fFilt[i] * fScale;
+
+  const out = polish.breathTrack({ name: 'breath', audio: x }, cfg);
+  assert.ok(allFinite(out.audio));
+  const bDrop = dbAmp(rms(out.audio, bStart + 1000, bStart + bLen - 1000), rms(x, bStart + 1000, bStart + bLen - 1000));
+  const spDrop = dbAmp(rms(out.audio, Math.round(0.4 * SR), Math.round(0.8 * SR)), rms(x, Math.round(0.4 * SR), Math.round(0.8 * SR)));
+  const sibDrop = dbAmp(rms(out.audio, fStart + 1000, fStart + fLen - 1000), rms(x, fStart + 1000, fStart + fLen - 1000));
+  assert.ok(bDrop < -4.0, `breath ducking ${bDrop.toFixed(1)} dB (expected < -4 dB)`);
+  assert.ok(Math.abs(spDrop) < 0.3, `breath touched voiced speech ${spDrop.toFixed(2)} dB`);
+  assert.ok(Math.abs(sibDrop) < 0.5, `breath touched HF sibilance ${sibDrop.toFixed(2)} dB`);
+});
+
+check('polish: mixdown sums multi-track and enforces -1 dBFS when master=false', () => {
+  const t1 = sine(4800, 440, 0.7);
+  const t2 = sine(4800, 440, 0.7);
+  const raw = polish.mixdownSession(
+    { sr: SR, tracks: [{ name: 'a', audio: t1 }, { name: 'b', audio: t2 }] },
+    core.normalizeConfig({ master: false }),
+  );
+  assert.equal(raw.tracks.length, 1);
+  const peak = maxAbs(raw.tracks[0].audio);
+  assert.ok(peak <= core.dbToLin(-1.0) + 1e-4, `raw mix peak ${peak.toFixed(4)} exceeds -1 dBFS`);
+  approx(core.linToDb(peak), -1.0, 0.2, 'raw mix scaled to -1 dBFS');
+
+  const mastered = polish.mixdownSession(
+    { sr: SR, tracks: [{ name: 'a', audio: sine(4800, 440, 0.3) }, { name: 'b', audio: sine(4800, 440, 0.2) }] },
+    core.normalizeConfig({ master: true }),
+  );
+  approx(maxAbs(mastered.tracks[0].audio), 0.5, 1e-4, 'master=true pure sum');
+});
+
+check('polish: tighten shortens 3.0s pause and trims lead/tail', () => {
+  const cfg = core.normalizeConfig({ strength: 0.8, leadTrailS: 0.5 });
+  // 2.0s lead silence + 1.0s speech + 3.0s pause + 1.0s speech + 2.0s tail silence = 9.0s
+  const n = SR * 9;
+  const x = new Float32Array(n);
+  const sp = voicedHarmonic(SR, 160, 0.25);
+  x.set(sp, SR * 2);
+  x.set(sp, SR * 6);
+  const out = polish.tightenTrack({ name: 'tight', audio: x }, cfg);
+  assert.ok(allFinite(out.audio));
+  // Expected: 0.5 lead + 1.0 sp + 0.56 target pause + 1.0 sp + 0.5 tail = ~3.56s
+  const durS = out.audio.length / SR;
+  approx(durS, 3.56, 0.35, 'tightened duration');
+});
+
+check('polish: leveler narrows 10 dB loudness drift between two segments', () => {
+  const cfg = core.normalizeConfig({ strength: 1.0 });
+  const n = SR * 12;
+  const x = new Float32Array(n);
+  const loud = voicedHarmonic(SR * 5, 160, 0.3);
+  const quiet = voicedHarmonic(SR * 5, 160, 0.095); // ~10 dB quieter
+  x.set(loud, Math.round(0.5 * SR));
+  x.set(quiet, Math.round(6.5 * SR));
+  const out = polish.levelerTrack({ name: 'level', audio: x }, cfg);
+  assert.ok(allFinite(out.audio));
+  const diffBefore = Math.abs(dbAmp(rms(x, 1 * SR, 5 * SR), rms(x, 7 * SR, 11 * SR)));
+  const diffAfter = Math.abs(dbAmp(rms(out.audio, 1 * SR, 5 * SR), rms(out.audio, 7 * SR, 11 * SR)));
+  assert.ok(diffBefore > 9, `setup drift ${diffBefore.toFixed(1)} dB`);
+  assert.ok(diffAfter < diffBefore - 3.0, `leveler drift ${diffBefore.toFixed(1)} -> ${diffAfter.toFixed(1)} dB`);
+});
+
+// ---------------------------------------------------------------------------
+// 4. master-codec.js & pipeline.js
+// ---------------------------------------------------------------------------
+
+check('master: EBU R128 loudness meter and masterTrack target accuracy', () => {
+  // Full-scale 1 kHz sine at 48 kHz: mono RMS = 1/sqrt(2) = -3.01 dBFS; K-weighting at 1 kHz ≈ +0.69 dB
+  // So BS.1770 integrated mono is ≈ -3.01 LUFS (offset -0.691 + 0.69 ≈ 0)
+  const cal = sine(SR * 3, 1000, 1.0, SR);
+  const m = masterCodec.measureLoudness(cal, SR);
+  assert.equal(m.finite, true);
+  approx(m.lufs, -3.01, 0.5, '1 kHz FS sine mono LUFS');
+  approx(m.lufsDualMono - m.lufs, 10 * Math.log10(2), 0.05, 'dual-mono +3.01 dB offset');
+  approx(m.truePeakDb, 0.0, 0.15, '1 kHz FS sine True Peak');
+
+  // Calibrate via masterTrack to -16 LUFS dual-mono, ceiling -1.5 dBTP
+  const rng = makeRng(404);
+  const prog = new Float32Array(SR * 6);
+  const sp = voicedHarmonic(SR * 5, 160, 0.12);
+  for (let i = 0; i < sp.length; i++) prog[Math.round(0.5 * SR) + i] = sp[i] + 0.002 * gauss(rng);
+  const cfg = core.normalizeConfig({ strength: 0.8, lufs: -16, truePeakDb: -1.5 });
+  const mastered = masterCodec.masterTrack({ name: 'prog', audio: prog }, cfg);
+  assert.ok(allFinite(mastered.audio));
+  const qc = masterCodec.verifyDelivery(mastered.audio, SR, cfg);
+  assert.ok(qc, 'verifyDelivery must return QC');
+  approx(qc.lufsDualMono, -16.0, 0.5, 'mastered dual-mono LUFS');
+  assert.ok(qc.truePeakDb <= -1.5 + 0.05, `true peak ${qc.truePeakDb.toFixed(2)} dBTP exceeds -1.5`);
+});
+
+check('codec: encodeWav 16/24/32 header and round-trip fidelity', () => {
+  const x = sine(8000, 1000, 0.4, 44100);
+  for (const bits of [16, 24, 32]) {
+    const bytes = masterCodec.encodeWav(x, 44100, bits);
+    assert.ok(bytes instanceof Uint8Array);
+    const { fmt, samples } = parseWav(bytes);
+    assert.equal(fmt.channels, 1);
+    assert.equal(fmt.sampleRate, 44100);
+    assert.equal(fmt.bitsPerSample, bits);
+    assert.equal(fmt.audioFormat, bits === 32 ? 3 : 1);
+    assert.equal(samples.length, x.length);
+    let maxErr = 0;
+    for (let i = 0; i < x.length; i++) maxErr = Math.max(maxErr, Math.abs(samples[i] - x[i]));
+    const tol = bits === 16 ? 1.5e-4 : bits === 24 ? 1e-6 : 1e-7;
+    assert.ok(maxErr < tol, `WAV ${bits}-bit max error ${maxErr} > ${tol}`);
+  }
+});
+
+check('codec: encodeFlac16 valid magic, STREAMINFO, MD5, CRC-8/16, lossless round-trip', () => {
+  const rng = makeRng(2026);
+  const n = 12345; // intentionally non-multiple of block size 4096
+  const x = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    x[i] = 0.45 * Math.sin((2 * Math.PI * 523.25 * i) / 44100) + 0.02 * gauss(rng);
+  }
+  const flacBytes = masterCodec.encodeFlac16(x, 44100);
+  assert.ok(flacBytes instanceof Uint8Array);
+  const { streamInfo, pcm } = decodeAndVerifyFlac(flacBytes);
+  assert.equal(streamInfo.sr, 44100);
+  assert.equal(pcm.length, n);
+  // Check lossless closeness to float input (within 1 LSB of 16-bit quantization + optional dither)
+  let maxErr = 0;
+  for (let i = 0; i < n; i++) {
+    maxErr = Math.max(maxErr, Math.abs(pcm[i] / 32768 - x[i]));
+  }
+  assert.ok(maxErr < 2.5e-4, `FLAC round-trip error ${maxErr}`);
+});
+
+await checkAsync('restore: denoiseTrackNeural (DeepFilterNet3 WASM) reduces noise, aligns lag=0, honors strength=0', async () => {
+  const rng = makeRng(31415);
+  const n = SR * 2;
+  const clean = new Float32Array(n);
+  const sp = voicedHarmonic(Math.round(1.1 * SR), 150, 0.22);
+  clean.set(sp, Math.round(0.5 * SR));
+  const noisy = new Float32Array(n);
+  for (let i = 0; i < n; i++) noisy[i] = clean[i] + 0.03 * gauss(rng);
+
+  // Identity at strength=0
+  const idOut = await restore.denoiseTrackNeural({ name: 'id', audio: noisy }, core.normalizeConfig({ strength: 0 }));
+  assert.equal(idOut.audio.length, noisy.length);
+  let maxId = 0;
+  for (let i = 0; i < noisy.length; i++) maxId = Math.max(maxId, Math.abs(idOut.audio[i] - noisy[i]));
+  assert.equal(maxId, 0, 'neural denoise strength=0 must be identity');
+
+  // Active neural denoise (dryDb=-40 so we verify deep neural suppression)
+  const res = await restore.denoiseTrackNeural(
+    { name: 'noisy', audio: noisy },
+    core.normalizeConfig({ strength: 1.0, denoiseDryDb: -40 }),
+  );
+  assert.equal(res.metrics.engine, 'neural', `expected neural engine, got ${res.metrics.engine}: ${res.log}`);
+  assert.equal(res.metrics.fallback, false, `neural denoise fell back: ${res.log}`);
+  assert.equal(res.audio.length, noisy.length);
+  assert.ok(allFinite(res.audio));
+
+  const nIn = meanSq(noisy, 2400, 19200);
+  const nOut = meanSq(res.audio, 2400, 19200);
+  const nrDb = dbRatio(nIn, nOut);
+  assert.ok(nrDb >= 15, `DeepFilterNet3 noise reduction ${nrDb.toFixed(1)} dB (expected >= 15 dB)`);
+
+  // Verify exact latency compensation (lag 0 correlation between clean speech and denoised output)
+  let num = 0, da = 0, db = 0;
+  for (let i = Math.round(0.6 * SR); i < Math.round(1.5 * SR); i++) {
+    num += clean[i] * res.audio[i];
+    da += clean[i] * clean[i];
+    db += res.audio[i] * res.audio[i];
+  }
+  const corr = num / Math.sqrt(da * db + 1e-12);
+  assert.ok(corr > 0.75, `DeepFilterNet3 aligned speech corr ${corr.toFixed(3)} (expected > 0.75)`);
+  console.log(`      DFN3 neural: NR=${nrDb.toFixed(1)} dB, aligned corr=${corr.toFixed(3)}`);
+});
+
+await checkAsync('codec: encodeMp3 320 kbps & 160 kbps CBR (44.1k, 48k, 24k promotion)', async () => {
+  const x44 = sine(44100 * 2, 440, 0.4, 44100);
+  const mp3_320 = await masterCodec.encodeMp3(x44, 44100, 320);
+  const mp3_160 = await masterCodec.encodeMp3(x44, 44100, 160);
+  assert.ok(mp3_320 instanceof Uint8Array && mp3_320.length > 40000);
+  assert.ok(mp3_160 instanceof Uint8Array && mp3_160.length > 20000);
+  // MPEG-1 Layer III frame header: 0xFF 0xFB, bitrate nibble in byte 2 high 4 bits
+  assert.equal(mp3_320[0], 0xff);
+  assert.equal(mp3_320[1] & 0xe0, 0xe0);
+  assert.equal((mp3_320[2] >> 4) & 0x0f, 0x0e, '320 kbps MPEG-1 bitrate index must be 0xE');
+  assert.equal(mp3_160[0], 0xff);
+  assert.equal(mp3_160[1] & 0xe0, 0xe0);
+  assert.equal((mp3_160[2] >> 4) & 0x0f, 0x0a, '160 kbps MPEG-1 bitrate index must be 0xA');
+  const ratio = mp3_320.length / mp3_160.length;
+  approx(ratio, 2.0, 0.08, '320k/160k byte size ratio');
+
+  // 48 kHz check
+  const x48 = sine(48000, 440, 0.4, 48000);
+  const mp3_48_320 = await masterCodec.encodeMp3(x48, 48000, 320);
+  assert.equal((mp3_48_320[2] >> 4) & 0x0f, 0x0e, '48kHz 320 kbps header index');
+
+  // 24 kHz promoted to 44.1 kHz for genuine 320 kbps CBR
+  assert.equal(masterCodec.effectiveMp3SampleRate(24000, 320), 44100);
+  assert.equal(masterCodec.effectiveMp3SampleRate(24000, 160), 24000);
+  const x24 = sine(24000, 440, 0.4, 24000);
+  const mp3_24_320 = await masterCodec.encodeMp3(x24, 24000, 320);
+  assert.equal(mp3_24_320[1] & 0x18, 0x18, 'promoted 24kHz->44.1kHz must be MPEG-1');
+  assert.equal((mp3_24_320[2] >> 4) & 0x0f, 0x0e, 'promoted 320 kbps bitrate index must be 0xE');
+  console.log(`      MP3 sizes (2s @44.1k): 320k=${mp3_320.length} B, 160k=${mp3_160.length} B (ratio ${ratio.toFixed(2)}x)`);
+});
+
+await checkAsync('pipeline: strength=0 identity contract, nocut, custom order, overrides', async () => {
+  const n = SR * 4;
+  const x = voicedHarmonic(n, 160, 0.25);
+  // Insert a 20 ms zero hole that dropouts would fill if strength > 0
+  x.fill(0, SR, SR + 960);
+  const res0 = await pipeline.runPipeline({
+    tracks: [{ name: 't1', audio: x, sr: SR }],
+    config: { strength: 0, master: false, align: false },
+  });
+  assert.equal(res0.outputSr, 44100);
+  assert.equal(res0.rawMixAudio.length, res0.outputAudio.length);
+  assert.ok(allFinite(res0.outputAudio));
+  // Every enhancement stage skipped -> outputAudio matches rawMixAudio closely (after -1 dBFS cap if any)
+  let diffSq = 0, refSq = 0;
+  for (let i = 0; i < res0.outputAudio.length; i++) {
+    const d = res0.outputAudio[i] - res0.rawMixAudio[i];
+    diffSq += d * d;
+    refSq += res0.rawMixAudio[i] * res0.rawMixAudio[i];
+  }
+  assert.ok(dbRatio(diffSq, refSq) < -60 || res0.stageLogs.every(l => ['align', 'mixdown', 'master'].includes(l.stageId) || /skip/i.test(l.log || '')),
+    `strength=0 should skip enhancement stages`);
+  const activeEnhancement = res0.stageLogs.filter(
+    l => !['align', 'mixdown', 'master'].includes(l.stageId) && !l.skipped,
+  );
+  assert.equal(activeEnhancement.length, 0, `strength=0 ran enhancement stages: ${activeEnhancement.map(l => l.stageId).join(',')}`);
+
+  // nocut=true preserves timeline length when outSr === sr (skips align + tighten)
+  const paused = new Float32Array(SR * 5);
+  paused.set(voicedHarmonic(SR, 160, 0.2), SR * 1.5);
+  const resNocut = await pipeline.runPipeline({
+    tracks: [{ name: 't1', audio: paused, sr: SR }],
+    config: { strength: 0.8, nocut: true, outSr: SR, master: false, denoiseEngine: 'spectral' },
+  });
+  assert.equal(resNocut.outputAudio.length, paused.length, 'nocut=true must preserve sample length');
+
+  // Custom stageOrder & stageOverrides
+  const customOrder = [
+    'dehum', 'dropouts', 'repair', 'dethump', 'align', 'plosives', 'denoise', 'dereverb',
+    'tonebalance', 'declick', 'deess', 'resonance', 'clarity', 'gate', 'breath',
+    'mixdown', 'leveler', 'tighten', 'master',
+  ];
+  const resCustom = await pipeline.runPipeline({
+    tracks: [{ name: 't1', audio: paused, sr: SR }],
+    config: {
+      strength: 0.8,
+      denoiseEngine: 'spectral',
+      stageOrder: customOrder,
+      stageOverrides: { gate: { depthDb: 6 } },
+      keepSnapshots: true,
+    },
+  });
+  const loggedIds = resCustom.stageLogs.map(l => l.stageId);
+  assert.ok(loggedIds.indexOf('dehum') < loggedIds.indexOf('dropouts'), 'custom pre-mixdown order honored');
+  assert.ok(loggedIds.indexOf('leveler') < loggedIds.indexOf('tighten'), 'custom post-mixdown order honored');
+  assert.ok(Array.isArray(resCustom.snapshots) && resCustom.snapshots.length > 0, 'keepSnapshots produced snapshots');
+});
+
+await checkAsync('pipeline: end-to-end 10s 2-track runs cleanly (neural & spectral)', async () => {
+  const rng = makeRng(777);
+  const n = SR * 10;
+  const host = new Float32Array(n);
+  const guest = new Float32Array(n);
+  const spA = voicedHarmonic(SR * 2, 130, 0.2);
+  const spB = voicedHarmonic(SR * 2, 210, 0.14);
+  for (let i = 0; i < n; i++) {
+    host[i] = 0.01 * gauss(rng) + 0.015 * Math.sin((2 * Math.PI * 50 * i) / SR);
+    guest[i] = 0.01 * gauss(rng);
+  }
+  host.set(spA, Math.round(0.8 * SR));
+  host.set(spA, Math.round(5.6 * SR));
+  guest.set(spB, Math.round(3.1 * SR));
+  guest.set(spB, Math.round(7.6 * SR));
+  // Add small bleed with +480 sample lag to guest
+  for (let i = 480; i < n; i++) guest[i] += 0.05 * host[i - 480];
+
+  const t0 = performance.now();
+  const resSpec = await pipeline.runPipeline({
+    tracks: [
+      { name: 'Host', audio: host, sr: SR },
+      { name: 'Guest', audio: guest, sr: SR },
+    ],
+    config: { strength: 0.8, outSr: 44100, lufs: -16, truePeakDb: -1.5, denoiseEngine: 'spectral' },
+  });
+  const specMs = performance.now() - t0;
+  assert.ok(allFinite(resSpec.outputAudio), 'E2E spectral output finite');
+  assert.ok(allFinite(resSpec.rawMixAudio), 'E2E spectral rawMix finite');
+  assert.equal(resSpec.outputSr, 44100);
+  assert.ok(resSpec.outputAudio.length > 0);
+  assert.ok(resSpec.qc && Number.isFinite(resSpec.qc.lufsDualMono), 'E2E spectral QC valid');
+  assert.ok(resSpec.peaksBefore && resSpec.peaksAfter, 'E2E spectral peaks present');
+  assert.ok(specMs < 8000, `E2E spectral 10s 2-track took ${specMs.toFixed(0)} ms (limit 8000 ms)`);
+
+  const t1 = performance.now();
+  const resNeural = await pipeline.runPipeline({
+    tracks: [
+      { name: 'Host', audio: host, sr: SR },
+      { name: 'Guest', audio: guest, sr: SR },
+    ],
+    config: { strength: 0.8, outSr: 44100, lufs: -16, truePeakDb: -1.5, denoiseEngine: 'neural' },
+  });
+  const neuralMs = performance.now() - t1;
+  assert.ok(allFinite(resNeural.outputAudio), 'E2E neural output finite');
+  const dnLog = resNeural.stageLogs.find(l => l.stageId === 'denoise');
+  assert.ok(dnLog && /DeepFilterNet3/.test(dnLog.log) && !/fallback/i.test(dnLog.log), `expected neural DFN3 log, got: ${dnLog?.log}`);
+  console.log(`      E2E spectral: ${specMs.toFixed(0)} ms, QC ${resSpec.qc.lufsDualMono.toFixed(1)} LUFS / ${resSpec.qc.truePeakDb.toFixed(1)} dBTP`);
+  console.log(`      E2E neural:   ${neuralMs.toFixed(0)} ms, QC ${resNeural.qc.lufsDualMono.toFixed(1)} LUFS / ${resNeural.qc.truePeakDb.toFixed(1)} dBTP`);
+});
+
+console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);
+if (failures.length > 0) {
+  process.exit(1);
+}

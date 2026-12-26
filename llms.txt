@@ -60,7 +60,7 @@
 
 ## Command-Line Tools
 
-- [Podcare](https://protocodus.cz/#products): Python command-line podcast production tool that cleans, aligns, and levels multi-microphone recordings with noise reduction, filler-word removal, and loudness mastering.
+- [Podcare — Podcast Audio Studio & CLI](https://protocodus.cz/product/podcare/): Free local browser podcast studio with DeepFilterNet3 neural WebAssembly denoising, alignment, silence tightening, EBU R128 mastering, and MP3 (320/160 kbps), WAV and FLAC export — zero uploads or accounts — paired with a Python command-line companion adding Whisper filler-word removal and Sidon generative restoration.
 
 ## Browser Games and Musical Instruments
 

@@ -1,0 +1,492 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Podcare — Local Browser Podcast Studio | Protocodus</title>
+  <meta name="description" content="Clean, align, tighten and master podcast audio 100% locally in your browser with DeepFilterNet3 neural WASM denoise, A/B audition, MP3 320/160, WAV and FLAC export.">
+  <meta name="theme-color" content="#0d0e12">
+  <link rel="canonical" href="https://protocodus.cz/product/podcare/">
+  <link rel="icon" type="image/svg+xml" href="/assets/images/favicon.svg?v=20260911">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Protocodus">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:url" content="https://protocodus.cz/product/podcare/">
+  <meta property="og:title" content="Podcare — Local Browser Podcast Studio | Protocodus">
+  <meta property="og:description" content="Clean, align, tighten and master podcast audio 100% locally in your browser with DeepFilterNet3 neural WASM denoise, A/B audition, MP3 320/160, WAV and FLAC export.">
+  <meta property="og:image" content="https://protocodus.cz/product/podcare/podcare-card.webp?v=20260909">
+  <meta property="og:image:width" content="880">
+  <meta property="og:image:height" content="502">
+  <meta property="og:image:alt" content="Podcare multi-track podcast cleanup and mastering audio pipeline illustration.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Podcare — Local Browser Podcast Studio | Protocodus">
+  <meta name="twitter:description" content="Clean, align, tighten and master podcast audio 100% locally in your browser with DeepFilterNet3 neural WASM denoise, A/B audition, MP3 320/160, WAV and FLAC export.">
+  <meta name="twitter:image" content="https://protocodus.cz/product/podcare/podcare-card.webp?v=20260909">
+  <meta name="twitter:image:alt" content="Podcare multi-track podcast cleanup and mastering audio pipeline illustration.">
+  <link rel="preload" href="/assets/fonts/space-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/fonts/space-grotesk-latin-ext.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="./style.css">
+  <script type="application/ld+json">
+  [
+    {
+      "@context": "https://schema.org",
+      "@type": "WebApplication",
+      "name": "Podcare",
+      "url": "https://protocodus.cz/product/podcare/",
+      "image": "https://protocodus.cz/product/podcare/podcare-card.webp?v=20260909",
+      "applicationCategory": "MultimediaApplication",
+      "operatingSystem": "Web browser",
+      "description": "Local browser podcast audio cleanup, alignment, silence tightening and EBU R128 mastering studio with zero uploads.",
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "USD"
+      },
+      "author": {
+        "@type": "Organization",
+        "name": "Protocodus",
+        "url": "https://protocodus.cz/"
+      }
+    },
+    {
+      "@context": "https://schema.org",
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "Protocodus",
+          "item": "https://protocodus.cz/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Podcare",
+          "item": "https://protocodus.cz/product/podcare/"
+        }
+      ]
+    }
+  ]
+  </script>
+  <script defer src="/assets/js/analytics.js"></script>
+  <script type="module" src="./app.js"></script>
+</head>
+<body class="podcare-page">
+  <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-TZZVDH4B" height="0" width="0" style="display:none;visibility:hidden" title="Google Tag Manager"></iframe></noscript>
+  <a class="skip-link" href="#main" data-analytics-cta="skip_to_content" data-analytics-action="skip_navigation">Skip to studio</a>
+
+  <header class="site-header">
+    <div class="wrap header-bar">
+      <a class="brand" href="/" aria-label="Protocodus home" data-analytics-cta="header_brand" data-analytics-action="navigate_home">
+        <img src="/assets/images/logo.svg?v=20260911" alt="" width="32" height="32">
+        <span class="brand-name">Protocodus</span>
+      </a>
+      <nav class="site-nav" aria-label="Site navigation">
+        <a href="/#tools" data-analytics-cta="header_tools" data-analytics-action="navigate_section">Tools</a>
+        <a href="/fun/" data-analytics-cta="header_fun" data-analytics-action="navigate_section">Fun</a>
+        <a href="https://github.com/voho/podcare" data-analytics-cta="header_cli" data-analytics-action="open_source">CLI</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="studio-main">
+    <div class="wrap">
+      <section class="studio-intro" aria-label="Studio header">
+        <div class="intro-copy">
+          <h1>Podcare</h1>
+          <p class="intro-sub">Local browser podcast studio — repair, align, polish and master multi-track recordings with zero uploads.</p>
+        </div>
+        <div class="intro-meta">
+          <span class="local-note"><span class="signal-dot" aria-hidden="true"></span>Runs locally · Audio stays on device</span>
+        </div>
+      </section>
+
+      <noscript>
+        <div class="noscript-banner">Enable JavaScript to run Podcare’s local Web Worker DSP studio.</div>
+      </noscript>
+
+      <div id="studio-shell" class="studio-shell" data-analytics-ignore>
+        <!-- Top control strip: Presets + Simple/Advanced Mode -->
+        <div class="studio-toolbar" role="region" aria-label="Presets and view mode">
+          <div class="preset-bar">
+            <label class="sr-only" for="preset-select">Preset</label>
+            <span class="bar-label" aria-hidden="true">Preset</span>
+            <select id="preset-select" class="select-input preset-select" aria-label="Select preset"></select>
+            <div class="preset-actions">
+              <button id="preset-save" type="button" class="btn-ghost" title="Save current settings as a new preset">Save</button>
+              <button id="preset-update" type="button" class="btn-ghost" title="Overwrite selected user preset" hidden>Update</button>
+              <button id="preset-rename" type="button" class="btn-ghost" title="Rename selected user preset" hidden>Rename</button>
+              <button id="preset-duplicate" type="button" class="btn-ghost" title="Duplicate selected preset">Duplicate</button>
+              <button id="preset-delete" type="button" class="btn-ghost btn-ghost-danger" title="Delete selected user preset" hidden>Delete</button>
+              <button id="preset-export" type="button" class="btn-ghost" title="Export user presets as JSON">Export</button>
+              <button id="preset-import-btn" type="button" class="btn-ghost" title="Import presets JSON">Import</button>
+              <input id="preset-import-file" type="file" accept=".json,application/json" hidden>
+            </div>
+          </div>
+          <div class="mode-switch" role="tablist" aria-label="Studio mode">
+            <button id="mode-simple" type="button" role="tab" aria-selected="true" aria-controls="panel-simple" class="mode-btn is-active">Simple</button>
+            <button id="mode-advanced" type="button" role="tab" aria-selected="false" aria-controls="panel-advanced" class="mode-btn">Advanced</button>
+          </div>
+        </div>
+
+        <div id="preset-toast" class="inline-notice" role="status" aria-live="polite" hidden></div>
+
+        <!-- Inline Preset Save/Rename prompt bar (avoids native window.prompt blocking) -->
+        <form id="preset-dialog" class="preset-dialog" hidden>
+          <span id="preset-dialog-label" class="bar-label">Preset name</span>
+          <input id="preset-dialog-input" type="text" class="text-input" maxlength="64" placeholder="e.g. Late Night Interview" required>
+          <button type="submit" class="btn-small btn-accent">Save</button>
+          <button id="preset-dialog-cancel" type="button" class="btn-ghost">Cancel</button>
+        </form>
+
+        <!-- Primary 2-Column Studio Grid -->
+        <div class="studio-grid">
+          <!-- LEFT COLUMN: Session Tracks + Simple / Advanced Controls -->
+          <div class="studio-col studio-col-controls">
+            <!-- Tracks & Bookends -->
+            <section class="panel" aria-labelledby="tracks-heading">
+              <div class="panel-head">
+                <h2 id="tracks-heading">Tracks</h2>
+                <div class="panel-head-actions">
+                  <span id="track-count" class="meta-count">0 loaded</span>
+                  <button id="clear-tracks" type="button" class="btn-link" hidden>Clear all</button>
+                </div>
+              </div>
+
+              <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Drop audio files here or press Enter to browse">
+                <div class="dropzone-inner">
+                  <p class="dropzone-title">Drop WAV, FLAC, MP3, M4A, OGG or WebM tracks</p>
+                  <p class="dropzone-hint">Decoded to mono Float32 locally via Web Audio API. Multiple tracks are aligned to Track 1.</p>
+                  <div class="dropzone-buttons">
+                    <button id="browse-tracks" type="button" class="btn-small btn-surface">Choose files</button>
+                    <button id="load-sample" type="button" class="btn-small btn-sample">Try sample podcast</button>
+                  </div>
+                </div>
+                <input id="track-file-input" type="file" accept="audio/*,.wav,.mp3,.flac,.m4a,.ogg,.webm,.aac" multiple hidden>
+              </div>
+
+              <div id="decode-status" class="decode-status" role="status" aria-live="polite" hidden></div>
+
+              <ul id="track-list" class="track-list" aria-label="Loaded audio tracks"></ul>
+
+              <details id="bookends-panel" class="bookends-details">
+                <summary class="bookends-summary">
+                  <span>Intro / Outro bookends <span class="opt-label">(optional)</span></span>
+                  <span id="bookends-status" class="meta-count">None</span>
+                </summary>
+                <div class="bookends-grid">
+                  <div class="bookend-slot">
+                    <div class="bookend-row">
+                      <span class="bookend-label">Intro</span>
+                      <span id="intro-name" class="bookend-file">Not loaded</span>
+                    </div>
+                    <div class="bookend-actions">
+                      <button id="intro-pick" type="button" class="btn-ghost">Upload intro</button>
+                      <button id="intro-clear" type="button" class="btn-ghost btn-ghost-danger" hidden>Remove</button>
+                      <input id="intro-file-input" type="file" accept="audio/*,.wav,.mp3,.flac,.m4a,.ogg,.webm,.aac" hidden>
+                    </div>
+                  </div>
+                  <div class="bookend-slot">
+                    <div class="bookend-row">
+                      <span class="bookend-label">Outro</span>
+                      <span id="outro-name" class="bookend-file">Not loaded</span>
+                    </div>
+                    <div class="bookend-actions">
+                      <button id="outro-pick" type="button" class="btn-ghost">Upload outro</button>
+                      <button id="outro-clear" type="button" class="btn-ghost btn-ghost-danger" hidden>Remove</button>
+                      <input id="outro-file-input" type="file" accept="audio/*,.wav,.mp3,.flac,.m4a,.ogg,.webm,.aac" hidden>
+                    </div>
+                  </div>
+                </div>
+                <p id="bookends-nocut-note" class="helper-note" hidden>Intro and outro bookends are skipped while Timeline Lock (No Cuts) is active.</p>
+              </details>
+            </section>
+
+            <!-- SIMPLE MODE PANEL -->
+            <section id="panel-simple" class="panel" role="tabpanel" aria-labelledby="mode-simple">
+              <div class="panel-head">
+                <h2>Processing</h2>
+                <span id="simple-preset-desc" class="meta-count">Balanced 19-stage cleanup</span>
+              </div>
+
+              <div class="strength-control">
+                <div class="strength-head">
+                  <label for="simple-strength" class="field-label">Master Strength</label>
+                  <div class="strength-readout">
+                    <span id="strength-label" class="strength-word">Strong</span>
+                    <output id="strength-value" for="simple-strength" class="num-value">80%</output>
+                  </div>
+                </div>
+                <input id="simple-strength" type="range" min="0" max="100" step="1" value="80" class="range-input">
+                <div class="strength-scale" aria-hidden="true">
+                  <span>0% Off</span>
+                  <span>50% Gentle</span>
+                  <span>80% Standard</span>
+                  <span>100% Max</span>
+                </div>
+              </div>
+
+              <div class="control-block">
+                <div class="block-label">Stage groups</div>
+                <div id="simple-groups" class="group-list"></div>
+              </div>
+
+              <div class="control-block engine-row-simple">
+                <label for="simple-denoise-engine" class="field-label">Denoise engine</label>
+                <select id="simple-denoise-engine" class="select-input">
+                  <option value="neural">DeepFilterNet3 (Neural · 48 kHz WASM)</option>
+                  <option value="spectral">Spectral MMSE-LSA (Fast DSP)</option>
+                </select>
+                <span class="helper-note">Neural model (~22 MB) runs locally in WebAssembly and caches offline after first run.</span>
+              </div>
+
+              <div class="control-block">
+                <label class="toggle-row lock-row" for="simple-nocut">
+                  <span class="toggle-copy">
+                    <span class="toggle-title">Timeline Lock (Video Sync)</span>
+                    <span class="toggle-desc">Preserves exact length — skips align, silence tightening, and bookends.</span>
+                  </span>
+                  <input id="simple-nocut" type="checkbox" class="switch-input">
+                  <span class="switch-track" aria-hidden="true"></span>
+                </label>
+              </div>
+
+              <div class="control-block">
+                <div class="block-label">Delivery target</div>
+                <div id="delivery-pills" class="pill-group" role="group" aria-label="Delivery loudness target">
+                  <button type="button" class="pill-btn" data-target="podcast">Podcast <span class="pill-val">−16 LUFS</span></button>
+                  <button type="button" class="pill-btn" data-target="broadcast">Broadcast <span class="pill-val">−23 LUFS</span></button>
+                  <button type="button" class="pill-btn" data-target="streaming">Streaming <span class="pill-val">−14 LUFS</span></button>
+                  <button type="button" class="pill-btn" data-target="raw">Raw Mix</button>
+                </div>
+              </div>
+
+              <div class="control-block format-row-simple">
+                <label for="simple-format" class="field-label">Output format</label>
+                <select id="simple-format" class="select-input"></select>
+              </div>
+            </section>
+
+            <!-- ADVANCED MODE PANEL -->
+            <section id="panel-advanced" class="panel" role="tabpanel" aria-labelledby="mode-advanced" hidden>
+              <div class="panel-head">
+                <h2>Effect Pipeline Rack</h2>
+                <div class="panel-head-actions">
+                  <button id="reset-order-btn" type="button" class="btn-link">Reset order</button>
+                </div>
+              </div>
+
+              <div class="adv-top-bar">
+                <div class="strength-compact">
+                  <label for="adv-strength" class="field-label">Strength</label>
+                  <input id="adv-strength" type="range" min="0" max="100" step="1" value="80" class="range-input">
+                  <output id="adv-strength-value" for="adv-strength" class="num-value">80%</output>
+                </div>
+                <label class="inline-check" for="adv-nocut">
+                  <input id="adv-nocut" type="checkbox">
+                  <span>Timeline Lock</span>
+                </label>
+              </div>
+
+              <div id="stage-filters" class="filter-bar" role="group" aria-label="Filter pipeline stages"></div>
+
+              <div id="stage-rack" class="stage-rack" aria-label="Customizable 19-stage DSP pipeline"></div>
+
+              <div class="engine-settings">
+                <h3 class="sub-heading">Delivery &amp; Engine</h3>
+                <div class="engine-grid">
+                  <label class="field-cell">
+                    <span class="field-label">Target LUFS</span>
+                    <input id="cfg-lufs" type="number" class="num-input" min="-36" max="-8" step="0.5">
+                  </label>
+                  <label class="field-cell">
+                    <span class="field-label">True Peak (dBTP)</span>
+                    <input id="cfg-true-peak" type="number" class="num-input" min="-6" max="0" step="0.1">
+                  </label>
+                  <label class="field-cell">
+                    <span class="field-label">Limiter Margin (dB)</span>
+                    <input id="cfg-tp-margin" type="number" class="num-input" min="0" max="4" step="0.1">
+                  </label>
+                  <label class="field-cell">
+                    <span class="field-label">Output Sample Rate</span>
+                    <select id="cfg-out-sr" class="select-input">
+                      <option value="44100">44.1 kHz</option>
+                      <option value="48000">48 kHz</option>
+                      <option value="24000">24 kHz</option>
+                    </select>
+                  </label>
+                </div>
+                <div class="engine-checks">
+                  <label class="inline-check" for="cfg-master">
+                    <input id="cfg-master" type="checkbox">
+                    <span>Enable mastering (loudnorm + limiter)</span>
+                  </label>
+                  <label class="inline-check" for="cfg-snapshots">
+                    <input id="cfg-snapshots" type="checkbox">
+                    <span>Keep stage snapshots for step-by-step A/B audition</span>
+                  </label>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <!-- RIGHT COLUMN: Process Action, Waveform Monitor, A/B Comparison, Delivery QC & Export -->
+          <div class="studio-col studio-col-monitor">
+            <div class="monitor-sticky">
+              <!-- Process Action & Progress -->
+              <section class="panel action-panel" aria-label="Render controls">
+                <div class="process-row">
+                  <button id="process-btn" type="button" class="btn-process" disabled>Process Podcast</button>
+                  <button id="cancel-btn" type="button" class="btn-cancel" hidden>Cancel</button>
+                </div>
+                <p id="process-hint" class="process-hint">Load audio tracks or click “Try sample podcast” to begin.</p>
+
+                <div id="progress-box" class="progress-box" hidden aria-live="polite">
+                  <div class="progress-head">
+                    <span id="progress-stage-label" class="progress-stage">Preparing…</span>
+                    <span id="progress-meta" class="num-value">0% · 0.0s</span>
+                  </div>
+                  <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress-bar-aria">
+                    <div id="progress-fill" class="progress-fill"></div>
+                  </div>
+                  <p id="progress-desc" class="progress-desc"></p>
+                </div>
+
+                <div id="error-banner" class="error-banner" role="alert" hidden>
+                  <span id="error-text"></span>
+                  <button id="error-dismiss" type="button" class="btn-ghost" aria-label="Dismiss error">Dismiss</button>
+                </div>
+              </section>
+
+              <!-- Waveform & A/B Comparison Monitor -->
+              <section class="panel monitor-panel" aria-labelledby="monitor-heading">
+                <div class="panel-head">
+                  <h2 id="monitor-heading">Monitor &amp; A/B Audition</h2>
+                  <div class="waveform-legend" aria-hidden="true">
+                    <span class="legend-item"><span class="swatch swatch-orig"></span>Original</span>
+                    <span class="legend-item"><span class="swatch swatch-proc"></span>Processed</span>
+                  </div>
+                </div>
+
+                <div class="waveform-wrap">
+                  <canvas id="waveform-canvas" class="waveform-canvas" aria-label="Interactive audio waveform comparison canvas"></canvas>
+                </div>
+
+                <div class="transport-bar">
+                  <div class="transport-left">
+                    <button id="transport-back" type="button" class="btn-icon" title="Back 5 seconds" aria-label="Skip back 5 seconds" disabled>−5s</button>
+                    <button id="transport-play" type="button" class="btn-play" title="Play or pause (Space)" aria-label="Play" disabled>Play</button>
+                    <button id="transport-fwd" type="button" class="btn-icon" title="Forward 5 seconds" aria-label="Skip forward 5 seconds" disabled>+5s</button>
+                    <button id="transport-loop" type="button" class="btn-icon btn-toggle" title="Loop playback" aria-pressed="false" disabled>Loop</button>
+                  </div>
+                  <div class="time-readout num-value" aria-live="off">
+                    <span id="time-current">00:00.0</span>
+                    <span class="time-sep">/</span>
+                    <span id="time-total">00:00.0</span>
+                  </div>
+                </div>
+
+                <div class="ab-bar">
+                  <div class="ab-switch" role="group" aria-label="Compare Original or Processed audio">
+                    <button id="ab-original" type="button" class="ab-btn" aria-pressed="false" disabled>Original <kbd>A</kbd></button>
+                    <button id="ab-processed" type="button" class="ab-btn is-active" aria-pressed="true" disabled>Processed <kbd>B</kbd></button>
+                  </div>
+                  <label class="inline-check match-check" for="ab-loudness-match" title="Matches Original A RMS level to Processed B so loudness does not bias your ears">
+                    <input id="ab-loudness-match" type="checkbox" checked>
+                    <span>Match loudness</span>
+                    <span id="ab-match-delta" class="match-delta num-value"></span>
+                  </label>
+                </div>
+
+                <div id="snapshot-bar" class="snapshot-bar" hidden>
+                  <label for="snapshot-select" class="field-label">Stage snapshot</label>
+                  <select id="snapshot-select" class="select-input snapshot-select"></select>
+                </div>
+                <p id="duration-diff-note" class="helper-note" hidden></p>
+              </section>
+
+              <!-- Delivery QC & Export -->
+              <section class="panel qc-panel" aria-labelledby="qc-heading">
+                <div class="panel-head">
+                  <h2 id="qc-heading">Delivery QC &amp; Export</h2>
+                  <span id="qc-status-badge" class="status-badge is-idle">Awaiting render</span>
+                </div>
+
+                <div class="qc-grid" aria-label="Loudness and peak quality metrics">
+                  <div class="qc-metric">
+                    <span class="qc-label">File LUFS</span>
+                    <span id="qc-lufs" class="qc-value num-value">—</span>
+                    <span class="qc-sub">Integrated mono</span>
+                  </div>
+                  <div class="qc-metric">
+                    <span class="qc-label">
+                      Dual-Mono LUFS
+                      <span class="info-tip" tabindex="0" title="A mono podcast file plays identically on both Left and Right speakers, adding +3.0 dB (+10·log₁₀2) in stereo playback.">?</span>
+                    </span>
+                    <span id="qc-dual-lufs" class="qc-value num-value">—</span>
+                    <span id="qc-target-sub" class="qc-sub">Target −16.0 LUFS</span>
+                  </div>
+                  <div class="qc-metric">
+                    <span class="qc-label">True Peak</span>
+                    <span id="qc-tp" class="qc-value num-value">—</span>
+                    <span id="qc-tp-sub" class="qc-sub">Ceiling −1.5 dBTP</span>
+                  </div>
+                  <div class="qc-metric">
+                    <span class="qc-label">LRA</span>
+                    <span id="qc-lra" class="qc-value num-value">—</span>
+                    <span class="qc-sub">Dynamic range</span>
+                  </div>
+                  <div class="qc-metric">
+                    <span class="qc-label">Duration</span>
+                    <span id="qc-duration" class="qc-value num-value">—</span>
+                    <span id="qc-trimmed" class="qc-sub">Input → output</span>
+                  </div>
+                  <div class="qc-metric">
+                    <span class="qc-label">Render Time</span>
+                    <span id="qc-time" class="qc-value num-value">—</span>
+                    <span id="qc-speed" class="qc-sub">Browser worker</span>
+                  </div>
+                </div>
+
+                <ul id="qc-warnings" class="qc-warnings" hidden aria-label="QC warnings"></ul>
+
+                <div class="export-bar">
+                  <div class="export-format-cell">
+                    <label for="export-format" class="sr-only">Export format</label>
+                    <select id="export-format" class="select-input" disabled></select>
+                  </div>
+                  <button id="download-audio" type="button" class="btn-export-primary" disabled>Download Audio</button>
+                  <button id="download-qc" type="button" class="btn-ghost" disabled>QC JSON</button>
+                </div>
+                <p id="export-status" class="helper-note" aria-live="polite"></p>
+
+                <details id="log-details" class="log-details" hidden>
+                  <summary class="log-summary">
+                    <span>Per-stage processing log</span>
+                    <span id="log-count" class="meta-count">0 stages</span>
+                  </summary>
+                  <ol id="stage-log-list" class="stage-log-list"></ol>
+                </details>
+              </section>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div class="footer-links">
+        <a href="/" data-analytics-cta="footer_brand" data-analytics-action="navigate_home">Protocodus</a>
+        <a href="/fun/" data-analytics-cta="footer_fun" data-analytics-action="navigate_section">Fun</a>
+        <a href="https://github.com/voho/podcare" data-analytics-cta="footer_cli_source" data-analytics-action="open_source">Podcare Python CLI</a>
+      </div>
+      <p class="footer-note">
+        DeepFilterNet3 neural denoise runs locally in WebAssembly. Need Whisper filler removal or Sidon generative restoration? See the open-source <a href="https://github.com/voho/podcare" data-analytics-cta="footer_cli_note" data-analytics-action="open_source">Python CLI</a>.
+      </p>
+    </div>
+  </footer>
+</body>
+</html>
