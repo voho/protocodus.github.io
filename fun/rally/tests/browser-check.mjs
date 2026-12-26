@@ -214,7 +214,7 @@ async function checkKeyboardDrive() {
     && parseFloat(document.querySelector('#progress').textContent) > 0, null, { timeout: 45000 });
   await page.keyboard.up('ArrowUp');
   for (const name of ['Autopilot', 'Normal', 'Easy']) {
-    await page.keyboard.press('a');
+    await page.keyboard.press('p');
     assert.equal(await page.locator('#guide-name').textContent(), name);
   }
   await page.keyboard.press('c');
@@ -422,7 +422,7 @@ async function checkFinishRecords() {
       assert.equal(await page.locator('#menu-title').textContent(), 'Stage complete');
       await page.locator('#restart').click();
       const before = await saved();
-      await page.keyboard.press('a');
+      await page.keyboard.press('p');
       await page.locator('#race-menu').waitFor({ timeout: 120000 });
       assert.match(await page.locator('#finish-report').textContent(), /Autopilot.*does not count/);
       assert.equal(await saved(), before, 'the autopilot leaves the records alone');
