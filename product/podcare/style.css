@@ -310,7 +310,10 @@ a.btn { display: inline-grid; place-items: center; text-decoration: none; }
 .export label { grid-column: 1 / -1; font-weight: 640; font-size: 1.125rem; }
 .export select { min-height: 3.25rem; min-width: 0; }
 .export p { grid-column: 1 / -1; min-height: 1.5em; }
-.export .coffee-link { grid-column: 1 / -1; justify-self: end; min-height: 2.75rem; }
+.coffee-btn { grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; gap: 0.6rem; min-height: 3.25rem; padding: 0.5rem 1rem; border: 1px solid var(--ink); border-radius: var(--radius); background: #ffdd00; color: var(--ink); text-decoration: none; }
+.coffee-btn:hover { background: #ffe94d; }
+.coffee-btn svg { flex: none; }
+.coffee-btn strong { display: inline-block; }
 .qc dl { margin-top: 0.6rem; border-top: 1px solid var(--ink); }
 .qc dl div { display: flex; justify-content: space-between; gap: 1rem; padding-block: 0.4rem; border-bottom: 1px solid var(--rule); }
 .qc dt { color: var(--ink-2); }
