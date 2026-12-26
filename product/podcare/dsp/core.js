@@ -372,18 +372,6 @@ export function plosiveBurstMult(cfg) {
   return lerp(24.0, 4.0, stageStrength(cfg, 'plosives'));
 }
 
-export function plosiveDominance(cfg) {
-  const o = getOverride(cfg, 'plosives', 'dominance');
-  if (o !== undefined) return o;
-  return lerp(0.8, 0.4, stageStrength(cfg, 'plosives'));
-}
-
-export function plosiveTargetMult(cfg) {
-  const o = getOverride(cfg, 'plosives', 'targetMult');
-  if (o !== undefined) return o;
-  return lerp(8.0, 3.0, stageStrength(cfg, 'plosives'));
-}
-
 export function deessRatio(cfg) {
   const o = getOverride(cfg, 'deess', 'ratio');
   if (o !== undefined) return o;

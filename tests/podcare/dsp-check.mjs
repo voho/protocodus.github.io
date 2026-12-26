@@ -523,10 +523,6 @@ check('core: strength helpers match config.py exactly', () => {
 
   approx(core.plosiveBurstMult(c0), 24, 1e-9);
   approx(core.plosiveBurstMult(c1), 4, 1e-9);
-  approx(core.plosiveDominance(c0), 0.8, 1e-9);
-  approx(core.plosiveDominance(c1), 0.4, 1e-9);
-  approx(core.plosiveTargetMult(c0), 8, 1e-9);
-  approx(core.plosiveTargetMult(c1), 3, 1e-9);
 
   approx(core.deessRatio(c0), 0.9, 1e-9);
   approx(core.deessRatio(c1), 0.3, 1e-9);

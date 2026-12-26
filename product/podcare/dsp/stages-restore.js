@@ -32,14 +32,9 @@ import {
   dethumpMarginDb,
   dethumpDepthDb,
   plosiveBurstMult,
-  plosiveDominance,
-  plosiveTargetMult,
   blockRms,
   percentile,
-  medianFilter1d,
-  binaryDilation1d,
   smoothGain,
-  gainToSamples,
   processChunked,
   hannWindow,
   rfft,
@@ -706,7 +701,6 @@ export function repairTrack(track, cfg, ctx = {}) {
 
 const LB_BLOCK_S = 0.01;
 const LB_SUB_HZ = 50.0;
-const LB_LOW_HZ = 150.0;
 const LB_SEGMENT_S = 10.0;
 const LB_MIN_SPEECH_BLOCKS = 50;
 const LB_SPEECH_FRAC = 0.01;
@@ -719,14 +713,14 @@ const LB_RELEASE_BLOCKS = 3.0;
  * Turns down bursts of low sound: a knock on the desk, a bump on the stand, a popped P.
  * A burst is what lifts the low end far above the level it usually has nearby. Below 50 Hz
  * there is no voice, so that band shows a burst under any speaker and is brought back to its
- * usual level. 50-150 Hz holds the pitch of a low voice: it is steadier, so half the margin
+ * usual level. From there to `lowHz` lies the pitch of a low voice: it is steadier, so half the margin
  * is enough, and it is turned down by `depthDb` at most, also whenever the band below is.
  */
-function limitLowBursts(audio, sr, marginDb, depthDb) {
+function limitLowBursts(audio, sr, lowHz, marginDb, depthDb) {
   const n = audio.length;
   const hop = Math.floor(LB_BLOCK_S * sr);
   const sub = sosfiltfilt(butterworthSos(4, LB_SUB_HZ, 'lowpass', sr), audio);
-  const low = sosfiltfilt(butterworthSos(4, LB_LOW_HZ, 'lowpass', sr), audio);
+  const low = sosfiltfilt(butterworthSos(4, lowHz, 'lowpass', sr), audio);
   for (let i = 0; i < n; i++) low[i] -= sub[i];
   const eSub = blockEnergy(sub, hop);
   const eLow = blockEnergy(low, hop);
@@ -805,6 +799,8 @@ function blockEnergy(x, hop) {
   return out;
 }
 
+const DT_LOW_HZ = 150.0;
+
 export function dethumpTrack(track, cfg, ctx = {}) {
   const c = normalizeConfig(cfg);
   const depth = dethumpDepthDb(c);
@@ -816,7 +812,7 @@ export function dethumpTrack(track, cfg, ctx = {}) {
     };
   }
   checkAbort(ctx);
-  const res = limitLowBursts(track.audio, c.sr, dethumpMarginDb(c), depth);
+  const res = limitLowBursts(track.audio, c.sr, DT_LOW_HZ, dethumpMarginDb(c), depth);
   if (!res || res.blocks === 0) {
     return {
       audio: track.audio,
@@ -1236,165 +1232,25 @@ export function alignSession(session, cfg, ctx = {}) {
 // 6. Plosive ("p-pop") ducking (plosives.py)
 // ---------------------------------------------------------------------------
 
-const PL_NFFT = 1024;
-const PL_HOP = 256;
-const PL_CHUNK_S = 60.0;
-const PL_MAX_DUCK = Math.pow(10.0, -12.0 / 20.0);
-const PL_SPEECH_FRAC = 0.02;
+const PL_MAX_DUCK_DB = 12.0;
 
-function globalLfMedian(audio, c, sr, ctx = {}) {
-  const step = Math.floor(PL_CHUNK_S * sr);
-  const lfChunks = [];
-  const totChunks = [];
-  let totalFrames = 0;
-
-  for (let start = 0; start < audio.length; start += step) {
-    checkAbort(ctx);
-    const end = Math.min(audio.length, start + step);
-    if (end - start < PL_NFFT) continue;
-    const seg = audio.subarray(start, end);
-    const { re, im, nBins, nFrames, freqs } = stft(seg, { nfft: PL_NFFT, hop: PL_HOP, sr });
-
-    let lfEnd = 0;
-    while (lfEnd < nBins && freqs[lfEnd] <= c.plosiveMaxHz) lfEnd++;
-    if (lfEnd === 0) continue;
-
-    const lfE = new Float64Array(nFrames);
-    const totE = new Float64Array(nFrames);
-    for (let t = 0; t < nFrames; t++) {
-      const base = t * nBins;
-      let lf = 0.0;
-      let tot = 0.0;
-      for (let b = 0; b < lfEnd; b++) {
-        const rr = re[base + b];
-        const ii = im[base + b];
-        const e = rr * rr + ii * ii;
-        lf += e;
-        tot += e;
-      }
-      for (let b = lfEnd; b < nBins; b++) {
-        const rr = re[base + b];
-        const ii = im[base + b];
-        tot += rr * rr + ii * ii;
-      }
-      lfE[t] = lf;
-      totE[t] = tot;
-    }
-    lfChunks.push(lfE);
-    totChunks.push(totE);
-    totalFrames += nFrames;
-  }
-
-  if (totalFrames === 0) return null;
-  const lfAll = new Float64Array(totalFrames);
-  const totAll = new Float64Array(totalFrames);
-  let pos = 0;
-  for (let i = 0; i < lfChunks.length; i++) {
-    lfAll.set(lfChunks[i], pos);
-    totAll.set(totChunks[i], pos);
-    pos += lfChunks[i].length;
-  }
-  const thresh = PL_SPEECH_FRAC * percentile(totAll, 90.0);
-  const speechLf = [];
-  for (let i = 0; i < totalFrames; i++) {
-    if (totAll[i] > thresh) speechLf.push(lfAll[i]);
-  }
-  const refArr = speechLf.length > 0 ? speechLf : lfAll;
-  return percentile(refArr, 50.0) + 1e-20;
-}
-
-function deplosiveChunk(chunk, c, sr, med) {
-  if (chunk.length < PL_NFFT * 4) return { out: chunk, count: 0 };
-  const { re, im, nBins, nFrames, freqs } = stft(chunk, { nfft: PL_NFFT, hop: PL_HOP, sr });
-
-  let lfEnd = 0;
-  while (lfEnd < nBins && freqs[lfEnd] <= c.plosiveMaxHz) lfEnd++;
-  if (lfEnd === 0) return { out: chunk, count: 0 };
-
-  const burstMult = plosiveBurstMult(c);
-  const dominance = plosiveDominance(c);
-  const target = plosiveTargetMult(c) * med;
-  const burstThresh = burstMult * med;
-
-  const gain = new Float64Array(nFrames);
-  let count = 0;
-  for (let t = 0; t < nFrames; t++) {
-    const base = t * nBins;
-    let lf = 0.0;
-    let tot = 0.0;
-    for (let b = 0; b < lfEnd; b++) {
-      const rr = re[base + b];
-      const ii = im[base + b];
-      const e = rr * rr + ii * ii;
-      lf += e;
-      tot += e;
-    }
-    for (let b = lfEnd; b < nBins; b++) {
-      const rr = re[base + b];
-      const ii = im[base + b];
-      tot += rr * rr + ii * ii;
-    }
-    if (lf > burstThresh && lf / (tot + 1e-20) > dominance) {
-      gain[t] = Math.max(Math.sqrt(target / lf), PL_MAX_DUCK);
-      count++;
-    } else {
-      gain[t] = 1.0;
-    }
-  }
-  if (count === 0) return { out: chunk, count: 0 };
-
-  // Feather ±1 frame with identity padding at chunk boundaries.
-  for (let t = 0; t < nFrames; t++) {
-    const gPrev = t > 0 ? gain[t - 1] : 1.0;
-    const gCurr = gain[t];
-    const gNext = t + 1 < nFrames ? gain[t + 1] : 1.0;
-    const g = Math.min(gPrev, gCurr, gNext);
-    if (g < 1.0) {
-      const base = t * nBins;
-      for (let b = 0; b < lfEnd; b++) {
-        re[base + b] *= g;
-        im[base + b] *= g;
-      }
-    }
-  }
-
-  const out = istft(re, im, nBins, nFrames, { nfft: PL_NFFT, hop: PL_HOP, length: chunk.length });
-  return { out, count };
-}
-
+/** A popped P is a burst of low sound like a knock, so it goes through the same limiter. */
 export function deplosiveTrack(track, cfg, ctx = {}) {
   const c = normalizeConfig(cfg);
-  const sr = c.sr;
-  const med = globalLfMedian(track.audio, c, sr, ctx);
-  if (med === null) {
+  checkAbort(ctx);
+  const marginDb = 20.0 * Math.log10(plosiveBurstMult(c));
+  const res = track.audio.length < c.sr ? null : limitLowBursts(track.audio, c.sr, c.plosiveMaxHz, marginDb, PL_MAX_DUCK_DB);
+  if (!res || res.blocks === 0) {
     return {
       audio: track.audio,
-      log: `plosives: ${track.name} — too short`,
-      metrics: { duckedFrames: 0 },
+      log: `plosives: ${track.name} — none detected`,
+      metrics: { duckedBlocks: 0 },
     };
   }
-  let nBurst = 0;
-  const audio = processChunked(
-    track.audio,
-    sr,
-    (chunk) => {
-      const { out, count } = deplosiveChunk(chunk, c, sr, med);
-      nBurst += count;
-      return out;
-    },
-    {
-      chunkS: PL_CHUNK_S,
-      overlapS: 1.0,
-      onProgress: chunkProgressFn(ctx),
-      checkAbort: ctx.checkAbort,
-    },
-  );
   return {
-    audio,
-    log: nBurst > 0
-      ? `plosives: ${track.name} — ducked ${nBurst} frame(s)`
-      : `plosives: ${track.name} — none detected`,
-    metrics: { duckedFrames: nBurst },
+    audio: res.audio,
+    log: `plosives: ${track.name} — turned down ${res.blocks} block(s)`,
+    metrics: { duckedBlocks: res.blocks },
   };
 }
 
