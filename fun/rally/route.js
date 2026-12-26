@@ -135,7 +135,7 @@ export const STAGES = [
   },
   {
     id: 'vietnam',
-    name: 'Khau Phạ Terraces',
+    name: 'Lìm Mông Terraces',
     region: 'Mù Cang Chải, Yên Bái',
     country: 'Vietnam',
     flag: 'vietnamese',

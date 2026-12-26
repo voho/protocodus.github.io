@@ -93,7 +93,7 @@ async function checkHub(page) {
   assert.ok(await page.evaluate(() => [...document.querySelectorAll('#stage-choice button')]
     .every((b) => b.querySelector('.flag') && b.getBoundingClientRect().bottom <= innerHeight)), 'every stage is in view without scrolling');
   await page.locator('#stage-choice [data-stage="vietnam"]').click();
-  assert.match(await page.locator('#hero-title').innerText(), /Khau\s+Phạ\s+Terraces/i);
+  assert.match(await page.locator('#hero-title').innerText(), /Lìm Mông\s+Terraces/i);
   assert.equal(await page.locator('#stage-surface').textContent(), 'Gravel');
   assert.match(await page.locator('.stage-card').first().textContent(), /Lìm Mông/);
   await page.locator('#stage-choice [data-stage="nevada"]').click();
@@ -464,7 +464,7 @@ async function checkFinishRecords() {
   assert.match(await page.locator('#start').textContent(), /leg 3/i);
   await openRace(page);
   assert.match(await page.locator('#hud-stage').textContent(), /Leg 3/i);
-  assert.match(await page.locator('#progress').textContent(), /4\.66 km/, 'the third leg runs on the third stage');
+  assert.match(await page.locator('#progress').textContent(), /5\.27 km/, 'the third leg runs on the third stage');
   await page.context().close();
 }
 

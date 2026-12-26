@@ -58,7 +58,7 @@ Ten stages follow real roads in other countries, traced from maps and standing o
 | Slea Head | Tarmac, Dingle Peninsula, Ireland | 5.28 km | 123 m up, 130 m down | A narrow road between stone walls, a hairpin over the stream at Glenfahan, beehive huts, a corniche on the cliff above the Atlantic |
 | Valley of Fire | Tarmac, Nevada | 5.58 km | 128 m up, 148 m down | Walls of red sandstone, a long straight over three crests, striped rock, then the pale White Domes |
 | Cap Fréhel | Tarmac, Brittany | 5.67 km | 97 m up, 72 m down | Granite houses behind garden walls, fast bends past the dunes, purple heath above the sea, the lighthouse at the end |
-| Khau Phạ Terraces | Earth, Yên Bái, Vietnam | 4.89 km | 170 m up, 186 m down | Golden rice terraces, a stream with water wheels, stilt houses, tight bends up to the pass |
+| Lìm Mông Terraces | Earth, Yên Bái, Vietnam | 4.89 km | 170 m up, 186 m down | Golden rice terraces, a stream with water wheels, stilt houses, tight bends up to the pass |
 
 `world/land.js` describes what a landscape needs to tell the game: heights, photograph, woods, crops, climate and planting. Bohemia is built in. The land of every other stage is a folder in `world/regions`, which `loadLand` downloads only when the stage is shown on the map or driven:
 
