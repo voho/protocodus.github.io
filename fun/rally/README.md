@@ -37,37 +37,15 @@ The loader prepares the scenery and shadows before the countdown. The stationary
 
 The reverse run uses the same physical world. The directed route in `run.js` reverses the heading, longitudinal grade, lateral sign, sector order and corner calls. The stage briefing displays 10 m contours and the road elevation profile, which ranges from 358 to 391 m above the Baltic datum. The HUD draws the angle and direction of each corner call and shows the distance to turn-in. The route map marks the sector splits, finish and current heading. An isolated browser stall resumes with one frame of driving time so the car and stopwatch stay together. Each direction has its own clock record. Ordered control lines block shortcuts and place a recovered car at its last verified section.
 
-## Trosky Climb
-
-A 4.19 km gravel stage around the hill of Trosky castle, about four kilometres from the first one. It stands on the same national elevation model. The road alignment is original, and the two plugs, towers and curtain wall in `world/castle.js` are a free model of the ruin.
-
-| Sector | Driving design | Main scenery |
-| --- | --- | --- |
-| Ktová Fields | A fast descent over loose stone, with a jump. | Open fields, scattered farmsteads and the castle on the skyline |
-| Castle Wood | A steep climb that breaks out of the trees into a long hairpin. | Dark mixed forest, then the two towers above the road |
-| Trosky Terraces | Three hairpins stepping down the hill. | Pastures, hay bales and stone farmhouses |
-| Troskovice | One more hairpin in damp woods, then a run through the village. | Forest, a church and a dense group of cottages |
-
-On gravel the tyres slide further before they let go, throw stones and raise dust that hangs behind the car, and traffic leaves two packed tracks with loose stone between them. The ruin is floodlit on the night stage. Three humps, listed as `jumps` in `sites.js`, throw a fast car into the air in either direction. The co-driver calls them, spectators gather there, and the replay films each one from where the cars land.
-
-## Kozákov Hill
-
-A 4.66 km tarmac hill climb from the meadows of Karlovice to the summit of Kozákov, 134 metres higher. The surveyed terrain is the same model again, and the road is original. Past the edge of the survey the land is mirrored, so that the summit has hills behind it.
-
-| Sector | Driving design | Main scenery |
-| --- | --- | --- |
-| Karlovice Meadows | Fast and open, with one tight left. | Meadows, a brook and scattered farms |
-| Beech Woods | Linked bends on tarmac kept wet by springs. | Dense beech and spruce |
-| Lestkov | Fast bends, a jump and a right-left jink. | A farm village with a church |
-| Kozákov Hairpins | Four hairpins stacked up an open slope. | Pastures, wide views and the lookout tower |
-
-The legs of the hairpins run close together. `stacked` in `sites.js` makes the ground between them meet halfway (`measureRoom` in `route.js`). `world/lookout.js` models the tower, which is lit at night.
+## Stages
 
 `sites.js` holds everything that differs between the stages: the survey points, sectors, banks, springs, buildings and landmarks. Its `character` table tells the planting and terrain code which kind of country each part of the road runs through. To add a stage, add an entry there and in `STAGES` (`route.js`), and its sector texts in `sector-notes.js`. Then rebuild the pace table, the co-driver, the visibility table and the hub pictures.
 
+Jumps are humps listed as `jumps` in `sites.js`. They throw a fast car into the air in either direction. The co-driver calls them, spectators gather there, and the replay films each one from where the cars land. Where two legs of a road run close together, `stacked` makes the ground between them meet halfway (`measureRoom` in `route.js`). On gravel the tyres slide further before they let go, throw stones and raise dust that hangs behind the car, and traffic leaves two packed tracks with loose stone between them.
+
 ## The stages abroad
 
-Six stages follow real roads in other countries, traced from maps and standing on their real terrain. The game widens the roads, smooths them for a rally car and moves some landmarks closer to them.
+Ten stages follow real roads in other countries, traced from maps and standing on their real terrain. The game widens the roads, smooths them for a rally car and moves some landmarks closer to them.
 
 | Stage | Road | Length | Climb and fall | Character |
 | --- | --- | --- | --- | --- |
@@ -77,13 +55,19 @@ Six stages follow real roads in other countries, traced from maps and standing o
 | Zahara Climb | Tarmac, Andalusia | 4.94 km | 233 m up, 86 m down | Sweeps above a turquoise reservoir, one long climb, a white village under its Moorish tower, olive terraces |
 | Sénanque Valley | Tarmac, Provence | 4.96 km | 220 m up, 76 m down | Dry-stone walls, a narrow cliff road, the abbey in its lavender, hairpins through the oaks, an open lavender plateau |
 | Crete Senesi | White gravel, Tuscany | 4.65 km | 186 m up, 85 m down | A ridge road like a roller coaster, lonely farms with cypress rows, bare clay gullies, two hairpins up to a tower |
+| Slea Head | Tarmac, Dingle Peninsula, Ireland | 5.28 km | 123 m up, 130 m down | A narrow road between stone walls, a hairpin over the stream at Glenfahan, beehive huts, a corniche on the cliff above the Atlantic |
+| Valley of Fire | Tarmac, Nevada | 5.58 km | 128 m up, 148 m down | Walls of red sandstone, a long straight over three crests, striped rock, then the pale White Domes |
+| Cap Fréhel | Tarmac, Brittany | 5.67 km | 97 m up, 72 m down | Granite houses behind garden walls, fast bends past the dunes, purple heath above the sea, the lighthouse at the end |
+| Khau Phạ Terraces | Earth, Yên Bái, Vietnam | 4.89 km | 170 m up, 186 m down | Golden rice terraces, a stream with water wheels, stilt houses, tight bends up to the pass |
 
 `world/land.js` describes what a landscape needs to tell the game: heights, photograph, woods, crops, climate and planting. Bohemia is built in. The land of every other stage is a folder in `world/regions`, which `loadLand` downloads only when the stage is shown on the map or driven:
 
 - `index.js` puts the land together from the files below.
 - `survey.js` and `ortho.webp` hold the measured relief, the land cover, the parcels and the satellite photograph. `python scripts/rally/build-region.py <stage>` makes them from open data, listed with their licences in `world/regions/credits.txt`.
 - `planting.js` chooses the trees, crops, stones and flowers for each kind of country, and `landmarks.js` places the buildings.
-- `models.js` holds the buildings and props. `python scripts/rally/models/build.py <region>` models them in Blender and packs them with their baked shade. `build.py flora` grows the olive, holm oak, stone pine and cypress, and `build.py crops` the vines, lavender, maize, soy and sunflowers. `paint-sprays.py` paints their leaves, `bake-crops.mjs` and `pack-crops.py` draw the crops for the distance, and `bake-crowns.mjs` with `pack-canopies.py` do the same for the trees.
+- `models.js` holds the buildings, rocks and props. `python scripts/rally/models/build.py <region>` models them in Blender and packs them with their baked shade. `build.py flora` grows the olive, holm oak, stone pine and cypress, and `build.py crops` the vines, lavender, maize, soy and sunflowers. `paint-sprays.py` paints their leaves, `bake-crops.mjs` and `pack-crops.py` draw the crops for the distance, and `bake-crowns.mjs` with `pack-canopies.py` do the same for the trees.
+
+A landscape can ask for more: `terraces` cuts its fields into steps of that height and draws their banks on the far hills (`regions/terraces.js`), and `strata` paints steep ground as beds of bare rock in that colour. The sea is a lake (`regions/lake.js`) with a wider grid.
 
 `world/rows.js` sets the crops in rows along the parcels. A row near the road is modelled, a farther one is a strip of its picture, and beyond that the ground carries the colour of the crop. In the mist the valleys fill up to a height set by the land, so the peaks of a mountain stage stand clear above them.
 
@@ -103,7 +87,7 @@ The driving guide has three modes. The HUD shows the one in use, and A, a tap on
 
 All of them only move the wheel and the pedals, so the replays treat every run alike. The autopilot follows a planned line like the rival crews, but `autopilot-table.js` tells it how hard to push on every 60 metres. `node scripts/rally/build-autopilot-table.mjs <local site address> [stage...]` finds those numbers: it drives each stage dozens of times in the game's own page, a little clear of the walls and trees, and keeps every change that saves time without leaving the road. Rebuild the table after a change to the physics, the road or the scenery beside it.
 
-A ghost is a ten-per-second trace of a run (`ghost.js`). The next medal is driven by a simulated crew while the stage loads, and a personal best is stored in the browser. The HUD shows the live gap to it. The rally is six legs over the three Bohemian stages, each in its own condition, against the crews at one of three levels. Its progress is saved after every leg.
+A ghost is a ten-per-second trace of a run (`ghost.js`). The next medal is driven by a simulated crew while the stage loads, and a personal best is stored in the browser. The HUD shows the live gap to it. The rally is six legs over six stages, from Bohemia to the Furka pass, each in its own condition, against the crews at one of three levels. Its progress is saved after every leg.
 
 A crash dents the bodywork (`cars/finishes.js` crumples the panels in the shader). In a rally it also costs power, pulls the steering to one side and stays with the car for the next leg. The crew can repair it at the roadside for a time penalty, or carry on to the service park before the third and fifth legs. In a time trial damage only shows. A badly damaged car steams.
 

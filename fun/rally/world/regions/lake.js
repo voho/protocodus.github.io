@@ -1,14 +1,13 @@
 import * as THREE from 'three';
 import { rippleTexture } from '../brook.js';
 
-const CELL = 40;
-
 // The water of a lake, from the point `x`, `z` on it out to its shores. The level
-// is that of `lake` in the survey, and `reach` how far from there it is drawn.
-export function layLake(c, { x: x0, z: z0, reach = 2400, shallow = 0x79c2ab, deep = 0x1f7f80 }) {
-  const { land } = c.route, level = land.lake, half = Math.ceil(reach / CELL), size = 2 * half + 1;
+// is that of `lake` in the survey, and `reach` how far from there it is drawn. A
+// sea is laid in larger cells.
+export function layLake(c, { x: x0, z: z0, reach = 2400, cell = 40, shallow = 0x79c2ab, deep = 0x1f7f80 }) {
+  const { land } = c.route, level = land.lake, half = Math.ceil(reach / cell), size = 2 * half + 1;
   const height = new Float32Array(size * size), wet = new Uint8Array(size * size);
-  const place = (i) => [x0 + ((i % size) - half) * CELL, z0 + (Math.floor(i / size) - half) * CELL];
+  const place = (i) => [x0 + ((i % size) - half) * cell, z0 + (Math.floor(i / size) - half) * cell];
   for (let i = 0; i < height.length; i++) height[i] = land.height(...place(i));
   // From one crossing of the grid to the next, as long as there is open water.
   // A valley beyond the dam lies lower still, and stays dry.

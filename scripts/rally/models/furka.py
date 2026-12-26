@@ -11,10 +11,10 @@ def pane(u, z, w=1.0, h=1.6, shutter=GREEN, trim=0xd2dae0, **more):
 
 
 def letters(m, slot, w, h, key='signage'):
-    """A panel from the sign atlas, whose rows are eight to the texture."""
-    v0 = 1 - (slot + 1) / 8
+    """A panel from the sign atlas, whose rows are sixteen to the texture."""
+    v0 = 1 - (slot + 1) / 16
     m.mesh(key, [(-w / 2, 0, 0), (w / 2, 0, 0), (w / 2, 0, h), (-w / 2, 0, h)], [(0, 1, 2, 3)], 0xffffff,
-           uvs=[(0.002, v0 + 0.002), (0.998, v0 + 0.002), (0.998, v0 + 0.123), (0.002, v0 + 0.123)], flat=True)
+           uvs=[(0.002, v0 + 0.001), (0.998, v0 + 0.001), (0.998, v0 + 0.0615), (0.002, v0 + 0.0615)], flat=True)
 
 
 def mansard(m, x0, x1, y0, y1, z, height, inset, color, bays):

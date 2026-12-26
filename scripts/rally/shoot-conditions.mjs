@@ -1,21 +1,23 @@
 // Prints the hub's pictures of a playable stage, one for each condition.
-// Run against a local static server, e.g. node scripts/rally/shoot-conditions.mjs http://localhost:8000 trosky [condition ...]
+// Run against a local static server, e.g. node scripts/rally/shoot-conditions.mjs http://localhost:8000 furka [condition ...]
 import { writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { CONDITIONS } from '../../fun/rally/conditions.js';
 
 const [origin, stageId, ...ids] = process.argv.slice(2);
-// Where the car stands, and the folder under art/.
+// Where the car stands, the folder under art/, and whether it drives the other way.
 const scene = {
   czech: { distance: 1650, folder: '' },
-  trosky: { distance: 2250, folder: 'trosky/' },
-  kozakov: { distance: 4260, folder: 'kozakov/' },
   iowa: { distance: 922, folder: 'iowa/' },
   furka: { distance: 4218, folder: 'furka/' },
   alsace: { distance: 3215, folder: 'alsace/' },
   andalusia: { distance: 4046, folder: 'andalusia/' },
   provence: { distance: 4486, folder: 'provence/' },
   tuscany: { distance: 3830, folder: 'tuscany/' },
+  ireland: { distance: 4420, folder: 'ireland/' },
+  nevada: { distance: 900, folder: 'nevada/' },
+  bretagne: { distance: 120, reverse: true, folder: 'bretagne/' },
+  vietnam: { distance: 3140, folder: 'vietnam/' },
 }[stageId];
 if (!scene) throw new Error('Pass the address of the local site and the id of the stage.');
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
@@ -29,21 +31,21 @@ async function shoot(id) {
     };
   });
   await page.goto(new URL('/fun/rally/', origin).href);
-  const pictures = await page.evaluate(async ({ id, stageId, distance }) => {
-    const [{ createView }, { loadLand, prepareDrivingRoute, STAGES }, { createRouteLayout }, { CARS }, { createVehicle, resetVehicle }, { conditionById }] =
+  const pictures = await page.evaluate(async ({ id, stageId, distance, reverse }) => {
+    const [{ createView }, { loadLand, prepareDrivingRoute, STAGES }, { createRouteLayout }, { CARS }, { createVehicle, resetVehicle }, { conditionById }, { driveRoute }] =
       await Promise.all(
-        ['view', 'stages', 'route', 'garage', 'physics', 'conditions'].map(
+        ['view', 'stages', 'route', 'garage', 'physics', 'conditions', 'run'].map(
           (module) => import(new URL(`./${module}.js`, location.href).href),
         ),
       );
     const stage = STAGES.find((s) => s.id === stageId), car = CARS[1], condition = conditionById(id);
     const layout = createRouteLayout(stage);
     await loadLand(layout);
-    const route = prepareDrivingRoute(layout);
+    const base = prepareDrivingRoute(layout), route = driveRoute(base, reverse);
     document.getElementById('hub').hidden = true;
     document.getElementById('race').hidden = false;
     const canvas = document.getElementById('road-view');
-    const view = await createView(canvas, stage, route, route, car, { condition });
+    const view = await createView(canvas, stage, base, route, car, { condition });
     const state = createVehicle(car, stage, route, condition);
     await view.startingGrid(state);
     resetVehicle(state, route, distance, car.mass);
@@ -65,7 +67,7 @@ async function shoot(id) {
       return paper.toDataURL('image/webp', quality).split(',')[1];
     };
     return { '': print(1920, 1080, 0.74, 0, 0, 1920, 1080), '-small': print(480, 270, 0.78, 660, 340, 1120, 630) };
-  }, { id, stageId, distance: scene.distance });
+  }, { id, stageId, ...scene });
   for (const [suffix, data] of Object.entries(pictures))
     await writeFile(new URL(`../../fun/rally/art/${scene.folder}${id}${suffix}.webp`, import.meta.url), Buffer.from(data, 'base64'));
   await page.close();

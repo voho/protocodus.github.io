@@ -30,66 +30,6 @@ export const sectorInfo = {
       'The trees open onto a view of Hrubá Skála above the valley. The tarmac winds past the crag and back between the rooftops.',
   },
   ],
-  trosky: [
-  {
-    type: 'Open fields',
-    returnBrief:
-      'The woods let go and the road runs down through open fields. Stay off the loose stone outside the tracks.',
-    brief:
-      'Loose gravel runs down through the fields to Ktová. Settle the car before the road turns up into the trees.',
-  },
-  {
-    type: 'Forest climb',
-    returnBrief:
-      'The road drops off the castle hill into the trees. Brake early, because the gravel is loose and the slope adds speed.',
-    brief:
-      'The road climbs hard through the trees. It breaks out into the open below the two towers and folds into a long hairpin.',
-  },
-  {
-    type: 'Farm terraces',
-    returnBrief:
-      'Three hairpins climb the terraces, with the castle ahead at the top of each. Turn in with the handbrake and keep the power on.',
-    brief:
-      'Three hairpins step down the terraces with the castle over your shoulder. Slow the car on the straight, not in the bend.',
-  },
-  {
-    type: 'Woods and village',
-    returnBrief:
-      'The road leaves Troskovice between the farmhouses and climbs into shaded, damp woods before the first terrace.',
-    brief:
-      'Damp woods hide one more hairpin. After it the road falls through the farms of Troskovice to the finish.',
-  },
-  ],
-  kozakov: [
-  {
-    type: 'Valley meadows',
-    returnBrief:
-      'The last kilometre runs out through the meadows. One tight right waits just before the line.',
-    brief:
-      'The start is quick and open, but a tight left comes up just before the brook. Brake for it in a straight line.',
-  },
-  {
-    type: 'Beech woods',
-    returnBrief:
-      'The road drops into the shade of the beeches. Springs keep the inside of the bends wet.',
-    brief:
-      'The road swings through old beech woods. Springs run across the tarmac, so leave a margin in the shade.',
-  },
-  {
-    type: 'Hill village',
-    returnBrief:
-      'After the crest the farms of Lestkov come up fast. The road jinks left and right before the church.',
-    brief:
-      'Fast bends lead past the farms and the church. Beyond the last roof the road jinks right and left.',
-  },
-  {
-    type: 'Hairpin climb',
-    returnBrief:
-      'Four hairpins drop down the open slope, one under the other. Brake early, because the hill pushes the car on.',
-    brief:
-      'Four hairpins climb the open slope towards the lookout tower. You can see each one from the one before it.',
-  },
-  ],
   iowa: [
   {
     type: 'Corn country',
@@ -268,6 +208,126 @@ export const sectorInfo = {
       'Two hairpins drop away from the tower. Use the handbrake and let the gravel turn the car.',
     brief:
       'Two hairpins climb to the hamlet under the old tower. Turn the car with the handbrake and keep the wheels driving.',
+  },
+  ],
+  ireland: [
+  {
+    type: 'Walled fields',
+    returnBrief:
+      'The road runs down between stone walls to Fahan. The walls are close, so do not cut the bends.',
+    brief:
+      'The road slips between stone walls and small green fields. The walls are close, so do not cut the bends.',
+  },
+  {
+    type: 'Valley hairpin',
+    returnBrief:
+      'The road folds into Glenfahan and out again around one hairpin. Brake before the walls close in.',
+    brief:
+      'One tight hairpin turns around the stream of Glenfahan. Brake in a straight line and pull the handbrake.',
+  },
+  {
+    type: 'Cliff road',
+    returnBrief:
+      'The cliff drops to the Atlantic on the outside of every bend. Turn in late around the head.',
+    brief:
+      'The road hangs above the Atlantic and turns sharply around the head. A late turn keeps you away from the edge.',
+  },
+  {
+    type: 'Atlantic bay',
+    returnBrief:
+      'The road falls to the bay and climbs again to the cliffs. Hold the speed through the dip.',
+    brief:
+      'The road leaves the cliffs and dives past the beach of Coumeenoole. Hold the speed through the dip and up to the line.',
+  },
+  ],
+  nevada: [
+  {
+    type: 'Canyon climb',
+    returnBrief:
+      'The road drops steeply out of the red rocks to the line. Brake early, because the last bends tighten.',
+    brief:
+      'The road climbs hard between red walls, then falls over a blind brow. Lift before the top.',
+  },
+  {
+    type: 'Crests',
+    returnBrief:
+      'Three crests follow each other on the straight. Keep the wheels straight and the car flies true.',
+    brief:
+      'Quick bends lead to a straight with three crests. Keep the wheels straight and the car flies true.',
+  },
+  {
+    type: 'Desert sweeps',
+    returnBrief:
+      'Long bends climb to the view of the striped rocks. The tarmac grips, so carry the speed.',
+    brief:
+      'Long bends fall away between striped rocks. The tarmac grips, so carry the speed.',
+  },
+  {
+    type: 'Striped domes',
+    returnBrief:
+      'The road leaves the pale domes with a crest and a square left. Settle the car between them.',
+    brief:
+      'A square right turns towards the pale domes. The last bends are open and end with a crest.',
+  },
+  ],
+  bretagne: [
+  {
+    type: 'Granite village',
+    returnBrief:
+      'The road runs in between the granite houses to the line. The garden walls stand close.',
+    brief:
+      'The road leaves the granite houses past garden walls. It is quick from the start.',
+  },
+  {
+    type: 'Country bends',
+    returnBrief:
+      'The bends link up between hedges and hamlets. One late line sets up the next bend.',
+    brief:
+      'The bends link up between hedges and hamlets. A tidy line through one sets up the next.',
+  },
+  {
+    type: 'Dunes',
+    returnBrief:
+      'The road dips to the dunes behind the beach. Wind blows sand to the edges, so stay in the middle.',
+    brief:
+      'The road drops to the dunes behind the beach, then climbs hard to the cliffs. Stay flat through the dip.',
+  },
+  {
+    type: 'Heather moor',
+    returnBrief:
+      'The heath is open and you can see far ahead. The bends still tighten, so brake before them.',
+    brief:
+      'The road sweeps over purple heath along the cliffs. The lighthouse shows where the line is.',
+  },
+  ],
+  vietnam: [
+  {
+    type: 'Rice terraces',
+    returnBrief:
+      'The earth road climbs through the terraces to the village. Use the banks and keep the engine pulling.',
+    brief:
+      'The earth road falls steeply through the terraces. Brake early, because loose earth makes every stop longer.',
+  },
+  {
+    type: 'Valley floor',
+    returnBrief:
+      'The road is quick between the fields, with a jump by the stream. The climb waits behind the last houses.',
+    brief:
+      'The valley is flat and quick. A bridge crosses the stream, and a jump follows close behind it.',
+  },
+  {
+    type: 'Pass bends',
+    returnBrief:
+      'Hairpins drop to the valley one after another. Turn the car with the handbrake and let it slide.',
+    brief:
+      'The road climbs into the pass around tight bends. Slide the car in and drive it out.',
+  },
+  {
+    type: 'High pass',
+    returnBrief:
+      'The road dips off the pass along the drop. The bends are blind, so listen to the notes.',
+    brief:
+      'The road winds along the drop to the pass. The bends are blind, so listen to the notes.',
   },
   ],
 };

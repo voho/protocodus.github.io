@@ -6,18 +6,29 @@ import { makePaceNotes } from '../run.js';
 import { applyStageLighting, weather } from './daylight.js';
 
 const BODY = 0, LEFT = 1, RIGHT = 2, HEAD = 3, CAMERA = 4, FLAG = 5, UMBRELLA = 6, WORN = 7;
-const JACKET = 0, TROUSERS = 1, SKIN = 2, HAIR = 3, SHOE = 4, WHITE = 5, RED = 6, BLUE = 7, GREEN = 8, YELLOW = 9;
+const JACKET = 0, TROUSERS = 1, SKIN = 2, HAIR = 3, SHOE = 4, WHITE = 5, RED = 6, BLUE = 7, GREEN = 8, YELLOW = 9, ORANGE = 10;
 // The flags people bring along, as coloured parts of the cloth. A part is given
 // by its four corners, from 0 at the pole and the top to 1.
 const bar = (tint, left, top, right, bottom) => [tint, [[left, top], [right, top], [right, bottom], [left, bottom]]];
 const upright = (...tints) => tints.map((tint, i) => bar(tint, i / 3, 0, (i + 1) / 3, 1));
+const starsAndStripes = [bar(BLUE, 0, 0, 0.42, 7 / 13), ...Array.from({ length: 13 }, (_, i) => bar(i % 2 ? WHITE : RED, i < 7 ? 0.42 : 0, i / 13, 1, (i + 1) / 13))];
+// The gold star of Vietnam, and the red that fills the cloth around its ten corners.
+const goldStar = Array.from({ length: 10 }, (_, i) => {
+  const ray = (k) => [Math.sin((k * Math.PI) / 5) / 1.5, -Math.cos((k * Math.PI) / 5)];
+  const tip = (k, r = k % 2 ? 0.12 : 0.31) => ray(k).map((v) => Math.round((0.5 + v * r) * 1e6) / 1e6), rim = (k) => tip(k, 0.5 / Math.max(...ray(k).map(Math.abs)));
+  const [a, b] = [rim(i), rim(i + 1)], corner = [a, b].map(([x]) => x).find((x) => x === 0 || x === 1);
+  // Where the edge turns between two rays, the red reaches into the corner.
+  const bend = a[0] !== b[0] && a[1] !== b[1] ? [corner, [a, b].map(([, y]) => y).find((y) => y === 0 || y === 1)] : b;
+  return [[YELLOW, [[0.5, 0.5], tip(i), tip(i + 1), [0.5, 0.5]]], [RED, [tip(i), a, bend, tip(i + 1)]], [RED, [tip(i + 1), bend, b, tip(i + 1)]]];
+}).flat();
 const flags = {
   bohemia: [
     [WHITE, [[0, 0], [1, 0], [1, 0.5], [0.42, 0.5]]],
     [RED, [[0.42, 0.5], [1, 0.5], [1, 1], [0, 1]]],
     [BLUE, [[0, 0], [0.42, 0.5], [0, 1], [0, 0.5]]],
   ],
-  iowa: [bar(BLUE, 0, 0, 0.42, 7 / 13), ...Array.from({ length: 13 }, (_, i) => bar(i % 2 ? WHITE : RED, i < 7 ? 0.42 : 0, i / 13, 1, (i + 1) / 13))],
+  iowa: starsAndStripes,
+  nevada: starsAndStripes,
   furka: [
     bar(RED, 0, 0, 0.67, 0.19), bar(RED, 0, 0.19, 0.27, 0.4), bar(WHITE, 0.27, 0.19, 0.4, 0.4), bar(RED, 0.4, 0.19, 0.67, 0.4),
     bar(RED, 0, 0.4, 0.13, 0.6), bar(WHITE, 0.13, 0.4, 0.54, 0.6), bar(RED, 0.54, 0.4, 0.67, 0.6),
@@ -27,6 +38,9 @@ const flags = {
   provence: upright(BLUE, WHITE, RED),
   andalusia: [bar(RED, 0, 0, 1, 0.25), bar(YELLOW, 0, 0.25, 1, 0.75), bar(RED, 0, 0.75, 1, 1)],
   tuscany: upright(GREEN, WHITE, RED),
+  ireland: upright(GREEN, WHITE, ORANGE),
+  bretagne: upright(BLUE, WHITE, RED),
+  vietnam: goldStar,
 };
 // The arms hang straight down in the model: where they turn, and the two bones.
 const shoulder = [0.17, 1.405, -0.006], elbow = 1.142, wrist = 0.888;
@@ -553,7 +567,7 @@ function crowdMaterial(caps, uniforms) {
         pose(posed, objectNormal);
         int dye = int(role.y + .5), part = int(role.x + .5);
         vDress = dye == 0 ? jacket : dye == 1 ? trousers : dye == 2 ? mix(vec3(.47, .285, .205), vec3(.20, .10, .062), look.x)
-          : dye == 3 ? hair : dye == 4 ? vec3(.035) : dye == 5 ? vec3(.72) : dye == 6 ? vec3(.55, .03, .03) : dye == 7 ? vec3(.03, .09, .32) : dye == 8 ? vec3(.02, .22, .06) : vec3(.72, .42, .02);
+          : dye == 3 ? hair : dye == 4 ? vec3(.035) : dye == 5 ? vec3(.72) : dye == 6 ? vec3(.55, .03, .03) : dye == 7 ? vec3(.03, .09, .32) : dye == 8 ? vec3(.02, .22, .06) : dye == 9 ? vec3(.72, .42, .02) : vec3(.80, .20, .02);
         vSpot = position;
         // What is worn, or otherwise whether there is a hat.
         vWho = vec4(role.xy, look.z, part > 3 ? role.z : step(.1, fract(look.w)));

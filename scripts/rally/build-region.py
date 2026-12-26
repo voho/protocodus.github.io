@@ -36,7 +36,7 @@ COPERNICUS = "/vsicurl/https://copernicus-dem-30m.s3.amazonaws.com/{0}/{0}.tif"
 WORLDCOVER = "/vsicurl/https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_{}_Map.tif"
 TERRAIN = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{}/{}/{}.png"
 
-# A cloudless Sentinel-2 scene and the gain of its print, how far the hills are
+# A cloudless Sentinel-2 scene and the gain of its print, for all colours or each, how far the hills are
 # drawn, and how many nodes of 16 m blur away the houses and trees that the
 # radar saw. `glades` thin the woods beside the road: from and to in metres,
 # side, inner and outer edge in metres, and the share that is left.
@@ -51,6 +51,10 @@ REGIONS = {
                      glades=[(0, 900, 1, 4, 34, 0.2), (0, 900, -1, 4, 26, 0.3), (1560, 2420, -1, 3, 46, 0.05), (1980, 2260, -1, 40, 110, 0.35), (3420, 3900, 1, 4, 30, 0.3)]),
     "tuscany": dict(scene="32/T/PN/2022/6/S2B_32TPN_20220602_0_L2A", gain=1.6, reach=3400, smooth=1.2,
                     glades=[(0, 560, -1, 4, 40, 0.15), (0, 300, 1, 4, 30, 0.15)]),
+    "ireland": dict(scene="29/U/LT/2023/8/S2B_29ULT_20230816_0_L2A", gain=1.7, reach=6800, smooth=0.8, glades=[]),
+    "nevada": dict(scene="11/S/QA/2022/4/S2A_11SQA_20220425_0_L2A", gain=(1.15, 1, 0.9), reach=4200, smooth=0.6, tiles=14, glades=[]),
+    "bretagne": dict(scene="30/U/WU/2021/8/S2B_30UWU_20210814_1_L2A", gain=1.6, reach=3600, smooth=1.6, glades=[]),
+    "vietnam": dict(scene="48/Q/VK/2020/10/S2B_48QVK_20201023_1_L2A", gain=(1.75, 1.6, 1.1), reach=4600, smooth=1.4, glades=[]),
 }
 
 READ = """
@@ -140,6 +144,11 @@ def meet_road(road, x, y, ground):
     return out.reshape(x.shape)
 
 
+def ashore(ground):
+    """The sea keeps its level where a road on the cliffs lifts the land."""
+    return np.clip(ground / 12, 0, 1)
+
+
 def build(name, out):
     region = REGIONS[name]
     old = json.loads(subprocess.run(["node", "--input-type=module", "-e", READ, "--", ROOT.as_uri() + "/", name], check=True, capture_output=True, text=True).stdout)
@@ -160,12 +169,13 @@ def build(name, out):
     x, y = nodes(low - margin * 16, high + margin * 16, 16)
     near = gaussian_filter(heights(x, y), region["smooth"])
     under = map_coordinates(near, [(high[1] - line[:, 1]) / 16 + margin, (line[:, 0] - low[0]) / 16 + margin], order=1)
-    near = (near + meet_road(road, x, y, under))[margin:-margin, margin:-margin]
+    near = (near + meet_road(road, x, y, under) * ashore(near))[margin:-margin, margin:-margin]
     x, y = x[margin:-margin, margin:-margin], y[margin:-margin, margin:-margin]
     reach = region["reach"] + 400
     far_low, far_high = np.floor((line.min(0) - reach) / 64) * 64, np.ceil((line.max(0) + reach) / 64) * 64
     far_x, far_y = nodes(far_low, far_high, 64)
-    far = heights(far_x, far_y) + meet_road(road, far_x, far_y, heights(line[:, 0], line[:, 1]))
+    far = heights(far_x, far_y)
+    far += meet_road(road, far_x, far_y, heights(line[:, 0], line[:, 1])) * ashore(far)
 
     # Trees in the high half of a byte, bare ground in the low half.
     centre, half, size = (photo["x"], photo["north"]), photo["half"], 1024

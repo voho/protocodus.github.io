@@ -92,12 +92,12 @@ async function checkHub(page) {
   assert.deepEqual(renderModules, [], 'the hub starts independently of the 3D scene and model builders');
   assert.ok(await page.evaluate(() => [...document.querySelectorAll('#stage-choice button')]
     .every((b) => b.querySelector('.flag') && b.getBoundingClientRect().bottom <= innerHeight)), 'every stage is in view without scrolling');
-  await page.locator('#stage-choice [data-stage="trosky"]').click();
-  assert.match(await page.locator('#hero-title').innerText(), /Trosky\s+Climb/i);
+  await page.locator('#stage-choice [data-stage="vietnam"]').click();
+  assert.match(await page.locator('#hero-title').innerText(), /Khau Phạ\s+Terraces/i);
   assert.equal(await page.locator('#stage-surface').textContent(), 'Gravel');
-  assert.match(await page.locator('.stage-card').first().textContent(), /Ktová/);
-  await page.locator('#stage-choice [data-stage="kozakov"]').click();
-  assert.match(await page.locator('.stage-card').last().textContent(), /Hairpins/);
+  assert.match(await page.locator('.stage-card').first().textContent(), /Lìm Mông/);
+  await page.locator('#stage-choice [data-stage="nevada"]').click();
+  assert.match(await page.locator('.stage-card').last().textContent(), /White Domes/);
   await page.locator('#stage-choice [data-stage="czech"]').click();
   assert.equal(await page.locator('.stage-card').count(), 4);
   await page.locator('[data-mode="daily"]').click();
@@ -480,7 +480,7 @@ try {
   await checkTouchDrive();
   console.log('Rally reverse stage and multi-touch driving passed.');
   // Between them these stages draw the ice, the lake, the crops and the trees of the south.
-  for (const stage of ['czech', 'furka', 'andalusia', 'provence']) await checkTextureUnits(stage);
+  for (const stage of ['czech', 'furka', 'andalusia', 'provence', 'nevada', 'vietnam']) await checkTextureUnits(stage);
   console.log('Rally shaders fit the 16 textures of common graphics cards.');
   await checkFinishRecords();
   assert.deepEqual(errors, [], 'browser errors or failed local assets');

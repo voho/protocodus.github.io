@@ -1,0 +1,194 @@
+"""The Emerald Coast: pink granite houses, the lighthouse of Cap Fréhel and Fort La Latte."""
+from alsace import calvary
+from mediterranean import sides
+from provence import dry_wall, dry_wall_far
+from wild import *
+
+GRANITE, DRESSED, SLATE, BLUE = 0xcbc8d2, 0xe6dcd8, 0x9aa3b0, 0x3f6f95
+
+
+def pane(u, z, w=0.9, h=1.3, shutter=BLUE, **more):
+    return window(u, z, w, h, frame=0xf2f0ea, panes=(2, 3), trim=DRESSED, trim_key='stone@near:trim', trim_width=0.17, sill=DRESSED, shutter=shutter, **more)
+
+
+def dormer(m, x, y, z, w=1.15, h=1.35):
+    """A granite dormer that stands on the front wall and breaks the eave."""
+    with m.at(x, y, z):
+        sides(m, 'rubble:wall', -w / 2 - 0.2, w / 2 + 0.2, 0, 2.2, -0.5, h, GRANITE, skip='b', front=[pane(w / 2 + 0.2, 0.05, w - 0.25, h - 0.15, shutter=None)])
+        with m.at(0, 1.1, 0, turn=math.pi / 2):
+            m.gable_roof('slate:roof', -1.15, 1.6, -w / 2 - 0.2, w / 2 + 0.2, h, 0.85, SLATE, eave=0.12, verge=0.06, thick=0.07)
+        m.mesh('rubble:wall', [(-w / 2 - 0.2, 0, h), (w / 2 + 0.2, 0, h), (0, 0, h + 0.85)], [(0, 1, 2)], GRANITE)
+
+
+def ends(m, x, z, rise):
+    """The gables carry the chimneys, with their granite caps."""
+    for s in (-1, 1):
+        chimney(m, s * (x - 0.42), 0, z + rise - 0.7, 1.65, w=0.75, d=1.15, key='rubble:wall', color=GRANITE)
+
+
+def longere():
+    """A long low farmhouse with one room after another."""
+    m = Model('longere', seed=4)
+    m.cuts = [('z', [0.4, 1.4]), ('x', [-6, -3, 0, 3, 6])]
+    top, rise = 2.9, 3.0
+    sides(m, 'rubble:wall', -8, 8, -3, 3, -1.4, top, GRANITE, gable=rise,
+          front=[pane(1.9, 0.8), door(4.4, 0, 1.05, 2.15, color=BLUE, trim=DRESSED, trim_key='stone@near:trim', arch=0.3), pane(6.9, 0.8), door(10.3, 0, 1.05, 2.15, color=BLUE, trim=DRESSED, trim_key='stone@near:trim', arch=0.3), pane(12.6, 0.8), pane(14.7, 0.9, 0.6, 0.9, shutter=None)],
+          back=[pane(3, 0.9, 0.7, 0.9), pane(8, 0.9, 0.7, 0.9), pane(13, 0.9, 0.7, 0.9)], right=[pane(3, 3.3, 0.6, 0.8, shutter=None)])
+    m.gable_roof('slate:roof', -8, 8, -3, 3, top, rise, SLATE, eave=0.22, verge=0.04, thick=0.09, ridge=0.08)
+    for x in (-4.4, 1.0, 5.4):
+        dormer(m, x, -3.0, top + 0.1)
+    ends(m, 8, top, rise)
+    return m
+
+
+def maison():
+    """A two-storey village house."""
+    m = Model('maison', seed=9)
+    m.cuts = [('z', [0.4, 1.4, 3, 4.6]), ('x', [-2, 2])]
+    top, rise = 5.5, 3.2
+    row = [pane(u, 3.45) for u in (1.7, 4.5, 7.3)]
+    sides(m, 'rubble:wall', -4.5, 4.5, -3.3, 3.3, -1.4, top, GRANITE, gable=rise,
+          front=[pane(1.7, 0.85, h=1.45), door(4.5, 0, 1.05, 2.25, color=BLUE, trim=DRESSED, trim_key='stone@near:trim', arch=0.3), pane(7.3, 0.85, h=1.45), *row], back=row, right=[pane(3.3, 3.5, 0.7, 1.0)])
+    m.gable_roof('slate:roof', -4.5, 4.5, -3.3, 3.3, top, rise, SLATE, eave=0.25, verge=0.04, thick=0.09, ridge=0.08)
+    for x in (-2.1, 2.1):
+        dormer(m, x, -3.3, top + 0.1)
+    ends(m, 4.5, top, rise)
+    return m
+
+
+def neobretonne():
+    """The white rendered house with granite trims of the last century."""
+    m = Model('neobretonne', seed=13)
+    m.cuts = [('z', [0.4, 1.4, 2.6]), ('x', [-3, 0, 3])]
+    top, rise = 3.0, 3.7
+    sides(m, 'lime:wall', -5.6, 5.6, -3.7, 3.7, -1.4, top, 0xffffff, gable=rise,
+          front=[pane(2.0, 0.8, 1.3, 1.35), door(5.0, 0, 1.1, 2.2, color=BLUE, trim=DRESSED, trim_key='stone@near:trim', arch=True), pane(8.4, 0.8, 1.3, 1.35)],
+          back=[pane(3, 0.8), pane(8, 0.8)], right=[pane(2.4, 0.9), pane(3.7, 3.5, 0.8, 1.1)], left=[pane(3.7, 3.5, 0.8, 1.1)])
+    for x in (-5.6, 5.6):
+        m.box('stone:trim', (x - 0.42, -3.75, -1.4), (x + 0.42, -3.4, top), DRESSED, skip='td')
+    m.gable_roof('slate:roof', -5.6, 5.6, -3.7, 3.7, top, rise, SLATE, eave=0.3, verge=0.08, thick=0.09, ridge=0.08)
+    for x in (-2.9, 0, 2.9):
+        dormer(m, x, -3.7, top + 0.1, 1.2, 1.3)
+    for s in (-1, 1):
+        chimney(m, s * 5.15, 0, top + rise - 0.7, 1.7, w=0.8, d=1.2, key='stone:trim', color=DRESSED)
+    return m
+
+
+def lighthouse():
+    """The lighthouse of 1950: a square granite tower on a horseshoe of low rooms."""
+    m = Model('lighthouse', seed=7, reach=4)
+    m.cuts = [('z', [0.5, 2, 4, 8, 13, 18, 23]), ('x', [-8, -4, 4, 8]), ('y', [-2, 2])]
+    pale = 0xf0dccb
+    slit = lambda z: window(2.9, z, 0.7, 1.6, frame=0x3a3f42, panes=(1, 3), trim=DRESSED, trim_key='stone@near:trim')
+    # The tower tapers a little, in dressed stone.
+    top, a, b = 25.5, 3.1, 2.55
+    ring = lambda z, r: [(-r, -r, z), (r, -r, z), (r, r, z), (-r, r, z)]
+    m.mesh('stone@far:wall', ring(-1.5, a) + ring(8, a - 0.18) + ring(17, a - 0.37) + ring(top, b), [(j * 4 + i, j * 4 + (i + 1) % 4, j * 4 + 4 + (i + 1) % 4, j * 4 + 4 + i) for j in range(3) for i in range(4)], pale)
+    for side in range(4):
+        with m.at(turn=side * math.pi / 2):
+            for z in (6.5, 11.5, 16.5, 21.5):
+                r = a - (a - b) * z / top
+                m.box('panes@far', (-0.32, -r - 0.03, z), (0.32, -r, z + 1.6), 0x9fb0bc, skip='b')
+                m.box('stone@yard', (-0.46, -r - 0.08, z - 0.14), (0.46, -r, z), DRESSED, skip='b')
+            m.box('stone@far', (-b - 0.55, -b - 0.55, top - 0.1), (b + 0.55, -b, top + 0.35), DRESSED)
+            for i in range(7):
+                m.box('stone@yard', (-b + i * 0.8, -b - 0.42, top - 0.55), (-b + 0.28 + i * 0.8, -b, top - 0.1), DRESSED, skip='b')
+            m.box('stone@far', (-b - 0.5, -b - 0.5, top + 0.35), (b + 0.5, -b - 0.25, top + 1.35), pale)
+    m.box('stone@far', (-b, -b, top - 0.1), (b, b, top + 0.36), DRESSED)
+    # The lantern under its green dome.
+    m.lathe('stone@far', [(1.75, top + 0.3), (1.75, top + 2.2), (1.95, top + 2.3), (1.95, top + 2.5)], pale, sides=16)
+    m.lathe('panes@far', [(1.55, top + 2.5), (1.55, top + 5.2)], 0xbfd3dc, sides=12)
+    for i in range(12):
+        t = i / 12 * math.tau
+        m.beam('metal@far', (1.58 * math.cos(t), 1.58 * math.sin(t), top + 2.5), (1.58 * math.cos(t), 1.58 * math.sin(t), top + 5.2), 0.09, 0.09, 0x4c6b5e)
+    m.lathe('metal@far', [(1.85, top + 5.15), (1.8, top + 5.4), (1.45, top + 6.2), (0.7, top + 6.9), (0.25, top + 7.05), (0.25, top + 7.5), (0, top + 7.7)], 0x5f8272, sides=16)
+    # Wings around the forecourt.
+    for x0, x1, y0, y1 in ((-13, 13, 3.0, 9.0), (-13, -7.5, -8, 3.0), (7.5, 13, -8, 3.0)):
+        wide = x1 - x0 > 10
+        openings = [pane(u, 0.8, 1.1, 1.5, shutter=None) for u in ((2.5, 6, 20, 23.5) if wide else (2.75,))]
+        sides(m, 'rubble@far:wall', x0, x1, y0, y1, -1.5, 3.6, GRANITE, front=openings, back=openings,
+              left=[] if wide else [pane(3, 0.8, 1.1, 1.5, shutter=None), pane(7.5, 0.8, 1.1, 1.5, shutter=None)], right=[] if wide else [pane(3, 0.8, 1.1, 1.5, shutter=None), pane(7.5, 0.8, 1.1, 1.5, shutter=None)])
+        m.box('stone@far', (x0 - 0.25, y0 - 0.25, 3.6), (x1 + 0.25, y1 + 0.25, 4.0), DRESSED)
+        m.hip_roof('slate@far:roof', x0, x1, y0, y1, 4.0, 1.5, SLATE, eave=0.1, thick=0.08)
+    return m
+
+
+def vauban():
+    """The old round tower of 1701, which carried a coal fire."""
+    m = Model('vauban', seed=3, reach=3)
+    m.cuts = [('z', [0.5, 3, 7])]
+    m.lathe('rubble@far', [(3.6, -1.5), (3.35, 3), (3.1, 9.0)], GRANITE, sides=20)
+    m.lathe('stone@far', [(3.4, 9.0), (3.45, 9.5), (3.3, 9.5), (3.3, 10.4), (3.0, 10.4), (3.0, 9.4), (0, 9.4)], DRESSED, sides=20)
+    with m.at(3.4, 1.2, 0):
+        m.lathe('rubble@far', [(1.4, -1.5), (1.3, 12.0)], GRANITE, sides=14)
+        m.lathe('slate@far', [(1.55, 12.0), (0, 14.4)], SLATE, sides=14)
+    for z in (2.6, 6.2):
+        m.box('panes', (-0.4, -3.42, z), (0.4, -3.1, z + 1.2), 0x90a0aa, skip='b')
+    m.box('paintedWood', (-0.6, -3.62, -0.2), (0.6, -3.3, 2.0), BLUE, skip='b')
+    return m
+
+
+def chapel():
+    """A chapel with a bell-cote on its west gable."""
+    m = Model('chapel', seed=6)
+    m.cuts = [('z', [0.5, 1.6, 3]), ('y', [-3, 0, 3])]
+    top, rise = 3.6, 3.3
+    side = [window(u, 1.5, 0.65, 1.6, frame=0x4a5257, panes=(2, 4), trim=DRESSED, trim_key='stone@near:trim', arch=True) for u in (3, 7.4)]
+    for a, b, gable, openings in (((-3, -5.5), (3, -5.5), rise, [door(3, 0, 1.4, 2.5, color=0x5a3f2c, trim=DRESSED, trim_key='stone:trim', trim_width=0.28, arch=True), window(3, 3.6, 0.9, 0.9, frame=0x4a5257, panes=(2, 2), trim=DRESSED, trim_key='stone@near:trim', arch=True)]),
+                                  ((3, -5.5), (3, 5.5), None, side), ((3, 5.5), (-3, 5.5), rise, []), ((-3, 5.5), (-3, -5.5), None, side)):
+        m.wall('rubble:wall', a, b, -1.3, top, GRANITE, openings, gable=[(3, top + gable)] if gable else None)
+    with m.at(turn=math.pi / 2):
+        m.gable_roof('slate:roof', -5.2, 5.5, -3, 3, top, rise, SLATE, eave=0.2, verge=0.0, thick=0.09, ridge=0.08)
+    with m.at(0, -5.3, top + rise - 0.5):  # the cote, with its little spire
+        for x in (-0.75, 0.5):
+            m.box('stone', (x, -0.3, 0), (x + 0.25, 0.3, 2.2), DRESSED)
+        m.box('stone', (-0.9, -0.38, 0), (0.9, 0.38, 0.45), DRESSED)
+        m.box('stone', (-0.9, -0.38, 2.2), (0.9, 0.38, 2.45), DRESSED)
+        m.mesh('stone', [(-0.7, -0.32, 2.45), (0.7, -0.32, 2.45), (0.7, 0.32, 2.45), (-0.7, 0.32, 2.45), (0, 0, 4.4)], [(0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4)], DRESSED)
+        m.lathe('metal@yard', [(0.3, 0.95), (0.25, 1.15), (0.16, 1.45), (0, 1.55)], 0x5b5a3c, sides=10)
+    return m
+
+
+def menhir():
+    return boulder('menhir', 27, (0.75, 0.5), 3.4, [0xe0d2c6, 0xeee0d4, 0xdccec4, 0xeaded4], fissures=0.05, ledge=0.03, columns=18, rows=14, power=2.8)
+
+
+def granite():
+    return boulder('granite', 33, (2.2, 1.6), 1.7, [0xe0c0b4, 0xf0d2c4, 0xe4c8bc, 0xf4dacc], fissures=0.2, ledge=0.05, columns=22, rows=12, power=3.2)
+
+
+def hydrangea():
+    """Heads as big as a hand, blue on this sour soil and pink beside a wall."""
+    m = shrub('hydrangea', 8, [(0, 0, 0.05, 0.75, 0.95), (0.6, 0, 0, 0.6, 0.8), (-0.6, 0.05, 0, 0.6, 0.85)], 260, 0.24, [0x4b7a34, 0x5a8a3e, 0x40692e])
+    rng = m.random
+    for i in range(30):
+        a, c = rng.random() * math.tau, rng.uniform(0.15, 1)
+        x = rng.choice((0, 0.6, -0.6))
+        p = Vector((x + math.cos(a) * math.sqrt(1 - c * c) * 0.7, math.sin(a) * math.sqrt(1 - c * c) * 0.7, 0.1 + c * 0.9))
+        tone = rng.choice([0x5f82cf, 0x7a95dc, 0x8f86d6, 0xc987b8, 0x6b8fd8])
+        with m.at(*p):
+            bm = bmesh.new()
+            bmesh.ops.create_icosphere(bm, subdivisions=1, radius=0.15)
+            m.absorb('leaf', bm, shade(rgb(tone), rng.uniform(0.85, 1.15)))
+    return m
+
+
+def heather():
+    return shrub('heather', 10, [(0, 0, 0, 0.6, 0.38), (0.5, 0.2, 0, 0.45, 0.32), (-0.45, 0.25, 0, 0.5, 0.35), (0.05, -0.45, 0, 0.45, 0.3)], 760, 0.085,
+                 [0x5a5a34, 0x4e5430], [0x8a5578, 0x99648a, 0x7a4a6a, 0xa87a9a], 0.62, up=0.9)
+
+
+def fence():
+    """Chestnut paling that holds the sand of the dunes."""
+    m = Model('fence', seed=5, ground=False)
+    rng = m.random
+    for i in range(24):
+        x = -1.44 + i * 0.125
+        m.beam('paintedWood', (x, 0, -0.35), (x + rng.uniform(-0.04, 0.04), rng.uniform(-0.03, 0.03), rng.uniform(0.95, 1.12)), 0.045, 0.025, shade(rgb(0xb9a78c), rng.uniform(0.75, 1.1)))
+    for z in (0.3, 0.8):
+        m.beam('metal@near', (-1.5, -0.03, z), (1.5, -0.03, z), 0.012, 0.012, 0x55534c)
+    m.tube('boards', [(-1.5, 0.03, -0.5), (-1.5, 0.03, 1.25)], 0.05, 0x8c7a60, sides=6)
+    return m
+
+
+MODELS = [longere, maison, neobretonne, lighthouse, vauban, chapel, calvary, menhir, granite, dry_wall, dry_wall_far, fence, hydrangea, heather, gorse]
