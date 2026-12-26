@@ -18,6 +18,7 @@ import {
 import { StudioPlayer, formatTime } from './player.js';
 import { Strips, scrub } from './strips.js';
 import { drawPrint } from './print.js';
+import { Transcript } from './transcript.js';
 
 // Red ink is the recording as it came in, blue is the finished version.
 const RED = [196, 30, 48];
@@ -121,14 +122,17 @@ const player = new StudioPlayer({
   onChange() {
     renderTransport();
     strips.sync();
+    transcript.follow();
     persist();
   },
   onTime() {
     renderTime();
     strips.moveHeads();
+    transcript.follow();
   },
 });
 const strips = new Strips(player);
+const transcript = new Transcript(player, () => count('podcare_transcript'));
 player.matchLoudness = saved?.loudnessMatch ?? true;
 player.loop = saved?.loop ?? false;
 
@@ -850,6 +854,7 @@ function finishJob() {
 }
 
 function clearEpisode() {
+  transcript.drop();
   player.remove((key) => /^(original|final|stage:|removed:)/.test(key));
   for (const key of [...strips.strips.keys()]) if (/^(original|final|stage:)/.test(key)) strips.unmount(key);
   player.setTimeMap({ cuts: [], introS: 0 });

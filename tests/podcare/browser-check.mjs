@@ -201,6 +201,20 @@ async function loadSample(page) {
   await page.waitForFunction(() => document.querySelectorAll('#track-list .strip').length === 2);
 }
 
+/** Writes the transcript of the sample. Loading 100 MB and writing 47 seconds takes about 10 s. */
+async function writeTranscript(page) {
+  await page.locator('#transcript-write').click();
+  await page.waitForFunction(() => document.querySelectorAll('#transcript-text [data-word]').length > 0, null, { timeout: 60000 });
+  const written = await page.locator('#transcript-text').innerText();
+  await page.locator('#transcript-progress').waitFor({ state: 'hidden', timeout: 60000 });
+  check(await page.locator('#transcript-error').isHidden(), `the transcript failed: ${await page.locator('#transcript-error').innerText()}`);
+  const text = await page.locator('#transcript-text').innerText();
+  check(text.length > written.length, 'the words appear while the transcript is being written');
+  for (const phrase of [/welcome back to the show/i, /small audio studio/i, /kitchen next to the fridge/i, /nothing leaves your computer/i]) {
+    check(phrase.test(text), `the transcript does not have ${phrase}: ${text}`);
+  }
+}
+
 const inked = selector => [...document.querySelectorAll(selector)].every(canvas => {
   const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
   return data.some((v, i) => i % 4 === 3 && v > 100);
@@ -372,6 +386,43 @@ try {
   await checkLayout(page, 'desktop-4-result');
   await checkFits(page);
 
+  current = 'transcript';
+  await page.locator('#transcript-write').click();
+  await page.locator('#transcript-cancel').click();
+  check(await page.locator('#transcript-write').isVisible() && await page.locator('#transcript-text').isHidden(), 'a transcript can be cancelled');
+  await writeTranscript(page);
+  const word = text => page.locator('#transcript-text [data-word]', { hasText: text }).first();
+  await word(/^kitchen/).click();
+  await page.waitForFunction(() => /^kitchen/.test(document.querySelector('#transcript-text .is-spoken')?.textContent));
+  check(await page.locator('#now-label').innerText() === 'After' && await page.locator('#transport-play').getAttribute('aria-label') === 'Pause', 'a click on a word plays the finished version');
+  const kitchen = await seconds();
+  check(kitchen >= 10 && kitchen <= 13, `“kitchen” is said at 0:11, not at ${kitchen} s`);
+  await page.waitForFunction(() => !/^kitchen/.test(document.querySelector('#transcript-text .is-spoken').textContent));
+  // The step's own sound runs on the clock of the recording, without the cuts.
+  await page.locator('[data-key="stage:dehum"] .strip-play').click();
+  check(await page.locator('#transcript-text .is-spoken').count() === 1, 'the word is marked while another version plays');
+  await page.locator('#transport-play').click();
+  const paused = await seconds();
+  await page.locator('#transcript-query').fill('LÉAVES your');
+  check(await page.locator('#transcript-count').innerText() === '1 of 1', 'a phrase is found without its accents and capitals');
+  check(await page.locator('#transcript-text .is-current').allInnerTexts().then(t => t.join(' ')) === 'leaves your', 'the match is marked');
+  await page.locator('#transcript-query').fill('');
+  await page.locator('#transcript-query').fill('the');
+  const [, matches] = (await page.locator('#transcript-count').innerText()).split(' of ').map(Number);
+  await page.locator('#transcript-query').press('Enter');
+  check(matches > 3 && await page.locator('#transcript-count').innerText() === `2 of ${matches}`, 'Enter goes to the next match');
+  await page.locator('#transcript-query').press('Shift+Enter');
+  await page.locator('#transcript-previous').click();
+  check(await page.locator('#transcript-count').innerText() === `${matches} of ${matches}`, 'the search goes round to the last match');
+  check(await page.locator('#transport-play').getAttribute('aria-label') === 'Play' && await seconds() === paused, 'the search does not play');
+  check(await page.locator('#transcript-text [tabindex]').count() === 1, 'the words are one tab stop');
+  await page.locator('#transcript-text [tabindex]').press('Home');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.querySelector('#transcript-text .is-spoken')?.dataset.word === '1');
+  await page.locator('#transport-play').click();
+  await checkLayout(page, 'desktop-5-transcript');
+
   current = 'download, with the internet switched off';
   await page.context().setOffline(true);
   const sizes = {};
@@ -386,7 +437,7 @@ try {
 
   current = 'analytics';
   const sent = await page.evaluate(() => window.dataLayer.filter((e) => e.event?.startsWith('protocodus.podcare_')).map((e) => [e.event.slice(11), e.analytics]));
-  for (const name of ['podcare_start', 'podcare_cleanup', 'podcare_download']) {
+  for (const name of ['podcare_start', 'podcare_cleanup', 'podcare_transcript', 'podcare_download']) {
     const event = sent.find(([event]) => event === name)?.[1];
     check(event?.action === 'sample' && event.product_id === 'podcare', `${name} is not counted: ${JSON.stringify(event)}`);
   }
@@ -402,6 +453,8 @@ try {
   await page.locator('#reprocess-from-step4').click();
   await page.locator('#wizard-step-4').waitFor({ timeout: 120000 });
   check(await page.locator('#stale-result-banner').isHidden(), 'cleaning up again, still offline, brings the result up to date');
+  check(await page.locator('#transcript-text').isHidden(), 'a new cleanup drops the old transcript');
+  await writeTranscript(page);
   await page.locator('#wizard-start-over').click();
   check(await page.locator('#intro').isVisible(), 'starting over goes back to the opening');
   await page.context().close();
@@ -423,6 +476,9 @@ try {
   await phone.locator('#wizard-step-4').waitFor({ timeout: 120000 });
   await checkPlays(phone, '#result-final .strip-play', 'After');
   await checkLayout(phone, 'mobile-4-result');
+  await writeTranscript(phone);
+  await phone.locator('#transcript-query').fill('the');
+  await checkLayout(phone, 'mobile-5-transcript');
 
   const unexpected = [...externalRequests].filter(o => !/googletagmanager|google-analytics/i.test(o));
   check(unexpected.length === 0, `unexpected external requests: ${unexpected.join(', ')}`);

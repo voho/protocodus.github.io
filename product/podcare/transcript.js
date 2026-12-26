@@ -1,0 +1,340 @@
+// The transcript under the finished version: writes it, plays from a word, marks the word that is
+// spoken and searches. dsp/transcribe-worker.js does the listening.
+import { formatTime } from './player.js';
+
+const PIECE_S = 14; // The model misses more words in longer pieces.
+const LOAD_MB = 100;
+const LEAD_S = 0.05;
+const NOTE = `Runs on your computer. Loads ${LOAD_MB} MB once. English only.`;
+const NOTE_DONE = 'Click a word to play from there. Some words will be wrong.';
+
+const $ = (id) => document.getElementById(`transcript-${id}`);
+
+// Letters that Unicode does not take apart into a plain letter and an accent.
+const PLAIN = { ł: 'l', đ: 'd', ß: 'ss', ø: 'o', æ: 'ae', œ: 'oe' };
+
+/** The letters and digits of a text, so that case, accents and punctuation do not matter. */
+function searchable(text) {
+  return text.toLowerCase().normalize('NFD')
+    .replace(/[łđßøæœ]/g, (c) => PLAIN[c])
+    .replace(/[\p{M}'’]/gu, '')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+}
+
+/** The last index whose value is not above `x`, or -1. The values go up. */
+function lastUpTo(list, x, value = (v) => v) {
+  let low = 0;
+  let high = list.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (value(list[mid]) <= x) low = mid + 1;
+    else high = mid;
+  }
+  return low - 1;
+}
+
+export class Transcript {
+  constructor(player, onDone) {
+    this.player = player;
+    this.onDone = onDone;
+    this.section = document.getElementById('transcript');
+    this.box = $('text');
+    this.requests = 0;
+
+    $('write').addEventListener('click', () => this.write());
+    $('cancel').addEventListener('click', () => {
+      this.drop();
+      $('write').focus();
+    });
+    this.box.addEventListener('click', (event) => {
+      const word = event.target.closest('[data-word]');
+      if (word && getSelection().isCollapsed) this._play(Number(word.dataset.word));
+    });
+    this.box.addEventListener('keydown', (event) => this._key(event));
+
+    $('query').addEventListener('input', () => {
+      this._search();
+      this._showMatch();
+    });
+    $('query').addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' || !event.shiftKey) return;
+      event.preventDefault();
+      this._step(-1);
+    });
+    $('search').addEventListener('submit', (event) => {
+      event.preventDefault();
+      this._step(1);
+    });
+    $('previous').addEventListener('click', () => this._step(-1));
+    this.drop();
+  }
+
+  /** Forgets the text and stops writing. */
+  drop() {
+    if (this.job) this._rest();
+    this.words = []; // { text, start, end, node }
+    this.paragraph = null; // { node, words } of the last one
+    this.flat = ''; // the searchable text, and where in it every word starts
+    this.offsets = [];
+    this.matches = []; // { from, to } as word numbers
+    this.match = 0;
+    this.spoken = -1;
+    this.focusable = null;
+    this.box.replaceChildren();
+    $('query').value = '';
+    $('count').textContent = '';
+    this._render('idle');
+  }
+
+  /** The place in the sound changed. Called for every frame, so it looks at the list only when the word is over. */
+  follow() {
+    if (!this.words.length) return;
+    const t = this.player.timeOn('final') ?? -1;
+    const { words, spoken } = this;
+    if (t >= (words[spoken]?.start ?? -Infinity) && t < (words[spoken + 1]?.start ?? Infinity)) return;
+    const next = lastUpTo(words, t, (word) => word.start);
+    // Keeps the word in view, unless someone scrolled away to read.
+    const following = this.player.playing && (spoken < 0 || this._isInView(words[spoken].node));
+    words[spoken]?.node.classList.remove('is-spoken');
+    words[next]?.node.classList.add('is-spoken');
+    this.spoken = next;
+    if (next >= 0 && following) this._bringIntoView(words[next].node);
+  }
+
+  async write() {
+    const { audio, sr } = this.player.sources.get('final');
+    this.drop();
+    const job = {};
+    this.job = job;
+    const startedAt = performance.now();
+    this._render('busy');
+    this._progress('Loading', 0, `0 of ${LOAD_MB} MB`);
+    this.section.scrollIntoView({ block: 'end' });
+    $('cancel').focus({ preventScroll: true });
+    let loaded = false;
+    try {
+      await this._ask({ type: 'load' }, (part) => {
+        if (this.job !== job) return;
+        loaded = part === 1; // From here on, only memory can run out.
+        this._progress('Loading', part, `${Math.round(part * LOAD_MB)} of ${LOAD_MB} MB`);
+      });
+      if (this.job !== job) return;
+      loaded = true;
+      for (let at = 0; at < audio.length;) {
+        this._progress('Writing', at / audio.length, `${Math.round((at / audio.length) * 100)}%, ${formatTime((performance.now() - startedAt) / 1000)}`);
+        const piece = audio.slice(at, at + PIECE_S * sr);
+        const { words, seconds } = await this._ask({ type: 'piece', audio: piece, sr, isLast: at + piece.length === audio.length });
+        if (this.job !== job) return;
+        this._append(words, at / sr);
+        at += Math.round(seconds * sr);
+      }
+      this._rest();
+      if (document.activeElement === $('cancel')) this.focusable?.focus({ preventScroll: true });
+      this._render('done');
+      this.onDone();
+    } catch {
+      if (this.job !== job) return;
+      this._rest();
+      this._render('idle', loaded
+        ? 'The transcript stopped. Your browser may have run out of memory. Close other tabs and try again.'
+        : 'The transcript could not start. It needs the internet the first time, to load the language model. Check your connection and try again.');
+    }
+  }
+
+  // Worker ----------------------------------------------------------------
+  _ask(message, onProgress) {
+    this.worker ||= this._hire();
+    const id = ++this.requests;
+    return new Promise((resolve, reject) => {
+      this.waiting = { id, resolve, reject, onProgress };
+      this.worker.postMessage({ id, ...message }, message.audio ? [message.audio.buffer] : []);
+    });
+  }
+
+  _hire() {
+    const worker = new Worker(new URL('./dsp/transcribe-worker.js', import.meta.url), { type: 'module' });
+    worker.addEventListener('message', ({ data }) => {
+      const { waiting } = this;
+      if (data.id !== waiting?.id) return;
+      if (data.progress !== undefined) waiting.onProgress(data.progress);
+      else if (data.error) waiting.reject(new Error(data.error));
+      else waiting.resolve(data);
+    });
+    worker.addEventListener('error', (event) => {
+      event.preventDefault();
+      if (this.worker !== worker) return;
+      this.worker = null;
+      this.waiting?.reject(new Error(event.message));
+    });
+    return worker;
+  }
+
+  /**
+   * Gives the memory of the model back. The next worker starts right away, because offline its
+   * files could not be loaded, and for the same reason the old one stays when there is no internet.
+   */
+  _rest() {
+    this.job = null;
+    this.waiting = null;
+    if (!this.worker || !navigator.onLine) return;
+    this.worker.terminate();
+    this.worker = this._hire();
+  }
+
+  // Text --------------------------------------------------------------------
+  _append(words, offset) {
+    for (const { text, start, end } of words) {
+      const last = this.words.at(-1);
+      const pause = last ? offset + start - last.end : 0;
+      const sentenceEnds = /[.?!]$/.test(last?.text);
+      if (!last || pause > 1.5 || (sentenceEnds && (pause > 0.5 || (pause > 0.25 && this.paragraph.words > 60)))) {
+        const time = document.createElement('time');
+        time.textContent = formatTime(offset + start);
+        const body = document.createElement('span');
+        const p = document.createElement('p');
+        p.append(time, body);
+        this.box.append(p);
+        this.paragraph = { node: body, words: 0 };
+      }
+      const node = document.createElement('span');
+      node.dataset.word = this.words.length;
+      node.textContent = text;
+      this.paragraph.node.append(node, ' ');
+      this.paragraph.words++;
+      this.words.push({ text, start: offset + start, end: offset + end, node });
+
+      this.offsets.push(this.flat.length);
+      const plain = searchable(text);
+      if (plain) this.flat += `${plain} `;
+    }
+    if (!this.focusable && this.words.length) this._setFocusable(0);
+    this._search();
+    this.follow();
+  }
+
+  _render(phase, error = '') {
+    const busy = phase === 'busy';
+    this.section.classList.toggle('is-busy', busy);
+    $('write').hidden = phase !== 'idle';
+    $('progress').hidden = !busy;
+    $('search').hidden = phase === 'idle' || !this.words.length;
+    $('text').hidden = !busy && !this.words.length;
+    $('error').textContent = error;
+    $('error').hidden = !error;
+    $('note').textContent = phase !== 'done' ? NOTE : this.words.length ? NOTE_DONE : 'No words were found.';
+    $('note').hidden = busy;
+  }
+
+  _progress(stage, part, meta) {
+    const percent = Math.round(part * 100);
+    $('stage').textContent = stage;
+    $('meta').textContent = meta;
+    $('bar').firstChild.style.width = `${percent}%`;
+    $('bar').setAttribute('aria-valuenow', String(percent));
+    $('search').hidden = !this.words.length;
+  }
+
+  _play(index) {
+    this._setFocusable(index);
+    this.player.play('final', Math.max(0, this.words[index].start - LEAD_S));
+  }
+
+  // Only one word is a tab stop. The arrow keys move it.
+  _setFocusable(index) {
+    this.focusable?.removeAttribute('tabindex');
+    this.focusable?.removeAttribute('role');
+    this.focusable = this.words[index].node;
+    this.focusable.tabIndex = 0;
+    this.focusable.setAttribute('role', 'link');
+  }
+
+  _key(event) {
+    const { words } = this;
+    const from = Number(event.target.dataset.word);
+    if (Number.isNaN(from) || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key === 'Enter') {
+      this._play(from);
+      return;
+    }
+    const paragraph = event.target.closest('p');
+    const firstOf = (p) => Number(p?.querySelector('[data-word]').dataset.word ?? from);
+    const to = {
+      ArrowLeft: () => from - 1,
+      ArrowRight: () => from + 1,
+      ArrowUp: () => firstOf(paragraph.previousSibling),
+      ArrowDown: () => firstOf(paragraph.nextSibling),
+      Home: () => 0,
+      End: () => words.length - 1,
+    }[event.key]?.();
+    if (to === undefined) return;
+    event.preventDefault();
+    if (!words[to]) return;
+    this._setFocusable(to);
+    words[to].node.focus({ preventScroll: true });
+    this._bringIntoView(words[to].node);
+  }
+
+  _isInView(node) {
+    const word = node.getBoundingClientRect();
+    const box = this.box.getBoundingClientRect();
+    return word.top >= box.top && word.bottom <= box.bottom;
+  }
+
+  /** Scrolls the words, never the page. */
+  _bringIntoView(node) {
+    if (this._isInView(node)) return;
+    const { box } = this;
+    box.scrollTop += node.getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientHeight / 3;
+  }
+
+  // Search --------------------------------------------------------------------
+  /** Finds every match, and stays at the one that was shown. */
+  _search() {
+    const { words, flat, offsets } = this;
+    const at = this.matches[this.match]?.from ?? 0;
+    this._mark(this.matches, 'is-match', false);
+    this._mark(this.matches.slice(this.match, this.match + 1), 'is-current', false);
+    const query = searchable($('query').value);
+    const matches = [];
+    for (let pos = query ? flat.indexOf(query) : -1; pos >= 0;) {
+      const from = lastUpTo(offsets, pos);
+      const to = lastUpTo(offsets, pos + query.length - 1);
+      matches.push({ from, to });
+      pos = to + 1 < words.length ? flat.indexOf(query, offsets[to + 1]) : -1;
+    }
+    this.matches = matches;
+    this.match = Math.max(0, matches.findIndex((m) => m.from >= at));
+    this._mark(matches, 'is-match', true);
+    this._renderMatch();
+  }
+
+  _mark(matches, name, on) {
+    for (const { from, to } of matches) {
+      for (let i = from; i <= to; i++) this.words[i].node.classList.toggle(name, on);
+    }
+  }
+
+  _renderMatch() {
+    const { matches, match } = this;
+    this._mark(matches.slice(match, match + 1), 'is-current', true);
+    $('count').textContent = !searchable($('query').value) ? '' : matches.length ? `${match + 1} of ${matches.length}` : 'No matches';
+    $('previous').disabled = $('next').disabled = !matches.length;
+  }
+
+  _step(delta) {
+    const { matches, match } = this;
+    if (!matches.length) return;
+    this._mark([matches[match]], 'is-current', false);
+    this.match = (match + delta + matches.length) % matches.length;
+    this._renderMatch();
+    this._showMatch();
+  }
+
+  _showMatch() {
+    const match = this.matches[this.match];
+    if (!match) return;
+    this._setFocusable(match.from);
+    this._bringIntoView(this.words[match.from].node);
+  }
+}
