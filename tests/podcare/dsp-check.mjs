@@ -523,8 +523,8 @@ check('core: strength helpers match config.py exactly', () => {
   approx(core.plosiveBurstMult(c0), 24, 1e-9);
   approx(core.plosiveBurstMult(c1), 4, 1e-9);
 
-  approx(core.deessRatio(c0), 0.9, 1e-9);
-  approx(core.deessRatio(c1), 0.3, 1e-9);
+  approx(core.deessThresholdDb(c0), 6, 1e-9);
+  approx(core.deessThresholdDb(c1), -9, 1e-9);
   approx(core.deessMaxDb(c0), 0, 1e-9);
   approx(core.deessMaxDb(c1), 14, 1e-9);
 
@@ -1199,7 +1199,7 @@ check('polish: declick ducks a click in a gap and on a vowel, and leaves a conso
   assert.ok(Math.abs(dbAmp(spAfter, spBefore)) < 0.2, `declick altered speech ${dbAmp(spAfter, spBefore).toFixed(2)} dB`);
 });
 
-check('polish: deess attenuates 7 kHz sibilant burst without coloring 500 Hz tone', () => {
+check('polish: deess attenuates a loud 7 kHz sibilant, not a soft one, without coloring 500 Hz tone', () => {
   const cfg = core.normalizeConfig({ strength: 0.9 });
   const n = SR * 2;
   const x = new Float32Array(n);
@@ -1210,8 +1210,15 @@ check('polish: deess attenuates 7 kHz sibilant burst without coloring 500 Hz ton
   const sib = sine(sLen, 7000, 0.28);
   for (let i = 0; i < sLen; i++) x[sStart + i] = sib[i];
 
+  // An S at its natural level, 14 dB under the voice
+  const softStart = Math.round(1.5 * SR);
+  for (let i = 0; i < sLen; i++) x[softStart + i] = 0.05 * Math.sin((2 * Math.PI * 7000 * i) / SR);
+
   const out = polish.deessTrack({ name: 'deess', audio: x }, cfg);
   assert.ok(allFinite(out.audio));
+  const softAfter = rms(out.audio, softStart + 2000, softStart + sLen - 2000);
+  const softBefore = rms(x, softStart + 2000, softStart + sLen - 2000);
+  assert.ok(Math.abs(dbAmp(softAfter, softBefore)) < 0.1, `deess turned a soft S down ${dbAmp(softAfter, softBefore).toFixed(2)} dB`);
   const tBefore = rms(x, Math.round(0.2 * SR), Math.round(0.6 * SR));
   const tAfter = rms(out.audio, Math.round(0.2 * SR), Math.round(0.6 * SR));
   const sBefore = rms(x, sStart + 2000, sStart + sLen - 2000);

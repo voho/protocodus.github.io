@@ -11,7 +11,7 @@ import {
   linToDb,
   eqCorrection,
   declickCrest,
-  deessRatio,
+  deessThresholdDb,
   deessMaxDb,
   resonanceMarginDb,
   resonanceMaxCutDb,
@@ -347,6 +347,7 @@ export function declickTrack(track, cfg, ctx = {}) {
 // ---------------------------------------------------------------------------
 
 const DEESS_HOP = 128;
+const DEESS_VOICE_REL_DB = -25.0;
 
 export function deessTrack(track, cfg, ctx = {}) {
   const c = normalizeConfig(cfg);
@@ -388,45 +389,46 @@ export function deessTrack(track, cfg, ctx = {}) {
   ctx.onProgress?.(0.5);
   ctx.checkAbort?.();
 
-  const rest = new Float32Array(audio.length);
-  for (let i = 0; i < audio.length; i++) {
-    rest[i] = audio[i] - band[i];
-  }
-
   const bandRms = blockRms(band, DEESS_HOP);
   const fullRms = blockRms(audio, DEESS_HOP);
-  const ratio = deessRatio(c);
+  // Every S is mostly treble, so that says nothing. An S is too sharp when it
+  // is loud against this voice's own level: the loud blocks of the track.
+  const loudest = percentile(fullRms, 99.0);
+  const voiced = fullRms.filter((v) => v > loudest * dbToLin(DEESS_VOICE_REL_DB));
+  const limit = (voiced.length ? percentile(voiced, 90.0) : 0.0) * dbToLin(deessThresholdDb(c));
   const minGain = dbToLin(-maxDb);
-  const speechRef = percentile(fullRms, 90.0);
-  const audibleThresh = Math.max(dbToLin(-55.0), speechRef * dbToLin(-30.0));
 
   const gains = new Float32Array(bandRms.length);
   let nSib = 0;
   for (let i = 0; i < bandRms.length; i++) {
-    const fr = fullRms[i];
-    const br = bandRms[i];
-    const dominance = br / (fr + 1e-12);
-    if (dominance > ratio && fr > audibleThresh) {
-      gains[i] = Math.max(minGain, (ratio * fr) / br);
+    if (limit > 0.0 && bandRms[i] > limit) {
+      gains[i] = Math.max(minGain, limit / bandRms[i]);
       nSib++;
     } else {
       gains[i] = 1.0;
     }
   }
 
+  if (nSib === 0) {
+    ctx.onProgress?.(1);
+    return {
+      audio,
+      log: `deess: ${track.name} — no excessive sibilance`,
+      metrics: { sibilantBlocks: 0, sibilanceS: 0 },
+    };
+  }
+
   const smoothed = smoothGain(gains, 1.0, 11.0);
   const env = gainToSamples(smoothed, DEESS_HOP, audio.length);
   const out = new Float32Array(audio.length);
   for (let i = 0; i < audio.length; i++) {
-    out[i] = rest[i] + band[i] * env[i];
+    out[i] = audio[i] - band[i] * (1.0 - env[i]);
   }
   const sibilanceS = (nSib * DEESS_HOP) / sr;
   ctx.onProgress?.(1);
   return {
     audio: out,
-    log: nSib
-      ? `deess: ${track.name} — tamed ${sibilanceS.toFixed(1)} s of sibilance`
-      : `deess: ${track.name} — no excessive sibilance`,
+    log: `deess: ${track.name} — tamed ${sibilanceS.toFixed(1)} s of sibilance`,
     metrics: { sibilantBlocks: nSib, sibilanceS },
   };
 }

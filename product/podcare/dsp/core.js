@@ -370,10 +370,10 @@ export function plosiveBurstMult(cfg) {
   return lerp(24.0, 4.0, stageStrength(cfg, 'plosives'));
 }
 
-export function deessRatio(cfg) {
-  const o = getOverride(cfg, 'deess', 'ratio');
+export function deessThresholdDb(cfg) {
+  const o = getOverride(cfg, 'deess', 'thresholdDb');
   if (o !== undefined) return o;
-  return lerp(0.9, 0.3, stageStrength(cfg, 'deess'));
+  return lerp(6.0, -9.0, stageStrength(cfg, 'deess'));
 }
 
 export function deessMaxDb(cfg) {
