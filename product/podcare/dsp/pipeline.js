@@ -847,7 +847,7 @@ export const STAGE_CATALOG = [
     category: 'Master',
     level: 'master',
     simpleGroup: 'master',
-    description: 'Evens out the dynamics, adds a little air, sets the loudness and keeps the peaks under the limit.',
+    description: 'Evens out the dynamics, adds air to a dull voice, sets the loudness and keeps the peaks under the limit.',
     timelineEdit: false,
     reorderable: false,
     defaultEnabled: true,
@@ -861,7 +861,7 @@ export const STAGE_CATALOG = [
         step: 1,
         type: 'boolean',
         target: 'config',
-        hint: 'Works on lows, mids and highs separately.',
+        hint: 'Brings loud and quiet passages closer together.',
       },
       {
         key: 'compRatio',
@@ -896,7 +896,7 @@ export const STAGE_CATALOG = [
         step: 1,
         type: 'boolean',
         target: 'config',
-        hint: 'Adds a little brightness above 4 kHz.',
+        hint: 'Adds brightness above 4 kHz to a voice that sounds dull.',
       },
       {
         key: 'exciterAmount',

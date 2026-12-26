@@ -1623,6 +1623,42 @@ check('master: EBU R128 loudness meter and masterTrack target accuracy', () => {
   assert.ok(qc.truePeakDb <= -1.5 + 0.05, `true peak ${qc.truePeakDb.toFixed(2)} dBTP exceeds -1.5`);
 });
 
+check('master: loudness stays on target behind the limiter, at any input level', () => {
+  // Syllables of uneven level with a hard click on each: the limiter has to work.
+  const rng = makeRng(77);
+  const n = SR * 12;
+  const voice = voicedHarmonic(n, 150, 0.1, SR, 40, 1.5);
+  const prog = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const syl = Math.floor(i / (0.25 * SR));
+    const env = Math.sin((Math.PI * (i % (0.25 * SR))) / (0.25 * SR)) ** 2 * (syl % 5 === 0 ? 2.0 : syl % 3 === 0 ? 0.4 : 1.0);
+    prog[i] = voice[i] * env + 0.001 * gauss(rng);
+  }
+  for (let i = Math.round(0.1 * SR); i < n; i += Math.round(0.5 * SR)) prog[i] += 0.9;
+  const cfg = core.normalizeConfig({ strength: 0.8, lufs: -16, truePeakDb: -1.5 });
+  const loud = masterCodec.masterTrack({ name: 'prog', audio: prog }, cfg).audio;
+  const qc = masterCodec.verifyDelivery(loud, SR, cfg);
+  approx(qc.lufsDualMono, -16.0, 0.1, 'loudness behind the limiter');
+  assert.ok(qc.truePeakDb <= -1.5 - cfg.tpLimiterMarginDb + 0.05, `true peak ${qc.truePeakDb.toFixed(2)} dBTP`);
+
+  // The same programme recorded 12 dB lower comes out the same: compressor and exciter follow its level.
+  const quiet = masterCodec.masterTrack({ name: 'prog', audio: prog.map((v) => v * 0.25) }, cfg).audio;
+  const diff = new Float32Array(n);
+  for (let i = 0; i < n; i++) diff[i] = quiet[i] - loud[i];
+  assert.ok(dbAmp(rms(diff), rms(loud)) < -40, `quiet input differs by ${dbAmp(rms(diff), rms(loud)).toFixed(1)} dB`);
+});
+
+check('master: the exciter adds air to a dull voice and leaves a bright one alone', () => {
+  const rng = makeRng(78);
+  const cfg = core.normalizeConfig({ strength: 0.8 });
+  const dull = voicedHarmonic(SR * 3, 150, 0.1, SR, 40, 1.5);
+  const bright = dull.map((v) => v + 0.05 * gauss(rng));
+  const lifted = masterCodec.applyExciter(dull, SR, cfg);
+  const gain = dbRatio(bandEnergy(lifted, SR, 6000, 12000), bandEnergy(dull, SR, 6000, 12000));
+  assert.ok(gain > 2, `dull voice gained ${gain.toFixed(1)} dB of air`);
+  assert.deepEqual(masterCodec.applyExciter(bright, SR, cfg), bright);
+});
+
 check('codec: encodeWav 16/24/32 header and round-trip fidelity', () => {
   const x = sine(8000, 1000, 0.4, 44100);
   for (const bits of [16, 24, 32]) {
