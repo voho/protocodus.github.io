@@ -1513,6 +1513,31 @@ await checkAsync('pipeline: strength=0 identity contract, nocut, custom order, o
   approx(resCustom.inputDurationS - resCustom.outputDurationS, cut, 0.005, 'the time map accounts for every cut');
 });
 
+await checkAsync('pipeline: a cached run gives the same sound and repeats only what changed', async () => {
+  const audio = new Float32Array(SR * 3);
+  const rng = makeRng(31);
+  for (let i = 0; i < audio.length; i++) audio[i] = 0.004 * gauss(rng);
+  audio.set(voicedHarmonic(SR, 150, 0.2), SR);
+  const run = (config, cache) => pipeline.runPipeline({
+    tracks: [{ name: 'a', audio, sr: SR }], config: { denoiseEngine: 'spectral', tighten: false, ...config }, cache,
+  });
+  const cache = [];
+  await run({}, cache);
+  for (const [config, first] of [
+    [{ lufs: -20 }, 'master'],
+    [{ lufs: -20, stageOverrides: { breath: { depthDb: 3 } } }, 'breath'],
+    [{ breath: false }, 'mixdown'],
+    [{ deessLoHz: 5000 }, 'deess'],
+    [{ master: false }, 'dropouts'],
+    [{ strength: 0.4 }, 'dropouts'],
+  ]) {
+    const cached = await run(config, cache);
+    const fresh = await run(config);
+    assert.deepEqual(cached.outputAudio, fresh.outputAudio, `same sound for ${JSON.stringify(config)}`);
+    if (config.master !== false) assert.equal(cached.stageLogs.find((l) => !l.skipped).stageId, first);
+  }
+});
+
 await checkAsync('pipeline: end-to-end 10s 2-track runs cleanly (neural & spectral)', async () => {
   const rng = makeRng(777);
   const n = SR * 10;

@@ -99,6 +99,10 @@ export class Strips {
     this._draw(strip);
   }
 
+  setNote(key, note) {
+    this.strips.get(key).host.querySelector('.strip-note').textContent = note;
+  }
+
   /** Uses a print that was made earlier, for sounds that are not loaded yet. */
   setPrint(key, print) {
     this.strips.get(key).print = print;
@@ -108,6 +112,7 @@ export class Strips {
   async _go(strip, at) {
     if (!this.player.has(strip.key)) {
       if (!strip.prepare || strip.loading) return;
+      this.player.unlock();
       strip.loading = true;
       strip.host.classList.add('is-loading');
       try {

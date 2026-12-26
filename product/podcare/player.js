@@ -50,11 +50,12 @@ export class StudioPlayer {
   /**
    * audio: Float32Array or Int16Array. matchTo: with "same volume" on, the key of the sound this
    * one should be as loud as. levelOf: whose gain to borrow, for the "removed" sounds.
+   * loops: starts over at the end even when Loop is off.
    */
-  add(key, { audio, sr, label, group = key, timeline = 'raw', matchTo = null, levelOf = key }) {
+  add(key, { audio, sr, label, group = key, timeline = 'raw', matchTo = null, levelOf = key, loops = false }) {
     const wasActive = this.active === key;
     const at = this.time();
-    this.sources.set(key, { audio, sr, label, group, timeline, matchTo, levelOf, duration: audio.length / sr });
+    this.sources.set(key, { audio, sr, label, group, timeline, matchTo, levelOf, loops, duration: audio.length / sr });
     if (wasActive) {
       this.position = Math.min(at, this.duration());
       if (this.playing) this._start();
@@ -94,7 +95,7 @@ export class StudioPlayer {
     const elapsed = Math.max(0, this.ctx.currentTime - this.voice.startedAt);
     const t = this.voice.offset + elapsed;
     const dur = this.duration();
-    return this.loop && dur ? t % dur : Math.min(t, dur);
+    return this._loops() && dur ? t % dur : Math.min(t, dur);
   }
 
   /** The same moment on another source's clock, or null if it is a different recording. */
@@ -180,6 +181,10 @@ export class StudioPlayer {
     this.onChange();
   }
 
+  _loops() {
+    return this.loop || Boolean(this.sources.get(this.active)?.loops);
+  }
+
   _gain() {
     const source = this.sources.get(this.active);
     if (!this.matchLoudness || !source.matchTo) return 1;
@@ -198,10 +203,15 @@ export class StudioPlayer {
     return source.level;
   }
 
-  _start() {
+  /** Browsers allow sound only from a click, so call this before waiting for anything. */
+  unlock() {
     this.ctx ||= new (window.AudioContext || window.webkitAudioContext)();
     // Resumes after a phone call or a locked screen too, not only the first time.
     if (this.ctx.state !== 'running') this.ctx.resume();
+  }
+
+  _start() {
+    this.unlock();
     const source = this.sources.get(this.active);
     if (!source.buffer) {
       source.buffer = this.ctx.createBuffer(1, source.audio.length, source.sr);
@@ -217,7 +227,7 @@ export class StudioPlayer {
     const node = this.ctx.createBufferSource();
     const gain = this.ctx.createGain();
     node.buffer = source.buffer;
-    node.loop = this.loop;
+    node.loop = this._loops();
     gain.gain.setValueAtTime(0, now);
     gain.gain.linearRampToValueAtTime(this._gain(), now + FADE_S);
     node.connect(gain).connect(this.ctx.destination);

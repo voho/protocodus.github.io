@@ -175,6 +175,16 @@
       <section id="wizard-step-2" aria-labelledby="step2-heading" hidden>
         <h2 id="step2-heading" tabindex="-1">Choose how much to fix</h2>
 
+        <section class="live" aria-labelledby="live-heading">
+          <div class="section-head">
+            <h3 id="live-heading">Listen while you adjust</h3>
+            <p class="hint">Five seconds, cleaned again after every change. Pauses stay as they are here.</p>
+          </div>
+          <div id="live-before"></div>
+          <div id="live-after"></div>
+          <label id="live-place" class="live-place"><span>Passage from <output id="live-start" class="num">0:00</output></span> <input id="live-range" type="range" min="0" step="0.5"></label>
+        </section>
+
         <div class="preset-bar">
           <label for="preset-select">Preset</label>
           <select id="preset-select"></select>

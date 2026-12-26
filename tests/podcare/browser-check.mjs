@@ -238,6 +238,33 @@ try {
 
   current = 'settings';
   await page.locator('#wizard-next').click();
+
+  current = 'live preview';
+  await page.locator('[name="engine"][value="spectral"]').check();
+  await page.locator('#live-after .strip-play').click();
+  await page.waitForFunction(() => document.getElementById('now-label').textContent === 'Your settings');
+  check(await page.locator('#live-after canvas').evaluate(c => c.width > 0), 'the preview has a print');
+  const print = () => page.locator('#live-after canvas').evaluate(c => c.toDataURL());
+  const settled = () => page.waitForFunction(() => !document.querySelector('#live-after.is-updating'), null, { timeout: 60000 });
+  const strong = await print();
+  await page.locator('#strength').fill('10');
+  await page.locator('#live-after.is-updating').waitFor();
+  await page.locator('#strength').fill('0');
+  await page.locator('#live-after.is-updating').waitFor();
+  await settled();
+  const weak = await print();
+  check(weak !== strong, 'the preview follows the strength');
+  check(await page.locator('#transport-play').getAttribute('aria-label') === 'Pause', 'the preview keeps playing through a change');
+  await checkPlays(page, '#live-before .strip-play', 'Before');
+  await page.locator('#live-range').fill('20');
+  await page.locator('#live-after.is-updating').waitFor();
+  await settled();
+  check(await print() !== weak, 'the preview moves to another passage');
+  await page.locator('#transport-play').click();
+  await page.locator('#strength').fill('80');
+  await settled();
+  await page.locator('[name="engine"][value="neural"]').check();
+  current = 'settings';
   await checkLayout(page, 'desktop-3-settings');
   await page.locator('#mode-advanced').click();
   const order = () => page.locator('[data-stage-id]').evaluateAll(rows => rows.map(row => row.dataset.stageId));

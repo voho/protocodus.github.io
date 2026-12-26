@@ -1073,6 +1073,16 @@ function previewMix(tracks, sr, scale) {
  *   untouched mix ('original') and after every stage but mastering, whose sound is the result
  * @param {function} [opts.checkAbort]
  */
+/** What a stage's output depends on, besides the sound that goes into it. */
+function stageKey(stage, cfg) {
+  const own = new Set(stage.params.filter((p) => p.target === 'config').map((p) => p.key));
+  const others = new Set(STAGE_CATALOG.flatMap((s) => s.params.filter((p) => p.target === 'config').map((p) => p.key)));
+  // Which stages run, and in what order, shows in the list of keys itself.
+  for (const key of [...DEFAULT_STAGE_ORDER, 'declip', 'stageOrder', 'stageOverrides', 'outFormat', 'outSr']) others.add(key);
+  const settings = Object.entries(cfg).filter(([key]) => own.has(key) || !others.has(key));
+  return JSON.stringify([stage.id, cfg.stageOverrides[stage.id], stage.id === 'repair' && cfg.declip, stage.id === 'mixdown' && cfg.master, settings]);
+}
+
 export async function runPipeline({
   tracks,
   intro = null,
@@ -1081,6 +1091,8 @@ export async function runPipeline({
   onProgress,
   onStageDone,
   onPreview,
+  beforeStage,
+  cache,
   checkAbort,
 }) {
   if (!Array.isArray(tracks) || tracks.length === 0) {
@@ -1169,6 +1181,16 @@ export async function runPipeline({
   const stageLogs = [];
   let stageIndex = 0;
 
+  // `cache` belongs to one set of tracks. A run picks up after the last stage that would give
+  // the same result as in the run before.
+  const keys = cache && orderedStages.filter((s) => s.isEnabled(cfg)).map((s) => stageKey(s, cfg));
+  let reused = 0;
+  if (cache) {
+    while (reused < cache.length && cache[reused].key === keys[reused]) reused++;
+    cache.length = reused;
+    if (reused) session = { sr: cfg.sr, tracks: cache[reused - 1].tracks.map((t) => ({ ...t, audio: t.audio.slice() })) };
+  }
+
   for (const stage of orderedStages) {
     checkAbort?.();
     const enabled = stage.isEnabled(cfg);
@@ -1185,6 +1207,8 @@ export async function runPipeline({
     }
 
     stageIndex++;
+    if (stageIndex <= reused) continue;
+    await beforeStage?.();
     const describe = stage.describe(cfg);
     let currentStatusText = '';
     const emitProgress = (stageProgress, statusOverride) => {
@@ -1274,7 +1298,10 @@ export async function runPipeline({
     stageLogs.push(stageEntry);
     onStageDone?.(stageEntry);
 
-    if (stage.level !== 'master') preview(stage.id);
+    if (stage.level !== 'master') {
+      preview(stage.id);
+      cache?.push({ key: keys[stageIndex - 1], tracks: session.tracks.map((t) => ({ ...t, audio: t.audio.slice() })) });
+    }
   }
 
   checkAbort?.();

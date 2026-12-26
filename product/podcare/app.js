@@ -39,6 +39,8 @@ const GROUPS = [
   { key: 'master', title: 'Finish the loudness', desc: 'Evens out the voices and sets the loudness you pick below.' },
 ];
 
+const LIVE_S = 5; // length of the live preview
+
 const DELIVERY = { podcast: -16, streaming: -14, broadcast: -23 };
 
 // Steps where the difference between before and after is itself worth hearing.
@@ -109,6 +111,7 @@ const state = {
   jobSeq: 0,
   job: null, // { id, startedAt, settings, tracksVersion, stages, previews }
   result: null,
+  live: { on: false, start: 0, passage: '', jobId: null, settings: null, waiting: [] },
   encodes: new Map(), // format -> Promise of { bytes, mimeType, effectiveSr }
   encodeWaiting: new Map(), // job id -> { resolve, reject }
 };
@@ -153,6 +156,7 @@ function persist() {
 /** Call after any change to state.config. */
 function configChanged() {
   persist();
+  scheduleLive();
   renderPresets();
   renderWizard();
 }
@@ -165,6 +169,7 @@ function recordingsChanged() {
     player.active = null;
     player.position = 0;
   }
+  resetLive();
   renderTracks();
   renderBookends();
   renderWizard();
@@ -645,6 +650,132 @@ function renderParams(meta) {
 }
 
 // ---------------------------------------------------------------------------
+// Step 2: the live preview, a passage that follows the settings
+// ---------------------------------------------------------------------------
+/** The passage where even the quietest microphone has the most to say. */
+function busiestPassage() {
+  const hop = 0.5;
+  const span = LIVE_S / hop;
+  const levels = state.tracks.map(({ audio, sr }) => {
+    const size = Math.round(hop * sr);
+    const blocks = Array.from({ length: Math.floor(audio.length / size) }, (_, b) => {
+      let sum = 0;
+      for (let i = b * size; i < (b + 1) * size; i++) sum += audio[i] * audio[i];
+      return Math.sqrt(sum / size);
+    });
+    const loudest = blocks.reduce((a, b) => Math.max(a, b), 1e-6);
+    return blocks.map((v) => v / loudest);
+  });
+  let best = 0;
+  let bestScore = -1;
+  for (let at = 0; at + span <= Math.max(...levels.map((l) => l.length)); at++) {
+    const score = Math.min(...levels.map((l) => l.slice(at, at + span).reduce((a, b) => a + b, 0)));
+    if (score > bestScore) [best, bestScore] = [at * hop, score];
+  }
+  return best;
+}
+
+/** Forgets the passage, because the recordings changed. */
+function resetLive() {
+  const { live } = state;
+  stopLive();
+  live.on = false;
+  player.remove((key) => key.startsWith('live-'));
+  if (!state.tracks.length) return;
+  const last = Math.max(...state.tracks.map((t) => t.audio.length / t.sr)) - LIVE_S;
+  live.start = last > 0 ? busiestPassage() : 0;
+  $('live-place').hidden = last <= 0;
+  $('live-range').max = Math.max(0, last);
+  $('live-range').value = live.start;
+  $('live-start').textContent = formatTime(live.start);
+  const prepare = (key) => () => new Promise((resolve) => {
+    live.waiting.push({ key, resolve });
+    live.on = true;
+    runLive();
+  });
+  strips.mount($('live-before'), { key: 'live-before', label: 'Before', ink: RED, prepare: prepare('live-before') });
+  strips.mount($('live-after'), { key: 'live-after', label: 'Your settings', ink: BLUE, prepare: prepare('live-after') });
+}
+
+/** Lets go of a run in progress. Whoever waits for its sound stops waiting. */
+function stopLive() {
+  const { live } = state;
+  clearTimeout(live.timer);
+  if (live.jobId) live.settings = null;
+  live.jobId = null;
+  for (const { resolve } of live.waiting.splice(0)) resolve();
+  if (strips.strips.has('live-after')) showLiveUpdating(false);
+}
+
+function showLiveUpdating(on) {
+  $('live-after').classList.toggle('is-updating', on);
+  strips.setNote('live-after', on ? 'Updating' : '');
+  renderTransport();
+}
+
+/** Costs a few seconds of work, so nothing runs until the preview was played once. */
+function scheduleLive() {
+  if (!state.live.on || state.job) return;
+  clearTimeout(state.live.timer);
+  state.live.timer = setTimeout(runLive, 120);
+}
+
+function runLive() {
+  const { live } = state;
+  // The pauses stay, so that both sounds share one clock.
+  const config = { ...clonePlainConfig(state.config), tighten: false };
+  const passage = `${state.tracksVersion}:${live.start}`;
+  const settings = `${passage}:${settingsKey(config)}`;
+  if (settings === live.settings) return;
+  live.settings = settings;
+  live.passage = passage;
+  live.jobId = `live-${++state.jobSeq}`;
+  showLiveUpdating(true);
+  getWorker().postMessage({
+    type: 'live',
+    jobId: live.jobId,
+    passage,
+    config,
+    tracks: state.tracks.map(({ name, audio, sr }) => ({
+      name, sr, audio: audio.slice(Math.round(live.start * sr), Math.round((live.start + LIVE_S) * sr)),
+    })),
+  });
+}
+
+function onLiveMessage(msg) {
+  const { live } = state;
+  if (msg.jobId !== live.jobId) return;
+  if (msg.type === 'liveError') {
+    stopLive();
+    showError(`The preview failed: ${msg.message}`);
+    return;
+  }
+  const key = msg.type === 'live' ? 'live-after' : 'live-before';
+  if (key === 'live-after') {
+    live.jobId = null;
+    showLiveUpdating(false);
+  } else if (live.shown === live.passage && player.has(key)) {
+    return;
+  } else {
+    live.shown = live.passage;
+  }
+  player.add(key, {
+    audio: msg.audio,
+    sr: msg.sr,
+    label: key === 'live-after' ? 'Your settings' : 'Before',
+    group: 'live',
+    matchTo: 'live-after',
+    loops: true,
+  });
+  strips.refresh(key);
+  strips.sync();
+  live.waiting = live.waiting.filter((w) => {
+    if (w.key === key) w.resolve();
+    return w.key !== key;
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Step 3: cleanup
 // ---------------------------------------------------------------------------
 function renderSummary() {
@@ -674,6 +805,7 @@ function dropWorker(reason) {
   state.worker = null;
   for (const { reject } of state.encodeWaiting.values()) reject(new Error(reason));
   state.encodeWaiting.clear();
+  stopLive();
   if (state.job) finishJob();
 }
 
@@ -696,6 +828,7 @@ function startJob() {
   if (!state.tracks.length || state.job) return;
   showError('');
   clearEpisode();
+  stopLive();
   const worker = getWorker();
   const config = clonePlainConfig(state.config);
   const order = config.stageOrder.filter((id) => isStageOn(id, config));
@@ -745,6 +878,10 @@ function onWorkerMessage(msg) {
     state.encodeWaiting.delete(msg.jobId);
     if (msg.type === 'encoded') waiting?.resolve(msg);
     else waiting.reject(new Error(msg.message));
+    return;
+  }
+  if (msg.type.startsWith('live')) {
+    onLiveMessage(msg);
     return;
   }
   const { job } = state;
@@ -801,7 +938,8 @@ function inkAt(position) {
 function addPreview(job, { stageId, audio, sr }) {
   const original = stageId === 'original';
   const key = original ? 'original' : `stage:${stageId}`;
-  const previous = job.done.at(-1);
+  // Taken now, because the finished result replaces the sound of the first preview.
+  const before = player.sources.get(job.done.at(-1))?.audio;
   job.done.push(key);
   const name = original ? 'Before' : STAGES.get(stageId).name;
   player.add(key, {
@@ -818,7 +956,6 @@ function addPreview(job, { stageId, audio, sr }) {
     const removedKey = `removed:${stageId}`;
     actions.push(button('Removed', () => {
       if (!player.has(removedKey)) {
-        const before = player.sources.get(previous).audio;
         const removed = Int16Array.from(audio, (v, i) => Math.max(-32767, Math.min(32767, before[i] - v)));
         player.add(removedKey, {
           audio: removed, sr, label: `Removed by “${name}”`, group: 'episode', timeline: player.sources.get(key).timeline, matchTo: 'final', levelOf: key,
@@ -944,7 +1081,7 @@ function renderTransport() {
   if (!source) return;
   $('transport').classList.toggle('is-playing', player.playing);
   $('transport-play').setAttribute('aria-label', player.playing ? 'Pause' : 'Play');
-  $('now-label').textContent = source.label;
+  $('now-label').textContent = state.live.jobId && player.active === 'live-after' ? 'Updating' : source.label;
   $('transport-loop').setAttribute('aria-pressed', String(player.loop));
   $('loudness-match').hidden = !source.matchTo;
   $('loudness-match').setAttribute('aria-pressed', String(player.matchLoudness));
@@ -997,7 +1134,10 @@ function goToStep(step) {
   state.step = step;
   if (step === 3) $('ledger-slot-3').append($('ledger'));
   if (step === 4) $('ledger-slot-4').append($('ledger'));
-  if (step === 2) renderSettings();
+  if (step === 2) {
+    renderSettings();
+    scheduleLive();
+  }
   renderWizard();
   $('wizard-announce').textContent = `Step ${step} of 4: ${STEP_NAMES[step - 1]}`;
   $(`step${step}-heading`).focus({ preventScroll: true });
@@ -1124,6 +1264,11 @@ document.querySelector('.mode-switch').addEventListener('keydown', (e) => {
   const other = $(state.mode === 'simple' ? 'mode-advanced' : 'mode-simple');
   other.click();
   other.focus();
+});
+$('live-range').addEventListener('input', (e) => {
+  state.live.start = Number(e.target.value);
+  $('live-start').textContent = formatTime(state.live.start);
+  scheduleLive();
 });
 $('strength').addEventListener('input', (e) => {
   state.config.strength = Number(e.target.value) / 100;
