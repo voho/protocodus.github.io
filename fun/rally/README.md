@@ -95,7 +95,7 @@ Six stages follow real roads in other countries, traced from maps and standing o
 
 The finish report shows the top speed, the longest jump, the time spent sideways and off the road, and a chart of the gap to the ghost along the stage (`telemetry.js`). It names the sector that cost the most. One button then practises that sector on its own: the car starts 110 m before it, the clock and the ghost start at its first metre, and the time does not count for the records. The sector briefings in the hub start the same practice.
 
-The driving guide has three modes. The HUD shows the one in use, and A, a tap on it or the controls dialog changes it, also during a run.
+The driving guide has three modes. The HUD shows the one in use, and P, a tap on it or the controls dialog changes it, also during a run.
 
 - *Normal* leaves the wheel and the pedals to the player.
 - *Easy* (`controls.js`) turns the wheel a little with the road, more so near its edge, and slows the car to the pace of a planned crew before a corner. It is on from the start. The rivals check drives with slow, clumsy keys under it and fails if the car strays from the road.
