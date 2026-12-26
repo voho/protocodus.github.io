@@ -106,132 +106,200 @@
         <div class="noscript-banner">Enable JavaScript to run Podcare’s local Web Worker DSP studio.</div>
       </noscript>
 
-      <div id="studio-shell" class="studio-shell" data-analytics-ignore>
-        <!-- Top control strip: Presets + Simple/Advanced Mode -->
-        <div class="studio-toolbar" role="region" aria-label="Presets and view mode">
-          <div class="preset-bar">
-            <label class="sr-only" for="preset-select">Preset</label>
-            <span class="bar-label" aria-hidden="true">Preset</span>
-            <select id="preset-select" class="select-input preset-select" aria-label="Select preset"></select>
-            <div class="preset-actions">
-              <button id="preset-save" type="button" class="btn-ghost" title="Save current settings as a new preset">Save</button>
-              <button id="preset-update" type="button" class="btn-ghost" title="Overwrite selected user preset" hidden>Update</button>
-              <button id="preset-rename" type="button" class="btn-ghost" title="Rename selected user preset" hidden>Rename</button>
-              <button id="preset-duplicate" type="button" class="btn-ghost" title="Duplicate selected preset">Duplicate</button>
-              <button id="preset-delete" type="button" class="btn-ghost btn-ghost-danger" title="Delete selected user preset" hidden>Delete</button>
-              <button id="preset-export" type="button" class="btn-ghost" title="Export user presets as JSON">Export</button>
-              <button id="preset-import-btn" type="button" class="btn-ghost" title="Import presets JSON">Import</button>
-              <input id="preset-import-file" type="file" accept=".json,application/json" hidden>
-            </div>
-          </div>
-          <div class="mode-switch" role="tablist" aria-label="Studio mode">
-            <button id="mode-simple" type="button" role="tab" aria-selected="true" aria-controls="panel-simple" class="mode-btn is-active">Simple</button>
-            <button id="mode-advanced" type="button" role="tab" aria-selected="false" aria-controls="panel-advanced" class="mode-btn">Advanced</button>
-          </div>
+      <div id="studio-shell" class="studio-shell wizard-shell" data-analytics-ignore>
+        <!-- Wizard Progress Stepper -->
+        <nav class="wizard-stepper" aria-label="Podcast studio steps">
+          <ol class="stepper-list">
+            <li class="stepper-item">
+              <button id="step-tab-1" type="button" class="stepper-btn is-active" data-step="1" aria-current="step">
+                <span class="stepper-num" aria-hidden="true">1</span>
+                <span class="stepper-copy">
+                  <span class="stepper-title"><span class="label-full">Add Audio</span><span class="label-short">Audio</span></span>
+                  <span class="stepper-sub">Tracks &amp; bookends</span>
+                </span>
+              </button>
+            </li>
+            <li class="stepper-item">
+              <button id="step-tab-2" type="button" class="stepper-btn" data-step="2">
+                <span class="stepper-num" aria-hidden="true">2</span>
+                <span class="stepper-copy">
+                  <span class="stepper-title"><span class="label-full">Configure</span><span class="label-short">Setup</span></span>
+                  <span class="stepper-sub">Preset &amp; effects</span>
+                </span>
+              </button>
+            </li>
+            <li class="stepper-item">
+              <button id="step-tab-3" type="button" class="stepper-btn" data-step="3" disabled>
+                <span class="stepper-num" aria-hidden="true">3</span>
+                <span class="stepper-copy">
+                  <span class="stepper-title"><span class="label-full">Process</span><span class="label-short">Process</span></span>
+                  <span class="stepper-sub">Review &amp; run</span>
+                </span>
+              </button>
+            </li>
+            <li class="stepper-item">
+              <button id="step-tab-4" type="button" class="stepper-btn" data-step="4" disabled>
+                <span class="stepper-num" aria-hidden="true">4</span>
+                <span class="stepper-copy">
+                  <span class="stepper-title"><span class="label-full">Export</span><span class="label-short">Export</span></span>
+                  <span class="stepper-sub">Listen &amp; download</span>
+                </span>
+              </button>
+            </li>
+          </ol>
+        </nav>
+
+        <div id="wizard-announce" class="sr-only" aria-live="polite"></div>
+
+        <!-- Global Error Banner (visible on any step if triggered) -->
+        <div id="error-banner" class="error-banner" role="alert" hidden>
+          <span id="error-text"></span>
+          <button id="error-dismiss" type="button" class="btn-ghost" aria-label="Dismiss error">Dismiss</button>
         </div>
 
-        <div id="preset-toast" class="inline-notice" role="status" aria-live="polite" hidden></div>
+        <!-- STEP 1: ADD AUDIO -->
+        <section id="wizard-step-1" class="wizard-step" aria-labelledby="step1-heading">
+          <div class="step-head">
+            <div>
+              <p class="step-eyebrow">Step 1 of 4</p>
+              <h2 id="step1-heading">Add your podcast tracks</h2>
+              <p class="step-desc">Drop one or more microphone recordings. Everything is decoded locally — nothing leaves your device.</p>
+            </div>
+          </div>
 
-        <!-- Inline Preset Save/Rename prompt bar (avoids native window.prompt blocking) -->
-        <form id="preset-dialog" class="preset-dialog" hidden>
-          <span id="preset-dialog-label" class="bar-label">Preset name</span>
-          <input id="preset-dialog-input" type="text" class="text-input" maxlength="64" placeholder="e.g. Late Night Interview" required>
-          <button type="submit" class="btn-small btn-accent">Save</button>
-          <button id="preset-dialog-cancel" type="button" class="btn-ghost">Cancel</button>
-        </form>
+          <div class="panel">
+            <div class="panel-head">
+              <h3>Tracks</h3>
+              <div class="panel-head-actions">
+                <span id="track-count" class="meta-count">0 loaded</span>
+                <button id="clear-tracks" type="button" class="btn-link" hidden>Clear all</button>
+              </div>
+            </div>
 
-        <!-- Primary 2-Column Studio Grid -->
-        <div class="studio-grid">
-          <!-- LEFT COLUMN: Session Tracks + Simple / Advanced Controls -->
-          <div class="studio-col studio-col-controls">
-            <!-- Tracks & Bookends -->
-            <section class="panel" aria-labelledby="tracks-heading">
-              <div class="panel-head">
-                <h2 id="tracks-heading">Tracks</h2>
-                <div class="panel-head-actions">
-                  <span id="track-count" class="meta-count">0 loaded</span>
-                  <button id="clear-tracks" type="button" class="btn-link" hidden>Clear all</button>
+            <div id="dropzone" class="dropzone dropzone-hero" tabindex="0" role="button" aria-label="Drop audio files here or press Enter to browse">
+              <div class="dropzone-inner">
+                <p class="dropzone-title">Drop WAV, FLAC, MP3, M4A, OGG or WebM tracks</p>
+                <p class="dropzone-hint">Decoded to mono Float32 locally via Web Audio API. Multiple tracks are aligned to Track 1.</p>
+                <div class="dropzone-buttons">
+                  <button id="browse-tracks" type="button" class="btn-small btn-surface">Choose files</button>
+                  <button id="load-sample" type="button" class="btn-small btn-sample">Try sample podcast</button>
                 </div>
               </div>
+              <input id="track-file-input" type="file" accept="audio/*,.wav,.mp3,.flac,.m4a,.ogg,.webm,.aac" multiple hidden>
+            </div>
 
-              <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Drop audio files here or press Enter to browse">
-                <div class="dropzone-inner">
-                  <p class="dropzone-title">Drop WAV, FLAC, MP3, M4A, OGG or WebM tracks</p>
-                  <p class="dropzone-hint">Decoded to mono Float32 locally via Web Audio API. Multiple tracks are aligned to Track 1.</p>
-                  <div class="dropzone-buttons">
-                    <button id="browse-tracks" type="button" class="btn-small btn-surface">Choose files</button>
-                    <button id="load-sample" type="button" class="btn-small btn-sample">Try sample podcast</button>
+            <div id="decode-status" class="decode-status" role="status" aria-live="polite" hidden></div>
+
+            <ul id="track-list" class="track-list" aria-label="Loaded audio tracks"></ul>
+
+            <details id="bookends-panel" class="bookends-details">
+              <summary class="bookends-summary">
+                <span>Intro / Outro bookends <span class="opt-label">(optional)</span></span>
+                <span id="bookends-status" class="meta-count">None</span>
+              </summary>
+              <div class="bookends-grid">
+                <div class="bookend-slot">
+                  <div class="bookend-row">
+                    <span class="bookend-label">Intro</span>
+                    <span id="intro-name" class="bookend-file">Not loaded</span>
+                  </div>
+                  <div class="bookend-actions">
+                    <button id="intro-pick" type="button" class="btn-ghost">Upload intro</button>
+                    <button id="intro-clear" type="button" class="btn-ghost btn-ghost-danger" hidden>Remove</button>
+                    <input id="intro-file-input" type="file" accept="audio/*,.wav,.mp3,.flac,.m4a,.ogg,.webm,.aac" hidden>
                   </div>
                 </div>
-                <input id="track-file-input" type="file" accept="audio/*,.wav,.mp3,.flac,.m4a,.ogg,.webm,.aac" multiple hidden>
-              </div>
-
-              <div id="decode-status" class="decode-status" role="status" aria-live="polite" hidden></div>
-
-              <ul id="track-list" class="track-list" aria-label="Loaded audio tracks"></ul>
-
-              <details id="bookends-panel" class="bookends-details">
-                <summary class="bookends-summary">
-                  <span>Intro / Outro bookends <span class="opt-label">(optional)</span></span>
-                  <span id="bookends-status" class="meta-count">None</span>
-                </summary>
-                <div class="bookends-grid">
-                  <div class="bookend-slot">
-                    <div class="bookend-row">
-                      <span class="bookend-label">Intro</span>
-                      <span id="intro-name" class="bookend-file">Not loaded</span>
-                    </div>
-                    <div class="bookend-actions">
-                      <button id="intro-pick" type="button" class="btn-ghost">Upload intro</button>
-                      <button id="intro-clear" type="button" class="btn-ghost btn-ghost-danger" hidden>Remove</button>
-                      <input id="intro-file-input" type="file" accept="audio/*,.wav,.mp3,.flac,.m4a,.ogg,.webm,.aac" hidden>
-                    </div>
+                <div class="bookend-slot">
+                  <div class="bookend-row">
+                    <span class="bookend-label">Outro</span>
+                    <span id="outro-name" class="bookend-file">Not loaded</span>
                   </div>
-                  <div class="bookend-slot">
-                    <div class="bookend-row">
-                      <span class="bookend-label">Outro</span>
-                      <span id="outro-name" class="bookend-file">Not loaded</span>
-                    </div>
-                    <div class="bookend-actions">
-                      <button id="outro-pick" type="button" class="btn-ghost">Upload outro</button>
-                      <button id="outro-clear" type="button" class="btn-ghost btn-ghost-danger" hidden>Remove</button>
-                      <input id="outro-file-input" type="file" accept="audio/*,.wav,.mp3,.flac,.m4a,.ogg,.webm,.aac" hidden>
-                    </div>
+                  <div class="bookend-actions">
+                    <button id="outro-pick" type="button" class="btn-ghost">Upload outro</button>
+                    <button id="outro-clear" type="button" class="btn-ghost btn-ghost-danger" hidden>Remove</button>
+                    <input id="outro-file-input" type="file" accept="audio/*,.wav,.mp3,.flac,.m4a,.ogg,.webm,.aac" hidden>
                   </div>
                 </div>
-                <p id="bookends-nocut-note" class="helper-note" hidden>Intro and outro bookends are skipped while Timeline Lock (No Cuts) is active.</p>
-              </details>
-            </section>
-
-            <!-- SIMPLE MODE PANEL -->
-            <section id="panel-simple" class="panel" role="tabpanel" aria-labelledby="mode-simple">
-              <div class="panel-head">
-                <h2>Processing</h2>
-                <span id="simple-preset-desc" class="meta-count">Balanced 19-stage cleanup</span>
               </div>
+              <p id="bookends-nocut-note" class="helper-note" hidden>Intro and outro bookends are skipped while Timeline Lock (No Cuts) is active.</p>
+            </details>
+          </div>
+        </section>
 
-              <div class="strength-control">
-                <div class="strength-head">
-                  <label for="simple-strength" class="field-label">Master Strength</label>
-                  <div class="strength-readout">
-                    <span id="strength-label" class="strength-word">Strong</span>
-                    <output id="strength-value" for="simple-strength" class="num-value">80%</output>
-                  </div>
+        <!-- STEP 2: CONFIGURE -->
+        <section id="wizard-step-2" class="wizard-step" aria-labelledby="step2-heading" hidden>
+          <div class="step-head">
+            <div>
+              <p class="step-eyebrow">Step 2 of 4</p>
+              <h2 id="step2-heading">Configure cleanup &amp; mastering</h2>
+              <p class="step-desc">Pick a preset and tweak simple sliders — or switch to Advanced to reorder and tune all 19 DSP stages.</p>
+            </div>
+            <div id="step2-session-chip" class="session-chip" hidden></div>
+          </div>
+
+          <!-- Top control strip: Presets + Simple/Advanced Mode -->
+          <div class="studio-toolbar" role="region" aria-label="Presets and view mode">
+            <div class="preset-bar">
+              <label class="sr-only" for="preset-select">Preset</label>
+              <span class="bar-label" aria-hidden="true">Preset</span>
+              <select id="preset-select" class="select-input preset-select" aria-label="Select preset"></select>
+              <div class="preset-actions">
+                <button id="preset-save" type="button" class="btn-ghost" title="Save current settings as a new preset">Save</button>
+                <button id="preset-update" type="button" class="btn-ghost" title="Overwrite selected user preset" hidden>Update</button>
+                <button id="preset-rename" type="button" class="btn-ghost" title="Rename selected user preset" hidden>Rename</button>
+                <button id="preset-duplicate" type="button" class="btn-ghost" title="Duplicate selected preset">Duplicate</button>
+                <button id="preset-delete" type="button" class="btn-ghost btn-ghost-danger" title="Delete selected user preset" hidden>Delete</button>
+                <button id="preset-export" type="button" class="btn-ghost" title="Export user presets as JSON">Export</button>
+                <button id="preset-import-btn" type="button" class="btn-ghost" title="Import presets JSON">Import</button>
+                <input id="preset-import-file" type="file" accept=".json,application/json" hidden>
+              </div>
+            </div>
+            <div class="mode-switch" role="tablist" aria-label="Studio mode">
+              <button id="mode-simple" type="button" role="tab" aria-selected="true" aria-controls="panel-simple" class="mode-btn is-active">Simple</button>
+              <button id="mode-advanced" type="button" role="tab" aria-selected="false" aria-controls="panel-advanced" class="mode-btn">Advanced</button>
+            </div>
+          </div>
+
+          <div id="preset-toast" class="inline-notice" role="status" aria-live="polite" hidden></div>
+
+          <!-- Inline Preset Save/Rename prompt bar (avoids native window.prompt blocking) -->
+          <form id="preset-dialog" class="preset-dialog" hidden>
+            <span id="preset-dialog-label" class="bar-label">Preset name</span>
+            <input id="preset-dialog-input" type="text" class="text-input" maxlength="64" placeholder="e.g. Late Night Interview" required>
+            <button type="submit" class="btn-small btn-accent">Save</button>
+            <button id="preset-dialog-cancel" type="button" class="btn-ghost">Cancel</button>
+          </form>
+
+          <!-- SIMPLE MODE PANEL -->
+          <section id="panel-simple" class="panel" role="tabpanel" aria-labelledby="mode-simple">
+            <div class="panel-head">
+              <h3>Processing</h3>
+              <span id="simple-preset-desc" class="meta-count">Balanced 19-stage cleanup</span>
+            </div>
+
+            <div class="strength-control">
+              <div class="strength-head">
+                <label for="simple-strength" class="field-label">Master Strength</label>
+                <div class="strength-readout">
+                  <span id="strength-label" class="strength-word">Strong</span>
+                  <output id="strength-value" for="simple-strength" class="num-value">80%</output>
                 </div>
-                <input id="simple-strength" type="range" min="0" max="100" step="1" value="80" class="range-input">
-                <div class="strength-scale" aria-hidden="true">
-                  <span>0% Off</span>
-                  <span>50% Gentle</span>
-                  <span>80% Standard</span>
-                  <span>100% Max</span>
-                </div>
               </div>
-
-              <div class="control-block">
-                <div class="block-label">Stage groups</div>
-                <div id="simple-groups" class="group-list"></div>
+              <input id="simple-strength" type="range" min="0" max="100" step="1" value="80" class="range-input">
+              <div class="strength-scale" aria-hidden="true">
+                <span>0% Off</span>
+                <span>50% Gentle</span>
+                <span>80% Standard</span>
+                <span>100% Max</span>
               </div>
+            </div>
 
+            <div class="control-block">
+              <div class="block-label">Stage groups</div>
+              <div id="simple-groups" class="group-list simple-groups-grid"></div>
+            </div>
+
+            <div class="simple-options-grid">
               <div class="control-block engine-row-simple">
                 <label for="simple-denoise-engine" class="field-label">Denoise engine</label>
                 <select id="simple-denoise-engine" class="select-input">
@@ -241,235 +309,297 @@
                 <span class="helper-note">Neural model (~22 MB) runs locally in WebAssembly and caches offline after first run.</span>
               </div>
 
-              <div class="control-block">
-                <label class="toggle-row lock-row" for="simple-nocut">
-                  <span class="toggle-copy">
-                    <span class="toggle-title">Timeline Lock (Video Sync)</span>
-                    <span class="toggle-desc">Preserves exact length — skips align, silence tightening, and bookends.</span>
-                  </span>
-                  <input id="simple-nocut" type="checkbox" class="switch-input">
-                  <span class="switch-track" aria-hidden="true"></span>
-                </label>
-              </div>
-
-              <div class="control-block">
-                <div class="block-label">Delivery target</div>
-                <div id="delivery-pills" class="pill-group" role="group" aria-label="Delivery loudness target">
-                  <button type="button" class="pill-btn" data-target="podcast">Podcast <span class="pill-val">−16 LUFS</span></button>
-                  <button type="button" class="pill-btn" data-target="broadcast">Broadcast <span class="pill-val">−23 LUFS</span></button>
-                  <button type="button" class="pill-btn" data-target="streaming">Streaming <span class="pill-val">−14 LUFS</span></button>
-                  <button type="button" class="pill-btn" data-target="raw">Raw Mix</button>
-                </div>
-              </div>
-
               <div class="control-block format-row-simple">
-                <label for="simple-format" class="field-label">Output format</label>
+                <label for="simple-format" class="field-label">Default output format</label>
                 <select id="simple-format" class="select-input"></select>
+                <span class="helper-note">You can also switch format and re-encode instantly after processing.</span>
               </div>
-            </section>
+            </div>
 
-            <!-- ADVANCED MODE PANEL -->
-            <section id="panel-advanced" class="panel" role="tabpanel" aria-labelledby="mode-advanced" hidden>
-              <div class="panel-head">
-                <h2>Effect Pipeline Rack</h2>
-                <div class="panel-head-actions">
-                  <button id="reset-order-btn" type="button" class="btn-link">Reset order</button>
-                </div>
+            <div class="control-block">
+              <label class="toggle-row lock-row" for="simple-nocut">
+                <span class="toggle-copy">
+                  <span class="toggle-title">Timeline Lock (Video Sync)</span>
+                  <span class="toggle-desc">Preserves exact length — skips align, silence tightening, and bookends.</span>
+                </span>
+                <input id="simple-nocut" type="checkbox" class="switch-input">
+                <span class="switch-track" aria-hidden="true"></span>
+              </label>
+            </div>
+
+            <div class="control-block">
+              <div class="block-label">Delivery target</div>
+              <div id="delivery-pills" class="pill-group" role="group" aria-label="Delivery loudness target">
+                <button type="button" class="pill-btn" data-target="podcast">Podcast <span class="pill-val">−16 LUFS</span></button>
+                <button type="button" class="pill-btn" data-target="broadcast">Broadcast <span class="pill-val">−23 LUFS</span></button>
+                <button type="button" class="pill-btn" data-target="streaming">Streaming <span class="pill-val">−14 LUFS</span></button>
+                <button type="button" class="pill-btn" data-target="raw">Raw Mix</button>
               </div>
+            </div>
+          </section>
 
-              <div class="adv-top-bar">
-                <div class="strength-compact">
-                  <label for="adv-strength" class="field-label">Strength</label>
-                  <input id="adv-strength" type="range" min="0" max="100" step="1" value="80" class="range-input">
-                  <output id="adv-strength-value" for="adv-strength" class="num-value">80%</output>
-                </div>
-                <label class="inline-check" for="adv-nocut">
-                  <input id="adv-nocut" type="checkbox">
-                  <span>Timeline Lock</span>
+          <!-- ADVANCED MODE PANEL -->
+          <section id="panel-advanced" class="panel" role="tabpanel" aria-labelledby="mode-advanced" hidden>
+            <div class="panel-head">
+              <h3>Effect Pipeline Rack</h3>
+              <div class="panel-head-actions">
+                <button id="reset-order-btn" type="button" class="btn-link">Reset order</button>
+              </div>
+            </div>
+
+            <div class="adv-top-bar">
+              <div class="strength-compact">
+                <label for="adv-strength" class="field-label">Strength</label>
+                <input id="adv-strength" type="range" min="0" max="100" step="1" value="80" class="range-input">
+                <output id="adv-strength-value" for="adv-strength" class="num-value">80%</output>
+              </div>
+              <label class="inline-check" for="adv-nocut">
+                <input id="adv-nocut" type="checkbox">
+                <span>Timeline Lock</span>
+              </label>
+            </div>
+
+            <div id="stage-filters" class="filter-bar" role="group" aria-label="Filter pipeline stages"></div>
+
+            <div id="stage-rack" class="stage-rack" aria-label="Customizable 19-stage DSP pipeline"></div>
+
+            <div class="engine-settings">
+              <h4 class="sub-heading">Delivery &amp; Engine</h4>
+              <div class="engine-grid">
+                <label class="field-cell">
+                  <span class="field-label">Target LUFS</span>
+                  <input id="cfg-lufs" type="number" class="num-input" min="-36" max="-8" step="0.5">
+                </label>
+                <label class="field-cell">
+                  <span class="field-label">True Peak (dBTP)</span>
+                  <input id="cfg-true-peak" type="number" class="num-input" min="-6" max="0" step="0.1">
+                </label>
+                <label class="field-cell">
+                  <span class="field-label">Limiter Margin (dB)</span>
+                  <input id="cfg-tp-margin" type="number" class="num-input" min="0" max="4" step="0.1">
+                </label>
+                <label class="field-cell">
+                  <span class="field-label">Output Sample Rate</span>
+                  <select id="cfg-out-sr" class="select-input">
+                    <option value="44100">44.1 kHz</option>
+                    <option value="48000">48 kHz</option>
+                    <option value="24000">24 kHz</option>
+                  </select>
                 </label>
               </div>
-
-              <div id="stage-filters" class="filter-bar" role="group" aria-label="Filter pipeline stages"></div>
-
-              <div id="stage-rack" class="stage-rack" aria-label="Customizable 19-stage DSP pipeline"></div>
-
-              <div class="engine-settings">
-                <h3 class="sub-heading">Delivery &amp; Engine</h3>
-                <div class="engine-grid">
-                  <label class="field-cell">
-                    <span class="field-label">Target LUFS</span>
-                    <input id="cfg-lufs" type="number" class="num-input" min="-36" max="-8" step="0.5">
-                  </label>
-                  <label class="field-cell">
-                    <span class="field-label">True Peak (dBTP)</span>
-                    <input id="cfg-true-peak" type="number" class="num-input" min="-6" max="0" step="0.1">
-                  </label>
-                  <label class="field-cell">
-                    <span class="field-label">Limiter Margin (dB)</span>
-                    <input id="cfg-tp-margin" type="number" class="num-input" min="0" max="4" step="0.1">
-                  </label>
-                  <label class="field-cell">
-                    <span class="field-label">Output Sample Rate</span>
-                    <select id="cfg-out-sr" class="select-input">
-                      <option value="44100">44.1 kHz</option>
-                      <option value="48000">48 kHz</option>
-                      <option value="24000">24 kHz</option>
-                    </select>
-                  </label>
-                </div>
-                <div class="engine-checks">
-                  <label class="inline-check" for="cfg-master">
-                    <input id="cfg-master" type="checkbox">
-                    <span>Enable mastering (loudnorm + limiter)</span>
-                  </label>
-                  <label class="inline-check" for="cfg-snapshots">
-                    <input id="cfg-snapshots" type="checkbox">
-                    <span>Keep stage snapshots for step-by-step A/B audition</span>
-                  </label>
-                </div>
+              <div class="engine-checks">
+                <label class="inline-check" for="cfg-master">
+                  <input id="cfg-master" type="checkbox">
+                  <span>Enable mastering (loudnorm + limiter)</span>
+                </label>
+                <label class="inline-check" for="cfg-snapshots">
+                  <input id="cfg-snapshots" type="checkbox">
+                  <span>Keep stage snapshots for step-by-step A/B audition</span>
+                </label>
               </div>
-            </section>
+            </div>
+          </section>
+        </section>
+
+        <!-- STEP 3: REVIEW & PROCESS -->
+        <section id="wizard-step-3" class="wizard-step" aria-labelledby="step3-heading" hidden>
+          <div class="step-head">
+            <div>
+              <p class="step-eyebrow">Step 3 of 4</p>
+              <h2 id="step3-heading">Review &amp; process locally</h2>
+              <p class="step-desc">Double-check your setup below, then run the full DSP pipeline in a local background Web Worker.</p>
+            </div>
           </div>
 
-          <!-- RIGHT COLUMN: Process Action, Waveform Monitor, A/B Comparison, Delivery QC & Export -->
-          <div class="studio-col studio-col-monitor">
-            <div class="monitor-sticky">
-              <!-- Process Action & Progress -->
-              <section class="panel action-panel" aria-label="Render controls">
-                <div class="process-row">
-                  <button id="process-btn" type="button" class="btn-process" disabled>Process Podcast</button>
-                  <button id="cancel-btn" type="button" class="btn-cancel" hidden>Cancel</button>
-                </div>
-                <p id="process-hint" class="process-hint">Load audio tracks or click “Try sample podcast” to begin.</p>
-
-                <div id="progress-box" class="progress-box" hidden aria-live="polite">
-                  <div class="progress-head">
-                    <span id="progress-stage-label" class="progress-stage">Preparing…</span>
-                    <span id="progress-meta" class="num-value">0% · 0.0s</span>
-                  </div>
-                  <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress-bar-aria">
-                    <div id="progress-fill" class="progress-fill"></div>
-                  </div>
-                  <p id="progress-desc" class="progress-desc"></p>
-                </div>
-
-                <div id="error-banner" class="error-banner" role="alert" hidden>
-                  <span id="error-text"></span>
-                  <button id="error-dismiss" type="button" class="btn-ghost" aria-label="Dismiss error">Dismiss</button>
-                </div>
-              </section>
-
-              <!-- Waveform & A/B Comparison Monitor -->
-              <section class="panel monitor-panel" aria-labelledby="monitor-heading">
-                <div class="panel-head">
-                  <h2 id="monitor-heading">Monitor &amp; A/B Audition</h2>
-                  <div class="waveform-legend" aria-hidden="true">
-                    <span class="legend-item"><span class="swatch swatch-orig"></span>Original</span>
-                    <span class="legend-item"><span class="swatch swatch-proc"></span>Processed</span>
-                  </div>
-                </div>
-
-                <div class="waveform-wrap">
-                  <canvas id="waveform-canvas" class="waveform-canvas" aria-label="Interactive audio waveform comparison canvas"></canvas>
-                </div>
-
-                <div class="transport-bar">
-                  <div class="transport-left">
-                    <button id="transport-back" type="button" class="btn-icon" title="Back 5 seconds" aria-label="Skip back 5 seconds" disabled>−5s</button>
-                    <button id="transport-play" type="button" class="btn-play" title="Play or pause (Space)" aria-label="Play" disabled>Play</button>
-                    <button id="transport-fwd" type="button" class="btn-icon" title="Forward 5 seconds" aria-label="Skip forward 5 seconds" disabled>+5s</button>
-                    <button id="transport-loop" type="button" class="btn-icon btn-toggle" title="Loop playback" aria-pressed="false" disabled>Loop</button>
-                  </div>
-                  <div class="time-readout num-value" aria-live="off">
-                    <span id="time-current">00:00.0</span>
-                    <span class="time-sep">/</span>
-                    <span id="time-total">00:00.0</span>
-                  </div>
-                </div>
-
-                <div class="ab-bar">
-                  <div class="ab-switch" role="group" aria-label="Compare Original or Processed audio">
-                    <button id="ab-original" type="button" class="ab-btn" aria-pressed="false" disabled>Original <kbd>A</kbd></button>
-                    <button id="ab-processed" type="button" class="ab-btn is-active" aria-pressed="true" disabled>Processed <kbd>B</kbd></button>
-                  </div>
-                  <label class="inline-check match-check" for="ab-loudness-match" title="Matches Original A RMS level to Processed B so loudness does not bias your ears">
-                    <input id="ab-loudness-match" type="checkbox" checked>
-                    <span>Match loudness</span>
-                    <span id="ab-match-delta" class="match-delta num-value"></span>
-                  </label>
-                </div>
-
-                <div id="snapshot-bar" class="snapshot-bar" hidden>
-                  <label for="snapshot-select" class="field-label">Stage snapshot</label>
-                  <select id="snapshot-select" class="select-input snapshot-select"></select>
-                </div>
-                <p id="duration-diff-note" class="helper-note" hidden></p>
-              </section>
-
-              <!-- Delivery QC & Export -->
-              <section class="panel qc-panel" aria-labelledby="qc-heading">
-                <div class="panel-head">
-                  <h2 id="qc-heading">Delivery QC &amp; Export</h2>
-                  <span id="qc-status-badge" class="status-badge is-idle">Awaiting render</span>
-                </div>
-
-                <div class="qc-grid" aria-label="Loudness and peak quality metrics">
-                  <div class="qc-metric">
-                    <span class="qc-label">File LUFS</span>
-                    <span id="qc-lufs" class="qc-value num-value">—</span>
-                    <span class="qc-sub">Integrated mono</span>
-                  </div>
-                  <div class="qc-metric">
-                    <span class="qc-label">
-                      Dual-Mono LUFS
-                      <span class="info-tip" tabindex="0" title="A mono podcast file plays identically on both Left and Right speakers, adding +3.0 dB (+10·log₁₀2) in stereo playback.">?</span>
-                    </span>
-                    <span id="qc-dual-lufs" class="qc-value num-value">—</span>
-                    <span id="qc-target-sub" class="qc-sub">Target −16.0 LUFS</span>
-                  </div>
-                  <div class="qc-metric">
-                    <span class="qc-label">True Peak</span>
-                    <span id="qc-tp" class="qc-value num-value">—</span>
-                    <span id="qc-tp-sub" class="qc-sub">Ceiling −1.5 dBTP</span>
-                  </div>
-                  <div class="qc-metric">
-                    <span class="qc-label">LRA</span>
-                    <span id="qc-lra" class="qc-value num-value">—</span>
-                    <span class="qc-sub">Dynamic range</span>
-                  </div>
-                  <div class="qc-metric">
-                    <span class="qc-label">Duration</span>
-                    <span id="qc-duration" class="qc-value num-value">—</span>
-                    <span id="qc-trimmed" class="qc-sub">Input → output</span>
-                  </div>
-                  <div class="qc-metric">
-                    <span class="qc-label">Render Time</span>
-                    <span id="qc-time" class="qc-value num-value">—</span>
-                    <span id="qc-speed" class="qc-sub">Browser worker</span>
-                  </div>
-                </div>
-
-                <ul id="qc-warnings" class="qc-warnings" hidden aria-label="QC warnings"></ul>
-
-                <div class="export-bar">
-                  <div class="export-format-cell">
-                    <label for="export-format" class="sr-only">Export format</label>
-                    <select id="export-format" class="select-input" disabled></select>
-                  </div>
-                  <button id="download-audio" type="button" class="btn-export-primary" disabled>Download Audio</button>
-                  <button id="download-qc" type="button" class="btn-ghost" disabled>QC JSON</button>
-                </div>
-                <p id="export-status" class="helper-note" aria-live="polite"></p>
-
-                <details id="log-details" class="log-details" hidden>
-                  <summary class="log-summary">
-                    <span>Per-stage processing log</span>
-                    <span id="log-count" class="meta-count">0 stages</span>
-                  </summary>
-                  <ol id="stage-log-list" class="stage-log-list"></ol>
-                </details>
-              </section>
+          <div class="panel summary-panel">
+            <div class="panel-head">
+              <h3>Session summary</h3>
+              <button id="summary-edit-btn" type="button" class="btn-link">Change settings</button>
             </div>
+            <dl id="process-summary-grid" class="summary-grid">
+              <div class="summary-card">
+                <dt>Audio tracks</dt>
+                <dd id="sum-tracks">—</dd>
+                <span id="sum-tracks-sub" class="summary-sub">Add audio in Step 1</span>
+              </div>
+              <div class="summary-card">
+                <dt>Preset &amp; strength</dt>
+                <dd id="sum-preset">—</dd>
+                <span id="sum-preset-sub" class="summary-sub">—</span>
+              </div>
+              <div class="summary-card">
+                <dt>Denoise &amp; stages</dt>
+                <dd id="sum-denoise">—</dd>
+                <span id="sum-stages-sub" class="summary-sub">—</span>
+              </div>
+              <div class="summary-card">
+                <dt>Delivery &amp; export</dt>
+                <dd id="sum-target">—</dd>
+                <span id="sum-format-sub" class="summary-sub">—</span>
+              </div>
+            </dl>
+          </div>
+
+          <section class="panel action-panel process-stage-panel" aria-label="Render controls">
+            <div class="process-stage-copy">
+              <h3 id="process-card-title">Ready to process</h3>
+              <p id="process-hint" class="process-hint">Load audio tracks or click “Try sample podcast” to begin.</p>
+            </div>
+            <div class="process-row process-row-hero">
+              <button id="process-btn" type="button" class="btn-process" disabled>Process Podcast</button>
+              <button id="cancel-btn" type="button" class="btn-cancel" hidden>Cancel</button>
+            </div>
+
+            <div id="progress-box" class="progress-box" hidden aria-live="polite">
+              <div class="progress-head">
+                <span id="progress-stage-label" class="progress-stage">Preparing…</span>
+                <span id="progress-meta" class="num-value">0% · 0.0s</span>
+              </div>
+              <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress-bar-aria">
+                <div id="progress-fill" class="progress-fill"></div>
+              </div>
+              <p id="progress-desc" class="progress-desc"></p>
+            </div>
+
+            <p id="process-complete-note" class="inline-notice" hidden>Processing complete. Click “Next: Export” to listen and download your files, or re-run with updated settings.</p>
+          </section>
+        </section>
+
+        <!-- STEP 4: LISTEN & EXPORT -->
+        <section id="wizard-step-4" class="wizard-step" aria-labelledby="step4-heading" hidden>
+          <div class="step-head">
+            <div>
+              <p class="step-eyebrow">Step 4 of 4</p>
+              <h2 id="step4-heading">Listen, verify &amp; download</h2>
+              <p class="step-desc">Compare Original vs. Processed with loudness matching, inspect broadcast QC metrics, and export in your preferred format.</p>
+            </div>
+            <div id="step4-session-chip" class="session-chip" hidden></div>
+          </div>
+
+          <div id="stale-result-banner" class="inline-notice is-warn" hidden>
+            <span>Tracks or settings changed since this render.</span>
+            <button id="reprocess-from-step4" type="button" class="btn-ghost">Reprocess in Step 3</button>
+          </div>
+
+          <!-- Waveform & A/B Comparison Monitor -->
+          <section class="panel monitor-panel" aria-labelledby="monitor-heading">
+            <div class="panel-head">
+              <h3 id="monitor-heading">Monitor &amp; A/B Audition</h3>
+              <div class="waveform-legend" aria-hidden="true">
+                <span class="legend-item"><span class="swatch swatch-orig"></span>Original</span>
+                <span class="legend-item"><span class="swatch swatch-proc"></span>Processed</span>
+              </div>
+            </div>
+
+            <div class="waveform-wrap">
+              <canvas id="waveform-canvas" class="waveform-canvas" aria-label="Interactive audio waveform comparison canvas"></canvas>
+            </div>
+
+            <div class="transport-bar">
+              <div class="transport-left">
+                <button id="transport-back" type="button" class="btn-icon" title="Back 5 seconds" aria-label="Skip back 5 seconds" disabled>−5s</button>
+                <button id="transport-play" type="button" class="btn-play" title="Play or pause (Space)" aria-label="Play" disabled>Play</button>
+                <button id="transport-fwd" type="button" class="btn-icon" title="Forward 5 seconds" aria-label="Skip forward 5 seconds" disabled>+5s</button>
+                <button id="transport-loop" type="button" class="btn-icon btn-toggle" title="Loop playback" aria-pressed="false" disabled>Loop</button>
+              </div>
+              <div class="time-readout num-value" aria-live="off">
+                <span id="time-current">00:00.0</span>
+                <span class="time-sep">/</span>
+                <span id="time-total">00:00.0</span>
+              </div>
+            </div>
+
+            <div class="ab-bar">
+              <div class="ab-switch" role="group" aria-label="Compare Original or Processed audio">
+                <button id="ab-original" type="button" class="ab-btn" aria-pressed="false" disabled>Original <kbd>A</kbd></button>
+                <button id="ab-processed" type="button" class="ab-btn is-active" aria-pressed="true" disabled>Processed <kbd>B</kbd></button>
+              </div>
+              <label class="inline-check match-check" for="ab-loudness-match" title="Matches Original A RMS level to Processed B so loudness does not bias your ears">
+                <input id="ab-loudness-match" type="checkbox" checked>
+                <span>Match loudness</span>
+                <span id="ab-match-delta" class="match-delta num-value"></span>
+              </label>
+            </div>
+
+            <div id="snapshot-bar" class="snapshot-bar" hidden>
+              <label for="snapshot-select" class="field-label">Stage snapshot</label>
+              <select id="snapshot-select" class="select-input snapshot-select"></select>
+            </div>
+            <p id="duration-diff-note" class="helper-note" hidden></p>
+          </section>
+
+          <!-- Delivery QC & Export -->
+          <section class="panel qc-panel" aria-labelledby="qc-heading">
+            <div class="panel-head">
+              <h3 id="qc-heading">Delivery QC &amp; Export</h3>
+              <span id="qc-status-badge" class="status-badge is-idle">Awaiting render</span>
+            </div>
+
+            <div class="qc-grid" aria-label="Loudness and peak quality metrics">
+              <div class="qc-metric">
+                <span class="qc-label">File LUFS</span>
+                <span id="qc-lufs" class="qc-value num-value">—</span>
+                <span class="qc-sub">Integrated mono</span>
+              </div>
+              <div class="qc-metric">
+                <span class="qc-label">
+                  Dual-Mono LUFS
+                  <span class="info-tip" tabindex="0" title="A mono podcast file plays identically on both Left and Right speakers, adding +3.0 dB (+10·log₁₀2) in stereo playback.">?</span>
+                </span>
+                <span id="qc-dual-lufs" class="qc-value num-value">—</span>
+                <span id="qc-target-sub" class="qc-sub">Target −16.0 LUFS</span>
+              </div>
+              <div class="qc-metric">
+                <span class="qc-label">True Peak</span>
+                <span id="qc-tp" class="qc-value num-value">—</span>
+                <span id="qc-tp-sub" class="qc-sub">Ceiling −1.5 dBTP</span>
+              </div>
+              <div class="qc-metric">
+                <span class="qc-label">LRA</span>
+                <span id="qc-lra" class="qc-value num-value">—</span>
+                <span class="qc-sub">Dynamic range</span>
+              </div>
+              <div class="qc-metric">
+                <span class="qc-label">Duration</span>
+                <span id="qc-duration" class="qc-value num-value">—</span>
+                <span id="qc-trimmed" class="qc-sub">Input → output</span>
+              </div>
+              <div class="qc-metric">
+                <span class="qc-label">Render Time</span>
+                <span id="qc-time" class="qc-value num-value">—</span>
+                <span id="qc-speed" class="qc-sub">Browser worker</span>
+              </div>
+            </div>
+
+            <ul id="qc-warnings" class="qc-warnings" hidden aria-label="QC warnings"></ul>
+
+            <div class="export-bar">
+              <div class="export-format-cell">
+                <label for="export-format" class="sr-only">Export format</label>
+                <select id="export-format" class="select-input" disabled></select>
+              </div>
+              <button id="download-audio" type="button" class="btn-export-primary" disabled>Download Audio</button>
+              <button id="download-qc" type="button" class="btn-ghost" disabled>QC JSON</button>
+            </div>
+            <p id="export-status" class="helper-note" aria-live="polite"></p>
+
+            <details id="log-details" class="log-details" hidden>
+              <summary class="log-summary">
+                <span>Per-stage processing log</span>
+                <span id="log-count" class="meta-count">0 stages</span>
+              </summary>
+              <ol id="stage-log-list" class="stage-log-list"></ol>
+            </details>
+          </section>
+        </section>
+
+        <!-- Persistent Wizard Navigation Footer -->
+        <div class="wizard-nav" role="region" aria-label="Wizard step navigation">
+          <button id="wizard-prev" type="button" class="btn-nav btn-nav-prev" disabled>← Previous</button>
+          <p id="wizard-nav-hint" class="wizard-nav-hint">Add audio or click “Try sample podcast” to continue.</p>
+          <div class="wizard-nav-right">
+            <button id="wizard-start-over" type="button" class="btn-ghost" hidden>Start over</button>
+            <button id="wizard-next" type="button" class="btn-nav btn-nav-next" disabled>Next: Configure →</button>
           </div>
         </div>
       </div>

@@ -212,22 +212,40 @@ try {
 
   await page.screenshot({ path: resolve(outputDir, 'desktop-1440-initial.png'), fullPage: true });
 
-  // 2) Click "Try sample podcast" -> tracks load with waveforms
+  // 2) Step 1: Verify Next is disabled before loading tracks, then click "Try sample podcast"
   current = 'podcare desktop sample load';
+  const nextBtn = page.locator('#wizard-next');
+  const prevBtn = page.locator('#wizard-prev');
+  check(await nextBtn.isDisabled(), 'Next button must be disabled on Step 1 before loading tracks');
   await page.getByRole('button', { name: /try sample podcast/i }).click();
   await page.waitForFunction(() => {
-    const canvases = [...document.querySelectorAll('canvas')];
+    const canvases = [...document.querySelectorAll('#wizard-step-1 canvas')];
     return canvases.length >= 2 && document.body.innerText.match(/host|guest/i);
   }, { timeout: 15000 });
-  // Ensure waveform canvases have non-zero size
   const waveCheck = await page.evaluate(() => {
-    const trackCanvases = [...document.querySelectorAll('canvas')].filter(c => {
+    const trackCanvases = [...document.querySelectorAll('#wizard-step-1 canvas')].filter(c => {
       const r = c.getBoundingClientRect();
       return r.width > 80 && r.height > 20;
     });
     return { count: trackCanvases.length };
   });
   check(waveCheck.count >= 2, `expected >= 2 rendered track waveform canvases, got ${waveCheck.count}`);
+  check(await nextBtn.isEnabled(), 'Next button must enable after sample tracks load');
+  await page.screenshot({ path: resolve(outputDir, 'desktop-1440-step1-loaded.png'), fullPage: true });
+
+  // Advance to Step 2 via Next button
+  await nextBtn.click();
+  await page.waitForSelector('#wizard-step-2:not([hidden])');
+  await page.waitForTimeout(200);
+  check(await prevBtn.isEnabled(), 'Previous button must be enabled on Step 2');
+  await page.screenshot({ path: resolve(outputDir, 'desktop-1440-step2-simple.png'), fullPage: true });
+
+  // Test Previous button round-trip preserves tracks
+  await prevBtn.click();
+  await page.waitForSelector('#wizard-step-1:not([hidden])');
+  check(await page.locator('#track-list .track-card').count() === 2, 'Previous must preserve loaded tracks');
+  await nextBtn.click();
+  await page.waitForSelector('#wizard-step-2:not([hidden])');
 
   // 3) Switch Simple <-> Advanced mode -> toggle stage, reorder stage, customize param
   current = 'podcare desktop advanced mode';
@@ -241,7 +259,7 @@ try {
   });
   check(stageCount >= 18, `expected full stage rack in Advanced mode (>=18 [data-stage-id]), got ${stageCount}`);
 
-  // Toggle a stage (e.g. breath or dehum)
+  // Toggle a stage (dehum)
   const dehumCard = page.locator('[data-stage-id="dehum"]').first();
   const dehumToggle = dehumCard.locator('input[type="checkbox"], button[role="switch"]').first();
   if (await dehumToggle.count() > 0) {
@@ -249,13 +267,12 @@ try {
     await dehumToggle.click();
     const isCheckedAfter = await dehumToggle.evaluate(el => el.tagName === 'INPUT' ? el.checked : el.getAttribute('aria-checked') === 'true');
     check(isCheckedAfter !== isCheckedBefore, 'toggling dehum stage switch should flip state');
-    // Flip back on so processing runs with dehum active
     await dehumToggle.click();
   } else {
     check(false, 'could not locate toggle switch inside [data-stage-id="dehum"]');
   }
 
-  // Reorder a stage using Move Down / Move Up button
+  // Reorder a stage using Move Down button
   const preOrderBefore = await page.evaluate(() =>
     [...document.querySelectorAll('[data-stage-id]')].map(el => el.getAttribute('data-stage-id')),
   );
@@ -287,7 +304,6 @@ try {
     check(false, 'could not locate customizable parameter input inside [data-stage-id="gate"]');
   }
 
-  // Screenshot advanced mode cleanly from top
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.waitForTimeout(100);
   await page.screenshot({ path: resolve(outputDir, 'desktop-1440-advanced.png'), fullPage: true });
@@ -304,68 +320,65 @@ try {
   check(await savePresetBtn.count() > 0, 'Save preset button must exist');
   await savePresetBtn.click();
   await page.waitForTimeout(150);
-  // Handle inline #preset-dialog form (or fallback role="dialog")
   const inlineInput = page.locator('#preset-dialog-input');
   if (await inlineInput.count() > 0 && await inlineInput.isVisible()) {
     await inlineInput.fill(presetName);
     await page.locator('#preset-dialog button[type="submit"]').click();
     await page.waitForTimeout(200);
-  } else {
-    const modalInput = page.locator('[role="dialog"] input[type="text"], dialog input[type="text"]').first();
-    if (await modalInput.count() > 0 && await modalInput.isVisible()) {
-      await modalInput.fill(presetName);
-      await page.locator('[role="dialog"] button[type="submit"], dialog button[type="submit"]').first().click();
-      await page.waitForTimeout(200);
-    }
   }
   page.off('dialog', dialogHandler);
 
   const storedPresets = await page.evaluate(() => localStorage.getItem('podcare_studio_presets_v1') || '');
   check(storedPresets.includes(presetName), `preset "${presetName}" must persist in localStorage.podcare_studio_presets_v1`);
 
-  // Reload and verify preset is still listed & selectable
+  // Reload lands cleanly on Step 1 and retains saved preset
   await page.reload({ waitUntil: 'load' });
   await page.waitForTimeout(250);
+  check(await page.locator('#wizard-step-1').isVisible(), 'reload should open wizard at Step 1');
   const hasPresetAfterReload = await page.evaluate(name => {
     const selText = [...document.querySelectorAll('select option')].map(o => o.textContent || '').join(' | ');
-    return selText.includes(name) || document.body.innerText.includes(name);
+    return selText.includes(name);
   }, presetName);
   check(hasPresetAfterReload, `preset "${presetName}" must appear after reload`);
 
-  // Select the saved preset if it's in a <select>
-  const presetSelect = page.locator('select').filter({ has: page.locator(`option:has-text("${presetName}")`) }).first();
-  if (await presetSelect.count() > 0) {
-    const optVal = await presetSelect.locator(`option:has-text("${presetName}")`).first().getAttribute('value');
-    if (optVal) await presetSelect.selectOption(optVal);
-  }
-
-  // Switch back to Simple mode cleanly
-  const simpleBtn = page.getByRole('tab', { name: /simple/i }).or(page.getByRole('button', { name: /^simple/i })).first();
-  if (await simpleBtn.count() > 0) await simpleBtn.click();
-
-  // 5) Load sample podcast and Click Process Podcast -> wait for Web Worker completion
+  // 5) Full Wizard Walkthrough: Step 1 (sample) -> Step 2 (select preset & Simple) -> Step 3 (Process) -> Step 4 (auto-advance!)
   current = 'podcare desktop process';
   await page.getByRole('button', { name: /try sample podcast/i }).click();
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(300);
+  await page.locator('#wizard-next').click();
+  await page.waitForSelector('#wizard-step-2:not([hidden])');
+
+  const presetSelect = page.locator('#preset-select');
+  const optVal = await presetSelect.locator(`option:has-text("${presetName}")`).first().getAttribute('value');
+  if (optVal) await presetSelect.selectOption(optVal);
+
+  const simpleBtn = page.getByRole('tab', { name: /simple/i }).first();
+  if (await simpleBtn.count() > 0) await simpleBtn.click();
+  await page.waitForTimeout(150);
+
+  // Advance to Step 3: Process
+  await page.locator('#wizard-next').click();
+  await page.waitForSelector('#wizard-step-3:not([hidden])');
+  await page.waitForTimeout(200);
+  check(/2 tracks/i.test(await page.locator('#sum-tracks').innerText()), 'Step 3 summary should show 2 tracks');
+  check(/DeepFilterNet3/i.test(await page.locator('#sum-denoise').innerText()), 'Step 3 summary should show DeepFilterNet3');
+  await page.screenshot({ path: resolve(outputDir, 'desktop-1440-step3-process.png'), fullPage: true });
+
   const processBtn = page.getByRole('button', { name: /process podcast/i }).first();
-  check(await processBtn.isEnabled(), 'Process Podcast button should be enabled after sample loads');
+  check(await processBtn.isEnabled(), 'Process Podcast button should be enabled on Step 3');
   await processBtn.click();
 
-  // Wait for Delivery QC metrics to appear (LUFS, dBTP, LRA)
-  await page.waitForFunction(() => {
-    const t = document.body.innerText;
-    return /LUFS/.test(t) && /dBTP/.test(t) && /LRA/.test(t) && /download audio|download/i.test(t) && !/stage \d+ of \d+/i.test(t.replace(/processed|complete/ig, ''));
-  }, { timeout: 60000 });
-  // Wait a bit more until download button is enabled
-  const downloadBtn = page.getByRole('button', { name: /download audio/i }).or(page.locator('a', { hasText: /download audio/i })).first();
+  // Wait for auto-advance to Step 4 upon Web Worker completion
+  await page.waitForSelector('#wizard-step-4:not([hidden])', { timeout: 60000 });
+  const downloadBtn = page.getByRole('button', { name: /download audio/i }).first();
   await downloadBtn.waitFor({ state: 'visible', timeout: 30000 });
   await page.waitForFunction(() => {
-    const btns = [...document.querySelectorAll('button, a')].filter(el => /download audio/i.test(el.textContent || ''));
-    return btns.some(b => !b.disabled && b.getAttribute('aria-disabled') !== 'true');
+    const btn = document.getElementById('download-audio');
+    return btn && !btn.disabled;
   }, { timeout: 30000 });
   await page.waitForTimeout(400);
 
-  const qcText = await page.evaluate(() => document.body.innerText);
+  const qcText = await page.locator('#wizard-step-4').innerText();
   check(/-?\d+(\.\d+)?\s*LUFS/.test(qcText), 'QC should render numeric LUFS value');
   check(/-?\d+(\.\d+)?\s*dBTP/.test(qcText), 'QC should render numeric dBTP value');
   check(/\d+(\.\d+)?\s*LU/.test(qcText), 'QC should render numeric LRA value');
@@ -382,7 +395,7 @@ try {
     check(false, 'Original / Processed A/B buttons not found');
   }
 
-  // Post-process screenshot
+  // Post-process Step 4 screenshot
   const postDesktop = await collectLayoutReport(page);
   check(postDesktop.overflow <= 1, `post-process horizontal overflow ${postDesktop.overflow}px: ${postDesktop.overflowEls.join(', ')}`);
   await page.evaluate(() => window.scrollTo(0, 0));
@@ -434,6 +447,18 @@ try {
 
   const mp3Ratio = mp3_320Dl.bytes.length / mp3_160Dl.bytes.length;
   check(mp3Ratio > 1.9 && mp3Ratio < 2.1, `MP3 320k/160k ratio ${mp3Ratio.toFixed(2)} out of range`);
+
+  // Switching export format should NOT trigger stale-result banner
+  check(await page.locator('#stale-result-banner').isHidden(), 'changing export format must not mark audio render stale');
+
+  // Verify changing a config setting in Step 2 flags Step 4 stale banner
+  await page.locator('#step-tab-2').click();
+  await page.waitForSelector('#wizard-step-2:not([hidden])');
+  await page.locator('#simple-strength').fill('65');
+  await page.locator('#simple-strength').dispatchEvent('input');
+  await page.locator('#step-tab-4').click();
+  await page.waitForSelector('#wizard-step-4:not([hidden])');
+  check(await page.locator('#stale-result-banner').isVisible(), 'changing strength after processing should show stale-result banner on Step 4');
 
   // Verify Protocodus back-link navigation works
   current = 'podcare back-link';
@@ -491,11 +516,22 @@ try {
 
   current = 'podcare mobile process 390x844';
   await mPage.getByRole('button', { name: /try sample podcast/i }).click();
-  await mPage.waitForTimeout(400);
+  await mPage.waitForTimeout(300);
+  await mPage.locator('#wizard-next').click();
+  await mPage.waitForSelector('#wizard-step-2:not([hidden])');
+  await mPage.waitForTimeout(150);
+  const mStep2 = await collectLayoutReport(mPage);
+  check(mStep2.overflow <= 1, `mobile step 2 horizontal overflow ${mStep2.overflow}px: ${mStep2.overflowEls.join(', ')}`);
+  await mPage.screenshot({ path: resolve(outputDir, 'mobile-390-step2.png'), fullPage: true });
+
+  await mPage.locator('#wizard-next').click();
+  await mPage.waitForSelector('#wizard-step-3:not([hidden])');
+  await mPage.waitForTimeout(150);
   await mPage.getByRole('button', { name: /process podcast/i }).first().click();
+  await mPage.waitForSelector('#wizard-step-4:not([hidden])', { timeout: 60000 });
   await mPage.waitForFunction(() => {
-    const btns = [...document.querySelectorAll('button, a')].filter(el => /download audio/i.test(el.textContent || ''));
-    return btns.some(b => !b.disabled && b.getAttribute('aria-disabled') !== 'true');
+    const btn = document.getElementById('download-audio');
+    return btn && !btn.disabled;
   }, { timeout: 60000 });
   await mPage.waitForTimeout(400);
   const postMobile = await collectLayoutReport(mPage);

@@ -248,6 +248,8 @@ const state = {
   progressStartMs: 0,
   elapsedTimer: null,
   lastElapsedText: '0.0s',
+  step: 1,
+  resultStale: false,
 };
 
 let decodeCtx = null;
@@ -364,6 +366,29 @@ const dom = {
   logDetails: $('log-details'),
   logCount: $('log-count'),
   stageLogList: $('stage-log-list'),
+  studioShell: $('studio-shell'),
+  wizardAnnounce: $('wizard-announce'),
+  stepTabs: [1, 2, 3, 4].map((n) => $(`step-tab-${n}`)),
+  stepPanels: [1, 2, 3, 4].map((n) => $(`wizard-step-${n}`)),
+  wizardPrev: $('wizard-prev'),
+  wizardNext: $('wizard-next'),
+  wizardStartOver: $('wizard-start-over'),
+  wizardNavHint: $('wizard-nav-hint'),
+  step2SessionChip: $('step2-session-chip'),
+  step4SessionChip: $('step4-session-chip'),
+  summaryEditBtn: $('summary-edit-btn'),
+  sumTracks: $('sum-tracks'),
+  sumTracksSub: $('sum-tracks-sub'),
+  sumPreset: $('sum-preset'),
+  sumPresetSub: $('sum-preset-sub'),
+  sumDenoise: $('sum-denoise'),
+  sumStagesSub: $('sum-stages-sub'),
+  sumTarget: $('sum-target'),
+  sumFormatSub: $('sum-format-sub'),
+  processCardTitle: $('process-card-title'),
+  processCompleteNote: $('process-complete-note'),
+  staleResultBanner: $('stale-result-banner'),
+  reprocessFromStep4: $('reprocess-from-step4'),
 };
 
 // Populate format selectors
@@ -459,6 +484,12 @@ function clearError() {
   dom.errorText.textContent = '';
 }
 
+function configSignature(cfg) {
+  const c = clonePlainConfig(cfg);
+  delete c.outFormat;
+  return JSON.stringify(c);
+}
+
 function persistState() {
   saveStudioState({
     mode: state.mode,
@@ -468,6 +499,15 @@ function persistState() {
     loop: player.loop,
     abMode: player.activeSource === 'original' ? 'original' : 'processed',
   });
+  if (state.result && state.lastProcessedConfigKey) {
+    const stale = Boolean(state.tracksDirty || configSignature(state.config) !== state.lastProcessedConfigKey);
+    if (stale !== state.resultStale) {
+      state.resultStale = stale;
+      if (dom.staleResultBanner) dom.staleResultBanner.hidden = !(stale && state.step === 4);
+      if (dom.processCompleteNote) dom.processCompleteNote.hidden = !(!stale && !state.processing);
+      updateProcessAvailability();
+    }
+  }
 }
 
 function triggerDownload(bytes, filename, mimeType) {
@@ -551,6 +591,8 @@ async function addTrackFiles(fileList) {
     }
   }
   if (added > 0) {
+    if (state.result) state.tracksDirty = true;
+    markResultStale();
     dom.decodeStatus.textContent = `Added ${added} track${added > 1 ? 's' : ''} locally.`;
     setTimeout(() => {
       if (!dom.decodeStatus.classList.contains('is-error')) dom.decodeStatus.hidden = true;
@@ -565,7 +607,10 @@ async function loadBookendFile(kind, file) {
   try {
     const decoded = await decodeAudioFile(file);
     state[kind] = decoded;
+    if (state.result) state.tracksDirty = true;
+    markResultStale();
     renderBookends();
+    updateProcessAvailability();
     showToast(`Loaded ${kind}: ${decoded.name}`);
   } catch (err) {
     showError(err.message);
@@ -615,7 +660,10 @@ function renderTracks() {
           onClick: () => {
             if (idx === 0) return;
             [state.tracks[idx - 1], state.tracks[idx]] = [state.tracks[idx], state.tracks[idx - 1]];
+            if (state.result) state.tracksDirty = true;
+            markResultStale();
             renderTracks();
+            updateProcessAvailability();
           },
         }, '↑'),
         el('button', {
@@ -627,7 +675,10 @@ function renderTracks() {
           onClick: () => {
             if (idx === count - 1) return;
             [state.tracks[idx], state.tracks[idx + 1]] = [state.tracks[idx + 1], state.tracks[idx]];
+            if (state.result) state.tracksDirty = true;
+            markResultStale();
             renderTracks();
+            updateProcessAvailability();
           },
         }, '↓'),
         el('button', {
@@ -637,6 +688,13 @@ function renderTracks() {
           'aria-label': `Remove ${trk.name}`,
           onClick: () => {
             state.tracks.splice(idx, 1);
+            if (state.tracks.length === 0) {
+              state.tracksDirty = false;
+              clearProcessedResult();
+            } else if (state.result) {
+              state.tracksDirty = true;
+              markResultStale();
+            }
             renderTracks();
             updateProcessAvailability();
           },
@@ -1212,17 +1270,244 @@ function renderAdvancedRack() {
   }
 }
 
+function formatTrackChipText() {
+  const count = state.tracks.length;
+  if (!count) return '';
+  const maxDur = Math.max(...state.tracks.map((t) => t.durationS));
+  const bookends = (state.intro ? 1 : 0) + (state.outro ? 1 : 0);
+  const bText = bookends ? ` · +${bookends} bookend${bookends > 1 ? 's' : ''}` : '';
+  return `${count} track${count > 1 ? 's' : ''} · ${formatTime(maxDur)}${bText}`;
+}
+
+function renderSessionChips() {
+  const text = formatTrackChipText();
+  for (const chip of [dom.step2SessionChip, dom.step4SessionChip]) {
+    if (!chip) continue;
+    chip.hidden = !text;
+    chip.textContent = text;
+  }
+}
+
+function renderProcessSummary() {
+  const count = state.tracks.length;
+  if (!count) {
+    dom.sumTracks.textContent = 'None loaded';
+    dom.sumTracksSub.textContent = 'Add audio in Step 1';
+  } else {
+    const maxDur = Math.max(...state.tracks.map((t) => t.durationS));
+    const names = state.tracks.map((t) => t.name).join(', ');
+    dom.sumTracks.textContent = `${count} track${count > 1 ? 's' : ''} · ${formatTime(maxDur)}`;
+    const bookends = (state.intro ? 1 : 0) + (state.outro ? 1 : 0);
+    dom.sumTracksSub.textContent = bookends ? `${names} (+${bookends} bookend${bookends > 1 ? 's' : ''})` : names;
+    dom.sumTracksSub.title = dom.sumTracksSub.textContent;
+  }
+
+  const all = getAllPresets();
+  const activePreset = all.find((p) => p.id === state.activePresetId);
+  const pct = Math.round(Math.max(0, Math.min(1, state.config.strength)) * 100);
+  dom.sumPreset.textContent = activePreset ? activePreset.name : 'Custom settings';
+  dom.sumPresetSub.textContent = `${pct}% ${strengthWord(pct)} · ${state.mode === 'advanced' ? 'Advanced' : 'Simple'} mode`;
+
+  const normCfg = normalizeConfig(state.config);
+  const enabledCount = DEFAULT_STAGE_ORDER.filter((id) => isStageEnabled(id, normCfg)).length;
+  const engineLabel = !state.config.denoise
+    ? 'Denoise off'
+    : state.config.denoiseEngine === 'spectral'
+      ? 'Spectral DSP'
+      : 'DeepFilterNet3';
+  dom.sumDenoise.textContent = engineLabel;
+  dom.sumStagesSub.textContent = `${enabledCount} of ${DEFAULT_STAGE_ORDER.length} stages${state.config.nocut ? ' · Locked' : ''}`;
+
+  const fmtOpt = FORMAT_OPTIONS.find((f) => f.value === (state.config.outFormat || 'wav16'));
+  dom.sumTarget.textContent = state.config.master
+    ? `${fmtLufs(state.config.lufs)} LUFS`
+    : 'Raw Mix';
+  dom.sumFormatSub.textContent = fmtOpt ? fmtOpt.label : (state.config.outFormat || 'WAV 16-bit');
+}
+
+function markResultStale() {
+  if (!state.result) return;
+  state.resultStale = true;
+  renderWizard();
+}
+
+function clearProcessedResult() {
+  player.stop();
+  state.result = null;
+  state.resultStale = false;
+  state.encodedCache.clear();
+  dom.qcStatusBadge.textContent = 'Awaiting render';
+  dom.qcStatusBadge.className = 'status-badge is-idle';
+  dom.qcLufs.textContent = '—';
+  dom.qcDualLufs.textContent = '—';
+  dom.qcDualLufs.className = 'qc-value num-value';
+  dom.qcTp.textContent = '—';
+  dom.qcTp.className = 'qc-value num-value';
+  dom.qcLra.textContent = '—';
+  dom.qcLra.className = 'qc-value num-value';
+  dom.qcDuration.textContent = '—';
+  dom.qcTime.textContent = '—';
+  dom.qcWarnings.hidden = true;
+  dom.exportFormat.disabled = true;
+  dom.downloadAudio.disabled = true;
+  dom.downloadQc.disabled = true;
+  dom.exportStatus.textContent = '';
+  dom.logDetails.hidden = true;
+  dom.snapshotBar.hidden = true;
+  dom.durationDiffNote.hidden = true;
+  dom.processCompleteNote.hidden = true;
+  waveformView?.setData({ peaksBefore: null, peaksAfter: null, durationBefore: 0, durationAfter: 0 });
+}
+
+function renderWizard() {
+  const hasTracks = state.tracks.length > 0;
+  const hasResult = Boolean(state.result);
+  const busy = state.processing;
+
+  // Enforce step validity if tracks/results were removed
+  if (!hasTracks && state.step > 2) state.step = 1;
+  if (!hasResult && state.step === 4) state.step = hasTracks ? 3 : 1;
+
+  // Show active step panel
+  dom.stepPanels.forEach((panel, idx) => {
+    const n = idx + 1;
+    panel.hidden = n !== state.step;
+  });
+
+  // Update stepper buttons
+  const unlocked = {
+    1: !busy,
+    2: !busy,
+    3: hasTracks && !busy,
+    4: hasResult && !busy,
+  };
+  const complete = {
+    1: hasTracks,
+    2: hasTracks && (state.step >= 3 || hasResult),
+    3: hasResult && !state.resultStale,
+    4: false,
+  };
+
+  dom.stepTabs.forEach((btn, idx) => {
+    const n = idx + 1;
+    const isActive = n === state.step;
+    const isDone = complete[n];
+    btn.disabled = !isActive && !unlocked[n];
+    btn.classList.toggle('is-active', isActive);
+    btn.classList.toggle('is-complete', isDone);
+    if (isActive) btn.setAttribute('aria-current', 'step');
+    else btn.removeAttribute('aria-current');
+    const numEl = btn.querySelector('.stepper-num');
+    if (numEl) numEl.textContent = isDone && !isActive ? '✓' : String(n);
+  });
+
+  renderSessionChips();
+  renderProcessSummary();
+
+  // Stale banner on Step 4
+  if (dom.staleResultBanner) {
+    dom.staleResultBanner.hidden = !(hasResult && state.resultStale && state.step === 4);
+  }
+  if (dom.processCompleteNote) {
+    dom.processCompleteNote.hidden = !(hasResult && !state.resultStale && !busy);
+  }
+
+  // Footer Prev / Next / Hint / Start over
+  dom.wizardPrev.disabled = busy || state.step === 1;
+  dom.wizardPrev.hidden = state.step === 1;
+  dom.wizardStartOver.hidden = state.step !== 4;
+
+  if (state.step === 1) {
+    dom.wizardNext.hidden = false;
+    dom.wizardNext.disabled = !hasTracks || busy;
+    dom.wizardNext.textContent = 'Next: Configure →';
+    dom.wizardNavHint.textContent = hasTracks
+      ? `${state.tracks.length} track${state.tracks.length > 1 ? 's' : ''} ready. Click Next to choose cleanup settings.`
+      : 'Add audio or click “Try sample podcast” to continue.';
+  } else if (state.step === 2) {
+    dom.wizardNext.hidden = false;
+    dom.wizardNext.disabled = !hasTracks || busy;
+    dom.wizardNext.textContent = 'Next: Process →';
+    if (!hasTracks) {
+      dom.wizardNavHint.textContent = 'Add at least one track in Step 1 before processing.';
+    } else {
+      const pct = Math.round(Math.max(0, Math.min(1, state.config.strength)) * 100);
+      const engine = !state.config.denoise ? 'Denoise off' : state.config.denoiseEngine === 'spectral' ? 'Spectral' : 'DeepFilterNet3';
+      const target = state.config.master ? `${fmtLufs(state.config.lufs)} LUFS` : 'Raw Mix';
+      dom.wizardNavHint.textContent = `${pct}% strength · ${engine} · ${target}`;
+    }
+  } else if (state.step === 3) {
+    dom.wizardNext.hidden = false;
+    dom.wizardNext.disabled = !hasResult || busy;
+    dom.wizardNext.textContent = 'Next: Export →';
+    if (busy) {
+      dom.wizardNavHint.textContent = 'Processing locally — wait for completion or cancel above.';
+    } else if (hasResult && !state.resultStale) {
+      dom.wizardNavHint.textContent = 'Render complete — proceed to listen and download.';
+    } else if (hasResult && state.resultStale) {
+      dom.wizardNavHint.textContent = 'Settings changed — re-run above, or view your previous render.';
+    } else {
+      dom.wizardNavHint.textContent = 'Click “Process Podcast” above to run the pipeline.';
+    }
+  } else {
+    dom.wizardNext.hidden = true;
+    dom.wizardNavHint.textContent = state.resultStale
+      ? 'Previous render shown — reprocess in Step 3 to apply changes.'
+      : 'All done — compare A/B above and download your audio.';
+  }
+}
+
+function goToStep(step, { scroll = true } = {}) {
+  const target = Math.max(1, Math.min(4, Number(step)));
+  if (state.processing && target !== 3) return;
+  if (target === 3 && !state.tracks.length) {
+    showToast('Add at least one audio track first.', true);
+    return;
+  }
+  if (target === 4 && !state.result) return;
+  state.step = target;
+  if (target === 2) {
+    if (state.mode === 'advanced') renderAdvancedRack();
+    else renderSimpleControls();
+  }
+  renderWizard();
+  if (target === 4) {
+    requestAnimationFrame(() => waveformView?.draw());
+  }
+  const labels = ['', 'Step 1 of 4: Add Audio', 'Step 2 of 4: Configure', 'Step 3 of 4: Process', 'Step 4 of 4: Export'];
+  if (dom.wizardAnnounce) dom.wizardAnnounce.textContent = labels[target] || '';
+  if (scroll && window.scrollY > 40) {
+    window.scrollTo(0, 0);
+  }
+}
+
 function updateProcessAvailability() {
   const hasTracks = state.tracks.length > 0;
   dom.processBtn.disabled = !hasTracks || state.processing;
+  dom.processBtn.textContent = state.result && !state.resultStale
+    ? 'Re-process Podcast'
+    : state.result && state.resultStale
+      ? 'Process Updated Settings'
+      : 'Process Podcast';
+
   if (state.processing) {
-    dom.processHint.textContent = 'Processing locally in a background Web Worker…';
+    dom.processCardTitle.textContent = 'Processing locally…';
+    dom.processHint.textContent = 'Running in a background Web Worker. Keep this tab open until finished.';
   } else if (!hasTracks) {
-    dom.processHint.textContent = 'Load audio tracks or click “Try sample podcast” to begin.';
+    dom.processCardTitle.textContent = 'Add audio first';
+    dom.processHint.textContent = 'Return to Step 1 to load audio tracks or try the sample podcast.';
+  } else if (state.result && !state.resultStale) {
+    dom.processCardTitle.textContent = 'Render complete';
+    dom.processHint.textContent = 'Your audio is ready to audition and export in Step 4.';
+  } else if (state.result && state.resultStale) {
+    dom.processCardTitle.textContent = 'Settings or tracks changed';
+    dom.processHint.textContent = 'Click below to re-run the pipeline with your latest changes.';
   } else {
     const totalDur = Math.max(...state.tracks.map((t) => t.durationS));
-    dom.processHint.textContent = `Ready · ${state.tracks.length} track${state.tracks.length > 1 ? 's' : ''} (longest ${formatTime(totalDur)}) · Runs 100% locally.`;
+    dom.processCardTitle.textContent = 'Ready to process';
+    dom.processHint.textContent = `${state.tracks.length} track${state.tracks.length > 1 ? 's' : ''} (longest ${formatTime(totalDur)}) · Runs 100% locally in your browser.`;
   }
+  renderWizard();
 }
 
 // ---------------------------------------------------------------------------
@@ -1273,10 +1558,14 @@ function onWorkerMessage(e) {
   }
 
   if (msg.type === 'complete' && msg.jobId === state.activeJobId) {
-    stopProcessingUi();
     state.result = msg;
+    state.resultStale = false;
+    state.tracksDirty = false;
+    state.lastProcessedConfigKey = state.pendingConfigKey || configSignature(state.config);
     state.encodedCache.clear();
+    stopProcessingUi();
     renderResults(msg);
+    goToStep(4);
     return;
   }
 
@@ -1336,6 +1625,7 @@ function startProcessing() {
 
   const jobId = `job-${++state.jobSeq}`;
   state.activeJobId = jobId;
+  state.pendingConfigKey = configSignature(state.config);
   state.processing = true;
   state.progressStartMs = performance.now();
   dom.cancelBtn.hidden = false;
@@ -1719,6 +2009,8 @@ dom.loadSample.addEventListener('click', (e) => {
     origSr: t.sr,
     ...t,
   }));
+  if (state.result) state.tracksDirty = true;
+  markResultStale();
   dom.decodeStatus.hidden = false;
   dom.decodeStatus.classList.remove('is-error');
   dom.decodeStatus.textContent = 'Loaded 2 synthetic tracks (Host + Guest, 8.0s, 50 Hz hum, 2.25s pause, +32 ms lag).';
@@ -1728,6 +2020,8 @@ dom.loadSample.addEventListener('click', (e) => {
 
 dom.clearTracks.addEventListener('click', () => {
   state.tracks = [];
+  state.tracksDirty = false;
+  clearProcessedResult();
   dom.decodeStatus.hidden = true;
   renderTracks();
   updateProcessAvailability();
@@ -1741,7 +2035,10 @@ dom.introFileInput.addEventListener('change', () => {
 });
 dom.introClear.addEventListener('click', () => {
   state.intro = null;
+  if (state.result) state.tracksDirty = true;
+  markResultStale();
   renderBookends();
+  updateProcessAvailability();
 });
 dom.outroPick.addEventListener('click', () => dom.outroFileInput.click());
 dom.outroFileInput.addEventListener('change', () => {
@@ -1750,7 +2047,10 @@ dom.outroFileInput.addEventListener('change', () => {
 });
 dom.outroClear.addEventListener('click', () => {
   state.outro = null;
+  if (state.result) state.tracksDirty = true;
+  markResultStale();
   renderBookends();
+  updateProcessAvailability();
 });
 
 // Simple Mode Controls
@@ -1924,6 +2224,28 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
+// Wizard Navigation
+dom.stepTabs.forEach((btn, idx) => {
+  btn.addEventListener('click', () => goToStep(idx + 1));
+});
+dom.wizardPrev.addEventListener('click', () => goToStep(state.step - 1));
+dom.wizardNext.addEventListener('click', () => goToStep(state.step + 1));
+dom.summaryEditBtn.addEventListener('click', () => goToStep(2));
+dom.reprocessFromStep4.addEventListener('click', () => goToStep(3));
+dom.wizardStartOver.addEventListener('click', () => {
+  if (state.processing) return;
+  state.tracks = [];
+  state.intro = null;
+  state.outro = null;
+  state.tracksDirty = false;
+  clearProcessedResult();
+  dom.decodeStatus.hidden = true;
+  renderTracks();
+  renderBookends();
+  updateProcessAvailability();
+  goToStep(1);
+});
+
 // Initial render
 renderPresets();
 renderTracks();
@@ -1931,4 +2253,5 @@ renderBookends();
 renderSimpleControls();
 setMode(state.mode);
 updateProcessAvailability();
+renderWizard();
 waveformView.draw();
