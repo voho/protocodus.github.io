@@ -11,7 +11,7 @@ const CHUNK_SAMPLES = 11520; // 10 MPEG-1 Layer III frames per call
 
 let cachedModulePromise = null;
 
-async function loadMp3WasmModule() {
+export async function loadMp3WasmModule() {
   if (cachedModulePromise) return cachedModulePromise;
 
   cachedModulePromise = (async () => {

@@ -692,7 +692,7 @@ function prepareBookend(audio, sr, cfg, name, targetLufs, logs) {
 
 function assembleBookends(program, sr, cfg, intro, outro, logs) {
   if ((!intro || intro.length === 0) && (!outro || outro.length === 0)) {
-    return { audio: program, joined: false };
+    return { audio: program, joined: false, introS: 0 };
   }
 
   let targetLufs = cfg.lufs;
@@ -721,7 +721,7 @@ function assembleBookends(program, sr, cfg, intro, outro, logs) {
     out = crossfadeConcat([out, prep], xfOut);
   }
   logs.push(`bookends: intro=${!!(intro && intro.length)} outro=${!!(outro && outro.length)} xfade=${Math.round((1000 * xfIn) / sr)}/${Math.round((1000 * xfOut) / sr)}ms`);
-  return { audio: out, joined: true };
+  return { audio: out, joined: true, introS: xfIn ? intro.length / sr - xfIn / sr : 0 };
 }
 
 /**
@@ -748,7 +748,7 @@ export function masterTrack(track, cfg, { intro = null, outro = null, onProgress
 
   if (!c.master) {
     onProgress?.(0.3);
-    const { audio: assembled, joined } = assembleBookends(inputAudio, sr, c, effIntro, effOutro, logs);
+    const { audio: assembled, joined, introS } = assembleBookends(inputAudio, sr, c, effIntro, effOutro, logs);
     let out = assembled;
     if (joined) {
       checkAbort?.();
@@ -760,7 +760,7 @@ export function masterTrack(track, cfg, { intro = null, outro = null, onProgress
     return {
       audio: out,
       log: logs.length ? logs.join(' · ') : 'raw mix (unmastered)',
-      metrics: { mastered: false, joined },
+      metrics: { mastered: false, joined, introS },
     };
   }
 
@@ -789,7 +789,7 @@ export function masterTrack(track, cfg, { intro = null, outro = null, onProgress
 
   if (!measured.finite) {
     logs.push('program silent/near-silent — skipped loudnorm');
-    const { audio: assembled, joined } = assembleBookends(audio, sr, c, effIntro, effOutro, logs);
+    const { audio: assembled, joined, introS } = assembleBookends(audio, sr, c, effIntro, effOutro, logs);
     let out = assembled;
     if (joined) {
       out = applyTruePeakLimiter(out, sr, ceilingDb);
@@ -798,7 +798,7 @@ export function masterTrack(track, cfg, { intro = null, outro = null, onProgress
     return {
       audio: out,
       log: logs.join(' · '),
-      metrics: { mastered: true, silent: true, joined },
+      metrics: { mastered: true, silent: true, joined, introS },
     };
   }
 
@@ -832,7 +832,7 @@ export function masterTrack(track, cfg, { intro = null, outro = null, onProgress
 
   // Step 6: Bookend assembly + safety limiter when joined
   onProgress?.(0.9);
-  const { audio: assembled, joined } = assembleBookends(mastered, sr, c, effIntro, effOutro, logs);
+  const { audio: assembled, joined, introS } = assembleBookends(mastered, sr, c, effIntro, effOutro, logs);
   let out = assembled;
   if (joined) {
     out = applyTruePeakLimiter(out, sr, ceilingDb);
@@ -845,6 +845,7 @@ export function masterTrack(track, cfg, { intro = null, outro = null, onProgress
     metrics: {
       mastered: true,
       joined,
+      introS,
       inputLufsDualMono: measured.lufsDualMono,
       inputTruePeakDb: measured.truePeakDb,
       gainDb,

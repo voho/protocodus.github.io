@@ -1,7 +1,7 @@
 /**
  * Podcare DSP — Stage Catalog, Simple Groups, and End-to-End Pipeline Orchestrator.
  * Zero-build ES module mirroring src/podcare/pipeline.py with browser-native
- * reordering, per-stage overrides, cancellation, progress callbacks, and snapshots.
+ * reordering, per-stage overrides, cancellation, progress callbacks, and a playable preview after every stage.
  */
 
 import {
@@ -16,6 +16,7 @@ import {
   declickCrest,
   wpeTaps,
   wpeIterations,
+  dereverbTailDb,
   dropoutMaxGapMs,
   dethumpMarginDb,
   dethumpDepthDb,
@@ -37,7 +38,6 @@ import {
   compThreshold,
   dbToLin,
   resampleAudio,
-  computeWaveformPeaks,
 } from './core.js';
 
 import {
@@ -107,19 +107,19 @@ const POST_MIX_IDS = new Set(['tighten', 'leveler']);
 export const STAGE_CATALOG = [
   {
     id: 'dropouts',
-    name: 'Dropout Repair',
+    name: 'Fill dropouts',
     shortName: 'Dropouts',
     category: 'Restore',
     level: 'track',
     simpleGroup: 'restore',
-    description: 'Fills short packet-loss holes and zero dropouts using two-sided LPC prediction.',
+    description: 'Fills very short holes, such as lost packets in a call, by continuing the sound from both sides.',
     timelineEdit: false,
     reorderable: true,
     defaultEnabled: true,
     params: [
       {
         key: 'maxGapMs',
-        label: 'Max gap',
+        label: 'Longest gap',
         unit: 'ms',
         min: 0,
         max: 50,
@@ -127,50 +127,50 @@ export const STAGE_CATALOG = [
         type: 'range',
         target: 'override',
         autoFn: dropoutMaxGapMs,
-        hint: 'Longest silence hole eligible for LPC reconstruction.',
+        hint: 'Longer holes stay as they are.',
       },
     ],
     isEnabled: (c) => c.s > 0 && c.dropouts,
-    describe: (c) => `fill 3–${dropoutMaxGapMs(c).toFixed(0)}ms gaps (two-sided LPC)`,
+    describe: (c) => `Gaps up to ${dropoutMaxGapMs(c).toFixed(0)} ms`,
     fn: restoreDropoutsTrack,
   },
   {
     id: 'repair',
-    name: 'Declip & Rumble HPF',
+    name: 'Repair clipping and clicks',
     shortName: 'Repair',
     category: 'Restore',
     level: 'track',
     simpleGroup: 'restore',
-    description: 'Reconstructs clipped peaks and isolated digital impulses, plus a 2nd-order sub-rumble high-pass filter.',
+    description: 'Rebuilds the peaks a hot recording cut off, takes out digital clicks and removes rumble below the voice.',
     timelineEdit: false,
     reorderable: true,
     defaultEnabled: true,
     params: [
       {
         key: 'declip',
-        label: 'Declick & declip',
+        label: 'Repair peaks and clicks',
         unit: '',
         min: 0,
         max: 1,
         step: 1,
         type: 'boolean',
         target: 'config',
-        hint: 'Selective save-mode impulse and flat-top peak repair.',
+        hint: 'Touches only the damaged samples.',
       },
       {
         key: 'hpfHz',
-        label: 'High-pass cutoff',
+        label: 'Remove rumble below',
         unit: 'Hz',
         min: 0,
         max: 200,
         step: 5,
         type: 'range',
         target: 'config',
-        hint: '2nd-order Butterworth sub-rumble filter (0 Hz disables).',
+        hint: '0 Hz switches it off.',
       },
       {
         key: 'declickThreshold',
-        label: 'Declick sensitivity',
+        label: 'Click threshold',
         unit: '',
         min: 6,
         max: 12,
@@ -178,11 +178,11 @@ export const STAGE_CATALOG = [
         type: 'range',
         target: 'override',
         autoFn: repairDeclickThreshold,
-        hint: 'Lower is more sensitive (floor 6 protects fricatives).',
+        hint: 'Lower finds more clicks.',
       },
       {
         key: 'declipThreshold',
-        label: 'Declip sensitivity',
+        label: 'Peak threshold',
         unit: '',
         min: 6,
         max: 14,
@@ -190,29 +190,29 @@ export const STAGE_CATALOG = [
         type: 'range',
         target: 'override',
         autoFn: repairDeclipThreshold,
-        hint: 'Lower catches milder clipping.',
+        hint: 'Lower finds milder distortion.',
       },
     ],
     isEnabled: (c) => c.s > 0 && (c.declip || c.hpfHz > 0),
     describe: (c) =>
-      `declick+declip=${c.declip ? 'on' : 'off'} (${repairDeclickThreshold(c).toFixed(1)}/${repairDeclipThreshold(c).toFixed(1)}) hpf=${c.hpfHz.toFixed(0)}Hz`,
+      [c.declip && 'Cut-off peaks and clicks', c.hpfHz > 0 && `rumble below ${c.hpfHz.toFixed(0)} Hz`].filter(Boolean).join(', '),
     fn: repairTrack,
   },
   {
     id: 'dethump',
-    name: 'LF De-Thump',
+    name: 'Soften desk thumps',
     shortName: 'De-Thump',
     category: 'Restore',
     level: 'track',
     simpleGroup: 'restore',
-    description: 'Ducks transient mic bumps, desk knocks, and handling noise without touching voiced fundamentals.',
+    description: 'Turns down knocks on the desk and bumps on the microphone, and leaves the voice alone.',
     timelineEdit: false,
     reorderable: true,
     defaultEnabled: true,
     params: [
       {
         key: 'marginDb',
-        label: 'Spike margin',
+        label: 'Knock threshold',
         unit: 'dB',
         min: 6,
         max: 18,
@@ -220,11 +220,11 @@ export const STAGE_CATALOG = [
         type: 'range',
         target: 'override',
         autoFn: dethumpMarginDb,
-        hint: 'Minimum LF jump above local median to trigger.',
+        hint: 'How far a knock has to stand out. Lower finds more.',
       },
       {
         key: 'depthDb',
-        label: 'Max duck',
+        label: 'Most reduction',
         unit: 'dB',
         min: 0,
         max: 12,
@@ -232,28 +232,28 @@ export const STAGE_CATALOG = [
         type: 'range',
         target: 'override',
         autoFn: dethumpDepthDb,
-        hint: 'Maximum attenuation applied to confirmed thumps.',
+        hint: 'How far a knock may be turned down.',
       },
     ],
     isEnabled: (c) => c.s > 0 && c.dethump,
-    describe: (c) => `50–160Hz thumps >${dethumpMarginDb(c).toFixed(0)}dB duck ${dethumpDepthDb(c).toFixed(0)}dB`,
+    describe: (c) => `Down by up to ${dethumpDepthDb(c).toFixed(0)} dB`,
     fn: dethumpTrack,
   },
   {
     id: 'dehum',
-    name: 'Mains De-Hum',
+    name: 'Remove mains hum',
     shortName: 'De-Hum',
     category: 'Restore',
     level: 'track',
     simpleGroup: 'restore',
-    description: 'Detects 50/60 Hz AC mains hum and applies narrow zero-phase harmonic notches.',
+    description: 'Finds the hum of mains power, 50 or 60 Hz, and cuts it out together with its overtones.',
     timelineEdit: false,
     reorderable: true,
     defaultEnabled: true,
     params: [
       {
         key: 'maxHarmonics',
-        label: 'Max harmonics',
+        label: 'Overtones',
         unit: '',
         min: 0,
         max: 12,
@@ -261,7 +261,7 @@ export const STAGE_CATALOG = [
         type: 'range',
         target: 'override',
         autoFn: dehumMaxHarmonics,
-        hint: 'Maximum integer harmonics notched (up to 1500 Hz).',
+        hint: 'How many overtones of the hum may be cut.',
       },
       {
         key: 'marginDb',
@@ -273,78 +273,78 @@ export const STAGE_CATALOG = [
         type: 'range',
         target: 'override',
         autoFn: dehumMarginDb,
-        hint: 'Minimum spectral protrusion above neighboring bins.',
+        hint: 'How far the hum has to stand out. Lower finds more.',
       },
     ],
     isEnabled: (c) => c.s > 0 && c.dehum,
-    describe: (c) => `50/60Hz mains, up to ${dehumMaxHarmonics(c)} harmonics (margin ${dehumMarginDb(c).toFixed(0)}dB)`,
+    describe: (c) => `50 or 60 Hz and up to ${dehumMaxHarmonics(c)} overtones`,
     fn: dehumTrack,
   },
   {
     id: 'align',
-    name: 'Mic Alignment & Polarity',
+    name: 'Line up microphones',
     shortName: 'Align',
     category: 'Session',
     level: 'session',
     simpleGroup: 'pace',
-    description: 'Time-aligns multi-mic tracks to Track 1 via GCC-PHAT cross-correlation and fixes inverted polarity.',
+    description: 'Lines every microphone up with the first one, and flips a microphone that is wired backwards.',
     timelineEdit: true,
     reorderable: true,
     defaultEnabled: true,
     params: [
       {
         key: 'alignWindowS',
-        label: 'Search window',
+        label: 'Search the first',
         unit: 's',
         min: 10,
         max: 600,
         step: 10,
         type: 'range',
         target: 'config',
-        hint: 'Initial audio duration searched for mic lag.',
+        hint: 'How much of the recording is compared.',
       },
       {
         key: 'alignMinConfidence',
-        label: 'Min confidence z',
+        label: 'Certainty needed',
         unit: '',
         min: 4,
         max: 30,
         step: 1,
         type: 'range',
         target: 'config',
-        hint: 'GCC-PHAT peak z-score required before shifting.',
+        hint: 'Below this, the microphones stay where they are.',
       },
     ],
     isEnabled: (c) => c.align && !c.nocut,
-    describe: (c) => `window=${c.alignWindowS.toFixed(0)}s conf_z>=${c.alignMinConfidence.toFixed(0)} (fixed)`,
+    describe: () => 'To the first microphone',
     fn: alignSession,
   },
   {
     id: 'plosives',
-    name: 'De-Plosive',
+    name: 'Soften popped Ps',
     shortName: 'Plosives',
     category: 'Polish',
     level: 'track',
     simpleGroup: 'polish',
-    description: 'Tames low-frequency p-pop and b-pop air blasts before denoising and dynamics.',
+    description: 'Softens the blast of air that a P or a B sends into the microphone.',
     timelineEdit: false,
     reorderable: true,
     defaultEnabled: true,
     params: [
       {
         key: 'plosiveMaxHz',
-        label: 'Band ceiling',
+        label: 'Look below',
         unit: 'Hz',
         min: 80,
         max: 250,
         step: 10,
         type: 'range',
         target: 'config',
-        hint: 'Upper frequency edge for plosive burst detection.',
+        hint: 'Popped Ps are found below this frequency.',
       },
       {
         key: 'burstMult',
-        label: 'Burst multiplier',
+        label: 'Burst threshold',
         unit: '×',
         min: 4,
         max: 24,
@@ -352,11 +352,11 @@ export const STAGE_CATALOG = [
         type: 'range',
         target: 'override',
         autoFn: plosiveBurstMult,
-        hint: 'Minimum ratio over track LF median to trigger.',
+        hint: 'How many times louder than usual a pop has to be.',
       },
       {
         key: 'dominance',
-        label: 'LF dominance',
+        label: 'Low share needed',
         unit: '',
         min: 0.4,
         max: 0.8,
@@ -364,11 +364,11 @@ export const STAGE_CATALOG = [
         type: 'range',
         target: 'override',
         autoFn: plosiveDominance,
-        hint: 'Share of frame energy required in the low band.',
+        hint: 'How much of the sound has to be low to count as a pop.',
       },
       {
         key: 'targetMult',
-        label: 'Target ceiling',
+        label: 'Turn down to',
         unit: '×',
         min: 3,
         max: 8,
@@ -376,41 +376,40 @@ export const STAGE_CATALOG = [
         type: 'range',
         target: 'override',
         autoFn: plosiveTargetMult,
-        hint: 'Reduced burst ceiling relative to track LF median.',
+        hint: 'Level of a softened pop, compared with the usual low end.',
       },
     ],
     isEnabled: (c) => c.s > 0 && c.plosives,
-    describe: (c) =>
-      `<=${c.plosiveMaxHz.toFixed(0)}Hz burst>${plosiveBurstMult(c).toFixed(1)}× dom>${plosiveDominance(c).toFixed(2)}`,
+    describe: (c) => `Below ${c.plosiveMaxHz.toFixed(0)} Hz`,
     fn: deplosiveTrack,
   },
   {
     id: 'denoise',
-    name: 'Noise Reduction',
+    name: 'Remove noise',
     shortName: 'Denoise',
     category: 'Denoise',
     level: 'track',
     simpleGroup: 'denoise',
-    description: 'DeepFilterNet3 48 kHz neural speech enhancement (local WASM) or fast spectral MMSE-LSA denoiser with ambience preservation.',
+    description: 'Separates the voice from hiss, fans, traffic and other background noise.',
     timelineEdit: false,
     reorderable: true,
     defaultEnabled: true,
     params: [
       {
         key: 'denoiseEngine',
-        label: 'Denoise engine',
+        label: 'Method',
         unit: '',
         type: 'select',
         target: 'config',
         options: [
-          { value: 'neural', label: 'DeepFilterNet3 (Neural · 48 kHz)' },
-          { value: 'spectral', label: 'Spectral MMSE-LSA (Fast DSP)' },
+          { value: 'neural', label: 'Neural network (DeepFilterNet3)' },
+          { value: 'spectral', label: 'Classic, quicker' },
         ],
-        hint: 'Neural runs locally in WebAssembly (~22 MB first load, cached offline).',
+        hint: 'Both run on your computer. The neural network loads 22 MB the first time.',
       },
       {
         key: 'attenLimDb',
-        label: 'Attenuation limit',
+        label: 'Most reduction',
         unit: 'dB',
         min: 0,
         max: 60,
@@ -418,23 +417,23 @@ export const STAGE_CATALOG = [
         type: 'range',
         target: 'override',
         autoFn: dfAttenLimDb,
-        hint: 'Maximum suppression ceiling (0 dB = bypass).',
+        hint: 'How far noise may be turned down. 0 dB leaves it all in.',
       },
       {
         key: 'denoiseDryDb',
-        label: 'Ambience floor',
+        label: 'Room sound kept',
         unit: 'dB',
         min: -40,
         max: 0,
         step: 1,
         type: 'range',
         target: 'config',
-        hint: 'Dry pre-denoise blend (-15 dB keeps natural room tone).',
+        hint: 'A little of the original underneath keeps the voice natural.',
       },
     ],
     isEnabled: (c) => c.s > 0 && c.denoise,
     describe: (c) =>
-      `${c.denoiseEngine === 'neural' ? 'DeepFilterNet3 (neural)' : 'Spectral MMSE-LSA'} atten=${dfAttenLimDb(c).toFixed(0)}dB dry=${c.denoiseDryDb.toFixed(0)}dB`,
+      `${c.denoiseEngine === 'neural' ? 'Neural network' : 'Classic'}, down by up to ${dfAttenLimDb(c).toFixed(0)} dB`,
     fn: (track, cfg, ctx) =>
       cfg.denoiseEngine === 'neural'
         ? denoiseTrackNeural(track, cfg, ctx)
@@ -442,19 +441,31 @@ export const STAGE_CATALOG = [
   },
   {
     id: 'dereverb',
-    name: 'WPE De-Reverb',
+    name: 'Reduce room echo',
     shortName: 'De-Reverb',
     category: 'Denoise',
     level: 'track',
     simpleGroup: 'denoise',
-    description: 'Weighted Prediction Error linear prediction removes late room reflections and echo.',
+    description: 'Turns down the sound of the room that trails behind the voice. Dry recordings are left alone.',
     timelineEdit: false,
     reorderable: true,
     defaultEnabled: true,
     params: [
       {
+        key: 'tailDb',
+        label: 'Echo reduction',
+        unit: 'dB',
+        min: 0,
+        max: 20,
+        step: 1,
+        type: 'range',
+        target: 'override',
+        autoFn: dereverbTailDb,
+        hint: 'How far the measured room tail may be turned down.',
+      },
+      {
         key: 'taps',
-        label: 'Filter taps',
+        label: 'Echo length',
         unit: '',
         min: 6,
         max: 10,
@@ -462,11 +473,11 @@ export const STAGE_CATALOG = [
         type: 'range',
         target: 'override',
         autoFn: wpeTaps,
-        hint: 'Prediction filter length (~5 ms per tap).',
+        hint: 'How far back echo is searched for, about 5 ms per unit.',
       },
       {
         key: 'iterations',
-        label: 'Iterations',
+        label: 'Passes',
         unit: '',
         min: 1,
         max: 2,
@@ -474,39 +485,39 @@ export const STAGE_CATALOG = [
         type: 'range',
         target: 'override',
         autoFn: wpeIterations,
-        hint: 'WPE refinement passes per chunk.',
+        hint: 'More passes are more thorough and slower.',
       },
       {
         key: 'wpeDelay',
-        label: 'Prediction delay',
+        label: 'Protect the voice',
         unit: 'frames',
         min: 1,
         max: 6,
         step: 1,
         type: 'range',
         target: 'config',
-        hint: 'Preserves early direct voice energy before dereverberation.',
+        hint: 'Sound this close to the voice is never treated as echo.',
       },
     ],
     isEnabled: (c) => c.s > 0 && c.dereverb,
-    describe: (c) => `WPE taps=${wpeTaps(c)} iters=${wpeIterations(c)} delay=${c.wpeDelay}`,
+    describe: (c) => `Down by up to ${dereverbTailDb(c).toFixed(0)} dB`,
     fn: dereverbTrack,
   },
   {
     id: 'tonebalance',
-    name: 'Tonal Balance EQ',
+    name: 'Balance the tone',
     shortName: 'Tone EQ',
     category: 'Polish',
     level: 'track',
     simpleGroup: 'polish',
-    description: 'Matches long-term average speech spectrum toward a warm, balanced broadcast voice curve.',
+    description: 'Compares the voice with a balanced one and corrects part of the difference.',
     timelineEdit: false,
     reorderable: true,
     defaultEnabled: true,
     params: [
       {
         key: 'correction',
-        label: 'EQ correction',
+        label: 'Correction',
         unit: '×',
         min: 0,
         max: 1,
@@ -514,28 +525,28 @@ export const STAGE_CATALOG = [
         type: 'range',
         target: 'override',
         autoFn: eqCorrection,
-        hint: 'Fraction of measured deviation corrected (clamped +3/-6 dB).',
+        hint: 'Never more than 3 dB up or 6 dB down.',
       },
     ],
     isEnabled: (c) => c.s > 0 && c.tonebalance,
-    describe: (c) => `LTAS→broadcast curve (${Math.round(eqCorrection(c) * 100)}%, +3/-6dB)`,
+    describe: (c) => `Corrects ${Math.round(eqCorrection(c) * 100)}% of the difference`,
     fn: tonebalanceTrack,
   },
   {
     id: 'declick',
-    name: 'Mouth De-Click',
+    name: 'Remove mouth clicks',
     shortName: 'De-Click',
     category: 'Polish',
     level: 'track',
     simpleGroup: 'polish',
-    description: 'Suppresses short mid-band lip smacks and mouth clicks sitting inside quiet gaps.',
+    description: 'Turns down lip smacks and mouth clicks in the gaps between words.',
     timelineEdit: false,
     reorderable: true,
     defaultEnabled: true,
     params: [
       {
         key: 'crest',
-        label: 'Crest threshold',
+        label: 'Click height',
         unit: '×',
         min: 8,
         max: 40,
@@ -543,50 +554,50 @@ export const STAGE_CATALOG = [
         type: 'range',
         target: 'override',
         autoFn: declickCrest,
-        hint: 'Lower catches subtler clicks in quiet regions.',
+        hint: 'Lower finds softer clicks.',
       },
     ],
     isEnabled: (c) => c.s > 0 && c.declick,
-    describe: (c) => `1.5–9kHz transients, crest>${declickCrest(c).toFixed(0)}×`,
+    describe: () => 'Between words',
     fn: declickTrack,
   },
   {
     id: 'deess',
-    name: 'De-Esser',
+    name: 'Soften harsh S',
     shortName: 'De-Ess',
     category: 'Polish',
     level: 'track',
     simpleGroup: 'polish',
-    description: 'Split-band dynamic attenuation of harsh sibilance ("s", "sh", "t") without dulling vowels.',
+    description: 'Turns down sharp S and Sh sounds, only while they last.',
     timelineEdit: false,
     reorderable: true,
     defaultEnabled: true,
     params: [
       {
         key: 'deessLoHz',
-        label: 'Low edge',
+        label: 'From',
         unit: 'Hz',
         min: 3000,
         max: 7000,
         step: 100,
         type: 'range',
         target: 'config',
-        hint: 'Lower edge of sibilance detection band.',
+        hint: 'Where the S sounds start.',
       },
       {
         key: 'deessHiHz',
-        label: 'High edge',
+        label: 'To',
         unit: 'Hz',
         min: 6000,
         max: 14000,
         step: 100,
         type: 'range',
         target: 'config',
-        hint: 'Upper edge of sibilance detection band.',
+        hint: 'Where the S sounds end.',
       },
       {
         key: 'ratio',
-        label: 'Trigger ratio',
+        label: 'S threshold',
         unit: '',
         min: 0.3,
         max: 0.9,
@@ -594,11 +605,11 @@ export const STAGE_CATALOG = [
         type: 'range',
         target: 'override',
         autoFn: deessRatio,
-        hint: 'Lower triggers more easily on sibilant bursts.',
+        hint: 'Lower catches milder S sounds.',
       },
       {
         key: 'maxDb',
-        label: 'Max reduction',
+        label: 'Most reduction',
         unit: 'dB',
         min: 0,
         max: 14,
@@ -606,29 +617,28 @@ export const STAGE_CATALOG = [
         type: 'range',
         target: 'override',
         autoFn: deessMaxDb,
-        hint: 'Maximum split-band duck depth.',
+        hint: 'How far a sharp S may be turned down.',
       },
     ],
     isEnabled: (c) => c.s > 0 && c.deess,
-    describe: (c) =>
-      `${c.deessLoHz.toFixed(0)}–${c.deessHiHz.toFixed(0)}Hz ratio>${deessRatio(c).toFixed(2)} max=${deessMaxDb(c).toFixed(1)}dB`,
+    describe: (c) => `Down by up to ${deessMaxDb(c).toFixed(0)} dB`,
     fn: deessTrack,
   },
   {
     id: 'resonance',
-    name: 'Resonance Suppressor',
+    name: 'Tame ringing',
     shortName: 'Resonance',
     category: 'Polish',
     level: 'track',
     simpleGroup: 'polish',
-    description: 'Dynamic spectral notching tames harsh room or mic ringing while preserving voice pitch harmonics.',
+    description: 'Finds narrow frequencies that ring in the room or the microphone and turns them down.',
     timelineEdit: false,
     reorderable: true,
     defaultEnabled: true,
     params: [
       {
         key: 'marginDb',
-        label: 'Trigger margin',
+        label: 'Ringing threshold',
         unit: 'dB',
         min: 6,
         max: 18,
@@ -636,11 +646,11 @@ export const STAGE_CATALOG = [
         type: 'range',
         target: 'override',
         autoFn: resonanceMarginDb,
-        hint: 'Height above local spectral envelope before cutting.',
+        hint: 'How far a frequency has to stand out. Lower finds more.',
       },
       {
         key: 'maxCutDb',
-        label: 'Max cut',
+        label: 'Most reduction',
         unit: 'dB',
         min: 0,
         max: 10,
@@ -648,29 +658,28 @@ export const STAGE_CATALOG = [
         type: 'range',
         target: 'override',
         autoFn: resonanceMaxCutDb,
-        hint: 'Maximum dynamic attenuation per bin.',
+        hint: 'How far a ringing frequency may be turned down.',
       },
     ],
     isEnabled: (c) => c.s > 0 && c.resonance,
-    describe: (c) =>
-      `800–9000Hz margin=${resonanceMarginDb(c).toFixed(1)}dB max=${resonanceMaxCutDb(c).toFixed(1)}dB`,
+    describe: (c) => `Down by up to ${resonanceMaxCutDb(c).toFixed(0)} dB`,
     fn: resonanceTrack,
   },
   {
     id: 'clarity',
-    name: 'Consonant Clarity',
+    name: 'Sharpen consonants',
     shortName: 'Clarity',
     category: 'Polish',
     level: 'track',
     simpleGroup: 'polish',
-    description: 'Transient-gated onset lift in 1.5–4 kHz sharpens diction without raising static hiss.',
+    description: 'Lifts the start of consonants a little, so that words are easier to follow.',
     timelineEdit: false,
     reorderable: true,
     defaultEnabled: true,
     params: [
       {
         key: 'amountDb',
-        label: 'Onset lift',
+        label: 'Lift',
         unit: 'dB',
         min: 0,
         max: 3,
@@ -678,28 +687,28 @@ export const STAGE_CATALOG = [
         type: 'range',
         target: 'override',
         autoFn: clarityAmountDb,
-        hint: 'Peak boost applied to consonant attacks.',
+        hint: 'How much the start of a consonant is raised.',
       },
     ],
     isEnabled: (c) => c.s > 0 && c.clarity,
-    describe: (c) => `1.5–4kHz onsets +${clarityAmountDb(c).toFixed(1)}dB`,
+    describe: (c) => `Up by ${clarityAmountDb(c).toFixed(1)} dB`,
     fn: clarityTrack,
   },
   {
     id: 'gate',
-    name: 'Noise Gate & Track Level',
+    name: 'Quiet the gaps',
     shortName: 'Gate',
     category: 'Polish',
     level: 'track',
     simpleGroup: 'polish',
-    description: 'Gentle 2:1 downward expander attenuates bleed in pauses and matches active speech level per track.',
+    description: 'Turns down what is left between phrases, and brings every speaker to the same level.',
     timelineEdit: false,
     reorderable: true,
     defaultEnabled: true,
     params: [
       {
         key: 'depthDb',
-        label: 'Gate depth',
+        label: 'Most reduction',
         unit: 'dB',
         min: 0,
         max: 24,
@@ -707,39 +716,39 @@ export const STAGE_CATALOG = [
         type: 'range',
         target: 'override',
         autoFn: gateDepthDb,
-        hint: 'Maximum downward expansion during quiet pauses.',
+        hint: 'How far the gaps may be turned down.',
       },
       {
         key: 'levelTargetDbfs',
-        label: 'Speech RMS target',
+        label: 'Speaker level',
         unit: 'dBFS',
         min: -32,
         max: -12,
         step: 1,
         type: 'range',
         target: 'config',
-        hint: 'Per-track speech-active RMS target before mixdown.',
+        hint: 'Level every speaker is brought to before mixing.',
       },
     ],
     isEnabled: (c) => c.s > 0 && c.gate,
-    describe: (c) => `depth=${gateDepthDb(c).toFixed(1)}dB target=${c.levelTargetDbfs.toFixed(0)}dBFS`,
+    describe: (c) => `Down by up to ${gateDepthDb(c).toFixed(0)} dB`,
     fn: gateTrack,
   },
   {
     id: 'breath',
-    name: 'Breath Control',
+    name: 'Lower breaths',
     shortName: 'Breaths',
     category: 'Polish',
     level: 'track',
     simpleGroup: 'polish',
-    description: 'Detects unvoiced inhales between phrases and gently ducks them while keeping speech intact.',
+    description: 'Turns down the breaths between phrases without cutting them out.',
     timelineEdit: false,
     reorderable: true,
     defaultEnabled: true,
     params: [
       {
         key: 'depthDb',
-        label: 'Duck depth',
+        label: 'Reduction',
         unit: 'dB',
         min: 0,
         max: 14,
@@ -747,44 +756,44 @@ export const STAGE_CATALOG = [
         type: 'range',
         target: 'override',
         autoFn: breathDepthDb,
-        hint: 'Attenuation applied to detected breath bursts.',
+        hint: 'How far a breath is turned down.',
       },
     ],
     isEnabled: (c) => c.s > 0 && c.breath,
-    describe: (c) => `duck inhales by ${breathDepthDb(c).toFixed(0)}dB`,
+    describe: (c) => `Down by ${breathDepthDb(c).toFixed(0)} dB`,
     fn: breathTrack,
   },
   {
     id: 'mixdown',
-    name: 'Mono Mixdown Bus',
+    name: 'Mix to one track',
     shortName: 'Mixdown',
     category: 'Session',
     level: 'session',
     simpleGroup: 'fixed',
-    description: 'Sums all cleaned tracks onto one floating-point mono bus (applies -1 dBFS headroom when unmastered).',
+    description: 'Puts all the microphones together into one track.',
     timelineEdit: false,
     reorderable: false,
     defaultEnabled: true,
     params: [],
     isEnabled: () => true,
-    describe: (c) => (c.master ? 'sum→mono float bus' : 'sum→mono, -1dBFS headroom'),
+    describe: () => 'Mono',
     fn: mixdownSession,
   },
   {
     id: 'tighten',
-    name: 'Pause Tightening',
+    name: 'Shorten long pauses',
     shortName: 'Tighten',
     category: 'Pace',
     level: 'track',
     simpleGroup: 'pace',
-    description: 'Shortens overly long dead-air pauses and trims leading/trailing silence with 30 ms equal-power crossfades.',
+    description: 'Shortens long silences and trims the start and the end.',
     timelineEdit: true,
     reorderable: true,
     defaultEnabled: true,
     params: [
       {
         key: 'maxPauseS',
-        label: 'Max pause trigger',
+        label: 'Shorten pauses over',
         unit: 's',
         min: 0.4,
         max: 5.0,
@@ -796,7 +805,7 @@ export const STAGE_CATALOG = [
       },
       {
         key: 'targetPauseS',
-        label: 'Target pause',
+        label: 'Shorten to',
         unit: 's',
         min: 0.1,
         max: 2.5,
@@ -804,40 +813,39 @@ export const STAGE_CATALOG = [
         type: 'range',
         target: 'override',
         autoFn: effTargetPause,
-        hint: 'Natural beat retained inside shortened pauses.',
+        hint: 'How long a shortened pause still lasts.',
       },
       {
         key: 'leadTrailS',
-        label: 'Lead/tail margin',
+        label: 'Silence at the ends',
         unit: 's',
         min: 0,
         max: 2.0,
         step: 0.1,
         type: 'range',
         target: 'config',
-        hint: 'Silence kept at episode start and end.',
+        hint: 'Silence kept before the first word and after the last.',
       },
     ],
     isEnabled: (c) => c.s > 0 && c.tighten && !c.nocut,
-    describe: (c) =>
-      `max=${effMaxPause(c).toFixed(2)}s target=${effTargetPause(c).toFixed(2)}s lead/tail=${c.leadTrailS.toFixed(1)}s`,
+    describe: (c) => `Over ${effMaxPause(c).toFixed(1)} s, down to ${effTargetPause(c).toFixed(1)} s`,
     fn: tightenTrack,
   },
   {
     id: 'leveler',
-    name: 'Slow Loudness Leveler',
+    name: 'Even out loudness',
     shortName: 'Leveler',
     category: 'Master',
     level: 'track',
     simpleGroup: 'master',
-    description: 'Gently rides slow 3-second loudness drift across speakers and segments before mastering.',
+    description: 'Follows the slow drift in level through the episode and evens it out.',
     timelineEdit: false,
     reorderable: true,
     defaultEnabled: true,
     params: [
       {
         key: 'rangeDb',
-        label: 'Ride range',
+        label: 'Most change',
         unit: '±dB',
         min: 0,
         max: 8,
@@ -845,39 +853,39 @@ export const STAGE_CATALOG = [
         type: 'range',
         target: 'override',
         autoFn: levelerRangeDb,
-        hint: 'Maximum slow gain adjustment toward median loudness.',
+        hint: 'How far a quiet or loud passage may be moved.',
       },
     ],
     isEnabled: (c) => c.s > 0 && c.leveler,
-    describe: (c) => `slow ride ±${levelerRangeDb(c).toFixed(0)}dB over 3s windows`,
+    describe: (c) => `By up to ${levelerRangeDb(c).toFixed(0)} dB`,
     fn: levelerTrack,
   },
   {
     id: 'master',
-    name: 'Broadcast Mastering',
+    name: 'Master for delivery',
     shortName: 'Master',
     category: 'Master',
     level: 'master',
     simpleGroup: 'master',
-    description: '3-band LR4 multiband compression, harmonic air exciter, linear BS.1770-4 loudnorm, lookahead true-peak limiter, and bookends.',
+    description: 'Evens out the dynamics, adds a little air, sets the loudness and keeps the peaks under the limit.',
     timelineEdit: false,
     reorderable: false,
     defaultEnabled: true,
     params: [
       {
         key: 'compress',
-        label: '3-band compressor',
+        label: 'Compressor',
         unit: '',
         min: 0,
         max: 1,
         step: 1,
         type: 'boolean',
         target: 'config',
-        hint: 'Phase-aligned LR4 multiband dynamics at 250 Hz / 4 kHz.',
+        hint: 'Works on lows, mids and highs separately.',
       },
       {
         key: 'compRatio',
-        label: 'Comp ratio',
+        label: 'Compressor ratio',
         unit: ':1',
         min: 1.0,
         max: 5.0,
@@ -885,11 +893,11 @@ export const STAGE_CATALOG = [
         type: 'range',
         target: 'override',
         autoFn: compRatio,
-        hint: 'Mid-band compression ratio (low firmer, high gentler).',
+        hint: 'Higher is denser.',
       },
       {
         key: 'compThreshold',
-        label: 'Comp threshold',
+        label: 'Compressor threshold',
         unit: 'lin',
         min: 0.05,
         max: 0.4,
@@ -897,22 +905,22 @@ export const STAGE_CATALOG = [
         type: 'range',
         target: 'override',
         autoFn: compThreshold,
-        hint: 'Linear amplitude threshold (lower = more compression).',
+        hint: 'Lower compresses more of the speech.',
       },
       {
         key: 'exciter',
-        label: 'Air exciter',
+        label: 'Air',
         unit: '',
         min: 0,
         max: 1,
         step: 1,
         type: 'boolean',
         target: 'config',
-        hint: 'Synthesizes subtle high-frequency air above 4 kHz.',
+        hint: 'Adds a little brightness above 4 kHz.',
       },
       {
         key: 'exciterAmount',
-        label: 'Exciter amount',
+        label: 'Air amount',
         unit: '',
         min: 0,
         max: 2.0,
@@ -920,40 +928,40 @@ export const STAGE_CATALOG = [
         type: 'range',
         target: 'override',
         autoFn: effExciterAmount,
-        hint: 'Harmonic blend (default 0.8 ≈ +2–3 dB air).',
+        hint: 'How much of it is mixed in.',
       },
       {
         key: 'exciterDrive',
-        label: 'Exciter drive',
+        label: 'Air drive',
         unit: '',
         min: 0.5,
         max: 10,
         step: 0.5,
         type: 'range',
         target: 'config',
-        hint: 'Lower values produce smoother saturation harmonics.',
+        hint: 'Lower is smoother.',
       },
       {
         key: 'lufs',
-        label: 'Target loudness',
+        label: 'Loudness',
         unit: 'LUFS',
         min: -30,
         max: -9,
         step: 0.5,
         type: 'range',
         target: 'config',
-        hint: 'Dual-mono playback loudness target (-16 podcast, -23 broadcast).',
+        hint: '−16 for podcasts, −23 for broadcast.',
       },
       {
         key: 'truePeakDb',
-        label: 'True peak ceiling',
+        label: 'Highest peak',
         unit: 'dBTP',
         min: -6,
         max: 0,
         step: 0.1,
         type: 'range',
         target: 'config',
-        hint: 'Final delivery inter-sample peak ceiling.',
+        hint: 'Peaks in the finished file stay under this.',
       },
       {
         key: 'tpLimiterMarginDb',
@@ -964,16 +972,11 @@ export const STAGE_CATALOG = [
         step: 0.1,
         type: 'range',
         target: 'config',
-        hint: 'Safety headroom reserved below target ceiling for resampling.',
+        hint: 'Extra room under the limit, used up by MP3 encoding.',
       },
     ],
     isEnabled: () => true,
-    describe: (c) => {
-      if (!c.master) return 'raw mix (limiter only if bookends)';
-      const comp = c.compress && c.s > 0 ? `mb-comp ${compRatio(c).toFixed(1)}:1 ` : 'comp=off ';
-      const exc = c.exciter && c.s > 0 ? `exc=${effExciterAmount(c).toFixed(2)} ` : 'exc=off ';
-      return `${comp}${exc}I=${c.lufs.toFixed(0)}LUFS TP=${c.truePeakDb.toFixed(1)}dBTP`;
-    },
+    describe: (c) => (c.master ? `${c.lufs.toFixed(0)} LUFS, peaks under ${c.truePeakDb.toFixed(1)} dBTP` : 'Loudness left as it is'),
     fn: masterTrack,
   },
 ];
@@ -1045,6 +1048,18 @@ function toFloat32(arr) {
   return Float32Array.from(arr || []);
 }
 
+// Long episodes keep only this much of each stage: 19 full copies of an hour would not fit in memory.
+export const PREVIEW_S = 90;
+
+/** 16-bit copy of the first PREVIEW_S seconds of the tracks' sum, turned down by `scale`. */
+function previewMix(tracks, sr, scale) {
+  const n = Math.min(Math.round(PREVIEW_S * sr), Math.max(...tracks.map((t) => t.audio.length)));
+  const sum = sumTracksMono(tracks.map((t) => ({ audio: t.audio.subarray(0, n) })));
+  const out = new Int16Array(n);
+  for (let i = 0; i < n; i++) out[i] = Math.max(-1, Math.min(1, sum[i] * scale)) * 32767;
+  return out;
+}
+
 /**
  * Run the full local Podcare DSP pipeline on in-memory Float32Array tracks.
  *
@@ -1054,6 +1069,8 @@ function toFloat32(arr) {
  * @param {Float32Array|{audio: Float32Array, sr?: number}|null} [opts.outro]
  * @param {object} [opts.config]
  * @param {function} [opts.onProgress]
+ * @param {function} [opts.onPreview] called with { stageId, audio: Int16Array, sr } for the
+ *   untouched mix ('original') and after every stage but mastering, whose sound is the result
  * @param {function} [opts.checkAbort]
  */
 export async function runPipeline({
@@ -1063,6 +1080,7 @@ export async function runPipeline({
   config = {},
   onProgress,
   onStageDone,
+  onPreview,
   checkAbort,
 }) {
   if (!Array.isArray(tracks) || tracks.length === 0) {
@@ -1131,13 +1149,24 @@ export async function runPipeline({
   }
   const inputDurationS = inputLen / cfg.sr;
 
+  // One scale for all previews, so that subtracting two of them leaves only what the stage
+  // changed. Half scale leaves room for peaks that declipping rebuilds.
+  let inputPeak = 0;
+  if (onPreview) {
+    const sum = sumTracksMono(workingTracks);
+    for (let i = 0; i < sum.length; i++) inputPeak = Math.max(inputPeak, Math.abs(sum[i]));
+  }
+  const previewScale = 0.5 / Math.max(0.5, inputPeak);
+  const preview = (stageId) =>
+    onPreview?.({ stageId, audio: previewMix(session.tracks, cfg.sr, previewScale), sr: cfg.sr });
+
   const orderedStages = resolveExecutionOrder(cfg.stageOrder);
   const enabledCount = orderedStages.filter((s) => s.isEnabled(cfg)).length;
   const totalStages = Math.max(1, enabledCount);
 
   let session = { sr: cfg.sr, tracks: workingTracks };
+  preview('original');
   const stageLogs = [];
-  const snapshots = [];
   let stageIndex = 0;
 
   for (const stage of orderedStages) {
@@ -1245,17 +1274,7 @@ export async function runPipeline({
     stageLogs.push(stageEntry);
     onStageDone?.(stageEntry);
 
-    if (cfg.keepSnapshots) {
-      const snapAudio = session.tracks.length === 1
-        ? session.tracks[0].audio.slice()
-        : safeHeadroom(sumTracksMono(session.tracks));
-      snapshots.push({
-        stageId: stage.id,
-        stageName: stage.name,
-        audio: snapAudio,
-        sr: cfg.sr,
-      });
-    }
+    if (stage.level !== 'master') preview(stage.id);
   }
 
   checkAbort?.();
@@ -1267,10 +1286,14 @@ export async function runPipeline({
   const rawMixAudio = outputSr === cfg.sr ? rawMix48 : resampleAudio(rawMix48, cfg.sr, outputSr);
 
   const qc = verifyDelivery(outputAudio, outputSr, cfg);
-  const peaksBefore = computeWaveformPeaks(rawMixAudio, 600);
-  const peaksAfter = computeWaveformPeaks(outputAudio, 600);
   const outputDurationS = outputAudio.length / outputSr;
   const totalTimeMs = performance.now() - tStart;
+  const metricsOf = (id) => stageLogs.find((entry) => entry.stageId === id)?.metrics;
+  // How the result's clock relates to the recording's: see player.js.
+  const timeline = {
+    cuts: Object.values(metricsOf('tighten') || {})[0]?.cuts || [],
+    introS: metricsOf('master')?.introS || 0,
+  };
 
   return {
     outputAudio,
@@ -1278,9 +1301,7 @@ export async function runPipeline({
     rawMixAudio,
     qc,
     stageLogs,
-    snapshots,
-    peaksBefore,
-    peaksAfter,
+    timeline,
     inputDurationS,
     outputDurationS,
     totalTimeMs,

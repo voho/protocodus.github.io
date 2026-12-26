@@ -683,7 +683,7 @@ check('core: resampleAudio accuracy and anti-aliasing', () => {
   approx(back.length, 48000, 2, '44.1k->48k length');
 });
 
-check('core: RBJ filters, decodeWavFallback, computeWaveformPeaks', () => {
+check('core: RBJ filters, decodeWavFallback', () => {
   const s1k = sine(8192, 1000, 0.5);
   const notch = [core.rbjNotch(1000, 30, SR)];
   const notched = core.sosfiltfilt(notch, s1k);
@@ -705,13 +705,6 @@ check('core: RBJ filters, decodeWavFallback, computeWaveformPeaks', () => {
   assert.equal(dec.channels, 1);
   assert.equal(dec.samples.length, s1k.length);
   assert.ok(Math.abs(dec.samples[100] - s1k[100]) < 1e-3);
-
-  const peaks = core.computeWaveformPeaks(s1k, 100);
-  assert.equal(peaks.min.length, 100);
-  assert.equal(peaks.max.length, 100);
-  assert.equal(peaks.rms.length, 100);
-  approx(peaks.max[50], 0.5, 0.02);
-  approx(peaks.min[50], -0.5, 0.02);
 });
 
 // ---------------------------------------------------------------------------
@@ -994,7 +987,48 @@ check('restore: dereverb reduces exponential reverb tail energy cleanly', () => 
   const tailAfter = meanSq(out.audio, Math.round(0.60 * SR), Math.round(0.85 * SR)) +
     meanSq(out.audio, Math.round(1.30 * SR), Math.round(1.55 * SR));
   const tailDropDb = dbRatio(tailBefore, tailAfter);
-  assert.ok(tailDropDb > 0.5, `dereverb tail reduction ${tailDropDb.toFixed(2)} dB (expected > 0.5 dB)`);
+  assert.ok(tailDropDb > 5, `dereverb tail reduction ${tailDropDb.toFixed(2)} dB (expected > 5 dB)`);
+});
+
+check('restore: repair rebuilds clipped peaks instead of smoothing them away', () => {
+  const clean = voicedHarmonic(SR * 2, 140, 0.3, SR, 4);
+  let peak = 0;
+  for (const v of clean) peak = Math.max(peak, Math.abs(v));
+  const limit = peak * 0.7;
+  const clipped = clean.map((v) => Math.max(-limit, Math.min(limit, v)));
+  const out = restore.repairTrack({ name: 'hot', audio: clipped }, core.normalizeConfig({ strength: 0.8, hpfHz: 0 }));
+  const error = (x) => meanSq(x.map((v, i) => v - clean[i]), 0, x.length);
+  assert.ok(out.metrics.clipsRepaired > 20, `clips repaired: ${out.metrics.clipsRepaired}`);
+  assert.ok(error(out.audio) < 0.03 * error(clipped), `error ${error(clipped)} -> ${error(out.audio)}`);
+});
+
+check('restore: dereverb does not mistake a held note for a long echo', () => {
+  const audio = new Float32Array(SR * 8);
+  const rng = makeRng(5);
+  for (let i = 0; i < audio.length; i++) audio[i] = 0.0002 * gauss(rng);
+  audio.set(voicedHarmonic(SR * 2, 130, 0.2), SR);
+  audio.set(voicedHarmonic(SR * 2, 210, 0.2), SR * 5);
+  const { metrics } = restore.dereverbTrack({ name: 'dry', audio }, core.normalizeConfig({ strength: 0.8 }));
+  assert.equal(metrics.t60, 0);
+});
+
+check('restore: dehum finds harmonics that speech hides in the average spectrum', () => {
+  const n = SR * 16;
+  const rng = makeRng(99);
+  const audio = new Float32Array(n);
+  // Speech glides over the harmonics for most of the recording, 30 dB above them.
+  let phase = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / SR;
+    phase += (2 * Math.PI * (150 + 45 * Math.sin(2 * Math.PI * 0.6 * t))) / SR;
+    const talking = t % 4 < 2.8 ? 1 : 0;
+    audio[i] = talking * 0.2 * (Math.sin(phase) + 0.6 * Math.sin(2 * phase)) + 0.0005 * gauss(rng);
+    for (const [k, a] of [[1, 0.008], [2, 0.005], [3, 0.005], [5, 0.003]]) audio[i] += a * Math.sin(2 * Math.PI * 50 * k * t);
+  }
+  const { metrics } = restore.dehumTrack({ name: 'hum', audio }, core.normalizeConfig({ strength: 0.8 }));
+  for (const hz of [50, 100, 150, 250]) {
+    assert.ok(metrics.harmonics.some((h) => Math.abs(h - hz) < 1), `${hz} Hz notched, got ${metrics.harmonics.map((h) => h.toFixed(0))}`);
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -1458,6 +1492,7 @@ await checkAsync('pipeline: strength=0 identity contract, nocut, custom order, o
     'tonebalance', 'declick', 'deess', 'resonance', 'clarity', 'gate', 'breath',
     'mixdown', 'leveler', 'tighten', 'master',
   ];
+  const previews = [];
   const resCustom = await pipeline.runPipeline({
     tracks: [{ name: 't1', audio: paused, sr: SR }],
     config: {
@@ -1465,13 +1500,17 @@ await checkAsync('pipeline: strength=0 identity contract, nocut, custom order, o
       denoiseEngine: 'spectral',
       stageOrder: customOrder,
       stageOverrides: { gate: { depthDb: 6 } },
-      keepSnapshots: true,
     },
+    onPreview: (p) => previews.push(p),
   });
   const loggedIds = resCustom.stageLogs.map(l => l.stageId);
   assert.ok(loggedIds.indexOf('dehum') < loggedIds.indexOf('dropouts'), 'custom pre-mixdown order honored');
   assert.ok(loggedIds.indexOf('leveler') < loggedIds.indexOf('tighten'), 'custom post-mixdown order honored');
-  assert.ok(Array.isArray(resCustom.snapshots) && resCustom.snapshots.length > 0, 'keepSnapshots produced snapshots');
+  const ran = resCustom.stageLogs.filter((l) => !l.skipped && l.stageId !== 'master').map((l) => l.stageId);
+  assert.deepEqual(previews.map((p) => p.stageId), ['original', ...ran], 'a preview after every stage, in order');
+  assert.ok(previews.every((p) => p.audio instanceof Int16Array && p.audio.length > 0), 'previews are playable');
+  const cut = resCustom.timeline.cuts.reduce((sum, c) => sum + c.shift, 0);
+  approx(resCustom.inputDurationS - resCustom.outputDurationS, cut, 0.005, 'the time map accounts for every cut');
 });
 
 await checkAsync('pipeline: end-to-end 10s 2-track runs cleanly (neural & spectral)', async () => {
@@ -1506,7 +1545,6 @@ await checkAsync('pipeline: end-to-end 10s 2-track runs cleanly (neural & spectr
   assert.equal(resSpec.outputSr, 44100);
   assert.ok(resSpec.outputAudio.length > 0);
   assert.ok(resSpec.qc && Number.isFinite(resSpec.qc.lufsDualMono), 'E2E spectral QC valid');
-  assert.ok(resSpec.peaksBefore && resSpec.peaksAfter, 'E2E spectral peaks present');
   assert.ok(specMs < 8000, `E2E spectral 10s 2-track took ${specMs.toFixed(0)} ms (limit 8000 ms)`);
 
   const t1 = performance.now();
