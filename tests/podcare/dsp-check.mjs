@@ -949,6 +949,63 @@ check('restore: alignSession detects +1500 sample lag and inverted polarity', ()
   assert.ok(corr > 0.9, `align polarity/corr ${corr.toFixed(3)} (expected > 0.9)`);
 });
 
+check('restore: alignSession corrects clock drift, and only when it can be measured', () => {
+  const cfg = core.normalizeConfig({});
+  const rng = makeRng(7);
+  const n = SR * 40;
+  const bp = core.butterworthSos(2, [200, 3500], 'bandpass', SR);
+  const voice = (seed) => {
+    const r = makeRng(seed);
+    const x = new Float32Array(n);
+    for (let i = 0; i < n; i++) x[i] = (0.6 + 0.4 * Math.sin(2 * Math.PI * 2.3 * (i / SR))) * gauss(r) * 0.2;
+    return core.sosfilt(bp, x);
+  };
+  const shared = voice(1);
+  // What a second recorder hears: the same sound `delayAt(i)` samples late, under its own noise.
+  const second = (delayAt) => {
+    const x = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const pos = i - delayAt(i);
+      const k = Math.floor(pos);
+      if (k >= 0 && k + 1 < n) x[i] = shared[k] + (pos - k) * (shared[k + 1] - shared[k]) + 0.01 * gauss(rng);
+    }
+    return x;
+  };
+  const align = (audio) => restore.alignSession({ sr: SR, tracks: [{ name: 'host', audio: shared }, { name: 'guest', audio }] }, cfg);
+  const lagAt = (aligned, at) => {
+    let best = 0;
+    let bestDot = -Infinity;
+    for (let d = -40; d <= 40; d++) {
+      let dot = 0;
+      for (let i = at; i < at + SR; i++) dot += shared[i] * aligned[i + d];
+      if (dot > bestDot) { bestDot = dot; best = d; }
+    }
+    return best;
+  };
+
+  // 2000 samples late, and a clock that is 80 ppm fast: 154 samples more by the end.
+  const drifting = align(second((i) => 2000 + 80e-6 * i));
+  const off = drifting.metrics.offsets[0];
+  assert.ok(Math.abs(off.driftPpm - 80) < 4, `measured drift ${off.driftPpm.toFixed(1)} ppm (expected 80)`);
+  for (const at of [SR, 20 * SR, 38 * SR]) {
+    const left = lagAt(drifting.tracks[1].audio, at);
+    assert.ok(Math.abs(left) <= 4, `lag left at ${at / SR} s: ${left} samples`);
+  }
+  assert.equal(drifting.tracks[0].audio, shared, 'the first microphone keeps its clock');
+
+  // No drift, but the lag jumps by 9 ms halfway, as when the other person starts to talk.
+  const stepped = align(second((i) => (i < n / 2 ? 2000 : 2450)));
+  assert.equal(stepped.metrics.offsets[0].driftPpm, 0, 'a step in the lag is not drift');
+  assert.ok(stepped.metrics.offsets[0].applied);
+  assert.ok([2000, 2450].includes(stepped.metrics.offsets[0].lagSamples), `stepped lag ${stepped.metrics.offsets[0].lagSamples}`);
+
+  // Two recordings with nothing in common stay as they are.
+  const other = voice(2);
+  const apart = align(other);
+  assert.ok(!apart.metrics.offsets[0].applied, apart.log);
+  assert.equal(apart.tracks[1].audio, other);
+});
+
 check('restore: plosives ducks isolated 90 Hz burst frame', () => {
   const cfg = core.normalizeConfig({ strength: 0.9 });
   const n = SR * 3;

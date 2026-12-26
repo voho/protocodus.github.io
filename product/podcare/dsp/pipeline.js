@@ -286,7 +286,7 @@ export const STAGE_CATALOG = [
     category: 'Session',
     level: 'session',
     simpleGroup: 'pace',
-    description: 'Lines every microphone up with the first one, and flips a microphone that is wired backwards.',
+    description: 'Lines every microphone up with the first one, also when their recorders ran at slightly different speeds, and flips a microphone that is wired backwards.',
     timelineEdit: true,
     reorderable: true,
     defaultEnabled: true,

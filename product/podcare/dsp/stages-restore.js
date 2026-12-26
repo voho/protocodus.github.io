@@ -45,7 +45,6 @@ import {
   rbjNotch,
   sosfilt,
   sosfiltfilt,
-  resampleAudio,
 } from './core.js';
 import { denoiseDeepFilterNet3 } from '../vendor/deepfilternet3.js';
 
@@ -1016,11 +1015,22 @@ export function dehumTrack(track, cfg, ctx = {}) {
 // 5. Inter-track alignment & polarity correction (align.py)
 // ---------------------------------------------------------------------------
 
-const AL_COARSE_SR = 8000;
+const AL_COARSE_SR = 2000;
+const AL_BLOCK_SR = 8000;
+// Two recorders' clocks differ by up to a few hundred ppm, which smears the peak of a long
+// window over this many coarse samples; a short block's peak stays narrow.
+const AL_SMEARS = [1, 8, 64];
+const AL_BLOCK_SMEARS = [1, 4];
+const AL_BLOCK_S = 8;
+const AL_MAX_BLOCKS = 32;
+const AL_MIN_DRIFT_BLOCKS = 8;
+const AL_MIN_DRIFT_S = 0.002;
+const AL_MAX_DRIFT_PPM = 300;
 
-function gccPhat(a, b) {
+/** Lag of b behind a, in samples: the strongest peak of the whitened cross-correlation, summed over each of `smears` lags. */
+function gccPhat(a, b, smears) {
   const maxLag = Math.min(a.length, b.length) - 1;
-  if (maxLag < 1) return { lag: 0, sign: 1.0, z: 0.0 };
+  if (maxLag < 1) return { lag: 0, z: 0.0 };
 
   const n = a.length + b.length;
   const nfft = 1 << Math.ceil(Math.log2(n));
@@ -1044,60 +1054,75 @@ function gccPhat(a, b) {
     rIm[k] = ri / mag;
   }
 
+  // irfft(A * conj(B)) peaks at -d when b lags a by d samples: read it backwards, so +lag = b delayed.
   const cc = irfft(rRe, rIm, nfft);
   const total = 2 * maxLag + 1;
-  let sum = 0.0;
-  let sumSq = 0.0;
-  let peakAbs = -1.0;
-  let peakVal = 0.0;
-  let peakLag = 0;
-
-  for (let lag = -maxLag; lag <= maxLag; lag++) {
-    const val = cc[lag < 0 ? nfft + lag : lag];
-    const av = Math.abs(val);
-    sum += av;
-    sumSq += av * av;
-    if (av > peakAbs) {
-      peakAbs = av;
-      peakVal = val;
-      peakLag = lag;
+  const at = (i) => cc[i > maxLag ? nfft + maxLag - i : maxLag - i];
+  let best = { lag: 0, z: 0.0 };
+  for (const w of smears) {
+    if (w > maxLag) break;
+    let run = 0.0;
+    for (let i = 0; i < w - 1; i++) run += at(i);
+    let sum = 0.0;
+    let sumSq = 0.0;
+    let peakAbs = -1.0;
+    let peakAt = 0;
+    for (let i = w - 1; i < total; i++) {
+      run += at(i);
+      const av = Math.abs(run);
+      sum += av;
+      sumSq += av * av;
+      if (av > peakAbs) {
+        peakAbs = av;
+        peakAt = i;
+      }
+      run -= at(i - w + 1);
     }
+    const count = total - w + 1;
+    const mean = sum / count;
+    const std = Math.sqrt(Math.max(0.0, sumSq / count - mean * mean));
+    const z = (peakAbs - mean) / (std + 1e-12);
+    if (z > best.z) best = { lag: peakAt - (w - 1) / 2 - maxLag, z };
   }
-  const mean = sum / total;
-  const variance = Math.max(0.0, sumSq / total - mean * mean);
-  const std = Math.sqrt(variance);
-  const z = (peakAbs - mean) / (std + 1e-12);
-  // irfft(A * conj(B)) peaks at -d when b lags a by d samples; negate so +lag = b delayed.
-  return {
-    lag: -peakLag,
-    sign: peakVal >= 0.0 ? 1.0 : -1.0,
-    z,
-  };
+  return best;
 }
 
-function refineLag(ref, x, coarseLag, sr, radius) {
+/** Every q samples averaged into one. Crude, but the correlation whitens the spectrum anyway. */
+function decimate(audio, q) {
+  const out = new Float64Array(Math.floor(audio.length / q));
+  for (let i = 0, k = 0; i < out.length; i++) {
+    let sum = 0.0;
+    for (const end = k + q; k < end; k++) sum += audio[k];
+    out[i] = sum / q;
+  }
+  return out;
+}
+
+/** The exact lag and the correlation there, in the loudest ten seconds of ref or in those around `centre`. */
+function refineLag(ref, x, coarseLag, sr, radius, centre = null) {
   const win = Math.min(10 * sr, ref.length >> 1);
   if (win < Math.floor(sr / 10)) return { lag: coarseLag, r: 0.0 };
 
-  const hop = sr;
-  const nPos = Math.max(1, Math.floor((ref.length - win) / hop));
-  // Prefix sum of squared reference samples for O(N) window-energy search.
-  const cs = new Float64Array(ref.length + 1);
-  for (let i = 0; i < ref.length; i++) {
-    const v = ref[i];
-    cs[i + 1] = cs[i] + v * v;
-  }
-  let bestPos = 0;
-  let bestE = -1.0;
-  for (let p = 0; p < nPos; p++) {
-    const s = p * hop;
-    const e = cs[s + win] - cs[s];
-    if (e > bestE) {
-      bestE = e;
-      bestPos = p;
+  let start = centre === null ? 0 : Math.max(0, Math.min(ref.length - win, Math.round(centre - win / 2)));
+  if (centre === null) {
+    const hop = sr;
+    const nPos = Math.max(1, Math.floor((ref.length - win) / hop));
+    // Prefix sum of squared reference samples for O(N) window-energy search.
+    const cs = new Float64Array(ref.length + 1);
+    for (let i = 0; i < ref.length; i++) {
+      const v = ref[i];
+      cs[i + 1] = cs[i] + v * v;
+    }
+    let bestE = -1.0;
+    for (let p = 0; p < nPos; p++) {
+      const s = p * hop;
+      const e = cs[s + win] - cs[s];
+      if (e > bestE) {
+        bestE = e;
+        start = s;
+      }
     }
   }
-  const start = bestPos * hop;
   const minWin = Math.floor(sr / 10);
   let bestLag = coarseLag;
   let bestR = 0.0;
@@ -1144,6 +1169,103 @@ function applyOffset(audio, lag) {
   return audio;
 }
 
+function median(values) {
+  return Float64Array.from(values).sort()[values.length >> 1];
+}
+
+/** Median of the slopes between every two points: a few wrong lags do not move it. */
+function medianSlope(points) {
+  const slopes = [];
+  for (let i = 0; i < points.length; i++) {
+    for (let j = i + 1; j < points.length; j++) {
+      slopes.push((points[j].lag - points[i].lag) / (points[j].at - points[i].at));
+    }
+  }
+  return median(slopes);
+}
+
+/**
+ * Lag of x behind ref measured in blocks through the whole recording: [{ at, lag }] in samples,
+ * for the blocks where both microphones clearly hear the same sound.
+ */
+function blockLags(ref, x, lag0, sr, minZ, ctx) {
+  const q = Math.max(1, Math.round(sr / AL_BLOCK_SR));
+  const block = Math.round(AL_BLOCK_S * sr);
+  const span = ref.length - block;
+  const count = Math.min(AL_MAX_BLOCKS, Math.floor((2 * span) / block) + 1);
+  const points = [];
+  for (let i = 0; i < count; i++) {
+    checkAbort(ctx);
+    const start = count > 1 ? Math.round((i * span) / (count - 1)) : 0;
+    const xStart = start + lag0;
+    if (xStart < 0 || xStart + block > x.length) continue;
+    const { lag, z } = gccPhat(
+      decimate(ref.subarray(start, start + block), q),
+      decimate(x.subarray(xStart, xStart + block), q),
+      AL_BLOCK_SMEARS,
+    );
+    if (z >= minZ) points.push({ at: start + block / 2, lag: lag0 + lag * q });
+  }
+  return points;
+}
+
+/**
+ * Clock drift as the growth of the lag per sample, or 0 when it cannot be told from the scatter
+ * of the lags: who is talking moves the peak by the few milliseconds that sound takes from one
+ * microphone to the other.
+ */
+function measureDrift(points, sr) {
+  if (points.length < AL_MIN_DRIFT_BLOCKS) return 0;
+  const slope = medianSlope(points);
+  const total = Math.abs(slope) * (points[points.length - 1].at - points[0].at);
+  const mid = median(points.map((p) => p.lag - slope * p.at));
+  const scatter = 1.4826 * median(points.map((p) => Math.abs(p.lag - slope * p.at - mid)));
+  // A real drift is at least four times its own uncertainty, and the same in both halves.
+  if (total < AL_MIN_DRIFT_S * sr || total < 4 * scatter * Math.sqrt(12 / points.length)) return 0;
+  if (Math.abs(slope) > AL_MAX_DRIFT_PPM * 1e-6) return 0;
+  const half = points.length >> 1;
+  for (const part of [points.slice(0, half), points.slice(half)]) {
+    if (Math.abs(medianSlope(part) - slope) > 0.5 * Math.abs(slope)) return 0;
+  }
+  return slope;
+}
+
+const AL_WARP_HALF = 16;
+const AL_WARP_PHASES = 1024;
+
+/** Plays audio at `ratio` times its speed. For ratios next to 1: nothing is filtered against aliasing. */
+function warpClock(audio, ratio) {
+  const taps = 2 * AL_WARP_HALF;
+  const table = new Float32Array((AL_WARP_PHASES + 1) * taps);
+  for (let p = 0; p <= AL_WARP_PHASES; p++) {
+    let sum = 0.0;
+    for (let j = 0; j < taps; j++) {
+      const d = j - AL_WARP_HALF + 1 - p / AL_WARP_PHASES;
+      const w = 0.5 + 0.5 * Math.cos((Math.PI * d) / AL_WARP_HALF);
+      const c = Math.abs(d) < 1e-9 ? 1.0 : (w * Math.sin(Math.PI * d)) / (Math.PI * d);
+      table[p * taps + j] = c;
+      sum += c;
+    }
+    for (let j = 0; j < taps; j++) table[p * taps + j] /= sum;
+  }
+  const n = audio.length;
+  const out = new Float32Array(Math.floor((n - 1) / ratio) + 1);
+  for (let i = 0; i < out.length; i++) {
+    const pos = i * ratio;
+    const base = Math.floor(pos);
+    const c = Math.round((pos - base) * AL_WARP_PHASES) * taps;
+    const lo = base - AL_WARP_HALF + 1;
+    let acc = 0.0;
+    if (lo >= 0 && lo + taps <= n) {
+      for (let j = 0; j < taps; j++) acc += audio[lo + j] * table[c + j];
+    } else {
+      for (let j = Math.max(0, -lo); j < taps && lo + j < n; j++) acc += audio[lo + j] * table[c + j];
+    }
+    out[i] = acc;
+  }
+  return out;
+}
+
 export function alignSession(session, cfg, ctx = {}) {
   const c = normalizeConfig(cfg);
   const tracks = session.tracks || [];
@@ -1158,14 +1280,11 @@ export function alignSession(session, cfg, ctx = {}) {
 
   const sr = session.sr || c.sr;
   const q = Math.max(1, Math.round(sr / AL_COARSE_SR));
-  const coarseSr = Math.max(1, Math.round(sr / q));
   const windowSamples = Math.floor(c.alignWindowS * sr);
 
   const ref = tracks[0];
   const refWin = ref.audio.subarray(0, Math.min(windowSamples, ref.audio.length));
-  const refCoarse = q > 1 ? resampleAudio(refWin, sr, coarseSr) : refWin;
-  // Use actual ratio in case resampling rounds length by 1 sample.
-  const coarseScale = refCoarse.length > 0 ? refWin.length / refCoarse.length : q;
+  const refCoarse = decimate(refWin, q);
 
   const newTracks = [ref];
   const offsets = [];
@@ -1175,28 +1294,38 @@ export function alignSession(session, cfg, ctx = {}) {
     checkAbort(ctx);
     const tr = tracks[t];
     const xWin = tr.audio.subarray(0, Math.min(windowSamples, tr.audio.length));
-    const xCoarse = q > 1 ? resampleAudio(xWin, sr, coarseSr) : xWin;
-    const { lag: coarseLag, z } = gccPhat(refCoarse, xCoarse);
+    const { lag: coarseLag, z } = gccPhat(refCoarse, decimate(xWin, q), AL_SMEARS);
 
     if (z < c.alignMinConfidence) {
       logs.push(`${tr.name}: no confident offset (z=${z.toFixed(1)})`);
-      offsets.push({ name: tr.name, lagSamples: 0, offsetMs: 0, z, r: 0, flipped: false, applied: false });
+      offsets.push({ name: tr.name, lagSamples: 0, offsetMs: 0, driftPpm: 0, z, r: 0, flipped: false, applied: false });
       newTracks.push(tr);
       continue;
     }
 
-    const estLag = Math.round(coarseLag * coarseScale);
-    const { lag, r } = refineLag(refWin, tr.audio, estLag, sr, 2 * q + 8);
+    const lag0 = Math.round(coarseLag * q);
+    const points = blockLags(ref.audio, tr.audio, lag0, sr, c.alignMinConfidence, ctx);
+    const drift = measureDrift(points, sr);
+    // ref[n] is x[n + lag(n)], and lag grows by `drift` a sample.
+    const audio = drift !== 0 ? warpClock(tr.audio, 1 + drift) : tr.audio;
+    // Who is talking moves the lag by a few milliseconds. The block in the middle of them is
+    // one that was measured, and the correlation is read where it was measured.
+    const steady = (p) => p.lag - drift * p.at;
+    const typical = points.sort((a, b) => steady(a) - steady(b))[points.length >> 1];
+    const { lag, r } = typical
+      ? refineLag(ref.audio, audio, Math.round(steady(typical) / (1 + drift)), sr, 2 * q + 8, typical.at)
+      : refineLag(refWin, audio, lag0, sr, 2 * q + 8);
+    const agreeing = points.filter((p) => Math.abs(steady(p) - steady(typical)) < 0.01 * sr).length;
     // Two people taking turns share little sound, so r stays low even at the right offset;
-    // an overwhelming peak needs no second opinion.
-    if (Math.abs(r) < 0.08 && z < 3 * c.alignMinConfidence) {
+    // an overwhelming peak, or three blocks that agree, need no second opinion.
+    if (Math.abs(r) < 0.08 && z < 3 * c.alignMinConfidence && agreeing < 3) {
       logs.push(`${tr.name}: peak z=${z.toFixed(1)} unconfirmed (r=${r >= 0 ? '+' : ''}${r.toFixed(2)})`);
-      offsets.push({ name: tr.name, lagSamples: 0, offsetMs: 0, z, r, flipped: false, applied: false });
+      offsets.push({ name: tr.name, lagSamples: 0, offsetMs: 0, driftPpm: 0, z, r, flipped: false, applied: false });
       newTracks.push(tr);
       continue;
     }
 
-    let shifted = applyOffset(tr.audio, lag);
+    let shifted = applyOffset(audio, lag);
     let flipped = false;
     if (r < -0.05) {
       const neg = new Float32Array(shifted.length);
@@ -1205,8 +1334,9 @@ export function alignSession(session, cfg, ctx = {}) {
       flipped = true;
     }
     const offsetMs = (1000.0 * lag) / sr;
-    logs.push(`${tr.name}: ${offsetMs >= 0 ? '+' : ''}${offsetMs.toFixed(1)} ms (z=${z.toFixed(1)}, r=${r >= 0 ? '+' : ''}${r.toFixed(2)})${flipped ? ' [polarity flipped]' : ''}`);
-    offsets.push({ name: tr.name, lagSamples: lag, offsetMs, z, r, flipped, applied: true });
+    const driftPpm = drift * 1e6;
+    logs.push(`${tr.name}: ${offsetMs >= 0 ? '+' : ''}${offsetMs.toFixed(1)} ms${drift !== 0 ? `, clock ${driftPpm >= 0 ? '+' : ''}${driftPpm.toFixed(0)} ppm` : ''} (z=${z.toFixed(1)}, r=${r >= 0 ? '+' : ''}${r.toFixed(2)})${flipped ? ' [polarity flipped]' : ''}`);
+    offsets.push({ name: tr.name, lagSamples: lag, offsetMs, driftPpm, z, r, flipped, applied: true });
     newTracks.push({ name: tr.name, audio: shifted });
   }
 
