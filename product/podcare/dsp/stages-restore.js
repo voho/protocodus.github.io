@@ -90,6 +90,8 @@ function maxAbs(audio) {
 }
 
 /** Levinson-Durbin forward LPC coefficients: x[n] ~= sum_{k=0}^{order-1} a[k] * x[n-1-k]. */
+const AR_ITERATIONS = 3;
+
 function lpcCoeffs(x, order, regRel = 0.0) {
   const n = x.length;
   const a = new Float64Array(order);
@@ -142,7 +144,6 @@ const DO_FILL_SR = 16000;
 const DO_FILL_CONTEXT_S = 0.1;
 const DO_FILL_MARGIN = 3;
 const DO_AR_ORDER = 256;
-const DO_AR_ITERATIONS = 3;
 const DO_MAX_FILL_PER_MIN_S = 1.2;
 const DO_HOLE_FLOOR_MARGIN_DB = 6.0;
 const DO_HOLE_ABS_DBFS = -60.0;
@@ -237,18 +238,25 @@ function findDropouts(audio, sr, maxGapS) {
 }
 
 /**
- * Least-squares autoregressive interpolation (Janssen, Veldhuis and Vries 1986): the samples of
- * s[g0..g1) that make the whole segment best fit one AR model, re-estimated from each result.
+ * Least-squares autoregressive interpolation (Janssen, Veldhuis and Vries 1986): the samples
+ * s[idx[...]] that make the whole segment best fit one AR model, re-estimated from each result.
+ * Without `side` the samples are unknown. With it they are clipped peaks: they start from their
+ * present value and may only move outward from it (up for side > 0, down for side < 0).
  */
-function arInterpolate(s, g0, g1, order) {
-  const n = g1 - g0;
+function arInterpolate(s, idx, order, side = null) {
+  const m = idx.length;
+  const bw = Math.min(order, m - 1);
+  const w = bw + 1;
   const a = new Float64Array(order + 1);
-  const b = new Float64Array(order + 2);
-  const rhs = new Float64Array(n);
-  const x = new Float64Array(n);
-  const y = new Float64Array(n);
-  s.fill(0.0, g0, g1);
-  for (let iter = 0; iter < DO_AR_ITERATIONS; iter++) {
+  const b = new Float64Array(order + 1);
+  const chol = new Float64Array(m * w);
+  const x = new Float64Array(m);
+  const bound = new Float64Array(m);
+  for (let u = 0; u < m; u++) {
+    bound[u] = s[idx[u]];
+    if (!side) s[idx[u]] = 0.0;
+  }
+  for (let iter = 0; iter < AR_ITERATIONS; iter++) {
     const coeffs = lpcCoeffs(s, order, 1e-5);
     a[0] = 1.0;
     for (let k = 0; k < order; k++) a[k + 1] = -coeffs[k];
@@ -257,42 +265,54 @@ function arInterpolate(s, g0, g1, order) {
       for (let k = 0; k + l <= order; k++) acc += a[k] * a[k + l];
       b[l] = acc;
     }
-    for (let i = 0; i < n; i++) {
+    for (let u = 0; u < m; u++) s[idx[u]] = 0.0;
+    for (let u = 0; u < m; u++) {
       let acc = 0.0;
-      const t = g0 + i;
-      for (let l = i + 1; l <= order && t - l >= 0; l++) acc -= b[l] * s[t - l];
-      for (let l = n - i; l <= order && t + l < s.length; l++) acc -= b[l] * s[t + l];
-      rhs[i] = acc;
-    }
-    // Levinson recursion for the symmetric Toeplitz system b[|i-j|] x = rhs (Golub and Van Loan 4.7.2).
-    const b0 = b[0] * (1.0 + 1e-9);
-    let alpha = -b[1] / b0;
-    let beta = 1.0;
-    y[0] = alpha;
-    x[0] = rhs[0] / b0;
-    for (let k = 1; k < n; k++) {
-      beta *= 1.0 - alpha * alpha;
-      const lMax = Math.min(k, order);
-      let mu = rhs[k];
-      for (let l = 1; l <= lMax; l++) mu -= b[l] * x[k - l];
-      mu /= b0 * beta;
-      for (let m = 0; m < k; m++) x[m] += mu * y[k - 1 - m];
-      x[k] = mu;
-      if (k === n - 1) break;
-      alpha = k < order ? b[k + 1] : 0.0;
-      for (let l = 1; l <= lMax; l++) alpha += b[l] * y[k - l];
-      alpha /= -b0 * beta;
-      for (let m = 0, h = k >> 1; m < h; m++) {
-        const u = y[m];
-        const v = y[k - 1 - m];
-        y[m] = u + alpha * v;
-        y[k - 1 - m] = v + alpha * u;
+      const t = idx[u];
+      const lMax = Math.min(order, Math.max(t, s.length - 1 - t));
+      for (let l = 1; l <= lMax; l++) {
+        acc -= b[l] * ((t - l >= 0 ? s[t - l] : 0.0) + (t + l < s.length ? s[t + l] : 0.0));
       }
-      if (k & 1) y[k >> 1] *= 1.0 + alpha;
-      y[k] = alpha;
+      x[u] = acc;
     }
-    s.set(x, g0);
+    // Banded Cholesky of the matrix b[|idx[u] - idx[v]|]; row u keeps columns u-bw..u.
+    for (let u = 0; u < m; u++) {
+      const row = u * w;
+      const kLo = Math.max(0, u - bw);
+      for (let v = kLo; v <= u; v++) {
+        const d = idx[u] - idx[v];
+        let acc = d <= order ? b[d] : 0.0;
+        const rowV = v * w;
+        for (let k = Math.max(kLo, v - bw); k < v; k++) {
+          acc -= chol[row + k - u + bw] * chol[rowV + k - v + bw];
+        }
+        chol[row + v - u + bw] = v < u ? acc / chol[rowV + bw] : Math.sqrt(Math.max(acc, 1e-9 * b[0]));
+      }
+    }
+    for (let u = 0; u < m; u++) {
+      const row = u * w;
+      let acc = x[u];
+      for (let k = Math.max(0, u - bw); k < u; k++) acc -= chol[row + k - u + bw] * x[k];
+      x[u] = acc / chol[row + bw];
+    }
+    for (let u = m - 1; u >= 0; u--) {
+      let acc = x[u];
+      const kHi = Math.min(m - 1, u + bw);
+      for (let k = u + 1; k <= kHi; k++) acc -= chol[k * w + u - k + bw] * x[k];
+      x[u] = acc / chol[u * w + bw];
+    }
+    for (let u = 0; u < m; u++) {
+      let v = x[u];
+      if (side && (side[u] > 0 ? v < bound[u] : v > bound[u])) v = bound[u];
+      s[idx[u]] = v;
+    }
   }
+}
+
+function indexRange(from, to) {
+  const idx = new Int32Array(to - from);
+  for (let i = 0; i < idx.length; i++) idx[i] = from + i;
+  return idx;
 }
 
 /** Fills audio[start..end) from both sides, at a reduced rate so the model can span a pitch period. */
@@ -308,7 +328,7 @@ function fillGap(audio, sr, start, end) {
   const g1 = Math.min(low.length, Math.ceil((end - lo) / dec) + DO_FILL_MARGIN);
   const order = Math.min(DO_AR_ORDER, (low.length - (g1 - g0)) >> 2);
   if (order < 2) return;
-  arInterpolate(low, g0, g1, order);
+  arInterpolate(low, indexRange(g0, g1), order);
   const fill = dec > 1 ? resampleAudio(Float32Array.from(low), sr / dec, sr) : low;
   for (let i = start; i < end; i++) audio[i] = fill[i - lo];
 }
@@ -372,16 +392,19 @@ export function restoreDropoutsTrack(track, cfg, ctx = {}) {
 // ---------------------------------------------------------------------------
 
 const CLICK_OVER_PITCH = 4;
+const CLICK_OVER_NEIGHBOURS = 3;
+const CLICK_MAX_S = 0.000125;
+const CLICK_NEIGHBOUR_S = 0.002;
 
 /**
- * Selective method=save impulse declicker using local AR prediction error
+ * Selective impulse declicker using local AR prediction error
  * (order 16, 2048-sample windows with 1024-sample inner hop).
  *
  * Uses a clean-history substitution during detection to eliminate AR ringing
- * tails, MAD scale estimation for Gaussian-noise invariance (threshold >= 6
- * stays bit-transparent on clean sine, noise, and speech), and a max burst
- * duration cap (2 ms) so speech onsets are never flagged as clicks.
- * Only flagged click intervals are replaced via two-sided AR interpolation.
+ * tails and MAD scale estimation for Gaussian-noise invariance. A click is a
+ * few samples that stand clear of everything within 2 ms: the burst of a
+ * consonant is longer and sits in its own noise, and must stay.
+ * Only flagged click intervals are replaced, by AR interpolation.
  */
 function selectiveDeclick(audio, sr, threshold, ctx = {}) {
   const n = audio.length;
@@ -391,12 +414,15 @@ function selectiveDeclick(audio, sr, threshold, ctx = {}) {
   const pad = (win - hop) >> 1; // 512 samples context on each side
   if (n < win) return { audio, count: 0, samples: 0 };
 
-  const maxBurst = Math.max(8, Math.round(0.002 * sr));
+  const maxBurst = Math.max(2, Math.round(CLICK_MAX_S * sr));
+  const neighbours = Math.round(CLICK_NEIGHBOUR_S * sr);
   const mergeGap = 2;
   const flagged = [];
   const wBuf = new Float64Array(win);
   const absRes = new Float64Array(win);
   const cleanHist = new Float64Array(win);
+  const errs = new Float64Array(win);
+  const inClick = new Uint8Array(win);
 
   for (let start = 0; start < n; start += hop) {
     if (((start / hop) & 15) === 0) checkAbort(ctx);
@@ -435,21 +461,28 @@ function selectiveDeclick(audio, sr, threshold, ctx = {}) {
     const limit = Math.max(threshold * sigma, CLICK_OVER_PITCH * madSub[Math.floor(0.99 * (resCount - 1))]);
 
     // Clean-buffer forward scan so an impulse doesn't ring into subsequent samples.
-    // Scan past evalEnd up to evalEnd + maxBurst so bursts spanning the hop edge are
-    // measured at true length rather than truncated.
+    // Scan past evalEnd so runs spanning the hop edge are measured at true length
+    // and have their neighbourhood.
     const evalStart = Math.max(order, start - wStart);
     const evalEnd = Math.min(wLen, start + hop - wStart);
-    const scanEnd = Math.min(wLen, evalEnd + maxBurst + 1);
+    const scanEnd = Math.min(wLen, evalEnd + maxBurst + 1 + neighbours);
     let inRun = false;
     let runStart = 0;
     let consecClean = 0;
     const runs = [];
+    inClick.fill(0);
+    const closeRun = (runEnd) => {
+      if (runEnd - runStart > maxBurst) return;
+      runs.push([runStart, runEnd]);
+      inClick.fill(1, runStart, runEnd);
+    };
     for (let i = order; i < scanEnd; i++) {
       let pred = 0.0;
       for (let k = 0; k < order; k++) {
         pred += a[k] * cleanHist[i - 1 - k];
       }
       const err = Math.abs(wBuf[i] - pred);
+      errs[i] = err;
       if (err > limit) {
         if (!inRun) {
           inRun = true;
@@ -462,30 +495,31 @@ function selectiveDeclick(audio, sr, threshold, ctx = {}) {
         if (inRun) {
           consecClean++;
           if (consecClean > mergeGap) {
-            const runEnd = i - consecClean + 1;
-            runs.push([runStart, runEnd]);
+            closeRun(i - consecClean + 1);
             inRun = false;
             consecClean = 0;
           }
         }
       }
     }
-    if (inRun) {
-      // Only close a run cleanly if it ended before the window edge.
-      if (scanEnd < wLen) {
-        const runEnd = scanEnd - consecClean;
-        runs.push([runStart, runEnd]);
-      }
-    }
+    // Only close a run cleanly if it ended before the window edge.
+    if (inRun && scanEnd < wLen) closeRun(scanEnd - consecClean);
 
     for (let r = 0; r < runs.length; r++) {
       const [rs, re] = runs[r];
-      const rLen = re - rs;
-      // Reject long runs (likely speech onset/transient) and runs completely outside [evalStart, evalEnd).
-      if (rLen <= 0 || rLen > maxBurst) continue;
       if (rs >= evalEnd || re <= evalStart) continue;
       // Require clean margin on both sides inside the window.
       if (rs < order || re + order > wLen) continue;
+      let peak = 0.0;
+      for (let i = rs; i < re; i++) peak = Math.max(peak, errs[i]);
+      // Other clicks nearby do not count as surroundings: glitches come in groups.
+      let around = 0.0;
+      const lo = Math.max(order, rs - neighbours);
+      const hi = Math.min(scanEnd, re + neighbours);
+      for (let i = lo; i < hi; i++) {
+        if (!inClick[i] && errs[i] > around) around = errs[i];
+      }
+      if (peak < CLICK_OVER_NEIGHBOURS * around) continue;
       flagged.push([wStart + rs, wStart + re]);
     }
   }
@@ -506,109 +540,31 @@ function selectiveDeclick(audio, sr, threshold, ctx = {}) {
 
   const out = new Float32Array(audio);
   let totalRepaired = 0;
-  let count = 0;
   const ctxHalf = 256;
   for (let idx = 0; idx < merged.length; idx++) {
     const [s, e] = merged[idx];
-    const span = e - s;
-    if (span <= 0 || span > maxBurst) continue;
     const cStart = Math.max(0, s - ctxHalf);
-    const cEnd = Math.min(n, e + ctxHalf);
-    const preLen = s - cStart;
-    const postLen = cEnd - e;
-    const haveFwd = preLen >= order * 2;
-    const haveBwd = postLen >= order * 2;
-    if (!haveFwd && !haveBwd) continue;
-
-    // Fit AR model on the pre-context (or post-context if pre is too short).
-    const fitSrc = haveFwd ? out.subarray(cStart, s) : out.subarray(e, cEnd);
-    const fit64 = new Float64Array(fitSrc.length);
-    for (let i = 0; i < fitSrc.length; i++) fit64[i] = fitSrc[i];
-    const a = lpcCoeffs(fit64, order, 1e-8);
-
-    const fwd = new Float64Array(span);
-    const bwd = new Float64Array(span);
-    if (haveFwd) {
-      const fBuf = new Float64Array(order + span);
-      for (let i = 0; i < order; i++) fBuf[i] = out[s - order + i];
-      for (let i = 0; i < span; i++) {
-        let p = 0.0;
-        const base = order + i - 1;
-        for (let k = 0; k < order; k++) p += a[k] * fBuf[base - k];
-        if (!Number.isFinite(p)) p = 0.0;
-        else if (p > 4.0) p = 4.0;
-        else if (p < -4.0) p = -4.0;
-        fBuf[order + i] = p;
-        fwd[i] = p;
-      }
-    }
-    if (haveBwd) {
-      const bBuf = new Float64Array(order + span);
-      for (let i = 0; i < order; i++) bBuf[i] = out[e + order - 1 - i];
-      for (let i = 0; i < span; i++) {
-        let p = 0.0;
-        const base = order + i - 1;
-        for (let k = 0; k < order; k++) p += a[k] * bBuf[base - k];
-        if (!Number.isFinite(p)) p = 0.0;
-        else if (p > 4.0) p = 4.0;
-        else if (p < -4.0) p = -4.0;
-        bBuf[order + i] = p;
-        bwd[span - 1 - i] = p;
-      }
-    }
-    for (let i = 0; i < span; i++) {
-      const t = span > 1 ? ((i + 1) / (span + 1)) * (Math.PI * 0.5) : Math.PI * 0.25;
-      const ct = Math.cos(t);
-      const st = Math.sin(t);
-      const wF = haveFwd ? ct * ct : 0.0;
-      const wB = haveBwd ? st * st : 0.0;
-      out[s + i] = (fwd[i] * wF + bwd[i] * wB) / Math.max(wF + wB, 1e-9);
-    }
-    count++;
-    totalRepaired += span;
+    const seg = Float64Array.from(out.subarray(cStart, Math.min(n, e + ctxHalf)));
+    arInterpolate(seg, indexRange(s - cStart, e - cStart), 2 * order);
+    for (let i = s; i < e; i++) out[i] = seg[i - cStart];
+    totalRepaired += e - s;
   }
 
-  return count > 0 ? { audio: out, count, samples: totalRepaired } : { audio, count: 0, samples: 0 };
+  return { audio: out, count: merged.length, samples: totalRepaired };
 }
 
-/**
- * Evaluate cubic Hermite curve spanning (s-1, y0) -> (e, y1) with endpoint slopes m0, m1.
- */
-function evalHermite(audio, s, e) {
-  const n = audio.length;
-  const y0 = audio[s - 1];
-  const y1 = audio[e];
-  const span = e - (s - 1);
-  // 3-point one-sided quadratic derivative estimates where available.
-  const m0 = (s >= 3)
-    ? 0.5 * (3.0 * audio[s - 1] - 4.0 * audio[s - 2] + audio[s - 3])
-    : (s >= 2 ? audio[s - 1] - audio[s - 2] : 0.0);
-  const m1 = (e + 2 < n)
-    ? 0.5 * (-3.0 * audio[e] + 4.0 * audio[e + 1] - audio[e + 2])
-    : (e + 1 < n ? audio[e + 1] - audio[e] : 0.0);
-  const t0 = m0 * span;
-  const t1 = m1 * span;
-  const len = e - s;
-  const vals = new Float64Array(len);
-  for (let i = 0; i < len; i++) {
-    const u = (i + 1) / span;
-    const u2 = u * u;
-    const u3 = u2 * u;
-    const h00 = 2.0 * u3 - 3.0 * u2 + 1.0;
-    const h10 = u3 - 2.0 * u2 + u;
-    const h01 = -2.0 * u3 + 3.0 * u2;
-    const h11 = u3 - u2;
-    vals[i] = h00 * y0 + h10 * t0 + h01 * y1 + h11 * t1;
-  }
-  return vals;
-}
+const DECLIP_ORDER = 64;
+const DECLIP_BLOCK = 1024;
+const DECLIP_CONTEXT = 512;
 
 /**
- * Selective method=save flat-top declipper.
- * Detects flat runs at local extrema whose Hermite overshoot exceeds the
- * strength-scaled threshold (14..6 mapped to 2.1%..0.9% of peak), staying
- * bit-transparent on clean sine (including low-frequency or half-sample shifted),
- * clean noise, and clean speech.
+ * Selective flat-top declipper.
+ * Detects flat runs at local extrema that the slopes on both sides would
+ * overshoot by more than the strength-scaled threshold (14..6 mapped to
+ * 2.1%..0.9% of peak), staying bit-transparent on clean sine (including
+ * low-frequency or half-sample shifted), clean noise, and clean speech.
+ * The runs are rebuilt together, block by block, as the peaks that best fit
+ * the AR model of the sound around them and lie beyond the flat top.
  */
 function selectiveDeclip(audio, sr, threshold, ctx = {}) {
   const n = audio.length;
@@ -623,7 +579,8 @@ function selectiveDeclip(audio, sr, threshold, ctx = {}) {
   const levelFloor = 0.5 * peak;
 
   const clips = [];
-  let i = 1;
+  let samples = 0;
+  let i = 2;
   while (i < n - 2) {
     if ((i & 0xffff) === 0) checkAbort(ctx);
     const v = audio[i];
@@ -637,33 +594,22 @@ function selectiveDeclip(audio, sr, threshold, ctx = {}) {
     }
     // Expand flat plateau.
     let j = i + 1;
-    while (j < n - 1 && Math.abs(audio[j] - v) <= clipEps) {
+    while (j < n - 2 && Math.abs(audio[j] - v) <= clipEps) {
       j++;
     }
     const runLen = j - i;
-    const isPos = v > 0;
+    const side = v > 0 ? 1 : -1;
     const nearFull = Math.abs(v) >= 0.999;
     // Require >= 3 consecutive identical/flat samples, or >= 2 at full-scale ceiling.
-    if ((runLen >= 3 || (nearFull && runLen >= 2)) && runLen <= maxRun && i >= 2 && j < n - 1) {
-      const isExtremum = isPos
-        ? (audio[i - 1] < v - clipEps && audio[j] < v - clipEps)
-        : (audio[i - 1] > v + clipEps && audio[j] > v + clipEps);
-      if (isExtremum) {
-        const pred = evalHermite(audio, i, j);
-        let maxOv = 0.0;
-        let finiteOk = true;
-        for (let k = 0; k < runLen; k++) {
-          const pv = pred[k];
-          if (!Number.isFinite(pv)) {
-            finiteOk = false;
-            break;
-          }
-          const ov = isPos ? (pv - audio[i + k]) : (audio[i + k] - pv);
-          if (ov > maxOv) maxOv = ov;
-        }
-        if (finiteOk && maxOv / peak >= minOvFrac) {
-          clips.push({ s: i, e: j, isPos, pred });
-        }
+    if ((runLen >= 3 || (nearFull && runLen >= 2)) && runLen <= maxRun) {
+      const rise = side * (audio[i - 1] - audio[i - 2]);
+      const fall = side * (audio[j] - audio[j + 1]);
+      const isExtremum = side * (v - audio[i - 1]) > clipEps && side * (v - audio[j]) > clipEps;
+      // A parabola through the slopes on both sides tops the plateau by this much.
+      const overshoot = (Math.max(rise, 0.0) + Math.max(fall, 0.0)) * (runLen + 1) / 8.0;
+      if (isExtremum && overshoot / peak >= minOvFrac) {
+        clips.push([i, j, side]);
+        samples += runLen;
       }
     }
     i = j;
@@ -672,23 +618,28 @@ function selectiveDeclip(audio, sr, threshold, ctx = {}) {
   if (clips.length === 0) return { audio, count: 0, samples: 0 };
 
   const out = new Float32Array(audio);
-  let samples = 0;
-  for (let cIdx = 0; cIdx < clips.length; cIdx++) {
-    const { s, e, isPos, pred } = clips[cIdx];
-    const cap = Math.max(2.0 * peak, 2.5);
-    for (let k = 0; k < e - s; k++) {
-      let val = pred[k];
-      // Guard: keep reconstructed sample in the clipped direction beyond the flat top.
-      if (isPos) {
-        if (val < audio[s + k]) val = audio[s + k];
-        if (val > cap) val = cap;
-      } else {
-        if (val > audio[s + k]) val = audio[s + k];
-        if (val < -cap) val = -cap;
+  let r = 0;
+  while (r < clips.length) {
+    checkAbort(ctx);
+    // The runs that start within one block are final after this pass; those in the
+    // context after it are solved along, so they do not pull the fit down, and again later.
+    const first = clips[r][0];
+    let next = r + 1;
+    while (next < clips.length && clips[next][0] < first + DECLIP_BLOCK) next++;
+    const lo = Math.max(0, first - DECLIP_CONTEXT);
+    const hi = Math.min(n, clips[next - 1][1] + DECLIP_CONTEXT);
+    const seg = Float64Array.from(out.subarray(lo, hi));
+    const idx = [];
+    const side = [];
+    for (let q = r; q < clips.length && clips[q][0] < hi; q++) {
+      for (let k = clips[q][0]; k < Math.min(clips[q][1], hi); k++) {
+        idx.push(k - lo);
+        side.push(clips[q][2]);
       }
-      out[s + k] = val;
     }
-    samples += e - s;
+    arInterpolate(seg, idx, DECLIP_ORDER, side);
+    for (let u = 0; u < idx.length; u++) out[lo + idx[u]] = seg[idx[u]];
+    r = next;
   }
   return { audio: out, count: clips.length, samples };
 }

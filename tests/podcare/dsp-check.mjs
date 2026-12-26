@@ -775,6 +775,36 @@ check('restore: repair fixes clicks/clipping, bit-transparent on clean, HPF kill
     }
   }
   assert.ok(clipMoved, 'repair did not reconstruct clipped sine peaks');
+  const trueSine = sine(SR, 300, 1.35);
+  let clipErr = 0;
+  for (let i = 1000; i < clipped.length - 1000; i++) clipErr = Math.max(clipErr, Math.abs(clipOut.audio[i] - trueSine[i]));
+  assert.ok(clipErr < 0.05, `rebuilt sine peaks are off by ${clipErr.toFixed(3)}`);
+
+  // Speech cut off at a third of its peak comes back close to the original
+  const voice = new Float32Array(SR);
+  for (let h = 1; h <= 30; h++) {
+    const f = 140 * h;
+    const g = 0.3 / h + 1 / (1 + ((f - 700) / 150) ** 2) + 0.5 / (1 + ((f - 1200) / 200) ** 2);
+    for (let i = 0; i < voice.length; i++) voice[i] += 0.1 * g * Math.sin((2 * Math.PI * f * i) / SR + h * h);
+  }
+  for (let i = 0; i < voice.length; i++) voice[i] += 0.002 * gauss(rng);
+  let voicePeak = 0;
+  for (let i = 0; i < voice.length; i++) voicePeak = Math.max(voicePeak, Math.abs(voice[i]));
+  const cut = voice.map((v) => Math.max(-voicePeak / 3, Math.min(voicePeak / 3, v)));
+  const rebuilt = restore.repairTrack({ name: 'cut', audio: cut }, cfgNoHpf).audio;
+  let errCut = 0;
+  let errRebuilt = 0;
+  for (let i = 1000; i < voice.length - 1000; i++) {
+    errCut += (cut[i] - voice[i]) ** 2;
+    errRebuilt += (rebuilt[i] - voice[i]) ** 2;
+  }
+  assert.ok(dbRatio(errRebuilt, errCut) < -10, `declip gained only ${(-dbRatio(errRebuilt, errCut)).toFixed(1)} dB`);
+
+  // The burst of a consonant is not a click
+  const burst = new Float32Array(clean);
+  for (let i = 0; i < 480; i++) burst[30000 + i] += 0.3 * gauss(rng) * Math.exp(-i / 120);
+  const burstOut = restore.repairTrack({ name: 'burst', audio: burst }, cfgNoHpf);
+  assert.equal(burstOut.metrics.clicksRepaired, 0, 'repair took a noise burst for clicks');
 
   // HPF attenuates 30 Hz rumble
   const cfgHpf = core.normalizeConfig({ strength: 0.8, hpfHz: 80, declip: false });
