@@ -175,6 +175,21 @@ async function checkFits(page) {
   check(past < 60, `${Math.round(past)}px do not fit on the screen`);
 }
 
+/** Back and the blue button on this step can be seen without looking for them, wherever the page is scrolled. */
+async function checkWayOn(page, selectors) {
+  for (const end of ['top', 'bottom']) {
+    await page.evaluate(end => window.scrollTo(0, end === 'top' ? 0 : document.body.scrollHeight), end);
+    for (const selector of selectors) {
+      const seen = await page.locator(selector).evaluate(el => {
+        const { left, top, width, height } = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+      });
+      check(seen, `${selector} is out of sight at the ${end} of the page`);
+    }
+  }
+  await page.evaluate(() => window.scrollTo(0, 0));
+}
+
 async function checkLayout(page, name) {
   const report = await collectLayoutReport(page);
   check(report.overflow <= 1, `horizontal overflow ${report.overflow}px: ${report.overflowEls.join(', ')}`);
@@ -290,6 +305,7 @@ try {
   await page.locator('[name="engine"][value="neural"]').check();
   current = 'settings';
   await checkLayout(page, 'desktop-3-settings');
+  await checkWayOn(page, ['#wizard-back', '#wizard-next']);
   await checkFits(page);
   await page.locator('#mode-advanced').click();
   const order = () => page.locator('[data-stage-id]').evaluateAll(rows => rows.map(row => row.dataset.stageId));
@@ -384,6 +400,7 @@ try {
   const denoise = report.stageLogs.find(entry => entry.stageId === 'denoise');
   check(Object.values(denoise.metrics).every(m => m.engine === 'neural' && !m.fallback), `the neural network did not run: ${JSON.stringify(denoise)}`);
   await checkLayout(page, 'desktop-4-result');
+  await checkWayOn(page, ['#wizard-back', '#download-audio']);
   await checkFits(page);
 
   current = 'transcript';
@@ -446,7 +463,9 @@ try {
   check(await page.locator('#stale-result-banner').isHidden(), 'choosing a format does not make the result stale');
 
   current = 'changed settings';
-  await page.locator('#step-tab-2').click();
+  await page.locator('#wizard-back').click();
+  check(await page.locator('#wizard-next').isVisible(), 'the finished version is one step ahead of the cleanup');
+  await page.locator('#wizard-back').click();
   await page.locator('[name="engine"][value="spectral"]').check();
   await page.locator('#step-tab-4').click();
   check(await page.locator('#stale-result-banner').isVisible(), 'changing the noise removal marks the result as stale');
@@ -469,6 +488,7 @@ try {
   await phone.locator('#mode-advanced').click();
   await phone.locator('[data-focus="denoise-open"]').click();
   await checkLayout(phone, 'mobile-3-every-step');
+  await checkWayOn(phone, ['#wizard-back', '#wizard-next']);
   await phone.locator('#mode-simple').click();
   await phone.locator('[name="engine"][value="spectral"]').check();
   await phone.locator('#wizard-next').click();

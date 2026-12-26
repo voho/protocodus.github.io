@@ -1199,9 +1199,17 @@ function renderWizard() {
   $('stale-result-banner').hidden = !stale;
   renderSummary();
 
-  const next = $('wizard-next');
-  next.hidden = step === 4 || busy || !state.tracks.length || (step === 3 && !state.result);
-  next.textContent = `Next: ${STEP_NAMES[step] || ''}`;
+  // The blue button is always the rightmost one: Next, or the step's own when that is the way on.
+  const last = step === 4 || (step === 3 && (!state.result || stale));
+  $('process-btn').className = `btn ${last ? 'btn-go' : 'btn-quiet'}`;
+  const head = $(`wizard-step-${step}`).querySelector('.step-head');
+  const before = last ? head.firstElementChild : head.lastElementChild;
+  // Moving it for nothing would take the keyboard focus away.
+  if (before !== $('step-nav') && before.nextElementSibling !== $('step-nav')) before.after($('step-nav'));
+  $('step-nav').hidden = busy || (step === 1 && !state.tracks.length);
+  $('wizard-back').hidden = step === 1;
+  $('wizard-next').hidden = last || !state.tracks.length;
+  $('wizard-next-name').textContent = STEP_NAMES[step] || '';
 }
 
 function goToStep(step) {
@@ -1412,6 +1420,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 for (let n = 1; n <= 4; n++) $(`step-tab-${n}`).addEventListener('click', () => goToStep(n));
+$('wizard-back').addEventListener('click', () => goToStep(state.step - 1));
 $('wizard-next').addEventListener('click', () => goToStep(state.step + 1));
 $('wizard-start-over').addEventListener('click', startOver);
 window.addEventListener('beforeunload', (e) => {
