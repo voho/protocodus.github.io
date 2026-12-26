@@ -75,7 +75,7 @@ export async function startRace({
   signal.throwIfAborted();
   const events = new AbortController();
   const on = (el, type, fn) => el.addEventListener(type, fn, { signal: events.signal });
-  const map = makeRouteMap($('race-map'), base, 2);
+  const map = makeRouteMap($('race-map'), base, 3);
   const notes = readNotes(route);
   // The choice in the controls dialog is the driving guide in use. It can change during a run.
   const guide = $('guide');

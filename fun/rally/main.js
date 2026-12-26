@@ -704,6 +704,7 @@ function showLoading() {
   $('load-status').textContent = '';
   $('load-tip').textContent = quick ? '' : loadTips[Math.floor(Math.random() * loadTips.length)];
   $('load-progress').value = 0;
+  $('loading').style.setProperty('--loaded', 0);
   $('load-percent').textContent = '0%';
   $('load-phase').textContent = 'Opening stage';
   $('load-retry').hidden = true;
@@ -727,6 +728,8 @@ function start(practice = null) {
     if (signal.aborted) return;
     fraction = Math.max($('load-progress').value, Math.min(1, fraction));
     $('load-progress').value = fraction;
+    // The scanline on the route map moves with the bar.
+    $('loading').style.setProperty('--loaded', fraction);
     const percent = Math.min(100, Math.floor(100 * fraction)) + '%';
     if ($('load-percent').textContent !== percent) $('load-percent').textContent = percent;
     if ($('load-phase').textContent !== phase) $('load-phase').textContent = phase;
