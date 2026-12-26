@@ -1187,34 +1187,48 @@ export function rbjNotch(f0, q, fs) {
   );
 }
 
-function sosfiltInPlace64(sos, buf) {
-  const n = buf.length;
-  for (let s = 0; s < sos.length; s++) {
-    const sec = sos[s];
-    const a0 = sec[3];
-    const b0 = sec[0] / a0;
-    const b1 = sec[1] / a0;
-    const b2 = sec[2] / a0;
-    const a1 = sec[4] / a0;
-    const a2 = sec[5] / a0;
-    let z1 = 0.0;
-    let z2 = 0.0;
-    for (let i = 0; i < n; i++) {
-      const x = buf[i];
-      const y = b0 * x + z1;
-      z1 = b1 * x - a1 * y + z2;
-      z2 = b2 * x - a2 * y;
-      buf[i] = y;
+const SOS_BLOCK = 4096;
+
+/** Filters `src` into `dst`, which may be the same array. In blocks, so that an hour of sound needs no 64-bit copy. */
+function sosfiltInto(sos, src, dst, backwards = false) {
+  const n = src.length;
+  const buf = new Float64Array(SOS_BLOCK);
+  const state = new Float64Array(2 * sos.length);
+  for (let start = 0; start < n; start += SOS_BLOCK) {
+    const m = Math.min(SOS_BLOCK, n - start);
+    const first = backwards ? n - 1 - start : start;
+    const step = backwards ? -1 : 1;
+    for (let i = 0; i < m; i++) buf[i] = src[first + step * i];
+    for (let s = 0; s < sos.length; s++) {
+      const sec = sos[s];
+      const a0 = sec[3];
+      const b0 = sec[0] / a0;
+      const b1 = sec[1] / a0;
+      const b2 = sec[2] / a0;
+      const a1 = sec[4] / a0;
+      const a2 = sec[5] / a0;
+      let z1 = state[2 * s];
+      let z2 = state[2 * s + 1];
+      for (let i = 0; i < m; i++) {
+        const x = buf[i];
+        const y = b0 * x + z1;
+        z1 = b1 * x - a1 * y + z2;
+        z2 = b2 * x - a2 * y;
+        buf[i] = y;
+      }
+      state[2 * s] = z1;
+      state[2 * s + 1] = z2;
     }
+    for (let i = 0; i < m; i++) dst[first + step * i] = buf[i];
   }
 }
 
 export function sosfilt(sos, audio) {
   if (!audio || audio.length === 0) return new Float32Array(0);
   if (!sos || sos.length === 0) return audio instanceof Float32Array ? audio.slice() : Float32Array.from(audio);
-  const buf = Float64Array.from(audio);
-  sosfiltInPlace64(sos, buf);
-  return Float32Array.from(buf);
+  const out = new Float32Array(audio.length);
+  sosfiltInto(sos, audio, out);
+  return out;
 }
 
 export function sosfiltfilt(sos, audio) {
@@ -1225,7 +1239,7 @@ export function sosfiltfilt(sos, audio) {
   }
   const padlen = Math.min(3 * (2 * sos.length + 1), n - 1);
   const total = n + 2 * padlen;
-  const buf = new Float64Array(total);
+  const buf = new Float32Array(total);
   const x0 = audio[0];
   const xLast = audio[n - 1];
   for (let k = 0; k < padlen; k++) {
@@ -1237,13 +1251,9 @@ export function sosfiltfilt(sos, audio) {
   for (let k = 0; k < padlen; k++) {
     buf[padlen + n + k] = 2.0 * xLast - audio[n - 2 - k];
   }
-  sosfiltInPlace64(sos, buf);
-  buf.reverse();
-  sosfiltInPlace64(sos, buf);
-  buf.reverse();
-  const out = new Float32Array(n);
-  for (let i = 0; i < n; i++) out[i] = buf[padlen + i];
-  return out;
+  sosfiltInto(sos, buf, buf);
+  sosfiltInto(sos, buf, buf, true);
+  return buf.subarray(padlen, padlen + n);
 }
 
 // ---------------------------------------------------------------------------

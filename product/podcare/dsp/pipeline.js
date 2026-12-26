@@ -194,7 +194,7 @@ export const STAGE_CATALOG = [
   },
   {
     id: 'dethump',
-    name: 'Soften thumps and pops',
+    name: 'Soften thumps',
     shortName: 'De-Thump',
     category: 'Restore',
     level: 'track',
@@ -966,6 +966,16 @@ function previewMix(tracks, sr, scale) {
   return out;
 }
 
+/** What a stage's output depends on, besides the sound that goes into it. */
+function stageKey(stage, cfg) {
+  const own = new Set(stage.params.filter((p) => p.target === 'config').map((p) => p.key));
+  const others = new Set(STAGE_CATALOG.flatMap((s) => s.params.filter((p) => p.target === 'config').map((p) => p.key)));
+  // Which stages run, and in what order, shows in the list of keys itself.
+  for (const key of [...DEFAULT_STAGE_ORDER, 'declip', 'stageOrder', 'stageOverrides', 'outFormat', 'outSr']) others.add(key);
+  const settings = Object.entries(cfg).filter(([key]) => own.has(key) || !others.has(key));
+  return JSON.stringify([stage.id, cfg.stageOverrides[stage.id], stage.id === 'repair' && cfg.declip, stage.id === 'mixdown' && cfg.master, settings]);
+}
+
 /**
  * Run the full local Podcare DSP pipeline on in-memory Float32Array tracks.
  *
@@ -978,17 +988,9 @@ function previewMix(tracks, sr, scale) {
  * @param {function} [opts.onPreview] called with { stageId, audio: Int16Array, sr } for the
  *   untouched mix ('original') and after every stage but mastering, whose sound is the result
  * @param {function} [opts.checkAbort]
+ * @param {function} [opts.runStage] (stage, track, cfg, ctx) runs a stage on one track, by default here;
+ *   all tracks are handed over at once, so that worker.js can clean them side by side
  */
-/** What a stage's output depends on, besides the sound that goes into it. */
-function stageKey(stage, cfg) {
-  const own = new Set(stage.params.filter((p) => p.target === 'config').map((p) => p.key));
-  const others = new Set(STAGE_CATALOG.flatMap((s) => s.params.filter((p) => p.target === 'config').map((p) => p.key)));
-  // Which stages run, and in what order, shows in the list of keys itself.
-  for (const key of [...DEFAULT_STAGE_ORDER, 'declip', 'stageOrder', 'stageOverrides', 'outFormat', 'outSr']) others.add(key);
-  const settings = Object.entries(cfg).filter(([key]) => own.has(key) || !others.has(key));
-  return JSON.stringify([stage.id, cfg.stageOverrides[stage.id], stage.id === 'repair' && cfg.declip, stage.id === 'mixdown' && cfg.master, settings]);
-}
-
 export async function runPipeline({
   tracks,
   intro = null,
@@ -1000,6 +1002,7 @@ export async function runPipeline({
   beforeStage,
   cache,
   checkAbort,
+  runStage = (stage, track, cfg, ctx) => stage.fn(track, cfg, ctx),
 }) {
   if (!Array.isArray(tracks) || tracks.length === 0) {
     throw new Error('At least one input track is required.');
@@ -1036,7 +1039,10 @@ export async function runPipeline({
     seenNames.add(name);
     const raw = toFloat32(t.audio);
     const srcSr = Number.isFinite(t.sr) && t.sr > 0 ? t.sr : cfg.sr;
-    const audio = srcSr === cfg.sr ? raw.slice() : resampleAudio(raw, srcSr, cfg.sr);
+    // A float WAV can hold NaN, and one such sample would spread through every filter.
+    for (let i = 0; i < raw.length; i++) if (!Number.isFinite(raw[i])) raw[i] = 0;
+    // Not copied, for the memory: no stage writes to the sound it is given.
+    const audio = srcSr === cfg.sr ? raw : resampleAudio(raw, srcSr, cfg.sr);
     return { name, audio };
   });
 
@@ -1167,25 +1173,26 @@ export async function runPipeline({
       if (res.log) logParts.push(res.log);
       stageMetrics = res.metrics || null;
     } else {
-      const nextTracks = [];
       const nTracks = session.tracks.length;
-      for (let ti = 0; ti < nTracks; ti++) {
-        checkAbort?.();
-        const tr = session.tracks[ti];
-        const res = await stage.fn(tr, cfg, {
-          onProgress: (p) => emitProgress((ti + Math.max(0, Math.min(1, p))) / nTracks),
-          onStatus: (text) => emitProgress(ti / nTracks, text),
-          checkAbort,
-        });
-        nextTracks.push({ name: tr.name, audio: toFloat32(res.audio) });
-        if (res.log) {
-          logParts.push(nTracks > 1 ? `[${tr.name}] ${res.log}` : res.log);
-        }
+      const progress = new Float64Array(nTracks);
+      const emitTracks = (text) => emitProgress(progress.reduce((sum, p) => sum + p, 0) / nTracks, text);
+      const results = await Promise.all(session.tracks.map((tr, ti) => runStage(stage, tr, cfg, {
+        onProgress: (p) => {
+          progress[ti] = Math.max(0, Math.min(1, p));
+          emitTracks();
+        },
+        onStatus: emitTracks,
+        checkAbort,
+      })));
+      const nextTracks = results.map((res, ti) => {
+        const { name } = session.tracks[ti];
+        if (res.log) logParts.push(nTracks > 1 ? `[${name}] ${res.log}` : res.log);
         if (res.metrics) {
           stageMetrics = stageMetrics || {};
-          stageMetrics[tr.name] = res.metrics;
+          stageMetrics[name] = res.metrics;
         }
-      }
+        return { name, audio: toFloat32(res.audio) };
+      });
       session = { sr: cfg.sr, tracks: nextTracks };
     }
 

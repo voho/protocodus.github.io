@@ -545,7 +545,7 @@ export function applyTruePeakLimiter(audio, sr, ceilingDb, pk = computeTruePeakE
     return new Float32Array(audio);
   }
 
-  const rawG = new Float64Array(n);
+  const rawG = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     rawG[i] = pk[i] > targetCeil ? targetCeil / pk[i] : 1.0;
   }
@@ -554,7 +554,7 @@ export function applyTruePeakLimiter(audio, sr, ceilingDb, pk = computeTruePeakE
   const winLen = lookahead + 1;
 
   // Step 1: Sliding-window minimum over [i, min(n-1, i+lookahead)] using monotonic deque
-  const minG = new Float64Array(n);
+  const minG = new Float32Array(n);
   const deque = new Int32Array(n);
   let head = 0;
   let tail = 0;

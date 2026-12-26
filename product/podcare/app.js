@@ -820,10 +820,11 @@ function renderSummary() {
   const { tracks, config } = state;
   if (!tracks.length) return;
   const length = formatTime(Math.max(...tracks.map((t) => t.audio.length / t.sr)));
+  const soundS = tracks.reduce((sum, t) => sum + t.audio.length / t.sr, 0);
   const files = tracks.length === 1 ? tracks[0].name : `${tracks.length} recordings`;
   const steps = DEFAULT_STAGE_ORDER.filter((id) => isStageOn(id, config)).length;
   const loudness = config.master ? `finished at ${decimal(config.lufs, 0)} LUFS` : 'with the loudness left as it is';
-  $('process-summary').textContent = `${files}, ${length} long. ${steps} steps at ${Math.round(config.strength * 100)}% strength, ${loudness}. You can play each step as soon as it is done.`;
+  $('process-summary').textContent = `${files}, ${length} long. ${steps} steps at ${Math.round(config.strength * 100)}% strength, ${loudness}. You can play each step as soon as it is done.${soundS > 5400 ? ' That is a lot of sound for a browser: close other tabs first, so that it has enough memory.' : ''}`;
 }
 
 function getWorker() {
@@ -946,7 +947,7 @@ function onWorkerMessage(msg) {
     count('podcare_cleanup', { result: 'complete', duration_seconds: Math.round(msg.totalTimeMs / 1000) });
   } else if (msg.type === 'error') {
     finishJob();
-    showError(`The cleanup failed: ${msg.message}`);
+    showError(/alloc|memory/i.test(msg.message) ? 'Your browser ran out of memory. Close other tabs, or clean up the recording in shorter parts.' : `The cleanup failed: ${msg.message}`);
     count('podcare_cleanup', { result: 'error' });
   }
 }
