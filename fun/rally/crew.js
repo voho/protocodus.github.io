@@ -43,23 +43,27 @@ export function racingLine(route, margin = 1.35) {
   return { count, x, z, curvature, lift, grade: road.map((p) => p.grade) };
 }
 
-export function planPace(line, { corner, brake, top }) {
+// `push` scales the grip that the plan counts on at each point of the line.
+export function planPace(line, { corner, brake, top }, push) {
+  const grip = (i) => corner * (push?.[i] ?? 1);
   // Good crews fly, but not so far that they land in the next corner.
-  const daring = 0.75 + corner * 0.045;
+  const daring = (i) => 0.75 + grip(i) * 0.045;
   const speed = Float64Array.from(line.curvature, (k, i) =>
-    Math.min(top, line.lift[i] * daring, Math.sqrt(corner / Math.max(1e-4, Math.abs(k)))));
+    Math.min(top, line.lift[i] * daring(i), Math.sqrt(grip(i) / Math.max(1e-4, Math.abs(k)))));
   // A tyre that corners hard has little left for the brakes or the engine.
-  const spare = (i, v) => Math.sqrt(Math.max(0.03, 1 - ((v * v * Math.abs(line.curvature[i])) / corner) ** 2));
+  const spare = (i, v) => Math.sqrt(Math.max(0.03, 1 - ((v * v * Math.abs(line.curvature[i])) / grip(i)) ** 2));
   for (let i = line.count - 2; i >= 0; i--) {
-    const slowing = Math.max(1, brake * spare(i, speed[i + 1]) + 9.8 * line.grade[i]);
+    const slowing = Math.max(1, brake * (push?.[i] ?? 1) * spare(i, speed[i + 1]) + 9.8 * line.grade[i]);
     speed[i] = Math.min(speed[i], Math.sqrt(speed[i + 1] ** 2 + 2 * slowing * spacing));
   }
-  for (let i = 1; i < line.count; i++)
+  // With a measured `push` the tyres alone limit the way out of a corner.
+  for (let i = 1; !push && i < line.count; i++)
     speed[i] = Math.min(speed[i], Math.sqrt(speed[i - 1] ** 2 + 2 * Math.max(0.8, 0.8 * brake * spare(i, speed[i - 1])) * spacing));
   return speed;
 }
 
-export function crewInput(state, car, line, pace, out) {
+// `bite` is the share of the steering lock at which the crew starts to lift.
+export function crewInput(state, car, line, pace, out, bite = 0.62) {
   const speed = Math.max(0, state.speed), at = state.distance / spacing;
   const pick = (values, i) => {
     i = clamp(i, 0, line.count - 1.001);
@@ -77,7 +81,7 @@ export function crewInput(state, car, line, pace, out) {
   const target = pick(pace, at + (speed * 0.12) / spacing);
   out.steer = clamp(wheel / steeringLimit(speed), -1, 1);
   // Lift when the front runs wide.
-  const wide = clamp((Math.abs(out.steer) - 0.62) / 0.3, 0, 1);
+  const wide = clamp((Math.abs(out.steer) - bite) / 0.3, 0, 1);
   out.throttle = clamp((target - speed) * 0.8 + 0.25, 0, 1) * (1 - wide) * (Math.abs(slide) > 0.3 ? 0.4 : 1);
   out.brake = clamp((speed - target) * 0.42, 0, 1);
   out.handbrake = 0;

@@ -1566,18 +1566,9 @@ kbd {
 .load-route::after {
   content: "";
   position: absolute;
-  inset: 0 auto 0 0;
+  inset: 0 auto 0 calc(100% * var(--loaded, 0));
   width: 1px;
   background: linear-gradient(transparent, rgba(255, 154, 104, 0.6), transparent);
-  animation: scan 9s linear infinite;
-}
-@keyframes scan {
-  from {
-    transform: translateX(0);
-  }
-  to {
-    transform: translateX(min(60vh, 100vw));
-  }
 }
 .load-route canvas {
   display: block;
@@ -2070,7 +2061,7 @@ kbd {
 }
 @media (max-width: 1100px) {
   .key-hints {
-    bottom: 128px;
+    bottom: 146px;
   }
 }
 @media (pointer: coarse), (max-width: 720px) {
@@ -2123,6 +2114,10 @@ kbd {
   display: flex;
   gap: 6px;
   pointer-events: auto;
+}
+/* There is nothing to press while the autopilot drives. */
+[data-guide='autopilot'] .touch-controls {
+  visibility: hidden;
 }
 .race-tools .icon-button {
   background: #17201eed;
@@ -2217,8 +2212,8 @@ kbd {
   background: #1119174d;
   border-color: #ffffff1f;
   text-shadow: 0 1px 3px #0009;
-  width: 340px;
-  padding: 9px 12px 10px;
+  width: 170px;
+  padding: 6px 8px 7px;
   color: #f9f7ec;
 }
 .route-hud canvas {
@@ -2697,7 +2692,7 @@ kbd {
       padding: 6px 11px;
     }
   .route-hud {
-      width: 190px;
+      width: 120px;
       padding: 5px 7px 7px;
     }
   #progress {
@@ -2746,6 +2741,15 @@ kbd {
     }
 }
 @media (pointer: coarse) {
+  /* A thumb cannot hit one small line, so the whole panel answers. */
+  .gauge {
+      position: relative;
+    }
+  .guide-switch::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+    }
   .race-tools .icon-button {
       min-width: 44px;
       min-height: 44px;
@@ -2859,7 +2863,7 @@ kbd {
       bottom: max(62px, calc(env(safe-area-inset-bottom) + 58px));
     }
   .route-hud {
-      width: 206px;
+      width: 120px;
       padding: 2px 7px 4px;
     }
   .route-hud canvas {
@@ -2997,6 +3001,17 @@ kbd {
 }
 
 .boost-row[hidden] { display: none; }
+.guide-switch {
+  width: 100%;
+  padding: 0;
+  text-align: right;
+  pointer-events: auto;
+}
+.boost-row > #guide-name {
+  display: block;
+  color: #e1e5d9;
+}
+[data-guide='autopilot'] #guide-name { color: #ff9e70; }
 .boost-row.damage > span { color: #ffb09a; }
 .boost-row.damage i { background: linear-gradient(90deg, #ffb35c, #ff4d34); transform-origin: left; }
 .car-report {
