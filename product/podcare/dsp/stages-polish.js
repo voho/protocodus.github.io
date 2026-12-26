@@ -48,22 +48,6 @@ function fmtSigned(val, digits = 1) {
   return rounded >= 0 ? `+${fixed}` : fixed;
 }
 
-function linearInterp(x, xp, fp) {
-  const n = xp.length;
-  if (n === 0) return 0;
-  if (x <= xp[0]) return fp[0];
-  if (x >= xp[n - 1]) return fp[n - 1];
-  let lo = 0;
-  let hi = n - 1;
-  while (hi - lo > 1) {
-    const mid = (lo + hi) >> 1;
-    if (xp[mid] <= x) lo = mid;
-    else hi = mid;
-  }
-  const t = (x - xp[lo]) / (xp[hi] - xp[lo]);
-  return fp[lo] + t * (fp[hi] - fp[lo]);
-}
-
 function meanSquareEnergy(audio) {
   if (audio.length === 0) return 0;
   let sum = 0.0;
@@ -83,32 +67,22 @@ function clamp(v, lo, hi) {
 // ---------------------------------------------------------------------------
 
 const TB_GRID = new Float64Array([
-  50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800,
+  100, 125, 160, 200, 250, 315, 400, 500, 630, 800,
   1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000,
-  10000, 12500, 16000,
+  10000, 12500,
 ]);
 
-const TB_TARGET_HZ = new Float64Array([
-  60, 100, 160, 250, 400, 630, 1000, 1600, 2500, 4000, 6300, 10000, 16000,
-]);
+const TB_ANCHOR_LO_HZ = 400.0;
+const TB_ANCHOR_HI_HZ = 1500.0;
 
-const TB_TARGET_DB = new Float64Array([
-  -18, -7, 2, 5, 4, 2, 0, -3, -5, -9, -15, -21, -28,
-]);
-
-const TB_TARGET_LOG_HZ = Float64Array.from(TB_TARGET_HZ, Math.log);
-const TB_GRID_LOG_HZ = Float64Array.from(TB_GRID, Math.log);
-
-const TB_ANCHOR_INDICES = [];
-for (let i = 0; i < TB_GRID.length; i++) {
-  if (TB_GRID[i] >= 400 && TB_GRID[i] <= 1500) TB_ANCHOR_INDICES.push(i);
-}
-
+// Voices differ from each other by more than most recordings are off, so a
+// band is corrected only when its level (dB against 400 to 1500 Hz) leaves
+// the range that natural close-mic voices cover: name, filter, f0, Q, band
+// edges, lowest and highest natural level.
 const TB_BANDS = [
-  ['low', 'lowshelf', 120.0, null, 0.0, 150.0],
-  ['low-mid', 'peak', 300.0, 1.0, 200.0, 450.0],
-  ['presence', 'peak', 3000.0, 0.9, 2200.0, 4500.0],
-  ['air', 'highshelf', 7000.0, null, 6000.0, 24000.0],
+  ['body', 'lowshelf', 250.0, null, 100.0, 320.0, -4.5, 13.5],
+  ['presence', 'peak', 3000.0, 0.9, 2200.0, 4500.0, -20.5, -5.5],
+  ['air', 'highshelf', 7000.0, null, 6000.0, 13000.0, -29.0, -12.5],
 ];
 
 const TB_MAX_BOOST_DB = 3.0;
@@ -117,58 +91,32 @@ const TB_MIN_APPLY_DB = 0.3;
 const TB_MIN_SPEECH_S = 1.0;
 const TB_DEAD_BAND_DB = 35.0;
 
-function tbAnchorMean(arr) {
+function tbBandMean(arr, lo, hi, last) {
   let sum = 0.0;
-  for (let i = 0; i < TB_ANCHOR_INDICES.length; i++) {
-    sum += arr[TB_ANCHOR_INDICES[i]];
+  let count = 0;
+  for (let i = 0; i <= last; i++) {
+    if (TB_GRID[i] >= lo && TB_GRID[i] <= hi) {
+      sum += arr[i];
+      count++;
+    }
   }
-  return sum / TB_ANCHOR_INDICES.length;
-}
-
-function tbTargetOnGrid() {
-  const out = new Float64Array(TB_GRID.length);
-  for (let i = 0; i < TB_GRID.length; i++) {
-    out[i] = linearInterp(TB_GRID_LOG_HZ[i], TB_TARGET_LOG_HZ, TB_TARGET_DB);
-  }
-  return out;
-}
-
-function tbWithinSourceBandwidth(measDb) {
-  const anchorMean = tbAnchorMean(measDb);
-  let lastLive = -1;
-  for (let i = 0; i < TB_GRID.length; i++) {
-    if (measDb[i] - anchorMean > -TB_DEAD_BAND_DB) lastLive = i;
-  }
-  const mask = new Uint8Array(TB_GRID.length);
-  if (lastLive >= 0) {
-    for (let i = 0; i <= lastLive; i++) mask[i] = 1;
-  } else {
-    mask.fill(1);
-  }
-  return mask;
+  return count ? sum / count : null;
 }
 
 function tbTonalCorrection(measDb, fraction) {
-  const tgt = tbTargetOnGrid();
-  const tgtMean = tbAnchorMean(tgt);
-  const measMean = tbAnchorMean(measDb);
-  const dev = new Float64Array(TB_GRID.length);
+  const anchor = tbBandMean(measDb, TB_ANCHOR_LO_HZ, TB_ANCHOR_HI_HZ, TB_GRID.length - 1);
+  // A band above the source's bandwidth (a phone call, a low-rate codec) holds nothing to correct.
+  let lastLive = -1;
   for (let i = 0; i < TB_GRID.length; i++) {
-    dev[i] = (tgt[i] - tgtMean) - (measDb[i] - measMean);
+    if (measDb[i] - anchor > -TB_DEAD_BAND_DB) lastLive = i;
   }
-  const inBand = tbWithinSourceBandwidth(measDb);
   const specs = [];
-  for (const [name, kind, f0, q, lo, hi] of TB_BANDS) {
-    let sum = 0.0;
-    let count = 0;
-    for (let i = 0; i < TB_GRID.length; i++) {
-      if (inBand[i] && TB_GRID[i] >= lo && TB_GRID[i] <= hi) {
-        sum += dev[i];
-        count++;
-      }
-    }
-    if (count === 0) continue;
-    const g = clamp((sum / count) * fraction, -TB_MAX_CUT_DB, TB_MAX_BOOST_DB);
+  for (const [name, kind, f0, q, lo, hi, natLo, natHi] of TB_BANDS) {
+    const mean = tbBandMean(measDb, lo, hi, lastLive);
+    if (mean === null) continue;
+    const level = mean - anchor;
+    const off = level < natLo ? natLo - level : level > natHi ? natHi - level : 0.0;
+    const g = clamp(off * fraction, -TB_MAX_CUT_DB, TB_MAX_BOOST_DB);
     specs.push({ name, kind, f0, q, gainDb: g });
   }
   return specs;
@@ -222,18 +170,16 @@ function tbMeasureLtas(audio, sr, ctx) {
     }
   }
 
-  const denom = Math.max(1, activeIndices.length);
-  const psdDb = new Float64Array(nBins);
-  const freqs = new Float64Array(nBins);
+  // Third-octave band levels: single bins would follow the pitch harmonics.
   const binHz = sr / nperseg;
-  for (let b = 0; b < nBins; b++) {
-    psdDb[b] = 10.0 * Math.log10(powerSum[b] / denom + 1e-20);
-    freqs[b] = b * binHz;
-  }
-
+  const sixth = Math.pow(2.0, 1.0 / 6.0);
   const measDb = new Float64Array(TB_GRID.length);
   for (let i = 0; i < TB_GRID.length; i++) {
-    measDb[i] = linearInterp(TB_GRID[i], freqs, psdDb);
+    const b0 = Math.ceil(TB_GRID[i] / sixth / binHz);
+    const b1 = Math.min(nBins, Math.ceil((TB_GRID[i] * sixth) / binHz));
+    let sum = 0.0;
+    for (let b = b0; b < b1; b++) sum += powerSum[b];
+    measDb[i] = 10.0 * Math.log10(sum / Math.max(1, b1 - b0) + 1e-20);
   }
   return measDb;
 }

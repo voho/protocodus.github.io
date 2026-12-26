@@ -476,7 +476,7 @@ export const STAGE_CATALOG = [
     category: 'Polish',
     level: 'track',
     simpleGroup: 'polish',
-    description: 'Compares the voice with a balanced one and corrects part of the difference.',
+    description: 'Corrects a voice that is far too boomy, thin, dull or sharp. A voice with a normal tone is left as it is.',
     timelineEdit: false,
     reorderable: true,
     defaultEnabled: true,
@@ -495,7 +495,7 @@ export const STAGE_CATALOG = [
       },
     ],
     isEnabled: (c) => c.s > 0 && c.tonebalance,
-    describe: (c) => `Corrects ${Math.round(eqCorrection(c) * 100)}% of the difference`,
+    describe: () => 'Only when the tone is far off',
     fn: tonebalanceTrack,
   },
   {

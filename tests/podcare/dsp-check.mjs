@@ -486,8 +486,8 @@ check('core: strength helpers match config.py exactly', () => {
   approx(core.dfAttenLimDb(c1), 60, 1e-9);
 
   approx(core.eqCorrection(c0), 0, 1e-9);
-  approx(core.eqCorrection(c8), 0.8 / 3, 1e-9);
-  approx(core.eqCorrection(c1), 1 / 3, 1e-9);
+  approx(core.eqCorrection(c8), 0.8, 1e-9);
+  approx(core.eqCorrection(c1), 1, 1e-9);
 
   approx(core.declickCrest(c0), 40, 1e-9);
   approx(core.declickCrest(c1), 8, 1e-9);
@@ -1110,13 +1110,22 @@ check('polish: tonebalance tilts dull/bright speech toward target and skips shor
   assert.equal(tinyOut.audio.length, tiny.length);
   assert.ok(maxAbs(tinyOut.audio) > 0);
 
-  // Dull broadband pink-ish noise (low-heavy) with quiet lead/tail so VAD finds speech
+  // A mildly dark voice-like tilt is within what voices do: left alone.
+  // Two more poles make it dull beyond any voice: brightened.
+  const mild = new Float32Array(n);
   const dull = new Float32Array(n);
   let y = 0;
+  let y2 = 0;
+  let y3 = 0;
   for (let i = Math.round(0.4 * SR); i < Math.round(2.6 * SR); i++) {
     y = 0.96 * y + 0.04 * gauss(rng);
-    dull[i] = y * 1.5;
+    y2 = 0.9 * y2 + 0.1 * y;
+    y3 = 0.9 * y3 + 0.1 * y2;
+    mild[i] = y * 1.5;
+    dull[i] = y3 * 3;
   }
+  const mildOut = polish.tonebalanceTrack({ name: 'mild', audio: mild }, cfg);
+  assert.equal(mildOut.audio, mild, `tonebalance changed a natural tilt: ${mildOut.log}`);
   const dullOut = polish.tonebalanceTrack({ name: 'dull', audio: dull }, cfg);
   assert.ok(allFinite(dullOut.audio));
   const hiBefore = bandEnergy(dull, SR, 2000, 5000) / (bandEnergy(dull, SR, 100, 400) + 1e-20);

@@ -294,7 +294,7 @@ export function dfAttenLimDb(cfg) {
 export function eqCorrection(cfg) {
   const o = getOverride(cfg, 'tonebalance', 'correction');
   if (o !== undefined) return o;
-  return stageStrength(cfg, 'tonebalance') / 3.0;
+  return stageStrength(cfg, 'tonebalance');
 }
 
 export function declickCrest(cfg) {
