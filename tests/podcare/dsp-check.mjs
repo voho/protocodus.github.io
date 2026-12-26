@@ -1155,13 +1155,13 @@ check('polish: tonebalance tilts dull/bright speech toward target and skips shor
   assert.ok(!/\bair\b.*?\+/.test(limOut.log), `tonebalance should skip dead air band: ${limOut.log}`);
 });
 
-check('polish: declick ducks isolated mid-band click in quiet gap without touching speech', () => {
+check('polish: declick ducks a click in a gap and on a vowel, and leaves a consonant burst alone', () => {
   const cfg = core.normalizeConfig({ strength: 1.0 });
   const rng = makeRng(77);
   const n = SR * 3;
   const x = new Float32Array(n);
   // Loud speech segments [0.1..0.8s] and [2.0..2.8s]
-  const sp1 = voicedHarmonic(Math.round(0.7 * SR), 180, 0.3);
+  const sp1 = voicedHarmonic(Math.round(0.7 * SR), 180, 0.3, SR, 8);
   for (let i = 0; i < sp1.length; i++) x[Math.round(0.1 * SR) + i] = sp1[i];
   const sp2 = voicedHarmonic(Math.round(0.8 * SR), 180, 0.3);
   for (let i = 0; i < sp2.length; i++) x[Math.round(2.0 * SR) + i] = sp2[i];
@@ -1174,8 +1174,23 @@ check('polish: declick ducks isolated mid-band click in quiet gap without touchi
     const env = Math.sin((Math.PI * i) / cLen);
     x[cStart + i] += 0.08 * env * Math.sin((2 * Math.PI * 3000 * i) / SR);
   }
+  // The same click riding on the first vowel
+  const vStart = Math.round(0.45 * SR);
+  for (let i = 0; i < cLen; i++) {
+    x[vStart + i] += 0.2 * Math.sin((Math.PI * i) / cLen) * Math.sin((2 * Math.PI * 5000 * i) / SR);
+  }
+  // A "T" in front of the second word: a 4 ms burst, then 60 ms of fainter hiss
+  const tStart = Math.round(2.0 * SR) - Math.round(0.064 * SR);
+  for (let i = 0; i < Math.round(0.064 * SR); i++) {
+    x[tStart + i] += (i < 192 ? 0.08 : 0.02) * (gauss(rng) - gauss(rng));
+  }
   const out = polish.declickTrack({ name: 'click', audio: x }, cfg);
   assert.ok(allFinite(out.audio));
+  assert.equal(out.metrics.removedClicks, 2);
+  for (let i = tStart - 480; i < tStart + 960; i++) assert.equal(out.audio[i], x[i], 'declick touched a consonant burst');
+  const hiss = core.butterworthSos(4, 3000, 'highpass', SR);
+  const vowelClick = (a) => rms(core.sosfiltfilt(hiss, a.subarray(vStart - 480, vStart + 480)), 480, 480 + cLen);
+  assert.ok(dbAmp(vowelClick(out.audio), vowelClick(x)) < -6.0, `click on a vowel ${dbAmp(vowelClick(out.audio), vowelClick(x)).toFixed(1)} dB`);
   const clickBefore = rms(x, cStart, cStart + cLen);
   const clickAfter = rms(out.audio, cStart, cStart + cLen);
   const spBefore = rms(x, Math.round(0.3 * SR), Math.round(0.6 * SR));

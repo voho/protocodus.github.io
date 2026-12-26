@@ -245,220 +245,100 @@ export function tonebalanceTrack(track, cfg, ctx = {}) {
 // 2. Mouth-click / de-crackle (declick.py)
 // ---------------------------------------------------------------------------
 
-const DC_NPERSEG = 256;
-const DC_HOP = 64;
-const DC_CHUNK_S = 60.0;
-const DC_LO_HZ = 1500.0;
-const DC_HI_HZ = 6000.0;
-const DC_DUCK_HI_HZ = 9000.0;
-const DC_BASE_FRAMES = 201;
-const DC_TARGET_MULT = 2.0;
-const DC_QUIET_FRAC = 0.10;
-const DC_FOLLOW_S = 0.06;
-
-function dcGlobalSpeechRef(audio, sr, ctx) {
-  const step = Math.max(DC_NPERSEG, Math.trunc(DC_CHUNK_S * sr));
-  const chunks = [];
-  let totalFrames = 0;
-
-  for (let start = 0; start < audio.length; start += step) {
-    ctx.checkAbort?.();
-    const end = Math.min(audio.length, start + step);
-    const len = end - start;
-    if (len < DC_NPERSEG) continue;
-    const seg = audio.subarray(start, end);
-    const { re, im, nBins, nFrames } = stft(seg, {
-      nfft: DC_NPERSEG,
-      hop: DC_HOP,
-      sr,
-    });
-    const energy = new Float64Array(nFrames);
-    for (let t = 0; t < nFrames; t++) {
-      const off = t * nBins;
-      let sum = 0.0;
-      for (let b = 0; b < nBins; b++) {
-        const rv = re[off + b];
-        const iv = im[off + b];
-        sum += rv * rv + iv * iv;
-      }
-      energy[t] = sum;
-    }
-    chunks.push(energy);
-    totalFrames += nFrames;
-    if (ctx.onProgress) {
-      ctx.onProgress(0.3 * (end / audio.length));
-    }
-  }
-
-  if (totalFrames === 0) return null;
-  const all = new Float64Array(totalFrames);
-  let offset = 0;
-  for (const ch of chunks) {
-    all.set(ch, offset);
-    offset += ch.length;
-  }
-  return percentile(all, 90.0) + 1e-20;
-}
-
-function dcFollowMean(x, w) {
-  const n = x.length;
-  const win = Math.max(1, w);
-  const cs = new Float64Array(n + 1);
-  for (let i = 0; i < n; i++) {
-    cs[i + 1] = cs[i] + x[i];
-  }
-  const out = new Float64Array(n);
-  for (let i = 0; i < n; i++) {
-    const f0 = Math.min(n, i + 1);
-    const f1 = Math.min(n, i + 1 + win);
-    const span = f1 - f0;
-    out[i] = span > 0 ? (cs[f1] - cs[f0]) / span : Infinity;
-  }
-  return out;
-}
-
-function dcDeclickChunk(chunk, c, sr, speechRef) {
-  if (chunk.length < DC_NPERSEG * 4) {
-    return { audio: chunk, count: 0 };
-  }
-  const { re, im, nBins, nFrames, freqs } = stft(chunk, {
-    nfft: DC_NPERSEG,
-    hop: DC_HOP,
-    sr,
-  });
-
-  let midLo = -1;
-  let midHi = -1;
-  let duckLo = -1;
-  let duckHi = -1;
-  for (let b = 0; b < nBins; b++) {
-    const f = freqs[b];
-    if (f >= DC_LO_HZ && f <= DC_HI_HZ) {
-      if (midLo === -1) midLo = b;
-      midHi = b;
-    }
-    if (f >= DC_LO_HZ && f <= DC_DUCK_HI_HZ) {
-      if (duckLo === -1) duckLo = b;
-      duckHi = b;
-    }
-  }
-  if (midLo === -1) {
-    return { audio: chunk, count: 0 };
-  }
-
-  const e = new Float64Array(nFrames);
-  const total = new Float64Array(nFrames);
-  for (let t = 0; t < nFrames; t++) {
-    const off = t * nBins;
-    let midSum = 0.0;
-    let totSum = 0.0;
-    for (let b = 0; b < nBins; b++) {
-      const rv = re[off + b];
-      const iv = im[off + b];
-      const p = rv * rv + iv * iv;
-      totSum += p;
-      if (b >= midLo && b <= midHi) midSum += p;
-    }
-    e[t] = midSum;
-    total[t] = totSum + 1e-20;
-  }
-
-  const base = medianFilter1d(e, DC_BASE_FRAMES, 'reflect');
-  for (let t = 0; t < nFrames; t++) base[t] += 1e-20;
-  const baseTotal = medianFilter1d(total, DC_BASE_FRAMES, 'reflect');
-
-  const followWin = Math.trunc((DC_FOLLOW_S * sr) / DC_HOP);
-  const follow = dcFollowMean(total, followWin);
-  const quietThresh = DC_QUIET_FRAC * speechRef;
-  const crestThresh = declickCrest(c);
-
-  const click = new Uint8Array(nFrames);
-  let count = 0;
-  for (let t = 1; t < nFrames - 1; t++) {
-    if (
-      e[t] > e[t - 1] &&
-      e[t] > e[t + 1] &&
-      baseTotal[t] < quietThresh &&
-      follow[t] < quietThresh &&
-      e[t] / base[t] > crestThresh
-    ) {
-      click[t] = 1;
-      count++;
-    }
-  }
-  if (count === 0) {
-    return { audio: chunk, count: 0 };
-  }
-
-  const rawGain = new Float64Array(nFrames);
-  rawGain.fill(1.0);
-  for (let t = 0; t < nFrames; t++) {
-    if (click[t]) {
-      const ratio = clamp((base[t] * DC_TARGET_MULT) / e[t], 0.0, 1.0);
-      rawGain[t] = Math.sqrt(ratio);
-    }
-  }
-
-  for (let t = 0; t < nFrames; t++) {
-    const gPrev = t > 0 ? rawGain[t - 1] : 1.0;
-    const gCur = rawGain[t];
-    const gNext = t < nFrames - 1 ? rawGain[t + 1] : 1.0;
-    const g = Math.min(gPrev, gCur, gNext);
-    if (g < 1.0) {
-      const off = t * nBins;
-      for (let b = duckLo; b <= duckHi; b++) {
-        re[off + b] *= g;
-        im[off + b] *= g;
-      }
-    }
-  }
-
-  const out = istft(re, im, nBins, nFrames, {
-    nfft: DC_NPERSEG,
-    hop: DC_HOP,
-    length: chunk.length,
-  });
-  return { audio: out, count };
-}
+const DC_HP_HZ = 2000.0;
+const DC_BLOCK = 64;
+const DC_GUARD_BLOCKS = 6;
+const DC_SIDE_BLOCKS = 15;
+const DC_MAX_SKIRT_BLOCKS = 3;
+const DC_CONTEXT_BLOCKS = 40;
+const DC_LONE_MULT = 30.0;
+const DC_PAD = 512;
+// Mean square of a block that nobody hears (-75 dBFS).
+const DC_AUDIBLE = Math.pow(10.0, -7.5);
 
 export function declickTrack(track, cfg, ctx = {}) {
   const c = normalizeConfig(cfg);
   const sr = c.sr;
-  const speechRef = dcGlobalSpeechRef(track.audio, sr, ctx);
-  if (speechRef === null) {
+  const audio = track.audio;
+  const crest = declickCrest(c);
+  const nBlocks = Math.floor(audio.length / DC_BLOCK);
+  const reach = DC_GUARD_BLOCKS + DC_SIDE_BLOCKS;
+  if (nBlocks <= 2 * reach || DC_HP_HZ >= sr * 0.45) {
     ctx.onProgress?.(1);
     return {
-      audio: track.audio,
-      log: `declick: ${track.name} — too short to resolve a spectrum`,
+      audio,
+      log: `declick: ${track.name} — too short, leaving as-is`,
       metrics: { removedClicks: 0 },
     };
   }
 
-  let totalClicks = 0;
-  const audio = processChunked(
-    track.audio,
-    sr,
-    (chunk) => {
-      const res = dcDeclickChunk(chunk, c, sr, speechRef);
-      totalClicks += res.count;
-      return res.audio;
-    },
-    {
-      chunkS: DC_CHUNK_S,
-      overlapS: 1.0,
-      onProgress: ctx.onProgress
-        ? (done, total) => ctx.onProgress(0.3 + 0.7 * (done / Math.max(1, total)))
-        : undefined,
-      checkAbort: ctx.checkAbort,
+  // A click is a burst of treble a few ms long. Voice treble comes in pitch
+  // pulses and consonants, so a click has to tower over the loudest block on
+  // both sides. The release of a T, K or P does that too, with only its faint
+  // hiss after it, so a burst that is louder than the sound around it has to
+  // tower far higher than one that rides on a vowel.
+  const sos = butterworthSos(4, DC_HP_HZ, 'highpass', sr);
+  const energy = blockRms(sosfilt(sos, audio), DC_BLOCK);
+  for (let k = 0; k < nBlocks; k++) energy[k] *= energy[k];
+  const loud = new Float64Array(nBlocks + 1);
+  const full = blockRms(audio, DC_BLOCK);
+  for (let k = 0; k < nBlocks; k++) loud[k + 1] = loud[k] + full[k] * full[k];
+  const context = (from, to) =>
+    loud[Math.min(nBlocks, Math.max(0, to))] - loud[Math.min(nBlocks, Math.max(0, from))] + 1e-12;
+  ctx.onProgress?.(0.5);
+  ctx.checkAbort?.();
+
+  const sideMax = (from, to) => {
+    let m = 0.0;
+    for (let j = Math.max(0, from); j < Math.min(nBlocks, to); j++) {
+      if (energy[j] > m) m = energy[j];
     }
-  );
+    return m;
+  };
+
+  let out = null;
+  let count = 0;
+  for (let k = 0; k < nBlocks; k++) {
+    if (energy[k] < DC_AUDIBLE) continue;
+    const ref = Math.max(
+      sideMax(k - reach, k - DC_GUARD_BLOCKS + 1),
+      sideMax(k + DC_GUARD_BLOCKS, k + reach + 1)
+    );
+    if (energy[k] <= crest * ref) continue;
+    const around = Math.min(
+      context(k - DC_GUARD_BLOCKS - DC_CONTEXT_BLOCKS, k - DC_GUARD_BLOCKS),
+      context(k + DC_GUARD_BLOCKS + 1, k + DC_GUARD_BLOCKS + 1 + DC_CONTEXT_BLOCKS)
+    );
+    if (around < energy[k] * DC_CONTEXT_BLOCKS && energy[k] <= crest * DC_LONE_MULT * ref) continue;
+
+    // The whole click: its skirts on both sides, down to the surrounding level.
+    let k0 = k;
+    let k1 = k;
+    while (k - k0 < DC_MAX_SKIRT_BLOCKS && k0 > 0 && energy[k0 - 1] > ref) k0--;
+    while (k1 - k < DC_MAX_SKIRT_BLOCKS && k1 < nBlocks - 1 && energy[k1 + 1] > ref) k1++;
+
+    const start = Math.max(0, (k0 - 1) * DC_BLOCK - DC_PAD);
+    const end = Math.min(audio.length, (k1 + 2) * DC_BLOCK + DC_PAD);
+    if (out === null) out = Float32Array.from(audio);
+    const seg = out.subarray(start, end);
+    const treble = sosfiltfilt(sos, seg);
+    const gains = new Float32Array(Math.ceil(seg.length / DC_BLOCK)).fill(1.0);
+    for (let j = k0; j <= k1; j++) {
+      gains[Math.floor((j * DC_BLOCK - start) / DC_BLOCK)] = Math.sqrt(Math.min(1.0, ref / energy[j]));
+    }
+    const env = gainToSamples(gains, DC_BLOCK, seg.length);
+    for (let i = 0; i < seg.length; i++) seg[i] -= treble[i] * (1.0 - env[i]);
+    count++;
+    k = k1 + DC_GUARD_BLOCKS;
+  }
+
   ctx.onProgress?.(1);
   return {
-    audio,
-    log: totalClicks
-      ? `declick: ${track.name} — removed ${totalClicks} click frame(s)`
+    audio: out ?? audio,
+    log: count
+      ? `declick: ${track.name} — removed ${count} mouth click(s)`
       : `declick: ${track.name} — no mouth clicks detected`,
-    metrics: { removedClicks: totalClicks },
+    metrics: { removedClicks: count },
   };
 }
 

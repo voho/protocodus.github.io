@@ -505,7 +505,7 @@ export const STAGE_CATALOG = [
     category: 'Polish',
     level: 'track',
     simpleGroup: 'polish',
-    description: 'Turns down lip smacks and mouth clicks in the gaps between words.',
+    description: 'Turns down mouth clicks a few milliseconds long, in the gaps and on top of the voice.',
     timelineEdit: false,
     reorderable: true,
     defaultEnabled: true,
@@ -524,7 +524,7 @@ export const STAGE_CATALOG = [
       },
     ],
     isEnabled: (c) => c.s > 0 && c.declick,
-    describe: () => 'Between words',
+    describe: () => 'Short clicks only',
     fn: declickTrack,
   },
   {
