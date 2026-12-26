@@ -18,3 +18,19 @@ weights so Podcare runs 100% locally in the browser with no external CDN request
   - License: Dual-licensed under **MIT License** or **Apache License 2.0**
 - **WASM Build**: Extracted unchanged from [`@workadventure/noise-suppression`](https://github.com/workAdventure/noise-suppression) v0.2.0 (`dist/assets/deepfilternet/df_bg.wasm`)
   - License: **MIT License**
+
+## 3. Speech Recognition Model (`transcript/model.gz.1` to `model.gz.5`, `transcript/tokens.txt`)
+
+- **Model**: [parakeet-tdt_ctc-110m](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m) by **NVIDIA** NeMo and Suno.ai
+  - License: [**CC-BY-4.0**](https://creativecommons.org/licenses/by/4.0/)
+- **ONNX export**: the CTC part, 8-bit weights, by the [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) project,
+  from its release [`asr-models`](https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models), file
+  `sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8.tar.bz2`
+  - `model.int8.onnx`, sha256 `9177a9146cf32ee0cc8152276ef95116f312018d316be37ccf57f7efea81fc1a`
+- Changes: only gzipped and split by `scripts/podcare-transcript-model.mjs`.
+
+## 4. ONNX Runtime Web (`transcript/ort.wasm.bundle.min.mjs`, `transcript/ort-wasm-simd-threaded.wasm`)
+
+- **Source package**: [`onnxruntime-web`](https://github.com/microsoft/onnxruntime) v1.31.1 (`dist/`), unchanged
+  except for the removed source map link
+- License: **MIT License** — Copyright (c) Microsoft Corporation
