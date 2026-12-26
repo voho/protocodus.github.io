@@ -1,5 +1,5 @@
-// From keys and thumbs to the pedals and the steering wheel, with the help the
-// player has asked for. It only turns the wheel and presses the pedals, so the
+// From keys and thumbs to the pedals and the steering wheel, with the help of
+// the easy driving guide. It only turns the wheel and presses the pedals, so the
 // car, the ghosts and the replays know nothing about it.
 import { paceFor, planPace, planSpacing, racingLine } from './crew.js';
 import { steeringLimit } from './physics.js';
@@ -8,10 +8,7 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 // `follow` is the share of the road's own bend that the wheel takes by itself.
 // `pace` is the skill of the crew whose braking points the car keeps to.
-const HELP = {
-  full: { follow: 0.9, pace: 0.62, foot: 0.4 },
-  some: { follow: 0.68, pace: 0.7, foot: 0.35 },
-};
+const EASY = { follow: 0.68, pace: 0.7, foot: 0.35 };
 
 // A key is either down or up. The wheel takes a moment to follow it, longer at
 // speed, so that a tap is a correction and not a swerve.
@@ -22,10 +19,8 @@ export function turnWheel(wheel, wanted, speed, dt) {
   return Math.abs(wheel) < 0.002 && !wanted ? 0 : wheel;
 }
 
-export function driverHelp(level, { car, stage, route, condition }) {
-  const help = HELP[level];
-  if (!help) return null;
-  const pace = planPace(racingLine(route), paceFor(help.pace, condition, car, stage));
+export function easyGuide({ car, stage, route, condition }) {
+  const pace = planPace(racingLine(route), paceFor(EASY.pace, condition, car, stage));
   const road = {}, ahead = {};
   return (state, input) => {
     if (state.speed < 4 || input.handbrake) return;
@@ -48,7 +43,7 @@ export function driverHelp(level, { car, stage, route, condition }) {
     // counts for less if it leads off the road.
     const edge = clamp((Math.abs(state.lateral + state.speed * Math.sin(astray) * 0.35) - room) / 1.5, 0, 1);
     const own = input.steer * state.lateral > 0 ? input.steer * (1 - 0.75 * edge) : input.steer;
-    const share = (help.follow + (1 - help.follow) * edge) * facing * clamp((state.speed - 4) / 6, 0, 1);
+    const share = (EASY.follow + (1 - EASY.follow) * edge) * facing * clamp((state.speed - 4) / 6, 0, 1);
     input.steer = clamp(own + share * clamp(wheel / steeringLimit(state.speed), -1, 1), -1, 1);
     if (Math.abs(state.lateral) > room + 1 && state.speed > 9) input.throttle *= 0.6;
 
@@ -56,6 +51,6 @@ export function driverHelp(level, { car, stage, route, condition }) {
     const over = state.speed - pace[Math.floor(at)];
     if (over < 0) return;
     input.throttle = Math.min(input.throttle, clamp(1 - over, 0, 1));
-    input.brake = Math.max(input.brake, clamp(over * help.foot, 0, 1));
+    input.brake = Math.max(input.brake, clamp(over * EASY.foot, 0, 1));
   };
 }

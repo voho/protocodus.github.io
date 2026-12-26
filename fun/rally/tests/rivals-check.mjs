@@ -186,37 +186,52 @@ assert.ok(validEvent(event) && !validEvent(null) && !validEvent({ ...event, time
   assert.equal(worst.name, route.sectors[losses.indexOf(Math.max(...losses))].name);
 }
 
-// With full help a driver who never lifts and only steers stays on the road.
-// With some help so does one with slow eyes, who taps the keys and arrives too fast.
+// With the easy guide a driver with slow eyes, who taps the keys and never lifts, stays on the road.
 const { createVehicle, stepVehicle } = await import('../physics.js');
-const { driverHelp, turnWheel } = await import('../controls.js');
-for (const [stageId, id, carId, level] of [
-  ['kozakov', 'day', 'lancia', 'full'], ['trosky', 'rain', 'subaru', 'full'],
-  ['czech', 'day', 'audi', 'some'], ['trosky', 'snow', 'lancia', 'some'], ['kozakov', 'rain', 'subaru', 'some'],
-]) {
+const { easyGuide, turnWheel } = await import('../controls.js');
+for (const [stageId, id, carId] of [['czech', 'day', 'audi'], ['trosky', 'snow', 'lancia'], ['kozakov', 'rain', 'subaru']]) {
   const stage = STAGES.find(s => s.id === stageId), car = CARS.find(c => c.id === carId), condition = conditionById(id);
-  const route = driveRoute(bases.get(stageId), false), help = driverHelp(level, { car, stage, route, condition });
+  const route = driveRoute(bases.get(stageId), false), help = easyGuide({ car, stage, route, condition });
   const state = createVehicle(car, stage, route, condition), timing = createTiming(route), seen = [];
   let time = 0, widest = 0, key = 0, wheel = 0;
   for (let step = 0; !timing.finished && time < 420; step++, time += 1 / 120) {
-    const slow = level === 'some';
     seen.push([state.x, state.z, state.heading + state.yawRate * 0.2, state.distance, state.speed]);
-    const [x, z, heading, distance, speed] = seen[Math.max(0, step - (slow ? 24 : 0))];
-    const p = route.sample(Math.min(route.length + 40, distance + 6 + speed * (slow ? 0.75 : 0.4)));
+    const [x, z, heading, distance, speed] = seen[Math.max(0, step - 24)];
+    const p = route.sample(Math.min(route.length + 40, distance + 6 + speed * 0.75));
     const error = Math.atan2(p.x - x, z - p.z) - heading, wanted = 3.2 * Math.atan2(Math.sin(error), Math.cos(error));
     if (step % 12 === 0) key = Math.abs(wanted) > 0.25 ? Math.sign(wanted) : 0;
     wheel = turnWheel(wheel, key, state.speed, 1 / 120);
-    const input = { throttle: 1, brake: 0, handbrake: 0, steer: slow ? wheel : Math.max(-1, Math.min(1, wanted)) };
+    const input = { throttle: 1, brake: 0, handbrake: 0, steer: wheel };
     help(state, input);
     stepVehicle(state, input, 1 / 120, car, stage, route);
     timing.advance(state);
     widest = Math.max(widest, Math.abs(state.lateral));
   }
-  assert.ok(timing.finished && !state.recoveries && widest < (level === 'full' ? 4 : 6), `${level} help keeps the car on the road (${stageId} ${id}: ${widest.toFixed(1)} m)`);
-  const medal = medalFor(time, medalTimes(stageId, false, id, carId));
-  assert.ok(medal && (level === 'some' || medal.id !== 'gold'), 'gold takes a driver who brakes later');
+  assert.ok(timing.finished && !state.recoveries && widest < 6, `the easy guide keeps the car on the road (${stageId} ${id}: ${widest.toFixed(1)} m)`);
+  assert.ok(medalFor(time, medalTimes(stageId, false, id, carId)));
 }
-// Without help the wheel is the player's alone.
-assert.equal(driverHelp('none', {}), null);
 
-console.log('Rally rivals checks passed: medals, crews, ghosts, replay, gears, damage and standings.');
+// The autopilot has a line for every run. It beats the gold time and stays on the road.
+const { createAutopilot, pushCount, pushKey, readPush } = await import('../autopilot.js');
+const { PUSH } = await import('../autopilot-table.js');
+for (const stage of STAGES) for (const reverse of [false, true]) for (const condition of CONDITIONS) for (const car of CARS)
+  assert.equal(PUSH[pushKey(stage, reverse, condition, car)]?.length, pushCount(bases.get(stage.id)), 'rebuild the autopilot table after a change to the road');
+for (const [stageId, id, reverse, carId, manual] of [
+  ['czech', 'dusk', false, 'lancia', false], ['trosky', 'day', true, 'audi', true],
+  ['furka', 'snow', false, 'subaru', false], ['provence', 'rain', true, 'lancia', false],
+]) {
+  const stage = STAGES.find(s => s.id === stageId), car = CARS.find(c => c.id === carId), condition = conditionById(id), route = driveRoute(bases.get(stageId), reverse);
+  const autopilot = createAutopilot({ car, stage, route, condition, push: readPush(PUSH[pushKey(stage, reverse, condition, car)]) });
+  const state = createVehicle(car, stage, route, condition, { manual }), timing = createTiming(route), input = {};
+  let time = 0, widest = 0;
+  for (; !timing.finished && time < 420; time += 1 / 120) {
+    autopilot(state, input);
+    stepVehicle(state, input, 1 / 120, car, stage, route);
+    timing.advance(state);
+    widest = Math.max(widest, Math.abs(state.lateral));
+  }
+  const gold = medalTimes(stageId, reverse, id, carId)[0].time;
+  assert.ok(timing.finished && !state.recoveries && widest < 4.5 && time < gold - 5, `the autopilot is fast and safe (${stageId} ${id} ${carId}: ${time.toFixed(1)} s, gold ${gold} s, ${widest.toFixed(1)} m)`);
+}
+
+console.log('Rally rivals checks passed: medals, crews, ghosts, replay, gears, damage, driving guides and standings.');

@@ -95,7 +95,13 @@ Six stages follow real roads in other countries, traced from maps and standing o
 
 The finish report shows the top speed, the longest jump, the time spent sideways and off the road, and a chart of the gap to the ghost along the stage (`telemetry.js`). It names the sector that cost the most. One button then practises that sector on its own: the car starts 110 m before it, the clock and the ghost start at its first metre, and the time does not count for the records. The sector briefings in the hub start the same practice.
 
-The controls dialog sets how much the car helps (`controls.js`): full, some or none. The help turns the wheel with the road, more so near its edge, and slows the car to the pace of a planned crew before a corner. It only moves the wheel and the pedals, so the ghosts and replays treat a helped run like any other. Some help is on from the start with a keyboard, and full help on a touchscreen. A player who only steers can finish every stage with full help, but a gold medal takes a later foot on the brake. The rivals check drives with slow, clumsy keys under some help and fails if the car strays from the road.
+The driving guide has three modes. The HUD shows the one in use, and A, a tap on it or the controls dialog changes it, also during a run.
+
+- *Normal* leaves the wheel and the pedals to the player.
+- *Easy* (`controls.js`) turns the wheel a little with the road, more so near its edge, and slows the car to the pace of a planned crew before a corner. It is on from the start. The rivals check drives with slow, clumsy keys under it and fails if the car strays from the road.
+- *Autopilot* (`autopilot.js`) drives as fast as it can while the player watches. A run it had any part in sets no record, medal, ghost or rally time.
+
+All of them only move the wheel and the pedals, so the replays treat every run alike. The autopilot follows a planned line like the rival crews, but `autopilot-table.js` tells it how hard to push on every 60 metres. `node scripts/rally/build-autopilot-table.mjs <local site address> [stage...]` finds those numbers: it drives each stage dozens of times, among its real trees and walls, and keeps every change that saves time without leaving the road. Rebuild the table after a change to the physics, the road or the scenery beside it.
 
 A ghost is a ten-per-second trace of a run (`ghost.js`). The next medal is driven by a simulated crew while the stage loads, and a personal best is stored in the browser. The HUD shows the live gap to it. The rally is six legs over the three Bohemian stages, each in its own condition, against the crews at one of three levels. Its progress is saved after every leg.
 

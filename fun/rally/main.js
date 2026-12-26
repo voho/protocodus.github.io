@@ -71,7 +71,6 @@ if (!validEvent(event) || !carById(event.car)) event = startEvent();
 const painted = { ...read('liveries', {}) };
 let ghostChoice = read('ghost', 'target');
 let gearbox = read('gearbox', 'automatic');
-let help = read('help', matchMedia('(pointer: coarse)').matches || read('braking') === 'aided' ? 'full' : 'some');
 let { stage, reverse, condition, car } = choice;
 const rallyDone = () => event.times.length === LEGS.length;
 const legIndex = () => Math.min(event.times.length, LEGS.length - 1);
@@ -270,11 +269,9 @@ $('gearbox').addEventListener('change', (e) => {
   gearbox = e.target.value;
   save('gearbox', gearbox);
 });
-$('help').value = help;
-$('help').addEventListener('change', (e) => {
-  help = e.target.value;
-  save('help', help);
-});
+// Before the guide had these modes, the game saved how much it helped: full, some or none.
+$('guide').value = read('guide', read('help') === 'none' ? 'normal' : 'easy');
+$('guide').addEventListener('change', (e) => save('guide', e.target.value));
 // What there is to say about the car before the next leg.
 function carReport() {
   const next = event.times.length, damage = next && !rallyDone() && event.damage[next - 1];
@@ -574,9 +571,14 @@ async function prepareGhost(signal) {
   return createGhost({ ...pick, trace: step.value.trace });
 }
 
-function finish(time, splits, trace, damage) {
-  const old = currentBest(),
-    best = !old || time < old.time;
+function finish(time, splits, trace, damage, autopiloted) {
+  const old = currentBest();
+  if (autopiloted)
+    return {
+      previous: old?.time,
+      report: `<p class="medal-line"><b>Autopilot</b><span>It drove at least part of the stage, so this time does not count.${mode === 'rally' ? ' Drive the leg yourself to go on.' : ''}</span></p>`,
+    };
+  const best = !old || time < old.time;
   const run = { time, car: car.id, splits }, ghostRun = { time, car: car.id, trace: encodeTrace(trace) };
   if (mode === 'daily' && best) {
     daily = { ...run, date: today, streak: old ? daily.streak : currentStreak() + 1 };
@@ -670,7 +672,7 @@ const loadTips = [
   'Tip: Finish braking before crests. The road drops away fast behind them.',
   'Tip: Tap Handbrake (Space) on hairpins to rotate the nose cleanly around the apex.',
   'Tip: Press C to switch between the chase, cockpit, bonnet and bumper cameras · M mutes audio.',
-  'Tip: Choose under Controls how much the car helps you to steer and brake.',
+  'Tip: Press A to switch between normal driving, a little help and the autopilot.',
   'Tip: The finish report names your weakest sector. One button starts it on its own, with the ghost beside you.',
   'Tip: Watch the replay after the finish. Press P there to stop and take a picture.',
   'Tip: Water and ice lie where the springs cross the road in the woods. Cross them with the wheel straight.',
@@ -773,7 +775,7 @@ function start(practice = null) {
         // Damage slows the car in a rally. In a time trial it only shows.
         // Show the keys until the first finish.
         newcomer: !Object.keys(records).length,
-        getFit: () => ({ manual: gearbox === 'manual', help, fragile: mode === 'rally', damage: mode === 'rally' ? damageBefore(event, session.leg) : null }),
+        getFit: () => ({ manual: gearbox === 'manual', fragile: mode === 'rally', damage: mode === 'rally' ? damageBefore(event, session.leg) : null }),
         getGhost: () => ghost,
         view: retainedView,
         sound,
@@ -863,7 +865,7 @@ document.addEventListener('click', (e) => {
   const kind = uiSounds.find(([, selector]) => e.target.closest(selector))?.[0];
   if (kind) sound.ui(kind);
 });
-for (const id of ['direction', 'ghost', 'level', 'gearbox', 'help']) $(id).addEventListener('change', () => sound.ui('select'));
+for (const id of ['direction', 'ghost', 'level', 'gearbox', 'guide']) $(id).addEventListener('change', () => sound.ui('select'));
 let hovered;
 document.addEventListener('pointerover', (e) => {
   if (e.pointerType !== 'mouse') return;

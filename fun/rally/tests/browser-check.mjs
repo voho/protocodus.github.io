@@ -213,6 +213,10 @@ async function checkKeyboardDrive() {
   await page.waitForFunction(() => Number(document.querySelector('#speed').textContent) >= 19
     && parseFloat(document.querySelector('#progress').textContent) > 0, null, { timeout: 45000 });
   await page.keyboard.up('ArrowUp');
+  for (const name of ['Autopilot', 'Normal', 'Easy']) {
+    await page.keyboard.press('a');
+    assert.equal(await page.locator('#guide-name').textContent(), name);
+  }
   await page.keyboard.press('c');
   await page.keyboard.press('Escape');
   await page.locator('#race-menu').waitFor();
@@ -416,9 +420,19 @@ async function checkFinishRecords() {
       await page.locator('#practice').click();
       await page.locator('#race-menu').waitFor({ timeout: 120000 });
       assert.equal(await page.locator('#menu-title').textContent(), 'Stage complete');
+      await page.locator('#restart').click();
+      const before = await saved();
+      await page.keyboard.press('a');
+      await page.locator('#race-menu').waitFor({ timeout: 120000 });
+      assert.match(await page.locator('#finish-report').textContent(), /Autopilot.*does not count/);
+      assert.equal(await saved(), before, 'the autopilot leaves the records alone');
     }
     await page.locator('#exit').click();
   }
+  assert.equal(await page.locator('#guide').inputValue(), 'autopilot');
+  await page.locator('.controls-open').click();
+  await page.locator('#guide').selectOption('easy');
+  await page.locator('#controls-close').click();
   await page.reload();
   await page.locator('.tabs [data-panel="records"]').click();
   const rows = await page.locator('#records .record').allInnerTexts();

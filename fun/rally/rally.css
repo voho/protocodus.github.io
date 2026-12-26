@@ -2080,7 +2080,7 @@ kbd {
 }
 #camera-toast {
   position: absolute;
-  top: max(68px, calc(env(safe-area-inset-top) + 52px));
+  top: max(112px, calc(env(safe-area-inset-top) + 96px));
   right: var(--hud-right);
   padding: 6px 12px;
   border-radius: 999px;
@@ -2120,9 +2120,36 @@ kbd {
   color: #e3e7df;
 }
 .race-tools {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(3, auto);
   gap: 6px;
   pointer-events: auto;
+}
+.guide-switch {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 32px;
+  border: 1px solid #dedbc16b;
+  border-radius: 7px;
+  background: #17201eed;
+  font: var(--label);
+  font-size: 14px;
+}
+.guide-switch:hover,
+.guide-switch:focus-visible {
+  background: #414840;
+}
+[data-guide='autopilot'] .guide-switch {
+  border-color: var(--warm);
+  color: #ffad82;
+}
+/* There is nothing to press while the autopilot drives. */
+[data-guide='autopilot'] .touch-controls {
+  visibility: hidden;
 }
 .race-tools .icon-button {
   background: #17201eed;
@@ -2690,8 +2717,11 @@ kbd {
   .timing #sector {
       font-size: 11px;
     }
+  #camera-toast {
+      top: calc(env(safe-area-inset-top) + 160px);
+    }
   #pace-note {
-      top: 83px;
+      top: 98px;
       max-width: 88%;
       font-size: 18px;
       padding: 6px 11px;
@@ -2746,6 +2776,12 @@ kbd {
     }
 }
 @media (pointer: coarse) {
+  .guide-switch {
+      min-height: 40px;
+    }
+  .guide-switch kbd {
+      display: none;
+    }
   .race-tools .icon-button {
       min-width: 44px;
       min-height: 44px;
