@@ -59,6 +59,8 @@ export class StudioPlayer {
     if (wasActive) {
       this.position = Math.min(at, this.duration());
       if (this.playing) this._start();
+    } else {
+      this._updateGain(); // the new sound may be the one to match
     }
     this.onChange();
   }
@@ -175,10 +177,12 @@ export class StudioPlayer {
 
   setMatchLoudness(on) {
     this.matchLoudness = on;
-    if (this.playing) {
-      this.voice.gain.gain.setTargetAtTime(this._gain(), this.ctx.currentTime, 0.02);
-    }
+    this._updateGain();
     this.onChange();
+  }
+
+  _updateGain() {
+    if (this.playing) this.voice.gain.gain.setTargetAtTime(this._gain(), this.ctx.currentTime, 0.02);
   }
 
   _loops() {
