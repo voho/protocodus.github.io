@@ -81,13 +81,51 @@ async function encodeFormat(audio, sr, outFormat) {
   throw new Error(`Unsupported export format: ${outFormat}`);
 }
 
+// The live preview: one passage, cleaned again whenever a setting changes.
+const live = { jobId: null, passage: null, cache: [], queue: Promise.resolve() };
+
+async function runLive({ jobId, passage, tracks, config }) {
+  if (live.jobId !== jobId) return;
+  if (live.passage !== passage) {
+    live.passage = passage;
+    live.cache = [];
+  }
+  const superseded = new Error('superseded');
+  try {
+    const { outputAudio, outputSr } = await runPipeline({
+      tracks,
+      config,
+      cache: live.cache,
+      onPreview: ({ stageId, audio, sr }) => {
+        if (stageId === 'original') self.postMessage({ type: 'liveOriginal', jobId, audio, sr }, [audio.buffer]);
+      },
+      // Lets a newer message in, so that a setting that changed again does not wait for this run.
+      beforeStage: async () => {
+        await new Promise((resolve) => { setTimeout(resolve); });
+        if (live.jobId !== jobId) throw superseded;
+      },
+    });
+    self.postMessage({ type: 'live', jobId, audio: outputAudio, sr: outputSr }, collectTransferables([outputAudio]));
+  } catch (err) {
+    if (err !== superseded) self.postMessage({ type: 'liveError', jobId, message: err.message });
+  }
+}
+
 self.addEventListener('message', async (event) => {
   const msg = event.data;
   if (!msg || typeof msg !== 'object') return;
 
   const { type, jobId } = msg;
 
+  if (type === 'live') {
+    live.jobId = jobId;
+    // One at a time, because they share the cache.
+    live.queue = live.queue.then(() => runLive(msg));
+    return;
+  }
+
   if (type === 'process') {
+    live.jobId = null;
     try {
       const result = await runPipeline({
         tracks: msg.tracks,

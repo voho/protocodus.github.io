@@ -5,6 +5,22 @@ import { formatTime } from './player.js';
 
 const PLAY = '<svg viewBox="0 0 16 16" aria-hidden="true"><path class="i-play" d="M4 2.2v11.6L13.6 8z"/><path class="i-pause" d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z"/></svg>';
 
+/** Calls `start` where the paper is pressed and `move` while a mouse drags, with 0..1 across it. */
+export function scrub(paper, start, move) {
+  const at = (event) => {
+    const box = paper.getBoundingClientRect();
+    return Math.max(0, Math.min(1, (event.clientX - box.left) / box.width));
+  };
+  paper.addEventListener('pointerdown', (event) => {
+    if (event.button) return;
+    if (event.pointerType === 'mouse') paper.setPointerCapture(event.pointerId);
+    start(at(event));
+  });
+  paper.addEventListener('pointermove', (event) => {
+    if (paper.hasPointerCapture(event.pointerId)) move(at(event));
+  });
+}
+
 export class Strips {
   constructor(player) {
     this.player = player;
@@ -18,7 +34,7 @@ export class Strips {
    * Fills `host` with a strip. `span` is how many seconds the full width stands for, so that
    * strips under each other line up; leave it out to fill the width.
    */
-  mount(host, { key, label, note = '', ink, span, actions = [], prepare }) {
+  mount(host, { key, label, number, note = '', ink, span, actions = [], prepare }) {
     this.unmount(key);
     const button = document.createElement('button');
     button.type = 'button';
@@ -30,7 +46,13 @@ export class Strips {
     text.className = 'strip-text';
     const name = document.createElement('span');
     name.className = 'strip-name';
-    name.textContent = label;
+    if (number) {
+      const num = document.createElement('span');
+      num.className = 'num strip-num';
+      num.textContent = number;
+      name.append(num, ' ');
+    }
+    name.append(label);
     const sub = document.createElement('span');
     sub.className = 'strip-note';
     sub.textContent = note;
@@ -58,19 +80,12 @@ export class Strips {
     const strip = { key, label, ink, span, host, button, paper, canvas, head, prepare, print: null };
     this.strips.set(key, strip);
 
-    const timeAt = (event) => {
-      const box = paper.getBoundingClientRect();
-      const x = Math.max(0, Math.min(1, (event.clientX - box.left) / box.width));
-      return Math.min(x * this._span(strip), this.player.duration(key));
-    };
-    paper.addEventListener('pointerdown', (event) => {
-      if (event.button) return;
-      if (event.pointerType === 'mouse') paper.setPointerCapture(event.pointerId);
-      this._go(strip, timeAt(event));
-    });
-    paper.addEventListener('pointermove', (event) => {
-      if (paper.hasPointerCapture(event.pointerId) && this.player.active === key) this.player.seek(timeAt(event));
-    });
+    const timeAt = (x) => Math.min(x * this._span(strip), this.player.duration(key));
+    scrub(
+      paper,
+      (x) => this._go(strip, timeAt(x)),
+      (x) => { if (this.player.active === key) this.player.seek(timeAt(x)); },
+    );
     paper.addEventListener('keydown', (event) => {
       const delta = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5 }[event.key];
       if (!delta) return;
@@ -93,10 +108,20 @@ export class Strips {
   /** Reads the sound again after it changed. */
   refresh(key) {
     const strip = this.strips.get(key);
-    const source = this.player.sources.get(key);
-    if (!strip || !source) return;
-    strip.print = analyse(source.audio, source.sr);
+    if (!strip || !this.player.has(key)) return;
+    strip.print = this.printOf(key);
     this._draw(strip);
+  }
+
+  /** The print of a loaded sound, made once. */
+  printOf(key) {
+    const source = this.player.sources.get(key);
+    source.print ||= analyse(source.audio, source.sr);
+    return source.print;
+  }
+
+  setNote(key, note) {
+    this.strips.get(key).host.querySelector('.strip-note').textContent = note;
   }
 
   /** Uses a print that was made earlier, for sounds that are not loaded yet. */
@@ -108,6 +133,7 @@ export class Strips {
   async _go(strip, at) {
     if (!this.player.has(strip.key)) {
       if (!strip.prepare || strip.loading) return;
+      this.player.unlock();
       strip.loading = true;
       strip.host.classList.add('is-loading');
       try {
@@ -136,11 +162,17 @@ export class Strips {
     for (const strip of this.strips.values()) this._draw(strip);
   }
 
-  /** Shows which strip plays and where every related strip is. */
+  /** A “removed” sound has no strip of its own: it belongs to the step that took it out. */
+  _holdsActive(strip) {
+    const source = this.player.sources.get(this.player.active);
+    return source?.levelOf === strip.key;
+  }
+
+  /** Shows which strip plays. */
   sync() {
     for (const strip of this.strips.values()) {
-      const active = this.player.active === strip.key;
-      const playing = active && this.player.playing;
+      const active = this._holdsActive(strip);
+      const playing = this.player.active === strip.key && this.player.playing;
       strip.host.classList.toggle('is-active', active);
       strip.host.classList.toggle('is-playing', playing);
       strip.button.setAttribute('aria-label', `${playing ? 'Pause' : 'Play'} ${strip.label}`);
@@ -148,18 +180,17 @@ export class Strips {
     this.moveHeads();
   }
 
+  /** Only the active strip has a playhead, so that there is one answer to where the sound is. */
   moveHeads() {
     for (const strip of this.strips.values()) {
-      const t = this.player.timeOn(strip.key);
       const span = this._span(strip);
-      strip.head.hidden = t === null || !span || t > this.player.duration(strip.key);
-      if (t === null || !span) continue;
+      strip.head.hidden = !this._holdsActive(strip) || !span;
+      if (strip.head.hidden) continue;
+      const t = this.player.time();
       strip.head.style.left = `${Math.min(100, (t / span) * 100)}%`;
-      if (this.player.active === strip.key) {
-        strip.paper.setAttribute('aria-valuemax', String(Math.round(this.player.duration(strip.key))));
-        strip.paper.setAttribute('aria-valuenow', String(Math.round(t)));
-        strip.paper.setAttribute('aria-valuetext', formatTime(t));
-      }
+      strip.paper.setAttribute('aria-valuemax', String(Math.round(this.player.duration())));
+      strip.paper.setAttribute('aria-valuenow', String(Math.round(t)));
+      strip.paper.setAttribute('aria-valuetext', formatTime(t));
     }
   }
 }

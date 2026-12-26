@@ -16,7 +16,8 @@ import {
   saveStudioState,
 } from './presets.js';
 import { StudioPlayer, formatTime } from './player.js';
-import { Strips } from './strips.js';
+import { Strips, scrub } from './strips.js';
+import { drawPrint } from './print.js';
 
 // Red ink is the recording as it came in, blue is the finished version.
 const RED = [196, 30, 48];
@@ -38,6 +39,8 @@ const GROUPS = [
   { key: 'pace', title: 'Tidy the timing', desc: 'Lines up the microphones and shortens long pauses.' },
   { key: 'master', title: 'Finish the loudness', desc: 'Evens out the voices and sets the loudness you pick below.' },
 ];
+
+const LIVE_S = 5; // length of the live preview
 
 const DELIVERY = { podcast: -16, streaming: -14, broadcast: -23 };
 
@@ -104,11 +107,12 @@ const state = {
   tracksVersion: 0, // goes up whenever the recordings or bookends change
   intro: null,
   outro: null,
-  openStages: new Set(),
+  stage: 'denoise', // whose settings are open under “Every step”
   worker: null,
   jobSeq: 0,
   job: null, // { id, startedAt, settings, tracksVersion, stages, previews }
   result: null,
+  live: { on: false, start: 0, passage: '', jobId: null, settings: null, waiting: [] },
   encodes: new Map(), // format -> Promise of { bytes, mimeType, effectiveSr }
   encodeWaiting: new Map(), // job id -> { resolve, reject }
 };
@@ -153,6 +157,7 @@ function persist() {
 /** Call after any change to state.config. */
 function configChanged() {
   persist();
+  scheduleLive();
   renderPresets();
   renderWizard();
 }
@@ -165,6 +170,7 @@ function recordingsChanged() {
     player.active = null;
     player.position = 0;
   }
+  resetLive();
   renderTracks();
   renderBookends();
   renderWizard();
@@ -320,7 +326,7 @@ function renderTracks() {
 
   tracks.forEach((track, i) => {
     if (!player.has(track.id)) {
-      player.add(track.id, { audio: track.audio, sr: track.sr, label: track.name, group: 'episode' });
+      player.add(track.id, { audio: track.audio, sr: track.sr, label: track.name, detail: 'Recording, as it came in', ink: RED, group: 'episode' });
     }
     strips.mount($('track-list').children[i], {
       key: track.id,
@@ -350,7 +356,7 @@ function renderBookends() {
     if (clip) {
       count++;
       if (player.sources.get(kind)?.audio !== clip.audio) {
-        player.add(kind, { audio: clip.audio, sr: clip.sr, label: clip.name });
+        player.add(kind, { audio: clip.audio, sr: clip.sr, label: clip.name, detail: 'Joined on as it is', ink: BLUE });
         strips.mount(host, { key: kind, label: clip.name, note: channelNote(clip), ink: BLUE });
       }
     } else {
@@ -496,10 +502,6 @@ function renderRack() {
   const { config } = state;
   // Rows are rebuilt on every change, so hand the keyboard focus to the new copy.
   const focused = document.activeElement?.dataset?.focus;
-  $('cfg-lufs').value = config.lufs;
-  $('cfg-true-peak').value = config.truePeakDb;
-  $('cfg-tp-margin').value = config.tpLimiterMarginDb;
-  $('cfg-out-sr').value = config.outSr;
 
   const { pre, post } = splitOrder();
   let number = 0;
@@ -512,26 +514,30 @@ function renderRack() {
     ...rows(post, 'post'),
     ...rows(['master'], null),
   );
-  if (focused) $('stage-rack').querySelector(`[data-focus="${focused}"]`)?.focus();
+  renderStageDetail();
+  if (focused) $('panel-advanced').querySelector(`[data-focus="${focused}"]`)?.focus();
 }
 
 let dragged = null; // { id, zone }
 
+function isLocked(meta) {
+  return state.config.nocut && meta.timelineEdit;
+}
+
 function renderStage(id, zone, index, count, number) {
   const { config } = state;
   const meta = STAGES.get(id);
-  const locked = config.nocut && meta.timelineEdit;
-  const on = id === 'mixdown' || (id === 'repair' ? config.declip || config.hpfHz > 0 : config[STAGE_KEY[id]]);
-  const open = state.openStages.has(id);
+  const locked = isLocked(meta);
+  const on = !locked && (id === 'mixdown' || (id === 'repair' ? config.declip || config.hpfHz > 0 : config[STAGE_KEY[id]]));
   const own = Object.keys(config.stageOverrides[id] || {}).length;
 
   const row = el(
     'div',
-    { className: 'stage-row' },
+    { className: `stage${on ? '' : ' is-off'}${state.stage === id ? ' is-open' : ''}`, dataset: { stageId: id } },
     zone ? el('span', { className: 'stage-grip', draggable: 'true', title: 'Drag to change the order', 'aria-hidden': 'true' }) : el('span'),
     el('input', {
       type: 'checkbox',
-      checked: on && !locked,
+      checked: on,
       disabled: id === 'mixdown' || locked,
       'aria-label': meta.name,
       dataset: { focus: `${id}-on` },
@@ -543,47 +549,65 @@ function renderStage(id, zone, index, count, number) {
       },
     }),
     el(
-      'div',
-      { className: 'stage-info' },
+      'button',
+      {
+        type: 'button',
+        className: 'stage-open',
+        'aria-pressed': String(state.stage === id),
+        dataset: { focus: `${id}-open` },
+        onClick: () => {
+          state.stage = id;
+          renderRack();
+        },
+      },
       el('span', { className: 'stage-num num' }, String(number)),
       el('strong', {}, meta.name),
-      el('span', { className: 'stage-desc' }, locked ? 'Off, to keep the exact length' : meta.describe(normalizeConfig(config))),
-      own ? el('span', { className: 'stage-own' }, 'Adjusted') : null,
-    ),
-    el(
-      'div',
-      { className: 'stage-controls' },
-      zone ? button('Up', () => moveStage(zone, id, index - 1), { disabled: index === 0, 'aria-label': `Move “${meta.name}” up`, dataset: { focus: `${id}-up` } }) : null,
-      zone ? button('Down', () => moveStage(zone, id, index + 1), { disabled: index === count - 1, 'aria-label': `Move “${meta.name}” down`, dataset: { focus: `${id}-down` } }) : null,
-      button(open ? 'Close' : 'Adjust', () => {
-        if (open) state.openStages.delete(id);
-        else state.openStages.add(id);
-        renderRack();
-      }, { 'aria-expanded': String(open), 'aria-label': `${open ? 'Close' : 'Adjust'} “${meta.name}”`, dataset: { focus: `${id}-open` } }),
+      el('span', { className: 'stage-desc' }, `${locked ? 'Off, to keep the length' : meta.describe(normalizeConfig(config))}${own ? ', adjusted' : ''}`),
     ),
   );
-
-  const card = el('div', { className: `stage${on && !locked ? '' : ' is-off'}`, dataset: { stageId: id } }, row, open ? renderParams(meta) : null);
   if (zone) {
-    card.addEventListener('dragstart', (e) => {
+    row.addEventListener('dragstart', (e) => {
       dragged = { id, zone };
       e.dataTransfer.effectAllowed = 'move';
       e.dataTransfer.setDragImage(row, 0, 0);
     });
-    card.addEventListener('dragend', () => { dragged = null; });
-    card.addEventListener('dragover', (e) => {
+    row.addEventListener('dragend', () => { dragged = null; });
+    row.addEventListener('dragover', (e) => {
       if (dragged?.zone !== zone) return;
       e.preventDefault();
-      card.classList.add('is-target');
+      row.classList.add('is-target');
     });
-    card.addEventListener('dragleave', () => card.classList.remove('is-target'));
-    card.addEventListener('drop', (e) => {
+    row.addEventListener('dragleave', () => row.classList.remove('is-target'));
+    row.addEventListener('drop', (e) => {
       if (dragged?.zone !== zone) return;
       e.preventDefault();
       moveStage(zone, dragged.id, index);
     });
   }
-  return card;
+  return row;
+}
+
+/** The settings of the chosen step, beside the list. */
+function renderStageDetail() {
+  const id = state.stage;
+  const meta = STAGES.get(id);
+  const order = splitOrder();
+  const zone = Object.keys(order).find((key) => order[key].includes(id));
+  const index = zone ? order[zone].indexOf(id) : 0;
+  $('stage-detail').replaceChildren(
+    el(
+      'div',
+      { className: 'section-head' },
+      el('h3', {}, meta.name),
+      zone ? el(
+        'div',
+        { className: 'stage-move' },
+        button('Move up', () => moveStage(zone, id, index - 1), { disabled: index === 0, dataset: { focus: 'move-up' } }),
+        button('Move down', () => moveStage(zone, id, index + 1), { disabled: index === order[zone].length - 1, dataset: { focus: 'move-down' } }),
+      ) : null,
+    ),
+    renderParams(meta),
+  );
 }
 
 function renderParams(meta) {
@@ -616,7 +640,7 @@ function renderParams(meta) {
     if (p.type === 'boolean') {
       control = el('input', { id, type: 'checkbox', checked: value, dataset: focus, onChange: (e) => { set(e.target.checked); renderRack(); } });
     } else if (p.type === 'select') {
-      control = el('select', { id, dataset: focus, onChange: (e) => { set(e.target.value); renderRack(); } },
+      control = el('select', { id, dataset: focus, onChange: (e) => { set(p.options[e.target.selectedIndex].value); renderRack(); } },
         ...p.options.map((o) => el('option', { value: o.value, selected: o.value === value }, o.label)));
     } else {
       const shown = Number(value.toFixed(3));
@@ -645,6 +669,134 @@ function renderParams(meta) {
 }
 
 // ---------------------------------------------------------------------------
+// Step 2: the live preview, a passage that follows the settings
+// ---------------------------------------------------------------------------
+/** The passage where even the quietest microphone has the most to say. */
+function busiestPassage() {
+  const hop = 0.5;
+  const span = LIVE_S / hop;
+  const levels = state.tracks.map(({ audio, sr }) => {
+    const size = Math.round(hop * sr);
+    const blocks = Array.from({ length: Math.floor(audio.length / size) }, (_, b) => {
+      let sum = 0;
+      for (let i = b * size; i < (b + 1) * size; i++) sum += audio[i] * audio[i];
+      return Math.sqrt(sum / size);
+    });
+    const loudest = blocks.reduce((a, b) => Math.max(a, b), 1e-6);
+    return blocks.map((v) => v / loudest);
+  });
+  let best = 0;
+  let bestScore = -1;
+  for (let at = 0; at + span <= Math.max(...levels.map((l) => l.length)); at++) {
+    const score = Math.min(...levels.map((l) => l.slice(at, at + span).reduce((a, b) => a + b, 0)));
+    if (score > bestScore) [best, bestScore] = [at * hop, score];
+  }
+  return best;
+}
+
+/** Forgets the passage, because the recordings changed. */
+function resetLive() {
+  const { live } = state;
+  stopLive();
+  live.on = false;
+  player.remove((key) => key.startsWith('live-'));
+  if (!state.tracks.length) return;
+  const last = Math.max(...state.tracks.map((t) => t.audio.length / t.sr)) - LIVE_S;
+  live.start = last > 0 ? busiestPassage() : 0;
+  $('live-place').hidden = last <= 0;
+  $('live-range').max = Math.max(0, last);
+  $('live-range').value = live.start;
+  $('live-start').textContent = formatTime(live.start);
+  const prepare = (key) => () => new Promise((resolve) => {
+    live.waiting.push({ key, resolve });
+    live.on = true;
+    runLive();
+  });
+  strips.mount($('live-before'), { key: 'live-before', label: 'Before', ink: RED, prepare: prepare('live-before') });
+  strips.mount($('live-after'), { key: 'live-after', label: 'Your settings', ink: BLUE, prepare: prepare('live-after') });
+}
+
+/** Lets go of a run in progress. Whoever waits for its sound stops waiting. */
+function stopLive() {
+  const { live } = state;
+  clearTimeout(live.timer);
+  if (live.jobId) live.settings = null;
+  live.jobId = null;
+  for (const { resolve } of live.waiting.splice(0)) resolve();
+  if (strips.strips.has('live-after')) showLiveUpdating(false);
+}
+
+function showLiveUpdating(on) {
+  $('live-after').classList.toggle('is-updating', on);
+  strips.setNote('live-after', on ? 'Updating' : '');
+  renderTransport();
+}
+
+/** Costs a few seconds of work, so nothing runs until the preview was played once. */
+function scheduleLive() {
+  if (!state.live.on || state.job) return;
+  clearTimeout(state.live.timer);
+  state.live.timer = setTimeout(runLive, 120);
+}
+
+function runLive() {
+  const { live } = state;
+  // The pauses stay, so that both sounds share one clock.
+  const config = { ...clonePlainConfig(state.config), tighten: false };
+  const passage = `${state.tracksVersion}:${live.start}`;
+  const settings = `${passage}:${settingsKey(config)}`;
+  if (settings === live.settings) return;
+  live.settings = settings;
+  live.passage = passage;
+  live.jobId = `live-${++state.jobSeq}`;
+  showLiveUpdating(true);
+  getWorker().postMessage({
+    type: 'live',
+    jobId: live.jobId,
+    passage,
+    config,
+    tracks: state.tracks.map(({ name, audio, sr }) => ({
+      name, sr, audio: audio.slice(Math.round(live.start * sr), Math.round((live.start + LIVE_S) * sr)),
+    })),
+  });
+}
+
+function onLiveMessage(msg) {
+  const { live } = state;
+  if (msg.jobId !== live.jobId) return;
+  if (msg.type === 'liveError') {
+    stopLive();
+    showError(`The preview failed: ${msg.message}`);
+    return;
+  }
+  const key = msg.type === 'live' ? 'live-after' : 'live-before';
+  if (key === 'live-after') {
+    live.jobId = null;
+    showLiveUpdating(false);
+  } else if (live.shown === live.passage && player.has(key)) {
+    return;
+  } else {
+    live.shown = live.passage;
+  }
+  player.add(key, {
+    audio: msg.audio,
+    sr: msg.sr,
+    label: key === 'live-after' ? 'Your settings' : 'Before',
+    detail: `Five seconds from ${formatTime(live.start)}, ${key === 'live-after' ? 'with your settings' : 'as they came in'}`,
+    ink: key === 'live-after' ? BLUE : RED,
+    group: 'live',
+    matchTo: 'live-after',
+    loops: true,
+  });
+  strips.refresh(key);
+  strips.sync();
+  live.waiting = live.waiting.filter((w) => {
+    if (w.key === key) w.resolve();
+    return w.key !== key;
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Step 3: cleanup
 // ---------------------------------------------------------------------------
 function renderSummary() {
@@ -654,7 +806,7 @@ function renderSummary() {
   const files = tracks.length === 1 ? tracks[0].name : `${tracks.length} recordings`;
   const steps = DEFAULT_STAGE_ORDER.filter((id) => isStageOn(id, config)).length;
   const loudness = config.master ? `finished at ${decimal(config.lufs, 0)} LUFS` : 'with the loudness left as it is';
-  $('process-summary').textContent = `${files}, ${length} long. ${steps} steps at ${Math.round(config.strength * 100)}% strength, ${loudness}. You can listen to each step as soon as it is done.`;
+  $('process-summary').textContent = `${files}, ${length} long. ${steps} steps at ${Math.round(config.strength * 100)}% strength, ${loudness}. You can play each step as soon as it is done.`;
 }
 
 function getWorker() {
@@ -674,6 +826,7 @@ function dropWorker(reason) {
   state.worker = null;
   for (const { reject } of state.encodeWaiting.values()) reject(new Error(reason));
   state.encodeWaiting.clear();
+  stopLive();
   if (state.job) finishJob();
 }
 
@@ -696,6 +849,7 @@ function startJob() {
   if (!state.tracks.length || state.job) return;
   showError('');
   clearEpisode();
+  stopLive();
   const worker = getWorker();
   const config = clonePlainConfig(state.config);
   const order = config.stageOrder.filter((id) => isStageOn(id, config));
@@ -747,6 +901,10 @@ function onWorkerMessage(msg) {
     else waiting.reject(new Error(msg.message));
     return;
   }
+  if (msg.type.startsWith('live')) {
+    onLiveMessage(msg);
+    return;
+  }
   const { job } = state;
   if (!job || msg.jobId !== job.id) return;
 
@@ -781,12 +939,20 @@ function renderLedger(job) {
   $('ledger-slot-3').append($('ledger'));
   const long = Math.max(...state.tracks.map((t) => t.audio.length / t.sr)) > PREVIEW_S;
   $('ledger-note').textContent = `Play any step. “Removed” plays only what that step took out.${long ? ` For a long recording, these are its first ${PREVIEW_S} seconds.` : ''}`;
-  $('ledger-list').replaceChildren(...['original', ...job.stages].map((id) => el(
+  $('ledger-list').replaceChildren(...['original', ...job.stages].map((id, i) => el(
     'li',
     { className: 'strip is-pending', dataset: { stage: id } },
     el('span', { className: 'strip-play' }),
-    el('div', { className: 'strip-text' }, el('span', { className: 'strip-name' }, id === 'original' ? 'Before' : STAGES.get(id).name)),
+    el('div', { className: 'strip-text' }, el(
+      'span', { className: 'strip-name' }, i ? el('span', { className: 'num strip-num' }, String(i)) : null, i ? ` ${STAGES.get(id).name}` : 'Before',
+    )),
   )));
+  layOutLedger();
+}
+
+/** Two columns, read downwards. */
+function layOutLedger() {
+  $('ledger-list').style.setProperty('--rows', Math.ceil($('ledger-list').children.length / 2));
 }
 
 function ledgerRow(id) {
@@ -801,13 +967,19 @@ function inkAt(position) {
 function addPreview(job, { stageId, audio, sr }) {
   const original = stageId === 'original';
   const key = original ? 'original' : `stage:${stageId}`;
-  const previous = job.done.at(-1);
+  // Taken now, because the finished result replaces the sound of the first preview.
+  const before = player.sources.get(job.done.at(-1))?.audio;
   job.done.push(key);
   const name = original ? 'Before' : STAGES.get(stageId).name;
+  const number = job.stages.indexOf(stageId) + 1;
+  const place = `Step ${number} of ${job.stages.length}`;
+  const ink = inkAt(number / job.stages.length);
   player.add(key, {
     audio,
     sr,
-    label: original ? name : `After “${name}”`,
+    label: name,
+    detail: original ? 'All recordings, as they came in' : `${place}: the sound after it`,
+    ink,
     group: 'episode',
     timeline: job.cut ? 'cut' : 'raw',
     matchTo: 'final',
@@ -818,10 +990,9 @@ function addPreview(job, { stageId, audio, sr }) {
     const removedKey = `removed:${stageId}`;
     actions.push(button('Removed', () => {
       if (!player.has(removedKey)) {
-        const before = player.sources.get(previous).audio;
         const removed = Int16Array.from(audio, (v, i) => Math.max(-32767, Math.min(32767, before[i] - v)));
         player.add(removedKey, {
-          audio: removed, sr, label: `Removed by “${name}”`, group: 'episode', timeline: player.sources.get(key).timeline, matchTo: 'final', levelOf: key,
+          audio: removed, sr, label: `Removed by “${name}”`, detail: `${place}: only what it took out`, ink: RED, group: 'episode', timeline: player.sources.get(key).timeline, matchTo: 'final', levelOf: key,
         });
       }
       player.toggle(removedKey);
@@ -833,7 +1004,8 @@ function addPreview(job, { stageId, audio, sr }) {
   strips.mount(row, {
     key,
     label: name,
-    ink: inkAt(original ? 0 : (job.stages.indexOf(stageId) + 1) / job.stages.length),
+    number: number || undefined,
+    ink,
     span: () => Math.max(...job.done.map((k) => player.duration(k)).filter((d) => d <= PREVIEW_S + 1)),
     actions,
   });
@@ -851,17 +1023,13 @@ function showResult(msg, job) {
   strips.unmount('original');
   ledgerRow('original').remove();
   ledgerRow('master').remove();
-  player.add('final', { audio: outputAudio, sr: outputSr, label: 'After', group: 'episode', timeline: 'final', matchTo: 'final' });
-  player.add('original', { audio: rawMixAudio, sr: outputSr, label: 'Before', group: 'episode', matchTo: 'final' });
+  layOutLedger();
+  player.add('final', { audio: outputAudio, sr: outputSr, label: 'After', detail: 'The finished version', ink: BLUE, group: 'episode', timeline: 'final', matchTo: 'final' });
+  player.add('original', { audio: rawMixAudio, sr: outputSr, label: 'Before', detail: 'All recordings, as they came in', ink: RED, group: 'episode', matchTo: 'final' });
   const span = () => Math.max(player.duration('original'), player.duration('final'));
   strips.mount($('result-original'), { key: 'original', label: 'Before', note: formatTime(inputDurationS), ink: RED, span });
   strips.mount($('result-final'), { key: 'final', label: 'After', note: formatTime(outputDurationS), ink: BLUE, span });
   if (!player.playing) player.active = 'final';
-
-  const { cuts } = msg.timeline;
-  const savedS = cuts.reduce((sum, cut) => sum + cut.shift, 0);
-  $('duration-note').hidden = savedS < 0.1;
-  $('duration-note').textContent = `Shortened ${cuts.length === 1 ? 'one pause' : `${cuts.length} pauses`}, ${savedS.toFixed(1)} seconds in all. Switching between the two keeps your place in the conversation.`;
 
   renderQc(msg);
   $('export-status').textContent = '';
@@ -873,16 +1041,15 @@ function showResult(msg, job) {
 }
 
 function renderQc(msg) {
-  const { qc, outputDurationS, totalTimeMs } = msg;
+  const { qc, outputDurationS, timeline: { cuts } } = msg;
+  const savedS = cuts.reduce((sum, cut) => sum + cut.shift, 0);
   const mastered = JSON.parse(state.result.settings).master;
   const rows = [
     ['Loudness', `${decimal(qc.lufsDualMono)} LUFS`, mastered ? `target ${decimal(qc.targetLufs)}` : 'left as it was'],
     ['Highest peak', `${decimal(qc.truePeakDb)} dBTP`, mastered ? `limit ${decimal(qc.targetTruePeakDb)}` : ''],
-    ['Loudness range', `${decimal(qc.lra)} LU`, ''],
-    ['Length', formatTime(outputDurationS), ''],
-    ['Cleanup took', formatTime(totalTimeMs / 1000), ''],
+    ['Length', formatTime(outputDurationS), cuts.length ? `${savedS.toFixed(1)} s shorter` : ''],
   ];
-  $('qc-heading').textContent = qc.ok ? 'Delivery check: passed' : 'Delivery check: have a look';
+  $('qc-heading').textContent = qc.ok ? 'Ready to publish' : 'Have a look first';
   $('qc-list').replaceChildren(...rows.map(([name, value, note]) =>
     el('div', {}, el('dt', {}, name), el('dd', { className: 'num' }, value, note ? el('small', {}, ` ${note}`) : null))));
   $('qc-warnings').replaceChildren(...qc.warnings.map((w) => el('li', {}, w)));
@@ -933,7 +1100,30 @@ function downloadReport() {
 // ---------------------------------------------------------------------------
 // Transport and steps
 // ---------------------------------------------------------------------------
+let drawnNow = null;
+
+/** The active sound's own print, so that the player shows what plays and where in it. */
+function drawNow() {
+  const print = strips.printOf(player.active);
+  if (print === drawnNow) return;
+  drawnNow = print;
+  drawPrint($('now-paper').firstChild, print, player.sources.get(player.active).ink);
+}
+
+/** Takes the page to the strip of the active sound. */
+function showActive() {
+  const key = player.sources.get(player.active).levelOf;
+  const section = strips.strips.get(key)?.host.closest('section[id^="wizard-step"]');
+  if (section) goToStep(Number(section.id.at(-1)));
+  strips.strips.get(key)?.host.scrollIntoView({ block: 'center' });
+}
+
 function renderTime() {
+  const at = player.duration() ? (player.time() / player.duration()) * 100 : 0;
+  $('now-paper').lastChild.style.left = `${at}%`;
+  $('now-paper').setAttribute('aria-valuemax', String(Math.round(player.duration())));
+  $('now-paper').setAttribute('aria-valuenow', String(Math.round(player.time())));
+  $('now-paper').setAttribute('aria-valuetext', `${formatTime(player.time())} of ${formatTime(player.duration())}`);
   $('time-current').textContent = formatTime(player.time());
   $('time-total').textContent = formatTime(player.duration());
 }
@@ -945,6 +1135,8 @@ function renderTransport() {
   $('transport').classList.toggle('is-playing', player.playing);
   $('transport-play').setAttribute('aria-label', player.playing ? 'Pause' : 'Play');
   $('now-label').textContent = source.label;
+  $('now-detail').textContent = state.live.jobId && player.active === 'live-after' ? 'Updating to your latest change' : source.detail;
+  drawNow();
   $('transport-loop').setAttribute('aria-pressed', String(player.loop));
   $('loudness-match').hidden = !source.matchTo;
   $('loudness-match').setAttribute('aria-pressed', String(player.matchLoudness));
@@ -985,8 +1177,6 @@ function renderWizard() {
   $('stale-result-banner').hidden = !stale;
   renderSummary();
 
-  $('wizard-prev').hidden = step === 1 || busy;
-  $('wizard-start-over').hidden = step !== 4;
   const next = $('wizard-next');
   next.hidden = step === 4 || busy || !state.tracks.length || (step === 3 && !state.result);
   next.textContent = `Next: ${STEP_NAMES[step] || ''}`;
@@ -997,11 +1187,14 @@ function goToStep(step) {
   state.step = step;
   if (step === 3) $('ledger-slot-3').append($('ledger'));
   if (step === 4) $('ledger-slot-4').append($('ledger'));
-  if (step === 2) renderSettings();
+  if (step === 2) {
+    renderSettings();
+    scheduleLive();
+  }
   renderWizard();
   $('wizard-announce').textContent = `Step ${step} of 4: ${STEP_NAMES[step - 1]}`;
   $(`step${step}-heading`).focus({ preventScroll: true });
-  if (window.scrollY > $('studio-shell').offsetTop) $('studio-shell').scrollIntoView();
+  window.scrollTo(0, 0);
 }
 
 function startOver() {
@@ -1125,6 +1318,11 @@ document.querySelector('.mode-switch').addEventListener('keydown', (e) => {
   other.click();
   other.focus();
 });
+$('live-range').addEventListener('input', (e) => {
+  state.live.start = Number(e.target.value);
+  $('live-start').textContent = formatTime(state.live.start);
+  scheduleLive();
+});
 $('strength').addEventListener('input', (e) => {
   state.config.strength = Number(e.target.value) / 100;
   configChanged();
@@ -1152,18 +1350,6 @@ $('reset-order-btn').addEventListener('click', () => {
   configChanged();
   renderRack();
 });
-for (const [id, key] of [['cfg-lufs', 'lufs'], ['cfg-true-peak', 'truePeakDb'], ['cfg-tp-margin', 'tpLimiterMarginDb']]) {
-  $(id).addEventListener('change', ({ target }) => {
-    if (target.value !== '') state.config[key] = Math.max(Number(target.min), Math.min(Number(target.max), Number(target.value)));
-    configChanged();
-    renderRack();
-  });
-}
-$('cfg-out-sr').addEventListener('change', (e) => {
-  state.config.outSr = Number(e.target.value);
-  configChanged();
-});
-
 // Steps 3 and 4
 $('process-btn').addEventListener('click', startJob);
 $('cancel-btn').addEventListener('click', cancelJob);
@@ -1182,8 +1368,18 @@ $('download-qc').addEventListener('click', downloadReport);
 
 // Transport
 $('transport-play').addEventListener('click', () => player.toggle());
-$('transport-back').addEventListener('click', () => player.skip(-5));
-$('transport-fwd').addEventListener('click', () => player.skip(5));
+$('now').addEventListener('click', showActive);
+scrub($('now-paper'), (x) => player.seek(x * player.duration()), (x) => player.seek(x * player.duration()));
+$('now-paper').addEventListener('keydown', (e) => {
+  const delta = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5 }[e.key];
+  if (!delta) return;
+  e.preventDefault();
+  player.skip(delta);
+});
+new ResizeObserver(() => {
+  drawnNow = null;
+  if (player.active) drawNow();
+}).observe($('now-paper'));
 $('transport-loop').addEventListener('click', () => player.setLoop(!player.loop));
 $('loudness-match').addEventListener('click', () => player.setMatchLoudness(!player.matchLoudness));
 document.addEventListener('keydown', (e) => {
@@ -1194,7 +1390,6 @@ document.addEventListener('keydown', (e) => {
 });
 
 for (let n = 1; n <= 4; n++) $(`step-tab-${n}`).addEventListener('click', () => goToStep(n));
-$('wizard-prev').addEventListener('click', () => goToStep(state.step - 1));
 $('wizard-next').addEventListener('click', () => goToStep(state.step + 1));
 $('wizard-start-over').addEventListener('click', startOver);
 window.addEventListener('beforeunload', (e) => {
@@ -1210,7 +1405,7 @@ function mountDemo() {
     loading ||= Promise.all(['before', 'after'].map(async (name) => {
       const clip = await fetchAudio(`./sample/${name}.mp3`, name);
       player.add(`demo-${name}`, {
-        audio: clip.audio, sr: clip.sr, label: name === 'before' ? 'Sample, before' : 'Sample, after', group: 'demo', matchTo: 'demo-after',
+        audio: clip.audio, sr: clip.sr, label: name === 'before' ? 'Sample, before' : 'Sample, after', detail: name === 'before' ? 'Two microphones, as they came in' : 'Cleaned up by Podcare', ink: name === 'before' ? RED : BLUE, group: 'demo', matchTo: 'demo-after',
       });
     })).catch((err) => {
       loading = null;
@@ -1219,7 +1414,7 @@ function mountDemo() {
     return loading;
   };
   for (const [name, label, note, ink] of [
-    ['before', 'Before', 'Two microphones, one fridge', RED],
+    ['before', 'Before', 'Two microphones', RED],
     ['after', 'After', 'Cleaned up by Podcare', BLUE],
   ]) {
     const key = `demo-${name}`;

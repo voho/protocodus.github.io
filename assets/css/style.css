@@ -250,6 +250,8 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
 .footer-tagline { max-width: 56ch; color: var(--fg-faint); font-size: 0.875rem; }
 .footer-bottom { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 1rem; border-top: 1px solid var(--line); margin-top: 2rem; padding-top: 1.25rem; }
 .footer-meta { color: var(--fg-faint); font-size: 0.875rem; }
+.coffee-link { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 36px; color: var(--fg-muted); }
+.coffee-link:hover { color: var(--accent); }
 
 /* Keep all content visible without JavaScript. Only the enhanced menu needs it. */
 @media (max-width: 1000px) {
