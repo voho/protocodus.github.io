@@ -22,28 +22,26 @@ try {
     const renderer = new T.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
     const map = await new T.TextureLoader().loadAsync('./world/regions/crops.webp');
     map.colorSpace = T.SRGBColorSpace;
-    const material = new T.MeshLambertMaterial({ map, vertexColors: true, alphaTest: 0.42, side: T.DoubleSide });
+    // The row receives the same sunlight as the live plants. Bake only
+    // albedo and coverage, so changing detail never applies lighting twice.
+    const material = new T.MeshBasicMaterial({ map, vertexColors: true, alphaTest: 0.42, side: T.DoubleSide });
     const mask = new T.MeshBasicMaterial({ map, alphaTest: 0.42, side: T.DoubleSide });
     mask.onBeforeCompile = shader => { shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', 'gl_FragColor=vec4(1.);'); };
     const sheets = ['colour', 'cover'].map(() => Object.assign(document.createElement('canvas'), { width: paintings.width, height: paintings.height }));
     const scene = new T.Scene();
-    scene.add(new T.HemisphereLight(0xfffcf4, 0x858a6f, 2.2));
-    const sun = new T.DirectionalLight(0xfff4df, 1.1);
-    sun.position.set(-2, 6, 4);
-    scene.add(sun);
     for (const [name, [{ geometry }]] of Object.entries(models)) {
       if (!paintings[name]) continue;
       const { high, wide, side, top } = paintings[name];
       const row = new T.Group();
       for (const at of [-LENGTH / 2, LENGTH / 2]) {
-        const plant = at > 0 && name === 'sunflower' ? models.sunflowerB[0].geometry : geometry;
+        const plant = at > 0 ? models[name + 'B'][0].geometry : geometry;
         const piece = new T.Mesh(plant, material);
         piece.position.x = at;
-        if (at > 0 && name !== 'sunflower') piece.rotation.y = Math.PI;
+        if (at > 0 && name === 'maize') piece.rotation.y = Math.PI;
         row.add(piece);
         // The neighbours fill in what reaches past the ends.
         const next = piece.clone();
-        next.position.x = at < 0 ? at + 4 * LENGTH - 2 * LENGTH : at - 2 * LENGTH;
+        next.position.x = at < 0 ? at + 2 * LENGTH : at - 2 * LENGTH;
         row.add(next);
       }
       scene.add(row);

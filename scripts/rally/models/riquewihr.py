@@ -105,14 +105,14 @@ def awning(m, width):
     # Stripes follow the slope over the folding arms and the scalloped valance.
     count = 11
     for i in range(count):
-        color, key = (0xffffff, 'lime@near:awning') if i % 2 == 0 else (0xfff2d5, 'lime@near')
+        color, key = (0xffffff, 'lime@near:awning') if i % 2 == 0 else (0xfff2d5, 'lime@near:awningTrim')
         a, b = width * (i / count - 0.5), width * ((i + 1) / count - 0.5)
         m.poly(key, [(a, -1.35, 2.36), (b, -1.35, 2.36), (b, 0, 2.77), (a, 0, 2.77)], color)
         m.poly(key, [(a, -1.35, 2.36), (a, -1.35, 2.19), ((a + b) / 2, -1.35, 2.14), (b, -1.35, 2.19), (b, -1.35, 2.36)], color)
     for s in (-1, 1):
         x = s * (width / 2 - 0.14)
-        m.tube('metal@near', [(x, 0, 2.06), (x, -1.32, 2.34), (x, 0, 2.73)], 0.024, IRON, 4)
-    m.tube('metal@near', [(-width / 2, -1.32, 2.32), (width / 2, -1.32, 2.32)], 0.026, IRON, 4)
+        m.tube('metal@near:awningIron', [(x, 0, 2.06), (x, -1.32, 2.34), (x, 0, 2.73)], 0.024, IRON, 4)
+    m.tube('metal@near:awningIron', [(-width / 2, -1.32, 2.32), (width / 2, -1.32, 2.32)], 0.026, IRON, 4)
 
 
 def shopfront(m, name, width, front):
@@ -302,18 +302,20 @@ def pressoir():
     return m
 
 
-def horloge(m):
+def horloge(m, gate=False):
     """The hands of the Hunawihr church clock end in bunches of grapes."""
-    key, gilt = 'metal@yard', 0xebb95a
-    m.lathe(key, [(1.24, 0), (1.24, 0.075), (1.21, 0.102), (0, 0.102)], 0x726e61, 24)
-    m.lathe(key, [(0.846, 0.103), (0.826, 0.12), (0, 0.12)], 0x807e71, 20)
+    key, gilt = 'metal@yard', 0xe7a941 if gate else 0xebb95a
+    if gate:
+        m.box(key, (-1.271, -1.271, -.035), (1.271, 1.271, .041), 0x86b9c9)
+    m.lathe(key, [(1.24, 0), (1.24, 0.075), (1.21, 0.102), (0, 0.102)], 0xfff9d9 if gate else 0x726e61, 24)
+    m.lathe(key, [(0.846, 0.103), (0.826, 0.12), (0, 0.12)], 0x87bfca if gate else 0x807e71, 20)
     m.lathe(key, [(0.84, 0.111), (0.805, 0.14), (0.77, 0.141)], gilt, 20)
     # Paint the Roman numerals on the outer ring.
     for i, marks in enumerate(('XII', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI')):
         with m.at(turn=-i * math.pi / 6):
             def stroke(x0, x1):
                 m.poly(key, [(x0 - 0.022, 0.88, 0.112), (x0 + 0.022, 0.88, 0.112),
-                             (x1 + 0.022, 1.14, 0.112), (x1 - 0.022, 1.14, 0.112)], 0xfff6d8)
+                             (x1 + 0.022, 1.14, 0.112), (x1 - 0.022, 1.14, 0.112)], 0x342f31 if gate else 0xfff6d8)
             x = -sum(0.081 if c == 'I' else 0.184 for c in marks) / 2
             for c in marks:
                 w = 0.081 if c == 'I' else 0.184
@@ -323,9 +325,13 @@ def horloge(m):
                     stroke(x + (w / 2 if c == 'V' else 0.027), x + w - 0.027)
                     stroke(x + (w / 2 if c == 'V' else w - 0.027), x + 0.027)
                 x += w
-    for angle, scale in ((1.12, 0.89), (-0.23, 1.04)):
+    hands = ((1.128, .82), (-.956, 1.12)) if gate else ((1.12, .89), (-.23, 1.04))
+    for angle, scale in hands:
         with m.at(turn=angle, scale=scale):
             m.beam(key, (0, -0.16, 0.173), (0, 0.87, 0.173), 0.045, 0.031, gilt)
+            if gate:
+                m.poly(key, [(-.089, .659, .215), (0, .508, .215), (.089, .659, .215), (0, .913, .215)], gilt)
+                continue
             for x, y in ((-0.1, 0.43), (0, 0.43), (0.1, 0.43), (-0.05, 0.535), (0.05, 0.535), (0, 0.63)):
                 with m.at(x, y, 0.19):
                     m.lathe(key, [(0.062, 0), (0.057, 0.034), (0, 0.058)], gilt, 5)
@@ -410,4 +416,47 @@ def lavoir():
                     m.tube('metal@near', [(-0.2, 0, 1.73), (-0.53, 0, 1.83), (-0.69, 0, 1.79)], 0.046, IRON, 6)
                     m.tube('metal@near', [(-0.68, 0, 1.79), (-0.8, 0, 1.66), (-0.91, 0, 1.36), (-0.98, 0, 0.892)],
                            [0.029, 0.022, 0.017, 0.013], 0xcde6ef, 5)
+    return m
+
+def kougelhopf():
+    """Ribbed Alsatian cakes with a sugar-dusted crown and almonds."""
+    m = Model('kougelhopf', seed=152, ao=.48, reach=.23)
+    key = 'leaf@near'
+    for x, scale, turn in ((-.173, .99, -.348), (.158, .88, .352)):
+        with m.at(x, -.011, turn=turn, scale=scale):
+            profile = [(.152, .002, 0xab5a24), (.168, .083, 0xd3863b), (.117, .192, 0xc36a2d),
+                       (.096, .211, 0xffdca8), (.042, .199, 0xfff0ce), (.045, .031, 0x9d461e)]
+            points, faces, shades = [], [], []
+            for j, (r, h, tone) in enumerate(profile):
+                for i in range(20):
+                    phi = i * math.pi / 10 + h * 1.86
+                    k = .89 if i % 2 and j < 4 else 1
+                    points.append((r * k * math.cos(phi), r * k * math.sin(phi), h))
+                    shades.append(tone if not i % 2 or j > 1 else 0x9b491d)
+                    if j:
+                        a, b = 20 * (j - 1) + i, 20 * (j - 1) + (i + 1) % 20
+                        faces.append((a, b, b + 20, a + 20))
+            m.mesh(key, points, faces, shades)
+            for i in range(8):
+                with m.at(turn=i * math.pi / 4):
+                    m.tube(key, [(.06, 0, .204), (.096, 0, .211)], [.015, .009], 0xe7b071, 4)
+    return m
+
+
+def wash_basket():
+    """A low oval wicker hamper, a folded cloth and two small handles."""
+    m = Model('washBasket', seed=35, ao=.57, reach=.36)
+    around, key, cane = 14, 'paintedWood@near', 0xbb8153
+    for j in range(5):
+        h, r = .061 * j, .294 + .024 * j
+        m.mesh(key, [(r1 * math.cos(i * math.tau / around), r1 * .677 * math.sin(i * math.tau / around), z)
+                     for r1, z in ((r, h), (r + .036, h + .061)) for i in range(around)],
+               [(i, (i + 1) % around, around + (i + 1) % around, around + i) for i in range(around)],
+               cane if j % 2 else 0xd49d62)
+    for s in (-1, 1):
+        m.tube(key, [(.369 * s, -.121, .214), (.431 * s, -.074, .402), (.427 * s, .072, .402), (.37 * s, .135, .23)],
+               .023, cane, 5)
+    for j in range(3):
+        m.box('leaf@near', (-.294, -.207, .115 + .076 * j), (.294, .18, .209 + .076 * j),
+              (0x748c9a, 0xcc5946, 0xfff7df)[j], bevel=.017, skip='d')
     return m

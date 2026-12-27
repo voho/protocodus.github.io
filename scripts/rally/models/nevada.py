@@ -248,6 +248,109 @@ def shelter():
     return m
 
 
+def day_pack():
+    """A canvas hiking pack, its bedroll lashed above the front pocket."""
+    m = Model('dayPack', seed=306, reach=0.46, ao=0.62, crease=46)
+    key, tape, dark = 'cloth@near:pack', 'cloth@near', 0x383531
+    m.box(key, (-0.183, -0.126, 0.008), (0.183, 0.114, 0.551), 0xf2eee6, bevel=0.058)
+    m.box(key, (-0.134, -0.201, 0.052), (0.134, -0.086, 0.36), 0xe7dcd0, bevel=0.036)
+    m.box(tape, (-0.13, -0.201, 0.266), (0.13, -0.19, 0.282), 0x49443b)
+    m.box(tape, (-0.039, -0.204, 0.181), (0.039, -0.2, 0.223), 0xeedcb6)
+    m.tube(tape, [(-0.066, 0.033, 0.542), (-0.046, 0.02, 0.602), (0.046, 0.02, 0.602), (0.066, 0.033, 0.542)],
+           0.013, dark, sides=5)
+    for s in (-1, 1):
+        m.tube(tape, [(s * 0.147, 0.09, 0.087), (s * 0.124, 0.185, 0.242), (s * 0.086, 0.164, 0.449),
+                      (s * 0.061, 0.083, 0.51)], [0.018, 0.025, 0.03, 0.027], dark, sides=5)
+        m.box(tape, (s * 0.1 - 0.012, -0.203, 0.065), (s * 0.1 + 0.012, -0.197, 0.404), 0x574839)
+        m.box('metal@near', (s * 0.1 - 0.019, -0.208, 0.305), (s * 0.1 + 0.019, -0.202, 0.36), dark)
+    with m.at(0, -0.16, 0.469, roll=math.pi / 2):
+        m.lathe(tape, [(0, -0.245), (0.076, -0.245), (0.084, -0.235), (0.084, 0.235), (0.076, 0.245), (0, 0.245)],
+                [0x625e46, 0xbba068, 0xd4b685, 0xcbb27e, 0xab9259, 0x6a5942], sides=10)
+        for pos in (-0.1, 0.1):
+            m.lathe(tape, [(0.088, pos - 0.015), (0.088, pos + 0.015)], dark, sides=10)
+    with m.at(0.191, 0, 0.057):
+        m.lathe('metal@near', [(0.056, 0.074), (0.055, 0.252), (0.037, 0.274), (0.037, 0.312), (0, 0.312)],
+                [0xa1b6b9, 0xd2d8d6, 0x8c9b9d, dark, dark], sides=8)
+        m.lathe(key, [(0.05, 0), (0.066, 0.024), (0.068, 0.181)], 0xcdc6bd, sides=8)
+    return m
+
+
+def long_lens():
+    """A field tripod with telescopic legs, ball head and long white lens."""
+    m = Model('longLens', seed=307, reach=0.64, crease=44)
+    key, black, steel = 'metal@near', 0x26282a, 0x8b8b85
+    for i in range(3):
+        angle = math.tau * i / 3 - math.pi / 2
+        with m.at(turn=angle):
+            m.tube(key, [(x, 0, z) for x, z in ((0.57, -0.17), (0.51, 0), (0.325, 0.51), (0.301, 0.56),
+                                                (0.166, 0.92), (0.15, 0.974), (0.038, 1.271))],
+                   [0.015, 0.012, 0.017, 0.018, 0.019, 0.02, 0.021],
+                   [black, steel, steel, black, 0x3e4148, 0x252326, black], sides=6)
+            m.tube(key, [(0.196, 0, 0.847), (0, 0, 0.953)], 0.009, steel, sides=4)
+    m.lathe(key, [(0.019, 0.887), (0.022, 1.236), (0.062, 1.239), (0.063, 1.292),
+                  (0.031, 1.309), (0.03, 1.402), (0.06, 1.413)], [steel, steel, black, black, 0xd78738, black, black], sides=9)
+    m.box(key, (-0.084, -0.066, 1.413), (0.084, 0.047, 1.523), black, bevel=0.012)
+    m.box(key, (-0.064, 0.047, 1.431), (0.027, 0.051, 1.494), 0x557178)
+    m.box(key, (-0.028, -0.053, 1.513), (0.026, 0.06, 1.546), 0x252529, bevel=0.005)
+    with m.at(0, -0.032, 1.483, tilt=math.pi / 2):
+        cream = 0xe9e9d8
+        m.lathe(key, [(0.044, 0.01), (0.056, 0.056), (0.056, 0.082), (0.054, 0.085), (0.054, 0.161),
+                      (0.062, 0.172), (0.062, 0.206), (0.073, 0.247), (0.076, 0.286), (0.066, 0.286),
+                      (0.063, 0.258), (0, 0.256)],
+                [black, cream, cream, black, black, cream, cream, cream, 0xa53b2b, black, 0x213035, 0x457588], sides=10)
+    m.tube(key, [(0, 0, 1.385), (0.164, 0.207, 1.249), (0.228, 0.292, 1.192)], [0.008, 0.012, 0.017], black, sides=6)
+    return m
+
+
+def ice_chest():
+    """A hard insulated chest with a two-piece lid and folding handles."""
+    m = Model('iceChest', seed=308, reach=0.55, ao=0.68)
+    key, cream = 'metal@near', 0xeaeae0
+    m.box(key + ':body', (-0.354, -0.204, 0.006), (0.354, 0.204, 0.351), 0xf8f8f6, bevel=0.036)
+    m.box(key, (-0.36, -0.215, 0.335), (0.36, 0.215, 0.402), cream, bevel=0.019)
+    m.box(key, (-0.339, -0.19, 0.394), (0.339, 0.19, 0.413), 0xf8f7ed, bevel=0.008)
+    for s in (-1, 1):
+        m.box(key, (s * 0.223 - 0.028, -0.217, 0.268), (s * 0.223 + 0.028, -0.203, 0.376), 0x343737)
+        m.tube(key, [(x * s, y, z) for x, y, z in ((0.346, -0.091, 0.287), (0.371, -0.091, 0.291),
+                (0.382, -0.076, 0.195), (0.382, 0.076, 0.195), (0.371, 0.091, 0.291), (0.346, 0.091, 0.287))],
+               [0.018, 0.012, 0.015, 0.015, 0.012, 0.018], cream, sides=5)
+    return m
+
+
+def sun_hat():
+    """Creased straw crown, rolled brim, dark ribbon."""
+    m = Model('sunHat', seed=309, reach=0.236)
+    key = 'cloth@near'
+    m.lathe(key, [(0.081, 0.016), (0.109, 0.006), (0.204, 0.013), (0.211, 0.025), (0.194, 0.023),
+                  (0.108, 0.016), (0.1, 0.069), (0.09, 0.137), (0.074, 0.15), (0.036, 0.138), (0, 0.131)],
+            [0x946930, 0xdaaf6b, 0xe8c584, 0xf5d894, 0xeacf93, 0x9b6b40, 0xe1b76e, 0xdcbc84, 0xf7d990, 0xebbf75, 0xc09456], sides=14)
+    m.lathe(key, [(0.11, 0.026), (0.104, 0.06)], 0x67452b, sides=14)
+    return m
+
+
+def trail_panel():
+    """Small shaded map board on heavy timber posts, with a folded steel cap."""
+    m = Model('trailPanel', seed=310, reach=0.93, ao=0.61)
+    frame, wood = 0x744526, 'boards@yard'
+    for s in (-1, 1):
+        with m.at(s * 1.183, 0, 0):
+            m.box(wood, (-0.097, -0.122, -0.71), (0.097, 0.122, 2.369), frame, bevel=0.018)
+            m.box('metal@near', (-0.102, -0.126, -0.51), (0.102, 0.126, 0.271), 0x49362c)
+            m.beam('boards@near', (0, 0, 1.977), (0, -0.445, 2.306), 0.086, 0.087, 0x784a2b)
+            for h in (0.206, 0.826, 1.63):
+                m.tube('metal@near', [(0, -0.131, h), (0, -0.148, h)], 0.024, 0x857867, sides=6)
+    m.box(wood, (-1.132, -0.088, 0.71), (1.132, 0.118, 2.154), 0x603a22)
+    m.box('metal@near', (-1.052, -0.126, 0.786), (1.052, -0.076, 2.105), 0xe4ddbb)
+    m.box(wood, (-1.376, -0.115, 2.128), (1.376, 0.121, 2.35), frame)
+    m.box(wood, (-1.154, -0.153, 0.667), (1.154, 0.15, 0.779), 0x8f5b39)
+    with m.at(0, 0, 2.358, tilt=0.127):
+        m.box('metal@yard', (-1.427, -0.523, -0.018), (1.427, 0.393, 0.056), 0x50352a)
+        for i in range(11):
+            x = i * 0.267 - 1.335
+            m.box('metal@near', (x, -0.514, 0.054), (x + 0.023, 0.387, 0.083), 0x775444)
+    return m
+
+
 def ledge():
     """A low shelf breaking into angular clasts on the flank of a wash."""
     m = Model('ledge', seed=97, reach=1.3, crease=38)
@@ -431,6 +534,7 @@ def hoodoo():
 
 
 MODELS = [
+    day_pack, long_lens, ice_chest, sun_hat, trail_panel,
     fluted_wall, alcove, blade, fire_wave, ribbon, chalk_dome, silica, kaolin, slot_fin,
     lambda: boulder('cobble', 30, (1.6, 1.2), 1.2, RED[:4], fissures=0.08, columns=16, rows=9, foot=0.4), hoodoo, arch, cabin, shelter, trail_marker, ledge, creosote, scrub, brittlebush, yucca, yucca_spike, cactus, talus,
 ]

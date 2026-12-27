@@ -52,7 +52,10 @@ def belvedere():
     end = [pane(u, storey * f + 0.85) for f in range(4) for u in (2.2, 6.0, 9.8)]
     key = 'stone@far:wall'
     m.wall(key, (x0, y0), (x1, y0), -4, top, GRANITE, long_)
-    m.wall(key, (x1, y0), (x1, y1), -4, top, GRANITE, [o for o in end if o['z'] > 3])
+    # Step straight through the central French door onto the red veranda.
+    access = [o for o in end if o['z'] > 3 and not (o['u'] == 6 and o['z'] < 5)]
+    access.append(pane(6, 3.42, 1.22, 2.178))
+    m.wall(key, (x1, y0), (x1, y1), -4, top, GRANITE, access)
     m.wall(key, (x1, y1), (x0, y1), -4, top, GRANITE, [pane(u, storey * f + 0.85) for f in range(4) for u in (2.0, 5.6, 9.2, 12.8, 16.4, 20.0)])
     m.wall(key, (x0, y1), (x0, y0), -4, top, GRANITE, end)
     for x in (x0, x1):
@@ -106,12 +109,27 @@ def grand():
     row = [1.9 + i * 3.22 for i in range(11)]
     def floors(us):
         return [pane(u, storey * f + 0.85, shutter=GREEN, slats=False) for f in range(5) for u in us]
-    front = [o for o in floors(row) if o['z'] > 3 or abs(o['u'] - 18) > 2] + [door(18, 0, 1.7, 2.7, color=0x4b3a2c, trim=0xc9d2da, trim_key='stone:trim', arch=0.4, glass=1.1)]
+    front = []
+    for f in range(5):
+        for u in row:
+            if not f and abs(u - 18) < 2:
+                continue
+            if 1 <= f <= 3 and abs(abs(u - 18) - 9.6) < 0.1:
+                front.append(pane(u, storey * f + 0.72, 1.093, 1.983, slats=False))
+            else:
+                front.append(pane(u, storey * f + 0.85, slats=False))
+    front.append(door(18, 0, 1.7, 2.7, color=0x4b3a2c, trim=0xc9d2da, trim_key='stone:trim', arch=0.4, glass=1.1))
     m.wall('lime@far:wall', (x0, y0), (x1, y0), -3, top, PALE, front)
     m.wall('lime@far:wall', (x1, y0), (x1, y1), -3, top, PALE, floors((2.4, 6.5, 10.6)))
     m.wall('lime@far:wall', (x1, y1), (x0, y1), -3, top, PALE, floors(row))
     m.wall('lime@far:wall', (x0, y1), (x0, y0), -3, top, PALE, floors((2.4, 6.5, 10.6)))
-    m.box('stone:trim', (x0 - 0.06, y0 - 0.06, -3), (x1 + 0.06, y1 + 0.06, 0.7), 0xc9d2da, skip='td')
+    # The stone base stops either side of the main entrance.
+    m.box('stone:trim', (x0 - 0.06, y0, -3), (x1 + 0.06, y1 + 0.06, 0.7), 0xc9d2da, skip='tdf')
+    for a, b in ((x0 - 0.06, -0.856), (0.856, x1 + 0.06)):
+        m.box('stone:trim', (a, y0 - 0.06, -3), (b, y0, 0.7), 0xc9d2da, skip='db')
+    m.box('paintedWood@near', (-0.036, y0 + 0.132, 0), (0.036, y0 + 0.18, 2.652), 0x705038, skip='b')
+    for s in (-1, 1):
+        m.box('metal@near', (s * 0.138 - 0.026, y0 + 0.081, 0.91), (s * 0.138 + 0.026, y0 + 0.202, 1.198), 0xc9a66c)
     m.box('stone@far:trim', (x0 - 0.35, y0 - 0.35, top - 0.1), (x1 + 0.35, y1 + 0.35, top + 0.2), 0xd2dae0)
     m.hip_roof('slate@far:roof', x0, x1, y0, y1, top + 0.2, 4.6, 0xa3acb6, eave=0.6, thick=0.14)
     with m.at(0, y0 + 0.2, top + 0.2):  # the gable over the door
@@ -151,6 +169,27 @@ def chapel():
     return m
 
 
+def larch_courses(m, length, windows, gable):
+    """Through tenons at the corner alternate from one face to the next.
+    Cut the courses back to the jambs so the openings stay recessed."""
+    for i in range(7):
+        z = 2.2 + i * 0.314
+        proud = (i % 2 == 0) != gable
+        end = 0.26 if proud else -0.1
+        gaps = []
+        for o in windows:
+            if z + 0.306 > o['z'] and z < o['z'] + o['h']:
+                gaps.extend([o['u'] - o['w'] / 2, o['u'] + o['w'] / 2])
+        stops = [-end, *gaps, length + end]
+        colour = shade(rgb(0xb98a62), (0.92, 0.85, 1.08, 0.837, 0.977, 1.03, 0.89)[i])
+        for start, finish in zip(stops[::2], stops[1::2]):
+            m.box('boards@near:larch', (start, -0.037, z), (finish, 0.113, z + 0.295), colour, skip='b')
+        if proud:
+            # Exposed end grain weathers to grey more slowly under the eaves.
+            for x in (-end, length + end):
+                m.box('boards@near:larch', (x - 0.006, -0.036, z + 0.003), (x + 0.006, 0.112, z + 0.292), 0xbb9167, skip='tbdf')
+
+
 def hut():
     """An alp hut: field stone below, sun-black larch above, a roof of slabs."""
     m = Model('hut', seed=27, crease=25)
@@ -160,13 +199,16 @@ def hut():
     m.wall('rubble:base', (4, -3), (4, 3), -1.5, 2.2, GRANITE, [window(3, 0.9, 0.7, 0.7, frame=0xe8e0d0, panes=(2, 2))])
     m.wall('rubble:base', (4, 3), (-4, 3), -1.5, 2.2, GRANITE)
     m.wall('rubble:base', (-4, 3), (-4, -3), -1.5, 2.2, GRANITE)
-    sash_ = lambda u, z: window(u, z, 0.75, 0.85, frame=0xe8e0d0, panes=(2, 2), shutter=0x9a3b2c, slats=False)
+    sash_ = lambda u, z: window(u, z, 0.75, 0.85, frame=0xe8e0d0, panes=(2, 2), shutter=0xffffff, slats=True)
     for a, b, o, g in (((-4, -3), (4, -3), [sash_(2, 2.9), sash_(6, 2.9)], None), ((4, -3), (4, 3), [sash_(3, 3.0)], [(3, 6.1)]), ((4, 3), (-4, 3), [], None), ((-4, 3), (-4, -3), [sash_(3, 3.0)], [(3, 6.1)])):
-        m.wall('boards', a, b, 2.2, 4.4, 0xb98a62, o, gable=g, reveal=0.1)
+        m.wall('boards:larch', a, b, 2.2, 4.4, 0xb98a62, o, gable=g, reveal=0.1)
         with m.along(a, b):
-            length = math.dist(a, b)
-            for i in range(7):
-                m.box('boards@near', (-0.18, -0.035, 2.2 + i * 0.32), (length + 0.18, 0.02, 2.47 + i * 0.32), shade(rgb(0xb98a62), rng.uniform(0.75, 1.05)), skip='b') if not o else None
+            larch_courses(m, math.dist(a, b), o, g is not None)
+    # Dark purlins below the projecting roof on both gables.
+    for y in (-2.28, 0, 2.28):
+        z = 5.97 - abs(y) * 1.7 / 3
+        m.box('boards@near:larch', (-4.414, y - 0.09, z - 0.19), (4.414, y + 0.09, z + 0.16), 0x8e603d, skip='t')
+    m.box('metal@near', (-2.029, -2.876, 0.947), (-1.862, -2.82, 0.992), 0xaca59d)
     pitch = 1.7 / 3
     for s in (-1, 1):  # stone slabs laid from the eave to the ridge
         for row in range(7):

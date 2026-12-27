@@ -126,11 +126,25 @@ function segmentDistance(x, z, line) {
   return Math.hypot(dx - t * line.ux, dz - t * line.uz);
 }
 
+function outside(r, x, z) {
+  const dx = x - r.x, dz = z - r.z;
+  if (r.cos === undefined) return Math.max(Math.abs(dx) - r.sx, Math.abs(dz) - r.sz);
+  return Math.max(Math.abs(dx * r.cos - dz * r.sin) - r.halfX, Math.abs(dx * r.sin + dz * r.cos) - r.halfZ);
+}
+
+// Keep the stoop, seats and flower beds on the same small level plot as
+// the house, blending the garden back into the hillside before the verge.
+export function cottageGrade(r, x, z, edge, y) {
+  const blend = (1 - smooth(2.35, 6.45, outside(r, x, z))) * smooth(.9, 3.2, edge);
+  return y + (r.padHeight - y) * blend;
+}
+
 export function fieldMargins(ctx) {
   if (ctx.fieldMargins) return ctx.fieldMargins;
   const fences = spatialBins(10),
     paths = spatialBins(10),
-    obstacles = spatialBins(14);
+    obstacles = spatialBins(14),
+    cuttings = spatialBins(20);
   function line(grid, seg, range) {
     const { a, b } = seg,
       ux = b.x - a.x,
@@ -146,22 +160,23 @@ export function fieldMargins(ctx) {
   for (const l of ctx.fences) line(fences, l, 3.0);
   for (const l of ctx.drives) line(paths, l, l.radius + 1.5);
   for (const r of ctx.reservations) {
-    const pad = r.bedrock ? 8 : r.cottage ? 5 : 0.7;
+    const pad = r.bedrock ? 8 : r.cottage || r.lawn ? 5 : 0.7;
     obstacles.add(r.x - r.sx - pad, r.z - r.sz - pad, r.x + r.sx + pad, r.z + r.sz + pad, r);
+    if (r.padHeight !== undefined || r.cutHeight !== undefined)
+      cuttings.add(r.x - r.sx - 12, r.z - r.sz - 12, r.x + r.sx + 12, r.z + r.sz + 12, r);
   }
-  function outside(r, x, z) {
-    const dx = x - r.x,
-      dz = z - r.z;
-    if (r.cos === undefined) return Math.max(Math.abs(dx) - r.sx, Math.abs(dz) - r.sz);
-    return Math.max(Math.abs(dx * r.cos - dz * r.sin) - r.halfX, Math.abs(dx * r.sin + dz * r.cos) - r.halfZ);
-  }
-  const cuttings = ctx.reservations.filter(r => r.cutHeight !== undefined);
   ctx.fieldMargins = {
     // Cut a shelf into an uphill bank. Preserve the road and the downhill
     // side, where the model's stone foundation is already exposed.
     cutBank(x, z, edge, y) {
-      for (const r of cuttings) {
-        if (y <= r.cutHeight || Math.abs(x - r.x) > r.sx + 12 || Math.abs(z - r.z) > r.sz + 12) continue;
+      const plots = cuttings.at(x, z);
+      if (!plots) return y;
+      for (const r of plots) {
+        if (r.padHeight !== undefined) {
+          y = cottageGrade(r, x, z, edge, y);
+          continue;
+        }
+        if (y <= r.cutHeight) continue;
         const cut = (1 - smooth(2, 8, outside(r, x, z))) * smooth(.9, 3.2, edge);
         y -= cut * (y - r.cutHeight);
       }
@@ -182,6 +197,13 @@ export function fieldMargins(ctx) {
       let d = 5;
       for (const r of obstacles.at(x, z) ?? []) {
         if (r.cottage) d = Math.min(d, outside(r, x, z) + 0.255);
+      }
+      return d;
+    },
+    lawnDistance(x, z) {
+      let d = 5;
+      for (const r of obstacles.at(x, z) ?? []) {
+        if (r.lawn) d = Math.min(d, outside(r, x, z));
       }
       return d;
     },

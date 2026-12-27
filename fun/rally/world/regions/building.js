@@ -11,6 +11,9 @@ const facing = (dx, dz) => Math.atan2(dx, dz);
 // lies at y = 0, with some wall below it for a slope.
 export function builder(c, models) {
   const kit = architecture(c), { route } = c, boxes = new Map(), surfaces = new Map();
+  // Keep the actual front of each building. Households, windows and
+  // shopfronts share its footing, including along the inside of a bend.
+  const houses = [];
 
   // The size without the joinery that is only drawn up close.
   function box(name) {
@@ -52,6 +55,7 @@ export function builder(c, models) {
     if (y === undefined) y = Math.max(level.ground(middle, v1 + 0.6), level.ground(middle, centre) - 2.2) + 0.06 - sink;
     const f = kit.frame(x, y, z, angle);
     f.model(models[name], paint, scale);
+    houses.push({ name, f, scale, paint, box: b });
     const parts = plan ?? [[middle, centre, (u1 - u0) / 2, (v1 - v0) / 2]];
     let top = y + b.max.y * scale;
     for (const [u, v, hu, hv] of parts) {
@@ -73,7 +77,9 @@ export function builder(c, models) {
   function beside(name, distance, side, setback, { turn = 0, ...options } = {}) {
     const p = route.sample(distance), b = box(name), scale = options.scale ?? 1;
     const at = c.at(distance, side * (p.width / 2 + setback + b.max.z * scale));
-    return place(name, at.x, at.z, facing(-side * Math.cos(p.heading), -side * Math.sin(p.heading)) + turn, options);
+    const f = place(name, at.x, at.z, facing(-side * Math.cos(p.heading), -side * Math.sin(p.heading)) + turn, options);
+    Object.assign(houses.at(-1), { distance, side, setback });
+    return f;
   }
 
   // A row of houses, each next to the one before, however the road bends.
@@ -160,7 +166,7 @@ export function builder(c, models) {
     }
   }
 
-  return { ...kit, place, beside, solid, street, repeated, along, box, sign };
+  return { ...kit, place, beside, solid, street, repeated, along, box, sign, houses };
 }
 
 // Outcrops of the living rock: blocks half buried in the slope, close together.

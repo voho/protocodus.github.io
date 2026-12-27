@@ -1,6 +1,7 @@
 """The Luberon: Sénanque abbey, dry-stone huts and walls, farms and Gordes."""
+from vineyard_market import breadbasket, handcart, orchard, pitchers
 from mediterranean import *
-from senanque import applique, chapelle, distillerie, fontaine, portail, restanque
+from senanque import applique, chapelle, climbing_rose, distillerie, fontaine, portail, restanque, ruche, savon
 
 LIME, WARM = 0xfff6e6, 0xffeccd
 BLUE, SAGE, GREY = 0x8fa9b4, 0x8d9a7e, 0xb9b4a6
@@ -243,5 +244,5 @@ def abbey():
     return m
 
 
-MODELS = [mas, cabanon, lambda: village('houseA', 3, 7.0, 3, BLUE, 'stone:wall'), lambda: village('houseB', 17, 9.5, 3, SAGE, 'rubble:wall'),
-          lambda: village('houseC', 29, 6.2, 4, GREY, 'stone:wall'), borie, dry_wall, dry_wall_far, abbey, chapelle, distillerie, fontaine, portail, restanque]
+MODELS = [breadbasket, handcart, orchard, pitchers, mas, cabanon, lambda: village('houseA', 3, 7.0, 3, BLUE, 'stone:wall'), lambda: village('houseB', 17, 9.5, 3, SAGE, 'rubble:wall'),
+          lambda: village('houseC', 29, 6.2, 4, GREY, 'stone:wall'), borie, dry_wall, dry_wall_far, abbey, chapelle, distillerie, fontaine, portail, restanque, climbing_rose, ruche, savon]

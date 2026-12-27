@@ -55,7 +55,10 @@ export async function loadLand({ site }) {
       region === 'nevada' ? null : import(`./regions/${region}/woodland.js`),
     ]);
     const land = stage.land ?? bohemia;
-    if (!site.region) land.sandstoneTrail = stage.sandstoneTrail;
+    if (!site.region) {
+      land.sandstoneTrail = stage.sandstoneTrail;
+      land.village = stage.village;
+    }
     if (canopy) land.woodland = openWoodland(canopy.woodland);
     loaded.set(region, land);
   }

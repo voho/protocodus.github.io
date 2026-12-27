@@ -233,6 +233,131 @@ def bins():
     return m
 
 
+def rocker():
+    """Slat-back porch rocker, with turned spindles and bowed runners."""
+    m = Model('rocker', seed=133, reach=0.85, ao=0.7)
+    key, slats = 'paintedWood@near:enamel', 0xfffcf6
+    m.box('metal@near:cushion', (-0.273, -0.293, 0.39), (0.273, 0.242, 0.45), 0xf2eee6, bevel=0.023)
+    for side in (-1, 1):
+        x = side * 0.292
+        pts = [(x, y, 0.026 + 0.53 * y * y) for y in (-0.5, -0.36, -0.20, -0.05, 0.11, 0.29, 0.44, 0.57)]
+        for a, b in zip(pts, pts[1:]):
+            m.beam(key, a, b, 0.055, 0.052, slats)
+        m.tube(key, [(x, -0.235, z) for z in (0.044, 0.15, 0.24, 0.4, 0.53, 0.62, 0.66)],
+               [0.029, 0.021, 0.035, 0.027, 0.034, 0.021, 0.026], slats, sides=6)
+        m.tube(key, [(x, 0.25, 0.05), (x, 0.2, 0.42), (x, 0.365, 1.17)], [0.027, 0.033, 0.024], slats, sides=6)
+        m.beam(key, (x, -0.33, 0.66), (x, 0.26, 0.691), 0.093, 0.043, slats)
+        m.beam(key, (x, -0.235, 0.34), (x, 0.241, 0.34), 0.034, 0.067, slats)
+    m.beam(key, (-0.29, -0.235, 0.181), (0.29, -0.235, 0.181), 0.036, 0.036, slats)
+    for i in range(-3, 4):
+        x = i * 0.077
+        m.beam(key, (x, 0.225, 0.434), (x, 0.353, 1.08 + 0.05 * (1 - abs(i) / 3)), 0.056, 0.026, slats)
+    m.box(key, (-0.319, 0.33, 1.02), (0.319, 0.376, 1.14), slats)
+    return m
+
+
+def porch_swing():
+    """Two-place slatted swing suspended from the rafters of the porch."""
+    m = Model('porchSwing', seed=134, reach=0.92, ground=False, ao=0.64)
+    key = 'paintedWood@near:enamel'
+    for i in range(7):
+        y = -0.26 + 0.075 * i
+        m.box(key, (-0.89, y, 0.417), (0.89, y + 0.065, 0.45), WHITE)
+    for i in range(15):
+        x = -0.805 + 0.115 * i
+        m.beam(key, (x, 0.203, 0.42), (x, 0.335, 0.91 + 0.09 * math.cos(2 * x)), 0.098, 0.026, WHITE)
+    for y, z in ((0.22, 0.38), (-0.23, 0.38), (0.32, 0.848)):
+        m.beam(key, (-0.89, y, z), (0.89, y, z), 0.05, 0.073, WHITE)
+    for x in (-0.84, 0.84):
+        m.beam(key, (x, -0.19, 0.44), (x, -0.19, 0.67), 0.068, 0.068, WHITE)
+        m.beam(key, (x, -0.28, 0.67), (x, 0.285, 0.67), 0.115, 0.04, WHITE)
+        for y in (-0.2, 0.24):
+            m.tube('metal@near', [(x * 1.078, y, 0.39), (x * 1.08, 0, 1.26)], 0.012, 0x564f42, sides=4)
+        m.tube('metal@near', [(x * 1.08, 0, 1.26), (x * 1.08, 0, 3.04)], 0.014, 0x544d42, sides=4)
+    return m
+
+
+def barrow():
+    """Single-wheel galvanized garden cart holding a few spades and pots."""
+    m = Model('barrow', seed=136, reach=0.77, ao=0.74)
+    key, tin = 'metal@near', 0x999e96
+    for side in (-1, 1):
+        m.beam('boards@near', (side * 0.074, -0.71, 0.20), (side * 0.29, 0.86, 0.68), 0.048, 0.064, 0xc49961)
+        m.tube(key, [(side * 0.13, -0.14, 0.375), (side * 0.211, 0.075, -0.14),
+                     (side * 0.211, 0.242, -0.14), (side * 0.16, 0.247, 0.49)], 0.02, tin, sides=5)
+    with m.at(0, -0.67, 0.2, roll=math.pi / 2):
+        m.lathe(key, [(0, -0.04), (0.15, -0.04), (0.205, -0.028), (0.205, 0.028), (0.15, 0.04), (0, 0.04)],
+                [0xbd3924, 0x352e2a, 0x272623, 0x272623, 0x352e2a, 0xbd3924], sides=12)
+    edge = [(-0.2, -0.746, 0.710), (0.2, -0.746, 0.710), (0.34, -0.614, 0.744), (0.35, 0.193, 0.803),
+            (0.266, 0.301, 0.806), (-0.266, 0.301, 0.806), (-0.35, 0.193, 0.803), (-0.34, -0.614, 0.744)]
+    base = [(x * 0.65, (y + 0.2) * 0.6 - 0.18, 0.48 + 0.25 * y) for x, y, z in edge]
+    m.mesh(key + ':body', base + edge, [tuple(range(8))] + [(i, (i + 1) % 8, (i + 1) % 8 + 8, i + 8) for i in range(8)], 0xf3efe5)
+    for a, b in zip(edge, edge[1:] + edge[:1]):
+        m.beam(key, a, b, 0.017, 0.022, tin)
+    for x, y, angle in ((0.08, -0.29, 0.55), (-0.147, -0.36, -0.25)):
+        with m.at(x, y, 0.52, tilt=angle):
+            m.lathe(key, [(0.064, 0), (0.11, 0.167), (0.12, 0.19), (0.12, 0.22), (0.098, 0.22), (0.08, 0.082)],
+                    [0xa64c27, 0xe58954, 0xd8875a, 0xce7046, 0x60351f, 0x532c17], sides=8)
+    m.beam('boards@near', (-0.12, -0.53, 0.53), (0.29, 0.56, 1.09), 0.045, 0.04, 0xcba365)
+    m.box(key, (0.2, 0.55, 1.05), (0.38, 0.59, 1.12), 0xba3522)
+    return m
+
+
+def market():
+    """Open-sided farm stand with striped canvas, bushel baskets and sweet corn."""
+    m = Model('cornStand', seed=141, reach=1.2, ground=False, ao=0.7)
+    wood, frame, green = 'boards@near', 0xcbaa73, 0x47632e
+    for x in (-1.53, 1.53):
+        for y in (-0.84, 0.82):
+            m.box('boards@yard', (x - 0.052, y - 0.052, -0.62), (x + 0.052, y + 0.052, 2.19), frame, skip='td')
+            m.beam(wood, (x, y, 1.57), (x * 0.7, y, 2.17), 0.072, 0.074, frame)
+        m.beam(wood, (x, -0.84, 2.18), (x, 0, 2.78), 0.086, 0.098, frame)
+        m.beam(wood, (x, 0.83, 2.18), (x, 0, 2.78), 0.086, 0.098, frame)
+    for y in (-0.842, 0.823, 0):
+        m.beam('boards@yard', (-1.78, y, 2.17 if y else 2.77), (1.78, y, 2.17 if y else 2.77), 0.098, 0.125, frame)
+    for i in range(13):
+        x = -1.84 + i * 3.68 / 13
+        w = 3.68 / 13
+        colour = 0xfffae7 if i % 2 else 0xc13e23
+        for sign in (-1, 1):
+            m.poly('cloth@yard', [(x, 0, 2.86), (x + w, 0, 2.86), (x + w, 1.06 * sign, 2.12), (x, 1.06 * sign, 2.12)], colour)
+            m.poly('cloth@yard', [(x, sign * 1.06, 2.12), (x, sign * 1.08, 1.99), (x + w * 0.49, sign * 1.08, 1.94),
+                                 (x + w, sign * 1.08, 1.99), (x + w, sign * 1.06, 2.12)], colour)
+    for x in (-1.28, 1.28):
+        for y in (-0.73, -0.17):
+            m.beam(wood, (x, y, -0.32), (x, y, 0.76), 0.078, 0.08, frame)
+    m.box('boards@yard', (-1.49, -0.9, 0.734), (1.49, -0.04, 0.824), frame)
+    for i in range(5):
+        h = 0.08 + 0.13 * i
+        m.box('boards@yard', (-1.51, -0.84, h), (1.51, -0.791, h + 0.124), 0xbc723a, skip='td')
+    # Loose ears in a slatted crate. Open husks reveal the kernels at the tips.
+    with m.at(-0.41, -0.46, 0.824):
+        m.box(wood, (-0.57, -0.351, 0), (0.57, 0.351, 0.044), 0x9d6d40)
+        for z in (0.04, 0.16):
+            for side in (-1, 1):
+                m.box(wood, (-0.59, side * 0.327 - 0.025, z), (0.59, side * 0.327 + 0.025, z + 0.099), frame)
+                m.box(wood, (side * 0.562 - 0.024, -0.325, z), (side * 0.562 + 0.024, 0.325, z + 0.099), frame)
+        for i in range(18):
+            x = -0.47 + 0.116 * (i % 9)
+            p = Vector((x, i // 9 * 0.26 + 0.02, m.random.uniform(0.13, 0.21)))
+            q = p + Vector((m.random.uniform(-0.04, 0.04), -0.27, m.random.uniform(0.12, 0.21)))
+            m.tube('metal@near', [p, q, q + (q - p) * 0.39], [0.053, 0.046, 0.012],
+                   [green, 0xf1b832, 0xffd452] if i % 3 else [0x475329, 0x699034, 0xc0c556], sides=5)
+            m.poly('leaf@near', [p, q + Vector((0.045, 0, 0)), q + Vector((0.05, 0, 0.106)),
+                                 q + Vector((0.016, 0, -0.054))], 0x83a03c)
+    # Tomatoes and small melons. The raised band is the hoop around each basket.
+    for x, y, colour in ((0.54, -0.46, 0xb7351b), (1.13, -0.44, 0x97ad49), (-1.235, -0.41, 0xbc5728)):
+        with m.at(x, y, 0.824):
+            m.lathe('metal@near', [(0.19, 0.0), (0.247, 0.23), (0.258, 0.236), (0.258, 0.275), (0.226, 0.28), (0.211, 0.225), (0, 0.225)],
+                    [0xc79a61, 0xb48650, 0x695032, 0x7d694d, 0xe1b577, 0x614226, 0x563320], sides=10)
+            for i in range(9):
+                a, r = i * 2.4, 0.15 if i < 6 else 0.074
+                with m.at(r * math.cos(a), r * math.sin(a), 0.257 if i < 6 else 0.358):
+                    m.lathe('metal@near', [(0.04, -0.048), (0.075, 0), (0.045, 0.065), (0, 0.072)],
+                            shade(rgb(colour), m.random.uniform(0.8, 1.35)), sides=5)
+    return m
+
+
 def farmhouse():
     """A white clapboard house with a wrapped porch and a second gable."""
     m = Model('farmhouse', seed=44, reach=2)
@@ -677,4 +802,4 @@ def stop_sign():
     return m
 
 
-MODELS = [bridge, barn, silo, bins, farmhouse, church, shed, hydrangea, tractor, wagon, combine, wind_pump, turbine, rotor, water_tower, mailbox, stop_sign]
+MODELS = [bridge, barn, silo, bins, farmhouse, church, shed, hydrangea, tractor, wagon, combine, wind_pump, turbine, rotor, water_tower, mailbox, stop_sign, rocker, porch_swing, barrow, market]

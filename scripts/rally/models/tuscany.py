@@ -1,12 +1,13 @@
 """The Crete Senesi: farmhouses on their hilltops, a chapel and the tower hamlet."""
+from vineyard_market import breadbasket, espalier, handcart, orchard, pitchers
 from mediterranean import *
-from crete import biancana, colonica, orcio, pieve, portale, pozzo
+from crete import biancana, colonica, damigiana, legna, macina, orcio, pieve, portale, pozzo, salumi
 
 BRICK, STONE, OCHRE = 0xd79a78, 0xffeedb, 0xe2bd85
 GREEN, BROWN = 0x4d5c44, 0x6b4a33
 
 
-def opening(u, z, w=0.95, h=1.35, shutter=BROWN, **more):
+def opening(u, z, w=0.95, h=1.35, shutter=0x909584, **more):
     return window(u, z, w, h, frame=0xd8cdb8, panes=(2, 2), trim=BRICK, sill=0xcbb594, shutter=shutter, **more)
 
 
@@ -46,7 +47,7 @@ def casale():
     tiled_gable(m, 7.5, 13, -3.4, 3.2, 3.4, 1.25)
     chimney(m, 4.6, 1.2, top + 0.6, 2.0, key='rubble:wall', color=STONE)
     chimney(m, 11.5, 1.4, 3.9, 1.5, key='rubble:wall', color=STONE)
-    for x in (-5.4, 0.2, 5.0):
+    for x in (-5.4, -0.293, 5.0):
         with m.at(x, -4.9):
             pot(m, 0, 0, 0, size=1.5)
     return m
@@ -155,7 +156,7 @@ def house():
             m.lathe('metal@near', [(0, -0.6), (0.106, -0.536), (0.106, -0.495)], 0x383731, 6)
     tiled_gable(m, -4.2, 4.2, -4.4, 4.4, top, 1.5)
     chimney(m, 2.0, 1.2, top + 0.7, 1.8, color=0xffffff)
-    with m.at(1.0, -4.9):
+    with m.at(-3.13, -4.78):
         pot(m, 0, 0, 0, size=1.5)
     return m
 
@@ -200,4 +201,4 @@ def pillar():
     return m
 
 
-MODELS = [casale, podere, fienile, tower, house, chapel, pillar, biancana, orcio, pieve, portale, pozzo, colonica]
+MODELS = [breadbasket, espalier, handcart, orchard, pitchers, casale, podere, fienile, tower, house, chapel, pillar, biancana, orcio, pieve, portale, pozzo, colonica, damigiana, legna, macina, salumi]

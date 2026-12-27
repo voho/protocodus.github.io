@@ -10,6 +10,8 @@ import { hedgebank } from '../ireland/banks.js';
 import { sentier } from './sentier.js';
 import { dunes } from './dunes.js';
 import { seabirds } from '../ireland/seabirds.js';
+import { openDrives } from '../ireland/yard.js';
+import { village } from './village.js';
 import { models } from './models.js';
 
 // Shutters and doors are blue, grey, green or red over the same pink granite.
@@ -31,13 +33,16 @@ export function* landmarks(c) {
     const mouth = at.distance + 1.24 * Math.sin(distance);
     const gate = c.at(at.distance, side * (at.width / 2 + Math.min(3.2, 0.5 * setback)));
     farmDrive(c, mouth + 4, side * setback, [threshold.x, threshold.z], gate);
+    if (distance === 266 || distance === 398) continue; // open shop terraces
     if (setback < 15) {
       const pier = c.at(mouth - 2.26, side * (at.width / 2 + 1.87));
       letters(pier.x, pier.y, pier.z, pier.angle - side * Math.PI / 2);
     }
+    if (distance === 1604 || distance === 2470) continue;
     // Hydrangeas flank the doors. Ivy is common on the blank gables.
     const spread = name === 'maison' ? 3.48 : name === 'longere' ? 6.32 : 4.38;
     for (const s of [-1, 1]) {
+      if (s > 0 ? [416, 556].includes(distance) : [1308, 1552].includes(distance)) continue;
       const x = spread * s, v = front + 0.52, p = f.map([x, 0, v]);
       if (route.project(p.x, p.z, distance).offset > 5.2)
         flowers(p.x, p.y + Math.min(0.06, f.ground(x, v)), p.z, f.angle, { scale: 0.98 + 0.33 * hash(i, s, 9) });
@@ -61,6 +66,8 @@ export function* landmarks(c) {
   set.place('vauban', ...ahead(142, -26), -end.heading, { eaves: 0.2 });
   beacon(c, tower.map([0, 29.35, 0]));
   yield;
+  yield* village(c, set);
+  openDrives(c, set);
   yield* gardens(c, set);
   yield* dunes(c, set);
   yield* heath(c, set);

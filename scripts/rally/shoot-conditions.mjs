@@ -7,17 +7,17 @@ import { CONDITIONS } from '../../fun/rally/conditions.js';
 const [origin, stageId, ...ids] = process.argv.slice(2);
 // Where the car stands, the folder under art/, and whether it drives the other way.
 const scene = {
-  czech: { distance: 1210, folder: '' },
+  czech: { distance: 3740, folder: '' },
   iowa: { distance: 922, folder: 'iowa/' },
   furka: { distance: 4218, folder: 'furka/' },
-  alsace: { distance: 3250, folder: 'alsace/' },
-  andalusia: { distance: 4046, folder: 'andalusia/' },
+  alsace: { distance: 1302, folder: 'alsace/' },
+  andalusia: { distance: 3264, folder: 'andalusia/' },
   provence: { distance: 4325, folder: 'provence/' },
-  tuscany: { distance: 3830, folder: 'tuscany/' },
-  ireland: { distance: 4770, folder: 'ireland/' },
-  nevada: { distance: 900, folder: 'nevada/' },
+  tuscany: { distance: 1270, folder: 'tuscany/' },
+  ireland: { distance: 3881, folder: 'ireland/' },
+  nevada: { distance: 1063, folder: 'nevada/' },
   bretagne: { distance: 155, reverse: true, folder: 'bretagne/' },
-  vietnam: { distance: 1613, folder: 'vietnam/' },
+  vietnam: { distance: 3303, folder: 'vietnam/' },
 }[stageId];
 if (!scene) throw new Error('Pass the address of the local site and the id of the stage.');
 const args = ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
@@ -77,13 +77,16 @@ try {
         return paper.toDataURL('image/webp', quality).split(',')[1];
       };
       pictures[id] = { '': print(1920, 1080, 0.74, 0, 0, 1920, 1080), '-small': print(480, 270, 0.78, 660, 340, 1120, 630) };
+      if (stageId === 'czech' && id === 'day') pictures[id].card = print(880, 495, .86, 0, 0, 1920, 1080);
     }
     view.dispose();
     return pictures;
   }, { conditions, stageId, ...scene });
   for (const [id, pictures] of Object.entries(sets))
-    for (const [suffix, data] of Object.entries(pictures))
-      await writeFile(new URL(`../../fun/rally/art/${scene.folder}${id}${suffix}.webp`, import.meta.url), Buffer.from(data, 'base64'));
+    for (const [suffix, data] of Object.entries(pictures)) {
+      const file = suffix === 'card' ? 'rally-card' : scene.folder + id + suffix;
+      await writeFile(new URL(`../../fun/rally/art/${file}.webp`, import.meta.url), Buffer.from(data, 'base64'));
+    }
 } finally {
   await browser.close();
 }

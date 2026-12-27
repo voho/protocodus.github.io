@@ -1,7 +1,10 @@
 import { architecture } from '../../architecture/masonry.js';
 import { farmDrive } from '../../architecture/driveways.js';
+import { bicycle } from '../../architecture/bicycle.js';
+import { resident, shopSign } from '../../architecture/neighbours.js';
 import { hash } from '../../geology/surface.js';
 import { models } from './models.js';
+export * as village from '../../architecture/properties.js';
 
 // The spur is compressed to frame the outside of the meadow climb. The path
 // crosses the ravine, climbs through the first gate and passes the lodge on
@@ -26,6 +29,10 @@ function* valdstejn(c, rock) {
   f.box('stone', 0xddd2bb, -7, -2.23, -0.8, 14.6, 4.47, 14.5);
   f.at(0, 0, 0, Math.PI / 2).model(models.portal);
   f.at(-8, 0, -4.1).model(models.lodge);
+  // Visitors pause at the parapet and between the statues on the bridge.
+  for (const [u, v, turn] of [[-8.3, 5.34, .42], [-7.51, 5.4, -.52], [-3.6, 4.07, .41],
+    [6.36, 1.03, .81], [12.42, 1.07, .53], [13.21, 1.02, -.28], [25.32, .93, -.34]])
+    resident(c, f.at(u, .01, v, turn));
   for (let i = 0; i < 4; i++) {
     f.at(3.75 + 7.5 * i, 0, 0).model(models.span);
     for (const side of [-1, 1]) {
@@ -103,6 +110,12 @@ function bukovina(c) {
   const centre = c.at(1841, 14), level = centre.y + .56;
   const house = architecture(c).frame(centre.x, level, centre.z, centre.angle - .84);
   house.model(models.arboretum);
+  house.box('paintedWood', 0x68351f, 0, 3.301, 4.117, 3.33, .455, .139);
+  shopSign(c, house.at(0, 3.301, 4.19), 'ARBORETUM BUKOVINA', 3.25, .389, { back: 0x28533f });
+  resident(c, house.at(1.48, .29, 3.33, -.43), 'stand', { shirt: 0x78966d });
+  resident(c, house.at(2.24, .29, 3.04, -.92));
+  bicycle(house.at(-1.88, .29, 2.71, -.09), { paint: 0xd19243, bags: true });
+  resident(c, house.at(-1.74, .29, 3.43, .81));
   glade(c, house, 4.3, 4.5, 6.2, () => {
     const parcel = house.reserve(0, 0, 3.08, 3.95, true);
     parcel.cutHeight = level - .12;

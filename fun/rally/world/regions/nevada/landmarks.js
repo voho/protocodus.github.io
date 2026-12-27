@@ -3,6 +3,7 @@ import { farmDrive } from '../../architecture/driveways.js';
 import { hash, noise } from '../../geology/surface.js';
 import { builder } from '../building.js';
 import { stageFurniture } from '../dressing.js';
+import { visitors } from './visitors.js';
 import { models } from './models.js';
 import { escarpments, fans, headlands, sandstone, shelves } from './sandstone.js';
 
@@ -35,6 +36,7 @@ export function* landmarks(c) {
   yield* shelves(c, set);
   yield* desert(c, set);
   yield* fans(c, set);
+  yield* visitors(c, set);
   yield* set.finishSteps();
 }
 

@@ -108,20 +108,33 @@ export const tilth = {
 };
 // Height in metres of the crops that are drawn as grass. The others have models of their own.
 export const swardHeight = { [WHEAT]: 0.52, [MUSTARD]: 0.62, [HAY]: 0.3, [VINE]: 0.06, [STUBBLE]: 0.1, [CLOVER]: 0.26, [ORCHARD]: 0.16, [OLIVE]: 0.05, [RICE]: 0.46, [HEATH]: 0.3 };
-const plot = { along: 96, across: 58 };
-const longSide = { x: 0.94, z: 0.342 };
+// In the Bohemian meadows common headlands follow shallow bends in the
+// hillside. Adjacent strips share their boundary, but their ends seldom
+// line up. Keep those shapes deterministic at every sampling resolution.
+const bank = j => j * 58 + 24 * (hash(j, 5, 1201) - .5);
+const end = (i, j) => i * 96 + 42 * (hash(i, j, 3967) - .5);
 export function cropAt(x, z, rim, cover, out = {}) {
-  const u = (x * longSide.x + z * longSide.z) / plot.along, v = (z * longSide.x - x * longSide.z) / plot.across;
-  const i = Math.floor(u), j = Math.floor(v), pick = hash(i, j, 517);
+  const across = z * .94 - x * .342, along = x * .94 + z * .342;
+  const v = across + (noise(along / 134, across / 188, 219) - .5) * 13;
+  let j = Math.floor(v / 58);
+  if (v < bank(j)) j--;
+  else if (v > bank(j + 1)) j++;
+  const angle = (hash(j, 7, 1537) - .5) * .37;
+  const u = along + 52 * (hash(j, 3, 6012) - .5) + angle * (v - 58 * j);
+  let i = Math.floor(u / 96);
+  if (u < end(i, j)) i--;
+  else if (u > end(i + 1, j)) i++;
+  const pick = hash(i, j, 517);
   out.kind = pick < 0.2 ? WHEAT : pick < 0.33 ? MUSTARD : pick < 0.45 ? PLOUGHED : 0;
   out.weight = 0;
   out.parcel = null;
   if (!out.kind) return out;
   // A grass balk is left between the plots and along the road.
-  const edge = Math.min(Math.min(u - i, 1 - u + i) * plot.along, Math.min(v - j, 1 - v + j) * plot.across);
+  const edge = Math.min(u - end(i, j), end(i + 1, j) - u, v - bank(j), bank(j + 1) - v);
   out.weight = smooth(0.8, 2, edge) * smooth(4.5, 6.5, rim) * (1 - smooth(110, 150, rim)) * (1 - smooth(0.16, 0.3, cover));
-  // The straight sides of a Bohemian plot define its sowing direction
-  // just as a surveyed boundary does abroad. Leave the headland alone.
-  if (out.weight > 0) out.parcel = { kind: out.kind, along: longSide, tone: hash(i, j, 2149) };
+  if (out.weight > 0) {
+    const turn = .349 + angle + .146 * (hash(i, j, 4092) - .5);
+    out.parcel = { kind: out.kind, along: { x: Math.cos(turn), z: Math.sin(turn) }, tone: hash(i, j, 2149) };
+  }
   return out;
 }

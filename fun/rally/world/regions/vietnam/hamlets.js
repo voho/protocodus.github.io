@@ -32,6 +32,13 @@ export function* plantHamlets(c, set) {
     const scale = .94 + .24 * hash(d, 1, 142);
     const frame = set.frame(x, top - Math.min(1.05, (top - base) * .55), z, yaw);
     frame.model(models.farmstead, { roof: tin[d % tin.length] }, scale);
+    // At village distance the colour and silhouette of the washing catch the light.
+    const side = d % 3 ? 1 : -1;
+    const rail = frame.at(side * 1.15 * scale, 2.975 * scale, 3.10 * scale, 0, 225);
+    const tint = [0x294987, 0xb13627, 0xc8923e, 0xede4c9, 0x3f826e][d%5];
+    const width = (.437 + .261 * hash(d, 1, 41)) * scale;
+    rail.quad('plain', tint, [-width,0,.068], [width,0,.068], [width-.09,-.841,.115], [-width-.116,-1.03,.115]);
+    rail.box('plain', 0xe9bcc0, -.025,-.694,.118, 2*width,.089,.013, 157);
     frame.reserve(0, 0, 5.3 * scale, 4.7 * scale);
     c.skylight.cover(x, z, 5.4 * scale, 4.3 * scale, top + 5.4 * scale);
     for (let j = 0; j < 3; j++) {
@@ -50,13 +57,4 @@ export function* plantHamlets(c, set) {
     f.model(models.rack);
     f.reserve(0, 0, 2.5, .76);
   }
-}
-
-// Roof sheets, awnings and textiles differ between the five shops.
-// Park each bike inside the footprint of the raised loading platform.
-export function shopFront(f, d) {
-  const i = [1236, 1690, 2064, 4040, 4770].indexOf(d);
-  f.model(models.market, { trim: [0xcc3924, 0x267451, 0xb02127, 0x3768a9, 0xad4f1d][i],
-    fabric: [0xffedda, 0xe7d1f6, 0xfff0ce, 0xd7f2eb, 0xffffff][i] });
-  f.at(-1.78, .045, 2.05, i % 2 ? .36 : 2.93).model(models.bike, { bike: [0xad251d, 0x0e498d, 0xb75016, 0x395079, 0xb22520][i] });
 }

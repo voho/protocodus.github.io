@@ -8,12 +8,27 @@ import { glacier, snowDrifts } from '../ice.js';
 import { firn } from './firn.js';
 import { outcrops } from '../ireland/outcrops.js';
 import { exposures } from './exposures.js';
+import { grandHotel, postBus, station as stationLife, chapel as chapelLife } from './gletsch.js';
+import { upPass } from './pass.js';
+import { openDrives } from '../ireland/yard.js';
+import { shopfronts } from '../ireland/frontage.js';
 import { models } from './models.js';
 import { steam } from './steam.js';
+
+// The road crews' houses share the same construction but differ in age
+// and shutter paint. Keep the red against the dairy sign, moss at the lodge.
+const huts = {
+  22: { shutter: 0x96402d, larch: 0xfff8ef }, 172: { shutter: 0x3c5a45, larch: 0xe9e9ed },
+  806: { shutter: 0x6d4031, larch: 0xf2e5df }, 842: { shutter: 0x4c5541, larch: 0xdcdad9 },
+  1186: { shutter: 0xb74931, larch: 0xfff7f0 }, 2314: { shutter: 0x50687b, larch: 0xf5ebdf },
+  4262: { shutter: 0x873828, larch: 0xfff8e9 }, 5016: { shutter: 0x496351, larch: 0xe1e0e0 },
+  5494: { shutter: 0xa53e2b, larch: 0xf6f6f7 },
+};
 
 export function* landmarks(c) {
   yield* stageFurniture(c);
   const set = builder(c, models), { route } = c;
+  const art = shopfronts(c, set);
   const geraniums = set.repeated('geraniums', 135), bench = set.repeated('seat', 180);
   const decorate = (put, f, u, h, v, turn = 0) => {
     const { x, y, z } = f.map([u, h, v]);
@@ -23,19 +38,25 @@ export function* landmarks(c) {
   // Gletsch: the grand hotel, its chapel and the station of the steam railway.
   const hotel = set.beside('grand', 72, 1, 9, { eaves: 0.6, cutBank: true });
   portico(hotel);
-  const stairs = hotel.map([0, 0, 9.7]);
+  grandHotel(c, set, hotel.at(0, 0, 0, 0, 210), art);
+  const stairs = hotel.map([0, 0, 11.83]);
   farmDrive(c, 74, 9, [stairs.x, stairs.z], c.at(71, 6.2));
   yield;
   const chapel = set.beside('chapel', 128, 1, 12, { turn: -0.5, cutBank: true });
-  const door = chapel.map([0, 0, 5.3]);
+  chapelLife(c, chapel.at(0, 0, 5, 0, 210));
+  const door = chapel.map([0, 0, 8.86]);
   farmDrive(c, 127, 12, [door.x, door.z], c.at(124, 6.1));
-  set.beside('hut', 22, 1, 5);
-  set.beside('hut', 172, 1, 8, { turn: 0.3 });
+  for (const [d, setback, turn] of [[22, 5, 0], [172, 8, .3]]) {
+    const chalet = set.beside('hut', d, 1, setback, { turn, cutBank: true, paint: huts[d] });
+    const step = chalet.map([-2.3, 0, 3.78]), at = route.project(step.x, step.z, d);
+    farmDrive(c, at.distance + 4, setback, [step.x, step.z], c.at(at.distance, 6.29));
+  }
   const stop = c.at(96, 8.67), apron = route.sample(96).y + 0.21;
   const coach = set.place('postbus', stop.x, stop.z, stop.angle, {
     y: apron, plan: [[0, 0, 1.27, 4.65]], cutBank: true,
   });
   coach.reserve(0, 0, 3.18, 7.31).cutHeight = apron - 0.11;
+  postBus(c, coach.at(0, 0, 0, 0, 210), art);
   const entrance = c.at(89, 8.02), exit = c.at(103, 8.3);
   farmDrive(c, 87, 5, [entrance.x, entrance.z], c.at(86, 5.85));
   farmDrive(c, 114, 5, [exit.x, exit.z], c.at(106, 5.92));
@@ -56,14 +77,20 @@ export function* landmarks(c) {
     decorate(geraniums, office, side * 5.3, 0.66, 3.66);
     decorate(geraniums, office, side * 5.3, 4.08, 3.66);
   }
+  stationLife(c, office.at(0, 0, 0, 0, 210), art);
   yield* railway(c, set, office.map([0, 0.02, 0]).y);
+  const pasture = [];
   // Alpine huts: Oberalpstafel below the bends, then the road-menders' houses.
   for (const [distance, side, setback, turn] of [[806, -1, 38, 0], [842, -1, 44, 0.3], [1186, -1, 5, 0.1], [2314, 1, 8, 0], [4262, -1, 6.4, -0.07], [5016, -1, 8, -0.2], [5494, -1, 9, 0]]) {
-    const hut = set.beside('hut', distance, side, setback, { turn, cutBank: true, footing: 0xb1b5b4 });
-    if (setback > 15) continue;
+    const hut = set.beside('hut', distance, side, setback, { turn, cutBank: true, paint: huts[distance], footing: 0xb1b5b4 });
+    if (setback > 15) {
+      pasture.push(hut);
+      continue;
+    }
     // Leave room either side of the door for the eaves and firewood.
     // Nearby granite blocks can be six metres across at the shoulder.
     if (distance > 4800) hut.reserve(0, 0.9, 7.8, 6.5);
+    if (distance === 5016) hut.reserve(6.6, 4.21, 3.94, 4.12);
     let v = 3.68;
     for (let j = 1; j <= 4 && hut.ground(-2.3, v) < 0.07 - j * 0.18; j++) {
       hut.box('stone', 0xbbbeb9, -2.3, -0.62 - 0.09 * j, v + 0.23, 1.96, 1.27 - 0.18 * j, 0.46, 210);
@@ -71,11 +98,12 @@ export function* landmarks(c) {
     }
     const door = hut.map([-2.3, 0, v]), d = route.project(door.x, door.z, distance).distance;
     farmDrive(c, d + 3.2, side * setback, [door.x, door.z], c.at(d, side * 5.84));
-    decorate(bench, hut, 0, 0, 3.32);
+    if (distance !== 1186) decorate(bench, hut, 0, 0, 3.32);
     if (distance < 4300)
       for (const x of [-2, 2]) decorate(geraniums, hut, x, 2.71, 3.16);
   }
   yield;
+  pastureTrack(c, pasture);
   // The Belvédère stands in the hairpin, with its name to the valley.
   const view = set.beside('belvedere', 4052, 1, 3.4, { eaves: 0.6, cutBank: true });
   view.box('paving', 0xede9dc, 0, -0.29, 6.72, 22.18, 0.55, 1.58);
@@ -97,6 +125,8 @@ export function* landmarks(c) {
   const approach = inn.map([-6.6, 0, 16.4]);
   farmDrive(c, route.length + 3.6, -7, [approach.x, approach.z], { x: end.x + sn * 27 - cs * 7.8, z: end.z - cs * 27 - sn * 7.8 });
   for (const x of [-11.2, -1.2, 5.8, 11.6]) decorate(bench, inn, x, 0.13, 7.22);
+  yield* upPass(c, set, art);
+  openDrives(c, set);
   for (const [distance, side] of [[452, -1], [2004, 1], [3140, -1], [4238, -1], [4716, -1]]) set.beside('signpost', distance, side, 1.6, { eaves: 0 });
   yield;
   // Granite bollards guard the drop. Tall poles find the road for the snow ploughs.
@@ -134,6 +164,22 @@ export function* landmarks(c) {
   yield* set.finishSteps();
 }
 
+// The two lower cattle sheds stand 15 m below the pass road. The track
+// descends from the lower bend, then follows the contour across the meadow.
+function pastureTrack(c, [a, b]) {
+  const turn = c.at(686, -6.03), bank = c.at(743, -24.722);
+  const gate = a.map([-2.3, 0, 5.745]), end = b.map([-2.3, 0, 5.746]);
+  const branch = (p, q, r) => {
+    c.farmLanes.push([p, q, r]);
+    c.drives.push({ a: p, b: q, radius: 1.41 }, { a: q, b: r, radius: 1.41 });
+  };
+  farmDrive(c, 690, -20, [bank.x, bank.z], turn);
+  branch(bank, a.map([-8.1, 0, 5.68]), gate);
+  branch(gate, a.map([7.21, 0, 5.718]), end);
+  for (const [hut, fork] of [[a, gate], [b, end]])
+    branch(fork, hut.map([-2.3, 0, 4.77]), hut.map([-2.3, 0, 3.72]));
+}
+
 // The old summit inn looks down on the finish from a stone terrace.
 function terrace(f) {
   f.box('rubble', 0x9ca5a7, 0.6, -2.35, 9.16, 33, 4.8, 4.5);
@@ -165,9 +211,15 @@ function terrace(f) {
 function portico(f) {
   const green = 0x355749;
   f.box('stone', 0xbbbdbb, 0, -0.22, 7.62, 6, 0.49, 2.32);
-  for (let i = 1; i <= 3; i++)
-    f.box('stone', 0xd4d3cd, 0, -0.18 * i - 0.1, 8.6 + i * 0.36, 5.86 + i * 0.22, 0.24, 0.42);
-  for (const x of [-2.64, 0, 2.64]) {
+  f.box('rubble', 0xbfc6bf, 0, -1.279, 7.635, 5.977, 1.679, 2.258);
+  // Sink the lowest treads into the sloping forecourt.
+  for (let i = 1; i <= 9; i++) {
+    const top = .025 - .172 * i;
+    f.box('stone', 0xd4d3cd, 0, (top - 2.282) / 2, 8.78 + (i - .5) * .352, 5.984, top + 2.282, .353);
+  }
+  f.reserve(0, 9.1, 3.04, 2.989);
+  f.box('plain', green, 0, 2.771, 8.74, 5.874, .139, .094, 320);
+  for (const x of [-2.64, 2.64]) {
     f.rod('metal', green, [x, 0, 8.7], [x, 2.83, 8.7], 0.074, 0.054, 7, 320);
     f.rod('metal', green, [x, 2.4, 8.7], [x, 2.98, 7.95], 0.04, 0.04, 6, 230);
     f.rod('metal', green, [x, 2.80, 8.76], [x, 3.26, 6.52], 0.046, 0.046, 6, 240);
@@ -337,6 +389,6 @@ const ledges = [
 // [distance, lateral, length, width]
 const drifts = [
   [2160, 34, 26, 9], [2620, 26, 34, 10], [2900, 18, 22, 8], [3010, 27, 30, 12], [3230, -20, 30, 11], [3330, -33, 40, 13], [3480, -14, 26, 7], [3580, -24, 34, 12], [3770, 16, 28, 9], [3850, -22, 34, 11],
-  [4180, -30, 40, 14], [4290, -17, 32, 9], [4420, -13, 24, 7], [4560, 14, 30, 10], [4800, 11, 26, 8], [4900, -15, 30, 9], [5040, -16, 34, 11], [5130, -34, 46, 16], [5230, -13, 28, 8], [5330, -26, 44, 14],
+  [4180, -30, 40, 14], [4290, -17, 32, 9], [4420, -13, 24, 7], [4560, 14, 30, 10], [4800, 11, 26, 8], [4900, -15, 30, 9], [5046, -16, 28, 11], [5130, -34, 46, 16], [5230, -13, 28, 8], [5330, -26, 44, 14],
   [5400, 13, 26, 9], [5450, -12, 26, 7], [5540, -30, 48, 16], [5610, 12, 28, 8], [5660, -14, 32, 9], [5700, -36, 40, 15],
 ];

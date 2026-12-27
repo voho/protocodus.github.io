@@ -2,6 +2,7 @@ import { farmDrive } from '../../architecture/driveways.js';
 import { builder, crags } from '../building.js';
 import { stageFurniture } from '../dressing.js';
 import { enclosures, terraces } from './restanques.js';
+import { market } from './marche.js';
 import { models } from './models.js';
 
 const shutters = [0xffffff, 0xb4c4d6, 0xc8b8d8, 0xc6d0b0, 0xe0d8c8], stones = [0xffffff, 0xf8f0e0, 0xf2e8d8, 0xfaf4ea];
@@ -48,7 +49,7 @@ export function* landmarks(c) {
   yield;
   // Farms along the road, where the survey has them.
   for (const [distance, side, setback, name, turn, i] of farms) {
-    const f = set.beside(name, distance, side, setback, { paint: dress(i), turn, cutBank: distance === 3180 || name === 'distillerie' });
+    const f = set.beside(name, distance, side, setback, { paint: dress(i), turn, cutBank: [958, 3180, 4586].includes(distance) || name === 'distillerie' });
     if (name === 'mas') shadeTerrace(f);
     const door = f.map([0, 0, set.box(name).max.z + 0.6]), p = route.sample(distance);
     farmDrive(c, distance + 4, side * setback, [door.x, door.z], c.at(distance, side * (p.width / 2 + 5)));
@@ -64,6 +65,7 @@ export function* landmarks(c) {
   // from Gordes. The cloister sits on a level terrace above the stream.
   set.place('abbey', -641, -2022, 1.98, { eaves: 0.4, y: 21.3, cutBank: true });
   yield;
+  yield* market(c, set, models);
   yield* terraces(c, set);
   yield* enclosures(c, set);
   const wall = set.repeated('dryWall', 62), far = set.repeated('dryWallFar', 420);

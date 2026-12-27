@@ -5,9 +5,10 @@ import { stageFurniture } from '../dressing.js';
 import { courtyards, pergola } from './borghi.js';
 import { biancane } from './crete.js';
 import { poderi } from './poderi.js';
+import { botteghe } from './botteghe.js';
 import { models } from './models.js';
 
-const limewash = [0xf7e3c4, 0xd79a6f, 0xede0c4, 0xd7b068], shutters = [0xffffff, 0xb9c6a4, 0xd9b99a, 0x9fb0a0];
+const limewash = [0xf7e3c4, 0xd79a6f, 0xede0c4, 0xd7b068], shutters = [0xadc2aa, 0xb58468, 0x7e9f94, 0xd2c495];
 
 export function* landmarks(c) {
   yield* stageFurniture(c);
@@ -36,7 +37,7 @@ export function* landmarks(c) {
   yield;
   // Lonely farms, each at the end of its cypress avenue.
   for (const [distance, side, setback, name, turn, i] of farms) {
-    const f = set.beside(name, distance, side, setback, { paint: dress(i, name), turn, sink: 0.2 });
+    const f = set.beside(name, distance, side, setback, { paint: dress(i, name), turn, sink: 0.2, cutBank: distance === 1690 });
     const door = f.map([0, 0, set.box(name).max.z + 1]), p = c.route.sample(distance);
     farmDrive(c, distance + 4, side * setback, [door.x, door.z], c.at(distance, side * (p.width / 2 + 7)));
     yield;
@@ -72,6 +73,7 @@ export function* landmarks(c) {
   yield* courtyards(c, set);
   biancane(c, set);
   poderi(c, set);
+  yield* botteghe(c, set, models);
   bales(c, [STUBBLE]);
   yield* set.finishSteps();
 }

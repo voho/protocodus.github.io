@@ -4,7 +4,8 @@ import { overheadLines } from '../../structures.js';
 import { builder } from '../building.js';
 import { stageFurniture } from '../dressing.js';
 import { bridge } from './bridge.js';
-import { plantHamlets, shopFront } from './hamlets.js';
+import { plantHamlets } from './hamlets.js';
+import { kiosk, kioskRoof, plankHouse, platform, shelter } from './households.js';
 import { models } from './models.js';
 
 const planks = [0xffffff, 0xe4d2c0, 0xfff0dc, 0xd2c0b0], sheets = [0xffffff, 0xd8a48c, 0x9cc0dc, 0xe8e4da];
@@ -18,15 +19,27 @@ export function* landmarks(c) {
   for (const [name, distance, side, setback, turn] of houses) {
     const i = Math.floor(distance / 7) % 4;
     const f = set.beside(name, distance, side, setback, {
-      turn, eaves: name === 'hut' ? 0.5 : 0.7, cutBank: name === 'shop' || name === 'hmong',
-      paint: { wall: name === 'shop' ? 0xffffff : planks[i], tin: sheets[i], roof: sheets[i], palm: planks[(i + 1) % 4] },
+      turn, eaves: name === 'hut' ? 0.5 : 0.7, cutBank: name !== 'hut',
+      paint: { wall: name === 'shop' ? 0xffffff : planks[i],
+        tin: name === 'shop' ? kioskRoof(distance) : sheets[i], roof: sheets[i], palm: planks[(i + 1) % 4] },
     });
-    if (name === 'shop') shopFront(f, distance);
+    if (name === 'shop') kiosk(c, f, distance);
+    if (name === 'hmong') plankHouse(c, f, distance);
+    if (name === 'stilt') platform(c, f, distance);
+    if (name === 'hut') shelter(c, f, distance);
     if (name !== 'hut') {
       const door = f.map([name === 'stilt' ? 2.5 : 0, 0, set.box(name).max.z + 0.08]), p = route.sample(distance);
       farmDrive(c, distance + 4, side * setback, [door.x, door.z], c.at(distance + .45, side * (p.width / 2 + Math.min(setback / 2, 3))));
+      f.reserve(0, 0, set.box(name).max.x+.38, set.box(name).max.z+.24).lawn = true;
     }
     yield;
+  }
+  // Keep the farm paths walkable. Rows of rice should not grow through the
+  // stairs, nor should a bamboo clump sit between a customer and the shop.
+  for (const { a, b, radius } of c.drives) {
+    const dx = a.x - b.x, dz = a.z - b.z;
+    const path = set.frame((a.x+b.x)*.5, 0, (a.z+b.z)*.5, Math.atan2(dx, dz));
+    path.reserve(0, 0, radius, Math.hypot(dx, dz)*.5).lawn = true;
   }
   set.sign('Lìm Mông', 40, 1);
   set.sign('Khau Phạ', 2210, 1);
@@ -53,6 +66,7 @@ function* guards(c, set) {
     if (Math.abs(d - route.brook.distance) < 12) continue;
     for (const side of [-1, 1]) {
       if (c.at(d, side * (p.width / 2 + 9)).y > p.y - 2.2) continue;
+      if (houses.some(([name, station, bank]) => name !== 'hut' && bank === side && Math.abs(station - d) < 1.93)) continue;
       const { x, y, z, angle } = c.at(d, side * (p.width / 2 + 0.85));
       if (!c.free(x, z, 0.3)) continue;
       post(x, y, z, angle);

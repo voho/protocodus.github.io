@@ -211,3 +211,66 @@ def applique(m):
         for i in range(4):
             with m.at(turn=(2 * i + 1) * math.pi / 4):
                 m.tube(key, [(0.134, 0, -0.528), (0.205, 0, -0.205)], 0.012, IRON, 4, caps=False)
+
+def climbing_rose():
+    """A bush rose trained over a doorway from the left-hand jamb."""
+    m = Model('climbingRose', seed=615, reach=.48, ao=.65)
+    rand = m.random.uniform
+    leaf, rose = 'leaf@near', 'leaf@near:bloom'
+    m.tube('paintedWood@near', [(0, -.13, -.54), (-.074, -.112, .51), (.097, -.186, .89),
+                                (-.115, -.091, 1.812), (-.045, -.154, 2.295), (.468, -.176, 2.87),
+                                (1.263, -.131, 2.726), (1.982, -.217, 2.91)],
+           [.087, .055, .061, .043, .035, .031, .025, .009], 0x69573a, 6)
+    for i in range(23):
+        if i < 10:
+            x, z = rand(-.19, .082), .575 + .2 * i
+        else:
+            x = -.21 + .196 * (i - 10)
+            z = 2.804 + .273 * math.sin(1.7 * x) + rand(-.096, .182)
+        y = rand(-.197, -.112)
+        with m.at(x, y, z, turn=rand(-.45, .27), tilt=rand(-.42, .61)):
+            color = m.random.choice((0x456127, 0x677e37, 0x587535, 0x375837, 0x445d25))
+            m.lathe(leaf, [(0, -.34), (.25, -.047), (.19, .148), (0, .298)], color, 5)
+            for k in range(5):
+                with m.at(turn=(k + .219) * math.tau / 5):
+                    m.mesh(leaf, [(.116, 0, -.073), (.259, -.081, .127), (.345, .015, .224), (.241, .088, .158)],
+                           [(0, 1, 2), (0, 2, 3)], 0x739547)
+            if i % 3 != 1:
+                for j in range(3):
+                    with m.at(.091 * (j - 1), -.235, .094 if j == 1 else -.046, tilt=1.383,
+                              turn=rand(-.63, .526), scale=rand(.64, 1.043)):
+                        m.lathe(rose, [(0, -.078), (.103, .023), (.091, .065), (0, .032)],
+                                [0xac8297, 0xf6d8d0, 0xfffdfd, 0xcf8058], 5)
+    return m
+
+
+def ruche():
+    """Stacked, painted hive boxes with a shallow metal roof and landing board."""
+    m = Model('ruche', seed=22, reach=.36, ao=.61)
+    key, slats = 'paintedWood@near:enamel', 'paintedWood@near'
+    for x in (-.194, .194):
+        m.box(slats, (x - .046, -.259, -.225), (x + .046, .213, .179), 0x785936, skip='td')
+    m.box(slats, (-.269, -.389, .14), (.269, .27, .188), 0xbc8a50)
+    for i in range(3):
+        h = .217 + .192 * i
+        m.box(key, (-.261, -.254, h), (.261, .254, h + .185), 0xf6efdc)
+        m.box(slats, (-.12, -.262, h + .098), (.12, -.252, h + .136), 0x755137, skip='b')
+        for s in (-1, 1):
+            m.box(slats, (s * .265 - .018, -.094, h + .098), (s * .265 + .018, .094, h + .142), 0xce9b64)
+    m.box(slats, (-.24, -.247, .18), (.24, .231, .231), 0x422718, skip='td')
+    m.box('metal@near', (-.294, -.294, .756), (.294, .294, .859), 0xbfc4c1)
+    return m
+
+def savon():
+    """Gift boxes of olive and lavender soap, wrapped and tied with linen."""
+    m = Model('savon', seed=65, reach=.16, ao=.51)
+    tones = (0xd9b088, 0xb4bd73, 0x9d8abc, 0xffe6aa)
+    for j in range(3):
+        for i in range(4 - j):
+            x = (i - 1.5 + .5 * j) * .163
+            with m.at(x, .033 * j, .091 * j, turn=.053 * math.sin(i * 3.37)):
+                m.box('leaf@near', (-.076, -.119, .001), (.076, .119, .091),
+                      tones[(i + 2 * j) % 4], bevel=.008, skip='d')
+                m.box('leaf@near', (-.012, -.122, 0), (.012, .12, .093), 0xffefd7, skip='d')
+                m.box('leaf@near', (-.029, -.125, .036), (.029, -.116, .072), 0x8a5e5a if i % 2 else 0x55435a, skip='b')
+    return m

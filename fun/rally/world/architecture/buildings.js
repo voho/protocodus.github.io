@@ -422,7 +422,12 @@ function stepsFoundation(f, w, d) {
   f.box('stone', 0xc2b8a4, 0, (low + 0.08) / 2, 0, w + 0.13, 0.08 - low, d + 0.13);
   f.box('stone', 0xafa598, 0, 0.063, 0, w + 0.18, 0.17, d + 0.18);
 }
-export function cottage(c, f, w, d, h, variant) {
+// An odd number of bays keeps the front door on the garden path.
+export function frontBays(w) {
+  return w >= 12 ? 5 : 3;
+}
+
+export function cottage(c, f, w, d, h, variant, footprint) {
   const log = variant % 3 !== 1,
     two = h > 5.35;
   const style = {
@@ -440,7 +445,7 @@ export function cottage(c, f, w, d, h, variant) {
       f.at(0, 0, (side * d) / 2, side > 0 ? 0 : Math.PI),
       w,
       h,
-      Math.max(3, Math.round(w / 3.28)),
+      side === 1 ? frontBays(w) : Math.max(3, Math.round(w / 3.28)),
       two ? 2 : 1,
       side === 1,
       style,
@@ -506,8 +511,6 @@ export function cottage(c, f, w, d, h, variant) {
     );
     f.box('boards', oak, 0, 2.33, z + 1.4, wing + 0.13, 0.16, 0.13);
   }
-  const footprint = f.reserve(0, 0, w / 2 + 0.32, d / 2 + 0.32, true);
-  footprint.cottage = true;
   c.skylight.cover(footprint.x, footprint.z, footprint.sx, footprint.sz, f.map([0, h + 1.5, 0]).y);
   c.shade(f.origin.x, f.origin.z, Math.max(w, d) * 0.75, 0.76);
 }

@@ -1,5 +1,6 @@
 import { crown } from '../trees.js';
 import { crowns, pageSizes } from './crown-atlas.js';
+import { views } from './tree-views.js';
 import { models } from './models.js';
 
 const BRIGHT = { olive: 1.75, holm: 2, stonePine: 1.75, cypress: 2 };
@@ -16,5 +17,5 @@ export const southern = {
     for (const { color } of [wood.attributes, leaves.attributes]) color.array.forEach((tone, i) => { color.array[i] = tone * BRIGHT[species]; });
     return crown(wood, leaves);
   },
-  atlas: { crowns, pageSizes, columns: 4, rows: 2, folder: 'flora/southern/' },
+  atlas: { crowns, pageSizes, columns: 4, rows: 2, folder: 'flora/southern/', views },
 };

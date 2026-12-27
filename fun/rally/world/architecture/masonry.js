@@ -172,7 +172,7 @@ export function architecture(c) {
       for (const i of geometry.index.array) b.idx.push(first + i);
     }
   }
-  function frame(x, y, z, angle = 0, range = 680) {
+  function frame(x, y, z, angle = 0, range = 680, heightAt = c.route.heightAt) {
     const cs = Math.cos(angle),
       sn = Math.sin(angle);
     const map = ([u, h, v]) => ({ x: x + u * cs + v * sn, y: y + h, z: z - u * sn + v * cs });
@@ -185,7 +185,7 @@ export function architecture(c) {
       map,
       at(u, h, v, turn = 0, distance = range) {
         const p = map([u, h, v]);
-        return frame(p.x, p.y, p.z, angle + turn, distance);
+        return frame(p.x, p.y, p.z, angle + turn, distance, heightAt);
       },
       surface(finish, tint, verts, uv, distance = range, climate) {
         face(origin, finish, tint, verts.map(map), uv, distance, climate);
@@ -291,7 +291,7 @@ export function architecture(c) {
       model: (parts, paint, scale) => model(f, parts, paint, scale),
       ground(u, v) {
         const p = map([u, 0, v]);
-        return c.route.heightAt(p.x, p.z) - y;
+        return heightAt(p.x, p.z) - y;
       },
       reserve(u, v, sx, sz, collision = false) {
         const p = map([u, 0, v]);

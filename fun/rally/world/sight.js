@@ -1,19 +1,20 @@
 // The frame-time controller picks a target. Moving the fades over several
 // frames keeps an entire hillside from changing representation at once.
 export function approachSight(current, target, dt) {
-  const step = Math.min(dt, 0.1) * (target < current ? 0.72 : 0.32);
+  const step = Math.min(dt, 0.1) * (target < current ? 0.46 : 0.24);
   return current + Math.max(-step, Math.min(step, target - current));
 }
 
 // Last visible metres. The CPU keeps a small margin around these distances
 // between culls. Shadow cameras have their own fixed distances.
 export function sightRanges(sight) {
-  const branches = 26 + 62 * sight;
   return {
     road: 800 + 480 * sight,
     landmarks: 1080 + 420 * sight,
-    branches,
-    rowModels: branches / 2,
+    // The lower bound keeps large branches in 3D while they fill the
+    // windscreen. The shorter plants have their own, cheaper range.
+    branches: 44 + 62 * sight,
+    rowModels: 13 + 31 * sight,
     crowns: 680 + 600 * sight,
     skyline: 1760 + 700 * sight,
     herbs: 66 + 104 * sight,

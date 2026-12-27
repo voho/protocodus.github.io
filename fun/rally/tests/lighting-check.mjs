@@ -5,13 +5,17 @@ import { finishSteps } from '../world/construction.js';
 import { stageSkylight } from '../world/skylight.js';
 import { approachSight, sightRanges, terrainIndices, terrainSteps } from '../world/sight.js';
 import { openWoodland } from '../world/flora/woodland.js';
-import { cropSurface, fieldEdge, tramlines } from '../world/geology/fields.js';
-import { CLOVER, WHEAT, YARD, cropAt } from '../world/geology/surface.js';
+import { cropSurface, fieldEdge, packPigment, tramlines, tuftRoots } from '../world/geology/fields.js';
+import { CLOVER, HAY, PLOUGHED, RICE, WHEAT, YARD, cropAt } from '../world/geology/surface.js';
 import { fieldMargins } from '../world/grass-surface.js';
+import { crownDimensions } from '../world/flora/impostors.js';
+import { views as northern } from '../world/flora/tree-views.js';
+import { views as southern } from '../world/flora/southern/tree-views.js';
 
 const three = new URL('../../../assets/vendor/three/three.module.min.js', import.meta.url).href;
 registerHooks({ resolve: (id, context, next) => id === 'three' ? { url: three, shortCircuit: true } : next(id, context) });
-const { DirectionalLight, Group, Scene, Vector3 } = await import('three');
+const { BoxGeometry, Color, DirectionalLight, Group, InstancedMesh, Matrix4, MeshBasicMaterial, Scene, Vector3 } = await import('three');
+const { plantBatches } = await import('../world/plant-batches.js');
 const { carShadow, outsideShadowCache, positionShadow, sunDirection } = await import('../world/daylight.js');
 
 function bake(software, placeCover) {
@@ -93,6 +97,27 @@ assert.ok(approachSight(1, 0, 5) > .9, 'a stalled frame cannot remove the whole 
 assert.equal(sightRanges(0).blades, 0);
 assert.ok(sightRanges(0).skyline >= 1700);
 assert.ok(sightRanges(1).skyline >= 2400);
+assert.ok(sightRanges(0).branches >= 40 && sightRanges(1).branches >= 100);
+for (const hz of [24, 30, 60, 120]) {
+  let sight = 1;
+  for (let frame = 0; frame < hz; frame++) {
+    const next = approachSight(sight, 0, 1 / hz);
+    assert.ok(sightRanges(sight).branches - sightRanges(next).branches < 1.25, 'a dropped frame cannot skip the branch fade');
+    sight = next;
+  }
+  assert.ok(Math.abs(sight - .54) < 1e-8, 'a second of falling quality covers the same distance at every frame rate');
+}
+const projections = new Set();
+for (const atlas of [northern, southern]) {
+  assert.ok(atlas.columns * atlas.rows >= atlas.views * Object.keys(atlas.spans).length);
+  assert.ok(atlas.tile * Math.max(atlas.columns, atlas.rows) <= 2048);
+  assert.ok(atlas.views >= 8 && atlas.border >= 8);
+  for (const [key, span] of Object.entries(atlas.spans)) {
+    assert.ok(span >= .999 && span <= 1.5, 'the projected width encloses the same crown in every view');
+    projections.add(key);
+  }
+}
+assert.deepEqual(projections, new Set(Object.keys(crownDimensions).map(name => 'flora/' + name)));
 for (let i = 1; i <= 20; i++) {
   const ranges = sightRanges(i / 20), previous = sightRanges((i - 1) / 20);
   for (const key of Object.keys(ranges)) {
@@ -202,6 +227,34 @@ assert.equal(wheat.kind, WHEAT);
 assert.deepEqual(wheat.parcel, cropAt(209, 10, 20, 0).parcel);
 cropAt(209, 10, 0, 0, wheat);
 assert.equal(wheat.parcel, null, 'clear the plot on the shoulder when reusing the sample');
+assert.equal(marks[3], 1);
+for (const [kind, stand] of [[RICE, .75], [CLOVER, -.75], [HAY, -.75], [YARD, 0]]) {
+  const tracks = [];
+  tramlines({ kind, weight: .75 }, tracks);
+  assert.equal(tracks[3], stand, 'the seed head type can be selected without a surveyed parcel');
+}
+const furrow = [];
+cropSurface(new Map(), { ...crop, kind: PLOUGHED }, 39, 27, furrow);
+assert.ok(furrow[3] < 0 && Math.hypot(furrow[0], furrow[1]) > 6);
+assert.ok(Math.abs(furrow[0] * parcel.along.x + furrow[1] * parcel.along.z) < 1e-8, 'plough cuts follow this parcel');
+for (const rgb of [[0, 1, .7], [.005, .044, .34], [1, 1, 1]]) {
+  const [r, g, b] = rgb, packed = Math.fround(packPigment({ r, g, b }));
+  const decoded = [16, 8, 0].map(bits => (((packed >> bits) & 255) / 255) ** 2);
+  decoded.forEach((value, i) => assert.ok(Math.abs(value - rgb[i]) < .004));
+}
+const roots = tuftRoots(96);
+for (const count of [12, 24, 96]) {
+  const prefix = roots.slice(0, count);
+  assert.deepEqual(tuftRoots(count), prefix, 'lower density keeps the surviving roots in place');
+  for (const [i, [x, z]] of prefix.entries()) {
+    assert.ok(x >= 0 && z >= 0 && x < 1 && z < 1);
+    for (const [u, v] of prefix.slice(0, i)) {
+      const dx = Math.abs(x - u), dz = Math.abs(z - v);
+      assert.ok(Math.hypot(Math.min(dx, 1 - dx), Math.min(dz, 1 - dz)) > .4 / Math.sqrt(count),
+        'no clumped roots where the planting pattern wraps');
+    }
+  }
+}
 
 const shelf = { x: 0, z: 0, sx: 12, sz: 6, cutHeight: 8 };
 const margins = fieldMargins({ fences: [], drives: [], reservations: [shelf] });
@@ -209,4 +262,50 @@ assert.equal(margins.cutBank(0, 0, 4, 18), 8, 'clear the uphill veranda');
 assert.equal(margins.cutBank(0, 0, 4, 6), 6, 'preserve the downhill bank');
 assert.equal(margins.cutBank(0, 0, 0, 18), 18, 'preserve the driving line');
 assert.equal(margins.cutBank(50, 0, 4, 18), 18, 'preserve the hillside beyond the building');
+const stoop = { x: 41, z: -16, cos: 0, sin: 1, halfX: 3, halfZ: 5, sx: 5, sz: 3, padHeight: 8, lawn: true };
+const garden = fieldMargins({ fences: [], drives: [], reservations: [stoop] });
+assert.equal(garden.cutBank(47, -16, 4, 6), 8, 'grade the seats in front of a rotated cottage');
+assert.equal(garden.cutBank(47, -16, .6, 6), 6, 'grading preserves the driving surface');
+assert.equal(garden.cutBank(69, -16, 4, 6), 6);
+assert.equal(garden.lawnDistance(47, -16), 1);
+
+// Two cells of the same model use one colour draw. Neither the shadow
+// instances nor the car's addresses into those cells may be reordered.
+{
+  const stand = new Group(), plants = plantBatches(stand);
+  const geometry = new BoxGeometry(1, 2, 1), material = new MeshBasicMaterial();
+  geometry.computeBoundingSphere();
+  const matrix = new Matrix4(), colour = new Color();
+  const cells = [5, 9].map(x => {
+    const node = new InstancedMesh(geometry, material, 3);
+    for (const [i, z] of [-150, -30, 42].entries()) {
+      node.setMatrixAt(i, matrix.makeTranslation(x, 0, z));
+      node.setColorAt(i, colour.setRGB(x / 16, i / 2, 1));
+    }
+    plants.register({ node, layer: 'branches' });
+    return node;
+  });
+  const draw = () => plants.draw(0, 0, 0, -1, .8, .6, sightRanges(0));
+  draw();
+  assert.equal(stand.children.length, 1);
+  const [visible] = stand.children;
+  assert.equal(visible.count, 2);
+  assert.ok(!visible.castShadow && visible.receiveShadow);
+  for (const [i, node] of cells.entries()) {
+    assert.equal(node.count, 3);
+    assert.equal(node.instanceMatrix.array[14], -150);
+    assert.equal(visible.instanceMatrix.array[16 * i + 14], -30);
+    assert.equal(visible.instanceColor.array[3 * i + 1], .5);
+  }
+  assert.equal(plants.moved(), false);
+  cells[0].setMatrixAt(1, matrix.makeTranslation(5, 0, -93));
+  cells[0].instanceMatrix.needsUpdate = true;
+  assert.equal(plants.moved(), true, 'a falling sapling invalidates a stationary camera');
+  cells.forEach(node => { node.visible = true; });
+  draw();
+  assert.equal(visible.count, 1);
+  assert.equal(visible.instanceMatrix.array[12], 9);
+  plants.clear();
+  assert.equal(visible.visible, false, 'disable colour batches for the road visibility bake');
+}
 console.log('Rally skylight, shadow, sight range and terrain checks passed.');

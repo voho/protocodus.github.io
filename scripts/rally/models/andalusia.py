@@ -138,6 +138,268 @@ def casa(name, seed, w, floors, roof='gable', balconies=(), wood=0, plinth=0xe5d
     return m
 
 
+def reflejo(m, w, low, high, y, tile):
+    u = tile / 4
+    m.mesh('panes@near', [(-w, y, low), (w, y, low), (w, y, high), (-w, y, high)], [(0, 1, 2, 3)], WHITE,
+           uvs=[(u + 0.001, 0.002), (u + 0.249, 0.002), (u + 0.249, 0.998), (u + 0.001, 0.998)], flat=True)
+
+
+def entrada():
+    """A pair of glazed timber doors with a fanlight and brass pull handles."""
+    m = Model('entrada', seed=841, reach=0.85, ground=False, ao=0.7)
+    trim, gold, white = 'paintedWood@near:trim', 0xbd9052, 0xfaf2d7
+    m.box('stone@near', (-0.853, -0.22, -0.105), (0.853, 0.04, 0.039), 0xf4debc)
+    m.box(trim, (-0.776, -0.064, 0.032), (0.776, 0.022, 2.162), white)
+    for s in (-1, 1):
+        m.box('stone@near', (s * 0.815 - 0.071, -0.12, 0), (s * 0.815 + 0.071, 0.02, 2.167), 0xf0dcbd)
+        m.box('stone@near', (s * 0.815 - 0.115, -0.168, 2.06), (s * 0.815 + 0.115, 0.048, 2.177), 0xf4e5cf)
+        with m.at(s * 0.345):
+            for h in (0.25, 0.533):
+                m.box(trim, (-0.259, -0.093, h - 0.11), (0.259, -0.059, h + 0.11), 0xe9e0ca, bevel=0.015)
+            reflejo(m, 0.268, 0.737, 2.03, -0.072, 2)
+            for h in (0.737, 1.176, 1.608, 2.027):
+                m.box(trim, (-0.279, -0.089, h - 0.016), (0.279, -0.064, h + 0.016), white)
+            m.box(trim, (-0.016, -0.089, 0.722), (0.016, -0.064, 2.046), white)
+        x = s * 0.062
+        m.tube('metal@near', [(x, -0.064, 0.91), (x, -0.143, 0.951), (x, -0.143, 1.156),
+                               (x, -0.064, 1.197)], 0.015, gold, sides=6)
+    m.box(trim, (-0.023, -0.096, 0.04), (0.023, -0.064, 2.118), 0xe4dcc8)
+    base = 2.148
+    def rim(i, r, depth):
+        a = i * math.pi / 18
+        return (r * math.cos(a), depth, base + r * math.sin(a))
+    for j in range(18):
+        m.poly('metal@near', [(0, -0.06, base), rim(j, 0.752, -0.06), rim(j + 1, 0.752, -0.06)], 0x687579)
+        for key, r0, r1, depth, colour in [('stone@near', 0.744, 0.886, -0.126, 0xf1dfc2), (trim, 0.692, 0.745, -0.106, white)]:
+            m.poly(key, [rim(j, r0, depth), rim(j, r1, depth), rim(j + 1, r1, depth), rim(j + 1, r0, depth)], colour)
+            m.poly(key, [rim(j, r1, depth), rim(j, r1, 0.01), rim(j + 1, r1, 0.01), rim(j + 1, r1, depth)], colour)
+        if j and j % 3 == 0:
+            m.beam(trim, (0, -0.084, base), rim(j, 0.713, -0.084), 0.024, 0.03, white, up=Vector((0, -1, 0)))
+    m.box(trim, (-0.756, -0.11, 2.103), (0.756, -0.052, 2.168), 0xece6dc)
+    return m
+
+
+def vitrina():
+    """A deep timber shop window. The lower shelf can hold different wares."""
+    m = Model('vitrina', seed=842, reach=0.6, ground=False, ao=0.61)
+    frame, wood = 'paintedWood@near:trim', 0xfdf6e7
+    m.box('cloth@near', (-0.609, -0.044, 0.034), (0.609, 0.066, 1.53), 0x392c20)
+    reflejo(m, 0.586, 0.09, 1.421, -0.052, 1)
+    for x in (-0.604, 0.604):
+        m.box(frame, (x - 0.061, -0.13, 0), (x + 0.061, 0.186, 1.553), wood)
+    for z, h in ((0.027, 0.108), (0.808, 0.05), (1.176, 0.044), (1.463, 0.093)):
+        m.box(frame, (-0.635, -0.12, z), (0.635, -0.044, z + h), wood)
+    for x in (-0.274, 0, 0.274):
+        m.box(frame, (x - 0.018, -0.102, 0.849), (x + 0.018, -0.048, 1.47), wood)
+    m.box('stone@near', (-0.733, -0.284, -0.036), (0.733, 0.183, 0.05), 0xdeba8f, bevel=0.016)
+    return m
+
+
+def tinaja():
+    """A turned oil jar with slip-painted bands and two side handles."""
+    m = Model('tinaja', seed=843, reach=0.47, ao=0.6)
+    key, clay = 'cloth@near:clay', 0xf7eedf
+    m.lathe(key, [(0, 0), (0.132, 0.006), (0.205, 0.159), (0.255, 0.363), (0.237, 0.531),
+                  (0.129, 0.624), (0.123, 0.696), (0.149, 0.713), (0.151, 0.743), (0.116, 0.746),
+                  (0.102, 0.644), (0, 0.522)],
+            [0x726857, 0xd9c8b3, 0xe7d8c8, clay, clay, 0xe9e3d6, 0xd7c9b3, 0xe9e4dc, clay, clay, 0x57483c, 0x2d231f], sides=13)
+    for side in (-1, 1):
+        m.tube(key, [(x * side, 0, z) for x, z in ((0.121, 0.658), (0.235, 0.649), (0.291, 0.601),
+                     (0.288, 0.528), (0.238, 0.45))], 0.028, clay, sides=6)
+    for z, r in ((0.359, 0.258), (0.434, 0.253)):
+        m.lathe('cloth@near', [(r, z), (r - 0.002, z + 0.019)], 0xf3cb87, sides=13)
+    return m
+
+
+def maceta():
+    """Geraniums in a glazed wall pot with a trailing stem."""
+    m = Model('maceta', seed=844, reach=0.36, ground=False, ao=0.52)
+    m.lathe('cloth@near:clay', [(0, 0), (0.11, 0), (0.168, 0.192), (0.177, 0.198), (0.178, 0.241),
+                             (0.143, 0.242), (0, 0.212)], [0x9a8d7e, WHITE, WHITE, WHITE, WHITE, WHITE, 0x3e291a], sides=9)
+    m.lathe('cloth@near', [(0.171, 0.182), (0.172, 0.196)], 0xffdfa0, sides=9)
+    spray(m, (0, -0.045, 0.346), 0.217, 25, WHITE, flowers=0.59, slot=':bloom')
+    m.tube('cloth@near', [(0, 0, 0.256), (0.083, -0.174, 0.337), (0.077, -0.193, 0.074), (0, -0.216, -0.116)],
+           [0.012, 0.008, 0.009, 0.003], 0x33401a, sides=4)
+    for i in range(3):
+        spray(m, (0.083 - i * 0.032, -0.197, 0.197 - i * 0.119), 0.121 - 0.022 * i, 7, WHITE, slot=':bloom')
+    return m
+
+
+def naranjo():
+    """A potted bitter orange tree with glossy folded leaves and hanging fruit."""
+    m = Model('naranjo', seed=845, reach=0.91, ao=0.7)
+    m.lathe('cloth@near:clay', [(0, 0), (0.192, 0), (0.272, 0.33), (0.309, 0.344), (0.31, 0.426),
+                             (0.27, 0.43), (0, 0.398)], [0xa4907b, 0xe8dbc4, WHITE, 0xcac0b1, WHITE, WHITE, 0x362319], sides=10)
+    m.lathe('cloth@near', [(0.312, 0.374), (0.312, 0.397)], 0xf3cf99, sides=10)
+    m.tube('cloth@near', [(0, 0, 0.402), (-0.062, 0.038, 0.866), (0, -0.024, 1.056), (-0.029, 0.045, 1.59)],
+           [0.047, 0.03, 0.023, 0.016], 0x786040, sides=6)
+    rng = m.random
+    for i in range(11):
+        a = i * 2.406
+        r = 0.357 if i < 7 else 0.182
+        centre = Vector((r * math.cos(a), r * math.sin(a), 1.12 + 0.055 * i))
+        m.tube('cloth@near', [(0, -0.024, 0.97 + 0.043 * i), centre], [0.015, 0.005], 0x6d5734, sides=4)
+        for j in range(21):
+            angle = j * 2.4
+            outward = Vector((math.cos(angle), math.sin(angle), rng.uniform(-0.74, 1))).normalized()
+            across = Vector((-math.sin(angle), math.cos(angle), 0)) * rng.uniform(0.047, 0.073)
+            centre_leaf = centre + outward * rng.uniform(0.051, 0.216)
+            end = centre_leaf + outward * 0.103 + UP * 0.05
+            a0 = centre_leaf - outward * 0.135
+            m.mesh('cloth@near', [a0, centre_leaf - across, end, centre_leaf + across, centre_leaf + UP * 0.019],
+                   [(0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4)],
+                   rng.choice([0x4c6329, 0x6c8038, 0x587227, 0x436231, 0x2d4d24]))
+        if i < 9:
+            with m.at(centre.x * 1.42, centre.y * 1.42, centre.z - 0.078):
+                m.lathe('cloth@near', [(0, -0.067), (0.062, -0.034), (0.07, 0.017), (0.041, 0.063), (0, 0.067)],
+                        0xf69820 if i % 2 else 0xf7b72b, sides=6)
+    return m
+
+
+def pan_cesto():
+    """Round loaves and flour-dusted barras in a willow basket."""
+    m = Model('panCesto', seed=846, reach=0.51, ao=0.65)
+    key = 'cloth@near'
+    m.lathe(key, [(0.16, 0), (0.217, 0.194), (0.234, 0.203), (0.234, 0.234), (0.191, 0.233), (0, 0.153)],
+            [0x865330, 0xcb9056, 0x8c5729, 0xb18148, 0x996733, 0x5c3a21], sides=10)
+    for i in range(5):
+        a = math.tau * i / 5
+        with m.at(0.116 * math.cos(a), 0.116 * math.sin(a), 0.136, turn=a, roll=0.341):
+            h = m.random.uniform(0.34, 0.47)
+            m.lathe(key, [(0.044, 0), (0.055, 0.21), (0.048, h - 0.042), (0.031, h - 0.009), (0, h)],
+                    [0xbc7735, 0xe4a24e, 0xeeb15a, 0xe29b43, 0xce8739], sides=6)
+            for j in range(2):
+                z = h - 0.094 - j * 0.076
+                m.beam(key, (0.043, -0.022, z), (0.044, 0.022, z + 0.022), 0.017, 0.015, 0xffdc96)
+    with m.at(0, 0, 0.244):
+        m.lathe(key, [(0.069, 0), (0.083, 0.069), (0.071, 0.144), (0, 0.169)], 0xefaf50, sides=8)
+    return m
+
+
+def fruta():
+    """A shallow wooden tray of fresh citrus, complete with a few leaves."""
+    m = Model('fruta', seed=847, reach=0.46, ao=0.59)
+    for x in (-0.338, 0.338):
+        m.box('boards@near', (x - 0.016, -0.24, 0), (x + 0.016, 0.24, 0.211), 0xd69c61)
+    m.box('boards@near', (-0.33, -0.23, 0.021), (0.33, 0.23, 0.052), 0x9c5e33)
+    for y in (-0.211, 0.211):
+        for z in (0.016, 0.102):
+            m.box('boards@near', (-0.33, y - 0.014, z), (0.33, y + 0.014, z + 0.067), 0xe2ba7f)
+    for i in range(15):
+        p = Vector(((i % 5 - 2) * 0.124, (i // 5 - 1) * 0.119, m.random.uniform(0.13, 0.197)))
+        with m.at(*p):
+            m.lathe('cloth@near:fruit', [(0.041, -0.042), (0.069, -0.007), (0.054, 0.039), (0, 0.064)],
+                    [0xb69b77, 0xebe4ce, WHITE, WHITE], sides=6)
+            if i % 3 == 1:
+                m.poly('cloth@near', [(0, 0, 0.062), (0.034, -0.013, 0.097), (0.107, -0.031, 0.114),
+                                     (0.04, 0.018, 0.096)], 0x4c721c)
+    return m
+
+
+def banco():
+    """Slatted town bench on wrought-iron scroll supports."""
+    m = Model('banco', seed=848, reach=0.73, ao=0.6)
+    key = 'metal@near'
+    for s in (-1, 1):
+        with m.at(s * 0.782):
+            m.tube(key, [(0, -0.273, 0.012), (0, -0.126, 0.10), (0, -0.211, 0.387),
+                         (0, 0.16, 0.403), (0, 0.246, 0.03)], 0.029, IRON, sides=6)
+            m.tube(key, [(0, -0.204, 0.408), (0, -0.254, 0.591), (0, -0.183, 0.682),
+                         (0, 0.229, 0.663), (0, 0.301, 0.98)], 0.026, IRON, sides=6)
+            m.tube(key, [(0, 0.184, 0.392), (0, 0.247, 0.711)], 0.024, IRON, sides=5)
+    for i in range(5):
+        y = -0.243 + 0.094 * i
+        m.box('paintedWood@near:slat', (-0.92, y, 0.407), (0.92, y + 0.085, 0.451), WHITE)
+    for i in range(3):
+        z = 0.668 + 0.104 * i
+        m.beam('paintedWood@near:slat', (-0.913, 0.222 + 0.024 * i, z), (0.913, 0.222 + 0.024 * i, z), 0.037, 0.091, WHITE)
+    return m
+
+
+def rulos():
+    """A pair of conical granite rollers preserved outside an olive mill."""
+    m = Model('rulos', seed=849, reach=1.3, ao=0.76)
+    stone, bronze, iron = 0xbba68c, 0x826433, 0x38392f
+    m.lathe('stone@yard', [(1.31, -0.02), (1.31, 0.091), (1.264, 0.131), (1.264, 0.441),
+                          (1.33, 0.457), (1.33, 0.579), (1.19, 0.579), (1.19, 0.504), (0, 0.504)],
+            [stone, stone, stone, stone, 0xb3a893, 0xe9dabd, 0xd7c8b0, 0xbca685, 0x8e7255], sides=24)
+    m.lathe('metal@near', [(1.268, 0.324), (1.268, 0.386)], iron, sides=24)
+    # Incline the axis until the lower generator lies flat on the solera.
+    angle = math.atan((0.477 - 0.16) / 0.795)
+    for turn in (0, math.pi):
+        with m.at(turn=turn):
+            with m.at(0.182, 0, 0.504 + 0.16 * math.cos(angle), roll=math.pi / 2 - angle):
+                m.lathe('stone@yard', [(0.064, 0), (0.138, 0), (0.169, 0.023), (0.464, 0.762),
+                                       (0.475, 0.786), (0.446, 0.795), (0.064, 0.795)],
+                        [0x62584f, stone, stone, stone, 0xcbbda7, stone, 0x95887c], sides=18)
+                m.lathe('metal@yard', [(0.062, -0.179), (0.062, 0.795), (0.117, 0.796), (0.117, 0.818),
+                                       (0.078, 0.818), (0.078, 0.894), (0, 0.894)],
+                        [iron, iron, bronze, bronze, iron, iron, bronze], sides=10)
+            # A hardwood scraper returns the mash to the roller track.
+            m.beam('boards@near', (0.021, 0.049, 1.382), (0.635, 0.512, 0.594), 0.063, 0.093, 0x775333)
+            m.beam('metal@near', (0.38, 0.391, 0.568), (0.92, 0.591, 0.568), 0.046, 0.121, iron)
+    m.lathe('metal@yard', [(0.159, 0.497), (0.159, 0.764), (0.091, 0.771),
+                           (0.091, 1.393), (0.148, 1.409), (0.148, 1.509), (0.085, 1.524),
+                           (0.085, 1.635), (0, 1.642)], iron, sides=10)
+    m.lathe('metal@near', [(0.101, 1.222), (0.101, 1.32)], bronze, sides=10)
+    return m
+
+
+def cajon():
+    """Stacking olive crates with ventilated sides and reinforced hand holes."""
+    m = Model('cajon', seed=850, reach=0.48, ao=0.64)
+    key, light, dark = 'metal@near:crate', 0xf6f1e7, 0xa39e91
+    m.box(key, (-0.314, -0.211, 0.002), (0.314, 0.211, 0.045), dark)
+    for s in (-1, 1):
+        for t in (-1, 1):
+            with m.at(s * 0.299, t * 0.193):
+                m.box(key, (-0.024, -0.024, 0.027), (0.024, 0.024, 0.332), light)
+        with m.at(turn=0 if s > 0 else math.pi):
+            for y in (0.066, 0.127, 0.188, 0.249, 0.303):
+                m.box(key, (-0.323, -0.221, y), (0.323, -0.202, y + 0.034), WHITE)
+            for x in (-0.183, 0.183):
+                m.box(key, (x - 0.011, -0.223, 0.038), (x + 0.011, -0.201, 0.304), light)
+            m.box(key, (0.291, -0.195, 0.04), (0.315, 0.195, 0.229), 0xe5e2d9)
+            m.box(key, (0.29, -0.195, 0.299), (0.324, 0.195, 0.337), WHITE)
+            for y in (-0.171, 0.171):
+                m.box(key, (0.294, y - 0.051, 0.218), (0.323, y + 0.051, 0.31), light)
+    return m
+
+
+def parra():
+    """A vine tied to a timber pergola over an Andalusian doorstep."""
+    m = Model('parra', seed=851, reach=1.4, ao=0.68)
+    key, white, wood = 'paintedWood@yard', 0xf3ebd5, 0x815e3d
+    for x in (-1.566, 1.566):
+        with m.at(x, -1.68):
+            m.box('stone@yard', (-0.139, -0.139, 0), (0.139, 0.139, 0.313), 0xd79767, bevel=0.02)
+            m.box(key, (-0.069, -0.069, 0.297), (0.069, 0.069, 2.339), white)
+            m.beam(key, (0, 0, 1.903), (0, 0.436, 2.362), 0.083, 0.087, white)
+    for y in (-1.68, -0.07):
+        m.box(key, (-1.814, y - 0.073, 2.26), (1.814, y + 0.073, 2.393), white)
+    for i in range(-4, 5):
+        with m.at(0.411 * i):
+            m.box('boards@near', (-0.049, -1.94, 2.382), (0.049, 0.021, 2.489), wood)
+    for i in range(5):
+        with m.at(0, -0.271 - 0.364 * i):
+            m.box('boards@near', (-1.853, -0.027, 2.486), (1.853, 0.027, 2.519), 0xa67449)
+    stem = [(1.478, -1.622, 0), (1.562, -1.553, 0.907), (1.674, -1.732, 1.517),
+            (1.541, -1.807, 2.289), (1.269, -1.912, 2.417), (0.966, -1.727, 2.571)]
+    m.tube('boards@near', stem, [0.063, 0.041, 0.038, 0.034, 0.029, 0.019], 0x65432b, sides=5)
+    for i in range(3):
+        last = Vector(stem[-1])
+        for j in range(7):
+            p = (1.149 - 0.447 * j, -1.792 + i * min(j, 2) * 0.285, 2.552 + m.random.uniform(-0.02, 0.031))
+            m.tube('boards@near', [last, p], 0.017, 0x795b33, sides=4, caps=False)
+            last = Vector(p)
+            with m.at(*p, scale=1.411):
+                spray(m, (0, 0, 0), m.random.uniform(0.177, 0.294), 14, 0x94a636, flowers=0.14)
+                if i == 0 and j % 2:
+                    m.tube('boards@near', [(0, 0, 0), (0, -0.187, -0.156)], 0.014, 0x694826, sides=4)
+                    spray(m, (0, -0.175, -0.185), 0.18, 12, 0x8e934a, flowers=0.18)
+    return m
+
+
 def church():
     """Santa María de la Mesa: an ochre and white baroque front with a bell gable."""
     m = Model('church', seed=2, reach=3)
@@ -475,6 +737,7 @@ def palmito():
     return m
 
 
-MODELS = [limestone, lambda: casa('casaA', 1, 6.4, 2, balconies=[(1, 0)]), lambda: casa('casaB', 4, 8.6, 2, wood=1, arch=True, balconies=[(1, 1)], plinth=0xd9a45c),
+MODELS = [entrada, vitrina, tinaja, maceta, naranjo, pan_cesto, fruta, banco, rulos, cajon, parra,
+          limestone, lambda: casa('casaA', 1, 6.4, 2, balconies=[(1, 0)]), lambda: casa('casaB', 4, 8.6, 2, wood=1, arch=True, balconies=[(1, 1)], plinth=0xd9a45c),
           lambda: casa('casaC', 7, 5.8, 3, wood=2, balconies=[(1, 0), (1, 1)]), lambda: casa('casaD', 10, 7.0, 2, roof='flat', wood=0),
           lambda: casa('casaE', 13, 9.4, 1, roof='gable', wood=1, plinth=0xc9d3da), church, plaza, keep, cortijo, kerb, agave, prickly_pear, palmito]

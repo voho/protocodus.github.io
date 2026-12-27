@@ -9,6 +9,7 @@ import { trampledGrass } from './trample.js';
 import { placeBrookSteps } from './brook.js';
 import { placeLandmarksSteps } from './structures.js';
 import { plantStageSteps } from './vegetation.js';
+import { plantBatches } from './plant-batches.js';
 import { finishSteps, phase, runSteps, waitForAssets } from './construction.js';
 import { stageSkylight } from './skylight.js';
 import { carOcclusion } from './car-occlusion.js';
@@ -31,6 +32,7 @@ function randomGenerator(seed) {
 
 function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condition = CONDITIONS[0]) {
   const root = new THREE.Group();
+  const plants = plantBatches(root);
   root.name = stage.name;
   scene.add(root);
   const textures = new Map(),
@@ -137,6 +139,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
     moving: new THREE.Group(),
     // xyz is the camera position, w is the end of the branch-to-crown fade.
     eye: new THREE.Vector4(),
+    rowEye: new THREE.Vector4(),
     shadowEye: new THREE.Vector4(),
     // Shared by vegetation shaders. xy are crown and herb ranges, zw are
     // crop rows and modelled blades. The meadow uses a separate pair.
@@ -657,6 +660,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
         colourVisible: false,
       };
       renderCells.push(cell);
+      plants.register(cell);
       if (node.castShadow) casters.push(cell);
     };
     root.updateWorldMatrix(true, false);
@@ -676,7 +680,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
     lastFwdX = 0,
     lastFwdZ = -1,
     lastCone = 0,
-    lastVisibility, lastSight = -1,
+    lastVisibility, lastSight = -1, lastBake = false,
     shadowing = false;
   function anyTreeNear(node, x, z, range) {
     const m = node.instanceMatrix.array;
@@ -737,6 +741,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
     update(camera, detail = 0, sight = 1, baking = false) {
       const ranges = sightRanges(sight);
       ctx.eye.copy(camera.position).setW(ranges.branches);
+      ctx.rowEye.copy(ctx.eye).setW(ranges.rowModels);
       ctx.plantRange.value.set(ranges.crowns, ranges.herbs, ranges.rows, ranges.blades);
       ctx.skylineRange.value.set(ranges.skyline, baking ? 0 : ranges.crowns);
       ctx.grassRange.value.set(ranges.tufts, ranges.grass);
@@ -765,12 +770,13 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
         Math.abs(halfHorizFov - lastCone) < 0.035 &&
         lastVisibility === world.visibility &&
         travelled < (detail ? 4 : 25) &&
-        turned < 0.10
+        turned < 0.10 && lastBake === baking && !plants.moved()
       )
         return;
       ctx.lastDetail = detail;
       lastCone = halfHorizFov;
       lastVisibility = world.visibility;
+      lastBake = baking;
       lastSight = sight;
       lastX = x;
       lastZ = z;
@@ -814,24 +820,25 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
       }
       updateGrass(camera);
       const seen = world.visibility;
-      if (baking) return;
-      if (!seen) return updateGrass.batchVisible(camera);
+      if (baking) return plants.clear();
       // The table holds only what the bake saw from the road and its verges.
-      route.projectInto(x, z, undefined, onRoad);
-      if (onRoad.offset > seen.reach) return updateGrass.batchVisible(camera);
-      const row = Math.min(seen.rows - 1, Math.round(onRoad.distance / seen.step)) * seen.width;
-      for (let i = 0; i < renderCells.length; i++) {
-        const { node, cx, cz, r, isTerrain } = renderCells[i];
-        // Keep close scenery where the chase camera can swing lower or
-        // wider than the viewpoints used to bake the table.
-        if (
-          node.visible &&
-          !isTerrain &&
-          !(seen.bits[row + (i >> 3)] & (1 << (i & 7))) &&
-          (cx - x) ** 2 + (cz - z) ** 2 > (r + 70) ** 2
-        )
-          node.visible = false;
+      if (seen) route.projectInto(x, z, undefined, onRoad);
+      if (seen && onRoad.offset <= seen.reach) {
+        const row = Math.min(seen.rows - 1, Math.round(onRoad.distance / seen.step)) * seen.width;
+        for (let i = 0; i < renderCells.length; i++) {
+          const { node, cx, cz, r, isTerrain } = renderCells[i];
+          // Keep close scenery where the chase camera can swing lower or
+          // wider than the viewpoints used to bake the table.
+          if (
+            node.visible &&
+            !isTerrain &&
+            !(seen.bits[row + (i >> 3)] & (1 << (i & 7))) &&
+            (cx - x) ** 2 + (cz - z) ** 2 > (r + 70) ** 2
+          )
+            node.visible = false;
+        }
       }
+      plants.draw(x, z, fwdX, fwdZ, sinCone, cosCone, ranges);
       updateGrass.batchVisible(camera);
     },
     dispose() {

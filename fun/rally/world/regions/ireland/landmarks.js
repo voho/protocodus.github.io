@@ -9,10 +9,22 @@ import { hedgebank } from './banks.js';
 import { outcrops } from './outcrops.js';
 import { exposures } from './exposures.js';
 import { seabirds } from './seabirds.js';
+import { openDrives } from './yard.js';
+import { boatCrew, households } from './homes.js';
 import { models } from './models.js';
 
 const STONE = 0xf2f6fa; // grey sandstone, with lichen
 const walls = [0xffffff, 0xf4d98a, 0xffffff, 0xe9b7a0, 0xbfd6da, 0xffffff], doors = [0xb33227, 0x27628b, 0x337365, 0xc98d36];
+
+// The west's red-oxide corrugated roofs weather to brown. One farm has
+// replaced the iron, leaving the old green doors and pale stone in place.
+const byres = {
+  200: { door: 0x9d342c, tin: 0xb14a3e },
+  1230: { door: 0x31564a, tin: 0x946254 },
+  1728: { door: 0x923c32, tin: 0xb65a47 },
+  3872: { door: 0x33594e, tin: 0x899497 },
+  4430: { door: 0x5b4637, tin: 0x9d4c3a },
+};
 
 export function* landmarks(c) {
   yield* stageFurniture(c);
@@ -21,17 +33,28 @@ export function* landmarks(c) {
   const set = builder(c, models), { route } = c;
   const flowers = set.repeated('fuchsia', 190, true);
   for (const [name, distance, side, setback, turn, i] of houses) {
-    const f = set.beside(name, distance, side, setback, { turn, cutBank: true, paint: { wall: name === 'byre' ? 0xffffff : walls[i % 6], door: doors[i % 4], thatch: i % 2 ? 0xe0cfa6 : 0xffffff } });
-    if (name === 'byre') continue;
+    const paint = byres[distance] ?? {
+      wall: walls[i % 6], door: distance === 3840 ? 0x174838 : doors[i % 4], thatch: i % 2 ? 0xe0cfa6 : 0xffffff,
+    };
+    const f = set.beside(name, distance, side, setback, { turn, cutBank: true, paint });
+    if (name === 'byre') {
+      // The cart track meets the wider of the two openings.
+      const threshold = f.map([1.9, 0, 2.45]), p = route.project(threshold.x, threshold.z, distance);
+      farmDrive(c, p.distance + 4, side * setback, [threshold.x, threshold.z], c.at(p.distance, side * (p.width / 2 + 3)));
+      continue;
+    }
     const cottage = name === 'cottage';
-    const door = f.map(cottage ? [0.4, 0, 2.71] : [0, 0, 4.82]), p = route.sample(distance);
+    const turnAtDoor = { 168: -2.4, 520: -1.59, 1543: -2.57, 1838: -1.58, 1880: -2.12, 3735: 1.84 }[distance];
+    const door = f.map([turnAtDoor ?? (cottage ? .4 : 0), 0, (cottage ? 2.71 : 4.82) + (turnAtDoor ? .56 : 0)]), p = route.sample(distance);
     farmDrive(c, distance + 5, side * setback, [door.x, door.z], c.at(distance + 1, side * (p.width / 2 + 3)));
     // Fuchsia against the sheltered gables, smaller plants under the windows.
     // The topsoil behind the threshold is trimmed down to the house base.
     for (const s of [-1, 1]) {
-      const u = s * (cottage ? 4.78 : 3.64), v = cottage ? 3.24 : 3.92, a = f.map([u, 0, v]);
+      if (distance === 3840 || distance === 4210 || (s > 0 && [124, 3790, 3995, 4485].includes(distance))) continue;
+      const u = s * (cottage ? 4.78 : distance === 1543 || distance === 520 ? 4.18 : 3.64), v = cottage ? 3.24 : 3.92, a = f.map([u, 0, v]);
       flowers(a.x, a.y + Math.min(0, f.ground(u, v)), a.z, f.angle, { scale: 0.58 + 0.34 * hash(distance, s, 91) });
     }
+    if ([124, 1204, 3840, 4210].includes(distance)) continue; // painted gables
     const x = side * (cottage ? 5.63 : 5.04), top = cottage ? 2.38 : 3.52;
     if (hash(distance, 73, 411) < 0.52)
       f.quad('ivy', 0xddd8a5, [x, -0.5, -2.35], [x, -0.5, 2.26], [x, top, 2.26], [x, top, -2.35], 1, 1, 200);
@@ -39,6 +62,8 @@ export function* landmarks(c) {
     flowers(b.x, b.y + Math.min(0.06, f.ground(x + side * 0.82, 1.15)), b.z, f.angle + Math.PI / 2, { scale: 1.04 + hash(distance, 1, 4) * 0.4 });
     yield;
   }
+  yield* households(c, set);
+  openDrives(c, set);
   // The beehive huts of Fahan, in their ring walls above the road.
   for (const [distance, setback, scale] of [[1150, 13, 1], [1157, 20, 0.85], [1168, 15, 1.1], [1406, 12, 1], [1416, 19, 0.9], [2240, 11, 1.05], [2250, 17, 0.8]])
     set.beside(distance === 1416 || distance === 2250 ? 'cashel' : 'clochan', distance, 1, setback, {
@@ -46,7 +71,10 @@ export function* landmarks(c) {
     });
   // The Calvary looks out from the turn of the head.
   set.beside('cross', 2905, 1, 4.5, { eaves: 0.1, turn: 0.17 });
-  for (const [distance, side, setback, turn] of [[372, 1, 5, 1.3], [4030, 1, 6, 1.2], [4490, -1, 9, 1.8], [4500, -1, 9.5, 1.5]]) set.beside('currach', distance, side, setback, { turn, eaves: 0.2 });
+  for (const [distance, side, setback, turn] of [[372, 1, 5, 1.3], [4030, 1, 6, 1.2], [4490, -1, 9, 1.8], [4500, -1, 9.5, 1.5]]) {
+    const boat = set.beside('currach', distance, side, setback, { turn, eaves: 0.2 });
+    if (distance === 4490) boatCrew(c, boat.at(0, 0, 0, 0, 210));
+  }
   set.sign('Fahan', 96, 1);
   set.sign('Slea Head', 2560, 1, { width: 2.6 });
   set.sign('Coumeenoole', 3860, 1, { width: 2.6 });

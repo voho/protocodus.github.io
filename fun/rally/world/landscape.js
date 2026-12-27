@@ -166,7 +166,7 @@ export function* buildGroundSteps(ctx) {
         '#include <map_fragment>',
         `
       vec3 field=vec3(0.), field2=vec3(0.), fine=vec3(0.);
-      vec2 furrow=vec2(0.), stoneSlope=vec2(0.);
+      vec2 furrow=vec2(0.), furrowAxis=vec2(0.), stoneSlope=vec2(0.);
       float wooded=0., bare=0., duff=0., outcrop=0., drip=0., rockSkirt=0., swept=0., damp=0., moisture=0., soilCover=0.;
       float cloudDapple = 0.94 + 0.06 * sin(vWorldPos.x * 0.011 + vWorldPos.z * 0.008 + uWindTime * 0.14);
       vec3 distant=vec3(0.);
@@ -181,14 +181,15 @@ export function* buildGroundSteps(ctx) {
         field=texture2D(groundMixMap,mat2(.8,.6,-.6,.8)*vMapUv*.017).rgb;
         field2=texture2D(groundMixMap,vec2(-vMapUv.y,vMapUv.x)*.068+.37+field.br*.044).rgb;
         fine=texture2D(groundMixMap,vMapUv*.31+field.rg*.032+field2.bg*.071).rgb;
-        vec3 grassTexel=texture2D(map,vMapUv*1.43+field.rb*.065+field2.rg*.14).rgb;
+        vec3 grassTexel=brokenGrain(map,vMapUv*1.43+field.rb*.065+field2.rg*.14,vec3(.201,.204,.067));
         vec3 leaves=texture2D(woodsMap,vWorldPos.xz*.73).rgb*1.3;
-        vec3 soil=texture2D(sedimentMap,vec2(vMapUv.y,-vMapUv.x)*1.26).rgb*vec3(1.6,1.5,1.4);
+        vec2 soilUv=vec2(vMapUv.y,-vMapUv.x)*1.26+field2.rb*.118;
+        vec3 soil=brokenGrain(sedimentMap,soilUv,vec3(.085,.074,.057))*vec3(1.6,1.5,1.4);
         wooded=clamp(vLandData.z*(.80+.36*field.g+.20*(fine.b-.50)),0.,.98);
         bare=smoothstep(.41,.88,.48*field.b+.26*fine.g+.18*field2.r+vSlope*.64);
-        float swath=.5+.5*cos(vMapUv.x*.73+vMapUv.y*.23+field.b*.61+field2.g*.42);
+        float swath=snowNoise(mat2(.029,-.007,.014,.074)*vWorldPos.xz + field.gb*1.36);
 
-        vec3 rested=texture2D(lowMeadowMap,vMapUv*.92+field.gb*.11).rgb;
+        vec3 rested=brokenGrain(lowMeadowMap,vMapUv*.92+field.gb*.11,vec3(.149,.191,.086));
         vec3 straw=brokenGrain(dryPastureMap,vec2(-vMapUv.y,vMapUv.x)*1.35+fine.rb*.08,vec3(.253,.246,.109));
         moisture=smoothstep(.26,.72,field.g*.54+field2.g*.24+fine.r*.18+field.b*.14);
         float hay=smoothstep(.44,.78,field.b*.48+field2.b*.22+(.98-field.g)*.24+swath*.14+fine.g*.10);
@@ -219,8 +220,11 @@ export function* buildGroundSteps(ctx) {
         vec3 earth=soil/vec3(.136,.111,.08)*mix(uEarth[0],uEarth[1],damp);
         covered=mix(covered,mix(earth,texture2D(gravelMap,vMapUv*1.9+field.rb*.1).rgb*.8,fine.b*fine.b*.5*(1.-tilled)),worn);
         // Rows of turned earth along the plot; they blur out before they alias.
-        float row=dot(vWorldPos.xz,vec2(-.342,.94))*7.4+(field2.g-.5)*1.6;
-        tilled*=1.-smoothstep(.9,2.4,fwidth(row));
+        vec2 plough=clamp(vPlot.xy/max(.1,-vPlot.w),vec2(-9.),vec2(9.))*step(.15,-vPlot.w);
+        furrowAxis=plough*inversesqrt(max(.01,dot(plough,plough)));
+        float row=dot(vWorldPos.xz,plough)+(field2.g-.5)*1.54+(fine.b-.5)*.62;
+        tilled*=smoothstep(.46,.93,-vPlot.w)*(1.-smoothstep(.9,2.4,fwidth(row)));
+        tilled*=.52+.48*smoothstep(.15,.83,field.b*.53+fine.r*.47);
         furrow=vec2(sin(row),cos(row))*tilled*worn;
         covered*=1.+.42*furrow.x;
         // Mix bare stone and the turf in the cracks. Project on all
@@ -299,7 +303,7 @@ export function* buildGroundSteps(ctx) {
         // Break up the long plain strips seen beyond the grass cards.
         covered*=1.+(.25*(field.g-.5)+.22*(field2.b-.5)+.17*(fine.r-.5))
           *smoothstep(24.,117.,vViewPosition.z)*(1.-.6*wooded);
-        covered=plantedField(covered,vMeadow.rgb,vPlot,length(cameraPosition.xz-vWorldPos.xz),vMargin,field2);
+        covered=plantedField(covered,vMeadow.rgb,vPlot,vWorldPos.xz,length(cameraPosition.xz-vWorldPos.xz),vMargin,field2);
         diffuseColor.rgb*=mix(covered,distant,smoothstep(.001,1.,vLandData.w)) * cloudDapple;
       }${route.land.terraces ? 'diffuseColor.rgb=terraced(diffuseColor.rgb,vWorldPos,mix(vPlot.x,1.,vLandData.w)*(1.-smoothstep(.2,.45,vLandData.z))*smoothstep(3.,8.,vMargin),smoothstep(30.,134.,vMargin),groundMixMap);' : ''}`,
       )
@@ -311,27 +315,27 @@ export function* buildGroundSteps(ctx) {
         if(proximity>0. && vLandData.w < 0.995){
           vec2 swardSlope=vec2(0.),soilSlope=vec2(0.);
           if(soilCover<.995){
-            vec3 grassNormal=texture2D(normalMap,vMapUv*.92+field.gb*.11).xyz*2.-1.;
+            vec3 grassNormal=brokenGrain(normalMap,vMapUv*.92+field.gb*.11,vec3(.5,.5,.94))*2.-1.;
             swardSlope=grassNormal.xy/max(.38,grassNormal.z);
           }
           if(soilCover>.005){
             // The soil scan is rotated a quarter turn in the diffuse layer.
-            vec3 packedSoil=texture2D(soilReliefMap,vec2(vMapUv.y,-vMapUv.x)*1.26).rgb;
+            vec3 packedSoil=brokenGrain(soilReliefMap,vec2(vMapUv.y,-vMapUv.x)*1.26+field2.rb*.118,vec3(.5,.5,.94));
             vec2 soilXY=packedSoil.rg*2.-1.;
             soilSlope=vec2(-soilXY.y,soilXY.x)*inversesqrt(max(.16,1.-dot(soilXY,soilXY)));
-            groundOcclusion=mix(1.,packedSoil.b*packedSoil.b,soilCover*proximity);
+            groundOcclusion=mix(1.,min(1.,packedSoil.b*packedSoil.b),soilCover*proximity);
           }
           // Sub-centimetre scan relief should roughen the verge without
           // casting furrow-like highlights in grazing light.
-          vec2 slope=mix(swardSlope*.71,soilSlope*.54,soilCover)-vec2(-.342,-.94)*furrow.y*.5+stoneSlope;
+          vec2 slope=mix(swardSlope*.71,soilSlope*.54,soilCover)-furrowAxis*vec2(1.,-1.)*furrow.y*.5+stoneSlope;
           normal=normalize(tbn*vec3(slope*proximity,1.));
         }
         // The small and broad ripples overlap instead of snapping from a
         // completely flat normal to full strength at the relief boundary.
         if (proximity < 1. && vViewPosition.z < 330. && vLandData.w < 0.995 && soilCover < 0.85) {
           float farMix = (1. - smoothstep(surfaceRange, 330., vViewPosition.z)) * (1. - soilCover);
-          vec3 farNormal = texture2D(normalMap, vMapUv * .24 + field.rg * .08).xyz * 2. - 1.;
-          vec2 farSlope = (farNormal.xy / max(.42, farNormal.z)) * .95 * farMix;
+          vec3 farNormal = brokenGrain(normalMap,vMapUv*.24+field.rg*.08,vec3(.5,.5,.94))*2.-1.;
+          vec2 farSlope = (farNormal.xy / max(.42, farNormal.z)) * .78 * farMix;
           normal = normalize(mix(tbn * normalize(vec3(farSlope, 1.)), normal, proximity));
         }`,
       )

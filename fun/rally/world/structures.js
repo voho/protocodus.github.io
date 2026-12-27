@@ -3,7 +3,6 @@ import { finishSteps } from './construction.js';
 import { sandstone } from './sandstone.js';
 import { architecture } from './architecture/masonry.js';
 import { chateauSteps, church } from './architecture/buildings.js';
-import { propertySteps, roadName } from './architecture/properties.js';
 import { farmDrive } from './architecture/driveways.js';
 import { makePaceNotes } from '../run.js';
 import { runoutLength } from '../road-surface.js';
@@ -649,10 +648,11 @@ export function* placeLandmarksSteps(c) {
   yield* crags(c);
   yield;
   church(c, d(site.church[0]), site.church[1]);
+  const { propertySteps, roadName } = route.land.village;
   const farms = [...site.village, ...site.farms.map(([t, ...lot]) => [d(t), ...lot])];
   for (const [index, lot] of farms.entries()) {
     yield 0.69 + (0.24 * index) / farms.length;
-    yield* propertySteps(c, ...lot, farmDrive);
+    yield* propertySteps(c, ...lot, farmDrive, index);
   }
   const timber = railTimber(c);
   for (const [s, e, side] of site.rails) {

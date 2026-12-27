@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { makePaceNotes } from '../run.js';
 import { applyStageLighting, weather } from './daylight.js';
+import { hash } from './geology/surface.js';
 
 const BODY = 0, LEFT = 1, RIGHT = 2, HEAD = 3, CAMERA = 4, FLAG = 5, UMBRELLA = 6, WORN = 7;
 const JACKET = 0, TROUSERS = 1, SKIN = 2, HAIR = 3, SHOE = 4, WHITE = 5, RED = 6, BLUE = 7, GREEN = 8, YELLOW = 9, ORANGE = 10;
@@ -198,7 +199,7 @@ function figure(far, flag) {
 }
 
 // `look`: skin tone, what the car makes them do (0 watch, 1 clap, 2 arms up,
-// 3 take a picture, 4 point, 5 wave), phase, and what is carried (1 a flag, 2 an
+// 3 take a picture, 4 point, 5 wave, 6 sit, 7 watch from a window), phase, and what is carried (1 a flag, 2 an
 // umbrella when it rains) plus a quarter for a hat.
 // `build`: girth, 1 for a woman, the size of the head, and the outfit (0 rain
 // jacket, 1 quilted, 2 pullover, 3 open jacket, 4 short sleeves, 5 waistcoat,
@@ -237,13 +238,23 @@ const deform = `
     bool sheltering = look.w > 1.5 && uRain > .01, flying = look.w > .5 && look.w < 1.5;
     int part = int(role.x + .5);
     float kind = look.y, gaze = clamp(atan(ahead.x, ahead.z), -1.3, 1.3) * smoothstep(120., 60., away);
+    // Poses 6 and 7 are tied to the furniture. Follow the passing car
+    // with the head while the hips stay on the chair or behind the sill.
+    bool seated = kind == 6., atWindow = kind == 7.;
+    if (seated || atWindow) gaze *= .36 + .64 * thrill;
     float habit = fract(look.z * 13.37), stance = fract(look.z * 5.3) < .5 ? -1. : 1., outfit = build.w;
     float wide = mix(1., .9, build.y), girth = build.x;
     if (part == 1 || part == 2) {
       float side = part == 1 ? -1. : 1.;
       vec3 s0 = vec3(side * ${shoulder[0]}, ${shoulder[1]}, ${shoulder[2]}), joint = s0 * vec3(wide * mix(1., girth, .45), 1., 1.);
       Reach r = waiting(habit, side, look.z), go = r;
-      if (kind > 4.5) { if (side > 0.) go = Reach(vec3(.27 + .11 * sin(beat * 1.3), 1.83, .14), vec3(1., -.6, .2), .9, .1); }
+      if (atWindow || seated) {
+        float reach = atWindow ? .31 : .236 + .064 * habit;
+        r = Reach(vec3(side * .14, atWindow ? 1.17 : 1.005, reach), vec3(side * .55, -1., -.22), .45, .35);
+        go = r;
+        if (side == stance && habit < .28) go = Reach(vec3(.235 * side, 1.58, .295), vec3(side, -1., .07), .3, .15);
+      }
+      else if (kind > 4.5) { if (side > 0.) go = Reach(vec3(.27 + .11 * sin(beat * 1.3), 1.83, .14), vec3(1., -.6, .2), .9, .1); }
       else if (kind > 3.5) { if (side > 0.) go = Reach(joint + normalize(vec3(ahead.x, .03 * away, max(ahead.z, .35 * away))) * .5, vec3(.6, -1., 0.), .6, .55); }
       else if (kind > 2.5) {
         go = Reach(vec3(side * .1, 1.545, .285), vec3(side * .75, -1., -.1), .3, .85);
@@ -289,6 +300,16 @@ const deform = `
       // Weight on one leg, the other a little ahead with a soft knee.
       float leg = sign(p.x), lower = smoothstep(.9, .78, p.y);
       if (role.y > .5) {
+        if (atWindow) { p = vec3(0., 0., -.19); return; }
+        if (seated) {
+          // A knee in front of the hip, feet flat on the terrace.
+          float thigh = smoothstep(.39, .55, p.y);
+          vec3 high = turnX(p - vec3(0., .87, 0.), -1.40) + vec3(0., .536, 0.);
+          p.z += .403 + (.05 * leg * stance - .033) * smoothstep(.46, 0., p.y);
+          p = mix(p, high, thigh);
+          n = turnX(n, -1.40 * thigh);
+          return;
+        }
         float easy = leg == stance ? 1. : 0., drop = clamp((.88 - p.y) / .88, 0., 1.), turn = leg * (.12 + .3 * fract(look.z * 9.7)) * drop;
         vec3 axis = vec3(leg * .098, 0., -.012);
         p.xz = (p.xz - axis.xz) * mix(1., girth, .55 * smoothstep(0., .8, p.y)) * mix(1., .93, build.y) + axis.xz;
@@ -336,7 +357,7 @@ const deform = `
       }
     } else if (part == 4) {
       bool camera = fract(look.z * 7.31) > .7, reading = habit > .72 && habit < .82;
-      if (kind < 2.5 && !reading || camera != role.z > 1.5) { p = vec3(0., 1., 0.); return; }
+      if (seated || atWindow || kind < 2.5 && !reading || camera != role.z > 1.5) { p = vec3(0., 1., 0.); return; }
       // Held up to film, or low to read.
       vec3 low = vec3(0., 1.165, .325) + turnX(p.yxz - vec3(1.661, 0., .36), -.9);
       if (camera) { low = p - vec3(0., .42, -.02); }
@@ -355,6 +376,19 @@ const deform = `
     float carried = part == 0 ? smoothstep(.86, 1.25, p.y) * step(role.y, .5) : 1.;
     vec3 hip = vec3(0., .95, 0.);
     float side = -stance * .035, bow = .05 * sin(look.z * 31.) + .07 * thrill + (habit > .24 && habit < .44 ? -.03 : 0.);
+    if (seated || atWindow) {
+      float lean = (atWindow ? .19 : .065) + .022 * sin(uTime * .76 + look.z * 18.);
+      p = hip + turnX(p - hip, lean * carried);
+      n = turnX(n, lean * carried);
+      if (atWindow) {
+        p.y -= 1.074;
+        p.z -= .169 * (1. - smoothstep(-.044, .43, p.y));
+        // A thin wall can have an opening or a recessed front. Clip
+        // jacket hems and loose sleeves to the top of the sill itself.
+        p.y = max(.001, p.y);
+      } else p.y -= .334;
+      return;
+    }
     p = hip + turnY(turnZ(turnX(p - hip, bow * carried), side * carried), gaze * .3 * carried);
     n = turnY(turnZ(turnX(n, bow * carried), side * carried), gaze * .3 * carried);
     p.x += stance * .03 * smoothstep(.1, .9, p.y);
@@ -601,7 +635,7 @@ function crowdMaterial(caps, uniforms) {
           normal = normalize(normal - slope * smoothstep(34., 12., vViewPosition.z));
         }`)
   };
-  material.customProgramCacheKey = () => 'rally-crowd-v4';
+  material.customProgramCacheKey = () => 'rally-crowd-v5';
   return material;
 }
 
@@ -613,7 +647,7 @@ function crowdDepth(uniforms) {
       .replace('#include <common>', '#include <common>\n' + deform)
       .replace('#include <begin_vertex>', 'vec3 transformed = position, unused = vec3(0.);\npose(transformed, unused);\nvDress = vSpot = vec3(0.);\nvWho = vBuild = vec4(0.);');
   };
-  material.customProgramCacheKey = () => 'rally-crowd-depth-v4';
+  material.customProgramCacheKey = () => 'rally-crowd-depth-v5';
   return material;
 }
 
@@ -702,6 +736,7 @@ export function* gatherCrowd(c) {
   // them after the roadside groups so their poses keep the same seed.
   const groups = zones(route);
   for (const { distance, visitors } of c.viewpoints ?? []) groups.push([distance, 0, [], visitors]);
+  for (const residents of c.residents?.values() ?? []) groups.push([0, 0, [], residents]);
   for (const [middle, half, sides, visitors] of groups) {
     yield;
     const people = visitors?.map(a => ({ a, d: middle })) ?? [];
@@ -720,10 +755,31 @@ export function* gatherCrowd(c) {
         }
     }
     if (!people.length) continue;
-    const n = people.length, near = shape.clone(), far = farShape.clone();
+    const n = people.length, near = groupGeometry(shape), far = groupGeometry(farShape);
     const mesh = new THREE.InstancedMesh(near, material, n);
     const data = { build: new Float32Array(n * 4), jacket: new Float32Array(n * 3), trousers: new Float32Array(n * 3), hair: new Float32Array(n * 3), look: new Float32Array(n * 4), daylight: new Float32Array(n) };
     people.forEach(({ a, d, side, steward }, i) => {
+      if (a.pose) {
+        // These decisions must be independent of the order of the crowd
+        // and of the random sequence used for the rest of the scenery.
+        const seed = (k) => hash(Math.round(a.x * 37), Math.round(a.z * 37), k + Math.round(a.y * 19));
+        const phase = seed(2), hat = a.pose === 'stand' && seed(3) < .22;
+        const pose = a.pose === 'sit' ? 6 : a.pose === 'window' ? 7 : seed(4) < .64 ? 0 : seed(4) < .83 ? 1 : 5;
+        const tall = pose === 6 ? 1 : .91 + .14 * seed(5);
+        // The garden is cut into the hillside after the houses are
+        // placed. A step, chair or window keeps its authored height.
+        if (a.onSoil) a.y = c.drivingGround(a.x, a.z) - .012;
+        matrix.compose(place.copy(a), turn.setFromAxisAngle(up, a.facing), size.setScalar(tall));
+        mesh.setMatrixAt(i, matrix);
+        const sample = (list, k) => list[Math.floor(seed(k) * list.length)];
+        color.set(a.shirt ?? sample(jackets, 6)).toArray(data.jacket, i * 3);
+        color.set(sample(lowers, 7)).toArray(data.trousers, i * 3);
+        color.set(sample(hat ? hats : hairs, 8)).toArray(data.hair, i * 3);
+        data.look.set([seed(9) ** 2, pose, phase, hat ? .25 : 0], i * 4);
+        dressPerson(data.build, i, phase, { warm });
+        data.daylight[i] = .53 + .47 * c.skylight.sample(a.x, a.z);
+        return;
+      }
       const road = route.sample(d), tall = 0.9 + random() * 0.17, child = !steward && random() < 0.08 ? 0.72 : 1;
       // Everyone faces the lane, turned a little towards the arriving cars.
       const facing = Math.atan2(road.x - a.x, road.z - a.z) + (random() - 0.5) * 0.7;
@@ -745,7 +801,7 @@ export function* gatherCrowd(c) {
       near.setAttribute(name, attribute);
       far.setAttribute(name, attribute);
     }
-    mesh.userData = { near, far };
+    mesh.userData = { near, far, residential: Boolean(visitors?.[0]?.pose) };
     owned.push(near, far);
     mesh.customDepthMaterial = depth;
     mesh.castShadow = mesh.receiveShadow = true;
@@ -837,6 +893,7 @@ export function* gatherCrowd(c) {
           const dx = center.x - x, dz = center.z - z, away = Math.max(0, Math.hypot(dx, dz) - radius * 0.6);
           mesh.visible = away < reach;
           mesh.geometry = away < 30 && detail === 0 ? mesh.userData.near : mesh.userData.far;
+          if (mesh.userData.residential) continue;
           const loud = Math.max(0, 1 - away / 85) ** 2;
           if (loud > heard.crowd) {
             heard.crowd = loud;
@@ -845,4 +902,13 @@ export function* gatherCrowd(c) {
         }
     },
   };
+}
+
+// Each small group needs its own instance data only. Reuse the immutable
+// figure and garment buffers across every turn, terrace and street.
+function groupGeometry(figure) {
+  const g = new THREE.BufferGeometry();
+  for (const [name, attr] of Object.entries(figure.attributes)) g.setAttribute(name, attr);
+  g.setIndex(figure.index);
+  return g;
 }

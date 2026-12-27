@@ -1,10 +1,10 @@
 """Riquewihr and Hunawihr: half-timbered houses, the Dolder gate, the walled
 church among the vines and the castles on the ridge."""
+from vineyard_market import breadbasket, espalier, handcart, orchard, pitchers
 from kit import *
-from riquewihr import cellier, fontaine, horloge, lavoir, parvis, pressoir, reposoir, rosier, shopfront, terrace, terrace_far, tonneau
+from riquewihr import cellier, fontaine, horloge, kougelhopf, lavoir, parvis, pressoir, reposoir, rosier, shopfront, terrace, terrace_far, tonneau, wash_basket
 
 OAK, SAND, ROOF = 0x5a3f2c, 0xf2d3b0, 0xb49a8e
-BLOOMS = (0xc8202c, 0xd8386a, 0xe4562f)
 
 
 def timbered(m, a, b, z0, z1, color, openings=(), gable=None, timber=OAK, braces=True, rails=True, skip_low=False):
@@ -68,13 +68,23 @@ def timbered(m, a, b, z0, z1, color, openings=(), gable=None, timber=OAK, braces
                 beam((half + s * half * 0.92, z1 + 0.05), (half + s * half * 0.3, z1 + rise * 0.36), 0.14, 0.03)
 
 
-def flower_box(m, x, y, z, w, bloom):
+def flower_box(m, x, y, z, w):
     m.box('paintedWood@near:timber', (x - w / 2, y - 0.24, z), (x + w / 2, y - 0.03, z + 0.17), 0x6b4a33, skip='b')
-    for i in range(int(w * 34)):
-        p = Vector((x + m.random.uniform(-w / 2, w / 2), y - 0.13 + m.random.uniform(-0.14, 0.1), z + 0.17 + m.random.uniform(-0.06, 0.2)))
-        s = 0.075
-        q = [p + Vector((m.random.uniform(-s, s), m.random.uniform(-s, s), m.random.uniform(-s, s))) for _ in range(3)]
-        m.poly('metal@near', q, bloom if i % 3 else 0x4a6a34, flat=True)
+    # Upright flowers and trailing leaves. The blossom slot lets houses
+    # sharing a roof type have different geraniums on their sills.
+    for i in range(6):
+        drop = (0.13, 0.02, 0.11, 0.22, 0.04, 0.15)[i]
+        with m.at(x + w * (i / 5 - .5) * .94, y - .203, z + .196, turn=.33 * math.cos(i * 6.126 + x)):
+            m.lathe('leaf@near', [(0, -drop), (.146, .029), (0, .146)], 0x5a742c if i % 2 else 0x407432, 4)
+            with m.at(.031 if i % 2 else -.041, -.094, .049 + .056 * math.sin(i + x), tilt=1.126, turn=.428 * math.sin(x + i)):
+                m.lathe('leaf@near:bloom', [(0, -.073), (.094, .019), (0, .044)], [0xa76e73, 0xfffcfa, 0xfbc388], 6)
+                m.poly('leaf@near:bloom', [(-.123, .04, 0), (-.017, .091, .05), (-.088, .117, .01)], 0xffe6ec)
+
+
+def sill_flowers():
+    m = Model('sillFlowers', seed=5, ao=.55, reach=.27)
+    flower_box(m, 0, 0, 0, 1.091)
+    return m
 
 
 def small(u, z, w=0.85, h=1.15, shutter=None, frame=0xf2ede0):
@@ -94,13 +104,13 @@ def dormer(m, x, y, z, w, h, pitch, color):
             m.gable_roof('tiles:roof', -d, 0, -w / 2, w / 2, h, 0.55, ROOF, eave=0.15, verge=0.15, thick=0.07)
 
 
-def house(name, seed, w, d, floors, wall, shutter, bloom=0, gable_front=True, clip=1.1, stone_ground=True, oriel=False, arch=True):
+def house(name, seed, w, d, floors, wall, shutter, gable_front=True, clip=1.1, stone_ground=True, oriel=False, arch=True):
     """The ground floor is masonry. Every storey above it leans a little further out."""
     m = Model(name, seed=seed, reach=1.8)
     color, ground, storey = 0xffffff, 3.0, 2.6
     m.cuts = [('z', [0.5, 1.6] + [ground + storey * i + 0.3 for i in range(floors - 1)] + [ground + storey * i - 0.35 for i in range(1, floors)])]
     sill = window(w * 0.72, 0.95, 1.1, 1.3, frame=0xf2ede0, panes=(2, 3), trim=SAND, trim_key='stone@near:trim')
-    front = [door(w * 0.27, 0, 1.5 if not arch else 1.9, 2.4 if not arch else 2.55, color=0x5b3d28, trim=SAND, trim_key='stone:trim', trim_width=0.22, arch=0.6 if arch else None, planks=6, key='paintedWood:door'), sill]
+    front = [door(w * 0.27, 0, 1.5 if not arch else 1.9, 2.4 if not arch else 2.55, color=0xd9c7bc, trim=SAND, trim_key='stone:trim', trim_width=0.22, arch=0.6 if arch else None, planks=6, key='paintedWood:door'), sill]
     key = 'rubble:base' if stone_ground else 'lime:wall'
     tone = SAND if stone_ground else color
     x0, x1, y0, y1 = -w / 2, w / 2, -d / 2, d / 2
@@ -148,7 +158,7 @@ def house(name, seed, w, d, floors, wall, shutter, bloom=0, gable_front=True, cl
             m.box('paintedWood@yard:timber', (x - 0.09, ay - 0.06, z0 - 0.2), (x + 0.09, ay + 0.3, z0 + 0.0), OAK, skip='bt')
         m.box('lime:wall', (ax, ay, z0 - 0.02), (bx, by, z0), shade(rgb(color), 0.6), skip='tlrfb')
         for o in row:
-            flower_box(m, ax + o['u'], ay - 0.03, z0 + 0.72, 1.0, BLOOMS[bloom])
+            flower_box(m, ax + o['u'], ay - 0.03, z0 + 0.72, 1.0)
         if last:
             if gable_front:
                 with m.at((ax + bx) / 2, (ay + by) / 2, 0, turn=math.pi / 2):
@@ -176,36 +186,75 @@ def house(name, seed, w, d, floors, wall, shutter, bloom=0, gable_front=True, cl
 
 
 def dolder():
-    """The Dolder of 1291: stone to the outside, five timbered storeys to the town."""
+    """The Dolder of 1291, stone to the outside, timber and plaster towards the town."""
     m = Model('dolder', seed=1291, reach=2.6)
     m.cuts = [('z', [0.6, 2.5, 4.5, 7, 9.5, 12, 14.5]), ('x', [0])]
     w, d, key = 7.4, 6.4, 'rubble@far:base'
     x0, x1, y0, y1 = -w / 2, w / 2, -d / 2, d / 2
-    gate = lambda **k: hole(w / 2, 0, 3.5, 4.3, True, reveal=0.8, jamb='stone:trim', **k)
+    # Two arcs meet above the stone jambs. Carry their profile all the
+    # way through the gateway, including the red sandstone string courses.
+    radius, spring = 2.178, 2.55
+    apex = math.acos(1 - 1.75 / radius)
+    half = [(1.75 - radius * (1 - math.cos(apex * i / 7)), spring + radius * math.sin(apex * i / 7))
+            for i in range(8)]
+    arc = half + [(-x, z) for x, z in reversed(half[:-1])]
+    outline = [(-1.75, 0), (1.75, 0), *arc]
+
+    def gate():
+        def jamb(m, o):
+            band(m, 'stone:trim', outline, .224, .123, 0xe3aa87)
+            band(m, 'stone@yard:trim', outline, .083, .151, 0xf6c694)
+        return hole(w / 2, 0, 3.5, 4.7, outline=[(x + w / 2, z) for x, z in outline],
+                    reveal=.28, jamb='stone:trim', front=jamb)
+
     slit = lambda u, z: window(u, z, 0.45, 1.0, frame=0x4a3a2c, panes=(1, 2), reveal=0.35)
     top = 16.2
     m.wall(key, (x1, y1), (x0, y1), -2, top, SAND, [gate(), slit(1.9, 7), slit(5.4, 7), slit(3.7, 10.2), slit(1.9, 13), slit(5.4, 13)])
     m.wall(key, (x1, y0), (x1, y1), -2, top, SAND, [slit(3.2, 8.5), slit(3.2, 12.5)])
     m.wall(key, (x0, y1), (x0, y0), -2, top, SAND, [slit(3.2, 8.5), slit(3.2, 12.5)])
-    m.wall(key, (x0, y0), (x1, y0), -2, 5.6, SAND, [gate()])
-    m.mesh(key, [(-1.75, y0, 0), (-1.75, y1, 0), (-1.75, y1, 2.6), (-1.75, y0, 2.6)], [(3, 2, 1, 0)], SAND)
-    m.mesh(key, [(1.75, y0, 0), (1.75, y1, 0), (1.75, y1, 2.6), (1.75, y0, 2.6)], [(0, 1, 2, 3)], SAND)
-    arc = arched(0, 0, 3.5, 4.3)[2:]
-    n = len(arc)
-    m.mesh(key, [(x, y0, z) for x, z in arc] + [(x, y1, z) for x, z in arc], [(i, i + 1, n + i + 1, n + i) for i in range(n - 1)], shade(rgb(SAND), 0.7))
-    for f in range(4):
-        z = 5.6 + f * 2.65
-        lean = 0.16 * (f + 1)
-        us = [1.3, 3.05, 4.8, 6.5] if f % 2 else [2.0, 3.9, 5.8]
-        timbered(m, (x0 - 0.02, y0 - lean), (x1 + 0.02, y0 - lean), z, z + 2.65, 0xffffff, [small(u, z + 0.9, 0.7, 1.05) for u in us], braces=f % 2 == 0)
-        for s in (-1, 1):
-            a, b = ((x1 + 0.02, y0 - lean), (x1 + 0.02, y0 + 0.02)) if s > 0 else ((x0 - 0.02, y0 + 0.02), (x0 - 0.02, y0 - lean))
-            m.wall('lime:wall', a, b, z, z + 2.65, 0xf6ead2)
-        m.box('paintedWood:timber', (x0, y0 - lean - 0.03, z - 0.12), (x1, y0 + 0.1, z + 0.02), OAK, skip='bt')
-        for u in us:
-            flower_box(m, x0 + u, y0 - lean - 0.03, z + 0.68, 0.85, BLOOMS[f % 3])
-    m.box('stone@far:trim', (x0 - 0.15, y0 - 0.8, top - 0.05), (x1 + 0.15, y1 + 0.15, top + 0.18), SAND)
-    m.hip_roof('tiles@far:roof', x0, x1, y0 - 0.64, y1, top + 0.18, 5.4, ROOF, eave=0.3, thick=0.1, ridge=0.1)
+    m.wall(key, (x0, y0), (x1, y0), -2, 5.31, SAND, [gate()])
+    for lo, hi in [(x0, -2.265), (2.265, x1)]:
+        m.wall(key, (lo, y0), (hi, y0), 5.31, top, SAND)
+    vault = [(1.75, 0), *arc, (-1.75, 0)]
+    n = len(vault)
+    m.mesh(key, [(x, y, z) for y in (y0 + .28, y1 - .28) for x, z in vault],
+           [(i, i + 1, n + i + 1, n + i) for i in range(n - 1)], shade(rgb(SAND), .72))
+    # The guard's dwelling is a narrow projecting bay in the stone tower.
+    # Grouping changes from paired windows to three lights and the clock.
+    pairs = [(-1.027, .617), (1.027, .617)]
+    rows = [pairs, [(-1.086, 1.098), (1.086, 1.098)], [(-.698, .546), (0, .546), (.698, .546)],
+            [(-1.617, .714), (1.617, .714)]]
+    for f, windows in enumerate(rows):
+        z, front = 5.31 + f * 2.62, y0 - .117 * (f + 1)
+        openings = [small(2.265 + x, z + .88, width, 1.116) for x, width in windows]
+        timbered(m, (-2.265, front), (2.265, front), z, z + 2.62, 0xffffff, openings)
+        for t in (-1, 1):
+            x = 2.265 * t
+            a, b = ((x, front), (x, y0)) if t > 0 else ((x, y0), (x, front))
+            m.wall('lime:wall', a, b, z, z + 2.62, 0xfff8de)
+        m.box('paintedWood:timber', (-2.319, front - .069, z - .157), (2.319, y0 + .076, z + .032), OAK)
+        for i in range(-3, 4):
+            x = i * .626
+            m.box('paintedWood@yard:timber', (x - .087, front - .044, z - .286),
+                  (x + .087, y0 + .026, z - .115), OAK, skip='tb')
+        for x, width in windows:
+            flower_box(m, x, front - .03, z + .646, width + .128)
+    with m.at(0, y0 - .537, 14.56, tilt=math.pi / 2, scale=.596):
+        horloge(m, gate=True)
+    m.shed_roof('tiles@yard:roof', -2.342, 2.342, -3.985, y0, 15.602, 15.921, ROOF, eave=.172, verge=.096)
+    m.box('paintedWood:timber', (-2.275, y0 - .265, 15.722), (2.275, y0 + .026, top), OAK)
+    m.box('stone@far:trim', (x0 - .15, y0 - .48, top - .011), (x1 + .15, y1 + .15, top + .18), SAND)
+    timbered(m, (x0, y0 - .462), (x1, y0 - .462), top + .173, top + .514, 0xffffff,
+             gable=[(w / 2, top + 5.47)], braces=False, rails=False)
+    m.wall(key, (x1, y1), (x0, y1), top + .173, top + .514, SAND, gable=[(w / 2, top + 5.47)])
+    for h, width in [(top + 1.11, 1.061), (top + 2.722, .684)]:
+        with m.at(0, y0 - .542, h):
+            m.box('paintedWood:timber', (-width / 2 - .09, -.038, -.072),
+                  (width / 2 + .09, .084, 1.061), OAK)
+            sash(m, small(0, 0, width, .982), 0x896e43, (2, 2))
+    with m.at(0, -.32, 0, turn=math.pi / 2):
+        m.gable_roof('tiles@far:roof', -3.52, 3.52, x0, x1, top + .28, 5.28, ROOF,
+                     eave=.376, verge=.364, thick=.1, ridge=.11)
     # The bell turret and its onion.
     with m.at(0, -0.3, top + 4.4):
         for a in range(8):
@@ -249,7 +298,7 @@ def church():
     corners = [(tx - tw, -tw), (tx + tw, -tw), (tx + tw, tw), (tx - tw, tw)]
     for i in range(4):
         m.wall('rubble@far:base', corners[i], corners[(i + 1) % 4], -3, top, 0xfff3e7,
-               [belfry(4.1), slit(4.1, 6.0), slit(4.1, 9.3)] + ([door(4.1, 0, 1.5, 2.9, color=0x5b3d28, trim=SAND, trim_key='stone@yard:trim', arch=0.9)] if i == 3 else []))
+               [belfry(4.1), slit(4.1, 6.0), slit(4.1, 9.3)] + ([door(4.1, 0, 1.5, 2.9, color=0xd9c7bc, trim=SAND, trim_key='stone@yard:trim', arch=0.9)] if i == 3 else []))
     for x, y in corners:
         for i in range(24):
             sx, sy = (0.95, 0.63) if i % 2 else (0.63, 0.95)
@@ -350,6 +399,6 @@ def calvary():
     return m
 
 
-MODELS = [lambda: house('houseA', 3, 8.2, 9.5, 3, None, 0x4c6a3c, bloom=0, oriel=True), lambda: house('houseB', 5, 6.6, 9.0, 3, None, 0x7a3a2c, bloom=1, clip=0, stone_ground=False),
-          lambda: house('houseC', 8, 11.0, 8.2, 2, None, 0x3f5f78, bloom=2, gable_front=False), lambda: house('houseD', 12, 7.4, 10.5, 4, None, None, bloom=0, arch=False, stone_ground=False),
-          dolder, church, castle, nest, calvary, fontaine, cellier, pressoir, reposoir, terrace, terrace_far, rosier, tonneau, lavoir]
+MODELS = [breadbasket, espalier, handcart, orchard, pitchers, lambda: house('houseA', 3, 8.2, 9.5, 3, None, 0x4c6a3c, oriel=True), lambda: house('houseB', 5, 6.6, 9.0, 3, None, 0x7a3a2c, clip=0, stone_ground=False),
+          lambda: house('houseC', 8, 11.0, 8.2, 2, None, 0x3f5f78, gable_front=False), lambda: house('houseD', 12, 7.4, 10.5, 4, None, None, arch=False, stone_ground=False),
+          dolder, church, castle, nest, calvary, fontaine, cellier, pressoir, reposoir, terrace, terrace_far, rosier, tonneau, lavoir, kougelhopf, wash_basket, sill_flowers]

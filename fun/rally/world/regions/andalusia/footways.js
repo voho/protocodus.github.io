@@ -2,6 +2,30 @@ import * as THREE from 'three';
 import { pavementOffset } from '../../../road-surface.js';
 import { hash, smooth } from '../../geology/surface.js';
 
+function section(c, d, side) {
+  const p = c.route.sample(d), half = p.width / 2;
+  const dx = side * Math.cos(p.heading), dz = side * Math.sin(p.heading);
+  const point = (off, y) => [p.x + dx * (half + off), y, p.z + dz * (half + off)];
+  const lane = p.y + pavementOffset(p, side * half) + 0.05;
+  const from = side > 0 ? 3144 : 3223, to = side > 0 ? 3424 : 3380;
+  const full = smooth(0, 3.8, Math.min(d - from, to - d));
+  const lip = lane + 0.015 + full * 0.072;
+  const square = side > 0 ? 1 - smooth(11, 19, Math.abs(d - 3270)) : 0;
+  const width = 0.52 + full * (1.51 - 0.54 * square);
+  const edge = c.at(d, side * (half + width)), back = Math.max(lip - 0.04, edge.y + 0.069);
+  return { lane, lip, width, back, point };
+}
+
+// Use the same slope as the paving batch for feet and doorstep landings.
+export function frontage(c, f, u, v) {
+  const { x, y, z } = f.map([u, 0, v]);
+  const p = c.route.project(x, z), off = p.offset - p.width / 2;
+  const { lip, width, back } = section(c, p.distance, Math.sign(p.lateral));
+  const t = THREE.MathUtils.clamp((off - 0.34) / (width - 0.34), 0, 1);
+  const level = THREE.MathUtils.lerp(lip, back, t) - y;
+  return { off, width, level, floor: off > width + 0.035 ? f.ground(u, v) : level };
+}
+
 // The rural ditch gives way to stone setts beneath the houses. Keep the
 // kerb outside the lane, with a lowered lip where the footway runs out.
 // Use the same surfaces for rendering and wheel contact as on farm lanes.
@@ -16,21 +40,13 @@ export function* footways(c) {
     const steps = Math.ceil((to - from) / 0.81);
     for (let i = 0; i <= steps; i++) {
       if (!(i % 60)) yield;
-      const d = from + (to - from) * i / steps, p = c.route.sample(d), half = p.width / 2;
-      const dx = side * Math.cos(p.heading), dz = side * Math.sin(p.heading);
-      const point = (off, y) => [p.x + dx * (half + off), y, p.z + dz * (half + off)];
-      const lane = p.y + pavementOffset(p, side * half) + 0.05;
-      const full = smooth(0, 3.8, Math.min(d - from, to - d));
-      const lip = lane + 0.015 + full * 0.072;
-      const square = side > 0 ? 1 - smooth(11, 19, Math.abs(d - 3270)) : 0;
-      const width = 0.52 + full * (1.51 - 0.54 * square);
-      const edge = c.at(d, side * (half + width));
+      const d = from + (to - from) * i / steps;
+      const { lane, lip, width, back, point } = section(c, d, side);
       if (!(i % 5) || i === steps) {
         const [x, , z] = point(width / 2, lip);
         if (start) c.drives.push({ a: start, b: { x, z }, radius: 1.53 });
         start = { x, z };
       }
-      const back = Math.max(lip - 0.04, edge.y + 0.069);
       const row = [point(0.066, lane - 0.21), point(0.066, lane - 0.009), point(0.155, lip),
         point(0.34, lip), point(width, back), point(width, back - 0.83)];
       if (last) {

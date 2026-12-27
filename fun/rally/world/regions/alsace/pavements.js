@@ -1,5 +1,15 @@
 import { hash } from '../../geology/surface.js';
 
+// Reuse the crossfall at the foot of a cafe chair or bicycle.
+export function pavingLevel(c, f, u, v) {
+  const pos = f.map([u, 0, v]);
+  const p = c.route.project(pos.x, pos.z), offset = p.offset - p.width / 2;
+  if (offset > 2.5) return f.ground(u, v);
+  const at = (x) => c.at(p.distance, Math.sign(p.lateral) * (p.width / 2 + x));
+  const top = at(.005).y + .12, rear = at(2.5).y + .084;
+  return top - pos.y + Math.min(.16, Math.max(0, rear - top)) * Math.max(0, (offset - .24) / 2.26);
+}
+
 // Each street drops as it bends. Reuse an entire cross section, including
 // the curb, at the end of one length and the start of the next.
 function* pavement(c, set, start, end, side) {
@@ -153,6 +163,7 @@ export function garden(c, { tree, card }) {
 export function* streets(c, set) {
   for (const [from, to, side] of [
     [1060, 1143, -1], [1194, 1318, -1], [1210, 1334, 1],
+    [4518, 4586, 1], [4536, 4586, -1],
     [2951, 3054, 1], [2965, 3044, -1], [3072, 3099, -1], [3063, 3189, 1],
   ]) yield* pavement(c, set, from, to, side);
 

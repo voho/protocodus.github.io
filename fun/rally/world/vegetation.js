@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { finishSteps } from './construction.js';
-import { speciesNames, treePrototype, treeMaterials, stillDither, treeLodShader } from './flora/trees.js';
+import { speciesNames, treePrototype, treeMaterials, stillDither, treeLodShader, treeYaw } from './flora/trees.js';
 import { WHEAT, groundWear, hash, noise } from './geology/surface.js';
 import { dressFenceMarginsSteps, dressUnderstorySteps } from './flora/understory.js';
 import { crownDimensions } from './flora/impostors.js';
@@ -105,7 +105,9 @@ export function createPlanting(c) {
     route.obstacles.push(h <= 2.6 ? { x, z, radius: h * 0.3, drag: 1.1 } : { x, z, radius: Math.max(0.2, h * 0.021) });
   }
   function grow(x, z, kind, h, widthScale, tint, p, summitY, snaps) {
-    const y = summitY ?? route.heightAt(x, z, p.distance);
+    // Soil fitted to a garden still carries a solid tree or yielding
+    // hedge. Only an elevated planting on a crag bypasses road contact.
+    const y = summitY ?? p.soil ?? route.heightAt(x, z, p.distance);
     const verge = pavementDistance(x, z, p, L) - p.width / 2;
     if (summitY === undefined && verge < 0.8) return;
     let w = h * (aspect[kind] ?? 0.78) * widthScale;
@@ -141,11 +143,13 @@ export function createPlanting(c) {
         (p.offset < 34 || summitY !== undefined) &&
         ((species !== 'hazel' && species !== 'willow') || noise > 0.44 || snaps);
       const groundY = y - 0.006 * h;
+      const tinting = near
+        ? new THREE.Color(tint).lerp(new THREE.Color(0xf0eee2), 0.39)
+        : new THREE.Color(tint).lerp(new THREE.Color(0xe8ecde), 0.41);
       if (near) {
         if (!crowns.has(name)) crowns.set(name, (southern ? flora.prototype : treePrototype)(species, v));
         const g = crowns.get(name), nearMaterials = southern ? southernWood : localWood;
-        const tinting = new THREE.Color(tint).lerp(new THREE.Color(0xf0eee2), 0.39);
-        const yaw = (x * 0.37 + z * 0.51) % (Math.PI * 2);
+        const yaw = treeYaw(x, z);
         c.instance(
           g.wood,
           nearMaterials.bark,
@@ -178,7 +182,7 @@ export function createPlanting(c) {
         z,
         h,
         w,
-        new THREE.Color(tint).lerp(new THREE.Color(0xe8ecde), 0.41),
+        tinting,
         near,
       );
     } else {
@@ -447,7 +451,7 @@ export function* plantStageSteps(c) {
   }
   for (const item of c.gardenPlants ?? []) {
     const near = route.project(item.x, item.z);
-    tree(item.x, item.z, item.kind, item.h, 1, 0xc9ca9b, near);
+    tree(item.x, item.z, item.kind, item.h, 1, 0xc9ca9b, { ...near, soil: item.soil });
   }
   for (const patch of c.cragThicket ?? []) {
     if (!c.free(patch.x, patch.z, 0.4)) continue;

@@ -5,6 +5,7 @@ import { overheadLines } from '../../structures.js';
 import { bales, builder } from '../building.js';
 import { stageFurniture } from '../dressing.js';
 import { models } from './models.js';
+import { farmLife } from './porches.js';
 
 export function* landmarks(c) {
   yield* stageFurniture(c, { posts: false });
@@ -54,6 +55,7 @@ export function* landmarks(c) {
   bales(c, [HAY], 38);
   set.place('waterTower', 3506, -1790, 0.4);
   windFarm(c, set);
+  yield* farmLife(c, set);
   yield* set.finishSteps();
 }
 

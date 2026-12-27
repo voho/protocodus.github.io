@@ -206,6 +206,13 @@ def colonica():
                 if h == 1 and abs(x) < 3:
                     continue
                 m.poly(key, [(u * s + x, -6.56 * s, z) for u, z in rect(0, h, 1.23, 1.84)], dark)
+                # The last thing legible across the valley is a pair of shutters,
+                # some closed against the afternoon sun, some still open.
+                opened = (x > 0) != (h < 2) or abs(x) > 8
+                for direction in (-1, 1):
+                    centre = direction * (.952 if opened else .309)
+                    m.poly('paintedWood@yard:shutter', [(u * s + x, -6.599 * s, z)
+                           for u, z in rect(centre, h, .587, 1.84)], 0x728354)
         m.poly(key, [(x * s, -6.56 * s, z) for x, z in arched(0, -0.5, 3.32, 3.72, steps=5)], dark)
         for y in (-4.2, -0.12, 4.2):
             m.poly(key, [(s * 11.06, y + u * s, z) for u, z in rect(0, 4.12, 1.21, 1.84)], dark)
@@ -218,4 +225,96 @@ def colonica():
         m.hip_roof(clay, -8.8, 8.8, -4, 4, 5.46, 1.68, 0xb07d63, eave=0.56, thick=0.2)
         for x in (-6.6, -2.2, 2.2, 6.6):
             m.poly(key, [(u, -4.06, z) for u, z in rect(x, -0.72, 3.71, 5.48)], dark)
+    return m
+
+
+def macina():
+    """Retired edge runner displayed outside the frantoio. The lower stone
+    is dished. The wheel runs on its face, around the central oak spindle."""
+    m = Model('macina', seed=1726, reach=1.2, ao=.74)
+    granite, frame, band = 'stone@yard', 'paintedWood@yard', 'metal@near'
+    m.lathe('rubble@yard', [(1.674, -.617), (1.622, .394), (1.756, .472), (1.737, .578), (0, .578)], 0xcaa783, 20)
+    m.lathe(granite, [(1.582, .543), (1.74, .591), (1.741, .921), (1.694, .965), (1.537, .966),
+                      (1.483, .926), (1.435, .729), (.361, .706), (.332, .753), (0, .753)], 0xe7d3b1, 24)
+    for z in (.611, .877):
+        m.lathe(band, [(1.747, z), (1.747, z + .042)], 0x645646, 24)
+    m.lathe(frame, [(.169, .704), (.169, 1.261), (.189, 1.306), (.189, 1.779), (.142, 1.842),
+                    (.135, 2.454), (0, 2.454)], 0x804d2b, 8)
+    for z, r in ((.81, .173), (1.31, .196), (1.66, .197), (2.12, .148), (2.377, .143)):
+        m.lathe(band, [(r, z), (r, z + .073)], 0x4f4538, 8)
+    with m.at(0, -.913, 1.547, tilt=math.pi / 2):
+        rim = [(.128, -.282), (.709, -.282), (.822, -.224), (.834, -.172),
+               (.834, .178), (.822, .226), (.749, .262), (.127, .269)]
+        m.lathe(granite, rim, 0xcaae88, 22)
+        m.lathe(band, [(.086, .255), (.191, .268), (.192, .301), (.144, .334), (.083, .333)], 0x534637, 10)
+        m.tube(band, [(0, 0, -.728), (0, 0, .396)], [.117, .096], 0x634737, 9)
+        for i in range(4):
+            with m.at(turn=math.pi / 2 * i):
+                m.tube(band, [(.143, 0, .287), (.143, 0, .341)], .018, BRONZE, 5)
+    # The arm has been shortened since the mill left service.
+    m.beam(frame, (0, .061, 1.524), (0, 1.813, 1.49), .192, .219, 0x8e5732)
+    m.beam(frame, (0, .118, 2.039), (0, .924, 1.566), .114, .142, 0x775132)
+    for y in (.341, 1.537):
+        m.box(band, (-.109, y, 1.375), (.109, y + .064, 1.632), 0x695a4c)
+    # A scraper follows the circular channel.
+    m.beam(frame, (-.073, 0, 1.438), (-1.184, .298, 1.162), .119, .108, 0x996238)
+    m.beam(frame, (-1.184, .299, 1.162), (-1.187, .319, .743), .077, .081, 0x684528)
+    m.beam(frame, (-1.386, .249, .818), (-.868, .455, .812), .074, .146, 0xaf794a)
+    return m
+
+
+def salumi():
+    """A rail of cured hams and sausages at a bottega."""
+    m = Model('salumi', seed=144, reach=.246, ao=.49, ground=False)
+    m.tube('metal@near', [(-.784, 0, 0), (.784, 0, 0)], .016, IRON, 6)
+    for i, x in enumerate((-.614, -.344, -.091, .124, .346, .643)):
+        m.tube('metal@near', [(x, -.028, -.117), (x, .017, -.05), (x, 0, .022), (x, -.032, -.012)],
+               .008, 0x907252, 4)
+        with m.at(x, -.028, -.092, turn=x * 1.1, roll=.127 * math.sin(i * 5), scale=.94 + .067 * math.sin(i)):
+            if i in (0, 4):
+                m.tube('leaf@near', [(.044, 0, -.504), (.011, 0, -.449), (-.032, 0, -.32),
+                                     (-.014, 0, -.166), (.027, 0, -.087), (0, 0, -.014)],
+                       [.043, .118, .14, .108, .05, .037], [0xcc915c, 0xc6865a, 0xaa5231, 0x8b4828, 0x874125, 0xd79c6d], 8)
+            else:
+                m.lathe('leaf@near', [(0, -.418), (.066, -.383), (.074, -.077), (.016, -.026), (.017, -.008)],
+                        0x934135 if i % 2 else 0xad5d48, 7)
+                for z in (-.332, -.219, -.119):
+                    m.lathe('leaf@near', [(.076, z), (.076, z + .012)], 0xffe6ad, 7)
+                m.tube('leaf@near', [(0, -.071, -.358), (0, -.079, -.077)], .005, 0xe8cda3, 4, caps=False)
+    return m
+
+def damigiana():
+    """Dark green wine carboy protected by a wicker carrier."""
+    m = Model('damigiana', seed=429, reach=.33, ao=.65)
+    wicker, wood = 'paintedWood@near', 0xbd905b
+    m.lathe('metal@near', [(.184, .018), (.269, .217), (.266, .39), (.192, .533),
+                           (.061, .624), (.042, .667), (.037, .752), (.049, .754), (.043, .782), (0, .782)],
+            [0x193e2d, 0x214935, 0x32654a, 0x41784b, 0x346342, 0x214837, 0x183e30, 0x487654, 0x406d4d, 0x263e2b], 12)
+    m.lathe(wicker, [(.186, 0), (.218, .022), (.28, .185), (.282, .42), (.255, .451), (.232, .448)], wood, 12)
+    for i, (h, r) in enumerate(((.048, .236), (.129, .266), (.21, .29), (.267, .291), (.351, .29), (.408, .292))):
+        m.lathe(wicker, [(r, h), (r + .004, h + .018)], 0xc89252 if i % 2 else 0xa66438, 12)
+    for i in range(10):
+        with m.at(turn=math.tau * i / 10):
+            m.tube(wicker, [(.228, 0, .02), (.286, 0, .177), (.286, 0, .418)], .011, 0xd5a968, 4, caps=False)
+    for s in (-1, 1):
+        m.tube(wicker, [(s * .265, -.099, .294), (s * .347, -.069, .471),
+                        (s * .347, .071, .471), (s * .264, .099, .307)], .022, 0xa77142, 5)
+    m.tube(wicker, [(0, 0, .77), (0, 0, .807)], .031, 0xcb925b, 8)
+    return m
+
+
+def legna():
+    """Oak and chestnut billets beneath the eaves of a village bread oven."""
+    m = Model('legna', seed=42, reach=.348)
+    for j in range(5):
+        for i in range(9 - j):
+            x = (i - 4 + .5 * j) * .214
+            r = m.random.uniform(.082, .117)
+            d = m.random.uniform(.252, .361)
+            with m.at(x, 0, .091 + j * .182, tilt=math.pi / 2, turn=m.random.uniform(-.087, .054)):
+                bark = m.random.choice((0x714e35, 0x754c2b, 0x8a603e, 0x593926))
+                m.lathe('paintedWood@near', [(r, -.248), (r * .994, d), (r * .84, d + .003)],
+                        [bark, bark, 0x96653d], 6)
+                m.lathe('leaf@near', [(r * .85, d + .004), (0, d + .004)],
+                        m.random.choice((0xe8c389, 0xc3875c, 0xd8ad6e)), 6)
     return m

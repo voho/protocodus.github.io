@@ -1,26 +1,29 @@
 import { builder } from '../building.js';
 import { stageFurniture } from '../dressing.js';
 import { cellar, churchyard, streets, washhouse } from './pavements.js';
+import { shopkeepers } from './commerces.js';
 import { vineyards } from './vignes.js';
 import { models } from './models.js';
 
 // Riquewihr and Hunawihr paint their plaster in every colour there is.
 const plaster = [0xfff4dc, 0xe8b96a, 0xc7634a, 0xf0dcae, 0x8fae9c, 0xe39a6c, 0xd9c37a, 0xa9c0cf, 0xf3cfa8, 0xb9564a, 0xc9d3a4, 0xeee4d2];
 const shutters = [0x5a7a5c, 0x8c3f32, 0x5d7f98, 0x7a5a3a, 0x3f6a5c, 0xb9a06a], tiles = [0xe2c4a4, 0xc9b49c, 0xf0c8a4, 0xb8a692];
+const doors = [0x835131, 0x813e34, 0x44655c, 0x8e6344, 0x395774, 0x693f2c, 0x386340];
 const canvas = [0x385c4c, 0x99392a, 0x395873, 0xb77633, 0x752c35];
-// The houses share their architecture. Only the shops carry a guild sign.
-const homes = Object.fromEntries(['A', 'C', 'D'].map((type) =>
-  ['home' + type, models['house' + type].filter(({ slot }) => slot !== 'trade' && slot !== 'bench')]));
-const shapes = ['homeA', 'houseC', 'houseB', 'houseD', 'houseB', 'houseA', 'homeD', 'homeC'];
-const residential = shapes.map((name) => name === 'houseB' ? name : name.replace('house', 'home'));
+// Keep the joinery separate. A wine grower and the family next door
+// can have the same roof without sharing a sign, bench or awning.
+const shapes = ['houseA', 'houseC', 'houseB', 'houseD', 'houseB', 'houseA', 'houseD', 'houseC'];
+const homes = Object.fromEntries([...new Set(shapes)].map((name) =>
+  [name, models[name].filter(({ slot }) => slot !== 'trade' && slot !== 'bench' && !slot?.startsWith('awning'))]));
+const geraniums = [0xff513b, 0xff6ba5, 0xe22528, 0xff8862, 0xffeef6];
 
 export function* landmarks(c) {
   yield* stageFurniture(c);
   const set = builder(c, { ...models, ...homes });
-  const dress = (i) => ({ wall: plaster[(i * 5) % 12], shutter: shutters[(i * 7) % 6], roof: tiles[(i * 3) % 4], awning: canvas[i % 5] });
+  const dress = (i) => ({ wall: plaster[(i * 5) % 12], door: doors[i % 7], shutter: shutters[(i * 7) % 6], roof: tiles[(i * 3) % 4], awning: canvas[i % 5], bloom: geraniums[(i * 3) % 5] });
   // `first` picks where in the lists above a row of houses begins.
-  const row = (from, to, side, first, setback = 1.5, fronts = shapes) => set.street(from, to, side, (i) => {
-    const k = first + i, name = fronts[k % fronts.length];
+  const row = (from, to, side, first, setback = 1.5) => set.street(from, to, side, (i) => {
+    const k = first + i, name = shapes[k % shapes.length];
     return { name, paint: dress(k), setback: setback + [0, 0.4, 0.15, 0.6][k % 4], gap: k % 5 === 4 ? 2.4 : 0.1 };
   });
 
@@ -37,7 +40,7 @@ export function* landmarks(c) {
   // At the turn the high street opens into a small square. Keep the two
   // gate piers solid, leaving the passage between them and the road clear.
   const gate = set.beside('dolder', 1338, 1, 1.8, {
-    turn: Math.PI / 2 - 0.18, paint: { wall: 0xe9c98f }, cutBank: true,
+    turn: Math.PI / 2 - 0.18, paint: { wall: 0xe9c98f, bloom: 0xee3746 }, cutBank: true,
     plan: [[-2.73, 0, 0.98, 3.2], [2.73, 0, 0.98, 3.2]],
   });
   gate.at(0, set.box('dolder').max.y - 0.2, 0).model(models.nest);
@@ -53,7 +56,7 @@ export function* landmarks(c) {
   // Hunawihr below its walled church.
   set.sign('Hunawihr', 2936, 1);
   row(2952, 3052, 1, 5);
-  row(2968, 3040, -1, 14, 1.5, residential);
+  row(2968, 3040, -1, 14);
   yield;
   row(3066, 3112, 1, 11);
   row(3140, 3186, 1, 2);
@@ -71,7 +74,8 @@ export function* landmarks(c) {
   // The first houses of Ribeauvillé.
   row(4520, 4580, 1, 7, 3);
   row(4540, 4580, -1, 1, 3);
-  yield* streets(c, set);
   yield* vineyards(c, set, models);
+  yield* shopkeepers(c, set, models);
+  yield* streets(c, set);
   yield* set.finishSteps();
 }

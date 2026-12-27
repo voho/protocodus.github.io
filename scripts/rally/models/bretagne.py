@@ -27,6 +27,40 @@ def ends(m, x, z, rise):
         chimney(m, s * (x - 0.42), 0, z + rise - 0.7, 1.65, w=0.75, d=1.15, key='rubble:wall', color=GRANITE)
 
 
+def entrance(m, x, y, height, width=1.05, rise=0.3):
+    """Darker dressed jambs and individually cut stones around the arched
+    head. A fanlight lets daylight in above a solid boarded door."""
+    spring = height - rise
+    radius = width ** 2 / (8 * rise) + rise * 0.5
+    half = math.asin(width / (2 * radius))
+    def point(theta, r, depth):
+        return r * math.sin(theta), depth, height - radius + r * math.cos(theta)
+    def edge(turn, r):
+        return point(turn, r, -0.052)
+    colours = (0xa5a29b, 0xaaa79f, 0xc3b9a2, 0xb5b0a7)
+    with m.at(x, y, 0):
+        for s in (-1, 1):
+            for i in range(5):
+                left = s * (width / 2 + 0.082)
+                m.box('stone@near:trim', (left - 0.078, -0.053, spring * i / 5 + 0.008),
+                      (left + 0.078, -0.04, spring * (i + 1) / 5 - 0.007), colours[(i + s) % 4], skip='b')
+        for i in range(9):
+            a = half * (i * 2 / 9 - 1) + 0.008
+            b = half * ((i + 1) * 2 / 9 - 1) - 0.008
+            top = radius + (0.214 if i == 4 else 0.156)
+            m.poly('stone@near:trim', [edge(a, radius + 0.007), edge(b, radius + 0.007), edge(b, top), edge(a, top)], colours[i % 4])
+        glass = [point(i * half / 5, radius - 0.057, 0.152) for i in range(-5, 6)]
+        m.poly('panes', glass[::-1], 0xffffff, uvs=[(0.123 + u * 0.21, 0.57 + (z - spring) * 0.58) for u, _, z in glass[::-1]])
+        for i in (2, 5, 8):
+            m.beam('paintedWood@near:frame', (0, 0.139, glass[0][2]), glass[i], 0.027, 0.034, 0xdedbcf)
+        for z in (glass[0][2], 0.228):
+            m.box('paintedWood@near:door', (-width * 0.49, 0.122, z - 0.032), (width * 0.49, 0.212, z + 0.037), PAINT, skip='b')
+        m.box('metal@near', (-0.174, 0.133, 0.802), (0.174, 0.204, 0.882), 0xac8950, skip='b')
+        m.box('metal@near', (-0.14, 0.126, 0.825), (0.14, 0.156, 0.851), 0x443832, skip='b')
+        m.box('metal@near', (0.338, 0.142, 0.947), (0.409, 0.195, 1.143), 0x655541)
+        m.box('metal@near', (0.246, 0.091, 1.063), (0.382, 0.149, 1.102), 0xc5a864)
+
+
 def longere():
     """A long low farmhouse with one room after another."""
     m = Model('longere', seed=4)
@@ -35,6 +69,8 @@ def longere():
     sides(m, 'rubble:wall', -8, 8, -3, 3, -1.4, top, GRANITE, gable=rise,
           front=[pane(1.9, 0.8), door(4.4, 0, 1.05, 2.15, color=PAINT, trim=DRESSED, trim_key='stone@near:trim', arch=0.3), pane(6.9, 0.8), door(10.3, 0, 1.05, 2.15, color=PAINT, trim=DRESSED, trim_key='stone@near:trim', arch=0.3), pane(12.6, 0.8), pane(14.7, 0.9, 0.6, 0.9, shutter=None)],
           back=[pane(3, 0.9, 0.7, 0.9), pane(8, 0.9, 0.7, 0.9), pane(13, 0.9, 0.7, 0.9)], right=[pane(3, 3.3, 0.6, 0.8, shutter=None)])
+    for x in (-3.6, 2.3):
+        entrance(m, x, -3, 2.15)
     m.gable_roof('slate:roof', -8, 8, -3, 3, top, rise, SLATE, eave=0.22, verge=0.04, thick=0.09, ridge=0.08)
     for x in (-4.4, 1.0, 5.4):
         dormer(m, x, -3.0, top + 0.1)
@@ -50,6 +86,7 @@ def maison():
     row = [pane(u, 3.45) for u in (1.7, 4.5, 7.3)]
     sides(m, 'rubble:wall', -4.5, 4.5, -3.3, 3.3, -1.4, top, GRANITE, gable=rise,
           front=[pane(1.7, 0.85, h=1.45), door(4.5, 0, 1.05, 2.25, color=PAINT, trim=DRESSED, trim_key='stone@near:trim', arch=0.3), pane(7.3, 0.85, h=1.45), *row], back=row, right=[pane(3.3, 3.5, 0.7, 1.0)])
+    entrance(m, 0, -3.3, 2.25)
     m.gable_roof('slate:roof', -4.5, 4.5, -3.3, 3.3, top, rise, SLATE, eave=0.25, verge=0.04, thick=0.09, ridge=0.08)
     for x in (-2.1, 2.1):
         dormer(m, x, -3.3, top + 0.1)
@@ -65,6 +102,7 @@ def neobretonne():
     sides(m, 'lime:wall', -5.6, 5.6, -3.7, 3.7, -1.4, top, 0xffffff, gable=rise,
           front=[pane(2.0, 0.8, 1.3, 1.35), door(5.0, 0, 1.1, 2.2, color=PAINT, trim=DRESSED, trim_key='stone@near:trim', arch=True), pane(8.4, 0.8, 1.3, 1.35)],
           back=[pane(3, 0.8), pane(8, 0.8)], right=[pane(2.4, 0.9), pane(3.7, 3.5, 0.8, 1.1)], left=[pane(3.7, 3.5, 0.8, 1.1)])
+    entrance(m, -0.6, -3.7, 2.2, 1.1, 0.55)
     for x in (-5.6, 5.6):
         m.box('stone:trim', (x - 0.42, -3.75, -1.4), (x + 0.42, -3.4, top), DRESSED, skip='td')
     m.gable_roof('slate:roof', -5.6, 5.6, -3.7, 3.7, top, rise, SLATE, eave=0.3, verge=0.08, thick=0.09, ridge=0.08)
@@ -175,18 +213,43 @@ def granite():
 
 
 def hydrangea():
-    """Heads as big as a hand, blue on this sour soil and pink beside a wall."""
-    m = shrub('hydrangea', 8, [(0, 0, 0.05, 0.75, 0.95), (0.6, 0, 0, 0.6, 0.8), (-0.6, 0.05, 0, 0.6, 0.85)], 260, 0.24, [0x4b7a34, 0x5a8a3e, 0x40692e])
+    """Each head is a loose dome of little four-sepal flowers. Start among
+    the leaves so that lower clusters still meet the body of the bush."""
+    lobes = [(0, 0, 0.05, 0.75, 0.95), (0.6, 0, 0, 0.6, 0.8), (-0.6, 0.05, 0, 0.6, 0.85)]
+    m = shrub('hydrangea', 8, lobes, 261, 0.24, [0x407138, 0x598343, 0x375733])
     rng = m.random
-    for i in range(30):
-        a, c = rng.random() * math.tau, rng.uniform(0.15, 1)
-        x = rng.choice((0, 0.6, -0.6))
-        p = Vector((x + math.cos(a) * math.sqrt(1 - c * c) * 0.7, math.sin(a) * math.sqrt(1 - c * c) * 0.7, 0.1 + c * 0.9))
-        tone = rng.choice([0x5f82cf, 0x7a95dc, 0x8f86d6, 0xc987b8, 0x6b8fd8])
-        with m.at(*p):
-            bm = bmesh.new()
-            bmesh.ops.create_icosphere(bm, subdivisions=1, radius=0.15)
-            m.absorb('leaf', bm, shade(rgb(tone), rng.uniform(0.85, 1.15)))
+    heads = []
+    for i in range(90):
+        x, y, z, r, h = lobes[i % 3]
+        a, c = rng.random() * math.tau, rng.uniform(0.35, 1)
+        slope = math.sqrt(1 - c * c)
+        normal = Vector((math.cos(a) * slope, math.sin(a) * slope, c))
+        p = Vector((x + normal.x * r, y + normal.y * r, z + c * h)) + normal * 0.086
+        if any((p - q).length < 0.217 for q in heads):
+            continue
+        heads.append(p)
+        tone = rgb(rng.choice((0x7495d1, 0x7599de, 0x7d86cf, 0xab89c6, 0xcc88af)))
+        side = normal.cross(UP).normalized()
+        up = side.cross(normal)
+        radius = rng.uniform(0.078, 0.097)
+        root = Vector((x, y, -0.162))
+        cross = side * 0.016
+        m.mesh('leaf', [root - cross, root + cross, p + cross * 0.36, p - cross * 0.36], [(0, 1, 2, 3)], 0x46562f)
+        for sign in (-1, 1):
+            leaf(m, root.lerp(p, 0.34), side * sign + normal * 0.68, 0.328, 0.156, 0x396335)
+            leaf(m, p - normal * 0.139, side * sign + normal * 0.52, 0.206, 0.113, 0x416536)
+        for j in range(15):
+            phase, k = j * 2.4 + a, 1 - 1.36 * (j + 0.5) / 15
+            tangent = math.cos(phase) * side + math.sin(phase) * up
+            d = k * normal + math.sqrt(1 - k * k) * tangent
+            flower = p + radius * d
+            u = tangent.cross(normal) * 0.054
+            v = d.cross(u)
+            light = shade(tone, (0.73 + 0.43 * k) * rng.uniform(0.79, 1.24))
+            m.mesh('leaf', [flower + u, flower + v, flower - u, flower - v + d * 0.018],
+                   [(0, 1, 2), (0, 2, 3)], [light, shade(light, 1.24), shade(light, 0.64), light])
+        if len(heads) == 25:
+            break
     return m
 
 

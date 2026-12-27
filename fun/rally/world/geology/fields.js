@@ -1,6 +1,47 @@
-import { HAY, MUSTARD, STUBBLE, WHEAT, YARD, noise, smooth } from './surface.js';
+import { CLOVER, HAY, MUSTARD, PLOUGHED, RICE, STUBBLE, WHEAT, YARD, hash, noise, smooth } from './surface.js';
 
 const cereal = (kind) => kind === WHEAT || kind === MUSTARD || kind === STUBBLE || kind === HAY;
+
+// Keep a linear RGB sample at each corner without adding three extra
+// vec4 attributes per patch. Each component occupies eight bits of the
+// exact integer range of a float. Use finer steps for the darker greens.
+export function packPigment({ r, g, b }) {
+  const channel = (v) => Math.round(Math.sqrt(Math.min(1, Math.max(0, v))) * 255);
+  return channel(r) * 65536 + channel(g) * 256 + channel(b);
+}
+
+// The same irregular areas of high and low growth continue under the
+// thinning cards. Their physical size is independent of the grass LOD.
+export const swardPattern = `
+float swardPatch(vec2 at) {
+  float drift = snowNoise(mat2(.13,-.04,.026,.072) * at);
+  return snowNoise(mat2(.53,.37,-.29,.71) * at + drift * vec2(1.7,-1.3)) - .5;
+}
+`;
+
+// Each progressive prefix of a patch is drawn separately at some distance.
+// Choose successive roots in open spaces without laying a regular lattice
+// across the slope. The patch can wrap at either edge when it is translated.
+export function tuftRoots(count) {
+  const roots = [];
+  for (let i = 0; i < count; i++) {
+    let best, space = -1;
+    for (let j = 0; j < 7; j++) {
+      const x = hash(i, j, 2321), z = hash(i, j, 6221);
+      let nearest = 1;
+      for (const [u, v] of roots) {
+        const dx = Math.abs(x - u), dz = Math.abs(z - v);
+        nearest = Math.min(nearest, Math.min(dx, 1 - dx) ** 2 + Math.min(dz, 1 - dz) ** 2);
+      }
+      if (nearest > space) {
+        best = [x, z];
+        space = nearest;
+      }
+    }
+    roots.push(best);
+  }
+  return roots;
+}
 
 // A headland is usually less uniform than the planted rows inside it. Vary
 // its width on the visual surfaces only. The surveyed footprint still decides
@@ -17,11 +58,14 @@ export function fieldEdge(crop, x, z) {
 // A pair of narrow tramlines in the grain. Store the equation of the
 // direction across the field once per square. Its phase belongs to the
 // parcel, so the marks continue over neighbouring terrain and grass tiles.
+// The final component selects tall seed heads (+) or a loose sward (-).
 export function tramlines(crop, target) {
   const { parcel, kind, weight } = crop;
-  if (!parcel || !cereal(kind) || weight < .58) return target.push(0, 0, 0);
+  const stand = kind === WHEAT || kind === MUSTARD || kind === RICE ? weight
+    : kind === HAY || kind === STUBBLE || kind === CLOVER ? -weight : 0;
+  if (!parcel || !cereal(kind) || weight < .58) return target.push(0, 0, 0, stand);
   const a = parcel.along, width = 24 + Math.round(3 * parcel.tone) * 4;
-  target.push(-a.z / width, a.x / width, parcel.tone + .37);
+  target.push(-a.z / width, a.x / width, parcel.tone + .37, stand);
 }
 
 // A negative strength marks plants that have a near model and a painted
@@ -33,6 +77,12 @@ export function cropSurface(plans, crop, x, z, target) {
   // Hand-planted lawns can occupy a corner of a surveyed cornfield.
   const plan = parcel.kind === kind ? plans.get(parcel) : null;
   const a = plan?.along ?? parcel.along;
+  // A negative width carries the normal of a ploughed field. Interpolate
+  // the direction instead of the large phase across the plot boundary.
+  if (kind === PLOUGHED) {
+    const pitch = 6.9 + 1.94 * parcel.tone;
+    return target.push(-a.z * pitch, a.x * pitch, 0, -1);
+  }
   const u = x * a.x + z * a.z, v = z * a.x - x * a.z;
   if (plan) return target.push(u, v - plan.low, -weight, plan.gap);
   if (!cereal(kind)) return target.push(0, 0, 0, 0);
@@ -42,13 +92,16 @@ export function cropSurface(plans, crop, x, z, target) {
 
 // The filters use the footprint of a fragment on the field. Narrow rows
 // lose contrast before they could shimmer or turn into moiré bands.
-export const distantCrop = `
-vec3 plantedField(vec3 base, vec3 pigment, vec4 plot, float away, float verge, vec3 weathering) {
+export const distantCrop = swardPattern + `
+vec3 plantedField(vec3 base, vec3 pigment, vec4 plot, vec2 at, float away, float verge, vec3 weathering) {
   float weight = abs(plot.z), span = max(.5, plot.w);
   float across = plot.y / span;
   float footprint = fwidth(across);
-  float group = plot.y / 8.3 + .09 * weathering.g;
-  float swath = sin(group) * (1. - smoothstep(.5, 2., fwidth(group)));
+  // Irregular, elongated patches. Fade the interpolation across adjoining
+  // parcels when a triangle straddles two unrelated planting directions.
+  vec2 bed = plot.xy * vec2(.054,.168);
+  float edge = 1. - smoothstep(.18, .98, length(fwidth(bed)));
+  float swath = (snowNoise(bed + weathering.gb * .62) - .5) * edge;
   float rows = cos(across * 6.2831853) * (1. - smoothstep(.24, .72, footprint));
   float track = abs(abs(fract(across + .5) - .5) * span - .94);
   float blur = span * footprint;
@@ -58,10 +111,12 @@ vec3 plantedField(vec3 base, vec3 pigment, vec4 plot, float away, float verge, v
   float replace = max(smoothstep(.72, 1., away / plantRange.z), smoothstep(128., 179., verge));
   // Clean earth between nearby plants. As the models thin out the crop
   // covers more of it, retaining the dark strips between the rows.
-  vec3 stand = pigment * (1.03 - .30 * rows + .11 * (weathering.b - .5));
+  float tuft = swardPatch(at) * (1. - smoothstep(128., 254., away));
+  float fullness = smoothstep(.15,.83,weathering.r + .24 * tuft + .34 * swath);
+  vec3 stand = pigment * (1.01 - (.09 + .12 * fullness) * rows + .21 * (weathering.b - .5));
   base = mix(base, stand, crop * (.10 + .83 * replace));
-  base *= 1. - .10 * crop * rows;
-  base *= 1. + weight * (.052 * swath + .16 * (weathering.r - .5));
+  base *= 1. - .066 * crop * rows;
+  base *= 1. + weight * (.19 * swath + .21 * (weathering.r - .5) + .21 * tuft);
   return base * (1. - .35 * max(0., plot.z) * wheel * (.38 + .62 * worn));
 }
 `;

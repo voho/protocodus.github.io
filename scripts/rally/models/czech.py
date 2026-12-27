@@ -213,4 +213,93 @@ def arboretum():
     return m
 
 
-MODELS = [arch, patron, gate, lodge, chapel, arboretum]
+def barrow():
+    """Pressed steel tray, bent handles, rubber tyre and a load of split kindling."""
+    m = Model('barrow', reach=.6)
+    dark, paint = 0x46423a, 'cloth@near:enamel'
+    with m.at(-.5, 0, .185, tilt=math.pi / 2):
+        m.lathe('cloth@near', [(.098, -.035), (.16, -.049), (.184, -.029),
+                               (.184, .029), (.16, .049), (.098, .035)], 0x332e2b, 14)
+        m.lathe(paint, [(0, -.076), (.06, -.037), (.107, -.044), (.107, .044),
+                        (.06, .037), (0, .076)], 0xe7d9bb, 12)
+    for s in (-1, 1):
+        m.tube(paint, [(-.51, s*.078, .184), (-.34, s*.14, .29), (.23, s*.16, .3),
+                       (.69, s*.21, .53), (1.02, s*.24, .61)], .021, 0xf3ebdb, 6)
+        m.tube('cloth@near', [(.83, s*.222, .567), (1.04, s*.242, .617)], .027, dark, 6)
+        m.tube('cloth@near', [(-.1, s*.15, .31), (.09, s*.172, .015), (.225, s*.175, .015),
+                              (.316, s*.17, .35)], .016, dark, 5)
+    tray = []
+    for lo, hi, w, h in [(-.34, .28, .175, .31), (-.65, .438, .295, .652), (-.65, .438, .301, .675)]:
+        tray += [(lo+.068, -w, h), (hi-.045, -w, h), (hi, .05-w, h), (hi, w-.05, h),
+                 (hi-.045, w, h), (lo+.068, w, h), (lo, w-.063, h), (lo, .063-w, h)]
+    m.mesh(paint, tray, [(j+i, j+(i+1)%8, j+8+(i+1)%8, j+8+i)
+                         for j in (0, 8) for i in range(8)] + [tuple(range(8))],
+           [0x9d998e]*8 + [0xedece3]*8 + [0xffffea]*8)
+    for k in range(4):
+        for i in range(4-k):
+            y, z = (i - 1.5 + .5*k) * .126, .495 + .102*k
+            m.tube('cloth@near', [(-.37, y, z), (.27, y+.027, z+.04)], [.063, .056],
+                   [0x74513b, 0xc89257], 5)
+    return m
+
+
+def orchard_crate():
+    m = Model('apples', reach=.33)
+    timber = 'cloth@near'
+    for x in (-.26, .26):
+        for y in (-.155, .155):
+            m.box(timber, (x-.019, y-.018, 0), (x+.019, y+.018, .264), 0xcca076)
+        for i in range(3):
+            m.box(timber, (x-.009, -.18, i*.083), (x+.009, .18, i*.083+.068), 0xd7b690)
+    for y in (-.176, .176):
+        for i in range(3):
+            m.box(timber, (-.275, y-.009, i*.085), (.275, y+.009, i*.085+.067), 0xcaa776)
+    m.box(timber, (-.258, -.158, .016), (.258, .158, .198), 0x906546)
+    for i in range(5):
+        for j in range(3):
+            with m.at((i-2)*.092, (j-1)*.095, .218 + .025*m.random.random(), roll=.14*i):
+                m.lathe('cloth@near:fruit', [(.032, -.032), (.046, .003), (.037, .033), (0, .031)],
+                        [0x9c7042, 0xffd69a, 0xffffea, 0xb38449], 5)
+    return m
+
+
+def churn():
+    m = Model('churn', reach=.46)
+    drum = [(.167, 0), (.17, .042), (.162, .061), (.162, .448), (.103, .538),
+            (.103, .594), (.124, .608), (.124, .627), (.11, .638), (0, .638)]
+    m.lathe('metal@near', drum, [0x696b62, 0xb6b8ad, 0x808179, 0xbab9ad, 0xd3cfc6,
+                                0x989891, 0xc6c8c0, 0x85887e, 0xcdcabe, 0xc6c6bf], 12)
+    for s in (-1, 1):
+        m.tube('metal@near', [(s*.142, 0, .411), (s*.225, 0, .426),
+                              (s*.21, 0, .507), (s*.108, 0, .513)], .012, 0x888a83, 5)
+    m.tube('cloth@near', [(-.052, 0, .63), (-.052, 0, .673), (.052, 0, .673),
+                          (.052, 0, .63)], .012, 0x635043, 6)
+    return m
+
+
+def sheets():
+    """A sagging clothesline, with a folded edge and a hem loose in the wind."""
+    m = Model('sheets', reach=.36)
+    for x in (-1.52, 1.52):
+        m.tube('cloth@near', [(x, 0, -.26), (x, 0, 2.08)], .028, 0x6d7767, 6)
+
+    def line(x):
+        return 1.88 + .051*x*x
+    m.tube('cloth@near', [(i*.152, 0, line(i*.152)) for i in range(-10, 11)], .006, 0xeae3d8, 3)
+    for j, (x, w, length, tint) in enumerate([(-1.39, .52, .66, 0xffffff), (-.75, 1.14, 1.28, 0xfffdf2),
+                                                (.46, .386, .84, 0x576a89), (.94, .42, .53, 0xf1deaf)]):
+        verts, colors = [], []
+        for k, t in enumerate([-.06, 0, .41, .83, .91, .95, 1]):
+            for i in range(9):
+                u = x+w*i/8
+                y = .023 if not k else t*(.16+.098*math.sin(13*u+2*t)) + .014*math.cos(27*u)
+                verts.append((u+t*t*.19, y, line(u)-length*abs(t)+.032*t*math.sin(i*3+.4*j)))
+                colors.append(0x9aaca9 if j == 1 and k in (4, 5) else tint)
+        m.mesh('cloth@near:linen' if j else 'cloth@near:colour', verts,
+               [(i, i+9, i+10, i+1) for i in range(54) if i%9 != 8], colors)
+        for u in (x+.041, x+w-.041):
+            m.box('cloth@near', (u-.012, -.034, line(u)-.042), (u+.012, .008, line(u)+.054), 0xc89562)
+    return m
+
+
+MODELS = [arch, patron, gate, lodge, chapel, arboretum, barrow, orchard_crate, churn, sheets]

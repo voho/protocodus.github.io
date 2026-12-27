@@ -27,9 +27,24 @@ In the golden hour a low dusk sky supplies the reflections and the direction of 
 
 Two overlapping shadow maps cover the stage. Their centres snap to the sun’s texel grid. A map is reused until movement in light space takes the car close to its margin. The distant map uses crown silhouettes, and trees outside the camera view can still shade the lane. At full detail the car casts into a third, smaller map every frame. Lower settings project the hull and cabin onto the road and verge. Software renderers also precompute direct sunlight at ground level during stage construction.
 
-The grass (`world/grassland.js`) is a field of small cards. Each shows a painted tuft of some thirty blades, turns half way towards the eye and leans back when seen from above, so few cards cover the ground. Curved modelled blades stand among them within 18 m at full detail, where a blade is wider than a pixel. Sun, shadow, sky, lamps and haze are worked out once for each corner of a card, because grass covers its own pixels many times over. Tufts thin out with distance while the others grow wider, and a prefix of the list always covers the whole field, so a lower level of detail only draws fewer of them. `python3 scripts/rally/paint-grass.py` paints the tufts. The wheels press the grass down and it stays down for the run (`world/trample.js`). Open land carries plots of wheat, mustard and ploughed soil. `cropAt` in `world/geology/surface.js` decides where they lie, for the ground colour, the plants and the physics alike. The pigments in `world/meadow.js` sit close to the foliage patch of a photographic colour chart, and the grade in `postprocess.js` takes back the saturation that the film curve adds, so keep both modest. The lip of the road breaks away in bites down to the gravel bed under it (`buildRoadSteps` in `world/landscape.js`).
+The grass in `world/grassland.js` starts with curved blades within 18 m at full detail. Further out, painted tufts widen as their numbers thin. Every density level keeps the surviving roots in place. Each patch interpolates the colour of the underlying ground at all four corners. Gusts, lodged grain, damp ground and wheel tracks cross the boundaries between patches. `python3 scripts/rally/paint-grass.py` draws four variations each of tall grass, short turf, standing grain and hay.
 
-The trees (`world/flora/trees.js`) use branch meshes near the road and baked silhouettes further away. At full detail each crown changes over the last 24 m of its 88 m range, one clump at a time. Taller trees also have two-triangle silhouettes. As a detailed crown fades, the same dither pattern fills the missing pixels with its silhouette. Both share the same root and dimensions. On the outer hills, `world/flora/skyline.js` places stands of these silhouettes on the triangles of the rendered terrain. These distant trees and the small verge plants add no shadow casters. `paint-sprays.py` paints their leaves and needles and `paint-bark.py` their bark, both in `scripts/rally`. After a change to either, or to the models, draw the cards again with `bake-crowns.mjs <local site address>` and then `pack-canopies.py`.
+The crop in `world/geology/surface.js` supplies both the driving surface and the planting. `world/geology/fields.js` keeps tyre marks and plough cuts aligned to each plot. A distant field retains the direction of its rows. The soil, turf and their normal maps sample overlapping patches of the scans at different offsets. This breaks up repeating detail while preserving the field's own colour. Useful reading includes [Frostbite's terrain shading](https://media.contentapi.ea.com/content/dam/eacom/frostbite/files/chapter5-andersson-terrain-rendering-in-frostbite.pdf#page=21) and [Sucker Punch's work on grass in motion](https://blog.playstation.com/2021/01/12/how-stunning-visual-effects-bring-ghost-of-tsushima-to-life/).
+
+The 24 roadside tree models have eight views each. `world/flora/tree-projection.js` blends the two nearest angles according to the planted tree's rotation and the camera position. The images carry unlit colour, coverage, normals and depth so the tree can catch the same light as its branches. One screen-space threshold selects either the entire branch mesh or the projected tree for a given pixel. The transition spans up to 42 m and starts at a slightly different distance for each tree. The shadow maps retain their own fixed transitions and sun-facing cards. See [SpeedTree's description of tree levels of detail](https://docs.unity.com/en-us/speedtree-runtime-sdk/10/level-of-detail).
+
+Taller trees keep a two-triangle silhouette beyond the detailed crowns. On the outer hills, `world/flora/skyline.js` plants stands directly on the rendered terrain. `world/plant-batches.js` gathers visible branches and crop rows by model for the colour pass. The original instances remain available for collisions, shadows and the visibility bake.
+
+To rebuild the tree images after changing a model, `paint-sprays.py` or `paint-bark.py`, serve the repository locally. Run the following from the repository root, substituting the server address and an empty working directory as needed.
+
+```sh
+node scripts/rally/bake-crowns.mjs http://localhost:8000
+python3 scripts/rally/pack-canopies.py
+node scripts/rally/bake-crowns.mjs http://localhost:8000 southern
+python3 scripts/rally/pack-canopies.py southern
+node scripts/rally/bake-tree-views.mjs http://localhost:8000 /tmp/tree-views
+python3 scripts/rally/pack-tree-views.py /tmp/tree-views
+```
 
 A baked table for each stage (`world/visibility-<stage>.bin`) lists visible scenery for every ten metres of road. The renderer groups the surviving grass patches by distance and reuses their instance buffers. Rerun `node scripts/rally/bake-visibility.mjs <local site address> <stage>` after changing the scenery layout, grass heights included. The game ignores a table whose cells no longer match. Both this script and `shoot-conditions.mjs` accept an optional `RALLY_ANGLE` override such as `metal` on macOS.
 
@@ -39,7 +54,7 @@ The loader prepares the scenery and shadows before the countdown. The stationary
 
 | Detail | Lowest step | Highest step |
 | --- | ---: | ---: |
-| Near tree branches | 26 m | 88 m |
+| Near tree branches | 44 m | 106 m |
 | Detailed crowns and roads | 680 m and 800 m | 1,280 m |
 | Skyline silhouettes | 1,760 m | 2,460 m |
 | Major landmarks | 1,080 m | 1,500 m |
@@ -56,6 +71,12 @@ The reverse run uses the same physical world. The directed route in `run.js` rev
 `sites.js` holds the survey points, sectors, banks and springs, and selects a region for each road. Its `character` table tells the planting and terrain code which kind of country each part of the road runs through. To add a stage, add an entry there and in `STAGES` (`route.js`), and its sector texts in `sector-notes.js`. Then rebuild the pace table, the co-driver, the visibility table and the hub pictures.
 
 Jumps are humps listed as `jumps` in `sites.js`. They throw a fast car into the air in either direction. The co-driver calls them, spectators gather there, and the replay films each one from where the cars land. Where two legs of a road run close together, `stacked` makes the ground between them meet halfway (`measureRoom` in `route.js`). On gravel the tyres slide further before they let go, throw stones and raise dust that hangs behind the car, and traffic leaves two packed tracks with loose stone between them.
+
+## Houses and people
+
+The front of each house has its own local coordinates. `world/architecture/neighbours.js` places signs, seated guests, standing residents and spectators leaning out of windows. These residents follow the car with their eyes and share the crowd's figure buffers. Only the public viewing areas contribute crowd sound. `world/architecture/parked.js` fits parked cars to four tyre contacts, checks the road margin and reserves the space against vegetation. Rebuild the three vehicle bodies with `python3 scripts/rally/models/build.py parked`. The two regional sign painters are `scripts/rally/models/alpine-atlantic-signs.py` and `scripts/rally/models/vineyard-signs.py`.
+
+Local scenes are original interpretations. The Bohemian cottages draw on [Vesec](https://www.npu.cz/uop/josefov/publikace/chranena%20uzemi/Vesec.pdf#page=2). The Lìm Mông houses include [corn drying under the eaves](https://van.nongnghiepmoitruong.vn/mu-cang-chai--unique-cultural-features-corn-house-as-a-favourite-experiential-space-for-tourists-d406598.html). Riquewihr's [Dolder](https://commons.wikimedia.org/wiki/File:Dolder_gate_tower_with_clock_and_timber_framing_seen_from_the_town_-_Riquewihr_-_2015-08-29_-_DSC3197.jpg), the [hives at Sénanque](https://www.senanque.fr/miel-de-lavande/) and the [traditional presses of Andalusia](https://educaweb.juntadeandalucia.es/wbi/w/rec/3437.pdf#page=67) informed the clock tower, apiary and mill yards. Shop names and everyday activity are imagined for the rally.
 
 ## The stages abroad
 
@@ -81,7 +102,7 @@ Run `python scripts/rally/build-woodland.py <stage>` to generate the woodland su
 - `index.js` puts the land together from the files below.
 - `survey.js` and `ortho.webp` hold the measured relief, the land cover, the parcels and the satellite photograph. `python scripts/rally/build-region.py <stage>` makes them from open data, listed with their licences in `world/regions/credits.txt`.
 - `planting.js` chooses the trees, crops, stones and flowers for each kind of country, and `landmarks.js` places the buildings.
-- `models.js` holds the buildings, rocks and props. `python scripts/rally/models/build.py <region>` models them in Blender and packs them with their baked shade. `build.py flora` grows the olive, holm oak, stone pine and cypress, and `build.py crops` the vines, lavender, maize, soy and sunflowers. `paint-sprays.py` paints their leaves, `bake-crops.mjs` and `pack-crops.py` draw the crops for the distance, and `bake-crowns.mjs` with `pack-canopies.py` do the same for the trees.
+- `models.js` holds the buildings, rocks and props. `python scripts/rally/models/build.py <region>` models them in Blender and packs them with their baked shade. `build.py flora` grows the olive, holm oak, stone pine and cypress, and `build.py crops` the vines, lavender, maize, soy and sunflowers. `paint-sprays.py` paints their leaves, `bake-crops.mjs` and `pack-crops.py` draw the crops for the distance, and the tree build above draws both the woodland cards and the eight roadside views.
 
 In Vietnam the earthen banks and the distant paddy shader follow the same height interval. The plots ripen separately along the contours. Nevada exposes coloured beds of rock on steep ground. The two Atlantic stages and the reservoir sample a shoreline map made from the rendered terrain. The ocean shader adds moving crests and breaking waves to the shallow water. See [GPU Gems on water simulation](https://developer.nvidia.com/gpugems/gpugems/part-i-natural-effects/chapter-1-effective-water-simulation-physical-models).
 

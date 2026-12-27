@@ -24,18 +24,40 @@ def stilt():
     """A Thái house: the rooms stand on posts, with a gallery and a stair in front."""
     m = Model('stilt', seed=4)
     m.cuts = [('z', [0.5, 1.6, 3]), ('x', [-4, 0, 4])]
-    floor, top = 2.15, 4.35
+    floor, top = 2.15, 4.48
     for x in (-5, -2.5, 0, 2.5, 5):
         for y in (-3.9, -2.4, 0.4, 3):
-            m.box('paintedWood', (x - 0.13, y - 0.13, -1.2), (x + 0.13, y + 0.13, floor if y > -3 else top - 0.3), DARK, skip='t')
-            m.box('stone', (x - 0.22, y - 0.22, -1.2), (x + 0.22, y + 0.22, 0.12), 0xa8a196)
+            m.box('paintedWood', (x - 0.13, y - 0.13, -.09), (x + 0.13, y + 0.13, floor if y > -3 else top), DARK, skip='t')
+            m.box('stone', (x - 0.22, y - 0.22, -3.1), (x + 0.22, y + 0.22, 0.12), 0xa8a196)
     m.box('paintedWood', (-5.5, -4.1, floor), (5.5, 3.3, floor + 0.14), WOOD)
     sides(m, 'paintedWood:wall', -5.2, 5.2, -2.4, 3, floor + 0.1, top, WOOD, gable=2.7,
           front=[door(2.0, floor + 0.14, 1.0, 1.85, color=DARK), window(4.4, floor + 0.75, 1.1, 0.95, frame=DARK, panes=(3, 1)), door(6.6, floor + 0.14, 1.0, 1.85, color=DARK), window(8.8, floor + 0.75, 1.1, 0.95, frame=DARK, panes=(3, 1))],
           back=[window(3, floor + 0.75, 1.0, 0.9, frame=DARK, panes=(3, 1)), window(7.4, floor + 0.75, 1.0, 0.9, frame=DARK, panes=(3, 1))])
-    # The roof of palm leaves reaches far over the gallery.
-    m.gable_roof('lime@far:palm', -5.2, 5.2, -4.1, 3.4, top - 0.45, 3.1, PALM, eave=0.5, verge=0.65, thick=0.22, under=0x7a623f)
-    m.tube('lime@far:palm', [(-5.95, -0.35, 6.98), (5.95, -0.35, 6.98)], 0.17, shade(rgb(PALM), 0.8), sides=8)
+    # Leave headroom along the gallery, including above the top step.
+    m.gable_roof('lime@far:palm', -5.2, 5.2, -4.1, 3.4, top, 2.57, PALM,
+                 eave=.53, verge=.65, thick=.19, under=0x7a623f)
+    m.tube('lime@far:palm', [(-5.95, -.35, 7.07), (5.95, -.35, 7.07)],
+           .165, shade(rgb(PALM), .8), sides=8)
+    for i in range(-8, 9):
+        x = i * .693
+        m.beam('paintedWood@yard', (x, -4.64, 3.90), (x, -2.37, 5.465), .091, .114, WOOD)
+    # Wind-frayed courses of thatch, curled ends casting their own thin shadows.
+    for s in (-1, 1):
+        for j in range(5):
+            points, tones, faces = [], [], []
+            for i in range(56):
+                x = (i - 27.5)*.212
+                y = 4.261 - .738*j + .07*m.random.random()
+                z = 7.086 - y*(2.57/3.75)
+                points.extend([(x, -.35+s*y, z-m.random.uniform(.03, .14)),
+                               (x, -.35+s*(y-.055), z+.058),
+                               (x, -.35+s*(y-.73), z+.483)])
+                tone = shade(rgb(PALM), m.random.uniform(.73, 1.14))
+                tones += [shade(tone,.53), tone, shade(tone,.81)]
+                if i:
+                    k = i*3
+                    faces += [(k-3,k-2,k+1,k), (k-2,k-1,k+2,k+1)]
+            m.mesh('cloth@yard:palm', points, faces if s > 0 else [f[::-1] for f in faces], tones)
     for h in (0.4, 0.85):  # the railing of the gallery
         m.beam('paintedWood@yard', (-5.3, -4.0, floor + h), (1.6, -4.0, floor + h), 0.07, 0.07, DARK)
         m.beam('paintedWood@yard', (3.4, -4.0, floor + h), (5.3, -4.0, floor + h), 0.07, 0.07, DARK)
@@ -47,12 +69,13 @@ def stilt():
         m.box('paintedWood', (1.8, -6.1 + i * 0.24, 0.12 + i * 0.24), (3.2, -5.8 + i * 0.24, 0.18 + i * 0.24), WOOD)
     for x in (1.8, 3.2):
         m.beam('paintedWood', (x, -6.2, -0.1), (x, -4.0, floor + 0.1), 0.08, 0.2, DARK)
-    # Firewood and jars under the floor.
-    for i in range(34):
-        m.tube('paintedWood@yard', [(-4.4 + (i % 9) * 0.25 + 0.12 * (i // 9 % 2), 0.6, 0.12 + (i // 9) * 0.21), (-4.4 + (i % 9) * 0.25 + 0.12 * (i // 9 % 2), 1.9, 0.12 + (i // 9) * 0.21)], 0.1, shade(rgb(0xa3835c), m.random.uniform(0.7, 1.1)), sides=6)
-    for x in (1.4, 2.1, 2.9):
-        with m.at(x, 1.4, 0):
-            m.lathe('metal@yard', [(0.2, 0), (0.34, 0.3), (0.3, 0.62), (0.16, 0.75), (0.2, 0.82)], 0x6b4330, sides=10)
+    # Stack the firewood above high water between two of the stilts.
+    m.box('paintedWood@yard', (-5,-2.61,.28), (-2.5,.57,.36), WOOD)
+    for j in range(4):
+        for i in range(8-j):
+            x, z = -4.637+i*.246+j*.121, .48+j*.21
+            m.tube('paintedWood@near', [(x,-.15,z), (x,-2.56+m.random.uniform(-.1,.12),z)],
+                   [.116,.107], [DARK, WOOD], sides=6)
     return m
 
 
@@ -69,10 +92,6 @@ def hmong():
     ribbed(m, -5.6, 5.6, 3.6, 0, top + 0.1 - slope * 0.8, top + 0.1 + rise, TIN, 'slate:roof')
     for x in (-4.8, -1.6, 1.6, 4.8):
         m.box('paintedWood', (x - 0.08, -3.45, 0), (x + 0.08, -3.29, top - 0.35), DARK)
-    for k in range(5):  # maize dries under the eave
-        for i in range(9):
-            x = -4.4 + k * 0.5
-            m.box('metal@near', (x, -3.0, top - 0.45 - i * 0.1), (x + 0.16, -2.88, top - 0.37 - i * 0.1), shade(rgb(0xe0a52e), m.random.uniform(0.8, 1.1)))
     return m
 
 
@@ -83,11 +102,19 @@ def shop():
     sides(m, 'lime:wall', -3.2, 3.2, -1.6, 2.6, -0.8, 2.8, 0xe8d9a8, front=[hole(3.2, 0.05, 4.6, 2.3, reveal=0.15, jamb='lime')], back=[window(3.2, 1.2, 0.9, 0.8)])
     m.box('lime', (-3.1, 1.9, 0), (3.1, 2.4, 2.7), 0x6d6048, skip='bd')
     m.box('paving', (-3.2, -4.0, -0.8), (3.2, 2.4, 0.04), 0xb9b1a2, skip='d')
-    ribbed(m, -3.6, 3.6, -1.7, 2.9, 3.35, 2.75, 0x4d7f9e)
-    ribbed(m, -3.5, 3.5, -4.0, -1.6, 2.25, 2.85, 0x4d7f9e)
-    for x in (-3.3, 0, 3.3):
+    ribbed(m, -3.6, 3.6, -1.7, 2.9, 3.35, 2.75, 0xb9c6c5)
+    ribbed(m, -3.5, 3.5, -4.0, -1.6, 2.25, 2.85, 0xc3cfcc)
+    m.box('metal', (-3.46,-3.96,2.18), (3.46,-3.83,2.264), 0x494945)
+    m.box('lime:wall', (-3.12,-1.69,2.74), (3.12,-1.58,3.31), 0x9f907c)
+    for x in (-3.15, 3.15):
         m.tube('metal', [(x, -3.85, 0), (x, -3.85, 2.25)], 0.035, 0x9aa0a2, sides=6)
+    return m
+
+
+def shelves():
+    m = Model('shelves', seed=104, reach=.85)
     for row in range(3):  # crates on a stepped shelf
+        m.box('paintedWood@yard', (-2.1, .67 + row*.42, 0), (2.19, 1.12 + row*.42, .5 + row*.42), DARK)
         for i in range(7):
             x, y, z = -2.0 + i * 0.6, 0.7 + row * 0.42, 0.5 + row * 0.42
             m.box('paintedWood@yard', (x, y, z), (x + 0.52, y + 0.38, z + 0.14), WOOD, skip='d')
@@ -95,10 +122,6 @@ def shop():
             for k in range(6):
                 with m.at(x + 0.1 + (k % 3) * 0.16, y + 0.12 + (k // 3) * 0.16, z + 0.15):
                     m.lathe('metal@near', [(0, -0.05), (0.075, 0.02), (0, 0.09)], tone, sides=6)
-    for x in (-2.2, -0.9, 1.3):  # red plastic stools
-        m.box('metal@yard', (x - 0.16, -3.2, 0.04), (x + 0.16, -2.88, 0.44), 0xc23a2e, skip='d')
-    m.box('metal@yard', (-0.7, -3.3, 0.55), (0.6, -2.7, 0.6), 0x3a6ea8)
-    m.box('metal@yard', (-0.1, -3.05, 0.04), (0.0, -2.95, 0.55), 0x3a6ea8)
     return m
 
 
@@ -235,28 +258,43 @@ def bamboo(name, seed, culms, height):
 
 
 def banana():
-    m = Model('banana', seed=11, ao=0.6, reach=1.4, crease=70)
+    """Overlapping sheaths, steep new leaves and older blades torn beside their midribs."""
+    m = Model('banana', seed=11, ao=.55, reach=1.35, crease=45)
     rng = m.random
-    for x, y, tall in ((0, 0, 2.3), (0.9, 0.35, 1.6), (-0.55, 0.75, 1.9)):
-        top = Vector((x + 0.1, y, tall))
-        m.tube('leaf', [(x, y, -0.3), (x, y, tall * 0.6), top], [0.15, 0.12, 0.07], [0x9c9a58, 0x93a04c, 0x86a044], sides=8)
-        for i in range(8):
-            a, lift = i / 8 * math.tau + rng.uniform(-0.25, 0.25), rng.uniform(0.5, 1.3)
-            out, side = Vector((math.cos(a), math.sin(a), 0)), Vector((-math.sin(a), math.cos(a), 0))
-            long_, wide = rng.uniform(1.5, 2.1) * tall / 2.2, 0.3
-            verts, faces, tones = [], [], []
-            for j in range(8):
-                t = j / 7
-                rib = top + out * long_ * (0.12 + 0.88 * t) * (1 - 0.12 * t) + UP * long_ * (lift * 0.6 * t - 0.95 * t * t)
-                w = wide * math.sin(math.pi * min(1, 0.06 + t * 0.94)) ** 0.55
-                # The wind tears the blade between its veins.
-                for s in (-1, 0, 1):
-                    verts.append(rib + side * s * w * rng.uniform(0.85, 1.05) - UP * abs(s) * w * (0.25 + 0.5 * rng.random()))
-                    tones.append(shade(rgb(0xb2c25c if s == 0 else 0x6f9a35), rng.uniform(0.85, 1.12) * (0.8 + 0.2 * t)))
-                if j:
-                    k = j * 3
-                    faces += [(k - 3, k - 2, k + 1, k), (k - 2, k - 1, k + 2, k + 1)]
-            m.mesh('leaf', verts, faces, tones, uvs=[(0, 0)] * len(verts))
+    for index, (x, y, tall) in enumerate(((0, 0, 2.71), (.88, .43, 1.13), (-.64, .72, 1.84))):
+        top = Vector((x + .12, y, tall))
+        m.tube('leaf', [(x,y,-.55), (x,y,tall*.24), (x+.06,y,tall*.76), top],
+               [.139,.145,.09,.054], [0x67512d,0x948145,0x779643,0x96a352], 7)
+        for i in range(10 if not index else 6):
+            a = i * 2.4 + index + rng.uniform(-.24,.24)
+            out, side = Vector((math.cos(a),math.sin(a),0)), Vector((-math.sin(a),math.cos(a),0))
+            age = i/(9 if not index else 5)
+            length = rng.uniform(1.63,2.1) * (tall/2.4)**.65
+            spread = .19 + .81*math.sin(1.86*age)
+            width = (.17+.09*age)*length/1.82
+            tone = rng.choice([0x618138,0x7d9940,0x537834,0x688d36]) if age < .96 else 0x918046
+            base = top - UP * (.09+age*.42)
+            def rib(t):
+                return (base + out*length*spread*t*(1-.18*t)
+                        + UP*length*((1.24-.57*age)*t - (age*1.04+.069)*t*t))
+            m.tube('leaf', [base,rib(.23),rib(.63)], [.024,.017,.007], 0x99a453, 4)
+            for s in (-1,1):
+                verts, faces, tones = [], [], []
+                for j in range(10):
+                    t = .19+j*.089
+                    w = width * math.sin(math.pi*(t-.167)/.839)**.48
+                    # A split runs in from the margin without severing the midrib.
+                    tear = j not in (0,9) and rng.random() < age*.39
+                    for k in range(2 if tear else 1):
+                        edge = rib(t) + side*s*w*rng.uniform(.91,1.04) - UP*w*(.37+.27*age)
+                        if tear:
+                            edge += out * (.053*(2*k-1)) - UP * (.15*k)
+                        if j and not k:
+                            n = len(verts)
+                            faces.append((n-2,n-1,n+1,n))
+                        verts.extend((rib(t),edge))
+                        tones += [shade(rgb(tone),1.11), shade(rgb(tone),rng.uniform(.68,1.06))]
+                m.mesh('leaf', verts, faces if s > 0 else [f[::-1] for f in faces], tones)
     return m
 
 
@@ -301,6 +339,14 @@ def market():
                 t = (j + .5) / 4
                 m.poly('cloth@near', [(sign * 3.48, y0 + t * .57 + u, bottom + .203 + h)
                                        for u, h in ((-.06, 0), (0, -.063), (.06, 0), (0, .063))], cream)
+    # Steps visible where the road has been graded below the kiosk.
+    for i in range(2):
+        m.box('lime@yard', (-1.18, -4.47 + i * .23, -1.1), (1.18, -3.94, -.24 + .15 * i), 0xafa38c, skip='d')
+    return m
+
+
+def fruit():
+    m = Model('fruit', seed=765, reach=.55)
     # Woven baskets stand on the existing concrete platform.
     for x, y, fruit in ((2.73, -3.34, 0xba6230), (2.12, -3.54, 0xb7b549), (2.53, -2.72, 0xda9830)):
         with m.at(x, y, .047):
@@ -311,9 +357,6 @@ def market():
                 with m.at(r * math.cos(a), r * math.sin(a), .47 - r * .19):
                     m.lathe('cloth@near', [(0, -.04), (.063, .004), (.04, .046), (0, .052)],
                             shade(rgb(fruit), m.random.uniform(.7, 1.25)), 5)
-    # Steps visible where the road has been graded below the kiosk.
-    for i in range(2):
-        m.box('lime@yard', (-1.18, -4.47 + i * .23, -1.1), (1.18, -3.94, -.24 + .15 * i), 0xafa38c, skip='d')
     return m
 
 
@@ -418,4 +461,106 @@ def wing():
     return m
 
 
-MODELS = [stilt, hmong, shop, wing, market, bike, farmstead, rack, wheel, irrigation, gantry, hut, parapet, post, lambda: bamboo('bambooA', 1, 15, 9), lambda: bamboo('bambooB', 2, 10, 6.5), banana, sheaf]
+def carry_basket():
+    """A tapered woven back basket with twin shoulder straps and a bound rim."""
+    m = Model('basket', reach=.44)
+    for i in range(12):
+        h = i*.047
+        radius = .132+.101*(h/.56)**.72
+        m.lathe('cloth@near', [(radius,h),(radius+.005,h+.015),(radius+.008,h+.04),
+                               (radius+.006,h+.049)], [0x835530,0xb4844b,0xcaa067,0xab7747],10)
+    m.lathe('cloth@near', [(.236,.548),(.25,.562),(.243,.59),(.217,.59),(.158,.191),(0,.187)],
+            [0x754f30,0x684425,0x895326,0xbc8b49,0x80552d,0x553621], 12)
+    for i in range(9):
+        with m.at(turn=i*math.tau/9):
+            m.tube('cloth@near', [(.132,0,.002),(.191,0,.211),(.245,0,.553)],.009,0x664a2a,4)
+    for x in (-.092,.092):
+        m.tube('cloth@near', [(x,-.19,.51),(x,-.301,.452),(x,-.332,.251),(x,-.12,.071)],
+               .019,0x593b2a,5)
+    return m
+
+
+def indigo():
+    """A length of patterned cloth hung over the porch rail, showing on both sides."""
+    m = Model('indigo', reach=.15, ground=False)
+    for s, length in [(-1,.846),(1,.473)]:
+        def point(t,h):
+            x = (t-.5)*.81
+            wave = math.sin(17*t + .42*h)
+            return (x + .027*h, s*(.064 + h*.044 + wave*.035 + h*h*wave*.042), -h*length+.018*h*wave)
+        for h0,h1,tint in [(0,.04,0xb34b3c),(.04,.44,0x354266),(.44,.49,0xf2bd68),(.49,.53,0x9c2d35),
+                           (.53,.73,0x213257),(.73,.766,0xebdcbe),(.766,.817,0xa6352a),
+                           (.817,.911,0x36587c),(.911,1,0x202238)]:
+            surface = 'cloth@near:dye' if tint in (0x354266,0x36587c,0x213257) else 'cloth@near'
+            pts = [point(i/12,h) for i in range(13) for h in (h0,h1)]
+            m.mesh(surface,pts,[(k,k+2,k+3,k+1) for k in range(0,24,2)], tint)
+        for x in range(6):
+            middle = (x+.5)/6
+            diamonds = [(middle+u,.63+h) for u,h in [(-.061,0),(0,-.077),(.061,0),(0,.077)]]
+            m.poly('cloth@near',[(a,b+s*.013,c) for a,b,c in (point(t,h) for t,h in diamonds)], 0xffdd9b)
+    m.box('cloth@near',(-.407,-.097,-.022),(.407,.098,.014),0x973b35)
+    return m
+
+
+def string_of_maize():
+    m = Model('maize', seed=73, ground=False, reach=.23)
+    for i in range(4):
+        x = i*.166-.25
+        m.tube('cloth@near',[(x,0,.0),(x,0,-.947)],.009,0xb5864e,4)
+        for j in range(5 + i%2):
+            h = -.109-j*.145
+            for sign in (-1,1):
+                with m.at(x+.008*sign,.048*sign,h,roll=m.random.uniform(-.35,.35),tilt=.25*sign):
+                    corn = shade(rgb(0xf1ad2f),m.random.uniform(.69,1.3))
+                    m.lathe('cloth@near',[(.004,-.196),(.037,-.119),(.04,-.029),
+                                          (.02,.0),(.009,.051)],[0xc37429,corn,corn,0xe6ca8b,0xd19c45],5)
+    m.tube('paintedWood@near',[(-.411,0,0),(.411,0,0)],.017,WOOD,5)
+    return m
+
+
+def stool():
+    m = Model('stool', reach=.26)
+    key = 'cloth@near:seat'
+    m.box(key,(-.172,-.164,.387),(.172,.164,.441),0xffffff,.018)
+    for s in (-1,1):
+        for t in (-1,1):
+            m.beam(key,(s*.133,t*.133,.41),(s*.172,t*.172,.002),.041,.041,0xe2e1da)
+        for h in (.114,.351):
+            k = .179-h*.105
+            m.beam(key,(s*k,-k,h),(s*k,k,h),.025,.043,0xece9db)
+            m.beam(key,(-k,s*k,h),(k,s*k,h),.025,.043,0xc6cab9)
+    return m
+
+
+def service():
+    """Glass-fronted food cart with pan, bowls, baskets and condiments."""
+    m = Model('counter', seed=203, reach=.69)
+    steel, panel = 'metal@near', 'cloth@near:trim'
+    m.box(panel,(-.89,-.29,.116),(.89,.29,.813),0xe6e1d7)
+    for x in (-.86,.86):
+        for y in (-.28,.28):
+            m.tube(steel,[(x,y,.0),(x,y,1.581)],.02,0xc8c9c4,6)
+    for h in (.121,.813,1.55):
+        m.box(steel,(-.926,-.324,h),(.926,.324,h+.041),0xbfc4bf)
+    m.box(steel,(-.11,-.29,1.151),(.881,.29,1.17),0xbfc4bf)
+    with m.at(-.49,.018,.847):
+        m.lathe(steel,[(.201,0),(.22,.015),(.22,.347),(.235,.372),(.231,.38),
+                       (.172,.38),(.126,.418),(0,.429)],0xcbc6bc,14)
+        m.box('cloth@near',(-.04,-.04,.424),(.04,.04,.47),0x313431)
+        for k in (-1,1):
+            m.tube(steel,[(k*.211,0,.245),(k*.266,0,.241),(k*.263,0,.294),(k*.213,0,.301)],.01,0x9d9787,5)
+    for i in range(3):
+        with m.at(.078+.219*i,-.126,.85):
+            for j in range(i+2):
+                with m.at(z=j*.041):
+                    m.lathe('cloth@near',[(.056,0),(.09,.064),(.09,.071),(.024,.024)],
+                            [0xc6b98d,0xf8f2d5,0xfaf0d2,0xc5c2a8],8)
+    for i in range(5):
+        with m.at(.076+.157*i,-.099,1.17):
+            m.lathe('cloth@near',[(.059,0),(.057,.119),(.022,.151),(.021,.196),(0,.205)],
+                    [0x95432f,0xce5327 if i%2 else 0xb89333,0xeaac38,0xc73528,0xead8b4],7)
+    return m
+
+
+MODELS = [carry_basket, indigo, string_of_maize, stool, service,
+          stilt, hmong, shop, shelves, wing, market, fruit, bike, farmstead, rack, wheel, irrigation, gantry, hut, parapet, post, lambda: bamboo('bambooA', 1, 15, 9), lambda: bamboo('bambooB', 2, 10, 6.5), banana, sheaf]

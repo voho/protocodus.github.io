@@ -45,8 +45,8 @@ def card(m, name, base, heading, length, width, roll, tone, rows=2, bend=0.0, u=
     m.mesh('leaf', verts, [(j * 2, j * 2 + 1, j * 2 + 3, j * 2 + 2) for j in range(rows)], colors, uvs)
 
 
-def vine():
-    m = Model('vine', seed=1787, ground=False, ao=0, crease=70)
+def vine(name='vine', seed=1787):
+    m = Model(name, seed=seed, ground=False, ao=0, crease=70)
     rng = m.random
     wood, steel = rgb(0x6d5a48), rgb(0x8f8f8a)
 
@@ -78,8 +78,8 @@ def vine():
     return m
 
 
-def lavender():
-    m = Model('lavender', seed=1853, ground=False, ao=0, crease=70)
+def lavender(name='lavender', seed=1853):
+    m = Model(name, seed=seed, ground=False, ao=0, crease=70)
     rng = m.random
     for k in range(3):
         cx = -0.8 + 0.8 * k + rng.uniform(-0.05, 0.05)
@@ -92,39 +92,92 @@ def lavender():
     return m
 
 
-def maize():
-    m = Model('maize', seed=1492, ground=False, ao=0, crease=70)
+def maize(name='maize', seed=1492):
+    m = Model(name, seed=seed, ground=False, ao=0, crease=70)
     rng = m.random
-    for k in range(9):
-        x = -HALF + 2.4 * (k + 0.5) / 9 + rng.uniform(-0.05, 0.05)
-        y, high = rng.uniform(-0.05, 0.05), rng.uniform(2.05, 2.35)
-        lean = (rng.gauss(0, 0.03), rng.gauss(0, 0.03))
+    count = 8 if name.endswith('B') else 9
+    for k in range(count):
+        x = -HALF + 2.4 * (k + 0.5) / count + rng.uniform(-0.066, 0.066)
+        y, high = rng.uniform(-.083, .083), rng.uniform(1.95, 2.31)
+        lean = (rng.gauss(.017, .056), rng.gauss(0, .051))
         at = lambda z: (x + lean[0] * z, y + lean[1] * z, z)
         solid(m, lambda: m.tube('leaf', [at(-0.1), at(high)], [0.016, 0.008], rgb(0x93a05e), sides=3, caps=False))
         turn = rng.random() * 6.28
-        for i in range(9):
-            z = 0.32 + (high - 0.55) * i / 8
+        # A few lodged outer leaves, broader at the knee, and more
+        # upright younger leaves at the crown. The head starts below
+        # the end of the last leaf so that it reads as part of the stalk.
+        for i in range(10):
+            z = .21 + (high - .318) * i / 9 + rng.uniform(-.058,.061)
             a = turn + i * math.pi + rng.gauss(0, 0.35)
             long_ = rng.uniform(0.62, 0.86) * (0.72 + 0.5 * math.sin(math.pi * (0.15 + 0.75 * i / 8)))
             dry = i == 0 or (i == 1 and rng.random() < 0.5)
             tone = rng.uniform(0.75, 1.0) * (0.66 + 0.34 * i / 8)
-            card(m, 'strap', at(z), (math.cos(a), math.sin(a), 1.15 + 0.4 * i / 8), long_, 0.30, rng.uniform(-0.25, 0.25), (min(1, tone * 1.25), tone * 0.9, tone * 0.6) if dry else tone, rows=3, bend=0.95, u=(0.12, 0.88))
-        card(m, 'tassel', at(high - 0.05), (rng.gauss(0, 0.1), rng.gauss(0, 0.1), 1), 0.46, 0.42, rng.random() * 3, 1.0, rows=1)
+            card(m, 'strap', at(z), (math.cos(a), math.sin(a), .92 + .79*i/9), long_, rng.uniform(.26,.34), rng.uniform(-.36,.36), (min(1, tone * 1.25), tone * 0.9, tone * 0.6) if dry else tone, rows=3, bend=1.14-.54*i/9, u=(0.12, 0.88))
+        card(m, 'tassel', at(high - 0.05), (rng.gauss(0, 0.1), rng.gauss(0, 0.1), 1), rng.uniform(.33,.46), rng.uniform(.32,.44), rng.random()*3, rng.uniform(.69,1.0), rows=1)
         a = turn + 1.57
         ear = Vector(at(1.05)) + Vector((math.cos(a), math.sin(a), 0)) * 0.04
         solid(m, lambda: m.tube('leaf', [ear, ear + Vector((math.cos(a) * 0.05, math.sin(a) * 0.05, 0.14)), ear + Vector((math.cos(a) * 0.09, math.sin(a) * 0.09, 0.27))], [0.02, 0.034, 0.008], [rgb(0x8fa05a), rgb(0xa9b56c), rgb(0x8a5a34)], sides=5, caps=False))
     return m
 
 
-def soy():
-    m = Model('soy', seed=1804, ground=False, ao=0, crease=70)
+def soy(name='soy', seed=1804):
+    m = Model(name, seed=seed, ground=False, ao=0, crease=70)
     rng = m.random
-    for i in range(66):
-        x = -HALF + 2.4 * (i + rng.random()) / 66
-        lean = rng.gauss(0, 0.62)
-        d = (rng.gauss(0, 0.35), lean, 1.0)
-        z = rng.uniform(0.0, 0.42) * (1 - min(0.8, abs(lean)))
-        card(m, 'soy', (x, lean * 0.08, z), d, rng.uniform(0.38, 0.5), rng.uniform(0.38, 0.5), rng.uniform(-1.4, 1.4), rng.uniform(0.68, 1.0), bend=0.3)
+    # Broad trifoliate tops close over the gaps between plants. Pairs of
+    # low oblique sprays shade the soil under taller, lighter crowns.
+    for i in range(15):
+        x = -HALF + 2.4*(i+rng.random())/15
+        y = rng.uniform(-.071,.071)
+        high = rng.uniform(.572,.802)
+        drift = rng.gauss(.016,.117)
+        tone = rng.uniform(.72,1.0)
+        for s in (-1,1):
+            lean = s*rng.uniform(.91,2.1)
+            card(m, 'soy', (x,y,.031), (rng.gauss(0,.35),lean,.8), rng.uniform(.39,.482),
+                 rng.uniform(.406,.529), rng.uniform(-.9,.9), (.76*tone,.72*tone,.63*tone), bend=.183)
+            card(m, 'soy', (x,y,.156), (rng.gauss(0,.45),.51*lean,1), high*.829,
+                 rng.uniform(.417,.515), rng.uniform(-1.28,1.28), tone, bend=.187)
+        card(m, 'soy', (x,y,high*.45), (rng.gauss(0,.34),drift,1), high*.696,
+             rng.uniform(.371,.456), rng.uniform(-1.4,1.4), (1.12*tone,tone,.83*tone), bend=.19)
+    return m
+
+
+def soy_patch(length):
+    """Keep the leaves loose on the side of a hill. At this height the
+    outlines between plants matter more than the interiors of the rows.
+    Three broad sprays per plant cost 6 triangles instead of 20.
+    """
+    m = Model('soyPatch' if length == 4.8 else 'soyEnd', seed=int(length*770), ground=False, ao=0, crease=70)
+    rng = m.random
+    count = round(length/.48)
+    for i in range(count):
+        x = (i+.5)*length/count - length*.5
+        high, colour = rng.uniform(.584,.773), rng.uniform(.79, .985)
+        for s in (-1, 1):
+            lean = s*rng.uniform(.36, .51)
+            card(m, 'soy', (x+rng.uniform(-.136,.136),.07*s,-.073),
+                 (rng.uniform(-.19,.19),lean,high*.92), high*1.22, rng.uniform(.695,.879),
+                 rng.uniform(-.33,.33), (.951*colour,.974*colour,.83*colour), rows=1)
+        card(m, 'soy', (x+rng.uniform(-.15,.15),rng.uniform(-.105,.105),.014),
+             (rng.uniform(-.42,.42),rng.uniform(-.44,.44),1), high, .68, rng.uniform(-1.6,1.6),
+             (colour*1.063, colour, colour*.895), rows=1)
+    return m
+
+
+def lavender_patch(length):
+    """Keep the gaps between individual bushes on both sides of the crest."""
+    m = Model('lavenderPatch' if length == 4.8 else 'lavenderEnd', seed=int(length*605),
+              ground=False, ao=0, crease=70)
+    rng = m.random
+    for k in range(round(length/.8)):
+        x = -.5*length + (k+.5)*.8 + rng.uniform(-.064,.064)
+        tone, high = rng.uniform(.86,1), rng.uniform(.6,.726)
+        for i in range(5):
+            a = k*1.738 + i*math.tau/4
+            lean = .76 + rng.uniform(-.187,.187) if i < 4 else .06
+            direction = (math.cos(a)*lean, math.sin(a)*lean, 1)
+            card(m, 'lavender', (x,0,-.024), direction, high, .682, rng.uniform(-.43,.43),
+                 tone*(1-.12*lean), rows=1, bend=.04)
     return m
 
 
@@ -168,4 +221,12 @@ def sunflower(name='sunflower', seed=1888):
     return m
 
 
-MODELS = [vine, lavender, maize, soy, sunflower, lambda: sunflower('sunflowerB', 3187), lambda: sunflower('sunflowerC', 650)]
+MODELS = [
+    vine, lambda: vine('vineB', 5912),
+    lavender, lambda: lavender('lavenderB', 817),
+    lambda: lavender_patch(4.8), lambda: lavender_patch(2.4),
+    maize, lambda: maize('maizeB', 493), lambda: maize('maizeC', 6920),
+    soy, lambda: soy('soyB', 3293), lambda: soy('soyC', 1476),
+    lambda: soy_patch(4.8), lambda: soy_patch(2.4),
+    sunflower, lambda: sunflower('sunflowerB', 3187), lambda: sunflower('sunflowerC', 650),
+]

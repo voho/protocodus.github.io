@@ -1,6 +1,8 @@
 import { architecture } from './masonry.js';
 import { plantBorderSteps } from './garden-border.js';
-import { cottage } from './buildings.js';
+import { cottage, frontBays } from './buildings.js';
+import { cottageGrade } from '../grass-surface.js';
+import { doorstep, household } from '../regions/czech/yards.js';
 
 const zinc = 0x9a9d92;
 function worldSign(f, x, h, z, w, height, slot, range = 300) {
@@ -78,7 +80,7 @@ function laneFence(c, f, left, right, z, gateCenter, pickets) {
   for (const sign of [-1, 1]) {
     const hinge = gateCenter + sign * gap,
       ground = f.ground(hinge, z);
-    const leaf = f.at(hinge, ground, z - 0.026, sign < 0 ? -0.34 : Math.PI + 0.62, 155);
+    const leaf = f.at(hinge, ground, z - 0.026, sign < 0 ? 0.83 : Math.PI - 1.17, 155);
     for (const y of [0.23, 0.78]) leaf.box('boards', 0xa9a787, gap * 0.47, y, 0, gap * 0.94, 0.083, 0.072);
     for (let i = 0; i < 5; i++) {
       const x = 0.09 + i * 0.239;
@@ -174,41 +176,42 @@ function woodshed(f, x, z, w, depth) {
   woodpile(s, -0.21, depth / 2 - 0.7, w * 0.71);
   s.reserve(0, 0, w / 2 + 0.07, depth / 2 + 0.09, true);
 }
-function garden(c, f, w, d, variant) {
+function garden(c, f, w, d, variant, home) {
   const front = d / 2 + 3.7,
-    center = 0.24;
+    center = 0;
   const gatePos = f.map([center, 0, front]);
-  if (c.route.project(gatePos.x, gatePos.z).offset > 5.75) {
+  if (!home.shop && c.route.project(gatePos.x, gatePos.z).offset > 5.75) {
     laneFence(c, f, -w / 2 - 1.35, w / 2 + 1.7, front, center, variant % 3 !== 1);
     // Garden hazel follows one side of the fence. Keep the walk to the
     // front door open, including on the narrowest village plots.
-    const side = variant % 2 ? 1 : -1;
-    for (let along = 2.9; along < w / 2 + 0.8; along += 1.55) {
-      const p = f.map([center + side * along, 0, front - 0.92 - 0.24 * Math.sin(along + variant)]);
+    const side = home.hedge;
+    for (let along = 3.5; side && along < w / 2 + 0.8; along += 1.55) {
+      const u = center + side * along, v = front - .64 - .11 * Math.sin(along + variant);
+      const p = f.map([u, f.ground(u, v), v]);
       const road = c.route.project(p.x, p.z);
       if (road.offset > road.width / 2 + 2 && c.free(p.x, p.z, 0.32))
         (c.gardenPlants ??= []).push({
-          x: p.x, z: p.z, kind: 'hazel', h: 1.65 + 0.48 * Math.cos(along * 1.4 + variant),
+          x: p.x, z: p.z, soil: p.y, kind: 'hazel', h: 1.58 + 0.42 * Math.cos(along * 1.4 + variant),
         });
     }
   }
   if (variant % 2 === 0) woodpile(f, -w * 0.32, -d / 2 - 0.65, 2.6);
-  waterButt(f, w / 2 - 0.56, d / 2 + 0.43);
-  if (variant % 3 !== 2)
+  if (!home.shop) waterButt(f, w / 2 - 0.48, d / 2 + 0.41);
+  if (variant % 3 !== 2 && !home.shop)
     for (const direction of [-1, 1]) {
-      const count = Math.max(3, Math.round(w / 3.28)),
+      const count = frontBays(w),
         i = direction < 0 ? 0 : count - 1;
       const x = ((i + 0.5) * w) / count - w / 2;
       planter(f, x, 0.67, d / 2 + 0.23, 0.92);
     }
-  const post = f.at(-1.25, 0, d / 2 + 0.13, 0, 150);
+  const post = f.at(-1.06, 0, d / 2 + 0.07, 0, 150);
   post.box('metal', 0x9c9690, 0, 1.69, 0, 0.35, 0.22, 0.035);
   worldSign(post, 0, 1.69, 0.024, 0.35, 0.22, 4 + (variant % 4), 128);
 
   // Benches sit alongside the façade on level supports cut to the slope.
-  if (variant % 3 === 1) {
+  if (home.bench !== undefined) {
     const x = w * 0.28,
-      z = d / 2 + 0.6,
+      z = d / 2 + 0.97,
       y = f.ground(x, z);
     for (const u of [-0.59, 0.59])
       for (const v of [-0.15, 0.15]) f.box('metal', 0x545d51, x + u, y + 0.21, z + v, 0.063, 0.43, 0.06, 118);
@@ -216,21 +219,23 @@ function garden(c, f, w, d, variant) {
       f.box('boards', 0xb09c7a, x, y + 0.46, z - 0.14 + i * 0.13, 1.48, 0.073, 0.106, 118);
     f.box('boards', 0xac9973, x, y + 0.77, z - 0.2, 1.48, 0.23, 0.07, 118);
   }
-  const back = f.map([w * 0.4, 0, -d / 2 - 4.15]);
+  const back = f.map([w * .4, f.ground(w * .4, -d / 2 - 4.15), -d / 2 - 4.15]);
   if (c.route.project(back.x, back.z).offset > 12 && c.free(back.x, back.z, 1))
     (c.gardenPlants ??= []).push({
       x: back.x,
       z: back.z,
+      soil: back.y,
       kind: variant % 2 ? 'beech' : 'oak',
       h: 5.2 + (variant % 4),
     });
   if (variant % 3 === 0) woodshed(f, -w * 0.22, -d / 2 - 4.9, 4.5, 2.8);
+  f.reserve(0, d / 2 + 1.23, w / 2, 1.29).lawn = true;
   return f.map([center, 0, front]);
 }
-export function* propertySteps(c, d, offset, w, depth, h, variant, turn, driveway) {
+export function* propertySteps(c, d, offset, w, depth, h, variant, turn, driveway, address) {
   const p = c.at(d, offset),
     a = p.angle - (Math.sign(offset) * Math.PI) / 2 + turn;
-  const f = architecture(c).frame(p.x, p.y + 0.27, p.z, a);
+  const level = architecture(c).frame(p.x, 0, p.z, a);
   // Reject any footprint clipped by another hairpin or an earlier property.
   const safe = [
     [-1, -1],
@@ -239,15 +244,29 @@ export function* propertySteps(c, d, offset, w, depth, h, variant, turn, drivewa
     [1, 1],
     [0, 0],
   ].every(([sx, sz]) => {
-    const q = f.map([(sx * w) / 2, 0, (sz * depth) / 2]),
+    const q = level.map([(sx * w) / 2, 0, (sz * depth) / 2]),
       near = c.route.project(q.x, q.z);
     return near.offset > near.width / 2 + 1.55 && c.free(q.x, q.z, 0.15);
   });
   if (!safe) return;
-  cottage(c, f, w, depth, h, variant);
+  // Measure here, rather than at the ridge beam. In the last village the
+  // difference between natural grade at the gate and ridge exceeds 2 m.
+  const plot = level.reserve(0, 0, w / 2 + .32, depth / 2 + .32, true);
+  plot.cottage = true;
+  const front = depth / 2 + .74;
+  plot.padHeight = (level.ground(-w * .31, front) + level.ground(w * .31, front)
+    + level.ground(0, front) + level.ground(0, depth / 2 + 3.7)) / 4;
+  const heightAt = (x, z) => {
+    const q = c.route.project(x, z);
+    return cottageGrade(plot, x, z, q.offset - q.width * .5, c.route.heightAtProjection(x, z, q));
+  };
+  const f = architecture(c).frame(p.x, plot.padHeight + .18, p.z, a, 680, heightAt);
+  cottage(c, f, w, depth, h, variant, plot);
   yield;
-  const gate = garden(c, f, w, depth, variant);
+  const home = household(address);
+  const gate = garden(c, f, w, depth, variant, home);
+  doorstep(c, f.at(0, 0, depth / 2, 0, 175), w, h, home, heightAt);
   yield* plantBorderSteps(c, f, w, depth, variant);
-  const door = f.map([0.24, 0, depth / 2 + 0.75]);
+  const door = f.map([0, 0, depth / 2 + 0.75]);
   driveway(c, d, offset, [door.x, door.z], gate);
 }

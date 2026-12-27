@@ -2,8 +2,12 @@ import { farmDrive } from '../../architecture/driveways.js';
 import { builder, crags } from '../building.js';
 import { stageFurniture } from '../dressing.js';
 import { layLake } from '../lake.js';
+import { azulejos } from './azulejos.js';
+import { cortijos } from './cortijos.js';
+import { doorways, terraceHouse, thresholds } from './doorways.js';
 import { footways, steps } from './footways.js';
 import { models } from './models.js';
+import { plazuelas } from './plazuelas.js';
 import { terraces } from './terraces.js';
 
 const petals = [0xe33d65, 0xd82771, 0xb6294d, 0xe06597, 0xc13e99];
@@ -23,10 +27,10 @@ export function* landmarks(c) {
   });
   const row = (from, to, side, first, setback = 1.3) => set.street(from, to, side, (i) => {
     const k = first + i;
-    return { name: casas[(k * 3) % 8], paint: dress(k), setback: setback + [0, 0.5, 0.2][k % 3], gap: k % 6 === 5 ? 1.8 : -0.1, eaves: 0.3 };
+    return { name: casas[(k * 3) % 8], paint: dress(k), setback: setback + [0, 0.5, 0.2][k % 3], gap: k % 6 === 5 ? 1.8 : -0.1, eaves: 0.3, sink: -(thresholds[from][i] ?? 0) };
   });
   const terrace = (spots) => {
-    for (const [distance, side, setback, k] of spots) set.beside(casas[k % 8], distance, side, setback, { paint: dress(k), eaves: 0.3 });
+    for (const [distance, side, setback, k] of spots) terraceHouse(c, set, casas[k % 8], distance, side, setback, dress(k));
   };
 
   // Zahara de la Sierra. The road turns under the first houses and becomes their street.
@@ -59,13 +63,16 @@ export function* landmarks(c) {
     const depth = set.box('cortijo').max.z;
     const at = c.at(d, side * (c.route.sample(d).width / 2 + setback + depth));
     const level = set.frame(at.x, 0, at.z, at.angle - side * Math.PI / 2 + turn);
-    const y = level.ground(0, 9.1) + 0.08;
+    const y = level.ground(0, 9.1) - (side < 0 ? 0.361 : 0.183);
     const f = set.beside('cortijo', d, side, setback, { turn, y, cutBank: true });
     const gate = f.map([0, 0, 8.67]);
-    farmDrive(c, entry + 4, side * setback, [gate.x, gate.z], c.at(entry + 3.1, side * (c.route.sample(entry).width / 2 + 6)));
+    // Meet the entrance almost squarely. The inside of the bend must clear
+    // both the balcony foundations and their stairs on the downhill side.
+    const bend = f.map([2.037 * side, 0, side < 0 ? 20.813 : 17.127]);
+    farmDrive(c, entry + 4, side * setback, [gate.x, gate.z], bend);
   }
   set.beside('casaE', 640, 1, 5, { paint: dress(1), eaves: 0.3 });
-  set.beside('casaD', 4704, 1, 7, { paint: dress(3), eaves: 0.3 });
+  set.beside('casaD', 4704, 1, 7, { paint: dress(3), eaves: 0.3, sink: -0.095 });
   yield;
   // Whitewashed kerbstones stand along the drops, as on every mountain road of the Sierra.
   const kerb = set.repeated('kerb', 260);
@@ -97,7 +104,9 @@ export function* landmarks(c) {
   for (const [heading, houses] of [
     [-1.76, [[-916, -321, 0], [-918, -312, 4], [-920, -304, 3]]],
     [-1.81, [[-901, -332, 6], [-903, -323, 2], [-905, -314, 1], [-908, -303, 4]]],
-    [-1.98, [[-882, -357, 2], [-886, -348, 3], [-890, -339, 0], [-894, -329, 4]]],
+    // Set the last door back from the lower row's roof and leave
+    // a walkable landing as the alley turns up the hillside.
+    [-1.98, [[-882, -357, 2], [-886, -348, 3], [-890, -339, 0], [-891.6, -327.96, 4]]],
     [-1.68, [[-869, -371, 0], [-870, -363, 6], [-872, -352, 1]]],
     [-1.86, [[-856, -365, 4], [-859, -357, 0], [-861, -349, 3], [-864, -339, 2]]],
   ]) {
@@ -112,6 +121,10 @@ export function* landmarks(c) {
     yield;
   }
   yield* terraces(c, set);
+  const { tile, mural } = azulejos(c, set);
+  yield* doorways(c, set, tile);
+  yield* plazuelas(c, set, tile, mural);
+  yield* cortijos(c, set, tile);
   yield* set.finishSteps();
 }
 

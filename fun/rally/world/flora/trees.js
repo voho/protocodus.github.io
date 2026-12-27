@@ -327,44 +327,51 @@ export function treeMaterials(texture, picture = 'flora/branch-sprays') {
 }
 
 export const stillDither = { value: 0 };
-// Trades the branch mesh for its baked silhouette one clump of leaves at a time.
-// A plain dither over the whole crown shows as dots against a bright sky. The
-// silhouette comes first, so that the crown never opens in between. The
-// distant shadow pass uses only silhouettes (treeEye.w = 0). A shadow map is
-// redrawn now and then, so its dither must not depend on the frame.
+
+// The projected views use this same turn. Position is in the stage frame,
+// so reversing a run or restarting it cannot turn a tree around.
+export const treeYaw = (x, z) => (x * .37 + z * .51) % (2 * Math.PI);
+
+// A single threshold chooses the representation for a whole ray, including
+// the trunk and all leaves in front of one another. Randomising per leaf
+// instead can make both versions opaque at the midpoint. The two sides of
+// the transition share a root, even where the impostor extends into the soil.
 export function treeLodShader(shader, eye, distant, paired = 'true', phase = ditherPhase, rows = false) {
-  // A row changes at half the radius. Keep both halves of a pair on the
-  // same schedule, including the two shadow passes with a stationary phase.
-  const end = rows ? 'treeEye.w * .5' : 'treeEye.w';
-  const band = phase === stillDither ? (rows ? '8.' : '14.') : (rows ? 'min(12., stopAt * .45)' : 'min(24., stopAt * .45)');
+  const shadow = phase === stillDither;
+  const end = shadow && rows ? 'treeEye.w * .5' : 'treeEye.w';
+  const varying = 'varying float vTreeLod; ' + (shadow ? 'varying vec3 vTreeSpot;' : 'varying float vTreeSeed;');
+  // A shadow map is redrawn only occasionally. Keep its original fixed
+  // distances, stationary clumps and overlap, independent of frame time.
+  const transition = shadow ? `
+    vTreeSpot=position*13.;
+    vTreeLod=${paired} ? smoothstep(stopAt - ${rows ? '8.' : '14.'}, stopAt, distance(treeEye.xyz,treeOrigin)) : 1.;` : `
+    vTreeSeed=${rows ? '0.' : 'fract(dot(treeOrigin.xz,vec2(.40179,.30738)))'};
+    stopAt*=1.-.086*vTreeSeed;
+    float band=min(${rows ? '15.' : '42.'}, stopAt*.51);
+    vTreeLod=${paired} ? smoothstep(stopAt-band,stopAt,length(treeEye.xz-treeOrigin.xz)) : 1.;`;
   shader.uniforms.treeEye = { value: eye };
   shader.uniforms.treePhase = phase;
   shader.vertexShader = shader.vertexShader
-    .replace('#include <common>', '#include <common>\nuniform vec4 treeEye; varying float vTreeLod; varying vec3 vTreeSpot;')
-    .replace(
-      '#include <begin_vertex>',
-      `
-    #include <begin_vertex>
-    vec3 treeOrigin=(modelMatrix*instanceMatrix*vec4(0.,0.,0.,1.)).xyz;
-    vTreeSpot=position*13.;
-    float stopAt=${end};
-    vTreeLod=${paired} ? smoothstep(stopAt - ${band}, stopAt, distance(treeEye.xyz,treeOrigin)) : 1.;`,
-    );
+    .replace('#include <common>', '#include <common>\nuniform vec4 treeEye; ' + varying)
+    .replace('#include <begin_vertex>', `#include <begin_vertex>
+      vec3 treeOrigin=(modelMatrix*instanceMatrix)[3].xyz;
+      float stopAt=${end};
+      ${transition}`);
   if (!distant) {
     shader.vertexShader = shader.vertexShader.replace(
       '#include <project_vertex>',
       '#include <project_vertex>\n if(vTreeLod>=0.999)gl_Position=vec4(2.,2.,2.,1.);',
     );
   }
-  shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', '#include <common>\nvarying float vTreeLod; varying vec3 vTreeSpot; uniform float treePhase;')
-    .replace(
-      '#include <alphatest_fragment>',
-      `
-    #include <alphatest_fragment>
-    float treeDither=fract(treePhase+52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+  const threshold = shadow ? `
     vec3 clump=floor(vTreeSpot+.45*sin(vTreeSpot.yzx*1.7));
     treeDither=mix(fract(sin(dot(clump,vec3(12.9898,78.233,37.719)))*43758.5453),treeDither,.06);
-    if(${distant ? 'treeDither>=vTreeLod*1.7' : 'treeDither<vTreeLod*1.7-.7'})discard;`,
-    );
+    if(${distant ? 'treeDither>=vTreeLod*1.7' : 'treeDither<vTreeLod*1.7-.7'})discard;` : `
+    treeDither=fract(treeDither+vTreeSeed);
+    if(treeDither${distant ? '>=' : '<'}vTreeLod)discard;`;
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', '#include <common>\nuniform float treePhase; ' + varying)
+    .replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
+      float treeDither=fract(treePhase+52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+      ${threshold}`);
 }
