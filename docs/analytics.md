@@ -78,7 +78,7 @@ in the property. Account settings are separate from this repository.
 | `navigation_click`, `outbound_click`, `social_click` | Internal/section navigation and external/social destinations; includes middle clicks |
 | `section_view`, `scroll_depth` | Once-per-page section/card visibility and 25/50/75/90/100% scroll milestones |
 | `engagement_time` | 10/30/60/180/600 seconds of visible-page time; background tabs excluded |
-| `disclosure_toggle`, `ui_action` | Details panels, menu, game settings/hangar/codex controls, and selected puzzle HUD actions |
+| `disclosure_toggle`, `ui_action` | Details panels, menu, game settings/hangar/codex controls, and selected puzzle HUD actions. On Podcare, every button, player position, transcript word and changed setting |
 | `video_*`, `audio_*` | Native video/audio, YouTube and SoundCloud start, pause, progress, completion, seek and errors |
 | `game_start`, `game_end` | Actual starts and decided outcomes in all seven games; mode, difficulty, score and active duration where available |
 | `podcare_demo` | First play of each demo per page, with `method` set to `before` or `after` |
@@ -238,7 +238,13 @@ Use GTM Preview to inspect `protocodus.podcare_download` and the Version 1
 `analytics` object. Direct GA4 delivery remains enabled while the published GTM
 container has no forwarding tags (verified 27 December 2026).
 
-The shared loader limits Podcare events to the values above and page context.
+Every control in the editor also sends `protocodus.ui_action`. `cta_id` is a fixed name such as
+`podcare_quick_start`, `podcare_play_final` or `podcare_diff_denoise`, `cta_location` is `player`,
+`header` or the open step (`wizard-step-2`), `section_id` is the open step, and `action` is `click`,
+`change`, `on` or `off`. The chosen value is never sent. The editor has `data-analytics-ignore`
+because its buttons carry file names, so `product/podcare/app.js` sends these itself.
+
+The shared loader limits the `podcare_*` events to the values above and page context.
 Episode length, recordings, file names, preset names, transcript text, searches
 and raw error messages stay out of these events. The page denies advertising
 storage, ad user data and ad personalization before either Google script runs.

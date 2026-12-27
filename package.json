@@ -11,7 +11,7 @@
     "test:youknow": "node tests/youknow/browser.mjs",
     "test:rally": "node fun/rally/tests/simulation-check.mjs && node fun/rally/tests/rivals-check.mjs && node fun/rally/tests/lighting-check.mjs && node fun/rally/tests/loading-check.mjs && node fun/rally/tests/quality-check.mjs && node fun/rally/tests/audio-check.mjs",
     "test:rally:browser": "node fun/rally/tests/browser-check.mjs",
-    "test:podcare": "node tests/podcare/dsp-check.mjs"
+    "test:podcare": "node tests/podcare/languages-check.mjs && node tests/podcare/dsp-check.mjs"
   },
   "devDependencies": {
     "playwright": "1.64.1"

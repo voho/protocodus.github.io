@@ -1,6 +1,7 @@
 // The transcript under the finished version: writes it, plays from a word, marks the word that is
 // spoken and searches. dsp/transcribe-worker.js does the listening.
 import { formatTime } from './player.js';
+import { language as pageLanguage, t } from './i18n.js';
 import { LANGUAGES, downloadBytes, recognizer } from './dsp/languages.js';
 
 const LEAD_S = 0.05;
@@ -12,17 +13,18 @@ const $ = (id) => document.getElementById(`transcript-${id}`);
 
 function displayLanguage(code) {
   try {
-    return new Intl.DisplayNames(['en'], { type: 'language' }).of(code);
+    return new Intl.DisplayNames([pageLanguage], { type: 'language' }).of(code);
   } catch {
     return code.toUpperCase();
   }
 }
 
 function fillLanguages() {
+  $('language').querySelector('optgroup')?.remove();
   const group = document.createElement('optgroup');
-  group.label = 'Choose a language';
+  group.label = t('Choose a language');
   const options = LANGUAGES.filter(code => code !== 'en').map(code => new Option(displayLanguage(code), code));
-  options.sort((a, b) => a.text.localeCompare(b.text, 'en'));
+  options.sort((a, b) => a.text.localeCompare(b.text, pageLanguage));
   group.append(...options);
   $('language').append(group);
 }
@@ -141,8 +143,26 @@ export class Transcript {
 
   setSource(isSample) {
     this.isSample = isSample;
-    $('language').value = isSample ? 'en' : this.preference || 'auto';
+    this._choose();
     this._render('idle');
+  }
+
+  /** Takes over the language of the page for people's own recordings. The sample is in English. */
+  prefer(language) {
+    this.preference = language;
+  }
+
+  _choose() {
+    $('language').value = this.isSample ? 'en' : this.preference || 'auto';
+  }
+
+  relabel() {
+    const { value } = $('language');
+    fillLanguages();
+    $('language').value = value;
+    if (this.job) return; // It keeps its language. The next progress message is translated.
+    if (!this.completed) this._choose();
+    this._render(this.completed ? 'done' : 'idle');
   }
 
   // A retry can fail for reasons unrelated to the recording. Keep the
@@ -209,7 +229,7 @@ export class Transcript {
     this._progress('Loading', 0, `0 of ${mb} MB`);
     // Keep progress and Cancel just below the sticky download controls.
     // Bottom alignment scrolls past them on shorter phone screens.
-    this.section.scrollIntoView({ block: 'start' });
+    $('picker').scrollIntoView({ block: 'start' });
     $('cancel').focus({ preventScroll: true });
     let loaded = false;
     try {
@@ -237,7 +257,7 @@ export class Transcript {
       }
       this._rest();
       if (!this.words.length && this.previous) {
-        this._restore('No words were found. Your previous transcript is still here.');
+        this._restore(t('No words were found. Your previous transcript is still here.'));
         this.onDone('complete');
         return;
       }
@@ -250,11 +270,11 @@ export class Transcript {
       if (this.job !== job) return;
       this._rest();
       this.onDone('error');
-      const tip = recognizer(language) === 'omni' ? 'Try Auto 99 languages or switch to a computer.' : 'Close other tabs and try again.';
+      const tip = loaded && (recognizer(language) === 'omni' ? 'Try Auto 99 languages or switch to a computer.' : 'Close other tabs and try again.');
       const message = loaded
-        ? 'The transcript stopped. Your browser may have run out of memory. ' + tip
+        ? 'The transcript stopped. Your browser may have run out of memory.'
         : 'The language model could not load. Check your internet connection and try again.';
-      this._restore(previous ? message + ' Your previous transcript is still here.' : message);
+      this._restore([message, tip, previous && 'Your previous transcript is still here.'].filter(Boolean).map((text) => t(text)).join(' '));
     }
   }
 
@@ -368,11 +388,11 @@ export class Transcript {
     const current = this.completed === language;
     const detected = new Set(this.words.map(w => w.language).filter(Boolean));
     const label = current && language === 'auto' && detected.size
-      ? 'Detected ' + [...detected].map(displayLanguage).join(', ') : '';
+      ? t('Detected {names}', { names: [...detected].map(displayLanguage).join(', ') }) : '';
     const size = Math.ceil(downloadBytes(language) / 1e6);
     const extended = recognizer(language) === 'omni';
-    const extra = extended ? ' · Auto-detects speech, best on desktop'
-      : language === 'auto' ? ' · Pick your language if you know it. More languages in Auto 1,600+.' : '';
+    const extra = extended ? ` · ${t('Auto-detects speech, best on desktop')}`
+      : language === 'auto' ? ` · ${t('Pick your language if you know it. More languages in Auto 1,600+.')}` : '';
     // A short clip can sound like a related language. Never recommend
     // the model's own guess as the way to correct a possible mistake.
     const tip = label && detected.size === 1
@@ -381,16 +401,16 @@ export class Transcript {
     this.section.classList.toggle('is-busy', busy);
     $('language').disabled = busy;
     $('write').hidden = busy || current;
-    $('write').textContent = this.completed ? 'Rewrite transcript' : 'Write the transcript';
+    $('write').textContent = t(this.completed ? 'Rewrite transcript' : 'Write the transcript');
     $('exports').hidden = phase !== 'done' || !this.words.length;
     $('progress').hidden = !busy;
     $('search').hidden = phase === 'idle' || !this.words.length;
     $('text').hidden = !busy && !this.words.length;
     $('error').textContent = error;
     $('error').hidden = !error;
-    $('note').textContent = current ? [label, tip].filter(Boolean).join(' · ')
-      : phase === 'done' && !this.words.length ? 'No words found. Try selecting the spoken language.'
-      : `On this device · Up to ${size} MB on first use${extra}`;
+    $('note').textContent = current ? [label, t(tip)].filter(Boolean).join(' · ')
+      : phase === 'done' && !this.words.length ? t('No words found. Try selecting the spoken language.')
+      : t(`On this device · Up to ${size} MB on first use`) + extra;
     $('note').hidden = busy;
   }
 
@@ -401,8 +421,8 @@ export class Transcript {
 
   _progress(stage, part, meta) {
     const percent = Math.round(part * 100);
-    $('stage').textContent = stage;
-    $('meta').textContent = meta;
+    $('stage').textContent = t(stage);
+    $('meta').textContent = t(meta);
     $('bar').firstChild.style.width = `${percent}%`;
     $('bar').setAttribute('aria-valuenow', String(percent));
     $('search').hidden = !this.words.length;
@@ -492,7 +512,7 @@ export class Transcript {
   _renderMatch() {
     const { matches, match } = this;
     this._mark(matches.slice(match, match + 1), 'is-current', true);
-    $('count').textContent = !searchable($('query').value) ? '' : matches.length ? `${match + 1} of ${matches.length}` : 'No matches';
+    $('count').textContent = !searchable($('query').value) ? '' : matches.length ? t(`${match + 1} of ${matches.length}`) : t('No matches');
     $('previous').disabled = $('next').disabled = !matches.length;
   }
 

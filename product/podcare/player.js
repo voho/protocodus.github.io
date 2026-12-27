@@ -40,16 +40,16 @@ export class StudioPlayer {
   }
 
   /**
-   * audio: Float32Array or Int16Array. label and detail say what it is, ink is its color as
-   * [r, g, b]. matchTo: with "same volume" on, the key of the sound this
-   * one should be as loud as. levelOf: whose gain to borrow, for the "removed" sounds.
+   * audio: Float32Array or Int16Array. label and detail say what it is, inks are its colors
+   * for quiet and for loud sound, each [r, g, b]. matchTo: with "same volume" on, the key of the sound this
+   * one should be as loud as. levelOf: whose gain to borrow, for the sounds of a difference.
    * loops: starts over at the end even when Loop is off.
    */
-  add(key, { audio, sr, label, detail = '', ink, group = key, timeline = 'raw', matchTo = null, levelOf = key, loops = false, meter }) {
+  add(key, { audio, sr, label, detail = '', inks, group = key, timeline = 'raw', matchTo = null, levelOf = key, loops = false, meter }) {
     const wasActive = this.active === key;
     const at = this.time();
     this.buffers.delete(key);
-    this.sources.set(key, { audio, sr, label, detail, ink, group, timeline, matchTo, levelOf, loops, duration: audio.length / sr,
+    this.sources.set(key, { audio, sr, label, detail, inks, group, timeline, matchTo, levelOf, loops, duration: audio.length / sr,
       level: meter && levelOfMeter(meter) });
     if (wasActive) {
       this.position = Math.min(at, this.duration());
@@ -130,6 +130,38 @@ export class StudioPlayer {
       raw += cut.shift;
     }
     return raw - lead;
+  }
+
+  /** Seconds on the clock that Before and After share: the recording's, behind any intro.
+   * On it a pause that was cut is still there, so the same word is at the same place in both. */
+  toShared(key, t) {
+    const { group, timeline } = this.sources.get(key);
+    const { introS, leadS = 0 } = this.map;
+    if (group !== 'episode' || (timeline === 'final' && t < introS)) return t;
+    return this._toRaw(t, timeline) + leadS + introS;
+  }
+
+  fromShared(key, s) {
+    const { group, timeline, duration } = this.sources.get(key);
+    const { introS, leadS = 0 } = this.map;
+    const own = group !== 'episode' || (timeline === 'final' && s < introS);
+    return Math.max(0, Math.min(duration, own ? s : this._fromRaw(s - leadS - introS, timeline)));
+  }
+
+  /** The stretches of a sound between its cuts, and where each starts on the shared clock. */
+  pieces(key) {
+    const { timeline, duration } = this.sources.get(key);
+    if (timeline !== 'final') return [{ from: 0, to: duration, at: this.toShared(key, 0) }];
+    const pieces = [];
+    let from = 0;
+    let shift = 0;
+    for (const cut of this.map.cuts) {
+      const to = cut.start - shift + this.map.introS;
+      pieces.push({ from, to, at: from + shift });
+      from = to;
+      shift += cut.shift;
+    }
+    return [...pieces, { from, to: duration, at: from + shift }];
   }
 
   toggle(key = this.active) {

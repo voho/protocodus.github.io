@@ -1,0 +1,85 @@
+// The page in English, Czech and Slovak. The English text is the key, so the code and the HTML
+// stay readable and a text without a translation shows in English.
+import cs from './lang/cs.js';
+import sk from './lang/sk.js';
+
+const DICTIONARIES = { en: {}, cs, sk };
+const KEY = 'podcare_language_v1';
+const NUMBER = /\d+(?:[.:,]\d+)*/g;
+
+export let language = 'en';
+let dictionary = DICTIONARIES.en;
+
+/**
+ * Translates a text. `#` in a dictionary stands for the numbers of the text, in the same order,
+ * and `{name}` is filled in from `names`, which are never translated.
+ */
+export function t(text, names) {
+  let out = dictionary[text];
+  if (out === undefined) {
+    const numbers = text.match(NUMBER) || [];
+    out = dictionary[text.replace(NUMBER, '#')]?.replace(/#/g, () => localNumber(numbers.shift())) ?? text;
+  }
+  return names ? out.replace(/\{(\w+)\}/g, (_, name) => names[name]) : out;
+}
+
+export function localNumber(text) {
+  return language === 'en' ? text : text.replace('.', ',');
+}
+
+/** The texts of the HTML, found before app.js changes any of them. */
+function findTexts() {
+  const found = [];
+  const add = (text, show) => {
+    const key = text.replace(/\s+/g, ' ').trim();
+    if (key in cs) found.push(() => show(text.match(/^\s*/)[0] + t(key) + text.match(/\s*$/)[0]));
+  };
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    add(node.data, (text) => { node.data = text; });
+  }
+  for (const name of ['aria-label', 'title', 'placeholder']) {
+    for (const node of document.body.querySelectorAll(`[${name}]`)) {
+      add(node.getAttribute(name), (text) => node.setAttribute(name, text));
+    }
+  }
+  add(document.title, (text) => { document.title = text; });
+  return found;
+}
+let texts = [];
+
+function use(next) {
+  language = next;
+  dictionary = DICTIONARIES[next];
+  document.documentElement.lang = next;
+  for (const show of texts) show();
+  for (const button of document.querySelectorAll('.languages button')) {
+    button.setAttribute('aria-pressed', String(button.lang === next));
+  }
+}
+
+function savedLanguage() {
+  try { return localStorage.getItem(KEY); }
+  catch { return null; }
+}
+
+/** The language someone picked here or, failing that, Czech or Slovak if the browser prefers it. */
+export function preferredLanguage() {
+  const picked = savedLanguage();
+  if (picked in DICTIONARIES) return picked;
+  const first = navigator.language.slice(0, 2);
+  return first === 'cs' || first === 'sk' ? first : null;
+}
+
+export function setLanguage(next) {
+  try { localStorage.setItem(KEY, next); }
+  catch { /* It still applies until the page closes. */ }
+  use(next);
+}
+
+/** Has to run before anything else changes the page. */
+export function startLanguage() {
+  texts = findTexts();
+  use(preferredLanguage() || 'en');
+}

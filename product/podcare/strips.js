@@ -2,6 +2,7 @@
 // position and takes you anywhere you click.
 import { analyse, drawPrint, waveform } from './print.js';
 import { formatTime } from './player.js';
+import { t } from './i18n.js';
 
 const PLAY = '<svg viewBox="0 0 16 16" aria-hidden="true"><path class="i-play" d="M4 2.2v11.6L13.6 8z"/><path class="i-pause" d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z"/></svg>';
 
@@ -36,14 +37,20 @@ export class Strips {
 
   /**
    * Fills `host` with a strip. `span` is how many seconds the full width stands for, so that
-   * strips under each other line up; leave it out to fill the width.
+   * strips under each other line up; leave it out to fill the width. `shared` strips stand on the
+   * clock that Before and After share, and show one playhead between them. `actions` makes the
+   * buttons at its end.
    */
-  mount(host, { key, label, number, note = '', ink, span, actions = [], prepare }) {
+  mount(host, options) {
+    const { key, number, note = '', inks, span, shared, actions, prepare } = options;
+    const label = t(options.label);
     this.unmount(key);
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'strip-play';
     button.innerHTML = PLAY;
+    const kind = key.replace(/^track-.*/, 'track');
+    button.dataset.analyticsCta = `play-${kind}`;
     button.addEventListener('click', () => this._go(strip));
 
     const text = document.createElement('div');
@@ -60,14 +67,15 @@ export class Strips {
     name.append(label);
     const sub = document.createElement('span');
     sub.className = 'strip-note';
-    sub.textContent = note;
+    sub.textContent = t(note);
     text.append(name, sub);
 
     const paper = document.createElement('div');
     paper.className = 'strip-paper';
     paper.tabIndex = 0;
+    paper.dataset.analyticsCta = `position-${kind}`;
     paper.setAttribute('role', 'slider');
-    paper.setAttribute('aria-label', `Position in ${label}`);
+    paper.setAttribute('aria-label', t('Position in {name}', { name: label }));
     paper.setAttribute('aria-valuemin', '0');
     paper.setAttribute('aria-valuemax', '0');
     paper.setAttribute('aria-valuenow', '0');
@@ -79,15 +87,18 @@ export class Strips {
 
     const tail = document.createElement('div');
     tail.className = 'strip-actions';
-    tail.append(...actions);
+    tail.append(...actions?.() || []);
 
     host.classList.add('strip');
     host.dataset.key = key;
     host.replaceChildren(button, text, paper, tail);
-    const strip = { key, label, ink, span, host, button, paper, canvas, head, prepare, print: null };
+    const strip = { options, key, label, inks, span, shared, host, button, paper, canvas, head, prepare, print: null };
     this.strips.set(key, strip);
 
-    const timeAt = (x) => Math.min(x * this._span(strip), this.player.duration(key));
+    const timeAt = (x) => {
+      const t = x * this._span(strip);
+      return shared ? this.player.fromShared(key, t) : Math.min(t, this.player.duration(key));
+    };
     scrub(
       paper,
       (x) => this._go(strip, () => timeAt(x)),
@@ -106,6 +117,14 @@ export class Strips {
     this.resize.observe(canvas);
     if (this.player.has(key)) this.refresh(key);
     this.sync();
+  }
+
+  /** Builds every strip again, in the language that was just chosen. */
+  relabel() {
+    for (const { host, options, print } of [...this.strips.values()]) {
+      this.mount(host, options);
+      this.setPrint(options.key, print);
+    }
   }
 
   unmount(key) {
@@ -140,13 +159,18 @@ export class Strips {
   }
 
   setNote(key, note) {
-    this.strips.get(key).host.querySelector('.strip-note').textContent = note;
+    this.strips.get(key).host.querySelector('.strip-note').textContent = t(note);
   }
 
   /** Uses a print that was made earlier, for sounds that are not loaded yet. */
   setPrint(key, print) {
     this.strips.get(key).print = print;
     this._draw(this.strips.get(key));
+  }
+
+  /** Plays or pauses a sound, and loads it first if it has to be. */
+  go(key) {
+    this._go(this.strips.get(key));
   }
 
   async _go(strip, time) {
@@ -177,14 +201,18 @@ export class Strips {
   _draw(strip) {
     if (!strip?.print) return;
     const duration = this.player.duration(strip.key);
-    drawPrint(strip.canvas, strip.print, strip.ink, duration ? Math.min(1, duration / this._span(strip)) : 1);
+    if (!duration) return drawPrint(strip.canvas, strip.print, strip.inks);
+    const span = this._span(strip);
+    const pieces = strip.shared && this.player.pieces(strip.key)
+      .map(({ from, to, at }) => ({ from: from / span, to: to / span, at: at / span }));
+    drawPrint(strip.canvas, strip.print, strip.inks, Math.min(1, duration / span), pieces || undefined);
   }
 
   redraw() {
     for (const strip of this.strips.values()) this._draw(strip);
   }
 
-  /** A “removed” sound has no strip of its own: it belongs to the step that took it out. */
+  /** The sound of a difference has no strip of its own: it belongs to the step that made it. */
   _holdsActive(strip) {
     const source = this.player.sources.get(this.player.active);
     return source?.levelOf === strip.key;
@@ -197,7 +225,7 @@ export class Strips {
       const playing = this.player.active === strip.key && this.player.playing;
       strip.host.classList.toggle('is-active', active);
       strip.host.classList.toggle('is-playing', playing);
-      strip.button.setAttribute('aria-label', `${playing ? 'Pause' : 'Play'} ${strip.label}`);
+      strip.button.setAttribute('aria-label', t(playing ? 'Pause {name}' : 'Play {name}', { name: strip.label }));
       strip.paper.setAttribute('aria-valuemax', String(Math.round(this.player.duration(strip.key))));
       if (!active) {
         strip.paper.setAttribute('aria-valuenow', '0');
@@ -207,14 +235,21 @@ export class Strips {
     this.moveHeads();
   }
 
-  /** Only the active strip has a playhead, so that there is one answer to where the sound is. */
+  /** Only the active strip has a playhead, so that there is one answer to where the sound is.
+   * It runs through both strips of a pair. */
   moveHeads() {
+    const { active } = this.player;
+    const inPair = this.strips.get(active)?.shared;
     for (const strip of this.strips.values()) {
       const span = this._span(strip);
-      strip.head.hidden = !this._holdsActive(strip) || !span;
+      const holds = this._holdsActive(strip);
+      const follows = inPair && strip.shared && this.player.timeOn(strip.key) !== null;
+      strip.head.hidden = !(holds || follows) || !span;
       if (strip.head.hidden) continue;
       const t = this.player.time();
-      strip.head.style.left = `${Math.min(100, (t / span) * 100)}%`;
+      const at = strip.shared ? this.player.toShared(active, t) : t;
+      strip.head.style.left = `${Math.min(100, (at / span) * 100)}%`;
+      if (!holds) continue;
       strip.paper.setAttribute('aria-valuemax', String(Math.round(this.player.duration())));
       strip.paper.setAttribute('aria-valuenow', String(Math.round(t)));
       strip.paper.setAttribute('aria-valuetext', formatTime(t));
