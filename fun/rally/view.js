@@ -48,6 +48,11 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     carId;
   let contextVersion = 0;
   const inFlight = [];
+  // Where the browser can time the graphics card, spare capacity shows before a
+  // better picture is tried.
+  let timer = null,
+    timing = null,
+    gpuTime = 0;
   function discardContextAllocations() {
     // After a loss Three builds a new WebGL cache. Detach the old cache's
     // dispose listeners while its handles are already invalid, keeping the
@@ -55,6 +60,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     contextVersion++;
     inFlight.length = 0;
     timer = timing = null;
+    gpuTime = 0;
     post?.invalidate();
     const geometries = new Set();
     const materials = new Set();
@@ -217,6 +223,8 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
   let worldWarm = false, sectorsWarm = false;
   async function configure(nextRoute, nextCar, { signal, onProgress, condition: nextCondition = condition, ghostCar: nextGhost = ghostCar } = {}) {
     signal?.throwIfAborted();
+    // A restored context has lost its extensions.
+    timer = gl.getExtension('EXT_disjoint_timer_query_webgl2');
     if (nextCondition !== condition) {
       onProgress?.(0.56, 'Changing the weather');
       await world.setCondition(nextCondition, signal);
@@ -355,11 +363,6 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     }
   }
 
-  // Where the browser can time the graphics card, spare capacity shows before a
-  // better picture is tried.
-  let timer = gl.getExtension('EXT_disjoint_timer_query_webgl2'),
-    timing = null,
-    gpuTime = 0;
   function readTiming() {
     if (!timing || !gl.getQueryParameter(timing, gl.QUERY_RESULT_AVAILABLE)) return;
     const seconds = gl.getQueryParameter(timing, gl.QUERY_RESULT) / 1e9;
