@@ -2074,7 +2074,7 @@ kbd {
 }
 @media (max-width: 1100px) {
   .key-hints {
-    bottom: 146px;
+    bottom: 128px;
   }
 }
 @media (pointer: coarse), (max-width: 720px) {
@@ -2269,6 +2269,7 @@ kbd {
   background: var(--warm);
 }
 .gauge {
+  flex-shrink: 0;
   min-width: 196px;
   padding: 10px 13px 11px;
 }
@@ -2282,7 +2283,12 @@ kbd {
   gap: 12px;
 }
 .speed-readout {
+  align-items: last baseline;
   gap: 4px;
+}
+/* Wide enough for "Autopilot", so the panel keeps its size in every mode. */
+.speed-side {
+  min-width: 46px;
 }
 .speed-readout b {
   font: var(--headline);
@@ -2754,7 +2760,7 @@ kbd {
     }
 }
 @media (pointer: coarse) {
-  /* A thumb cannot hit one small line, so the whole panel answers. */
+  /* A thumb cannot hit a small label, so the whole panel answers. */
   .gauge {
       position: relative;
     }
@@ -3015,16 +3021,16 @@ kbd {
 
 .boost-row[hidden] { display: none; }
 .guide-switch {
-  width: 100%;
+  display: block;
   padding: 0;
-  text-align: right;
+  text-align: left;
   pointer-events: auto;
 }
-.boost-row > #guide-name {
-  display: block;
-  color: #e1e5d9;
+.speed-readout #guide-name {
+  font-size: 10px;
+  color: #8fd0dd;
 }
-[data-guide='autopilot'] #guide-name { color: #ff9e70; }
+[data-guide='autopilot'] .speed-readout #guide-name { color: #ff9e70; }
 .boost-row.damage > span { color: #ffb09a; }
 .boost-row.damage i { background: linear-gradient(90deg, #ffb35c, #ff4d34); transform-origin: left; }
 .car-report {
