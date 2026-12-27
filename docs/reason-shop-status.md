@@ -12,6 +12,7 @@ Checked the public listings (`node scripts/catalog-live-check.mjs`). The same tw
 - Version histories: every product with a page has a newer build on Rack main since 24 December, and each has a new entry. YouKnow, Maremba and Keyra are now built past their Shop release (1.5.4f1, 1.10.1f1, 4.3.0f1).
 - Panels: development panels replaced from `dist/`, and added for Keyra, Maremba, Respira, Recut, Reelism and Remit, whose new panels differ from the Shop's. Captions name the version the panel prints, which can trail the build. Basstra and Electry have new covers.
 - Preset demos: Acustra (engine 1.9.115), Maremba (1.10.0), Keyra (4.3.0) and Oregana (0.16.0) re-encoded from `dsp-product-lib`. Maremba's Handpan Fingertip Ring replaces Hard Acrylic Virtuoso, as in the product library.
+- New page: Reika 1.0.0f1 (in development, no Shop listing), added at the owner's request with panels and cover from `dist/` and eleven demos from `dsp-product-lib`.
 
 ## Public check — 24 December 2026
 
