@@ -65,7 +65,6 @@ const STAGE_KEY = Object.fromEntries(
 const STAGES = new Map(STAGE_CATALOG.map((stage) => [stage.id, stage]));
 
 const $ = (id) => document.getElementById(id);
-const exportActions = $('export-actions'); // leaves the page with the row of After
 
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
@@ -1169,6 +1168,9 @@ function renderLedger(job) {
   $('ledger').hidden = false;
   job.long = Math.max(...state.tracks.map((t) => t.audio.length / t.sr)) > PREVIEW_S;
   renderLedgerNote(job);
+  // Out of the old After, because an export that is still running enables it again.
+  $('ledger').append($('export-actions'));
+  $('export-actions').hidden = true;
   $('ledger-list').replaceChildren(...['original', ...job.stages].map((id, i) => el(
     'li',
     { className: `strip is-pending${id === 'original' || id === 'master' ? ' is-whole' : ''}`, dataset: { stage: id } },
@@ -1262,8 +1264,8 @@ function showResult(msg, job) {
   strips.mount(ledgerRow('original'), { key: 'original', label: 'Before', note: formatTime(inputDurationS), inks: BEFORE, span, shared: true, actions: loudnessMatch });
   const after = ledgerRow('master');
   after.classList.remove('is-pending', 'is-running');
-  exportActions.hidden = false;
-  strips.mount(after, { key: 'final', label: 'After', note: formatTime(outputDurationS), inks: AFTER, span, shared: true, actions: () => [exportActions] });
+  $('export-actions').hidden = false;
+  strips.mount(after, { key: 'final', label: 'After', note: formatTime(outputDurationS), inks: AFTER, span, shared: true, actions: () => [$('export-actions')] });
 
   job.percent = 100;
   renderProgress(job);

@@ -621,11 +621,14 @@ try {
   check(Math.abs(sizes.mp3_320 / sizes.mp3_160 - 2) < 0.1, 'MP3 at 320 kbps is twice the size of 160');
 
   current = 'changed settings';
+  await page.locator('#export-format').selectOption('mp3_320');
+  await page.locator('#download-audio').click(); // still running when the next cleanup starts
   await page.locator('#step-tab-2').click();
   check(await page.locator('#step-tab-3').isDisabled(), 'going back to Settings drops the cleanup');
   check(await page.locator('#live-after').isVisible() && await page.locator('#download-audio').isHidden(), 'Settings shows only a preview, which is not to be downloaded');
   await page.locator('[name="engine"][value="spectral"]').check();
   await cleanUp(page); // still offline
+  check(await page.locator('#download-audio').isEnabled() && await page.locator('#export-format').isEnabled(), 'leaving during an export does not block the next one');
   check(await page.locator('#transcript-text').isHidden(), 'a new cleanup drops the old transcript');
   await writeTranscript(page);
   await page.locator('#wizard-start-over').click();
