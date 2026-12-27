@@ -392,38 +392,38 @@
   "verified_on": "2026-11-28"
  },
  "development_panels": {
-  "reviewed": "2026-11-18",
-  "build_version": "1.6.5f3",
+  "reviewed": "2026-12-27",
+  "build_version": "1.10.1f1",
+  "version_on_panel": "1.10.0f1",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "8e7b3240af2dc5068fc55f0f239db772c72ce06e",
-  "note": "The 1.6.5f3 panels in dist/ on Rack main (8e7b3240), converted to WebP quality 92 at full size with Pillow (libwebp 1.3.2, method 6), as cwebp is not installed in this session. The front is byte-identical to the image already shown and kept.",
+  "source_commit": "d7785af4781d695e17a4d3ccc3843a1286e535c9",
+  "note": "The panels in dist/ on Rack origin/main (d7785af47), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
   "assets": [
    {
     "file": "maremba-rack-front.webp",
-    "sha256": "7337c517221b7fea0a3e66a7a992f2694a5a7597789916fb23ec4b8eba9963ee",
+    "sha256": "b6a5e2b157509716f2b99d59c27eb83a40d6ee39921faf73fc3561d7126dec9e",
     "source": "dist/Maremba_Front.png",
-    "source_sha256": "387105dc465370c64125ae85abf2a6dea2e7c9b1f8dd8154a0999fd64d9fcb8a",
+    "source_sha256": "e198c7cb101738fa656768e27c41ddbf0e1f7d132ae45d78edfd65320bb67765",
     "pixels": [
-     1600,
-     1171
+     1457,
+     1200
     ]
    },
    {
     "file": "maremba-rack-rear.webp",
-    "sha256": "916df8e1252b6a239738305131e6aca99fdf8f064021bf6ff38ab52d2d341e97",
+    "sha256": "576227736283e0ace00d624bae0c1fbc9f48e01fbe0d91f2c201080349e4930f",
     "source": "dist/Maremba_Back.png",
-    "source_sha256": "33532d2d5fc7b7c860629b5e5dfb729b62991ee78786f28fcc1c7536ce30c139",
+    "source_sha256": "372c6e53b9cbfaf8a5cfb154e3808007a5af863d4bec056732ef5c99581a3bb4",
     "pixels": [
-     1600,
-     1171
+     1457,
+     1200
     ]
    }
   ],
   "earlier": {
-   "build_version": "1.6.5f1",
-   "version_on_panel": "1.6.5d1",
-   "source_commit": "a78ae2873994f6e90902647c4d234bbf27070896"
+   "build_version": "1.6.5f3",
+   "source_commit": "8e7b3240af2dc5068fc55f0f239db772c72ce06e"
   }
  },
  "earlier_public_release": {
@@ -435,85 +435,91 @@
  },
  "preset_demos": {
   "added_on": "2026-12-22",
-  "engine_version": "1.7.1",
+  "refreshed_on": "2026-12-27",
+  "engine_version": "1.10.0",
   "shop_version": "1.6.5",
-  "source_repository": "protocodus/virtual-instrument-maremba",
-  "source_commit": "d08d3c0ad2882f0c3530d5d9428f0d86d1069b2e",
-  "note": "The README demos the canonical repository commits from Docs/audio/midi through its demo renderer (48 kHz 24-bit WAV), encoded to 256 kb/s MP3 with ffmpeg libmp3lame and no level change.",
+  "source_repository": "protocodus/dsp-product-lib",
+  "source_commit": "c1f331348086614203443f6f6306766e361caa7d",
+  "note": "The README demos the product library commits, rendered from Docs/audio/midi by its demo renderer (48 kHz 24-bit WAV), encoded to 256 kb/s MP3 with ffmpeg libmp3lame and no level change.",
   "assets": [
    {
     "number": 1,
     "preset": "Ambient Cathedral Bloom",
     "file": "product/maremba/audio/01-ambient-cathedral-bloom.mp3",
     "length_s": 12.0,
-    "sha256": "778cdee51f8012075a238600f41d1c58b41eae786a80d47d9191f6332d7208b7",
-    "source": "protocodus/virtual-instrument-maremba@d08d3c0ad288:Docs/audio/01-ambient-cathedral-bloom.wav",
-    "source_sha256": "83bfce2231ff8c3d75c9da8eb2a1fe05ac8637251f3e80b40b26e4d88db7dc7f"
+    "sha256": "7c608904c729875005f767932b1dee3d741ff0c5343227abbabcd2ebf8dfb395",
+    "source": "protocodus/dsp-product-lib@c1f331348086:Products/Maremba/Docs/audio/01-ambient-cathedral-bloom.wav",
+    "source_sha256": "46d669ce34c4595692ab910cb91104fb0b1cd9596cbbb58b4fc6e23239583cdf"
    },
    {
     "number": 2,
     "preset": "Concert Grand Rosewood",
     "file": "product/maremba/audio/02-concert-grand-rosewood.mp3",
     "length_s": 12.0,
-    "sha256": "aeb3d349f08b4608dc3fb443f5b477d5e4755fad95a3d809eceefa91976ab04b",
-    "source": "protocodus/virtual-instrument-maremba@d08d3c0ad288:Docs/audio/02-concert-grand-rosewood.wav",
-    "source_sha256": "4c6e67216be8d1a13c0bff3db63f08bc5287bea501a88a7939c72c64b2db0505"
-   },
-   {
-    "number": 4,
-    "preset": "Hard Acrylic Virtuoso",
-    "file": "product/maremba/audio/04-hard-acrylic-virtuoso.mp3",
-    "length_s": 11.5,
-    "sha256": "c4fde5b9c4834a9139b65d34d592fb829c98e4c7a7276a2cdadba766c157ed71",
-    "source": "protocodus/virtual-instrument-maremba@d08d3c0ad288:Docs/audio/04-hard-acrylic-virtuoso.wav",
-    "source_sha256": "2a3de95186673a0ecb85baaaa266e5a99be3c0ca4627bbae0ad5a11540f8a47d"
+    "sha256": "a51149b44bd3a471da827842a1d00b118f76a52c1bde7b1fffff6fe77c604225",
+    "source": "protocodus/dsp-product-lib@c1f331348086:Products/Maremba/Docs/audio/02-concert-grand-rosewood.wav",
+    "source_sha256": "3854fa2335d4c88e4065332cc9565cf64ebc63b16e9ac6a4babdd60c007bbac0"
    },
    {
     "number": 6,
     "preset": "Rosewood Roll Chorale",
     "file": "product/maremba/audio/06-rosewood-roll-chorale.mp3",
     "length_s": 11.4,
-    "sha256": "923e8e00e6c866e58643fda92e59206c534d41cbe38fa3d9982d6d7a51cadc14",
-    "source": "protocodus/virtual-instrument-maremba@d08d3c0ad288:Docs/audio/06-rosewood-roll-chorale.wav",
-    "source_sha256": "0d523ecc7e3d22f15688d266d392bf379088d564bc72bda69df65e683f3feac6"
+    "sha256": "91ae393241a044c6b3e5d9b8197f2907b804c4fa097837885fb215e28f535ee2",
+    "source": "protocodus/dsp-product-lib@c1f331348086:Products/Maremba/Docs/audio/06-rosewood-roll-chorale.wav",
+    "source_sha256": "dad6fb57178973da8149ed28749ea9e0d23d22c722a3f7d0001b75fcd7f9143b"
    },
    {
     "number": 9,
     "preset": "Guatemalan Charleo",
     "file": "product/maremba/audio/09-guatemalan-charleo.mp3",
     "length_s": 11.4,
-    "sha256": "aa4a781ec189375c49ac4fb497b009aa89950b77aabaf4a31ce5c0d0383c5c8c",
-    "source": "protocodus/virtual-instrument-maremba@d08d3c0ad288:Docs/audio/09-guatemalan-charleo.wav",
-    "source_sha256": "980bcc4d94c4b5458ea8bd1a534a4b3bc98df180557f1c0c4f9bf1091330236e"
+    "sha256": "c3aa2666629e04590dd8c6fbed32f2d7c7d6ddc8bd53777be93baba96f65f05c",
+    "source": "protocodus/dsp-product-lib@c1f331348086:Products/Maremba/Docs/audio/09-guatemalan-charleo.wav",
+    "source_sha256": "bd99dfda8f143c483dba9c630cc773d7a29b8abadc6c8ca6268963dd8191e704"
    },
    {
     "number": 12,
     "preset": "Birifor Gyil Buzz",
     "file": "product/maremba/audio/12-birifor-gyil-buzz.mp3",
     "length_s": 11.8,
-    "sha256": "1a7af3489b7430978afc4db19043b2e0a0a58d7dd8577afe5298d8e56e716369",
-    "source": "protocodus/virtual-instrument-maremba@d08d3c0ad288:Docs/audio/12-birifor-gyil-buzz.wav",
-    "source_sha256": "c36c7badab515d28abafb4830827be0cdecb0e4233cd66435a7240b1b3b4f4cd"
+    "sha256": "2a236bbf3e0a24f141a55a388565853a779c49a263b5f29bf549e8bd4ca1d92e",
+    "source": "protocodus/dsp-product-lib@c1f331348086:Products/Maremba/Docs/audio/12-birifor-gyil-buzz.wav",
+    "source_sha256": "f791252af678d1eb25321b70425856267b02c967e27fa5152858266866665f6a"
    },
    {
     "number": 13,
     "preset": "Chopi Timbila Ensemble",
     "file": "product/maremba/audio/13-chopi-timbila-ensemble.mp3",
     "length_s": 11.7,
-    "sha256": "21bcb57ec1ed1e0adde96c654488ed5440212f976f2261272b13d4621018316a",
-    "source": "protocodus/virtual-instrument-maremba@d08d3c0ad288:Docs/audio/13-chopi-timbila-ensemble.wav",
-    "source_sha256": "7ff90f85f754d215a93936f0b84252f7509765c01d5c03a1ef8d72ac5404794e"
+    "sha256": "b91409bcb11bfe1d25da297ea95364d97becec8e1c52e56b355e26e75643baab",
+    "source": "protocodus/dsp-product-lib@c1f331348086:Products/Maremba/Docs/audio/13-chopi-timbila-ensemble.wav",
+    "source_sha256": "8baefda29e88abc06c37394125e4034329f907b7400beb3e53d77f36b3ac08ff"
    },
    {
     "number": 19,
     "preset": "Kalimba Pick Sparkle",
     "file": "product/maremba/audio/19-kalimba-pick-sparkle.mp3",
     "length_s": 11.4,
-    "sha256": "f1077b8d4192b6b84a01790d5c7ad8dbe8f505e97cf0ea7dde195524ab5739ec",
-    "source": "protocodus/virtual-instrument-maremba@d08d3c0ad288:Docs/audio/19-kalimba-pick-sparkle.wav",
-    "source_sha256": "0ddc415c7afca84b1b260e1d5087c5d6b8f4247480a28513246580e6890bfe27"
+    "sha256": "36f3046982ca27dbbad6c3cf4fb5b1573ee33896aa7aaeca09beeb6c11f69ab8",
+    "source": "protocodus/dsp-product-lib@c1f331348086:Products/Maremba/Docs/audio/19-kalimba-pick-sparkle.wav",
+    "source_sha256": "5c015173558cd71a2e768915833db07355750c3f55c985052782ee06e3cbfc37"
+   },
+   {
+    "number": 21,
+    "preset": "Handpan Fingertip Ring",
+    "file": "product/maremba/audio/21-handpan-fingertip-ring.mp3",
+    "length_s": 12.0,
+    "sha256": "57ce9b5a57d14a44c4c516ab16fb1a152043069082dcff52039df09c61304d43",
+    "source": "protocodus/dsp-product-lib@c1f331348086:Products/Maremba/Docs/audio/21-handpan-fingertip-ring.wav",
+    "source_sha256": "602bbb3470c1e880b3831a4b447a5989def31e170110ec365e621de275ed2105"
    }
-  ]
+  ],
+  "earlier": {
+   "engine_version": "1.7.1",
+   "source_repository": "protocodus/virtual-instrument-maremba",
+   "source_commit": "d08d3c0ad2882f0c3530d5d9428f0d86d1069b2e"
+  }
  },
  "source_repository_note": "Names the repository and commit as they were before the instruments moved to protocodus/dsp-product-lib (Products/Maremba) on 2026-12-22; the move changed commit hashes."
 }

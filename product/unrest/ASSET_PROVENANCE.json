@@ -2,8 +2,8 @@
  "product": "Unrest",
  "availability": "in_development",
  "development_panels": {
-  "reviewed": "2026-12-24",
-  "build_version": "1.0.0f9",
+  "reviewed": "2026-12-27",
+  "build_version": "1.0.0f12",
   "version_on_panel": "1.0.0f9",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",

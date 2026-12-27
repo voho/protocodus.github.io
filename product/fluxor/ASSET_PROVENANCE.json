@@ -2,13 +2,13 @@
   "product": "Fluxor",
   "availability": "in_development",
   "development_panels": {
-    "reviewed": "2026-12-24",
-    "build_version": "1.5.3f1",
-    "version_on_panel": "1.5.3f1",
+    "reviewed": "2026-12-27",
+    "build_version": "1.5.3f2",
+    "version_on_panel": "1.5.3f2",
     "source_repository": "protocodus/reason-rack-extensions",
     "source_branch": "main",
-    "source_commit": "12772a52aec0b3208aeaac0474549cab89e08617",
-    "note": "The panels in dist/ on Rack origin/main (12772a52a), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
+    "source_commit": "d7785af4781d695e17a4d3ccc3843a1286e535c9",
+    "note": "The panels in dist/ on Rack origin/main (d7785af47), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
     "assets": [
       {
         "file": "fluxor-rack-front.webp",
@@ -22,9 +22,9 @@
       },
       {
         "file": "fluxor-rack-rear.webp",
-        "sha256": "6ea8389a9d63a2bfe70622105d761d29eeec562f62607a23f25f5275a7493880",
+        "sha256": "abf60df37baf66617e354a477513a99a7130c81bb34161466ee3ade10ffbc828",
         "source": "dist/Fluxor_Back.png",
-        "source_sha256": "e766f176e4d2c78ab608f3cbd5269c55a5babb184f690730e3c4bbc0b53b07d2",
+        "source_sha256": "784d84520c1058fc0e5bf4bb2897c9b700da7083944e9a12b67a8b2f8642257e",
         "pixels": [
           1508,
           690
@@ -32,9 +32,9 @@
       }
     ],
     "earlier": {
-      "build_version": "1.1.1f1",
-      "version_on_panel": "1.1.1f1",
-      "source_commit": "e8ea3201f6da31b9ab74d69240d49d13f12347d0"
+      "build_version": "1.5.3f1",
+      "version_on_panel": "1.5.3f1",
+      "source_commit": "12772a52aec0b3208aeaac0474549cab89e08617"
     }
   },
   "cover": {

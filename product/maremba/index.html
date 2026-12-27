@@ -141,7 +141,7 @@
               <a class="shop-badge shop-badge--compact" href="https://www.reasonstudios.com/shop/rack-extension/maremba/?utm_source=protocodus.cz&amp;utm_medium=website&amp;utm_campaign=rack_extensions&amp;utm_content=hero_shop" aria-label="Buy or try Maremba in the Reason Studios Shop" data-analytics-cta="hero_shop" data-analytics-action="open_shop"><img src="/assets/images/reason-studios-shop-white.svg" width="1000" height="303" alt="Available in the Reason Studios Shop" loading="lazy"></a>
               <a class="detail-link" href="https://www.reasonstudios.com/shop/rack-extension/maremba/?utm_source=protocodus.cz&amp;utm_medium=website&amp;utm_campaign=rack_extensions&amp;utm_content=hero_shop_try" data-analytics-cta="hero_shop_try" data-analytics-action="open_shop">Try it free <span aria-hidden="true">↗</span></a>
             </div>
-            <p class="availability-note">Reason Shop version 1.6.5 (device 1.6.5f4). The latest build on Rack main is 1.6.12f1; 1.7.1f1, which adds a steel handpan, is in source. <a href="#versions" class="text-link" data-analytics-cta="hero_versions" data-analytics-action="view_versions">Version history</a>.</p>
+            <p class="availability-note">Reason Shop version 1.6.5 (device 1.6.5f4). The latest build on Rack main is 1.10.1f1, which adds a steel handpan and a painted wood panel. It is not in the Shop yet. <a href="#versions" class="text-link" data-analytics-cta="hero_versions" data-analytics-action="view_versions">Version history</a>.</p>
           </div>
         </div>
         <figure class="shot hero-shot">
@@ -183,7 +183,7 @@
         <div class="head">
           <span class="tag">Preset demos</span>
           <h2 class="title" id="presets-title">Hear eight factory presets.</h2>
-          <p class="lede">Each preset plays a short phrase exactly as a freshly loaded Maremba plays it, with nothing added afterwards. Rendered with the Maremba 1.7.1 engine, newer than Shop release 1.6.5, so the sound can differ slightly.</p>
+          <p class="lede">Each preset plays a short phrase exactly as a freshly loaded Maremba plays it, with nothing added afterwards. Rendered with the Maremba 1.10.0 engine, newer than Shop release 1.6.5, so the sound can differ slightly. The Handpan is not in the Shop release.</p>
         </div>
         <ol class="preset-list">
           <li>
@@ -193,10 +193,6 @@
           <li>
             <h3>Concert Grand Rosewood <span>12 s</span></h3>
             <audio controls preload="none" data-media-id="maremba-preset-02" aria-label="Maremba Concert Grand Rosewood preset demo" src="audio/02-concert-grand-rosewood.mp3"></audio>
-          </li>
-          <li>
-            <h3>Hard Acrylic Virtuoso <span>12 s</span></h3>
-            <audio controls preload="none" data-media-id="maremba-preset-04" aria-label="Maremba Hard Acrylic Virtuoso preset demo" src="audio/04-hard-acrylic-virtuoso.mp3"></audio>
           </li>
           <li>
             <h3>Rosewood Roll Chorale <span>11 s</span></h3>
@@ -217,6 +213,10 @@
           <li>
             <h3>Kalimba Pick Sparkle <span>11 s</span></h3>
             <audio controls preload="none" data-media-id="maremba-preset-19" aria-label="Maremba Kalimba Pick Sparkle preset demo" src="audio/19-kalimba-pick-sparkle.mp3"></audio>
+          </li>
+          <li>
+            <h3>Handpan Fingertip Ring <span>12 s</span></h3>
+            <audio controls preload="none" data-media-id="maremba-preset-21" aria-label="Maremba Handpan Fingertip Ring preset demo" src="audio/21-handpan-fingertip-ring.mp3"></audio>
           </li>
         </ol>
         <!-- shop-cta:start -->
@@ -308,9 +308,27 @@
         <div class="head">
           <span class="tag">Rack Extension version history</span>
           <h2 class="title">Maremba release history.</h2>
-          <p class="lede">Version 1.6.5 is live in the Reason Shop. Candidate 1.6.12f1 (11 December 2026) is the latest build on Rack main; 1.7.1f1, with the Handpan model, is in source.</p>
+          <p class="lede">Version 1.6.5 is live in the Reason Shop. The latest build on Rack main is 1.10.1f1 (26 December 2026), with the Handpan model. Its new 9U panel is shown below as 1.10.0f1. It is not in the Shop yet.</p>
+        </div>
+        <div class="dev-panels">
+          <figure class="shot">
+            <a class="screenshot-link" href="maremba-rack-front.webp?v=b6a5e2b15750" aria-label="View the Maremba 1.10.0f1 development front panel at full size" data-analytics-cta="dev_front_panel" data-analytics-action="view_screenshot">
+              <img src="maremba-rack-front.webp?v=b6a5e2b15750" width="1457" height="1200" loading="lazy" decoding="async" alt="Maremba 1.10.0f1 development build, 9U painted wood front panel">
+              <span class="shot-caption">Front panel · 1.10.0f1 development build <span>View full size <span aria-hidden="true">↗</span></span></span>
+            </a>
+          </figure>
+          <figure class="shot">
+            <a class="screenshot-link" href="maremba-rack-rear.webp?v=576227736283" aria-label="View the Maremba 1.10.0f1 development rear panel at full size" data-analytics-cta="dev_rear_panel" data-analytics-action="view_screenshot">
+              <img src="maremba-rack-rear.webp?v=576227736283" width="1457" height="1200" loading="lazy" decoding="async" alt="Maremba 1.10.0f1 development build, painted wood rear panel">
+              <span class="shot-caption">Rear panel · 1.10.0f1 development build <span>View full size <span aria-hidden="true">↗</span></span></span>
+            </a>
+          </figure>
         </div>
         <div class="version-history">
+          <article data-development-version="1.8.1f1 – 1.10.1f1">
+            <h3>1.8.1f1 – 1.10.1f1 <span>Release candidates · 24–26 December 2026 · 1.10.1f1 built</span></h3>
+            <p>The first builds with the Handpan. Every knob now works on every instrument, the mod wheel palm mutes the Handpan and the sustain pedal holds notes. Handpan and Kalimba are better in tune and more even. The panel is new, in painted wood, and knobs and cables no longer click. Saved songs may sound slightly different.</p>
+          </article>
           <article data-development-version="1.6.16f1 – 1.7.1f1">
             <h3>1.6.16f1 – 1.7.1f1 <span>Development updates · 20–22 December 2026 · source only</span></h3>
             <p>Handpan joins as the fifth model: each key plays a steel tone field, struck with Pad, Tip, Nail, Thumb or Tap, with five patches of its own. Successive strokes land in different places on a field, and Sympathetic rings the other fields through the air inside the shell. The kalimba’s piezo now sits under the bridge. A new 9U panel puts each velocity trim below its main knob. Not built yet.</p>

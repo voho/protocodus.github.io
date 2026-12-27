@@ -62,13 +62,13 @@
   ]
  },
  "development_panels": {
-  "reviewed": "2026-12-24",
-  "build_version": "1.0.0f9",
-  "version_on_panel": "1.0.0f9",
+  "reviewed": "2026-12-27",
+  "build_version": "1.1.1f1",
+  "version_on_panel": "1.1.0f1",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "12772a52aec0b3208aeaac0474549cab89e08617",
-  "note": "The panels in dist/ on Rack origin/main (12772a52a), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
+  "source_commit": "d7785af4781d695e17a4d3ccc3843a1286e535c9",
+  "note": "The panels in dist/ on Rack origin/main (d7785af47), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
   "assets": [
    {
     "file": "reform-rack-front.webp",
@@ -82,9 +82,9 @@
    },
    {
     "file": "reform-rack-rear.webp",
-    "sha256": "0dd16a6d165f8134f3a988977dd7e7a079fc89981c322262012082c08ba0e038",
+    "sha256": "a9476788ee67a003be6e6b209c580a64d655c827515622f4b6d64054b89320c6",
     "source": "dist/Reform_Back.png",
-    "source_sha256": "2686e56bfbc6a17cc3aa0f5e1a78c7958805218efc5eabd7706b1e1964b5db35",
+    "source_sha256": "204fec1092dc861aa72e6c4da8ef190ed10ba8afc2a11d4f891e0c7f71dcab67",
     "pixels": [
      1508,
      552
@@ -92,9 +92,9 @@
    }
   ],
   "earlier": {
-   "build_version": "1.0.0f3",
-   "version_on_panel": "1.0.0f3",
-   "source_commit": "0675b16c910c7f5a556ddf25926da89c16d23825"
+   "build_version": "1.0.0f9",
+   "version_on_panel": "1.0.0f9",
+   "source_commit": "12772a52aec0b3208aeaac0474549cab89e08617"
   }
  },
  "cover": {

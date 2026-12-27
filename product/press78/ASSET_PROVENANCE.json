@@ -182,39 +182,39 @@
   "note": "Published gallery originals converted to WebP at their complete original dimensions. Social cover PNG copied byte for byte. Earlier candidate assets are retained for provenance."
  },
  "development_panels": {
-  "reviewed": "2026-12-24",
-  "build_version": "1.0.9f1",
-  "version_on_panel": "1.0.9f1",
+  "reviewed": "2026-12-27",
+  "build_version": "1.2.3f1",
+  "version_on_panel": "1.2.2f3",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "12772a52aec0b3208aeaac0474549cab89e08617",
-  "note": "The panels in dist/ on Rack origin/main (12772a52a), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
+  "source_commit": "d7785af4781d695e17a4d3ccc3843a1286e535c9",
+  "note": "The panels in dist/ on Rack origin/main (d7785af47), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
   "assets": [
    {
     "file": "press78-rack-front.webp",
-    "sha256": "1b3f12eae81d9142c1225beba850c7aac5b4507f9d2bdfce33bdacf2783c3d4e",
+    "sha256": "dcd76d36bf978d4e9535fe8c2f7294173cfe42a1f1d6b4bc2db0fde013f693ab",
     "source": "dist/Press78_Front.png",
-    "source_sha256": "337546f19d308a5d1272b98454afa36a60a34eaa0b0e786f27ed3f29e08cd6fc",
+    "source_sha256": "a2a6d973e661835f4b7fcb06a39133ec3171f2008445b6e060a21287c66766a9",
     "pixels": [
      754,
-     621
+     483
     ]
    },
    {
     "file": "press78-rack-rear.webp",
-    "sha256": "a209e56b74f0aac1742aaa633359fc8655d891209d9d544beb15d6af6d8769e8",
+    "sha256": "9d4d1c0f077a0b2e081da58a26d1e14b7e94a016916cf5f9ffa4455ccef28470",
     "source": "dist/Press78_Back.png",
-    "source_sha256": "f9eb6f750df8147f6e8928ba81a851e78c2ff960328b0942def35d1082e6c266",
+    "source_sha256": "a281c3b84d624d165afda188da9649a4af484b9d9a70cad017121fc2f5e25fee",
     "pixels": [
      754,
-     621
+     483
     ]
    }
   ],
   "earlier": {
-   "build_version": "1.0.8f3",
-   "version_on_panel": "1.0.8f3",
-   "source_commit": "515a5674b036a1cf2a874bec0bab8c37e927444e"
+   "build_version": "1.0.9f1",
+   "version_on_panel": "1.0.9f1",
+   "source_commit": "12772a52aec0b3208aeaac0474549cab89e08617"
   }
  },
  "source_repository_note": "Names the repository and commit as they were before the instruments moved to protocodus/dsp-product-lib (Products/Press78) on 2026-12-22; the move changed commit hashes."

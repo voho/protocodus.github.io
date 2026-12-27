@@ -2,19 +2,19 @@
  "product": "Oregana",
  "availability": "published",
  "development_panels": {
-  "reviewed": "2026-12-16",
-  "build_version": "0.15.11d1",
-  "version_on_panel": "0.15.11d1",
+  "reviewed": "2026-12-27",
+  "build_version": "1.0.0f2",
+  "version_on_panel": "1.0.0f2",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "0675b16c910c7f5a556ddf25926da89c16d23825",
-  "note": "The 0.15.11d1 panels in dist/ on Rack origin/main (0675b16c9), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
+  "source_commit": "d7785af4781d695e17a4d3ccc3843a1286e535c9",
+  "note": "The panels in dist/ on Rack origin/main (d7785af47), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
   "assets": [
    {
     "file": "oregana-rack-front.webp",
-    "sha256": "df3e22867e9c2d634ed20b75dbdd2d11529614472e7fbfa4cc5d03d933444bbf",
+    "sha256": "b3aa3dd80b85fb73859b1c26df27a9bf315aa3a53218faebbcaba1b532d63990",
     "source": "dist/Oregana_Front.png",
-    "source_sha256": "449b917834c970459b3dfa60ba39e60600d1d6004782bf03442bb78597272b99",
+    "source_sha256": "1c76b0c6a8271bedabae71cded7482d6dde570037d27f9edb7db847623ce840f",
     "pixels": [
      1508,
      1104
@@ -22,9 +22,9 @@
    },
    {
     "file": "oregana-rack-rear.webp",
-    "sha256": "5beede834e9728d32437cf6e72ad1ebb6a58271ca8919f4402adb154d777601d",
+    "sha256": "2c257d60b47a49713bd7db2e79faf1001261a1f192ea010b1d5b1af7622517eb",
     "source": "dist/Oregana_Back.png",
-    "source_sha256": "ca6befb3da436ba5705b2a6f6a97e5bc8468418ccc1ab5271e261a3e482189ac",
+    "source_sha256": "f6c502a098f4e545080589da8b78337062af0222392a093db8124b781ce225af",
     "pixels": [
      1508,
      1104
@@ -32,9 +32,9 @@
    }
   ],
   "earlier": {
-   "build_version": "0.14.0f1",
-   "version_on_panel": "0.14.0f1",
-   "source_commit": "615582935fa4d06540893ac7a9ab8abe24297f9f"
+   "build_version": "0.15.11d1",
+   "version_on_panel": "0.15.11d1",
+   "source_commit": "0675b16c910c7f5a556ddf25926da89c16d23825"
   }
  },
  "cover": {
@@ -185,85 +185,91 @@
  ],
  "preset_demos": {
   "added_on": "2026-12-22",
-  "engine_version": "0.15.11",
+  "refreshed_on": "2026-12-27",
+  "engine_version": "0.16.0",
   "shop_version": "0.14.0",
-  "source_repository": "protocodus/virtual-instrument-oregana",
-  "source_commit": "bdd88db7ceeccb54e1e2366985c357f015389232",
-  "note": "The README demos the canonical repository commits from Docs/audio/midi through its demo renderer (48 kHz 24-bit WAV), encoded to 256 kb/s MP3 with ffmpeg libmp3lame and no level change.",
+  "source_repository": "protocodus/dsp-product-lib",
+  "source_commit": "a0b8bd13b5fefcc8d01d830563a27a0cc7c1fa07",
+  "note": "The README demos the product library commits, rendered from Docs/audio/midi by its demo renderer (48 kHz 24-bit WAV), encoded to 256 kb/s MP3 with ffmpeg libmp3lame and no level change.",
   "assets": [
    {
     "number": 1,
     "preset": "Principal 8",
     "file": "product/oregana/audio/01-principal-8.mp3",
     "length_s": 12.0,
-    "sha256": "c32a696e8a5620fa55c507e8e2900d7cae0e00b4a53318c950919e0ad26edc3f",
-    "source": "protocodus/virtual-instrument-oregana@bdd88db7ceec:Docs/audio/01-principal-8.wav",
-    "source_sha256": "9dc45d66c5615b821b4eb4de5b0c01d17c54033452734e0bfd0dbec0e5e8bf72"
+    "sha256": "be1f5230ac723a6c9434892d84f1dbe6fdcf775d75036ec749369dd25f5ab875",
+    "source": "protocodus/dsp-product-lib@a0b8bd13b5fe:Products/Oregana/Docs/audio/01-principal-8.wav",
+    "source_sha256": "3804fe5dd61bdf26ff225e3cd9bd9dd5b64bf62ab1a735a116ecd3bcd46cc422"
    },
    {
     "number": 2,
     "preset": "Gedackt 8",
     "file": "product/oregana/audio/02-gedackt-8.mp3",
     "length_s": 12.0,
-    "sha256": "f6af82480a5d57d7830b8c5b7aa19690ee6288226931cd2081b337490b5d99e7",
-    "source": "protocodus/virtual-instrument-oregana@bdd88db7ceec:Docs/audio/02-gedackt-8.wav",
-    "source_sha256": "ad1be98321351c2fd1650e4945513fb402748633699194525042ce8580582b9a"
+    "sha256": "79cf79b9a73ff2b75071d5c4e80ac619e4b3192d36b0880f57a1ef4dd4041265",
+    "source": "protocodus/dsp-product-lib@a0b8bd13b5fe:Products/Oregana/Docs/audio/02-gedackt-8.wav",
+    "source_sha256": "0ed39dec0ec7989a394a6acbdbc53874bbfafc89656a22f356312f90dfec4f76"
    },
    {
     "number": 5,
     "preset": "Voix celeste",
     "file": "product/oregana/audio/05-voix-celeste.mp3",
     "length_s": 12.0,
-    "sha256": "75306da00a5a509cb55021e5813f4457d8ed1321db394b3ab82ac07ed8145e0d",
-    "source": "protocodus/virtual-instrument-oregana@bdd88db7ceec:Docs/audio/05-voix-celeste.wav",
-    "source_sha256": "52287d51090f8ce3335d70c7b94b20e6cf67847183e5a82b0dcb987d86db8ecc"
+    "sha256": "c970cf2a17706e354785b7885ea535d04ae93804067f7cd3b32150d4d0dee0e7",
+    "source": "protocodus/dsp-product-lib@a0b8bd13b5fe:Products/Oregana/Docs/audio/05-voix-celeste.wav",
+    "source_sha256": "53fa9c9231a35132d50969864bad438c15ff89b3d7b93aa396b154485d1031c6"
    },
    {
     "number": 7,
     "preset": "Cornet",
     "file": "product/oregana/audio/07-cornet.mp3",
     "length_s": 12.0,
-    "sha256": "cd85421a31bd944014e63f8e9c35a394917945397a4eaefbef5b45fd52c5ca38",
-    "source": "protocodus/virtual-instrument-oregana@bdd88db7ceec:Docs/audio/07-cornet.wav",
-    "source_sha256": "8b226d029ebd3eea366a9141ed85042d45fb7f2bf1d6eb144adc45cba458e652"
+    "sha256": "4d405e845fbc8fe7a9e6fa11ffd0415371a952cc9222f4ecc3a4441f4dc656de",
+    "source": "protocodus/dsp-product-lib@a0b8bd13b5fe:Products/Oregana/Docs/audio/07-cornet.wav",
+    "source_sha256": "f8bcbda41fd1a6b9fc2a089048905f31be00a65c1099631f0b01376f71dcfc46"
    },
    {
     "number": 9,
     "preset": "Krummhorn",
     "file": "product/oregana/audio/09-krummhorn.mp3",
     "length_s": 12.0,
-    "sha256": "7de6ce19f4b3d3278888001c49f751891049a72dd2965a717e134f4a3a2d05e7",
-    "source": "protocodus/virtual-instrument-oregana@bdd88db7ceec:Docs/audio/09-krummhorn.wav",
-    "source_sha256": "9cf57bd33bd061c0bb9233ad7f7f3f25cee134a717bb231856d7e88ea76b8f00"
+    "sha256": "56ff8d6f66250e5cb1843d049660f6199538397b82a3ca45eede9b298354fdba",
+    "source": "protocodus/dsp-product-lib@a0b8bd13b5fe:Products/Oregana/Docs/audio/09-krummhorn.wav",
+    "source_sha256": "589030c94e830df74e034a869992f1dccc217091e05855bea33ccc57803df567"
    },
    {
     "number": 12,
     "preset": "Trompete",
     "file": "product/oregana/audio/12-trompete.mp3",
     "length_s": 12.0,
-    "sha256": "648f7af74ba98db3979b60caff03d70ba924b2633181023c5153eb88235ec6cf",
-    "source": "protocodus/virtual-instrument-oregana@bdd88db7ceec:Docs/audio/12-trompete.wav",
-    "source_sha256": "64fcac2f7921da5876ab87b334513d5b46d37b7b36feec51fc0e8ff0ed4b86a8"
+    "sha256": "a648c2feff57551ffe3616a8b1427bc98ef56c12590b64b530d99d96ce18aa34",
+    "source": "protocodus/dsp-product-lib@a0b8bd13b5fe:Products/Oregana/Docs/audio/12-trompete.wav",
+    "source_sha256": "0a9d06b7065a49b47417025c706e8c209d98b3e5b9d3bda50137a2fd21d3dfa8"
    },
    {
     "number": 14,
     "preset": "Plenum",
     "file": "product/oregana/audio/14-plenum.mp3",
     "length_s": 12.0,
-    "sha256": "16af3407b9f405d29b65368c1eece5e90247608566f73c0336dc85d28c244500",
-    "source": "protocodus/virtual-instrument-oregana@bdd88db7ceec:Docs/audio/14-plenum.wav",
-    "source_sha256": "f3a5fab10aff8469142914af58d835d00a03e7ee7781108793016678fabb4730"
+    "sha256": "0a0c600f3c7e6878d36423524d7a241f1fa4fa9e39a2bbbc04b47904e9f0381d",
+    "source": "protocodus/dsp-product-lib@a0b8bd13b5fe:Products/Oregana/Docs/audio/14-plenum.wav",
+    "source_sha256": "3fbb6255d8c97f3c3c554ad0e5c94801342e0b343d3b179c437bddec7ea7ceab"
    },
    {
     "number": 17,
     "preset": "Tutti",
     "file": "product/oregana/audio/17-tutti.mp3",
     "length_s": 12.0,
-    "sha256": "eec1db92f0e05121bdc2995e4caa34856999cbea87a796202a1525f15e417ef6",
-    "source": "protocodus/virtual-instrument-oregana@bdd88db7ceec:Docs/audio/17-tutti.wav",
-    "source_sha256": "a43a5265b5530e306ca9a61a3da826cebe5849b30f9f414091e820d55d3ff6d9"
+    "sha256": "80ab5bfcf03ecb52a1b75947750f9f7ad251ab442de679f2dbc0542268e51fbb",
+    "source": "protocodus/dsp-product-lib@a0b8bd13b5fe:Products/Oregana/Docs/audio/17-tutti.wav",
+    "source_sha256": "cd07480b8cb38f29d4689b4843a185b9b39467ae3da1925811155d30e7797aca"
    }
-  ]
+  ],
+  "earlier": {
+   "engine_version": "0.15.11",
+   "source_repository": "protocodus/virtual-instrument-oregana",
+   "source_commit": "bdd88db7ceeccb54e1e2366985c357f015389232"
+  }
  },
  "source_repository_note": "Names the repository and commit as they were before the instruments moved to protocodus/dsp-product-lib (Products/Oregana) on 2026-12-22; the move changed commit hashes."
 }

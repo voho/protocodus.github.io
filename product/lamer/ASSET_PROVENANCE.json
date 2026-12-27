@@ -326,34 +326,39 @@
   "verified_on": "2026-11-06"
  },
  "development_panels": {
-  "reviewed": "2026-11-22",
-  "build_version": "1.0.1f3",
-  "version_on_panel": "1.0.1f3",
+  "reviewed": "2026-12-27",
+  "build_version": "2.0.3f1",
+  "version_on_panel": "2.0.2f5",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "487a12e5b05c7020747ef3998059aaf7069e24dc",
-  "note": "The 1.0.1f3 previews in Examples/Lamer/Design/previews/ on Rack origin/main (487a12e5b), converted to WebP quality 92 at full size with Pillow (libwebp 1.4.0, method 6).",
+  "source_commit": "d7785af4781d695e17a4d3ccc3843a1286e535c9",
+  "note": "The panels in dist/ on Rack origin/main (d7785af47), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
   "assets": [
    {
     "file": "lamer-rack-front.webp",
-    "sha256": "6cce071f4219d693e601368cc9e42548603756e08cc0516825132053a48e4a36",
-    "source": "Examples/Lamer/Design/previews/front_ogg_preview.png",
-    "source_sha256": "d4176dbfa3161dd65c72ef49ff2c405f6103cd21cf60091302d967a8e800d5ab",
+    "sha256": "c805daed5d72f8e29cc385418093f5d90a2cf2d08c932c9cad0af181d29a5671",
+    "source": "dist/Lamer_Front.png",
+    "source_sha256": "95a678d05075087cde8a2f2a21550d3036b6eef082f8bc446d485538d9d19e42",
     "pixels": [
      1508,
-     276
+     828
     ]
    },
    {
     "file": "lamer-rack-rear.webp",
-    "sha256": "30a2a47a32670ea7e3d4d7ea2d9faef334ce4ae33a8f097b7e125031812695c8",
-    "source": "Examples/Lamer/Design/previews/back_preview.png",
-    "source_sha256": "a0b85277b50111957ef9b6ff8a303055f86170d232c4abe3a12e0e0726edbab4",
+    "sha256": "6b2d6557cccdecc8a4c2481d558975521cd7c75f316c576698d8910fab1ad7f0",
+    "source": "dist/Lamer_Back.png",
+    "source_sha256": "c42177f13d02f3bbcd606c9000ebe97917aaa2159d1f5be9e05a5f5a69f90480",
     "pixels": [
      1508,
-     276
+     828
     ]
    }
-  ]
+  ],
+  "earlier": {
+   "build_version": "1.0.1f3",
+   "version_on_panel": "1.0.1f3",
+   "source_commit": "487a12e5b05c7020747ef3998059aaf7069e24dc"
+  }
  }
 }

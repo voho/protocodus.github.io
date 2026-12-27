@@ -131,41 +131,40 @@
   "style": "realistic: generated wood, instrument and corner layers recorded in Examples/Keyra/Design/Shop/realistic/layers.json"
  },
  "development_panels": {
-  "reviewed": "2026-12-18",
-  "build_version": "3.5.1f1",
-  "version_on_panel": "3.5.1f1",
+  "reviewed": "2026-12-27",
+  "build_version": "4.3.0f1",
+  "version_on_panel": "4.3.0f1",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "515a5674b036a1cf2a874bec0bab8c37e927444e",
-  "note": "The 3.5.1f1 panels in dist/ on Rack origin/main (515a5674b), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
+  "source_commit": "d7785af4781d695e17a4d3ccc3843a1286e535c9",
+  "note": "The panels in dist/ on Rack origin/main (d7785af47), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
   "assets": [
    {
     "file": "keyra-rack-front.webp",
-    "sha256": "1840f09e3d707726f7f4cbd680aa90daa330b98cb1ef4c748b662e13bfcc3d80",
+    "sha256": "e4cf942b17efdaec9082734a3571744bfa5fcfda61a1dbc7b8424e57123524c0",
     "source": "dist/Keyra_Front.png",
-    "source_sha256": "6533f2739111171060904cc9fa8955cc74b612bc3d4f3f71c8300bb527b36ad7",
+    "source_sha256": "508c530db288c3a73584d1608a53989c59a50ddd88b3d50154f6688671f3a57e",
     "pixels": [
      1508,
-     966
+     1104
     ]
    },
    {
     "file": "keyra-rack-rear.webp",
-    "sha256": "b0267b3ea78b242062b9494a382b60cab319af8326e82e15fe762dd482bc9a3b",
+    "sha256": "78b5679777f525a9ac48c4fd5d5cf33f151e30d732a487130283963ea9d50ee4",
     "source": "dist/Keyra_Back.png",
-    "source_sha256": "5a4d15add2a914e8e857053fea40a025ba54a0ec5706427d02a6aaf998efd45d",
+    "source_sha256": "550648688be614b999cb124aa9f3cf847a86e2b9c4e989b50a485a3737852fd0",
     "pixels": [
      1508,
-     966
+     1104
     ]
    }
   ],
   "earlier": {
-   "version_on_panel": "3.5.0f1",
-   "source_commit": "0675b16c910c7f5a556ddf25926da89c16d23825"
-  },
-  "removed_on": "2026-12-22",
-  "removed_reason": "The Shop release 3.7.2 (3.7.2f4) is the latest build on Rack main, so the page shows only the Shop gallery."
+   "build_version": "3.5.1f1",
+   "version_on_panel": "3.5.1f1",
+   "source_commit": "515a5674b036a1cf2a874bec0bab8c37e927444e"
+  }
  },
  "earlier_reviews": [
   {
@@ -358,85 +357,91 @@
  ],
  "preset_demos": {
   "added_on": "2026-12-22",
-  "engine_version": "3.7.2",
+  "refreshed_on": "2026-12-27",
+  "engine_version": "4.3.0",
   "shop_version": "3.7.2",
-  "source_repository": "protocodus/virtual-instrument-keyra",
-  "source_commit": "c4879f8745543cabadc26f163208eb6c0ab09f47",
-  "note": "The README demos the canonical repository commits from Docs/audio/midi through its demo renderer (48 kHz 24-bit WAV), encoded to 256 kb/s MP3 with ffmpeg libmp3lame and no level change.",
+  "source_repository": "protocodus/dsp-product-lib",
+  "source_commit": "26d80141023f8db55965230379a96c23cf47f3cd",
+  "note": "The README demos the product library commits, rendered from Docs/audio/midi by its demo renderer (48 kHz 24-bit WAV), encoded to 256 kb/s MP3 with ffmpeg libmp3lame and no level change.",
   "assets": [
    {
     "number": 1,
     "preset": "Concert Grand",
     "file": "product/keyra/audio/01-concert-grand.mp3",
     "length_s": 11.2,
-    "sha256": "752815fa460a952e239c9b52b7392ecdfbdea0b3896dd5e54b1a8ef1e728fc5f",
-    "source": "protocodus/virtual-instrument-keyra@c4879f874554:Docs/audio/01-concert-grand.wav",
-    "source_sha256": "18cd631e5166e9d37b79da43ff5cba12743b0f5844aae53eeae07782a84523b0"
+    "sha256": "d1cca3d4a7395aba1e2896e27dc17eaa9e094c4853add47bb8dc341a0ad920a5",
+    "source": "protocodus/dsp-product-lib@26d80141023f:Products/Keyra/Docs/audio/01-concert-grand.wav",
+    "source_sha256": "708cba74fc62b4f47cafe2c3c639bdba270175e3b73d6677d48cf738448457af"
    },
    {
     "number": 4,
     "preset": "Baby Grand",
     "file": "product/keyra/audio/04-baby-grand.mp3",
     "length_s": 9.7,
-    "sha256": "bf876313339e2e5198c9ddfddcf364de5f4403be77b124165e0d39711ba34937",
-    "source": "protocodus/virtual-instrument-keyra@c4879f874554:Docs/audio/04-baby-grand.wav",
-    "source_sha256": "244d15b99e587694f544b18fa5eb8237d485ffba0e5df8ca710ac74ab9cfd47a"
+    "sha256": "013c146283ca015b176208982dbfbac44a493152d9549d1cae8ba0ab0bf67f98",
+    "source": "protocodus/dsp-product-lib@26d80141023f:Products/Keyra/Docs/audio/04-baby-grand.wav",
+    "source_sha256": "f49ce4b88774522d9e75ca3e012ddc177ebb67548d47e5aebe8d947f3f64dc02"
    },
    {
     "number": 5,
     "preset": "Upright",
     "file": "product/keyra/audio/05-upright.mp3",
     "length_s": 11.6,
-    "sha256": "c1995cf1153af4a9b68a5c37e9ced35b4801ce0644ba891947663def8d2a2f5a",
-    "source": "protocodus/virtual-instrument-keyra@c4879f874554:Docs/audio/05-upright.wav",
-    "source_sha256": "dc9b1fd6c615575ff1b170942d69643b29a8ee0fd4755fabf34735cda88ed419"
+    "sha256": "beeedc13f7db8b65261d6a1bad4bf390e432b0ce5d8eacd88ea1ef9f1f5a9871",
+    "source": "protocodus/dsp-product-lib@26d80141023f:Products/Keyra/Docs/audio/05-upright.wav",
+    "source_sha256": "370d7fbe90dca82ff5759afee73c7a6b9fbed96a8c3089cdeed42f4a70eb5443"
    },
    {
     "number": 6,
     "preset": "Felt Nocturne",
     "file": "product/keyra/audio/06-felt-nocturne.mp3",
     "length_s": 10.7,
-    "sha256": "a3b9fe4eed276c8899ade6bb10db7a4ac9f6728973fe7d4bf11898a75b33e8f9",
-    "source": "protocodus/virtual-instrument-keyra@c4879f874554:Docs/audio/06-felt-nocturne.wav",
-    "source_sha256": "4f8b9c2540fc020c6581fa9748d5127a1fefaa8f9d9fbba28eb4b2827ff0ed04"
+    "sha256": "0604d25bf3b7954ef96f2c0f31a11da4917e91b666ca41b6881967483969d23a",
+    "source": "protocodus/dsp-product-lib@26d80141023f:Products/Keyra/Docs/audio/06-felt-nocturne.wav",
+    "source_sha256": "2ea855f3817337971685817dd43b9e35d0899bb6d7fa021f57679ea604650ccb"
    },
    {
     "number": 7,
     "preset": "Open Strings",
     "file": "product/keyra/audio/07-open-strings.mp3",
     "length_s": 11.7,
-    "sha256": "0143cc41488edd7e5b3899bd6dffa3518552b7b5d5609bdf0aaecd650c2dd0a2",
-    "source": "protocodus/virtual-instrument-keyra@c4879f874554:Docs/audio/07-open-strings.wav",
-    "source_sha256": "6f77b579d32826af02c5b7b69207573569fc4cee3c9d875499bf8f8e522b9972"
+    "sha256": "e008bdb7878e847bb9b224e0e42718fcb0349ff8cb2d31df6d536f0dd6e6aa92",
+    "source": "protocodus/dsp-product-lib@26d80141023f:Products/Keyra/Docs/audio/07-open-strings.wav",
+    "source_sha256": "bb513a6a1d7a51050a9948e278dc14ea328f5db40ad712d9766a9688c47107cf"
    },
    {
     "number": 8,
     "preset": "Distant Hall",
     "file": "product/keyra/audio/08-distant-hall.mp3",
     "length_s": 10.8,
-    "sha256": "d8b57290d0e652831ceeb5a5cc537e6b64debac90c52f8fc268d44f36bfae0ed",
-    "source": "protocodus/virtual-instrument-keyra@c4879f874554:Docs/audio/08-distant-hall.wav",
-    "source_sha256": "4f0b3f85c80881ca116422cfe5815e483470555d74ece14a1935d532fadcbd83"
+    "sha256": "fae21bc34cf377ce71a3bb7291af929b7720d777e65e8863925f048dea17109e",
+    "source": "protocodus/dsp-product-lib@26d80141023f:Products/Keyra/Docs/audio/08-distant-hall.wav",
+    "source_sha256": "1a9bb1d67eeca2f541bd069b74f2434e7adcca70fa5cdcfebe343e2797239498"
    },
    {
     "number": 9,
     "preset": "Warm Walnut",
     "file": "product/keyra/audio/09-warm-walnut.mp3",
     "length_s": 11.1,
-    "sha256": "6836ea5f9389a097fdd7a12b9a7e426f9b3449b07c95091bebc23cf648d607b5",
-    "source": "protocodus/virtual-instrument-keyra@c4879f874554:Docs/audio/09-warm-walnut.wav",
-    "source_sha256": "b203eac9dbf808b9b6a81015bb462738225fce7d1c73eb38499326c45549fd28"
+    "sha256": "e8791579812cd906606464b5ccb706d9647ae31b927dbcd510d8761fc4d4d557",
+    "source": "protocodus/dsp-product-lib@26d80141023f:Products/Keyra/Docs/audio/09-warm-walnut.wav",
+    "source_sha256": "d2ebc4d39c25ebad20212aff034f8bcc29185edf650e568016c8b2a368fb4121"
    },
    {
     "number": 12,
     "preset": "Pop Upright",
     "file": "product/keyra/audio/12-pop-upright.mp3",
     "length_s": 11.6,
-    "sha256": "dc6022b3bffb2b37ddd2b03180792e8e7da77ecb696c52b0ed03ef419b5771c7",
-    "source": "protocodus/virtual-instrument-keyra@c4879f874554:Docs/audio/12-pop-upright.wav",
-    "source_sha256": "93d3572bfe0f2de148c784a0230c54f06770baa18c3333219a1f302de94698eb"
+    "sha256": "88579db4593fe584b6e6ba38e9129efbb700f06e93bacb65d31ffe4a96865f2c",
+    "source": "protocodus/dsp-product-lib@26d80141023f:Products/Keyra/Docs/audio/12-pop-upright.wav",
+    "source_sha256": "9ee4bd41d84541d0767be33e0bacc8ec4237a7a095abb00b49abc77bf7877338"
    }
-  ]
+  ],
+  "earlier": {
+   "engine_version": "3.7.2",
+   "source_repository": "protocodus/virtual-instrument-keyra",
+   "source_commit": "c4879f8745543cabadc26f163208eb6c0ab09f47"
+  }
  },
  "source_repository_note": "Names the repository and commit as they were before the instruments moved to protocodus/dsp-product-lib (Products/Keyra) on 2026-12-22; the move changed commit hashes."
 }

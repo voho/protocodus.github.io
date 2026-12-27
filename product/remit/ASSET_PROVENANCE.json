@@ -2,19 +2,19 @@
  "product": "Remit",
  "availability": "published",
  "development_panels": {
-  "reviewed": "2026-12-02",
-  "build_version": "0.5.2f1",
-  "version_on_panel": "0.5.2f1",
+  "reviewed": "2026-12-27",
+  "build_version": "1.0.4f1",
+  "version_on_panel": "1.0.3f1",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "615582935fa4d06540893ac7a9ab8abe24297f9f",
-  "note": "The 0.5.2f1 panels in dist/ on Rack origin/main (615582935), converted to WebP quality 92 at full size with Pillow 11.0.0 (method 6); matches the live Shop 0.5.2 gallery.",
+  "source_commit": "d7785af4781d695e17a4d3ccc3843a1286e535c9",
+  "note": "The panels in dist/ on Rack origin/main (d7785af47), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
   "assets": [
    {
     "file": "remit-rack-front.webp",
-    "sha256": "3d4fb61b5379ee77b6114f7394849297ac05865354b648adf1da4436d7f32274",
+    "sha256": "bb49c25bc4d95131805fa71048b87f02c5928487c1e49f179ec2a4c890aa0252",
     "source": "dist/Remit_Front.png",
-    "source_sha256": "5b0286ae450caca52552a5c7572b2b494011c3d3d34d7074d79b7dca66f39974",
+    "source_sha256": "370f74fb5d76a687af93803b6dbf712e2a8b1c1cbed1cf8b04de7bff22a953b7",
     "pixels": [
      1508,
      690
@@ -22,9 +22,9 @@
    },
    {
     "file": "remit-rack-rear.webp",
-    "sha256": "9d7f1bb31e8c5027d3f36e8e7b86110170fa1f3c36d0844b0b5e733e80a7fa59",
+    "sha256": "8bcab93faefb9bea0db15d2afe38bcd827002698d68c55856e07960bc8c1b88f",
     "source": "dist/Remit_Back.png",
-    "source_sha256": "f14a485f5a25b3d6feae15ed8ba5b07b4d0b82f1f0210895bf8f383a5a616c3d",
+    "source_sha256": "b0b27d0875eb0fe7bc990cb0dfcdf06925a55c2b7e31ecf12a5901beabf94e74",
     "pixels": [
      1508,
      690
@@ -32,9 +32,9 @@
    }
   ],
   "earlier": {
-   "build_version": "0.4.2f3",
-   "version_on_panel": "0.4.2f3",
-   "source_commit": "1928031251cd92b4cbb80856a2a3af3c6c749c99"
+   "build_version": "0.5.2f1",
+   "version_on_panel": "0.5.2f1",
+   "source_commit": "615582935fa4d06540893ac7a9ab8abe24297f9f"
   }
  },
  "cover": {

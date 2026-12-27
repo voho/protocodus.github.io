@@ -160,13 +160,13 @@
   "style": "realistic: generated wood, instrument and corner layers recorded in Examples/Aculele/Design/Shop/realistic/layers.json"
  },
  "development_panels": {
-  "reviewed": "2026-12-24",
-  "build_version": "1.0.5f1",
-  "version_on_panel": "1.0.5f1",
+  "reviewed": "2026-12-27",
+  "build_version": "1.0.19f1",
+  "version_on_panel": "1.0.19f1",
   "source_repository": "protocodus/reason-rack-extensions",
   "source_branch": "main",
-  "source_commit": "12772a52aec0b3208aeaac0474549cab89e08617",
-  "note": "The panels in dist/ on Rack origin/main (12772a52a), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
+  "source_commit": "d7785af4781d695e17a4d3ccc3843a1286e535c9",
+  "note": "The panels in dist/ on Rack origin/main (d7785af47), converted to WebP quality 92 at full size with Pillow 13.0.0 (method 6).",
   "assets": [
    {
     "file": "aculele-rack-front.webp",
@@ -180,9 +180,9 @@
    },
    {
     "file": "aculele-rack-rear.webp",
-    "sha256": "c1d3fde4ed367e953099313c3f26d91f2c1fc63eadd6bb5eedcb1f17f5734fc2",
+    "sha256": "3546b92c1ecd64c573c884da7abd884b529e43624272b122a4603b90c8e344d7",
     "source": "dist/Aculele_Back.png",
-    "source_sha256": "fc1e24fdc8eeeb352851e433425c75d84e59d2c06a465e885383c9285044def8",
+    "source_sha256": "6f2d03792f38bf57883e01f011dc76a7a6ade315949527af21187f6f5c62683c",
     "pixels": [
      1508,
      1242
@@ -190,9 +190,9 @@
    }
   ],
   "earlier": {
-   "build_version": "1.0.0f2",
-   "version_on_panel": "1.0.0f2",
-   "source_commit": "515a5674b036a1cf2a874bec0bab8c37e927444e"
+   "build_version": "1.0.5f1",
+   "version_on_panel": "1.0.5f1",
+   "source_commit": "12772a52aec0b3208aeaac0474549cab89e08617"
   }
  },
  "earlier_publication_check": {
