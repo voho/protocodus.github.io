@@ -6,7 +6,7 @@ import { LANGUAGES, downloadBytes, recognizer } from './dsp/languages.js';
 const LEAD_S = 0.05;
 const NOTE_DONE = 'Select a word to listen. Check the text before publishing.';
 const SENTENCE = /[.?!…。！？؟۔।॥]["’”」』]?$/u;
-const NO_SPACE = /[\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}。，！？、。]$/u;
+const NO_SPACE = /[\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}ー。，！？、]$/u;
 
 const $ = (id) => document.getElementById(`transcript-${id}`);
 
@@ -32,7 +32,9 @@ function columns(text) {
   let width = 0;
   for (const ch of text) {
     if (/\p{M}/u.test(ch)) continue;
-    width += /[\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}\p{Script=Hangul}。，、！？]/u.test(ch) ? 2 : 1;
+    // The prolonged sound mark ー is shared by kana scripts. Count it,
+    // ideographic punctuation and full-width forms as wide characters.
+    width += /[\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}\p{Script=Hangul}ー\u3000-\u303f\uff01-\uff60\uffe0-\uffe6]/u.test(ch) ? 2 : 1;
   }
   return width;
 }
@@ -49,7 +51,9 @@ export function subtitles(words, duration) {
     let end;
     do {
       const { text, joined, start: at, end: until } = words[i];
-      if (lines[0] && (at - end > 0.65 || until * 1000 - start > 6000)) break;
+      // Start a new cue when automatic detection switches languages.
+      // Mixed left-to-right and right-to-left passages need separate cues.
+      if (lines[0] && (words[i].language !== words[i - 1].language || at - end > 0.65 || until * 1000 - start > 6000)) break;
       if (lines.at(-1) && columns(lines.at(-1)) + (joined ? 0 : 1) + columns(text) > 42) {
         if (lines.length === 2) break;
         lines.push('');
@@ -74,7 +78,7 @@ const PLAIN = { ł: 'l', đ: 'd', ß: 'ss', ø: 'o', æ: 'ae', œ: 'oe' };
 export function searchable(text) {
   return text.toLowerCase()
     .replace(/[。，、！？；：「」『』]/gu, '')
-    .replace(/([\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}])[,!?;:.]+/gu, '$1')
+    .replace(/([\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}ー])[,!?;:.]+/gu, '$1')
     .normalize('NFKD')
     .replace(/[łđßøæœ]/g, (c) => PLAIN[c])
     .replace(/[\u0300-\u036f\u0640\u064b-\u065f'’]/gu, '')

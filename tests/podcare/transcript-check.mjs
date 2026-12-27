@@ -107,6 +107,7 @@ export async function checkTranscript() {
   assert.equal(searchable('مَرْحَبًا'), searchable('مرحبا'));
   assert.notEqual(searchable('कि'), searchable('की'));
   assert.equal(searchable('你好，世界！'), '你好世界');
+  assert.equal(searchable('コーヒー、音声'), searchable('コーヒー,音声'));
 
   const vocab = ['', '', '', '', ' ', '你', '好', '！', 'l', "'", 'a'];
   const logits = (...ids) => Float32Array.from(ids.flatMap(i => vocab.map((_, j) => Number(i === j))));
@@ -121,4 +122,15 @@ export async function checkTranscript() {
   assert.match(srt, /こんにちは、世界。\n\n2\n/);
   assert.ok(srt.includes('今日はとてもいい天気です。'));
   assert.ok(!srt.includes('\ufffd'));
+  const kana = 'コーヒーを飲みながら朝のニュースを聞きました';
+  const wide = subtitles(Array.from(kana, (text, i) => ({
+    text, start: i * 0.1, end: (i + 1) * 0.1, joined: i > 0,
+  })), 3).trim().split('\n').slice(2);
+  assert.equal(wide.join(''), kana);
+  assert.deepEqual(wide.map(line => line.length), [21, 1], 'count long vowel marks in Japanese captions');
+  const mixed = subtitles([
+    { language: 'en', text: 'Hello', start: 0, end: 0.85 },
+    { language: 'ar', text: 'مرحبا', start: 1, end: 2 },
+  ], 2);
+  assert.match(mixed, /Hello\n\n2\n00:00:01,000 --> 00:00:02,000\nمرحبا/u);
 }
