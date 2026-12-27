@@ -79,13 +79,16 @@ export function ripeness(u, v, x, z) {
 // direction across the field once per square. Its phase belongs to the
 // parcel, so the marks continue over neighbouring terrain and grass tiles.
 // The final component selects tall seed heads (+) or a loose sward (-).
-export function tramlines(crop, target) {
+// The sign of the track phase marks a baled plot. Keep its absolute
+// value so the grass and the ground still agree on the wheel positions.
+export function tramlines(crop, target, baled) {
   const { parcel, kind, weight } = crop;
   const stand = kind === WHEAT || kind === MUSTARD || kind === RICE ? weight
     : kind === HAY || kind === STUBBLE || kind === CLOVER ? -weight : 0;
   if (!parcel || !cereal(kind) || weight < .58) return target.push(0, 0, 0, stand);
   const a = parcel.along, width = 24 + Math.round(3 * parcel.tone) * 4;
-  target.push(-a.z / width, a.x / width, parcel.tone + .37, stand);
+  const phase = parcel.tone + .37;
+  target.push(-a.z / width, a.x / width, stand < 0 && baled?.has(parcel) ? -phase : phase, stand);
 }
 
 // A negative strength marks plants that have a near model and a painted

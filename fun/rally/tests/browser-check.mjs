@@ -87,9 +87,18 @@ async function verifyWebGLFrame(page) {
 
 async function checkHub(page) {
   assert.match(await page.title(), /Rally Atlas/);
-  const renderModules = await page.evaluate(() => performance.getEntriesByType('resource')
-    .map(entry => new URL(entry.name).pathname)
-    .filter(path => path.endsWith('/three.module.min.js') || path.includes('/world/scenery.js') || path.endsWith('/rally/cars.js')));
+  // The hub builds its stage cards during module startup. On a slow
+  // renderer its later, idle prefetch can beat the load event or the
+  // Playwright round trip. Check when the requests actually started.
+  const renderModules = await page.evaluate(() => {
+    const [{ domContentLoadedEventEnd }] = performance.getEntriesByType('navigation');
+    if (!domContentLoadedEventEnd) throw new Error('Missing hub startup time');
+    return performance.getEntriesByType('resource')
+      .filter(entry => entry.startTime <= domContentLoadedEventEnd)
+      .map(entry => new URL(entry.name).pathname)
+      .filter(path => path.endsWith('/three.module.min.js') || path.includes('/world/scenery.js')
+        || path.endsWith('/rally/view.js') || path.endsWith('/rally/cars.js'));
+  });
   assert.deepEqual(renderModules, [], 'the hub starts independently of the 3D scene and model builders');
   assert.ok(await page.evaluate(() => [...document.querySelectorAll('#stage-choice button')]
     .every((b) => b.querySelector('.flag') && b.getBoundingClientRect().bottom <= innerHeight)), 'every stage is in view without scrolling');
@@ -319,6 +328,12 @@ async function checkTextureUnits(stage) {
       .filter(({ type }) => samplers.includes(type)).flatMap(({ name, size }) => Array(size).fill(name));
   }));
   assert.ok(reads.some(names => names.includes('soilReliefMap')), 'the ground shader was built');
+  // Exercise both regional tree atlases. A shader can still link within
+  // the sampler budget if a missing projection falls back to a flat card.
+  if (stage === 'czech' || stage === 'provence') {
+    assert.ok(reads.some(names => names.includes('treeViews') && names.includes('treeShape')),
+      stage + ' must draw its tree colour and depth projections together');
+  }
   for (const names of reads) assert.ok(names.length <= 16, stage + ': a shader reads ' + names.length + ' textures: ' + names.join(', '));
   await page.context().close();
 }

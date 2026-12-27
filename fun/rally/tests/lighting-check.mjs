@@ -6,7 +6,7 @@ import { stageSkylight } from '../world/skylight.js';
 import { approachSight, branchFraction, sightRanges, terrainIndices, terrainSteps } from '../world/sight.js';
 import { openWoodland } from '../world/flora/woodland.js';
 import { cropSurface, fieldEdge, packPigment, tramlines, tuftRoots } from '../world/geology/fields.js';
-import { CLOVER, HAY, PLOUGHED, RICE, WHEAT, YARD, cropAt } from '../world/geology/surface.js';
+import { CLOVER, HAY, PLOUGHED, RICE, WHEAT, YARD, cropAt, smooth } from '../world/geology/surface.js';
 import { fieldMargins } from '../world/grass-surface.js';
 import { crownDimensions } from '../world/flora/impostors.js';
 import { views as northern } from '../world/flora/tree-views.js';
@@ -16,6 +16,7 @@ const three = new URL('../../../assets/vendor/three/three.module.min.js', import
 registerHooks({ resolve: (id, context, next) => id === 'three' ? { url: three, shortCircuit: true } : next(id, context) });
 const { BoxGeometry, Color, DirectionalLight, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshBasicMaterial, Scene, Vector3 } = await import('three');
 const { plantBatches } = await import('../world/plant-batches.js');
+const { fillTuftLevels, tuftTiers } = await import('../world/grassland.js');
 const { carShadow, outsideShadowCache, positionShadow, sunDirection } = await import('../world/daylight.js');
 
 function bake(software, placeCover) {
@@ -222,6 +223,11 @@ const yard = fieldEdge({ ...crop, weight: .8, kind: YARD }, 11, -9), empty = [];
 assert.equal(yard.weight, .8);
 const meadow = { ...crop, kind: HAY };
 const baled = new Set([meadow.parcel]);
+const standing = [], cutHay = [];
+tramlines(meadow, standing);
+tramlines(meadow, cutHay, baled);
+assert.ok(standing[2] > 0 && cutHay[2] < 0);
+assert.deepEqual(cutHay.map((v, i) => i === 2 ? Math.abs(v) : v), standing, 'mowing preserves the tramlines');
 assert.equal(fieldEdge(meadow, 10, 4).cut, 0);
 const cut = fieldEdge(meadow, 10, 4, baled).cut;
 assert.ok(cut > 0 && cut <= 1 && fieldEdge(meadow, 10, 4, baled).cut === cut);
@@ -242,6 +248,24 @@ for (const [kind, stand] of [[RICE, .75], [CLOVER, -.75], [HAY, -.75], [YARD, 0]
   const tracks = [];
   tramlines({ kind, weight: .75 }, tracks);
   assert.equal(tracks[3], stand, 'the seed head type can be selected without a surveyed parcel');
+}
+// A batch may lose distant tufts, but never one that still contributes a
+// pixel. Check the nearest edge of each tier where its coverage is greatest.
+{
+  const levels = new Uint8Array(tuftTiers.length);
+  for (let range = 56; range <= 130; range++) {
+    fillTuftLevels(range, levels);
+    for (const [i, { distance: d }] of tuftTiers.entries()) {
+      const density = .35 + .65 * smooth(56, 116, range);
+      const keep = 1 - .4 * smooth(8, 16, d) - .25 * smooth(16, 30, d)
+        - .15 * smooth(30, 55, d) - .08 * smooth(55, 90, d);
+      const required = keep * (density + .62 * (1 - density) * (1 - smooth(6, 23, d)));
+      assert.ok(levels[i] <= i && tuftTiers[levels[i]].fraction >= required, 'the batch covers the entire fade');
+    }
+  }
+  fillTuftLevels(59, levels);
+  assert.ok(tuftTiers[levels.at(-1)].fraction >= .75, 'keep dense verges close to the car');
+  assert.ok(tuftTiers[levels[4]].fraction <= .17, 'reclaim the cost across distant fields');
 }
 const furrow = [];
 cropSurface(new Map(), { ...crop, kind: PLOUGHED }, 39, 27, furrow);

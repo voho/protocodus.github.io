@@ -16,7 +16,7 @@ const farRange = 138;
 // They thin out with distance while the rest grow wider. Always round up:
 // the shader completes each fade before a prefix of the list is dropped.
 const tuftDensity = 24;
-const tuftTiers = [
+export const tuftTiers = [
   { fraction: 0.13, distance: 90 },
   { fraction: 0.17, distance: 72 },
   { fraction: 0.21, distance: 55 },
@@ -27,6 +27,23 @@ const tuftTiers = [
   { fraction: 0.82, distance: 12 },
   { fraction: 1, distance: 0 },
 ];
+
+// At each distance the shader keeps a fraction of the tufts, then
+// thins those again according to the current frame rate. Each value
+// below is an upper bound for the whole interval. Round up to the
+// next available mesh so a newly visible root always starts in a fade.
+export function fillTuftLevels(range, out) {
+  const density = .35 + .65 * smooth(56, 116, range);
+  for (let i = 0; i < tuftTiers.length; i++) {
+    const { distance, fraction } = tuftTiers[i];
+    const near = .62 * (1 - smooth(6, 23, distance));
+    const keep = fraction * (density + (1 - density) * near);
+    let level = 0;
+    while (level < i && tuftTiers[level].fraction < keep) level++;
+    out[i] = level;
+  }
+}
+
 // Single modelled blades, only where one is wider than a pixel.
 const density = 52;
 const stride = 23;
@@ -255,13 +272,15 @@ const grassVertex = `
     float sown = abs(fieldTracks.w);
     GROWTH
     float lodged = 0., straw = 0.;
-    if (fieldTracks.z>0.) {
+    float phase = abs(fieldTracks.z);
+    float mown = fieldTracks.z < 0. ? sown : 0.;
+    if (phase > 0.) {
       vec2 plot=vec2(dot(worldBase,fieldTracks.xy),dot(worldBase,vec2(fieldTracks.y,-fieldTracks.x)));
-      float away=abs(fract(plot.x+fieldTracks.z+.5)-.5);
+      float away=abs(fract(plot.x+phase+.5)-.5);
       float track=abs(away-.94*length(fieldTracks.xy));
       // Patches of heavy grain bend and lie together over several
       // adjoining squares. Both the tufts and the blades follow the plot.
-      float weight=snowNoise(plot*vec2(4.3,1.93)+.77*fieldTracks.z);
+      float weight=snowNoise(plot*vec2(4.3,1.93)+.77*phase);
       straw=snowNoise(plot*vec2(12.,6.1)+weight*.47)-.5;
       lodged=smoothstep(.49,.89,weight+.33*straw);
       h*=(.28+.72*smoothstep(.004,.012,track))*(1.-.41*lodged+.39*straw);
@@ -272,6 +291,11 @@ const grassVertex = `
     float sparse = 1. - smoothstep(56., 116., grassRange.x);
     float blanket = max(sown * smoothstep(5., 35., distanceToEye), .64*sparse);
     h*=1.+bunch*(.61+.62*sown);
+    // The mower leaves loose stems running along the wheel tracks.
+    // Lay the straw down in patches, leaving taller tufts of regrowth.
+    float flattened = mown * clamp(.57 - .44*bunch - 1.24*straw, .05, 1.);
+    h *= 1. - .61 * flattened;
+    blanket = max(blanket, mown * smoothstep(3., 16., distanceToEye));
     vec2 slope = (uv2.x > uv2.y ? vec2(fieldBed.y - fieldBed.x, fieldBed.w - fieldBed.y) : vec2(fieldBed.w - fieldBed.z, fieldBed.z - fieldBed.x)) / fieldCell.z;
     // Turf thins towards a rock face. On a bank the width of a spray is
     // measured along the ground, otherwise a short tuft stretches uphill.
@@ -297,6 +321,13 @@ const grassVertex = `
       shift += fromCar / max(carDist, .05) * .28 * push;
       drop = .24 * push;
     }
+    if (mown > 0.) {
+      // The direction is in plot coordinates. Follow the bank on slopes
+      // so the shifted tips neither float above it nor sink into the soil.
+      vec2 lay = normalize(vec2(fieldTracks.y, -fieldTracks.x)) * (1.38 * flattened * h * rise);
+      shift += lay;
+      y += dot(slope, lay);
+    }
     vec3 n;
     SHAPE
     vec3 world = vec3(base.x + shift.x, y - .014 + h * rise - drop, base.y + shift.y) + modelMatrix[3].xyz;
@@ -306,7 +337,7 @@ const grassVertex = `
     albedo *= 1. - vec3(.12,.21,.31)*lodged + vec3(.37,.23,.09)*straw + vec3(.24,.18,.09)*bunch;
     // Low cuttings share most of their illumination with the soil. Bring
     // them towards the underlying pigment before sparse stems stand out.
-    albedo *= 1. - .145 * max(0., -fieldTracks.w) * smoothstep(5., 23., distanceToEye);
+    albedo *= 1. - (.145 + .065*mown) * max(0., -fieldTracks.w) * smoothstep(5., 23., distanceToEye);
     albedo *= 1. - (1. - rise) * (.59 - .51*blanket) * smoothstep(.06, .5, h);
     albedo = mix(albedo, vec3(dot(albedo, vec3(.3, .6, .1))), .3 * uWet) * (1. - .34 * uWet);
     if (uSnow > 0.) {
@@ -355,6 +386,9 @@ const growth = {
   blades: 'h *= 1. - smoothstep(.55, 1., distanceToEye / max(.01, plantRange.w));',
   tufts: `
     float density = mix(.35, 1., smoothstep(56., 116., grassRange.x));
+    // Retain a short, dense verge. At low detail this is the only layer
+    // left to describe the blades beside the car.
+    density += .62 * (1.-density) * (1.-smoothstep(6., 23., distanceToEye));
     float keep = 1. - .4 * smoothstep(8., 16., distanceToEye) - .25 * smoothstep(16., 30., distanceToEye)
       - .15 * smoothstep(30., 55., distanceToEye) - .08 * smoothstep(55., 90., distanceToEye);
     ${rich}
@@ -386,8 +420,10 @@ const shape = {
   tufts: `
     vec2 side = turn * normal.xy, eye = normalize(cameraPosition.xz - worldBase + vec2(1e-4));
     vec2 wide = vec2(-eye.y, eye.x);
-    side = normalize(side + wide * clamp(dot(side,wide)*3.2,-1.,1.) * (.76 - .48*sown));
-    float width = (WIDTH)*(.68+.62*jitter.y)*(1.-.086*sown)*(1.+.26*sparse*(1.-sown));
+    float facing = .76 - .48*sown - .22*mown - .37*sparse*(1.-sown);
+    side = normalize(side + wide * clamp(dot(side,wide)*3.2,-1.,1.) * facing);
+    float span = .68 + .62*jitter.y + max(mown,sparse)*(.41*jitter.z-.31);
+    float width = (WIDTH)*span*(1.-.086*sown)*(1.+.26*sparse*(1.-sown));
     // On sloping ground a wide, tilted rectangle reads as a single
     // diagonal stripe. Let clumps spread along the contour. Limit the
     // rise between their feet so individual stems still grow upright.
@@ -397,13 +433,15 @@ const shape = {
     float incline = dot(slope, side);
     float spread = min(width * inversesqrt(1. + incline * incline),
                        h * (.35 + .29 * jitter.x) / max(.05, abs(incline)));
+    h *= 1. + position.x * max(mown,.7*sparse) * (jitter.x - .5) * 1.3;
     vec2 across = side * position.x * spread;
     y += dot(slope, across);
     vec2 back = vec2(-side.y, side.x);
     shift += across + back * position.z * h * rise * (.9 - .48 * bend);
     // Seen from above it leans back, so that its picture stays in view.
     shift -= eye * h * rise * clamp((cameraPosition.y - y) / max(distanceToEye, .5), 0., 1.) * mix(.45, 1.1, turf);
-    n = normalize(groundNormal * 1.3 + (1.-.68*blanket)*vec3(across.x / width * 1.5 + eye.x * .45 - gust * .1, .1, across.y / width * 1.5 + eye.y * .45));
+    vec2 tilt = across / width * 1.5 + eye * .45;
+    n = normalize(groundNormal * 1.3 + (1.-.68*blanket-.23*flattened) * vec3(tilt.x - gust*.1, .1, tilt.y));
     // Sparse tufts have a recognisable dome. Use a continuous windblown
     // stand for hay and cereals, mixed through the uncultivated edges.
     float row = 3. - normal.z;
@@ -654,7 +692,7 @@ export function* placeGrasslandSteps(ctx) {
         a.pigment ?? edge, b.pigment ?? edge, c.pigment ?? edge, d.pigment ?? edge,
         0, 0, hash(x, z, 99),
       ]);
-      tramlines(crop, groups[span].at(-1));
+      tramlines(crop, groups[span].at(-1), ctx.baled);
     }
     for (let x = cx; x < cx + chunkWidth; x += 2)
       for (let z = cz; z < cz + chunkWidth; z += 2) plant(x, z, 2);
@@ -706,7 +744,7 @@ export function* placeGrasslandSteps(ctx) {
           a.pigment ?? edge, b.pigment ?? edge, c.pigment ?? edge, d.pigment ?? edge,
           0, 0, hillFlag,
         ]);
-        tramlines(crop, rows.at(-1));
+        tramlines(crop, rows.at(-1), ctx.baled);
       }
     if (!rows.length) return;
     const mesh = makeInstancedGrassMesh(
@@ -758,6 +796,7 @@ export function* placeGrasslandSteps(ctx) {
   const batches = [];
   const batchSize = 1024;
   const nearby = [];
+  const tuftLevels = new Uint8Array(tuftTiers.length);
   let fwdX, fwdZ, sinCone, cosCone;
 
   function makeBatch(shape, lod, mat) {
@@ -780,7 +819,8 @@ export function* placeGrasslandSteps(ctx) {
   }
 
   function addToBatch({ shapes, levels, material: mat, buckets }, span, closest, x, z, source, i) {
-    const lod = tierAt(closest, levels);
+    const tier = tierAt(closest, levels);
+    const lod = levels === tuftTiers ? tuftLevels[tier] : tier;
     const bucket = buckets[span][lod];
     const batch = (bucket.meshes[Math.floor(bucket.count / batchSize)] ??= makeBatch(shapes[span], lod, mat));
     const row = bucket.count++ % batchSize;
@@ -856,9 +896,7 @@ export function* placeGrasslandSteps(ctx) {
     const tuftRange = ctx.grassRange.value.x + 3;
     const bladeRange = ctx.plantRange.value.w + 1.5;
     // The shader thins the remaining fractional tier before it drops out.
-    const density = .35 + .65 * smooth(56, 116, tuftRange);
-    let minimum = 0;
-    while (tuftTiers[minimum].fraction < density) minimum++;
+    fillTuftLevels(tuftRange, tuftLevels);
     for (const { buckets } of [tufts, blades])
       for (const span of [1, 2]) for (const bucket of buckets[span]) bucket.count = 0;
     for (const { mesh, span } of nearby) {
@@ -875,7 +913,7 @@ export function* placeGrasslandSteps(ctx) {
         if (forward < -margin - 2.5 || side * cosCone - forward * sinCone > margin + 2.5) continue;
         const closest = Math.max(0, Math.sqrt(dx * dx + dz * dz) - margin);
         if (closest >= tuftRange) continue;
-        addToBatch(tufts, span, Math.max(closest, tuftTiers[minimum].distance), x, z, source, i);
+        addToBatch(tufts, span, closest, x, z, source, i);
         if (ctx.plantRange.value.w > 0 && closest < bladeRange) addToBatch(blades, span, closest, x, z, source, i);
       }
     }
