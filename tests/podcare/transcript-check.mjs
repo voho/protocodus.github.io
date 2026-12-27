@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFile, stat } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import { LANGUAGES, MODELS, downloadBytes, recognizer, RUNTIME_SIZE } from '../../product/podcare/dsp/languages.js';
-import { quietCut, recognitionWindow, transcribePiece, transcriptQueue } from '../../product/podcare/dsp/transcribe-worker.js';
+import { openWhisperSessions, quietCut, recognitionWindow, transcribePiece, transcriptQueue } from '../../product/podcare/dsp/transcribe-worker.js';
 import { readCharacters, timedWords } from '../../product/podcare/dsp/timed-text.js';
 import { alignTokens, decodeWords, readVocabulary, whisperFeatures } from '../../product/podcare/dsp/whisper.js';
 import { searchable, subtitles } from '../../product/podcare/transcript.js';
@@ -48,6 +48,45 @@ async function checkModels() {
   assert.equal(readVocabulary(vocab).length, c.eos_token_id);
 }
 
+async function checkPartialLoad() {
+  const calls = [], replies = [];
+  let live = 0;
+  const open = async file => {
+    if (file === MODELS.whisper.decoder) throw new Error('Missing decoder');
+    assert.equal(file, MODELS.whisper.encoder);
+    assert.equal(live, 0, 'previous encoder must be freed before a retry');
+    live++;
+    calls.push('open');
+    return { release: async () => {
+      await Promise.resolve();
+      live--;
+      calls.push('release');
+    } };
+  };
+  const send = transcriptQueue(reply => replies.push(reply), async language => {
+    if (language === 'en') return { type: 'english', session: {} };
+    return { type: 'whisper', ...await openWhisperSessions(open) };
+  });
+  for (let id = 1; id <= 3; id++) {
+    await send({ data: { id, type: 'load', language: 'auto' } });
+    assert.deepEqual(replies.at(-1), { id, error: 'Missing decoder' });
+    assert.equal(live, 0);
+  }
+  await send({ data: { id: 4, type: 'load', language: 'en' } });
+  assert.deepEqual(replies.at(-1), { id: 4 }, 'a different cached model still works');
+  assert.deepEqual(calls, ['open', 'release', 'open', 'release', 'open', 'release']);
+
+  const released = [];
+  const switchModel = transcriptQueue(() => {}, async () => ({
+    type: 'whisper',
+    encoder: { release: async () => { released.push('encoder'); throw new Error('Already closed'); } },
+    decoder: { release: async () => { released.push('decoder'); } },
+  }));
+  await switchModel({ data: { id: 1, type: 'load', language: 'auto' } });
+  await switchModel({ data: { id: 2, type: 'load', language: 'en' } });
+  assert.deepEqual(released, ['encoder', 'decoder'], 'attempt to free both sessions even if one release fails');
+}
+
 async function checkOfflineRetry() {
   for (const language of ['de', 'en']) {
     const calls = [], replies = [];
@@ -76,6 +115,7 @@ async function checkOfflineRetry() {
 
 export async function checkTranscript() {
   await checkModels();
+  await checkPartialLoad();
   await checkOfflineRetry();
   // Invented words during long periods of quiet should never reach the decoder.
   const sr = 16000;

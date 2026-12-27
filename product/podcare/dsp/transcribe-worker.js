@@ -60,6 +60,19 @@ async function asset({ path, packed, size }, onBytes) {
   return model;
 }
 
+// The worker is retained offline, including after a partially cached
+// model fails to load. Finish cleanup before the next queued retry.
+export async function openWhisperSessions(open) {
+  const encoder = await open(MODELS.whisper.encoder);
+  try {
+    const decoder = await open(MODELS.whisper.decoder);
+    return { encoder, decoder };
+  } catch (error) {
+    await encoder.release();
+    throw error;
+  }
+}
+
 export async function start(language, onProgress) {
   let loaded = 0;
   const total = downloadBytes(language);
@@ -73,7 +86,7 @@ export async function start(language, onProgress) {
   if (type === 'whisper') {
     const config = JSON.parse(await text(files.config));
     const tokens = readVocabulary(await asset(files.tokens, onBytes));
-    return { type, config, tokens, encoder: await open(files.encoder), decoder: await open(files.decoder) };
+    return { type, config, tokens, ...await openWhisperSessions(open) };
   }
   return { type, tokens: readTokens(await text(files.tokens)), session: await open(files.model) };
 }
@@ -324,7 +337,11 @@ export function transcriptQueue(send, loadModel = start) {
         const wanted = recognizer(job.language);
         if (engine?.type !== wanted) {
           if (engine) {
-            for (const session of [engine.session, engine.encoder, engine.decoder]) await session?.release();
+            if (engine.session) await engine.session.release();
+            else {
+              try { await engine.encoder.release(); }
+              finally { await engine.decoder.release(); }
+            }
             engine = null;
             if (job !== latest) return;
           }
