@@ -99,7 +99,7 @@ export class Strips {
     host.classList.add('strip');
     host.dataset.key = key;
     host.replaceChildren(button, text, paper, tail);
-    const strip = { options, key, label, inks, span, shared, host, button, paper, canvas, head, prepare, print: null };
+    const strip = { options, key, label, inks, span, shared, host, button, paper, canvas, head, sub, note: t(note), prepare, print: null };
     this.strips.set(key, strip);
 
     const timeAt = (x) => {
@@ -162,7 +162,8 @@ export class Strips {
   }
 
   setNote(key, note) {
-    this.strips.get(key).host.querySelector('.strip-note').textContent = t(note);
+    const strip = this.strips.get(key);
+    strip.note = strip.sub.textContent = t(note);
   }
 
   /** Uses a print that was made earlier, for sounds that are not loaded yet. */
@@ -211,10 +212,6 @@ export class Strips {
     drawPrint(strip.canvas, strip.print, strip.inks, Math.min(1, duration / span), pieces || undefined);
   }
 
-  redraw() {
-    for (const strip of this.strips.values()) this._draw(strip);
-  }
-
   /** The sound of a difference has no strip of its own: it belongs to the step that made it. */
   _holdsActive(strip) {
     const source = this.player.sources.get(this.player.active);
@@ -227,6 +224,7 @@ export class Strips {
       const active = this._holdsActive(strip);
       const playing = this.player.active === strip.key && this.player.playing;
       strip.host.classList.toggle('is-active', active);
+      if (!active) strip.sub.textContent = strip.note;
       strip.host.classList.toggle('is-playing', playing);
       strip.button.setAttribute('aria-label', t(playing ? 'Pause {name}' : 'Play {name}', { name: strip.label }));
       const { pick } = strip.options;
@@ -257,6 +255,7 @@ export class Strips {
       const at = strip.shared ? this.player.toShared(active, t) : t;
       strip.head.style.left = `${Math.min(100, (at / span) * 100)}%`;
       if (!holds || strip.options.pick) continue;
+      if (!this.player.sources.get(active).loops) strip.sub.textContent = `${formatTime(t)} / ${formatTime(this.player.duration())}`;
       strip.paper.setAttribute('aria-valuemax', String(Math.round(this.player.duration())));
       strip.paper.setAttribute('aria-valuenow', String(Math.round(t)));
       strip.paper.setAttribute('aria-valuetext', formatTime(t));
