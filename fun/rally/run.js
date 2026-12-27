@@ -16,6 +16,11 @@ export function driveRoute(base, reverse) {
   const flip = (p) => flipInto({ ...p });
   return {
     ...base,
+    // Scenery stays in world space. Passing sounds use the driver's distance.
+    brook: base.brook && {
+      ...base.brook,
+      crossings: base.brook.crossings?.map(d => base.length - d).reverse(),
+    },
     character: (d) => base.character(base.length - d),
     jumps: base.jumps.map((jump) => ({ ...jump, distance: base.length - jump.distance })).reverse(),
     points: base.points.slice().reverse().map(flip),

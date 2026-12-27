@@ -1,6 +1,7 @@
 import { resident, shopSign } from '../../architecture/neighbours.js';
 import { hash } from '../../geology/surface.js';
 import { models } from './models.js';
+import { dressKiosk } from './stalls.js';
 
 // All positions are relative to the actual porch, landing or gallery floor.
 // In the upper villages the ground drops by several metres across a house.
@@ -102,23 +103,24 @@ export function kiosk(c, f, d) {
     if (i !== 0 || s < 0) panel(c, f.at(x, 1.652, 3.936, s*.78), side, .916,.308,0xf3db87,trim);
   }
   const moped = shop.at(-1.972, 0, i%2 ? 2.515 : 2.224, [.31,2.52,3.32,-.598,.64][i]);
-  moped.model(models.bike, { bike });
+  if (d !== 2064 && d !== 1690) moped.model(models.bike, { bike });
+  dressKiosk(c, f, shop, d);
   if (d === 4040) {
     repair(shop.at(.849,0,1.931,-.08));
     shop.at(1.09,0,3.155,.124).model(models.bike, { bike: 0x28529b });
     resident(c, shop.at(-.67,0,1.723,.423), 'stand', { shirt: 0x3b5281 });
     sit(c, shop.at(-2.54,0,3.504,.319), 0x698664);
   } else {
-    f.at(.071,0,0).model(models.fruit);
-    shop.model(models.shelves);
+    if (i === 1 || i === 4) {
+      f.at(.071,0,0).model(models.fruit);
+      shop.model(models.shelves);
+    }
     if (i === 4) {
-      shop.at(1.173,0,2.457,-.095).model(models.counter, { trim });
-      resident(c, shop.at(1.1,0,1.769,-.227), 'stand', { shirt: 0x97433d });
       riceTray(shop.at(-1.887,0,3.552), 0xeab347);
       shop.at(-2.677,0,3.415).model(models.basket);
     } else {
       if (i) shop.at(-1.244,0,1.168,.12).model(models.counter, { trim });
-      resident(c, shop.at(i ? -1.32 : .36, 0, i ? .41 : 1.27, .39), 'stand', { shirt: shirts[i] });
+      if (i) resident(c, shop.at(i === 1 ? -1.411 : -1.75, 0, i === 1 ? 2.634 : 2.621, .39), 'stand', { shirt: shirts[i] });
       tea(c, shop.at(.947,0,2.936,.108*i), i, i === 0);
     }
   }
@@ -127,6 +129,7 @@ export function kiosk(c, f, d) {
 export function platform(c, f, d) {
   const i = Math.floor(d / 4) % 7;
   const g = f.at(0,2.29,3.243,0,165);
+  yard(c, f, d);
   const clothX = d % 3 === 0 ? -1.473 : d % 5 === 0 ? -.721 : 1.007;
   g.at(clothX,.757,.758).model(models.indigo, { dye: indigo[d%4] });
   if (i === 2 || d === 1100 || d === 2030)
@@ -157,6 +160,15 @@ export function platform(c, f, d) {
 export function plankHouse(c, f, d) {
   const i = [34,66,118,742,2240,2990,3560,4090,4800].indexOf(d);
   const sill = f.at(0,.053,3.127,0,160);
+  // Fill the low patch in front of the centre door. On the high side the
+  // path rises sharply back to the road beyond the foot of the step.
+  const length = d === 3560 || d === 4800 ? 1.517 : d === 4090 ? 0.742 : 0.562;
+  f.box('rubble', 0xc4ad89, 0, -0.668, 3.559 + length / 2, 1.883, 1.346, length, 264);
+  f.box('stone', 0xdbc69e, 0, -0.003, 3.579 + length / 2, 1.912, 0.086, length, 264);
+  if (d === 2990) {
+    for (let i = 0; i < 5; i++)
+      f.box('stone', 0xbcab8b, 0, -0.671 - i * 0.174, 4.289 + i * 0.303, 1.973, 1.074, 0.323, 236);
+  }
   for (const x of (i%2 ? [-2.071,2.26] : [-4.12,-2.047,4.151]))
     sill.at(x,2.151,.034).model(models.maize, {}, .812 + .2*hash(i,x,8));
   // A sandstone ledge continues the narrow front sill. Tea, stored grain
@@ -190,5 +202,35 @@ export function shelter(c, f, d) {
   else {
     // A seat on the front edge, with legs hanging clear of the floor.
     resident(c, f.at(.547,.35,1.187,.09), 'sit', { shirt: shirts[d%7] });
+  }
+}
+
+// The timber strings are supported at the foot even on the downhill
+// plots. Some families have extended one banister in smooth bamboo.
+function yard(c, f, d) {
+  const apron = f.at(2.5, 0, 6.176, 0, 201);
+  apron.box('rubble', 0xb4a080, 0, -0.458, 0, 1.749, 0.898, 0.732);
+  apron.box('stone', 0xd1bb93, 0, -0.031, 0, 1.791, 0.091, 0.759);
+  if (d === 1136 || d === 1760)
+    apron.box('stone', 0xcab08c, 0, -0.487, 0.539, 1.818, 0.702, 0.351);
+  if ([1100, 1136, 1290, 1660, 1990, 2030].includes(d)) {
+    const x = d === 1290 || d === 1660 ? -0.692 : 0.692;
+    apron.rod('boards', 0x946735, [x, -0.01, -0.09], [x, 1.009, -0.09], 0.056, 0.041, 6);
+    apron.rod('boards', 0x946735, [x, 2.109, -2.13], [x, 3.061, -2.13], 0.052, 0.038, 6);
+    apron.rod('boards', 0xbb8b55, [x, 0.961, -0.09], [x, 3.026, -2.13], 0.044, 0.049, 6);
+  }
+
+  // At the guesthouses the left bay is open to a parked bike. Timber
+  // boards span two stone runners and sit below the woodpile shelf.
+  if (![1136, 1290, 1716, 2030].includes(d)) return;
+  const bay = f.at(-3.758, d === 2030 ? -0.013 : 0.024, 4.469, 0, 174);
+  for (const x of [-0.784, 0.778]) bay.box('stone', 0xb29978, x, -0.299, 0, 0.211, 0.481, 1.386);
+  for (let i = 0; i < 7; i++)
+    bay.box('boards', i % 3 ? 0x96693f : 0xb8895b, 0, -0.042, (i - 3) * 0.197, 2.353, 0.084, 0.191);
+  const turn = d === 1290 || d === 1136 ? -0.292 : 2.759;
+  bay.at(0, 0, 0, turn).model(models.bike, { bike: d === 1136 ? 0x9e251d : d === 2030 ? 0x275383 : 0x658583 });
+  if (d === 1716) {
+    const visitor = f.at(-4.591, 0, 5.727, 1.372);
+    resident(c, visitor, 'stand', { onSoil: true, shirt: 0xb95c42 });
   }
 }

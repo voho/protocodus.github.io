@@ -1,5 +1,6 @@
 import { hash } from '../../geology/surface.js';
 import { models } from './models.js';
+import { farmSteps, hamletPaths } from './paths.js';
 
 // Three short rows at the edge of the paddy and one on the far bank.
 // Keep the broad valley views through the gaps between settlements.
@@ -17,7 +18,7 @@ const hamlets = [
 const tin = [0x995039, 0x7d7e78, 0x666d77, 0x6a8e94, 0x917456, 0x785649];
 
 export function* plantHamlets(c, set) {
-  const { route } = c;
+  const { route } = c, doors = new Map();
   const banana = set.repeated('banana', 260, true), cane = set.repeated('bambooB', 420, true);
   for (const [d, lateral, turn] of hamlets) {
     yield;
@@ -32,6 +33,7 @@ export function* plantHamlets(c, set) {
     const scale = .94 + .24 * hash(d, 1, 142);
     const frame = set.frame(x, top - Math.min(1.05, (top - base) * .55), z, yaw);
     frame.model(models.farmstead, { roof: tin[d % tin.length] }, scale);
+    doors.set(d, farmSteps(frame, scale));
     // At village distance the colour and silhouette of the washing catch the light.
     const side = d % 3 ? 1 : -1;
     const rail = frame.at(side * 1.15 * scale, 2.975 * scale, 3.10 * scale, 0, 225);
@@ -57,4 +59,5 @@ export function* plantHamlets(c, set) {
     f.model(models.rack);
     f.reserve(0, 0, 2.5, .76);
   }
+  yield* hamletPaths(c, set, doors);
 }

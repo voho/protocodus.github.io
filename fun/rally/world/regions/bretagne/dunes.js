@@ -59,6 +59,7 @@ const ridges = [
 function* foredunes(c) {
   const blades = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   Object.assign(blades.userData, { range: 180, cellSize: 64, understory: true });
+  blades.defines = { STAGE_COVER: '' };
   const grass = (x, y, z, angle, scale, tint) =>
     c.instance(models.marram[0].geometry, blades, x, y, z, scale, scale, scale, angle, tint);
   const pos = [], uv = [], colours = [], indices = [];

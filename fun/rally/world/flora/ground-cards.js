@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { cutLeaves, thinLeafLighting } from './lighting.js';
+import { stemWind } from './wind.js';
 
 // One atlas and spatial batch cover herbs, flowers and small scrub. The yaw
 // of each instance identifies its tile; its silhouette faces the driver.
@@ -41,8 +42,9 @@ export function groundCards(ctx) {
   mat.userData.cellSize = 50;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.plantRange = ctx.plantRange;
+    shader.uniforms.windTime = ctx.windTime;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform vec4 plantRange;')
+      .replace('#include <common>', '#include <common>\nuniform vec4 plantRange;\n' + stemWind)
       .replace(
         '#include <uv_vertex>',
         `
@@ -74,6 +76,8 @@ export function groundCards(ctx) {
       vec3 soilNormal = instanceMatrix[1].xyz / tall;
       float groundSlope = -dot(soilNormal.xz, offset) / max(.55, soilNormal.y);
       vec3 placed = base + vec3(offset.x, tall * head * distantScale + groundSlope*(1.-.56*head), offset.y);
+      // The scrub and bilberry at the end of the atlas are woody.
+      placed.xz += stemSway(base.xz, tall * head * distantScale, slot >= 13. ? .031 : .072);
       vec2 spread = across*planeX*.88 + viewFacing*(.18+.16*head);
       vec3 clusterNormal = normalize(soilNormal * (.84 - .22*head) + vec3(spread.x,.22,spread.y));
       vec3 transformedNormal = mat3(viewMatrix)*clusterNormal;

@@ -713,6 +713,9 @@ export function* gatherCrowd(c) {
     // A hairpin can bring another piece of the road close by.
     const nearest = route.project(a.x, a.z);
     if (nearest.offset < nearest.width / 2 + 2.6) return null;
+    // The survey precedes earthworks. Stand on the final triangles after
+    // terraces, paved shoulders and house entrances have been cut in.
+    if (c.drivingGround) a.y = c.drivingGround(a.x, a.z, nearest);
     return a;
   }
   function tapeLine(d0, d1, side) {

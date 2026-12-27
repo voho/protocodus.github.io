@@ -1,3 +1,4 @@
+import { footpath } from '../../architecture/driveways.js';
 import { hash } from '../../geology/surface.js';
 
 // Two old estates on the crown of the hill. The track up to each farmhouse
@@ -27,6 +28,26 @@ const acrossValley = [
   [1604, -1450, -1.87, 0xf2e5d6],
   [2380, -2462, -1.32, 0xf5c999],
 ];
+
+// The distant farms share their access with the two closer courtyards.
+// Follow the clay ridges and leave the cypresses on the verge of the lane.
+const ridgeLanes = [
+  [[1518,-1819], [1522,-1803], [1536,-1788], [1558,-1776], [1589,-1755], [1601,-1734],
+    [1607,-1697], [1613,-1636], [1614,-1586], [1608,-1544], [1602,-1514], [1593,-1477],
+    [1592,-1462], [1594,-1456], [1597.4,-1452.1]],
+  [[2330,-2608], [2331,-2600], [2334,-2591], [2339,-2580], [2348,-2575], [2356,-2569],
+    [2367,-2544], [2374,-2529], [2382,-2488], [2381,-2479], [2374,-2477], [2369,-2473], [2368,-2466], [2369,-2462], [2373.2,-2460.3]],
+];
+const yardLanes = [
+  [[1534,-1821], [1530,-1820], [1527,-1822], [1526.3,-1834.3]],
+  [[2322,-2616.8], [2322,-2612], [2319,-2608]],
+  [[2334.7,-2609.3], [2330,-2608], [2333,-2601], [2339,-2597], [2343,-2594.7]],
+];
+
+export function estatePaths(c) {
+  for (const lane of [...ridgeLanes, ...yardLanes])
+    footpath(c, lane.map(([x, z]) => ({ x, z })), 2.64);
+}
 
 export function poderi(c, set) {
   for (const [x, z, turn, wall] of acrossValley)

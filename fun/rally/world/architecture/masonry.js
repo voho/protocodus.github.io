@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { normalSteps } from '../mesh-normals.js';
 import { finishSteps } from '../construction.js';
-import { cottageGlazing, stoneWeather, wallWeather } from './facades.js';
+import { cottageGlazing, pavingWeather, stoneWeather, wallWeather } from './facades.js';
 import { sampleRoadside } from '../roadside-probes.js';
 
 // One indexed mesh per finish, cell and viewing range. Distances and UV scales are in metres.
@@ -27,13 +27,14 @@ export function architecture(c) {
       panes: 'architecture/cottage-rooms',
       signs: 'architecture/signs',
       ivy: 'architecture/ivy',
+      wildOlive: 'flora/southern/sprays',
       barrel: 'clay_roof_tiles',
       rubble: 'old_stone_wall',
       rock: 'geology/tower-face',
       signage: 'regions/signs',
     };
     const common = { vertexColors: true, side: THREE.DoubleSide };
-    if (maps[key]) common.map = c.texture(maps[key], ['glass', 'panes', 'signs', 'signage', 'ivy'].includes(key));
+    if (maps[key]) common.map = c.texture(maps[key], ['glass', 'panes', 'signs', 'signage', 'ivy', 'wildOlive'].includes(key));
     let m;
     if (key === 'tiles' || key === 'slate' || key === 'barrel') {
       const normalMap = c.texture('architecture/' + { tiles: 'pantiles', slate: 'slates', barrel: 'barrel' }[key] + '-normal');
@@ -55,7 +56,7 @@ export function architecture(c) {
         roughness: 0.2,
         envMapIntensity: 0.55,
       });
-    } else if (key === 'ivy') {
+    } else if (key === 'ivy' || key === 'wildOlive') {
       m = new THREE.MeshLambertMaterial({ ...common, alphaTest: 0.38 });
     } else if (key === 'metal') {
       m = new THREE.MeshStandardMaterial({ ...common, metalness: 0.56, roughness: 0.42 });
@@ -97,10 +98,11 @@ export function architecture(c) {
       variation.colorSpace = THREE.NoColorSpace;
       wallWeather(m, variation, key === 'logWall');
     }
-    if (['stone', 'rubble', 'lime', 'rock'].includes(key)) {
+    if (['stone', 'rubble', 'lime', 'rock', 'paving'].includes(key)) {
       const variation = c.texture('geology/terrain-variation');
       variation.colorSpace = THREE.NoColorSpace;
-      stoneWeather(m, variation, c.stage.id);
+      if (key === 'paving') pavingWeather(m, variation);
+      else stoneWeather(m, variation, c.stage.id);
     }
     if (key === 'paintedWood') {
       m.onBeforeCompile = (shader) => {
@@ -336,6 +338,17 @@ export function architecture(c) {
         g.setAttribute('uv', new THREE.Float32BufferAttribute(data.uv, 2));
         if (data.climate) g.setAttribute('wallClimate', new THREE.Float32BufferAttribute(data.climate, 4));
         if (data.probes) g.setAttribute('paneProbe', new THREE.Float32BufferAttribute(data.probes, 3));
+        if (data.material === finishes.get('paving')) {
+          // A footway can turn through many separate paving strips. Carry
+          // metres from the road edge across their joins, at 32 steps/m.
+          const curb = new Uint8Array(data.pos.length / 3), p = {};
+          for (let i = 0; i < curb.length; i++) {
+            if (i && !(i % 1024)) yield;
+            c.route.projectInto(data.pos[i * 3], data.pos[i * 3 + 2], p.distance, p);
+            curb[i] = THREE.MathUtils.clamp(Math.round((p.offset - p.width / 2) * 32), 0, 255);
+          }
+          g.setAttribute('curb', new THREE.BufferAttribute(curb, 1));
+        }
         g.setIndex(data.idx);
         if (data.normals) g.setAttribute('normal', new THREE.Float32BufferAttribute(data.normals, 3));
         else yield* normalSteps(g);

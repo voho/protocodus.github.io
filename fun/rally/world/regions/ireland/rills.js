@@ -5,7 +5,12 @@ import { hash, smooth } from '../../geology/surface.js';
 // Keep the banks in register with the carved stream. On Mount Eagle it is
 // the steep feeder above the ford, at Gletsch the wider infant Rhône.
 export function* rills(c, plants) {
-  const { route } = c, { stations, distance } = route.brook;
+  for (const w of c.route.brook.channels)
+    if (!w.pond) yield* dressRill(c, plants, w);
+}
+
+function* dressRill(c, plants, { stations, distance, parapet }) {
+  const { route } = c;
   const alpine = c.stage.id === 'furka';
   const pos = [], uv = [], froth = [], indices = [];
   let previous = -1;
@@ -37,14 +42,14 @@ export function* rills(c, plants) {
     for (let n = 0; n < count; n++) for (const side of [-1, 1]) {
       const pick = (j) => hash(i, side * (n + 1), j);
       const t = (n + pick(1)) / count, centreX = q.x + (b.x - q.x) * t, centreZ = q.z + (b.z - q.z) * t;
-      const stone = pick(2) < (alpine ? 0.65 : 0.86);
+      const stone = pick(2) < (alpine ? 0.65 : 0.86) && (!parapet || pick(11) > .46);
       const across = side * (q.width + (stone ? -0.5 + 2.15 * pick(3) : 1.25 + 2.5 * pick(3)));
       const x = centreX - dz * across, z = centreZ + dx * across;
       const p = route.project(x, z, distance + q.s);
       if (p.offset < p.width / 2 + 4.65) continue;
       const y = route.heightAt(x, z, p.distance);
       if (stone) {
-        const size = (alpine ? 0.39 : 0.3) + pick(4) ** 2 * 0.93 + flow * 0.3;
+        const size = ((alpine ? 0.39 : 0.3) + pick(4) ** 2 * 0.93 + flow * 0.3) * (parapet ? .7 : 1);
         const tint = Math.abs(across) < q.width + 0.2 ? 0x72787e : alpine ? 0xbcc4cc : 0x8e959c;
         c.instance(pick(5) < 0.5 ? c.geos.boulder : c.geos.sculptedBoulderB, c.mats.stone, x, y - 0.09, z,
           size * 1.33, size * (0.71 + pick(6) * 0.6), size, Math.atan2(-dz, dx) + pick(7) - 0.5, tint);

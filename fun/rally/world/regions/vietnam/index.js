@@ -61,6 +61,8 @@ export const land = {
   wild: 0.4,
   sward: 1.1,
   clarity: 1.1,
+  // The subtropical hillside stays green as the rice ripens.
+  leafFall: .36,
   landmarks,
   planting,
 };

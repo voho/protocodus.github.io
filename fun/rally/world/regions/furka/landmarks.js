@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { farmDrive } from '../../architecture/driveways.js';
+import { farmDrive, footpath } from '../../architecture/driveways.js';
+import { stairLane } from '../../architecture/hillside.js';
 import { pavementOffset } from '../../../road-surface.js';
 import { hash, smooth } from '../../geology/surface.js';
 import { builder, crags } from '../building.js';
@@ -108,6 +109,7 @@ export function* landmarks(c) {
   const view = set.beside('belvedere', 4052, 1, 3.4, { eaves: 0.6, cutBank: true });
   view.box('paving', 0xede9dc, 0, -0.29, 6.72, 22.18, 0.55, 1.58);
   view.box('stone', 0xd7d3c7, 0, -0.25, 7.47, 22.25, 0.51, 0.18);
+  footpath(c, [c.at(4052, route.sample(4052).width / 2), view.map([0, 0, 7.42])], 2.75);
   for (const side of [-1, 1]) {
     decorate(bench, view, side * 7.2, -0.01, 6.56);
     for (const x of [1.8, 5.4, 9.0]) decorate(geraniums, view, x * side, 3.78, 6.2);
@@ -122,12 +124,16 @@ export function* landmarks(c) {
   const end = route.sample(route.length), sn = Math.sin(end.heading), cs = Math.cos(end.heading);
   const inn = set.place('passInn', end.x + sn * 68 - cs * 35, end.z - cs * 68 - sn * 35, 0.92 - end.heading, { cutBank: true });
   terrace(inn);
-  const approach = inn.map([-6.6, 0, 16.4]);
-  farmDrive(c, route.length + 3.6, -7, [approach.x, approach.z], { x: end.x + sn * 27 - cs * 7.8, z: end.z - cs * 27 - sn * 7.8 });
+  const approach = inn.map([-6.6, -2.29, 16.4]);
+  const forecourt = { x: end.x + sn * 27 - cs * 7.8, z: end.z - cs * 27 - sn * 7.8 };
+  farmDrive(c, route.length + 3.6, -7, [approach.x, approach.z], forecourt);
+  stairLane(c, forecourt, approach, { start: 5.16, inset: .44, width: 2.35 });
   for (const x of [-11.2, -1.2, 5.8, 11.6]) decorate(bench, inn, x, 0.13, 7.22);
   yield* upPass(c, set, art);
   openDrives(c, set);
-  for (const [distance, side] of [[452, -1], [2004, 1], [3140, -1], [4238, -1], [4716, -1]]) set.beside('signpost', distance, side, 1.6, { eaves: 0 });
+  // Yellow hiking arrows only at a real branch off the pass road.
+  for (const distance of [682, 4100, route.length - 4.5])
+    set.beside('signpost', distance, -1, 1.72, { eaves: 0, turn: -.34 });
   yield;
   // Granite bollards guard the drop. Tall poles find the road for the snow ploughs.
   const bollard = set.repeated('bollard', 230), pole = set.repeated('snowPole', 320);

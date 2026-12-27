@@ -135,53 +135,73 @@ function outside(r, x, z) {
 // Keep the stoop, seats and flower beds on the same small level plot as
 // the house, blending the garden back into the hillside before the verge.
 export function cottageGrade(r, x, z, edge, y) {
-  const blend = (1 - smooth(2.35, 6.45, outside(r, x, z))) * smooth(.9, 3.2, edge);
+  const blend = (1 - smooth(2.35, r.apron ?? 6.45, outside(r, x, z))) * smooth(.9, 3.2, edge);
   return y + (r.padHeight - y) * blend;
+}
+
+function line(grid, seg, range) {
+  const { a, b } = seg,
+    ux = b.x - a.x,
+    uz = b.z - a.z;
+  grid.add(
+    Math.min(a.x, b.x) - range,
+    Math.min(a.z, b.z) - range,
+    Math.max(a.x, b.x) + range,
+    Math.max(a.z, b.z) + range,
+    { ...seg, ux, uz, inv: 1 / Math.max(0.0001, ux * ux + uz * uz) },
+  );
+}
+
+// Landmarks settle the heights before the trees go in. Index the earthworks
+// separately because vegetation can still add reservations for ground cover.
+export function bankProfile(ctx) {
+  if (ctx.bankProfile) return ctx.bankProfile;
+  const cuttings = spatialBins(20);
+  for (const r of ctx.reservations) {
+    if (r.padHeight !== undefined || r.cutHeight !== undefined)
+      cuttings.add(r.x - r.sx - 12, r.z - r.sz - 12, r.x + r.sx + 12, r.z + r.sz + 12, r);
+  }
+  for (const ramp of ctx.grades ?? []) line(cuttings, { ...ramp, grade: true }, ramp.half + 4);
+  // Cut a shelf into an uphill bank. Preserve the road and the downhill
+  // side, where the model's stone foundation is already exposed.
+  ctx.bankProfile = (x, z, edge, y) => {
+    const plots = cuttings.at(x, z);
+    if (!plots) return y;
+    for (const r of plots) {
+      if (r.grade) {
+        const t = Math.max(0, Math.min(1, ((x - r.a.x) * r.ux + (z - r.a.z) * r.uz) * r.inv));
+        const target = r.a.y + (r.b.y - r.a.y) * t;
+        const blend = (1 - smooth(r.half, r.half + 3.8, segmentDistance(x, z, r))) * smooth(.9, 3.1, edge);
+        y += (target - y) * blend;
+        continue;
+      }
+      if (r.padHeight !== undefined) {
+        y = cottageGrade(r, x, z, edge, y);
+        continue;
+      }
+      if (y <= r.cutHeight) continue;
+      const cut = (1 - smooth(2, 8, outside(r, x, z))) * smooth(.9, 3.2, edge);
+      y -= cut * (y - r.cutHeight);
+    }
+    return y;
+  };
+  return ctx.bankProfile;
 }
 
 export function fieldMargins(ctx) {
   if (ctx.fieldMargins) return ctx.fieldMargins;
   const fences = spatialBins(10),
     paths = spatialBins(10),
-    obstacles = spatialBins(14),
-    cuttings = spatialBins(20);
-  function line(grid, seg, range) {
-    const { a, b } = seg,
-      ux = b.x - a.x,
-      uz = b.z - a.z;
-    grid.add(
-      Math.min(a.x, b.x) - range,
-      Math.min(a.z, b.z) - range,
-      Math.max(a.x, b.x) + range,
-      Math.max(a.z, b.z) + range,
-      { ...seg, ux, uz, inv: 1 / Math.max(0.0001, ux * ux + uz * uz) },
-    );
-  }
+    obstacles = spatialBins(14);
   for (const l of ctx.fences) line(fences, l, 3.0);
   for (const l of ctx.drives) line(paths, l, l.radius + 1.5);
   for (const r of ctx.reservations) {
+    if (r.path) continue;
     const pad = r.bedrock ? 8 : r.cottage || r.lawn ? 5 : 0.7;
     obstacles.add(r.x - r.sx - pad, r.z - r.sz - pad, r.x + r.sx + pad, r.z + r.sz + pad, r);
-    if (r.padHeight !== undefined || r.cutHeight !== undefined)
-      cuttings.add(r.x - r.sx - 12, r.z - r.sz - 12, r.x + r.sx + 12, r.z + r.sz + 12, r);
   }
   ctx.fieldMargins = {
-    // Cut a shelf into an uphill bank. Preserve the road and the downhill
-    // side, where the model's stone foundation is already exposed.
-    cutBank(x, z, edge, y) {
-      const plots = cuttings.at(x, z);
-      if (!plots) return y;
-      for (const r of plots) {
-        if (r.padHeight !== undefined) {
-          y = cottageGrade(r, x, z, edge, y);
-          continue;
-        }
-        if (y <= r.cutHeight) continue;
-        const cut = (1 - smooth(2, 8, outside(r, x, z))) * smooth(.9, 3.2, edge);
-        y -= cut * (y - r.cutHeight);
-      }
-      return y;
-    },
+    cutBank: bankProfile(ctx),
     rockDistance(x, z) {
       let d = 8;
       for (const r of obstacles.at(x, z) ?? []) {

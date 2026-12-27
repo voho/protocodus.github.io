@@ -856,21 +856,4 @@ def mailbox():
     return m
 
 
-def stop_sign():
-    m = Model('stopSign', seed=1, reach=0.5)
-    m.box('metal', (-0.03, 0.0, -0.5), (0.03, 0.04, 2.9), 0x8f9494, skip='d')
-    ring = [(0.38 * math.cos(math.radians(22.5 + 45 * i)), 0.38 * math.sin(math.radians(22.5 + 45 * i))) for i in range(8)]
-    for r, y, c in ((1.0, -0.012, WHITE), (0.93, -0.016, 0xb5202a)):
-        m.poly('metal', [(x * r, y, 2.5 + z * r) for x, z in ring], c, flat=True)
-    m.poly('metal', [(x, 0.0, 2.5 + z) for x, z in reversed(ring)], 0x9a9f9f)
-    strokes = {'S': [((0.9, 1), (0, 1)), ((0, 1), (0, 0.5)), ((0, 0.5), (0.9, 0.5)), ((0.9, 0.5), (0.9, 0)), ((0.9, 0), (0, 0))], 'T': [((0, 1), (1, 1)), ((0.5, 1), (0.5, 0))],
-               'O': [((0, 0), (0, 1)), ((0, 1), (0.9, 1)), ((0.9, 1), (0.9, 0)), ((0.9, 0), (0, 0))], 'P': [((0, 0), (0, 1)), ((0, 1), (0.9, 1)), ((0.9, 1), (0.9, 0.5)), ((0.9, 0.5), (0, 0.5))]}
-    for i, ch in enumerate('STOP'):
-        for (x0, z0), (x1, z1) in strokes[ch]:
-            p = lambda x, z: (-0.27 + i * 0.145 + x * 0.105, 2.39 + z * 0.22)
-            (a, b), (c, d) = p(x0, z0), p(x1, z1)
-            m.box('metal', (min(a, c) - 0.013, -0.02, min(b, d) - 0.013), (max(a, c) + 0.013, -0.015, max(b, d) + 0.013), WHITE, skip='b')
-    return m
-
-
-MODELS = [bridge, barn, silo, bins, grain_leg, farmhouse, church, shed, hydrangea, tractor, wagon, combine, wind_pump, turbine, rotor, water_tower, mailbox, stop_sign, rocker, porch_swing, barrow, market]
+MODELS = [bridge, barn, silo, bins, grain_leg, farmhouse, church, shed, hydrangea, tractor, wagon, combine, wind_pump, turbine, rotor, water_tower, mailbox, rocker, porch_swing, barrow, market]

@@ -6,6 +6,7 @@ import { bales, builder } from '../building.js';
 import { stageFurniture } from '../dressing.js';
 import { models } from './models.js';
 import { farmLife } from './porches.js';
+import { fishingDock, serviceTracks } from './access.js';
 
 export function* landmarks(c) {
   yield* stageFurniture(c, { posts: false });
@@ -39,7 +40,6 @@ export function* landmarks(c) {
     c.knockable({ x, z, radius: 0.12, mass: 12 }, () => set.repeated('mailbox', 160)(x, y, z, -angle - (side * Math.PI) / 2));
   }
   yield;
-  for (const [distance, side, turn] of stops) set.beside('stopSign', distance, side, 1.4, { eaves: 0, turn });
   // Power lines follow the section roads.
   for (const [from, to, side] of lines) {
     const poles = [];
@@ -54,8 +54,10 @@ export function* landmarks(c) {
   for (const spot of paddocks) boardFence(c, ...spot);
   for (const spot of pastures) wireFence(c, ...spot);
   yield;
+  const tower = set.place('waterTower', 3506, -1790, 0.4);
+  serviceTracks(c, set, tower);
+  fishingDock(c, set);
   bales(c, [HAY], 38);
-  set.place('waterTower', 3506, -1790, 0.4);
   windFarm(c, set);
   yield* farmLife(c, set);
   yield* set.finishSteps();
@@ -302,8 +304,7 @@ const farmyards = [
   ['shed', 4520, 1, 26, 0], ['bins', 4556, -1, 22, 0],
 ];
 // [distance, side, length, how much further along the road it ends]
-const drives = [[56, 1, 30, 14], [1868, 1, 32, 12], [2368, 1, 26, 22], [2494, -1, 60, 26], [3372, 1, 28, 18], [4110, -1, 26, 10]];
-const stops = [[1064, -1, 0], [2092, -1, 0.2], [2500, -1, 0.6], [2696, 1, 0], [3996, 1, 0.3]];
+const drives = [[56, 1, 30, 14], [1868, 1, 32, 12], [2368, 1, 26, 22], [2494, -1, 60, 26], [3372, 1, 21, 12], [4110, -1, 18, 10]];
 const lines = [[14, 420, -1], [1700, 2064, -1], [2130, 2490, -1], [3300, 3940, -1], [4060, 4560, 1]];
 const paddocks = [[128, 206, 1, 3.4], [1800, 1846, 1, 4], [1878, 1960, 1, 3.4], [2300, 2341, 1, 3.6], [2440, 2486, 1, 3.4], [3440, 3530, 1, 3.4], [4150, 4240, -1, 3.4]];
 // [from, to, side, setback, gated span]

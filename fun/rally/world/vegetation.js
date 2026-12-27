@@ -11,6 +11,7 @@ import { plantCragWoodland } from './flora/crag-woodland.js';
 import { groundCards } from './flora/ground-cards.js';
 import { dressWoodlandEdgeSteps } from './flora/woodland-edge.js';
 import { pavementDistance } from '../road-surface.js';
+import { bankProfile } from './grass-surface.js';
 
 const aspect = {
   broadleaf0: 0.639,
@@ -47,6 +48,8 @@ export function plantStage(c) {
 function branchMaterials(c, sprays) {
   const nearMaterials = treeMaterials(c.texture, sprays);
   nearMaterials.foliage.defines = { STAGE_CROWN: '' };
+  // The Mediterranean spray atlas also has broad evergreen leaves.
+  nearMaterials.foliage.customProgramCacheKey = () => 'branch-sprays-' + (sprays ?? 'northern');
   for (const mat of [nearMaterials.bark, nearMaterials.foliage]) {
     mat.userData.layer = 'branches';
     mat.userData.branchMesh = true;
@@ -56,7 +59,8 @@ function branchMaterials(c, sprays) {
       treeLodShader(shader, c.eye, false);
       bendBranchMesh(shader, c.windTime);
       if (leaves) {
-        thinLeafLighting(shader, 0.7, '(0.57+0.43*step(.5,vMapUv.y))');
+        thinLeafLighting(shader, .7, '(0.57+0.43*step(.5,vMapUv.y))', 0,
+          sprays ? '-1.' : 'vMapUv.y > .5 ? vTreeSeed : -1.');
         cutLeaves(shader);
         // The normals already point out of the crown on both sides of a leaf.
         shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal *= faceDirection;');
@@ -83,6 +87,7 @@ export function createPlanting(c) {
   const { route } = c,
     L = route.length;
   const { flora } = route.land;
+  const cutBank = bankProfile(c);
   const crowns = new Map();
   const localWood = branchMaterials(c), southernWood = flora && branchMaterials(c, flora.sprays);
   const sunDirection =
@@ -107,9 +112,9 @@ export function createPlanting(c) {
   function grow(x, z, kind, h, widthScale, tint, p, summitY, snaps) {
     // Soil fitted to a garden still carries a solid tree or yielding
     // hedge. Only an elevated planting on a crag bypasses road contact.
-    const y = summitY ?? p.soil ?? route.heightAt(x, z, p.distance);
     const verge = pavementDistance(x, z, p, L) - p.width / 2;
     if (summitY === undefined && verge < 0.8) return;
+    const y = summitY ?? p.soil ?? cutBank(x, z, verge, route.heightAt(x, z, p.distance));
     let w = h * (aspect[kind] ?? 0.78) * widthScale;
     // Broad crowns frequent the clearings; spruce, Scots pine and beech
     // interleave in the forest. Patch membership is stable in world space.

@@ -21,6 +21,7 @@ function* washScrub(c) {
   const { route } = c, { geometry } = models.scrub[0], tint = new THREE.Color(), near = {};
   const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   Object.assign(material.userData, { understory: true, cellSize: 176, range: 505 });
+  material.defines = { STAGE_COVER: '' };
   material.onBeforeCompile = (shader) => {
     shader.uniforms.scrubReach = c.skylineRange;
     shader.vertexShader = shader.vertexShader

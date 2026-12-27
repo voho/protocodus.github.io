@@ -4,6 +4,7 @@ import { fieldMargins } from '../grass-surface.js';
 import { CLOVER, HAY, HEATH, OLIVE, RICE, STUBBLE, VINE, WHEAT, YARD, hash, noise } from '../geology/surface.js';
 import { fadePlants, thinLeafLighting } from './lighting.js';
 import { models } from './wayside.js';
+import { bendFlowers } from './wind.js';
 
 // Colonies, not a row of isolated plants at a fixed setback. Each rule
 // chooses a species for one patch. Individual roots still have to pass the
@@ -78,12 +79,7 @@ function plantMaterial(ctx) {
   mat.onBeforeCompile = (shader) => {
     fadePlants(shader, ctx, 'plantRange.y');
     thinLeafLighting(shader, .55);
-    shader.uniforms.gustTime = ctx.windTime;
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float gustTime;')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-        float gust = sin(dot(instanceMatrix[3].xz, vec2(.14,.063)) + gustTime * 1.56);
-        transformed.xz += vec2(.04, .017) * gust * position.y * position.y;`);
+    bendFlowers(shader, ctx.windTime);
   };
   return mat;
 }

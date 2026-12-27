@@ -1,4 +1,5 @@
 import { farmDrive } from '../../architecture/driveways.js';
+import { gradeLane } from '../../architecture/hillside.js';
 import { builder, crags } from '../building.js';
 import { stageFurniture } from '../dressing.js';
 import { layLake } from '../lake.js';
@@ -8,6 +9,7 @@ import { doorways, terraceHouse, thresholds } from './doorways.js';
 import { footways, steps } from './footways.js';
 import { models } from './models.js';
 import { plazuelas } from './plazuelas.js';
+import { subida } from './subida.js';
 import { terraces } from './terraces.js';
 
 const petals = [0xe33d65, 0xd82771, 0xb6294d, 0xe06597, 0xc13e99];
@@ -70,6 +72,11 @@ export function* landmarks(c) {
     // both the balcony foundations and their stairs on the downhill side.
     const bend = f.map([2.037 * side, 0, side < 0 ? 20.813 : 17.127]);
     farmDrive(c, entry + 4, side * setback, [gate.x, gate.z], bend);
+    // Carry the drive over the drainage hollow below the first mill.
+    // The second already climbs most of the way before the bend.
+    bend.y = Math.max(y - 2.04, c.route.heightAt(bend.x, bend.z));
+    if (side < 0) gradeLane(c, c.at(entry, side * (c.route.sample(entry).width / 2 + 2.9)), bend);
+    gradeLane(c, bend, { ...gate, y: y - .06 });
   }
   set.beside('casaE', 640, 1, 5, { paint: dress(1), eaves: 0.3 });
   set.beside('casaD', 4704, 1, 7, { paint: dress(3), eaves: 0.3, sink: -0.095 });
@@ -125,6 +132,7 @@ export function* landmarks(c) {
   yield* doorways(c, set, tile);
   yield* plazuelas(c, set, tile, mural);
   yield* cortijos(c, set, tile);
+  yield* subida(c, set, keep, church);
   yield* set.finishSteps();
 }
 

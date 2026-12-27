@@ -332,6 +332,7 @@ export const stillDither = { value: 0 };
 // The projected views use this same turn. Position is in the stage frame,
 // so reversing a run or restarting it cannot turn a tree around.
 export const treeYaw = (x, z) => (x * .37 + z * .51) % (2 * Math.PI);
+export const trunkSeed = root => `fract(dot(${root},vec2(.40179,.30738)))`;
 
 // A single threshold chooses the representation for a whole ray, including
 // the trunk and all leaves in front of one another. Randomising per leaf
@@ -348,7 +349,7 @@ export function treeLodShader(shader, eye, distant, paired = 'true', phase = dit
   const transition = shadow ? `
     vTreeSpot=position*13.;
     vTreeLod=${paired} ? smoothstep(stopAt - ${rows ? '8.' : '14.'}, stopAt, distance(treeEye.xyz,treeOrigin)) : 1.;` : `
-    vTreeSeed=${rows ? '0.' : 'fract(dot(treeOrigin.xz,vec2(.40179,.30738)))'};
+    vTreeSeed=${rows ? '0.' : trunkSeed('treeOrigin.xz')};
     ${tree ? `stopAt*=branchFraction(length(instanceMatrix[1].xyz)${distant ? '' : '*treeHeight'});` : ''}
     stopAt*=1.-.086*vTreeSeed;
     float band=min(${rows ? '15.' : '42.'}, stopAt*.51);

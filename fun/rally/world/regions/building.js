@@ -117,6 +117,7 @@ export function builder(c, models) {
       if (!surfaces.has(key)) {
         const source = leafy ? new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }) : kit.material(finish);
         const material = source.clone();
+        if (leafy) material.defines = { STAGE_COVER: '' };
         material.onBeforeCompile = source.onBeforeCompile;
         material.customProgramCacheKey = source.customProgramCacheKey;
         Object.assign(material.userData, { range, cellSize: range <= 140 ? 64 : 160 });

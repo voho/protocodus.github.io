@@ -1,5 +1,5 @@
 import { scatteredTexture, hillside, headland } from './geology/variation.js';
-import { cropSurface, distantCrop, fieldEdge } from './geology/fields.js';
+import { cropSurface, distantCrop, fieldEdge, fieldPigment } from './geology/fields.js';
 import { terraces } from './regions/terraces.js';
 import { terrainIndices, terrainSteps } from './sight.js';
 import { weather } from './daylight.js';
@@ -58,7 +58,8 @@ function terrainColor(ctx, x, z, p, offset, land, colors, meadow, plots) {
   else cropSurface(ctx.cropRows, crop, x, z, plots);
   meadowAlbedo(x, z, fieldColor, crop, country.meadow);
   if (country.bare) fieldColor.lerp(country.meadow.rock, country.bare(x, z) * (1 - crop.weight));
-  meadow.push(fieldColor.r, fieldColor.g, fieldColor.b, habitat.wet);
+  const wet = offset < 268 ? fieldPigment(crop, fieldColor, habitat.wet, country.height, x, z) : habitat.wet;
+  meadow.push(fieldColor.r, fieldColor.g, fieldColor.b, wet);
   colors.push(1 - shade * 0.75, 1 - shade * 0.68, 1 - shade * 0.51);
   // Tilled land is bare or closed, never patchy like a pasture. Wear above 1 draws furrows.
   return THREE.MathUtils.lerp(groundWear(x, z), tilth[crop.kind] ?? 0, crop.weight);
@@ -225,9 +226,12 @@ export function* buildGroundSteps(ctx) {
         furrowAxis=plough*inversesqrt(max(.01,dot(plough,plough)));
         float row=dot(vWorldPos.xz,plough)+(field2.g-.5)*1.54+(fine.b-.5)*.62;
         tilled*=smoothstep(.46,.93,-vPlot.w)*(1.-smoothstep(.9,2.4,fwidth(row)));
-        tilled*=.52+.48*smoothstep(.15,.83,field.b*.53+fine.r*.47);
+        // The plough follows the measured bearing. Old furrows later
+        // close up in the wetter pockets and survive in drier patches.
+        float clods=smoothstep(.27,.75,field.b*.26+fine.r*.21+swath*.53-.20*damp);
+        tilled*=.28+.67*clods;
         furrow=vec2(sin(row),cos(row))*tilled*worn;
-        covered*=1.+.42*furrow.x;
+        covered*=1.+.32*furrow.x;
         // Mix bare stone and the turf in the cracks. Project on all
         // three axes, weighted by the smooth hillside normal, so the
         // triangular grid never becomes a pattern across a cutting.
@@ -306,7 +310,8 @@ export function* buildGroundSteps(ctx) {
           *smoothstep(24.,117.,vViewPosition.z)*(1.-.6*wooded);
         covered=plantedField(covered,vMeadow.rgb,vPlot,vWorldPos.xz,length(cameraPosition.xz-vWorldPos.xz),vMargin,field2);
         diffuseColor.rgb*=mix(covered,distant,smoothstep(.001,1.,vLandData.w)) * cloudDapple;
-      }${route.land.terraces ? 'diffuseColor.rgb=terraced(diffuseColor.rgb,vWorldPos,mix(vPlot.x,1.,vLandData.w)*(1.-smoothstep(.2,.45,vLandData.z))*smoothstep(3.,8.,vMargin),smoothstep(30.,134.,vMargin),groundMixMap);' : ''}`,
+      }${route.land.terraces ? 'diffuseColor.rgb=terraced(diffuseColor.rgb,vWorldPos,mix(vPlot.x,1.,vLandData.w)*(1.-smoothstep(.2,.45,vLandData.z))*smoothstep(3.,8.,vMargin),smoothstep(30.,134.,vMargin),groundMixMap);' : ''}
+      diffuseColor.rgb=autumnCover(diffuseColor.rgb,vWorldPos.xz);`,
       )
       .replace(
         '#include <normal_fragment_maps>',
@@ -393,7 +398,11 @@ export function* buildGroundSteps(ctx) {
             dist = pavementDistance(x, z, p, route.length) - p.width / 2;
           const recess = recessAt(x, z, p, dist);
           let y = yards.cutBank(x, z, dist, route.heightAtProjection(x, z, p)) - recess;
-          if (cells === 64 && (i === 0 || i === cells || j === 0 || j === cells)) {
+          // Two detailed tiles retain the same 2 m edge vertices beside
+          // the lane, at every LOD. Flattening those to the 8 m grid cuts
+          // across paths and can lift a bank through the middle of steps.
+          const fineEdge = dist < 14.5 && p.offset < 34;
+          if (cells === 64 && !fineEdge && (i === 0 || i === cells || j === 0 || j === cells)) {
             const ux = Math.floor(x / 8) * 8,
               uz = Math.floor(z / 8) * 8;
             const horizontal = j === 0 || j === cells,
@@ -411,6 +420,9 @@ export function* buildGroundSteps(ctx) {
           pos.push(x, y, z);
           uv.push(x / 5.3, z / 5.3);
           const wear = terrainColor(ctx, x, z, p, p.offset, land, col, meadow, plots);
+          // Irrigated terraces build raised rims from the crop weight.
+          // Don't grow a rice-bank across the submerged floor of a pond.
+          if (dist > 5.4 && recess > 0) plots[plots.length - 4] = 0;
           margins.push(dist, yards.cottageDistance(x, z), yards.rockDistance(x, z), wear);
         }
       }

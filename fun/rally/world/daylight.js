@@ -17,6 +17,7 @@ export const weather = {
   reflections: { value: null },
   environment: { value: 0 },
   wet: { value: 0 },
+  autumn: { value: 0 },
   rain: { value: 0 },
   snow: { value: 0 },
   // Strength of the lamps, the distance in metres where they give out, and
@@ -41,7 +42,7 @@ export const ditherPhase = { value: -1 };
 export const shadowReach = { near: 18, nearStep: 4, broad: 66, broadStep: 18 };
 
 // `clarity` thins the haze where the air is drier or higher than in Bohemia.
-export function setDaylight(condition, { clarity, mistTop, mistLayer }) {
+export function setDaylight(condition, { clarity, mistTop, mistLayer, leafFall = 1 }) {
   sunDirection.fromArray(condition.sun).normalize();
   lightRight.set(sunDirection.z, 0, -sunDirection.x).normalize();
   lightUp.crossVectors(sunDirection, lightRight);
@@ -51,6 +52,7 @@ export function setDaylight(condition, { clarity, mistTop, mistLayer }) {
   shadowReach.broad = 66 + 54 * steep;
   shadowReach.broadStep = 18 + 20 * steep;
   weather.wet.value = condition.wet;
+  weather.autumn.value = (condition.autumn ?? 0) * leafFall;
   weather.rain.value = condition.rain;
   weather.snow.value = condition.snow;
   weather.lamps.value.fromArray(condition.lamps);
@@ -347,6 +349,9 @@ function sunShadowLighting() {
   // Water fills the pores of soil, bark and stone: they darken and turn glossy.
   return `
   #if !defined(STAGE_CAR) && !defined(STAGE_WATER)
+    #if defined(STAGE_COVER) && defined(USE_FOG)
+      material.diffuseColor = autumnCover(material.diffuseColor, cameraPosition.xz + vAtmoData.xz);
+    #endif
     #define SOAK(c) (mix(c, vec3(dot(c, vec3(.3, .6, .1))), .3 * uWet) * (1. - .34 * uWet))
     material.diffuseColor = SOAK(material.diffuseColor);
     #ifdef STANDARD
@@ -460,12 +465,24 @@ function sunShadowLighting() {
 // its vertex shader, and everything else per pixel.
 export const stageLight = `
 uniform vec3 uLampPosition, uLampDirection, uLampRight, uLamps;
-uniform float uWet, uSnow;
+uniform float uWet, uSnow, uAutumn;
 uniform vec2 uClouds;
 float snowHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float snowNoise(vec2 p) {
   vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
   return mix(mix(snowHash(i), snowHash(i + vec2(1., 0.)), f.x), mix(snowHash(i + vec2(0., 1.)), snowHash(i + 1.), f.x), f.y);
+}
+// Match the roadside blades, crops and hedges to the ground and the aerial
+// image underneath. Restrict the change to plant greens so exposed soil,
+// rock, white blossom and the purple lavender heads keep their pigments.
+vec3 autumnCover(vec3 c, vec2 at) {
+  if (uAutumn <= 0.) return c;
+  float green = smoothstep(.025, .34, (c.g - max(c.b, .80*c.r)) / max(.001, c.g));
+  float swatch = snowNoise(at * .041);
+  float dry = smoothstep(.17, .9, swatch + uAutumn - .94);
+  vec3 straw = mix(vec3(1.90, 1.18, .35), vec3(1.60, .75, .26), dry);
+  float value = dot(c, vec3(.26, .65, .09));
+  return mix(c, value * straw, uAutumn * green * (.33 + .68 * swatch));
 }
 // The sun that passing clouds let through at a place on the map.
 float cloudSun(vec2 at) {
@@ -504,12 +521,22 @@ vec4 airTowards(vec3 offset, float height) {
   float far = length(offset);
   vec3 direction = offset / max(far, 0.001);
   far = min(far, uHaze.w / max(direction.y, 0.002));
-  float lowHeight = 1.0 - smoothstep(uMistLayer.x, uMistLayer.y, height);
-  float valleyMist = 1.0 - exp(-far * (uHaze.y * (0.19 + lowHeight)) * smoothstep(28.0, 250.0, far));
+  // A ridge can be in clear air while the view from the car crosses mist.
+  // Sample the air halfway along the ray as well as over the destination.
+  vec2 low = 1. - smoothstep(vec2(uMistLayer.x), vec2(uMistLayer.y), vec2(height, height - .5 * offset.y));
+  float lowHeight = mix(low.x, low.y, .38);
+  float valleyMist = 1. - exp(-far * (uHaze.y * (.19 + lowHeight)) * smoothstep(28., 250., far));
   float sunDot = max(dot(direction, uSunDir), 0.0);
   float mie = pow(sunDot, 5.5) * 0.66 + pow(sunDot, 22.0) * 0.50;
   vec3 horizonColor = mix(uFogSkyColor, uFogMistColor, lowHeight * 0.55);
-  return vec4(mix(horizonColor, uFogSunColor, clamp(mie, 0.0, 1.0)), clamp(1.0 - exp(-far * uHaze.x) + valleyMist * 0.50, 0.0, uHaze.z));
+  // Reduce the overlap between the uniform haze and the valley mist.
+  // Approach the weather limit smoothly so the last hills stay distinct.
+  float veil = 1. - exp(-far * uHaze.x);
+  float combined = veil + valleyMist * (.5 - .28 * veil);
+  float shoulder = mix(.20, .04, smoothstep(.925, .985, uHaze.z));
+  float edge = max(0., 1. - abs(combined - uHaze.z) / shoulder);
+  float opacity = min(combined, uHaze.z) - .25 * shoulder * edge * edge;
+  return vec4(mix(horizonColor, uFogSunColor, clamp(mie, 0.0, 1.0)), opacity);
 }`;
 const atmoFogFragment = `
 #ifdef USE_FOG
@@ -532,6 +559,7 @@ export const stageUniforms = {
   uLampRight: headlamp.right,
   uLamps: weather.lamps,
   uWet: weather.wet,
+  uAutumn: weather.autumn,
   uSnow: weather.snow,
   uClouds: weather.clouds,
 };
@@ -585,7 +613,7 @@ export function applyStageLighting(scene) {
           .replace('#include <fog_fragment>', '');
       }
     };
-    material.customProgramCacheKey = () => originalKey + '/bohemian-sun-v9';
+    material.customProgramCacheKey = () => originalKey + '/bohemian-sun-v10';
     material.needsUpdate = true;
   }
 }

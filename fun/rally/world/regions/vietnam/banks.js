@@ -19,7 +19,11 @@ export function terraceBanks(ctx, terrain) {
     const at = (data, axis) => data.getComponent(a, axis) * (1 - t) + data.getComponent(b, axis) * t;
     const x = at(position, 0), z = at(position, 2), rim = at(margin, 0);
     const nx = at(normal, 0), nz = at(normal, 2), length = Math.max(.02, Math.hypot(nx, nz));
-    const strength = at(fieldPlot, 0) * smooth(9, 15, rim) * (1 - smooth(43, 61, rim))
+    // A gate through the raised rim connects one terrace to the next.
+    // Sample the crossing itself so a narrow trail can fit between the
+    // terrain vertices. Ease down into the soil at each side of the gap.
+    const passage = smooth(0.18, 1.47, ctx.fieldMargins.clearance(x, z));
+    const strength = passage * at(fieldPlot, 0) * smooth(9, 15, rim) * (1 - smooth(43, 61, rim))
       * smooth(.9, 3.2, at(margin, 1)) * (1 - smooth(.43, .69, length));
     const edge = { first: pos.length / 3, strength };
     crossings.set(key, edge);

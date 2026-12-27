@@ -28,6 +28,7 @@ export const land = {
   wild: 0.4,
   sward: 0.3,
   clarity: 0.45,
+  leafFall: .48,
   cattle: false,
   landmarks,
   planting,

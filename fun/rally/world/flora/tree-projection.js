@@ -89,7 +89,8 @@ export function projectedCrown(ctx, { folder, views, crowns }, depth) {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         ${varying}
-        uniform sampler2D treeShape, treeViews;`)
+        uniform sampler2D treeShape, treeViews;
+        float leafFraction;`)
       .replace('#include <map_fragment>', `
         // Reproject from the plane at the root to the visible surface.
         // Nearby twigs move further across the sky than the trunk. Sample
@@ -118,13 +119,16 @@ export function projectedCrown(ctx, { folder, views, crowns }, depth) {
         // contributes neither a dark fringe nor a fictitious normal.
         vec3 leafColour=painted.rgb/max(.001,painted.a);
         float wood=1.-smoothstep(.93,1.14,leafColour.g/max(.001,leafColour.r));
+        leafFraction=1.-wood;
         diffuseColor*=vec4(leafColour*mix(vec3(1.),.86/max(vec3(.20),vColor.rgb),wood),painted.a);`)
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
         vec2 right=vec2(vTreeFacing.y,-vTreeFacing.x);
         vec2 lateral=right*litNormal.x+vTreeFacing.xy*(litNormal.z+.00001);
         normal=normalize(mat3(viewMatrix)*vec3(lateral.x,litNormal.y,lateral.y));`);
     // Bark is opaque to transmitted light, including on a backlit pine.
-    thinLeafLighting(shader, .70, 'vTreeFacing.z*smoothstep(.94,1.17,surface.diffuseColor.g/max(.001,surface.diffuseColor.r))', .09);
+    thinLeafLighting(shader, .70,
+      'vTreeFacing.z*(uAutumn>0. ? leafFraction : smoothstep(.94,1.17,surface.diffuseColor.g/max(.001,surface.diffuseColor.r)))',
+      .09, folder === 'flora/' ? 'vTreeFacing.z>.9 ? vTreeSeed : -1.' : '-1.');
     // Use the physical size of the projected texel and keep the coverage
     // pattern tied to this crown as the camera crosses an atlas sector.
     cutLeaves(shader, { footprint: 'pixelSize', phase: 'vTreeSeed + dot(treeUV,vec2(4.1,10.7))' });

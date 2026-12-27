@@ -84,6 +84,7 @@ export function* vineyards(c, set, models) {
   for (const [from, to, side, setback, rise, steps] of terraces) {
     const lateral = (d) => side * (c.route.sample(d).width / 2 + setback + 0.36 * Math.sin(d / 19));
     yield* set.along(from, to, 4, lateral, ({ x, y, z, along, slope, run, distance }) => {
+      if (c.route.brook.crossings.some(d => Math.abs(distance - d) < 4.1)) return;
       const turn = side > 0 ? along + Math.PI : along, roll = -side * slope;
       const f = set.frame(x, y, z, turn, 320), scale = rise * (0.95 + 0.09 * hash(distance, 1));
       if (steps !== undefined && Math.abs(distance - steps) < 2) {

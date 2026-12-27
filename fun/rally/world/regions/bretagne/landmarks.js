@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { weather } from '../../daylight.js';
-import { farmDrive } from '../../architecture/driveways.js';
+import { farmDrive, footpath } from '../../architecture/driveways.js';
+import { runoutLength } from '../../../road-surface.js';
 import { hash, HAY, noise, STUBBLE } from '../../geology/surface.js';
 import { bales, builder } from '../building.js';
 import { stageFurniture } from '../dressing.js';
@@ -57,13 +58,30 @@ export function* landmarks(c) {
   const chapel = set.beside('chapel', 1254, -1, 7, { turn: 0.2, eaves: 0.2 });
   const porch = chapel.map([0, 0, 6.1]);
   farmDrive(c, 1256, -7, [porch.x, porch.z], c.at(1253, -6.13));
-  set.beside('calvary', 1226, -1, 3, { eaves: 0.1 });
-  for (const [distance, side, setback, scale] of [[1846, 1, 9, 1], [1853, 1, 12, 0.7], [1860, 1, 9, 0.85], [3620, 1, 14, 1.2], [4300, 1, 10, 1]]) set.beside('menhir', distance, side, setback, { scale, eaves: 0.1, turn: distance });
+  // Measured ridge crests. The Calvary shares the chapel's side of the
+  // road and the stones stand clear against the sky, above the hedges.
+  for (const [d, l, scale, walk] of [[913, 17, 1, 7], [1234, -12, 1, 6], [2216, 12, .78, -8],
+    [2260, 14, 1.12, -6], [3310, 15, 1.2, 8], [4709, 16, .97, -9]]) {
+    const side = Math.sign(l), top = c.at(d, l), chapelCross = l < 0;
+    const angle = top.angle - side * Math.PI / 2 + (chapelCross ? 0 : d * .48);
+    set.place(chapelCross ? 'calvary' : 'menhir', top.x, top.z, angle, { y: top.y - .06, scale, eaves: .1 });
+    const mouth = d + walk;
+    footpath(c, [c.at(mouth, side * route.sample(mouth).width / 2), c.at(mouth, side * 6.5),
+      c.at(d + walk * .37, l * .71), c.at(d, l - side * .54)], chapelCross ? 1.5 : 1.14);
+  }
   set.sign('Cap Fréhel', 2960, 1, { width: 2.6 });
   // The lighthouse stands just beyond the line, nearer to it than in life, with the tower of 1701 beside it.
   const end = route.sample(route.length), ahead = (along, lateral) => [end.x + Math.sin(end.heading) * along + Math.cos(end.heading) * lateral, end.z - Math.cos(end.heading) * along + Math.sin(end.heading) * lateral];
   const tower = set.place('lighthouse', ...ahead(150, 16), -end.heading, { eaves: 0.3, cutBank: true });
-  set.place('vauban', ...ahead(142, -26), -end.heading, { eaves: 0.2 });
+  const old = set.place('vauban', ...ahead(142, -26), -end.heading, { eaves: 0.2 });
+  const beyond = (s, l) => {
+    const [x, z] = ahead(s, l);
+    return { x, z };
+  };
+  const fork = beyond(108, -2);
+  footpath(c, [beyond(runoutLength - .26, 0), beyond(51, 0), beyond(78, -4.7), fork,
+    beyond(125, 8), beyond(133, 16), tower.map([0, 0, 8.13])], 3.46);
+  footpath(c, [fork, beyond(121, -17), beyond(131, -25), old.map([0, 0, 3.52])], 1.86);
   beacon(c, tower.map([0, 29.35, 0]));
   yield;
   yield* village(c, set);

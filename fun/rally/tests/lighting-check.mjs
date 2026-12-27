@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { STAGES, createRouteLayout } from '../route.js';
+import { CONDITIONS } from '../conditions.js';
 import { finishSteps } from '../world/construction.js';
 import { stageSkylight } from '../world/skylight.js';
 import { approachSight, branchFraction, sightRanges, terrainIndices, terrainSteps } from '../world/sight.js';
 import { openWoodland } from '../world/flora/woodland.js';
-import { cropSurface, fieldEdge, packPigment, tramlines, tuftRoots } from '../world/geology/fields.js';
-import { CLOVER, HAY, PLOUGHED, RICE, WHEAT, YARD, cropAt, smooth } from '../world/geology/surface.js';
+import { cropSurface, fieldEdge, fieldPigment, packPigment, ripeness, tramlines, tuftRoots } from '../world/geology/fields.js';
+import { CLOVER, CORN, HAY, PLOUGHED, RICE, SOY, WHEAT, YARD, cropAt, smooth } from '../world/geology/surface.js';
 import { fieldMargins } from '../world/grass-surface.js';
+import { gradeLane, stairLane } from '../world/architecture/hillside.js';
 import { crownDimensions } from '../world/flora/impostors.js';
 import { views as northern } from '../world/flora/tree-views.js';
 import { views as southern } from '../world/flora/southern/tree-views.js';
@@ -16,8 +18,9 @@ const three = new URL('../../../assets/vendor/three/three.module.min.js', import
 registerHooks({ resolve: (id, context, next) => id === 'three' ? { url: three, shortCircuit: true } : next(id, context) });
 const { BoxGeometry, Color, DirectionalLight, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshBasicMaterial, Scene, Vector3 } = await import('three');
 const { plantBatches } = await import('../world/plant-batches.js');
+const { footpath } = await import('../world/architecture/driveways.js');
 const { fillFarTuftLimits, fillTuftLevels, tuftTiers } = await import('../world/grassland.js');
-const { carShadow, outsideShadowCache, positionShadow, sunDirection } = await import('../world/daylight.js');
+const { carShadow, outsideShadowCache, positionShadow, setDaylight, stageUniforms, sunDirection } = await import('../world/daylight.js');
 
 function bake(software, placeCover) {
   const field = stageSkylight({ minX: -20, minZ: -20, maxX: 20, maxZ: 20 }, new Vector3(0, .125, -1).normalize(), software);
@@ -49,6 +52,20 @@ assert.equal(hardware(0, 0), shade(0, 0));
 assert.equal(hardware(0, 0, 1), 1, 'hardware shadow maps supply direct visibility exactly once');
 assert.equal(shade(5, 0, 1), (shade(4, 0, 1) + shade(6, 0, 1)) / 2);
 assert.equal(shade(-500, 300), 1);
+
+// The reflection probe is registered with the pond, before any of the
+// surrounding canopy has been planted. It must see the final heights.
+{
+  let shore;
+  bake(false, field => {
+    shore = field.shoreline(0, 3, 0, 8);
+    field.terrain(-2, 4, 0);
+    field.cover(0, 0, 1, 1, 11, 6);
+    field.terrain(2, 50, 0);
+  });
+  assert.deepEqual([shore.left, shore.top], [-9, -9], 'texel centres are registered to the two-metre grid');
+  assert.deepEqual([...shore.data.slice(34, 38)], [0, 24, 80, 255], 'saturate both ends of the relative height range');
+}
 
 const light = new DirectionalLight();
 light.shadow.mapSize.setScalar(1536);
@@ -208,6 +225,47 @@ for (const stage of STAGES) {
   assert.ok(trees, stage.id + ' has trees outside the roadside survey');
 }
 
+// The menu can change weather on an already planted stage. Exercise the
+// same shared value after leaving each autumn preset, including in snow.
+{
+  const land = { clarity: 1, mistTop: 1e5, mistLayer: [4, 24] };
+  const tint = (id, leafFall = 1) => {
+    setDaylight(CONDITIONS.find(c => c.id === id), { ...land, leafFall });
+    return stageUniforms.uAutumn.value;
+  };
+  const mist = tint('mist');
+  assert.ok(mist > .5 && mist < 1);
+  assert.equal(tint('day'), 0);
+  assert.ok(tint('rain') > mist);
+  assert.equal(tint('mist', .36), mist * .36);
+  for (const { id } of CONDITIONS) if (id !== 'rain' && id !== 'mist') assert.equal(tint(id), 0);
+  tint('dusk');
+}
+
+// Convex rises dry before shallow hollows. A tilted plane must not look
+// like either one, and paddy water and farmyard pigments stay independent.
+{
+  const plane = (x, z) => .4 * x - .17 * z + 2;
+  const ridge = (x, z) => -.002 * (x * x + z * z), hollow = (x, z) => -ridge(x, z);
+  const sample = (height, kind) => {
+    const color = { r: .3, g: .5, b: .2 };
+    const wet = fieldPigment({ parcel: { kind }, kind, weight: 1 }, color, .4, height, 0, 0);
+    return { ...color, wet };
+  };
+  for (const kind of [CORN, SOY, WHEAT, HAY, CLOVER]) {
+    const dry = sample(ridge, kind), flat = sample(plane, kind), damp = sample(hollow, kind);
+    assert.ok(Math.abs(flat.r - .3) < 1e-10);
+    assert.ok(dry.r / dry.g > flat.r / flat.g && flat.r / flat.g > damp.r / damp.g);
+  }
+  assert.ok(sample(ridge, PLOUGHED).wet < sample(hollow, PLOUGHED).wet);
+  for (const kind of [RICE, YARD]) assert.deepEqual(sample(hollow, kind), sample(ridge, kind));
+  for (let u = -65; u <= 65; u += 5) {
+    const low = ripeness(u, 10, 0, 0, hollow), high = ripeness(u, 10, 0, 0, ridge);
+    const normal = ripeness(u, 10, 0, 0);
+    assert.ok(-.5 <= low && low < normal && normal < high && high <= .5);
+  }
+}
+
 // Field texture, wheel marks in 3D grass and standing row models share
 // one coordinate frame. The edge perturbation can never move a farmyard.
 const parcel = { kind: WHEAT, along: { x: .6, z: .8 }, tone: .56 };
@@ -318,6 +376,41 @@ assert.equal(garden.cutBank(47, -16, 4, 6), 8, 'grade the seats in front of a ro
 assert.equal(garden.cutBank(47, -16, .6, 6), 6, 'grading preserves the driving surface');
 assert.equal(garden.cutBank(69, -16, 4, 6), 6);
 assert.equal(garden.lawnDistance(47, -16), 1);
+
+{
+  const c = { drives: [], reservations: [], fences: [] };
+  const gate = { x: 1, y: 1, z: 2 }, door = { x: 13, y: 4, z: 18 };
+  gradeLane(c, gate, door);
+  footpath(c, [gate, gate, { x: 7, z: 10 }, door], 1.6);
+  const yards = fieldMargins(c);
+  assert.equal(yards.cutBank(7, 10, 4, 12), 2.5, 'the lane cuts through a ridge');
+  assert.equal(yards.cutBank(7, 10, 4, -1), 2.5, 'the same lane fills a hollow');
+  assert.equal(yards.cutBank(7, 10, .45, 12), 12, 'preserve the road deck');
+  assert.equal(yards.cutBank(-1, 16, 5, 12), 12, 'a distant bank keeps its natural contour');
+  assert.equal(c.drives.length, 2, 'duplicate points do not create zero length ribbons');
+  assert.ok(c.reservations.length > 2 && c.reservations.every(r => r.path), 'planting respects every leg of the path');
+}
+
+{
+  const treads = [], rails = [];
+  const gate = { x: 0, z: 0 }, door = { x: 0, z: 14, y: 7.3 };
+  const c = {
+    route: { heightAt: () => 2 }, geos: {}, mats: { plaster: 'cap' },
+    instance(_, mat, x, y, z, width, h, depth) {
+      if (mat === 'cap') treads.push({ top: y + h / 2, end: z + depth / 2, depth });
+    },
+    beam(...args) { rails.push(args.slice(0, 7)); },
+  };
+  stairLane(c, gate, door, { start: 2, inset: .5 });
+  assert.ok(c.stairGates.has(gate), 'wheel tracks stop at the entrance to a stair');
+  assert.ok(treads.length > 16 && treads.some(q => q.depth > .8), 'long staircases have landings');
+  for (const [i, q] of treads.entries()) {
+    const rise = q.top - (i ? treads[i - 1].top : 2);
+    assert.ok(rise > 0 && rise < .174 && q.depth > .27, 'walkable tread and riser');
+  }
+  assert.ok(Math.abs(treads.at(-1).top - door.y) < .01 && Math.abs(treads.at(-1).end - 13.5) < .01);
+  assert.ok(rails.length && rails.every(segment => segment.every(Number.isFinite)));
+}
 
 // Two cells of the same model use one colour draw. Neither the shadow
 // instances nor the car's addresses into those cells may be reordered.

@@ -59,6 +59,7 @@ export const CONDITIONS = [
   {
     id: 'mist',
     name: 'Morning mist',
+    autumn: .85,
     note: 'Fog sits in the valleys and the road is damp. Trust the pace notes.',
     wet: 0.3,
     grip: 0.98,
@@ -85,6 +86,7 @@ export const CONDITIONS = [
   {
     id: 'rain',
     name: 'Autumn rain',
+    autumn: 1,
     note: 'Standing water and long braking distances. Be gentle with the pedals.',
     wet: 0.85,
     grip: 0.97,

@@ -1,7 +1,9 @@
 import { farmDrive } from '../../architecture/driveways.js';
+import { gradeLane, stairLane } from '../../architecture/hillside.js';
 import { builder, crags } from '../building.js';
 import { stageFurniture } from '../dressing.js';
 import { enclosures, terraces } from './restanques.js';
+import { approaches, sheepGate } from './chemins.js';
 import { market } from './marche.js';
 import { models } from './models.js';
 
@@ -51,8 +53,20 @@ export function* landmarks(c) {
   for (const [distance, side, setback, name, turn, i] of farms) {
     const f = set.beside(name, distance, side, setback, { paint: dress(i), turn, cutBank: [958, 3180, 4586].includes(distance) || name === 'distillerie' });
     if (name === 'mas') shadeTerrace(f);
-    const door = f.map([0, 0, set.box(name).max.z + 0.6]), p = route.sample(distance);
-    farmDrive(c, distance + 4, side * setback, [door.x, door.z], c.at(distance, side * (p.width / 2 + 5)));
+    // At the roadside cabanon the entire drive is shorter than five
+    // metres. Keep the elbow outside its porch and clear of the bench.
+    const door = f.map([name === 'cabanon' ? -.831 : 0, 0, set.box(name).max.z + .6]);
+    const p = route.sample(distance), elbow = Math.min(5, (setback - .6) / 2);
+    const gate = c.at(distance, side * (p.width / 2 + elbow));
+    farmDrive(c, distance + 4, side * setback, [door.x, door.z], gate);
+    if (distance === 4586) {
+      // The iron gate is below an eight-metre rise. Walk up the steps,
+      // bring the farm vehicles in along the contour from the upper bend.
+      const turn = c.at(4636, -14.1), apron = f.map([4.32, -.085, 8.86]);
+      farmDrive(c, 4649, -14, [apron.x, apron.z], turn);
+      gradeLane(c, turn, apron);
+      stairLane(c, gate, { ...door, y: door.y - .08 }, { start: 2.26, width: 2.26, toeCut: .27, warm: true });
+    }
     yield;
   }
   // Shepherds' huts of dry stone.
@@ -63,14 +77,23 @@ export function* landmarks(c) {
   set.sign('Sénanque', 1972, 1, { width: 2.6 });
   // Face the apse and dormitory across the lavender, as on the approach
   // from Gordes. The cloister sits on a level terrace above the stream.
-  set.place('abbey', -641, -2022, 1.98, { eaves: 0.4, y: 21.3, cutBank: true });
+  // Fit the footings to the nave, transept, cloister and enclosed
+  // garden separately. Leave the west approach at the meadow's grade.
+  set.place('abbey', -641, -2022, 1.98, {
+    eaves: .4, y: 21.3, cutBank: true,
+    plan: [[-9.6, 0, 10.4, 7.24], [7.6, 0, 7.6, 11.55],
+      [-7.69, 21.6, 19.31, 14.4], [-33.5, 22, 6.5, 14]],
+  });
   yield;
   yield* market(c, set, models);
+  yield* approaches(c, set);
   yield* terraces(c, set);
   yield* enclosures(c, set);
   const wall = set.repeated('dryWall', 62), far = set.repeated('dryWallFar', 420);
   for (const [from, to, side, height] of walls)
-    yield* set.along(from, to, 3, (d) => side * (route.sample(d).width / 2 + 1.35 + 0.25 * Math.sin(d / 17)), ({ a, b, x, y, z, along, slope, run, i }) => {
+    yield* set.along(from, to, 3, (d) => side * (route.sample(d).width / 2 + 1.35 + 0.25 * Math.sin(d / 17)), (segment) => {
+      if (side < 0 && sheepGate(set, segment)) return;
+      const { a, b, x, y, z, along, slope, run, i } = segment;
       if (c.farmLanes.some(([mouth]) => Math.hypot(mouth.x - x, mouth.z - z) < 3.6)) return;
       const angle = along + (i % 2 ? Math.PI : 0), roll = i % 2 ? -slope : slope, scale = height * (0.96 + 0.08 * Math.sin(i * 2.3));
       const stretch = run / Math.cos(slope) / (3 * scale);

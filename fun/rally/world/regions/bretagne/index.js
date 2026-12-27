@@ -37,6 +37,7 @@ export const land = {
   wild: 0.5,
   sward: 0.75,
   clarity: 0.8,
+  leafFall: .80,
   landmarks,
   planting,
 };

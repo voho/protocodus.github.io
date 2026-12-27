@@ -528,6 +528,103 @@ def cactus():
     return m
 
 
+def basking_rock():
+    """Sandstone slab split along two weak beds. The central cap is level."""
+    m = Model('baskingRock', seed=32, ao=0.62, crease=46)
+    n = 15
+    corners = [(math.cos(a), math.sin(a), m.random.uniform(.8, 1.16))
+               for a in (i * math.tau / n for i in range(n))]
+    verts, faces, tone = [], [], []
+    for j, (h, width, colour) in enumerate((
+        (-.41, 1., 0x9d503a), (.12, 1.04, 0xcb7350), (.23, 1., 0xe58b58),
+        (.265, .89, 0x984f3c), (.32, .94, 0xe69167), (.51, .84, 0xeb9a65),
+        (.56, .76, 0xd7815e), (.59, .83, 0xe5986e), (.658, .7, 0xf9bd93), (.68, .55, 0xf3b381),
+    )):
+        for i, (dx, dy, r) in enumerate(corners):
+            w = width * r * m.random.uniform(.95, 1.055)
+            verts.append((.83 * dx * w - .07 * (1 - h), .62 * dy * w, h + (0 if j == 9 else dx*.056 - .045*dy)))
+            tone.append(shade(rgb(colour), m.random.uniform(.76, 1.17)))
+            if j:
+                a, b = (j-1)*n+i, (j-1)*n+(i+1)%n
+                faces.append((a, b, b+n, a+n))
+    faces.append(tuple(range(len(verts)-n, len(verts))))
+    m.mesh('rock', verts, faces, tone)
+    return m
+
+
+def chuckwalla():
+    """A broad desert lizard with a low belly, raised chin and heavy tapering tail."""
+    m = Model('chuckwalla', seed=8, ao=.62, reach=.09, crease=64)
+    dark, ochre, rust = 0x3e3737, 0xc48146, 0xa96040
+    # From the snout along +Y. The head and shoulders are charcoal,
+    # with a broken ochre saddle above the light flank folds.
+    rings = [
+        (-.118, .068, .010, .007, dark), (-.102, .070, .024, .015, 0x53463f),
+        (-.085, .064, .032, .022, 0x302d2e), (-.070, .060, .035, .023, dark),
+        (-.059, .054, .029, .021, 0x28252b), (-.051, .049, .034, .024, dark),
+        (-.038, .046, .044, .031, 0x474142), (-.019, .040, .050, .034, 0x785044),
+        (.001, .037, .055, .036, rust), (.023, .034, .058, .034, ochre),
+        (.047, .033, .054, .033, 0xe19549), (.069, .030, .047, .029, 0x864939),
+        (.083, .029, .041, .026, 0x443738), (.099, .027, .032, .024, dark),
+    ]
+    n, verts, faces, tone = 14, [], [], []
+    for j, (y, z, w, h, pigment) in enumerate(rings):
+        for i in range(n):
+            angle = i * math.tau / n
+            flank = 1.06 if i in (0, 7) and 5 <= j <= 11 else 1.
+            verts.append((w*math.cos(angle)*flank, y, z+h*math.sin(angle)))
+            c = pigment if i <= 7 else 0xc8a882 if j >= 6 else 0x8c7664
+            tone.append(shade(rgb(c), m.random.uniform(.66, 1.27)))
+            if j:
+                a, b = (j-1)*n+i, (j-1)*n+(i+1)%n
+                faces.append((a, a+n, b+n, b))
+    faces.extend((tuple(range(n)), tuple(reversed(range(len(verts)-n, len(verts))))))
+    m.mesh('cloth', verts, faces, tone)
+    m.tube('cloth', [(0,.089,.027), (0,.12,.026), (.003,.155,.023), (.017,.184,.020),
+                     (.039,.217,.015), (.069,.246,.013), (.087,.273,.010), (.091,.302,.008), (.084,.329,.006)],
+           [.026,.027,.023,.021,.015,.013,.010,.008,.0045],
+           [dark,rust,ochre,0x985e43,0xc58249,0x85513a,0xc29969,0xb19061,0xaf794a], sides=10)
+    for side in (-1, 1):
+        # Brow, iris and pupil.
+        with m.at(side*.024, -.097, .076, roll=side*1.14):
+            m.lathe('cloth', [(.008, -.003), (.007, .001), (.005, .004), (.003, .005), (0, .0056)],
+                    [0x65574c, 0x8a6c45, 0xd79641, 0x171314, 0x171314], sides=9)
+        for hind in (False, True):
+            root, elbow, ankle = ((.077,.050,.100) if hind else (-.040,-.017,-.052))
+            x = .079 if hind else .068
+            m.tube('cloth', [(side*.026, root, .038), (side*(x-.006), elbow, .033),
+                             (side*x, elbow, .027), (side*(x+.002), ankle, .007), (side*(x+.010), ankle, .004)],
+                   [.017,.015,.013,.008,.005], [dark, dark, 0x615142, dark, 0x775541], sides=7)
+            for toe in range(-2,3):
+                size = .021 - .003*abs(toe+1)
+                m.tube('cloth', [(side*(x+.009), ankle, .004),
+                                 (side*(x+.017), ankle+.005*toe, .003),
+                                 (side*(x+.01+size), ankle+.009*toe-.003, .001)],
+                       [.0027,.0019,.0008], 0x49352c, sides=4, caps=False)
+    return m
+
+
+def cholla():
+    """Low, branching cholla with silver spine clusters on the newest joints."""
+    m = Model('cholla', seed=84, ao=.71, reach=.45, crease=60)
+    rng = m.random
+    for i in range(6):
+        a, h = i*2.39, rng.uniform(.26,.65)
+        top = Vector((.24*math.cos(a), .24*math.sin(a), h))
+        m.tube('leaf', [(0,0,-.17),top*.48,top], [.052,.039,.025], [0x806044,0x926c4e,0x72804b], sides=6)
+        for k in range(4):
+            q, base = a + k*1.78, top*(1.-.12*k)
+            tip = base + Vector((.13*math.cos(q), .13*math.sin(q), rng.uniform(.118,.27)))
+            m.tube('leaf', [base,base.lerp(tip,.46),tip], [.017,.038,.024], [0x737748,0x99a055,0xd1c578], sides=6)
+            for j in range(7):
+                t = q+j*2.4
+                p = base.lerp(tip, .22+j*.124)
+                leaf(m, p, (math.cos(t),math.sin(t),.27), .066,.022,0xded7a7)
+            if k == 0:
+                m.tube('leaf', [tip,tip+UP*.04,tip+UP*.06], [.018,.03,.008], 0xba5751, sides=6)
+    return m
+
+
 def hoodoo():
     """A block of harder stone balanced on its waist."""
     return boulder('hoodoo', 23, (2.0, 1.7), 6.4, RED, fissures=0.06, ledge=0.24, columns=26, rows=26, power=2.2)
@@ -536,5 +633,5 @@ def hoodoo():
 MODELS = [
     day_pack, long_lens, ice_chest, sun_hat, trail_panel,
     fluted_wall, alcove, blade, fire_wave, ribbon, chalk_dome, silica, kaolin, slot_fin,
-    lambda: boulder('cobble', 30, (1.6, 1.2), 1.2, RED[:4], fissures=0.08, columns=16, rows=9, foot=0.4), hoodoo, arch, cabin, shelter, trail_marker, ledge, creosote, scrub, brittlebush, yucca, yucca_spike, cactus, talus,
+    lambda: boulder('cobble', 30, (1.6, 1.2), 1.2, RED[:4], fissures=0.08, columns=16, rows=9, foot=0.4), hoodoo, arch, cabin, shelter, trail_marker, ledge, creosote, scrub, brittlebush, yucca, yucca_spike, cactus, talus, cholla, basking_rock, chuckwalla,
 ]

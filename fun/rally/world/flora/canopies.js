@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { crowns, pageSizes } from './crown-atlas.js';
 import { stillDither, treeLodShader } from './trees.js';
 import { ditherPhase } from '../daylight.js';
-import { cutLeaves, fadePlants, plantNoise, thinLeafLighting } from './lighting.js';
+import { cutLeaves, fadePlants, leafSeed, plantNoise, thinLeafLighting } from './lighting.js';
 import { treeWind } from './wind.js';
 import { views } from './tree-views.js';
 import { projectedCrown } from './tree-projection.js';
@@ -43,6 +43,7 @@ function atlasUV(shader, ctx, rects, shadow = false) {
       vec2 crownTexel=vec2(.5+mirror*(uv.x-.5),uv.y);
       vMapUv=rect.xy+crownTexel*abs(rect.zw);`);
   if (shadow) treeLodShader(shader, ctx.shadowEye, true, `variant>=${count}.`, stillDither);
+  else leafSeed(shader, 'rect.w<0.');
 }
 
 function canopyMaterial(ctx, { columns, rows, folder }, rects, page, sunDirection) {
@@ -95,7 +96,7 @@ function canopyMaterial(ctx, { columns, rows, folder }, rects, page, sunDirectio
       .replace('#include <map_fragment>', `#include <map_fragment>
         float sourceFill=1.02-.22*(crownUV.x-.5)+.25*(crownUV.y-.5);
         diffuseColor.rgb*=mix(1.,1.19/sourceFill,crownType.y);`);
-    thinLeafLighting(shader, 0.68, 'crownType.x', 0.48);
+    thinLeafLighting(shader, .68, 'crownType.x', .48, folder === 'flora/' ? 'vLeafSeed' : '-1.');
     cutLeaves(shader);
   };
   mat.customProgramCacheKey = () => 'canopy-atlas-' + count;
@@ -125,7 +126,7 @@ function canopyMaterial(ctx, { columns, rows, folder }, rects, page, sunDirectio
 // only the colour atlas. It has no normal map, depth pass or shadow caster.
 // The unused depth scale of a flat card records whether it backs a nearer
 // crown, so both kinds can share a single draw for each page on a hillside.
-function skylineMaterial(ctx, map, rects) {
+function skylineMaterial(ctx, map, rects, atlas) {
   const count = rects.length;
   const mat = new THREE.MeshLambertMaterial({
     map, alphaTest: .23, alphaToCoverage: true, side: THREE.DoubleSide,
@@ -148,13 +149,18 @@ function skylineMaterial(ctx, map, rects) {
         vec2 right=vec2(front.y,-front.x);
         float width=length(instanceMatrix[0].xyz), height=length(instanceMatrix[1].xyz);
         vec2 displaced=right*(position.x*width);
+        float metres=length(origin.xz-cameraPosition.xz);
+        bool paired=length(instanceMatrix[2].xyz)<.75*width;
+        // Match the crown tips during their fade. Skip hidden cards, roots
+        // and trees whose movement is already smaller than a pixel.
+        if (paired && position.y>.5 && height>.016*metres &&
+            metres>.72*skylineRange.y && metres<1.32*skylineRange.y)
+          displaced+=treeSway(root,height)*(1.-smoothstep(1.,1.32,metres/skylineRange.y));
         if(variant<${count}.)displaced+=crownGrowth(origin.xz,position.y,width,position.x,right);
         vec3 crownWorld=origin+vec3(displaced.x,position.y*height,displaced.y);
         vec2 face=front*.46+right*position.x;
         vec3 transformedNormal=mat3(viewMatrix)*normalize(vec3(face.x,.18+.7*position.y,face.y));
         vCrownUV=crownTexel;
-        float metres=length(origin.xz-cameraPosition.xz);
-        bool paired=length(instanceMatrix[2].xyz)<.75*width;
         // The visibility bake must also see the fallback at shorter ranges.
         vCanopyFade.x=paired && skylineRange.y>0. ? smoothstep(.72,1.,metres/skylineRange.y) : 1.;
         vCanopyFade.y=smoothstep(.78,1.,metres/skylineRange.x);`)
@@ -174,7 +180,7 @@ function skylineMaterial(ctx, map, rects) {
         diffuseColor.rgb*=.79+.31*vCrownUV.y;
         float dither=${plantNoise};
         if(dither>=vCanopyFade.x || dither<vCanopyFade.y)discard;`);
-    thinLeafLighting(shader, .44, '1.', .61);
+    thinLeafLighting(shader, .44, '1.', .61, atlas === northern ? 'vLeafSeed' : '-1.');
   };
   mat.customProgramCacheKey = () => 'skyline-atlas-' + count;
   return mat;
@@ -200,7 +206,7 @@ export function canopyCards(ctx, sunDirection) {
         return projection;
       };
     });
-    const flat = materials.map(({ map }) => skylineMaterial(ctx, map, rects));
+    const flat = materials.map(({ map }) => skylineMaterial(ctx, map, rects, atlas));
     atlas.crowns.forEach(([name, page], i) => slots.set(name, {
       material: materials[page], projection: turned[page], flat: flat[page], i, count,
     }));

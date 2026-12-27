@@ -1,4 +1,6 @@
 import { blind, entrance, hanging, linen, nameboard, steps, tile, village } from '../vineyard-shops.js';
+import { dryingYard, innCourt, tasting } from './placettes.js';
+import { ruelles } from './ruelles.js';
 import { pavingLevel } from './pavements.js';
 
 const red = 0xa7392d, green = 0x336055, blue = 0x345580, gold = 0xd69537, wine = 0x803747;
@@ -564,7 +566,10 @@ export function* shopkeepers(c, set, models) {
   let i = 0;
   for (const h of set.houses) {
     if (h.name === 'cellier') square(v, h.f);
-    if (h.name === 'dolder') museum(v, h.f);
+    if (h.name === 'dolder') {
+      museum(v, h.f);
+      innCourt(v, h.f, models);
+    }
     if (h.name === 'fontaine') v.guest(h.f, .167, 1.764, -.159, gold, .085);
     if (h.name === 'pressoir') {
       // The press is preserved on a stepped plinth. The loaded cart
@@ -578,12 +583,7 @@ export function* shopkeepers(c, set, models) {
       v.guest(h.f, 1.643, 17.842, -.676, blue, -.384);
       v.guest(h.f, .248, 19.627, .163, ivory, -1.253);
     }
-    if (h.name === 'lavoir') {
-      h.f.at(.964, .133, 3.068, -.183).model(models.washBasket);
-      h.f.at(-1.824, .133, 2.864, .172).model(models.washBasket, {}, .866);
-      v.guest(h.f, 2.165, 4.386, 1.236, ivory);
-      v.guest(h.f, 3.338, 4.144, -.861, blue);
-    }
+    if (h.name === 'lavoir') dryingYard(v, h.f, models);
     if (!fronts[h.name]) continue;
     const a = facade(v, models, h);
     if (h.setback >= 16) {
@@ -621,4 +621,6 @@ export function* shopkeepers(c, set, models) {
     const p = c.at(d, side * (c.route.sample(d).width * .5 + inset));
     v.car(set.frame(p.x, p.y, p.z, p.angle), 0, 0, turn, model, colour);
   }
+  tasting(c, set, v);
+  yield* ruelles(c, set, models, fronts);
 }

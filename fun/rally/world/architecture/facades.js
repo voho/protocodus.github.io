@@ -128,3 +128,27 @@ export function stoneWeather(material, variation, stageId) {
                          * (.92 + .16 * washes.b + .21 * chalk);`);
   };
 }
+
+// A little dust collects at the curb. Feet keep a softer, polished strip
+// clear between shop fronts and the gutter. Only the mottling reaches yards.
+export function pavingWeather(material, variation) {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.pavingVariation = { value: variation };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float curb; varying vec4 vPaving;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vPaving = vec4(position.xz,curb/32.,smoothstep(.73,.96,abs(normal.y)));`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec4 vPaving; uniform sampler2D pavingVariation;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        vec3 stain = texture2D(pavingVariation,vPaving.xy*.129).rgb-.5;
+        float setback = vPaving.z+.21*stain.g;
+        float gutter = 1.-smoothstep(.22,.62,setback);
+        float swept = 1.-smoothstep(.12,1.08,abs(setback-1.29+.52*stain.r));
+        float wear = vPaving.w*swept*(.88+.24*stain.b);
+        diffuseColor.rgb *= 1.+vPaving.w*(.24*stain.b+.12*stain.r-gutter*vec3(.26,.30,.35));
+        diffuseColor.rgb *= 1.+wear*vec3(.29,.31,.34);`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor -= wear*.16;`);
+  };
+}

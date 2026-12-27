@@ -7,6 +7,7 @@ import { bridge } from './bridge.js';
 import { plantHamlets } from './hamlets.js';
 import { kiosk, kioskRoof, plankHouse, platform, shelter } from './households.js';
 import { models } from './models.js';
+import { houseSteps, shelterPaths } from './paths.js';
 
 const planks = [0xffffff, 0xe4d2c0, 0xfff0dc, 0xd2c0b0], sheets = [0xffffff, 0xd8a48c, 0x9cc0dc, 0xe8e4da];
 
@@ -54,6 +55,8 @@ export function* landmarks(c) {
   yield* guards(c, set);
   yield* groves(c, set);
   yield* plantHamlets(c, set);
+  houseSteps(set);
+  yield* shelterPaths(c, set);
   yield* set.finishSteps();
 }
 

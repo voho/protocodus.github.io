@@ -34,7 +34,27 @@ export function stageSkylight(bounds, sun, software) {
     const u = x / 2 - x0, v = z / 2 - z0;
     if (u >= 0 && u < width && v >= 0 && v < height) ground[v * width + u] = y;
   }
+  // A pond needs only its immediate skyline. Copy that patch before
+  // releasing the stage-wide working grids. One byte spans -2 to +30 m
+  // relative to the water surface, at the same two-metre spacing.
+  const shorelines = [];
+  function shoreline(x, y, z, size) {
+    const data = new Uint8Array(size * size);
+    const left = Math.round(x / 2) - size / 2, top = Math.round(z / 2) - size / 2;
+    shorelines.push(() => {
+      for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
+        const u = left - x0 + i, v = top - z0 + j;
+        if (u < 0 || u >= width || v < 0 || v >= height) continue;
+        const k = v * width + u;
+        const h = Math.max(ground[k], tops[k]) - y;
+        data[j * size + i] = Math.max(0, Math.min(255, Math.round((h + 2) * 8)));
+      }
+    });
+    return { data, left: left * 2 - 1, top: top * 2 - 1 };
+  }
   function* bake() {
+    for (const capture of shorelines) capture();
+    shorelines.length = 0;
     // For each azimuth, the cosine-weighted fraction of sky above a horizon
     // of slope s is cos²(atan(s)). The taps are shared by every probe.
     const offsets = [], slopes = [], rays = 12;
@@ -87,5 +107,5 @@ export function stageSkylight(bounds, sun, software) {
     return ((light[a] * (1 - fx) + light[a + 1] * fx) * (1 - fz) +
       (light[b] * (1 - fx) + light[b + 1] * fx) * fz) / 255;
   }
-  return { cover, terrain, bake, sample };
+  return { cover, terrain, bake, sample, shoreline };
 }

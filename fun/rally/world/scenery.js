@@ -6,7 +6,7 @@ import { plantVerges } from './flora/verges.js';
 import { placeGrasslandSteps } from './grassland.js';
 import { createKnocked } from './knocked.js';
 import { trampledGrass } from './trample.js';
-import { placeBrookSteps } from './brook.js';
+import { placeBrookSteps, reserveWater } from './brook.js';
 import { placeLandmarksSteps } from './structures.js';
 import { plantStageSteps } from './vegetation.js';
 import { plantBatches } from './plant-batches.js';
@@ -566,6 +566,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
   const renderCells = [], casters = [];
   function* construct() {
     const { land } = route;
+    reserveWater(ctx);
     yield* phase((land.landmarks ?? placeLandmarksSteps)(ctx), 0.01, 0.25, 'Building villages and landmarks');
     yield* placeBrookSteps(ctx);
     yield* phase((land.planting ?? plantStageSteps)(ctx), 0.25, 0.46, 'Planting forest and roadside vegetation');

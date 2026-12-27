@@ -1,4 +1,5 @@
 import { architecture } from './masonry.js';
+import { gradeLane, stairLane } from './hillside.js';
 import { plantBorderSteps } from './garden-border.js';
 import { cottage, frontBays } from './buildings.js';
 import { cottageGrade } from '../grass-surface.js';
@@ -268,5 +269,14 @@ export function* propertySteps(c, d, offset, w, depth, h, variant, turn, drivewa
   doorstep(c, f.at(0, 0, depth / 2, 0, 175), w, h, home, heightAt);
   yield* plantBorderSteps(c, f, w, depth, variant);
   const door = f.map([0, 0, depth / 2 + 0.75]);
-  driveway(c, d, offset, [door.x, door.z], gate);
+  const lane = driveway(c, d, offset, [door.x, door.z], gate);
+  if (!lane) return;
+  const [mouth] = lane, rise = plot.padHeight - mouth.y;
+  const run = Math.hypot(gate.x - mouth.x, gate.z - mouth.z);
+  if (run < 5.5) return;
+  const landing = { ...gate, y: plot.padHeight };
+  if (rise > .29 * run && !home.car)
+    stairLane(c, mouth, landing, { start: 2.06, inset: .39, width: 1.43, timber: Boolean(home.churn) });
+  else if (Math.abs(rise) > .8)
+    gradeLane(c, mouth, landing, 1.38);
 }

@@ -1,3 +1,4 @@
+import { villageSquare } from './place.js';
 import { awning, blind, entrance, hanging, linen, nameboard, rail, steps, ties, tile, village } from '../vineyard-shops.js';
 
 const sage = 0x51736b, blue = 0x365782, ochre = 0xc4812a, red = 0xad4135;
@@ -80,6 +81,17 @@ function gordes(v, models, { f: shell, distance, name, scale }) {
       v.menu(p, 0, -1.343, .656, .39, 0);
       v.guest(f, -.383, .934, 1.284, ivory);
       v.tree(f, -2.977, .553, 0xffac2a);
+
+      // A second terrace under the pine catches the afternoon sun.
+      // The stair runs along the wall to the café door.
+      const terrace = v.patio(left, .023, 1.462, 4.166, 2.916, .555);
+      steps(terrace, 2.073, -.302, Math.PI / 2, 1.906, 5, .15);
+      awning(left, -.212, 3.541, blue, 3.473, 2.14);
+      rail(terrace, -.015, 1.373, 0, 4.087);
+      v.table(terrace, -.41, -.096, blue, { turn: .211 });
+      v.guest(terrace, .925, .653, -2.135, ivory, 0);
+      v.tree(terrace, 1.683, .929, rose, .812, 0);
+      vine(left, 2.768, 0xffa023);
       break;
     }
     case 35:
@@ -325,6 +337,7 @@ function apiary(v, models, abbey) {
 
 export function* market(c, set, models) {
   const v = village(c, set, models);
+  villageSquare(c, set, v);
   for (const house of set.houses) {
     const { name, f } = house;
     if (name === 'abbey') apiary(v, models, f);

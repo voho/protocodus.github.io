@@ -64,8 +64,8 @@ export function* landmarks(c) {
   yield;
   churchyard(c, set);
   washhouse(c, set);
-  // Wayside crosses among the vines.
-  for (const [distance, side] of [[1968, 1], [3706, -1]]) set.beside('calvary', distance, side, 2.4, { eaves: 0 });
+  // Each cross overlooks a crest in the vines.
+  for (const [distance, side] of [[1983, 1], [3717, -1]]) set.beside('calvary', distance, side, 2.4, { eaves: 0 });
   // The three castles of Ribeauvillé, where they stand on their ridge.
   for (const [latitude, longitude, scale, turn] of [[48.2046, 7.3047, 1, 0.6], [48.2058, 7.3063, 0.62, 2.2], [48.2093, 7.3022, 0.7, 4]]) {
     const { x, z } = c.route.land.local(latitude, longitude);

@@ -8,6 +8,12 @@
 // deep forest (0.48-0.6), a stream valley (0.63-0.72) and farmland (0.8-1).
 export const sites = {
   czech: {
+    // Small forest pond on the low side of the turn, opposite the cottages.
+    waterways: [{
+      distance: 724, pond: true, water: [.057, .106, .089],
+      reach: [[-18, 22, -1.32, .03], [-15, 22, -1.32, 4], [-8, 21.8, -1.32, 6.7],
+        [-2, 22, -1.32, 6.3], [4, 22.4, -1.32, 8.6], [12, 23, -1.32, 7.4], [18, 23, -1.32, 4.7], [21, 23, -1.32, .03]],
+    }],
     width: 6.15,
     character: [[0, 0], [1, 1]],
     // Survey stations in local metres: right (bearing 220°), forward (130°),
@@ -184,14 +190,12 @@ export const sites = {
     stoneWall: [0.877, 0.893, -1],
     gardenFence: [0.932, 0.936, 9.3],
     powerLine: [0.918, 0.931, 0.944, 0.956],
-    signposts: [[0.439, -6.8], [0.956, -7.2]],
+    // At the marked forest trail junction. Metres from the start.
+    signposts: [[1730, -6.45]],
     signs: ['JANOVA VYHLÍDKA', 'HRUBÁ SKÁLA', 'BUKOVINA'],
     roadNames: [[0.874, 6.65, 0], [0.598, -7.1, 2]],
-    shrines: [
-      [0.068, 1, 4.4],
-      [0.445, -1, 5.2],
-      [0.855, 1, 4.6],
-    ],
+    // Surveyed summit, signed lateral metres, start of the uphill walk.
+    shrines: [[629, -15, 617], [1743, -17, 1734], [2858, 13, 2869]],
     woodStacks: [
       [0.19, 1, 4.2],
       [0.48, -1, 5.2],
@@ -215,6 +219,15 @@ export const sites = {
   // and their woods, fields and buildings are in world/regions.
   // The gravel road from the Winterset farms over Cedar Covered Bridge, in Madison County.
   iowa: {
+    // A small impoundment in the hollow below the farmhouse. The narrow
+    // tail and the two lobes share one level even as the road climbs.
+    waterways: [{
+      distance: 3428, pond: true, water: [.068, .129, .108], soil: [1.32, 1.15, .81],
+      reach: [[-58, -22, -.82, .03], [-54, -22, -.82, 4.1], [-47, -22, -.82, 6.6], [-41, -21.4, -.82, 6.3],
+        [-30, -21.6, -.82, 10.1], [-19, -22.7, -.82, 12.9], [-10, -23.6, -.82, 12.2], [-3, -24, -.82, 14.5],
+        [9, -24.1, -.82, 15.2], [18, -23.6, -.82, 13.4], [27, -22.7, -.82, 9.5],
+        [34, -22, -.82, 9.3], [40, -21.8, -.82, 6.3], [44, -21.8, -.82, .03]],
+    }],
     region: 'iowa',
     width: 6.7,
     // Metres in which the ground beside the road meets the surveyed slope.
@@ -261,6 +274,14 @@ export const sites = {
   // The west ramp of the Furka pass, from Gletsch past Hotel Belvédère. It is a
   // quarter larger than life, so that a rally car can take the hairpins.
   furka: {
+    // Meltwater from the rock face fans out in a plunge pool below the road.
+    waterways: [{
+      distance: 1972, parapet: 'granite', water: [.114, .209, .225], soil: [1.73, 1.8, 1.85],
+      reach: [[-3.7, -32, 6.13, .43], [-2, -29, 5.62, 1.26], [-3, -24, 4.15, 1.54], [-2.7, -20, 2.12, 1.17],
+        [-1, -14, .44, 1.34], [0, -9, -.68, 1.16], [0, -5, -1.23, .86], [0, 0, -1.31, .82],
+        [0, 5, -1.43, .86], [.28, 9, -1.84, 1.72], [1, 13, -2.05, 2.26],
+        [1.3, 17, -4.97, 1.35], [1, 23, -13.1, 1.13], [-1, 30, -20.9, 1.3], [-3, 39, -25.6, .55]],
+    }],
     region: 'furka',
     width: 6.4,
     room: 24,
@@ -316,6 +337,15 @@ export const sites = {
   // Down from the Vosges forest to Riquewihr, then through the vineyards of
   // Hunawihr to the edge of Ribeauvillé.
   alsace: {
+    // A vineyard drainage channel from the higher terraces to the valley.
+    waterways: [{
+      distance: 2364, parapet: 'sandstone', water: [.085, .124, .089], soil: [1.12, 1.07, .93],
+      reach: [[-32, -53, 8.9, .18], [-24, -45, 6.7, .53], [-16, -35, 4.65, .71],
+        [-11, -27, 2.18, 1.1], [-5, -20, .14, .94], [-2.7, -14, -.67, 1.13], [-.6, -9, -1.1, .83],
+        [0, -5, -1.29, .72], [0, 0, -1.33, .71], [0, 5, -1.4, .81],
+        [2, 11, -1.53, 1.06], [6.8, 15, -1.78, 1.52], [14, 19, -2.33, 1.25],
+        [22, 27, -3.76, 1.05], [29, 34, -4.8, .83], [40, 47, -7.52, .33]],
+    }],
     region: 'alsace',
     width: 6.2,
     room: 30,
@@ -436,6 +466,12 @@ export const sites = {
   // The white gravel road along the clay ridge of the Crete Senesi, from San
   // Martino in Grania to Torre a Castello.
   tuscany: {
+    // An earth-banked farm pond in the wooded fold below the grain fields.
+    waterways: [{
+      distance: 948, pond: true, water: [.099, .14, .085], soil: [1.4, 1.14, .9],
+      reach: [[-23, -20, -.71, .03], [-18, -20, -.71, 5], [-10, -19.3, -.71, 7.4], [-4, -19, -.71, 8.9],
+        [3, -19, -.71, 8.4], [12, -19.6, -.71, 6.2], [19, -20, -.71, 5.7], [24, -20, -.71, .03]],
+    }],
     region: 'tuscany',
     width: 6.3,
     room: 36,
@@ -476,6 +512,15 @@ export const sites = {
   // Slea Head Drive on the Dingle peninsula, from Fahan over the stream at Glenfahan
   // and round the head to Coumeenoole. It is a little larger than life.
   ireland: {
+    // A second narrow stone bridge where runoff leaves Mount Eagle.
+    waterways: [{
+      distance: 4852, parapet: 'slate', water: [.069, .096, .081], soil: [1.1, 1.13, 1.05],
+      reach: [[-33, 69, 5.08, .27], [-31, 55, 3.26, .8], [-21, 42, 2.05, .89], [-13, 34, 1.18, 1.36],
+        [-12, 25, .3, 1.04], [-7, 18, -.4, 1.32], [-2, 12, -.77, 1.48], [-.13, 7.6, -1.18, 1.12],
+        [0, 4.8, -1.25, .86], [0, 0, -1.28, .81], [0, -4.8, -1.33, .86],
+        [-.6, -9, -1.43, 1.38], [-3.6, -14, -1.58, 2.14], [-9, -21, -1.89, 1.52],
+        [-11, -31, -2.39, 1.34], [-19, -43, -3.16, 1.15], [-26, -57, -4.07, .33]],
+    }],
     region: 'ireland',
     width: 6.1,
     room: 26,
@@ -560,6 +605,12 @@ export const sites = {
   // The coast road from Pléhérel over the dunes and the heath to the lighthouse of
   // Cap Fréhel.
   bretagne: {
+    // A shallow rain-fed pool in the heath inland from the cliffs.
+    waterways: [{
+      distance: 5036, pond: true, water: [.064, .109, .105], soil: [.9, .91, .77],
+      reach: [[-32, 21, -.76, .03], [-28, 21, -.76, 5.1], [-23, 21, -.76, 7.6], [-14, 20.7, -.76, 7.1],
+        [-6, 20.3, -.76, 9.1], [1, 20, -.76, 9.9], [9, 20, -.76, 8.1], [14, 20, -.76, 4.2], [17, 20, -.76, .03]],
+    }],
     region: 'bretagne',
     width: 6,
     room: 28,
@@ -597,6 +648,13 @@ export const sites = {
   // The earth road from Lìm Mông down through the rice terraces of Cao Phạ, over the
   // stream and up the first bends of the Khau Phạ pass.
   vietnam: {
+    // Irrigation pool set down between two rice terraces.
+    waterways: [{
+      distance: 1444, pond: true, water: [.1, .142, .097], soil: [1.16, 1.04, .69],
+      reach: [[-27, -22, -1.08, .03], [-23, -22, -1.08, 6.8], [-15, -22, -1.08, 8.5],
+        [-5, -21.8, -1.08, 9.4], [5, -21.3, -1.08, 9.1], [13, -21.2, -1.08, 7.2],
+        [18, -21, -1.08, 6.1], [21, -21, -1.08, .03]],
+    }],
     region: 'vietnam',
     width: 5.9,
     room: 13,

@@ -34,7 +34,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.04;
-  const post = caps.hdrPost ? createPostProcess(renderer) : null;
+  const post = caps.hdrPost ? createPostProcess(renderer, base.land.clarity) : null;
   const scene = new THREE.Scene(),
     camera = new THREE.PerspectiveCamera(58, 1, 0.12, 5500);
   let world, model, marks, spray, effects, birds, sun, broadSun, carSun;

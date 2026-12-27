@@ -394,6 +394,9 @@ function driveInput(state, route, car) {
 
 function checkDirection(base, route, reverse) {
   near(base.length, route.length, 1e-7, 'route length');
+  const sounds = base.brook.channels.filter(w => !w.pond)
+    .map(w => reverse ? route.length - w.distance : w.distance).sort((a, b) => a - b);
+  assert.deepEqual(route.brook.crossings, sounds, 'stream sounds follow the driving direction and skip still water');
   const gate = route.sample(route.length);
   for (const along of [runoutLength / 2, runoutLength + 4]) {
     const x = gate.x + Math.sin(gate.heading) * along + Math.cos(gate.heading) * 3;
@@ -445,18 +448,35 @@ function checkPassTerrain(stage, route) {
   assert.ok(crossSlope > 0.10, 'outside the road, the chassis follows the hillside across its wheel track');
 }
 
-function checkBrook(route) {
-  const { stations, distance } = route.brook;
+function checkBrook(route, { stations, distance, pond }) {
   const crossing = route.sample(distance);
-  near(route.heightAt(crossing.x, crossing.z), crossing.y, 0.02, 'culvert preserves the road deck');
+  for (const l of [-.42, 0, .42]) {
+    const offset = crossing.width * l;
+    const x = crossing.x + Math.cos(crossing.heading) * offset;
+    const z = crossing.z + Math.sin(crossing.heading) * offset;
+    near(route.heightAt(x, z, distance), crossing.y + pavementOffset(crossing, offset), .021, 'preserve the cambered road deck');
+  }
+  assert.ok(stations.length > 2);
   for (const [i, q] of stations.entries()) {
-    if (i === 0 || i === stations.length - 1 || q.fade < 1 || Math.abs(q.l) < 12) continue;
+    assert.ok(Number.isFinite(q.x + q.y + q.z + q.width) && q.width > 0);
+    if (i) {
+      assert.ok(q.arc > stations[i - 1].arc, 'successive sections have distinct positions');
+      assert.ok(q.y <= stations[i - 1].y + 1e-7, 'even a cascade cannot run uphill');
+    }
+    if (pond) near(q.y, stations[0].y, 1e-7, 'pond surface stays level on sloping land');
+    if (i === 0 || i === stations.length - 1 || q.fade < 1 || Math.abs(q.l) < 10) continue;
     const dx = stations[i+1].x - stations[i-1].x, dz = stations[i+1].z - stations[i-1].z;
     const span = Math.hypot(dx,dz);
+    assert.ok(span > 1e-5, 'section has a well defined bank normal');
     assert.ok(route.heightAt(q.x,q.z) < q.y - 0.1, 'water has a submerged streambed');
     for (const side of [-1,1]) {
       const offset = side * (q.width + .70);
-      assert.ok(route.heightAt(q.x - dz / span * offset,q.z + dx / span * offset) > q.y, 'stream banks rise to meet the water');
+      const x = q.x - dz / span * offset, z = q.z + dx / span * offset;
+      assert.ok(route.heightAt(x, z) > q.y, 'banks rise above the water');
+      if (pond) {
+        const p = route.project(x, z);
+        assert.ok(p.offset > p.width / 2 + 3, 'a pond stays beyond the road and shoulders');
+      }
     }
   }
 }
@@ -722,7 +742,8 @@ checkAdvancedDrivingPhysics();
 for (const stage of STAGES) {
   await loadLand(createRouteLayout(stage));
   const base = createRoute(stage);
-  if (base.brook) checkBrook(base);
+  if (stage.id === 'nevada') assert.equal(base.brook.channels.length, 0, 'keep the desert washes dry');
+  for (const channel of base.brook.channels) checkBrook(base, channel);
   for (const reverse of [false, true]) {
     const route = driveRoute(base, reverse);
     checkDirection(base, route, reverse);

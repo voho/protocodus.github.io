@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { finishSteps } from './construction.js';
 import { groundWear, hash, noise, smooth, swardHeight } from './geology/surface.js';
-import { fieldEdge, packPigment, swardPattern, tramlines, tuftRoots } from './geology/fields.js';
+import { fieldEdge, fieldPigment, packPigment, swardPattern, tramlines, tuftRoots } from './geology/fields.js';
 import { meadowAlbedo, meadowMoisture, woodrush } from './meadow.js';
 import { fieldMargins, grassSurfaceSteps } from './grass-surface.js';
 import { layFarmDrives } from './architecture/driveways.js';
 import { stageAir, stageLight, stageUniforms, weather } from './daylight.js';
 import { cutLeaves } from './flora/lighting.js';
+import { windField } from './flora/wind.js';
 import { pavementDistance } from '../road-surface.js';
 
 const chunkWidth = 24;
@@ -230,11 +231,13 @@ const grassVertex = `
   #else
     float sunAt(vec3 spot) { return mod(floor(fieldCell.w), 16.) / 15.; }
   #endif
-  // Gusts run over the fields in fronts, in step with the trees (flora/wind.js).
-  float gustOver(vec2 at) {
-    float swell=.5+.5*sin(dot(at,vec2(.048,.022))+grassTime*.89+.9*sin(at.y*.031));
-    return (.35+1.05*swell*swell)*(sin(at.x*.14+at.y*.063+grassTime*1.56+.7*sin(at.y*.09))
-           +.36*sin(at.y*.22-at.x*.037+grassTime*2.14));
+  ${windField}
+  // The youngest shoots flutter faster than the stems around them.
+  float gustOver(vec2 at, out float eddy) {
+    vec3 air = windAt(at, grassTime);
+    eddy = air.z;
+    float flutter = sin(dot(at, vec2(.547, -.104)) + 3.93 * grassTime + 1.6 * eddy);
+    return .42 * air.x + .94 * air.y + (.19 + .08 * air.x) * flutter;
   }
   float interpolateTriangle(vec4 corners, vec2 uv) {
     return corners.x*(1.-max(uv.x,uv.y))+corners.w*min(uv.x,uv.y)
@@ -320,8 +323,9 @@ const grassVertex = `
     float y = interpolateTriangle(fieldBed, uv2);
     vec3 groundNormal = normalize(vec3(-slope.x, 1., -slope.y));
     mat2 turn = mat2(fieldRotation.xy, vec2(-fieldRotation.y, fieldRotation.x));
-    float gust = gustOver(worldBase), rise = position.y;
-    vec2 shift = (vec2(.1, .04) * gust + vec2(.040, .012)) * h * rise * rise;
+    float eddy, gust = gustOver(worldBase, eddy), rise = position.y;
+    vec2 windLean = windPush(.042 + .108 * gust, .017 * eddy);
+    vec2 shift = windLean * h * rise * rise;
     shift += vec2(.37,.21) * (h*rise*lodged);
     float drop = 0.;
     vec2 fromCar = worldBase - uCarWake.xz;
@@ -349,6 +353,7 @@ const grassVertex = `
     // them towards the underlying pigment before sparse stems stand out.
     albedo *= 1. - (.145 + .065*mown) * max(0., -fieldTracks.w) * smoothstep(5., 23., distanceToEye);
     albedo *= 1. - (1. - rise) * (.59 - .51*blanket) * smoothstep(.06, .5, h);
+    albedo = autumnCover(albedo, worldBase);
     albedo = mix(albedo, vec3(dot(albedo, vec3(.3, .6, .1))), .3 * uWet) * (1. - .34 * uWet);
     if (uSnow > 0.) {
       float drift = snowNoise(world.xz * .55) * .6 + snowNoise(world.xz * 2.3 + world.y) * .4;
@@ -421,7 +426,7 @@ const shape = {
   blades: `
     vec2 across = turn * position.xz * clamp(h * 3.1, .8, 1.8);
     vec2 lean = turn * normal.xz;
-    vec3 bladeNormal = normalize(groundNormal + vec3(lean.x * 2.1 - gust * .12, .02, lean.y * 2.1 - gust * .04));
+    vec3 bladeNormal = normalize(groundNormal + vec3(lean.x * 2.1 - windLean.x, .02, lean.y * 2.1 - windLean.y));
     n = normalize(mix(groundNormal, bladeNormal, smoothstep(0., .64, rise) * smoothstep(.04, .4, h)));
     shift += across;`,
   // A card turns half way towards the eye, so it is never seen on edge and few
@@ -451,7 +456,7 @@ const shape = {
     // Seen from above it leans back, so that its picture stays in view.
     shift -= eye * h * rise * clamp((cameraPosition.y - y) / max(distanceToEye, .5), 0., 1.) * mix(.45, 1.1, turf);
     vec2 tilt = across / width * 1.5 + eye * .45;
-    n = normalize(groundNormal * 1.3 + (1.-.68*blanket-.23*flattened) * vec3(tilt.x - gust*.1, .1, tilt.y));
+    n = normalize(groundNormal * 1.3 + (1.-.68*blanket-.23*flattened) * vec3(tilt.x - windLean.x, .1, tilt.y - windLean.y));
     // Sparse tufts have a recognisable dome. Use a continuous windblown
     // stand for hay and cereals, mixed through the uncultivated edges.
     float row = 3. - normal.z;
@@ -598,9 +603,9 @@ export function* placeGrasslandSteps(ctx) {
     const lawn = margins.lawnDistance(x, z);
     if (lawn < 5) h = THREE.MathUtils.lerp(Math.min(h, .086 + .069 * patch), h, smooth(.93, 4.65, lawn));
     h *= smooth(0, 0.42, clearance) * outerFeather;
-    meadowAlbedo(x, z, tint, crop, land.meadow, moisture)
-      .lerp(woodrush, wooded * .84)
-      .multiplyScalar(1 - shade * .15);
+    meadowAlbedo(x, z, tint, crop, land.meadow, moisture);
+    if (h > 0) fieldPigment(crop, tint, moisture, land.height, x, z);
+    tint.lerp(woodrush, wooded * .84).multiplyScalar(1 - shade * .15);
     return { y, h, pigment: packPigment(tint), wooded, margin: rim, fence, offset: p.offset };
   }
 

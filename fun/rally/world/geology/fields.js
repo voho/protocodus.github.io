@@ -1,4 +1,4 @@
-import { CLOVER, HAY, MUSTARD, PLOUGHED, RICE, STUBBLE, WHEAT, YARD, hash, noise, smooth } from './surface.js';
+import { CLOVER, CORN, HAY, MUSTARD, PLOUGHED, RICE, SOY, STUBBLE, WHEAT, YARD, hash, noise, smooth } from './surface.js';
 
 const cereal = (kind) => kind === WHEAT || kind === MUSTARD || kind === STUBBLE || kind === HAY;
 
@@ -66,13 +66,43 @@ export function fieldEdge(crop, x, z, baled) {
   return crop;
 }
 
+// Compare a stand with its surroundings at the scale of a shallow swale.
+// The four survey samples straddle the slope so even a steep but planar
+// field stays neutral. Limit the effect where the relief is very rugged.
+function exposure(height, x, z) {
+  const east = height(x + 37, z + 19), west = height(x - 37, z - 19);
+  const south = height(x - 19, z + 37), north = height(x + 19, z - 37);
+  const rise = height(x, z) - .25 * (east + west + north + south);
+  return rise / Math.sqrt(.67 + rise * rise + .013 * ((east - west) ** 2 + (north - south) ** 2));
+}
+
+const rowExposure = .25;
+
 // Keep the same ripening patches on the painted ground, the long strips
-// and the individual maize and soybean plants. The smallest ones cross
-// rows, while a drier rise can run for much of the length of the field.
-export function ripeness(u, v, x, z) {
-  const rise = noise(u / 47, v / 24, 77);
-  const strip = noise(u / 24, v / 6.1 + rise, 395);
-  return .54 * rise + .27 * strip + .19 * noise(x / 8, z / 5, 283) - .5;
+// and the individual maize and soybean plants. Work follows the rows but
+// a drier rise can run across an entire parcel.
+export function ripeness(u, v, x, z, height) {
+  const rise = noise((u + .21 * v) / 51, (v - .16 * u) / 27, 77);
+  const strip = noise(u / 36, v / 5.2 + rise * .57, 395);
+  const patch = .46 * rise + .36 * strip + .18 * noise(x / 8, z / 5, 283) - .5;
+  // The models receive the survey term here, the terrain in fieldPigment.
+  // Leave the ripest and greenest plants at the ends of the same palette.
+  return height ? patch + rowExposure * exposure(height, x, z) * (1 - 4 * patch * patch) : patch;
+}
+
+// Only the colours change. Damp hollows keep their green longer, or show
+// the darker soil of a freshly turned field. Crops on a rise dry first.
+export function fieldPigment(crop, pigment, wet, height, x, z) {
+  const { kind, weight, parcel } = crop;
+  if (!weight || !parcel || kind !== parcel.kind || kind === YARD || kind === RICE) return wet;
+  const dry = weight * exposure(height, x, z);
+  if (kind === PLOUGHED) return Math.max(0, Math.min(1, wet + .17 * weight - .38 * dry));
+  const rows = kind === CORN || kind === SOY;
+  const strength = rows ? rowExposure : cereal(kind) || kind === CLOVER ? .22 : .12;
+  pigment.r *= 1 + dry * strength * 1.2;
+  pigment.g *= 1 + dry * strength * (rows ? .26 : .55);
+  pigment.b *= 1 - dry * strength * .14;
+  return wet;
 }
 
 // A pair of narrow tramlines in the grain. Store the equation of the
@@ -122,8 +152,9 @@ vec3 plantedField(vec3 base, vec3 pigment, vec4 plot, vec2 at, float away, float
   float footprint = fwidth(across);
   // Irregular, elongated patches. Fade the interpolation across adjoining
   // parcels when a triangle straddles two unrelated planting directions.
-  vec2 bed = plot.xy * vec2(.054,.168);
+  vec2 bed = plot.xy * vec2(.027,.182);
   float edge = 1. - smoothstep(.18, .98, length(fwidth(bed)));
+  if (weight <= 0.) return base;
   float swath = (snowNoise(bed + weathering.gb * .62) - .5) * edge;
   float rows = cos(across * 6.2831853) * (1. - smoothstep(.24, .72, footprint));
   float track = abs(abs(fract(across + .5) - .5) * span - .94);
@@ -139,7 +170,10 @@ vec3 plantedField(vec3 base, vec3 pigment, vec4 plot, vec2 at, float away, float
   vec3 stand = pigment * (1.01 - (.09 + .12 * fullness) * rows + .21 * (weathering.b - .5));
   base = mix(base, stand, crop * (.10 + .83 * replace));
   base *= 1. - .066 * crop * rows;
-  base *= 1. + weight * (.19 * swath + .21 * (weathering.r - .5) + .21 * tuft);
+  // Stubble dries in broken runs along the harvest. Let warm straw
+  // alternate with greener remnants across a harvested plot.
+  base *= 1. + weight * (.21 * (weathering.r - .5) + .21 * tuft);
+  base *= 1. + swath * (crop * .23 + max(0., plot.z) * vec3(.54,.32,.05));
   return base * (1. - .35 * max(0., plot.z) * wheel * (.38 + .62 * worn));
 }
 `;

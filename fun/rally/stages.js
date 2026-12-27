@@ -3,7 +3,7 @@ import { createRouteLayout } from './route.js';
 import { pavementDistance, pavementOffset, runoutLength } from './road-surface.js';
 import { roadsideRelief } from './world/geology/surface.js';
 import { landOf } from './world/land.js';
-import { createBrookProfile } from './world/brook.js';
+import { createWaterways } from './world/brook.js';
 import { populateWorld, populateWorldAsync } from './world/scenery.js';
 
 export { STAGES } from './route.js';
@@ -25,7 +25,7 @@ export function createRoute(stage) {
 export function prepareDrivingRoute(layout) {
   const { length, sample, project, site } = layout;
   const land = landOf(site);
-  const brook = createBrookProfile(site.brook, length, sample);
+  const brook = createWaterways(site, length, sample);
   function heightAt(x, z, hint) {
     return heightAtProjection(x, z, project(x, z, hint));
   }

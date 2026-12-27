@@ -978,8 +978,11 @@ export function createAudio() {
       ease(graph.crunch.amount.gain, impact ** 1.6 * 0.16, 0.02);
 
       let brookLevel = 0;
-      if (route?.brook && Number.isFinite(route.brook.distance)) {
-        const brookDelta = distance - route.brook.distance;
+      if (route?.brook) {
+        let brookDelta = Infinity;
+        for (const d of route.brook.crossings ?? [route.brook.distance]) {
+          if (Math.abs(distance - d) < Math.abs(brookDelta)) brookDelta = distance - d;
+        }
         const distToBrook = Math.abs(brookDelta);
         if (distToBrook < 48) {
           brookLevel = (1 - distToBrook / 48) ** 1.5 * 0.055;

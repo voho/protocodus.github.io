@@ -1,8 +1,9 @@
 import * as THREE from 'three';
-import { farmDrive } from '../../architecture/driveways.js';
+import { farmDrive, footpath } from '../../architecture/driveways.js';
 import { hash, noise } from '../../geology/surface.js';
 import { builder } from '../building.js';
 import { stageFurniture } from '../dressing.js';
+import { desertGardens } from './desert-gardens.js';
 import { visitors } from './visitors.js';
 import { models } from './models.js';
 import { escarpments, fans, headlands, sandstone, shelves } from './sandstone.js';
@@ -24,9 +25,12 @@ export function* landmarks(c) {
     if (d === 2690 || d === 5420) {
       f.at(side * 2.7, 1.61, 2.16).model(models.trailMarker);
       access(f, side, d - 4, 2.22);
+    } else {
+      const bend = d === 30 ? 34 : d - 2;
+      const edge = c.route.sample(bend).width / 2;
+      footpath(c, [c.at(bend, edge), c.at(bend, edge + 2.8), f.map([0, 0, 3.24]), f.map([0, 0, 2.18])], 1.7);
     }
   }
-  set.sign('White Domes', 188, 1, { width: 2.6 });
   set.sign('White Domes', 4400, 1, { width: 2.6 });
   yield;
   sandstone(c, set.material('rock'));
@@ -37,6 +41,7 @@ export function* landmarks(c) {
   yield* desert(c, set);
   yield* fans(c, set);
   yield* visitors(c, set);
+  yield* desertGardens(c, set);
   yield* set.finishSteps();
 }
 

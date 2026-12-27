@@ -1,4 +1,5 @@
 import { farmDrive } from '../../architecture/driveways.js';
+import { gradeLane } from '../../architecture/hillside.js';
 import { STUBBLE } from '../../geology/surface.js';
 import { bales, builder } from '../building.js';
 import { stageFurniture } from '../dressing.js';
@@ -6,6 +7,7 @@ import { courtyards, pergola } from './borghi.js';
 import { biancane } from './crete.js';
 import { poderi } from './poderi.js';
 import { botteghe } from './botteghe.js';
+import { sentieri } from './sentieri.js';
 import { models } from './models.js';
 
 const limewash = [0xf7e3c4, 0xd79a6f, 0xede0c4, 0xd7b068], shutters = [0xadc2aa, 0xb58468, 0x7e9f94, 0xd2c495];
@@ -39,7 +41,10 @@ export function* landmarks(c) {
   for (const [distance, side, setback, name, turn, i] of farms) {
     const f = set.beside(name, distance, side, setback, { paint: dress(i, name), turn, sink: 0.2, cutBank: distance === 1690 });
     const door = f.map([0, 0, set.box(name).max.z + 1]), p = c.route.sample(distance);
-    farmDrive(c, distance + 4, side * setback, [door.x, door.z], c.at(distance, side * (p.width / 2 + 7)));
+    const gate = c.at(distance, side * (p.width / 2 + 7));
+    farmDrive(c, distance + 4, side * setback, [door.x, door.z], gate);
+    if (distance === 1690 || distance === 2996)
+      gradeLane(c, gate, { ...door, y: door.y - .08 });
     yield;
   }
   set.beside('fienile', 3024, 1, 24, { turn: 0.3 });
@@ -75,6 +80,7 @@ export function* landmarks(c) {
   poderi(c, set);
   yield* botteghe(c, set, models);
   bales(c, [STUBBLE]);
+  yield* sentieri(c, set);
   yield* set.finishSteps();
 }
 

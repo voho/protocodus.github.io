@@ -4,7 +4,7 @@ import { CORN, LAVENDER, SOY, SUNFLOWER, VINE, hash, noise } from './geology/sur
 import { ripeness } from './geology/fields.js';
 import { cutLeaves, fadePlants, thinLeafLighting } from './flora/lighting.js';
 import { stillDither, treeLodShader } from './flora/trees.js';
-import { bendBranchMesh } from './flora/wind.js';
+import { bendRows } from './flora/wind.js';
 
 // Crops that grow in rows on the surveyed parcels. Close to the car every plant
 // is modelled. Low, spreading crops keep a few leaf sprays per plant at
@@ -125,16 +125,25 @@ function varyRow(shader) {
 }
 
 // `stand` is a modelled piece, the painting that takes over from it, or one that is always there.
-function rowMaterial(c, stand, leaves = false) {
+function rowMaterial(c, stand, leaves = false, vine = false) {
   const near = stand === 'near', paired = stand === 'paired' ? 'true' : 'false';
   const live = near || leaves;
+  // Vines are tied to rigid wires. In the model only the leaf tile (upper
+  // left) moves, and on the painted row the central trellis stays fixed.
+  const cropFlex = 'min(.035, .045 * height)';
+  const flex = near ? `trellis ? .016 * smoothstep(.5, .99, uv.y) : ${cropFlex}` : leaves ? cropFlex
+    : `rowColour.w == 0. ? .016 * smoothstep(.02, .18, abs(position.z)) : ${cropFlex}`;
   const map = c.texture(live ? 'regions/crops' : 'regions/crop-rows', true);
   const mat = new THREE.MeshLambertMaterial({ map, vertexColors: live, alphaTest: live ? 0.42 : 0.36, alphaToCoverage: true, side: THREE.DoubleSide });
   mat.defines = { STAGE_CROWN: '' };
   Object.assign(mat.userData, near ? { range: 34, layer: 'rowModels', cellSize: 30 } : { range: 140, layer: 'rows', cellSize: 72 });
   const swap = (shader, eye, phase) => {
     treeLodShader(shader, eye, !near, near ? 'true' : paired, phase, true);
-    bendBranchMesh(shader, c.windTime);
+    if (near) {
+      shader.uniforms.trellis = { value: vine };
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform bool trellis;');
+    }
+    bendRows(shader, c.windTime, flex);
     if (!live) varyRow(shader);
   };
   mat.onBeforeCompile = (shader) => {
@@ -172,7 +181,6 @@ function crossings({ xs, zs }, along, v) {
 // `models` are the pieces of regions/crops.js, `spacing` replaces the usual distance between the rows of a crop.
 export function* plantRows(c, models, spacing = {}) {
   const { route } = c, { land, bounds: b } = route;
-  const near = rowMaterial(c, 'near');
   const options = {};
   const shapes = {};
   const tint = new THREE.Color();
@@ -182,6 +190,8 @@ export function* plantRows(c, models, spacing = {}) {
     if (!crop || parcel.maxX < b.minX - FAR || parcel.minX > b.maxX + FAR || parcel.maxZ < b.minZ - FAR || parcel.minZ > b.maxZ + FAR) continue;
     const { name, seen, holds } = crop, gap = spacing[parcel.kind] ?? crop.spacing;
     const leaves = parcel.kind === SOY || parcel.kind === LAVENDER;
+    const vine = parcel.kind === VINE;
+    const near = options[vine ? 'vine' : 'near'] ??= rowMaterial(c, 'near', false, vine);
     const materials = options[leaves ? 'leaf' : 'strip'] ??= {
       paired: rowMaterial(c, 'paired', leaves), solo: rowMaterial(c, 'solo', leaves),
     };
@@ -220,7 +230,7 @@ export function* plantRows(c, models, spacing = {}) {
       // exposes a sharp contour when a field rises above the road.
       const wide = .91 + .18 * moisture + .12 * (individual - .5);
       const rowCrop = parcel.kind === CORN || parcel.kind === SOY;
-      const ripe = rowCrop ? ripeness(u, v, x, z) : .67 * noise(u / 38, v / 15, 77) + .33 * noise(x / 8, z / 5, 283) - .5;
+      const ripe = rowCrop ? ripeness(u, v, x, z, land.height) : .67 * noise(u / 38, v / 15, 77) + .33 * noise(x / 8, z / 5, 283) - .5;
       tint.setRGB(...crop.tint).multiplyScalar((.89 + .19 * individual + .24 * ripe) * (.93 + .14 * parcel.tone));
       tint.r *= 1 + (rowCrop ? .95 : annual ? .59 : .34) * ripe;
       tint.b *= 1 - .32 * ripe;

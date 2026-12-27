@@ -1,9 +1,44 @@
 import { ditherPhase } from '../daylight.js';
+import { trunkSeed } from './trees.js';
+
+// Cards and saplings without a branch transition need the same stable
+// colour choice as the trees with a full mesh.
+export function leafSeed(shader, evergreen) {
+  const varying = 'varying float vLeafSeed;';
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\n' + varying)
+    .replace('#include <begin_vertex>', `#include <begin_vertex>
+      vLeafSeed = ${evergreen} ? -1. : ${trunkSeed('(modelMatrix*instanceMatrix)[3].xz')};`);
+  shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\n' + varying);
+}
 
 // Thin foliage scatters some incident light through the leaf and around its
 // edges. Three has already attenuated directLight.color by the shadow map at
 // this point, so transmission also disappears when a trunk blocks the sun.
-export function thinLeafLighting(shader, transmission, thickness = '1.', orientationSpread = 0) {
+export function thinLeafLighting(shader, transmission, thickness = '1.', orientationSpread = 0, treeSeed = null) {
+  // All levels of a deciduous tree use the same seed at the trunk. A
+  // negative seed marks an evergreen. The green mask leaves bark alone.
+  if (treeSeed === null) {
+    shader.fragmentShader = '#define STAGE_COVER\n' + shader.fragmentShader;
+  } else {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <lights_lambert_fragment>', `
+      if (uAutumn > 0.) {
+        float seed = ${treeSeed};
+        if (seed >= 0.) {
+          vec3 leaf = diffuseColor.rgb;
+          float green = smoothstep(.91, 1.15, leaf.g / max(.001, leaf.r));
+          // Lighter sprays on the outside catch the light in gold while
+          // the shaded layers of a late crown deepen towards copper.
+          float value = dot(leaf, vec3(.24, .69, .07));
+          float tips = smoothstep(.022, .135, value);
+          float late = smoothstep(.39, 1.07, seed + uAutumn - .80 - .34*tips);
+          vec3 pigment = mix(vec3(2.55, 1.49, .24), vec3(1.83, .56, .13), late);
+          float amount = uAutumn * green * (.19 + .83*smoothstep(.03, .48, seed) + .13*tips);
+          diffuseColor.rgb = mix(leaf, value * pigment, min(1., amount));
+        }
+      }
+      #include <lights_lambert_fragment>`);
+  }
   shader.fragmentShader = shader.fragmentShader.replace(
     '#include <lights_lambert_pars_fragment>',
     `#include <lights_lambert_pars_fragment>

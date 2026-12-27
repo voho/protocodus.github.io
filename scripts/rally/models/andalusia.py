@@ -547,24 +547,35 @@ def limestone():
     rock.normal_update()
     cliff = BVHTree.FromBMesh(rock)
     rng = m.random
-    for _ in range(94):
+    for _ in range(110):
         x, y = rng.uniform(-25, 55), rng.uniform(-22, 23)
-        if abs(x) < 19 and abs(y) < 7:
+        # Leave space for the courtyard and the winding flight of steps.
+        if (abs(x) < 19 and abs(y) < 8) or (x > 14 and abs(y - max(-6, (x - 46) * .72)) < 3.7):
             continue
         p, normal, _, _ = cliff.ray_cast(Vector((x, y, 16)), -UP)
-        if p is None or p.z < -39 or normal.z < 0.21:
+        if p is None or p.z < -39 or normal.z < .21:
             continue
-        for j in range(3):
-            a = 2.4 * j
-            r = rng.uniform(0.55, 1.38)
-            centre = p + Vector((math.cos(a), math.sin(a), 0.38)) * (0.68 * r)
-            tone = rgb(rng.choice((0x636531, 0x4d5429, 0x84864d, 0x616d39)))
-            verts = [centre + Vector((math.cos(i * math.tau / 5), math.sin(i * math.tau / 5),
-                                     rng.uniform(-0.15, 0.23))) * r for i in range(5)]
-            verts.extend((centre + UP * 0.84 * r, p - UP * 0.28))
-            faces = [(i, (i + 1) % 5, 5) for i in range(5)] + [((i + 1) % 5, i, 6) for i in range(5)]
-            m.mesh('leaf@far', verts, faces, [tone] * 5 + [shade(tone, 1.34), shade(tone, 0.42)],
-                   uvs=[(0, 0)] * 7)
+        # Wild olives grow out of the fissures in low, spreading fans.
+        # Use the same leaf sprays as the groves on the hillside below.
+        scale = rng.uniform(.72, 1.4)
+        start = rng.uniform(0, math.tau)
+        axis = (normal + UP * .72).normalized()
+        east = axis.cross(Vector((0, 1, 0))).normalized()
+        north = axis.cross(east)
+        tone = rgb(rng.choice((0xffeda3, 0xe7edbf, 0xffe6ba, 0xf4efa8)))
+        root = p - axis * .16
+        for j in range(rng.randint(9, 15)):
+            a = start + 2.4 * j
+            out = east * math.cos(a) + north * math.sin(a)
+            width = axis.cross(out) * rng.uniform(.56, .96) * scale
+            tilt = rng.uniform(.1, 1.24)
+            r = rng.uniform(1.05, 2.) * scale
+            bend = p + (out * (.62 - .34 * tilt) + axis * .48) * r
+            top = p + (out * (1.21 - .76 * tilt) + axis * (.12 + .77 * tilt)) * r
+            verts = [point + width * s for point in (root, bend, top) for s in (-1, 1)]
+            colors = [shade(tone, .29)] * 2 + [shade(tone, .84)] * 2 + [tone] * 2
+            m.mesh('wildOlive@far', verts, [(0, 1, 3, 2), (2, 3, 5, 4)], colors,
+                   uvs=[(u, v) for v in (.502, .75, .998) for u in (.002, .498)], flat=True)
     return m
 
 
