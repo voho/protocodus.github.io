@@ -22,7 +22,8 @@ Only the crowd is made of recordings.
    https://opengameart.org/content/car-tire-squeal-skid-loop
 
 4. Engines: computed while you drive by fun/rally/engine-voice.js. No recordings are played.
-   Its lift-off, rev limiter, uneven burns, throttle punch and cooling pipes follow the approach of
+   Its lift-off, rev limiter, uneven burns, throttle punch, cooling pipes and
+   overloaded exhaust follow the approach of
    Engine Sound Synth by RawCommit (MIT License); none of its code or presets are used:
    https://github.com/rawcommit-dev/engine-sound-synth
    The dimensions of its pipes were fitted to the spectrum of these recordings:
