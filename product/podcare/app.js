@@ -163,6 +163,10 @@ function isStale() {
     && (state.result.tracksVersion !== state.tracksVersion || state.result.settings !== settingsKey(state.config));
 }
 
+function isReady() {
+  return Boolean(state.result) && !isStale();
+}
+
 function persist() {
   saveStudioState({
     mode: state.mode,
@@ -1007,7 +1011,11 @@ function dropWorker(reason, outcome = 'error') {
   for (const { reject } of state.encodeWaiting.values()) reject(new Error(t(reason)));
   state.encodeWaiting.clear();
   stopLive();
-  if (state.job) finishJob(outcome);
+  if (state.job) {
+    finishJob(outcome);
+    clearEpisode();
+    goToStep(2);
+  }
 }
 
 function finishJob(result) {
@@ -1015,7 +1023,6 @@ function finishJob(result) {
   clearInterval(timer);
   state.job = null;
   count('podcare_cleanup', { action, method, result, duration_seconds: (performance.now() - startedAt) / 1000 });
-  renderWizard();
 }
 
 function clearEpisode() {
@@ -1060,7 +1067,8 @@ function startJob(method = 'guided') {
   $('progress-bar').setAttribute('aria-valuenow', '0');
   showElapsed();
   renderLedger(job);
-  renderWizard();
+  if (state.step === 3) showStep();
+  else goToStep(3);
   $('cancel-btn').focus({ preventScroll: true });
 
   const clip = (c) => c && { name: c.name, audio: c.audio, sr: c.sr, lowRateMp3: c.lowRateMp3 };
@@ -1082,9 +1090,6 @@ function startJob(method = 'guided') {
 function cancelJob() {
   if (!state.job) return;
   dropWorker('Cancelled', 'cancelled');
-  clearEpisode();
-  renderWizard();
-  $('process-btn').focus();
   showToast(t('Cleanup cancelled. Your recordings and settings are still here.'));
 }
 
@@ -1139,7 +1144,6 @@ function onWorkerMessage(msg) {
 // ---------------------------------------------------------------------------
 function renderLedger(job) {
   $('ledger').hidden = false;
-  $('ledger-slot-3').append($('ledger'));
   job.long = Math.max(...state.tracks.map((t) => t.audio.length / t.sr)) > PREVIEW_S;
   renderLedgerNote(job);
   $('ledger-list').replaceChildren(...['original', ...job.stages].map((id, i) => el(
@@ -1219,7 +1223,7 @@ function addPreview(job, { stageId, audio, sr }) {
 }
 
 // ---------------------------------------------------------------------------
-// Step 4: result
+// Step 3: result
 // ---------------------------------------------------------------------------
 function showResult(msg, job) {
   transcript.setSource(job.action === 'sample');
@@ -1244,9 +1248,7 @@ function showResult(msg, job) {
   renderQc(msg);
   $('toggle-waveform').setAttribute('aria-pressed', 'false');
   renderFormat();
-  $('export-status').textContent = '';
-  $('ledger-slot-4').append($('ledger'));
-  goToStep(4);
+  showStep();
   // Fonts, layout and the two canvases are ready only now that the step is on screen.
   strips.redraw();
   player.onChange();
@@ -1298,10 +1300,9 @@ function renderFormat() {
   };
   // FLAC has no size: it depends on the audio.
   $('download-size').textContent = rate ? `${mb < 0.1 ? '<\u00a0' : ''}${localNumber(Math.max(mb, 0.1).toFixed(1))}\u00a0MB` : '';
-  $('format-help').textContent = t(help[format]);
-  if (mp3 && JSON.parse(state.result.settings).nocut) {
-    $('format-help').textContent += ` · ${t('For exact video sync in every editor, choose WAV or FLAC.')}`;
-  }
+  $('export-format').title = t(help[format]);
+  $('export-status').textContent = mp3 && JSON.parse(state.result.settings).nocut
+    ? t('For exact video sync in every editor, choose WAV or FLAC.') : '';
 }
 
 /** Encodes the result once per format. */
@@ -1339,7 +1340,7 @@ async function downloadResult() {
     const filename = `${result.name}${format.tag}.${format.ext}`;
     triggerDownload(bytes, filename, mimeType);
     count('podcare_download', { action: result.action, method: result.method, file_extension: format.ext });
-    $('export-status').textContent = `${t('Download started')} · ${filename} · ${decimal(bytes.byteLength / 1e6)} MB · ${localNumber(String(effectiveSr / 1000))} kHz`;
+    $('export-status').textContent = `${t('Download started')} · ${decimal(bytes.byteLength / 1e6)} MB · ${localNumber(String(effectiveSr / 1000))} kHz`;
   } catch (err) {
     if (result === state.result) {
       count('podcare_export_error', { action: result.action, method: result.method, file_extension: format.ext });
@@ -1450,13 +1451,13 @@ function renderTransport() {
   renderTime();
 }
 
-const STEP_NAMES = ['Recordings', 'Settings', 'Cleanup', 'Download'];
+const STEP_NAMES = ['Recordings', 'Settings', 'Cleanup and download'];
 
 function canOpen(step) {
   if (state.reading) return step === 1;
   if (state.job) return step === 3;
-  if (step === 2 || step === 3) return state.tracks.length > 0;
-  if (step === 4) return Boolean(state.result);
+  if (step === 2) return state.tracks.length > 0;
+  if (step === 3) return Boolean(state.result);
   return true;
 }
 
@@ -1465,7 +1466,7 @@ function renderWizard() {
   const busy = Boolean(state.job);
   const stale = isStale();
 
-  for (let n = 1; n <= 4; n++) {
+  for (let n = 1; n <= 3; n++) {
     $(`wizard-step-${n}`).hidden = n !== step;
     const tab = $(`step-tab-${n}`);
     tab.classList.toggle('is-done', n < step);
@@ -1476,33 +1477,22 @@ function renderWizard() {
   $('intro').hidden = step !== 1 || state.tracks.length > 0;
   $('studio-title').hidden = !$('intro').hidden;
 
-  $('step3-heading').textContent = t(busy ? 'Cleaning up your audio' : state.result ? 'Review your settings' : 'Ready to clean up');
-  $('process-btn').hidden = busy;
-  $('process-btn').disabled = !state.tracks.length;
-  $('process-btn').textContent = t(stale ? 'Apply changes' : state.result ? 'Clean up again' : 'Clean up audio');
+  $('step3-heading').textContent = t(busy ? 'Cleaning up your audio' : 'Listen and download');
   $('cancel-btn').hidden = !busy;
   $('progress-box').hidden = !busy;
+  $('result').hidden = busy;
   $('stale-result-banner').hidden = !stale;
   renderSummary();
 
-  // Highlight the next action, including cleanup and download on their own steps.
-  const last = step === 4 || (step === 3 && (!state.result || stale));
-  $('process-btn').className = `btn ${last ? 'btn-go' : 'btn-quiet'}`;
+  // On Settings, After is only a preview: offer the finished file while it still matches.
+  $('export-actions').hidden = busy || !(step === 3 || (step === 2 && isReady()));
   const head = $(`wizard-step-${step}`).querySelector('.step-head');
-  // Keep the support link beside the download without showing a second yellow button.
-  const support = $(step === 4 ? 'export-actions' : 'privacy-bar');
-  if ($('coffee').parentNode !== support) {
-    if (step === 4) $('download-audio').after($('coffee'));
-    else support.append($('coffee'));
-    $('coffee').dataset.analyticsCta = step === 4 ? 'download_buy_me_a_coffee' : 'player_buy_me_a_coffee';
-  }
-  const before = last ? head.firstElementChild : head.lastElementChild;
   // Moving it for nothing would take the keyboard focus away.
-  if (before !== $('step-nav') && before.nextElementSibling !== $('step-nav')) before.after($('step-nav'));
+  if ($('step-nav').parentNode !== head) head.append($('step-nav'));
   $('step-nav').hidden = busy || (step === 1 && !state.tracks.length);
   $('wizard-back').hidden = step === 1;
-  $('wizard-next').hidden = last || !state.tracks.length;
-  $('wizard-next-name').textContent = step < 4 ? t(STEP_NAMES[step]) : '';
+  $('wizard-next').hidden = step === 3 || !state.tracks.length;
+  $('wizard-next-name').textContent = step < 3 ? t(STEP_NAMES[step]) : '';
   $('wizard-next').disabled = $('quick-start').disabled = state.reading;
   $('quick-start').textContent = t(state.result ? (stale ? 'Apply changes' : 'View result') : 'Clean up now');
 }
@@ -1514,19 +1504,22 @@ function goToStep(step) {
     if (player.active?.startsWith('live-')) player.pause();
   }
   state.step = step;
-  settlePlayer();
-  if (step === 3) $('ledger-slot-3').append($('ledger'));
-  if (step === 4) $('ledger-slot-4').append($('ledger'));
   if (step === 2) {
     renderSettings();
     scheduleLive();
   }
+  showStep();
+  window.scrollTo(0, 0);
+}
+
+function showStep() {
+  const { step } = state;
+  settlePlayer();
   renderWizard();
   renderTransport();
   strips.sync();
-  $('wizard-announce').textContent = t(`Step ${step} of 4: {name}`, { name: t(STEP_NAMES[step - 1]) });
+  $('wizard-announce').textContent = t(`Step ${step} of 3: {name}`, { name: t(STEP_NAMES[step - 1]) });
   ($('intro').hidden ? $(`step${step}-heading`) : $('intro-heading')).focus({ preventScroll: true });
-  window.scrollTo(0, 0);
 }
 
 function startOver() {
@@ -1690,37 +1683,22 @@ $('reset-order-btn').addEventListener('click', () => {
   configChanged();
   renderRack();
 });
-// Steps 3 and 4
-$('process-btn').addEventListener('click', () => startJob());
+// Step 3
 $('quick-start').addEventListener('click', () => {
-  if (state.result && !isStale()) return goToStep(4);
-  goToStep(3);
-  startJob('quick');
+  if (isReady()) goToStep(3);
+  else startJob('quick');
 });
 $('cancel-btn').addEventListener('click', cancelJob);
-$('reprocess-from-step4').addEventListener('click', () => {
-  goToStep(3);
-  startJob();
-});
+$('process-again').addEventListener('click', () => startJob());
 const fillFormats = () => $('export-format').replaceChildren(...FORMATS.map((f) => el('option', { value: f.value }, t(f.label))));
 fillFormats();
 $('export-format').addEventListener('change', (e) => {
   state.config.outFormat = e.target.value;
-  $('export-status').textContent = '';
   renderFormat();
   renderQc(state.result);
   persist();
 });
 $('download-audio').addEventListener('click', downloadResult);
-// The editor opts out of generic link tracking. Count only this fixed support link
-// while it is in the editor. The site handles clicks in the player and footer.
-function countSupport(event) {
-  if (state.step !== 4 || (event.type === 'auxclick' && event.button !== 1)) return;
-  count('outbound_click', {
-    cta_id: 'download_buy_me_a_coffee', cta_location: 'wizard-step-4', section_id: 'wizard-step-4',
-    action: 'open_support', link_domain: 'buymeacoffee.com', link_url: 'https://buymeacoffee.com/protocodus',
-  });
-}
 /**
  * Counts every press and every changed setting under a fixed name. The label of a control can hold
  * a file name and its value can be private, so neither is sent.
@@ -1744,8 +1722,6 @@ document.addEventListener('click', (event) => {
 document.addEventListener('change', ({ target }) => {
   countControl(target, target.type === 'checkbox' ? (target.checked ? 'on' : 'off') : 'change');
 }, true);
-$('coffee').addEventListener('click', countSupport);
-$('coffee').addEventListener('auxclick', countSupport);
 $('download-qc').addEventListener('click', downloadReport);
 // It opens at the end of the page, where the player would cover it.
 $('transcript').addEventListener('toggle', (e) => {
@@ -1787,9 +1763,12 @@ document.addEventListener('keydown', (e) => {
   if (!e.repeat) playPause();
 });
 
-for (let n = 1; n <= 4; n++) $(`step-tab-${n}`).addEventListener('click', () => goToStep(n));
+for (let n = 1; n <= 3; n++) $(`step-tab-${n}`).addEventListener('click', () => goToStep(n));
 $('wizard-back').addEventListener('click', () => goToStep(state.step - 1));
-$('wizard-next').addEventListener('click', () => goToStep(state.step + 1));
+$('wizard-next').addEventListener('click', () => {
+  if (state.step === 2 && !isReady()) startJob();
+  else goToStep(state.step + 1);
+});
 $('wizard-start-over').addEventListener('click', startOver);
 window.addEventListener('beforeunload', (e) => {
   if (state.job) e.preventDefault();
@@ -1858,7 +1837,6 @@ function renderLanguage() {
   if (state.result) {
     renderFormat();
     renderQc(state.result);
-    $('export-status').textContent = '';
   }
   showError('');
   renderWizard();
