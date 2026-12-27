@@ -460,7 +460,8 @@ check('core: DEFAULT_STAGE_ORDER and normalizeConfig', () => {
   assert.deepEqual(old.stageOverrides, { gate: { depthDb: 9 } });
   const cd = core.normalizeConfig({});
   assert.equal(cd.sr, 48000);
-  assert.equal(cd.outSr, 44100);
+  assert.equal(cd.outSr, cd.sr, 'default delivery runs at the native processing rate');
+  assert.equal(core.normalizeConfig({ outSr: 44100 }).outSr, 44100);
   assert.equal(cd.strength, 0.8);
   assert.equal(cd.s, 0.8);
   assert.equal(cd.lufs, -16);
@@ -2216,11 +2217,15 @@ await checkAsync('pipeline: strength=0 identity contract, nocut, custom order, o
   const x = voicedHarmonic(n, 160, 0.25);
   // Insert a 20 ms zero hole that dropouts would fill if strength > 0
   x.fill(0, SR, SR + 960);
+  const nativeDelivery = [];
   const res0 = await pipeline.runPipeline({
     tracks: [{ name: 't1', audio: x, sr: SR }],
     config: { strength: 0, master: false, align: false },
+    onDelivery: (part) => nativeDelivery.push(part),
   });
-  assert.equal(res0.outputSr, 44100);
+  assert.equal(res0.outputSr, SR);
+  assert.deepEqual(nativeDelivery, [1]);
+  assert.deepEqual(res0.rawMixAudio, x, 'no rate conversion on a native recording');
   assert.equal(res0.rawMixAudio.length, res0.outputAudio.length);
   assert.ok(allFinite(res0.outputAudio));
   // Every enhancement stage skipped -> outputAudio matches rawMixAudio closely (after -1 dBFS cap if any)
@@ -2245,6 +2250,17 @@ await checkAsync('pipeline: strength=0 identity contract, nocut, custom order, o
     config: { strength: 0.8, nocut: true, outSr: SR, master: false, denoiseEngine: 'spectral' },
   });
   assert.equal(resNocut.outputAudio.length, paused.length, 'nocut=true must preserve sample length');
+
+  const convertedDelivery = [];
+  const cd = await pipeline.runPipeline({
+    tracks: [{ name: 't1', audio: x, sr: SR }],
+    config: { outSr: 44100, strength: 0, master: false, align: false },
+    onDelivery: (part) => convertedDelivery.push(part),
+  });
+  assert.deepEqual(convertedDelivery, [0, 0.5, 1]);
+  assert.equal(cd.outputSr, 44100);
+  assert.equal(cd.outputAudio.length, 4 * cd.outputSr);
+  assert.deepEqual(cd.rawMixAudio, core.resampleAudio(x, SR, 44100));
 
   // Custom stageOrder & stageOverrides
   const customOrder = [

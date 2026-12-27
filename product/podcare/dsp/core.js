@@ -27,7 +27,8 @@ const KNOWN_STAGES = new Set(DEFAULT_STAGE_ORDER);
 
 export const DEFAULT_CONFIG = Object.freeze({
   sr: 48000,
-  outSr: 44100,
+  // Keep the processing rate through delivery unless the listener requests a conversion.
+  outSr: 48000,
   outFormat: 'wav16',
   lossyBitrate: 192000,
   nocut: false,

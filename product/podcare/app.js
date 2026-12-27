@@ -467,15 +467,16 @@ function activePreset() {
   return getAllPresets().find((p) => p.id === state.presetId);
 }
 
-function isPresetEdited(preset) {
-  const config = preset.factory ? { ...preset.config, nocut: state.config.nocut } : preset.config;
-  return settingsKey(config) !== settingsKey(state.config);
+function presetConfig(preset) {
+  // A built-in sound leaves the chosen delivery rate and video timing alone.
+  const { outFormat, nocut, outSr } = state.config;
+  return { ...preset.config, outFormat, ...(preset.factory ? { nocut, outSr } : {}) };
 }
 
 function renderPresets() {
   const own = loadUserPresets();
   const active = activePreset();
-  const edited = active && isPresetEdited(active);
+  const edited = active && settingsKey(presetConfig(active)) !== settingsKey(state.config);
   const option = (p) => el('option', { value: p.id }, p.id === active?.id ? `${p.name}${edited ? ' (changed)' : ''}` : p.name);
 
   const select = $('preset-select');
@@ -498,10 +499,8 @@ function renderPresets() {
 }
 
 function usePreset(preset) {
-  const { outFormat, nocut } = state.config;
   state.presetId = preset.id;
-  // Choosing a sound must not silently break a video's sync or change the export format.
-  state.config = clonePlainConfig({ ...preset.config, outFormat, ...(preset.factory ? { nocut } : {}) });
+  state.config = clonePlainConfig(presetConfig(preset));
   configChanged();
   renderSettings();
   renderBookends();

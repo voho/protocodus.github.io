@@ -372,6 +372,7 @@ try {
     const key = 'podcare_studio_state_v1';
     const state = JSON.parse(localStorage.getItem(key));
     state.activePresetId = 'video-sync';
+    state.config.outSr = 44100;
     Object.assign(state.config, { strength: 0.7, plosives: true, clarity: true, levelTargetDbfs: -20, stageOrder: ['plosives', 'clarity', ...state.config.stageOrder] });
     localStorage.setItem(key, JSON.stringify(state));
   });
@@ -425,6 +426,7 @@ try {
   const qc = await page.locator('.qc').innerText();
   for (const unit of [/\d LUFS/, /\d dBTP/]) check(unit.test(qc), `delivery check without ${unit}`);
   const report = JSON.parse((await waitForDownloadBytes(page, () => page.locator('#download-qc').click())).bytes);
+  check(report.outputSr === 44100, 'a saved delivery rate survives a reload and a change of factory sound');
   const denoise = report.stageLogs.find(entry => entry.stageId === 'denoise');
   check(Object.values(denoise.metrics).every(m => m.engine === 'neural' && !m.fallback), `the neural network did not run: ${JSON.stringify(denoise)}`);
   await checkLayout(page, 'desktop-4-result');
@@ -616,6 +618,8 @@ try {
   await checkLayout(narrow, 'small-3-result');
   await checkDownloadActions(narrow);
   const receipt = JSON.parse((await waitForDownloadBytes(narrow, () => narrow.locator('#download-qc').click())).bytes);
+  check(receipt.outputSr === 48000 && Math.round(receipt.outputDurationS * receipt.outputSr) === 48000 * 5 + 117,
+    'one-click cleanup keeps every sample at the native rate with video sync');
   const noise = receipt.stageLogs.find(s => s.stageId === 'denoise').metrics[file.name];
   check(noise?.engine === 'studio' && noise.secondPass && secondModel.length === 2, 'Studio should run both models locally');
   const guarded = await narrow.evaluate(async () => {

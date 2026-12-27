@@ -880,7 +880,7 @@ export const STAGE_CATALOG = [
           { value: 48000, label: '48 kHz' },
           { value: 24000, label: '24 kHz' },
         ],
-        hint: 'Of the finished file.',
+        hint: '48 kHz keeps the processing rate and skips the final conversion.',
       },
     ],
     isEnabled: () => true,
@@ -967,6 +967,7 @@ function stageKey(stage, cfg) {
  * @param {Float32Array|{audio: Float32Array, sr?: number}|null} [opts.outro]
  * @param {object} [opts.config]
  * @param {function} [opts.onProgress]
+ * @param {function} [opts.onDelivery] final conversion and metering after the last stage
  * @param {function} [opts.onPreview] called with { stageId, audio: Int16Array, sr } for the
  *   untouched mix ('original') and after every stage but mastering, whose sound is the result
  * @param {function} [opts.checkAbort]
@@ -980,6 +981,7 @@ export async function runPipeline({
   config = {},
   onProgress,
   onStageDone,
+  onDelivery,
   onPreview,
   beforeStage,
   cache,
@@ -1200,9 +1202,15 @@ export async function runPipeline({
   // Final single resample to delivery sample rate (cfg.outSr)
   const final48 = session.tracks[0].audio;
   const outputSr = cfg.outSr;
-  const rendered = outputSr === cfg.sr ? final48 : resampleAudio(final48, cfg.sr, outputSr);
-  const rawMixAudio = outputSr === cfg.sr ? rawMix48 : resampleAudio(rawMix48, cfg.sr, outputSr);
+  let rendered = final48, rawMixAudio = rawMix48;
+  if (outputSr !== cfg.sr) {
+    onDelivery?.(0, `Converting the finished audio to ${outputSr / 1000} kHz`);
+    rendered = resampleAudio(final48, cfg.sr, outputSr);
+    onDelivery?.(0.5, 'Preparing the original for comparison');
+    rawMixAudio = resampleAudio(rawMix48, cfg.sr, outputSr);
+  }
 
+  onDelivery?.(1, 'Checking final loudness and peaks');
   const { audio: outputAudio, qc } = finalizeDelivery(rendered, outputSr, cfg);
   const outputDurationS = outputAudio.length / outputSr;
   const totalTimeMs = performance.now() - tStart;

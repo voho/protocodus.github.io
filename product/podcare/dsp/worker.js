@@ -201,8 +201,8 @@ self.addEventListener('message', async (event) => {
         onPreview: ({ stageId, audio, sr }) => {
           self.postMessage({ type: 'preview', jobId, stageId, audio, sr }, [audio.buffer]);
         },
+        onDelivery: (part, text) => finishing(0.95 + 0.03 * part, text),
         onStageDone: (entry) => {
-          if (entry.stageId === 'master') finishing(0.95, 'Checking final loudness and peaks');
           self.postMessage({
             type: 'stageDone',
             jobId,
