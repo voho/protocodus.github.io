@@ -367,15 +367,16 @@ export class Transcript {
     const language = $('language').value;
     const current = this.completed === language;
     const detected = new Set(this.words.map(w => w.language).filter(Boolean));
-    const label = current && language === 'auto' ? [...detected].map(displayLanguage).join(', ') : '';
+    const label = current && language === 'auto' && detected.size
+      ? 'Detected ' + [...detected].map(displayLanguage).join(', ') : '';
     const size = Math.ceil(downloadBytes(language) / 1e6);
     const extended = recognizer(language) === 'omni';
     const extra = extended ? ' · Auto-detects speech, best on desktop'
-      : language === 'auto' ? ' · More languages in Auto 1,600+' : '';
-    const [spoken] = detected;
-    const offer = language === 'auto' && detected.size === 1 && recognizer(spoken) === 'omni';
-    const tip = offer
-      ? `Select ${displayLanguage(spoken)} to try the larger model${spoken === 'hi' ? ' for Devanagari' : ''}.`
+      : language === 'auto' ? ' · Pick your language if you know it. More languages in Auto 1,600+.' : '';
+    // A short clip can sound like a related language. Never recommend
+    // the model's own guess as the way to correct a possible mistake.
+    const tip = label && detected.size === 1
+      ? 'Select a word to listen. If the text looks wrong, choose the spoken language above.'
       : NOTE_DONE;
     this.section.classList.toggle('is-busy', busy);
     $('language').disabled = busy;

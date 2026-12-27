@@ -690,8 +690,10 @@ try {
   await narrow.locator('#transcript-progress').waitFor({ state: 'hidden', timeout: 90000 });
   check(await narrow.locator('#transcript-error').isHidden(), 'automatic recognition runs locally');
   const text = await narrow.locator('#transcript-text').innerText();
-  check(/welcome back/i.test(text) && /English/.test(await narrow.locator('#transcript-note').innerText()),
+  const detection = await narrow.locator('#transcript-note').innerText();
+  check(/welcome back/i.test(text) && /Detected English/.test(detection),
     `automatic detection should write English for the sample clip: ${text}`);
+  check(detection.includes('choose the spoken language'), 'a possible recognition mistake can be corrected by selecting the language');
   check(transcriptFiles.length > 0 && transcriptFiles.every(url => url.includes('/whisper/')), 'only the requested model loaded');
   check(await narrow.locator('#transcript-text [data-word]').first().evaluate(word => {
     const r = word.getBoundingClientRect();
