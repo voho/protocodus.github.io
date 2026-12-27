@@ -294,7 +294,6 @@ export function createAudio() {
     lastPebbleAt = -1,
     lastLandingAt = -1,
     lastBumpAt = -1,
-        lastLimiterAt = -1,
     lastBlowoffAt = -1,
     lastCrashAt = -1,
     lastHoverAt = -1,
@@ -650,7 +649,7 @@ export function createAudio() {
     carId = undefined;
     prevBackfire = prevLanding = prevBump = prevImpact = prevBlowoff = cueTailUntil = talkingUntil = 0;
     lastBackfireAt = lastPebbleAt = lastLandingAt = lastBumpAt = -1;
-    lastLimiterAt = lastBlowoffAt = lastCrashAt = lastHoverAt = -1;
+    lastBlowoffAt = lastCrashAt = lastHoverAt = -1;
     const closing = ctx.close();
     ctx = null;
     return closing;
@@ -860,15 +859,12 @@ export function createAudio() {
       if (gear !== lastGear) {
         if (lastGear !== undefined) fireShiftClunk(gear > lastGear);
         lastGear = gear;
-      } else if (throttle > 0.5 && rpm >= redline * 0.975 && now - lastLimiterAt > 0.085) {
-        lastLimiterAt = now;
-        if (nextRand() < 0.3) fireBackfire(0.12);
       }
       if (graph.voice) {
         const engine = graph.voice.parameters;
         ease(engine.get('rpm'), rpm * doppler, 0.026);
-        // The rev limiter takes the spark away for a moment.
-        ease(engine.get('load'), now - lastLimiterAt < 0.035 ? 0 : load, 0.025);
+        ease(engine.get('load'), load, 0.025);
+        engine.get('cut').setValueAtTime(throttle > 0.5 && rpm >= redline * 0.975 ? 1 : 0, now);
         ease(engine.get('boost'), boost, 0.05);
         ease(engine.get('speed'), speed * doppler, 0.035);
         engine.get('gear').value = Math.max(0, gear);
