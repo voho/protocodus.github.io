@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFile, stat } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import { LANGUAGES, MODELS, downloadBytes, recognizer, RUNTIME_SIZE } from '../../product/podcare/dsp/languages.js';
-import { quietCut, transcribePiece, transcriptQueue } from '../../product/podcare/dsp/transcribe-worker.js';
+import { quietCut, recognitionWindow, transcribePiece, transcriptQueue } from '../../product/podcare/dsp/transcribe-worker.js';
 import { readCharacters, timedWords } from '../../product/podcare/dsp/timed-text.js';
 import { alignTokens, decodeWords, readVocabulary, whisperFeatures } from '../../product/podcare/dsp/whisper.js';
 import { searchable, subtitles } from '../../product/podcare/transcript.js';
@@ -90,6 +90,27 @@ export async function checkTranscript() {
   const end = quietCut(signal, 19, 28.1) / sr;
   assert.ok(end > 22 && end < 23, 'avoid orphaning the last word');
   assert.ok(quietCut(signal, 19) > 27 * sr);
+
+  // Two speakers, two languages, one final window. Keep the next speaker
+  // intact after a long gap, with times on the original timeline.
+  const split = new Float32Array(26 * sr).fill(0.1);
+  split.fill(0, 7 * sr, 17 * sr);
+  const window = (start, language = 'auto') => recognitionWindow(split.subarray(start), recognizer(language),
+    language, true, (split.length - start) / sr);
+  assert.deepEqual(window(0), { end: 7.3 * sr, skip: false });
+  assert.deepEqual(window(0, 'de'), { end: split.length, skip: false }, 'preserve named-language context');
+  for (const language of ['auto', 'cs', 'en']) {
+    const gap = window(7.3 * sr, language);
+    const next = 7.3 * sr + gap.end;
+    assert.ok(gap.skip && next === 16.7 * sr, 'restart just before the new speech');
+    assert.deepEqual(window(next, language), { end: split.length - next, skip: false });
+  }
+  split.fill(0);
+  assert.deepEqual(window(0), { end: split.length, skip: true });
+  split.fill(1 / 32768);
+  assert.deepEqual(window(0), { end: split.length, skip: false }, 'retain very quiet recordings');
+  split.fill(0, 7 * sr, 8 * sr);
+  assert.equal(window(0).end, split.length, 'ordinary pauses keep their context');
   const features = whisperFeatures(new Float32Array(100));
   assert.equal(features.length, 80 * 3000);
   assert.ok(features.every(v => v === -1.5));

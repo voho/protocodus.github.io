@@ -134,6 +134,30 @@ export function quietCut(audio, minSeconds = MIN_CUT_S, remaining = Infinity) {
   return best;
 }
 
+// A long edit gap can use up most of a window and leave just the
+// beginning of the next speaker. Restart in the gap with a little
+// pre-roll. Include the skipped time in the next word's absolute offset.
+// Only skip near-digital silence, below half a 16-bit quantization step.
+export function recognitionWindow(audio, type, language, isLast, remaining) {
+  const padding = Math.round(QUIET_S * SR);
+  let gapStart = 0;
+  for (let i = 0; i <= audio.length; i++) {
+    if (i < audio.length && Math.abs(audio[i]) < 1 / 65536) continue;
+    if (gapStart === 0 && i >= 2 * SR) {
+      return { end: i === audio.length ? i : i - padding, skip: true };
+    }
+    // Auto chooses one language per window. At an editorial pause,
+    // separate the next speaker even between short passages.
+    if (language === 'auto' && gapStart >= 3 * SR && i - gapStart >= 1.4 * SR && remaining * SR - i >= 3 * SR) {
+      return { end: gapStart + padding, skip: false };
+    }
+    gapStart = i + 1;
+    if (language !== 'auto') break;
+  }
+  const end = isLast ? audio.length : quietCut(audio, type === 'whisper' ? 19 : MIN_CUT_S, remaining);
+  return { end, skip: false };
+}
+
 /** The likeliest token of every frame, joined into words with their times in seconds. */
 export function readWords(scores, tokens) {
   const words = [];
@@ -311,9 +335,9 @@ export function transcriptQueue(send, loadModel = start) {
         if (job === latest) send({ id });
       } else {
         const sound = resampleAudio(audio, sr, SR);
-        const end = isLast ? sound.length : quietCut(sound, engine.type === 'whisper' ? 19 : MIN_CUT_S, remaining);
-        const result = await transcribePiece(engine, sound.subarray(0, end), job.language);
-        if (job === latest) send({ id, ...result, seconds: end / SR });
+        const { end, skip } = recognitionWindow(sound, engine.type, job.language, isLast, remaining);
+        const result = skip ? { words: [] } : await transcribePiece(engine, sound.subarray(0, end), job.language);
+        if (job === latest) send({ id, ...result, seconds: end / SR, done: isLast && end === sound.length });
       }
     } catch (err) {
       if (type === 'load') engine = null;

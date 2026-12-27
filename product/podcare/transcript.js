@@ -227,12 +227,12 @@ export class Transcript {
         this._progress('Writing', part, part ? `${Math.floor(part * 100)}% · ~${formatTime(Math.ceil(left))} left` : 'Starting…');
         const piece = audio.slice(at, at + secondsPerPiece * sr);
         const isLast = at + piece.length === audio.length;
-        const { words, seconds, language: detected } = await this._ask({
+        const { words, seconds, done, language: detected } = await this._ask({
           type: 'piece', audio: piece, sr, isLast, remaining: (audio.length - at) / sr,
         });
         if (this.job !== job) return;
         this._append(words, at / sr, detected);
-        if (isLast) break;
+        if (done) break;
         at += Math.max(1, Math.round(seconds * sr));
       }
       this._rest();
