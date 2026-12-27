@@ -606,7 +606,8 @@ export function masterTrack(track, cfg, { intro = null, outro = null, onProgress
   if (keepDynamics && keepTone) logs.push('clean recording, kept the original dynamics and tone');
 
   // Steps 1 and 2 are set for a programme at the usual loudness; a quieter or louder one moves them along.
-  const inputLufs = measureLoudness(audio, sr, false).lufsDualMono;
+  const inputMeter = measureLoudness(audio, sr, false);
+  const inputLufs = inputMeter.lufsDualMono;
   const level = Number.isFinite(inputLufs) ? dbToLin(inputLufs - COMP_REFERENCE_LUFS) : 1.0;
 
   // Step 1: compression
@@ -628,7 +629,7 @@ export function masterTrack(track, cfg, { intro = null, outro = null, onProgress
 
   // Step 3: Pass 1 BS.1770-4 loudness measurement
   onProgress?.(0.5);
-  const measured = measureLoudness(audio, sr, false);
+  const measured = audio === inputAudio ? inputMeter : measureLoudness(audio, sr, false);
   checkAbort?.();
 
   if (!measured.finite) {
@@ -651,11 +652,16 @@ export function masterTrack(track, cfg, { intro = null, outro = null, onProgress
   // target. Where more gain no longer helps, because the peaks are all that is left to raise,
   // the closest result stays.
   onProgress?.(0.7);
-  let gainDb = c.lufs - measured.lufsDualMono;
-  let mastered = null;
-  let offBy = Infinity;
   const peaks = scanPeaks(audio, sr);
-  for (let pass = 0, tryDb = gainDb; pass < LOUDNESS_PASSES; pass++) {
+  const correctionDb = c.lufs - measured.lufsDualMono;
+  // Keep a protected master unchanged within the existing loudness tolerance
+  // if its peaks are safe. Bookends and delivery checks still run.
+  const onTarget = keepDynamics && keepTone && Math.abs(correctionDb) < LOUDNESS_EXACT_LU &&
+    peaks.peak <= dbToLin(ceilingDb);
+  let gainDb = 0;
+  let mastered = onTarget ? audio.slice() : null;
+  let offBy = Infinity;
+  for (let pass = 0, tryDb = correctionDb; !onTarget && pass < LOUDNESS_PASSES; pass++) {
     // Limiting a louder copy is limiting this one under a lower ceiling: the peaks are found once.
     const tryLin = dbToLin(tryDb);
     const limited = applyTruePeakLimiter(audio, sr, ceilingDb - tryDb, peaks);

@@ -1991,6 +1991,35 @@ check('master: EBU R128 loudness meter and masterTrack target accuracy', () => {
   assert.ok(qc.truePeakDb <= -1.5 + 0.05, `true peak ${qc.truePeakDb.toFixed(2)} dBTP exceeds -1.5`);
 });
 
+check('master: keep a clean, compliant master intact while enforcing both delivery limits', () => {
+  const cfg = core.normalizeConfig({ lufs: -16 });
+  const ceiling = cfg.truePeakDb - cfg.tpLimiterMarginDb;
+  const prepare = (offset, click = false) => {
+    const source = sine(SR * 2, 1000, 0.16);
+    if (click) source[SR] = 0.95;
+    const level = masterCodec.measureLoudness(source, SR).lufsDualMono;
+    const scale = core.dbToLin(cfg.lufs + offset - level);
+    return source.map(v => v * scale);
+  };
+  const master = audio => masterCodec.masterTrack({ audio, clear: true }, cfg);
+  for (const offset of [-0.04, 0.04]) {
+    const audio = prepare(offset);
+    const result = master(audio);
+    assert.equal(result.metrics.gainDb, 0);
+    const delivery = masterCodec.finalizeDelivery(result.audio, SR, cfg);
+    assert.ok(delivery.audio.every((v, i) => v === audio[i]));
+  }
+  const low = master(prepare(-0.2));
+  approx(low.metrics.gainDb, 0.2, 0.005, 'outside the tolerance, apply the requested gain');
+  const ready = prepare(0.03);
+  const joined = masterCodec.masterTrack({ audio: ready, clear: true }, cfg, { intro: sine(SR, 440) });
+  assert.ok(joined.metrics.joined && joined.audio.length > ready.length);
+  const hot = prepare(-0.02, true);
+  const before = masterCodec.measureLoudness(hot, SR);
+  assert.ok(Math.abs(before.lufsDualMono - cfg.lufs) < 0.05 && before.truePeakDb > ceiling);
+  assert.ok(masterCodec.measureLoudness(master(hot).audio, SR).truePeakDb <= ceiling);
+});
+
 check('master: the true-peak ceiling holds between samples at high frequencies', () => {
   for (const [sr, hz, phase] of [[48000, 18000, 1 / 8], [48000, 20000, 1 / 12], [44100, 16537.5, 1 / 8]]) {
     const x = Float32Array.from({ length: sr / 4 }, (_, i) =>
