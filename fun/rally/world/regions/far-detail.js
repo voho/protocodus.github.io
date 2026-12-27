@@ -1,16 +1,19 @@
+import { terraces } from './terraces.js';
+
 // The survey photograph has 12 m to a pixel. Closer hills need the texture of
 // real slopes: tufts and scrub, gullies that run downhill, rock where it is
 // steep, and in the mountains the snow that lies above `snowline`.
 export function addFarDetail(material, { texture, route }) {
   const maps = { farField: { value: texture('geology/terrain-variation') }, farRock: { value: texture('rock_face') } };
   const snowline = (route.land.snowline ?? 1e5).toFixed(1);
+  const step = route.land.terraces;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, maps);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vFar;\nvarying vec3 vFarFace;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFar = position;\nvFarFace = normal;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D farField, farRock;\nvarying vec3 vFar;\nvarying vec3 vFarFace;')
+      .replace('#include <common>', '#include <common>\nuniform sampler2D farField, farRock;\nvarying vec3 vFar;\nvarying vec3 vFarFace;' + (step ? terraces(step * 3) : ''))
       .replace('#include <map_fragment>', `#include <map_fragment>
         vec3 face = normalize(vFarFace);
         vec2 contour = normalize(vec2(-face.z, face.x) + vec2(1e-4, 0.));
@@ -31,6 +34,7 @@ export function addFarDetail(material, { texture, route }) {
         diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb, vec3(shade) * vec3(1.03, 1., .96), .6) * stone / textureLod(farRock, vec2(.5), 12.).rgb, rocky * .85);
         vec3 fields = texture2D(farField, vFar.xz / 910. + .21).rgb - even;
         float lies = smoothstep(${snowline}, ${snowline} + 160., vFar.y + 1500. * fields.g + 500. * broad.r + 420. * gully + 90. * tufts.g) * (1. - smoothstep(.34, .52, steep));
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86, .89, .93), lies);`);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86, .89, .93), lies);
+        ${step ? 'diffuseColor.rgb = terraced(diffuseColor.rgb, vFar, smoothstep(.1, .2, max(diffuseColor.r, diffuseColor.g)) * (1. - smoothstep(.12, .22, steep)));' : ''}`);
   };
 }

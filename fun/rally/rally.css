@@ -485,6 +485,19 @@ svg:not(.symbols) {
 .flag.italian {
   background: linear-gradient(90deg, #2f8a50 33.3%, #f3f3ed 33.3% 66.6%, #cf3a3d 66.6%);
 }
+.flag.irish {
+  background: linear-gradient(90deg, #2f8a50 33.3%, #f3f3ed 33.3% 66.6%, #ef8b3a 66.6%);
+}
+.flag.vietnamese {
+  background: #d32f2a;
+}
+.flag.vietnamese::after {
+  content: "";
+  position: absolute;
+  inset: 2px 5.5px;
+  background: #f7d33c;
+  clip-path: polygon(50% 0, 62% 36%, 100% 36%, 69% 59%, 81% 95%, 50% 73%, 19% 95%, 31% 59%, 0 36%, 38% 36%);
+}
 .metrics {
   display: flex;
   margin: 30px 0;

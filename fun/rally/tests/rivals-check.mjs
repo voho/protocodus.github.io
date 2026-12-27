@@ -24,8 +24,8 @@ for (const { id } of STAGES) {
 // A change to the physics or the road needs a new pace table.
 for (const [stageId, id, reverse, carId] of [
   ['czech', 'dusk', false, 'lancia'], ['czech', 'rain', true, 'subaru'], ['czech', 'snow', false, 'audi'],
-  ['trosky', 'day', false, 'audi'], ['trosky', 'rain', true, 'lancia'],
-  ['kozakov', 'snow', false, 'subaru'], ['kozakov', 'dusk', true, 'audi'],
+  ['ireland', 'day', false, 'audi'], ['nevada', 'rain', true, 'lancia'],
+  ['bretagne', 'snow', false, 'subaru'], ['vietnam', 'dusk', true, 'audi'],
   ['iowa', 'rain', false, 'audi'], ['furka', 'snow', true, 'lancia'], ['provence', 'day', true, 'subaru'],
 ]) {
   const stage = STAGES.find(({ id }) => id === stageId), base = bases.get(stageId);
@@ -81,7 +81,7 @@ event.times = event.times.map(time => time + 100);
 assert.ok(standings(event).at(-1).you);
 const totals = LEVELS.map(({ id }) => standings({ ...event, level: id })[0].total);
 assert.ok(totals[0] > totals[1] && totals[1] > totals[2], 'each level is faster than the last');
-assert.ok(validEvent(event) && !validEvent(null) && !validEvent({ ...event, times: ['x'] }) && !validEvent({ ...event, level: 'none' }));
+assert.ok(validEvent(event) && !validEvent(null) && !validEvent({ ...event, times: ['x'] }) && !validEvent({ ...event, level: 'none' }) && !validEvent({ ...event, itinerary: undefined }));
 // The replay repeats the run from its pedals, including a recovery.
 {
   const { createVehicle, resetVehicle, stepVehicle } = await import('../physics.js');
@@ -138,13 +138,12 @@ assert.ok(validEvent(event) && !validEvent(null) && !validEvent({ ...event, time
   for (let i = 0; i < 60; i++) stepVehicle(hit, {}, 1 / 120, car, stage, blocked);
   assert.ok(hit.damage > 0.2 && hit.dents[0] > 0.3 && hit.dents[0] > hit.dents[1], 'a frontal hit dents the front');
 }
-// The humps on the gravel stage throw a fast car into the air, and it lands on its wheels.
+// The humps of a stage throw a fast car into the air, and it lands on its wheels.
 {
   const { createVehicle, resetVehicle, stepVehicle } = await import('../physics.js');
-  const stage = STAGES.find(({ id }) => id === 'trosky');
-  for (const reverse of [false, true]) for (const car of CARS) {
+  for (const stage of STAGES.filter(({ id }) => ['ireland', 'nevada', 'bretagne', 'vietnam'].includes(id))) for (const reverse of [false, true]) for (const car of CARS) {
     const route = driveRoute(bases.get(stage.id), reverse);
-    assert.ok(route.jumps.length === 3);
+    assert.ok(route.jumps.length >= 3);
     for (const { distance } of route.jumps) {
       const s = createVehicle(car, stage, route, conditionById('day'));
       resetVehicle(s, route, distance - 30, car.mass);
@@ -156,7 +155,7 @@ assert.ok(validEvent(event) && !validEvent(null) && !validEvent({ ...event, time
         highest = Math.max(highest, s.air);
         thump = Math.max(thump, s.landingImpact);
       }
-      assert.ok(highest > 0.2 && highest < 2 && thump > 0.2, `${car.id} flies at ${Math.round(distance)} m: ${highest.toFixed(2)} m`);
+      assert.ok(highest > 0.2 && highest < 2 && thump > 0.2, `${stage.id} ${car.id} flies at ${Math.round(distance)} m: ${highest.toFixed(2)} m`);
       assert.ok(s.air === 0 && Math.abs(s.pitch) < 0.4 && Math.abs(s.roll) < 0.4);
     }
   }
@@ -189,7 +188,7 @@ assert.ok(validEvent(event) && !validEvent(null) && !validEvent({ ...event, time
 // With the easy guide a driver with slow eyes, who taps the keys and never lifts, stays on the road.
 const { createVehicle, stepVehicle } = await import('../physics.js');
 const { easyGuide, turnWheel } = await import('../controls.js');
-for (const [stageId, id, carId] of [['czech', 'day', 'audi'], ['trosky', 'snow', 'lancia'], ['kozakov', 'rain', 'subaru']]) {
+for (const [stageId, id, carId] of [['czech', 'day', 'audi'], ['nevada', 'snow', 'lancia'], ['ireland', 'rain', 'subaru'], ['vietnam', 'mist', 'audi']]) {
   const stage = STAGES.find(s => s.id === stageId), car = CARS.find(c => c.id === carId), condition = conditionById(id);
   const route = driveRoute(bases.get(stageId), false), help = easyGuide({ car, stage, route, condition });
   const state = createVehicle(car, stage, route, condition), timing = createTiming(route), seen = [];
@@ -217,7 +216,7 @@ const { PUSH } = await import('../autopilot-table.js');
 for (const stage of STAGES) for (const reverse of [false, true]) for (const condition of CONDITIONS) for (const car of CARS)
   assert.equal(PUSH[pushKey(stage, reverse, condition, car)]?.length, pushCount(bases.get(stage.id)), 'rebuild the autopilot table after a change to the road');
 for (const [stageId, id, reverse, carId, manual] of [
-  ['czech', 'dusk', false, 'lancia', false], ['trosky', 'day', true, 'audi', true],
+  ['czech', 'dusk', false, 'lancia', false], ['nevada', 'day', true, 'audi', true],
   ['furka', 'snow', false, 'subaru', false], ['provence', 'rain', true, 'lancia', false],
 ]) {
   const stage = STAGES.find(s => s.id === stageId), car = CARS.find(c => c.id === carId), condition = conditionById(id), route = driveRoute(bases.get(stageId), reverse);

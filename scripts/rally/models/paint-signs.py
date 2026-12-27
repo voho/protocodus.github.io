@@ -7,8 +7,8 @@ from PIL import Image, ImageDraw, ImageFont
 
 FONTS = Path('/usr/share/fonts/truetype')
 SERIF, SANS = (str(FONTS / f) for f in ('liberation/LiberationSerif-Bold.ttf', 'liberation/LiberationSans-Bold.ttf'))
-SIZE, ROW = 1024, 128
-atlas = Image.new('RGB', (SIZE * 2, SIZE * 2), '#777')
+SIZE, HIGH, ROW = 1024, 2048, 128
+atlas = Image.new('RGB', (SIZE * 2, HIGH * 2), '#777')
 draw = ImageDraw.Draw(atlas)  # painted at twice the size
 
 
@@ -40,6 +40,10 @@ places = [
     ('ZAHARA DE LA SIERRA', WHITE, INK, INK), ('GORDES', WHITE, RED, INK),
     ('ABBAYE DE SÉNANQUE', '#6b4a2f', WHITE, WHITE), ('S. MARTINO IN GRANIA', WHITE, INK, INK),
     ('TORRE A CASTELLO', WHITE, INK, INK), ('CEDAR COVERED BRIDGE', '#6b4226', WHITE, WHITE),
+    ('AN FHAHAN', WHITE, INK, INK), ('CEANN SLÉIBHE', '#6b4a2f', WHITE, WHITE),
+    ('COM DHÍNEOIL', '#6b4a2f', WHITE, WHITE), ('WHITE DOMES', '#6b4226', WHITE, WHITE),
+    ('PLÉHÉREL', WHITE, RED, INK), ('CAP FRÉHEL', '#6b4a2f', WHITE, WHITE),
+    ('BẢN LÌM MÔNG', '#1f4f9c', WHITE, WHITE), ('ĐÈO KHAU PHẠ', '#1f4f9c', WHITE, WHITE),
 ]
 for i, (name, fill, border, ink) in enumerate(places):
     x, y = i % 2 * 512, (3 + i // 2) * ROW
@@ -47,5 +51,5 @@ for i, (name, fill, border, ink) in enumerate(places):
     text((x, y, x + 512, y + ROW), name, SANS, ink, 0.5, 0.86)
 
 out = Path(__file__).resolve().parents[3] / 'fun/rally/world/regions/signs.webp'
-atlas.resize((SIZE, SIZE), Image.LANCZOS).save(out, quality=88, method=6)
+atlas.resize((SIZE, HIGH), Image.LANCZOS).save(out, quality=88, method=6)
 print(out, out.stat().st_size)

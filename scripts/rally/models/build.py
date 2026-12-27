@@ -15,7 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 import kit
 
-REGIONS = ['iowa', 'furka', 'alsace', 'andalusia', 'provence', 'tuscany']
+REGIONS = ['iowa', 'furka', 'alsace', 'andalusia', 'provence', 'tuscany', 'ireland', 'nevada', 'bretagne', 'vietnam']
 WORLD = Path(__file__).resolve().parents[3] / 'fun/rally/world'
 
 for region in sys.argv[1:] or [*REGIONS, 'flora', 'crops']:

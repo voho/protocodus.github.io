@@ -1,4 +1,4 @@
-// Run against a local static server, e.g. node scripts/rally/bake-visibility.mjs http://localhost:8000 trosky
+// Run against a local static server, e.g. node scripts/rally/bake-visibility.mjs http://localhost:8000 furka
 // Rerun after any change to the stage scenery: the game ignores a table whose key no longer matches.
 import { writeFile } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';

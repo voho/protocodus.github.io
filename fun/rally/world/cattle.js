@@ -92,6 +92,10 @@ const breeds = {
   andalusia: { coats: ['vec3(.2, .055, .022)', 'vec3(.022, .019, .018)', 'vec3(.26, .1, .05)'], plain: true },
   provence: { coats: ['vec3(.024, .02, .018)', 'vec3(.05, .032, .022)', 'vec3(.62, .55, .43)'], plain: true },
   tuscany: { coats: ['vec3(.7, .67, .61)', 'vec3(.62, .59, .54)', 'vec3(.55, .51, .45)'], plain: true },
+  ireland: { coats: ['vec3(.022, .019, .018)', 'vec3(.2, .06, .026)', 'vec3(.025, .02, .018)'], plain: true },
+  bretagne: { coats: ['vec3(.022, .019, .018)', 'vec3(.03, .024, .02)', 'vec3(.022, .019, .018)'] },
+  // Water buffalo.
+  vietnam: { coats: ['vec3(.06, .052, .048)', 'vec3(.085, .072, .064)', 'vec3(.045, .04, .038)'], plain: true },
 };
 
 function cowMaterial(uniforms, { coats, plain }) {
@@ -178,7 +182,7 @@ export function placeCattle(c) {
     });
   }
 
-  for (let d = 90, side = 1; d < route.length - 60; d += 15) {
+  for (let d = 90, side = 1; d < (route.land.cattle === false ? 0 : route.length - 60); d += 15) {
     const lateral = side * (15 + 13 * hash(d, 3, 71)), centre = c.at(d, lateral), herd = [];
     for (let i = 0; i < 16 && herd.length < 9; i++) {
       const a = hash(d, i, 72) * Math.PI * 2, r = 2 + 12 * hash(d, i, 73);

@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { architecture } from '../architecture/masonry.js';
 
 // In the order in which they stand in regions/signs.webp.
-const places = ['Gletsch', 'Furkapass', 'Riquewihr', 'Hunawihr', 'Zahara de la Sierra', 'Gordes', 'Sénanque', 'San Martino', 'Torre a Castello', 'Covered bridge'];
+const places = ['Gletsch', 'Furkapass', 'Riquewihr', 'Hunawihr', 'Zahara de la Sierra', 'Gordes', 'Sénanque', 'San Martino', 'Torre a Castello', 'Covered bridge',
+  'Fahan', 'Slea Head', 'Coumeenoole', 'White Domes', 'Pléhérel', 'Cap Fréhel', 'Lìm Mông', 'Khau Phạ'];
 
 const facing = (dx, dz) => Math.atan2(dx, dz);
 
@@ -146,9 +147,9 @@ export function builder(c, models) {
   function sign(name, distance, side, { width = 2.1, setback = 1.7, reverse = false } = {}) {
     const p = route.sample(distance), at = c.at(distance, side * (p.width / 2 + setback)), index = places.indexOf(name);
     const heading = p.heading + (reverse ? Math.PI : 0), f = kit.frame(at.x, at.y, at.z, facing(-Math.sin(heading), Math.cos(heading)));
-    const half = width / 2, low = 1.5, high = low + width / 4, u = (index % 2) / 2, v = 1 - (3 + Math.floor(index / 2)) / 8;
+    const half = width / 2, low = 1.5, high = low + width / 4, u = (index % 2) / 2, v = 1 - (3 + Math.floor(index / 2)) / 16;
     f.surface('signage', 0xffffff, [[-half, low, 0.03], [half, low, 0.03], [half, high, 0.03], [-half, high, 0.03]],
-      [[u, v - 0.125], [u + 0.5, v - 0.125], [u + 0.5, v], [u, v]], 300);
+      [[u, v - 1 / 16], [u + 0.5, v - 1 / 16], [u + 0.5, v], [u, v]], 300);
     f.quad('metal', 0x8d9294, [half, low, 0.02], [-half, low, 0.02], [-half, high, 0.02], [half, high, 0.02], 1, 1, 300);
     for (const post of [-0.72, 0.72]) {
       f.rod('metal', 0x9a9fa0, [post * half, -0.5, 0], [post * half, high + 0.04, 0], 0.035, 0.035, 6, 300);

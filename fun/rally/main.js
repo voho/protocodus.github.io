@@ -342,7 +342,7 @@ function renderStage() {
   renderMode();
   route = driveRoute(base, reverse);
   $('direction').value = reverse ? 'reverse' : 'forward';
-  $('hero-title').innerHTML = stage.name.split(' ').map((word) => `<span>${word}</span>`).join('<br>');
+  $('hero-title').innerHTML = stage.name.replace(/(.+) (.+)/, '<span>$1</span><br><span>$2</span>');
   $('hero-flag').className = 'flag ' + stage.flag;
   $('hero-location').textContent = stage.region + ', ' + stage.country;
   $('stage-length').textContent = km(route.length);

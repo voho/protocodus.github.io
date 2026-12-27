@@ -1,3 +1,4 @@
+import { terraces } from './regions/terraces.js';
 import { weather } from './daylight.js';
 import { pavementDistance, pavementOffset, pavementMoisture, runoutLength } from '../road-surface.js';
 import { sampleRoadside, roadsideEnvironment } from './roadside-probes.js';
@@ -141,7 +142,7 @@ export function* buildGroundSteps(ctx) {
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\n' + looseStones + '\nuniform float surfaceRange, uWindTime; uniform vec3 uEarth[3]; uniform sampler2D soilReliefMap, woodsMap, orthoMap, sedimentMap, groundMixMap, lowMeadowMap, dryPastureMap, gravelMap, rockFloor; varying float vWear; varying vec4 vMeadow; varying float vMargin; varying float vPlinth; varying float vRockFoot; varying vec4 vLandData; varying float vSlope; varying vec3 vWorldPos;\nuniform vec4 uCarWake;\n' + ctx.trample.glsl,
+        '#include <common>\n' + looseStones + (route.land.terraces ? terraces(route.land.terraces) : '') + '\nuniform float surfaceRange, uWindTime; uniform vec3 uEarth[3]; uniform sampler2D soilReliefMap, woodsMap, orthoMap, sedimentMap, groundMixMap, lowMeadowMap, dryPastureMap, gravelMap, rockFloor; varying float vWear; varying vec4 vMeadow; varying float vMargin; varying float vPlinth; varying float vRockFoot; varying vec4 vLandData; varying float vSlope; varying vec3 vWorldPos;\nuniform vec4 uCarWake;\n' + ctx.trample.glsl,
       )
       .replace(
         '#include <map_fragment>',
@@ -212,6 +213,10 @@ export function* buildGroundSteps(ctx) {
             + textureGrad(sedimentMap,vWorldPos.xy*.37,dx.xy,dy.xy).rgb*weights.z;
           // Cut banks show dry earth, paler than the damp scan.
           vec3 exposed=mix(bankGrain*uEarth[2],litter,wooded*.37);
+          ${route.land.strata ? `// Beds of bare rock, one to every couple of metres, dipping a little to one side.
+          vec2 bed=vec2(vWorldPos.y*.045+vWorldPos.x*.004+field.r*.09+field2.g*.03,dot(vWorldPos.xz,vec2(.0031,.0043)));
+          float layer=texture2D(groundMixMap,bed).g*.6+texture2D(groundMixMap,bed*vec2(4.3,3.)+.4).b*.4;
+          exposed=${route.land.strata}*(.3+1.4*layer)*(.75+.5*fine.g);` : ''}
           covered=mix(covered,exposed,outcrop*(.66+.26*field.b));
         }
         if (vViewPosition.z < 145.0) {
@@ -251,7 +256,7 @@ export function* buildGroundSteps(ctx) {
         // Wheels bruise the turf and press soil up between the blades.
         covered=mix(covered,covered*vec3(.52,.44,.36),trampled(vWorldPos.xz));
         diffuseColor.rgb*=mix(covered,distant,vLandData.w) * cloudDapple;
-      }`,
+      }${route.land.terraces ? 'diffuseColor.rgb=terraced(diffuseColor.rgb,vWorldPos,(1.-smoothstep(.2,.45,vLandData.z))*smoothstep(3.,8.,vMargin));' : ''}`,
       )
       .replace(
         '#include <normal_fragment_maps>',

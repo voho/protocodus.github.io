@@ -28,12 +28,14 @@ export const LEVELS = [
 
 export const LEGS = [
   { stage: 'czech', condition: 'day', reverse: false },
-  { stage: 'trosky', condition: 'mist', reverse: true },
-  { stage: 'kozakov', condition: 'dusk', reverse: true },
-  { stage: 'czech', condition: 'rain', reverse: true },
-  { stage: 'trosky', condition: 'night', reverse: false },
-  { stage: 'kozakov', condition: 'snow', reverse: false },
+  { stage: 'bretagne', condition: 'mist', reverse: true },
+  { stage: 'ireland', condition: 'rain', reverse: false },
+  { stage: 'nevada', condition: 'dusk', reverse: true },
+  { stage: 'vietnam', condition: 'night', reverse: false },
+  { stage: 'furka', condition: 'snow', reverse: false },
 ];
+// Tells a saved rally that was driven over other stages.
+const itinerary = LEGS.map((leg) => leg.stage).join();
 
 export function paceTime(stageId, reverse, conditionId, carId, skill) {
   const times = PACE[`${stageId}.${reverse ? 'reverse' : 'forward'}.${conditionId}.${carId}`];
@@ -76,7 +78,7 @@ export function crewLegTime(event, crewIndex, legIndex) {
 }
 
 // `damage` holds the state of the car after each leg, or null once it is repaired.
-export const newEvent = (car, level, seed) => ({ car, level, seed, times: [], damage: [] });
+export const newEvent = (car, level, seed) => ({ car, level, seed, itinerary, times: [], damage: [] });
 
 // The service park repairs everything before these legs. Elsewhere the crew
 // has to do it at the roadside, against the clock.
@@ -92,6 +94,7 @@ export function repairCar(event) {
 // Saved progress from an older version or an edited store starts a new rally.
 export const validEvent = (event) =>
   Boolean(event) &&
+  event.itinerary === itinerary &&
   LEVELS.some((level) => level.id === event.level) &&
   typeof event.car === 'string' &&
   Number.isFinite(event.seed) &&
