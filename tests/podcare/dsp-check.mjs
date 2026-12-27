@@ -2507,6 +2507,29 @@ await checkAsync('pipeline: a cached run gives the same sound and repeats only w
   }
 });
 
+await checkAsync('pipeline: echo settings invalidate neural noise removal in the live preview', async () => {
+  const rng = makeRng(712);
+  const audio = Float32Array.from({ length: 2 * SR }, (_, i) =>
+    0.06 * gauss(rng) * Math.exp(-10 * ((i / SR) % 0.5)));
+  assert.ok(restore.estimateT60(audio, SR) > 0.35);
+  const cache = [];
+  const run = (settings, cache) => pipeline.runPipeline({
+    tracks: [{ name: 'room', audio, sr: SR }], cache,
+    config: {
+      ...Object.fromEntries(core.DEFAULT_STAGE_ORDER.map(id => [id, false])),
+      hpfHz: 0, declip: false, denoise: true, dereverb: true, protectClear: false, ...settings,
+    },
+  });
+  const attenuation = res => res.stageLogs.find(l => l.stageId === 'denoise')?.metrics?.room.attenDb;
+  const withEcho = await run({}, cache);
+  const withoutEcho = await run({ dereverb: false }, cache);
+  assert.ok(attenuation(withoutEcho) > attenuation(withEcho), 'denoising now handles the room alone');
+  assert.deepEqual(withoutEcho.outputAudio, (await run({ dereverb: false })).outputAudio);
+  await run({}, cache);
+  const zero = await run({ stageOverrides: { dereverb: { strength: 0 } } }, cache);
+  assert.deepEqual(zero.outputAudio, withoutEcho.outputAudio);
+});
+
 await checkAsync('pipeline: end-to-end 10s 2-track runs cleanly (neural & spectral)', async () => {
   const rng = makeRng(777);
   const n = SR * 10;

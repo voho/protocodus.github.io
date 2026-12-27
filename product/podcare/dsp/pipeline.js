@@ -103,13 +103,18 @@ const PRE_MIX_IDS = new Set([
 
 const POST_MIX_IDS = new Set(['tighten', 'leveler']);
 
+function dereverbEnabled(cfg) {
+  return cfg.dereverb && stageStrength(cfg, 'dereverb') > 0;
+}
+
 // Share the correction across methods, including the offline fallback.
 async function removeNoise(track, cfg, ctx = {}) {
   const atten = dfAttenLimDb(cfg);
   const detail = cfg.restoreDetail && atten > 0;
   const edge = detail && track.lowRateMp3 ? codecEdge(track.audio, cfg.sr) : 0;
-  const echo = !track.clear && atten > 0 && (detail || cfg.dereverb) && estimateT60(track.audio, cfg.sr) > 0.35;
-  const progress = { ...ctx, echo, onProgress: p => ctx.onProgress?.(p * (detail ? 0.88 : 1)) };
+  const separatePass = dereverbEnabled(cfg);
+  const echo = !track.clear && atten > 0 && (detail || separatePass) && estimateT60(track.audio, cfg.sr) > 0.35;
+  const progress = { ...ctx, leaveRoomForEcho: echo && separatePass, onProgress: p => ctx.onProgress?.(p * (detail ? 0.88 : 1)) };
   const result = track.clear
     ? { audio: track.audio, log: 'denoise: clear voice', metrics: { protected: true } }
     : cfg.denoiseEngine === 'spectral' ? denoiseTrack(track, cfg, progress)
@@ -460,7 +465,7 @@ export const STAGE_CATALOG = [
         hint: 'Sound this close to the voice is never treated as echo.',
       },
     ],
-    isEnabled: (c) => stageStrength(c, 'dereverb') > 0 && c.dereverb,
+    isEnabled: dereverbEnabled,
     describe: (c) => `Down by up to ${dereverbTailDb(c).toFixed(0)} dB`,
     fn: dereverbTrack,
   },
@@ -993,6 +998,10 @@ function stageKey(stage, cfg) {
   // Which stages run, and in what order, shows in the list of keys itself.
   for (const key of [...DEFAULT_STAGE_ORDER, 'declip', 'stageOrder', 'stageOverrides', 'outFormat', 'outSr']) others.add(key);
   const settings = Object.entries(cfg).filter(([key]) => own.has(key) || !others.has(key));
+  if (stage.id === 'denoise' && cfg.denoiseEngine !== 'spectral') {
+    // The automatic attenuation curve makes room for a separate echo pass.
+    settings.push(['dereverb', dereverbEnabled(cfg)]);
+  }
   if (stage.id === 'gate' || stage.id === 'tighten') {
     // Both can use Studio speech detection, even when reordered before denoising.
     settings.push(['speechCheck', cfg.denoise && cfg.denoiseEngine === 'studio' && stageStrength(cfg, 'denoise') > 0]);

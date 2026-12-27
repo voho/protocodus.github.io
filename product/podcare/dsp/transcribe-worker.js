@@ -286,29 +286,47 @@ export async function transcribePiece(model, audio, requested) {
 // ---------------------------------------------------------------------------
 // Messages
 // ---------------------------------------------------------------------------
-let engine, language;
-globalThis.onmessage = async ({ data: { id, type, language: requested, audio, sr, isLast, remaining } }) => {
-  try {
-    if (type === 'load') {
-      language = requested;
-      if (engine?.type !== recognizer(language)) {
-        if (engine) {
-          // Reusing an offline worker across languages. Release WASM
-          // sessions before loading a different set of weights.
-          for (const session of [engine.session, engine.encoder, engine.decoder]) await session?.release();
-          engine = null;
+// Offline, a cancelled job and its retry share this worker. Finish the
+// current inference or load before reusing or releasing its WASM session.
+// A retry can reuse a model still being loaded, even for another language.
+export function transcriptQueue(send, loadModel = start) {
+  let engine, latest;
+  let queue = Promise.resolve();
+
+  async function handle({ id, type, audio, sr, isLast, remaining }, job) {
+    if (job !== latest) return;
+    try {
+      if (type === 'load') {
+        const wanted = recognizer(job.language);
+        if (engine?.type !== wanted) {
+          if (engine) {
+            for (const session of [engine.session, engine.encoder, engine.decoder]) await session?.release();
+            engine = null;
+            if (job !== latest) return;
+          }
+          engine = await loadModel(job.language, progress => {
+            if (recognizer(latest.language) === wanted) send({ id: latest.id, progress });
+          });
         }
-        engine = await start(language, progress => postMessage({ id, progress }));
+        if (job === latest) send({ id });
+      } else {
+        const sound = resampleAudio(audio, sr, SR);
+        const end = isLast ? sound.length : quietCut(sound, engine.type === 'whisper' ? 19 : MIN_CUT_S, remaining);
+        const result = await transcribePiece(engine, sound.subarray(0, end), job.language);
+        if (job === latest) send({ id, ...result, seconds: end / SR });
       }
-      postMessage({ id });
-    } else {
-      const sound = resampleAudio(audio, sr, SR);
-      const end = isLast ? sound.length : quietCut(sound, engine.type === 'whisper' ? 19 : MIN_CUT_S, remaining);
-      const result = await transcribePiece(engine, sound.subarray(0, end), language);
-      postMessage({ id, ...result, seconds: end / SR });
+    } catch (err) {
+      if (type === 'load') engine = null;
+      if (job === latest) send({ id, error: err.message || String(err) });
     }
-  } catch (err) {
-    if (type === 'load') engine = null;
-    postMessage({ id, error: err.message || String(err) });
   }
-};
+
+  return ({ data }) => {
+    if (data.type === 'load') latest = data;
+    const job = latest;
+    queue = queue.then(() => handle(data, job));
+    return queue;
+  };
+}
+
+globalThis.onmessage = transcriptQueue(message => postMessage(message));

@@ -1520,7 +1520,7 @@ function dfnInputGain(audio, sr) {
 
 export async function denoiseTrackNeural(track, cfg, ctx = {}) {
   const c = normalizeConfig(cfg);
-  const atten = dfAttenLimDb(c, c.denoiseEngine, ctx.echo && c.dereverb);
+  const atten = dfAttenLimDb(c, c.denoiseEngine, ctx.leaveRoomForEcho);
   if (atten <= 0.0 || maxAbs(track.audio) <= DN_SILENCE_PEAK) {
     return {
       audio: track.audio,

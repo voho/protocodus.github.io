@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFile, stat } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import { LANGUAGES, MODELS, downloadBytes, recognizer, RUNTIME_SIZE } from '../../product/podcare/dsp/languages.js';
-import { quietCut, transcribePiece } from '../../product/podcare/dsp/transcribe-worker.js';
+import { quietCut, transcribePiece, transcriptQueue } from '../../product/podcare/dsp/transcribe-worker.js';
 import { readCharacters, timedWords } from '../../product/podcare/dsp/timed-text.js';
 import { alignTokens, decodeWords, readVocabulary, whisperFeatures } from '../../product/podcare/dsp/whisper.js';
 import { searchable, subtitles } from '../../product/podcare/transcript.js';
@@ -47,8 +47,35 @@ async function checkModels() {
   assert.equal(readVocabulary(vocab).length, c.eos_token_id);
 }
 
+async function checkOfflineRetry() {
+  for (const language of ['fr', 'en']) {
+    const calls = [], replies = [];
+    let finish;
+    const send = transcriptQueue(reply => replies.push(reply), async (choice, progress) => {
+      calls.push(choice);
+      if (choice === 'auto') await new Promise(resolve => { finish = resolve; });
+      progress(1);
+      return { type: recognizer(choice), session: { release: async () => calls.push('release') } };
+    });
+    const load = (id, language) => send({ data: { id, language, type: 'load' } });
+    const pending = load(1, 'auto');
+    await Promise.resolve();
+    const superseded = load(2, 'omni');
+    const retry = load(3, language);
+    await Promise.resolve();
+    assert.deepEqual(calls, ['auto'], 'never allocate two models during offline cancellation');
+    finish();
+    await Promise.all([pending, superseded, retry]);
+    assert.deepEqual(calls, language === 'en' ? ['auto', 'release', 'en'] : ['auto']);
+    assert.deepEqual(replies, [{ id: 3, progress: 1 }, { id: 3 }], 'only the active retry can answer');
+    await load(4, language);
+    assert.equal(calls.length, language === 'en' ? 3 : 1, 'keep the chosen model ready offline');
+  }
+}
+
 export async function checkTranscript() {
   await checkModels();
+  await checkOfflineRetry();
   // Invented words during long periods of quiet should never reach the decoder.
   const sr = 16000;
   for (const x of [new Float32Array(sr), Float32Array.from({ length: sr }, (_, i) => 0.1 * Math.sin(i / 10))]) {
