@@ -19,8 +19,7 @@ import {
   saveStudioState,
 } from './presets.js';
 import { StudioPlayer, formatTime } from './player.js';
-import { Strips, scrub } from './strips.js';
-import { drawPrint } from './print.js';
+import { Strips } from './strips.js';
 import { Transcript } from './transcript.js';
 import { mp3Info, readMp3 } from './dsp/mp3-input.js';
 import { localNumber, preferredLanguage, setLanguage, startLanguage, t } from './i18n.js';
@@ -66,6 +65,7 @@ const STAGE_KEY = Object.fromEntries(
 const STAGES = new Map(STAGE_CATALOG.map((stage) => [stage.id, stage]));
 
 const $ = (id) => document.getElementById(id);
+const exportActions = $('export-actions'); // leaves the page with the row of After
 
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
@@ -133,13 +133,12 @@ const player = new StudioPlayer({
   onChange() {
     // Someone who listens does not wait for the settings to rest.
     if (player.playing && state.live.timer) scheduleLive();
-    renderTransport();
+    renderPlayback();
     strips.sync();
     transcript.follow();
     persist();
   },
   onTime() {
-    renderTime();
     strips.moveHeads();
     transcript.follow();
   },
@@ -178,18 +177,18 @@ function configChanged() {
 
 function recordingsChanged() {
   state.tracksVersion++;
-  if (state.tracks.length && player.active?.startsWith('demo-')) {
-    // The opening disappears once there is something to work on.
-    player.pause();
-    player.active = null;
-    player.position = 0;
-  }
+  if (state.tracks.length && player.active?.startsWith('demo-')) stopPlaying();
   renderTracks();
   resetLive(); // draws the recordings from the prints of their tracks
-  if (!player.active && state.tracks.length) player.active = state.tracks[0].id;
   renderBookends();
   renderWizard();
-  renderTransport();
+}
+
+/** A sound must not go on when its row is no longer there to stop it. */
+function stopPlaying() {
+  player.pause();
+  player.active = null;
+  player.position = 0;
   strips.sync();
 }
 
@@ -375,6 +374,7 @@ function setOpening(on) {
 async function loadSample() {
   if (state.reading || state.tracks.length) return;
   showError('');
+  stopPlaying();
   setOpening(true);
   focusRecordings();
   try {
@@ -444,7 +444,7 @@ function renderTracks() {
     const row = $('track-list').children[i];
     row.inert = state.opening;
     if (!state.opening && !player.has(track.id)) {
-      player.add(track.id, { audio: track.audio, sr: track.sr, label: 'Before', detail: track.name, inks: BEFORE, group: 'episode' });
+      player.add(track.id, { audio: track.audio, sr: track.sr, group: 'episode' });
     }
     strips.mount(row, {
       key: track.id || `track-${track.path}`,
@@ -475,7 +475,7 @@ function renderBookends() {
     if (clip) {
       count++;
       if (player.sources.get(kind)?.audio !== clip.audio) {
-        player.add(kind, { audio: clip.audio, sr: clip.sr, label: clip.name, detail: 'Joined on as it is', inks: AFTER });
+        player.add(kind, { audio: clip.audio, sr: clip.sr });
         strips.mount(host, { key: kind, label: clip.name, note: channelNote(clip), inks: AFTER });
       }
     } else {
@@ -863,7 +863,7 @@ function resetLive() {
   });
   // Before is the whole recording, and the preview is a piece of it, right below its place.
   const pick = { total: recordingS, at: () => live.start, move: moveLive };
-  strips.mount($('live-before'), { key: 'live-before', label: 'Before', note: 'Click to move the preview', inks: BEFORE, shared: true, prepare: prepare('live-before'), pick });
+  strips.mount($('live-before'), { key: 'live-before', label: 'Before', note: 'Click to move the preview', inks: BEFORE, shared: true, prepare: prepare('live-before'), pick, actions: loudnessMatch });
   strips.setPrint('live-before', recordingPrint());
   strips.mount($('live-after'), { key: 'live-after', label: 'Preview', inks: AFTER, shared: true, prepare: prepare('live-after') });
   $('live-after').classList.add('is-empty');
@@ -920,7 +920,6 @@ function stopLive() {
 function showLiveUpdating(on) {
   $('live-after').classList.toggle('is-updating', on);
   strips.setNote('live-after', on ? 'Updating' : `${LIVE_S} seconds from ${formatTime(state.live.start)}`);
-  renderTransport();
 }
 
 function liveRequest() {
@@ -991,9 +990,6 @@ function onLiveMessage(msg) {
   player.add(key, {
     audio: msg.audio,
     sr: msg.sr,
-    label: key === 'live-after' ? 'Preview' : 'Before',
-    detail: `Five seconds from ${formatTime(live.start)}, ${key === 'live-after' ? 'with your settings' : 'as they came in'}`,
-    inks: key === 'live-after' ? AFTER : BEFORE,
     group: 'live',
     matchTo: 'live-after',
     loops: true,
@@ -1070,7 +1066,6 @@ function clearEpisode() {
   state.result = null;
   state.encodes.clear();
   $('ledger').hidden = true;
-  settlePlayer();
 }
 
 function renderProgress(job) {
@@ -1176,22 +1171,23 @@ function renderLedger(job) {
   renderLedgerNote(job);
   $('ledger-list').replaceChildren(...['original', ...job.stages].map((id, i) => el(
     'li',
-    { className: 'strip is-pending', dataset: { stage: id } },
+    { className: `strip is-pending${id === 'original' || id === 'master' ? ' is-whole' : ''}`, dataset: { stage: id } },
     el('span', { className: 'strip-play' }),
     el('div', { className: 'strip-text' }, el(
-      'span', { className: 'strip-name' }, i ? el('span', { className: 'num strip-num' }, String(i)) : null, i ? ` ${t(STAGES.get(id).name)}` : t('Before'),
+      'span', { className: 'strip-name' }, i && id !== 'master' ? el('span', { className: 'num strip-num' }, String(i)) : null, ` ${t(rowName(id))}`,
     )),
   )));
-  layOutLedger();
+  $('ledger-list').style.setProperty('--rows', Math.ceil((job.stages.length - 1) / 2));
+  $('export-status').textContent = '';
 }
 
 function renderLedgerNote({ long }) {
   $('ledger-note').textContent = long ? t(`Step previews cover the first ${PREVIEW_S} seconds.`) : '';
 }
 
-/** Two columns, read downwards. */
-function layOutLedger() {
-  $('ledger-list').style.setProperty('--rows', Math.ceil($('ledger-list').children.length / 2));
+/** The last step makes the finished version, so its row is After. */
+function rowName(id) {
+  return id === 'original' ? 'Before' : id === 'master' ? 'After' : STAGES.get(id).name;
 }
 
 function ledgerRow(id) {
@@ -1204,34 +1200,32 @@ function inksAt(position) {
 }
 
 function addPreview(job, { stageId, audio, sr }) {
+  if (stageId === 'master') return; // the finished version follows at once
   const original = stageId === 'original';
   const key = original ? 'original' : `stage:${stageId}`;
   // Taken now, because the finished result replaces the sound of the first preview.
   const before = player.sources.get(job.done.at(-1))?.audio;
   job.done.push(key);
-  const name = original ? 'Before' : STAGES.get(stageId).name;
+  const name = rowName(stageId);
   const number = job.stages.indexOf(stageId) + 1;
-  const place = `Step ${number} of ${job.stages.length}`;
   const inks = inksAt(number / job.stages.length);
   player.add(key, {
     audio,
     sr,
-    label: name,
-    detail: original ? 'All recordings, as they came in' : place,
-    inks,
     group: 'episode',
     timeline: job.cut ? 'cut' : job.aligned ? 'aligned' : 'raw',
     matchTo: 'final',
   });
 
   const actions = () => {
+    if (original) return loudnessMatch();
     if (!REMOVES.has(stageId)) return [];
     const removedKey = `removed:${stageId}`;
     return [button('Hear diff', () => {
       if (!player.has(removedKey)) {
         const removed = Int16Array.from(audio, (v, i) => Math.max(-32767, Math.min(32767, before[i] - v)));
         player.add(removedKey, {
-          audio: removed, sr, label: name, detail: `Step ${number}: only the difference`, inks: BEFORE, group: 'episode', timeline: player.sources.get(key).timeline, matchTo: 'final', levelOf: key,
+          audio: removed, sr, group: 'episode', timeline: player.sources.get(key).timeline, matchTo: 'final', levelOf: key,
         });
       }
       player.toggle(removedKey);
@@ -1251,7 +1245,7 @@ function addPreview(job, { stageId, audio, sr }) {
 }
 
 // ---------------------------------------------------------------------------
-// Step 4: download
+// After, and its download
 // ---------------------------------------------------------------------------
 function showResult(msg, job) {
   transcript.setSource(job.action === 'sample');
@@ -1261,27 +1255,24 @@ function showResult(msg, job) {
   player.setTimeMap(msg.timeline);
   const { outputAudio, rawMixAudio, outputSr, inputDurationS, outputDurationS } = msg;
 
-  // The full-length versions replace the previews of the first and the last step.
-  strips.unmount('original');
-  ledgerRow('original').remove();
-  ledgerRow('master').remove();
-  layOutLedger();
-  player.add('final', { audio: outputAudio, sr: outputSr, label: 'After', detail: 'The finished version', inks: AFTER, group: 'episode', timeline: 'final', matchTo: 'final', meter: msg.qc });
-  player.add('original', { audio: rawMixAudio, sr: outputSr, label: 'Before', detail: 'All recordings, as they came in', inks: BEFORE, group: 'episode', matchTo: 'final', meter: msg.originalMeter });
+  player.add('final', { audio: outputAudio, sr: outputSr, group: 'episode', timeline: 'final', matchTo: 'final', meter: msg.qc });
+  // The full length replaces the preview of the first row.
+  player.add('original', { audio: rawMixAudio, sr: outputSr, group: 'episode', matchTo: 'final', meter: msg.originalMeter });
   const span = () => Math.max(...['original', 'final'].map((key) => player.toShared(key, player.duration(key))));
-  strips.mount($('result-original'), { key: 'original', label: 'Before', note: formatTime(inputDurationS), inks: BEFORE, span, shared: true });
-  strips.mount($('result-final'), { key: 'final', label: 'After', note: formatTime(outputDurationS), inks: AFTER, span, shared: true });
+  strips.mount(ledgerRow('original'), { key: 'original', label: 'Before', note: formatTime(inputDurationS), inks: BEFORE, span, shared: true, actions: loudnessMatch });
+  const after = ledgerRow('master');
+  after.classList.remove('is-pending', 'is-running');
+  exportActions.hidden = false;
+  strips.mount(after, { key: 'final', label: 'After', note: formatTime(outputDurationS), inks: AFTER, span, shared: true, actions: () => [exportActions] });
 
   job.percent = 100;
   renderProgress(job);
   renderQc(msg);
-  settlePlayer();
+  renderFormat();
   renderWizard();
-  renderTransport();
-  strips.sync();
-  // The two canvases have a size only now that the player shows them.
-  strips.redraw();
   player.onChange();
+  // On a phone it can be a screen below the progress. Whoever listens to a step stays there.
+  if (!player.playing) after.scrollIntoView({ block: 'nearest' });
 }
 
 function renderQc(msg) {
@@ -1323,10 +1314,7 @@ function fileSize(format) {
 
 function renderFormat() {
   const format = state.config.outFormat;
-  for (const input of $('export-format').querySelectorAll('input')) {
-    input.checked = input.value === format;
-    input.parentNode.lastElementChild.textContent = fileSize(input.value);
-  }
+  $('export-format').value = format;
   $('download-size').textContent = fileSize(format);
   $('export-status').textContent = format.startsWith('mp3') && JSON.parse(state.result.settings).nocut
     ? t('For exact video sync in every editor, choose WAV or FLAC.') : '';
@@ -1354,16 +1342,10 @@ function encode(format) {
   return state.encodes.get(format);
 }
 
-/** Saves the sound that After plays. */
-function downloadAfter() {
-  if (openPair() === 'demo') el('a', { href: './sample/after.mp3', download: 'podcare-sample.mp3', 'data-analytics-ignore': true }).click();
-  else downloadResult();
-}
-
 async function downloadResult() {
   const { result } = state;
   const format = FORMATS.find((f) => f.value === state.config.outFormat);
-  $('wizard-download').disabled = $('download-audio').disabled = $('export-format').disabled = true;
+  $('download-audio').disabled = $('export-format').disabled = true;
   $('export-status').textContent = t('Preparing and checking {type}…', { type: format.ext.toUpperCase() });
   try {
     const { bytes, mimeType, effectiveSr, qc } = await encode(format.value);
@@ -1381,7 +1363,7 @@ async function downloadResult() {
       showError(`${t('The file could not be made.')} ${err.message}`);
     }
   } finally {
-    $('wizard-download').disabled = $('download-audio').disabled = $('export-format').disabled = false;
+    $('download-audio').disabled = $('export-format').disabled = false;
   }
 }
 
@@ -1395,100 +1377,39 @@ function downloadReport() {
 }
 
 // ---------------------------------------------------------------------------
-// Transport and steps
+// Playback and steps
 // ---------------------------------------------------------------------------
-const PAIRS = {
-  demo: ['demo-before', 'demo-after'],
-  live: ['live-before', 'live-after'],
-  pending: [], // what plays, with an empty After below it
-  result: ['original', 'final'],
-};
-
-/** The two versions that the open step compares. */
-function openPair() {
-  if (state.step === 2) return 'live';
-  if (state.result) return 'result';
-  return state.tracks.length ? 'pending' : 'demo';
+/** Stands in the row of every Before. */
+function loudnessMatch() {
+  return [el(
+    'label',
+    { className: 'loudness-match', title: t('Plays every version equally loud, so you compare the sound and not the volume') },
+    el('input', { type: 'checkbox', checked: player.matchLoudness, dataset: { analyticsCta: 'loudness-match' }, onChange: (e) => player.setMatchLoudness(e.target.checked) }),
+    t('Same volume'),
+  )];
 }
 
-/** Unless something plays, the player turns to what the open step is about. */
-function settlePlayer() {
-  const pair = PAIRS[openPair()];
-  if (player.playing || pair.includes(player.active)) return;
-  const key = pair[1] || state.tracks[0].id;
-  player.position = player.timeOn(key) ?? 0;
-  player.active = player.has(key) ? key : null;
-}
-
-/** The sample and the preview are loaded by their first play. */
-function playPause() {
-  if (player.active) player.toggle();
-  else strips.go(PAIRS[openPair()][1]);
-}
-
-let drawnNow = null;
-
-/** The active sound's own print, so that the player shows what plays and where in it. */
-function drawNow() {
-  const print = strips.printOf(player.active);
-  if (print === drawnNow) return;
-  drawnNow = print;
-  drawPrint($('now-paper').firstChild, print, player.sources.get(player.active).inks);
-}
-
-/** Takes the page to the strip of the active sound. */
-function showActive() {
-  const key = player.sources.get(player.active).levelOf;
-  const section = strips.strips.get(key)?.host.closest('section[id^="wizard-step"]');
-  const step = Number(section?.id.at(-1));
-  if (step < 3 && state.step > 2) return; // Going there would drop the cleanup.
-  if (section) goToStep(step);
-  strips.strips.get(key)?.host.scrollIntoView({ block: 'center' });
-}
-
-function renderTime() {
-  const at = player.duration() ? (player.time() / player.duration()) * 100 : 0;
-  $('now-paper').lastChild.style.left = `${at}%`;
-  $('now-paper').setAttribute('aria-valuemax', String(Math.round(player.duration())));
-  $('now-paper').setAttribute('aria-valuenow', String(Math.round(player.time())));
-  $('now-paper').setAttribute('aria-valuetext', t(`${formatTime(player.time())} of ${formatTime(player.duration())}`));
-  $('time-current').textContent = formatTime(player.time());
-  $('time-total').textContent = formatTime(player.duration());
-}
-
-function renderTransport() {
-  const open = openPair();
-  const pair = PAIRS[open];
-  for (const name of Object.keys(PAIRS)) $(`pair-${name}`).hidden = name !== open;
-  for (const key of pair) strips.strips.get(key)?.host.classList.toggle('is-picked', key === (player.active || pair[1]));
-  const source = player.sources.get(player.active);
-  $('loudness-match').hidden = !pair.length && !source?.matchTo;
-  $('now-row').hidden = !source || pair.includes(player.active);
-  $('now-time').style.visibility = source ? '' : 'hidden';
-  $('loudness-match').setAttribute('aria-pressed', String(player.matchLoudness));
-  $('transport-play').setAttribute('aria-label', t(player.playing ? 'Pause' : 'Play'));
-  $('transport').classList.toggle('is-playing', player.playing);
-  if (player.playing && source.group === 'demo' && !heardDemo.has(player.active)) {
-    heardDemo.add(player.active);
-    count('podcare_demo', { action: 'sample', method: player.active === 'demo-before' ? 'before' : 'after' });
+function renderPlayback() {
+  const { active, playing } = player;
+  for (const input of document.querySelectorAll('.loudness-match input')) input.checked = player.matchLoudness;
+  if (playing && active.startsWith('demo-') && !heardDemo.has(active)) {
+    heardDemo.add(active);
+    count('podcare_demo', { action: 'sample', method: active.slice(5) });
   }
   for (const node of document.querySelectorAll('[data-plays]')) {
-    node.classList.toggle('is-on', player.playing && node.dataset.plays === player.active);
+    node.classList.toggle('is-on', playing && node.dataset.plays === active);
   }
-  if (!source) return;
-  $('now-label').textContent = t(source.label);
-  $('now-detail').textContent = t(state.live.jobId && player.active === 'live-after' ? 'Updating to your latest change' : source.detail);
-  drawNow();
-  renderTime();
+  const reading = playing && active === 'final';
+  $('transcript-exports').classList.toggle('is-playing', reading);
+  $('transcript-play').setAttribute('aria-label', t(reading ? 'Pause {name}' : 'Play {name}', { name: t('After') }));
 }
 
-const STEP_NAMES = ['Files', 'Settings', 'Cleanup', 'Download'];
+const STEP_NAMES = ['Files', 'Settings', 'Cleanup'];
 
 function canOpen(step) {
   if (state.reading) return step === 1;
   if (step === 2) return state.tracks.length > 0;
   if (step === 3) return Boolean(state.job || state.result);
-  if (step === 4) return Boolean(state.result);
   return true;
 }
 
@@ -1496,7 +1417,7 @@ function renderWizard() {
   const { step } = state;
   const busy = Boolean(state.job);
 
-  for (let n = 1; n <= 4; n++) {
+  for (let n = 1; n <= 3; n++) {
     $(`wizard-step-${n}`).hidden = n !== step;
     const tab = $(`step-tab-${n}`);
     tab.classList.toggle('is-done', n < step);
@@ -1506,34 +1427,29 @@ function renderWizard() {
   }
   $('intro').hidden = step !== 1 || shownTracks().length > 0;
   $('studio-title').hidden = !$('intro').hidden;
+  $('demo').hidden = $('intro').hidden;
+  $('result').hidden = !state.result;
 
   if (state.result) $('progress-stage').textContent = t('Done');
   renderSummary();
 
-  // Wherever After is, it can be downloaded. Settings has only a preview, and the sample is one file.
-  const pair = openPair();
-  $('export-actions').hidden = pair === 'pending' || pair === 'live';
-  if (pair === 'result') renderFormat();
-  else $('export-status').textContent = '';
   const head = $(`wizard-step-${step}`).querySelector('.step-head');
   // Moving it for nothing would take the keyboard focus away.
   if ($('step-nav').parentNode !== head) head.append($('step-nav'));
   $('step-nav').hidden = step === 1 && !shownTracks().length;
-  $('wizard-start-over').hidden = $('wizard-download').hidden = step !== 4;
+  $('wizard-start-over').hidden = step !== 3 || !state.result;
   $('wizard-back').hidden = step === 1;
-  $('wizard-next').hidden = step === 4 || !shownTracks().length;
-  $('wizard-next-name').textContent = step < 4 ? t(STEP_NAMES[step]) : '';
-  $('wizard-next').disabled = state.reading || Boolean(state.job);
+  $('wizard-next').hidden = step === 3 || !shownTracks().length;
+  $('wizard-next-name').textContent = step < 3 ? t(STEP_NAMES[step]) : '';
+  $('wizard-next').disabled = state.reading;
 }
 
 /** Going back drops what the later steps made, so nothing on the page is ever out of date. */
 function goToStep(step) {
   if (step < 3 && state.job) cancelJob(); // ends on Settings
   if (!canOpen(step) || step === state.step) return;
-  if (state.step === 2) {
-    stopLive();
-    if (player.active?.startsWith('live-')) player.pause();
-  }
+  if (state.step === 2) stopLive();
+  stopPlaying();
   state.step = step;
   if (step < 3 && state.result) clearEpisode();
   if (step === 2) {
@@ -1546,11 +1462,8 @@ function goToStep(step) {
 
 function showStep() {
   const { step } = state;
-  settlePlayer();
   renderWizard();
-  renderTransport();
-  strips.sync();
-  $('wizard-announce').textContent = t(`Step ${step} of 4: {name}`, { name: t(STEP_NAMES[step - 1]) });
+  $('wizard-announce').textContent = t(`Step ${step} of 3: {name}`, { name: t(STEP_NAMES[step - 1]) });
   ($('intro').hidden ? $(`step${step}-heading`) : $('intro-heading')).focus({ preventScroll: true });
 }
 
@@ -1711,15 +1624,14 @@ $('reset-order-btn').addEventListener('click', () => {
   renderRack();
 });
 
-// Step 4
+// Step 3
 $('export-format').addEventListener('change', (e) => {
   state.config.outFormat = e.target.value;
   renderFormat();
   renderQc(state.result);
   persist();
 });
-$('download-audio').addEventListener('click', downloadAfter);
-$('wizard-download').addEventListener('click', downloadResult);
+$('download-audio').addEventListener('click', downloadResult);
 /**
  * Counts every press and every changed setting under a fixed name. The label of a control can hold
  * a file name and its value can be private, so neither is sent.
@@ -1730,7 +1642,7 @@ function countControl(control, action) {
   const step = `wizard-step-${state.step}`;
   count('ui_action', {
     cta_id: `podcare_${name.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
-    cta_location: control.closest('.deck') ? 'player' : control.closest('.site-header') ? 'header' : step,
+    cta_location: control.closest('.site-header') ? 'header' : step,
     section_id: step,
     action,
   });
@@ -1744,7 +1656,7 @@ document.addEventListener('change', ({ target }) => {
   countControl(target, target.type === 'checkbox' ? (target.checked ? 'on' : 'off') : 'change');
 }, true);
 $('download-qc').addEventListener('click', downloadReport);
-// It opens at the end of the page, where the player would cover it.
+// Both open at the end of the page.
 $('transcript').addEventListener('toggle', (e) => {
   if (e.target.open) e.target.scrollIntoView({ block: 'start' });
 });
@@ -1758,30 +1670,15 @@ for (const format of ['txt', 'srt']) {
   });
 }
 
-// Transport
-$('transport-play').addEventListener('click', playPause);
-$('now').addEventListener('click', showActive);
-scrub($('now-paper'), (x) => player.seek(x * player.duration()), (x) => player.seek(x * player.duration()));
-$('now-paper').addEventListener('keydown', (e) => {
-  const delta = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5 }[e.key];
-  if (!delta && e.key !== 'Home' && e.key !== 'End') return;
-  e.preventDefault();
-  if (delta) player.skip(delta);
-  else player.seek(e.key === 'Home' ? 0 : player.duration());
-});
-new ResizeObserver(() => {
-  drawnNow = null;
-  if (player.active) drawNow();
-}).observe($('now-paper'));
-$('loudness-match').addEventListener('click', () => player.setMatchLoudness(!player.matchLoudness));
+$('transcript-play').addEventListener('click', () => player.toggle('final'));
 document.addEventListener('keydown', (e) => {
-  if (e.metaKey || e.ctrlKey || e.altKey || e.code !== 'Space' || $('transport').hidden) return;
+  if (e.metaKey || e.ctrlKey || e.altKey || e.code !== 'Space' || !player.active) return;
   if (e.target.closest('input, textarea, select, button, a, summary')) return;
   e.preventDefault();
-  if (!e.repeat) playPause();
+  if (!e.repeat) player.toggle();
 });
 
-for (let n = 1; n <= 4; n++) $(`step-tab-${n}`).addEventListener('click', () => goToStep(n));
+for (let n = 1; n <= 3; n++) $(`step-tab-${n}`).addEventListener('click', () => goToStep(n));
 $('wizard-back').addEventListener('click', () => goToStep(state.step - 1));
 $('wizard-next').addEventListener('click', () => {
   if (state.step === 2) startJob();
@@ -1801,7 +1698,7 @@ function mountDemo() {
     loading ||= Promise.all(['before', 'after'].map(async (name) => {
       const clip = await fetchAudio(`./sample/${name}.mp3`, name);
       player.add(`demo-${name}`, {
-        audio: clip.audio, sr: clip.sr, label: name === 'before' ? 'Sample, before' : 'Sample, after', detail: name === 'before' ? 'Two microphones, as they came in' : 'Cleaned up by Podcare', inks: name === 'before' ? BEFORE : AFTER, group: 'demo', matchTo: 'demo-after',
+        audio: clip.audio, sr: clip.sr, group: 'demo', matchTo: 'demo-after',
       });
     })).catch((err) => {
       loading = null;
@@ -1809,12 +1706,15 @@ function mountDemo() {
     });
     return loading;
   };
-  for (const [name, label, note, inks] of [
-    ['before', 'Before', 'Two microphones', BEFORE],
-    ['after', 'After', 'Cleaned up', AFTER],
+  const download = () => [button('Download', () => {
+    el('a', { href: './sample/after.mp3', download: 'podcare-sample.mp3', 'data-analytics-ignore': true }).click();
+  }, { dataset: { analyticsCta: 'download-sample' } })];
+  for (const [name, label, note, inks, actions] of [
+    ['before', 'Before', 'Two microphones', BEFORE, loudnessMatch],
+    ['after', 'After', 'Cleaned up', AFTER, download],
   ]) {
     const key = `demo-${name}`;
-    strips.mount($(key), { key, label, note, inks, shared: true, prepare });
+    strips.mount($(key), { key, label, note, inks, shared: true, prepare, actions });
     loadPrint(`./sample/${name}.png`)
       .then((print) => strips.setPrint(key, print))
       .catch(() => { /* The demo can play even if the image is unavailable. */ });
@@ -1848,13 +1748,16 @@ function renderLanguage() {
     renderProgress(job);
     renderLedgerNote(job);
     for (const row of $('ledger-list').querySelectorAll('.is-pending')) {
-      row.querySelector('.strip-name').lastChild.data = ` ${t(STAGES.get(row.dataset.stage)?.name || 'Before')}`;
+      row.querySelector('.strip-name').lastChild.data = ` ${t(rowName(row.dataset.stage))}`;
     }
   }
-  if (state.result) renderQc(state.result);
+  if (state.result) {
+    renderQc(state.result);
+    renderFormat();
+  }
   showError('');
   renderWizard();
-  renderTransport();
+  renderPlayback();
 }
 for (const choice of document.querySelectorAll('.languages button')) choice.addEventListener('click', () => {
   setLanguage(choice.lang);

@@ -1,4 +1,4 @@
-// Plays every sound in the studio through one transport.
+// Plays every sound in the studio, one at a time.
 //
 // Sounds in the same group belong to the same recording, so switching between them keeps your
 // place. A sound's timeline is 'raw' (the recording's own clock), 'aligned', 'cut' (after long pauses were
@@ -39,16 +39,15 @@ export class StudioPlayer {
   }
 
   /**
-   * audio: Float32Array or Int16Array. label and detail say what it is, inks are its colors
-   * for quiet and for loud sound, each [r, g, b]. matchTo: with "same volume" on, the key of the sound this
+   * audio: Float32Array or Int16Array. matchTo: with "same volume" on, the key of the sound this
    * one should be as loud as. levelOf: whose gain to borrow, for the sounds of a difference.
    * loops: starts over at the end.
    */
-  add(key, { audio, sr, label, detail = '', inks, group = key, timeline = 'raw', matchTo = null, levelOf = key, loops = false, meter }) {
+  add(key, { audio, sr, group = key, timeline = 'raw', matchTo = null, levelOf = key, loops = false, meter }) {
     const wasActive = this.active === key;
     const at = this.time();
     this.buffers.delete(key);
-    this.sources.set(key, { audio, sr, label, detail, inks, group, timeline, matchTo, levelOf, loops, duration: audio.length / sr,
+    this.sources.set(key, { audio, sr, group, timeline, matchTo, levelOf, loops, duration: audio.length / sr,
       level: meter && levelOfMeter(meter) });
     if (wasActive) {
       this.position = Math.min(at, this.duration());
@@ -193,10 +192,6 @@ export class StudioPlayer {
     this.position = Math.max(0, Math.min(this.duration(), t));
     if (this.playing) this._start();
     this.onTime();
-  }
-
-  skip(delta) {
-    this.seek(this.time() + delta);
   }
 
   setMatchLoudness(on) {

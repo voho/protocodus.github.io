@@ -239,7 +239,7 @@ Use GTM Preview to inspect `protocodus.podcare_download` and the Version 1
 container has no forwarding tags (verified 27 December 2026).
 
 Every control in the editor also sends `protocodus.ui_action`. `cta_id` is a fixed name such as
-`podcare_quick_start`, `podcare_play_final` or `podcare_diff_denoise`, `cta_location` is `player`,
+`podcare_load_sample`, `podcare_play_final` or `podcare_diff_denoise`, `cta_location` is
 `header` or the open step (`wizard-step-2`), `section_id` is the open step, and `action` is `click`,
 `change`, `on` or `off`. The chosen value is never sent. The editor has `data-analytics-ignore`
 because its buttons carry file names, so `product/podcare/app.js` sends these itself.

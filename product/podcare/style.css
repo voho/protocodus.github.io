@@ -46,7 +46,7 @@
 * { margin: 0; padding: 0; }
 [hidden] { display: none !important; }
 
-html { -webkit-text-size-adjust: 100%; scroll-padding-block: 8rem 12.5rem; }
+html { -webkit-text-size-adjust: 100%; scroll-padding-block: 8rem 4rem; }
 body {
   min-height: 100vh;
   display: flex;
@@ -70,7 +70,7 @@ a:hover { text-decoration-thickness: 2px; }
 ul, ol { list-style: none; }
 
 :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
-.site-header :focus-visible, .deck :focus-visible { outline-color: #fff; }
+.site-header :focus-visible, .private :focus-visible { outline-color: #fff; }
 
 .num { font-variant-numeric: tabular-nums; }
 .hint { color: var(--ink-2); font-size: 0.9375rem; max-width: 44rem; }
@@ -222,6 +222,14 @@ input[type='range'] { width: 100%; height: 2rem; cursor: pointer; }
 .is-updating .strip-paper { opacity: 0.45; }
 @keyframes turn { to { rotate: 1turn; } }
 
+/* Before and After share the clock, so their prints have the same width. What belongs to a version
+   stands at the end of its row: Same volume for Before, Download for After. */
+.pair { --end: 8.5rem; margin-top: var(--section); }
+.pair .strip { grid-template-columns: var(--play) 11rem minmax(0, 1fr) var(--end); }
+.pair .strip-paper { height: 3.25rem; }
+.pair h3 { margin-bottom: 0.35rem; }
+.loudness-match { display: flex; align-items: center; gap: 0.5rem; font-size: 0.9375rem; white-space: nowrap; cursor: pointer; }
+
 /* The tool ---------------------------------------------------------------- */
 .studio { padding-top: clamp(0.5rem, 1.5vh, 1rem); }
 /* Stays in view, so that the way on does too. The shadows cover the sheet behind the active sound. */
@@ -237,7 +245,7 @@ input[type='range'] { width: 100%; height: 2rem; cursor: pointer; }
 
 .notice { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.25rem 1.5rem; margin-block: 0.75rem; padding: 0.5rem 1rem; background: var(--sheet); border-radius: var(--radius); }
 .notice.is-error { color: #97101f; }
-.toast { position: fixed; z-index: 12; left: 50%; translate: -50% 0; bottom: 13rem; width: max-content; max-width: calc(100vw - 2rem); padding: 0.65rem 1rem; background: var(--ink); color: #fff; border-radius: var(--radius); }
+.toast { position: fixed; z-index: 12; left: 50%; translate: -50% 0; bottom: 4rem; width: max-content; max-width: calc(100vw - 2rem); padding: 0.65rem 1rem; background: var(--ink); color: #fff; border-radius: var(--radius); }
 .toast.is-error { background: #97101f; }
 
 .dropzone { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 2rem; margin-top: 0.25rem; padding: 1.25rem 1.5rem; background: var(--sheet); border-radius: var(--radius); }
@@ -247,7 +255,6 @@ input[type='range'] { width: 100%; height: 2rem; cursor: pointer; }
 .dropzone-hint { color: var(--ink-2); }
 .dropzone-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; }
 #track-list .strip-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.is-empty .strip-paper { background: linear-gradient(var(--rule),var(--rule)) center / 100% 1px no-repeat var(--sheet); }
 .status-line { margin-top: 0.75rem; overflow-wrap: anywhere; }
 .notice.is-error { overflow-wrap: anywhere; }
 #track-section { margin-top: 1.25rem; }
@@ -292,6 +299,15 @@ main:has(#track-list [inert]) #decode-status { position: absolute; clip-path: in
 .preset-dialog { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; margin-top: 0.75rem; padding: 0.6rem 1rem; background: var(--sheet); border-radius: var(--radius); }
 .preset-dialog input { flex: 1 1 12rem; }
 
+/* The preview is a piece of the recording, right below its place. In a long one it would be too narrow to see. */
+#pair-live { --width: max(calc(var(--part) * 100%), 1.75rem); --left: min(calc(var(--from) * 100%), calc(100% - var(--width))); margin-block: 0 var(--section); }
+.strip-part { position: absolute; inset-block: 0; left: var(--left); width: var(--width); border: 2px solid var(--ink); border-radius: 6px; box-shadow: 0 0 0 100vmax rgb(238 240 236 / 0.55); }
+#live-before .strip-paper { overflow: hidden; }
+#live-before .strip-head { inset-block: 0; }
+#live-after .strip-paper { grid-area: 1 / 3; width: var(--width); margin-left: var(--left); }
+#live-after::before { content: ''; grid-area: 1 / 3; align-self: stretch; border-radius: 10px; background: var(--rule-soft); opacity: 0.5; }
+#live-after.is-empty .strip-paper { background: var(--rule-soft); }
+
 #strength { appearance: none; background: none; }
 #strength::-webkit-slider-runnable-track { height: 6px; background: linear-gradient(to right, var(--blue) var(--fill), var(--rule) var(--fill)); }
 #strength::-moz-range-track { height: 6px; background: linear-gradient(to right, var(--blue) var(--fill), var(--rule) var(--fill)); }
@@ -317,7 +333,7 @@ main:has(#track-list [inert]) #decode-status { position: absolute; clip-path: in
 .choices:disabled { opacity: 0.5; }
 
 /* The list scrolls on its own, so that a step's settings stay beside it. */
-.rack { max-height: max(15rem, calc(100vh - 33rem)); overflow-y: auto; scrollbar-width: thin; }
+.rack { max-height: max(15rem, calc(100vh - 36rem)); overflow-y: auto; scrollbar-width: thin; }
 .rack-zone { padding-block: 0.4rem 0.2rem; color: var(--ink-2); font-size: 0.875rem; }
 .stage { display: grid; grid-template-columns: 1rem 1.15rem minmax(0, 1fr); align-items: center; gap: 0.7rem; padding-inline: 0.4rem; border-radius: var(--radius); }
 .stage.is-target { box-shadow: inset 0 0 0 2px var(--blue); }
@@ -330,7 +346,7 @@ main:has(#track-list [inert]) #decode-status { position: absolute; clip-path: in
 .stage-desc { color: var(--ink-2); font-size: 0.875rem; }
 .stage.is-off strong { font-weight: 400; color: var(--ink-2); }
 .stage-move { display: flex; gap: 1rem; }
-.stage-params { max-height: max(15rem, calc(100vh - 33rem)); overflow-y: auto; scrollbar-width: thin; }
+.stage-params { max-height: max(15rem, calc(100vh - 36rem)); overflow-y: auto; scrollbar-width: thin; }
 .stage-params > .hint { padding-block: 0.6rem; }
 .param { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr) 5rem; align-items: center; gap: 0 1rem; padding-block: 0.6rem; }
 .param > label { font-weight: 600; }
@@ -348,11 +364,13 @@ main:has(#track-list [inert]) #decode-status { position: absolute; clip-path: in
 .progress p { display: flex; justify-content: space-between; gap: 1rem; margin-top: 0.35rem; }
 #process-summary { margin-bottom: 0.75rem; }
 
-.formats { display: grid; grid-template-columns: 1fr 1fr; gap: 0.35rem clamp(1.5rem, 4vw, 3.5rem); margin-top: 0.5rem; }
-.formats label { min-height: 2.6rem; }
-.formats label > :last-child { margin-left: auto; }
-.formats span small { margin-left: 0.5rem; }
+.export { display: flex; gap: 0.5rem; width: 100%; }
+.export select { flex: 1; min-width: 0; padding-left: 0.6rem; }
+.export :is(select, .btn) { min-height: 2.5rem; padding-block: 0.25rem; font-size: 0.9375rem; }
+.export .btn { padding-inline: 0.8rem; }
 #download-size { margin-left: 0.25rem; font-weight: 450; }
+.export-status { color: var(--ink-2); font-size: 0.9375rem; text-align: right; overflow-wrap: anywhere; }
+.export-status:empty { display: none; }
 .qc { display: flex; flex-wrap: wrap; align-items: center; gap: 0.1rem 1.5rem; padding-block: 0.25rem; }
 .qc dl { display: flex; flex-wrap: wrap; gap: 0.1rem 1.5rem; }
 .qc dl div { display: flex; gap: 0.45rem; }
@@ -361,16 +379,23 @@ main:has(#track-list [inert]) #decode-status { position: absolute; clip-path: in
 .qc-warnings li + li { margin-top: 0.4rem; }
 
 .ledger { margin-top: var(--section); }
-.ledger .section-head { justify-content: flex-start; margin-bottom: 0.5rem; }
-#ledger-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(var(--rows), auto); grid-auto-flow: column; column-gap: 2.5rem; }
+#ledger-note:not(:empty) { margin-bottom: 0.5rem; }
+#ledger-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(calc(var(--rows) + 2), auto); grid-auto-flow: column; column-gap: 2.5rem; }
 .ledger .strip { --play: 1.75rem; grid-template-columns: var(--play) 10.75rem minmax(0, 1fr); gap: 0 0.7rem; padding-block: 0.15rem; min-height: 2.4rem; font-size: 0.9375rem; }
 .ledger .strip-paper { height: 1.75rem; }
-.ledger .strip-note { display: none; }
+.ledger .strip:not(.is-whole) .strip-note { display: none; }
 .ledger .strip-play { grid-area: 1 / 1 / span 2; }
 .ledger .strip-text { grid-area: 1 / 2; }
-.ledger .strip:has(.strip-actions:empty) .strip-text { grid-row: 1 / span 2; }
+.ledger .strip:not(:has(.strip-actions > *)) .strip-text { grid-row: 1 / span 2; }
 .ledger .strip-paper { grid-area: 1 / 3 / span 2; }
 .ledger .strip-actions { grid-area: 2 / 2; justify-self: start; padding-left: 1.5rem; }
+/* Before opens the list and After closes it, both across the whole width. */
+.ledger .is-whole { grid-column: 1 / -1; grid-row: 1; grid-template-columns: var(--play) 10.75rem minmax(0, 1fr) 20rem; min-height: 3.75rem; font-size: 1rem; }
+.ledger .is-whole:first-child { margin-bottom: 0.4rem; }
+.ledger .is-whole:last-child { grid-row: calc(var(--rows) + 2); margin-top: 0.4rem; }
+.ledger .is-whole .strip-paper { height: 3.25rem; }
+.ledger .is-whole .strip-actions { grid-area: 1 / 4 / span 2; justify-self: stretch; padding: 0; }
+.ledger .is-whole .strip-text { grid-row: 1 / span 2; }
 .diff { min-height: 0; font-size: 0.75rem; line-height: 1.1; }
 .diff.is-on { color: var(--red); font-weight: 640; }
 
@@ -382,13 +407,14 @@ main:has(#track-list [inert]) #decode-status { position: absolute; clip-path: in
 .transcript .hint { flex: 1; min-width: 15rem; max-width: none; font-size: 0.875rem; line-height: 1.3; }
 .transcript .progress p { align-items: center; }
 .transcript .progress button { margin-left: 1rem; }
-#transcript-exports { display: flex; gap: 1rem; }
+#transcript-exports { display: flex; align-items: center; gap: 1rem; }
+#transcript-exports .strip-play { --play: 2rem; }
 .transcript-search { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; padding-block: 0.35rem; }
 .transcript-search .btn { min-height: 2.5rem; padding: 0.25rem 0.8rem; font-size: 0.9375rem; }
 .transcript-search input { width: 15rem; min-height: 2.5rem; padding-block: 0.25rem; }
 .transcript-search output { color: var(--ink-2); font-size: 0.9375rem; }
-.transcript-text { position: relative; max-height: max(15rem, calc(100vh - 31rem)); overflow-y: auto; scrollbar-width: thin; margin-top: 0.35rem; }
-.transcript.is-busy .transcript-text { min-height: max(15rem, calc(100vh - 31rem)); }
+.transcript-text { position: relative; max-height: max(15rem, calc(100vh - 21rem)); overflow-y: auto; scrollbar-width: thin; margin-top: 0.35rem; }
+.transcript.is-busy .transcript-text { min-height: max(15rem, calc(100vh - 21rem)); }
 .transcript-text p { display: grid; grid-template-columns: 4rem minmax(0, 44rem); padding-block: 0.35rem; line-height: 1.65; }
 .transcript-text time { color: var(--ink-2); font-size: 0.875rem; line-height: 1.885; font-variant-numeric: tabular-nums; }
 .transcript-text [data-word] { cursor: pointer; border-radius: 2px; overflow-wrap: anywhere; }
@@ -397,80 +423,19 @@ main:has(#track-list [inert]) #decode-status { position: absolute; clip-path: in
 .transcript-text .is-current { background: var(--red); color: #fff; }
 .transcript-text .is-spoken { background: var(--blue); color: #fff; }
 
-/* Player ------------------------------------------------------------------ */
-.deck { position: sticky; bottom: 0; margin-top: auto; z-index: 10; background: var(--night); color: var(--night-text); }
-.private { background: var(--green); color: #fff; }
+/* Always in view ---------------------------------------------------------- */
+.private { position: sticky; bottom: 0; margin-top: auto; z-index: 10; background: var(--green); color: #fff; }
 .private > div { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1.5rem; min-height: 2.75rem; }
 .private p { display: flex; align-items: center; gap: 0 0.6rem; margin-right: auto; }
-.export-status { padding-top: 0.6rem; color: var(--night-text-2); font-size: 0.9375rem; overflow-wrap: anywhere; }
-.export-status:empty { display: none; }
-.export { grid-area: 1 / 3 / -1; align-self: end; margin: 0 0 0.7rem 1.25rem; }
-.export .btn { min-height: 2.5rem; padding: 0.25rem 0.9rem; font-size: 0.9375rem; }
-#download-audio, #download-audio:hover:not(:disabled) { background: #fff; border-color: #fff; color: var(--ink); }
-#download-audio:hover:not(:disabled) { box-shadow: 0 0 0 2px rgb(255 255 255 / 0.45); }
-
 .private p svg { flex: none; width: 1.05rem; height: 1.05rem; fill: currentColor; }
 .private strong { font-weight: 700; }
 .coffee-btn { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 1.875rem; padding-inline: 0.7rem; border-radius: var(--radius); background: var(--mint); color: var(--ink); font-size: 0.875rem; font-weight: 500; text-decoration: none; white-space: nowrap; }
 .coffee-btn:hover { background: #a5e4d0; }
 .coffee-short { display: none; }
 
-.deck-bar:has(#transport[hidden]) { display: none; }
-.deck-bar { padding-block: 0.9rem 1rem; }
-.transport { display: grid; grid-template-columns: 7.75rem minmax(0, 1fr) auto; grid-template-rows: 1fr auto auto; align-items: center; justify-items: start; gap: 0.3rem 0; }
-.deck-play { grid-area: 1 / 1; justify-self: center; display: grid; place-items: center; width: 3.5rem; height: 3.5rem; border-radius: 50%; background: #fff; color: var(--night); }
-.deck-play svg { width: 1.3rem; height: 1.3rem; fill: currentColor; }
-.transport:has(.is-loading) .deck-play { outline: 2px solid var(--night-text-2); outline-offset: 3px; }
-
-/* A sound with no pair, such as one step, comes between Before and After. */
-/* The same height on every step, so that nothing moves. The prints share it. */
-.versions { grid-area: 1 / 2 / -1; justify-self: stretch; margin-left: 1.1rem; display: flex; flex-direction: column; justify-content: center; gap: 0.45rem; height: 8.25rem; }
-.versions :is(.strip, .now-row) { flex: 0 1 5.5rem; min-height: 0; grid-template-rows: minmax(0, 1fr); }
-.pair { display: contents; }
-.pair > :last-child { order: 2; }
-.now-row { order: 1; }
-.deck .strip, .now-row { display: grid; grid-template-columns: 0.9rem 8.6rem minmax(0, 1fr); align-items: center; gap: 0 0.75rem; }
-.now-row::before { content: ''; width: 0.9rem; height: 0.9rem; border-radius: 50%; background: #fff; }
-.deck .strip { padding: 0; background: none; box-shadow: none; }
-.deck .strip-text { margin-right: 0.25rem; }
-.deck .strip-name { color: var(--night-text-2); font-size: 1.0625rem; line-height: 1.2; }
-.deck .strip-note { color: var(--night-text-2); font-size: 0.8125rem; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.deck .strip-play { width: 0.9rem; height: 0.9rem; background: none; border-color: var(--night-text-2); }
-.deck .strip-play svg { display: none; }
-/* The whole name picks the version. */
-.deck .strip-play::after { content: ''; position: absolute; inset: 0 auto 0 0; width: 10rem; }
-.deck .strip-play:hover { background: var(--night-text-2); }
-.deck .strip.is-picked .strip-play { background: #fff; border-color: #fff; }
-.deck .strip.is-picked .strip-name { color: #fff; font-weight: 700; }
-.deck .strip.is-loading .strip-play { background: none; border-color: var(--night-2); border-top-color: #fff; }
-.deck .strip-paper { height: 100%; }
-.deck .strip-paper canvas { position: absolute; inset: 0; }
-.deck .strip-head { inset-block: 0; }
-.deck .strip:not(.is-picked) .strip-paper { opacity: 0.85; }
-.deck .is-empty .strip-paper { background: var(--night-2); cursor: default; }
-.deck .is-updating .strip-paper canvas { opacity: 0.45; }
-
-/* On Settings: where the preview is in the recording. In a long one it would be too narrow to see. */
-#pair-live { --width: max(calc(var(--part) * 100%), 1.75rem); --left: min(calc(var(--from) * 100%), calc(100% - var(--width))); }
-.strip-part { position: absolute; inset-block: 0; left: var(--left); width: var(--width); border: 2px solid #fff; border-radius: 6px; box-shadow: 0 0 0 100vmax rgb(22 25 29 / 0.4); }
-#live-before .strip-paper { overflow: hidden; }
-#live-before .strip-note { white-space: normal; }
-#live-after .strip-paper { grid-area: 1 / 3; width: var(--width); margin-left: var(--left); }
-#live-after::before { content: ''; grid-area: 1 / 3; align-self: stretch; border-radius: 10px; background: var(--night-2); opacity: 0.45; }
-
-.now { min-width: 0; text-align: left; line-height: 1.2; }
-.now span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#now-label { font-size: 1.0625rem; font-weight: 700; }
-#now-detail { color: var(--night-text-2); font-size: 0.8125rem; }
-.now:hover #now-label { text-decoration: underline; text-underline-offset: 0.2em; text-decoration-thickness: 1px; }
-.now-time { grid-area: 2 / 1; justify-self: center; color: var(--night-text-2); font-size: 0.875rem; white-space: nowrap; }
-.deck-btn { grid-area: 3 / 1; justify-self: stretch; min-height: 1.75rem; padding-inline: 0.25rem; border-radius: var(--radius); color: var(--night-text-2); font-size: 0.875rem; white-space: nowrap; }
-.deck-btn:hover { background: var(--night-2); color: #fff; }
-.deck-btn[aria-pressed='true'] { color: #fff; background: var(--night-2); }
-
 .site-footer { padding-block: var(--section); color: var(--ink-2); font-size: 0.9375rem; }
 /* Right below the fold that ends the first and the last step. */
-main:has(#wizard-step-1:not([hidden]), #wizard-step-4:not([hidden])) + .site-footer { padding-top: 0; }
+main:has(#wizard-step-1:not([hidden]), #result:not([hidden])) + .site-footer { padding-top: 0; }
 .site-footer .fold { margin-top: 0; }
 .site-footer :focus-visible { outline-color: var(--blue); }
 
@@ -495,7 +460,7 @@ main:has(#wizard-step-1:not([hidden]), #wizard-step-4:not([hidden])) + .site-foo
   /* iOS can render single-line select controls at only 20px when their
      native appearance overrides the minimum height. */
   .sound select, .param select { height: 2.75rem; }
-  html { scroll-padding-block: 7rem 13rem; }
+  html { scroll-padding-block: 5rem 4rem; }
   .intro { padding-top: 1.25rem; }
   .intro-sub { font-size: 1rem; line-height: 1.4; }
   .header-bar { flex-wrap: wrap; gap: 0 1rem; }
@@ -510,9 +475,15 @@ main:has(#wizard-step-1:not([hidden]), #wizard-step-4:not([hidden])) + .site-foo
   .promise div { line-height: 1.2; }
   .strip:not(.is-pending), .ledger .strip:not(.is-pending) { grid-template-columns: var(--play) minmax(0, 1fr) auto; gap: 0.35rem 0.75rem; }
   .strip .strip-paper, .ledger .strip:not(.is-pending) .strip-paper { grid-area: 2 / 1 / auto / -1; }
-  .ledger .strip-play, .ledger .strip:has(.strip-actions:empty) .strip-text { grid-row: 1; }
+  .ledger .strip-play, .ledger .strip:not(:has(.strip-actions > *)) .strip-text { grid-row: 1; }
   .ledger .strip-actions { grid-area: 1 / 3; }
   .diff { min-height: 1.75rem; }
+  .pair .strip .strip-paper, .ledger .is-whole:not(.is-pending) .strip-paper { height: 3rem; }
+  #live-after::before, #live-after .strip-paper { grid-area: 2 / 1 / auto / -1; }
+  .ledger .is-whole:not(.is-pending) { grid-template-columns: var(--play) minmax(0, 1fr) auto; }
+  .ledger .is-whole:not(.is-pending) :is(.strip-text, .strip-actions) { grid-row: 1; }
+  .ledger .is-whole:not(.is-pending) .strip-actions { grid-column: 3; }
+  .ledger .is-whole:not(.is-pending):last-child .strip-actions { grid-area: 3 / 1 / auto / -1; }
   .dropzone { padding: 0.85rem; gap: 0.65rem; }
   .dropzone-actions { width: 100%; gap: 0.5rem; }
   .dropzone-actions .btn { flex: 1; padding-inline: 0.7rem; }
@@ -534,9 +505,7 @@ main:has(#wizard-step-1:not([hidden]), #wizard-step-4:not([hidden])) + .site-foo
   .step-head:has(#step-nav:not([hidden])) { display: contents; }
   .step-head:has(#step-nav:not([hidden])) h2 { padding-top: 0.5rem; }
   .step-head:has(#step-nav:not([hidden])) .step-nav { position: sticky; top: 0; z-index: 5; padding-block: 0.6rem; background: var(--paper); box-shadow: -1rem 0 var(--paper), 1rem 0 var(--paper); }
-  #wizard-next, #wizard-download { flex: 1; }
-  .formats { grid-template-columns: 1fr; }
-  .formats span small { display: block; margin-left: 0; }
+  #wizard-next { flex: 1; }
   .qc { column-gap: 1rem; }
   .qc dl { flex-basis: 100%; display: grid; grid-template-columns: 1fr 1.15fr auto; gap: 0.5rem; }
   .qc dl div { display: block; font-size: 0.94rem; }
@@ -546,29 +515,10 @@ main:has(#wizard-step-1:not([hidden]), #wizard-step-4:not([hidden])) + .site-foo
   .stage-desc { grid-column: 2; }
   .private p span { display: none; }
   .private > div { gap: 0 0.75rem; min-height: 2.75rem; padding-block: 0.35rem calc(0.35rem + env(safe-area-inset-bottom)); font-size: 0.875rem; }
-  .export { grid-area: 2 / 1 / auto / -1; justify-self: stretch; margin: 0.3rem 0 0; }
-  .export .btn { width: 100%; min-height: 2.75rem; }
-  /* The sample has no formats, so Download fits beside Play and the page keeps its height. */
-  .transport:has(#pair-demo:not([hidden])) .export { grid-area: 3 / 3; margin: 0; }
-  .transport:has(#pair-demo:not([hidden])) .now-time { display: none; }
+  .export :is(select, .btn) { min-height: 2.75rem; }
   .export-status { font-size: 0.875rem; }
-  .deck-bar { padding-block: 0.5rem; }
-  .transport { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: none; gap: 0.4rem 0.7rem; }
-  .deck-play { grid-area: 3 / 1; width: 2.75rem; height: 2.75rem; }
-  .versions { grid-area: 1 / 1 / auto / -1; margin-left: 0; height: 7.25rem; }
-  .versions :is(.strip, .now-row) { flex-basis: 3.5rem; }
-  .now-time { grid-area: 3 / 3; font-size: 1rem; }
-  .deck-btn { grid-area: 3 / 2; justify-self: start; min-height: 2.75rem; padding-inline: 0.7rem; }
-  .deck .strip:not(.is-pending) { grid-template-columns: 0.9rem 4.4rem minmax(0, 1fr); gap: 0 0.6rem; }
-  .deck .strip .strip-paper { grid-column: 3; grid-row: 1; }
-  .deck .strip-note { display: none; }
-  .deck .strip-text { margin: 0; }
-  .deck .strip-play::after { width: 6.2rem; }
-  .now-row { grid-template-columns: 0.9rem 4.4rem minmax(0, 1fr); gap: 0 0.6rem; }
-  #now-label { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: 0.9375rem; line-height: 1.15; white-space: normal; }
-  #now-detail { display: none; }
-  .transcript-text { max-height: max(10rem, calc(100dvh - 24rem)); }
-  .transcript.is-busy .transcript-text { min-height: max(10rem, calc(100dvh - 24rem)); }
+  .transcript-text { max-height: max(10rem, calc(100dvh - 17rem)); }
+  .transcript.is-busy .transcript-text { min-height: max(10rem, calc(100dvh - 17rem)); }
   #transcript-picker { width: 100%; }
   #transcript-language { flex: 1; min-height: 2.75rem; }
   .transcript .hint, .transcript-search, .transcript-search input { flex: 1 1 100%; }
@@ -584,7 +534,6 @@ main:has(#wizard-step-1:not([hidden]), #wizard-step-4:not([hidden])) + .site-foo
   .private p { line-height: 1.25; }
   .private p { gap: 0.4rem; }
   .coffee-btn { padding-inline: 0.5rem; }
-  .now-time { font-size: 0.9375rem; }
 }
 @media (max-width: 23rem) {
   .private .coffee-label { display: none; }
@@ -598,23 +547,17 @@ main:has(#wizard-step-1:not([hidden]), #wizard-step-4:not([hidden])) + .site-foo
   .dropzone-actions .btn { padding-inline: 0.4rem; font-size: 0.875rem; }
   #load-sample span { display: none; }
   .qc dl div { font-size: 0.875rem; }
-  .now-time { font-size: 0.875rem; }
   .transcript-search .btn { padding-inline: 0.5rem; }
 }
 @media (max-height: 47rem) and (max-width: 26rem), (max-height: 42rem) and (max-width: 46rem) {
-  /* Keep the first words above the player until there's a search to navigate. */
+  /* Keep the first words above the bar at the bottom until there's a search to navigate. */
   .transcript-search input:placeholder-shown ~ :is(output, .btn) { display: none; }
   .transcript-text p { grid-template-columns: minmax(3rem, max-content) minmax(0, 1fr); column-gap: 0.4rem; }
   .intro { padding-top: 0.5rem; }
   h1 { font-size: 1.45rem; }
   .intro-sub { margin-top: 0.45rem; font-size: 0.94rem; }
-  .versions { height: 4.75rem; }
   .private > div { min-height: 0; padding-top: 0.2rem; padding-bottom: calc(0.2rem + env(safe-area-inset-bottom)); }
   .coffee-btn { min-height: 1.75rem; }
-  .deck-bar { padding-block: 0.35rem; }
-  /* Download shares the row of the Play button. */
-  .export { grid-area: 3 / 2 / auto / -1; margin: 0; }
-  .transport:has(.export:not([hidden])) :is(.now-time, .deck-btn), #download-size { display: none; }
   .promise { display: flex; justify-content: space-between; }
   .promise dd { display: none; }
   .dropzone p { display: none; }
