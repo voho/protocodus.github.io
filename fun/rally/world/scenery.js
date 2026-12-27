@@ -739,7 +739,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
       for (const cell of casters) cell.node.visible = cell.colourVisible;
       shadowing = false;
     },
-    update(camera, detail = 0, sight = 1, baking = false) {
+    update(camera, detail = 0, sight = 1, baking = false, time = performance.now() * .001) {
       const ranges = sightRanges(sight);
       ctx.eye.copy(camera.position).setW(ranges.branches);
       ctx.rowEye.copy(ctx.eye).setW(ranges.rowModels);
@@ -748,9 +748,9 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
       ctx.grassRange.value.set(ranges.tufts, ranges.grass);
       ctx.groundRange.value.fromArray(ranges.ground);
       if (ctx.surfaceReliefRange) ctx.surfaceReliefRange.value = ranges.relief;
-      ctx.windTime.value = performance.now() * 0.001;
-      weather.clouds.value.y = ctx.windTime.value;
-      for (const update of ctx.animations) update(ctx.windTime.value, camera, skyName);
+      ctx.windTime.value = time;
+      weather.clouds.value.y = time;
+      for (const update of ctx.animations) update(time, camera, skyName);
       const x = camera.position.x,
         z = camera.position.z;
       crowd.update(camera, detail);

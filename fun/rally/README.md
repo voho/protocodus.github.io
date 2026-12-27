@@ -150,7 +150,7 @@ On open stretches listed as `birdSpots` in `sites.js`, rooks (`birds.js`) leave 
 
 Medals add up to points, three for gold and one for bronze, which unlock liveries in the garage. `garage.js` lists the liveries, and `showroom.js` draws the turntable in the light of a photo studio (`studioLight` in `cars/mesh.js`).
 
-The replay (`replay.js`) feeds the recorded pedals back into the physics, so it repeats the run exactly. Its director places roadside cameras where the ground and the trunks leave the car in view, and cuts to moving shots in between. The film slows down while the car is in the air. *Take a picture* stops it and hands the camera to the player, who can go around the car, blur the background and save the frame.
+The replay (`replay.js`) feeds the recorded pedals back into the physics, so it repeats the run exactly. Its director places roadside cameras where the ground and the trunks leave the car in view, and cuts to moving shots in between. The film slows down while the car is in the air. *Take a picture* stops it and hands the camera to the player, who can go around the car, blur the background and save the frame. The wind, water, animals and wipers share the scene clock. It stops while the photographer moves. Each change of viewpoint starts a fresh set of samples so the previous framing leaves no trail.
 
 `run.js` grades each corner from 1 to 6 by its tightest radius, and notes whether it tightens, opens or runs long. The co-driver has a recording of every note that `run.js` can write, so a new road needs no new ones. After a change to the wording, rebuild them with `node scripts/rally/list-calls.mjs | python3 scripts/rally/build-codriver.py <kokoro.onnx> <af_heart.bin>`. The checks fail if a note has no recording.
 

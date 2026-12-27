@@ -196,7 +196,8 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     renderedPixels = 0,
     sceneWidth = 0,
     sceneHeight = 0,
-    still = 0;
+    still = 0,
+    sceneTime = performance.now() / 1000;
   // Each step down gives up the least visible quality first: resolution on
   // dense displays, then vegetation and shadow detail, then post-processing.
   // `scale` is the size of the picture and `drawn` that of the scene behind it.
@@ -451,7 +452,6 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       const drawn = post ? ladder[level].drawn / ladder[level].scale : 1;
       sceneWidth = Math.max(1, Math.round(renderedPixels * drawn));
       sceneHeight = Math.max(1, Math.round(renderedHeight * drawn));
-      still = 0;
       const cropped = renderedPixels < canvas.width || renderedHeight < canvas.height;
       renderer.setViewport(0, 0, renderedPixels / bufferScale, renderedHeight / bufferScale);
       renderer.setScissor(0, 0, renderedPixels / bufferScale, renderedHeight / bufferScale);
@@ -470,7 +470,10 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
         visualBrakeHeat *= Math.exp(-dt * 0.45);
       }
     }
-    const now = performance.now() / 1000, seated = mode === 1 && !shot;
+    // All the samples of one photo must see the same waves, leaves and
+    // wipers. Resume from that instant even after a long pause.
+    sceneTime += dt;
+    const seated = mode === 1 && !shot;
     const sky = world.lightAt(s.x, s.z);
     model.group.position.set(s.x, s.supportY ?? s.y, s.z);
     // Keep the root group yaw-only so terrain facet slopes never jitter the rigid body;
@@ -497,7 +500,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       distance: s.distance,
       lampPod: condition.lamps[2] > 0,
       headlights: condition.beam > 0,
-      wiping: condition.rain || condition.snow ? now : null,
+      wiping: condition.rain || condition.snow ? sceneTime : null,
       inside: seated ? s : null,
     });
     model.group.updateMatrixWorld();
@@ -556,6 +559,10 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       eye.copy(shot.eye);
       target.copy(shot.target);
     }
+    // Photo mode updates one shot in place while the simulation is stopped.
+    // Detect a new framing before overwriting the previous camera pose.
+    const reframed = dt === 0 && shot && (!camera.position.equals(eye) || !look.equals(target) ||
+      Math.abs(camera.fov - shot.fov) > .02);
     if (snapped || mode !== 0 || shot) {
       camera.position.copy(eye);
       look.copy(target);
@@ -578,7 +585,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     // Across a camera cut the previous frame says nothing about motion.
     const cut = snapped || dt <= 0;
     // While nothing moves, count the frames that make up the picture.
-    still = snapped ? 0 : dt > 0 ? -1 : Math.max(0, still) + 1;
+    still = snapped || reframed || resized || qualityChanged ? 0 : dt > 0 ? -1 : Math.max(0, still) + 1;
     snapped = false;
     camera.updateMatrixWorld();
     // Aim the lamps with the sprung chassis. Both the lens height and the
@@ -592,7 +599,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     world.updateCarWake?.(s);
     world.updateKnocked(s, dt);
     if (dt > 0) sight = approachSight(sight, targetSight(), dt);
-    world.update(camera, activeDetail, sight);
+    world.update(camera, activeDetail, sight, false, sceneTime);
     if (ghost) {
       if (ghostPose) ghost.place(ghostPose, s);
       else ghost.group.visible = false;
@@ -665,7 +672,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
         // verges too much to read the road.
         shutter: cut ? 0 : 0.25,
         carView: carView.set(s.x, (s.supportY ?? s.y) + 0.7, s.z, 1).applyMatrix4(camera.matrixWorldInverse).setW(2.4),
-        time: now,
+        time: sceneTime,
         // Drops gather on the windscreen, or on the lens of a camera outside it.
         rain: mode && !shot ? condition.rain : 0,
         screen: seated ? model.screen : null,
@@ -834,7 +841,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
         const inside = mode === 1;
         // The blades turn fastest halfway across the glass.
         const wiper = inside && (condition.rain || condition.snow)
-          ? Math.abs(Math.sin((2 * Math.PI * performance.now()) / 1000 / model.screen.period)) : 0;
+          ? Math.abs(Math.sin((2 * Math.PI * sceneTime) / model.screen.period)) : 0;
         return { crowd, crowdSide, rain: condition.rain, night: condition.id === 'night', inside, wiper };
       }
       const x = s.x - camera.position.x, z = s.z - camera.position.z, far = Math.hypot(x, z);
