@@ -1,4 +1,4 @@
-// Prepares the speech recognition model for the transcript in /product/podcare/.
+// Prepares the fast English recognizer for /product/podcare/.
 // Usage: node scripts/podcare-transcript-model.mjs <unpacked release folder>
 // The release is named in product/podcare/vendor/THIRD_PARTY_NOTICES.md. Cloudflare serves files of
 // at most 25 MiB, so the model is gzipped and split; dsp/transcribe-worker.js joins it again.

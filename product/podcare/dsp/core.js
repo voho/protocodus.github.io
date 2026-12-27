@@ -33,6 +33,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   lossyBitrate: 192000,
   nocut: false,
   strength: 0.8,
+  protectClear: true,
   declip: true,
   hpfHz: 80,
   dropouts: true,
@@ -42,6 +43,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   alignWindowS: 300,
   alignMinConfidence: 12,
   denoise: true,
+  restoreDetail: true,
   denoiseEngine: 'neural', // 'neural' (DFN3) | 'studio' (DFN3 + DPDFNet8) | 'spectral' (MMSE-LSA)
   dereverb: true,
   dereverbChunkS: 15,
@@ -73,6 +75,7 @@ export const DEFAULT_CONFIG = Object.freeze({
 
 const BOOLEAN_KEYS = [
   'nocut',
+  'protectClear',
   'declip',
   'dropouts',
   'dethump',
@@ -81,6 +84,7 @@ const BOOLEAN_KEYS = [
   'denoise',
   'dereverb',
   'tonebalance',
+  'restoreDetail',
   'declick',
   'deess',
   'resonance',
@@ -243,12 +247,27 @@ function getOverride(cfg, stageId, param) {
   return Number.isFinite(val) ? Number(val) : undefined;
 }
 
-function stageStrength(cfg, stageId) {
+export function stageStrength(cfg, stageId) {
+  // The global bypass also wins over a saved per-stage strength.
+  if (cfg?.strength === 0) return 0;
   const o = getOverride(cfg, stageId, 'strength');
   if (o !== undefined) return clamp(o, 0, 1);
-  if (Number.isFinite(cfg?.s)) return clamp(cfg.s, 0, 1);
   if (Number.isFinite(cfg?.strength)) return clamp(cfg.strength, 0, 1);
+  if (Number.isFinite(cfg?.s)) return clamp(cfg.s, 0, 1);
   return DEFAULT_CONFIG.strength;
+}
+
+// A detector threshold alone gives full-scale repairs at 1%. Fade the
+// correction itself in too, keeping the full repair at Balanced and above.
+export function repairMix(cfg, stageId) {
+  const t = Math.min(1, stageStrength(cfg, stageId) / DEFAULT_CONFIG.strength);
+  return t * (2 - t);
+}
+
+// Slightly more range in the middle of the dial. Keep both endpoints
+// and a positive slope all the way up, including Strong to 100%.
+export function correctionAmount(s) {
+  return s + 0.5 * s * (1 - s);
 }
 
 export function dehumMaxHarmonics(cfg) {
@@ -275,11 +294,24 @@ export function repairDeclipThreshold(cfg) {
   return lerp(14.0, 6.0, stageStrength(cfg, 'repair'));
 }
 
-export function dfAttenLimDb(cfg) {
+// The spectral estimator starts to warble beyond 14 dB. The neural
+// mixer limits attenuation to 16–32 dB depending on speech confidence.
+export const DENOISE_CLASSIC_MAX_DB = 14;
+export const DENOISE_NEURAL_MAX_DB = 32;
+
+export function denoiseCeilingDb(engine) {
+  return engine === 'spectral' ? DENOISE_CLASSIC_MAX_DB : DENOISE_NEURAL_MAX_DB;
+}
+
+export function dfAttenLimDb(cfg, engine = cfg?.denoiseEngine, echo = false) {
+  const s = stageStrength(cfg, 'denoise');
+  if (!s) return 0;
+  const max = denoiseCeilingDb(engine);
   const o = getOverride(cfg, 'denoise', 'attenLimDb');
-  if (o !== undefined) return Math.max(0, o);
-  // Deeper than this the gaps turn dead silent and the voice loses more than the noise does.
-  return lerp(0.0, 38.0, stageStrength(cfg, 'denoise'));
+  if (o !== undefined) return clamp(o, 0, max);
+  // Give the middle of the dial enough reach for traffic and fans.
+  // Leave room for the separate echo pass when both would remove tails.
+  return max * (echo ? s : correctionAmount(s));
 }
 
 export function eqCorrection(cfg) {
@@ -406,22 +438,32 @@ export function effTargetPause(cfg) {
   return derived;
 }
 
+// With automatic timing, ease into cuts up to Gentle. Preserve explicit
+// requests for a particular pause length or amount of end padding.
+export function pauseAmounts(cfg) {
+  const amount = Math.min(1, stageStrength(cfg, 'tighten') / 0.45);
+  const fixed = getOverride(cfg, 'tighten', 'targetPauseS') !== undefined || Number.isFinite(cfg.targetPauseS);
+  return { gap: fixed ? 1 : amount, outer: cfg.leadTrailS === DEFAULT_CONFIG.leadTrailS ? amount : 1 };
+}
+
 export function levelerRangeDb(cfg) {
   const o = getOverride(cfg, 'leveler', 'rangeDb');
   if (o !== undefined) return Math.max(0, o);
-  return lerp(0.0, 8.0, stageStrength(cfg, 'leveler'));
+  return 8 * correctionAmount(stageStrength(cfg, 'leveler'));
 }
 
 export function compRatio(cfg) {
   const o = getOverride(cfg, 'master', 'compRatio');
   if (o !== undefined) return Math.max(1.0, o);
-  return lerp(1.0, 3.5, stageStrength(cfg, 'master') ** 3);
+  // The leveler has already addressed large differences between turns.
+  // Heavy compression here brings room noise back up during normalization.
+  return lerp(1.0, 2.4, stageStrength(cfg, 'master') ** 3);
 }
 
 export function compThreshold(cfg) {
   const o = getOverride(cfg, 'master', 'compThreshold');
   if (o !== undefined) return clamp(o, 1e-4, 1.0);
-  return lerp(0.30, 0.10, stageStrength(cfg, 'master') ** 2);
+  return lerp(0.30, 0.18, stageStrength(cfg, 'master') ** 2);
 }
 
 // ---------------------------------------------------------------------------
@@ -851,6 +893,66 @@ function fftInPlace(re, im, n, inverse, plan) {
 export function transformComplex(re, im, inverse = false) {
   if (re.length !== im.length) throw new RangeError('FFT buffer size mismatch');
   fftInPlace(re, im, re.length, inverse, getFftPlan(re.length));
+}
+
+/** Reusable Bluestein transform for even lengths that are not powers of two.
+ * Padding the window instead would shift the neural model's frequency bins. */
+export function realTransform(N) {
+  const HOP = N / 2;
+  const size = 2 ** Math.ceil(Math.log2(2 * N - 1));
+  const cos = new Float64Array(N);
+  const sin = new Float64Array(N);
+  const cr = new Float64Array(size);
+  const ci = new Float64Array(size);
+  const re = new Float64Array(size);
+  const im = new Float64Array(size);
+  for (let k = 0; k < N; k++) {
+    const angle = Math.PI * k * k / N;
+    cos[k] = cr[k] = Math.cos(angle);
+    sin[k] = ci[k] = Math.sin(angle);
+    if (k) {
+      cr[size - k] = cos[k];
+      ci[size - k] = sin[k];
+    }
+  }
+  transformComplex(cr, ci);
+
+  function convolve() {
+    re.fill(0, N);
+    im.fill(0, N);
+    transformComplex(re, im);
+    for (let k = 0; k < size; k++) {
+      const r = re[k], i = im[k];
+      re[k] = r * cr[k] - i * ci[k];
+      im[k] = r * ci[k] + i * cr[k];
+    }
+    transformComplex(re, im, true);
+  }
+  return {
+    forward(frame, spec) {
+      for (let k = 0; k < N; k++) {
+        re[k] = frame[k] * cos[k];
+        im[k] = -frame[k] * sin[k];
+      }
+      convolve();
+      for (let k = 0; k <= HOP; k++) {
+        spec[2 * k] = re[k] * cos[k] + im[k] * sin[k];
+        spec[2 * k + 1] = im[k] * cos[k] - re[k] * sin[k];
+      }
+      spec[1] = spec[N + 1] = 0;
+    },
+    inverse(spec, frame) {
+      for (let k = 0; k < N; k++) {
+        const bin = k <= HOP ? k : N - k;
+        const r = spec[2 * bin];
+        const i = k === 0 || k === HOP ? 0 : (k > HOP ? 1 : -1) * spec[2 * bin + 1];
+        re[k] = r * cos[k] + i * sin[k];
+        im[k] = i * cos[k] - r * sin[k];
+      }
+      convolve();
+      for (let k = 0; k < N; k++) frame[k] = (re[k] * cos[k] + im[k] * sin[k]) / N;
+    },
+  };
 }
 
 export function rfft(real, nfft = real.length) {
@@ -1459,9 +1561,9 @@ function readFourCC(view, offset) {
   );
 }
 
-/** Measure polarity across the whole recording, including when a WAV is read
+/** Measure polarity across the whole recording, including when a file is read
  * a block at a time. Never switch polarity in the middle of a conversation. */
-function monoMix(channels, frames) {
+export function monoMix(channels, frames) {
   const samples = new Float32Array(frames);
   let l = 0, r = 0, ll = 0, rr = 0, lr = 0;
   function add(read, offset, count, invert) {
@@ -1485,14 +1587,14 @@ function monoMix(channels, frames) {
       }
     }
   }
-  function finish() {
+  function finish(count = frames) {
     if (channels !== 2) return { samples, note: '' };
     if ((ll === 0) !== (rr === 0)) {
-      for (let i = 0; i < frames; i++) samples[i] *= 2;
+      for (let i = 0; i < count; i++) samples[i] *= 2;
       return { samples, note: ll === 0 ? 'Right mic only' : 'Left mic only' };
     }
-    const scale = Math.sqrt(Math.max(0, ll - l * l / frames) * Math.max(0, rr - r * r / frames));
-    const inverted = scale > 1e-12 && (lr - l * r / frames) < -0.6 * scale;
+    const scale = Math.sqrt(Math.max(0, ll - l * l / count) * Math.max(0, rr - r * r / count));
+    const inverted = scale > 1e-12 && (lr - l * r / count) < -0.6 * scale;
     return { samples, note: inverted ? 'Polarity corrected' : '', inverted };
   }
   return { add, finish };

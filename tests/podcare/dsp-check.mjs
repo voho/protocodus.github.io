@@ -10,8 +10,12 @@ import * as polish from '../../product/podcare/dsp/stages-polish.js';
 import * as masterCodec from '../../product/podcare/dsp/master-codec.js';
 import * as pipeline from '../../product/podcare/dsp/pipeline.js';
 import { StudioPlayer } from '../../product/podcare/player.js';
+import { FACTORY_PRESETS } from '../../product/podcare/presets.js';
 import { fourier960 } from '../../product/podcare/dsp/dpdfnet.js';
 import { mixEstimates } from '../../product/podcare/dsp/denoise-mix.js';
+import { inspectRecording } from '../../product/podcare/dsp/recording.js';
+import { codecEdge, restoreDetail } from '../../product/podcare/dsp/voice-detail.js';
+import { mp3Info, readMp3 } from '../../product/podcare/dsp/mp3-input.js';
 import { encodeFormat, loadMp3Decoder } from '../../product/podcare/dsp/delivery.js';
 
 const SR = 48000;
@@ -468,7 +472,7 @@ check('core: DEFAULT_STAGE_ORDER and normalizeConfig', () => {
   assert.equal(cd.truePeakDb, -1.5);
 });
 
-check('core: strength helpers match config.py exactly', () => {
+check('core: strength helpers span the useful range of each processor', () => {
   const c0 = core.normalizeConfig({ strength: 0 });
   const c8 = core.normalizeConfig({ strength: 0.8 });
   const c1 = core.normalizeConfig({ strength: 1 });
@@ -496,8 +500,18 @@ check('core: strength helpers match config.py exactly', () => {
   approx(core.repairDeclipThreshold(c1), 6, 1e-9);
 
   approx(core.dfAttenLimDb(c0), 0, 1e-9);
-  approx(core.dfAttenLimDb(c8), 30.4, 1e-9);
-  approx(core.dfAttenLimDb(c1), 38, 1e-9);
+  approx(core.dfAttenLimDb(c8), 28.16, 1e-9);
+  approx(core.dfAttenLimDb(c8, 'neural', true), 25.6, 1e-9);
+  approx(core.dfAttenLimDb(c1), 32, 1e-9);
+  approx(core.dfAttenLimDb(c8, 'spectral'), 12.32, 1e-9);
+  approx(core.dfAttenLimDb(c1, 'spectral'), 14, 1e-9);
+  const manual = { ...c8, stageOverrides: { denoise: { attenLimDb: 20 } } };
+  approx(core.dfAttenLimDb(manual, 'spectral'), 14, EPS);
+  approx(core.dfAttenLimDb(manual, 'neural'), 20, EPS);
+  approx(core.dfAttenLimDb({ ...c8, strength: 0.1 }), 4.64, EPS);
+  assert.equal(core.repairMix({ ...c0, stageOverrides: { repair: { strength: 1 } } }, 'repair'), 0);
+  assert.ok(core.repairMix({ strength: 0.01 }, 'repair') < 0.03);
+  assert.equal(core.repairMix(c8, 'repair'), 1);
 
   approx(core.eqCorrection(c0), 0, 1e-9);
   approx(core.eqCorrection(c8), 0.8, 1e-9);
@@ -558,9 +572,9 @@ check('core: strength helpers match config.py exactly', () => {
   approx(core.levelerRangeDb(c0), 0, 1e-9);
   approx(core.levelerRangeDb(c1), 8, 1e-9);
   approx(core.compRatio(c0), 1.0, 1e-9);
-  approx(core.compRatio(c1), 3.5, 1e-9);
+  approx(core.compRatio(c1), 2.4, 1e-9);
   approx(core.compThreshold(c0), 0.30, 1e-9);
-  approx(core.compThreshold(c1), 0.10, 1e-9);
+  approx(core.compThreshold(c1), 0.18, 1e-9);
 
   // stageOverrides precedence
   const cOv = core.normalizeConfig({ strength: 0.8, stageOverrides: { breath: { depthDb: 4.5 } } });
@@ -808,6 +822,32 @@ check('restore: off-grid voiced holes keep phase while soft stop closures remain
     for (let i = start; i < end; i++) broken[i] = gauss(rng) * 0.0002;
     assert.equal(restore.restoreDropoutsTrack({ name: 'closure', audio: broken }, {}).audio, broken);
   }
+});
+
+check('strength: continuous reduction, fades at 1%, hard bypass even with saved overrides', () => {
+  for (const denoiseEngine of ['spectral', 'neural', 'studio']) {
+    let last = -1;
+    for (let pct = 0; pct <= 100; pct++) {
+      const value = core.dfAttenLimDb({ denoiseEngine, strength: pct / 100 });
+      assert.ok(value > last && value <= core.denoiseCeilingDb(denoiseEngine));
+      last = value;
+    }
+  }
+  const stageOverrides = { denoise: { attenLimDb: 20, strength: 1 }, tighten: { targetPauseS: 0.3 } };
+  assert.equal(core.dfAttenLimDb({ strength: 0, stageOverrides }), 0);
+  assert.equal(core.dfAttenLimDb({ strength: 1, stageOverrides: { denoise: { strength: 0, attenLimDb: 14 } } }), 0);
+  for (const stage of pipeline.STAGE_CATALOG) {
+    if (['mixdown', 'master', 'align'].includes(stage.id)) continue;
+    assert.equal(stage.isEnabled(core.normalizeConfig({ stageOverrides: { [stage.id]: { strength: 0 } } })), false, stage.id);
+  }
+  const audio = sine(SR, 40, 0.2);
+  const repair = strength => restore.repairTrack({ audio }, { declip: false, strength }).audio;
+  assert.ok(rms(repair(0.01)) > 0.97 * rms(audio));
+  assert.ok(rms(repair(0.45)) < 0.3 * rms(audio));
+  assert.ok(rms(repair(0.8), SR / 8, 7 * SR / 8) < 0.03 * rms(audio));
+  const pause = core.pauseAmounts(core.normalizeConfig({ strength: 0.01 }));
+  assert.ok(pause.gap < 0.03 && pause.outer < 0.03);
+  assert.equal(core.pauseAmounts(core.normalizeConfig({ strength: 0.01, stageOverrides })).gap, 1);
 });
 
 check('restore: high-pass preserves phase, calibrated cutoff and smooth boundaries', () => {
@@ -1575,6 +1615,31 @@ check('polish: gate keeps a quiet reply and still reduces the noise on either si
   assert.ok(change(2, 2.6) < -5 && change(4.4, 4.9) < -5, 'the gate still works between voices');
 });
 
+check('studio: guide the gate between phrases without ducking quiet speech, opening music or breaks', () => {
+  const rng = makeRng(731);
+  const audio = Float32Array.from({ length: 10 * SR }, () => 0.00005 * gauss(rng));
+  const speech = new Float32Array(1000);
+  for (const second of [1, 3, 8]) {
+    audio.set(voicedHarmonic(SR / 2, 150, 0.1), second * SR);
+    speech.fill(0.95, second * 100, second * 100 + 50);
+  }
+  // Same level in the intro, short pause, quiet reply, music break and outro.
+  for (const second of [0, 1.5, 2.5, 5, 9]) {
+    const at = second * SR;
+    for (let i = at; i < at + SR / 2; i++) audio[i] = 0.005 * gauss(rng);
+  }
+  speech.fill(0.4, 250, 300);
+  const cfg = core.normalizeConfig({ denoiseEngine: 'studio' });
+  const { audio: out, metrics } = polish.gateTrack({ name: 'talk', audio }, cfg, { speech });
+  const change = t => {
+    const start = Math.round(t * SR), end = start + SR / 10;
+    return dbAmp(rms(out, start, end), rms(audio, start, end));
+  };
+  assert.ok(metrics.guidedGaps >= 1);
+  assert.ok(change(1.8) < -3 && change(1.8) >= -8.01);
+  for (const t of [0.2, 1.2, 2.7, 5.2, 9.2]) assert.ok(Math.abs(change(t)) < 0.1, 'unwanted gate at ' + t);
+});
+
 check('polish: breath ducks isolated inhale without ducking voiced speech or sibilance', () => {
   const cfg = core.normalizeConfig({ strength: 1.0 });
   const rng = makeRng(33);
@@ -1926,6 +1991,35 @@ check('master: EBU R128 loudness meter and masterTrack target accuracy', () => {
   assert.ok(qc.truePeakDb <= -1.5 + 0.05, `true peak ${qc.truePeakDb.toFixed(2)} dBTP exceeds -1.5`);
 });
 
+check('master: keep a clean, compliant master intact while enforcing both delivery limits', () => {
+  const cfg = core.normalizeConfig({ lufs: -16 });
+  const ceiling = cfg.truePeakDb - cfg.tpLimiterMarginDb;
+  const prepare = (offset, click = false) => {
+    const source = sine(SR * 2, 1000, 0.16);
+    if (click) source[SR] = 0.95;
+    const level = masterCodec.measureLoudness(source, SR).lufsDualMono;
+    const scale = core.dbToLin(cfg.lufs + offset - level);
+    return source.map(v => v * scale);
+  };
+  const master = audio => masterCodec.masterTrack({ audio, clear: true }, cfg);
+  for (const offset of [-0.04, 0.04]) {
+    const audio = prepare(offset);
+    const result = master(audio);
+    assert.equal(result.metrics.gainDb, 0);
+    const delivery = masterCodec.finalizeDelivery(result.audio, SR, cfg);
+    assert.ok(delivery.audio.every((v, i) => v === audio[i]));
+  }
+  const low = master(prepare(-0.2));
+  approx(low.metrics.gainDb, 0.2, 0.005, 'outside the tolerance, apply the requested gain');
+  const ready = prepare(0.03);
+  const joined = masterCodec.masterTrack({ audio: ready, clear: true }, cfg, { intro: sine(SR, 440) });
+  assert.ok(joined.metrics.joined && joined.audio.length > ready.length);
+  const hot = prepare(-0.02, true);
+  const before = masterCodec.measureLoudness(hot, SR);
+  assert.ok(Math.abs(before.lufsDualMono - cfg.lufs) < 0.05 && before.truePeakDb > ceiling);
+  assert.ok(masterCodec.measureLoudness(master(hot).audio, SR).truePeakDb <= ceiling);
+});
+
 check('master: the true-peak ceiling holds between samples at high frequencies', () => {
   for (const [sr, hz, phase] of [[48000, 18000, 1 / 8], [48000, 20000, 1 / 12], [44100, 16537.5, 1 / 8]]) {
     const x = Float32Array.from({ length: sr / 4 }, (_, i) =>
@@ -2173,6 +2267,14 @@ await checkAsync('delivery: gapless MP3 priming, exact length, decoded QC, peak 
     decoder.free();
     const wave = decoded.channelData[0];
     assert.equal(wave.length, x.length);
+    // Import the tagged download itself. Native decoders may return a
+    // complete extra frame on WebKit, enough to shift dialogue on video.
+    const info = mp3Info(bytes);
+    assert.equal(info.sr, sr);
+    assert.equal(info.channels, 1);
+    assert.equal(info.kbps, rate);
+    const imported = await readMp3(info);
+    assert.deepEqual(imported.audio, wave, 'streamed import keeps the same sample grid as delivery QC');
     assert.equal(effectiveSr, sr);
     assert.equal(wave.indexOf(Math.max(...wave.subarray(sr / 2 - 30, sr / 2 + 30))), Math.floor(sr / 2));
     const measured = masterCodec.verifyDelivery(wave, sr, cfg);
@@ -2210,6 +2312,150 @@ await checkAsync('codec: encodeMp3 320 kbps & 160 kbps CBR (44.1k, 48k, 24k prom
   assert.equal(mp3_24_320[1] & 0x18, 0x18, 'promoted 24kHz->44.1kHz must be MPEG-1');
   assert.equal((mp3_24_320[2] >> 4) & 0x0f, 0x0e, 'promoted 320 kbps bitrate index must be 0xE');
   console.log(`      MP3 sizes (2s @44.1k): 320k=${mp3_320.length} B, 160k=${mp3_160.length} B (ratio ${ratio.toFixed(2)}x)`);
+});
+
+check('MP3: read the actual average Layer III bitrate, including VBR, tags and padding', () => {
+  // MPEG-1, 48 kHz, initial 128k index and a pair of 48k and 32k frames.
+  const frame = (size, flags, version = 0xfb) => {
+    const data = Buffer.alloc(size);
+    data.set([0xff, version, flags, 0xc0]);
+    return data;
+  };
+  const stream = Buffer.concat([frame(384, 0x94), frame(145, 0x36), frame(96, 0x14)]);
+  assert.equal(mp3Info(stream).kbps, (128 + 48 + 32) / 3, 'include untagged first frames');
+  stream.write('Xing', 21);
+  assert.equal(mp3Info(stream).kbps, 40);
+  assert.equal(mp3Info(stream).channels, 1);
+  const stereo = Buffer.from(stream);
+  for (const i of [0, 384, 529]) stereo[i + 3] = 0x40;
+  stereo.write('Info', 36);
+  assert.equal(mp3Info(stereo).channels, 2);
+  assert.equal(mp3Info(stereo).kbps, 40);
+  assert.equal(mp3Info(stream).capacity, 3 * 1152);
+  const tag = Buffer.alloc(10 + 256 + 10);
+  tag.set([73, 68, 51, 4, 0, 16, 0, 0, 2, 0]);
+  assert.equal(mp3Info(Buffer.concat([tag, stream])).kbps, 40);
+  const footer = Buffer.alloc(128);
+  footer.write('TAG');
+  assert.deepEqual(mp3Info(Buffer.concat([tag, stream, footer])).bytes, stream);
+  assert.equal(mp3Info(Buffer.concat([stream, Buffer.alloc(18), stream])), null, 'never import just a prefix');
+  assert.equal(mp3Info(Buffer.concat([stream, stream])), null, 'leave concatenated streams to the platform');
+  const legacy = frame(72, 0x34, 0xf3); // MPEG-2, 24 kHz, 24 kbps
+  assert.equal(mp3Info(Buffer.concat([legacy, legacy, legacy])).kbps, 24);
+  assert.equal(mp3Info(Buffer.concat([legacy, legacy, legacy])).capacity, 3 * 576);
+  for (const bad of [tag, stream.subarray(0, -1), frame(1024, 0x94), frame(1024, 0x94, 0xf1), Buffer.from('RIFF')]) {
+    assert.equal(mp3Info(bad), null);
+  }
+});
+
+check('MP3: require a real bandwidth edge, extend only noisy consonants and preserve the original', () => {
+  const rng = makeRng(979);
+  const noise = Float32Array.from({ length: SR }, () => 0.05 * gauss(rng));
+  const hiss = core.sosfiltfilt(core.butterworthSos(12, 7500, 'lowpass', SR), noise);
+  const original = hiss.slice();
+  const edge = codecEdge(hiss, SR);
+  assert.ok(edge > 135 && edge < 200, 'missing treble cutoff');
+  assert.equal(codecEdge(noise, SR), 0, 'full-band input');
+  assert.equal(codecEdge(sine(SR, 6580), SR), 0, 'isolated high note');
+  assert.equal(codecEdge(hiss, 16000), 0, 'different frequency grid');
+  const opts = { sr: SR, edge, strength: 0.8 };
+  for (const option of [{ strength: 0 }, { edge: 0 }, { echo: true }]) {
+    assert.equal(restoreDetail(hiss, hiss, { ...opts, ...option }).audio, hiss);
+  }
+  const out = restoreDetail(hiss, hiss, opts);
+  assert.ok(out.extendedFrames > 0 && out.restoredFrames === 0);
+  assert.ok(allFinite(out.audio) && out.audio.length === hiss.length);
+  assert.ok(rms(out.audio) < rms(hiss) * 1.06);
+  assert.equal(restoreDetail(hiss, hiss.slice(), opts).extendedFrames, 0, 'no transposition after denoising');
+  assert.deepEqual(hiss, original);
+});
+
+check('denoise: repair over-suppressed consonants locally, keep gaps quiet and allow cancellation', () => {
+  const rng = makeRng(414);
+  const dry = new Float32Array(SR * 2);
+  for (let i = SR * 0.9; i < SR * 1.1; i++) dry[i] = 0.1 * gauss(rng);
+  const wet = dry.map(v => v * 0.43);
+  const options = { sr: SR, edge: 0, strength: 0.8 };
+  const progress = [];
+  const result = restoreDetail(dry, wet.slice(), { ...options, onProgress: p => progress.push(p) });
+  assert.ok(result.restoredFrames > 0 && result.extendedFrames === 0);
+  assert.ok(rms(result.audio) > rms(wet) && rms(result.audio) < rms(dry));
+  assert.equal(rms(result.audio, 0, SR / 2), 0);
+  assert.equal(rms(result.audio, 1.5 * SR), 0);
+  assert.deepEqual(progress, [...progress].sort((a, b) => a - b));
+  assert.throws(() => restoreDetail(dry, wet, { ...options, checkAbort() { throw new Error('stop'); } }), /stop/);
+});
+
+function clearVoice(f0 = 135) {
+  const speech = voicedHarmonic(SR * 3, f0, 0.095);
+  const rng = makeRng(375);
+  return speech.map((v, i) => v * Math.sin(2 * Math.PI * i / SR) ** 4 + gauss(rng) * 0.00004);
+}
+
+await checkAsync('pipeline: protect a clear recording, honor manual controls and still repair damage', async () => {
+  const clean = clearVoice();
+  const original = clean.slice();
+  const run = (audio, config) => pipeline.runPipeline({
+    tracks: [{ name: 'voice', audio }], config: { master: false, nocut: true, denoiseEngine: 'spectral', ...config },
+  });
+  const denoise = result => result.stageLogs.find(s => s.stageId === 'denoise').metrics.voice;
+  assert.ok(inspectRecording(clean, SR).clear);
+  for (const f0 of [65, 75, 96]) assert.ok(inspectRecording(clearVoice(f0), SR).clear, 'low voice ' + f0);
+  const dry = await run(clean, { strength: 1 });
+  assert.ok(denoise(dry).protected);
+  assert.deepEqual(dry.outputAudio, original);
+  assert.deepEqual(clean, original);
+  const deep = clearVoice(75);
+  const strong = await run(deep, FACTORY_PRESETS.find(p => p.id === 'strong').config);
+  assert.deepEqual(strong.outputAudio, deep, 'even Strong must respect protected bass voices');
+  const custom = await run(deep, { hpfHz: 110 });
+  assert.ok(rms(custom.outputAudio) < 0.85 * rms(deep), 'an explicit cutoff must take effect');
+  // An isolated disturbance must not switch on voice processing for
+  // everyone before or after it.
+  const knock = clean.slice();
+  for (let i = 0; i < SR / 2; i++) {
+    knock[SR + i] += 0.08 * Math.sin(2 * Math.PI * 33 * i / SR) * Math.sin(2 * Math.PI * i / SR) ** 2;
+  }
+  const local = await run(knock, {});
+  assert.ok(denoise(local).protected);
+  assert.deepEqual(local.outputAudio.subarray(0, SR / 2), original.subarray(0, SR / 2));
+  assert.deepEqual(local.outputAudio.subarray(2 * SR), original.subarray(2 * SR));
+  assert.ok(rms(local.outputAudio.map((v, i) => v - clean[i])) < 0.003);
+  const adjusted = await run(clean, { stageOverrides: { denoise: { attenLimDb: 6 } } });
+  assert.equal(denoise(adjusted).attenDb, 6);
+  assert.ok(!denoise(await run(clean, { protectClear: false })).protected);
+  const click = original.slice();
+  click[SR / 4] = 0.94;
+  const fixed = await run(click);
+  assert.ok(Math.abs(fixed.outputAudio[SR / 4] - original[SR / 4]) < 0.1);
+  const master = masterCodec.masterTrack({ audio: clean, clear: true }, core.normalizeConfig({}));
+  assert.doesNotMatch(master.log, /exciter|comp \d/);
+  const tuned = masterCodec.masterTrack({ audio: clean, clear: true },
+    core.normalizeConfig({ stageOverrides: { master: { compRatio: 2 } } }));
+  assert.match(tuned.log, /comp 2/);
+  assert.doesNotMatch(tuned.log, /exciter/);
+});
+
+check('pipeline: a later change of room, rumble or a noisy mic must not get a clean pass', () => {
+  const voice = clearVoice();
+  const rumble = sine(voice.length, 41, 0.07);
+  assert.ok(inspectRecording(voice.map((v, i) => v + rumble[i]), SR).rumble);
+  const rng = makeRng(790);
+  const noise = voice.map(() => gauss(rng) * 0.009);
+  const show = new Float32Array(voice.length * 3);
+  show.set(voice);
+  show.set(voice, voice.length);
+  show.set(voice.map((v, i) => v + noise[i]), 2 * voice.length);
+  assert.ok(!inspectRecording(show, SR).clear);
+  const session = { tracks: [
+    { name: 'host', audio: voice }, { name: 'guest', audio: voice.map(x => x * 0.14) }, { name: 'room', audio: noise },
+  ] };
+  const gains = strength => polish.mixdownSession(session, { strength }).metrics.levelMatchDb;
+  assert.deepEqual(gains(0), [0, 0, 0]);
+  const [host, guest, room] = gains(0.8);
+  assert.equal(room, 0);
+  approx(guest - host, -core.linToDb(0.14), 0.15);
+  approx(gains(0.4)[1], guest / 2, 0.01);
 });
 
 await checkAsync('pipeline: strength=0 identity contract, nocut, custom order, overrides', async () => {
@@ -2314,6 +2560,29 @@ await checkAsync('pipeline: a cached run gives the same sound and repeats only w
   }
 });
 
+await checkAsync('pipeline: echo settings invalidate neural noise removal in the live preview', async () => {
+  const rng = makeRng(712);
+  const audio = Float32Array.from({ length: 2 * SR }, (_, i) =>
+    0.06 * gauss(rng) * Math.exp(-10 * ((i / SR) % 0.5)));
+  assert.ok(restore.estimateT60(audio, SR) > 0.35);
+  const cache = [];
+  const run = (settings, cache) => pipeline.runPipeline({
+    tracks: [{ name: 'room', audio, sr: SR }], cache,
+    config: {
+      ...Object.fromEntries(core.DEFAULT_STAGE_ORDER.map(id => [id, false])),
+      hpfHz: 0, declip: false, denoise: true, dereverb: true, protectClear: false, ...settings,
+    },
+  });
+  const attenuation = res => res.stageLogs.find(l => l.stageId === 'denoise')?.metrics?.room.attenDb;
+  const withEcho = await run({}, cache);
+  const withoutEcho = await run({ dereverb: false }, cache);
+  assert.ok(attenuation(withoutEcho) > attenuation(withEcho), 'denoising now handles the room alone');
+  assert.deepEqual(withoutEcho.outputAudio, (await run({ dereverb: false })).outputAudio);
+  await run({}, cache);
+  const zero = await run({ stageOverrides: { dereverb: { strength: 0 } } }, cache);
+  assert.deepEqual(zero.outputAudio, withoutEcho.outputAudio);
+});
+
 await checkAsync('pipeline: end-to-end 10s 2-track runs cleanly (neural & spectral)', async () => {
   const rng = makeRng(777);
   const n = SR * 10;
@@ -2363,6 +2632,11 @@ await checkAsync('pipeline: end-to-end 10s 2-track runs cleanly (neural & spectr
   assert.ok(dnLog && /DeepFilterNet3/.test(dnLog.log) && !/fallback/i.test(dnLog.log), `expected neural DFN3 log, got: ${dnLog?.log}`);
   console.log(`      E2E spectral: ${specMs.toFixed(0)} ms, QC ${resSpec.qc.lufsDualMono.toFixed(1)} LUFS / ${resSpec.qc.truePeakDb.toFixed(1)} dBTP`);
   console.log(`      E2E neural:   ${neuralMs.toFixed(0)} ms, QC ${resNeural.qc.lufsDualMono.toFixed(1)} LUFS / ${resNeural.qc.truePeakDb.toFixed(1)} dBTP`);
+});
+
+await checkAsync('transcript: packaged languages, timing, silence, multilingual words, search and SRT', async () => {
+  const { checkTranscript } = await import('./transcript-check.mjs');
+  await checkTranscript();
 });
 
 console.log(`\nSummary: ${passed} passed, ${failures.length} failed.`);

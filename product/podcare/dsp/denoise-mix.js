@@ -1,4 +1,4 @@
-import { percentile } from './core.js';
+import { DENOISE_NEURAL_MAX_DB, percentile } from './core.js';
 
 // Both 48 kHz networks return a time-aligned estimate. Decide how much
 // correction to trust over several syllables, never on a single FFT bin.
@@ -149,7 +149,10 @@ export async function mixEstimates(dry, wet, gain, atten, studio, ctx) {
     const surrounding = ratioDb(input[z] - input[a], delta[z] - delta[a]);
     const clean = ramp((agreement - 18) / 10) * ramp((surrounding - 22) / 6);
     const confidence = ramp((retained + 16) / 12) * ramp((30 - agreement) / 15);
-    const dryDb = Math.min(atten, 16 + 16 * confidence);
+    // Scale the available reduction in each passage. A fixed cap used to
+    // make higher strengths identical in the very gaps people audition.
+    const safeDb = DENOISE_NEURAL_MAX_DB * (0.5 + 0.5 * confidence);
+    const dryDb = ctx.automatic ? atten * safeDb / DENOISE_NEURAL_MAX_DB : Math.min(atten, safeDb);
     let amount = (1 - 10 ** (-dryDb / 20)) * (1 - clean);
     const left = Math.max(0, b - 3), right = Math.min(blocks, b + 4);
     const local = input[right] - input[left];

@@ -1,14 +1,43 @@
 // The transcript under the finished version: writes it, plays from a word, marks the word that is
 // spoken and searches. dsp/transcribe-worker.js does the listening.
 import { formatTime } from './player.js';
+import { LANGUAGES, downloadBytes, recognizer } from './dsp/languages.js';
 
-const PIECE_S = 14; // The model misses more words in longer pieces.
-const LOAD_MB = 100;
 const LEAD_S = 0.05;
-const NOTE = `English only · ${LOAD_MB} MB model · Runs on your device`;
 const NOTE_DONE = 'Select a word to listen. Check the text before publishing.';
+const SENTENCE = /[.?!…。！？؟۔।॥]["’”」』]?$/u;
+const NO_SPACE = /[\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}ー。，！？、]$/u;
 
 const $ = (id) => document.getElementById(`transcript-${id}`);
+
+function displayLanguage(code) {
+  try {
+    return new Intl.DisplayNames(['en'], { type: 'language' }).of(code);
+  } catch {
+    return code.toUpperCase();
+  }
+}
+
+function fillLanguages() {
+  const group = document.createElement('optgroup');
+  group.label = 'Choose a language';
+  const options = LANGUAGES.filter(code => code !== 'en').map(code => new Option(displayLanguage(code), code));
+  options.sort((a, b) => a.text.localeCompare(b.text, 'en'));
+  group.append(...options);
+  $('language').append(group);
+}
+
+// Wide CJK characters use two columns. Combining marks take no extra space.
+function columns(text) {
+  let width = 0;
+  for (const ch of text) {
+    if (/\p{M}/u.test(ch)) continue;
+    // The prolonged sound mark ー is shared by kana scripts. Count it,
+    // ideographic punctuation and full-width forms as wide characters.
+    width += /[\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}\p{Script=Hangul}ー\u3000-\u303f\uff01-\uff60\uffe0-\uffe6]/u.test(ch) ? 2 : 1;
+  }
+  return width;
+}
 
 // SubRip uses milliseconds and a comma decimal separator. Use the timestamps of the cleaned
 // episode (including any intro) and break at a pause, a sentence or two lines of dialogue.
@@ -21,16 +50,18 @@ export function subtitles(words, duration) {
     const lines = [''];
     let end;
     do {
-      const { text, start: at, end: until } = words[i];
-      if (lines[0] && (at - end > 0.65 || until * 1000 - start > 6000)) break;
-      if (lines.at(-1) && lines.at(-1).length + 1 + text.length > 42) {
+      const { text, joined, start: at, end: until } = words[i];
+      // Start a new cue when automatic detection switches languages.
+      // Mixed left-to-right and right-to-left passages need separate cues.
+      if (lines[0] && (words[i].language !== words[i - 1].language || at - end > 0.65 || until * 1000 - start > 6000)) break;
+      if (lines.at(-1) && columns(lines.at(-1)) + (joined ? 0 : 1) + columns(text) > 42) {
         if (lines.length === 2) break;
         lines.push('');
       }
-      lines[lines.length - 1] += (lines.at(-1) ? ' ' : '') + text;
+      lines[lines.length - 1] += (lines.at(-1) && !joined ? ' ' : '') + text;
       end = until;
       i++;
-      if (/[.?!]["’”]?$/.test(text)) break;
+      if (SENTENCE.test(text)) break;
     } while (i < words.length);
     // Leave a short reading tail without overlapping the next cue or running past the file.
     const limit = Math.round(Math.min(words[i]?.start ?? duration, duration) * 1000);
@@ -44,11 +75,14 @@ export function subtitles(words, duration) {
 const PLAIN = { ł: 'l', đ: 'd', ß: 'ss', ø: 'o', æ: 'ae', œ: 'oe' };
 
 /** The letters and digits of a text, so that case, accents and punctuation do not matter. */
-function searchable(text) {
-  return text.toLowerCase().normalize('NFD')
+export function searchable(text) {
+  return text.toLowerCase()
+    .replace(/[。，、！？；：「」『』]/gu, '')
+    .replace(/([\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}ー])[,!?;:.]+/gu, '$1')
+    .normalize('NFKD')
     .replace(/[łđßøæœ]/g, (c) => PLAIN[c])
-    .replace(/[\p{M}'’]/gu, '')
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .replace(/[\u0300-\u036f\u0640\u064b-\u065f'’]/gu, '')
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
     .trim();
 }
 
@@ -72,10 +106,15 @@ export class Transcript {
     this.box = $('text');
     this.requests = 0;
 
+    fillLanguages();
+    $('language').addEventListener('change', () => {
+      if (!this.isSample) this.preference = $('language').value;
+      this._render(this.completed ? 'done' : 'idle');
+    });
     $('write').addEventListener('click', () => this.write());
     $('cancel').addEventListener('click', () => {
-      this.drop();
-      $('write').focus();
+      this._restore();
+      ($('write').hidden ? $('language') : $('write')).focus();
     });
     this.box.addEventListener('click', (event) => {
       const word = event.target.closest('[data-word]');
@@ -100,13 +139,34 @@ export class Transcript {
     this.drop();
   }
 
+  setSource(isSample) {
+    this.isSample = isSample;
+    $('language').value = isSample ? 'en' : this.preference || 'auto';
+    this._render('idle');
+  }
+
+  // A retry can fail for reasons unrelated to the recording. Keep the
+  // last complete text in memory until its replacement has succeeded.
+  _restore(error = '') {
+    const previous = this.previous;
+    this.drop();
+    if (previous) {
+      this._append(previous.words, 0);
+      this.completed = previous.language;
+      this._render('done', error);
+    } else {
+      this._render('idle', error);
+    }
+  }
+
   /** Forgets the text and stops writing. */
   drop() {
     if (this.job) {
-      this._rest();
+      this._rest(true);
       this.onDone('cancelled');
     }
-    this.words = []; // { text, start, end, node }
+    this.previous = this.completed = null;
+    this.words = []; // { text, start, end, joined, language, node }
     this.paragraph = null; // { node, words } of the last one
     this.flat = ''; // the searchable text, and where in it every word starts
     this.offsets = [];
@@ -137,32 +197,52 @@ export class Transcript {
 
   async write() {
     const { audio, sr } = this.player.sources.get('final');
+    const language = $('language').value;
+    const mb = Math.ceil(downloadBytes(language) / 1e6);
+    const secondsPerPiece = recognizer(language) === 'whisper' ? 28 : 14;
+    const previous = this.completed && { language: this.completed, words: this.words.map(({ node, ...word }) => word) };
     this.drop();
+    this.previous = previous;
     const job = {};
     this.job = job;
-    const startedAt = performance.now();
     this._render('busy');
-    this._progress('Loading', 0, `0 of ${LOAD_MB} MB`);
-    this.section.scrollIntoView({ block: 'end' });
+    this._progress('Loading', 0, `0 of ${mb} MB`);
+    // Keep progress and Cancel just below the sticky download controls.
+    // Bottom alignment scrolls past them on shorter phone screens.
+    this.section.scrollIntoView({ block: 'start' });
     $('cancel').focus({ preventScroll: true });
     let loaded = false;
     try {
-      await this._ask({ type: 'load' }, (part) => {
+      await this._ask({ type: 'load', language }, (part) => {
         if (this.job !== job) return;
         loaded = part === 1; // From here on, only memory can run out.
-        this._progress('Loading', part, `${Math.round(part * LOAD_MB)} of ${LOAD_MB} MB`);
+        this._progress(loaded ? 'Preparing' : 'Loading', part, `${Math.round(part * mb)} of ${mb} MB`);
       });
       if (this.job !== job) return;
       loaded = true;
+      const startedAt = performance.now();
       for (let at = 0; at < audio.length;) {
-        this._progress('Writing', at / audio.length, `${Math.round((at / audio.length) * 100)}%, ${formatTime((performance.now() - startedAt) / 1000)}`);
-        const piece = audio.slice(at, at + PIECE_S * sr);
-        const { words, seconds } = await this._ask({ type: 'piece', audio: piece, sr, isLast: at + piece.length === audio.length });
+        const part = at / audio.length;
+        const left = part ? (performance.now() - startedAt) / 1000 * (1 - part) / part : 0;
+        this._progress('Writing', part, part ? `${Math.floor(part * 100)}% · ~${formatTime(Math.ceil(left))} left` : 'Starting…');
+        const piece = audio.slice(at, at + secondsPerPiece * sr);
+        const isLast = at + piece.length === audio.length;
+        const { words, seconds, done, language: detected } = await this._ask({
+          type: 'piece', audio: piece, sr, isLast, remaining: (audio.length - at) / sr,
+        });
         if (this.job !== job) return;
-        this._append(words, at / sr);
-        at += Math.round(seconds * sr);
+        this._append(words, at / sr, detected);
+        if (done) break;
+        at += Math.max(1, Math.round(seconds * sr));
       }
       this._rest();
+      if (!this.words.length && this.previous) {
+        this._restore('No words were found. Your previous transcript is still here.');
+        this.onDone('complete');
+        return;
+      }
+      this.completed = this.words.length ? language : null;
+      this.previous = null;
       if (document.activeElement === $('cancel')) this.focusable?.focus({ preventScroll: true });
       this._render('done');
       this.onDone('complete');
@@ -170,14 +250,22 @@ export class Transcript {
       if (this.job !== job) return;
       this._rest();
       this.onDone('error');
-      this._render('idle', loaded
-        ? 'The transcript stopped. Your browser may have run out of memory. Close other tabs and try again.'
-        : 'The transcript could not start. It needs the internet the first time, to load the language model. Check your connection and try again.');
+      const tip = recognizer(language) === 'omni' ? 'Try Auto 99 languages or switch to a computer.' : 'Close other tabs and try again.';
+      const message = loaded
+        ? 'The transcript stopped. Your browser may have run out of memory. ' + tip
+        : 'The language model could not load. Check your internet connection and try again.';
+      this._restore(previous ? message + ' Your previous transcript is still here.' : message);
     }
   }
 
   // Worker ----------------------------------------------------------------
   _ask(message, onProgress) {
+    // A quick retry can beat the new worker's imports. Reuse the ready
+    // worker and never move a running job to another one.
+    if (this.replacement) {
+      this.replacement.terminate();
+      this.replacement = null;
+    }
     this.worker ||= this._hire();
     const id = ++this.requests;
     return new Promise((resolve, reject) => {
@@ -189,14 +277,21 @@ export class Transcript {
   _hire() {
     const worker = new Worker(new URL('./dsp/transcribe-worker.js', import.meta.url), { type: 'module' });
     worker.addEventListener('message', ({ data }) => {
+      if (data.ready && this.replacement === worker) {
+        this.replacement = null;
+        this.worker?.terminate();
+        this.worker = worker;
+        return;
+      }
       const { waiting } = this;
-      if (data.id !== waiting?.id) return;
+      if (worker !== this.worker || !waiting || data.id !== waiting.id) return;
       if (data.progress !== undefined) waiting.onProgress(data.progress);
       else if (data.error) waiting.reject(new Error(data.error));
       else waiting.resolve(data);
     });
     worker.addEventListener('error', (event) => {
       event.preventDefault();
+      if (this.replacement === worker) this.replacement = null;
       if (this.worker !== worker) return;
       this.worker = null;
       this.waiting?.reject(new Error(event.message));
@@ -204,29 +299,47 @@ export class Transcript {
     return worker;
   }
 
-  /**
-   * Gives the memory of the model back. The next worker starts right away, because offline its
-   * files could not be loaded, and for the same reason the old one stays when there is no internet.
-   */
-  _rest() {
+  // Retire the model's WASM heap after a job. Keep a working copy of
+  // the JS modules until the successor confirms it can run. Connectivity
+  // can disappear while those imports are in flight, even when onLine
+  // was true. Explicit cancellations still stop active downloads at once.
+  _rest(cancelled = false) {
     this.job = null;
+    this.waiting?.reject(new Error('Transcript stopped'));
     this.waiting = null;
     if (!this.worker || !navigator.onLine) return;
-    this.worker.terminate();
-    this.worker = null;
-    try { this.worker = this._hire(); } catch { /* Retry on the next request. */ }
+    if (cancelled) {
+      this.worker.terminate();
+      this.worker = null;
+    }
+    try {
+      if (!this.worker) this.worker = this._hire();
+      else {
+        this.replacement = this._hire();
+        this.replacement.postMessage({ type: 'ping' });
+      }
+    } catch {
+      this.replacement?.terminate();
+      this.replacement = null;
+    }
   }
 
   // Text --------------------------------------------------------------------
-  _append(words, offset) {
-    for (const { text, start, end } of words) {
+  _append(words, offset, detected) {
+    for (const word of words) {
+      const { text, start, end, language = detected } = word;
       const last = this.words.at(-1);
+      const joined = word.joined || (word === words[0] && NO_SPACE.test(last?.text || '') && NO_SPACE.test(text[0]));
       const pause = last ? offset + start - last.end : 0;
-      const sentenceEnds = /[.?!]$/.test(last?.text);
-      if (!last || pause > 1.5 || (sentenceEnds && (pause > 0.5 || (pause > 0.25 && this.paragraph.words > 60)))) {
+      const sentenceEnds = SENTENCE.test(last?.text);
+      // Character recognizers often omit punctuation entirely.
+      if (!last || last.language !== language || pause > 1.5 || (sentenceEnds && pause > 0.5) ||
+          (this.paragraph.words >= 60 && (sentenceEnds || pause > 0.25 || this.paragraph.words >= 100))) {
         const time = document.createElement('time');
         time.textContent = formatTime(offset + start);
         const body = document.createElement('span');
+        body.dir = 'auto';
+        if (language) body.lang = language;
         const p = document.createElement('p');
         p.append(time, body);
         this.box.append(p);
@@ -235,13 +348,14 @@ export class Transcript {
       const node = document.createElement('span');
       node.dataset.word = this.words.length;
       node.textContent = text;
-      this.paragraph.node.append(node, ' ');
+      if (this.paragraph.words && !joined) this.paragraph.node.append(' ');
+      this.paragraph.node.append(node);
       this.paragraph.words++;
-      this.words.push({ text, start: offset + start, end: offset + end, node });
+      this.words.push({ text, start: offset + start, end: offset + end, joined, language, node });
 
+      if (this.flat && !joined) this.flat += ' ';
       this.offsets.push(this.flat.length);
-      const plain = searchable(text);
-      if (plain) this.flat += `${plain} `;
+      this.flat += searchable(text);
     }
     if (!this.focusable && this.words.length) this._setFocusable(0);
     this._search();
@@ -250,15 +364,33 @@ export class Transcript {
 
   _render(phase, error = '') {
     const busy = phase === 'busy';
+    const language = $('language').value;
+    const current = this.completed === language;
+    const detected = new Set(this.words.map(w => w.language).filter(Boolean));
+    const label = current && language === 'auto' && detected.size
+      ? 'Detected ' + [...detected].map(displayLanguage).join(', ') : '';
+    const size = Math.ceil(downloadBytes(language) / 1e6);
+    const extended = recognizer(language) === 'omni';
+    const extra = extended ? ' · Auto-detects speech, best on desktop'
+      : language === 'auto' ? ' · Pick your language if you know it. More languages in Auto 1,600+.' : '';
+    // A short clip can sound like a related language. Never recommend
+    // the model's own guess as the way to correct a possible mistake.
+    const tip = label && detected.size === 1
+      ? 'Select a word to listen. If the text looks wrong, choose the spoken language above.'
+      : NOTE_DONE;
     this.section.classList.toggle('is-busy', busy);
-    $('write').hidden = busy || (phase === 'done' && Boolean(this.words.length));
+    $('language').disabled = busy;
+    $('write').hidden = busy || current;
+    $('write').textContent = this.completed ? 'Rewrite transcript' : 'Write the transcript';
     $('exports').hidden = phase !== 'done' || !this.words.length;
     $('progress').hidden = !busy;
     $('search').hidden = phase === 'idle' || !this.words.length;
     $('text').hidden = !busy && !this.words.length;
     $('error').textContent = error;
     $('error').hidden = !error;
-    $('note').textContent = phase !== 'done' ? NOTE : this.words.length ? NOTE_DONE : 'No words were found.';
+    $('note').textContent = current ? [label, tip].filter(Boolean).join(' · ')
+      : phase === 'done' && !this.words.length ? 'No words found. Try selecting the spoken language.'
+      : `On this device · Up to ${size} MB on first use${extra}`;
     $('note').hidden = busy;
   }
 
@@ -299,10 +431,11 @@ export class Transcript {
       return;
     }
     const paragraph = event.target.closest('p');
+    const rtl = getComputedStyle(event.target).direction === 'rtl';
     const firstOf = (p) => Number(p?.querySelector('[data-word]').dataset.word ?? from);
     const to = {
-      ArrowLeft: () => from - 1,
-      ArrowRight: () => from + 1,
+      ArrowLeft: () => from + (rtl ? 1 : -1),
+      ArrowRight: () => from + (rtl ? -1 : 1),
       ArrowUp: () => firstOf(paragraph.previousSibling),
       ArrowDown: () => firstOf(paragraph.nextSibling),
       Home: () => 0,

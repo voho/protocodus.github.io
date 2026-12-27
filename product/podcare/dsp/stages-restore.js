@@ -16,8 +16,12 @@
  * and returns { tracks: Array, log: string, metrics: object }.
  */
 
+import { DRY_T60_S, estimateT60, rumbleEnvelope } from './recording.js';
+export { estimateT60 };
+
 import {
   normalizeConfig,
+  repairMix,
   dbToLin,
   repairDeclickThreshold,
   repairDeclipThreshold,
@@ -29,6 +33,7 @@ import {
   dethumpMarginDb,
   dethumpDepthDb,
   blockRms,
+  filteredEnergy,
   percentile,
   smoothGain,
   processChunked,
@@ -455,7 +460,7 @@ function residualAt(values, rank, length) {
  * consonant is longer and sits in its own noise, and must stay.
  * Only flagged click intervals are replaced, by AR interpolation.
  */
-function selectiveDeclick(audio, sr, threshold, ctx = {}) {
+function selectiveDeclick(audio, sr, threshold, ctx = {}, clear = false) {
   const n = audio.length;
   const order = 16;
   const win = 2048;
@@ -600,17 +605,27 @@ function selectiveDeclick(audio, sr, threshold, ctx = {}) {
 
   const out = new Float32Array(audio);
   let totalRepaired = 0;
+  let repaired = 0;
+  // Isolated sharp consonants can look like tiny digital impulses. On a
+  // clean track require a significant change before replacing samples.
+  const minimum = clear ? maxAbs(audio) * 0.1 : 0;
   const ctxHalf = 256;
   for (let idx = 0; idx < merged.length; idx++) {
     const [s, e] = merged[idx];
     const cStart = Math.max(0, s - ctxHalf);
     const seg = Float64Array.from(out.subarray(cStart, Math.min(n, e + ctxHalf)));
     arInterpolate(seg, indexRange(s - cStart, e - cStart), 2 * order);
+    if (minimum) {
+      let error = 0;
+      for (let i = s; i < e; i++) error = Math.max(error, Math.abs(out[i] - seg[i - cStart]));
+      if (error < minimum) continue;
+    }
     for (let i = s; i < e; i++) out[i] = seg[i - cStart];
     totalRepaired += e - s;
+    repaired++;
   }
 
-  return { audio: out, count: merged.length, samples: totalRepaired };
+  return { audio: repaired ? out : audio, count: repaired, samples: totalRepaired };
 }
 
 const DECLIP_ORDER = 80;
@@ -709,9 +724,10 @@ function selectiveDeclip(audio, sr, threshold, ctx = {}) {
 
 export function repairTrack(track, cfg, ctx = {}) {
   const c = normalizeConfig(cfg);
+  const mix = repairMix(c, 'repair');
   const doDeclip = Boolean(c.declip);
   const doHpf = c.hpfHz > 0;
-  if (!doDeclip && !doHpf) {
+  if (!mix || (!doDeclip && !doHpf)) {
     return {
       audio: track.audio,
       log: `repair: ${track.name} — skipped`,
@@ -736,7 +752,7 @@ export function repairTrack(track, cfg, ctx = {}) {
     clipSamples = cl.samples;
     parts.push(`adeclip(thr=${declipThr.toFixed(1)}, method=save, ${clipsRepaired} clips)`);
 
-    const dc = selectiveDeclick(audio, c.sr, declickThr, ctx);
+    const dc = selectiveDeclick(audio, c.sr, declickThr, ctx, track.clear);
     audio = dc.audio;
     clicksRepaired = dc.count;
     clickSamples = dc.samples;
@@ -747,10 +763,27 @@ export function repairTrack(track, cfg, ctx = {}) {
     checkAbort(ctx);
     // Two passes square the magnitude. Prewarp so the combined -3 dB point is still the
     // selected cutoff, while preserving the waveform's phase for comparison and mixing.
-    const k = Math.tan(Math.PI * c.hpfHz / c.sr) * (Math.SQRT2 - 1) ** 0.25;
-    const sos = butterworthSos(2, Math.atan(k) * c.sr / Math.PI, 'highpass', c.sr);
-    audio = sosfiltfilt(sos, audio, Math.ceil(1.5 * c.sr / c.hpfHz));
+    const order = 4;
+    const k = Math.tan(Math.PI * c.hpfHz / c.sr) * (Math.SQRT2 - 1) ** (1 / (2 * order));
+    const sos = butterworthSos(order, Math.atan(k) * c.sr / Math.PI, 'highpass', c.sr);
+    const input = audio;
+    audio = sosfiltfilt(sos, input, Math.ceil(3 * c.sr / c.hpfHz));
+    if (track.clear) {
+      const { mask, hop } = rumbleEnvelope(input, c.sr);
+      for (let i = 0; i < input.length; i++) {
+        const j = Math.floor(i / hop);
+        const gain = mask[j] + ((mask[j + 1] ?? mask[j]) - mask[j]) * (i % hop) / hop;
+        audio[i] = input[i] + gain * (audio[i] - input[i]);
+      }
+      parts.push('local rumble only');
+    }
     parts.push(`zero-phase highpass(${c.hpfHz} Hz)`);
+  }
+
+  if (mix < 1 && audio !== track.audio) {
+    const dry = track.audio;
+    for (let i = 0; i < audio.length; i++) audio[i] = dry[i] + mix * (audio[i] - dry[i]);
+    parts.push(`${Math.round(100 * mix)}% applied`);
   }
 
   return {
@@ -762,6 +795,7 @@ export function repairTrack(track, cfg, ctx = {}) {
       clipsRepaired,
       clipSamples,
       hpfHz: doHpf ? c.hpfHz : 0,
+      mix,
     },
   };
 }
@@ -1260,8 +1294,7 @@ const DN_XI_MIN = Math.pow(10.0, -25.0 / 10.0); // -25 dB power floor for a-prio
 const DN_MAX_SPP = 0.99; // stagnation prevention trigger
 const DN_STAG_STEP = 1.015; // gentle multiplicative cap (~+1.8 dB/s) so clean harmonics aren't eaten
 const DN_SILENCE_PEAK = 1e-7;
-// Turned down further, what is left of the noise warbles more than it hisses.
-export const DENOISE_CLASSIC_MAX_DB = 14;
+export { DENOISE_CLASSIC_MAX_DB } from './core.js';
 // Safety net under the tracker (Martin 2001, minimum statistics): noise that rises after the
 // quietest moment looks like speech to the tracker for good, but no voice holds one frequency
 // for DN_MIN_WINDOWS x DN_MIN_FRAMES frames (1.5 s), so the lowest smoothed power in that time is noise.
@@ -1443,7 +1476,8 @@ function denoiseChunk(chunk, sr, minGain, ctx = {}) {
 
 export function denoiseTrack(track, cfg, ctx = {}) {
   const c = normalizeConfig(cfg);
-  const atten = Math.min(dfAttenLimDb(c), DENOISE_CLASSIC_MAX_DB);
+  // A fallback after a model load failure uses the Classic curve too.
+  const atten = dfAttenLimDb(c, 'spectral');
   if (atten <= 0.0) {
     return {
       audio: track.audio,
@@ -1486,7 +1520,7 @@ function dfnInputGain(audio, sr) {
 
 export async function denoiseTrackNeural(track, cfg, ctx = {}) {
   const c = normalizeConfig(cfg);
-  const atten = dfAttenLimDb(c);
+  const atten = dfAttenLimDb(c, c.denoiseEngine, ctx.leaveRoomForEcho);
   if (atten <= 0.0 || maxAbs(track.audio) <= DN_SILENCE_PEAK) {
     return {
       audio: track.audio,
@@ -1508,6 +1542,7 @@ export async function denoiseTrackNeural(track, cfg, ctx = {}) {
       checkAbort: ctx.checkAbort,
     });
     const blend = await mixEstimates(track.audio, audio, gain, atten, studio, {
+      automatic: !Number.isFinite(c.stageOverrides.denoise?.attenLimDb),
       ...ctx, onProgress: (p) => ctx.onProgress?.(share + (1 - share) * p),
     });
     const extra = blend.secondPass ? ` + DPDFNet8 (${Math.round(100 * blend.studioWeight)}% average)` : '';
@@ -1554,36 +1589,7 @@ const LATE_DELAY_S = 0.05;
 const LATE_MAX_T60_S = 1.5;
 // A close microphone in a furnished room measures about 0.2 s and is left exactly alone.
 // The stage fades in between the two, because the measurement is not sharper than that.
-const DRY_T60_S = 0.25;
 const WET_T60_S = 0.3;
-
-/**
- * Blind reverberation time: sound cannot fade faster than the room lets it, so the
- * steepest fades in the recording are the room's own. Fits a line to the level over
- * every 150 ms that starts loud and stays above the noise. Returns 0 if unknown.
- */
-function estimateT60(audio, sr) {
-  const hopS = 0.01;
-  const span = 15;
-  const level = Float64Array.from(blockRms(audio, Math.round(hopS * sr)), (v) => 20.0 * Math.log10(v + 1e-9));
-  const quietest = percentile(level, 10.0) + 6.0;
-  const loud = percentile(level, 95.0) - 15.0;
-  const mid = (span - 1) / 2;
-  const norm = (span * (span * span - 1)) / 12;
-  const slopes = []; // dB per second
-  for (let i = 0; i + span <= level.length; i++) {
-    if (level[i] < loud) continue;
-    let slope = 0.0;
-    let k = 0;
-    for (; k < span && level[i + k] >= quietest; k++) slope += (k - mid) * level[i + k];
-    if (k === span) slopes.push(slope / (norm * hopS));
-  }
-  if (slopes.length < 30) return 0.0;
-  const steepest = percentile(slopes, 3.0);
-  const t60 = steepest < 0.0 ? -60.0 / steepest : 0.0;
-  // Slower than any room people record in: a held sound, not a decay.
-  return t60 <= 3.0 ? t60 : 0.0;
-}
 
 /**
  * Late-reverb suppression (Lebart/Habets): the room's tail is the spectrum of
@@ -1891,7 +1897,7 @@ export function dereverbTrack(track, cfg, ctx = {}) {
   const iterations = wpeIterations(c);
   let fallbackChunks = 0;
   const t60 = Math.min(LATE_MAX_T60_S, estimateT60(track.audio, c.sr));
-  const amount = Math.min(1.0, (t60 - DRY_T60_S) / (WET_T60_S - DRY_T60_S));
+  const amount = repairMix(c, 'dereverb') * Math.min(1.0, (t60 - DRY_T60_S) / (WET_T60_S - DRY_T60_S));
   if (amount <= 0.0) {
     return {
       audio: track.audio,

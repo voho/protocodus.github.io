@@ -5,12 +5,15 @@
  */
 
 import {
+  DEFAULT_CONFIG,
   DEFAULT_STAGE_ORDER,
   normalizeConfig,
+  stageStrength,
   dehumMaxHarmonics,
   dehumMarginDb,
   repairDeclickThreshold,
   repairDeclipThreshold,
+  denoiseCeilingDb,
   dfAttenLimDb,
   eqCorrection,
   declickCrest,
@@ -29,6 +32,7 @@ import {
   breathDepthDb,
   effMaxPause,
   effTargetPause,
+  pauseAmounts,
   levelerRangeDb,
   crosstalkDepthDb,
   compRatio,
@@ -47,6 +51,7 @@ import {
   denoiseTrack,
   denoiseTrackNeural,
   dereverbTrack,
+  estimateT60,
 } from './stages-restore.js';
 
 import {
@@ -54,7 +59,7 @@ import {
   declickTrack,
   deessTrack,
   resonanceTrack,
-  gateTrack,
+  gateWithSpeechCheck,
   breathTrack,
   sumTracksMono,
   mixdownSession,
@@ -63,6 +68,8 @@ import {
 } from './stages-polish.js';
 
 import { masterTrack, finalizeDelivery } from './master-codec.js';
+import { inspectRecording } from './recording.js';
+import { codecEdge, restoreDetail } from './voice-detail.js';
 
 const HEADROOM_LIN = dbToLin(-1.0);
 
@@ -96,9 +103,41 @@ const PRE_MIX_IDS = new Set([
 
 const POST_MIX_IDS = new Set(['tighten', 'leveler']);
 
-/**
- * Complete ordered catalog of all 17 Podcare browser DSP stages.
- */
+function dereverbEnabled(cfg) {
+  return cfg.dereverb && stageStrength(cfg, 'dereverb') > 0;
+}
+
+// Share the correction across methods, including the offline fallback.
+async function removeNoise(track, cfg, ctx = {}) {
+  const atten = dfAttenLimDb(cfg);
+  const detail = cfg.restoreDetail && atten > 0;
+  const edge = detail && track.lowRateMp3 ? codecEdge(track.audio, cfg.sr) : 0;
+  const separatePass = dereverbEnabled(cfg);
+  const echo = !track.clear && atten > 0 && (detail || separatePass) && estimateT60(track.audio, cfg.sr) > 0.35;
+  const progress = { ...ctx, leaveRoomForEcho: echo && separatePass, onProgress: p => ctx.onProgress?.(p * (detail ? 0.88 : 1)) };
+  const result = track.clear
+    ? { audio: track.audio, log: 'denoise: clear voice', metrics: { protected: true } }
+    : cfg.denoiseEngine === 'spectral' ? denoiseTrack(track, cfg, progress)
+    : await denoiseTrackNeural(track, cfg, progress);
+  if (!detail || (result.audio === track.audio && !edge)) {
+    ctx.onProgress?.(1);
+    return result;
+  }
+  const { audio, ...metrics } = restoreDetail(track.audio, result.audio, {
+    sr: cfg.sr,
+    edge,
+    strength: Math.min(stageStrength(cfg, 'denoise'), atten / denoiseCeilingDb(cfg.denoiseEngine)),
+    echo,
+    checkAbort: ctx.checkAbort,
+    onProgress: p => ctx.onProgress?.(0.88 + 0.12 * p),
+  });
+  if (metrics.restoredFrames) result.log += ' · preserved speech detail';
+  if (metrics.extendedFrames) result.log += ` · softened MP3 cutoff at ${metrics.edgeHz} Hz`;
+  ctx.onProgress?.(1);
+  return { ...result, audio, metrics: { ...result.metrics, ...metrics } };
+}
+
+/** Complete ordered catalog of all 17 Podcare browser DSP stages. */
 export const STAGE_CATALOG = [
   {
     id: 'dropouts',
@@ -125,7 +164,7 @@ export const STAGE_CATALOG = [
         hint: 'Longer holes stay as they are.',
       },
     ],
-    isEnabled: (c) => c.s > 0 && c.dropouts,
+    isEnabled: (c) => stageStrength(c, 'dropouts') > 0 && c.dropouts,
     describe: (c) => `Gaps up to ${dropoutMaxGapMs(c).toFixed(0)} ms`,
     fn: restoreDropoutsTrack,
   },
@@ -161,7 +200,7 @@ export const STAGE_CATALOG = [
         step: 5,
         type: 'range',
         target: 'config',
-        hint: '0 Hz switches it off.',
+        hint: 'With protection on, 80 Hz applies only when low rumble is detected. Choose another cutoff to force it, or 0 Hz to switch it off.',
       },
       {
         key: 'declickThreshold',
@@ -188,7 +227,7 @@ export const STAGE_CATALOG = [
         hint: 'Lower finds milder distortion.',
       },
     ],
-    isEnabled: (c) => c.s > 0 && (c.declip || c.hpfHz > 0),
+    isEnabled: (c) => stageStrength(c, 'repair') > 0 && (c.declip || c.hpfHz > 0),
     describe: (c) =>
       [c.declip && 'Peaks and clicks', c.hpfHz > 0 && `rumble below ${c.hpfHz.toFixed(0)} Hz`].filter(Boolean).join(', '),
     fn: repairTrack,
@@ -230,7 +269,7 @@ export const STAGE_CATALOG = [
         hint: 'How far the hum has to stand out. Lower finds more.',
       },
     ],
-    isEnabled: (c) => c.s > 0 && c.dehum,
+    isEnabled: (c) => stageStrength(c, 'dehum') > 0 && c.dehum,
     describe: (c) => `50 or 60 Hz and up to ${dehumMaxHarmonics(c)} overtones`,
     fn: dehumTrack,
   },
@@ -271,7 +310,7 @@ export const STAGE_CATALOG = [
         hint: 'How far a knock or a pop may be turned down.',
       },
     ],
-    isEnabled: (c) => c.s > 0 && c.dethump,
+    isEnabled: (c) => stageStrength(c, 'dethump') > 0 && c.dethump,
     describe: (c) => `Down by up to ${dethumpDepthDb(c).toFixed(0)} dB`,
     fn: dethumpTrack,
   },
@@ -344,23 +383,27 @@ export const STAGE_CATALOG = [
         label: 'Most reduction',
         unit: 'dB',
         min: 0,
-        max: 60,
+        max: 32,
         step: 1,
         type: 'range',
         target: 'override',
         autoFn: dfAttenLimDb,
         hint: `How far noise may be turned down. 0 dB leaves it all in. Classic stops at ${DENOISE_CLASSIC_MAX_DB} dB.`,
       },
+      {
+        key: 'restoreDetail',
+        label: 'Recover voice detail',
+        type: 'boolean',
+        target: 'config',
+        hint: 'Keeps consonants clear during noise removal. On low-bitrate MP3s it can also soften a sharp treble cutoff.',
+      },
     ],
-    isEnabled: (c) => c.s > 0 && c.denoise,
+    isEnabled: (c) => stageStrength(c, 'denoise') > 0 && c.denoise,
     describe: (c) =>
       c.denoiseEngine !== 'spectral'
         ? `${c.denoiseEngine === 'studio' ? 'Studio' : 'Neural network'}, down by up to ${dfAttenLimDb(c).toFixed(0)} dB`
         : `Classic, down by up to ${Math.min(dfAttenLimDb(c), DENOISE_CLASSIC_MAX_DB).toFixed(0)} dB`,
-    fn: (track, cfg, ctx) =>
-      cfg.denoiseEngine !== 'spectral'
-        ? denoiseTrackNeural(track, cfg, ctx)
-        : denoiseTrack(track, cfg, ctx),
+    fn: removeNoise,
   },
   {
     id: 'dereverb',
@@ -422,7 +465,7 @@ export const STAGE_CATALOG = [
         hint: 'Sound this close to the voice is never treated as echo.',
       },
     ],
-    isEnabled: (c) => c.s > 0 && c.dereverb,
+    isEnabled: dereverbEnabled,
     describe: (c) => `Down by up to ${dereverbTailDb(c).toFixed(0)} dB`,
     fn: dereverbTrack,
   },
@@ -451,7 +494,7 @@ export const STAGE_CATALOG = [
         hint: 'Lower finds softer clicks.',
       },
     ],
-    isEnabled: (c) => c.s > 0 && c.declick,
+    isEnabled: (c) => stageStrength(c, 'declick') > 0 && c.declick,
     describe: () => 'Short clicks only',
     fn: declickTrack,
   },
@@ -514,7 +557,7 @@ export const STAGE_CATALOG = [
         hint: 'How far a sharp S may be turned down.',
       },
     ],
-    isEnabled: (c) => c.s > 0 && c.deess,
+    isEnabled: (c) => stageStrength(c, 'deess') > 0 && c.deess,
     describe: (c) => `Down by up to ${deessMaxDb(c).toFixed(0)} dB`,
     fn: deessTrack,
   },
@@ -543,7 +586,7 @@ export const STAGE_CATALOG = [
         hint: 'Never more than 3 dB up or 6 dB down.',
       },
     ],
-    isEnabled: (c) => c.s > 0 && c.tonebalance,
+    isEnabled: (c) => stageStrength(c, 'tonebalance') > 0 && c.tonebalance,
     describe: () => 'Only when the tone is far off',
     fn: tonebalanceTrack,
   },
@@ -584,7 +627,7 @@ export const STAGE_CATALOG = [
         hint: 'How far a ringing frequency may be turned down.',
       },
     ],
-    isEnabled: (c) => c.s > 0 && c.resonance,
+    isEnabled: (c) => stageStrength(c, 'resonance') > 0 && c.resonance,
     describe: (c) => `Down by up to ${resonanceMaxCutDb(c).toFixed(0)} dB`,
     fn: resonanceTrack,
   },
@@ -595,7 +638,7 @@ export const STAGE_CATALOG = [
     category: 'Polish',
     level: 'track',
     simpleGroup: 'polish',
-    description: 'Turns down what is left between phrases, and keeps a quiet, steady background.',
+    description: 'Turns down background sound between phrases. Studio checks for quiet words before lowering the level.',
     timelineEdit: false,
     reorderable: true,
     defaultEnabled: true,
@@ -613,9 +656,9 @@ export const STAGE_CATALOG = [
         hint: 'How far the gaps may be turned down.',
       },
     ],
-    isEnabled: (c) => c.s > 0 && c.gate,
+    isEnabled: (c) => stageStrength(c, 'gate') > 0 && c.gate,
     describe: (c) => `Down by up to ${gateDepthDb(c).toFixed(0)} dB`,
-    fn: gateTrack,
+    fn: gateWithSpeechCheck,
   },
   {
     id: 'breath',
@@ -642,7 +685,7 @@ export const STAGE_CATALOG = [
         hint: 'How far a breath is turned down.',
       },
     ],
-    isEnabled: (c) => c.s > 0 && c.breath,
+    isEnabled: (c) => stageStrength(c, 'breath') > 0 && c.breath,
     describe: (c) => `Down by ${breathDepthDb(c).toFixed(0)} dB`,
     fn: breathTrack,
   },
@@ -723,8 +766,8 @@ export const STAGE_CATALOG = [
         hint: 'Silence kept before the first word and after the last.',
       },
     ],
-    isEnabled: (c) => c.s > 0 && c.tighten && !c.nocut,
-    describe: (c) => `Over ${effMaxPause(c).toFixed(1)} s, down to ${effTargetPause(c).toFixed(1)} s`,
+    isEnabled: (c) => stageStrength(c, 'tighten') > 0 && c.tighten && !c.nocut,
+    describe: (c) => `Over ${effMaxPause(c).toFixed(1)} s, ${pauseAmounts(c).gap < 1 ? 'partway toward' : 'down to'} ${effTargetPause(c).toFixed(1)} s`,
     fn: tightenWithSpeechCheck,
   },
   {
@@ -752,7 +795,7 @@ export const STAGE_CATALOG = [
         hint: 'How far a quiet or loud passage may be moved.',
       },
     ],
-    isEnabled: (c) => c.s > 0 && c.leveler,
+    isEnabled: (c) => stageStrength(c, 'leveler') > 0 && c.leveler,
     describe: (c) => `By up to ${levelerRangeDb(c).toFixed(0)} dB`,
     fn: levelerTrack,
   },
@@ -955,7 +998,26 @@ function stageKey(stage, cfg) {
   // Which stages run, and in what order, shows in the list of keys itself.
   for (const key of [...DEFAULT_STAGE_ORDER, 'declip', 'stageOrder', 'stageOverrides', 'outFormat', 'outSr']) others.add(key);
   const settings = Object.entries(cfg).filter(([key]) => own.has(key) || !others.has(key));
+  if (stage.id === 'denoise' && cfg.denoiseEngine !== 'spectral') {
+    // The automatic attenuation curve makes room for a separate echo pass.
+    settings.push(['dereverb', dereverbEnabled(cfg)]);
+  }
+  if (stage.id === 'gate' || stage.id === 'tighten') {
+    // Both can use Studio speech detection, even when reordered before denoising.
+    settings.push(['speechCheck', cfg.denoise && cfg.denoiseEngine === 'studio' && stageStrength(cfg, 'denoise') > 0]);
+  }
   return JSON.stringify([stage.id, cfg.stageOverrides[stage.id], stage.id === 'repair' && cfg.declip, stage.id === 'mixdown' && cfg.master, settings]);
+}
+
+// Damage-specific repairs, alignment, mixing, pause edits and requested
+// delivery levels stay available. A manual adjustment takes precedence.
+const AUTOMATIC_EFFECTS = new Set([
+  'dethump', 'denoise', 'dereverb', 'declick', 'deess', 'tonebalance', 'resonance', 'gate', 'breath',
+]);
+
+function adjusted(stage, cfg) {
+  return Object.keys(cfg.stageOverrides[stage.id] || {}).length > 0 ||
+    stage.params.some(p => p.target === 'config' && !['denoiseEngine', 'restoreDetail'].includes(p.key) && cfg[p.key] !== DEFAULT_CONFIG[p.key]);
 }
 
 /**
@@ -995,7 +1057,7 @@ export async function runPipeline({
   const cfg = normalizeConfig(config);
   const tStart = performance.now();
 
-  if (cfg.tighten && !cfg.nocut && cfg.s > 0) {
+  if (cfg.tighten && !cfg.nocut && stageStrength(cfg, 'tighten') > 0) {
     const maxP = effMaxPause(cfg);
     const targetP = effTargetPause(cfg);
     if (
@@ -1013,6 +1075,7 @@ export async function runPipeline({
 
   // Resample tracks and bookends to internal working rate (cfg.sr, default 48 kHz)
   const seenNames = new Set();
+  const lowRate = new Set();
   const workingTracks = tracks.map((t, idx) => {
     const baseName = (t.name && String(t.name).trim()) || `track-${idx + 1}`;
     let name = baseName;
@@ -1021,6 +1084,7 @@ export async function runPipeline({
       name = `${baseName}-${suffix++}`;
     }
     seenNames.add(name);
+    if (t.lowRateMp3) lowRate.add(name);
     const raw = toFloat32(t.audio);
     const srcSr = Number.isFinite(t.sr) && t.sr > 0 ? t.sr : cfg.sr;
     // A float WAV can hold NaN, and one such sample would spread through every filter.
@@ -1029,6 +1093,35 @@ export async function runPipeline({
     const audio = srcSr === cfg.sr ? raw : resampleAudio(raw, srcSr, cfg.sr);
     return { name, audio };
   });
+
+  const profiles = new Map();
+  if (cfg.protectClear && cfg.s > 0) {
+    for (const { name, audio } of workingTracks) {
+      checkAbort?.();
+      profiles.set(name, inspectRecording(audio, cfg.sr));
+    }
+  }
+  const clearMix = profiles.size > 0 && [...profiles.values()].every(p => p.clear);
+
+  function processTrack(stage, track, ctx) {
+    const profile = profiles.get(track.name);
+    const clear = (stage.id === 'leveler' ? clearMix : profile?.clear) && !adjusted(stage, cfg);
+    const mp3 = stage.id === 'denoise' && lowRate.has(track.name);
+    if (clear && !mp3 && AUTOMATIC_EFFECTS.has(stage.id)) {
+      ctx.onProgress(1);
+      return {
+        audio: track.audio,
+        log: `${stage.id}: clean recording, unchanged`,
+        metrics: { protected: true },
+      };
+    }
+    if (clear) track = { ...track, clear: true };
+    if (mp3) track = { ...track, lowRateMp3: true };
+    if (stage.id === 'repair' && profile && !profile.rumble && cfg.hpfHz === DEFAULT_CONFIG.hpfHz) {
+      return runStage(stage, track, { ...cfg, hpfHz: 0 }, ctx);
+    }
+    return runStage(stage, track, cfg, ctx);
+  }
 
   const resampleBookend = (b) => {
     if (!b) return null;
@@ -1130,7 +1223,7 @@ export async function runPipeline({
       if (session.tracks.length !== 1) {
         throw new Error(`Expected 1 track after mixdown, got ${session.tracks.length}.`);
       }
-      const res = await stage.fn(session.tracks[0], cfg, {
+      const res = await stage.fn({ ...session.tracks[0], clear: clearMix }, cfg, {
         intro: introAudio,
         outro: outroAudio,
         onProgress: emitProgress,
@@ -1156,7 +1249,7 @@ export async function runPipeline({
       const nTracks = session.tracks.length;
       const progress = new Float64Array(nTracks);
       const emitTracks = (text) => emitProgress(progress.reduce((sum, p) => sum + p, 0) / nTracks, text);
-      const results = await Promise.all(session.tracks.map((tr, ti) => runStage(stage, tr, cfg, {
+      const results = await Promise.all(session.tracks.map((tr, ti) => processTrack(stage, tr, {
         onProgress: (p) => {
           progress[ti] = Math.max(0, Math.min(1, p));
           emitTracks();
@@ -1221,8 +1314,8 @@ export async function runPipeline({
   if (Object.values(metricsOf('denoise') || {}).some((m) => m.studioFallback)) {
     qc.warnings.push('The second Studio model was unavailable. Neural noise removal still ran.');
   }
-  if (Object.values(metricsOf('tighten') || {}).some((m) => m.speechCheckUnavailable)) {
-    qc.warnings.push('The extra Studio speech check was unavailable. Pauses used the regular timing detector.');
+  if (['gate', 'tighten'].some(id => Object.values(metricsOf(id) || {}).some(m => m.speechCheckUnavailable))) {
+    qc.warnings.push('The extra Studio speech check was unavailable. Affected steps used their regular detectors.');
   }
   // How the result's clock relates to the recording's: see player.js.
   const timeline = {

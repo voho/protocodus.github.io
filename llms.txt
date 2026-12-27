@@ -61,7 +61,7 @@
 
 ## Browser Audio Tools
 
-- [Podcare — Free Podcast Cleanup](https://protocodus.cz/product/podcare/) cleans up podcast recordings in the browser, with no upload or account. It reduces hum, noise and echo, repairs clipping and dropouts, lines up and balances microphones, shortens long pauses and sets the loudness (−16, −14 or −23 LUFS). Use one-click cleanup or preview individual steps. An optional mode keeps audio in sync with video. Download checked WAV, FLAC or MP3 audio, an English transcript or SRT subtitles.
+- [Podcare — Free Podcast Cleanup](https://protocodus.cz/product/podcare/) cleans up podcast recordings in the browser, with no upload or account. It reduces hum, noise and echo, repairs clipping and dropouts, lines up and balances microphones, shortens long pauses and sets the loudness (−16, −14 or −23 LUFS). Clear recordings skip unnecessary effects. Use one-click cleanup or preview individual steps. An optional mode keeps audio in sync with video. Download checked WAV, FLAC or MP3 audio. Optional on-device transcription supports automatic detection across 99 languages, a broader model covering over 1,600 languages, and a fast English option. Export a text transcript or SRT subtitles in the spoken language.
 
 ## Browser Games and Musical Instruments
 

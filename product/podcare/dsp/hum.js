@@ -2,7 +2,7 @@
 // only the coherent part. A fixed-Q notch gets wider on each overtone and removes speech.
 import {
   dbToLin, dehumMarginDb, dehumMaxHarmonics, hannWindow, normalizeConfig,
-  percentile, processChunked, resampleAudio, rfft,
+  percentile, processChunked, repairMix, resampleAudio, rfft,
 } from './core.js';
 
 const RATE = 4096; // one-second FFT, bins 1 Hz apart
@@ -220,7 +220,7 @@ function estimate(line, base, order) {
   return [real, imag];
 }
 
-function subtract(audio, sr, grid, count, margin, found) {
+function subtract(audio, sr, grid, count, margin, found, mix) {
   const x = resampleAudio(audio, sr, RATE, true);
   const n = Math.floor(x.length / HOP) + 1;
   const lines = Array.from({ length: count }, (_, i) => analyseLine(grid.f0 * (i + 1), n));
@@ -268,7 +268,7 @@ function subtract(audio, sr, grid, count, margin, found) {
       const j = Math.min(Math.floor(t), n - 2);
       const a = re[j] + (re[j + 1] - re[j]) * (t - j);
       const b = im[j] + (im[j + 1] - im[j]) * (t - j);
-      out[i] -= a * cr - b * ci;
+      out[i] -= mix * (a * cr - b * ci);
       const next = cr * c - ci * s;
       ci = cr * s + ci * c;
       cr = next;
@@ -288,11 +288,22 @@ export function dehumTrack(track, cfg, ctx = {}) {
   if (!grid) return empty;
   const count = Math.min(maxH, Math.floor(MAX_HZ / grid.f0));
   const found = new Set();
-  const audio = processChunked(track.audio, c.sr, x => subtract(x, c.sr, grid, count, margin, found), {
+  const mix = repairMix(c, 'dehum');
+  const audio = processChunked(track.audio, c.sr, x => subtract(x, c.sr, grid, count, margin, found, mix), {
     chunkS: 30, overlapS: 1.5, checkAbort: ctx.checkAbort,
     onProgress: (done, total) => ctx.onProgress?.(done / total),
   });
   if (!found.size) return empty;
+  // A faint line can be detectable well below the speech. Ignore it on
+  // clean takes unless it reaches an audible level relative to the voice.
+  if (track.clear) {
+    let peak = 0, removal = 0;
+    for (let i = 0; i < audio.length; i++) {
+      peak = Math.max(peak, Math.abs(track.audio[i]));
+      removal = Math.max(removal, Math.abs(audio[i] - track.audio[i]));
+    }
+    if (removal < 0.005 * mix * peak) return empty;
+  }
   const harmonics = [...found].sort((a, b) => a - b);
   return {
     audio,

@@ -261,6 +261,9 @@ input[type='range'] { width: 100%; height: 2rem; cursor: pointer; }
 .strength-row { display: grid; grid-template-columns: auto minmax(0, 1fr) 4.2rem auto; align-items: center; gap: 0 1.25rem; margin-block: 0.9rem 0.5rem; }
 .strength-row > label { font-size: 1.125rem; font-weight: 640; }
 .strength-row output { font-size: 1.375rem; font-weight: 640; font-stretch: 112%; font-variant-numeric: tabular-nums; text-align: right; }
+.strength-help { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 1rem; margin-bottom: 0.65rem; }
+.strength-help .hint { margin: 0; font-variant-numeric: tabular-nums; }
+.strength-help label { display: inline-flex; align-items: center; gap: 0.55rem; min-height: 2rem; cursor: pointer; font-size: 0.9375rem; }
 #strength { appearance: none; background: none; }
 #strength::-webkit-slider-runnable-track { height: 6px; background: linear-gradient(to right, var(--blue) var(--fill), var(--rule) var(--fill)); }
 #strength::-moz-range-track { height: 6px; background: linear-gradient(to right, var(--blue) var(--fill), var(--rule) var(--fill)); }
@@ -338,7 +341,11 @@ input[type='range'] { width: 100%; height: 2rem; cursor: pointer; }
 .removed.is-on { color: var(--red); font-weight: 640; text-decoration-color: currentColor; }
 
 /* The words scroll on their own, so that the search stays above them. */
-.transcript { margin-top: 0.25rem; scroll-margin-bottom: 8rem; }
+.transcript { margin-top: 0.25rem; }
+.transcript .section-head { row-gap: 0.45rem; padding-block: 0.3rem; }
+.transcript-search { margin-left: auto; }
+#transcript-picker { display: flex; align-items: center; gap: 0.6rem; min-width: 0; font-size: 0.9375rem; }
+#transcript-language { width: 14rem; min-width: 0; min-height: 2.5rem; }
 .transcript .hint { flex: 1; min-width: 15rem; max-width: none; font-size: 0.875rem; line-height: 1.3; }
 .transcript .progress p { align-items: center; }
 .transcript .progress button { margin-left: 1rem; }
@@ -351,7 +358,7 @@ input[type='range'] { width: 100%; height: 2rem; cursor: pointer; }
 .transcript.is-busy .transcript-text { min-height: max(15rem, calc(100vh - 22rem)); }
 .transcript-text p { display: grid; grid-template-columns: 4rem minmax(0, 44rem); padding-block: 0.35rem; line-height: 1.65; }
 .transcript-text time { color: var(--ink-2); font-size: 0.875rem; line-height: 1.885; font-variant-numeric: tabular-nums; }
-.transcript-text [data-word] { cursor: pointer; border-radius: 2px; }
+.transcript-text [data-word] { cursor: pointer; border-radius: 2px; overflow-wrap: anywhere; }
 .transcript-text [data-word]:hover { text-decoration: underline; text-underline-offset: 0.2em; }
 .transcript-text .is-match { background: rgb(196 30 48 / 0.16); }
 .transcript-text .is-current { background: var(--red); color: #fff; }
@@ -395,6 +402,13 @@ input[type='range'] { width: 100%; height: 2rem; cursor: pointer; }
 .site-footer :focus-visible { outline-color: var(--blue); }
 
 /* Small screens ----------------------------------------------------------- */
+@media (min-width: 68.01rem) and (max-height: 58rem) {
+  .strips-large .strip-paper { height: clamp(3.25rem, 7.25vh, 4.25rem); }
+  #ledger-slot-4 .ledger { margin-top: 0.5rem; }
+  #ledger-slot-4 .strip { padding-block: 0.2rem; min-height: 2.25rem; }
+  .qc { padding-block: 0.4rem; }
+}
+
 @media (max-width: 68rem) {
   .param { grid-template-columns: minmax(0, 1fr) auto; }
   .param-range, .param > .hint, .param > select { grid-column: 1 / -1; }
@@ -483,7 +497,10 @@ input[type='range'] { width: 100%; height: 2rem; cursor: pointer; }
   .deck-btn { min-height: 2.5rem; padding-inline: 0.6rem; }
   .now-time { grid-column: 3 / -1; grid-row: 1; }
   #transport-loop, #loudness-match { grid-row: 2; }
-  .transcript { scroll-margin-bottom: 14rem; }
+  .transcript-text { max-height: max(10rem, calc(100dvh - 24rem)); }
+  .transcript.is-busy .transcript-text { min-height: max(10rem, calc(100dvh - 24rem)); }
+  #transcript-picker { width: 100%; }
+  #transcript-language { flex: 1; min-height: 2.75rem; }
   .transcript .hint, .transcript-search, .transcript-search input { flex: 1 1 100%; }
   .transcript-search input { order: -1; min-height: 2.75rem; }
   .transcript-search output { flex: 1; }
@@ -521,6 +538,9 @@ input[type='range'] { width: 100%; height: 2rem; cursor: pointer; }
   .transcript-search .btn { padding-inline: 0.5rem; }
 }
 @media (max-height: 47rem) and (max-width: 26rem), (max-height: 42rem) and (max-width: 46rem) {
+  /* Keep the first words above the player until there's a search to navigate. */
+  .transcript-search input:placeholder-shown ~ :is(output, .btn) { display: none; }
+  .transcript-text p { grid-template-columns: minmax(3rem, max-content) minmax(0, 1fr); column-gap: 0.4rem; }
   .intro { padding-top: 0.75rem; }
   h1 { font-size: 1.45rem; }
   .intro-sub { margin-top: 0.45rem; font-size: 0.94rem; }

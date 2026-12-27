@@ -19,7 +19,7 @@ weights so Podcare runs 100% locally in the browser with no external CDN request
 - **WASM Build**: Extracted unchanged from [`@workadventure/noise-suppression`](https://github.com/workAdventure/noise-suppression) v0.2.0 (`dist/assets/deepfilternet/df_bg.wasm`)
   - License: **MIT License**
 
-## 3. Speech Recognition Model (`transcript/model.gz.1` to `model.gz.5`, `transcript/tokens.txt`)
+## 3. Fast English transcription (`transcript/model.gz.1` to `model.gz.5`, `transcript/tokens.txt`)
 
 - **Model**: [parakeet-tdt_ctc-110m](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m) by **NVIDIA** NeMo and Suno.ai
   - License: [**CC-BY-4.0**](https://creativecommons.org/licenses/by/4.0/)
@@ -28,6 +28,31 @@ weights so Podcare runs 100% locally in the browser with no external CDN request
   `sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8.tar.bz2`
   - `model.int8.onnx`, sha256 `9177a9146cf32ee0cc8152276ef95116f312018d316be37ccf57f7efea81fc1a`
 - Changes: only gzipped and split by `scripts/podcare-transcript-model.mjs`.
+
+### Multilingual transcription (`transcript/whisper/`)
+
+- [Whisper base](https://huggingface.co/openai/whisper-base) by OpenAI.
+  The model card lists the [Apache License 2.0](LICENSE-Apache-2.0.txt).
+  The [upstream implementation and weights](https://github.com/openai/whisper)
+  are also available under the [MIT License](LICENSE-Whisper.txt).
+- [ONNX Community timestamped export, revision 608c49e](https://huggingface.co/onnx-community/whisper-base_timestamped/tree/608c49e61301901684bc36cac8f74b95ff6b5a8e).
+  The quantized encoder and merged decoder from `onnx/` are gzipped and split.
+  The byte vocabulary is derived from `tokenizer.json` and stored as length-prefixed
+  tokens. The generation configuration is unchanged.
+
+### Extended language coverage (`transcript/omni-v2/`)
+
+- [Omnilingual ASR CTC 300M v2](https://github.com/facebookresearch/omnilingual-asr).
+  Copyright 2025 (c) Meta Platforms, Inc. and affiliates.
+  Licensed under the [Apache License 2.0](LICENSE-Apache-2.0.txt).
+- [sherpa-onnx export](https://huggingface.co/csukuangfj2/sherpa-onnx-omnilingual-asr-1600-languages-300M-ctc-v2-2026-02-05),
+  [8-bit quantization by clairemcw, revision 2f9e1a6](https://huggingface.co/clairemcw/omnilingual-asr-300M-ctc-v2-int8/tree/2f9e1a61183194f4902b340bc70cac619977dea7).
+  `model.int8.onnx` is gzipped and split. `tokens.txt` is unchanged.
+
+To reproduce the two multilingual packages, put the original files together
+in a directory and run `node scripts/podcare-languages.mjs DIR` with Node
+26.13.1. The script checks each upstream SHA-256 digest before packaging.
+The loader uses the compressed and uncompressed sizes in `dsp/languages.js`.
 
 ## 4. ONNX Runtime Web (`transcript/ort.wasm.bundle.min.mjs`, `transcript/ort-wasm-simd-threaded.wasm`)
 
@@ -55,7 +80,7 @@ weights so Podcare runs 100% locally in the browser with no external CDN request
   `a226e68e695548754a9ab5480a55bbcb8522aa69111cb97e4f093ddce63ad5dc` and
   `c87f6f13edf0f0ec7535ddfc9cc3387d9268cb234b70182d566c5e2edf3ca473`.
 
-## 7. MP3 verification (`mpg123-decoder.min.mjs`)
+## 7. MP3 import and verification (`mpg123-decoder.min.mjs`)
 
 - [mpg123-decoder 1.0.3](https://github.com/eshaz/wasm-audio-decoders/tree/8f2428c1cd96b54dab74836c8471ff75fe35cbee/src/mpg123-decoder)
   by Ethan Halsall. The distribution's UMD registration was replaced with an ES module
