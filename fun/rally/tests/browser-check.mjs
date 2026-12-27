@@ -86,7 +86,9 @@ async function verifyWebGLFrame(page) {
 
 async function checkHub(page) {
   assert.match(await page.title(), /Rally Atlas/);
+  // An idle hub fetches the drive's code after 1.5 s, which a slow machine reaches before this line.
   const renderModules = await page.evaluate(() => performance.getEntriesByType('resource')
+    .filter(entry => entry.startTime < 1500)
     .map(entry => new URL(entry.name).pathname)
     .filter(path => path.endsWith('/three.module.min.js') || path.includes('/world/scenery.js') || path.endsWith('/rally/cars.js')));
   assert.deepEqual(renderModules, [], 'the hub starts independently of the 3D scene and model builders');
