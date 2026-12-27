@@ -115,6 +115,7 @@ const state = {
   config: clonePlainConfig(saved?.config || FACTORY_PRESETS[0].config),
   tracks: [], // { id, name, audio, sr, channels }
   tracksVersion: 0, // goes up whenever the recordings or bookends change
+  opening: false,
   reading: false,
   intro: null,
   outro: null,
@@ -367,22 +368,38 @@ async function fetchAudio(path, name) {
   return decode(await res.arrayBuffer(), name);
 }
 
+const SAMPLE = [
+  { path: './sample/host-mic.flac', name: 'Host microphone', sample: true },
+  { path: './sample/guest-mic.flac', name: 'Guest microphone', sample: true },
+];
+
+/** The recordings on the page. While the sample downloads, its rows are there without the sound. */
+function shownTracks() {
+  return state.opening ? SAMPLE : state.tracks;
+}
+
+function setOpening(on) {
+  state.opening = on;
+  setReading(on ? t('Opening the sample recording…') : '');
+  renderTracks();
+  renderWizard();
+}
+
 async function loadSample() {
   if (state.reading || state.tracks.length) return;
   showError('');
-  setReading(t('Opening the sample recording…'));
+  setOpening(true);
+  focusRecordings();
   try {
-    const sample = await Promise.all([
-      fetchAudio('./sample/host-mic.flac', 'Host microphone'),
-      fetchAudio('./sample/guest-mic.flac', 'Guest microphone'),
-    ]);
+    const sample = await Promise.all(SAMPLE.map(({ path, name }) => fetchAudio(path, name)));
     sample.forEach((track) => addTrack({ ...track, sample: true }));
+    state.opening = false;
     setReading('');
     recordingsChanged();
     count('podcare_start', { action: 'sample' });
-    focusRecordings();
   } catch (err) {
-    setReading('');
+    setOpening(false);
+    $('load-sample').focus();
     count('podcare_import_error', { action: 'sample' });
     showError(err.message);
   }
@@ -419,7 +436,7 @@ function moveTrack(index, delta) {
 }
 
 function renderTracks() {
-  const { tracks } = state;
+  const tracks = shownTracks();
   const ids = new Set(tracks.map((t) => t.id));
   player.remove((key) => key.startsWith('track-') && !ids.has(key));
   for (const key of [...strips.strips.keys()]) if (key.startsWith('track-')) strips.unmount(key);
@@ -427,8 +444,9 @@ function renderTracks() {
   const sample = tracks.some(t => t.sample);
   $('track-section').hidden = !tracks.length;
   $('load-sample').hidden = Boolean(tracks.length);
+  $('clear-tracks').hidden = state.opening;
   $('step1-heading').textContent = t(sample ? 'Sample recording' : tracks.length ? 'Your recordings' : 'Add your recordings');
-  $('track-count').textContent = t(`${tracks.length} ${tracks.length === 1 ? 'file' : 'files'} · ${formatTime(Math.max(...tracks.map(({ audio, sr }) => audio.length / sr), 0))}`);
+  $('track-count').textContent = state.opening ? t('Opening the sample recording…') : t(`${tracks.length} ${tracks.length === 1 ? 'file' : 'files'} · ${formatTime(Math.max(...tracks.map(({ audio, sr }) => audio.length / sr), 0))}`);
   $('browse-tracks').textContent = t(sample ? 'Use my own audio' : tracks.length ? 'Add more files' : 'Choose files');
   $('browse-tracks').classList.toggle('btn-quiet', Boolean(tracks.length));
   $('drop-hint').textContent = t(sample ? 'Adding your own files will replace these sample tracks.' : tracks.length ? 'Add another microphone from this conversation.' : 'One mixed episode or a file for each microphone.');
@@ -436,13 +454,15 @@ function renderTracks() {
   const longest = () => Math.max(...state.tracks.map((t) => t.audio.length / t.sr));
 
   tracks.forEach((track, i) => {
-    if (!player.has(track.id)) {
+    const row = $('track-list').children[i];
+    row.inert = state.opening;
+    if (!state.opening && !player.has(track.id)) {
       player.add(track.id, { audio: track.audio, sr: track.sr, label: track.name, detail: 'Recording, as it came in', inks: BEFORE, group: 'episode' });
     }
-    strips.mount($('track-list').children[i], {
-      key: track.id,
+    strips.mount(row, {
+      key: track.id || `track-${track.path}`,
       label: track.name,
-      note: channelNote(track),
+      note: state.opening ? '' : channelNote(track),
       inks: BEFORE,
       span: longest,
       actions: () => [
@@ -1009,6 +1029,9 @@ function onLiveMessage(msg) {
 // ---------------------------------------------------------------------------
 function renderSummary() {
   const { tracks, config } = state;
+  $('track-hint').textContent = t(shownTracks().length > 1
+    ? (config.align && !config.nocut ? 'The first mic is the timing reference. Podcare checks the other mics for a matching signal.' : 'The tracks will be mixed together from the start, without shifting them.')
+    : 'Your original stays unchanged. Download the cleaned version as a new mono file.');
   if (!tracks.length) return;
   const length = formatTime(Math.max(...tracks.map((t) => t.audio.length / t.sr)));
   const soundS = tracks.reduce((sum, t) => sum + t.audio.length / t.sr, 0);
@@ -1016,9 +1039,6 @@ function renderSummary() {
   const steps = DEFAULT_STAGE_ORDER.filter((id) => isStageOn(id, config)).length;
   const loudness = t(config.master ? `${decimal(config.lufs, 0)} LUFS target` : 'No final loudness adjustment');
   const timing = t(config.nocut ? 'Keep exact timing' : isStageOn('tighten', config) ? 'Shorten long pauses' : 'Keep pauses');
-  $('track-hint').textContent = t(tracks.length > 1
-    ? (config.align && !config.nocut ? 'The first mic is the timing reference. Podcare checks the other mics for a matching signal.' : 'The tracks will be mixed together from the start, without shifting them.')
-    : 'Your original stays unchanged. Download the cleaned version as a new mono file.');
   $('process-summary').textContent = `${files} · ${length} · ${t(`${steps} steps at ${Math.round(config.strength * 100)}% strength`)} · ${loudness} · ${timing}`;
   if (soundS > 5400) $('process-summary').append(` — ${t('For a long episode, close other tabs to free up memory.')}`);
 }
@@ -1507,7 +1527,7 @@ function renderWizard() {
     if (n === step) tab.setAttribute('aria-current', 'step');
     else tab.removeAttribute('aria-current');
   }
-  $('intro').hidden = step !== 1 || state.tracks.length > 0;
+  $('intro').hidden = step !== 1 || shownTracks().length > 0;
   $('studio-title').hidden = !$('intro').hidden;
 
   $('cancel-btn').hidden = !busy;
@@ -1525,10 +1545,10 @@ function renderWizard() {
   const head = $(`wizard-step-${step}`).querySelector('.step-head');
   // Moving it for nothing would take the keyboard focus away.
   if ($('step-nav').parentNode !== head) head.append($('step-nav'));
-  $('step-nav').hidden = busy || (step === 1 && !state.tracks.length);
+  $('step-nav').hidden = busy || (step === 1 && !shownTracks().length);
   $('wizard-start-over').hidden = step !== 3;
   $('wizard-back').hidden = step === 1;
-  $('wizard-next').hidden = step === 3 || !state.tracks.length;
+  $('wizard-next').hidden = step === 3 || !shownTracks().length;
   $('wizard-next-name').textContent = step < 3 ? t(STEP_NAMES[step]) : '';
   $('wizard-next').disabled = $('quick-start').disabled = state.reading;
   $('quick-start').textContent = t(state.result ? (stale ? 'Apply changes' : 'View result') : 'Clean up now');

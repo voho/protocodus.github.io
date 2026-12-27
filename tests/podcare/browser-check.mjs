@@ -250,7 +250,7 @@ async function checkPlays(page, selector, label) {
 
 async function loadSample(page) {
   await page.locator('#load-sample').click();
-  await page.waitForFunction(() => document.querySelectorAll('#track-list .strip').length === 2);
+  await page.waitForFunction(() => document.querySelectorAll('#track-list .strip:not([inert])').length === 2);
 }
 
 async function checkOpeningActions(page, selectors = ['#browse-tracks', '#load-sample']) {
@@ -325,7 +325,23 @@ try {
   const checkDock = async () => check(Math.abs((await page.locator('.deck').boundingBox()).height - dock.height) < 1, 'the player has the same size on every step');
   current = 'recordings';
   check(await page.locator('#wizard-next').isHidden(), 'there is no next step before a recording is added');
-  await loadSample(page);
+  await page.route('**/sample/*.flac', route => route.fulfill({ status: 503 }));
+  await page.locator('#load-sample').click();
+  await page.locator('#error-banner').waitFor();
+  check(await page.locator('#intro').isVisible() && await page.locator('#load-sample').isEnabled(), 'a sample that does not load can be tried again');
+  await page.unroute('**/sample/*.flac');
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route('**/sample/*.flac', async route => { await held; await route.continue(); });
+  await page.locator('#load-sample').click();
+  check(await page.locator('#track-list .strip[inert]').count() === 2 && await page.locator('#wizard-next').isDisabled(),
+    'the rows of the sample are there while it downloads');
+  const rowTops = () => page.locator('#track-list .strip-paper').evaluateAll(papers => papers.map(paper => paper.getBoundingClientRect().top).join());
+  const waiting = await rowTops();
+  release();
+  await page.waitForFunction(() => document.querySelectorAll('#track-list .strip:not([inert])').length === 2);
+  check(await rowTops() === waiting, 'nothing moves when the sound arrives');
+  await page.unroute('**/sample/*.flac');
   check(await page.locator('#load-sample').isHidden(), 'a sample cannot replace a session in progress');
   check(await page.locator('#quick-preset').inputValue() === 'podcare-standard', 'Balanced is selected by default');
   check(await page.evaluate(inked, '#track-list canvas'), 'every recording has a print');
