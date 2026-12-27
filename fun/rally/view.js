@@ -13,6 +13,7 @@ import { makeGhostCar } from './ghost-car.js';
 import { airLight, applyStageLighting, carShadow, distantShadow, headlamp, outsideShadowCache, positionShadow, shadowReach, sunDirection, weather } from './world/daylight.js';
 import { CONDITIONS } from './conditions.js';
 import { createPostProcess } from './postprocess.js';
+import { createGovernor, qualitySteps } from './quality.js';
 import { detectShaderCaps } from './world/shader-caps.js';
 import { bakeVisibility, loadVisibility } from './world/visibility.js';
 
@@ -47,12 +48,19 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     carId;
   let contextVersion = 0;
   const inFlight = [];
+  // Where the browser can time the graphics card, spare capacity shows before a
+  // better picture is tried.
+  let timer = null,
+    timing = null,
+    gpuTime = 0;
   function discardContextAllocations() {
     // After a loss Three builds a new WebGL cache. Detach the old cache's
     // dispose listeners while its handles are already invalid, keeping the
     // geometry arrays and decoded images available to the replacement cache.
     contextVersion++;
     inFlight.length = 0;
+    timer = timing = null;
+    gpuTime = 0;
     post?.invalidate();
     const geometries = new Set();
     const materials = new Set();
@@ -201,21 +209,12 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     sceneWidth = 0,
     sceneHeight = 0,
     still = 0;
-  // Each step down gives up the least visible quality first: resolution on
-  // dense displays, then vegetation and shadow detail, then post-processing.
-  // `scale` is the size of the picture and `drawn` that of the scene behind it.
-  // The frames before fill in what a smaller scene leaves out.
-  const ladder = [[0, 1.5, 1.2], [0, 1.5, 1], [0, 1.25, 0.84], [1, 1.25, 0.75], [1, 1, 0.6], [2, 0.58, 0.58]]
-    .map(([detail, size, drawn]) => ({ detail, scale: Math.min(fullScale, size), drawn: Math.min(fullScale, drawn) }))
-    .filter((step, i, steps) => !i || step.detail !== steps[i - 1].detail || step.drawn !== steps[i - 1].drawn);
-  let level = software ? ladder.length - 1 : 0,
+  const ladder = qualitySteps(fullScale),
+    governor = createGovernor(ladder);
+  // A CPU rasterizer stays on the last step: nothing above it can reach the target.
+  let level = software ? ladder.length - 1 : governor.level,
     detail = ladder[level].detail,
     renderedLevel = -1;
-  let frameTime = 1 / 60,
-    overBudget = 0,
-    steady = 0,
-    sinceRaise = Infinity,
-    patience = 8;
   let exposure = 1.04,
     visualBrakeHeat = 0,
     visualDirt = 0;
@@ -224,6 +223,8 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
   let worldWarm = false, sectorsWarm = false;
   async function configure(nextRoute, nextCar, { signal, onProgress, condition: nextCondition = condition, ghostCar: nextGhost = ghostCar } = {}) {
     signal?.throwIfAborted();
+    // A restored context has lost its extensions.
+    timer = gl.getExtension('EXT_disjoint_timer_query_webgl2');
     if (nextCondition !== condition) {
       onProgress?.(0.56, 'Changing the weather');
       await world.setCondition(nextCondition, signal);
@@ -362,33 +363,21 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     }
   }
 
+  function readTiming() {
+    if (!timing || !gl.getQueryParameter(timing, gl.QUERY_RESULT_AVAILABLE)) return;
+    const seconds = gl.getQueryParameter(timing, gl.QUERY_RESULT) / 1e9;
+    if (!gl.getParameter(timer.GPU_DISJOINT_EXT)) gpuTime = gpuTime ? gpuTime + (seconds - gpuTime) * 0.08 : seconds;
+    gl.deleteQuery(timing);
+    timing = null;
+  }
+
   function sampleFrame(dt) {
+    readTiming();
     // Hold 60 fps, or the display's own rate when the browser paces it lower.
-    // An averaged frame time notices a steady 45 fps; a brief hitch decays
-    // before the half second is up.
-    const target = displayFrameSeconds();
-    frameTime += (Math.min(dt, 0.1) - frameTime) * 0.08;
-    // A CPU rasterizer stays on the last step: nothing above it can reach the target.
-    if (software) return;
-    overBudget = frameTime > target * 1.15 ? overBudget + dt : 0;
-    steady += dt;
-    sinceRaise += dt;
-    let next = level;
-    if (overBudget > 0.5 && level < ladder.length - 1) {
-      next = level + 1;
-      // The display hides spare capacity, so raising is a trial. Wait longer
-      // after each trial that fails.
-      if (sinceRaise < 5) patience = Math.min(120, patience * 2);
-    } else if (frameTime < target * 1.06 && steady > patience && level > 0) {
-      next = level - 1;
-      sinceRaise = 0;
-    }
-    if (next !== level) {
-      level = next;
-      detail = ladder[level].detail;
-      frameTime = target;
-      overBudget = steady = 0;
-    }
+    if (!governor.sample(dt, displayFrameSeconds(), gpuTime) || software) return;
+    level = governor.level;
+    detail = ladder[level].detail;
+    gpuTime = 0;
   }
 
   function updateStageShadows(position, fx, fz, force = false) {
@@ -412,7 +401,9 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     const width = canvas.clientWidth,
       height = canvas.clientHeight;
     if (measure && dt > 0) sampleFrame(dt);
-    const activeDetail = detail;
+    const timed = measure && timer && !timing && level > 0;
+    if (timed) gl.beginQuery(timer.TIME_ELAPSED_EXT, (timing = gl.createQuery()));
+    const activeDetail = detail, { reach } = ladder[level];
     const qualityChanged = level !== renderedLevel;
     if (qualityChanged) {
       renderedLevel = level;
@@ -427,7 +418,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
           activeDetail === 0 ? fullShadowSize : activeDetail === 1 ? 1024 : 512,
         );
         for (const light of [sun, broadSun]) {
-          const resolution = light === sun ? size : Math.min(1024, size);
+          const resolution = reach > 1 ? fullShadowSize + 512 : light === sun ? size : Math.min(1024, size);
           if (resolution !== light.shadow.mapSize.x) {
             light.shadow.mapSize.setScalar(resolution);
             light.shadow.map?.dispose();
@@ -594,7 +585,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
       .transformDirection(camera.matrixWorldInverse);
     world.updateCarWake?.(s);
     world.updateKnocked(s, dt);
-    world.update(camera, activeDetail);
+    world.update(camera, activeDetail, reach);
     if (ghost) {
       if (ghostPose) ghost.place(ghostPose, s);
       else ghost.group.visible = false;
@@ -688,6 +679,7 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     }
     const fence = inFlight.length < 3 && gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     if (fence) inFlight.push(fence);
+    if (timed) gl.endQuery(timer.TIME_ELAPSED_EXT);
   }
   // Three frames may wait for the graphics card. Not every browser stops a slow
   // one from collecting more, and then the car answers the wheel seconds late.
@@ -874,9 +866,12 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     },
     getStats() {
       return {
-        fps: Math.round(1 / frameTime),
+        fps: Math.round(1 / governor.frameTime),
         detail,
         scale,
+        drawn: ladder[level].drawn,
+        reach: ladder[level].reach,
+        gpu: gpuTime * 1000,
         calls: lastSceneStats.calls,
         triangles: lastSceneStats.triangles,
         programs: renderer.info.programs.length,
