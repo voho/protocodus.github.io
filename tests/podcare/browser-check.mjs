@@ -363,6 +363,11 @@ try {
   check(weak !== strong, 'the preview follows the strength');
   check(await page.locator('#transport-play').getAttribute('aria-label') === 'Pause', 'the preview keeps playing through a change');
   await checkPlays(page, '#live-before .strip-play', 'Before');
+  const centers = await page.evaluate(() => ['transport-play', 'now-time', 'loudness-match'].map(id => {
+    const { left, right } = document.getElementById(id).getBoundingClientRect();
+    return (left + right) / 2;
+  }));
+  check(Math.max(...centers) - Math.min(...centers) < 1, 'Play, the time and Same volume stand on one center line');
   const place = await page.locator('#live-after .strip-note').innerText();
   const whole = await page.locator('#live-before .strip-paper').boundingBox();
   await page.locator('#live-before .strip-paper').click({ position: { x: whole.width * 0.3, y: whole.height / 2 } });
