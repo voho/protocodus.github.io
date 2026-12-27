@@ -149,7 +149,6 @@ const transcript = new Transcript(player, (result) => {
 });
 const heardDemo = new Set();
 player.matchLoudness = saved?.loudnessMatch ?? true;
-player.loop = saved?.loop ?? false;
 
 /** What the audio depends on: everything but the file format, which is applied on export. */
 function settingsKey(config) {
@@ -173,7 +172,6 @@ function persist() {
     activePresetId: state.presetId,
     config: state.config,
     loudnessMatch: player.matchLoudness,
-    loop: player.loop,
   });
 }
 
@@ -1246,7 +1244,6 @@ function showResult(msg, job) {
   strips.mount($('result-final'), { key: 'final', label: 'After', note: formatTime(outputDurationS), inks: AFTER, span, shared: true });
 
   renderQc(msg);
-  $('toggle-waveform').setAttribute('aria-pressed', 'false');
   renderFormat();
   showStep();
   // Fonts, layout and the two canvases are ready only now that the step is on screen.
@@ -1267,8 +1264,7 @@ function renderQc(msg) {
     ['Length', formatTime(outputDurationS), cuts.length ? `${savedS.toFixed(1)} s shorter` : ''],
   ];
   const type = format.split('_')[0].replace(/\d+$/, '').toUpperCase();
-  $('qc-heading').textContent = t(qc.ok ? (download ? '{type} checks passed' : 'Checks passed') : 'Check before publishing', { type });
-  $('qc-heading').classList.toggle('is-ok', qc.ok);
+  $('qc-status').textContent = t(qc.ok ? (download ? '{type} passed' : 'Passed') : 'Check before publishing', { type });
   $('qc-list').replaceChildren(...rows.map(([name, value, note]) =>
     el('div', {}, el('dt', {}, t(name)), el('dd', { className: 'num' }, value, note ? el('small', {}, ` ${t(note)}`) : null))));
   const warnings = new Set([...msg.qc.warnings, ...qc.warnings]);
@@ -1428,12 +1424,9 @@ function renderTransport() {
   const source = player.sources.get(player.active);
   $('transport').hidden = !source && !open;
   $('live-place').hidden = open !== 'live' || !Number($('live-range').max);
-  $('transport-loop').hidden = open === 'live';
   $('loudness-match').hidden = !open && !source?.matchTo;
-  $('toggle-waveform').hidden = open !== 'result';
   $('now-row').hidden = !source || pair.includes(player.active);
   $('now-time').style.visibility = source ? '' : 'hidden';
-  $('transport-loop').setAttribute('aria-pressed', String(player.loop));
   $('loudness-match').setAttribute('aria-pressed', String(player.matchLoudness));
   $('transport-play').setAttribute('aria-label', t(player.playing ? 'Pause' : 'Play'));
   $('transport').classList.toggle('is-playing', player.playing);
@@ -1489,6 +1482,7 @@ function renderWizard() {
   // Moving it for nothing would take the keyboard focus away.
   if ($('step-nav').parentNode !== head) head.append($('step-nav'));
   $('step-nav').hidden = busy || (step === 1 && !state.tracks.length);
+  $('wizard-start-over').hidden = step !== 3;
   $('wizard-back').hidden = step === 1;
   $('wizard-next').hidden = step === 3 || !state.tracks.length;
   $('wizard-next-name').textContent = step < 3 ? t(STEP_NAMES[step]) : '';
@@ -1726,10 +1720,8 @@ $('download-qc').addEventListener('click', downloadReport);
 $('transcript').addEventListener('toggle', (e) => {
   if (e.target.open) e.target.scrollIntoView({ block: 'start' });
 });
-$('toggle-waveform').addEventListener('click', (e) => {
-  const on = e.currentTarget.getAttribute('aria-pressed') !== 'true';
-  e.currentTarget.setAttribute('aria-pressed', String(on));
-  for (const key of ['original', 'final']) strips.showWaveform(key, on);
+$('audio-checks').addEventListener('toggle', (e) => {
+  if (e.target.open) e.target.scrollIntoView({ block: 'nearest' });
 });
 for (const format of ['txt', 'srt']) {
   $(`transcript-${format}`).addEventListener('click', () => {
@@ -1753,7 +1745,6 @@ new ResizeObserver(() => {
   drawnNow = null;
   if (player.active) drawNow();
 }).observe($('now-paper'));
-$('transport-loop').addEventListener('click', () => player.setLoop(!player.loop));
 $('loudness-match').addEventListener('click', () => player.setMatchLoudness(!player.matchLoudness));
 document.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey || e.code !== 'Space' || $('transport').hidden) return;

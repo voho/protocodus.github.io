@@ -1,6 +1,6 @@
 // A strip is one playable sound: a play button, a name and a print that shows the
 // position and takes you anywhere you click.
-import { analyse, drawPrint, waveform } from './print.js';
+import { analyse, drawPrint } from './print.js';
 import { formatTime } from './player.js';
 import { t } from './i18n.js';
 
@@ -147,15 +147,6 @@ export class Strips {
     const source = this.player.sources.get(key);
     source.print ||= analyse(source.audio, source.sr);
     return source.print;
-  }
-
-  showWaveform(key, show) {
-    const strip = this.strips.get(key);
-    const source = this.player.sources.get(key);
-    if (!strip || !source) return;
-    if (show) source.waveform ||= waveform(source.audio);
-    strip.print = show ? source.waveform : this.printOf(key);
-    this._draw(strip);
   }
 
   setNote(key, note) {

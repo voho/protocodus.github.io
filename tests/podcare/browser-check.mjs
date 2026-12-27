@@ -210,11 +210,16 @@ async function checkWayOn(page, selectors) {
   await page.evaluate(() => window.scrollTo(0, 0));
 }
 
+async function downloadReport(page) {
+  await page.locator('#audio-checks summary').click();
+  await page.locator('#download-qc').click();
+}
+
 async function checkDownloadActions(page) {
   await checkWayOn(page, ['#wizard-back', '#download-audio', '#coffee']);
-  const [steps, stats, after, download] = await page.evaluate(() => ['#ledger', '.qc', '#result-final', '#download-audio']
+  const [steps, stats, after, download] = await page.evaluate(() => ['#ledger', '#audio-checks', '#result-final', '#download-audio']
     .map(selector => document.querySelector(selector).getBoundingClientRect().toJSON()));
-  check(steps.bottom <= stats.top, 'the numbers are under the steps');
+  check(steps.bottom <= stats.top, 'the audio checks are under the steps');
   check(download.height >= 40 && download.bottom > after.top && download.top < after.bottom + 20, 'the download is beside or right below After');
   const support = page.locator('#coffee');
   check(await support.getAttribute('target') === '_blank' && await support.getAttribute('href') === 'https://buymeacoffee.com/protocodus', 'support opens separately without losing audio');
@@ -440,7 +445,6 @@ try {
   current = 'cleanup';
   await page.locator('#wizard-next').click();
   await page.locator('[data-key="stage:dehum"] .strip-play').waitFor();
-  await page.locator('#transport-loop').click();
   await checkPlays(page, '[data-key="stage:dehum"] .strip-play', 'Remove mains hum');
   check(await page.locator('#cancel-btn').isVisible(), 'a step plays while the cleanup is still running');
   await page.locator('#export-actions').waitFor({ timeout: 120000 });
@@ -473,6 +477,8 @@ try {
   check(heads.length === 2 && Math.abs(heads[0] - heads[1]) < 1, `one playhead runs through Before and After: ${heads}`);
   const { x, width: across } = await original.boundingBox();
   check(Math.abs(heads[0] - x - across * 0.8) < 0.03 * across, 'the same moment stays at the same place in both versions');
+  check(!await page.locator('.qc').isVisible(), 'the numbers show only in the open Audio checks');
+  await page.locator('#audio-checks summary').click();
   const qc = await page.locator('.qc').innerText();
   for (const unit of [/\d LUFS/, /\d dBTP/]) check(unit.test(qc), `delivery check without ${unit}`);
   const report = JSON.parse((await waitForDownloadBytes(page, () => page.locator('#download-qc').click())).bytes);
@@ -489,11 +495,6 @@ try {
   });
   check(supports === 1, 'the support click is counted once');
   await checkFits(page);
-  const spectrum = await page.locator('#result-final canvas').evaluate(c => c.toDataURL());
-  await page.locator('#toggle-waveform').click();
-  check(await page.locator('#result-final canvas').evaluate(c => c.toDataURL()) !== spectrum, 'optional waveform is available');
-  await page.locator('#toggle-waveform').click();
-  check(await page.locator('#result-final canvas').evaluate(c => c.toDataURL()) === spectrum, 'restores the original spectrogram');
 
   current = 'transcript';
   check(await page.locator('#transcript-write').isHidden(), 'the transcript is folded until it is opened');
@@ -684,7 +685,7 @@ try {
   await narrow.locator('#export-actions').waitFor({ timeout: 120000 });
   await checkLayout(narrow, 'small-3-result');
   await checkDownloadActions(narrow);
-  const receipt = JSON.parse((await waitForDownloadBytes(narrow, () => narrow.locator('#download-qc').click())).bytes);
+  const receipt = JSON.parse((await waitForDownloadBytes(narrow, () => downloadReport(narrow))).bytes);
   check(receipt.outputSr === 48000 && Math.round(receipt.outputDurationS * receipt.outputSr) === 48000 * 5 + 117,
     'one-click cleanup keeps every sample at the native rate with video sync');
   const noise = receipt.stageLogs.find(s => s.stageId === 'denoise').metrics[file.name];
@@ -791,7 +792,7 @@ try {
   await limited.locator('#step-tab-1').click();
   await limited.locator('#quick-start').click();
   await limited.locator('#export-actions').waitFor({ timeout: 60000 });
-  const fallback = JSON.parse((await waitForDownloadBytes(limited, () => limited.locator('#download-qc').click())).bytes);
+  const fallback = JSON.parse((await waitForDownloadBytes(limited, () => downloadReport(limited))).bytes);
   check(fallback.qc.warnings.some(w => w.includes('Studio')), 'Studio fallback should be explained');
   const applied = fallback.stageLogs.find(s => s.stageId === 'denoise').metrics[file.name];
   check(applied?.engine === 'neural' && applied.studioFallback, 'a missing Studio file must leave the primary network active');

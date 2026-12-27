@@ -31,7 +31,6 @@ export class StudioPlayer {
     this.map = { cuts: [], introS: 0 };
     this.active = null;
     this.playing = false;
-    this.loop = false;
     this.matchLoudness = true;
     this.position = 0; // seconds on the active source's own clock
     this.ctx = null;
@@ -43,7 +42,7 @@ export class StudioPlayer {
    * audio: Float32Array or Int16Array. label and detail say what it is, inks are its colors
    * for quiet and for loud sound, each [r, g, b]. matchTo: with "same volume" on, the key of the sound this
    * one should be as loud as. levelOf: whose gain to borrow, for the sounds of a difference.
-   * loops: starts over at the end even when Loop is off.
+   * loops: starts over at the end.
    */
   add(key, { audio, sr, label, detail = '', inks, group = key, timeline = 'raw', matchTo = null, levelOf = key, loops = false, meter }) {
     const wasActive = this.active === key;
@@ -93,7 +92,7 @@ export class StudioPlayer {
     const elapsed = Math.max(0, this.ctx.currentTime - this.voice.startedAt);
     const t = this.voice.offset + elapsed;
     const dur = this.duration();
-    return this._loops() && dur ? t % dur : Math.min(t, dur);
+    return this.sources.get(this.active)?.loops && dur ? t % dur : Math.min(t, dur);
   }
 
   /** The same moment on another source's clock, or null if it is a different recording. */
@@ -200,13 +199,6 @@ export class StudioPlayer {
     this.seek(this.time() + delta);
   }
 
-  setLoop(loop) {
-    this.position = this.time();
-    this.loop = loop;
-    if (this.playing) this._start();
-    this.onChange();
-  }
-
   setMatchLoudness(on) {
     this.matchLoudness = on;
     this._updateGain();
@@ -215,10 +207,6 @@ export class StudioPlayer {
 
   _updateGain() {
     if (this.playing) this.voice.gain.gain.setTargetAtTime(this._gain(), this.ctx.currentTime, 0.02);
-  }
-
-  _loops() {
-    return this.loop || Boolean(this.sources.get(this.active)?.loops);
   }
 
   _gain() {
@@ -270,10 +258,9 @@ export class StudioPlayer {
   _start() {
     this.unlock();
     const source = this.sources.get(this.active);
-    const { audio, sr } = source;
+    const { audio, sr, loops } = source;
     const window = sr * WINDOW_S;
     const long = audio.length > 3 * window;
-    const loop = this._loops();
     const level = this._gain();
     const gain = this.ctx.createGain();
     gain.connect(this.ctx.destination);
@@ -294,10 +281,10 @@ export class StudioPlayer {
         if (this.buffers.size > 2) this.buffers.delete(this.buffers.keys().next().value);
       }
       node.buffer = buffer;
-      node.loop = !long && loop;
+      node.loop = !long && loops;
       node.connect(gain);
       nodes.add(node);
-      pos = end === audio.length && loop ? 0 : end;
+      pos = end === audio.length && loops ? 0 : end;
       node.onended = () => {
         nodes.delete(node);
         if (this.voice !== voice) return;

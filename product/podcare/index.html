@@ -126,6 +126,7 @@
           <h2 id="step1-heading" tabindex="-1">Add your recordings</h2>
           <!-- app.js moves this to the step that is open. -->
           <div id="step-nav" class="step-nav" hidden>
+            <button id="wizard-start-over" type="button" class="btn btn-quiet">Start over</button>
             <button id="wizard-back" type="button" class="btn btn-quiet"><span aria-hidden="true">←</span> Back</button>
             <button id="wizard-next" type="button" class="btn btn-go">Next: <span id="wizard-next-name"></span> <span aria-hidden="true">→</span></button>
           </div>
@@ -276,13 +277,14 @@
           <ol id="ledger-list"></ol>
         </div>
         <div id="result" hidden>
-          <div class="qc">
-            <h3 id="qc-heading">Delivery check</h3>
-            <dl id="qc-list"></dl>
-            <button id="download-qc" type="button" class="btn-text">Report</button>
-            <button id="wizard-start-over" type="button" class="btn-text">Start over</button>
-          </div>
-          <p id="qc-protection" class="hint" hidden></p>
+          <details id="audio-checks" class="fold">
+            <summary>Audio checks <span id="qc-status" class="fold-note"></span></summary>
+            <div class="qc">
+              <dl id="qc-list"></dl>
+              <button id="download-qc" type="button" class="btn-text">Report</button>
+            </div>
+            <p id="qc-protection" class="hint" hidden></p>
+          </details>
           <ul id="qc-warnings" class="qc-warnings"></ul>
           <details id="transcript" class="fold transcript">
             <summary>Transcript <span class="fold-note">Text and subtitles in the language that is spoken</span></summary>
@@ -335,6 +337,8 @@
     <div class="wrap deck-bar" data-analytics-ignore>
       <div id="transport" class="transport">
         <button id="transport-play" type="button" class="deck-play" aria-label="Play"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="i-play" d="M4 2.2v11.6L13.6 8z"/><path class="i-pause" d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z"/></svg></button>
+        <p id="now-time" class="now-time num"><span id="time-current">0:00</span> / <span id="time-total">0:00</span></p>
+        <button id="loudness-match" type="button" class="deck-btn" aria-pressed="true" title="Plays every version equally loud, so you compare the sound and not the volume">Same volume</button>
         <!-- app.js shows the two versions that the open step compares. -->
         <div class="versions">
           <label id="live-place" class="live-place" for="live-range">
@@ -359,12 +363,6 @@
             <div id="now-paper" class="strip-paper" tabindex="0" role="slider" aria-label="Position" aria-valuemin="0"><canvas></canvas><i class="strip-head"></i></div>
           </div>
         </div>
-        <p id="now-time" class="now-time num"><span id="time-current">0:00</span> / <span id="time-total">0:00</span></p>
-        <div class="deck-options">
-          <button id="transport-loop" type="button" class="deck-btn" aria-pressed="false">Loop</button>
-          <button id="loudness-match" type="button" class="deck-btn" aria-pressed="true" title="Plays every version equally loud, so you compare the sound and not the volume">Same volume</button>
-          <button id="toggle-waveform" type="button" class="deck-btn" aria-pressed="false" hidden>Waveform</button>
-        </div>
         <!-- Beside After, which is what it downloads. -->
         <div id="export-actions" class="export" hidden>
           <label class="sr-only" for="export-format">File format</label>
@@ -377,7 +375,7 @@
     <div class="private">
       <div class="wrap">
         <p><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 7V5a4 4 0 0 1 8 0v2h1v8H3V7zm2 0h4V5a2 2 0 0 0-4 0z"/></svg> <strong><span>On your computer. </span>Nothing is uploaded.</strong> <span>Free, with no account.</span></p>
-        <a href="https://buymeacoffee.com/protocodus" id="coffee" class="coffee-btn" target="_blank" rel="noopener" title="Buy me a coffee (opens in a new tab)" data-analytics-cta="player_buy_me_a_coffee" data-analytics-action="open_support"><img width="20" height="20" src="/assets/images/buymeacoffee.svg" alt=""> <span class="coffee-prompt">Happy with the result?</span> <span aria-hidden="true" class="coffee-label">Buy me a coffee</span><span aria-hidden="true" class="coffee-short">Coffee</span><span class="sr-only">Buy me a coffee (opens in a new tab)</span></a>
+        <a href="https://buymeacoffee.com/protocodus" id="coffee" class="coffee-btn" target="_blank" rel="noopener" title="Buy me a coffee (opens in a new tab)" data-analytics-cta="player_buy_me_a_coffee" data-analytics-action="open_support"><img width="20" height="20" src="/assets/images/buymeacoffee.svg" alt=""> <span aria-hidden="true" class="coffee-label">Buy me a coffee</span><span aria-hidden="true" class="coffee-short">Coffee</span><span class="sr-only">Buy me a coffee (opens in a new tab)</span></a>
       </div>
     </div>
   </div>

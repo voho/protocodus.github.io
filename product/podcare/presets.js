@@ -227,7 +227,6 @@ export function loadStudioState() {
       activePresetId: typeof parsed.activePresetId === 'string' ? parsed.activePresetId : 'podcare-standard',
       config,
       loudnessMatch: parsed.loudnessMatch !== false,
-      loop: Boolean(parsed.loop),
     };
   } catch {
     return null;
@@ -243,7 +242,6 @@ export function saveStudioState(state) {
       activePresetId: state.activePresetId || '',
       config: plainConfig(state.config),
       loudnessMatch: Boolean(state.loudnessMatch),
-      loop: Boolean(state.loop),
     }),
   );
 }
