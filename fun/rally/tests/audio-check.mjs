@@ -568,6 +568,15 @@ const drivingState = (carId) => ({
     }
     return Math.hypot(re, im);
   };
+  // The third overtone of a pure note at a given drive, against the note itself.
+  const rasp = (drive) => {
+    const voice = new EngineVoice({ processorOptions: { car: 'subaru' } }), [ear] = voice.ears;
+    ear.sing.tune(2000, 1.4);
+    ear.tone.tune(1500, 0.8);
+    const note = Float32Array.from({ length: 48000 }, (_, i) => voice.shout(ear, 0.3 * Math.sin((2 * Math.PI * 300 * i) / 48000), drive, 1, 0, 1));
+    return tone(note, 900) / tone(note, 300);
+  };
+  assert.ok(rasp(6) > 5 * rasp(1.2), 'the exhaust rasps when it is driven hard');
   for (const [car, cylinders] of [['subaru', 4], ['lancia', 4], ['audi', 5]]) {
     const wild = run(car, 3, (t) => ({ rpm: [300, 12000, 980][Math.floor(t)], load: Math.floor(t * 8) % 2, boost: 1, bang: Math.floor(t * 16) % 2, cut: Math.floor(t * 3) % 2, speed: 90, gear: Math.floor(t * 2) }));
     for (const x of [wild.exhaust, wild.bay]) assert.ok(x.every((v) => Math.abs(v) < 40), car + ' engine stays finite and bounded');

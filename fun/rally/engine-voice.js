@@ -5,7 +5,8 @@
 // Nothing here is a loop: no two strokes burn alike. The filters are set for
 // 48 kHz, the rate that audio.js opens.
 // The lift-off, the spark cut, the burns that depend on the one before, the
-// throttle punch and the pipes that detune as they cool follow the approach of
+// throttle punch, the pipes that detune as they cool and the drive that rises
+// with revs and throttle follow the approach of
 // https://github.com/rawcommit-dev/engine-sound-synth
 const SPEED = 540; // of sound in the exhaust gas at full power, m/s
 const TAU = 2 * Math.PI;
@@ -13,7 +14,9 @@ const TAU = 2 * Math.PI;
 // `fire` is when each cylinder fires, as a share of two crank turns, and
 // `header` the length of its pipe in metres, in the same order. The pipes from
 // the turbine back, and what they let through, were fitted to the spectrum of
-// recordings of the real cars.
+// recordings of the real cars. `drive` is how hard the exhaust overloads, `growl`
+// and `edge` the notes in Hz that it stresses at idle and at the redline, and
+// `scream` how much the top of the revs sings.
 const ENGINES = {
   // Both cylinders of one bank fire in a row, and the pipes of the other bank
   // cross under the block: the boxer's offbeat rumble.
@@ -21,17 +24,20 @@ const ENGINES = {
     fire: [0, 0.25, 0.5, 0.75], header: [0.42, 0.5, 1.12, 1.24], charge: [1, 0.95, 0.9, 0.97],
     turbine: 0.85, churn: 1.1, downpipe: 2.69, box: 0.55, wool: 0.92, tail: 0.34, jet: 3.3, volume: 0.72,
     plenum: 118, block: [780, 1240, 1980, 3150], teeth: [13, 17, 21, 24, 27], afterburn: 1,
+    drive: 5, growl: 420, edge: 1500, scream: 0.6,
   },
   lancia: {
     fire: [0, 0.25, 0.5, 0.75], header: [0.31, 0.24, 0.36, 0.27], charge: [1, 0.93, 1.04, 0.96],
     turbine: 0.4, churn: 1.1, downpipe: 1.39, box: 0.32, wool: 0.92, tail: 0.34, jet: 2, volume: 0.9,
     plenum: 142, block: [920, 1430, 2350, 3700], teeth: [12, 16, 19, 23, 26], afterburn: 1.2,
+    drive: 6, growl: 600, edge: 2100, scream: 1,
   },
   // Five cylinders fire 144 degrees apart, so the pulses never line up with the crank.
   audi: {
     fire: [0, 0.2, 0.4, 0.6, 0.8], header: [0.45, 0.6, 0.52, 0.7, 0.48], charge: [1, 0.94, 1.05, 0.9, 1.02],
     turbine: 0.4, churn: 1.2, downpipe: 1.72, box: 0.25, wool: 0.43, tail: 0.31, jet: 2.8, volume: 1.05,
     plenum: 131, block: [860, 1350, 2150, 3400], teeth: [12, 17, 20, 25, 29], afterburn: 1.8,
+    drive: 6.5, growl: 700, edge: 2500, scream: 1.4,
   },
 };
 
@@ -93,6 +99,25 @@ class Mode {
   }
 }
 
+// The part of a sound around one frequency, which may move while it plays.
+class Band {
+  constructor() {
+    this.a = this.b = 0;
+  }
+  tune(frequency, q) {
+    const g = Math.tan((Math.PI * frequency) / sampleRate);
+    this.damp = 1 / q;
+    this.scale = 1 / (1 + g * (g + this.damp));
+    this.g = g;
+  }
+  run(x) {
+    const band = this.scale * (this.a + this.g * (x - this.b)), low = this.b + this.g * band;
+    this.a = 2 * band - this.a;
+    this.b = 2 * low - this.b;
+    return band * this.damp;
+  }
+}
+
 class EngineVoice extends AudioWorkletProcessor {
   static get parameterDescriptors() {
     const k = (name, defaultValue, minValue, maxValue) => ({ name, defaultValue, minValue, maxValue, automationRate: 'k-rate' });
@@ -127,7 +152,8 @@ class EngineVoice extends AudioWorkletProcessor {
     this.closed = this.before = this.eased = this.streak = this.limiter = this.hunt = this.pace = 0;
     this.swing = this.drift = this.bang = this.flame = this.flash = this.fuel = 0;
     this.swirl = this.eddy = this.turbine = this.mouth = this.exit = 0;
-    this.ears = [0, 1].map(() => ({ hiss: 0, low: 0, air: 0 }));
+    this.ears = [0, 1].map(() => ({ hiss: 0, low: 0, air: 0, last: 0, rasp: 0, still: 0, sing: new Band(), tone: new Band() }));
+    this.airbox = new Band();
     this.breath = this.clatter = this.shake = this.input = this.wheel = this.shaft = this.rush = this.rushLow = 0;
     this.fade = 0.0016;
     this.loud = 1e-6;
@@ -143,6 +169,22 @@ class EngineVoice extends AudioWorkletProcessor {
     ear.low += dull * (ear.hiss - ear.low);
     ear.air += this.far * (flow + ear.hiss - ear.low - ear.air);
     return ear.air;
+  }
+
+  // The exhaust overloads like a loudspeaker near its limit: harder with
+  // throttle and revs. Working out the point between two samples as well keeps
+  // the new overtones from folding back as whistles.
+  shout(ear, clean, drive, makeup, sing, tone) {
+    const x = clean + sing * ear.sing.run(clean);
+    const lean = 0.25, rest = Math.tanh(lean);
+    const between = Math.tanh(drive * 0.5 * (x + ear.last) + lean) - rest, now = Math.tanh(drive * x + lean) - rest;
+    ear.last = x;
+    const y = 0.5 * between + 0.25 * (now + ear.rasp);
+    ear.rasp = now;
+    // Leaning to one side also shifts the middle, which must not reach the speakers.
+    ear.still += 0.003 * (y - ear.still);
+    // Some of the clean sound keeps the bass and the air that the overload eats.
+    return makeup * (y - ear.still + tone * ear.tone.run(y)) + 0.55 * clean;
   }
 
   process(_, outputs, parameters) {
@@ -205,6 +247,18 @@ class EngineVoice extends AudioWorkletProcessor {
     const bright = share(4160 * gale), dull = share(390 * gale);
     // An ear, or a microphone, evens out most of the distance between idle and full power.
     const level = spec.volume / (this.loud + 1e-7) ** 0.35;
+
+    const revs = ramp(rpm, 1200, 7000), effort = load * (0.35 + 0.65 * revs);
+    const drive = 1.2 + spec.drive * effort;
+    // A driven sound is louder; this gives most of that back.
+    const makeup = 0.42 / drive ** 0.62;
+    const sing = 2.2 * spec.scream * load * ramp(revs, 0.55, 1), tone = 0.5 + 1.5 * effort;
+    for (const ear of this.ears) {
+      ear.sing.tune(Math.min(5000, (rpm / 120) * n * 4), 1.4);
+      ear.tone.tune(spec.growl * (spec.edge / spec.growl) ** revs, 0.8);
+    }
+    this.airbox.tune(spec.plenum * (2.6 + 2.4 * revs), 2.2);
+    const roar = 0.6 * load * (0.4 + 0.6 * revs);
 
     for (let s = 0; s < left.length; s++) {
       const turn = (rpm / 120) * dt * (1 + this.swing + this.drift + this.hunt);
@@ -307,8 +361,8 @@ class EngineVoice extends AudioWorkletProcessor {
       const flow = stream - this.exit, jet = spec.jet * (stream * stream + 0.03 * Math.abs(stream));
       const air = this.hear(this.ears[0], flow, jet * white, bright, dull);
       this.loud += (air * air - this.loud) * dt * 5;
-      left[s] = level * air;
-      right[s] = level * this.hear(this.ears[1], flow, jet * this.noise(), bright, dull);
+      left[s] = this.shout(this.ears[0], level * air, drive, makeup, sing, tone);
+      right[s] = this.shout(this.ears[1], level * this.hear(this.ears[1], flow, jet * this.noise(), bright, dull), drive, makeup, sing, tone);
 
       this.breath += 0.3 * (white * breath - this.breath);
       const gulp = (0.1 + 0.9 * load) * (2.4 * this.breath + 9 * slam);
@@ -329,7 +383,7 @@ class EngineVoice extends AudioWorkletProcessor {
       this.rush += 0.3 * (white - this.rush);
       this.rushLow += 0.1 * (this.rush - this.rushLow);
       const turbo = spool * (0.6 + 0.4 * breath) * (0.5 * boost * Math.sin(TAU * this.shaft + shiver) + 1.6 * (this.rush - this.rushLow));
-      bay[s] = 0.007 * (this.plenum[0].run(gulp) + 0.6 * this.plenum[1].run(gulp)) + 0.022 * mechanical + 0.06 * whine + 0.1 * turbo + 0.25 * this.driveline.run(knocked);
+      bay[s] = 0.007 * (this.plenum[0].run(gulp) + 0.6 * this.plenum[1].run(gulp)) + roar * this.airbox.run(gulp) + 0.022 * mechanical + 0.06 * whine + 0.1 * turbo + 0.25 * this.driveline.run(knocked);
       knocked = 0;
     }
     return true;
