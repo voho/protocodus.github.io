@@ -180,14 +180,15 @@ function renderWeather() {
   const rally = mode === 'rally';
   $('weather-shelf').hidden = mode === 'daily';
   $('weather-title').textContent = rally ? 'Rally itinerary' : 'Conditions';
+  $('weather-note').textContent = rally ? '' : condition.note;
   $('weather-cards').innerHTML = (rally ? LEGS.map((leg) => conditionById(leg.condition)) : CONDITIONS)
     .map((c, i) => {
       const driven = event.times[i];
-      const note = !rally ? c.note : driven ? stageTime(driven) : LEGS[i].reverse ? 'Reverse' : 'Forward';
+      const note = driven ? stageTime(driven) : LEGS[i].reverse ? 'Reverse' : 'Forward';
       const selected = rally ? i === legIndex() && !rallyDone() : c === condition;
       return `<button class="weather-card" data-condition="${c.id}" aria-pressed="${selected}" ${rally ? 'disabled' : ''}>
         <img src="${pictureOf(rally ? stageById(LEGS[i].stage) : stage, c, '-small')}" width="480" height="270" alt="" loading="lazy">
-        <span class="weather-copy">${rally ? `<small>Leg ${i + 1} · ${stageById(LEGS[i].stage).name}</small>` : ''}<strong>${c.name}</strong><span>${note}</span></span>
+        <span class="weather-copy">${rally ? `<small>Leg ${i + 1} · ${stageById(LEGS[i].stage).name}</small>` : ''}<strong>${c.name}</strong>${rally ? `<span>${note}</span>` : ''}</span>
         ${driven && rally ? icon('check') : ''}${!rally ? wonMedal(reverse, c.id) : ''}
       </button>`;
     })
