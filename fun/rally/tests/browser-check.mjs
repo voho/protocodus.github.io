@@ -218,6 +218,18 @@ async function checkKeyboardDrive() {
     assert.equal(await page.locator('#guide-name').textContent(), name);
   }
   await page.keyboard.press('c');
+  // A weather that cannot load leaves the old one. The next press goes on to a later one.
+  const skies = [];
+  page.on('request', request => /-radiance\.webp$/.test(request.url()) && skies.push(request.url().match(/(\w+)-radiance/)[1]));
+  await page.route('**/world/day-radiance.webp', route => route.fulfill({ contentType: 'image/webp', body: 'incomplete' }));
+  await page.keyboard.press('o');
+  await page.waitForFunction(() => /could not load/.test(document.querySelector('#camera-toast').textContent), null, { timeout: 30000 });
+  await page.unroute('**/world/day-radiance.webp');
+  const mist = page.waitForResponse('**/world/mist-reflections.webp');
+  await page.keyboard.press('o');
+  await page.keyboard.press('o');
+  await mist;
+  assert.ok(!skies.includes('rain') && skies.at(-1) === 'mist', 'only the skies asked for are fetched');
   await page.keyboard.press('Escape');
   await page.locator('#race-menu').waitFor();
   await page.locator('#menu-controls').click();
@@ -422,6 +434,11 @@ async function checkFinishRecords() {
       assert.equal(await page.locator('#menu-title').textContent(), 'Stage complete');
       await page.locator('#restart').click();
       const before = await saved();
+      await page.keyboard.press('o');
+      await page.locator('#race-menu').waitFor({ timeout: 120000 });
+      assert.match(await page.locator('#finish-report').textContent(), /Changed weather.*does not count/);
+      assert.equal(await saved(), before, 'a run with changed weather leaves the records alone');
+      await page.locator('#restart').click();
       await page.keyboard.press('p');
       await page.locator('#race-menu').waitFor({ timeout: 120000 });
       assert.match(await page.locator('#finish-report').textContent(), /Autopilot.*does not count/);

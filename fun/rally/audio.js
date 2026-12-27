@@ -19,8 +19,9 @@ const loopFile = (key) => key + '.mp3';
 export const lineFile = (key) => 'codriver/' + key.replaceAll(' ', '-') + '.mp3';
 
 // The files one drive needs: the loops of its weather and hour, and the pace notes of its road.
+const weatherLoops = ({ rain, night }) => (rain ? ['rain', 'roof'] : [night ? 'night' : 'birds']);
 function filesFor({ rain = 0, night = false, calls = [] } = {}) {
-  const loops = ['skid', 'gravel', 'brook', 'crowd', ...(rain ? ['rain', 'roof'] : [night ? 'night' : 'birds'])];
+  const loops = ['skid', 'gravel', 'brook', 'crowd', ...weatherLoops({ rain, night })];
   return new Set([...loops.map(loopFile), ...[...LINES, ...calls].map(lineFile)]);
 }
 
@@ -714,6 +715,11 @@ export function createAudio() {
 
   return {
     prepare,
+    // Adds the loops of a weather that arrives during the drive.
+    changeWeather(drive) {
+      for (const key of weatherLoops(drive)) bank.add(loopFile(key));
+      if (wantsSound && !muted) loadAudioBank().catch(() => {});
+    },
     resume,
     unlockOnInput() {
       // A browser that blocked playback at launch can resume directly inside

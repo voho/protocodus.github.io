@@ -82,9 +82,9 @@ assert.ok(standings(event).at(-1).you);
 const totals = LEVELS.map(({ id }) => standings({ ...event, level: id })[0].total);
 assert.ok(totals[0] > totals[1] && totals[1] > totals[2], 'each level is faster than the last');
 assert.ok(validEvent(event) && !validEvent(null) && !validEvent({ ...event, times: ['x'] }) && !validEvent({ ...event, level: 'none' }) && !validEvent({ ...event, itinerary: undefined }));
-// The replay repeats the run from its pedals, including a recovery.
+// The replay repeats the run from its pedals, including a recovery and a change of weather.
 {
-  const { createVehicle, resetVehicle, stepVehicle } = await import('../physics.js');
+  const { createVehicle, resetVehicle, setRoadWeather, stepVehicle } = await import('../physics.js');
   const { createRecorder, createReplay } = await import('../replay.js');
   const stage = STAGES[0], base = bases.get(stage.id);
   const car = CARS[0], condition = conditionById('rain'), record = createRecorder({ manual: true, fragile: true, damage: { amount: 0.4, bend: 0.2, dents: [0.5, 0, 0, 0] } });
@@ -93,6 +93,10 @@ assert.ok(validEvent(event) && !validEvent(null) && !validEvent({ ...event, time
     if (i === 900) {
       record.recover(60);
       resetVehicle(state, base, 60, car.mass);
+    }
+    if (i === 1200) {
+      record.changeWeather(conditionById('snow'));
+      setRoadWeather(state, stage, conditionById('snow'));
     }
     Object.assign(input, { steer: Math.sin(i / 70) * 0.4, throttle: i % 400 < 330 ? 0.8 : 0, brake: i % 400 > 350 ? 0.7 : 0, handbrake: i % 700 > 680 ? 1 : 0, shift: i === 260 || i === 420 ? 1 : i === 800 ? -1 : 0 });
     record.step(input);
@@ -109,6 +113,7 @@ assert.ok(validEvent(event) && !validEvent(null) && !validEvent({ ...event, time
     moves += moved;
   }
   for (const key of ['x', 'z', 'heading', 'speed', 'rpm', 'distance', 'gear', 'damage']) assert.equal(replay.state[key], state[key], `replayed ${key}`);
+  assert.equal(replay.condition.id, 'snow');
   assert.equal(moves, 1);
   assert.ok(cuts.size > 1, 'the replay cuts between cameras');
 }

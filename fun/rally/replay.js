@@ -1,7 +1,7 @@
 // The finish replay. It feeds the recorded pedals back into the physics, so the
 // smoke, spray, lights and sound repeat exactly, and films the run like a
 // broadcast: roadside cameras that pan and zoom, with moving shots in between.
-import { createVehicle, blendVehicle, resetVehicle, stepVehicle } from './physics.js';
+import { createVehicle, blendVehicle, resetVehicle, setRoadWeather, stepVehicle } from './physics.js';
 
 const fixed = 1 / 120;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -11,13 +11,15 @@ const channels = 5;
 
 // `fit` is how the car started, as for createVehicle.
 export function createRecorder(fit) {
-  const inputs = [], recoveries = [];
+  const inputs = [], recoveries = [], weather = [];
   return {
     fit,
     inputs,
     recoveries,
+    weather,
     step: (input) => inputs.push(input.steer, input.throttle, input.brake, input.handbrake, input.shift || 0),
     recover: (distance) => recoveries.push({ step: inputs.length / channels, distance }),
+    changeWeather: (condition) => weather.push({ step: inputs.length / channels, condition }),
   };
 }
 
@@ -25,13 +27,16 @@ export function createReplay({ record, car, stage, route, condition }) {
   const state = createVehicle(car, stage, route, condition, record.fit);
   const previous = {}, shown = {}, input = {};
   const steps = record.inputs.length / channels;
-  let step = 0, accumulated = 0, recovered = 0;
+  let step = 0, accumulated = 0, recovered = 0, changes = 0;
   blendVehicle(previous, state, state, 1);
   const film = createDirector(route);
   return {
     state,
     input,
     film,
+    get condition() {
+      return condition;
+    },
     get elapsed() {
       return step * fixed + recovered * 3;
     },
@@ -44,6 +49,11 @@ export function createReplay({ record, car, stage, route, condition }) {
       accumulated += delta;
       while (accumulated >= fixed && step < steps) {
         accumulated -= fixed;
+        // Two changes can share a step while the game is paused.
+        while (record.weather[changes]?.step === step) {
+          condition = record.weather[changes++].condition;
+          setRoadWeather(state, stage, condition);
+        }
         if (record.recoveries[recovered]?.step === step) {
           resetVehicle(state, route, record.recoveries[recovered++].distance, car.mass);
           moved = true;
