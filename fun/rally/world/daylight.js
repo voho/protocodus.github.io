@@ -365,7 +365,17 @@ function sunShadowLighting() {
       #ifdef STAGE_CROWN
         // The branches of a tree carry it in shelves, with bare ones under each.
         float shelf = snowNoise(vec2(spot.x + spot.z * .7, spot.y * 2.6) * 1.1) * .6 + snowNoise(vec2(spot.z - spot.x * .6, spot.y * 1.8) * 2.7) * .4;
-        lying = .9 * smoothstep(.48, .7, shelf + .2 * dot(normal, uSkyward));
+        #ifdef PROJECTED_TREE
+          // A projection flattens the gaps between sprays of needles.
+          // Break up a continuous shelf on the branches and integrate the
+          // finer flecks as the combined crown shrinks to a few pixels.
+          float flecks = snowNoise(treeUV * vec2(46.,68.) + 31. * vTreeSeed);
+          shelf = .56 * shelf + .44 * mix(flecks, .5, smoothstep(.5, 2.5, mip));
+          // Leave upright bark bare, as on the nearby trunk mesh.
+          lying = mix(.9 * smoothstep(.49, .69, shelf + .2 * dot(normal, uSkyward)), lying, wood);
+        #else
+          lying = .9 * smoothstep(.48, .7, shelf + .2 * dot(normal, uSkyward));
+        #endif
       #endif
       vec3 snowColor = mix(vec3(.70, .76, .85), vec3(.86, .88, .90), drift);
       #ifdef STAGE_LANE

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { hash } from '../geology/surface.js';
 
 export { parkCar } from './parked.js';
 
@@ -51,12 +52,12 @@ export function shopSign(c, f, text, width, height, { ink = 0xfff9cd, back = 0x2
 // Neighbours join the animated crowd in small groups. Unlike the public
 // viewing areas, their position and heading come from the local seat,
 // porch or window. A window origin is on the outside edge of its sill.
-export function resident(c, f, pose = 'stand', { shirt, width = .66, height = .94, onSoil = false } = {}) {
+export function resident(c, f, pose = 'stand', { shirt, width = .66, height = .94, onSoil = false, tableSide = 0 } = {}) {
   const p = f.map([0, 0, 0]);
   const groups = c.residents ??= new Map();
   const key = Math.floor(p.x / 64) * 65536 + Math.floor(p.z / 64);
   if (!groups.has(key)) groups.set(key, []);
-  groups.get(key).push({ ...p, pose, shirt, facing: f.angle, onSoil });
+  groups.get(key).push({ ...p, pose, shirt, facing: f.angle, onSoil, tableSide });
   if (pose !== 'window') return;
   const w = width * .5;
   f.quad('plain', 0x1d1b19, [-w, 0, 0], [w, 0, 0], [w, height, 0], [-w, height, 0], 1, 1, 210);
@@ -105,6 +106,12 @@ function drinkOnTable(f, drink) {
   }
 }
 
+// Pairs of contrasting colours stay legible together under the same awning.
+const tableClothes = [
+  [0x9a4835, 0x415367], [0xbdb4a0, 0x426253], [0x252f37, 0xae663a], [0x719597, 0x6a3641],
+  [0x59683d, 0xdbab61], [0x6b758d, 0xd4cabe], [0xb9c3cf, 0x804632], [0xc79753, 0x35384e],
+];
+
 // A frame on the terrace floor, facing out towards the street.
 export function cafeTable(c, frame, { colour = 0xb04325, shade = false, people = 2, drink = 'coffee' } = {}) {
   const f = frame.at(0, 0, 0, 0, 210);
@@ -112,12 +119,16 @@ export function cafeTable(c, frame, { colour = 0xb04325, shade = false, people =
   f.rod('plain', 0x424441, [0, .05, 0], [0, .712, 0], .046, .037);
   f.rod('plain', 0xc99969, [0, .709, 0], [0, .752, 0], .423, .426, 18, 210, 0xeae3d3);
   if (shade) parasol(f, colour);
+  const { x, z } = f.map([0, 0, 0]);
+  const pick = hash(x * 13, z * 13, 973) * tableClothes.length;
+  const clothes = tableClothes[Math.floor(pick)];
   for (const side of [-1, 1]) {
     const seated = people-- > 0;
     const place = f.at(side * (seated ? .764 : .71), 0, side * .048, -side * (seated ? 1.25 : .99));
     chair(place, colour);
     if (!seated) continue;
-    resident(c, place, 'sit');
+    const shirt = clothes[(side > 0) === (pick % 1 > .5) ? 1 : 0];
+    resident(c, place, 'sit', { shirt, tableSide: side });
     drinkOnTable(f.at(side * .285, .754, side > 0 ? .032 : .094, side, 105), drink);
   }
 }

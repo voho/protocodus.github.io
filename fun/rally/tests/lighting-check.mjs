@@ -3,7 +3,7 @@ import { registerHooks } from 'node:module';
 import { STAGES, createRouteLayout } from '../route.js';
 import { finishSteps } from '../world/construction.js';
 import { stageSkylight } from '../world/skylight.js';
-import { approachSight, sightRanges, terrainIndices, terrainSteps } from '../world/sight.js';
+import { approachSight, branchFraction, sightRanges, terrainIndices, terrainSteps } from '../world/sight.js';
 import { openWoodland } from '../world/flora/woodland.js';
 import { cropSurface, fieldEdge, packPigment, tramlines, tuftRoots } from '../world/geology/fields.js';
 import { CLOVER, HAY, PLOUGHED, RICE, WHEAT, YARD, cropAt } from '../world/geology/surface.js';
@@ -14,7 +14,7 @@ import { views as southern } from '../world/flora/southern/tree-views.js';
 
 const three = new URL('../../../assets/vendor/three/three.module.min.js', import.meta.url).href;
 registerHooks({ resolve: (id, context, next) => id === 'three' ? { url: three, shortCircuit: true } : next(id, context) });
-const { BoxGeometry, Color, DirectionalLight, Group, InstancedMesh, Matrix4, MeshBasicMaterial, Scene, Vector3 } = await import('three');
+const { BoxGeometry, Color, DirectionalLight, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshBasicMaterial, Scene, Vector3 } = await import('three');
 const { plantBatches } = await import('../world/plant-batches.js');
 const { carShadow, outsideShadowCache, positionShadow, sunDirection } = await import('../world/daylight.js');
 
@@ -98,6 +98,9 @@ assert.equal(sightRanges(0).blades, 0);
 assert.ok(sightRanges(0).skyline >= 1700);
 assert.ok(sightRanges(1).skyline >= 2400);
 assert.ok(sightRanges(0).branches >= 40 && sightRanges(1).branches >= 100);
+assert.ok(branchFraction(2) < branchFraction(10) && branchFraction(10) < branchFraction(16));
+assert.ok(branchFraction(2) * sightRanges(0).branches >= 36, 'small trees keep their branches on the approach');
+assert.equal(branchFraction(24), 1, 'a tall tree cannot outgrow the CPU cell range');
 for (const hz of [24, 30, 60, 120]) {
   let sight = 1;
   for (let frame = 0; frame < hz; frame++) {
@@ -217,6 +220,13 @@ cropSurface(plans, crop, 11, -9, rows);
 assert.deepEqual(rows, [-9, 19, -1, 2.4]);
 const yard = fieldEdge({ ...crop, weight: .8, kind: YARD }, 11, -9), empty = [];
 assert.equal(yard.weight, .8);
+const meadow = { ...crop, kind: HAY };
+const baled = new Set([meadow.parcel]);
+assert.equal(fieldEdge(meadow, 10, 4).cut, 0);
+const cut = fieldEdge(meadow, 10, 4, baled).cut;
+assert.ok(cut > 0 && cut <= 1 && fieldEdge(meadow, 10, 4, baled).cut === cut);
+assert.equal(fieldEdge({ ...meadow, kind: YARD }, 10, 4, baled).cut, 0);
+assert.equal(fieldEdge(meadow, 10, 4, new Set()).cut, 0, 'a reused sample must forget the last harvest');
 cropSurface(plans, yard, 11, -9, empty);
 assert.deepEqual(empty, [0, 0, 0, 0]);
 const lawn = [];
@@ -307,5 +317,22 @@ assert.equal(garden.lawnDistance(47, -16), 1);
   assert.equal(visible.instanceMatrix.array[12], 9);
   plants.clear();
   assert.equal(visible.visible, false, 'disable colour batches for the road visibility bake');
+}
+// Two instances of a unit tree at the same distance. The taller one
+// still needs branches while the small one has finished its fade.
+{
+  const root = new Group(), plants = plantBatches(root);
+  const geometry = new BoxGeometry(1, 1, 1);
+  geometry.computeBoundingSphere();
+  geometry.setAttribute('treeHeight', new InstancedBufferAttribute(new Float32Array([1]), 1, false, 0xffff));
+  const cell = new InstancedMesh(geometry, new MeshBasicMaterial(), 2);
+  for (const [i, h] of [3, 15].entries()) {
+    cell.setMatrixAt(i, new Matrix4().makeScale(h, h, h).setPosition(0, 0, -50));
+    cell.setColorAt(i, new Color());
+  }
+  plants.register({ node: cell, layer: 'branches' });
+  plants.draw(0, 0, 0, -1, .8, .6, sightRanges(0));
+  assert.equal(root.children[0].count, 1);
+  assert.equal(root.children[0].instanceMatrix.array[5], 15);
 }
 console.log('Rally skylight, shadow, sight range and terrain checks passed.');

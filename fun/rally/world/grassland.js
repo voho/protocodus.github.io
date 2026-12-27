@@ -304,6 +304,9 @@ const grassVertex = `
     vec3 albedo = color * groundTint(uv2) * (1. + mix(.06, .20, smoothstep(.12, .5, h)) * clamp(gust, -1., 1.2) * rise) * (1. - .55 * crushed);
     // Little light reaches the feet of a deep sward.
     albedo *= 1. - vec3(.12,.21,.31)*lodged + vec3(.37,.23,.09)*straw + vec3(.24,.18,.09)*bunch;
+    // Low cuttings share most of their illumination with the soil. Bring
+    // them towards the underlying pigment before sparse stems stand out.
+    albedo *= 1. - .145 * max(0., -fieldTracks.w) * smoothstep(5., 23., distanceToEye);
     albedo *= 1. - (1. - rise) * (.59 - .51*blanket) * smoothstep(.06, .5, h);
     albedo = mix(albedo, vec3(dot(albedo, vec3(.3, .6, .1))), .3 * uWet) * (1. - .34 * uWet);
     if (uSnow > 0.) {
@@ -534,10 +537,10 @@ export function* placeGrasslandSteps(ctx) {
     h *= 1 - smooth(0.6, 0.95, groundWear(x, z));
     h *= land.sward;
     if (land.bare) h *= 1 - smooth(0.25, 0.75, land.bare(x, z));
-    const crop = fieldEdge(land.crop(x, z, rim, wooded), x, z);
+    const crop = fieldEdge(land.crop(x, z, rim, wooded), x, z, ctx.baled);
     if (crop.weight > 0) {
       const grown = swardHeight[crop.kind] ?? 0, stand = grown + 0.14 * patch * Math.min(1, grown / 0.5);
-      h = THREE.MathUtils.lerp(h, stand, crop.weight);
+      h = THREE.MathUtils.lerp(h, stand * (1 - .42 * crop.cut), crop.weight);
     }
     // Grass gets cut near a parking strip or front garden. Keep the
     // transition wide enough for a blade growing in the neighbouring cell.

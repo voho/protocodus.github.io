@@ -58,12 +58,15 @@ export function fadePlants(shader, ctx, range) {
 // that proportion, and the outline of a distant tree stays as fine as its needles.
 // Leaves right in front of the camera dissolve, and so do those between it and
 // the car, which drives in the middle of the picture about 6 m ahead.
-export function cutLeaves(shader) {
+export function cutLeaves(shader, {
+  footprint = 'fwidth(vMapUv * vec2(textureSize(map, 0)))',
+  phase = 'dot(vMapUv, vec2(37., 91.))',
+} = {}) {
   shader.uniforms.leafPhase = ditherPhase;
   shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform float leafPhase;').replace(
     '#include <alphatest_fragment>',
     `if (leafPhase >= 0.) {
-      vec2 texels = fwidth(vMapUv * vec2(textureSize(map, 0)));
+      vec2 texels = ${footprint};
       // Mip filtering mixes transparent sky into the ends of small
       // branches. Ease the threshold as the footprint grows.
       float footprint = max(.001, max(texels.x, texels.y));
@@ -71,7 +74,7 @@ export function cutLeaves(shader) {
       float edge = (diffuseColor.a - cutoff) * max(1.8, 1.5 / footprint) + .5;
       // The place on the leaf sets each layer of a crown apart, or they would
       // all open at the same pixels and let the sky through.
-      if (edge <= fract(leafPhase + dot(vMapUv, vec2(37., 91.)) + 52.9829189 * fract(dot(gl_FragCoord.yx, vec2(.06711056, .00583715))))) discard;
+      if (edge <= fract(leafPhase + ${phase} + 52.9829189 * fract(dot(gl_FragCoord.yx, vec2(.06711056, .00583715))))) discard;
       diffuseColor.a = 1.;
     } else {
       #include <alphatest_fragment>

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ditherPhase } from '../daylight.js';
+import { branchFractionGLSL } from '../sight.js';
 
 const up = new THREE.Vector3(0, 1, 0);
 const east = new THREE.Vector3(1, 0, 0);
@@ -338,6 +339,8 @@ export const treeYaw = (x, z) => (x * .37 + z * .51) % (2 * Math.PI);
 // the transition share a root, even where the impostor extends into the soil.
 export function treeLodShader(shader, eye, distant, paired = 'true', phase = ditherPhase, rows = false) {
   const shadow = phase === stillDither;
+  const tree = !rows && !shadow;
+  const height = tree ? branchFractionGLSL + (distant ? '' : 'attribute float treeHeight;') : '';
   const end = shadow && rows ? 'treeEye.w * .5' : 'treeEye.w';
   const varying = 'varying float vTreeLod; ' + (shadow ? 'varying vec3 vTreeSpot;' : 'varying float vTreeSeed;');
   // A shadow map is redrawn only occasionally. Keep its original fixed
@@ -346,13 +349,14 @@ export function treeLodShader(shader, eye, distant, paired = 'true', phase = dit
     vTreeSpot=position*13.;
     vTreeLod=${paired} ? smoothstep(stopAt - ${rows ? '8.' : '14.'}, stopAt, distance(treeEye.xyz,treeOrigin)) : 1.;` : `
     vTreeSeed=${rows ? '0.' : 'fract(dot(treeOrigin.xz,vec2(.40179,.30738)))'};
+    ${tree ? `stopAt*=branchFraction(length(instanceMatrix[1].xyz)${distant ? '' : '*treeHeight'});` : ''}
     stopAt*=1.-.086*vTreeSeed;
     float band=min(${rows ? '15.' : '42.'}, stopAt*.51);
     vTreeLod=${paired} ? smoothstep(stopAt-band,stopAt,length(treeEye.xz-treeOrigin.xz)) : 1.;`;
   shader.uniforms.treeEye = { value: eye };
   shader.uniforms.treePhase = phase;
   shader.vertexShader = shader.vertexShader
-    .replace('#include <common>', '#include <common>\nuniform vec4 treeEye; ' + varying)
+    .replace('#include <common>', '#include <common>\nuniform vec4 treeEye; ' + height + varying)
     .replace('#include <begin_vertex>', `#include <begin_vertex>
       vec3 treeOrigin=(modelMatrix*instanceMatrix)[3].xyz;
       float stopAt=${end};

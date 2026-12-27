@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { HAY, MUSTARD, PLOUGHED, RICE, WHEAT, YARD, groundWear, noise, pastureRelief, smooth } from './geology/surface.js';
+import { CORN, HAY, MUSTARD, PLOUGHED, RICE, SOY, WHEAT, YARD, groundWear, noise, pastureRelief, smooth } from './geology/surface.js';
+import { ripeness } from './geology/fields.js';
 
 // Drainage follows the same hollows as the hillside mesh. Local variation
 // breaks up the boundary between drying grass and the thicker, damp growth.
@@ -60,15 +61,20 @@ export function meadowAlbedo(x, z, out, crop, palette, moisture = meadowMoisture
       out.multiplyScalar(1 + crop.weight * (.3 * tone - .15));
       if (crop.kind !== YARD) {
         const u = x * along.x + z * along.z, v = z * along.x - x * along.z;
-        const dry = (noise(u / 54, v / 18 + .04 * u, 173) - .5) * .78 + (swatch - .5) * .58;
+        const rowCrop = crop.kind === CORN || crop.kind === SOY;
+        const dry = rowCrop ? ripeness(u, v, x, z)
+          : (noise(u / 54, v / 18 + .04 * u, 173) - .5) * .78 + (swatch - .5) * .58;
         const patch = noise(u / 19, v / 6.7, 507) - .5;
         out.multiplyScalar(1 + crop.weight * (.25 * dry + .20 * patch));
-        out.r *= 1 + crop.weight * .28 * dry;
+        out.r *= 1 + crop.weight * (rowCrop ? .95 : .28) * dry;
         out.b *= 1 - crop.weight * .23 * dry;
         if (crop.kind === HAY) {
           // Recesses stay greener for longer as the upper ground ripens.
           const wet = .57 * moisture + .43 * noise(u / 23, v / 8.5, 245) - .16 * dry;
-          out.lerp(regrowth, .62 * crop.weight * smooth(.59, .87, wet));
+          const cut = crop.cut ?? 0;
+          out.lerp(regrowth, .71 * crop.weight * smooth(.48, .85, wet + .17 * cut));
+          out.lerp(hay, .32 * crop.weight * cut);
+          out.multiplyScalar(1 - crop.weight * cut * .065);
         }
       }
     }

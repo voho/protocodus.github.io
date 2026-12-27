@@ -53,7 +53,7 @@ function terrainColor(ctx, x, z, p, offset, land, colors, meadow, plots) {
   const cover = Math.min(0.94, habitat.cover * 0.79 + shade * 0.23);
   const ortho = country.uv(x, z);
   land.push(ortho.u, ortho.v, cover, THREE.MathUtils.smoothstep(offset, 135, 268));
-  const crop = fieldEdge(country.crop(x, z, offset - p.width / 2, habitat.cover, fieldCrop), x, z);
+  const crop = fieldEdge(country.crop(x, z, offset - p.width / 2, habitat.cover, fieldCrop), x, z, ctx.baled);
   if (country.paddy) plots.push(country.paddy(x, z), 0, 0, 0);
   else cropSurface(ctx.cropRows, crop, x, z, plots);
   meadowAlbedo(x, z, fieldColor, crop, country.meadow);
@@ -203,6 +203,7 @@ export function* buildGroundSteps(ctx) {
         grass *= mix(vec3(1.), vec3(1.12, 1.03, 0.80), cloverWarm * .45);
         // The sward shades its own floor; far away the floor stands for the sward.
         float floorShade=(1.-smoothstep(18.,80.,vViewPosition.z))*mix(.24,1.,smoothstep(23.,77.,surfaceRange));
+        floorShade*=1.-.57*max(0.,vPlot.z);
         grass*=mix(1.,.34+.42*grain.g,floorShade);
         duff=smoothstep(.29,.84,field.g*.62+field2.b*.22+fine.r*.26);
         vec3 litter=mix(leaves*mix(vec3(1.02,.93,.83),vec3(.82,.88,.81),field.r),

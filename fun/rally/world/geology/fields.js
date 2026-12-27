@@ -46,13 +46,33 @@ export function tuftRoots(count) {
 // A headland is usually less uniform than the planted rows inside it. Vary
 // its width on the visual surfaces only. The surveyed footprint still decides
 // field access, row placement and tyre contact.
-export function fieldEdge(crop, x, z) {
+export function fieldEdge(crop, x, z, baled) {
+  crop.cut = 0;
   if (crop.weight > 0 && crop.kind !== YARD && crop.parcel) {
     const rim = (noise(x * .077, z * .089, 3881) - .5) * 1.85
       + (noise(x * .42, z * .38, 8095) - .5) * .68;
     crop.weight = smooth(-.08, 1.08, crop.weight + rim * crop.weight * (1 - crop.weight));
+    if (crop.kind === HAY && baled?.has(crop.parcel)) {
+      // Only a field that actually received bales has been cut. Varying
+      // amounts of straw remain in broken swaths along the direction of
+      // work. Their bends persist as grass gives way to the distant soil.
+      const { along } = crop.parcel;
+      const u = x * along.x + z * along.z, v = z * along.x - x * along.z;
+      const slope = noise(u / 59, v / 31, 1261);
+      const cut = noise(u / 29, v / 5.3 + .85 * slope, 1237);
+      crop.cut = .21 + .79 * smooth(.28, .76, .64 * cut + .36 * slope);
+    }
   }
   return crop;
+}
+
+// Keep the same ripening patches on the painted ground, the long strips
+// and the individual maize and soybean plants. The smallest ones cross
+// rows, while a drier rise can run for much of the length of the field.
+export function ripeness(u, v, x, z) {
+  const rise = noise(u / 47, v / 24, 77);
+  const strip = noise(u / 24, v / 6.1 + rise, 395);
+  return .54 * rise + .27 * strip + .19 * noise(x / 8, z / 5, 283) - .5;
 }
 
 // A pair of narrow tramlines in the grain. Store the equation of the

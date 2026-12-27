@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ditherPhase } from './daylight.js';
 import { CORN, LAVENDER, SOY, SUNFLOWER, VINE, hash, noise } from './geology/surface.js';
+import { ripeness } from './geology/fields.js';
 import { cutLeaves, fadePlants, thinLeafLighting } from './flora/lighting.js';
 import { stillDither, treeLodShader } from './flora/trees.js';
 import { bendBranchMesh } from './flora/wind.js';
@@ -218,9 +219,10 @@ export function* plantRows(c, models, spacing = {}) {
       // Retain every planting line. Dropping half just inside a plot
       // exposes a sharp contour when a field rises above the road.
       const wide = .91 + .18 * moisture + .12 * (individual - .5);
-      const ripe = .67 * noise(u / 38, v / 15, 77) + .33 * noise(x / 8, z / 5, 283) - .5;
+      const rowCrop = parcel.kind === CORN || parcel.kind === SOY;
+      const ripe = rowCrop ? ripeness(u, v, x, z) : .67 * noise(u / 38, v / 15, 77) + .33 * noise(x / 8, z / 5, 283) - .5;
       tint.setRGB(...crop.tint).multiplyScalar((.89 + .19 * individual + .24 * ripe) * (.93 + .14 * parcel.tone));
-      tint.r *= 1 + (annual ? .59 : .34) * ripe;
+      tint.r *= 1 + (rowCrop ? .95 : annual ? .59 : .34) * ripe;
       tint.b *= 1 - .32 * ripe;
       const modelled = p.offset < NEAR && inside < seen * (.72 + .62 * individual);
       const stand = () => {

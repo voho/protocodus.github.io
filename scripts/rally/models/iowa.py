@@ -221,15 +221,86 @@ def bins():
             for i in range(n + 1):
                 z = 0.18 + i * high / n
                 rings.append((r + (0.03 if i % 2 else -0.02), z))
-            m.lathe('metal', rings, [shade(rgb(STEEL), 0.98 if i % 2 else 0.8) for i in range(len(rings))], sides=28)
+            # Keep the walls supporting the roof even across the valley.
+            m.lathe('metal@far', rings, [shade(rgb(STEEL), 0.98 if i % 2 else 0.8) for i in range(len(rings))], sides=28)
+            # Overlapping sidewall sheets, stiffeners and a darker eave.
+            m.lathe('metal@yard', [(r + 0.047, high + .035), (r + 0.073, high + .135)], 0x858f97, sides=28)
+            for k in range(14):
+                with m.at(0, 0, 0, k * math.tau / 14):
+                    m.box('metal@yard', (-.038, -r - .087, .17), (.038, -r + .015, high + .08),
+                          0xa2abad if k % 3 else 0x889296, skip='tbd')
+            for k in range(1, round(high / 1.05)):
+                z = .17 + k * 1.05
+                m.lathe('metal@near', [(r + .04, z), (r + .04, z + .025)], 0x808a90, sides=28)
             m.lathe('metal@far', [(r + 0.14, high + 0.12), (0.55, high + 0.18 + r * 0.52), (0.5, high + 0.5 + r * 0.52), (0, high + 0.55 + r * 0.52)], 0xb7bdc0, sides=28)
             for k in range(28):
                 a = k / 28 * math.tau
                 m.beam('metal@near', (math.cos(a) * (r + 0.12), math.sin(a) * (r + 0.12), high + 0.17), (math.cos(a) * 0.6, math.sin(a) * 0.6, high + 0.22 + r * 0.52), 0.05, 0.05, 0xa5abae)
             m.box('metal', (-0.55, -r - 0.1, 0.5), (0.55, -r + 0.2, 1.7), 0x9aa0a3)
-            for k in range(12):
-                m.beam('metal@near', (r * 0.7 - 0.22, -r * 0.76, 0.6 + k * high / 13), (r * 0.7 + 0.22, -r * 0.72, 0.6 + k * high / 13), 0.03, 0.03, 0x8a9093)
-    m.tube('metal', [(-4.5, -4.2, 0.4), (3.0, -1.2, 8.3), (17.4, 0.4, 10.4)], 0.13, 0xc9502c, sides=8)
+            m.box('metal@yard', (-.46, -r - .14, .59), (.46, -r - .09, 1.61), 0xb9c2c6)
+            for z in (.79, 1.43):
+                m.box('metal@near', (-.52, -r - .18, z), (-.18, -r - .135, z + .064), 0x535e61)
+            m.box('metal@near', (.27, -r - .22, .97), (.34, -r - .137, 1.2), 0x566268)
+            m.box('metal@near', (-.23, -r - .157, 1.32), (.18, -r - .14, 1.46), 0xc98e27)
+            # Rungs sit between stiles fixed back to the corrugated wall.
+            with m.at(0, 0, 0, math.pi / 4):
+                front = -r - 0.22
+                for side in (-0.23, 0.23):
+                    m.beam('metal@yard', (side, front, 0.39), (side, front, high + 1.06), 0.052, 0.06, 0x707a7e)
+                    for z in (0.54, high / 2, high):
+                        m.beam('metal@near', (side, front, z), (side, -r + 0.11, z), 0.04, 0.046, 0x586365)
+                for k in range(round(high / 0.31)):
+                    z = 0.47 + k * 0.31
+                    m.beam('metal@near', (-0.23, front, z), (0.23, front, z), 0.036, 0.036, 0x838e92)
+            # The aeration fan is mounted over a plinth beside the hatch.
+            with m.at(0, 0, 0, -math.pi / 4):
+                m.box('lime@near', (-0.54, -r - 1.2, -0.5), (0.54, -r, 0.26), 0xa39e8f)
+                m.tube('metal@yard', [(0, -r + 0.14, 0.69), (0, -r - 1.03, 0.69)], 0.44, 0x7d8c8f, sides=12)
+                m.tube('metal@near', [(0, -r - 1.03, 0.69), (0, -r - 1.06, 0.69)], 0.37, 0x323d40, sides=12)
+                for k in range(-3, 4):
+                    dz = 0.096 * k
+                    dx = math.sqrt(0.37 ** 2 - dz ** 2)
+                    m.beam('metal@near', (-dx, -r - 1.07, 0.69 + dz), (dx, -r - 1.07, 0.69 + dz), 0.02, 0.021, STEEL)
+    return m
+
+
+def grain_leg():
+    """Bucket elevator and three gravity spouts for the larger bin yards."""
+    m = Model('grainLeg', seed=107, reach=2.1)
+    steel, dark = 0x8d999e, 0x505c60
+    cx, cy = 11.93, -3.48
+    with m.at(cx, cy, 0):
+        m.box('lime', (-1, -1, -1.16), (1, 1, 0.22), 0xbfb8ad)
+        m.box('metal@far', (-0.31, -0.47, 0.21), (0.31, 0.47, 20.48), steel)
+        for side in (-1, 1):
+            m.box('metal@yard', (-0.34, side * 0.14 - 0.046, 0.21), (0.34, side * 0.14 + 0.046, 20.25), dark)
+        m.box('metal@far', (-0.49, -0.63, 20.22), (0.49, 0.93, 21.12), STEEL, bevel=0.16)
+        m.tube('metal@yard', [(0.4, -0.24, 20.6), (0.95, -0.24, 20.6)], 0.24, 0x425963, sides=8)
+        m.box('metal@far', (-1.09, -1.09, 19.41), (1.09, 1.09, 19.54), dark)
+        m.box('metal@yard', (-0.49, -0.78, 0.72), (0.49, -0.51, 1.82), 0x84472d)
+        # Service ladder up the outer face, clear of the incoming grain.
+        for side in (-.22, .22):
+            m.beam('metal@yard', (-1.15, side, .39), (-1.15, side, 20.48), .055, .048, STEEL)
+            for k in range(9):
+                z = .36 + k * 2.4
+                m.beam('metal@near', (-1.16, side, z), (-.76, side, z), .039, .05, steel)
+        for k in range(64):
+            z = .48 + k * .31
+            m.beam('metal@near', (-1.15, -.22, z), (-1.15, .22, z), .035, .035, dark)
+        for i in range(4):
+            with m.at(0, 0, 0, i * math.pi / 2):
+                m.beam('metal@far', (-0.76, -0.76, 0.2), (-0.76, -0.76, 19.5), 0.105, 0.105, steel)
+                for j in range(8):
+                    z, end = 0.23 + j * 2.4, -0.76 if j % 2 else 0.76
+                    m.beam('metal', (-end, -0.76, z), (end, -0.76, z + 2.4), 0.065, 0.06, dark)
+                    m.beam('metal', (-0.76, -0.76, z), (0.76, -0.76, z), 0.061, 0.075, steel)
+                for z in (20.01, 20.54):
+                    m.beam('metal@yard', (-1, -1, z), (1, -1, z), 0.046, 0.044, 0xdfa33c)
+                m.beam('metal@yard', (-1, -1, 19.5), (-1, -1, 20.55), 0.049, 0.049, 0xdfa33c)
+        m.tube('metal@far', [(0, 0.55, 20.36), (0, 1.42, 19.33), (0, 1.42, 18.94)], [0.19, 0.29, 0.49], 0x849294)
+    for x, top in ((0, 7.91), (8.2, 7.91), (17.4, 9.94)):
+        m.tube('metal@far:spouts', [(cx, cy + 1.42, 19.04), (x, 0, top + 0.4), (x, 0, top - 0.12)], 0.137, STEEL)
+        m.tube('metal', [(x, 0, top - 0.11), (x, 0, top + 0.22)], [0.41, 0.17], dark)
     return m
 
 
@@ -802,4 +873,4 @@ def stop_sign():
     return m
 
 
-MODELS = [bridge, barn, silo, bins, farmhouse, church, shed, hydrangea, tractor, wagon, combine, wind_pump, turbine, rotor, water_tower, mailbox, stop_sign, rocker, porch_swing, barrow, market]
+MODELS = [bridge, barn, silo, bins, grain_leg, farmhouse, church, shed, hydrangea, tractor, wagon, combine, wind_pump, turbine, rotor, water_tower, mailbox, stop_sign, rocker, porch_swing, barrow, market]

@@ -16,6 +16,8 @@ export function* landmarks(c) {
     if (name === 'tractor' || name === 'combine') park(c, set, name, distance, side, setback, turn);
     else {
       const f = set.beside(name, distance, side, setback, { turn, eaves: 0.35, paint: paint[distance] });
+      if (name === 'bins' && (distance === 2378 || distance === 4100))
+        f.model(models.grainLeg, { spouts: distance === 2378 ? 0xb9694a : 0xb8c3c4 });
       if (name === 'farmhouse') {
         for (const u of [-4.7, -3, 2.4, 4.1, 5.7]) {
           const v = 6.72 + 0.26 * hash(u, distance, 11);

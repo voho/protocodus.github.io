@@ -5,15 +5,23 @@ export function approachSight(current, target, dt) {
   return current + Math.max(-step, Math.min(step, target - current));
 }
 
+// Tall trees still fill much of the screen where a hazel is only a few
+// pixels wide. Apply the same height rule to both tree representations and
+// to the CPU draw list. The individual tree's stagger can only shorten it.
+const minimum = .68, base = .58, perMetre = .03;
+export const branchFraction = metres => Math.min(1, Math.max(minimum, base + perMetre * metres));
+export const branchFractionGLSL = `
+  float branchFraction(float metres) { return clamp(${base}+${perMetre}*metres,${minimum},1.); }
+`;
+
 // Last visible metres. The CPU keeps a small margin around these distances
 // between culls. Shadow cameras have their own fixed distances.
 export function sightRanges(sight) {
   return {
     road: 800 + 480 * sight,
     landmarks: 1080 + 420 * sight,
-    // The lower bound keeps large branches in 3D while they fill the
-    // windscreen. The shorter plants have their own, cheaper range.
-    branches: 44 + 62 * sight,
+    // Maximum for trees 14 m or taller. Crops have their own range.
+    branches: 56 + 56 * sight,
     rowModels: 13 + 31 * sight,
     crowns: 680 + 600 * sight,
     skyline: 1760 + 700 * sight,

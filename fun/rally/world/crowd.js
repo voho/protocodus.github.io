@@ -199,8 +199,9 @@ function figure(far, flag) {
 }
 
 // `look`: skin tone, what the car makes them do (0 watch, 1 clap, 2 arms up,
-// 3 take a picture, 4 point, 5 wave, 6 sit, 7 watch from a window), phase, and what is carried (1 a flag, 2 an
-// umbrella when it rains) plus a quarter for a hat.
+// 3 take a picture, 4 point, 5 wave, 6 sit, 7 watch from a window, 8 and
+// 9 sit to either side of a café table), phase, and what is carried (1 a
+// flag, 2 an umbrella when it rains) plus a quarter for a hat.
 // `build`: girth, 1 for a woman, the size of the head, and the outfit (0 rain
 // jacket, 1 quilted, 2 pullover, 3 open jacket, 4 short sleeves, 5 waistcoat,
 // 6 marshal).
@@ -238,11 +239,18 @@ const deform = `
     bool sheltering = look.w > 1.5 && uRain > .01, flying = look.w > .5 && look.w < 1.5;
     int part = int(role.x + .5);
     float kind = look.y, gaze = clamp(atan(ahead.x, ahead.z), -1.3, 1.3) * smoothstep(120., 60., away);
-    // Poses 6 and 7 are tied to the furniture. Follow the passing car
-    // with the head while the hips stay on the chair or behind the sill.
-    bool seated = kind == 6., atWindow = kind == 7.;
-    if (seated || atWindow) gaze *= .36 + .64 * thrill;
+    // At a table, some carry on talking while others turn as the car
+    // arrives. The hip remains anchored to the chair in both cases.
+    bool atTable = kind >= 8., seated = kind == 6. || atTable, atWindow = kind == 7.;
+    float inward = kind == 8. ? 1. : -1.;
+    if (atTable) {
+      float talking = inward * .38 + .096 * sin(uTime * 1.34 + look.z * 19.);
+      gaze = mix(talking, gaze, thrill * (.19 + .81 * fract(look.z * 5.94)));
+    } else if (seated || atWindow) gaze *= .36 + .64 * thrill;
     float habit = fract(look.z * 13.37), stance = fract(look.z * 5.3) < .5 ? -1. : 1., outfit = build.w;
+    float lean = 0.;
+    if (atWindow || seated)
+      lean = (atWindow ? .19 : .021 + .13 * habit) + .019 * sin(uTime * .76 + look.z * 18.);
     float wide = mix(1., .9, build.y), girth = build.x;
     if (part == 1 || part == 2) {
       float side = part == 1 ? -1. : 1.;
@@ -251,6 +259,9 @@ const deform = `
       if (atWindow || seated) {
         float reach = atWindow ? .31 : .236 + .064 * habit;
         r = Reach(vec3(side * .14, atWindow ? 1.17 : 1.005, reach), vec3(side * .55, -1., -.22), .45, .35);
+        // The wrist rests on the table, just to the side of the glass.
+        if (atTable && side == inward && habit < .77)
+          r = Reach(vec3(side * .244, 1.135 + .40 * lean, .381), vec3(side, -.91, -.44), 1.08, .3);
         go = r;
         if (side == stance && habit < .28) go = Reach(vec3(.235 * side, 1.58, .295), vec3(side, -1., .07), .3, .15);
       }
@@ -377,7 +388,7 @@ const deform = `
     vec3 hip = vec3(0., .95, 0.);
     float side = -stance * .035, bow = .05 * sin(look.z * 31.) + .07 * thrill + (habit > .24 && habit < .44 ? -.03 : 0.);
     if (seated || atWindow) {
-      float lean = (atWindow ? .19 : .065) + .022 * sin(uTime * .76 + look.z * 18.);
+      if (seated) p.y += .14 * (fract(look.z * 27.1) - .5) * smoothstep(1.13, 1.49, p.y);
       p = hip + turnX(p - hip, lean * carried);
       n = turnX(n, lean * carried);
       if (atWindow) {
@@ -763,9 +774,10 @@ export function* gatherCrowd(c) {
         // These decisions must be independent of the order of the crowd
         // and of the random sequence used for the rest of the scenery.
         const seed = (k) => hash(Math.round(a.x * 37), Math.round(a.z * 37), k + Math.round(a.y * 19));
-        const phase = seed(2), hat = a.pose === 'stand' && seed(3) < .22;
-        const pose = a.pose === 'sit' ? 6 : a.pose === 'window' ? 7 : seed(4) < .64 ? 0 : seed(4) < .83 ? 1 : 5;
-        const tall = pose === 6 ? 1 : .91 + .14 * seed(5);
+        const phase = seed(a.tableSide > 0 ? 13 : 2), hat = a.pose === 'stand' && seed(3) < .22;
+        const pose = a.tableSide ? (a.tableSide < 0 ? 8 : 9) : a.pose === 'sit' ? 6
+          : a.pose === 'window' ? 7 : seed(4) < .64 ? 0 : seed(4) < .83 ? 1 : 5;
+        const tall = a.pose === 'sit' ? 1 : .91 + .14 * seed(5);
         // The garden is cut into the hillside after the houses are
         // placed. A step, chair or window keeps its authored height.
         if (a.onSoil) a.y = c.drivingGround(a.x, a.z) - .012;
@@ -774,7 +786,7 @@ export function* gatherCrowd(c) {
         const sample = (list, k) => list[Math.floor(seed(k) * list.length)];
         color.set(a.shirt ?? sample(jackets, 6)).toArray(data.jacket, i * 3);
         color.set(sample(lowers, 7)).toArray(data.trousers, i * 3);
-        color.set(sample(hat ? hats : hairs, 8)).toArray(data.hair, i * 3);
+        color.set(sample(hat ? hats : hairs, a.tableSide > 0 ? 15 : 8)).toArray(data.hair, i * 3);
         data.look.set([seed(9) ** 2, pose, phase, hat ? .25 : 0], i * 4);
         dressPerson(data.build, i, phase, { warm });
         data.daylight[i] = .53 + .47 * c.skylight.sample(a.x, a.z);

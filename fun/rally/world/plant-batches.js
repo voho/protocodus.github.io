@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { branchFraction } from './sight.js';
 
 // A single visible plant can keep a 54 m block of branch meshes alive.
 // Gather the colour pass by model after the road visibility test. Keep the
@@ -19,7 +20,8 @@ export function plantBatches(root) {
       // model. Use the whole sphere for a bent spray or a leaning branch.
       const { boundingSphere: b } = geometry;
       const radius = Math.hypot(b.center.x, b.center.z) + b.radius;
-      group = { geometry, material, layer, radius, capacity, meshes: [], count: 0 };
+      const height = geometry.attributes.treeHeight?.getX(0);
+      group = { geometry, material, layer, radius, height, capacity, meshes: [], count: 0 };
       groups.set(key, group);
     }
     sources.push({ node, group, version: 0, active: false });
@@ -66,8 +68,16 @@ export function plantBatches(root) {
       for (let i = 0; i < node.count; i++) {
         const a = i * 16;
         const dx = m[a + 12] - x, dz = m[a + 14] - z;
-        if (dx * dx + dz * dz > reach * reach) continue;
-        const scale = Math.max(Math.abs(m[a]), Math.abs(m[a+2]), Math.abs(m[a+5]), Math.abs(m[a+8]), Math.abs(m[a+10]));
+        const distanceSq = dx * dx + dz * dz;
+        if (distanceSq > reach * reach) continue;
+        if (group.height) {
+          // Same height rule as treeLodShader. Keep the whole fade and
+          // the full movement margin, including for a leaning sapling.
+          const heightM = group.height * Math.sqrt(m[a + 4] ** 2 + m[a + 5] ** 2 + m[a + 6] ** 2);
+          const limit = ranges.branches * branchFraction(heightM) + 8;
+          if (distanceSq > limit * limit) continue;
+        }
+        const scale = Math.max(Math.abs(m[a]), Math.abs(m[a + 2]), Math.abs(m[a + 5]), Math.abs(m[a + 8]), Math.abs(m[a + 10]));
         const extent = 7 + radius * scale * 1.5;
         const fwd = dx * fwdX + dz * fwdZ;
         const side = Math.abs(dx * fwdZ - dz * fwdX);

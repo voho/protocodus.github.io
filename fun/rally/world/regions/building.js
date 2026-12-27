@@ -201,6 +201,7 @@ export function bales(c, kinds, spacing = 46) {
         if (land.depth(parcel, px, pz) < 5) continue;
         const p = route.project(px, pz), rim = p.offset - p.width / 2;
         if (rim < 7 || rim > 230 || !c.free(px, pz, 1.5) || land.trees(px, pz) > 0.4) continue;
+        (c.baled ??= new Set()).add(parcel);
         c.reservations.push({ x: px, z: pz, sx: 1.5, sz: 1.5 });
         const put = () => c.instance(c.geos.hayBale, c.mats.hayProp, px, route.heightAt(px, pz, p.distance) - 0.04, pz, size, size, size, turn);
         if (rim < 34) c.knockable({ x: px, z: pz, radius: 0.7, mass: 240 }, put);

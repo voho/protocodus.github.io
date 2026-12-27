@@ -147,7 +147,15 @@ export function createPlanting(c) {
         ? new THREE.Color(tint).lerp(new THREE.Color(0xf0eee2), 0.39)
         : new THREE.Color(tint).lerp(new THREE.Color(0xe8ecde), 0.41);
       if (near) {
-        if (!crowns.has(name)) crowns.set(name, (southern ? flora.prototype : treePrototype)(species, v));
+        if (!crowns.has(name)) {
+          const model = (southern ? flora.prototype : treePrototype)(species, v);
+          // The same mesh can stand at many different scales. Both halves
+          // of the tree need the height of the whole unscaled prototype.
+          // One float serves every instance in a cell or a road batch.
+          const size = new THREE.InstancedBufferAttribute(new Float32Array([protoHeight]), 1, false, 0xffff);
+          for (const part of [model.wood, model.leaves]) part.setAttribute('treeHeight', size);
+          crowns.set(name, model);
+        }
         const g = crowns.get(name), nearMaterials = southern ? southernWood : localWood;
         const yaw = treeYaw(x, z);
         c.instance(

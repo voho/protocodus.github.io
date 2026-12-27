@@ -16,7 +16,7 @@ export function projectedCrown(ctx, { folder, views, crowns }, depth) {
     map: depth.map,
     alphaTest: .34, alphaToCoverage: true, side: THREE.DoubleSide,
   });
-  mat.defines = { STAGE_CROWN: '' };
+  mat.defines = { STAGE_CROWN: '', PROJECTED_TREE: '' };
   Object.assign(mat.userData, { layer: 'crowns', cellSize: 144, canopyCard: true, treeDepth: depth });
   const { columns, rows, views: count, border, tile, spans } = views;
   const names = Object.keys(spans);
@@ -69,7 +69,6 @@ export function projectedCrown(ctx, { folder, views, crowns }, depth) {
         // Perspective can open up the tips above or beside an orthographic
         // bake. Leave a small margin around its projection for that movement.
         vTreeUV=vec2(.5+position.x*1.08,position.y*1.08);
-        vMapUv=vTreeTiles.xy+treeSpan*vTreeUV;
         vec2 placed=right*((vTreeUV.x-.5)*width)+treeSway(root.xz,vTreeUV.y*height);
         vec3 crownWorld=root+vec3(placed.x,vTreeUV.y*height,placed.y);
         // Wrap the projection round the crown, away from the trunk plane.
@@ -96,8 +95,9 @@ export function projectedCrown(ctx, { folder, views, crowns }, depth) {
         // Nearby twigs move further across the sky than the trunk. Sample
         // the size of the original footprint, independent of depth edges.
         vec2 treeUV=vTreeUV/vTreeView.w;
-        vec2 footprint=fwidth(treeUV)*${tile - border * 2}.;
-        float mip=clamp(log2(max(.01,max(footprint.x,footprint.y))),0.,4.);
+        vec2 texel=treeUV*${tile - border * 2}.;
+        vec2 pixelSize=vec2(length(dFdx(texel)),length(dFdy(texel)));
+        float mip=clamp(log2(max(.01,max(pixelSize.x,pixelSize.y)))-.33,0.,4.);
         vec3 litNormal=vec3(0.);
         vec4 painted=vec4(0.);
         for(int i=0;i<2;++i){
@@ -118,13 +118,16 @@ export function projectedCrown(ctx, { folder, views, crowns }, depth) {
         // contributes neither a dark fringe nor a fictitious normal.
         vec3 leafColour=painted.rgb/max(.001,painted.a);
         float wood=1.-smoothstep(.93,1.14,leafColour.g/max(.001,leafColour.r));
-        diffuseColor*=vec4(leafColour*mix(vec3(1.),1./max(vec3(.20),vColor.rgb),wood),painted.a);`)
+        diffuseColor*=vec4(leafColour*mix(vec3(1.),.86/max(vec3(.20),vColor.rgb),wood),painted.a);`)
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
         vec2 right=vec2(vTreeFacing.y,-vTreeFacing.x);
         vec2 lateral=right*litNormal.x+vTreeFacing.xy*(litNormal.z+.00001);
         normal=normalize(mat3(viewMatrix)*vec3(lateral.x,litNormal.y,lateral.y));`);
-    thinLeafLighting(shader, .70, 'vTreeFacing.z', .09);
-    cutLeaves(shader);
+    // Bark is opaque to transmitted light, including on a backlit pine.
+    thinLeafLighting(shader, .70, 'vTreeFacing.z*smoothstep(.94,1.17,surface.diffuseColor.g/max(.001,surface.diffuseColor.r))', .09);
+    // Use the physical size of the projected texel and keep the coverage
+    // pattern tied to this crown as the camera crosses an atlas sector.
+    cutLeaves(shader, { footprint: 'pixelSize', phase: 'vTreeSeed + dot(treeUV,vec2(4.1,10.7))' });
   };
   mat.customProgramCacheKey = () => 'projected-crown-' + frames.length;
   return mat;
