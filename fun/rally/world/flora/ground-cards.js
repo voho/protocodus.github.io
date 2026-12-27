@@ -37,10 +37,12 @@ export function groundCards(ctx) {
     side: THREE.DoubleSide,
   });
   mat.userData.understory = true;
-  mat.userData.range = 110;
+  mat.userData.layer = 'herbs';
   mat.userData.cellSize = 50;
   mat.onBeforeCompile = (shader) => {
+    shader.uniforms.plantRange = ctx.plantRange;
     shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform vec4 plantRange;')
       .replace(
         '#include <uv_vertex>',
         `
@@ -67,7 +69,7 @@ export function groundCards(ctx) {
       vec2 offset = across * wide * planeX * (.87 + phase*.17) +
                     viewFacing * ((1.-abs(planeX)*2.)*.16 - .065) * wide * head +
                     vec2(sin(phase*6.283),cos(phase*6.283)) * tall * (.05+.13*phase) * head;
-      float distantScale = 1. - smoothstep(78., 105., length(cameraPosition.xz - base.xz));
+      float distantScale = 1. - smoothstep(.7 * plantRange.y, plantRange.y, length(cameraPosition.xz - base.xz));
       offset *= distantScale;
       vec3 soilNormal = instanceMatrix[1].xyz / tall;
       float groundSlope = -dot(soilNormal.xz, offset) / max(.55, soilNormal.y);

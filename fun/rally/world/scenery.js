@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { buildFarReliefSteps } from './relief.js';
 import { buildGroundSteps, buildRoadSteps } from './landscape.js';
+import { plantVerges } from './flora/verges.js';
 import { placeGrasslandSteps } from './grassland.js';
 import { createKnocked } from './knocked.js';
 import { trampledGrass } from './trample.js';
@@ -10,6 +11,7 @@ import { plantStageSteps } from './vegetation.js';
 import { finishSteps, phase, runSteps, waitForAssets } from './construction.js';
 import { stageSkylight } from './skylight.js';
 import { carOcclusion } from './car-occlusion.js';
+import { sightRanges } from './sight.js';
 import { stageTextureLoader } from './stage-textures.js';
 import { placeCattle } from './cattle.js';
 import { gatherCrowd } from './crowd.js';
@@ -132,6 +134,11 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
     // xyz is the camera position, w is the end of the branch-to-crown fade.
     eye: new THREE.Vector4(),
     shadowEye: new THREE.Vector4(),
+    // Shared by vegetation shaders. xy are crown and herb ranges, zw are
+    // crop rows and modelled blades. The meadow uses a separate pair.
+    plantRange: { value: new THREE.Vector4() },
+    grassRange: { value: new THREE.Vector2() },
+    groundRange: { value: new THREE.Vector3() },
     windTime: { value: 0 },
     mirror: { value: 0 },
     carWake: { value: new THREE.Vector4(0, -1000, 0, 0) },
@@ -503,7 +510,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
     ctx.route.obstacles.push(obstacle);
   };
   ctx.instance = (geo, mat, x, y, z, sx, sy, sz, angle = 0, tint = 0xffffff, rx = 0, rz = 0) => {
-    const cell = mat.userData.cellSize ?? (mat.userData.range === 130 ? 96 : 220);
+    const cell = geo.userData.skyline ? 300 : (mat.userData.cellSize ?? (mat.userData.range === 130 ? 96 : 220));
     temp.position.set(x, y, z);
     temp.rotation.set(rx, angle, rz, 'YXZ');
     temp.scale.set(sx, sy, sz);
@@ -559,6 +566,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
     yield* phase(buildFarReliefSteps(ctx), 0.73, 0.75, 'Building distant hills');
     yield* phase(buildRoadSteps(ctx), 0.75, 0.81, 'Laying the road and shoulders');
     updateGrass = yield* phase(placeGrasslandSteps(ctx), 0.81, 0.95, 'Growing meadow grass');
+    yield* plantVerges(ctx);
     yield [0.95, 'Preparing scenery'];
     crowd = yield* gatherCrowd(ctx);
     cattle = placeCattle(ctx);
@@ -579,7 +587,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
       mesh.userData.range = mat.userData.range ?? 520;
       if (mat.userData.treeDepth) mesh.customDepthMaterial = mat.userData.treeDepth;
       mesh.castShadow =
-        Boolean(mat.userData.treeDepth) || (!mat.isMeshBasicMaterial && !mat.userData.understory);
+        !geo.userData.skyline && (Boolean(mat.userData.treeDepth) || (!mat.isMeshBasicMaterial && !mat.userData.understory));
       mesh.receiveShadow = !mat.isMeshBasicMaterial;
       root.add(mesh);
     }
@@ -618,7 +626,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
         node.castShadow = true;
         node.receiveShadow = true;
       }
-      // Near tree meshes fade to the matching crown at 60 m. Large instance
+      // Near tree meshes fade to the matching crown. Large instance
       // bounds can overlap the camera even when every trunk has faded out.
       const branches = Boolean(node.material?.userData.branchMesh);
       const cell = {
@@ -628,9 +636,10 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
         cz: b.center.z,
         r: b.radius,
         range,
+        layer: isRoad ? 'road' : node.userData.layer ?? node.material?.userData.layer,
         isUnderstory: Boolean(
           node.isInstancedMesh &&
-          range <= 130 &&
+          (range <= 130 || node.material.userData.layer === 'herbs') &&
           (node.material.isMeshBasicMaterial || node.material.userData.understory),
         ),
         isTerrain,
@@ -639,7 +648,6 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
         colourVisible: false,
       };
       renderCells.push(cell);
-      if (node.userData.terrain && node.userData.levels) node.castShadow = true; // back slopes of the cuttings
       if (node.castShadow) casters.push(cell);
     };
     root.updateWorldMatrix(true, false);
@@ -658,7 +666,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
     lastFwdX = 0,
     lastFwdZ = -1,
     lastCone = 0,
-    lastVisibility,
+    lastVisibility, lastSight = -1,
     shadowing = false;
   function anyTreeNear(node, x, z, range) {
     const m = node.instanceMatrix.array;
@@ -697,7 +705,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
       root.visible = !vehicle;
       if (vehicle) return;
       // Use the baked sun-facing crown silhouettes in the distant map.
-      const branchRange = broad ? 0 : Math.min(42, ctx.eye.w);
+      const branchRange = broad ? 0 : ctx.lastDetail === 2 ? 26 : 42;
       ctx.shadowEye.copy(ctx.eye).setW(branchRange);
       for (const cell of casters) {
         const { node, branches } = cell;
@@ -716,8 +724,13 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
       for (const cell of casters) cell.node.visible = cell.colourVisible;
       shadowing = false;
     },
-    update(camera, detail = 0) {
-      ctx.eye.copy(camera.position).setW(detail === 2 ? 26 : detail === 1 ? 44 : 60);
+    update(camera, detail = 0, sight = 1, baking = false) {
+      const ranges = sightRanges(sight);
+      ctx.eye.copy(camera.position).setW(ranges.branches);
+      ctx.plantRange.value.set(ranges.crowns, ranges.herbs, ranges.rows, ranges.blades);
+      ctx.grassRange.value.set(ranges.tufts, ranges.grass);
+      ctx.groundRange.value.fromArray(ranges.ground);
+      if (ctx.surfaceReliefRange) ctx.surfaceReliefRange.value = ranges.relief;
       ctx.windTime.value = performance.now() * 0.001;
       weather.clouds.value.y = ctx.windTime.value;
       const x = camera.position.x,
@@ -736,7 +749,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
       const travelled = (x - lastX) ** 2 + (z - lastZ) ** 2;
       const turned = Math.abs(fwdX - lastFwdX) + Math.abs(fwdZ - lastFwdZ);
       if (
-        detail === ctx.lastDetail &&
+        detail === ctx.lastDetail && Math.abs(lastSight - sight) < 0.04 &&
         Math.abs(halfHorizFov - lastCone) < 0.035 &&
         lastVisibility === world.visibility &&
         travelled < (detail ? 4 : 25) &&
@@ -746,7 +759,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
       ctx.lastDetail = detail;
       lastCone = halfHorizFov;
       lastVisibility = world.visibility;
-      if (ctx.surfaceReliefRange) ctx.surfaceReliefRange.value = detail === 2 ? 23 : detail === 1 ? 41 : 72;
+      lastSight = sight;
       lastX = x;
       lastZ = z;
       lastFwdX = fwdX;
@@ -756,18 +769,21 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
         const dx = cx - x,
           dz = cz - z;
         const distSq = dx * dx + dz * dz;
-        const visibleRange = detail && isUnderstory ? range * (detail === 1 ? 0.79 : 0.6) : range;
+        // Include motion (5 m) and the most a fade can advance between
+        // culls. For small plants this also bounds the draw cost at low FPS.
+        const visibleRange = cell.layer ? ranges[cell.layer] * 1.04 + 8
+          : detail && isUnderstory ? range * (detail === 1 ? 0.79 : 0.6) : range;
         const rLimit = visibleRange + r;
         let vis = distSq < rLimit * rLimit;
         const fwd = dx * fwdX + dz * fwdZ;
         const side = Math.abs(dx * rightX + dz * rightZ);
         const inCone = distSq < (r + 14) ** 2 || (fwd + r > 0 && side * cosCone - fwd * sinCone <= r);
         if (vis && !inCone && (isUnderstory || distSq > (isTerrain || isRoad ? 68 : 45) ** 2)) vis = false;
-        if (vis && branches && !anyTreeNear(node, x, z, ctx.eye.w + 5)) vis = false;
+        if (vis && branches && !anyTreeNear(node, x, z, ctx.eye.w + 8)) vis = false;
         node.visible = vis;
         if (node.userData.levels) {
-          const l0 = 44 + r,
-            l1 = 145 + r;
+          const l0 = ranges.ground[0] + r + 10,
+            l1 = ranges.ground[1] + r + 10;
           const lod = distSq < l0 * l0 ? 0 : distSq < l1 * l1 ? 1 : 2;
           const index = node.userData.levels[lod];
           if (node.geometry.index !== index) node.geometry.setIndex(index);
@@ -776,7 +792,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
       for (const { tiles, coarse, b } of ctx.groundGroups) {
         const dx = b.center.x - x,
           dz = b.center.z - z;
-        const dLimit = 210 + b.radius;
+        const dLimit = ranges.ground[2] + b.radius + 10;
         const fwd = dx * fwdX + dz * fwdZ;
         const side = Math.abs(dx * rightX + dz * rightZ);
         const inCone = fwd + b.radius > -24 && side * cosCone - fwd * sinCone <= b.radius + 24;
@@ -784,12 +800,13 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
         coarse.visible = distant && inCone;
         for (const tile of tiles) tile.visible = !distant;
       }
-      updateGrass(camera, detail);
+      updateGrass(camera);
       const seen = world.visibility;
-      if (!seen) return;
+      if (baking) return;
+      if (!seen) return updateGrass.batchVisible(camera);
       // The table holds only what the bake saw from the road and its verges.
       route.projectInto(x, z, undefined, onRoad);
-      if (onRoad.offset > seen.reach) return updateGrass.batchVisible(camera, detail);
+      if (onRoad.offset > seen.reach) return updateGrass.batchVisible(camera);
       const row = Math.min(seen.rows - 1, Math.round(onRoad.distance / seen.step)) * seen.width;
       for (let i = 0; i < renderCells.length; i++) {
         const { node, cx, cz, r, isTerrain } = renderCells[i];
@@ -803,7 +820,7 @@ function worldTask(scene, stage, route, fail, caps = defaultShaderCaps(), condit
         )
           node.visible = false;
       }
-      updateGrass.batchVisible(camera, detail);
+      updateGrass.batchVisible(camera);
     },
     dispose() {
       if (disposed) return;

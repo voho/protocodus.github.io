@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { crowns, pageSizes } from './crown-atlas.js';
 import { stillDither, treeLodShader } from './trees.js';
-import { cutLeaves, thinLeafLighting } from './lighting.js';
+import { cutLeaves, fadePlants, thinLeafLighting } from './lighting.js';
 import { treeWind } from './wind.js';
 
 const northern = { crowns, pageSizes, columns: 6, rows: 4, folder: 'flora/' };
@@ -51,12 +51,13 @@ function canopyMaterial(ctx, { columns, rows, folder }, rects, page, sunDirectio
   mat.defines = { STAGE_CROWN: '' };
   const normals = ctx.texture(folder + 'crown-normals', true);
   normals.colorSpace = THREE.NoColorSpace;
-  mat.userData.range = 790;
+  mat.userData.layer = 'crowns';
   mat.userData.cellSize = 144;
   mat.userData.canopyCard = true;
   const varyings = 'varying vec3 crownFacing; varying vec2 crownType; varying vec4 crownUV;';
   mat.onBeforeCompile = (shader) => {
     atlasUV(shader, ctx, rects);
+    fadePlants(shader, ctx, 'plantRange.x');
     shader.uniforms.crownNormals = { value: normals };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\n' + varyings)
@@ -127,12 +128,14 @@ export function canopyCards(ctx, sunDirection) {
     atlas.crowns.forEach(([name, page], i) => slots.set(name, { material: materials[page], i, count }));
   }
   const plane = new THREE.PlaneGeometry(1, 1, 3, 4).translate(0, 0.5, 0);
+  const skyline = new THREE.PlaneGeometry(1, 1).translate(0, .5, 0);
+  skyline.userData.skyline = true;
   const tint = new THREE.Color();
-  return (kind, x, y, z, h, w, color, paired) => {
+  return (kind, x, y, z, h, w, color, paired, far = false) => {
     const { material, i, count } = slots.get(kind);
     const yaw = (i + (paired ? count : 0)) * Math.PI / count;
     tint.set(color);
     if (kind === 'flora/spruce-0' || kind === 'flora/spruce-1') tint.multiplyScalar(1.25);
-    ctx.instance(plane, material, x, y, z, w, h, w, yaw, tint);
+    ctx.instance(far ? skyline : plane, material, x, y, z, w, h, w, yaw, tint);
   };
 }

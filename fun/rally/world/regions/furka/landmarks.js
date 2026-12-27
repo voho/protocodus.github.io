@@ -22,7 +22,7 @@ export function* landmarks(c) {
     set.beside('hut', distance, side, setback, { turn });
   yield;
   // The Belvédère stands in the hairpin, with its name to the valley.
-  set.beside('belvedere', 4052, 1, 3.4, { eaves: 0.6 });
+  set.beside('belvedere', 4052, 1, 3.4, { eaves: 0.6, cutBank: true });
   set.sign('Furkapass', 5636, 1, { width: 2.8 });
   for (const [distance, side] of [[452, -1], [2004, 1], [3140, -1], [4238, -1], [4716, -1]]) set.beside('signpost', distance, side, 1.6, { eaves: 0 });
   yield;

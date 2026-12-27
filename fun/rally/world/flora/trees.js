@@ -332,7 +332,11 @@ export const stillDither = { value: 0 };
 // silhouette comes first, so that the crown never opens in between. The
 // distant shadow pass uses only silhouettes (treeEye.w = 0). A shadow map is
 // redrawn now and then, so its dither must not depend on the frame.
-export function treeLodShader(shader, eye, distant, paired = 'true', phase = ditherPhase) {
+export function treeLodShader(shader, eye, distant, paired = 'true', phase = ditherPhase, rows = false) {
+  // A row changes at half the radius. Keep both halves of a pair on the
+  // same schedule, including the two shadow passes with a stationary phase.
+  const end = rows ? 'treeEye.w * .5' : 'treeEye.w';
+  const band = phase === stillDither ? (rows ? '8.' : '14.') : (rows ? 'min(12., stopAt * .45)' : 'min(24., stopAt * .45)');
   shader.uniforms.treeEye = { value: eye };
   shader.uniforms.treePhase = phase;
   shader.vertexShader = shader.vertexShader
@@ -343,7 +347,8 @@ export function treeLodShader(shader, eye, distant, paired = 'true', phase = dit
     #include <begin_vertex>
     vec3 treeOrigin=(modelMatrix*instanceMatrix*vec4(0.,0.,0.,1.)).xyz;
     vTreeSpot=position*13.;
-    vTreeLod=${paired} ? smoothstep(treeEye.w - 14., treeEye.w, distance(treeEye.xyz,treeOrigin)) : 1.;`,
+    float stopAt=${end};
+    vTreeLod=${paired} ? smoothstep(stopAt - ${band}, stopAt, distance(treeEye.xyz,treeOrigin)) : 1.;`,
     );
   if (!distant) {
     shader.vertexShader = shader.vertexShader.replace(

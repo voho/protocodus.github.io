@@ -10,7 +10,8 @@ export const southern = {
   species: ['olive', 'holm', 'stonePine', 'cypress'],
   sprays: 'flora/southern/sprays',
   prototype(species, variation) {
-    const [wood, leaves] = models[species + '-' + variation].map(({ geometry }) => geometry);
+    // The module survives a stage change. Tint a fresh pair for this run.
+    const [wood, leaves] = models[species + '-' + variation].map(({ geometry }) => geometry.clone());
     // The packed tones stop at 1, where the northern leaves go on to 1.9.
     for (const { color } of [wood.attributes, leaves.attributes]) color.array.forEach((tone, i) => { color.array[i] = tone * BRIGHT[species]; });
     return crown(wood, leaves);

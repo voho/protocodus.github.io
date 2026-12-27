@@ -28,6 +28,7 @@ const bohemia = {
     centreLine: 'step(.21,vRoadData.y)*(1.-step(.72,vRoadData.y))',
     sideLine: 'step(.18,vRoadData.y)*(1.-step(.69,vRoadData.y))',
     tint: '1.',
+    edgeWear: .88,
     dust: 'vec3(.42,.345,.245)',
     shadedDust: 'vec3(.25,.21,.16)',
     stone: 'vec3(1.28,1.15,.97)',

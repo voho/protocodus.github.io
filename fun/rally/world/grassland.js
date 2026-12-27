@@ -10,7 +10,7 @@ import { pavementDistance } from '../road-surface.js';
 
 const chunkWidth = 24;
 const fieldWidth = 62;
-const farRange = 112;
+const farRange = 138;
 // Tufts per square metre, each a card with a picture of some thirty blades.
 // They thin out with distance while the rest grow wider. Always round up:
 // the shader completes each fade before a prefix of the list is dropped.
@@ -28,11 +28,10 @@ const tuftTiers = [
 ];
 // Single modelled blades, only where one is wider than a pixel.
 const density = 52;
-const bladeRange = 14;
 const stride = 18;
 const farChunkWidth = 72;
 const farFieldWidth = 188;
-const farTuftRange = 275;
+const farTuftRange = 400;
 
 function bladesPerCell(span) {
   const pos = [],
@@ -159,6 +158,8 @@ const grassVertex = `
   attribute vec4 fieldCell, fieldBed, fieldGrowth, fieldColor;
   attribute vec2 fieldRotation;
   uniform float grassTime;
+  uniform vec4 plantRange;
+  uniform vec2 grassRange;
   uniform vec4 uCarWake;
   uniform sampler2D tReflections;
   uniform float uEnvironment;
@@ -285,20 +286,23 @@ const rich = 'float rich = mix(.4, 1., smoothstep(.04, .17, h));';
 const poor = 'smoothstep(0., .02, h - .1 * fract(bladeRoot.z * 91.7))';
 // The distance at which each blade or tuft fades, from its rank in the list.
 const growth = {
-  blades: 'h *= 1. - smoothstep(8., 14., distanceToEye);',
+  blades: 'h *= 1. - smoothstep(.55, 1., distanceToEye / max(.01, plantRange.w));',
   tufts: `
+    float density = mix(.35, 1., smoothstep(56., 116., grassRange.x));
     float keep = 1. - .4 * smoothstep(8., 16., distanceToEye) - .25 * smoothstep(16., 30., distanceToEye)
       - .15 * smoothstep(30., 55., distanceToEye) - .08 * smoothstep(55., 90., distanceToEye);
     ${rich}
-    float turf = normal.z, wider = 1. + 1.2 * smoothstep(8., 70., distanceToEye);
-    h = ${poor} * mix(max(h * 1.12, .1), (.09 + .07 * fract(bladeRoot.z * 37.7)) * (.5 + .5 * wider), turf) * (1. - smoothstep(keep - .05, keep, bladeRoot.z)) * (1. - smoothstep(90., 110., distanceToEye));`,
+    keep *= density;
+    float turf = normal.z, wider = 1. + 1.2 * smoothstep(8., 70., distanceToEye) + .55 * (1. - density);
+    h = ${poor} * mix(max(h * 1.12, .1), (.09 + .07 * fract(bladeRoot.z * 37.7)) * (.5 + .5 * wider), turf) * (1. - smoothstep(keep - .05, keep, bladeRoot.z)) * (1. - smoothstep(.76, 1., distanceToEye / grassRange.x));`,
   far: `
     // Fade in where the near tufts thin out, and all over the open hillsides.
     ${rich}
     float turf = 0.;
-    h = ${poor} * max(h * 1.25, .16) * smoothstep(mix(44., 10., fieldColor.w), mix(72., 20., fieldColor.w), distanceToEye) * (1. - smoothstep(230., 272., distanceToEye));
+    h = ${poor} * max(h * 1.25, .16) * smoothstep(mix(36., 10., fieldColor.w), mix(58., 20., fieldColor.w), distanceToEye) * (1. - smoothstep(.76, 1., distanceToEye / grassRange.y));
     // Half of them are gone at 130 m, and the others wider.
-    h *= 1. - smoothstep(0., .1, bladeRoot.z - 1. + .5 * smoothstep(75., 125., distanceToEye));`,
+    float keep = (1. - .5 * smoothstep(75., 125., distanceToEye)) * mix(.35, 1., smoothstep(105., 290., grassRange.y));
+    h *= 1. - smoothstep(keep - .08, keep, bladeRoot.z);`,
 };
 const shape = {
   blades: `
@@ -367,6 +371,8 @@ function grassMaterial(ctx, kind) {
       tReflections: weather.reflections,
       uEnvironment: weather.environment,
       grassTime: ctx.windTime,
+      plantRange: ctx.plantRange,
+      grassRange: ctx.grassRange,
       uCarWake: ctx.carWake,
       uTrample: ctx.trample.uniform,
     },
@@ -701,7 +707,7 @@ export function* placeGrasslandSteps(ctx) {
     batch.visible = true;
   }
 
-  function updateGrass(camera, detail = 0) {
+  function updateGrass(camera) {
     for (const mesh of batches) mesh.visible = false;
     nearby.length = 0;
     camera.getWorldDirection(_camFwd);
@@ -716,7 +722,9 @@ export function* placeGrasslandSteps(ctx) {
     cosCone = Math.cos(halfHorizFov);
     const cx = camera.position.x,
       cz = camera.position.z;
-    const maxR = farRange + halfDiag;
+    // A cached cull can lag by five metres and four percent of the
+    // quality ramp. All layers have finished fading before their last draw.
+    const maxR = ctx.grassRange.value.x + 8 + halfDiag;
     const maxRSq = maxR * maxR;
     for (const cell of rendered) {
       const dx = cell.x - cx,
@@ -731,27 +739,16 @@ export function* placeGrasslandSteps(ctx) {
         continue;
       }
       const closest = Math.max(0, Math.sqrt(distSq) - halfDiag);
-      let count;
-      if (detail === 0) {
-        // Keep the original per-chunk draw available for the visibility bake.
-        count = cell.shape.limits[tierAt(closest, tuftTiers)];
-        nearby.push(cell);
-      } else {
-        // Prefixes are spatially distributed, so this thins the whole field.
-        const near = detail === 1 ? 0.7 : 0.35;
-        const range = detail === 1 ? 90 : 55;
-        count = Math.round(cell.shape.count * near * (1 - smooth(0, range, closest)) ** 2) * 6;
-      }
+      // Keep the original per-chunk draw available for the visibility bake.
+      const count = cell.shape.limits[tierAt(Math.max(0, closest - 5), tuftTiers)];
+      nearby.push(cell);
       cell.mesh.geometry.setDrawRange(0, count);
       cell.mesh.visible = count > 0;
     }
-    const maxFarR = (detail === 2 ? 0 : detail === 1 ? 165 : farTuftRange) + farHalfDiag;
+    const maxFarR = ctx.grassRange.value.y + 16 + farHalfDiag;
+    const density = .35 + .65 * smooth(105, 290, ctx.grassRange.value.y + 11);
     const maxFarRSq = maxFarR * maxFarR;
     for (const cell of farRendered) {
-      if (detail === 2) {
-        cell.mesh.visible = false;
-        continue;
-      }
       const dx = cell.x - cx,
         dz = cell.z - cz;
       const distSq = dx * dx + dz * dz;
@@ -760,7 +757,8 @@ export function* placeGrasslandSteps(ctx) {
       const inCone =
         distSq < (farHalfDiag + 10) ** 2 || (fwd + farHalfDiag > 0 && side * cosCone - fwd * sinCone <= farHalfDiag);
       cell.mesh.visible = distSq < maxFarRSq && inCone;
-      cell.mesh.geometry.setDrawRange(0, distSq > (130 + farHalfDiag) ** 2 ? farProto.count * 3 : Infinity);
+      const fraction = distSq > (130 + farHalfDiag) ** 2 ? 0.5 : 1;
+      cell.mesh.geometry.setDrawRange(0, Math.ceil(farProto.count * density * fraction) * 6);
     }
   }
 
@@ -768,8 +766,13 @@ export function* placeGrasslandSteps(ctx) {
   // filtered them, batch surviving 1 m and 2 m patches by blade prefix, so
   // only grass close to the camera incurs the full density. Reuse fixed-size
   // buffers and upload only occupied rows when scenery visibility changes.
-  updateGrass.batchVisible = (camera, detail = 0) => {
-    if (detail) return;
+  updateGrass.batchVisible = (camera) => {
+    const tuftRange = ctx.grassRange.value.x + 3;
+    const bladeRange = ctx.plantRange.value.w + 1.5;
+    // The shader thins the remaining fractional tier before it drops out.
+    const density = .35 + .65 * smooth(56, 116, tuftRange);
+    let minimum = 0;
+    while (tuftTiers[minimum].fraction < density) minimum++;
     for (const { buckets } of [tufts, blades])
       for (const span of [1, 2]) for (const bucket of buckets[span]) bucket.count = 0;
     for (const { mesh, span } of nearby) {
@@ -785,9 +788,9 @@ export function* placeGrasslandSteps(ctx) {
         const forward = dx * fwdX + dz * fwdZ, side = Math.abs(dx * fwdZ - dz * fwdX);
         if (forward < -margin - 2.5 || side * cosCone - forward * sinCone > margin + 2.5) continue;
         const closest = Math.max(0, Math.sqrt(dx * dx + dz * dz) - margin);
-        if (closest >= 110) continue;
-        addToBatch(tufts, span, closest, x, z, source, i);
-        if (closest < bladeRange) addToBatch(blades, span, closest, x, z, source, i);
+        if (closest >= tuftRange) continue;
+        addToBatch(tufts, span, Math.max(closest, tuftTiers[minimum].distance), x, z, source, i);
+        if (ctx.plantRange.value.w > 0 && closest < bladeRange) addToBatch(blades, span, closest, x, z, source, i);
       }
     }
     for (const mesh of batches) {

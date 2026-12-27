@@ -30,7 +30,10 @@ export const land = {
     crops: meadowPalette({ [WHEAT]: 0xc9b26f, [CLOVER]: 0x76924c, [STUBBLE]: 0xc8b283, [PLOUGHED]: 0x9a8268, [YARD]: 0xb8a88c }),
   },
   soil: [[0.38, 0.31, 0.235], [0.22, 0.175, 0.13], [3.0, 2.6, 2.1]],
-  road: { dust: 'vec3(.60,.55,.455)', shadedDust: 'vec3(.38,.345,.285)', stone: 'vec3(1.75,1.66,1.48)' },
+  road: {
+    dust: 'vec3(.63,.59,.53)', shadedDust: 'vec3(.38,.345,.285)', stone: 'vec3(1.75,1.66,1.48)',
+    fines: .45, crownGrass: .14, shoulder: 'vec3(1.54,1.44,1.28)',
+  },
   wild: 0.22,
   sward: 0.85,
   clarity: 0.75,

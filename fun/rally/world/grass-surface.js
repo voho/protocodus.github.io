@@ -19,6 +19,7 @@ function spatialBins(size) {
 }
 
 import { finishSteps } from './construction.js';
+import { smooth } from './geology/surface.js';
 
 export function grassSurface(ctx) {
   return finishSteps(grassSurfaceSteps(ctx));
@@ -154,7 +155,18 @@ export function fieldMargins(ctx) {
     if (r.cos === undefined) return Math.max(Math.abs(dx) - r.sx, Math.abs(dz) - r.sz);
     return Math.max(Math.abs(dx * r.cos - dz * r.sin) - r.halfX, Math.abs(dx * r.sin + dz * r.cos) - r.halfZ);
   }
+  const cuttings = ctx.reservations.filter(r => r.cutHeight !== undefined);
   ctx.fieldMargins = {
+    // Cut a shelf into an uphill bank. Preserve the road and the downhill
+    // side, where the model's stone foundation is already exposed.
+    cutBank(x, z, edge, y) {
+      for (const r of cuttings) {
+        if (y <= r.cutHeight || Math.abs(x - r.x) > r.sx + 12 || Math.abs(z - r.z) > r.sz + 12) continue;
+        const cut = (1 - smooth(2, 8, outside(r, x, z))) * smooth(.9, 3.2, edge);
+        y -= cut * (y - r.cutHeight);
+      }
+      return y;
+    },
     rockDistance(x, z) {
       let d = 8;
       for (const r of obstacles.at(x, z) ?? []) {

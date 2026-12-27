@@ -9,7 +9,9 @@ if (!stageId) throw new Error('Pass the address of the local site and the id of 
 // Metres between viewpoints, and how far from the centre line the camera may use the table.
 const step = 10,
   reach = 6;
-const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const args = ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
+if (process.env.RALLY_ANGLE) args.push('--use-angle=' + process.env.RALLY_ANGLE);
+const browser = await chromium.launch({ args });
 try {
   const context = await browser.newContext({ viewport: { width: 640, height: 360 } });
   await context.route((url) => url.origin !== new URL(origin).origin, (route) => route.abort());

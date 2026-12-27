@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { finishSteps } from '../world/construction.js';
 import { stageSkylight } from '../world/skylight.js';
+import { approachSight, sightRanges, terrainSteps } from '../world/sight.js';
+import { fieldMargins } from '../world/grass-surface.js';
 
 const three = new URL('../../../assets/vendor/three/three.module.min.js', import.meta.url).href;
 registerHooks({ resolve: (id, context, next) => id === 'three' ? { url: three, shortCircuit: true } : next(id, context) });
@@ -78,4 +80,48 @@ renderShadows();
 assert.ok(!car.visible && !passes.at(-2)[2], 'sector warm-up keeps the car out of every pass');
 vehicleLight.userData.disposeMarker();
 assert.ok(!scene.children.includes(marker));
-console.log('Rally skylight, shadow cache and caster visibility checks passed.');
+// The quality controller can change direction before the last fade is done.
+const shrinking = approachSight(1, 0, 1 / 60);
+assert.ok(shrinking < 1 && shrinking > .98);
+assert.ok(approachSight(shrinking, 1, 1 / 60) > shrinking);
+assert.equal(approachSight(.999, 1, 1), 1);
+assert.ok(approachSight(1, 0, 5) > .9, 'a stalled frame cannot remove the whole treeline');
+assert.equal(sightRanges(0).blades, 0);
+for (let i = 1; i <= 20; i++) {
+  const ranges = sightRanges(i / 20), previous = sightRanges((i - 1) / 20);
+  for (const key of Object.keys(ranges)) {
+    if (key !== 'ground') assert.ok(ranges[key] >= previous[key], key);
+  }
+  assert.ok(ranges.ground.every((d, j) => d >= previous.ground[j] && (!j || d > ranges.ground[j - 1])));
+  assert.ok(ranges.branches < ranges.crowns && ranges.rowModels < ranges.rows && ranges.tufts < ranges.grass);
+}
+
+// A saddle distinguishes the two possible diagonals. The final surface
+// must match the coarsest grid even at the boundary with an outer tile.
+for (const n of [16, 64]) {
+  const vertices = [], pitch = n + 1, step = n / 8;
+  for (let z = 0; z <= n; z++) for (let x = 0; x <= n; x++) {
+    const u = x / step, v = z / step;
+    vertices.push(u, u * v, v);
+  }
+  const changes = terrainSteps(vertices, n);
+  for (let z = 0; z <= n; z++) for (let x = 0; x <= n; x++) {
+    const k = (z * pitch + x) * 3;
+    let y = vertices[k + 1];
+    for (let level = 0; level < 3; level++) {
+      y += changes[k + level];
+      const grid = Math.max(1, n / (32 >> level));
+      const a = x % grid, b = z % grid;
+      const expected = (x * z + Math.min(a, b) * (grid - Math.max(a, b))) / (step * step);
+      assert.equal(y, expected, 'terrain reaches the next mesh before its vertices disappear');
+    }
+  }
+}
+
+const shelf = { x: 0, z: 0, sx: 12, sz: 6, cutHeight: 8 };
+const margins = fieldMargins({ fences: [], drives: [], reservations: [shelf] });
+assert.equal(margins.cutBank(0, 0, 4, 18), 8, 'clear the uphill veranda');
+assert.equal(margins.cutBank(0, 0, 4, 6), 6, 'preserve the downhill bank');
+assert.equal(margins.cutBank(0, 0, 0, 18), 18, 'preserve the driving line');
+assert.equal(margins.cutBank(50, 0, 4, 18), 18, 'preserve the hillside beyond the building');
+console.log('Rally skylight, shadow, sight range and terrain checks passed.');

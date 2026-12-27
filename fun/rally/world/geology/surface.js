@@ -103,7 +103,7 @@ export const CORN = 4, SOY = 5, HAY = 6, VINE = 7, LAVENDER = 8, OLIVE = 9, STUB
 export const YARD = 14;
 // How much bare soil shows in a crop: 1 is open ground, 2 ploughed in furrows.
 export const tilth = {
-  [PLOUGHED]: 2, [CORN]: 1, [SOY]: 0.95, [VINE]: 0.72, [LAVENDER]: 1, [OLIVE]: 0.84, [STUBBLE]: 0.5, [SUNFLOWER]: 1, [ORCHARD]: 0.35, [YARD]: 1,
+  [PLOUGHED]: 2, [CORN]: 1, [SOY]: 0.95, [VINE]: 0.72, [LAVENDER]: 0.73, [OLIVE]: 0.84, [STUBBLE]: 0.5, [SUNFLOWER]: 1, [ORCHARD]: 0.35, [YARD]: 1,
   [RICE]: 0.2, [HEATH]: 0.25,
 };
 // Height in metres of the crops that are drawn as grass. The others have models of their own.

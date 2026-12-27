@@ -4,6 +4,10 @@ import { createPlanting, verges, woods } from '../dressing.js';
 // Dark forest on the tops, bamboo and bananas (landmarks.js) wherever people live.
 export function* planting(c) {
   const plants = createPlanting(c);
+  // From across the valley, overlapping layers of lower canopy fill in
+  // between the taller trees. The clearings follow the rice terraces.
+  yield* plants.horizon([['beech', .58, 11], ['oak', .33, 10], ['willow', .09, 8]], 44,
+    { cell: 5.9, end: 440, thickets: true });
   yield* woods(c, plants, [['beech', 0.55, 13], ['oak', 0.25, 11], ['willow', 0.2, 6]], { tints: [0x9fc06a, 0x8bb05c, 0xb4cc78, 0x7fa656], shrub: 'hazel' });
   yield 0.6;
   yield* verges(c, plants, {

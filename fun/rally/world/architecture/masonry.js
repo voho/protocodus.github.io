@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { normalSteps } from '../mesh-normals.js';
 import { finishSteps } from '../construction.js';
-import { cottageGlazing, wallWeather } from './facades.js';
+import { cottageGlazing, stoneWeather, wallWeather } from './facades.js';
 import { sampleRoadside } from '../roadside-probes.js';
 
 // One indexed mesh per finish, cell and viewing range. Distances and UV scales are in metres.
@@ -96,6 +96,11 @@ export function architecture(c) {
       const variation = c.texture('geology/terrain-variation');
       variation.colorSpace = THREE.NoColorSpace;
       wallWeather(m, variation, key === 'logWall');
+    }
+    if (['stone', 'rubble', 'lime', 'rock'].includes(key)) {
+      const variation = c.texture('geology/terrain-variation');
+      variation.colorSpace = THREE.NoColorSpace;
+      stoneWeather(m, variation, c.stage.id);
     }
     if (key === 'paintedWood') {
       m.onBeforeCompile = (shader) => {
@@ -338,6 +343,7 @@ export function architecture(c) {
         const mesh = new THREE.Mesh(g, data.material);
         mesh.name = 'Masonry and joinery';
         mesh.userData.range = data.range;
+        if (data.range === 1080) mesh.userData.layer = 'landmarks';
         mesh.castShadow = true;
         mesh.receiveShadow = true;
         c.root.add(mesh);

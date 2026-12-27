@@ -33,7 +33,10 @@ export const land = {
     crops: meadowPalette({ [VINE]: 0x77804a, [YARD]: 0x9c8f7d }),
   },
   soil: [[0.28, 0.205, 0.135], [0.14, 0.1, 0.07], [2.5, 1.85, 1.35]],
-  road: { centreLine: 'step(.86,vRoadData.y)', sideLine: '0.', tint: '1.' },
+  road: {
+    centreLine: 'step(.86,vRoadData.y)', sideLine: '0.', tint: '1.',
+    edgeWear: .56, shoulder: 'vec3(1.1,1.01,.92)',
+  },
   wild: 0.3,
   sward: 0.85,
   clarity: 0.9,

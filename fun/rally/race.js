@@ -553,8 +553,8 @@ export async function startRace({
     }
     map(reverse, state, ghost && mode === 'running' ? ghost.at(elapsed + ghostLag()) : null);
     if (perfReadout) {
-      const { fps, detail, scale, calls, triangles } = view.getStats();
-      perfReadout.textContent = `${fps} fps · detail ${detail} · scale ${scale} · ${calls} calls · ${Math.round(triangles / 1000)}k tris`;
+      const { fps, detail, scale, calls, triangles, sight } = view.getStats();
+      perfReadout.textContent = `${fps} fps · trees ${Math.round(sight.branches)}/${Math.round(sight.crowns)} m · detail ${detail} · scale ${scale} · ${calls} calls · ${Math.round(triangles / 1000)}k tris`;
     }
   }
   function loop(now) {

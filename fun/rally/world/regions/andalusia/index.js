@@ -24,13 +24,16 @@ export const land = {
   reach: 3900,
   meadow: {
     ...meadowPalette({
-      hay: 0xb9a478, clover: 0x9c9363, turf: 0x9a9360, damp: 0x7b8150, regrowth: 0x8c8c58, sedge: 0x7a7a4d,
+      hay: 0xb49867, clover: 0x94894e, turf: 0x9a9360, damp: 0x7b8150, regrowth: 0x8c8c58, sedge: 0x7a7a4d,
       sorrel: 0xa98b62, earth: 0x9c7a55, rock: 0xa9a196,
     }),
     crops: meadowPalette({ [OLIVE]: 0xa58a5f, [PLOUGHED]: 0x8a6442, [STUBBLE]: 0xc4ab78, [WHEAT]: 0xccb17a, [YARD]: 0xb9aa92 }),
   },
   soil: [[0.41, 0.3, 0.195], [0.25, 0.18, 0.115], [3.0, 2.35, 1.7]],
-  road: { centreLine: '1.', sideLine: '1.', tint: 'vec3(1.2,1.17,1.12)' },
+  road: {
+    centreLine: '1.', sideLine: '1.', tint: 'vec3(1.2,1.17,1.12)',
+    edgeWear: .31, solidEdges: true, shoulder: 'vec3(1.39,1.09,.84)',
+  },
   wild: 0.5,
   sward: 0.62,
   clarity: 0.6,

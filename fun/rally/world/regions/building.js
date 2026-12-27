@@ -45,7 +45,7 @@ export function builder(c, models) {
   // Looks towards `angle`: the front of the model points along (sin, cos) of it.
   // `plan` lists the solid parts as [u, v, half width, half depth], `eaves` is how
   // far the roof stands out over them.
-  function place(name, x, z, angle, { paint, scale = 1, y, sink = 0, eaves = 0.45, plan, footing = 0xc9bda6 } = {}) {
+  function place(name, x, z, angle, { paint, scale = 1, y, sink = 0, eaves = 0.45, plan, cutBank = false, footing = 0xc9bda6 } = {}) {
     const b = box(name), level = kit.frame(x, 0, z, angle);
     const u0 = b.min.x * scale + eaves, u1 = b.max.x * scale - eaves, v0 = b.min.z * scale + eaves, v1 = b.max.z * scale - eaves;
     const middle = (u0 + u1) / 2, centre = (v0 + v1) / 2;
@@ -58,7 +58,9 @@ export function builder(c, models) {
       const low = Math.min(...[[-1, -1], [1, -1], [-1, 1], [1, 1], [0, -1], [0, 1]].map(([i, j]) => f.ground(u + i * hu, v + j * hv)));
       const base = b.min.y * scale;
       if (low < base + 0.1) f.box('rubble', footing, u, (low - 0.4 + base + 0.3) / 2, v, 2 * hu + 0.16, base + 0.7 - low, 2 * hv + 0.16, 620);
-      const { sx, sz } = f.reserve(u, v, hu + 0.5, hv + 0.5);
+      const footprint = f.reserve(u, v, hu + 0.5, hv + 0.5);
+      if (cutBank) footprint.cutHeight = y - 0.06;
+      const { sx, sz } = footprint;
       const at = f.map([u, 0, v]);
       c.skylight.cover(at.x, at.z, sx * 1.15, sz * 1.15, y + (top - y) * 0.8);
       solid(f, u, v, hu, hv);

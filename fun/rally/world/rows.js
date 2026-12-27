@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { ditherPhase } from './daylight.js';
 import { CORN, LAVENDER, SOY, SUNFLOWER, VINE, hash } from './geology/surface.js';
-import { cutLeaves, thinLeafLighting } from './flora/lighting.js';
+import { cutLeaves, fadePlants, thinLeafLighting } from './flora/lighting.js';
 import { stillDither, treeLodShader } from './flora/trees.js';
 import { bendBranchMesh } from './flora/wind.js';
 
@@ -24,12 +24,12 @@ export const paintings = {
 const crops = {
   // How deep into a field the plants are modelled: those behind a wall of maize never show.
   [VINE]: { name: 'vine', spacing: 2, seen: 60, tint: [1.55, 1.55, 1.55], holds: { mass: 60, holds: 1.2 } },
-  [LAVENDER]: { name: 'lavender', spacing: 1.75, seen: 60, tint: [1.95, 1.6, 1.15], holds: { mass: 3, holds: 0.2 } },
+  [LAVENDER]: { name: 'lavender', spacing: 1.75, seen: 60, tint: [1.78, 1.95, 1.03], holds: { mass: 3, holds: 0.2 } },
   [CORN]: { name: 'maize', spacing: 0.95, seen: 6, tint: [1.5, 1.5, 1.5], holds: { mass: 7, holds: 0.3 } },
   [SOY]: { name: 'soy', spacing: 0.95, seen: 16, tint: [1.5, 1.5, 1.5], holds: { mass: 2, holds: 0.1 } },
   [SUNFLOWER]: { name: 'sunflower', spacing: 1.05, seen: 9, tint: [1.55, 1.55, 1.55], holds: { mass: 6, holds: 0.3 } },
 };
-const NEAR = 24, FAR = 122;
+const NEAR = 24, FAR = 178;
 
 // Two leaning sides, the top, and cross cuts that show when one looks along the row.
 function strip({ high, wide, side, top }, length) {
@@ -67,15 +67,14 @@ function rowMaterial(c, stand) {
   const map = c.texture(near ? 'regions/crops' : 'regions/crop-rows', true);
   const mat = new THREE.MeshLambertMaterial({ map, vertexColors: near, alphaTest: near ? 0.42 : 0.36, alphaToCoverage: true, side: THREE.DoubleSide });
   mat.defines = { STAGE_CROWN: '' };
-  Object.assign(mat.userData, near ? { range: 34, cellSize: 30 } : { range: FAR + 18, cellSize: 72 });
+  Object.assign(mat.userData, near ? { range: 34, layer: 'rowModels', cellSize: 30 } : { range: 140, layer: 'rows', cellSize: 72 });
   const swap = (shader, eye, phase) => {
-    treeLodShader(shader, eye, !near, near ? 'true' : paired, phase);
-    // Rows trade their models for paintings at half the distance of the trees.
-    shader.vertexShader = shader.vertexShader.replace('treeEye.w - 14., treeEye.w', 'treeEye.w*.5 - 8., treeEye.w*.5');
+    treeLodShader(shader, eye, !near, near ? 'true' : paired, phase, true);
     bendBranchMesh(shader, c.windTime);
   };
   mat.onBeforeCompile = (shader) => {
     swap(shader, c.eye, ditherPhase);
+    if (!near) fadePlants(shader, c, 'plantRange.z');
     thinLeafLighting(shader, 0.72);
     cutLeaves(shader);
     if (near) {
@@ -133,7 +132,7 @@ export function* plantRows(c, models, spacing = {}) {
       const wide = inside > 14 && gap < 1.2 ? 2 : 1;
       if (wide === 2 && Math.round((v - low) / gap) % 2) return;
       if (land.crop(x, z, rim, 0).weight < 0.6 || land.trees(x, z) > 0.45 || !c.free(x, z, 0.9)) return;
-      const reach = length / 2 - 0.1, h0 = route.heightAt(x - along.x * reach, z - along.z * reach, p.distance), h1 = route.heightAt(x + along.x * reach, z + along.z * reach, p.distance);
+      const reach = length / 2, h0 = route.heightAt(x - along.x * reach, z - along.z * reach, p.distance), h1 = route.heightAt(x + along.x * reach, z + along.z * reach, p.distance);
       const roll = Math.atan2(h1 - h0, 2 * reach), y = (h0 + h1) / 2;
       const grown = (0.9 + 0.2 * hash(Math.floor(x / 9), Math.floor(z / 9), 390)) * (0.96 + 0.08 * hash(Math.round(u * 3), Math.round(v * 3), number));
       tint.setRGB(...crop.tint).multiplyScalar((0.88 + 0.24 * hash(Math.floor(x / 13), Math.floor(z / 13), 77)) * (0.94 + 0.1 * parcel.tone));
@@ -141,8 +140,11 @@ export function* plantRows(c, models, spacing = {}) {
       const stand = () => {
         // Turned round now and then, so that no two lengths in sight are the same.
         const flip = parcel.kind !== SUNFLOWER && hash(Math.round(u), Math.round(v * 2), 12) < 0.5;
+        // Match neighbouring ends on a slope. Length and the separation
+        // of a pair are both measured on the horizontal survey.
+        const stretch = 1 / Math.cos(roll);
         const put = (geometry, material, at = 0) =>
-          c.instance(geometry, material, x + along.x * at, y + Math.sin(roll) * at, z + along.z * at, 1, grown, wide, yaw + (flip ? Math.PI : 0), tint, 0, flip ? -roll : roll);
+          c.instance(geometry, material, x + along.x * at, y + Math.tan(roll) * at, z + along.z * at, stretch, grown, wide, yaw + (flip ? Math.PI : 0), tint, 0, flip ? -roll : roll);
         if (modelled) for (const at of long ? [-LENGTH / 2, LENGTH / 2] : [0]) put(shape.model, materials.near, at);
         put(long ? shape.long : shape.short, modelled ? materials.paired : materials.solo);
       };

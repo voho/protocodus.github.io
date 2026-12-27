@@ -188,14 +188,6 @@ function buildGraph(ctx) {
   const passBy = noiseBand('bandpass', 380, 0.9, passByPanner);
   const ambience = noiseBand('lowpass', 620, 0.5, compressor);
   const brakeSqueal = noiseBand('bandpass', 3650, 14.0);
-  // The rotor beats the air about 13 times a second.
-  const rotorPanner = makePanner(compressor, 0);
-  const rotorGain = gain(rotorPanner, 0);
-  const rotorBeat = gain(rotorGain, 0.45);
-  noiseSource.connect(filter(rotorBeat, 'lowpass', 240, 0.9));
-  noiseSource.connect(filter(rotorBeat, 'bandpass', 900, 0.5));
-  const rotorDepth = gain(rotorBeat.gain, 0.45);
-  oscillator(rotorDepth, 13, 'sawtooth');
   const wiper = noiseBand('bandpass', 1500, 2.2, compressor);
   const thud = noiseBand('lowpass', 185, 1.0);
   const crunch = noiseBand('bandpass', 520, 1.2);
@@ -264,8 +256,6 @@ function buildGraph(ctx) {
     ambience,
     brakeSqueal,
     wiper,
-    rotorPanner,
-    rotorGain,
     thud,
     crunch,
     skidGain,
@@ -942,8 +932,6 @@ export function createAudio() {
       // Inside, the rain drums on the roof, harder with speed, and the blades rub over the glass.
       ease(graph.rainGain.gain, rain * (around.inside ? 0.18 : 0.85), 0.3);
       ease(graph.roofGain.gain, around.inside ? rain * (0.7 + 0.45 * Math.min(1, speed / 40)) : 0, 0.3);
-      ease(graph.rotorGain.gain, clamp(finite(around.rotor), 0, 1) * (around.inside ? 0.25 : 0.55), 0.1);
-      if (graph.rotorPanner.pan) ease(graph.rotorPanner.pan, clamp(finite(around.rotorSide), -0.9, 0.9), 0.1);
       ease(graph.wiper.amount.gain, 0.05 * clamp(finite(around.wiper), 0, 1), 0.04);
       // A racing engine hides the animals; they return when it calms down.
       const calm = 0.12 + 0.88 * Math.max(idleDuck, 1 - 1 / (1 + far / 30));

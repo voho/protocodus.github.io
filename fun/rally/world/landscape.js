@@ -1,4 +1,5 @@
 import { terraces } from './regions/terraces.js';
+import { terrainSteps } from './sight.js';
 import { weather } from './daylight.js';
 import { pavementDistance, pavementOffset, pavementMoisture, runoutLength } from '../road-surface.js';
 import { sampleRoadside, roadsideEnvironment } from './roadside-probes.js';
@@ -23,7 +24,7 @@ function geometry(positions, uvs, indices, colors) {
 // Every square tile of a given resolution has identical connectivity at each
 // detail level. The same three index buffers can stay resident across the pass.
 function terrainLevels(cells) {
-  return [1, 2, 4].map((step) => {
+  return (cells === 16 ? [1] : [1, 2, 4]).map((step) => {
     const indices = new Uint16Array(6 * (cells / step) ** 2);
     let k = 0;
     for (let j = step; j <= cells; j += step) for (let i = step; i <= cells; i += step) {
@@ -116,6 +117,7 @@ export function* buildGroundSteps(ctx) {
   const woods = texture('forest_floor'),
     aerial = texture(route.land.photo, true);
   ground.onBeforeCompile = (shader) => {
+    shader.uniforms.groundRange = ctx.groundRange;
     shader.uniforms.surfaceRange = ctx.surfaceReliefRange;
     shader.uniforms.uCarWake = ctx.carWake;
     shader.uniforms.uTrample = ctx.trample.uniform;
@@ -133,11 +135,17 @@ export function* buildGroundSteps(ctx) {
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        '#include <common>\nattribute vec4 margin; attribute vec4 landData; attribute vec4 meadowBase; varying vec4 vMeadow; varying float vMargin; varying float vWear; varying float vPlinth; varying float vRockFoot; varying vec4 vLandData; varying float vSlope; varying vec3 vWorldPos;',
+        '#include <common>\nattribute vec3 levelStep; uniform vec3 groundRange; attribute vec4 margin; attribute vec4 landData; attribute vec4 meadowBase; varying vec4 vMeadow; varying float vMargin; varying float vWear; varying float vPlinth; varying float vRockFoot; varying vec4 vLandData; varying float vSlope; varying vec3 vWorldPos;',
       )
       .replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\nvLandData = landData; vMeadow=meadowBase; vMargin=margin.x; vPlinth=margin.y; vRockFoot=margin.z; vWear=margin.w; vSlope=1.-abs(normal.y); vWorldPos=(modelMatrix*vec4(position,1.)).xyz;',
+        `#include <begin_vertex>
+        // Finish moving onto the next grid before switching index buffers.
+        float away = length(cameraPosition.xz - position.xz);
+        vec3 change = smoothstep(.72 * groundRange, groundRange, vec3(away));
+        transformed.y += dot(change, levelStep);
+        vLandData = landData; vMeadow=meadowBase; vMargin=margin.x; vPlinth=margin.y; vRockFoot=margin.z;
+        vWear=margin.w; vSlope=1.-abs(normal.y); vWorldPos=(modelMatrix*vec4(transformed,1.)).xyz;`,
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
@@ -245,6 +253,7 @@ export function* buildGroundSteps(ctx) {
             taken=smoothstep(0.,.14,taken*.75-1.+tuft);
             swept*=1.-.9*taken;
             vec3 verge=mix(soil*1.15,chips*1.45,.42+.51*fine.g);
+            verge*=${route.land.road.shoulder ?? 'vec3(1.)'};
             verge=mix(verge,leaves*(.68+.32*field.r),wooded*wooded);
             covered=mix(covered,verge,swept);
             float closeUp=(1.-smoothstep(12.,26.,vViewPosition.z))*(1.-.6*wooded);
@@ -280,11 +289,14 @@ export function* buildGroundSteps(ctx) {
           // casting furrow-like highlights in grazing light.
           vec2 slope=mix(swardSlope*.71,soilSlope*.54,soilCover)-vec2(-.342,-.94)*furrow.y*.5+stoneSlope;
           normal=normalize(tbn*vec3(slope*proximity,1.));
-        } else if (vViewPosition.z < 270. && vLandData.w < 0.995 && soilCover < 0.85) {
-          float farMix = (1. - smoothstep(surfaceRange, 270., vViewPosition.z)) * (1. - soilCover);
+        }
+        // The small and broad ripples overlap instead of snapping from a
+        // completely flat normal to full strength at the relief boundary.
+        if (proximity < 1. && vViewPosition.z < 330. && vLandData.w < 0.995 && soilCover < 0.85) {
+          float farMix = (1. - smoothstep(surfaceRange, 330., vViewPosition.z)) * (1. - soilCover);
           vec3 farNormal = texture2D(normalMap, vMapUv * .24 + field.rg * .08).xyz * 2. - 1.;
           vec2 farSlope = (farNormal.xy / max(.42, farNormal.z)) * .95 * farMix;
-          normal = normalize(tbn * vec3(farSlope, 1.));
+          normal = normalize(mix(tbn * normalize(vec3(farSlope, 1.)), normal, proximity));
         }`,
       )
       .replace(
@@ -336,7 +348,7 @@ export function* buildGroundSteps(ctx) {
           const p = route.project(x, z),
             dist = pavementDistance(x, z, p, route.length) - p.width / 2;
           const recess = recessAt(x, z, p, dist);
-          let y = route.heightAtProjection(x, z, p) - recess;
+          let y = yards.cutBank(x, z, dist, route.heightAtProjection(x, z, p)) - recess;
           if (cells === 64 && (i === 0 || i === cells || j === 0 || j === cells)) {
             const ux = Math.floor(x / 8) * 8,
               uz = Math.floor(z / 8) * 8;
@@ -346,7 +358,8 @@ export function* buildGroundSteps(ctx) {
             const t = horizontal ? (x - ux) / 8 : (z - uz) / 8;
             const edgeHeight = (ex, ez) => {
               const q = route.project(ex, ez);
-              return route.heightAtProjection(ex, ez, q) - recessAt(ex, ez, q, pavementDistance(ex, ez, q, route.length) - q.width / 2);
+              const edge = pavementDistance(ex, ez, q, route.length) - q.width / 2;
+              return yards.cutBank(ex, ez, edge, route.heightAtProjection(ex, ez, q)) - recessAt(ex, ez, q, edge);
             };
             y = THREE.MathUtils.lerp(edgeHeight(ux, uz), edgeHeight(ux + dx, uz + dz), t);
           }
@@ -359,11 +372,13 @@ export function* buildGroundSteps(ctx) {
       }
       const levels = tileLevels.get(cells);
       const terrain = geometry(pos, uv, levels[0], col);
+      terrain.setAttribute('levelStep', new THREE.BufferAttribute(terrainSteps(pos, cells), 3));
       terrain.setAttribute('meadowBase', new THREE.Float32BufferAttribute(meadow, 4));
       terrain.setAttribute('margin', new THREE.Float32BufferAttribute(margins, 4));
       terrain.setAttribute('landData', new THREE.Float32BufferAttribute(land, 4));
       const mesh = new THREE.Mesh(terrain, ground);
-      mesh.userData.levels = levels;
+      if (cells === 64) mesh.userData.levels = levels;
+      mesh.castShadow = true; // Back slopes of the cuttings.
       mesh.userData.terrain = true;
       mesh.receiveShadow = true;
       root.add(mesh);
@@ -396,6 +411,7 @@ export function* buildGroundSteps(ctx) {
   for (const g of groups.values()) {
     yield;
     const geom = geometry(g.pos, g.uv, g.idx, g.col);
+    geom.setAttribute('levelStep', new THREE.BufferAttribute(new Float32Array(g.pos.length), 3));
     geom.setAttribute('meadowBase', new THREE.Float32BufferAttribute(g.meadow, 4));
     geom.setAttribute('margin', new THREE.Float32BufferAttribute(g.margins, 4));
     geom.setAttribute('landData', new THREE.Float32BufferAttribute(g.land, 4));
@@ -437,6 +453,11 @@ function* strip(ctx, material, start, end, cross, spacing, surface) {
     const cs = Math.cos(p.heading),
       sn = Math.sin(p.heading),
       half = p.width * 0.5;
+    // Sample the verge on each side so litter follows the actual woods,
+    // even where only one bank is forested or a clearing opens up.
+    const treeCover = (l) => route.land.habitat(route.character(d), l, p.x + cs * l, p.z + sn * l).cover;
+    const left = surface === 'lane' ? treeCover(-half - 5) : 0;
+    const right = surface === 'lane' ? treeCover(half + 5) : 0;
     for (let j = 0; j < cross.length; j++) {
       const [lateral, lum, bias] = cross[j];
       const l = lateral(half, d),
@@ -446,9 +467,9 @@ function* strip(ctx, material, start, end, cross, spacing, surface) {
       if (surface === 'lane') {
         if (!j) sampleRoadside(p.x, p.z, probe);
         roadData.push(half, route.character(d), p.drivingLine, probe.x + probe.z);
-        roadCondition.push(pavementMoisture(p, l));
+        roadCondition.push(pavementMoisture(p, l), THREE.MathUtils.lerp(left, right, .5 + l / (2 * half)));
       } else if (Math.abs(l) > half && d >= 0 && d <= route.length) {
-        y = route.heightAt(x, z, p.distance);
+        y = fieldMargins(ctx).cutBank(x, z, Math.abs(l) - half, route.heightAt(x, z, p.distance));
       }
       pos.push(x, y + bias, z);
       if (surface === 'verge') {
@@ -470,9 +491,10 @@ function* strip(ctx, material, start, end, cross, spacing, surface) {
   const geo = geometry(pos, uv, indices, colors);
   if (surface === 'lane') {
     geo.setAttribute('roadData', new THREE.Float32BufferAttribute(roadData, 4));
-    geo.setAttribute('roadCondition', new THREE.Float32BufferAttribute(roadCondition, 1));
+    geo.setAttribute('roadCondition', new THREE.Float32BufferAttribute(roadCondition, 2));
   }
   if (surface === 'verge') {
+    geo.setAttribute('levelStep', new THREE.BufferAttribute(new Float32Array(pos.length), 3));
     geo.setAttribute('meadowBase', new THREE.Float32BufferAttribute(meadow, 4));
     geo.setAttribute('landData', new THREE.Float32BufferAttribute(land, 4));
     geo.setAttribute('margin', new THREE.Float32BufferAttribute(margins, 4));
@@ -487,7 +509,7 @@ function* strip(ctx, material, start, end, cross, spacing, surface) {
 
 // The course of the road, drawn in metres `m` across and along the lane. Both
 // kinds hand the same terms on to the water, roughness and relief below them.
-const tarmacCourse = ({ centreLine, sideLine, tint }) => `
+const tarmacCourse = ({ centreLine, sideLine, tint, doubleYellow, solidEdges }) => `
   vec3 grain=texture2D(map,baseUv).rgb;
   vec3 coarse=texture2D(map,vec2(-baseUv.y,baseUv.x)*.69+.42).rgb;
   vec3 pavement=mix(grain,coarse,.14+.42*macro.g)*${tint};
@@ -512,13 +534,14 @@ const tarmacCourse = ({ centreLine, sideLine, tint }) => `
   float fissure=0.;
   // Without a kerb to hold it the outer half metre crazes first.
   age=max(age,.95*(1.-smoothstep(.35,1.25,vRoadData.x-abs(m.x)+(macro.g-.5)*1.1)));
+  age *= .36 + .64 * edgeWear;
   if(repair < .99 && age > .001){
     vec2 damagedUv=vec2(m.x*.31+macro.r*.67+job.r,m.y*.29+macro.b*.38);
     vec3 fractures=texture2D(wornMap,damagedUv).rgb;
     fissure=(1.-smoothstep(.015,.065,dot(fractures,vec3(.27,.62,.11))));
     pavement*=1.-fissure*age*(1.-repair)*.71;
   }
-  float woodland=smoothstep(.14,.26,vRoadData.y)*(1.-smoothstep(.75,.89,vRoadData.y));
+  float woodland=smoothstep(.12,.78,vWoodland);
   // Regular traffic polishes two pairs of paths. Rally tyres also cut
   // across them near an apex, leaving a narrower, darker sweep.
   float lane=abs(abs(m.x)-vRoadData.x*.48);
@@ -534,7 +557,8 @@ const tarmacCourse = ({ centreLine, sideLine, tint }) => `
   vec3 ragged=texture2D(roadMixMap,vec2(m.y*.0093+.31,m.x*.021)).rgb;
   margin+=smoothstep(.46,.78,ragged.g)*(.35+.75*fine.b)+smoothstep(.62,.8,fine.r)*.3
     +.07*sin(m.y*1.9+ragged.r*14.);
-  float stone=1.-smoothstep(margin-.18,margin+.09,into+(grain.g-.12)*.26);
+  margin *= edgeWear;
+  float stone=1.-smoothstep(margin-.11,margin+.06,into+(grain.g-.12)*.26);
   if(stone > .001){
     vec3 grit=texture2D(sandMap,baseUv*2.7).rgb;
     vec3 fall=texture2D(litterMap,vRoadWorld.xz*.73).rgb;
@@ -548,22 +572,26 @@ const tarmacCourse = ({ centreLine, sideLine, tint }) => `
   float longAA=max(fwidth(m.y)*.55,.009);
   float phase=mod(m.y+26.,12.3);
   float irregular=(fine.r-.5)*.024+(grain.r-.12)*.018;
-  float middle=(1.-smoothstep(.055-stripeAA,.055+stripeAA,abs(m.x+irregular)))*centreSection;
+  float across=${doubleYellow ? 'abs(abs(m.x+irregular)-.116)' : 'abs(m.x+irregular)'};
+  float middle=(1.-smoothstep(.055-stripeAA,.055+stripeAA,across))*centreSection;
   float side=(1.-smoothstep(.045-stripeAA,.045+stripeAA,abs(into-.34+irregular)))*sideSection;
   float dCentre=abs(mod(phase-1.45+6.15,12.3)-6.15);
   float dSide=abs(mod(phase-4.05+6.15,12.3)-6.15);
-  float mask=middle*(1.-smoothstep(1.45-longAA,1.45+longAA,dCentre))
-            +side*(1.-smoothstep(4.05-longAA,4.05+longAA,dSide));
+  // Let broken lines approach their average coverage at grazing angles.
+  float farPaint=smoothstep(1.,5.,longAA);
+  float mask=middle*${doubleYellow ? '1.' : 'mix(1.-smoothstep(1.45-longAA,1.45+longAA,dCentre),.236,farPaint)'}
+            +side*${solidEdges ? '1.' : 'mix(1.-smoothstep(4.05-longAA,4.05+longAA,dSide),.659,farPaint)'};
   vec3 aggregate=texture2D(map,vec2(m.x*.88,m.y*.90)+macro.br*.24).rgb;
   float mineral=dot(aggregate,vec3(.27,.62,.11));
-  float wear=clamp(.62+(fine.g-.5)*.77+(macro.r-.5)*.42, .24,.94);
+  float wear=clamp(.97-.31*edgeWear+(fine.g-.5)*.57+(macro.r-.5)*.34, .27,.96);
   float flecks=smoothstep(.012,.091,mineral);
   float paint=clamp(mask,0.,1.)*(1.-stone)*wear*(.35+.65*flecks)*(1.-repair*.93)*(1.-fissure*age*.89);
-  pavement=mix(pavement,vec3(.56,.54,.445)*(.69+mineral*.9),paint);`;
+  vec3 pigment=${doubleYellow ? 'mix(vec3(.69,.66,.58),vec3(.93,.51,.023),step(side,middle))' : 'vec3(.65,.63,.54)'};
+  pavement=mix(pavement,pigment*(.78+mineral*.8),paint);`;
 
 // Traffic packs two pale tracks and throws the loose stone to the crown and
 // the verges. Grass survives on the crown where nobody cuts the bend.
-const gravelCourse = ({ dust, shadedDust, stone }) => `
+const gravelCourse = ({ dust, shadedDust, stone, fines = .2, crownGrass = .7 }) => `
   vec3 grain=texture2D(map,baseUv*2.3).rgb;
   vec3 coarse=texture2D(map,vec2(-baseUv.y,baseUv.x)*1.4+.42).rgb;
   float bend=smoothstep(.20,.94,abs(vRoadData.z));
@@ -571,7 +599,7 @@ const gravelCourse = ({ dust, shadedDust, stone }) => `
   float traffic=exp(-pow((abs(m.x-wander)-.86)/.44,2.));
   float rubber=exp(-pow((abs(m.x-vRoadData.z*1.15)-.75)/.42,2.));
   float track=clamp(max(traffic*(1.-.45*bend),rubber*bend)*(.72+.6*macro.r),0.,1.);
-  float woodland=smoothstep(.14,.26,vRoadData.y)*(1.-smoothstep(.75,.89,vRoadData.y));
+  float woodland=smoothstep(.12,.78,vWoodland);
   float into=vRoadData.x-abs(m.x);
   vec3 stones=mix(grain,coarse,smoothstep(.35,.65,fine.g));
   float pebble=dot(stones,vec3(.3,.58,.12));
@@ -589,7 +617,9 @@ const gravelCourse = ({ dust, shadedDust, stone }) => `
   float margin=.16+.42*macro.b+smoothstep(.42,.78,ragged.g)*(.35+.75*fine.b)+.08*sin(m.y*1.9+ragged.r*14.);
   float stone=1.-smoothstep(margin-.25,margin+.12,into+(grain.g-.12)*.5);
   vec3 grit=texture2D(sandMap,baseUv*2.7).rgb;
-  pavement=mix(pavement,tuft,crown*.75);
+  // The finest local soil coats the loose aggregate and settles in ruts.
+  pavement=mix(pavement,dust*(.7+2.6*pebble)*(.88+.25*track),${fines.toFixed(2)});
+  pavement=mix(pavement,tuft,crown*${crownGrass.toFixed(2)});
   pavement=mix(pavement,mix(grit*1.15,fall*.83,woodland*.90),stone*.6);
   float repair=0.,joint=0.,fissure=0.,age=0.;`;
 
@@ -628,14 +658,14 @@ export function* buildRoadSteps(ctx) {
     shader.uniforms.uRain = weather.rain;
     shader.uniforms.mirror = ctx.mirror;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 roadData; attribute float roadCondition; varying vec4 vRoadData; varying float vWet; varying vec3 vRoadWorld;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoadData=roadData; vWet=roadCondition; vRoadWorld=(modelMatrix*vec4(position,1.)).xyz;');
+      .replace('#include <common>', '#include <common>\nattribute vec4 roadData; attribute vec2 roadCondition; varying vec4 vRoadData; varying float vWet, vWoodland; varying vec3 vRoadWorld;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoadData=roadData; vWet=roadCondition.x; vWoodland=roadCondition.y; vRoadWorld=(modelMatrix*vec4(position,1.)).xyz;');
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
 #define STAGE_LANE
-uniform float surfaceRange, uWindTime, mirror, uRain; uniform sampler2D wornMap,sandMap,litterMap,roadMixMap; varying vec4 vRoadData; varying float vWet; varying vec3 vRoadWorld;
+uniform float surfaceRange, uWindTime, mirror, uRain; uniform sampler2D wornMap,sandMap,litterMap,roadMixMap; varying vec4 vRoadData; varying float vWet, vWoodland; varying vec3 vRoadWorld;
 ${looseStones}
         // Rings from single drops: one drop per cell, each on its own clock.
         vec2 rainRipple(vec2 p, float time) {
@@ -670,10 +700,12 @@ ${looseStones}
           float _h1 = texture2D(normalMap, _uv1).b - 0.5;
           baseUv = baseUv + _vRay.xy * ((_h0 + _h1) * 0.5 * _pAmt);
         }` : ''}
+        float edgeWear=${(route.land.road.edgeWear ?? 1).toFixed(2)};
         ${(loose ? gravelCourse : tarmacCourse)(route.land.road)}
         // The lip has broken away in bites, down to the bed the verge carries under it.
         vec3 broken=texture2D(roadMixMap,vec2(m.y*.057+.13,m.x*.031+.4)).rgb;
         float bite=.38*smoothstep(.46,.78,ragged.g)+.30*smoothstep(.46,.72,broken.g)+.09*smoothstep(.35,.75,fine.g)+.35*(grain.g-.12)-.02;
+        bite*=edgeWear;
         if(into<bite) discard;
         ${loose ? '' : 'pavement*=1.-.45*(1.-smoothstep(.0,.07,into-bite));'}
         float closeUp=1.-smoothstep(12.,26.,vViewPosition.z);

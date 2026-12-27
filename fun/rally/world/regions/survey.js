@@ -92,6 +92,10 @@ export function openSurvey({ near, far, cover, photo, location, datum, fields },
     // it would lie below a mountain road like a sea.
     mistTop: 40, mistLayer: [-60, 140],
     datum, height, lake, trees, bare, parcels, depth, crop, habitat, surveyUV,
+    // Outside the survey the interpolator repeats the last texel. Do not
+    // stretch a thin belt of trees over the far hills or across a bay.
+    surveyed: (x, z) => x >= cover.x && x <= cover.x + (cover.width - 1) * cover.step
+      && z >= -cover.north && z <= (cover.height - 1) * cover.step - cover.north,
     uv(x, z) {
       const { u, v } = surveyUV(x, z);
       return { u: Math.min(1, Math.max(0, u)), v: Math.min(1, Math.max(0, v)) };

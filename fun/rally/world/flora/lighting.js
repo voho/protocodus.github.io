@@ -33,6 +33,23 @@ export function thinLeafLighting(shader, transmission, thickness = '1.', orienta
   );
 }
 
+// Dissolve individual crowns and rows before whole batches are culled.
+// Do this only in the colour pass. A planted row retains its full height
+// throughout the fade, so it never looks as if it is sinking into the soil.
+export function fadePlants(shader, ctx, range) {
+  shader.uniforms.plantRange = ctx.plantRange;
+  shader.uniforms.fadePhase = ditherPhase;
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nuniform vec4 plantRange; varying float plantFade;')
+    .replace('#include <begin_vertex>', `#include <begin_vertex>
+      vec2 plantRoot = (modelMatrix * instanceMatrix)[3].xz;
+      plantFade = smoothstep(.72, 1., length(plantRoot - cameraPosition.xz) / (${range}));`);
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', '#include <common>\nuniform float fadePhase; varying float plantFade;')
+    .replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
+      if (plantFade > fract(fadePhase + 52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.00583715, .06711056))))) discard;`);
+}
+
 // Which pixels a leaf covers. One that is thinner than a pixel covers a part of
 // it: while frames are averaged, each frame keeps or drops the pixel by chance in
 // that proportion, and the outline of a distant tree stays as fine as its needles.
@@ -44,7 +61,11 @@ export function cutLeaves(shader) {
     '#include <alphatest_fragment>',
     `if (leafPhase >= 0.) {
       vec2 texels = fwidth(vMapUv * vec2(textureSize(map, 0)));
-      float edge = (diffuseColor.a - .4) * max(1.8, 1.5 / max(texels.x, texels.y)) + .5;
+      // Mip filtering mixes transparent sky into the ends of small
+      // branches. Ease the threshold as the footprint grows.
+      float footprint = max(.001, max(texels.x, texels.y));
+      float cutoff = .4 - .072 * smoothstep(2., 9., footprint);
+      float edge = (diffuseColor.a - cutoff) * max(1.8, 1.5 / footprint) + .5;
       // The place on the leaf sets each layer of a crown apart, or they would
       // all open at the same pixels and let the sky through.
       if (edge <= fract(leafPhase + dot(vMapUv, vec2(37., 91.)) + 52.9829189 * fract(dot(gl_FragCoord.yx, vec2(.06711056, .00583715))))) discard;

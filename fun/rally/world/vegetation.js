@@ -48,7 +48,7 @@ function branchMaterials(c, sprays) {
   const nearMaterials = treeMaterials(c.texture, sprays);
   nearMaterials.foliage.defines = { STAGE_CROWN: '' };
   for (const mat of [nearMaterials.bark, nearMaterials.foliage]) {
-    mat.userData.range = 62;
+    mat.userData.layer = 'branches';
     mat.userData.branchMesh = true;
     mat.userData.cellSize = 54;
     const leaves = mat === nearMaterials.foliage;
@@ -189,13 +189,44 @@ export function createPlanting(c) {
       c.shade(x + h * 0.17, z - h * 0.12, w * 0.66, 0.6);
     }
   }
-  return { tree, card, groundCard };
+  // The next ridge needs a silhouette, but no branches, collision, ground
+  // shade or shadow draws. Use the same species and atlas as its near edge.
+  function* horizon(mix, start = 214, { cell = 13, end = 540, thickets = false } = {}) {
+    const { land, bounds } = route;
+    const tint = new THREE.Color();
+    for (let i = Math.floor((bounds.minX - end) / cell); i * cell < bounds.maxX + end; i++) {
+      yield;
+      for (let j = Math.floor((bounds.minZ - end) / cell); j * cell < bounds.maxZ + end; j++) {
+        const x = (i + hash(i, j, 431)) * cell, z = (j + hash(i, j, 432)) * cell;
+        if (land.surveyed && (!land.surveyed(x, z) || land.trees(x, z) < .24)) continue;
+        const p = route.project(x, z);
+        if (p.offset < start || p.offset > end) continue;
+        const { cover } = land.habitat(route.character(p.distance), p.lateral, x, z);
+        const stand = thickets ? noise(x / 43, z / 48, 226) : 1;
+        const density = cover * (thickets ? THREE.MathUtils.smoothstep(stand, .18, .56) : 1);
+        if (hash(i, j, 433) > density * (1 - THREE.MathUtils.smoothstep(p.offset, end - 155, end))) continue;
+        const y = p.offset < 95 ? route.heightAtProjection(x, z, p) : land.height(x, z);
+        if (y < land.lake + 2 || !c.free(x, z, 2)) continue;
+        const kinds = typeof mix === 'function' ? mix(p, x, z) : mix;
+        let pick = hash(i, j, 434), k = 0;
+        while (k < kinds.length - 1 && pick > kinds[k][1]) pick -= kinds[k++][1];
+        const [species, , height] = kinds[k];
+        const name = species + '-' + Math.floor(hash(i, j, 435) * (speciesNames.includes(species) ? 3 : 2));
+        const [w, h] = crownDimensions[name];
+        const size = height * (.86 + .52 * hash(i, j, 436)) * (thickets ? .65 + .73 * stand : 1);
+        tint.setHex(thickets ? 0x94b479 : 0xc9d2b2).multiplyScalar(.77 + .28 * hash(i, j, 437));
+        canopy('flora/' + name, x, y - .12 * size, z, size, size * w / h, tint, false, true);
+      }
+    }
+  }
+  return { tree, card, groundCard, horizon };
 }
 
 export function* plantStageSteps(c) {
   const { route, random } = c,
     L = route.length;
-  const { tree, card, groundCard } = createPlanting(c);
+  const { tree, card, groundCard, horizon } = createPlanting(c);
+  yield* horizon([['spruce', .5, 17], ['pine', .24, 16], ['beech', .26, 13]], 220);
   function clearing(p) {
     const t = route.character(p.distance),
       l = p.lateral,
