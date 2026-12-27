@@ -824,7 +824,7 @@ try {
   check(await czech.locator('#transcript-language option[value="de"]').innerText() === 'nemčina', 'language names are translated');
   await checkLayout(czech, 'czech-2-result');
   await czech.locator('#language-en').click();
-  check(await czech.locator('#step3-heading').innerText() === 'Listen and download'
+  check(await czech.locator('#step3-heading').innerText() === 'Cleanup and download'
     && await czech.locator('#ledger [data-stage="denoise"] .strip-name').innerText() === '6 Remove noise'
     && await czech.locator('#result-final .strip-name').innerText() === 'After', 'the result can be read in another language');
   check(await czech.locator('#transcript-language').inputValue() === 'en', 'choosing English also chooses it for the transcript');

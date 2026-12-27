@@ -1477,7 +1477,6 @@ function renderWizard() {
   $('intro').hidden = step !== 1 || state.tracks.length > 0;
   $('studio-title').hidden = !$('intro').hidden;
 
-  $('step3-heading').textContent = t(busy ? 'Cleaning up your audio' : 'Listen and download');
   $('cancel-btn').hidden = !busy;
   $('progress-box').hidden = !busy;
   $('result').hidden = busy;
