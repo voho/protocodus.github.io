@@ -259,7 +259,7 @@ input[type='range'] { width: 100%; height: 2rem; cursor: pointer; }
 
 .fold { margin-top: var(--section); }
 .fold + .qc-warnings:empty + .fold { margin-top: 0; }
-.fold summary { padding-block: 0.6rem; font-weight: 640; cursor: pointer; }
+.fold summary { padding-block: 0.6rem; color: var(--ink); font-size: 1rem; font-weight: 640; cursor: pointer; }
 .fold-note { margin-left: 0.5rem; font-weight: 400; color: var(--ink-2); }
 .bookends { margin-block: 0.5rem 0.75rem; }
 .bookend { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 1rem; min-height: 2.75rem; }
@@ -456,10 +456,9 @@ input[type='range'] { width: 100%; height: 2rem; cursor: pointer; }
 
 .site-footer { padding-block: var(--section); color: var(--ink-2); font-size: 0.9375rem; }
 /* Right below the fold that ends the first and the last step. */
-main:has(#wizard-step-1:not([hidden]), #wizard-step-3:not([hidden]) #result:not([hidden])) + .site-footer { padding-top: 0.25rem; }
+main:has(#wizard-step-1:not([hidden]), #wizard-step-3:not([hidden]) #result:not([hidden])) + .site-footer { padding-top: 0; }
 .site-footer details + p { margin-top: 0.75rem; }
-.about-sound summary { width: fit-content; padding-block: 0.6rem; color: var(--ink); cursor: pointer; font-size: 1rem; font-weight: 640; }
-.about-sound[open] { margin-bottom: 0.75rem; }
+.site-footer .fold { margin-top: 0; }
 .site-footer :focus-visible { outline-color: var(--blue); }
 
 /* Small screens ----------------------------------------------------------- */
