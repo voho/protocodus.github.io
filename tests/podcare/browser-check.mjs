@@ -485,6 +485,8 @@ try {
   check(await page.locator('[data-key="stage:dehum"].is-playing').count() === 1, 'the end of the cleanup does not interrupt listening');
   check(await page.locator('#ledger-list .strip').count() === 18, 'the list goes from Before through 16 steps to After, which the last step makes');
   check(await page.evaluate(inked, '#wizard-step-3 canvas'), 'every sound has a print');
+  const heights = await page.locator('#ledger-list .strip:not(.is-whole)').evaluateAll(rows => rows.map(row => Math.round(row.offsetHeight)));
+  check(new Set(heights).size === 1, `the steps have rows of different heights: ${heights}`);
   await page.locator('[data-stage="denoise"] .diff').click();
   await page.locator('.diff.is-on').waitFor();
   check(await page.locator('.strip.is-active').getAttribute('data-stage') === 'denoise', 'the row that plays is marked');

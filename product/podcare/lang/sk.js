@@ -327,7 +327,6 @@ export default {
   'Your browser ran out of memory. Close other tabs, or clean up the recording in shorter parts.': 'Prehliadaču došla pamäť. Zatvorte ostatné karty alebo nahrávku vyčistite po kratších častiach.',
   'What each step did': 'Čo ktorý krok urobil',
   'Step previews cover the first # seconds.': 'Ukážky krokov pokrývajú prvých # sekúnd.',
-  'Hear diff': 'Len rozdiel',
   'Hear diff of “{name}”': 'Prehrať len rozdiel kroku „{name}“',
   '# kbps': '# kb/s',
   '#-bit': '# bitov',
