@@ -497,8 +497,8 @@ function activePreset() {
 
 function presetConfig(preset) {
   // A built-in sound leaves the chosen delivery rate and video timing alone.
-  const { outFormat, nocut, outSr } = state.config;
-  return { ...preset.config, outFormat, ...(preset.factory ? { nocut, outSr } : {}) };
+  const { nocut, outSr } = state.config;
+  return { ...preset.config, ...(preset.factory ? { nocut, outSr } : {}) };
 }
 
 function renderPresets() {
@@ -1168,9 +1168,6 @@ function renderLedger(job) {
   $('ledger').hidden = false;
   job.long = Math.max(...state.tracks.map((t) => t.audio.length / t.sr)) > PREVIEW_S;
   renderLedgerNote(job);
-  // Out of the old After, because an export that is still running enables it again.
-  $('ledger').append($('export-actions'));
-  $('export-actions').hidden = true;
   $('ledger-list').replaceChildren(...['original', ...job.stages].map((id, i) => el(
     'li',
     { className: `strip is-pending${id === 'original' || id === 'master' ? ' is-whole' : ''}`, dataset: { stage: id } },
@@ -1180,7 +1177,6 @@ function renderLedger(job) {
     )),
   )));
   $('ledger-list').style.setProperty('--rows', Math.ceil((job.stages.length - 1) / 2));
-  $('export-status').textContent = '';
 }
 
 function renderLedgerNote({ long }) {
@@ -1264,38 +1260,37 @@ function showResult(msg, job) {
   strips.mount(ledgerRow('original'), { key: 'original', label: 'Before', note: formatTime(inputDurationS), inks: BEFORE, span, shared: true, actions: loudnessMatch });
   const after = ledgerRow('master');
   after.classList.remove('is-pending', 'is-running');
-  $('export-actions').hidden = false;
-  strips.mount(after, { key: 'final', label: 'After', note: formatTime(outputDurationS), inks: AFTER, span, shared: true, actions: () => [$('export-actions')] });
+  strips.mount(after, { key: 'final', label: 'After', note: formatTime(outputDurationS), inks: AFTER, span, shared: true });
 
   job.percent = 100;
   renderProgress(job);
-  renderQc(msg);
-  renderFormat();
+  renderQc();
+  renderDownloads();
   renderWizard();
   player.onChange();
-  // On a phone it can be a screen below the progress. Whoever listens to a step stays there.
-  if (!player.playing) after.scrollIntoView({ block: 'nearest' });
+  // On a phone they can be a screen below the progress. Whoever listens to a step stays there.
+  if (!player.playing) $('downloads').scrollIntoView({ block: 'nearest' });
 }
 
-function renderQc(msg) {
-  const { outputDurationS, timeline: { cuts } } = msg;
-  const format = state.config.outFormat;
-  const download = msg.downloads?.[format];
-  const qc = download?.qc || msg.qc;
+function renderQc() {
+  const { result } = state;
+  const { outputDurationS, timeline: { cuts }, format } = result; // the format is the last one saved, if any
+  const download = result.downloads[format];
+  const qc = download?.qc || result.qc;
   const savedS = cuts.reduce((sum, cut) => sum + cut.shift, 0);
-  const mastered = JSON.parse(state.result.settings).master;
+  const mastered = JSON.parse(result.settings).master;
   const rows = [
     ['Loudness', `${decimal(qc.lufsDualMono)} LUFS`, mastered ? `target ${decimal(qc.targetLufs)}` : 'no final target'],
     ['Highest peak', `${decimal(qc.truePeakDb)} dBTP`, mastered ? `limit ${decimal(qc.targetTruePeakDb)}` : ''],
     ['Length', formatTime(outputDurationS), cuts.length ? `${savedS.toFixed(1)} s shorter` : ''],
   ];
-  const type = format.split('_')[0].replace(/\d+$/, '').toUpperCase();
+  const type = format?.split('_')[0].replace(/\d+$/, '').toUpperCase();
   $('qc-status').textContent = t(qc.ok ? (download ? '{type} passed' : 'Passed') : 'Check before publishing', { type });
   $('qc-list').replaceChildren(...rows.map(([name, value, note]) =>
     el('div', {}, el('dt', {}, t(name)), el('dd', { className: 'num' }, value, note ? el('small', {}, ` ${t(note)}`) : null))));
-  const warnings = new Set([...msg.qc.warnings, ...qc.warnings]);
+  const warnings = new Set([...result.qc.warnings, ...qc.warnings]);
   const protectedTracks = new Set();
-  for (const stage of msg.stageLogs) {
+  for (const stage of result.stageLogs) {
     for (const [name, m] of Object.entries(stage.metrics || {})) if (m?.protected) protectedTracks.add(name);
   }
   $('qc-protection').hidden = !protectedTracks.size;
@@ -1314,12 +1309,15 @@ function fileSize(format) {
   return `${mb < 0.1 ? '<\u00a0' : ''}${localNumber(Math.max(mb, 0.1).toFixed(1))}\u00a0MB`;
 }
 
-function renderFormat() {
-  const format = state.config.outFormat;
-  $('export-format').value = format;
-  $('download-size').textContent = fileSize(format);
-  $('export-status').textContent = format.startsWith('mp3') && JSON.parse(state.result.settings).nocut
-    ? t('For exact video sync in every editor, choose WAV or FLAC.') : '';
+/** Podcast hosts take MP3, but only WAV and FLAC keep the exact length in every video editor. */
+function renderDownloads() {
+  const { nocut } = JSON.parse(state.result.settings);
+  for (const button of $('downloads').querySelectorAll('.format')) {
+    const { format } = button.dataset;
+    button.classList.toggle('is-best', format === (nocut ? 'wav16' : 'mp3_320'));
+    button.querySelector('.format-size').textContent = fileSize(format);
+  }
+  $('export-status').textContent = nocut ? t('For exact video sync in every editor, choose WAV or FLAC.') : '';
 }
 
 /** Encodes the result once per format. */
@@ -1344,16 +1342,19 @@ function encode(format) {
   return state.encodes.get(format);
 }
 
-async function downloadResult() {
+async function downloadResult(button) {
   const { result } = state;
-  const format = FORMATS.find((f) => f.value === state.config.outFormat);
-  $('download-audio').disabled = $('export-format').disabled = true;
+  const format = FORMATS.find((f) => f.value === button.dataset.format);
+  const buttons = [...$('downloads').querySelectorAll('.format')];
+  for (const each of buttons) each.disabled = true;
+  button.classList.add('is-busy');
   $('export-status').textContent = t('Preparing and checking {type}…', { type: format.ext.toUpperCase() });
   try {
     const { bytes, mimeType, effectiveSr, qc } = await encode(format.value);
     if (result !== state.result) return;
+    result.format = format.value;
     result.downloads[format.value] = { sampleRate: effectiveSr, sizeBytes: bytes.byteLength, qc };
-    renderQc(result);
+    renderQc();
     const filename = `${result.name}${format.tag}.${format.ext}`;
     triggerDownload(bytes, filename, mimeType);
     count('podcare_download', { action: result.action, file_extension: format.ext });
@@ -1365,7 +1366,8 @@ async function downloadResult() {
       showError(`${t('The file could not be made.')} ${err.message}`);
     }
   } finally {
-    $('download-audio').disabled = $('export-format').disabled = false;
+    for (const each of buttons) each.disabled = false;
+    button.classList.remove('is-busy');
   }
 }
 
@@ -1627,13 +1629,7 @@ $('reset-order-btn').addEventListener('click', () => {
 });
 
 // Step 3
-$('export-format').addEventListener('change', (e) => {
-  state.config.outFormat = e.target.value;
-  renderFormat();
-  renderQc(state.result);
-  persist();
-});
-$('download-audio').addEventListener('click', downloadResult);
+for (const each of $('downloads').querySelectorAll('.format')) each.addEventListener('click', () => downloadResult(each));
 /**
  * Counts every press and every changed setting under a fixed name. The label of a control can hold
  * a file name and its value can be private, so neither is sent.
@@ -1754,8 +1750,8 @@ function renderLanguage() {
     }
   }
   if (state.result) {
-    renderQc(state.result);
-    renderFormat();
+    renderQc();
+    renderDownloads();
   }
   showError('');
   renderWizard();
