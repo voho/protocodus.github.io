@@ -22,7 +22,7 @@ import { StudioPlayer, formatTime } from './player.js';
 import { Strips, scrub } from './strips.js';
 import { drawPrint } from './print.js';
 import { Transcript } from './transcript.js';
-import { mp3Bitrate } from './dsp/voice-detail.js';
+import { mp3Info, readMp3 } from './dsp/mp3-input.js';
 
 // Red ink is the recording as it came in, blue is the finished version.
 const RED = [196, 30, 48];
@@ -240,12 +240,16 @@ function baseName() {
 // ---------------------------------------------------------------------------
 // Reading files
 // ---------------------------------------------------------------------------
-async function decode(buffer, name) {
+async function decode(buffer, name, onProgress) {
   let decoded;
-  const kbps = mp3Bitrate(buffer); // decodeAudioData detaches this buffer
+  const mp3 = mp3Info(buffer); // decodeAudioData detaches this buffer
+  if (mp3) {
+    try { decoded = await readMp3(mp3, onProgress); }
+    catch { /* Offline without the decoder or an unusual stream. Try the platform. */ }
+  }
   // Keep the original PCM sample grid, including on 24-bit / float WAVs.
   // The worker does one high-quality rate conversion if needed.
-  if (buffer.byteLength >= 12 && new DataView(buffer).getUint32(8) === 0x57415645) {
+  if (!decoded && buffer.byteLength >= 12 && new DataView(buffer).getUint32(8) === 0x57415645) {
     try {
       const { samples, sampleRate, channels, note } = decodeWavFallback(buffer);
       decoded = { audio: samples, sr: sampleRate, channels, note };
@@ -264,25 +268,26 @@ async function decode(buffer, name) {
     throw new Error(`“${name}” could not be read. Try exporting it as WAV or MP3.`);
   }
   if (!decoded.audio.length) throw new Error(`“${name}” has no sound in it.`);
-  const lowRateMp3 = kbps > 0 && kbps <= (decoded.channels > 1 ? 120 : 80);
+  const lowRateMp3 = !!mp3 && mp3.kbps <= (decoded.channels > 1 ? 120 : 80);
   return { name, ...decoded, lowRateMp3 };
 }
 
 async function decodeFile(file) {
+  const label = $('decode-status').textContent;
+  let last = 0;
+  function onProgress(progress, correcting) {
+    if (performance.now() - last < 300) return;
+    last = performance.now();
+    $('decode-status').textContent = `${correcting ? 'Correcting stereo polarity' : label} · ${Math.round(progress * 100)}%`;
+  }
   if (file.size > 524288) {
-    const label = $('decode-status').textContent;
-    let last = 0;
-    const wav = await readWavFile(file, (progress, correcting) => {
-      if (performance.now() - last < 300) return;
-      last = performance.now();
-      $('decode-status').textContent = `${correcting ? 'Correcting stereo polarity' : label} · ${Math.round(progress * 100)}%`;
-    });
+    const wav = await readWavFile(file, onProgress);
     if (wav) {
       if (!wav.samples.length) throw new Error(`“${file.name}” has no sound in it.`);
       return { name: file.name, audio: wav.samples, sr: wav.sampleRate, channels: wav.channels, note: wav.note };
     }
   }
-  return decode(await file.arrayBuffer(), file.name);
+  return decode(await file.arrayBuffer(), file.name, onProgress);
 }
 
 function addTrack(track) {

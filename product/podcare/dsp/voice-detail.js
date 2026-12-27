@@ -23,40 +23,6 @@ function spectrum(audio, start, real, imag) {
   transformComplex(real, imag);
 }
 
-// Layer III frame sizes depend on MPEG version, sample rate, padding and
-// bitrate. Use the stream itself. Cover art must not turn a low-rate file
-// into an apparent high-rate one, and VBR can change rate on each frame.
-const MPEG1 = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320];
-const MPEG2 = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
-
-export function mp3Bitrate(buffer) {
-  const bytes = new Uint8Array(buffer);
-  let p = 0;
-  if (bytes[0] === 73 && bytes[1] === 68 && bytes[2] === 51) {
-    // ID3v2 uses a 28-bit synchsafe length, excluding header and footer.
-    for (let i = 6; i < 10; i++) p = p * 128 + (bytes[i] & 127);
-    p += bytes[3] === 4 && (bytes[5] & 16) ? 20 : 10;
-  }
-  const header = bytes[p + 1] & 0xfe; // ignore optional CRC
-  const version = (header >> 3) & 3;
-  const rate = (bytes[p + 2] >> 2) & 3;
-  if ((header & 0xe6) !== 0xe2 || version === 1 || rate === 3) return 0;
-  const sr = [44100, 48000, 32000][rate] / (version === 3 ? 1 : version === 2 ? 2 : 4);
-  const rates = version === 3 ? MPEG1 : MPEG2;
-  const multiplier = (version === 3 ? 144000 : 72000) / sr;
-  let frames = 0, sum = 0;
-  while (p + 4 <= bytes.length && bytes[p] === 255 && (bytes[p + 1] & 0xfe) === header) {
-    const flags = bytes[p + 2];
-    const kbps = rates[flags >> 4];
-    if (!kbps || ((flags >> 2) & 3) !== rate) break;
-    p += Math.floor(kbps * multiplier) + ((flags >> 1) & 1);
-    if (p > bytes.length) break;
-    // The first frame can contain just a Xing / Info index.
-    if (frames++) sum += kbps;
-  }
-  return frames >= 3 ? sum / (frames - 1) : 0;
-}
-
 /** Look for a persistent steep upper edge in the actual recording.
  * Never extrapolate a telephone passband, an isolated tone or an already
  * wideband source. This test is only requested for low-rate MP3 inputs. */

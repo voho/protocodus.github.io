@@ -14,7 +14,8 @@ import { FACTORY_PRESETS } from '../../product/podcare/presets.js';
 import { fourier960 } from '../../product/podcare/dsp/dpdfnet.js';
 import { mixEstimates } from '../../product/podcare/dsp/denoise-mix.js';
 import { inspectRecording } from '../../product/podcare/dsp/recording.js';
-import { codecEdge, mp3Bitrate, restoreDetail } from '../../product/podcare/dsp/voice-detail.js';
+import { codecEdge, restoreDetail } from '../../product/podcare/dsp/voice-detail.js';
+import { mp3Info, readMp3 } from '../../product/podcare/dsp/mp3-input.js';
 import { encodeFormat, loadMp3Decoder } from '../../product/podcare/dsp/delivery.js';
 
 const SR = 48000;
@@ -2237,6 +2238,14 @@ await checkAsync('delivery: gapless MP3 priming, exact length, decoded QC, peak 
     decoder.free();
     const wave = decoded.channelData[0];
     assert.equal(wave.length, x.length);
+    // Import the tagged download itself. Native decoders may return a
+    // complete extra frame on WebKit, enough to shift dialogue on video.
+    const info = mp3Info(bytes);
+    assert.equal(info.sr, sr);
+    assert.equal(info.channels, 1);
+    assert.equal(info.kbps, rate);
+    const imported = await readMp3(info);
+    assert.deepEqual(imported.audio, wave, 'streamed import keeps the same sample grid as delivery QC');
     assert.equal(effectiveSr, sr);
     assert.equal(wave.indexOf(Math.max(...wave.subarray(sr / 2 - 30, sr / 2 + 30))), Math.floor(sr / 2));
     const measured = masterCodec.verifyDelivery(wave, sr, cfg);
@@ -2284,14 +2293,29 @@ check('MP3: read the actual average Layer III bitrate, including VBR, tags and p
     return data;
   };
   const stream = Buffer.concat([frame(384, 0x94), frame(145, 0x36), frame(96, 0x14)]);
-  assert.equal(mp3Bitrate(stream), 40);
+  assert.equal(mp3Info(stream).kbps, (128 + 48 + 32) / 3, 'include untagged first frames');
+  stream.write('Xing', 21);
+  assert.equal(mp3Info(stream).kbps, 40);
+  assert.equal(mp3Info(stream).channels, 1);
+  const stereo = Buffer.from(stream);
+  for (const i of [0, 384, 529]) stereo[i + 3] = 0x40;
+  stereo.write('Info', 36);
+  assert.equal(mp3Info(stereo).channels, 2);
+  assert.equal(mp3Info(stereo).kbps, 40);
+  assert.equal(mp3Info(stream).capacity, 3 * 1152);
   const tag = Buffer.alloc(10 + 256 + 10);
   tag.set([73, 68, 51, 4, 0, 16, 0, 0, 2, 0]);
-  assert.equal(mp3Bitrate(Buffer.concat([tag, stream])), 40);
+  assert.equal(mp3Info(Buffer.concat([tag, stream])).kbps, 40);
+  const footer = Buffer.alloc(128);
+  footer.write('TAG');
+  assert.deepEqual(mp3Info(Buffer.concat([tag, stream, footer])).bytes, stream);
+  assert.equal(mp3Info(Buffer.concat([stream, Buffer.alloc(18), stream])), null, 'never import just a prefix');
+  assert.equal(mp3Info(Buffer.concat([stream, stream])), null, 'leave concatenated streams to the platform');
   const legacy = frame(72, 0x34, 0xf3); // MPEG-2, 24 kHz, 24 kbps
-  assert.equal(mp3Bitrate(Buffer.concat([legacy, legacy, legacy])), 24);
+  assert.equal(mp3Info(Buffer.concat([legacy, legacy, legacy])).kbps, 24);
+  assert.equal(mp3Info(Buffer.concat([legacy, legacy, legacy])).capacity, 3 * 576);
   for (const bad of [tag, stream.subarray(0, -1), frame(1024, 0x94), frame(1024, 0x94, 0xf1), Buffer.from('RIFF')]) {
-    assert.equal(mp3Bitrate(bad), 0);
+    assert.equal(mp3Info(bad), null);
   }
 });
 

@@ -1561,9 +1561,9 @@ function readFourCC(view, offset) {
   );
 }
 
-/** Measure polarity across the whole recording, including when a WAV is read
+/** Measure polarity across the whole recording, including when a file is read
  * a block at a time. Never switch polarity in the middle of a conversation. */
-function monoMix(channels, frames) {
+export function monoMix(channels, frames) {
   const samples = new Float32Array(frames);
   let l = 0, r = 0, ll = 0, rr = 0, lr = 0;
   function add(read, offset, count, invert) {
@@ -1587,14 +1587,14 @@ function monoMix(channels, frames) {
       }
     }
   }
-  function finish() {
+  function finish(count = frames) {
     if (channels !== 2) return { samples, note: '' };
     if ((ll === 0) !== (rr === 0)) {
-      for (let i = 0; i < frames; i++) samples[i] *= 2;
+      for (let i = 0; i < count; i++) samples[i] *= 2;
       return { samples, note: ll === 0 ? 'Right mic only' : 'Left mic only' };
     }
-    const scale = Math.sqrt(Math.max(0, ll - l * l / frames) * Math.max(0, rr - r * r / frames));
-    const inverted = scale > 1e-12 && (lr - l * r / frames) < -0.6 * scale;
+    const scale = Math.sqrt(Math.max(0, ll - l * l / count) * Math.max(0, rr - r * r / count));
+    const inverted = scale > 1e-12 && (lr - l * r / count) < -0.6 * scale;
     return { samples, note: inverted ? 'Polarity corrected' : '', inverted };
   }
   return { add, finish };

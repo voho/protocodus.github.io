@@ -80,7 +80,7 @@ The loader uses the compressed and uncompressed sizes in `dsp/languages.js`.
   `a226e68e695548754a9ab5480a55bbcb8522aa69111cb97e4f093ddce63ad5dc` and
   `c87f6f13edf0f0ec7535ddfc9cc3387d9268cb234b70182d566c5e2edf3ca473`.
 
-## 7. MP3 verification (`mpg123-decoder.min.mjs`)
+## 7. MP3 import and verification (`mpg123-decoder.min.mjs`)
 
 - [mpg123-decoder 1.0.3](https://github.com/eshaz/wasm-audio-decoders/tree/8f2428c1cd96b54dab74836c8471ff75fe35cbee/src/mpg123-decoder)
   by Ethan Halsall. The distribution's UMD registration was replaced with an ES module
