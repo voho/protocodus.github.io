@@ -32,7 +32,7 @@ function findTexts() {
   const found = [];
   const add = (text, show) => {
     const key = text.replace(/\s+/g, ' ').trim();
-    if (key in cs) found.push(() => show(text.match(/^\s*/)[0] + t(key) + text.match(/\s*$/)[0]));
+    if (key in cs || key.replace(NUMBER, '#') in cs) found.push(() => show(text.match(/^\s*/)[0] + t(key) + text.match(/\s*$/)[0]));
   };
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   while (walker.nextNode()) {

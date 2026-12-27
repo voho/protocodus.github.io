@@ -246,10 +246,6 @@ input[type='range'] { width: 100%; height: 2rem; cursor: pointer; }
 .dropzone-title { display: block; font-size: 1.1875rem; font-weight: 640; }
 .dropzone-hint { color: var(--ink-2); }
 .dropzone-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; }
-.quick-options { display: flex; align-items: center; flex-wrap: wrap; gap: 0.6rem 0.9rem; margin-bottom: var(--section); }
-.quick-options select { min-width: 12rem; max-width: 22rem; min-height: 2.75rem; }
-.quick-options .check { align-items: center; color: var(--ink); gap: 0.6rem; }
-#quick-start { margin-left: auto; }
 #track-list .strip-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .is-empty .strip-paper { background: linear-gradient(var(--rule),var(--rule)) center / 100% 1px no-repeat var(--sheet); }
 .status-line { margin-top: 0.75rem; overflow-wrap: anywhere; }
@@ -345,13 +341,17 @@ main:has(#track-list [inert]) #decode-status { position: absolute; clip-path: in
 .param-range input[type='number'] { width: 100%; padding-inline: 0.4rem; }
 .param-unit { color: var(--ink-2); font-size: 0.875rem; }
 
-/* Cleanup and download ---------------------------------------------------- */
+/* Cleanup, then download ---------------------------------------------------- */
 .progress { margin-top: 1.25rem; }
 .progress-track { height: 6px; background: var(--rule); }
 .progress-track i { display: block; height: 100%; background: linear-gradient(to right, var(--red), var(--blue)) 0 0 / 74rem 100%; }
 .progress p { display: flex; justify-content: space-between; gap: 1rem; margin-top: 0.35rem; }
 #process-summary { margin-bottom: 0.75rem; }
 
+.formats { display: grid; grid-template-columns: 1fr 1fr; gap: 0.35rem clamp(1.5rem, 4vw, 3.5rem); margin-top: 0.5rem; }
+.formats label { min-height: 2.6rem; }
+.formats label > :last-child { margin-left: auto; }
+.formats span small { margin-left: 0.5rem; }
 #download-size { margin-left: 0.25rem; font-weight: 450; }
 .qc { display: flex; flex-wrap: wrap; align-items: center; gap: 0.1rem 1.5rem; padding-block: 0.25rem; }
 .qc dl { display: flex; flex-wrap: wrap; gap: 0.1rem 1.5rem; }
@@ -361,7 +361,6 @@ main:has(#track-list [inert]) #decode-status { position: absolute; clip-path: in
 .qc-warnings li + li { margin-top: 0.4rem; }
 
 .ledger { margin-top: var(--section); }
-#progress-box[hidden] + .ledger { margin-top: 0.75rem; }
 .ledger .section-head { justify-content: flex-start; margin-bottom: 0.5rem; }
 #ledger-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(var(--rows), auto); grid-auto-flow: column; column-gap: 2.5rem; }
 .ledger .strip { --play: 1.75rem; grid-template-columns: var(--play) 10.75rem minmax(0, 1fr); gap: 0 0.7rem; padding-block: 0.15rem; min-height: 2.4rem; font-size: 0.9375rem; }
@@ -405,14 +404,8 @@ main:has(#track-list [inert]) #decode-status { position: absolute; clip-path: in
 .private p { display: flex; align-items: center; gap: 0 0.6rem; margin-right: auto; }
 .export-status { padding-top: 0.6rem; color: var(--night-text-2); font-size: 0.9375rem; overflow-wrap: anywhere; }
 .export-status:empty { display: none; }
-.export { grid-area: 1 / 3 / -1; align-self: end; width: 20rem; margin: 0 0 0.7rem 1.25rem; display: flex; gap: 0.5rem; }
-/* The sample has no formats to choose from. */
-.export:has(select[hidden]) { width: auto; }
-.export :is(select, .btn) { min-height: 2.5rem; padding-block: 0.25rem; font-size: 0.9375rem; }
-.export select { flex: 1; min-width: 0; }
-.export .btn { padding-inline: 0.9rem; }
-.export select { color: #fff; border-color: var(--night-text-2); background-color: transparent; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8' fill='none' stroke='%23fff' stroke-width='2'%3E%3Cpath d='m1 1.5 5 5 5-5'/%3E%3C/svg%3E"); }
-.export option { color: var(--ink); }
+.export { grid-area: 1 / 3 / -1; align-self: end; margin: 0 0 0.7rem 1.25rem; }
+.export .btn { min-height: 2.5rem; padding: 0.25rem 0.9rem; font-size: 0.9375rem; }
 #download-audio, #download-audio:hover:not(:disabled) { background: #fff; border-color: #fff; color: var(--ink); }
 #download-audio:hover:not(:disabled) { box-shadow: 0 0 0 2px rgb(255 255 255 / 0.45); }
 
@@ -436,8 +429,9 @@ main:has(#track-list [inert]) #decode-status { position: absolute; clip-path: in
 .pair { display: contents; }
 .pair > :last-child { order: 2; }
 .now-row { order: 1; }
-.deck .strip, .now-row { display: grid; grid-template-columns: 10rem minmax(0, 1fr); align-items: center; gap: 0 1rem; }
-.deck .strip { grid-template-columns: 0.9rem 8.6rem minmax(0, 1fr); column-gap: 0.75rem; padding: 0; background: none; box-shadow: none; }
+.deck .strip, .now-row { display: grid; grid-template-columns: 0.9rem 8.6rem minmax(0, 1fr); align-items: center; gap: 0 0.75rem; }
+.now-row::before { content: ''; width: 0.9rem; height: 0.9rem; border-radius: 50%; background: #fff; }
+.deck .strip { padding: 0; background: none; box-shadow: none; }
 .deck .strip-text { margin-right: 0.25rem; }
 .deck .strip-name { color: var(--night-text-2); font-size: 1.0625rem; line-height: 1.2; }
 .deck .strip-note { color: var(--night-text-2); font-size: 0.8125rem; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -453,7 +447,7 @@ main:has(#track-list [inert]) #decode-status { position: absolute; clip-path: in
 .deck .strip-paper canvas { position: absolute; inset: 0; }
 .deck .strip-head { inset-block: 0; }
 .deck .strip:not(.is-picked) .strip-paper { opacity: 0.85; }
-.deck .is-empty .strip-paper { background: var(--night-2); }
+.deck .is-empty .strip-paper { background: var(--night-2); cursor: default; }
 .deck .is-updating .strip-paper canvas { opacity: 0.45; }
 
 /* On Settings: where the preview is in the recording. In a long one it would be too narrow to see. */
@@ -476,7 +470,7 @@ main:has(#track-list [inert]) #decode-status { position: absolute; clip-path: in
 
 .site-footer { padding-block: var(--section); color: var(--ink-2); font-size: 0.9375rem; }
 /* Right below the fold that ends the first and the last step. */
-main:has(#wizard-step-1:not([hidden]), #wizard-step-3:not([hidden]) #result:not([hidden])) + .site-footer { padding-top: 0; }
+main:has(#wizard-step-1:not([hidden]), #wizard-step-4:not([hidden])) + .site-footer { padding-top: 0; }
 .site-footer .fold { margin-top: 0; }
 .site-footer :focus-visible { outline-color: var(--blue); }
 
@@ -500,7 +494,7 @@ main:has(#wizard-step-1:not([hidden]), #wizard-step-3:not([hidden]) #result:not(
 @media (max-width: 56rem) {
   /* iOS can render single-line select controls at only 20px when their
      native appearance overrides the minimum height. */
-  .quick-options select, .sound select, .param select { height: 2.75rem; }
+  .sound select, .param select { height: 2.75rem; }
   html { scroll-padding-block: 7rem 13rem; }
   .intro { padding-top: 1.25rem; }
   .intro-sub { font-size: 1rem; line-height: 1.4; }
@@ -525,10 +519,6 @@ main:has(#wizard-step-1:not([hidden]), #wizard-step-3:not([hidden]) #result:not(
   .dropzone:has(#load-sample[hidden]) { padding: 0.5rem; }
   .dropzone:has(#load-sample[hidden]) .dropzone-title { display: none; }
   .dropzone:has(#load-sample[hidden]) .dropzone-hint { font-size: 0.9rem; }
-  .quick-options { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0.45rem 0.75rem; }
-  .quick-options select { min-width: 0; max-width: none; grid-column: 2 / -1; width: 100%; }
-  .quick-options .check { grid-column: 1 / 3; line-height: 1.25; min-height: 2.75rem; }
-  #quick-start { padding-inline: 0.75rem; }
   .settings-grid { grid-template-columns: 1fr; gap: 1rem; }
   .rack, .stage-params { max-height: none; }
   .stage-detail { order: -1; }
@@ -540,13 +530,13 @@ main:has(#wizard-step-1:not([hidden]), #wizard-step-3:not([hidden]) #result:not(
   .site-header { position: static; }
   .step-head { position: static; gap: 0.6rem; }
   .step-head h2 { flex-basis: 100%; }
-  #wizard-step-3 .step-head { position: sticky; top: 0; flex-wrap: nowrap; }
-  #wizard-step-3 h2 { flex-basis: auto; }
-  /* Only Back and Next stay in view here, to leave room for the step. */
-  .step-head:has(#wizard-next:not([hidden])) { display: contents; }
-  .step-head:has(#wizard-next:not([hidden])) h2 { padding-top: 0.5rem; }
-  .step-head:has(#wizard-next:not([hidden])) .step-nav { position: sticky; top: 0; z-index: 5; padding-block: 0.6rem; background: var(--paper); box-shadow: -1rem 0 var(--paper), 1rem 0 var(--paper); }
-  #wizard-next { flex: 1; }
+  /* Only the buttons stay in view here, to leave room for the step. */
+  .step-head:has(#step-nav:not([hidden])) { display: contents; }
+  .step-head:has(#step-nav:not([hidden])) h2 { padding-top: 0.5rem; }
+  .step-head:has(#step-nav:not([hidden])) .step-nav { position: sticky; top: 0; z-index: 5; padding-block: 0.6rem; background: var(--paper); box-shadow: -1rem 0 var(--paper), 1rem 0 var(--paper); }
+  #wizard-next, #wizard-download { flex: 1; }
+  .formats { grid-template-columns: 1fr; }
+  .formats span small { display: block; margin-left: 0; }
   .qc { column-gap: 1rem; }
   .qc dl { flex-basis: 100%; display: grid; grid-template-columns: 1fr 1.15fr auto; gap: 0.5rem; }
   .qc dl div { display: block; font-size: 0.94rem; }
@@ -556,11 +546,11 @@ main:has(#wizard-step-1:not([hidden]), #wizard-step-3:not([hidden]) #result:not(
   .stage-desc { grid-column: 2; }
   .private p span { display: none; }
   .private > div { gap: 0 0.75rem; min-height: 2.75rem; padding-block: 0.35rem calc(0.35rem + env(safe-area-inset-bottom)); font-size: 0.875rem; }
-  .export { grid-area: 2 / 1 / auto / -1; justify-self: stretch; width: auto; margin: 0.3rem 0 0; }
+  .export { grid-area: 2 / 1 / auto / -1; justify-self: stretch; margin: 0.3rem 0 0; }
+  .export .btn { width: 100%; min-height: 2.75rem; }
   /* The sample has no formats, so Download fits beside Play and the page keeps its height. */
-  .export:has(select[hidden]) { grid-area: 3 / 3; margin: 0; }
-  .transport:has(.export:not([hidden]) select[hidden]) .now-time { display: none; }
-  .export :is(select, .btn) { min-height: 2.75rem; }
+  .transport:has(#pair-demo:not([hidden])) .export { grid-area: 3 / 3; margin: 0; }
+  .transport:has(#pair-demo:not([hidden])) .now-time { display: none; }
   .export-status { font-size: 0.875rem; }
   .deck-bar { padding-block: 0.5rem; }
   .transport { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: none; gap: 0.4rem 0.7rem; }
@@ -574,7 +564,7 @@ main:has(#wizard-step-1:not([hidden]), #wizard-step-3:not([hidden]) #result:not(
   .deck .strip-note { display: none; }
   .deck .strip-text { margin: 0; }
   .deck .strip-play::after { width: 6.2rem; }
-  .now-row { grid-template-columns: 5.9rem minmax(0, 1fr); gap: 0 0.6rem; }
+  .now-row { grid-template-columns: 0.9rem 4.4rem minmax(0, 1fr); gap: 0 0.6rem; }
   #now-label { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: 0.9375rem; line-height: 1.15; white-space: normal; }
   #now-detail { display: none; }
   .transcript-text { max-height: max(10rem, calc(100dvh - 24rem)); }
@@ -597,7 +587,6 @@ main:has(#wizard-step-1:not([hidden]), #wizard-step-3:not([hidden]) #result:not(
   .now-time { font-size: 0.9375rem; }
 }
 @media (max-width: 23rem) {
-  #step3-heading { font-size: 1.15rem; }
   .private .coffee-label { display: none; }
   .private .coffee-short { display: inline; }
   :root { --gutter: 0.75rem; }
@@ -608,10 +597,7 @@ main:has(#wizard-step-1:not([hidden]), #wizard-step-3:not([hidden]) #result:not(
   #wizard-next > [aria-hidden] { display: none; }
   .dropzone-actions .btn { padding-inline: 0.4rem; font-size: 0.875rem; }
   #load-sample span { display: none; }
-  .quick-options { gap: 0.45rem; }
-  .quick-options select { padding-left: 0.5rem; }
-  .quick-options select, #quick-start, .qc dl div { font-size: 0.875rem; }
-  #quick-start { padding-inline: 0.5rem; }
+  .qc dl div { font-size: 0.875rem; }
   .now-time { font-size: 0.875rem; }
   .transcript-search .btn { padding-inline: 0.5rem; }
 }
@@ -636,7 +622,6 @@ main:has(#wizard-step-1:not([hidden]), #wizard-step-3:not([hidden]) #result:not(
   #wizard-step-1 .step-head { min-height: 2.75rem; padding-block: 0.2rem; }
   .dropzone-actions .btn { font-size: 0.875rem; }
   #load-sample span { display: none; }
-  .quick-options { margin-bottom: 0.4rem; }
   #track-hint { display: none; }
   #track-section { margin-top: 0.6rem; }
   main .strip.is-active { box-shadow: -0.5rem 0 var(--sheet); }
