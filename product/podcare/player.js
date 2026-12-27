@@ -1,11 +1,15 @@
 // Plays every sound in the studio through one transport.
 //
 // Sounds in the same group belong to the same recording, so switching between them keeps your
-// place. A sound's timeline is 'raw' (the recording's own clock), 'cut' (after long pauses were
+// place. A sound's timeline is 'raw' (the recording's own clock), 'aligned', 'cut' (after long pauses were
 // shortened) or 'final' (an intro was added too), and the time map converts between them.
+
+import { measureLoudness } from './dsp/master-codec.js';
 
 const FADE_S = 0.012;
 const MATCH_LIMIT = 10;
+const WINDOW_S = 30;
+const COMPARISON = { 'demo-after': 'demo-before', 'live-after': 'live-before', final: 'original' };
 
 export function formatTime(seconds) {
   const s = Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : 0;
@@ -15,21 +19,8 @@ export function formatTime(seconds) {
   return h ? `${h}:${String(mm).padStart(2, '0')}:${ss}` : `${mm}:${ss}`;
 }
 
-/** Level of the speech, ignoring everything quieter than -45 dBFS, and the peak. */
-function measure(audio) {
-  const scale = audio instanceof Int16Array ? 1 / 32767 : 1;
-  let sum = 0;
-  let count = 0;
-  let peak = 0;
-  for (let i = 0; i < audio.length; i++) {
-    const a = Math.abs(audio[i]) * scale;
-    if (a > peak) peak = a;
-    if (a >= 0.0056) {
-      sum += a * a;
-      count++;
-    }
-  }
-  return { rms: count ? Math.sqrt(sum / count) : 0, peak };
+function levelOfMeter({ lufsDualMono, truePeakDb }) {
+  return { level: 10 ** (lufsDualMono / 20), peak: 10 ** (truePeakDb / 20) };
 }
 
 export class StudioPlayer {
@@ -44,7 +35,8 @@ export class StudioPlayer {
     this.matchLoudness = true;
     this.position = 0; // seconds on the active source's own clock
     this.ctx = null;
-    this.voice = null; // { node, gain, startedAt, offset }
+    this.voice = null; // { nodes, gain, startedAt, offset }
+    this.buffers = new Map();
   }
 
   /**
@@ -53,10 +45,12 @@ export class StudioPlayer {
    * one should be as loud as. levelOf: whose gain to borrow, for the "removed" sounds.
    * loops: starts over at the end even when Loop is off.
    */
-  add(key, { audio, sr, label, detail = '', ink, group = key, timeline = 'raw', matchTo = null, levelOf = key, loops = false }) {
+  add(key, { audio, sr, label, detail = '', ink, group = key, timeline = 'raw', matchTo = null, levelOf = key, loops = false, meter }) {
     const wasActive = this.active === key;
     const at = this.time();
-    this.sources.set(key, { audio, sr, label, detail, ink, group, timeline, matchTo, levelOf, loops, duration: audio.length / sr });
+    this.buffers.delete(key);
+    this.sources.set(key, { audio, sr, label, detail, ink, group, timeline, matchTo, levelOf, loops, duration: audio.length / sr,
+      level: meter && levelOfMeter(meter) });
     if (wasActive) {
       this.position = Math.min(at, this.duration());
       if (this.playing) this._start();
@@ -76,6 +70,7 @@ export class StudioPlayer {
         this.position = 0;
       }
       this.sources.delete(key);
+      this.buffers.delete(key);
     }
     this.onChange();
   }
@@ -113,6 +108,8 @@ export class StudioPlayer {
 
   _fromRaw(t, timeline) {
     if (timeline === 'raw') return t;
+    t += this.map.leadS || 0;
+    if (timeline === 'aligned') return t;
     const introS = timeline === 'final' ? this.map.introS : 0;
     let shift = 0;
     for (const cut of this.map.cuts) {
@@ -125,12 +122,14 @@ export class StudioPlayer {
 
   _toRaw(t, timeline) {
     if (timeline === 'raw') return t;
+    const lead = this.map.leadS || 0;
+    if (timeline === 'aligned') return t - lead;
     let raw = Math.max(0, t - (timeline === 'final' ? this.map.introS : 0));
     for (const cut of this.map.cuts) {
       if (raw < cut.start) break;
       raw += cut.shift;
     }
-    return raw;
+    return raw - lead;
   }
 
   toggle(key = this.active) {
@@ -143,7 +142,7 @@ export class StudioPlayer {
     if (!this.sources.has(key)) return;
     const t = at ?? (key === this.active ? this.position : this.timeOn(key) ?? 0);
     this.active = key;
-    this.position = t >= this.duration() - 0.05 ? 0 : t;
+    this.position = t >= this.duration() - 0.05 ? 0 : Math.max(0, t);
     this.playing = true;
     this._start();
     this._tick();
@@ -195,16 +194,26 @@ export class StudioPlayer {
     if (!this.matchLoudness || !source.matchTo) return 1;
     const level = this._level(source.levelOf);
     // While a cleanup is still running there is no finished version to match yet.
-    const target = this._level(source.matchTo).rms || 0.13;
-    if (!level.rms) return 1;
+    let target = this._level(source.matchTo).level || 0.13;
+    if (!level.level) return 1;
+    // Both versions must be able to reach the common listening level.
+    // If the original's peaks need more headroom, turn the result down too.
+    for (const key of [source.matchTo, COMPARISON[source.matchTo]]) {
+      const peer = this._level(key);
+      if (peer.level) target = Math.min(target, peer.level * Math.min(MATCH_LIMIT, 0.97 / peer.peak));
+    }
     const peak = Math.max(level.peak, this._level(this.active).peak, 1e-4);
-    return Math.min(MATCH_LIMIT, target / level.rms, 0.99 / peak);
+    return Math.min(MATCH_LIMIT, target / level.level, 0.97 / peak);
   }
 
   _level(key) {
     const source = this.sources.get(key);
-    if (!source) return { rms: 0, peak: 0 };
-    source.level ||= measure(source.audio);
+    if (!source) return { level: 0, peak: 0 };
+    if (!source.level) {
+      const pcm = source.audio instanceof Int16Array
+        ? Float32Array.from(source.audio, v => v / 32767) : source.audio;
+      source.level = levelOfMeter(measureLoudness(pcm, source.sr));
+    }
     return source.level;
   }
 
@@ -215,37 +224,79 @@ export class StudioPlayer {
     if (this.ctx.state !== 'running') this.ctx.resume();
   }
 
+  _buffer(source, start, end) {
+    const buffer = this.ctx.createBuffer(1, end - start, source.sr);
+    const out = buffer.getChannelData(0);
+    if (source.audio instanceof Int16Array) {
+      for (let i = 0; i < out.length; i++) out[i] = source.audio[start + i] / 32767;
+    } else {
+      out.set(source.audio.subarray(start, end));
+    }
+    return buffer;
+  }
+
   _start() {
     this.unlock();
     const source = this.sources.get(this.active);
-    if (!source.buffer) {
-      source.buffer = this.ctx.createBuffer(1, source.audio.length, source.sr);
-      const out = source.buffer.getChannelData(0);
-      if (source.audio instanceof Int16Array) {
-        for (let i = 0; i < out.length; i++) out[i] = source.audio[i] / 32767;
-      } else {
-        out.set(source.audio);
+    const { audio, sr } = source;
+    const window = sr * WINDOW_S;
+    const long = audio.length > 3 * window;
+    const loop = this._loops();
+    const level = this._gain();
+    const gain = this.ctx.createGain();
+    gain.connect(this.ctx.destination);
+    const nodes = new Set();
+    if (this.position >= source.duration) this.position = 0;
+    let pos = long ? Math.min(audio.length - 1, Math.round(this.position * sr)) : 0;
+    const offset = long ? pos / sr : this.position;
+    const voice = { nodes, gain, offset };
+    const prepare = () => {
+      const end = Math.min(audio.length, long ? pos + window : audio.length);
+      const node = this.ctx.createBufferSource();
+      let buffer = this.buffers.get(this.active);
+      if (!buffer) buffer = this._buffer(source, pos, end);
+      if (!long) {
+        // Keep only the most recent A/B pair, even when auditioning every stage.
+        this.buffers.delete(this.active);
+        this.buffers.set(this.active, buffer);
+        if (this.buffers.size > 2) this.buffers.delete(this.buffers.keys().next().value);
       }
-    }
+      node.buffer = buffer;
+      node.loop = !long && loop;
+      node.connect(gain);
+      nodes.add(node);
+      pos = end === audio.length && loop ? 0 : end;
+      node.onended = () => {
+        nodes.delete(node);
+        if (this.voice !== voice) return;
+        queueNext();
+        if (nodes.size) return;
+        this.playing = false;
+        this.position = 0;
+        this.voice = null;
+        this.onChange();
+      };
+      return node;
+    };
+    // Two scheduled buffers cover long episodes. Schedule in sample frames
+    // on the audio clock, independent of UI timers or tab visibility.
+    let queued = 0;
+    const queueNext = () => {
+      if (!long || pos === audio.length) return;
+      const next = prepare();
+      next.start(voice.startedAt + queued / sr);
+      queued += next.buffer.length;
+    };
+    const first = prepare();
+    queued = first.buffer.length;
     this._silence();
     const now = this.ctx.currentTime;
-    const node = this.ctx.createBufferSource();
-    const gain = this.ctx.createGain();
-    node.buffer = source.buffer;
-    node.loop = this._loops();
+    this.voice = voice;
+    voice.startedAt = now;
     gain.gain.setValueAtTime(0, now);
-    gain.gain.linearRampToValueAtTime(this._gain(), now + FADE_S);
-    node.connect(gain).connect(this.ctx.destination);
-    node.start(now, this.position);
-    // onended also fires when the tab is in the background, where animation frames stop.
-    node.onended = () => {
-      if (this.voice?.node !== node) return;
-      this.playing = false;
-      this.position = 0;
-      this.voice = null;
-      this.onChange();
-    };
-    this.voice = { node, gain, startedAt: now, offset: this.position };
+    gain.gain.linearRampToValueAtTime(level, now + FADE_S);
+    first.start(now, long ? 0 : offset);
+    queueNext();
   }
 
   _silence() {
@@ -255,7 +306,7 @@ export class StudioPlayer {
     const now = this.ctx.currentTime;
     voice.gain.gain.cancelScheduledValues(now);
     voice.gain.gain.setTargetAtTime(0, now, FADE_S / 3);
-    voice.node.stop(now + FADE_S * 2);
+    for (const node of voice.nodes) node.stop(now + FADE_S * 2);
   }
 
   _tick() {

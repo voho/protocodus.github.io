@@ -81,7 +81,11 @@ in the property. Account settings are separate from this repository.
 | `disclosure_toggle`, `ui_action` | Details panels, menu, game settings/hangar/codex controls, and selected puzzle HUD actions |
 | `video_*`, `audio_*` | Native video/audio, YouTube and SoundCloud start, pause, progress, completion, seek and errors |
 | `game_start`, `game_end` | Actual starts and decided outcomes in all seven games; mode, difficulty, score and active duration where available |
-| `podcare_start`, `podcare_cleanup`, `podcare_transcript`, `podcare_download` | Podcare: recordings added, cleanup finished (`result`, `duration_seconds` of processing), transcript made, finished file saved (`file_extension`). `action` is `own_recording` or `sample`. Never file names, or anything about the sound |
+| `podcare_demo` | First play of each demo per page, with `method` set to `before` or `after` |
+| `podcare_start`, `podcare_import_error` | First successful import per episode, or one error per batch containing an unreadable file |
+| `podcare_cleanup_start`, `podcare_cleanup` | An attempt and its outcome. `method` is `quick` or `guided`. The outcome includes `result` and whole seconds spent processing in `duration_seconds` |
+| `podcare_transcript`, `podcare_transcript_export` | Transcript outcome (`result`) and separate text or subtitle downloads (`file_extension` is `txt` or `srt`) |
+| `podcare_download`, `podcare_export_error` | Started a finished audio download or failed to prepare one. Includes cleanup `method` and `file_extension` (`mp3`, `wav`, `flac`) |
 | `web_vital` | CLS, LCP, INP, FCP, TTFB from locally vendored official `web-vitals`; value and rating |
 | `exception` | Up to five same-origin runtime/resource errors and unhandled promise-rejection categories per page; no raw messages/stacks |
 
@@ -220,13 +224,24 @@ ecommerce reports use the supplied `items` arrays. Consider `shop_click` and
 
 ### Podcare conversion
 
-`podcare_download` is the conversion: someone cleaned up a recording and kept the
-result. In GA4, open **Admin → Data display → Key events → New key event** and enter
-`podcare_download`. The registered `action` dimension separates people's own
-recordings from the built-in sample, so filter it to `own_recording` when judging
-campaigns. A funnel exploration of `page_view` (Podcare) → `podcare_start` →
-`podcare_cleanup` → `podcare_download` shows where people stop; **Total users** on each
-event says how many people, rather than how many times.
+Use **Total users** for the funnel from a Podcare `page_view` through `podcare_start`,
+`podcare_cleanup_start`, `podcare_cleanup` with `result = complete`, then
+`podcare_download`. Each Podcare event carries `action`. Filter the events after
+the page view to `own_recording` when judging campaigns. The built-in example uses
+`sample`. Cancellations and failures have separate `result` values of `cancelled`
+and `error` for both cleanup and transcription.
+
+The browser can report that it started a download. It cannot confirm that a visitor
+kept the file. To count only customers' own downloads as a GA4 key event, create a
+derived event for `event_name = podcare_download` and `action = own_recording`.
+Use GTM Preview to inspect `protocodus.podcare_download` and the Version 1
+`analytics` object. Direct GA4 delivery remains enabled while the published GTM
+container has no forwarding tags (verified 27 December 2026).
+
+The shared loader limits Podcare events to the values above and page context.
+Episode length, recordings, file names, preset names, transcript text, searches
+and raw error messages stay out of these events. The page denies advertising
+storage, ad user data and ad personalization before either Google script runs.
 
 ## Search Console and indexing
 

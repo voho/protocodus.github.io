@@ -2,7 +2,7 @@
  * Podcare DSP — Mastering, Loudness Metering (ITU-R BS.1770-4 / EBU R128),
  * True-Peak Limiting, Bookend Assembly, Lossless Encoders (WAV / FLAC), and Delivery QC.
  *
- * Zero-build ES module. Pure JS, no external dependencies, no WASM/COOP/COEP.
+ * Zero-build ES module. The optional MP3 encoder uses a local WASM binary.
  */
 
 import {
@@ -13,7 +13,11 @@ import {
   compThreshold,
   effExciterAmount,
   butterworthSos,
-  sosfilt,
+  filteredEnergy,
+  kWeighting,
+  smoothGain,
+  gainToSamples,
+  processChunked,
   sosfiltfilt,
   crossfadeConcat,
   resampleAudio,
@@ -26,33 +30,13 @@ const HEADROOM_LIN = 10.0 ** (-1.0 / 20.0); // -1 dBFS
 const LUFS_TOLERANCE = 1.0;
 const TP_TOLERANCE = 0.1;
 const COMP_REFERENCE_LUFS = -17.0;
-const EXC_AIR_ENOUGH_DB = -8.0;
-const EXC_AIR_DULL_DB = -14.0;
+const EXC_AIR_ENOUGH_DB = -13.5;
+const EXC_AIR_DULL_DB = -21.5;
 const LOUDNESS_PASSES = 4;
 const LOUDNESS_EXACT_LU = 0.05;
 const BOOKEND_XF_S = 0.1;
-const MEASURE_MIN_S = 4.0;
 
-// ITU-R BS.1770-4 exact K-weighting biquad coefficients at 48 kHz.
-// Stage 1: pre-filter high shelf. Stage 2: RLB weighting high-pass.
-const BS1770_48K_SOS = [
-  [
-    1.53512485958697,
-    -2.69169618940638,
-    1.19839281085285,
-    1.0,
-    -1.69065929318241,
-    0.73248077421585,
-  ],
-  [
-    1.0,
-    -2.0,
-    1.0,
-    1.0,
-    -1.99004745483398,
-    0.99007225036621,
-  ],
-];
+
 
 // ---------------------------------------------------------------------------
 // 4x Polyphase Kaiser-windowed sinc interpolator for True Peak (dBTP)
@@ -71,13 +55,12 @@ function besselI0(x) {
 }
 
 const TP_OVERSAMPLE = 4;
-const TP_TAPS_PER_PHASE = 16; // 64-tap total filter -> >65 dB stopband rejection
+const TP_TAPS_PER_PHASE = 48;
 const TP_HALF = TP_TAPS_PER_PHASE / 2;
 
 function buildTruePeakPolyphase() {
-  const beta = 6.5;
+  const beta = 7.5;
   const i0Beta = besselI0(beta);
-  const cutoff = 0.92; // fraction of Nyquist; preserves passband up to ~20 kHz @ 44.1/48
   const phases = [];
   const l1Norms = new Float64Array(TP_OVERSAMPLE);
 
@@ -95,11 +78,9 @@ function buildTruePeakPolyphase() {
     for (let k = 0; k < TP_TAPS_PER_PHASE; k++) {
       // Center symmetric around sample index (TP_HALF - 1) + frac
       const t = (k - (TP_HALF - 1)) - frac;
-      const winPos = (k + 0.5 - frac) / TP_TAPS_PER_PHASE; // [0..1] approx
-      const u = 2.0 * winPos - 1.0;
+      const u = t / TP_HALF;
       const w = Math.abs(u) <= 1.0 ? besselI0(beta * Math.sqrt(Math.max(0, 1 - u * u))) / i0Beta : 0.0;
-      const sincArg = t * cutoff;
-      const sinc = Math.abs(sincArg) < 1e-12 ? 1.0 : Math.sin(Math.PI * sincArg) / (Math.PI * sincArg);
+      const sinc = Math.sin(Math.PI * t) / (Math.PI * t);
       h[k] = sinc * w;
       sum += h[k];
     }
@@ -116,110 +97,64 @@ function buildTruePeakPolyphase() {
 
 const TP_FILTER = buildTruePeakPolyphase();
 
-/**
- * Measure 4x polyphase interpolated peak amplitude (linear) of `audio`.
- * Uses exact branch-and-bound pruning for speed without changing the result.
- */
-function measureTruePeakLin(audio) {
-  const n = audio.length;
-  if (n === 0) return 0.0;
-
-  let maxPeak = 0.0;
-  for (let i = 0; i < n; i++) {
-    const a = Math.abs(audio[i]);
-    if (a > maxPeak) maxPeak = a;
-  }
-  if (maxPeak === 0.0 || !Number.isFinite(maxPeak)) return maxPeak;
-
-  const { phases, l1Norms } = TP_FILTER;
-  const maxL1 = Math.max(l1Norms[1], l1Norms[2], l1Norms[3]);
-  const centerOff = TP_HALF - 1;
-
-  for (let i = 0; i < n; i++) {
-    // Fast lower-bound prune: local window max * maxL1 <= maxPeak => cannot beat maxPeak
-    let localMax = 0.0;
-    const j0 = Math.max(0, i - centerOff);
-    const j1 = Math.min(n - 1, i - centerOff + TP_TAPS_PER_PHASE - 1);
-    for (let j = j0; j <= j1; j++) {
-      const a = Math.abs(audio[j]);
-      if (a > localMax) localMax = a;
-    }
-    if (localMax * maxL1 <= maxPeak) continue;
-
-    for (let p = 1; p < TP_OVERSAMPLE; p++) {
-      if (localMax * l1Norms[p] <= maxPeak) continue;
-      const h = phases[p];
-      let acc = 0.0;
-      const base = i - centerOff;
-      for (let k = 0; k < TP_TAPS_PER_PHASE; k++) {
-        const idx = base + k;
-        if (idx >= 0 && idx < n) {
-          acc += h[k] * audio[idx];
-        }
-      }
-      const ap = Math.abs(acc);
-      if (ap > maxPeak) maxPeak = ap;
-    }
-  }
-  return maxPeak;
+// A peak between two of the 4x samples still matters for a near-Nyquist
+// consonant. Estimate the maximum of the local parabola at an extremum.
+function crest(a, b, c) {
+  const size = Math.abs(b);
+  if (size <= Math.abs(a) || size < Math.abs(c) || b * a < 0 || b * c < 0) return size;
+  return size + 0.125 * (a - c) ** 2 / Math.max(1e-24, Math.abs(2 * b - a - c));
 }
 
-/**
- * Compute per-sample 4x interpolated peak envelope for the brickwall limiter.
- */
-function computeTruePeakEnvelope(audio) {
+/** The meter and the limiter use exactly the same 4x polyphase detector.
+ * For limiting, retain the maximum per 0.5 ms, not four full-rate arrays.
+ * For metering alone, the FIR norm bounds the peak of an entire quiet
+ * block, so most samples need no interpolation. */
+function scanPeaks(audio, sr = 0, from = 0, until = audio.length) {
   const n = audio.length;
-  const env = new Float32Array(n);
-  if (n === 0) return env;
-
-  const { phases } = TP_FILTER;
-  const h1 = phases[1];
-  const h2 = phases[2];
-  const h3 = phases[3];
-  const centerOff = TP_HALF - 1;
-
-  for (let i = 0; i < n; i++) {
-    let pk = Math.abs(audio[i]);
-    const base = i - centerOff;
-    if (base >= 0 && base + TP_TAPS_PER_PHASE <= n) {
-      let a1 = 0.0;
-      let a2 = 0.0;
-      let a3 = 0.0;
-      for (let k = 0; k < TP_TAPS_PER_PHASE; k++) {
-        const s = audio[base + k];
-        a1 += h1[k] * s;
-        a2 += h2[k] * s;
-        a3 += h3[k] * s;
+  const hop = sr ? Math.max(1, Math.round(0.0005 * sr)) : 64;
+  const peaks = sr ? new Float32Array(Math.ceil(n / hop)) : null;
+  const { phases, l1Norms } = TP_FILTER;
+  const h1 = phases[1], h2 = phases[2], h3 = phases[3];
+  const bound = 1.25 * Math.max(...l1Norms);
+  let peak = 0;
+  if (!peaks) for (let i = from; i < until; i++) peak = Math.max(peak, Math.abs(audio[i]));
+  let previous = 0;
+  for (let start = from, index = 0; start < until; start += hop, index++) {
+    const end = Math.min(start + hop, until);
+    if (!peaks) {
+      let high = 0;
+      const through = Math.min(n, end + TP_HALF);
+      for (let j = Math.max(0, start - TP_HALF); j < through; j++) high = Math.max(high, Math.abs(audio[j]));
+      if (high * bound <= peak) {
+        previous = 0;
+        continue;
       }
-      const p1 = Math.abs(a1);
-      const p2 = Math.abs(a2);
-      const p3 = Math.abs(a3);
-      if (p1 > pk) pk = p1;
-      if (p2 > pk) pk = p2;
-      if (p3 > pk) pk = p3;
-    } else {
-      let a1 = 0.0;
-      let a2 = 0.0;
-      let a3 = 0.0;
-      for (let k = 0; k < TP_TAPS_PER_PHASE; k++) {
-        const idx = base + k;
-        if (idx >= 0 && idx < n) {
-          const s = audio[idx];
-          a1 += h1[k] * s;
-          a2 += h2[k] * s;
-          a3 += h3[k] * s;
-        }
-      }
-      const p1 = Math.abs(a1);
-      const p2 = Math.abs(a2);
-      const p3 = Math.abs(a3);
-      if (p1 > pk) pk = p1;
-      if (p2 > pk) pk = p2;
-      if (p3 > pk) pk = p3;
     }
-    env[i] = pk;
+    let top = 0;
+    for (let i = start; i < end; i++) {
+      const base = i - TP_HALF + 1;
+      const lo = Math.max(0, -base);
+      const hi = Math.min(TP_TAPS_PER_PHASE, n - base);
+      let a = 0, b = 0, c = 0;
+      for (let j = lo; j < hi; j++) {
+        const sample = audio[base + j];
+        a += h1[j] * sample;
+        b += h2[j] * sample;
+        c += h3[j] * sample;
+      }
+      const x = audio[i], y = i + 1 < n ? audio[i + 1] : 0;
+      top = Math.max(top, previous ? crest(previous, x, a) : Math.abs(x),
+        crest(x, a, b), crest(a, b, c), crest(b, c, y));
+      previous = c;
+    }
+    if (peaks) peaks[index] = top;
+    peak = Math.max(peak, top);
   }
-  return env;
+  return { peak, peaks, hop };
+}
+
+function measureTruePeakLin(audio) {
+  return scanPeaks(audio).peak;
 }
 
 // ---------------------------------------------------------------------------
@@ -244,30 +179,19 @@ export function measureLoudness(audio, sr, withTruePeak = true) {
 
   // Measure 4x true peak at the signal's actual sample rate
   const tpLin = withTruePeak ? measureTruePeakLin(audio) : 0.0;
+  const subLen = Math.max(1, Math.round(sr / 10));
+  // Sum squares per 100 ms sub-block to avoid floating-point cancellation.
+  const subSumSq = filteredEnergy(kWeighting(sr), audio, subLen, audio.length < 4 * subLen);
+  return summarizeLoudness(audio.length, subLen, subSumSq, tpLin, withTruePeak);
+}
+
+function summarizeLoudness(length, subLen, subSumSq, tpLin, withTruePeak = true) {
   const truePeakDb = tpLin > 0 && Number.isFinite(tpLin) ? 20.0 * Math.log10(tpLin) : -Infinity;
-
-  // Always apply exact 48 kHz K-weighting coefficients
-  const x48 = sr === 48000 ? audio : resampleAudio(audio, sr, 48000);
-  const weighted = sosfilt(BS1770_48K_SOS, x48);
-
-  const subLen = 4800; // 100 ms @ 48 kHz
   const blockSubs = 4; // 400 ms gating block
   const stSubs = 30;   // 3.0 s short-term LRA block
-  const nSubs = Math.floor(weighted.length / subLen);
-
-  // Sum squares per 100 ms sub-block to avoid floating-point cancellation
-  let blockMs = [];
+  const nSubs = Math.floor(length / subLen);
+  const blockMs = [];
   if (nSubs >= blockSubs) {
-    const subSumSq = new Float64Array(nSubs);
-    for (let s = 0; s < nSubs; s++) {
-      let acc = 0.0;
-      const start = s * subLen;
-      for (let i = start; i < start + subLen; i++) {
-        const v = weighted[i];
-        acc += v * v;
-      }
-      subSumSq[s] = acc;
-    }
 
     const blockLen = blockSubs * subLen;
     for (let s = 0; s <= nSubs - blockSubs; s++) {
@@ -357,17 +281,12 @@ export function measureLoudness(audio, sr, withTruePeak = true) {
       }
     }
 
-    const finite = Number.isFinite(lufs) && Number.isFinite(truePeakDb);
+    const finite = Number.isFinite(lufs) && (!withTruePeak || Number.isFinite(truePeakDb));
     return { lufs, lufsDualMono, truePeakDb, lra, threshold: relThresh, finite };
   }
 
   // Fallback for very short (<400 ms) signals: single block mean-square
-  let acc = 0.0;
-  for (let i = 0; i < weighted.length; i++) {
-    const v = weighted[i];
-    acc += v * v;
-  }
-  const z = acc / Math.max(1, weighted.length);
+  const z = subSumSq.reduce((sum, e) => sum + e, 0) / length;
   const lufs = z > 0 ? -0.691 + 10.0 * Math.log10(z) : -Infinity;
   if (!Number.isFinite(lufs) || lufs <= -70.0) {
     return {
@@ -385,7 +304,7 @@ export function measureLoudness(audio, sr, withTruePeak = true) {
     truePeakDb,
     lra: 0,
     threshold: lufs - 10.0,
-    finite: Number.isFinite(truePeakDb),
+    finite: !withTruePeak || Number.isFinite(truePeakDb),
   };
 }
 
@@ -393,124 +312,113 @@ export function measureLoudness(audio, sr, withTruePeak = true) {
 // Compressor
 // ---------------------------------------------------------------------------
 
-function compressBand(band, sr, thresholdLin, ratio, attackMs, releaseMs, kneeDb) {
-  const n = band.length;
-  if (n === 0 || ratio <= 1.001) return new Float32Array(band);
-
-  const thLin = Math.max(1e-6, Math.min(1.0, thresholdLin));
-  const thDb = 20.0 * Math.log10(thLin);
-  const halfKnee = kneeDb * 0.5;
-  const kneeLowLin = dbToLin(thDb - halfKnee);
-  const slope = 1.0 / ratio - 1.0;
-
-  const aAtt = Math.exp(-1.0 / Math.max(1.0, attackMs * 0.001 * sr));
-  const aRel = Math.exp(-1.0 / Math.max(1.0, releaseMs * 0.001 * sr));
-  const oneMinusAtt = 1.0 - aAtt;
-  const oneMinusRel = 1.0 - aRel;
-
-  const out = new Float32Array(n);
-  let env = 0.0;
-
-  for (let i = 0; i < n; i++) {
-    const x = band[i];
-    const ax = Math.abs(x);
-    if (ax > env) {
-      env = aAtt * env + oneMinusAtt * ax;
-    } else {
-      env = aRel * env + oneMinusRel * ax;
-    }
-
-    if (env <= kneeLowLin) {
-      out[i] = x;
-      continue;
-    }
-
-    const envDb = 20.0 * Math.log10(env + 1e-12);
-    const diff = envDb - thDb;
-    let gainDb;
-    if (2.0 * diff <= -kneeDb) {
-      gainDb = 0.0;
-    } else if (2.0 * diff < kneeDb) {
-      const t = diff + halfKnee;
-      gainDb = (slope * t * t) / (2.0 * kneeDb);
-    } else {
-      gainDb = slope * diff;
-    }
-    out[i] = x * Math.pow(10.0, gainDb / 20.0);
-  }
-  return out;
-}
-
 /**
- * One compressor over the whole voice. Split into lows, mids and highs it changed the tone
- * of clean speech and evened the level out less. `level` moves the threshold, which is set
- * for a programme at COMP_REFERENCE_LUFS, along with the loudness that actually came in.
+ * Linked full-band dynamics, with the detector referenced to program loudness.
+ * A short and a syllabic K-weighted RMS window let an initial consonant
+ * through without letting sustained peaks dominate the rest of the sentence.
  */
 export function compress(audio, sr, cfg, level = 1.0) {
   const c = normalizeConfig(cfg);
-  return compressBand(audio || new Float32Array(0), sr, compThreshold(c) * level, compRatio(c), 10, 200, 4.0);
+  const ratio = compRatio(c);
+  if (!audio?.length || ratio <= 1.001) return new Float32Array(audio || 0);
+  const threshold = Math.max(1e-8, compThreshold(c) * level);
+  const hop = Math.max(1, Math.round(0.0025 * sr));
+  const energy = filteredEnergy(kWeighting(sr), audio, hop, true);
+  const n = energy.length;
+  for (let i = 1; i < n; i++) energy[i] += energy[i - 1];
+  function rmsAround(i, radius) {
+    const start = Math.max(0, i - radius);
+    const end = Math.min(n, i + radius + 1);
+    const samples = Math.min(audio.length, end * hop) - start * hop;
+    return Math.sqrt((energy[end - 1] - (start ? energy[start - 1] : 0)) / samples);
+  }
+  const knee = 6;
+  const slope = 1 / ratio - 1;
+  const reduction = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const j = Math.min(n - 1, i + 4); // 10 ms preview, with no delay in the audio path
+    const v = Math.max(0.65 * rmsAround(j, 1), rmsAround(j, 4));
+    const diff = linToDb(v / threshold);
+    if (diff <= -knee / 2) continue;
+    reduction[i] = slope * (diff < knee / 2 ? (diff + knee / 2) ** 2 / (2 * knee) : diff);
+  }
+  const gains = smoothGain(reduction, 0.009 * sr / hop, 0.125 * sr / hop);
+  for (let i = 0; i < n; i++) gains[i] = dbToLin(gains[i]);
+  const out = gainToSamples(gains, hop, audio.length);
+  for (let i = 0; i < out.length; i++) out[i] *= audio[i];
+  return out;
 }
 
 // ---------------------------------------------------------------------------
 // Harmonic Air Exciter
 // ---------------------------------------------------------------------------
 
-/**
- * How much air the voice has: the level from 6 to 12 kHz against the level from 1 to 4 kHz, in dB.
- */
-function airDb(audio, sr) {
-  const energy = (lo, hi) => {
-    const band = sosfilt(butterworthSos(2, [lo, Math.min(hi, sr * 0.46)], 'bandpass', sr), audio);
-    let e = 0.0;
-    for (let i = 0; i < band.length; i++) e += band[i] * band[i];
-    return e;
-  };
-  return 10.0 * Math.log10((energy(6000, 12000) + 1e-20) / (energy(1000, 4000) + 1e-20));
+/** Measure brightness across the programme and on individual consonants.
+ * A voice can be dark on average but already have very forward S sounds. */
+function airProfile(audio, sr) {
+  const hop = Math.round(sr / 100);
+  const energy = (lo, hi) => filteredEnergy(
+    butterworthSos(2, [lo, Math.min(hi, sr * 0.46)], 'bandpass', sr), audio, hop, true);
+  const voice = energy(1000, 4000), air = energy(6000, 12000);
+  const ratio = (high, mid) => 10 * Math.log10((high + 1e-20) / (mid + 1e-20));
+  const unit = x => Math.max(0, Math.min(1, x));
+  const db = ratio(air.reduce((s, v) => s + v, 0), voice.reduce((s, v) => s + v, 0));
+  const missing = unit((EXC_AIR_ENOUGH_DB - db) / (EXC_AIR_ENOUGH_DB - EXC_AIR_DULL_DB));
+  // There is nothing to lift beyond the bandwidth of a telephone recording.
+  const amount = missing * unit((db + 44) / 12);
+  if (!amount) return null;
+  const local = Float32Array.from(air, (v, i) => unit((-5 - ratio(v, voice[i])) / 11));
+  // A 10 ms lookahead avoids adding back what the de-esser just removed.
+  for (let i = 0; i + 1 < local.length; i++) local[i] = Math.min(local[i], local[i + 1]);
+  return { hop, amount, envelope: smoothGain(local, 0.35, 7) };
 }
 
-/**
- * Harmonic presence ("air") exciter:
- * 4 kHz HPF -> soft odd + subtle 2nd harmonic generator -> 4–16 kHz BPF -> wet blend.
- * Calibrated so amount=0.8, drive=4.0 lifts >6 kHz presence by ~+2 to +3 dB on a dull voice.
- * A voice that has its air gets none added: on clean speech the harmonics only cost quality.
- * `level` is the programme's loudness against COMP_REFERENCE_LUFS, so that a quiet programme
- * is driven like a loud one.
- */
+// Half-band interpolation and matched decimation around the nonlinearity.
+// The even input phase is exact, so only the odd phase needs convolution.
+// The two midpoint offsets cancel. No time shift against the dry signal.
+function excite2x(hp, drive, level) {
+  const weights = TP_FILTER.phases[2];
+  const n = hp.length;
+  const odd = new Float32Array(n);
+  const shape = (v) => {
+    const x = v / level;
+    return level * (Math.tanh(drive * x) + 0.25 * x * x / (Math.abs(x) + 0.08));
+  };
+  for (let i = 0; i < n; i++) {
+    const from = i - TP_HALF + 1;
+    let v = 0;
+    const end = Math.min(weights.length, n - from);
+    for (let j = Math.max(0, -from); j < end; j++) v += weights[j] * hp[from + j];
+    odd[i] = shape(v);
+  }
+  for (let i = 0; i < n; i++) {
+    const from = i - TP_HALF;
+    let v = 0;
+    const end = Math.min(weights.length, n - from);
+    for (let j = Math.max(0, -from); j < end; j++) v += weights[j] * odd[from + j];
+    hp[i] = 0.5 * (shape(hp[i]) + v);
+  }
+  return hp;
+}
+
 export function applyExciter(audio, sr, cfg, level = 1.0) {
   const c = normalizeConfig(cfg);
-  const drive = (Number.isFinite(c.exciterDrive) ? Math.max(0.1, Math.min(10.0, c.exciterDrive)) : 4.0) / level;
-
-  if (!audio || audio.length === 0 || effExciterAmount(c) <= 0 || sr < 16000) {
-    return new Float32Array(audio || 0);
-  }
-  const missing = (EXC_AIR_ENOUGH_DB - airDb(audio, sr)) / (EXC_AIR_ENOUGH_DB - EXC_AIR_DULL_DB);
-  const amount = effExciterAmount(c) * Math.max(0.0, Math.min(1.0, missing));
-  if (amount <= 0) return new Float32Array(audio);
-
-  // Zero-phase filters prevent ~180° phase cancellation against the dry band near 4–6 kHz.
-  const hpSos = butterworthSos(2, 4000, 'highpass', sr);
-  const hp = sosfiltfilt(hpSos, audio);
-
-  const n = audio.length;
-  const harm = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    const x = hp[i];
-    // Odd harmonic soft saturation (tanh(drive*x)) + subtle 2nd harmonic (x^2 soft-normalized).
-    // The subsequent BPF strips any DC introduced by the even term.
-    const odd = Math.tanh(drive * x);
-    const even = 0.25 * (x * x) / (Math.abs(x) + 0.08 * level);
-    harm[i] = odd + even;
-  }
-
-  const hiEdge = Math.min(16000, sr * 0.46);
-  const bpSos = butterworthSos(2, [4000, hiEdge], 'bandpass', sr);
-  const wet = sosfiltfilt(bpSos, harm);
-
-  // Calibrated so amount=0.8, drive=4.0 adds ~+2.0..+3.0 dB air across 5–12 kHz without harshness.
-  const wetGain = 0.14 * amount * level;
-  const out = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    out[i] = audio[i] + wetGain * wet[i];
+  if (!audio?.length || effExciterAmount(c) <= 0 || sr < 16000) return audio || new Float32Array(0);
+  const profile = airProfile(audio, sr);
+  if (!profile) return audio;
+  const hp = butterworthSos(2, 4000, 'highpass', sr);
+  const bp = butterworthSos(2, [4000, Math.min(16000, sr * 0.46)], 'bandpass', sr);
+  const wetGain = 0.14 * effExciterAmount(c) * profile.amount;
+  const out = processChunked(audio, sr, (chunk) => {
+    const treble = sosfiltfilt(hp, chunk, 96);
+    return sosfiltfilt(bp, excite2x(treble, c.exciterDrive, Math.max(level, 1e-8)), 96);
+  }, { chunkS: 15, overlapS: 0.05 });
+  const { envelope, hop } = profile;
+  for (let i = 0; i < out.length; i++) {
+    const pos = Math.min(envelope.length - 1, Math.max(0, i / hop - 0.5));
+    const k = Math.floor(pos);
+    const gain = envelope[k] + (pos - k) * ((envelope[k + 1] ?? envelope[k]) - envelope[k]);
+    out[i] = audio[i] + gain * wetGain * out[i];
   }
   return out;
 }
@@ -519,86 +427,40 @@ export function applyExciter(audio, sr, cfg, level = 1.0) {
 // 5 ms Lookahead Brickwall True-Peak Limiter
 // ---------------------------------------------------------------------------
 
-/**
- * 5 ms lookahead brickwall true-peak limiter with 4x oversampled peak envelope,
- * smooth 5 ms attack ramp (guaranteed zero overshoot via sliding-min + boxcar),
- * and 50 ms exponential release.
- */
-export function applyTruePeakLimiter(audio, sr, ceilingDb, pk = computeTruePeakEnvelope(audio)) {
-  const n = audio ? audio.length : 0;
-  if (n === 0) return new Float32Array(0);
-  if (!Number.isFinite(ceilingDb)) return new Float32Array(audio);
-
+/** Raised cosine lookahead in dB. Both ends of every half-millisecond
+ * interval meet its ceiling. Release quickly after an isolated click,
+ * more gently when the limiter has been working for several syllables. */
+export function applyTruePeakLimiter(audio, sr, ceilingDb, detector) {
+  if (!audio?.length) return new Float32Array(0);
+  if (!Number.isFinite(ceilingDb)) return audio.slice();
   const ceil = dbToLin(ceilingDb);
-  // Compute 4x oversampled peak envelope; reserve tiny 0.05 dB guard so gain modulation
-  // transitions never allow inter-sample ripple to poke above ceilingDb.
-  const targetCeil = ceil * dbToLin(-0.05);
+  const target = ceil * dbToLin(-0.05);
+  const { peak, peaks, hop } = detector || scanPeaks(audio, sr);
+  if (peak <= target) return audio.slice();
 
-  let needsLimit = false;
-  for (let i = 0; i < n; i++) {
-    if (pk[i] > targetCeil) {
-      needsLimit = true;
-      break;
-    }
-  }
-  if (!needsLimit) {
-    return new Float32Array(audio);
-  }
-
-  const rawG = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    rawG[i] = pk[i] > targetCeil ? targetCeil / pk[i] : 1.0;
-  }
-
-  const lookahead = Math.max(1, Math.round(0.005 * sr)); // 5 ms attack / lookahead
-  const winLen = lookahead + 1;
-
-  // Step 1: Sliding-window minimum over [i, min(n-1, i+lookahead)] using monotonic deque
-  const minG = new Float32Array(n);
-  const deque = new Int32Array(n);
-  let head = 0;
-  let tail = 0;
-  let right = -1;
-
-  for (let i = 0; i < n; i++) {
-    const targetRight = Math.min(n - 1, i + lookahead);
-    while (right < targetRight) {
-      right++;
-      const val = rawG[right];
-      while (tail > head && rawG[deque[tail - 1]] >= val) {
-        tail--;
-      }
-      deque[tail++] = right;
-    }
-    while (head < tail && deque[head] < i) {
-      head++;
-    }
-    minG[i] = rawG[deque[head]];
-  }
-
-  // Step 2: Boxcar average over [max(0, i-lookahead), i].
-  // Because every j in [i-L, i] has i in [j, j+L], minG[j] <= rawG[i] for all j,
-  // guaranteeing avgG[i] <= rawG[i] with a smooth linear attack ramp!
-  const aRel = Math.exp(-1.0 / Math.max(1.0, 0.050 * sr)); // 50 ms release
-  const oneMinusRel = 1.0 - aRel;
-
+  const n = audio.length;
+  const attack = Math.max(1, Math.round(0.005 * sr / hop));
+  const curve = Float64Array.from({ length: attack }, (_, i) => 0.5 + 0.5 * Math.cos(Math.PI * i / attack));
+  const need = peaks.map(p => p > target ? 20 * Math.log10(p / target) : 0);
   const out = new Float32Array(n);
-  let sum = 0.0;
-  let prevG = 1.0;
-
-  for (let i = 0; i < n; i++) {
-    sum += minG[i];
-    if (i >= winLen) {
-      sum -= minG[i - winLen];
+  const memory = Math.exp(-hop / (0.08 * sr));
+  let held = 0, history = 0, startGain = 1;
+  for (let b = 0; b < peaks.length; b++) {
+    history = history * memory + (1 - memory) * Math.min(1, need[b] / 3);
+    const release = 0.038 + 0.095 * history;
+    const required = need[b];
+    // Boundary b+1 belongs to this interval and the next.
+    let next = Math.max(required, held * Math.exp(-hop / (release * sr)));
+    for (let i = 0; i < attack && b + i + 1 < peaks.length; i++) {
+      next = Math.max(next, need[b + i + 1] * curve[i]);
     }
-    const denom = i < winLen ? i + 1 : winLen;
-    let avgG = sum / denom;
-    if (avgG > rawG[i]) avgG = rawG[i];
-
-    // Follow reductions immediately (already ramped over 5 ms), release smoothly (50 ms)
-    const g = avgG < prevG ? avgG : aRel * prevG + oneMinusRel * avgG;
-    prevG = g;
-    out[i] = audio[i] * g;
+    if (b === 0) startGain = dbToLin(-Math.max(required, next));
+    const endGain = dbToLin(-next);
+    const from = b * hop;
+    const len = Math.min(n - from, hop);
+    for (let i = 0; i < len; i++) out[from + i] = audio[from + i] * (startGain + (endGain - startGain) * i / len);
+    held = next;
+    startGain = endGain;
   }
 
   // Final safety check on true peak in case rapid gain curvature added >0.05 dB ISP
@@ -630,20 +492,8 @@ function applyHeadroom(audio, logs) {
   return audio;
 }
 
-function measureBookend(audio, sr) {
-  if (audio.length > 0 && audio.length < MEASURE_MIN_S * sr) {
-    const reps = Math.ceil((MEASURE_MIN_S * sr) / audio.length);
-    const tiled = new Float32Array(audio.length * reps);
-    for (let r = 0; r < reps; r++) {
-      tiled.set(audio, r * audio.length);
-    }
-    return measureLoudness(tiled, sr);
-  }
-  return measureLoudness(audio, sr);
-}
-
 function prepareBookend(audio, sr, cfg, name, targetLufs, logs) {
-  const m = measureBookend(audio, sr);
+  const m = measureLoudness(audio, sr);
   if (!m.finite) {
     logs.push(`${name}: silent/near-silent — kept as-is`);
     return audio;
@@ -671,23 +521,37 @@ function assembleBookends(program, sr, cfg, intro, outro, logs) {
     }
   }
 
-  const xfFor = (b) => Math.min(Math.floor(BOOKEND_XF_S * sr), Math.max(2, Math.floor(b.length / 2)));
+  // Use the available room tone for the fade. When speech reaches the
+  // recording edge a long equal-power crossfade would bury a syllable.
+  const xfFor = (b, atEnd) => {
+    const limit = Math.min(Math.floor(BOOKEND_XF_S * sr), b.length >> 1, program.length >> 1);
+    if (limit < 2) return 0;
+    const hop = Math.round(0.002 * sr);
+    const quiet = dbToLin(targetLufs - DUAL_MONO_DB - 23);
+    for (let i = 0; i + hop <= limit; i += hop) {
+      const start = atEnd ? program.length - i - hop : i;
+      let sum = 0;
+      for (let j = 0; j < hop; j++) sum += program[start + j] ** 2;
+      if (sum > hop * quiet ** 2) return Math.min(limit, Math.max(hop * 2, i));
+    }
+    return limit;
+  };
   let out = program;
   let xfIn = 0;
   let xfOut = 0;
 
   if (intro && intro.length > 0) {
     const prep = prepareBookend(intro, sr, cfg, 'intro', targetLufs, logs);
-    xfIn = xfFor(prep);
+    xfIn = xfFor(prep, false);
     out = crossfadeConcat([prep, out], xfIn);
   }
   if (outro && outro.length > 0) {
     const prep = prepareBookend(outro, sr, cfg, 'outro', targetLufs, logs);
-    xfOut = xfFor(prep);
+    xfOut = xfFor(prep, true);
     out = crossfadeConcat([out, prep], xfOut);
   }
   logs.push(`bookends: intro=${!!(intro && intro.length)} outro=${!!(outro && outro.length)} xfade=${Math.round((1000 * xfIn) / sr)}/${Math.round((1000 * xfOut) / sr)}ms`);
-  return { audio: out, joined: true, introS: xfIn ? intro.length / sr - xfIn / sr : 0 };
+  return { audio: out, joined: true, introS: ((intro?.length || 0) - xfIn) / sr };
 }
 
 /**
@@ -749,13 +613,13 @@ export function masterTrack(track, cfg, { intro = null, outro = null, onProgress
     onProgress?.(0.35);
     const before = audio;
     audio = applyExciter(audio, sr, c, level);
-    logs.push(audio.some((v, i) => v !== before[i]) ? `exciter up to ${effExciterAmount(c).toFixed(2)} drive=${c.exciterDrive.toFixed(1)}` : 'exciter idle: the voice has its air');
+    logs.push(audio !== before ? `exciter up to ${effExciterAmount(c).toFixed(2)} drive=${c.exciterDrive.toFixed(1)}` : 'exciter idle: no additional brightness needed');
     checkAbort?.();
   }
 
   // Step 3: Pass 1 BS.1770-4 loudness measurement
   onProgress?.(0.5);
-  const measured = measureLoudness(audio, sr);
+  const measured = measureLoudness(audio, sr, false);
   checkAbort?.();
 
   if (!measured.finite) {
@@ -781,7 +645,7 @@ export function masterTrack(track, cfg, { intro = null, outro = null, onProgress
   let gainDb = c.lufs - measured.lufsDualMono;
   let mastered = null;
   let offBy = Infinity;
-  const peaks = computeTruePeakEnvelope(audio);
+  const peaks = scanPeaks(audio, sr);
   for (let pass = 0, tryDb = gainDb; pass < LOUDNESS_PASSES; pass++) {
     // Limiting a louder copy is limiting this one under a lower ceiling: the peaks are found once.
     const tryLin = dbToLin(tryDb);
@@ -820,7 +684,7 @@ export function masterTrack(track, cfg, { intro = null, outro = null, onProgress
       joined,
       introS,
       inputLufsDualMono: measured.lufsDualMono,
-      inputTruePeakDb: measured.truePeakDb,
+      inputTruePeakDb: linToDb(peaks.peak),
       gainDb,
       ceilingDb,
     },
@@ -835,10 +699,74 @@ export function masterTrack(track, cfg, { intro = null, outro = null, onProgress
  * Verify loudness, true peak, and LRA of the final rendered audio buffer.
  */
 export function verifyDelivery(audio, sr, cfg) {
-  const c = normalizeConfig(cfg);
   const durationS = audio && sr > 0 ? audio.length / sr : 0.0;
-  const m = measureLoudness(audio, sr);
+  return deliveryReport(measureLoudness(audio, sr), durationS, cfg);
+}
 
+/** Recheck after the delivery-rate filter and bookend fades. Do not feed
+ * the output through the compressor twice or boost a missing passband. */
+export function finalizeDelivery(audio, sr, cfg) {
+  let qc = verifyDelivery(audio, sr, cfg);
+  if (!cfg.master) {
+    const safe = applyHeadroom(audio, []);
+    return { audio: safe, qc: safe === audio ? qc : verifyDelivery(safe, sr, cfg) };
+  }
+  const ceiling = cfg.truePeakDb - cfg.tpLimiterMarginDb;
+  const delta = qc.finite ? cfg.lufs - qc.lufsDualMono : 0;
+  // Large differences indicate a peak-constrained or bandwidth-limited
+  // program. Avoid driving the limiter harder for an unreachable target.
+  const gain = Math.abs(delta) > 0.1 && Math.abs(delta) <= 1.5
+    ? Math.min(delta, Math.max(0, ceiling - qc.truePeakDb - 0.05)) : 0;
+  if (qc.truePeakDb > ceiling) {
+    audio = applyTruePeakLimiter(audio, sr, ceiling);
+    qc = verifyDelivery(audio, sr, cfg);
+  } else if (Math.abs(gain) > 0.05) {
+    const scale = dbToLin(gain);
+    audio = audio.map(v => v * scale);
+    qc = verifyDelivery(audio, sr, cfg);
+  }
+  return { audio, qc };
+}
+
+/**
+ * Meter decoded audio without allocating another episode-sized array. Preserve
+ * the filter state and enough samples on both sides of each 2 s tile for
+ * seamless true-peak interpolation. Incoming chunk sizes can be arbitrary.
+ */
+export function verifyChunks(chunks, sr, cfg, expectedSamples) {
+  const sos = kWeighting(sr);
+  const state = new Float64Array(2 * sos.length);
+  const hop = Math.round(sr / 10);
+  const tile = hop * 20;
+  const guard = TP_HALF + 1;
+  const buf = new Float32Array(tile + 2 * guard);
+  const sums = [];
+  let length = 0, used = 0, peak = 0;
+  function flush(n) {
+    // Include the preceding sub-sample when refining the first peak.
+    peak = Math.max(peak, scanPeaks(buf.subarray(0, guard + used), 0,
+      guard - (length > 0 ? 1 : 0), guard + n).peak);
+    sums.push(...filteredEnergy(sos, buf.subarray(guard, guard + n), hop, true, state));
+    length += n;
+    buf.copyWithin(0, n, guard + used);
+    used -= n;
+  }
+  for (const chunk of chunks) {
+    for (let i = 0; i < chunk.length;) {
+      const count = Math.min(chunk.length - i, tile + guard - used);
+      buf.set(chunk.subarray(i, i + count), guard + used);
+      i += count;
+      used += count;
+      if (used === tile + guard) flush(tile);
+    }
+  }
+  if (used) flush(used);
+  if (length !== expectedSamples) throw new Error('The saved audio length changed. Try a WAV download.');
+  return deliveryReport(summarizeLoudness(length, hop, sums, peak), length / sr, cfg);
+}
+
+function deliveryReport(m, durationS, cfg) {
+  const c = normalizeConfig(cfg);
   if (!m.finite) {
     return {
       lufs: -Infinity,
@@ -1298,9 +1226,10 @@ function bestRiceParam(resU, start, count) {
  * Includes exact STREAMINFO MD5 digest, fixed predictors 0–4 with Rice coding
  * (plus constant/verbatim fallbacks), CRC-8 frame headers and CRC-16 footers.
  */
-export function encodeFlac16(audio, sr) {
+export function encodeFlac16(audio, sr, inspectPcm) {
   const nSamples = audio.length;
   const pcm = quantizePcm16TpdfHp(audio);
+  inspectPcm?.(pcm);
 
   // Exact little-endian signed 16-bit PCM byte representation for FLAC MD5 signature
   const pcmBytes = new Uint8Array(nSamples * 2);
@@ -1496,7 +1425,7 @@ export function effectiveMp3SampleRate(sr, bitrateKbps = 320) {
 /**
  * Encode mono Float32 audio to CBR MP3 (e.g. 320 or 160 kbps) using vendored LAME WASM.
  */
-export async function encodeMp3(audio, sr, bitrateKbps = 320) {
+export async function encodeMp3(audio, sr, bitrateKbps = 320, gain = 1) {
   const br = Math.round(Number(bitrateKbps) || 320);
   const input = audio instanceof Float32Array ? audio : Float32Array.from(audio || []);
   const srcSr = Math.round(Number(sr) || 44100);
@@ -1505,5 +1434,5 @@ export async function encodeMp3(audio, sr, bitrateKbps = 320) {
   // LAME turns lower bitrates down, to 0.95 up to 160 kbps and 0.97 at 192, which would leave
   // the file under the loudness that was measured. The limiter has left room for the encoder.
   const lameScale = br <= 160 ? 0.95 : br <= 192 ? 0.97 : 1.0;
-  return encodeMp3Mono(lameScale === 1.0 ? workAudio : workAudio.map((v) => v / lameScale), targetSr, br);
+  return encodeMp3Mono(workAudio, targetSr, br, gain / lameScale);
 }

@@ -190,10 +190,22 @@ async function checkWayOn(page, selectors) {
   await page.evaluate(() => window.scrollTo(0, 0));
 }
 
+async function checkDownloadActions(page) {
+  await checkWayOn(page, ['#wizard-back', '#download-audio', '#coffee']);
+  const support = page.locator('#download-audio + #coffee');
+  const a = await page.locator('#download-audio').boundingBox();
+  const b = await support.boundingBox();
+  check(b.x > a.x && Math.abs(a.y - b.y) < 3 && b.height >= 44 && b.width >= 44, 'coffee is beside Download and easy to tap');
+  check(await support.getAttribute('target') === '_blank' && await support.getAttribute('href') === 'https://buymeacoffee.com/protocodus', 'support opens separately without losing audio');
+  check(await page.locator('.private .coffee-btn').count() === 0, 'only one yellow coffee button');
+}
+
 async function checkLayout(page, name) {
   const report = await collectLayoutReport(page);
   check(report.overflow <= 1, `horizontal overflow ${report.overflow}px: ${report.overflowEls.join(', ')}`);
   for (const p of report.imageProblems) check(false, p);
+  // Sticky headings should be captured at the top even if the last interaction scrolled down.
+  await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: resolve(outputDir, `${name}.png`), fullPage: true });
 }
 
@@ -214,6 +226,17 @@ async function checkPlays(page, selector, label) {
 async function loadSample(page) {
   await page.locator('#load-sample').click();
   await page.waitForFunction(() => document.querySelectorAll('#track-list .strip').length === 2);
+}
+
+async function checkOpeningActions(page, selectors = ['#browse-tracks', '#load-sample']) {
+  for (const selector of selectors) {
+    const reachable = await page.locator(selector).evaluate(el => {
+      const box = el.getBoundingClientRect();
+      const at = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+      return box.bottom <= innerHeight && el.contains(at);
+    });
+    check(reachable, `${selector} is off the first screen or covered`);
+  }
 }
 
 /** Writes the transcript of the sample. Loading 100 MB and writing 47 seconds takes about 10 s. */
@@ -256,14 +279,19 @@ try {
   check(await page.locator('.private').getByText('Nothing is uploaded').isVisible(), 'the bar at the bottom says that nothing is uploaded');
   check(await page.locator('.private a').getAttribute('target') === '_blank', 'the coffee link must not replace the page, which would lose the audio');
   await page.waitForFunction(inked, '#demo-before canvas, #demo-after canvas');
+  await checkOpeningActions(page);
   await checkLayout(page, 'desktop-1-opening');
   await checkFits(page);
   await checkPlays(page, '#demo-before .strip-play', 'Sample, before');
   await checkPlays(page, '#demo-after .strip-play', 'Sample, after');
+  check(await page.evaluate(() => window.dataLayer.filter(e => e.event === 'protocodus.podcare_demo')
+    .map(e => e.analytics.method).join() === 'before,after'), 'count listening to each demo once');
 
   current = 'recordings';
   check(await page.locator('#wizard-next').isHidden(), 'there is no next step before a recording is added');
   await loadSample(page);
+  check(await page.locator('#load-sample').isHidden(), 'a sample cannot replace a session in progress');
+  check(await page.locator('#quick-preset').inputValue() === 'podcare-standard', 'Balanced is selected by default');
   check(await page.evaluate(inked, '#track-list canvas'), 'every recording has a print');
   await checkPlays(page, '#track-list li:first-child .strip-play', 'Host microphone');
   await checkPlays(page, '#track-list li:last-child .strip-play', 'Guest microphone');
@@ -400,14 +428,40 @@ try {
   const denoise = report.stageLogs.find(entry => entry.stageId === 'denoise');
   check(Object.values(denoise.metrics).every(m => m.engine === 'neural' && !m.fallback), `the neural network did not run: ${JSON.stringify(denoise)}`);
   await checkLayout(page, 'desktop-4-result');
-  await checkWayOn(page, ['#wizard-back', '#download-audio']);
+  await checkDownloadActions(page);
+  const supports = await page.locator('#coffee').evaluate(link => {
+    link.addEventListener('click', event => event.preventDefault(), { once: true });
+    link.click();
+    return window.dataLayer.filter(e => e.event === 'protocodus.outbound_click' && e.analytics.cta_id === 'download_buy_me_a_coffee').length;
+  });
+  check(supports === 1, 'download support click has a distinct GTM placement and fires once');
   await checkFits(page);
+  const spectrum = await page.locator('#result-final canvas').evaluate(c => c.toDataURL());
+  await page.locator('#toggle-waveform').click();
+  check(await page.locator('#result-final canvas').evaluate(c => c.toDataURL()) !== spectrum, 'optional waveform is available');
+  await page.locator('#toggle-waveform').click();
+  check(await page.locator('#result-final canvas').evaluate(c => c.toDataURL()) === spectrum, 'restores the original spectrogram');
 
   current = 'transcript';
   await page.locator('#transcript-write').click();
   await page.locator('#transcript-cancel').click();
   check(await page.locator('#transcript-write').isVisible() && await page.locator('#transcript-text').isHidden(), 'a transcript can be cancelled');
   await writeTranscript(page);
+  const txt = await waitForDownloadBytes(page, () => page.locator('#transcript-txt').click());
+  check(txt.filename === 'Host-microphone-podcare.txt' && /^welcome back to the show/i.test(txt.bytes.toString().trim()), 'the transcript exports text without timestamps or UI');
+  const srt = await waitForDownloadBytes(page, () => page.locator('#transcript-srt').click());
+  const cues = srt.bytes.toString().trim().split('\n\n');
+  check(srt.filename === 'Host-microphone-podcare.srt' && cues.length > 4, 'the transcript exports subtitle cues');
+  const stamp = text => text.split(/[:,]/).map(Number).reduce((t, v, i) => t * (i === 3 ? 1000 : 60) + v, 0);
+  let end = 0;
+  for (const [i, cue] of cues.entries()) {
+    const [n, timing, ...lines] = cue.split('\n');
+    const [a, b] = timing.split(' --> ').map(stamp);
+    check(Number(n) === i + 1 && a >= end && b > a && b <= Math.round(1000 * report.outputDurationS), `subtitle timing error in ${cue}`);
+    check(lines.length > 0 && lines.length <= 2 && lines.every(line => line.length <= 42), `subtitle line break error in ${cue}`);
+    end = b;
+  }
+  check(cues.flatMap(cue => cue.split('\n').slice(2)).join(' ') === txt.bytes.toString().trim().replace(/\s+/g, ' '), 'all the words appear in the subtitles');
   const word = text => page.locator('#transcript-text [data-word]', { hasText: text }).first();
   await word(/^kitchen/).click();
   await page.waitForFunction(() => /^kitchen/.test(document.querySelector('#transcript-text .is-spoken')?.textContent));
@@ -443,13 +497,20 @@ try {
   current = 'download, with the internet switched off';
   await page.context().setOffline(true);
   const sizes = {};
-  for (const [format, ending] of [['mp3_320', '-320k.mp3'], ['mp3_160', '-160k.mp3'], ['wav16', '.wav'], ['flac16', '.flac']]) {
+  for (const [format, ending] of [['mp3_320', '-320k.mp3'], ['mp3_160', '-160k.mp3'], ['wav16', '.wav'], ['wav24', '.wav'], ['wav32', '.wav'], ['flac16', '.flac']]) {
     await page.locator('#export-format').selectOption(format);
     const { filename, bytes } = await waitForDownloadBytes(page, () => page.locator('#download-audio').click());
     check(filename === `Host-microphone-podcare${ending}`, `unexpected file name ${filename}`);
     const info = await decodeDownloadedBytesInPage(page, bytes, format);
     check(Math.abs(info.duration - report.outputDurationS) < 0.2, `${format} lasts ${info.duration} s`);
     sizes[format] = bytes.length;
+  }
+  const saved = JSON.parse((await waitForDownloadBytes(page, () => page.locator('#download-qc').click())).bytes);
+  for (const [format, bytes] of Object.entries(sizes)) {
+    const file = saved.downloads[format];
+    check(file.sizeBytes === bytes && file.qc.verified, `${format} was measured offline`);
+    check(Math.abs(file.qc.durationS - saved.outputDurationS) < 1 / file.sampleRate, `${format} reported the exact length`);
+    check(file.qc.truePeakDb <= file.qc.targetTruePeakDb, `${format} exceeded the peak target`);
   }
 
   current = 'analytics';
@@ -458,7 +519,17 @@ try {
     const event = sent.find(([event]) => event === name)?.[1];
     check(event?.action === 'sample' && event.product_id === 'podcare', `${name} is not counted: ${JSON.stringify(event)}`);
   }
-  check(sent.find(([name]) => name === 'podcare_cleanup')?.[1].result === 'complete', 'a finished cleanup counts as complete');
+  const events = (name) => sent.filter(([event]) => event === name).map(([, params]) => params);
+  check(events('podcare_start').length === 1, 'one start per episode');
+  check(events('podcare_cleanup_start').map(p => p.method).join() === 'guided,guided', 'cancel and retry count as two attempts');
+  for (const name of ['podcare_cleanup', 'podcare_transcript']) {
+    check(events(name).map(p => p.result).join() === 'cancelled,complete', `${name} has exactly one outcome per attempt`);
+  }
+  check(events('podcare_download').map(p => p.file_extension).join() === 'mp3,mp3,wav,wav,wav,flac', 'only finished audio exports count as downloads');
+  check(events('podcare_transcript_export').map(p => p.file_extension).join() === 'txt,srt', 'transcript files have a separate event');
+  check(!/Host.microphone|kitchen|leaves your|Welcome back/i.test(JSON.stringify(sent)), 'private text never enters the event payload');
+  const direct = await page.evaluate(() => window.dataLayer.filter(e => e[0] === 'event' && e[1].startsWith('podcare_')).map(e => e[1]));
+  check(direct.join() === sent.map(([name]) => name).join(), 'the GTM and direct delivery paths agree, without duplicate events');
   check(Math.abs(sizes.mp3_320 / sizes.mp3_160 - 2) < 0.1, 'MP3 at 320 kbps is twice the size of 160');
   check(await page.locator('#stale-result-banner').isHidden(), 'choosing a format does not make the result stale');
 
@@ -481,6 +552,7 @@ try {
   current = 'mobile 390x844';
   const phone = await openPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   await phone.goto(origin + '/product/podcare/', { waitUntil: 'load' });
+  await checkOpeningActions(phone);
   await checkLayout(phone, 'mobile-1-opening');
   await loadSample(phone);
   await checkLayout(phone, 'mobile-2-recordings');
@@ -496,9 +568,100 @@ try {
   await phone.locator('#wizard-step-4').waitFor({ timeout: 120000 });
   await checkPlays(phone, '#result-final .strip-play', 'After');
   await checkLayout(phone, 'mobile-4-result');
+  await checkDownloadActions(phone);
   await writeTranscript(phone);
   await phone.locator('#transcript-query').fill('the');
   await checkLayout(phone, 'mobile-5-transcript');
+  await phone.context().close();
+
+  current = 'small screen and one-click cleanup';
+  const narrow = await openPage({ viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true, acceptDownloads: true });
+  const secondModel = [];
+  narrow.context().on('request', (r) => { if (r.url().includes('dpdfnet8-')) secondModel.push(r.url()); });
+  await narrow.goto(origin + '/product/podcare/', { waitUntil: 'load' });
+  await narrow.evaluate(() => document.fonts.ready);
+  await checkOpeningActions(narrow);
+  await checkLayout(narrow, 'small-1-opening');
+  await loadSample(narrow);
+  await checkOpeningActions(narrow, ['#quick-start', '#wizard-next']);
+  const smallWav = await narrow.evaluate(async () => {
+    const { encodeWav } = await import('./dsp/master-codec.js');
+    const ctx = new OfflineAudioContext(1, 1, 48000);
+    const mic = await ctx.decodeAudioData(await (await fetch('./sample/host-mic.flac')).arrayBuffer());
+    const bytes = new Uint8Array(encodeWav(mic.getChannelData(0).subarray(0, 48000 * 5 + 117), 48000, 16));
+    let raw = '';
+    for (let i = 0; i < bytes.length; i += 8192) raw += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    return btoa(raw);
+  });
+  const file = { name: 'my-private-episode.wav', mimeType: 'audio/wav', buffer: Buffer.from(smallWav, 'base64') };
+  await narrow.locator('#track-file-input').setInputFiles({ ...file, buffer: Buffer.from('not audio') });
+  await narrow.locator('#error-banner').waitFor();
+  check(await narrow.locator('#track-list .strip').count() === 2, 'an unreadable file does not discard the sample');
+  await narrow.locator('#track-file-input').setInputFiles(file);
+  await narrow.getByText(file.name, { exact: true }).first().waitFor();
+  check(await narrow.locator('#track-list .strip').count() === 1, 'a real recording replaces both demo microphones');
+  check(await narrow.locator('#load-sample').isHidden(), 'the sample cannot overwrite a real episode');
+  await narrow.locator('#quick-nocut').check();
+  await narrow.locator('#quick-preset').selectOption('gentle');
+  check(await narrow.locator('#quick-nocut').isChecked(), 'choosing a sound preserves video sync');
+  await narrow.locator('#wizard-next').click();
+  check(await narrow.locator('#nocut').isChecked() && await narrow.locator('#group-pace').isDisabled(), 'the two views agree on video sync');
+  check(!secondModel.length, 'the optional model should not load while choosing settings');
+  await narrow.locator('[name="engine"][value="studio"]').check();
+  await narrow.locator('#step-tab-1').click();
+  await checkLayout(narrow, 'small-2-recording');
+  await narrow.locator('#quick-start').focus();
+  await narrow.keyboard.press('Enter');
+  await narrow.locator('#wizard-step-4').waitFor({ timeout: 120000 });
+  await checkLayout(narrow, 'small-3-result');
+  await checkDownloadActions(narrow);
+  const receipt = JSON.parse((await waitForDownloadBytes(narrow, () => narrow.locator('#download-qc').click())).bytes);
+  const noise = receipt.stageLogs.find(s => s.stageId === 'denoise').metrics[file.name];
+  check(noise?.engine === 'studio' && noise.secondPass && secondModel.length === 2, 'Studio should run both models locally');
+  const guarded = await narrow.evaluate(async () => {
+    const { tightenTrack, tightenWithSpeechCheck } = await import('./dsp/stages-polish.js');
+    const sr = 48000;
+    const ctx = new OfflineAudioContext(1, 1, sr);
+    const source = (await ctx.decodeAudioData(await (await fetch('./sample/host-mic.flac')).arrayBuffer())).getChannelData(0);
+    const audio = new Float32Array(sr * 9);
+    for (let i = 0; i < sr * 1.5; i++) {
+      audio[i] = audio[sr * 7.5 + i] = 0.35 * Math.sin(i * 0.03);
+      audio[sr * 3.5 + i] = 0.001 * source[sr / 2 + i];
+    }
+    const cfg = { denoiseEngine: 'studio' };
+    const proposed = tightenTrack({ audio }, cfg);
+    const checked = await tightenWithSpeechCheck({ audio }, cfg);
+    audio.fill(0, sr * 3.5, sr * 5);
+    const empty = await tightenWithSpeechCheck({ audio }, cfg);
+    return [proposed.metrics.pauseCount, checked.metrics.protectedPauses, checked.metrics.pauseCount, empty.metrics.pauseCount];
+  });
+  check(String(guarded) === '1,1,0,1', `the extra speech check should keep the quiet word but remove the empty pause: ${guarded}`);
+  check(Math.abs(receipt.inputDurationS - receipt.outputDurationS) < 1 / receipt.outputSr, 'video sync keeps the exact length');
+  await waitForDownloadBytes(narrow, () => narrow.locator('#download-audio').click());
+  const started = await narrow.evaluate(() => window.dataLayer.filter(e => e.event === 'protocodus.podcare_start').map(e => e.analytics.action));
+  check(started.join() === 'sample,own_recording', 'an unsuccessful import never counts as a new episode');
+  const converted = await narrow.evaluate(() => window.dataLayer.filter(e => e.event === 'protocodus.podcare_download').map(e => e.analytics));
+  check(converted.length === 1 && converted[0].action === 'own_recording' && converted[0].method === 'quick', 'one-click exports retain their origin');
+  check(await narrow.evaluate(() => !JSON.stringify([localStorage, window.dataLayer]).includes('my-private-episode')), 'filenames stay out of analytics and saved settings');
+  await narrow.context().close();
+
+  current = 'Studio available offline except for the second model';
+  const limited = await openPage({ acceptDownloads: true });
+  await limited.context().route('**/dpdfnet8-48k.onnx', route => route.fulfill({ status: 200, body: 'incomplete' }));
+  await limited.goto(origin + '/product/podcare/');
+  await limited.evaluate(() => window.protocodusAnalytics.setEnabled(false));
+  await limited.locator('#track-file-input').setInputFiles(file);
+  await limited.locator('#wizard-next').click();
+  await limited.locator('[name="engine"][value="studio"]').check();
+  await limited.locator('#step-tab-1').click();
+  await limited.locator('#quick-start').click();
+  await limited.locator('#wizard-step-4').waitFor({ timeout: 60000 });
+  const fallback = JSON.parse((await waitForDownloadBytes(limited, () => limited.locator('#download-qc').click())).bytes);
+  check(fallback.qc.warnings.some(w => w.includes('Studio')), 'Studio fallback should be explained');
+  const applied = fallback.stageLogs.find(s => s.stageId === 'denoise').metrics[file.name];
+  check(applied?.engine === 'neural' && applied.studioFallback, 'a missing Studio file must leave the primary network active');
+  check(await limited.evaluate(() => !window.dataLayer.some(e => e.event?.startsWith('protocodus.podcare_'))), 'disabled analytics do not interrupt cleanup');
+  await limited.context().close();
 
   const unexpected = [...externalRequests].filter(o => !/googletagmanager|google-analytics/i.test(o));
   check(unexpected.length === 0, `unexpected external requests: ${unexpected.join(', ')}`);

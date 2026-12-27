@@ -6,58 +6,14 @@
  * instant offline reloads) and in Node.js (via fs/promises).
  */
 
-const MODEL_CACHE_NAME = 'podcare-models-v1';
+import { modelAsset } from '../dsp/model-assets.js';
 const DFN3_SAMPLE_RATE = 48000;
 const DFN3_DELAY_SAMPLES = 1440; // Exact lag: 3 frames (nfft=960, hop=480, conv_lookahead=2)
 const DFN3_PROGRESS_INTERVAL = 16;
 
 let cachedAssetsPromise = null;
 
-async function fetchWithCache(url) {
-  if (url.protocol === 'file:' && typeof process !== 'undefined' && process.versions?.node) {
-    const { readFile } = await import('node:fs/promises');
-    const buf = await readFile(url);
-    return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength).slice();
-  }
 
-  const href = url.href;
-  let cache = null;
-  if (typeof caches !== 'undefined' && caches && typeof caches.open === 'function') {
-    try {
-      cache = await caches.open(MODEL_CACHE_NAME);
-      const hit = await cache.match(href);
-      if (hit && hit.ok) {
-        return new Uint8Array(await hit.arrayBuffer());
-      }
-    } catch {
-      cache = null;
-    }
-  }
-
-  const res = await fetch(href);
-  if (!res.ok) {
-    throw new Error(`Failed to fetch ${url.pathname.split('/').pop()} (HTTP ${res.status})`);
-  }
-  const bytes = new Uint8Array(await res.arrayBuffer());
-
-  if (cache) {
-    try {
-      await cache.put(
-        href,
-        new Response(bytes, {
-          status: 200,
-          headers: {
-            'Content-Type': href.endsWith('.wasm') ? 'application/wasm' : 'application/gzip',
-          },
-        })
-      );
-    } catch {
-      // Cache quota or opaque mode — safe to ignore, memory cache still holds assets.
-    }
-  }
-
-  return bytes;
-}
 
 async function loadDfn3Assets(onStatus) {
   if (cachedAssetsPromise) return cachedAssetsPromise;
@@ -67,8 +23,8 @@ async function loadDfn3Assets(onStatus) {
     const wasmUrl = new URL('./df_bg.wasm', import.meta.url);
     const modelUrl = new URL('./DeepFilterNet3_onnx.tar.gz', import.meta.url);
     const [wasmBytes, modelBytes] = await Promise.all([
-      fetchWithCache(wasmUrl),
-      fetchWithCache(modelUrl),
+      modelAsset(wasmUrl, undefined, 14643565),
+      modelAsset(modelUrl, undefined, 7983136),
     ]);
     onStatus?.('Compiling DeepFilterNet3 WebAssembly runtime…');
     const wasmModule = await WebAssembly.compile(wasmBytes);

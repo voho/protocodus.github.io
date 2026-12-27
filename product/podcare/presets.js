@@ -1,5 +1,5 @@
 // Factory and user preset management for Podcare Browser Studio.
-import { normalizeConfig } from './dsp/core.js';
+import { DEFAULT_STAGE_ORDER, normalizeConfig } from './dsp/core.js';
 
 export const USER_PRESETS_KEY = 'podcare_studio_presets_v1';
 export const STUDIO_STATE_KEY = 'podcare_studio_state_v1';
@@ -9,21 +9,21 @@ export const FACTORY_PRESETS = Object.freeze([
   Object.freeze({
     id: 'podcare-standard',
     name: 'Balanced',
-    description: 'For most podcasts: every repair at a medium strength.',
+    description: 'Most conversations',
     factory: true,
     config: { strength: 0.8 },
   }),
   Object.freeze({
     id: 'gentle',
     name: 'Gentle',
-    description: 'A light touch for good microphones in quiet rooms.',
+    description: 'Clear audio in a quiet room',
     factory: true,
     config: { strength: 0.45 },
   }),
   Object.freeze({
     id: 'strong',
     name: 'Strong',
-    description: 'For noisy or echoing rooms: cuts noise, hum and echo hard.',
+    description: 'Noisy rooms or strong echo',
     factory: true,
     config: { strength: 0.95, hpfHz: 90 },
   }),
@@ -211,10 +211,17 @@ export function loadStudioState() {
   try {
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return null;
+    const config = plainConfig(parsed.config || FACTORY_PRESETS[0].config);
+    // Migrate only the automatic order of an old built-in preset. User-saved
+    // presets and any deliberate reordering remain exactly as saved.
+    if (!parsed.orderVersion && getFactoryPreset(parsed.activePresetId)) {
+      const old = DEFAULT_STAGE_ORDER.map((id) => id === 'dethump' ? 'dehum' : id === 'dehum' ? 'dethump' : id);
+      if (config.stageOrder.every((id, i) => old[i] === id)) config.stageOrder = [...DEFAULT_STAGE_ORDER];
+    }
     return {
       mode: parsed.mode === 'advanced' ? 'advanced' : 'simple',
       activePresetId: typeof parsed.activePresetId === 'string' ? parsed.activePresetId : 'podcare-standard',
-      config: parsed.config ? plainConfig(parsed.config) : plainConfig(FACTORY_PRESETS[0].config),
+      config,
       loudnessMatch: parsed.loudnessMatch !== false,
       loop: Boolean(parsed.loop),
     };
@@ -227,6 +234,7 @@ export function saveStudioState(state) {
   safeSet(
     STUDIO_STATE_KEY,
     JSON.stringify({
+      orderVersion: 2,
       mode: state.mode === 'advanced' ? 'advanced' : 'simple',
       activePresetId: state.activePresetId || '',
       config: plainConfig(state.config),

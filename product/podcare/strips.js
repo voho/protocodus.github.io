@@ -1,6 +1,6 @@
-// A strip is one playable sound: a play button, a name and a spectrogram print that shows the
+// A strip is one playable sound: a play button, a name and a print that shows the
 // position and takes you anywhere you click.
-import { analyse, drawPrint } from './print.js';
+import { analyse, drawPrint, waveform } from './print.js';
 import { formatTime } from './player.js';
 
 const PLAY = '<svg viewBox="0 0 16 16" aria-hidden="true"><path class="i-play" d="M4 2.2v11.6L13.6 8z"/><path class="i-pause" d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z"/></svg>';
@@ -12,9 +12,13 @@ export function scrub(paper, start, move) {
     return Math.max(0, Math.min(1, (event.clientX - box.left) / box.width));
   };
   paper.addEventListener('pointerdown', (event) => {
-    if (event.button) return;
-    if (event.pointerType === 'mouse') paper.setPointerCapture(event.pointerId);
+    // Let a vertical swipe pass through the recording list without starting playback.
+    if (event.button || event.pointerType !== 'mouse') return;
+    paper.setPointerCapture(event.pointerId);
     start(at(event));
+  });
+  paper.addEventListener('pointerup', (event) => {
+    if (!event.button && event.pointerType !== 'mouse') start(at(event));
   });
   paper.addEventListener('pointermove', (event) => {
     if (paper.hasPointerCapture(event.pointerId)) move(at(event));
@@ -46,6 +50,7 @@ export class Strips {
     text.className = 'strip-text';
     const name = document.createElement('span');
     name.className = 'strip-name';
+    name.title = label;
     if (number) {
       const num = document.createElement('span');
       num.className = 'num strip-num';
@@ -64,6 +69,8 @@ export class Strips {
     paper.setAttribute('role', 'slider');
     paper.setAttribute('aria-label', `Position in ${label}`);
     paper.setAttribute('aria-valuemin', '0');
+    paper.setAttribute('aria-valuemax', '0');
+    paper.setAttribute('aria-valuenow', '0');
     const canvas = document.createElement('canvas');
     canvas.dataset.key = key;
     const head = document.createElement('i');
@@ -83,15 +90,18 @@ export class Strips {
     const timeAt = (x) => Math.min(x * this._span(strip), this.player.duration(key));
     scrub(
       paper,
-      (x) => this._go(strip, timeAt(x)),
+      (x) => this._go(strip, () => timeAt(x)),
       (x) => { if (this.player.active === key) this.player.seek(timeAt(x)); },
     );
     paper.addEventListener('keydown', (event) => {
       const delta = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5 }[event.key];
-      if (!delta) return;
+      if (!delta && event.key !== 'Home' && event.key !== 'End') return;
       event.preventDefault();
-      if (this.player.active === key) this.player.skip(delta);
-      else this._go(strip, Math.max(0, (this.player.timeOn(key) ?? 0) + delta));
+      const time = () => event.key === 'Home' ? 0
+        : event.key === 'End' ? Math.max(0, this.player.duration(key) - 0.1)
+        : Math.max(0, Math.min(this.player.duration(key) - 0.1, (this.player.timeOn(key) ?? 0) + delta));
+      if (this.player.active === key) this.player.seek(time());
+      else this._go(strip, time);
     });
     this.resize.observe(canvas);
     if (this.player.has(key)) this.refresh(key);
@@ -120,6 +130,15 @@ export class Strips {
     return source.print;
   }
 
+  showWaveform(key, show) {
+    const strip = this.strips.get(key);
+    const source = this.player.sources.get(key);
+    if (!strip || !source) return;
+    if (show) source.waveform ||= waveform(source.audio);
+    strip.print = show ? source.waveform : this.printOf(key);
+    this._draw(strip);
+  }
+
   setNote(key, note) {
     this.strips.get(key).host.querySelector('.strip-note').textContent = note;
   }
@@ -130,22 +149,25 @@ export class Strips {
     this._draw(this.strips.get(key));
   }
 
-  async _go(strip, at) {
+  async _go(strip, time) {
+    // A second click while loading supersedes the first. A hidden sample or preview must
+    // never start by itself after moving on to another step.
+    const request = this.request = {};
     if (!this.player.has(strip.key)) {
-      if (!strip.prepare || strip.loading) return;
+      if (!strip.prepare) return;
       this.player.unlock();
-      strip.loading = true;
+      strip.loading ||= strip.prepare();
       strip.host.classList.add('is-loading');
       try {
-        await strip.prepare();
+        await strip.loading;
       } finally {
-        strip.loading = false;
+        strip.loading = null;
         strip.host.classList.remove('is-loading');
       }
-      if (!this.player.has(strip.key)) return;
+      if (this.request !== request || !this.player.has(strip.key) || !strip.host.getClientRects().length) return;
     }
-    if (at === undefined) this.player.toggle(strip.key);
-    else this.player.play(strip.key, at);
+    if (!time) this.player.toggle(strip.key);
+    else this.player.play(strip.key, time());
   }
 
   _span(strip) {
@@ -176,6 +198,11 @@ export class Strips {
       strip.host.classList.toggle('is-active', active);
       strip.host.classList.toggle('is-playing', playing);
       strip.button.setAttribute('aria-label', `${playing ? 'Pause' : 'Play'} ${strip.label}`);
+      strip.paper.setAttribute('aria-valuemax', String(Math.round(this.player.duration(strip.key))));
+      if (!active) {
+        strip.paper.setAttribute('aria-valuenow', '0');
+        strip.paper.removeAttribute('aria-valuetext');
+      }
     }
     this.moveHeads();
   }

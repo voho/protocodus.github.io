@@ -1,0 +1,2 @@
+# This ES module contains an embedded WebAssembly binary in a raw string.
+mpg123-decoder.min.mjs -diff -text

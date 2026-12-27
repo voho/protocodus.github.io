@@ -115,6 +115,46 @@ assert.equal(gtmSite.scripts.filter((script) => script.src.includes('/gtag/js'))
 assert.equal(gtmSite.gaEvents().length, 0, 'GTM mode must not also dispatch direct GA events');
 assert.equal(gtmSite.customEvents('page_view').length, 1, 'GTM receives the same semantic page view');
 
+for (const transport of ['gtag', 'gtm']) {
+  const site = browser('https://protocodus.cz/product/podcare/?utm_source=launch&search=private#private', { transport });
+  const api = site.window.protocodusAnalytics;
+  const [first, second] = site.commands();
+  assert.equal(first[0], 'consent');
+  for (const field of ['ad_storage', 'ad_user_data', 'ad_personalization']) assert.equal(first[2][field], 'denied');
+  assert.equal(second[1], 'ads_data_redaction');
+  assert.equal(second[2], true);
+  const extra = {
+    file_name: 'private.wav', link_url: 'https://protocodus.cz/private', page_title: 'private',
+    section_id: 'private preset', product_id: 'private', error_source: 'private', method: 'private',
+  };
+  const action = 'own_recording';
+  const journey = [
+    ['podcare_demo', { action: 'sample', method: 'after' }],
+    ['podcare_import_error', { action }],
+    ['podcare_start', { action }],
+    ['podcare_cleanup_start', { action, method: 'quick' }],
+    ['podcare_cleanup', { action, method: 'quick', result: 'complete', duration_seconds: 4 }],
+    ['podcare_transcript', { action, result: 'error' }],
+    ['podcare_transcript_export', { action, file_extension: 'srt' }],
+    ['podcare_export_error', { action, file_extension: 'flac' }],
+    ['podcare_download', { action, method: 'quick', file_extension: 'mp3' }],
+  ];
+  for (const [name, params] of journey) {
+    api.track(name, { ...extra, ...params });
+    const events = site.customEvents(name);
+    assert.equal(events.length, 1);
+    assert.deepEqual({ ...events[0].analytics }, { page_type: 'product', page_path: '/product/podcare/', product_id: 'podcare', ...params });
+    assert.equal(site.gaEvents(name).length, transport === 'gtag' ? 1 : 0);
+  }
+  api.track('podcare_download', { action, file_extension: 'private.wav' });
+  api.track('podcare_cleanup', { action, result: 'private' });
+  api.track('podcare_transcript', { action: 'private', result: 'complete' });
+  api.setEnabled(false);
+  api.track('podcare_download', { action, file_extension: 'wav' });
+  assert.equal(site.customEvents().filter(e => e.event.startsWith('protocodus.podcare_')).length, journey.length);
+  assert.doesNotMatch(JSON.stringify(site.window.dataLayer), /private/);
+}
+
 const local = browser('http://localhost:8000/');
 assert.equal(local.scripts.length, 0, 'Local QA must not pollute production GA');
 assert.equal(local.gaEvents().length, 0);
