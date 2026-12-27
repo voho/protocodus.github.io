@@ -46,6 +46,7 @@ const GROUPS = [
 ];
 
 const LIVE_S = 5; // length of the live preview
+const LIVE_WAIT_MS = 3000; // it starts by itself this long after the last change
 
 const DELIVERY = { podcast: -16, streaming: -14, broadcast: -23 };
 
@@ -118,13 +119,15 @@ const state = {
   jobSeq: 0,
   job: null, // { id, startedAt, settings, tracksVersion, stages, previews }
   result: null,
-  live: { on: false, start: 0, passage: '', jobId: null, settings: null, waiting: [] },
+  live: { start: 0, passage: '', jobId: null, settings: null, timer: null, waiting: [] },
   encodes: new Map(), // format -> Promise of { bytes, mimeType, effectiveSr }
   encodeWaiting: new Map(), // job id -> { resolve, reject }
 };
 
 const player = new StudioPlayer({
   onChange() {
+    // Someone who listens does not wait for the settings to rest.
+    if (player.playing && state.live.timer) scheduleLive();
     renderTransport();
     strips.sync();
     transcript.follow();
@@ -840,24 +843,20 @@ function busiestPassage() {
 function resetLive() {
   const { live } = state;
   stopLive();
-  live.on = false;
   live.settings = null;
   player.remove((key) => key.startsWith('live-'));
   if (!state.tracks.length) return;
   const last = Math.max(...state.tracks.map((t) => t.audio.length / t.sr)) - LIVE_S;
   live.start = last > 0 ? busiestPassage() : 0;
-  $('live-place').hidden = last <= 0;
   $('live-range').max = Math.max(0, last);
   $('live-range').value = live.start;
   $('live-start').textContent = formatTime(live.start);
   const prepare = (key) => () => new Promise((resolve) => {
     live.waiting.push({ key, resolve });
-    live.on = true;
     runLive();
   });
-  $('preview-hint').hidden = false;
-  strips.mount($('live-before'), { key: 'live-before', label: 'Before', ink: RED, prepare: prepare('live-before') });
-  strips.mount($('live-after'), { key: 'live-after', label: 'Your settings', ink: BLUE, prepare: prepare('live-after') });
+  strips.mount($('live-before'), { key: 'live-before', label: 'Before', note: 'As it came in', ink: RED, prepare: prepare('live-before') });
+  strips.mount($('live-after'), { key: 'live-after', label: 'After', note: 'Your settings', ink: BLUE, prepare: prepare('live-after') });
   for (const id of ['live-before', 'live-after']) $(id).classList.add('is-empty');
 }
 
@@ -865,6 +864,7 @@ function resetLive() {
 function stopLive() {
   const { live } = state;
   clearTimeout(live.timer);
+  live.timer = null;
   if (live.jobId) live.settings = null;
   live.jobId = null;
   for (const { resolve } of live.waiting.splice(0)) resolve();
@@ -873,23 +873,36 @@ function stopLive() {
 
 function showLiveUpdating(on) {
   $('live-after').classList.toggle('is-updating', on);
-  strips.setNote('live-after', on ? 'Updating' : '');
+  strips.setNote('live-after', on ? 'Updating' : 'Your settings');
   renderTransport();
 }
 
-/** Costs a few seconds of work, so nothing runs until the preview was played once. */
+function liveRequest() {
+  // The pauses stay, so that both sounds share one clock.
+  const config = { ...clonePlainConfig(state.config), tighten: false };
+  const passage = `${state.tracksVersion}:${state.live.start}`;
+  return { config, passage, settings: `${passage}:${settingsKey(config)}` };
+}
+
+/** Makes the preview again once the settings rest. The worker keeps the sound after each step,
+ * so only the first changed step and those after it run again. */
 function scheduleLive() {
-  if (state.step !== 2 || !state.live.on || state.job) return;
-  clearTimeout(state.live.timer);
-  state.live.timer = setTimeout(runLive, 120);
+  const { live } = state;
+  if (state.step !== 2 || state.job) return;
+  if (liveRequest().settings === live.settings) return;
+  clearTimeout(live.timer);
+  if (live.jobId) getWorker().postMessage({ type: 'stopLive' });
+  live.jobId = null;
+  live.settings = null;
+  showLiveUpdating(true);
+  live.timer = setTimeout(runLive, player.playing || live.waiting.length ? 120 : LIVE_WAIT_MS);
 }
 
 function runLive() {
   const { live } = state;
-  // The pauses stay, so that both sounds share one clock.
-  const config = { ...clonePlainConfig(state.config), tighten: false };
-  const passage = `${state.tracksVersion}:${live.start}`;
-  const settings = `${passage}:${settingsKey(config)}`;
+  clearTimeout(live.timer);
+  live.timer = null;
+  const { config, passage, settings } = liveRequest();
   if (settings === live.settings) return;
   live.settings = settings;
   live.passage = passage;
@@ -921,7 +934,6 @@ function onLiveMessage(msg) {
   }
   const key = msg.type === 'live' ? 'live-after' : 'live-before';
   $(key).classList.remove('is-empty');
-  $('preview-hint').hidden = true;
   if (key === 'live-after') {
     live.jobId = null;
     showLiveUpdating(false);
@@ -933,7 +945,7 @@ function onLiveMessage(msg) {
   player.add(key, {
     audio: msg.audio,
     sr: msg.sr,
-    label: key === 'live-after' ? 'Your settings' : 'Before',
+    label: key === 'live-after' ? 'After' : 'Before',
     detail: `Five seconds from ${formatTime(live.start)}, ${key === 'live-after' ? 'with your settings' : 'as they came in'}`,
     ink: key === 'live-after' ? BLUE : RED,
     group: 'live',
@@ -1008,6 +1020,7 @@ function clearEpisode() {
   state.result = null;
   state.encodes.clear();
   $('ledger').hidden = true;
+  settlePlayer();
 }
 
 function startJob(method = 'guided') {
@@ -1160,7 +1173,7 @@ function addPreview(job, { stageId, audio, sr }) {
     audio,
     sr,
     label: name,
-    detail: original ? 'All recordings, as they came in' : `${place}: the sound after it`,
+    detail: original ? 'All recordings, as they came in' : place,
     ink,
     group: 'episode',
     timeline: job.cut ? 'cut' : job.aligned ? 'aligned' : 'raw',
@@ -1174,7 +1187,7 @@ function addPreview(job, { stageId, audio, sr }) {
       if (!player.has(removedKey)) {
         const removed = Int16Array.from(audio, (v, i) => Math.max(-32767, Math.min(32767, before[i] - v)));
         player.add(removedKey, {
-          audio: removed, sr, label: `Removed by “${name}”`, detail: `${place}: only what it took out`, ink: RED, group: 'episode', timeline: player.sources.get(key).timeline, matchTo: 'final', levelOf: key,
+          audio: removed, sr, label: name, detail: `Step ${number}: what it removed`, ink: RED, group: 'episode', timeline: player.sources.get(key).timeline, matchTo: 'final', levelOf: key,
         });
       }
       player.toggle(removedKey);
@@ -1215,10 +1228,6 @@ function showResult(msg, job) {
   const span = () => Math.max(player.duration('original'), player.duration('final'));
   strips.mount($('result-original'), { key: 'original', label: 'Before', note: formatTime(inputDurationS), ink: RED, span });
   strips.mount($('result-final'), { key: 'final', label: 'After', note: formatTime(outputDurationS), ink: BLUE, span });
-  if (!player.playing) {
-    player.position = player.timeOn('final') ?? 0;
-    player.active = 'final';
-  }
 
   renderQc(msg);
   $('toggle-waveform').setAttribute('aria-pressed', 'false');
@@ -1340,6 +1349,34 @@ function downloadReport() {
 // ---------------------------------------------------------------------------
 // Transport and steps
 // ---------------------------------------------------------------------------
+const PAIRS = {
+  demo: ['demo-before', 'demo-after'],
+  live: ['live-before', 'live-after'],
+  result: ['original', 'final'],
+};
+
+/** The two versions that the open step compares. */
+function openPair() {
+  if (state.step === 2) return 'live';
+  if (state.step > 2 && state.result) return 'result';
+  return state.tracks.length ? null : 'demo';
+}
+
+/** Unless something plays, the player turns to what the open step is about. */
+function settlePlayer() {
+  const pair = PAIRS[openPair()];
+  if (player.playing || pair?.includes(player.active)) return;
+  const key = pair ? pair[1] : state.tracks[0].id;
+  player.position = player.timeOn(key) ?? 0;
+  player.active = player.has(key) ? key : null;
+}
+
+/** The sample and the preview are loaded by their first play. */
+function playPause() {
+  if (player.active) player.toggle();
+  else strips.go(PAIRS[openPair()][1]);
+}
+
 let drawnNow = null;
 
 /** The active sound's own print, so that the player shows what plays and where in it. */
@@ -1369,24 +1406,33 @@ function renderTime() {
 }
 
 function renderTransport() {
+  const open = openPair();
+  const pair = PAIRS[open] || [];
+  for (const name of Object.keys(PAIRS)) $(`pair-${name}`).hidden = name !== open;
+  for (const key of pair) strips.strips.get(key)?.host.classList.toggle('is-picked', key === (player.active || pair[1]));
   const source = player.sources.get(player.active);
-  $('transport').hidden = !source;
-  if (!source) return;
+  $('transport').hidden = !source && !open;
+  $('live-place').hidden = open !== 'live' || !Number($('live-range').max);
+  $('transport-loop').hidden = open === 'live';
+  $('loudness-match').hidden = !open && !source?.matchTo;
+  $('toggle-waveform').hidden = open !== 'result';
+  $('now-row').hidden = !source || pair.includes(player.active);
+  $('now-time').style.visibility = source ? '' : 'hidden';
+  $('transport-loop').setAttribute('aria-pressed', String(player.loop));
+  $('loudness-match').setAttribute('aria-pressed', String(player.matchLoudness));
+  $('transport-play').setAttribute('aria-label', player.playing ? 'Pause' : 'Play');
   $('transport').classList.toggle('is-playing', player.playing);
   if (player.playing && source.group === 'demo' && !heardDemo.has(player.active)) {
     heardDemo.add(player.active);
     count('podcare_demo', { action: 'sample', method: player.active === 'demo-before' ? 'before' : 'after' });
   }
-  $('transport-play').setAttribute('aria-label', player.playing ? 'Pause' : 'Play');
-  $('now-label').textContent = source.label;
-  $('now-detail').textContent = state.live.jobId && player.active === 'live-after' ? 'Updating to your latest change' : source.detail;
-  drawNow();
-  $('transport-loop').setAttribute('aria-pressed', String(player.loop));
-  $('loudness-match').hidden = !source.matchTo;
-  $('loudness-match').setAttribute('aria-pressed', String(player.matchLoudness));
   for (const node of document.querySelectorAll('[data-plays]')) {
     node.classList.toggle('is-on', player.playing && node.dataset.plays === player.active);
   }
+  if (!source) return;
+  $('now-label').textContent = source.label;
+  $('now-detail').textContent = state.live.jobId && player.active === 'live-after' ? 'Updating to your latest change' : source.detail;
+  drawNow();
   renderTime();
 }
 
@@ -1453,6 +1499,7 @@ function goToStep(step) {
     if (player.active?.startsWith('live-')) player.pause();
   }
   state.step = step;
+  settlePlayer();
   if (step === 3) $('ledger-slot-3').append($('ledger'));
   if (step === 4) $('ledger-slot-4').append($('ledger'));
   if (step === 2) {
@@ -1460,6 +1507,8 @@ function goToStep(step) {
     scheduleLive();
   }
   renderWizard();
+  renderTransport();
+  strips.sync();
   $('wizard-announce').textContent = `Step ${step} of 4: ${STEP_NAMES[step - 1]}`;
   ($('intro').hidden ? $(`step${step}-heading`) : $('intro-heading')).focus({ preventScroll: true });
   window.scrollTo(0, 0);
@@ -1672,7 +1721,7 @@ for (const format of ['txt', 'srt']) {
 }
 
 // Transport
-$('transport-play').addEventListener('click', () => player.toggle());
+$('transport-play').addEventListener('click', playPause);
 $('now').addEventListener('click', showActive);
 scrub($('now-paper'), (x) => player.seek(x * player.duration()), (x) => player.seek(x * player.duration()));
 $('now-paper').addEventListener('keydown', (e) => {
@@ -1689,10 +1738,10 @@ new ResizeObserver(() => {
 $('transport-loop').addEventListener('click', () => player.setLoop(!player.loop));
 $('loudness-match').addEventListener('click', () => player.setMatchLoudness(!player.matchLoudness));
 document.addEventListener('keydown', (e) => {
-  if (e.metaKey || e.ctrlKey || e.altKey || e.code !== 'Space' || !player.active) return;
+  if (e.metaKey || e.ctrlKey || e.altKey || e.code !== 'Space' || $('transport').hidden) return;
   if (e.target.closest('input, textarea, select, button, a, summary')) return;
   e.preventDefault();
-  if (!e.repeat) player.toggle();
+  if (!e.repeat) playPause();
 });
 
 for (let n = 1; n <= 4; n++) $(`step-tab-${n}`).addEventListener('click', () => goToStep(n));
@@ -1704,7 +1753,7 @@ window.addEventListener('beforeunload', (e) => {
 });
 
 // ---------------------------------------------------------------------------
-// The before and after at the top: made by scripts/podcare-demo.mjs, loaded when played
+// The sample's before and after: made by scripts/podcare-demo.mjs, loaded when played
 // ---------------------------------------------------------------------------
 function mountDemo() {
   let loading;
@@ -1722,7 +1771,7 @@ function mountDemo() {
   };
   for (const [name, label, note, ink] of [
     ['before', 'Before', 'Two microphones', RED],
-    ['after', 'After', 'Cleaned up by Podcare', BLUE],
+    ['after', 'After', 'Cleaned up', BLUE],
   ]) {
     const key = `demo-${name}`;
     strips.mount($(key), { key, label, note, ink, prepare });

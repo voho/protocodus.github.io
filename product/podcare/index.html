@@ -14,14 +14,14 @@
   <meta property="og:url" content="https://protocodus.cz/product/podcare/">
   <meta property="og:title" content="Podcare: free podcast cleanup in your browser | Protocodus">
   <meta property="og:description" content="Free podcast cleanup in your browser. Reduce hum, noise and echo, balance voices and export transcripts or subtitles in 1,600+ languages. No upload or account.">
-  <meta property="og:image" content="https://protocodus.cz/product/podcare/podcare-card.webp?v=20261227a">
+  <meta property="og:image" content="https://protocodus.cz/product/podcare/podcare-card.webp?v=20261227b">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Podcare with a finished cleanup: before in red, after in blue, and the sound after each step.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Podcare: free podcast cleanup in your browser | Protocodus">
   <meta name="twitter:description" content="Free podcast cleanup in your browser. Reduce hum, noise and echo, balance voices and export transcripts or subtitles in 1,600+ languages. No upload or account.">
-  <meta name="twitter:image" content="https://protocodus.cz/product/podcare/podcare-card.webp?v=20261227a">
+  <meta name="twitter:image" content="https://protocodus.cz/product/podcare/podcare-card.webp?v=20261227b">
   <meta name="twitter:image:alt" content="Podcare with a finished cleanup: before in red, after in blue, and the sound after each step.">
   <link rel="preload" href="./fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./style.css">
@@ -32,7 +32,7 @@
       "@type": "WebApplication",
       "name": "Podcare",
       "url": "https://protocodus.cz/product/podcare/",
-      "image": "https://protocodus.cz/product/podcare/podcare-card.webp?v=20261227a",
+      "image": "https://protocodus.cz/product/podcare/podcare-card.webp?v=20261227b",
       "applicationCategory": "MultimediaApplication",
       "operatingSystem": "Web browser",
       "description": "Free podcast cleanup in your browser. Reduce hum, noise and echo, balance voices and export transcripts or subtitles in 1,600+ languages. No upload or account.",
@@ -96,10 +96,6 @@
       <div class="intro-copy">
         <h1 id="intro-heading" tabindex="-1"><span>Free podcast cleanup.</span> <span>Your audio never leaves your computer.</span></h1>
         <p class="intro-sub">Reduce noise and echo, balance voices and set loudness. Get transcripts and subtitles in 1,600+ languages.</p>
-      </div>
-      <div class="demo" aria-label="Sample recording before and after">
-        <div id="demo-before"></div>
-        <div id="demo-after"></div>
       </div>
       <dl class="promise">
         <div><dt>Free</dt><dd>All of it. No account, no trial, no watermark.</dd></div>
@@ -203,16 +199,6 @@
           <button id="preset-dialog-cancel" type="button" class="btn-text">Cancel</button>
         </form>
 
-        <section class="live" aria-labelledby="live-heading">
-          <div class="section-head">
-            <h3 id="live-heading">Listen while you adjust</h3>
-            <label id="live-place" class="live-place"><span>Five seconds from <output id="live-start" class="num">0:00</output></span> <input id="live-range" type="range" min="0" step="0.5"></label>
-          </div>
-          <p id="preview-hint" class="hint">Press play to hear this section on repeat. The preview keeps pauses so you can compare.</p>
-          <div id="live-before"></div>
-          <div id="live-after"></div>
-        </section>
-
         <div class="strength-row">
           <label for="strength">Strength</label>
           <input id="strength" type="range" min="0" max="100" step="1" value="80" aria-describedby="strength-hint">
@@ -296,14 +282,9 @@
           <span>This download still uses your previous recordings and settings.</span>
           <button id="reprocess-from-step4" type="button" class="btn-text">Clean up again</button>
         </div>
-        <div class="strips-large">
-          <div id="result-original"></div>
-          <div id="result-final"></div>
-        </div>
         <div class="qc">
           <h3 id="qc-heading">Delivery check</h3>
           <dl id="qc-list"></dl>
-          <button id="toggle-waveform" type="button" class="btn-text" aria-pressed="false">Waveform</button>
           <button id="download-qc" type="button" class="btn-text">Report</button>
           <button id="wizard-start-over" type="button" class="btn-text">Start over</button>
         </div>
@@ -365,7 +346,7 @@
     </div>
   </footer>
 
-  <!-- What is playing and where in it -->
+  <!-- The one place to listen: Before and After on every step -->
   <div class="deck" role="region" aria-label="Player">
     <div class="private">
       <div class="wrap" id="privacy-bar">
@@ -374,13 +355,38 @@
       </div>
     </div>
     <div class="wrap deck-bar" data-analytics-ignore>
-      <div id="transport" class="transport" hidden>
+      <div id="transport" class="transport">
         <button id="transport-play" type="button" class="deck-play" aria-label="Play"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="i-play" d="M4 2.2v11.6L13.6 8z"/><path class="i-pause" d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z"/></svg></button>
-        <button id="now" type="button" class="now" title="Show it on the page"><span id="now-label"></span> <span id="now-detail"></span></button>
-        <div id="now-paper" class="strip-paper" tabindex="0" role="slider" aria-label="Position" aria-valuemin="0"><canvas></canvas><i class="strip-head"></i></div>
-        <p class="now-time num"><span id="time-current">0:00</span> / <span id="time-total">0:00</span></p>
-        <button id="transport-loop" type="button" class="deck-btn" aria-pressed="false">Loop</button>
-        <button id="loudness-match" type="button" class="deck-btn" aria-pressed="true" title="Plays every version equally loud, so you compare the sound and not the volume">Same volume</button>
+        <!-- app.js shows the two versions that the open step compares. -->
+        <div class="versions">
+          <label id="live-place" class="live-place" for="live-range">
+            <span>Preview from <output id="live-start" class="num">0:00</output></span>
+            <input id="live-range" type="range" min="0" step="0.5">
+            <small>5 seconds on repeat. Pauses are kept.</small>
+          </label>
+          <div id="pair-demo" class="pair" role="group" aria-label="Sample recording, before and after">
+            <div id="demo-before"></div>
+            <div id="demo-after"></div>
+          </div>
+          <div id="pair-live" class="pair" role="group" aria-label="Preview, before and after" hidden>
+            <div id="live-before"></div>
+            <div id="live-after"></div>
+          </div>
+          <div id="pair-result" class="pair" role="group" aria-label="Your episode, before and after" hidden>
+            <div id="result-original"></div>
+            <div id="result-final"></div>
+          </div>
+          <div id="now-row" class="now-row" hidden>
+            <button id="now" type="button" class="now" title="Show it on the page"><span id="now-label"></span> <span id="now-detail"></span></button>
+            <div id="now-paper" class="strip-paper" tabindex="0" role="slider" aria-label="Position" aria-valuemin="0"><canvas></canvas><i class="strip-head"></i></div>
+          </div>
+        </div>
+        <p id="now-time" class="now-time num"><span id="time-current">0:00</span> / <span id="time-total">0:00</span></p>
+        <div class="deck-options">
+          <button id="transport-loop" type="button" class="deck-btn" aria-pressed="false">Loop</button>
+          <button id="loudness-match" type="button" class="deck-btn" aria-pressed="true" title="Plays every version equally loud, so you compare the sound and not the volume">Same volume</button>
+          <button id="toggle-waveform" type="button" class="deck-btn" aria-pressed="false" hidden>Waveform</button>
+        </div>
       </div>
     </div>
   </div>

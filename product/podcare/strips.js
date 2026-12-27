@@ -149,6 +149,11 @@ export class Strips {
     this._draw(this.strips.get(key));
   }
 
+  /** Plays or pauses a sound, and loads it first if it has to be. */
+  go(key) {
+    this._go(this.strips.get(key));
+  }
+
   async _go(strip, time) {
     // A second click while loading supersedes the first. A hidden sample or preview must
     // never start by itself after moving on to another step.

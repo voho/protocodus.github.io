@@ -163,6 +163,11 @@ self.addEventListener('message', async (event) => {
     return;
   }
 
+  if (type === 'stopLive') {
+    live.jobId = null;
+    return;
+  }
+
   if (type === 'process') {
     live.jobId = null;
     let shown = 0;

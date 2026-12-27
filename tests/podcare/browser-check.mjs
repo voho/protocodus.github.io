@@ -314,9 +314,10 @@ try {
 
   current = 'live preview';
   await page.locator('[name="engine"][value="spectral"]').check();
-  await page.locator('#live-after .strip-play').click();
-  await page.waitForFunction(() => document.getElementById('now-label').textContent === 'Your settings');
-  check(await page.locator('#live-after canvas').evaluate(c => c.width > 0), 'the preview has a print');
+  await page.waitForFunction(inked, '#live-before canvas, #live-after canvas', { timeout: 60000 });
+  check(await page.locator('#transport-play').getAttribute('aria-label') === 'Play', 'the preview gets ready by itself, but does not play by itself');
+  await page.locator('#transport-play').click();
+  await page.waitForFunction(() => document.querySelector('#live-after.is-playing'));
   const print = () => page.locator('#live-after canvas').evaluate(c => c.toDataURL());
   const settled = () => page.waitForFunction(() => !document.querySelector('#live-after.is-updating'), null, { timeout: 60000 });
   const strong = await print();
@@ -335,8 +336,11 @@ try {
   await settled();
   check(await print() !== weak, 'the preview moves to another passage');
   await page.locator('#transport-play').click();
+  const quiet = await print();
   await page.locator('#strength').fill('80');
+  await page.locator('#live-after.is-updating').waitFor();
   await settled();
+  check(await print() !== quiet, 'the preview follows the settings while nothing plays');
   await page.locator('[name="engine"][value="neural"]').check();
   current = 'settings';
   await checkLayout(page, 'desktop-3-settings');
@@ -418,9 +422,9 @@ try {
   current = 'result';
   check(await page.locator('#now-label').innerText() === 'Remove mains hum', 'the end of the cleanup does not interrupt listening');
   check(await page.locator('#ledger-list .strip').count() === 16, 'every step but the last, which is the result, is listed');
-  check(await page.evaluate(inked, '#wizard-step-4 canvas'), 'every sound has a print');
-  await checkPlays(page, '[data-stage="denoise"] .removed', 'Removed by “Remove noise”');
-  check(/^Step 6 of 17/.test(await page.locator('#now-detail').innerText()), 'the player says which step it plays');
+  check(await page.evaluate(inked, '#wizard-step-4 canvas, #pair-result canvas'), 'every sound has a print');
+  await checkPlays(page, '[data-stage="denoise"] .removed', 'Remove noise');
+  check(await page.locator('#now-detail').innerText() === 'Step 6: what it removed', 'the player says which step it plays');
   check(await page.locator('.strip.is-active').getAttribute('data-stage') === 'denoise', 'the row that plays is marked');
   await page.locator('#step-tab-1').click();
   await page.locator('#now').click();
