@@ -616,9 +616,12 @@ export async function startRace({
     previousGap = delta;
     if (mode === 'replay') return drawReplay(delta, activeDelta);
     if (mode === 'countdown') {
-      countdown -= activeDelta;
+      // The clock waits for a sky that is still loading.
+      if (wanted === onScreen) countdown -= activeDelta;
       if (countdown <= 0) {
         mode = 'running';
+        // The chosen sky may have failed to come back after a restart.
+        reweathered ||= onScreen !== chosen;
         track('game_start');
         $('countdown').textContent = 'Go';
         $('countdown').dataset.step = 'Go';

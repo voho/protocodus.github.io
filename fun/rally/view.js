@@ -228,6 +228,8 @@ export async function createView(canvas, stage, base, route, car, options = {}) 
     condition = next;
     fitShadows();
     if (condition.id === 'night') birds?.hide();
+    // The shadow of the car takes its strength when the level is applied.
+    renderedLevel = -1;
     snapped = true;
   }
   async function configure(nextRoute, nextCar, { signal, onProgress, condition: nextCondition = condition, ghostCar: nextGhost = ghostCar } = {}) {

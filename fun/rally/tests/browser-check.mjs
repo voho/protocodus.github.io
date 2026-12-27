@@ -438,6 +438,11 @@ async function checkFinishRecords() {
       await page.locator('#race-menu').waitFor({ timeout: 120000 });
       assert.match(await page.locator('#finish-report').textContent(), /Changed weather.*does not count/);
       assert.equal(await saved(), before, 'a run with changed weather leaves the records alone');
+      await page.route('**/world/dusk-radiance.webp', route => route.fulfill({ contentType: 'image/webp', body: 'incomplete' }));
+      await page.locator('#restart').click();
+      await page.locator('#race-menu').waitFor({ timeout: 120000 });
+      assert.match(await page.locator('#finish-report').textContent(), /Changed weather.*does not count/, 'a run under the wrong sky does not count');
+      await page.unroute('**/world/dusk-radiance.webp');
       await page.locator('#restart').click();
       await page.keyboard.press('p');
       await page.locator('#race-menu').waitFor({ timeout: 120000 });
