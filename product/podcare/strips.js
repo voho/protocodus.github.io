@@ -36,14 +36,17 @@ export class Strips {
 
   /**
    * Fills `host` with a strip. `span` is how many seconds the full width stands for, so that
-   * strips under each other line up; leave it out to fill the width.
+   * strips under each other line up; leave it out to fill the width. `shared` strips stand on the
+   * clock that Before and After share, and show one playhead between them.
    */
-  mount(host, { key, label, number, note = '', ink, span, actions = [], prepare }) {
+  mount(host, { key, label, number, note = '', inks, span, shared, actions = [], prepare }) {
     this.unmount(key);
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'strip-play';
     button.innerHTML = PLAY;
+    const kind = key.replace(/^track-.*/, 'track');
+    button.dataset.analyticsCta = `play-${kind}`;
     button.addEventListener('click', () => this._go(strip));
 
     const text = document.createElement('div');
@@ -66,6 +69,7 @@ export class Strips {
     const paper = document.createElement('div');
     paper.className = 'strip-paper';
     paper.tabIndex = 0;
+    paper.dataset.analyticsCta = `position-${kind}`;
     paper.setAttribute('role', 'slider');
     paper.setAttribute('aria-label', `Position in ${label}`);
     paper.setAttribute('aria-valuemin', '0');
@@ -84,10 +88,13 @@ export class Strips {
     host.classList.add('strip');
     host.dataset.key = key;
     host.replaceChildren(button, text, paper, tail);
-    const strip = { key, label, ink, span, host, button, paper, canvas, head, prepare, print: null };
+    const strip = { key, label, inks, span, shared, host, button, paper, canvas, head, prepare, print: null };
     this.strips.set(key, strip);
 
-    const timeAt = (x) => Math.min(x * this._span(strip), this.player.duration(key));
+    const timeAt = (x) => {
+      const t = x * this._span(strip);
+      return shared ? this.player.fromShared(key, t) : Math.min(t, this.player.duration(key));
+    };
     scrub(
       paper,
       (x) => this._go(strip, () => timeAt(x)),
@@ -182,14 +189,18 @@ export class Strips {
   _draw(strip) {
     if (!strip?.print) return;
     const duration = this.player.duration(strip.key);
-    drawPrint(strip.canvas, strip.print, strip.ink, duration ? Math.min(1, duration / this._span(strip)) : 1);
+    if (!duration) return drawPrint(strip.canvas, strip.print, strip.inks);
+    const span = this._span(strip);
+    const pieces = strip.shared && this.player.pieces(strip.key)
+      .map(({ from, to, at }) => ({ from: from / span, to: to / span, at: at / span }));
+    drawPrint(strip.canvas, strip.print, strip.inks, Math.min(1, duration / span), pieces || undefined);
   }
 
   redraw() {
     for (const strip of this.strips.values()) this._draw(strip);
   }
 
-  /** A “removed” sound has no strip of its own: it belongs to the step that took it out. */
+  /** The sound of a difference has no strip of its own: it belongs to the step that made it. */
   _holdsActive(strip) {
     const source = this.player.sources.get(this.player.active);
     return source?.levelOf === strip.key;
@@ -212,14 +223,21 @@ export class Strips {
     this.moveHeads();
   }
 
-  /** Only the active strip has a playhead, so that there is one answer to where the sound is. */
+  /** Only the active strip has a playhead, so that there is one answer to where the sound is.
+   * It runs through both strips of a pair. */
   moveHeads() {
+    const { active } = this.player;
+    const inPair = this.strips.get(active)?.shared;
     for (const strip of this.strips.values()) {
       const span = this._span(strip);
-      strip.head.hidden = !this._holdsActive(strip) || !span;
+      const holds = this._holdsActive(strip);
+      const follows = inPair && strip.shared && this.player.timeOn(strip.key) !== null;
+      strip.head.hidden = !(holds || follows) || !span;
       if (strip.head.hidden) continue;
       const t = this.player.time();
-      strip.head.style.left = `${Math.min(100, (t / span) * 100)}%`;
+      const at = strip.shared ? this.player.toShared(active, t) : t;
+      strip.head.style.left = `${Math.min(100, (at / span) * 100)}%`;
+      if (!holds) continue;
       strip.paper.setAttribute('aria-valuemax', String(Math.round(this.player.duration())));
       strip.paper.setAttribute('aria-valuenow', String(Math.round(t)));
       strip.paper.setAttribute('aria-valuetext', formatTime(t));

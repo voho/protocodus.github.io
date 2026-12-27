@@ -1,4 +1,5 @@
-// Spectrogram prints: time runs across, pitch runs up, and darker ink is louder. Hum shows as
+// Spectrogram prints: time runs across, pitch runs up, and a louder sound is denser and
+// moves from the first ink to the second. Hum shows as
 // lines along the bottom, noise as a haze and echo as smears, none of which a waveform shows.
 import { rfft } from './dsp/core.js';
 
@@ -7,6 +8,7 @@ const ROWS = 72;
 const LOW_HZ = 40;
 const HIGH_HZ = 12000;
 const RANGE_DB = 58;
+const PAPER = '#fafbf8'; // --sheet in style.css
 
 const WINDOW = Float64Array.from({ length: NFFT }, (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / NFFT));
 
@@ -33,11 +35,17 @@ export function waveform(audio, cols = 800) {
   return { peaks: Array.from(envelope, v => Math.round(255 * Math.min(1, (v / reference) ** 0.75))) };
 }
 
-function drawWave(ctx, peaks, width, height, ratio, rgb) {
+function drawWave(ctx, peaks, width, height, ratio, [quiet, loud]) {
   const step = height > 36 * ratio ? 4 : 3;
   const bars = Math.max(1, Math.floor(width / (step * ratio)));
   const stride = width / bars;
-  ctx.strokeStyle = `rgb(${rgb.join(',')})`;
+  // The dense ink is in the middle, so that quiet passages stay visible.
+  const ink = ctx.createLinearGradient(0, 0, 0, height);
+  ink.addColorStop(0, `rgb(${quiet})`);
+  ink.addColorStop(0.35, `rgb(${loud})`);
+  ink.addColorStop(0.65, `rgb(${loud})`);
+  ink.addColorStop(1, `rgb(${quiet})`);
+  ctx.strokeStyle = ink;
   ctx.lineWidth = Math.max(1, stride * 0.62);
   ctx.lineCap = 'round';
   ctx.beginPath();
@@ -90,22 +98,43 @@ export function analyse(audio, sr, cols = 640) {
   return { ink, cols, rows: ROWS };
 }
 
-/** Draws the print across `fraction` of the canvas, in the given [r, g, b] ink. */
-export function drawPrint(canvas, { peaks, ink, cols, rows }, rgb, fraction = 1) {
+/** Draws the print in the given inks, on rounded paper. In full it is `fraction` of the canvas wide.
+ * `pieces` says which stretches of it to show and where, in the same unit. */
+export function drawPrint(canvas, { peaks, ink, cols, rows }, inks, fraction = 1, pieces = [{ from: 0, to: fraction, at: 0 }]) {
   const ratio = Math.min(2, window.devicePixelRatio || 1);
   canvas.width = Math.round(canvas.clientWidth * ratio);
   canvas.height = Math.round(canvas.clientHeight * ratio);
   if (!canvas.width || !canvas.height) return;
   const ctx = canvas.getContext('2d');
-  if (peaks) return drawWave(ctx, peaks, canvas.width * fraction, canvas.height, ratio, rgb);
+  const full = canvas.width * fraction;
+  const radius = Math.min(10 * ratio, canvas.height * 0.2);
+  const draw = (paint) => {
+    for (const { from, to, at } of pieces) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(at * canvas.width, 0, (to - from) * canvas.width, canvas.height, radius);
+      ctx.clip();
+      ctx.fillStyle = PAPER;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.translate((at - from) * canvas.width, 0);
+      paint();
+      ctx.restore();
+    }
+  };
+  if (peaks) return draw(() => drawWave(ctx, peaks, full, canvas.height, ratio, inks));
   const sheet = document.createElement('canvas');
   sheet.width = cols;
   sheet.height = rows;
   const sheetCtx = sheet.getContext('2d');
   const image = sheetCtx.createImageData(cols, rows);
-  for (let i = 0; i < ink.length; i++) image.data.set([rgb[0], rgb[1], rgb[2], ink[i]], i * 4);
+  const [quiet, loud] = inks;
+  for (let i = 0; i < ink.length; i++) {
+    const level = ink[i] / 255;
+    for (let c = 0; c < 3; c++) image.data[i * 4 + c] = quiet[c] + (loud[c] - quiet[c]) * level;
+    image.data[i * 4 + 3] = 255 * Math.sqrt(level); // covers more than the ink, so that quiet sound keeps its color
+  }
   sheetCtx.putImageData(image, 0, 0);
 
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(sheet, 0, 0, canvas.width * fraction, canvas.height);
+  draw(() => ctx.drawImage(sheet, 0, 0, full, canvas.height));
 }

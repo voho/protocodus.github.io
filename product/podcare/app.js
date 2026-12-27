@@ -24,9 +24,10 @@ import { drawPrint } from './print.js';
 import { Transcript } from './transcript.js';
 import { mp3Info, readMp3 } from './dsp/mp3-input.js';
 
-// Red ink is the recording as it came in, blue is the finished version.
-const RED = [196, 30, 48];
-const BLUE = [28, 62, 178];
+// Each version has two inks: one for its quiet sound and one for its loud sound. Yellow, rose,
+// green and blue stand in two opposite pairs on the color wheel.
+const BEFORE = [[251, 214, 65], [186, 18, 82]];
+const AFTER = [[78, 208, 158], [28, 62, 178]];
 
 const FORMATS = [
   { value: 'mp3_320', label: 'MP3, 320 kbps', ext: 'mp3', tag: '-320k' },
@@ -424,28 +425,29 @@ function renderTracks() {
   $('step1-heading').textContent = sample ? 'Sample recording' : tracks.length ? 'Your recordings' : 'Add your recordings';
   $('track-count').textContent = `${tracks.length} ${tracks.length === 1 ? 'file' : 'files'} · ${formatTime(Math.max(...tracks.map(t => t.audio.length / t.sr), 0))}`;
   $('browse-tracks').textContent = sample ? 'Use my own audio' : tracks.length ? 'Add more files' : 'Choose files';
+  $('browse-tracks').classList.toggle('btn-quiet', Boolean(tracks.length));
   $('drop-hint').textContent = sample ? 'Adding your own files will replace these sample tracks.' : tracks.length ? 'Add another microphone from this conversation.' : 'One mixed episode or a file for each microphone.';
   $('track-list').replaceChildren(...tracks.map(() => el('li')));
   const longest = () => Math.max(...state.tracks.map((t) => t.audio.length / t.sr));
 
   tracks.forEach((track, i) => {
     if (!player.has(track.id)) {
-      player.add(track.id, { audio: track.audio, sr: track.sr, label: track.name, detail: 'Recording, as it came in', ink: RED, group: 'episode' });
+      player.add(track.id, { audio: track.audio, sr: track.sr, label: track.name, detail: 'Recording, as it came in', inks: BEFORE, group: 'episode' });
     }
     strips.mount($('track-list').children[i], {
       key: track.id,
       label: track.name,
       note: channelNote(track),
-      ink: RED,
+      inks: BEFORE,
       span: longest,
       actions: [
-        tracks.length > 1 ? button('Up', () => moveTrack(i, -1), { disabled: i === 0, 'aria-label': `Move ${track.name} up` }) : '',
-        tracks.length > 1 ? button('Down', () => moveTrack(i, 1), { disabled: i === tracks.length - 1, 'aria-label': `Move ${track.name} down` }) : '',
+        tracks.length > 1 ? button('Up', () => moveTrack(i, -1), { disabled: i === 0, dataset: { analyticsCta: 'track-up' }, 'aria-label': `Move ${track.name} up` }) : '',
+        tracks.length > 1 ? button('Down', () => moveTrack(i, 1), { disabled: i === tracks.length - 1, dataset: { analyticsCta: 'track-down' }, 'aria-label': `Move ${track.name} down` }) : '',
         button('Remove', () => {
           state.tracks.splice(i, 1);
           recordingsChanged();
           ($('track-list').children[Math.min(i, state.tracks.length - 1)]?.querySelector('.strip-actions button:last-child') || $('browse-tracks')).focus();
-        }, { 'aria-label': `Remove ${track.name}` }),
+        }, { dataset: { analyticsCta: 'track-remove' }, 'aria-label': `Remove ${track.name}` }),
       ],
     });
   });
@@ -461,8 +463,8 @@ function renderBookends() {
     if (clip) {
       count++;
       if (player.sources.get(kind)?.audio !== clip.audio) {
-        player.add(kind, { audio: clip.audio, sr: clip.sr, label: clip.name, detail: 'Joined on as it is', ink: BLUE });
-        strips.mount(host, { key: kind, label: clip.name, note: channelNote(clip), ink: BLUE });
+        player.add(kind, { audio: clip.audio, sr: clip.sr, label: clip.name, detail: 'Joined on as it is', inks: AFTER });
+        strips.mount(host, { key: kind, label: clip.name, note: channelNote(clip), inks: AFTER });
       }
     } else {
       strips.unmount(kind);
@@ -800,7 +802,7 @@ function renderParams(meta) {
       { className: 'param' },
       el('label', { for: id }, p.label),
       control,
-      changed ? button(isSetting ? 'Reset' : 'Automatic', () => { set(isSetting ? auto : undefined); renderRack(); }) : el('span'),
+      changed ? button(isSetting ? 'Reset' : 'Automatic', () => { set(isSetting ? auto : undefined); renderRack(); }, { dataset: { analyticsCta: `${id}-reset` } }) : el('span'),
       el('p', { className: 'hint' }, p.hint),
     ));
   }
@@ -855,8 +857,8 @@ function resetLive() {
     live.waiting.push({ key, resolve });
     runLive();
   });
-  strips.mount($('live-before'), { key: 'live-before', label: 'Before', note: 'As it came in', ink: RED, prepare: prepare('live-before') });
-  strips.mount($('live-after'), { key: 'live-after', label: 'After', note: 'Your settings', ink: BLUE, prepare: prepare('live-after') });
+  strips.mount($('live-before'), { key: 'live-before', label: 'Before', note: 'As it came in', inks: BEFORE, shared: true, prepare: prepare('live-before') });
+  strips.mount($('live-after'), { key: 'live-after', label: 'After', note: 'Your settings', inks: AFTER, shared: true, prepare: prepare('live-after') });
   for (const id of ['live-before', 'live-after']) $(id).classList.add('is-empty');
 }
 
@@ -947,7 +949,7 @@ function onLiveMessage(msg) {
     sr: msg.sr,
     label: key === 'live-after' ? 'After' : 'Before',
     detail: `Five seconds from ${formatTime(live.start)}, ${key === 'live-after' ? 'with your settings' : 'as they came in'}`,
-    ink: key === 'live-after' ? BLUE : RED,
+    inks: key === 'live-after' ? AFTER : BEFORE,
     group: 'live',
     matchTo: 'live-after',
     loops: true,
@@ -1014,8 +1016,8 @@ function finishJob(result) {
 
 function clearEpisode() {
   transcript.drop();
-  player.remove((key) => /^(original|final|stage:|removed:)/.test(key));
   for (const key of [...strips.strips.keys()]) if (/^(original|final|stage:)/.test(key)) strips.unmount(key);
+  player.remove((key) => /^(original|final|stage:|removed:)/.test(key));
   player.setTimeMap({ cuts: [], introS: 0 });
   state.result = null;
   state.encodes.clear();
@@ -1133,7 +1135,7 @@ function renderLedger(job) {
   $('ledger').hidden = false;
   $('ledger-slot-3').append($('ledger'));
   const long = Math.max(...state.tracks.map((t) => t.audio.length / t.sr)) > PREVIEW_S;
-  $('ledger-note').textContent = `“Removed” plays just what changed.${long ? ` Step previews cover the first ${PREVIEW_S} seconds.` : ''}`;
+  $('ledger-note').textContent = `“Hear diff” plays only what a step changed.${long ? ` Step previews cover the first ${PREVIEW_S} seconds.` : ''}`;
   $('ledger-list').replaceChildren(...['original', ...job.stages].map((id, i) => el(
     'li',
     { className: 'strip is-pending', dataset: { stage: id } },
@@ -1154,9 +1156,9 @@ function ledgerRow(id) {
   return $('ledger-list').querySelector(`[data-stage="${id}"]`);
 }
 
-/** Red for the first step, blue for the last, and the pencils mixed in between. */
-function inkAt(position) {
-  return RED.map((c, i) => Math.round(c + (BLUE[i] - c) * position));
+/** The inks of Before for the first step, of After for the last, and mixed in between. */
+function inksAt(position) {
+  return BEFORE.map((ink, i) => ink.map((c, j) => Math.round(c + (AFTER[i][j] - c) * position)));
 }
 
 function addPreview(job, { stageId, audio, sr }) {
@@ -1168,13 +1170,13 @@ function addPreview(job, { stageId, audio, sr }) {
   const name = original ? 'Before' : STAGES.get(stageId).name;
   const number = job.stages.indexOf(stageId) + 1;
   const place = `Step ${number} of ${job.stages.length}`;
-  const ink = inkAt(number / job.stages.length);
+  const inks = inksAt(number / job.stages.length);
   player.add(key, {
     audio,
     sr,
     label: name,
     detail: original ? 'All recordings, as they came in' : place,
-    ink,
+    inks,
     group: 'episode',
     timeline: job.cut ? 'cut' : job.aligned ? 'aligned' : 'raw',
     matchTo: 'final',
@@ -1183,15 +1185,15 @@ function addPreview(job, { stageId, audio, sr }) {
   const actions = [];
   if (REMOVES.has(stageId)) {
     const removedKey = `removed:${stageId}`;
-    actions.push(button('Removed', () => {
+    actions.push(button('Hear diff', () => {
       if (!player.has(removedKey)) {
         const removed = Int16Array.from(audio, (v, i) => Math.max(-32767, Math.min(32767, before[i] - v)));
         player.add(removedKey, {
-          audio: removed, sr, label: name, detail: `Step ${number}: what it removed`, ink: RED, group: 'episode', timeline: player.sources.get(key).timeline, matchTo: 'final', levelOf: key,
+          audio: removed, sr, label: name, detail: `Step ${number}: only the difference`, inks: BEFORE, group: 'episode', timeline: player.sources.get(key).timeline, matchTo: 'final', levelOf: key,
         });
       }
       player.toggle(removedKey);
-    }, { className: 'btn-text removed', dataset: { plays: removedKey }, 'aria-label': `Play what “${name}” removed` }));
+    }, { className: 'btn-text diff', dataset: { plays: removedKey, analyticsCta: `diff-${stageId}` }, 'aria-label': `Hear diff of “${name}”` }));
   }
 
   const row = ledgerRow(stageId);
@@ -1200,7 +1202,7 @@ function addPreview(job, { stageId, audio, sr }) {
     key,
     label: name,
     number: number || undefined,
-    ink,
+    inks,
     span: () => Math.max(...job.done.map((k) => player.duration(k)).filter((d) => d <= PREVIEW_S + 1)),
     actions,
   });
@@ -1222,12 +1224,13 @@ function showResult(msg, job) {
   strips.unmount('original');
   ledgerRow('original').remove();
   ledgerRow('master').remove();
+  $('ledger-note').textContent += ` Step ${job.stages.length} is After, in the player.`;
   layOutLedger();
-  player.add('final', { audio: outputAudio, sr: outputSr, label: 'After', detail: 'The finished version', ink: BLUE, group: 'episode', timeline: 'final', matchTo: 'final', meter: msg.qc });
-  player.add('original', { audio: rawMixAudio, sr: outputSr, label: 'Before', detail: 'All recordings, as they came in', ink: RED, group: 'episode', matchTo: 'final', meter: msg.originalMeter });
-  const span = () => Math.max(player.duration('original'), player.duration('final'));
-  strips.mount($('result-original'), { key: 'original', label: 'Before', note: formatTime(inputDurationS), ink: RED, span });
-  strips.mount($('result-final'), { key: 'final', label: 'After', note: formatTime(outputDurationS), ink: BLUE, span });
+  player.add('final', { audio: outputAudio, sr: outputSr, label: 'After', detail: 'The finished version', inks: AFTER, group: 'episode', timeline: 'final', matchTo: 'final', meter: msg.qc });
+  player.add('original', { audio: rawMixAudio, sr: outputSr, label: 'Before', detail: 'All recordings, as they came in', inks: BEFORE, group: 'episode', matchTo: 'final', meter: msg.originalMeter });
+  const span = () => Math.max(...['original', 'final'].map((key) => player.toShared(key, player.duration(key))));
+  strips.mount($('result-original'), { key: 'original', label: 'Before', note: formatTime(inputDurationS), inks: BEFORE, span, shared: true });
+  strips.mount($('result-final'), { key: 'final', label: 'After', note: formatTime(outputDurationS), inks: AFTER, span, shared: true });
 
   renderQc(msg);
   $('toggle-waveform').setAttribute('aria-pressed', 'false');
@@ -1384,7 +1387,7 @@ function drawNow() {
   const print = strips.printOf(player.active);
   if (print === drawnNow) return;
   drawnNow = print;
-  drawPrint($('now-paper').firstChild, print, player.sources.get(player.active).ink);
+  drawPrint($('now-paper').firstChild, print, player.sources.get(player.active).inks);
 }
 
 /** Takes the page to the strip of the active sound. */
@@ -1478,7 +1481,8 @@ function renderWizard() {
   // Keep the support link beside the download without showing a second yellow button.
   const support = $(step === 4 ? 'export-actions' : 'privacy-bar');
   if ($('coffee').parentNode !== support) {
-    support.append($('coffee'));
+    if (step === 4) $('download-audio').after($('coffee'));
+    else support.append($('coffee'));
     $('coffee').dataset.analyticsCta = step === 4 ? 'download_buy_me_a_coffee' : 'player_buy_me_a_coffee';
   }
   const before = last ? head.firstElementChild : head.lastElementChild;
@@ -1705,9 +1709,36 @@ function countSupport(event) {
     action: 'open_support', link_domain: 'buymeacoffee.com', link_url: 'https://buymeacoffee.com/protocodus',
   });
 }
+/**
+ * Counts every press and every changed setting under a fixed name. The label of a control can hold
+ * a file name and its value can be private, so neither is sent.
+ */
+function countControl(control, action) {
+  const { analyticsCta, focus, word } = control.dataset;
+  const name = analyticsCta || control.id || focus || (word ? 'transcript-word' : `${control.name}-${control.value}`);
+  const step = `wizard-step-${state.step}`;
+  count('ui_action', {
+    cta_id: `podcare_${name.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
+    cta_location: control.closest('.deck') ? 'player' : control.closest('.steps') ? 'steps' : step,
+    section_id: step,
+    action,
+  });
+}
+// Capture runs before the control's own handler, which can open another step or remove the control.
+document.addEventListener('click', (event) => {
+  const control = event.target.closest('button, [role="slider"], [data-word]');
+  if (control) countControl(control, 'click');
+}, true);
+document.addEventListener('change', ({ target }) => {
+  countControl(target, target.type === 'checkbox' ? (target.checked ? 'on' : 'off') : 'change');
+}, true);
 $('coffee').addEventListener('click', countSupport);
 $('coffee').addEventListener('auxclick', countSupport);
 $('download-qc').addEventListener('click', downloadReport);
+// It opens at the end of the page, where the player would cover it.
+$('transcript').addEventListener('toggle', (e) => {
+  if (e.target.open) e.target.scrollIntoView({ block: 'start' });
+});
 $('toggle-waveform').addEventListener('click', (e) => {
   const on = e.currentTarget.getAttribute('aria-pressed') !== 'true';
   e.currentTarget.setAttribute('aria-pressed', String(on));
@@ -1761,7 +1792,7 @@ function mountDemo() {
     loading ||= Promise.all(['before', 'after'].map(async (name) => {
       const clip = await fetchAudio(`./sample/${name}.mp3`, name);
       player.add(`demo-${name}`, {
-        audio: clip.audio, sr: clip.sr, label: name === 'before' ? 'Sample, before' : 'Sample, after', detail: name === 'before' ? 'Two microphones, as they came in' : 'Cleaned up by Podcare', ink: name === 'before' ? RED : BLUE, group: 'demo', matchTo: 'demo-after',
+        audio: clip.audio, sr: clip.sr, label: name === 'before' ? 'Sample, before' : 'Sample, after', detail: name === 'before' ? 'Two microphones, as they came in' : 'Cleaned up by Podcare', inks: name === 'before' ? BEFORE : AFTER, group: 'demo', matchTo: 'demo-after',
       });
     })).catch((err) => {
       loading = null;
@@ -1769,12 +1800,12 @@ function mountDemo() {
     });
     return loading;
   };
-  for (const [name, label, note, ink] of [
-    ['before', 'Before', 'Two microphones', RED],
-    ['after', 'After', 'Cleaned up', BLUE],
+  for (const [name, label, note, inks] of [
+    ['before', 'Before', 'Two microphones', BEFORE],
+    ['after', 'After', 'Cleaned up', AFTER],
   ]) {
     const key = `demo-${name}`;
-    strips.mount($(key), { key, label, note, ink, prepare });
+    strips.mount($(key), { key, label, note, inks, shared: true, prepare });
     loadPrint(`./sample/${name}.png`)
       .then((print) => strips.setPrint(key, print))
       .catch(() => { /* The demo can play even if the image is unavailable. */ });

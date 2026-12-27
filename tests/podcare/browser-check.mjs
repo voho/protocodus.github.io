@@ -152,6 +152,11 @@ async function openPage(options) {
     });
   });
   const page = await context.newPage();
+  await page.addInitScript(() => {
+    window.pressed = 0;
+    addEventListener('click', e => { if (e.target.closest('button, [role="slider"], [data-word]')) window.pressed++; }, true);
+    addEventListener('change', () => { window.pressed++; }, true);
+  });
   page.on('pageerror', err => issues.push(`${current}: pageerror: ${err.message}`));
   page.on('console', msg => {
     if (msg.type() === 'error' && !/googletagmanager|google-analytics/i.test(msg.text())) {
@@ -167,6 +172,21 @@ async function openPage(options) {
     }
   });
   return page;
+}
+
+/** Every press and changed setting so far reached Google Tag Manager once, under a fixed name. */
+async function checkControlsCounted(page) {
+  const [pressed, sent] = await page.evaluate(() => [
+    window.pressed,
+    window.dataLayer.filter(e => e.event === 'protocodus.ui_action' && e.analytics.cta_id.startsWith('podcare_')).map(e => e.analytics),
+  ]);
+  check(pressed > 0 && pressed === sent.length, `${pressed} presses and changes, but ${sent.length} events`);
+  for (const { cta_id, cta_location, action, product_id } of sent) {
+    check(/^podcare_[a-z0-9]+(_[a-z0-9]+)*$/.test(cta_id) && !/undefined|private|track_\d/.test(cta_id)
+      && /^(player|steps|wizard-step-[1-4])$/.test(cta_location) && /^(click|change|on|off)$/.test(action) && product_id === 'podcare',
+    `unexpected event: ${JSON.stringify([cta_id, cta_location, action])}`);
+  }
+  return sent.map(e => e.cta_id);
 }
 
 async function checkFits(page) {
@@ -241,6 +261,7 @@ async function checkOpeningActions(page, selectors = ['#browse-tracks', '#load-s
 
 /** Writes the transcript of the sample. Loading 100 MB and writing 47 seconds takes about 10 s. */
 async function writeTranscript(page) {
+  if (!await page.locator('#transcript').evaluate(details => details.open)) await page.locator('#transcript summary').click();
   await page.locator('#transcript-write').click();
   await page.waitForFunction(() => document.querySelectorAll('#transcript-text [data-word]').length > 0, null, { timeout: 60000 });
   const written = await page.locator('#transcript-text').innerText();
@@ -292,6 +313,8 @@ try {
   check(await page.evaluate(() => window.dataLayer.filter(e => e.event === 'protocodus.podcare_demo')
     .map(e => e.analytics.method).join() === 'before,after'), 'count listening to each demo once');
 
+  const dock = await page.locator('.deck').boundingBox();
+  const checkDock = async () => check(Math.abs((await page.locator('.deck').boundingBox()).height - dock.height) < 1, 'the player has the same size on every step');
   current = 'recordings';
   check(await page.locator('#wizard-next').isHidden(), 'there is no next step before a recording is added');
   await loadSample(page);
@@ -306,6 +329,7 @@ try {
   check(/notes\.txt\.wav/.test(await page.locator('#error-text').innerText()), 'an unreadable file is named');
   await page.locator('#error-dismiss').click();
   await checkLayout(page, 'desktop-2-recordings');
+  await checkDock();
   await checkFits(page);
 
   current = 'settings';
@@ -344,6 +368,7 @@ try {
   await page.locator('[name="engine"][value="neural"]').check();
   current = 'settings';
   await checkLayout(page, 'desktop-3-settings');
+  await checkDock();
   await checkWayOn(page, ['#wizard-back', '#wizard-next']);
   await checkFits(page);
   await page.locator('#mode-advanced').click();
@@ -423,8 +448,8 @@ try {
   check(await page.locator('#now-label').innerText() === 'Remove mains hum', 'the end of the cleanup does not interrupt listening');
   check(await page.locator('#ledger-list .strip').count() === 16, 'every step but the last, which is the result, is listed');
   check(await page.evaluate(inked, '#wizard-step-4 canvas, #pair-result canvas'), 'every sound has a print');
-  await checkPlays(page, '[data-stage="denoise"] .removed', 'Remove noise');
-  check(await page.locator('#now-detail').innerText() === 'Step 6: what it removed', 'the player says which step it plays');
+  await checkPlays(page, '[data-stage="denoise"] .diff', 'Remove noise');
+  check(await page.locator('#now-detail').innerText() === 'Step 6: only the difference', 'the player says which step it plays');
   check(await page.locator('.strip.is-active').getAttribute('data-stage') === 'denoise', 'the row that plays is marked');
   await page.locator('#step-tab-1').click();
   await page.locator('#now').click();
@@ -443,6 +468,10 @@ try {
   await page.locator('#transport-play').click();
   const shift = rawTime - await seconds();
   check(shift >= 1 && shift <= 4, `switching to the finished version keeps the place, but moved by ${shift} s`);
+  const heads = await page.locator('#pair-result .strip-head').evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().left));
+  check(heads.length === 2 && Math.abs(heads[0] - heads[1]) < 1, `one playhead runs through Before and After: ${heads}`);
+  const { x, width: across } = await original.boundingBox();
+  check(Math.abs(heads[0] - x - across * 0.8) < 0.03 * across, 'the same moment stays at the same place in both versions');
   const qc = await page.locator('.qc').innerText();
   for (const unit of [/\d LUFS/, /\d dBTP/]) check(unit.test(qc), `delivery check without ${unit}`);
   const report = JSON.parse((await waitForDownloadBytes(page, () => page.locator('#download-qc').click())).bytes);
@@ -450,6 +479,7 @@ try {
   const denoise = report.stageLogs.find(entry => entry.stageId === 'denoise');
   check(Object.values(denoise.metrics).every(m => m.engine === 'neural' && !m.fallback), `the neural network did not run: ${JSON.stringify(denoise)}`);
   await checkLayout(page, 'desktop-4-result');
+  await checkDock();
   await checkDownloadActions(page);
   const supports = await page.locator('#coffee').evaluate(link => {
     link.addEventListener('click', event => event.preventDefault(), { once: true });
@@ -465,6 +495,8 @@ try {
   check(await page.locator('#result-final canvas').evaluate(c => c.toDataURL()) === spectrum, 'restores the original spectrogram');
 
   current = 'transcript';
+  check(await page.locator('#transcript-write').isHidden(), 'the transcript is folded until it is opened');
+  await page.locator('#transcript summary').click();
   check(await page.locator('#transcript-language').inputValue() === 'en', 'the bundled English demo uses the fast recognizer');
   await page.locator('#transcript-write').click();
   await page.locator('#transcript-cancel').click();
@@ -551,6 +583,10 @@ try {
   check(events('podcare_download').map(p => p.file_extension).join() === 'mp3,mp3,wav,wav,wav,flac', 'only finished audio exports count as downloads');
   check(events('podcare_transcript_export').map(p => p.file_extension).join() === 'txt,srt', 'transcript files have a separate event');
   check(!/Host.microphone|kitchen|leaves your|Welcome back/i.test(JSON.stringify(sent)), 'private text never enters the event payload');
+  const controls = await checkControlsCounted(page);
+  for (const id of ['load_sample', 'step_tab_1', 'transport_play', 'play_final', 'diff_denoise', 'transcript_word', 'process_btn', 'download_audio', 'export_format', 'transcript_write']) {
+    check(controls.includes(`podcare_${id}`), `${id} is not counted: ${[...new Set(controls)].join()}`);
+  }
   const direct = await page.evaluate(() => window.dataLayer.filter(e => e[0] === 'event' && e[1].startsWith('podcare_')).map(e => e[1]));
   check(direct.join() === sent.map(([name]) => name).join(), 'the GTM and direct delivery paths agree, without duplicate events');
   check(Math.abs(sizes.mp3_320 / sizes.mp3_160 - 2) < 0.1, 'MP3 at 320 kbps is twice the size of 160');
@@ -678,6 +714,7 @@ try {
 
   current = 'automatic transcript on a personal recording';
   const picker = narrow.locator('#transcript-language');
+  await narrow.locator('#transcript summary').click();
   check(await picker.inputValue() === 'auto', 'personal recordings start with automatic detection');
   const options = await picker.locator('option').evaluateAll(nodes => nodes.map(n => n.value));
   check(options.length === 101 && ['en', 'auto', 'cs', 'hi', 'ar', 'ja', 'omni'].every(v => options.includes(v)),
@@ -735,8 +772,9 @@ try {
   await narrow.locator('#transcript-progress').waitFor({ state: 'hidden', timeout: 90000 });
   check(await narrow.locator('#transcript-error').isHidden() && await narrow.locator('#transcript-txt').isVisible(),
     'a cached language still works offline after the next worker fails to start');
-  check(await narrow.evaluate(() => !/welcome back|my-private-episode|transcript_language/i.test(JSON.stringify([localStorage, window.dataLayer]))),
-    'speech, file names and transcript language stay private');
+  check((await checkControlsCounted(narrow)).includes('podcare_engine_studio'), 'a changed setting is counted');
+  check(await narrow.evaluate(() => !/welcome back|my-private-episode/i.test(JSON.stringify([localStorage, window.dataLayer]))),
+    'speech and file names stay private');
   await narrow.context().close();
 
   current = 'Studio available offline except for the second model';

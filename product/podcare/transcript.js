@@ -209,7 +209,7 @@ export class Transcript {
     this._progress('Loading', 0, `0 of ${mb} MB`);
     // Keep progress and Cancel just below the sticky download controls.
     // Bottom alignment scrolls past them on shorter phone screens.
-    this.section.scrollIntoView({ block: 'start' });
+    $('picker').scrollIntoView({ block: 'start' });
     $('cancel').focus({ preventScroll: true });
     let loaded = false;
     try {

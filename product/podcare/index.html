@@ -14,15 +14,15 @@
   <meta property="og:url" content="https://protocodus.cz/product/podcare/">
   <meta property="og:title" content="Podcare: free podcast cleanup in your browser | Protocodus">
   <meta property="og:description" content="Free podcast cleanup in your browser. Reduce hum, noise and echo, balance voices and export transcripts or subtitles in 1,600+ languages. No upload or account.">
-  <meta property="og:image" content="https://protocodus.cz/product/podcare/podcare-card.webp?v=20261227b">
+  <meta property="og:image" content="https://protocodus.cz/product/podcare/podcare-card.webp?v=20261227c">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Podcare with a finished cleanup: before in red, after in blue, and the sound after each step.">
+  <meta property="og:image:alt" content="Podcare with a finished cleanup: before in yellow and red, after in green and blue, and the sound after each step.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Podcare: free podcast cleanup in your browser | Protocodus">
   <meta name="twitter:description" content="Free podcast cleanup in your browser. Reduce hum, noise and echo, balance voices and export transcripts or subtitles in 1,600+ languages. No upload or account.">
-  <meta name="twitter:image" content="https://protocodus.cz/product/podcare/podcare-card.webp?v=20261227b">
-  <meta name="twitter:image:alt" content="Podcare with a finished cleanup: before in red, after in blue, and the sound after each step.">
+  <meta name="twitter:image" content="https://protocodus.cz/product/podcare/podcare-card.webp?v=20261227c">
+  <meta name="twitter:image:alt" content="Podcare with a finished cleanup: before in yellow and red, after in green and blue, and the sound after each step.">
   <link rel="preload" href="./fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./style.css">
   <script type="application/ld+json">
@@ -32,7 +32,7 @@
       "@type": "WebApplication",
       "name": "Podcare",
       "url": "https://protocodus.cz/product/podcare/",
-      "image": "https://protocodus.cz/product/podcare/podcare-card.webp?v=20261227b",
+      "image": "https://protocodus.cz/product/podcare/podcare-card.webp?v=20261227c",
       "applicationCategory": "MultimediaApplication",
       "operatingSystem": "Web browser",
       "description": "Free podcast cleanup in your browser. Reduce hum, noise and echo, balance voices and export transcripts or subtitles in 1,600+ languages. No upload or account.",
@@ -144,7 +144,7 @@
               <input id="quick-nocut" type="checkbox" class="switch">
               Keep in sync with video
             </label>
-            <button id="quick-start" type="button" class="btn">Clean up now</button>
+            <button id="quick-start" type="button" class="btn btn-quiet">Clean up now</button>
           </div>
           <div class="section-head">
             <h3 id="track-count">Recordings</h3>
@@ -195,7 +195,7 @@
         <form id="preset-dialog" class="preset-dialog" hidden>
           <label id="preset-dialog-label" for="preset-dialog-input">Preset name</label>
           <input id="preset-dialog-input" type="text" maxlength="64" required autocomplete="off" spellcheck="false">
-          <button type="submit" class="btn">Save</button>
+          <button id="preset-dialog-save" type="submit" class="btn">Save</button>
           <button id="preset-dialog-cancel" type="button" class="btn-text">Cancel</button>
         </form>
 
@@ -274,10 +274,10 @@
             <label class="sr-only" for="export-format">File format</label>
             <select id="export-format" aria-describedby="format-help"></select>
             <button id="download-audio" type="button" class="btn btn-go">Download</button>
+            <p id="format-help" class="hint"></p>
+            <p id="export-status" class="hint export-status" aria-live="polite"></p>
           </div>
         </div>
-        <p id="format-help" class="hint"></p>
-        <p id="export-status" class="hint export-status" aria-live="polite"></p>
         <div id="stale-result-banner" class="notice" hidden>
           <span>This download still uses your previous recordings and settings.</span>
           <button id="reprocess-from-step4" type="button" class="btn-text">Clean up again</button>
@@ -290,9 +290,10 @@
         </div>
         <p id="qc-protection" class="hint" hidden></p>
         <ul id="qc-warnings" class="qc-warnings"></ul>
-        <section id="transcript" class="transcript" aria-labelledby="transcript-heading">
+        <div id="ledger-slot-4"></div>
+        <details id="transcript" class="fold transcript">
+          <summary>Transcript <span class="fold-note">Text and subtitles in the language that is spoken</span></summary>
           <div class="section-head">
-            <h3 id="transcript-heading">Transcript</h3>
             <label id="transcript-picker">Language
               <select id="transcript-language" aria-describedby="transcript-note">
                 <option value="auto">Auto · 99 languages</option>
@@ -319,8 +320,7 @@
           </div>
           <p id="transcript-error" class="notice is-error" role="alert" hidden></p>
           <div id="transcript-text" class="transcript-text" role="group" aria-label="Transcript. Arrow keys move between words, Enter plays from the word." hidden></div>
-        </section>
-        <div id="ledger-slot-4"></div>
+        </details>
       </section>
 
       <!-- Moves between steps 3 and 4: every step's sound -->
@@ -341,8 +341,7 @@
         <p>We added noise and other recording problems to AI-generated voices for the sample. <a href="https://github.com/Rikorose/DeepFilterNet">DeepFilterNet3</a> reduces noise. Studio can also use <a href="https://huggingface.co/Ceva-IP/DPDFNet">DPDFNet8</a> for noise and <a href="https://github.com/FireRedTeam/FireRedVAD">FireRedVAD</a> to check pauses for speech.</p>
         <p>Transcripts stay in the spoken language. Auto uses <a href="https://github.com/openai/whisper">Whisper</a> for 99 languages. If your language is missing or the words look wrong, try Auto 1,600+ with <a href="https://github.com/facebookresearch/omnilingual-asr">Omnilingual ASR</a>. It detects the language itself and may omit punctuation. English Fast uses <a href="https://huggingface.co/nvidia/parakeet-tdt_ctc-110m">Parakeet</a>. All three run on your device.</p>
       </details>
-      <p>Google Analytics counts visits, sample plays, cleanups, transcripts and downloads. Your audio, file names, transcript text and searches stay on this device.</p>
-      <p><a href="/" data-analytics-cta="footer_brand" data-analytics-action="navigate_home">Protocodus</a> · <a href="/#tools" data-analytics-cta="footer_tools" data-analytics-action="navigate_section">Tools</a> · <a href="/fun/" data-analytics-cta="footer_fun" data-analytics-action="navigate_section">Fun</a> · <a href="https://buymeacoffee.com/protocodus" class="coffee-link" target="_blank" rel="noopener" data-analytics-cta="footer_buy_me_a_coffee" data-analytics-action="open_support"><img width="20" height="20" src="/assets/images/buymeacoffee.svg" alt=""> Buy me a coffee</a></p>
+      <p>Google Analytics counts visits, button clicks, changed settings, cleanups, transcripts and downloads. Your audio, file names, transcript text and searches stay on this device.</p>
     </div>
   </footer>
 
