@@ -1153,12 +1153,8 @@ function renderLedger(job) {
   layOutLedger();
 }
 
-function renderLedgerNote({ long, stages }) {
-  $('ledger-note').textContent = [
-    '“Hear diff” plays only what a step changed.',
-    long && `Step previews cover the first ${PREVIEW_S} seconds.`,
-    state.result && `Step ${stages.length} is After, in the player.`,
-  ].filter(Boolean).map((text) => t(text)).join(' ');
+function renderLedgerNote({ long }) {
+  $('ledger-note').textContent = long ? t(`Step previews cover the first ${PREVIEW_S} seconds.`) : '';
 }
 
 /** Two columns, read downwards. */
@@ -1238,7 +1234,6 @@ function showResult(msg, job) {
   strips.unmount('original');
   ledgerRow('original').remove();
   ledgerRow('master').remove();
-  renderLedgerNote(job);
   layOutLedger();
   player.add('final', { audio: outputAudio, sr: outputSr, label: 'After', detail: 'The finished version', inks: AFTER, group: 'episode', timeline: 'final', matchTo: 'final', meter: msg.qc });
   player.add('original', { audio: rawMixAudio, sr: outputSr, label: 'Before', detail: 'All recordings, as they came in', inks: BEFORE, group: 'episode', matchTo: 'final', meter: msg.originalMeter });
@@ -1299,9 +1294,11 @@ function renderFormat() {
     wav16: 'Uncompressed audio for most players',
     wav24: 'Extra precision for editing',
     wav32: 'Floating point for further mixing',
-    flac16: 'Lossless compression · Size depends on the audio',
+    flac16: 'Lossless compression',
   };
-  $('format-help').textContent = t(help[format]) + (rate ? ` · ${t(mb < 0.1 ? 'Under 0.1' : `About ${mb.toFixed(1)}`)}\u00a0MB` : '');
+  // FLAC has no size: it depends on the audio.
+  $('download-size').textContent = rate ? `${mb < 0.1 ? '<\u00a0' : ''}${localNumber(Math.max(mb, 0.1).toFixed(1))}\u00a0MB` : '';
+  $('format-help').textContent = t(help[format]);
   if (mp3 && JSON.parse(state.result.settings).nocut) {
     $('format-help').textContent += ` · ${t('For exact video sync in every editor, choose WAV or FLAC.')}`;
   }

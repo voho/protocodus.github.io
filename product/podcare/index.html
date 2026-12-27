@@ -14,14 +14,14 @@
   <meta property="og:url" content="https://protocodus.cz/product/podcare/">
   <meta property="og:title" content="Podcare: free podcast cleanup in your browser | Protocodus">
   <meta property="og:description" content="Free podcast cleanup in your browser. Reduce hum, noise and echo, balance voices and export transcripts or subtitles in 1,600+ languages. No upload or account.">
-  <meta property="og:image" content="https://protocodus.cz/product/podcare/podcare-card.webp?v=20261227c">
+  <meta property="og:image" content="https://protocodus.cz/product/podcare/podcare-card.webp?v=20261227d">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Podcare with a finished cleanup: before in yellow and red, after in green and blue, and the sound after each step.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Podcare: free podcast cleanup in your browser | Protocodus">
   <meta name="twitter:description" content="Free podcast cleanup in your browser. Reduce hum, noise and echo, balance voices and export transcripts or subtitles in 1,600+ languages. No upload or account.">
-  <meta name="twitter:image" content="https://protocodus.cz/product/podcare/podcare-card.webp?v=20261227c">
+  <meta name="twitter:image" content="https://protocodus.cz/product/podcare/podcare-card.webp?v=20261227d">
   <meta name="twitter:image:alt" content="Podcare with a finished cleanup: before in yellow and red, after in green and blue, and the sound after each step.">
   <link rel="preload" href="./fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./style.css">
@@ -32,7 +32,7 @@
       "@type": "WebApplication",
       "name": "Podcare",
       "url": "https://protocodus.cz/product/podcare/",
-      "image": "https://protocodus.cz/product/podcare/podcare-card.webp?v=20261227c",
+      "image": "https://protocodus.cz/product/podcare/podcare-card.webp?v=20261227d",
       "applicationCategory": "MultimediaApplication",
       "operatingSystem": "Web browser",
       "description": "Free podcast cleanup in your browser. Reduce hum, noise and echo, balance voices and export transcripts or subtitles in 1,600+ languages. No upload or account.",
@@ -184,9 +184,11 @@
       <section id="wizard-step-2" aria-labelledby="step2-heading" hidden>
         <div class="step-head">
           <h2 id="step2-heading" tabindex="-1">Choose how much to fix</h2>
-          <div class="preset-bar">
-            <label for="preset-select">Preset</label>
-            <select id="preset-select" aria-describedby="preset-desc"></select>
+        </div>
+        <div class="sound">
+          <label for="preset-select">Preset</label>
+          <select id="preset-select" aria-describedby="preset-desc"></select>
+          <div class="preset-actions">
             <button id="preset-update" type="button" class="btn-text" hidden>Save changes</button>
             <button id="preset-save" type="button" class="btn-text">Save as new</button>
             <button id="preset-rename" type="button" class="btn-text" hidden>Rename</button>
@@ -195,6 +197,17 @@
             <button id="preset-import-btn" type="button" class="btn-text">Import</button>
             <input id="preset-import-file" type="file" accept=".json,application/json" hidden>
           </div>
+          <div class="strength">
+            <label for="strength">Strength</label>
+            <input id="strength" type="range" min="0" max="100" step="1" value="80" aria-describedby="strength-hint">
+            <output id="strength-value" for="strength">80%</output>
+          </div>
+          <p id="strength-hint" class="hint"></p>
+          <div class="mode-switch" role="tablist" aria-label="Level of detail">
+            <button id="mode-simple" type="button" role="tab" aria-controls="panel-simple">Simple</button>
+            <button id="mode-advanced" type="button" role="tab" aria-controls="panel-advanced">Every step</button>
+          </div>
+          <label class="protect"><input id="protect-clear" type="checkbox" checked> Protect clean recordings</label>
         </div>
         <p id="preset-desc" class="sr-only"></p>
         <form id="preset-dialog" class="preset-dialog" hidden>
@@ -203,21 +216,6 @@
           <button id="preset-dialog-save" type="submit" class="btn">Save</button>
           <button id="preset-dialog-cancel" type="button" class="btn-text">Cancel</button>
         </form>
-
-        <div class="strength-row">
-          <label for="strength">Strength</label>
-          <input id="strength" type="range" min="0" max="100" step="1" value="80" aria-describedby="strength-hint">
-          <output id="strength-value" for="strength">80%</output>
-          <div class="mode-switch" role="tablist" aria-label="Level of detail">
-            <button id="mode-simple" type="button" role="tab" aria-controls="panel-simple">Simple</button>
-            <button id="mode-advanced" type="button" role="tab" aria-controls="panel-advanced">Every step</button>
-          </div>
-        </div>
-
-        <div class="strength-help">
-          <p id="strength-hint" class="hint"></p>
-          <label><input id="protect-clear" type="checkbox" checked> Protect clean recordings</label>
-        </div>
 
         <div id="panel-simple" role="tabpanel" aria-labelledby="mode-simple" class="settings-grid">
           <div id="simple-groups" class="checks"></div>
@@ -278,7 +276,7 @@
           <div class="export" id="export-actions">
             <label class="sr-only" for="export-format">File format</label>
             <select id="export-format" aria-describedby="format-help"></select>
-            <button id="download-audio" type="button" class="btn btn-go">Download</button>
+            <button id="download-audio" type="button" class="btn btn-go"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 1h2v7.2l2.6-2.6L13 7l-5 5-5-5 1.4-1.4L7 8.2zM2 13h12v2H2z"/></svg> Download <span id="download-size" class="num"></span></button>
             <p id="format-help" class="hint"></p>
             <p id="export-status" class="hint export-status" aria-live="polite"></p>
           </div>
